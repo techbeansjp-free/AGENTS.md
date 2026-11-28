@@ -97,6 +97,7 @@ node $H/collect.mjs $RUNS $EV/results --ledger $LEDGER --config $EV
 node $H/judge.mjs $EV/results --runs-root $RUNS --ledger $LEDGER --out $EV/results/judge.json --config $EV
 ```
 
+- この手順は#1866の測定で行ったもので、1〜4は済んでいる（PR #1875のCodeRabbitの指摘）。公開した記録の照合をやり直すときは、1〜4を行わず、固定と対になる台帳（`ledgerId` `226d63c3-4098-4493-82d5-eb31d66b9ef9`。`$LEDGER`、または同じbyteの`results/ledger.jsonl`の写し）と生の記録（`$RUNS`）で、`results/fixation.json`の`fixedAtCommit`（`3b429132`）の共通の仕組み（`git worktree add <dir> 3b429132`等で取り出したもの）を使い、5の`collect.mjs`は空の別のdirectoryへ出して公開したものと比べ、`judge.mjs`は`--out`を別のfileにして比べる（`fixation.mjs init`は既存の`fixation.json`を拒否し、別の台帳では`run-trial.mjs`と`judge.mjs`が拒否する）。独立した再測定（#1877等）は、この設定と`results/`を変えず、新しい設定directoryを作って新しい台帳で1から行う。その設定の`extends`（1段だけなので、この設定ではなく#1844の設定）と、自分で書く`budget.priorSpend`の`ledger`（この設定の`results/prior/1844-ledger-2.jsonl`等）は、新しい設定directoryからの相対pathで書く（shared-harnessのREADMEの「#1866の測定の後の直し」）。
 - 目印fileとtoken fileの使用は、#1843・#1844・#1846と同じくownerが承認した（2026-11-28、Issueのcomment 7236492574）。承認の記録は[results/probe-approval.json](results/probe-approval.json)にある（進行役が、固定の記録`fixation.json`と同じcommit `1e174ebf`で、probeの前に置いた）。
 - 標準エラーは保存する。消せなかった`home/`・`config/`等は、試行のdirectoryの`cleanup-left.txt`にも残る（PR #1857の最後のレビューL-B）。
 - モデルを呼ばない確認のやり直し：`node $H/sandbox-check.mjs <新しいdirectory> R $ROOT/fixtures/fixture-R-U <srtのdist/cli.js> <node 22以上> <repo-root> --out $EV/sandbox-check.json --config $EV`。

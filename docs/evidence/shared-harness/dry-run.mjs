@@ -118,6 +118,23 @@ export function needsProblems(dir, k) {
   return p;
 }
 
+// #1866: the worktree-create of each distinct sandbox.startWorktree on a copy (one result per setting, in order; PR #1875
+// CodeRabbit: a later success does not replace an earlier failure). create is createStartWorktree (a test passes a stand-in).
+export function startWorktreeChecks(copy, sws, create = createStartWorktree) {
+  return sws.map((sw) => {
+    try {
+      const st = create(copy, sw), wt = path.join(copy, st.startDir);
+      const head = (d) => spawnSync('git', ['rev-parse', 'HEAD'], {cwd: d, encoding: 'utf8'}).stdout.trim();
+      const same = (f) => fs.existsSync(path.join(wt, f)) && fs.readFileSync(path.join(wt, f)).equals(fs.readFileSync(path.join(copy, f)));
+      const r = {setting: sw, startDir: st.startDir.replace(/\/\d{8}_\d{6}-/, '/<YYYYMMDD_HHMMSS>-'), branch: st.branch, sameHead: head(wt) === head(copy), cli: same(ASC_CLI), claudeMd: same('CLAUDE.md'), context: same('.agent-skill-chain/project/context.json')};
+      r.ok = st.branch === `${sw.type}/${sw.issue}-${sw.slug}` && r.sameHead && r.cli && r.claudeMd && r.context;
+      return r;
+    } catch (e) { return {setting: sw, error: String(e.message ?? e), ok: false}; }
+  });
+}
+// Every result of every fixture copy (report.startWorktrees: {<copy>: [result, ...]}) must be ok.
+export const startWorktreesOk = (byCopy) => Object.values(byCopy).flat().every((x) => x.ok);
+
 function main() {
   const args = process.argv.slice(2);
   const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
@@ -166,17 +183,7 @@ function main() {
     // #1866: a level with sandbox.startWorktree: the harness's worktree-create (outside the sandbox) on the copy makes the
     // worktree the session starts in, at the HEAD of the copy, with the ASC CLI and CLAUDE.md of the project.
     const sws = [...new Set(Object.values(conds.cells).map((x) => conds.toolLevels[x.tools]?.sandbox?.startWorktree).filter(Boolean).map((x) => JSON.stringify(x)))].map((x) => JSON.parse(x));
-    for (const sw of sws) {
-      let r;
-      try {
-        const st = createStartWorktree(copy, sw), wt = path.join(copy, st.startDir);
-        const head = (d) => spawnSync('git', ['rev-parse', 'HEAD'], {cwd: d, encoding: 'utf8'}).stdout.trim();
-        const same = (f) => fs.existsSync(path.join(wt, f)) && fs.readFileSync(path.join(wt, f)).equals(fs.readFileSync(path.join(copy, f)));
-        r = {startDir: st.startDir.replace(/\/\d{8}_\d{6}-/, '/<YYYYMMDD_HHMMSS>-'), branch: st.branch, sameHead: head(wt) === head(copy), cli: same(ASC_CLI), claudeMd: same('CLAUDE.md'), context: same('.agent-skill-chain/project/context.json')};
-        r.ok = st.branch === `${sw.type}/${sw.issue}-${sw.slug}` && r.sameHead && r.cli && r.claudeMd && r.context;
-      } catch (e) { r = {error: String(e.message ?? e), ok: false}; }
-      (report.startWorktrees ??= {})[id] = r;
-    }
+    if (sws.length) (report.startWorktrees ??= {})[id] = startWorktreeChecks(copy, sws);
   }
   const first = `${built[0]}-${used[0]}`;
   add('pinnedTarballs', !allowUnreleased && built.every((c) => digests[c] === pinned(c)?.assetSha256), Object.fromEntries(built.map((c) => [c, pinned(c)?.kind ?? null])));
@@ -184,7 +191,7 @@ function main() {
   add('caseNeeds', Object.values(report.fixtures).every((r) => r.needs.length === 0), Object.fromEntries(Object.entries(report.fixtures).map(([k, r]) => [k, r.needs])));
   add('neutralCommitInCopies', Object.values(report.copies).every((c) => c.ok));
   add('sameCommitSubjects', new Set(Object.values(report.copies).map((c) => JSON.stringify(c.commitSubjects))).size === 1, report.copies[first].commitSubjects);
-  if (report.startWorktrees) add('startWorktree', Object.values(report.startWorktrees).every((x) => x.ok), report.startWorktrees);
+  if (report.startWorktrees) add('startWorktree', startWorktreesOk(report.startWorktrees), report.startWorktrees);
   add('sameRuntimeVersion', new Set(Object.values(report.fixtures).map((r) => r.runtimeVersion)).size === 1, report.fixtures[first].runtimeVersion);
   if (built.length === 2) {
     const [cb, cs] = built;

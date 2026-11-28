@@ -49,6 +49,23 @@ export function refixViolations(base, ledgerFile, root = configDir()) {
   return v;
 }
 
+// PR #1875 CodeRabbit: git that fails (a non-zero exit, e.g. a path outside the repository) throws instead of giving an
+// empty output, and the uncommitted changes of the fixed files are asked of the repository each file belongs to (a base
+// config in another repository is checked in that repository). Returns the porcelain lines (empty: all committed).
+export function gitOut(args, cwd) {
+  const r = spawnSync('git', args, {cwd, encoding: 'utf8'});
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed in ${cwd} (exit ${r.status}): ${String(r.stderr || r.error || '').trim().split('\n')[0]}`);
+  return r.stdout.trim();
+}
+export function uncommittedFixed(root = configDir()) {
+  const byRepo = new Map();
+  for (const f of fixedNames(root).map((n) => fixedFile(n, root))) {
+    const top = gitOut(['rev-parse', '--show-toplevel'], path.dirname(f));
+    byRepo.set(top, [...(byRepo.get(top) ?? []), f]);
+  }
+  return [...byRepo].map(([top, files]) => gitOut(['status', '--porcelain', '--', ...files], top)).filter(Boolean).join('\n');
+}
+
 export const lastRecord = (fx) => fx.records.at(-1);
 export const baseRecord = (fx) => fx.records.at(-1);
 
@@ -63,14 +80,14 @@ function main() {
   const [action, file] = argv;
   const opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; };
   const root = configDir();
-  const git = (a) => spawnSync('git', a, {cwd: root, encoding: 'utf8'}).stdout.trim();
   const conds = loadConditions();
   const stageName = `#${conds.issue} ${conds.stage ?? 'measurement'}`;
   const fail = (m) => { console.error(`refused: ${m}`); process.exit(3); };
   const record = (stage, extra = {}) => {
-    const dirty = git(['status', '--porcelain', '--', ...fixedNames(root).map((f) => fixedFile(f, root))]);
+    let dirty, head;
+    try { dirty = uncommittedFixed(root); head = gitOut(['rev-parse', 'HEAD'], root); } catch (e) { fail(e.message); }
     if (dirty) fail(`fixed files have uncommitted changes:\n${dirty}`);
-    return {stage, fixedAtCommit: git(['rev-parse', 'HEAD']), at: new Date().toISOString(), files: digests(root), ...extra};
+    return {stage, fixedAtCommit: head, at: new Date().toISOString(), files: digests(root), ...extra};
   };
   const save = (fx) => fs.writeFileSync(file, JSON.stringify(fx, null, 1) + '\n');
   if (action === 'init') {

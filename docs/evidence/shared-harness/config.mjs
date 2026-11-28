@@ -48,6 +48,8 @@ export function baseDirOf(dir = configDir()) {
   const own = ownConditions(dir);
   if (own.extends === undefined) return null;
   if (typeof own.extends !== 'string' || !own.extends) throw new Error('conditions.json extends must be a directory relative to the config');
+  // PR #1875 CodeRabbit: an absolute path is refused (the config would not be read in another checkout).
+  if (path.isAbsolute(own.extends)) throw new Error('conditions.json extends must be a directory relative to the config, not an absolute path');
   const base = path.resolve(dir, own.extends);
   if (base === path.resolve(dir)) throw new Error('conditions.json extends names the config itself');
   if (inside(base, HARNESS_DIR)) throw new Error('conditions.json extends must not name the harness directory');
@@ -57,15 +59,27 @@ export function baseDirOf(dir = configDir()) {
 }
 const plain = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 // PR #1875 review L3: only the top-level "extends" is the base; a key of that name deeper down is merged like the other keys.
+// PR #1875 CodeRabbit: an object the base does not have (or has as another value) is merged onto {}, so a null inside it
+// removes the key there too; an array still replaces.
 export function mergeConditions(base, own, top = true) {
   const out = {...base};
   for (const [k, v] of Object.entries(own)) {
     if (top && k === 'extends') continue;
     if (v === null) delete out[k];
-    else if (plain(v) && plain(out[k])) out[k] = mergeConditions(out[k], v, false);
+    else if (plain(v)) out[k] = mergeConditions(plain(out[k]) ? out[k] : {}, v, false);
     else out[k] = v;
   }
   return out;
+}
+// PR #1875 CodeRabbit: the directory a path of conditions.json at keys (e.g. ['budget', 'priorSpend']) is relative to: the
+// config's own when its own conditions.json declares the key (null included), else the base's when the value comes from it.
+// A directory without conditions.json (a test's root) is returned as it is.
+export function declaringDir(keys, dir = configDir()) {
+  if (!fs.existsSync(path.join(dir, 'conditions.json'))) return dir;
+  let v = ownConditions(dir);
+  for (const k of keys) { if (!plain(v) || !(k in v)) { v = undefined; break; } v = v[k]; }
+  if (v !== undefined) return dir;
+  return baseDirOf(dir) ?? dir;
 }
 export function cfgPath(f, dir = configDir()) {
   const own = path.join(dir, f);

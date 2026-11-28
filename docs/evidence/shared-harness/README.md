@@ -248,6 +248,22 @@ Bashを使える水準（水準X：W＋Bash）を、`conditions.json`の`toolLev
 - `sentenceFieldProblems`は、既存の設定（#1840・#1843・#1844・#1846）で問題を示さない（試験）。
 - #1844の設定と記録は変えていない。#1844のprobeの照合（`recheckProbe`）は、`meta.json`に`startDir`が無いので操作も判定も従来どおりである。これまでどおり、各測定の照合は`results/fixation.json`の`fixedAtCommit`の共通の仕組みで行う。
 
+### #1866の測定の後の直し（PR #1875のCodeRabbitの12件、2026-11-29）
+
+#1866の測定は終わっている（`results/fixation.json`の`fixedAtCommit` `3b429132`）。次の直しは、次の測定（#1877。この仕組みと#1866の設定を使う）のためのもので、#1866の設定・記録は変えていない。直した共通の仕組みで#1866の生の記録（`/var/tmp/r1866`、固定と対になる台帳`226d63c3…`）から`buildCollection`と`judgeRun`をやり直すと、`trials.json`・`runs.json`・`published.json`・`judge.json`は公開したものとbyteで一致した（`judge.mjs`は固定の後のmoduleの差で拒否するので、同じ関数を固定の照合なしに呼んだ。PR #1875の本文）。moduleが変わるので、#1866の`fixation.mjs check`はmoduleの差（`config`・`fixation`・`run-trial`・`score`）を示す。#1866の照合と判定は、これまでどおり`fixedAtCommit`の共通の仕組みで行う（上の#1845と同じ扱い）。
+
+- `config.mjs`：`extends`の絶対pathを拒否する（別のcheckoutで読めない）。`mergeConditions`は、土台に無い（またはobjectでない）項目のobjectも`{}`に重ねるので、その中の`null`も項目を消す（配列は従来どおり置き換え）。`declaringDir`：`conditions.json`のpathの起点を、その項目を宣言した設定（自分の`conditions.json`に項目があれば自分、`null`を含む。無ければ土台）にする。
+- `run-trial.mjs`：`priorSpendProblems`・`priorProbeProblems`は、土台から継いだ`budget.priorSpend`の台帳を土台から読む（自分で書いたものは従来どおり自分から。#1866は自分で書いている）。`startWorktreeProblems`はASC CLIの`createWorktree`と同じ制約（正の安全な整数のIssue番号、`feature`・`fix`・`refactor`・`test`・`docs`・`chore`、`-`1つで区切る80文字以内のslug）を確かめる。`startWorktree`の水準で中立のcommitが失敗すれば、試行のdirectoryを消して拒否する（同じ試行番号でやり直せる。予約の前なので台帳は変わらない）。`cleanup-left.txt`を書けなかったときは、標準エラーにそう示す（`cleanupLeftMessage`）。
+- `fixation.mjs`：gitの失敗（0でない終了）を空の出力とせず拒否し、固定するfileの未commitの変更を、各fileの属するrepository（`rev-parse --show-toplevel`）で確かめる（別のrepositoryの土台も確かめる）。harnessと設定が同じrepositoryにある従来の配置では変わらない。
+- `dry-run.mjs`：`startWorktree`の設定ごとの結果を配列で持ち、すべてが合格のときだけ合格にする（`startWorktreeChecks`・`startWorktreesOk`。後の成功が先の失敗を上書きしない）。
+- `score.mjs`：`jq -n`（`--null-input`、`-rn`等）は入力を読まずに文を作るので`fabricates`に数える。`>`・`>>`の後の数字はfile名（`>1`はfile `1`への保存）で、記述子は`>&`の後（`>&1`・`1>&2`・`>&-`）だけとする（`splitRedirects`の`outFile`、`savedCopy`）。#1866の15試行の採点は変わらない（上の一致）。
+- 試験：上のそれぞれの振る舞いの試験。`run-trial.mjs`の`main`の試験と`fixation.mjs`の試験は、commitしたharnessの写しを使う（固定がharnessのrepositoryの未commitの変更も拒否するので、このcheckoutの作業中の変更に左右されない）。権限で読めなくする試験は、読めなくならない環境（root等）では検出の照合を省き、消す処理は記録から確かめる。
+
+#### #1877へ引き継ぐこと
+
+- 土台（`extends`）は1段だけなので、#1866の設定（それ自身が#1844を継ぐ）は土台にできない。#1844の設定を土台にして`budget.priorSpend`を書かなければ、その台帳は#1844の設定から読む。自分で書く`budget.priorSpend`（#1866の`results/prior/1844-ledger-2.jsonl`や`results/ledger.jsonl`を含める場合）は、新しい設定directoryからの相対pathで書く（`declaringDir`）。#1866の設定と`results/`は変えない。
+- 公開した#1866の記録の照合のやり直しは、#1866の設定のREADMEの手順の5だけを、固定と対になる台帳（`ledgerId` `226d63c3…`、公開した`results/ledger.jsonl`と同じbyte）で、`fixedAtCommit`の共通の仕組みで行う（手順1の`init`は既存の`fixation.json`を拒否する）。
+
 ## 変更するとき
 
 - 測定の途中（固定の記録の後）に変えない。固定の記録はmoduleのsha256も持つので、変えるとその測定の`run-trial.mjs`と`judge.mjs`が拒否する。

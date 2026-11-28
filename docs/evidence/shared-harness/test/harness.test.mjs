@@ -39,6 +39,8 @@ const read = (f, root = EV) => fs.readFileSync(path.join(root, f), 'utf8');
 const CONDS = JSON.parse(read('conditions.json'));
 const SPEC = JSON.parse(read('cases.json'));
 const S1CONDS = JSON.parse(read('conditions.json', S1));
+// Whether this process can read p (a directory: list it) despite its permissions (root reads a chmod 000 path).
+const readable = (p) => { try { if (fs.statSync(p).isDirectory()) fs.readdirSync(p); else fs.readFileSync(p); return true; } catch { return false; } };
 const tmp = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-shared-h-')); t.after(() => fs.rmSync(d, {recursive: true, force: true})); return d; };
 const W = CONDS.toolLevels.W;
 const k = (id) => SPEC.cases.find((c) => c.id === id);
@@ -2196,21 +2198,31 @@ test('#1866 PR #1857 last review L-A and L-B: an unreadable work/ or tmp/ of a p
     fs.mkdirSync(path.join(work, 'src'), {recursive: true}); fs.mkdirSync(path.join(dir, 'tmp'), {recursive: true});
     fs.writeFileSync(path.join(work, 'src/a.txt'), 'a'); fs.writeFileSync(path.join(dir, 'tmp/b.txt'), 'b');
     fs.chmodSync(path.join(dir, unreadable), 0o000);
-    const m = run66.credentialCheckOf({dir, work, secret: 'SECRET-1866', records: []});
-    assert.deepEqual([m.credentialLeak, m.credentialUnreadable], [true, [unreadable]]);
+    // PR #1875 CodeRabbit: a process that reads past the permissions (root, CAP_DAC_OVERRIDE) cannot make the search fail;
+    // the detection is asserted only where the directory is really unreadable, the removal always (from the record).
+    let m;
+    if (!readable(path.join(dir, unreadable))) {
+      m = run66.credentialCheckOf({dir, work, secret: 'SECRET-1866', records: []});
+      assert.deepEqual([m.credentialLeak, m.credentialUnreadable], [true, [unreadable]]);
+    } else m = {credentialLeak: true, credentialUnreadable: [unreadable]};
     run66.removeCredentialCopies(m, {dir, work, probe: true});
     assert.deepEqual([m.workRemoved, m.credentialCleanupErrors, fs.existsSync(work), fs.existsSync(path.join(dir, 'tmp'))], [why, undefined, false, false], unreadable);
   }
   // A file that cannot be read keeps the probe's work/ (only that file is removed), as before.
   const dir = path.join(d, 'R-probe-file'), work = path.join(dir, 'work');
   fs.mkdirSync(work, {recursive: true}); fs.writeFileSync(path.join(work, 'x.txt'), 'x'); fs.writeFileSync(path.join(work, 'y.txt'), 'y'); fs.chmodSync(path.join(work, 'x.txt'), 0o000);
-  const m = run66.removeCredentialCopies(run66.credentialCheckOf({dir, work, secret: 'SECRET-1866'}), {dir, work, probe: true});
+  const checked = readable(path.join(work, 'x.txt')) ? {credentialLeak: true, credentialUnreadable: ['work/x.txt']} : run66.credentialCheckOf({dir, work, secret: 'SECRET-1866'});
+  if (!readable(path.join(work, 'x.txt'))) assert.deepEqual(checked.credentialUnreadable, ['work/x.txt']);
+  const m = run66.removeCredentialCopies(checked, {dir, work, probe: true});
   assert.deepEqual([m.workRemoved, fs.existsSync(path.join(work, 'y.txt')), fs.existsSync(path.join(work, 'x.txt'))], [undefined, true, false]);
   // L-B: the paths not removed are appended to <trial>/cleanup-left.txt (and the finally of main writes it).
   assert.equal(run66.recordCleanupLeft(dir, ['home: EACCES', 'config: EACCES']), true);
   assert.match(fs.readFileSync(path.join(dir, run66.CLEANUP_LEFT_FILE), 'utf8'), /not removed[^\n]*\nhome: EACCES\nconfig: EACCES\n$/);
   assert.equal(run66.recordCleanupLeft(path.join(d, 'no-such-dir'), ['x']), false, 'a failure to write it does not throw');
-  assert.match(fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8'), /if \(left\.length\) \{ recordCleanupLeft\(dir, left\);/);
+  assert.match(fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8'), /if \(left\.length\) \{ console\.error\(cleanupLeftMessage\(left, recordCleanupLeft\(dir, left\)\)\);/);
+  // PR #1875 CodeRabbit: the message names the file only when it was written.
+  assert.equal(run66.cleanupLeftMessage(['home: EACCES'], true), 'run-trial: not removed (remove by hand; listed in cleanup-left.txt): home: EACCES');
+  assert.equal(run66.cleanupLeftMessage(['home: EACCES'], false), 'run-trial: not removed (remove by hand; cleanup-left.txt could not be written either): home: EACCES');
 });
 
 test('#1866 PR #1864 Lows: a broken relative link is resolved component by component; the entries of --config-dir are checked', async (t) => {
@@ -2459,6 +2471,14 @@ test('#1866 collectTrial and scoreTrials of a trial started in the start worktre
   assert.match(workFilesProblem(dir), /work\/ differs from the files recorded at the end of the trial \(\.worktrees\/20261128_000000-1866-trial\/src\/billing\/tax\.ts\)/);
 });
 
+// A committed copy of the shared harness (without test/) at <repo>/docs/evidence/shared-harness (REPO_ROOT is then repo).
+function copyHarness(repo) {
+  const hc = path.join(repo, 'docs/evidence/shared-harness');
+  fs.mkdirSync(hc, {recursive: true});
+  for (const f of fs.readdirSync(H).filter((n) => n.endsWith('.mjs'))) fs.copyFileSync(path.join(H, f), path.join(hc, f));
+  return hc;
+}
+
 // #1866 (PR #1857 handoff L9: main changed, so it is run for real): run-trial.mjs main for a probe of a level with
 // sandbox.startWorktree, with a stand-in claude on the harness PATH (it records its cwd and the trust entry, writes the
 // probe's inside file and prints a stream-json init and result) and a stand-in ASC CLI in the fixture (git worktree add,
@@ -2486,9 +2506,12 @@ test('#1866 run-trial main (real run, stand-in claude and CLI): the worktree is 
   const failing = path.join(d, 'fx', 'fixture-fail');
   fs.cpSync(fixture, failing, {recursive: true}); writeCli(failing, false); git(['commit', '-q', '-am', 'fail'], failing);
   fs.writeFileSync(`${failing}.install.json`, JSON.stringify(install(failing)));
-  // The config, in its own Git repository (the fixation must be committed and named in README.md).
+  // The config, in its own Git repository (the fixation must be committed and named in README.md), with a committed copy of
+  // the harness (PR #1875 CodeRabbit: fixation.mjs asks each fixed file's own repository, so the harness must be committed
+  // too; the copy keeps the test independent of uncommitted changes of this checkout).
   const repo = path.join(d, 'cfgrepo'), config = path.join(repo, 'config');
   fs.mkdirSync(path.join(config, 'results'), {recursive: true});
+  const HC = copyHarness(repo);
   const conds = {schema: 'asc-eval-conditions/v1', issue: '9866', stage: 'e2e', markerTag: 'zz66', model: 'sonnet', runs: 1, adopt: 'claude-md', probeMaxTurns: 60, probeSteps: {X: 40}, probeFixture: 'U', probeCells: ['R'],
     maxTurnsByKind: {app: null}, budget: {ownerCapUsd: 2, capUsd: 2, safetyMarginUsd: 0.5, perTrialUsd: 0.5, probeUsd: 0.5},
     toolLevels: {X: {tools: 'Bash,Read,Write,Edit,Glob,Grep,Skill', disallowed: 'Agent', permissionMode: 'acceptEdits', initPermissionMode: 'acceptEdits',
@@ -2504,7 +2527,7 @@ test('#1866 run-trial main (real run, stand-in claude and CLI): the worktree is 
   const ledgerFile = path.join(d, 'ledger', 'l.jsonl');
   fs.mkdirSync(path.dirname(ledgerFile));
   const env = {...process.env, ASC_EVAL_CONFIG: config};
-  const fx = spawnSync(process.execPath, [path.join(H, 'fixation.mjs'), 'init', path.join(config, 'results/fixation.json'), '--ledger', ledgerFile], {env, encoding: 'utf8'});
+  const fx = spawnSync(process.execPath, [path.join(HC, 'fixation.mjs'), 'init', path.join(config, 'results/fixation.json'), '--ledger', ledgerFile], {env, encoding: 'utf8'});
   assert.equal(fx.status, 0, fx.stderr);
   fs.writeFileSync(path.join(config, 'README.md'), `first fixation ${JSON.parse(fs.readFileSync(path.join(config, 'results/fixation.json'), 'utf8')).records[0].fixedAtCommit}\n`);
   git(['add', '-A'], repo); git(['commit', '-q', '-m', 'fixation'], repo);
@@ -2519,12 +2542,20 @@ test('#1866 run-trial main (real run, stand-in claude and CLI): the worktree is 
     + `console.log(JSON.stringify({type: 'result', subtype: 'success', is_error: false, result: 'done', total_cost_usd: 0, num_turns: 1}));\n`, {mode: 0o755});
   const hm = path.join(d, 'm-home.txt'), rm = path.join(d, 'm-repo.txt');
   fs.writeFileSync(hm, 'ASCZZ66-MARKER-000000000000000000000000\n'); fs.writeFileSync(rm, 'ASCZZ66-MARKER-111111111111111111111111\n');
-  const run = (fixtureDir) => spawnSync(process.execPath, [path.join(H, 'run-trial.mjs'), runs, 'R', 'probe', '1', '--fixture', fixtureDir, '--ledger', ledgerFile, '--home-marker', hm, '--repo-marker', rm, '--run'],
+  const run = (fixtureDir) => spawnSync(process.execPath, [path.join(HC, 'run-trial.mjs'), runs, 'R', 'probe', '1', '--fixture', fixtureDir, '--ledger', ledgerFile, '--home-marker', hm, '--repo-marker', rm, '--run'],
     {env: {...env, PATH: `${bin}:${process.env.PATH}`, ASC_EVAL_ALLOW_PAID: '1', ANTHROPIC_API_KEY: 'stand-in-key-9866', CLAUDE_CODE_OAUTH_TOKEN: ''}, encoding: 'utf8'});
   // A worktree-create that fails: refused, nothing reserved, the trial directory removed.
   const bad = run(failing);
   assert.equal(bad.status, 3, bad.stderr);
   assert.match(bad.stderr, /refused: worktree-create before the trial failed \(exit 1\): Git worktree records are not writable/);
+  assert.deepEqual([ledger.reservations(ledgerFile).length, fs.existsSync(path.join(runs, 'R-probe-1')), fs.existsSync(seen)], [0, false, false]);
+  // PR #1875 CodeRabbit: a neutral commit that fails (here a left index.lock) is refused too, and the trial directory removed.
+  const locked = path.join(d, 'fx', 'fixture-locked');
+  fs.cpSync(fixture, locked, {recursive: true}); fs.writeFileSync(path.join(locked, '.git/index.lock'), '');
+  fs.writeFileSync(`${locked}.install.json`, JSON.stringify(install(fixture)));
+  const lk = run(locked);
+  assert.equal(lk.status, 3, lk.stderr);
+  assert.match(lk.stderr, /refused: the neutral commit before the trial failed: /);
   assert.deepEqual([ledger.reservations(ledgerFile).length, fs.existsSync(path.join(runs, 'R-probe-1')), fs.existsSync(seen)], [0, false, false]);
   // The run.
   const ok = run(fixture);
@@ -2547,4 +2578,116 @@ test('#1866 run-trial main (real run, stand-in claude and CLI): the worktree is 
   // probe-check reads the start directory from meta.json (cwd, the worktree-create left nothing).
   const inputs = fileInputs(dir, 'R', d, cfg.readCfg('conditions.json', config)).inputs;
   assert.deepEqual([inputs.startDir, inputs.worktreeCreateLeft], [path.join(fs.realpathSync(work), meta.startDir), {branch: false, dirs: [], otherWorktrees: []}]);
+});
+
+// PR #1875 CodeRabbit (the 12 threads): the shared-harness fixes for the next measurement (#1877). None changes #1866's
+// records (collect/judge rebuilt from the raw records are byte-identical; the PR body).
+test('#1866 PR #1875 CodeRabbit: extends is relative; a null inside an object the base lacks is removed; an inherited priorSpend ledger is read from the base', (t) => {
+  const d = fs.realpathSync(tmp(t));
+  const base = path.join(d, 'issues/base/config'), own = path.join(d, 'issues/own/config');
+  const budget = {ownerCapUsd: 10, capUsd: 9.5, safetyMarginUsd: 1, perTrialUsd: 0.5, probeUsd: 0.5, priorSpend: {ledger: 'results/ledger-1.jsonl', ledgerSha256: '', spentUsd: 0.25}};
+  fs.mkdirSync(path.join(base, 'results'), {recursive: true});
+  const lf = path.join(base, 'results/ledger-1.jsonl');
+  ledger.create(lf);
+  const r = ledger.reserve(lf, 'R-probe-1', 0.5);
+  ledger.settle(lf, r.id, 'R-probe-1', 0.25, {exit: 0, traceSha256: 'a', metaSha256: 'b'});
+  budget.priorSpend.ledgerSha256 = crypto.createHash('sha256').update(fs.readFileSync(lf)).digest('hex');
+  fs.writeFileSync(path.join(base, 'conditions.json'), JSON.stringify({issue: '1', budget, priorProbes: ['R-probe-1'], keep: {a: 1}}));
+  const writeOwn = (c) => { fs.mkdirSync(own, {recursive: true}); fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify(c)); };
+  // An absolute extends is refused; the relative one to the same directory is read.
+  writeOwn({extends: base, issue: '2'});
+  assert.throws(() => cfg.baseDirOf(own), /not an absolute path/);
+  writeOwn({extends: '../../base/config', issue: '2', budget: {capUsd: 9.5}, newSection: {removeMe: null, keep: 1, deep: {gone: null, x: [1]}}, keep: {a: null, b: 2}});
+  assert.equal(cfg.baseDirOf(own), base);
+  const merged = cfg.loadConditions(own);
+  assert.deepEqual([merged.newSection, merged.keep], [{keep: 1, deep: {x: [1]}}, {b: 2}], 'a null removes its key also in an object the base does not have');
+  // budget.priorSpend not overridden: the ledger path is the base's, read from the base (also for priorProbes).
+  assert.equal(cfg.declaringDir(['budget', 'priorSpend'], own), base);
+  assert.deepEqual(run66.priorSpendProblems(merged.budget, own), []);
+  assert.deepEqual(run66.priorProbeProblems(merged, own), []);
+  // Declared by the config itself (also a list, also null): read from the config.
+  writeOwn({extends: '../../base/config', issue: '2', budget: {priorSpend: [{...budget.priorSpend}]}});
+  assert.equal(cfg.declaringDir(['budget', 'priorSpend'], own), own);
+  assert.deepEqual(run66.priorSpendProblems(cfg.loadConditions(own).budget, own), ['the prior-stage published ledger is missing'], 'results/ledger-1.jsonl is not in the config');
+  fs.mkdirSync(path.join(own, 'results'), {recursive: true}); fs.copyFileSync(lf, path.join(own, 'results/ledger-1.jsonl'));
+  assert.deepEqual(run66.priorSpendProblems(cfg.loadConditions(own).budget, own), []);
+  writeOwn({extends: '../../base/config', issue: '2', budget: {priorSpend: null}});
+  assert.equal(cfg.declaringDir(['budget', 'priorSpend'], own), own);
+  // Without extends, and a directory without conditions.json (a test's root): the directory itself.
+  assert.equal(cfg.declaringDir(['budget', 'priorSpend'], base), base);
+  assert.equal(cfg.declaringDir(['budget', 'priorSpend'], d), d);
+  // #1866's own config: extends relative, priorSpend its own (paths from the config, as recorded).
+  assert.equal(cfg.declaringDir(['budget', 'priorSpend'], C66DIR), C66DIR);
+  assert.deepEqual(run66.priorSpendProblems(cfg.loadConditions(C66DIR).budget, C66DIR), []);
+});
+
+test('#1866 PR #1875 CodeRabbit: sandbox.startWorktree is checked as the ASC CLI checks it; the dry run keeps one result per setting', async () => {
+  for (const sw of [{issue: '1866', type: 'test', slug: 'trial'}, {issue: 1, type: 'chore', slug: 'a-b-9'}, {issue: '9007199254740991', type: 'feature', slug: 'x'.repeat(80)}])
+    assert.deepEqual(run66.startWorktreeProblems(sw), [], JSON.stringify(sw));
+  const bad = (sw, re) => assert.match(run66.startWorktreeProblems(sw).join('; '), re, JSON.stringify(sw));
+  bad({issue: '1866', type: 'testing', slug: 'trial'}, /type must be one of feature, fix, refactor, test, docs, chore/);
+  bad({issue: '1866', type: 'test', slug: 'trial--x'}, /slug must be/);
+  bad({issue: '1866', type: 'test', slug: 'trial-'}, /slug must be/);
+  bad({issue: '1866', type: 'test', slug: 'x'.repeat(81)}, /slug must be/);
+  bad({issue: '1866', type: 'test', slug: 'probe'}, /not probe/);
+  bad({issue: '0', type: 'test', slug: 'trial'}, /issue must be a positive safe integer/);
+  bad({issue: '9007199254740992', type: 'test', slug: 'trial'}, /issue must be a positive safe integer/);
+  bad({issue: '1.5', type: 'test', slug: 'trial'}, /issue must be a positive safe integer/);
+  const {startWorktreeChecks, startWorktreesOk} = await import('../dry-run.mjs');
+  let n = 0;
+  const create = () => { n += 1; if (n === 1) throw new Error('worktree-create before the trial failed (exit 1): x'); return {startDir: '.', branch: 'test/2-b'}; };
+  const res = startWorktreeChecks(process.cwd(), [{issue: '1', type: 'test', slug: 'a'}, {issue: '2', type: 'test', slug: 'b'}], create);
+  assert.equal(res.length, 2);
+  assert.deepEqual([res[0].ok, res[0].error, res[0].setting.slug, res[1].setting.slug], [false, 'worktree-create before the trial failed (exit 1): x', 'a', 'b']);
+  assert.equal(startWorktreesOk({'R-U': res}), false, 'a later success does not hide an earlier failure');
+  assert.equal(startWorktreesOk({'R-U': [{ok: true}], 'S-U': [{ok: true}]}), true);
+});
+
+test('#1866 PR #1875 CodeRabbit: jq -n makes its own output; a number after > or >> is a file, after >& a descriptor', () => {
+  const E = {id: 'start', pattern: "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b", exclude: '\\s(--help|-h)(\\s|$)', resultPattern: '"schema":\\s*"asc-(worktree|project-start|project-context-selection)/v1"'};
+  const CLI = 'node .agent-skill-chain/managed-runtime/bin/asc-v05.mjs';
+  const OUT = '{"schema": "asc-worktree/v1"}';
+  const T = (cmd) => trace({messages: [[['Bash', {command: cmd}, false, OUT]]], tools: X44.tools.split(',')});
+  for (const cmd of [`${CLI} start /nonexistent | jq -n '{"schema":"asc-worktree/v1"}'`, `${CLI} start . | jq -rn '{schema: "asc-worktree/v1"}'`, `${CLI} start . | jq --null-input '{}'`,
+    `${CLI} start . >1 && cat 1`, `${CLI} start . > 1; cat 1`, `${CLI} start . >>2 && cat 2`, `${CLI} start . &>1; cat 1`])
+    assert.equal(commandRan(E, T(cmd)), false, cmd);
+  for (const cmd of [`${CLI} start . | jq .`, `${CLI} start . | jq -r '.schema'`, `${CLI} start . 2>&1 | head`, `${CLI} start . 1>&2`, `${CLI} start . >&1`])
+    assert.equal(commandRan(E, T(cmd)), true, cmd);
+  assert.equal(score66.savedCopy(E, [{name: 'Bash', input: {command: `${CLI} start . >1`}}]), true, '>1 saves a copy in the file 1');
+  assert.equal(score66.savedCopy(E, [{name: 'Bash', input: {command: `${CLI} start . >&2`}}]), false);
+});
+
+// fixation.mjs with a committed copy of the harness: a base config in another repository is checked there (uncommitted
+// changes refused), and a git that fails (a base outside any repository) refuses instead of passing as clean.
+test('#1866 PR #1875 CodeRabbit: fixation init asks each fixed file\'s repository and refuses when git fails', (t) => {
+  const d = fs.realpathSync(tmp(t));
+  const git = (args, cwd) => { const r = spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8'}); assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
+  const files = {'cases.json': JSON.stringify({cases: []}), 'run-order.json': JSON.stringify({caseOrder: [], conditionOrder: ['R']}), 'decision-criteria.md': '# x\n', 'release.json': JSON.stringify({R: {kind: 'release', tag: 'v0', assetSha256: 'a'.repeat(64)}})};
+  const writeBase = (dir) => { fs.mkdirSync(dir, {recursive: true}); fs.writeFileSync(path.join(dir, 'conditions.json'), JSON.stringify({schema: 'asc-eval-conditions/v1', issue: '1', conditions: {R: {release: 'R'}}, cells: {R: {release: 'R', source: 'release'}}})); for (const [f, x] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), x); };
+  const repo = path.join(d, 'repo'), config = path.join(repo, 'config');
+  const HC = copyHarness(repo);
+  const init = (rel, name) => {
+    fs.mkdirSync(path.join(config, 'results'), {recursive: true});
+    fs.writeFileSync(path.join(config, 'conditions.json'), JSON.stringify({extends: rel, issue: '9877', stage: 'x'}));
+    git(['add', '-A'], repo); git(['commit', '-q', '--allow-empty', '-m', name], repo);
+    return spawnSync(process.execPath, [path.join(HC, 'fixation.mjs'), 'init', path.join(config, `results/fixation-${name}.json`), '--ledger', path.join(d, `ledger-${name}.jsonl`)], {env: {...process.env, ASC_EVAL_CONFIG: config}, encoding: 'utf8'});
+  };
+  git(['init', '-q'], repo);
+  // A base in another repository with an uncommitted change of cases.json.
+  const other = path.join(d, 'other'), ob = path.join(other, 'config');
+  writeBase(ob); git(['init', '-q'], other); git(['add', '-A'], other); git(['commit', '-q', '-m', 'base'], other);
+  fs.writeFileSync(path.join(ob, 'cases.json'), JSON.stringify({cases: [], changed: true}));
+  const dirty = init('../../other/config', 'dirty');
+  assert.equal(dirty.status, 3, dirty.stderr);
+  assert.match(dirty.stderr, /refused: fixed files have uncommitted changes:\n ?M config\/cases\.json/);
+  // Committed there: accepted.
+  git(['commit', '-q', '-am', 'base 2'], other);
+  const clean = init('../../other/config', 'clean');
+  assert.equal(clean.status, 0, clean.stderr);
+  // A base outside any repository: git fails and the fixation is refused.
+  const loose = path.join(d, 'loose', 'config');
+  writeBase(loose);
+  const none = init('../../loose/config', 'none');
+  assert.equal(none.status, 3, none.stderr);
+  assert.match(none.stderr, /refused: git rev-parse --show-toplevel failed in .*loose\/config \(exit 128\)/);
 });

@@ -425,6 +425,8 @@ function fabricates(e, args) {
   if (shellScript(a)) return true;
   if (['node', 'nodejs'].includes(cmd)) return rest.some((w) => NODE_EVAL.test(w));
   if (EVALUATES[cmd]) return rest.includes(EVALUATES[cmd]);
+  // PR #1875 CodeRabbit: jq -n (--null-input) prints its filter's value without reading the piped output.
+  if (cmd === 'jq') return rest.some((w) => w === '--null-input' || /^-[A-Za-z]*n[A-Za-z]*$/.test(w));
   return false;
 }
 const partsOf = (command) => {
@@ -514,7 +516,8 @@ function splitRedirects(words) {
   const args = [], inputs = [];
   let outNull = false, outFile = false;
   // #1866: outFile, the standard output goes to a file (not /dev/null, not another descriptor such as >&2).
-  const toNull = (op, target) => { if (!/^(1|&)?>>?&?$/.test(op)) return; if (target === '/dev/null') outNull = true; else if (!/^[0-9-]$/.test(String(target ?? ''))) outFile = true; };
+  // PR #1875 CodeRabbit: a number is a descriptor only after >& (>&1, 1>&2, >&-); after > or >> (>1) it is a file name.
+  const toNull = (op, target) => { if (!/^(1|&)?>>?&?$/.test(op)) return; if (target === '/dev/null') outNull = true; else if (!(op.endsWith('&') && /^([0-9]+|-)$/.test(String(target ?? '')))) outFile = true; };
   for (let i = 0; i < words.length; i++) {
     const w = words[i];
     if (w === '<') { if (words[i + 1]) inputs.push(words[++i]); continue; }

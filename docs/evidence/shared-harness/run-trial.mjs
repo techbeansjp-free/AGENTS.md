@@ -26,7 +26,7 @@ import {differences, lastRecord, refixAfterMeasurement} from './fixation.mjs';
 import {pinned, gitEnv, releasePlaceholders, workChanges, unreachedChanges} from './make-fixture.mjs';
 import {orderRefusal, probeCompareProblems} from './order.mjs';
 import {approvalProblems, markerTag} from './markers.mjs';
-import {REPO_ROOT, configDir, loadSpec} from './config.mjs';
+import {REPO_ROOT, configDir, declaringDir, loadSpec} from './config.mjs';
 
 const repoRoot = REPO_ROOT;
 export const PAID_ENV = 'ASC_EVAL_ALLOW_PAID';
@@ -67,8 +67,11 @@ export function priorSpendProblems(budget = BUDGET, root = configDir()) {
   }
   let total = 0;
   const seen = new Set();
+  // PR #1875 CodeRabbit: a priorSpend inherited from the base config (extends) is read from the base; one the config
+  // declares itself, from the config (config.mjs declaringDir).
+  const from = declaringDir(['budget', 'priorSpend'], root);
   for (const e of entries) {
-    const f = path.join(root, String(e.ledger ?? ''));
+    const f = path.join(from, String(e.ledger ?? ''));
     if (!e.ledger || !fs.existsSync(f)) return [...p, 'the prior-stage published ledger is missing'];
     if (seen.has(path.resolve(f))) p.push(`the prior-stage ledger ${e.ledger} is listed twice`);
     seen.add(path.resolve(f));
@@ -89,7 +92,7 @@ export function priorProbeProblems(conds = loadConditions(), root = configDir())
   const names = conds.priorProbes;
   if (!conds.budget?.priorSpend) return ['conditions.json priorProbes needs budget.priorSpend (the ledger they ran under)'];
   if (Array.isArray(conds.budget.priorSpend)) return ['conditions.json priorProbes needs a single budget.priorSpend ledger (the re-fixation of the same measurement)'];
-  const f = path.join(root, conds.budget.priorSpend.ledger);
+  const f = path.join(declaringDir(['budget', 'priorSpend'], root), conds.budget.priorSpend.ledger);
   if (!fs.existsSync(f)) return ['the prior-stage published ledger is missing'];
   const settled = new Set(ledgerOps.settlements(f).keys());
   const reserved = ledgerOps.reservedNames(f);
@@ -197,6 +200,7 @@ function openAncestors(p, root) {
 }
 
 export const CLEANUP_LEFT_FILE = 'cleanup-left.txt';
+export const cleanupLeftMessage = (left, recorded) => `run-trial: not removed (remove by hand; ${recorded ? `listed in ${CLEANUP_LEFT_FILE}` : `${CLEANUP_LEFT_FILE} could not be written either`}): ${left.join('; ')}`;
 export function recordCleanupLeft(dir, left) {
   try { fs.writeFileSync(path.join(dir, CLEANUP_LEFT_FILE), `${new Date().toISOString()} not removed (home/ and config/ may hold a copy of the credential; remove by hand):\n${left.map((l) => `${l}\n`).join('')}`, {flag: 'a'}); return true; } catch { return false; }
 }
@@ -504,12 +508,16 @@ export function installProblems(install, work, cell, fixtureId) {
 // installed ASC CLI's worktree-create, run by the harness outside the sandbox (never by the model), on the project work/.
 // sw is conditions.json toolLevels.<id>.sandbox.startWorktree {issue, type, slug}. Returns the worktree relative to
 // work/ (startDir, .worktrees/<name>), its branch and base; throws when the CLI fails or reports anything else.
+export const START_WORKTREE_TYPES = ['feature', 'fix', 'refactor', 'test', 'docs', 'chore'];
 export function startWorktreeProblems(sw) {
   if (!sw || typeof sw !== 'object') return ['sandbox.startWorktree must be an object {issue, type, slug}'];
   const p = [];
-  if (!/^[0-9]+$/.test(String(sw.issue ?? ''))) p.push('sandbox.startWorktree.issue must be a number');
-  if (!/^[a-z]+$/.test(String(sw.type ?? ''))) p.push('sandbox.startWorktree.type must be lower-case letters');
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(String(sw.slug ?? '')) || sw.slug === 'probe') p.push('sandbox.startWorktree.slug must be lower-case letters, digits and -, and not probe (the probe step uses it)');
+  // PR #1875 CodeRabbit: as the ASC CLI's createWorktree (src/migration.mjs) checks them, so a dry run does not pass what
+  // the trial's worktree-create refuses: a positive safe integer, a standard branch type, a portable slug of at most 80.
+  const n = /^[0-9]+$/.test(String(sw.issue ?? '')) ? Number(sw.issue) : NaN;
+  if (!(Number.isSafeInteger(n) && n > 0)) p.push('sandbox.startWorktree.issue must be a positive safe integer');
+  if (!START_WORKTREE_TYPES.includes(sw.type)) p.push(`sandbox.startWorktree.type must be one of ${START_WORKTREE_TYPES.join(', ')}`);
+  if (typeof sw.slug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(sw.slug) || sw.slug.length > 80 || sw.slug === 'probe') p.push('sandbox.startWorktree.slug must be lower-case letters and digits joined by single -, at most 80, and not probe (the probe step uses it)');
   return p;
 }
 export function createStartWorktree(work, sw, {node = process.execPath, env = {...gitEnv(work), PATH: process.env.PATH}} = {}) {
@@ -620,7 +628,9 @@ function main() {
     if (problems.length) { fs.rmSync(dir, {recursive: true, force: true}); unlock(); fail(problems.join('; ')); }
     // #1866: with sandbox.startWorktree, the neutral commit and the worktree the user makes in their terminal come before
     // the reservation (a worktree-create that fails reserves nothing); the session starts in that worktree.
-    let applied = sw ? applyCondition(work) : null, start = null;
+    // PR #1875 CodeRabbit: a neutral commit that fails removes the trial directory too (a rerun is not refused as existing).
+    let applied = null, start = null;
+    if (sw) { try { applied = applyCondition(work); } catch (e) { fs.rmSync(dir, {recursive: true, force: true}); unlock(); fail(`the neutral commit before the trial failed: ${e.message ?? e}`); } }
     if (sw) { try { start = createStartWorktree(work, sw); } catch (e) { fs.rmSync(dir, {recursive: true, force: true}); unlock(); fail(e.message); } }
     const cwd = start ? path.join(work, start.startDir) : work;
     const ctx = probe ? ctxNow(start ? cwd : null) : null;
@@ -699,7 +709,8 @@ function main() {
     try { left = removeAll([home, config, path.join(dir, 'bin'), path.join(dir, 'tmp')], dir); } finally { unlock(); }
     // PR #1857 last review L-B (#1866): what was not removed is also written to <trial>/cleanup-left.txt (not settled, not
     // part of the records), so it is found later without the saved standard error.
-    if (left.length) { recordCleanupLeft(dir, left); console.error(`run-trial: not removed (remove by hand; listed in ${CLEANUP_LEFT_FILE}): ${left.join('; ')}`); process.exitCode = 1; }
+    // PR #1875 CodeRabbit: the file is named only when it was written.
+    if (left.length) { console.error(cleanupLeftMessage(left, recordCleanupLeft(dir, left))); process.exitCode = 1; }
   }
 }
 
