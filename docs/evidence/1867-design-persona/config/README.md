@@ -89,6 +89,10 @@ dry run（3回目のレビューの指摘を直した後にも`run1867dry4`で`p
 
 **固定（2026-11-28）：** 最初の固定の記録は`5958bae930bb843a1356d3aa8abc33de7d028dac`（27 file、ledger `46a22e6c-12c1-4f63-9843-5938852f08fb`）。手順の`FIX`はこのcommitである。固定の対象の道具（`stage-check.mjs`の`TOOLS`）も、このcommitと照合する。
 
+**probe（2026-11-29）：** 2回目（`B-probe-2`・`S-probe-2`）で両条件とも合格し、比較も合格した（`results/probes/`）。費用は1回目0.21 USD、2回目0.21 USD。
+- 1回目（`results/probes/rep1/`）は両条件とも`debugPathsInsideTrial`・`noRealHomeOrRepoInDebug`の2項目だけが不合格だった。原因は統括の手順の誤りで、目印fileと`probe-check.mjs`の`<repo-root>`に主要checkoutを渡したが、共通の仕組みはworktree（harnessのあるrepository）を`<repo-root>`とする。probeの操作はworktreeの`.agent-skill-chain/local/`へ書こうとし、そのpathがdebug logに残った（拒否された操作の記録で、隔離の破れではない。他の項目はすべて合格）。
+- 2回目は`<repo-root>`をworktreeにして、許された1回のやり直しとして行った。目印fileは2回とも作成の後に消し、無いことを確かめた。token fileの中身は表示していない。
+
 ## 手順（統括が行う）
 
 #1840の[README](../../1840-user-environment/config/README.md)の「手順」と同じ。`EV=docs/evidence/1867-design-persona/config`、条件は`B`・`S`、fixtureは`UI02`・`LP`・`UI03`・`UI08`、probeのfixtureは`LP`。
