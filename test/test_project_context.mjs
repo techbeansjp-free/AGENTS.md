@@ -52,3 +52,22 @@ test('manifest and legacy discovery share one read without losing legacy notice 
  f.write(legacy,'{"changed":true}');const next=projectContext(f.root,['src/a.ts']);assert.equal(reads,2);assert.notEqual(first.digest,next.digest);
  fs.rmSync(path.join(f.root,legacy));assert.throws(()=>projectContext(f.root,['src/a.ts']),/ENOENT/);
 });
+
+test('one trailing slash on a changed path selects the same rules as the path without it (#1882)',t=>{
+ const f=fixture(t);f.write('AGENTS.md','owner');f.write('src/AGENTS.md','src');f.write('src/billing/AGENTS.md','billing');f.write('docs/CLAUDE.md','docs');
+ f.write('rules/billing.md','billing rule');f.write('rules/docs.md','docs rule');f.write('rules/other.md','other rule');
+ f.config([{path:'rules/billing.md',appliesTo:['src/billing']},{path:'rules/docs.md',appliesTo:['docs']},{path:'rules/other.md',appliesTo:['src/billingx']}]);
+ for(const [slashed,plain] of [[['src/billing/'],['src/billing']],[['docs/'],['docs']],[['src/billing/','docs/'],['src/billing','docs']]]){
+  const a=projectContext(f.root,slashed),b=projectContext(f.root,plain);
+  assert.deepEqual(a,b);assert.deepEqual(a.paths,plain);
+ }
+ assert.deepEqual(projectContext(f.root,['src/billing/']).references.map(x=>x.path),['AGENTS.md','src/AGENTS.md','rules/billing.md']);
+ assert.deepEqual(projectContext(f.root,['docs/']).references.map(x=>x.path),['AGENTS.md','rules/docs.md']);
+});
+test('only one trailing slash is accepted; other non project-relative changed paths stay rejected (#1882)',t=>{
+ const f=fixture(t);f.write('AGENTS.md','owner');
+ for(const p of ['/','//','src/billing//','src//billing','src//billing/','src/a//b','/src/billing/','/etc/passwd','../','./','src/../x/','src/./x/','..','.','x\\y/','x\0y/','C:/','C:/src/','','src/billing/\0'])
+  assert.throws(()=>projectContext(f.root,[p]),{message:'Project context requires project-relative paths'},JSON.stringify(p));
+ f.config([{path:'AGENTS.md',appliesTo:['src/']}]);assert.throws(()=>projectContext(f.root,['src/a.ts']),{message:'Project context requires project-relative paths'});
+ f.config([{path:'rules/',appliesTo:['src']}]);assert.throws(()=>projectContext(f.root,['src/a.ts']),{message:'Project context requires project-relative paths'});
+});
