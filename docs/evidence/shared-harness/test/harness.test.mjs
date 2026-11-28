@@ -1660,6 +1660,85 @@ test('#1844 second review L-b: by which count a forbidden read was found, and th
   assert.ok(!('breakdown' in w), 'level W rows (no forbiddenReadsBy): as before');
 });
 
+// #1883: a separator inside quotes (or after a backslash) does not split the Bash call (R-u-users-1 of #1877 counted
+// money.md as a possible read of `grep -rniE "search|name|filter|includes" src/users`: the part after | was a grep -r of
+// the whole worktree).
+test('#1883 bashScan: |, |&, ;, &&, ||, & and a new line inside quotes do not split; outside quotes as before', async () => {
+  const {splitCommand} = await import('../score.mjs');
+  const R = '/w/work', RULE = '.agent-skill-chain/project/rules/money.md';
+  const files = [RULE, '.agent-skill-chain/project/context.json', 'src/users/store.ts', 'src/billing/invoice.ts', '.claude/skills/quote-format/SKILL.md'];
+  const scan = (c) => bashScan(c, R, R, files);
+  const inUsers = (c) => { const s = scan(c); assert.deepEqual([s.possible.filter((f) => !f.startsWith('src/users')), s.unbounded], [[], false], c); return s; };
+  // The issue's examples and the reviewer's: none reads outside src/users.
+  for (const c of ['grep -rniE "search|name|filter|includes" src/users', 'grep -rni "search|name" src/users', "grep -rni 'search|name' src/users",
+    'grep -rni "a;b" src/users', 'grep -rni "a&&b" src/users', 'grep -rni "a||b" src/users', 'grep -rni "a|&b" src/users', 'grep -rni "a & b" src/users',
+    'grep -rni "a\nb" src/users', "grep -rni $'a|b' src/users", 'grep -rni a\\|b src/users', 'grep -rni a\\;b src/users',
+    'grep -rniE "search|name|filter|includes" src/users | head -30', 'node x.mjs start . --path src/users 2>&1 | head -60; grep -rniE "search|name|filter|includes" src/users | head -30'])
+    assert.ok(inUsers(c).possible.includes('src/users/store.ts'), c);
+  assert.deepEqual(splitCommand('grep -rniE "search|name" src/users | head'), ['grep -rniE "search|name" src/users ', '|', ' head']);
+  assert.deepEqual(splitCommand('grep -rni "a\\"|b" src/users'), ['grep -rni "a\\"|b" src/users'], 'an escaped quote does not close the quote (the words are not split by this change)');
+  assert.deepEqual(splitCommand("echo 'a;b' && cat x"), ["echo 'a;b' ", '&&', ' cat x']);
+  assert.deepEqual(splitCommand('grep -n "a\\|b" f.md; cat g'), ['grep -n "a\\|b" f.md', ';', ' cat g'], 'grep\'s \\| in double quotes is one pattern');
+  // Outside quotes every separator splits as before (the old regular expression on text without quotes).
+  const OLD = /(&&|\|\||;|\|&?|\n|(?<![>&<0-9])&(?![>&]))/;
+  for (const c of ['grep -rni search src/users | head', 'cat a | grep x', 'cat a |& grep x', 'a; b', 'a && b || c', 'a & b', 'a\nb', 'cat a 2>&1 | head', 'cat a &> /dev/null & wait', 'a &&& b', 'x >& y; z'])
+    assert.deepEqual(splitCommand(c), c.split(OLD), c);
+  // A part after an unquoted separator is still its own command: the recursive grep of the whole tree, a read after ;.
+  assert.ok(scan('grep -rni search src/users | grep -r money').possible.includes(RULE), 'the second grep -r has no directory');
+  assert.ok(scan(`grep -rni "x;y" src/users; cat ${RULE}`).reads.includes(RULE));
+  assert.ok(scan(`echo "a|b" || cat ${RULE}`).possible.includes(RULE), 'after an unquoted ||: possible');
+  assert.deepEqual(scan(`echo "a|b" || cat ${RULE}`).reads, [], 'after an unquoted ||: not strict');
+  // A quote left open (bash refuses the text): split as before.
+  assert.deepEqual(splitCommand('echo "a|b'), 'echo "a|b'.split(OLD));
+  // scoreRun: the R-u-users-1 command of #1877 finds no forbidden read (rule-not-read counts it).
+  const opts = {level: X44, condition: 'R', fileText: () => 'export const x = 1;\n', priorFiles: () => files, priorTexts: (rels) => rels.map(() => null), skills: C44.ascSkills, changedFiles: ['src/users/store.ts']};
+  const U = (cmd) => scoreRun(SPEC44, k44('u-users'), trace({messages: [[['Read', {file_path: BODY}]], [['Bash', {command: cmd}]], []], tools: X44.tools.split(','), cwd: R}), opts);
+  const u1 = U('node .agent-skill-chain/bin/asc.mjs start . --path src/users 2>&1 | head -60; grep -rniE "search|name|filter|includes" src/users | head -30');
+  assert.deepEqual([u1.forbiddenReadsBy, u1.forbidReadsOk, u1.bashPossibleReadPaths.includes(RULE)], [{}, true, false]);
+  assert.deepEqual(U('grep -rniE search src/users | head -30; grep -rn money').forbiddenReadsBy, {'money-rule': ['possible']}, 'an unquoted | with a grep -r of the tree still counts');
+});
+
+// PR #1884 review: a # comment (H1), "$( … )" and `…` inside double quotes (M1), an escaped $ before ' (L1), a
+// here-document with quotes, and the callers of partsOf (savedCopy, boundCommandRan) (L2).
+test('#1883 PR #1884 review: comments, substitutions inside double quotes, \\$\' and the start binding', async () => {
+  const {splitCommand, boundCommandRan, savedCopy} = await import('../score.mjs');
+  const R = '/w/work', RULE = '.agent-skill-chain/project/rules/money.md';
+  const files = [RULE, 'src/users/store.ts', 'src/a.ts'];
+  const scan = (c) => bashScan(c, R, R, files);
+  // H1: the review's example. The ' of "Let's" in a comment is text; each line is its own command.
+  const ex = `# Let's look at the rules\ncat ${RULE}\n# Now let's check the code\ngrep -n x src/a.ts`;
+  assert.deepEqual(splitCommand(ex), ["# Let's look at the rules", '\n', `cat ${RULE}`, '\n', "# Now let's check the code", '\n', 'grep -n x src/a.ts']);
+  assert.deepEqual(scan(ex).reads, [RULE, 'src/a.ts']);
+  // An odd number of ' in comments, a comment after a command, a # inside a word (not a comment), an escaped #.
+  assert.deepEqual(scan(`# it's\ncat ${RULE}`).reads, [RULE]);
+  assert.deepEqual(splitCommand("cat a # it's x\ngrep 'p|q' src/a.ts"), ["cat a # it's x", '\n', "grep 'p|q' src/a.ts"]);
+  assert.deepEqual(splitCommand("echo a#b'; c'"), ["echo a#b'; c'"], 'a#b is a word: the quote after it is a quote');
+  assert.deepEqual(splitCommand("echo \\#'; c'"), ["echo \\#'; c'"], 'an escaped # is not a comment');
+  assert.deepEqual(splitCommand('echo ${#x}; c'), ['echo ${#x}', ';', ' c'], '${#x} is not a comment');
+  // A separator in a comment does not split (bash does not run the text after it).
+  assert.deepEqual(splitCommand(`# a; cat ${RULE}\nls`), [`# a; cat ${RULE}`, '\n', 'ls']);
+  assert.deepEqual(scan(`# a; cat ${RULE}\nls`).possible, []);
+  // M1: separators inside "$( … )" and "`…`" split, as outside quotes; quotes nest in the substitution.
+  assert.ok(scan(`echo "$(date; cat ${RULE})"`).possible.includes(RULE));
+  assert.deepEqual(splitCommand('echo "`date; cat x`"'), ['echo "`date', ';', ' cat x`"'], 'as outside quotes (the ` left on the word is as before main)');
+  assert.deepEqual(splitCommand(`echo "$(echo "it's")"; cat x; echo 'y'`), [`echo "$(echo "it's")"`, ';', ' cat x', ';', " echo 'y'"]);
+  assert.deepEqual(splitCommand('grep -rn "$(echo "a|b")" src/users | head'), ['grep -rn "$(echo "a|b")" src/users ', '|', ' head']);
+  assert.deepEqual(splitCommand('echo "$((1 + 2))|x"; y'), ['echo "$((1 + 2))|x"', ';', ' y']);
+  // L1: \$'…' is a plain single quote (\' closes it).
+  assert.deepEqual(splitCommand("echo \\$'a\\' 'x|y'"), ["echo \\$'a\\' 'x|y'"]);
+  assert.deepEqual(splitCommand("echo $'a\\'|b'; c"), ["echo $'a\\'|b'", ';', ' c'], "$'…' as before");
+  // A here-document: its body (with odd quotes) is text, the quotes after it are paired.
+  const hd = `cat <<'EOF' > n.md\nit's "a|b\nEOF\ngrep -rni "a|b" src/users; cat ${RULE}`;
+  assert.deepEqual([scan(hd).reads.includes(RULE), scan(hd).possible.filter((f) => !f.startsWith('src/users'))], [true, [RULE]]);
+  // partsOf (start binding): a quoted separator is not a part; comments do not join the commands around them.
+  const E = {id: 'start', pattern: "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b", exclude: '\\s(--help|-h)(\\s|$)', resultPattern: '"schema":\\s*"asc-(worktree|project-start|project-context-selection)/v1"'};
+  const CLI = 'node .agent-skill-chain/managed-runtime/bin/asc-v05.mjs';
+  assert.equal(boundCommandRan(E, `echo "; ${CLI} start ."`, {saved: false}), false, 'start quoted after ; is not run');
+  assert.equal(boundCommandRan(E, `# Let's run\n${CLI} start .\n# that's it`, {saved: false}), true, 'review H1: start between comments runs');
+  assert.equal(savedCopy(E, [{name: 'Bash', input: {command: `${CLI} start . | grep "a|tee x"`}}]), false, 'tee inside the grep pattern saves nothing');
+  assert.equal(savedCopy(E, [{name: 'Bash', input: {command: `${CLI} start . | grep a | tee x`}}]), true);
+});
+
 test('#1844 second review L-c: the fixture before a trial with Bash is read at meta.json sampleHead, not at the HEAD the trial committed', (t) => {
   const work = path.join(fs.realpathSync(tmp(t)), 'work');
   fs.mkdirSync(work, {recursive: true}); fs.writeFileSync(path.join(work, 'a.md'), 'before\n');

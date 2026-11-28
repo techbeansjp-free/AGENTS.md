@@ -449,8 +449,60 @@ export function jqFilter(args) {
   return null;
 }
 const jqReadsInput = (filter) => filter !== null && /\binputs?\b/.test(filter.replace(/"(?:[^"\\]|\\[^(])*"/g, '""'));
+// #1883: a command text split at &&, ||, ;, |&, |, a new line and a lone & (not of >&, &>, 2>&1) as [part, sep, part, …]
+// (the form of String.split with the separator captured), but not inside quotes ('…', "…", $'…'), after a backslash
+// (\; \| \" and a backslash-newline are not separators) or in a comment. `grep -rniE "search|name" src/users` is one part,
+// as bash runs it.
+// - PR #1884 review H1: a # that begins a word (at the start, after a blank or after ; & | ( ) < >) outside quotes begins
+//   a comment until the new line: its quotes and separators are text (`# Let's look` does not open a quote), and the new
+//   line after it splits. The comment stays in its part (a part that is only a comment has the head word #, as before).
+// - PR #1884 review M1: command substitutions ($( … ), `…`) are followed, also inside "…": their quotes nest (a " in
+//   "$(echo "a")" does not close the outer one) and their separators split, as outside quotes before (`echo "$(date; cat
+//   x)"` has the part ` cat x)"`). A ( … ) subshell and $(( … )) are counted so that the ) of $( … ) is found.
+// - PR #1884 review L1: $' begins an ANSI-C quote only when the $ is not escaped (\$'…' is a plain single quote).
+// With a quote or a substitution left open (bash refuses the text) the text is split as before, ignoring quotes.
+const SEPARATORS = /(&&|\|\||;|\|&?|\n|(?<![>&<0-9])&(?![>&]))/;
+const WORD_START = /[\s;&|()<>]/;
+export function splitCommand(text) {
+  const s = String(text), out = [];
+  // stack: the open contexts, innermost last: '"', '$(' (a command substitution), '(' (a subshell or a nested ( in a
+  // substitution), '`'. q: an open single quote ("'" or "$'"), which nests nothing.
+  const stack = [];
+  let start = 0, q = null, escaped = -1;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q === "'") { if (c === "'") q = null; continue; }
+    if (q === "$'") { if (c === '\\') i++; else if (c === "'") q = null; continue; }
+    if (c === '\\') { escaped = ++i; continue; }
+    const top = stack[stack.length - 1];
+    if (c === '$' && s[i + 1] === '(') { stack.push('$('); i++; continue; }
+    if (c === '`') { if (top === '`') stack.pop(); else stack.push('`'); continue; }
+    if (top === '"') { if (c === '"') stack.pop(); continue; }
+    if (c === "'") { q = s[i - 1] === '$' && escaped !== i - 1 ? "$'" : "'"; continue; }
+    if (c === '"') { stack.push('"'); continue; }
+    if (c === '(') { stack.push('('); continue; }
+    if (c === ')') { if (top === '(' || top === '$(') stack.pop(); continue; }
+    if (c === '#' && (i === 0 || (WORD_START.test(s[i - 1]) && escaped !== i - 1))) {
+      const nl = s.indexOf('\n', i);
+      if (nl < 0) break;
+      i = nl - 1;
+      continue;
+    }
+    const two = s.slice(i, i + 2);
+    const sep = two === '&&' || two === '||' || two === '|&' ? two
+      : c === ';' || c === '|' || c === '\n' ? c
+      : c === '&' && !/[>&<0-9]/.test(s[i - 1] ?? '') && !/[>&]/.test(s[i + 1] ?? '') ? c : null;
+    if (!sep) continue;
+    out.push(s.slice(start, i), sep);
+    i += sep.length - 1;
+    start = i + 1;
+  }
+  if (q || stack.length) return s.split(SEPARATORS);
+  out.push(s.slice(start));
+  return out;
+}
 const partsOf = (command) => {
-  const tokens = stripHeredocs(command).split(/(&&|\|\||;|\|&?|\n|(?<![>&<0-9])&(?![>&]))/);
+  const tokens = splitCommand(stripHeredocs(command));
   const parts = [];
   for (let i = 0; i < tokens.length; i += 2) parts.push({part: tokens[i], sep: tokens[i - 1] ?? null, ...splitRedirects(wordsOf(tokens[i]))});
   return parts;
@@ -495,7 +547,8 @@ export function boundCommandRan(e, command, {saved = true} = {}) {
 }
 
 // #1844: the files a Bash command read, from its text (a small splitter, not a shell parser: quotes are removed, not
-// interpreted; parts are split at ;, &&, ||, |, & and new lines; a here-document's body is text).
+// interpreted; parts are split at ;, &&, ||, |, & and new lines outside quotes and comments (#1883, splitCommand); a here-document's
+// body is text).
 // - strict reads (bashReadPaths; rule-read): the file operands of READ_COMMANDS (the pattern of grep/rg and the script of
 //   sed/awk/jq are not operands; -f FILE is), a < input, `git show <rev>:<path>`, `git blame <path>`, resolved against
 //   the session cwd as it stands after the earlier Bash calls (Claude Code keeps a cd inside the project for the next
@@ -609,7 +662,8 @@ export function bashScan(command, root, start = root, files = []) {
   const text = stripHeredocs(command);
   // PR #1857 review: a part after || (until ; or a new line) may not have run (`true || cat x`): its reads are possible
   // reads only, and a cd in it makes the cwd unknown.
-  const tokens = text.split(/(&&|\|\||;|\|&?|\n|(?<![>&<0-9])&(?![>&]))/);
+  // #1883: not at a separator inside quotes, in a comment or after a backslash (splitCommand).
+  const tokens = splitCommand(text);
   const all = [];
   let afterOr = false;
   for (let i = 0; i < tokens.length; i += 2) {
