@@ -97,7 +97,7 @@ node $H/collect.mjs $RUNS $EV/results --ledger $LEDGER --config $EV
 node $H/judge.mjs $EV/results --runs-root $RUNS --ledger $LEDGER --out $EV/results/judge.json --config $EV
 ```
 
-- 目印fileとtoken fileの使用は、#1843・#1844・#1846と同じくownerが承認した（2026-11-28、Issueのcomment 7236492574）。[results/probe-approval.json](results/probe-approval.json)は固定の前に進行役が記録する（まだ置いていない）。
+- 目印fileとtoken fileの使用は、#1843・#1844・#1846と同じくownerが承認した（2026-11-28、Issueのcomment 7236492574）。承認の記録は[results/probe-approval.json](results/probe-approval.json)にある（進行役が、固定の記録`fixation.json`と同じcommit `1e174ebf`で、probeの前に置いた）。
 - 標準エラーは保存する。消せなかった`home/`・`config/`等は、試行のdirectoryの`cleanup-left.txt`にも残る（PR #1857の最後のレビューL-B）。
 - モデルを呼ばない確認のやり直し：`node $H/sandbox-check.mjs <新しいdirectory> R $ROOT/fixtures/fixture-R-U <srtのdist/cli.js> <node 22以上> <repo-root> --out $EV/sandbox-check.json --config $EV`。
 
