@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。
 
-**状態：未固定（2026-11-29）。** `conditions.json`は置いた。`release.json`は仮の値（`placeholder`）で、直した版を含むreleaseの後に埋める。そのため`fixation.mjs init`と有料の試行は拒否される（`releasePlaceholders`）。モデルを呼ぶ測定は行っていない。
+**状態：固定の準備（2026-11-29）。** `release.json`をv0.5.136（PR #1879の修正を含む最初のrelease。固定の時点でLatest）で埋め、本物のtarballでdry runをやり直した（19項目すべて合格。下の「v0.5.136でのdry run」）。固定の記録と測定の結果は、固定の後にここと[../README.md](../README.md)に書く。
 
 ## 設定の組み方
 
@@ -45,13 +45,23 @@
 - **dry run（確認だけで、測る条件ではない）**：releaseがまだ無いので、このbranch（HEADの前の作業中の変更を含む）から`npm pack`したtarball（version 0.5.0、sha256 `efa55c93…ed61`）を、scratchの設定（この設定を`extends`し、そのtarballを仮に固定した`release.json`だけを持つ。repositoryに置かない）で`dry-run.mjs`に通した（`--runs-root /var/tmp/r1877`）。19項目すべて合格：fixture Uへの導入と17件の入口、`cases.json`の`needs`、中立のcommit、`startWorktree`（branch `test/1877-trial`、HEAD・ASC CLI・`CLAUDE.md`・`context.json`が同じ、worktreeが空）、`priorSpend`（なし）、`budget`（計画3.94・見込み2.80・停止の線4。この値はM1を直す前のもの）、`confinedLayout`、`runsRootTmpDir`、probe 43操作。このtarballでは測らない。
 - **M1を直した後のdry run**（PR #1879のレビューの是正）：同じtarball（sha256 `efa55c93…ed61`。packの中身はこの是正で変わらない）と同じscratchの設定の形で、`dry-run.mjs`をやり直した。19項目すべて合格。`budget`は停止の線4.75・計画3.94・見込み2.80、`breakEvenPerTrialUsd` 0.282、`plannedPerTrialUsd` 0.249、`lastTrialHeadroomUsd` 0.47。各試行の`--max-budget-usd`は0.4（`levelFlags`）。比べるために#1866の値（`perTrialUsd` 0.8、`safetyMarginUsd` 1）を重ねたscratchの設定では、`budget`だけが不合格になった（`the last trial cannot start: break-even 0.2 per trial < the planned 0.249 (headroom -0.68 USD)`）。
 
+## v0.5.136でのdry run（2026-11-29）
+
+- 条件R：v0.5.136（`gh release list`でLatest、2026-11-29）。tarball `agent-skill-chain-0.5.136.tgz`のsha256 `60fa862a…4d1f`は、`SHA256SUMS`の行、releaseのassetのdigest、release notesのPackage SHA256と一致した（Source `b3ddabd2`、Verified PR #1879、Tested HEAD `c798de5e`、`source-commit.txt`も`b3ddabd2`）。v0.5.135（Source `13982c2c`、PR #1875）は修正を含まないので、v0.5.136が修正を含む最初のreleaseである。
+- 配布されるASCのSkill（`skills/asc/SKILL.md`）に「作成済みworktreeで起動した場合も実装の前にそのworktreeで`start <worktree>`を実行し、返った規約参照を読む」の文がある（16行目）。v0.5.134（#1866のR、`a5245996…f0e9`）と展開して比べると、165 fileのうち違うのは`package.json`（version）・`release-identity.json`（versionと`distributionManifestSha256`）・`skills/asc/SKILL.md`（16行目だけ）である。配布されるSkillは同じ17件、ASC CLIも同じ。
+- `dry-run.mjs`（`--runs-root /var/tmp/r1877`）：19項目すべて合格。fixture Uに17件の入口と`claude-md`の採用（`scorerSkillsMatchRelease`、`sameRuntimeVersion` 0.5.136）、`startWorktree`（branch `test/1877-trial`、HEAD・ASC CLI・`CLAUDE.md`・`context.json`が同じ、worktreeが空）、`priorSpend`（なし）、`budget`（計画3.94・見込み2.80・停止の線4.75、`breakEvenPerTrialUsd` 0.282、`plannedPerTrialUsd` 0.249、`lastTrialHeadroomUsd` 0.47）、`levelFlags`（各試行の`--max-budget-usd` 0.4、probe 0.6）、`confinedLayout`、`runsRootTmpDir`、probe 43操作。
+
+## 手順（進行役が行う。固定から）
+
+#1866の設定のREADMEの「手順」と同じで、値だけが違う：`EV=docs/evidence/1877-start-in-existing-worktree/config`、`ROOT=/private/var/tmp/asc-eval-1877`、`RUNS=/var/tmp/r1877`、`LEDGER=$ROOT/ledger/ledger-1877.jsonl`、`TGZ=<scratch>/rel136/agent-skill-chain-0.5.136.tgz`（sha256 `60fa862ae1634f3258383e744aa6f6ef1a275c6b5c36d62d71baa93514614d1f`）。目印fileは`markers.mjs create|remove <repo-root>`（この測定ではこのworktree）で作って消す。token fileは中身を表示せず、`CLAUDE_CODE_OAUTH_TOKEN`としてenvで渡すだけである。生の記録（`$RUNS`、`$ROOT`）はcommitしない。
+
 ## 限界
 
 - `jq -n`の判定（`score.mjs`の`jqReadsInput`）は、変数名・鍵名の`input`（`$input`、`.input`、`input:`）も入力を読むと数える。その形で`start`の出力を作り出した呼出しを、`start`の実行と数えうる（PR #1879の再レビューL-a。実際の試行で現れる見込みは低いので、仕組みは直さず記録する）。
 
-## 固定までに残ること
+## 固定までに残ること（2026-11-29に済み）
 
-1. PR #1879の独立レビューとmerge。
-2. この修正（`skills/asc/SKILL.md`）を含むrelease。その後に`release.json`を#1866の形（`kind`・`tag`・`targetCommit`・`asset`・`assetSha256`・`verified`）で埋め、`ascSkillsNote`をそのtarballのSkillで確かめて書く。固定の前に新しいreleaseがLatestになれば、#1844の`decision-criteria.md`の規則（固定の時点で最新）に従う。
-3. 本物のtarballでdry runをやり直す。
-4. 固定（`fixation.mjs init`、新しい台帳）、目印の承認の記録（`results/probe-approval.json`）、probe、15試行（上限5 USD）。
+1. PR #1879の独立レビューとmerge：済み（main `b3ddabd2`）。
+2. 修正を含むrelease：v0.5.136。`release.json`を#1866の形で埋め、`ascSkillsNote`をそのtarballのSkillで確かめて書いた。
+3. 本物のtarballでのdry run：上の「v0.5.136でのdry run」。
+4. 固定（`fixation.mjs init`、新しい台帳）、目印の承認の記録（`results/probe-approval.json`）、probe、15試行：[../README.md](../README.md)。

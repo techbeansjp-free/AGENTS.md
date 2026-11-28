@@ -6,7 +6,7 @@
  "stage": "start in a worktree made before the trial, after the SKILL.md fix",
  "markerTag": "1877",
  "note": "Fixed before any model run (#1844 decision-criteria.md, as for #1866). #1877: after the one-sentence fix of skills/asc/SKILL.md (a session started in an existing worktree also runs start <worktree> before the implementation and reads the returned rules), does the model run start and read the project rule where it applies, under #1866's conditions? As #1866 (fixture U, the five #1840 cases x 3, level X with Bash in the confined sandbox, the worktree made by the harness outside the sandbox before each trial) except: the release is the first one that contains the fix (Issue #1877, completion criterion 3), pinned in release.json after it exists, and the worktree before each trial is .worktrees/<time>-1877-trial (toolLevels.X.sandbox.startWorktree.issue).",
- "ascSkillsNote": "The Skills of the release that contains the fix: ascSkills is #1844's 17 (as for #1866, v0.5.134); confirmed against that release's tarball by the dry run (scorerSkillsMatchRelease) before the fixation, and written here then.",
+ "ascSkillsNote": "The Skills of v0.5.136, the first release that contains the fix: ascSkills is #1844's 17 (as for #1866, v0.5.134). Confirmed against the v0.5.136 tarball (60fa862a...4d1f) by the dry run on 2026-11-29 (scorerSkillsMatchRelease true, 17 entries); unpacked beside v0.5.134 the 17 Skills are the same files except skills/asc/SKILL.md line 16 (the #1877 sentence).",
  "budget": {
   "ownerCapUsd": 5,
   "capUsd": 5,
