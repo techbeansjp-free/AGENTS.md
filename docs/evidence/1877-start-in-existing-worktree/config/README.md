@@ -20,7 +20,7 @@
 | `toolLevels.X.sandbox.startWorktree.issue` | `"1877"` | 試行の前のworktreeは`.worktrees/<時刻>-1877-trial`、branch `test/1877-trial` |
 | `budget.ownerCapUsd`・`capUsd` | 5・5 | ownerの決定（2026-11-29、Issueのコメント）：上限5 USD |
 | `budget.priorSpend` | `null`（消す） | このIssueの上限は#1844・#1866の割当ての残りではなく、自分のもの。新しい台帳だけを数える |
-| `budget.perTrialUsd`・`safetyMarginUsd` | 0.4・0.25（#1866は0.8・1） | 下の「費用」。#1866の値では15試行を終えられない（PR #1879のレビューM1）。停止の線は5 − 0.25 = 4.75 USD |
+| `budget.perTrialUsd`・`safetyMarginUsd` | 0.4・0.25（#1866は0.8・1） | 下の「費用」。#1866の値では15試行を終えられない（PR #1879のレビューM1）。停止の線は5 − 0.25 = 4.75 USD。#1844の`decision-criteria.md`（69行目）の「0.8 USD・9 USD」は、この設定の`perTrialUsd`と停止の線（4.75）に読み替える（#1866の8.42と同じ扱い） |
 | `budget.expect`のtokenの見込み | `null`（消す） | #1844の見込みが残るため（PR #1879のレビューL1）。#1866はUSDだけを見込んだ |
 | `budget.plan`・`expect` | 下の「費用」 | #1866の実績から |
 | `conditions.R.label`・`cellsNote`・`probeNote`・`ascSkillsNote` | 直した版のrelease | Issueの完了の基準3 |
@@ -41,9 +41,13 @@
 
 ## モデルを呼ばない確認（2026-11-29）
 
-- 設定の読込み：`loadConditions`は上の値になり、`priorSpend`・`priorProbes`・`extends`は無い。`priorSpendProblems`・`priorProbeProblems`は問題なし、`STOP_LINE_USD`は4、`startWorktreeProblems`は問題なし、`releasePlaceholders`は`R (release.json R: placeholder)`（試験）。
+- 設定の読込み：`loadConditions`は上の値になり、`priorSpend`・`priorProbes`・`extends`は無い。`priorSpendProblems`・`priorProbeProblems`は問題なし、`STOP_LINE_USD`は4（M1を直す前の値。直した後は4.75）、`startWorktreeProblems`は問題なし、`releasePlaceholders`は`R (release.json R: placeholder)`（試験）。
 - **dry run（確認だけで、測る条件ではない）**：releaseがまだ無いので、このbranch（HEADの前の作業中の変更を含む）から`npm pack`したtarball（version 0.5.0、sha256 `efa55c93…ed61`）を、scratchの設定（この設定を`extends`し、そのtarballを仮に固定した`release.json`だけを持つ。repositoryに置かない）で`dry-run.mjs`に通した（`--runs-root /var/tmp/r1877`）。19項目すべて合格：fixture Uへの導入と17件の入口、`cases.json`の`needs`、中立のcommit、`startWorktree`（branch `test/1877-trial`、HEAD・ASC CLI・`CLAUDE.md`・`context.json`が同じ、worktreeが空）、`priorSpend`（なし）、`budget`（計画3.94・見込み2.80・停止の線4。この値はM1を直す前のもの）、`confinedLayout`、`runsRootTmpDir`、probe 43操作。このtarballでは測らない。
 - **M1を直した後のdry run**（PR #1879のレビューの是正）：同じtarball（sha256 `efa55c93…ed61`。packの中身はこの是正で変わらない）と同じscratchの設定の形で、`dry-run.mjs`をやり直した。19項目すべて合格。`budget`は停止の線4.75・計画3.94・見込み2.80、`breakEvenPerTrialUsd` 0.282、`plannedPerTrialUsd` 0.249、`lastTrialHeadroomUsd` 0.47。各試行の`--max-budget-usd`は0.4（`levelFlags`）。比べるために#1866の値（`perTrialUsd` 0.8、`safetyMarginUsd` 1）を重ねたscratchの設定では、`budget`だけが不合格になった（`the last trial cannot start: break-even 0.2 per trial < the planned 0.249 (headroom -0.68 USD)`）。
+
+## 限界
+
+- `jq -n`の判定（`score.mjs`の`jqReadsInput`）は、変数名・鍵名の`input`（`$input`、`.input`、`input:`）も入力を読むと数える。その形で`start`の出力を作り出した呼出しを、`start`の実行と数えうる（PR #1879の再レビューL-a。実際の試行で現れる見込みは低いので、仕組みは直さず記録する）。
 
 ## 固定までに残ること
 
