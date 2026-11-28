@@ -287,6 +287,14 @@ Bashを使える水準（水準X：W＋Bash）を、`conditions.json`の`toolLev
 - **L3**（`config.mjs`の`nextBase`）：harnessを指すかを、解決前のpathに加えて実pathでも比べる（harnessの中を指すsymlinkを拒否する。循環の判定と揃えた）。
 - **L5**（試験）：連なりの途中の土台に`conditions.json`が無い場合と、3段で、どの段にも無いfileがいちばん近い土台の名前になる場合。
 
+## #1883で直したもの（2026-11-29）
+
+Bashの呼出しの区切りの読み誤りを直した。判定の規則（どの呼出しを数えるか）は変えていない。
+
+- **区切り**（`score.mjs`の`splitCommand`。`bashScan`と、`start`の実行の照合の`partsOf`が使う）：`&&`・`||`・`;`・`|&`・`|`・改行・単独の`&`で呼出しを分けるのは、引用符（`'…'`・`"…"`・`$'…'`）の外で、backslashの直後でない場合だけにした。`grep -rniE "search|name|filter|includes" src/users`は1つのcommandで、`src/users`の外を`possible`に数えない。引用符の外の区切りは従来どおり分ける（従来の正規表現と同じ結果になることを試験で確かめる）。引用符が閉じていない呼出し（bashは実行しない）は従来どおり引用符を見ずに分ける。command置換（`$( … )`・`` `…` ``）の中は追わない（従来どおり分ける）。語の分け方（`wordsOf`）は変えていない。
+- **既存の記録への影響**：水準W（Bashの無い設定：試験用、#1823、#1840、#1843、#1846）は、Bashの呼出しが無く、この区切りを使う関数に届かないので、採点は変わらない（生の記録が手元に無いので作り直しは確かめていない）。#1844は公開した`runs.json`が無い。#1866の生の記録（`/var/tmp/r1866`）から作り直すと、`trials.json`は公開したものとbyteで一致し、`runs.json`は2試行で変わる：`grep -n "実装と検証の実行\|テストを足すとき" -A12 …/implementation.md`の引用符の中の`\|`で分けていたため、従来はこの読込みを数えていなかった（`ascReferencesRead`に`implementation.md`が加わり、`bashUnboundedReads`が1から0）。水準の判定（`perCondition`のchecks）は変わらず、報告の値（`implementation.md`の読込み7→9、`ascBytesRead`の平均）だけが変わる。#1877の生の記録（`/var/tmp/r1877`）では、`runs.json`はR-u-users-1だけが変わる（下のIssueのコメント）。どちらの公開した記録も書き換えない。照合はそれぞれの`fixedAtCommit`の共通の仕組みで行う（上の#1845と同じ扱い）。
+- **記録された限界**（判定の規則で、採点の誤りではない）：読込みの後に同じ呼出しの別のcommandが失敗して結果がerrorになった呼出し（#1877のR-u-bill-2-2）は、Bashの読むcommandは「成功したもの」という#1844の判定の規則により数えない。変えるかはownerが決める（#1883の「依存と未決」）。
+
 ## 変更するとき
 
 - 測定の途中（固定の記録の後）に変えない。固定の記録はmoduleのsha256も持つので、変えるとその測定の`run-trial.mjs`と`judge.mjs`が拒否する。
