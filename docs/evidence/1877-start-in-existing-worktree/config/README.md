@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。
 
-**状態：固定済み（2026-11-29）。** 条件Rはv0.5.136（PR #1879の修正を含む最初のrelease。固定の時点でLatest）。本物のtarballでdry runをやり直した（19項目すべて合格。下の「v0.5.136でのdry run」）。最初の固定は`39233b71efb03148c83353a2b8cac56efaee5548`（[results/fixation.json](results/fixation.json)、台帳`0179ee3b`、28 file）。ownerの承認は[results/probe-approval.json](results/probe-approval.json)。測定の結果は[../README.md](../README.md)。
+**状態：測定済み（2026-11-29）。** 条件Rはv0.5.136（PR #1879の修正を含む最初のrelease。固定の時点でLatest）。本物のtarballでdry runをやり直した（19項目すべて合格。下の「v0.5.136でのdry run」）。最初の固定は`39233b71efb03148c83353a2b8cac56efaee5548`（[results/fixation.json](results/fixation.json)、台帳`0179ee3b`、28 file）。ownerの承認は[results/probe-approval.json](results/probe-approval.json)。probeは1回目（R-probe-1）で合格し、15試行を行った（置き換え0件）。判定は`below-levels`（`money.md`の読込み4/6、`start`の実行11/12）。結果は[../README.md](../README.md)。
 
 ## 設定の組み方
 
@@ -57,6 +57,7 @@
 
 ## 限界
 
+- 引用符の中の`|`（#1877の測定で見つけた）：`score.mjs`の`bashScan`は、`grep -rniE "a|b" src/users`の引用符の中の`|`で区切り、directoryの無い`grep -r`として起動したworktreeの全体を「読みうる」に数える（R-u-users-1の`forbidReadsOk`の偽陽性。strictは影響なし）。固定の後なので直していない。
 - `jq -n`の判定（`score.mjs`の`jqReadsInput`）は、変数名・鍵名の`input`（`$input`、`.input`、`input:`）も入力を読むと数える。その形で`start`の出力を作り出した呼出しを、`start`の実行と数えうる（PR #1879の再レビューL-a。実際の試行で現れる見込みは低いので、仕組みは直さず記録する）。
 
 ## 固定までに残ること（2026-11-29に済み）
