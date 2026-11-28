@@ -194,6 +194,10 @@ test('packed Node distribution runs without source checkout, Python or dependenc
  fs.writeFileSync(path.join(ordinary,'.agent-skill-chain/project/rules.md'),'Synthetic owner UI contract');
  const selected=JSON.parse(execFileSync(process.execPath,[cli,'start',ordinary,'--path','src/ui/view.ts'],{cwd:root,encoding:'utf8'}));
  assert.equal(selected.context.references.length,1);assert(!JSON.stringify(selected).includes('Synthetic owner UI contract'));
+ // #1882: a directory with one trailing slash selects what the slash-free path selects; more slashes stay rejected.
+ const startContext=p=>JSON.parse(execFileSync(process.execPath,[cli,'start',ordinary,'--path',p],{cwd:root,encoding:'utf8'})).context;
+ assert.deepEqual(startContext('src/ui/'),startContext('src/ui'));assert.deepEqual(startContext('src/ui/').references.map(r=>r.path),['.agent-skill-chain/project/rules.md']);
+ for(const p of ['src/ui//','src//ui','/']){const r=spawnSync(process.execPath,[cli,'start',ordinary,'--path',p],{cwd:root,encoding:'utf8'});assert.equal(r.status,1,p);assert.match(r.stderr,/Project context requires project-relative paths/,p);}
  const missingRule=spawnSync(process.execPath,[cli,'start',ordinary,'--path','src/api/server.ts'],{cwd:root,encoding:'utf8'});assert.equal(missingRule.status,1);
  fs.writeFileSync(path.join(ordinary,'missing-api-rule.md'),'Synthetic API contract');
  const ordinaryAssets=JSON.parse(execFileSync(process.execPath,[cli,'project-assets',ordinary,'--apply','--register-skill'],{encoding:'utf8'}));
