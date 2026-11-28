@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。
 
-**状態：固定の準備（2026-11-29）。** `release.json`をv0.5.136（PR #1879の修正を含む最初のrelease。固定の時点でLatest）で埋め、本物のtarballでdry runをやり直した（19項目すべて合格。下の「v0.5.136でのdry run」）。固定の記録と測定の結果は、固定の後にここと[../README.md](../README.md)に書く。
+**状態：固定済み（2026-11-29）。** 条件Rはv0.5.136（PR #1879の修正を含む最初のrelease。固定の時点でLatest）。本物のtarballでdry runをやり直した（19項目すべて合格。下の「v0.5.136でのdry run」）。最初の固定は`39233b71efb03148c83353a2b8cac56efaee5548`（[results/fixation.json](results/fixation.json)、台帳`0179ee3b`、28 file）。ownerの承認は[results/probe-approval.json](results/probe-approval.json)。測定の結果は[../README.md](../README.md)。
 
 ## 設定の組み方
 
