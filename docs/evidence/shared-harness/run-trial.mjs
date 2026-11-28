@@ -56,6 +56,12 @@ export function fixationFileProblems(fx, root = configDir()) {
 // their totals are added. A single entry is read as before.
 export const priorSpendEntries = (budget = BUDGET) => (budget.priorSpend ? (Array.isArray(budget.priorSpend) ? budget.priorSpend : [budget.priorSpend]) : []);
 export const priorSpentUsd = (budget = BUDGET) => priorSpendEntries(budget).reduce((a, e) => a + (e.spentUsd ?? 0), 0);
+// The directory the ledgers of budget.priorSpend are relative to (config.mjs declaringDir). #1877 (PR #1875 review Low 3):
+// a single entry is read from the config that declares its ledger (a config that overrides only spentUsd of an inherited
+// entry reads the ledger where it was declared); a list replaces the base's as a whole, so it is read from the config
+// that declares the list.
+export const priorSpendDir = (budget = BUDGET, root = configDir()) => declaringDir(plainObject(budget.priorSpend) ? ['budget', 'priorSpend', 'ledger'] : ['budget', 'priorSpend'], root);
+const plainObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 export function priorSpendProblems(budget = BUDGET, root = configDir()) {
   const p = [];
   if (!(budget.perTrialUsd > 0) || !(budget.probeUsd > 0) || !(budget.safetyMarginUsd >= 0)) p.push('budget perTrialUsd, probeUsd and safetyMarginUsd must be set');
@@ -69,7 +75,7 @@ export function priorSpendProblems(budget = BUDGET, root = configDir()) {
   const seen = new Set();
   // PR #1875 CodeRabbit: a priorSpend inherited from the base config (extends) is read from the base; one the config
   // declares itself, from the config (config.mjs declaringDir).
-  const from = declaringDir(['budget', 'priorSpend'], root);
+  const from = priorSpendDir(budget, root);
   for (const e of entries) {
     const f = path.join(from, String(e.ledger ?? ''));
     if (!e.ledger || !fs.existsSync(f)) return [...p, 'the prior-stage published ledger is missing'];
@@ -92,7 +98,7 @@ export function priorProbeProblems(conds = loadConditions(), root = configDir())
   const names = conds.priorProbes;
   if (!conds.budget?.priorSpend) return ['conditions.json priorProbes needs budget.priorSpend (the ledger they ran under)'];
   if (Array.isArray(conds.budget.priorSpend)) return ['conditions.json priorProbes needs a single budget.priorSpend ledger (the re-fixation of the same measurement)'];
-  const f = path.join(declaringDir(['budget', 'priorSpend'], root), conds.budget.priorSpend.ledger);
+  const f = path.join(priorSpendDir(conds.budget, root), conds.budget.priorSpend.ledger);
   if (!fs.existsSync(f)) return ['the prior-stage published ledger is missing'];
   const settled = new Set(ledgerOps.settlements(f).keys());
   const reserved = ledgerOps.reservedNames(f);
@@ -514,7 +520,8 @@ export function startWorktreeProblems(sw) {
   const p = [];
   // PR #1875 CodeRabbit: as the ASC CLI's createWorktree (src/migration.mjs) checks them, so a dry run does not pass what
   // the trial's worktree-create refuses: a positive safe integer, a standard branch type, a portable slug of at most 80.
-  const n = /^[0-9]+$/.test(String(sw.issue ?? '')) ? Number(sw.issue) : NaN;
+  // #1877 (PR #1875 review Low 2): no leading 0 (the CLI would make -1866- of 01866, the plan and the dry run 01866).
+  const n = /^[1-9][0-9]*$/.test(String(sw.issue ?? '')) ? Number(sw.issue) : NaN;
   if (!(Number.isSafeInteger(n) && n > 0)) p.push('sandbox.startWorktree.issue must be a positive safe integer');
   if (!START_WORKTREE_TYPES.includes(sw.type)) p.push(`sandbox.startWorktree.type must be one of ${START_WORKTREE_TYPES.join(', ')}`);
   if (typeof sw.slug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(sw.slug) || sw.slug.length > 80 || sw.slug === 'probe') p.push('sandbox.startWorktree.slug must be lower-case letters and digits joined by single -, at most 80, and not probe (the probe step uses it)');

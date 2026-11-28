@@ -264,6 +264,29 @@ Bashを使える水準（水準X：W＋Bash）を、`conditions.json`の`toolLev
 - 土台（`extends`）は1段だけなので、#1866の設定（それ自身が#1844を継ぐ）は土台にできない。#1844の設定を土台にして`budget.priorSpend`を書かなければ、その台帳は#1844の設定から読む。自分で書く`budget.priorSpend`（#1866の`results/prior/1844-ledger-2.jsonl`や`results/ledger.jsonl`を含める場合）は、新しい設定directoryからの相対pathで書く（`declaringDir`）。#1866の設定と`results/`は変えない。
 - 公開した#1866の記録の照合のやり直しは、#1866の設定のREADMEの手順の5だけを、固定と対になる台帳（`ledgerId` `226d63c3…`、公開した`results/ledger.jsonl`と同じbyte）で、`fixedAtCommit`の共通の仕組みで行う（手順1の`init`は既存の`fixation.json`を拒否する）。
 
+## #1877で加えたもの（2026-11-29）
+
+#1877の測り直し（#1866の設定を写さずに土台にする）のために、`extends`を連なりに広げ（進行役の決定、案B）、PR #1875の最後のレビューのLowを直した。上の「#1877へ引き継ぐこと」の1つ目（土台は1段だけ）は、この直しで当たらなくなった（#1866の設定のREADMEの同じ記述も同じ。#1866の記録は変えないので、そのREADMEは直していない）。
+
+- **土台の連なり**（`config.mjs`の`baseChainOf`・`baseDirOf`・`basePrefix`）：土台がさらに`extends`を持ってよい。各段の`extends`は従来どおり設定からの相対path（絶対pathは拒否）で、harnessを指さず、`conditions.json`を持つ。同じ設定（実pathで比べる。symlinkの別名を含む）に2度来れば循環として拒否する。`conditions.json`は最も深い土台のものに、上の段のものを順に重ね、自分のものを最後に重ねる（重ね方は従来どおり）。他の設定fileは、自分に無ければ近い土台から順に探す。`declaringDir`も近い土台から順に、その項目を宣言した設定を返す。
+- **固定**（`fixation.mjs`の`fixedNames`・`fixedFile`）：土台の連なりのすべてを固定する。近い土台は`base/<file>`、その先は`base2/<file>`・`base3/<file>`…で、各土台が自分で持つ固定のfileだけを持つ（#1866は`cases.json`等を持たないので、#1877の設定では`base/conditions.json`・`base/release.json`と`base2/`の5file）。固定の後に土台へfileが増えても減っても名前が変わるので、`check`が示す。未commit・無視されたfileの拒否は従来どおり各fileのrepositoryで確かめる。
+- **既存の記録への影響**：`extends`の無い設定（試験用、#1823、#1840、#1843、#1844、#1846）は、`conditions.json`も他のfileも固定の名前も従来と同じ。1段の#1866は、`loadConditions`・各fileのpath・`declaringDir`・`fixedNames`・固定するfileが従来と同じで、`results/fixation.json`の最後の記録の設定のfileのsha256と一致する（試験。mainの`config.mjs`・`fixation.mjs`と出力を比べても一致した）。
+- **Low 1**（`score.mjs`の`fabricates`）：`jq -n`でも、filterが`input`・`inputs`を使えばpipeの出力を読むので数える（`jq -n 'input'`・`jq -n '[inputs]'`）。直した共通の仕組みで#1866の生の記録（`/var/tmp/r1866`）から作り直した`trials.json`・`runs.json`・`published.json`・`judge.json`は、公開したものとbyteで一致した。
+- **Low 2**（`run-trial.mjs`の`startWorktreeProblems`）：Issue番号の先頭の0を拒否する（`01866`はCLIでは`-1866-`、計画とdry runでは`01866`になる）。
+- **Low 3**（`run-trial.mjs`の`priorSpendDir`）：1つのobjectの`budget.priorSpend`は、`ledger`を宣言した設定から読む（`spentUsd`だけを上書きしても土台の台帳を読む）。一覧は土台のものを丸ごと置き換えるので、一覧を宣言した設定から読む。
+- **Low 4**（無視された固定のfile）：PR #1875の最後のcommit（`d910ada7`）で直っている（`git status --ignored`）。
+- **Low 5**（`dry-run.mjs`の`startWorktreeSettings`）：同じ`{issue, type, slug}`は鍵の順やIssue番号の型が違っても1つとして確かめる。
+- **Low 6**（試験）：土台の連なりが同じrepositoryにあり、gitのworktreeで取り出した配置（#1877の配置）で`fixation init`が通り、深い土台の未commitの変更を拒否し、`check`が差を示す試験。上の1・3の形の試験。
+- **再レビューL-2**（`dry-run.mjs`の`startWorktreeChecks`の`clean`）：試行の前に作ったworktreeで`git status`（未追跡・無視されたfileを含む）が空であることも確かめる。
+- **`priorSpend`を継ぐときの注意**（PR #1875のレビューのREADMEの指摘）：土台の`budget.priorSpend`を継ぐと、その土台が書いた台帳だけを数える。ownerの上限を段階の間で共有する場合は、自分で一覧を書く（以前の段階の台帳をすべて並べる）。#1877は自分の上限（5 USD）を持つので`priorSpend: null`で消す。
+
+### PR #1879の独立レビューで直したもの（2026-11-29）
+
+- **M1**（`dry-run.mjs`の`lastTrialPlan`・`budgetProblems`）：dry runの`budget`は、計画が停止の線の内で、すべての段がownerの上限の内であることに加え、最後の計画の試行を始められること（`run-trial.mjs`は台帳の合計 + その試行の予算が停止の線を超える試行を拒否する）を確かめる。最後の試行の前の計画の合計は、最悪（いちばん安い種類の試行が最後）で、probeと他の試行の計画の和。`lastTrialHeadroomUsd` = 停止の線 − `perTrialUsd` − probeの計画 − その和 が0以上なら合格で、`breakEvenPerTrialUsd` ≥ `plannedPerTrialUsd`（その和 /（試行数 − 1））と同じ。終わった設定（#1823、#1840、#1843、#1844、#1846、#1866）はどれもこの判定に合格する（試験。余りは0.33〜18.46 USD）ので、それらのdry runの結論は変わらない。判定の追加はharnessのmoduleを変えるので、固定の記録の後の`check`はmoduleの差を示す（この節の他の変更と同じ。終わった測定はやり直さない）。
+- **L2**（`score.mjs`の`fabricates`の`jq -n`）：`input`・`inputs`を探すのはfilter（optionでもoptionの値でもない最初の語。`--arg`・`--argjson`・`--slurpfile`・`--rawfile`は2つ、`--indent`・`-L`は1つの値をとる）だけで、`\(`の無い文字列を除いて探す。`jq -n '{"note":"input"}'`・`jq -n --arg x input '…'`は作り出した出力として数えない。filterをfileから読む（`-f`）場合は中身が見えないので、作り出した出力として数える。
+- **L3**（`config.mjs`の`nextBase`）：harnessを指すかを、解決前のpathに加えて実pathでも比べる（harnessの中を指すsymlinkを拒否する。循環の判定と揃えた）。
+- **L5**（試験）：連なりの途中の土台に`conditions.json`が無い場合と、3段で、どの段にも無いfileがいちばん近い土台の名前になる場合。
+
 ## 変更するとき
 
 - 測定の途中（固定の記録の後）に変えない。固定の記録はmoduleのsha256も持つので、変えるとその測定の`run-trial.mjs`と`judge.mjs`が拒否する。

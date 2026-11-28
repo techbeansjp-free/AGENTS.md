@@ -426,9 +426,29 @@ function fabricates(e, args) {
   if (['node', 'nodejs'].includes(cmd)) return rest.some((w) => NODE_EVAL.test(w));
   if (EVALUATES[cmd]) return rest.includes(EVALUATES[cmd]);
   // PR #1875 CodeRabbit: jq -n (--null-input) prints its filter's value without reading the piped output.
-  if (cmd === 'jq') return rest.some((w) => w === '--null-input' || /^-[A-Za-z]*n[A-Za-z]*$/.test(w));
+  // #1877 (PR #1875 review Low 1): a filter that reads the input with input or inputs (jq -n 'input', jq -n '[inputs]')
+  // prints the piped output, as jq without -n does, so it does not count.
+  // #1877 (PR #1879 review L2): only the filter (the first word that is neither an option nor an option's value) is read
+  // for input or inputs, with its string literals (those without \( interpolation) taken out, so "input" in a string or
+  // in --arg x input does not count as reading the input. A filter from a file (-f) cannot be seen: it counts as made.
+  if (cmd === 'jq') return rest.some((w) => w === '--null-input' || /^-[A-Za-z]*n[A-Za-z]*$/.test(w)) && !jqReadsInput(jqFilter(rest));
   return false;
 }
+const JQ_TWO_VALUES = new Set(['--arg', '--argjson', '--slurpfile', '--rawfile']), JQ_ONE_VALUE = new Set(['--indent', '-L', '--library-path']);
+// The filter of a jq command line (null: none, or from a file).
+export function jqFilter(args) {
+  for (let i = 0; i < args.length; i++) {
+    const w = args[i];
+    if (w === '--') return args[i + 1] ?? null;
+    if (w === '-f' || w === '--from-file' || /^-[A-Za-z]*f[A-Za-z]*$/.test(w) && !w.startsWith('--')) return null;
+    if (JQ_TWO_VALUES.has(w)) { i += 2; continue; }
+    if (JQ_ONE_VALUE.has(w)) { i += 1; continue; }
+    if (w.startsWith('-') && w !== '-') continue;
+    return w;
+  }
+  return null;
+}
+const jqReadsInput = (filter) => filter !== null && /\binputs?\b/.test(filter.replace(/"(?:[^"\\]|\\[^(])*"/g, '""'));
 const partsOf = (command) => {
   const tokens = stripHeredocs(command).split(/(&&|\|\||;|\|&?|\n|(?<![>&<0-9])&(?![>&]))/);
   const parts = [];

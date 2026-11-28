@@ -1,0 +1,9 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here for that condition.",
+ "R": {
+  "kind": "release",
+  "placeholder": true,
+  "note": "仮の値。条件R＝SKILL.mdの修正（#1877、PR #1879）を含む最初のGitHub Release（Issue #1877の完了の基準3）。PR #1879のmergeとそのreleaseの後に、#1866のrelease.jsonと同じ形（tag・targetCommit・asset・assetSha256・verified）で埋め、dry runをやり直してから固定する。固定の前に新しいreleaseがLatestになれば、#1844のdecision-criteria.mdの規則（固定の時点で最新）に従う。このbranchからpackしたtarballでは測らない。"
+ }
+}
