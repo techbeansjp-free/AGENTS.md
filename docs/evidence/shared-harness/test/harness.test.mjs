@@ -30,7 +30,7 @@ const {FIXED, HARNESS_MODULES, refixAfterMeasurement} = await import('../fixatio
 const {loadConditions} = await import('../apply-condition.mjs');
 const {redact, buildCollection, collect} = await import('../collect.mjs');
 const {publishedProblems} = await import('../judge.mjs');
-const {firstSentenceDiff, blockText, trialPlan, needsProblems} = await import('../dry-run.mjs');
+const {firstSentenceDiff, blockText, trialPlan, needsProblems, lastTrialPlan, budgetProblems} = await import('../dry-run.mjs');
 const ledger = await import('../ledger.mjs');
 const cfg = await import('../config.mjs');
 const {markerPaths: stage1MarkerPaths} = await import('../../1820-write-tools-read/harness/markers.mjs');
@@ -2753,6 +2753,19 @@ test('#1877 extends chain: merged deepest first, files from the nearest base tha
   assert.throws(() => cfg.baseChainOf(own), /not an absolute path/);
   write(mid, {extends: path.relative(mid, H)});
   assert.throws(() => cfg.baseChainOf(own), /must not name the harness/);
+  // PR #1879 review L3: a link to the harness test config (it has a conditions.json) is refused as the harness itself.
+  fs.symlinkSync(path.join(H, 'test', 'config'), path.join(d, 'harness-link'));
+  write(mid, {extends: '../harness-link'});
+  assert.throws(() => cfg.baseChainOf(own), /must not name the harness/, 'a link into the harness');
+  // PR #1879 review L5: a base in the middle of the chain without conditions.json is refused; with three configs, a file
+  // no config holds is named in the nearest base.
+  write(mid, {extends: '../nobase'});
+  fs.mkdirSync(path.join(d, 'nobase'));
+  assert.throws(() => cfg.baseChainOf(own), /no conditions\.json in the base config .*nobase/);
+  assert.throws(() => cfg.loadConditions(own), /no conditions\.json in the base config/);
+  write(mid, {extends: '../deep'});
+  assert.ok(!fs.existsSync(path.join(deep, 'calibration.json')));
+  assert.equal(cfg.cfgPath('calibration.json', own), path.join(mid, 'calibration.json'), 'a file no config of the three holds: the nearest base');
 });
 
 test('#1877 a one-level config and a config without extends load and fix as before (#1866, #1844, #1840, #1843, #1846, #1823)', async () => {
@@ -2779,7 +2792,16 @@ test('#1877 config: #1866 extended (a chain to #1844), its own cap of 5 USD with
   const c66 = cfg.loadConditions(C66DIR);
   assert.deepEqual(cfg.baseChainOf(C77DIR), [C66DIR, C44DIR]);
   assert.deepEqual([c.issue, c.markerTag, 'extends' in c, 'priorProbes' in c, 'priorSpend' in c.budget], ['1877', '1877', false, false, false]);
-  assert.deepEqual([c.budget.ownerCapUsd, c.budget.capUsd, c.budget.safetyMarginUsd, c.budget.perTrialUsd, c.budget.probeUsd], [5, 5, 1, 0.8, 0.6]);
+  assert.deepEqual([c.budget.ownerCapUsd, c.budget.capUsd, c.budget.safetyMarginUsd, c.budget.perTrialUsd, c.budget.probeUsd], [5, 5, 0.25, 0.4, 0.6]);
+  // PR #1879 review L1: #1844's token estimates are removed (null), not kept under #1866's USD estimates.
+  assert.deepEqual(Object.keys(c.budget.expect).sort(), ['perKindUsd', 'probeUsd']);
+  // PR #1879 review M1: the last of the 15 planned trials can start (stop line 4.75; at worst 3.88 before it + 0.4).
+  const byKind = {change: 12, negative: 3};
+  const last = lastTrialPlan(byKind, c.budget.plan, 1, {stopLineUsd: c.budget.capUsd - c.budget.safetyMarginUsd, perTrialUsd: c.budget.perTrialUsd});
+  assert.deepEqual(last, {plannedPerTrialUsd: 0.249, lastTrialHeadroomUsd: 0.47});
+  assert.ok((c.budget.capUsd - c.budget.safetyMarginUsd - c.budget.perTrialUsd - c.budget.plan.probeUsd) / 14 >= c.budget.plan.perKindUsd.change, 'even if every trial before the last is a change trial');
+  assert.ok(c.budget.perTrialUsd >= 1.4 * 0.2693, 'the reservation is above #1866\'s highest trial with a margin');
+  assert.ok(lastTrialPlan(byKind, c.budget.plan, 2, {stopLineUsd: 4.75, perTrialUsd: 0.4}).lastTrialHeadroomUsd >= 0, 'also after a second (replacement) probe');
   assert.deepEqual(run66.priorSpendProblems(c.budget, C77DIR), []);
   assert.equal(run66.priorSpentUsd(c.budget), 0);
   assert.deepEqual(run66.priorProbeProblems(c, C77DIR), []);
@@ -2805,8 +2827,13 @@ test('#1877 PR #1875 review Lows: jq -n reading input, a leading 0 in the issue,
   const T = (cmd) => trace({messages: [[['Bash', {command: cmd}, false, OUT]]], tools: X44.tools.split(',')});
   for (const cmd of [`${CLI} start . | jq -n 'input'`, `${CLI} start . | jq -n '[inputs]'`, `${CLI} start . | jq -rn 'input | .schema'`])
     assert.equal(commandRan(E, T(cmd)), true, cmd);
-  for (const cmd of [`${CLI} start . | jq -n '{"schema":"asc-worktree/v1"}'`, `${CLI} start . | jq -n '"inputless"'`])
+  for (const cmd of [`${CLI} start . | jq -n '{"schema":"asc-worktree/v1"}'`, `${CLI} start . | jq -n '"inputless"'`,
+    // PR #1879 review L2: input in a string of the filter, as an option's value, or a filter from a file is not reading it.
+    `${CLI} start . | jq -n '{"schema":"asc-worktree/v1","note":"input"}'`, `${CLI} start . | jq -n --arg x input '{"schema":"asc-worktree/v1"}'`,
+    `${CLI} start . | jq -n -f input.jq`])
     assert.equal(commandRan(E, T(cmd)), false, cmd);
+  for (const cmd of [`${CLI} start . | jq -n --arg x y 'input'`, `${CLI} start . | jq -n '"\\(input)"'`, `${CLI} start . | jq --indent 2 -n 'inputs'`])
+    assert.equal(commandRan(E, T(cmd)), true, cmd);
   // Low 2: a leading 0 is refused (the CLI would name the worktree -1866-, the plan 01866).
   assert.match(run66.startWorktreeProblems({issue: '01866', type: 'test', slug: 'trial'}).join(), /positive safe integer/);
   assert.deepEqual(run66.startWorktreeProblems({issue: '10', type: 'test', slug: 'trial'}), []);
@@ -2890,5 +2917,36 @@ test('#1877 dry run startWorktree: a file left in the worktree (untracked or ign
     const made = (work, s) => { const r = create(work, s); fs.writeFileSync(path.join(r.wt, f), 'x'); return r; };
     const [bad] = startWorktreeChecks(copy, [sw], made);
     assert.deepEqual([bad.clean, bad.ok], [false, false], f);
+  }
+});
+
+test('#1877 PR #1879 review M1: the dry run\'s budget check fails when the last planned trial cannot start; the finished configs still pass', async () => {
+  const plan = {change: 0.28, negative: 0.06};
+  const B = {perKindUsd: plan, probeUsd: 0.4};
+  const byKind = {change: 12, negative: 3};
+  const at = (stopLineUsd, perTrialUsd, probes = 1) => {
+    const last = lastTrialPlan(byKind, B, probes, {stopLineUsd, perTrialUsd});
+    return {allStagesAtMostUsd: stopLineUsd, planningUsd: 3.94, stopLineUsd, breakEvenPerTrialUsd: Number(((stopLineUsd - perTrialUsd - probes * 0.4) / 14).toFixed(3)), ...last};
+  };
+  // #1866's reservation and margin under the cap 5 (the review's case): break-even 0.200 < 0.249, refused.
+  const old = at(4, 0.8);
+  assert.deepEqual([old.breakEvenPerTrialUsd, old.plannedPerTrialUsd, old.lastTrialHeadroomUsd], [0.2, 0.249, -0.68]);
+  assert.match(budgetProblems(old, 5).join(), /the last trial cannot start: break-even 0\.2 per trial < the planned 0\.249/);
+  assert.ok(old.planningUsd <= old.stopLineUsd, 'the plan alone is within the stop line: the earlier check passed it');
+  assert.deepEqual(budgetProblems(at(4.75, 0.4), 5), []);
+  assert.deepEqual(budgetProblems(at(4.28, 0.4), 5), [], 'exactly at the stop line');
+  assert.match(budgetProblems(at(4.27, 0.4), 5).join(), /cannot start/);
+  assert.match(budgetProblems({...at(4.75, 0.4), allStagesAtMostUsd: 5.1}, 5).join(), /exceed the owner cap/);
+  assert.match(budgetProblems({...at(4.75, 0.4), planningUsd: 4.8}, 5).join(), /exceeds the stop line/);
+  assert.deepEqual(lastTrialPlan({negative: 1}, B, 0, {stopLineUsd: 1, perTrialUsd: 0.5}), {plannedPerTrialUsd: 0, lastTrialHeadroomUsd: 0.5}, 'one trial: nothing before it');
+  // The finished configs (#1823 to #1866) and #1877: the new check does not refuse their dry runs (each in its own process,
+  // as the budget is read on import).
+  for (const id of ['1823-slim-always-read', '1840-user-environment', '1843-spec-rule-path', '1844-rule-read-bash', '1846-warranty-version', '1866-rule-read-worktree', '1877-start-in-existing-worktree']) {
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `const d = await import(${JSON.stringify(path.join(H, 'dry-run.mjs'))}); const p = d.trialPlan(); console.log(JSON.stringify({p: d.budgetProblems(p), h: p.lastTrialHeadroomUsd}));`],
+      {encoding: 'utf8', env: {...process.env, ASC_EVAL_CONFIG: path.join(EVROOT, id, 'config')}});
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout.trim().split('\n').at(-1));
+    assert.deepEqual(out.p, [], id);
+    assert.ok(out.h >= 0, id);
   }
 });

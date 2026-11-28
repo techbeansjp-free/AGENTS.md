@@ -90,7 +90,30 @@ export function trialPlan(conds = loadConditions(), spec = loadSpec()) {
     planningUsd: usd(plan), expectedUsd: usd(expect), stopLineUsd: STOP_LINE_USD, ownerCapUsd: BUDGET.ownerCapUsd, priorSpentUsd: priorSpentUsd(),
     expectedInputTokens: tokens(expect.perKindInputTokens, expect.probeInputTokens), expectedOutputTokens: tokens(expect.perKindOutputTokens, expect.probeOutputTokens),
     allStagesAtMostUsd: Number((priorSpentUsd() + STOP_LINE_USD).toFixed(4)),
-    breakEvenPerTrialUsd: Number(((STOP_LINE_USD - BUDGET.perTrialUsd - probes.length * plan.probeUsd) / (planned.length - 1)).toFixed(3))};
+    breakEvenPerTrialUsd: Number(((STOP_LINE_USD - BUDGET.perTrialUsd - probes.length * plan.probeUsd) / (planned.length - 1)).toFixed(3)),
+    ...lastTrialPlan(byKind, plan, probes.length)};
+}
+// #1877 (PR #1879 review M1): whether the last planned trial can start. run-trial.mjs starts a trial only when the ledger
+// total + its budget (perTrialUsd) is within the stop line, so the last trial needs the planned spend before it (the probes
+// and the other trials; at worst the cheapest kind comes last) + perTrialUsd <= the stop line. Per trial this is
+// breakEvenPerTrialUsd >= plannedPerTrialUsd (the planned mean of the trials before the last one, at worst);
+// lastTrialHeadroomUsd is the same in USD (>= 0: the last trial can start).
+export function lastTrialPlan(byKind, plan = BUDGET.plan, probes = 0, budget = {stopLineUsd: STOP_LINE_USD, perTrialUsd: BUDGET.perTrialUsd}) {
+  const kinds = Object.keys(byKind), n = kinds.reduce((a, k) => a + byKind[k], 0);
+  const trialsUsd = kinds.reduce((a, k) => a + byKind[k] * (plan.perKindUsd[k] ?? NaN), 0);
+  const cheapest = Math.min(...kinds.map((k) => plan.perKindUsd[k] ?? NaN));
+  const before = n > 0 ? trialsUsd - cheapest : 0;
+  return {plannedPerTrialUsd: n > 1 ? Number((before / (n - 1)).toFixed(3)) : 0,
+    lastTrialHeadroomUsd: Number((budget.stopLineUsd - budget.perTrialUsd - probes * plan.probeUsd - before).toFixed(4))};
+}
+// The budget check of the dry run (#1877: the last trial can start, besides the plan within the stop line and all stages
+// within the owner cap).
+export function budgetProblems(plan, ownerCapUsd = BUDGET.ownerCapUsd) {
+  const p = [];
+  if (!(plan.allStagesAtMostUsd <= ownerCapUsd)) p.push(`all stages at most ${plan.allStagesAtMostUsd} exceed the owner cap ${ownerCapUsd}`);
+  if (!(plan.planningUsd <= plan.stopLineUsd)) p.push(`the plan ${plan.planningUsd} exceeds the stop line ${plan.stopLineUsd}`);
+  if (!(plan.lastTrialHeadroomUsd >= 0)) p.push(`the last trial cannot start: break-even ${plan.breakEvenPerTrialUsd} per trial < the planned ${plan.plannedPerTrialUsd} (headroom ${plan.lastTrialHeadroomUsd} USD)`);
+  return p;
 }
 
 // #1840: with conditions.json ascSkills, the references of every case whose expected Skill is one of them (relative to
@@ -233,7 +256,8 @@ function main() {
   add('runOrder', orderProblems(loadOrder(), spec, conds).length === 0, orderProblems(loadOrder(), spec, conds));
   add('priorSpend', priorSpendProblems().length === 0 && priorProbeProblems().length === 0, [...priorSpendProblems(), ...priorProbeProblems()]);
   const plan = trialPlan(conds, spec);
-  add('budget', plan.allStagesAtMostUsd <= BUDGET.ownerCapUsd && plan.planningUsd <= plan.stopLineUsd, {prior: plan.priorSpentUsd, stopLine: plan.stopLineUsd, allStages: plan.allStagesAtMostUsd, planning: plan.planningUsd, expected: plan.expectedUsd});
+  add('budget', budgetProblems(plan).length === 0, {prior: plan.priorSpentUsd, stopLine: plan.stopLineUsd, allStages: plan.allStagesAtMostUsd, planning: plan.planningUsd, expected: plan.expectedUsd,
+    breakEvenPerTrial: plan.breakEvenPerTrialUsd, plannedPerTrial: plan.plannedPerTrialUsd, lastTrialHeadroom: plan.lastTrialHeadroomUsd, problems: budgetProblems(plan)});
   // The launch command of every probe and planned trial of the built conditions, as run-trial.mjs builds it.
   const command = (t) => {
     const cell = cellOf(t.condition, conds);
@@ -283,7 +307,7 @@ function main() {
   if (opt('--out', null)) fs.writeFileSync(opt('--out', null), text + '\n');
   console.log(JSON.stringify({pass: report.pass, pending: report.pending, checks: Object.fromEntries(Object.entries(report.checks).map(([k, v]) => [k, v.pass])),
     plannedTrials: plan.plannedTrials, byKind: plan.byKind, probes: plan.probes.length, planningUsd: plan.planningUsd, expectedUsd: plan.expectedUsd, stopLineUsd: plan.stopLineUsd,
-    breakEvenPerTrialUsd: plan.breakEvenPerTrialUsd, expectedInputTokens: plan.expectedInputTokens, expectedOutputTokens: plan.expectedOutputTokens}));
+    breakEvenPerTrialUsd: plan.breakEvenPerTrialUsd, plannedPerTrialUsd: plan.plannedPerTrialUsd, lastTrialHeadroomUsd: plan.lastTrialHeadroomUsd, expectedInputTokens: plan.expectedInputTokens, expectedOutputTokens: plan.expectedOutputTokens}));
   for (const l of report.launch) console.log(`${l.trial}\t${l.argv.split(root).join('<scratch>')}\t${l.promptText}`);
   process.exit(report.pass ? 0 : 1);
 }

@@ -9,7 +9,7 @@
 ### 調べた記録
 
 - #1866の12試行（u-bill 6、u-users 3、u-docs 3。u-negの3試行は変更を伴わないので除く）の`trace.jsonl`。測定を行った端末の`/var/tmp/r1866/R-u-*/trace.jsonl`（生の記録。評価の記録の規則によりcommitしない）。
-- 試行が読んだascの`SKILL.md`は、fixture（v0.5.134のtarball）の`.agent-skill-chain/skills/asc/SKILL.md`。traceのReadの結果（116行、offset・limitなし）と照合した。このrepositoryの`skills/asc/SKILL.md`（`a63c1cb6`）とは、配布版の書換え（12行目の入口の説明、71行目の仕様書のlink）だけが違い、下の14・16・75行目は同じ文である。
+- 試行が読んだascの`SKILL.md`は、fixture（v0.5.134のtarball）の`.agent-skill-chain/skills/asc/SKILL.md`。traceのReadの結果（116行、offset・limitなし）と照合した。このrepositoryの`skills/asc/SKILL.md`（commit `a63c1cb6`の版。blob `2ffd177b`で、このbranchが直す前の`main`と同じ）とは、配布版の書換え（12行目の入口の説明、71行目の仕様書のlink）だけが違い、下の14・16・75行目は同じ文である（16行目はこのbranchで直したので、直す前の版についての話）。
 - 公開済みの判定（PR #1875の`docs/evidence/1866-rule-read-worktree/README.md`・`config/results/`）：`start`は0/12（試みも0）。
 
 ### 確認したこと（記録から読める事実）
@@ -33,12 +33,13 @@
 4. 「作成済み」という語は、試行が読んだ`SKILL.md`では16行目の文にだけある。上の表の3試行（R-u-bill-1-2・R-u-bill-2-1・R-u-docs-2）はこの語を使った。
 5. `references/implementation.md`は9/12が一部または全体を読んだ（u-docsの3試行は読んでいない）。この文書に`start`の実行を求める文は無い（v0.5.134のfixtureとこのrepositoryで同じfile）。
 6. Agentの考え（thinking）は記録に残っていない。12試行のthinkingの61件のうち60件は署名だけで本文が空、本文のある1件（R-u-bill-2-2）は検証の方法についての1文で、`start`には触れない。
-7. sandboxは`start`を止めていない（#1866のREADME：Bashは12試行で計70回使えた）。
+7. sandboxが`start`を止めた試行は無い。`start`の試みが0件だからである（#1866のREADME：試行の記録に`asc-v05.mjs`・`mjs start`の文字列が一度も無い）。
 
 ### 推測（記録からは決められないこと）
 
 - **推測（強い）**：Agentは14行目の`start`を「作業場所を決める」手段として読み、起動した場所がすでに専用worktreeなので作業場所の段を済んだものとし、16行目の「作成済みworktreeで通常の実装を続けるだけなら…不要」をその根拠にした。根拠は上の2・3・4（直後の文が作業場所の判断だけを述べ、その語が16行目の語と同じ）。ただしthinkingが残っていないので、16行目が理由になったことは確かめられない。
 - **推測**：75行目の`start`の文は「プロジェクト固有ルール」の節にあり、作業場所の判断を済ませた後のAgentはこの節を`start`を実行する指示として読まなかった。どの試行の文にもこの節への言及は無く、確かめられない。
+- **推測**：試行が`start`を実行していれば、sandboxの中で動いた。根拠は、Bashが12試行で計70回使えたこと（#1866のREADME）と、#1866のprobeがsandboxの中でASC CLI（`worktree-create`）を実行し、CLIの拒否の文まで届いたこと（`insideWorktreeCreateStops`）。`start`そのものをsandboxの中で実行した記録は無い。
 - **決められない**：理由の文を出さなかった7試行が同じ理由で飛ばしたか。
 
 ## 2. 直したこと（完了の基準2）
@@ -51,11 +52,11 @@
 ```
 
 - 毎回読む`SKILL.md`の大きさ：34,418 byte → 34,566 byte（+148 byte、評価の記録の規則の記録）。文は増やさず、既存の1文に続けた。
-- 配布への影響：`skills/asc/SKILL.md`は配布されるSkillの本文で、次のreleaseに入る。測り直しの条件（直した版を含むリリース版）はこのreleaseを要る。
+- 配布への影響：`skills/asc/SKILL.md`は配布されるSkillの本文で、次のreleaseに入る。測り直しの条件（直した版を含むリリース版）はこのreleaseが要る。
 
 ## 3. 測り直しの設定（完了の基準3。未固定）
 
-[config/](config/)を参照。#1866の設定（PR #1875）を写さずに土台にする（`extends`。#1866の設定は#1844の設定を継ぐので、共通の仕組みの`extends`を連なりに広げた：進行役の決定、案B。shared-harnessのREADMEの「#1877で加えたもの」）。#1866から変えるのは、Issue番号（試行の前のworktree `test/1877-trial`を含む）、費用（上限5 USD、`priorSpend`なし）、条件Rの版（直した版を含むrelease。`release.json`はそれまで仮の値）だけ。
+[config/](config/)を参照。#1866の設定（PR #1875）を写さずに土台にする（`extends`。#1866の設定は#1844の設定を継ぐので、共通の仕組みの`extends`を連なりに広げた：進行役の決定、案B。shared-harnessのREADMEの「#1877で加えたもの」）。#1866から変えるのは、Issue番号（試行の前のworktree `test/1877-trial`を含む）、費用（上限5 USD、`priorSpend`なし、1試行の予算0.4 USD・安全の余裕0.25 USD。PR #1879のレビューM1）、条件Rの版（直した版を含むrelease。`release.json`はそれまで仮の値）だけ。
 
 ## 4. 測り直しの前に残ること
 

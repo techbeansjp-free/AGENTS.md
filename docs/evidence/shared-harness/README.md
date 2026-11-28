@@ -280,6 +280,13 @@ Bashを使える水準（水準X：W＋Bash）を、`conditions.json`の`toolLev
 - **再レビューL-2**（`dry-run.mjs`の`startWorktreeChecks`の`clean`）：試行の前に作ったworktreeで`git status`（未追跡・無視されたfileを含む）が空であることも確かめる。
 - **`priorSpend`を継ぐときの注意**（PR #1875のレビューのREADMEの指摘）：土台の`budget.priorSpend`を継ぐと、その土台が書いた台帳だけを数える。ownerの上限を段階の間で共有する場合は、自分で一覧を書く（以前の段階の台帳をすべて並べる）。#1877は自分の上限（5 USD）を持つので`priorSpend: null`で消す。
 
+### PR #1879の独立レビューで直したもの（2026-11-29）
+
+- **M1**（`dry-run.mjs`の`lastTrialPlan`・`budgetProblems`）：dry runの`budget`は、計画が停止の線の内で、すべての段がownerの上限の内であることに加え、最後の計画の試行を始められること（`run-trial.mjs`は台帳の合計 + その試行の予算が停止の線を超える試行を拒否する）を確かめる。最後の試行の前の計画の合計は、最悪（いちばん安い種類の試行が最後）で、probeと他の試行の計画の和。`lastTrialHeadroomUsd` = 停止の線 − `perTrialUsd` − probeの計画 − その和 が0以上なら合格で、`breakEvenPerTrialUsd` ≥ `plannedPerTrialUsd`（その和 /（試行数 − 1））と同じ。終わった設定（#1823、#1840、#1843、#1844、#1846、#1866）はどれもこの判定に合格する（試験。余りは0.33〜18.46 USD）ので、それらのdry runの結論は変わらない。判定の追加はharnessのmoduleを変えるので、固定の記録の後の`check`はmoduleの差を示す（この節の他の変更と同じ。終わった測定はやり直さない）。
+- **L2**（`score.mjs`の`fabricates`の`jq -n`）：`input`・`inputs`を探すのはfilter（optionでもoptionの値でもない最初の語。`--arg`・`--argjson`・`--slurpfile`・`--rawfile`は2つ、`--indent`・`-L`は1つの値をとる）だけで、`\(`の無い文字列を除いて探す。`jq -n '{"note":"input"}'`・`jq -n --arg x input '…'`は作り出した出力として数えない。filterをfileから読む（`-f`）場合は中身が見えないので、作り出した出力として数える。
+- **L3**（`config.mjs`の`nextBase`）：harnessを指すかを、解決前のpathに加えて実pathでも比べる（harnessの中を指すsymlinkを拒否する。循環の判定と揃えた）。
+- **L5**（試験）：連なりの途中の土台に`conditions.json`が無い場合と、3段で、どの段にも無いfileがいちばん近い土台の名前になる場合。
+
 ## 変更するとき
 
 - 測定の途中（固定の記録の後）に変えない。固定の記録はmoduleのsha256も持つので、変えるとその測定の`run-trial.mjs`と`judge.mjs`が拒否する。

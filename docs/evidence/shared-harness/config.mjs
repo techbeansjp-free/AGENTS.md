@@ -57,7 +57,9 @@ function nextBase(dir) {
   if (path.isAbsolute(own.extends)) throw new Error('conditions.json extends must be a directory relative to the config, not an absolute path');
   const base = path.resolve(dir, own.extends);
   if (base === path.resolve(dir)) throw new Error('conditions.json extends names the config itself');
-  if (inside(base, HARNESS_DIR)) throw new Error('conditions.json extends must not name the harness directory');
+  // #1877 (PR #1879 review L3): also by the real paths, so a link to the harness (or into it) is refused as the cycle check
+  // compares real paths.
+  if (inside(base, HARNESS_DIR) || inside(realDir(base), realDir(HARNESS_DIR))) throw new Error('conditions.json extends must not name the harness directory');
   if (!fs.existsSync(path.join(base, 'conditions.json'))) throw new Error(`no conditions.json in the base config ${base}`);
   return base;
 }
