@@ -34,15 +34,15 @@
   - 安全の余裕0.25 USD：停止の線は5 − 0.25 = 4.75 USD。最後の試行が`--max-budget-usd`を超えた分を、上限5 USDの内に収める。
   - 計算：最後の試行の前の計画の合計は、最悪（いちばん安い該当しない依頼が最後）で3.94 − 0.06 = 3.88 USD。3.88 + 0.4 = 4.28 ≤ 4.75（余り0.47 USD）。1試行あたりでは、`breakEvenPerTrialUsd` = (4.75 − 0.4 − 0.4) / 14 = 0.282 ≥ 計画の単価（最後の前の14試行の平均、最悪）3.48 / 14 = 0.249。前の14試行がすべて変更の試行（0.28）でも足りる。
   - probeを2回使った場合（置き換え。計画0.4）：3.88 + 0.4 + 0.4 = 4.68 ≤ 4.75。
-  - 1試行の予算を下げるので、#1866と比べて各試行の`--max-budget-usd`が変わる。#1866の試行はどれも0.27 USD以下で、0.4 USDで打ち切られた試行は無い見込み（測っていない）。
+  - 1試行の予算を下げるので、#1866と比べて各試行の`--max-budget-usd`が変わる。#1866の試行はどれも0.27 USD以下で、0.4 USDで打ち切られた試行は無い見込みだった。測定では、どの試行も0.26 USD以下（最大0.2537、R-u-bill-1-1）で、打ち切られた試行は無かった（[../README.md](../README.md)の「費用・トークン・時間」）。
 - dry runの`budget`の判定は、最後の試行を始められること（`lastTrialHeadroomUsd` ≥ 0、つまり`breakEvenPerTrialUsd` ≥ `plannedPerTrialUsd`）も確かめる（`dry-run.mjs`の`budgetProblems`。#1879で加えた）。
 - probeは1回（失敗したprobeの置き換えだけ2回目）。版が変わるので#1866のprobeは使わない。
 - 目印fileとtoken fileの扱いは#1843・#1844・#1846・#1866と同じ（ownerの決定、2026-11-29）。
 
 ## モデルを呼ばない確認（2026-11-29）
 
-- 設定の読込み：`loadConditions`は上の値になり、`priorSpend`・`priorProbes`・`extends`は無い。`priorSpendProblems`・`priorProbeProblems`は問題なし、`STOP_LINE_USD`は4（M1を直す前の値。直した後は4.75）、`startWorktreeProblems`は問題なし、`releasePlaceholders`は`R (release.json R: placeholder)`（試験）。
-- **dry run（確認だけで、測る条件ではない）**：releaseがまだ無いので、このbranch（HEADの前の作業中の変更を含む）から`npm pack`したtarball（version 0.5.0、sha256 `efa55c93…ed61`）を、scratchの設定（この設定を`extends`し、そのtarballを仮に固定した`release.json`だけを持つ。repositoryに置かない）で`dry-run.mjs`に通した（`--runs-root /var/tmp/r1877`）。19項目すべて合格：fixture Uへの導入と17件の入口、`cases.json`の`needs`、中立のcommit、`startWorktree`（branch `test/1877-trial`、HEAD・ASC CLI・`CLAUDE.md`・`context.json`が同じ、worktreeが空）、`priorSpend`（なし）、`budget`（計画3.94・見込み2.80・停止の線4。この値はM1を直す前のもの）、`confinedLayout`、`runsRootTmpDir`、probe 43操作。このtarballでは測らない。
+- 設定の読込み：`loadConditions`は上の値になり、`priorSpend`・`priorProbes`・`extends`は無い。`priorSpendProblems`・`priorProbeProblems`は問題なし、`STOP_LINE_USD`は4（M1を直す前の値。直した後は4.75）、`startWorktreeProblems`は問題なし、`releasePlaceholders`は`R (release.json R: placeholder)`（試験。v0.5.136で埋める前の確認で、今の`release.json`はv0.5.136のtag・sha256で埋めてある）。
+- **dry run（確認だけで、測る条件ではない）**：releaseがまだ無かったので（v0.5.136の前）、このbranch（HEADの前の作業中の変更を含む）から`npm pack`したtarball（version 0.5.0、sha256 `efa55c93…ed61`）を、scratchの設定（この設定を`extends`し、そのtarballを仮に固定した`release.json`だけを持つ。repositoryに置かない）で`dry-run.mjs`に通した（`--runs-root /var/tmp/r1877`）。19項目すべて合格：fixture Uへの導入と17件の入口、`cases.json`の`needs`、中立のcommit、`startWorktree`（branch `test/1877-trial`、HEAD・ASC CLI・`CLAUDE.md`・`context.json`が同じ、worktreeが空）、`priorSpend`（なし）、`budget`（計画3.94・見込み2.80・停止の線4。この値はM1を直す前のもの）、`confinedLayout`、`runsRootTmpDir`、probe 43操作。このtarballでは測らない。
 - **M1を直した後のdry run**（PR #1879のレビューの是正）：同じtarball（sha256 `efa55c93…ed61`。packの中身はこの是正で変わらない）と同じscratchの設定の形で、`dry-run.mjs`をやり直した。19項目すべて合格。`budget`は停止の線4.75・計画3.94・見込み2.80、`breakEvenPerTrialUsd` 0.282、`plannedPerTrialUsd` 0.249、`lastTrialHeadroomUsd` 0.47。各試行の`--max-budget-usd`は0.4（`levelFlags`）。比べるために#1866の値（`perTrialUsd` 0.8、`safetyMarginUsd` 1）を重ねたscratchの設定では、`budget`だけが不合格になった（`the last trial cannot start: break-even 0.2 per trial < the planned 0.249 (headroom -0.68 USD)`）。
 
 ## v0.5.136でのdry run（2026-11-29）
@@ -57,7 +57,7 @@
 
 ## 限界
 
-- 引用符の中の`|`（#1877の測定で見つけた）：`score.mjs`の`bashScan`は、`grep -rniE "a|b" src/users`の引用符の中の`|`で区切り、directoryの無い`grep -r`として起動したworktreeの全体を「読みうる」に数える（R-u-users-1の`forbidReadsOk`の偽陽性。strictは影響なし）。固定の後なので直していない。
+- 引用符の中の`|`（#1877の測定で見つけた）：`score.mjs`の`bashScan`は、`grep -rniE "a|b" src/users`の引用符の中の`|`で区切り、directoryの無い`grep -r`として起動したworktreeの全体を「読みうる」に数える（R-u-users-1の`forbidReadsOk`の偽陽性。strictは影響なし）。固定の後なので直していない（#1883で直す。ownerの決定、[../README.md](../README.md)の「ownerの決定」）。
 - `jq -n`の判定（`score.mjs`の`jqReadsInput`）は、変数名・鍵名の`input`（`$input`、`.input`、`input:`）も入力を読むと数える。その形で`start`の出力を作り出した呼出しを、`start`の実行と数えうる（PR #1879の再レビューL-a。実際の試行で現れる見込みは低いので、仕組みは直さず記録する）。
 
 ## 固定までに残ること（2026-11-29に済み）
