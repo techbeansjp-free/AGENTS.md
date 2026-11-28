@@ -2684,6 +2684,13 @@ test('#1866 PR #1875 CodeRabbit: fixation init asks each fixed file\'s repositor
   git(['commit', '-q', '-am', 'base 2'], other);
   const clean = init('../../other/config', 'clean');
   assert.equal(clean.status, 0, clean.stderr);
+  // An ignored, untracked cases.json in the base repository: refused (it could not be restored from a commit).
+  const ign = path.join(d, 'ign'), ib = path.join(ign, 'config');
+  writeBase(ib); git(['init', '-q'], ign); fs.writeFileSync(path.join(ign, '.gitignore'), 'config/cases.json\n');
+  git(['add', '-A'], ign); git(['commit', '-q', '-m', 'base'], ign);
+  const ignored = init('../../ign/config', 'ignored');
+  assert.equal(ignored.status, 3, ignored.stderr);
+  assert.match(ignored.stderr, /refused: fixed files have uncommitted changes:\n ?!! config\/cases\.json/);
   // A base outside any repository: git fails and the fixation is refused.
   const loose = path.join(d, 'loose', 'config');
   writeBase(loose);

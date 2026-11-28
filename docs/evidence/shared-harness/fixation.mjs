@@ -51,7 +51,7 @@ export function refixViolations(base, ledgerFile, root = configDir()) {
 
 // PR #1875 CodeRabbit: git that fails (a non-zero exit, e.g. a path outside the repository) throws instead of giving an
 // empty output, and the uncommitted changes of the fixed files are asked of the repository each file belongs to (a base
-// config in another repository is checked in that repository). Returns the porcelain lines (empty: all committed).
+// config in another repository is checked in that repository; an untracked or ignored fixed file is refused too). Returns the porcelain lines (empty: all committed).
 export function gitOut(args, cwd) {
   const r = spawnSync('git', args, {cwd, encoding: 'utf8'});
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed in ${cwd} (exit ${r.status}): ${String(r.stderr || r.error || '').trim().split('\n')[0]}`);
@@ -63,7 +63,7 @@ export function uncommittedFixed(root = configDir()) {
     const top = gitOut(['rev-parse', '--show-toplevel'], path.dirname(f));
     byRepo.set(top, [...(byRepo.get(top) ?? []), f]);
   }
-  return [...byRepo].map(([top, files]) => gitOut(['status', '--porcelain', '--', ...files], top)).filter(Boolean).join('\n');
+  return [...byRepo].map(([top, files]) => gitOut(['status', '--porcelain', '--ignored', '--untracked-files=all', '--', ...files], top)).filter(Boolean).join('\n');
 }
 
 export const lastRecord = (fx) => fx.records.at(-1);
