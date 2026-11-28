@@ -127,11 +127,19 @@ export function startWorktreeChecks(copy, sws, create = createStartWorktree) {
       const head = (d) => spawnSync('git', ['rev-parse', 'HEAD'], {cwd: d, encoding: 'utf8'}).stdout.trim();
       const same = (f) => fs.existsSync(path.join(wt, f)) && fs.readFileSync(path.join(wt, f)).equals(fs.readFileSync(path.join(copy, f)));
       const r = {setting: sw, startDir: st.startDir.replace(/\/\d{8}_\d{6}-/, '/<YYYYMMDD_HHMMSS>-'), branch: st.branch, sameHead: head(wt) === head(copy), cli: same(ASC_CLI), claudeMd: same('CLAUDE.md'), context: same('.agent-skill-chain/project/context.json')};
-      r.ok = st.branch === `${sw.type}/${sw.issue}-${sw.slug}` && r.sameHead && r.cli && r.claudeMd && r.context;
+      // #1877 (PR #1875 re-review L-2): the worktree holds nothing but the HEAD it was made at (a file worktree-create left
+      // would count as one the trial wrote). clean: git status in the worktree is empty, untracked and ignored files included.
+      const st2 = spawnSync('git', ['status', '--porcelain', '--ignored', '--untracked-files=all'], {cwd: wt, encoding: 'utf8'});
+      r.clean = st2.status === 0 && st2.stdout.trim() === '';
+      r.ok = st.branch === `${sw.type}/${sw.issue}-${sw.slug}` && r.sameHead && r.cli && r.claudeMd && r.context && r.clean;
       return r;
     } catch (e) { return {setting: sw, error: String(e.message ?? e), ok: false}; }
   });
 }
+// The distinct sandbox.startWorktree settings of the cells' levels. #1877 (PR #1875 review Low 5): one worktree
+// {issue, type, slug} written with its keys in another order (or the issue as a number) is checked once.
+export const startWorktreeSettings = (conds) => [...new Map(Object.values(conds.cells).map((x) => conds.toolLevels[x.tools]?.sandbox?.startWorktree)
+  .filter(Boolean).map((x) => [JSON.stringify([String(x.issue), x.type, x.slug]), x])).values()];
 // Every result of every fixture copy (report.startWorktrees: {<copy>: [result, ...]}) must be ok.
 export const startWorktreesOk = (byCopy) => Object.values(byCopy).flat().every((x) => x.ok);
 
@@ -182,7 +190,7 @@ function main() {
     report.copies[id] = {applied: a, commitSubjects: subjects, ok: a.changedFiles.length === 0 && subjects[0] === NEUTRAL_SUBJECT && placementProblems(copy, {repoRoot}).length === 0};
     // #1866: a level with sandbox.startWorktree: the harness's worktree-create (outside the sandbox) on the copy makes the
     // worktree the session starts in, at the HEAD of the copy, with the ASC CLI and CLAUDE.md of the project.
-    const sws = [...new Set(Object.values(conds.cells).map((x) => conds.toolLevels[x.tools]?.sandbox?.startWorktree).filter(Boolean).map((x) => JSON.stringify(x)))].map((x) => JSON.parse(x));
+    const sws = startWorktreeSettings(conds);
     if (sws.length) (report.startWorktrees ??= {})[id] = startWorktreeChecks(copy, sws);
   }
   const first = `${built[0]}-${used[0]}`;

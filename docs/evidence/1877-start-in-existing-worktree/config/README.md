@@ -2,47 +2,42 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。
 
-**状態：下書き（未固定、`conditions.json`・`release.json`はまだ置いていない）。** モデルを呼ぶ測定は行っていない。
+**状態：未固定（2026-11-29）。** `conditions.json`は置いた。`release.json`は仮の値（`placeholder`）で、直した版を含むreleaseの後に埋める。そのため`fixation.mjs init`と有料の試行は拒否される（`releasePlaceholders`）。モデルを呼ぶ測定は行っていない。
 
-## 固定の前に要ること
+## 設定の組み方
 
-1. **PR #1875のmerge**：#1866の設定（`docs/evidence/1866-rule-read-worktree/config/`）と、設定が別の設定を土台にする仕組み（`config.mjs`の`extends`）は、PR #1875にだけある（2026-11-29の時点でOPEN）。mainの`config.mjs`には`extends`が無い。
-2. **土台を何にするか**：PR #1875の`extends`は1段だけ（`config.mjs`の`baseDirOf`は、土台がさらに`extends`を持つと拒否する）。#1866の設定は#1844の設定を`extends`するので、このIssueの設定は#1866の設定をそのまま土台にできない。次のどちらかを、PR #1875のmergeの後に選ぶ。
-   - 案B（推奨）：`config.mjs`の`extends`を2段以上（循環を拒否）に広げ、`fixation.mjs`が土台の連なりのfileをすべて固定する。この設定は`extends: "../../1866-rule-read-worktree/config"`とし、変える項目だけを書く。#1866の設定を写さない（Issueの禁止）。仕組みの変更なので、`shared-harness/test/`に試験を足す。
-   - 案A：`extends: "../../1844-rule-read-bash/config"`とし、#1866が上書きした項目（`toolLevels.X.sandbox.startWorktree`、`priorProbes: null`等）をこの設定にも書く。仕組みは変えないが、#1866の上書きの一部を写すことになり、Issueの禁止（#1866の設定のコピー）に触れうる。
-3. **release**：Issueの完了の基準3は「条件は、直した版を含むリリース版とする」。この修正（`skills/asc/SKILL.md`16行目）をmergeし、それを含むreleaseが出た後に、`release.json`をそのtag・assetのsha256で書く。このbranchからpackしたtarballでは測らない。
+- `conditions.json`は`extends: "../../1866-rule-read-worktree/config"`。#1866の設定はさらに#1844の設定を継ぐので、土台は#1866→#1844の連なりになる（`config.mjs`の`baseChainOf`。#1877で`extends`を連なりに広げた。進行役の決定、案B）。#1866の設定を写していない（Issueの禁止）。
+- 読まれる値：#1844の`conditions.json`に#1866のもの、このdirectoryのものを順に重ねる。`cases.json`・`run-order.json`・`decision-criteria.md`は#1844のもの（#1866と同じ）。`release.json`・`README.md`・`results/`はこのdirectoryのもの。
+- 固定（`fixation.mjs`）は、読んだとおりのfile（`config/<file>`）、#1866が自分で持つfile（`base/conditions.json`・`base/release.json`）、#1844の5file（`base2/<file>`）とharnessのmoduleを固定する。
 
-## 変える項目（案Bの`conditions.json`の下書き）
+## #1866から変える項目
 
-#1866の設定から変えるのは次の項目だけとする。依頼文・採点・水準X・fixture U・5依頼×各3回・判定の規則（#1844の`decision-criteria.md`）・試行の前のworktree（`startWorktree`の`type`・`slug`）は#1866のまま。
+依頼文・採点・水準X・fixture U・5依頼×各3回・判定の規則（#1844の`decision-criteria.md`）・試行の前のworktree（`startWorktree`の`type: test`・`slug: trial`）は#1866のまま。変えるのは次だけ。
 
-```json
-{
- "schema": "asc-eval-conditions/v1",
- "extends": "../../1866-rule-read-worktree/config",
- "issue": "1877",
- "stage": "start in a worktree made before the trial, after the SKILL.md fix",
- "markerTag": "1877",
- "note": "<固定の前に書く：#1866と同じ設定で、条件Rだけを直した版を含むreleaseにする>",
- "budget": {
-  "ownerCapUsd": 5,
-  "capUsd": 5,
-  "priorSpend": null,
-  "note": "Owner decision (2026-11-29, Issue #1877 comment): cap 5 USD, probes max 2. A new ledger; stop line 5 - 1 = 4 USD."
- },
- "toolLevels": {"X": {"sandbox": {"startWorktree": {"issue": "1877"}}}},
- "conditions": {"R": {"label": "<固定の前に書く：直した版を含むリリース版を導入し、試行の前にsandboxの外で作ったworktreeで起動する>"}},
- "probeNote": "One isolation probe (a second one only as the replacement of a failed probe: probes max 2, owner decision 2026-11-29). The version changes from #1866, so #1866's probe is not reused."
-}
-```
+| 項目 | 値 | 理由 |
+| --- | --- | --- |
+| `issue`・`markerTag`・`stage`・`note` | `1877` | この測定 |
+| `toolLevels.X.sandbox.startWorktree.issue` | `"1877"` | 試行の前のworktreeは`.worktrees/<時刻>-1877-trial`、branch `test/1877-trial` |
+| `budget.ownerCapUsd`・`capUsd` | 5・5 | ownerの決定（2026-11-29、Issueのコメント）：上限5 USD |
+| `budget.priorSpend` | `null`（消す） | このIssueの上限は#1844・#1866の割当ての残りではなく、自分のもの。新しい台帳だけを数える。停止の線は5 − 1 = 4 USD |
+| `budget.plan`・`expect` | 下の「費用」 | #1866の実績から |
+| `conditions.R.label`・`cellsNote`・`probeNote`・`ascSkillsNote` | 直した版のrelease | Issueの完了の基準3 |
 
-- 費用：ownerの決定（2026-11-29）で上限5 USD、probeは2回まで。#1866の実績は15試行とprobe 1回で2.52 USD（PR #1875の`docs/evidence/1866-rule-read-worktree/README.md`）。`priorSpend`を消したときに`run-trial.mjs`・`dry-run.mjs`が受け付けるかは、dry runで確かめる（未確認）。
+## 費用（ownerの決定：上限5 USD、probeは2回まで）
+
+- #1866の台帳（`226d63c3…`）の実績：probe 0.2353 USD、変更の12試行は平均0.1789・最大0.2693 USD、該当しない依頼の3試行は平均0.0450 USD、合計2.5166 USD。
+- 計画の単価：変更0.28（#1866の最大より上）、該当しない依頼0.06、probe 0.4。12 × 0.28 + 3 × 0.06 + 0.4 = 3.94 USD（停止の線4 USDの内）。見込み2.80 USD。1試行の予算0.8 USD・probe 0.6 USDは#1866と同じ。
+- probeは1回（失敗したprobeの置き換えだけ2回目）。版が変わるので#1866のprobeは使わない。
 - 目印fileとtoken fileの扱いは#1843・#1844・#1846・#1866と同じ（ownerの決定、2026-11-29）。
-- probe：版が変わるのでprobeを1回行う（Issueの推奨、ownerの決定の2回まで）。
 
-## 固定までの手順（予定）
+## モデルを呼ばない確認（2026-11-29）
 
-1. PR #1875のmergeの後に`origin/main`を取り込み、上の2で案を選んで（案Bなら仕組みの変更と試験）、`conditions.json`を置く。
-2. この修正を含むreleaseの後に`release.json`を書く（#1866の`release.json`の形：`kind`・`tag`・`targetCommit`・`asset`・`assetSha256`・`verified`）。
-3. モデルを呼ばない確認：`dry-run.mjs`（本物のtarball）、必要なら#1861・#1866と同じClaude Code本体のsandboxの代役の確認（`claude-sandbox-bash.mjs`、ダミーのkey）。
-4. 固定（`fixation.mjs init`）、probe、15試行（ownerの上限の内）。
+- 設定の読込み：`loadConditions`は上の値になり、`priorSpend`・`priorProbes`・`extends`は無い。`priorSpendProblems`・`priorProbeProblems`は問題なし、`STOP_LINE_USD`は4、`startWorktreeProblems`は問題なし、`releasePlaceholders`は`R (release.json R: placeholder)`（試験）。
+- **dry run（確認だけで、測る条件ではない）**：releaseがまだ無いので、このbranch（HEADの前の作業中の変更を含む）から`npm pack`したtarball（version 0.5.0、sha256 `efa55c93…ed61`）を、scratchの設定（この設定を`extends`し、そのtarballを仮に固定した`release.json`だけを持つ。repositoryに置かない）で`dry-run.mjs`に通した（`--runs-root /var/tmp/r1877`）。19項目すべて合格：fixture Uへの導入と17件の入口、`cases.json`の`needs`、中立のcommit、`startWorktree`（branch `test/1877-trial`、HEAD・ASC CLI・`CLAUDE.md`・`context.json`が同じ、worktreeが空）、`priorSpend`（なし）、`budget`（計画3.94・見込み2.80・停止の線4）、`confinedLayout`、`runsRootTmpDir`、probe 43操作。このtarballでは測らない。
+
+## 固定までに残ること
+
+1. PR #1879の独立レビューとmerge。
+2. この修正（`skills/asc/SKILL.md`）を含むrelease。その後に`release.json`を#1866の形（`kind`・`tag`・`targetCommit`・`asset`・`assetSha256`・`verified`）で埋め、`ascSkillsNote`をそのtarballのSkillで確かめて書く。固定の前に新しいreleaseがLatestになれば、#1844の`decision-criteria.md`の規則（固定の時点で最新）に従う。
+3. 本物のtarballでdry runをやり直す。
+4. 固定（`fixation.mjs init`、新しい台帳）、目印の承認の記録（`results/probe-approval.json`）、probe、15試行（上限5 USD）。

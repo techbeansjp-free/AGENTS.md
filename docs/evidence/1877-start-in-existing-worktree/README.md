@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。
 
-**状態：記録の確認と文の修正まで（2026-11-29）。測り直しは未実施**（直した版を含むreleaseの後に行う。「測り直しの前に残ること」）。
+**状態：記録の確認、文の修正、測り直しの設定まで（2026-11-29）。測り直しは未実施**（直した版を含むreleaseの後に行う。「測り直しの前に残ること」）。
 
 ## 1. `start`へ進まなかった場所（完了の基準1）
 
@@ -55,11 +55,11 @@
 
 ## 3. 測り直しの設定（完了の基準3。未固定）
 
-[config/](config/)を参照。#1866の設定（PR #1875）を土台にする。状態と残ることはconfigのREADMEに書く。
+[config/](config/)を参照。#1866の設定（PR #1875）を写さずに土台にする（`extends`。#1866の設定は#1844の設定を継ぐので、共通の仕組みの`extends`を連なりに広げた：進行役の決定、案B。shared-harnessのREADMEの「#1877で加えたもの」）。#1866から変えるのは、Issue番号（試行の前のworktree `test/1877-trial`を含む）、費用（上限5 USD、`priorSpend`なし）、条件Rの版（直した版を含むrelease。`release.json`はそれまで仮の値）だけ。
 
 ## 4. 測り直しの前に残ること
 
-1. PR #1875（#1866の記録と設定、`extends`の仕組み）のmerge。
-2. この修正のmergeと、それを含むrelease（Issueの完了の基準3：「条件は、直した版を含むリリース版とする」）。releaseの前のtarball（このbranchからpackしたもの）では測らない。
+1. PR #1879の独立レビューとmerge。
+2. この修正を含むrelease（Issueの完了の基準3：「条件は、直した版を含むリリース版とする」）。releaseの前のtarball（このbranchからpackしたもの）では測らない（dry runの確認にだけ使った。configのREADME）。
 3. release後に`config/release.json`をそのreleaseのtag・sha256で埋め、dry runをやり直してから固定する。
-4. ownerの決定（2026-11-29、Issueのコメント）：費用の上限5 USD、probeは2回まで。目印fileとtoken fileの扱いは#1866までと同じ。
+4. probe（2回まで）と15試行（上限5 USD）。ownerの決定（2026-11-29、Issueのコメント）：費用の上限5 USD、probeは2回まで。目印fileとtoken fileの扱いは#1866までと同じ。

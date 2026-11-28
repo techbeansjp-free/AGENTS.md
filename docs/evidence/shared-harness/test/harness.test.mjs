@@ -2284,9 +2284,10 @@ test('#1866 config extends: conditions merged, other files from the base, fixati
     fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify({extends: ext}));
     assert.throws(() => baseDirOf(own), re, String(ext));
   }
+  // #1877: a base that extends another config is a chain (no longer refused); a base it names must exist.
   fs.writeFileSync(path.join(base, 'conditions.json'), JSON.stringify({extends: '../x'}));
   fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify({extends: '../base'}));
-  assert.throws(() => baseDirOf(own), /one level only/);
+  assert.throws(() => baseDirOf(own), /no conditions\.json in the base config .*\/x/);
 });
 
 test('#1866 config: #1844 extended, v0.5.134 (the latest at the fixation), the cap of the owner (10 - 0.58 = 9.42 over both #1844 ledgers), probes max 2 with none prior', () => {
@@ -2697,4 +2698,197 @@ test('#1866 PR #1875 CodeRabbit: fixation init asks each fixed file\'s repositor
   const none = init('../../loose/config', 'none');
   assert.equal(none.status, 3, none.stderr);
   assert.match(none.stderr, /refused: git rev-parse --show-toplevel failed in .*loose\/config \(exit 128\)/);
+});
+
+// --- #1877: extends as a chain (coordinator's decision B), the Lows of PR #1875's last reviews, and #1877's config.
+const C77DIR = path.join(EVROOT, '1877-start-in-existing-worktree/config');
+
+test('#1877 extends chain: merged deepest first, files from the nearest base that has them, every base fixed; cycles and absolute links refused', async (t) => {
+  const fx = await import('../fixation.mjs');
+  const d = fs.realpathSync(tmp(t));
+  const deep = path.join(d, 'deep'), mid = path.join(d, 'mid'), own = path.join(d, 'own');
+  fs.cpSync(EV, deep, {recursive: true}); fs.mkdirSync(mid); fs.mkdirSync(own);
+  const write = (dir, c) => fs.writeFileSync(path.join(dir, 'conditions.json'), JSON.stringify(c));
+  const deepC = JSON.parse(fs.readFileSync(path.join(deep, 'conditions.json'), 'utf8'));
+  write(deep, {...deepC, keep: {a: 1, b: 1, c: 1}, list: [1], gone: 1});
+  write(mid, {extends: '../deep', issue: 'mid', keep: {b: 2}, gone: null, midOnly: 1});
+  fs.writeFileSync(path.join(mid, 'release.json'), JSON.stringify({R: {kind: 'release', tag: 'mid'}}));
+  write(own, {extends: '../mid', issue: 'own', keep: {c: 3}, list: [2]});
+  assert.deepEqual(cfg.baseChainOf(own), [mid, deep]);
+  assert.equal(cfg.baseDirOf(own), mid);
+  const c = cfg.loadConditions(own);
+  assert.deepEqual([c.issue, c.keep, c.list, 'gone' in c, c.midOnly, 'extends' in c], ['own', {a: 1, b: 2, c: 3}, [2], false, 1, false]);
+  assert.deepEqual(c.cells, deepC.cells, 'the deepest base supplies what no config above overrides');
+  assert.equal(cfg.cfgPath('release.json', own), path.join(mid, 'release.json'), 'the nearest base that has the file');
+  assert.equal(cfg.cfgPath('cases.json', own), path.join(deep, 'cases.json'));
+  // The declaring config along the chain.
+  assert.equal(cfg.declaringDir(['keep', 'b'], own), mid);
+  assert.equal(cfg.declaringDir(['keep', 'a'], own), deep);
+  assert.equal(cfg.declaringDir(['keep', 'c'], own), own);
+  assert.equal(cfg.declaringDir(['nowhere'], own), mid, 'declared nowhere: the nearest base (as with one level)');
+  // fixation: base/<f> is mid's own files (conditions.json, release.json), base2/<f> deep's five; a change of deep is caught.
+  assert.deepEqual(fx.fixedNames(own).filter((n) => !n.startsWith('harness/') && !n.startsWith('config/')),
+    ['base/conditions.json', 'base/release.json', ...cfg.CONFIG_FIXED.map((f) => `base2/${f}`)]);
+  assert.equal(fx.fixedFile('base2/cases.json', own), path.join(deep, 'cases.json'));
+  assert.equal(fx.fixedFile('base/release.json', own), path.join(mid, 'release.json'));
+  for (const bad of ['base1/cases.json', 'base02/cases.json', 'base3/cases.json', 'other/x']) assert.throws(() => fx.fixedFile(bad, own), /unknown fixed name|no such base/, bad);
+  const rec = {files: fx.digests(own)};
+  assert.deepEqual(fx.differences(rec, own), []);
+  fs.appendFileSync(path.join(deep, 'decision-criteria.md'), ' ');
+  assert.deepEqual(fx.differences(rec, own), ['config/decision-criteria.md', 'base2/decision-criteria.md']);
+  fs.writeFileSync(path.join(mid, 'cases.json'), fs.readFileSync(path.join(deep, 'cases.json')));
+  assert.ok(fx.differences(rec, own).includes('base/cases.json'), 'a file added to a base after the fixation is a difference');
+  fs.rmSync(path.join(mid, 'cases.json'));
+  // Cycles (two and three configs) and an absolute extends in the middle of the chain are refused.
+  write(deep, {...deepC, extends: '../own'});
+  assert.throws(() => cfg.baseChainOf(own), /extends makes a cycle/);
+  assert.throws(() => cfg.loadConditions(own), /extends makes a cycle/);
+  write(deep, {...deepC, extends: '../mid'});
+  assert.throws(() => cfg.baseChainOf(own), /extends makes a cycle/);
+  fs.symlinkSync(mid, path.join(d, 'mid-link'));
+  write(deep, {...deepC, extends: '../mid-link'});
+  assert.throws(() => cfg.baseChainOf(own), /extends makes a cycle/, 'the same config by another path is a cycle');
+  write(deep, deepC);
+  write(mid, {extends: deep});
+  assert.throws(() => cfg.baseChainOf(own), /not an absolute path/);
+  write(mid, {extends: path.relative(mid, H)});
+  assert.throws(() => cfg.baseChainOf(own), /must not name the harness/);
+});
+
+test('#1877 a one-level config and a config without extends load and fix as before (#1866, #1844, #1840, #1843, #1846, #1823)', async () => {
+  const fx = await import('../fixation.mjs');
+  const own = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'conditions.json'), 'utf8'));
+  assert.deepEqual(cfg.loadConditions(C66DIR), cfg.mergeConditions(own(C44DIR), own(C66DIR)), '#1866: #1844 merged with its own, as before');
+  assert.deepEqual(cfg.baseChainOf(C66DIR), [C44DIR]);
+  assert.deepEqual(fx.fixedNames(C66DIR), [...FIXED, ...cfg.CONFIG_FIXED.map((f) => `base/${f}`)], 'the names of #1866\'s fixation record');
+  assert.equal(cfg.cfgPath('calibration.json', C66DIR), path.join(C44DIR, 'calibration.json'), 'a file no config holds: named in the nearest base, as before');
+  const recorded = JSON.parse(fs.readFileSync(path.join(C66DIR, 'results/fixation.json'), 'utf8')).records.at(-1).files;
+  assert.deepEqual(Object.keys(recorded).sort(), [...fx.fixedNames(C66DIR)].sort());
+  const now = fx.digests(C66DIR);
+  for (const f of Object.keys(recorded).filter((n) => !n.startsWith('harness/'))) assert.equal(now[f], recorded[f], `#1866 ${f} as fixed`);
+  for (const id of ['1823-slim-always-read', '1840-user-environment', '1843-spec-rule-path', '1844-rule-read-bash', '1846-warranty-version']) {
+    const dir = path.join(EVROOT, id, 'config');
+    assert.deepEqual(cfg.baseChainOf(dir), [], id);
+    assert.deepEqual(cfg.loadConditions(dir), own(dir), id);
+    assert.deepEqual(fx.fixedNames(dir), FIXED, id);
+  }
+});
+
+test('#1877 config: #1866 extended (a chain to #1844), its own cap of 5 USD without priorSpend, the issue of the worktree, the release a placeholder', async () => {
+  const c = cfg.loadConditions(C77DIR);
+  const c66 = cfg.loadConditions(C66DIR);
+  assert.deepEqual(cfg.baseChainOf(C77DIR), [C66DIR, C44DIR]);
+  assert.deepEqual([c.issue, c.markerTag, 'extends' in c, 'priorProbes' in c, 'priorSpend' in c.budget], ['1877', '1877', false, false, false]);
+  assert.deepEqual([c.budget.ownerCapUsd, c.budget.capUsd, c.budget.safetyMarginUsd, c.budget.perTrialUsd, c.budget.probeUsd], [5, 5, 1, 0.8, 0.6]);
+  assert.deepEqual(run66.priorSpendProblems(c.budget, C77DIR), []);
+  assert.equal(run66.priorSpentUsd(c.budget), 0);
+  assert.deepEqual(run66.priorProbeProblems(c, C77DIR), []);
+  assert.deepEqual(c.toolLevels.X, {...c66.toolLevels.X, sandbox: {...c66.toolLevels.X.sandbox, startWorktree: {issue: '1877', type: 'test', slug: 'trial'}}});
+  assert.deepEqual(run66.startWorktreeProblems(c.toolLevels.X.sandbox.startWorktree), []);
+  // As #1866 except the fields #1877 writes.
+  const mine = ['issue', 'stage', 'markerTag', 'note', 'ascSkillsNote', 'budget', 'toolLevels', 'startWorktreeNote', 'conditions', 'cellsNote', 'probeNote', 'extendsNote'];
+  for (const k of new Set([...Object.keys(c), ...Object.keys(c66)])) if (!mine.includes(k)) assert.deepEqual(c[k], c66[k], k);
+  assert.deepEqual(cfg.loadSpec(C77DIR), SPEC44);
+  for (const f of ['cases.json', 'run-order.json', 'decision-criteria.md']) assert.equal(cfg.cfgPath(f, C77DIR), path.join(C44DIR, f), f);
+  assert.equal(cfg.cfgPath('release.json', C77DIR), path.join(C77DIR, 'release.json'));
+  const {releasePlaceholders: ph} = await import('../make-fixture.mjs');
+  assert.deepEqual(ph(cfg.loadRelease(C77DIR), c), ['R (release.json R: placeholder)'], 'fixation and paid runs are refused until the release is pinned');
+  const fx = await import('../fixation.mjs');
+  assert.deepEqual(fx.fixedNames(C77DIR).filter((n) => n.startsWith('base')), ['base/conditions.json', 'base/release.json', ...cfg.CONFIG_FIXED.map((f) => `base2/${f}`)]);
+});
+
+test('#1877 PR #1875 review Lows: jq -n reading input, a leading 0 in the issue, a partial priorSpend override, the same startWorktree in another key order', async (t) => {
+  // Low 1: jq -n with input or inputs reads the piped output; it does not make its own.
+  const E = {id: 'start', pattern: "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b", exclude: '\\s(--help|-h)(\\s|$)', resultPattern: '"schema":\\s*"asc-(worktree|project-start|project-context-selection)/v1"'};
+  const CLI = 'node .agent-skill-chain/managed-runtime/bin/asc-v05.mjs';
+  const OUT = '{"schema": "asc-worktree/v1"}';
+  const T = (cmd) => trace({messages: [[['Bash', {command: cmd}, false, OUT]]], tools: X44.tools.split(',')});
+  for (const cmd of [`${CLI} start . | jq -n 'input'`, `${CLI} start . | jq -n '[inputs]'`, `${CLI} start . | jq -rn 'input | .schema'`])
+    assert.equal(commandRan(E, T(cmd)), true, cmd);
+  for (const cmd of [`${CLI} start . | jq -n '{"schema":"asc-worktree/v1"}'`, `${CLI} start . | jq -n '"inputless"'`])
+    assert.equal(commandRan(E, T(cmd)), false, cmd);
+  // Low 2: a leading 0 is refused (the CLI would name the worktree -1866-, the plan 01866).
+  assert.match(run66.startWorktreeProblems({issue: '01866', type: 'test', slug: 'trial'}).join(), /positive safe integer/);
+  assert.deepEqual(run66.startWorktreeProblems({issue: '10', type: 'test', slug: 'trial'}), []);
+  // Low 3: overriding only spentUsd of an inherited single priorSpend reads the ledger where it was declared (the base).
+  const d = fs.realpathSync(tmp(t));
+  const base = path.join(d, 'base'), own = path.join(d, 'own');
+  fs.mkdirSync(path.join(base, 'results'), {recursive: true}); fs.mkdirSync(path.join(own, 'results'), {recursive: true});
+  const mk = (f, usd) => { ledger.create(f); const r = ledger.reserve(f, 'R-probe-1', 0.5); ledger.settle(f, r.id, 'R-probe-1', usd, {exit: 0, traceSha256: 'a', metaSha256: 'b'}); return crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex'); };
+  const bsha = mk(path.join(base, 'results/l.jsonl'), 0.25);
+  mk(path.join(own, 'results/l.jsonl'), 0.5);
+  const budget = {ownerCapUsd: 10, capUsd: 9.5, safetyMarginUsd: 1, perTrialUsd: 0.5, probeUsd: 0.5, priorSpend: {ledger: 'results/l.jsonl', ledgerSha256: bsha, spentUsd: 0.3}};
+  fs.writeFileSync(path.join(base, 'conditions.json'), JSON.stringify({issue: '1', budget}));
+  fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify({extends: '../base', issue: '2', budget: {priorSpend: {spentUsd: 0.25}}}));
+  const merged = cfg.loadConditions(own);
+  assert.equal(run66.priorSpendDir(merged.budget, own), base, 'the ledger key is declared by the base');
+  assert.deepEqual(run66.priorSpendProblems(merged.budget, own), [], 'the base ledger (0.25), not the same-named one of the config (0.5)');
+  fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify({extends: '../base', issue: '2', budget: {priorSpend: {ledger: 'results/l.jsonl'}}}));
+  assert.equal(run66.priorSpendDir(cfg.loadConditions(own).budget, own), own, 'the config declares the ledger itself');
+  fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify({extends: '../base', issue: '2', budget: {priorSpend: [{ledger: 'results/l.jsonl', ledgerSha256: bsha, spentUsd: 0.25}]}}));
+  assert.equal(run66.priorSpendDir(cfg.loadConditions(own).budget, own), own, 'a list replaces the base\'s: read from the config that declares it');
+  // Low 5: one worktree written in another key order (or with a numeric issue) is checked once.
+  const {startWorktreeSettings} = await import('../dry-run.mjs');
+  const conds = {cells: {R: {tools: 'X'}, S: {tools: 'Y'}, T: {tools: 'W'}}, toolLevels: {X: {sandbox: {startWorktree: {issue: '7', type: 'test', slug: 'a'}}}, Y: {sandbox: {startWorktree: {slug: 'a', type: 'test', issue: 7}}}, W: {}}};
+  assert.equal(startWorktreeSettings(conds).length, 1);
+  conds.toolLevels.Y.sandbox.startWorktree.slug = 'b';
+  assert.equal(startWorktreeSettings(conds).length, 2);
+});
+
+// PR #1875 review Low 6: fixation init accepted where #1877 places it: the config and its chain of bases in the same
+// repository, the checkout being a git worktree (rev-parse --show-toplevel names the worktree).
+test('#1877 fixation init: a chain of bases in the same repository, checked out in a git worktree, is accepted; a dirty deeper base is refused', (t) => {
+  const d = fs.realpathSync(tmp(t));
+  const git = (args, cwd) => { const r = spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8'}); assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
+  const main = path.join(d, 'main');
+  fs.mkdirSync(main);
+  git(['init', '-q'], main);
+  copyHarness(main);
+  const ev = path.join(main, 'docs/evidence');
+  const deep = path.join(ev, 'deep/config'), mid = path.join(ev, 'mid/config'), own = path.join(ev, 'own/config');
+  for (const x of [deep, mid, own]) fs.mkdirSync(path.join(x, 'results'), {recursive: true});
+  fs.writeFileSync(path.join(deep, 'conditions.json'), JSON.stringify({schema: 'asc-eval-conditions/v1', issue: '1', conditions: {R: {release: 'R'}}, cells: {R: {release: 'R', source: 'release'}}}));
+  for (const [f, x] of Object.entries({'cases.json': JSON.stringify({cases: []}), 'run-order.json': JSON.stringify({caseOrder: [], conditionOrder: ['R']}), 'decision-criteria.md': '# x\n', 'release.json': JSON.stringify({R: {kind: 'release', tag: 'v0', assetSha256: 'a'.repeat(64)}})})) fs.writeFileSync(path.join(deep, f), x);
+  fs.writeFileSync(path.join(mid, 'conditions.json'), JSON.stringify({extends: '../../deep/config', issue: '2'}));
+  fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify({extends: '../../mid/config', issue: '3', stage: 'x'}));
+  for (const x of [deep, mid, own]) fs.writeFileSync(path.join(x, 'results/.keep'), '');
+  git(['add', '-A'], main); git(['commit', '-q', '-m', 'init'], main);
+  const wt = path.join(d, 'wt');
+  git(['worktree', 'add', '-q', '-b', 'b', wt, 'HEAD'], main);
+  const config = path.join(wt, 'docs/evidence/own/config');
+  const init = (name) => spawnSync(process.execPath, [path.join(wt, 'docs/evidence/shared-harness/fixation.mjs'), 'init', path.join(config, `results/fixation-${name}.json`), '--ledger', path.join(d, `ledger-${name}.jsonl`)], {env: {...process.env, ASC_EVAL_CONFIG: config}, encoding: 'utf8'});
+  const ok = init('ok');
+  assert.equal(ok.status, 0, ok.stderr);
+  const rec = JSON.parse(fs.readFileSync(path.join(config, 'results/fixation-ok.json'), 'utf8')).records[0];
+  assert.equal(rec.fixedAtCommit, git(['rev-parse', 'HEAD'], wt));
+  assert.deepEqual(Object.keys(rec.files).filter((n) => n.startsWith('base')), ['base/conditions.json', ...['decision-criteria.md', 'cases.json', 'conditions.json', 'release.json', 'run-order.json'].map((f) => `base2/${f}`)]);
+  fs.appendFileSync(path.join(wt, 'docs/evidence/deep/config/cases.json'), ' ');
+  const dirty = init('dirty');
+  assert.equal(dirty.status, 3, dirty.stderr);
+  assert.match(dirty.stderr, /uncommitted changes:\n ?M docs\/evidence\/deep\/config\/cases\.json/);
+  const check = spawnSync(process.execPath, [path.join(wt, 'docs/evidence/shared-harness/fixation.mjs'), 'check', path.join(config, 'results/fixation-ok.json')], {env: {...process.env, ASC_EVAL_CONFIG: config}, encoding: 'utf8'});
+  assert.equal(check.status, 1);
+  assert.deepEqual(JSON.parse(check.stdout).differs, ['config/cases.json', 'base2/cases.json']);
+});
+
+// PR #1875 re-review L-2: the dry run checks that the worktree made before the trial holds nothing but its HEAD.
+test('#1877 dry run startWorktree: a file left in the worktree (untracked or ignored) fails the check', async (t) => {
+  const {startWorktreeChecks} = await import('../dry-run.mjs');
+  const d = fs.realpathSync(tmp(t));
+  const git = (args, cwd) => { const r = spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8'}); assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
+  const copy = path.join(d, 'work');
+  fs.mkdirSync(path.join(copy, path.dirname(run66.ASC_CLI)), {recursive: true});
+  for (const f of [run66.ASC_CLI, 'CLAUDE.md', '.agent-skill-chain/project/context.json']) { fs.mkdirSync(path.join(copy, path.dirname(f)), {recursive: true}); fs.writeFileSync(path.join(copy, f), f); }
+  fs.writeFileSync(path.join(copy, '.gitignore'), '*.log\n');
+  git(['init', '-q'], copy); git(['add', '-A'], copy); git(['commit', '-q', '-m', 'x'], copy);
+  const sw = {issue: '7', type: 'test', slug: 'a'};
+  let n = 0;
+  const create = (work) => { n += 1; const rel = `.worktrees/20261129_00000${n}-7-a`; git(['worktree', 'add', '-q', '-b', n === 1 ? 'test/7-a' : `test/7-a${n}`, path.join(work, rel), 'HEAD'], work); return {startDir: rel, branch: 'test/7-a', wt: path.join(work, rel)}; };
+  const [ok] = startWorktreeChecks(copy, [sw], create);
+  assert.deepEqual([ok.clean, ok.ok], [true, true]);
+  for (const f of ['left.txt', 'left.log']) {
+    const made = (work, s) => { const r = create(work, s); fs.writeFileSync(path.join(r.wt, f), 'x'); return r; };
+    const [bad] = startWorktreeChecks(copy, [sw], made);
+    assert.deepEqual([bad.clean, bad.ok], [false, false], f);
+  }
 });

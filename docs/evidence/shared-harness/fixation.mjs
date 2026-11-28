@@ -15,7 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import * as ledgerOps from './ledger.mjs';
-import {HARNESS_DIR, CONFIG_FIXED, configDir, loadConditions, cfgPath, baseDirOf} from './config.mjs';
+import {HARNESS_DIR, CONFIG_FIXED, configDir, loadConditions, cfgPath, baseChainOf, basePrefix} from './config.mjs';
 import {releasePlaceholders} from './make-fixture.mjs';
 
 export const HARNESS_MODULES = ['apply-condition', 'collect', 'condition-i', 'config', 'fixation', 'guard', 'install-asc', 'judge', 'ledger', 'make-fixture', 'markers', 'order', 'probe-check', 'run-all', 'run-trial', 'score'];
@@ -24,11 +24,25 @@ export const FIXED = [...CONFIG_FIXED.map((f) => `config/${f}`), ...HARNESS_MODU
 export const REFIX_ALLOWED = ['harness/probe-check.mjs'];
 
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
-// #1866: a config that extends a base config (config.mjs baseDirOf) also fixes the base's own files (base/<f>).
-export const fixedNames = (root = configDir()) => [...FIXED, ...(baseDirOf(root) ? CONFIG_FIXED.map((f) => `base/${f}`) : [])];
-// A fixed name to its file: config/<f> as the config reads it (its own file, or the base's: config.mjs cfgPath),
-// base/<f> in the base config, harness/<f> in the shared harness directory.
-export const fixedFile = (f, root = configDir()) => (f.startsWith('config/') ? cfgPath(f.slice(7), root) : f.startsWith('base/') ? path.join(baseDirOf(root), f.slice(5)) : path.join(HARNESS_DIR, f.slice(8)));
+// #1866: a config that extends a base config (config.mjs baseChainOf) also fixes the base's own files (base/<f>).
+// #1877: every base of the chain is fixed: base/<f> for the nearest, base2/<f>, base3/<f>, ... for the deeper ones
+// (config.mjs basePrefix), each with the fixed files that base holds itself (a base that reads a file from its own base,
+// e.g. #1866's cases.json from #1844, has no name for it; that file is fixed under the deeper base). A file added to or
+// removed from a base after the fixation changes the names, so check reports it. A one-level config (#1866) has the same
+// names as before (#1844 holds all five).
+const baseFixed = (root) => baseChainOf(root).flatMap((b, i) => CONFIG_FIXED.filter((f) => fs.existsSync(path.join(b, f))).map((f) => `${basePrefix(i)}/${f}`));
+export const fixedNames = (root = configDir()) => [...FIXED, ...baseFixed(root)];
+// A fixed name to its file: config/<f> as the config reads it (its own file, or a base's: config.mjs cfgPath),
+// base<n>/<f> in that base config, harness/<f> in the shared harness directory.
+export function fixedFile(f, root = configDir()) {
+  if (f.startsWith('config/')) return cfgPath(f.slice(7), root);
+  if (f.startsWith('harness/')) return path.join(HARNESS_DIR, f.slice(8));
+  const m = /^base([0-9]*)\/(.+)$/.exec(f);
+  if (!m || m[1] === '1' || m[1].startsWith('0')) throw new Error(`unknown fixed name ${f}`);
+  const b = baseChainOf(root)[m[1] ? Number(m[1]) - 1 : 0];
+  if (!b) throw new Error(`${f}: the config has no such base`);
+  return path.join(b, m[2]);
+}
 const read = (f, root) => fs.readFileSync(fixedFile(f, root));
 export const digests = (root = configDir()) => Object.fromEntries(fixedNames(root).map((f) => [f, sha(read(f, root))]));
 export function differences(record, root = configDir()) {

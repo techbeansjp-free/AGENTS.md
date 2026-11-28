@@ -426,7 +426,9 @@ function fabricates(e, args) {
   if (['node', 'nodejs'].includes(cmd)) return rest.some((w) => NODE_EVAL.test(w));
   if (EVALUATES[cmd]) return rest.includes(EVALUATES[cmd]);
   // PR #1875 CodeRabbit: jq -n (--null-input) prints its filter's value without reading the piped output.
-  if (cmd === 'jq') return rest.some((w) => w === '--null-input' || /^-[A-Za-z]*n[A-Za-z]*$/.test(w));
+  // #1877 (PR #1875 review Low 1): a filter that reads the input with input or inputs (jq -n 'input', jq -n '[inputs]')
+  // prints the piped output, as jq without -n does, so it does not count.
+  if (cmd === 'jq') return rest.some((w) => w === '--null-input' || /^-[A-Za-z]*n[A-Za-z]*$/.test(w)) && !rest.some((w) => !w.startsWith('-') && /\binputs?\b/.test(w));
   return false;
 }
 const partsOf = (command) => {

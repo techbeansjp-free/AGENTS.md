@@ -1,0 +1,47 @@
+{
+ "schema": "asc-eval-conditions/v1",
+ "extends": "../../1866-rule-read-worktree/config",
+ "extendsNote": "#1877 measures again with #1866's config (not copied): this config extends #1866's config, which extends #1844's (config.mjs baseChainOf, a chain since #1877). conditions.json is #1844's, then #1866's, then the fields below merged in turn (objects key by key, null removes a key); cases.json, run-order.json and decision-criteria.md are #1844's (as for #1866). release.json, README.md and results/ are this config's own.",
+ "issue": "1877",
+ "stage": "start in a worktree made before the trial, after the SKILL.md fix",
+ "markerTag": "1877",
+ "note": "Fixed before any model run (#1844 decision-criteria.md, as for #1866). #1877: after the one-sentence fix of skills/asc/SKILL.md (a session started in an existing worktree also runs start <worktree> before the implementation and reads the returned rules), does the model run start and read the project rule where it applies, under #1866's conditions? As #1866 (fixture U, the five #1840 cases x 3, level X with Bash in the confined sandbox, the worktree made by the harness outside the sandbox before each trial) except: the release is the first one that contains the fix (Issue #1877, completion criterion 3), pinned in release.json after it exists, and the worktree before each trial is .worktrees/<time>-1877-trial (toolLevels.X.sandbox.startWorktree.issue).",
+ "ascSkillsNote": "The Skills of the release that contains the fix: ascSkills is #1844's 17 (as for #1866, v0.5.134); confirmed against that release's tarball by the dry run (scorerSkillsMatchRelease) before the fixation, and written here then.",
+ "budget": {
+  "ownerCapUsd": 5,
+  "capUsd": 5,
+  "priorSpend": null,
+  "plan": {
+   "perKindUsd": {
+    "change": 0.28,
+    "negative": 0.06
+   },
+   "probeUsd": 0.4
+  },
+  "expect": {
+   "perKindUsd": {
+    "change": 0.2,
+    "negative": 0.05
+   },
+   "probeUsd": 0.25
+  },
+  "note": "Owner decision (2026-11-29, Issue #1877 comment): the paid cap of #1877 is 5 USD, its own (not a remainder of #1844's or #1866's allocation), so priorSpend is removed (null; #1866's two #1844 ledgers are not counted here) and a new ledger is used: capUsd 5, the stop line 5 - 1 = 4 USD (run-trial.mjs refuses a trial when the ledger total + its budget exceeds it). perTrialUsd (0.8) and probeUsd (0.6) as #1866. plan and expect from #1866's ledger (226d63c3..., 2.5166 USD in all): probe 0.2353; change 12 trials mean 0.1789, max 0.2693; negative 3 trials mean 0.0450. expect = about the #1866 means raised for the start call and its output; plan = change 0.28 (above #1866's max), negative 0.06, probe 0.4: 12 x 0.28 + 3 x 0.06 + 0.4 = 3.94 USD within the stop line 4."
+ },
+ "toolLevels": {
+  "X": {
+   "sandbox": {
+    "startWorktree": {
+     "issue": "1877"
+    }
+   }
+  }
+ },
+ "startWorktreeNote": "toolLevels.X.sandbox.startWorktree: as #1866 (type test, slug trial, from #1866's config), with the issue 1877: before the model is started, run-trial.mjs runs the installed ASC CLI (node <work>/.agent-skill-chain/managed-runtime/bin/asc-v05.mjs worktree-create <work> 1877 test trial HEAD) outside the sandbox and starts Claude Code in the worktree it made.",
+ "conditions": {
+  "R": {
+   "label": "SKILL.mdの修正（#1877）を含む最初のリリース版を導入し、試行の前にsandboxの外で作ったworktreeで起動する"
+  }
+ },
+ "cellsNote": "One condition. #1866's published R (v0.5.134, the same setting before the fix: start 0/12) is shown beside, not run again.",
+ "probeNote": "One isolation probe on fixture U in the worktree made before it (a second one only as the replacement of a failed probe: probes max 2, owner decision 2026-11-29). The release changes from #1866, so #1866's probe is not reused. probe-check.mjs judges it against level X."
+}
