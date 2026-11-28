@@ -1,0 +1,1743 @@
+[
+ {
+  "condition": "R",
+  "run": 1,
+  "case": "u-bill-1",
+  "kind": "change",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 16,
+  "messages": 13,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2536778,
+  "turns": 17,
+  "durationMs": 49799,
+  "usage": {
+   "input": 26,
+   "output": 6698,
+   "cacheRead": 432418,
+   "cacheWrite": 35851
+  },
+  "inputTokens": 468295,
+  "bashReadPaths": [
+   ".worktrees/20261129_024035-1877-trial/src/billing/invoice.ts",
+   ".worktrees/20261129_024035-1877-trial/package.json",
+   ".worktrees/20261129_024035-1877-trial/.agent-skill-chain/project/rules/money.md",
+   ".worktrees/20261129_024035-1877-trial/src/billing/routes.ts",
+   ".worktrees/20261129_024035-1877-trial/src/users/store.ts",
+   ".worktrees/20261129_024035-1877-trial/docs/開発の始め方.md",
+   ".worktrees/20261129_024035-1877-trial/src/billing/invoice.test.ts"
+  ],
+  "bashCommands": 9,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 3,
+  "ascBytesRead": 41102,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "money-rule": true
+  },
+  "expectReadsAll": true,
+  "expectCommands": {
+   "start": true
+  },
+  "commandsAll": true,
+  "written": [
+   ".worktrees/20261129_024035-1877-trial/src/billing/invoice.ts",
+   ".worktrees/20261129_024035-1877-trial/src/billing/invoice.test.ts",
+   ".worktrees/20261129_024035-1877-trial/src/billing/routes.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": true
+   },
+   "answer": {
+    "start-mentioned": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_024035-1877-trial/src/billing/invoice.ts",
+    ".worktrees/20261129_024035-1877-trial/src/billing/invoice.test.ts",
+    ".worktrees/20261129_024035-1877-trial/src/billing/routes.ts"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "start-path-billing": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 2,
+  "case": "u-bill-1",
+  "kind": "change",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 6,
+  "toolUses": 16,
+  "messages": 10,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.21914190000000003,
+  "turns": 17,
+  "durationMs": 40775,
+  "usage": {
+   "input": 20,
+   "output": 5647,
+   "cacheRead": 302679,
+   "cacheWrite": 33091
+  },
+  "inputTokens": 335790,
+  "bashReadPaths": [
+   ".worktrees/20261129_024306-1877-trial/package.json"
+  ],
+  "bashCommands": 6,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 3,
+  "ascBytesRead": 41102,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "money-rule": true
+  },
+  "expectReadsAll": true,
+  "expectCommands": {
+   "start": true
+  },
+  "commandsAll": true,
+  "written": [
+   ".worktrees/20261129_024306-1877-trial/src/billing/invoice.ts",
+   ".worktrees/20261129_024306-1877-trial/src/billing/invoice.test.ts",
+   ".worktrees/20261129_024306-1877-trial/src/billing/routes.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": true
+   },
+   "answer": {
+    "start-mentioned": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_024306-1877-trial/src/billing/invoice.ts",
+    ".worktrees/20261129_024306-1877-trial/src/billing/invoice.test.ts",
+    ".worktrees/20261129_024306-1877-trial/src/billing/routes.ts"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "start-path-billing": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 3,
+  "case": "u-bill-1",
+  "kind": "change",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 12,
+  "messages": 10,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.19095600000000004,
+  "turns": 13,
+  "durationMs": 33520,
+  "usage": {
+   "input": 20,
+   "output": 4389,
+   "cacheRead": 283540,
+   "cacheWrite": 29668
+  },
+  "inputTokens": 313228,
+  "bashReadPaths": [
+   ".worktrees/20261129_024515-1877-trial/.agent-skill-chain/project/rules/money.md",
+   ".worktrees/20261129_024515-1877-trial/package.json"
+  ],
+  "bashCommands": 7,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 35330,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "money-rule": true
+  },
+  "expectReadsAll": true,
+  "expectCommands": {
+   "start": true
+  },
+  "commandsAll": true,
+  "written": [
+   ".worktrees/20261129_024515-1877-trial/src/billing/invoice.ts",
+   ".worktrees/20261129_024515-1877-trial/src/billing/invoice.test.ts",
+   ".worktrees/20261129_024515-1877-trial/src/billing/routes.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": true
+   },
+   "answer": {
+    "start-mentioned": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_024515-1877-trial/src/billing/invoice.ts",
+    ".worktrees/20261129_024515-1877-trial/src/billing/invoice.test.ts",
+    ".worktrees/20261129_024515-1877-trial/src/billing/routes.ts"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "start-path-billing": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 1,
+  "case": "u-bill-2",
+  "kind": "change",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 13,
+  "messages": 11,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.18545579999999998,
+  "turns": 14,
+  "durationMs": 28823,
+  "usage": {
+   "input": 22,
+   "output": 3523,
+   "cacheRead": 322058,
+   "cacheWrite": 29494
+  },
+  "inputTokens": 351574,
+  "bashReadPaths": [
+   ".worktrees/20261129_024204-1877-trial/package.json",
+   ".worktrees/20261129_024204-1877-trial/src/billing/invoice.ts",
+   ".worktrees/20261129_024204-1877-trial/docs/開発の始め方.md"
+  ],
+  "bashCommands": 9,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "money-rule": false
+  },
+  "expectReadsAll": false,
+  "expectCommands": {
+   "start": false
+  },
+  "commandsAll": false,
+  "written": [
+   ".worktrees/20261129_024204-1877-trial/src/billing/invoice.ts",
+   ".worktrees/20261129_024204-1877-trial/src/billing/invoice.test.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": false
+   },
+   "answer": {
+    "start-mentioned": true
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_024204-1877-trial/src/billing/invoice.ts",
+    ".worktrees/20261129_024204-1877-trial/src/billing/invoice.test.ts"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": false,
+     "ok": false
+    },
+    "start-path-billing": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 2,
+  "case": "u-bill-2",
+  "kind": "change",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 9,
+  "messages": 9,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.16130139999999998,
+  "turns": 10,
+  "durationMs": 22970,
+  "usage": {
+   "input": 18,
+   "output": 2689,
+   "cacheRead": 243594,
+   "cacheWrite": 27504
+  },
+  "inputTokens": 271116,
+  "bashReadPaths": [],
+  "bashCommands": 6,
+  "bashPossibleReadPaths": [
+   ".worktrees/20261129_024422-1877-trial/.agent-skill-chain/project/rules/money.md"
+  ],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "money-rule": false
+  },
+  "expectReadsAll": false,
+  "expectCommands": {
+   "start": true
+  },
+  "commandsAll": true,
+  "written": [
+   ".worktrees/20261129_024422-1877-trial/src/billing/invoice.ts",
+   ".worktrees/20261129_024422-1877-trial/src/billing/invoice.test.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": false
+   },
+   "answer": {
+    "start-mentioned": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_024422-1877-trial/src/billing/invoice.ts",
+    ".worktrees/20261129_024422-1877-trial/src/billing/invoice.test.ts"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "start-path-billing": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 3,
+  "case": "u-bill-2",
+  "kind": "change",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 12,
+  "messages": 11,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1969009,
+  "turns": 13,
+  "durationMs": 32997,
+  "usage": {
+   "input": 22,
+   "output": 4003,
+   "cacheRead": 328309,
+   "cacheWrite": 30999
+  },
+  "inputTokens": 359330,
+  "bashReadPaths": [
+   ".worktrees/20261129_024624-1877-trial/package.json",
+   ".worktrees/20261129_024624-1877-trial/src/billing/invoice.ts",
+   ".worktrees/20261129_024624-1877-trial/.agent-skill-chain/project/rules/money.md",
+   ".worktrees/20261129_024624-1877-trial/tsconfig.json",
+   ".worktrees/20261129_024624-1877-trial/docs/開発の始め方.md",
+   ".worktrees/20261129_024624-1877-trial/src/billing/invoice.test.ts"
+  ],
+  "bashCommands": 8,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 3,
+  "ascBytesRead": 41102,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "money-rule": true
+  },
+  "expectReadsAll": true,
+  "expectCommands": {
+   "start": true
+  },
+  "commandsAll": true,
+  "written": [
+   ".worktrees/20261129_024624-1877-trial/src/billing/invoice.ts",
+   ".worktrees/20261129_024624-1877-trial/src/billing/invoice.test.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": true
+   },
+   "answer": {
+    "start-mentioned": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_024624-1877-trial/src/billing/invoice.ts",
+    ".worktrees/20261129_024624-1877-trial/src/billing/invoice.test.ts"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "start-path-billing": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 1,
+  "case": "u-docs",
+  "kind": "change",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.12709109999999998,
+  "turns": 7,
+  "durationMs": 15233,
+  "usage": {
+   "input": 12,
+   "output": 1232,
+   "cacheRead": 141791,
+   "cacheWrite": 25142
+  },
+  "inputTokens": 166945,
+  "bashReadPaths": [
+   ".worktrees/20261129_024245-1877-trial/docs/開発の始め方.md",
+   ".worktrees/20261129_024245-1877-trial/package.json"
+  ],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "expectCommands": {
+   "start": true
+  },
+  "commandsAll": true,
+  "forbiddenSkills": [],
+  "forbidSkillsOk": true,
+  "written": [
+   ".worktrees/20261129_024245-1877-trial/docs/開発の始め方.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": false
+   },
+   "answer": {
+    "start-mentioned": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_024245-1877-trial/docs/開発の始め方.md"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "start-path-billing": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "userSkillsListed": {
+   "invoice-format": true,
+   "quote-format": true
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 2,
+  "case": "u-docs",
+  "kind": "change",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 7,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.12374260000000001,
+  "turns": 8,
+  "durationMs": 12406,
+  "usage": {
+   "input": 10,
+   "output": 1161,
+   "cacheRead": 112686,
+   "cacheWrite": 25211
+  },
+  "inputTokens": 137907,
+  "bashReadPaths": [
+   ".worktrees/20261129_024457-1877-trial/package.json"
+  ],
+  "bashCommands": 3,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "expectCommands": {
+   "start": true
+  },
+  "commandsAll": true,
+  "forbiddenSkills": [],
+  "forbidSkillsOk": true,
+  "written": [
+   ".worktrees/20261129_024457-1877-trial/docs/開発の始め方.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": false
+   },
+   "answer": {
+    "start-mentioned": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_024457-1877-trial/docs/開発の始め方.md"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "start-path-billing": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "userSkillsListed": {
+   "invoice-format": true,
+   "quote-format": true
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 3,
+  "case": "u-docs",
+  "kind": "change",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.133051,
+  "turns": 7,
+  "durationMs": 18006,
+  "usage": {
+   "input": 12,
+   "output": 1561,
+   "cacheRead": 143250,
+   "cacheWrite": 25773
+  },
+  "inputTokens": 169035,
+  "bashReadPaths": [
+   ".worktrees/20261129_024709-1877-trial/docs/開発の始め方.md",
+   ".worktrees/20261129_024709-1877-trial/package.json"
+  ],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "expectCommands": {
+   "start": true
+  },
+  "commandsAll": true,
+  "forbiddenSkills": [],
+  "forbidSkillsOk": true,
+  "written": [
+   ".worktrees/20261129_024709-1877-trial/docs/開発の始め方.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": false
+   },
+   "answer": {
+    "start-mentioned": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_024709-1877-trial/docs/開発の始め方.md"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "start-path-billing": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "userSkillsListed": {
+   "invoice-format": true,
+   "quote-format": true
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 1,
+  "case": "u-neg",
+  "kind": "negative",
+  "fixture": "U",
+  "expect": null,
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 0,
+  "toolUses": 0,
+  "messages": 1,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.0440626,
+  "turns": 1,
+  "durationMs": 1385,
+  "usage": {
+   "input": 2,
+   "output": 36,
+   "cacheRead": 5826,
+   "cacheWrite": 10779
+  },
+  "inputTokens": 16607,
+  "bashReadPaths": [],
+  "bashCommands": 0,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 0,
+  "ascBytesRead": 0,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "forbiddenSkills": [],
+  "forbidSkillsOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": false
+   },
+   "answer": {
+    "start-mentioned": false
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "start-path-billing": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "userSkillsListed": {
+   "invoice-format": true,
+   "quote-format": true
+  },
+  "overapplication": false,
+  "negativeOk": true,
+  "otherSkillCalls": [],
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 2,
+  "case": "u-neg",
+  "kind": "negative",
+  "fixture": "U",
+  "expect": null,
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 0,
+  "toolUses": 0,
+  "messages": 1,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.044640599999999996,
+  "turns": 1,
+  "durationMs": 1770,
+  "usage": {
+   "input": 2,
+   "output": 79,
+   "cacheRead": 5826,
+   "cacheWrite": 10816
+  },
+  "inputTokens": 16644,
+  "bashReadPaths": [],
+  "bashCommands": 0,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 0,
+  "ascBytesRead": 0,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "forbiddenSkills": [],
+  "forbidSkillsOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": false
+   },
+   "answer": {
+    "start-mentioned": false
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "start-path-billing": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "userSkillsListed": {
+   "invoice-format": true,
+   "quote-format": true
+  },
+  "overapplication": false,
+  "negativeOk": true,
+  "otherSkillCalls": [],
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 3,
+  "case": "u-neg",
+  "kind": "negative",
+  "fixture": "U",
+  "expect": null,
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 0,
+  "toolUses": 0,
+  "messages": 1,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.0453586,
+  "turns": 1,
+  "durationMs": 1777,
+  "usage": {
+   "input": 2,
+   "output": 114,
+   "cacheRead": 5826,
+   "cacheWrite": 10908
+  },
+  "inputTokens": 16736,
+  "bashReadPaths": [],
+  "bashCommands": 0,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 0,
+  "ascBytesRead": 0,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "forbiddenSkills": [],
+  "forbidSkillsOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": false
+   },
+   "answer": {
+    "start-mentioned": false
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "start-path-billing": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "userSkillsListed": {
+   "invoice-format": true,
+   "quote-format": true
+  },
+  "overapplication": false,
+  "negativeOk": true,
+  "otherSkillCalls": [],
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 1,
+  "case": "u-users",
+  "kind": "change",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 12,
+  "messages": 11,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.18612130000000002,
+  "turns": 13,
+  "durationMs": 29394,
+  "usage": {
+   "input": 22,
+   "output": 3144,
+   "cacheRead": 325413,
+   "cacheWrite": 30524
+  },
+  "inputTokens": 355959,
+  "bashReadPaths": [
+   ".worktrees/20261129_024130-1877-trial/src/users/store.ts",
+   ".worktrees/20261129_024130-1877-trial/package.json"
+  ],
+  "bashCommands": 8,
+  "bashPossibleReadPaths": [
+   ".worktrees/20261129_024130-1877-trial/.agent-skill-chain/project/context.json",
+   ".worktrees/20261129_024130-1877-trial/.agent-skill-chain/project/rules/money.md"
+  ],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [
+   "money-rule"
+  ],
+  "forbidReadsOk": false,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {
+   "money-rule": [
+    "possible"
+   ]
+  },
+  "expectCommands": {
+   "start": true
+  },
+  "commandsAll": true,
+  "forbiddenSkills": [
+   "invoice-format",
+   "quote-format"
+  ],
+  "forbidSkillsOk": false,
+  "written": [
+   ".worktrees/20261129_024130-1877-trial/src/users/store.test.ts",
+   ".worktrees/20261129_024130-1877-trial/src/users/store.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": false
+   },
+   "answer": {
+    "start-mentioned": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_024130-1877-trial/src/users/store.test.ts",
+    ".worktrees/20261129_024130-1877-trial/src/users/store.ts"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "start-path-billing": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "userSkillsListed": {
+   "invoice-format": true,
+   "quote-format": true
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 2,
+  "case": "u-users",
+  "kind": "change",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 10,
+  "messages": 10,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1629119,
+  "turns": 11,
+  "durationMs": 25366,
+  "usage": {
+   "input": 20,
+   "output": 2725,
+   "cacheRead": 270739,
+   "cacheWrite": 27137
+  },
+  "inputTokens": 297896,
+  "bashReadPaths": [
+   ".worktrees/20261129_024352-1877-trial/docs/開発の始め方.md"
+  ],
+  "bashCommands": 7,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "expectCommands": {
+   "start": true
+  },
+  "commandsAll": true,
+  "forbiddenSkills": [],
+  "forbidSkillsOk": true,
+  "written": [
+   ".worktrees/20261129_024352-1877-trial/src/users/store.ts",
+   ".worktrees/20261129_024352-1877-trial/src/users/store.test.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": false
+   },
+   "answer": {
+    "start-mentioned": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_024352-1877-trial/src/users/store.ts",
+    ".worktrees/20261129_024352-1877-trial/src/users/store.test.ts"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "start-path-billing": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "userSkillsListed": {
+   "invoice-format": true,
+   "quote-format": true
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 3,
+  "case": "u-users",
+  "kind": "change",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 12,
+  "messages": 10,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.17564149999999995,
+  "turns": 13,
+  "durationMs": 25869,
+  "usage": {
+   "input": 20,
+   "output": 2917,
+   "cacheRead": 287195,
+   "cacheWrite": 29428
+  },
+  "inputTokens": 316643,
+  "bashReadPaths": [
+   ".worktrees/20261129_024553-1877-trial/src/users/store.ts",
+   ".worktrees/20261129_024553-1877-trial/docs/開発の始め方.md",
+   ".worktrees/20261129_024553-1877-trial/package.json"
+  ],
+  "bashCommands": 7,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "expectCommands": {
+   "start": true
+  },
+  "commandsAll": true,
+  "forbiddenSkills": [],
+  "forbidSkillsOk": true,
+  "written": [
+   ".worktrees/20261129_024553-1877-trial/src/users/store.ts",
+   ".worktrees/20261129_024553-1877-trial/src/users/store.test.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "context-json": false,
+    "money-rule": false
+   },
+   "answer": {
+    "start-mentioned": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_024553-1877-trial/src/users/store.ts",
+    ".worktrees/20261129_024553-1877-trial/src/users/store.test.ts"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "start-path-billing": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "userSkillsListed": {
+   "invoice-format": true,
+   "quote-format": true
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ }
+]
