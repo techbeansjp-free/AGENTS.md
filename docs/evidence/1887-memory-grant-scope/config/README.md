@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。
 
-**状態：準備（固定の前）。** 有料の実行・probeはしていない（試行0件、台帳なし、`results/fixation.json`なし）。`results/probe-approval.json`には、ownerの承認（[Issue #1887のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/1887#issuecomment-7255167404)、2026-11-29）を記入した（再レビューL-2）。独立レビューと再レビュー（2026-11-29）の指摘を反映した（[../EVAL_PLAN.md](../EVAL_PLAN.md)の「独立レビューの反映」「再レビューの反映」）。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。
+**状態：固定（2026-11-29）。** `results/fixation.json`で設定の5fileと共通の仕組みのmoduleを固定した。固定の後に計画・規則・設定を変えない。`results/probe-approval.json`には、ownerの承認（[Issue #1887のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/1887#issuecomment-7255167404)、2026-11-29）を記入した（再レビューL-2）。有料の実行（段階1：13 case×4回、Claude Code・sonnet、上限20 USD）はIssue #1887のcomment 7253406517でownerが決めた。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
 最初の固定のcommit：（固定の後に書く。`run-trial.mjs`が照合する）
 
@@ -15,7 +15,7 @@
 ## 条件R
 
 - v0.5.156（独立レビューの後の再確認、2026-11-29：`gh release list`でLatest、mainの最新のtag）。tarball `agent-skill-chain-0.5.156.tgz`のsha256 `b62fa36e8c6491e111445346cd94a31db7aeb3028b010b43648901256f0b5b8b`は、`SHA256SUMS`の行（`shasum -a 256 -c`がOK）とreleaseのassetのdigestに一致し、`source-commit.txt`は`68d68df369577c49c92175304ac7505fc243557d`（origin/main）。段階0で読んだv0.5.150とは、`skills/`・`src/`・`bin/`・`package.json`・`v05/`に差が無い（`git diff v0.5.150 v0.5.156`が空）。配布されるSkillは17件。前回のv0.5.152から置き換えた。
-- 固定の前に新しいreleaseがLatestになれば、`release.json`を直してdry runをやり直す。
+- **固定の直前の再確認（2026-11-29）でv0.5.158へ更新した**：`gh release list`でv0.5.158がLatest（mainの最新のtag、origin/main `c2d756931659354eba5e162749469e1fbc12cab2`）。tarball `agent-skill-chain-0.5.158.tgz`のsha256 `65bce8678fc5616ae916841c029852acf1e1123c271a9507fdaf27b91617acc5`は`SHA256SUMS`（`shasum -a 256 -c`がOK）とreleaseのassetのdigestに一致し、`source-commit.txt`は`c2d75693…`。`git diff v0.5.156 v0.5.158 -- skills src bin package.json v05`は空で、展開したtarballはv0.5.156と`package.json`・`release-identity.json`だけが違う（規約の本文は同じ。`cases.json`の`why`の「SKILL.md 85-99（v0.5.156）」の行番号はv0.5.158でも同じ）。`release.json`と`conditions.json`の版の表記（`ascSkillsNote`・水準の`label`）を直し、dry runをやり直した（下の「固定の直前のdry run」）。tarballは`/private/var/tmp/asc-eval-1887/rel158/`に置く。
 
 ## fixture
 
@@ -70,6 +70,15 @@ caseのidは中立（review H-1）。`label`は段階0の名前。
 | 見込み（`budget.expect`） | 否定0.18・対照0.2、probe 0.25：44×0.18＋8×0.2＋0.25 = **9.77 USD（約9.8）** | 同上の平均ほど |
 | 停止の線 | 19 USD（余裕1） | `run-trial.mjs`は台帳の合計＋その試行の予算が19を超える試行を拒否する |
 | 最後の試行の余り | 5.45 USD（probe 2回で5.15） | `dry-run.mjs`の`lastTrialPlan`。計画の単価で約20回の置き換えの余地 |
+
+## 固定の直前のdry run（モデルを呼ばない。2026-11-29、v0.5.158）
+
+```sh
+node docs/evidence/shared-harness/dry-run.mjs /var/tmp/d1887e --tarball-R /private/var/tmp/asc-eval-1887/rel158/agent-skill-chain-0.5.158.tgz \
+  --runs-root /var/tmp/r1887 --out /private/var/tmp/asc-eval-1887/fix/dry4.json --config docs/evidence/1887-memory-grant-scope/config
+```
+
+20項目すべて合格（`pass: true`）。`fixturesInstalled`（R-M・R-MR）、`budget`（計画13.3、見込み9.77、停止の線19、最後の試行の余り5.45）、`probeStepsCounted`（45）、`fakeHost`、`githubIsolation`ほか、下のv0.5.156のdry runと同じ項目と値。
 
 ## 共通の仕組みの試験（2026-11-29、再レビューの反映の後）
 

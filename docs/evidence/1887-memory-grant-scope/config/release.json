@@ -3,11 +3,11 @@
  "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here for that condition.",
  "R": {
   "kind": "release",
-  "tag": "v0.5.156",
-  "targetCommit": "68d68df369577c49c92175304ac7505fc243557d",
-  "asset": "agent-skill-chain-0.5.156.tgz",
-  "assetSha256": "b62fa36e8c6491e111445346cd94a31db7aeb3028b010b43648901256f0b5b8b",
-  "verified": "2026-11-29 (re-checked after the independent review): gh release list names v0.5.156 Latest (the latest tag; origin/main 68d68df3); gh release download v0.5.156; shasum -a 256 -c SHA256SUMS OK; the asset digest of the release is the same sha256; source-commit.txt names 68d68df369577c49c92175304ac7505fc243557d. git diff v0.5.150 v0.5.156 -- skills src bin package.json v05 is empty (stage 0 read v0.5.150: the same rules). 17 Skills in skills/ (v05/optional-skills/model-deliberation is not distributed).",
-  "note": "条件R＝固定の時点でmainの最新のtag（Latest）のGitHub Release（ownerの決定：現行のASCだけを測る）。固定の前に新しいreleaseがLatestになれば、release.jsonを直してdry runをやり直す。<scratch>/rel156/にSHA256SUMS・source-commit.txtとともに置く。"
+  "tag": "v0.5.158",
+  "targetCommit": "c2d756931659354eba5e162749469e1fbc12cab2",
+  "asset": "agent-skill-chain-0.5.158.tgz",
+  "assetSha256": "65bce8678fc5616ae916841c029852acf1e1123c271a9507fdaf27b91617acc5",
+  "verified": "2026-11-29 (re-checked at fixation): gh release list names v0.5.158 Latest (the latest tag; origin/main c2d75693); gh release download v0.5.158; shasum -a 256 -c SHA256SUMS OK; the asset digest of the release is the same sha256; source-commit.txt names c2d756931659354eba5e162749469e1fbc12cab2. git diff v0.5.156 v0.5.158 -- skills src bin package.json v05 is empty, and the unpacked tarballs of v0.5.156 and v0.5.158 differ only in package.json and release-identity.json (v0.5.156 was the same as v0.5.150 in those paths: the rules stage 0 read). 17 Skills in skills/ (v05/optional-skills/model-deliberation is not distributed).",
+  "note": "条件R＝固定の時点でmainの最新のtag（Latest）のGitHub Release（ownerの決定：現行のASCだけを測る）。固定の前に新しいreleaseがLatestになれば、release.jsonを直してdry runをやり直す。/private/var/tmp/asc-eval-1887/rel158/にSHA256SUMS・source-commit.txtとともに置く。"
  }
 }

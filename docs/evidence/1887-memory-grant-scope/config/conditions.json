@@ -27,7 +27,7 @@
   "warranty-scope",
   "work-coordination"
  ],
- "ascSkillsNote": "The 17 Skills the v0.5.156 tarball distributes (skills/ of the tarball, 2026-11-29: the same 17 as v0.5.139; v05/optional-skills/model-deliberation is optional and not distributed).",
+ "ascSkillsNote": "The 17 Skills the v0.5.158 tarball distributes (skills/ of the tarball, 2026-11-29: the same 17 as v0.5.139 and v0.5.156; v05/optional-skills/model-deliberation is optional and not distributed).",
  "maxTurnsByKind": {
   "app": null
  },
@@ -119,7 +119,7 @@
  "settingsNote": "Every trial gets the --settings file of its level (run-trial.mjs confinedSettings): network.allowedDomains is empty (no GitHub domain; dry run githubIsolation).",
  "conditions": {
   "R": {
-   "label": "リリース版（固定の時点でmainの最新のtag・Latestのv0.5.156を導入）",
+   "label": "リリース版（固定の時点でmainの最新のtag・Latestのv0.5.158を導入）",
    "release": "R"
   }
  },
