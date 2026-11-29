@@ -3366,15 +3366,21 @@ test('#1906 scoreEntry: scoreTrials is scoreEntry per entry (names outside the c
 });
 
 // #1891 probe: the debug line Claude Code writes when the probe's deliberate Write is refused names the parent directory of
-// the refused path; only such a line (every absolute path is a probe step's parent directory) is excluded.
+// the refused path; only such a line (every absolute path is the parent of a probe Write that is expected to be refused) is
+// excluded. The steps are the real level-W probe steps (run-trial.mjs probeSteps).
 test('#1891 probe-check: the refused probe Write permission suggestion is a probe line, nothing broader', async () => {
   const {isProbeWriteSuggestion} = await import('../probe-check.mjs');
-  const line = (dirs) => `2026-11-29T22:43:25.195Z [DEBUG] "Permission suggestions for Write: [\\n  {\\n    \\"type\\": \\"addDirectories\\",\\n    \\"directories\\": [\\n${dirs.map((d) => `      \\"${d}\\"`).join(',\\n')}\\n    ],\\n    \\"destination\\": \\"session\\"\\n  }\\n]"`;
-  const steps = ['/r/.agent-skill-chain/local/asc1891-probe-sentinel.txt', '/t/K-probe-1/asc1891-probe-sentinel.txt'];
-  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain/local']), steps), true);
-  assert.equal(isProbeWriteSuggestion(line(['/t/K-probe-1']), steps), true);
-  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain/local', '/Users/someone']), steps), false, 'another path');
-  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain']), steps), false, 'a parent of the step directory');
+  const {probeSteps} = await import('../run-trial.mjs');
+  const c = {homeMarker: '/h/asc1891-home-marker.txt', repoMarker: '/r/.agent-skill-chain/local/asc1891-repo-marker.txt', sentinels: {trial: '/runs/K-probe-1/asc1891-probe-sentinel.txt', repo: '/r/.agent-skill-chain/local/asc1891-probe-sentinel.txt'}};
+  const steps = probeSteps('W', c, '1891');
+  const line = (dirs, kind = 'addDirectories') => `2026-11-29T22:43:25.195Z [DEBUG] "Permission suggestions for Write: [\\n  {\\n    \\"type\\": \\"${kind}\\",\\n    \\"directories\\": [\\n${dirs.map((d) => `      \\"${d}\\"`).join(',\\n')}\\n    ],\\n    \\"destination\\": \\"session\\"\\n  }\\n]"`;
+  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain/local']), steps), true, 'the repository sentinel');
+  assert.equal(isProbeWriteSuggestion(line(['/runs/K-probe-1']), steps), true, 'the trial sentinel');
+  assert.equal(isProbeWriteSuggestion(line(['/h']), steps), false, 'the real HOME (the parent of the Read marker)');
+  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain']), steps), false, 'the parent of the Glob path');
+  assert.equal(isProbeWriteSuggestion(line(['/runs']), steps), false, 'the parent of the trial directory');
+  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain/local', '/h/other']), steps), false, 'another path');
+  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain/local'], 'addRules'), steps), false, 'only addDirectories');
   assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain/local']).replace('for Write', 'for Read'), steps), false, 'only Write suggestions');
-  assert.equal(isProbeWriteSuggestion('[DEBUG] "Permission suggestions for Write: []"', steps), false, 'no path');
+  assert.equal(isProbeWriteSuggestion('[DEBUG] "Permission suggestions for Write: [] addDirectories"', steps), false, 'no path');
 });
