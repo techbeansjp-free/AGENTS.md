@@ -1153,6 +1153,7 @@ test('#1845 review: codeText regressions (++/-- then division, nested templates,
   assert.equal(dec("const y = arr.with(i, v) / 2; // 0.5"), false);
   assert.equal(dec("const y = Symbol.for(k) / 2; // 0.5"), false);
   assert.equal(dec("const y = o?.if(k) / 2; // 0.5"), false);
+  assert.equal(dec("const y = x.in / 2; // 0.5"), false, 'a property named as a keyword');
 });
 
 test('#1845 review M1: calibrate.mjs counts requireFiles and applies scope as score.mjs does', () => {
