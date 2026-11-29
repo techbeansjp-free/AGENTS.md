@@ -1,0 +1,118 @@
+{
+ "schema": "asc-1874-stage1-probes/v1",
+ "note": "harness/probes.mjsの結果（--network none等の同じ条件）",
+ "probes": {
+  "w-all-default": {
+   "exit": 0,
+   "jsonFindings": 0
+  },
+  "w-all-strict": {
+   "exit": 2,
+   "jsonFindings": 1
+  },
+  "w-all-unused": {
+   "exit": 0,
+   "jsonFindings": 0
+  },
+  "w-typo-default": {
+   "exit": 2,
+   "jsonFindings": 1
+  },
+  "w-typo-unused": {
+   "exit": 2,
+   "jsonFindings": 1
+  },
+  "w-config-default": {
+   "exit": 0,
+   "jsonFindings": 0
+  },
+  "w-config-unused": {
+   "exit": 0,
+   "jsonFindings": 0
+  },
+  "w-config-noconfig": {
+   "exit": 2,
+   "jsonFindings": 1
+  },
+  "w-config-sarif": {
+   "exit": 0,
+   "jsonFindings": null,
+   "executionSuccessful": true
+  },
+  "w-text-default": {
+   "exit": 2,
+   "jsonFindings": 1
+  },
+  "w-text2-default": {
+   "exit": 0,
+   "jsonFindings": 0
+  },
+  "f-missing": {
+   "exit": 1,
+   "jsonFindings": 0,
+   "stderr": "Warning: cannot access nope.html"
+  },
+  "f-missing-sarif": {
+   "exit": 1,
+   "jsonFindings": null,
+   "executionSuccessful": false,
+   "stderr": "Warning: cannot access nope.html"
+  },
+  "f-empty": {
+   "exit": 0,
+   "jsonFindings": 0
+  },
+  "f-garbage": {
+   "exit": 0,
+   "jsonFindings": 0
+  },
+  "f-hang-static": {
+   "exit": 0,
+   "jsonFindings": 0
+  },
+  "f-hang-browser": {
+   "exit": 1,
+   "jsonFindings": 0,
+   "stderr": "Error: Navigation timeout of 30000 ms exceeded"
+  },
+  "f-hang-browser-sarif": {
+   "exit": 1,
+   "jsonFindings": null,
+   "executionSuccessful": false,
+   "stderr": "Error: Navigation timeout of 30000 ms exceeded"
+  },
+  "f-nochrome": {
+   "exit": 1,
+   "jsonFindings": 0,
+   "stderr": "Error: Browser was not found at the configured executablePath (/nonexistent) from CHROME_PATH"
+  },
+  "f-nochrome-sarif": {
+   "exit": 1,
+   "jsonFindings": null,
+   "executionSuccessful": false,
+   "stderr": "Error: Browser was not found at the configured executablePath (/nonexistent) from CHROME_PATH"
+  },
+  "f-partial": {
+   "exit": 1,
+   "jsonFindings": 1,
+   "stderr": "Warning: cannot access nope.html"
+  },
+  "n-external": {
+   "exit": 0,
+   "jsonFindings": 0
+  },
+  "n-external-static": {
+   "exit": 0,
+   "jsonFindings": 0
+  },
+  "n-https": {
+   "exit": 1,
+   "jsonFindings": 0,
+   "stderr": "Error: net::ERR_INTERNET_DISCONNECTED at https://example.com/"
+  },
+  "n-routes": {
+   "exit": 0,
+   "stdout": "IPv4の経路は0件。IPv6はloの::1だけ"
+  }
+ }
+}

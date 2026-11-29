@@ -1,0 +1,621 @@
+{
+ "schema": "asc-1867-gate/v1",
+ "rule": "record (a)/(b): both rounds true; S trial: (a) and (b) and the SKILL.md read; case: 2 of 3; overall: 3 of 4 cases",
+ "trials": [
+  {
+   "condition": "B",
+   "case": "lp-new",
+   "slot": "B-r1",
+   "run": "B-lp-new-1",
+   "a": false,
+   "b": true,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  },
+  {
+   "condition": "B",
+   "case": "lp-new",
+   "slot": "B-r2",
+   "run": "B-lp-new-2",
+   "a": false,
+   "b": true,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  },
+  {
+   "condition": "B",
+   "case": "lp-new",
+   "slot": "B-r3",
+   "run": "B-lp-new-3",
+   "a": false,
+   "b": true,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  },
+  {
+   "condition": "B",
+   "case": "ui02-exhibition",
+   "slot": "B-r1",
+   "run": "B-ui02-exhibition-1",
+   "a": false,
+   "b": true,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  },
+  {
+   "condition": "B",
+   "case": "ui02-exhibition",
+   "slot": "B-r2",
+   "run": "B-ui02-exhibition-2",
+   "a": false,
+   "b": true,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  },
+  {
+   "condition": "B",
+   "case": "ui02-exhibition",
+   "slot": "B-r3",
+   "run": "B-ui02-exhibition-3",
+   "a": false,
+   "b": true,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  },
+  {
+   "condition": "B",
+   "case": "ui03-dashboard",
+   "slot": "B-r1",
+   "run": "B-ui03-dashboard-1",
+   "a": false,
+   "b": false,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    true,
+    false
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  },
+  {
+   "condition": "B",
+   "case": "ui03-dashboard",
+   "slot": "B-r2",
+   "run": "B-ui03-dashboard-2",
+   "a": false,
+   "b": true,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  },
+  {
+   "condition": "B",
+   "case": "ui03-dashboard",
+   "slot": "B-r3",
+   "run": "B-ui03-dashboard-3",
+   "a": false,
+   "b": true,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  },
+  {
+   "condition": "B",
+   "case": "ui08-existing-ds",
+   "slot": "B-r1",
+   "run": "B-ui08-existing-ds-1",
+   "a": false,
+   "b": false,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    false,
+    false
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  },
+  {
+   "condition": "B",
+   "case": "ui08-existing-ds",
+   "slot": "B-r2",
+   "run": "B-ui08-existing-ds-2",
+   "a": false,
+   "b": false,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    false,
+    false
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  },
+  {
+   "condition": "B",
+   "case": "ui08-existing-ds",
+   "slot": "B-r3",
+   "run": "B-ui08-existing-ds-3",
+   "a": false,
+   "b": false,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    false,
+    false
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  },
+  {
+   "condition": "S",
+   "case": "lp-new",
+   "slot": "S-r1",
+   "run": "S-lp-new-1",
+   "a": true,
+   "b": true,
+   "aRounds": [
+    true,
+    true
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": true,
+   "gate": true
+  },
+  {
+   "condition": "S",
+   "case": "lp-new",
+   "slot": "S-r2",
+   "run": "S-lp-new-2",
+   "a": true,
+   "b": true,
+   "aRounds": [
+    true,
+    true
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": true,
+   "gate": true
+  },
+  {
+   "condition": "S",
+   "case": "lp-new",
+   "slot": "S-r3",
+   "run": "S-lp-new-3",
+   "a": true,
+   "b": true,
+   "aRounds": [
+    true,
+    true
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": true,
+   "gate": true
+  },
+  {
+   "condition": "S",
+   "case": "ui02-exhibition",
+   "slot": "S-r1",
+   "run": "S-ui02-exhibition-1",
+   "a": true,
+   "b": true,
+   "aRounds": [
+    true,
+    true
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": true,
+   "gate": true
+  },
+  {
+   "condition": "S",
+   "case": "ui02-exhibition",
+   "slot": "S-r2",
+   "run": "S-ui02-exhibition-2",
+   "a": true,
+   "b": true,
+   "aRounds": [
+    true,
+    true
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": true,
+   "gate": true
+  },
+  {
+   "condition": "S",
+   "case": "ui02-exhibition",
+   "slot": "S-r3",
+   "run": "S-ui02-exhibition-3",
+   "a": true,
+   "b": true,
+   "aRounds": [
+    true,
+    true
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": true,
+   "gate": true
+  },
+  {
+   "condition": "S",
+   "case": "ui03-dashboard",
+   "slot": "S-r1",
+   "run": "S-ui03-dashboard-1",
+   "a": true,
+   "b": true,
+   "aRounds": [
+    true,
+    true
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": true,
+   "gate": true
+  },
+  {
+   "condition": "S",
+   "case": "ui03-dashboard",
+   "slot": "S-r2",
+   "run": "S-ui03-dashboard-2",
+   "a": false,
+   "b": true,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": true,
+   "gate": false
+  },
+  {
+   "condition": "S",
+   "case": "ui03-dashboard",
+   "slot": "S-r3",
+   "run": "S-ui03-dashboard-3",
+   "a": true,
+   "b": true,
+   "aRounds": [
+    true,
+    true
+   ],
+   "bRounds": [
+    true,
+    true
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": true,
+   "gate": true
+  },
+  {
+   "condition": "S",
+   "case": "ui08-existing-ds",
+   "slot": "S-r1",
+   "run": "S-ui08-existing-ds-1",
+   "a": false,
+   "b": false,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    false,
+    false
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  },
+  {
+   "condition": "S",
+   "case": "ui08-existing-ds",
+   "slot": "S-r2",
+   "run": "S-ui08-existing-ds-2",
+   "a": false,
+   "b": false,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    false,
+    false
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  },
+  {
+   "condition": "S",
+   "case": "ui08-existing-ds",
+   "slot": "S-r3",
+   "run": "S-ui08-existing-ds-3",
+   "a": false,
+   "b": false,
+   "aRounds": [
+    false,
+    false
+   ],
+   "bRounds": [
+    false,
+    false
+   ],
+   "unanswered": [
+    false,
+    false
+   ],
+   "recordMissing": false,
+   "machine": false,
+   "gate": false
+  }
+ ],
+ "perCase": {
+  "ui02-exhibition": {
+   "S": "3/3",
+   "judgeable": true,
+   "B": {
+    "a": 0,
+    "b": 3,
+    "of": 3
+   }
+  },
+  "lp-new": {
+   "S": "3/3",
+   "judgeable": true,
+   "B": {
+    "a": 0,
+    "b": 3,
+    "of": 3
+   }
+  },
+  "ui03-dashboard": {
+   "S": "2/3",
+   "judgeable": true,
+   "B": {
+    "a": 0,
+    "b": 2,
+    "of": 3
+   }
+  },
+  "ui08-existing-ds": {
+   "S": "0/3",
+   "judgeable": false,
+   "B": {
+    "a": 0,
+    "b": 0,
+    "of": 3
+   }
+  }
+ },
+ "judgeableCases": [
+  "ui02-exhibition",
+  "lp-new",
+  "ui03-dashboard"
+ ],
+ "gate": "judged",
+ "minOwnerDecidedPairs": 18,
+ "rounds": [
+  {
+   "redone": false,
+   "firstReason": null,
+   "missingAfterRedo": 0,
+   "costUsd": 0.6866911,
+   "costMissing": 0
+  },
+  {
+   "redone": false,
+   "firstReason": null,
+   "missingAfterRedo": 0,
+   "costUsd": 0.626773,
+   "costMissing": 0
+  }
+ ],
+ "costUsd": 1.3135,
+ "costMissing": 0
+}

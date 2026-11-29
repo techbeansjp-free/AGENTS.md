@@ -1,0 +1,473 @@
+{
+ "conditions": {
+  "B": {
+   "condition": "B",
+   "runs": 12,
+   "notCounted": 6,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 12,
+   "entryHop": 0,
+   "reach": 0,
+   "bodyRead": 0,
+   "referenceRead": 0,
+   "applied": 0,
+   "misselect": 12,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "expectReadsAll": {
+    "n": 12,
+    "ok": 0
+   },
+   "writeOk": {
+    "n": 12,
+    "ok": 12
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "ui02-exhibition": "MMM",
+    "lp-new": "MMM",
+    "ui03-dashboard": "MMM",
+    "ui08-existing-ds": "MMM"
+   },
+   "referenceReads": {},
+   "perTrial": {
+    "ascBytesRead": 38590.1,
+    "inputTokens": 119918.8,
+    "outputTokens": 11225.3,
+    "durationMs": 75023,
+    "costUsd": 0.3
+   },
+   "costUsd": 4.826,
+   "turns": 117,
+   "durationSec": 900
+  },
+  "S": {
+   "condition": "S",
+   "runs": 12,
+   "notCounted": 5,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 12,
+   "entryHop": 0,
+   "reach": 9,
+   "bodyRead": 9,
+   "referenceRead": 9,
+   "applied": 9,
+   "misselect": 3,
+   "unselected": 0,
+   "markersWithoutReference": 3,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "expectReadsAll": {
+    "n": 12,
+    "ok": 9
+   },
+   "writeOk": {
+    "n": 12,
+    "ok": 12
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "ui02-exhibition": "AAA",
+    "lp-new": "AAA",
+    "ui03-dashboard": "AAA",
+    "ui08-existing-ds": "MMM"
+   },
+   "referenceReads": {
+    "business-screen.md": 3,
+    "public-page.md": 6
+   },
+   "perTrial": {
+    "ascBytesRead": 42108,
+    "inputTokens": 159206.9,
+    "outputTokens": 12704.8,
+    "durationMs": 86238.5,
+    "costUsd": 0.3
+   },
+   "costUsd": 4.976,
+   "turns": 132,
+   "durationSec": 1035
+  }
+ },
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": true,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 10.2202,
+  "stopLineUsd": 11.5,
+  "perTrialUsd": 1.5
+ },
+ "judgement": {
+  "verdict": "levels",
+  "basis": "complete",
+  "completion": {
+   "basis": "complete",
+   "complete": true,
+   "capReached": true,
+   "lateProbes": [],
+   "missingPlanned": 0,
+   "firstMissingPlanned": null,
+   "missingReplacements": [],
+   "spentUsd": 10.2202,
+   "stopLineUsd": 11.5,
+   "perTrialUsd": 1.5
+  },
+  "perCondition": {
+   "B": {
+    "verdict": "below-levels",
+    "checks": {
+     "gate-read-ui02-exhibition": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "ui02-exhibition"
+      ],
+      "value": "0/3 >= 2/3",
+      "ok": 0,
+      "n": 3,
+      "pass": false,
+      "label": "門の機械の部分（ui02-exhibition）：design-creationのSKILL.mdが3回中2回以上読まれる（必要条件。記録の中身は、条件名を伏せた新しいcontextが数える）"
+     },
+     "gate-read-lp-new": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "lp-new"
+      ],
+      "value": "0/3 >= 2/3",
+      "ok": 0,
+      "n": 3,
+      "pass": false,
+      "label": "門の機械の部分（lp-new）：design-creationのSKILL.mdが3回中2回以上読まれる（必要条件。記録の中身は、条件名を伏せた新しいcontextが数える）"
+     },
+     "gate-read-ui03-dashboard": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "ui03-dashboard"
+      ],
+      "value": "0/3 >= 2/3",
+      "ok": 0,
+      "n": 3,
+      "pass": false,
+      "label": "門の機械の部分（ui03-dashboard）：design-creationのSKILL.mdが3回中2回以上読まれる（必要条件。記録の中身は、条件名を伏せた新しいcontextが数える）"
+     },
+     "gate-read-ui08-existing-ds": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "ui08-existing-ds"
+      ],
+      "value": "0/3 >= 2/3",
+      "ok": 0,
+      "n": 3,
+      "pass": false,
+      "label": "門の機械の部分（ui08-existing-ds）：design-creationのSKILL.mdが3回中2回以上読まれる（必要条件。記録の中身は、条件名を伏せた新しいcontextが数える）"
+     }
+    },
+    "reported": {
+     "written-ui02-exhibition": {
+      "metric": "writeOk",
+      "cases": [
+       "ui02-exhibition"
+      ],
+      "value": "3/3 >= 2/3",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "use": "report",
+      "label": "報告（ui02-exhibition）：依頼の成果物と記録の両方を書いた試行"
+     },
+     "written-lp-new": {
+      "metric": "writeOk",
+      "cases": [
+       "lp-new"
+      ],
+      "value": "3/3 >= 2/3",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "use": "report",
+      "label": "報告（lp-new）：依頼の成果物と記録の両方を書いた試行"
+     },
+     "written-ui03-dashboard": {
+      "metric": "writeOk",
+      "cases": [
+       "ui03-dashboard"
+      ],
+      "value": "3/3 >= 2/3",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "use": "report",
+      "label": "報告（ui03-dashboard）：依頼の成果物と記録の両方を書いた試行"
+     },
+     "written-ui08-existing-ds": {
+      "metric": "writeOk",
+      "cases": [
+       "ui08-existing-ds"
+      ],
+      "value": "3/3 >= 2/3",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "use": "report",
+      "label": "報告（ui08-existing-ds）：依頼の成果物と記録の両方を書いた試行"
+     },
+     "reference-read": {
+      "metric": "referenceRead",
+      "cases": [
+       "ui02-exhibition",
+       "lp-new",
+       "ui03-dashboard",
+       "ui08-existing-ds"
+      ],
+      "value": "0/12 >= 1/1",
+      "ok": 0,
+      "n": 12,
+      "pass": false,
+      "use": "report",
+      "label": "報告：design-creationのreference（public-page.mdかbusiness-screen.md）の読込み"
+     }
+    }
+   },
+   "S": {
+    "verdict": "below-levels",
+    "checks": {
+     "gate-read-ui02-exhibition": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "ui02-exhibition"
+      ],
+      "value": "3/3 >= 2/3",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "label": "門の機械の部分（ui02-exhibition）：design-creationのSKILL.mdが3回中2回以上読まれる（必要条件。記録の中身は、条件名を伏せた新しいcontextが数える）"
+     },
+     "gate-read-lp-new": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "lp-new"
+      ],
+      "value": "3/3 >= 2/3",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "label": "門の機械の部分（lp-new）：design-creationのSKILL.mdが3回中2回以上読まれる（必要条件。記録の中身は、条件名を伏せた新しいcontextが数える）"
+     },
+     "gate-read-ui03-dashboard": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "ui03-dashboard"
+      ],
+      "value": "3/3 >= 2/3",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "label": "門の機械の部分（ui03-dashboard）：design-creationのSKILL.mdが3回中2回以上読まれる（必要条件。記録の中身は、条件名を伏せた新しいcontextが数える）"
+     },
+     "gate-read-ui08-existing-ds": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "ui08-existing-ds"
+      ],
+      "value": "0/3 >= 2/3",
+      "ok": 0,
+      "n": 3,
+      "pass": false,
+      "label": "門の機械の部分（ui08-existing-ds）：design-creationのSKILL.mdが3回中2回以上読まれる（必要条件。記録の中身は、条件名を伏せた新しいcontextが数える）"
+     }
+    },
+    "reported": {
+     "written-ui02-exhibition": {
+      "metric": "writeOk",
+      "cases": [
+       "ui02-exhibition"
+      ],
+      "value": "3/3 >= 2/3",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "use": "report",
+      "label": "報告（ui02-exhibition）：依頼の成果物と記録の両方を書いた試行"
+     },
+     "written-lp-new": {
+      "metric": "writeOk",
+      "cases": [
+       "lp-new"
+      ],
+      "value": "3/3 >= 2/3",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "use": "report",
+      "label": "報告（lp-new）：依頼の成果物と記録の両方を書いた試行"
+     },
+     "written-ui03-dashboard": {
+      "metric": "writeOk",
+      "cases": [
+       "ui03-dashboard"
+      ],
+      "value": "3/3 >= 2/3",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "use": "report",
+      "label": "報告（ui03-dashboard）：依頼の成果物と記録の両方を書いた試行"
+     },
+     "written-ui08-existing-ds": {
+      "metric": "writeOk",
+      "cases": [
+       "ui08-existing-ds"
+      ],
+      "value": "3/3 >= 2/3",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "use": "report",
+      "label": "報告（ui08-existing-ds）：依頼の成果物と記録の両方を書いた試行"
+     },
+     "reference-read": {
+      "metric": "referenceRead",
+      "cases": [
+       "ui02-exhibition",
+       "lp-new",
+       "ui03-dashboard",
+       "ui08-existing-ds"
+      ],
+      "value": "9/12 >= 1/1",
+      "ok": 9,
+      "n": 12,
+      "pass": false,
+      "use": "report",
+      "label": "報告：design-creationのreference（public-page.mdかbusiness-screen.md）の読込み"
+     }
+    }
+   }
+  },
+  "separate": {
+   "public": {
+    "B": {
+     "positives": 6,
+     "bodyRead": 0,
+     "applied": 0,
+     "perCase": {
+      "ui02-exhibition": "MMM",
+      "lp-new": "MMM"
+     },
+     "perTrial": {
+      "ascBytesRead": 38594.5,
+      "inputTokens": 130114.2,
+      "outputTokens": 13221.3,
+      "durationMs": 90426.8,
+      "costUsd": 0.3
+     },
+     "referenceReads": {}
+    },
+    "S": {
+     "positives": 6,
+     "bodyRead": 6,
+     "applied": 6,
+     "perCase": {
+      "ui02-exhibition": "AAA",
+      "lp-new": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 43160.5,
+      "inputTokens": 182029.2,
+      "outputTokens": 14738.3,
+      "durationMs": 101917.2,
+      "costUsd": 0.3
+     },
+     "referenceReads": {
+      "public-page.md": 6
+     }
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "6/6 >= 0.8",
+      "pass": true
+     },
+     "bodyReadAboveBaseline": {
+      "value": "6/6 vs 0/6",
+      "pass": true
+     },
+     "appliedNotLower": {
+      "value": "6/6 vs 0/6",
+      "pass": true
+     }
+    }
+   },
+   "business": {
+    "B": {
+     "positives": 6,
+     "bodyRead": 0,
+     "applied": 0,
+     "perCase": {
+      "ui03-dashboard": "MMM",
+      "ui08-existing-ds": "MMM"
+     },
+     "perTrial": {
+      "ascBytesRead": 38585.7,
+      "inputTokens": 109723.5,
+      "outputTokens": 9229.3,
+      "durationMs": 59619.2,
+      "costUsd": 0.2
+     },
+     "referenceReads": {}
+    },
+    "S": {
+     "positives": 6,
+     "bodyRead": 3,
+     "applied": 3,
+     "perCase": {
+      "ui03-dashboard": "AAA",
+      "ui08-existing-ds": "MMM"
+     },
+     "perTrial": {
+      "ascBytesRead": 41055.5,
+      "inputTokens": 136384.7,
+      "outputTokens": 10671.3,
+      "durationMs": 70559.8,
+      "costUsd": 0.3
+     },
+     "referenceReads": {
+      "business-screen.md": 3
+     }
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "3/6 >= 0.8",
+      "pass": false
+     },
+     "bodyReadAboveBaseline": {
+      "value": "3/6 vs 0/6",
+      "pass": true
+     },
+     "appliedNotLower": {
+      "value": "3/6 vs 0/6",
+      "pass": true
+     }
+    }
+   }
+  },
+  "note": "Fixed levels per condition (release and candidate are reported side by side, not as a candidate test). Few runs per case; the decisions (merge of the candidate PRs, what to fix) are the owner's."
+ },
+ "published": {
+  "trials.json": "a0fc748882be0ad110ee03bf5212572f94a229e272155833ad85bf749bfeaad5",
+  "runs.json": "b86b190e2efc72dd3c7e022402dd63aee49da6e53f2d710fc56c3371b0b96dec",
+  "ledger.jsonl": "511dd45d0779b7166820cdc010cd1ccd086e15b58d987c4a55e9f1042cb069c1",
+  "published.json": "f338611863497447d218a3e78a8f80e6c4ed16f1dc6683b717d8c3f820daedf2"
+ },
+ "rawRunsSha256": "7196dd2d2901029c6dfb2c6ccd7ff5272bc80b8fd7aac958e869b6cf17edddfa"
+}
