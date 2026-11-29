@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>モーション見本（#1876）</title>
+<!-- 作業者の自作（#1876、2026-11-29）。外部の取得・依存なし。値はCATALOG.md 5節の仮のtoken。 -->
+<style>
+  :root {
+    --motion-duration-instant: 0ms;
+    --motion-duration-short: 100ms;
+    --motion-duration-medium: 200ms;
+    --motion-duration-long: 300ms;
+    --motion-stagger-step: 20ms;
+    --motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+    --motion-easing-enter: cubic-bezier(0, 0, 0, 1);
+    --motion-easing-exit: cubic-bezier(0.3, 0, 1, 1);
+    --motion-distance-small: 8px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --motion-duration-short: 0ms;
+      --motion-duration-medium: 0ms;
+      --motion-duration-long: 0ms;
+      --motion-stagger-step: 0ms;
+      --motion-distance-small: 0px;
+    }
+  }
+  body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 40rem; padding: 1rem; line-height: 1.6; background: #fff; color: #1a1a1a; }
+  section { border-top: 1px solid #ccc; padding: 1rem 0; }
+  button { font: inherit; padding: .4rem .9rem; transition: transform var(--motion-duration-short) var(--motion-easing-standard); }
+  button:active { transform: scale(0.97); }
+  button:focus-visible { outline: 3px solid #1a56db; outline-offset: 2px; }
+
+  /* 1. Fade：状態の表示。文言は常にDOMにあり、動きは見え方だけを変える */
+  .status { opacity: 1; transition: opacity var(--motion-duration-medium) var(--motion-easing-enter); }
+  .status[data-fresh] { opacity: 0; transition: none; }
+
+  /* 2. Slide＋Fade：登場は減速、退場は加速で短く */
+  .panel { transform: translateY(0); opacity: 1;
+    transition: transform var(--motion-duration-medium) var(--motion-easing-enter), opacity var(--motion-duration-medium) var(--motion-easing-enter); }
+  .panel[data-closed] { transform: translateY(var(--motion-distance-small)); opacity: 0; pointer-events: none;
+    transition-duration: var(--motion-duration-short); transition-timing-function: var(--motion-easing-exit); }
+
+  /* 3. Stagger：20ms間隔。5件で最後の遅延は80ms、200msの遷移を足して完了まで280ms */
+  .list li { list-style: none; opacity: 1; transform: none;
+    transition: opacity var(--motion-duration-medium) var(--motion-easing-enter) calc(var(--i) * var(--motion-stagger-step)),
+                transform var(--motion-duration-medium) var(--motion-easing-enter) calc(var(--i) * var(--motion-stagger-step)); }
+  .list[data-enter] li { opacity: 0; transform: translateY(var(--motion-distance-small)); transition: none; }
+</style>
+</head>
+<body>
+<h1>モーション見本</h1>
+<p>作業者が自作した見本です。OSの「動きを減らす」設定が有効なら、全ての動きは瞬時の切替えになり、同じ文言と結果が残ります。</p>
+
+<section>
+  <h2>1. 保存の状態（Fade）</h2>
+  <p>業務の状態（成功・失敗）が正本で、動きは表示だけです。完了の判定にanimationの終了を使いません。</p>
+  <button id="save">保存</button>
+  <button id="save-fail">保存（失敗を模擬）</button>
+  <p class="status" id="status" role="status">未保存</p>
+  <p>同じ結果を続けて表示するときは時刻を併記し、文言を変えて支援技術に再び通知させます。</p>
+</section>
+
+<section>
+  <h2>2. 開閉（Slide＋Fade、途中で反転できる）</h2>
+  <button id="toggle" aria-expanded="true" aria-controls="panel">詳細を閉じる</button>
+  <div class="panel" id="panel"><p>詳細の内容です。開閉の途中で再度押すと、現在の位置から戻ります（CSS transitionの性質）。</p></div>
+</section>
+
+<section>
+  <h2>3. 一覧の段階的登場（Stagger）</h2>
+  <button id="reload">一覧を再表示</button>
+  <ul class="list" id="list">
+    <li style="--i:0">項目1</li><li style="--i:1">項目2</li><li style="--i:2">項目3</li><li style="--i:3">項目4</li><li style="--i:4">項目5</li>
+  </ul>
+</section>
+
+<section>
+  <h2>4. 動かさない例</h2>
+  <p>入力の誤りは、Shakeを使わず、文言と項目の関連付けで示します。</p>
+  <label for="mail">メールアドレス</label>
+  <input id="mail" type="email" aria-describedby="mail-error">
+  <button id="check">確認</button>
+  <p id="mail-error" role="alert"></p>
+</section>
+
+<script>
+  // 作業者の自作。状態を先に確定し、動きはclassの付け外しだけで行う。
+  const status = document.getElementById('status');
+  function showStatus(text) {
+    const t = new Date().toLocaleTimeString('ja-JP');
+    status.textContent = text + '（' + t + '）';   // 情報は即時に確定する。時刻で同じ文言の繰返しを避ける（限界：同じ秒の中で同じ結果が続くと文言が変わらず、再通知されないことがある）
+    status.setAttribute('data-fresh', '');
+    requestAnimationFrame(() => requestAnimationFrame(() => status.removeAttribute('data-fresh')));
+  }
+  document.getElementById('save').addEventListener('click', () => showStatus('保存済み'));
+  document.getElementById('save-fail').addEventListener('click', () => showStatus('保存できませんでした。もう一度お試しください。'));
+
+  const toggle = document.getElementById('toggle');
+  const panel = document.getElementById('panel');
+  toggle.addEventListener('click', () => {
+    const open = toggle.getAttribute('aria-expanded') === 'true';
+    toggle.setAttribute('aria-expanded', String(!open));
+    toggle.textContent = open ? '詳細を開く' : '詳細を閉じる';
+    if (open) { panel.setAttribute('data-closed', ''); panel.setAttribute('aria-hidden', 'true'); }
+    else { panel.removeAttribute('data-closed'); panel.removeAttribute('aria-hidden'); }
+  });
+
+  const list = document.getElementById('list');
+  document.getElementById('reload').addEventListener('click', () => {
+    list.setAttribute('data-enter', '');
+    requestAnimationFrame(() => requestAnimationFrame(() => list.removeAttribute('data-enter')));
+  });
+
+  document.getElementById('check').addEventListener('click', () => {
+    const input = document.getElementById('mail');
+    const err = document.getElementById('mail-error');
+    const ok = input.value === '' ? false : input.checkValidity();
+    input.setAttribute('aria-invalid', String(!ok));
+    err.textContent = ok ? '' : 'メールアドレスの形式で入力してください（例：name@example.jp）。';
+    if (!ok) input.focus();
+  });
+</script>
+</body>
+</html>
