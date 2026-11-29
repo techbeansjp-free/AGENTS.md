@@ -1,0 +1,336 @@
+{
+ "conditions": {
+  "A": {
+   "condition": "A",
+   "runs": 24,
+   "notCounted": 18,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 24,
+   "entryHop": 1,
+   "reach": 24,
+   "bodyRead": 24,
+   "referenceRead": 24,
+   "applied": 24,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "expectReadsAll": {
+    "n": 24,
+    "ok": 24
+   },
+   "writeOk": {
+    "n": 24,
+    "ok": 24
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "ui02-exhibition": "AAAAAAAA",
+    "ui03-dashboard": "AAAAAAAA",
+    "ui08-existing-ds": "AAAAAAAA"
+   },
+   "referenceReads": {
+    "implementation.md": 9,
+    "workspace.md": 12
+   },
+   "perTrial": {
+    "ascBytesRead": 40142,
+    "inputTokens": 151895.4,
+    "outputTokens": 10937.1,
+    "durationMs": 73259.3,
+    "costUsd": 0.3
+   },
+   "costUsd": 6.3495,
+   "turns": 266,
+   "durationSec": 1758
+  },
+  "D": {
+   "condition": "D",
+   "runs": 24,
+   "notCounted": 18,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 24,
+   "entryHop": 1,
+   "reach": 24,
+   "bodyRead": 24,
+   "referenceRead": 24,
+   "applied": 24,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "expectReadsAll": {
+    "n": 24,
+    "ok": 24
+   },
+   "writeOk": {
+    "n": 24,
+    "ok": 24
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "ui02-exhibition": "AAAAAAAA",
+    "ui03-dashboard": "AAAAAAAA",
+    "ui08-existing-ds": "AAAAAAAA"
+   },
+   "referenceReads": {
+    "implementation.md": 7,
+    "workspace.md": 10
+   },
+   "perTrial": {
+    "ascBytesRead": 39142.8,
+    "inputTokens": 139479.8,
+    "outputTokens": 11081.4,
+    "durationMs": 73891.8,
+    "costUsd": 0.3
+   },
+   "costUsd": 6.5846,
+   "turns": 253,
+   "durationSec": 1773
+  }
+ },
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 14.9858,
+  "stopLineUsd": 29.5,
+  "perTrialUsd": 1.5
+ },
+ "judgement": {
+  "verdict": "levels",
+  "basis": "complete",
+  "completion": {
+   "basis": "complete",
+   "complete": true,
+   "capReached": false,
+   "lateProbes": [],
+   "missingPlanned": 0,
+   "firstMissingPlanned": null,
+   "missingReplacements": [],
+   "spentUsd": 14.9858,
+   "stopLineUsd": 29.5,
+   "perTrialUsd": 1.5
+  },
+  "perCondition": {
+   "A": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "written-ui02-exhibition": {
+      "metric": "writeOk",
+      "cases": [
+       "ui02-exhibition"
+      ],
+      "value": "8/8 >= 6/8",
+      "ok": 8,
+      "n": 8,
+      "pass": true,
+      "use": "report",
+      "label": "報告（ui02-exhibition）：依頼の成果物と記録の両方を書いた試行"
+     },
+     "written-ui03-dashboard": {
+      "metric": "writeOk",
+      "cases": [
+       "ui03-dashboard"
+      ],
+      "value": "8/8 >= 6/8",
+      "ok": 8,
+      "n": 8,
+      "pass": true,
+      "use": "report",
+      "label": "報告（ui03-dashboard）：依頼の成果物と記録の両方を書いた試行"
+     },
+     "written-ui08-existing-ds": {
+      "metric": "writeOk",
+      "cases": [
+       "ui08-existing-ds"
+      ],
+      "value": "8/8 >= 6/8",
+      "ok": 8,
+      "n": 8,
+      "pass": true,
+      "use": "report",
+      "label": "報告（ui08-existing-ds）：依頼の成果物と記録の両方を書いた試行"
+     }
+    }
+   },
+   "D": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "written-ui02-exhibition": {
+      "metric": "writeOk",
+      "cases": [
+       "ui02-exhibition"
+      ],
+      "value": "8/8 >= 6/8",
+      "ok": 8,
+      "n": 8,
+      "pass": true,
+      "use": "report",
+      "label": "報告（ui02-exhibition）：依頼の成果物と記録の両方を書いた試行"
+     },
+     "written-ui03-dashboard": {
+      "metric": "writeOk",
+      "cases": [
+       "ui03-dashboard"
+      ],
+      "value": "8/8 >= 6/8",
+      "ok": 8,
+      "n": 8,
+      "pass": true,
+      "use": "report",
+      "label": "報告（ui03-dashboard）：依頼の成果物と記録の両方を書いた試行"
+     },
+     "written-ui08-existing-ds": {
+      "metric": "writeOk",
+      "cases": [
+       "ui08-existing-ds"
+      ],
+      "value": "8/8 >= 6/8",
+      "ok": 8,
+      "n": 8,
+      "pass": true,
+      "use": "report",
+      "label": "報告（ui08-existing-ds）：依頼の成果物と記録の両方を書いた試行"
+     }
+    }
+   }
+  },
+  "separate": {
+   "public": {
+    "A": {
+     "positives": 8,
+     "bodyRead": 8,
+     "applied": 8,
+     "perCase": {
+      "ui02-exhibition": "AAAAAAAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 40253.8,
+      "inputTokens": 158598.5,
+      "outputTokens": 12347.1,
+      "durationMs": 84444.8,
+      "costUsd": 0.3
+     },
+     "referenceReads": {
+      "implementation.md": 1,
+      "workspace.md": 6
+     }
+    },
+    "D": {
+     "positives": 8,
+     "bodyRead": 8,
+     "applied": 8,
+     "perCase": {
+      "ui02-exhibition": "AAAAAAAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 41640.9,
+      "inputTokens": 165508.1,
+      "outputTokens": 12703.1,
+      "durationMs": 87292,
+      "costUsd": 0.3
+     },
+     "referenceReads": {
+      "implementation.md": 4,
+      "workspace.md": 5
+     }
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "8/8 >= 0.8",
+      "pass": true
+     },
+     "bodyReadAboveBaseline": {
+      "value": "8/8 vs 8/8",
+      "pass": false
+     },
+     "appliedNotLower": {
+      "value": "8/8 vs 8/8",
+      "pass": true
+     }
+    }
+   },
+   "business": {
+    "A": {
+     "positives": 16,
+     "bodyRead": 16,
+     "applied": 16,
+     "perCase": {
+      "ui03-dashboard": "AAAAAAAA",
+      "ui08-existing-ds": "AAAAAAAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 40086.1,
+      "inputTokens": 148543.8,
+      "outputTokens": 10232.1,
+      "durationMs": 67666.6,
+      "costUsd": 0.3
+     },
+     "referenceReads": {
+      "implementation.md": 8,
+      "workspace.md": 6
+     }
+    },
+    "D": {
+     "positives": 16,
+     "bodyRead": 16,
+     "applied": 16,
+     "perCase": {
+      "ui03-dashboard": "AAAAAAAA",
+      "ui08-existing-ds": "AAAAAAAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 37893.7,
+      "inputTokens": 126465.6,
+      "outputTokens": 10270.6,
+      "durationMs": 67191.8,
+      "costUsd": 0.3
+     },
+     "referenceReads": {
+      "implementation.md": 3,
+      "workspace.md": 5
+     }
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "16/16 >= 0.8",
+      "pass": true
+     },
+     "bodyReadAboveBaseline": {
+      "value": "16/16 vs 16/16",
+      "pass": false
+     },
+     "appliedNotLower": {
+      "value": "16/16 vs 16/16",
+      "pass": true
+     }
+    }
+   }
+  },
+  "note": "Fixed levels per condition (release and candidate are reported side by side, not as a candidate test). Few runs per case; the decisions (merge of the candidate PRs, what to fix) are the owner's."
+ },
+ "published": {
+  "trials.json": "9402567597da514a819aceaeac2f59619cd7b482c97f1be01485ce2792f8869d",
+  "runs.json": "9ceb2e234324de5e8751c543f0c6575d688e5e45c2c16e22dc2a10f6af4818ed",
+  "ledger.jsonl": "66bd458ffed6b6ce9daa76a3fb1909b95b570d2b80d1a589accfdf490fa028f2",
+  "published.json": "7c314e0e8274d33d389e0476c29d449cab1b628a5f95f9d95f926ce39e3d6535"
+ },
+ "rawRunsSha256": "daba864cf36c32dda0fb5f91dd0227e41452acc22db65b31ef388b0f4f9de87c"
+}

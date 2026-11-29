@@ -1,0 +1,57 @@
+{
+ "schema": "asc-1874-stage2-original-plan/v1",
+ "note": "The conclusion under the plan as first fixed (commit 4aaba527, without the plan change): the shared harness and stage-2 harness of 4aaba527 (git archive) on the runs root as it was at the interruption (the 68 reserved trials; reps 13-16 left out) and the ledger before the resume (no abandon settlement). collect.buildCollection and judge.judgeRun were called directly (judge.mjs main would refuse: fixation.json now has the plan-change record and the modules changed). Then pages.mjs, #1835 run-layer1 for the three cases and decide.mjs without owner answers. In layer 3 a pair with one screen missing counts for the side shown (forced) and one with both missing is not counted (decide.mjs layer3); the page published is for the changed plan.",
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 9.998,
+  "stopLineUsd": 29.5,
+  "perTrialUsd": 1.5
+ },
+ "gate": {
+  "ui02-exhibition": {
+   "delivered": 5,
+   "empty": 0,
+   "missing": 3,
+   "judged": true
+  },
+  "ui03-dashboard": {
+   "delivered": 2,
+   "empty": 3,
+   "missing": 3,
+   "judged": false
+  },
+  "ui08-existing-ds": {
+   "delivered": 0,
+   "empty": 5,
+   "missing": 3,
+   "judged": false
+  }
+ },
+ "judgedCases": [
+  "ui02-exhibition"
+ ],
+ "layer1": {
+  "aPassDFail": 1,
+  "aFailDPass": 0,
+  "nonInferior": true
+ },
+ "cost": {
+  "meanA": 0.162860275,
+  "meanD": 0.16943487916666666,
+  "ratio": 1.040369600055426,
+  "ok": true
+ },
+ "step": null,
+ "conclusion": "層3の答え待ち",
+ "sha256": {
+  "runsJson": "0a5dcddd2df4743c9c5b13799b7f3faf4cf9d33a6a94f8f0a17a42958c0d593d",
+  "trialsJson": "9058ceb810c37275c714443005f19d5e051e82767d6514762eae4d2b1fc5f49b",
+  "ledgerBeforeResume": "e84f6d14f4246e0b08f10d15ed89da36b8f579b053a18bc5bd4f96edc4aaaf75"
+ }
+}

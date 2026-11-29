@@ -13,7 +13,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {summarize, verdictOf, subsetFilter, levelsVerdict, conditionCountProblems} from './score.mjs';
 import {completionStatus} from './order.mjs';
-import {differences, lastRecord} from './fixation.mjs';
+import {differences, lastRecord, fixationShaFor} from './fixation.mjs';
 import {fixationFileProblems} from './run-trial.mjs';
 import * as ledgerOps from './ledger.mjs';
 import {loadConditions} from './apply-condition.mjs';
@@ -89,7 +89,8 @@ export function scoringProblems({rows, fx, fxSha, ledgerIdNow, root = configDir(
   const ledgerId = fx.records[0].ledgerId;
   if (ledgerIdNow !== ledgerId) p.push('the ledger is not the one recorded in results/fixation.json');
   const present = rows.filter((r) => !r.missing);
-  const wrongFx = present.filter((r) => r.fixationSha256 !== fxSha).map((r) => r.trial);
+  // #1874 resume: a trial reserved before a plan-change record ran under fixation.json without it (fixationShaFor).
+  const wrongFx = present.filter((r) => r.fixationSha256 !== (fixationShaFor(fx, r.ledgerSeq) ?? fxSha)).map((r) => r.trial);
   if (wrongFx.length) p.push(`trials run under another fixation record: ${wrongFx.slice(0, 5).join(', ')}${wrongFx.length > 5 ? ', …' : ''}`);
   const wrongLedger = present.filter((r) => r.ledgerId !== ledgerId).map((r) => r.trial);
   if (wrongLedger.length) p.push(`trials from another ledger: ${wrongLedger.slice(0, 5).join(', ')}`);
