@@ -360,10 +360,12 @@ export function renderChecks(obs, images, spec = {}) {
   const same = (a, b) => a && b && a.width === b.width && a.height === b.height && a.data.equals(b.data);
   checks.reproducible = rp.length ? check('error', 'not rendered')
     : check(['1', '2'].every((s) => same(images[s], images[`${s}-again`])) ? 'pass' : 'fail', ['1', '2'].filter((s) => !same(images[s], images[`${s}-again`])).map((s) => `scale ${s} differs`));
-  // The runs (elements holding text directly) measured: not inside an aria-hidden element below the root (a declared
-  // decoration; the root's own aria-hidden does not exempt the text).
-  const all = (obs.texts ?? []).filter((t) => normText(t.content) && !t.ariaHidden);
-  if (!all.length && !(spec.textScope === 'required' && (spec.requiredText ?? []).length)) { checks.textSize = check('na'); checks.textContrast = check('na'); return {checks}; }
+  // The runs (text nodes of the <text> elements, svg-render.mjs) measured. Outside the required scope, a run inside an
+  // aria-hidden element below the root (a declared decoration) is not measured; the root's own aria-hidden never exempts
+  // text. In the required scope every run counts (a required text is named by the request, never a decoration).
+  const reqScope = spec.textScope === 'required' && (spec.requiredText ?? []).length > 0;
+  const all = (obs.texts ?? []).filter((t) => normText(t.content) && (reqScope || !t.ariaHidden));
+  if (!all.length && !reqScope) { checks.textSize = check('na'); checks.textContrast = check('na'); return {checks}; }
   const minPx = spec.minFontPx ?? 12;
   const base = images['1'], bg = images['1-notext'];
   const haveBg = base && bg && base.width === bg.width && base.height === bg.height;
@@ -408,12 +410,12 @@ export function renderChecks(obs, images, spec = {}) {
   const judged = all.map((t) => ({t, r: judgeRun(t)}));
   const rows = judged.map((x) => x.r);
   if (spec.textScope === 'required' && (spec.requiredText ?? []).length) {
-    // Per required text: it is legible when one run holding the whole text, or the runs holding its parts (joined in
-    // document order), are visible and pass (size: at least the minimum; contrast: also the minimum size). Other runs
-    // (a shadow copy, an outline copy behind, a watermark) are reported, not gated.
-    const covered = (r, ok) => judged.some((x) => ok(x.r) && normText(x.t.content).includes(r))
-      || normText(judged.filter((x) => ok(x.r) && r.includes(normText(x.t.content))).map((x) => x.t.content).join('')).includes(r);
-    // A required text that no run holds at all is textMatch's failure, not counted again here.
+    // Per required text: it is legible when the runs that pass (visible and at least the minimum size; for contrast also
+    // the contrast), joined in document order, hold it. A required text that the runs hold is gated; one that no run holds
+    // (missing, or drawn from <defs> by <use>) is textMatch's failure and not counted again. Other runs (a shadow copy, an
+    // outline copy behind, a watermark) are reported, not gated.
+    const joined = (ok) => normText(judged.filter((x) => ok(x.r)).map((x) => x.t.content).join(''));
+    const covered = (r, ok) => joined(ok).includes(r);
     const per = (spec.requiredText ?? []).map((text) => { const r = normText(text); return {text, present: covered(r, () => true), size: covered(r, (x) => x.visible && x.sizeOk), contrast: covered(r, (x) => x.visible && x.sizeOk && x.contrast === 'pass')}; }).filter((x) => x.present);
     const anyError = rows.some((x) => x.contrast === 'error');
     if (!per.length) { checks.textSize = check('na', {scope: 'required', note: 'no required text is held by a run (textMatch)'}); checks.textContrast = check('na'); return {checks}; }

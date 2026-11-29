@@ -5,7 +5,7 @@
 //            (svg-layer1.mjs renderSheets), narrow (400 px wide at device scale 2) and wide (1232 px at scale 1), and the
 //            calibration screens <case>/cal/<variant> (svg-degrade.mjs on the case's calibration file of its base trial)
 //   cal      the layer-2 calibration and alarm tables from run-eval.mjs records and the make-packets.mjs keys
-//   verdict  the adoption rules of decision-criteria.md (EVAL_PLAN.md section 9) from layer1.json, runs.json, the owner's
+//   verdict  the adoption rules of decision-criteria.md (採否の規則) from layer1.json, runs.json, the owner's
 //            answers and owner-key.json, and the layer-2 tables
 // Usage:
 //   node tools/eval.mjs layer1  --runs-root <dir> --runs-json <runs.json> --out <new dir> [--allow-unfixed]
@@ -138,7 +138,7 @@ export function sheetRows(caseId, file, narrow) {
   }
   throw new Error(caseId);
 }
-// The base trial of a case's calibration: the first B trial (rep order) that passed layer 1 (EVAL_PLAN.md section 6).
+// The base trial of a case's calibration: the first B trial (place order) that passed layer 1 (decision-criteria.md 層2).
 export function calBase(layer1, caseId) {
   return Object.entries(layer1.trials).filter(([, t]) => t.condition === 'B' && t.case === caseId && t.verdict === 'pass' && t.slot <= 3).sort((a, b) => a[1].slot - b[1].slot)[0]?.[0] ?? null;
 }
@@ -193,9 +193,11 @@ export function buildScreens({runsRoot, layer1Dir, outDir}) {
   writeJson(path.join(outDir, 'variant-layer1.json'), variantLayer1);
   for (const m of Object.values(manifest)) for (const v of Object.values(m.variants)) delete v.file;
   const r = renderSheets({sheets, outDir: path.join(work, 'sheets'), image: IMAGE, imageId: IMAGE_ID});
+  // A sheet that could not be rendered (or asked for anything outside) is left out and recorded: the #1835 tools then
+  // need --allow-missing, and its pairs leave n (plan review r3 B4). Nothing else is retried here.
   const bad = Object.entries(r).filter(([, v]) => !v[1]?.ok || !v[2]?.ok || v.requests?.length).map(([k]) => k);
-  if (bad.length) throw new Error(`sheets not rendered: ${bad.join(', ')}`);
-  for (const p of place) { fs.mkdirSync(path.dirname(p.dest), {recursive: true}); fs.copyFileSync(path.join(work, 'sheets/render', p.id, `sheet-${p.scale}.png`), p.dest); }
+  for (const p of place) { if (bad.includes(p.id)) continue; fs.mkdirSync(path.dirname(p.dest), {recursive: true}); fs.copyFileSync(path.join(work, 'sheets/render', p.id, `sheet-${p.scale}.png`), p.dest); }
+  manifest.missingScreens = bad;
   writeJson(path.join(outDir, 'calibration-manifest.json'), manifest);
   return {screens: place.length, manifest};
 }
@@ -221,7 +223,7 @@ function statuses(runs, evaluator = 'codex') {
   }
   return out;
 }
-// Calibration (EVAL_PLAN.md section 6, the #1835 minimum): detection = the original chosen over a degraded version that
+// Calibration (decision-criteria.md 層2, the #1835 minimum): detection = the original chosen over a degraded version that
 // passed layer 1, at least 2/3 of the valid pair-rounds; reproducibility = the two rounds agree (A/B/同等 as the screen
 // chosen), at least 0.5 over the pairs valid in both rounds; the negative control's choices other than 同等 reported.
 export function calibrationTable({key, runs, variantLayer1 = {}}) {
@@ -251,7 +253,7 @@ export function calibrationTable({key, runs, variantLayer1 = {}}) {
   return {rows, detection, reproducibility, controlFalse: {n: ctrl.filter((v) => v !== '同等').length, d: ctrl.length}, missing,
     verdict: !valid ? '未判定' : detection.rate >= 2 / 3 && reproducibility.rate >= 0.5 ? '基準を満たす' : '基準を満たさない'};
 }
-// Alarm (section 6): a same-rep pair whose two rounds chose the same side. Only Codex runs (no Fable), so the alarm of the
+// Alarm (decision-criteria.md 層2): a same-rep pair whose two rounds chose the same side. Only Codex runs (no Fable), so the alarm of the
 // plan (both evaluators agree) cannot be formed: the Codex-only alarms are reported and rule 4 is 未判定.
 export function alarmTable({key, runs}) {
   const byItem = {};

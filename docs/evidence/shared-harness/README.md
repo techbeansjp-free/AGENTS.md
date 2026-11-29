@@ -345,6 +345,8 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 
 試験：`node --test docs/evidence/shared-harness/test/svg.test.mjs`（containerの試験は、image `asc-1807-tools:1`が無ければ飛ばす）。
 
+#1891の測定の間（`1891-graphic-eval/config/results/fixation.json`の後、結果のcommitまで）は`svg-*`を変えない（変えると#1891の`tools/eval.mjs`がすべての命令を拒否する）。他のIssueで要る変更は、新しいfileか、#1891の測定の後に行う。
+
 限界：解析器はSVGに要る範囲の整形式だけを見る（名前空間の宣言の検査・内部subsetのentityは扱わない）。contrastは文字の箱の中の地の画素（文字を隠して描いたもの）に対する値で、文字の形の上の位置ごとの比ではない。`defs`・`symbol`の中の`text`と`use`で使う文字は数えない。使う側の代替テキストは`img`の`src`の文字の照合で、JavaScriptで作る`img`（`img.alt = ''`）は見つけない。
 
 ## 変更するとき

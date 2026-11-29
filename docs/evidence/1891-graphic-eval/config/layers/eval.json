@@ -1,6 +1,6 @@
 {
  "schema": "asc-1891-eval/v1",
- "note": "#1891の層3（ownerの盲検の比較、36組）と層2bの警報（同じ回のKとB、g1・g3・g4の9組）の設定。#1835の道具（../../../1835-design-eval-layers/harness/）に--configで渡す（#1867と同じ形）。画面の名前は<case>/<条件>-r<回>/original（tools/eval.mjs screensが作る見本のsheet。narrowは幅400pxを2倍、wideは幅1232pxを1倍で撮る）。layer3.pairsはケースごとにKの3回×Bの3回の9組（先がK）で、owner-page.mjsが全36組を出す。pPairsは層2bの組で、make-packets.mjsはこの9組だけPの束を作る。評価者はCodexだけ（Fableは使わない。EVAL_PLAN.md 6節）。P・依頼文の冒頭・出力の上限は#1835・#1867と同じ（prompts）。seedsはmake-packets.mjs・owner-page.mjsに--seedで渡す値。",
+ "note": "#1891の層3（ownerの盲検の比較、36組）と層2bの警報（同じ回のKとB、g1・g3・g4の9組）の設定。#1835の道具（../../../1835-design-eval-layers/harness/）に--configで渡す（#1867と同じ形）。画面の名前は<case>/<条件>-r<回>/original（tools/eval.mjs screensが作る見本のsheet。narrowは幅400pxを2倍、wideは幅1232pxを1倍で撮る）。layer3.pairsはケースごとにKの3回×Bの3回の9組（先がK）で、owner-page.mjsが全36組を出す。pPairsは層2bの組で、make-packets.mjsはこの9組だけPの束を作る。評価者はCodexだけ（Fableは使わない。decision-criteria.md の層2）。P・依頼文の冒頭・出力の上限は#1835・#1867と同じ（prompts）。seedsはmake-packets.mjs・owner-page.mjsに--seedで渡す値。",
  "cases": {
   "g1": {
    "brief": "1891-graphic-eval/config/layers/briefs/g1.md",

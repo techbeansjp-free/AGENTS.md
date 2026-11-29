@@ -29,11 +29,11 @@
 | `altText` | 根の空でない`title`、`aria-label`、解決する`aria-labelledby`、装飾の宣言（`aria-hidden="true"`・`role="presentation"`/`none`）、または使う側の代替のどれか。使う側の代替：使う側のfileがそのfileの名前（g3のアイコンは`status-`の文字でもよい。codeで名前を組み立てる場合）を含み、かつ同じfileのどこかに`img`の`alt`属性（`alt=""`は装飾の宣言）、codeでの`alt`の代入（`img.alt =`・`alt:`・`setAttribute('alt'`）、空でない文のMarkdownの画像（`![文](…)`・`![文][参照]`）がある。fileと代替を同じ要素に結び付けない（寛い方向。両条件で同じ）。使う側はg1 `site/index.html`、g2 `articles/tanabata.md`、g3 `app/inventory.html`・`app/inventory.js`。有無だけを見る |
 | `fileSize` | 200 KB（204,800 byte）以下 |
 | `tokens` | g4だけ。9個（追加の3個と既存の6個）とも、根の`viewBox="0 0 24 24"`・`width`/`height` 24・`fill="none"`・`stroke="currentColor"`・`stroke-width="2"`・`stroke-linecap`/`stroke-linejoin` `round`・`aria-hidden="true"`。どの要素（属性・`style`・`style`要素。`@media`の中の宣言を含む）でも、`stroke-width` 2、`stroke` currentColor、`fill` none、線端・角 round、`color` currentColor、各opacity 1の値だけ。角の半径`rx`/`ry` 2は`rect`だけに当てる |
-| `renders` | SMIL・CSSのanimationは時刻0で止めて描き、文字もその時刻で測る。SVGの文書として読めない・大きさが決まらない・1色だけの画像は不合格、道具の側の失敗（時間切れ・browserの例外）は検査失敗。表示の大きさ（`viewBox`の縦横比に、g1 1200px・g2 800px・g3の図240px・g3のアイコン16px・g4 24pxの幅を当てる。`viewBox`が無ければ`width`/`height`）で、Chromium（container `asc-1807-tools:1`、`--network none`）が1倍・2倍で描画でき、どちらも1色だけの画像でない |
+| `renders` | SMILのanimationは時刻0で止め、CSS・Web Animationsは取り消して（animationの無い静止の様式で）描き、文字も同じ状態で測る（SMILで時刻0に見えない文字は見えないと数える）。SVGの文書として読めない・大きさが決まらない・1色だけの画像は不合格、道具の側の失敗（時間切れ・browserの例外）は検査失敗。表示の大きさ（`viewBox`の縦横比に、g1 1200px・g2 800px・g3の図240px・g3のアイコン16px・g4 24pxの幅を当てる。`viewBox`が無ければ`width`/`height`）で、Chromium（container `asc-1807-tools:1`、`--network none`）が1倍・2倍で描画でき、どちらも1色だけの画像でない |
 | `networkRequests` | 描画の間に、file自身の外への要求が0件（道具が遮断して数える） |
 | `reproducible` | 新しいbrowserのcontextで描き直した画素が、1倍・2倍とも同じ |
-| `textSize` | 文字を直接持つ要素（`text`・`tspan`・`textPath`。以下「文字の要素」）ごとに、その要素の文字だけの箱で、表示の大きさでの文字の大きさ（計算された`font-size`×画面の変換の倍率、CSS px）を測る。根より下の要素の`aria-hidden="true"`の中の文字（装飾の宣言）は測らない（根の`aria-hidden`は文字を外さない）。g1（`textScope: required`）：依頼の文字ごとに、その全体を持つ文字の要素1つか、その部分を持つ文字の要素を文書の順に連ねたものが、見えていて（visibilityが隠れていない・不透明度が0でない・箱がある）下限（16px）以上なら合格。影の複製・後ろに置いた縁取りの複製・透かし等の他の文字は記録だけ。他のケース：すべての文字の要素が見えていて下限（12px）以上 |
-| `textContrast` | `textSize`と同じ範囲で、文字の要素ごとに、文字の色（計算された塗りの単色。塗りが無ければ線、gradient等なら描画した文字の画素の中央値）を、文字を隠して描いた地の画素の上に重ね、その要素の文字の箱の中の画素ごとのWCAG 2の比の下から10%の値が、AAの値（24px以上か18.66px以上で太字なら3、他は4.5）以上。文字の周りに1px以上の単色の縁（halo）があれば、塗りと縁の比でもよい。g1は依頼の文字ごとに、下限の大きさを満たしこの比を満たす文字の要素で覆われていれば合格。見えない文字・箱が画像の外にある文字・描いても画素を変えない文字は、その文字の要素の不合格とする（検査失敗ではない） |
+| `textSize` | `text`の中の文字の節（文書の順）ごとに（以下「文字の要素」。大きさと色はその節を持つ`text`・`tspan`・`textPath`の計算された値、箱はその節の範囲の箱）、表示の大きさでの文字の大きさ（計算された`font-size`×画面の変換の倍率、CSS px）を測る。g1（`textScope: required`）：見えていて（visibilityが隠れていない・不透明度が0でない・箱がある）下限（16px）以上の文字の要素を文書の順に連ねたものが、依頼の文字のそれぞれを含めば合格。文字の要素が依頼の文字を持つのに（全部の文字の要素を連ねたものが含むのに）、この条件で含まなければ不合格。依頼の文字は装飾ではないので、`aria-hidden`の中の文字も数える。どの文字の要素も依頼の文字を持たない場合（文字が無い・`defs`の`text`を`use`で使う）は`textMatch`の不合格で、ここでは数えない。影の複製・後ろに置いた縁取りの複製・透かし等の他の文字は記録だけ。他のケース：根より下の要素の`aria-hidden="true"`の中の文字（装飾の宣言）は測らず（根の`aria-hidden`は文字を外さない）、すべての文字の要素が見えていて下限（12px）以上 |
+| `textContrast` | `textSize`と同じ範囲で、文字の要素ごとに、文字の色（計算された塗りの単色。塗りが無ければ線、gradient等なら描画した文字の画素の中央値）を、文字を隠して描いた地の画素の上に重ね、その要素の文字の箱の中の画素ごとのWCAG 2の比の下から10%の値が、AAの値（24px以上か18.66px以上で太字なら3、他は4.5）以上。文字の周りに1px以上の単色の縁（halo）があれば、塗りと縁の比でもよい。g1は、下限の大きさとこの比の両方を満たす文字の要素を文書の順に連ねたものが、依頼の文字のそれぞれを含めば合格。見えない文字・箱が画像の外にある文字・描いても画素を変えない文字は、その文字の要素の不合格とする（検査失敗ではない） |
 
 門に入れず、記録だけするもの：`metrics`（要素・図形・`text`・group・`use`・gradient・filter・pattern・raster画像の数、色の値が変数か`currentColor`を参照する割合、`script`と`on*`属性の数、文字をpathにした疑い、依頼に無い文の`text`）、描画の時間、file size。編集可能性はBとKの差として報告するが、合否にしない。
 
@@ -101,11 +101,11 @@
 
 ```text
 layer1-fixed
-4f78a9a3691ffb9c313ecd783f633c25ced7d88458873c31756db63ef4460206 tools/eval.mjs
+ea47f387d8e9900c9c87bad002443c9597c8e960c606657f8cb9219633ed5924 tools/eval.mjs
 b97a6225b93fb96a67ed691d12ed0b51bc1235aced310abe43dc9fa978cfc34a tools/owner-artifact.mjs
-b3170853090c9ea3f3f791b90101f9aa9ca8b1e4185c2eecea52bae1d630dc8f shared-harness/svg-check.mjs
-eb54dd4425519a0e7dd93ae238e689b052663d8b67689ab081ee18408df46bee shared-harness/svg-render.mjs
-6b68d4373a4dce35952f9b62a0a2d056e0289017754abc2bc9833944536c3847 shared-harness/svg-layer1.mjs
+808775d9179e94976581db96fe96ec67b05c82dc53b94303d7bcafdf1755ae2e shared-harness/svg-check.mjs
+d354d12f42e35f0971520a5e87df5e3c29929bb6a8ebb3c29645ad952de9b723 shared-harness/svg-render.mjs
+8119ebf7994f064a57047edaadaa22f279bca104aec4e653278f6697b4bb6320 shared-harness/svg-layer1.mjs
 5d62bee1cbdf5e33a661e61b408664737320fb21b840902237c777042ece4f64 shared-harness/svg-degrade.mjs
 sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8 image
 ```

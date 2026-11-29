@@ -40,7 +40,7 @@
  "probeFixtureNote": "The probe runs on fixture G1 (the fixture of the first measured case). G1 has no Skill of the user, so probe-check.mjs checks only the 17 ASC entries.",
  "budget": {
   "ownerCapUsd": 35,
-  "ownerCapNote": "Coordinator decision under the owner rule 「推奨で費用を決めればいい」 (Issue #1891 comment 7261174016, 2026-11-29T19:18:21Z): the paid evaluation within 35 USD, 15 USD for stages 0-1 (probe and generation, this config) and 20 USD for stage 2 (the evaluator stage). Stage 2 runs Codex only (no Fable; EVAL_PLAN.md section 6), which reports no cost.",
+  "ownerCapNote": "Coordinator decision under the owner rule 「推奨で費用を決めればいい」 (Issue #1891 comment 7261174016, 2026-11-29T19:18:21Z): the paid evaluation within 35 USD, 15 USD for stages 0-1 (probe and generation, this config) and 20 USD for stage 2 (the evaluator stage). Stage 2 runs Codex only (no Fable; decision-criteria.md 層2), which reports no cost.",
   "capUsd": 15,
   "safetyMarginUsd": 0,
   "perTrialUsd": 1.5,
@@ -65,7 +65,7 @@
    },
    "probeOutputTokens": 3000
   },
-  "note": "Stop line = 15 - 0 = 15 USD (EVAL_PLAN.md stop condition 4: stages 0-1 stop at 15 USD): run-trial.mjs refuses a trial when the ledger total + its budget exceeds it. perTrialUsd 1.5 is the --max-budget-usd of every trial (about 2.7x the plan maximum 0.56 of EVAL_PLAN.md section 10). Planned total: 24 x 0.56 + 2 x 0.2 = 13.84 USD; expected 24 x 0.35 + 2 x 0.15 = 8.7 USD. Stop condition 2: after the probes the measured probe cost and, after the first 4 trials, the measured trial cost recompute the projection (EVAL_PLAN.md section 10)."
+  "note": "Stop line = 15 - 0 = 15 USD (decision-criteria.md 停止の条件 4: stages 0-1 stop at 15 USD): run-trial.mjs refuses a trial when the ledger total + its budget exceeds it. perTrialUsd 1.5 is the --max-budget-usd of every trial (about 2.7x the plan maximum 0.56 of the Phase 0 draft, 1891-graphic-expression/EVAL_PLAN.md section 10). Planned total: 24 x 0.56 + 2 x 0.2 = 13.84 USD; expected 24 x 0.35 + 2 x 0.15 = 8.7 USD. Stop condition 2: after the probes the measured probe cost and, after the first 4 trials, the measured trial cost recompute the projection (decision-criteria.md 停止の条件)."
  },
  "adopt": "claude-md",
  "toolLevels": {
@@ -101,7 +101,7 @@
    "source": "release"
   }
  },
- "cellsNote": "K first: within a rep each case runs K then B, so the first 4 K trials are K-g1-1, K-g2-1, K-g3-1, K-g4-1 (stop condition 3 of EVAL_PLAN.md section 10).",
+ "cellsNote": "K first: within a rep each case runs K then B, so the first 4 K trials are K-g1-1, K-g2-1, K-g3-1, K-g4-1 (decision-criteria.md 停止の条件 3).",
  "probeCells": [
   "K",
   "B"

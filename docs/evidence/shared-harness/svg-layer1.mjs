@@ -35,7 +35,8 @@ export function loadImages(dir) {
   return out;
 }
 
-export function runSvgLayer1({targets, outDir, image = 'asc-1807-tools:1', imageId, timeoutMs = 10 * 60 * 1000}) {
+// The container's time limit grows with the number of files (1 minute + 30 s per file; one file takes about 2-5 s alone).
+export function runSvgLayer1({targets, outDir, image = 'asc-1807-tools:1', imageId, timeoutMs = null}) {
   if (fs.existsSync(outDir)) throw new Error(`refused: the output directory exists: ${outDir}`);
   if (!imageId) throw new Error('refused: --image-id is required (the image must be pinned)');
   const ids = new Set();
@@ -62,7 +63,7 @@ export function runSvgLayer1({targets, outDir, image = 'asc-1807-tools:1', image
     if (got !== imageId) throw new Error(`refused: ${image} is ${got || 'missing'}, expected ${imageId}`);
     const name = `asc-svg-l1-${process.pid}-${Date.now()}`;
     const t0 = Date.now();
-    const r = spawnSync('docker', dockerArgs({image, inDir, outDir: renderDir, name}), {encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024});
+    const r = spawnSync('docker', dockerArgs({image, inDir, outDir: renderDir, name}), {encoding: 'utf8', timeout: timeoutMs ?? 60000 + 30000 * list.length, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024});
     wallMs = Date.now() - t0;
     if (r.error) { spawnSync('docker', ['rm', '-f', name], {encoding: 'utf8', timeout: 60000}); toolError = `tool: ${String(r.error).slice(0, 160)}`; }
     else if (r.status !== 0) toolError = `tool: docker exited ${r.status}: ${String(r.stderr).slice(-300)}`;
@@ -95,7 +96,7 @@ export function sheetHtml(rows) {
 .none{border:2px dashed #8c959f;padding:16px;text-align:center}</style></head><body>${rows.map((r) => `<div class="row">${r.label ? `<p>${escHtml(r.label)}</p>` : ''}<div class="items">${r.items.map(img).join('')}</div></div>`).join('')}</body></html>`;
 }
 // Renders sheets ({id, rows, width}) in the tool container -> <out>/<id>/sheet-1.png, sheet-2.png and <out>/sheets.json.
-export function renderSheets({sheets, outDir, image = 'asc-1807-tools:1', imageId, timeoutMs = 20 * 60 * 1000}) {
+export function renderSheets({sheets, outDir, image = 'asc-1807-tools:1', imageId, timeoutMs = null}) {
   if (fs.existsSync(outDir)) throw new Error(`refused: the output directory exists: ${outDir}`);
   if (!imageId) throw new Error('refused: --image-id is required (the image must be pinned)');
   const got = spawnSync('docker', ['image', 'inspect', image, '--format', '{{.Id}}'], {encoding: 'utf8'}).stdout?.trim();
@@ -109,7 +110,7 @@ export function renderSheets({sheets, outDir, image = 'asc-1807-tools:1', imageI
   });
   fs.writeFileSync(path.join(renderDir, 'targets.json'), JSON.stringify(list, null, 1));
   const name = `asc-svg-sheet-${process.pid}-${Date.now()}`;
-  const r = spawnSync('docker', dockerArgs({image, inDir, outDir: renderDir, name, sheets: true}), {encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024});
+  const r = spawnSync('docker', dockerArgs({image, inDir, outDir: renderDir, name, sheets: true}), {encoding: 'utf8', timeout: timeoutMs ?? 60000 + 30000 * list.length, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024});
   if (r.error) { spawnSync('docker', ['rm', '-f', name], {encoding: 'utf8', timeout: 60000}); throw new Error(`tool: ${String(r.error).slice(0, 160)}`); }
   if (r.status !== 0) throw new Error(`tool: docker exited ${r.status}: ${String(r.stderr).slice(-300)}`);
   return JSON.parse(fs.readFileSync(path.join(renderDir, 'sheets.json'), 'utf8'));

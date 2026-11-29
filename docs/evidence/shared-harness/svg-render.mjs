@@ -4,8 +4,9 @@
 // and recorded. For each file: the display size (the spec's displayWidth applied to the viewBox aspect; without a
 // viewBox, the width/height attributes), screenshots at device scale 1 and 2, each again in a new browser context
 // (re-rendering), one at scale 1 with every <text> hidden (the background under the text), and per element that holds
-// text directly (<text>, <tspan>, <textPath>) its box, font size in CSS px at the display size, weight, computed
-// fill/stroke/opacity, visibility and aria-hidden. SMIL animations are paused at time 0.
+// text node of a <text> (in document order) the box of its range and the font size in CSS px at the display size,
+// weight, computed fill/stroke/opacity, visibility and aria-hidden of its element. SMIL, CSS and Web Animations are held at
+// time 0 (SMIL) or cancelled (CSS, Web Animations) for the screenshots and the measurement.
 // Usage (in the container): node /opt/h/svg-render.mjs /out/targets.json /out   (or with --sheets, below)
 //   targets: [{id, file: "/in/<n>.svg", displayWidth}]  ->  /out/<id>/{1,1-again,1-notext,2,2-again}.png, /out/observations.json
 import fs from 'node:fs';
@@ -56,32 +57,44 @@ async function renderOnce(browser, url, {scale, displayWidth, hideText = false, 
       if (hide) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'style'); s.textContent = css; r.appendChild(s); }
     }, {W: size.width, H: size.height, hide: hideText, css: HIDE_TEXT});
     await page.evaluate(() => (document.fonts ? document.fonts.ready : null));
-    // SMIL animations are held at their start (time 0), so every render shows the same frame (CSS animations: the
-    // screenshot's animations: 'disabled').
-    // CSS and Web Animations are paused at time 0 too, so the text measured below is the frame of the screenshot.
-    await page.evaluate(() => { const r = document.documentElement; if (r.pauseAnimations) { r.pauseAnimations(); r.setCurrentTime(0); }
-      for (const a of document.getAnimations ? document.getAnimations() : []) { try { a.pause(); a.currentTime = 0; } catch (e) { /* keep */ } } });
+    // SMIL animations are held at their start (time 0); CSS and Web Animations are cancelled (the static style without
+    // them: a paused CSS animation still renders differently from one context to the next, a cancelled one does not), so
+    // every render and the text measured below show the same frame.
+    // (after two frames, so the CSS animations exist; then two more frames so the held frame is painted)
     await page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
-    const png = await page.screenshot({clip: {x: 0, y: 0, width: w, height: h}, animations: 'disabled'});
+    await page.evaluate(() => { const r = document.documentElement; if (r.pauseAnimations) { r.pauseAnimations(); r.setCurrentTime(0); }
+      for (const a of document.getAnimations ? document.getAnimations() : []) { try { a.cancel(); } catch (e) { /* keep */ } } });
+    await page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
+    // no animations: 'disabled' here: it would finish finite animations and restart infinite ones after the shot, while
+    // they are already held or cancelled above (plan review r3 A3)
+    const png = await page.screenshot({clip: {x: 0, y: 0, width: w, height: h}});
     let texts = null;
-    // One run per element that holds text directly (a <text>, or a <tspan>/<textPath> inside it): its own text, box, size
-    // and paint, with the whole <text>'s content and whether it is inside an aria-hidden element.
-    if (measure) texts = await page.evaluate(() => [...document.querySelectorAll('text, text tspan, text textPath')].filter((t) => !t.closest('defs, symbol, clipPath, mask, pattern, title, desc')).map((t) => {
-      const own = [...t.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join('').trim();
-      if (!own) return null;
-      // the box of the element's own text only (the union of its text nodes' ranges; the element's box if none)
-      const rects = [];
-      for (const n of t.childNodes) if (n.nodeType === 3 && n.data.trim()) { const rg = document.createRange(); rg.selectNodeContents(n); const q = rg.getBoundingClientRect(); if (q.width > 0 && q.height > 0) rects.push(q); }
-      const eb = t.getBoundingClientRect();
-      const b = rects.length ? (() => { const x = Math.min(...rects.map((q) => q.left)), y = Math.min(...rects.map((q) => q.top)); return {x, y, width: Math.max(...rects.map((q) => q.right)) - x, height: Math.max(...rects.map((q) => q.bottom)) - y}; })() : eb;
-      const cs = getComputedStyle(t), m = t.getScreenCTM();
-      const k = m ? Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) : 1;
-      let opacity = 1, shown = cs.visibility === 'visible' && cs.display !== 'none';
-      for (let e = t; e && e.nodeType === 1; e = e.parentElement) { const s = getComputedStyle(e); opacity *= Number(s.opacity); if (s.display === 'none') shown = false; }
-      const outer = t.closest('text');
-      return {content: own.slice(0, 200), textContent: (outer.textContent || '').trim().slice(0, 200), ariaHidden: (() => { const h = t.closest('[aria-hidden="true"]'); return Boolean(h) && h !== document.documentElement; })(), boxFrom: rects.length ? 'text' : 'element', bbox: {x: b.x, y: b.y, w: b.width, h: b.height}, fontPx: parseFloat(cs.fontSize) * k,
-        weight: cs.fontWeight, fill: cs.fill, stroke: cs.stroke, strokePx: parseFloat(cs.strokeWidth) * k, fillOpacity: Number(cs.fillOpacity), opacity, visible: shown && opacity > 0};
-    }).filter(Boolean));
+    // One run per text node inside a <text> (document order): its own text, the box of its range, the computed size and
+    // paint of the element that holds it (a <text>, <tspan> or <textPath>), the whole <text>'s content and whether it is
+    // inside an aria-hidden element below the root.
+    if (measure) texts = await page.evaluate(() => {
+      const out = [];
+      for (const tx of document.querySelectorAll('text')) {
+        if (tx.closest('defs, symbol, clipPath, mask, pattern, title, desc') || tx.parentElement?.closest('text')) continue;
+        const walker = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const own = n.data.trim();
+          if (!own) continue;
+          const t = n.parentElement;
+          const rg = document.createRange(); rg.selectNodeContents(n); const q = rg.getBoundingClientRect();
+          const b = q.width > 0 && q.height > 0 ? q : t.getBoundingClientRect();
+          const cs = getComputedStyle(t), m = t.getScreenCTM ? t.getScreenCTM() : null;
+          const k = m ? Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) : 1;
+          let opacity = 1, shown = cs.visibility === 'visible' && cs.display !== 'none';
+          for (let e = t; e && e.nodeType === 1; e = e.parentElement) { const st = getComputedStyle(e); opacity *= Number(st.opacity); if (st.display === 'none') shown = false; }
+          const h = t.closest('[aria-hidden="true"]');
+          out.push({content: own.slice(0, 200), textContent: (tx.textContent || '').trim().slice(0, 200), ariaHidden: Boolean(h) && h !== document.documentElement, boxFrom: b === q ? 'text' : 'element',
+            bbox: {x: b.x ?? b.left, y: b.y ?? b.top, w: b.width, h: b.height}, fontPx: parseFloat(cs.fontSize) * k,
+            weight: cs.fontWeight, fill: cs.fill, stroke: cs.stroke, strokePx: parseFloat(cs.strokeWidth) * k, fillOpacity: Number(cs.fillOpacity), opacity, visible: shown && opacity > 0});
+        }
+      }
+      return out;
+    });
     return {ok: true, png, width: w, height: h, texts, pageErrors: errors};
   } catch (e) {
     return {ok: false, error: String(e).slice(0, 200), kind: 'tool'};

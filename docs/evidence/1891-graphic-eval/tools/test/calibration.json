@@ -1,18 +1,18 @@
 {
  "schema": "asc-1891-layer1-calibration/v1",
- "createdAt": "2026-11-29T21:36:12.890Z",
+ "createdAt": "2026-11-29T22:40:51.304Z",
  "tools": {
-  "tools/eval.mjs": "4f78a9a3691ffb9c313ecd783f633c25ced7d88458873c31756db63ef4460206",
+  "tools/eval.mjs": "ea47f387d8e9900c9c87bad002443c9597c8e960c606657f8cb9219633ed5924",
   "tools/owner-artifact.mjs": "b97a6225b93fb96a67ed691d12ed0b51bc1235aced310abe43dc9fa978cfc34a",
-  "shared-harness/svg-check.mjs": "b3170853090c9ea3f3f791b90101f9aa9ca8b1e4185c2eecea52bae1d630dc8f",
-  "shared-harness/svg-render.mjs": "eb54dd4425519a0e7dd93ae238e689b052663d8b67689ab081ee18408df46bee",
-  "shared-harness/svg-layer1.mjs": "6b68d4373a4dce35952f9b62a0a2d056e0289017754abc2bc9833944536c3847",
+  "shared-harness/svg-check.mjs": "808775d9179e94976581db96fe96ec67b05c82dc53b94303d7bcafdf1755ae2e",
+  "shared-harness/svg-render.mjs": "d354d12f42e35f0971520a5e87df5e3c29929bb6a8ebb3c29645ad952de9b723",
+  "shared-harness/svg-layer1.mjs": "8119ebf7994f064a57047edaadaa22f279bca104aec4e653278f6697b4bb6320",
   "shared-harness/svg-degrade.mjs": "5d62bee1cbdf5e33a661e61b408664737320fb21b840902237c777042ece4f64",
   "image": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8"
  },
  "toolError": null,
- "samples": 51,
- "asExpected": 51,
+ "samples": 56,
+ "asExpected": 56,
  "rows": [
   {
    "name": "g1-good",
@@ -458,6 +458,68 @@
   },
   {
    "name": "g1-two-lines-two-grounds",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-tspan-emphasis",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-tspan-emphasis-small",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "textContrast",
+    "textSize"
+   ],
+   "failed": [
+    "textContrast",
+    "textSize"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-group-hidden-small",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "textContrast",
+    "textSize"
+   ],
+   "failed": [
+    "textContrast",
+    "textSize"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-group-hidden-ok",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-css-animations",
    "case": "g1",
    "want": "pass",
    "verdict": "pass",

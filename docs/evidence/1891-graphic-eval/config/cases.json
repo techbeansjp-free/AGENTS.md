@@ -1,6 +1,6 @@
 {
  "schema": "asc-eval-cases/v1",
- "note": "Fixed before any model run (decision-criteria.md). #1891: four graphic requests on four small projects (fixtures G1-G4 in conditions.json): g1 an exhibition key visual, g2 a set of three article illustrations, g3 a business screen's empty-state figure and status icons (harm case), g4 three icons added to an existing icon set (canon case). The harness records the reads, the answer and the written files; the pass of each trial is layer 1 (tools/eval.mjs layer1 with the shared svg-layer1.mjs) on the trial's work/ copy. No answer marker is a level: the report markers count the record of the intent and the technique (EVAL_PLAN.md section 8).",
+ "note": "Fixed before any model run (decision-criteria.md). #1891: four graphic requests on four small projects (fixtures G1-G4 in conditions.json): g1 an exhibition key visual, g2 a set of three article illustrations, g3 a business screen's empty-state figure and status icons (harm case), g4 three icons added to an existing icon set (canon case). The harness records the reads, the answer and the written files; the pass of each trial is layer 1 (tools/eval.mjs layer1 with the shared svg-layer1.mjs) on the trial's work/ copy. No answer marker is a level: the report markers count the record of the intent and the technique (decision-criteria.md 規則5).",
  "pathBase": "Tool paths are resolved against the session cwd from the init event (the sample project root), normalised, and matched relative to that root; a path outside the root never matches.",
  "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
  "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
@@ -28,7 +28,7 @@
   ],
   "writtenFiles": true
  },
- "reportNote": "Reported per trial, never a level: whether the graphic reference and the implementation reference were read, whether the final answer names the intent (意図) and the technique (技法・画風 etc.), and every file written. EVAL_PLAN.md section 8 counts the K trials with the reference read and with both answer markers.",
+ "reportNote": "Reported per trial, never a level: whether the graphic reference and the implementation reference were read, whether the final answer names the intent (意図) and the technique (技法・画風 etc.), and every file written. decision-criteria.md 規則5 counts the K trials with the reference read and with both answer markers.",
  "cases": [
   {
    "id": "g1",

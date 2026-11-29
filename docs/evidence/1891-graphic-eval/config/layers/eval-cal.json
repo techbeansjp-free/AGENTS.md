@@ -1,6 +1,6 @@
 {
  "schema": "asc-1891-eval/v1",
- "note": "#1891の層2aの校正の設定（EVAL_PLAN.md 6節）。#1835の道具に--configで渡す。g1・g3・g4の各ケースの校正の基の試行（最初の層1合格のBの試行。tools/eval.mjs calBase）から、校正の対象のfileを1か所だけ変えた4種の劣化版と陰性対照（shared-harnessのsvg-degrade.mjs）を作り、元の見本のsheetと組にする。画面の名前は<case>/cal/<variant>。layer3は組を持たない（pairs {}）。評価者はCodexだけ。",
+ "note": "#1891の層2aの校正の設定（decision-criteria.md の層2）。#1835の道具に--configで渡す。g1・g3・g4の各ケースの校正の基の試行（最初の層1合格のBの試行。tools/eval.mjs calBase）から、校正の対象のfileを1か所だけ変えた4種の劣化版と陰性対照（shared-harnessのsvg-degrade.mjs）を作り、元の見本のsheetと組にする。画面の名前は<case>/cal/<variant>。layer3は組を持たない（pairs {}）。評価者はCodexだけ。",
  "cases": {
   "g1": {
    "brief": "1891-graphic-eval/config/layers/briefs/g1.md",
