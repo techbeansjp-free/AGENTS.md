@@ -126,7 +126,7 @@ Dの各試行を、harnessの記録（`meta.json`の`followUp`、公開する`tr
 - 共通の仕組みを直す：使用上限の応答で`run-trial.mjs`が終了code 5で終わり、`run-all.mjs`が止まる（次の試行も置き換えも始めない）。
 - この変更は`fixation.mjs refix --plan-change`で固定の記録に加える。変更の前に始めた試行は変更の前の固定で走ったことを`judge.mjs`が照らす。
 - 見込み：18試行で約5〜6 USD（台帳は約10.0 USDから）。上限30 USD・停止の線29.5 USDの範囲内。
-- 元の計画のままの結論は「未判定（完了せず）」（計画の枠の18件が失敗し、置き換えも失敗したため）。結果にはこれも併記する。
+- 元の計画のままの結果も併記する（[config/results/original-plan.json](config/results/original-plan.json)）。
 
 ## 記録するもの
 

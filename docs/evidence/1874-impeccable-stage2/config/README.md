@@ -48,7 +48,7 @@
 | Dの往復 | 完了したDの15試行：渡った7（ui02 5／5、ui03 2／5、ui08 0／5）、0件8。欠測0 |
 
 - 共通の仕組みは、上限の応答を通常の失敗として数え、置き換えを続けた（置き換えも上限で失敗した）。上限の応答で`run-all.mjs`を止める仕組みが無い。
-- 固定した計画のままでは、失敗が多すぎて結論は「未判定（完了せず）」になる。上限の解除（2026-12-02 10:00 JST）の後に再開するには、上限で失敗した試行を環境の失敗として数えず、残りの枠を新しい試行番号で行う計画の変更（`fixation.mjs refix`と計画への記録）が要り、ownerの判断を待つ。生の記録・台帳・fixtureはscratchに残してある。
+- （2026-11-30に訂正）中断の時点のこの記述「固定した計画のままでは、失敗が多すぎて結論は『未判定（完了せず）』になる」は誤りだった。結論0は停止の線に達した場合で、元の道具で計算し直すとcompletionは`complete`だった（下の「測定の結果」、再開の第2回のレビューのMedium-2）。上限の解除（2026-12-02 10:00 JST）の後に再開するには、上限で失敗した試行を環境の失敗として数えず、残りの枠を新しい試行番号で行う計画の変更（`fixation.mjs refix`と計画への記録）が要り、ownerの判断を待つ。生の記録・台帳・fixtureはscratchに残してある。
 
 ## 測定の結果（2026-11-30、生成は完了、層3はownerの答え待ち）
 
@@ -61,9 +61,12 @@
 | 判定4（費用） | 数えた枠の1試行の平均：A 0.2646、D 0.2756 USD（比1.04、上限の範囲内） |
 | 参考：最後の画面へのdetect（採否に使わない） | 客の指摘の件数（指摘のある枠）：ui02 A 23（8枠）・D 4（3枠）、ui03 A 17（6枠）・D 2（2枠）、ui08 両方0 |
 | 層3 | ownerの盲検のページ（24組、private）：https://claude.ai/artifact/XDaG6hms82fRUpEQa4QNGi 。鍵（`owner-key.json`）はscratchにだけ置き、sha256 `10872afb…6240`を`results/owner-key-commitment.json`に先にcommitした |
-| 結論 | `decision.json`：「層3の答え待ち」（step null）。元の計画のまま（計画の変更が無い場合）の結論は「未判定（完了せず）」 |
+| 結論 | `decision.json`：「層3の答え待ち」（step null） |
+| 元の計画のまま（`4aaba527`の道具、中断の時点の記録、`results/original-plan.json`） | completion `complete`（上限で失敗した18枠も、その置き換え18件も予約済みで、停止の線に届かないため）。判定1：ui02 5/8（判定する）、ui03 2/8、ui08 0/8（各3枠が欠測）。層1（ui02）：A合格・D不合格1、逆0、非劣化。費用の比1.04。結論は同じく「層3の答え待ち」 |
 
-- 規則から決まること（事実：`../harness/decide.mjs`の`layer3`・`conclude`、`layers/eval.json`）：層3の二項検定は判定1で判定するケース（ui02の8組）だけを数えるので、決まった組は最大8で`minDecided` 12に届かない。業務の画面の害（ui03・ui08）は判定しないケースも数える。結論は「不採用（害）」か「未判定（規模）」で、「採用の候補」にはならない。
+- 判定4の平均は全ケースの数えた枠（`decide.mjs`の`cost`）。ui02だけならA 0.2828・D 0.3135 USD（比1.11）。環境の失敗の費用（D-ui02-exhibition-6の0.3008 USD）は枠に入らないので平均に入らない（台帳の合計には入る）。`judge.json`の条件ごとの`costUsd`は生成のtraceの合計で、Dの再開の費用を含まず環境の失敗を含む（判定には使わない）。
+- 規則から決まること（事実：`../harness/decide.mjs`の`layer3`・`conclude`、`layers/eval.json`）：層3の二項検定は判定1で判定するケース（ui02の8組）だけを数えるので、決まった組は最大8で`minDecided` 12に届かない。業務の画面の害（ui03・ui08）は判定しないケースも数える。結論は「不採用（害）」か「未判定（規模）」で、「採用の候補」にはならない。元の計画のままでも、決まった組は最大6（ui02）で同じ。
+- ownerへの注意：答えを出すまで`results/final-detect.json`・`decision.json`とこの表を読まない（最後の画面の指摘のルールが条件で違い、画面から条件を推し量れるため）。
 - 推測（事実ではない）：ui02とui03で、Dの最後の画面のdetectの件数がAより少ないのは、再開で指摘を直したためと考えられる（Dの再開で画面を編集した試行の数は`decision.json`のgate.perCaseの`editedPageAfterDelivery`）。これは同じ検出器で測った値で、品質の改善を示すものではない。判定は層3のownerの比較による。
 - 時期の違い（再開のレビューのL-4）：中断の前と後の試行は、どれも`claudeVersion` 2.1.323、`resolvedModel` claude-sonnet-5-5で同じ（`trials.json`）。
 
@@ -71,6 +74,8 @@
 
 - `conditions.json`の`environmentFailures`：環境の失敗36件（上限の応答で終わった35件と、記録の無いまま切れたA-ui03-dashboard-1）、代わりは試行番号13から、置き換えは17から（共通の仕組みの[README](../../shared-harness/README.md)の「#1874の再開で加えたもの」）。
 - `../harness/trials.mjs`：枠は`runs.json`の`slot`（代わりと、代わりの置き換え）を使う。
+- `../harness/trials.mjs`は固定の対象のfileでない（`fixation.mjs`の記録の`changed`に入らない）が、この再開で変えた（上）。
+- ownerの答えの後：`shasum -a 256 $S/run/owner/owner-key.json`が`results/owner-key-commitment.json`の`ownerKeySha256`と同じことを確かめてから`decide.mjs --owner … --owner-key …`を実行する（`decide.mjs`はこのfileを読まない）。
 - 手順：計画の変更をcommitし独立レビューを受けた後、`run-all.mjs abandon $S/run/runs --trial A-ui03-dashboard-1 --ledger $LEDGER --config $EV`、`fixation.mjs refix $EV/results/fixation.json --plan-change --decision <ownerの決定> --runs-root $S/run/runs --ledger $LEDGER --reason <理由> --review <レビュー> --config $EV`、commitの後に下の`run-all.mjs planned`と`replacements`を同じに実行する（使用上限の応答なら終了code 5で止まる）。
 
 ## 手順（統括が行う）
