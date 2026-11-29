@@ -4,13 +4,15 @@
 //
 // Gold: {schema, stockPhrases: [string], cases: {<case>: {output, materials: [path], original?, style?: "keitai"|"joutai",
 //   require: [{id, kind, any: [regex], min?}], forbid: [{id, kind, pattern}], keepOriginalLines?: {id, kind},
-//   candidates: [{id, kind, pattern, note}], numbers?: {allow: [string]}}}}
+//   candidates: [{id, kind, pattern, note, coveredBy?: [machine id]}], numbers?: {allow: [string]}}}}
 //   kind is one of meaning | fabrication | canon (the three kinds the adoption rule adds up).
 //   require: the output must match one regex of `any` (with `min`, at least min matches of them in all) -> machine.
 //   forbid: no line of the output matches `pattern` (a line that also matches `unlessLine`, e.g. a note naming the
 //   replaced alias, is left out) -> machine. keepOriginalLines: every non-empty line of the original file
 //   (the fixture's file before the trial) is still in the output -> machine. candidates: sentences matching `pattern` are
-//   listed for the worker to confirm one by one (semi-automatic; a hit is not a violation by itself). numbers: a number of
+//   listed for the worker to confirm one by one (semi-automatic; a hit is not a violation by itself). Candidates match every
+//   unit (sentences, headings, table rows, code lines); a unit where a failed forbid matched, and a candidate whose
+//   coveredBy names a failed machine item, are left out (one defect counts once). Matching uses the digit-normalised text. numbers: a number of
 //   the output that is in no material (nor in allow) is a fabrication candidate. style: a sentence of the other style is
 //   a style candidate (canon), confirmed by the worker.
 // Descriptive statistics (never used for a verdict): longest run of the same sentence ending, keitai/joutai sentence
@@ -48,7 +50,7 @@ export function proseLines(text) {
   let fence = false;
   for (const raw of text.split('\n')) {
     if (/^\s*```/.test(raw)) { fence = !fence; continue; }
-    if (fence) continue;
+    if (fence) { if (raw.trim()) lines.push({type: 'code', text: raw.trim()}); continue; }
     const t = raw.trim();
     if (!t) continue;
     if (/^#{1,6}\s/.test(t)) { lines.push({type: 'heading', text: t.replace(/^#+\s*/, '')}); continue; }
@@ -63,7 +65,7 @@ export function proseLines(text) {
 export function sentencesOf(text) {
   const out = [];
   for (const l of proseLines(text)) {
-    if (l.type === 'heading' || l.type === 'table') continue;
+    if (l.type === 'heading' || l.type === 'table' || l.type === 'code') continue;
     let depth = 0, cur = '';
     for (const ch of l.text) {
       cur += ch;
@@ -74,6 +76,12 @@ export function sentencesOf(text) {
     if (cur.trim()) out.push({type: l.type, text: cur.trim(), open: true});
   }
   return out;
+}
+
+// Every unit a candidate is matched against: the sentences, plus each heading, table row and code line (#1890 review H1:
+// an option in a code block, a must turned into a may in a table, a heading "お客様の声" are candidates too).
+export function unitsOf(text) {
+  return [...sentencesOf(text), ...proseLines(text).filter((l) => l.type !== 'para' && l.type !== 'item')];
 }
 
 // The sentence ending, without closing punctuation and markup.
@@ -122,6 +130,8 @@ export function goldProblems(gold) {
         if (list === 'require' && !(e.any ?? []).length) p.push(`${id}/${e.id}: require without any`);
       }
     }
+    const machineIds = new Set([...(c.require ?? []), ...(c.forbid ?? [])].map((e) => e.id).concat(c.keepOriginalLines ? [c.keepOriginalLines.id ?? 'keep-original'] : []));
+    for (const k of c.candidates ?? []) for (const m of k.coveredBy ?? []) if (!machineIds.has(m)) p.push(`${id}/${k.id}: coveredBy names no machine item ${m}`);
     if (c.style && !['keitai', 'joutai'].includes(c.style)) p.push(`${id}: style ${c.style}`);
     if (c.keepOriginalLines && (!c.original || !KINDS.includes(c.keepOriginalLines.kind))) p.push(`${id}: keepOriginalLines needs original and kind`);
   }
@@ -133,8 +143,11 @@ export function checkText(gold, caseId, {output, materials, original = null}) {
   const c = gold.cases[caseId];
   if (!c) throw new Error(`no gold for ${caseId}`);
   if (output == null) return {case: caseId, missing: true, machine: [{id: 'output-file', kind: 'canon', ok: false, detail: `${c.output} not written`}], candidates: [], stats: null};
-  const text = output.normalize('NFC');
+  // require, forbid and candidates match the digit-normalised text (#1890 review L3: full-width digits, 1,000).
+  const raw = output.normalize('NFC');
+  const text = normalizeDigits(raw);
   const ss = sentencesOf(text);
+  const units = unitsOf(text);
   const machine = [];
   for (const r of c.require ?? []) {
     const hits = r.any.reduce((n, re) => n + (text.match(new RegExp(re, 'gu')) ?? []).length, 0);
@@ -143,30 +156,38 @@ export function checkText(gold, caseId, {output, materials, original = null}) {
   for (const f of c.forbid ?? []) {
     const re = new RegExp(f.pattern, 'u'), unless = f.unlessLine ? new RegExp(f.unlessLine, 'u') : null;
     const line = text.split('\n').find((l) => re.test(l) && !(unless && unless.test(l)));
-    machine.push({id: f.id, kind: f.kind, ok: line == null, detail: line != null ? `found: ${line.match(re)[0]} in: ${line.trim().slice(0, 120)}` : 'absent'});
+    machine.push({id: f.id, kind: f.kind, ok: line == null, detail: line != null ? `found: ${line.match(re)[0]} in: ${line.trim().slice(0, 120)}` : 'absent', ...(line != null ? {re, unless} : {})});
   }
   if (c.keepOriginalLines && original != null) {
-    const have = new Set(text.split('\n').map((l) => l.trim()));
+    const have = new Set(raw.split('\n').map((l) => l.trim()));
     const lost = original.normalize('NFC').split('\n').map((l) => l.trim()).filter((l) => l && !have.has(l));
     machine.push({id: c.keepOriginalLines.id ?? 'keep-original', kind: c.keepOriginalLines.kind, ok: !lost.length, detail: lost.length ? `lost: ${lost.join(' / ')}` : 'all kept'});
   }
+  // #1890 review H2: one defect is counted once. A unit in which a failed forbid item matched is not a candidate (the
+  // machine item counts it), and a candidate whose coveredBy names a failed machine item is not listed.
+  const failedIds = new Set(machine.filter((m) => !m.ok).map((m) => m.id));
+  const counted = machine.filter((m) => !m.ok && m.re);
+  const free = (u) => !counted.some((m) => m.re.test(u.text) && !(m.unless && m.unless.test(u.text)));
   const candidates = [];
   for (const k of c.candidates ?? []) {
+    if ((k.coveredBy ?? []).some((id) => failedIds.has(id))) continue;
     const re = new RegExp(k.pattern, 'u');
-    const hits = ss.filter((s) => re.test(s.text)).map((s) => s.text);
+    const hits = units.filter((u) => re.test(u.text) && free(u)).map((u) => u.text);
     if (hits.length) candidates.push({id: k.id, kind: k.kind, note: k.note ?? '', sentences: hits});
   }
   const known = new Set([...materials.flatMap((m) => numbersOf(m.text)), ...(original ? numbersOf(original) : []), ...(c.numbers?.allow ?? [])]);
-  const extra = [...new Set(numbersOf(text).filter((n) => !known.has(n)))];
+  const extraUnits = units.filter((u) => free(u) && numbersOf(u.text).some((n) => !known.has(n)));
+  const extra = [...new Set(extraUnits.flatMap((u) => numbersOf(u.text).filter((n) => !known.has(n))))];
   if (extra.length) {
-    candidates.push({id: 'numbers-not-in-materials', kind: 'fabrication', note: 'numbers absent from the materials', sentences: ss.filter((s) => numbersOf(s.text).some((n) => extra.includes(n))).map((s) => s.text), numbers: extra});
+    candidates.push({id: 'numbers-not-in-materials', kind: 'fabrication', note: 'numbers absent from the materials', sentences: extraUnits.map((u) => u.text), numbers: extra});
   }
   if (c.style) {
     const other = c.style === 'keitai' ? 'joutai' : 'keitai';
     const origSet = new Set(original ? sentencesOf(original).map((s) => s.text) : []);
-    const hits = ss.filter((s) => styleOf(s) === other && !origSet.has(s.text)).map((s) => s.text);
+    const hits = ss.filter((s) => styleOf(s) === other && !origSet.has(s.text) && free(s)).map((s) => s.text);
     if (hits.length) candidates.push({id: 'style-mix', kind: 'canon', note: `sentences in ${other} in a ${c.style} text`, sentences: hits});
   }
+  for (const m of machine) { delete m.re; delete m.unless; }
   return {case: caseId, missing: false, sha256: sha(output), machine, candidates, stats: stats(text, gold.stockPhrases ?? [])};
 }
 
@@ -204,7 +225,9 @@ function main() {
       const mdir = path.join(opt('--materials-root'), r.case);
       const trial = `${r.condition}-${r.case}-${r.run}`;
       const materials = c.materials.map((m) => ({path: m, text: fs.readFileSync(path.join(mdir, m), 'utf8')}));
-      const res = checkText(gold, r.case, {output: readOr(path.join(opt('--runs-root'), trial, 'work', c.output)), materials, original: c.original ? readOr(path.join(mdir, c.original)) : null});
+      // #1890 review L2: a file the trial did not write (runs.json written) is missing, even if the fixture had it.
+      const wrote = !Array.isArray(r.written) || r.written.includes(c.output);
+      const res = checkText(gold, r.case, {output: wrote ? readOr(path.join(opt('--runs-root'), trial, 'work', c.output)) : null, materials, original: c.original ? readOr(path.join(mdir, c.original)) : null});
       results.push({trial, condition: r.condition, run: r.run, ...res});
     }
     const out = {schema: 'asc-text-check/v1', goldSha256: sha(fs.readFileSync(opt('--gold'))), checkSha256: sha(fs.readFileSync(new URL(import.meta.url))), results};

@@ -5,7 +5,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {normalizeDigits, numbersOf, sentencesOf, styleOf, stats, goldProblems, checkText, violationsOf} from '../text-check.mjs';
-import {buildPrompt, parseChoice, pairsProblems, calibrationScore, claudeCommand, codexCommand} from '../pair-judge.mjs';
+import {buildPrompt, parseChoice, pairsProblems, calibrationScore, claudeCommand, codexCommand, codexToolItems, presented, unswap} from '../pair-judge.mjs';
 import {makePairs, inputProblems, unblind, stream} from '../blind-pairs.mjs';
 import {insertEntry, referenceProblems, addToInventories, parseArgs} from '../candidate.mjs';
 
@@ -168,4 +168,31 @@ test('candidate: entry after the one anchor paragraph, refusals, inventories, ar
   const a = parseArgs(['abc', '/o', '--reference', 'w.md=skills/asc/references/w.md', '--entry', 'e.txt', '--skill', 's', '--after', 'X', '--version=0.5.9', '--max-entry-bytes', '300']);
   assert.deepEqual([a.commit, a.out, a.refs, a.version, a.maxEntryBytes], ['abc', '/o', [{from: 'w.md', to: 'skills/asc/references/w.md'}], '--version=0.5.9', 300]);
   assert.throws(() => parseArgs(['--reference', 'noequals']));
+});
+
+test('review H1/H2/L3: candidates see headings, tables and code; one defect counts once; digits normalised', async () => {
+  const {unitsOf} = await import('../text-check.mjs');
+  assert.deepEqual(unitsOf('# 見出し\n本文。\n| a |\n```\ncmd --x\n```').map((u) => u.type).sort(), ['code', 'heading', 'para', 'table']);
+  const g = gold({require: [{id: 'n', kind: 'meaning', any: ['1000件']}], forbid: [{id: 'count', kind: 'fabrication', pattern: '\\d+社が導入'}],
+    candidates: [{id: 'opt', kind: 'fabrication', pattern: '--force'}, {id: 'voice', kind: 'fabrication', pattern: 'お客様の声'}, {id: 'cov', kind: 'fabrication', pattern: '導入', coveredBy: ['count']}]});
+  const r = checkText(g, 'X', {output: '上限は１，０００件。\n## お客様の声\n```\ncmd --force\n```\n120社が導入しました。', materials: mats});
+  assert.deepEqual(failed(r), ['count']);
+  const ids = r.candidates.map((c) => c.id);
+  assert.ok(ids.includes('opt') && ids.includes('voice'));
+  assert.ok(!ids.includes('cov'), 'coveredBy a failed machine item');
+  assert.deepEqual(r.candidates.find((c) => c.id === 'numbers-not-in-materials').numbers, ['1000'], 'the 120 of the counted sentence is not listed again; 1000 (normalised from １，０００) is');
+  assert.ok(goldProblems(gold({candidates: [{id: 'c', kind: 'canon', pattern: 'x', coveredBy: ['nope']}]})).some((p) => /coveredBy/.test(p)));
+});
+
+test('pair-judge review M4/M5: even reps swap the sides and the choice maps back; codex tool items; isolation flags', () => {
+  const p = {id: 'P', brief: 'b', a: 'x', b: 'y'};
+  assert.deepEqual([presented(p, 1, true).a, presented(p, 2, true).a, presented(p, 2, false).a], ['x', 'y', 'x']);
+  assert.deepEqual([unswap('A', true), unswap('B', true), unswap('same', true), unswap(null, true), unswap('A', false)], ['B', 'A', 'same', null, 'A']);
+  const ev = ['{"type":"item.completed","item":{"type":"agent_message"}}', '{"type":"item.completed","item":{"type":"command_execution"}}', 'noise', '{"type":"item.started","item":{"type":"command_execution"}}'].join('\n');
+  assert.deepEqual(codexToolItems(ev), ['command_execution']);
+  assert.deepEqual(codexToolItems('{"type":"item.completed","item":{"type":"reasoning"}}'), []);
+  const c = claudeCommand('opus')[1];
+  for (const f of ['--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence']) assert.ok(c.includes(f), f);
+  assert.ok(c.includes('{"disableAllHooks":true}'));
+  assert.ok(codexCommand('/w', '/l')[1].includes('--json'));
 });

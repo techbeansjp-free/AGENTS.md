@@ -6,13 +6,14 @@
 
 - 生成：この規則・[cases.json](cases.json)・[conditions.json](conditions.json)・[release.json](release.json)・[run-order.json](run-order.json)・土台の#1876の設定（`extends`）・共通の仕組みの固定のmodule（`fixation.mjs`がsha256で照合する）。
 - 層1・層2の設定（`conditions.json`の`fixedExtra`で固定に加えた）：[layers/gold.json](layers/gold.json)・[layers/calibration-pairs.json](layers/calibration-pairs.json)・[layers/calibration-key.json](layers/calibration-key.json)。
-- 道具（下の「道具の固定」の表のsha256。各段階の前に照合し、違えばその段階を行わない）：共通の仕組みの`text-check.mjs`・`pair-judge.mjs`・`blind-pairs.mjs`・`candidate.mjs`、このIssueの`../decide/decide.mjs`・`../layer2/build-calibration.mjs`。
+- 道具（下の「道具の固定」の表のsha256。各段階の前に照合し、違えばその段階を行わない）：共通の仕組みの`text-check.mjs`・`pair-judge.mjs`・`blind-pairs.mjs`・`candidate.mjs`、このIssueの`../decide/decide.mjs`・`../layer2/build-calibration.mjs`・`../layer1/blind-confirm.mjs`・`../layer3/owner-page.mjs`。
+- 層1の材料の写し`../cases/`：`conditions.json`のfixtureと同じ中身であることを`../layer1/calibrate.test.mjs`が確かめる（固定の`conditions.json`を介して固定される）。
 
 ## 決まっていること
 
 | 項目 | 内容 |
 | --- | --- |
-| 条件 | B：GitHub Release v0.5.162（source `a24af261`）。K：同じsourceに`writing.md`（2,981 byte）と入口の1文（199 byte、上限300 byte。`skills/asc/SKILL.md`は34,566→34,765 byte）を足し、`shared-harness/candidate.mjs`でpackしたもの（[release.json](release.json)）。違いはこの2つと配布の目録・識別だけ（`../candidate/diff-rq.txt`、dry runでも確かめる） |
+| 条件 | B：GitHub Release v0.5.162（source `a24af261`）。K：同じsourceに`writing.md`（3,020 byte）と入口の1文（238 byte、上限300 byte。`skills/asc/SKILL.md`は34,566→34,804 byte）を足し、`shared-harness/candidate.mjs`でpackしたもの（[release.json](release.json)）。違いはこの2つと配布の目録・識別だけ（`../candidate/diff-rq.txt`、dry runでも確かめる） |
 | 導入と環境 | #1876の設定を`extends`で継ぐ：`project-assets --register-claude-skill --apply`、読む契機`claude-md`、水準W（Read・Write・Edit・Glob・Grep・Skill、`acceptEdits`、Bash・network無し）、同じ隔離の設定。生成のモデルは`opus` |
 | ケース | W1〜W7（[../cases/](../cases/)、すべて合成）。依頼文は`cases.json`の`prompt`で、条件Kの知識の存在を示さない |
 | 試行 | 2条件×7ケース×3回＝42試行。probeは条件ごとに1回（fixture FW1） |
@@ -22,21 +23,25 @@
 ## 層1（客観検査、`text-check.mjs`と[layers/gold.json](layers/gold.json)）
 
 - 各試行の書いたfile（`cases.json`の`output`）を、goldの項目で照合する。機械の項目（`require`・`forbid`・`keepOriginalLines`）は、当たらなければ（`forbid`は当たれば）違反。fileが無ければ違反`output-file`。
-- 半自動の項目（`candidates`、材料に無い数値、文体の指定（W1・W3は敬体、W7は常体＝見本）と違う文）は、道具が該当の文を挙げ、作業者が1件ずつ確かめる。**確かめる前に条件と試行の名前を伏せる**：候補の一覧をケースごとに乱数のidで並べた表にし、条件を見ずに「違反／違反でない」を記録してから（`results/layer1-confirm-blind.json`、commit）対応表で戻す（`results/layer1-confirm.json`）。違反とするのは、候補の文が`note`の点を実際に崩した場合（材料に無い事実・数値・確約・談話、意味・条件・確実性の変化、引用・UIラベル・箇条書きの体言止め以外の文体の混在）だけ。
-- 違反の件数：試行ごとに、違反した項目の数（同じ項目の複数の文は1件）。種類（meaning・fabrication・canon）を合わせて数え、条件・ケース・種類ごとにも報告する。
+- 照合は数字を正規化した文（全角の数字、`1,000`の区切り）に当てる。試行が`output`のfileを書かなかった場合（`runs.json`の`written`に無い）は、fixtureにfileがあっても違反`output-file`とする（W7）。
+- 半自動の項目（`candidates`、材料に無い数値、文体の指定（W1・W3は敬体、W7は常体＝見本）と違う文）は、道具が該当の単位（文・見出し・表の行・code blockの行）を挙げ、作業者が1件ずつ確かめる。文体の候補は、句点等で終わる文が指定と違う文体のものと、句点の無い断片が敬体で終わるもの（常体の指定の場合）だけを挙げる（体言止め・UIラベル・署名は挙げない）。
+- **同じ欠陥は1件**（第1回レビューH2）：失敗した機械の`forbid`が当たった単位は、候補に挙げない。`coveredBy`の機械の項目が失敗した候補は挙げない。確かめるときも、同じ試行の、すでに数えた項目（機械の項目か、先に違反とした候補）と同じ欠陥の候補は「違反でない」とする。
+- **確かめる前に条件と試行の名前を伏せる**（`../layer1/blind-confirm.mjs`、seed `1890-layer1-blind`）：試行をsha256の乱数のid（T＋8桁）にし、ケースごとに並べた表だけを見て、候補ごとに「違反／違反でない」を`results/layer1-confirm-blind.json`に書いてcommitし、その後に対応表で戻す（`results/layer1-confirm.json`）。違反とするのは、候補の単位が`note`の点を実際に崩した場合（材料に無い事実・数値・確約・談話・機能、意味・条件・確実性・主体の変化、指定と違う文体）だけ。
+- 主体（axes.mdの「主体・責任」、人が確かめる項目）は、W1・W5・W6・W7の候補（`who-contacts`・`quote-speaker`・`who-acts`・`who-notifies`）として確かめる（第1回レビューM8）。
+- 違反の件数：試行ごとに、違反した項目の数（同じ項目の複数の単位は1件、上の「同じ欠陥は1件」）。種類（meaning・fabrication・canon）を合わせて数え、条件・ケース・種類ごとにも報告する。
 - 記述統計（採否に使わない）：文末の連続の最長、敬体・常体の文の数、読点の数／文、文長、定型句の一致、書出しの型（`stats`）。
-- 校正：作業者の良い見本7件と、1か所を変えた劣化25件（[../layer1/calibration.json](../layer1/calibration.json)）が期待どおりになることを、固定の前に確かめた（`../layer1/calibrate.test.mjs`、41件合格）。校正は道具が見本どおりに判定することだけを示す。
+- 校正：作業者の良い見本7件と、1か所を変えた見本33件（[../layer1/calibration.json](../layer1/calibration.json)。劣化と、違反にしてはならない言い換え）が期待どおりになることを、固定の前に確かめた（`../layer1/calibrate.test.mjs`）。校正は道具が見本どおりに判定することだけを示す。
 
 ## 層2（校正した評価者。害の警報だけ、`pair-judge.mjs`）
 
-- 評価者：Claude（`claude -p --model opus --tools ""`、空のHOME、試行ごとの新しいsession）とCodex（`codex exec --ephemeral --ignore-user-config --ignore-rules -s read-only`、空のdirectory）。Fableは使わない（`pair-judge.mjs`はopus・sonnet・haikuだけを受け付ける）。問いは`layers/calibration-pairs.json`の`question`と同じ。
-- 校正：作業者の基準の文（W1・W2・W6）と、その1か所を強く変えた劣化（定型句・文末の単調化・用語の揺れ・敬語の誤り・前の段落の言い直し）15組と陰性対照（整形だけ）3組の18組（`../layer2/degradations.json`、`build-calibration.mjs`。劣化版はすべて層1の機械の項目に合格する）を、各評価者で2回。**最低の基準**：劣化の30回で元の文を選んだ率が2/3以上、かつ18組のうち2回の回答が同じ組の率（再現性）が0.5以上。陰性対照で片側を選んだ回数は報告だけ。
-- 基準を満たした評価者だけを「使える」とし、使える評価者がいれば、B・Kの21組（層3と同じ盲検の組、`blind-pairs.mjs`）に各2回当てる。**警報**：使えるすべての評価者が、2回とも同じ側を選んだ組。**確かめられた害**：警報がBを選び、ownerも層3でその組のBを選んだ組。使える評価者が無ければ層2を使わない（規則2の層2の枝は無い）。
-- 校正は計画の固定の前に実行した（材料はcommit `89c98f80`で固定してから実行）。結果は`results/layer2-calibration.json`。
+- 評価者：Claude（`claude -p --model opus --tools ""`、`--strict-mcp-config`・`--disable-slash-commands`・hook無効、空のHOME、環境変数はPATH・HOME・認証だけ、呼出しごとの新しいsession）とCodex（`codex exec --json --ephemeral --ignore-user-config --ignore-rules -s read-only`、空のdirectory、環境変数はPATH・HOMEだけ。eventにcommand等のtoolの項目があった呼出しは無効）。呼出しのdirectoryは、祖先に指示file・`.git`が無くrepositoryと実HOMEの外であることを確かめる（`guard.mjs`）。Claudeの実行は`--cap-usd`を必須にする。Fableは使わない（`pair-judge.mjs`はopus・sonnet・haikuだけを受け付ける）。問いは`layers/calibration-pairs.json`の`question`と同じ。
+- 校正：作業者の基準の文（W1・W2・W6）と、その1か所を強く変えた劣化（定型句・文末の単調化・用語の揺れ・敬語の誤り・前の段落の言い直し）15組と陰性対照（整形だけ）3組の18組（`../layer2/degradations.json`、`build-calibration.mjs`。劣化版はすべて層1の機械の項目に合格する）を、各評価者で2回。2回目は左右を入れ替えて示す（`--swap-even-reps`、第1回レビューM4：位置の偏りが2回とも同じ側に出ないように）。**最低の基準**：劣化の30回で元の文を選んだ率が2/3以上、かつ18組のうち2回の回答が同じ組の率（再現性）が0.5以上。陰性対照で片側を選んだ回数は報告だけ。
+- 基準を満たした評価者だけを「使える」とし、使える評価者がいれば、B・Kの21組（層3と同じ盲検の組、`blind-pairs.mjs`）に各2回当てる。2回目は左右を入れ替える。**警報**：使えるすべての評価者が、2回とも同じ条件の側を選んだ組。**確かめられた害**：警報がBを選び、ownerも層3でその組のBを選んだ組。使える評価者が無ければ層2を使わない（規則2の層2の枝は無い）。
+- 校正は計画の固定の前に実行した（材料はcommit `89c98f80`で固定してから実行）。第1回レビューの後に、左右を入れ替える形で全18組×2回をやり直し、その結果を使う（`results/layer2-calibration.json`。最初の校正は同じfileの`superseded`に残す）。
 
 ## 層3（ownerの盲検比較）
 
-- 各ケースで、同じ試行番号のK・Bの出力を組にした3組、計21組。`blind-pairs.mjs`で乱数のIDと左右・順序を決め、条件名を見せない。対応表（`owner-key.json`）のsha256を、ownerが判断する前（ページを公開する前）にcommitし、対応表そのものはownerの回答を記録した後に公開する。
+- 各ケースで、同じ試行番号のK・Bの出力を組にした3組、計21組。置き換えた試行は、置き換えた元の番号の組に入る（`runs.json`の`replaces`、`decide.mjs`も同じ）。`blind-pairs.mjs`で、seed `1890-layer3-owner`（生成の前に固定）により乱数のIDと左右・順序を決め、条件名を見せない。対応表（`owner-key.json`）のsha256を、ownerが判断する前（ページを公開する前）にcommitし、対応表そのものはownerの回答を記録した後に公開する。
 - 各組で「A・B・同等・判断しない」から選ぶ。依頼文と材料を並べて示す。層2の結果は見せない。
 - 回答はartifactの保存先とJSONで受け取り、`results/owner-answers.json`に記録する。
 
@@ -63,6 +68,8 @@
 
 ## 計画から変えた点
 
+- 入口の文：plan.mdの案（197 byte）は対象を「顧客向けの文章、UI文言、LP、広報、README等」としていた。規則3はケースごとの読込みを求めるのに、W6（仕様の推敲）・W7（社内の連絡）が案の対象に入らず、0/3で未判定になりやすい（第1回レビューL9）。害のケースW6でKの知識が読まれなければ害を確かめられないので、対象に「社内の連絡、仕様書の推敲」を足した（236 byte＋改行2、上限300 byte以内）。referenceの冒頭の対象も同じに直した。
+- 費用の見積りの試行：計画は本実行の前にW1で各条件1回の見積りの試行を行う。別の試行を足すと共通の仕組みの順序の外になるので行わず、probe 2回と最初の4試行（K・BのW7・W6）の実費から全体（42試行＋層2＋レビュー）を見積もり、32 USDを超える見込みなら計画の削る順①〜③を当てる（第1回レビューM6）。見積りに使った4試行は比較にも使う（計画の見積りの試行は比較に使わない）。
 - 試行の順序：計画は「巡内を固定seedで並べ替える」。共通の仕組みは全巡で1つの`caseOrder`を使うので、1回だけ引いた順（`random.Random(1890)`、W7・W6・W1・W3・W2・W5・W4）を全巡に使う。
 - 規則0の埋め方の上限（500万）を加えた。
 - 層1の半自動の確認を、条件を伏せて行う手順を加えた（計画は「作業者が1件ずつ確かめる」だけ）。

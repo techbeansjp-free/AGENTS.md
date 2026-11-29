@@ -1,0 +1,47 @@
+// #1890 layer 3: tests of pair-input.mjs and owner-page.mjs. No model call.
+// Usage: node --test docs/evidence/1890-writing-eval/layer3/layer3.test.mjs
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {pairInput, MISSING} from './pair-input.mjs';
+import {makePairs} from '../../shared-harness/blind-pairs.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const CASES = ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'];
+const OUT = {W1: 'out/notice.md', W2: 'out/lp.md', W3: 'ui/strings.md', W4: 'README.md', W5: 'out/press-release.md', W6: 'spec/requirements.md', W7: 'notices/2026-11.md'};
+const runs = () => CASES.flatMap((c) => [1, 2, 3].flatMap((r) => ['K', 'B'].map((cond) => ({condition: cond, case: c, run: r, counted: true, written: [OUT[c]]}))));
+
+test('pair input: one item per case and rep, replacements stand for their rep, unwritten files are marked', () => {
+  const rs = runs();
+  const i = rs.findIndex((r) => r.condition === 'B' && r.case === 'W2' && r.run === 3);
+  rs[i] = {...rs[i], counted: false};
+  rs.push({condition: 'B', case: 'W2', run: 4, counted: true, replaces: 3, written: []});
+  const input = pairInput(rs, (trial) => `text of ${trial}`);
+  assert.equal(input.items.length, 21);
+  const w2 = input.items.find((x) => x.case === 'W2' && x.rep === 3);
+  assert.equal(w2.texts.B, MISSING);
+  assert.equal(w2.texts.K, 'text of K-W2-3');
+  assert.match(input.items[0].materials, /### materials\/incident\.md/);
+  assert.throws(() => pairInput(runs().filter((r) => !(r.case === 'W1' && r.run === 1 && r.condition === 'K')), () => 'x'), /0 counted/);
+});
+
+test('owner page: every pair, no condition name, the four choices', () => {
+  const input = pairInput(runs(), (trial) => `text of ${trial.replace(/^[KB]-/, '')}<x-t>`);
+  input.items.forEach((x, n) => { x.texts.K += ` k${n}`; x.texts.B += ` b${n}`; });
+  const {pairs} = makePairs(input, 'test-seed');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-1890-l3-'));
+  try {
+    fs.writeFileSync(path.join(d, 'pairs.json'), JSON.stringify(pairs));
+    const r = spawnSync(process.execPath, [path.join(here, 'owner-page.mjs'), path.join(d, 'pairs.json'), path.join(d, 'p.html')], {encoding: 'utf8'});
+    assert.equal(r.status, 0, r.stderr);
+    const html = fs.readFileSync(path.join(d, 'p.html'), 'utf8');
+    for (const p of pairs.pairs) assert.ok(html.includes(`name="${p.id}"`), p.id);
+    assert.doesNotMatch(html, /<x-t>/, "texts are escaped"); assert.match(html, /&lt;x-t&gt;/);
+    assert.doesNotMatch(html, /text of K-|text of B-|条件K|条件B/);
+    for (const v of ['"A"', '"B"', '"same"', '"skip"']) assert.ok(html.includes(`value=${v}`), v);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});

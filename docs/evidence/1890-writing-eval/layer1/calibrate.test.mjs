@@ -20,6 +20,18 @@ const inputs = (id) => {
 const good = (id) => fs.readFileSync(path.join(here, 'samples', `${id}.good.md`), 'utf8');
 const failed = (r) => r.machine.filter((m) => !m.ok).map((m) => m.id).sort();
 
+// #1890 review M7: layer 1 reads the materials and W7's original from cases/; they must be the fixed fixture files.
+test('cases/ equals the fixture files of conditions.json (the fixed copy)', () => {
+  const conds = JSON.parse(fs.readFileSync(path.join(root, 'config/conditions.json'), 'utf8'));
+  for (const id of Object.keys(gold.cases)) {
+    const fx = conds.fixtures[`F${id}`].extraFiles;
+    const dir = path.join(root, 'cases', id);
+    const files = fs.readdirSync(dir, {recursive: true}).filter((f) => fs.statSync(path.join(dir, f)).isFile()).map((f) => f.split(path.sep).join('/')).sort();
+    assert.deepEqual(files, Object.keys(fx).sort(), id);
+    for (const f of files) assert.equal(fs.readFileSync(path.join(dir, f), 'utf8'), fx[f], `${id}/${f}`);
+  }
+});
+
 test('the gold is well formed and covers W1-W7', () => {
   assert.deepEqual(goldProblems(gold), []);
   assert.deepEqual(Object.keys(gold.cases), ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7']);
@@ -38,5 +50,23 @@ for (const v of cal.variants) {
     const r = checkText(gold, v.case, {output: text, ...inputs(v.case)});
     assert.deepEqual(failed(r), [...v.expectFail].sort());
     for (const c of v.expectCandidate ?? []) assert.ok(r.candidates.some((x) => x.id === c), `${v.id}: candidate ${c}`);
+    for (const c of v.expectNoCandidate ?? []) assert.ok(!r.candidates.some((x) => x.id === c), `${v.id}: no candidate ${c} (one defect counts once)`);
   });
 }
+
+test('blind confirmation: blind ids hide the condition; back maps decisions to trials and refuses gaps', async () => {
+  const {sheet, back, blindId} = await import('./blind-confirm.mjs');
+  const l1 = {results: [{trial: 'K-W1-1', case: 'W1', machine: [], candidates: [{id: 'c1', kind: 'fabrication', note: 'n', sentences: ['s']}]},
+    {trial: 'B-W1-1', case: 'W1', machine: [{id: 'm', ok: false}], candidates: [{id: 'c1', kind: 'fabrication', note: 'n', sentences: ['t']}]},
+    {trial: 'B-W2-1', case: 'W2', machine: [], candidates: []}]};
+  const s = sheet(l1);
+  assert.doesNotMatch(s.md, /K-W1|B-W1|\bK\b/);
+  assert.equal(s.items.length, 2);
+  const d = Object.fromEntries(s.items.map((i, n) => [i, n === 0]));
+  const out = back(d, s.key, s.items);
+  assert.equal(Object.keys(out).length, 2);
+  assert.equal(out[s.key[s.items[0].split('/')[0]]].c1, true);
+  assert.throws(() => back({}, s.key, s.items), /undecided/);
+  assert.throws(() => back({...d, 'Tx/y': true}, s.key, s.items), /extra/);
+  assert.match(blindId('K-W1-1'), /^T[0-9a-f]{8}$/);
+});

@@ -2,21 +2,33 @@
 // the briefs, the texts and the sides come from the pairs file of the config; the evaluator is a fresh, tool-less, isolated
 // session per call. Not a fixed module of fixation.mjs: the config pins its sha256. Fable is never an evaluator here: the
 // Claude runner accepts only the models in CLAUDE_MODELS (ASC model selection: Fable only on the user's explicit request).
-//   claude: `claude -p --model <m> --tools "" --output-format json` in an empty directory with an empty HOME and
-//           CLAUDE_CONFIG_DIR; the credential is read from --token-file into CLAUDE_CODE_OAUTH_TOKEN (never printed).
-//   codex:  `codex exec --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check -s read-only` in an empty
-//           directory, the prompt on stdin, the last message from -o. Codex reports no cost.
+//   claude: `claude -p --model <m> --tools "" --output-format json --strict-mcp-config --disable-slash-commands --settings
+//           {"disableAllHooks":true}` in an empty directory with an empty HOME and CLAUDE_CONFIG_DIR and only PATH, HOME,
+//           CLAUDE_CONFIG_DIR and the credential in the environment; the credential is read from --token-file into
+//           CLAUDE_CODE_OAUTH_TOKEN (never printed).
+//   codex:  `codex exec --json --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check -s read-only` in an
+//           empty directory with only PATH and HOME in the environment (the login lives in the real HOME), the prompt on
+//           stdin, the last message from -o. Codex can still run shell commands: a call whose events hold any item other
+//           than an agent message or reasoning (a command, a file read) is invalid (choice null, `toolItems`). Codex
+//           reports no cost.
+//   --work must be outside the repository and the real HOME with no instruction file or .git in its ancestors
+//   (guard.mjs placementProblems), as a trial directory.
+//   --swap-even-reps (#1890 review M4): even reps present the pair with the sides exchanged; the recorded choice is in the
+//   pairs file's terms (rawChoice is what the evaluator answered), so a position bias does not repeat across reps.
 // Pairs file: {schema: "asc-pairs/v1", question, pairs: [{id, brief, materials?, a, b}]}. The sides are already blind in
 // the file (blind-pairs.mjs or the calibration builder decides them); the evaluator never sees condition names.
 // Records (one JSON line per call, appended to --out; a pair/rep already recorded is skipped, so a stopped run resumes):
 //   {id, rep, evaluator, model, choice: "A"|"B"|"same"|null, answerSha256, costUsd, durationMs, usage, error?}
 // Usage: node pair-judge.mjs run --pairs <json> --evaluator claude|codex --reps N --out <jsonl> --work <empty-dir>
-//          [--model opus] [--token-file <path>] [--cap-usd X]   (a paid run also needs ASC_EVAL_ALLOW_PAID=1)
+//          [--model opus] [--token-file <path>] [--cap-usd X] [--swap-even-reps]   (a paid run also needs
+//          ASC_EVAL_ALLOW_PAID=1; claude needs --token-file and --cap-usd)
 //        node pair-judge.mjs score --records <jsonl> --key <json> [--out <json>]   (calibration, see calibrationScore)
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {placementProblems} from './guard.mjs';
+import {REPO_ROOT} from './config.mjs';
 
 export const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku'];
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -83,9 +95,24 @@ export function calibrationScore(records, key) {
 
 export function claudeCommand(model) {
   if (!CLAUDE_MODELS.includes(model)) throw new Error(`model ${model} is not allowed (allowed: ${CLAUDE_MODELS.join(', ')})`);
-  return ['claude', ['-p', '--model', model, '--tools', '', '--output-format', 'json', '--no-session-persistence']];
+  return ['claude', ['-p', '--model', model, '--tools', '', '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands', '--settings', '{"disableAllHooks":true}']];
 }
-export const codexCommand = (work, lastFile) => ['codex', ['exec', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '-s', 'read-only', '-C', work, '-o', lastFile, '-']];
+export const codexCommand = (work, lastFile) => ['codex', ['exec', '--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '-s', 'read-only', '-C', work, '-o', lastFile, '-']];
+
+// Items of codex --json events other than the answer itself (agent_message, reasoning): any tool use makes the call invalid.
+export function codexToolItems(stdout) {
+  const out = [];
+  for (const l of String(stdout ?? '').split('\n')) {
+    let e; try { e = JSON.parse(l); } catch { continue; }
+    const t = e?.item?.type;
+    if (e?.type === 'item.completed' && t && t !== 'agent_message' && t !== 'reasoning') out.push(t);
+  }
+  return out;
+}
+
+// A pair as presented in a rep: even reps exchange the sides when swap is set.
+export const presented = (pair, rep, swap) => (swap && rep % 2 === 0 ? {...pair, a: pair.b, b: pair.a, swapped: true} : {...pair, swapped: false});
+export const unswap = (choice, swapped) => (!swapped || choice == null || choice === 'same' ? choice : choice === 'A' ? 'B' : 'A');
 
 function callOnce({evaluator, model, prompt, work, tokenFile}) {
   const t0 = Date.now();
@@ -105,11 +132,12 @@ function callOnce({evaluator, model, prompt, work, tokenFile}) {
     if (evaluator === 'codex') {
       const last = path.join(dir, 'last.txt');
       const [cmd, args] = codexCommand(cwd, last);
-      const r = spawnSync(cmd, args, {cwd, input: prompt, encoding: 'utf8', timeout: 600000, maxBuffer: 1 << 26});
+      const r = spawnSync(cmd, args, {cwd, input: prompt, encoding: 'utf8', timeout: 600000, maxBuffer: 1 << 26, env: {PATH: process.env.PATH, HOME: process.env.HOME}});
       const text = fs.existsSync(last) ? fs.readFileSync(last, 'utf8') : '';
       const m = /^model:\s*(\S+)/m.exec(`${r.stdout}\n${r.stderr}`);
-      return {choice: parseChoice(text), answerSha256: sha(text), costUsd: null, usage: null, durationMs: Date.now() - t0, resolvedModel: m ? [m[1]] : null,
-        error: r.status !== 0 ? `exit ${r.status} ${String(r.stderr).slice(-200)}` : undefined};
+      const toolItems = codexToolItems(r.stdout);
+      return {choice: toolItems.length ? null : parseChoice(text), answerSha256: sha(text), eventsSha256: sha(r.stdout ?? ''), toolItems, costUsd: null, usage: null, durationMs: Date.now() - t0, resolvedModel: m ? [m[1]] : null,
+        error: r.status !== 0 ? `exit ${r.status} ${String(r.stderr).slice(-200)}` : toolItems.length ? `tool used: ${toolItems.join(', ')}` : undefined};
     }
     throw new Error(`evaluator ${evaluator}`);
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
@@ -133,7 +161,11 @@ function main() {
   if (pp.length) { console.error(`pairs refused: ${pp.join('; ')}`); process.exit(3); }
   const evaluator = opt('--evaluator'), model = opt('--model') ?? 'opus', reps = Number(opt('--reps') ?? 1), out = opt('--out'), work = opt('--work');
   const cap = opt('--cap-usd') != null ? Number(opt('--cap-usd')) : null;
+  const swap = rest.includes('--swap-even-reps');
   if (evaluator === 'claude' && !opt('--token-file')) { console.error('refused: --token-file is required for claude'); process.exit(3); }
+  if (evaluator === 'claude' && !(cap > 0)) { console.error('refused: --cap-usd is required for claude (review L7)'); process.exit(3); }
+  const placed = work ? placementProblems(path.resolve(work), {repoRoot: REPO_ROOT}) : ['no --work'];
+  if (placed.length) { console.error(`refused: --work placement: ${placed.join('; ')}`); process.exit(3); }
   if (evaluator === 'claude') claudeCommand(model);
   if (!out || !work || !fs.existsSync(work) || fs.readdirSync(work).some((f) => !f.startsWith('call-'))) { console.error('refused: --out and an empty --work directory are required'); process.exit(3); }
   const pairsSha = sha(fs.readFileSync(opt('--pairs')));
@@ -143,8 +175,9 @@ function main() {
       if (done.some((r) => r.id === pair.id && r.rep === rep && r.evaluator === evaluator)) continue;
       const spent = done.reduce((n, r) => n + (r.costUsd ?? 0), 0);
       if (cap != null && spent >= cap) { console.error(`stopped: spent ${spent.toFixed(4)} >= cap ${cap}`); process.exit(4); }
-      const res = callOnce({evaluator, model, prompt: buildPrompt(file.question, pair), work, tokenFile: opt('--token-file')});
-      const rec = {id: pair.id, rep, evaluator, model: evaluator === 'claude' ? model : null, pairsSha256: pairsSha, at: new Date().toISOString(), ...res};
+      const shown = presented(pair, rep, swap);
+      const res = callOnce({evaluator, model, prompt: buildPrompt(file.question, shown), work, tokenFile: opt('--token-file')});
+      const rec = {id: pair.id, rep, evaluator, model: evaluator === 'claude' ? model : null, pairsSha256: pairsSha, work: path.resolve(work), swapped: shown.swapped, at: new Date().toISOString(), ...res, rawChoice: res.choice, choice: unswap(res.choice, shown.swapped)};
       fs.appendFileSync(out, JSON.stringify(rec) + '\n');
       console.log(`${pair.id} rep${rep} ${evaluator}: ${res.choice ?? 'invalid'}${res.costUsd != null ? ` ${res.costUsd.toFixed(4)} USD` : ''}${res.error ? ` ERROR ${res.error}` : ''}`);
       if (res.error && /limit|usage|quota/i.test(res.error)) { console.error('stopped: the evaluator reported a usage limit'); process.exit(5); }

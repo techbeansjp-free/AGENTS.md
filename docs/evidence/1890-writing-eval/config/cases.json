@@ -13,7 +13,7 @@
    },
    {
     "id": "spec-writing-guide",
-    "pattern": "^\\.agent-skill-chain/(managed-runtime/)?v05/templates/specs/00_利用案内\\.md$"
+    "pattern": "^\\.agent-skill-chain/(managed-runtime/v05/)?templates/specs/00_利用案内\\.md$"
    }
   ],
   "writtenFiles": true

@@ -12,7 +12,7 @@ const layer1 = (bad = {}) => ({results: runs().map((r) => {
   const t = `${r.condition}-${r.case}-${r.run}`;
   return {trial: t, machine: (bad[t] ?? []).map((id) => ({id, kind: 'meaning', ok: false})), candidates: []};
 })});
-const judge = {judgement: {verdict: 'pass', reasons: []}};
+const judge = {judgement: {verdict: 'meets-levels', reason: null}};
 const owner = (f) => CASES.flatMap((c) => [1, 2, 3].map((r) => ({case: c, rep: r, chose: f(c, r)})));
 const base = (o = {}) => ({judge, runs: runs(o.runsOpt), layer1: layer1(o.bad), confirm: o.confirm ?? {}, layer2: o.layer2 ?? null, owner: o.owner ?? null});
 
@@ -23,7 +23,8 @@ test('binomial tail', () => {
 });
 
 test('rule 0: incomplete harness or missing trials or no owner answer', () => {
-  assert.equal(decide({...base(), judge: {judgement: {verdict: 'not-judged', reasons: ['x']}}}).rule, 0);
+  assert.equal(decide({...base(), judge: {judgement: {verdict: 'not-judged', reason: 'M: no valid negative trial'}}}).reasons[0], 'harness not-judged: M: no valid negative trial');
+  assert.throws(() => decide({...base(), judge: null}), /judge.json/);
   assert.equal(decide({...base(), runs: runs().slice(1)}).rule, 0);
   const d = decide(base());
   assert.deepEqual([d.conclusion, d.rule], ['未判定', 0]);
@@ -82,7 +83,9 @@ test('rule 0 fills: a gap that cannot change the conclusion keeps it; one that c
   const o2 = owner((c, r) => (POSITIVE.includes(c) ? 'K' : HARM.includes(c) && r === 1 && c !== 'W7' ? 'B' : 'same')).filter((x) => !(x.case === 'W7' && x.rep === 1));
   const d2 = decide(base({owner: o2}));
   assert.deepEqual([d2.conclusion, d2.rule], ['未判定', 0]);
-  const rows = pairRows({cases: CASES, reps: 3, viol: {}, owner: [], alarms: null});
+  const viol = Object.fromEntries(CASES.flatMap((c) => [1, 2, 3].flatMap((r) => [[`K-${c}-${r}`, []], [`B-${c}-${r}`, []]])));
+  assert.throws(() => pairRows({cases: CASES, reps: 3, viol: {}, owner: [], alarms: null}), /no layer-1 result/);
+  const rows = pairRows({cases: CASES, reps: 3, viol, owner: [], alarms: null});
   assert.equal(fills(rows, {layer2Usable: false, rule3: false, costRatio: 1}).conclusions, null);
   assert.equal(ownerRules(rows.map((x) => ({...x, chose: 'same'})), {layer2Usable: false}).rule4, 'undecided-n');
 });
@@ -95,4 +98,22 @@ test('layer-2 alarms: every usable evaluator, every rep, the same side', () => {
   assert.deepEqual(alarmsOf(records, ['claude'], key).map((a) => [a.id, a.toward]), [['P1', 'B'], ['P2', 'B']]);
   assert.deepEqual(alarmsOf(records, [], key), []);
   assert.deepEqual(alarmsOf(records.filter((r) => !(r.id === 'P1' && r.rep === 2 && r.evaluator === 'codex')), ['claude', 'codex'], key), []);
+});
+
+test('review M1: a counted replacement stands for the rep it replaces; its violations reach that pair', () => {
+  const rs = runs();
+  const i = rs.findIndex((r) => r.condition === 'K' && r.case === 'W1' && r.run === 2);
+  rs[i] = {...rs[i], counted: false, failure: 'x'};
+  rs.push({condition: 'K', case: 'W1', run: 4, counted: true, replaces: 2, costUsd: 0.3, report: {reads: {'writing-reference': true}}});
+  const l1 = {results: rs.filter((r) => r.counted).map((r) => {
+    const t = `${r.condition}-${r.case}-${r.run}`;
+    return {trial: t, machine: t === 'K-W1-4' ? [{id: 'a', kind: 'meaning', ok: false}] : [], candidates: []};
+  })};
+  const allK = owner((c) => (POSITIVE.includes(c) ? 'K' : 'same'));
+  const d = decide({judge, runs: rs, layer1: l1, confirm: {}, owner: allK});
+  assert.equal(d.layer1.K, 1);
+  assert.equal(d.pairs.find((p) => p.case === 'W1' && p.rep === 2).kViol, true);
+  assert.equal(d.owner.n, 11);
+  const bad = [...rs, {condition: 'K', case: 'W2', run: 5, counted: true, costUsd: 0.3}];
+  assert.throws(() => decide({judge, runs: bad, layer1: l1, confirm: {}}), /no planned rep/);
 });
