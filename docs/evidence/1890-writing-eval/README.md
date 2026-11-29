@@ -19,7 +19,13 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 
 ## 状態
 
-計画を固定（commit `8838959f`、`config/results/fixation.json`）し、probe 2回・生成42試行・層1・層2の適用まで実行した。**結論は未判定（規則0：ownerの層3の答えが無い）。** ownerの盲検比較のページは公開済み（非公開のArtifact、回答は保存先の`answers/owner`）。ownerの答えを記録した後に対応表を公開し、`decide/decide.mjs`で結論を出す。
+計画を固定（commit `8838959f`、`config/results/fixation.json`）し、probe 2回・生成42試行・層1・層2の適用まで実行した。**結論は未判定（規則0：層3の答えが無い）。** 層3の判断者は、ownerの決定（下の節）でFableとCodexの協議に替えた（[config/plan-change-layer3.md](config/plan-change-layer3.md)）。この手順はまだ実行していない。
+
+## ownerの決定（2026-11-30）
+
+- ownerの層3の盲検比較の回答は、ownerの個人の私的な判断なので、結論にも参考にも使わない。回答はこのrepositoryにもPRにも写さない（ページの保存先`answers/owner`も読まない）。上の「ownerへ」の注意は、回答の前のためのもので、この決定で用が済んだ。
+- ownerは「最終的にはfable codex と協議して決めればいいと思っている。私の意見は別にどうでもいい。」と述べた。層3の判断者を、FableとCodexの協議に替える（計画の変更、[config/plan-change-layer3.md](config/plan-change-layer3.md)。実行の前に記録）。規則0〜5と固定の記録は変えない。
+- 規則2の層2の枝のownerの回答（`config/results/owner-layer2-branch.json`、`useBranch: false`）は規則への回答なので、そのまま使う。
 
 ## 結果（2026-11-30、途中）
 
@@ -80,14 +86,15 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 | 層2の適用（Claude 42回。Codexは報告なし） | 1.7674 | 22.9084 |
 | 層1の伏せた確かめ（サブエージェント、opus） | 未記録（Hostの報告なし、81,367 token） | 22.9084 |
 | 結果の独立レビュー（opus） | 2.0250 | 24.9334 |
+| 層3の判断者の変更：Fableのprobe（校正の組P6060を1回、`claude-fable-5-2`） | 0.0912 | 25.0246 |
 
-Codexの呼出し（校正108回・適用42回）は費用の報告が無い（ChatGPTの契約の内）。停止の線32 USDまでの残りは7.07 USD（未記録の項目を除く）。
+Codexの呼出し（校正108回・適用42回）は費用の報告が無い（ChatGPTの契約の内）。停止の線32 USDまでの残りは6.98 USD（未記録の項目を除く。2026-11-30、Fableのprobeの後）。
 
 ## 生の記録の保管（commitしない）
 
 生の記録（runs・fixtures・台帳・層3の組と対応表・層2の生の出力・校正の記録）は、sessionのscratch（`r1890/`）と、残る場所として`/var/tmp/r1890/`（2026-11-30に写した。結果の独立レビューH2）にある。対応表`run/layer3/owner-key.json`と組のfile`run/layer3/layer3-pairs.json`のsha256は`config/results/layer3-commit.json`と一致する。
 
-## ownerの回答の後の手順（結果の独立レビューM2）
+## ownerの回答の後の手順（結果の独立レビューM2。層3はownerの決定で判断者を替えたので、1・3・4は[config/plan-change-layer3.md](config/plan-change-layer3.md)の手順に替わる）
 
 1. ownerが層3に答える（ページの保存先`answers/owner`）。進行役が`results/owner-answers.json`（`asc-1890-owner-answers/v1`）に写し、回答の前にこのPRの記録を見たかどうかを書いてcommitする。
 2. ownerが規則2の層2の枝を使うか答え、`results/owner-layer2-branch.json`（`{"useBranch": true|false, "answeredAt", "reference"}`）をcommitする。固定の規則の期限「対応表を開く前、かつ`decide.mjs`を実行する前」は、対応表を使う`decide.mjs`の実行の前と読む（2026-11-30の途中の実行は対応表もownerの回答も無いもので、層2の向きを計算していない）。この読み方はownerに確認する。答えが無ければ、2つの結論が同じときだけ結論とし、違えば未判定。
@@ -97,3 +104,4 @@ Codexの呼出し（校正108回・適用42回）は費用の報告が無い（C
 ## 固定の後の道具の変更
 
 - `shared-harness/pair-judge.mjs`：CIの型表現の検査（`scripts/check_source_quality.ts`の`:\s*any`）に注釈の1行が当たったので、注釈だけを直した（`b468ad70…`→`66be14a3…`）。動作は変わらない。層2の校正と適用は、道具の表の版（`b468ad70…`）で実行し終えている。道具の表（固定の文書）は書き換えない。
+- `shared-harness/pair-judge.mjs`（2026-11-30、層3の判断者の変更）：Fableを、ownerの指定の参照（`--fable-designation`）がある場合だけ`claude-fable-5-2`で通すようにし、理由を記録に残す`--record-answer`を足した。既定の動作（opus・sonnet・haikuだけ、答えの本文を残さない）は変わらない。層2は実行し終えている。協議の道具`layer3/deliberate.mjs`を足した（[config/plan-change-layer3.md](config/plan-change-layer3.md)）。

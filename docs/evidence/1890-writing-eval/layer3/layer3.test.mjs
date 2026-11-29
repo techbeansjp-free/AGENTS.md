@@ -45,3 +45,38 @@ test('owner page: every pair, no condition name, the four choices', () => {
     for (const v of ['"A"', '"B"', '"same"', '"skip"']) assert.ok(html.includes(`value=${v}`), v);
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
+
+// Plan change 2026-11-30 (owner designation): layer 3 by Fable and Codex with one deliberation round. No model call.
+import {reasonOf, outcomeOf, deliberationPrompt, answersOf, judgeOf} from './deliberate.mjs';
+
+test('deliberation: reasons, outcome, prompt and answers', () => {
+  assert.equal(reasonOf('Aは材料を保つ。\n{"choice":"A"}'), 'Aは材料を保つ。');
+  assert.equal(outcomeOf('A', 'A'), 'A');
+  assert.equal(outcomeOf('same', 'same'), 'same');
+  assert.equal(outcomeOf('A', 'B'), 'skip');
+  assert.equal(outcomeOf('A', 'same'), 'skip');
+  assert.equal(outcomeOf(null, 'A'), null);
+  assert.equal(judgeOf({evaluator: 'claude', model: 'claude-fable-5-2'}), 'fable');
+  assert.equal(judgeOf({evaluator: 'claude', model: 'opus'}), null);
+  const pair = {id: 'P1', brief: '依頼', materials: '材料', a: '文1', b: '文2'};
+  const own = [{rep: 1, choice: 'A', swapped: false, answer: '一。\n{"choice":"B"}'}, {rep: 2, choice: 'B', swapped: true, answer: '二。\n{"choice":"A"}'}];
+  const other = [{rep: 1, choice: 'same', swapped: false, answer: '三。{"choice":"same"}'}, {rep: 2, choice: 'same', swapped: true, answer: '四。{"choice":"same"}'}];
+  const p = deliberationPrompt('問い', pair, own, other);
+  assert.match(p, /<<<A\n文1\nA>>>/);
+  assert.match(p, /<<<B\n文2\nB>>>/);
+  assert.match(p, /2回目（この回は左右を入れ替えて示した/);
+  assert.match(p, /あなたの先の判断\n- 1回目：文章A。理由：一。/);
+  assert.match(p, /別の評価者の先の判断\n- 1回目：同等（same）。理由：三。/);
+  assert.doesNotMatch(p, /\bK\b|条件|fable|codex|Fable|Codex/);
+  const pairs = {pairs: ['P1', 'P2', 'P3', 'P4'].map((id) => ({id}))};
+  const init = {fable: [{id: 'P1', rep: 1, choice: 'A'}, {id: 'P1', rep: 2, choice: 'B'}], codex: [{id: 'P1', rep: 1, choice: 'A'}, {id: 'P1', rep: 2, choice: 'A'}]};
+  const delib = [{id: 'P1', judge: 'fable', choice: 'A', answer: 'x{"choice":"A"}'}, {id: 'P1', judge: 'codex', choice: 'A'},
+    {id: 'P2', judge: 'fable', choice: 'A'}, {id: 'P2', judge: 'codex', choice: 'B'}, {id: 'P3', judge: 'fable', choice: 'same'}, {id: 'P3', judge: 'codex', choice: 'same'},
+    {id: 'P4', judge: 'fable', choice: null}, {id: 'P4', judge: 'codex', choice: 'A'}];
+  const {answers, rows} = answersOf(pairs, init, delib);
+  assert.deepEqual(answers, {P1: 'A', P2: 'skip', P3: 'same'});
+  assert.equal(rows[0].revised.fable, true);
+  assert.equal(rows[0].revised.codex, false);
+  assert.equal(rows[3].outcome, 'missing');
+  assert.equal(rows[0].reasons.fable, 'x');
+});

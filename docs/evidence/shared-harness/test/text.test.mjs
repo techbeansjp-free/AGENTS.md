@@ -4,10 +4,17 @@
 // Usage: node --test docs/evidence/shared-harness/test/text.test.mjs
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {normalizeDigits, numbersOf, sentencesOf, styleOf, stats, goldProblems, checkText, violationsOf} from '../text-check.mjs';
 import {buildPrompt, parseChoice, pairsProblems, calibrationScore, claudeCommand, codexCommand, codexToolItems, presented, unswap} from '../pair-judge.mjs';
 import {makePairs, inputProblems, unblind, stream} from '../blind-pairs.mjs';
 import {insertEntry, referenceProblems, addToInventories, parseArgs} from '../candidate.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 const gold = (c) => ({schema: 'asc-text-gold/v1', stockPhrases: ['様々な'], cases: {X: {output: 'out.md', materials: ['m.md'], require: [], forbid: [], candidates: [], ...c}}});
 const mats = [{path: 'm.md', text: '発生は11月18日9時12分。料金は月額1,200円。'}];
@@ -99,12 +106,17 @@ test('pair-judge: prompt carries the brief, materials and both texts; the answer
   assert.equal(parseChoice(null), null);
 });
 
-test('pair-judge: pairs problems and the allowed Claude models (never Fable)', () => {
+test('pair-judge: pairs problems and the allowed Claude models (Fable only with a designation)', () => {
   assert.deepEqual(pairsProblems({schema: 'asc-pairs/v1', question: 'q', pairs: [{id: 'a', brief: 'b', a: 'x', b: 'y'}]}), []);
   assert.ok(pairsProblems({schema: 'asc-pairs/v1', question: 'q', pairs: [{id: 'a', brief: 'b', a: 'x', b: 'x'}]}).length);
   assert.ok(pairsProblems({schema: 'asc-pairs/v1', question: 'q', pairs: []}).length);
   assert.deepEqual(claudeCommand('opus')[1].slice(0, 4), ['-p', '--model', 'opus', '--tools']);
   assert.throws(() => claudeCommand('fable'));
+  assert.throws(() => claudeCommand('claude-fable-5-2'), /fable-designation/);
+  assert.throws(() => claudeCommand('claude-fable-5-2', {fableDesignation: ' '}), /fable-designation/);
+  assert.throws(() => claudeCommand('fable', {fableDesignation: 'owner decision, Issue #1890 comment'}), /only as/);
+  assert.deepEqual(claudeCommand('claude-fable-5-2', {fableDesignation: 'owner decision, Issue #1890 comment'})[1].slice(0, 4), ['-p', '--model', 'claude-fable-5-2', '--tools']);
+  assert.throws(() => claudeCommand('gpt'), /not allowed/);
   assert.ok(codexCommand('/w', '/l')[1].includes('read-only'));
 });
 
@@ -210,4 +222,19 @@ test('pair-judge review M4/M5: even reps swap the sides and the choice maps back
   assert.ok(!codexCommand('/w', '/l')[1].includes('-m'));
   const pinned = codexCommand('/w', '/l', 'gpt-x')[1];
   assert.equal(pinned[pinned.indexOf('-m') + 1], 'gpt-x', 'review r2 N-M3: --codex-model pins the model');
+});
+
+test('pair-judge #1890: a Fable run without --fable-designation is refused before any call', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-pj-fable-'));
+  try {
+    const work = path.join(d, 'work'); fs.mkdirSync(work);
+    fs.writeFileSync(path.join(d, 'pairs.json'), JSON.stringify({schema: 'asc-pairs/v1', question: 'q', pairs: [{id: 'p1', brief: 'b', a: 'x', b: 'y'}]}));
+    fs.writeFileSync(path.join(d, 'token'), 'not-a-token');
+    const args = [path.join(here, '..', 'pair-judge.mjs'), 'run', '--pairs', path.join(d, 'pairs.json'), '--evaluator', 'claude', '--model', 'claude-fable-5-2', '--reps', '1',
+      '--out', path.join(d, 'out.jsonl'), '--work', work, '--token-file', path.join(d, 'token'), '--cap-usd', '0.01'];
+    const r = spawnSync(process.execPath, args, {encoding: 'utf8', env: {...process.env, ASC_EVAL_ALLOW_PAID: '1', PATH: ''}});
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /fable-designation/);
+    assert.equal(fs.existsSync(path.join(d, 'out.jsonl')), false);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });

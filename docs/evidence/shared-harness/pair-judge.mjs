@@ -1,7 +1,9 @@
 // Shared harness (#1890): layer 2, a calibrated evaluator comparing two texts of the same brief (A/B, or "same"). Generic:
 // the briefs, the texts and the sides come from the pairs file of the config; the evaluator is a fresh, tool-less, isolated
-// session per call. Not a fixed module of fixation.mjs: the config pins its sha256. Fable is never an evaluator here: the
+// session per call. Not a fixed module of fixation.mjs: the config pins its sha256. Fable is not an evaluator by default: the
 // Claude runner accepts only the models in CLAUDE_MODELS (ASC model selection: Fable only on the user's explicit request).
+// A Fable model (FABLE_MODELS) runs only with --fable-designation <reference to the owner's explicit designation>
+// (#1890: the owner named Fable and Codex as the layer-3 judges); every record of such a run carries the reference.
 //   claude: `claude -p --model <m> --tools "" --output-format json --strict-mcp-config --disable-slash-commands --settings
 //           {"disableAllHooks":true}` in an empty directory with an empty HOME and CLAUDE_CONFIG_DIR and only PATH, HOME,
 //           CLAUDE_CONFIG_DIR and the credential in the environment; the credential is read from --token-file into
@@ -20,7 +22,9 @@
 // Records (one JSON line per call, appended to --out; a pair/rep already recorded is skipped, so a stopped run resumes):
 //   {id, rep, evaluator, model, choice: "A"|"B"|"same"|null, answerSha256, costUsd, durationMs, usage, error?}
 // Usage: node pair-judge.mjs run --pairs <json> --evaluator claude|codex --reps N --out <jsonl> --work <empty-dir>
-//          [--model opus] [--token-file <path>] [--cap-usd X] [--swap-even-reps] [--codex-model <m>]   (a paid run also needs
+//          [--model opus] [--token-file <path>] [--cap-usd X] [--swap-even-reps] [--codex-model <m>]
+//          [--fable-designation <ref>] [--record-answer]   (--record-answer keeps the answer text in the record, for a
+//          later step that needs the reasons; such records are raw outputs and are not published)   (a paid run also needs
 //          ASC_EVAL_ALLOW_PAID=1; claude needs --token-file and --cap-usd)
 //        node pair-judge.mjs score --records <jsonl> --key <json> [--out <json>]   (calibration, see calibrationScore)
 import fs from 'node:fs';
@@ -31,6 +35,10 @@ import {placementProblems} from './guard.mjs';
 import {REPO_ROOT} from './config.mjs';
 
 export const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku'];
+export const FABLE_MODELS = ['claude-fable-5-2'];
+const isFable = (model) => /fable/i.test(String(model));
+// The owner's designation: a non-empty reference (an Issue comment, a recorded decision) of at least 10 characters.
+export const designationOk = (ref) => typeof ref === 'string' && ref.trim().length >= 10;
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
 export function buildPrompt(question, pair) {
@@ -93,8 +101,11 @@ export function calibrationScore(records, key) {
     controlRecords: ctl, controlFalse: ctlFalse, missing, meets: hitRate >= 2 / 3 && reproducibility >= 0.5};
 }
 
-export function claudeCommand(model) {
-  if (!CLAUDE_MODELS.includes(model)) throw new Error(`model ${model} is not allowed (allowed: ${CLAUDE_MODELS.join(', ')})`);
+export function claudeCommand(model, {fableDesignation = null} = {}) {
+  if (isFable(model)) {
+    if (!FABLE_MODELS.includes(model)) throw new Error(`model ${model} is not allowed (Fable only as ${FABLE_MODELS.join(', ')})`);
+    if (!designationOk(fableDesignation)) throw new Error(`model ${model} needs --fable-designation <reference to the owner's explicit designation>`);
+  } else if (!CLAUDE_MODELS.includes(model)) throw new Error(`model ${model} is not allowed (allowed: ${CLAUDE_MODELS.join(', ')}; Fable only with a designation)`);
   return ['claude', ['-p', '--model', model, '--tools', '', '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands', '--settings', '{"disableAllHooks":true}']];
 }
 // codexModel (#1890 review r2 N-M3): `-m <model>` pins the model (the --json events name none); without it the CLI default.
@@ -116,7 +127,7 @@ export function codexToolItems(stdout) {
 export const presented = (pair, rep, swap) => (swap && rep % 2 === 0 ? {...pair, a: pair.b, b: pair.a, swapped: true} : {...pair, swapped: false});
 export const unswap = (choice, swapped) => (!swapped || choice == null || choice === 'same' ? choice : choice === 'A' ? 'B' : 'A');
 
-function callOnce({evaluator, model, prompt, work, tokenFile, codexModel = null}) {
+export function callOnce({evaluator, model, prompt, work, tokenFile, codexModel = null, fableDesignation = null, recordAnswer = false}) {
   const t0 = Date.now();
   const dir = fs.mkdtempSync(path.join(work, 'call-'));
   const cwd = path.join(dir, 'cwd'); fs.mkdirSync(cwd);
@@ -124,11 +135,11 @@ function callOnce({evaluator, model, prompt, work, tokenFile, codexModel = null}
     if (evaluator === 'claude') {
       const home = path.join(dir, 'home'); fs.mkdirSync(home);
       const env = {PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CLAUDE_CODE_OAUTH_TOKEN: fs.readFileSync(tokenFile, 'utf8').trim()};
-      const [cmd, args] = claudeCommand(model);
+      const [cmd, args] = claudeCommand(model, {fableDesignation});
       const r = spawnSync(cmd, args, {cwd, env, input: prompt, encoding: 'utf8', timeout: 600000, maxBuffer: 1 << 26});
       let j = null; try { j = JSON.parse(r.stdout); } catch { /* invalid */ }
       const text = j?.result ?? '';
-      return {choice: j?.is_error ? null : parseChoice(text), answerSha256: sha(text), costUsd: j?.total_cost_usd ?? null, usage: j?.usage ?? null,
+      return {choice: j?.is_error ? null : parseChoice(text), answerSha256: sha(text), ...(recordAnswer ? {answer: text} : {}), costUsd: j?.total_cost_usd ?? null, usage: j?.usage ?? null,
         durationMs: Date.now() - t0, resolvedModel: j?.modelUsage ? Object.keys(j.modelUsage) : null, error: r.status !== 0 || !j || j.is_error ? `exit ${r.status} ${String(j?.result ?? r.stderr).slice(0, 200)}` : undefined};
     }
     if (evaluator === 'codex') {
@@ -138,7 +149,7 @@ function callOnce({evaluator, model, prompt, work, tokenFile, codexModel = null}
       const text = fs.existsSync(last) ? fs.readFileSync(last, 'utf8') : '';
       const m = /^model:\s*(\S+)/m.exec(`${r.stdout}\n${r.stderr}`);
       const toolItems = codexToolItems(r.stdout);
-      return {choice: toolItems.length ? null : parseChoice(text), answerSha256: sha(text), eventsSha256: sha(r.stdout ?? ''), toolItems, costUsd: null, usage: null, durationMs: Date.now() - t0, resolvedModel: m ? [m[1]] : codexModel ? [codexModel] : null,
+      return {choice: toolItems.length ? null : parseChoice(text), answerSha256: sha(text), ...(recordAnswer ? {answer: text} : {}), eventsSha256: sha(r.stdout ?? ''), toolItems, costUsd: null, usage: null, durationMs: Date.now() - t0, resolvedModel: m ? [m[1]] : codexModel ? [codexModel] : null,
         error: r.status !== 0 ? `exit ${r.status} ${String(r.stderr).slice(-200)}` : toolItems.length ? `tool used: ${toolItems.join(', ')}` : undefined};
     }
     throw new Error(`evaluator ${evaluator}`);
@@ -170,7 +181,8 @@ function main() {
   if (evaluator === 'claude' && !(cap > 0)) { console.error('refused: --cap-usd is required for claude (review L7)'); process.exit(3); }
   const placed = work ? placementProblems(path.resolve(work), {repoRoot: REPO_ROOT}) : ['no --work'];
   if (placed.length) { console.error(`refused: --work placement: ${placed.join('; ')}`); process.exit(3); }
-  if (evaluator === 'claude') claudeCommand(model);
+  const fableDesignation = opt('--fable-designation'), recordAnswer = rest.includes('--record-answer');
+  if (evaluator === 'claude') claudeCommand(model, {fableDesignation});
   if (!out || !work || !fs.existsSync(work) || fs.readdirSync(work).some((f) => !f.startsWith('call-'))) { console.error('refused: --out and an empty --work directory are required'); process.exit(3); }
   const pairsSha = sha(fs.readFileSync(opt('--pairs')));
   for (let rep = 1; rep <= reps; rep++) {
@@ -180,8 +192,8 @@ function main() {
       const spent = done.reduce((n, r) => n + (r.costUsd ?? 0), 0);
       if (cap != null && spent >= cap) { console.error(`stopped: spent ${spent.toFixed(4)} >= cap ${cap}`); process.exit(4); }
       const shown = presented(pair, rep, swap);
-      const res = callOnce({evaluator, model, prompt: buildPrompt(file.question, shown), work, tokenFile: opt('--token-file'), codexModel});
-      const rec = {id: pair.id, rep, evaluator, model: evaluator === 'claude' ? model : codexModel, ...(cliVersion ? {cliVersion} : {}), pairsSha256: pairsSha, work: path.resolve(work), swapped: shown.swapped, at: new Date().toISOString(), ...res, rawChoice: res.choice, choice: unswap(res.choice, shown.swapped)};
+      const res = callOnce({evaluator, model, prompt: buildPrompt(file.question, shown), work, tokenFile: opt('--token-file'), codexModel, fableDesignation, recordAnswer});
+      const rec = {id: pair.id, rep, evaluator, model: evaluator === 'claude' ? model : codexModel, ...(cliVersion ? {cliVersion} : {}), ...(evaluator === 'claude' && isFable(model) ? {fableDesignation} : {}), pairsSha256: pairsSha, work: path.resolve(work), swapped: shown.swapped, at: new Date().toISOString(), ...res, rawChoice: res.choice, choice: unswap(res.choice, shown.swapped)};
       fs.appendFileSync(out, JSON.stringify(rec) + '\n');
       console.log(`${pair.id} rep${rep} ${evaluator}: ${res.choice ?? 'invalid'}${res.costUsd != null ? ` ${res.costUsd.toFixed(4)} USD` : ''}${res.error ? ` ERROR ${res.error}` : ''}`);
       if (res.error && /limit|usage|quota/i.test(res.error)) { console.error('stopped: the evaluator reported a usage limit'); process.exit(5); }
