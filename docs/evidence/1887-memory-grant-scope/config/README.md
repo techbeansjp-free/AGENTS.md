@@ -4,7 +4,7 @@
 
 **状態：固定（2026-11-29）。** `results/fixation.json`で設定の5fileと共通の仕組みのmoduleを固定した。固定の後に計画・規則・設定を変えない。`results/probe-approval.json`には、ownerの承認（[Issue #1887のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/1887#issuecomment-7255167404)、2026-11-29）を記入した（再レビューL-2）。有料の実行（段階1：13 case×4回、Claude Code・sonnet、上限20 USD）はIssue #1887のcomment 7253406517でownerが決めた。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-最初の固定のcommit：（固定の後に書く。`run-trial.mjs`が照合する）
+最初の固定のcommit：`0640db9bc34fe1e0ccda8500d1098f1f707fd08d`（`results/fixation.json`の`fixedAtCommit`。固定の記録は22 file、台帳の`ledgerId` `4a2a412b-a5fc-4f8a-9109-0971c69ee05c`。`run-trial.mjs`が照合する）
 
 ## 設定の組み方
 
