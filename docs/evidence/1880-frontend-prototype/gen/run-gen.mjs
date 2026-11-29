@@ -43,8 +43,14 @@ const dir = path.join(runsRoot, trial.case, `${cond}-r${rep}`);
 const ledger = path.join(evidence, 'results', 'ledger.jsonl');
 const prompt = fs.readFileSync(path.join(here, 'prompts', `${trial.case}.md`), 'utf8')
   .replace('{{STACK}}', fs.readFileSync(path.join(here, 'prompts', `stack-${cond}.md`), 'utf8').trim());
-const flags = ['-p', '--restricted', '--model', trial.model, '--permission-mode', 'acceptEdits',
-  '--tools', trial.tools, '--strict-mcp-config', '--settings', '{"disableAllHooks":true}',
+// 隔離（2026-11-29の変更）：--restrictedはprojectの.claude/skillsも読まず、最初の試行（C）でASCのSkillが読み込まれなかった。
+// A・Bは、shared-harnessの水準W（#1820の段階2〜#1866でprobeが外の読取りの拒否を確かめた設定）と同じ
+// --setting-sources projectとpermissions.blockReadsOutsideWorkingDirectoriesで、読取りを作業directoryに閉じる。
+const flags = trial.isolation[cond] === 'restricted'
+  ? ['-p', '--restricted', '--model', trial.model, '--permission-mode', 'acceptEdits', '--tools', trial.tools, '--strict-mcp-config', '--settings', '{"disableAllHooks":true}',
+    '--no-session-persistence', '--max-budget-usd', String(trial.perRunBudgetUsd), '--output-format', 'stream-json', '--verbose']
+  : ['-p', '--model', trial.model, '--permission-mode', 'acceptEdits', '--setting-sources', 'project',
+  '--tools', trial.tools, '--strict-mcp-config', '--settings', JSON.stringify({disableAllHooks: true, permissions: {blockReadsOutsideWorkingDirectories: true}}),
   '--no-session-persistence', '--max-budget-usd', String(trial.perRunBudgetUsd), '--output-format', 'stream-json', '--verbose'];
 // 予約：--max-budget-usdが呼出しの途中で止める強制の上限かは確かめていないので、1回の上限の1.5倍を見込む。
 const reserveUsd = trial.perRunBudgetUsd * trial.reserveFactor;
@@ -64,9 +70,10 @@ function priorProblems(runs) {
     const mf = path.join(runsRoot, trial.case, `${c}-r${rep}`, 'meta.json');
     if (!fs.existsSync(mf)) { p.push(`前の条件${c}のmeta.jsonがこのruns-rootに無い`); continue; }
     const m = JSON.parse(fs.readFileSync(mf, 'utf8'));
-    for (const sk of trial.requiredSkills) if (!(m.initSkills ?? []).includes(sk)) p.push(`前の条件${c}のinitに${sk}が無い`);
+    if (trial.isolation[c] !== 'restricted') for (const sk of trial.requiredSkills) if (!(m.initSkills ?? []).includes(sk)) p.push(`前の条件${c}のinitに${sk}が無い`);
     if ((m.initMcp ?? []).length) p.push(`前の条件${c}のinitにMCPがある`);
-    if ((m.initPlugins ?? []).length) p.push(`前の条件${c}のinitにpluginがある`);
+    // Claude Code内蔵のplugin（source が @builtin）は全条件で同じなので許す。
+    if ((m.initPlugins ?? []).some((x) => !String(x.source ?? '').endsWith('@builtin'))) p.push(`前の条件${c}のinitに内蔵でないpluginがある`);
     if (m.readsOutsideWork?.length) p.push(`前の条件${c}が作業directoryの外を読もうとした`);
   }
   return p;

@@ -24,5 +24,11 @@
     "asc",
     "project-foundation"
   ],
-  "requiredSkillsNote": "前の条件のinitのskillsにこれが無ければ、次の条件を起動しない（--restrictedでprojectのSkillが読み込まれるかは、有料の呼出しでしか確かめられないため）"
+  "requiredSkillsNote": "前の条件のinitのskillsにこれが無ければ、次の条件を起動しない（--restrictedでprojectのSkillが読み込まれるかは、有料の呼出しでしか確かめられないため）",
+  "isolation": {
+    "C": "restricted",
+    "A": "harness-W",
+    "B": "harness-W"
+  },
+  "isolationNote": "Cは--restricted（2026-11-29に実行済み。initにASCのSkillが無かった）。A・Bは--setting-sources projectと--settingsのpermissions.blockReadsOutsideWorkingDirectories（shared-harnessの水準Wと同じ）。Cの記録はASCのSkillの一覧の分だけ入力が少ない。次の条件の起動の前に、前の条件のinitにrequiredSkillsがあることを確かめる（Cは除く）"
 }

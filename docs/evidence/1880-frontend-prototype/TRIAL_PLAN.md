@@ -24,6 +24,10 @@
 | 上限 | 1回`--max-budget-usd 3`。これが呼出しの途中で止める強制の上限かは確かめていないため、起動の前に台帳の合計（Hostの計算値`total_cost_usd`）＋4.5（3の1.5倍）が10 USDを超えるなら拒否する。1回でも3を超えたか、Hostの費用が記録に無いか、起動の前に書く予約の行（pending）だけが残っていれば（中断）、以後を拒否する。台帳は`results/ledger.jsonl`の1つだけで、条件と回（各条件の1回目だけ）を`gen/trial.json`で縛り、同じ条件・回の再実行と並行の実行（lock file）を拒否する |
 | 有料の実行の鍵 | `ASC1880_ALLOW_PAID=1`が無ければ起動しない |
 
+### 固定の後の変更（2026-11-29、Cの実行の後、Aの前）
+
+最初の試行（C）は`--restricted`で行い、initのSkillの一覧にASCのSkill（`asc`・`project-foundation`）が無かった（`--restricted`はprojectの`.claude/skills`も読まない）。止める条件のとおり`run-gen.mjs`がAの起動を拒否した。Aは「現行ASC」の条件で、ASCのSkillが要るため、A・Bの隔離を[shared-harness](../shared-harness/README.md)の水準Wと同じ設定（`--setting-sources project`と`--settings`の`permissions.blockReadsOutsideWorkingDirectories: true`。#1820の段階2から#1866までのprobeで外の読取りの拒否を確かめた設定）へ変えた。Cの記録はやり直さない（試行は各条件1回。費用はASCのSkillの一覧の分だけ少ない見込みで、本番の見込みではこの差を限界として書く）。内蔵のplugin（`@builtin`）は全条件で同じなので、止める条件から除いた。
+
 ## 生成の後の測定（モデルなし）
 
 まず`gen/prepare-measure.mjs <work> <条件> <out>`で作業directoryを写し、検査の道具と設定（`tools/`・`stylelint.config.mjs`・`exceptions.json`・`package.json`の`scripts`・`package-lock.json`）を出発点のものへ戻す（生成物がそれらを変えていたら記録する）。出発点の生成物のdirectoryの変更と、`tsconfig.json`等の設定の変更は記録し、Cの生成物の変更は違反として数える。依存の指定がすべてexactのsemverでなければ導入しない（未測定と書く）。次に`measure/container.mjs run <out> <結果> [--npm-install]`で、試作と同じ手順を当てる。生成物が依存を変えていれば`npm install --ignore-scripts`（lockfileを更新し、取得先のhostを記録）、変えていなければ`npm ci --ignore-scripts`。その後に網を外し、`typecheck`・`check`・`test`（あるもの）、`next build`、`next start`、`measure/measure.mjs`（form）を行う。
