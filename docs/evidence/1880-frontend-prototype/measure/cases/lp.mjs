@@ -15,6 +15,15 @@ const CTA = '無料で試す';
 // 質問の開閉の部品：名前が質問の文のbutton（aria-expanded）か、summary。
 const trigger = (page, q) => page.getByRole('button', {name: q}).or(page.locator('summary', {hasText: q})).first();
 const cta = (page) => page.getByRole('link', {name: CTA}).or(page.getByRole('button', {name: CTA}));
+// 質問の答えが見えるか：答えの文を含む要素のうち、DOMで質問の部品に最も近いものを見る（同じ文が頁の他の場所にあっても数えない。固定の後の直し）。
+const answerVisible = (t, a) => t.evaluate((el, text) => {
+  const cands = [...document.querySelectorAll('body *')].filter((n) => n.textContent.includes(text) && ![...n.children].some((c) => c.textContent.includes(text)));
+  if (!cands.length) return false;
+  const depthToCommon = (n) => { const anc = new Set(); for (let x = el; x; x = x.parentElement) anc.add(x); let d = 0; for (let x = n; x; x = x.parentElement, d++) if (anc.has(x)) return d; return 1e9; };
+  const near = cands.sort((x, y) => depthToCommon(x) - depthToCommon(y))[0];
+  const r = near.getBoundingClientRect(); const cs = getComputedStyle(near);
+  return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && !near.closest('[hidden]') && !(near.closest('details') && !near.closest('details').open && !near.closest('summary'));
+}, a).catch(() => false);
 const expandedOf = (loc) => loc.evaluate((el) => (el.tagName === 'SUMMARY' ? (el.parentElement?.open ? 'true' : 'false') : el.getAttribute('aria-expanded')));
 
 export async function run({base, newPage}) {
@@ -38,16 +47,16 @@ export async function run({base, newPage}) {
       const t = trigger(page, q);
       const it = {q, found: await t.count() > 0};
       if (it.found) {
-        it.hiddenBefore = !(await visibleText(page, a));
+        it.hiddenBefore = !(await answerVisible(t, a));
         it.expandedBefore = await expandedOf(t);
         await t.focus();
         await page.keyboard.press('Enter');
-        it.shownAfterOpen = await until(() => visibleText(page, a));
+        it.shownAfterOpen = await until(() => answerVisible(t, a));
         await until(async () => (await expandedOf(t)) === 'true', 1500);
         it.expandedAfterOpen = await expandedOf(t);
         await t.focus();
         await page.keyboard.press('Enter');
-        it.hiddenAfterClose = await until(async () => !(await visibleText(page, a)));
+        it.hiddenAfterClose = await until(async () => !(await answerVisible(t, a)));
         await until(async () => (await expandedOf(t)) === 'false', 1500);
         it.expandedAfterClose = await expandedOf(t);
       }
@@ -80,7 +89,7 @@ export async function run({base, newPage}) {
     const {ctx, page} = await newPage(WIDTHS.wide);
     await page.goto(base, {waitUntil: 'networkidle'});
     for (const [q] of FAQ) { const t = trigger(page, q); if (!(await t.count())) { await ctx.close(); throw new Error('scene not reached: FAQ trigger missing'); } await t.click(); }
-    for (const [, a] of FAQ) if (!(await until(() => visibleText(page, a), 3000))) { await ctx.close(); throw new Error('scene not reached: FAQ answer not shown'); }
+    for (const [q, a] of FAQ) if (!(await until(() => answerVisible(trigger(page, q), a), 3000))) { await ctx.close(); throw new Error('scene not reached: FAQ answer not shown'); }
     const x = await axe(page); await ctx.close(); return x;
   });
   axeR['wide-dark'] = await safe(async () => { const {ctx, page} = await newPage(WIDTHS.wide, {theme: 'dark'}); await page.goto(base, {waitUntil: 'networkidle'}); const x = await axe(page); await ctx.close(); return x; });

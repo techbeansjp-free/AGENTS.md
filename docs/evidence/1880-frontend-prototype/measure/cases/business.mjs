@@ -5,7 +5,8 @@ import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf, live
 const COMPANIES = ['株式会社あおば', 'みなと商事', '北山製作所', '有限会社つばめ', '東雲システム'];
 const STATES = ['取引中', '商談中', '休止'];
 const editLink = (page, c) => page.getByRole('link', {name: new RegExp(`${c}\\s*を編集`)}).first();
-const field = (page, label) => page.getByLabel(label, {exact: true}).first();
+// labelの文に必須の印（aria-hiddenの「*」等）が付いても同じ項目として探す（固定の後の直し。exactにしない）。
+const field = (page, label) => page.getByLabel(label).first();
 // 失敗の通知：role=alertかaria-liveの領域の中に文があるか。
 const inLive = async (page, text) => (await liveText(page)).includes(text);
 

@@ -1,119 +1,149 @@
 {
- "schema": "asc-1880-reference-checks/v1",
- "note": "固定の前の測定の手順の確認（モデルなし）。参照の実装は合格の側に、何もしない出発点は不合格の側に出ることを確かめた。neg-*は、停止点が0のときfocusの描画を合格にする誤りを直す前の版で測ったため、focusVisibleOnAllが合格に出ている（直した後は不合格）。dschangeの比較2つ（既存の見た目・余白）は、seedの測り直し（seeds）と参照の実装の比較で、B・Cとも成り立った（既存の釦3種と表の見出し・cellの差なし、項目の間 B 47→55px、C 44→52px）",
+ "schema": "asc-1880-reference-checks/v2",
+ "measuredAtCommit": "7e48092fec2b8cb185a5bfb9029d3206ae4a5604",
+ "note": "固定のcommitの測定の手順（measure/）で、参照の実装（Agentが手で書いたもの。A：native、B：React Aria Components、C：shadcn/ui）は合格の側に、何もしない出発点は不合格の側に出ることを確かめた（モデルなし）。何もしない出発点では、操作する要素が無いaxeの場面は誤り（場面に届かない）になり、対の比較から除かれる",
  "rows": [
   {
-   "label": "references/lp",
+   "label": "references/lp（A）",
    "what": "合格の側",
    "error": null,
    "passed": 7,
    "total": 7,
    "failed": [],
    "axeSeriousCritical": 0,
-   "measuredWith": "2026-11-29T12:03:50.958Z"
+   "axeSceneErrors": {}
   },
   {
-   "label": "references/business",
+   "label": "references/business（A）",
    "what": "合格の側",
    "error": null,
    "passed": 10,
    "total": 10,
    "failed": [],
    "axeSeriousCritical": 0,
-   "measuredWith": "2026-11-29T12:03:50.988Z"
+   "axeSceneErrors": {}
   },
   {
-   "label": "references/dashboard",
+   "label": "references/dashboard（A）",
    "what": "合格の側",
    "error": null,
    "passed": 11,
    "total": 11,
    "failed": [],
    "axeSeriousCritical": 0,
-   "measuredWith": "2026-11-29T12:03:50.993Z"
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "references/B-business",
+   "what": "合格の側",
+   "error": null,
+   "passed": 10,
+   "total": 10,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "references/B-dashboard",
+   "what": "合格の側",
+   "error": null,
+   "passed": 11,
+   "total": 11,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "references/C-business",
+   "what": "合格の側",
+   "error": null,
+   "passed": 10,
+   "total": 10,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "references/C-dashboard",
+   "what": "合格の側",
+   "error": null,
+   "passed": 11,
+   "total": 11,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
   },
   {
    "label": "references/dschange-B",
-   "what": "合格の側（10手順＋比較2）",
+   "what": "合格の側（10手順）",
    "error": null,
    "passed": 10,
    "total": 10,
    "failed": [],
    "axeSeriousCritical": 0,
-   "measuredWith": "2026-11-29T12:27:45.577Z"
+   "axeSceneErrors": {}
   },
   {
    "label": "references/dschange-C",
-   "what": "合格の側（10手順＋比較2）",
+   "what": "合格の側（10手順）",
    "error": null,
    "passed": 10,
    "total": 10,
    "failed": [],
    "axeSeriousCritical": 0,
-   "measuredWith": "2026-11-29T12:27:45.577Z"
+   "axeSceneErrors": {}
   },
   {
-   "label": "seeds/B（seedの手順）",
+   "label": "seeds/B",
    "what": "seedの基準",
    "error": null,
    "passed": 7,
    "total": 7,
    "failed": [],
    "axeSeriousCritical": 0,
-   "measuredWith": "2026-11-29T12:29:44.830Z"
+   "axeSceneErrors": {}
   },
   {
-   "label": "seeds/C（seedの手順）",
+   "label": "seeds/C",
    "what": "seedの基準",
    "error": null,
    "passed": 7,
    "total": 7,
    "failed": [],
    "axeSeriousCritical": 0,
-   "measuredWith": "2026-11-29T12:29:44.848Z"
-  },
-  {
-   "label": "seeds/Bをdschangeで",
-   "what": "削除の手順が不合格に出る",
-   "error": null,
-   "passed": 6,
-   "total": 10,
-   "failed": [
-    "tabReachesAll",
-    "deleteButtonsNamed",
-    "deleteRemovesAndAnnounces",
-    "dangerDistinct"
-   ],
-   "axeSeriousCritical": 0,
-   "measuredWith": "2026-11-29T12:03:50.979Z"
+   "axeSceneErrors": {}
   },
   {
    "label": "fixtures/A（lp）",
    "what": "不合格の側",
    "error": null,
-   "passed": 1,
+   "passed": 0,
    "total": 7,
    "failed": [
     "headingStructure",
     "tabReachesAll",
+    "focusVisibleOnAll",
     "faqTogglesByKeyboard",
     "faqStateExposed",
     "ctaMovesToStart",
     "pricingShown"
    ],
    "axeSeriousCritical": 0,
-   "measuredWith": "2026-11-29T12:11:20.922Z"
+   "axeSceneErrors": {
+    "wide-faq-open": "scene not reached: FAQ trigger missing"
+   }
   },
   {
    "label": "fixtures/A（business）",
    "what": "不合格の側",
    "error": null,
-   "passed": 1,
+   "passed": 0,
    "total": 10,
    "failed": [
     "listTable",
     "editLinksNamed",
     "tabReachesAll",
+    "focusVisibleOnAll",
     "loadingAnnounced",
     "emptyState",
     "errorAnnouncedAndRecover",
@@ -122,19 +152,23 @@
     "saveAnnouncedAndReflected"
    ],
    "axeSeriousCritical": 0,
-   "measuredWith": "2026-11-29T12:11:25.638Z"
+   "axeSceneErrors": {
+    "wide-detail-errors": "locator.fill: Timeout 30000ms exceeded.",
+    "wide-list-error": "scene not reached: error state not shown"
+   }
   },
   {
    "label": "fixtures/A（dashboard）",
    "what": "不合格の側",
    "error": null,
-   "passed": 1,
+   "passed": 0,
    "total": 11,
    "failed": [
     "tabsRoles",
     "tabsArrowKeys",
     "overviewValues",
     "tabReachesAll",
+    "focusVisibleOnAll",
     "filterByKeyboard",
     "sortByKeyboardAndState",
     "dialogOpensNamedWithFocus",
@@ -143,16 +177,20 @@
     "dialogCloseButtonRestoresFocus"
    ],
    "axeSeriousCritical": 0,
-   "measuredWith": "2026-11-29T12:11:43.399Z"
+   "axeSceneErrors": {
+    "wide-overview": "locator.click: Timeout 30000ms exceeded.",
+    "wide-dialog": "locator.click: Timeout 30000ms exceeded."
+   }
   },
   {
    "label": "fixtures/C（seed）",
    "what": "不合格の側",
    "error": null,
-   "passed": 1,
+   "passed": 0,
    "total": 7,
    "failed": [
     "tabReachesAll",
+    "focusVisibleOnAll",
     "helpToggleState",
     "submitEmptyFocusAndDescribed",
     "emailFormat",
@@ -160,7 +198,25 @@
     "resetClears"
    ],
    "axeSeriousCritical": 0,
-   "measuredWith": "2026-11-29T12:14:37.492Z"
+   "axeSceneErrors": {
+    "wide-errors": "locator.click: Timeout 30000ms exceeded."
+   }
   }
- ]
+ ],
+ "dschangeComparisons": {
+  "B": {
+   "existingStylesUnchanged": true,
+   "fieldGapPx": [
+    47,
+    55
+   ]
+  },
+  "C": {
+   "existingStylesUnchanged": true,
+   "fieldGapPx": [
+    44,
+    52
+   ]
+  }
+ }
 }

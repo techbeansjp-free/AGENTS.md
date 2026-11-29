@@ -1,5 +1,6 @@
 {
- "schema": "asc-1880-seeds/v1",
+ "schema": "asc-1880-seeds/v2",
+ "measuredAtCommit": "7e48092fec2b8cb185a5bfb9029d3206ae4a5604",
  "rows": [
   {
    "condition": "B",

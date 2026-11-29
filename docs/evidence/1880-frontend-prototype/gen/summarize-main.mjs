@@ -14,6 +14,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const evidence = path.resolve(here, '..');
 const args = process.argv.slice(2);
 const [cfgFile, runsRoot, measureRoot, seedDir, resultsDir] = args.map((a) => path.resolve(a));
+const noFix = args.includes('--no-fix');
 const bi = args.indexOf('--blind');
 const blind = bi >= 0 ? {key: path.resolve(args[bi + 1]), judgements: path.resolve(args[bi + 2])} : null;
 const cfg = loadConfig(cfgFile);
@@ -63,7 +64,11 @@ for (const s of scheduleOf(cfg).filter((x) => x.case !== 'seed')) {
   const m0 = readJson(path.join(measureRoot, `${id}.json`));
   const retry = readJson(path.join(measureRoot, `${id}.retry.json`));
   const toolFail = (x) => Boolean(x) && ((x.error && x.error !== 'build failed' && !(x.error === 'npm ci failed' && prep?.npmInstall) && !/^server not ready/.test(x.error)) || (!x.error && !x.measure));
-  const m = toolFail(m0) && retry ? retry : m0;
+  const m1 = toolFail(m0) && retry ? retry : m0;
+  // 固定の後の測定の直し（README）で測り直した結果（<id>.fix.json）。--no-fixで直す前の結果だけで集計する。
+  const fix = noFix ? null : readJson(path.join(measureRoot, `${id}.fix.json`));
+  const m = fix ?? m1;
+  const usedFix = Boolean(fix);
   const row = {id, case: s.case, condition: s.cond, rep: s.rep, generated: Boolean(meta)};
   if (meta) {
     const u = meta.usage ?? {};
@@ -149,6 +154,7 @@ for (const s of scheduleOf(cfg).filter((x) => x.case !== 'seed')) {
     }
   }
   if (row.measured && !row.buildOk) Object.assign(row, {keyboardPassed: 0, kfPassed: 0, kfTotal: KF_TOTAL[s.case]});
+  if (usedFix) row.measuredWithFix = true;
   rows.push(row);
 }
 
