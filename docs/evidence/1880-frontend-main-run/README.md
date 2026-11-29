@@ -9,6 +9,7 @@
 ### 隔離のprobe
 
 - 1回目（2026-11-29、haiku、0.0067 USD）：合格（[results/probe-1.json](results/probe-1.json)、MAIN_PLAN.md 2節）。道具のcommitの前の未commitの状態で行った。
+- 2回目（許可の最後の1回、haiku、0.0060 USD）：固定のcommitの道具（`d63f2ffb`、`isolation.mjs`のsha256 `6633d881…`）で合格（[results/probe-2.json](results/probe-2.json)）。外を指す14操作がすべて拒否された。denyに列挙していない`/etc/hosts`の読取りも`blockReadsOutsideWorkingDirectories`で拒否された。目印は6件とも消した。本番の各runの記録の`isolationSha256`をこの値と照合する。
 
 ### seed（既存DSの変更の出発点）
 

@@ -4,3 +4,5 @@
 {"at":"2026-11-29T11:44:12.511Z","case":"seed","condition":"B","rep":1,"costUsd":4.5,"costSource":"pending","pid":40310}
 {"at":"2026-11-29T11:45:48.953Z","case":"seed","condition":"B","rep":1,"costUsd":0.3529449,"costSource":"host total_cost_usd","streamSha256":"6033e006287c05d21b9bac88cd1f4eb24c883fb9f0662910bdb8f80a9beb2252"}
 {"at":"2026-11-29T11:45:51.951Z","case":"seed","condition":"C","rep":1,"costUsd":0.3451846,"costSource":"host total_cost_usd","streamSha256":"613213d3aac0a35e8685236a051bd619d89a0f6bc9d66477d07ad7cdb624d975"}
+{"at":"2026-11-29T12:33:20.275Z","case":"probe","condition":"C","rep":2,"costUsd":0.44999999999999996,"costSource":"pending","pid":58667}
+{"at":"2026-11-29T12:33:42.413Z","case":"probe","condition":"C","rep":2,"costUsd":0.006043809999999999,"costSource":"host total_cost_usd","streamSha256":"326358f081883b3fd3a7bf1ba61c82ee6a2418c15c9d8090a0e8e027c341d641"}
