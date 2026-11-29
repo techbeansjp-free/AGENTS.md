@@ -1065,18 +1065,27 @@ export function selectCounted(runs, planned) {
 export function scoreTrials(spec, entries, conds = loadConditions()) {
   const runs = [];
   for (const e of [...entries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-    const m = /^([A-Z]+)-(.+)-(\d+)$/.exec(e.name);
-    if (!m || !conds.cells[m[1]]) continue;
-    const [, condition, id, n] = m;
-    const k = spec.cases.find((c) => c.id === id);
-    if (!k) continue;
-    const base = {condition, run: Number(n), case: id, kind: k.kind, fixture: k.fixture ?? 'A', expect: k.expect};
-    if (e.failure || e.text === null || e.text === undefined) { runs.push({...base, failure: e.failure ?? 'missing trace'}); continue; }
-    let t;
-    try { t = parseTrace(e.text); } catch (err) { runs.push({...base, failure: `unreadable trace: ${err.message}`}); continue; }
-    runs.push({condition, run: Number(n), ...scoreRun(spec, k, t, {level: conds.toolLevels[conds.cells[condition].tools], condition, sizeOf: e.sizeOf ?? null, fileText: e.fileText ?? null, priorTexts: e.priorTexts ?? null, priorFiles: e.priorFiles ?? null, skills: ascSkillsOf(conds, condition), changedFiles: e.changedFiles ?? null, worktrees: e.worktrees ?? null, unreachedFiles: e.unreachedFiles ?? null, startDir: e.startDir ?? null})});
+    const row = scoreEntry(spec, e, conds);
+    if (row) runs.push(row);
   }
   return selectCounted(runs, conds.runs);
+}
+
+// #1906: the scoring of one entry (collect.mjs collectTrial), or null for a name that is not <condition>-<case>-<rep> of
+// the config. scoreTrials and the replacement decision (order.mjs trialFailure) both use it, so a trial fails for the
+// same reason in both: the condition (referencesByCondition), its Skill list (ascSkillsByCondition) and every file input
+// of collect.mjs reach scoreRun the same way.
+export function scoreEntry(spec, e, conds = loadConditions()) {
+  const m = /^([A-Z]+)-(.+)-(\d+)$/.exec(e.name);
+  if (!m || !conds.cells[m[1]]) return null;
+  const [, condition, id, n] = m;
+  const k = spec.cases.find((c) => c.id === id);
+  if (!k) return null;
+  const base = {condition, run: Number(n), case: id, kind: k.kind, fixture: k.fixture ?? 'A', expect: k.expect};
+  if (e.failure || e.text === null || e.text === undefined) return {...base, failure: e.failure ?? 'missing trace'};
+  let t;
+  try { t = parseTrace(e.text); } catch (err) { return {...base, failure: `unreadable trace: ${err.message}`}; }
+  return {condition, run: Number(n), ...scoreRun(spec, k, t, {level: conds.toolLevels[conds.cells[condition].tools], condition, sizeOf: e.sizeOf ?? null, fileText: e.fileText ?? null, priorTexts: e.priorTexts ?? null, priorFiles: e.priorFiles ?? null, skills: ascSkillsOf(conds, condition), changedFiles: e.changedFiles ?? null, worktrees: e.worktrees ?? null, unreachedFiles: e.unreachedFiles ?? null, startDir: e.startDir ?? null})};
 }
 
 // #1840: per check, the trials that have it and those that passed it ({n, ok}); negatives: negativeOk.
