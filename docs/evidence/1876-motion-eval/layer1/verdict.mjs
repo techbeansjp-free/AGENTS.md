@@ -24,7 +24,7 @@ export function verdict(args) {
   const c = args.marginChoice;
   if (args.margin !== undefined) { if (![0, 1].includes(args.margin)) throw new Error('margin must be 0 or 1'); return {...verdictAt(args), byMargin}; }
   if (c && ![0, 1].includes(c.margin)) throw new Error('marginChoice.margin must be 0 or 1');
-  if (c && !(typeof c.reference === 'string' && /^https:\/\//.test(c.reference) && !Number.isNaN(Date.parse(c.at)))) throw new Error('marginChoice needs at (ISO time) and reference (https URL)');
+  if (c && !(typeof c.reference === 'string' && /^https:\/\//.test(c.reference) && /(Z|[+-]\d\d:\d\d)$/.test(String(c.at)) && !Number.isNaN(Date.parse(c.at)))) throw new Error('marginChoice needs at (ISO time with a time zone) and reference (https URL)');
   const started = Date.parse(args.layer1?.startedAt ?? '');
   if (!c || Number.isNaN(started) || Date.parse(c.at) >= started) {
     const v = verdictAt({...args, margin: MARGIN});
@@ -81,6 +81,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const md = fs.readFileSync(`${cfg}/decision-criteria.md`, 'utf8'), blk = /```text\nlayer1-fixed\n([\s\S]*?)```/.exec(md);
   const want = blk ? Object.fromEntries(blk[1].trim().split('\n').map((l) => l.trim().split(/\s+/)).map(([h, f]) => [f, h])) : {};
   const bad = [...new Set([...Object.keys(want), ...Object.keys(layer1?.tools ?? {})])].filter((k) => want[k] !== layer1?.tools?.[k]);
+  // and the tools as they are now (verdict.mjs itself, tally.mjs) must still be the fixed ones.
+  const {currentFixed} = await import('./run.mjs');
+  const now = currentFixed();
+  bad.push(...Object.keys(want).filter((k) => want[k] !== now[k]).map((k) => `${k} (now)`));
   if (!blk || bad.length) { console.error(`refused: layer1.json tools differ from layer1-fixed: ${bad.join(', ') || 'no block'}`); process.exit(3); }
   console.log(JSON.stringify(verdict({allowUnfixed: false, marginChoice: read('--margin-choice'), layer1, runs: read('--runs'), trials: read('--trials'), judge: read('--judge'), stage2: a.includes('--stage2'), ownerLayer3: read('--owner-layer3')}), null, 1));
 }
