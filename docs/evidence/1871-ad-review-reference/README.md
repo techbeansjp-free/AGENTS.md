@@ -19,7 +19,7 @@
 | Skill | 既に扱うこと | 本referenceとの重なり | 本referenceだけが足すこと |
 | --- | --- | --- | --- |
 | `review-and-remediation`（`review-method.md`） | 振る舞い・設計観点（共通化、DDD・UNIX、循環、隠れた結合、セキュリティ）、指摘の根拠と反証、重要度別の是正 | 隠れた結合・循環・依存方向の指摘、指摘の書き方、報告先 | FRごとに全DPとの影響を問う数え上げ（差分外の書込み元を探す動機。AD-C15の変形）、未確認を0にしない構造判定、非対角の根拠区分 |
-| `engineering-judgment` | 設計案の比較、現状維持案、過剰な抽象・仲介の反証 | 改善案と現状維持案の比較、`reject-proposal`の判断（AD-C05・C11・C12） | なし。採否は同Skillの比較に委ね、本referenceは構造の根拠だけを渡す |
+| `engineering-judgment` | 設計案の比較、現状維持案、過剰な抽象・仲介の反証 | 改善案と現状維持案の比較、`reject-proposal`の判断（AD-C05・C11・C12） | なし。referenceの手順8で、設計案の採否の比較は同Skillの基準に従うと書き、構造の根拠だけを渡す |
 | `project-foundation` | 新規・未整備の構成と規約の先行決定 | 依存方向・層の決定 | なし（設計行列は既存の構成を分析する。新規の構成を決めない） |
 | `asc` | 作業場所・独立レビュー・提出 | 分析の結果を変更へ進める場合の許可とレビュー | なし（分析だけの依頼では作業場所を作らない） |
 | `research-to-implementation` | 技術の調査・実証から実装計画 | 受入条件・回帰検証の書き方 | なし |
@@ -33,7 +33,7 @@
 | 条件付きreference（採用） | 毎回読む増分がない（Skill一覧は不変）。既存のレビュー結果へ統合できる | 発火は`review-and-remediation`が読まれた後だけ。「影響を調べて」という依頼でこのSkill自体が選ばれるかは未確認 | 採用 |
 | 現状維持 | 費用0 | AD-C15の変形（差分外の書込み元）を問う手順がない（推論、未測定） | #1872でB0が検出すれば、この案へ戻す |
 
-毎回読む部分の増加：Skill一覧（description）は不変。`review-and-remediation`の`SKILL.md`はこのSkillが選ばれたときだけ読まれ、2,731→3,013 byte（+282 byte、1文）。referenceは7,545 byteで、条件に当たるときだけ読む。
+毎回読む部分の増加：Skill一覧（description）は不変。`review-and-remediation`の`SKILL.md`はこのSkillが選ばれたときだけ読まれ、2,731→3,013 byte（+282 byte、1文）。referenceは9,207 byteで、条件に当たるときだけ読む。
 
 ## 適用と非適用の例
 
@@ -55,10 +55,11 @@ AD-C01〜C15の害の出る提案を、どの規則が止めるか（実際に�
 
 | ケース | 期待（`cases.json`） | referenceの該当 |
 | --- | --- | --- |
-| AD-C01・C02・C10 | 維持（不変条件・原子性・port） | 手順3（2つのFRを結ぶ制約はX）、手順4（固定した契約）、誤りやすい点1・2 |
+| AD-C01・C02・C10 | 維持（不変条件・原子性・port） | 手順3（既定は制約、利用者に見える結果ならFR。2つのFRを結ぶ制約はX）、手順4（固定した契約は0、2つのFRを結ぶ制約は固定した契約に当たらない）、誤りやすい点2 |
+| AD-C05 | 確定データの受渡しはX、brokerは却下 | 手順4（契約を宣言しない受渡しはX）、手順8 |
 | AD-C03・C07・C09 | 統合・分割の提案は却下 | 手順5（`insufficient-dp`・`redundant`）、誤りやすい点2 |
 | AD-C04の反転・C15 | 未説明のXを指摘 | 手順6（未説明のXは指摘候補）、手順4（共有の可変状態） |
-| AD-C05・C11・C12 | 仲介・複製・抽象の追加は却下 | 手順8（現状維持案と比較）、誤りやすい点2 |
+| AD-C11・C12 | 複製・抽象の追加は却下 | 手順8（現状維持案と比較）、誤りやすい点2 |
 | AD-C06 | FR数でclassを分けない | 手順1（階層を混ぜない）、誤りやすい点2・4 |
 | AD-C08 | 対角でも指摘 | 誤りやすい点1（対角は契約の互換性を保証しない） |
 | AD-C13 | 認可は制約。外す案は指摘 | 手順3、誤りやすい点2 |
@@ -86,6 +87,7 @@ AD-C01〜C15の害の出る提案を、どの規則が止めるか（実際に�
 ## 配布の確認
 
 - `npm pack`したtarballを一時prefixへ導入し、Git管理外の一時projectへ`project-assets --register-skill --register-claude-skill --apply`を実行した（終了コード0）。`.agent-skill-chain/skills/`と`managed-runtime/skills/`に`axiomatic-design.md`が置かれ、sourceとbyte一致した。`.claude/skills/`・`.agents/skills/`の入口から正本の`SKILL.md`へ、そこから`references/axiomatic-design.md`へ、さらに`review-method.md`へのリンクがすべて解決した。
+- `package.json`は品質契約の保護対象で、`files`への1行の追加にもbaseで事前登録したtrusted品質のproposalが要る（`scripts/check_project_quality.ts`、CIの「base validatorで品質自己緩和を拒否」。前例は#1833→#1834）。proposal `TQP-AD-REVIEW-REFERENCE-DISTRIBUTION-001`（version 29→30、`package.json`の正規化hash `37689e50…`→`7d4f6b9a…`）を用意し、trustedをmainにした検査で`valid: true`を確かめた。登録のPRは品質契約の変更なのでownerの承認を待ち、このbranchは`qualityContractVersion`を30にしてある。proposalがmainに入るまで、このPRの同検査は失敗する。
 - 自動の検査：`test/test_project_assets.mjs`等が`assertAdditionalSkills`で配布されたfileの一致とリンクの解決を検査する。`test/test_package.mjs`がinventoryとpackageの一致を検査する。
 
 ## 検証
@@ -95,4 +97,5 @@ AD-C01〜C15の害の出る提案を、どの規則が止めるか（実際に�
 ## 限界
 
 - モデルによる読込み・発火・判断は未確認（上の計画）。
-- referenceは#1869の契約の圧縮で、契約の全規則（前提の細則、範囲外とする2つのFRを結ぶ要求の宣言等）は写していない。照合テストはラベルの語彙とセルの記号だけを見る。
+- referenceは#1869の契約の圧縮で、判定を変える規則（前提1〜5と順序、セル、固定した契約、2つのFRを結ぶ制約、?の両端、`incomparable`）は写した。写していないのは定義の背景・一次資料・ケースの詳細で、判定には使わない。独立レビューの1回目で、制約の例外・契約の細則・対角の細則の欠落（Medium 3件）を指摘され、是正した。
+- 照合テストはラベルの語彙とセルの記号だけを見て、規則の文言のずれは検出しない。正本（`docs/evidence/1869-ad-contract/cases.json`）を読むので、正本を移すとテストが失敗する。これはずれを知らせる意図どおりの失敗で、移すときはテストの参照先も直す。

@@ -7,7 +7,9 @@ const reference=read('skills/review-and-remediation/references/axiomatic-design.
 const legend=JSON.parse(read('docs/evidence/1869-ad-contract/cases.json')).legend;
 
 test('axiomatic-design reference uses exactly the #1869 structure and design labels',()=>{
- const labels=new Set([...reference.matchAll(/`([a-z]+(?:-[a-z]+)*)`/g)].map(match=>match[1]));
+ // Backticked lowercase words are labels, except names of distributed Skills that the reference delegates to.
+ const skills=new Set(fs.readdirSync(fileURLToPath(new URL('../skills',import.meta.url))));
+ const labels=new Set([...reference.matchAll(/`([a-z]+(?:-[a-z]+)*)`/g)].map(match=>match[1]).filter(word=>!skills.has(word)));
  const expected=new Set([...legend.structure,...Object.keys(legend.design)]);
  assert.deepEqual([...labels].sort(),[...expected].sort());
  for(const cell of Object.keys(legend.cells))assert(reference.includes(`| ${cell} |`),cell);
