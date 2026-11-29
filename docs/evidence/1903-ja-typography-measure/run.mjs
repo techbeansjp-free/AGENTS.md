@@ -50,22 +50,28 @@ export function wmedian(pairs) {
 }
 const share = (pairs, ok) => { const t = pairs.reduce((s, [, w]) => s + w, 0); return t ? round(pairs.filter(([v]) => v != null && ok(v)).reduce((s, [, w]) => s + w, 0) / t, 3) : null; };
 const miss = (reason) => ({status: 'missing', reason});
+// missing because the width offered no occasion to fail (plan.md 7), as opposed to a failed measurement
+const noChance = (reason) => ({status: 'missing', reason, noOpportunity: true});
 
 export function measureWidth(pg) {
-  if (pg.error) { const m = miss(`描画の失敗：${pg.error}`); return {F: m, S: m, L: m, T: m, C: m, K1: m, K2: m, H1: m, W1: m, W2: m}; }
+  if (!pg || pg.error) { const m = miss(pg ? `描画の失敗：${pg.error}` : 'この幅の記録が無い'); return {F: m, S: m, L: m, T: m, C: m, K1: m, K2: m, H1: m, W1: m, W2: m}; }
   const ja = pg.containers;
   const body = ja.filter((c) => c.body);
   const r = {};
   // F
   {
-    const used = {}; const nonJa = {};
-    for (const c of ja) for (const id of c.peIds) for (const f of pg.fonts[id] ?? []) {
-      used[f.family] = (used[f.family] ?? 0) + f.glyphs;
-      if (NON_JA_CJK.test(f.family) && f.glyphs > 0) nonJa[f.family] = (nonJa[f.family] ?? 0) + f.glyphs;
+    // used: all glyphs of the Japanese containers' elements (W2); jaUsed: glyphs of their kana/kanji only (the probe; F)
+    const used = {}; const jaUsed = {}; const nonJa = {};
+    for (const c of ja) for (const id of c.peIds) {
+      for (const f of pg.fonts[id] ?? []) used[f.family] = (used[f.family] ?? 0) + f.glyphs;
+      for (const f of pg.fontsJa?.[id] ?? []) {
+        jaUsed[f.family] = (jaUsed[f.family] ?? 0) + f.glyphs;
+        if (NON_JA_CJK.test(f.family) && f.glyphs > 0) nonJa[f.family] = (nonJa[f.family] ?? 0) + f.glyphs;
+      }
     }
     const fontReq = pg.external.filter((u) => FONT_URL.test(u));
     const faceErr = (pg.fontFaces ?? []).filter((f) => f.status === 'error');
-    const otherCjk = Object.keys(used).filter((f) => /CJK|IPA|WenQuanYi|Unifont/i.test(f) && !NON_JA_CJK.test(f) && !JA_CJK.test(f));
+    const otherCjk = Object.keys(jaUsed).filter((f) => !NON_JA_CJK.test(f) && !JA_CJK.test(f));
     const specified = {};
     for (const c of ja) { const k = `${c.familyFirst}${c.familyFirstInstalled === true ? '' : c.familyFirstInstalled === 'generic' ? '（汎用名）' : '（未導入）'}`; specified[k] = (specified[k] ?? 0) + c.n; }
     const fails = [];
@@ -73,7 +79,8 @@ export function measureWidth(pg) {
     if (fontReq.length) fails.push(`ページ外の書体の要求 ${fontReq.length}件`);
     if (faceErr.length) fails.push(`@font-faceの失敗 ${faceErr.length}件`);
     r.F = !ja.length ? miss('日本語のまとまりが無い')
-      : {status: fails.length ? 'fail' : 'pass', reason: fails.join('；') || null, used, specifiedFirst: specified, externalRequests: pg.external.length, fontRequests: fontReq, fontFaces: pg.fontFaces, unclassifiedCjkFonts: otherCjk};
+      : !fails.length && otherCjk.length ? miss(`仮名・漢字を、表に無い書体が描いた（${otherCjk.join('、')}）`)
+      : {status: fails.length ? 'fail' : 'pass', jaGlyphFonts: jaUsed, reason: fails.join('；') || null, used, specifiedFirst: specified, externalRequests: pg.external.length, fontRequests: fontReq, fontFaces: pg.fontFaces, unclassifiedCjkFonts: otherCjk};
   }
   // S, L, T, C (body)
   if (!body.length) { const m = miss('本文の条件（4）を満たすまとまりが無い'); Object.assign(r, {S: m, L: m, T: m, C: m}); }
@@ -91,12 +98,14 @@ export function measureWidth(pg) {
     const tp = w((c) => c.lsPx / c.fs); const t = round(wmedian(tp), 3);
     const rt = round(wmedian(body.map((c) => [c.kanjiAdvancePx == null ? null : c.kanjiAdvancePx / c.fs - 1, c.n])), 3);
     r.T = {status: t >= 0 && t <= 0.05 ? 'pass' : 'fail', value: t, rendered: rt, renderedDiffers: rt != null && Math.abs(rt - t) > 0.01, min: round(Math.min(...tp.map(([v]) => v)), 3), max: round(Math.max(...tp.map(([v]) => v)), 3), shareAbove002: share(tp, (v) => round(v, 3) > 0.02)};
-    const multi = body.filter((c) => c.lines >= 2);
+    // 2+ line bodies, and 1-line bodies whose line is already over the limit (plan.md 6 C)
+    const limit = (c) => (c.vertical ? 58 : 45);
+    const multi = body.filter((c) => c.lines >= 2 || c.maxLineEm > limit(c));
     const wm = (f) => multi.map((c) => [f(c), c.n]);
-    if (!multi.length) r.C = miss('2行以上の本文が無い');
+    if (!multi.length) r.C = noChance('2行以上の本文も、1行で上限を超える本文も無い');
     else {
-      const ex = wmedian(wm((c) => c.maxLineEm - (c.vertical ? 58 : 45)));
-      r.C = {status: ex <= 0 ? 'pass' : 'fail', value: round(wmedian(wm((c) => c.maxLineEm)), 1), bodies: multi.length, vertical: multi.filter((c) => c.vertical).length, max: round(Math.max(...multi.map((c) => c.maxLineEm)), 1),
+      const ex = wmedian(wm((c) => c.maxLineEm - limit(c)));
+      r.C = {status: ex <= 0 ? 'pass' : 'fail', value: round(wmedian(wm((c) => c.maxLineEm)), 1), bodies: multi.length, singleLineOver: multi.filter((c) => c.lines < 2).length, vertical: multi.filter((c) => c.vertical).length, max: round(Math.max(...multi.map((c) => c.maxLineEm)), 1),
         maxLineChars: wmedian(wm((c) => c.maxLineChars)), shareAbove40: share(wm((c) => c.maxLineEm - (c.vertical ? 52 : 40)), (v) => v > 0), contentEm: round(wmedian(w((c) => c.contentEm)), 1)};
     }
   }
@@ -106,12 +115,13 @@ export function measureWidth(pg) {
     const soft = ja.reduce((s, c) => s + c.softBreaks, 0); const skipped = ja.reduce((s, c) => s + c.skippedBreaks, 0);
     const styles = Object.fromEntries(['lineBreak', 'wordBreak', 'overflowWrap', 'whiteSpace'].map((k) => [k, [...new Set(ja.map((c) => c.styles[k]))]]));
     const k1 = all.filter((x) => x.type === 'start' || x.type === 'end');
-    r.K1 = soft < 10 ? miss(`自動の改行が10件未満（${soft}件）`)
+    r.K1 = soft < 10 ? noChance(`自動の改行が10件未満（${soft}件）`)
       : {status: k1.length ? 'fail' : 'pass', violations: k1.length, softBreaks: soft, skippedBreaks: skipped, examples: k1.slice(0, 20), styles};
+    if (r.K1.status === 'missing') Object.assign(r.K1, {softBreaks: soft, violations: k1.length});
     const sp = all.filter((x) => x.type === 'western' || x.type === 'numeral');
     const k2 = sp.filter((x) => !x.overLong); const over = sp.filter((x) => x.overLong);
     const latin = ja.some((c) => c.hasLatinRun);
-    r.K2 = soft < 10 ? miss(`自動の改行が10件未満（${soft}件）`) : !latin ? miss('欧字・数字の2字以上の連続が無い')
+    r.K2 = soft < 10 ? noChance(`自動の改行が10件未満（${soft}件）`) : !latin ? noChance('欧字・数字の2字以上の連続が無い')
       : {status: k2.length ? 'fail' : 'pass', violations: k2.length, overLongExcluded: over.length, softBreaks: soft, examples: k2.slice(0, 20), overLongExamples: over.slice(0, 10), styles};
   }
   // H1 (headings; judged at the narrow width only)
@@ -119,7 +129,9 @@ export function measureWidth(pg) {
     const hs = ja.filter((c) => c.role === 'heading');
     const ml = hs.filter((c) => c.lines >= 2);
     const bad = ml.filter((c) => c.violations.some((x) => !x.overLong) || c.lastLineChars <= 1);
-    r.H1 = !ml.length ? {...miss(`2行以上の日本語の見出しが無い（見出し${hs.length}件）`), headings: hs.length, multiLine: 0, katakanaSplits: 0, all: hs.map((c) => ({tag: c.tag, fs: c.fs, lines: c.lineTexts}))}
+    const allH = hs.map((c) => ({tag: c.tag, fs: c.fs, lines: c.lineTexts}));
+    r.H1 = !hs.length ? {...miss('日本語の見出しが無い'), headings: 0, multiLine: 0, katakanaSplits: 0, all: []}
+      : !ml.length ? {status: 'pass', noWrap: true, reason: `見出し${hs.length}件がすべて1行に収まり、折返しが無い`, headings: hs.length, multiLine: 0, katakanaSplits: 0, all: allH}
       : {status: bad.length ? 'fail' : 'pass', headings: hs.length, multiLine: ml.length, bad: bad.map((c) => ({tag: c.tag, lines: c.lineTexts, violations: c.violations.map((x) => x.type)})),
         katakanaSplits: hs.reduce((s, c) => s + c.katakanaSplits, 0), all: hs.map((c) => ({tag: c.tag, fs: c.fs, lines: c.lineTexts}))};
   }
@@ -130,23 +142,31 @@ export function measureWidth(pg) {
     r.W1 = {status: 'undetermined', reason: 'text-autospaceに未対応のChromiumのため判定しない（plan.md 6）', boundaries: used.length, excludedOver05: gaps.length - used.length,
       letter: part('letter'), digit: part('digit'), gapMedianEm: round(wmedian(used.map((x) => [x.g, 1])), 3), textAutospace: [...new Set(ja.map((c) => c.styles.textAutospace))]};
     const latinFonts = {};
-    for (const [fam, n] of Object.entries(r.F.used ?? {})) if (!/CJK|IPA/i.test(fam)) latinFonts[fam] = n;
+    for (const [fam, n] of Object.entries(r.F.used ?? {})) if (!/CJK|IPA|WenQuanYi|Unifont/i.test(fam)) latinFonts[fam] = n;
     r.W2 = {status: 'undetermined', reason: '記録だけ（閾値の出典が無い）', nonCjkFonts: latinFonts};
   }
   return r;
 }
 
 const ITEMS = ['F', 'S', 'L', 'T', 'C', 'K1', 'K2', 'H1'];
+// plan.md 7: fail if either width fails; pass if both pass, or one passes and the other had no occasion to fail;
+// otherwise missing. 'chance' says whether the screen offered at least one real occasion to fail.
 export function screenStatus(item, wide, narrow) {
-  if (item === 'H1') return narrow.H1.status === 'pass' || narrow.H1.status === 'fail' ? narrow.H1.status : 'missing';
-  const s = [wide[item].status, narrow[item].status];
-  if (s.includes('fail')) return 'fail';
-  if (s.includes('missing')) return 'missing';
-  return 'pass';
+  if (item === 'H1') {
+    const h = narrow.H1;
+    return h.status === 'missing' ? {status: 'missing', chance: false} : {status: h.status, chance: !h.noWrap};
+  }
+  const [a, b] = [wide[item], narrow[item]];
+  if (a.status === 'fail' || b.status === 'fail') return {status: 'fail', chance: true};
+  if (a.status === 'pass' && b.status === 'pass') return {status: 'pass', chance: true};
+  const one = [a, b].find((x) => x.status === 'pass'); const other = [a, b].find((x) => x.status !== 'pass');
+  if (one && other.noOpportunity) return {status: 'pass', chance: true, oneWidth: true};
+  return {status: 'missing', chance: false};
 }
-export function classify(nMeasured, nFail) {
+// plan.md 8
+export function classify(nMeasured, nFail, nChance) {
   if (nFail >= 3) return '不足';
-  if (nFail === 0 && nMeasured >= 30) return '十分';
+  if (nFail === 0 && nMeasured >= 30 && nChance >= 18) return '十分';
   return '未判定';
 }
 
@@ -156,16 +176,20 @@ export function aggregate(raw) {
   const screens = [];
   for (const [key, ws] of byKey) {
     const wide = measureWidth(ws.wide); const narrow = measureWidth(ws.narrow);
-    const status = Object.fromEntries(ITEMS.map((i) => [i, screenStatus(i, wide, narrow)]));
+    const st = Object.fromEntries(ITEMS.map((i) => [i, screenStatus(i, wide, narrow)]));
+    const status = Object.fromEntries(ITEMS.map((i) => [i, st[i].status]));
+    const chance = Object.fromEntries(ITEMS.map((i) => [i, st[i].chance]));
+    const oneWidth = ITEMS.filter((i) => st[i].oneWidth);
     const reasons = Object.fromEntries(ITEMS.filter((i) => status[i] === 'missing').map((i) => [i, i === 'H1' ? narrow.H1.reason : [wide[i].reason, narrow[i].reason].filter(Boolean).join(' / ')]));
-    screens.push({key, case: ws.wide.case, condition: key.split('/')[1][0], viewport: {wide: ws.wide.viewport, narrow: ws.narrow.viewport}, status, missingReasons: reasons, wide, narrow});
+    screens.push({key, case: (ws.wide ?? ws.narrow).case, condition: key.split('/')[1][0], viewport: {wide: ws.wide?.viewport, narrow: ws.narrow?.viewport}, status, chance, oneWidth, missingReasons: reasons, wide, narrow});
   }
   const items = {};
   for (const i of ITEMS) {
     const st = screens.map((s) => s.status[i]);
     const m = st.filter((x) => x !== 'missing').length; const f = st.filter((x) => x === 'fail').length;
     const a = screens.filter((s) => s.condition === 'A').map((s) => s.status[i]);
-    items[i] = {measured: m, fail: f, missing: st.length - m, class: classify(m, f),
+    const ch = screens.filter((s) => s.status[i] !== 'missing' && s.chance[i]).length;
+    items[i] = {measured: m, fail: f, missing: st.length - m, withChance: ch, oneWidthPass: screens.filter((s) => s.oneWidth.includes(i)).length, class: classify(m, f, ch),
       failScreens: screens.filter((s) => s.status[i] === 'fail').map((s) => s.key), missingScreens: screens.filter((s) => s.status[i] === 'missing').map((s) => `${s.key}: ${s.missingReasons[i]}`),
       conditionA: {measured: a.filter((x) => x !== 'missing').length, fail: a.filter((x) => x === 'fail').length}};
   }
@@ -177,6 +201,31 @@ export function aggregate(raw) {
   const classes = ITEMS.map((i) => items[i].class);
   const overall = classes.includes('不足') ? '不足' : classes.every((c) => c === '十分') ? '十分' : '未判定';
   return {items, overall, overallScope: '判定する項目（F・S・L・T・C・K1・K2・H1）から決めた。H2・W1・W2は含まない', screens};
+}
+
+// Compares the measurement of the synthetic fixtures with fixture/expected.json (plan.md 2).
+export function checkFixture(raw, expected) {
+  const bad = [];
+  for (const [key, widths] of Object.entries(expected)) {
+    if (key === 'note') continue;
+    for (const [w, exp] of Object.entries(widths)) {
+      const pg = raw.pages.find((p) => p.key === key && p.width === w);
+      if (!pg) { bad.push(`${key} ${w}: no record`); continue; }
+      const m = measureWidth(pg);
+      for (const [item, st] of Object.entries(exp.items ?? {})) if (m[item].status !== st) bad.push(`${key} ${w} ${item}: ${m[item].status} (expected ${st}) ${m[item].reason ?? ''}`);
+      for (const ec of exp.containers ?? []) {
+        const c = pg.containers.find((x) => (ec.cls === undefined || x.cls === ec.cls) && (!ec.tag || x.tag === ec.tag));
+        if (!c) { bad.push(`${key} ${w} container ${JSON.stringify(ec)}: not found`); continue; }
+        const label = `${key} ${w} ${ec.tag ?? ''}.${ec.cls ?? ''}`;
+        for (const k of ['n', 'lines', 'softBreaks', 'lastLineChars']) if (ec[k] !== undefined && c[k] !== ec[k]) bad.push(`${label} ${k}: ${c[k]} (expected ${ec[k]})`);
+        if (ec.pitchEm !== undefined && Math.abs(c.pitchPx / c.fs - ec.pitchEm) > 0.02) bad.push(`${label} pitchEm: ${round(c.pitchPx / c.fs, 3)} (expected ${ec.pitchEm})`);
+        const count = (type) => c.violations.filter((v) => v.type === type).length;
+        for (const [type, n] of Object.entries(ec.violations ?? {})) if (count(type) !== n) bad.push(`${label} ${type}: ${count(type)} (expected ${n})`);
+        for (const [type, n] of Object.entries(ec.violationsAtLeast ?? {})) if (count(type) < n) bad.push(`${label} ${type}: ${count(type)} (expected >= ${n})`);
+      }
+    }
+  }
+  return bad;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -212,11 +261,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const t0 = Date.now();
     docker(pagesDir, outDir, SCRIPT);
     console.log(`raw ${path.join(outDir, 'raw.json')} seconds ${Math.round((Date.now() - t0) / 1000)}`);
+    if (mode === 'fixture' && process.argv.includes('--check')) {
+      const bad = checkFixture(JSON.parse(fs.readFileSync(path.join(outDir, 'raw.json'), 'utf8')), JSON.parse(fs.readFileSync(path.join(path.resolve(a1), 'expected.json'), 'utf8')));
+      for (const b of bad) console.log('MISMATCH', b);
+      console.log(bad.length ? `fixture check: ${bad.length} mismatches` : 'fixture check: all expectations met');
+      if (bad.length) process.exitCode = 1;
+    }
   } else if (mode === 'aggregate') {
     const rawPath = path.resolve(a1);
     const raw = JSON.parse(fs.readFileSync(rawPath, 'utf8'));
     const res = aggregate(raw);
-    for (const [i, x] of Object.entries(res.items)) console.log(i.padEnd(3), x.class, x.measured != null ? `measured ${x.measured} fail ${x.fail} missing ${x.missing} A:${JSON.stringify(x.conditionA)}` : x.reason);
+    for (const [i, x] of Object.entries(res.items)) console.log(i.padEnd(3), x.class, x.measured != null ? `measured ${x.measured} fail ${x.fail} missing ${x.missing} withChance ${x.withChance} oneWidth ${x.oneWidthPass} A:${JSON.stringify(x.conditionA)}` : x.reason);
     console.log('overall', res.overall);
     if (process.argv.includes('--write')) {
       const families = path.join(path.dirname(rawPath), 'families.txt');

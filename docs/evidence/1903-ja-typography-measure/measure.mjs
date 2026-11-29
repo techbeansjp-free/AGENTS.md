@@ -30,6 +30,18 @@ function measurePage() {
   const cs = (e) => { let s = csCache.get(e); if (!s) { s = getComputedStyle(e); csCache.set(e, s); } return s; };
   const isInlineDisplay = (d) => d === 'inline' || d === 'contents';
   const containerOf = (el) => { for (let e = el; e; e = e.parentElement) if (!isInlineDisplay(cs(e).display)) return e; return document.body; };
+  const REPLACED = new Set(['IMG', 'svg', 'SVG', 'VIDEO', 'CANVAS', 'IFRAME', 'OBJECT', 'EMBED', 'INPUT', 'SELECT', 'TEXTAREA', 'METER', 'PROGRESS', 'math', 'MATH']);
+  // visually hidden text (clip/clip-path or a box of 1px or less with overflow clipped) is not seen (plan.md 4)
+  const hiddenCache = new Map();
+  const clippedAway = (el) => {
+    if (hiddenCache.has(el)) return hiddenCache.get(el);
+    let v = false;
+    const s = cs(el); const b = el.getBoundingClientRect();
+    if (/rect\(\s*0(px)?[\s,]+0(px)?[\s,]+0(px)?[\s,]+0(px)?\s*\)/.test(s.clip) || /inset\(\s*50%/.test(s.clipPath)) v = true;
+    else if (s.overflow !== 'visible' && (b.width <= 1 || b.height <= 1)) v = true;
+    else if (el.parentElement && el.parentElement !== document.body) v = clippedAway(el.parentElement);
+    hiddenCache.set(el, v); return v;
+  };
   const groups = new Map();
   const group = (c) => { let g = groups.get(c); if (!g) { g = []; groups.set(c, g); } return g; };
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
@@ -38,14 +50,16 @@ function measurePage() {
       if (['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT'].includes(n.tagName)) continue;
       const parent = n.parentElement; if (!parent) continue;
       const d = cs(n).display;
+      if (d === 'none') continue; // not rendered: neither a break nor an atomic box (plan.md 4)
       if (n.tagName === 'BR') group(containerOf(parent)).push({forced: true});
       else if (!isInlineDisplay(d)) group(containerOf(parent)).push(d.startsWith('inline') ? {atomic: true} : {forced: true});
+      else if (REPLACED.has(n.tagName)) group(containerOf(parent)).push({atomic: true}); // inline replaced element (img, svg, ...)
       continue;
     }
     const pe = n.parentElement;
     if (!pe || pe.closest('script,style,template,noscript')) continue;
     if (!n.textContent.length) continue;
-    if (!pe.checkVisibility({visibilityProperty: true, opacityProperty: true})) continue;
+    if (!pe.checkVisibility({visibilityProperty: true, opacityProperty: true}) || clippedAway(pe)) continue;
     const c = containerOf(pe);
     // a text node directly in a flex/grid container is an anonymous item of its own (plan.md 4)
     if (c === pe && /flex|grid/.test(cs(c).display)) group(c).push({forced: true});
@@ -75,8 +89,10 @@ function measurePage() {
         if (!r) continue;
         const fs = parseFloat(cs(it.pe).fontSize);
         // inline axis start/end, block axis start/end
-        const [i0, i1, b0, b1] = vertical ? [r.top, r.bottom, r.left, r.right] : [r.left, r.right, r.top, r.bottom];
-        seq.push({ch, i0, i1, b0, b1, fs, pe: it.pe});
+        const [i0, i1] = vertical ? [r.top, r.bottom] : [r.left, r.right];
+        // block-direction position of the character's box start (horizontal: top; vertical-rl: right edge, mirrored)
+        const bp = !vertical ? r.top : /lr$/.test(ccs.writingMode) ? r.left : -r.right;
+        seq.push({ch, i0, i1, bp, fs, pe: it.pe});
       }
     }
     const chars = seq.filter((s) => s.ch);
@@ -89,11 +105,13 @@ function measurePage() {
       if (s.forced) { pendingForced = true; continue; }
       if (s.atomic) { pendingAtomic = true; continue; }
       if (s.space) { pendingSpace++; continue; }
-      if (!cur || s.b0 >= cur.b1 - 1 || s.b1 <= cur.b0 + 1) {
-        cur = {chars: [], b0: s.b0, b1: s.b1, forcedBefore: pendingForced || !lines.length, atomicBefore: pendingAtomic};
+      // new line: the box start moved in the block direction by more than half of the larger character size (plan.md 4).
+      // Character boxes are the font's ascent+descent, not the line height, so boxes of adjacent lines can overlap.
+      if (!cur || s.bp - cur.bp > 0.5 * Math.max(cur.maxFs, s.fs)) {
+        cur = {chars: [], bp: s.bp, maxFs: s.fs, forcedBefore: pendingForced || !lines.length, atomicBefore: pendingAtomic, spaceBefore: pendingSpace};
         lines.push(cur);
-      } else { cur.b0 = Math.min(cur.b0, s.b0); cur.b1 = Math.max(cur.b1, s.b1); }
-      cur.chars.push({...s, spaceBefore: cur.chars.length ? pendingSpace : 0, atomicBefore: cur.chars.length ? pendingAtomic : false});
+      } else { cur.bp = Math.min(cur.bp, s.bp); cur.maxFs = Math.max(cur.maxFs, s.fs); }
+      cur.chars.push({...s, spaceBefore: pendingSpace, atomicBefore: cur.chars.length ? pendingAtomic : false});
       pendingForced = false; pendingAtomic = false; pendingSpace = 0;
     }
     // dominant text element (most characters)
@@ -104,7 +122,7 @@ function measurePage() {
     const fs = parseFloat(dcs.fontSize);
     const heading = !!c.closest('h1,h2,h3,h4,h5,h6,[role=heading]');
     const control = !!c.closest('button,nav,label,select,option,input,textarea');
-    const lineText = (l) => l.chars.map((s) => (s.spaceBefore ? ' ' : '') + s.ch).join('');
+    const lineText = (l) => l.chars.map((s, j) => (j && s.spaceBefore ? ' ' : '') + s.ch).join('');
     const ctx = (li, before) => {
       const a = lines[li - 1].chars.map((s) => s.ch).join('').slice(-10); const b = lines[li].chars.map((s) => s.ch).join('').slice(0, 10);
       return `${a}⏎${b}`;
@@ -121,7 +139,7 @@ function measurePage() {
       if (START_NG.has(next)) violations.push({type: 'start', ch: next, ctx: ctx(li)});
       if (END_NG.has(prev)) violations.push({type: 'end', ch: prev, ctx: ctx(li)});
       let split = null;
-      if (!lines[li].chars[0].spaceBefore) {
+      if (!lines[li].spaceBefore) {
         if (LAT.test(prev) && LAT.test(next) && !/[-‐]/.test(prev)) split = 'western';
         else if ((/[,.:]/.test(prev) && /[0-9]/.test(prev2) && /[0-9]/.test(next)) || (/[0-9]/.test(prev) && /[,.:]/.test(next) && /[0-9]/.test(next2))) split = 'numeral';
       }
@@ -130,7 +148,7 @@ function measurePage() {
         const flat = []; for (let k = 0; k < lines.length; k++) lines[k].chars.forEach((s, j) => flat.push({s, k, j}));
         const at = flat.findIndex((f) => f.k === li && f.j === 0);
         const TOK = /[A-Za-z0-9._\-\/:@]/;
-        const joined = (x) => x > 0 && !flat[x].s.spaceBefore && !flat[x].s.atomicBefore && !(flat[x].j === 0 && lines[flat[x].k].forcedBefore);
+        const joined = (x) => x > 0 && !flat[x].s.spaceBefore && !(flat[x].j === 0 ? lines[flat[x].k].forcedBefore || lines[flat[x].k].atomicBefore : flat[x].s.atomicBefore);
         let a0 = at - 1; while (a0 > 0 && TOK.test(flat[a0 - 1].s.ch) && joined(a0)) a0--;
         let a1 = at; while (a1 + 1 < flat.length && TOK.test(flat[a1 + 1].s.ch) && joined(a1 + 1)) a1++;
         const tokenPx = flat.slice(a0, a1 + 1).reduce((acc, f) => acc + (f.s.i1 - f.s.i0), 0);
@@ -141,7 +159,7 @@ function measurePage() {
     const lineEm = (l) => (Math.max(...l.chars.map((s) => s.i1)) - Math.min(...l.chars.map((s) => s.i0))) / fs;
     let maxLine = 0; let maxLineChars = 0;
     for (const l of lines) { const e = lineEm(l); if (e > maxLine) { maxLine = e; maxLineChars = l.chars.length; } }
-    const starts = lines.map((l) => (vertical ? -l.b1 : l.b0));
+    const starts = lines.map((l) => l.bp);
     const pitches = []; for (let k = 1; k < lines.length; k++) pitches.push(Math.abs(starts[k] - starts[k - 1]));
     pitches.sort((a, b) => a - b);
     const pitch = pitches.length ? pitches[Math.floor((pitches.length - 1) / 2)] : null;
@@ -176,7 +194,8 @@ function measurePage() {
     };
     if (heading) {
       rec.lineTexts = lines.map(lineText);
-      const last = lines[lines.length - 1].chars.map((s) => s.ch).filter((ch) => !TRAIL_PUNCT.has(ch));
+      const last = lines[lines.length - 1].chars.map((s) => s.ch);
+      while (last.length && TRAIL_PUNCT.has(last[last.length - 1])) last.pop(); // only trailing punctuation (plan.md 6 H1)
       rec.lastLineChars = last.length;
       let kata = 0;
       for (let li = 1; li < lines.length; li++) {
@@ -190,7 +209,18 @@ function measurePage() {
     rec.body = !heading && !control && chars.length >= 20;
     out.push(rec);
   }
-  for (const [pe, id] of peIndex) pe.setAttribute('data-asc1903-f', String(id)); // after all geometry is taken
+  // after all geometry is taken: mark the text elements, and add to each one an absolutely positioned probe holding only its
+  // kana/kanji, so that the fonts that drew Japanese glyphs are read apart from symbols and Latin (plan.md 5 F)
+  for (const [pe, id] of peIndex) {
+    pe.setAttribute('data-asc1903-f', String(id));
+    const ja = [...new Set([...pe.childNodes].filter((x) => x.nodeType === 3).flatMap((x) => [...x.textContent]).filter((ch) => KANA_KANJI.test(ch)))];
+    if (!ja.length) continue;
+    const probe = document.createElement('asc-probe');
+    probe.setAttribute('data-asc1903-p', String(id));
+    probe.style.cssText = 'position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none';
+    probe.textContent = ja.join('');
+    pe.appendChild(probe);
+  }
   const fontFaces = [...document.fonts].map((f) => ({family: f.family, status: f.status}));
   return {fontFaces, htmlLang: document.documentElement.getAttribute('lang'), rootLangJa: document.documentElement.matches(':lang(ja)'), containers: out, peCount: peIndex.size};
 }
@@ -205,19 +235,27 @@ for (const t of targets) {
     let opened;
     try {
       opened = await openPage(browser, t.file, {width: vp.width, height: vp.height, fixedNow: spec.fixedNow});
-      Object.assign(rec, await opened.page.evaluate(measurePage));
+      let timer;
+      Object.assign(rec, await Promise.race([opened.page.evaluate(measurePage),
+        new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout: measurement over 120 s')), 120000); })]).finally(() => clearTimeout(timer)));
       const cdp = await opened.ctx.newCDPSession(opened.page);
       await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
       const {root} = await cdp.send('DOM.getDocument', {depth: -1});
       const {nodeIds} = await cdp.send('DOM.querySelectorAll', {nodeId: root.nodeId, selector: '[data-asc1903-f]'});
-      const fonts = {};
-      for (const id of nodeIds) {
-        const {attributes} = await cdp.send('DOM.getAttributes', {nodeId: id});
-        const idx = attributes[attributes.indexOf('data-asc1903-f') + 1];
-        const {fonts: f} = await cdp.send('CSS.getPlatformFontsForNode', {nodeId: id});
-        fonts[idx] = f.map((x) => ({family: x.familyName, custom: x.isCustomFont, glyphs: x.glyphCount}));
-      }
-      rec.fonts = fonts;
+      const fontsOf = async (selector, attr) => {
+        const {nodeIds: ids} = await cdp.send('DOM.querySelectorAll', {nodeId: root.nodeId, selector});
+        const res = {};
+        for (const id of ids) {
+          const {attributes} = await cdp.send('DOM.getAttributes', {nodeId: id});
+          const idx = attributes[attributes.indexOf(attr) + 1];
+          const {fonts: f} = await cdp.send('CSS.getPlatformFontsForNode', {nodeId: id});
+          res[idx] = f.map((x) => ({family: x.familyName, custom: x.isCustomFont, glyphs: x.glyphCount}));
+        }
+        return res;
+      };
+      void nodeIds;
+      rec.fonts = await fontsOf('[data-asc1903-f]', 'data-asc1903-f');
+      rec.fontsJa = await fontsOf('[data-asc1903-p]', 'data-asc1903-p');
       for (const c of rec.containers) {
         const first = c.family.split(',')[0].trim().replace(/^["']|["']$/g, '');
         c.familyFirst = first;
