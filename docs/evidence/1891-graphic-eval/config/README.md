@@ -14,7 +14,7 @@
 
 ## 固定
 
-固定の記録のcommit：（固定の後に書く）
+固定の記録のcommit：`25b0c4abb99d4b5ab368268433dd43647fb5fdbc`（`fixation.mjs init`、2026-11-29（UTC）、台帳id `06585e6b-e4f8-4fbe-8e6a-db8aab5eb98d`。設定の5file・`layers/`の7file（`fixedExtra`）・共通の仕組みのmodule 16件。層1の道具は`decision-criteria.md`の`layer1-fixed`の表）
 
 ## 実行（記録用）
 
