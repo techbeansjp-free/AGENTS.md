@@ -41,7 +41,7 @@
 
 ## 通常画面以外の状態
 
-既存の正本：loading・empty・validation・denied・通信失敗・回復は`user-journey-acceptance`（実操作）、長文/overflow/responsiveは`contracts-and-ui.md`40行、localeは`foundation-decisions.md`43行。disabled・多言語（翻訳後の長さ）・拡大（200%等）は、既存の記述が無い（未確認）。デザインの側では、これらの状態の表示を作成時に決めて判断の記録に残すことだけを加え、新しい検査を足さない。disabled・多言語・拡大の扱いは、作成の工程（#1867の候補）が採用された場合にそのreferenceへ入れる候補とする（[plan.md](plan.md)のN4）。
+既存の正本：loading・empty・validation・denied・通信失敗・回復は`user-journey-acceptance`（実操作）、長文/overflow/responsiveは`contracts-and-ui.md`40行、localeは`foundation-decisions.md`43行。disabled・多言語（翻訳後の長さ）・拡大（200%等）は、デザイン・受入の正本には記述が無い（未確認。`warranty-scope`の`check-items.md`25行に、保証範囲の動作環境として拡大率・言語・ロケールがあるが、表示状態の規則ではない）。デザインの側では、これらの状態の表示を作成時に決めて判断の記録に残すことだけを加え、新しい検査を足さない。disabled・多言語・拡大の扱いは、作成の工程（#1867の候補）が採用された場合にそのreferenceへ入れる候補とする（[plan.md](plan.md)のN4）。
 
 ## 適用基準の切り分け
 

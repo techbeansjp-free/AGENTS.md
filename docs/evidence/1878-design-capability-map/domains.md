@@ -62,7 +62,7 @@
 | Motion Design | Interaction・Inclusive | #1876（中身）・#1880（tokenの形式）、`project-foundation`（reduced motion） |
 | Interaction Design | UX・UI・Inclusive | `project-foundation`（keyboard/focus/dialog）、#1880 |
 | Graphic Design | Art Direction・Brand | `project-foundation`の`foundation-decisions.md`16行（依存物のlicense）。素材の権利はなし（N2） |
-| Data Visualization | Color・IA | なし（Hostの`dataviz`と重なる） |
+| Data Visualization | Color・IA | なし（Hostの`dataviz`と重なる可能性。#1815の推定） |
 | Content Design | IA・UX | `engineering-judgment`（異常時の文言） |
 | Responsive Design | Layout・IA | `project-foundation`の`contracts-and-ui.md`40行、評価の層1 |
 | Inclusive Design | すべて | `project-foundation`（`foundation-decisions.md`44行） |
