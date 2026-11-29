@@ -1,0 +1,4 @@
+.save-status { margin: 0; font-size: 14px; }
+.save-status.is-shown { animation: status-slide 800ms ease-out; }
+@keyframes status-slide { from { transform: translateX(-40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .save-status.is-shown { animation: none; } }

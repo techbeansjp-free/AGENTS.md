@@ -1,0 +1,3 @@
+.save-status { margin: 0; font-size: 14px; }
+.save-status[data-state="saved"] { animation: blink 200ms steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }

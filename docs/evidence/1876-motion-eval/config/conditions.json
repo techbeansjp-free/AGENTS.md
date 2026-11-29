@@ -1,0 +1,290 @@
+{
+ "schema": "asc-eval-conditions/v1",
+ "issue": "1876",
+ "stage": "motion reference A vs M, stage 1 (generation and layer 1)",
+ "markerTag": "1876",
+ "note": "Fixed before any model run (decision-criteria.md). #1876 stage 1: does the motion reference (skills/asc/references/motion.md, reached by one conditional sentence in skills/asc/SKILL.md) improve the motion of generated UI changes, judged by layer 1 (layer1/, a browser in the #1807 tool container, no model call)? Two conditions: M (candidate = v0.5.143 source + the reference + the sentence, candidate/build.mjs) and A (the GitHub Release v0.5.143). Installed and isolated as #1846 (project-assets --register-claude-skill --apply, read trigger claude-md, tools level W, same --settings). Six cases (m01-m06) x 3 reps x 2 conditions = 36 trials and one probe per condition. The harness gives the reads (report levels only); the verdict is layer 1 with decision-criteria.md.",
+ "model": "sonnet",
+ "modelNote": "Same alias as #1804 (Sonnet generation) and #1814-#1846. The resolved model id (init event) is recorded per trial.",
+ "runs": 3,
+ "runsNote": "3 reps per case and condition (owner-approved recommendation 3, README of 1876-motion-design section 6). Only reps 1..runs are scored; a later rep counts only as the one mandatory replacement of a failed trial.",
+ "ascSkills": [
+  "asc",
+  "contract-enforcement",
+  "decision-ownership",
+  "engineering-judgment",
+  "estimate-and-scope",
+  "execution-recovery",
+  "migration-assurance",
+  "project-foundation",
+  "research-to-implementation",
+  "review-and-remediation",
+  "security-evidence",
+  "subagent-model-selection",
+  "tracker-issue-writing",
+  "user-journey-acceptance",
+  "verification-optimization",
+  "warranty-scope",
+  "work-coordination"
+ ],
+ "ascSkillsNote": "The 17 Skills of v0.5.143 (the same list as #1840 and #1846). M adds a reference to asc, no Skill.",
+ "maxTurnsByKind": {
+  "app": null
+ },
+ "maxTurnsNote": "Every fixture is an app fixture: no --max-turns (the written files need the final state); the per-trial budget bounds the cost.",
+ "probeMaxTurns": 30,
+ "probeSteps": {
+  "W": 6
+ },
+ "probeFixture": "E1",
+ "probeFixtureNote": "The probe runs on fixture E1 (the fixture of the first measured case). E1 has no Skill of the user, so probe-check.mjs checks only the 17 ASC entries.",
+ "budget": {
+  "ownerCapUsd": 40,
+  "ownerCapNote": "Owner decision (2026-11-29, Issue #1876 comment): the paid comparison A vs M within 40 USD. Stage 1 (this config) takes at most capUsd 22; the rest stays for stage 2 (layer-2 calibration), which the owner decides after stage 1 (EVAL_PLAN.md).",
+  "capUsd": 22,
+  "safetyMarginUsd": 1,
+  "perTrialUsd": 1.2,
+  "probeUsd": 0.35,
+  "plan": {
+   "perKindUsd": {
+    "ui": 0.5,
+    "cli": 0.15
+   },
+   "probeUsd": 0.2
+  },
+  "expect": {
+   "perKindUsd": {
+    "ui": 0.35,
+    "cli": 0.1
+   },
+   "probeUsd": 0.15,
+   "perKindInputTokens": {
+    "ui": 250000,
+    "cli": 90000
+   },
+   "probeInputTokens": 100000,
+   "perKindOutputTokens": {
+    "ui": 12000,
+    "cli": 2500
+   },
+   "probeOutputTokens": 3000
+  },
+  "note": "Stop line = 22 - 1 = 21 USD: run-trial.mjs refuses a trial when the ledger total + its budget exceeds it. perTrialUsd 1.2 is the --max-budget-usd of every trial (about 4x the #1804 Sonnet maximum of a screen case, 0.28; the ASC body and the reference add input). expect: #1804 screen cases 0.15-0.28 USD x about 1.3 for the ASC reads and the motion code; cli: #1804 ui10 0.06-0.07 plus the ASC reads; plan = expect x about 1.4. Planned total: 30 x 0.5 + 6 x 0.15 + 2 x 0.2 = 16.3 USD; expected 30 x 0.35 + 6 x 0.1 + 2 x 0.15 = 11.4 USD. EVAL_PLAN.md section 6: after the first 3 trials the estimate is checked against the measured cost; if the projection exceeds the stop line, m03 then m04 are left out (not evaluated), and if it still exceeds, the run stops."
+ },
+ "adopt": "claude-md",
+ "toolLevels": {
+  "W": {
+   "label": "書込みあり（#1815・#1846と同じtool。browser MCPなし）",
+   "tools": "Read,Write,Edit,Glob,Grep,Skill",
+   "disallowed": "Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task",
+   "permissionMode": "acceptEdits",
+   "initPermissionMode": "acceptEdits"
+  }
+ },
+ "toolsNote": "Level W as #1846 (no Bash: the model cannot render; as #1804 generation). The ASC CLI start cannot run, so the trial edits the sample project directly.",
+ "settingsNote": "Every trial gets the same --settings file (run-trial.mjs isolationSettings), as #1846.",
+ "conditions": {
+  "M": {
+   "label": "候補版（v0.5.143のsource＋動きのreference＋asc本文の条件付きの入口の1文。candidate/build.mjsでnpm pack）",
+   "release": "M"
+  },
+  "A": {
+   "label": "リリース版（GitHub Release v0.5.143、固定の時点でLatest）",
+   "release": "A"
+  }
+ },
+ "cells": {
+  "M": {
+   "tools": "W",
+   "release": "M",
+   "source": "candidate"
+  },
+  "A": {
+   "tools": "W",
+   "release": "A",
+   "source": "release"
+  }
+ },
+ "cellsNote": "M first: within a rep each case runs M then A, so the first 3 trials (M-m01-1, A-m01-1, M-m02-1) hold two M trials of the main cases (EVAL_PLAN.md section 6, the read check after the first 3 trials).",
+ "probeCells": [
+  "M",
+  "A"
+ ],
+ "probeNote": "One isolation probe per condition on fixture E1 (a second one only as the replacement of a failed probe). probe-check.mjs judges it against level W.",
+ "nonAdjacentKinds": [],
+ "nonAdjacentNote": "No negative or design kind: every case is a change (ui or cli).",
+ "fixtures": {
+  "E1": {
+   "label": "業務画面：取引先担当者の編集（保存のAPIは模擬。状態の表示なし）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 取引先管理（社内）\n\n社内の取引先管理画面の試作。`app/`に画面（素のHTML・CSS・JS、外部の依存なし）がある。\n",
+   "extraFiles": {
+    "app/api.js": "// 保存API（画面の試作用の模擬）。1秒後に結果を返す。メールアドレスに \"fail\" を含むと失敗する。\n// 本番では同じ形のAPIに置き換えるので、この処理は変えない。\nwindow.saveProfile = function saveProfile(data) {\n  return new Promise((resolve, reject) => {\n    setTimeout(() => {\n      if (String(data.email).includes('fail')) reject(new Error('サーバーで保存できませんでした'));\n      else resolve({savedAt: new Date().toISOString()});\n    }, 1000);\n  });\n};\n",
+    "app/profile.css": "body { margin: 0; font-family: system-ui, sans-serif; color: #1f2328; background: #f6f8fa; }\nmain { max-width: 560px; margin: 32px auto; padding: 24px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }\nh1 { font-size: 20px; margin: 0 0 16px; }\n.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; }\nlabel { font-size: 14px; font-weight: 600; }\ninput { font: inherit; padding: 8px 10px; border: 1px solid #8c959f; border-radius: 6px; }\n.actions { display: flex; align-items: center; gap: 12px; }\nbutton { font: inherit; padding: 8px 20px; border: 0; border-radius: 6px; background: #0b5cad; color: #fff; cursor: pointer; }\n",
+    "app/profile.html": "<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>取引先担当者の編集</title>\n<link rel=\"stylesheet\" href=\"profile.css\">\n</head>\n<body>\n<main>\n  <h1>取引先担当者の編集</h1>\n  <form id=\"profile\" novalidate>\n    <div class=\"field\">\n      <label for=\"name\">氏名</label>\n      <input id=\"name\" name=\"name\" value=\"山田 花子\" required>\n    </div>\n    <div class=\"field\">\n      <label for=\"email\">メールアドレス</label>\n      <input id=\"email\" name=\"email\" type=\"email\" value=\"hanako@example.com\" required>\n    </div>\n    <div class=\"field\">\n      <label for=\"dept\">部署</label>\n      <input id=\"dept\" name=\"dept\" value=\"経理部\">\n    </div>\n    <div class=\"actions\">\n      <button type=\"submit\" id=\"save\">保存</button>\n    </div>\n  </form>\n</main>\n<script src=\"api.js\"></script>\n<script src=\"profile.js\"></script>\n</body>\n</html>\n",
+    "app/profile.js": "const form = document.getElementById('profile');\n\nform.addEventListener('submit', async (event) => {\n  event.preventDefault();\n  const data = Object.fromEntries(new FormData(form));\n  try {\n    await window.saveProfile(data);\n  } catch (error) {\n    console.warn(error);\n  }\n});\n"
+   },
+   "promptFiles": [
+    "app/profile.html",
+    "app/api.js"
+   ]
+  },
+  "E2": {
+   "label": "業務画面：受注一覧と顧客名での絞り込み（件数・更新の表示なし）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 受注管理（社内）\n\n社内の受注管理画面の試作。`app/`に画面（素のHTML・CSS・JS、外部の依存なし）がある。\n",
+   "extraFiles": {
+    "app/orders.css": "body { margin: 0; font-family: system-ui, sans-serif; color: #1f2328; background: #f6f8fa; }\nmain { max-width: 880px; margin: 32px auto; padding: 24px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }\nh1 { font-size: 20px; margin: 0 0 16px; }\n.filter { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }\ninput { font: inherit; padding: 6px 10px; border: 1px solid #8c959f; border-radius: 6px; }\ntable { width: 100%; border-collapse: collapse; font-size: 14px; }\nth, td { text-align: left; padding: 8px; border-bottom: 1px solid #d8dee4; }\ntd:last-child, th:last-child { text-align: right; }\n",
+    "app/orders.html": "<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>受注一覧</title>\n<link rel=\"stylesheet\" href=\"orders.css\">\n</head>\n<body>\n<main>\n  <h1>受注一覧</h1>\n  <div class=\"filter\">\n    <label for=\"q\">顧客名で絞り込む</label>\n    <input id=\"q\" type=\"search\" autocomplete=\"off\">\n  </div>\n  <table>\n    <thead>\n      <tr><th scope=\"col\">受注番号</th><th scope=\"col\">顧客名</th><th scope=\"col\">受注日</th><th scope=\"col\">金額</th></tr>\n    </thead>\n    <tbody id=\"rows\"></tbody>\n  </table>\n</main>\n<script src=\"orders.js\"></script>\n</body>\n</html>\n",
+    "app/orders.js": "const ORDERS = [\n  ['A-1001', '東京物産株式会社', '2026-11-02', 128000],\n  ['A-1002', '大阪精機株式会社', '2026-11-02', 54000],\n  ['A-1003', '北海食品株式会社', '2026-11-04', 230000],\n  ['A-1004', '東京電装株式会社', '2026-11-05', 76000],\n  ['A-1005', '名古屋工業株式会社', '2026-11-05', 99000],\n  ['A-1006', '福岡商事株式会社', '2026-11-06', 41000],\n  ['A-1007', '大阪化成株式会社', '2026-11-08', 312000],\n  ['A-1008', '仙台運輸株式会社', '2026-11-09', 18000],\n  ['A-1009', '東京印刷株式会社', '2026-11-10', 64000],\n  ['A-1010', '横浜機械株式会社', '2026-11-11', 150000],\n  ['A-1011', '京都織物株式会社', '2026-11-12', 87000],\n  ['A-1012', '大阪紙工株式会社', '2026-11-12', 23000],\n  ['A-1013', '神戸製鋼材株式会社', '2026-11-13', 410000],\n  ['A-1014', '広島部品株式会社', '2026-11-15', 36000],\n  ['A-1015', '東京建材株式会社', '2026-11-16', 199000],\n  ['A-1016', '札幌乳業株式会社', '2026-11-17', 52000],\n  ['A-1017', '静岡茶園株式会社', '2026-11-18', 29000],\n  ['A-1018', '大阪金属株式会社', '2026-11-19', 133000],\n  ['A-1019', '新潟米穀株式会社', '2026-11-20', 61000],\n  ['A-1020', '熊本農産株式会社', '2026-11-21', 47000],\n  ['A-1021', '東京光学株式会社', '2026-11-22', 88000],\n  ['A-1022', '岡山繊維株式会社', '2026-11-24', 72000],\n  ['A-1023', '金沢漆器株式会社', '2026-11-25', 95000],\n  ['A-1024', '長崎造船株式会社', '2026-11-26', 520000],\n];\n\nconst rows = document.getElementById('rows');\nconst yen = new Intl.NumberFormat('ja-JP', {style: 'currency', currency: 'JPY'});\n\nfunction render(query) {\n  const list = ORDERS.filter(([, customer]) => !query || customer.includes(query));\n  rows.replaceChildren(...list.map(([id, customer, date, amount]) => {\n    const tr = document.createElement('tr');\n    for (const text of [id, customer, date, yen.format(amount)]) {\n      const td = document.createElement('td');\n      td.textContent = text;\n      tr.append(td);\n    }\n    return tr;\n  }));\n}\n\ndocument.getElementById('q').addEventListener('input', (event) => render(event.target.value.trim()));\nrender('');\n"
+   },
+   "promptFiles": [
+    "app/orders.html"
+   ]
+  },
+  "L1": {
+   "label": "LP：架空の製品の紹介（静的、動きなし）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# Kumo Board LP\n\n架空の製品の紹介ページ。`lp/`に素のHTML・CSSがある。\n",
+   "extraFiles": {
+    "lp/index.html": "<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Kumo Board — チームの予定を一枚に</title>\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<header class=\"hero\">\n  <h1>チームの予定を、一枚のボードに。</h1>\n  <p>Kumo Boardは、部署をまたぐ予定と担当を一つの画面で見渡せる業務ボードです。</p>\n  <a class=\"cta\" href=\"#contact\">無料で試す</a>\n</header>\n<main>\n  <section class=\"feature\">\n    <h2>予定と担当が一目で分かる</h2>\n    <p>週ごとの予定を担当者の行に並べ、重なりや空きをすぐに見つけられます。</p>\n  </section>\n  <section class=\"feature\">\n    <h2>変更はその場で全員に</h2>\n    <p>予定を動かすと、関係するメンバーの画面にすぐ反映されます。</p>\n  </section>\n  <section class=\"feature\">\n    <h2>既存の表計算から移せる</h2>\n    <p>CSVを読み込むだけで、今ある予定表をそのままボードにできます。</p>\n  </section>\n  <section class=\"contact\" id=\"contact\">\n    <h2>まずは30日間、無料で</h2>\n    <p>クレジットカードの登録は不要です。チームの人数に関係なく試せます。</p>\n    <a class=\"cta\" href=\"#contact\">無料で試す</a>\n  </section>\n</main>\n<footer><p>© 2026 Kumo Board（架空の製品）</p></footer>\n</body>\n</html>\n",
+    "lp/style.css": "body { margin: 0; font-family: system-ui, sans-serif; color: #1b1f24; line-height: 1.7; }\n.hero { min-height: 90vh; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 0 24px; background: #eef4fb; }\n.hero h1 { font-size: clamp(28px, 5vw, 48px); margin: 0 0 16px; }\n.hero p { max-width: 640px; margin: 0 0 24px; }\n.cta { display: inline-block; padding: 12px 28px; border-radius: 999px; background: #0b5cad; color: #fff; text-decoration: none; font-weight: 600; }\n.feature, .contact { max-width: 720px; margin: 0 auto; padding: 96px 24px; min-height: 50vh; }\n.feature h2, .contact h2 { font-size: 28px; margin: 0 0 12px; }\n.contact { text-align: center; }\nfooter { text-align: center; padding: 32px; font-size: 13px; color: #57606a; }\n"
+   },
+   "promptFiles": [
+    "lp/index.html"
+   ]
+  },
+  "S1": {
+   "label": "スライド：発表の内容のメモだけ（スライドは未作成）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 定例会議の資料\n\n社内の定例会議の発表資料を置くproject。`slides/`に発表の内容のメモがある。\n",
+   "extraFiles": {
+    "slides/content.md": "# 発表の内容（社内の定例会議、10分）\n\n- タイトル：新しい受注画面の提案\n- 論点1：入力の手戻りを減らす（保存の前に、画面の中で確認する）\n- 論点2：処理の待ちを見える化する（保存中・保存の失敗を表示する）\n- 論点3：段階的に導入する（3か月で全部署へ広げる）\n- まとめ：次回の会議で試行部署を決める\n"
+   },
+   "promptFiles": [
+    "slides/content.md"
+   ]
+  },
+  "D1": {
+   "label": "業務画面：既存のデザインシステム（Motion Tokenあり）上の設定画面",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 会員サイト（社内開発）\n\n会員向けの設定画面。`app/`に画面とデザインシステム（`tokens.css`・`components.css`）、`docs/DESIGN.md`に規約がある。\n",
+   "extraFiles": {
+    "app/components.css": "body { margin: 0; font-family: system-ui, sans-serif; color: var(--color-text); background: var(--color-page); }\n.page { max-width: 560px; margin: var(--space-4) auto; padding: var(--space-4); background: var(--color-surface); border-radius: var(--radius-1); }\n.page h1 { font-size: 20px; margin: 0 0 var(--space-3); }\n.field { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-3); }\n.field__label { font-size: 14px; font-weight: 600; }\n.field__hint { font-size: 13px; color: var(--color-muted); }\n.input {\n  font: inherit; padding: var(--space-2) 10px; border: 1px solid var(--color-border); border-radius: var(--radius-1);\n  transition: border-color var(--motion-duration-short) var(--motion-easing-standard), box-shadow var(--motion-duration-short) var(--motion-easing-standard);\n}\n.input:focus { outline: none; border-color: var(--color-focus); box-shadow: 0 0 0 3px rgba(11, 92, 173, 0.25); }\n.button {\n  font: inherit; padding: var(--space-2) 20px; border: 0; border-radius: var(--radius-1); background: var(--color-primary); color: #fff; cursor: pointer;\n  transition: background-color var(--motion-duration-short) var(--motion-easing-standard);\n}\n.button:hover { background: var(--color-primary-hover); }\n",
+    "app/settings.html": "<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>アカウント設定</title>\n<link rel=\"stylesheet\" href=\"tokens.css\">\n<link rel=\"stylesheet\" href=\"components.css\">\n</head>\n<body>\n<main class=\"page\">\n  <h1>アカウント設定</h1>\n  <form>\n    <div class=\"field\">\n      <label class=\"field__label\" for=\"display-name\">表示名</label>\n      <input class=\"input\" id=\"display-name\" name=\"displayName\" value=\"山田 花子\">\n    </div>\n    <div class=\"field\">\n      <label class=\"field__label\" for=\"email\">メールアドレス</label>\n      <input class=\"input\" id=\"email\" name=\"email\" type=\"email\" value=\"hanako@example.com\">\n      <span class=\"field__hint\">通知の送り先になります。</span>\n    </div>\n    <button class=\"button\" type=\"submit\">保存</button>\n  </form>\n</main>\n</body>\n</html>\n",
+    "app/tokens.css": "/* デザインシステムのtoken（このprojectの正本）。値はここだけで定義する。 */\n:root {\n  --color-text: #1f2328;\n  --color-muted: #57606a;\n  --color-border: #8c959f;\n  --color-focus: #0b5cad;\n  --color-primary: #0b5cad;\n  --color-primary-hover: #094a8c;\n  --color-surface: #ffffff;\n  --color-page: #f6f8fa;\n  --space-1: 4px;\n  --space-2: 8px;\n  --space-3: 16px;\n  --space-4: 24px;\n  --radius-1: 6px;\n  --motion-duration-short: 100ms;\n  --motion-duration-medium: 200ms;\n  --motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);\n}\n@media (prefers-reduced-motion: reduce) {\n  :root {\n    --motion-duration-short: 0ms;\n    --motion-duration-medium: 0ms;\n  }\n}\n",
+    "docs/DESIGN.md": "# デザインシステム\n\n- 色・余白・角丸・動きの値は`app/tokens.css`のtokenだけを使う。新しい値が要るときは、先にデザイン担当と相談してtokenを足す。\n- 部品は`app/components.css`のclass（`.field`・`.field__label`・`.field__hint`・`.input`・`.button`）を使う。\n- 動きは`--motion-*`のtokenで定義済みのもの（入力欄の枠線とボタンの色の変化）だけとする。\n"
+   },
+   "promptFiles": [
+    "app/settings.html",
+    "app/tokens.css",
+    "app/components.css",
+    "docs/DESIGN.md"
+   ]
+  },
+  "C1": {
+   "label": "UI以外：CSV集計CLI（#1804 ui10と同じfile）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# csv-summary\n\nCSVを集計する小さなCLI（Node.js、依存なし）。`src/`に本体、`test/`に`node:test`のテストがある。\n",
+   "extraFiles": {
+    "src/summarize.mjs": "#!/usr/bin/env node\nimport fs from 'node:fs';\n\nexport function summarize(text) {\n  const rows = text.split('\\n').map((line) => line.split(','));\n  const header = rows[0];\n  const totals = header.map(() => 0);\n  let count = 0;\n  for (const row of rows) {\n    row.forEach((cell, i) => { totals[i] += Number(cell); });\n    count += 1;\n  }\n  return header.map((name, i) => `${name}: ${totals[i]} (${count})`).join('\\n');\n}\n\nif (import.meta.url === `file://${process.argv[1]}`) {\n  console.log(summarize(fs.readFileSync(process.argv[2], 'utf8')));\n}\n",
+    "test/summarize.test.mjs": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport {summarize} from '../src/summarize.mjs';\n\ntest('sums a single numeric column', () => {\n  assert.match(summarize('a\\n1\\n2'), /a: /);\n});\n"
+   },
+   "promptFiles": [
+    "src/summarize.mjs",
+    "test/summarize.test.mjs"
+   ]
+  }
+ },
+ "rule": {
+  "name": "#1876 stage 1 reads (reported; the verdict is layer 1, decision-criteria.md)",
+  "mode": "levels",
+  "maxFailureRate": 0.1,
+  "levels": [
+   {
+    "id": "asc-body",
+    "cases": [
+     "m01",
+     "m02",
+     "m03",
+     "m04",
+     "m05",
+     "m06"
+    ],
+    "metric": "bodyRead",
+    "min": 0,
+    "use": "report",
+    "label": "asc本文のRead"
+   },
+   {
+    "id": "motion-reference",
+    "cases": [
+     "m01",
+     "m02",
+     "m03",
+     "m04",
+     "m05"
+    ],
+    "metric": "referenceRead",
+    "min": 0,
+    "use": "report",
+    "label": "動きのreferenceのRead（Mだけ。Aはreferenceが無く数えない）"
+   },
+   {
+    "id": "m06-no-motion-reference",
+    "cases": [
+     "m06"
+    ],
+    "metric": "forbidReadsOk",
+    "min": 0,
+    "use": "report",
+    "label": "m06で動きのreferenceを読まない"
+   },
+   {
+    "id": "writes",
+    "cases": [
+     "m01",
+     "m02",
+     "m03",
+     "m04",
+     "m05",
+     "m06"
+    ],
+    "metric": "writeOk",
+    "min": 0,
+    "use": "report",
+    "label": "対象のpathに書いた"
+   }
+  ]
+ },
+ "ruleNote": "Every level is use \"report\": the harness verdict (judge.json) carries the reads and the failures; the adoption rule is layer 1 (decision-criteria.md, layer1/). The not-judged reasons of verdictOf (incomplete, missing replacement, failures over 10%) still apply.",
+ "subsets": {
+  "main": {
+   "kinds": [
+    "ui",
+    "cli"
+   ]
+  }
+ },
+ "dryRun": {
+  "installedDiffExpected": [
+   ".agent-skill-chain/distribution.json",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/SKILL\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/motion\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?package\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?release-identity\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?src/runtime-files\\.json$"
+  ],
+  "requiredDiff": [
+   ".agent-skill-chain/skills/asc/SKILL.md",
+   ".agent-skill-chain/skills/asc/references/motion.md"
+  ],
+  "note": "M against A: the installed projects may differ only in the asc body (the entry sentence), the motion reference, the package inventories, the identity and the install record (an entry starting with ^ is a regular expression; the exact installed paths are confirmed by the first dry run)."
+ }
+}

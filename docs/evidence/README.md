@@ -48,6 +48,7 @@
 | [1835-design-eval-layers](1835-design-eval-layers/) | デザイン評価の方式F（FLR）は不採用。S（SSR）はこの形（ペルソナ無し・画面ごとの講評1件）では不採用で、論文の形は未判定 |
 | [1840-user-environment](1840-user-environment/) | 利用者の環境での測定は、R・Cとも固定した水準の一部を満たさなかった（測定の仕組みの直しは#1845） |
 | [1876-motion-design](1876-motion-design/) | モーション設計の現状確認・語彙カタログ案・評価計画の下書き（Phase 0、有料の評価は未実行で採否は未判定） |
+| [1876-motion-eval](1876-motion-eval/) | 動きのreferenceの比較（A対M）の計画の固定・条件Mの候補版・層1の道具（段階1は未実行、採否は未判定） |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
 | [engineering-judgment](engineering-judgment/) | `engineering-judgment`・`estimate-and-scope`を取り込み、評価して配布した |
 | [shared-harness](shared-harness/) | 評価記録ではなく、共通の測定の仕組み |
