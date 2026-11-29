@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（[../../shared-harness/](../../shared-harness/)）を使い、このdirectoryには設定だけを置く。#1867の設定（[../../1867-design-persona/config/](../../1867-design-persona/config/)）と同じ形で、計画は[../PLAN.md](../PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-**状態：固定の前（計画の独立レビュー中）。**
+**状態：計画の独立レビューは第4回で合格（Lowだけ）。固定の記録は下の「固定」。**
 
 ## 条件
 
