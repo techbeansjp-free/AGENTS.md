@@ -3347,3 +3347,14 @@ test('#1874 collect: a follow-up trace that differs from meta.json fails the tri
   const s = followUpSummary({status: 'delivered', module: {status: 'findings', findings: 3, byRule: {'tiny-text': 3}, byEngine: {static: 0, browser: 3}, wallMs: 9}, promptSha256: 'a', costUsd: 0.1, editedFiles: ['out/index.html']});
   assert.equal(s.findings, 3); assert.deepEqual(s.editedFiles, ['out/index.html']); assert.ok(!JSON.stringify(s).includes('prompt"'));
 });
+
+test('#1874 review 2 M-3: followUpPreflight runs `<module> --check` without the credential; a non-zero exit refuses', async () => {
+  const {followUpPreflight} = await import('../run-trial.mjs');
+  let seen = null;
+  const run = (bin, args, o) => { seen = {args, env: o.env}; return {status: args[1] === '--check' ? 3 : 0, stdout: '{"ok":false,"problems":["image"]}', stderr: ''}; };
+  const p = followUpPreflight('/m.mjs', {CLAUDE_CODE_OAUTH_TOKEN: 't', ANTHROPIC_API_KEY: 'k', ASC_EVAL_ALLOW_PAID: '1', ASC1874_DETECT_BIN: '/b'}, run);
+  assert.match(p, /check failed \(exit 3\).*image/);
+  assert.deepEqual(seen.args, ['/m.mjs', '--check']);
+  assert.deepEqual(Object.keys(seen.env), ['ASC1874_DETECT_BIN']);
+  assert.equal(followUpPreflight('/m.mjs', {}, () => ({status: 0, stdout: '{"ok":true}'})), null);
+});

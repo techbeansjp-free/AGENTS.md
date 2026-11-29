@@ -341,6 +341,14 @@ export function followUpModuleOf(cell, root = configDir()) {
   if (!fs.existsSync(abs)) throw new Error(`followUp.module ${rel} does not exist`);
   return abs;
 }
+// PR #1874 review 2 M-3: `node <module> --check` before a trial with a follow-up is reserved (the module's environment:
+// e.g. its binary and image); exit 0 passes. A failure refuses the trial, so a broken environment does not turn every
+// follow-up into a missing one at the cost of the trials. Returns null or the problem text.
+export function followUpPreflight(module, env = process.env, run = spawnSync) {
+  const modEnv = Object.fromEntries(Object.entries(env).filter(([k]) => !['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', PAID_ENV].includes(k)));
+  const r = run(process.execPath, [module, '--check'], {env: modEnv, input: '', encoding: 'utf8', timeout: 2 * 60 * 1000});
+  return r.status === 0 ? null : `the follow-up module's check failed (exit ${r.status}): ${String(r.stdout ?? '').trim().slice(0, 300)} ${String(r.stderr ?? '').trim().slice(0, 300)}`.trim();
+}
 // The files a stream's Write/Edit/MultiEdit/NotebookEdit calls targeted, relative to cwd (outside cwd: kept absolute).
 export function editedFilesOf(events, cwd) {
   const out = new Set();
@@ -700,6 +708,7 @@ function main() {
     const g = probeGateProblems(runsRoot, conds, ledger);
     if (g.length) fail(g.join('; '));
   }
+  if (followUpModule && !probe) { const pf = followUpPreflight(followUpModule); if (pf) fail(pf); }
   const credential = process.env.CLAUDE_CODE_OAUTH_TOKEN ? 'CLAUDE_CODE_OAUTH_TOKEN' : process.env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY' : null;
   if (!credential) fail('no CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY in the environment');
   if (fs.existsSync(dir)) fail(`exists: ${dir}`);

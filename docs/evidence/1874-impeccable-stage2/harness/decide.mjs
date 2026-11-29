@@ -39,7 +39,8 @@ export function gate(slotList, trialRows, rule = RULE) {
   return {perCase, judgedCases: CASES.filter((c) => perCase[c].judged)};
 }
 
-// 判定2: layer 1 (#1835 layer1.json) per slot; pairs A-rN/D-rN of the judged cases; a pair with an unmeasured side is not counted.
+// 判定2: layer 1 (#1835 layer1.json) per slot; pairs A-rN/D-rN of the judged cases; a pair with an unmeasured side is not
+// counted; a side without a screen fails.
 export function layer1(files, judgedCases, slotList, rule = RULE) {
   const rec = {};
   for (const f of files) for (const p of f.pages ?? []) {
@@ -50,8 +51,10 @@ export function layer1(files, judgedCases, slotList, rule = RULE) {
     const unmeasured = (v.layer1?.errors ?? v.errors ?? []).length > 0 || !v.checks;
     rec[key] = unmeasured ? 'unmeasured' : Object.values(v.checks).every(Boolean) ? 'pass' : 'fail';
   }
+  // PR review 2 M-1: a slot without a screen (a failed slot, or a trial that wrote no page) fails layer 1, as in #1867 and
+  // as layer 3 counts a missing screen against its side; only a measurement error (unmeasured) leaves the pair out.
   const failedSlot = new Set(slotList.filter((s) => s.failure).map((s) => `${s.case}/${s.slot}`));
-  const of = (c, slot) => (failedSlot.has(`${c}/${slot}`) ? 'absent' : rec[`${c}/${slot}`] ?? 'absent');
+  const of = (c, slot) => (failedSlot.has(`${c}/${slot}`) ? 'fail' : rec[`${c}/${slot}`] ?? 'fail');
   let aOnly = 0, dOnly = 0, notCounted = 0;
   const perCase = {};
   for (const c of CASES) {
@@ -59,7 +62,7 @@ export function layer1(files, judgedCases, slotList, rule = RULE) {
     perCase[c] = {pairs, passA: pairs.filter((p) => p.A === 'pass').length, passD: pairs.filter((p) => p.D === 'pass').length};
     if (!judgedCases.includes(c)) continue;
     for (const p of pairs) {
-      if (![p.A, p.D].every((x) => x === 'pass' || x === 'fail')) { notCounted += 1; continue; }
+      if ([p.A, p.D].includes('unmeasured')) { notCounted += 1; continue; }
       if (p.A === 'pass' && p.D === 'fail') aOnly += 1;
       if (p.A === 'fail' && p.D === 'pass') dOnly += 1;
     }
@@ -70,6 +73,25 @@ export function layer1(files, judgedCases, slotList, rule = RULE) {
 // 判定3: the owner's answers (owner-page.mjs: A / B / 同等 / 判断しない per pair id) through owner-key.json. Each pair's
 // first screen is D (layers/eval.json layer3.pairs [D-rN, A-rN]). A pair with one side missing (owner-key missing) counts
 // for the side with a screen; with both missing it is not counted.
+// PR review 2 L-1 (as #1867 review L-2/L-3): the key and the answers belong to the page of layers/eval.json.
+export const EVAL = JSON.parse(fs.readFileSync(path.join(here, '../config/layers/eval.json'), 'utf8'));
+export function keyProblems(owner, key, cfg = EVAL) {
+  const p = [];
+  if (String(key.seed) !== String(cfg.seeds.ownerPage)) p.push(`owner-key seed ${key.seed} != layers/eval.json seeds.ownerPage ${cfg.seeds.ownerPage}`);
+  if (String(owner.page) !== String(key.seed)) p.push(`owner answers page ${owner.page} != owner-key seed ${key.seed}`);
+  const want = Object.entries(cfg.layer3.pairs).flatMap(([c, ps]) => ps.map(([a, b]) => `L3:${c}:${a}~${b}`)).sort();
+  const have = Object.values(key.pairs).map((k) => k.item).sort();
+  if (JSON.stringify(want) !== JSON.stringify(have)) p.push('owner-key items differ from layers/eval.json layer3.pairs');
+  for (const k of Object.values(key.pairs)) {
+    const c = k.item.split(':')[1];
+    if (!new RegExp(`^${c}/D-r\\d+/original$`).test(k.first)) p.push(`${k.item}: first ${k.first} is not a D screen of the case`);
+    if (![k.A, k.B].includes(k.first)) p.push(`${k.item}: first is not shown`);
+  }
+  const extra = Object.keys(owner.answers ?? {}).filter((id) => !(id in key.pairs));
+  if (extra.length) p.push(`answers for unknown pairs: ${extra.join(', ')}`);
+  return p;
+}
+
 export function layer3(owner, key, judgedCases, rule = RULE) {
   const perCase = Object.fromEntries(CASES.map((c) => [c, {D: 0, A: 0, same: 0, skip: 0, forcedD: 0, forcedA: 0, notCounted: 0}]));
   for (const [pid, k] of Object.entries(key.pairs)) {
@@ -123,6 +145,7 @@ export function decide({judge, runsRows, trialRows, layer1Files, owner = null, o
   const sl = slots(runsRows);
   const g = gate(sl, trialRows);
   const l1 = layer1(layer1Files, g.judgedCases, sl);
+  if (owner && ownerKey) { const kp = keyProblems(owner, ownerKey); if (kp.length) throw new Error(`owner key/answers: ${kp.join('; ')}`); }
   const l3 = owner && ownerKey ? layer3(owner, ownerKey, g.judgedCases) : null;
   const c = cost(sl, trialRows);
   return {schema: 'asc-1874-stage2-decision/v1', rule: RULE, completion: judge.completion ?? null, gate: g, layer1: l1, layer3: l3, cost: c, ...conclude({completion: judge.completion, g, l1, l3, c})};

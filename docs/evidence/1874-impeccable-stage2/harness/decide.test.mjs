@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {binomUpper, gate, layer1, layer3, cost, conclude, decide, RULE} from './decide.mjs';
+import {binomUpper, gate, layer1, layer3, cost, conclude, decide, keyProblems, RULE, EVAL} from './decide.mjs';
 import {slots, CASES, REPS} from './trials.mjs';
 import {buildPages} from './pages.mjs';
 import {mergeFindings, promptOf, OBJECTIVE, PAGE} from '../config/followup/detect-feedback.mjs';
@@ -16,8 +16,9 @@ const trialsAll = (status = () => 'delivered', costOf = (c) => (c === 'A' ? 0.3 
 const l1Files = (res = () => 'pass') => CASES.map((k) => ({pages: ['A', 'D'].flatMap((c) => REPS.map((r) => ({case: k, trial: `${c}-r${r}`, variants: [{variant: 'original', checks: {a: res(k, c, r) === 'pass'}, layer1: {errors: res(k, c, r) === 'err' ? ['e'] : []}}]})))}));
 const keyAll = () => {
   const pairs = {};
+  // (seed as layers/eval.json; see keyProblems)
   for (const k of CASES) for (const r of REPS) pairs[`p${k.slice(2, 4)}${r}`] = {item: `L3:${k}:D-r${r}~A-r${r}`, first: `${k}/D-r${r}/original`, A: `${k}/D-r${r}/original`, B: `${k}/A-r${r}/original`};
-  return {pairs};
+  return {seed: EVAL.seeds.ownerPage, pairs};
 };
 
 test('binomUpper: one-sided tail of Binomial(n, 1/2); the plan thresholds (17 of 24, 12 of 16, 13 of 17)', () => {
@@ -49,7 +50,7 @@ test('gate: a case is judged with at least 4 delivered of 8; empty and missing a
   assert.equal(g2.perCase['ui02-exhibition'].missing, 1);
 });
 
-test('layer1: non-inferiority over the judged cases; unmeasured or absent sides are not counted', () => {
+test('layer1: non-inferiority over the judged cases; unmeasured sides are not counted; a missing screen fails', () => {
   const sl = slots(rowsAll());
   const res = (k, c, r) => (k === 'ui02-exhibition' && c === 'D' && r <= 2 ? 'fail' : k === 'ui03-dashboard' && c === 'A' && r === 1 ? 'fail' : k === 'ui03-dashboard' && r === 2 ? 'err' : 'pass');
   const l = layer1(l1Files(res), ['ui02-exhibition', 'ui03-dashboard'], sl);
@@ -57,6 +58,11 @@ test('layer1: non-inferiority over the judged cases; unmeasured or absent sides 
   const l2 = layer1(l1Files((k, c, r) => (c === 'D' && r <= 3 ? 'fail' : 'pass')), ['ui02-exhibition'], sl);
   assert.equal(l2.aPassDFail, 3); assert.equal(l2.nonInferior, false);
   assert.throws(() => layer1([...l1Files(), l1Files()[0]], [], sl), /twice/);
+  // review 2 M-1: a D slot that failed or wrote no page fails layer 1 (A passes): counted against D
+  const files = l1Files();
+  files[0].pages = files[0].pages.filter((p) => p.trial !== 'D-r5');
+  const l3 = layer1(files, ['ui02-exhibition'], slots(rowsAll({'D-ui02-exhibition-6': true})));
+  assert.equal(l3.aPassDFail, 2); assert.equal(l3.notCounted, 0);
 });
 
 test('layer3: the owner answers through the key; same and skip are left out; a one-sided missing screen counts for the shown side', () => {
@@ -152,4 +158,16 @@ test('detect feedback: objective rules only, merged per rule, engine and locatio
   assert.equal(OBJECTIVE.length, 19);
   const many = Array.from({length: 45}, (_, i) => ({...f[0], loc: `out/index.html:${i}`}));
   assert.match(promptOf('{{FINDINGS}}', many), /ほか5件（省略）/);
+});
+
+test('keyProblems: the key and answers must belong to the page of layers/eval.json (seed, items, D first)', () => {
+  const key = keyAll();
+  assert.deepEqual(keyProblems({page: key.seed, answers: {}}, key), []);
+  assert.match(keyProblems({page: 'x', answers: {}}, key).join(), /page/);
+  assert.match(keyProblems({page: '1', answers: {}}, {...key, seed: '1'}).join(), /seed/);
+  const k2 = keyAll(); const id = Object.keys(k2.pairs)[0]; k2.pairs[id] = {...k2.pairs[id], first: k2.pairs[id].B};
+  assert.match(keyProblems({page: k2.seed, answers: {}}, k2).join(), /not a D screen/);
+  const k3 = keyAll(); delete k3.pairs[Object.keys(k3.pairs)[0]];
+  assert.match(keyProblems({page: k3.seed, answers: {zz: 'A'}}, k3).join(), /items differ.*unknown pairs/);
+  assert.throws(() => decide({judge: {completion: {basis: 'complete'}}, runsRows: rowsAll(), trialRows: trialsAll(), layer1Files: l1Files(), owner: {page: 'bad', answers: {}}, ownerKey: keyAll()}), /owner key/);
 });

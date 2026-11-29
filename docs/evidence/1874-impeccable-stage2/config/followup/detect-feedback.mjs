@@ -1,6 +1,6 @@
 // #1874 stage 2, condition D: the one detect round given to the generating session before it hands in (../../PLAN.md).
 // The shared harness (run-trial.mjs, conditions.json cells.D.followUp) runs this after the generation session has ended:
-//   node detect-feedback.mjs <work> <case-id> <trial-dir>
+//   node detect-feedback.mjs <work> <case-id> <trial-dir>      (node detect-feedback.mjs --check: the environment only)
 // It copies the page directory of the case out of work/ (without *.md), runs `impeccable detect` in the no-network
 // container of stage 1 (static engine on the page file, browser engine at the case's two widths), keeps the findings of
 // the 19 objective (客) rules, and prints one JSON object on stdout:
@@ -56,16 +56,30 @@ export function promptOf(template, findings) {
   return template.replace('{{COUNT}}', () => String(findings.length)).replace('{{FINDINGS}}', () => lines.join('\n')).replace('{{RULES}}', () => rules.join('\n'));
 }
 
+// PR review 2 M-3: the environment check the harness runs before a D trial is reserved (run-trial.mjs followUpPreflight):
+// the binary (ASC1874_DETECT_BIN, pinned sha256) and the image (pinned id). Exit 0 with {ok: true}, else exit 3.
+export function environmentProblems(env = process.env) {
+  const bin = env.ASC1874_DETECT_BIN;
+  if (!bin || !fs.existsSync(bin)) return ['ASC1874_DETECT_BIN is not set or missing'];
+  if (sha(fs.readFileSync(bin)) !== BINARY_SHA256) return ['binary sha256 mismatch'];
+  const img = spawnSync('docker', ['image', 'inspect', IMAGE, '--format', '{{.Id}}'], {encoding: 'utf8'}).stdout?.trim();
+  if (img !== IMAGE_ID) return [`image ${IMAGE} is ${img || 'missing'}, not ${IMAGE_ID}`];
+  return [];
+}
+
 function main() {
+  if (process.argv[2] === '--check') {
+    const p = environmentProblems();
+    console.log(JSON.stringify({ok: p.length === 0, problems: p}));
+    process.exit(p.length ? 3 : 0);
+  }
   const [work, caseId, trialDir] = process.argv.slice(2).map((x, i) => (i === 1 ? x : path.resolve(x)));
   const page = PAGE[caseId];
   if (!work || !page || !trialDir) { console.error('usage: detect-feedback.mjs <work> <case-id> <trial-dir>'); process.exit(2); }
   const done = (o) => { console.log(JSON.stringify({schema: 'asc-1874-detect-feedback/v1', case: caseId, ...o})); process.exit(0); };
   const bin = process.env.ASC1874_DETECT_BIN;
-  if (!bin || !fs.existsSync(bin)) done({status: 'failed', error: 'ASC1874_DETECT_BIN is not set or missing'});
-  if (sha(fs.readFileSync(bin)) !== BINARY_SHA256) done({status: 'failed', error: 'binary sha256 mismatch'});
-  const img = spawnSync('docker', ['image', 'inspect', IMAGE, '--format', '{{.Id}}'], {encoding: 'utf8'}).stdout?.trim();
-  if (img !== IMAGE_ID) done({status: 'failed', error: `image ${IMAGE} is ${img || 'missing'}, not ${IMAGE_ID}`});
+  const envProblems = environmentProblems();
+  if (envProblems.length) done({status: 'failed', error: envProblems.join('; ')});
   const src = path.join(work, page.dir);
   if (!fs.existsSync(path.join(src, page.html))) done({status: 'failed', error: `${page.dir}/${page.html} was not written`});
   const D = path.join(trialDir, 'detect'), IN = path.join(D, 'in'), OUT = path.join(D, 'out');
