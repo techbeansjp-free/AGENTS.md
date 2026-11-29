@@ -90,7 +90,7 @@ tools/check-tokens.mjs  依存の無いTokenの検査（TOKEN_FORM.mdの検査1�
 - テーマ：`<html data-theme>`をserverで決めて出力し、hydrationの不一致と初期のちらつきが無いこと。
 - SSR：React Aria ComponentsのSSRでの識別子（`id`）の一致。Next.jsのServer Componentとの境界（`'use client'`が要る部品）。
 - 日本語：`lang="ja"`、font fallback、長い語・URLの折返し、字幅の違いでの横scrollの無いこと。
-- responsive：breakpointのTokenから作ったmedia queryで、2幅（狭390px・広1280px。#1835のケースにより広は1440px。固定の時に決める）で崩れないこと。
+- responsive：breakpointのTokenから作ったmedia queryで、2幅（狭は390px。広は1280px（#1804）か1440px（#1835）で、固定の時に決める）で崩れないこと。
 - reduced motion：`prefers-reduced-motion: reduce`でMotion Tokenが切り替わること。
 
 ## ownerが決めること（未決）
@@ -98,7 +98,7 @@ tools/check-tokens.mjs  依存の無いTokenの検査（TOKEN_FORM.mdの検査1�
 | # | 事項 | 推奨 | 理由 |
 | --- | --- | --- | --- |
 | 1 | **固定版のnpm依存の導入・実行の許可**：scratchの隔離したdirectoryで、試作の構築と測定（build、Playwright、axe-core、Stylelint）を行う | 許可する。条件：版をexactで固定しlockfileを残す、`npm ci --ignore-scripts`（install scriptを実行しない。必要なものだけ個別に許す）、container内で実行しhostの秘密を載せない、`NEXT_TELEMETRY_DISABLED=1`、外部への通信は取得先の許可リスト（npm registry、Playwrightのbrowserの配布先、条件Cの`shadcn`のCLIが使うui.shadcn.comのregistry）からの取得だけ、browserは固定のimageに含めて測定中は通信を止める、repositoryには`package.json`・lockfile・要約・測定値だけを置く | 今の許可（公開資料の読取りだけ、取得したコードは実行しない）では、Issueの完了の基準「実際に構築する」「実検証する」「測定する」を満たせない。実行しない試作は未判定にしかならない |
-| 2 | **有料のモデル比較の実行と上限** | まず試行（フォームのケースで各条件1回、計3回、上限10 USD。結果は費用の見込みだけに使い、本番のデータにしない）で1回の費用を測り、本番の上限を本番の前に決める。本番は[EVAL_PLAN.md](EVAL_PLAN.md)の案2（5ケース×3条件×2試行、Aの1ケースを除き28回、見込み28〜84 USD）を推す | 下の見込みは#1804の実測（静的な1画面の生成48回で8.06 USD、1回約0.17 USD）からの外挿で、build・試験を繰り返す複数fileの生成は1回1〜3 USDと置いた。未測定である |
+| 2 | **有料のモデル比較の実行と上限** | まず試行（フォームのケースで各条件1回、計3回、上限10 USD。結果は費用の見込みだけに使い、本番のデータにしない）で1回の費用を測り、本番の上限を本番の前に決める。本番は[EVAL_PLAN.md](EVAL_PLAN.md)の案2'（5ケース×3条件×2試行に、Aを比べる4ケースでA・Bの3試行目を足し、計36回、見込み36〜108 USD）を推す。案2（28回、28〜84 USD）ではB対Aの盲検が8組で、下限（左右を選んだ6組）に届かず未判定になりやすい | 下の見込みは#1804の実測（静的な1画面の生成48回で8.06 USD、1回約0.17 USD）からの外挿で、build・試験を繰り返す複数fileの生成は1回1〜3 USDと置いた。未測定である |
 | 3 | 比較の対象とケース | 3条件（現行ASC・推奨構成・Tailwind＋shadcn/ui）と5ケース（LP・業務画面・フォーム・ダッシュボード・既存デザインシステム内の変更）。ケースは削らず、予算では試行数で調整する。ケースを外す案（EVAL_PLAN.mdの案3）はIssueの対象を縮めるため、ownerが明示に選ぶ場合だけ | Issueの評価候補をそのまま使う |
 | 4 | Tokenの正本の形式 | DTCG 2025.10のJSON（[TOKEN_FORM.md](TOKEN_FORM.md)）。#1876はこの形式で中身を書く | 標準の形式で、循環の扱いが規範として決まっている。Candidate Recommendationで、確定版ではない点は見直しの条件とする |
 | 5 | 推奨構成の適用境界 | 「React系の新規案件で、利用者の指定・既存の契約・技術要件が無いとき」の第一候補として提示するだけ。既存案件・小規模の静的頁には提示しない | Issueの適用条件のとおり |

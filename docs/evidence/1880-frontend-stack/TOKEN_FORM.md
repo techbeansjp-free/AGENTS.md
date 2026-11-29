@@ -60,7 +60,7 @@ Motion：#1876が`sys.motion.*`の語彙と値を決め、この形式で`motion
 | 2 | 循環 | 参照のグラフを深さ優先で辿り、循環に含まれる**すべての**Tokenを報告する（DTCGの規範） | `a`→`b`→`a`、自己参照、`$ref`による循環 |
 | 3 | 参照の向き | 層の順位（ref＜sys＜comp）で、参照先の順位が1つ下でなければ失敗。例外は2節の合成型の部分値（同じ層の非合成型）だけ | `sys`に直の値、`comp`→`ref`、`ref`→`sys`、`sys.a`（非合成）→`sys.b` |
 | 4 | 型 | `$type`の欠落、参照先と型が違えば失敗 | `duration`が`color`を参照 |
-| 5 | 未定義・未使用 | SCSS・TSXの`var(--sys-…)`・`var(--comp-…)`・`var(--ref-…)`・`token(…)`の名前が生成物に無ければ失敗。他の接頭辞（React Aria Componentsが付ける`--trigger-width`等）は対象外。使われていないTokenは報告だけ | `var(--sys-color-primry)` |
+| 5 | 未定義・未使用 | SCSS・TSXの`var(--sys-…)`・`var(--comp-…)`・`var(--ref-…)`・`token(…)`の名前が生成物に無ければ失敗。他の接頭辞（React Aria Componentsが付ける`--trigger-width`等）は対象外。部品のSCSS・TSXでの`var(--ref-…)`・`token(ref.…)`は、生成物にあっても失敗（2節）。使われていないTokenは報告だけ | `var(--sys-color-primry)`、moduleの中の`var(--ref-gray-900)` |
 | 6 | 値の直書き | Stylelint（`*.module.scss`の色・長さ・時間・`cubic-bezier`・`z-index`の数値・media queryの幅）とESLint（TSXの`style`の直の値）。例外の一覧だけを許す | `color: #333`、`transition: 200ms ease` |
 | 7 | 生成物の差分 | CIで再生成し、差分があれば失敗 | 生成物の手編集 |
 | 8 | 二重の正本 | SCSS・CSSでの`--sys-*`・`--ref-*`の手書きの定義、Tokenと同じ名前のSass変数を拒否 | moduleの中の`:root { --sys-color-x: … }` |
