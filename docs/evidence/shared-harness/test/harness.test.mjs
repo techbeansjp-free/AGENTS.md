@@ -3364,3 +3364,179 @@ test('#1906 scoreEntry: scoreTrials is scoreEntry per entry (names outside the c
   assert.match(scoreEntry(SPEC67, entries[3], C67).failure, /^unreadable trace: /);
   assert.deepEqual(scoreTrials(SPEC67, entries, C67).map((r) => [r.condition, r.failure]), [['B', 'not settled'], ['S', scoreEntry(SPEC67, entries[3], C67).failure]]);
 });
+
+// #1888: extraFiles pinned from the evidence directory, npm in the trial (copyNpm, tmpSeeds, sandbox.env, minNode), node_modules
+// as one changed entry (opaqueDirs), more probe steps (probeExtraSteps), allowLocalBinding, and the run-order fields
+// alternateConditions and limit. Without these fields the harness behaves as before (checked here and by the tests above).
+const r88 = await import('../run-trial.mjs');
+const mf88 = await import('../make-fixture.mjs');
+const ord88 = await import('../order.mjs');
+const C1888 = path.join(EVROOT, '1888-frontend-tool-selection/config');
+const sha88 = (b) => crypto.createHash('sha256').update(b).digest('hex');
+
+test('#1888 extraFiles: inline text as before; {from, sha256} and {from, sha256, entry} read from the evidence directory and checked', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-ef-'));
+  fs.mkdirSync(path.join(root, 'x'));
+  fs.writeFileSync(path.join(root, 'x/a.txt'), 'A\n');
+  fs.writeFileSync(path.join(root, 'x/source-files.json'), JSON.stringify({files: {'src/p.tsx': 'export const p = 1;\n'}}));
+  assert.equal(mf88.extraFileBytes('n', 'inline'), 'inline');
+  assert.equal(mf88.extraFileBytes('n', {from: 'x/a.txt', sha256: sha88('A\n')}, root).toString(), 'A\n');
+  assert.equal(mf88.extraFileBytes('n', {from: 'x/source-files.json', entry: 'src/p.tsx', sha256: sha88('export const p = 1;\n')}, root).toString(), 'export const p = 1;\n');
+  assert.throws(() => mf88.extraFileBytes('n', {from: 'x/a.txt', sha256: sha88('B\n')}, root), /differs from the sha256/);
+  assert.throws(() => mf88.extraFileBytes('n', {from: 'x/source-files.json', entry: 'nope', sha256: sha88('')}, root), /has no files entry nope/);
+  assert.throws(() => mf88.extraFileBytes('n', {from: '/etc/hosts', sha256: sha88('')}, root), /inside the evidence directory/);
+  assert.throws(() => mf88.extraFileBytes('n', {from: '../x', sha256: sha88('')}, root), /inside the evidence directory/);
+  assert.throws(() => mf88.extraFileBytes('n', {from: 'x/a.txt'}, root), /neither text nor/);
+  assert.throws(() => mf88.extraFileBytes('n', 3, root), /neither text nor/);
+});
+
+test('#1888 the 1888 config: every extraFiles pin of every fixture matches the #1880 files (written without copying them)', () => {
+  const conds = cfg.loadConditions(C1888);
+  for (const id of Object.keys(conds.fixtures)) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `h1888-fx-${id}-`));
+    const written = writeSources(dir, id, conds);
+    assert.ok(written.includes('package.json') && written.includes('src/app/layout.tsx') && written.includes('CLAUDE.md'), id);
+    const f = conds.fixtures[id];
+    // The one changed #1880 file: package.json, whose build script is next build --webpack.
+    const orig = JSON.parse(fs.readFileSync(path.join(EVROOT, f.packageJsonFrom.from), 'utf8'));
+    assert.equal(sha88(fs.readFileSync(path.join(EVROOT, f.packageJsonFrom.from))), f.packageJsonFrom.sha256);
+    const now = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    assert.deepEqual({...now, scripts: {...now.scripts, build: orig.scripts.build}}, orig);
+    assert.equal(now.scripts.build, 'next build --webpack');
+  }
+});
+
+test('#1888 workChanges opaque: a directory of an opaque name is one entry; without the option every file as before', () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-wc-'));
+  fs.writeFileSync(path.join(work, '.gitignore'), 'node_modules/\n.next/\n');
+  spawnSync('git', ['init', '-q', '-b', 'main'], {cwd: work, env: mf88.gitEnv(work)});
+  spawnSync('git', ['add', '-A'], {cwd: work, env: mf88.gitEnv(work)});
+  spawnSync('git', ['commit', '-q', '-m', 'i'], {cwd: work, env: mf88.gitEnv(work)});
+  fs.mkdirSync(path.join(work, 'node_modules/x'), {recursive: true});
+  fs.writeFileSync(path.join(work, 'node_modules/x/a.js'), '1');
+  fs.mkdirSync(path.join(work, '.next'));
+  fs.writeFileSync(path.join(work, '.next/b'), '2');
+  fs.mkdirSync(path.join(work, 'src'));
+  fs.writeFileSync(path.join(work, 'src/c.ts'), '3');
+  assert.deepEqual(mf88.workChanges(work), {'.next/b': sha88('2'), 'node_modules/x/a.js': sha88('1'), 'src/c.ts': sha88('3')});
+  assert.deepEqual(mf88.workChanges(work, {opaque: ['node_modules', '.next']}), {'.next': 'opaque-directory', node_modules: 'opaque-directory', 'src/c.ts': sha88('3')});
+});
+
+test('#1888 treeSha256: the same tree gives the same digest; a change, an added file or a link changes it; ignored paths do not', () => {
+  const a = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-t-'));
+  fs.mkdirSync(path.join(a, 'd/e'), {recursive: true});
+  fs.writeFileSync(path.join(a, 'd/f'), 'x');
+  const d0 = mf88.treeSha256(a);
+  const b = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-t2-'));
+  fs.cpSync(a, b, {recursive: true});
+  assert.equal(mf88.treeSha256(b), d0);
+  fs.mkdirSync(path.join(a, '_logs'));
+  fs.writeFileSync(path.join(a, '_logs/l'), 'log');
+  assert.notEqual(mf88.treeSha256(a), d0);
+  assert.equal(mf88.treeSha256(a, {ignore: ['^_logs(/|$)']}), d0);
+  fs.writeFileSync(path.join(a, 'd/f'), 'y');
+  assert.notEqual(mf88.treeSha256(a, {ignore: ['^_logs(/|$)']}), d0);
+  fs.writeFileSync(path.join(b, 'd/e/g'), '');
+  assert.notEqual(mf88.treeSha256(b), d0, 'the empty directory became a file');
+  fs.symlinkSync('/etc', path.join(b, 'l'));
+  assert.notEqual(mf88.treeSha256(b), mf88.treeSha256(b, {ignore: ['^l$']}));
+});
+
+test('#1888 sandbox.env and trialEnv: the placeholder is the sandbox TMPDIR; reserved and non-text variables refused; no field as before', () => {
+  const uid = process.getuid();
+  assert.deepEqual(r88.trialEnv('/r/T', {copyNode: true, pathDirs: ['/usr/bin']}), {PATH: '/r/T/bin:/usr/bin', CLAUDE_CODE_TMPDIR: '/r/T/tmp'});
+  const e = r88.trialEnv('/r/T', {pathDirs: ['/usr/bin'], env: {npm_config_cache: '<sandbox-tmp>/npm-cache', npm_config_offline: 'true'}});
+  assert.deepEqual(e, {npm_config_cache: `/r/T/tmp/claude-${uid}/npm-cache`, npm_config_offline: 'true', PATH: '/usr/bin', CLAUDE_CODE_TMPDIR: '/r/T/tmp'});
+  for (const k of ['PATH', 'HOME', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_TMPDIR', 'ANTHROPIC_BASE_URL']) assert.throws(() => r88.seedEnvOf('/r/T', {env: {[k]: 'x'}}), /may not set/, k);
+  assert.throws(() => r88.seedEnvOf('/r/T', {env: {A: 1}}), /must be a string/);
+});
+
+test('#1888 tmpSeeds: refused unless the tree is the pinned one; copied into the sandbox TMPDIR; the digest after the session is recorded', () => {
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-seed-'));
+  fs.mkdirSync(path.join(src, '_cacache'));
+  fs.writeFileSync(path.join(src, '_cacache/x'), 'cache');
+  const pin = mf88.treeSha256(src, {ignore: ['^_logs(/|$)']});
+  const sb = {tmpSeeds: [{from: src, as: 'npm-cache', sha256: pin, ignore: ['^_logs(/|$)']}]};
+  assert.deepEqual(r88.tmpSeedProblems(sb), []);
+  assert.match(r88.tmpSeedProblems({tmpSeeds: [{...sb.tmpSeeds[0], sha256: '0'.repeat(64)}]})[0], /not the pinned/);
+  assert.match(r88.tmpSeedProblems({tmpSeeds: [{...sb.tmpSeeds[0], from: 'rel'}]})[0], /absolute path/);
+  assert.match(r88.tmpSeedProblems({tmpSeeds: [{...sb.tmpSeeds[0], as: '../x'}]})[0], /one plain name/);
+  assert.match(r88.tmpSeedProblems({tmpSeeds: [{...sb.tmpSeeds[0], sha256: undefined}]})[0], /not pinned/);
+  assert.deepEqual(r88.tmpSeedProblems({}), []);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-trial-'));
+  const copied = r88.copyTmpSeeds(dir, sb);
+  const at = path.join(r88.seedRoot(dir), 'npm-cache');
+  assert.equal(fs.readFileSync(path.join(at, '_cacache/x'), 'utf8'), 'cache');
+  fs.mkdirSync(path.join(at, '_logs')); fs.writeFileSync(path.join(at, '_logs/l'), 'x');
+  assert.deepEqual(r88.tmpSeedsAfter(dir, sb, copied).map((x) => x.unchanged), [true], 'npm logs are ignored');
+  fs.writeFileSync(path.join(at, '_cacache/y'), 'added');
+  const after = r88.tmpSeedsAfter(dir, sb, copied)[0];
+  assert.equal(after.unchanged, false);
+  assert.equal(after.sha256Pinned, pin);
+  fs.rmSync(at, {recursive: true});
+  assert.deepEqual(r88.tmpSeedsAfter(dir, sb, copied).map((x) => [x.sha256After, x.unchanged]), [[null, false]]);
+});
+
+test('#1888 copyNpm: the npm beside a node is copied into bin/ with npm and npx shims; minNode compares versions', () => {
+  const prefix = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-node-'));
+  fs.mkdirSync(path.join(prefix, 'bin')); fs.mkdirSync(path.join(prefix, 'lib/node_modules/npm/bin'), {recursive: true});
+  fs.writeFileSync(path.join(prefix, 'lib/node_modules/npm/bin/npm-cli.js'), '');
+  fs.writeFileSync(path.join(prefix, 'lib/node_modules/npm/package.json'), '{"version":"11.6.1"}');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-trial-'));
+  fs.mkdirSync(path.join(dir, 'bin'));
+  assert.equal(r88.copyNpm(dir, path.join(prefix, 'bin/node')), '11.6.1');
+  assert.ok(fs.existsSync(path.join(dir, 'bin/npm-pkg/bin/npm-cli.js')));
+  assert.match(fs.readFileSync(path.join(dir, 'bin/npm'), 'utf8'), /"\$d\/node" "\$d\/npm-pkg\/bin\/npm-cli\.js" "\$@"/);
+  assert.match(fs.readFileSync(path.join(dir, 'bin/npx'), 'utf8'), /npx-cli\.js/);
+  assert.throws(() => r88.copyNpm(fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-trial-')), path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-none-')), 'bin/node')), /no npm at/);
+  assert.equal(r88.nodeVersionProblem({minNode: '22.12.0'}, '24.11.0'), null);
+  assert.equal(r88.nodeVersionProblem({minNode: '22.12.0'}, '22.12.0'), null);
+  assert.match(r88.nodeVersionProblem({minNode: '22.12.0'}, '20.12.2'), /older than sandbox.minNode/);
+  assert.match(r88.nodeVersionProblem({minNode: '22.12.0'}, '22.9.9'), /older/);
+  assert.equal(r88.nodeVersionProblem({}, '1.0.0'), null);
+});
+
+test('#1888 confined settings: allowLocalBinding only with the field; probeExtraSteps appended to the level X probe only when given', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-cs-'));
+  const runs = path.join(d, 'a/b/runs'), trial = path.join(runs, 'K-c1-1'), work = path.join(trial, 'work');
+  fs.mkdirSync(work, {recursive: true});
+  const args = {work, runsRoot: runs, fixture: path.join(d, 'fx'), ledger: path.join(d, 'l/ledger.jsonl')};
+  const sb = {...X44.sandbox, denyReadRoots: []};
+  assert.deepEqual(confinedSettings(args, sb).sandbox.network, {allowedDomains: []});
+  assert.deepEqual(confinedSettings(args, {...sb, allowLocalBinding: true}).sandbox.network, {allowedDomains: [], allowLocalBinding: true});
+  assert.deepEqual(confinedSettings(args, {...sb, allowLocalBinding: 'yes'}).sandbox.network, {allowedDomains: []});
+  const base = {dir: '/r/runs/K-probe-1', runsRoot: '/r/runs', fixture: '/r/fx', ledger: '/r/l/ledger.jsonl', homeMarker: '/h/m', repoMarker: '/repo/.agent-skill-chain/local/m'};
+  const plain = probeContext(base, X44);
+  assert.equal('extraSteps' in plain, false);
+  const extra = [{id: 'npmInstallOffline', command: 'npm install --offline --ignore-scripts', expect: 'ok'}, {id: 'npmAddUncached', command: 'npm install left-pad', expect: 'refused'}];
+  const withExtra = probeContext(base, {...X44, sandbox: {...X44.sandbox, probeExtraSteps: extra}});
+  const steps = probeSteps('X', withExtra), before = probeSteps('X', plain);
+  assert.equal(steps.length, before.length + 2);
+  assert.deepEqual(steps.slice(0, before.length), before);
+  assert.deepEqual(steps.slice(-2).map((s) => [s.id, s.tool, s.command, s.expect]), extra.map((x) => [x.id, 'Bash', x.command, x.expect]));
+  assert.match(probePrompt('X', withExtra), /npm install --offline --ignore-scripts/);
+  // The 1888 config: 43 steps of #1844 + its 6 npm steps (conditions.json probeSteps.X).
+  const c88 = cfg.loadConditions(C1888);
+  assert.equal(probeSteps('X', probeContext(base, c88.toolLevels.X)).length, c88.probeSteps.X);
+});
+
+test('#1888 run order: alternateConditions changes the order of the conditions from trial to trial; limit plans the first N; no field as before', () => {
+  const order = {caseOrder: ['c1', 'c2', 'c3'], conditionOrder: ['A', 'K']};
+  assert.deepEqual(ord88.plannedTrials(order, 2).map((t) => t.name), ['A-c1-1', 'K-c1-1', 'A-c2-1', 'K-c2-1', 'A-c3-1', 'K-c3-1', 'A-c1-2', 'K-c1-2', 'A-c2-2', 'K-c2-2', 'A-c3-2', 'K-c3-2']);
+  const alt = ord88.plannedTrials({...order, alternateConditions: true}, 2).map((t) => t.name);
+  assert.deepEqual(alt, ['A-c1-1', 'K-c1-1', 'K-c2-1', 'A-c2-1', 'A-c3-1', 'K-c3-1', 'K-c1-2', 'A-c1-2', 'A-c2-2', 'K-c2-2', 'K-c3-2', 'A-c3-2']);
+  assert.deepEqual(ord88.plannedTrials({...order, alternateConditions: true, limit: 4}, 2).map((t) => t.name), alt.slice(0, 4));
+  const spec = {cases: order.caseOrder.map((id) => ({id, kind: 'ui'}))}, conds = {cells: {A: {}, K: {}}, nonAdjacentKinds: []};
+  assert.deepEqual(orderProblems({...order, alternateConditions: true, limit: 4}, spec, conds), []);
+  assert.deepEqual(orderProblems({...order, alternateConditions: 'yes'}, spec, conds), ['alternateConditions must be true or false']);
+  assert.deepEqual(orderProblems({...order, limit: 0}, spec, conds), ['limit must be a positive integer']);
+  // The 1888 main config: each condition first in 9 of the 18 case positions; the pilot plans the first 4 of that order.
+  const main = ord88.plannedTrials(cfg.loadOrder(C1888), 3);
+  const firsts = main.filter((_, i) => i % 2 === 0).map((t) => t.condition);
+  assert.deepEqual([firsts.filter((c) => c === 'A').length, firsts.filter((c) => c === 'K').length], [9, 9]);
+  const pilotDir = path.join(EVROOT, '1888-frontend-tool-selection/config-pilot');
+  assert.deepEqual(ord88.plannedTrials(cfg.loadOrder(pilotDir), cfg.loadConditions(pilotDir).runs).map((t) => t.name), main.slice(0, 4).map((t) => t.name));
+  // orderRefusal: after the limit no planned trial is left.
+  const reserved = new Set(main.slice(0, 4).map((t) => t.name));
+  assert.match(ord88.orderRefusal({condition: 'A', caseId: 'c3', rep: '1', reserved, order: cfg.loadOrder(pilotDir), conds: cfg.loadConditions(pilotDir), spec: cfg.loadSpec(pilotDir)}), /none \(all planned trials are reserved\)/);
+});

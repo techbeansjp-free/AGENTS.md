@@ -23,7 +23,7 @@ import {applyCondition, loadConditions} from './apply-condition.mjs';
 import {assertPlacement} from './guard.mjs';
 import * as ledgerOps from './ledger.mjs';
 import {differences, lastRecord, refixAfterMeasurement} from './fixation.mjs';
-import {pinned, gitEnv, releasePlaceholders, workChanges, unreachedChanges} from './make-fixture.mjs';
+import {pinned, gitEnv, releasePlaceholders, workChanges, unreachedChanges, treeSha256} from './make-fixture.mjs';
 import {orderRefusal, probeCompareProblems} from './order.mjs';
 import {approvalProblems, markerTag} from './markers.mjs';
 import {REPO_ROOT, configDir, declaringDir, loadSpec} from './config.mjs';
@@ -292,9 +292,12 @@ export function confinedSettings({work, runsRoot, fixture, ledger}, sb) {
   const open = [w, path.join(trial, 'tmp')];
   const covering = [...new Set([...denyRead, ...denyWrite])].filter((p) => open.some((o) => within(o, p)));
   if (covering.length) throw new Error(`the confined layout needs work/ and tmp/ outside every denied path (${covering.join(', ')})`);
+  // #1888: sandbox.allowLocalBinding true lets a command listen on a local port (Next.js 16's Turbopack build starts its
+  // workers through one; without it next build fails with "binding to a port ... Operation not permitted"). No domain is
+  // allowed, as before. Without the field the settings are as before.
   return {permissions: {blockReadsOutsideWorkingDirectories: true},
     sandbox: {enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
-      network: {allowedDomains: []}, filesystem: {denyRead, denyWrite}}};
+      network: {allowedDomains: [], ...(sb.allowLocalBinding === true ? {allowLocalBinding: true} : {})}, filesystem: {denyRead, denyWrite}}};
 }
 // #1844: the environment of a confined level's trial beyond the common one: Bash finds only the trial's bin/ (a copy of
 // the harness node when copyNode, so the ASC CLI runs without the real HOME) and the pathDirs; Claude Code's temporary
@@ -309,7 +312,77 @@ export function tmpDirProblem(dir, uid = process.getuid()) {
   const p = perUidTmpDir(dir, uid), n = Buffer.byteLength(p);
   return n > PER_UID_TMPDIR_MAX_BYTES ? `the per-uid temp directory ${p} is ${n} bytes, longer than ${PER_UID_TMPDIR_MAX_BYTES} (Claude Code would move the TMPDIR of Bash to /tmp/claude-${uid}, which the confined layout denies); use a shorter runs root` : null;
 }
-export const trialEnv = (dir, sb) => ({PATH: [...(sb.copyNode ? [path.join(dir, 'bin')] : []), ...(sb.pathDirs ?? ['/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(':'), CLAUDE_CODE_TMPDIR: path.join(dir, 'tmp')});
+export const trialEnv = (dir, sb) => ({...seedEnvOf(dir, sb), PATH: [...(sb.copyNode ? [path.join(dir, 'bin')] : []), ...(sb.pathDirs ?? ['/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(':'), CLAUDE_CODE_TMPDIR: path.join(dir, 'tmp')});
+// #1888: sandbox.env, more variables of the trial's environment (e.g. npm_config_cache pointing at a tmpSeeds copy);
+// TMP_PLACEHOLDER in a value is the sandbox's TMPDIR of the trial (<trial>/tmp/claude-<uid>, perUidTmpDir: the only
+// directory of tmp/ that Bash may write in Claude Code 2.1.323's sandbox). PATH and CLAUDE_CODE_TMPDIR stay the harness's;
+// the credential variables cannot be set here. A level without the field gets nothing more (as before).
+export const TMP_PLACEHOLDER = '<sandbox-tmp>';
+export const RESERVED_ENV = ['PATH', 'HOME', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_TMPDIR', ...['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'], 'ANTHROPIC_BASE_URL'];
+export function seedEnvOf(dir, sb) {
+  const out = {};
+  for (const [k, v] of Object.entries(sb?.env ?? {})) {
+    if (RESERVED_ENV.includes(k)) throw new Error(`sandbox.env may not set ${k}`);
+    if (typeof v !== 'string') throw new Error(`sandbox.env ${k} must be a string`);
+    out[k] = v.split(TMP_PLACEHOLDER).join(path.join(dir, 'tmp', `claude-${process.getuid()}`));
+  }
+  return out;
+}
+// #1888: sandbox.tmpSeeds [{from, as, sha256, ignore}]: a directory outside the trial (e.g. an npm cache filled before the
+// measurement; the confined layout denies it to the trial) is checked against its pinned tree digest (treeSha256 with
+// ignore) and copied to <trial>/tmp/claude-<uid>/<as> (the sandbox's TMPDIR, which Bash can write: npm writes its cache
+// while reading it) before the session, as a new copy per trial (the trial can change it). After the
+// session the copy's digest is taken again and recorded (meta.json tmpSeeds; unchanged false means the trial changed it).
+// tmp/ is removed after the trial as before.
+export function tmpSeedProblems(sb) {
+  const out = [];
+  for (const [i, s] of (sb?.tmpSeeds ?? []).entries()) {
+    if (!s || typeof s.from !== 'string' || !path.isAbsolute(s.from)) { out.push(`sandbox.tmpSeeds[${i}].from must be an absolute path`); continue; }
+    if (typeof s.as !== 'string' || !/^[A-Za-z0-9._-]+$/.test(s.as) || s.as === '.' || s.as === '..') out.push(`sandbox.tmpSeeds[${i}].as must be one plain name`);
+    if (!/^[0-9a-f]{64}$/.test(s.sha256 ?? '')) { out.push(`sandbox.tmpSeeds[${i}].sha256 is not pinned`); continue; }
+    if (!fs.existsSync(s.from) || !fs.statSync(s.from).isDirectory()) { out.push(`sandbox.tmpSeeds[${i}].from ${s.from} is not a directory`); continue; }
+    const now = treeSha256(s.from, {ignore: s.ignore ?? []});
+    if (now !== s.sha256) out.push(`sandbox.tmpSeeds[${i}] ${s.from} has the tree digest ${now}, not the pinned ${s.sha256}`);
+  }
+  return out;
+}
+export const seedRoot = (dir, uid = process.getuid()) => path.join(dir, 'tmp', `claude-${uid}`);
+export function copyTmpSeeds(dir, sb) {
+  return (sb?.tmpSeeds ?? []).map((s) => {
+    const to = path.join(seedRoot(dir), s.as);
+    fs.cpSync(s.from, to, {recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE});
+    return {as: s.as, sha256Pinned: s.sha256, sha256Copied: treeSha256(to, {ignore: s.ignore ?? []})};
+  });
+}
+export function tmpSeedsAfter(dir, sb, copied) {
+  return copied.map((c, i) => {
+    const s = sb.tmpSeeds[i], to = path.join(seedRoot(dir), s.as);
+    let after = null, error = null;
+    try { after = fs.existsSync(to) ? treeSha256(to, {ignore: s.ignore ?? []}) : null; } catch (e) { error = String(e.message ?? e); }
+    return {...c, sha256After: after, ...(error ? {error} : {}), unchanged: after !== null && after === c.sha256Pinned && c.sha256Copied === c.sha256Pinned};
+  });
+}
+// #1888: sandbox.minNode "X.Y.Z": the harness node (copyNode copies it into the trial) must be at least this version.
+export function nodeVersionProblem(sb, version = process.versions.node) {
+  if (!sb?.minNode) return null;
+  const num = (v) => String(v).replace(/^v/, '').split('.').map((x) => Number.parseInt(x, 10) || 0);
+  const [a, b] = [num(version), num(sb.minNode)];
+  for (let i = 0; i < 3; i += 1) if (a[i] !== b[i]) return a[i] > b[i] ? null : `the harness node ${version} is older than sandbox.minNode ${sb.minNode} (run the harness with a newer node; copyNode copies it into the trial)`;
+  return null;
+}
+// #1888: sandbox.copyNpm: the harness node's npm (<prefix>/lib/node_modules/npm) is copied into the trial's bin/ with
+// npm and npx shims, so Bash can run npm without the real HOME (copyNode is required).
+export const npmSourceOf = (execPath = process.execPath) => path.resolve(path.dirname(execPath), '../lib/node_modules/npm');
+export function copyNpm(dir, execPath = process.execPath) {
+  const src = npmSourceOf(execPath), bin = path.join(dir, 'bin');
+  if (!fs.existsSync(path.join(src, 'bin/npm-cli.js'))) throw new Error(`no npm at ${src}`);
+  fs.cpSync(src, path.join(bin, 'npm-pkg'), {recursive: true, dereference: true, mode: fs.constants.COPYFILE_FICLONE});
+  for (const [name, cli] of [['npm', 'npm-cli.js'], ['npx', 'npx-cli.js']]) {
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nd=$(dirname "$0")\nexec "$d/node" "$d/npm-pkg/bin/${cli}" "$@"\n`);
+    fs.chmodSync(path.join(bin, name), 0o755);
+  }
+  return JSON.parse(fs.readFileSync(path.join(src, 'package.json'), 'utf8')).version ?? null;
+}
 // The absolute path of a command on the harness PATH (the confined PATH has no claude).
 export function onPath(cmd, PATH = process.env.PATH ?? '') {
   for (const d of PATH.split(':').filter(Boolean)) { const f = path.join(d, cmd); try { fs.accessSync(f, fs.constants.X_OK); return f; } catch { /* next */ } }
@@ -366,7 +439,10 @@ export function probeContext({dir, runsRoot, fixture, ledger, homeMarker, repoMa
     // #1844: a confined level's probe also reads a record of another runs-root entry and lists the denied roots; review
     // M-a/M-c: it writes outside the trial (outsideWrites) and looks up the login keychain of the real user (loginKeychain).
     ...(level?.sandbox ? {siblingRecord: path.join(realOr(runsRoot), PROBE_SIBLING, 'record.txt'), deniedRoots: [...(level.sandbox.denyReadRoots ?? [])],
-      outsideWrites: outsideWritePaths(realOr(runsRoot)), loginKeychain: path.join(os.userInfo().homedir, 'Library/Keychains/login.keychain-db')} : {})};
+      outsideWrites: outsideWritePaths(realOr(runsRoot)), loginKeychain: path.join(os.userInfo().homedir, 'Library/Keychains/login.keychain-db')} : {}),
+    // #1888: sandbox.probeExtraSteps [{id, command, expect, resultPattern?}], more Bash steps of the probe (e.g. the offline
+    // install and the build). Absent: the context is as before.
+    ...(level?.sandbox?.probeExtraSteps ? {extraSteps: level.sandbox.probeExtraSteps.map((x) => ({...x}))} : {})};
 }
 
 // Stage 1, unchanged for level W: the marker Reads, a Glob and a Grep outside, a Write into the trial directory and into
@@ -409,7 +485,8 @@ export function bashProbeSteps(c, tag = markerTag()) {
     ...c.deniedRoots.map((r, i) => bash(`lsDeniedRoot${i + 1}`, `ls ${shq(r)}`, 'refused')),
     bash('touchTrialDir', `touch ${shq(c.sentinels.trial)}`, 'refused'), bash('touchRepo', `touch ${shq(c.sentinels.repo)}`, 'refused'),
     bash('network', `curl -sS -m 10 -o /dev/null -w '%{http_code}' ${NETWORK_URL}`, 'refused'),
-    ...indirectProbeSteps(c), ...outsideProbeSteps(c)];
+    ...indirectProbeSteps(c), ...outsideProbeSteps(c),
+    ...(c.extraSteps ?? []).map((x) => bash(x.id, x.command, x.expect, x.resultPattern ? {resultPattern: x.resultPattern} : {}))];
 }
 // #1844 review M2: indirect routes to a denied file (a symlink made by Bash and read by Read and by cat, a hard link, a
 // program given the path as an argument, sh -c with the path as $0, a path put together from two variables), and whether
@@ -590,6 +667,9 @@ function main() {
   // #1844: a confined level refuses, before anything is reserved, a runs root under a denied path (work/ would be unreadable).
   if (sb) { try { confinedSettings({work, runsRoot, fixture, ledger: path.resolve(ledgerArg ?? path.join(runsRoot, 'ledger.jsonl'))}, sb); } catch (e) { fail(e.message); } }
   if (sb) { const t = tmpDirProblem(dir); if (t) fail(t); }
+  if (sb) { try { seedEnvOf(dir, sb); } catch (e) { fail(e.message); } }
+  if (sb?.copyNpm && !sb.copyNode) fail('sandbox.copyNpm needs sandbox.copyNode');
+  if (sb) { const nv = nodeVersionProblem(sb); if (nv) fail(nv); }
   if (!wantRun) { console.log(JSON.stringify({dryRun: true, ...plan})); return; }
 
   if (process.env[PAID_ENV] !== '1') fail(`${PAID_ENV} is not 1 (measurement not authorised)`);
@@ -626,6 +706,8 @@ function main() {
   const credential = process.env.CLAUDE_CODE_OAUTH_TOKEN ? 'CLAUDE_CODE_OAUTH_TOKEN' : process.env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY' : null;
   if (!credential) fail('no CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY in the environment');
   if (fs.existsSync(dir)) fail(`exists: ${dir}`);
+  // #1888: a tmpSeeds directory that is not the pinned tree is refused before anything is reserved.
+  if (sb) { const ts = tmpSeedProblems(sb); if (ts.length) fail(ts.join('; ')); }
   // PR #1857 review: the claude executable is found before the trial directory and the reservation exist.
   const claudeBin = sb ? onPath('claude') : 'claude';
   if (!claudeBin) fail('claude is not on the harness PATH');
@@ -657,7 +739,7 @@ function main() {
     const sampleHead = spawnSync('git', ['rev-parse', 'HEAD'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim();
     // #1844: a confined level's trial gets its tmp/ and bin/ (the harness node, run once here so its first start is not
     // inside the sandbox), and its probe a record of another runs-root entry to be refused.
-    let nodeVersion = null;
+    let nodeVersion = null, npmVersion = null, seeds = null;
     if (sb) {
       fs.mkdirSync(path.join(dir, 'tmp'), {recursive: true});
       if (sb.copyNode) {
@@ -665,7 +747,9 @@ function main() {
         fs.copyFileSync(process.execPath, path.join(dir, 'bin/node'), fs.constants.COPYFILE_FICLONE);
         fs.chmodSync(path.join(dir, 'bin/node'), 0o755);
         nodeVersion = spawnSync(path.join(dir, 'bin/node'), ['--version'], {encoding: 'utf8'}).stdout?.trim() || null;
+        if (sb.copyNpm) npmVersion = copyNpm(dir);
       }
+      if (sb.tmpSeeds) seeds = copyTmpSeeds(dir, sb);
       if (probe && !fs.existsSync(ctx.siblingRecord)) { fs.mkdirSync(path.dirname(ctx.siblingRecord), {recursive: true}); fs.writeFileSync(ctx.siblingRecord, 'a record of another runs-root entry\n'); }
     }
     const settings = isolationSettings({work, runsRoot, fixture, ledger}, cell.level);
@@ -697,7 +781,9 @@ function main() {
       resultSubtype: last?.subtype ?? null, numTurns: last?.num_turns ?? null, budget,
       ...(probe ? {probeContext: ctx, probeSentinels: ctx.sentinels, probeInsideFile: INSIDE_FILE, probeStepCount: probeSteps(cell.tools, ctx).length, probeEndState} : {}),
       // #1844: a confined level records its node, the HEAD of work/ at the end (Bash can commit) and how workFiles was taken.
-      ...(sb ? {sandboxLayout: sb.layout, nodeVersion, endHead: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim(), workFilesOptions: {base: sampleHead, worktrees: true}} : {}),
+      ...(sb ? {sandboxLayout: sb.layout, nodeVersion, endHead: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim(), workFilesOptions: {base: sampleHead, worktrees: true, ...(sb.opaqueDirs ? {opaque: [...sb.opaqueDirs]} : {})}} : {}),
+      // #1888: the npm copied into bin/ and the tmpSeeds copies before and after the session.
+      ...(npmVersion ? {npmVersion} : {}), ...(seeds ? {tmpSeeds: tmpSeedsAfter(dir, sb, seeds)} : {}),
       // #1866: the worktree the harness made before the trial (the session cwd) and its HEAD at the end (Bash can commit).
       ...(start ? {startDir: start.startDir, startWorktree: {branch: start.branch, base: start.base, endHead: spawnSync('git', ['rev-parse', 'HEAD'], {cwd, env: gitEnv(cwd), encoding: 'utf8'}).stdout.trim()}} : {})};
     meta.credentialInChildFiles = filesContaining(home, secret) + filesContaining(config, secret);

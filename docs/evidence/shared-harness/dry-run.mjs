@@ -22,7 +22,7 @@ import {makeFixture, pinned, loadConditions, releasePlaceholders} from './make-f
 import {applyCondition, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems} from './score.mjs';
 import {placementProblems} from './guard.mjs';
-import {flags, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, confinedSettings} from './run-trial.mjs';
+import {flags, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, confinedSettings, tmpSeedProblems, seedEnvOf, npmSourceOf, nodeVersionProblem} from './run-trial.mjs';
 import {plannedTrials, orderProblems, loadOrder, trialName} from './order.mjs';
 import {fixtureDir} from './run-all.mjs';
 import {description} from './probe-check.mjs';
@@ -295,7 +295,8 @@ function main() {
   // #1844: the flags of each trial's own level (every earlier config has only W).
   const levelOf = (l) => cellOf(l.condition, conds).level;
   add('levelFlags', report.launch.every((l) => l.argv.includes(`--tools ${levelOf(l).tools} `) && l.argv.includes(`--disallowedTools ${levelOf(l).disallowed} `) && l.argv.includes('--permission-mode acceptEdits') && l.argv.includes('--settings settings.json') && l.argv.includes(`--max-budget-usd ${l.kind === 'probe' ? BUDGET.probeUsd : BUDGET.perTrialUsd} `)));
-  add('probeDebugLog', report.launch.filter((l) => l.kind === 'probe').length === built.length && report.launch.every((l) => (l.kind === 'probe') === l.argv.includes('--debug-file debug.log')));
+  // #1888: one probe per built probe cell (a config may probe only some of its conditions, conditions.json probeCells).
+  add('probeDebugLog', report.launch.filter((l) => l.kind === 'probe').length === built.filter((c) => conds.probeCells.includes(c)).length && report.launch.every((l) => (l.kind === 'probe') === l.argv.includes('--debug-file debug.log')));
   const runsRoot = path.join(root, 'runs');
   const mine = plan.planned.filter((t) => built.includes(t.condition));
   const fxOf = (t) => fixtureDir(fixturesRoot, t.condition, spec.cases.find((k) => k.id === t.case).fixture ?? 'A');
@@ -320,6 +321,20 @@ function main() {
       const placed = measuredPlacementProblems(path.resolve(measured), confinedTrials.map((t) => ({trial: t, fixture: fxOf(t)})), conds, ledger);
       add('runsRootPlacement', placed.length === 0, placed.length ? placed.slice(0, 3) : {runsRoot: measured});
     }
+  }
+  // #1888: the sandbox fields of the confined levels: every tmpSeeds directory is its pinned tree, sandbox.env is
+  // accepted (run-trial.mjs seedEnvOf), and copyNpm has copyNode and an npm beside the harness node.
+  const seeded = [...new Set(Object.values(conds.cells).map((c) => c.tools))].map((id) => [id, conds.toolLevels[id]?.sandbox]).filter(([, sb]) => sb && (sb.tmpSeeds || sb.env || sb.copyNpm || sb.minNode));
+  if (seeded.length) {
+    const problems = seeded.flatMap(([id, sb]) => {
+      const p = tmpSeedProblems(sb).map((x) => `${id}: ${x}`);
+      try { seedEnvOf(path.join(runsRoot, 'X'), sb); } catch (e) { p.push(`${id}: ${e.message}`); }
+      if (sb.copyNpm && !sb.copyNode) p.push(`${id}: copyNpm needs copyNode`);
+      const nv = nodeVersionProblem(sb); if (nv) p.push(`${id}: ${nv}`);
+      if (sb.copyNpm && !fs.existsSync(path.join(npmSourceOf(), 'bin/npm-cli.js'))) p.push(`${id}: no npm beside the harness node (${npmSourceOf()})`);
+      return p;
+    });
+    add('sandboxSeeds', problems.length === 0, problems.length ? problems : Object.fromEntries(seeded.map(([id, sb]) => [id, {tmpSeeds: (sb.tmpSeeds ?? []).map((x) => x.as), env: Object.keys(sb.env ?? {}), copyNpm: !!sb.copyNpm, opaqueDirs: sb.opaqueDirs ?? [], minNode: sb.minNode ?? null, node: process.versions.node}])));
   }
   report.probeSteps = Object.fromEntries(plan.probes.filter((t) => built.includes(t.condition)).map((t) => {
     const cell = cellOf(t.condition, conds);

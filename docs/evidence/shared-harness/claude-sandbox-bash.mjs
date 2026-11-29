@@ -8,7 +8,9 @@
 // The environment is built from scratch: HOME is the given test HOME (its .claude/settings.json is the user settings),
 // never the real one: --home and --config-dir are refused when their real path is, or is under, the real HOME. Usage:
 //   node claude-sandbox-bash.mjs --claude <bin> --cwd <dir> --home <test-home> --tmp <dir> --commands <json> --out <new-dir>
-//        [--path <dirs joined by :>] [--config-dir <dir>] [-- <extra claude arguments>]
+//        [--path <dirs joined by :>] [--config-dir <dir>] [--env <json object file>] [-- <extra claude arguments>]
+// #1888: --env (env in runInClaudeSandbox) adds variables (e.g. the npm settings of a level's sandbox.env); the variables
+// this file sets (PATH, HOME, TMPDIR, the dummy key and the stand-in URL) cannot be replaced.
 import fs from 'node:fs';
 import os from 'node:os';
 import http from 'node:http';
@@ -99,7 +101,8 @@ export function assertNotRealHome(dir, label, realHomes = [os.homedir(), os.user
   return target;
 }
 
-export async function runInClaudeSandbox({claude, cwd, home, tmp, commands, out, pathDirs = '/usr/bin:/bin:/usr/sbin:/sbin', configDir = null, extra = []}) {
+export async function runInClaudeSandbox({claude, cwd, home, tmp, commands, out, pathDirs = '/usr/bin:/bin:/usr/sbin:/sbin', configDir = null, extra = [], env: more = {}}) {
+  for (const k of Object.keys(more)) if (['PATH', 'HOME', 'TMPDIR', 'CLAUDE_CODE_TMPDIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN'].includes(k) || typeof more[k] !== 'string') throw new Error(`refused: --env may not set ${k}`);
   if (fs.existsSync(out)) throw new Error(`refused: exists ${out}`);
   // The paths checked are the paths passed on; the default settings under the test HOME are checked too, also through a link.
   home = assertNotRealHome(home, '--home');
@@ -120,7 +123,7 @@ export async function runInClaudeSandbox({claude, cwd, home, tmp, commands, out,
     });
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-  const env = {PATH: pathDirs, HOME: home, TMPDIR: tmp, CLAUDE_CODE_TMPDIR: tmp, LANG: 'C.UTF-8', ANTHROPIC_API_KEY: DUMMY_API_KEY,
+  const env = {...more, PATH: pathDirs, HOME: home, TMPDIR: tmp, CLAUDE_CODE_TMPDIR: tmp, LANG: 'C.UTF-8', ANTHROPIC_API_KEY: DUMMY_API_KEY,
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', ...(configDir ? {CLAUDE_CONFIG_DIR: configDir} : {})};
   const args = ['-p', 'run the steps', '--output-format', 'stream-json', '--verbose', '--max-turns', String(commands.length + 2), '--no-session-persistence', ...extra];
   const exit = await new Promise((ok) => {
@@ -142,6 +145,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const need = ['claude', 'cwd', 'home', 'tmp', 'commands', 'out'];
   if (need.some((n) => !opt(n))) { console.error('usage: node claude-sandbox-bash.mjs --claude <bin> --cwd <dir> --home <test-home> --tmp <dir> --commands <json> --out <new-dir> [--path <dirs>] [--config-dir <dir>] [-- <claude args>]'); process.exit(2); }
   const record = await runInClaudeSandbox({claude: opt('claude'), cwd: path.resolve(opt('cwd')), home: path.resolve(opt('home')), tmp: path.resolve(opt('tmp')),
-    commands: JSON.parse(fs.readFileSync(opt('commands'), 'utf8')), out: path.resolve(opt('out')), pathDirs: opt('path') ?? undefined, configDir: opt('config-dir'), extra});
+    commands: JSON.parse(fs.readFileSync(opt('commands'), 'utf8')), out: path.resolve(opt('out')), pathDirs: opt('path') ?? undefined, configDir: opt('config-dir'), extra, env: opt('env') ? JSON.parse(fs.readFileSync(opt('env'), 'utf8')) : {}});
   console.log(JSON.stringify({claudeVersion: record.claudeVersion, exit: record.exit, steps: record.steps.length, missing: record.steps.filter((s) => s.missing).length}));
 }
