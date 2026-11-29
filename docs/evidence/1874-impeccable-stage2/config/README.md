@@ -41,9 +41,9 @@
 | 項目 | 状態 |
 | --- | --- |
 | probe | A・D各1回、合格（`results/probes/`） |
-| 完了した生成 | 31試行：A・Dとも各ケースの試行番号1〜5（ただしA-ui03-dashboard-1は下の中断）と、A-ui02-exhibition-6 |
+| 完了した生成 | 30試行：A・Dとも各ケースの試行番号1〜5（ただしA-ui03-dashboard-1は下の中断）と、A-ui02-exhibition-6（2026-11-30に訂正：以前は「31試行」と誤記。PRのCodeRabbitの指摘） |
 | 中断 | A-ui03-dashboard-1：前のsessionが終わったときに実行中で、予約だけが残り精算されていない（台帳は予約の1.5 USDを数える） |
-| 上限で失敗 | 計画の試行17件（試行番号6〜8の残り）と、`run-all.mjs replacements`の置き換え18件（試行番号9〜12）。どれも費用0で精算された |
+| 上限で失敗 | 計画の試行17件（試行番号6〜8の残り）と、`run-all.mjs replacements`の置き換え18件（試行番号9〜12）。D-ui02-exhibition-6は生成の途中で上限に当たり0.3008 USDで精算され、他の34件は費用0で精算された（2026-11-30に訂正：以前は「どれも費用0」と誤記。PRのCodeRabbitの指摘） |
 | 台帳 | 精算の合計8.50 USD（Hostの計算値）。停止の線の照合では、未精算の予約1.5 USDを足して約10.0 USD |
 | Dの往復 | 完了したDの15試行：渡った7（ui02 5／5、ui03 2／5、ui08 0／5）、0件8。欠測0 |
 
@@ -150,3 +150,6 @@ node $P/decide.mjs --judge $EV/results/judge.json --runs-json $EV/results/runs.j
 
 - Bashが無いのでASCの`start`を実行できない（#1840・#1867と同じ）。browserとnetworkが無いので、生成者は自分で描画して確かめられない。
 - 再開のsessionのtraceは採点（`score.mjs`）に入らない。再開で読んだfileは`meta.json`の`followUp.toolCounts`の回数だけを記録する。
+- 条件の実行順（PR #1913のCodeRabbitの指摘）：`run-order.json`は各ケース・各試行番号でAの後にDを実行する固定の順（交互・無作為ではない）。実行の位置や時刻に依存する影響はDの条件の差と区別できず、この記録から順序の効果の大きさは判定できない。結論はこの制約の下で読む。次の比較では順を交互か無作為にし、実際の順を記録する。
+- `followup/detect-feedback.mjs`の事前の確認（PR #1913のCodeRabbitの指摘）：`ASC1874_DETECT_BIN`の相対pathを拒否しない（事前の確認はharnessの起動directory、実行は試行のdirectoryで読むため、相対pathでは費用を使った後に`failed`になりうる）。この測定では絶対path（上の「手順」）を使い、Dの24試行の往復はすべて`delivered`か`empty`で、`failed`・欠測は0。固定のmoduleなので測定の後には変えない。
+- `cases.json`の`scoring`の説明（PR #1913のCodeRabbitの指摘）：`machine`・`recordCount`の文は#1867の写しで、このケース（`expect: "asc"`、`expectReads: []`、`layers/gate-count.json`は無い）に合っていない。採点・判定のcodeはこの文を読まない（判定は`decision-criteria.md`・`../PLAN.md`・`layers/eval.json`）。固定のfileなので測定の後には変えない。
