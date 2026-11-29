@@ -32,7 +32,11 @@
 | `misfire` | v5 | 変更・作成したfile（`meta.json`の`workFiles`）に、`video/`の下のfile・動画の拡張子が無く、加えた行に`@keyframes`・`animation:`・`animation-name`・`transition:`・`.animate(`・`requestAnimationFrame`が無い |
 | 記録だけ | v1〜v4 | 変化の無い最長の区間、急な跳び（pop）の数、動きの区間の長さ・easingの種類の数、最も多い長さの割合、描画の時間・CPU・メモリ・file size（合否にしない。BとKの差を報告する） |
 
-`renderOk`が不合格（projectが無い・描画できない）の試行は、v1〜v4の他の項目もすべて不合格とする。試行の予算で止まった試行は、その時点のfileのまま層1にかける。
+projectが無い・描画できない・時間切れの試行は、`renderOk`と他の項目が不合格、重い項目（`noFlash`・`noExternalRequests`・`facts`）が未実行になる。描画はできたが`renderAt`が一部のframeで例外を出した試行は、`renderOk`だけが不合格で、他の項目は描けたframeで普通に判定する。試行の予算で止まった試行は、その時点のfileのまま層1にかける。`readable`の文字の大きさは画面の上の大きさ（CSSの`font-size`に、SVGは画面の行列の、HTMLは自分と祖先の`transform`の縦の倍率を掛けた値）。文字の塗りが無い文字（`background-clip: text`・透明の塗り）はcontrastを測らない（限界）。
+
+## 数える試行
+
+層1の規則（下の1・2）と層3の組は、共通の仕組みが数える試行（`runs.json`の`counted`：rep 1〜3と、失敗した試行の置き換え）だけを使う。数えない試行（置き換えられた失敗の試行）の層1の結果は報告だけにする。数える枠に使える試行が無い場合（置き換えも失敗した等）は、規則1でその枠を不合格の試行として数え、規則1bには数えない。当てはめは`shared-harness/video-verdict.mjs`（sha256は`layer1.json`の`verdictTool`）で行う：`node video-verdict.mjs --config <この設定> --runs results/runs.json --layer1 <video-layer1.mjsの出力のlayer1.json>`。
 
 ## 採否の規則（段1で当てはめる部分）
 
@@ -72,5 +76,6 @@ Phase 0のEVAL_PLAN.mdの10節の1〜6・9を、次のとおり固定する（�
 - `canon`の長さ：同じ要素の重なる動き（fade 400msと、ずらした移動800ms）は1つの区間として測り、規約どおりでも不合格になりうる。
 - `sync`：拍ごとに動く構成では、強調の±0.5秒の窓に拍の上の動きの始まりがあれば通る（強調そのものに合わせたかは見ない）。
 - `reproducible`：5 frameおきと最後のframeだけを比べる。
-- `readable`の背景は文字の周りの主な色で、gradient・画像の上の文字は近似。`textSafe`は止まって見える文字だけを判定する。
+- `readable`の背景は文字の周りの主な色で、gradient・画像の上の文字は近似。塗りの無い文字（`background-clip: text`等）のcontrastは測らない。`textSafe`は止まって見える文字だけを判定する。
+- 試行の道具は`--timeout=1500`で撮るので、それより長くかかる`renderAt`は途中の画面になる（層1の描画は`renderAt`の終わりを2秒まで待つ）。
 - 数の読み方：3桁の組の間の空白を桁区切りと読む（`2026 100`は2026100）。

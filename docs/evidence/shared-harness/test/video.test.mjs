@@ -298,3 +298,43 @@ test('runner: audioCues give the job the evaluator\'s sound in /out, a WAV of th
   const peak = (from, to) => { let m = 0; for (let i = from; i < to; i++) m = Math.max(m, Math.abs(w.readInt16LE(44 + i * 2))); return m; };
   assert.ok(peak(48000, 48000 + 4800) > peak(24000, 24000 + 4800));
 });
+
+test('verdict: rule 1 per case with margin 1, heavy items with margin 0, notRun and harness failures', async () => {
+  const {verdictOf} = await import('../video-verdict.mjs');
+  const rule = {candidate: 'K', base: 'B', margin: 1, heavy: {noFlash: ['v1'], misfire: ['v5']}};
+  const ok = {items: {renderOk: {pass: true}, textSafe: {pass: true}, noFlash: {pass: true}}};
+  const bad = {items: {renderOk: {pass: true}, textSafe: {pass: false}, noFlash: {pass: true}}};
+  const noRender = {items: {renderOk: {pass: false}, textSafe: {pass: false}, noFlash: {pass: null, notRun: true}}};
+  const flash = {items: {renderOk: {pass: true}, textSafe: {pass: true}, noFlash: {pass: false}}};
+  const runs = (c, n = 3) => Array.from({length: n}, (_, i) => ({condition: c, case: 'v1', run: i + 1, counted: true}));
+  const v5 = ['K', 'B'].flatMap((c) => [1, 2, 3].map((r) => ({condition: c, case: 'v5', run: r, counted: true})));
+  const l1 = (k, b, extra = {}) => ({trials: {...Object.fromEntries(k.map((x, i) => [`K-v1-${i + 1}`, x])), ...Object.fromEntries(b.map((x, i) => [`B-v1-${i + 1}`, x])),
+    ...Object.fromEntries(['K', 'B'].flatMap((c) => [1, 2, 3].map((r) => [`${c}-v5-${r}`, {items: {misfire: {pass: true}}}]))), ...extra}});
+  const all = [...runs('K'), ...runs('B'), ...v5];
+  // K fails 2 more than B in v1: reject; 1 more: pass.
+  assert.equal(verdictOf({runs: all, layer1: l1([bad, bad, ok], [ok, ok, ok]), rule}).conclusion, 'reject');
+  assert.equal(verdictOf({runs: all, layer1: l1([bad, ok, ok], [ok, ok, ok]), rule}).conclusion, 'pass');
+  // A page not rendered fails rule 1 once and does not count as a flash.
+  const nr = verdictOf({runs: all, layer1: l1([noRender, ok, ok], [ok, ok, ok]), rule});
+  assert.equal(nr.rule1.v1.candidate, 1); assert.equal(nr.rule1b.noFlash.candidate, 0); assert.equal(nr.conclusion, 'pass');
+  // One more flash in K than in B: reject (margin 0).
+  assert.equal(verdictOf({runs: all, layer1: l1([flash, ok, ok], [ok, ok, ok]), rule}).conclusion, 'reject');
+  assert.equal(verdictOf({runs: all, layer1: l1([flash, ok, ok], [flash, ok, ok]), rule}).conclusion, 'pass');
+  // A misfire in K only: reject.
+  const mf = l1([ok, ok, ok], [ok, ok, ok]); mf.trials['K-v5-2'] = {items: {misfire: {pass: false}}};
+  assert.equal(verdictOf({runs: all, layer1: mf, rule}).rule1b.misfire.reject, true);
+  // Only counted trials: a failed planned trial replaced by rep 4 is not used; a harness failure counted fails rule 1.
+  const repl = [...runs('B'), ...v5, {condition: 'K', case: 'v1', run: 1, counted: false, failure: 'result error'}, {condition: 'K', case: 'v1', run: 2, counted: true}, {condition: 'K', case: 'v1', run: 3, counted: true, failure: 'result error'}, {condition: 'K', case: 'v1', run: 4, counted: true}];
+  const lr = l1([bad, ok, ok], [ok, ok, ok], {'K-v1-4': ok});
+  const vr = verdictOf({runs: repl, layer1: lr, rule});
+  assert.equal(vr.perCase.v1.K.counted, 3); assert.equal(vr.rule1.v1.candidate, 1);
+  // A tool failure leaves it undecided.
+  const tf = l1([ok, ok, ok], [ok, ok, ok]); tf.trials['B-v1-1'] = {...ok, toolFailure: 'encode: x'};
+  assert.equal(verdictOf({runs: all, layer1: tf, rule}).conclusion, 'undecided (tool failure)');
+});
+
+test('readable: the font size on the screen, and text without a fill is not judged for contrast', () => {
+  const o = obsOf(60, () => ({texts: [txt(1, 'Scaled', [100, 100, 200, 30], {fs: 30})], shapes: []}), {contrast: [{id: 1, text: 'Scaled', frame: 30, notMeasured: 'no text fill'}]});
+  const r = judge(o, cfg(['readable'], {requiredTexts: ['Scaled']}));
+  assert.equal(pass(r, 'readable'), true, JSON.stringify(r.items.readable.detail)); assert.equal(r.items.readable.detail.notMeasured, 1);
+});

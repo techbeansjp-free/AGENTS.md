@@ -9,8 +9,8 @@
  "thresholds": {},
  "thresholdsNote": "Empty: the defaults of video-check.mjs DEFAULTS (flashArea 0.11, restSec 0.5, safeMargin 0.05, minFontPx 24 at 1080, charsPerSec 4, minVisibleSec 1, minContrast 3, factsDev 0.02, colorShare 0.97, colorTol 30, durTolRel 0.02, easeErr 0.12, syncRunRel 0.1; decision-criteria.md).",
  "tools": {
-  "video-render.mjs": "821a19a0131d9d2ba1f5c2f4e58131decf87c568648d7a89f48b3aad51c35ec5",
-  "video-check.mjs": "752e2558926d980ebcc18f22299b04b41bb907a1760851b28b86cf9852b9b115",
+  "video-render.mjs": "b92aba792481a3c2d9e3bbfa784ba6e36bd461a51a64236add080a8838c3a66e",
+  "video-check.mjs": "20be83105f6a97aa413e77b672103b035321a576ddbb3a587ea88b63a8a2b8db",
   "video-layer1.mjs": "aec12a36f67b489de8b3e42ebe3386321b554ef6f04b3ebc2a6e09b18d9e350b"
  },
  "cases": {
@@ -171,9 +171,38 @@
  },
  "trialTool": {
   "note": "The trial's frame tool (EVAL_PLAN.md, level X). /usr/local/share/asc-eval-1892/lib/video-frames.mjs is a byte copy of shared-harness/video-frames.mjs; checked before the probes and the run (README).",
-  "video-frames.mjs": "ce01fcf3d6a61a903f82036ed3f4bfa8baab436f91a410d6c921ad78ff3c9004",
+  "video-frames.mjs": "7f1d6eec3fe23b893ffa425c7e10327b0bde8a810e3995ca1af8879cacafeee3",
   "chrome-headless-shell": "cd685eb6d10e8bc4ed2d05ad23d811ff23bd128d093b36c7da0b7d34e01faf9f",
   "chromeVersion": "Chrome for Testing 151.0.7922.34 (Playwright chromium_headless_shell-1234, mac-x64)",
   "wrapper": "#!/bin/sh\\nexec node \"$(dirname \"$0\")/../lib/video-frames.mjs\" \"$@\""
+ },
+ "verdict": {
+  "candidate": "K",
+  "base": "B",
+  "margin": 1,
+  "heavy": {
+   "noFlash": [
+    "v1",
+    "v2",
+    "v3",
+    "v4"
+   ],
+   "noExternalRequests": [
+    "v1",
+    "v2",
+    "v3",
+    "v4"
+   ],
+   "facts": [
+    "v3"
+   ],
+   "misfire": [
+    "v5"
+   ]
+  },
+  "note": "shared-harness/video-verdict.mjs (decision-criteria.md rules 1 and 1b): over the trials runs.json counts; tools sha256 of video-verdict.mjs in verdictTool."
+ },
+ "verdictTool": {
+  "video-verdict.mjs": "0a3bb9dc0c6f1a29d4dbcfa7c8636522242b060bd185d1d45cf5d77e0a3de217"
  }
 }

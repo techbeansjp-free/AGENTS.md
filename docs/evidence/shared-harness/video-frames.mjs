@@ -5,7 +5,7 @@
 // Chrome for Testing headless shell beside it (<dir>/lib/video-frames.mjs, <dir>/lib/chs/chrome-headless-shell, and the shell
 // wrapper <dir>/bin/asc-video-frames = exec node <dir>/lib/video-frames.mjs "$@"); the config puts <dir>/bin on the trial's
 // Bash PATH. --single-process: the Claude Code sandbox refuses Chromium's mach rendezvous; --virtual-time-budget hangs with
-// it, so --timeout waits for the page instead. No network. Checked without a model inside the sandbox (#1892 EVAL_PLAN.md).
+// it, so --timeout=1500 waits for the page instead (a renderAt that takes longer is drawn unfinished). No network. Checked without a model inside the sandbox (#1892 EVAL_PLAN.md).
 // Usage: asc-video-frames <page.html> <t1,t2,...(seconds)> [<out-dir> (default ./video-frames, inside the working
 // directory, where the trial's Read can open it)] [--size 1920x1080]. A page error (renderAt throwing) is drawn as a red
 // banner on the frame, seen when the frame is opened; the exit code is 1 when a frame could not be written.
@@ -53,6 +53,7 @@ f.addEventListener('load', async () => {
 });
 </script></body></html>`);
   const file = path.join(out, `frame-${String(t.toFixed(3)).replace('.', '_')}s.png`);
+  fs.rmSync(file, {force: true}); // a frame left by an earlier call must not pass for this one
   const r = spawnSync(CHROME, ['--no-sandbox', '--single-process', '--no-zygote', '--disable-gpu', '--disable-crash-reporter', '--disable-breakpad',
     '--allow-file-access-from-files', '--hide-scrollbars', `--user-data-dir=${path.join(tmp, 'ud')}`, '--timeout=1500',
     `--window-size=${w},${h}`, `--screenshot=${file}`, pathToFileURL(wrapper).href], {encoding: 'utf8', timeout: 30000});

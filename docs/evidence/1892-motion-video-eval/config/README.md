@@ -26,6 +26,12 @@ RUNS=/var/tmp/r1892r         # <RUNS>/<試行>/tmp/claude-<uid>が44 byte以内
 LEDGER=$ROOT/ledger/ledger-1892.jsonl
 TGZ_B=<scratch>/rel163/agent-skill-chain-0.5.163.tgz   # gh release download v0.5.163、sha256 4c12c639…fb1b
 TGZ_K=<scratch>/cand/K/package/agent-skill-chain-0.5.163.tgz  # release.jsonのpackCommand、sha256 release.json
+# 0a. 試行の道具の配置と照合（repositoryの外。測定の後に消す）
+mkdir -p /usr/local/share/asc-eval-1892/bin /usr/local/share/asc-eval-1892/lib
+cp $H/video-frames.mjs /usr/local/share/asc-eval-1892/lib/video-frames.mjs
+cp -R ~/Library/Caches/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-mac-x64 /usr/local/share/asc-eval-1892/lib/chs
+printf '#!/bin/sh\nexec node "$(dirname "$0")/../lib/video-frames.mjs" "$@"\n' > /usr/local/share/asc-eval-1892/bin/asc-video-frames && chmod +x /usr/local/share/asc-eval-1892/bin/asc-video-frames
+shasum -a 256 /usr/local/share/asc-eval-1892/lib/video-frames.mjs /usr/local/share/asc-eval-1892/lib/chs/chrome-headless-shell   # layer1.jsonのtrialToolと一致すること（probeと測定の前に毎回）
 # 0. 層1の校正（モデルなし）
 node $H/video-layer1.mjs calibrate --samples $H/test/video-samples --out <scratch>/cal --image-tag asc-1892-video:1 --image-id <layer1.jsonのimage.id> --write $EV/results/calibration.json
 # 1. 固定
@@ -45,8 +51,9 @@ CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token)" ASC_EVAL_
 # 5. 公開する記録と判定
 node $H/collect.mjs $RUNS $EV/results --ledger $LEDGER --config $EV
 node $H/judge.mjs $EV/results --runs-root $RUNS --ledger $LEDGER --out $EV/results/judge.json --config $EV
-# 6. 層1（モデルなし）
+# 6. 層1（モデルなし）と段1の規則1・1b
 node $H/video-layer1.mjs run --config $EV --runs-root $RUNS --out <scratch>/l1
+node $H/video-verdict.mjs --config $EV --runs $EV/results/runs.json --layer1 <scratch>/l1/layer1.json --out $EV/results/verdict.json   # video-verdict.mjsのsha256はlayer1.jsonのverdictToolと一致すること
 ```
 
 - token fileは中身を表示せず、`CLAUDE_CODE_OAUTH_TOKEN`としてenvで渡すだけである。生の記録（`$RUNS`、`$ROOT`、層1の出力）はcommitしない。公開するのは`results/`の要約だけ（`evaluation-record`の規則）。

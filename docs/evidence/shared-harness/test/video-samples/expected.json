@@ -517,6 +517,29 @@
    "sync": true
   }
  },
+ "gradient-text": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 2
+   },
+   "checks": [
+    "renderOk",
+    "readable"
+   ],
+   "requiredTexts": [
+    "Gradient"
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "readable": true
+  }
+ },
  "low-contrast": {
   "case": {
    "render": true,
@@ -713,6 +736,52 @@
   },
   "expect": {
    "spec": false
+  }
+ },
+ "svg-scaled-ok": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 2
+   },
+   "checks": [
+    "renderOk",
+    "readable"
+   ],
+   "requiredTexts": [
+    "Scaled up"
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "readable": true
+  }
+ },
+ "svg-scaled-small": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 2
+   },
+   "checks": [
+    "renderOk",
+    "readable"
+   ],
+   "requiredTexts": [
+    "Scaled down"
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "readable": false
   }
  },
  "sync-eased-cues": {

@@ -331,9 +331,10 @@ export function judge(obs, caseCfg = {}, thresholds = {}, analysis = null) {
       let best = 0, cur = 0; for (const f of frames) { cur = frameHas(f, required[k]) ? cur + 1 : 0; best = Math.max(best, cur); }
       if (best / fps + 1e-9 < need) short.push({text: excerpt(txt), visibleSec: Math.round(best / fps * 1000) / 1000, needSec: need});
     });
-    for (const c of obs.contrast ?? []) if (c.ratio < th.minContrast) low.push({text: excerpt(c.text), ratio: c.ratio, bg: c.bg, color: c.color, frame: c.frame});
+    // A text item without a text fill (notMeasured) is not judged for contrast (a limit; decision-criteria.md).
+    for (const c of obs.contrast ?? []) if (!c.notMeasured && c.ratio < th.minContrast) low.push({text: excerpt(c.text), ratio: c.ratio, bg: c.bg, color: c.color, frame: c.frame});
     const ok = small.length === 0 && short.length === 0 && low.length === 0;
-    items.readable = !anyText ? {pass: null, detail: {reason: 'no visible DOM text in any frame'}} : {pass: ok, detail: {small, short, lowContrast: low, measured: (obs.contrast ?? []).length}};
+    items.readable = !anyText ? {pass: null, detail: {reason: 'no visible DOM text in any frame'}} : {pass: ok, detail: {small, short, lowContrast: low, measured: (obs.contrast ?? []).filter((c) => !c.notMeasured).length, notMeasured: (obs.contrast ?? []).filter((c) => c.notMeasured).length}};
   }
   if (want('sync') && needFrames('sync')) {
     const tol = 1 / fps + 0.001, cues = obs.spec?.value?.cues ?? [], per = [];

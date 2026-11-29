@@ -61,7 +61,17 @@ const OBSERVE = `(() => {
         const inView = ix1 - ix0 > 0.5 && iy1 - iy0 > 0.5;
         if (!inView) clip = false;
         if (inView && /hidden|clip/.test(s.overflowX + s.overflowY) && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) clip = true;
-        texts.push({id: idOf(el), text: tn.map((n) => n.data).join(' ').replace(/\\s+/g, ' ').trim(), rect, fs: r2(parseFloat(s.fontSize)),
+        // The size on the screen: the CSS font-size times the vertical scale of the element (an SVG element: its screen
+        // matrix, which has the viewBox and the transforms; an HTML element: the transforms of it and its ancestors).
+        let scale = 1;
+        try {
+          if (el instanceof SVGGraphicsElement && el.getScreenCTM?.()) { const m = el.getScreenCTM(); scale = Math.hypot(m.b, m.d); }
+          else for (let e = el; e && e.nodeType === 1; e = e.parentElement) { const tf = getComputedStyle(e).transform; if (tf && tf !== 'none') { const m = new DOMMatrixReadOnly(tf); scale *= Math.hypot(m.b, m.d); } }
+        } catch (err) { scale = 1; }
+        // Text painted by its background (background-clip: text) or with a transparent fill has no text colour to measure.
+        const fill = rgba(s.webkitTextFillColor || s.color), clipText = /text/.test(s.backgroundClip + ' ' + (s.webkitBackgroundClip ?? ''));
+        texts.push({id: idOf(el), text: tn.map((n) => n.data).join(' ').replace(/\\s+/g, ' ').trim(), rect, fs: r2(parseFloat(s.fontSize) * scale), cssFs: r2(parseFloat(s.fontSize)),
+          ...(clipText || fill[3] === 0 ? {noFill: true} : {}),
           color: rgba(el instanceof SVGElement ? s.fill : s.color), op, vis: s.visibility === 'visible' && op >= 0.5 && rect[2] > 0 && rect[3] > 0 && inView,
           clip, cap: Boolean(el.closest('[data-caption]'))});
       }
@@ -185,7 +195,9 @@ async function main() {
     for (const r of restRuns(obs.frames, fps, {restSec: job.restSec ?? 0.5})) { const m = Math.floor((r.from + r.to) / 2); if (!byFrame.has(m)) byFrame.set(m, []); byFrame.get(m).push(r.id); }
     for (const [m, ids] of [...byFrame].sort((a, b) => a[0] - b[0])) {
       const img = decodePng(fs.readFileSync(path.join(frameDir, `f${String(m).padStart(5, '0')}.png`)));
-      for (const id of ids) { const t = obs.frames[m].texts.find((x) => x.id === id); const c = bgContrast(img, t.rect, t.color, t.op);
+      for (const id of ids) { const t = obs.frames[m].texts.find((x) => x.id === id);
+        if (t.noFill) { obs.contrast.push({id, text: t.text.slice(0, 60), frame: m, notMeasured: 'no text fill (background-clip: text or a transparent fill)'}); continue; }
+        const c = bgContrast(img, t.rect, t.color, t.op);
         obs.contrast.push({id, text: t.text.slice(0, 60), frame: m, color: t.color, op: t.op, ...c}); }
     }
     // 5. reproducibility: a fresh context, sampled frames compared.
