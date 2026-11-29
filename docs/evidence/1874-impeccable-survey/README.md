@@ -2,13 +2,13 @@
 
 開発時の調査資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommitに対する記録で、現行仕様の正本ではない。
 
-Issue：[#1874](https://github.com/techbeansjp-free/AGENTS.md/issues/1874)。ownerの決定（2026-11-29）に従い、公開repositoryをscratchへcloneし、**読むだけ**にした。Impeccableのコード・Hook・script・CLIは実行していない。npm installもしていない。外部への送信も無い。第三者のコードと文書はこのdirectoryに含めない（Apache-2.0の範囲で、要点の要約とpathだけを残す）。
+Issue：[#1874](https://github.com/techbeansjp-free/AGENTS.md/issues/1874)。ownerの[決定](https://github.com/techbeansjp-free/AGENTS.md/issues/1874#issuecomment-7250033369)（2026-11-29）に従い、公開repositoryをscratchへcloneし、**読むだけ**にした。Impeccableのコード・Hook・script・CLIは実行していない。npm installもしていない。外部への送信も無い。第三者のコードと文書はこのdirectoryに含めない（Apache-2.0の範囲で、要点の要約とpathだけを残す）。
 
 ## 結論（段階0）
 
-**採否は未判定である。** 中心の能力（検出エンジン・Skillの手順）を、まだ実行していないためである（実行には、ownerの承認が要る）。静的に読んで分かったことは次のとおり。
+**採否は未判定である。** 中心の能力（検出エンジン・Skillの手順）を、まだ実行していないためである。ownerは、検出エンジンを隔離して動かす段階1を承認した（下の「ownerの決定」）。静的に読んで分かったことは次のとおり。
 
-1. **検出エンジンは、ASCの層1を補える見込みがある。** 62件のうち、ASCの既存の検査（axe-core・初期表示・横scroll）と重なるのは`low-contrast`の1件だけで、6件が部分的に重なる。客観的な候補（分類案の「客」）は19件ある。このうち、既存の検査と重ならないのは13件（字の大きさ・行間・余白・覆い・字間等）で、残りの6件は重複1件（`low-contrast`）と部分的な重なり5件（`script-error`・`content-hidden-at-rest`・`first-viewport-column-overflow`・`skipped-heading`・`text-overflow`）である（[rules.md](rules.md)）。
+1. **検出エンジンは、ASCの層1を補える見込みがある。** 62件のうち、ASCの既存の検査（axe-core・初期表示・横scroll・pageエラーの記録）と重なるのは`low-contrast`の1件だけで、6件が部分的に重なる。客観的な候補（分類案の「客」）は19件ある。このうち、既存の検査と重ならないのは13件（字の大きさ・行間・余白・覆い・字間等）で、残りの6件は重複1件（`low-contrast`）と部分的な重なり5件（`script-error`・`content-hidden-at-rest`・`first-viewport-column-overflow`・`skipped-heading`・`text-overflow`）である（[rules.md](rules.md)）。
 2. **半数近く（25件）は、審美的な好みのルールである。** 「AIらしさ」のルール（slop、31件）の多くがこれにあたり、ASCの品質ゲートにしてはいけない（Issueの禁止事項）。
 3. **Hook・Liveモード・Skill本体の取込みは、ASCの契約と衝突する。** 理由は次のとおり。そのため、取込みの候補は「隔離して必要時に実行する検出CLI」と「ASCの言葉で書き直した知識」の2つに限るのが妥当である（起票者の推奨）。
    - Hostの設定を書き換える。
@@ -106,7 +106,7 @@ ASCの欄は、現行の配布Skillと評価記録による。Impeccableの欄�
 | 3 | HostとASCの責務分離 | 導入すると`.claude/settings.local.json`・`~/.claude/settings.json`を書く。Liveは`bypassPermissions`でAgentを起動する。`impeccable agents`はtool承認の設定を書き換える | CLIだけなら対応できる。Live・Hook・agents・MCPは使わない |
 | 4 | DDDの責務境界 | critiqueは、LLMの講評・検出結果・Nielsenの点を1つの報告と点にまとめる。#1835の「層を1つの点にまとめない」と衝突する | 対応できる。検出結果は層1の材料として別に記録し、点を使わない |
 | 5 | UNIX（小さな機能の組合せ） | `detect`は独立したCLIで、JSON・SARIF・exit codeを持ち、整合する。ただし、指摘が無ければ、失敗の時も`--json`が`[]`を出す（`crates/detect/src/cli.rs:1222-1223`）。JSONだけを読むと「検査失敗」を「指摘なし」と誤る | 条件付き。exit codeとSARIFの`executionSuccessful`を必ず見る。`[]`かつexit 0の時だけを「指摘なし」とする |
-| 6 | SOLID（変更容易性） | 閾値（12px・1.3倍・80字等）はbinaryに組み込まれていて、変えられない。ASCの事情（日本語の行長等）に合わせるにはforkが要る | 一部。ルールを止める（ignore）ことはできるが、閾値は変えられない。合わないルールは「強制対象外」にする |
+| 6 | SOLID（変更容易性） | 閾値（12px・1.3倍・80字等）は検出の関数の中にあり（rules.mdの各行）、設定では変えられない。設定（`crates/detect/src/config.rs:86-93`の`DetectionConfig`）の項目は、ignore_rules・ignore_files・ignore_values・designSystemの有無・advisory_rules・extensionsだけで、閾値の項目は無い。ASCの事情（日本語の行長等）に合わせるにはforkが要る | 一部。ルールを止める（ignore）ことはできるが、閾値は変えられない。合わないルールは「強制対象外」にする |
 | 7 | 独立レビュー・実操作の維持 | 検出の「指摘0」を合格と扱うと、要求の適合・操作の確認を省く理由になる。critiqueの説明も、検出器との合意を根拠にする | 対応できる。検出結果は指摘の候補にとどめ、合格の証明にしない（品質契約どおり） |
 | 8 | プロジェクト固有の契約の優先 | `overused-font`は、ブランドの書体Inter・Arialを既定で指摘する。`craft-floor.md`は、eyebrow・kickerを「どの要旨でも取り戻せない」禁止とする（`skill/reference/craft-floor.md:27`）。日本語の業務画面で、プロジェクトの規約と衝突する | 一部。好の25件はASCで強制しない。例外の設定はImpeccableの書式（`.impeccable/config.json`）になり、プロジェクトに新しいfileを増やす |
 | 9 | Evidenceと対象実体の一致 | ブラウザーは、既定で1280×800・lightの1状態だけを見る（`crates/browser/src/lib.rs:1002`・`:1165`）。静的エンジンは、全ての`@media`を重ねる（`crates/html/src/quality.rs:289`）。そのため、ダークモードやprintの規則の指摘が、実際の表示に無いのに出得る。幅・色の状態を記録しないと、Evidenceが対象の状態と一致しない | 対応できる。幅・color scheme・engineの版・対象commitを結果に記録する。静的エンジンの指摘は、描画で確かめるまで未確認とする |
@@ -117,29 +117,42 @@ ASCの欄は、現行の配布Skillと評価記録による。Impeccableの欄�
 
 | 項目 | 理由 | 必要なもの |
 | --- | --- | --- |
-| 検出ルールの精度（正例・負例・境界、意図的な装飾、LP・業務・ダッシュボード・既存DS、日本語、狭幅、ダークモード） | エンジンの実行が要る | ownerの承認（第三者のbinaryを隔離して実行すること） |
+| 検出ルールの精度（正例・負例・境界、意図的な装飾、LP・業務・ダッシュボード・既存DS、日本語、狭幅、ダークモード） | エンジンの実行が要る | 段階1（承認済み、下の「ownerの決定」1） |
 | network制限下の挙動、外部への送信が無いことの実測 | 実行が要る | 同上 |
 | 異常終了・timeout・不正な出力の再現 | 実行が要る | 同上 |
-| 条件の比較（知識・検出の効果） | 有料の生成とownerの盲検の比較が要る | ownerの承認（比較の形と費用の上限） |
+| 条件の比較（知識・検出の効果） | 有料の生成とownerの盲検の比較が要る | 段階1の結果の報告と、ownerの段階2の承認（上限30 USD、下の「ownerの決定」2） |
 | #1867との統合の評価 | #1867の成果と採否が未確定 | #1867の完了 |
 
-評価計画の下書きは[EVAL_PLAN_DRAFT.md](EVAL_PLAN_DRAFT.md)にある。固定はしていない（ownerの回答の後に固定する）。
+評価計画の下書きは[EVAL_PLAN_DRAFT.md](EVAL_PLAN_DRAFT.md)にある。固定はしていない。段階1の部分は段階1の実行の前に、段階2の部分は有料の実行の前に固定する。
+
+## ownerの決定（2026-11-29）
+
+[Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1874#issuecomment-7251425485)に記録された決定である。
+
+1. **検出エンジンの実行を許す。** 実行ファイル1つをSHA-256で照合し、通信できないcontainerで`detect`だけを動かす。Hook・Live・npm・login・MCPは使わない。具体的な手順は次のとおり。
+   - **取得**：GitHub releaseの`engine-v0.1.32`のlinux用の1つを、`skill/scripts/engine-checksums.txt`（commit `89dd7ea1`）のSHA-256と照合する。launcherも使わない。取得（GitHub releaseからの受信）は、実行ファイル1つの照合を許すこの決定に含まれるものとして扱う。外部への送信はしない（[最初の決定](https://github.com/techbeansjp-free/AGENTS.md/issues/1874#issuecomment-7250033369)）。
+   - **隔離**：container（`--network none`、read-only root、`--cap-drop ALL`、`no-new-privileges`、資源の上限。#1807・#1835と同じ）の中で、`detect`だけを実行する。
+   - **ブラウザーのエンジン**：#1807の`asc-1807-tools:1`（Playwright公式imageのChromiumを含む）を使い、`CHROME_PATH`（`crates/browser/src/discovery.rs:8-20`）でそれを指す（動くかは未確認）。
+   - **照合で防げる範囲**：binaryとchecksumは同じ配布元（`pbakaus/impeccable`）から来ており、署名は無い。照合で防げるのは、転送中の改ざんと、commit `89dd7ea1`の後にreleaseのfileが差し替えられることだけである。配布元そのものの侵害（commitとreleaseの両方が書き換えられる場合）は防げない。この残りは、containerの隔離で受ける。
+   - **npm**：使わない。repositoryの`package.json`（`:45-`）と`cli/platform-packages/*/package.json`にinstall scriptは見当たらない。ただし、公開されたpackageの中身と一致するかは確かめていない。
+2. **有料の比較は段階ごとに承認する。** 無料の段階1（検出の精度）の結果を見てから、上限30 USDで行う。段階2は、段階1の結果をownerに報告し、承認を受けてから始める。
+   - 上限は30 USDとする（台帳の合計の上限）。計画の見込みは、案1でDなら約11〜15 USD、Kなら約9〜11 USD、案2なら約9〜12 USDで、上限の中に収まる（下の「費用の見込み」）。
+   - 段階1で、客の19件に既存の検査に無い真の指摘が出ない場合は、比較の承認を求めず「既存で十分」として終える（[EVAL_PLAN_DRAFT.md](EVAL_PLAN_DRAFT.md)の段階1の判定）。
 
 ## ownerが決めること（推奨つき）
 
+段階1・段階2の固定の時に決める。番号は変えない（1・3・5は上の決定で済んだ）。
+
 | # | 未決事項 | 推奨 | 決まるまで行わないこと |
 | --- | --- | --- | --- |
-| 1 | 第三者のengineのbinaryを実行してよいか | 承認する。ただし範囲を限る：GitHub releaseの`engine-v0.1.32`のlinux用の1つを、`engine-checksums.txt`のSHA-256と照合して取得する。container（`--network none`、read-only root、`--cap-drop ALL`、#1807と同じ条件）の中で、`detect`だけを実行する。ブラウザーのエンジン用のChromeには、#1807の`asc-1807-tools:1`（Playwright公式imageのChromiumを含む）を使い、`CHROME_PATH`（`crates/browser/src/discovery.rs:8-20`）でそれを指す（動くかは未確認）。launcher・npm・Hook・Live・login・MCPは使わない。<br>照合で防げる範囲：binaryとchecksumは同じ配布元（`pbakaus/impeccable`）から来ており、署名は無い。照合で防げるのは、転送中の改ざんと、commit `89dd7ea1`の後にreleaseのfileが差し替えられることだけである。配布元そのものの侵害（commitとreleaseの両方が書き換えられる場合）は防げない。この残りは、containerの隔離で受ける。<br>npm：使わない。repositoryの`package.json`（`:45-`）と`cli/platform-packages/*/package.json`にinstall scriptは見当たらない。ただし、公開されたpackageの中身と一致するかは確かめていない | 段階1（精度の測定） |
 | 2 | 段階1の範囲 | 無料（モデルを呼ばない）で次を行う。<br>・#1804の生成物36画面と、#1835の劣化版に`detect`をかけ、指摘を正例・負例に照らす。<br>・意図的な装飾・日本語・狭幅・ダークモードの合成fixtureも少数作る。<br>正誤のラベルは、事前に固定した規則で作業者が付ける。審美の25件は精度の対象から外す | 段階1 |
-| 3 | 有料の比較を行うか | 段階1の結果で決める。客の19件で、既存の検査に無い真の指摘が出ない場合は、比較をせず「既存で十分」として終える | 有料の実行 |
 | 4 | 有料の比較の形 | **案1（推奨）**：段階1の結果から1条件（D、またはK）だけに絞り、Aと比べる。3ケース×8試行×2条件＝48回を生成し、ownerが24組を盲検で比べる。<br>案2：4条件（A・K・D・KD）×3ケース×3試行＝36回。ownerの比較は各条件9組（計27組）。9組では、偶然と区別するのに8組以上が要り（片側の二項検定でp＜0.05）、未判定になる見込みが高い。<br>どちらも、Pは使わない（下の「評価者のPを使わない」） | 有料の実行 |
-| 5 | 有料の比較の費用の上限 | 案1で18 USD（見込みは下のとおり約9〜15 USD）。案2を選ぶ場合は15 USD（見込み約9〜12 USD） | 有料の実行 |
 | 6 | 採用の費用の条件（Aに対する倍率） | 2倍以内とする。条件Dは、検出と是正の1往復を足すので、生成の費用が1.5〜2倍になる見込みである。1.5倍以内にすると、Dは見込みの下限でしか通らず、費用の条件でほぼ不採用が決まる。1.5倍を選ぶ場合は、案1ではKを比べる方が、費用を無駄にしない | 計画の固定 |
 | 7 | 知識の取込みの形 | Impeccableの文書を移さず、ASCの言葉で書き直す。対象はread・persuade・operateのモードの区別だけ。置き場所は既存のreferenceか#1867のSkill。#1867の採否を待つ | 条件Kの作成 |
 | 8 | 品質ゲートへの適用範囲 | 当面は加えない。段階1で精度が確かめられた客の規則だけを、指摘の候補とする。規の4件は、プロジェクトがDESIGN.mdのYAMLを採用している場合だけ候補にする | ゲートへの追加 |
 | 9 | 外部通信・配布・リリース | Impeccableを同梱・登録・案内しない（#1815の決定と同じ）。外部への通信は、段階1の取得（GitHub releaseからの受信だけ）に限る | 配布・リリース |
 
-**評価者のPを使わない**：一対比較（P）は、#1852で「良い案どうしの比較の補助には使わない」と決まった（[#1852のREADME](../1852-p-good-pairs/README.md)の結論）。Pの答えは「A・B・同等」で、欠陥の有無は出ない。そのため、条件どうし（A対K・D・KD）の比較にPを使わない。#1835の層2（既知の劣化で評価者を校正する層）にあたるものは、この調査では、段階1で`detect`を#1835の劣化版にかけることで行う（0 USD）。段階2では、新たに評価者を校正する必要が無い（評価者を使わないため）。
+**評価者のPを使わない**：一対比較（P）は、#1852で「良い案どうしの比較の補助には使わない」と決まった（[#1852のREADME](../1852-p-good-pairs/README.md)の結論）。Pの答えは「A・B・同等」で、欠陥の有無は出ない。そのため、条件どうし（A対K・D・KD）の比較にPを使わない。#1835の層2（評価者の校正）は行わない。段階2では評価者を使わないため、校正の対象が無い。`detect`の精度は、段階1で#1835の劣化版にかけて測る（0 USD）。
 
 ## 費用の見込み（有料の比較）
 
@@ -152,6 +165,6 @@ ASCの欄は、現行の配布Skillと評価記録による。Impeccableの欄�
 
 他に、独立レビュー1回あたり約2 USDと、ownerの盲検の比較（案1で24組、案2で27組）の時間がかかる。
 
-前の版（660d514c）の見込み約20〜26 USDのうち、約12 USDはPの27組×2回だった。これを外したので、上限の推奨を30 USDから下げた。
+どの案も、ownerの上限30 USDの中に収まる。
 
 段階1は、有料の呼出しが0 USDで、時間だけがかかる。描画の時間の実績は、#1852の36画面で約14分（[#1852のREADME](../1852-p-good-pairs/README.md)の費用・時間）。#1835では全36件を描画しておらず、約2時間と見込んでいた（1画面12版のため）。段階1は1画面1回の描画に`detect`を足すので、#1852に近い時間になる見込みである（未実測）。

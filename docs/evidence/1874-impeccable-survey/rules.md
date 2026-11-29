@@ -38,6 +38,7 @@ JSX・TSXの部品fileには、Rの規則しか走らない。
 | axe | #1807・#1835のaxe-core（WCAG 2.1 A/AA） |
 | 初期 | #1815 `first-view.mjs`（必須項目が初期表示にあるか） |
 | 横 | 狭幅で横scrollが出るか |
+| page | #1807 `render.mjs`・#1835の層1のpageエラーの記録（判定には使わない） |
 | — | 該当なし |
 
 実装のpathは`crates/`から書く。「主な実装」の行は、そのrule IDで指摘を作る（または検出の関数を定める）箇所で、test moduleの外の最初のものを選んだ。登録の行は`ANTIPATTERNS`の`id:`の行である。「閾値・制約」は、そのfileを読んだ要約で、行は付けていない（`grep -n '<rule ID>'`等で、その周辺を読めば確かめられる）。ASCの採否と隔離の設計に直接効く記述（結果の扱い・例外の抜け道・入力の範囲）には、下の各節で行を付けた。
@@ -77,7 +78,7 @@ JSX・TSXの部品fileには、Rの規則しか走らない。
 | 29 | oversized-h1 | slop | 大きすぎるhero見出し | S,B | `core/src/checks/measures.rs:464`（登録`foundation/src/registry.rs:314`） | 72px以上かつ40字以上 | 文 | — |
 | 30 | extreme-negative-tracking | slop | 字間を詰めすぎ | S,B | `html/src/quality.rs:1219`（登録`foundation/src/registry.rs:324`） | −0.07em以下。CJKは除く | 客 | — |
 | 31 | broken-image | quality | 壊れた・仮の画像 | R,S（Bなし） | `detect/src/regex_matchers.rs:2737`、`html/src/adapters.rs:1966`（登録`foundation/src/registry.rs:334`） | 空・欠落・仮のsrc | 客 | — |
-| 32 | script-error | quality・error | 読込み時の未捕捉のscriptのerror | Bのみ | `browser/src/lib.rs:1545`（登録`foundation/src/registry.rs:344`） | 広告系のerrorはadvisory | 客 | 一部（#1807 `render.mjs`・#1835の層1がpageのエラーを記録する。判定には使わない。`user-journey-acceptance`のconsole確認の案内） |
+| 32 | script-error | quality・error | 読込み時の未捕捉のscriptのerror | Bのみ | `browser/src/lib.rs:1545`（登録`foundation/src/registry.rs:344`） | 広告系のerrorはadvisory | 客 | 一部（page。`user-journey-acceptance`のconsole確認の案内） |
 | 33 | content-hidden-at-rest | quality・error | 静止状態で本文が見えない | Bのみ | `core/src/checks/measures.rs:1065`（登録`foundation/src/registry.rs:354`） | 隠れた文字150字以上かつ30%超 | 客 | 一部（初期） |
 | 34 | edge-flush-cards | quality | scrollerの端にカードが接する | Bのみ | `core/src/browser/page_checks.rs:3943`（登録`foundation/src/registry.rs:364`） | — | 客 | — |
 | 35 | text-occlusion | quality | 文字が他の要素に覆われる | Bのみ | `core/src/browser/page_checks.rs:5156`（登録`foundation/src/registry.rs:374`） | hit test | 客 | — |
@@ -148,7 +149,7 @@ ASCで使う場合は、exit codeとSARIFの`executionSuccessful`を必ず見て
 
 したがって、例外の設定を変えるだけで、不適合な成果物を「指摘0」にできる。ASCで使う場合は、例外の差分を独立レビューの対象にし、`--no-config --no-inline-ignores`で別に走らせて照合する必要がある（案）。
 
-## 実行が要るため行っていない確認（ownerの承認が要る）
+## 実行が要るため行っていない確認（段階1で行う。ownerが2026-11-29に承認した）
 
 - ルールごとの適合・違反の正例と負例での精度（誤検出・見逃し）。
 - 意図的に採用した書体・配色・グラデーション・装飾の誤判定。
