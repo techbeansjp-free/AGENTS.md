@@ -2,7 +2,7 @@
 // harness's runs.json (counted trials, the motion-reference read) and trials.json (Host-computed cost), and to the shared
 // harness's judge.json verdict. Pure function plus a small CLI; no model call, no browser. Fixed with the other tools.
 // Usage: node verdict.mjs --layer1 <layer1.json> --runs <runs.json> --trials <trials.json> --judge <judge.json> [--stage2]
-//          [--owner-layer3 <json: {pairs: n, mUnfit: n}>] [--margin 0|1]
+//          [--owner-layer3 <tally.mjs output: {pairs, mUnfit, ...}>] [--margin-choice <json: {margin, at, reference}>] --config <dir>
 import fs from 'node:fs';
 
 export const MAIN = ['m01', 'm02', 'm05', 'm06'];
@@ -15,12 +15,21 @@ export const COST_RATIO = 1.5;
 const median = (xs) => { const a = [...xs].sort((x, y) => x - y); if (!a.length) return null; const m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
 const rowsOf = (j) => (Array.isArray(j) ? j : j?.runs ?? j?.trials ?? []);
 
-// Both margins are computed; `conclusion` is the one of `margin` (default MARGIN). The owner chooses the margin before the
-// layer-1 results are shown to the owner (EVAL_PLAN.md); `byMargin` records both so the choice is not made from the result.
+// Both margins are computed (byMargin). The conclusion uses the owner's choice of margin (marginChoice: {margin: 0|1, at:
+// ISO time, reference: https URL of the owner's answer}), and only when the choice is earlier than the layer-1 results
+// (layer1.createdAt): a missing choice, or one made after the results existed, gives 未判定（幅の未決） with both
+// conclusions (decision-criteria.md, EVAL_PLAN.md). margin (a number) is accepted only by the tests.
 export function verdict(args) {
-  const m = args.margin ?? MARGIN;
   const byMargin = {0: verdictAt({...args, margin: 0}).conclusion, 1: verdictAt({...args, margin: 1}).conclusion};
-  return {...verdictAt({...args, margin: m}), byMargin};
+  const c = args.marginChoice;
+  if (args.margin !== undefined) { if (![0, 1].includes(args.margin)) throw new Error('margin must be 0 or 1'); return {...verdictAt(args), byMargin}; }
+  if (c && ![0, 1].includes(c.margin)) throw new Error('marginChoice.margin must be 0 or 1');
+  if (c && !(typeof c.reference === 'string' && /^https:\/\//.test(c.reference) && !Number.isNaN(Date.parse(c.at)))) throw new Error('marginChoice needs at (ISO time) and reference (https URL)');
+  const created = Date.parse(args.layer1?.createdAt ?? '');
+  if (!c || Number.isNaN(created) || Date.parse(c.at) >= created) {
+    return {...verdictAt({...args, margin: MARGIN}), conclusion: '未判定（幅の未決）', rule: 1, reasons: [!c ? 'the owner has not chosen the non-inferiority margin' : 'the margin was chosen after the layer-1 results existed (or their time is unknown)'], byMargin};
+  }
+  return {...verdictAt({...args, margin: c.margin}), byMargin, marginChoice: c};
 }
 function verdictAt({layer1, runs, trials, judge, stage2 = false, ownerLayer3 = null, allowUnfixed = false, margin = MARGIN}) {
   if (!allowUnfixed && layer1?.fixed !== true) throw new Error('refused: layer1.json is not from the fixed tools (layer1.fixed is not true)');
@@ -63,5 +72,12 @@ function verdictAt({layer1, runs, trials, judge, stage2 = false, ownerLayer3 = n
 if (import.meta.url === `file://${process.argv[1]}`) {
   const a = process.argv.slice(2), opt = (k) => { const i = a.indexOf(k); return i < 0 ? null : a[i + 1]; };
   const read = (k) => (opt(k) ? JSON.parse(fs.readFileSync(opt(k), 'utf8')) : null);
-  console.log(JSON.stringify(verdict({allowUnfixed: false, ...(opt('--margin') ? {margin: Number(opt('--margin'))} : {}), layer1: read('--layer1'), runs: read('--runs'), trials: read('--trials'), judge: read('--judge'), stage2: a.includes('--stage2'), ownerLayer3: read('--owner-layer3')}), null, 1));
+  // The tools that made layer1.json must be the fixed ones (decision-criteria.md layer1-fixed).
+  const layer1 = read('--layer1'), cfg = opt('--config');
+  if (!cfg) { console.error('--config <config-dir> is required'); process.exit(2); }
+  const md = fs.readFileSync(`${cfg}/decision-criteria.md`, 'utf8'), blk = /```text\nlayer1-fixed\n([\s\S]*?)```/.exec(md);
+  const want = blk ? Object.fromEntries(blk[1].trim().split('\n').map((l) => l.trim().split(/\s+/)).map(([h, f]) => [f, h])) : {};
+  const bad = Object.keys(layer1?.tools ?? {}).filter((k) => want[k] !== layer1.tools[k]);
+  if (!blk || bad.length) { console.error(`refused: layer1.json tools differ from layer1-fixed: ${bad.join(', ') || 'no block'}`); process.exit(3); }
+  console.log(JSON.stringify(verdict({allowUnfixed: false, marginChoice: read('--margin-choice'), layer1, runs: read('--runs'), trials: read('--trials'), judge: read('--judge'), stage2: a.includes('--stage2'), ownerLayer3: read('--owner-layer3')}), null, 1));
 }

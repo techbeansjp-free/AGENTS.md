@@ -17,7 +17,8 @@ function data({passes = {}, read = 6, misfireM = 0, costM = 0.4, costA = 0.35, u
     runs.push({condition: cond, case: c, run: r, counted: true, report: {reads: {'motion-reference': motion}}});
     trials.push({trial: name, condition: cond, case: c, costUsd: cond === 'M' ? costM : costA});
   }
-  return {layer1, runs, trials, judge: {verdict: 'levels'}, allowUnfixed: true};
+  layer1.createdAt = '2026-12-01T00:00:00Z';
+  return {layer1, runs, trials, judge: {verdict: 'levels'}, allowUnfixed: true, margin: 1};
 }
 
 test('adoption candidate: m01 +2, cost within 1.5x', () => {
@@ -75,4 +76,12 @@ test('both margins are recorded; margin 0 rejects one fewer', () => {
   const v = verdict(data({passes: {m01: [3, 1], m04: [2, 3]}}));
   assert.deepEqual(v.byMargin, {0: '不採用（非劣化の失敗）', 1: '採用候補'});
   assert.equal(verdict({...data({passes: {m01: [3, 1], m04: [2, 3]}}), margin: 0}).conclusion, '不採用（非劣化の失敗）');
+});
+test('the margin choice: missing or after the results is 未判定（幅の未決）; before the results is used', () => {
+  const d = data({passes: {m01: [3, 1], m04: [2, 3]}}); delete d.margin;
+  assert.equal(verdict(d).conclusion, '未判定（幅の未決）');
+  assert.equal(verdict({...d, marginChoice: {margin: 0, at: '2026-12-02T00:00:00Z', reference: 'https://example.com/c'}}).conclusion, '未判定（幅の未決）');
+  assert.equal(verdict({...d, marginChoice: {margin: 0, at: '2026-11-30T00:00:00Z', reference: 'https://example.com/c'}}).conclusion, '不採用（非劣化の失敗）');
+  assert.equal(verdict({...d, marginChoice: {margin: 1, at: '2026-11-30T00:00:00Z', reference: 'https://example.com/c'}}).conclusion, '採用候補');
+  assert.throws(() => verdict({...d, marginChoice: {margin: 2, at: '2026-11-30T00:00:00Z', reference: 'https://example.com/c'}}), /0 or 1/);
 });

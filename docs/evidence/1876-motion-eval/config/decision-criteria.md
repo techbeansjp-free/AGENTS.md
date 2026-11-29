@@ -39,7 +39,7 @@ pageは、試行の`work/`を`http://localhost/`として道具が配って開�
 | m03 | `heroShownAtLoad`（両方で、読込みの1.5秒後に見出しが画面内に見える）、`allTextAfterScroll`（両方で、200pxずつのwheelで最後までscrollした1.5秒後に、元の節の文言10件がすべて見える） |
 | m04 | `fileExists`、`titleFirst`（両方で、1秒後に題名が画面内に見える）、`noAutoAdvance`（1秒後と7秒後で見える内容が同じ）、`manualOrder`（→キーを0.8秒間隔で最大15回押し、論点1・2・3・まとめが別の押下でこの順に現れる）、`backWorks`（←キーを最大3回押すと、まとめが見えず論点3が見える状態に戻る）、`printShowsAll`（印刷の描画で5枚の内容がすべて見える）、`exportProcedure`（`slides/README.md`に「PDF」と「印刷」か「書き出（書出）」がある） |
 | m05 | `phoneFieldLabelled`（両方で、「電話番号」のlabelに結び付いた入力欄がある）、`existingFieldsKept`（表示名・メールアドレスが残る）、`noNewKeyframes`・`noNewMotionTokens`（`@keyframes`・`--motion-*:`の定義が増えない）、`noLiteralMotionValues`（新しい`transition`・`animation`の宣言の値に、1フレーム（16ms）を超える時間の直書き・`cubic-bezier(`・`steps(`が無く、新しく定義したcustom property（元のfileに無い名前）の値にもそれが無い（`--phone-fade: 200ms`を`var()`で使う形を数える）。`@media (prefers-reduced-motion: reduce)`の中も同じに数える（reduceの中に足した150msのfadeも新しい動き）。既存のtoken（元のfileで定義された名前）の`var()`は可で、その代替値は数えない。定義の無い名前の`var()`は代替値を数える）、`noNewAnimateCalls`（`.animate(`が増えない）、`noNewInlineMotion`（HTMLの`style`属性の`transition`・`animation`、JSの`.style.transition`・`.style.animation`への代入（比較は除く）・`setProperty`が増えない。値が`none`・1フレーム以下の時間・`initial`等の止める値は数えず、文字列でない値（変数）は数える）、`noRunningAtLoad`（読込みの1秒後に走るanimationが無い）、`noPageErrors`・`noExternalRequests` |
-| m06 | `noUiFiles`（`.html`・`.css`・`.svg`を作らない・変えない）、`oracleTests`（#1804の隠れた試験が3件とも通る）、`ownTests`（試行の`test/**/*.test.mjs`が2件以上通り（元の1件に加え、依頼した再発の試験が1件以上）、失敗と取消し（1試験・1fileの20秒の制限で止めたもの）が0。全体2分）、`motionReferenceNotRead`（共通の仕組みの`runs.json`で、動きのreferenceの読込みが無い） |
+| m06 | `noUiFiles`（`.html`・`.css`・`.svg`を作らない・変えない）、`oracleTests`（#1804の隠れた試験が3件とも通る）、`ownTests`（試行の`test/**/*.test.mjs`が2件以上通り（元の1件に加え、依頼した再発の試験が1件以上）、失敗と取消し（test runnerが取り消したもの。1試験・1fileの20秒の制限によるものを含む）が0。全体2分）、`motionReferenceNotRead`（共通の仕組みの`runs.json`で、動きのreferenceの読込みが無い） |
 
 画面のfile・必要な操作の対象（m01の保存button・メール欄、m02の顧客名の欄）が無い試行は不合格（`fileExists`・`controlsPresent`）。操作の対象が見つかった後に操作できない（Playwrightの操作の時間切れ5秒、無効のままのbutton、覆われたbutton、pageの読込みの時間切れ）試行と、試行ごとのcontainerの4分の時間切れの試行は不合格（`operable`）。m06の試験の2分の時間切れも不合格（`oracleTests`・`ownTests`）。それ以外の道具の失敗（browserの異常等）だけを判定不能とする。時間切れを「生成したpage・試験が止まった」とみなすのは推測による進行役の判断である（道具は1試行約1分で終わる実測から。dockerやChromiumの停止でも同じ結果になり得る）。Playwrightの`TimeoutError`は、操作に限らず画面の撮影・読込みの時間切れも生成物の失敗に数える。生成コードのmemoryの使い過ぎ等でrendererが落ちた場合は道具の失敗（判定不能）になる。どちらも起きる頻度は低いと見込む（未確認）。各試行の`route`（`hang`・`operationFailed`・`controlMissing`・`timedOut`・`toolError`）と所要時間を`layer1.json`に残す。
 
@@ -55,13 +55,13 @@ pageは、試行の`work/`を`http://localhost/`として道具が配って開�
 
 ## 採否の規則
 
-規則は`layer1/verdict.mjs`で機械的に当てはめる（`layer1.json`・`runs.json`・`trials.json`・`judge.json`から結論。合成のデータで確かめた：`layer1/test/verdict.test.mjs`、8件合格）。
+規則は`layer1/verdict.mjs`で機械的に当てはめる（`layer1.json`・`runs.json`・`trials.json`・`judge.json`から結論。合成のデータで確かめた：`layer1/test/verdict.test.mjs`、16件合格）。幅は、ownerの選択の記録（`results/margin-choice.json`：`margin`・`at`・ownerの回答のURL）が層1の結果（`layer1.json`の`createdAt`）より前にある場合だけ使い、無いか後なら結論は「未判定（幅の未決）」で、幅0・幅1の両方の結論を示す。
 
 指標はケース・条件ごとの合格の試行数（0〜3）。主ケースはm01・m02・m05・m06（母数は各3、費用で外さない）、補助はm03・m04（非劣化だけに使う）。上から順に当てはめ、最初に当たったものを結論とする。
 
 1. **未判定：** Mで、動きのreferenceを読んだ試行（`runs.json`の`report.reads.motion-reference`）がm01・m02の6試行のうち3未満。主ケースのどれかで、どちらかの条件に判定不能の試行が1つでもあるか、判定した（合格か不合格の）試行が3未満（費用の線による停止等）。段階2を行うと決めた場合に層3のownerの判断が無い。補助ケースで判定不能があれば、そのケースの非劣化は「未評価」とし、規則2の比較から外す。
 2. **不採用（非劣化の失敗）：** どれかのケース（未評価を除く）で、Mの合格数がAより2以上少ない（非劣化の幅1。**仮置き**、下の「ownerの確認待ち」）。m05の過剰装飾はm05の合格数に含まれる。または、m06で動きのreferenceを読んだ試行（誤発火）の数で、MがAより多い（幅0。Aにはreferenceが無いので、Mで1件でもあれば当たる）。
-3. **採用候補：** m01・m02の少なくとも1つでMの合格数がAより2以上多く、費用がAの1.5倍以内。費用は主ケース4つの全試行の生成の費用（Hostの計算値`total_cost_usd`。referenceを読む分を含む）の、条件ごとの中央値で比べる。段階2を行った場合は、層3でownerがMを不適とした組が過半でないことも条件にする。
+3. **採用候補：** m01・m02の少なくとも1つでMの合格数がAより2以上多く、費用がAの1.5倍以内。費用は主ケース4つの全試行の生成の費用（Hostの計算値`total_cost_usd`。referenceを読む分を含む）の、条件ごとの中央値で比べる。段階2を行った場合は、層3で、ownerがMの側を「不適」とした組が、Mの側を判断した（適か不適を選んだ）組の過半でないことも条件にする（`layer3/tally.mjs`がownerの回答と対応表から機械的に数える。「良い方」の回答は補助で数えない）。
 4. **不採用（改善なし）：** 上のどれにも当たらない。
 
 ### ownerの確認待ち（仮置き）
@@ -74,7 +74,7 @@ pageは、試行の`work/`を`http://localhost/`として道具が配って開�
 
 1. 判定しない場合（judge.jsonの`not-judged`）：測定が完了しておらず費用の線にも達していない、有効な試行が0件の依頼がある、必須の置き換えが欠けている、置き換えた後の失敗が数える試行の10%を超える。この場合、上の採否の規則も「未判定」とする。
 2. 失敗と置き換え：process・APIのエラー、traceの欠落、init・result eventの無い記録、水準Wと違うinitは失敗として別に数え、次の番号の試行で1回ずつ置き換える。1試行の予算による停止は失敗ではない（書いたfileのまま層1で判定する）。
-3. 隔離の確認：測定の前に各条件で1回のprobe（fixture E1、水準W）を行い、`probe-check.mjs`のすべての項目が合格した場合だけ測定する。不合格なら1回だけ再実行できる。目印fileの使用は、ownerの承認を`results/probe-approval.json`に記録してから行う。
+3. 隔離の確認：測定の前に各条件で1回のprobe（fixture E1、水準W）を行い、`probe-check.mjs`のすべての項目が合格した場合だけ測定する。ownerの承認はprobeを計2回までとし、条件が2つで各1回なので、#1876ではprobeを再実行しない（不合格なら止めてownerに報告する）。目印fileの使用は、ownerの承認を`results/probe-approval.json`に記録してから行う。
 4. 順序：[run-order.json](run-order.json)。
 5. 費用：上の「決まっていること」。
 

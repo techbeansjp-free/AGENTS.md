@@ -37,7 +37,7 @@ export function filesOf(dir) {
   return out;
 }
 
-export const TOOL_FILES = ['observe.mjs', 'judge.mjs', 'run.mjs', 'verdict.mjs'];
+export const TOOL_FILES = ['observe.mjs', 'judge.mjs', 'run.mjs', 'verdict.mjs', '../layer3/record.mjs', '../layer3/build.mjs', '../layer3/tally.mjs'];
 const ORACLE = path.join(ORACLE_DIR, 'ui10-oracle.test.mjs');
 // The current sha256 of what layer 1 depends on: the tool files, the hidden m06 oracle (#1804) and the image id.
 export function currentFixed() {
@@ -69,11 +69,16 @@ function docker(runsRoot, outDir, script, {timeoutMs = TRIAL_TIMEOUT_MS, memory 
   // A trial that hangs is stopped with its container (the name is removed on the host side after a timeout).
   const name = `asc1876-l1-${process.pid}-${Date.now()}`;
   args.splice(1, 0, '--name', name);
-  // SIGKILL: the docker CLI forwards SIGTERM to the container and would wait for it; killed, the CLI returns at once and
-  // the container is removed here.
+  // SIGKILL: the docker CLI forwards SIGTERM to the container and would wait for it. SIGKILL is not forwarded: the CLI
+  // returns at once and the container is stopped and removed here by docker rm -f (checked: a container left running
+  // would slow the next trials, so its failure is recorded and stops layer 1).
   const t0 = Date.now();
   const r = spawnSync('docker', args, {encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024});
-  if (r.error) spawnSync('docker', ['rm', '-f', name], {encoding: 'utf8', timeout: 60000});
+  if (r.error) {
+    const rm = spawnSync('docker', ['rm', '-f', name], {encoding: 'utf8', timeout: 60000});
+    const left = spawnSync('docker', ['ps', '-q', '--filter', `name=^${name}$`], {encoding: 'utf8'}).stdout.trim();
+    if (rm.status !== 0 || left) throw new Error(`refused to continue: the container ${name} could not be removed after its time limit`);
+  }
   r.wallMs = Date.now() - t0;
   return r;
 }
@@ -126,7 +131,7 @@ export function runLayer1({runsRoot, outDir, configDir, trials = null, runsJson 
     if (reads && 'motion-reference' in reads) return Boolean(reads['motion-reference']?.read ?? reads['motion-reference']);
     return row.forbidReadsOk == null ? null : !row.forbidReadsOk;
   };
-  const out = {schema: 'asc-1876-layer1/v1', image: IMAGE, imageId: IMAGE_ID,
+  const out = {schema: 'asc-1876-layer1/v1', createdAt: new Date().toISOString(), image: IMAGE, imageId: IMAGE_ID,
     fixed: !allowUnfixed, tools: currentFixed(), trials: {}};
   for (const n of names) {
     const [, cond, caseId, rep] = TRIAL.exec(n);
@@ -137,7 +142,8 @@ export function runLayer1({runsRoot, outDir, configDir, trials = null, runsJson 
     // timedOut (m06 tests), toolError; and the wall time of the trial's containers.
     const o = obs[n] ?? {}, ctxs = Object.values(o).filter((x) => x && typeof x === 'object');
     const route = o.hang ? 'hang' : ctxs.some((x) => x.operationFailed) ? 'operationFailed' : ctxs.some((x) => x.controlMissing) ? 'controlMissing'
-      : (tests[n]?.own?.timedOut || tests[n]?.oracle?.timedOut) ? 'timedOut' : (o.error || ctxs.some((x) => x.error)) ? 'toolError' : null;
+      : (tests[n]?.own?.timedOut || tests[n]?.oracle?.timedOut) ? 'timedOut' : (tests[n]?.own?.cancelled || tests[n]?.oracle?.cancelled) ? 'cancelled'
+      : (o.error || ctxs.some((x) => x.error)) ? 'toolError' : null;
     out.trials[n] = {condition: cond, case: caseId, rep: Number(rep), result: j.result, checks: j.checks, route, wallMs: walls[n] ?? null, ...(caseId === 'm06' ? {tests: tests[n]} : {})};
   }
   fs.writeFileSync(path.join(outDir, 'layer1.json'), JSON.stringify(out, null, 1) + '\n', {flag: 'wx'});

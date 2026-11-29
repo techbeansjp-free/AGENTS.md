@@ -4,7 +4,7 @@
 
 | 指摘 | 是正 |
 | --- | --- |
-| M-1 containerの時間切れの経路が終わらないおそれ・校正で通っていない | `run.mjs`：`docker run --init`（signalを転送するPID 1）と`killSignal: 'SIGKILL'`（CLIをすぐ止め、`docker rm -f`で片付ける）。各試行の`route`（`hang`・`operationFailed`・`controlMissing`・`timedOut`・`toolError`）と所要時間を`layer1.json`に残す。見本`m01-latehang`（clickの後に止まり、4分の経路を通る。期待の`route`は`hang`）、`m06-loadhang`（読込みの時点で止まる試験。期待は`timedOut`）を足し、`check.mjs`は期待の`route`も照合する。範囲を限った独立の確認は、固定の直前に行う（下） |
+| M-1 containerの時間切れの経路が終わらないおそれ・校正で通っていない | `run.mjs`：`docker run --init`（signalを転送するPID 1）と`killSignal: 'SIGKILL'`（CLIをすぐ止め、`docker rm -f`で片付ける）。各試行の`route`（`hang`・`operationFailed`・`controlMissing`・`timedOut`・`toolError`）と所要時間を`layer1.json`に残す。見本`m01-latehang`（clickの後に止まり、4分の経路を通る。期待の`route`は`hang`）、`m06-loadhang`（読込みの時点で止まる試験。当初の期待は`timedOut`だったが、校正でtest runnerの20秒の制限による取消し（`cancelled`）になり、取消しを数えずに合格になった。4回目のレビューのL-3とあわせ、取消しを不合格にし、経路`cancelled`を足した）を足し、`check.mjs`は期待の`route`も照合する。範囲を限った独立の確認は、固定の直前に行う（下） |
 | L-1 `--motion-`以外の名前の新しいtoken | `judge.mjs`：元のfileに無い名前のcustom propertyで、値が動きの直書き（16ms超の時間・`cubic-bezier(`・`steps(`）のものも`noLiteralMotionValues`で数える。単体の試験と見本`m05-newtoken` |
 | L-2 `run.mjs`のコメント | 時間切れは不合格、に直した |
 | L-3 道具の一覧の食い違い | `decision-criteria.md`・`README.md`の一覧を、`verdict.mjs`と隠れた試験を含む形に揃えた |

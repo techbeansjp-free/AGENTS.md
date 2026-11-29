@@ -110,7 +110,7 @@
   "M",
   "A"
  ],
- "probeNote": "One isolation probe per condition on fixture E1 (a second one only as the replacement of a failed probe). probe-check.mjs judges it against level W.",
+ "probeNote": "One isolation probe per condition on fixture E1, two in all: the owner approved at most two probes (Issue #1876 comment 7253257507), so no probe is run again in #1876 (a failed probe stops the measurement and is reported). probe-check.mjs judges it against level W.",
  "nonAdjacentKinds": [],
  "nonAdjacentNote": "No negative or design kind: every case is a change (ui or cli).",
  "fixtures": {

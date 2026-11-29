@@ -88,7 +88,7 @@ MとAのpackageの違いは、`package.json`・`src/runtime-files.json`（追加
 3. 段階1の生成：[config/run-order.json](config/run-order.json)の順（回を外側、各回はm01→m02→m05→m06→m03→m04、各ケースでM→A）。共通の仕組みの`run-all.mjs`（`ASC_EVAL_ALLOW_PAID=1`、認証はtoken fileのpathから環境変数で渡すだけで表示しない）。
 4. 最初の3試行（M-m01-1・A-m01-1・M-m02-1）の後に、(a) Mの2試行で動きのreferenceが1回も読まれていなければ止めてownerに報告する（入口の文を変えるなら、新しい固定のcommitで最初からやり直し、それまでの試行は判定に使わない）。(b) 実測の費用から残りの見込みを出し（各回の終わり（12試行ごと）にも出し直す）、停止の線（21 USD）を超えるなら、補助のm03→m04の順に外し（外したケースは「未評価」、主ケースの母数は変えない）、なお超えるなら止めてownerに報告する。
 5. 層1：全試行の後に、共通の仕組みの`judge.mjs`で`runs.json`を公開し、[layer1/run.mjs](layer1/run.mjs)を`--runs-json <公開したruns.json>`で1回実行する（数える試行だけを判定し、道具のsha256が固定と違えば拒否する）。試行の`work/`はscratchにあり、repositoryに写さない。続けて[layer1/verdict.mjs](layer1/verdict.mjs)で採否の規則を当てはめる。
-6. 層3の資料：同じケース・回のMとAの組を、条件名を伏せ、ランダムな順で並べたローカルのHTMLにする（操作の前・後の画面と、層1の観測の要約。ownerの判断の欄）。ownerの判断は作らない。対応表（どちらがMか）はscratchに置き、ownerの判断の後に公開する。
+6. 層3の資料：[layer3/build.mjs](layer3/build.mjs)で、`runs.json`で数えるMとAの試行を同じケースの回の順に組にし、操作の録画（`layer3/record.mjs`。動きを減らす設定は無し、containerでnetwork無し）を、条件名を伏せ、左右とランダムな組の番号で並べたローカルのHTMLにする。各側の「適・不適・判断しない」と、補助の「良い方」を聞く。対応表（どちらがMか、乱数の種）はページと別のpathに置き、ownerの判断の後に公開する。ownerの判断は作らない。回答は`layer3/tally.mjs`で規則3の入力にする。
 7. 段階2（層2の校正）は、段階1の結果をownerが見てから、行うかを決める。行う場合の上限は残りの18 USD。
 
 ## 7. 記録

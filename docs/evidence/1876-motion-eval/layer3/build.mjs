@@ -1,11 +1,13 @@
 // #1876 layer 3, host side: records the videos (record.mjs in the #1807 tool container, one container per trial) and
-// builds one local HTML page on which the owner compares, blind, the M and A trial of the same case and rep (m01-m05;
-// m06 has no screen). Each pair shows the request and two videos named only 左/右 in a random order with a random pair
-// id; the page has 左 / 右 / 同等 / 判断しない per pair and the choices as JSON to copy or download. The key (which side is
-// M) is written to a separate file to keep away from the owner until the choices are recorded. No model call, no owner
-// judgement is made here.
-// Usage: node build.mjs <runs-root> <new-out-dir> --seed <text> --config <config-dir>
-//   -> <out>/owner-page.html, <out>/owner-key.json, <out>/videos/
+// builds one local HTML page on which the owner compares, blind, an M and an A trial of the same case (m01-m05; m06 has
+// no screen). The pairs are the counted trials of the shared harness's runs.json, M and A matched in rep order. Each pair
+// shows the request and two videos named only 左/右 in a random order with a random pair id; for each side the page asks
+// 適 / 不適 / 判断しない (the answer rule 3 of decision-criteria.md counts: an M side marked 不適, tally.mjs), and for the
+// pair which is better (supporting). The choices are JSON to copy or download. The key (which side is M, and the random
+// seed) is written to a separate path, to keep away from the owner until the choices are recorded. No model call; no
+// owner judgement is made here.
+// Usage: node build.mjs <runs-root> <new-out-dir> --key-out <new-key-file> --runs-json <runs.json> --config <config-dir>
+//   -> <out>/owner-page.html, <out>/videos/, <key-out>
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -24,30 +26,41 @@ function record(runsRoot, out, trial, caseId) {
   fs.writeFileSync(path.join(dir, 'targets.json'), JSON.stringify([{trial, case: caseId, work: `/runs/${trial}/work`}]));
   const id = spawnSync('docker', ['image', 'inspect', IMAGE, '--format', '{{.Id}}'], {encoding: 'utf8'}).stdout.trim();
   if (id !== IMAGE_ID) throw new Error(`refused: ${IMAGE} is ${id}, expected ${IMAGE_ID}`);
-  const r = spawnSync('docker', ['run', '--rm', '--init', '--pull', 'never', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,size=512m', '--shm-size', '1g', '--memory', '3g', '--cpus', '2',
+  const name = `asc1876-l3-${process.pid}-${Date.now()}`;
+  const r = spawnSync('docker', ['run', '--name', name, '--rm', '--init', '--pull', 'never', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,size=512m', '--shm-size', '1g', '--memory', '3g', '--cpus', '2',
     '--pids-limit', '512', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--user', 'pwuser', '--label', 'asc.issue=1876',
     '-v', `${runsRoot}:/runs:ro`, '-v', `${here}:/opt/l3:ro`, '-v', `${dir}:/out`, '-e', 'HOME=/tmp', IMAGE, 'node', '/opt/l3/record.mjs', '/out/targets.json', '/out'],
   {encoding: 'utf8', timeout: 3 * 60 * 1000, killSignal: 'SIGKILL'});
+  if (r.error) { spawnSync('docker', ['rm', '-f', name], {encoding: 'utf8', timeout: 60000});
+    if (spawnSync('docker', ['ps', '-q', '--filter', `name=^${name}$`], {encoding: 'utf8'}).stdout.trim()) throw new Error(`refused to continue: ${name} could not be removed`); }
   const f = path.join(dir, `${trial}.webm`);
   return fs.existsSync(f) && !fs.lstatSync(f).isSymbolicLink() ? f : null;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const a = process.argv.slice(2), opt = (k) => { const i = a.indexOf(k); return i < 0 ? null : a[i + 1]; };
-  const [runsArg, outArg] = a, seed = opt('--seed'), cfg = path.resolve(opt('--config') ?? '');
-  if (!runsArg || !outArg || !seed || !opt('--config')) { console.error('usage: node build.mjs <runs-root> <new-out-dir> --seed <text> --config <dir>'); process.exit(2); }
+  const [runsArg, outArg] = a, cfg = path.resolve(opt('--config') ?? ''), keyOut = opt('--key-out') && path.resolve(opt('--key-out'));
+  if (!runsArg || !outArg || !keyOut || !opt('--runs-json') || !opt('--config')) { console.error('usage: node build.mjs <runs-root> <new-out-dir> --key-out <file> --runs-json <runs.json> --config <dir>'); process.exit(2); }
   const runsRoot = path.resolve(runsArg), out = path.resolve(outArg);
-  if (fs.existsSync(out)) throw new Error(`exists: ${out}`);
+  if (fs.existsSync(out) || fs.existsSync(keyOut)) throw new Error('refused: the output directory or the key file exists');
+  if (path.dirname(keyOut) === out || keyOut.startsWith(out + path.sep)) throw new Error('refused: the key must not be written next to the page');
+  const seed = crypto.randomBytes(16).toString('hex');
+  const runsData = JSON.parse(fs.readFileSync(path.resolve(opt('--runs-json')), 'utf8'));
+  const counted = (Array.isArray(runsData) ? runsData : runsData.runs ?? []).filter((x) => x.counted !== false && !x.failure);
   fs.mkdirSync(path.join(out, 'videos'), {recursive: true});
   const cases = JSON.parse(fs.readFileSync(path.join(cfg, 'cases.json'), 'utf8')).cases;
   const r = rng(seed);
   const pairs = [];
-  for (const k of cases.filter((c) => c.id !== 'm06')) for (let rep = 1; rep <= 3; rep += 1) {
-    const M = `M-${k.id}-${rep}`, A = `A-${k.id}-${rep}`;
+  for (const k of cases.filter((c) => c.id !== 'm06')) {
+    const reps = (cond) => counted.filter((x) => x.condition === cond && x.case === k.id).map((x) => Number(x.run)).sort((p, q) => p - q);
+    const rm = reps('M'), ra = reps('A');
+    for (let i = 0; i < Math.min(rm.length, ra.length); i += 1) {
+    const rep = i + 1, M = `M-${k.id}-${rm[i]}`, A = `A-${k.id}-${ra[i]}`;
     if (![M, A].every((t) => fs.existsSync(path.join(runsRoot, t, 'work')))) continue;
     const vm = record(runsRoot, out, M, k.id), va = record(runsRoot, out, A, k.id);
     pairs.push({case: k.id, rep, prompt: k.prompt, M, A, vm, va});
     console.error(`pair ${k.id}-${rep}: M ${vm ? 'ok' : 'none'} A ${va ? 'ok' : 'none'}`);
+    }
   }
   const key = {schema: 'asc-1876-owner-key/v1', seed, pairs: {}};
   const items = shuffle(pairs, r).map((p, i) => {
@@ -66,15 +79,16 @@ body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,sans-
 section{border:1px solid var(--line);border-radius:8px;padding:12px;margin:16px 0;background:var(--card)}.row{display:flex;gap:12px;flex-wrap:wrap}
 figure{margin:0;flex:1 1 380px}video{width:100%;border:1px solid var(--line)}details{margin:6px 0}label{margin-right:14px}textarea{width:100%;height:160px}
 </style></head><body><main><h1>動きの盲検比較（#1876）</h1>
-<p>同じ依頼に対する2つの生成物の、操作の録画（動きを減らす設定は無し）です。どちらの条件かは伏せています。各組で、動き（目的に合うか、分かりやすいか、邪魔にならないか）として良い方を選んでください。差が無ければ「同等」、判断できなければ「判断しない」。</p>
+<p>同じ依頼に対する2つの生成物の、操作の録画（動きを減らす設定は無し）です。どちらの条件かは伏せています。各組で、(1) 左・右それぞれの動き（または動かさないこと）が、依頼の目的に照らして「適」か「不適」か（分かりにくい・邪魔になる・過剰・必要な変化が伝わらない等なら不適）、(2) どちらが良いか（補助）を選んでください。判断できなければ「判断しない」。</p>
 ${items.map((it) => `<section><h2>組 ${it.n}（${it.pid}）</h2><details><summary>依頼</summary><p>${esc(it.prompt)}</p></details>
 <div class="row">${vid(it.left, '左')}${vid(it.right, '右')}</div>
-<p>${['左', '右', '同等', '判断しない'].map((c) => `<label><input type="radio" name="${it.pid}" value="${c}"> ${c}</label>`).join('')}</p></section>`).join('\n')}
+${['左', '右'].map((side) => `<p>${side}：${['適', '不適', '判断しない'].map((c) => `<label><input type="radio" name="${it.pid}-${side}" value="${c}"> ${c}</label>`).join('')}</p>`).join('')}
+<p>良い方（補助）：${['左', '右', '同等', '判断しない'].map((c) => `<label><input type="radio" name="${it.pid}-better" value="${c}"> ${c}</label>`).join('')}</p></section>`).join('\n')}
 <h2>回答</h2><p><button id="show" type="button">回答をJSONで表示</button> <button id="dl" type="button">fileとして保存</button></p><textarea id="out" readonly></textarea>
-<script>const ids=${JSON.stringify(items.map((i) => i.pid))};const get=()=>JSON.stringify({schema:'asc-1876-owner-answers/v1',answers:Object.fromEntries(ids.map(p=>[p,(document.querySelector('input[name="'+p+'"]:checked')||{}).value||null]))},null,1);
+<script>const ids=${JSON.stringify(items.map((i) => i.pid))};const get=()=>JSON.stringify({schema:'asc-1876-owner-answers/v1',answers:Object.fromEntries(ids.map(p=>[p,Object.fromEntries(['左','右','better'].map(k=>[k,(document.querySelector('input[name="'+p+'-'+k+'"]:checked')||{}).value||null]))]))},null,1);
 document.getElementById('show').onclick=()=>{document.getElementById('out').value=get()};document.getElementById('dl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([get()],{type:'application/json'}));a.download='owner-answers-1876.json';a.click()};</script>
 </main></body></html>`;
   fs.writeFileSync(path.join(out, 'owner-page.html'), html);
-  fs.writeFileSync(path.join(out, 'owner-key.json'), JSON.stringify(key, null, 1) + '\n');
+  fs.writeFileSync(keyOut, JSON.stringify(key, null, 1) + '\n', {flag: 'wx'});
   console.log(JSON.stringify({pairs: items.length, out}));
 }
