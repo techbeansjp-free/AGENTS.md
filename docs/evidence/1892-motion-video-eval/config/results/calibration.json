@@ -1,15 +1,15 @@
 {
  "schema": "asc-video-calibration/v1",
  "tools": {
-  "video-render.mjs": "e0e2c2af5d31194c05b831ec37b301377c2edb1a6b8611419eb3a2834239a193",
-  "video-check.mjs": "5d5326f85cd8844ae30f39159dfa54d7bbca2df1004fb61f5d80653eecd282f6",
-  "video-layer1.mjs": "8adecdf61a33b0341a4efc2767f535d8a9e57ad5b0cfa15f301d02f5eaf29cbd"
+  "video-render.mjs": "821a19a0131d9d2ba1f5c2f4e58131decf87c568648d7a89f48b3aad51c35ec5",
+  "video-check.mjs": "752e2558926d980ebcc18f22299b04b41bb907a1760851b28b86cf9852b9b115",
+  "video-layer1.mjs": "aec12a36f67b489de8b3e42ebe3386321b554ef6f04b3ebc2a6e09b18d9e350b"
  },
  "image": {
   "tag": "asc-1892-video:1",
   "id": "sha256:e337c09a7d008f95fe9833afecf3859620a3361ecb651f82991a5169ef9729b8"
  },
- "createdAt": "2026-11-29T21:06:57.101Z",
+ "createdAt": "2026-11-29T21:38:49.004Z",
  "results": [
   {
    "name": "canon-color",
@@ -72,16 +72,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 38469,
-     "frameMedianMs": 211,
-     "frameMaxMs": 693,
-     "cpuUsec": 21747700,
-     "memoryPeak": 356151296,
+     "wallMs": 16873,
+     "frameMedianMs": 78,
+     "frameMaxMs": 212,
+     "cpuUsec": 13549420,
+     "memoryPeak": 356057088,
      "mp4Bytes": 13777,
      "ownerBytes": 17268
     }
    },
-   "wallMs": 42945
+   "wallMs": 18973
   },
   {
    "name": "canon-duration",
@@ -151,16 +151,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 36488,
-     "frameMedianMs": 224,
-     "frameMaxMs": 542,
-     "cpuUsec": 21959076,
-     "memoryPeak": 353611776,
+     "wallMs": 17384,
+     "frameMedianMs": 79,
+     "frameMaxMs": 211,
+     "cpuUsec": 13357132,
+     "memoryPeak": 354066432,
      "mp4Bytes": 13871,
      "ownerBytes": 17171
     }
    },
-   "wallMs": 40335
+   "wallMs": 19481
   },
   {
    "name": "canon-good",
@@ -223,16 +223,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 37652,
-     "frameMedianMs": 193,
-     "frameMaxMs": 911,
-     "cpuUsec": 27149534,
-     "memoryPeak": 354705408,
+     "wallMs": 14323,
+     "frameMedianMs": 75,
+     "frameMaxMs": 241,
+     "cpuUsec": 11238647,
+     "memoryPeak": 356409344,
      "mp4Bytes": 13310,
      "ownerBytes": 16230
     }
    },
-   "wallMs": 40883
+   "wallMs": 16193
   },
   {
    "name": "canon-logo-scale",
@@ -317,16 +317,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 37811,
-     "frameMedianMs": 178,
-     "frameMaxMs": 834,
-     "cpuUsec": 27766026,
-     "memoryPeak": 351698944,
+     "wallMs": 14336,
+     "frameMedianMs": 73,
+     "frameMaxMs": 224,
+     "cpuUsec": 10932813,
+     "memoryPeak": 353996800,
      "mp4Bytes": 14598,
      "ownerBytes": 17411
     }
    },
-   "wallMs": 41165
+   "wallMs": 16036
   },
   {
    "name": "canvas-text",
@@ -368,16 +368,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 19486,
-     "frameMedianMs": 111,
-     "frameMaxMs": 310,
-     "cpuUsec": 15588495,
-     "memoryPeak": 346062848,
+     "wallMs": 10177,
+     "frameMedianMs": 75,
+     "frameMaxMs": 178,
+     "cpuUsec": 7772566,
+     "memoryPeak": 348045312,
      "mp4Bytes": 5088,
      "ownerBytes": 7050
     }
    },
-   "wallMs": 23229
+   "wallMs": 11730
   },
   {
    "name": "caption-overlap",
@@ -427,16 +427,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 21553,
-     "frameMedianMs": 122,
-     "frameMaxMs": 242,
-     "cpuUsec": 16197123,
-     "memoryPeak": 349499392,
+     "wallMs": 10285,
+     "frameMedianMs": 71,
+     "frameMaxMs": 121,
+     "cpuUsec": 8249063,
+     "memoryPeak": 351567872,
      "mp4Bytes": 7141,
      "ownerBytes": 11293
     }
    },
-   "wallMs": 25370
+   "wallMs": 11821
   },
   {
    "name": "clip-rest",
@@ -494,16 +494,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 23404,
-     "frameMedianMs": 161,
-     "frameMaxMs": 359,
-     "cpuUsec": 18157588,
-     "memoryPeak": 352739328,
+     "wallMs": 11305,
+     "frameMedianMs": 83,
+     "frameMaxMs": 164,
+     "cpuUsec": 10735676,
+     "memoryPeak": 348852224,
      "mp4Bytes": 6108,
      "ownerBytes": 8635
     }
    },
-   "wallMs": 26483
+   "wallMs": 13494
   },
   {
    "name": "external-request",
@@ -552,16 +552,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 21446,
-     "frameMedianMs": 140,
-     "frameMaxMs": 468,
-     "cpuUsec": 17717629,
-     "memoryPeak": 350466048,
+     "wallMs": 11352,
+     "frameMedianMs": 78,
+     "frameMaxMs": 189,
+     "cpuUsec": 10912091,
+     "memoryPeak": 347348992,
      "mp4Bytes": 5838,
      "ownerBytes": 8343
     }
    },
-   "wallMs": 25188
+   "wallMs": 13567
   },
   {
    "name": "facts-good",
@@ -590,9 +590,11 @@
      "error": null
     },
     "facts": {
+     "frame": 89,
+     "kind": "size",
+     "axis": "y",
      "notShown": [],
      "notBound": [],
-     "axis": "y",
      "maxDeviation": 0,
      "overshoot": []
     }
@@ -611,16 +613,78 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 42543,
-     "frameMedianMs": 143,
+     "wallMs": 16657,
+     "frameMedianMs": 82,
      "frameMaxMs": 310,
-     "cpuUsec": 26274299,
-     "memoryPeak": 355778560,
+     "cpuUsec": 16361114,
+     "memoryPeak": 351559680,
      "mp4Bytes": 17769,
      "ownerBytes": 22887
     }
    },
-   "wallMs": 45615
+   "wallMs": 18636
+  },
+  {
+   "name": "facts-line",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "facts",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "facts": {
+     "frame": 59,
+     "kind": "position",
+     "axis": "y",
+     "notShown": [],
+     "notBound": [],
+     "maxDeviation": 0,
+     "overshoot": []
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 1.033,
+    "popCount": 0,
+    "intervals": 17,
+    "distinctDurations": [
+     0.033,
+     0.933,
+     0.967,
+     1
+    ],
+    "commonDurationShare": 0.529,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 17092,
+     "frameMedianMs": 83,
+     "frameMaxMs": 397,
+     "cpuUsec": 16161583,
+     "memoryPeak": 353218560,
+     "mp4Bytes": 19670,
+     "ownerBytes": 26539
+    }
+   },
+   "wallMs": 19063
   },
   {
    "name": "facts-overshoot",
@@ -649,9 +713,11 @@
      "error": null
     },
     "facts": {
+     "frame": 89,
+     "kind": "size",
+     "axis": "y",
      "notShown": [],
      "notBound": [],
-     "axis": "y",
      "maxDeviation": 0,
      "overshoot": [
       {
@@ -686,16 +752,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 41148,
-     "frameMedianMs": 128,
-     "frameMaxMs": 296,
-     "cpuUsec": 26356784,
-     "memoryPeak": 353144832,
+     "wallMs": 16197,
+     "frameMedianMs": 82,
+     "frameMaxMs": 224,
+     "cpuUsec": 14304332,
+     "memoryPeak": 350904320,
      "mp4Bytes": 16441,
      "ownerBytes": 20462
     }
    },
-   "wallMs": 44016
+   "wallMs": 18516
   },
   {
    "name": "facts-scale",
@@ -724,9 +790,11 @@
      "error": null
     },
     "facts": {
+     "frame": 89,
+     "kind": "size",
+     "axis": "y",
      "notShown": [],
      "notBound": [],
-     "axis": "y",
      "maxDeviation": 0.25,
      "overshoot": []
     }
@@ -745,16 +813,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 25874,
-     "frameMedianMs": 121,
-     "frameMaxMs": 537,
-     "cpuUsec": 23249694,
-     "memoryPeak": 355479552,
+     "wallMs": 16666,
+     "frameMedianMs": 88,
+     "frameMaxMs": 240,
+     "cpuUsec": 13844358,
+     "memoryPeak": 353546240,
      "mp4Bytes": 17344,
      "ownerBytes": 23055
     }
    },
-   "wallMs": 29411
+   "wallMs": 18786
   },
   {
    "name": "flash-full",
@@ -798,16 +866,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 18671,
-     "frameMedianMs": 121,
-     "frameMaxMs": 277,
-     "cpuUsec": 16297865,
-     "memoryPeak": 342048768,
+     "wallMs": 11783,
+     "frameMedianMs": 87,
+     "frameMaxMs": 181,
+     "cpuUsec": 9796268,
+     "memoryPeak": 345788416,
      "mp4Bytes": 5115,
      "ownerBytes": 8197
     }
    },
-   "wallMs": 21921
+   "wallMs": 13377
   },
   {
    "name": "flash-slow",
@@ -851,16 +919,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 17127,
-     "frameMedianMs": 116,
-     "frameMaxMs": 281,
-     "cpuUsec": 15808900,
-     "memoryPeak": 348594176,
+     "wallMs": 10804,
+     "frameMedianMs": 81,
+     "frameMaxMs": 152,
+     "cpuUsec": 9108909,
+     "memoryPeak": 350552064,
      "mp4Bytes": 4139,
      "ownerBytes": 6018
     }
    },
-   "wallMs": 20510
+   "wallMs": 12536
   },
   {
    "name": "flash-small",
@@ -904,16 +972,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 16448,
-     "frameMedianMs": 116,
-     "frameMaxMs": 231,
-     "cpuUsec": 15309337,
-     "memoryPeak": 343080960,
+     "wallMs": 11099,
+     "frameMedianMs": 79,
+     "frameMaxMs": 170,
+     "cpuUsec": 9205886,
+     "memoryPeak": 344092672,
      "mp4Bytes": 4914,
      "ownerBytes": 7054
     }
    },
-   "wallMs": 18769
+   "wallMs": 13278
   },
   {
    "name": "good-css",
@@ -1028,16 +1096,16 @@
      600
     ],
     "resources": {
-     "wallMs": 21481,
-     "frameMedianMs": 100,
-     "frameMaxMs": 237,
-     "cpuUsec": 18880989,
-     "memoryPeak": 359776256,
+     "wallMs": 17567,
+     "frameMedianMs": 86,
+     "frameMaxMs": 189,
+     "cpuUsec": 13730116,
+     "memoryPeak": 356790272,
      "mp4Bytes": 15224,
      "ownerBytes": 19796
     }
    },
-   "wallMs": 24252
+   "wallMs": 19462
   },
   {
    "name": "good-renderat",
@@ -1166,16 +1234,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 24059,
-     "frameMedianMs": 92,
-     "frameMaxMs": 243,
-     "cpuUsec": 21408749,
-     "memoryPeak": 356851712,
+     "wallMs": 16067,
+     "frameMedianMs": 86,
+     "frameMaxMs": 244,
+     "cpuUsec": 13855261,
+     "memoryPeak": 355606528,
      "mp4Bytes": 14529,
      "ownerBytes": 19559
     }
    },
-   "wallMs": 26704
+   "wallMs": 18215
   },
   {
    "name": "low-contrast",
@@ -1246,16 +1314,82 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 40309,
-     "frameMedianMs": 185,
-     "frameMaxMs": 517,
-     "cpuUsec": 28860137,
-     "memoryPeak": 351993856,
+     "wallMs": 15142,
+     "frameMedianMs": 78,
+     "frameMaxMs": 192,
+     "cpuUsec": 12265385,
+     "memoryPeak": 349376512,
      "mp4Bytes": 5466,
      "ownerBytes": 7926
     }
    },
-   "wallMs": 43974
+   "wallMs": 17056
+  },
+  {
+   "name": "mask-reveal",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "textSafe",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "readable",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 120,
+     "n": 120,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "textSafe": {
+     "violations": [],
+     "count": 0
+    },
+    "readable": {
+     "small": [],
+     "short": [],
+     "lowContrast": [],
+     "measured": 1
+    }
+   },
+   "record": {
+    "frames": 120,
+    "maxStaticSec": 2.533,
+    "popCount": 0,
+    "intervals": 1,
+    "distinctDurations": [
+     0.5
+    ],
+    "commonDurationShare": 1,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 18003,
+     "frameMedianMs": 72,
+     "frameMaxMs": 152,
+     "cpuUsec": 14419954,
+     "memoryPeak": 355176448,
+     "mp4Bytes": 9506,
+     "ownerBytes": 14550
+    }
+   },
+   "wallMs": 19468
   },
   {
    "name": "missing-text",
@@ -1299,16 +1433,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 29977,
-     "frameMedianMs": 210,
-     "frameMaxMs": 556,
-     "cpuUsec": 23316336,
-     "memoryPeak": 348581888,
+     "wallMs": 9935,
+     "frameMedianMs": 78,
+     "frameMaxMs": 168,
+     "cpuUsec": 8477953,
+     "memoryPeak": 351223808,
      "mp4Bytes": 5838,
      "ownerBytes": 8343
     }
    },
-   "wallMs": 34491
+   "wallMs": 11567
   },
   {
    "name": "random",
@@ -1344,27 +1478,26 @@
    },
    "record": {
     "frames": 60,
-    "maxStaticSec": 0.033,
+    "maxStaticSec": 0,
     "popCount": 0,
-    "intervals": 2,
+    "intervals": 1,
     "distinctDurations": [
-     0.267,
-     1.667
+     1.967
     ],
-    "commonDurationShare": 0.5,
+    "commonDurationShare": 1,
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 17433,
-     "frameMedianMs": 128,
-     "frameMaxMs": 251,
-     "cpuUsec": 15085664,
-     "memoryPeak": 350392320,
-     "mp4Bytes": 11546,
-     "ownerBytes": 14069
+     "wallMs": 10697,
+     "frameMedianMs": 91,
+     "frameMaxMs": 171,
+     "cpuUsec": 8898706,
+     "memoryPeak": 350556160,
+     "mp4Bytes": 11499,
+     "ownerBytes": 14221
     }
    },
-   "wallMs": 21056
+   "wallMs": 12301
   },
   {
    "name": "red-flash",
@@ -1408,16 +1541,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 20991,
-     "frameMedianMs": 116,
-     "frameMaxMs": 250,
-     "cpuUsec": 16932032,
-     "memoryPeak": 341483520,
+     "wallMs": 11288,
+     "frameMedianMs": 79,
+     "frameMaxMs": 158,
+     "cpuUsec": 9573627,
+     "memoryPeak": 346951680,
      "mp4Bytes": 4516,
      "ownerBytes": 7301
     }
    },
-   "wallMs": 24061
+   "wallMs": 12937
   },
   {
    "name": "renderat-throws",
@@ -1453,16 +1586,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 28466,
-     "frameMedianMs": 193,
-     "frameMaxMs": 480,
-     "cpuUsec": 22765848,
-     "memoryPeak": 346914816,
+     "wallMs": 12457,
+     "frameMedianMs": 83,
+     "frameMaxMs": 174,
+     "cpuUsec": 9777388,
+     "memoryPeak": 347148288,
      "mp4Bytes": 5838,
      "ownerBytes": 8343
     }
    },
-   "wallMs": 31772
+   "wallMs": 13940
   },
   {
    "name": "slide-in",
@@ -1507,16 +1640,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 30172,
-     "frameMedianMs": 215,
-     "frameMaxMs": 717,
-     "cpuUsec": 23424031,
-     "memoryPeak": 349687808,
+     "wallMs": 12228,
+     "frameMedianMs": 92,
+     "frameMaxMs": 238,
+     "cpuUsec": 9906251,
+     "memoryPeak": 349577216,
      "mp4Bytes": 12460,
      "ownerBytes": 16932
     }
    },
-   "wallMs": 33415
+   "wallMs": 13869
   },
   {
    "name": "small-text",
@@ -1580,16 +1713,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 26778,
-     "frameMedianMs": 119,
-     "frameMaxMs": 377,
-     "cpuUsec": 20256662,
-     "memoryPeak": 350285824,
+     "wallMs": 13493,
+     "frameMedianMs": 71,
+     "frameMaxMs": 149,
+     "cpuUsec": 10658304,
+     "memoryPeak": 351956992,
      "mp4Bytes": 7114,
      "ownerBytes": 10590
     }
    },
-   "wallMs": 30046
+   "wallMs": 14922
   },
   {
    "name": "spec-mismatch",
@@ -1622,16 +1755,101 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 35980,
-     "frameMedianMs": 235,
-     "frameMaxMs": 482,
-     "cpuUsec": 31831151,
-     "memoryPeak": 376840192,
+     "wallMs": 15393,
+     "frameMedianMs": 124,
+     "frameMaxMs": 217,
+     "cpuUsec": 13602705,
+     "memoryPeak": 379887616,
      "mp4Bytes": 7054,
      "ownerBytes": 6581
     }
    },
-   "wallMs": 38852
+   "wallMs": 16869
+  },
+  {
+   "name": "sync-eased-cues",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "spec",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "sync",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "spec": {
+     "problems": []
+    },
+    "sync": {
+     "accents": [
+      {
+       "accent": 1,
+       "cue": true,
+       "peakSec": 1.2,
+       "onsetSec": 1.1,
+       "nearest": {
+        "kind": "start",
+        "t": 1.033
+       },
+       "pass": true
+      },
+      {
+       "accent": 2,
+       "cue": true,
+       "peakSec": 2.2,
+       "onsetSec": 2.1,
+       "nearest": {
+        "kind": "start",
+        "t": 2.033
+       },
+       "pass": true
+      }
+     ]
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 1,
+    "popCount": 0,
+    "intervals": 2,
+    "distinctDurations": [
+     0.4
+    ],
+    "commonDurationShare": 1,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 12200,
+     "frameMedianMs": 70,
+     "frameMaxMs": 141,
+     "cpuUsec": 9306177,
+     "memoryPeak": 353009664,
+     "mp4Bytes": 20574,
+     "ownerBytes": 23144
+    }
+   },
+   "wallMs": 13619
   },
   {
    "name": "sync-good",
@@ -1707,16 +1925,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 30055,
-     "frameMedianMs": 154,
-     "frameMaxMs": 708,
-     "cpuUsec": 22025283,
-     "memoryPeak": 355909632,
+     "wallMs": 11436,
+     "frameMedianMs": 59,
+     "frameMaxMs": 145,
+     "cpuUsec": 8889002,
+     "memoryPeak": 356896768,
      "mp4Bytes": 11803,
      "ownerBytes": 14052
     }
    },
-   "wallMs": 33220
+   "wallMs": 12820
   },
   {
    "name": "sync-late3",
@@ -1772,16 +1990,16 @@
     "declaredEasings": [],
     "declaredDurations": [],
     "resources": {
-     "wallMs": 20583,
-     "frameMedianMs": 109,
-     "frameMaxMs": 234,
-     "cpuUsec": 17586393,
-     "memoryPeak": 349302784,
+     "wallMs": 9384,
+     "frameMedianMs": 56,
+     "frameMaxMs": 101,
+     "cpuUsec": 8144365,
+     "memoryPeak": 350728192,
      "mp4Bytes": 4779,
      "ownerBytes": 6654
     }
    },
-   "wallMs": 23634
+   "wallMs": 10564
   }
  ],
  "allAsExpected": true

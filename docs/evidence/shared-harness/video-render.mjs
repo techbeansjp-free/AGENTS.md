@@ -47,15 +47,20 @@ const OBSERVE = `(() => {
       if (x0 < Infinity) {
         isText = true;
         const op = opOf(el), rect = [x0, y0, x1 - x0, y1 - y0].map(r2);
-        const inView = x1 > 0 && y1 > 0 && x0 < W && y0 < H;
+        // The part of the text left by the viewport and every clipping ancestor (overflow not visible): none left = not
+        // seen (text waiting under a mask is not visible and not clipped); a part = clipped.
+        let ix0 = Math.max(x0, 0), iy0 = Math.max(y0, 0), ix1 = Math.min(x1, W), iy1 = Math.min(y1, H);
         let clip = x0 < -0.5 || y0 < -0.5 || x1 > W + 0.5 || y1 > H + 0.5;
         for (let a = el; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
           const as = a === el ? s : getComputedStyle(a);
           if (as.overflowX === 'visible' && as.overflowY === 'visible') continue;
           const b = a.getBoundingClientRect();
           if (x0 < b.left - 0.5 || y0 < b.top - 0.5 || x1 > b.right + 0.5 || y1 > b.bottom + 0.5) clip = true;
+          ix0 = Math.max(ix0, b.left); iy0 = Math.max(iy0, b.top); ix1 = Math.min(ix1, b.right); iy1 = Math.min(iy1, b.bottom);
         }
-        if (/hidden|clip/.test(s.overflowX + s.overflowY) && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) clip = true;
+        const inView = ix1 - ix0 > 0.5 && iy1 - iy0 > 0.5;
+        if (!inView) clip = false;
+        if (inView && /hidden|clip/.test(s.overflowX + s.overflowY) && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) clip = true;
         texts.push({id: idOf(el), text: tn.map((n) => n.data).join(' ').replace(/\\s+/g, ' ').trim(), rect, fs: r2(parseFloat(s.fontSize)),
           color: rgba(el instanceof SVGElement ? s.fill : s.color), op, vis: s.visibility === 'visible' && op >= 0.5 && rect[2] > 0 && rect[3] > 0 && inView,
           clip, cap: Boolean(el.closest('[data-caption]'))});

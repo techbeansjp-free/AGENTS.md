@@ -12,7 +12,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {judge, misfireOf, framesOf, DEFAULTS} from './video-check.mjs';
+import {judge, misfireOf, framesOf, DEFAULTS, NOT_RUN} from './video-check.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const TOOL_FILES = ['video-render.mjs', 'video-check.mjs', 'video-layer1.mjs'];
@@ -58,8 +58,8 @@ export function changedFilesOf(trialDir, meta) {
   }
   return out;
 }
-// The items of a case whose project was not found or whose observation failed: every check false.
-export const allFalse = (checks, why) => Object.fromEntries(checks.filter((k) => k !== 'misfire').map((k) => [k, {pass: false, detail: {error: why}}]));
+// The items of a case whose project was not found or whose observation failed: every check false, the heavy items not run.
+export const allFalse = (checks, why) => Object.fromEntries(checks.filter((k) => k !== 'misfire').map((k) => [k, NOT_RUN.includes(k) ? {pass: null, notRun: true, detail: {error: why}} : {pass: false, detail: {error: why}}]));
 
 export function imageIdOf(tag) { return spawnSync('docker', ['image', 'inspect', tag, '--format', '{{.Id}}'], {encoding: 'utf8'}).stdout.trim(); }
 

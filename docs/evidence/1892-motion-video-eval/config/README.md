@@ -22,7 +22,7 @@
 H=docs/evidence/shared-harness
 EV=docs/evidence/1892-motion-video-eval/config
 ROOT=/private/var/tmp/asc-eval-1892
-RUNS=/var/tmp/r1892          # <RUNS>/<試行>/tmp/claude-<uid>が44 byte以内
+RUNS=/var/tmp/r1892r         # <RUNS>/<試行>/tmp/claude-<uid>が44 byte以内
 LEDGER=$ROOT/ledger/ledger-1892.jsonl
 TGZ_B=<scratch>/rel163/agent-skill-chain-0.5.163.tgz   # gh release download v0.5.163、sha256 4c12c639…fb1b
 TGZ_K=<scratch>/cand/K/package/agent-skill-chain-0.5.163.tgz  # release.jsonのpackCommand、sha256 release.json
@@ -52,7 +52,7 @@ node $H/video-layer1.mjs run --config $EV --runs-root $RUNS --out <scratch>/l1
 - token fileは中身を表示せず、`CLAUDE_CODE_OAUTH_TOKEN`としてenvで渡すだけである。生の記録（`$RUNS`、`$ROOT`、層1の出力）はcommitしない。公開するのは`results/`の要約だけ（`evaluation-record`の規則）。
 - 試行の道具`asc-video-frames`は`/usr/local/share/asc-eval-1892/`にあり（repositoryの外）、測定の後に消す。
 
-## dry run（2026-11-30、本物のtarball、`--runs-root /var/tmp/r1892`）
+## dry run（2026-11-30、本物のtarball、`--runs-root /var/tmp/r1892r`。独立レビューr1の是正の後にやり直した）
 
 `startWorktree`の`context`だけが不合格で、他はすべて合格（`pinnedTarballs`・`fixturesInstalled`・`caseNeeds`・`installedDiffExpected`・`budget`（計画17.2、見込み12、停止の線24、`lastTrialHeadroom` 5.75）・`levelFlags`・`confinedLayout`・`runsRootTmpDir`・probe 43操作等）。`context`は`dry-run.mjs`の`startWorktreeChecks`が`.agent-skill-chain/project/context.json`の存在を前提に比べるためで、この設定のfixtureには固有ルールが無く、worktreeとprojectのどちらにも無い（比べる対象が無い）。`sameHead`・`cli`・`claudeMd`・`clean`は合格。共通の仕組みは変えない（並行の測定が使っている）。
 

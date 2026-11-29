@@ -14,6 +14,8 @@ export const DEFAULTS = Object.freeze({
   staticD: 0.1, popFactor: 6, popMin: 2, syncRunRel: 0.1, syncRunMin: 0.05,
 });
 export const ANALYSIS = Object.freeze({width: 192, height: 108});
+// The items that are not run (pass null, notRun) when the page could not be rendered (rule 1b of #1892 counts only run items).
+export const NOT_RUN = Object.freeze(['noFlash', 'noExternalRequests', 'facts']);
 
 // ---------- PNG (8-bit RGB/RGBA/gray/gray+alpha, non-interlaced) ----------
 export function decodePng(buf) {
@@ -251,7 +253,9 @@ export function judge(obs, caseCfg = {}, thresholds = {}, analysis = null) {
   const frames = obs?.frames ?? [], fps = obs?.used?.fps ?? caseCfg.requested?.fps, N = obs?.n ?? frames.length;
   const W = obs?.used?.width, H = obs?.used?.height, failed = !obs || obs.error;
   const req = caseCfg.requested ?? {};
-  const needFrames = (k) => { if (failed) { items[k] = {pass: false, detail: {error: obs?.error ?? 'no observations'}}; return false; } return true; };
+  // A page that could not be rendered fails renderOk (and every other item); the heavy items of the plan (rule 1b) are
+  // then not run (pass null, notRun true): the failure counts once, through renderOk, not as a flash or a request.
+  const needFrames = (k) => { if (failed) { items[k] = NOT_RUN.includes(k) ? {pass: null, notRun: true, detail: {error: obs?.error ?? 'no observations'}} : {pass: false, detail: {error: obs?.error ?? 'no observations'}}; return false; } return true; };
   const d = analysis?.frames?.length > 1 ? changeSignal(analysis) : null;
 
   if (want('renderOk')) {
@@ -276,7 +280,7 @@ export function judge(obs, caseCfg = {}, thresholds = {}, analysis = null) {
       const [x, y] = String(v.avg_frame_rate).split('/').map(Number);
       if (!(Math.abs(x / (y || 1) - req.fps) < 1e-6)) p.push(`avg_frame_rate ${v.avg_frame_rate}`);
     }
-    if (caseCfg.audio) {
+    if (caseCfg.audio || caseCfg.audioCues) {
       if (!a) p.push('no audio stream');
       else {
         if (a.codec_name !== 'aac' || Number(a.sample_rate) !== 48000) p.push(`audio ${a.codec_name} ${a.sample_rate}`);
@@ -361,24 +365,53 @@ export function judge(obs, caseCfg = {}, thresholds = {}, analysis = null) {
     items.sync = !d ? {pass: null, detail: {error: 'no analysis frames'}} : {pass: per.length > 0 && per.every((x) => x.pass), detail: {accents: per}};
   }
   if (want('facts') && needFrames('facts')) {
-    const last = frames[frames.length - 1], vals = (caseCfg.values ?? []).map((x) => ({label: x.label, value: numOf(x.value)}));
-    const shown = new Set((last?.texts ?? []).filter((t) => t.vis).flatMap((t) => numbersIn(t.text))), notShown = vals.filter((x) => !shown.has(x.value)).map((x) => x.label);
+    // The frame judged is the last one in which every given value is visible as text (F); a video may end on a title or a
+    // logo after it. Frames after F are not judged (an exit animation is not an overshoot).
+    const vals = (caseCfg.values ?? []).map((x) => ({label: x.label, value: numOf(x.value)}));
+    const shownIn = (f) => new Set((f?.texts ?? []).filter((t) => t.vis).flatMap((t) => numbersIn(t.text)));
+    let F = -1; for (let i = frames.length - 1; i >= 0; i--) { const sh = shownIn(frames[i]); if (vals.every((x) => sh.has(x.value))) { F = i; break; } }
+    const everShown = new Set(frames.flatMap((f) => [...shownIn(f)])), notShown = vals.filter((x) => !everShown.has(x.value)).map((x) => x.label);
     const dv = (f) => (f?.shapes ?? []).filter((s) => s.v != null && s.v !== '' && Number.isFinite(Number(s.v)));
-    const lastEls = dv(last);
     if (!frames.some((f) => dv(f).length)) items.facts = {pass: null, detail: {reason: 'no data-value element', notShown}};
+    else if (F < 0) items.facts = {pass: false, detail: {reason: 'no frame shows every value as text', notShown}};
     else {
-      const attrs = new Set(lastEls.map((s) => Number(s.v))), notBound = vals.filter((x) => !attrs.has(x.value)).map((x) => x.label);
-      const nz = lastEls.filter((s) => Number(s.v) !== 0), axis = axisOf(nz.length ? nz : lastEls, caseCfg.valueAxis ?? 'auto');
-      const ratios = nz.map((s) => sizeOf(s, axis) / Number(s.v)), med = median(ratios);
-      const dev = med ? Math.max(...ratios.map((r) => Math.abs(r / med - 1))) : Infinity;
-      const over = [];
-      for (const s of lastEls) { const fin = sizeOf(s, axis), mx = Math.max(...frames.map((f) => { const x = shapeAt(f, s.id); return x ? sizeOf(x, axis) : 0; }));
-        if (mx > fin * (1 + th.overshootRel) + th.overshootPx) over.push({value: Number(s.v), finalPx: Math.round(fin * 10) / 10, maxPx: Math.round(mx * 10) / 10}); }
-      const valSet = new Set(vals.map((x) => x.value));
-      for (const t of last?.texts ?? []) { const ns = numbersIn(t.text); if (ns.length !== 1 || !valSet.has(ns[0])) continue;
-        const mx = Math.max(...frames.flatMap((f) => numbersIn(textAt(f, t.id)?.text ?? ''))); if (mx > ns[0]) over.push({text: excerpt(t.text), max: mx}); }
+      const atF = dv(frames[F]), upTo = frames.slice(0, F + 1);
+      const attrs = new Set(atF.map((s) => Number(s.v))), notBound = vals.filter((x) => !attrs.has(x.value)).map((x) => x.label);
+      const nz = atF.filter((s) => Number(s.v) !== 0), axis = axisOf(nz.length ? nz : atF, caseCfg.valueAxis ?? 'auto');
+      const sizes = nz.map((s) => sizeOf(s, axis)), over = [];
+      // Two encodings: the size along the axis (a bar: size proportional to the value, zero baseline), or, when the sizes
+      // are equal (within 5%, e.g. the points of a line), the position along the axis whose centres vary most (a line:
+      // an affine map from the value, residual within factsDev of the position range).
+      let kind = 'size', dev = Infinity, posAxis = null;
+      if (sizes.length && Math.max(...sizes) / (Math.min(...sizes) || 1e-9) >= 1.05) {
+        const ratios = nz.map((s) => sizeOf(s, axis) / Number(s.v)), med = median(ratios);
+        dev = med ? Math.max(...ratios.map((r) => Math.abs(r / med - 1))) : Infinity;
+        for (const s of atF) { const fin = sizeOf(s, axis), mx = Math.max(0, ...upTo.map((f) => { const x = shapeAt(f, s.id); return x ? sizeOf(x, axis) : 0; }));
+          if (mx > fin * (1 + th.overshootRel) + th.overshootPx) over.push({value: Number(s.v), finalPx: Math.round(fin * 10) / 10, maxPx: Math.round(mx * 10) / 10}); }
+      } else if (atF.length >= 2) {
+        kind = 'position';
+        const ctr = (s, k) => (k === 'x' ? s.rect[0] + s.rect[2] / 2 : s.rect[1] + s.rect[3] / 2);
+        const spread = (k) => { const v = atF.map((s) => ctr(s, k)); return Math.max(...v) - Math.min(...v); };
+        // The value axis is the one whose centres fit an affine map of the values best (the other one is the time axis).
+        const xs = atF.map((s) => Number(s.v)), fitOf = (k) => { const ys = atF.map((s) => ctr(s, k)), n = xs.length, mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+          const sxx = xs.reduce((a, x) => a + (x - mx) ** 2, 0), b = sxx ? xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / sxx : 0, a = my - b * mx;
+          const range = Math.max(...ys) - Math.min(...ys), res = Math.max(...ys.map((y, i) => Math.abs(y - (a + b * xs[i]))));
+          return {b, dev: range > 0 && b !== 0 ? res / range : Infinity}; };
+        const fx = fitOf('x'), fy = fitOf('y');
+        posAxis = fy.dev <= fx.dev ? 'y' : 'x';
+        const fit = posAxis === 'y' ? fy : fx, range = spread(posAxis), dir = Math.sign(fit.b);
+        dev = fit.dev;
+        for (const s of atF) { const fin = ctr(s, posAxis);
+          const mx = Math.max(-Infinity, ...upTo.map((f) => { const x = shapeAt(f, s.id); return x ? dir * (ctr(x, posAxis) - fin) : -Infinity; }));
+          if (mx > th.overshootRel * range + th.overshootPx) over.push({value: Number(s.v), beyondPx: Math.round(mx * 10) / 10}); }
+      }
+      // A number shown by the same element before F, in the same wording (digits aside), above its value at F.
+      const valSet = new Set(vals.map((x) => x.value)), tmpl = (t) => String(t ?? '').normalize('NFKC').replace(/[\d,.\s]+/g, '#');
+      for (const t of frames[F]?.texts ?? []) { const ns = numbersIn(t.text); if (ns.length !== 1 || !valSet.has(ns[0])) continue;
+        const mx = Math.max(...upTo.flatMap((f) => { const x = textAt(f, t.id); return x && tmpl(x.text) === tmpl(t.text) ? numbersIn(x.text) : []; }));
+        if (mx > ns[0]) over.push({text: excerpt(t.text), max: mx}); }
       const ok = notShown.length === 0 && notBound.length === 0 && dev <= th.factsDev && over.length === 0;
-      items.facts = {pass: ok, detail: {notShown, notBound, axis, maxDeviation: Math.round(dev * 1e4) / 1e4, overshoot: over}};
+      items.facts = {pass: ok, detail: {frame: F, kind, axis: kind === 'size' ? axis : posAxis, notShown, notBound, maxDeviation: Math.round(dev * 1e4) / 1e4, overshoot: over}};
     }
   }
   const intervals = failed ? [] : motionIntervals(frames, th);

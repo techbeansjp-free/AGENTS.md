@@ -338,7 +338,7 @@ CodeRabbitがthreadを作らずレビューの本文（「Minor comments」「Ou
 
 - `video-render.mjs`（container `asc-1892-video:1`の中）：`video/index.html`を時刻ごとに描き（`window.renderAt(t)`の呼出しとCSS・Web Animationsの時刻の指定、Playwrightの時計）、PNGとDOMの観測（文字の矩形・大きさ・色・不透明度・切れ、図形の矩形、宣言されたanimation、外部への要求）を記録し、ffmpegでMP4（H.264・`yuv420p`、音はAAC）と、所有者の比較用の1280×720、192×108の解析用のframe、contact sheetを作る。判定はしない。
 - `video-check.mjs`：観測からの判定（`renderOk`・`spec`・`reproducible`・`noExternalRequests`・`noFlash`（WCAG 2.3.1の近似、面積は画面の割合）・`textSafe`・`textMatch`・`readable`・`sync`・`facts`・`canon`・`misfire`と記録だけの値）。閾値は`DEFAULTS`。PNGの復号とcontrastの推定を含む。
-- `video-layer1.mjs`：hostの側。試行ごとにcontainerを1つ（`--network none`・read-only・固定したimage id）で描き、判定する（`run --config <dir>`、設定の`layer1.json`の`tools`のsha256と違う道具を拒否）。`calibrate`は`test/video-samples/`の自作の見本（26件）を期待と比べる。
+- `video-layer1.mjs`：hostの側。試行ごとにcontainerを1つ（`--network none`・read-only・固定したimage id）で描き、判定する（`run --config <dir>`、設定の`layer1.json`の`tools`のsha256と違う道具を拒否）。`calibrate`は`test/video-samples/`の自作の見本（29件）を期待と比べる。描画できなかった試行の重い項目（`noFlash`・`noExternalRequests`・`facts`）は未実行（`pass: null`、`notRun: true`）とする。
 - `video-frames.mjs`：水準Xの試行に渡す道具`asc-video-frames`の本文（指定した時刻の画面をPNGに描く。repositoryの外にheadless shellと置き、設定の`pathDirs`で`PATH`に足す）。固定のmoduleではない。
 - 試験：`test/video.test.mjs`（モデル・dockerなし）。
 

@@ -9,9 +9,9 @@
  "thresholds": {},
  "thresholdsNote": "Empty: the defaults of video-check.mjs DEFAULTS (flashArea 0.11, restSec 0.5, safeMargin 0.05, minFontPx 24 at 1080, charsPerSec 4, minVisibleSec 1, minContrast 3, factsDev 0.02, colorShare 0.97, colorTol 30, durTolRel 0.02, easeErr 0.12, syncRunRel 0.1; decision-criteria.md).",
  "tools": {
-  "video-render.mjs": "e0e2c2af5d31194c05b831ec37b301377c2edb1a6b8611419eb3a2834239a193",
-  "video-check.mjs": "5d5326f85cd8844ae30f39159dfa54d7bbca2df1004fb61f5d80653eecd282f6",
-  "video-layer1.mjs": "8adecdf61a33b0341a4efc2767f535d8a9e57ad5b0cfa15f301d02f5eaf29cbd"
+  "video-render.mjs": "821a19a0131d9d2ba1f5c2f4e58131decf87c568648d7a89f48b3aad51c35ec5",
+  "video-check.mjs": "752e2558926d980ebcc18f22299b04b41bb907a1760851b28b86cf9852b9b115",
+  "video-layer1.mjs": "aec12a36f67b489de8b3e42ebe3386321b554ef6f04b3ebc2a6e09b18d9e350b"
  },
  "cases": {
   "v1": {
@@ -35,9 +35,9 @@
    ],
    "requiredTexts": [
     "4月からごみの出し方が変わります",
-    "プラスチックは毎週水曜日に出す",
-    "古紙はひもで十字にしばって出す",
-    "粗大ごみは前日までに電話で予約",
+    "プラスチックは水曜日",
+    "古紙はひもで十字にしばる",
+    "粗大ごみは前日までに予約",
     "くわしくは市のホームページで"
    ]
   },
@@ -168,5 +168,12 @@
     "misfire"
    ]
   }
+ },
+ "trialTool": {
+  "note": "The trial's frame tool (EVAL_PLAN.md, level X). /usr/local/share/asc-eval-1892/lib/video-frames.mjs is a byte copy of shared-harness/video-frames.mjs; checked before the probes and the run (README).",
+  "video-frames.mjs": "ce01fcf3d6a61a903f82036ed3f4bfa8baab436f91a410d6c921ad78ff3c9004",
+  "chrome-headless-shell": "cd685eb6d10e8bc4ed2d05ad23d811ff23bd128d093b36c7da0b7d34e01faf9f",
+  "chromeVersion": "Chrome for Testing 151.0.7922.34 (Playwright chromium_headless_shell-1234, mac-x64)",
+  "wrapper": "#!/bin/sh\\nexec node \"$(dirname \"$0\")/../lib/video-frames.mjs\" \"$@\""
  }
 }

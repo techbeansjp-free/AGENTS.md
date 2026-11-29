@@ -6,7 +6,9 @@
 // wrapper <dir>/bin/asc-video-frames = exec node <dir>/lib/video-frames.mjs "$@"); the config puts <dir>/bin on the trial's
 // Bash PATH. --single-process: the Claude Code sandbox refuses Chromium's mach rendezvous; --virtual-time-budget hangs with
 // it, so --timeout waits for the page instead. No network. Checked without a model inside the sandbox (#1892 EVAL_PLAN.md).
-// Usage: asc-video-frames <page.html> <t1,t2,...(seconds)> [<out-dir>] [--size 1920x1080]
+// Usage: asc-video-frames <page.html> <t1,t2,...(seconds)> [<out-dir> (default ./video-frames, inside the working
+// directory, where the trial's Read can open it)] [--size 1920x1080]. A page error (renderAt throwing) is drawn as a red
+// banner on the frame, seen when the frame is opened; the exit code is 1 when a frame could not be written.
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -24,9 +26,10 @@ if (!page || !times || !/^\d+x\d+$/.test(size)) {
 const [w, h] = size.split('x').map(Number);
 const pagePath = path.resolve(page);
 if (!fs.existsSync(pagePath)) { console.error(`not found: ${pagePath}`); process.exit(2); }
-const out = path.resolve(outArg ?? path.join(process.env.TMPDIR || '/tmp', 'video-frames'));
+const out = path.resolve(outArg ?? 'video-frames');
 fs.mkdirSync(out, {recursive: true});
 const tmp = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'avf-'));
+let failed = 0;
 const list = times.split(',').map((s) => Number(s.trim())).filter((t) => Number.isFinite(t) && t >= 0);
 for (const t of list) {
   const wrapper = path.join(tmp, `w-${t}.html`);
@@ -41,13 +44,20 @@ f.addEventListener('load', async () => {
     for (const a of win.document.getAnimations()) { try { a.pause(); a.currentTime = T * 1000; } catch (e) {} }
     if (typeof win.renderAt === 'function') await win.renderAt(T);
     for (const a of win.document.getAnimations()) { try { a.pause(); a.currentTime = T * 1000; } catch (e) {} }
-  } catch (e) { document.title = 'error: ' + e; }
+  } catch (e) {
+    const b = document.createElement('div');
+    b.textContent = 'asc-video-frames: page error at t=${t}: ' + e;
+    b.style.cssText = 'position:fixed;left:0;top:0;right:0;padding:12px;background:#c00;color:#fff;font:24px sans-serif;z-index:2147483647';
+    document.body.append(b);
+  }
 });
 </script></body></html>`);
   const file = path.join(out, `frame-${String(t.toFixed(3)).replace('.', '_')}s.png`);
   const r = spawnSync(CHROME, ['--no-sandbox', '--single-process', '--no-zygote', '--disable-gpu', '--disable-crash-reporter', '--disable-breakpad',
     '--allow-file-access-from-files', '--hide-scrollbars', `--user-data-dir=${path.join(tmp, 'ud')}`, '--timeout=1500',
     `--window-size=${w},${h}`, `--screenshot=${file}`, pathToFileURL(wrapper).href], {encoding: 'utf8', timeout: 30000});
-  console.log(fs.existsSync(file) ? `t=${t}s -> ${file}` : `t=${t}s: failed (exit ${r.status}${r.error ? ', ' + r.error.message : ''})`);
+  if (fs.existsSync(file)) console.log(`t=${t}s -> ${file}`);
+  else { failed++; console.log(`t=${t}s: failed (exit ${r.status}${r.error ? ', ' + r.error.message : ''})`); }
 }
 fs.rmSync(tmp, {recursive: true, force: true});
+if (failed) process.exitCode = 1;

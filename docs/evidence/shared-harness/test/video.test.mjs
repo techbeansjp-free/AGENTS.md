@@ -86,8 +86,12 @@ test('renderOk, spec, reproducible, noExternalRequests', () => {
   const b = judge(bad, cfg(all, {audio: 'audio/a.wav'}));
   for (const k of all) assert.equal(pass(b, k), false, k);
   assert.ok(b.items.spec.detail.problems.some((p) => /no audio/.test(p)));
+  // A page that could not be rendered fails renderOk and the other items; the heavy item noExternalRequests is not run.
   const crash = judge({error: 'boom'}, cfg(all));
-  for (const k of all) assert.equal(pass(crash, k), false, k);
+  for (const k of ['renderOk', 'spec', 'reproducible']) assert.equal(pass(crash, k), false, k);
+  assert.equal(pass(crash, 'noExternalRequests'), null); assert.equal(crash.items.noExternalRequests.notRun, true);
+  // audioCues (the evaluator's sound) also needs the audio stream.
+  assert.ok(judge(bad, cfg(['spec'], {audioCues: {accents: [1]}})).items.spec.detail.problems.some((p) => /no audio/.test(p)));
   // A spec with a duration off by more than one frame fails; within one frame passes.
   assert.equal(pass(judge({...ok, spec: {ok: true, value: {...ok.spec.value, durationSec: 2.02}}}, cfg(['spec'])), 'spec'), true);
   assert.equal(pass(judge({...ok, spec: {ok: true, value: {...ok.spec.value, durationSec: 2.1}}}, cfg(['spec'])), 'spec'), false);
@@ -163,9 +167,22 @@ test('facts: proportional bars, overshoot, missing data-value', () => {
   const scale = judge(of([50, 100, 150]), c);
   assert.equal(pass(scale, 'facts'), false); assert.ok(scale.items.facts.detail.maxDeviation > 0.2);
   assert.equal(pass(judge(obsOf(10, () => ({texts: [txt(1, '10', [0, 0, 10, 10])], shapes: []})), c), 'facts'), null);
-  // A value missing from the last frame's text fails.
-  const noText = of([50, 100, 200]); noText.frames.at(-1).texts = [];
-  assert.deepEqual(judge(noText, c).items.facts.detail.notShown, ['A', 'B', 'C']);
+  // No frame showing every value as text fails; a closing frame without the values after them is not judged.
+  const noText = of([50, 100, 200]); for (const f of noText.frames) f.texts = [];
+  assert.equal(pass(judge(noText, c), 'facts'), false); assert.deepEqual(judge(noText, c).items.facts.detail.notShown, ['A', 'B', 'C']);
+  const outro = of([50, 100, 200]); for (const f of outro.frames.slice(50)) { f.texts = [txt(99, 'Thanks', [0, 0, 100, 30])]; f.shapes = f.shapes.map((x) => ({...x, rect: [x.rect[0], x.rect[1] - 40, x.rect[2], x.rect[3] + 40]})); }
+  const o = judge(outro, c); assert.equal(pass(o, 'facts'), true, JSON.stringify(o.items.facts.detail)); assert.equal(o.items.facts.detail.frame, 49);
+  // A line (points of one size; the value is the height of the centre, an affine map) passes; a point that rises past
+  // its final place fails; points not in the order of the values fail.
+  const line = (ys, over = 0) => obsOf(60, (i) => { const p = E(Math.min(1, i / 30)), b = i >= 20 && i < 30 ? over : 0;
+    return {texts: vals.map((v, k) => txt(10 + k, String(v), [k * 100, 400, 40, 24])), shapes: vals.map((v, k) => shp(k + 1, [k * 100, 300 - (300 - ys[k]) * p - b, 12, 12], {v: String(v)}))}; });
+  const lg = judge(line([250, 200, 100]), c);
+  assert.equal(pass(lg, 'facts'), true, JSON.stringify(lg.items.facts.detail)); assert.equal(lg.items.facts.detail.kind, 'position');
+  assert.equal(pass(judge(line([250, 200, 100], 30), c), 'facts'), false);
+  assert.equal(pass(judge(line([250, 100, 200]), c), 'facts'), false);
+  // An earlier number of the same element in another wording (a year) is not an overshoot.
+  const yr = of([50, 100, 200]); for (const f of yr.frames.slice(0, 5)) f.texts = f.texts.map((t) => (t.id === 10 ? {...t, text: '2026年度'} : t));
+  assert.equal(pass(judge(yr, c), 'facts'), true);
 });
 
 test('canon: colours, durations, easing, logo', () => {

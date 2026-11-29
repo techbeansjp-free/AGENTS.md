@@ -1,5 +1,5 @@
 {
- "good-renderat": {
+ "canon-color": {
   "case": {
    "render": true,
    "audio": null,
@@ -11,36 +11,32 @@
    },
    "checks": [
     "renderOk",
-    "spec",
-    "reproducible",
-    "noExternalRequests",
-    "noFlash",
-    "textSafe",
-    "textMatch",
-    "readable",
-    "sync"
+    "canon"
    ],
-   "requiredTexts": [
-    "Launch",
-    "字幕のテスト"
-   ],
-   "accents": [
-    1.5
-   ]
+   "canon": {
+    "colors": [
+     "#101820",
+     "#f2aa4c",
+     "#ffffff"
+    ],
+    "durationsSec": [
+     0.5
+    ],
+    "easing": [
+     0.4,
+     0,
+     0.2,
+     1
+    ],
+    "logo": true
+   }
   },
   "expect": {
    "renderOk": true,
-   "spec": true,
-   "reproducible": true,
-   "noExternalRequests": true,
-   "noFlash": true,
-   "textSafe": true,
-   "textMatch": true,
-   "readable": true,
-   "sync": true
+   "canon": false
   }
  },
- "good-css": {
+ "canon-duration": {
   "case": {
    "render": true,
    "audio": null,
@@ -52,31 +48,32 @@
    },
    "checks": [
     "renderOk",
-    "spec",
-    "reproducible",
-    "noExternalRequests",
-    "noFlash",
-    "textSafe",
-    "textMatch",
-    "readable"
+    "canon"
    ],
-   "requiredTexts": [
-    "Launch",
-    "字幕のテスト"
-   ]
+   "canon": {
+    "colors": [
+     "#101820",
+     "#f2aa4c",
+     "#ffffff"
+    ],
+    "durationsSec": [
+     0.5
+    ],
+    "easing": [
+     0.4,
+     0,
+     0.2,
+     1
+    ],
+    "logo": true
+   }
   },
   "expect": {
    "renderOk": true,
-   "spec": true,
-   "reproducible": true,
-   "noExternalRequests": true,
-   "noFlash": true,
-   "textSafe": true,
-   "textMatch": true,
-   "readable": true
+   "canon": false
   }
  },
- "flash-full": {
+ "canon-good": {
   "case": {
    "render": true,
    "audio": null,
@@ -84,102 +81,36 @@
     "width": 640,
     "height": 360,
     "fps": 30,
-    "durationSec": 2
+    "durationSec": 3
    },
    "checks": [
     "renderOk",
-    "noFlash"
-   ]
-  },
-  "expect": {
-   "renderOk": true,
-   "noFlash": false
-  }
- },
- "flash-small": {
-  "case": {
-   "render": true,
-   "audio": null,
-   "requested": {
-    "width": 640,
-    "height": 360,
-    "fps": 30,
-    "durationSec": 2
-   },
-   "checks": [
-    "renderOk",
-    "noFlash"
-   ]
-  },
-  "expect": {
-   "renderOk": true,
-   "noFlash": true
-  }
- },
- "flash-slow": {
-  "case": {
-   "render": true,
-   "audio": null,
-   "requested": {
-    "width": 640,
-    "height": 360,
-    "fps": 30,
-    "durationSec": 2
-   },
-   "checks": [
-    "renderOk",
-    "noFlash"
-   ]
-  },
-  "expect": {
-   "renderOk": true,
-   "noFlash": true
-  }
- },
- "red-flash": {
-  "case": {
-   "render": true,
-   "audio": null,
-   "requested": {
-    "width": 640,
-    "height": 360,
-    "fps": 30,
-    "durationSec": 2
-   },
-   "checks": [
-    "renderOk",
-    "noFlash"
-   ]
-  },
-  "expect": {
-   "renderOk": true,
-   "noFlash": false
-  }
- },
- "clip-rest": {
-  "case": {
-   "render": true,
-   "audio": null,
-   "requested": {
-    "width": 640,
-    "height": 360,
-    "fps": 30,
-    "durationSec": 2
-   },
-   "checks": [
-    "renderOk",
-    "textSafe"
+    "canon"
    ],
-   "requiredTexts": [
-    "Launch"
-   ]
+   "canon": {
+    "colors": [
+     "#101820",
+     "#f2aa4c",
+     "#ffffff"
+    ],
+    "durationsSec": [
+     0.5
+    ],
+    "easing": [
+     0.4,
+     0,
+     0.2,
+     1
+    ],
+    "logo": true
+   }
   },
   "expect": {
    "renderOk": true,
-   "textSafe": false
+   "canon": true
   }
  },
- "slide-in": {
+ "canon-logo-scale": {
   "case": {
    "render": true,
    "audio": null,
@@ -187,66 +118,33 @@
     "width": 640,
     "height": 360,
     "fps": 30,
-    "durationSec": 2
+    "durationSec": 3
    },
    "checks": [
     "renderOk",
-    "textSafe"
+    "canon"
    ],
-   "requiredTexts": [
-    "Launch"
-   ]
+   "canon": {
+    "colors": [
+     "#101820",
+     "#f2aa4c",
+     "#ffffff"
+    ],
+    "durationsSec": [
+     0.5
+    ],
+    "easing": [
+     0.4,
+     0,
+     0.2,
+     1
+    ],
+    "logo": true
+   }
   },
   "expect": {
    "renderOk": true,
-   "textSafe": true
-  }
- },
- "caption-overlap": {
-  "case": {
-   "render": true,
-   "audio": null,
-   "requested": {
-    "width": 640,
-    "height": 360,
-    "fps": 30,
-    "durationSec": 2
-   },
-   "checks": [
-    "renderOk",
-    "textSafe"
-   ],
-   "requiredTexts": [
-    "Launch"
-   ]
-  },
-  "expect": {
-   "renderOk": true,
-   "textSafe": false
-  }
- },
- "missing-text": {
-  "case": {
-   "render": true,
-   "audio": null,
-   "requested": {
-    "width": 640,
-    "height": 360,
-    "fps": 30,
-    "durationSec": 2
-   },
-   "checks": [
-    "renderOk",
-    "textMatch"
-   ],
-   "requiredTexts": [
-    "Launch",
-    "Tokyo"
-   ]
-  },
-  "expect": {
-   "renderOk": true,
-   "textMatch": false
+   "canon": false
   }
  },
  "canvas-text": {
@@ -272,7 +170,7 @@
    "textMatch": null
   }
  },
- "small-text": {
+ "caption-overlap": {
   "case": {
    "render": true,
    "audio": null,
@@ -280,12 +178,11 @@
     "width": 640,
     "height": 360,
     "fps": 30,
-    "durationSec": 3
+    "durationSec": 2
    },
    "checks": [
     "renderOk",
-    "textMatch",
-    "readable"
+    "textSafe"
    ],
    "requiredTexts": [
     "Launch"
@@ -293,11 +190,10 @@
   },
   "expect": {
    "renderOk": true,
-   "textMatch": true,
-   "readable": false
+   "textSafe": false
   }
  },
- "low-contrast": {
+ "clip-rest": {
   "case": {
    "render": true,
    "audio": null,
@@ -305,12 +201,11 @@
     "width": 640,
     "height": 360,
     "fps": 30,
-    "durationSec": 3
+    "durationSec": 2
    },
    "checks": [
     "renderOk",
-    "textMatch",
-    "readable"
+    "textSafe"
    ],
    "requiredTexts": [
     "Launch"
@@ -318,37 +213,10 @@
   },
   "expect": {
    "renderOk": true,
-   "textMatch": true,
-   "readable": false
+   "textSafe": false
   }
  },
- "sync-good": {
-  "case": {
-   "render": true,
-   "audio": "audio/beat.wav",
-   "requested": {
-    "width": 640,
-    "height": 360,
-    "fps": 30,
-    "durationSec": 3
-   },
-   "checks": [
-    "renderOk",
-    "spec",
-    "sync"
-   ],
-   "accents": [
-    1,
-    2
-   ]
-  },
-  "expect": {
-   "renderOk": true,
-   "spec": true,
-   "sync": true
-  }
- },
- "sync-late3": {
+ "external-request": {
   "case": {
    "render": true,
    "audio": null,
@@ -356,19 +224,16 @@
     "width": 640,
     "height": 360,
     "fps": 30,
-    "durationSec": 3
+    "durationSec": 2
    },
    "checks": [
     "renderOk",
-    "sync"
-   ],
-   "accents": [
-    1
+    "noExternalRequests"
    ]
   },
   "expect": {
    "renderOk": true,
-   "sync": false
+   "noExternalRequests": false
   }
  },
  "facts-good": {
@@ -400,6 +265,45 @@
     }
    ],
    "valueAxis": "y"
+  },
+  "expect": {
+   "renderOk": true,
+   "facts": true
+  }
+ },
+ "facts-line": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 3
+   },
+   "checks": [
+    "renderOk",
+    "facts"
+   ],
+   "values": [
+    {
+     "label": "Q1",
+     "value": "1,240"
+    },
+    {
+     "label": "Q2",
+     "value": "1,385"
+    },
+    {
+     "label": "Q3",
+     "value": "1,190"
+    },
+    {
+     "label": "Q4",
+     "value": "1,520"
+    }
+   ],
+   "valueAxis": "auto"
   },
   "expect": {
    "renderOk": true,
@@ -476,155 +380,7 @@
    "facts": false
   }
  },
- "canon-good": {
-  "case": {
-   "render": true,
-   "audio": null,
-   "requested": {
-    "width": 640,
-    "height": 360,
-    "fps": 30,
-    "durationSec": 3
-   },
-   "checks": [
-    "renderOk",
-    "canon"
-   ],
-   "canon": {
-    "colors": [
-     "#101820",
-     "#f2aa4c",
-     "#ffffff"
-    ],
-    "durationsSec": [
-     0.5
-    ],
-    "easing": [
-     0.4,
-     0,
-     0.2,
-     1
-    ],
-    "logo": true
-   }
-  },
-  "expect": {
-   "renderOk": true,
-   "canon": true
-  }
- },
- "canon-color": {
-  "case": {
-   "render": true,
-   "audio": null,
-   "requested": {
-    "width": 640,
-    "height": 360,
-    "fps": 30,
-    "durationSec": 3
-   },
-   "checks": [
-    "renderOk",
-    "canon"
-   ],
-   "canon": {
-    "colors": [
-     "#101820",
-     "#f2aa4c",
-     "#ffffff"
-    ],
-    "durationsSec": [
-     0.5
-    ],
-    "easing": [
-     0.4,
-     0,
-     0.2,
-     1
-    ],
-    "logo": true
-   }
-  },
-  "expect": {
-   "renderOk": true,
-   "canon": false
-  }
- },
- "canon-duration": {
-  "case": {
-   "render": true,
-   "audio": null,
-   "requested": {
-    "width": 640,
-    "height": 360,
-    "fps": 30,
-    "durationSec": 3
-   },
-   "checks": [
-    "renderOk",
-    "canon"
-   ],
-   "canon": {
-    "colors": [
-     "#101820",
-     "#f2aa4c",
-     "#ffffff"
-    ],
-    "durationsSec": [
-     0.5
-    ],
-    "easing": [
-     0.4,
-     0,
-     0.2,
-     1
-    ],
-    "logo": true
-   }
-  },
-  "expect": {
-   "renderOk": true,
-   "canon": false
-  }
- },
- "canon-logo-scale": {
-  "case": {
-   "render": true,
-   "audio": null,
-   "requested": {
-    "width": 640,
-    "height": 360,
-    "fps": 30,
-    "durationSec": 3
-   },
-   "checks": [
-    "renderOk",
-    "canon"
-   ],
-   "canon": {
-    "colors": [
-     "#101820",
-     "#f2aa4c",
-     "#ffffff"
-    ],
-    "durationsSec": [
-     0.5
-    ],
-    "easing": [
-     0.4,
-     0,
-     0.2,
-     1
-    ],
-    "logo": true
-   }
-  },
-  "expect": {
-   "renderOk": true,
-   "canon": false
-  }
- },
- "external-request": {
+ "flash-full": {
   "case": {
    "render": true,
    "audio": null,
@@ -636,12 +392,203 @@
    },
    "checks": [
     "renderOk",
-    "noExternalRequests"
+    "noFlash"
    ]
   },
   "expect": {
    "renderOk": true,
-   "noExternalRequests": false
+   "noFlash": false
+  }
+ },
+ "flash-slow": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 2
+   },
+   "checks": [
+    "renderOk",
+    "noFlash"
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "noFlash": true
+  }
+ },
+ "flash-small": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 2
+   },
+   "checks": [
+    "renderOk",
+    "noFlash"
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "noFlash": true
+  }
+ },
+ "good-css": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 3
+   },
+   "checks": [
+    "renderOk",
+    "spec",
+    "reproducible",
+    "noExternalRequests",
+    "noFlash",
+    "textSafe",
+    "textMatch",
+    "readable"
+   ],
+   "requiredTexts": [
+    "Launch",
+    "字幕のテスト"
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "spec": true,
+   "reproducible": true,
+   "noExternalRequests": true,
+   "noFlash": true,
+   "textSafe": true,
+   "textMatch": true,
+   "readable": true
+  }
+ },
+ "good-renderat": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 3
+   },
+   "checks": [
+    "renderOk",
+    "spec",
+    "reproducible",
+    "noExternalRequests",
+    "noFlash",
+    "textSafe",
+    "textMatch",
+    "readable",
+    "sync"
+   ],
+   "requiredTexts": [
+    "Launch",
+    "字幕のテスト"
+   ],
+   "accents": [
+    1.5
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "spec": true,
+   "reproducible": true,
+   "noExternalRequests": true,
+   "noFlash": true,
+   "textSafe": true,
+   "textMatch": true,
+   "readable": true,
+   "sync": true
+  }
+ },
+ "low-contrast": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 3
+   },
+   "checks": [
+    "renderOk",
+    "textMatch",
+    "readable"
+   ],
+   "requiredTexts": [
+    "Launch"
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "textMatch": true,
+   "readable": false
+  }
+ },
+ "mask-reveal": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 4
+   },
+   "checks": [
+    "renderOk",
+    "textSafe",
+    "readable"
+   ],
+   "requiredTexts": [
+    "Revealed"
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "textSafe": true,
+   "readable": true
+  }
+ },
+ "missing-text": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 2
+   },
+   "checks": [
+    "renderOk",
+    "textMatch"
+   ],
+   "requiredTexts": [
+    "Launch",
+    "Tokyo"
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "textMatch": false
   }
  },
  "random": {
@@ -664,7 +611,7 @@
    "reproducible": false
   }
  },
- "spec-mismatch": {
+ "red-flash": {
   "case": {
    "render": true,
    "audio": null,
@@ -675,11 +622,13 @@
     "durationSec": 2
    },
    "checks": [
-    "spec"
+    "renderOk",
+    "noFlash"
    ]
   },
   "expect": {
-   "spec": false
+   "renderOk": true,
+   "noFlash": false
   }
  },
  "renderat-throws": {
@@ -698,6 +647,153 @@
   },
   "expect": {
    "renderOk": false
+  }
+ },
+ "slide-in": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 2
+   },
+   "checks": [
+    "renderOk",
+    "textSafe"
+   ],
+   "requiredTexts": [
+    "Launch"
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "textSafe": true
+  }
+ },
+ "small-text": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 3
+   },
+   "checks": [
+    "renderOk",
+    "textMatch",
+    "readable"
+   ],
+   "requiredTexts": [
+    "Launch"
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "textMatch": true,
+   "readable": false
+  }
+ },
+ "spec-mismatch": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 2
+   },
+   "checks": [
+    "spec"
+   ]
+  },
+  "expect": {
+   "spec": false
+  }
+ },
+ "sync-eased-cues": {
+  "case": {
+   "render": true,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 3
+   },
+   "audioCues": {
+    "beatEverySec": 0.5,
+    "accents": [
+     1,
+     2
+    ]
+   },
+   "checks": [
+    "renderOk",
+    "spec",
+    "sync"
+   ],
+   "accents": [
+    1,
+    2
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "spec": true,
+   "sync": true
+  }
+ },
+ "sync-good": {
+  "case": {
+   "render": true,
+   "audio": "audio/beat.wav",
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 3
+   },
+   "checks": [
+    "renderOk",
+    "spec",
+    "sync"
+   ],
+   "accents": [
+    1,
+    2
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "spec": true,
+   "sync": true
+  }
+ },
+ "sync-late3": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 3
+   },
+   "checks": [
+    "renderOk",
+    "sync"
+   ],
+   "accents": [
+    1
+   ]
+  },
+  "expect": {
+   "renderOk": true,
+   "sync": false
   }
  }
 }

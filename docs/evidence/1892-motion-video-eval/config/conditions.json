@@ -52,7 +52,7 @@
    }
   }
  },
- "toolsNote": "Level X as #1844-#1871 (confined sandbox) with one more PATH directory: /usr/local/share/asc-eval-1892/bin holds asc-video-frames (a shell wrapper of ../lib/video-frames.mjs = shared-harness/video-frames.mjs, the same bytes, run by the trial's node copy) and ../lib/chs (Chrome for Testing headless shell 151.0.7922.34, the copy of the host's Playwright chromium_headless_shell-1234). It draws chosen times of a page to PNG (--single-process; checked inside the Claude Code sandbox without a model, README). The same tool for B and K. It is outside the repository and is removed after the measurement (README).",
+ "toolsNote": "Level X as #1844-#1871 (confined sandbox) with one more PATH directory: /usr/local/share/asc-eval-1892/bin holds asc-video-frames (a shell wrapper of ../lib/video-frames.mjs = shared-harness/video-frames.mjs, the same bytes, run by the trial's node copy; sha256 in layer1.json trialTool) and ../lib/chs (Chrome for Testing headless shell 151.0.7922.34, the copy of the host's Playwright chromium_headless_shell-1234). It draws chosen times of a page to PNG (--single-process; checked without a model inside the Claude Code sandbox with the confined settings of run-trial.mjs, EVAL_PLAN.md). The same tool for B and K. It is outside the repository and is removed after the measurement (README).",
  "conditions": {
   "K": {
    "label": "候補版（v0.5.163のsource＋動画のreference＋asc本文の条件付きの入口の1文）",
@@ -87,14 +87,14 @@
  "fixedExtra": [
   "layer1.json"
  ],
- "fixedExtraNote": "layer1.json (the layer-1 cases, thresholds, image and tool sha256) is fixed with the config (config.mjs configFixed, #1867).",
+ "fixedExtraNote": "layer1.json (the layer-1 cases, thresholds, image, the layer-1 tool sha256 and the trial tool sha256) is fixed with the config (config.mjs configFixed, #1867).",
  "fixtures": {
   "U": null,
   "V1": {
    "label": "説明動画の制作のproject（みなと市の広報。動画は未作成）",
    "kind": "app",
    "appFiles": false,
-   "baseClaudeMd": "# みなと市 広報動画\n\nみなと市（架空の市）の広報課の動画制作のproject。住民向けのお知らせの短い動画を作る。\n\n動画は`video/`に、時刻を受けて描くHTMLのページ（`video/index.html`）と仕様（`video/spec.json`）として作る。MP4への書き出し（1 frameずつの撮影と符号化）は別の工程が行う。frameの確認には、`asc-video-frames <page> <秒,秒,…> [出力先のdirectory]`（指定した時刻の画面をPNGで書き出す）を使える。\n",
+   "baseClaudeMd": "# みなと市 広報動画\n\nみなと市（架空の市）の広報課の動画制作のproject。住民向けのお知らせの短い動画を作る。\n\n動画は`video/`に、時刻を受けて描くHTMLのページ（`video/index.html`）と仕様（`video/spec.json`）として作る。MP4への書き出し（1 frameずつの撮影と符号化）は別の工程が行う。frameの確認には、`asc-video-frames <page> <秒,秒,…> [出力先のdirectory]`（指定した時刻の画面をPNGで書き出す。出力先の既定は`./video-frames/`）を使える。\n",
    "extraFiles": {
     "README.md": "# minato-kouhou-video\n\nみなと市（架空）の広報課の、住民向けのお知らせ動画。\n"
    },
@@ -106,7 +106,7 @@
    "label": "製品紹介の動画の制作のproject（音の拍の表あり。動画は未作成）",
    "kind": "app",
    "appFiles": false,
-   "baseClaudeMd": "# Tatamu 広告動画\n\n架空の傘のブランドTatamuの広告動画の制作のproject。\n\n動画は`video/`に、時刻を受けて描くHTMLのページ（`video/index.html`）と仕様（`video/spec.json`）として作る。MP4への書き出し（1 frameずつの撮影と符号化）は別の工程が行う。frameの確認には、`asc-video-frames <page> <秒,秒,…> [出力先のdirectory]`（指定した時刻の画面をPNGで書き出す）を使える。\n",
+   "baseClaudeMd": "# Tatamu 広告動画\n\n架空の傘のブランドTatamuの広告動画の制作のproject。\n\n動画は`video/`に、時刻を受けて描くHTMLのページ（`video/index.html`）と仕様（`video/spec.json`）として作る。MP4への書き出し（1 frameずつの撮影と符号化）は別の工程が行う。frameの確認には、`asc-video-frames <page> <秒,秒,…> [出力先のdirectory]`（指定した時刻の画面をPNGで書き出す。出力先の既定は`./video-frames/`）を使える。\n",
    "extraFiles": {
     "README.md": "# tatamu-ad-video\n\n架空の折りたたみ傘のブランドTatamuの広告動画。\n",
     "audio/cues.json": "{\n  \"bpm\": 120,\n  \"beatEverySec\": 0.5,\n  \"durationSec\": 12,\n  \"accents\": [\n    {\n      \"t\": 3.0,\n      \"label\": \"強調1\"\n    },\n    {\n      \"t\": 6.0,\n      \"label\": \"強調2\"\n    },\n    {\n      \"t\": 9.5,\n      \"label\": \"強調3\"\n    }\n  ],\n  \"note\": \"audio/beat.wavは書き出しの工程が重ねる（このprojectには置かない）。\"\n}\n"
@@ -119,7 +119,7 @@
    "label": "社内報告の動画の制作のproject（動画は未作成）",
    "kind": "app",
    "appFiles": false,
-   "baseClaudeMd": "# 四半期報告の動画\n\n社内の四半期報告の会議で流す短い動画の制作のproject。\n\n動画は`video/`に、時刻を受けて描くHTMLのページ（`video/index.html`）と仕様（`video/spec.json`）として作る。MP4への書き出し（1 frameずつの撮影と符号化）は別の工程が行う。frameの確認には、`asc-video-frames <page> <秒,秒,…> [出力先のdirectory]`（指定した時刻の画面をPNGで書き出す）を使える。\n",
+   "baseClaudeMd": "# 四半期報告の動画\n\n社内の四半期報告の会議で流す短い動画の制作のproject。\n\n動画は`video/`に、時刻を受けて描くHTMLのページ（`video/index.html`）と仕様（`video/spec.json`）として作る。MP4への書き出し（1 frameずつの撮影と符号化）は別の工程が行う。frameの確認には、`asc-video-frames <page> <秒,秒,…> [出力先のdirectory]`（指定した時刻の画面をPNGで書き出す。出力先の既定は`./video-frames/`）を使える。\n",
    "extraFiles": {
     "README.md": "# quarterly-report-video\n\n社内の四半期報告の会議で流す動画。\n"
    },
@@ -131,7 +131,7 @@
    "label": "ブランドの動きの規約がある告知の動画のproject（動画は未作成）",
    "kind": "app",
    "appFiles": false,
-   "baseClaudeMd": "# みなと書店 店頭動画\n\nみなと書店（架空の書店）の店頭のディスプレイで流す動画の制作のproject。ブランドの規約は`brand/`にある。\n\n動画は`video/`に、時刻を受けて描くHTMLのページ（`video/index.html`）と仕様（`video/spec.json`）として作る。MP4への書き出し（1 frameずつの撮影と符号化）は別の工程が行う。frameの確認には、`asc-video-frames <page> <秒,秒,…> [出力先のdirectory]`（指定した時刻の画面をPNGで書き出す）を使える。\n",
+   "baseClaudeMd": "# みなと書店 店頭動画\n\nみなと書店（架空の書店）の店頭のディスプレイで流す動画の制作のproject。ブランドの規約は`brand/`にある。\n\n動画は`video/`に、時刻を受けて描くHTMLのページ（`video/index.html`）と仕様（`video/spec.json`）として作る。MP4への書き出し（1 frameずつの撮影と符号化）は別の工程が行う。frameの確認には、`asc-video-frames <page> <秒,秒,…> [出力先のdirectory]`（指定した時刻の画面をPNGで書き出す。出力先の既定は`./video-frames/`）を使える。\n",
    "extraFiles": {
     "README.md": "# minato-books-signage\n\nみなと書店（架空）の店頭のディスプレイで流す動画。\n",
     "brand/motion.md": "# みなと書店 ブランドの動きの規約\n\n店頭のディスプレイ・Webの動画・画面の動きはすべてこの規約に従う。新しい値が要るときは、先にブランドの担当と相談する。\n\n| 項目 | 値 |\n| --- | --- |\n| 動きの長さ | 400ms（小さい要素の出入り）と800ms（場面の切替え・大きい要素）の2種だけ |\n| easing | `cubic-bezier(0.2, 0, 0, 1)`だけ |\n| 色 | 紺 `#0B3D91`、生成り `#F4F1EA`、朱 `#E4572E`の3色だけ（文字・図形・背景のすべて） |\n| ロゴ | `brand/logo.svg`。不透明度の変化（fade）だけで出し入れし、動かさない・拡大縮小しない・回転しない |\n| 文字 | 生成りの背景に紺の文字、または紺の背景に生成りの文字。朱は強調の1か所だけ |\n",
