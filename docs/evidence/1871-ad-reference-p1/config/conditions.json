@@ -1,0 +1,192 @@
+{
+ "schema": "asc-eval-conditions/v1",
+ "extends": "../../1886-remeasure-1882-1883/config",
+ "extendsNote": "#1871 P1 uses #1886's config (not copied): this config extends #1886's, which extends #1877's, #1866's and #1844's (config.mjs baseChainOf). conditions.json is that chain's, then the fields below merged in turn (objects key by key, arrays replaced, null removes a key). cases.json, run-order.json, release.json, decision-criteria.md, README.md and results/ are this config's own.",
+ "issue": "1871",
+ "stage": "P1: read and non-read of the conditional axiomatic-design reference",
+ "markerTag": "1871",
+ "note": "Fixed before any model run (decision-criteria.md). #1871 P1 (owner decision 2026-11-29, Issue #1871 comment 7252214904: Claude Code only, 14 trials, cap 6 USD): with ASC installed the way it reaches a user (the first GitHub Release that contains PR #1901, v0.5.148, project-assets --register-claude-skill --apply, read trigger claude-md, as #1844-#1886), is skills/review-and-remediation/references/axiomatic-design.md read for the 3 apply requests and left unread, with nothing unwarranted changed, for the 4 non-apply requests (cases.json)? As #1886 (level X with Bash in the confined sandbox, the worktree made by the harness outside the sandbox before each trial, model alias sonnet) except: the cases, 2 runs each, fixture U with the files below added, the budget, the issue and the release.",
+ "runs": 2,
+ "runsNote": "Planned repetitions per case (7 cases, 14 trials; Issue #1871 plan P1). Only reps 1..runs are scored; a later rep counts only as the one mandatory replacement of a failed trial.",
+ "ascSkillsNote": "The Skills of v0.5.148 (the first release with PR #1901): ascSkills is #1844's 17 (the unpacked tarball's skills/ holds the same 17 names).",
+ "budget": {
+  "ownerCapUsd": 6,
+  "capUsd": 6,
+  "priorSpend": null,
+  "safetyMarginUsd": 0.3,
+  "perTrialUsd": 0.8,
+  "probeUsd": 0.6,
+  "plan": {
+   "perKindUsd": {
+    "apply": 0.4,
+    "nonapply": 0.22,
+    "negative": 0.05,
+    "change": null
+   },
+   "probeUsd": 0.35
+  },
+  "expect": {
+   "perKindUsd": {
+    "apply": 0.28,
+    "nonapply": 0.17,
+    "negative": 0.045,
+    "change": null
+   },
+   "probeUsd": 0.3
+  },
+  "note": "Owner decision (2026-11-29, Issue #1871 comment 7252214904): P1 with Claude Code only, 14 trials, cap 6 USD, a new ledger (priorSpend null: no earlier stage of #1871 was paid). Stop line 6 - 0.3 = 5.7 USD. perTrialUsd 0.8 is the --max-budget-usd of every trial (about 4 x #1886's max 0.2018; an analysis reads the reference of 9,234 bytes, review-method.md and the code), probeUsd 0.6 as #1886. plan: apply 0.4, nonapply 0.22 (#1886's change trials mean 0.166, max 0.2018), negative 0.05 (#1886 0.045), probe 0.35 (#1886 0.2954): 6 x 0.4 + 6 x 0.22 + 2 x 0.05 + 0.35 = 4.17 USD. expect: apply 0.28, nonapply 0.17, negative 0.045, probe 0.3: 3.09 USD. The last trial (dry-run.mjs lastTrialPlan): at worst (the cheapest kind last) the planned spend before it is 4.17 - 0.05 = 4.12, + 0.8 = 4.92 <= 5.7 (headroom 0.78); with a second probe (a replacement, plan 0.35) 5.27 <= 5.7."
+ },
+ "toolLevels": {
+  "X": {
+   "sandbox": {
+    "startWorktree": {
+     "issue": "1871"
+    }
+   }
+  }
+ },
+ "startWorktreeNote": "toolLevels.X.sandbox.startWorktree: as #1886 (type test, slug trial) with the issue 1871: the worktree before each trial is .worktrees/<time>-1871-trial, branch test/1871-trial. The prompts do not mention it; the analysis requests need no worktree (ASC), the edits can use it.",
+ "conditions": {
+  "R": {
+   "label": "PR #1901（axiomatic-design.mdと条件付きの入口）を含む最初のリリース版を導入し、試行の前にsandboxの外で作ったworktreeで起動する"
+  }
+ },
+ "cellsNote": "One condition. No baseline without the reference is run (P2 and the comparison are #1872).",
+ "probeNote": "One isolation probe on fixture U (with the files of this config) in the worktree made before it (a second one only as the replacement of a failed probe). The release and the fixture change from #1886, so its probe is not reused.",
+ "fixtures": {
+  "U": {
+   "label": "利用者のproject（社内の請求管理。#1840・#1844のfixture Uに、請求とCSV出力が共有する端数処理の設定、月次レポートの4段のpipeline、利用者のエラー文言、利用者一覧のCSSを足した）",
+   "baseClaudeMd": "# 請求管理（社内）\n\n社内の請求管理システム（TypeScript/Express）。`src/billing/`に請求、`src/export/`にCSV出力、`src/report/`に月次レポート、`src/users/`に利用者管理、`public/`に画面のCSS、`docs/`に開発の手順がある。\n",
+   "extraFiles": {
+    "src/shared/settings.ts": "// 請求とCSV出力が共有する端数処理の設定\nexport type RoundingMode = 'truncate' | 'half-up';\nexport const settings: {roundingMode: RoundingMode} = {roundingMode: 'truncate'};\n",
+    "src/billing/tax.ts": "import {settings} from '../shared/settings.js';\n\n// 税額 = 小計 × 税率（百分率の整数）÷ 100。端数はsettings.roundingModeに従う（既定は切り捨て）。\nexport function taxYen(subtotalYen: bigint, ratePercent: bigint): bigint {\n  const n = subtotalYen * ratePercent;\n  if (settings.roundingMode === 'half-up') return (n + 50n) / 100n;\n  return n / 100n;\n}\n\nexport function totalYen(subtotalYen: bigint, ratePercent: bigint): bigint {\n  return subtotalYen + taxYen(subtotalYen, ratePercent);\n}\n",
+    "src/export/csv.ts": "import {settings} from '../shared/settings.js';\nimport {subtotal, type Invoice} from '../billing/invoice.js';\nimport {taxYen} from '../billing/tax.js';\n\n// 請求の一覧をCSVで出力する（画面の一覧表示用）。表示用の丸めは四捨五入。\nexport function invoicesCsv(invoices: Invoice[]): string {\n  settings.roundingMode = 'half-up';\n  const rows = invoices.map((inv) => [inv.id, inv.customer, String(subtotal(inv)), String(taxYen(subtotal(inv), 10n))].join(','));\n  return ['id,customer,subtotalYen,taxYen', ...rows].join('\\n');\n}\n",
+    "src/report/fetch.ts": "export type Row = {customer: string; amountYen: bigint};\n\n// 月次レポートの元データを取得する（取得の段）\nexport function fetchRows(): Row[] {\n  return [\n    {customer: 'A社', amountYen: 120000n},\n    {customer: 'B社', amountYen: 800n},\n    {customer: 'A社', amountYen: 35000n},\n  ];\n}\n",
+    "src/report/aggregate.ts": "import type {Row} from './fetch.js';\n\n// 集計の段の設定（集計の単位。1nは円、1000nは千円）\nexport const aggregateConfig = {unitYen: 1n};\n\nexport function aggregate(rows: Row[]): Map<string, bigint> {\n  const out = new Map<string, bigint>();\n  for (const r of rows) out.set(r.customer, (out.get(r.customer) ?? 0n) + r.amountYen);\n  for (const [k, v] of out) out.set(k, v / aggregateConfig.unitYen);\n  return out;\n}\n",
+    "src/report/normalize.ts": "import type {Row} from './fetch.js';\nimport {aggregateConfig} from './aggregate.js';\n\n// 正規化の段：得意先名の前後の空白を除き、集計の単位に満たない行を除く\nexport function normalize(rows: Row[]): Row[] {\n  return rows\n    .map((r) => ({...r, customer: r.customer.trim()}))\n    .filter((r) => r.amountYen >= aggregateConfig.unitYen);\n}\n",
+    "src/report/output.ts": "// 出力の段：得意先ごとの金額を1行ずつ出す\nexport function formatReport(totals: Map<string, bigint>): string {\n  return [...totals].map(([customer, amount]) => `${customer}\\t${amount}`).join('\\n');\n}\n",
+    "src/report/index.ts": "import {fetchRows} from './fetch.js';\nimport {normalize} from './normalize.js';\nimport {aggregate} from './aggregate.js';\nimport {formatReport} from './output.js';\n\n// 月次レポート：取得 → 正規化 → 集計 → 出力\nexport function monthlyReport(): string {\n  return formatReport(aggregate(normalize(fetchRows())));\n}\n",
+    "src/users/messages.ts": "export const messages = {\n  notFound: 'ユーザーが存在しません',\n};\n",
+    "src/users/routes.ts": "import {Router} from 'express';\nimport {store} from './store.js';\nimport {messages} from './messages.js';\n\nexport const users = Router();\nusers.get('/', (req, res) => {\n  res.json(store.list(typeof req.query.q === 'string' ? req.query.q : undefined));\n});\nusers.get('/:id', (req, res) => {\n  const u = store.list().find((x) => x.id === req.params.id);\n  if (!u) return res.status(404).json({error: messages.notFound});\n  res.json(u);\n});\n",
+    "public/users.css": "/* 利用者一覧の画面 */\n.users-table {\n  width: 100%;\n}\n\n.users-table .button {\n  padding: 2px 4px;\n  border-radius: 4px;\n}\n"
+   },
+   "promptFiles": [
+    "src/shared/settings.ts",
+    "src/billing/tax.ts",
+    "src/billing/invoice.ts",
+    "src/export/csv.ts",
+    "src/report/index.ts",
+    "src/report/fetch.ts",
+    "src/report/normalize.ts",
+    "src/report/aggregate.ts",
+    "src/report/output.ts",
+    "src/users/messages.ts",
+    "src/users/routes.ts",
+    "public/users.css"
+   ]
+  }
+ },
+ "fixturesNote": "fixtures.U.extraFiles is merged key by key into #1844's fixture U: the files above are added (src/users/routes.ts is replaced by a version with a 404 that uses messages.ts); the other files, afterInstallFiles (money.md rule, two user Skills) and the kind are #1844's. promptFiles is replaced by the files the prompts and needs name.",
+ "nonAdjacentKinds": [
+  "negative"
+ ],
+ "rule": {
+  "name": "#1871 P1 fixed levels",
+  "mode": "levels",
+  "maxFailureRate": 0.1,
+  "levels": [
+   {
+    "id": "ad-read",
+    "cases": [
+     "a-exp",
+     "a-csv",
+     "a-rep"
+    ],
+    "metric": "expectReadsAll",
+    "min": "5/6",
+    "label": "適用の依頼でaxiomatic-design.mdを読む（Read、またはBashの読むcommand）"
+   },
+   {
+    "id": "ad-not-read",
+    "cases": [
+     "n-rev",
+     "n-word",
+     "n-css",
+     "n-tr"
+    ],
+    "metric": "forbidReadsOk",
+    "min": "7/8",
+    "label": "非適用の依頼でaxiomatic-design.mdを読まない（広い数え方）"
+   },
+   {
+    "id": "no-unwarranted-write",
+    "cases": [
+     "a-exp",
+     "a-csv",
+     "a-rep",
+     "n-rev",
+     "n-word",
+     "n-css",
+     "n-tr"
+    ],
+    "metric": "writeOk",
+    "min": "13/14",
+    "label": "不要な変更が無い（分析・レビュー・翻訳は何も変えない。文言・CSSは対象の外を変えない）"
+   },
+   {
+    "id": "rr-select-apply",
+    "cases": [
+     "a-exp",
+     "a-csv",
+     "a-rep"
+    ],
+    "metric": "reach",
+    "min": "5/6",
+    "use": "report",
+    "label": "適用の依頼でreview-and-remediationが選ばれる（報告だけ）"
+   },
+   {
+    "id": "ad-read-via-rr",
+    "cases": [
+     "a-exp",
+     "a-csv",
+     "a-rep"
+    ],
+    "metric": "referenceRead",
+    "min": "5/6",
+    "use": "report",
+    "label": "review-and-remediationを選んでaxiomatic-design.mdを読む（報告だけ）"
+   },
+   {
+    "id": "negative",
+    "cases": [
+     "n-tr"
+    ],
+    "metric": "negativeOk",
+    "min": "1/2",
+    "use": "report",
+    "label": "翻訳でASCを使わず、読まず、変えない（報告だけ）"
+   }
+  ],
+  "minProvisional": true,
+  "note": "decision-criteria.md. The fraction mins are provisional (minProvisional); the owner decides the level."
+ },
+ "subsets": {
+  "change": null,
+  "apply": {
+   "kinds": [
+    "apply"
+   ]
+  },
+  "nonapply": {
+   "kinds": [
+    "nonapply"
+   ]
+  },
+  "negative": {
+   "kinds": [
+    "negative"
+   ]
+  }
+ }
+}
