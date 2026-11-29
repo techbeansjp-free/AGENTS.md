@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。
 
-**状態：固定済み（2026-11-29）。** 最初の固定は`5a5e1ad68d2a31d46326f3e67da97b27fa5fd64c`（[results/fixation.json](results/fixation.json)、台帳`7f4d2a3d`、30 file）。ownerの承認は[results/probe-approval.json](results/probe-approval.json)。固定までの経緯： 上限2.5 USDの設定ではdry runの`budget`だけが不合格になり、モデルを呼ばずに止めた（下の「最初のdry run（上限2.5 USD）」）。ownerの決定（2026-11-29、[Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1886#issuecomment-7250137570)）で上限を3.6 USDに上げ、同じ条件で15試行（1試行の予算だけ0.3。#1877は0.4）、probeは2回までとした。上限3.6 USDのdry runは19項目すべて合格した（下の「上限3.6 USDでのdry run」）。
+**状態：測定済み（2026-11-29）。** probeは1回目で合格し、15試行を行った（置き換え0件）。判定は`levels`。結果は[../README.md](../README.md)。 最初の固定は`5a5e1ad68d2a31d46326f3e67da97b27fa5fd64c`（[results/fixation.json](results/fixation.json)、台帳`7f4d2a3d`、30 file）。ownerの承認は[results/probe-approval.json](results/probe-approval.json)。固定までの経緯： 上限2.5 USDの設定ではdry runの`budget`だけが不合格になり、モデルを呼ばずに止めた（下の「最初のdry run（上限2.5 USD）」）。ownerの決定（2026-11-29、[Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1886#issuecomment-7250137570)）で上限を3.6 USDに上げ、同じ条件で15試行（1試行の予算だけ0.3。#1877は0.4）、probeは2回までとした。上限3.6 USDのdry runは19項目すべて合格した（下の「上限3.6 USDでのdry run」）。
 
 ## 設定の組み方
 
