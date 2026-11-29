@@ -150,7 +150,8 @@ function measurePage() {
         const flat = []; for (let k = 0; k < lines.length; k++) lines[k].chars.forEach((s, j) => flat.push({s, k, j}));
         const at = flat.findIndex((f) => f.k === li && f.j === 0);
         const TOK = /[A-Za-z0-9._\-\/:@]/; const DIGIT = /[0-9]/;
-        const tok = (x) => TOK.test(flat[x].s.ch) || (flat[x].s.ch === ',' && x > 0 && x + 1 < flat.length && DIGIT.test(flat[x - 1].s.ch) && DIGIT.test(flat[x + 1].s.ch));
+        // a comma joins only when it sits between digits with no space on either side (12,345 yes; 1,234, 567 ends at 234)
+        const tok = (x) => TOK.test(flat[x].s.ch) || (flat[x].s.ch === ',' && x > 0 && x + 1 < flat.length && DIGIT.test(flat[x - 1].s.ch) && DIGIT.test(flat[x + 1].s.ch) && !flat[x].s.spaceBefore && !flat[x + 1].s.spaceBefore);
         const joined = (x) => x > 0 && !flat[x].s.spaceBefore && !(flat[x].j === 0 ? lines[flat[x].k].forcedBefore || lines[flat[x].k].atomicBefore : flat[x].s.atomicBefore);
         let a0 = at - 1; while (a0 > 0 && tok(a0 - 1) && joined(a0)) a0--;
         let a1 = at; while (a1 + 1 < flat.length && tok(a1 + 1) && joined(a1 + 1)) a1++;
@@ -226,21 +227,38 @@ function measurePage() {
 // Adds to each marked text element an absolutely positioned probe holding only its kana/kanji, so that the fonts that drew
 // Japanese glyphs are read apart from symbols and Latin (plan.md 5 F). The probe's font properties are pinned (inline
 // !important) to the element's computed values, so that page rules that match the probe but not the element's own text
-// (e.g. `p > *`, `*`) cannot change the font the probe is drawn with.
+// (e.g. `p > *`, `*`) cannot change the font the probe is drawn with; display/visibility are pinned so that such rules
+// cannot hide it. Rules that still reach the probe (e.g. `p > *::before{content:…}`) are caught on the host by comparing
+// the glyphs CDP reports for the probe with the number of characters put in it (returned here).
 function addProbes() {
   const KANA_KANJI = /[ぁ-ゖゝゞァ-ヺヽヾㇰ-ㇿ㐀-䶿一-鿿豈-﫿々]/u;
+  const FIXED = [['display', 'inline'], ['visibility', 'visible'], ['content-visibility', 'visible']];
   const PIN = ['font-family', 'font-weight', 'font-style', 'font-stretch', 'font-size', 'font-variant-east-asian', 'font-feature-settings', 'font-variation-settings', 'font-kerning', 'font-optical-sizing', 'font-synthesis'];
+  // read every element's text and computed values first, then add the probes, so that an added probe cannot change the
+  // values read for a later element (e.g. through :last-child or :has())
+  const plan = [];
   for (const pe of document.querySelectorAll('[data-asc1903-f]')) {
     const ja = [...new Set([...pe.childNodes].filter((x) => x.nodeType === 3).flatMap((x) => [...x.textContent]).filter((ch) => KANA_KANJI.test(ch)))];
     if (!ja.length) continue;
     const s = getComputedStyle(pe);
-    const probe = document.createElement('asc-probe');
-    probe.setAttribute('data-asc1903-p', pe.getAttribute('data-asc1903-f'));
-    probe.style.cssText = 'position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none';
-    for (const k of PIN) { const v = s.getPropertyValue(k); if (v) probe.style.setProperty(k, v, 'important'); }
+    plan.push({pe, ja, pinned: PIN.map((k) => [k, s.getPropertyValue(k)]).filter(([, v]) => v)});
+  }
+  const chars = {};
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  for (const {pe, ja, pinned} of plan) {
+    const id = pe.getAttribute('data-asc1903-f');
+    // inside SVG text an HTML element is not rendered: the probe is then an SVG <tspan>
+    const svg = pe.namespaceURI === SVG_NS;
+    const probe = svg ? document.createElementNS(SVG_NS, 'tspan') : document.createElement('asc-probe');
+    probe.setAttribute('data-asc1903-p', id);
+    if (!svg) probe.style.cssText = 'position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none';
+    for (const [k, v] of [...(svg ? FIXED.filter(([k]) => k !== 'display') : FIXED), ...pinned]) probe.style.setProperty(k, v, 'important');
     probe.textContent = ja.join('');
     pe.appendChild(probe);
+    chars[id] = ja.length;
   }
+  void document.body.getBoundingClientRect(); // lay out the probes before CDP reads their fonts
+  return chars;
 }
 
 const browser = await chromium.launch({chromiumSandbox: false});
@@ -261,7 +279,6 @@ for (const t of targets) {
       const cdp = await opened.ctx.newCDPSession(opened.page);
       await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
       let {root} = await cdp.send('DOM.getDocument', {depth: -1});
-      const {nodeIds} = await cdp.send('DOM.querySelectorAll', {nodeId: root.nodeId, selector: '[data-asc1903-f]'});
       const fontsOf = async (selector, attr) => {
         const {nodeIds: ids} = await cdp.send('DOM.querySelectorAll', {nodeId: root.nodeId, selector});
         const res = {};
@@ -273,10 +290,9 @@ for (const t of targets) {
         }
         return res;
       };
-      void nodeIds;
       // fonts of the elements' own text first (W2), then the probes (F), so that probe glyphs never enter rec.fonts
       rec.fonts = await fontsOf('[data-asc1903-f]', 'data-asc1903-f');
-      await opened.page.evaluate(addProbes);
+      rec.probeChars = await opened.page.evaluate(addProbes);
       ({root} = await cdp.send('DOM.getDocument', {depth: -1})); // the probes are new nodes; refresh the document
       rec.fontsJa = await fontsOf('[data-asc1903-p]', 'data-asc1903-p');
       for (const c of rec.containers) {

@@ -64,9 +64,12 @@ export function measureWidth(pg) {
     // used: all glyphs of the Japanese containers' elements (W2); jaUsed: glyphs of their kana/kanji only (the probe; F)
     // an element that itself does not match :lang(ja) (e.g. an inline <span lang="zh-CN"> quote in a Japanese paragraph)
     // is left out, like a paragraph marked as Chinese (plan.md 6 F). Records without peLangJa predate this check.
-    const used = {}; const jaUsed = {}; const nonJa = {}; let otherLangElements = 0;
+    // a probe whose glyphs (as CDP reports them) differ from the characters put in it was changed by page rules (hidden, or
+    // given ::before/::after content), so its fonts are not those of the element's kana/kanji: a failed measurement
+    const used = {}; const jaUsed = {}; const nonJa = {}; let otherLangElements = 0; const badProbes = [];
     for (const c of ja) for (const id of c.peIds) {
       if (pg.peLangJa && pg.peLangJa[id] === false) { otherLangElements++; continue; }
+      if (pg.probeChars && pg.probeChars[id] !== undefined && (pg.fontsJa?.[id] ?? []).reduce((s, f) => s + f.glyphs, 0) !== pg.probeChars[id]) badProbes.push(id);
       for (const f of pg.fonts[id] ?? []) used[f.family] = (used[f.family] ?? 0) + f.glyphs;
       for (const f of pg.fontsJa?.[id] ?? []) {
         jaUsed[f.family] = (jaUsed[f.family] ?? 0) + f.glyphs;
@@ -83,6 +86,7 @@ export function measureWidth(pg) {
     if (fontReq.length) fails.push(`ページ外の書体の要求 ${fontReq.length}件`);
     if (faceErr.length) fails.push(`@font-faceの失敗 ${faceErr.length}件`);
     r.F = !ja.length ? noChance('lang=jaの日本語のまとまりが無い')
+      : badProbes.length ? miss(`probeのglyph数が入れた字の数と合わない（${badProbes.length}要素。ページのCSSがprobeを変えた）`)
       : !fails.length && otherCjk.length ? miss(`仮名・漢字を、表に無い書体が描いた（${otherCjk.join('、')}）`)
       : {status: fails.length ? 'fail' : 'pass', jaGlyphFonts: jaUsed, reason: fails.join('；') || null, used, specifiedFirst: specified, externalRequests: pg.external.length, fontRequests: fontReq, externalUrls: pg.external.slice(0, 20), fontFaces: pg.fontFaces, rootLangJa: pg.rootLangJa, nonLangJaContainers: pg.containers.length - ja.length, nonLangJaElements: otherLangElements, unclassifiedCjkFonts: otherCjk};
   }
@@ -234,7 +238,7 @@ export function checkFixture(raw, expected) {
         if (ec.pitchEm !== undefined) {
           // an unmeasured pitch (null/NaN) must fail the check, not slip through the tolerance comparison
           const got = c.pitchPx / c.fs;
-          if (!Number.isFinite(got) || Math.abs(got - ec.pitchEm) > 0.02) bad.push(`${label} pitchEm: ${Number.isFinite(got) ? round(got, 3) : c.pitchPx} (expected ${ec.pitchEm})`);
+          if (typeof c.pitchPx !== 'number' || !Number.isFinite(got) || Math.abs(got - ec.pitchEm) > 0.02) bad.push(`${label} pitchEm: ${Number.isFinite(got) ? round(got, 3) : c.pitchPx} (expected ${ec.pitchEm})`);
         }
         const count = (type) => c.violations.filter((v) => v.type === type).length;
         const splits = c.violations.filter((v) => v.type === 'western' || v.type === 'numeral');

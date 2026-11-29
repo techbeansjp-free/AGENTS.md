@@ -94,7 +94,7 @@
   "WenQuanYi Zen Hei Sharp,文泉驛點陣正黑,文泉驿点阵正黑",
   "WenQuanYi Zen Hei,文泉驛正黑,文泉驿正黑"
  ],
- "rawSha256": "28f64301998f789bf193998f815358c7899eeaf1b46cb7ee975bd088c9d9a021",
+ "rawSha256": "d3e3b8a0e735cea5f84b51ac1bae2ec3fa8088e7be5ec23f1928081af687e209",
  "items": {
   "F": {
    "measured": 36,
@@ -1638,7 +1638,7 @@
     "F": {
      "status": "pass",
      "jaGlyphFonts": {
-      "Noto Sans CJK JP": 396,
+      "Noto Sans CJK JP": 411,
       "Noto Serif CJK JP": 67,
       "Noto Serif CJK JP Medium": 8
      },
@@ -1827,7 +1827,7 @@
     "F": {
      "status": "pass",
      "jaGlyphFonts": {
-      "Noto Sans CJK JP": 396,
+      "Noto Sans CJK JP": 411,
       "Noto Serif CJK JP": 67,
       "Noto Serif CJK JP Medium": 8
      },
@@ -2692,7 +2692,7 @@
     "F": {
      "status": "pass",
      "jaGlyphFonts": {
-      "Noto Sans CJK JP": 418,
+      "Noto Sans CJK JP": 429,
       "Noto Serif CJK JP Black": 14,
       "Noto Serif CJK JP Medium": 8,
       "Noto Serif CJK JP": 82,
@@ -2926,7 +2926,7 @@
     "F": {
      "status": "pass",
      "jaGlyphFonts": {
-      "Noto Sans CJK JP": 418,
+      "Noto Sans CJK JP": 429,
       "Noto Serif CJK JP Black": 14,
       "Noto Serif CJK JP Medium": 8,
       "Noto Serif CJK JP": 82,
@@ -5635,7 +5635,7 @@
     "F": {
      "status": "pass",
      "jaGlyphFonts": {
-      "Noto Sans CJK JP": 340,
+      "Noto Sans CJK JP": 357,
       "Noto Serif CJK JP Black": 8,
       "Noto Serif CJK JP SemiBold": 8,
       "Noto Serif CJK JP": 93,
@@ -5853,7 +5853,7 @@
     "F": {
      "status": "pass",
      "jaGlyphFonts": {
-      "Noto Sans CJK JP": 340,
+      "Noto Sans CJK JP": 357,
       "Noto Serif CJK JP Black": 8,
       "Noto Serif CJK JP SemiBold": 8,
       "Noto Serif CJK JP": 93,

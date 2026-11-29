@@ -1,5 +1,5 @@
 {
- "note": "合成fixtureの期待値（#1903 plan.md 2）。run.mjs fixture --check が、測った値と比べる。items：画面×幅の各項目の状態（pass・fail・missing）。containers：まとまり（clsで選ぶ）の行の数・自動の改行・違反の種類ごとの件数。n：数えた文字の数（見えない文字・表示しない要素を数えないこと）。screen：画面の判定（両幅から。pass/oneWidthは片幅の合格）。連数字の分割（numeral）は、ブラウザーがその位置で改行する入力を確実に作れないため、陽性の期待値を置かない。splitsAtLeast：欧字・数字の分割（western＋numeral）の件数の下限。countedSplits：そのうち1行より長いtokenとして除かれないもの（K2の違反に数えるもの）の件数。下の3件（numeral・zhinline・probesel）は、測定の後のPRのレビュー（CodeRabbit）の指摘を再現するために足した（plan.md 1の例外。README「測り直し」）",
+ "note": "合成fixtureの期待値（#1903 plan.md 2）。run.mjs fixture --check が、測った値と比べる。items：画面×幅の各項目の状態（pass・fail・missing）。containers：まとまり（clsで選ぶ）の行の数・自動の改行・違反の種類ごとの件数。n：数えた文字の数（見えない文字・表示しない要素を数えないこと）。screen：画面の判定（両幅から。pass/oneWidthは片幅の合格）。連数字の分割（numeral）は、ブラウザーがその位置で改行する入力を確実に作れないため、陽性の期待値を置かない。splitsAtLeast：欧字・数字の分割（western＋numeral）の件数の下限。countedSplits：そのうち1行より長いtokenとして除かれないもの（K2の違反に数えるもの）の件数。下の6件（numeral・zhinline・probesel・negzero・probepseudo・svgtext）は、測定の後のPRのレビュー（CodeRabbit）の指摘を再現するために足した（plan.md 1の例外。README「測り直し」）",
  "fixture/good.html": {
   "wide": {
    "items": {
@@ -337,6 +337,42 @@
   "narrow": {
    "items": {
     "F": "pass"
+   }
+  }
+ },
+ "fixture/negzero.html": {
+  "wide": {
+   "items": {
+    "T": "fail"
+   }
+  },
+  "narrow": {
+   "items": {
+    "T": "fail"
+   }
+  }
+ },
+ "fixture/probepseudo.html": {
+  "wide": {
+   "items": {
+    "F": "missing"
+   }
+  },
+  "narrow": {
+   "items": {
+    "F": "missing"
+   }
+  }
+ },
+ "fixture/svgtext.html": {
+  "wide": {
+   "items": {
+    "F": "fail"
+   }
+  },
+  "narrow": {
+   "items": {
+    "F": "fail"
    }
   }
  }
