@@ -1,0 +1,455 @@
+{
+ "schema": "asc-1874-stage1-summary/v1",
+ "binary": {
+  "asset": "impeccable-linux-x64",
+  "release": "engine-v0.1.32",
+  "sha256": "739c719efdca8f93e0c7ce1499588c47d26bbde2f8bb63b093cd6a5ccf6a6913",
+  "expectedFrom": "skill/scripts/engine-checksums.txt @ 89dd7ea1627fa5a68fc528212293fa9e46ee8972",
+  "match": true,
+  "version": "0.1.32+engine"
+ },
+ "image": "asc-1807-tools:1 sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
+ "rawSummarySha256": "320cb176ea9a1c8f04cc395796cb2656e424944502394306c5169793b7497f7a",
+ "runs": {
+  "targets": 100,
+  "invocations": 400,
+  "exit": {
+   "2": 189,
+   "0": 211
+  },
+  "unparsed": 0,
+  "sarifExecutionSuccessful": {
+   "True": 100
+  },
+  "secondsMedian": {
+   "static": 0.18,
+   "browserPerWidth": 2.335
+  },
+  "secondsMax": {
+   "static": 0.37,
+   "browserPerWidth": 4.22
+  }
+ },
+ "findings": {
+  "all": 438,
+  "objective": 178,
+  "byKindObjective": {
+   "gen": 38,
+   "deg": 110,
+   "fix": 30
+  },
+  "generatedByRule": {
+   "undersized-ui-text": 12,
+   "cream-palette": 26,
+   "line-length": 15,
+   "nested-cards": 6,
+   "side-tab": 40,
+   "cramped-padding": 15,
+   "wide-tracking": 3,
+   "ai-color-palette": 2,
+   "straggler": 26,
+   "gray-on-color": 3,
+   "low-contrast": 3,
+   "tight-leading": 1,
+   "flat-type-hierarchy": 1,
+   "body-text-viewport-edge": 4,
+   "border-accent-on-rounded": 2,
+   "tiny-text": 3
+  }
+ },
+ "fixtures": {
+  "tiny-text-pos": {
+   "rule": "tiny-text",
+   "defect": true,
+   "hitBy": [
+    "browser@1280x800",
+    "browser@390x844",
+    "static"
+   ],
+   "result": "真の指摘",
+   "otherRules": []
+  },
+  "tiny-text-neg": {
+   "rule": "tiny-text",
+   "defect": false,
+   "hitBy": [],
+   "result": "正しく無し",
+   "otherRules": []
+  },
+  "tight-leading-pos": {
+   "rule": "tight-leading",
+   "defect": true,
+   "hitBy": [
+    "browser@1280x800",
+    "browser@390x844",
+    "static"
+   ],
+   "result": "真の指摘",
+   "otherRules": []
+  },
+  "tight-leading-neg": {
+   "rule": "tight-leading",
+   "defect": false,
+   "hitBy": [],
+   "result": "正しく無し",
+   "otherRules": []
+  },
+  "justified-pos": {
+   "rule": "justified-text",
+   "defect": true,
+   "hitBy": [
+    "browser@1280x800",
+    "browser@390x844",
+    "static"
+   ],
+   "result": "真の指摘",
+   "otherRules": []
+  },
+  "justified-neg-ja": {
+   "rule": "justified-text",
+   "defect": false,
+   "hitBy": [],
+   "result": "正しく無し",
+   "otherRules": []
+  },
+  "low-contrast-pos": {
+   "rule": "low-contrast",
+   "defect": true,
+   "hitBy": [
+    "browser@1280x800",
+    "browser@390x844",
+    "static"
+   ],
+   "result": "真の指摘",
+   "otherRules": []
+  },
+  "low-contrast-neg": {
+   "rule": "low-contrast",
+   "defect": false,
+   "hitBy": [],
+   "result": "正しく無し",
+   "otherRules": []
+  },
+  "dark-media-neg": {
+   "rule": "low-contrast",
+   "defect": false,
+   "hitBy": [],
+   "result": "正しく無し",
+   "otherRules": []
+  },
+  "dark-media-pos": {
+   "rule": "low-contrast",
+   "defect": true,
+   "hitBy": [
+    "static"
+   ],
+   "result": "真の指摘",
+   "otherRules": []
+  },
+  "text-overflow-pos": {
+   "rule": "text-overflow",
+   "defect": true,
+   "hitBy": [
+    "browser@390x844"
+   ],
+   "result": "真の指摘",
+   "otherRules": []
+  },
+  "text-overflow-neg": {
+   "rule": "text-overflow",
+   "defect": false,
+   "hitBy": [],
+   "result": "正しく無し",
+   "otherRules": []
+  },
+  "viewport-edge-pos": {
+   "rule": "body-text-viewport-edge",
+   "defect": true,
+   "hitBy": [
+    "browser@1280x800",
+    "browser@390x844"
+   ],
+   "result": "真の指摘",
+   "otherRules": []
+  },
+  "viewport-edge-neg": {
+   "rule": "body-text-viewport-edge",
+   "defect": false,
+   "hitBy": [],
+   "result": "正しく無し",
+   "otherRules": []
+  },
+  "cramped-pos": {
+   "rule": "cramped-padding",
+   "defect": true,
+   "hitBy": [
+    "browser@1280x800",
+    "browser@390x844"
+   ],
+   "result": "真の指摘",
+   "otherRules": []
+  },
+  "cramped-neg": {
+   "rule": "cramped-padding",
+   "defect": false,
+   "hitBy": [],
+   "result": "正しく無し",
+   "otherRules": []
+  },
+  "ui-text-pos": {
+   "rule": "undersized-ui-text",
+   "defect": true,
+   "hitBy": [
+    "browser@1280x800",
+    "browser@390x844",
+    "static"
+   ],
+   "result": "真の指摘",
+   "otherRules": []
+  },
+  "ui-text-neg": {
+   "rule": "undersized-ui-text",
+   "defect": false,
+   "hitBy": [],
+   "result": "正しく無し",
+   "otherRules": []
+  },
+  "skipped-heading-pos": {
+   "rule": "skipped-heading",
+   "defect": true,
+   "hitBy": [
+    "browser@1280x800",
+    "browser@390x844",
+    "static"
+   ],
+   "result": "真の指摘",
+   "otherRules": [
+    "flat-type-hierarchy"
+   ]
+  },
+  "skipped-heading-neg": {
+   "rule": "skipped-heading",
+   "defect": false,
+   "hitBy": [],
+   "result": "正しく無し",
+   "otherRules": [
+    "flat-type-hierarchy"
+   ]
+  },
+  "all-caps-pos": {
+   "rule": "all-caps-body",
+   "defect": true,
+   "hitBy": [
+    "browser@1280x800",
+    "browser@390x844",
+    "static"
+   ],
+   "result": "真の指摘",
+   "otherRules": []
+  },
+  "all-caps-neg": {
+   "rule": "all-caps-body",
+   "defect": false,
+   "hitBy": [],
+   "result": "正しく無し",
+   "otherRules": []
+  },
+  "broken-image-pos": {
+   "rule": "broken-image",
+   "defect": true,
+   "hitBy": [
+    "static"
+   ],
+   "result": "真の指摘",
+   "otherRules": []
+  },
+  "broken-image-neg": {
+   "rule": "broken-image",
+   "defect": false,
+   "hitBy": [],
+   "result": "正しく無し",
+   "otherRules": []
+  },
+  "script-error-pos": {
+   "rule": "script-error",
+   "defect": true,
+   "hitBy": [
+    "browser@1280x800",
+    "browser@390x844"
+   ],
+   "result": "真の指摘",
+   "otherRules": []
+  },
+  "script-error-neg": {
+   "rule": "script-error",
+   "defect": false,
+   "hitBy": [],
+   "result": "正しく無し",
+   "otherRules": []
+  },
+  "taste-brand-intended": {
+   "rule": "overused-font,ai-color-palette,kicker-above-heading",
+   "defect": null,
+   "hitBy": [
+    "browser@1280x800",
+    "browser@390x844",
+    "static"
+   ],
+   "result": null,
+   "otherRules": []
+  },
+  "taste-ja-dash": {
+   "rule": "em-dash-overuse",
+   "defect": null,
+   "hitBy": [],
+   "result": null,
+   "otherRules": []
+  }
+ },
+ "degraded": {
+  "ui02-exhibition/contrast-strong": {
+   "deltaObjective": {
+    "low-contrast": 14
+   },
+   "excluded": null
+  },
+  "ui02-exhibition/contrast-weak": {
+   "deltaObjective": {
+    "low-contrast": 19
+   },
+   "excluded": null
+  },
+  "ui02-exhibition/pushout": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui02-exhibition/hierarchy-strong": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui02-exhibition/hierarchy-weak": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui02-exhibition/spacing-strong": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui02-exhibition/spacing-weak": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui02-exhibition/inconsistency-strong": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui02-exhibition/inconsistency-weak": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui02-exhibition/control-attr-order": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui02-exhibition/control-whitespace": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui03-dashboard/contrast-strong": {
+   "deltaObjective": {
+    "low-contrast": 14
+   },
+   "excluded": null
+  },
+  "ui03-dashboard/contrast-weak": {
+   "deltaObjective": {
+    "low-contrast": 12
+   },
+   "excluded": null
+  },
+  "ui03-dashboard/pushout": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui03-dashboard/hierarchy-strong": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui03-dashboard/hierarchy-weak": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui03-dashboard/spacing-strong": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui03-dashboard/spacing-weak": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui03-dashboard/inconsistency-strong": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui03-dashboard/inconsistency-weak": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui03-dashboard/control-attr-order": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui03-dashboard/control-whitespace": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui08-existing-ds/contrast-strong": {
+   "deltaObjective": {
+    "low-contrast": 9
+   },
+   "excluded": null
+  },
+  "ui08-existing-ds/contrast-weak": {
+   "deltaObjective": {
+    "low-contrast": 6
+   },
+   "excluded": null
+  },
+  "ui08-existing-ds/pushout": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui08-existing-ds/hierarchy-strong": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui08-existing-ds/hierarchy-weak": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui08-existing-ds/spacing-strong": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui08-existing-ds/spacing-weak": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui08-existing-ds/inconsistency-strong": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui08-existing-ds/inconsistency-weak": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui08-existing-ds/control-attr-order": {
+   "deltaObjective": {},
+   "excluded": null
+  },
+  "ui08-existing-ds/control-whitespace": {
+   "deltaObjective": {},
+   "excluded": null
+  }
+ }
+}

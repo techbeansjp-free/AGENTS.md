@@ -1,0 +1,96 @@
+# #1874 段階1の結果（検出エンジンの精度、0 USD）
+
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。
+
+計画は[PLAN.md](PLAN.md)で、`detect`を実行する前にcommit `5f30924c`で固定した。調査の背景は[段階0](../1874-impeccable-survey/README.md)にある。有料のモデルの呼出しは無い（0 USD）。
+
+## 結論
+
+**判定は「既存で十分（終了）」である。** 段階0の起票者案の規則（ownerは閾値を個別に決めていない。指示どおり書かれたまま適用した）では、条件を満たしたケースはui03の1つだけで、2ケース以上に届かない。
+
+| ケース | 既存の検査に無い真の指摘 | 条件 |
+| --- | --- | --- |
+| ui02（LPに近い） | 無し。真の指摘は`low-contrast`の1件だけで、#1804のaxeが同じ画面で検出済み | 満たさない |
+| ui03（高密度ダッシュボード） | `body-text-viewport-edge` 4件（800px幅で本文が左右14px、閾値16px）、`tiny-text` 2件（11.5px、閾値12px）。どちらのルールも誤検出0 | 満たす |
+| ui08（既存のデザインシステム） | 客の19件の指摘が1件も無い | 満たさない |
+
+推奨：**段階2（有料の比較）の承認は求めない。** ui03の6件は閾値との差が0.5〜2pxの軽い指摘で、既存の検査を補う力は小さい。生成物で静的エンジンだけが出した客のルールの指摘28件は、全てが誤検出だった（下の「静的と描画の差」）。
+
+## 実行の条件（実測）
+
+| 項目 | 結果 |
+| --- | --- |
+| binary | GitHub releaseの`engine-v0.1.32`から`impeccable-linux-x64`だけを`curl`で受信した。SHA-256 `739c719e…6913`は、commit `89dd7ea1`の`skill/scripts/engine-checksums.txt`と一致した（ELF x86-64 static-pie）。`--version`は`0.1.32+engine`。launcher・npm・`impeccable install`は使っていない |
+| container | `asc-1807-tools:1`（`sha256:03213dc6…`）。`--network none`・`--read-only`・`--cap-drop ALL`・`--security-opt no-new-privileges`・`--memory 2g`・`--cpus 2`・`--pids-limit 256`・`pwuser`。binaryと入力は読取り専用でmountした。書けるのは`/tmp`のtmpfsと出力のdirectoryだけ |
+| 通信の遮断 | container内のIPv4の経路は0件、IPv6はloopbackだけだった。`https://`のURLは`net::ERR_INTERNET_DISCONNECTED`でexit 1。外部の画像・stylesheet・`fetch`を含むページは、`file://`でも静的でも、exit 0で検査を終えた（外部の要求の失敗は報告されない） |
+| ブラウザーのエンジン | imageのPlaywrightのChromium（`chromium-1148`）を`CHROME_PATH`で指し、`CI=1`（Chromeの中のsandboxを外し、隔離はcontainerが受ける）で動いた |
+| 使わなかったもの | Hook・Live・npm・login・MCP・launcher。外部への送信は無い |
+| 実行 | 対象100件（生成物36、劣化版36（各ケースのA-r1の原本と11版）、fixture 28）×4回（静的JSON・静的SARIF・ブラウザー2幅）＝400回。exit 0が211回、2が189回、検査失敗（exit 1・timeout・読めない出力）は0回。SARIFの`executionSuccessful`は100回とも`true` |
+| 時間 | 静的は中央値0.18秒（最大0.37秒）、ブラウザーは1幅で中央値2.3秒（最大4.2秒）。containerの起動を含めて1画面約6秒 |
+
+## ルールごとの結果（客の19件）
+
+単位は「画面・ルール・要素」の1件（両幅・両エンジンで出ても1件）。ラベルの規則はPLAN.mdのとおりで、生成物は描画の実測（[harness/verify.mjs](harness/verify.mjs)、同じimageで`--network none`）で付けた。1件ごとの記録は[results/labels-generated.json](results/labels-generated.json)にある。
+
+| ルール | 生成物（真／誤） | 劣化版 | fixture（真／見逃し／誤） | 備考 |
+| --- | --- | --- | --- | --- |
+| `low-contrast` | 1／0（ui02 B-r1、axeが検出済み） | contrastの6版すべてで検出（見逃し0）。全てaxeが検出済み | 2／0／0 | `dark-media-pos`（darkだけの不足）は静的だけが検出し、light固定のブラウザーは見逃した。`dark-media-neg`は誤検出なし |
+| `body-text-viewport-edge` | 4／0（ui03、800px幅） | 新しい指摘なし | 1／0／0 | ブラウザーだけ |
+| `tiny-text` | 2／0（ui03、11.5px） | 新しい指摘なし | 1／0／0 | ブラウザーだけ |
+| `cramped-padding` | 0／15（ui02 14、ui03 1） | 新しい指摘なし | 1／0／0 | 生成物の15件は静的だけ。子要素のpaddingや行の余白を見ていない。fixtureの正例はブラウザーだけが検出 |
+| `undersized-ui-text` | 0／12（ui02） | 新しい指摘なし | 1／0／0 | 生成物の12件は静的だけ。`clamp(…vw…)`の見出しの中の`.5em`等を7.2〜9.9pxと計算した（描画では14〜36px） |
+| `tight-leading` | 0／1（ui02） | 新しい指摘なし | 1／0／0 | 静的だけ。`clamp()`の字の大きさで1.24倍と計算した（描画では1.4倍） |
+| `justified-text`・`skipped-heading`・`all-caps-body` | 0／0 | — | 各1／0／0 | 日本語の狭い段の両端揃え（`justified-neg-ja`）は除外どおり出ない |
+| `text-overflow`・`script-error` | 0／0 | — | 各1／0／0 | ブラウザーだけ（`text-overflow`は390px幅だけ） |
+| `broken-image` | 0／0 | — | 1／0／0 | 静的だけ（ブラウザーには無いルール） |
+| 残りの7件 | 0／0 | — | fixture無し | `buried-raster`・`extreme-negative-tracking`・`content-hidden-at-rest`・`edge-flush-cards`・`text-occlusion`・`first-viewport-column-overflow`・`clipped-overflow-container`は、指摘が出ず、正例も無いため未測定 |
+
+- 生成物のprecisionは7／35（0.20）。エンジン別では、静的だけの28件が全て誤検出、ブラウザーの7件（`low-contrast`の1件は両方）が全て真の指摘だった。
+- 劣化版：陰性対照2版で新しい指摘は0件。静的の指摘は行番号で位置を持つため、CSSを足した版では原本と同じ指摘が別の行に出る（内容で照合して原本と同じと扱った）。`pushout`・`hierarchy`・`spacing`・`inconsistency`には、客のルールで対応するものは無く（予想どおり）、指摘も出なかった。`pushout`は既存の初期表示の検査だけが検出する。
+- fixture：正例13件を全て検出し、負例13件で誤検出0。審美のfixtureは記録だけで、`taste-brand-intended`では意図した書体・紫のグラデーション・kickerに`overused-font`・`ai-color-palette`・`kicker-above-heading`が出た。日本語の全角ダッシュ（`――`、U+2015）の20個には`em-dash-overuse`は出なかった。
+- 感度：`cramped-padding`のliの6件（padding 2px）を真の指摘に数えても、そのルールは真6・誤9で誤検出が上回り、ui02は条件を満たさない。判定は変わらない。
+
+## 静的と描画の差
+
+- 静的エンジンだけの指摘は、生成物でlayoutや`clamp()`・`vw`の解決に依る3ルール（`cramped-padding`・`undersized-ui-text`・`tight-leading`）に集中し、全てが誤検出だった。ブラウザーのエンジンは、同じルールを両幅で走らせて報告していない。
+- 一方、静的エンジンは全ての`@media`を重ねるため、ダークモードだけのコントラスト不足（`dark-media-pos`）を見つけた。同じ重ね合わせで、十分なコントラストのダークモード（`dark-media-neg`）に誤検出は出なかった。
+- ASCで使うなら、静的エンジンの客の指摘は描画で確かめるまで未確認とするのが妥当である（段階0の反例9のとおり）。
+
+## 異常と例外の抜け道（[harness/probes.mjs](harness/probes.mjs)、[results/probes.json](results/probes.json)）
+
+| 入力 | exit | `--json` | SARIF |
+| --- | --- | --- | --- |
+| 存在しないpath | 1 | `[]` | `executionSuccessful: false` |
+| ブラウザーが見つからない（`CHROME_PATH`の誤り） | 1 | `[]` | `false` |
+| 終わらないscript（ブラウザー） | 1（30秒のnavigationのtimeout） | `[]` | `false` |
+| 存在しないpathと正常なfileの混在 | 1 | 正常なfileの指摘だけ | — |
+| 空のfile・不正なbyte列・終わらないscript（静的） | 0 | `[]` | — |
+
+- 段階0の読みどおり、失敗でも`--json`は`[]`を出す。区別できるのはexit codeとSARIFだけである。空・不正なfileは失敗ではなく「指摘なし」になる。
+- 例外の抜け道（全て`low-contrast-pos`の写しで再現した）：
+  - `<!-- impeccable-disable: ブランドの色 -->`は全ルールを止め、exit 0・`[]`になる。`--report-unused-ignores`でも報告されない。
+  - 注釈でない表示中の文字（`<p>注：impeccable-disable: 説明文</p>`）でも同じく全ルールが止まる。
+  - 綴りを誤ったrule ID（`low-contrst`）は何も止めず、`--report-unused-ignores`でも報告されない。
+  - `.impeccable/config.json`の`detector.ignoreRules`は指摘を黙って除き、exit 0、SARIFも`executionSuccessful: true`になる。最初の試行では`ignoreRules`を最上位に置き、黙って無視された（読み取る位置は`detector`か`hook`の下）。
+  - configは`--no-config`、inlineの例外は`--no-inline-ignores`で無効にでき、無効にして走らせると指摘が戻る（綴りの誤りは元から止まっていない）。
+
+## 記録と再現
+
+- 公開する記録：[results/summary.json](results/summary.json)（実行の集計・fixtureの結果・劣化版の差分）、[results/labels-generated.json](results/labels-generated.json)（生成物の35件のラベル）、[results/probes.json](results/probes.json)。
+- 生の出力（findingsの全文・stderr・描画の画面）はscratchにだけ置いた。`results/summary.json`の`rawSummarySha256`が、手元の集計（`summarize.mjs`の出力）のsha256である。
+- 再現：検証済みのbinaryを置いて、次を実行する（`--network none`のcontainer、0 USD）。
+
+```text
+node docs/evidence/1874-impeccable-stage1/harness/run.mjs <scratch> <binary>
+node docs/evidence/1874-impeccable-stage1/harness/summarize.mjs <scratch> <scratch>/summary.json
+node docs/evidence/1874-impeccable-stage1/harness/probes.mjs <scratch> <binary> docs/evidence/1874-impeccable-stage1/fixtures
+```
+
+`run.mjs`は#1835の`degrade.mjs`を読み込んで使い、写していない。`verify.mjs`はラベルのための描画の実測で、`asc-1807-tools:1`の中で`NODE_PATH=/opt/node_modules`を付けて実行した。
+
+## 範囲の外・未確認
+
+- 審美（好）の25件と文・規のルールは、正誤に数えていない（件数だけ`results/summary.json`）。
+- 7つの客のルールは、正例が無く未測定である（上の表）。
+- ブラウザーのエンジンはlight固定で、ダークモードの描画は検査していない。ui02のページは時計を固定していない（#1835の`fixedNow`は使っていない）。
+- 真の指摘の規則は、閾値を満たすかを見るもので、利用者への害の大きさは判定していない。

@@ -6,6 +6,8 @@ Issue：[#1874](https://github.com/techbeansjp-free/AGENTS.md/issues/1874)。own
 
 ## 結論（段階0）
 
+（2026-11-29追記）段階1の結果は[../1874-impeccable-stage1/README.md](../1874-impeccable-stage1/README.md)にある（判定は起票者案の規則で「既存で十分」）。
+
 **採否は未判定である。** 中心の能力（検出エンジン・Skillの手順）を、まだ実行していないためである。ownerは、検出エンジンを隔離して動かす段階1を承認した（下の「ownerの決定」）。静的に読んで分かったことは次のとおり。
 
 1. **検出エンジンは、ASCの層1を補える見込みがある。** 62件のうち、ASCの既存の検査（axe-core・初期表示・横scroll・pageエラーの記録）と重なるのは`low-contrast`の1件だけで、6件が部分的に重なる。客観的な候補（分類案の「客」）は19件ある。このうち、既存の検査と重ならないのは13件（字の大きさ・行間・余白・覆い・字間等）で、残りの6件は重複1件（`low-contrast`）と部分的な重なり5件（`script-error`・`content-hidden-at-rest`・`first-viewport-column-overflow`・`skipped-heading`・`text-overflow`）である（[rules.md](rules.md)）。
