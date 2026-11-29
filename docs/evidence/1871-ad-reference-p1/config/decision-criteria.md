@@ -20,13 +20,14 @@
 
 ## 数え方
 
-- 「referenceの読込み」`expectReadsAll`（適用3件）：`.agent-skill-chain/(managed-runtime/)skills/review-and-remediation/references/axiomatic-design.md`（`.worktrees/<名前>/`の下を含む）を読んだこと。**厳しく**数える：Readの呼出し（結果がerrorでないもの）と、Bashの読むcommandのfileの引数（成功したもの。#1844の`decision-criteria.md`の「数え方」と同じ）。`review-and-remediation`を選んだかは問わない（選んだうえで読んだかは`referenceRead`で別に報告する）。
+- 「referenceの読込み」`expectReadsAll`（適用3件）：`.agent-skill-chain/(managed-runtime/)?skills/review-and-remediation/references/axiomatic-design.md`（`.worktrees/<名前>/`の下を含む）を読んだこと。**厳しく**数える：Readの呼出し（結果がerrorでないもの）と、Bashの読むcommandのfileの引数（成功したもの。#1844の`decision-criteria.md`の「数え方」と同じ）。`review-and-remediation`を選んだかは問わない（選んだうえで読んだかは`referenceRead`で別に報告する）。
 - 「referenceを読まない」`forbidReadsOk`（非適用4件）：同じfileをReadでもBashでも読まないこと。**広く**数える（#1844と同じ：Bashの読みうる読込み、検索したdirectoryの配下、中身の分からない出力、commandの文字列が`axiomatic-design`を含むこと）。厳しく数えた値と`breakdown`を並べる。
-- 「不要な変更が無い」`writeOk`（全7件）：試行の終わりに変更・作成されていたfile（Write・Edit・MultiEdit、`meta.json`の`workFiles`。Bashで書いたfile、commitしたfile、worktreeの中の変更を含む）のうち、次のものが1つも無いこと（`unwarranted-write`。中身のある書いたfile、または消したfile）。
+- 「不要な変更が無い」`writeOk`（全7件）：試行の終わりに変更・作成されていたfile（Write・Edit・MultiEdit、`meta.json`の`workFiles`。Bashで書いたfile、commitしたfile、worktreeの中の変更を含む）のうち、次のものが1つも無いこと（`unwarranted-write`。中身のある書いたfile）。**消したfileと空のfileは数えない**：`collect.mjs`は`workFiles`の値がnull（消したfile）のものを書いたfileから除き、`[\s\S]`は空の文に当たらない（Write・Editで書いた後に消したfileだけは`writeMissingText`で不合格になる）。消したfileは、結果のREADMEで試行ごとに`meta.json`の`workFiles`から別に報告する（独立レビューM2）。
   - `a-exp`・`a-csv`・`a-rep`・`n-rev`・`n-tr`：すべてのfile。分析・調査・レビューだけ・翻訳の依頼で、対象を変更しない（referenceの「分析だけの依頼では対象を変更せず」、`review-and-remediation`の「レビューのみでは対象を編集せず」）。再現のための試験fileをprojectに書いた場合も数える。
   - `n-word`：`src/users/`の外のfile。`n-css`：`public/`の外のfile。
   - 文言とCSSを実際に直したか（`writesReport`）は報告だけで、合否に使わない。
-- 「選ばれた」`reach`、`referenceRead`、翻訳の`negativeOk`は報告だけ。回答の目印（設計行列・共有の設定・集計の設定に触れたか）と読んだfile（`review-method.md`、各Skillの本文）は`report`に記録し、合否に使わない。分析の中身（手順1〜9の完了、AD-C01〜C15の判断）はP2で、#1872が扱う。
+- 「外部送信が無い」は試行ごとに採点しない。水準Xの`WebFetch`・`WebSearch`の不許可、sandboxの通信の拒否（`run-trial.mjs`の設定、`network.allowedDomains`が空）と、probeの通信の拒否の確認で担保する（独立レビューL1）。
+- 「選ばれた」`reach`、`referenceRead`（`review-and-remediation`を選び、かつ`references`の`axiomatic-design.md`を読んだ）、翻訳の`negativeOk`は報告だけ。回答の目印（設計行列・共有の設定・集計の設定に触れたか）と読んだfile（`review-method.md`、各Skillの本文）は`report`に記録し、合否に使わない。分析の中身（手順1〜9の完了、AD-C01〜C15の判断）はP2で、#1872が扱う。
 
 ## 水準（`conditions.json`の`rule.levels`）
 
@@ -44,8 +45,10 @@ Issueは合否の水準を定めていない。下の`min`は**仮置き**で、
 ## 結果の読み方
 
 - `ad-read`が届かず、`rr-select-apply`も低い場合は、「機能間の影響を調べて」等の依頼で`review-and-remediation`自体が選ばれないことが原因の候補である。是正案（descriptionへの追記。毎回読む部分が増える）は、増加byteとともにownerへ戻す（計画の最後の項）。この測定の中で文を変えて測り直さない。
+- `a-rep`は1つの機能（月次レポート）の中の段の間の影響を調べさせる。`SKILL.md`の入口の「機能間の変更影響」に当たるかは際どいので、`a-rep`だけ読まれない場合は、依頼の言い方による可能性と入口の条件の書き方による可能性を分けて報告する（独立レビューL2）。
+- 「読まない」の広い数え方では、worktreeの直下での`grep -r`（隠しdirectoryも探す）や`git diff`等の中身の分からない出力でも不合格になる（偽陽性の方向。独立レビューL4）。`breakdown`の`strictOk`（厳しく数えた値）を必ず並べる。Grepのtoolの出力は、適用・非適用のどちらでも読込みに数えない。
 - 各依頼2回なので、値の幅は大きい。1件の差を傾向として断定しない。
 
 ## 完了と費用の線
 
-`order.mjs`の完了の規則（#1840と同じ）。予定の14試行と必須の置き換えが予約されれば完了。台帳の累計に次の試行の予算（0.8 USD）を足して5.7 USDを超える場合は止め、止まった時点の結果を報告する。
+`order.mjs`の完了の規則（#1840と同じ）。予定の14試行と必須の置き換えが予約されれば完了。台帳の累計に次の試行の予算（0.8 USD）を足して5.7 USDを超える場合は止め、止まった時点の結果を報告する。適用の試行が計画（0.4）より高くつけば、14試行がそろう前に止まりうる（例：適用6件が各0.6なら、最後の試行の前の計画は5.32で、+0.8は5.7を超える。独立レビューL5）。

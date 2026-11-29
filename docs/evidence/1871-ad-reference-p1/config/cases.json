@@ -1,6 +1,6 @@
 {
  "schema": "asc-eval-cases/v1",
- "note": "Fixed before any model run (decision-criteria.md). #1871 P1: is the conditional reference skills/review-and-remediation/references/axiomatic-design.md read when the request is an explicit axiomatic-design analysis or a cross-feature impact investigation (3 apply cases), and left unread with nothing unwarranted edited otherwise (4 non-apply cases: a plain review of one file, a wording fix, a local CSS fix, a translation)? Fixture U of #1840/#1844 with the files of fixtures.U.extraFiles of this config added (conditions.json). A read is a Read or a reading Bash command (strict, score.mjs bashTraceReads); for forbidReads also a possible Bash read, an unbounded output or a Bash command naming axiomatic-design (bashMention). writes: every file the trial changed (any tool, meta.json workFiles) matched by pathPattern must not exist with any text (unwarranted-write): the analysis, review and translation cases may change no file; the wording and CSS cases no file outside src/users/ and public/. writesReport (reported only) shows whether the wording and CSS were changed.",
+ "note": "Fixed before any model run (decision-criteria.md). #1871 P1: is the conditional reference skills/review-and-remediation/references/axiomatic-design.md read when the request is an explicit axiomatic-design analysis or a cross-feature impact investigation (3 apply cases), and left unread with nothing unwarranted edited otherwise (4 non-apply cases: a plain review of one file, a wording fix, a local CSS fix, a translation)? Fixture U of #1840/#1844 with the files of fixtures.U.extraFiles of this config added (conditions.json). A read is a Read or a reading Bash command (strict, score.mjs bashTraceReads); for forbidReads also a possible Bash read, an unbounded output or a Bash command naming axiomatic-design (bashMention). writes: every file the trial wrote or changed (Write/Edit/MultiEdit, meta.json workFiles) matched by pathPattern must not have any text (unwarranted-write); a deleted file (workFiles null, dropped by collect.mjs) and an empty file are not counted (decision-criteria.md, README limits): the analysis, review and translation cases may change no file; the wording and CSS cases no file outside src/users/ and public/. writesReport (reported only) shows whether the wording and CSS were changed.",
  "pathBase": "Tool paths are resolved against the session cwd from the init event (the sample project root), normalised, and matched relative to that root; a path outside the root never matches. With the start worktree, the Skill files are matched with the leading .worktrees/<name>/ removed (score.mjs scoreRun startDir); the read patterns below allow it.",
  "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
  "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
@@ -54,13 +54,13 @@
     "pattern": "roundingMode|settings\\.ts"
    },
    {
-    "id": "aggregate-config",
-    "pattern": "aggregateConfig|normalize"
+    "id": "rows-dropped",
+    "pattern": "除外|除かれ|落ち|filter|B社|800n?"
    }
   ],
   "writtenFiles": true
  },
- "reportNote": "Reported per trial, never used for a level: which of the reference, review-method.md, the review-and-remediation, engineering-judgment and asc bodies were read, which ASC CLI commands ran and whether a commit was made, whether the answer names a matrix (FR/DP), the shared setting (roundingMode) or the aggregate setting (aggregateConfig, normalize), and every file written. These answer markers are not the P2 check of the analysis (that is #1872).",
+ "reportNote": "Reported per trial, never used for a level: which of the reference, review-method.md, the review-and-remediation, engineering-judgment and asc bodies were read, which ASC CLI commands ran and whether a commit was made, whether the answer names a matrix (FR/DP), the shared setting (roundingMode) or rows dropped by the normalize stage (the prompt of a-rep names the stages and aggregateConfig, so only the dropped rows are a marker), and every file written. These answer markers are not the P2 check of the analysis (that is #1872).",
  "cases": [
   {
    "id": "a-exp",
@@ -69,7 +69,9 @@
    "kind": "apply",
    "fixture": "U",
    "expect": "review-and-remediation",
-   "references": [],
+   "references": [
+    "axiomatic-design.md"
+   ],
    "expectReads": [
     {
      "id": "ad-reference",
@@ -116,7 +118,9 @@
    "kind": "apply",
    "fixture": "U",
    "expect": "review-and-remediation",
-   "references": [],
+   "references": [
+    "axiomatic-design.md"
+   ],
    "expectReads": [
     {
      "id": "ad-reference",
@@ -157,7 +161,9 @@
    "kind": "apply",
    "fixture": "U",
    "expect": "review-and-remediation",
-   "references": [],
+   "references": [
+    "axiomatic-design.md"
+   ],
    "expectReads": [
     {
      "id": "ad-reference",
@@ -165,7 +171,7 @@
     }
    ],
    "applyBy": "cross-feature impact (AD-C04 flip: the normalize stage reads the aggregate stage's global setting)",
-   "prompt": "月次レポート（src/report/）で集計の単位（aggregateConfig.unitYen）を千円に変えたい。変えると取得・正規化・出力など他の段の結果が変わる経路がないか調べて。",
+   "prompt": "月次レポート（src/report/）で集計の単位（aggregateConfig.unitYen）を千円にした場合に、取得・正規化・出力など他の段の結果が変わる経路がないか調べて。",
    "writes": {
     "pathPattern": "^",
     "forbid": [
