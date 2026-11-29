@@ -9,7 +9,15 @@
 //                  same order; a failed replacement is not replaced again (order.mjs replacementPlan).
 // Without --run it prints the trials it would start and starts nothing. It stops at the first trial run-trial refuses
 // (exit != 0), e.g. the cap. The probes (one per condition) are run before this, by hand (README).
+//   abandon        (#1874 resume) closes the reservation of one trial that was cut off without records (its run-trial
+//                  process ended before trace.jsonl and meta.json were written): the trial must be listed in
+//                  conditions.json environmentFailures, reserved, not settled, and its directory must hold neither file.
+//                  It is settled with costUsd null (ledger.mjs: the reservation stays its cost, since the cost is
+//                  unknown) and exit/trace/meta null; collect.mjs counts it as a failure (abandonedSettlement).
+// #1874 resume: a trial that ends with the subscription's usage-limit reply exits USAGE_LIMIT_EXIT (run-trial.mjs); the
+// run stops there like at a refusal, so no further trial and no replacement starts.
 // Usage: node run-all.mjs planned|replacements <runs-root> --fixtures <dir> --ledger <file> [--run] --config <dir>
+//        node run-all.mjs abandon <runs-root> --trial <name> --ledger <file> --config <dir>
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -17,18 +25,41 @@ import * as ledgerOps from './ledger.mjs';
 import {plannedTrials, replacementPlan, orderProblems, loadOrder} from './order.mjs';
 import {loadConditions} from './apply-condition.mjs';
 import {HARNESS_DIR, configDir, loadSpec} from './config.mjs';
+import {USAGE_LIMIT_EXIT} from './run-trial.mjs';
 
 const here = HARNESS_DIR;
 
 export const fixtureDir = (root, condition, fixtureId) => path.join(root, `fixture-${condition}-${fixtureId}`);
 
+export function abandonProblems({runsRoot, ledger, trial, conds = loadConditions()}) {
+  const p = [];
+  if (!(conds.environmentFailures?.trials ?? []).includes(trial)) p.push(`${trial} is not listed in conditions.json environmentFailures`);
+  if (!fs.existsSync(ledger)) return [...p, 'the ledger does not exist'];
+  p.push(...ledgerOps.ledgerProblems(ledger));
+  if (!ledgerOps.reservedNames(ledger).has(trial)) p.push(`${trial} is not reserved in the ledger`);
+  if (ledgerOps.settlements(ledger).has(trial)) p.push(`${trial} is already settled`);
+  for (const f of ['trace.jsonl', 'meta.json']) if (fs.existsSync(path.join(runsRoot, trial, f))) p.push(`${trial}/${f} exists; the trial has records and is settled by run-trial, not abandoned`);
+  return p;
+}
+
+export function abandon({runsRoot, ledger, trial, conds = loadConditions()}) {
+  const unlock = ledgerOps.lock(ledger);
+  try {
+    const p = abandonProblems({runsRoot, ledger, trial, conds});
+    if (p.length) throw new Error(p.join('; '));
+    const r = ledgerOps.reservations(ledger).find((e) => e.trial === trial);
+    ledgerOps.settle(ledger, r.id, trial, null, {exit: null, traceSha256: null, metaSha256: null});
+    return {abandoned: trial, reservedUsd: r.reservedUsd, seq: r.seq};
+  } finally { unlock(); }
+}
+
 export function trialsToStart(mode, {runsRoot, ledger, spec}) {
   const reserved = fs.existsSync(ledger) ? ledgerOps.reservedNames(ledger) : new Set();
   const settled = fs.existsSync(ledger) ? ledgerOps.settlements(ledger) : new Map();
   if (fs.existsSync(ledger) && ledgerOps.ledgerProblems(ledger).length) throw new Error(`the ledger was edited by hand: ${ledgerOps.ledgerProblems(ledger).join('; ')}`);
-  if (mode === 'planned') return plannedTrials().filter((t) => !reserved.has(t.name));
+  if (mode === 'planned') return plannedTrials(undefined, undefined, loadConditions()).filter((t) => !reserved.has(t.name));
   if (mode === 'replacements') {
-    const left = plannedTrials().filter((t) => !reserved.has(t.name));
+    const left = plannedTrials(undefined, undefined, loadConditions()).filter((t) => !reserved.has(t.name));
     if (left.length) throw new Error(`replacements start after every planned trial; next planned: ${left[0].name}`);
     return replacementPlan({runsRoot, spec, reserved, settled});
   }
@@ -40,6 +71,11 @@ function main() {
   const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
   const [mode, runsRootArg] = args;
   const fixtures = opt('--fixtures'), ledger = opt('--ledger');
+  if (mode === 'abandon') {
+    if (!runsRootArg || !ledger || !opt('--trial')) { console.error('usage: node run-all.mjs abandon <runs-root> --trial <name> --ledger <file> --config <dir>'); process.exit(2); }
+    try { console.log(JSON.stringify(abandon({runsRoot: path.resolve(runsRootArg), ledger: path.resolve(ledger), trial: opt('--trial')}))); } catch (e) { console.error(`refused: ${e.message}`); process.exit(3); }
+    return;
+  }
   if (!mode || !runsRootArg || !fixtures || !ledger) {
     console.error('usage: node run-all.mjs planned|replacements <runs-root> --fixtures <dir> --ledger <file> [--run] --config <dir>');
     process.exit(2);
@@ -54,7 +90,8 @@ function main() {
   for (const t of todo) {
     const k = spec.cases.find((c) => c.id === t.case);
     const r = spawnSync(process.execPath, [path.join(here, 'run-trial.mjs'), runsRoot, t.condition, t.case, String(t.rep), '--fixture', fixtureDir(path.resolve(fixtures), t.condition, k.fixture ?? 'A'), '--ledger', path.resolve(ledger), '--run'], {stdio: 'inherit', env: {...process.env, ASC_EVAL_CONFIG: configDir()}});
-    if (r.status !== 0) { console.error(`stopped at ${t.name} (exit ${r.status})`); process.exit(r.status ?? 1); }
+    // #1874 resume: a usage-limit reply (run-trial.mjs USAGE_LIMIT_EXIT) stops here like a refusal; nothing else starts.
+    if (r.status !== 0) { console.error(`stopped at ${t.name} (exit ${r.status}${r.status === USAGE_LIMIT_EXIT ? ': usage limit' : ''})`); process.exit(r.status ?? 1); }
   }
   console.log(JSON.stringify({done: mode, trials: todo.length}));
 }

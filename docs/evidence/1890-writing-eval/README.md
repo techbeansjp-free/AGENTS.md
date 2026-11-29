@@ -105,3 +105,4 @@ Codexの呼出し（校正108回・適用42回）は費用の報告が無い（C
 
 - `shared-harness/pair-judge.mjs`：CIの型表現の検査（`scripts/check_source_quality.ts`の`:\s*any`）に注釈の1行が当たったので、注釈だけを直した（`b468ad70…`→`66be14a3…`）。動作は変わらない。層2の校正と適用は、道具の表の版（`b468ad70…`）で実行し終えている。道具の表（固定の文書）は書き換えない。
 - `shared-harness/pair-judge.mjs`（2026-11-30、層3の判断者の変更）：Fableを、ownerの指定の参照（`--fable-designation`）がある場合だけ`claude-fable-5-2`で通すようにし、理由を記録に残す`--record-answer`を足した。既定の動作（opus・sonnet・haikuだけ、答えの本文を残さない）は変わらない。層2は実行し終えている。協議の道具`layer3/deliberate.mjs`を足した（[config/plan-change-layer3.md](config/plan-change-layer3.md)）。
+- mainとの統合（2026-11-30）：生成42試行・層1・層2の校正と適用は、mainを取り込む前のこのbranchの共通の仕組みで行った（固定の記録`8838959f`の下）。mainの変更（#1874の再開のPR #1913等：`collect`・`fixation`・`judge`・`order`・`run-all`・`run-trial`・`score`）は測定の後にmergeで取り込み、`shared-harness/README.md`の衝突は両方の節を残して解いた。merge後の`fixation.mjs check`は、他の設定と同じくmoduleの差を示す。照合と判定は固定の記録（`fixedAtCommit`）の共通の仕組みで行う。`decide.mjs`は共通の仕組みのうち`blind-pairs.mjs`だけを使い、それはmainの変更に含まれない。

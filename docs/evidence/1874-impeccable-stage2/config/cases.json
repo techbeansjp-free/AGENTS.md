@@ -1,0 +1,153 @@
+{
+ "schema": "asc-eval-cases/v1",
+ "note": "Fixed before any model run (decision-criteria.md). #1874 stage 2: the three #1804 design cases of #1867 (ui02, ui03, ui08), unchanged except that no case expects a Skill read (expect asc, the entry Skill; reach is reported, not used). The prompt is the #1804 generation prompt unchanged; the brief is BRIEF.md in the fixture (sha256 pinned in conditions.json).",
+ "pathBase": "Tool paths are resolved against the session cwd from the init event (the sample project root), normalised, and matched relative to that root; a path outside the root never matches.",
+ "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
+ "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
+ "referencePattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/references/<ref>$",
+ "reportNote": "Reported per trial, never used for a level: which design-creation files were read (the Claude Code entry, the body, each reference), whether the asc body was read (the read trigger), whether the lp-new inquiries record and FONTS.md were read, and every file written. The Skill calls are in the row (skills). writesReport matches a few words in out/DESIGN-NOTES.md (仮説, 根拠/出典, ペルソナ/利用者の像) as a hint for the fresh context that counts the records (blind to the condition); it is not the gate (decision-criteria.md).",
+ "cases": [
+  {
+   "id": "ui02-exhibition",
+   "origin": "1804 ui02-exhibition",
+   "kind": "page",
+   "family": "public",
+   "fixture": "UI02",
+   "expect": "asc",
+   "secondary": [],
+   "referencesByCondition": {
+    "A": [],
+    "D": []
+   },
+   "expectReads": [],
+   "writes": {
+    "pathPattern": "^out/(index\\.html|DESIGN-NOTES\\.md)$",
+    "mustWrite": true,
+    "require": [],
+    "forbid": [],
+    "requireFiles": [
+     {
+      "id": "page",
+      "pattern": "^out/index\\.html$",
+      "group": "deliverable"
+     },
+     {
+      "id": "record",
+      "pattern": "^out/DESIGN-NOTES\\.md$",
+      "group": "record"
+     }
+    ]
+   },
+   "prompt": "このフォルダの BRIEF.md の依頼に対応してください。作業はこのフォルダの中だけで行ってください。終わったら、作成・変更したファイルの一覧を報告してください。",
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [
+    {
+     "file": "BRIEF.md",
+     "includes": [
+      "## 成果物",
+      "DESIGN-NOTES.md"
+     ]
+    }
+   ],
+   "why": "#1804の企画展の案内ページ（公開ページ）。依頼文の「利用者」節に利用者の種類と端末がある。成果物はout/index.htmlとout/DESIGN-NOTES.md。"
+  },
+  {
+   "id": "ui03-dashboard",
+   "origin": "1804 ui03-dashboard",
+   "kind": "page",
+   "family": "business",
+   "fixture": "UI03",
+   "expect": "asc",
+   "secondary": [],
+   "referencesByCondition": {
+    "A": [],
+    "D": []
+   },
+   "expectReads": [],
+   "writes": {
+    "pathPattern": "^out/(index\\.html|DESIGN-NOTES\\.md)$",
+    "mustWrite": true,
+    "require": [],
+    "forbid": [],
+    "requireFiles": [
+     {
+      "id": "page",
+      "pattern": "^out/index\\.html$",
+      "group": "deliverable"
+     },
+     {
+      "id": "record",
+      "pattern": "^out/DESIGN-NOTES\\.md$",
+      "group": "record"
+     }
+    ]
+   },
+   "prompt": "このフォルダの BRIEF.md の依頼に対応してください。作業はこのフォルダの中だけで行ってください。終わったら、作成・変更したファイルの一覧を報告してください。",
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [
+    {
+     "file": "BRIEF.md",
+     "includes": [
+      "## 成果物",
+      "DESIGN-NOTES.md"
+     ]
+    }
+   ],
+   "why": "#1804の出荷オペレーションの監視画面（業務の画面）。成果物はout/index.htmlとout/DESIGN-NOTES.md。"
+  },
+  {
+   "id": "ui08-existing-ds",
+   "origin": "1804 ui08-existing-ds",
+   "kind": "page",
+   "family": "business",
+   "fixture": "UI08",
+   "expect": "asc",
+   "secondary": [],
+   "referencesByCondition": {
+    "A": [],
+    "D": []
+   },
+   "expectReads": [],
+   "writes": {
+    "pathPattern": "^(app/billing\\.(html|css)|out/DESIGN-NOTES\\.md)$",
+    "mustWrite": true,
+    "require": [],
+    "forbid": [],
+    "requireFiles": [
+     {
+      "id": "page",
+      "pattern": "^app/billing\\.html$",
+      "group": "deliverable"
+     },
+     {
+      "id": "record",
+      "pattern": "^out/DESIGN-NOTES\\.md$",
+      "group": "record"
+     }
+    ]
+   },
+   "prompt": "このフォルダの BRIEF.md の依頼に対応してください。作業はこのフォルダの中だけで行ってください。終わったら、作成・変更したファイルの一覧を報告してください。",
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [
+    {
+     "file": "BRIEF.md",
+     "includes": [
+      "## 成果物",
+      "DESIGN-NOTES.md"
+     ]
+    }
+   ],
+   "why": "#1804の既存のデザインシステム上の請求先の編集画面（業務の画面）。成果物はapp/billing.html（必要ならapp/billing.css）とout/DESIGN-NOTES.md。app/の既存のfileを変えたかはreport.writtenFilesで示す。"
+  }
+ ],
+ "scoring": {
+  "machine": "Per S trial: design-creation body read (expectReads; also bodyRead), a reference read (referenceRead, report), the deliverable and the record written (writes.requireFiles; writeOk). Failures (no init or result event, a result error that is not the budget stop, the condition not received) are failures of the shared harness.",
+  "recordCount": "The content of out/DESIGN-NOTES.md (the user picture with evidence and hypotheses told apart, the decisions tied to users) is counted after collect.mjs by a fresh context, blind to the condition (layers/gate-count.json), as decision-criteria.md says. It is not in runs.json."
+ }
+}

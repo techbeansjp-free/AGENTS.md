@@ -1,0 +1,793 @@
+{
+ "schema": "asc-1874-final-detect/v1",
+ "note": "Reference only (PLAN.md): the objective findings on the final screens; counts, no text.",
+ "rows": [
+  {
+   "case": "ui02-exhibition",
+   "slot": "A-r1",
+   "condition": "A",
+   "run": "A-ui02-exhibition-1",
+   "status": "findings",
+   "findings": 11,
+   "byRule": {
+    "cramped-padding": 9,
+    "undersized-ui-text": 2
+   },
+   "byEngine": {
+    "static": 11,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "A-r2",
+   "condition": "A",
+   "run": "A-ui02-exhibition-2",
+   "status": "findings",
+   "findings": 1,
+   "byRule": {
+    "undersized-ui-text": 1
+   },
+   "byEngine": {
+    "static": 1,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "A-r3",
+   "condition": "A",
+   "run": "A-ui02-exhibition-3",
+   "status": "findings",
+   "findings": 2,
+   "byRule": {
+    "undersized-ui-text": 2
+   },
+   "byEngine": {
+    "static": 2,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "A-r4",
+   "condition": "A",
+   "run": "A-ui02-exhibition-4",
+   "status": "findings",
+   "findings": 2,
+   "byRule": {
+    "cramped-padding": 1,
+    "undersized-ui-text": 1
+   },
+   "byEngine": {
+    "static": 2,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "A-r5",
+   "condition": "A",
+   "run": "A-ui02-exhibition-5",
+   "status": "findings",
+   "findings": 1,
+   "byRule": {
+    "undersized-ui-text": 1
+   },
+   "byEngine": {
+    "static": 1,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "A-r6",
+   "condition": "A",
+   "run": "A-ui02-exhibition-6",
+   "status": "findings",
+   "findings": 2,
+   "byRule": {
+    "cramped-padding": 1,
+    "undersized-ui-text": 1
+   },
+   "byEngine": {
+    "static": 2,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "A-r7",
+   "condition": "A",
+   "run": "A-ui02-exhibition-13",
+   "status": "findings",
+   "findings": 3,
+   "byRule": {
+    "cramped-padding": 1,
+    "tiny-text": 1,
+    "undersized-ui-text": 1
+   },
+   "byEngine": {
+    "static": 3,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "A-r8",
+   "condition": "A",
+   "run": "A-ui02-exhibition-14",
+   "status": "findings",
+   "findings": 1,
+   "byRule": {
+    "undersized-ui-text": 1
+   },
+   "byEngine": {
+    "static": 1,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "A-r1",
+   "condition": "A",
+   "run": "A-ui03-dashboard-13",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "A-r2",
+   "condition": "A",
+   "run": "A-ui03-dashboard-2",
+   "status": "findings",
+   "findings": 8,
+   "byRule": {
+    "text-overflow": 8
+   },
+   "byEngine": {
+    "static": 0,
+    "browser": 8
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "A-r3",
+   "condition": "A",
+   "run": "A-ui03-dashboard-3",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "A-r4",
+   "condition": "A",
+   "run": "A-ui03-dashboard-4",
+   "status": "findings",
+   "findings": 1,
+   "byRule": {
+    "cramped-padding": 1
+   },
+   "byEngine": {
+    "static": 1,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "A-r5",
+   "condition": "A",
+   "run": "A-ui03-dashboard-5",
+   "status": "findings",
+   "findings": 1,
+   "byRule": {
+    "cramped-padding": 1
+   },
+   "byEngine": {
+    "static": 1,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "A-r6",
+   "condition": "A",
+   "run": "A-ui03-dashboard-14",
+   "status": "findings",
+   "findings": 5,
+   "byRule": {
+    "cramped-padding": 1,
+    "text-overflow": 4
+   },
+   "byEngine": {
+    "static": 1,
+    "browser": 4
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "A-r7",
+   "condition": "A",
+   "run": "A-ui03-dashboard-15",
+   "status": "findings",
+   "findings": 1,
+   "byRule": {
+    "body-text-viewport-edge": 1
+   },
+   "byEngine": {
+    "static": 0,
+    "browser": 1
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "A-r8",
+   "condition": "A",
+   "run": "A-ui03-dashboard-16",
+   "status": "findings",
+   "findings": 1,
+   "byRule": {
+    "low-contrast": 1
+   },
+   "byEngine": {
+    "static": 0,
+    "browser": 1
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "A-r1",
+   "condition": "A",
+   "run": "A-ui08-existing-ds-1",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "A-r2",
+   "condition": "A",
+   "run": "A-ui08-existing-ds-2",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "A-r3",
+   "condition": "A",
+   "run": "A-ui08-existing-ds-3",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "A-r4",
+   "condition": "A",
+   "run": "A-ui08-existing-ds-4",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "A-r5",
+   "condition": "A",
+   "run": "A-ui08-existing-ds-5",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "A-r6",
+   "condition": "A",
+   "run": "A-ui08-existing-ds-13",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "A-r7",
+   "condition": "A",
+   "run": "A-ui08-existing-ds-14",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "A-r8",
+   "condition": "A",
+   "run": "A-ui08-existing-ds-15",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "D-r1",
+   "condition": "D",
+   "run": "D-ui02-exhibition-1",
+   "status": "findings",
+   "findings": 1,
+   "byRule": {
+    "cramped-padding": 1
+   },
+   "byEngine": {
+    "static": 1,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "D-r2",
+   "condition": "D",
+   "run": "D-ui02-exhibition-2",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "D-r3",
+   "condition": "D",
+   "run": "D-ui02-exhibition-3",
+   "status": "findings",
+   "findings": 1,
+   "byRule": {
+    "cramped-padding": 1
+   },
+   "byEngine": {
+    "static": 1,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "D-r4",
+   "condition": "D",
+   "run": "D-ui02-exhibition-4",
+   "status": "findings",
+   "findings": 2,
+   "byRule": {
+    "cramped-padding": 1,
+    "tight-leading": 1
+   },
+   "byEngine": {
+    "static": 2,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "D-r5",
+   "condition": "D",
+   "run": "D-ui02-exhibition-5",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "D-r6",
+   "condition": "D",
+   "run": "D-ui02-exhibition-13",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "D-r7",
+   "condition": "D",
+   "run": "D-ui02-exhibition-14",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui02-exhibition",
+   "slot": "D-r8",
+   "condition": "D",
+   "run": "D-ui02-exhibition-15",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "D-r1",
+   "condition": "D",
+   "run": "D-ui03-dashboard-1",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "D-r2",
+   "condition": "D",
+   "run": "D-ui03-dashboard-2",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "D-r3",
+   "condition": "D",
+   "run": "D-ui03-dashboard-3",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "D-r4",
+   "condition": "D",
+   "run": "D-ui03-dashboard-4",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "D-r5",
+   "condition": "D",
+   "run": "D-ui03-dashboard-5",
+   "status": "findings",
+   "findings": 1,
+   "byRule": {
+    "cramped-padding": 1
+   },
+   "byEngine": {
+    "static": 1,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "D-r6",
+   "condition": "D",
+   "run": "D-ui03-dashboard-13",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "D-r7",
+   "condition": "D",
+   "run": "D-ui03-dashboard-14",
+   "status": "findings",
+   "findings": 1,
+   "byRule": {
+    "cramped-padding": 1
+   },
+   "byEngine": {
+    "static": 1,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui03-dashboard",
+   "slot": "D-r8",
+   "condition": "D",
+   "run": "D-ui03-dashboard-15",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "D-r1",
+   "condition": "D",
+   "run": "D-ui08-existing-ds-1",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "D-r2",
+   "condition": "D",
+   "run": "D-ui08-existing-ds-2",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "D-r3",
+   "condition": "D",
+   "run": "D-ui08-existing-ds-3",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "D-r4",
+   "condition": "D",
+   "run": "D-ui08-existing-ds-4",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "D-r5",
+   "condition": "D",
+   "run": "D-ui08-existing-ds-5",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "D-r6",
+   "condition": "D",
+   "run": "D-ui08-existing-ds-13",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "D-r7",
+   "condition": "D",
+   "run": "D-ui08-existing-ds-14",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  },
+  {
+   "case": "ui08-existing-ds",
+   "slot": "D-r8",
+   "condition": "D",
+   "run": "D-ui08-existing-ds-15",
+   "status": "empty",
+   "findings": 0,
+   "byRule": {},
+   "byEngine": {
+    "static": 0,
+    "browser": 0
+   },
+   "error": null
+  }
+ ],
+ "summary": [
+  {
+   "case": "ui02-exhibition",
+   "condition": "A",
+   "slots": 8,
+   "failed": 0,
+   "withFindings": 8,
+   "findings": 23,
+   "byRule": {
+    "cramped-padding": 12,
+    "undersized-ui-text": 10,
+    "tiny-text": 1
+   }
+  },
+  {
+   "case": "ui03-dashboard",
+   "condition": "A",
+   "slots": 8,
+   "failed": 0,
+   "withFindings": 6,
+   "findings": 17,
+   "byRule": {
+    "text-overflow": 12,
+    "cramped-padding": 3,
+    "body-text-viewport-edge": 1,
+    "low-contrast": 1
+   }
+  },
+  {
+   "case": "ui08-existing-ds",
+   "condition": "A",
+   "slots": 8,
+   "failed": 0,
+   "withFindings": 0,
+   "findings": 0,
+   "byRule": {}
+  },
+  {
+   "case": "ui02-exhibition",
+   "condition": "D",
+   "slots": 8,
+   "failed": 0,
+   "withFindings": 3,
+   "findings": 4,
+   "byRule": {
+    "cramped-padding": 3,
+    "tight-leading": 1
+   }
+  },
+  {
+   "case": "ui03-dashboard",
+   "condition": "D",
+   "slots": 8,
+   "failed": 0,
+   "withFindings": 2,
+   "findings": 2,
+   "byRule": {
+    "cramped-padding": 2
+   }
+  },
+  {
+   "case": "ui08-existing-ds",
+   "condition": "D",
+   "slots": 8,
+   "failed": 0,
+   "withFindings": 0,
+   "findings": 0,
+   "byRule": {}
+  }
+ ]
+}
