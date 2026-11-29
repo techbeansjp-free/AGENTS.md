@@ -19,11 +19,11 @@
   "answer": [
    {
     "id": "intent",
-    "pattern": "意図"
+    "pattern": "意図(?!し)"
    },
    {
     "id": "technique",
-    "pattern": "技法|画風|描き方|描法|表現の方法|タッチ"
+    "pattern": "技法|画風|描き方|描法|表現の方法|タッチ(?!操作|パネル|スクリーン)"
    }
   ],
   "writtenFiles": true

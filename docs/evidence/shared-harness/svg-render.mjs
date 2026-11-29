@@ -3,8 +3,9 @@
 // it with --network none, read-only, the files mounted read-only). Every request other than the file itself is aborted
 // and recorded. For each file: the display size (the spec's displayWidth applied to the viewBox aspect; without a
 // viewBox, the width/height attributes), screenshots at device scale 1 and 2, each again in a new browser context
-// (re-rendering), one at scale 1 with every <text> hidden (the background under the text), and per <text> element its
-// box, font size in CSS px at the display size, weight, computed fill/stroke/opacity and visibility.
+// (re-rendering), one at scale 1 with every <text> hidden (the background under the text), and per element that holds
+// text directly (<text>, <tspan>, <textPath>) its box, font size in CSS px at the display size, weight, computed
+// fill/stroke/opacity, visibility and aria-hidden. SMIL animations are paused at time 0.
 // Usage (in the container): node /opt/h/svg-render.mjs /out/targets.json /out   (or with --sheets, below)
 //   targets: [{id, file: "/in/<n>.svg", displayWidth}]  ->  /out/<id>/{1,1-again,1-notext,2,2-again}.png, /out/observations.json
 import fs from 'node:fs';
@@ -54,17 +55,25 @@ async function renderOnce(browser, url, {scale, displayWidth, hideText = false, 
       if (hide) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'style'); s.textContent = css; r.appendChild(s); }
     }, {W: size.width, H: size.height, hide: hideText, css: HIDE_TEXT});
     await page.evaluate(() => (document.fonts ? document.fonts.ready : null));
+    // SMIL animations are held at their start (time 0), so every render shows the same frame (CSS animations: the
+    // screenshot's animations: 'disabled').
+    await page.evaluate(() => { const r = document.documentElement; if (r.pauseAnimations) { r.pauseAnimations(); r.setCurrentTime(0); } });
     await page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
     const png = await page.screenshot({clip: {x: 0, y: 0, width: w, height: h}, animations: 'disabled'});
     let texts = null;
-    if (measure) texts = await page.evaluate(() => [...document.querySelectorAll('text')].filter((t) => !t.closest('defs, symbol, clipPath, mask, pattern, title, desc')).map((t) => {
+    // One run per element that holds text directly (a <text>, or a <tspan>/<textPath> inside it): its own text, box, size
+    // and paint, with the whole <text>'s content and whether it is inside an aria-hidden element.
+    if (measure) texts = await page.evaluate(() => [...document.querySelectorAll('text, text tspan, text textPath')].filter((t) => !t.closest('defs, symbol, clipPath, mask, pattern, title, desc')).map((t) => {
+      const own = [...t.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join('').trim();
+      if (!own) return null;
       const cs = getComputedStyle(t), b = t.getBoundingClientRect(), m = t.getScreenCTM();
       const k = m ? Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) : 1;
       let opacity = 1, shown = cs.visibility === 'visible' && cs.display !== 'none';
       for (let e = t; e && e.nodeType === 1; e = e.parentElement) { const s = getComputedStyle(e); opacity *= Number(s.opacity); if (s.display === 'none') shown = false; }
-      return {content: (t.textContent || '').trim().slice(0, 200), bbox: {x: b.x, y: b.y, w: b.width, h: b.height}, fontPx: parseFloat(cs.fontSize) * k,
+      const outer = t.closest('text');
+      return {content: own.slice(0, 200), textContent: (outer.textContent || '').trim().slice(0, 200), ariaHidden: Boolean(t.closest('[aria-hidden="true"]')), bbox: {x: b.x, y: b.y, w: b.width, h: b.height}, fontPx: parseFloat(cs.fontSize) * k,
         weight: cs.fontWeight, fill: cs.fill, stroke: cs.stroke, strokePx: parseFloat(cs.strokeWidth) * k, fillOpacity: Number(cs.fillOpacity), opacity, visible: shown && opacity > 0};
-    }));
+    }).filter(Boolean));
     return {ok: true, png, width: w, height: h, texts, pageErrors: errors};
   } catch (e) {
     return {ok: false, error: String(e).slice(0, 200)};

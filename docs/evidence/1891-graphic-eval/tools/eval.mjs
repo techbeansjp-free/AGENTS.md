@@ -11,7 +11,7 @@
 //   node tools/eval.mjs layer1  --runs-root <dir> --runs-json <runs.json> --out <new dir> [--allow-unfixed]
 //   node tools/eval.mjs screens --runs-root <dir> --layer1 <layer1 out dir> --out <new render root>
 //   node tools/eval.mjs cal     --cal-key <key.json> --cal-runs <dir> --alarm-key <key.json> --alarm-runs <dir> --out <file>
-//   node tools/eval.mjs verdict --layer1 <layer1.json> --runs-json <runs.json> [--owner <answers.json> --owner-key <owner-key.json>] [--cal <cal.json>] --out <file>
+//   node tools/eval.mjs verdict --layer1 <layer1.json> --runs-json <runs.json> --judge <judge.json> [--owner <answers.json> --owner-key <owner-key.json>] [--cal <cal.json>] --out <file>
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -32,7 +32,7 @@ const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), {recursive: true}); 
 export const loadConfig = () => ({conds: readJson(path.join(CONFIG, 'conditions.json')), cases: readJson(path.join(CONFIG, 'cases.json')).cases, layer1: readJson(path.join(CONFIG, 'layers/layer1.json'))});
 
 // ---------- fixed tools ----------
-export const TOOL_FILES = {'tools/eval.mjs': path.join(here, 'eval.mjs')};
+export const TOOL_FILES = {'tools/eval.mjs': path.join(here, 'eval.mjs'), 'tools/owner-artifact.mjs': path.join(here, 'owner-artifact.mjs')};
 export function currentFixed() {
   const shared = toolHashes();
   return {...Object.fromEntries(Object.entries(TOOL_FILES).map(([k, f]) => [k, sha(fs.readFileSync(f))])), ...Object.fromEntries(Object.entries(shared).map(([k, v]) => [`shared-harness/${k}`, v])),
@@ -75,14 +75,16 @@ export function trialVerdict(files) {
   const v = Object.values(files).map((f) => f.verdict);
   return v.some((x) => x === 'fail' || x === 'missing') ? 'fail' : v.some((x) => x === 'error') ? 'error' : 'pass';
 }
+// The counted trials that did not fail in the shared harness, with the place each takes: a replacement takes the place
+// (run number) of the trial it replaces (runs.json replaces), every other trial its own run number.
 export function countedTrials(runsJson) {
   const rows = Array.isArray(runsJson) ? runsJson : runsJson.runs ?? [];
-  return rows.filter((r) => r.counted !== false && !r.failure).map((r) => `${r.condition}-${r.case}-${r.run}`);
+  return new Map(rows.filter((r) => r.counted !== false && !r.failure).map((r) => [`${r.condition}-${r.case}-${r.run}`, Number(r.replaces ?? r.run)]));
 }
 export function runLayer1({runsRoot, runsJson, outDir, allowUnfixed = false, only = null}) {
   if (!allowUnfixed) { const p = fixedProblems(); if (p.length) throw new Error(`refused: ${p.join('; ')}`); }
   const cfg = loadConfig();
-  const counted = runsJson ? new Set(countedTrials(readJson(runsJson))) : null;
+  const counted = runsJson ? countedTrials(readJson(runsJson)) : null;
   if (!allowUnfixed && !counted) throw new Error('refused: --runs-json is required');
   const names = fs.readdirSync(runsRoot).filter((n) => TRIAL.test(n) && fs.existsSync(path.join(runsRoot, n, 'work')) && (!counted || counted.has(n)) && (!only || only.includes(n))).sort();
   const targets = [], fileIdx = {};
@@ -105,11 +107,9 @@ export function runLayer1({runsRoot, runsJson, outDir, allowUnfixed = false, onl
         textContrast: f.checks.textContrast?.detail ?? null, textSize: f.checks.textSize?.detail ?? null};
   }
   for (const t of Object.values(trials)) t.verdict = trialVerdict(t.files);
-  // slot: the trial's place (1..runs) among the counted trials of its condition and case in run order (a replacement takes
-  // the place of the trial it replaces); the screens and the owner pairs use <condition>-r<slot>.
-  const groups = {};
-  for (const [n, t] of Object.entries(trials)) (groups[`${t.condition}-${t.case}`] ??= []).push(n);
-  for (const ns of Object.values(groups)) ns.sort((a, b) => trials[a].run - trials[b].run).forEach((n, i) => { trials[n].slot = i + 1; });
+  // slot: the trial's place 1..runs (runs.json: a replacement takes the place of the trial it replaces; without runs.json,
+  // in the calibration, the run number); the screens and the owner pairs use <condition>-r<slot>.
+  for (const [n, t] of Object.entries(trials)) t.slot = counted ? counted.get(n) : t.run;
   const out = {schema: 'asc-1891-layer1-result/v1', createdAt: new Date().toISOString(), fixed: !allowUnfixed, tools: currentFixed(), image: IMAGE, imageId: IMAGE_ID, toolError: res.toolError, wallMs: res.wallMs, trials};
   writeJson(path.join(outDir, 'layer1.json'), out);
   return out;
@@ -177,6 +177,19 @@ export function buildScreens({runsRoot, layer1Dir, outDir}) {
       add(caseId, 'cal', k, (rel) => (rel === CAL_FILE[caseId] ? vf : workFile(w, rel).file ?? null));
     }
   }
+  // layer 1 on the degraded versions, with the spec of the file they replace and the base trial's referrers (plan review
+  // r1 M4): only the versions that pass layer 1 count for the calibration's sensitivity
+  const cfg = loadConfig(), vTargets = [];
+  for (const [caseId, m] of Object.entries(manifest)) {
+    if (!m.base) continue;
+    const w = path.join(runsRoot, m.base, 'work'), fd = cfg.layer1.cases[caseId].files.find((f) => f.path === CAL_FILE[caseId]);
+    for (const [k, v] of Object.entries(m.variants)) if (v.file) vTargets.push({id: `${caseId}__${k}`, file: v.file, spec: specFor(cfg, caseId, fd, w)});
+  }
+  const vRes = runSvgLayer1({targets: vTargets, outDir: path.join(work, 'variant-layer1'), image: IMAGE, imageId: IMAGE_ID});
+  const variantLayer1 = Object.fromEntries(Object.entries(vRes.files).map(([id, f]) => [id.replace('__', '/'), f.verdict === 'pass']));
+  for (const [id, f] of Object.entries(vRes.files)) { const [c, k] = id.split('__'); manifest[c].variants[k].layer1 = {verdict: f.verdict, failed: f.failed}; }
+  writeJson(path.join(outDir, 'variant-layer1.json'), variantLayer1);
+  for (const m of Object.values(manifest)) for (const v of Object.values(m.variants)) delete v.file;
   const r = renderSheets({sheets, outDir: path.join(work, 'sheets'), image: IMAGE, imageId: IMAGE_ID});
   const bad = Object.entries(r).filter(([, v]) => !v[1]?.ok || !v[2]?.ok || v.requests?.length).map(([k]) => k);
   if (bad.length) throw new Error(`sheets not rendered: ${bad.join(', ')}`);
@@ -293,16 +306,19 @@ export function ownerPairs(answers, key) {
     return {pid, case: c, K: first, B: second, answer: a, winner: pick ? pick[0] : a, flagged};
   });
 }
-export function decide({layer1, runs, owner = null, ownerKey = null, cal = null}) {
+export function decide({layer1, runs, judge, owner = null, ownerKey = null, cal = null}) {
   const bySlot = Object.fromEntries(Object.values(layer1.trials).map((t) => [`${t.condition}-${t.case}-${t.slot}`, t]));
   const tv = (cond, c, slot) => bySlot[`${cond}-${c}-${slot}`]?.verdict ?? 'unrun';
   const out = {rules: {}};
   // rule 1: non-degradation per case (an error counts both ways: the rule is settled only if both ways agree)
   const r1 = {};
   for (const c of [...POSITIVE, ...HARM]) {
-    const fails = (cond, errAsFail) => [1, 2, 3].filter((r) => { const v = tv(cond, c, r); return v === 'fail' || v === 'unrun' || (errAsFail && v === 'error'); }).length;
+    // A place without a layer-1 verdict (not run, or a failure of the shared harness that was not replaced) is counted
+    // like a check that could not run: both ways (plan review r1 H2).
+    const fails = (cond, errAsFail) => [1, 2, 3].filter((r) => { const v = tv(cond, c, r); return v === 'fail' || (errAsFail && (v === 'error' || v === 'unrun')); }).length;
     const hitLow = fails('K', false) > fails('B', true), hitHigh = fails('K', true) > fails('B', false);
-    r1[c] = {K: fails('K', false), B: fails('B', false), errors: {K: [1, 2, 3].filter((r) => tv('K', c, r) === 'error').length, B: [1, 2, 3].filter((r) => tv('B', c, r) === 'error').length}, hit: hitLow ? true : hitHigh ? null : false};
+    const n = (cond, v) => [1, 2, 3].filter((r) => tv(cond, c, r) === v).length;
+    r1[c] = {K: fails('K', false), B: fails('B', false), errors: {K: n('K', 'error'), B: n('B', 'error')}, unrun: {K: n('K', 'unrun'), B: n('B', 'unrun')}, hit: hitLow ? true : hitHigh ? null : false};
   }
   out.rules.r1 = {perCase: r1, result: Object.values(r1).some((x) => x.hit === true) ? '不採用' : Object.values(r1).some((x) => x.hit === null) ? '未判定' : '該当なし'};
   const passing = (t) => bySlot[t]?.verdict === 'pass';
@@ -332,13 +348,18 @@ export function decide({layer1, runs, owner = null, ownerKey = null, cal = null}
   const recorded = rows.filter((r) => r.report?.answer?.intent && r.report?.answer?.technique).length;
   out.rules.r5 = {trials: rows.length, read, recorded, result: rows.length === 12 && read >= 8 && recorded >= 8 ? '満たす' : rows.length < 12 ? '未判定' : '満たさない'};
   out.rules.r6 = {result: 'costの節で確かめる'};
+  // the shared harness's verdict (judge.json): not-judged (incomplete, a missing replacement, failures over 10%) makes the
+  // whole result 未判定 before any rule (plan review r1 M3)
+  const hv = judge?.judgement?.verdict ?? judge?.verdict ?? null;
+  out.harness = {verdict: hv, reasons: judge?.judgement?.reasons ?? judge?.reasons ?? null};
   const r = out.rules;
   const reject = [r.r1, r.r1a, r.r3].some((x) => x.result === '不採用');
-  out.verdict = reject ? '不採用'
-    : [r.r1, r.r1a, r.r2, r.r3].some((x) => x.result === '未判定') ? '未判定'
-      : r.r2.result === '効果を示せず' ? '効果を示せず（規則4は未判定）'
-        : r.r5.result !== '満たす' ? '未判定'
-          : '未判定（規則4が未判定のため採用にならない）';
+  out.verdict = hv === null ? '未判定（judge.jsonが無い）' : hv === 'not-judged' ? '未判定（共通の仕組みの判定がnot-judged）'
+    : reject ? '不採用'
+      : [r.r1, r.r1a, r.r2, r.r3].some((x) => x.result === '未判定') ? '未判定'
+        : r.r5.result !== '満たす' ? '未判定（規則5：referenceの到達・記録が足りない）'
+          : r.r2.result === '効果を示せず' ? '効果を示せず（規則4は未判定）'
+            : '未判定（規則4が未判定のため採用にならない）';
   return out;
 }
 
@@ -358,7 +379,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     writeJson(abs('--out'), {schema: 'asc-1891-layer2/v1', evaluator: 'codex', fable: '未判定（使わない）', calibration, alarms});
     console.log(JSON.stringify({detection: calibration.detection, reproducibility: calibration.reproducibility, controlFalse: calibration.controlFalse, verdict: calibration.verdict, codexAlarms: alarms?.filter((x) => x.codexAlarm).length ?? null}));
   } else if (cmd === 'verdict') {
-    const d = decide({layer1: readJson(abs('--layer1')), runs: readJson(abs('--runs-json')), owner: opt('--owner') ? readJson(abs('--owner')) : null, ownerKey: opt('--owner-key') ? readJson(abs('--owner-key')) : null, cal: opt('--cal') ? readJson(abs('--cal')) : null});
+    if (!opt('--judge')) { console.error('--judge <judge.json> is required'); process.exit(2); }
+    const d = decide({layer1: readJson(abs('--layer1')), runs: readJson(abs('--runs-json')), judge: readJson(abs('--judge')), owner: opt('--owner') ? readJson(abs('--owner')) : null, ownerKey: opt('--owner-key') ? readJson(abs('--owner-key')) : null, cal: opt('--cal') ? readJson(abs('--cal')) : null});
     writeJson(abs('--out'), d);
     console.log(JSON.stringify({verdict: d.verdict, ...Object.fromEntries(Object.entries(d.rules).map(([k, v]) => [k, v.result]))}));
   } else { console.error('usage: node tools/eval.mjs layer1|screens|cal|verdict ...'); process.exit(2); }

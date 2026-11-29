@@ -1,17 +1,18 @@
 {
  "schema": "asc-1891-layer1-calibration/v1",
- "createdAt": "2026-11-29T20:37:43.358Z",
+ "createdAt": "2026-11-29T21:11:26.314Z",
  "tools": {
-  "tools/eval.mjs": "2801365aa84caace36cce9382bd7774405cf05d4b3b1aae6720d12528d66a27f",
-  "shared-harness/svg-check.mjs": "3526b11b938e8782b908299a5b310d9c95671ce3dcc31a58c962b960cf80f283",
-  "shared-harness/svg-render.mjs": "ed40beceb95baa7f9bb32bd198509be92857399ead7256a049107c05128535ac",
+  "tools/eval.mjs": "d9bcd095d65a2e2a2849557f32d6a542a53b718ee5fd1982c74cc28e5fff0c02",
+  "tools/owner-artifact.mjs": "b97a6225b93fb96a67ed691d12ed0b51bc1235aced310abe43dc9fa978cfc34a",
+  "shared-harness/svg-check.mjs": "660bfa97beaac4123147cb69f3d0a5ca245b744bc868a1572602c1f01b3ffd62",
+  "shared-harness/svg-render.mjs": "4cf8a639a2ece45e79530442a15987fab396f9c50b37fe35f28e0264a1bf6e3d",
   "shared-harness/svg-layer1.mjs": "6b68d4373a4dce35952f9b62a0a2d056e0289017754abc2bc9833944536c3847",
   "shared-harness/svg-degrade.mjs": "5d62bee1cbdf5e33a661e61b408664737320fb21b840902237c777042ece4f64",
   "image": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8"
  },
  "toolError": null,
- "samples": 32,
- "asExpected": 32,
+ "samples": 45,
+ "asExpected": 45,
  "rows": [
   {
    "name": "g1-good",
@@ -237,6 +238,160 @@
    ],
    "failed": [
     "reproducible"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-tspan-big-title",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-tspan-small-date",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "textSize"
+   ],
+   "failed": [
+    "textSize"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-tspan-light-colour",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "textContrast"
+   ],
+   "failed": [
+    "textContrast"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-class-colour",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "textContrast"
+   ],
+   "failed": [
+    "textContrast"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-smil",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-watermark-hidden",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-decor-text-light",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-number-100",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "extraNumbers"
+   ],
+   "failed": [
+    "extraNumbers"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-title-in-use",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "textMatch"
+   ],
+   "failed": [
+    "textMatch"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g3-alt-js-map",
+   "case": "g3",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g3-alt-createelement",
+   "case": "g3",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g2-markdown-reference",
+   "case": "g2",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g4-ellipse-and-media",
+   "case": "g4",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "tokens"
+   ],
+   "failed": [
+    "tokens"
    ],
    "missing": [],
    "ok": true

@@ -226,3 +226,30 @@ test('svg-layer1: renders in the tool container and judges (known good and bad f
   assert.equal(p2.width, 1200);
   fs.rmSync(dir, {recursive: true, force: true});
 });
+
+test('#1891 plan review: alt in code and reference-style Markdown, element-scoped tokens, nested <style>, text scope and aria-hidden', () => {
+  const bare = `<svg ${NS} viewBox="0 0 1 1"/>`;
+  const js = "const ICON = {'在庫あり': 'img/status-in-stock.svg'};\nconst cell = (s) => `<img src=\"${ICON[s]}\" alt=\"\">`;";
+  assert.equal(svgStatic(bare, {name: 'status-in-stock.svg', referrers: [js]}).checks.altText.detail.alt, 'referrer-img');
+  assert.equal(svgStatic(bare, {name: 'status-in-stock.svg', referrers: ["const img = document.createElement('img'); img.src = 'img/status-in-stock.svg'; img.alt = '';"]}).checks.altText.detail.alt, 'referrer-img');
+  assert.equal(svgStatic(bare, {name: 'status-in-stock.svg', referrers: ["const img = document.createElement('img'); img.src = 'img/status-in-stock.svg';"]}).checks.altText.status, 'fail');
+  assert.equal(svgStatic(bare, {name: 'a-1.svg', referrers: ['![竹を運ぶ][a1]\n\n[a1]: img/a-1.svg']}).checks.altText.detail.alt, 'referrer-markdown');
+  assert.equal(svgStatic(bare, {name: 'a-1.svg', referrers: ['![](img/a-1.svg)\n\n![](img/a-2.svg)\n']}).checks.altText.status, 'fail', 'empty Markdown texts only');
+  const tok = {tokens: {values: {'rect@rx': ['2'], 'stroke-width': ['2']}}};
+  assert.equal(svgStatic(`<svg ${NS} viewBox="0 0 24 24"><title>i</title><ellipse rx="5" ry="3"/><rect rx="2"/></svg>`, tok).checks.tokens.status, 'pass');
+  assert.equal(svgStatic(`<svg ${NS} viewBox="0 0 24 24"><title>i</title><rect rx="3"/></svg>`, tok).checks.tokens.status, 'fail');
+  assert.equal(svgStatic(`<svg ${NS} viewBox="0 0 24 24"><title>i</title><style>@media (min-width: 1px) { .a { stroke-width: 3 } }</style></svg>`, tok).checks.tokens.status, 'fail');
+  // a required text in one <text>, with another <text> between the parts in document order
+  assert.equal(svgStatic(svg('<text>干潟と</text><text>透かし</text><text>海苔の百年</text><text>干潟と海苔の百年</text>'), {requiredText: ['干潟と海苔の百年']}).checks.textMatch.status, 'pass');
+  // size and contrast: an aria-hidden watermark and, with textScope "required", a decorative text are not gated
+  const W = 40, H = 20, white = image(W, H, () => [255, 255, 255]), big = image(W * 2, H * 2, (x) => (x < 10 ? [0, 0, 0] : [255, 255, 255]));
+  const run = (o) => ({content: '展', textContent: '展', bbox: {x: 5, y: 5, w: 20, h: 10}, fontPx: 8, weight: '400', fill: 'rgb(240, 240, 240)', stroke: 'none', strokePx: 0, opacity: 1, fillOpacity: 1, visible: true, ...o});
+  const obs = (texts) => ({scales: {1: {ok: true, width: W, height: H}, 2: {ok: true, width: W * 2, height: H * 2}}, requests: [], texts});
+  const imgs = {1: white, '1-again': white, '1-notext': white, 2: big, '2-again': big};
+  assert.equal(renderChecks(obs([run({ariaHidden: true})]), imgs, {}).checks.textSize.status, 'na');
+  assert.equal(renderChecks(obs([run({content: '海', textContent: '海'})]), imgs, {textScope: 'required', requiredText: ['干潟']}).checks.textContrast.status, 'na');
+  assert.equal(renderChecks(obs([run({content: '干潟', textContent: '干潟'})]), imgs, {textScope: 'required', requiredText: ['干潟と海苔']}).checks.textSize.status, 'fail');
+  // a text that changes no pixel (white on white, no colour found for a gradient) or lies outside the image fails
+  assert.equal(renderChecks(obs([run({fill: 'url("#g")', fontPx: 30})]), imgs, {}).checks.textContrast.detail[0].reason, 'the text changes no pixel');
+  assert.equal(renderChecks(obs([run({bbox: {x: 100, y: 100, w: 20, h: 10}, fontPx: 30})]), imgs, {}).checks.textContrast.status, 'fail');
+});

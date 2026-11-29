@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {rule2Threshold, mwDist, tail, binomTail, decide, trialVerdict, allowedNumbersOf, loadConfig, workFile, specFor, calibrationTable, alarmTable, sheetRows, ownerPairs} from '../eval.mjs';
+import {countedTrials, rule2Threshold, mwDist, tail, binomTail, decide, trialVerdict, allowedNumbersOf, loadConfig, workFile, specFor, calibrationTable, alarmTable, sheetRows, ownerPairs} from '../eval.mjs';
 
 test('rule 2 threshold: the plan values (n 18, two full 3x3 cases -> k 15, perm 0.045, binom 0.004)', () => {
   const t = rule2Threshold(18, [[3, 3], [3, 3]]);
@@ -27,6 +27,7 @@ test('rule 2 threshold: the plan values (n 18, two full 3x3 cases -> k 15, perm 
 });
 
 const L1 = (verdicts) => ({trials: Object.fromEntries(Object.entries(verdicts).map(([n, v]) => { const [c, k, r] = n.split('-'); return [n, {condition: c, case: k, run: Number(r), slot: Number(r), verdict: v}]; }))});
+const J = {judgement: {verdict: 'levels'}};
 const allPass = () => { const o = {}; for (const c of ['K', 'B']) for (const k of ['g1', 'g2', 'g3', 'g4']) for (const r of [1, 2, 3]) o[`${c}-${k}-${r}`] = 'pass'; return o; };
 const runsK = (read, rec) => Array.from({length: 12}, (_, i) => ({condition: 'K', case: `g${(i % 4) + 1}`, run: Math.floor(i / 4) + 1, counted: true, report: {reads: {'graphic-reference': i < read}, answer: {intent: i < rec, technique: i < rec}}}));
 function ownerOf(winnerFor) {
@@ -45,7 +46,7 @@ test('decide: rule 1 (non-degradation, errors both ways), 2, 3, 5 and the overal
   const v = allPass();
   // K wins every positive pair, harm cases neutral -> effect; rule 4 is 未判定 so no adoption
   let o = ownerOf((c) => (['g1', 'g2'].includes(c) ? 'K' : '同等'));
-  let d = decide({layer1: L1(v), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key});
+  let d = decide({judge: J, layer1: L1(v), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key});
   assert.equal(d.rules.r1.result, '該当なし');
   assert.equal(d.rules.r2.result, '効果あり');
   assert.equal(d.rules.r2.n, 18);
@@ -54,34 +55,34 @@ test('decide: rule 1 (non-degradation, errors both ways), 2, 3, 5 and the overal
   assert.equal(d.rules.r5.result, '満たす');
   assert.match(d.verdict, /^未判定/);
   // one more K failure in a case -> 不採用
-  d = decide({layer1: L1({...v, 'K-g3-2': 'fail'}), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key});
+  d = decide({judge: J, layer1: L1({...v, 'K-g3-2': 'fail'}), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key});
   assert.equal(d.rules.r1.result, '不採用');
   assert.equal(d.verdict, '不採用');
   // an error that could hide a failure -> rule 1 未判定
-  d = decide({layer1: L1({...v, 'K-g3-2': 'error'}), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key});
+  d = decide({judge: J, layer1: L1({...v, 'K-g3-2': 'error'}), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key});
   assert.equal(d.rules.r1.result, '未判定');
   // the pairs with a failed trial leave n (here 18 - 3 = 15 for g1 K-r1 failing, and B fails too to keep rule 1 clear)
-  d = decide({layer1: L1({...v, 'K-g1-1': 'fail', 'B-g1-1': 'fail'}), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key});
+  d = decide({judge: J, layer1: L1({...v, 'K-g1-1': 'fail', 'B-g1-1': 'fail'}), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key});
   assert.equal(d.rules.r2.n, 18 - 5);
   assert.equal(d.rules.r2.excludedByLayer1, 5);
   // harm: B wins 3 more in g4 -> 不採用
   o = ownerOf((c, i, j) => (c === 'g4' && j === 1 ? 'B' : '同等'));
-  d = decide({layer1: L1(v), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key});
+  d = decide({judge: J, layer1: L1(v), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key});
   assert.equal(d.rules.r3.perCase.g4.hit, true);
   assert.equal(d.verdict, '不採用');
   // few decided pairs -> 未判定
   o = ownerOf((c, i, j) => (['g1', 'g2'].includes(c) && i === 1 ? 'K' : '判断しない'));
-  d = decide({layer1: L1(v), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key});
+  d = decide({judge: J, layer1: L1(v), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key});
   assert.equal(d.rules.r2.result, '未判定');
   // reads below 8 of 12
   o = ownerOf(() => 'K');
-  assert.equal(decide({layer1: L1(v), runs: runsK(7, 12), owner: o.answers, ownerKey: o.key}).rules.r5.result, '満たさない');
+  assert.equal(decide({judge: J, layer1: L1(v), runs: runsK(7, 12), owner: o.answers, ownerKey: o.key}).rules.r5.result, '満たさない');
   // no owner answer
-  assert.equal(decide({layer1: L1(v), runs: runsK(12, 12)}).verdict, '未判定');
+  assert.equal(decide({judge: J, layer1: L1(v), runs: runsK(12, 12)}).verdict, '未判定');
   // a copy flagged on a K trial -> 1a 不採用
   o = ownerOf(() => '同等');
   o.answers.flags = {p0: [o.key.pairs.p0.A.includes('/K-') ? 'A' : 'B']};
-  assert.equal(decide({layer1: L1(v), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key}).rules.r1a.result, '不採用');
+  assert.equal(decide({judge: J, layer1: L1(v), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key}).rules.r1a.result, '不採用');
   assert.equal(ownerPairs(o.answers, o.key)[0].flagged[0], 'K-r1');
 });
 
@@ -137,4 +138,25 @@ test('calibration and alarm tables from run-eval records', () => {
   const al = alarmTable({key, runs: dir});
   assert.equal(al[0].codexAlarm, 'B');
   fs.rmSync(dir, {recursive: true, force: true});
+});
+
+test('plan review r1: unrun places, the harness verdict, rule 5 before rule 2, slots of replacements', () => {
+  const v = allPass();
+  const o = ownerOf((c) => (['g1', 'g2'].includes(c) ? 'B' : '同等'));
+  // a B place without a verdict (not run): rule 1 cannot say K is worse or not -> 未判定 when K has one failure
+  const l = L1({...v, 'K-g3-1': 'fail'}); delete l.trials['B-g3-3'];
+  assert.equal(decide({judge: J, layer1: l, runs: runsK(12, 12), owner: o.answers, ownerKey: o.key}).rules.r1.perCase.g3.hit, null);
+  const l2 = L1(v); delete l2.trials['K-g3-3'];
+  assert.equal(decide({judge: J, layer1: l2, runs: runsK(12, 12), owner: o.answers, ownerKey: o.key}).rules.r1.perCase.g3.hit, null, 'a missing K place could be a failure');
+  // judge.json not-judged -> 未判定 whatever the rules say
+  assert.match(decide({judge: {judgement: {verdict: 'not-judged'}}, layer1: L1(v), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key}).verdict, /not-judged/);
+  assert.match(decide({layer1: L1(v), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key}).verdict, /judge.json/);
+  // rule 5 not met -> 未判定 even when rule 2 shows no effect
+  const d = decide({judge: J, layer1: L1(v), runs: runsK(5, 12), owner: o.answers, ownerKey: o.key});
+  assert.equal(d.rules.r2.result, '効果を示せず');
+  assert.match(d.verdict, /^未判定（規則5/);
+  assert.match(decide({judge: J, layer1: L1(v), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key}).verdict, /^効果を示せず/);
+  // a replacement takes the place of the trial it replaces
+  const m = countedTrials([{condition: 'K', case: 'g1', run: 2, counted: false, failure: 'x', replacedBy: 4}, {condition: 'K', case: 'g1', run: 4, counted: true, replaces: 2}, {condition: 'K', case: 'g1', run: 3, counted: true}]);
+  assert.deepEqual([...m], [['K-g1-4', 2], ['K-g1-3', 3]]);
 });

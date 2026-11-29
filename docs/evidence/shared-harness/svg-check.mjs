@@ -14,6 +14,7 @@
 // counted apart from violations, never as a pass). spec (per file, from the measurement's config):
 //   {maxBytes, requiredText: [..], allowedNumbers: [..], allowedText: [..] (report), requireAlt: true,
 //    forbidText: true (the request asks for no text), name or referrerSrc + referrers: [texts of the files that use it] (altText),
+//    textScope: "required" (size and contrast only for the <text> holding a required text),
 //    minFontPx, contrast: {normal: 4.5, large: 3, percentile: 0.1}, tokens: {root: {attr: value}, values: {prop: [..]}},
 //    gate: [check names that decide the file's verdict] (default GATE)}
 import zlib from 'node:zlib';
@@ -168,11 +169,15 @@ export function textElements(root) {
 // or a Markdown image ![text](…name) with a non-empty text.
 export function altFromReferrers(spec) {
   if (!(spec.name || spec.referrerSrc) || !spec.referrers?.length) return null;
-  // referrerSrc (a regular expression on the src value) covers names built in code (src="img/status-${key}.svg").
-  const n = spec.referrerSrc ?? spec.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '["\']';
-  for (const r of spec.referrers) {
-    for (const m of String(r).matchAll(/<img\b[^>]*>/gi)) if (new RegExp(`src\\s*=\\s*["'][^"']*${n}`, 'i').test(m[0]) && /\balt\s*=\s*["']/i.test(m[0])) return 'referrer-img';
-    for (const m of String(r).matchAll(/!\[([^\]]*)\]\(([^)\s]+)/g)) if ((spec.name ? m[2].endsWith(spec.name) : new RegExp(n).test(m[2])) && m[1].trim()) return 'referrer-markdown';
+  // A referrer that names the file (or matches referrerSrc, a regular expression for names built in code) counts when it
+  // also gives an alternative anywhere: an alt attribute (alt="" declares a decorative image), an alt property set in
+  // code (img.alt = …, {alt: …}), or a Markdown image with a non-empty text (inline or reference style). The file and the
+  // alt are not tied to one element: a referrer with any alt passes (lenient, the same for every condition).
+  const named = spec.referrerSrc ? new RegExp(spec.referrerSrc) : null;
+  for (const r of spec.referrers.map(String)) {
+    if (!(named ? named.test(r) : r.includes(spec.name))) continue;
+    if (/<img\b[^>]*\balt\s*=\s*["']/i.test(r) || /\.alt\s*=|\balt\s*:/.test(r) || /setAttribute\(\s*['"]alt['"]/.test(r)) return 'referrer-img';
+    if ([...r.matchAll(/!\[([^\]]*)\](\(|\[)/g)].some((m) => m[1].trim())) return 'referrer-markdown';
   }
   return null;
 }
@@ -216,7 +221,8 @@ export function svgStatic(text, spec = {}) {
   // Text of the figure against the request.
   const texts = textElements(root).map((e) => textContent(e)).filter((t) => normText(t));
   const joined = normText(texts.join(''));
-  const required = (spec.requiredText ?? []).map((t) => ({text: t, found: joined.includes(normText(t))}));
+  // A required text is found in one <text> element or in all of them joined in document order (a title split over two).
+  const required = (spec.requiredText ?? []).map((t) => ({text: t, found: joined.includes(normText(t)) || texts.some((x) => normText(x).includes(normText(t)))}));
   checks.textMatch = required.length ? check(required.every((r) => r.found) ? 'pass' : 'fail', {missing: required.filter((r) => !r.found).map((r) => r.text)}) : check('na');
   if (spec.allowedNumbers) {
     const allowed = new Set(spec.allowedNumbers.flatMap(numbersOf));
@@ -245,11 +251,16 @@ export function svgStatic(text, spec = {}) {
     for (const e of all) {
       if (NON_TEXT.has(localName(e.name))) continue;
       const decl = {...Object.fromEntries(Object.entries(e.attrs).map(([k, v]) => [k.toLowerCase(), v])), ...styleDecls(e.attrs.style)};
-      for (const [p, allowed] of Object.entries(values)) if (p in decl && !allowed.map(norm).includes(norm(decl[p]))) bad.push(`<${e.name}> ${p}="${decl[p]}" at line ${e.line}`);
+      // A key "<element>@<property>" applies to that element only (rect@rx: the corner radius, not an ellipse's rx).
+      for (const [key, allowed] of Object.entries(values)) {
+        const [el, p] = key.includes('@') ? key.split('@') : [null, key];
+        if (el && localName(e.name) !== el) continue;
+        if (p in decl && !allowed.map(norm).includes(norm(decl[p]))) bad.push(`<${e.name}> ${p}="${decl[p]}" at line ${e.line}`);
+      }
     }
-    for (const m of styleText.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\{([^}]*)\}/g)) {
+    for (const m of styleText.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\{([^{}]*)\}/g)) {
       const decl = styleDecls(m[1]);
-      for (const [p, allowed] of Object.entries(values)) if (p in decl && !allowed.map(norm).includes(norm(decl[p]))) bad.push(`<style> ${p}: ${decl[p]}`);
+      for (const [p, allowed] of Object.entries(values).filter(([k]) => !k.includes('@'))) if (p in decl && !allowed.map(norm).includes(norm(decl[p]))) bad.push(`<style> ${p}: ${decl[p]}`);
     }
     checks.tokens = check(bad.length ? 'fail' : 'pass', bad.length ? bad.slice(0, 12) : null);
   } else checks.tokens = check('na');
@@ -260,7 +271,7 @@ export function svgStatic(text, spec = {}) {
     const decl = {...e.attrs, ...styleDecls(e.attrs.style)};
     for (const p of COLOR_PROPS) if (p in decl) countColor(decl[p]);
   }
-  for (const m of styleText.matchAll(/\{([^}]*)\}/g)) { const d = styleDecls(m[1]); for (const p of COLOR_PROPS) if (p in d) countColor(d[p]); }
+  for (const m of styleText.matchAll(/\{([^{}]*)\}/g)) { const d = styleDecls(m[1]); for (const p of COLOR_PROPS) if (p in d) countColor(d[p]); }
   const count = (names) => all.filter((e) => names.has(localName(e.name))).length;
   const metrics = {elements: all.length, shapes: count(DRAW), texts: textElements(root).length, groups: count(new Set(['g'])), uses: count(new Set(['use'])),
     gradients: count(new Set(['linearGradient', 'radialGradient'])), filters: count(new Set(['filter'])), patterns: count(new Set(['pattern'])),
@@ -346,7 +357,11 @@ export function renderChecks(obs, images, spec = {}) {
   const same = (a, b) => a && b && a.width === b.width && a.height === b.height && a.data.equals(b.data);
   checks.reproducible = renderProblems.length ? check('error', 'not rendered')
     : check(['1', '2'].every((s) => same(images[s], images[`${s}-again`])) ? 'pass' : 'fail', ['1', '2'].filter((s) => !same(images[s], images[`${s}-again`])).map((s) => `scale ${s} differs`));
-  const texts = (obs.texts ?? []).filter((t) => normText(t.content));
+  // The runs measured: not inside an aria-hidden element (a declared decoration), and with spec.textScope "required"
+  // only the <text> elements that hold a required text (or a part of one), so a watermark or a shadow copy is not gated.
+  const req = (spec.requiredText ?? []).map(normText);
+  const inScope = (t) => !t.ariaHidden && (spec.textScope !== 'required' || req.some((r) => r.includes(normText(t.textContent ?? t.content)) || normText(t.textContent ?? t.content).includes(r)));
+  const texts = (obs.texts ?? []).filter((t) => normText(t.content) && inScope(t));
   const shown = texts.filter((t) => t.visible && t.bbox && t.bbox.w >= 1 && t.bbox.h >= 1);
   if (!texts.length) { checks.textSize = check('na'); checks.textContrast = check('na'); return {checks}; }
   const minPx = spec.minFontPx ?? 12;
@@ -368,7 +383,8 @@ export function renderChecks(obs, images, spec = {}) {
       const d = Math.abs(b[0] - s[0]) + Math.abs(b[1] - s[1]) + Math.abs(b[2] - s[2]);
       if (d > 0) diffs.push({d, s});
     }
-    if (!bgs.length) { rows.push({text: t.content.slice(0, 30), status: 'error', reason: 'empty box'}); continue; }
+    // A box outside the image or text that changes no pixel is not visible: a failure of the file, not of the check.
+    if (!bgs.length) { rows.push({text: t.content.slice(0, 30), status: 'fail', reason: 'box outside the image'}); continue; }
     // The text colour: the computed solid fill (or the stroke for outline-only text) with the effective opacity; for a
     // gradient or pattern fill, the median of the rendered text pixels that differ most from the background.
     let fg = parseCssColor(t.fill);
@@ -376,7 +392,7 @@ export function renderChecks(obs, images, spec = {}) {
     let source = 'fill';
     if (!fg && /^none$/i.test(String(t.fill ?? '').trim())) { fg = parseCssColor(t.stroke); alpha = (fg?.[3] ?? 1) * (t.opacity ?? 1); source = 'stroke'; }
     if (!fg) {
-      if (!diffs.length) { rows.push({text: t.content.slice(0, 30), status: 'error', reason: 'text colour not found'}); continue; }
+      if (!diffs.length) { rows.push({text: t.content.slice(0, 30), status: 'fail', reason: 'the text changes no pixel'}); continue; }
       const top = diffs.sort((a, b) => b.d - a.d).slice(0, Math.max(1, Math.ceil(diffs.length / 2)));
       fg = [0, 1, 2].map((k) => quantile(top.map((p) => p.s[k]), 0.5)); alpha = 1; source = 'rendered';
     }

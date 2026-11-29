@@ -27,6 +27,7 @@ Phase 0の[計画の下書き](../1891-graphic-expression/EVAL_PLAN.md)（main `
 | 8 | 停止の条件5（2bを外す） | 使わない。Codexは費用を報告しないので、呼出しの回数（校正30回、警報18回、再試行は各1回まで）で抑える | 層2がCodexだけになったため |
 | 9 | 試行の数（未決事項9） | 3試行で始める（Phase 0の推奨。仮置き） | ownerの未決事項を推奨どおりに仮置きした（Issueのcomment） |
 | 10 | 層3のownerの答え | 1835の`owner-page.mjs`の組・seedのまま、非公開のArtifactで答えを集める。各側に「模写・依頼に無いロゴ」の印を足す（規則1a） | 人の項目を同じ画面で記録する（下書き7節） |
+| 11 | （計画のレビュー1回目） | 層1：`tspan`ごとに大きさ・色を測る、g1は依頼の文字を持つ`text`だけを門にする（`aria-hidden`の文字は測らない）、見えない文字は検査失敗でなく不合格、SMILは時刻0で止める、使う側の代替をcodeの代入・Markdownの参照式にも広げる、`rx`/`ry`は`rect`だけ、`@media`の中のtokenも照合。規則：判定の無い場所は規則1で両方に数える、規則5を満たさなければ規則2より先に未判定、`judge.json`のnot-judgedを道具で見る、置き換えは置き換えた場所に入る、劣化版にも層1を当てる、ownerの答えの形式とArtifactの道具（`tools/owner-artifact.mjs`）を固定、停止の条件6のやり直しの扱い | [review/r1.md](review/r1.md)のHigh 4・Medium 7・Low 8 |
 
 収束の観測（下書き7節）：g1の6試行の主役（ベか舟、海苔の網・道具、干潟・海の風景、人物、文字だけ、その他）・配色の系統・技法（完了の報告に書かれたもの）を、進行役が描画を見て数え、#1804 ui02の12試行の数え（12/12が水面と舟の図）と並べる。盲検ではなく、記述統計の参考で、規則に入れない。
 
@@ -46,7 +47,7 @@ Phase 0の[計画の下書き](../1891-graphic-expression/EVAL_PLAN.md)（main `
 6. probe（K・B各1回、ownerが承認した目印のfile。`results/probe-approval.json`）。停止の条件1・2を確かめる。
 7. 生成24試行（`run-all.mjs`）。最初の4試行の後に停止の条件2・3を確かめる。
 8. 収集（`collect.mjs`）と判定（`judge.mjs`）、層1（`tools/eval.mjs layer1`）。
-9. 見本のsheet（`tools/eval.mjs screens`）、層2a・2b（`make-packets.mjs`・`run-eval.mjs --evaluator codex`）、表（`tools/eval.mjs cal`）。
+9. 見本のsheetと劣化版の層1（`tools/eval.mjs screens`）、層2a・2b（`make-packets.mjs`。校正の束は作れない劣化版を除くため`--allow-missing`・`run-eval.mjs --evaluator codex --methods P --retries 1`）、表（`tools/eval.mjs cal`）。この一連は、固定の前に、校正の見本で作った24試行の模擬のruns rootでモデルなし（`run-eval.mjs --dry-run`）に通した。
 10. 層3のページ（`owner-page.mjs`→Artifact）。対応表のsha256をcommitする。ownerの判断は作らない。
 11. 規則の当てはめ（`tools/eval.mjs verdict`）。ownerの答えが無い間は規則1a・2・3が未判定。
 12. 結果の独立レビュー。
