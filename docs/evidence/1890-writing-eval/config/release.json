@@ -1,0 +1,24 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here for that condition.",
+ "K": {
+  "kind": "candidate",
+  "asset": "agent-skill-chain-0.5.162.tgz",
+  "assetSha256": "e9a381fca18358c410724e0456a497d374575fbcb1e6d55bfb305d0e158f9e85",
+  "packedFromCommit": "a24af261e924046a36aff250fbfcc8e91ffc17d5",
+  "packCommand": "node docs/evidence/shared-harness/candidate.mjs a24af261e924046a36aff250fbfcc8e91ffc17d5 <scratch>/candK --reference docs/evidence/1890-writing-eval/candidate/writing.md=skills/asc/references/writing.md --entry docs/evidence/1890-writing-eval/candidate/entry.txt --skill skills/asc/SKILL.md --after 仕様書（要求・機能・画面などの仕様を記述した文書）を書く・直す変更では --version=0.5.162 --max-entry-bytes 300",
+  "note": "条件K。v0.5.162のsource（a24af261）に文章の表現のreferenceと入口の1文を足した評価用の候補。公開しない。この測定だけに使う。mainの配布Skillは変えない。",
+  "baseRelease": "v0.5.162 (GitHub Release, Latest on 2026-11-30; source-commit.txt and the release notes name a24af261)",
+  "differsFromReleaseOnly": ["package.json", "release-identity.json", "skills/asc/SKILL.md", "skills/asc/references/writing.md", "src/runtime-files.json"],
+  "differsNote": "Confirmed on 2026-11-30: the packed tarball and the GitHub Release v0.5.162 asset were unpacked and compared with diff -rq (../candidate/diff-rq.txt); only these files differ (SKILL.md: the 199-byte entry paragraph, 34,566 -> 34,765 bytes; writing.md: new, 2,981 bytes)."
+ },
+ "B": {
+  "kind": "release",
+  "tag": "v0.5.162",
+  "targetCommit": "a24af261e924046a36aff250fbfcc8e91ffc17d5",
+  "asset": "agent-skill-chain-0.5.162.tgz",
+  "assetSha256": "1b8bdb336e940765ddac29cf521b75da006538d7a8282249cd5b63f584dc5f5c",
+  "verified": "2026-11-30: gh release download v0.5.162 (Latest in gh release list); the sha256 of the tarball equals its line in SHA256SUMS, the asset digest of the release and the Package SHA256 of the release notes (Source a24af261, Verified PR #1916); source-commit.txt names a24af261.",
+  "note": "条件B＝現行のリリース版（固定の時点でLatestのGitHub Release）。固定の前に新しいreleaseがLatestになっても、Kのbaseと揃えるためv0.5.162のままとする。"
+ }
+}

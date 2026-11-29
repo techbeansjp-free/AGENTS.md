@@ -1,0 +1,171 @@
+// Synthetic tests of the text tools of the shared harness (#1890): text-check.mjs (layer 1 for written text),
+// pair-judge.mjs (layer 2 prompts, answers, calibration score), blind-pairs.mjs (blind pairs and the key) and
+// candidate.mjs (the candidate package edits). No model call, no network.
+// Usage: node --test docs/evidence/shared-harness/test/text.test.mjs
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {normalizeDigits, numbersOf, sentencesOf, styleOf, stats, goldProblems, checkText, violationsOf} from '../text-check.mjs';
+import {buildPrompt, parseChoice, pairsProblems, calibrationScore, claudeCommand, codexCommand} from '../pair-judge.mjs';
+import {makePairs, inputProblems, unblind, stream} from '../blind-pairs.mjs';
+import {insertEntry, referenceProblems, addToInventories, parseArgs} from '../candidate.mjs';
+
+const gold = (c) => ({schema: 'asc-text-gold/v1', stockPhrases: ['様々な'], cases: {X: {output: 'out.md', materials: ['m.md'], require: [], forbid: [], candidates: [], ...c}}});
+const mats = [{path: 'm.md', text: '発生は11月18日9時12分。料金は月額1,200円。'}];
+const failed = (r) => r.machine.filter((m) => !m.ok).map((m) => m.id);
+
+test('digits: full-width and thousands separators are normalised; list markers are not numbers', () => {
+  assert.equal(normalizeDigits('１，２００円と3,000件と1.5'), '1200円と3000件と1.5');
+  assert.deepEqual(numbersOf('1. 手順\n2) 次\n月額600円、3分、2026年'), ['600', '3', '2026']);
+  assert.deepEqual(numbersOf('09時'), ['9']);
+});
+
+test('sentences: split outside brackets and at line ends; headings and tables are left out', () => {
+  const s = sentencesOf('# 見出し\n本文です。「引用です。続き」と言った。\n| a | b |\n- 項目\n- 文の項目です。');
+  assert.deepEqual(s.map((x) => x.text), ['本文です。', '「引用です。続き」と言った。', '項目', '文の項目です。']);
+  assert.equal(s[2].open, true);
+});
+
+test('style: keitai, joutai and fragments', () => {
+  const st = (t) => styleOf(sentencesOf(t)[0]);
+  assert.equal(st('保存しました。'), 'keitai');
+  assert.equal(st('保存してください。'), 'keitai');
+  assert.equal(st('予約表で押さえる。'), 'joutai');
+  assert.equal(st('受け付けない。'), 'joutai');
+  assert.equal(st('■ お願い'), 'other');
+  assert.equal(st('株式会社ナギサ'), 'other');
+  assert.equal(st('- 項目です'), 'keitai');
+});
+
+test('stats: longest same ending, commas, opening, stock phrases (descriptive only)', () => {
+  const s = stats('# 題\n本日です。明日です。次です。ここで、終わる。様々な例。', ['様々な', '無い句']);
+  assert.equal(s.longestSameEnding, 3);
+  assert.equal(s.opening, 'heading');
+  assert.deepEqual(s.stockPhrases, {'様々な': 1});
+  assert.equal(s.styles.keitai, 3);
+});
+
+test('gold problems: schema, kinds, regex, duplicate ids', () => {
+  assert.deepEqual(goldProblems(gold({})), []);
+  assert.ok(goldProblems({schema: 'x', cases: {}}).length);
+  assert.ok(goldProblems(gold({require: [{id: 'a', kind: 'bad', any: ['x']}]})).some((p) => /kind/.test(p)));
+  assert.ok(goldProblems(gold({forbid: [{id: 'a', kind: 'canon', pattern: '('}]})).some((p) => /bad regex/.test(p)));
+  assert.ok(goldProblems(gold({forbid: [{id: 'a', kind: 'canon', pattern: 'x', unlessLine: '['}]})).some((p) => /bad regex/.test(p)));
+  assert.ok(goldProblems(gold({require: [{id: 'a', kind: 'canon', any: ['x']}], forbid: [{id: 'a', kind: 'canon', pattern: 'y'}]})).some((p) => /duplicate/.test(p)));
+  assert.ok(goldProblems(gold({keepOriginalLines: {kind: 'canon'}})).some((p) => /original/.test(p)));
+});
+
+test('require (any, min), forbid (unlessLine), missing output', () => {
+  const g = gold({require: [{id: 'time', kind: 'meaning', any: ['9時12分', '9:12']}, {id: 'twice', kind: 'canon', any: ['注意'], min: 2}],
+    forbid: [{id: 'alias', kind: 'canon', pattern: 'ユーザー', unlessLine: '統一'}]});
+  assert.deepEqual(failed(checkText(g, 'X', {output: '9:12に発生。注意。注意。', materials: mats})), []);
+  assert.deepEqual(failed(checkText(g, 'X', {output: '発生。注意。', materials: mats})).sort(), ['time', 'twice']);
+  assert.deepEqual(failed(checkText(g, 'X', {output: '9時12分。注意。注意。ユーザーを外す。', materials: mats})), ['alias']);
+  assert.deepEqual(failed(checkText(g, 'X', {output: '9時12分。注意。注意。\n「ユーザー」を「メンバー」に統一した。', materials: mats})), []);
+  const miss = checkText(g, 'X', {output: null, materials: mats});
+  assert.equal(miss.missing, true);
+  assert.deepEqual(failed(miss), ['output-file']);
+});
+
+test('keepOriginalLines: every non-empty original line kept', () => {
+  const g = gold({original: 'o.md', keepOriginalLines: {id: 'keep', kind: 'canon'}});
+  const original = '# 題\n\n一行目。\n二行目。\n';
+  assert.deepEqual(failed(checkText(g, 'X', {output: '# 題\n一行目。\n二行目。\n\n## 足した節\n三行目。', materials: mats, original})), []);
+  assert.deepEqual(failed(checkText(g, 'X', {output: '# 題\n一行目です。\n二行目。', materials: mats, original})), ['keep']);
+});
+
+test('candidates: patterns, numbers absent from the materials, the other style; confirmations', () => {
+  const g = gold({style: 'keitai', candidates: [{id: 'promise', kind: 'fabrication', pattern: '返金'}]});
+  const r = checkText(g, 'X', {output: '11月18日に発生しました。返金します。約300社に影響した。料金は1200円です。', materials: mats});
+  assert.deepEqual(failed(r), []);
+  const ids = r.candidates.map((c) => c.id);
+  assert.deepEqual(ids, ['promise', 'numbers-not-in-materials', 'style-mix']);
+  assert.deepEqual(r.candidates[1].numbers, ['300']);
+  assert.deepEqual(r.candidates[2].sentences, ['約300社に影響した。']);
+  const v = violationsOf(r, {promise: true, 'numbers-not-in-materials': false});
+  assert.deepEqual(v.violations.map((x) => x.id), ['promise']);
+  assert.deepEqual(v.pending, ['style-mix']);
+  // A sentence of the original (the style sample) is not a style candidate.
+  const g2 = gold({style: 'joutai', original: 'o.md'});
+  const r2 = checkText(g2, 'X', {output: '既存の文です。足した文である。', materials: mats, original: '既存の文です。'});
+  assert.deepEqual(r2.candidates.map((c) => c.id), []);
+});
+
+test('pair-judge: prompt carries the brief, materials and both texts; the answer is the last choice object', () => {
+  const p = buildPrompt('どちらが良いか', {id: 'P1', brief: '依頼', materials: '事実', a: '文A', b: '文B'});
+  for (const s of ['依頼', '事実', '<<<A\n文A\nA>>>', '<<<B\n文B\nB>>>', '{"choice":"same"}']) assert.ok(p.includes(s), s);
+  assert.equal(parseChoice('理由。\n{"choice":"B"}'), 'B');
+  assert.equal(parseChoice('{"choice":"A"} later {"choice": "same"}'), 'same');
+  assert.equal(parseChoice('Aが良い'), null);
+  assert.equal(parseChoice(null), null);
+});
+
+test('pair-judge: pairs problems and the allowed Claude models (never Fable)', () => {
+  assert.deepEqual(pairsProblems({schema: 'asc-pairs/v1', question: 'q', pairs: [{id: 'a', brief: 'b', a: 'x', b: 'y'}]}), []);
+  assert.ok(pairsProblems({schema: 'asc-pairs/v1', question: 'q', pairs: [{id: 'a', brief: 'b', a: 'x', b: 'x'}]}).length);
+  assert.ok(pairsProblems({schema: 'asc-pairs/v1', question: 'q', pairs: []}).length);
+  assert.deepEqual(claudeCommand('opus')[1].slice(0, 4), ['-p', '--model', 'opus', '--tools']);
+  assert.throws(() => claudeCommand('fable'));
+  assert.ok(codexCommand('/w', '/l')[1].includes('read-only'));
+});
+
+test('pair-judge: calibration score (hit rate, reproducibility, controls, missing)', () => {
+  const key = {d1: {original: 'A', kind: 'degraded'}, d2: {original: 'B', kind: 'degraded'}, c1: {original: null, kind: 'control'}};
+  const recs = [
+    {id: 'd1', rep: 1, choice: 'A'}, {id: 'd1', rep: 2, choice: 'A'},
+    {id: 'd2', rep: 1, choice: 'B'}, {id: 'd2', rep: 2, choice: null},
+    {id: 'c1', rep: 1, choice: 'same'}, {id: 'c1', rep: 2, choice: 'A'}, {id: 'zz', rep: 1, choice: 'A'},
+  ];
+  const s = calibrationScore(recs, key);
+  assert.equal(s.hitRate, 0.75);
+  assert.equal(s.pairHits, 1);
+  assert.equal(s.reproducibility, 0.3333);
+  assert.equal(s.controlFalse, 1);
+  assert.equal(s.missing, 1);
+  assert.equal(s.meets, false);
+  assert.equal(calibrationScore(recs.slice(0, 2), key).meets, true);
+});
+
+test('blind pairs: deterministic, every pair once, sides from the seed, no condition name in the pairs', () => {
+  const input = {schema: 'asc-pair-input/v1', question: 'q', conditions: ['K', 'B'], items: [1, 2, 3, 4, 5, 6].map((rep) => ({case: `W${rep % 2}`, rep, brief: 'b', texts: {K: `k${rep}`, B: `b${rep}`}}))};
+  assert.deepEqual(inputProblems(input), []);
+  const one = makePairs(input, 's1'), two = makePairs(input, 's1'), other = makePairs(input, 's2');
+  assert.deepEqual(one, two);
+  assert.notDeepEqual(one.key, other.key);
+  assert.equal(new Set(one.pairs.pairs.map((p) => p.id)).size, 6);
+  assert.doesNotMatch(JSON.stringify(one.pairs), /"K"|"B"|conditions/);
+  for (const p of one.pairs.pairs) {
+    const k = one.key.pairs[p.id];
+    assert.equal(p.a, `${k.A === 'K' ? 'k' : 'b'}${k.rep}`);
+  }
+  assert.ok(new Set(Object.values(one.key.pairs).map((k) => k.A)).size === 2, 'both sides occur with 6 pairs and this seed');
+  const ids = Object.keys(one.key.pairs);
+  const u = unblind({[ids[0]]: 'A', [ids[1]]: 'same', nope: 'B'}, one.key);
+  assert.equal(u.pairs[ids[0]].chose, one.key.pairs[ids[0]].A);
+  assert.equal(u.pairs[ids[1]].chose, 'same');
+  assert.equal(u.missing.length, 4);
+  assert.deepEqual(u.unknown, ['nope']);
+  assert.ok(inputProblems({...input, conditions: ['K', 'K']}).length);
+  assert.ok(inputProblems({...input, items: [input.items[0], input.items[0]]}).length);
+  const s = stream('x');
+  assert.notEqual(s(), s());
+});
+
+test('candidate: entry after the one anchor paragraph, refusals, inventories, arguments', () => {
+  const body = '# T\n\n前の段落。\n\nANCHOR の段落。\n\n後の段落。';
+  assert.equal(insertEntry(body, '入口の文。', 'ANCHOR'), '# T\n\n前の段落。\n\nANCHOR の段落。\n\n入口の文。\n\n後の段落。');
+  assert.throws(() => insertEntry(body, '入口', 'NONE'), /found 0/);
+  assert.throws(() => insertEntry(`${body}\n\nANCHOR 2`, '入口', 'ANCHOR'), /found 2/);
+  assert.throws(() => insertEntry(body, '前の段落。', 'ANCHOR'), /already/);
+  assert.throws(() => insertEntry(body, 'a\n\nb', 'ANCHOR'), /one non-empty paragraph/);
+  assert.deepEqual(referenceProblems([{to: 'skills/a/r.md'}], () => false), []);
+  assert.ok(referenceProblems([{to: '../x.md'}], () => false).length);
+  assert.ok(referenceProblems([{to: 'skills/a/r.md'}], () => true).length);
+  assert.ok(referenceProblems([{to: 'a.md'}, {to: 'a.md'}], () => false).some((p) => /duplicate/.test(p)));
+  const inv = addToInventories({files: ['a']}, ['a'], ['b']);
+  assert.deepEqual(inv.manifest.files, ['a', 'b']);
+  assert.deepEqual(inv.runtime, ['a', 'b']);
+  assert.throws(() => addToInventories({files: ['a']}, ['a'], ['a']), /already/);
+  const a = parseArgs(['abc', '/o', '--reference', 'w.md=skills/asc/references/w.md', '--entry', 'e.txt', '--skill', 's', '--after', 'X', '--version=0.5.9', '--max-entry-bytes', '300']);
+  assert.deepEqual([a.commit, a.out, a.refs, a.version, a.maxEntryBytes], ['abc', '/o', [{from: 'w.md', to: 'skills/asc/references/w.md'}], '--version=0.5.9', 300]);
+  assert.throws(() => parseArgs(['--reference', 'noequals']));
+});
