@@ -4,7 +4,7 @@
 // Usage:
 //   node container.mjs lock <project-dir> [--add <pkg@ver>...]   package-lock.jsonを作る（npm install --ignore-scripts）
 //   node container.mjs shadcn-add <project-dir> <overlay-dir> <component>...   shadcn/uiの部品を足し、変わったfileだけをoverlayへ書く
-//   node container.mjs run <project-dir> <out-json> [--overlay <dir>]... [--label <name>] [--runs <n>] [--mode form|basic] [--skip-checks] [--npm-install]
+//   node container.mjs run <project-dir> <out-json> [--overlay <dir>]... [--label <name>] [--runs <n>] [--mode form|basic|lp|business|dashboard|seed|dschange] [--skip-checks] [--npm-install] [--shots]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -71,7 +71,7 @@ function countViolations(name) {
   const has = (f) => exec(name, `test -e ${f}`).code === 0;
   const json = (out) => { const i = out.search(/[[{]/); try { return JSON.parse(out.slice(i)); } catch { return null; } };
   const c = {};
-  if (has('tools/check-tokens.mjs')) { const j = json(exec(name, 'node tools/check-tokens.mjs --json').out); c.tokens = j ? j.errors.length : 'unreadable'; c.tokensUnused = j ? j.unused.length : null; }
+  if (has('tools/check-tokens.mjs')) { const j = json(exec(name, 'node tools/check-tokens.mjs --json').out); c.tokens = j ? j.errors.length : 'unreadable'; c.tokensUnused = j ? j.unused.length : null; if (j) c.tokensByCheck = j.errors.reduce((a, e) => { const k = String(e).split(' ')[0]; return {...a, [k]: (a[k] ?? 0) + 1}; }, {}); }
   if (has('tools/check-boundaries.mjs')) c.boundaries = (exec(name, 'node tools/check-boundaries.mjs').out.match(/^NG /gm) ?? []).length;
   if (has('stylelint.config.mjs')) {
     // 注釈（stylelint-disable）で消した違反も数える。注釈の数は別に記録する。
@@ -112,7 +112,7 @@ export function shadcnAdd(projectDir, overlayDir, components) {
   } finally { docker('rm', '-f', name); }
 }
 
-export function run(projectDir, outJson, {overlays = [], label = path.basename(projectDir), runs = 5, skipChecks = false, mode = 'form', npmInstall = false} = {}) {
+export function run(projectDir, outJson, {overlays = [], label = path.basename(projectDir), runs = 5, skipChecks = false, mode = 'form', npmInstall = false, shots = false} = {}) {
   const name = startContainer();
   const cleanup = [];
   const res = {schema: 'asc-1880-measure/v1', label, image: IMAGE, imageId: docker('image', 'inspect', IMAGE, '--format', '{{.Id}}').out.trim(), startedAt: new Date().toISOString(), steps: {}};
@@ -151,7 +151,9 @@ export function run(projectDir, outJson, {overlays = [], label = path.basename(p
     exec(name, 'nohup npx next start -p 3000 > /tmp/server.log 2>&1 &');
     const ready = exec(name, 'for i in $(seq 1 60); do node -e "fetch(\'http://127.0.0.1:3000/\').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" && exit 0; sleep 1; done; exit 1');
     if (ready.code !== 0) throw new Error(`server not ready: ${exec(name, 'tail -20 /tmp/server.log').out}`);
-    const m = step('measure', exec(name, `node measure.mjs http://127.0.0.1:3000 /tmp/measure.json ${runs} ${mode}`, {cwd: MEASURE}));
+    const m = step('measure', exec(name, `node measure.mjs http://127.0.0.1:3000 /tmp/measure.json ${runs} ${mode}${shots ? ' /tmp/shots' : ''}`, {cwd: MEASURE}));
+    // 盲検の画面は結果のjsonの隣（<out>.shots/）へ出す。repositoryへは写さない。
+    if (shots) { fs.mkdirSync(`${outJson}.shots`, {recursive: true}); docker('cp', `${name}:/tmp/shots/.`, `${outJson}.shots`); }
     const got = docker('cp', `${name}:/tmp/measure.json`, `${outJson}.tmp`);
     if (got.code === 0) { res.measure = JSON.parse(fs.readFileSync(`${outJson}.tmp`, 'utf8')); fs.rmSync(`${outJson}.tmp`); } else res.measureError = tail(m.out);
     res.serverLogTail = tail(exec(name, 'tail -15 /tmp/server.log').out, 15);
@@ -174,7 +176,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (cmd === 'shadcn-add') console.log(JSON.stringify(shadcnAdd(path.resolve(dir), path.resolve(rest[0]), rest.slice(1)), null, 1));
   else if (cmd === 'lock') console.log(JSON.stringify(lock(path.resolve(dir), many('--add'))));
   else if (cmd === 'run') {
-    const r = run(path.resolve(dir), path.resolve(rest[0]), {overlays: many('--overlay').map((d) => path.resolve(d)), label: one('--label'), runs: Number(one('--runs', 5)), mode: one('--mode', 'form'), npmInstall: rest.includes('--npm-install'), skipChecks: rest.includes('--skip-checks')});
+    const r = run(path.resolve(dir), path.resolve(rest[0]), {overlays: many('--overlay').map((d) => path.resolve(d)), label: one('--label'), runs: Number(one('--runs', 5)), mode: one('--mode', 'form'), npmInstall: rest.includes('--npm-install'), shots: rest.includes('--shots'), skipChecks: rest.includes('--skip-checks')});
     console.log(JSON.stringify({label: r.label, error: r.error ?? null, steps: Object.fromEntries(Object.entries(r.steps).map(([k, v]) => [k, [v.code, v.ms]]))}));
   } else { console.error('usage: node container.mjs lock <dir> | run <dir> <out-json> [--overlay <dir>]...'); process.exit(2); }
 }
