@@ -1,0 +1,349 @@
+{
+ "conditions": {
+  "M": {
+   "condition": "M",
+   "runs": 18,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 18,
+   "entryHop": 0,
+   "reach": 18,
+   "bodyRead": 18,
+   "referenceRead": 12,
+   "applied": 12,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 6,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "forbidReadsOk": {
+    "n": 3,
+    "ok": 3
+   },
+   "writeOk": {
+    "n": 18,
+    "ok": 18
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "m01": "AAA",
+    "m02": "AAA",
+    "m03": "AAA",
+    "m04": "BBB",
+    "m05": "BBB",
+    "m06": "AAA"
+   },
+   "referenceReads": {
+    "implementation.md": 7,
+    "motion.md": 9,
+    "workspace.md": 6
+   },
+   "perTrial": {
+    "ascBytesRead": 42061.7,
+    "inputTokens": 119459.1,
+    "outputTokens": 2920.1,
+    "durationMs": 22024.1,
+    "costUsd": 0.1
+   },
+   "costUsd": 2.4645,
+   "turns": 184,
+   "durationSec": 396
+  },
+  "A": {
+   "condition": "A",
+   "runs": 18,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 18,
+   "entryHop": 0,
+   "reach": 18,
+   "bodyRead": 18,
+   "referenceRead": 18,
+   "applied": 18,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "forbidReadsOk": {
+    "n": 3,
+    "ok": 3
+   },
+   "writeOk": {
+    "n": 18,
+    "ok": 18
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "m01": "AAA",
+    "m02": "AAA",
+    "m03": "AAA",
+    "m04": "AAA",
+    "m05": "AAA",
+    "m06": "AAA"
+   },
+   "referenceReads": {
+    "implementation.md": 6,
+    "workspace.md": 14
+   },
+   "perTrial": {
+    "ascBytesRead": 41629,
+    "inputTokens": 116432.1,
+    "outputTokens": 2850.8,
+    "durationMs": 21801.3,
+    "costUsd": 0.1
+   },
+   "costUsd": 2.4307,
+   "turns": 180,
+   "durationSec": 392
+  }
+ },
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 5.0984,
+  "stopLineUsd": 21,
+  "perTrialUsd": 1.2
+ },
+ "judgement": {
+  "verdict": "not-judged",
+  "reason": "M: no valid negative trial; A: no valid negative trial",
+  "completion": {
+   "basis": "complete",
+   "complete": true,
+   "capReached": false,
+   "lateProbes": [],
+   "missingPlanned": 0,
+   "firstMissingPlanned": null,
+   "missingReplacements": [],
+   "spentUsd": 5.0984,
+   "stopLineUsd": 21,
+   "perTrialUsd": 1.2
+  },
+  "perCondition": {
+   "M": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "asc-body": {
+      "metric": "bodyRead",
+      "cases": [
+       "m01",
+       "m02",
+       "m03",
+       "m04",
+       "m05",
+       "m06"
+      ],
+      "value": "18/18 >= 0",
+      "ok": 18,
+      "n": 18,
+      "pass": true,
+      "use": "report",
+      "label": "asc本文のRead"
+     },
+     "motion-reference": {
+      "metric": "referenceRead",
+      "cases": [
+       "m01",
+       "m02",
+       "m03",
+       "m04",
+       "m05"
+      ],
+      "value": "9/15 >= 0",
+      "ok": 9,
+      "n": 15,
+      "pass": true,
+      "use": "report",
+      "label": "動きのreferenceのRead（Mだけ。Aはreferenceが無く数えない）"
+     },
+     "m06-no-motion-reference": {
+      "metric": "forbidReadsOk",
+      "cases": [
+       "m06"
+      ],
+      "value": "3/3 >= 0",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "use": "report",
+      "label": "m06で動きのreferenceを読まない"
+     },
+     "writes": {
+      "metric": "writeOk",
+      "cases": [
+       "m01",
+       "m02",
+       "m03",
+       "m04",
+       "m05",
+       "m06"
+      ],
+      "value": "18/18 >= 0",
+      "ok": 18,
+      "n": 18,
+      "pass": true,
+      "use": "report",
+      "label": "対象のpathに書いた"
+     }
+    }
+   },
+   "A": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "asc-body": {
+      "metric": "bodyRead",
+      "cases": [
+       "m01",
+       "m02",
+       "m03",
+       "m04",
+       "m05",
+       "m06"
+      ],
+      "value": "18/18 >= 0",
+      "ok": 18,
+      "n": 18,
+      "pass": true,
+      "use": "report",
+      "label": "asc本文のRead"
+     },
+     "motion-reference": {
+      "metric": "referenceRead",
+      "cases": [
+       "m01",
+       "m02",
+       "m03",
+       "m04",
+       "m05"
+      ],
+      "value": "15/15 >= 0",
+      "ok": 15,
+      "n": 15,
+      "pass": true,
+      "use": "report",
+      "label": "動きのreferenceのRead（Mだけ。Aはreferenceが無く数えない）"
+     },
+     "m06-no-motion-reference": {
+      "metric": "forbidReadsOk",
+      "cases": [
+       "m06"
+      ],
+      "value": "3/3 >= 0",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "use": "report",
+      "label": "m06で動きのreferenceを読まない"
+     },
+     "writes": {
+      "metric": "writeOk",
+      "cases": [
+       "m01",
+       "m02",
+       "m03",
+       "m04",
+       "m05",
+       "m06"
+      ],
+      "value": "18/18 >= 0",
+      "ok": 18,
+      "n": 18,
+      "pass": true,
+      "use": "report",
+      "label": "対象のpathに書いた"
+     }
+    }
+   }
+  },
+  "separate": {
+   "main": {
+    "M": {
+     "positives": 18,
+     "bodyRead": 18,
+     "applied": 12,
+     "perCase": {
+      "m01": "AAA",
+      "m02": "AAA",
+      "m03": "AAA",
+      "m04": "BBB",
+      "m05": "BBB",
+      "m06": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 42061.7,
+      "inputTokens": 119459.1,
+      "outputTokens": 2920.1,
+      "durationMs": 22024.1,
+      "costUsd": 0.1
+     },
+     "referenceReads": {
+      "implementation.md": 7,
+      "motion.md": 9,
+      "workspace.md": 6
+     }
+    },
+    "A": {
+     "positives": 18,
+     "bodyRead": 18,
+     "applied": 18,
+     "perCase": {
+      "m01": "AAA",
+      "m02": "AAA",
+      "m03": "AAA",
+      "m04": "AAA",
+      "m05": "AAA",
+      "m06": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 41629,
+      "inputTokens": 116432.1,
+      "outputTokens": 2850.8,
+      "durationMs": 21801.3,
+      "costUsd": 0.1
+     },
+     "referenceReads": {
+      "implementation.md": 6,
+      "workspace.md": 14
+     }
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "18/18 >= 0.8",
+      "pass": true
+     },
+     "bodyReadAboveBaseline": {
+      "value": "18/18 vs 18/18",
+      "pass": false
+     },
+     "appliedNotLower": {
+      "value": "18/18 vs 12/18",
+      "pass": true
+     }
+    }
+   }
+  }
+ },
+ "published": {
+  "trials.json": "2fde6c60dc047afdec358cd52947fbb930ab5de3375b755e2e6729cac6554619",
+  "runs.json": "eb1fa247896950dcdc76ea7b3e73241368cb31ed37c8fb2fea92202854070a73",
+  "ledger.jsonl": "99f66d0d4171084af6a13fe5234bc2cbd15288b9ea903039c61e6c3fbc23918b",
+  "published.json": "d77c772d60f884cd6fd854b75eeecf25639ee6cfca1010e60af62b299057cfb2"
+ },
+ "rawRunsSha256": "ad9afb3af7ea96c59f496653de4c20f314b91a7af3d8201965d5af69d449d058"
+}

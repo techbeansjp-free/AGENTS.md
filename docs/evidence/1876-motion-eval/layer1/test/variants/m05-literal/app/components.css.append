@@ -1,0 +1,2 @@
+#phone { transition: transform 150ms ease; }
+#phone:focus { transform: scale(1.01); }

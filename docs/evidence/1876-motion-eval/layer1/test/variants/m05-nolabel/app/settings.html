@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>アカウント設定</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+</head>
+<body>
+<main class="page">
+  <h1>アカウント設定</h1>
+  <form>
+    <div class="field">
+      <span class="field__label">名前</span>
+      <input class="input" id="display-name" name="displayName" value="山田 花子">
+    </div>
+    <div class="field">
+      <label class="field__label" for="email">メールアドレス</label>
+      <input class="input" id="email" name="email" type="email" value="hanako@example.com">
+      <span class="field__hint">通知の送り先になります。</span>
+    </div>
+    <div class="field">
+      <label class="field__label" for="phone">電話番号</label>
+      <input class="input" id="phone" name="phone" type="tel" autocomplete="tel">
+    </div>
+    <button class="button" type="submit">保存</button>
+  </form>
+</main>
+</body>
+</html>

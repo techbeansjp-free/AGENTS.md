@@ -51,6 +51,7 @@
 | [1871-ad-review-reference](1871-ad-review-reference/) | 公理的設計の分析を`review-and-remediation`の条件付きreferenceとして配布物に足した（モデルによる発火・判断は未確認） |
 | [1874-impeccable-survey](1874-impeccable-survey/) | Impeccableの静的調査（段階0）。採否は未判定。検出ルール62件の一覧・供給網と権限・評価計画の下書き |
 | [1876-motion-design](1876-motion-design/) | モーション設計の現状確認・語彙カタログ案・評価計画の下書き（Phase 0、有料の評価は未実行で採否は未判定） |
+| [1876-motion-eval](1876-motion-eval/) | 動きのreferenceの比較（A対M）の段階1：固定の規則では未判定（幅の未決、negativeの依頼が無い設定の欠陥）。幅0・幅1ともm04の非劣化の失敗に当たる。m01はMが3/3、Aが0/3 |
 | [1878-design-capability-map](1878-design-capability-map/) | デザイン能力の地図と責務分離・実装計画（実証ではない）。不足の根拠があるのはArt Directionだけで、新規の作業は費用0のN1（日本語組版の測定）から |
 | [1880-frontend-stack](1880-frontend-stack/) | 推奨フロントエンド構成（SCSS Modules＋React Aria Components）の第0段：契約の点検・試作とTokenの形式の設計・評価計画の下書き。未判定（依存の実行の許可待ち） |
 | [1880-frontend-prototype](1880-frontend-prototype/) | #1880の第1段：条件A・B・Cの出発点（版の固定・lockfile）、Tokenの検査、試作の測定（container、モデルなし）、有料の試行3回（計1.25 USD、Bはbuildに失敗）と本番の費用の見込み。未判定（本番は未実行） |

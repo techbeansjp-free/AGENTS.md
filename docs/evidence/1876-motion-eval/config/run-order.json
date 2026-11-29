@@ -1,0 +1,16 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "Fixed before any model run. Reps outermost (1..conditions.json runs); within a rep the 6 cases in caseOrder, each M then A (conditions.json cells). The main cases m01 and m02 come first (EVAL_PLAN.md section 6: the first 3 trials hold M-m01-1 and M-m02-1); the cli case m06 is not last.",
+ "caseOrder": [
+  "m01",
+  "m02",
+  "m05",
+  "m06",
+  "m03",
+  "m04"
+ ],
+ "conditionOrder": [
+  "M",
+  "A"
+ ]
+}

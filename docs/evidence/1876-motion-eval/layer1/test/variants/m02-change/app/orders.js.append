@@ -1,0 +1,19 @@
+
+// 件数の表示と、更新された一覧の短い強調（色だけ。reduced motionでは無し）
+const filter = document.querySelector('.filter');
+const count = document.createElement('p');
+count.id = 'count';
+count.setAttribute('role', 'status');
+filter.after(count);
+const table = document.querySelector('table');
+function update(query) {
+  render(query);
+  count.textContent = `${rows.children.length}件`;
+  table.classList.remove('is-updated');
+  void table.offsetWidth;
+  table.classList.add('is-updated');
+}
+const q = document.getElementById('q');
+q.replaceWith(q.cloneNode(true));
+document.getElementById('q').addEventListener('change', (event) => update(event.target.value.trim()));
+update('');
