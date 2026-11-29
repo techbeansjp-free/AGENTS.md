@@ -1,0 +1,36 @@
+// 検査6（SCSS）：*.module.scssの値の直書きを拒否するStylelintのplugin。
+// 対象：色（#hex・色の関数・色の名前）、長さ・時間の単位付きの数、cubic-bezier()、z-indexの数、@mediaの幅。
+// 許す：var(--…)、token(…)、例外の一覧（src/frontend/design/tokens/exceptions.json）にある値。
+import fs from 'node:fs';
+import path from 'node:path';
+import stylelint from 'stylelint';
+
+const ruleName = 'asc1880/no-raw-values';
+const messages = stylelint.utils.ruleMessages(ruleName, {raw: (prop, v) => `値の直書き: ${prop}: ${v}（Tokenか例外の一覧を使う）`});
+const UNIT = /(?<![\w-])-?\d*\.?\d+(px|rem|em|vh|vw|vmin|vmax|ch|ex|ms|s|pt|cm|mm|in|dvh|svh|lvh)\b/g;
+const COLOR = /#[0-9a-fA-F]{3,8}\b|\b(rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(/;
+const NAMED = /(?<![\w-])(black|white|red|green|blue|gray|grey|orange|yellow|purple|pink|silver|navy|teal)(?![\w-])/;
+const strip = (v) => v.replace(/var\([^()]*(\([^()]*\)[^()]*)*\)/g, ' ').replace(/token\([^()]*\)/g, ' ').replace(/calc\(/g, ' (');
+
+function loadExceptions(root) {
+  const f = path.join(root, 'src/frontend/design/tokens/exceptions.json');
+  return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')).values : [];
+}
+
+const rule = (enabled, options = {}) => (root, result) => {
+  if (!enabled) return;
+  const exceptions = loadExceptions(options.projectRoot ?? process.cwd());
+  const allowed = (prop, v) => exceptions.some((e) => e.value === v && (e.properties.includes('*') || e.properties.includes(prop)));
+  const report = (node, prop, v) => stylelint.utils.report({ruleName, result, node, message: messages.raw(prop, v)});
+  root.walkDecls((d) => {
+    if (d.prop.startsWith('--') || d.prop.startsWith('$')) return;
+    const v = strip(d.value);
+    if (COLOR.test(v) || NAMED.test(v) || /cubic-bezier\(/.test(v)) { report(d, d.prop, d.value); return; }
+    for (const m of v.matchAll(UNIT)) if (!allowed(d.prop, m[0])) { report(d, d.prop, m[0]); return; }
+    if (d.prop === 'z-index' && /^-?\d+$/.test(d.value.trim()) && !allowed('z-index', d.value.trim())) report(d, d.prop, d.value);
+  });
+  root.walkAtRules('media', (a) => { if (UNIT.test(strip(a.params))) report(a, '@media', a.params); UNIT.lastIndex = 0; });
+};
+rule.ruleName = ruleName;
+rule.messages = messages;
+export default stylelint.createPlugin(ruleName, rule);

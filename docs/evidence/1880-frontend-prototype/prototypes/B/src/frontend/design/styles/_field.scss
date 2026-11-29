@@ -1,0 +1,33 @@
+// 入力部品で共有する見た目（mixin）。値はTokenだけを使う。
+@use "../generated/tokens" as t;
+
+@mixin label {
+  font-weight: t.token("sys.font.weight.bold");
+  font-size: t.token("sys.font.size.sm");
+}
+
+@mixin control {
+  min-height: t.token("comp.control.min-height");
+  padding: t.token("sys.space.sm") t.token("sys.space.md");
+  border: 1px solid t.token("comp.control.border-color");
+  border-radius: t.token("comp.control.radius");
+  background: t.token("sys.color.bg");
+  color: t.token("sys.color.text");
+  font: inherit;
+  transition: t.token("sys.motion.transition.state");
+  transition-property: border-color, box-shadow;
+
+  &[data-invalid] {
+    border-color: t.token("sys.color.danger");
+  }
+}
+
+@mixin focus-ring {
+  outline: t.token("sys.focus-ring.width") solid t.token("sys.color.focus-ring");
+  outline-offset: t.token("sys.focus-ring.offset");
+}
+
+@mixin error-text {
+  color: t.token("sys.color.danger");
+  font-size: t.token("sys.font.size.sm");
+}

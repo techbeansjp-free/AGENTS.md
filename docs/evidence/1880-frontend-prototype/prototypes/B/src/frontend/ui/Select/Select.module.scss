@@ -1,0 +1,62 @@
+@use "../../design/generated/tokens" as t;
+@use "../../design/styles/field" as f;
+
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: t.token("sys.space.xs");
+}
+.label {
+  @include f.label;
+}
+.required {
+  color: t.token("sys.color.text-muted");
+  font-weight: t.token("sys.font.weight.regular");
+}
+.trigger {
+  @include f.control;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: t.token("sys.space.sm");
+  text-align: start;
+  cursor: pointer;
+  &[data-focus-visible] {
+    @include f.focus-ring;
+  }
+}
+.root[data-invalid] .trigger {
+  border-color: t.token("sys.color.danger");
+}
+.value[data-placeholder] {
+  color: t.token("sys.color.text-muted");
+}
+.error {
+  @include f.error-text;
+}
+.popover {
+  width: var(--trigger-width);
+  z-index: t.token("sys.layer.popover");
+  background: t.token("sys.color.bg");
+  border: 1px solid t.token("comp.control.border-color");
+  border-radius: t.token("comp.control.radius");
+}
+.listbox {
+  padding: t.token("sys.space.xs");
+  outline: none;
+}
+.item {
+  padding: t.token("sys.space.sm") t.token("sys.space.md");
+  border-radius: t.token("comp.control.radius");
+  cursor: pointer;
+  outline: none;
+  &[data-focused] {
+    background: t.token("sys.color.surface");
+  }
+  &[data-focus-visible] {
+    @include f.focus-ring;
+  }
+  &[data-selected] {
+    font-weight: t.token("sys.font.weight.bold");
+  }
+}

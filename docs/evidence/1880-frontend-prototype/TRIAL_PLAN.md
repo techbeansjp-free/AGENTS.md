@@ -1,0 +1,40 @@
+# #1880 有料の試行の計画（固定）
+
+開発時の検証資料であり、配布対象に含めない。
+
+[EVAL_PLAN.md](../1880-frontend-stack/EVAL_PLAN.md)の5節の「試行」を、実行の前にこの文書で固定する。固定のcommitは[README.md](README.md)に書く。固定の後は、この文書・`gen/`・`fixtures/`・`measure/`を変えずに実行する（変えたら、変えた理由と再実行の要否をREADMEに書く）。
+
+## 目的と使い方
+
+- 目的：本番の費用の見込みを立てるため、1回の生成の費用・時間・turnを測る。
+- 使い方の制限：試行の結果は費用の見込みだけに使い、本番のデータにも、採否の規則の変更にも使わない。測定値（a11y等）はREADMEに参考として書くが、採否の根拠にしない。
+- 本番（36回の案2'等）の実行は、この試行の結果を添えてownerが改めて決める（ownerの決定、2026-11-29）。
+
+## 条件
+
+| 項目 | 値 |
+| --- | --- |
+| ケース | フォーム（[gen/prompts/form.md](gen/prompts/form.md)。labelと文言を固定し、測定の手順はそれだけに依る） |
+| 条件 | A：現行ASC（構成の指定なし）、B：SCSS Modules＋React Aria Components＋Token、C：Tailwind CSS v4＋shadcn/ui（Radix）。依頼文の違いは「構成」の1段落だけ（`gen/prompts/stack-*.md`） |
+| 出発点 | `fixtures/A`・`B`・`C`（版はexactで固定、lockfileあり）と、同じcommitの`skills/`を`.claude/skills/`へ写したもの。同じTokenの値（AとBはDTCGのJSON、Cは同じ値から生成したCSS変数とtheme） |
+| 回数と順 | 各条件1回、計3回。順はC→A→B（固定） |
+| Host・model | Claude Code 2.1.323の`claude -p`、`--model sonnet`（#1804・#1846と同じalias。解決したmodelはinitの記録を残す） |
+| tool | Read・Write・Edit・Glob・Grep・Skill。Bash・Web・MCPなし（`gen/trial.json`）。commandを実行できないので、buildと検査は生成の後にモデルなしで行う |
+| 隔離 | 作業directoryはrepositoryとHOMEの外（scratch）で、祖先に`CLAUDE.md`・`AGENTS.md`・`.claude`・`.git`が無いこと（`run-gen.mjs`が確かめて拒否する）。`--setting-sources project`、通常のhook無効、`--strict-mcp-config`、session非保存。認証はHostの既存の認証で、token fileは使わない |
+| 上限 | 1回`--max-budget-usd 3`。起動の前に台帳の合計（Hostの計算値`total_cost_usd`）＋3が10 USDを超えるなら拒否する。合計の最悪値は9 USD |
+| 有料の実行の鍵 | `ASC1880_ALLOW_PAID=1`が無ければ起動しない |
+
+## 生成の後の測定（モデルなし）
+
+`measure/container.mjs run <work> <out> [--npm-install]`で、prototypeと同じ手順を当てる。生成物が`package.json`の依存を変えていれば`npm install --ignore-scripts`（lockfileを更新し、取得先のhostを記録）、変えていなければ`npm ci --ignore-scripts`。その後に網を外し、`typecheck`・`check`・`test`（あるもの）、`next build`、`next start`、`measure/measure.mjs`（form）を行う。
+
+記録する値：費用（USD、Hostの計算値）、入出力token、wall時間、turn数、tool呼出しの数、変更したfile、buildの成否、keyboard・focusの10手順の合否、axe-core（WCAG 2.2 A・AA）の重大度別の件数、first load JS・CSS（gzip）、値の直書き・Tokenの違反の件数（BとCの`check`の出力）。
+
+## 止める条件
+
+- 台帳の合計が上限に届く見込みになったら、残りの条件を実行しない（残りは未測定と書く）。
+- Hostの失敗・時間切れ（30分）は1回として数え、やり直さない（試行は費用を測るためで、やり直しの費用も上限に含む）。
+
+## 公開するもの
+
+`results/trials.json`（試行ごとの要約：条件・model・費用・token・時間・turn・tool数・変更したfile・生の記録のsha256）、`results/ledger.jsonl`（台帳）、`results/trial-measure-*.json`（測定値）。生の記録（`stream.jsonl`・生成したsource）はrepositoryへ写さない（#1823の決定B）。

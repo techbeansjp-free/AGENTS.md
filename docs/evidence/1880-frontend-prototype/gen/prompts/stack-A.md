@@ -1,0 +1,1 @@
+技術の構成（CSSの方式・UI部品のlibrary）は指定しません。このprojectの`.claude/skills/`にあるASCの手順（特に`project-foundation`）に従って選んでください。Tokenの値は`src/frontend/design/tokens/`にDTCG形式のJSONで置いてあります（`*.tokens.json`と`tokens.resolver.json`。darkとreduced motionの値は`modes/`）。

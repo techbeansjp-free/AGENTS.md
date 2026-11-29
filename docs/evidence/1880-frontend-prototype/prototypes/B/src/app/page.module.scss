@@ -1,0 +1,10 @@
+@use "../frontend/design/generated/tokens" as t;
+
+.main {
+  max-inline-size: t.token("sys.size.content-narrow");
+  margin-inline: auto;
+  padding: t.token("sys.space.lg") t.token("sys.space.md");
+  @include t.bp("md") {
+    padding-block: t.token("sys.space.2xl");
+  }
+}

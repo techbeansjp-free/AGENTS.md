@@ -1,0 +1,37 @@
+{
+  "sys": {
+    "color": {
+      "$type": "color",
+      "bg": {
+        "$value": "{ref.color.gray.900}"
+      },
+      "surface": {
+        "$value": "{ref.color.gray.800}"
+      },
+      "text": {
+        "$value": "{ref.color.gray.50}"
+      },
+      "text-muted": {
+        "$value": "{ref.color.gray.300}"
+      },
+      "border": {
+        "$value": "{ref.color.gray.500}"
+      },
+      "primary": {
+        "$value": "{ref.color.blue.300}"
+      },
+      "on-primary": {
+        "$value": "{ref.color.gray.900}"
+      },
+      "danger": {
+        "$value": "{ref.color.red.300}"
+      },
+      "success": {
+        "$value": "{ref.color.green.300}"
+      },
+      "focus-ring": {
+        "$value": "{ref.color.blue.300}"
+      }
+    }
+  }
+}

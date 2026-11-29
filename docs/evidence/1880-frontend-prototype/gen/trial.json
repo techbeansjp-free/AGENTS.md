@@ -1,0 +1,15 @@
+{
+  "schema": "asc-1880-trial/v1",
+  "purpose": "本番の費用の見込みだけに使う試行（フォームのケースで各条件1回）。本番のデータにも採否の規則の変更にも使わない（EVAL_PLAN.md 5節）",
+  "case": "form",
+  "conditions": ["C", "A", "B"],
+  "orderNote": "1回ずつなので順は固定（C→A→B）。本番では試行ごとに入れ替える",
+  "model": "sonnet",
+  "host": "Claude Code 2.1.323（-p）",
+  "tools": "Read,Write,Edit,Glob,Grep,Skill",
+  "toolsNote": "Bash・Web・MCPなし（commandを実行できない）。生成の後の導入・検査・build・測定はmeasure/container.mjsがモデルなしで行う",
+  "perRunBudgetUsd": 3,
+  "capUsd": 10,
+  "capNote": "ownerの上限10 USD（Issue #1880、2026-11-29）。起動の前に、台帳の合計（Hostの計算値）＋perRunBudgetUsdが上限を超えるなら拒否する。--max-budget-usdで1回の上限も掛ける",
+  "timeoutMs": 1800000
+}
