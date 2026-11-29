@@ -317,6 +317,8 @@ Bashの呼出しの区切りの読み誤りを直した。判定の規則（ど�
 - 置き換えの判定（`order.mjs`の`trialFailure`）は、試行を`collect.mjs`の`collectTrial`で読み、`score.mjs`の`scoreEntry`（`scoreTrials`が試行ごとに使う関数）で採点する。条件・条件ごとのSkillの一覧・`work/`のfile等が採点と同じに渡るので、失敗かどうかと失敗の理由が`runs.json`と同じになる。
 - 原因（#1867）：以前の`trialFailure`は`scoreRun`に水準（`{level}`）だけを渡していた。`referencesByCondition`を持つ依頼は条件が無いと`referencesFor`が例外を出し、それを`unreadable trace`の失敗に数えていた。#1867では計画の24試行がすべて失敗と判定され、`replacementPlan`の順（ui02 → ui03 → …）で11試行を実行したところで停止の線に達した。#1823の設定（m-*の依頼）も`referencesByCondition`を持ち、公開の`runs.json`から見ると、以前の判定は失敗の無い計画の40試行を失敗とする（生の記録では未確認。台帳に置き換えの予約は無い）。
 - 変わる動き：`work/`が`meta.json`の`workFiles`と違う試行は、`collect.mjs`と同じく例外（置き換えない）。採点自体の例外（設定を採点できない）も、失敗に数えず例外にする（`orderRefusal`は拒否の理由にし、`run-all.mjs`は止まる）。`trialFailure`の引数は`(dir, spec, settlement, conds)`。
+- 「no meta.json」の分岐は無くなったが、精算済みの試行では元々届かない（`meta.json`が無ければ先に`settledFilesProblem`が例外を出し、精算の無い試行は`not settled`を返す）。精算済みの試行の動きは変わらない。
+- どの測定の途中でもない（2026-11-29、mainと公開のbranchで確認）。固定の記録のある設定は、#1823・#1840・#1843・#1846・#1866・#1867・#1877・#1886が判定済み（`judge.json`あり）、#1844はprobeが2回とも不合格で計画の試行を行っていない（未判定のまま終わっている）。共通の仕組みの`order.mjs`・`score.mjs`が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。
 
 ## 変更するとき
 
