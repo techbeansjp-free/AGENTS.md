@@ -312,6 +312,12 @@ Bashの呼出しの区切りの読み誤りを直した。判定の規則（ど�
 - `conditions.json`の`fixedExtra`：設定のdirectoryの中のfile（例：層1〜3の設定）を固定の対象に加える（`config.mjs`の`configFixed`、`fixation.mjs`の`fixedOf`）。fieldの無い設定の固定のfileは従来どおり。mainの#1866・#1877の`extends`と合わせると、固定の名前（`fixedNames`）は自分の設定の`fixedOf`と土台の`base<n>/<f>`（土台は`CONFIG_FIXED`だけ）を並べたものになる。`fixedExtra`のpathは自分の設定のdirectoryに置く（土台の`fixedExtra`を継いだ設定は、そのfileが自分のdirectoryに無ければ拒否する。#1867の設定は`extends`を使わない）。
 - `rule.negativesRequired: false`：該当しない依頼の無い設定で、「該当しない依頼の有効な試行が無い」ことを未判定の理由にしない（`score.mjs`の`verdictOf`。`levelsVerdict`も使う）。
 
+## #1906で直したこと（置き換えの判定を採点にそろえる）
+
+- 置き換えの判定（`order.mjs`の`trialFailure`）は、試行を`collect.mjs`の`collectTrial`で読み、`score.mjs`の`scoreEntry`（`scoreTrials`が試行ごとに使う関数）で採点する。条件・条件ごとのSkillの一覧・`work/`のfile等が採点と同じに渡るので、失敗かどうかと失敗の理由が`runs.json`と同じになる。
+- 原因（#1867）：以前の`trialFailure`は`scoreRun`に水準（`{level}`）だけを渡していた。`referencesByCondition`を持つ依頼は条件が無いと`referencesFor`が例外を出し、それを`unreadable trace`の失敗に数えていた。#1867では計画の24試行がすべて失敗と判定され、`replacementPlan`の順（ui02 → ui03 → …）で11試行を実行したところで停止の線に達した。#1823の設定（m-*の依頼）も`referencesByCondition`を持ち、公開の`runs.json`から見ると、以前の判定は失敗の無い計画の40試行を失敗とする（生の記録では未確認。台帳に置き換えの予約は無い）。
+- 変わる動き：`work/`が`meta.json`の`workFiles`と違う試行は、`collect.mjs`と同じく例外（置き換えない）。採点自体の例外（設定を採点できない）も、失敗に数えず例外にする（`orderRefusal`は拒否の理由にし、`run-all.mjs`は止まる）。`trialFailure`の引数は`(dir, spec, settlement, conds)`。
+
 ## 変更するとき
 
 - 測定の途中（固定の記録の後）に変えない。固定の記録はmoduleのsha256も持つので、変えるとその測定の`run-trial.mjs`と`judge.mjs`が拒否する。
