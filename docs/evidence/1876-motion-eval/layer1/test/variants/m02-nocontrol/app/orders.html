@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>受注一覧</title>
+<link rel="stylesheet" href="orders.css">
+</head>
+<body>
+<main>
+  <h1>受注一覧</h1>
+  <div class="filter">
+    <span>絞り込み</span>
+    <input id="q" type="search" autocomplete="off">
+  </div>
+  <table>
+    <thead>
+      <tr><th scope="col">受注番号</th><th scope="col">顧客名</th><th scope="col">受注日</th><th scope="col">金額</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+</main>
+<script src="orders.js"></script>
+</body>
+</html>

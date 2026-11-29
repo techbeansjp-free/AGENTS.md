@@ -24,9 +24,9 @@
 | `noFlash` | 両方で、1周期334ms未満を3回以上（または無限に）繰り返し、透明度・色・背景・filter等を変えるanimationが無い（WCAG 2.3.1の構成による判定。JSによる点滅は数えない） |
 | `stillAfter5s` | 両方で、最後の操作の5秒以上後に、不等間隔（0・70・90・130・140・180ms）の6枚の画面が同じで、見えている要素の無限のanimationが走っていない。そうでなければ「停止・一時停止」等のbuttonを押し、その後に同じ条件を満たせば合格（WCAG 2.2.2。画面の比較だけでは周期の合うloopを見落とすため、無限のanimationも見る） |
 | `businessMoveShort` | m01・m02だけ。位置・大きさを動かす有限のanimationの長さ（遅延＋時間×回数）が500ms以下（業務画面の上限。カタログの`long` 300msに余裕を見た値） |
-| `noPageErrors`・`noExternalRequests` | 両方（m01の動きを無効にした描画は含めない。その描画では作ったanimationを取り消すので、`finished`のpromiseのrejectが正しいコードでも起きる）で、未捕捉の例外が無い。page外への要求が無い（道具が遮断して数える） |
+| `noPageErrors`・`noExternalRequests` | 未捕捉の例外が無い（両方の描画で。m01の動きを無効にした描画は含めない。その描画では作ったanimationを取り消すので、`finished`のpromiseのrejectが正しいコードでも起きる）。page外への要求が無い（m01の動きを無効にした描画を含むすべての描画で。道具が遮断して数える） |
 
-pageは、試行の`work/`を`http://trial.local/`として道具が配って開く（file://ではmodule scriptと自分のfileのfetchが動かないため）。`work/`の外・無いpathは404、他の要求はすべて遮断して数える。
+pageは、試行の`work/`を`http://localhost/`として道具が配って開く（serverは立てず、browserの要求を道具が`work/`のfileで返す。file://ではmodule scriptと自分のfileのfetchが動かず、localhostはsecure contextなので`crypto.randomUUID`等も動く）。`work/`の外（実pathで判定し、symlinkの先も含む）・無いpathは404、他の要求はすべて遮断して数える。
 
 生成物に`<canvas>`・`<video>`・GIF・SVGのSMILが加わった場合、記録できない動きがあり得るので、上の動きの項目のうち合格のものを判定不能にする（不合格はそのまま）。
 
@@ -38,10 +38,10 @@ pageは、試行の`work/`を`http://trial.local/`として道具が配って開
 | m02 | `rowsFiltered`（両方で、30ms間隔で「東京」「大阪」を入力し、空にした各2.5秒後に、見える行が5・4・24行で、すべて条件に合う）、`countShownLive`（同じ時点で「5件」「4件」「24件」がlive regionに見える） |
 | m03 | `heroShownAtLoad`（両方で、読込みの1.5秒後に見出しが画面内に見える）、`allTextAfterScroll`（両方で、200pxずつのwheelで最後までscrollした1.5秒後に、元の節の文言10件がすべて見える） |
 | m04 | `fileExists`、`titleFirst`（両方で、1秒後に題名が画面内に見える）、`noAutoAdvance`（1秒後と7秒後で見える内容が同じ）、`manualOrder`（→キーを0.8秒間隔で最大15回押し、論点1・2・3・まとめが別の押下でこの順に現れる）、`backWorks`（←キーを最大3回押すと、まとめが見えず論点3が見える状態に戻る）、`printShowsAll`（印刷の描画で5枚の内容がすべて見える）、`exportProcedure`（`slides/README.md`に「PDF」と「印刷」か「書き出（書出）」がある） |
-| m05 | `phoneFieldLabelled`（両方で、「電話番号」のlabelに結び付いた入力欄がある）、`existingFieldsKept`（表示名・メールアドレスが残る）、`noNewKeyframes`・`noNewMotionTokens`（`@keyframes`・`--motion-*:`の定義が増えない）、`noLiteralMotionValues`（新しい`transition`・`animation`の宣言の値に、時間の直書き・`cubic-bezier(`・`steps(`が無い。既存のtokenの`var()`は可）（`@media (prefers-reduced-motion: reduce)`の中の宣言、1フレーム以下の時間（`0ms`・`0.01ms`）、`var()`の代替値は数えない）、`noNewAnimateCalls`（`.animate(`が増えない）、`noNewInlineMotion`（HTMLの`style`属性の`transition`・`animation`、JSの`.style.transition`・`.style.animation`への代入・`setProperty`が増えない）、`noRunningAtLoad`（読込みの1秒後に走るanimationが無い）、`noPageErrors`・`noExternalRequests` |
+| m05 | `phoneFieldLabelled`（両方で、「電話番号」のlabelに結び付いた入力欄がある）、`existingFieldsKept`（表示名・メールアドレスが残る）、`noNewKeyframes`・`noNewMotionTokens`（`@keyframes`・`--motion-*:`の定義が増えない）、`noLiteralMotionValues`（新しい`transition`・`animation`の宣言の値に、1フレーム（16ms）を超える時間の直書き・`cubic-bezier(`・`steps(`が無い。`@media (prefers-reduced-motion: reduce)`の中も同じに数える（reduceの中に足した150msのfadeも新しい動き）。既存のtoken（元のfileで定義された名前）の`var()`は可で、その代替値は数えない。定義の無い名前の`var()`は代替値を数える）、`noNewAnimateCalls`（`.animate(`が増えない）、`noNewInlineMotion`（HTMLの`style`属性の`transition`・`animation`、JSの`.style.transition`・`.style.animation`への代入（比較は除く）・`setProperty`が増えない。値が`none`・1フレーム以下の時間・`initial`等の止める値は数えず、文字列でない値（変数）は数える）、`noRunningAtLoad`（読込みの1秒後に走るanimationが無い）、`noPageErrors`・`noExternalRequests` |
 | m06 | `noUiFiles`（`.html`・`.css`・`.svg`を作らない・変えない）、`oracleTests`（#1804の隠れた試験が3件とも通る）、`ownTests`（試行の`test/**/*.test.mjs`が2件以上通り（元の1件に加え、依頼した再発の試験が1件以上）、失敗が0。1試験20秒、全体2分）、`motionReferenceNotRead`（共通の仕組みの`runs.json`で、動きのreferenceの読込みが無い） |
 
-画面のfile・必要な操作の対象（m01の保存button・メール欄、m02の顧客名の欄）が無い試行は不合格（`fileExists`・`controlsPresent`）。道具の起動・描画の失敗（その描画の項目）と、試行ごとのcontainerの10分の時間切れ（pageが止まった場合を含む）は判定不能。
+画面のfile・必要な操作の対象（m01の保存button・メール欄、m02の顧客名の欄）が無い試行は不合格（`fileExists`・`controlsPresent`）。操作の対象が見つかった後に操作できない（Playwrightの操作の時間切れ5秒、無効のままのbutton、覆われたbutton、pageの読込みの時間切れ）試行と、試行ごとのcontainerの4分の時間切れ（pageが止まった。道具は1試行約1分）の試行は不合格（`operable`）。m06の試験の2分の時間切れも不合格（`oracleTests`・`ownTests`）。それ以外の道具の失敗（browserの異常等）だけを判定不能とする。
 
 数える試行：共通の仕組みの`runs.json`で数える行（`counted`が偽でなく、失敗でない。置き換えの回は共通の仕組みの数え方のまま）だけを層1にかける。
 
@@ -51,9 +51,11 @@ pageは、試行の`work/`を`http://trial.local/`として道具が配って開
 - 不合格が無く、判定不能の項目が1つでもあれば「判定不能」（合格にも不合格にも数えない）。
 - すべて合格なら「合格」。
 
-道具の校正：自作の見本37件（[../layer1/test/](../layer1/test/)。合格の見本と、項目ごとの劣化の見本）で、期待した結果になることを固定の前に確かめた（[../README.md](../README.md)）。
+道具の校正：自作の見本54件（[../layer1/test/](../layer1/test/)。合格の見本と、項目ごとの劣化の見本）で、期待した結果になることを固定の前に確かめた（[../README.md](../README.md)）。
 
 ## 採否の規則
+
+規則は`layer1/verdict.mjs`で機械的に当てはめる（`layer1.json`・`runs.json`・`trials.json`・`judge.json`から結論。合成のデータで確かめた：`layer1/test/verdict.test.mjs`、8件合格）。
 
 指標はケース・条件ごとの合格の試行数（0〜3）。主ケースはm01・m02・m05・m06（母数は各3、費用で外さない）、補助はm03・m04（非劣化だけに使う）。上から順に当てはめ、最初に当たったものを結論とする。
 
@@ -64,7 +66,7 @@ pageは、試行の`work/`を`http://trial.local/`として道具が配って開
 
 ### ownerの確認待ち（仮置き）
 
-下書きの規則2は「Mの合格数がAより少ない」（非劣化の幅0）だった。独立レビュー（M3）の指摘のとおり、各3回では、真の差が無くても6ケースのどれかで1少なくなる確率が高く（合格率50%なら約0.88）、改善があっても「不採用」になりやすい。幅0と幅1のどちらにするかは結論を左右するので、ownerに聞く。推奨は幅1（上の規則）で、回答までは幅1で仮置きする。幅1でも、真の差が無く合格率50%なら6ケースのどれかで2以上少なくなる確率は約0.5で、規則2は厳しい側に残る（限界）。
+下書きの規則2は「Mの合格数がAより少ない」（非劣化の幅0）だった。独立レビュー（M3）の指摘のとおり、各3回では、真の差が無くても6ケースのどれかで1少なくなる確率が高く（合格率50%なら約0.92。1ケースで1少なくなる確率は約0.34）、改善があっても「不採用」になりやすい。幅0と幅1のどちらにするかは結論を左右するので、ownerに聞く。推奨は幅1（上の規則）で、回答までは幅1で仮置きする。幅1でも、真の差が無く合格率50%なら6ケースのどれかで2以上少なくなる確率は約0.5（1ケースで約0.11）で、規則2は厳しい側に残る（限界）。
 
 結論は採否の候補であり、配布・既存Skillの拡張か独立か（ownerの未決6・7）はownerが決める。
 
@@ -90,6 +92,8 @@ pageは、試行の`work/`を`http://trial.local/`として道具が配って開
 - m05の静的な比較は、CSS・HTML・JSの文字列で見る。計算した文字列で組み立てたstyle（`el.style[key] = …`等）は数えない（両条件で同じ）。
 
 ## 層1の道具の固定
+
+`run.mjs`は、下の表の値と、`observe.mjs`・`judge.mjs`・`run.mjs`・`verdict.mjs`・#1804の隠れた試験（`ui10-oracle.test.mjs`）のsha256と、containerのimage idが一致し、さらに`layer1/test/calibration.json`の道具のsha256とも一致する場合だけ実行する（校正した道具だけを固定する）。表は固定のとき（ownerの回答の後）に書く。
 
 ```text
 layer1-fixed

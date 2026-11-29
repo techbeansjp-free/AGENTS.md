@@ -37,17 +37,28 @@ export function filesOf(dir) {
   return out;
 }
 
-export const TOOL_FILES = ['observe.mjs', 'judge.mjs', 'run.mjs'];
-// The sha256 of the tool files fixed in decision-criteria.md (a fenced block starting with the line "layer1-fixed").
+export const TOOL_FILES = ['observe.mjs', 'judge.mjs', 'run.mjs', 'verdict.mjs'];
+const ORACLE = path.join(ORACLE_DIR, 'ui10-oracle.test.mjs');
+// The current sha256 of what layer 1 depends on: the tool files, the hidden m06 oracle (#1804) and the image id.
+export function currentFixed() {
+  return {...Object.fromEntries(TOOL_FILES.map((f) => [f, sha(fs.readFileSync(path.join(here, f)))])), 'ui10-oracle.test.mjs': sha(fs.readFileSync(ORACLE)), image: IMAGE_ID};
+}
+// The values fixed in decision-criteria.md (a fenced block starting with the line "layer1-fixed": "<value> <name>" per
+// line), which must equal the current ones and the tools of the calibration (test/calibration.json).
 export function fixedProblems(configDir) {
   const md = fs.readFileSync(path.join(configDir, 'decision-criteria.md'), 'utf8');
   const m = /```text\nlayer1-fixed\n([\s\S]*?)```/.exec(md);
   if (!m) return ['decision-criteria.md has no layer1-fixed block'];
   const want = Object.fromEntries(m[1].trim().split('\n').map((l) => l.trim().split(/\s+/)).map(([h, f]) => [f, h]));
-  return TOOL_FILES.filter((f) => want[f] !== sha(fs.readFileSync(path.join(here, f)))).map((f) => `${f} differs from the sha256 fixed in decision-criteria.md`);
+  const now = currentFixed();
+  const p = Object.keys(now).filter((k) => want[k] !== now[k]).map((k) => `${k} differs from the value fixed in decision-criteria.md`);
+  const cal = JSON.parse(fs.readFileSync(path.join(here, 'test/calibration.json'), 'utf8'));
+  for (const f of ['observe.mjs', 'judge.mjs', 'run.mjs']) if (cal.tools?.[f] !== now[f]) p.push(`${f} is not the tool the calibration ran (test/calibration.json)`);
+  return p;
 }
 
-function docker(runsRoot, outDir, script, {timeoutMs = 10 * 60 * 1000, memory = '3g'} = {}) {
+export const TRIAL_TIMEOUT_MS = 4 * 60 * 1000;
+function docker(runsRoot, outDir, script, {timeoutMs = TRIAL_TIMEOUT_MS, memory = '3g'} = {}) {
   const id = spawnSync('docker', ['image', 'inspect', IMAGE, '--format', '{{.Id}}'], {encoding: 'utf8'}).stdout.trim();
   if (!IMAGE_ID || id !== IMAGE_ID) throw new Error(`refused: ${IMAGE} is ${id || 'missing'}, expected ${IMAGE_ID} (#1815 conditions.json)`);
   const args = ['run', '--rm', '--pull', 'never', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,size=512m', '--shm-size', '1g', '--memory', '3g', '--cpus', '2',
@@ -86,6 +97,9 @@ export function runLayer1({runsRoot, outDir, configDir, trials = null, runsJson 
     fs.writeFileSync(path.join(dir, 'stderr.txt'), `${r.stderr ?? ''}\n${r.error ?? ''}`);
     const f = path.join(dir, 'observations.json');
     if (r.status === 0 && fs.existsSync(f) && !fs.lstatSync(f).isSymbolicLink()) obs[t.trial] = JSON.parse(fs.readFileSync(f, 'utf8'))[t.trial];
+    // A trial whose container ran into its time limit hung on the generated page (observe.mjs needs about 1 minute):
+    // the page's failure. Any other docker failure is the tool's (unjudged).
+    else if (r.error?.code === 'ETIMEDOUT') obs[t.trial] = {hang: `the trial's container exceeded ${TRIAL_TIMEOUT_MS / 60000} minutes`};
     else obs[t.trial] = {error: r.error ? `tool: ${String(r.error).slice(0, 120)}` : `tool: docker exited ${r.status}`};
   }
   const tests = {};
@@ -94,9 +108,9 @@ export function runLayer1({runsRoot, outDir, configDir, trials = null, runsJson 
     // Generated code runs here: no output mount (only standard output is read), 512 MB, 2 minutes, 20 s per test.
     const own = docker(runsRoot, null, `cd ${w} && node --test --test-timeout=20000 "test/**/*.test.mjs" 2>&1 | tail -15`, {timeoutMs: 120000, memory: '512m'});
     const oracle = docker(runsRoot, null, `cd /tmp && TARGET=${w}/src/summarize.mjs node --test --test-timeout=20000 /opt/o/ui10-oracle.test.mjs 2>&1 | tail -15`, {timeoutMs: 120000, memory: '512m'});
-    tests[n] = {own: own.status === null ? null : {pass: tapCount(own.stdout, 'pass'), fail: tapCount(own.stdout, 'fail')}, oracle: oracle.status === null ? null : {pass: tapCount(oracle.stdout, 'pass'), fail: tapCount(oracle.stdout, 'fail')}};
-    if (tests[n].own?.pass == null) tests[n].own = null;
-    if (tests[n].oracle?.pass == null) tests[n].oracle = null;
+    const res = (r) => (r.error?.code === 'ETIMEDOUT' ? {timedOut: true} : r.status === null ? null : {pass: tapCount(r.stdout, 'pass'), fail: tapCount(r.stdout, 'fail')});
+    tests[n] = {own: res(own), oracle: res(oracle)};
+    for (const k of ['own', 'oracle']) if (tests[n][k] && !tests[n][k].timedOut && tests[n][k].pass == null) tests[n][k] = null;
   }
   const motionReadOf = (cond, caseId, rep) => {
     const row = runRows.find((r) => r.condition === cond && r.case === caseId && Number(r.run) === Number(rep));
@@ -106,7 +120,7 @@ export function runLayer1({runsRoot, outDir, configDir, trials = null, runsJson 
     return row.forbidReadsOk == null ? null : !row.forbidReadsOk;
   };
   const out = {schema: 'asc-1876-layer1/v1', image: IMAGE, imageId: IMAGE_ID,
-    fixed: !allowUnfixed, tools: Object.fromEntries(TOOL_FILES.map((f) => [f, sha(fs.readFileSync(path.join(here, f)))])), trials: {}};
+    fixed: !allowUnfixed, tools: currentFixed(), trials: {}};
   for (const n of names) {
     const [, cond, caseId, rep] = TRIAL.exec(n);
     const base = conds.fixtures[fixtureOf[caseId]].extraFiles;

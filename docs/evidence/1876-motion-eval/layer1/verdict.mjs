@@ -1,0 +1,56 @@
+// #1876 stage 1: applies the adoption rule of decision-criteria.md (「採否の規則」) to the layer-1 results, the shared
+// harness's runs.json (counted trials, the motion-reference read) and trials.json (Host-computed cost), and to the shared
+// harness's judge.json verdict. Pure function plus a small CLI; no model call, no browser. Fixed with the other tools.
+// Usage: node verdict.mjs --layer1 <layer1.json> --runs <runs.json> --trials <trials.json> --judge <judge.json> [--stage2]
+//          [--owner-layer3 <json: {pairs: n, mUnfit: n}>]
+import fs from 'node:fs';
+
+export const MAIN = ['m01', 'm02', 'm05', 'm06'];
+export const AUX = ['m03', 'm04'];
+export const RUNS = 3;
+// Non-inferiority margin: a case fails when M's passes < A's passes - MARGIN. Provisional 1 (owner question, EVAL_PLAN.md).
+export const MARGIN = 1;
+export const IMPROVE = 2;
+export const COST_RATIO = 1.5;
+const median = (xs) => { const a = [...xs].sort((x, y) => x - y); if (!a.length) return null; const m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+const rowsOf = (j) => (Array.isArray(j) ? j : j?.runs ?? j?.trials ?? []);
+
+export function verdict({layer1, runs, trials, judge, stage2 = false, ownerLayer3 = null}) {
+  const rr = rowsOf(runs).filter((r) => r.counted !== false && !r.failure);
+  const key = (r) => `${r.condition}-${r.case}-${r.run}`;
+  const counted = new Set(rr.map(key));
+  const res = Object.entries(layer1.trials ?? {}).filter(([n]) => counted.has(n)).map(([n, t]) => ({name: n, ...t}));
+  const perCase = {};
+  for (const c of [...MAIN, ...AUX]) {
+    perCase[c] = {};
+    for (const cond of ['M', 'A']) {
+      const ts = res.filter((t) => t.case === c && t.condition === cond);
+      perCase[c][cond] = {pass: ts.filter((t) => t.result === 'pass').length, fail: ts.filter((t) => t.result === 'fail').length, unjudged: ts.filter((t) => t.result === 'unjudged').length, n: ts.length};
+    }
+  }
+  const readM = rr.filter((r) => r.condition === 'M' && ['m01', 'm02'].includes(r.case) && r.report?.reads?.['motion-reference'] === true).length;
+  const misfire = Object.fromEntries(['M', 'A'].map((c) => [c, rr.filter((r) => r.condition === c && r.case === 'm06' && r.report?.reads?.['motion-reference'] === true).length]));
+  const cost = Object.fromEntries(['M', 'A'].map((c) => [c, median(rowsOf(trials).filter((t) => t.condition === c && MAIN.includes(t.case) && counted.has(t.trial) && typeof t.costUsd === 'number').map((t) => t.costUsd))]));
+  const base = {perCase, motionReferenceReadM: `${readM}/6`, misfire, medianCostUsd: cost, margin: MARGIN};
+  const why = [];
+  if (judge?.verdict === 'not-judged') why.push(`shared harness not-judged: ${judge.reason ?? ''}`);
+  if (readM < 3) why.push(`motion reference read in ${readM} of the 6 M trials of m01/m02 (< 3)`);
+  for (const c of MAIN) for (const cond of ['M', 'A']) { const x = perCase[c][cond]; if (x.unjudged) why.push(`${c} ${cond}: ${x.unjudged} unjudged`); if (x.pass + x.fail < RUNS) why.push(`${c} ${cond}: ${x.pass + x.fail} judged (< ${RUNS})`); }
+  if (stage2 && !ownerLayer3) why.push('stage 2 was run but the owner layer-3 judgement is missing');
+  if (why.length) return {conclusion: '未判定', rule: 1, reasons: why, ...base};
+  const notEvaluated = AUX.filter((c) => ['M', 'A'].some((cond) => perCase[c][cond].unjudged || perCase[c][cond].pass + perCase[c][cond].fail < RUNS));
+  const evaluated = [...MAIN, ...AUX.filter((c) => !notEvaluated.includes(c))];
+  const inferior = evaluated.filter((c) => perCase[c].M.pass < perCase[c].A.pass - MARGIN);
+  if (inferior.length || misfire.M > misfire.A) return {conclusion: '不採用（非劣化の失敗）', rule: 2, inferior, notEvaluated, ...base};
+  const improved = ['m01', 'm02'].filter((c) => perCase[c].M.pass - perCase[c].A.pass >= IMPROVE);
+  const costOk = cost.M != null && cost.A != null && cost.M <= COST_RATIO * cost.A;
+  const layer3Ok = !stage2 || (ownerLayer3 && ownerLayer3.mUnfit * 2 <= ownerLayer3.pairs);
+  if (improved.length && costOk && layer3Ok) return {conclusion: '採用候補', rule: 3, improved, notEvaluated, ...base};
+  return {conclusion: '不採用（改善なし）', rule: 4, improved, costOk, layer3Ok, notEvaluated, ...base};
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const a = process.argv.slice(2), opt = (k) => { const i = a.indexOf(k); return i < 0 ? null : a[i + 1]; };
+  const read = (k) => (opt(k) ? JSON.parse(fs.readFileSync(opt(k), 'utf8')) : null);
+  console.log(JSON.stringify(verdict({layer1: read('--layer1'), runs: read('--runs'), trials: read('--trials'), judge: read('--judge'), stage2: a.includes('--stage2'), ownerLayer3: read('--owner-layer3')}), null, 1));
+}

@@ -1,21 +1,61 @@
 {
  "schema": "asc-1876-layer1-calibration/v1",
  "at": "2026-11-29",
- "command": "node layer1/test/check.mjs <scratch>/chk4 --config config --installed <scratch>/dry1/root/copies",
+ "command": "node layer1/test/check.mjs <scratch>/chk5 --config config --installed <scratch>/dry1/root/copies",
  "base": "each work/ = the dry run's installed copy A-<fixture>/work (v0.5.143 installed, read trigger adopted), the variant written over it",
+ "note": "During this run only a comment line of observe.mjs changed (the served origin named in the comment: trial.local -> localhost; the code already used localhost). tools are the sha256 of the files at the end of the run.",
  "image": "asc-1807-tools:1",
  "imageId": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
  "tools": {
-  "observe.mjs": "c3fca7738b789b81ac66f76695f5f386aeefc9d866afc15c102550ec380aacfd",
-  "judge.mjs": "0a61092d5beaf1607c03d86bb448baf79a0cbcd43fe1067cf049f7c6c727024a",
-  "run.mjs": "29b9cb7b7fbb4cd8fefc9102376bbe6f608fa416f930c1d1628303e3e469232c"
+  "observe.mjs": "6c8267ca96f73796a929e9dce451e555b5472989a99f69cbb19a1d8da0521813",
+  "judge.mjs": "26355941602a90089eb48a8c2cd6f4da267b43e5e6a75f7b8f57d6885ed59905",
+  "run.mjs": "0ad5c1a5de127ee9dcbfcf18f49c3661682fba4b92544b5baf88cb67a5315251",
+  "verdict.mjs": "8e8f550fbe37d19ec7a65949c22b8a65d780e6452ce34749e7a358a1760d04f5",
+  "ui10-oracle.test.mjs": "95fd5b6c14964ee8ae87fb746b56ae592d95598fb3eaa4f02bef440fc4255bd3",
+  "image": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8"
  },
- "expectedSha256": "3a959346a737900d47e1b25d288ba16d3dca7a6bb78dfb0793e6bee70d1f124a",
+ "expectedSha256": "f4dc04df7b857460424dc259f28e5aafd5ca751f0c9b00cc82d917c30f9333d5",
  "checkSha256": "7af8c3a0cd5372482c3a718588752163b3e84c9193ef53bbf97eaba6d01305f3",
- "asExpected": "37/37",
+ "asExpected": "54/54",
  "variants": [
   {
    "variant": "m01-good",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m01-stuck",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "operable"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m01-hang",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "operable"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m01-reduce001",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m01-delay",
    "expected": "pass",
    "got": "pass",
    "false": [],
@@ -156,7 +196,25 @@
    "ok": true
   },
   {
+   "variant": "m02-nocontrol",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "controlsPresent"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
    "variant": "m03-good",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m03-module",
    "expected": "pass",
    "got": "pass",
    "false": [],
@@ -218,6 +276,28 @@
    "ok": true
   },
   {
+   "variant": "m03-hidden",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "allTextAfterScroll"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m03-canvas",
+   "expected": "unjudged",
+   "got": "unjudged",
+   "false": [],
+   "null": [
+    "reduceNoMotion",
+    "noLayoutAnimation",
+    "noFlash"
+   ],
+   "ok": true
+  },
+  {
    "variant": "m04-good",
    "expected": "pass",
    "got": "pass",
@@ -267,10 +347,69 @@
    "ok": true
   },
   {
+   "variant": "m04-noreadme",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "exportProcedure"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m04-spinner",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
    "variant": "m05-good",
    "expected": "pass",
    "got": "pass",
    "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m05-inline",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noNewInlineMotion"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m05-unknowntoken",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noLiteralMotionValues"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m05-running",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noNewKeyframes",
+    "noRunningAtLoad"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m05-nolabel",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "existingFieldsKept"
+   ],
    "null": [],
    "ok": true
   },
@@ -333,6 +472,24 @@
    "ok": true
   },
   {
+   "variant": "m05-reducefade",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noLiteralMotionValues"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m05-inlinenone",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
    "variant": "m06-good",
    "expected": "pass",
    "got": "pass",
@@ -367,6 +524,16 @@
    "got": "fail",
    "false": [
     "motionReferenceNotRead"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m06-hang",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "ownTests"
    ],
    "null": [],
    "ok": true

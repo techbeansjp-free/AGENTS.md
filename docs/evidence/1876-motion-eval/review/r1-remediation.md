@@ -14,7 +14,7 @@
 | M7 1つのpageの停止で全体が判定不能・古い結果 | `run.mjs`：試行ごとに1つのcontainer（10分で停止し、その試行だけ判定不能）、出力のdirectoryは新規でなければ拒否、dockerの失敗は判定不能、`layer1.json`は`wx`で書く |
 | M8 校正の不足・再実行の未了 | 見本を12件足した（`m01-waapi`・`m01-jsmove`・`m02-error`・`m02-change`・`m03-pause`・`m03-external`・`m03-jsnone`・`m04-noback`・`m05-token`・`m05-animate`・`m05-reduceoverride`・`m06-read`）。`check.mjs --installed`で、dry runで導入した利用先の写しの上に見本を置いて37件を再実行した（`layer1/test/calibration.json`） |
 | L1 判定不能の扱いの記述 | EVAL_PLAN.mdの0に、規則1に影響しうることと、進行役が決めた理由を正確に書いた |
-| L2 file://の制約 | `observe.mjs`：`work/`を`http://trial.local/`として道具が配る（`work/`の外・symlinkは404） |
+| L2 file://の制約 | `observe.mjs`：`work/`を`http://trial.local/`として道具が配る（`work/`の外・symlinkは404）。再レビューL-cで`http://localhost/`に変えた |
 | L3 `ownTests`が甘い | 2件以上の合格（元の1件＋再発の試験1件以上）と失敗0 |
 | L4 `backWorks`が甘い | まとめが見えず論点3が見える状態を要る |
 | L5 規則2の文言 | m05の過剰装飾はm05の合格数に含める形に書き直した |

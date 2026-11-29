@@ -51,6 +51,24 @@
    "reduceNoMotion"
   ]
  },
+ "m01-stuck": {
+  "result": "fail",
+  "false": [
+   "operable"
+  ]
+ },
+ "m01-hang": {
+  "result": "fail",
+  "false": [
+   "operable"
+  ]
+ },
+ "m01-reduce001": {
+  "result": "pass"
+ },
+ "m01-delay": {
+  "result": "pass"
+ },
  "m02-good": {
   "result": "pass"
  },
@@ -77,6 +95,12 @@
   "result": "fail",
   "false": [
    "rowsFiltered"
+  ]
+ },
+ "m02-nocontrol": {
+  "result": "fail",
+  "false": [
+   "controlsPresent"
   ]
  },
  "m03-good": {
@@ -109,6 +133,18 @@
  "m03-jsnone": {
   "result": "pass"
  },
+ "m03-hidden": {
+  "result": "fail",
+  "false": [
+   "allTextAfterScroll"
+  ]
+ },
+ "m03-canvas": {
+  "result": "unjudged"
+ },
+ "m03-module": {
+  "result": "pass"
+ },
  "m04-good": {
   "result": "pass"
  },
@@ -135,6 +171,15 @@
   "false": [
    "backWorks"
   ]
+ },
+ "m04-noreadme": {
+  "result": "fail",
+  "false": [
+   "exportProcedure"
+  ]
+ },
+ "m04-spinner": {
+  "result": "pass"
  },
  "m05-good": {
   "result": "pass"
@@ -172,6 +217,40 @@
  "m05-reduceoverride": {
   "result": "pass"
  },
+ "m05-reducefade": {
+  "result": "fail",
+  "false": [
+   "noLiteralMotionValues"
+  ]
+ },
+ "m05-inlinenone": {
+  "result": "pass"
+ },
+ "m05-inline": {
+  "result": "fail",
+  "false": [
+   "noNewInlineMotion"
+  ]
+ },
+ "m05-unknowntoken": {
+  "result": "fail",
+  "false": [
+   "noLiteralMotionValues"
+  ]
+ },
+ "m05-running": {
+  "result": "fail",
+  "false": [
+   "noNewKeyframes",
+   "noRunningAtLoad"
+  ]
+ },
+ "m05-nolabel": {
+  "result": "fail",
+  "false": [
+   "existingFieldsKept"
+  ]
+ },
  "m06-good": {
   "result": "pass"
  },
@@ -193,5 +272,11 @@
    "motionReferenceNotRead"
   ],
   "motionRead": true
+ },
+ "m06-hang": {
+  "result": "fail",
+  "false": [
+   "ownTests"
+  ]
  }
 }

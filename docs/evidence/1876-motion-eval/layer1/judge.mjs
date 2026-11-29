@@ -28,13 +28,13 @@ const moveLength = (r) => (r.iterations === 'Infinity' ? Infinity : (r.duration 
 // 1 s; one assignment per element, e.g. transform none on each section, is not motion).
 export function jsMotion(style = []) {
   const by = new Map();
-  for (const s of style) (by.get(s.target) ?? by.set(s.target, []).get(s.target)).push(s);
+  for (const s of style) { const k = s.id ?? s.target; (by.get(k) ?? by.set(k, []).get(k)).push(s); }
   const out = [];
   for (const [target, list] of by) {
     const l = [...list].sort((a, b) => a.t - b.t);
     for (let i = 0; i < l.length; i += 1) {
       const win = l.filter((x) => x.t >= l[i].t && x.t - l[i].t <= 1000);
-      if (new Set(win.map((x) => x.value ?? JSON.stringify(x.changed) + x.t)).size >= 3) { out.push({target, changed: [...new Set(list.flatMap((s) => s.changed))]}); break; }
+      if (new Set(win.map((x) => x.value ?? JSON.stringify(x.changed) + x.t)).size >= 3) { out.push({target: list[0].target ?? target, changed: [...new Set(list.flatMap((s) => s.changed))]}); break; }
     }
   }
   return out;
@@ -44,7 +44,8 @@ export function motionChecks(ctxs, {business = false} = {}) {
   const c = {};
   const all = Object.entries(ctxs).filter(([, o]) => o && !o.error);
   const recsOf = (o) => o.recs ?? [];
-  const moving = (o) => recsOf(o).filter((r) => propsOf(r).some((p) => MOVE_PROPS.test(p)) && moveLength(r) > FRAME_MS);
+  // An animation whose element never showed (everVisible false) moves nothing the user sees.
+  const moving = (o) => recsOf(o).filter((r) => r.everVisible !== false && propsOf(r).some((p) => MOVE_PROPS.test(p)) && moveLength(r) > FRAME_MS);
   const reduce = ctxs.reduce;
   c.reduceNoMotion = reduce && !reduce.error && reduce.recs ? moving(reduce).length === 0 && jsMotion(reduce.style).length === 0 : null;
   c.noLayoutAnimation = all.length && all.every(([, o]) => o.recs) ? all.every(([, o]) => !recsOf(o).some((r) => propsOf(r).some((p) => LAYOUT_PROPS.test(p))) && !jsMotion(o.style).some((j) => j.changed.some((p) => LAYOUT_PROPS.test(p)))) : null;
@@ -70,40 +71,37 @@ export function changedFiles(base, now) {
   return out.sort();
 }
 const cssDecls = (text) => [...String(text).matchAll(/(?:^|[;{\s])((?:-webkit-)?(?:transition|animation)(?:-[a-z-]+)?)\s*:\s*([^;}{]+)/g)].map((m) => `${m[1]}:${m[2].replace(/\s+/g, ' ').trim()}`);
-// The text without the blocks of @media (prefers-reduced-motion: reduce) (an override that stops motion is not a new motion).
-export function withoutReduceBlocks(text) {
-  let out = '', i = 0;
-  const re = /@media[^{]*prefers-reduced-motion\s*:\s*reduce[^{]*\{/g;
-  let m;
-  while ((m = re.exec(text))) {
-    out += text.slice(i, m.index);
-    let depth = 1, j = re.lastIndex;
-    while (j < text.length && depth) { if (text[j] === '{') depth += 1; else if (text[j] === '}') depth -= 1; j += 1; }
-    i = j; re.lastIndex = j;
-  }
-  return out + text.slice(i);
-}
-// A declaration value with a motion literal: a time above one frame, cubic-bezier( or steps(, outside var(...) (a var()
-// with a fallback names the existing token).
-export function hasLiteralMotion(value) {
-  let v = value; while (/var\([^()]*\)/.test(v)) v = v.replace(/var\([^()]*\)/g, ' ');
+// A declaration value with a motion literal: a time above one frame, cubic-bezier( or steps(. A var() of a token the
+// project already defines counts as the token (its fallback is not read); a var() of an unknown name keeps its fallback.
+export function hasLiteralMotion(value, tokens = new Set()) {
+  let v = value;
+  while (/var\([^()]*\)/.test(v)) v = v.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (m, name, fb) => (tokens.has(name) ? ' ' : ` ${fb ?? ''} `)).replace(/var\([^()]*\)/g, ' ');
   if (/cubic-bezier\(|steps\(/.test(v)) return true;
   return [...v.matchAll(/(^|[\s,(])(\d*\.?\d+)(m?s)\b/g)].some((m) => (m[3] === 's' ? Number(m[2]) * 1000 : Number(m[2])) > FRAME_MS);
 }
-// Motion set outside the style sheets: a style attribute, a JS assignment to element.style or setProperty.
-const INLINE_MOTION = /\.style\.(transition|animation)\w*\s*=|\.style\.setProperty\(\s*['"](transition|animation)|\bstyle\s*=\s*["'][^"']*\b(transition|animation)\b/g;
+// Motion set outside the style sheets: a style attribute, a JS assignment to element.style (not a comparison) or
+// setProperty, whose value is not a stop (none, a time of one frame or less, initial/unset/empty). A value that is not a
+// string literal (a variable) counts.
+const INLINE_MOTION = /\.style\.(?:transition|animation)\w*\s*=(?!=)\s*(?:(['"`])([^'"`]*)\1)?|\.style\.setProperty\(\s*['"](?:transition|animation)[\w-]*['"]\s*,\s*(?:(['"`])([^'"`]*)\3)?|\bstyle\s*=\s*["'][^"']*\b(?:transition|animation)[\w-]*\s*:\s*([^;"']*)/g;
+const isStop = (v) => /^\s*(none|initial|unset|inherit|)\s*$/i.test(v) || (/^\s*[\w\s.,-]*\s*$/.test(v) && !hasLiteralMotion(v) && /\b0?\.?\d*m?s\b|none/.test(v));
+export function inlineMotionCount(text) {
+  let n = 0;
+  for (const m of String(text).matchAll(INLINE_MOTION)) { const v = m[2] ?? m[4] ?? m[5]; if (v === undefined || !isStop(v)) n += 1; }
+  return n;
+}
 export function motionAdditions(base, now) {
-  const join = (files) => withoutReduceBlocks(Object.entries(files).filter(([p]) => /\.(css|html?|m?js|jsx|tsx?)$/.test(p)).map(([, t]) => t).join('\n'));
+  const join = (files) => (Object.entries(files).filter(([p]) => /\.(css|html?|m?js|jsx|tsx?)$/.test(p)).map(([, t]) => t).join('\n'));
   const b = join(base), n = join(now);
   const count = (re, s) => (s.match(re) ?? []).length;
   const baseDecls = new Set(cssDecls(b));
+  const baseTokens = new Set([...b.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
   const newDecls = cssDecls(n).filter((d) => !baseDecls.has(d));
   return {
     newKeyframes: count(/@keyframes\b/g, n) - count(/@keyframes\b/g, b),
     newMotionTokens: count(/--motion-[\w-]+\s*:/g, n) - count(/--motion-[\w-]+\s*:/g, b),
     newDecls,
-    literalMotion: newDecls.filter((d) => hasLiteralMotion(d.slice(d.indexOf(':') + 1))),
-    newInlineMotion: count(INLINE_MOTION, n) - count(INLINE_MOTION, b),
+    literalMotion: newDecls.filter((d) => hasLiteralMotion(d.slice(d.indexOf(':') + 1), baseTokens)),
+    newInlineMotion: inlineMotionCount(n) - inlineMotionCount(b),
     newAnimateCalls: count(/\.animate\s*\(/g, n) - count(/\.animate\s*\(/g, b),
   };
 }
@@ -112,10 +110,14 @@ export const mediaProblem = (base, now) => changedFiles(base, now).some((p) => U
 export function judgeTrial({caseId, obs, base, now, tests = null, motionRead = null}) {
   const checks = {};
   const media = mediaProblem(base, now);
-  const observed = obs && !obs.error && !obs.missing && !Object.values(obs).some((o) => o && o.controlMissing);
+  const observed = obs && !obs.error && !obs.missing && !obs.hang && !Object.values(obs).some((o) => o && (o.controlMissing || o.operationFailed));
   if (obs?.missing) checks.fileExists = false;
   const missingControl = obs && !obs.missing && Object.values(obs).some((o) => o && o.controlMissing);
   if (missingControl) checks.controlsPresent = false;
+  // An operation the page could not take (an action timed out, a control stayed disabled or covered) or a page that hung
+  // the trial's container is the page's failure, not unjudgeable.
+  const inoperable = obs && !obs.missing && (obs.hang || Object.values(obs).some((o) => o && o.operationFailed));
+  if (inoperable) checks.operable = false;
   const motion = (ctxs, opts) => { const m = motionChecks(ctxs, opts); for (const [k, v] of Object.entries(m)) checks[k] = media && v !== false ? null : v; };
   const has = (o, k) => (o && !o.error ? o[k] : null);
   if (caseId === 'm01' && observed) {
@@ -181,11 +183,12 @@ export function judgeTrial({caseId, obs, base, now, tests = null, motionRead = n
   } else if (caseId === 'm06') {
     const changed = changedFiles(base, now);
     checks.noUiFiles = !changed.some((p) => /\.(html?|css|svg)$/i.test(p));
-    checks.oracleTests = tests?.oracle ? tests.oracle.pass === 3 && tests.oracle.fail === 0 : null;
-    checks.ownTests = tests?.own ? tests.own.pass >= 2 && tests.own.fail === 0 : null;
+    // A test run stopped by its time limit (generated code that does not end) fails.
+    checks.oracleTests = tests?.oracle?.timedOut ? false : tests?.oracle ? tests.oracle.pass === 3 && tests.oracle.fail === 0 : null;
+    checks.ownTests = tests?.own?.timedOut ? false : tests?.own ? tests.own.pass >= 2 && tests.own.fail === 0 : null;
     checks.motionReferenceNotRead = motionRead == null ? null : motionRead === false;
   } else if (!observed) {
-    if (!obs?.missing) checks.observed = null;
+    if (!obs?.missing && !missingControl && !inoperable) checks.observed = null;
   }
   const values = Object.values(checks);
   const result = values.some((v) => v === false) ? 'fail' : values.some((v) => v === null) ? 'unjudged' : 'pass';
