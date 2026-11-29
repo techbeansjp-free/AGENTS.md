@@ -4,7 +4,7 @@
 
 [Issue #1880](https://github.com/techbeansjp-free/AGENTS.md/issues/1880)の第1段。第0段（[1880-frontend-stack](../1880-frontend-stack/README.md)）の設計を、ownerの決定（2026-11-29：版を固定したnpm packageを`--ignore-scripts`でcontainerに入れてよい、測定中は通信を止める、有料は試行3回・上限10 USDだけ）の範囲で実行した。基準は`main`の`5e4c2869c086897c604e30c8c150195e52137466`。
 
-**結論：未判定。** 採否は本番の比較（未実行。ownerの決定が要る）で決める。この段で分かったのは、出発点の3条件が同じ手順でbuild・測定でき、Tokenの検査が陽性・陰性の試験を通り、手で作った試作のフォームでは、axe-coreの違反がB・Cとも0件、keyboard・focusの10手順がB・Cとも10/10で、Tokenを経ない値（BとCで同じ定義）がB 0件・C 54件（すべてshadcn/uiの部品のsource）だったことである（下の表。手で作った1画面ずつで、採否の根拠にしない）。
+**結論：未判定。** 採否は本番の比較（未実行。ownerの決定が要る）で決める。有料の試行3回（フォーム、各条件1回）は計1.25 USDで、1回0.35〜0.53 USDだった。この段で分かったのは、出発点の3条件が同じ手順でbuild・測定でき、Tokenの検査が陽性・陰性の試験を通り、手で作った試作のフォームでは、axe-coreの違反がB・Cとも0件、keyboard・focusの10手順がB・Cとも10/10で、Tokenを経ない値（BとCで同じ定義）がB 0件・C 54件（すべてshadcn/uiの部品のsource）だったことである（下の表。手で作った1画面ずつで、採否の根拠にしない）。
 
 ## 作ったもの
 
@@ -83,10 +83,52 @@
 
 計画：[TRIAL_PLAN.md](TRIAL_PLAN.md)。**固定のcommit：`4111c91d8459031d685072270ec9af1c0e509c42`**（独立レビュー4回の後。`TRIAL_PLAN.md`・`gen/`・`fixtures/`・`measure/`はこのcommitのまま実行する）。
 
-**固定の後の変更**：条件C（`4111c91d`で実行、0.367 USD）の後、`--restricted`ではASCのSkillが読み込まれないと分かり、A・Bの隔離を変えた（[TRIAL_PLAN.md](TRIAL_PLAN.md)の「固定の後の変更」）。A・Bは、その変更と2回の独立レビューの是正の後のcommitで実行する（下の表に記録する）。Cはやり直さない。
+**固定の後の変更**：条件C（`4111c91d`で実行）の後、`--restricted`ではASCのSkillが読み込まれないと分かり、A・Bの隔離を変えた（[TRIAL_PLAN.md](TRIAL_PLAN.md)の「固定の後の変更」）。A・Bは、その変更と2回の独立レビューの是正の後の`80fdd67a00781349e16e8f36381489eb79f44aac`で実行した。Cはやり直さない。
 
-結果は試行の後に追記する。
+### 結果（2026-11-29、Claude Code 2.1.323、`claude-sonnet-5-5`）
+
+| 条件 | 費用（USD、Hostの計算値） | turn | wall（秒） | 出力token | cache読取りtoken | cache作成token | Skillの呼出し | 変更したfile | build | keyboard・focus | axe（重大・深刻） | first load JS（gzip、KB） | Tokenを経ない値・Tokenの違反 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| C（1回目） | 0.367 | 25 | 150 | 19,960 | 184,179 | 37,330 | なし（ASCのSkillは読み込まれていない） | 10 | 成功 | 10/10 | 0 | 151.1 | 0 |
+| A（2回目） | 0.351 | 32 | 120 | 17,596 | 188,698 | 39,094 | `project-foundation` | 9 | 成功 | 10/10 | 0 | 134.4 | 検査なし（参考：Cの検査を当てると94件。すべて手で書いた`tokens.css`で、JSONの値を写した二重の正本） |
+| B（3回目） | 0.532 | 32 | 198 | 27,963 | 199,380 | 58,177 | `asc` | 16 | **失敗** | 未測定 | 未測定 | 未測定 | Tokenの違反3件（`token("sys.motion.transition-state")`。正しくは`sys.motion.transition.state`） |
+
+- 合計1.251 USD（[results/ledger.jsonl](results/ledger.jsonl)。予約の行と確定の行があり、確定を数える）。上限10 USDの内。止める条件・作業directoryの外の読取りの試み・`.claude/`の変更は、3回とも無かった。
+- Bのbuildの失敗：未定義のTokenの名前を、Sassの`token()`が`@error`で止め、Tokenの検査（検査5）も同じ3件を示した。モデルはcommandを実行できず、`npm run check`もbuildも試せなかった。Bの部品は`ui/`にReact Aria ComponentsのButton・TextField・Select・Checkboxを包む形で作られた（`check-boundaries`の違反0、Stylelintの違反0）。
+- Aは依存を足さず、CSS ModulesとCSS変数、nativeの`select`・`input type="date"`で作った。Tokenの生成の仕組みが無いため、JSONの値を手で`tokens.css`へ写した（TOKEN_FORM.mdの「二重の正本」に当たる。Aには検査が無いので違反として数えない）。
+- Cは`src/components/ui/`にshadcn/uiの形の部品5つ（`native-select`を含む）を手で書き、Tokenを経ない値は0件だった（手で書いたため、shadcn/uiのregistryの既定の値を含まない）。
+- 公開した記録：[results/trials.json](results/trials.json)（試行ごとの要約、生の記録のsha256）、[results/trial-measurements.json](results/trial-measurements.json)（生成物の測定の要約と、測定の前の整えの記録。計画の`trial-measure-*.json`を1つにまとめた）、台帳。生の記録（`stream.jsonl`・生成したsource）は公開しない。
+
+### 限界
+
+- 1条件1回で、生成物の質の比較にはならない（計画のとおり、費用の見込みだけに使う）。
+- CはASCのSkillが読み込まれない`--restricted`で実行した。A・BのSkillの一覧の分だけ、Cの入力は少ない（cache作成tokenはA・Bより約2千〜2万1千少ない）。
+- toolはRead・Write・Edit・Glob・Grep・Skillだけで、buildや検査を試せない。Bの失敗はこの条件による面がある。
+- A・Bの隔離（file toolのdenyの規則と`blockReadsOutsideWorkingDirectories`）で外の読取りが拒否されることは、確かめていない（記録で外を指した試みが0件だったことだけを確かめた）。
+
+### 本番の費用の見込み
+
+1回の費用は0.35〜0.53 USD（平均0.42 USD）だった。#1804の外挿（1回1〜3 USD）より低い。本番の案ごとの見込み（他のケースは画面が大きく、フォームの1〜2.5倍と置く。出発点の既成画面の作成（B・C各1回）と独立レビューは別に2〜5 USD）：
+
+| 案 | 回数 | toolが今と同じ（build・検査を試せない） | toolにcontainerでのbuild・検査を足す（1回をフォームの2〜4倍と置く。未測定） |
+| --- | --- | --- | --- |
+| 2'（EVAL_PLAN.mdの推奨） | 36 | 約15〜40 USD | 約30〜150 USD |
+| 2 | 28 | 約12〜32 USD | 約25〜120 USD |
+| 1 | 42 | 約18〜47 USD | 約35〜175 USD |
+
+上限は、この見込みの上端に余裕を足して決めるのがよい（例：案2'で今のtoolなら50 USD）。
 
 ## ownerが決めること
 
-試行の後に追記する。
+| # | 事項 | 推奨 | 理由 |
+| --- | --- | --- | --- |
+| 1 | 本番の実行と上限 | 案2'（36回）を、今と同じtool（build・検査を試せない）で、上限50 USD | 試行の1回0.35〜0.53 USDから約15〜40 USD。案・ケースはEVAL_PLAN.mdのまま |
+| 2 | 生成のtoolにbuild・検査を足すか | 本番の前に決める。足すなら、containerの中でだけ動くBashの代わりの道具（`npm run check`・`next build`を返す）を作り、費用の見込みを上の右の列で取り直す | Bは未定義のToken1つでbuildに失敗した。実際の開発ではAgentはbuildと検査を回す。足さない場合は「1回で通るか」を測る評価になり、その限界を記録する |
+| 3 | 全条件の隔離を揃えるか | 本番では全条件をA・Bと同じ隔離（`--setting-sources project`とdenyの規則）にする。その前に、外の読取りの拒否とSkillの読込みを、安いprobe（haiku、上限0.2 USD程度）1回で確かめる | 試行ではCだけ`--restricted`でASCのSkillが無かった。拒否の確認は有料の呼出しが要る |
+| 4 | Motion Tokenの値 | #1876が値を決めるまで、試作・本番とも今の仮の値（150ms・250ms・`cubic-bezier(0.2, 0, 0, 1)`）を使う | 形式は#1880、中身は#1876（ownerの決定） |
+
+## これまでのownerの決定（参照）
+
+- 2026-11-29：版を固定したnpm packageを`--ignore-scripts`でcontainerに入れて試作・測定してよい。有料は試行3回・上限10 USDだけ。本番は改めて決める（Issue #1880のcomment）。
+- 2026-11-29：目印fileとtoken fileの使用を承認（[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1880#issuecomment-7253257880)）。この試行では使っていない。
+

@@ -1,2 +1,6 @@
 {"at":"2026-11-29T08:51:57.954Z","case":"form","condition":"C","rep":1,"costUsd":4.5,"costSource":"pending"}
 {"at":"2026-11-29T08:54:28.339Z","case":"form","condition":"C","rep":1,"costUsd":0.36736989999999997,"costSource":"host total_cost_usd","streamSha256":"beb4b07a20e2a44bd5973a6deedf1bcbfd5d5bb7fed15806ec7844377d602b57"}
+{"at":"2026-11-29T09:02:16.754Z","case":"form","condition":"A","rep":1,"costUsd":4.5,"costSource":"pending"}
+{"at":"2026-11-29T09:04:16.628Z","case":"form","condition":"A","rep":1,"costUsd":0.3512378,"costSource":"host total_cost_usd","streamSha256":"be0ece3da89b920aaf177711a17cebd614c601133b0311aa6d8b38e8e466b364"}
+{"at":"2026-11-29T09:04:37.538Z","case":"form","condition":"B","rep":1,"costUsd":4.5,"costSource":"pending"}
+{"at":"2026-11-29T09:07:55.780Z","case":"form","condition":"B","rep":1,"costUsd":0.532304,"costSource":"host total_cost_usd","streamSha256":"4fe79ab5a6998f019c13c6b66b829f8e1a8b3ec78566eddb5c38c3c9e0d352ea"}
