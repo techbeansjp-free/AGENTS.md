@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。
 
-**状態：固定の前（2026-11-29）。** 上限2.5 USDの設定ではdry runの`budget`だけが不合格になり、モデルを呼ばずに止めた（下の「最初のdry run（上限2.5 USD）」）。ownerの決定（2026-11-29、[Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1886#issuecomment-7250137570)）で上限を3.6 USDに上げ、同じ条件で15試行、probeは2回までとした。上限3.6 USDのdry runは19項目すべて合格した（下の「上限3.6 USDでのdry run」）。
+**状態：固定の前（2026-11-29）。** 上限2.5 USDの設定ではdry runの`budget`だけが不合格になり、モデルを呼ばずに止めた（下の「最初のdry run（上限2.5 USD）」）。ownerの決定（2026-11-29、[Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1886#issuecomment-7250137570)）で上限を3.6 USDに上げ、同じ条件で15試行（1試行の予算だけ0.3。#1877は0.4）、probeは2回までとした。上限3.6 USDのdry runは19項目すべて合格した（下の「上限3.6 USDでのdry run」）。
 
 ## 設定の組み方
 
@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | `issue`・`markerTag`・`stage`・`note` | `1886` | この測定 |
 | `toolLevels.X.sandbox.startWorktree.issue` | `"1886"` | 試行の前のworktreeは`.worktrees/<時刻>-1886-trial`、branch `test/1886-trial` |
-| `budget.ownerCapUsd`・`capUsd` | 6.08・3.6（#1877は5・5） | ownerの決定：上限3.6 USD（最初は2.5 USD。#1877の割当て5 USDを約1.07 USD超える）。下の「費用」 |
+| `budget.ownerCapUsd`・`capUsd` | 6.08・3.6（#1877は5・5） | ownerの決定：上限3.6 USD（最初は2.5 USD）。上限3.6 USDは#1877の割当て5 USDを約1.07 USD超える。下の「費用」 |
 | `budget.priorSpend` | #1877の公開した台帳（#1877は`null`） | 上限を#1877の割当ての続きとして表す |
 | `budget.perTrialUsd` | 0.3（#1877は0.4） | 各試行の`--max-budget-usd`。0.4ではprobe 2回のとき最後の試行を始められない（余り−0.09 USD）。ownerが選んだ案に含まれる |
 | `budget.safetyMarginUsd` | 0.05（#1877は0.25） | 停止の線3.55 USD |
@@ -36,7 +36,7 @@
 - `perTrialUsd` 0.3（#1877の最大0.2537 USD、R-u-bill-1-1の約1.18倍。#1877は0.4で約1.58倍）、`safetyMarginUsd` 0.05（停止の線3.55 USD）、probeの予算0.6（#1877のまま）。
 - **#1877との条件の違い**：各試行の`--max-budget-usd`が0.4から0.3に下がる。#1877の15試行はどれも0.26 USD以下だった（0.3を超えた試行は無い）。共通の仕組みで公開した台帳の最大の試行は0.3349 USD（#1840、水準Wで別の条件）。予算で打ち切られた試行は失敗に数えず、置き換えずにそのまま採点する（`score.mjs`の`stopped`）ので、打ち切られた試行が出れば、結果のREADMEでその数と、`start`・`money.md`の数え方への影響を示す。0.3は、ownerへ示した案1（「計画0.22・0.05・0.25、1試行の予算0.3、余裕0.05、probe 2回まで含めると、上限3.6 USD」、commit `e5423594`のこのREADME）の値で、ownerはその案を選んだ（Issueのコメント7250137570、進行役からの伝達も同じ値）。
 - 安全の余裕0.05は、最後の試行が`--max-budget-usd`を0.05 USDまで超えても上限3.6の内に収まる幅である。#1877の実績どおりなら最後の試行の前の合計は約2.34（probe 2回で約2.56）で停止の線から1 USD近く離れており、上限に届く見込みは低い。
-- #1844の`decision-criteria.md`（13・69行目）の「0.8 USD・9 USD・上限10 USD」は、この設定の`perTrialUsd` 0.3・停止の線3.55 USD・`capUsd` 3.6に読み替える（#1866・#1877と同じ扱い）。
+- #1844の`decision-criteria.md`の金額は、この設定の値に読み替える。69行目の「0.8 USD・9 USD」は`perTrialUsd` 0.3・停止の線3.55 USD（#1866・#1877と同じ扱い）。13行目の「`ownerCapUsd`・`capUsd`は10、余裕1、停止の線9 USD」は`ownerCapUsd` 6.08・`capUsd` 3.6・余裕0.05・停止の線3.55 USD。
 - 計画：変更0.22（#1877の平均0.1763より上、最大より下）、該当しない依頼0.05、probe 0.25（#1877の0.2229より上）。合計3.04 USD。見込み（#1877の平均ほど）：2.52 USD。
 - 最後の試行（`dry-run.mjs`の`lastTrialPlan`）：最悪（いちばん安い種類が最後）でその前の計画は0.25 + 12 × 0.22 + 2 × 0.05 = 2.99、+ 0.3 = 3.29 ≤ 3.55（余り0.26）。probeを2回使うと3.54 ≤ 3.55（余り0.01）。#1877の実際の費用を当てはめると、最後の試行の前の合計は2.34（probe 2回なら約2.56）で、+ 0.3でも停止の線の内である。
 
@@ -63,7 +63,7 @@
 
 ## ownerの決定（2026-11-29）
 
-上の値を示し、ownerが案1（上限を3.6 USDに上げ、同じ条件で15試行、probeは2回まで）を選んだ（[Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1886#issuecomment-7250137570)）。示した案は、1：上限3.6 USDで15試行（推奨）、2：2.5 USDのままu-bill-1・u-bill-2の6試行だけ、3：1試行の予算を#1877の最大より下げる（勧めない）。
+上の値を示し、ownerが案1（上限を3.6 USDに上げ、同じ条件で15試行、probeは2回まで。案1の文は計画0.22・0.05・0.25、1試行の予算0.3（#1877は0.4）、余裕0.05を含む：commit `e5423594`のこのREADMEの55行目）を選んだ（[Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1886#issuecomment-7250137570)）。ownerのコメントの文は1試行の予算に触れない（上限3.6 USD・同じ条件・15試行・probe 2回まで・約1.07 USDの超過）。示した案は、1：上限3.6 USDで15試行（推奨）、2：2.5 USDのままu-bill-1・u-bill-2の6試行だけ、3：1試行の予算を#1877の最大より下げる（勧めない）。
 
 ## 上限3.6 USDでのdry run（2026-11-29）
 
