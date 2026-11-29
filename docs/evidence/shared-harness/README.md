@@ -303,6 +303,15 @@ Bashの呼出しの区切りの読み誤りを直した。判定の規則（ど�
 - **既存の記録への影響**：水準W（Bashの無い設定：試験用、#1823、#1840、#1843、#1846）は、Bashの呼出しが無く、この区切りを使う関数に届かないので、採点は変わらない（生の記録が手元に無いので作り直しは確かめていない）。#1844は公開した`runs.json`が無い。#1866の生の記録（`/var/tmp/r1866`）から作り直すと、`trials.json`は公開したものとbyteで一致し、`runs.json`は2試行で変わる：`grep -n "実装と検証の実行\|テストを足すとき" -A12 …/implementation.md`の引用符の中の`\|`で分けていたため、従来はこの読込みを数えていなかった（`ascReferencesRead`に`implementation.md`が加わり、`bashUnboundedReads`が1から0）。水準の判定（`perCondition`のchecks）は変わらず、報告の値（`implementation.md`の読込み7→9、`ascBytesRead`の平均）だけが変わる。#1877の生の記録（`/var/tmp/r1877`）では、`runs.json`はR-u-users-1だけが変わる（下のIssueのコメント）。どちらの公開した記録も書き換えない。照合はそれぞれの`fixedAtCommit`の共通の仕組みで行う（上の#1845と同じ扱い）。
 - **記録された限界**（判定の規則で、採点の誤りではない）：読込みの後に同じ呼出しの別のcommandが失敗して結果がerrorになった呼出し（#1877のR-u-bill-2-2）は、Bashの読むcommandは「成功したもの」という#1844の判定の規則により数えない。変えるかはownerが決める（#1883の「依存と未決」）。
 
+## #1867で加えたもの（2026-11-28）
+
+どれも設定のfieldで働き、そのfieldの無い設定（試験用、#1823・#1840・#1843・#1846）の動きと公開する記録は変えない（試験で確かめる）。どの測定の途中でもない（#1843・#1846は測定済み、#1844・#1861・#1866は別のbranch）。共通の仕組みのmoduleが変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。
+
+- `conditions.json`の`ascSkillsByCondition`：条件ごとの配布Skillの一覧（候補がSkillを足す場合。#1867のSは`design-creation`を含む18件）。名前の無い条件と、条件を渡さない呼出しは`ascSkills`のまま。採点（`score.mjs`の`ascSkillsOf(conds, condition)`）、probeの期待するdescriptionの件数と利用者のSkillの分け方（`probe-check.mjs`の`ascEntriesOf`・`fileInputs`）、dry runの入口の数・referenceの所在（`fixtureReferences`）・入口の比較（両条件が配布するSkillだけ）が使う。
+- fixture`design`の`files`のpathにsubdirectoryを書ける（`make-fixture.mjs`の`writeSources`がdirectoryを作る。例：#1804 ui08の`app/tokens.css`）。
+- `conditions.json`の`fixedExtra`：設定のdirectoryの中のfile（例：層1〜3の設定）を固定の対象に加える（`config.mjs`の`configFixed`、`fixation.mjs`の`fixedOf`）。fieldの無い設定の固定のfileは従来どおり。mainの#1866・#1877の`extends`と合わせると、固定の名前（`fixedNames`）は自分の設定の`fixedOf`と土台の`base<n>/<f>`（土台は`CONFIG_FIXED`だけ）を並べたものになる。`fixedExtra`のpathは自分の設定のdirectoryに置く（土台の`fixedExtra`を継いだ設定は、そのfileが自分のdirectoryに無ければ拒否する。#1867の設定は`extends`を使わない）。
+- `rule.negativesRequired: false`：該当しない依頼の無い設定で、「該当しない依頼の有効な試行が無い」ことを未判定の理由にしない（`score.mjs`の`verdictOf`。`levelsVerdict`も使う）。
+
 ## 変更するとき
 
 - 測定の途中（固定の記録の後）に変えない。固定の記録はmoduleのsha256も持つので、変えるとその測定の`run-trial.mjs`と`judge.mjs`が拒否する。

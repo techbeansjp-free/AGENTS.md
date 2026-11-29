@@ -47,6 +47,7 @@
 | [1829-estimate-warranty](1829-estimate-warranty/) | 保守の依頼の判定について、`estimate-and-scope`の提出版が2回とも水準を満たした |
 | [1835-design-eval-layers](1835-design-eval-layers/) | デザイン評価の方式F（FLR）は不採用。S（SSR）はこの形（ペルソナ無し・画面ごとの講評1件）では不採用で、論文の形は未判定 |
 | [1840-user-environment](1840-user-environment/) | 利用者の環境での測定は、R・Cとも固定した水準の一部を満たさなかった（測定の仕組みの直しは#1845） |
+| [1867-design-persona](1867-design-persona/) | ペルソナ調査の工程を持つデザイン作成Skill（候補）は不採用（この規模では効果を示せず、業務の画面の1ケースで害の規則に当たった）。配布の条件を満たさない |
 | [1871-ad-review-reference](1871-ad-review-reference/) | 公理的設計の分析を`review-and-remediation`の条件付きreferenceとして配布物に足した（モデルによる発火・判断は未確認） |
 | [1874-impeccable-survey](1874-impeccable-survey/) | Impeccableの静的調査（段階0）。採否は未判定。検出ルール62件の一覧・供給網と権限・評価計画の下書き |
 | [1876-motion-design](1876-motion-design/) | モーション設計の現状確認・語彙カタログ案・評価計画の下書き（Phase 0、有料の評価は未実行で採否は未判定） |
