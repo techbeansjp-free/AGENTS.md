@@ -1,0 +1,35 @@
+@use "../../design/generated/tokens" as t;
+@use "../../design/styles/field" as f;
+
+.root {
+  min-height: t.token("comp.control.min-height");
+  padding: t.token("sys.space.sm") t.token("sys.space.lg");
+  border: 1px solid transparent;
+  border-radius: t.token("comp.control.radius");
+  font: inherit;
+  font-weight: t.token("sys.font.weight.bold");
+  cursor: pointer;
+  transition: t.token("sys.motion.transition.state");
+  transition-property: background-color, opacity;
+
+  &[data-variant="primary"] {
+    background: t.token("sys.color.primary");
+    color: t.token("sys.color.on-primary");
+  }
+  &[data-variant="secondary"] {
+    background: t.token("sys.color.surface");
+    color: t.token("sys.color.text");
+    border-color: t.token("comp.control.border-color");
+  }
+  &[data-pressed] {
+    opacity: 0.85;
+  }
+  &[data-disabled],
+  &[data-pending] {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+  &[data-focus-visible] {
+    @include f.focus-ring;
+  }
+}

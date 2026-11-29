@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here for that condition.",
+ "R": {
+  "kind": "release",
+  "tag": "v0.5.148",
+  "targetCommit": "cb73907f8a74f96c1eec4453721b2578e2609271",
+  "asset": "agent-skill-chain-0.5.148.tgz",
+  "assetSha256": "1e456e767dbcd96bba676f7c5bf87d99cc7369d02f947ebd81fc0f6c1b9fbe4b",
+  "verified": "2026-11-29: gh release download v0.5.148 (Latest in gh release list; git tag --contains cb73907f names only v0.5.148, so it is the first release with PR #1901). The sha256 of the tarball equals its line in SHA256SUMS, the asset digest of the release and the Package SHA256 of the release notes (Source cb73907f, Verified PR #1901, Tested HEAD 14eeb32a); source-commit.txt names cb73907f. Unpacked: skills/review-and-remediation/references/axiomatic-design.md is present and SKILL.md line 18 is the conditional entry; the 17 distributed Skills are the names of ascSkills.",
+  "note": "条件R＝PR #1901（axiomatic-design.mdと条件付きの入口）を含む最初のGitHub Release（Issue #1871の計画P1、進行役の指定）。<scratch>/rel148/にSHA256SUMS・source-commit.txtとともに置く。"
+ }
+}

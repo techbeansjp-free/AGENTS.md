@@ -1,0 +1,1 @@
+Tailwind CSS v4とshadcn/ui（`components.json`の設定、Radix UI）で作ってください。Tokenの値から生成したCSS変数とTailwindのthemeが`src/styles/generated/`にあり、`src/app/globals.css`が読み込んでいます（shadcn/uiの変数`--primary`等はTokenへ結び付けてあります）。shadcn/uiの部品は`src/components/ui/`に置く形で、CLIは使えないので必要な部品はshadcn/uiの形で書いてください。classの任意値（`p-[13px]`・`bg-[#333]`等）で値を直書きしないでください。検査は`npm run check`で、規則は`tools/check-raw-values.mjs`にあります。
