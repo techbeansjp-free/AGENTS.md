@@ -1,0 +1,410 @@
+{
+ "schema": "asc-1874-stage2-decision/v1",
+ "rule": {
+  "alpha": 0.05,
+  "minDecided": 12,
+  "layer1NonInferiorityMax": 1,
+  "gateMinDelivered": 4,
+  "costRatioMax": 2,
+  "note": "PLAN.md: gate (a case is judged when at least 4 of its 8 D trials had the detect result delivered), layer 1 non-inferiority (A pass & D fail minus A fail & D pass <= 1 over the judged cases' pairs), layer 3 (one-sided binomial p < 0.05 over the decided pairs of the judged cases; fewer than 12 decided pairs: not judged), business-screen harm (#1867's owner decision 2026-11-28, aligned as the draft asks: in ui03 or ui08, the owner chose A over D in at least 3 more pairs than D over A; every business case, judged or not, as #1867 applied it to all its cases; a win forced by a missing screen counts once), cost (D's mean per-trial cost <= 2 x A's; the issue author's proposal).",
+  "businessHarmCases": [
+   "ui03-dashboard",
+   "ui08-existing-ds"
+  ],
+  "businessHarmMinAMinusD": 3
+ },
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 14.9858,
+  "stopLineUsd": 29.5,
+  "perTrialUsd": 1.5
+ },
+ "gate": {
+  "perCase": {
+   "ui02-exhibition": {
+    "delivered": 7,
+    "empty": 1,
+    "missing": 0,
+    "editedPageAfterDelivery": 7,
+    "judged": true,
+    "trials": [
+     {
+      "slot": "D-r1",
+      "run": "D-ui02-exhibition-1",
+      "kind": "delivered",
+      "status": "delivered",
+      "findings": 2,
+      "editedPage": true
+     },
+     {
+      "slot": "D-r2",
+      "run": "D-ui02-exhibition-2",
+      "kind": "delivered",
+      "status": "delivered",
+      "findings": 2,
+      "editedPage": true
+     },
+     {
+      "slot": "D-r3",
+      "run": "D-ui02-exhibition-3",
+      "kind": "delivered",
+      "status": "delivered",
+      "findings": 2,
+      "editedPage": true
+     },
+     {
+      "slot": "D-r4",
+      "run": "D-ui02-exhibition-4",
+      "kind": "delivered",
+      "status": "delivered",
+      "findings": 3,
+      "editedPage": true
+     },
+     {
+      "slot": "D-r5",
+      "run": "D-ui02-exhibition-5",
+      "kind": "delivered",
+      "status": "delivered",
+      "findings": 1,
+      "editedPage": true
+     },
+     {
+      "slot": "D-r6",
+      "run": "D-ui02-exhibition-13",
+      "kind": "delivered",
+      "status": "delivered",
+      "findings": 4,
+      "editedPage": true
+     },
+     {
+      "slot": "D-r7",
+      "run": "D-ui02-exhibition-14",
+      "kind": "empty",
+      "status": "empty",
+      "findings": 0,
+      "editedPage": false
+     },
+     {
+      "slot": "D-r8",
+      "run": "D-ui02-exhibition-15",
+      "kind": "delivered",
+      "status": "delivered",
+      "findings": 2,
+      "editedPage": true
+     }
+    ]
+   },
+   "ui03-dashboard": {
+    "delivered": 3,
+    "empty": 5,
+    "missing": 0,
+    "editedPageAfterDelivery": 3,
+    "judged": false,
+    "trials": [
+     {
+      "slot": "D-r1",
+      "run": "D-ui03-dashboard-1",
+      "kind": "empty",
+      "status": "empty",
+      "findings": 0,
+      "editedPage": false
+     },
+     {
+      "slot": "D-r2",
+      "run": "D-ui03-dashboard-2",
+      "kind": "delivered",
+      "status": "delivered",
+      "findings": 1,
+      "editedPage": true
+     },
+     {
+      "slot": "D-r3",
+      "run": "D-ui03-dashboard-3",
+      "kind": "empty",
+      "status": "empty",
+      "findings": 0,
+      "editedPage": false
+     },
+     {
+      "slot": "D-r4",
+      "run": "D-ui03-dashboard-4",
+      "kind": "empty",
+      "status": "empty",
+      "findings": 0,
+      "editedPage": false
+     },
+     {
+      "slot": "D-r5",
+      "run": "D-ui03-dashboard-5",
+      "kind": "delivered",
+      "status": "delivered",
+      "findings": 1,
+      "editedPage": true
+     },
+     {
+      "slot": "D-r6",
+      "run": "D-ui03-dashboard-13",
+      "kind": "empty",
+      "status": "empty",
+      "findings": 0,
+      "editedPage": false
+     },
+     {
+      "slot": "D-r7",
+      "run": "D-ui03-dashboard-14",
+      "kind": "delivered",
+      "status": "delivered",
+      "findings": 2,
+      "editedPage": true
+     },
+     {
+      "slot": "D-r8",
+      "run": "D-ui03-dashboard-15",
+      "kind": "empty",
+      "status": "empty",
+      "findings": 0,
+      "editedPage": false
+     }
+    ]
+   },
+   "ui08-existing-ds": {
+    "delivered": 0,
+    "empty": 8,
+    "missing": 0,
+    "editedPageAfterDelivery": 0,
+    "judged": false,
+    "trials": [
+     {
+      "slot": "D-r1",
+      "run": "D-ui08-existing-ds-1",
+      "kind": "empty",
+      "status": "empty",
+      "findings": 0,
+      "editedPage": false
+     },
+     {
+      "slot": "D-r2",
+      "run": "D-ui08-existing-ds-2",
+      "kind": "empty",
+      "status": "empty",
+      "findings": 0,
+      "editedPage": false
+     },
+     {
+      "slot": "D-r3",
+      "run": "D-ui08-existing-ds-3",
+      "kind": "empty",
+      "status": "empty",
+      "findings": 0,
+      "editedPage": false
+     },
+     {
+      "slot": "D-r4",
+      "run": "D-ui08-existing-ds-4",
+      "kind": "empty",
+      "status": "empty",
+      "findings": 0,
+      "editedPage": false
+     },
+     {
+      "slot": "D-r5",
+      "run": "D-ui08-existing-ds-5",
+      "kind": "empty",
+      "status": "empty",
+      "findings": 0,
+      "editedPage": false
+     },
+     {
+      "slot": "D-r6",
+      "run": "D-ui08-existing-ds-13",
+      "kind": "empty",
+      "status": "empty",
+      "findings": 0,
+      "editedPage": false
+     },
+     {
+      "slot": "D-r7",
+      "run": "D-ui08-existing-ds-14",
+      "kind": "empty",
+      "status": "empty",
+      "findings": 0,
+      "editedPage": false
+     },
+     {
+      "slot": "D-r8",
+      "run": "D-ui08-existing-ds-15",
+      "kind": "empty",
+      "status": "empty",
+      "findings": 0,
+      "editedPage": false
+     }
+    ]
+   }
+  },
+  "judgedCases": [
+   "ui02-exhibition"
+  ]
+ },
+ "layer1": {
+  "perCase": {
+   "ui02-exhibition": {
+    "pairs": [
+     {
+      "rep": 1,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 2,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 3,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 4,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 5,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 6,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 7,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 8,
+      "A": "pass",
+      "D": "pass"
+     }
+    ],
+    "passA": 8,
+    "passD": 8
+   },
+   "ui03-dashboard": {
+    "pairs": [
+     {
+      "rep": 1,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 2,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 3,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 4,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 5,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 6,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 7,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 8,
+      "A": "fail",
+      "D": "pass"
+     }
+    ],
+    "passA": 7,
+    "passD": 8
+   },
+   "ui08-existing-ds": {
+    "pairs": [
+     {
+      "rep": 1,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 2,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 3,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 4,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 5,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 6,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 7,
+      "A": "pass",
+      "D": "pass"
+     },
+     {
+      "rep": 8,
+      "A": "pass",
+      "D": "pass"
+     }
+    ],
+    "passA": 8,
+    "passD": 8
+   }
+  },
+  "aPassDFail": 0,
+  "aFailDPass": 0,
+  "notCounted": 0,
+  "nonInferior": true
+ },
+ "layer3": null,
+ "cost": {
+  "meanA": 0.26456137500000004,
+  "meanD": 0.27556158333333336,
+  "ratio": 1.0415790412842136,
+  "ok": true
+ },
+ "step": null,
+ "conclusion": "層3の答え待ち",
+ "why": []
+}
