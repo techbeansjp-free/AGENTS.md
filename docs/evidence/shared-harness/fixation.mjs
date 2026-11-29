@@ -36,6 +36,9 @@ export const FIXED = [...CONFIG_FIXED.map((f) => `config/${f}`), ...HARNESS_MODU
 export const fixedOf = (root = configDir()) => [...configFixed(root).map((f) => `config/${f}`), ...HARNESS_MODULES.map((n) => `harness/${n}.mjs`)];
 // The only fixed file a pre-measurement correction may change.
 export const REFIX_ALLOWED = ['harness/probe-check.mjs'];
+// #1874 resume (review M-1): the only fixed files a plan change may change: conditions.json (only its environmentFailures,
+// planChangeViolations) and the shared modules the change needs.
+export const PLAN_CHANGE_ALLOWED = ['config/conditions.json', ...['collect', 'fixation', 'judge', 'order', 'run-all', 'run-trial', 'score'].map((n) => `harness/${n}.mjs`)];
 
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 // #1866: a config that extends a base config (config.mjs baseChainOf) also fixes the base's own files (base/<f>).
@@ -79,8 +82,19 @@ export function refixViolations(base, ledgerFile, root = configDir()) {
 }
 
 // #1874 resume: the problems that refuse refix --plan-change (see the header).
-export function planChangeViolations(base, ledgerFile, runsRoot, conds = loadConditions(), spec = loadSpec()) {
+export function planChangeViolations(base, ledgerFile, runsRoot, conds = loadConditions(), spec = loadSpec(), {root = configDir(), baseConditions = undefined} = {}) {
   const v = [];
+  // Review M-1: only PLAN_CHANGE_ALLOWED may differ from the base record, and conditions.json only by environmentFailures
+  // (against its text at the base record's commit; baseConditions null skips this, for a synthetic test).
+  if (base.files) for (const f of differences(base, root)) if (!PLAN_CHANGE_ALLOWED.includes(f)) v.push(`${f} changed (a plan change may change only ${PLAN_CHANGE_ALLOWED.join(', ')})`);
+  let before = baseConditions;
+  if (before === undefined) {
+    try { before = JSON.parse(gitOut(['show', `${base.fixedAtCommit}:./conditions.json`], root)); } catch (e) { v.push(`conditions.json at the base record's commit cannot be read (${e.message})`); before = null; }
+  }
+  if (before) {
+    const strip = (c) => { const x = structuredClone(c); delete x.environmentFailures; return JSON.stringify(x); };
+    if (strip(before) !== strip(conds)) v.push('conditions.json differs from the base record\'s commit by more than environmentFailures');
+  }
   if (!ledgerFile || !fs.existsSync(ledgerFile)) return ['the ledger file does not exist'];
   if (!runsRoot || !fs.existsSync(runsRoot)) return ['the runs root does not exist'];
   if (ledgerOps.ledgerId(ledgerFile) !== base.ledgerId) v.push('the ledger is not the one recorded at init');
@@ -103,6 +117,14 @@ export function planChangeViolations(base, ledgerFile, runsRoot, conds = loadCon
     if (!usageLimitOf(last)) v.push(`${t} (environmentFailures) did not end with the usage-limit reply and was not abandoned`);
   }
   const listed = new Set(ef.trials);
+  // Review L-3: every settled measurement trial that ended with the usage-limit reply is listed (none is left counted).
+  for (const [n, s] of settled) {
+    if (ledgerOps.isProbe(n) || listed.has(n) || !s.traceSha256) continue;
+    const f = path.join(runsRoot, n, 'trace.jsonl');
+    if (!fs.existsSync(f)) continue;
+    const ev = fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } });
+    if (usageLimitOf([...ev].reverse().find((e) => e?.type === 'result') ?? null)) v.push(`${n} ended with the usage-limit reply but is not listed in environmentFailures`);
+  }
   const outside = res.map((e) => e.trial).filter((n) => !ledgerOps.isProbe(n) && Number(n.split('-').at(-1)) > conds.runs && !listed.has(n));
   if (outside.length) v.push(`reserved trials outside the planned reps are not listed in environmentFailures: ${outside.slice(0, 5).join(', ')}`);
   const plan = slotPlanOf(conds);

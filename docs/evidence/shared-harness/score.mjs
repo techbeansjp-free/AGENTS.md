@@ -1163,7 +1163,7 @@ function selectCountedWithPlan(runs, planned, plan) {
 export function usageLimitOf(result) {
   if (!result || typeof result !== 'object') return false;
   if (result.api_error === 'usage_limit_reached') return true;
-  return result.is_error === true && /\b(hit|reached) your (weekly |daily |monthly |session |usage )?limit\b|\busage limit\b/i.test(String(result.result ?? ''));
+  return result.is_error === true && /\b(hit|reached) your (weekly |daily |monthly |session |usage )?limit\b|\busage limit\b|\blimit reached\b/i.test(String(result.result ?? ''));
 }
 
 // #1906: the scoring of one entry (collect.mjs collectTrial), or null for a name that is not <condition>-<case>-<rep> of

@@ -3388,6 +3388,7 @@ test('#1874 resume: usageLimitOf is the usage-limit reply only; run-trial exits 
   assert.equal(sc.usageLimitOf(LIMIT), true);
   assert.equal(sc.usageLimitOf({...LIMIT, api_error: undefined}), true, 'the reply text alone');
   assert.equal(sc.usageLimitOf({type: 'result', is_error: true, result: 'Claude AI usage limit reached|1764640800'}), true);
+  assert.equal(sc.usageLimitOf({type: 'result', is_error: true, result: '5-hour limit reached ∙ resets 3pm'}), true, 'review L-1');
   for (const r of [null, {type: 'result', is_error: false, result: 'I have hit your limit of patience'}, {type: 'result', is_error: true, result: 'API Error: overloaded'}, {type: 'result', is_error: true, api_error: 'rate_limit_error', result: 'API Error: 429 rate limited'}]) assert.equal(sc.usageLimitOf(r), false, JSON.stringify(r));
   assert.equal(rt.USAGE_LIMIT_EXIT, 5);
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
@@ -3547,18 +3548,30 @@ test('#1874 resume: refix --plan-change checks the listed trials against the led
   const settle = Object.fromEntries([...done.map((n) => [n, 'ok']), ...ef.trials.filter((n) => n !== 'A-ui03-dashboard-1').map((n) => [n, 'limit'])]);
   const {l, root} = ledger74(t, names, {settle});
   const base = {ledgerId: ledger.ledgerId(l)};
-  assert.match(fxm.planChangeViolations(base, l, root, c, SPEC74).join(), /A-ui03-dashboard-1 \(environmentFailures\) is not settled/);
+  const SYN = {baseConditions: null};
+  assert.match(fxm.planChangeViolations(base, l, root, c, SPEC74, SYN).join(), /A-ui03-dashboard-1 \(environmentFailures\) is not settled/);
   ra.abandon({runsRoot: root, ledger: l, trial: 'A-ui03-dashboard-1', conds: c});
-  assert.deepEqual(fxm.planChangeViolations(base, l, root, c, SPEC74), []);
-  assert.match(fxm.planChangeViolations({ledgerId: 'other'}, l, root, c, SPEC74).join(), /not the one recorded at init/);
-  assert.match(fxm.planChangeViolations(base, l, root, plain74(), SPEC74).join(), /no environmentFailures/);
+  assert.deepEqual(fxm.planChangeViolations(base, l, root, c, SPEC74, SYN), []);
+  assert.match(fxm.planChangeViolations({ledgerId: 'other'}, l, root, c, SPEC74, SYN).join(), /not the one recorded at init/);
+  assert.match(fxm.planChangeViolations(base, l, root, plain74(), SPEC74, SYN).join(), /no environmentFailures/);
   // A listed trial that did not end with the usage-limit reply, and a reserved trial outside the plan that is not listed.
   const c2 = {...c, environmentFailures: {...ef, trials: [...ef.trials, 'A-ui02-exhibition-1']}};
-  assert.match(fxm.planChangeViolations(base, l, root, c2, SPEC74).join(), /A-ui02-exhibition-1 \(environmentFailures\) did not end with the usage-limit reply/);
+  assert.match(fxm.planChangeViolations(base, l, root, c2, SPEC74, SYN).join(), /A-ui02-exhibition-1 \(environmentFailures\) did not end with the usage-limit reply/);
   const c3 = {...c, environmentFailures: {...ef, trials: ef.trials.filter((n) => n !== 'D-ui08-existing-ds-11')}};
-  assert.match(fxm.planChangeViolations(base, l, root, c3, SPEC74).join(), /outside the planned reps are not listed in environmentFailures: D-ui08-existing-ds-11/);
+  assert.match(fxm.planChangeViolations(base, l, root, c3, SPEC74, SYN).join(), /outside the planned reps are not listed in environmentFailures: D-ui08-existing-ds-11/);
+  // Review L-3: a settled trial that ended with the usage-limit reply must be listed.
+  const c4 = {...c, environmentFailures: {...ef, trials: ef.trials.filter((n) => n !== 'D-ui08-existing-ds-8')}};
+  assert.match(fxm.planChangeViolations(base, l, root, c4, SPEC74, SYN).join(), /D-ui08-existing-ds-8 ended with the usage-limit reply but is not listed/);
+  // Review M-1: against the real first record, only conditions.json (by environmentFailures alone) and the listed modules
+  // may differ; another fixed file, or another conditions.json field, is refused.
+  const real0 = JSON.parse(fs.readFileSync(path.join(C1874, 'results/fixation.json'), 'utf8')).records[0];
+  const realBase = {...real0, ledgerId: ledger.ledgerId(l)};
+  assert.deepEqual(fxm.planChangeViolations(realBase, l, root, c, SPEC74, {root: C1874}), []);
+  assert.match(fxm.planChangeViolations({...realBase, files: {...realBase.files, 'config/cases.json': 'x'}}, l, root, c, SPEC74, {root: C1874}).join(), /config\/cases\.json changed \(a plan change may change only/);
+  assert.match(fxm.planChangeViolations(realBase, l, root, {...c, runs: 9}, SPEC74, {root: C1874}).join(), /differs from the base record's commit by more than environmentFailures/);
+  assert.ok(fxm.PLAN_CHANGE_ALLOWED.includes('config/conditions.json') && !fxm.PLAN_CHANGE_ALLOWED.includes('harness/ledger.mjs'));
   ledger.reserve(l, 'A-ui03-dashboard-13', 1.5);
-  assert.match(fxm.planChangeViolations(base, l, root, c, SPEC74).join(), /already reserved: A-ui03-dashboard-13/);
+  assert.match(fxm.planChangeViolations(base, l, root, c, SPEC74, SYN).join(), /already reserved: A-ui03-dashboard-13/);
   // fixationShaFor: a trial before the plan-change record ran under the file without it; after it, the file itself.
   const fx = {schema: 's', note: 'n', records: [{stage: 'a', files: {}}, {stage: 'a', planChange: {reservationsAtChange: 70}}]};
   const sha = (x) => crypto.createHash('sha256').update(x).digest('hex');
