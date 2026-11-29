@@ -40,11 +40,9 @@ Phase 0（[1876-motion-design](../1876-motion-design/README.md)）の評価計�
 
 ## 校正
 
-[layer1/test/calibration.json](layer1/test/calibration.json)：自作の見本54件（各ケースの合格の見本、元のfixtureのまま、項目ごとの劣化の見本、操作できない・止まるpage、判定不能になるcanvas）を、dry runで導入した利用先（v0.5.143、読む契機を採用済み）の写しの上に置き、container `asc-1807-tools:1`（`sha256:03213dc6…fcb8`）で層1にかけた。**54件すべてが期待どおり**（道具のsha256はcalibration.jsonの`tools`。`run.mjs`はこれと違う道具での本番の実行を拒否する）。
+[layer1/test/calibration.json](layer1/test/calibration.json)：自作の見本59件（各ケースの合格の見本、元のfixtureのまま、項目ごとの劣化の見本、操作できない・止まるpage、止まる試験、判定不能になるcanvas）を、dry runで導入した利用先（v0.5.143、読む契機を採用済み）の写しの上に置き、container `asc-1807-tools:1`（`sha256:03213dc6…fcb8`）で層1にかけた。**59件すべてが期待どおり**（期待の経路も一致：`m01-latehang`は4分の時間切れの`hang`、`m01-stuck`・`m01-hang`は`operationFailed`、`m06-loadhang`は`cancelled`）。記録は`check.mjs --write`が書き、道具のsha256は固定の表（`config/decision-criteria.md`の`layer1-fixed`）と一致する。
 
-経過：1回目（25件、file://で開く版）は23件が期待どおりで、違った2件は期待の誤り（`m01-top`）と自分の試験の実行の誤り（`node --test test/`）。2回目（25件）は`m01-blink`の静止の判定が揺れた（200msの周期と100ms間隔の画面が揃った）ので、不等間隔の画面と無限のanimationの両方で判定するよう直した。3回目（37件）・4回目（54件、レビューの是正の後）はすべて期待どおり。
-
-校正は道具が見本どおりに判定することを示すだけで、生成物での誤判定が無いことは示さない。54件で約55分（試行ごとにcontainerを起動）。
+経過：1回目（25件、file://版）は23件が期待どおり（期待の誤り1、試験の実行の誤り1）。2回目は静止の判定の揺れ（`m01-blink`）を見つけて直した。その後、独立レビューの是正ごとに37件・54件・59件と見本を足してやり直し、最後の1回は固定する道具のまま全件が期待どおりだった。校正は道具が見本どおりに判定することを示すだけで、生成物での誤判定が無いことは示さない。59件で約65分。
 
 ## 独立レビュー
 

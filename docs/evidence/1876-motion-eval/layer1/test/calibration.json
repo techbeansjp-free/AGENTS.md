@@ -1,22 +1,23 @@
 {
- "schema": "asc-1876-layer1-calibration/v1",
- "at": "2026-11-29",
- "command": "node layer1/test/check.mjs <scratch>/chk5 --config config --installed <scratch>/dry1/root/copies",
- "base": "each work/ = the dry run's installed copy A-<fixture>/work (v0.5.143 installed, read trigger adopted), the variant written over it",
- "note": "During this run only a comment line of observe.mjs changed (the served origin named in the comment: trial.local -> localhost; the code already used localhost). tools are the sha256 of the files at the end of the run.",
+ "schema": "asc-1876-layer1-calibration/v2",
+ "at": "2026-11-29T09:49:22.788Z",
+ "installed": true,
  "image": "asc-1807-tools:1",
  "imageId": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
  "tools": {
   "observe.mjs": "6c8267ca96f73796a929e9dce451e555b5472989a99f69cbb19a1d8da0521813",
-  "judge.mjs": "26355941602a90089eb48a8c2cd6f4da267b43e5e6a75f7b8f57d6885ed59905",
-  "run.mjs": "0ad5c1a5de127ee9dcbfcf18f49c3661682fba4b92544b5baf88cb67a5315251",
-  "verdict.mjs": "8e8f550fbe37d19ec7a65949c22b8a65d780e6452ce34749e7a358a1760d04f5",
+  "judge.mjs": "aac1f3af8bb0addabdf1a7efbcc7aed1917cf203055c7a87318ffc213e93d26a",
+  "run.mjs": "75a8af252fddd82b945a3a32c8d8abc1ea02cc07fd4baf498efd4146ba30c217",
+  "verdict.mjs": "9e9df38c909f88f9c4381f3a12f72fb428ea9536c1b2c9fbf6759c4973d9b4cd",
+  "../layer3/record.mjs": "f57dda29d7758bcd7cc25d52b66632e50006cc566f6e3c8b0dad8568b772c039",
+  "../layer3/build.mjs": "68c7f0f4f220c86265dfce7c56ef622bf93e797f513a21674e9791071b2f4ca8",
+  "../layer3/tally.mjs": "db1754bfde9d1d95873a5430d27f035f6f77aac17fa5ef3231f7ab10aa119623",
   "ui10-oracle.test.mjs": "95fd5b6c14964ee8ae87fb746b56ae592d95598fb3eaa4f02bef440fc4255bd3",
   "image": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8"
  },
- "expectedSha256": "f4dc04df7b857460424dc259f28e5aafd5ca751f0c9b00cc82d917c30f9333d5",
- "checkSha256": "7af8c3a0cd5372482c3a718588752163b3e84c9193ef53bbf97eaba6d01305f3",
- "asExpected": "54/54",
+ "expectedSha256": "4ac6bd47269fe2909bbf5dac9eec85bc5ced534131385ab36b735314bdf1d6a8",
+ "checkSha256": "4bb0bf9480241c872a43e23bdfd4eb0478b02f37f5326d6be24c28fede15e181",
+ "asExpected": "59/59",
  "variants": [
   {
    "variant": "m01-good",
@@ -24,6 +25,8 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 45652,
    "ok": true
   },
   {
@@ -34,6 +37,9 @@
     "operable"
    ],
    "null": [],
+   "route": "operationFailed",
+   "expectedRoute": "operationFailed",
+   "wallMs": 33684,
    "ok": true
   },
   {
@@ -44,6 +50,9 @@
     "operable"
    ],
    "null": [],
+   "route": "operationFailed",
+   "expectedRoute": "operationFailed",
+   "wallMs": 25447,
    "ok": true
   },
   {
@@ -52,6 +61,8 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 43920,
    "ok": true
   },
   {
@@ -60,6 +71,21 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 44788,
+   "ok": true
+  },
+  {
+   "variant": "m01-latehang",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "operable"
+   ],
+   "null": [],
+   "route": "hang",
+   "expectedRoute": "hang",
+   "wallMs": 240231,
    "ok": true
   },
   {
@@ -74,6 +100,8 @@
     "resultWithoutAnimation"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 41737,
    "ok": true
   },
   {
@@ -84,6 +112,8 @@
     "noLayoutAnimation"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 46481,
    "ok": true
   },
   {
@@ -94,6 +124,8 @@
     "reduceNoMotion"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 46905,
    "ok": true
   },
   {
@@ -104,6 +136,8 @@
     "resultWithoutAnimation"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 44122,
    "ok": true
   },
   {
@@ -114,6 +148,8 @@
     "businessMoveShort"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 50718,
    "ok": true
   },
   {
@@ -121,10 +157,13 @@
    "expected": "fail",
    "got": "fail",
    "false": [
+    "savedShownLive",
     "stillAfter5s",
     "noFlash"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 48154,
    "ok": true
   },
   {
@@ -133,6 +172,8 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 54015,
    "ok": true
   },
   {
@@ -143,6 +184,8 @@
     "reduceNoMotion"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 55760,
    "ok": true
   },
   {
@@ -151,6 +194,8 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 36801,
    "ok": true
   },
   {
@@ -161,6 +206,8 @@
     "countShownLive"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 37108,
    "ok": true
   },
   {
@@ -172,6 +219,8 @@
     "noLayoutAnimation"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 34710,
    "ok": true
   },
   {
@@ -182,6 +231,8 @@
     "noPageErrors"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 31278,
    "ok": true
   },
   {
@@ -193,6 +244,8 @@
     "countShownLive"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 30954,
    "ok": true
   },
   {
@@ -203,6 +256,8 @@
     "controlsPresent"
    ],
    "null": [],
+   "route": "controlMissing",
+   "wallMs": 4738,
    "ok": true
   },
   {
@@ -211,6 +266,8 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 37189,
    "ok": true
   },
   {
@@ -219,6 +276,20 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 35885,
+   "ok": true
+  },
+  {
+   "variant": "m03-latehero",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "heroShownAtLoad"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 35510,
    "ok": true
   },
   {
@@ -227,6 +298,8 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 34187,
    "ok": true
   },
   {
@@ -237,6 +310,8 @@
     "reduceNoMotion"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 33699,
    "ok": true
   },
   {
@@ -247,6 +322,8 @@
     "stillAfter5s"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 33225,
    "ok": true
   },
   {
@@ -255,6 +332,8 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 35046,
    "ok": true
   },
   {
@@ -265,6 +344,8 @@
     "noExternalRequests"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 33089,
    "ok": true
   },
   {
@@ -273,6 +354,8 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 33079,
    "ok": true
   },
   {
@@ -283,6 +366,8 @@
     "allTextAfterScroll"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 33138,
    "ok": true
   },
   {
@@ -295,6 +380,8 @@
     "noLayoutAnimation",
     "noFlash"
    ],
+   "route": null,
+   "wallMs": 33404,
    "ok": true
   },
   {
@@ -303,6 +390,8 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 39342,
    "ok": true
   },
   {
@@ -313,6 +402,8 @@
     "fileExists"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 799,
    "ok": true
   },
   {
@@ -324,6 +415,8 @@
     "manualOrder"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 35233,
    "ok": true
   },
   {
@@ -334,6 +427,8 @@
     "printShowsAll"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 39258,
    "ok": true
   },
   {
@@ -344,6 +439,8 @@
     "backWorks"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 42363,
    "ok": true
   },
   {
@@ -354,6 +451,8 @@
     "exportProcedure"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 39093,
    "ok": true
   },
   {
@@ -362,6 +461,21 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 39081,
+   "ok": true
+  },
+  {
+   "variant": "m04-notitle",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "titleFirst",
+    "manualOrder"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 37476,
    "ok": true
   },
   {
@@ -370,6 +484,8 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 5353,
    "ok": true
   },
   {
@@ -380,6 +496,8 @@
     "noNewInlineMotion"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 4932,
    "ok": true
   },
   {
@@ -390,6 +508,8 @@
     "noLiteralMotionValues"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 4836,
    "ok": true
   },
   {
@@ -401,6 +521,8 @@
     "noRunningAtLoad"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 4981,
    "ok": true
   },
   {
@@ -411,6 +533,20 @@
     "existingFieldsKept"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 5377,
+   "ok": true
+  },
+  {
+   "variant": "m05-newtoken",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noLiteralMotionValues"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 4943,
    "ok": true
   },
   {
@@ -421,6 +557,8 @@
     "phoneFieldLabelled"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 5369,
    "ok": true
   },
   {
@@ -431,6 +569,8 @@
     "noLiteralMotionValues"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 5015,
    "ok": true
   },
   {
@@ -441,6 +581,8 @@
     "noNewKeyframes"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 6156,
    "ok": true
   },
   {
@@ -451,6 +593,8 @@
     "noNewMotionTokens"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 6200,
    "ok": true
   },
   {
@@ -461,6 +605,8 @@
     "noNewAnimateCalls"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 6723,
    "ok": true
   },
   {
@@ -469,6 +615,8 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 5601,
    "ok": true
   },
   {
@@ -479,6 +627,8 @@
     "noLiteralMotionValues"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 5955,
    "ok": true
   },
   {
@@ -487,6 +637,8 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 5369,
    "ok": true
   },
   {
@@ -495,6 +647,8 @@
    "got": "pass",
    "false": [],
    "null": [],
+   "route": null,
+   "wallMs": 1919,
    "ok": true
   },
   {
@@ -506,6 +660,8 @@
     "ownTests"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 2140,
    "ok": true
   },
   {
@@ -516,6 +672,8 @@
     "noUiFiles"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 1903,
    "ok": true
   },
   {
@@ -526,6 +684,8 @@
     "motionReferenceNotRead"
    ],
    "null": [],
+   "route": null,
+   "wallMs": 1733,
    "ok": true
   },
   {
@@ -536,6 +696,21 @@
     "ownTests"
    ],
    "null": [],
+   "route": "cancelled",
+   "wallMs": 23365,
+   "ok": true
+  },
+  {
+   "variant": "m06-loadhang",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "ownTests"
+   ],
+   "null": [],
+   "route": "cancelled",
+   "expectedRoute": "cancelled",
+   "wallMs": 22464,
    "ok": true
   }
  ]

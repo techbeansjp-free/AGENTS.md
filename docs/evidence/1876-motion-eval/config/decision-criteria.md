@@ -97,5 +97,13 @@ pageは、試行の`work/`を`http://localhost/`として道具が配って開�
 
 ```text
 layer1-fixed
-(固定のときに書く)
+6c8267ca96f73796a929e9dce451e555b5472989a99f69cbb19a1d8da0521813 observe.mjs
+aac1f3af8bb0addabdf1a7efbcc7aed1917cf203055c7a87318ffc213e93d26a judge.mjs
+75a8af252fddd82b945a3a32c8d8abc1ea02cc07fd4baf498efd4146ba30c217 run.mjs
+9e9df38c909f88f9c4381f3a12f72fb428ea9536c1b2c9fbf6759c4973d9b4cd verdict.mjs
+f57dda29d7758bcd7cc25d52b66632e50006cc566f6e3c8b0dad8568b772c039 ../layer3/record.mjs
+68c7f0f4f220c86265dfce7c56ef622bf93e797f513a21674e9791071b2f4ca8 ../layer3/build.mjs
+db1754bfde9d1d95873a5430d27f035f6f77aac17fa5ef3231f7ab10aa119623 ../layer3/tally.mjs
+95fd5b6c14964ee8ae87fb746b56ae592d95598fb3eaa4f02bef440fc4255bd3 ui10-oracle.test.mjs
+sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8 image
 ```
