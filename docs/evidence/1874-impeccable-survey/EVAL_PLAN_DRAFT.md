@@ -8,6 +8,8 @@
 
 ownerが承認した（README.mdの「ownerの決定」1）。範囲（未決2）は固定の時に決める。
 
+**段階1は[../1874-impeccable-stage1/PLAN.md](../1874-impeccable-stage1/PLAN.md)に固定した（2026-11-29、実行の前）。** 以下の段階1の節は下書きとして残し、固定の内容はPLAN.mdを正とする。
+
 ### 実行の条件
 
 - **取得**：GitHub releaseから、`engine-v0.1.32`のlinux用の1つを取得する。実行の前に、同梱の`skill/scripts/engine-checksums.txt`（commit `89dd7ea1`）のSHA-256と照合する。launcherとnpmは使わない。照合で防げるのは転送中の改ざんとreleaseの差し替えだけで、配布元そのものの侵害は防げない（README.mdの「ownerの決定」1）。

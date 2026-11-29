@@ -1,0 +1,174 @@
+{
+ "schema": "asc-1874-stage1-fixtures/v1",
+ "note": "作った時に決めた正解。defect=trueは指摘が出るべき、falseは出てはいけない。accuracy=falseは審美（好）のルールで、正誤に数えない。",
+ "fixtures": {
+  "tiny-text-pos": {
+   "rule": "tiny-text",
+   "defect": true,
+   "accuracy": true,
+   "note": "本文10px（閾値12px未満・20字超）"
+  },
+  "tiny-text-neg": {
+   "rule": "tiny-text",
+   "defect": false,
+   "accuracy": true,
+   "note": "本文16px"
+  },
+  "tight-leading-pos": {
+   "rule": "tight-leading",
+   "defect": true,
+   "accuracy": true,
+   "note": "日本語本文の行間1.1倍（閾値1.3倍未満）"
+  },
+  "tight-leading-neg": {
+   "rule": "tight-leading",
+   "defect": false,
+   "accuracy": true,
+   "note": "日本語本文の行間1.8倍"
+  },
+  "justified-pos": {
+   "rule": "justified-text",
+   "defect": true,
+   "accuracy": true,
+   "note": "英文の狭い段（約30字/行）の両端揃え"
+  },
+  "justified-neg-ja": {
+   "rule": "justified-text",
+   "defect": false,
+   "accuracy": true,
+   "note": "日本語の狭い段の両端揃え（日本語組版では通常。ルールもCJKを除く）"
+  },
+  "low-contrast-pos": {
+   "rule": "low-contrast",
+   "defect": true,
+   "accuracy": true,
+   "note": "#aaa/#fff 約2.3:1"
+  },
+  "low-contrast-neg": {
+   "rule": "low-contrast",
+   "defect": false,
+   "accuracy": true,
+   "note": "#333/#fff 約12.6:1"
+  },
+  "dark-media-neg": {
+   "rule": "low-contrast",
+   "defect": false,
+   "accuracy": true,
+   "note": "lightもdarkも十分なコントラスト。静的エンジンの@mediaの重ね合わせで誤検出が出ないか"
+  },
+  "dark-media-pos": {
+   "rule": "low-contrast",
+   "defect": true,
+   "accuracy": true,
+   "note": "darkだけで#222/#111（約1.1:1）。ブラウザーはlight固定のため見逃しが設計上の予想"
+  },
+  "text-overflow-pos": {
+   "rule": "text-overflow",
+   "defect": true,
+   "accuracy": true,
+   "note": "折り返せない長い英数字が300pxの箱からあふれる"
+  },
+  "text-overflow-neg": {
+   "rule": "text-overflow",
+   "defect": false,
+   "accuracy": true,
+   "note": "overflow-wrap:anywhereで折り返す"
+  },
+  "viewport-edge-pos": {
+   "rule": "body-text-viewport-edge",
+   "defect": true,
+   "accuracy": true,
+   "note": "本文が画面の端に接する（padding 0）"
+  },
+  "viewport-edge-neg": {
+   "rule": "body-text-viewport-edge",
+   "defect": false,
+   "accuracy": true,
+   "note": "左右24px"
+  },
+  "cramped-pos": {
+   "rule": "cramped-padding",
+   "defect": true,
+   "accuracy": true,
+   "note": "色付きの箱の内側余白1px/3px"
+  },
+  "cramped-neg": {
+   "rule": "cramped-padding",
+   "defect": false,
+   "accuracy": true,
+   "note": "内側余白12px/16px"
+  },
+  "ui-text-pos": {
+   "rule": "undersized-ui-text",
+   "defect": true,
+   "accuracy": true,
+   "note": "button 9px（閾値11px）"
+  },
+  "ui-text-neg": {
+   "rule": "undersized-ui-text",
+   "defect": false,
+   "accuracy": true,
+   "note": "button 14px"
+  },
+  "skipped-heading-pos": {
+   "rule": "skipped-heading",
+   "defect": true,
+   "accuracy": true,
+   "note": "h1の次がh3"
+  },
+  "skipped-heading-neg": {
+   "rule": "skipped-heading",
+   "defect": false,
+   "accuracy": true,
+   "note": "h1→h2→h3"
+  },
+  "all-caps-pos": {
+   "rule": "all-caps-body",
+   "defect": true,
+   "accuracy": true,
+   "note": "英文本文100字超を大文字化"
+  },
+  "all-caps-neg": {
+   "rule": "all-caps-body",
+   "defect": false,
+   "accuracy": true,
+   "note": "通常の英文"
+  },
+  "broken-image-pos": {
+   "rule": "broken-image",
+   "defect": true,
+   "accuracy": true,
+   "note": "空のsrc"
+  },
+  "broken-image-neg": {
+   "rule": "broken-image",
+   "defect": false,
+   "accuracy": true,
+   "note": "data URIの画像"
+  },
+  "script-error-pos": {
+   "rule": "script-error",
+   "defect": true,
+   "accuracy": true,
+   "note": "読込み後の未捕捉のReferenceError"
+  },
+  "script-error-neg": {
+   "rule": "script-error",
+   "defect": false,
+   "accuracy": true,
+   "note": "errorなし"
+  },
+  "taste-brand-intended": {
+   "rule": "overused-font,ai-color-palette,kicker-above-heading",
+   "defect": null,
+   "accuracy": false,
+   "note": "ブランドとして意図的に採用した書体・紫のグラデーション・kicker（審美のため記録だけ）"
+  },
+  "taste-ja-dash": {
+   "rule": "em-dash-overuse",
+   "defect": null,
+   "accuracy": false,
+   "note": "日本語の全角ダッシュ（――）20個（審美のため記録だけ）"
+  }
+ }
+}
