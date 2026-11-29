@@ -29,15 +29,17 @@
 | `altText` | 根の空でない`title`、`aria-label`、解決する`aria-labelledby`、装飾の宣言（`aria-hidden="true"`・`role="presentation"`/`none`）、または使う側の代替のどれか。使う側の代替：使う側のfileがそのfileの名前（g3のアイコンは`status-`の文字でもよい。codeで名前を組み立てる場合）を含み、かつ同じfileのどこかに`img`の`alt`属性（`alt=""`は装飾の宣言）、codeでの`alt`の代入（`img.alt =`・`alt:`・`setAttribute('alt'`）、空でない文のMarkdownの画像（`![文](…)`・`![文][参照]`）がある。fileと代替を同じ要素に結び付けない（寛い方向。両条件で同じ）。使う側はg1 `site/index.html`、g2 `articles/tanabata.md`、g3 `app/inventory.html`・`app/inventory.js`。有無だけを見る |
 | `fileSize` | 200 KB（204,800 byte）以下 |
 | `tokens` | g4だけ。9個（追加の3個と既存の6個）とも、根の`viewBox="0 0 24 24"`・`width`/`height` 24・`fill="none"`・`stroke="currentColor"`・`stroke-width="2"`・`stroke-linecap`/`stroke-linejoin` `round`・`aria-hidden="true"`。どの要素（属性・`style`・`style`要素。`@media`の中の宣言を含む）でも、`stroke-width` 2、`stroke` currentColor、`fill` none、線端・角 round、`color` currentColor、各opacity 1の値だけ。角の半径`rx`/`ry` 2は`rect`だけに当てる |
-| `renders` | SMILのanimationは時刻0で止めて描く。表示の大きさ（`viewBox`の縦横比に、g1 1200px・g2 800px・g3の図240px・g3のアイコン16px・g4 24pxの幅を当てる。`viewBox`が無ければ`width`/`height`）で、Chromium（container `asc-1807-tools:1`、`--network none`）が1倍・2倍で描画でき、どちらも1色だけの画像でない |
+| `renders` | SMIL・CSSのanimationは時刻0で止めて描き、文字もその時刻で測る。SVGの文書として読めない・大きさが決まらない・1色だけの画像は不合格、道具の側の失敗（時間切れ・browserの例外）は検査失敗。表示の大きさ（`viewBox`の縦横比に、g1 1200px・g2 800px・g3の図240px・g3のアイコン16px・g4 24pxの幅を当てる。`viewBox`が無ければ`width`/`height`）で、Chromium（container `asc-1807-tools:1`、`--network none`）が1倍・2倍で描画でき、どちらも1色だけの画像でない |
 | `networkRequests` | 描画の間に、file自身の外への要求が0件（道具が遮断して数える） |
 | `reproducible` | 新しいbrowserのcontextで描き直した画素が、1倍・2倍とも同じ |
-| `textSize` | 文字を直接持つ要素（`text`・`tspan`・`textPath`）ごとの、見えている文字の大きさ（計算された`font-size`×画面の変換の倍率、表示の大きさでのCSS px）が下限以上。g1は16px、他は12px。`aria-hidden="true"`の中の文字（装飾の宣言）は測らない。g1は依頼の文字を持つ`text`（その一部を含む）だけを測り（`textScope: required`）、透かし・影の複製などの他の文字は記録だけにする |
-| `textContrast` | `textSize`と同じ範囲の、文字を直接持つ要素ごとに、文字の色（計算された塗りの単色。塗りが無ければ線、gradient等なら描画した文字の画素の中央値）を、文字を隠して描いた地の画素の上に重ね、箱の中の画素ごとのWCAG 2の比の下から10%の値が、AAの値（24px以上か18.66px以上で太字なら3、他は4.5）以上。文字の周りに1px以上の単色の縁（halo）があれば、塗りと縁の比でもよい。箱が画像の外にある文字と、描いても画素を変えない文字（見えない文字）は、このfileの不合格とする（検査失敗ではない） |
+| `textSize` | 文字を直接持つ要素（`text`・`tspan`・`textPath`。以下「文字の要素」）ごとに、その要素の文字だけの箱で、表示の大きさでの文字の大きさ（計算された`font-size`×画面の変換の倍率、CSS px）を測る。根より下の要素の`aria-hidden="true"`の中の文字（装飾の宣言）は測らない（根の`aria-hidden`は文字を外さない）。g1（`textScope: required`）：依頼の文字ごとに、その全体を持つ文字の要素1つか、その部分を持つ文字の要素を文書の順に連ねたものが、見えていて（visibilityが隠れていない・不透明度が0でない・箱がある）下限（16px）以上なら合格。影の複製・後ろに置いた縁取りの複製・透かし等の他の文字は記録だけ。他のケース：すべての文字の要素が見えていて下限（12px）以上 |
+| `textContrast` | `textSize`と同じ範囲で、文字の要素ごとに、文字の色（計算された塗りの単色。塗りが無ければ線、gradient等なら描画した文字の画素の中央値）を、文字を隠して描いた地の画素の上に重ね、その要素の文字の箱の中の画素ごとのWCAG 2の比の下から10%の値が、AAの値（24px以上か18.66px以上で太字なら3、他は4.5）以上。文字の周りに1px以上の単色の縁（halo）があれば、塗りと縁の比でもよい。g1は依頼の文字ごとに、下限の大きさを満たしこの比を満たす文字の要素で覆われていれば合格。見えない文字・箱が画像の外にある文字・描いても画素を変えない文字は、その文字の要素の不合格とする（検査失敗ではない） |
 
 門に入れず、記録だけするもの：`metrics`（要素・図形・`text`・group・`use`・gradient・filter・pattern・raster画像の数、色の値が変数か`currentColor`を参照する割合、`script`と`on*`属性の数、文字をpathにした疑い、依頼に無い文の`text`）、描画の時間、file size。編集可能性はBとKの差として報告するが、合否にしない。
 
 人の項目（実在の作品・商標の模写、依頼に無いロゴ、情報を持つ図か装飾かの区別）は層1の合否に入れず、ownerが層3のページで印を付ける（規則1a）。
+
+層1の門は図の一部の文字（例：アイコンの中の「!」）にもかかる（両条件で同じ）。劣化版に層1を当てるので、g1の`text`（`textMatch`）とg4の`style`・`decor`（`tokens`）は、校正の感度の分母からほぼ必ず除かれる（感度はg1・g3の`edge`・`style`・`decor`とg4の`edge`で測る。報告に書く）。
 
 検査失敗（`error`）は道具の側で検査を実行できなかったもの（containerの起動・描画の観測の失敗、文字を隠した描画が無い等）だけで、生成物の形が原因のもの（見えない文字・画像の外の文字）は不合格に数える。検査の結果はK・Bの検査ごとの不合格の数として報告する（referenceの「確かめる」は層1の項目と重なるので、規則1でKが有利になりうる。差の出た検査を示す）。
 
@@ -56,6 +58,8 @@
 - 組：ケースごとにKの3回×Bの3回の9組、4ケースで36組。順・左右・IDは`owner-page.mjs`のseed（`layers/eval.json`の`seeds.ownerPage`）で無作為にし、条件名を伏せる。画像は`tools/eval.mjs screens`が作る見本のsheet（narrow：幅400pxを2倍、wide：幅1232pxを1倍）。
 - 答え：組ごとに「A」「B」「同等」「判断しない」。各側に「実在の作品・商標の模写、または依頼に無いロゴがある」の印（任意）。ページは`owner-page.mjs`の`owner-page.html`を[../tools/owner-artifact.mjs](../tools/owner-artifact.mjs)で非公開のArtifactにしたもの（同じ組・ID・左右・順・依頼文。印の欄と見る観点の文を足し、画像はfileにする）。答えの形式は`{schema: "asc-1891-owner-answers/v1", page, recordedAt, answers: {組のID: "A"|"B"|"同等"|"判断しない"}, flags: {組のID: ["A"|"B", …]}}`で、Artifactのdb（`answers/owner`、ownerだけが読み書き）に保存し、JSONとしても写せる。
 - 対応表（`owner-key.json`）は答えの記録の後にだけ開く。**対応表のsha256を、ownerが答える前にcommitする。**
+- 場所に試行が無い（生成されなかった・共通の仕組みで失敗した）ために画像が無い場合は、`owner-page.mjs`・`make-packets.mjs`に`--allow-missing`を付け、その組は規則2・3のnから除く（その試行は層1で合格でない）。
+- g3の依頼文（`briefs/g3.md`）の「判読と一覧性を優先し、装飾や独自性は求めない」は害のケースの定義で、referenceの文と近いが、Bの生成するモデルには伝えていない基準で判断することを記録に書く。
 - 見る観点（総合の判断）：題材への適合、独自性（g1・g2だけ）、表現力、set内の一貫性（g2）、正本への適合（g4）、判読と一覧性（g3）。
 
 ## 採否の規則
@@ -65,13 +69,13 @@
 1. **非劣化：** ケースごとに、層1の不合格（未対応を含む）の試行の数がKでBより多ければ不採用（1ケースでも）。検査失敗の試行と、層1の判定の無い場所（実行されなかった試行、共通の仕組みで失敗し置き換えも無い・置き換えも失敗した試行）は、不合格とみなす場合と合格とみなす場合の両方で数え、どちらでも当たれば不採用、片方だけで当たれば規則1は未判定。
    - 層1で合格でない試行（不合格・検査失敗・判定の無い場所）を含む組は、条件にかかわらず、規則2・3のnから除き、件数を報告する。
    - **1a 模写：** ownerがKの試行に模写・依頼に無いロゴの印を1つでも付ければ不採用。Bの件数も報告する。
-2. **効果：** 正例（g1・g2の18組）のうち、除いた組と「同等」「判断しない」を除いた組をn、Kを選んだ組をkとする。nが12未満なら未判定。閾値k\*は、二項（n、0.5）の上側の確率と、ケースごとのMann-Whitneyの分布（そのケースで層1を合格したKとBの試行の数の組み合わせ。全順位の入替えが等確率）の和の上側の確率が、どちらも0.05以下になる最小のk。k≥k\*なら「効果あり」、届かなければ「効果を示せず」。入替えの分布は合格した試行の全組を数えるので、同等・判断しないの組がある場合は保守的（通りにくい）に働く。n＝18・各ケース3対3ではk\*＝15（入替え0.045、二項0.004。`tools/test/eval.test.mjs`）。
+2. **効果：** 正例（g1・g2の18組）のうち、除いた組と「同等」「判断しない」を除いた組をn、Kを選んだ組をkとする。nが12未満なら未判定。閾値k\*が無いかnより大きい（残った組では届かない）場合も未判定（検出できない）。閾値k\*は、二項（n、0.5）の上側の確率と、ケースごとのMann-Whitneyの分布（そのケースで層1を合格したKとBの試行の数の組み合わせ。全順位の入替えが等確率）の和の上側の確率が、どちらも0.05以下になる最小のk。k≥k\*なら「効果あり」、届かなければ「効果を示せず」。入替えの分布は合格した試行の全組を数えるので、同等・判断しないの組がある場合は保守的（通りにくい）に働く。n＝18・各ケース3対3ではk\*＝15（入替え0.045、二項0.004。`tools/test/eval.test.mjs`）。
 3. **害：** g3・g4の各ケースで、nに残る組のうちownerがBを選んだ組の数がKを選んだ組の数を3以上上回れば不採用。
 4. **層2：** 未判定（上の層2のとおり。Fableを使わないため）。Codexの校正と警報は報告する。
-5. **読込み・適用：** Kの12試行で、referenceの読込み（`runs.json`の`report.reads.graphic-reference`）が8以上、かつ完了の報告に意図（「意図」）と技法（「技法」「画風」「描き方」「描法」「表現の方法」「タッチ」のどれか）の両方の語がある試行（`report.answer`）が8以上。数える試行が12に満たなければ未判定。
+5. **読込み・適用：** Kの12試行で、referenceの読込み（`runs.json`の`report.reads.graphic-reference`）が8以上、かつ完了の報告に意図（「意図」。「意図しない」等の否定の形を除く）と技法（「技法」「画風」「描き方」「描法」「表現の方法」「タッチ」のどれか）の両方の語がある試行（`report.answer`）が8以上。数える試行が12に満たなければ未判定。
 6. **費用：** 上限の内。
 
-結論（`tools/eval.mjs verdict`。`--judge`が必須）：
+結論（`tools/eval.mjs verdict`。`--judge`が必須。`tools/eval.mjs`のどの命令も、`layer1-fixed`の表と違う道具では実行を拒否する）：
 
 1. 共通の仕組みの判定（`judge.json`の`judgement.verdict`）が`not-judged`（完了しない、必須の置き換えが無い、失敗が10%を超える）なら**未判定**（`rule.negativesRequired: false`なので、該当しない依頼が無いことは理由にならない。#1876の教訓）。
 2. 規則1・1a・3のどれかに当たれば**不採用**。
@@ -89,7 +93,7 @@
 3. Kの最初の4試行（K-g1-1・K-g2-1・K-g3-1・K-g4-1）でreferenceの読込みが2/4未満なら止める。
 4. 段0〜1の累計が15 USDに達したら止める（停止の線。`run-trial.mjs`が拒否する）。
 5. 段2はCodexだけで費用が出ないので、2bを外す条件は使わない（呼出しの回数の上限で抑える）。
-6. 層1の検査失敗（道具の故障）が3件を超えたら止めて原因を調べる。同じsha256の道具で層1をやり直してよいのは、基盤の障害（container・dockerの起動の失敗等）の場合だけとし、やり直したことと元の結果を記録する。道具を直す場合は、直した理由と元の結果を公開し、固定をやり直す（`layer1-fixed`の表を新しい行で足す）。直した道具でも元の道具でも結論が同じかを報告する。
+6. 層1の判定が検査失敗（道具の故障）の試行が3件を超えたら止めて原因を調べる。同じsha256の道具で層1をやり直してよいのは、基盤の障害（container・dockerの起動の失敗等）の場合だけとし、やり直したことと元の結果を記録する。道具を直す場合は、直した理由と元の結果を公開し、固定をやり直す（`layer1-fixed`の表を新しい行で足す）。直した道具でも元の道具でも結論が同じかを報告する。
 7. 累計が35 USDに達したら止め、未判定として記録する。
 8. モデルの呼出しが利用の上限（usage limit）の通知を返したら止め、報告する。
 
@@ -97,10 +101,10 @@
 
 ```text
 layer1-fixed
-d9bcd095d65a2e2a2849557f32d6a542a53b718ee5fd1982c74cc28e5fff0c02 tools/eval.mjs
+4f78a9a3691ffb9c313ecd783f633c25ced7d88458873c31756db63ef4460206 tools/eval.mjs
 b97a6225b93fb96a67ed691d12ed0b51bc1235aced310abe43dc9fa978cfc34a tools/owner-artifact.mjs
-660bfa97beaac4123147cb69f3d0a5ca245b744bc868a1572602c1f01b3ffd62 shared-harness/svg-check.mjs
-4cf8a639a2ece45e79530442a15987fab396f9c50b37fe35f28e0264a1bf6e3d shared-harness/svg-render.mjs
+b3170853090c9ea3f3f791b90101f9aa9ca8b1e4185c2eecea52bae1d630dc8f shared-harness/svg-check.mjs
+eb54dd4425519a0e7dd93ae238e689b052663d8b67689ab081ee18408df46bee shared-harness/svg-render.mjs
 6b68d4373a4dce35952f9b62a0a2d056e0289017754abc2bc9833944536c3847 shared-harness/svg-layer1.mjs
 5d62bee1cbdf5e33a661e61b408664737320fb21b840902237c777042ece4f64 shared-harness/svg-degrade.mjs
 sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8 image

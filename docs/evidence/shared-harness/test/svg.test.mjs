@@ -160,8 +160,8 @@ test('renderChecks: render, requests, re-rendering, text size and contrast (soli
   // small text, hidden text
   r = renderChecks(okObs([t({fontPx: 9}), t({visible: false, fontPx: 2})]), imgs(withText([20, 20, 20])), {minFontPx: 12}).checks;
   assert.equal(r.textSize.status, 'fail');
-  assert.equal(r.textSize.detail.small.length, 1);
-  assert.equal(r.textSize.detail.hidden, 1);
+  assert.equal(r.textSize.detail.small.length, 2, 'the small run and the hidden run');
+  assert.equal(r.textSize.detail.small.filter((x) => !x.visible).length, 1);
   // a one-colour image, a request, a re-render that differs, no observation
   r = renderChecks({...okObs([]), requests: ['https://cdn.example/x.woff2']}, {1: white, '1-again': white, '1-notext': white, 2: big, '2-again': white}, {}).checks;
   assert.equal(r.renders.status, 'fail');
@@ -247,8 +247,23 @@ test('#1891 plan review: alt in code and reference-style Markdown, element-scope
   const obs = (texts) => ({scales: {1: {ok: true, width: W, height: H}, 2: {ok: true, width: W * 2, height: H * 2}}, requests: [], texts});
   const imgs = {1: white, '1-again': white, '1-notext': white, 2: big, '2-again': big};
   assert.equal(renderChecks(obs([run({ariaHidden: true})]), imgs, {}).checks.textSize.status, 'na');
+  // required scope: a required text that no run holds is textMatch's failure (na here); a decorative run beside a legible required one is not gated
   assert.equal(renderChecks(obs([run({content: '海', textContent: '海'})]), imgs, {textScope: 'required', requiredText: ['干潟']}).checks.textContrast.status, 'na');
-  assert.equal(renderChecks(obs([run({content: '干潟', textContent: '干潟'})]), imgs, {textScope: 'required', requiredText: ['干潟と海苔']}).checks.textSize.status, 'fail');
+  const dark = image(W, H, (x, y) => (x >= 5 && x < 25 && y >= 5 && y < 15 && (x + y) % 2 ? [20, 20, 20] : [255, 255, 255]));
+  const legible = run({content: '干潟', textContent: '干潟', fontPx: 30, fill: 'rgb(20, 20, 20)'});
+  const ok = renderChecks(obs([legible, run({content: '干潟', textContent: '干潟', fontPx: 30, opacity: 0.3}), run({content: '海'})]), {...imgs, 1: dark, '1-again': dark}, {textScope: 'required', requiredText: ['干潟']}).checks;
+  assert.equal(ok.textSize.status, 'pass');
+  assert.equal(ok.textContrast.status, 'pass', 'a light shadow copy and a light watermark do not fail the file');
+  // the title split over two runs is covered by the two parts
+  const parts = renderChecks(obs([run({content: '干潟', textContent: '干潟', fontPx: 30, fill: 'rgb(20, 20, 20)'}), run({content: 'と海苔', textContent: 'と海苔', fontPx: 30, fill: 'rgb(20, 20, 20)'})]), {...imgs, 1: dark, '1-again': dark}, {textScope: 'required', requiredText: ['干潟と海苔']}).checks;
+  assert.equal(parts.textSize.status, 'pass');
+  // the only run of a required text is hidden -> fails
+  assert.equal(renderChecks(obs([run({content: '干潟', textContent: '干潟', fontPx: 30, visible: false})]), imgs, {textScope: 'required', requiredText: ['干潟']}).checks.textSize.status, 'fail');
+  assert.equal(renderChecks(obs([run({content: '干潟', textContent: '干潟', fontPx: 8})]), imgs, {textScope: 'required', requiredText: ['干潟']}).checks.textSize.status, 'fail');
+  // a render that failed in the tool is an error, a file that is not an SVG fails
+  const bad = (kind) => renderChecks({scales: {1: {ok: false, error: 'x', kind}, 2: {ok: false, error: 'x', kind}}, requests: [], texts: []}, {}, {}).checks.renders.status;
+  assert.equal(bad('tool'), 'error');
+  assert.equal(bad('file'), 'fail');
   // a text that changes no pixel (white on white, no colour found for a gradient) or lies outside the image fails
   assert.equal(renderChecks(obs([run({fill: 'url("#g")', fontPx: 30})]), imgs, {}).checks.textContrast.detail[0].reason, 'the text changes no pixel');
   assert.equal(renderChecks(obs([run({bbox: {x: 100, y: 100, w: 20, h: 10}, fontPx: 30})]), imgs, {}).checks.textContrast.status, 'fail');

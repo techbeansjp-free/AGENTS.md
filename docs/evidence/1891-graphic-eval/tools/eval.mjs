@@ -10,7 +10,9 @@
 // Usage:
 //   node tools/eval.mjs layer1  --runs-root <dir> --runs-json <runs.json> --out <new dir> [--allow-unfixed]
 //   node tools/eval.mjs screens --runs-root <dir> --layer1 <layer1 out dir> --out <new render root>
-//   node tools/eval.mjs cal     --cal-key <key.json> --cal-runs <dir> --alarm-key <key.json> --alarm-runs <dir> --out <file>
+//   node tools/eval.mjs cal     --cal-key <key.json> --cal-runs <dir> --variant-layer1 <screens out>/variant-layer1.json --alarm-key <key.json> --alarm-runs <dir> --out <file>
+// Every command refuses tools that differ from the layer1-fixed table of decision-criteria.md, unless --allow-unfixed
+// (the calibration and the model-free rehearsal before the fixation).
 //   node tools/eval.mjs verdict --layer1 <layer1.json> --runs-json <runs.json> --judge <judge.json> [--owner <answers.json> --owner-key <owner-key.json>] [--cal <cal.json>] --out <file>
 import fs from 'node:fs';
 import path from 'node:path';
@@ -336,7 +338,8 @@ export function decide({layer1, runs, judge, owner = null, ownerKey = null, cal 
     const k = decided.filter((p) => p.winner === 'K').length, n = decided.length;
     const sizes = POSITIVE.map((c) => [[1, 2, 3].filter((r) => passing(`K-${c}-${r}`)).length, [1, 2, 3].filter((r) => passing(`B-${c}-${r}`)).length]);
     const th = rule2Threshold(n, sizes);
-    out.rules.r2 = {n, k, threshold: th, excludedByLayer1, sizes, result: n < 12 ? '未判定' : th.k !== null && k >= th.k ? '効果あり' : '効果を示せず'};
+    // n below 12, or a threshold that the remaining pairs cannot reach (k* null or above n): 未判定 (plan review r2 M5)
+    out.rules.r2 = {n, k, threshold: th, excludedByLayer1, sizes, result: n < 12 ? '未判定' : th.k === null || th.k > n ? '未判定（検出できない）' : k >= th.k ? '効果あり' : '効果を示せず'};
     const r3 = {};
     for (const c of HARM) { const ps = pairs.filter((p) => p.case === c && live(p)); const b = ps.filter((p) => p.winner === 'B').length, kk = ps.filter((p) => p.winner === 'K').length; r3[c] = {B: b, K: kk, n: ps.length, hit: b - kk >= 3}; }
     out.rules.r3 = {perCase: r3, result: Object.values(r3).some((x) => x.hit) ? '不採用' : '該当なし'};
@@ -351,12 +354,12 @@ export function decide({layer1, runs, judge, owner = null, ownerKey = null, cal 
   // the shared harness's verdict (judge.json): not-judged (incomplete, a missing replacement, failures over 10%) makes the
   // whole result 未判定 before any rule (plan review r1 M3)
   const hv = judge?.judgement?.verdict ?? judge?.verdict ?? null;
-  out.harness = {verdict: hv, reasons: judge?.judgement?.reasons ?? judge?.reasons ?? null};
+  out.harness = {verdict: hv, reason: judge?.judgement?.reason ?? judge?.judgement?.reasons ?? null};
   const r = out.rules;
   const reject = [r.r1, r.r1a, r.r3].some((x) => x.result === '不採用');
   out.verdict = hv === null ? '未判定（judge.jsonが無い）' : hv === 'not-judged' ? '未判定（共通の仕組みの判定がnot-judged）'
     : reject ? '不採用'
-      : [r.r1, r.r1a, r.r2, r.r3].some((x) => x.result === '未判定') ? '未判定'
+      : [r.r1, r.r1a, r.r2, r.r3].some((x) => String(x.result).startsWith('未判定')) ? '未判定'
         : r.r5.result !== '満たす' ? '未判定（規則5：referenceの到達・記録が足りない）'
           : r.r2.result === '効果を示せず' ? '効果を示せず（規則4は未判定）'
             : '未判定（規則4が未判定のため採用にならない）';
@@ -366,6 +369,8 @@ export function decide({layer1, runs, judge, owner = null, ownerKey = null, cal 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [cmd, ...a] = process.argv.slice(2);
   const opt = (k) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
+  if (!a.includes('--allow-unfixed')) { const p = fixedProblems(); if (p.length) { console.error(`refused: ${p.join('; ')}`); process.exit(2); } }
+  if (cmd === 'cal' && !opt('--variant-layer1')) { console.error('--variant-layer1 is required (the screens output)'); process.exit(2); }
   const abs = (k) => (opt(k) ? path.resolve(opt(k)) : undefined);
   if (cmd === 'layer1') {
     const r = runLayer1({runsRoot: abs('--runs-root'), runsJson: abs('--runs-json'), outDir: abs('--out'), allowUnfixed: a.includes('--allow-unfixed'), only: opt('--trials')?.split(',')});

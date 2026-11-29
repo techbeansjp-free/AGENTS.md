@@ -160,3 +160,14 @@ test('plan review r1: unrun places, the harness verdict, rule 5 before rule 2, s
   const m = countedTrials([{condition: 'K', case: 'g1', run: 2, counted: false, failure: 'x', replacedBy: 4}, {condition: 'K', case: 'g1', run: 4, counted: true, replaces: 2}, {condition: 'K', case: 'g1', run: 3, counted: true}]);
   assert.deepEqual([...m], [['K-g1-4', 2], ['K-g1-3', 3]]);
 });
+
+test('plan review r2 M5: a threshold above n is 未判定 (cannot be detected)', () => {
+  const v = allPass();
+  // 13 decided positive pairs (5 ties), all trials passing: k* is 15 > 13
+  let i = 0;
+  const o = ownerOf((c) => (['g1', 'g2'].includes(c) ? (i++ < 5 ? '同等' : 'K') : '同等'));
+  const d = decide({judge: J, layer1: L1(v), runs: runsK(12, 12), owner: o.answers, ownerKey: o.key});
+  assert.equal(d.rules.r2.n, 13);
+  assert.equal(d.rules.r2.result, '未判定（検出できない）');
+  assert.equal(d.verdict, '未判定');
+});

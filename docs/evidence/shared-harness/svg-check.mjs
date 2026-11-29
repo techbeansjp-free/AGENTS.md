@@ -344,47 +344,49 @@ export function renderChecks(obs, images, spec = {}) {
   }
   const scaleOk = (s) => {
     const o = obs.scales?.[s], img = images[s];
-    if (!o?.ok || !img) return `scale ${s}: ${o?.error ?? 'no image'}`;
+    if (!o?.ok || !img) return {problem: `scale ${s}: ${o?.error ?? 'no image'}`, tool: Boolean(o && !o.ok && o.kind === 'tool')};
     const first = pixel(img, 0, 0);
     let uniform = true;
     for (let p = 0; p < img.data.length && uniform; p += 4) for (let k = 0; k < 4; k++) if (img.data[p + k] !== first[k]) { uniform = false; break; }
-    return uniform ? `scale ${s}: the image is one colour` : null;
+    return uniform ? {problem: `scale ${s}: the image is one colour`, tool: false} : null;
   };
-  const renderProblems = ['1', '2'].map(scaleOk).filter(Boolean);
-  checks.renders = check(renderProblems.length ? 'fail' : 'pass', renderProblems.length ? renderProblems : {width: obs.scales['1'].width, height: obs.scales['1'].height});
+  // A render that failed for a reason of the tool (a time limit, a browser exception) is a check that could not run
+  // (error); a file that is not an SVG document or has no size, or renders as one colour, fails.
+  const rp = ['1', '2'].map(scaleOk).filter(Boolean);
+  const renderProblems = rp.map((x) => x.problem);
+  checks.renders = check(!rp.length ? 'pass' : rp.some((x) => !x.tool) ? 'fail' : 'error', rp.length ? renderProblems : {width: obs.scales['1'].width, height: obs.scales['1'].height});
   const reqs = obs.requests ?? [];
   checks.networkRequests = check(reqs.length ? 'fail' : 'pass', reqs.length ? reqs.slice(0, 10) : null);
   const same = (a, b) => a && b && a.width === b.width && a.height === b.height && a.data.equals(b.data);
-  checks.reproducible = renderProblems.length ? check('error', 'not rendered')
+  checks.reproducible = rp.length ? check('error', 'not rendered')
     : check(['1', '2'].every((s) => same(images[s], images[`${s}-again`])) ? 'pass' : 'fail', ['1', '2'].filter((s) => !same(images[s], images[`${s}-again`])).map((s) => `scale ${s} differs`));
-  // The runs measured: not inside an aria-hidden element (a declared decoration), and with spec.textScope "required"
-  // only the <text> elements that hold a required text (or a part of one), so a watermark or a shadow copy is not gated.
-  const req = (spec.requiredText ?? []).map(normText);
-  const inScope = (t) => !t.ariaHidden && (spec.textScope !== 'required' || req.some((r) => r.includes(normText(t.textContent ?? t.content)) || normText(t.textContent ?? t.content).includes(r)));
-  const texts = (obs.texts ?? []).filter((t) => normText(t.content) && inScope(t));
-  const shown = texts.filter((t) => t.visible && t.bbox && t.bbox.w >= 1 && t.bbox.h >= 1);
-  if (!texts.length) { checks.textSize = check('na'); checks.textContrast = check('na'); return {checks}; }
+  // The runs (elements holding text directly) measured: not inside an aria-hidden element below the root (a declared
+  // decoration; the root's own aria-hidden does not exempt the text).
+  const all = (obs.texts ?? []).filter((t) => normText(t.content) && !t.ariaHidden);
+  if (!all.length && !(spec.textScope === 'required' && (spec.requiredText ?? []).length)) { checks.textSize = check('na'); checks.textContrast = check('na'); return {checks}; }
   const minPx = spec.minFontPx ?? 12;
-  const small = shown.filter((t) => !(t.fontPx >= minPx)).map((t) => ({text: t.content.slice(0, 30), fontPx: t.fontPx && +t.fontPx.toFixed(2)}));
-  checks.textSize = check(small.length ? 'fail' : 'pass', {min: minPx, small, hidden: texts.length - shown.length});
   const base = images['1'], bg = images['1-notext'];
-  if (!base || !bg || base.width !== bg.width || base.height !== bg.height) { checks.textContrast = check('error', 'no text-hidden render'); return {checks}; }
+  const haveBg = base && bg && base.width === bg.width && base.height === bg.height;
   const c = {normal: 4.5, large: 3, percentile: 0.1, ...(spec.contrast ?? {})};
-  const rows = [];
-  for (const t of shown) {
+  // one run's size and contrast
+  const judgeRun = (t) => {
+    const row = {text: t.content.slice(0, 30), fontPx: t.fontPx && +t.fontPx.toFixed(2)};
+    if (!(t.visible && t.bbox && t.bbox.w >= 1 && t.bbox.h >= 1)) return {...row, visible: false, sizeOk: false, contrast: 'fail', reason: 'not visible'};
+    row.visible = true; row.sizeOk = t.fontPx >= minPx;
+    if (!haveBg) return {...row, contrast: 'error', reason: 'no text-hidden render'};
     const large = t.fontPx >= 24 || (t.fontPx >= 18.66 && Number(t.weight) >= 700);
     const need = large ? c.large : c.normal;
     const x0 = Math.max(0, Math.floor(t.bbox.x)), y0 = Math.max(0, Math.floor(t.bbox.y));
     const x1 = Math.min(bg.width, Math.ceil(t.bbox.x + t.bbox.w)), y1 = Math.min(bg.height, Math.ceil(t.bbox.y + t.bbox.h));
     const bgs = [], diffs = [];
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-      const b = pixel(bg, x, y), s = pixel(base, x, y);
+      const b = pixel(bg, x, y), s2 = pixel(base, x, y);
       bgs.push(b);
-      const d = Math.abs(b[0] - s[0]) + Math.abs(b[1] - s[1]) + Math.abs(b[2] - s[2]);
-      if (d > 0) diffs.push({d, s});
+      const d = Math.abs(b[0] - s2[0]) + Math.abs(b[1] - s2[1]) + Math.abs(b[2] - s2[2]);
+      if (d > 0) diffs.push({d, s: s2});
     }
     // A box outside the image or text that changes no pixel is not visible: a failure of the file, not of the check.
-    if (!bgs.length) { rows.push({text: t.content.slice(0, 30), status: 'fail', reason: 'box outside the image'}); continue; }
+    if (!bgs.length) return {...row, contrast: 'fail', reason: 'box outside the image'};
     // The text colour: the computed solid fill (or the stroke for outline-only text) with the effective opacity; for a
     // gradient or pattern fill, the median of the rendered text pixels that differ most from the background.
     let fg = parseCssColor(t.fill);
@@ -392,19 +394,37 @@ export function renderChecks(obs, images, spec = {}) {
     let source = 'fill';
     if (!fg && /^none$/i.test(String(t.fill ?? '').trim())) { fg = parseCssColor(t.stroke); alpha = (fg?.[3] ?? 1) * (t.opacity ?? 1); source = 'stroke'; }
     if (!fg) {
-      if (!diffs.length) { rows.push({text: t.content.slice(0, 30), status: 'fail', reason: 'the text changes no pixel'}); continue; }
+      if (!diffs.length) return {...row, contrast: 'fail', reason: 'the text changes no pixel'};
       const top = diffs.sort((a, b) => b.d - a.d).slice(0, Math.max(1, Math.ceil(diffs.length / 2)));
       fg = [0, 1, 2].map((k) => quantile(top.map((p) => p.s[k]), 0.5)); alpha = 1; source = 'rendered';
     }
-    const ratios = bgs.map((b) => contrastRatio(blend(fg, alpha, b), b));
-    const score = quantile(ratios, c.percentile);
+    const score = quantile(bgs.map((b) => contrastRatio(blend(fg, alpha, b), b)), c.percentile);
     // A solid outline (halo) around the glyphs counts when the fill and the outline differ enough.
     const halo = parseCssColor(t.stroke);
     const haloRatio = source === 'fill' && halo && (t.strokePx ?? 0) >= 1 ? contrastRatio(blend(fg, alpha, halo), halo) : null;
-    const pass = score >= need || (haloRatio != null && haloRatio >= need);
-    rows.push({text: t.content.slice(0, 30), fontPx: +t.fontPx.toFixed(2), large, need, ratio: +score.toFixed(2), haloRatio: haloRatio && +haloRatio.toFixed(2), source, status: pass ? 'pass' : 'fail'});
+    const ok = score >= need || (haloRatio != null && haloRatio >= need);
+    return {...row, large, need, ratio: +score.toFixed(2), haloRatio: haloRatio && +haloRatio.toFixed(2), source, contrast: ok ? 'pass' : 'fail'};
+  };
+  const judged = all.map((t) => ({t, r: judgeRun(t)}));
+  const rows = judged.map((x) => x.r);
+  if (spec.textScope === 'required' && (spec.requiredText ?? []).length) {
+    // Per required text: it is legible when one run holding the whole text, or the runs holding its parts (joined in
+    // document order), are visible and pass (size: at least the minimum; contrast: also the minimum size). Other runs
+    // (a shadow copy, an outline copy behind, a watermark) are reported, not gated.
+    const covered = (r, ok) => judged.some((x) => ok(x.r) && normText(x.t.content).includes(r))
+      || normText(judged.filter((x) => ok(x.r) && r.includes(normText(x.t.content))).map((x) => x.t.content).join('')).includes(r);
+    // A required text that no run holds at all is textMatch's failure, not counted again here.
+    const per = (spec.requiredText ?? []).map((text) => { const r = normText(text); return {text, present: covered(r, () => true), size: covered(r, (x) => x.visible && x.sizeOk), contrast: covered(r, (x) => x.visible && x.sizeOk && x.contrast === 'pass')}; }).filter((x) => x.present);
+    const anyError = rows.some((x) => x.contrast === 'error');
+    if (!per.length) { checks.textSize = check('na', {scope: 'required', note: 'no required text is held by a run (textMatch)'}); checks.textContrast = check('na'); return {checks}; }
+    checks.textSize = check(per.every((x) => x.size) ? 'pass' : 'fail', {min: minPx, scope: 'required', required: per.map((x) => ({text: x.text, ok: x.size})), runs: rows.map((x) => ({text: x.text, fontPx: x.fontPx, visible: x.visible}))});
+    checks.textContrast = check(per.every((x) => x.contrast) ? 'pass' : anyError ? 'error' : 'fail', {scope: 'required', required: per.map((x) => ({text: x.text, ok: x.contrast})), runs: rows});
+    return {checks};
   }
-  const st = rows.some((r) => r.status === 'fail') ? 'fail' : rows.some((r) => r.status === 'error') ? 'error' : 'pass';
+  // Every run is gated: a hidden or too small run fails the size check, a hidden or illegible one the contrast check.
+  const small = rows.filter((x) => !x.visible || !x.sizeOk).map((x) => ({text: x.text, fontPx: x.fontPx, visible: x.visible}));
+  checks.textSize = check(small.length ? 'fail' : 'pass', {min: minPx, small});
+  const st = rows.some((x) => x.contrast === 'fail') ? 'fail' : rows.some((x) => x.contrast === 'error') ? 'error' : 'pass';
   checks.textContrast = check(st, rows);
   return {checks};
 }

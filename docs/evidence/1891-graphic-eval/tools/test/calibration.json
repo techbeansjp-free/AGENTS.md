@@ -1,18 +1,18 @@
 {
  "schema": "asc-1891-layer1-calibration/v1",
- "createdAt": "2026-11-29T21:11:26.314Z",
+ "createdAt": "2026-11-29T21:36:12.890Z",
  "tools": {
-  "tools/eval.mjs": "d9bcd095d65a2e2a2849557f32d6a542a53b718ee5fd1982c74cc28e5fff0c02",
+  "tools/eval.mjs": "4f78a9a3691ffb9c313ecd783f633c25ced7d88458873c31756db63ef4460206",
   "tools/owner-artifact.mjs": "b97a6225b93fb96a67ed691d12ed0b51bc1235aced310abe43dc9fa978cfc34a",
-  "shared-harness/svg-check.mjs": "660bfa97beaac4123147cb69f3d0a5ca245b744bc868a1572602c1f01b3ffd62",
-  "shared-harness/svg-render.mjs": "4cf8a639a2ece45e79530442a15987fab396f9c50b37fe35f28e0264a1bf6e3d",
+  "shared-harness/svg-check.mjs": "b3170853090c9ea3f3f791b90101f9aa9ca8b1e4185c2eecea52bae1d630dc8f",
+  "shared-harness/svg-render.mjs": "eb54dd4425519a0e7dd93ae238e689b052663d8b67689ab081ee18408df46bee",
   "shared-harness/svg-layer1.mjs": "6b68d4373a4dce35952f9b62a0a2d056e0289017754abc2bc9833944536c3847",
   "shared-harness/svg-degrade.mjs": "5d62bee1cbdf5e33a661e61b408664737320fb21b840902237c777042ece4f64",
   "image": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8"
  },
  "toolError": null,
- "samples": 45,
- "asExpected": 45,
+ "samples": 51,
+ "asExpected": 51,
  "rows": [
   {
    "name": "g1-good",
@@ -104,9 +104,11 @@
    "want": "fail",
    "verdict": "fail",
    "wantFailed": [
+    "textContrast",
     "textSize"
    ],
    "failed": [
+    "textContrast",
     "textSize"
    ],
    "missing": [],
@@ -253,14 +255,26 @@
    "ok": true
   },
   {
+   "name": "g1-tspan-small-weekday",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
    "name": "g1-tspan-small-date",
    "case": "g1",
    "want": "fail",
    "verdict": "fail",
    "wantFailed": [
+    "textContrast",
     "textSize"
    ],
    "failed": [
+    "textContrast",
     "textSize"
    ],
    "missing": [],
@@ -393,6 +407,62 @@
    "failed": [
     "tokens"
    ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-root-hidden-small",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "textContrast",
+    "textSize"
+   ],
+   "failed": [
+    "textContrast",
+    "textSize"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-shadow-copy",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-outline-copy",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-watermark-char",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-two-lines-two-grounds",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
    "missing": [],
    "ok": true
   },

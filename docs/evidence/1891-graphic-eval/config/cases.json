@@ -19,7 +19,7 @@
   "answer": [
    {
     "id": "intent",
-    "pattern": "意図(?!し)"
+    "pattern": "意図(?!しない|せず|せぬ|しな)"
    },
    {
     "id": "technique",
