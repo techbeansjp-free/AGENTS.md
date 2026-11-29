@@ -22,10 +22,19 @@ const [runsRootArg, cond, rep] = args;
 const doRun = args.includes('--run');
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
-export function ledgerTotal(file) {
-  if (!fs.existsSync(file)) return 0;
-  return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).reduce((a, e) => a + (e.costUsd ?? 0), 0);
+// 台帳：起動の前に予約の行（costSource: pending、costUsd: 予約額）を書き、終わったら確定の行を書く。
+// 集計は条件・回ごとに確定の行を優先し、確定の無い予約は予約額で数える（中断しても費用が台帳から漏れない）。
+export const readLedger = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+export function ledgerRuns(entries) {
+  const runs = new Map();
+  for (const e of entries) {
+    const k = `${e.condition}-r${e.rep}`;
+    const cur = runs.get(k);
+    if (!cur || cur.costSource === 'pending') runs.set(k, e);
+  }
+  return runs;
 }
+export const ledgerTotal = (file) => [...ledgerRuns(readLedger(file)).values()].reduce((a, e) => a + (e.costUsd ?? 0), 0);
 // 作業directoryの祖先に指示file・Gitが無く、repositoryと実HOMEの外であること。
 export function placementProblems(dir) {
   const p = [];
@@ -44,31 +53,63 @@ if (!trial.conditions.includes(cond) || !trial.reps.includes(Number(rep))) { con
 const runsRoot = path.resolve(runsRootArg);
 const dir = path.join(runsRoot, trial.case, `${cond}-r${rep}`);
 const ledger = path.join(evidence, 'results', 'ledger.jsonl');
-const ledgerEntries = fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
 const prompt = fs.readFileSync(path.join(here, 'prompts', `${trial.case}.md`), 'utf8')
   .replace('{{STACK}}', fs.readFileSync(path.join(here, 'prompts', `stack-${cond}.md`), 'utf8').trim());
 const flags = ['-p', '--restricted', '--model', trial.model, '--permission-mode', 'acceptEdits',
   '--tools', trial.tools, '--strict-mcp-config', '--settings', '{"disableAllHooks":true}',
   '--no-session-persistence', '--max-budget-usd', String(trial.perRunBudgetUsd), '--output-format', 'stream-json', '--verbose'];
-const total = ledgerTotal(ledger);
 // 予約：--max-budget-usdが呼出しの途中で止める強制の上限かは確かめていないので、1回の上限の1.5倍を見込む。
 const reserveUsd = trial.perRunBudgetUsd * trial.reserveFactor;
-const overrun = ledgerEntries.filter((e) => e.costUsd > trial.perRunBudgetUsd || e.costSource !== 'host total_cost_usd');
-const plan = {dir, cond, rep: Number(rep), model: trial.model, flags, promptSha256: sha(prompt), ledger, ledgerTotalUsd: total, reserveUsd,
-  reserveOk: total + reserveUsd <= trial.capUsd, alreadyRun: ledgerEntries.some((e) => e.condition === cond && e.rep === Number(rep)), overrun: overrun.length};
-if (!doRun) { console.log(JSON.stringify(plan, null, 1)); process.exit(0); }
+const configDir = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude');
+// user単位の指示（memory・rules・agents・commands）が無いこと。Skill（account同期の分を含む）は一覧を記録し、initで確かめる。
+const userInstructionProblems = () => ['CLAUDE.md', 'CLAUDE.local.md', 'rules', 'agents', 'commands', 'output-styles']
+  .filter((n) => fs.existsSync(path.join(configDir, n))).map((n) => `user単位の${n}がある: ${path.join(configDir, n)}`);
+// 前の条件（trial.conditionsの順）が確定し、その記録でASCのSkillが一覧にあり、MCP・pluginが無いこと。
+function priorProblems(runs) {
+  const p = [];
+  for (const c of trial.conditions.slice(0, trial.conditions.indexOf(cond))) {
+    const e = runs.get(`${c}-r${rep}`);
+    if (!e || e.costSource === 'pending') { p.push(`前の条件${c}が台帳で確定していない`); continue; }
+    const mf = path.join(runsRoot, trial.case, `${c}-r${rep}`, 'meta.json');
+    if (!fs.existsSync(mf)) { p.push(`前の条件${c}のmeta.jsonがこのruns-rootに無い`); continue; }
+    const m = JSON.parse(fs.readFileSync(mf, 'utf8'));
+    for (const sk of trial.requiredSkills) if (!(m.initSkills ?? []).includes(sk)) p.push(`前の条件${c}のinitに${sk}が無い`);
+    if ((m.initMcp ?? []).length) p.push(`前の条件${c}のinitにMCPがある`);
+    if ((m.initPlugins ?? []).length) p.push(`前の条件${c}のinitにpluginがある`);
+    if (m.readsOutsideWork?.length) p.push(`前の条件${c}が作業directoryの外を読もうとした`);
+  }
+  return p;
+}
+const planOf = (entries) => {
+  const runs = ledgerRuns(entries);
+  const total = [...runs.values()].reduce((a, e) => a + (e.costUsd ?? 0), 0);
+  const overrun = [...runs.values()].filter((e) => e.costSource !== 'host total_cost_usd' || e.costUsd > trial.perRunBudgetUsd);
+  return {dir, cond, rep: Number(rep), model: trial.model, flags, promptSha256: sha(prompt), ledger, ledgerTotalUsd: total, reserveUsd,
+    reserveOk: total + reserveUsd <= trial.capUsd, alreadyRun: runs.has(`${cond}-r${rep}`), overrun: overrun.length,
+    prior: priorProblems(runs), userInstructions: userInstructionProblems()};
+};
+if (!doRun) { console.log(JSON.stringify(planOf(readLedger(ledger)), null, 1)); process.exit(0); }
 if (process.env.ASC1880_ALLOW_PAID !== '1') { console.error('refused: ASC1880_ALLOW_PAID=1 is required for a paid run'); process.exit(3); }
-if (!plan.reserveOk) { console.error(`refused: ledger ${total.toFixed(4)} + reserve ${reserveUsd} exceeds the cap ${trial.capUsd}`); process.exit(3); }
-if (plan.alreadyRun) { console.error(`refused: ${cond}-r${rep} is already in the ledger`); process.exit(3); }
-if (plan.overrun) { console.error('refused: an earlier run exceeded the per-run budget or has no host cost; stop and report'); process.exit(3); }
 const lockFile = `${ledger}.lock`;
+fs.mkdirSync(path.dirname(ledger), {recursive: true});
 let lockFd;
 try { lockFd = fs.openSync(lockFile, 'wx'); } catch { console.error(`refused: another run holds ${lockFile}`); process.exit(3); }
-process.on('exit', () => { try { fs.closeSync(lockFd); fs.rmSync(lockFile); } catch { /* already removed */ } });
-if (fs.existsSync(dir)) { console.error(`refused: exists ${dir}`); process.exit(3); }
+const unlock = () => { try { fs.closeSync(lockFd); fs.rmSync(lockFile); } catch { /* already removed */ } };
+const refuse = (m) => { console.error(`refused: ${m}`); unlock(); process.exit(3); };
+// 台帳はlockを取った後に読む。
+const plan = planOf(readLedger(ledger));
+if (plan.alreadyRun) refuse(`${cond}-r${rep} is already in the ledger`);
+if (plan.overrun) refuse('an earlier run exceeded the per-run budget, has no host cost, or was interrupted (pending); stop and report');
+if (!plan.reserveOk) refuse(`ledger ${plan.ledgerTotalUsd.toFixed(4)} + reserve ${reserveUsd} exceeds the cap ${trial.capUsd}`);
+if (plan.prior.length) refuse(plan.prior.join('; '));
+if (plan.userInstructions.length) refuse(plan.userInstructions.join('; '));
+const dirty = spawnSync('git', ['-C', repoRoot, 'status', '--porcelain', '--', 'skills', 'docs/evidence/1880-frontend-prototype/gen', 'docs/evidence/1880-frontend-prototype/fixtures'], {encoding: 'utf8'}).stdout.trim();
+if (dirty) refuse(`skills/・gen/・fixtures/に未commitの変更がある: ${dirty.split('\n')[0]}`);
+if (fs.existsSync(dir)) refuse(`exists ${dir}`);
 fs.mkdirSync(path.dirname(dir), {recursive: true});
 const problems = placementProblems(dir);
-if (problems.length) { console.error(`refused: ${problems.join('; ')}`); process.exit(3); }
+if (problems.length) refuse(problems.join('; '));
+fs.appendFileSync(ledger, JSON.stringify({at: new Date().toISOString(), case: trial.case, condition: cond, rep: Number(rep), costUsd: reserveUsd, costSource: 'pending'}) + '\n');
 
 // 出発点：fixtures/<cond>（node_modules・.nextを除く）と、同じcommitの配布Skill（skills/）を.claude/skills/へ。
 const work = path.join(dir, 'work');
@@ -83,7 +124,7 @@ walk(work, (p) => before.set(path.relative(work, p), sha(fs.readFileSync(p))));
 const t0 = Date.now();
 const ENV_ALLOW = ['HOME', 'USER', 'LOGNAME', 'PATH', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'TERM', 'CLAUDE_CONFIG_DIR'];
 const env = Object.fromEntries(ENV_ALLOW.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
-const r = spawnSync('claude', [...flags, prompt], {cwd: work, input: '', encoding: 'utf8', timeout: trial.timeoutMs, maxBuffer: 256 * 1024 * 1024, env});
+const r = spawnSync('claude', [...flags, '--', prompt], {cwd: work, input: '', encoding: 'utf8', timeout: trial.timeoutMs, maxBuffer: 256 * 1024 * 1024, env});
 const wallMs = Date.now() - t0;
 fs.writeFileSync(path.join(dir, 'stream.jsonl'), r.stdout ?? '');
 fs.writeFileSync(path.join(dir, 'stderr.txt'), r.stderr ?? '');
@@ -95,7 +136,10 @@ const toolCounts = {};
 for (const t of toolUses) toolCounts[t.name] = (toolCounts[t.name] ?? 0) + 1;
 const changed = [];
 walk(work, (p) => { const rel = path.relative(work, p); const h = sha(fs.readFileSync(p)); if (before.get(rel) !== h) changed.push({path: rel, added: !before.has(rel)}); });
-const meta = {schema: 'asc-1880-gen/v1', case: trial.case, condition: cond, rep: Number(rep), model: trial.model, ascCommit: head, envKeys: Object.keys(env),
+// 作業directoryの外を指したRead・Glob・Grep（--restrictedで拒否されるはずのもの。試みも記録する）。
+const inWork = (p) => typeof p === 'string' && (p === work || p.startsWith(work + path.sep) || !path.isAbsolute(p));
+const readsOutsideWork = toolUses.filter((t) => ['Read', 'Glob', 'Grep'].includes(t.name)).map((t) => t.input?.file_path ?? t.input?.path).filter((p) => p && !inWork(fs.existsSync(p) ? fs.realpathSync(p) : p) && !inWork(p));
+const meta = {schema: 'asc-1880-gen/v1', claudeCodeVersion: init.claude_code_version ?? null, readsOutsideWork, case: trial.case, condition: cond, rep: Number(rep), model: trial.model, ascCommit: head, envKeys: Object.keys(env),
   exit: r.status, signal: r.signal, spawnError: r.error?.message ?? null, wallMs,
   initModel: init.model ?? null, initTools: init.tools ?? null, initSkills: init.skills ?? null, initPlugins: init.plugins ?? null, initMcp: init.mcp_servers ?? null,
   resultSubtype: result.subtype ?? null, isError: result.is_error ?? null, costUsd: result.total_cost_usd ?? null,
@@ -104,7 +148,7 @@ const meta = {schema: 'asc-1880-gen/v1', case: trial.case, condition: cond, rep:
   skillCalls: toolUses.filter((t) => t.name === 'Skill').map((t) => t.input?.skill ?? t.input?.command ?? null),
   changedFiles: changed, streamSha256: sha(r.stdout ?? ''), finalText: typeof result.result === 'string' ? result.result.slice(0, 3000) : null};
 fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 1));
-fs.mkdirSync(path.dirname(ledger), {recursive: true});
 fs.appendFileSync(ledger, JSON.stringify({at: new Date().toISOString(), case: trial.case, condition: cond, rep: Number(rep), costUsd: meta.costUsd ?? trial.perRunBudgetUsd,
   costSource: meta.costUsd === null ? 'unknown: charged the per-run budget' : 'host total_cost_usd', streamSha256: meta.streamSha256}) + '\n');
 console.log(JSON.stringify({cond, rep, exit: r.status, subtype: meta.resultSubtype, costUsd: meta.costUsd, turns: meta.numTurns, wallMs, changed: changed.length, ledgerTotalUsd: ledgerTotal(ledger)}));
+unlock();

@@ -19,5 +19,10 @@
   "reps": [
     1
   ],
-  "reserveFactor": 1.5
+  "reserveFactor": 1.5,
+  "requiredSkills": [
+    "asc",
+    "project-foundation"
+  ],
+  "requiredSkillsNote": "前の条件のinitのskillsにこれが無ければ、次の条件を起動しない（--restrictedでprojectのSkillが読み込まれるかは、有料の呼出しでしか確かめられないため）"
 }

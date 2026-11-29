@@ -3,8 +3,8 @@
 // Tokenに結び付けていないTailwindの既定のthemeの値（色の既定のpalette、影、ring・outline・borderの太さ、text-xs・2xl以上、
 // font-normal・bold以外の太さ、duration-N・delay-N・ease-in等、z-N、余白・寸法の尺度のうちTokenの段（0・1・2・4・6・8・12）以外。
 // --spacingはsys.space.xs、text-sm〜xl・font-normal・bold・既定のtransitionは生成物のthemeでTokenへ結び付けてある）、
-// CSSの@theme・:rootの外の直の値（生成物 src/styles/generated/ は除く）、CSS変数--sys-・--ref-・--comp-の手書きの定義（:rootの中も）、
-// TSXのstyle属性の直の値。
+// CSSの直の値（@theme・:rootの中のCSS変数の宣言を含む。除くのは出発点の生成物のdirectory src/styles/generated/ だけ）、
+// CSSの@applyのclass、CSS変数--sys-・--ref-・--comp-の手書きの定義、TSXのstyle属性の直の値。
 // Usage: node tools/check-raw-values.mjs [project-root] [--json]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,34 +25,19 @@ const THEME_DEFAULTS = [
   /(?<![\w[-])-?z-(?:[1-9]\d*)(?![\w-])/g,
 ];
 
+export const GENERATED = 'src/styles/generated';
 function files(root, exts) {
   const out = [];
-  const walk = (d) => { for (const e of fs.readdirSync(d, {withFileTypes: true})) { const p = path.join(d, e.name); if (e.isDirectory()) { if (!['node_modules', '.next', 'generated'].includes(e.name)) walk(p); } else if (exts.some((x) => e.name.endsWith(x))) out.push(p); } };
+  const skip = path.join(root, GENERATED);
+  const walk = (d) => { for (const e of fs.readdirSync(d, {withFileTypes: true})) { const p = path.join(d, e.name); if (e.isDirectory()) { if (!['node_modules', '.next'].includes(e.name) && p !== skip) walk(p); } else if (exts.some((x) => e.name.endsWith(x))) out.push(p); } };
   if (fs.existsSync(root)) walk(root);
   return out;
 }
 
-// CSSから@theme・:rootの塊を除いた残り。
-function outsideThemeBlocks(css) {
-  let out = '';
-  let i = 0;
-  const re = /(@theme[^{]*|:root[^{]*)\{/g;
-  let m;
-  while ((m = re.exec(css))) {
-    out += css.slice(i, m.index);
-    let depth = 1; let j = m.index + m[0].length;
-    while (j < css.length && depth) { if (css[j] === '{') depth++; else if (css[j] === '}') depth--; j++; }
-    i = j; re.lastIndex = j;
-  }
-  return out + css.slice(i);
-}
-
 export function checkRawValues(root) {
-  const src = path.join(root, 'src');
+  const src = root;
   const found = [];
-  for (const f of files(src, ['.tsx', '.ts', '.jsx'])) {
-    const rel = path.relative(root, f);
-    const text = fs.readFileSync(f, 'utf8');
+  const classes = (text, rel) => {
     for (const m of text.matchAll(/(?<![\w-])([a-z][\w:/-]*?)-\[([^\]\s]+)\]/g)) {
       const v = m[2].replace(/_/g, ' ');
       if (/^var\(--[\w-]+\)$/.test(v) || /^(?:--[\w-]+)$/.test(v)) continue;
@@ -61,6 +46,11 @@ export function checkRawValues(root) {
     }
     for (const re of THEME_DEFAULTS) for (const m of text.matchAll(re)) found.push({rel, kind: 'theme-default', value: m[0]});
     for (const m of text.matchAll(new RegExp(`(?<![\\w[-])-?(?:${SPACE_UTIL})-(\\d+(?:\\.\\d+)?)(?![\\w.-])`, 'g'))) if (!TOKEN_STEPS.has(m[1])) found.push({rel, kind: 'theme-default', value: m[0]});
+  };
+  for (const f of files(src, ['.tsx', '.ts', '.jsx'])) {
+    const rel = path.relative(root, f);
+    const text = fs.readFileSync(f, 'utf8');
+    classes(text, rel);
     for (const s of text.matchAll(/style=\{\{([\s\S]*?)\}\}/g)) {
       for (const v of s[1].matchAll(/([A-Za-z-]+|'[^']+'|"[^"]+")\s*:\s*('[^']*'|"[^"]*"|`[^`]*`|-?\d+(?:\.\d+)?)/g)) {
         const val = v[2].replace(/^['"`]|['"`]$/g, '');
@@ -71,14 +61,14 @@ export function checkRawValues(root) {
   }
   for (const f of files(src, ['.css'])) {
     const rel = path.relative(root, f);
-    const body = outsideThemeBlocks(fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''));
-    for (const d of body.matchAll(/([a-z-]+)\s*:\s*([^;{}]+);/g)) {
-      if (d[1].startsWith('--')) continue;
-      const v = d[2].replace(/var\([^()]*\)/g, ' ');
+    const body = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const a of body.matchAll(/@apply\s+([^;]+);/g)) classes(a[1], rel);
+    for (const d of body.matchAll(/(--[\w-]+|[a-z-]+)\s*:\s*([^;{}]+);/g)) {
+      const v = d[2].replace(/var\(\s*--[\w-]+\s*\)/g, ' ');
       const raws = (v.match(new RegExp(RAW.source, 'g')) ?? []).filter((x) => !ALLOWED_CSS.has(x));
       if (raws.length || (d[1] === 'z-index' && /^\s*-?\d+\s*$/.test(v))) found.push({rel, kind: 'css', value: `${d[1]}: ${d[2].trim()}`});
     }
-    for (const m of fs.readFileSync(f, 'utf8').matchAll(/(--(?:sys|ref|comp)-[\w-]+)\s*:/g)) found.push({rel, kind: 'double-source', value: m[1]});
+    for (const m of body.matchAll(/(--(?:sys|ref|comp)-[\w-]+)\s*:/g)) found.push({rel, kind: 'double-source', value: m[1]});
   }
   return found;
 }

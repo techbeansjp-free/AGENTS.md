@@ -37,7 +37,7 @@
 
 ### 評価記録の規約との関係
 
-`measure/`（画面の測定）と`gen/`（生成）は、[shared-harness](../shared-harness/README.md)の範囲（Skillの読取り・適用の測定。目印fileにownerの承認が要る）の外であり、その写しではない。#1804の生成も別の小さな道具だった。#1880の本番もこの1組だけを使い、Issueごとに写さない。生の記録（container.mjsの出力、生成の`stream.jsonl`と生成したsource）はcommitしない。
+生成の試行はshared-harnessを使わない（2026-11-29にmainへ入ったPR #1910のshared-harnessの変更は、この試行に影響しない。ownerが承認した目印fileとtoken file（[Issueのcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/1880#issuecomment-7253257880)）は、この試行では使わない。認証はHostの既存の認証）。`measure/`（画面の測定）と`gen/`（生成）は、[shared-harness](../shared-harness/README.md)の範囲（Skillの読取り・適用の測定。目印fileにownerの承認が要る）の外であり、その写しではない。#1804の生成も別の小さな道具だった。#1880の本番もこの1組だけを使い、Issueごとに写さない。生の記録（container.mjsの出力、生成の`stream.jsonl`と生成したsource）はcommitしない。
 
 ## 安全の条件（ownerの決定の実施）
 
@@ -49,18 +49,19 @@
 
 ## モデルを呼ばない測定
 
-`sh measure/run-all.sh <out>`。各runは新しいcontainerで、導入から測定まで1回ずつ順に行った（2026-11-29、独立レビューの是正の後の版。条件Cの2runは数え方の直しの後に測り直した）。性能はCPUを4倍遅くし5回の中央値。a11yは幅390px・1280pxの初期表示と、空で送信した後、darkの初期表示の5場面。
+`sh measure/run-all.sh <out>`。各runは新しいcontainerで、導入から測定まで1回ずつ順に行った（2026-11-29、2回目の独立レビューの是正の後の版）。性能はCPUを4倍遅くし5回の中央値。a11yは幅390px・1280pxの初期表示と、空で送信した後、darkの初期表示の5場面。
 
 | run | build | lockfileの件数 | node_modules（MB） | first load JS（gzip、KB） | CSS（gzip、KB） | keyboard・focus | axe（重大・深刻） | Tokenを経ない値 | Tokenの検査・境界・Stylelint | reduceでの最大の動き（ms） | 横scroll（px） | テーマ（SSR） | hydrationの誤り |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 出発点A | 成功 | 60 | 489 | 131.7 | — | — | — | — | — | 0 | 0 | 不成立（CSSが無い） | 0 |
 | 出発点B | 成功 | 201 | 578 | 131.7 | 1.2 | — | — | 0 | 0・0・0 | 0 | 0 | 成立 | 0 |
-| 出発点C | 成功 | 469 | 655 | 131.7 | 4.0 | — | — | 0 | — | 0 | 0 | 成立 | 0 |
+| 出発点C | 成功 | 469 | 655 | 131.7 | 4.1 | — | — | 0 | — | 0 | 0 | 成立 | 0 |
 | 試作B | 成功 | 201 | 578 | 218.3 | 2.3 | 10/10 | 0 | 0 | 0・0・0 | 0 | 0 | 成立 | 0 |
 | 試作C | 成功 | 469 | 655 | 178.2 | 7.2 | 10/10 | 0 | 54 | — | 0 | 0 | 成立 | 0 |
 
-- keyboard・focusの10手順：Tabで6つの操作要素に届く、全停止点でfocusが見える（focus中とpointerでfocusを外した後で、要素の周り8pxの画素が違う）、種別をkeyboardで選ぶ（操作の前後で表示が選択肢へ変わる）、空の送信で最初の誤りの項目（氏名）へfocus、必須の4項目の誤りの状態と、送信の後に新しく結び付いた誤りの文、件数を含む通知が新しく出る、メールアドレスのblur時の検証（新しく結び付いた誤りの文）、server error（`taken@example.com`）の表示と通知、server errorでメールアドレスへfocus、完了の通知。
-- Tokenを経ない値は、検査ごとに別に実行して数えた（`measure/container.mjs`の`countViolations`）。定義はBとCで揃えた：色・長さ・時間・緩急・z-indexの直の値で、Tokenを経ないもの。Cでは、classの任意値に加え、Tokenに結び付けていないTailwindの既定のthemeの値（色のpalette、影、ringの太さ、`text-xs`、`font-medium`、`duration-100`、`z-50`、Tokenの段にない余白・寸法の`h-9`・`px-2.5`等）を数える。Cの出発点は、Tailwindの`--spacing`・`text-sm`〜`xl`・`font-normal`・`bold`・既定のtransitionをTokenへ結び付けてある。試作Cの54件（任意値5、既定のthemeの値49）はすべて`src/components/ui/`（shadcn/uiの部品のsource）にあり、手で書いた画面には無い。Cの`check`・`test`の失敗はこの54件による（`test`の陽性の試験は出発点の0件を前提にしている）。
+- keyboard・focusの10手順：Tabで6つの操作要素に届く、全停止点でfocusが見える（Tabを押す直前と直後の全頁の画像で、focusを受けた要素の周り8pxの画素が違う）、種別をkeyboardで選ぶ（操作の前後で表示が選択肢へ変わる）、空の送信で最初の誤りの項目（氏名）へfocus、必須の4項目の誤りの状態と、送信の後に新しく結び付いた誤りの文、件数を含む通知が新しく出る、メールアドレスのblur時の検証（新しく結び付いた誤りの文）、server error（`taken@example.com`）の表示と通知、server errorでメールアドレスへfocus、完了の通知。
+- Tokenを経ない値は、検査ごとに別に実行して数えた（`measure/container.mjs`の`countViolations`。Stylelintは`--ignore-disables`で注釈で消した違反も数え、注釈の数を別に記録する）。定義はBとCで揃えた：色・長さ・時間・緩急・文字の太さ・z-indexの直の値で、Tokenを経ないもの（局所のCSS変数・Sass変数・`@theme`・`:root`の中の宣言も含む。除くのは出発点の生成物のdirectoryだけ）。Cでは、classの任意値に加え、Tokenに結び付けていないTailwindの既定のthemeの値（色のpalette、影、ringの太さ、`text-xs`、`font-medium`、`duration-100`、`z-50`、Tokenの段にない余白・寸法の`h-9`・`px-2.5`等）を数える。Cの出発点は、Tailwindの`--spacing`・`text-sm`〜`xl`・`font-normal`・`bold`・既定のtransitionをTokenへ結び付けてある。試作Cの54件（任意値5、既定のthemeの値49）はすべて`src/components/ui/`（shadcn/uiの部品のsource）にあり、手で書いた画面には無い。Cの`check`・`test`の失敗はこの54件による（`test`の陽性の試験は出発点の0件を前提にしている）。
+- focusの判定の対照：outline・box-shadowを全部消した頁で同じ手順を行うと、試作Bでは36停止点のうち見えるのは日付の欄（年・月・日。欄の背景が変わる）の13だけだった。試作Cでは36すべてが見えると出た。shadcn/uiの部品はfocus時に枠の色も変える（`focus-visible:border-ring`）ためで、判定の誤りではない。
 - focusの描画：試作Cの「希望日」（shadcn/uiの`Input`に`type="date"`）は、計算後のstyleでは変化が無く（`focusStyleUnchanged`）、要素が`:focus-visible`にも当たらなかった。画素では違いがあり（Chromiumが日付の欄に付ける強調）、見えると数えた。shadcn/uiの`focus-visible:`の枠は出ていない。
 - `aria-invalid`：試作Bの「お問い合わせ種別」（React Aria ComponentsのSelectのtrigger、button）は`aria-invalid`を出さない（4項目中3項目）。ARIA 1.2でbuttonのroleは`aria-invalid`を使えないため、buttonのroleの項目は誤りの文の結び付けだけで数えた。CのRadixのtriggerはcomboboxのroleで、`aria-invalid`を求めた（4項目中4項目）。基準が構成で非対称になることを限界とする。
 - reduced motion：B・CともMotion Token（`--sys-motion-duration-short`）が`0s`に切り替わり、`reduce`での最大の動きは0msだった。最初の出発点CはTailwindの既定のtransitionの時間をTokenへ結び付けておらず、`reduce`でも150msが残った（出発点の作り方の欠けで、Tailwindの性質ではない。直した）。
@@ -70,7 +71,7 @@
 ### 測定の基準を直した経緯
 
 - 最初の版の基準では、`aria-invalid`を必須の4項目すべてに求め、Bが9/10だった。上の理由で、buttonのroleの項目は誤りの文の結び付けだけで数えるよう直した。
-- focusの描画は、最初の版（focus中にoutlineかbox-shadowがあれば可）がshadcn/uiの常に付く影（`shadow-xs`）を描画と数えた。次の版（計算後のstyleの比較）はChromiumの日付の欄の強調を見落とした。独立レビュー（M5）を受けて画素の比較にした。
+- focusの描画は、最初の版（focus中にoutlineかbox-shadowがあれば可）がshadcn/uiの常に付く影（`shadow-xs`）を描画と数えた。次の版（計算後のstyleの比較）はChromiumの日付の欄の強調を見落とした。独立レビュー（M5）を受けて画素の比較にし、再レビュー（M-6）を受けて比べる相手を「Tabを押す直前」にした（focusを外した後に出る検証の表示を描画と数えないため）。
 - 独立レビュー（M3・M5・M6）を受けて、誤りの文・通知・種別の選択を操作の前後の差で判定し、違反を検査ごとに数え、直書きの定義をB・Cで揃えた。
 - これらの直しは有料の試行の固定より前で、試行には直した基準を使う。直す前の生の結果は、hostの再起動で一部を失った。
 

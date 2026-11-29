@@ -73,9 +73,11 @@ function countViolations(name) {
   if (has('tools/check-tokens.mjs')) { const j = json(exec(name, 'node tools/check-tokens.mjs --json').out); c.tokens = j ? j.errors.length : 'unreadable'; c.tokensUnused = j ? j.unused.length : null; }
   if (has('tools/check-boundaries.mjs')) c.boundaries = (exec(name, 'node tools/check-boundaries.mjs').out.match(/^NG /gm) ?? []).length;
   if (has('stylelint.config.mjs')) {
-    exec(name, 'npx stylelint "src/**/*.scss" --allow-empty-input -f json -o /tmp/stylelint.json; true');
+    // 注釈（stylelint-disable）で消した違反も数える。注釈の数は別に記録する。
+    exec(name, 'npx stylelint "src/**/*.{scss,css}" --allow-empty-input --ignore-disables -f json -o /tmp/stylelint.json; true');
     const j = json(exec(name, 'cat /tmp/stylelint.json').out);
     c.stylelint = j ? j.reduce((a, r) => a + r.warnings.length, 0) : 'unreadable';
+    c.stylelintDisableComments = Number(exec(name, 'grep -rho "stylelint-disable" src --include=*.scss --include=*.css | wc -l').out.trim());
   }
   if (has('tools/check-raw-values.mjs')) {
     const j = json(exec(name, 'node tools/check-raw-values.mjs --json').out);

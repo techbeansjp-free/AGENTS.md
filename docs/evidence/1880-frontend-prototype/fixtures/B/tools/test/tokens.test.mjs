@@ -92,3 +92,8 @@ test('依存の境界：ui→features、features間、ui/にある部品の直�
     assert.doesNotMatch(e, /Checkbox/, 'ui/に無い部品は許す');
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
+
+test('検査7・5：生成物のdirectoryの余分なfile、generatedという名前の別のdirectoryは除外しない', () => {
+  fails(withProject(({write}) => write('src/frontend/design/generated/extra.css', '.x{}\n')), 7, /生成器の作らない/);
+  fails(withProject(({write}) => write('src/frontend/ui/X/generated/x.module.scss', '.a { color: var(--sys-color-nope); }\n')), 5, /--sys-color-nope/);
+});

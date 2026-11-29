@@ -283,13 +283,15 @@ ${bps.map((p) => `  --breakpoint-${p.split('.').pop()}: ${literalValue(p, base)}
 `;
 }
 
-// srcの下のfile（生成物とnode_modulesを除く）。
+// srcの下のfile（node_modules・.nextと、出発点の生成物のdirectory src/frontend/design/generated/ だけを除く。名前では除かない）。
+export const GENERATED = 'frontend/design/generated';
 export function sourceFiles(root, exts) {
   const out = [];
+  const skip = path.join(root, GENERATED);
   const walk = (d) => {
     for (const e of fs.readdirSync(d, {withFileTypes: true})) {
       const p = path.join(d, e.name);
-      if (e.isDirectory()) { if (!['node_modules', '.next', 'generated'].includes(e.name)) walk(p); } else if (exts.some((x) => e.name.endsWith(x))) out.push(p);
+      if (e.isDirectory()) { if (!['node_modules', '.next'].includes(e.name) && p !== skip) walk(p); } else if (exts.some((x) => e.name.endsWith(x))) out.push(p);
     }
   };
   if (fs.existsSync(root)) walk(root);
@@ -355,7 +357,9 @@ export function checkDoubleSource(model, srcRoot) {
 // 検査7：生成物の差分。
 export function checkGenerated(model, generatedDir) {
   const errors = [];
-  for (const [name, text] of Object.entries(generate(model))) {
+  const expected = generate(model);
+  if (fs.existsSync(generatedDir)) for (const n of fs.readdirSync(generatedDir)) if (!(n in expected)) errors.push(`7 生成物のdirectoryに生成器の作らないfileがある: ${n}`);
+  for (const [name, text] of Object.entries(expected)) {
     const f = path.join(generatedDir, name);
     if (!fs.existsSync(f)) errors.push(`7 生成物が無い: ${name}`);
     else if (fs.readFileSync(f, 'utf8') !== text) errors.push(`7 生成物が正本と違う（手で編集したか再生成していない）: ${name}`);

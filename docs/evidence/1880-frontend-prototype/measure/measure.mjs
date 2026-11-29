@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import {chromium} from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
+import {decodePng, regionEqual} from './png.mjs';
 
 const [base, out, runsArg = '5', mode = 'form'] = process.argv.slice(2);
 const RUNS = Number(runsArg);
@@ -169,48 +170,51 @@ if (mode === 'form') {
   }, RING_SIG);
   const matches = (f, label) => f && (f.labels.some((l) => l.includes(label)) || (f.ariaLabel ?? '').includes(label) || (label === '送信' && f.text.includes('送信')));
 
-  k.tabOrder = await safe(async () => {
+  // Tabの各停止点で、押す直前と直後の全頁の画像を撮り、focusを受けた要素の周り8px（見た目を持たない小さな要素は親）の画素を比べる。
+  // 直前はまだfocusを受けていない状態なので、blurで出る検証の表示等を描画と数えない。計算後のstyleの比較は参考に残す。
+  // control：outline・box-shadowを全部消した頁で同じ手順を行い、「見えない」と出ることを確かめる（偽陽性の対照）。
+  const tabWalk = async (extraCss) => {
     const {ctx, page} = await newPage(WIDTHS.wide);
     await page.goto(base, {waitUntil: 'networkidle'});
-    // 動きの途中の値を読まないよう、この手順だけtransition・animationを止める。
-    // 入力の点滅するcaretは描画の差に数えない。
-    await page.addStyleTag({content: '*, *::before, *::after { transition: none !important; animation: none !important; caret-color: transparent !important; }'});
+    await page.addStyleTag({content: `*, *::before, *::after { transition: none !important; animation: none !important; caret-color: transparent !important; } ${extraCss}`});
     const seen = [];
-    // 画素の比較の範囲：要素（見た目を持たない小さな要素は親）の周り8px。文書の座標で取る。
-    const clipOf = () => page.evaluate(() => {
-      let el = document.activeElement;
-      let r = el.getBoundingClientRect();
-      if ((r.width < 4 || r.height < 4) && el.parentElement) { el = el.parentElement; r = el.getBoundingClientRect(); }
-      const x = Math.max(0, r.left + window.scrollX - 8); const y = Math.max(0, r.top + window.scrollY - 8);
-      return {x, y, width: Math.max(1, r.width + 16), height: Math.max(1, r.height + 16)};
-    });
-    // Tabで進み、focus中の描画を記録する。最後にpointerでfocusを外し、同じ要素の描画と比べる（常に付いている影等を、focusの描画と数えない）。
+    let before = decodePng(await page.screenshot({fullPage: true}));
     for (let i = 0; i < 40; i++) {
       await page.keyboard.press('Tab');
       await page.waitForTimeout(50);
+      const after = decodePng(await page.screenshot({fullPage: true}));
       const f = await focusInfo(page);
-      if (!f) continue;
-      f.clip = await clipOf();
-      f.shot = await page.screenshot({clip: f.clip, fullPage: true});
-      seen.push(f);
+      if (f) {
+        f.clip = await page.evaluate(() => {
+          let el = document.activeElement;
+          let r = el.getBoundingClientRect();
+          if ((r.width < 4 || r.height < 4) && el.parentElement) { el = el.parentElement; r = el.getBoundingClientRect(); }
+          return {x: Math.max(0, r.left + window.scrollX - 8), y: Math.max(0, r.top + window.scrollY - 8), width: Math.max(1, r.width + 16), height: Math.max(1, r.height + 16)};
+        });
+        f.ring = !regionEqual(before, after, f.clip);
+        seen.push(f);
+      }
+      before = after;
     }
     await page.mouse.click(2, 2);
     await page.evaluate(() => document.activeElement?.blur());
     await page.waitForTimeout(300);
     const unfocused = await page.evaluate((ringSrc) => Object.fromEntries([...document.querySelectorAll('[data-asc-idx]')].map((el) => [el.getAttribute('data-asc-idx'), (0, eval)(ringSrc)(el)])), RING_SIG);
-    // 判定は画素の比較（focus中と外した後で、範囲の画素が違えば見える）。計算後のstyleの比較は参考に残す。
-    for (const f of seen) {
-      f.ringBySignature = unfocused[f.idx] !== undefined && unfocused[f.idx] !== f.focusedSig;
-      f.ring = !(await page.screenshot({clip: f.clip, fullPage: true})).equals(f.shot);
-      delete f.shot;
-    }
+    for (const f of seen) f.ringBySignature = unfocused[f.idx] !== undefined && unfocused[f.idx] !== f.focusedSig;
     await ctx.close();
+    return seen;
+  };
+  const nameOf = (f) => f.labels[0] || f.text || f.tag;
+  k.tabOrder = await safe(async () => {
+    const seen = await tabWalk('');
     const targets = [LABELS.name, LABELS.email, LABELS.category, LABELS.date, LABELS.agree, '送信'];
     const reached = Object.fromEntries(targets.map((t) => [t, seen.some((f) => matches(f, t))]));
-    const noRing = seen.filter((f) => !f.ring).map((f) => f.labels[0] || f.text || f.tag);
-    const notMatched = seen.filter((f) => !f.focusVisibleMatches).map((f) => f.labels[0] || f.text || f.tag);
-    const noSig = seen.filter((f) => !f.ringBySignature).map((f) => f.labels[0] || f.text || f.tag);
-    return {reached, allReached: Object.values(reached).every(Boolean), focusVisibleMissing: [...new Set(noRing)], focusStyleUnchanged: [...new Set(noSig)], focusVisibleSelectorNotMatched: [...new Set(notMatched)], stops: seen.length};
+    const control = await tabWalk('*, *::before, *::after { outline: none !important; box-shadow: none !important; }');
+    return {reached, allReached: Object.values(reached).every(Boolean),
+      focusVisibleMissing: [...new Set(seen.filter((f) => !f.ring).map(nameOf))],
+      focusStyleUnchanged: [...new Set(seen.filter((f) => !f.ringBySignature).map(nameOf))],
+      focusVisibleSelectorNotMatched: [...new Set(seen.filter((f) => !f.focusVisibleMatches).map(nameOf))], stops: seen.length,
+      control: {stops: control.length, visible: control.filter((f) => f.ring).length, visibleNames: [...new Set(control.filter((f) => f.ring).map(nameOf))]}};
   });
 
   const fillValid = async (page, email) => {
