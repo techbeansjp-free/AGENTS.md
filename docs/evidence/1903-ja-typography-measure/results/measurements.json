@@ -94,7 +94,7 @@
   "WenQuanYi Zen Hei Sharp,文泉驛點陣正黑,文泉驿点阵正黑",
   "WenQuanYi Zen Hei,文泉驛正黑,文泉驿正黑"
  ],
- "rawSha256": "3a243ec0266cbc9f3b39fb81b1a05519c0f0f9aaa587de48a35ccb9961f36823",
+ "rawSha256": "f2512a422958a0c1b131222c2464eefd64d47d67549d5d8c3fe3179676ac651f",
  "items": {
   "F": {
    "measured": 36,
@@ -436,7 +436,37 @@
      "reason": "自動の改行が10件未満（4件）",
      "noOpportunity": true,
      "softBreaks": 4,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "dd",
+       "role": "other",
+       "at": [
+        "月10日（土）〜6月⏎27日（日）"
+       ]
+      },
+      {
+       "tag": "small",
+       "role": "other",
+       "at": [
+        "以下・65歳以上は無⏎料"
+       ]
+      },
+      {
+       "tag": "dd",
+       "role": "other",
+       "at": [
+        "汐見駅南口から徒歩8⏎分"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "す。干潟の埋立てで途⏎絶えた暮らしを、いま"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -666,7 +696,89 @@
        "normal",
        "nowrap"
       ]
-     }
+     },
+     "breaks": [
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "館（架空）企画展のご⏎案内"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "0日（土）〜6月27⏎日（日）"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "で盛んだった海苔養殖⏎を、道具と記録からた",
+        "らたどります。干潟の⏎埋立てで途絶えた暮ら",
+        "暮らしを、いま伝える⏎展覧会です。"
+       ]
+      },
+      {
+       "tag": "td",
+       "role": "other",
+       "at": [
+        "以上・障害者手帳をお⏎持ちの方と介助者1名"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "芸員によるギャラリー⏎トーク"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "漁師の方に聞く「干潟⏎の暮らし」"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "事前予約制・参加無料⏎です。お申込みは下の",
+        "は下の予約欄をご覧く⏎ださい。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "00）またはWeb予⏎約フォームで承ります"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "ム：準備中（公開時に⏎この位置へリンクを設"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "でお問合せください：⏎045-000-12"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "区汐見町3-14／電⏎話045-000-1"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "pass",
@@ -938,7 +1050,37 @@
      "reason": "自動の改行が10件未満（4件）",
      "noOpportunity": true,
      "softBreaks": 4,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "small",
+       "role": "other",
+       "at": [
+        "／月曜休館(祝日の場⏎合は翌平日)"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "、漁師の日記、写真約⏎120点でたどります"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "らからお申込みくださ⏎い。"
+       ]
+      },
+      {
+       "tag": "th",
+       "role": "other",
+       "at": [
+        "者手帳をお持ちの方と⏎介助者1名"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -1190,7 +1332,75 @@
        "normal",
        "nowrap"
       ]
-     }
+     },
+     "breaks": [
+      {
+       "tag": "strong",
+       "role": "other",
+       "at": [
+        "日(土)〜6月27日⏎(日)"
+       ]
+      },
+      {
+       "tag": "small",
+       "role": "other",
+       "at": [
+        "休館(祝日の場合は翌⏎平日)"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "で盛んだった海苔養殖⏎を、ベか舟(一人乗り",
+        "りの平底舟)、海苔す⏎き道具、漁師の日記、",
+        "、写真約120点でた⏎どります。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "えた暮らしを、道具と⏎記録から伝える展覧会",
+        "です。会場は2階企画⏎展示室です。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "事前予約制・参加無料⏎です。"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "方に聞く「干潟の暮ら⏎し」"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "約のご案内をご覧くだ⏎さい。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "方は、こちらからお申⏎込みください。"
+       ]
+      },
+      {
+       "tag": "th",
+       "role": "other",
+       "at": [
+        "障害者手帳をお持⏎ちの方と介助者1名"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "pass",
@@ -1492,7 +1702,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "苔すき道具、漁師の日⏎記、写真約120点で"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -1686,7 +1905,68 @@
        "normal",
        "nowrap"
       ]
-     }
+     },
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "4月10日（土）〜6⏎月27日（日）"
+       ]
+      },
+      {
+       "tag": "small",
+       "role": "other",
+       "at": [
+        ":30まで）／月曜休⏎館（祝日の場合は翌平"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "で盛んだった海苔養殖⏎を、ベか舟（一人乗り",
+        "乗りの平底舟）、海苔⏎すき道具、漁師の日記",
+        "記、写真約120点で⏎たどります。干潟の埋",
+        "の埋立てで途絶えた暮⏎らしを、道具と記録か"
+       ]
+      },
+      {
+       "tag": "th",
+       "role": "other",
+       "at": [
+        "お持ちの方と介助者1⏎名"
+       ]
+      },
+      {
+       "tag": "dd",
+       "role": "other",
+       "at": [
+        "いす貸出2台／多目的⏎トイレは1階"
+       ]
+      },
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "員によるギャラリート⏎ーク"
+       ]
+      },
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "師の方に聞く「干潟の⏎暮らし」"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "0）またはWeb予約⏎フォームで受け付けま"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "pass",
@@ -1925,7 +2205,30 @@
      "reason": "自動の改行が10件未満（3件）",
      "noOpportunity": true,
      "softBreaks": 3,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "dd",
+       "role": "other",
+       "at": [
+        "日（土）〜6月27日⏎（日）"
+       ]
+      },
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "以上、障害者手帳をお⏎持ちの方と介助者1名"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "平底舟）、海苔すき道⏎具、漁師の日記、写真"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -2136,7 +2439,67 @@
       "whiteSpace": [
        "normal"
       ]
-     }
+     },
+     "breaks": [
+      {
+       "tag": "dd",
+       "role": "other",
+       "at": [
+        "月10日（土）〜6月⏎27日（日）"
+       ]
+      },
+      {
+       "tag": "dd",
+       "role": "other",
+       "at": [
+        "00円／高校・大学生⏎200円"
+       ]
+      },
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "以下、65歳以上、障⏎害者手帳をお持ちの方"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "んだった海苔養殖を、⏎ベか舟（一人乗りの平",
+        "平底舟）、海苔すき道⏎具、漁師の日記、写真",
+        "約120点でたどりま⏎す。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "えた暮らしを、道具と⏎記録から伝える展覧会"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "前予約制・参加無料で⏎す。"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "員によるギャラリート⏎ーク"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "師の方に聞く「干潟の⏎暮らし」"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "pass",
@@ -2393,7 +2756,24 @@
      "reason": "自動の改行が10件未満（3件）",
      "noOpportunity": true,
      "softBreaks": 3,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "具、漁師の日記、写真⏎約120点でたどりま",
+        "具と記録から伝える展⏎覧会です。"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "方に聞く「干潟の暮ら⏎し」"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -2624,7 +3004,103 @@
        "normal",
        "nowrap"
       ]
-     }
+     },
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "日（土）〜6月27日⏎（日）"
+       ]
+      },
+      {
+       "tag": "small",
+       "role": "other",
+       "at": [
+        "以下・65歳以上は無⏎料"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "だった海苔養殖を、ベ⏎か舟、海苔すき道具、",
+        "、漁師の日記、写真約⏎120点でたどります",
+        "潟の埋立てで途絶えた⏎暮らしを、道具と記録",
+        "録から伝える展覧会で⏎す。"
+       ]
+      },
+      {
+       "tag": "li",
+       "role": "other",
+       "at": [
+        "。浅い干潟を進むため⏎の舟です。"
+       ]
+      },
+      {
+       "tag": "li",
+       "role": "other",
+       "at": [
+        "業を書きとめた記録で⏎す。"
+       ]
+      },
+      {
+       "tag": "li",
+       "role": "other",
+       "at": [
+        "しの様子を伝える写真⏎です。"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "24日⏎（土）"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "15日⏎（土）"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "5日⏎（土）"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "師の方に聞く「干潟の⏎暮らし」"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "予約フォームでお申し⏎込みください。"
+       ]
+      },
+      {
+       "tag": "li",
+       "role": "other",
+       "at": [
+        "ント名と日付、参加人⏎数をお伝えください。"
+       ]
+      },
+      {
+       "tag": "li",
+       "role": "other",
+       "at": [
+        "ームはこの位置に設置⏎します。"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "pass",
@@ -2883,7 +3359,30 @@
      "reason": "自動の改行が10件未満（3件）",
      "noOpportunity": true,
      "softBreaks": 3,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "dd",
+       "role": "other",
+       "at": [
+        "日（土）〜6月27日⏎（日）"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "りの平底舟）、海苔す⏎き道具、漁師の日記、"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "方に聞く「干潟の暮ら⏎し」"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -3098,7 +3597,61 @@
       "whiteSpace": [
        "normal"
       ]
-     }
+     },
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "んだった海苔養殖を、⏎ベか舟（一人乗りの平",
+        "平底舟）、海苔すき道⏎具、漁師の日記、写真",
+        "約120点でたどりま⏎す。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "えた暮らしを、道具と⏎記録から伝えます。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "前予約制・参加無料で⏎す。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "00に受け付けていま⏎す。"
+       ]
+      },
+      {
+       "tag": "th",
+       "role": "other",
+       "at": [
+        "障害者手帳をお⏎持ちの方と介助",
+        "持ちの方と介助⏎者1名"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "日（祝日の場合は翌平⏎日）"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "14045-000-⏎1234"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "pass",
@@ -3360,7 +3913,37 @@
      "reason": "自動の改行が10件未満（4件）",
      "noOpportunity": true,
      "softBreaks": 4,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "strong",
+       "role": "other",
+       "at": [
+        "年4月10日（土）〜⏎6月27日（日）"
+       ]
+      },
+      {
+       "tag": "li",
+       "role": "other",
+       "at": [
+        "曜休館（祝日の場合は⏎翌平日）"
+       ]
+      },
+      {
+       "tag": "li",
+       "role": "other",
+       "at": [
+        "生以下・65歳以上無⏎料"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "平底舟）、海苔すき道⏎具、漁師の日記、写真"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -3555,7 +4138,81 @@
       "whiteSpace": [
        "normal"
       ]
-     }
+     },
+     "breaks": [
+      {
+       "tag": "strong",
+       "role": "other",
+       "at": [
+        "月10日（土）〜6月⏎27日（日）"
+       ]
+      },
+      {
+       "tag": "li",
+       "role": "other",
+       "at": [
+        "30まで）／月曜休館⏎（祝日の場合は翌平日"
+       ]
+      },
+      {
+       "tag": "li",
+       "role": "other",
+       "at": [
+        "200円中学生以下・⏎65歳以上無料"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "んだった海苔養殖を、⏎ベか舟（一人乗りの平",
+        "平底舟）、海苔すき道⏎具、漁師の日記、写真",
+        "約120点でたどりま⏎す。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "えた暮らしを、道具と⏎記録から伝える展覧会"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "の方と介助者1名も無⏎料です。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "前予約制・参加無料で⏎す。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "方に聞く「干潟の暮ら⏎し」"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "7:00）かWeb予⏎約フォームでお申し込"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "この位置に設置します⏎（準備中）。"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "pass",
@@ -3795,7 +4452,66 @@
      "reason": "自動の改行が10件未満（9件）",
      "noOpportunity": true,
      "softBreaks": 9,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "h1",
+       "role": "heading",
+       "at": [
+        "干潟と海苔の百⏎年"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "日（土）〜6月27日⏎（日）"
+       ]
+      },
+      {
+       "tag": "dd",
+       "role": "other",
+       "at": [
+        "日（土）〜6月27日⏎（日）"
+       ]
+      },
+      {
+       "tag": "small",
+       "role": "other",
+       "at": [
+        "0まで／月曜休館（祝⏎日の場合は翌平日）"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "平底舟）、海苔すき道⏎具、漁師の日記、写真",
+        "途絶えた暮らしを、道⏎具と記録から伝える展"
+       ]
+      },
+      {
+       "tag": "dd",
+       "role": "other",
+       "at": [
+        "5-000-1234⏎(9:30–17:0"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "方に聞く「干潟の暮ら⏎し」"
+       ]
+      },
+      {
+       "tag": "th",
+       "role": "other",
+       "at": [
+        "帳をお持ちの方と介助⏎者1名"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -4051,7 +4767,95 @@
        "normal",
        "nowrap"
       ]
-     }
+     },
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "日（土）〜6月27日⏎（日）"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "で盛んだった海苔養殖⏎を、ベか舟（一人乗り",
+        "乗りの平底舟）、海苔⏎すき道具、漁師の日記",
+        "記、写真約120点で⏎たどります。干潟の埋",
+        "の埋立てで途絶えた暮⏎らしを、道具と記録か",
+        "録から伝える展覧会で⏎す。"
+       ]
+      },
+      {
+       "tag": "dd",
+       "role": "other",
+       "at": [
+        "eevents(20⏎peopleeach",
+        "ch,advance⏎bookingreq",
+        "uired).See⏎“関連イベント”be",
+        "ト”below,or⏎phone045-0",
+        "5-000-1234⏎(9:30–17:0"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "前予約制・参加無料で⏎す。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "員が展示をご案内しま⏎す。"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "元漁師の方に聞く「干⏎潟の暮らし」"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "海苔づくりと暮らしの⏎お話です。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "00）でも、Web予⏎約フォームでもお申し",
+        "お申し込みいただけま⏎す。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "この位置に設置します⏎（現在は準備中）。"
+       ]
+      },
+      {
+       "tag": "th",
+       "role": "other",
+       "at": [
+        "障害者手帳をお持ち⏎の方と介助者1名"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "日（祝日の場合は翌平⏎日）"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "pass",
@@ -4330,7 +5134,24 @@
      "reason": "自動の改行が10件未満（3件）",
      "noOpportunity": true,
      "softBreaks": 3,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "平底舟）、海苔すき道⏎具、漁師の日記、写真",
+        "途絶えた暮らしを、道⏎具と記録から伝える展"
+       ]
+      },
+      {
+       "tag": "td",
+       "role": "other",
+       "at": [
+        "障害者手帳をお持ちの⏎方と介助者1名"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -4549,7 +5370,61 @@
       "whiteSpace": [
        "normal"
       ]
-     }
+     },
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "だった海苔養殖を、ベ⏎か舟（一人乗りの平底",
+        "）、海苔すき道具、漁⏎師の日記、写真約12",
+        "でたどります。干潟の⏎埋立てで途絶えた暮ら",
+        "しを、道具と記録から⏎伝える展覧会です。"
+       ]
+      },
+      {
+       "tag": "td",
+       "role": "other",
+       "at": [
+        "月10日（土）〜6月⏎27日（日）"
+       ]
+      },
+      {
+       "tag": "td",
+       "role": "other",
+       "at": [
+        "／65歳以上／障害者⏎手帳をお持ちの方と介"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "員によるギャラリート⏎ーク"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "師の方に聞く「干潟の⏎暮らし」"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "フォームでお申し込み⏎ください。各回定員2"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "5-000-1234⏎（9:30〜17:0"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "pass",
@@ -4814,7 +5689,17 @@
      "reason": "自動の改行が10件未満（2件）",
      "noOpportunity": true,
      "softBreaks": 2,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "平底舟）、海苔すき道⏎具、漁師の日記、写真",
+        "絶えた暮らしを、道具⏎と記録から伝える展覧"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -5036,7 +5921,77 @@
        "normal",
        "nowrap"
       ]
-     }
+     },
+     "breaks": [
+      {
+       "tag": "dd",
+       "role": "other",
+       "at": [
+        "月10日（土）〜6月⏎27日（日）"
+       ]
+      },
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "学生以下・65歳以上⏎は無料"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "んだった海苔養殖を、⏎ベか舟（一人乗りの平",
+        "平底舟）、海苔すき道⏎具、漁師の日記、写真",
+        "約120点でたどりま⏎す。干潟の埋立てで途",
+        "途絶えた暮らしを、道⏎具と記録から伝える展"
+       ]
+      },
+      {
+       "tag": "th",
+       "role": "other",
+       "at": [
+        "障害者手帳をお⏎持ちの方と介助",
+        "持ちの方と介助⏎者1名"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "学芸員によるギャ⏎ラリートーク"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "元漁師の方に聞く⏎「干潟の暮らし」"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "〜17:00）または⏎Web予約フォームで",
+        "ームでお申し込みくだ⏎さい。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "す（縮尺・実際の道順⏎とは異なります）。"
+       ]
+      },
+      {
+       "tag": "li",
+       "role": "other",
+       "at": [
+        "（企画展示室は2階で⏎す）"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "pass",
@@ -5298,7 +6253,23 @@
      "reason": "自動の改行が10件未満（2件）",
      "noOpportunity": true,
      "softBreaks": 2,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "dd",
+       "role": "other",
+       "at": [
+        "生以下・65歳以上ほ⏎か無料"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "具、漁師の日記、写真⏎約120点でたどりま"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -5500,7 +6471,82 @@
        "normal",
        "nowrap"
       ]
-     }
+     },
+     "breaks": [
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "郷土資料館（港南区汐⏎見町）"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "日（土）〜6月27日⏎（日）"
+       ]
+      },
+      {
+       "tag": "dd",
+       "role": "other",
+       "at": [
+        "0日（土）〜6月27⏎日（日）"
+       ]
+      },
+      {
+       "tag": "dd",
+       "role": "other",
+       "at": [
+        "生200円／中学生以⏎下・65歳以上ほか無"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "んだった海苔養殖を、⏎ベか舟（一人乗りの平",
+        "平底舟）、海苔すき道⏎具、漁師の日記、写真",
+        "約120点でたどりま⏎す。干潟の埋立てで途",
+        "途絶えた暮らしを、道⏎具と記録から伝える展"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "前予約制・参加無料で⏎す。"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "芸員によるギャラリー⏎トーク"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "漁師の方に聞く「干潟⏎の暮らし」"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "この位置に設置します⏎（現在は準備中）。"
+       ]
+      },
+      {
+       "tag": "th",
+       "role": "other",
+       "at": [
+        "障害者手帳をお持ち⏎の方と介助者1名"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "pass",
@@ -5747,7 +6793,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "、写真約120点でた⏎どります。干潟の埋立"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -5952,7 +7007,47 @@
      "reason": "自動の改行が10件未満（8件）",
      "noOpportunity": true,
      "softBreaks": 8,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "年4月10日（土）〜⏎6月27日（日）"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "だった海苔養殖を、ベ⏎か舟（一人乗りの平底",
+        "）、海苔すき道具、漁⏎師の日記、写真約12",
+        "でたどります。干潟の⏎埋立てで途絶えた暮ら",
+        "しを、道具と記録から⏎伝えます。"
+       ]
+      },
+      {
+       "tag": "td",
+       "role": "other",
+       "at": [
+        "以上・障害者手帳をお⏎持ちの方と介助者1名"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "員によるギャラリート⏎ーク"
+       ]
+      },
+      {
+       "tag": "h3",
+       "role": "heading",
+       "at": [
+        "師の方に聞く「干潟の⏎暮らし」"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -6196,7 +7291,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -6346,7 +7442,23 @@
      "reason": "自動の改行が10件未満（2件）",
      "noOpportunity": true,
      "softBreaks": 2,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "間の値は更新されてい⏎ません。"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "最終更新時点で締切を⏎過ぎ、未出荷が残るレ"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -6535,7 +7647,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -6667,7 +7780,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "td",
+       "role": "other",
+       "at": [
+        "四国フェリー⏎便"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -6837,7 +7959,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -6973,7 +8096,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "。この源の値は古い可⏎能性があります。"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -7149,7 +8281,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "small",
+       "role": "other",
+       "at": [
+        "締切超過・残⏎222"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -7309,7 +8450,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "small",
+       "role": "other",
+       "at": [
+        "締切超過・残⏎222"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -7509,7 +8659,52 @@
      "reason": "自動の改行が10件未満（7件）",
      "noOpportunity": true,
      "softBreaks": 7,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "a",
+       "role": "other",
+       "at": [
+        ".4%（しきい値上限⏎5.0%）"
+       ]
+      },
+      {
+       "tag": "a",
+       "role": "other",
+       "at": [
+        "01-TOHOKU-⏎REFRIGERAT",
+        "OLDCHAIN遅延⏎61件（担当佐藤）"
+       ]
+      },
+      {
+       "tag": "a",
+       "role": "other",
+       "at": [
+        "KURIKU遅延9件⏎（担当渡辺）"
+       ]
+      },
+      {
+       "tag": "a",
+       "role": "other",
+       "at": [
+        "度センサー（最終成功⏎10:42）"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "しきい値8件⏎超"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "しきい値8件⏎超"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -7661,7 +8856,58 @@
      "reason": "自動の改行が10件未満（7件）",
      "noOpportunity": true,
      "softBreaks": 7,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "a",
+       "role": "other",
+       "at": [
+        ".4%（しきい値上限⏎5.0%）"
+       ]
+      },
+      {
+       "tag": "a",
+       "role": "other",
+       "at": [
+        "RIGERATED-⏎COLDCHAIN遅"
+       ]
+      },
+      {
+       "tag": "a",
+       "role": "other",
+       "at": [
+        "IKU遅延9件（担当⏎渡辺）"
+       ]
+      },
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "⚠要対⏎処"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "しきい値⏎8件超"
+       ]
+      },
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "⚠要対⏎処"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "しきい値⏎8件超"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -7854,7 +9100,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -8001,7 +9248,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -8191,7 +9439,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "時／しきい値≥120⏎件/時"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -8341,7 +9598,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -8530,7 +9788,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -8671,7 +9930,30 @@
      "reason": "自動の改行が10件未満（3件）",
      "noOpportunity": true,
      "softBreaks": 3,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        ":10:42（3時間⏎50分前）。この間の"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "四国フェリー⏎便"
+       ]
+      },
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "ぎ、出荷が予定に届い⏎ていないレーンの参考"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -8847,7 +10129,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -8981,7 +10264,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "示（狭い画面では担当⏎をレーン名の下に表示"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -9157,7 +10449,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "／しきい値120件/⏎時以上"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -9293,7 +10594,44 @@
      "reason": "自動の改行が10件未満（5件）",
      "noOpportunity": true,
      "softBreaks": 5,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "間50分前）。この項⏎目の数値は古い可能性"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "しきい値120件/時⏎以上"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "締切超過・未⏎完"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "締切まで148⏎分"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "締切超過・未⏎完"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -9467,7 +10805,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "しきい値≥120件/⏎時"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -9601,7 +10948,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -9780,7 +11128,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "しきい値≥120件/⏎時"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -9922,7 +11279,23 @@
      "reason": "自動の改行が10件未満（2件）",
      "noOpportunity": true,
      "softBreaks": 2,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "、LANE-C02-⏎HOKURIKU（遅"
+       ]
+      },
+      {
+       "tag": "div",
+       "role": "other",
+       "at": [
+        "810:42（3時間⏎50分前）"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -10094,7 +11467,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -10212,7 +11586,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "付けても付けなくても⏎構いません（例：15"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -10370,7 +11753,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "けても付けなくても構⏎いません。"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -10488,7 +11880,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "付けても付けなくても⏎構いません。"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -10641,7 +12042,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -10759,7 +12161,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "あってもなくても構い⏎ません（例：1000"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -10912,7 +12323,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -11030,7 +12442,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "付けても付けなくても⏎構いません（例：10"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -11183,7 +12604,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -11301,7 +12723,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "あってもなくても構い⏎ません（例：1500"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -11459,7 +12890,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "付けても付けなくても⏎構いません"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -11577,7 +13017,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "付けても付けなくても⏎構いません"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -11730,7 +13179,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -11848,7 +13298,23 @@
      "reason": "自動の改行が10件未満（2件）",
      "noOpportunity": true,
      "softBreaks": 2,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "れた項目は必ず入力し⏎てください。"
+       ]
+      },
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "あってもなくても構い⏎ません（例：1500"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -12001,7 +13467,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -12119,7 +13586,23 @@
      "reason": "自動の改行が10件未満（2件）",
      "noOpportunity": true,
      "softBreaks": 2,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "すべて入力して、保存⏎してください。"
+       ]
+      },
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "あってもなくても構い⏎ません。"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -12277,7 +13760,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "けても付けなくても構⏎いません"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -12395,7 +13887,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "付けても付けなくても⏎構いません"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -12548,7 +14049,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -12666,7 +14168,16 @@
      "reason": "自動の改行が10件未満（1件）",
      "noOpportunity": true,
      "softBreaks": 1,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "あってもなくても構い⏎ません（例：1500"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -12819,7 +14330,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -12937,7 +14449,23 @@
      "reason": "自動の改行が10件未満（2件）",
      "noOpportunity": true,
      "softBreaks": 2,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "報です。*は必須項目⏎です。"
+       ]
+      },
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "あってもなくても構い⏎ません（例：1000"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",
@@ -13090,7 +14618,8 @@
      "reason": "自動の改行が10件未満（0件）",
      "noOpportunity": true,
      "softBreaks": 0,
-     "violations": 0
+     "violations": 0,
+     "breaks": []
     },
     "K2": {
      "status": "missing",
@@ -13208,7 +14737,23 @@
      "reason": "自動の改行が10件未満（2件）",
      "noOpportunity": true,
      "softBreaks": 2,
-     "violations": 0
+     "violations": 0,
+     "breaks": [
+      {
+       "tag": "p",
+       "role": "other",
+       "at": [
+        "は必ず入力してくださ⏎い。"
+       ]
+      },
+      {
+       "tag": "span",
+       "role": "other",
+       "at": [
+        "付けても付けなくても⏎構いません（例：15"
+       ]
+      }
+     ]
     },
     "K2": {
      "status": "missing",

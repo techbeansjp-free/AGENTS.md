@@ -130,11 +130,11 @@ function measurePage() {
     };
     const pad = vertical ? parseFloat(ccs.paddingTop) + parseFloat(ccs.paddingBottom) : parseFloat(ccs.paddingLeft) + parseFloat(ccs.paddingRight);
     const contentPx = (vertical ? c.clientHeight : c.clientWidth) - pad;
-    const violations = []; let softBreaks = 0; let skippedBreaks = 0;
+    const violations = []; const breaks = []; let softBreaks = 0; let skippedBreaks = 0;
     for (let li = 1; li < lines.length; li++) {
       if (lines[li].forcedBefore) continue;
       if (lines[li].atomicBefore) { skippedBreaks++; continue; }
-      softBreaks++;
+      softBreaks++; breaks.push(ctx(li)); // every automatic break position (plan.md 5 K1)
       const pl = lines[li - 1].chars; const prev = pl[pl.length - 1].ch; const prev2 = pl.length > 1 ? pl[pl.length - 2].ch : '';
       const nl = lines[li].chars; const next = nl[0].ch; const next2 = nl.length > 1 ? nl[1].ch : '';
       if (START_NG.has(next)) violations.push({type: 'start', ch: next, ctx: ctx(li)});
@@ -191,7 +191,7 @@ function measurePage() {
       styles: {lineBreak: dcs.lineBreak, wordBreak: dcs.wordBreak, overflowWrap: dcs.overflowWrap, whiteSpace: dcs.whiteSpace, textWrap: dcs.textWrap ?? null, textAutospace: dcs.textAutospace ?? null},
       lines: lines.length, softBreaks, skippedBreaks, pitchPx: pitch, maxLineEm: Number(maxLine.toFixed(2)), maxLineChars, contentEm: Number(contentEm.toFixed(2)),
       kanjiAdvancePx, kanjiPairs: adv.length, hasLatinRun: /[A-Za-z0-9]{2}/.test(seq.map((s) => (s.ch ?? ' ')).join('')),
-      violations, wa, peIds: [...new Set(chars.map((s) => peId(s.pe)))],
+      violations, breaks, wa, peIds: [...new Set(chars.map((s) => peId(s.pe)))],
     };
     if (heading) {
       rec.lineTexts = lines.map(lineText);

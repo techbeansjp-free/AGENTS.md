@@ -117,8 +117,9 @@ export function measureWidth(pg) {
     const styles = Object.fromEntries(['lineBreak', 'wordBreak', 'overflowWrap', 'whiteSpace'].map((k) => [k, [...new Set(ja.map((c) => c.styles[k]))]]));
     const k1 = all.filter((x) => x.type === 'start' || x.type === 'end');
     r.K1 = soft < 10 ? noChance(`自動の改行が10件未満（${soft}件）`)
-      : {status: k1.length ? 'fail' : 'pass', violations: k1.length, softBreaks: soft, skippedBreaks: skipped, examples: k1.slice(0, 20), styles};
-    if (r.K1.status === 'missing') Object.assign(r.K1, {softBreaks: soft, violations: k1.length});
+      : {status: k1.length ? 'fail' : 'pass', violations: k1.length, softBreaks: soft, skippedBreaks: skipped, examples: k1.slice(0, 20), styles,
+        breaks: ja.filter((c) => c.breaks?.length).map((c) => ({tag: c.tag, role: c.role, at: c.breaks}))};
+    if (r.K1.status === 'missing') Object.assign(r.K1, {softBreaks: soft, violations: k1.length, breaks: ja.filter((c) => c.breaks?.length).map((c) => ({tag: c.tag, role: c.role, at: c.breaks}))});
     const sp = all.filter((x) => x.type === 'western' || x.type === 'numeral');
     const k2 = sp.filter((x) => !x.overLong); const over = sp.filter((x) => x.overLong);
     const latin = ja.some((c) => c.hasLatinRun);
@@ -225,6 +226,7 @@ export function checkFixture(raw, expected) {
         if (!c) { bad.push(`${key} ${w} container ${JSON.stringify(ec)}: not found`); continue; }
         const label = `${key} ${w} ${ec.tag ?? ''}.${ec.cls ?? ''}`;
         for (const k of ['n', 'lines', 'softBreaks', 'lastLineChars']) if (ec[k] !== undefined && c[k] !== ec[k]) bad.push(`${label} ${k}: ${c[k]} (expected ${ec[k]})`);
+        if (ec.softBreaks !== undefined && c.breaks?.length !== ec.softBreaks) bad.push(`${label} recorded break positions: ${c.breaks?.length} (expected ${ec.softBreaks})`);
         if (ec.pitchEm !== undefined && Math.abs(c.pitchPx / c.fs - ec.pitchEm) > 0.02) bad.push(`${label} pitchEm: ${round(c.pitchPx / c.fs, 3)} (expected ${ec.pitchEm})`);
         const count = (type) => c.violations.filter((v) => v.type === type).length;
         for (const [type, n] of Object.entries(ec.violations ?? {})) if (count(type) !== n) bad.push(`${label} ${type}: ${count(type)} (expected ${n})`);
