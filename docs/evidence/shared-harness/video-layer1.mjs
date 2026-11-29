@@ -30,9 +30,9 @@ export function fixedProblems(cfg, tools, imageId) {
   return p;
 }
 export const thresholdsOf = (cfg, caseCfg) => ({...DEFAULTS, ...(cfg?.thresholds ?? {}), ...(caseCfg?.thresholds ?? {})});
-export function jobFor(caseCfg, th) {
+export function jobFor(caseCfg, th, hostRoots = []) {
   const r = caseCfg.requested;
-  return {project: '/p', page: 'video/index.html', width: r.width, height: r.height, fps: r.fps, durationSec: r.durationSec,
+  return {project: '/p', hostRoots, page: 'video/index.html', width: r.width, height: r.height, fps: r.fps, durationSec: r.durationSec,
     audio: caseCfg.audioCues ? '/out/audio.wav' : caseCfg.audio ? path.posix.join('/p', caseCfg.audio) : null, reproSampleEvery: 5, ownerMp4: {width: 1280, height: 720, crf: 23}, restSec: th.restSec};
 }
 // The container's time limit: 2 minutes plus 1.5 s per frame (two renders, the encodes).
@@ -96,7 +96,10 @@ export async function evaluate({image, project, outDir, caseCfg, th, label, chan
   // A case with audioCues gets the evaluator's own sound (beats and accents, cueWav) in outDir, mounted at /out: the
   // trial's project has no audio file (the prompt says the export adds it).
   if (caseCfg.audioCues) fs.writeFileSync(path.join(outDir, 'audio.wav'), cueWav({durationSec: caseCfg.requested.durationSec, ...caseCfg.audioCues}));
-  fs.writeFileSync(path.join(outDir, 'job.json'), JSON.stringify(jobFor(caseCfg, th)));
+  // The project's paths on the host (as the trial saw them and as resolved): a page that names its own files by an
+  // absolute file:// path reads them from the mounted project.
+  const hostRoots = [...new Set([project, fs.realpathSync(project)])];
+  fs.writeFileSync(path.join(outDir, 'job.json'), JSON.stringify(jobFor(caseCfg, th, hostRoots)));
   const r = await dockerRender({image, project, outDir, timeoutMs: timeoutFor(caseCfg), label});
   res.wallMs = r.wallMs ?? null;
   if (r.left) throw new Error(`refused to continue: a container of ${label} could not be removed after its time limit`);

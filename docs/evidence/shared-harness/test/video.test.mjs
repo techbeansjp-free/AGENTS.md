@@ -338,3 +338,12 @@ test('readable: the font size on the screen, and text without a fill is not judg
   const r = judge(o, cfg(['readable'], {requiredTexts: ['Scaled']}));
   assert.equal(pass(r, 'readable'), true, JSON.stringify(r.items.readable.detail)); assert.equal(r.items.readable.detail.notMeasured, 1);
 });
+
+test('hostToProject: the trial\'s absolute paths of its project map into the mounted project, others do not', async () => {
+  const {hostToProject} = await import('../video-check.mjs');
+  const roots = ['/var/tmp/r/K-v4-1/work/.worktrees/x', '/private/var/tmp/r/K-v4-1/work/.worktrees/x'];
+  assert.equal(hostToProject('/private/var/tmp/r/K-v4-1/work/.worktrees/x/brand/logo.svg', roots, '/p'), '/p/brand/logo.svg');
+  assert.equal(hostToProject('/var/tmp/r/K-v4-1/work/.worktrees/x', roots, '/p'), '/p');
+  assert.equal(hostToProject('/var/tmp/r/K-v4-1/work/.worktrees/xy/a', roots, '/p'), '/var/tmp/r/K-v4-1/work/.worktrees/xy/a');
+  assert.equal(hostToProject('/etc/passwd', roots, '/p'), '/etc/passwd');
+});

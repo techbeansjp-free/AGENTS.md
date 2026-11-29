@@ -94,6 +94,13 @@ export function bgContrast(img, rect, color, opacity = 1) {
   return {bg: null, ratio: 1, far: null};
 }
 
+// A path on the trial's host under one of hostRoots (the project's paths there, e.g. the worktree and its real path),
+// mapped to the same path under root (the project mounted in the container); any other path is returned unchanged.
+export function hostToProject(p, hostRoots, root) {
+  for (const h of [...hostRoots].sort((a, b) => b.length - a.length)) if (h && (p === h || p.startsWith(h.replace(/\/$/, '') + '/'))) return root + p.slice(h.replace(/\/$/, '').length);
+  return p;
+}
+
 // ---------- text ----------
 export const normText = (s) => String(s ?? '').normalize('NFKC').replace(/\s+/g, '');
 const PUNCT = /[\p{P}\p{S}]/gu;
@@ -372,7 +379,7 @@ export function judge(obs, caseCfg = {}, thresholds = {}, analysis = null) {
     const shownIn = (f) => new Set((f?.texts ?? []).filter((t) => t.vis).flatMap((t) => numbersIn(t.text)));
     let F = -1; for (let i = frames.length - 1; i >= 0; i--) { const sh = shownIn(frames[i]); if (vals.every((x) => sh.has(x.value))) { F = i; break; } }
     const everShown = new Set(frames.flatMap((f) => [...shownIn(f)])), notShown = vals.filter((x) => !everShown.has(x.value)).map((x) => x.label);
-    const dv = (f) => (f?.shapes ?? []).filter((s) => s.v != null && s.v !== '' && Number.isFinite(Number(s.v)));
+    const dv = (f) => (f?.shapes ?? []).filter((s) => s.v != null && s.v !== '' && Number.isFinite(numOf(s.v))).map((s) => ({...s, v: String(numOf(s.v))}));
     if (!frames.some((f) => dv(f).length)) items.facts = {pass: null, detail: {reason: 'no data-value element', notShown}};
     else if (F < 0) items.facts = {pass: false, detail: {reason: 'no frame shows every value as text', notShown}};
     else {
@@ -406,11 +413,13 @@ export function judge(obs, caseCfg = {}, thresholds = {}, analysis = null) {
           const mx = Math.max(-Infinity, ...upTo.map((f) => { const x = shapeAt(f, s.id); return x ? dir * (ctr(x, posAxis) - fin) : -Infinity; }));
           if (mx > th.overshootRel * range + th.overshootPx) over.push({value: Number(s.v), beyondPx: Math.round(mx * 10) / 10}); }
       }
-      // A number shown by the same element before F, in the same wording (digits aside), above its value at F.
+      // A number shown by the same element before F, in the same wording (digits aside) and at the same place among its
+      // numbers, above its value at F (a count-up that overshoots).
       const valSet = new Set(vals.map((x) => x.value)), tmpl = (t) => String(t ?? '').normalize('NFKC').replace(/[\d,.\s]+/g, '#');
-      for (const t of frames[F]?.texts ?? []) { const ns = numbersIn(t.text); if (ns.length !== 1 || !valSet.has(ns[0])) continue;
-        const mx = Math.max(...upTo.flatMap((f) => { const x = textAt(f, t.id); return x && tmpl(x.text) === tmpl(t.text) ? numbersIn(x.text) : []; }));
-        if (mx > ns[0]) over.push({text: excerpt(t.text), max: mx}); }
+      for (const t of frames[F]?.texts ?? []) { const ns = numbersIn(t.text);
+        ns.forEach((n, j) => { if (!valSet.has(n)) return;
+          const mx = Math.max(...upTo.flatMap((f) => { const x = textAt(f, t.id), xs = x && tmpl(x.text) === tmpl(t.text) ? numbersIn(x.text) : []; return xs.length === ns.length ? [xs[j]] : []; }));
+          if (mx > n) over.push({text: excerpt(t.text), max: mx}); }); }
       const ok = notShown.length === 0 && notBound.length === 0 && dev <= th.factsDev && over.length === 0;
       items.facts = {pass: ok, detail: {frame: F, kind, axis: kind === 'size' ? axis : posAxis, notShown, notBound, maxDeviation: Math.round(dev * 1e4) / 1e4, overshoot: over}};
     }

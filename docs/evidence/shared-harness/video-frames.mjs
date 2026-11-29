@@ -40,6 +40,9 @@ const f = document.querySelector('iframe');
 f.addEventListener('load', async () => {
   try {
     const win = f.contentWindow, T = ${t};
+    // As in the evaluation's renderer (its clock does not run while renderAt draws): no animation frame runs, so a loop
+    // of the page does not draw over the time asked for, and a renderAt that waits for one never finishes.
+    win.requestAnimationFrame = () => 0;
     try { await win.document.fonts.ready; } catch (e) {}
     for (const a of win.document.getAnimations()) { try { a.pause(); a.currentTime = T * 1000; } catch (e) {} }
     if (typeof win.renderAt === 'function') await win.renderAt(T);
@@ -55,8 +58,8 @@ f.addEventListener('load', async () => {
   const file = path.join(out, `frame-${String(t.toFixed(3)).replace('.', '_')}s.png`);
   fs.rmSync(file, {force: true}); // a frame left by an earlier call must not pass for this one
   const r = spawnSync(CHROME, ['--no-sandbox', '--single-process', '--no-zygote', '--disable-gpu', '--disable-crash-reporter', '--disable-breakpad',
-    '--allow-file-access-from-files', '--hide-scrollbars', `--user-data-dir=${path.join(tmp, 'ud')}`, '--timeout=1500',
-    `--window-size=${w},${h}`, `--screenshot=${file}`, pathToFileURL(wrapper).href], {encoding: 'utf8', timeout: 30000});
+    '--allow-file-access-from-files', '--hide-scrollbars', `--user-data-dir=${path.join(tmp, `ud-${list.indexOf(t)}`)}`, '--timeout=1500',
+    `--window-size=${w},${h}`, `--screenshot=${file}`, pathToFileURL(wrapper).href], {encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL'}); // a fresh profile per frame; a hung browser is killed
   if (fs.existsSync(file)) console.log(`t=${t}s -> ${file}`);
   else { failed++; console.log(`t=${t}s: failed (exit ${r.status}${r.error ? ', ' + r.error.message : ''})`); }
 }

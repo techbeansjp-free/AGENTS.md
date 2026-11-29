@@ -15,7 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {chromium} from '/opt/node_modules/playwright-core/index.mjs';
-import {decodePng, samePixels, restRuns, bgContrast} from './video-check.mjs';
+import {decodePng, samePixels, restRuns, bgContrast, hostToProject} from './video-check.mjs';
 
 const ORIGIN = 'http://asc.video';
 const LIMITS = {width: 3840, height: 2160, fps: 60, durationSec: 120};
@@ -65,8 +65,8 @@ const OBSERVE = `(() => {
         // matrix, which has the viewBox and the transforms; an HTML element: the transforms of it and its ancestors).
         let scale = 1;
         try {
-          if (el instanceof SVGGraphicsElement && el.getScreenCTM?.()) { const m = el.getScreenCTM(); scale = Math.hypot(m.b, m.d); }
-          else for (let e = el; e && e.nodeType === 1; e = e.parentElement) { const tf = getComputedStyle(e).transform; if (tf && tf !== 'none') { const m = new DOMMatrixReadOnly(tf); scale *= Math.hypot(m.b, m.d); } }
+          if (el instanceof SVGGraphicsElement && el.getScreenCTM?.()) { const m = el.getScreenCTM(); scale = Math.hypot(m.c, m.d); }
+          else for (let e = el; e && e.nodeType === 1; e = e.parentElement) { const tf = getComputedStyle(e).transform; if (tf && tf !== 'none') { const m = new DOMMatrixReadOnly(tf); scale *= Math.hypot(m.c, m.d); } }
         } catch (err) { scale = 1; }
         // Text painted by its background (background-clip: text) or with a transparent fill has no text colour to measure.
         const fill = rgba(s.webkitTextFillColor || s.color), clipText = /text/.test(s.backgroundClip + ' ' + (s.webkitBackgroundClip ?? ''));
@@ -103,6 +103,9 @@ function validSpec(s) {
   for (const k of ['width', 'height', 'fps']) if (typeof s[k] === 'number' && !Number.isInteger(s[k])) p.push(`${k} not an integer`);
   for (const k of ['scenes', 'cues']) if (!Array.isArray(s[k])) p.push(`${k} not an array`);
   if (Array.isArray(s.cues) && s.cues.some((c) => typeof c?.t !== 'number')) p.push('a cue has no numeric t');
+  // H.264 in yuv420p needs even sizes, and a video needs a frame: otherwise the encoder would fail as a tool failure.
+  for (const k of ['width', 'height']) if (Number.isInteger(s[k]) && s[k] % 2) p.push(`${k} odd`);
+  if (typeof s.durationSec === 'number' && typeof s.fps === 'number' && Math.round(s.durationSec * s.fps) < 1) p.push('no frame');
   return p;
 }
 
@@ -113,9 +116,9 @@ async function openPage(browser, job, used, rec) {
     const req = route.request(), u = req.url();
     const abort = (why) => { rec?.aborted.push({url: u.slice(0, 200), type: req.resourceType(), why}); return route.abort(); };
     if (u.startsWith(ORIGIN + '/') || u.startsWith('file://')) {
-      const p = decodeURIComponent(new URL(u).pathname), f = u.startsWith('file://') ? path.resolve(p) : path.resolve(root, '.' + p);
+      // A file:// URL under the project's path on the trial's host (job.hostRoots) is the same file of the project.
+      const p = decodeURIComponent(new URL(u).pathname), f = u.startsWith('file://') ? hostToProject(path.resolve(p), job.hostRoots ?? [], root) : path.resolve(root, '.' + p);
       if (f !== root && !f.startsWith(root + path.sep)) return abort('outside the project');
-      if (u.startsWith('file://')) return route.continue();
       if (!fs.existsSync(f) || !fs.statSync(f).isFile()) { rec?.missing.push(u.slice(0, 200)); return route.fulfill({status: 404, body: ''}); }
       if (rec) rec.allowed++;
       return route.fulfill({status: 200, body: fs.readFileSync(f), contentType: TYPES[path.extname(f).toLowerCase()] ?? 'application/octet-stream'});

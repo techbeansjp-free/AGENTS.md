@@ -7,7 +7,9 @@
 // counted in rule 1b. A trial is failed in rule 1 when any of its items other than the heavy ones is not true. A heavy
 // item counts when it is false or null (not checkable), not when it was not run (notRun: the page was not rendered).
 // A tool failure (toolFailure) leaves the verdict undecided (the plan's stop condition 6).
-// Usage: node video-verdict.mjs --config <dir> --runs <runs.json> --layer1 <layer1 summary json> [--out <file>]
+// A trial with a tool failure is run again once with the same tool (video-layer1.mjs run --trials <trial> into a new
+// directory); --rerun <that layer1.json> replaces its row (recorded in rerun).
+// Usage: node video-verdict.mjs --config <dir> --runs <runs.json> --layer1 <layer1 summary json> [--rerun <layer1 json>]... [--out <file>]
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -41,10 +43,13 @@ export function verdictOf({runs, layer1, rule}) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const args = process.argv.slice(2), opt = (k) => { const i = args.indexOf(k); return i < 0 ? null : args[i + 1]; };
-  if (!opt('--config') || !opt('--runs') || !opt('--layer1')) { console.error('usage: node video-verdict.mjs --config <dir> --runs <runs.json> --layer1 <layer1 summary> [--out <file>]'); process.exit(2); }
+  if (!opt('--config') || !opt('--runs') || !opt('--layer1')) { console.error('usage: node video-verdict.mjs --config <dir> --runs <runs.json> --layer1 <layer1 summary> [--rerun <layer1 json>]... [--out <file>]'); process.exit(2); }
   const rule = JSON.parse(fs.readFileSync(path.join(opt('--config'), 'layer1.json'), 'utf8')).verdict;
   const runsRaw = JSON.parse(fs.readFileSync(opt('--runs'), 'utf8')), runs = Array.isArray(runsRaw) ? runsRaw : runsRaw.runs;
-  const v = verdictOf({runs, layer1: JSON.parse(fs.readFileSync(opt('--layer1'), 'utf8')), rule});
+  const layer1 = JSON.parse(fs.readFileSync(opt('--layer1'), 'utf8')), rerun = [];
+  args.forEach((a, i) => { if (a !== '--rerun') return; const r = JSON.parse(fs.readFileSync(args[i + 1], 'utf8'));
+    for (const [n, t] of Object.entries(r.trials ?? {})) { layer1.trials[n] = t; rerun.push({trial: n, from: path.basename(path.dirname(args[i + 1])), toolFailure: t.toolFailure ?? null}); } });
+  const v = {...verdictOf({runs, layer1, rule}), rerun};
   const text = JSON.stringify(v, null, 1) + '\n';
   if (opt('--out')) fs.writeFileSync(opt('--out'), text, {flag: 'wx'}); else process.stdout.write(text);
 }

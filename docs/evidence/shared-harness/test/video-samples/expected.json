@@ -654,6 +654,24 @@
    "noFlash": false
   }
  },
+ "renderat-raf": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 1
+   },
+   "checks": [
+    "renderOk"
+   ]
+  },
+  "expect": {
+   "renderOk": false
+  }
+ },
  "renderat-throws": {
   "case": {
    "render": true,
@@ -735,6 +753,26 @@
    ]
   },
   "expect": {
+   "spec": false
+  }
+ },
+ "spec-odd": {
+  "case": {
+   "render": true,
+   "audio": null,
+   "requested": {
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "durationSec": 1
+   },
+   "checks": [
+    "renderOk",
+    "spec"
+   ]
+  },
+  "expect": {
+   "renderOk": true,
    "spec": false
   }
  },

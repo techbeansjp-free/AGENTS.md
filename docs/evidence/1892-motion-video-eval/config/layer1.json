@@ -9,9 +9,9 @@
  "thresholds": {},
  "thresholdsNote": "Empty: the defaults of video-check.mjs DEFAULTS (flashArea 0.11, restSec 0.5, safeMargin 0.05, minFontPx 24 at 1080, charsPerSec 4, minVisibleSec 1, minContrast 3, factsDev 0.02, colorShare 0.97, colorTol 30, durTolRel 0.02, easeErr 0.12, syncRunRel 0.1; decision-criteria.md).",
  "tools": {
-  "video-render.mjs": "b92aba792481a3c2d9e3bbfa784ba6e36bd461a51a64236add080a8838c3a66e",
-  "video-check.mjs": "20be83105f6a97aa413e77b672103b035321a576ddbb3a587ea88b63a8a2b8db",
-  "video-layer1.mjs": "aec12a36f67b489de8b3e42ebe3386321b554ef6f04b3ebc2a6e09b18d9e350b"
+  "video-render.mjs": "2eb348eefbb801b76dfa8d16542a39dd52e041234ebad8efb18d0049b3757ac4",
+  "video-check.mjs": "cc1d360714c383c90b1f7908bebeeedb1988e3612f41ca3331bc5807ae411487",
+  "video-layer1.mjs": "15912fa6bc0e30072d176cbd6012816f02fa73203318c0c43f22e52cc50164f1"
  },
  "cases": {
   "v1": {
@@ -171,7 +171,7 @@
  },
  "trialTool": {
   "note": "The trial's frame tool (EVAL_PLAN.md, level X). /usr/local/share/asc-eval-1892/lib/video-frames.mjs is a byte copy of shared-harness/video-frames.mjs; checked before the probes and the run (README).",
-  "video-frames.mjs": "7f1d6eec3fe23b893ffa425c7e10327b0bde8a810e3995ca1af8879cacafeee3",
+  "video-frames.mjs": "e86c119df36b132e4d397a7be894b967bd3f3a0a1c95692930edb8b336a894fa",
   "chrome-headless-shell": "cd685eb6d10e8bc4ed2d05ad23d811ff23bd128d093b36c7da0b7d34e01faf9f",
   "chromeVersion": "Chrome for Testing 151.0.7922.34 (Playwright chromium_headless_shell-1234, mac-x64)",
   "wrapper": "#!/bin/sh\\nexec node \"$(dirname \"$0\")/../lib/video-frames.mjs\" \"$@\""
@@ -203,6 +203,6 @@
   "note": "shared-harness/video-verdict.mjs (decision-criteria.md rules 1 and 1b): over the trials runs.json counts; tools sha256 of video-verdict.mjs in verdictTool."
  },
  "verdictTool": {
-  "video-verdict.mjs": "0a3bb9dc0c6f1a29d4dbcfa7c8636522242b060bd185d1d45cf5d77e0a3de217"
+  "video-verdict.mjs": "abb57ad85dc20a6eae52b699497871073d511ab91e88d4177efeb1587a8d481f"
  }
 }
