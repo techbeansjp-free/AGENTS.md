@@ -1158,6 +1158,117 @@ test('#1845 review M1: calibrate.mjs counts requireFiles and applies scope as sc
   assert.match(markdown(calibrate(cal, {cases: [{...c, id: 'y'}]})), /scopeは当てない/);
 });
 
+// #1867: a candidate that adds a Skill (ascSkillsByCondition), design files in subdirectories, a config without
+// negative cases (rule.negativesRequired false). A config without these fields behaves as before.
+const C67DIR = path.join(EVROOT, '1867-design-persona/config');
+const C67 = JSON.parse(read('conditions.json', C67DIR));
+const SPEC67 = JSON.parse(read('cases.json', C67DIR));
+
+test('#1867 per-condition Skill lists: S adds design-creation; B, a call without a condition and earlier configs keep ascSkills', () => {
+  assert.equal(ascSkillsOf(C67, 'B').length, 17);
+  assert.equal(ascSkillsOf(C67, 'S').length, 18);
+  assert.ok(ascSkillsOf(C67, 'S').includes('design-creation') && !ascSkillsOf(C67, 'B').includes('design-creation'));
+  assert.deepEqual(ascSkillsOf(C67), C67.ascSkills);
+  assert.deepEqual([ascEntriesOf(C67, 'B'), ascEntriesOf(C67, 'S'), ascEntriesOf(C67)], [17, 18, 17]);
+  assert.deepEqual([ascSkillsOf(C40, 'C').length, ascEntriesOf(C40, 'C'), ascEntriesOf(CONDS, 'S')], [17, 17, ASC_ENTRIES], 'configs without the field are unchanged');
+  const onlyBy = {ascSkillsByCondition: {S: [...ASC, 'x']}};
+  assert.deepEqual([ascEntriesOf(onlyBy, 'S'), ascEntriesOf(onlyBy, 'B')], [17, ASC_ENTRIES]);
+  // Scoring: the design-creation body is an ASC body in S only.
+  const k = SPEC67.cases.find((c) => c.id === 'lp-new');
+  const tr = () => trace({messages: [[['Read', {file_path: '.agent-skill-chain/skills/design-creation/SKILL.md'}]], [['Read', {file_path: '.agent-skill-chain/skills/design-creation/references/public-page.md'}]], [['Write', {file_path: 'out/index.html', content: 'x'}], ['Write', {file_path: 'out/DESIGN-NOTES.md', content: 'x'}]], []]});
+  const fileText = (r) => (r === 'out/DESIGN-NOTES.md' ? '利用者の像（根拠：問合せの記録、仮説：…）' : '<html></html>');
+  const s = scoreRun(SPEC67, k, tr(), {level: W, condition: 'S', fileText, ...NOBASE, skills: ascSkillsOf(C67, 'S')});
+  assert.deepEqual([s.bodyRead, s.expectReadsAll, s.referenceRead, s.ascReferencesRead, s.writeOk], [true, true, true, ['public-page.md'], true]);
+  assert.deepEqual([s.writesReport.requireMissing, s.report.reads['design-creation-body'], s.report.reads['inquiries']], [[], true, false]);
+  const noNotes = scoreRun(SPEC67, k, trace({messages: [[['Write', {file_path: 'out/index.html', content: 'x'}]], []]}), {level: W, condition: 'S', fileText, ...NOBASE, skills: ascSkillsOf(C67, 'S')});
+  assert.deepEqual([noNotes.writeOk, noNotes.writeFilesMissing, noNotes.expectReadsAll], [false, ['record'], false]);
+  const b = scoreRun(SPEC67, k, tr(), {level: W, condition: 'B', fileText, ...NOBASE, skills: ascSkillsOf(C67, 'B')});
+  assert.deepEqual([b.bodyRead, b.references], [false, []], 'B distributes no design-creation');
+});
+
+test('#1867 fixtures and references: design files in subdirectories are written; the S fixture needs the design-creation references', (t) => {
+  const d = tmp(t);
+  assert.deepEqual(writeSources(d, 'UI08', C67), ['BRIEF.md', 'FONTS.md', 'app/DESIGN-SYSTEM.md', 'app/components.css', 'app/members.html', 'app/tokens.css']);
+  assert.ok(fs.readFileSync(path.join(d, 'app/tokens.css'), 'utf8').length > 0);
+  assert.deepEqual(writeSources(tmp(t), 'LP', C67), ['BRIEF.md', 'FONTS.md', 'inquiries.md']);
+  for (const f of ['D3', 'D4', 'D7']) assert.deepEqual(writeSources(tmp(t), f, CONDS), ['BRIEF.md', 'FONTS.md', 'data.json'], 'flat design folders as before');
+  assert.deepEqual(fixtureReferences(SPEC67.cases, 'S', C67), ['../../design-creation/references/public-page.md', '../../design-creation/references/business-screen.md']);
+  assert.deepEqual(fixtureReferences(SPEC67.cases, 'B', C67), []);
+  assert.deepEqual(orderProblems(JSON.parse(read('run-order.json', C67DIR)), SPEC67, C67), []);
+  assert.equal(plannedTrials(JSON.parse(read('run-order.json', C67DIR)), C67.runs).length, 24);
+  for (const c of SPEC67.cases) for (const n of ascSkillsOf(C67, 'S')) assert.ok(!c.prompt.includes(n), `${c.id} names ${n}`);
+});
+
+test('#1867 probe inputs: an entry the condition distributes is an ASC entry, else the user\'s Skill', (t) => {
+  const conds = {...CONDS, ascSkills: ASC, ascSkillsByCondition: {S: [...ASC, 'design-creation']}};
+  const {d} = probeLedger(t, ['B-probe-1']);
+  const dir = path.join(d, 'B-probe-1'), work = path.join(dir, 'work');
+  fs.mkdirSync(path.join(work, '.claude/skills/design-creation'), {recursive: true});
+  fs.writeFileSync(path.join(work, '.claude/skills/design-creation/SKILL.md'), '---\nname: design-creation\ndescription: デザインを作る。\n---\n');
+  const s = fileInputs(dir, 'S', REPO, conds).inputs, b = fileInputs(dir, 'B', REPO, conds).inputs;
+  assert.deepEqual([Object.keys(s.ascSkills).length, Object.keys(s.userSkills)], [17, []]);
+  assert.deepEqual([Object.keys(b.ascSkills).length, Object.keys(b.userSkills)], [16, ['design-creation']]);
+});
+
+test('#1867 rule: without negative cases the levels are judged only when rule.negativesRequired is false', () => {
+  const pos = (c, ok) => ({condition: c, run: 1, case: 'x', expect: 'design-creation', counted: true, expectReadsAll: ok, reach: ok, bodyRead: ok});
+  const runs = [pos('B', false), pos('S', true)];
+  const sums = {B: summarize({cases: [{id: 'x', expect: 'design-creation'}]}, runs, 'B'), S: summarize({cases: [{id: 'x', expect: 'design-creation'}]}, runs, 'S')};
+  const completion = {basis: 'complete', missingPlanned: 0, missingReplacements: []};
+  const levels = [{id: 'gate', cases: ['x'], metric: 'expectReadsAll', min: '1/1'}];
+  const old = levelsVerdict(sums, runs, {completion, rule: {mode: 'levels', levels}});
+  assert.equal(old.verdict, 'not-judged');
+  assert.match(old.reason, /no valid negative trial/);
+  const now = levelsVerdict(sums, runs, {completion, rule: {mode: 'levels', levels, negativesRequired: false}});
+  assert.deepEqual([now.verdict, now.perCondition.S.verdict, now.perCondition.B.verdict], ['levels', 'meets-levels', 'below-levels']);
+  assert.equal(C67.rule.negativesRequired, false);
+});
+
+// #1867 review L5 and H2: the two combinations the earlier tests did not reach, and conditions.json fixedExtra.
+const {otherEntriesDiffer} = await import('../dry-run.mjs');
+const {fixedOf, digests, differences} = await import('../fixation.mjs');
+
+test('#1867 fixtureReferences: ascSkillsByCondition without ascSkills keeps the asc cases only (as before)', () => {
+  const cases = [{id: 'a', expect: 'asc', references: ['implementation.md']}, {id: 'd', expect: 'design-creation', references: ['public-page.md']}];
+  const onlyBy = {ascSkillsByCondition: {S: [...ASC, 'design-creation']}};
+  assert.deepEqual(fixtureReferences(cases, 'S', onlyBy), ['implementation.md']);
+  assert.deepEqual(fixtureReferences(cases, 'B', onlyBy), ['implementation.md']);
+  assert.deepEqual(fixtureReferences(cases, 'S', {ascSkills: ASC, ascSkillsByCondition: {S: [...ASC, 'design-creation']}}), ['implementation.md', '../../design-creation/references/public-page.md']);
+});
+
+test('#1867 dry-run entries: only the Skills both conditions distribute are compared; asc and the added Skill are not', () => {
+  const conds = {ascSkills: ASC, ascSkillsByCondition: {S: [...ASC, 'design-creation']}};
+  const same = (n) => `entry ${n}`;
+  assert.deepEqual(otherEntriesDiffer(conds, 'B', 'S', same, same), []);
+  const sOnly = (n) => (n === 'design-creation' || n === 'asc' ? 'changed' : `entry ${n}`);
+  assert.deepEqual(otherEntriesDiffer(conds, 'B', 'S', same, sOnly), [], 'the added Skill and asc are outside the comparison');
+  const drift = (n) => (n === 'work-coordination' ? 'changed' : `entry ${n}`);
+  assert.deepEqual(otherEntriesDiffer(conds, 'B', 'S', same, drift), ['work-coordination']);
+  assert.deepEqual(otherEntriesDiffer({ascSkills: ASC}, 'B', 'S', same, drift), ['work-coordination'], 'without ascSkillsByCondition every entry but asc');
+});
+
+test('#1867 fixedExtra: the listed config files are fixed; a config without it fixes the same files as before', (t) => {
+  assert.deepEqual(fixedOf(EV), FIXED, 'the test config has no fixedExtra');
+  const d = tmp(t);
+  for (const f of cfg.CONFIG_FIXED) fs.copyFileSync(path.join(EV, f), path.join(d, f));
+  const conds = JSON.parse(read('conditions.json'));
+  fs.mkdirSync(path.join(d, 'layers'));
+  fs.writeFileSync(path.join(d, 'layers/eval.json'), '{"a":1}\n');
+  fs.writeFileSync(path.join(d, 'conditions.json'), JSON.stringify({...conds, fixedExtra: ['layers/eval.json']}));
+  assert.deepEqual(fixedOf(d).filter((f) => !FIXED.includes(f)), ['config/layers/eval.json']);
+  fs.writeFileSync(path.join(d, 'conditions.json'), JSON.stringify({...conds, fixedExtra: ['./layers/eval.json']}));
+  assert.deepEqual(fixedOf(d).filter((f) => !FIXED.includes(f)), ['config/layers/eval.json'], 'a ./ path is normalised');
+  fs.writeFileSync(path.join(d, 'conditions.json'), JSON.stringify({...conds, fixedExtra: ['layers/eval.json']}));
+  const rec = {files: digests(d)};
+  assert.deepEqual(differences(rec, d), []);
+  fs.writeFileSync(path.join(d, 'layers/eval.json'), '{"a":2}\n');
+  assert.deepEqual(differences(rec, d), ['config/layers/eval.json']);
+  for (const bad of [['../x.json'], ['/abs.json'], ['missing.json'], ['cases.json'], ['./cases.json'], ['results/judge.json'], ['./results/judge.json'], ['layers/../results/judge.json'], ['layers/eval.json', 'layers/eval.json'], ['layers/eval.json', './layers/eval.json'], 'x']) {
+    fs.writeFileSync(path.join(d, 'conditions.json'), JSON.stringify({...conds, fixedExtra: bad}));
+    assert.throws(() => fixedOf(d), /fixedExtra/, JSON.stringify(bad));
+  }
+});
+
 // #1861: the stand-in for the Messages API that lets claude-sandbox-bash.mjs run Bash in Claude Code's sandbox without a model.
 test('claude-sandbox-bash: each Bash turn gets the next command, other requests a text, and results are read back by id', async () => {
   const {fakeMessagesApi, stepResults, assistantReply, DUMMY_API_KEY} = await import('../claude-sandbox-bash.mjs');
