@@ -609,13 +609,20 @@ export function compare(before, after, opts = {}) {
   const offKeys = (r) => new Set(r.offDiagonal.map((o) => cellKey(o.fr, o.dp)));
   const ob = offKeys(a);
   const oa = offKeys(b);
-  const impacts = (r) => {
+  // 変更前に?だったセルが変更後にXになったものは、変更前の値が分からないので「増えた」とは確定できない。
+  // addedOffDiagonal・impactChangesのafterから除き、resolvedUnknownToX（とimpactChangesのresolvedFromUnknown）に分けて出す。
+  const wasUnknown = new Set();
+  before.matrix.forEach((row, i) => [...row].forEach((ch, j) => ch === '?' && wasUnknown.add(cellKey(before.frs[i].id, before.dps[j].id))));
+  const resolved = b.offDiagonal.filter((o) => !ob.has(cellKey(o.fr, o.dp)) && wasUnknown.has(cellKey(o.fr, o.dp)));
+  const resolvedKeys = new Set(resolved.map((o) => cellKey(o.fr, o.dp)));
+  const impacts = (r, skip) => {
     const map = new Map(after.dps.map((d) => [d.id, []]));
-    for (const o of r.offDiagonal) map.get(o.dp).push(o.fr);
+    for (const o of r.offDiagonal) if (!skip.has(cellKey(o.fr, o.dp))) map.get(o.dp).push(o.fr);
     return map;
   };
-  const ib = impacts(a);
-  const ia = impacts(b);
+  const ib = impacts(a, new Set());
+  const ia = impacts(b, resolvedKeys);
+  const ir = new Map(after.dps.map((d) => [d.id, resolved.filter((o) => o.dp === d.id).map((o) => o.fr).sort()]));
   const sa = summary(a);
   const sb = summary(b);
   return {
@@ -636,12 +643,14 @@ export function compare(before, after, opts = {}) {
       }),
     ),
     undeterminedDelta: ['offDiagonalX', 'cycleGroups', 'unexplainedX'].filter((f) => sa[f] === null || sb[f] === null),
-    addedOffDiagonal: [...oa].filter((x) => !ob.has(x)).sort(),
+    addedOffDiagonal: [...oa].filter((x) => !ob.has(x) && !resolvedKeys.has(x)).sort(),
     removedOffDiagonal: [...ob].filter((x) => !oa.has(x)).sort(),
+    resolvedUnknownToX: [...resolvedKeys].sort(),
     impactChanges: sortBy(after.dps, (d) => d.id)
-      .map((d) => ({ dp: d.id, before: [...ib.get(d.id)].sort(), after: [...ia.get(d.id)].sort() }))
-      .filter((c) => canon(c.before) !== canon(c.after)),
-    cycles: { before: a.cycles ?? [], after: b.cycles ?? [] },
+      .map((d) => ({ dp: d.id, before: [...ib.get(d.id)].sort(), after: [...ia.get(d.id)].sort(), resolvedFromUnknown: ir.get(d.id) }))
+      .filter((c) => canon(c.before) !== canon(c.after) || c.resolvedFromUnknown.length),
+    // cyclesは?を0とした側の成分。cyclesDeterminedがfalseの側は?の値で変わりうる。
+    cycles: { before: a.cycles ?? [], after: b.cycles ?? [], cyclesDetermined: { before: sa.cycleGroups !== null, after: sb.cycleGroups !== null } },
     note: SCOPE_NOTE,
   };
 }

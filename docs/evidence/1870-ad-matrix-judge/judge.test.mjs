@@ -330,7 +330,9 @@ test('前後比較：意味・粒度・範囲がそろうときだけ比べ、�
   assert.deepEqual(r.structure, { before: 'coupled', after: 'decoupled' });
   assert.deepEqual(r.removedOffDiagonal, ['FR1/DP2']);
   assert.deepEqual(r.delta, { offDiagonalX: -1, cycleGroups: -1, unknowns: 0, unexplainedX: -1 });
-  assert.deepEqual(r.impactChanges, [{ dp: 'DP2', before: ['FR1'], after: [] }]);
+  assert.deepEqual(r.impactChanges, [{ dp: 'DP2', before: ['FR1'], after: [], resolvedFromUnknown: [] }]);
+  assert.deepEqual(r.resolvedUnknownToX, []);
+  assert.deepEqual(r.cycles.cyclesDetermined, { before: true, after: true });
   // Xを?にして循環を消す
   const hidden = model(['X?0', 'XX0', '00X']);
   assert.equal(compare(before, hidden).structure, 'incomparable');
@@ -414,6 +416,22 @@ test('前後比較：?で変わりうる数（循環・非対角のX・未説明
   assert.equal(q.delta.offDiagonalX, null);
   assert.deepEqual(q.deltaBounds.offDiagonalX, [-2, 0], '前後の?を独立に扱い、範囲だけ出す');
   assert.deepEqual(q.deltaBounds.cycleGroups, [-1, -1]);
+  assert.deepEqual(r.cycles.cyclesDetermined, { before: false, after: false }, 'cyclesにも確定かどうかを添える');
+  assert.deepEqual(q.cycles.cyclesDetermined, { before: true, after: true });
+  // レビュー5回目の反例：?→Xを確定した「増えた非対角」「影響先の変化」として出さない
+  const ub = model(['X00', 'XX0', '?0X']);
+  const ua = model(['X00', 'XX0', 'X0X']);
+  const u = compare(ub, ua);
+  assert.equal(u.comparable, true);
+  assert.deepEqual(u.deltaBounds.offDiagonalX, [0, 1]);
+  assert.deepEqual(u.addedOffDiagonal, [], '変更前の値が分からないセルを増えたと出さない');
+  assert.deepEqual(u.resolvedUnknownToX, ['FR3/DP1']);
+  assert.deepEqual(u.impactChanges, [{ dp: 'DP1', before: ['FR2'], after: ['FR2'], resolvedFromUnknown: ['FR3'] }]);
+  // 確定したXの増加は従来どおりaddedOffDiagonalに出す
+  const g = compare(model(['X00', 'XX0', '00X']), model(['X00', 'XX0', 'X0X']));
+  assert.deepEqual(g.addedOffDiagonal, ['FR3/DP1']);
+  assert.deepEqual(g.resolvedUnknownToX, []);
+  assert.deepEqual(g.impactChanges, [{ dp: 'DP1', before: ['FR2'], after: ['FR2', 'FR3'], resolvedFromUnknown: [] }]);
   // ?がなければ従来どおりすべて確定
   const full = compare(model(['XX0', 'XX0', '00X']), model(['X00', 'XX0', '00X']));
   assert.deepEqual(full.undeterminedDelta, []);
