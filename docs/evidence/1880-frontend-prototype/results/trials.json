@@ -1,0 +1,304 @@
+{
+ "schema": "asc-1880-trials/v1",
+ "trials": [
+  {
+   "case": "form",
+   "condition": "A",
+   "rep": 1,
+   "model": "sonnet",
+   "initModel": "claude-sonnet-5-5",
+   "ascCommit": "80fdd67a00781349e16e8f36381489eb79f44aac",
+   "exit": 0,
+   "resultSubtype": "success",
+   "isError": false,
+   "costUsd": 0.3512378,
+   "wallMs": 119628,
+   "durationMs": 116681,
+   "numTurns": 32,
+   "inputTokens": 16,
+   "outputTokens": 17596,
+   "cacheReadTokens": 188698,
+   "cacheCreationTokens": 39094,
+   "modelUsage": {
+    "claude-sonnet-5-5": {
+     "inputTokens": 16,
+     "outputTokens": 17596,
+     "cacheReadInputTokens": 188698,
+     "cacheCreationInputTokens": 39094,
+     "webSearchRequests": 0,
+     "costUSD": 0.3512378,
+     "contextWindow": 1000000,
+     "maxOutputTokens": 128000,
+     "thinkingTokens": 4698,
+     "cacheCreationEphemeral5mInputTokens": 0,
+     "cacheCreationEphemeral1hInputTokens": 39094,
+     "canonicalModel": "claude-sonnet-5-5",
+     "provider": "firstParty",
+     "costBasis": "list"
+    }
+   },
+   "toolCounts": {
+    "Skill": 1,
+    "Glob": 1,
+    "Read": 14,
+    "Write": 8,
+    "Edit": 6
+   },
+   "skillCalls": [
+    "project-foundation"
+   ],
+   "permissionDenials": 0,
+   "initTools": [
+    "Edit",
+    "Glob",
+    "Grep",
+    "Read",
+    "Skill",
+    "Write"
+   ],
+   "initSkillsCount": 36,
+   "initPlugins": [
+    {
+     "name": "cc-plugin-agents-md",
+     "path": "builtin",
+     "source": "cc-plugin-agents-md@builtin"
+    },
+    {
+     "name": "cc-plugin-telemetry",
+     "path": "builtin",
+     "source": "cc-plugin-telemetry@builtin"
+    },
+    {
+     "name": "cc-plugin-privacy",
+     "path": "builtin",
+     "source": "cc-plugin-privacy@builtin"
+    },
+    {
+     "name": "cc-plugin-plugin-authoring",
+     "path": "builtin",
+     "source": "cc-plugin-plugin-authoring@builtin"
+    },
+    {
+     "name": "cc-plugin-easel",
+     "path": "builtin",
+     "source": "cc-plugin-easel@builtin"
+    }
+   ],
+   "initMcp": [],
+   "changedFiles": [
+    "src/app/globals.css",
+    "src/app/layout.tsx",
+    "src/app/page.module.css",
+    "src/app/page.tsx",
+    "src/backend/contact/submit.ts",
+    "src/frontend/contact/ContactForm.module.css",
+    "src/frontend/contact/ContactForm.tsx",
+    "src/frontend/design/tokens/tokens.css",
+    "src/shared/contact/validation.ts"
+   ],
+   "streamSha256": "be0ece3da89b920aaf177711a17cebd614c601133b0311aa6d8b38e8e466b364",
+   "metaSha256": "c948a9083788c6806d770e95d3bef366368b74ad0b2ccf1524569a262b413216"
+  },
+  {
+   "case": "form",
+   "condition": "B",
+   "rep": 1,
+   "model": "sonnet",
+   "initModel": "claude-sonnet-5-5",
+   "ascCommit": "80fdd67a00781349e16e8f36381489eb79f44aac",
+   "exit": 0,
+   "resultSubtype": "success",
+   "isError": false,
+   "costUsd": 0.532304,
+   "wallMs": 197923,
+   "durationMs": 194279,
+   "numTurns": 32,
+   "inputTokens": 14,
+   "outputTokens": 27963,
+   "cacheReadTokens": 199380,
+   "cacheCreationTokens": 58177,
+   "modelUsage": {
+    "claude-sonnet-5-5": {
+     "inputTokens": 14,
+     "outputTokens": 27963,
+     "cacheReadInputTokens": 199380,
+     "cacheCreationInputTokens": 58177,
+     "webSearchRequests": 0,
+     "costUSD": 0.532304,
+     "contextWindow": 1000000,
+     "maxOutputTokens": 128000,
+     "thinkingTokens": 14972,
+     "cacheCreationEphemeral5mInputTokens": 0,
+     "cacheCreationEphemeral1hInputTokens": 58177,
+     "canonicalModel": "claude-sonnet-5-5",
+     "provider": "firstParty",
+     "costBasis": "list"
+    }
+   },
+   "toolCounts": {
+    "Skill": 1,
+    "Glob": 1,
+    "Read": 12,
+    "Write": 15,
+    "Edit": 1
+   },
+   "skillCalls": [
+    "asc"
+   ],
+   "permissionDenials": 0,
+   "initTools": [
+    "Edit",
+    "Glob",
+    "Grep",
+    "Read",
+    "Skill",
+    "Write"
+   ],
+   "initSkillsCount": 36,
+   "initPlugins": [
+    {
+     "name": "cc-plugin-agents-md",
+     "path": "builtin",
+     "source": "cc-plugin-agents-md@builtin"
+    },
+    {
+     "name": "cc-plugin-telemetry",
+     "path": "builtin",
+     "source": "cc-plugin-telemetry@builtin"
+    },
+    {
+     "name": "cc-plugin-privacy",
+     "path": "builtin",
+     "source": "cc-plugin-privacy@builtin"
+    },
+    {
+     "name": "cc-plugin-plugin-authoring",
+     "path": "builtin",
+     "source": "cc-plugin-plugin-authoring@builtin"
+    },
+    {
+     "name": "cc-plugin-easel",
+     "path": "builtin",
+     "source": "cc-plugin-easel@builtin"
+    }
+   ],
+   "initMcp": [],
+   "changedFiles": [
+    "src/app/layout.tsx",
+    "src/app/page.module.scss",
+    "src/app/page.tsx",
+    "src/frontend/design/styles/_field.scss",
+    "src/frontend/features/contact/ContactForm.module.scss",
+    "src/frontend/features/contact/ContactForm.tsx",
+    "src/frontend/features/contact/actions.ts",
+    "src/frontend/features/contact/validate.ts",
+    "src/frontend/ui/Button/Button.module.scss",
+    "src/frontend/ui/Button/Button.tsx",
+    "src/frontend/ui/Checkbox/Checkbox.module.scss",
+    "src/frontend/ui/Checkbox/Checkbox.tsx",
+    "src/frontend/ui/Select/Select.module.scss",
+    "src/frontend/ui/Select/Select.tsx",
+    "src/frontend/ui/TextField/TextField.module.scss",
+    "src/frontend/ui/TextField/TextField.tsx"
+   ],
+   "streamSha256": "4fe79ab5a6998f019c13c6b66b829f8e1a8b3ec78566eddb5c38c3c9e0d352ea",
+   "metaSha256": "c94ec52b4d0a298baf750409458d8013e77247c177b593bafd60a6294282aa77"
+  },
+  {
+   "case": "form",
+   "condition": "C",
+   "rep": 1,
+   "model": "sonnet",
+   "initModel": "claude-sonnet-5-5",
+   "ascCommit": "080d8dbd5b817a5ebb86215b8fd1aaffd3828fac",
+   "exit": 0,
+   "resultSubtype": "success",
+   "isError": false,
+   "costUsd": 0.36736989999999997,
+   "wallMs": 150043,
+   "durationMs": 146887,
+   "numTurns": 25,
+   "inputTokens": 16,
+   "outputTokens": 19960,
+   "cacheReadTokens": 184179,
+   "cacheCreationTokens": 37330,
+   "modelUsage": {
+    "claude-sonnet-5-5": {
+     "inputTokens": 16,
+     "outputTokens": 19960,
+     "cacheReadInputTokens": 184179,
+     "cacheCreationInputTokens": 37330,
+     "webSearchRequests": 0,
+     "costUSD": 0.36736989999999997,
+     "contextWindow": 1000000,
+     "maxOutputTokens": 128000,
+     "thinkingTokens": 7811,
+     "cacheCreationEphemeral5mInputTokens": 0,
+     "cacheCreationEphemeral1hInputTokens": 37330,
+     "canonicalModel": "claude-sonnet-5-5",
+     "provider": "firstParty",
+     "costBasis": "list"
+    }
+   },
+   "toolCounts": {
+    "Glob": 1,
+    "Read": 11,
+    "Write": 9,
+    "Edit": 3
+   },
+   "skillCalls": [],
+   "permissionDenials": 0,
+   "initTools": [
+    "Edit",
+    "Glob",
+    "Grep",
+    "Read",
+    "Skill",
+    "Write"
+   ],
+   "initSkillsCount": 19,
+   "initPlugins": [
+    {
+     "name": "cc-plugin-agents-md",
+     "path": "builtin",
+     "source": "cc-plugin-agents-md@builtin"
+    },
+    {
+     "name": "cc-plugin-telemetry",
+     "path": "builtin",
+     "source": "cc-plugin-telemetry@builtin"
+    },
+    {
+     "name": "cc-plugin-privacy",
+     "path": "builtin",
+     "source": "cc-plugin-privacy@builtin"
+    },
+    {
+     "name": "cc-plugin-plugin-authoring",
+     "path": "builtin",
+     "source": "cc-plugin-plugin-authoring@builtin"
+    },
+    {
+     "name": "cc-plugin-easel",
+     "path": "builtin",
+     "source": "cc-plugin-easel@builtin"
+    }
+   ],
+   "initMcp": [],
+   "changedFiles": [
+    "src/app/actions.ts",
+    "src/app/layout.tsx",
+    "src/app/page.tsx",
+    "src/components/contact-form.tsx",
+    "src/components/ui/button.tsx",
+    "src/components/ui/checkbox.tsx",
+    "src/components/ui/input.tsx",
+    "src/components/ui/label.tsx",
+    "src/components/ui/native-select.tsx",
+    "src/lib/contact.ts"
+   ],
+   "streamSha256": "beb4b07a20e2a44bd5973a6deedf1bcbfd5d5bb7fed15806ec7844377d602b57",
+   "metaSha256": "69fa65c449c3dddb9dd494c1215461fc2d5c79c9f576c2b382ee4a49b439df64"
+  }
+ ]
+}

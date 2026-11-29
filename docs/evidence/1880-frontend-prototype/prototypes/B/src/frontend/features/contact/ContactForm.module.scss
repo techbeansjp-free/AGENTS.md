@@ -1,0 +1,17 @@
+@use "../../design/generated/tokens" as t;
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: t.token("sys.space.lg");
+}
+.summary:not(:empty) {
+  padding: t.token("sys.space.md");
+  border: 1px solid t.token("sys.color.danger");
+  border-radius: t.token("sys.radius.card");
+  color: t.token("sys.color.danger");
+}
+.status:not(:empty) {
+  color: t.token("sys.color.success");
+  font-weight: t.token("sys.font.weight.bold");
+}

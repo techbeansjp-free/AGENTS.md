@@ -1,0 +1,73 @@
+// 生成物。手で編集しない。node tools/gen-tokens.mjs で作る（正本：src/frontend/design/tokens/）
+@use "sass:map";
+@use "sass:string";
+
+$tokens: (
+  "sys.color.bg": "--sys-color-bg",
+  "sys.color.surface": "--sys-color-surface",
+  "sys.color.text": "--sys-color-text",
+  "sys.color.text-muted": "--sys-color-text-muted",
+  "sys.color.border": "--sys-color-border",
+  "sys.color.primary": "--sys-color-primary",
+  "sys.color.on-primary": "--sys-color-on-primary",
+  "sys.color.danger": "--sys-color-danger",
+  "sys.color.success": "--sys-color-success",
+  "sys.color.focus-ring": "--sys-color-focus-ring",
+  "sys.font.family.body": "--sys-font-family-body",
+  "sys.font.size.sm": "--sys-font-size-sm",
+  "sys.font.size.md": "--sys-font-size-md",
+  "sys.font.size.lg": "--sys-font-size-lg",
+  "sys.font.size.xl": "--sys-font-size-xl",
+  "sys.font.weight.regular": "--sys-font-weight-regular",
+  "sys.font.weight.bold": "--sys-font-weight-bold",
+  "sys.font.line-height.body": "--sys-font-line-height-body",
+  "sys.font.line-height.heading": "--sys-font-line-height-heading",
+  "sys.radius.control": "--sys-radius-control",
+  "sys.radius.card": "--sys-radius-card",
+  "sys.focus-ring.width": "--sys-focus-ring-width",
+  "sys.focus-ring.offset": "--sys-focus-ring-offset",
+  "comp.control.border-color": "--comp-control-border-color",
+  "comp.control.radius": "--comp-control-radius",
+  "sys.space.xs": "--sys-space-xs",
+  "sys.space.sm": "--sys-space-sm",
+  "sys.space.md": "--sys-space-md",
+  "sys.space.lg": "--sys-space-lg",
+  "sys.space.xl": "--sys-space-xl",
+  "sys.space.2xl": "--sys-space-2xl",
+  "sys.size.control-min-height": "--sys-size-control-min-height",
+  "sys.size.content-narrow": "--sys-size-content-narrow",
+  "sys.breakpoint.md": "--sys-breakpoint-md",
+  "sys.breakpoint.lg": "--sys-breakpoint-lg",
+  "sys.layer.base": "--sys-layer-base",
+  "sys.layer.popover": "--sys-layer-popover",
+  "sys.layer.modal": "--sys-layer-modal",
+  "comp.control.min-height": "--comp-control-min-height",
+  "sys.motion.duration.short": "--sys-motion-duration-short",
+  "sys.motion.duration.medium": "--sys-motion-duration-medium",
+  "sys.motion.easing.standard": "--sys-motion-easing-standard",
+  "sys.motion.transition.state": "--sys-motion-transition-state",
+);
+
+$breakpoints: (
+  "md": 48rem,
+  "lg": 80rem,
+);
+
+@function token($name) {
+  @if string.index($name, "ref.") == 1 {
+    @error "部品からref.を参照しない: #{$name}";
+  }
+  @if not map.has-key($tokens, $name) {
+    @error "未定義のToken: #{$name}";
+  }
+  @return var(#{map.get($tokens, $name)});
+}
+
+@mixin bp($name) {
+  @if not map.has-key($breakpoints, $name) {
+    @error "未定義のbreakpoint: #{$name}";
+  }
+  @media (min-width: map.get($breakpoints, $name)) {
+    @content;
+  }
+}

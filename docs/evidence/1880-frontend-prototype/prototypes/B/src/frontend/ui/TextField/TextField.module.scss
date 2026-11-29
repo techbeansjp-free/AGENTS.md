@@ -1,0 +1,28 @@
+@use "../../design/generated/tokens" as t;
+@use "../../design/styles/field" as f;
+
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: t.token("sys.space.xs");
+}
+.label {
+  @include f.label;
+}
+.required {
+  color: t.token("sys.color.text-muted");
+  font-weight: t.token("sys.font.weight.regular");
+}
+.input {
+  @include f.control;
+  &[data-focus-visible] {
+    @include f.focus-ring;
+  }
+}
+.description {
+  color: t.token("sys.color.text-muted");
+  font-size: t.token("sys.font.size.sm");
+}
+.error {
+  @include f.error-text;
+}

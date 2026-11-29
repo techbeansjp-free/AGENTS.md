@@ -1,0 +1,15 @@
+{
+  "sys": {
+    "motion": {
+      "duration": {
+        "$type": "duration",
+        "short": {
+          "$value": "{ref.duration.0}"
+        },
+        "medium": {
+          "$value": "{ref.duration.0}"
+        }
+      }
+    }
+  }
+}
