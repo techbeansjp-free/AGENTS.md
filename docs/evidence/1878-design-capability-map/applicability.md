@@ -41,7 +41,7 @@
 
 ## 通常画面以外の状態
 
-loading・empty・error・権限不足・disabled・長文・多言語・拡大・狭幅は、状態の確認の正本である`user-journey-acceptance`（実操作）と`contracts-and-ui.md`40行（長文/overflow/responsive）で扱う。デザインの側では、状態ごとの表示を作成時に決め、判断の記録に残すことだけを加える。新しい検査を足さない。
+既存の正本：loading・empty・validation・denied・通信失敗・回復は`user-journey-acceptance`（実操作）、長文/overflow/responsiveは`contracts-and-ui.md`40行、localeは`foundation-decisions.md`43行。disabled・多言語（翻訳後の長さ）・拡大（200%等）は、既存の記述が無い（未確認）。デザインの側では、これらの状態の表示を作成時に決めて判断の記録に残すことだけを加え、新しい検査を足さない。disabled・多言語・拡大の扱いは、作成の工程（#1867の候補）が採用された場合にそのreferenceへ入れる候補とする（[plan.md](plan.md)のN4）。
 
 ## 適用基準の切り分け
 

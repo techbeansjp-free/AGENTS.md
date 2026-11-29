@@ -6,7 +6,7 @@ Issue：[#1878](https://github.com/techbeansjp-free/AGENTS.md/issues/1878)。モ
 
 ## 結論
 
-- **ASCに「デザインが全般に弱い」根拠は無く、不足の根拠があるのは一部である。** 現行は、アクセシビリティの下限・既存デザインシステムの再利用・UIなしの作業での誤発火なしを、#1804で満たした。不足の根拠があるのはArt Direction（題材によらない同じ型への収束、#1804 ui02）とResponsive（狭幅の初期表示の欠け、#1815で2/18）である。Typography（日本語組版）・Graphic（素材の権利）・Brand等は未確認。
+- **ASCに「デザインが全般に弱い」根拠は無く、不足の根拠があるのはArt Directionだけである**（題材によらない同じ型への収束、#1804 ui02）。一方で、ASCが効いて品質が上がったと示せた領域も無い。#1804の成果物はアクセシビリティの下限・既存デザインシステムの再利用を満たしたが、ASCの本文が読まれていない条件の結果で、モデルの能力である。Responsive（#1815で初期表示の欠けが段階により0〜5幅/36幅）・Typography（日本語組版）・Graphic（素材の権利）・Brand等は未確認。
 - **能力が成果物に効くには、存在・登録・読込み・手順の適用・品質を別々に満たす必要がある。** これまでの外部Skillの取込み（#1804・#1807・#1815）は、読まれない、手順が動かない、読まれても差が出ない、のどれかで止まった。知識の量を増やすことを目的にしない。
 - **構成は、#1867の`design-creation`が採用された場合に、それを唯一の入口として領域別referenceを足す案（案C）を推奨する。** 不採用なら現行維持（案A）。領域ごとのSkillの新設（案D）は採らない。共通の規則（アクセシビリティ・token・実操作・評価）は既存の正本を参照し、複製しない。
 - **新規の作業は、費用0で不足の有無を決めるN1（既存36画面での日本語組版の測定）から始める。** その後は#1867・#1874の結果を待ち、N2（素材と権利の規則）、必要ならN4（領域別reference）・N3（Art Directionの収束、有料）とする。各候補はownerの承認で別Issueにする。
@@ -18,7 +18,7 @@ Issue：[#1878](https://github.com/techbeansjp-free/AGENTS.md/issues/1878)。モ
 | --- | --- |
 | main | `853aa8ea3e7b45f44e555df830e5fb64c419f1bf`（release tag v0.5.139と同じcommit） |
 | Host | Claude Code 2.1.323（この作業の実行環境。評価の実行ではない） |
-| 配布構造 | `skills/`に17 Skill（`skills/README.md`の選び方の表）。デザイン作成のSkillは配布されていない。候補は#1867のbranch `feature/1867-design-persona` `4b0f50e6`の`docs/evidence/1867-design-persona/candidate/design-creation/`（読取りだけ） |
+| 配布構造 | `skills/`に17 Skill（`skills/README.md`の選び方の表は16行で、`tracker-issue-writing`は表の後の段落で案内）。デザイン作成のSkillは配布されていない。候補は#1867のbranch `feature/1867-design-persona` `4b0f50e6`の`docs/evidence/1867-design-persona/candidate/design-creation/`（読取りだけ） |
 | 読んだ評価記録 | `docs/evidence/`の1804・1807・1814・1815・1835・1852・1671・engineering-judgment、`shared-harness` |
 | 読んだIssue | #1804・#1807・#1814・#1815・#1835・#1852（closed）、#1867・#1874・#1876・#1880（open）、本文とownerの決定のコメント |
 
