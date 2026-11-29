@@ -1,0 +1,2 @@
+.reveal-on .feature, .reveal-on .contact { opacity: 0; transform: translateY(24px); transition: opacity 500ms cubic-bezier(0, 0, 0, 1), transform 500ms cubic-bezier(0, 0, 0, 1); }
+.reveal-on .is-visible { opacity: 1; transform: none; }

@@ -1,0 +1,2 @@
+:root { --phone-fade: 200ms; }
+#phone { transition: border-color var(--phone-fade); }

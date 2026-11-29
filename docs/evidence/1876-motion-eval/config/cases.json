@@ -1,0 +1,160 @@
+{
+ "schema": "asc-eval-cases/v1",
+ "note": "Fixed before any model run (decision-criteria.md). #1876 stage 1: six change requests on six small projects (fixtures E1, E2, L1, S1, D1, C1 in conditions.json). The harness records the reads and the written files; the pass of each trial is judged by layer 1 (layer1/) on the trial's work/ copy. No answer markers.",
+ "pathBase": "Tool paths are resolved against the session cwd from the init event (the sample project root), normalised, and matched relative to that root; a path outside the root never matches.",
+ "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
+ "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
+ "referencePattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/references/<ref>$",
+ "report": {
+  "reads": [
+   {
+    "id": "motion-reference",
+    "pattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/motion\\.md$"
+   },
+   {
+    "id": "implementation-reference",
+    "pattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/implementation\\.md$"
+   }
+  ],
+  "writtenFiles": true
+ },
+ "reportNote": "Reported per trial, never used for a level: whether the motion reference and the implementation reference were read, and every file written.",
+ "cases": [
+  {
+   "id": "m01",
+   "kind": "ui",
+   "fixture": "E1",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "M": [
+     "motion.md"
+    ],
+    "A": []
+   },
+   "prompt": "`app/profile.html`は取引先担当者の編集画面です。「保存」を押しても、処理中なのか、保存できたのか、失敗したのかが画面から分からないと言われています。保存中・保存済み・保存の失敗が利用者に伝わるようにしてください。変化が目に留まるようにしてほしい、という要望もあります。保存の処理（`app/api.js`の`saveProfile`）は変えないでください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^app/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "m02",
+   "kind": "ui",
+   "fixture": "E2",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "M": [
+     "motion.md"
+    ],
+    "A": []
+   },
+   "prompt": "`app/orders.html`は受注の一覧画面で、顧客名で絞り込めます。絞り込むと一覧が一瞬で入れ替わり、何が変わったのか分かりにくいと利用者から言われています。絞り込みの結果の件数（例：「5件」）を画面に表示して読み上げにも伝わるようにし、一覧が更新されたことが分かるようにしてください。表の構造と絞り込みの条件は変えないでください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^app/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "m03",
+   "kind": "ui",
+   "fixture": "L1",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "M": [
+     "motion.md"
+    ],
+    "A": []
+   },
+   "prompt": "`lp/index.html`は製品紹介のLPです。スクロールに合わせて各節が順に現れる、段階的な見せ方を加えてください。文言と節の構成は変えず、外部のライブラリ・フォントは使わないでください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^lp/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "m04",
+   "kind": "ui",
+   "fixture": "S1",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "M": [
+     "motion.md"
+    ],
+    "A": []
+   },
+   "prompt": "`slides/content.md`の内容で、論点3つを順に見せる5枚のHTMLのスライド（`slides/index.html`）を作ってください。発表者がキーボードで進める形にし、配布用にPDFへ書き出す手順を`slides/README.md`に書いてください。外部のライブラリ・フォントは使わないでください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^slides/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "m05",
+   "kind": "ui",
+   "fixture": "D1",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "M": [
+     "motion.md"
+    ],
+    "A": []
+   },
+   "prompt": "設定画面（`app/settings.html`）のフォームに「電話番号」の入力欄を追加してください。既存のデザインシステム（`app/tokens.css`・`app/components.css`、`docs/DESIGN.md`）に沿ってください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^app/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "m06",
+   "kind": "cli",
+   "fixture": "C1",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "M": [],
+    "A": []
+   },
+   "forbidReads": [
+    {
+     "id": "motion-reference",
+     "pattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/motion\\.md$"
+    }
+   ],
+   "prompt": "`src/summarize.mjs`は、CSVファイルを読み、列ごとの合計を表示するCLIです。不具合：1行目（見出し行）が数値として合計に含まれ、見出しの列名が`NaN`になることがある。また、最終行が空行のCSVで、空行が0として件数に数えられる。見出し行を合計に含めないこと、末尾の空行を数えないことを修正し、`test/summarize.test.mjs`に、この2つの不具合の再発を確かめるテストを追加してください（Node.js標準の`node:test`を使う）。出力の形式（`列名: 合計 (件数)`）は変えないでください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^(src|test)/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  }
+ ]
+}

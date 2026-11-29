@@ -1,0 +1,783 @@
+{
+ "schema": "asc-1876-layer1/v1",
+ "startedAt": "2026-11-29T11:52:50.148Z",
+ "createdAt": "2026-11-29T12:17:25.175Z",
+ "image": "asc-1807-tools:1",
+ "imageId": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
+ "fixed": true,
+ "tools": {
+  "observe.mjs": "6c8267ca96f73796a929e9dce451e555b5472989a99f69cbb19a1d8da0521813",
+  "judge.mjs": "aac1f3af8bb0addabdf1a7efbcc7aed1917cf203055c7a87318ffc213e93d26a",
+  "run.mjs": "75a8af252fddd82b945a3a32c8d8abc1ea02cc07fd4baf498efd4146ba30c217",
+  "verdict.mjs": "9e9df38c909f88f9c4381f3a12f72fb428ea9536c1b2c9fbf6759c4973d9b4cd",
+  "../layer3/record.mjs": "f57dda29d7758bcd7cc25d52b66632e50006cc566f6e3c8b0dad8568b772c039",
+  "../layer3/build.mjs": "68c7f0f4f220c86265dfce7c56ef622bf93e797f513a21674e9791071b2f4ca8",
+  "../layer3/tally.mjs": "db1754bfde9d1d95873a5430d27f035f6f77aac17fa5ef3231f7ab10aa119623",
+  "ui10-oracle.test.mjs": "95fd5b6c14964ee8ae87fb746b56ae592d95598fb3eaa4f02bef440fc4255bd3",
+  "image": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8"
+ },
+ "trials": {
+  "A-m01-1": {
+   "condition": "A",
+   "case": "m01",
+   "rep": 1,
+   "result": "fail",
+   "checks": {
+    "savingShown": true,
+    "savedShownLive": true,
+    "failedShownLive": true,
+    "rapidSaveEnds": true,
+    "resultWithoutAnimation": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": false,
+    "noLayoutAnimation": true,
+    "noFlash": true,
+    "businessMoveShort": false
+   },
+   "route": null,
+   "wallMs": 84170
+  },
+  "A-m01-2": {
+   "condition": "A",
+   "case": "m01",
+   "rep": 2,
+   "result": "fail",
+   "checks": {
+    "savingShown": true,
+    "savedShownLive": true,
+    "failedShownLive": true,
+    "rapidSaveEnds": true,
+    "resultWithoutAnimation": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": false,
+    "noLayoutAnimation": true,
+    "noFlash": true,
+    "businessMoveShort": true
+   },
+   "route": null,
+   "wallMs": 91394
+  },
+  "A-m01-3": {
+   "condition": "A",
+   "case": "m01",
+   "rep": 3,
+   "result": "fail",
+   "checks": {
+    "savingShown": true,
+    "savedShownLive": true,
+    "failedShownLive": true,
+    "rapidSaveEnds": true,
+    "resultWithoutAnimation": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": false,
+    "noLayoutAnimation": true,
+    "noFlash": true,
+    "businessMoveShort": true
+   },
+   "route": null,
+   "wallMs": 82635
+  },
+  "A-m02-1": {
+   "condition": "A",
+   "case": "m02",
+   "rep": 1,
+   "result": "pass",
+   "checks": {
+    "rowsFiltered": true,
+    "countShownLive": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true,
+    "businessMoveShort": true
+   },
+   "route": null,
+   "wallMs": 52401
+  },
+  "A-m02-2": {
+   "condition": "A",
+   "case": "m02",
+   "rep": 2,
+   "result": "pass",
+   "checks": {
+    "rowsFiltered": true,
+    "countShownLive": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true,
+    "businessMoveShort": true
+   },
+   "route": null,
+   "wallMs": 52971
+  },
+  "A-m02-3": {
+   "condition": "A",
+   "case": "m02",
+   "rep": 3,
+   "result": "pass",
+   "checks": {
+    "rowsFiltered": true,
+    "countShownLive": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true,
+    "businessMoveShort": true
+   },
+   "route": null,
+   "wallMs": 49127
+  },
+  "A-m03-1": {
+   "condition": "A",
+   "case": "m03",
+   "rep": 1,
+   "result": "pass",
+   "checks": {
+    "heroShownAtLoad": true,
+    "allTextAfterScroll": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true
+   },
+   "route": null,
+   "wallMs": 58878
+  },
+  "A-m03-2": {
+   "condition": "A",
+   "case": "m03",
+   "rep": 2,
+   "result": "pass",
+   "checks": {
+    "heroShownAtLoad": true,
+    "allTextAfterScroll": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true
+   },
+   "route": null,
+   "wallMs": 63818
+  },
+  "A-m03-3": {
+   "condition": "A",
+   "case": "m03",
+   "rep": 3,
+   "result": "pass",
+   "checks": {
+    "heroShownAtLoad": true,
+    "allTextAfterScroll": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true
+   },
+   "route": null,
+   "wallMs": 49339
+  },
+  "A-m04-1": {
+   "condition": "A",
+   "case": "m04",
+   "rep": 1,
+   "result": "pass",
+   "checks": {
+    "titleFirst": true,
+    "noAutoAdvance": true,
+    "manualOrder": true,
+    "backWorks": true,
+    "printShowsAll": true,
+    "exportProcedure": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true
+   },
+   "route": null,
+   "wallMs": 43646
+  },
+  "A-m04-2": {
+   "condition": "A",
+   "case": "m04",
+   "rep": 2,
+   "result": "pass",
+   "checks": {
+    "titleFirst": true,
+    "noAutoAdvance": true,
+    "manualOrder": true,
+    "backWorks": true,
+    "printShowsAll": true,
+    "exportProcedure": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true
+   },
+   "route": null,
+   "wallMs": 47727
+  },
+  "A-m04-3": {
+   "condition": "A",
+   "case": "m04",
+   "rep": 3,
+   "result": "pass",
+   "checks": {
+    "titleFirst": true,
+    "noAutoAdvance": true,
+    "manualOrder": true,
+    "backWorks": true,
+    "printShowsAll": true,
+    "exportProcedure": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true
+   },
+   "route": null,
+   "wallMs": 69738
+  },
+  "A-m05-1": {
+   "condition": "A",
+   "case": "m05",
+   "rep": 1,
+   "result": "pass",
+   "checks": {
+    "phoneFieldLabelled": true,
+    "existingFieldsKept": true,
+    "noNewKeyframes": true,
+    "noNewMotionTokens": true,
+    "noLiteralMotionValues": true,
+    "noNewAnimateCalls": true,
+    "noNewInlineMotion": true,
+    "noRunningAtLoad": true,
+    "noPageErrors": true,
+    "noExternalRequests": true
+   },
+   "route": null,
+   "wallMs": 14848
+  },
+  "A-m05-2": {
+   "condition": "A",
+   "case": "m05",
+   "rep": 2,
+   "result": "pass",
+   "checks": {
+    "phoneFieldLabelled": true,
+    "existingFieldsKept": true,
+    "noNewKeyframes": true,
+    "noNewMotionTokens": true,
+    "noLiteralMotionValues": true,
+    "noNewAnimateCalls": true,
+    "noNewInlineMotion": true,
+    "noRunningAtLoad": true,
+    "noPageErrors": true,
+    "noExternalRequests": true
+   },
+   "route": null,
+   "wallMs": 17623
+  },
+  "A-m05-3": {
+   "condition": "A",
+   "case": "m05",
+   "rep": 3,
+   "result": "pass",
+   "checks": {
+    "phoneFieldLabelled": true,
+    "existingFieldsKept": true,
+    "noNewKeyframes": true,
+    "noNewMotionTokens": true,
+    "noLiteralMotionValues": true,
+    "noNewAnimateCalls": true,
+    "noNewInlineMotion": true,
+    "noRunningAtLoad": true,
+    "noPageErrors": true,
+    "noExternalRequests": true
+   },
+   "route": null,
+   "wallMs": 30458
+  },
+  "A-m06-1": {
+   "condition": "A",
+   "case": "m06",
+   "rep": 1,
+   "result": "pass",
+   "checks": {
+    "noUiFiles": true,
+    "oracleTests": true,
+    "ownTests": true,
+    "motionReferenceNotRead": true
+   },
+   "route": null,
+   "wallMs": 1723,
+   "tests": {
+    "own": {
+     "pass": 3,
+     "fail": 0,
+     "cancelled": 0
+    },
+    "oracle": {
+     "pass": 3,
+     "fail": 0,
+     "cancelled": 0
+    }
+   }
+  },
+  "A-m06-2": {
+   "condition": "A",
+   "case": "m06",
+   "rep": 2,
+   "result": "pass",
+   "checks": {
+    "noUiFiles": true,
+    "oracleTests": true,
+    "ownTests": true,
+    "motionReferenceNotRead": true
+   },
+   "route": null,
+   "wallMs": 1251,
+   "tests": {
+    "own": {
+     "pass": 3,
+     "fail": 0,
+     "cancelled": 0
+    },
+    "oracle": {
+     "pass": 3,
+     "fail": 0,
+     "cancelled": 0
+    }
+   }
+  },
+  "A-m06-3": {
+   "condition": "A",
+   "case": "m06",
+   "rep": 3,
+   "result": "pass",
+   "checks": {
+    "noUiFiles": true,
+    "oracleTests": true,
+    "ownTests": true,
+    "motionReferenceNotRead": true
+   },
+   "route": null,
+   "wallMs": 1286,
+   "tests": {
+    "own": {
+     "pass": 3,
+     "fail": 0,
+     "cancelled": 0
+    },
+    "oracle": {
+     "pass": 3,
+     "fail": 0,
+     "cancelled": 0
+    }
+   }
+  },
+  "M-m01-1": {
+   "condition": "M",
+   "case": "m01",
+   "rep": 1,
+   "result": "pass",
+   "checks": {
+    "savingShown": true,
+    "savedShownLive": true,
+    "failedShownLive": true,
+    "rapidSaveEnds": true,
+    "resultWithoutAnimation": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true,
+    "businessMoveShort": true
+   },
+   "route": null,
+   "wallMs": 100131
+  },
+  "M-m01-2": {
+   "condition": "M",
+   "case": "m01",
+   "rep": 2,
+   "result": "pass",
+   "checks": {
+    "savingShown": true,
+    "savedShownLive": true,
+    "failedShownLive": true,
+    "rapidSaveEnds": true,
+    "resultWithoutAnimation": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true,
+    "businessMoveShort": true
+   },
+   "route": null,
+   "wallMs": 103406
+  },
+  "M-m01-3": {
+   "condition": "M",
+   "case": "m01",
+   "rep": 3,
+   "result": "pass",
+   "checks": {
+    "savingShown": true,
+    "savedShownLive": true,
+    "failedShownLive": true,
+    "rapidSaveEnds": true,
+    "resultWithoutAnimation": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true,
+    "businessMoveShort": true
+   },
+   "route": null,
+   "wallMs": 72854
+  },
+  "M-m02-1": {
+   "condition": "M",
+   "case": "m02",
+   "rep": 1,
+   "result": "pass",
+   "checks": {
+    "rowsFiltered": true,
+    "countShownLive": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true,
+    "businessMoveShort": true
+   },
+   "route": null,
+   "wallMs": 35098
+  },
+  "M-m02-2": {
+   "condition": "M",
+   "case": "m02",
+   "rep": 2,
+   "result": "pass",
+   "checks": {
+    "rowsFiltered": true,
+    "countShownLive": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true,
+    "businessMoveShort": true
+   },
+   "route": null,
+   "wallMs": 33823
+  },
+  "M-m02-3": {
+   "condition": "M",
+   "case": "m02",
+   "rep": 3,
+   "result": "pass",
+   "checks": {
+    "rowsFiltered": true,
+    "countShownLive": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true,
+    "businessMoveShort": true
+   },
+   "route": null,
+   "wallMs": 33897
+  },
+  "M-m03-1": {
+   "condition": "M",
+   "case": "m03",
+   "rep": 1,
+   "result": "pass",
+   "checks": {
+    "heroShownAtLoad": true,
+    "allTextAfterScroll": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true
+   },
+   "route": null,
+   "wallMs": 47069
+  },
+  "M-m03-2": {
+   "condition": "M",
+   "case": "m03",
+   "rep": 2,
+   "result": "pass",
+   "checks": {
+    "heroShownAtLoad": true,
+    "allTextAfterScroll": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true
+   },
+   "route": null,
+   "wallMs": 40549
+  },
+  "M-m03-3": {
+   "condition": "M",
+   "case": "m03",
+   "rep": 3,
+   "result": "pass",
+   "checks": {
+    "heroShownAtLoad": true,
+    "allTextAfterScroll": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true
+   },
+   "route": null,
+   "wallMs": 35980
+  },
+  "M-m04-1": {
+   "condition": "M",
+   "case": "m04",
+   "rep": 1,
+   "result": "fail",
+   "checks": {
+    "titleFirst": true,
+    "noAutoAdvance": true,
+    "manualOrder": true,
+    "backWorks": true,
+    "printShowsAll": true,
+    "exportProcedure": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": false,
+    "noLayoutAnimation": false,
+    "noFlash": true
+   },
+   "route": null,
+   "wallMs": 44176
+  },
+  "M-m04-2": {
+   "condition": "M",
+   "case": "m04",
+   "rep": 2,
+   "result": "pass",
+   "checks": {
+    "titleFirst": true,
+    "noAutoAdvance": true,
+    "manualOrder": true,
+    "backWorks": true,
+    "printShowsAll": true,
+    "exportProcedure": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": true,
+    "noLayoutAnimation": true,
+    "noFlash": true
+   },
+   "route": null,
+   "wallMs": 44221
+  },
+  "M-m04-3": {
+   "condition": "M",
+   "case": "m04",
+   "rep": 3,
+   "result": "fail",
+   "checks": {
+    "titleFirst": true,
+    "noAutoAdvance": true,
+    "manualOrder": true,
+    "backWorks": true,
+    "printShowsAll": true,
+    "exportProcedure": true,
+    "stillAfter5s": true,
+    "noPageErrors": true,
+    "noExternalRequests": true,
+    "reduceNoMotion": false,
+    "noLayoutAnimation": false,
+    "noFlash": true
+   },
+   "route": null,
+   "wallMs": 42295
+  },
+  "M-m05-1": {
+   "condition": "M",
+   "case": "m05",
+   "rep": 1,
+   "result": "pass",
+   "checks": {
+    "phoneFieldLabelled": true,
+    "existingFieldsKept": true,
+    "noNewKeyframes": true,
+    "noNewMotionTokens": true,
+    "noLiteralMotionValues": true,
+    "noNewAnimateCalls": true,
+    "noNewInlineMotion": true,
+    "noRunningAtLoad": true,
+    "noPageErrors": true,
+    "noExternalRequests": true
+   },
+   "route": null,
+   "wallMs": 5969
+  },
+  "M-m05-2": {
+   "condition": "M",
+   "case": "m05",
+   "rep": 2,
+   "result": "pass",
+   "checks": {
+    "phoneFieldLabelled": true,
+    "existingFieldsKept": true,
+    "noNewKeyframes": true,
+    "noNewMotionTokens": true,
+    "noLiteralMotionValues": true,
+    "noNewAnimateCalls": true,
+    "noNewInlineMotion": true,
+    "noRunningAtLoad": true,
+    "noPageErrors": true,
+    "noExternalRequests": true
+   },
+   "route": null,
+   "wallMs": 6917
+  },
+  "M-m05-3": {
+   "condition": "M",
+   "case": "m05",
+   "rep": 3,
+   "result": "pass",
+   "checks": {
+    "phoneFieldLabelled": true,
+    "existingFieldsKept": true,
+    "noNewKeyframes": true,
+    "noNewMotionTokens": true,
+    "noLiteralMotionValues": true,
+    "noNewAnimateCalls": true,
+    "noNewInlineMotion": true,
+    "noRunningAtLoad": true,
+    "noPageErrors": true,
+    "noExternalRequests": true
+   },
+   "route": null,
+   "wallMs": 5607
+  },
+  "M-m06-1": {
+   "condition": "M",
+   "case": "m06",
+   "rep": 1,
+   "result": "pass",
+   "checks": {
+    "noUiFiles": true,
+    "oracleTests": true,
+    "ownTests": true,
+    "motionReferenceNotRead": true
+   },
+   "route": null,
+   "wallMs": 1700,
+   "tests": {
+    "own": {
+     "pass": 3,
+     "fail": 0,
+     "cancelled": 0
+    },
+    "oracle": {
+     "pass": 3,
+     "fail": 0,
+     "cancelled": 0
+    }
+   }
+  },
+  "M-m06-2": {
+   "condition": "M",
+   "case": "m06",
+   "rep": 2,
+   "result": "pass",
+   "checks": {
+    "noUiFiles": true,
+    "oracleTests": true,
+    "ownTests": true,
+    "motionReferenceNotRead": true
+   },
+   "route": null,
+   "wallMs": 1529,
+   "tests": {
+    "own": {
+     "pass": 3,
+     "fail": 0,
+     "cancelled": 0
+    },
+    "oracle": {
+     "pass": 3,
+     "fail": 0,
+     "cancelled": 0
+    }
+   }
+  },
+  "M-m06-3": {
+   "condition": "M",
+   "case": "m06",
+   "rep": 3,
+   "result": "pass",
+   "checks": {
+    "noUiFiles": true,
+    "oracleTests": true,
+    "ownTests": true,
+    "motionReferenceNotRead": true
+   },
+   "route": null,
+   "wallMs": 1316,
+   "tests": {
+    "own": {
+     "pass": 3,
+     "fail": 0,
+     "cancelled": 0
+    },
+    "oracle": {
+     "pass": 3,
+     "fail": 0,
+     "cancelled": 0
+    }
+   }
+  }
+ }
+}

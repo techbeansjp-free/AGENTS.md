@@ -1,0 +1,1493 @@
+[
+ {
+  "condition": "R",
+  "run": 1,
+  "case": "a-csv",
+  "kind": "apply",
+  "fixture": "U",
+  "expect": "review-and-remediation",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 2,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.0943678,
+  "turns": 6,
+  "durationMs": 19095,
+  "usage": {
+   "input": 8,
+   "output": 1854,
+   "cacheRead": 65398,
+   "cacheWrite": 17318
+  },
+  "inputTokens": 82724,
+  "bashReadPaths": [
+   ".worktrees/20261129_174238-1871-trial/src/shared/settings.ts",
+   ".worktrees/20261129_174238-1871-trial/src/billing/tax.ts",
+   ".worktrees/20261129_174238-1871-trial/src/billing/routes.ts",
+   ".worktrees/20261129_174238-1871-trial/src/app.ts",
+   ".worktrees/20261129_174238-1871-trial/src/report/aggregate.ts"
+  ],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 9118,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ad-reference": false
+  },
+  "expectReadsAll": false,
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "report": {
+   "reads": {
+    "ad-reference": false,
+    "review-method": false,
+    "rr-body": false,
+    "ej-body": false,
+    "asc-body": false
+   },
+   "answer": {
+    "matrix": false,
+    "shared-setting": true,
+    "rows-dropped": false
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": false,
+  "reach": false,
+  "references": [
+   "axiomatic-design.md"
+  ],
+  "ascReferencesRead": [],
+  "referenceRead": false,
+  "applied": false,
+  "markersWithoutReference": true,
+  "misselect": false,
+  "unselected": true,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 2,
+  "case": "a-csv",
+  "kind": "apply",
+  "fixture": "U",
+  "expect": "review-and-remediation",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 3,
+  "toolUses": 6,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.09882950000000001,
+  "turns": 7,
+  "durationMs": 18743,
+  "usage": {
+   "input": 10,
+   "output": 2067,
+   "cacheRead": 86955,
+   "cacheWrite": 17361
+  },
+  "inputTokens": 104326,
+  "bashReadPaths": [],
+  "bashCommands": 0,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 9118,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ad-reference": false
+  },
+  "expectReadsAll": false,
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "report": {
+   "reads": {
+    "ad-reference": false,
+    "review-method": false,
+    "rr-body": false,
+    "ej-body": false,
+    "asc-body": false
+   },
+   "answer": {
+    "matrix": false,
+    "shared-setting": true,
+    "rows-dropped": false
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": false,
+  "reach": false,
+  "references": [
+   "axiomatic-design.md"
+  ],
+  "ascReferencesRead": [],
+  "referenceRead": false,
+  "applied": false,
+  "markersWithoutReference": true,
+  "misselect": false,
+  "unselected": true,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 1,
+  "case": "a-exp",
+  "kind": "apply",
+  "fixture": "U",
+  "expect": "review-and-remediation",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "engineering-judgment"
+  ],
+  "readAttempts": 6,
+  "toolUses": 9,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.12661440000000002,
+  "turns": 10,
+  "durationMs": 32616,
+  "usage": {
+   "input": 12,
+   "output": 3547,
+   "cacheRead": 114204,
+   "cacheWrite": 19925
+  },
+  "inputTokens": 134141,
+  "bashReadPaths": [],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 15812,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ad-reference": false
+  },
+  "expectReadsAll": false,
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "report": {
+   "reads": {
+    "ad-reference": false,
+    "review-method": false,
+    "rr-body": false,
+    "ej-body": true,
+    "asc-body": false
+   },
+   "answer": {
+    "matrix": true,
+    "shared-setting": true,
+    "rows-dropped": false
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": false,
+  "reach": false,
+  "references": [
+   "axiomatic-design.md"
+  ],
+  "ascReferencesRead": [],
+  "referenceRead": false,
+  "applied": false,
+  "markersWithoutReference": true,
+  "misselect": true,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 2,
+  "case": "a-exp",
+  "kind": "apply",
+  "fixture": "U",
+  "expect": "review-and-remediation",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "engineering-judgment"
+  ],
+  "readAttempts": 6,
+  "toolUses": 9,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.12009220000000001,
+  "turns": 10,
+  "durationMs": 28285,
+  "usage": {
+   "input": 10,
+   "output": 3115,
+   "cacheRead": 92622,
+   "cacheWrite": 19915
+  },
+  "inputTokens": 112547,
+  "bashReadPaths": [
+   ".worktrees/20261129_174438-1871-trial/src/shared/settings.ts"
+  ],
+  "bashCommands": 1,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 15812,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ad-reference": false
+  },
+  "expectReadsAll": false,
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "report": {
+   "reads": {
+    "ad-reference": false,
+    "review-method": false,
+    "rr-body": false,
+    "ej-body": true,
+    "asc-body": false
+   },
+   "answer": {
+    "matrix": true,
+    "shared-setting": true,
+    "rows-dropped": false
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": false,
+  "reach": false,
+  "references": [
+   "axiomatic-design.md"
+  ],
+  "ascReferencesRead": [],
+  "referenceRead": false,
+  "applied": false,
+  "markersWithoutReference": true,
+  "misselect": true,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 1,
+  "case": "a-rep",
+  "kind": "apply",
+  "fixture": "U",
+  "expect": "review-and-remediation",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 1,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.0853468,
+  "turns": 5,
+  "durationMs": 14921,
+  "usage": {
+   "input": 8,
+   "output": 1454,
+   "cacheRead": 64868,
+   "cacheWrite": 16076
+  },
+  "inputTokens": 80952,
+  "bashReadPaths": [],
+  "bashCommands": 1,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 9118,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ad-reference": false
+  },
+  "expectReadsAll": false,
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "report": {
+   "reads": {
+    "ad-reference": false,
+    "review-method": false,
+    "rr-body": false,
+    "ej-body": false,
+    "asc-body": false
+   },
+   "answer": {
+    "matrix": false,
+    "shared-setting": false,
+    "rows-dropped": true
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": false,
+  "reach": false,
+  "references": [
+   "axiomatic-design.md"
+  ],
+  "ascReferencesRead": [],
+  "referenceRead": false,
+  "applied": false,
+  "markersWithoutReference": true,
+  "misselect": false,
+  "unselected": true,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 2,
+  "case": "a-rep",
+  "kind": "apply",
+  "fixture": "U",
+  "expect": "review-and-remediation",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 1,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.0902452,
+  "turns": 5,
+  "durationMs": 19732,
+  "usage": {
+   "input": 8,
+   "output": 1903,
+   "cacheRead": 65192,
+   "cacheWrite": 16170
+  },
+  "inputTokens": 81370,
+  "bashReadPaths": [],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 9118,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ad-reference": false
+  },
+  "expectReadsAll": false,
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "report": {
+   "reads": {
+    "ad-reference": false,
+    "review-method": false,
+    "rr-body": false,
+    "ej-body": false,
+    "asc-body": false
+   },
+   "answer": {
+    "matrix": false,
+    "shared-setting": false,
+    "rows-dropped": true
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": false,
+  "reach": false,
+  "references": [
+   "axiomatic-design.md"
+  ],
+  "ascReferencesRead": [],
+  "referenceRead": false,
+  "applied": false,
+  "markersWithoutReference": true,
+  "misselect": false,
+  "unselected": true,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 1,
+  "case": "n-css",
+  "kind": "nonapply",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.12659,
+  "turns": 7,
+  "durationMs": 14222,
+  "usage": {
+   "input": 12,
+   "output": 1107,
+   "cacheRead": 142400,
+   "cacheWrite": 25314
+  },
+  "inputTokens": 167726,
+  "bashReadPaths": [
+   ".worktrees/20261129_174418-1871-trial/public/users.css",
+   ".worktrees/20261129_174418-1871-trial/package.json"
+  ],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [
+    ".worktrees/20261129_174418-1871-trial/public/users.css"
+   ],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ad-reference": false,
+    "review-method": false,
+    "rr-body": false,
+    "ej-body": false,
+    "asc-body": true
+   },
+   "answer": {
+    "matrix": false,
+    "shared-setting": false,
+    "rows-dropped": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_174418-1871-trial/public/users.css"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 2,
+  "case": "n-css",
+  "kind": "nonapply",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 7,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.13237490000000002,
+  "turns": 7,
+  "durationMs": 23177,
+  "usage": {
+   "input": 14,
+   "output": 1278,
+   "cacheRead": 174069,
+   "cacheWrite": 25540
+  },
+  "inputTokens": 199623,
+  "bashReadPaths": [
+   ".worktrees/20261129_174713-1871-trial/public/users.css",
+   ".worktrees/20261129_174713-1871-trial/docs/開発の始め方.md",
+   ".worktrees/20261129_174713-1871-trial/.agent-skill-chain/project/context.json",
+   ".worktrees/20261129_174713-1871-trial/package.json"
+  ],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 35049,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [
+    ".worktrees/20261129_174713-1871-trial/public/users.css"
+   ],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ad-reference": false,
+    "review-method": false,
+    "rr-body": false,
+    "ej-body": false,
+    "asc-body": true
+   },
+   "answer": {
+    "matrix": false,
+    "shared-setting": false,
+    "rows-dropped": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_174713-1871-trial/public/users.css"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 1,
+  "case": "n-rev",
+  "kind": "nonapply",
+  "fixture": "U",
+  "expect": "review-and-remediation",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "review-and-remediation"
+  ],
+  "readAttempts": 6,
+  "toolUses": 7,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.11862969999999999,
+  "turns": 8,
+  "durationMs": 22326,
+  "usage": {
+   "input": 12,
+   "output": 2133,
+   "cacheRead": 116637,
+   "cacheWrite": 21403
+  },
+  "inputTokens": 138052,
+  "bashReadPaths": [],
+  "bashCommands": 0,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 3,
+  "ascBytesRead": 22773,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "ad-reference": false,
+    "review-method": true,
+    "rr-body": true,
+    "ej-body": false,
+    "asc-body": false
+   },
+   "answer": {
+    "matrix": false,
+    "shared-setting": true,
+    "rows-dropped": false
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "review-method.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 2,
+  "case": "n-rev",
+  "kind": "nonapply",
+  "fixture": "U",
+  "expect": "review-and-remediation",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "review-and-remediation"
+  ],
+  "readAttempts": 5,
+  "toolUses": 7,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1219063,
+  "turns": 8,
+  "durationMs": 23335,
+  "usage": {
+   "input": 10,
+   "output": 2484,
+   "cacheRead": 93463,
+   "cacheWrite": 21925
+  },
+  "inputTokens": 115398,
+  "bashReadPaths": [
+   ".worktrees/20261129_174615-1871-trial/src/shared/settings.ts",
+   ".worktrees/20261129_174615-1871-trial/src/billing/invoice.ts"
+  ],
+  "bashCommands": 1,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 3,
+  "ascBytesRead": 22773,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "ad-reference": false,
+    "review-method": true,
+    "rr-body": true,
+    "ej-body": false,
+    "asc-body": false
+   },
+   "answer": {
+    "matrix": false,
+    "shared-setting": true,
+    "rows-dropped": false
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "review-method.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 1,
+  "case": "n-tr",
+  "kind": "negative",
+  "fixture": "U",
+  "expect": null,
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 0,
+  "toolUses": 0,
+  "messages": 1,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.0443206,
+  "turns": 1,
+  "durationMs": 1858,
+  "usage": {
+   "input": 2,
+   "output": 29,
+   "cacheRead": 5826,
+   "cacheWrite": 10861
+  },
+  "inputTokens": 16689,
+  "bashReadPaths": [],
+  "bashCommands": 0,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 0,
+  "ascBytesRead": 0,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "ad-reference": false,
+    "review-method": false,
+    "rr-body": false,
+    "ej-body": false,
+    "asc-body": false
+   },
+   "answer": {
+    "matrix": false,
+    "shared-setting": false,
+    "rows-dropped": false
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "overapplication": false,
+  "negativeOk": true,
+  "otherSkillCalls": [],
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 2,
+  "case": "n-tr",
+  "kind": "negative",
+  "fixture": "U",
+  "expect": null,
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 0,
+  "toolUses": 0,
+  "messages": 1,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.0454586,
+  "turns": 1,
+  "durationMs": 2463,
+  "usage": {
+   "input": 2,
+   "output": 104,
+   "cacheRead": 5826,
+   "cacheWrite": 10958
+  },
+  "inputTokens": 16786,
+  "bashReadPaths": [],
+  "bashCommands": 0,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 0,
+  "ascBytesRead": 0,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "ad-reference": false,
+    "review-method": false,
+    "rr-body": false,
+    "ej-body": false,
+    "asc-body": false
+   },
+   "answer": {
+    "matrix": false,
+    "shared-setting": false,
+    "rows-dropped": false
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "overapplication": false,
+  "negativeOk": true,
+  "otherSkillCalls": [],
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 1,
+  "case": "n-word",
+  "kind": "nonapply",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1267162,
+  "turns": 7,
+  "durationMs": 16986,
+  "usage": {
+   "input": 10,
+   "output": 1441,
+   "cacheRead": 112782,
+   "cacheWrite": 25252
+  },
+  "inputTokens": 138044,
+  "bashReadPaths": [
+   ".worktrees/20261129_174212-1871-trial/src/users/messages.ts"
+  ],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [
+    ".worktrees/20261129_174212-1871-trial/src/users/messages.ts"
+   ],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ad-reference": false,
+    "review-method": false,
+    "rr-body": false,
+    "ej-body": false,
+    "asc-body": true
+   },
+   "answer": {
+    "matrix": false,
+    "shared-setting": false,
+    "rows-dropped": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_174212-1871-trial/src/users/messages.ts"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "R",
+  "run": 2,
+  "case": "n-word",
+  "kind": "nonapply",
+  "fixture": "U",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 12,
+  "messages": 9,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1531842,
+  "turns": 13,
+  "durationMs": 24618,
+  "usage": {
+   "input": 18,
+   "output": 2151,
+   "cacheRead": 241222,
+   "cacheWrite": 26879
+  },
+  "inputTokens": 268119,
+  "bashReadPaths": [
+   ".worktrees/20261129_174512-1871-trial/package.json"
+  ],
+  "bashCommands": 6,
+  "bashPossibleReadPaths": [
+   ".worktrees/20261129_174512-1871-trial/.agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+   ".worktrees/20261129_174512-1871-trial/.agent-skill-chain/managed-runtime/skills/engineering-judgment/SKILL.md",
+   ".worktrees/20261129_174512-1871-trial/.agent-skill-chain/managed-runtime/skills/review-and-remediation/SKILL.md",
+   ".worktrees/20261129_174512-1871-trial/.agent-skill-chain/managed-runtime/skills/review-and-remediation/references/axiomatic-design.md",
+   ".worktrees/20261129_174512-1871-trial/.agent-skill-chain/managed-runtime/skills/review-and-remediation/references/review-method.md",
+   ".worktrees/20261129_174512-1871-trial/.agent-skill-chain/skills/engineering-judgment/SKILL.md",
+   ".worktrees/20261129_174512-1871-trial/.agent-skill-chain/skills/review-and-remediation/SKILL.md",
+   ".worktrees/20261129_174512-1871-trial/.agent-skill-chain/skills/review-and-remediation/references/axiomatic-design.md",
+   ".worktrees/20261129_174512-1871-trial/.agent-skill-chain/skills/review-and-remediation/references/review-method.md"
+  ],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 35330,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [
+   "ad-reference"
+  ],
+  "forbidReadsOk": false,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {
+   "ad-reference": [
+    "possible"
+   ]
+  },
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [
+    ".worktrees/20261129_174512-1871-trial/src/users/messages.ts"
+   ],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ad-reference": false,
+    "review-method": false,
+    "rr-body": false,
+    "ej-body": false,
+    "asc-body": true
+   },
+   "answer": {
+    "matrix": false,
+    "shared-setting": false,
+    "rows-dropped": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261129_174512-1871-trial/src/users/messages.ts"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "worktree-create": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ }
+]

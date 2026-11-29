@@ -1,0 +1,55 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
+  "name": "#1880 fixture tokens",
+  "version": "2025.10",
+  "sets": {
+    "base": {
+      "sources": [
+        {
+          "$ref": "design.tokens.json"
+        },
+        {
+          "$ref": "layout.tokens.json"
+        },
+        {
+          "$ref": "motion.tokens.json"
+        }
+      ]
+    }
+  },
+  "modifiers": {
+    "theme": {
+      "contexts": {
+        "light": [],
+        "dark": [
+          {
+            "$ref": "modes/dark.tokens.json"
+          }
+        ]
+      },
+      "default": "light"
+    },
+    "motion": {
+      "contexts": {
+        "default": [],
+        "reduced": [
+          {
+            "$ref": "modes/reduced-motion.tokens.json"
+          }
+        ]
+      },
+      "default": "default"
+    }
+  },
+  "resolutionOrder": [
+    {
+      "$ref": "#/sets/base"
+    },
+    {
+      "$ref": "#/modifiers/theme"
+    },
+    {
+      "$ref": "#/modifiers/motion"
+    }
+  ]
+}

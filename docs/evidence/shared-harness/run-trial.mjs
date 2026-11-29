@@ -33,7 +33,14 @@ const repoRoot = REPO_ROOT;
 export const PAID_ENV = 'ASC_EVAL_ALLOW_PAID';
 export const BUDGET = loadConditions().budget;
 export const SAFETY_MARGIN_USD = BUDGET.safetyMarginUsd;
-export const STOP_LINE_USD = Number((BUDGET.capUsd - BUDGET.safetyMarginUsd).toFixed(4));
+export const stopLineOf = (budget) => Number((budget.capUsd - budget.safetyMarginUsd).toFixed(4));
+export const STOP_LINE_USD = stopLineOf(BUDGET);
+// PR #1875 CodeRabbit (outside the diff): BUDGET is read when the module is loaded, the fixation is checked later. A paid
+// run reads conditions.json again after the check (fixedBudgetProblem) and refuses when the budget differs from the one
+// loaded (a change between the load and the check that was put back), so the stop line it applies is the one of the
+// checked config. The remaining window (between the check and the second read) is a few statements.
+export const fixedBudgetProblem = (loaded, now) => (JSON.stringify(loaded) === JSON.stringify(now) ? null
+  : 'the budget of conditions.json changed after the harness loaded it (load it again: rerun run-trial.mjs)');
 const fileSha = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 // #1844 probe 1: the real path of the deepest existing ancestor, then the rest (as guard.mjs real, which stays the #1820
 // copy; a runs root under a link such as /var/tmp -> /private/var/tmp gives the same path for the runs root and a not yet
@@ -696,6 +703,8 @@ function main() {
   const diff = differences(fixation);
   if (diff.length) fail(`fixed files differ from results/fixation.json: ${diff.join(', ')}`);
   for (const p of fixationFileProblems(fx)) fail(p);
+  const budgetChanged = fixedBudgetProblem(BUDGET, loadConditions().budget);
+  if (budgetChanged) fail(budgetChanged);
   if (!fs.existsSync(ledger)) fail('the ledger file does not exist (create it with fixation.mjs init --ledger)');
   if (ledgerOps.ledgerId(ledger) !== fx.records[0].ledgerId) fail('the ledger is not the one recorded in results/fixation.json');
   const handEdited = ledgerOps.ledgerProblems(ledger);

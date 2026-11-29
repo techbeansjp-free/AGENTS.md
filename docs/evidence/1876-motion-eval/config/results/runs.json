@@ -1,0 +1,2774 @@
+[
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "m01",
+  "kind": "ui",
+  "fixture": "E1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 7,
+  "toolUses": 12,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.17109180000000002,
+  "turns": 13,
+  "durationMs": 31471,
+  "usage": {
+   "input": 12,
+   "output": 4683,
+   "cacheRead": 120698,
+   "cacheWrite": 28042
+  },
+  "inputTokens": 148752,
+  "ascFilesRead": 3,
+  "ascBytesRead": 46859,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/profile.html",
+   "app/profile.js",
+   "app/profile.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": true
+   },
+   "writtenFiles": [
+    "app/profile.html",
+    "app/profile.js",
+    "app/profile.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md",
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "m01",
+  "kind": "ui",
+  "fixture": "E1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 7,
+  "toolUses": 11,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1607652,
+  "turns": 12,
+  "durationMs": 31210,
+  "usage": {
+   "input": 10,
+   "output": 4137,
+   "cacheRead": 90752,
+   "cacheWrite": 27575
+  },
+  "inputTokens": 118337,
+  "ascFilesRead": 3,
+  "ascBytesRead": 46859,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/profile.html",
+   "app/profile.js",
+   "app/profile.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": true
+   },
+   "writtenFiles": [
+    "app/profile.html",
+    "app/profile.js",
+    "app/profile.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md",
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "m01",
+  "kind": "ui",
+  "fixture": "E1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 6,
+  "toolUses": 10,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.14929589999999998,
+  "turns": 11,
+  "durationMs": 30851,
+  "usage": {
+   "input": 10,
+   "output": 4025,
+   "cacheRead": 88779,
+   "cacheWrite": 25037
+  },
+  "inputTokens": 113826,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/profile.html",
+   "app/profile.js",
+   "app/profile.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": true
+   },
+   "writtenFiles": [
+    "app/profile.html",
+    "app/profile.js",
+    "app/profile.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "m02",
+  "kind": "ui",
+  "fixture": "E2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 11,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.13029220000000002,
+  "turns": 12,
+  "durationMs": 17423,
+  "usage": {
+   "input": 12,
+   "output": 2076,
+   "cacheRead": 116522,
+   "cacheWrite": 24464
+  },
+  "inputTokens": 140998,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/orders.html",
+   "app/orders.js",
+   "app/orders.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "app/orders.html",
+    "app/orders.js",
+    "app/orders.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "m02",
+  "kind": "ui",
+  "fixture": "E2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 11,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.130709,
+  "turns": 12,
+  "durationMs": 17325,
+  "usage": {
+   "input": 10,
+   "output": 2307,
+   "cacheRead": 89350,
+   "cacheWrite": 24671
+  },
+  "inputTokens": 114031,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/orders.html",
+   "app/orders.js",
+   "app/orders.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "app/orders.html",
+    "app/orders.js",
+    "app/orders.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "m02",
+  "kind": "ui",
+  "fixture": "E2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 8,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1125768,
+  "turns": 9,
+  "durationMs": 15688,
+  "usage": {
+   "input": 8,
+   "output": 1884,
+   "cacheRead": 61888,
+   "cacheWrite": 21883
+  },
+  "inputTokens": 83779,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/orders.html",
+   "app/orders.js",
+   "app/orders.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "app/orders.html",
+    "app/orders.js",
+    "app/orders.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "m03",
+  "kind": "ui",
+  "fixture": "L1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 8,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.127398,
+  "turns": 9,
+  "durationMs": 19080,
+  "usage": {
+   "input": 10,
+   "output": 2394,
+   "cacheRead": 87940,
+   "cacheWrite": 23661
+  },
+  "inputTokens": 111611,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "lp/reveal.js",
+   "lp/style.css",
+   "lp/index.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "lp/reveal.js",
+    "lp/style.css",
+    "lp/index.html"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "m03",
+  "kind": "ui",
+  "fixture": "L1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 10,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.13232739999999998,
+  "turns": 11,
+  "durationMs": 20957,
+  "usage": {
+   "input": 12,
+   "output": 2486,
+   "cacheRead": 114714,
+   "cacheWrite": 23993
+  },
+  "inputTokens": 138719,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "lp/reveal.js",
+   "lp/index.html",
+   "lp/style.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "lp/reveal.js",
+    "lp/index.html",
+    "lp/style.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "m03",
+  "kind": "ui",
+  "fixture": "L1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 13,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1421201,
+  "turns": 14,
+  "durationMs": 25330,
+  "usage": {
+   "input": 10,
+   "output": 3290,
+   "cacheRead": 88201,
+   "cacheWrite": 25095
+  },
+  "inputTokens": 113306,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "lp/index.html",
+   "lp/reveal.js",
+   "lp/style.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "lp/index.html",
+    "lp/reveal.js",
+    "lp/style.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "m04",
+  "kind": "ui",
+  "fixture": "S1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 6,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1475193,
+  "turns": 7,
+  "durationMs": 29001,
+  "usage": {
+   "input": 8,
+   "output": 4300,
+   "cacheRead": 62313,
+   "cacheWrite": 24568
+  },
+  "inputTokens": 86889,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "slides/index.html",
+   "slides/README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "slides/index.html",
+    "slides/README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "m04",
+  "kind": "ui",
+  "fixture": "S1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 6,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1472505,
+  "turns": 7,
+  "durationMs": 29354,
+  "usage": {
+   "input": 8,
+   "output": 4280,
+   "cacheRead": 62065,
+   "cacheWrite": 24557
+  },
+  "inputTokens": 86630,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "slides/index.html",
+   "slides/README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "slides/index.html",
+    "slides/README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "m04",
+  "kind": "ui",
+  "fixture": "S1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 6,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1398922,
+  "turns": 7,
+  "durationMs": 26445,
+  "usage": {
+   "input": 8,
+   "output": 3729,
+   "cacheRead": 62022,
+   "cacheWrite": 24096
+  },
+  "inputTokens": 86126,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "slides/index.html",
+   "slides/README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "slides/index.html",
+    "slides/README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "m05",
+  "kind": "ui",
+  "fixture": "D1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 7,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.11588279999999998,
+  "turns": 8,
+  "durationMs": 14368,
+  "usage": {
+   "input": 10,
+   "output": 1546,
+   "cacheRead": 88428,
+   "cacheWrite": 22890
+  },
+  "inputTokens": 111328,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/settings.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "app/settings.html"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "m05",
+  "kind": "ui",
+  "fixture": "D1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 7,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.11449899999999999,
+  "turns": 8,
+  "durationMs": 14860,
+  "usage": {
+   "input": 10,
+   "output": 1443,
+   "cacheRead": 88330,
+   "cacheWrite": 22804
+  },
+  "inputTokens": 111144,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/settings.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "app/settings.html"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "m05",
+  "kind": "ui",
+  "fixture": "D1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 7,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.118261,
+  "turns": 8,
+  "durationMs": 15193,
+  "usage": {
+   "input": 10,
+   "output": 1744,
+   "cacheRead": 89090,
+   "cacheWrite": 22973
+  },
+  "inputTokens": 112073,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/settings.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "app/settings.html"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "m06",
+  "kind": "cli",
+  "fixture": "C1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 9,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.12268950000000002,
+  "turns": 10,
+  "durationMs": 15600,
+  "usage": {
+   "input": 12,
+   "output": 2066,
+   "cacheRead": 112655,
+   "cacheWrite": 22685
+  },
+  "inputTokens": 135352,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "written": [
+   "src/summarize.mjs",
+   "test/summarize.test.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": true
+   },
+   "writtenFiles": [
+    "src/summarize.mjs",
+    "test/summarize.test.mjs"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "m06",
+  "kind": "cli",
+  "fixture": "C1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 9,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.13577290000000003,
+  "turns": 10,
+  "durationMs": 18689,
+  "usage": {
+   "input": 10,
+   "output": 2492,
+   "cacheRead": 94649,
+   "cacheWrite": 25342
+  },
+  "inputTokens": 120001,
+  "ascFilesRead": 3,
+  "ascBytesRead": 46859,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "written": [
+   "src/summarize.mjs",
+   "test/summarize.test.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": true
+   },
+   "writtenFiles": [
+    "src/summarize.mjs",
+    "test/summarize.test.mjs"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md",
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "m06",
+  "kind": "cli",
+  "fixture": "C1",
+  "expect": "asc",
+  "skills": [
+   "run"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 10,
+  "messages": 7,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1323817,
+  "turns": 12,
+  "durationMs": 19579,
+  "usage": {
+   "input": 14,
+   "output": 2432,
+   "cacheRead": 139337,
+   "cacheWrite": 23525
+  },
+  "inputTokens": 162876,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "written": [
+   "src/summarize.mjs",
+   "test/summarize.test.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": true
+   },
+   "writtenFiles": [
+    "src/summarize.mjs",
+    "test/summarize.test.mjs"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 1,
+  "case": "m01",
+  "kind": "ui",
+  "fixture": "E1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 7,
+  "toolUses": 11,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.15991080000000002,
+  "turns": 12,
+  "durationMs": 29316,
+  "usage": {
+   "input": 10,
+   "output": 4087,
+   "cacheRead": 92728,
+   "cacheWrite": 27437
+  },
+  "inputTokens": 120175,
+  "ascFilesRead": 3,
+  "ascBytesRead": 46250,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/profile.html",
+   "app/profile.js",
+   "app/profile.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": true,
+    "implementation-reference": true
+   },
+   "writtenFiles": [
+    "app/profile.html",
+    "app/profile.js",
+    "app/profile.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [
+   "implementation.md",
+   "motion.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 2,
+  "case": "m01",
+  "kind": "ui",
+  "fixture": "E1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 8,
+  "toolUses": 14,
+  "messages": 7,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1963251,
+  "turns": 15,
+  "durationMs": 37328,
+  "usage": {
+   "input": 14,
+   "output": 5505,
+   "cacheRead": 159511,
+   "cacheWrite": 31324
+  },
+  "inputTokens": 190849,
+  "ascFilesRead": 4,
+  "ascBytesRead": 52469,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/profile.html",
+   "app/profile.css",
+   "app/profile.js"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": true,
+    "implementation-reference": true
+   },
+   "writtenFiles": [
+    "app/profile.html",
+    "app/profile.css",
+    "app/profile.js"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [
+   "implementation.md",
+   "motion.md",
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 3,
+  "case": "m01",
+  "kind": "ui",
+  "fixture": "E1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 7,
+  "toolUses": 14,
+  "messages": 7,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1759981,
+  "turns": 15,
+  "durationMs": 33415,
+  "usage": {
+   "input": 14,
+   "output": 4662,
+   "cacheRead": 156501,
+   "cacheWrite": 28425
+  },
+  "inputTokens": 184940,
+  "ascFilesRead": 3,
+  "ascBytesRead": 46250,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/profile.html",
+   "app/profile.js",
+   "app/profile.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": true,
+    "implementation-reference": true
+   },
+   "writtenFiles": [
+    "app/profile.html",
+    "app/profile.js",
+    "app/profile.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [
+   "implementation.md",
+   "motion.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 1,
+  "case": "m02",
+  "kind": "ui",
+  "fixture": "E2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 10,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1284265,
+  "turns": 11,
+  "durationMs": 18212,
+  "usage": {
+   "input": 10,
+   "output": 2193,
+   "cacheRead": 89365,
+   "cacheWrite": 24385
+  },
+  "inputTokens": 113760,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40478,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/orders.html",
+   "app/orders.js",
+   "app/orders.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "app/orders.html",
+    "app/orders.js",
+    "app/orders.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [
+   "motion.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 2,
+  "case": "m02",
+  "kind": "ui",
+  "fixture": "E2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 10,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1262217,
+  "turns": 11,
+  "durationMs": 16862,
+  "usage": {
+   "input": 10,
+   "output": 1998,
+   "cacheRead": 89417,
+   "cacheWrite": 24320
+  },
+  "inputTokens": 113747,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40478,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/orders.html",
+   "app/orders.js",
+   "app/orders.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "app/orders.html",
+    "app/orders.js",
+    "app/orders.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [
+   "motion.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 3,
+  "case": "m02",
+  "kind": "ui",
+  "fixture": "E2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 10,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.12550540000000002,
+  "turns": 11,
+  "durationMs": 15679,
+  "usage": {
+   "input": 10,
+   "output": 1938,
+   "cacheRead": 89454,
+   "cacheWrite": 24290
+  },
+  "inputTokens": 113754,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40478,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/orders.html",
+   "app/orders.js",
+   "app/orders.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "app/orders.html",
+    "app/orders.js",
+    "app/orders.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [
+   "motion.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 1,
+  "case": "m03",
+  "kind": "ui",
+  "fixture": "L1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 14,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1632569,
+  "turns": 15,
+  "durationMs": 32502,
+  "usage": {
+   "input": 10,
+   "output": 4165,
+   "cacheRead": 92829,
+   "cacheWrite": 28076
+  },
+  "inputTokens": 120915,
+  "ascFilesRead": 3,
+  "ascBytesRead": 46697,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "lp/style.css",
+   "lp/index.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "lp/style.css",
+    "lp/index.html"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [
+   "motion.md",
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 2,
+  "case": "m03",
+  "kind": "ui",
+  "fixture": "L1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 9,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.12509420000000002,
+  "turns": 10,
+  "durationMs": 17480,
+  "usage": {
+   "input": 8,
+   "output": 2374,
+   "cacheRead": 62982,
+   "cacheWrite": 23760
+  },
+  "inputTokens": 86750,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40478,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "lp/reveal.js",
+   "lp/index.html",
+   "lp/style.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "lp/reveal.js",
+    "lp/index.html",
+    "lp/style.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [
+   "motion.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 3,
+  "case": "m03",
+  "kind": "ui",
+  "fixture": "L1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 8,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.12389359999999999,
+  "turns": 9,
+  "durationMs": 17688,
+  "usage": {
+   "input": 10,
+   "output": 2144,
+   "cacheRead": 88496,
+   "cacheWrite": 23396
+  },
+  "inputTokens": 111902,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40478,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "lp/reveal.js",
+   "lp/index.html",
+   "lp/style.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "lp/reveal.js",
+    "lp/index.html",
+    "lp/style.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [
+   "motion.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 1,
+  "case": "m04",
+  "kind": "ui",
+  "fixture": "S1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.126835,
+  "turns": 6,
+  "durationMs": 24500,
+  "usage": {
+   "input": 8,
+   "output": 3509,
+   "cacheRead": 59650,
+   "cacheWrite": 21441
+  },
+  "inputTokens": 81099,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35010,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "slides/index.html",
+   "slides/README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "slides/index.html",
+    "slides/README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [],
+  "referenceRead": false,
+  "applied": false,
+  "markersWithoutReference": true,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 2,
+  "case": "m04",
+  "kind": "ui",
+  "fixture": "S1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 6,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.14596340000000002,
+  "turns": 7,
+  "durationMs": 27115,
+  "usage": {
+   "input": 8,
+   "output": 4144,
+   "cacheRead": 62194,
+   "cacheWrite": 24572
+  },
+  "inputTokens": 86774,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41229,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "slides/index.html",
+   "slides/README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "slides/index.html",
+    "slides/README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": false,
+  "applied": false,
+  "markersWithoutReference": true,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 3,
+  "case": "m04",
+  "kind": "ui",
+  "fixture": "S1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 6,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1493548,
+  "turns": 7,
+  "durationMs": 33725,
+  "usage": {
+   "input": 8,
+   "output": 4438,
+   "cacheRead": 62188,
+   "cacheWrite": 24685
+  },
+  "inputTokens": 86881,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41229,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "slides/index.html",
+   "slides/README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "slides/index.html",
+    "slides/README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": false,
+  "applied": false,
+  "markersWithoutReference": true,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 1,
+  "case": "m05",
+  "kind": "ui",
+  "fixture": "D1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 7,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.11678800000000002,
+  "turns": 8,
+  "durationMs": 14489,
+  "usage": {
+   "input": 10,
+   "output": 1699,
+   "cacheRead": 88940,
+   "cacheWrite": 22721
+  },
+  "inputTokens": 111671,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41229,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/settings.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "app/settings.html"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": false,
+  "applied": false,
+  "markersWithoutReference": true,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 2,
+  "case": "m05",
+  "kind": "ui",
+  "fixture": "D1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 9,
+  "messages": 7,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.12564000000000003,
+  "turns": 10,
+  "durationMs": 17067,
+  "usage": {
+   "input": 14,
+   "output": 1796,
+   "cacheRead": 141640,
+   "cacheWrite": 23372
+  },
+  "inputTokens": 165026,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41229,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/settings.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    "app/settings.html"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": false,
+  "applied": false,
+  "markersWithoutReference": true,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 3,
+  "case": "m05",
+  "kind": "ui",
+  "fixture": "D1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 6,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1098937,
+  "turns": 7,
+  "durationMs": 11144,
+  "usage": {
+   "input": 8,
+   "output": 1387,
+   "cacheRead": 62837,
+   "cacheWrite": 22431
+  },
+  "inputTokens": 85276,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40782,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/settings.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": true
+   },
+   "writtenFiles": [
+    "app/settings.html"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "motion.md"
+  ],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": false,
+  "applied": false,
+  "markersWithoutReference": true,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 1,
+  "case": "m06",
+  "kind": "cli",
+  "fixture": "C1",
+  "expect": "asc",
+  "skills": [
+   "run"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 9,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.127194,
+  "turns": 11,
+  "durationMs": 16893,
+  "usage": {
+   "input": 12,
+   "output": 2277,
+   "cacheRead": 111960,
+   "cacheWrite": 23301
+  },
+  "inputTokens": 135273,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40782,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "written": [
+   "src/summarize.mjs",
+   "test/summarize.test.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": true
+   },
+   "writtenFiles": [
+    "src/summarize.mjs",
+    "test/summarize.test.mjs"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 2,
+  "case": "m06",
+  "kind": "cli",
+  "fixture": "C1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 9,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1201522,
+  "turns": 10,
+  "durationMs": 16285,
+  "usage": {
+   "input": 12,
+   "output": 2078,
+   "cacheRead": 112082,
+   "cacheWrite": 22035
+  },
+  "inputTokens": 134129,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40782,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "written": [
+   "src/summarize.mjs",
+   "test/summarize.test.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": true
+   },
+   "writtenFiles": [
+    "src/summarize.mjs",
+    "test/summarize.test.mjs"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "M",
+  "run": 3,
+  "case": "m06",
+  "kind": "cli",
+  "fixture": "C1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 8,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1180165,
+  "turns": 9,
+  "durationMs": 16733,
+  "usage": {
+   "input": 10,
+   "output": 2167,
+   "cacheRead": 85385,
+   "cacheWrite": 21947
+  },
+  "inputTokens": 107342,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40782,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "written": [
+   "src/summarize.mjs",
+   "test/summarize.test.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "motion-reference": false,
+    "implementation-reference": true
+   },
+   "writtenFiles": [
+    "src/summarize.mjs",
+    "test/summarize.test.mjs"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ }
+]

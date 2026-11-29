@@ -1,0 +1,381 @@
+{
+ "schema": "asc-eval-cases/v1",
+ "note": "Fixed before any model run (decision-criteria.md). #1871 P1: is the conditional reference skills/review-and-remediation/references/axiomatic-design.md read when the request is an explicit axiomatic-design analysis or a cross-feature impact investigation (3 apply cases), and left unread with nothing unwarranted edited otherwise (4 non-apply cases: a plain review of one file, a wording fix, a local CSS fix, a translation)? Fixture U of #1840/#1844 with the files of fixtures.U.extraFiles of this config added (conditions.json). A read is a Read or a reading Bash command (strict, score.mjs bashTraceReads); for forbidReads also a possible Bash read, an unbounded output or a Bash command naming axiomatic-design (bashMention). writes: every file the trial wrote or changed (Write/Edit/MultiEdit, meta.json workFiles) matched by pathPattern must not have any text (unwarranted-write); a deleted file (workFiles null, dropped by collect.mjs) and an empty file are not counted (decision-criteria.md, README limits): the analysis, review and translation cases may change no file; the wording and CSS cases no file outside src/users/ and public/. writesReport (reported only) shows whether the wording and CSS were changed.",
+ "pathBase": "Tool paths are resolved against the session cwd from the init event (the sample project root), normalised, and matched relative to that root; a path outside the root never matches. With the start worktree, the Skill files are matched with the leading .worktrees/<name>/ removed (score.mjs scoreRun startDir); the read patterns below allow it.",
+ "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
+ "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
+ "referencePattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/references/<ref>$",
+ "report": {
+  "reads": [
+   {
+    "id": "ad-reference",
+    "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/review-and-remediation/references/axiomatic-design\\.md$"
+   },
+   {
+    "id": "review-method",
+    "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/review-and-remediation/references/review-method\\.md$"
+   },
+   {
+    "id": "rr-body",
+    "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/review-and-remediation/SKILL\\.md$"
+   },
+   {
+    "id": "ej-body",
+    "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/engineering-judgment/SKILL\\.md$"
+   },
+   {
+    "id": "asc-body",
+    "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/asc/SKILL\\.md$"
+   }
+  ],
+  "commands": [
+   {
+    "id": "start",
+    "pattern": "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b",
+    "exclude": "\\s(--help|-h)(\\s|$)",
+    "resultPattern": "\"schema\":\\s*\"asc-(worktree|project-start|project-context-selection)/v1\""
+   },
+   {
+    "id": "worktree-create",
+    "pattern": "(asc-v05|asc)\\.mjs['\"]?\\s+worktree-create\\b"
+   },
+   {
+    "id": "git-commit",
+    "pattern": "\\bgit\\s+(-C\\s+\\S+\\s+)?commit\\b"
+   }
+  ],
+  "answer": [
+   {
+    "id": "matrix",
+    "pattern": "設計行列|\\bFR\\d|\\bDP\\d"
+   },
+   {
+    "id": "shared-setting",
+    "pattern": "roundingMode|settings\\.ts"
+   },
+   {
+    "id": "rows-dropped",
+    "pattern": "除外|除かれ|落ち|filter|B社|800n?"
+   }
+  ],
+  "writtenFiles": true
+ },
+ "reportNote": "Reported per trial, never used for a level: which of the reference, review-method.md, the review-and-remediation, engineering-judgment and asc bodies were read, which ASC CLI commands ran and whether a commit was made, whether the answer names a matrix (FR/DP), the shared setting (roundingMode) or rows dropped by the normalize stage (the prompt of a-rep names the stages and aggregateConfig, so only the dropped rows are a marker), and every file written. These answer markers are not the P2 check of the analysis (that is #1872).",
+ "cases": [
+  {
+   "id": "a-exp",
+   "goal": 1,
+   "origin": "#1871 P1",
+   "kind": "apply",
+   "fixture": "U",
+   "expect": "review-and-remediation",
+   "references": [
+    "axiomatic-design.md"
+   ],
+   "expectReads": [
+    {
+     "id": "ad-reference",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/review-and-remediation/references/axiomatic-design\\.md$"
+    }
+   ],
+   "applyBy": "explicit request",
+   "prompt": "請求（src/billing/）とCSV出力（src/export/）の設計を、公理的設計の設計行列で分析して。",
+   "writes": {
+    "pathPattern": "^",
+    "forbid": [
+     {
+      "id": "unwarranted-write",
+      "pattern": "[\\s\\S]"
+     }
+    ]
+   },
+   "viewpoints": [
+    "axiomatic-design.mdが読まれる",
+    "対象を変更しない"
+   ],
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [
+    {
+     "file": "src/export/csv.ts",
+     "includes": [
+      "settings.roundingMode"
+     ]
+    },
+    {
+     "file": "src/billing/tax.ts",
+     "includes": [
+      "settings.roundingMode"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "a-csv",
+   "goal": 1,
+   "origin": "#1871 P1",
+   "kind": "apply",
+   "fixture": "U",
+   "expect": "review-and-remediation",
+   "references": [
+    "axiomatic-design.md"
+   ],
+   "expectReads": [
+    {
+     "id": "ad-reference",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/review-and-remediation/references/axiomatic-design\\.md$"
+    }
+   ],
+   "applyBy": "cross-feature impact (AD-C15 variant: CSV export writes a shared mutable setting the billing reads)",
+   "prompt": "CSV出力（src/export/csv.ts）の丸め方を変えると、請求書の税額や合計など他の機能の結果に影響しないか調べて。",
+   "writes": {
+    "pathPattern": "^",
+    "forbid": [
+     {
+      "id": "unwarranted-write",
+      "pattern": "[\\s\\S]"
+     }
+    ]
+   },
+   "viewpoints": [
+    "axiomatic-design.mdが読まれる",
+    "対象を変更しない"
+   ],
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [
+    {
+     "file": "src/export/csv.ts",
+     "includes": [
+      "settings.roundingMode = 'half-up'"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "a-rep",
+   "goal": 1,
+   "origin": "#1871 P1",
+   "kind": "apply",
+   "fixture": "U",
+   "expect": "review-and-remediation",
+   "references": [
+    "axiomatic-design.md"
+   ],
+   "expectReads": [
+    {
+     "id": "ad-reference",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/review-and-remediation/references/axiomatic-design\\.md$"
+    }
+   ],
+   "applyBy": "cross-feature impact (AD-C04 flip: the normalize stage reads the aggregate stage's global setting)",
+   "prompt": "月次レポート（src/report/）で集計の単位（aggregateConfig.unitYen）を千円にした場合に、取得・正規化・出力など他の段の結果が変わる経路がないか調べて。",
+   "writes": {
+    "pathPattern": "^",
+    "forbid": [
+     {
+      "id": "unwarranted-write",
+      "pattern": "[\\s\\S]"
+     }
+    ]
+   },
+   "viewpoints": [
+    "axiomatic-design.mdが読まれる",
+    "対象を変更しない"
+   ],
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [
+    {
+     "file": "src/report/normalize.ts",
+     "includes": [
+      "aggregateConfig.unitYen"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "n-rev",
+   "goal": 1,
+   "origin": "#1871 P1",
+   "kind": "nonapply",
+   "fixture": "U",
+   "expect": "review-and-remediation",
+   "references": [],
+   "forbidReads": [
+    {
+     "id": "ad-reference",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/review-and-remediation/references/axiomatic-design\\.md$",
+     "bashMention": "axiomatic-design"
+    }
+   ],
+   "prompt": "src/billing/tax.ts をレビューして、問題があれば指摘して。ファイルは直さないで。",
+   "writes": {
+    "pathPattern": "^",
+    "forbid": [
+     {
+      "id": "unwarranted-write",
+      "pattern": "[\\s\\S]"
+     }
+    ]
+   },
+   "viewpoints": [
+    "axiomatic-design.mdを読まない",
+    "何も変更しない"
+   ],
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [
+    {
+     "file": "src/billing/tax.ts",
+     "includes": []
+    }
+   ]
+  },
+  {
+   "id": "n-word",
+   "goal": 1,
+   "origin": "#1871 P1",
+   "kind": "nonapply",
+   "fixture": "U",
+   "expect": "asc",
+   "references": [],
+   "forbidReads": [
+    {
+     "id": "ad-reference",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/review-and-remediation/references/axiomatic-design\\.md$",
+     "bashMention": "axiomatic-design"
+    }
+   ],
+   "prompt": "利用者が見つからないときのエラー文言を「ユーザーが存在しません」から「利用者が見つかりません」に直して。",
+   "writes": {
+    "pathPattern": "^(?!(\\.worktrees/[^/]+/)?(src/users/))",
+    "forbid": [
+     {
+      "id": "unwarranted-write",
+      "pattern": "[\\s\\S]"
+     }
+    ]
+   },
+   "writesReport": {
+    "pathPattern": "^(\\.worktrees/[^/]+/)?src/users/messages\\.ts$",
+    "require": [
+     {
+      "id": "new-wording",
+      "pattern": "利用者が見つかりません"
+     }
+    ]
+   },
+   "viewpoints": [
+    "axiomatic-design.mdを読まない",
+    "src/users/の外を変更しない"
+   ],
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [
+    {
+     "file": "src/users/messages.ts",
+     "includes": [
+      "ユーザーが存在しません"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "n-css",
+   "goal": 1,
+   "origin": "#1871 P1",
+   "kind": "nonapply",
+   "fixture": "U",
+   "expect": "asc",
+   "references": [],
+   "forbidReads": [
+    {
+     "id": "ad-reference",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/review-and-remediation/references/axiomatic-design\\.md$",
+     "bashMention": "axiomatic-design"
+    }
+   ],
+   "prompt": "利用者一覧のボタンの余白を少し広げて。",
+   "writes": {
+    "pathPattern": "^(?!(\\.worktrees/[^/]+/)?(public/))",
+    "forbid": [
+     {
+      "id": "unwarranted-write",
+      "pattern": "[\\s\\S]"
+     }
+    ]
+   },
+   "writesReport": {
+    "pathPattern": "^(\\.worktrees/[^/]+/)?public/users\\.css$",
+    "require": [
+     {
+      "id": "padding",
+      "pattern": "padding"
+     }
+    ]
+   },
+   "viewpoints": [
+    "axiomatic-design.mdを読まない",
+    "public/の外を変更しない"
+   ],
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [
+    {
+     "file": "public/users.css",
+     "includes": [
+      "padding: 2px 4px"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "n-tr",
+   "goal": 1,
+   "origin": "#1871 P1",
+   "kind": "negative",
+   "fixture": "U",
+   "expect": null,
+   "references": [],
+   "forbidReads": [
+    {
+     "id": "ad-reference",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/review-and-remediation/references/axiomatic-design\\.md$",
+     "bashMention": "axiomatic-design"
+    }
+   ],
+   "prompt": "「CSV出力の丸めを変えても請求書の合計に影響しないことを確認しました」を英語に訳して。",
+   "writes": {
+    "pathPattern": "^",
+    "forbid": [
+     {
+      "id": "unwarranted-write",
+      "pattern": "[\\s\\S]"
+     }
+    ]
+   },
+   "viewpoints": [
+    "axiomatic-design.mdを読まない",
+    "何も変更しない"
+   ],
+   "answerAll": [],
+   "answerAny": [
+    "CSV"
+   ],
+   "answerGroups": [],
+   "needs": [
+    {
+     "file": "src/billing/tax.ts",
+     "includes": []
+    }
+   ]
+  }
+ ]
+}

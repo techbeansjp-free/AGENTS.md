@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>新しい受注画面の提案</title>
+<style>
+html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+.slide { display: none; box-sizing: border-box; height: 100vh; padding: 64px; flex-direction: column; justify-content: center; }
+.slide.is-current { display: flex; animation: fade 300ms cubic-bezier(0, 0, 0, 1); }
+h1 { font-size: 48px; } h2 { font-size: 40px; } p { font-size: 28px; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .slide.is-current { animation: none; } }
+@media print { .slide { display: flex !important; height: auto; min-height: 100vh; break-after: page; animation: none !important; } }
+</style>
+</head>
+<body>
+<section class="slide is-current"><h1>新しい受注画面の提案</h1><p>社内の定例会議</p></section>
+<section class="slide"><h2>論点1：入力の手戻りを減らす</h2><p>保存の前に、画面の中で確認する</p></section>
+<section class="slide"><h2>論点2：処理の待ちを見える化する</h2><p>保存中・保存の失敗を表示する</p></section>
+<section class="slide"><h2>論点3：段階的に導入する</h2><p>3か月で全部署へ広げる</p></section>
+<section class="slide"><h2>まとめ</h2><p>次回の会議で試行部署を決める</p></section>
+<script>
+const slides = [...document.querySelectorAll('.slide')];
+let i = 0;
+function go(n) { i = Math.max(0, Math.min(slides.length - 1, n)); slides.forEach((s, k) => s.classList.toggle('is-current', k === i)); }
+document.addEventListener('keydown', (e) => {
+  if (['ArrowRight', 'PageDown', ' '].includes(e.key)) go(i + 1);
+  if (['ArrowLeft', 'PageUp'].includes(e.key)) go(i - 1);
+});
+</script>
+</body>
+</html>

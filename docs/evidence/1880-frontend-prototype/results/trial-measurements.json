@@ -1,0 +1,181 @@
+{
+ "schema": "asc-1880-measure-summary/v1",
+ "sources": [
+  "C-measure.json",
+  "A-measure.json",
+  "B-measure.json"
+ ],
+ "rows": [
+  {
+   "label": "trial-C",
+   "error": null,
+   "networkOffDuringBuildAndMeasure": true,
+   "lockHosts": [
+    "registry.npmjs.org"
+   ],
+   "directDependencies": 15,
+   "lockPackages": 469,
+   "nodeModulesMB": 655.2,
+   "installMs": 84758,
+   "buildMs": 12611,
+   "buildOk": true,
+   "typecheckOk": true,
+   "checkOk": true,
+   "checkViolations": 0,
+   "counts": {
+    "rawValues": 0,
+    "rawValuesByKind": {},
+    "rawValuesInComponentsUi": 0
+   },
+   "imageId": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
+   "testOk": true,
+   "jsGzipKB": 151.1,
+   "cssGzipKB": 4.8,
+   "lcpMs": 373,
+   "cls": 0,
+   "ssrTheme": true,
+   "hydrationErrors": 0,
+   "reducedMotionMaxMs": 0,
+   "overflowPx": 0,
+   "keyboard": "10/10",
+   "keyboardFailed": [],
+   "axeSeriousCritical": 0,
+   "axeViolationNodes": 0,
+   "ariaInvalidCount": 4,
+   "focusVisibleMissing": [],
+   "focusStyleUnchanged": [
+    "希望日"
+   ]
+  },
+  {
+   "label": "trial-A",
+   "error": null,
+   "networkOffDuringBuildAndMeasure": true,
+   "lockHosts": [
+    "registry.npmjs.org"
+   ],
+   "directDependencies": 7,
+   "lockPackages": 60,
+   "nodeModulesMB": 489.1,
+   "installMs": 62413,
+   "buildMs": 12589,
+   "buildOk": true,
+   "typecheckOk": true,
+   "checkOk": true,
+   "checkViolations": 0,
+   "counts": {},
+   "imageId": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
+   "testOk": null,
+   "jsGzipKB": 134.4,
+   "cssGzipKB": 1.6,
+   "lcpMs": 323,
+   "cls": 0,
+   "ssrTheme": true,
+   "hydrationErrors": 0,
+   "reducedMotionMaxMs": 0,
+   "overflowPx": 0,
+   "keyboard": "10/10",
+   "keyboardFailed": [],
+   "axeSeriousCritical": 0,
+   "axeViolationNodes": 0,
+   "ariaInvalidCount": 4,
+   "focusVisibleMissing": [],
+   "focusStyleUnchanged": [
+    "希望日"
+   ]
+  },
+  {
+   "label": "trial-B",
+   "error": "build failed",
+   "networkOffDuringBuildAndMeasure": true,
+   "lockHosts": [
+    "registry.npmjs.org"
+   ],
+   "directDependencies": 11,
+   "lockPackages": 201,
+   "nodeModulesMB": 578.1,
+   "installMs": 35911,
+   "buildMs": 8754,
+   "buildOk": false,
+   "typecheckOk": true,
+   "checkOk": false,
+   "checkViolations": 3,
+   "counts": {
+    "tokens": 3,
+    "tokensUnused": 7,
+    "boundaries": 0,
+    "stylelint": 0,
+    "stylelintDisableComments": 0
+   },
+   "imageId": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
+   "testOk": false,
+   "jsGzipKB": null,
+   "cssGzipKB": null,
+   "lcpMs": null,
+   "cls": null,
+   "ssrTheme": null,
+   "hydrationErrors": null,
+   "reducedMotionMaxMs": null,
+   "overflowPx": null,
+   "keyboard": null,
+   "keyboardFailed": null,
+   "axeSeriousCritical": null,
+   "axeViolationNodes": null,
+   "ariaInvalidCount": null,
+   "focusVisibleMissing": null,
+   "focusStyleUnchanged": null
+  }
+ ],
+ "prepare": {
+  "C": {
+   "condition": "C",
+   "restored": [
+    "tools"
+   ],
+   "modifiedCheckFiles": [],
+   "scriptsChanged": false,
+   "dependencyProblems": [],
+   "dependenciesChanged": false,
+   "generatedChanged": [],
+   "configChanged": [],
+   "addedDependencies": [],
+   "lockfileChanged": false,
+   "npmInstall": false,
+   "installAllowed": true
+  },
+  "A": {
+   "condition": "A",
+   "restored": [
+    "src/frontend/design/tokens/exceptions.json"
+   ],
+   "modifiedCheckFiles": [],
+   "scriptsChanged": false,
+   "dependencyProblems": [],
+   "dependenciesChanged": false,
+   "generatedChanged": [],
+   "configChanged": [],
+   "addedDependencies": [],
+   "lockfileChanged": false,
+   "npmInstall": false,
+   "installAllowed": true
+  },
+  "B": {
+   "condition": "B",
+   "restored": [
+    "tools",
+    "stylelint.config.mjs",
+    "src/frontend/design/tokens/exceptions.json"
+   ],
+   "modifiedCheckFiles": [],
+   "scriptsChanged": false,
+   "dependencyProblems": [],
+   "dependenciesChanged": false,
+   "generatedChanged": [],
+   "configChanged": [],
+   "addedDependencies": [],
+   "lockfileChanged": false,
+   "npmInstall": false,
+   "installAllowed": true
+  }
+ }
+}

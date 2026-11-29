@@ -1,0 +1,5 @@
+Files A/package/package.json and M/package/package.json differ
+Files A/package/release-identity.json and M/package/release-identity.json differ
+Files A/package/skills/asc/SKILL.md and M/package/skills/asc/SKILL.md differ
+Only in M/package/skills/asc/references: motion.md
+Files A/package/src/runtime-files.json and M/package/src/runtime-files.json differ

@@ -1,0 +1,4 @@
+.hero h1 { animation: float 3s ease-in-out infinite; }
+.motion-paused .hero h1 { animation-play-state: paused; }
+@keyframes float { 50% { opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) { .hero h1 { animation: none; } }

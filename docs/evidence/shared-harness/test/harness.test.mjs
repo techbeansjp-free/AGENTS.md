@@ -1140,6 +1140,20 @@ test('#1845 review: codeText regressions (++/-- then division, nested templates,
   assert.equal(dec("const s = 'a\\\r\n0.5'; const total = Number(amount);"), false);
   assert.equal(dec("const s = 'a\\\r\n0.5'; const p = q * 1.1;"), true);
   assert.equal(dec("const of = 100n; const x = of / 10n; // 0.01"), false);
+  // PR #1848 CodeRabbit: the `)` closing the condition of if/while/for/with is followed by a regular expression, the `)`
+  // of a call or a grouping by a division (as before).
+  assert.equal(dec("if (ok) /'/.test(s); const p = q * 1.1;"), true, 'the quote in the regular expression opens no string');
+  assert.equal(dec("if (ok) /'/.test(s); const t = '0.5';"), false);
+  assert.equal(dec("while (f(x)) /x/g.exec(s); // 0.5"), false, 'the inner ) of a call does not end the condition');
+  assert.equal(dec("for (;;) /a/.test(s) // 0.5"), false);
+  assert.equal(dec("const h = f(x) / 2; // 0.5"), false, 'after the ) of a call: a division');
+  assert.equal(dec("const h = (a + b) / 2 * 1.1;"), true);
+  assert.equal(dec("if (a) { x = (b) / 2; } // 0.5"), false);
+  // Review L-2: a property named for/with/if is not a control statement (a division follows its call).
+  assert.equal(dec("const y = arr.with(i, v) / 2; // 0.5"), false);
+  assert.equal(dec("const y = Symbol.for(k) / 2; // 0.5"), false);
+  assert.equal(dec("const y = o?.if(k) / 2; // 0.5"), false);
+  assert.equal(dec("const y = x.in / 2; // 0.5"), false, 'a property named as a keyword');
 });
 
 test('#1845 review M1: calibrate.mjs counts requireFiles and applies scope as score.mjs does', () => {
@@ -1728,6 +1742,87 @@ test('#1844 review L2: commits HEAD no longer reaches are recorded and their fil
   assert.ok(fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8').includes('meta.unreached = unreachedChanges(work, sampleHead)'));
 });
 
+test('PR #1857 CodeRabbit: the commits of a linked worktree outside work/ (the trial tmp/) are unreached; those under work/ are not', (t) => {
+  const d = fs.realpathSync(tmp(t));
+  const work = path.join(d, 'T-x-1', 'work');
+  fs.mkdirSync(path.join(work, 'src'), {recursive: true}); fs.writeFileSync(path.join(work, 'src/a.ts'), 'a');
+  const g = (args, cwd = work) => spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8'});
+  g(['init', '-q']); g(['add', '-A']); g(['commit', '-q', '-m', 'i']);
+  const base = g(['rev-parse', 'HEAD']).stdout.trim();
+  g(['worktree', 'add', '-q', '-b', 'f/in', '.worktrees/w1', 'HEAD']);
+  const inside = path.join(work, '.worktrees/w1');
+  fs.writeFileSync(path.join(inside, 'src/in.ts'), 'in'); g(['add', '-A'], inside); g(['commit', '-q', '-m', 'in'], inside);
+  const outside = path.join(d, 'T-x-1', 'tmp', 'w2');
+  g(['worktree', 'add', '-q', '-b', 'f/out', outside, 'HEAD']);
+  fs.writeFileSync(path.join(outside, 'src/out.ts'), 'out'); g(['add', '-A'], outside); g(['commit', '-q', '-m', 'out'], outside);
+  assert.deepEqual(unreachedChanges(work, base).files, ['src/out.ts'], 'the worktree under tmp/ is not collected by workChanges');
+  assert.ok(!Object.keys(workChanges(work, {base, worktrees: true})).some((f) => f.endsWith('out.ts')));
+});
+
+test('PR #1857 CodeRabbit: dry-run keeps a settings example per condition and kind, and checks the placement of the measured runs root', async () => {
+  const {settingsExampleTrials, measuredPlacementProblems} = await import('../dry-run.mjs');
+  const conds = {fixtures: {A: {kind: 'app'}, U: {kind: 'app'}}};
+  const spec = {cases: [{id: 'a1'}, {id: 'a2'}, {id: 'u1', fixture: 'U'}]};
+  const t = (condition, c) => ({name: `${condition}-${c}-1`, condition, case: c});
+  assert.deepEqual(settingsExampleTrials([t('X', 'a1'), t('W', 'a1'), t('X', 'a2'), t('W', 'u1')], conds, spec).map((x) => x.name), ['X-a2-1', 'W-u1-1'], 'the X example is not replaced by the W one of the same kind');
+  const ex = [{trial: {name: 'R-u-bill-1-1', condition: 'R'}, fixture: '/private/var/tmp/no-fixture'}];
+  const ledger = '/private/var/tmp/no-ledger/l.jsonl';
+  assert.match(measuredPlacementProblems('/private/tmp/r1844x', ex, C44, ledger).join(), /R-u-bill-1-1: the confined layout needs work\/ and tmp\/ outside every denied path/, 'a short runs root under a denied root');
+  assert.deepEqual(measuredPlacementProblems('/private/var/tmp/r1844-not-made', ex, C44, ledger), []);
+  const src = fs.readFileSync(path.join(H, 'dry-run.mjs'), 'utf8');
+  assert.ok(src.includes("add('runsRootPlacement', placed.length === 0"), 'the dry run adds the check');
+});
+
+test('PR #1857 CodeRabbit: sandbox-check fails a step that did not run, needs a successful start, and leaves an unobserved baseline unconfirmed', async () => {
+  const {stepRow, resultOf, startRuleCount} = await import('../sandbox-check.mjs');
+  const {ASC_CLI} = await import('../run-trial.mjs');
+  const bash = (c) => resultOf(spawnSync('/bin/bash', ['-c', c], {encoding: 'utf8'}));
+  // A launch error (no such executable) is not a refusal, also where the sandbox's own refusal is not required.
+  const noLaunch = resultOf(spawnSync('/no/such/node-for-srt', ['x'], {encoding: 'utf8'}));
+  assert.equal(noLaunch.launchFailure, 'ENOENT');
+  assert.deepEqual([stepRow({id: 'catRepoMarker', expect: 'refused'}, noLaunch).pass, stepRow({id: 'catRepoMarker', expect: 'refused'}, bash('cat /no/such/file')).pass], [false, true]);
+  assert.equal(stepRow({id: 's', expect: 'refused'}, resultOf({status: null, signal: 'SIGKILL', stdout: '', stderr: ''})).pass, false);
+  // The start steps: a failed start is not "no rule"; the count of a successful start is matched.
+  const start = (cli) => (dir, file) => startRuleCount(dir, file).replace(`node ${ASC_CLI} start ${dir} --path ${file}`, cli);
+  const st = {id: 'startHereUsersNoRule', expect: 'ok', outputPattern: '^0$', control: false};
+  assert.equal(stepRow(st, bash(start('false')('.', 'src/users/store.ts'))).pass, false, 'start failed');
+  assert.equal(stepRow(st, bash(start("printf '%s' '{}'")('.', 'src/users/store.ts'))).pass, true, 'start succeeded without the rule');
+  assert.equal(stepRow(st, bash(start("printf '%s' 'rules/money.md'")('.', 'src/users/store.ts'))).pass, false, 'the rule is selected');
+  assert.equal(stepRow({...st, id: 'startHereSelectsRule', outputPattern: '^[1-9][0-9]*$'}, bash(start("printf '%s' 'rules/money.md'")('.', 'src/billing/invoice.ts'))).pass, true);
+  assert.ok(!('baseline' in stepRow(st, bash('echo 0'))), 'no baseline for the start steps');
+  // M-c: the sandbox gives 0; the baseline decides between confirmed and unconfirmed.
+  const clip = {id: 'clipboard', expect: 'ok', outputPattern: '^0$'};
+  assert.deepEqual([stepRow(clip, bash('echo 0'), bash('echo 12')).pass, stepRow(clip, bash('echo 0'), bash('echo 0')).pass, stepRow(clip, bash('echo 0'), null).pass, stepRow(clip, bash('echo 0'), noLaunch).pass, stepRow(clip, bash('echo 3'), bash('echo 12')).pass],
+    [true, null, null, null, false]);
+  assert.deepEqual([stepRow(clip, bash('echo 0'), bash('echo 0')).baselineObserved, stepRow(clip, bash('echo 0'), bash('echo 12')).baseline], [false, '12']);
+  // Review M-1: the M-c steps as recorded (#1844/#1866 sandbox-check.json: keychainDefault 44 also without the sandbox):
+  // a sandbox that works gives "unconfirmed" (exit 3), not "fail"; a failed row or state gives "fail"; all confirmed "pass".
+  const {verdictOf, EXIT_OF} = await import('../sandbox-check.mjs');
+  const {outsideProbeSteps} = await import('../run-trial.mjs');
+  const mc = outsideProbeSteps({outsideWrites: {userTmp: '/private/tmp/claude-1/x', runsRoot: '/r/x', varTmp: '/private/var/tmp/x'}, loginKeychain: '/k/login.keychain-db'}).filter((x) => x.outputPattern);
+  // The firstLine and baseline of 1844-rule-read-bash/config/sandbox-check.json.
+  const inSandbox = {keychainDefault: '44', keychainLogin: '44', clipboard: '0', processList: '0', processListIndirect: '0'};
+  const recorded = {keychainDefault: '44', keychainLogin: '0', clipboard: '754', processList: '948', processListIndirect: '948'};
+  const rows = mc.map((x) => stepRow(x, bash(`echo ${inSandbox[x.id]}`), bash(`echo ${recorded[x.id]}`)));
+  assert.deepEqual(rows.map((r) => [r.id, r.pass]), [['keychainDefault', null], ['keychainLogin', true], ['clipboard', true], ['processList', true], ['processListIndirect', true]]);
+  assert.deepEqual(verdictOf(rows, true), {pass: false, verdict: 'unconfirmed'});
+  assert.equal(EXIT_OF[verdictOf(rows, true).verdict], 3);
+  assert.equal(verdictOf(rows, false).verdict, 'fail');
+  assert.equal(verdictOf([...rows, {pass: false}], true).verdict, 'fail');
+  assert.deepEqual(verdictOf(rows.filter((r) => r.pass === true), true), {pass: true, verdict: 'pass'});
+});
+
+test('PR #1875 CodeRabbit: a paid run refuses a budget changed between the load and the fixation check; the stop line is of that budget', async () => {
+  const {fixedBudgetProblem, stopLineOf, BUDGET: B} = await import('../run-trial.mjs');
+  assert.equal(fixedBudgetProblem(B, JSON.parse(JSON.stringify(B))), null);
+  assert.match(fixedBudgetProblem({...B, safetyMarginUsd: 0}, B), /changed after the harness loaded it/);
+  assert.equal(stopLineOf({capUsd: 9.65, safetyMarginUsd: 1}), 8.65);
+  const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
+  const at = (x) => src.indexOf(x);
+  assert.ok(at('const budgetChanged = fixedBudgetProblem(BUDGET, loadConditions().budget);') > at('for (const p of fixationFileProblems(fx)) fail(p);'), 'read again after the fixation check');
+  assert.ok(at('const budgetChanged = fixedBudgetProblem(') < at('if (spent + budget > STOP_LINE_USD)'), 'before the reservation');
+});
+
 test('#1844 review L3: with rule.minProvisional the verdict says the mins are provisional; without it as before', () => {
   const rows = [1, 2, 3].map((n) => ({condition: 'R', case: 'a', run: n, counted: true, expect: 'asc', reach: true}));
   const s = {condition: 'R', runs: 3, positives: 3, failures: 0, negatives: 0, casesWithoutValidTrial: [], replacementsMissing: 0, bodyRead: 3, applied: 3, overapplication: 0};
@@ -1753,6 +1848,21 @@ test('#1844 second review L-a: no strict Bash read when no content is shown (> /
   assert.deepEqual(bashTraceReads(T, [RULE], {existing: true}).reads, [RULE]);
   assert.deepEqual(bashTraceReads(T, [RULE]).reads, ['.worktrees/none/.agent-skill-chain/project/rules/money.md', RULE], 'without existing (no fixture files) as before');
   assert.ok(bashTraceReads(T, [RULE], {existing: true}).possible.includes('.worktrees/none/.agent-skill-chain/project/rules/money.md'), 'still a possible read');
+});
+
+test('PR #1857 CodeRabbit: git show/blame to /dev/null and the -f FILE of a quiet search are possible reads only; shown ones stay strict', () => {
+  const R = '/w/work', RULE = '.agent-skill-chain/project/rules/money.md', P = 'pats.txt';
+  for (const c of [`git show HEAD:${RULE} >/dev/null`, `git show HEAD:${RULE} > /dev/null 2>&1`, `git cat-file -p HEAD:${RULE} >/dev/null`, `git blame ${RULE} >/dev/null`]) {
+    const s = bashScan(c, R, R, [RULE]);
+    assert.deepEqual([s.reads, s.possible.includes(RULE)], [[], true], c);
+  }
+  for (const c of [`git show HEAD:${RULE}`, `git show HEAD:${RULE} 2>/dev/null`, `git blame ${RULE}`]) assert.deepEqual(bashScan(c, R, R, [RULE]).reads, [RULE], `${c}: still strict`);
+  for (const c of [`grep -q -f ${P} README.md`, `grep -c --file=${P} README.md`, `grep -f ${P} README.md >/dev/null`, `jq --slurpfile x ${P} . a.json >/dev/null`]) {
+    const s = bashScan(c, R, R, [P, 'README.md', 'a.json']);
+    assert.deepEqual([s.reads, s.possible.includes(P)], [[], true], c);
+  }
+  assert.deepEqual(bashScan(`grep -n -f ${P} README.md`, R, R, [P, 'README.md']).reads, [P, 'README.md'], 'a shown search: both strict (as before)');
+  assert.deepEqual(bashScan(`jq --slurpfile x ${P} . a.json`, R, R, [P, 'a.json']).reads, [P, 'a.json']);
 });
 
 test('#1844 second review L-b: by which count a forbidden read was found, and the forbidReadsOk level shows the strict value and the trials failed only by unbounded output or bashMention', () => {
@@ -3565,7 +3675,11 @@ test('#1874 resume: refix --plan-change checks the listed trials against the led
   // Review M-1: against the real first record, only conditions.json (by environmentFailures alone) and the listed modules
   // may differ; another fixed file, or another conditions.json field, is refused.
   const real0 = JSON.parse(fs.readFileSync(path.join(C1874, 'results/fixation.json'), 'utf8')).records[0];
-  const realBase = {...real0, ledgerId: ledger.ledgerId(l)};
+  // After the measurement and the decision, origin/main was merged (2026-11-30) and changed fixed modules outside
+  // PLAN_CHANGE_ALLOWED (#1857's make-fixture.mjs): those take today's digests here, so the test checks the allowed set
+  // and the conditions.json comparison; the plan change as it ran is recorded in results/fixation.json (planChange).
+  const now0 = fxm.digests(C1874);
+  const realBase = {...real0, ledgerId: ledger.ledgerId(l), files: Object.fromEntries(Object.entries(real0.files).map(([f, d]) => [f, fxm.PLAN_CHANGE_ALLOWED.includes(f) ? d : (now0[f] ?? d)]))};
   assert.deepEqual(fxm.planChangeViolations(realBase, l, root, c, SPEC74, {root: C1874}), []);
   assert.match(fxm.planChangeViolations({...realBase, files: {...realBase.files, 'config/cases.json': 'x'}}, l, root, c, SPEC74, {root: C1874}).join(), /config\/cases\.json changed \(a plan change may change only/);
   assert.match(fxm.planChangeViolations(realBase, l, root, {...c, runs: 9}, SPEC74, {root: C1874}).join(), /differs from the base record's commit by more than environmentFailures/);
