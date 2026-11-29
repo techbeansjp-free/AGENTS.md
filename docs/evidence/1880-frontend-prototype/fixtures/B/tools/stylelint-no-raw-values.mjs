@@ -30,8 +30,8 @@ const rule = (enabled, options = {}) => (root, result) => {
     // 局所のCSS変数（--gap: 13px）・Sass変数（$gap: 13px）への直書きも数える。
     const v = strip(d.value);
     if (COLOR.test(v) || NAMED.test(v) || /cubic-bezier\(/.test(v)) { report(d, d.prop, d.value); return; }
-    if (/^(transition|transition-timing-function|animation|animation-timing-function)$/.test(d.prop) && EASING.test(v)) { report(d, d.prop, d.value); return; }
-    if ((d.prop === 'font-weight' || d.prop === 'font') && /(?<![\w.-])([1-9]00|bold|bolder|lighter)(?![\w-])/.test(v)) { report(d, d.prop, d.value); return; }
+    if (/(transition|animation|ease)/.test(d.prop) && EASING.test(v)) { report(d, d.prop, d.value); return; }
+    if (/(font-weight|^font$|weight)/.test(d.prop) && /(?<![\w.-])([1-9]00|bold|bolder|lighter)(?![\w-])/.test(v)) { report(d, d.prop, d.value); return; }
     for (const m of v.matchAll(UNIT)) if (!allowed(d.prop, m[0])) { report(d, d.prop, m[0]); return; }
     if (d.prop === 'z-index' && /^-?\d+$/.test(d.value.trim()) && !allowed('z-index', d.value.trim())) report(d, d.prop, d.value);
   });

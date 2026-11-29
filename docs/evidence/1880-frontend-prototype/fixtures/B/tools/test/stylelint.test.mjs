@@ -12,7 +12,7 @@ test('陰性：色・長さ・時間・緩急・z-index・media queryの直書�
   for (const code of ['.a { color: #333; }', '.a { color: rgb(0 0 0); }', '.a { background: white; }', '.a { padding: 12px; }', '.a { margin: 1.5rem; }',
     '.a { transition: opacity 200ms ease; }', '.a { transition-timing-function: cubic-bezier(0.2, 0, 0, 1); }', '.a { z-index: 10; }',
     '@media (min-width: 768px) { .a { color: var(--sys-color-text); } }', '.a { border: 2px solid var(--sys-color-border); }',
-    '.a { --gap: 13px; padding: var(--gap); }', '.a { transition: opacity var(--sys-motion-duration-short) ease-in; }', '.a { font-weight: 600; }', '.a { color: crimson; }', '$gap: 13px;\n.a { padding: $gap; }', '.a { padding: var(--sys-space-md, 13px); }', '.a { color: var(--x, #333); }']) {
+    '.a { --gap: 13px; padding: var(--gap); }', '.a { transition: opacity var(--sys-motion-duration-short) ease-in; }', '.a { font-weight: 600; }', '.a { --ease: ease-in; }', '.a { color: crimson; }', '$gap: 13px;\n.a { padding: $gap; }', '.a { padding: var(--sys-space-md, 13px); }', '.a { color: var(--x, #333); }']) {
     assert.ok((await lint(code)).length > 0, `検出されない: ${code}`);
   }
 });

@@ -12,6 +12,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {readLedger, ledgerRuns, ledgerTotal, outsideOf} from './lib.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const evidence = path.resolve(here, '..');
@@ -22,19 +23,6 @@ const [runsRootArg, cond, rep] = args;
 const doRun = args.includes('--run');
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
-// 台帳：起動の前に予約の行（costSource: pending、costUsd: 予約額）を書き、終わったら確定の行を書く。
-// 集計は条件・回ごとに確定の行を優先し、確定の無い予約は予約額で数える（中断しても費用が台帳から漏れない）。
-export const readLedger = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
-export function ledgerRuns(entries) {
-  const runs = new Map();
-  for (const e of entries) {
-    const k = `${e.condition}-r${e.rep}`;
-    const cur = runs.get(k);
-    if (!cur || cur.costSource === 'pending') runs.set(k, e);
-  }
-  return runs;
-}
-export const ledgerTotal = (file) => [...ledgerRuns(readLedger(file)).values()].reduce((a, e) => a + (e.costUsd ?? 0), 0);
 // 作業directoryの祖先に指示file・Gitが無く、repositoryと実HOMEの外であること。
 export function placementProblems(dir) {
   const p = [];
@@ -64,6 +52,14 @@ const configDir = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.cla
 // user単位の指示（memory・rules・agents・commands）が無いこと。Skill（account同期の分を含む）は一覧を記録し、initで確かめる。
 const userInstructionProblems = () => ['CLAUDE.md', 'CLAUDE.local.md', 'rules', 'agents', 'commands', 'output-styles']
   .filter((n) => fs.existsSync(path.join(configDir, n))).map((n) => `user単位の${n}がある: ${path.join(configDir, n)}`);
+// user単位のSkill：requiredSkillsと同じ名前があれば拒否する（projectのSkillが読まれなくてもinitの検査を通ってしまうため）。他は名前を記録する。
+const userSkillNames = () => {
+  const out = [];
+  const walk = (d, depth) => { if (depth > 3 || !fs.existsSync(d)) return; for (const e of fs.readdirSync(d, {withFileTypes: true})) { if (!e.isDirectory()) continue; const p = path.join(d, e.name); if (fs.existsSync(path.join(p, 'SKILL.md'))) out.push(e.name); else walk(p, depth + 1); } };
+  walk(path.join(configDir, 'skills'), 0);
+  return [...new Set(out)].sort();
+};
+const userSkillProblems = () => userSkillNames().filter((n) => trial.requiredSkills.includes(n)).map((n) => `user単位のSkillに${n}がある`);
 // 前の条件（trial.conditionsの順）が確定し、その記録でASCのSkillが一覧にあり、MCP・pluginが無いこと。
 function priorProblems(runs) {
   const p = [];
@@ -86,7 +82,7 @@ const planOf = (entries) => {
   const overrun = [...runs.values()].filter((e) => e.costSource !== 'host total_cost_usd' || e.costUsd > trial.perRunBudgetUsd);
   return {dir, cond, rep: Number(rep), model: trial.model, flags, promptSha256: sha(prompt), ledger, ledgerTotalUsd: total, reserveUsd,
     reserveOk: total + reserveUsd <= trial.capUsd, alreadyRun: runs.has(`${cond}-r${rep}`), overrun: overrun.length,
-    prior: priorProblems(runs), userInstructions: userInstructionProblems()};
+    prior: priorProblems(runs), userInstructions: [...userInstructionProblems(), ...userSkillProblems()], userSkills: userSkillNames()};
 };
 if (!doRun) { console.log(JSON.stringify(planOf(readLedger(ledger)), null, 1)); process.exit(0); }
 if (process.env.ASC1880_ALLOW_PAID !== '1') { console.error('refused: ASC1880_ALLOW_PAID=1 is required for a paid run'); process.exit(3); }
@@ -103,7 +99,9 @@ if (plan.overrun) refuse('an earlier run exceeded the per-run budget, has no hos
 if (!plan.reserveOk) refuse(`ledger ${plan.ledgerTotalUsd.toFixed(4)} + reserve ${reserveUsd} exceeds the cap ${trial.capUsd}`);
 if (plan.prior.length) refuse(plan.prior.join('; '));
 if (plan.userInstructions.length) refuse(plan.userInstructions.join('; '));
-const dirty = spawnSync('git', ['-C', repoRoot, 'status', '--porcelain', '--', 'skills', 'docs/evidence/1880-frontend-prototype/gen', 'docs/evidence/1880-frontend-prototype/fixtures'], {encoding: 'utf8'}).stdout.trim();
+const st = spawnSync('git', ['-C', repoRoot, 'status', '--porcelain', '--', 'skills', 'docs/evidence/1880-frontend-prototype/gen', 'docs/evidence/1880-frontend-prototype/fixtures', 'docs/evidence/1880-frontend-prototype/measure'], {encoding: 'utf8'});
+if (st.status !== 0) refuse(`git status failed: ${st.stderr}`);
+const dirty = st.stdout.trim();
 if (dirty) refuse(`skills/・gen/・fixtures/に未commitの変更がある: ${dirty.split('\n')[0]}`);
 if (fs.existsSync(dir)) refuse(`exists ${dir}`);
 fs.mkdirSync(path.dirname(dir), {recursive: true});
@@ -114,6 +112,8 @@ fs.appendFileSync(ledger, JSON.stringify({at: new Date().toISOString(), case: tr
 // 出発点：fixtures/<cond>（node_modules・.nextを除く）と、同じcommitの配布Skill（skills/）を.claude/skills/へ。
 const work = path.join(dir, 'work');
 fs.mkdirSync(work, {recursive: true});
+// macOSの/tmp・/varは/private/…の別名なので、実pathでも比べる。
+const workReal = fs.realpathSync(work);
 fs.cpSync(path.join(evidence, 'fixtures', cond), work, {recursive: true, filter: (p) => !/(^|\/)(node_modules|\.next)(\/|$)/.test(p)});
 fs.cpSync(path.join(repoRoot, 'skills'), path.join(work, '.claude', 'skills'), {recursive: true});
 const head = spawnSync('git', ['-C', repoRoot, 'rev-parse', 'HEAD'], {encoding: 'utf8'}).stdout.trim();
@@ -137,9 +137,11 @@ for (const t of toolUses) toolCounts[t.name] = (toolCounts[t.name] ?? 0) + 1;
 const changed = [];
 walk(work, (p) => { const rel = path.relative(work, p); const h = sha(fs.readFileSync(p)); if (before.get(rel) !== h) changed.push({path: rel, added: !before.has(rel)}); });
 // 作業directoryの外を指したRead・Glob・Grep（--restrictedで拒否されるはずのもの。試みも記録する）。
-const inWork = (p) => typeof p === 'string' && (p === work || p.startsWith(work + path.sep) || !path.isAbsolute(p));
-const readsOutsideWork = toolUses.filter((t) => ['Read', 'Glob', 'Grep'].includes(t.name)).map((t) => t.input?.file_path ?? t.input?.path).filter((p) => p && !inWork(fs.existsSync(p) ? fs.realpathSync(p) : p) && !inWork(p));
-const meta = {schema: 'asc-1880-gen/v1', claudeCodeVersion: init.claude_code_version ?? null, readsOutsideWork, case: trial.case, condition: cond, rep: Number(rep), model: trial.model, ascCommit: head, envKeys: Object.keys(env),
+// Globのpatternに絶対pathや../があれば、それも対象として見る。
+const readsOutsideWork = toolUses.filter((t) => ['Read', 'Glob', 'Grep'].includes(t.name))
+  .flatMap((t) => [t.input?.file_path, t.input?.path, /^(\/|\.\.)/.test(t.input?.pattern ?? '') && t.name === 'Glob' ? t.input.pattern.replace(/\*.*$/, '') || '/' : null])
+  .filter((p) => outsideOf([work, workReal], p));
+const meta = {schema: 'asc-1880-gen/v1', userSkills: userSkillNames(), claudeCodeVersion: init.claude_code_version ?? null, readsOutsideWork, case: trial.case, condition: cond, rep: Number(rep), model: trial.model, ascCommit: head, envKeys: Object.keys(env),
   exit: r.status, signal: r.signal, spawnError: r.error?.message ?? null, wallMs,
   initModel: init.model ?? null, initTools: init.tools ?? null, initSkills: init.skills ?? null, initPlugins: init.plugins ?? null, initMcp: init.mcp_servers ?? null,
   resultSubtype: result.subtype ?? null, isError: result.is_error ?? null, costUsd: result.total_cost_usd ?? null,

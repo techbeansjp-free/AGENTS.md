@@ -1,8 +1,11 @@
-// 試行の生の記録（meta.json）から公開する要約を作り、台帳を写す。
+// 試行の生の記録（meta.json）から公開する要約を作る。台帳はruns-rootに依らない results/ledger.jsonl で、写さない。
+// 合計は条件・回ごとに確定の行を優先して数える（予約の行と二重に数えない）。
 // Usage: node summarize.mjs <runs-root> <results-dir>
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {readLedger, ledgerRuns} from './lib.mjs';
 
 const [runsRoot, resultsDir] = process.argv.slice(2);
 const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
@@ -25,6 +28,9 @@ for (const c of fs.readdirSync(runsRoot, {withFileTypes: true}).filter((e) => e.
 }
 fs.mkdirSync(resultsDir, {recursive: true});
 fs.writeFileSync(path.join(resultsDir, 'trials.json'), JSON.stringify({schema: 'asc-1880-trials/v1', trials}, null, 1) + '\n');
-fs.copyFileSync(path.join(runsRoot, 'ledger.jsonl'), path.join(resultsDir, 'ledger.jsonl'));
-const total = fs.readFileSync(path.join(runsRoot, 'ledger.jsonl'), 'utf8').split('\n').filter(Boolean).reduce((a, l) => a + (JSON.parse(l).costUsd ?? 0), 0);
+const ledger = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'results', 'ledger.jsonl');
+const runs = ledgerRuns(readLedger(ledger));
+const total = [...runs.values()].reduce((a, e) => a + (e.costUsd ?? 0), 0);
+const pending = [...runs.values()].filter((e) => e.costSource === 'pending').map((e) => `${e.condition}-r${e.rep}`);
+if (pending.length) console.error(`確定していない予約: ${pending.join(', ')}（予約額で数えた）`);
 console.log(JSON.stringify({trials: trials.map((t) => [t.condition, t.costUsd, t.numTurns, t.wallMs, t.resultSubtype]), ledgerTotalUsd: Number(total.toFixed(4))}));

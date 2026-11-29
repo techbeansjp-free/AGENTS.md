@@ -11,6 +11,10 @@ import path from 'node:path';
 
 const RAW = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\(|cubic-bezier\(|(?<![\w-])-?\d*\.?\d+(?:px|rem|em|vh|vw|ch|ms|s|dvh|svh)\b/;
 const ALLOWED_CSS = new Set(['0', '1px', '100%']);
+// 条件Bの検査6（Stylelintのplugin）と同じ、色の名前・緩急の語・文字の太さ。
+const NAMED = /(?<![\w-])(black|white|red|green|blue|gray|grey|orange|yellow|purple|pink|silver|navy|teal|maroon|olive|lime|aqua|fuchsia|brown|gold|indigo|violet|cyan|magenta|beige|coral|crimson|khaki|lavender|salmon|tomato|turquoise|darkgray|lightgray|darkblue|lightblue|darkred|darkgreen|whitesmoke|ghostwhite|snow|ivory)(?![\w-])/i;
+const EASING = /(?<![\w-])(ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end)(?![\w-])|steps\(/;
+const WEIGHT = /(?<![\w.-])([1-9]00|bold|bolder|lighter)(?![\w-])/;
 const PALETTE = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';
 const SPACE_UTIL = 'p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y|inset|inset-x|inset-y|top|right|bottom|left|start|end|w|h|size|min-w|min-h|max-w|max-h|translate-x|translate-y|scroll-m|scroll-p|indent|basis';
 const TOKEN_STEPS = new Set(['0', '1', '2', '4', '6', '8', '12']);
@@ -66,7 +70,9 @@ export function checkRawValues(root) {
     for (const d of body.matchAll(/(--[\w-]+|[a-z-]+)\s*:\s*([^;{}]+);/g)) {
       const v = d[2].replace(/var\(\s*--[\w-]+\s*\)/g, ' ');
       const raws = (v.match(new RegExp(RAW.source, 'g')) ?? []).filter((x) => !ALLOWED_CSS.has(x));
-      if (raws.length || (d[1] === 'z-index' && /^\s*-?\d+\s*$/.test(v))) found.push({rel, kind: 'css', value: `${d[1]}: ${d[2].trim()}`});
+      const prop = d[1];
+      const extra = NAMED.test(v) || (/(transition|animation|ease)/.test(prop) && EASING.test(v)) || (/(font-weight|^font$|weight)/.test(prop) && WEIGHT.test(v));
+      if (raws.length || extra || (prop === 'z-index' && /^\s*-?\d+\s*$/.test(v))) found.push({rel, kind: 'css', value: `${d[1]}: ${d[2].trim()}`});
     }
     for (const m of body.matchAll(/(--(?:sys|ref|comp)-[\w-]+)\s*:/g)) found.push({rel, kind: 'double-source', value: m[1]});
   }

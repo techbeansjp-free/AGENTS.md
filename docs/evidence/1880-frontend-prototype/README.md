@@ -11,8 +11,8 @@
 | path | 内容 |
 | --- | --- |
 | `fixtures/A`・`B`・`C` | 条件ごとの出発点（`package.json`とlockfile。`node_modules`は含めない）。共通：Next.js 16.4.6・React 19.3.1・TypeScript 5.9.3、serverで`<html data-theme>`を出すテーマ、`lang="ja"` |
-| `fixtures/B/tools/` | Tokenの生成と検査（依存なし）：[TOKEN_FORM.md](../1880-frontend-stack/TOKEN_FORM.md)の検査1〜5・7・8とTSXのstyleの直書き（`check-tokens.mjs`）、依存の境界（`check-boundaries.mjs`）、SCSSの直書き（検査6、Stylelintのplugin。局所のCSS変数・Sass変数・`var()`のfallbackも検査し、生成物以外の全`*.scss`が対象）。陽性・陰性の試験15件 |
-| `fixtures/C/tools/` | 同じ定義の直書きの検査（classの任意値、Tokenに結び付けていないTailwindの既定のthemeの値、CSS、CSS変数の手書きの定義、TSXのstyle）。試験3件 |
+| `fixtures/B/tools/` | Tokenの生成と検査（依存なし）：[TOKEN_FORM.md](../1880-frontend-stack/TOKEN_FORM.md)の検査1〜5・7・8とTSXのstyleの直書き（`check-tokens.mjs`）、依存の境界（`check-boundaries.mjs`）、SCSSの直書き（検査6、Stylelintのplugin。局所のCSS変数・Sass変数・`var()`のfallbackも検査し、生成物以外の全`*.scss`が対象）。陽性・陰性の試験16件（hostで13件、Stylelintの3件は導入後） |
+| `fixtures/C/tools/` | 同じ定義の直書きの検査（色の名前・緩急の語・文字の太さを含む。classの任意値、Tokenに結び付けていないTailwindの既定のthemeの値、CSS、CSS変数の手書きの定義、TSXのstyle）。試験3件 |
 | `prototypes/B`・`C` | 出発点に重ねる、手で作ったフォームの試作（B：React Aria ComponentsとSCSS Modules、C：shadcn/uiの部品5つ） |
 | `measure/` | containerでの導入・検査・build・測定（`container.mjs`）、Playwrightとaxe-coreの固定の手順（`measure.mjs`）、要約（`summarize.mjs`） |
 | `gen/`・[TRIAL_PLAN.md](TRIAL_PLAN.md) | 有料の試行の計画（固定）、生成の道具（`run-gen.mjs`）、測定の前の整え（`prepare-measure.mjs`）、要約（`summarize.mjs`） |
