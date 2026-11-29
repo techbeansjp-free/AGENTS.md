@@ -43,7 +43,7 @@
 | Data Visualization | 未確認 | ASCに記述なし。#1804 ui03（監視ダッシュボード）で測ったのは白黒での異常の読取り等で、値と表示の一致や欠けの表示は測っていない。#1815で`dataviz` Skillが2試行で呼ばれた（ASCの外。#1815はClaude Code自身が提供するSkillと推定している。Hostの能力と重なる可能性がある） |
 | Content Design | 実装済みだが未実証 | 異常時の文言は`skills/engineering-judgment/references/conditions-and-counterexamples.md`40行（engineering-judgmentの評価で配布。デザインの品質としては測っていない）。見出し・マイクロコピー・多言語の記述は無い（未確認） |
 | Responsive Design | 未確認 | 長文/overflow/responsiveは`contracts-and-ui.md`40行。#1815の「答えが見える幅」（各段階36幅）の欠けは、段階1で2幅（UI-03 S-r2・UI-07 B-r2の狭幅。ASCの本文は2/18で読まれた）、段階2で5幅（ui07で見えた幅がB 3/6・S 4/6、欠けは3＋2。本文18/18）、段階3で0幅（本文18/18）。#1815自身が段階1の差を偶然の範囲としている。欠けはあるが、ASCの有無・段階と結び付かず、不足とも十分とも言えない。層1（`first-view.mjs`）で継続して測れる |
-| Inclusive Design | 実装済みだが未実証 | `foundation-decisions.md`44行（自動検査だけで全適合としない）。補足：#1804では、現行（A）がui02・ui03の5/6試行で`contracts-and-ui.md`を読んだ。一方で、それを読まなかったB・D・E（0/18）もほぼ同じ下限を満たした（axe違反0・focus表示・reduced motion。Bのserious 1件を除く。reduced motionの採点は記述の有無で、#1804が弱点を記録している）。#1815段階1では現行のrelease（B）のUI-03 B-r3でaxeの違反8件、段階3では候補（S）のui03 S-r1で重大・深刻9件があった。下限の達成はモデルの能力で、ASCの寄与とは言えない。WCAGの版・レベルはproject契約で決める |
+| Inclusive Design | 実装済みだが未実証 | `foundation-decisions.md`44行（自動検査だけで全適合としない）。補足：#1804では、現行（A）がui02・ui03の5/6試行で`contracts-and-ui.md`を読んだ。一方で、それを読まなかったB・D・E（0/18）もほぼ同じ下限を満たした（axe違反0・focus表示・reduced motion。Bのserious 1件を除く。reduced motionの採点は記述の有無で、#1804が弱点を記録している）。#1815段階1では現行のrelease（B）のUI-03 B-r3でaxeの違反8件、段階3では候補（S）のui03 S-r1で重大・深刻9件があった。下限の達成はASCのreferenceの読込みと結び付かず、ASCの寄与とは言えない。WCAGの版・レベルはproject契約で決める |
 | Design System | 実装済みだが未実証 | token・部品の正本と検査は`foundation-decisions.md`42行・`contracts-and-ui.md`38行・`skills/contract-enforcement/references/counterexamples.md`10行。補足：#1804 ui08（既存デザインシステム）で現行は上限近く、外部Skillの誤発火は0（ASCの読込みは記録が無く未確認）。tokenの形式は#1880 |
 
 ## 既存Issueの状態（2026-11-29）
@@ -61,6 +61,6 @@
 | #1876 | open | モーションの中身と効果。Motion Tokenの中身の正本 |
 | #1880 | open | フロントエンド構成とtokenの形式。Motion Tokenの形式の正本 |
 
-18領域のどれも「実装・実証済み」に当たらない。下限を満たした記録はあるが、ASCのreferenceを読んだ条件と読まなかった条件で同じように満たしており、ASCの寄与を示さない。実証されたのは評価の方式（#1835の層2の校正）で、デザインの能力ではない。不足の根拠があるのはArt Directionだけである。
+18領域のどれも「実装・実証済み」に当たらない。アクセシビリティの下限は、ASCのreferenceを読んだ条件と読まなかった条件で同じように満たしており（#1804 ui02・ui03）、ASCの寄与を示さない。既存デザインシステムの再利用（ui08）は、ASCの読込みが記録されておらず、寄与を判定できない。実証されたのは評価の方式（#1835の層2の校正）で、デザインの能力ではない。不足の根拠があるのはArt Directionだけである。
 
 旧版（v0.4以前）の資料・`docs/evidence`の過去のharnessの写しは、現行v0.5の契約として扱っていない。
