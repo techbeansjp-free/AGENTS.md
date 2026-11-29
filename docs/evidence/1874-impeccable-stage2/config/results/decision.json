@@ -397,14 +397,58 @@
   "notCounted": 0,
   "nonInferior": true
  },
- "layer3": null,
+ "layer3": {
+  "perCase": {
+   "ui02-exhibition": {
+    "D": 2,
+    "A": 4,
+    "same": 2,
+    "skip": 0,
+    "forcedD": 0,
+    "forcedA": 0,
+    "notCounted": 0
+   },
+   "ui03-dashboard": {
+    "D": 2,
+    "A": 5,
+    "same": 1,
+    "skip": 0,
+    "forcedD": 0,
+    "forcedA": 0,
+    "notCounted": 0
+   },
+   "ui08-existing-ds": {
+    "D": 5,
+    "A": 1,
+    "same": 2,
+    "skip": 0,
+    "forcedD": 0,
+    "forcedA": 0,
+    "notCounted": 0
+   }
+  },
+  "n": 6,
+  "kD": 2,
+  "kA": 4,
+  "pD": 0.890625,
+  "pA": 0.34375,
+  "enough": false,
+  "effect": false,
+  "binomialHarm": false,
+  "businessHarmCases": [
+   "ui03-dashboard"
+  ],
+  "harm": true
+ },
  "cost": {
   "meanA": 0.26456137500000004,
   "meanD": 0.27556158333333336,
   "ratio": 1.0415790412842136,
   "ok": true
  },
- "step": null,
- "conclusion": "層3の答え待ち",
- "why": []
+ "step": 2,
+ "conclusion": "不採用（害）",
+ "why": [
+  "層3：業務の画面でownerのAがDより3組以上多い（ui03-dashboard）"
+ ]
 }
