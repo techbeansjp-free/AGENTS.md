@@ -13,7 +13,7 @@
 
 ## 固定
 
-固定の記録のcommit：未記録（`fixation.mjs init`の後にここへ書く）。
+固定の記録のcommit：`b5715e57f5c9ab89c07b7b7914a8b6f82a96403f`（`fixation.mjs init`、2026-11-29、台帳id `bbe58dd5-49aa-4a20-af92-f2ba2dd870a8`、共通の仕組みはorigin/main `d1e05ef9`（PR #1910）を取り込んだ版）。
 
 ## 実行（記録用）
 

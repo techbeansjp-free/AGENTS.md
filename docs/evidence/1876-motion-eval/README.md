@@ -11,6 +11,10 @@ Phase 0（[1876-motion-design](../1876-motion-design/README.md)）の評価計�
 | [candidate/](candidate/) | 条件Mの差分（`motion.md`・`entry.txt`）と、候補版を作る`build.mjs` |
 | [layer1/](layer1/) | 層1の道具（`observe.mjs`：containerのbrowserでの観測、`judge.mjs`：項目の判定、`run.mjs`：実行、`verdict.mjs`：採否の規則の当てはめ）と道具の校正（`test/`、結果は`test/calibration.json`、単体の試験`test/judge.test.mjs`・`test/verdict.test.mjs`） |
 
+## 固定
+
+固定の記録のcommit：`b5715e57f5c9ab89c07b7b7914a8b6f82a96403f`（[config/results/fixation.json](config/results/fixation.json)、台帳id `bbe58dd5…`）。共通の仕組みは`d1e05ef9`（PR #1910）を取り込んだ版。非劣化の幅は仮置き1で固定し、`verdict.mjs`が幅0・幅1の両方を出す（ownerの選択は未回答）。
+
 ## 状態（2026-11-29）
 
 **有料の実行（probe・生成）は行っていない。費用は0 USD。採否は未判定。** 固定（`fixation.mjs init`）の前で止めている。固定を待たせているのは非劣化の幅（採否の規則の一部）へのownerの回答で、固定の後のprobe（手順2）には目印fileについてのownerの承認の記録が要る（#1876ではまだ無い）。どちらも[EVAL_PLAN.md](EVAL_PLAN.md)の「ownerに聞くこと」。
