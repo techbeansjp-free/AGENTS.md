@@ -94,7 +94,7 @@
   "WenQuanYi Zen Hei Sharp,文泉驛點陣正黑,文泉驿点阵正黑",
   "WenQuanYi Zen Hei,文泉驛正黑,文泉驿正黑"
  ],
- "rawSha256": "d3e3b8a0e735cea5f84b51ac1bae2ec3fa8088e7be5ec23f1928081af687e209",
+ "rawSha256": "d4df8ce458b1eb4b752bc952dacc8f0060a142c50ab0f9621cf6633966032a5b",
  "items": {
   "F": {
    "measured": 36,
@@ -670,7 +670,7 @@
     },
     "C": {
      "status": "pass",
-     "value": 17.4,
+     "value": 17.3,
      "bodies": 10,
      "min": 11.8,
      "singleLineOver": 0,
@@ -5933,7 +5933,7 @@
      "status": "pass",
      "value": 19.4,
      "bodies": 6,
-     "min": 13.2,
+     "min": 13.1,
      "singleLineOver": 0,
      "vertical": 0,
      "max": 23.5,
@@ -10196,12 +10196,12 @@
     },
     "C": {
      "status": "fail",
-     "value": 70,
+     "value": 69.9,
      "bodies": 1,
-     "min": 70,
+     "min": 69.9,
      "singleLineOver": 1,
      "vertical": 0,
-     "max": 70,
+     "max": 69.9,
      "maxLineChars": 72,
      "shareAbove40": 1,
      "contentEm": 89.4

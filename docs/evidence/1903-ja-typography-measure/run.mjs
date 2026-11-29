@@ -231,6 +231,7 @@ export function checkFixture(raw, expected) {
       if (!pg) { bad.push(`${key} ${w}: no record`); continue; }
       const m = measureWidth(pg);
       for (const [item, st] of Object.entries(exp.items ?? {})) if (m[item].status !== st) bad.push(`${key} ${w} ${item}: ${m[item].status} (expected ${st}) ${m[item].reason ?? ''}`);
+      for (const [k, n] of Object.entries(exp.W1 ?? {})) { const got = (m.W1.letter?.[k] ?? 0) + (m.W1.digit?.[k] ?? 0); if (got !== n) bad.push(`${key} ${w} W1 ${k}: ${got} (expected ${n})`); }
       for (const ec of exp.containers ?? []) {
         const c = pg.containers.find((x) => (ec.cls === undefined || x.cls === ec.cls) && (!ec.tag || x.tag === ec.tag));
         if (!c) { bad.push(`${key} ${w} container ${JSON.stringify(ec)}: not found`); continue; }

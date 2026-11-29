@@ -184,7 +184,8 @@ function measurePage() {
         if (b.spaceBefore > 1 || b.atomicBefore) continue;
         if (!((KANA_KANJI.test(a.ch) && LAT.test(b.ch)) || (LAT.test(a.ch) && KANA_KANJI.test(b.ch)))) continue;
         const lat = LAT.test(a.ch) ? a.ch : b.ch;
-        wa.push({g: Number(((b.i0 - a.i1) / ((a.fs + b.fs) / 2)).toFixed(3)), kind: /[0-9]/.test(lat) ? 'digit' : 'letter'});
+        // unrounded: run.mjs compares it with 0.125 em and 0.5 em and rounds only what it shows
+        wa.push({g: (b.i0 - a.i1) / ((a.fs + b.fs) / 2), kind: /[0-9]/.test(lat) ? 'digit' : 'letter'});
       }
     }
     const rec = {
@@ -192,7 +193,7 @@ function measurePage() {
       n: chars.length, ja: jaCount, vertical, fs, lineHeight: dcs.lineHeight, lsPx: dcs.letterSpacing === 'normal' ? 0 : parseFloat(dcs.letterSpacing),
       family: dcs.fontFamily, langJa: c.matches(':lang(ja)'),
       styles: {lineBreak: dcs.lineBreak, wordBreak: dcs.wordBreak, overflowWrap: dcs.overflowWrap, whiteSpace: dcs.whiteSpace, textWrap: dcs.textWrap ?? null, textAutospace: dcs.textAutospace ?? null},
-      lines: lines.length, softBreaks, skippedBreaks, pitchPx: pitch, maxLineEm: Number(maxLine.toFixed(2)), maxLineChars, contentEm: Number(contentEm.toFixed(2)),
+      lines: lines.length, softBreaks, skippedBreaks, pitchPx: pitch, maxLineEm: maxLine /* unrounded: C is judged on it (run.mjs rounds the shown values) */, maxLineChars, contentEm: Number(contentEm.toFixed(2)),
       kanjiAdvancePx, kanjiPairs: adv.length, hasLatinRun: /[A-Za-z0-9]{2}/.test(seq.map((s) => (s.ch ?? ' ')).join('')),
       violations, breaks, wa, peIds: [...new Set(chars.map((s) => peId(s.pe)))],
     };
