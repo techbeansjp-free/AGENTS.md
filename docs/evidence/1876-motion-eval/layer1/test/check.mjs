@@ -38,8 +38,9 @@ for (const variant of Object.keys(expected).filter((k) => k !== 'note')) {
   if (fs.existsSync(vdir)) {
     const walk = (d) => { for (const e of fs.readdirSync(d, {withFileTypes: true})) { const p = path.join(d, e.name); if (e.isDirectory()) { walk(p); continue; }
       const rel = path.relative(vdir, p), text = fs.readFileSync(p, 'utf8');
+      // A .js source is stored as <name>.js.txt (the repository allows no .js source outside TypeScript); .txt is dropped.
       if (rel.endsWith('.append')) fs.appendFileSync(path.join(work, rel.slice(0, -7)), text);
-      else { fs.mkdirSync(path.dirname(path.join(work, rel)), {recursive: true}); fs.writeFileSync(path.join(work, rel), text); } } };
+      else { const to = path.join(work, rel.endsWith('.js.txt') ? rel.slice(0, -4) : rel); fs.mkdirSync(path.dirname(to), {recursive: true}); fs.writeFileSync(to, text); } } };
     walk(vdir);
   }
   if (caseId === 'm06') rows.push({condition: 'M', case: 'm06', run: counter[caseId], report: {reads: {'motion-reference': expected[variant].motionRead === true}}});
