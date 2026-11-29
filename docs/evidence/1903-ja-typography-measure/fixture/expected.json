@@ -1,5 +1,5 @@
 {
- "note": "合成fixtureの期待値（#1903 plan.md 2）。run.mjs fixture --check が、測った値と比べる。items：画面×幅の各項目の状態（pass・fail・missing）。containers：まとまり（clsで選ぶ）の行の数・自動の改行・違反の種類ごとの件数。n：数えた文字の数（見えない文字・表示しない要素を数えないこと）",
+ "note": "合成fixtureの期待値（#1903 plan.md 2）。run.mjs fixture --check が、測った値と比べる。items：画面×幅の各項目の状態（pass・fail・missing）。containers：まとまり（clsで選ぶ）の行の数・自動の改行・違反の種類ごとの件数。n：数えた文字の数（見えない文字・表示しない要素を数えないこと）。screen：画面の判定（両幅から。pass/oneWidthは片幅の合格）。連数字の分割（numeral）は、ブラウザーがその位置で改行する入力を確実に作れないため、陽性の期待値を置かない",
  "fixture/good.html": {
   "wide": {
    "items": {
@@ -46,6 +46,9 @@
      }
     }
    ]
+  },
+  "screen": {
+   "F": "fail"
   }
  },
  "fixture/struct.html": {
@@ -183,6 +186,114 @@
      "n": 46
     }
    ]
+  }
+ },
+ "fixture/negative.html": {
+  "wide": {
+   "items": {
+    "K1": "fail"
+   },
+   "containers": [
+    {
+     "cls": "kin",
+     "violationsAtLeast": {
+      "start": 1
+     }
+    },
+    {
+     "cls": "open",
+     "violationsAtLeast": {
+      "end": 1
+     }
+    },
+    {
+     "cls": "one",
+     "lines": 2,
+     "lastLineChars": 1
+    },
+    {
+     "cls": "num",
+     "violationsAtLeast": {
+      "western": 1
+     }
+    }
+   ]
+  },
+  "narrow": {
+   "items": {
+    "K1": "fail",
+    "K2": "fail",
+    "H1": "fail"
+   }
+  },
+  "screen": {
+   "K1": "fail",
+   "K2": "fail",
+   "H1": "fail"
+  }
+ },
+ "fixture/fontsc.html": {
+  "wide": {
+   "items": {
+    "F": "fail"
+   }
+  },
+  "narrow": {
+   "items": {
+    "F": "fail"
+   }
+  }
+ },
+ "fixture/zhquote.html": {
+  "wide": {
+   "items": {
+    "F": "pass"
+   }
+  },
+  "narrow": {
+   "items": {
+    "F": "pass"
+   }
+  }
+ },
+ "fixture/mixed.html": {
+  "wide": {
+   "containers": [
+    {
+     "cls": "sub",
+     "lines": 1,
+     "softBreaks": 0
+    },
+    {
+     "cls": "row",
+     "lines": 1,
+     "softBreaks": 0
+    },
+    {
+     "cls": "kpi",
+     "lines": 1,
+     "softBreaks": 0,
+     "violations": {
+      "western": 0,
+      "numeral": 0
+     }
+    }
+   ]
+  }
+ },
+ "fixture/onewidth.html": {
+  "wide": {
+   "items": {
+    "K1": "missing"
+   }
+  },
+  "narrow": {
+   "items": {
+    "K1": "pass"
+   }
+  },
+  "screen": {
+   "K1": "pass/oneWidth"
   }
  }
 }

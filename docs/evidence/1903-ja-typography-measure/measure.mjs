@@ -90,8 +90,9 @@ function measurePage() {
         const fs = parseFloat(cs(it.pe).fontSize);
         // inline axis start/end, block axis start/end
         const [i0, i1] = vertical ? [r.top, r.bottom] : [r.left, r.right];
-        // block-direction position of the character's box start (horizontal: top; vertical-rl: right edge, mirrored)
-        const bp = !vertical ? r.top : /lr$/.test(ccs.writingMode) ? r.left : -r.right;
+        // block-direction position of the character (plan.md 4): horizontal: box bottom (close to the baseline, so mixed
+        // sizes on one line differ by only ~0.29 x the size difference); vertical: box centre (central baseline), mirrored for rl
+        const bp = !vertical ? r.bottom : /lr$/.test(ccs.writingMode) ? (r.left + r.right) / 2 : -(r.left + r.right) / 2;
         seq.push({ch, i0, i1, bp, fs, pe: it.pe});
       }
     }
@@ -105,12 +106,12 @@ function measurePage() {
       if (s.forced) { pendingForced = true; continue; }
       if (s.atomic) { pendingAtomic = true; continue; }
       if (s.space) { pendingSpace++; continue; }
-      // new line: the box start moved in the block direction by more than half of the larger character size (plan.md 4).
+      // new line: the position moved in the block direction by more than half of the larger character size (plan.md 4).
       // Character boxes are the font's ascent+descent, not the line height, so boxes of adjacent lines can overlap.
       if (!cur || s.bp - cur.bp > 0.5 * Math.max(cur.maxFs, s.fs)) {
         cur = {chars: [], bp: s.bp, maxFs: s.fs, forcedBefore: pendingForced || !lines.length, atomicBefore: pendingAtomic, spaceBefore: pendingSpace};
         lines.push(cur);
-      } else { cur.bp = Math.min(cur.bp, s.bp); cur.maxFs = Math.max(cur.maxFs, s.fs); }
+      } else { cur.bp = Math.max(cur.bp, s.bp); cur.maxFs = Math.max(cur.maxFs, s.fs); }
       cur.chars.push({...s, spaceBefore: pendingSpace, atomicBefore: cur.chars.length ? pendingAtomic : false});
       pendingForced = false; pendingAtomic = false; pendingSpace = 0;
     }
@@ -140,7 +141,7 @@ function measurePage() {
       if (END_NG.has(prev)) violations.push({type: 'end', ch: prev, ctx: ctx(li)});
       let split = null;
       if (!lines[li].spaceBefore) {
-        if (LAT.test(prev) && LAT.test(next) && !/[-‐]/.test(prev)) split = 'western';
+        if (LAT.test(prev) && LAT.test(next)) split = 'western';
         else if ((/[,.:]/.test(prev) && /[0-9]/.test(prev2) && /[0-9]/.test(next)) || (/[0-9]/.test(prev) && /[,.:]/.test(next) && /[0-9]/.test(next2))) split = 'numeral';
       }
       if (split) {
@@ -189,7 +190,7 @@ function measurePage() {
       family: dcs.fontFamily, langJa: c.matches(':lang(ja)'),
       styles: {lineBreak: dcs.lineBreak, wordBreak: dcs.wordBreak, overflowWrap: dcs.overflowWrap, whiteSpace: dcs.whiteSpace, textWrap: dcs.textWrap ?? null, textAutospace: dcs.textAutospace ?? null},
       lines: lines.length, softBreaks, skippedBreaks, pitchPx: pitch, maxLineEm: Number(maxLine.toFixed(2)), maxLineChars, contentEm: Number(contentEm.toFixed(2)),
-      kanjiAdvancePx, kanjiPairs: adv.length, hasLatinRun: /[A-Za-z0-9]{2}/.test(chars.map((s) => s.ch).join('')),
+      kanjiAdvancePx, kanjiPairs: adv.length, hasLatinRun: /[A-Za-z0-9]{2}/.test(seq.map((s) => (s.ch ?? ' ')).join('')),
       violations, wa, peIds: [...new Set(chars.map((s) => peId(s.pe)))],
     };
     if (heading) {
@@ -197,6 +198,8 @@ function measurePage() {
       const last = lines[lines.length - 1].chars.map((s) => s.ch);
       while (last.length && TRAIL_PUNCT.has(last[last.length - 1])) last.pop(); // only trailing punctuation (plan.md 6 H1)
       rec.lastLineChars = last.length;
+      const ll = lines[lines.length - 1];
+      rec.lastLineSoft = lines.length >= 2 && !ll.forcedBefore && !ll.atomicBefore; // the last line was started by an automatic break
       let kata = 0;
       for (let li = 1; li < lines.length; li++) {
         if (lines[li].forcedBefore || lines[li].atomicBefore) continue;

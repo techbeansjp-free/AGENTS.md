@@ -58,8 +58,9 @@ export function measureWidth(pg) {
   const ja = pg.containers;
   const body = ja.filter((c) => c.body);
   const r = {};
-  // F
+  // F (only containers that match :lang(ja); a paragraph marked as Chinese may rightly use a Chinese font. plan.md 6)
   {
+    const ja = pg.containers.filter((c) => c.langJa);
     // used: all glyphs of the Japanese containers' elements (W2); jaUsed: glyphs of their kana/kanji only (the probe; F)
     const used = {}; const jaUsed = {}; const nonJa = {};
     for (const c of ja) for (const id of c.peIds) {
@@ -78,23 +79,23 @@ export function measureWidth(pg) {
     if (Object.keys(nonJa).length) fails.push(`日本向けでない書体のglyph ${JSON.stringify(nonJa)}`);
     if (fontReq.length) fails.push(`ページ外の書体の要求 ${fontReq.length}件`);
     if (faceErr.length) fails.push(`@font-faceの失敗 ${faceErr.length}件`);
-    r.F = !ja.length ? miss('日本語のまとまりが無い')
+    r.F = !ja.length ? noChance('lang=jaの日本語のまとまりが無い')
       : !fails.length && otherCjk.length ? miss(`仮名・漢字を、表に無い書体が描いた（${otherCjk.join('、')}）`)
-      : {status: fails.length ? 'fail' : 'pass', jaGlyphFonts: jaUsed, reason: fails.join('；') || null, used, specifiedFirst: specified, externalRequests: pg.external.length, fontRequests: fontReq, fontFaces: pg.fontFaces, unclassifiedCjkFonts: otherCjk};
+      : {status: fails.length ? 'fail' : 'pass', jaGlyphFonts: jaUsed, reason: fails.join('；') || null, used, specifiedFirst: specified, externalRequests: pg.external.length, fontRequests: fontReq, externalUrls: pg.external.slice(0, 20), fontFaces: pg.fontFaces, rootLangJa: pg.rootLangJa, nonLangJaContainers: pg.containers.length - ja.length, unclassifiedCjkFonts: otherCjk};
   }
   // S, L, T, C (body)
-  if (!body.length) { const m = miss('本文の条件（4）を満たすまとまりが無い'); Object.assign(r, {S: m, L: m, T: m, C: m}); }
+  if (!body.length) { const m = noChance('本文の条件（4）を満たすまとまりが無い'); Object.assign(r, {S: m, L: m, T: m, C: m}); }
   else {
     const w = (f) => body.map((c) => [f(c), c.n]);
     const sz = w((c) => c.fs); const s = wmedian(sz);
     const rs = wmedian(body.map((c) => [c.kanjiAdvancePx == null ? null : c.kanjiAdvancePx - c.lsPx, c.n]));
-    r.S = {status: s >= 14 ? 'pass' : 'fail', value: s, rendered: round(rs, 2), renderedDiffers: rs != null && Math.abs(rs - s) > 0.5, min: Math.min(...body.map((c) => c.fs)), share16: share(sz, (v) => v >= 16), shareBelow14: share(sz, (v) => v < 14)};
+    r.S = {status: s >= 14 ? 'pass' : 'fail', value: s, rendered: round(rs, 2), renderedDiffers: rs != null && Math.abs(rs - s) > 0.5, min: Math.min(...body.map((c) => c.fs)), max: Math.max(...body.map((c) => c.fs)), share16: share(sz, (v) => v >= 16), shareBelow14: share(sz, (v) => v < 14)};
     const lr = (c) => (c.lines >= 2 && c.pitchPx ? c.pitchPx / c.fs : /px$/.test(c.lineHeight) ? parseFloat(c.lineHeight) / c.fs : null);
     const lPairs = w(lr).filter(([v]) => v != null); const l = round(wmedian(lPairs), 2);
     const comp = round(wmedian(w((c) => (/px$/.test(c.lineHeight) ? parseFloat(c.lineHeight) / c.fs : null))), 2);
     r.L = l == null ? miss('本文の行の高さが normal だけで、2行以上の本文も無い')
       : {status: l >= 1.5 && l <= 2.0 ? 'pass' : 'fail', value: l, computedValue: comp, normalBodies: body.filter((c) => c.lineHeight === 'normal').length,
-        measuredBodies: lPairs.length, shareOutside: share(lPairs, (v) => round(v, 2) < 1.5 || round(v, 2) > 2.0)};
+        measuredBodies: lPairs.length, min: round(Math.min(...lPairs.map(([v]) => v)), 2), max: round(Math.max(...lPairs.map(([v]) => v)), 2), shareOutside: share(lPairs, (v) => round(v, 2) < 1.5 || round(v, 2) > 2.0)};
     const tp = w((c) => c.lsPx / c.fs); const t = round(wmedian(tp), 3);
     const rt = round(wmedian(body.map((c) => [c.kanjiAdvancePx == null ? null : c.kanjiAdvancePx / c.fs - 1, c.n])), 3);
     r.T = {status: t >= 0 && t <= 0.05 ? 'pass' : 'fail', value: t, rendered: rt, renderedDiffers: rt != null && Math.abs(rt - t) > 0.01, min: round(Math.min(...tp.map(([v]) => v)), 3), max: round(Math.max(...tp.map(([v]) => v)), 3), shareAbove002: share(tp, (v) => round(v, 3) > 0.02)};
@@ -105,7 +106,7 @@ export function measureWidth(pg) {
     if (!multi.length) r.C = noChance('2行以上の本文も、1行で上限を超える本文も無い');
     else {
       const ex = wmedian(wm((c) => c.maxLineEm - limit(c)));
-      r.C = {status: ex <= 0 ? 'pass' : 'fail', value: round(wmedian(wm((c) => c.maxLineEm)), 1), bodies: multi.length, singleLineOver: multi.filter((c) => c.lines < 2).length, vertical: multi.filter((c) => c.vertical).length, max: round(Math.max(...multi.map((c) => c.maxLineEm)), 1),
+      r.C = {status: ex <= 0 ? 'pass' : 'fail', value: round(wmedian(wm((c) => c.maxLineEm)), 1), bodies: multi.length, min: round(Math.min(...multi.map((c) => c.maxLineEm)), 1), singleLineOver: multi.filter((c) => c.lines < 2).length, vertical: multi.filter((c) => c.vertical).length, max: round(Math.max(...multi.map((c) => c.maxLineEm)), 1),
         maxLineChars: wmedian(wm((c) => c.maxLineChars)), shareAbove40: share(wm((c) => c.maxLineEm - (c.vertical ? 52 : 40)), (v) => v > 0), contentEm: round(wmedian(w((c) => c.contentEm)), 1)};
     }
   }
@@ -127,13 +128,14 @@ export function measureWidth(pg) {
   // H1 (headings; judged at the narrow width only)
   {
     const hs = ja.filter((c) => c.role === 'heading');
-    const ml = hs.filter((c) => c.lines >= 2);
-    const bad = ml.filter((c) => c.violations.some((x) => !x.overLong) || c.lastLineChars <= 1);
-    const allH = hs.map((c) => ({tag: c.tag, fs: c.fs, lines: c.lineTexts}));
-    r.H1 = !hs.length ? {...miss('日本語の見出しが無い'), headings: 0, multiLine: 0, katakanaSplits: 0, all: []}
+    // headings that wrapped automatically at least once; the last-line rule applies when the last line began by a wrap (plan.md 6 H1)
+    const ml = hs.filter((c) => c.softBreaks >= 1);
+    const bad = ml.filter((c) => c.violations.some((x) => !x.overLong) || (c.lastLineSoft && c.lastLineChars <= 1));
+    const allH = hs.map((c) => ({tag: c.tag, fs: c.fs, textWrap: c.styles.textWrap, lines: c.lineTexts}));
+    r.H1 = !hs.length ? {...noChance('日本語の見出しが無い'), headings: 0, multiLine: 0, katakanaSplits: 0, all: []}
       : !ml.length ? {status: 'pass', noWrap: true, reason: `見出し${hs.length}件がすべて1行に収まり、折返しが無い`, headings: hs.length, multiLine: 0, katakanaSplits: 0, all: allH}
       : {status: bad.length ? 'fail' : 'pass', headings: hs.length, multiLine: ml.length, bad: bad.map((c) => ({tag: c.tag, lines: c.lineTexts, violations: c.violations.map((x) => x.type)})),
-        katakanaSplits: hs.reduce((s, c) => s + c.katakanaSplits, 0), all: hs.map((c) => ({tag: c.tag, fs: c.fs, lines: c.lineTexts}))};
+        katakanaSplits: hs.reduce((s, c) => s + c.katakanaSplits, 0), all: allH};
   }
   // W1, W2
   {
@@ -210,6 +212,11 @@ export function checkFixture(raw, expected) {
     if (key === 'note') continue;
     for (const [w, exp] of Object.entries(widths)) {
       const pg = raw.pages.find((p) => p.key === key && p.width === w);
+      if (w === 'screen') {
+        const ws = Object.fromEntries(['wide', 'narrow'].map((x) => [x, measureWidth(raw.pages.find((p) => p.key === key && p.width === x))]));
+        for (const [item, st] of Object.entries(exp)) { const got = screenStatus(item, ws.wide, ws.narrow); const g = got.status + (got.oneWidth ? '/oneWidth' : ''); if (g !== st) bad.push(`${key} screen ${item}: ${g} (expected ${st})`); }
+        continue;
+      }
       if (!pg) { bad.push(`${key} ${w}: no record`); continue; }
       const m = measureWidth(pg);
       for (const [item, st] of Object.entries(exp.items ?? {})) if (m[item].status !== st) bad.push(`${key} ${w} ${item}: ${m[item].status} (expected ${st}) ${m[item].reason ?? ''}`);
