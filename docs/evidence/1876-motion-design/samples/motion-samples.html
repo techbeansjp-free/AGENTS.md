@@ -42,7 +42,7 @@
   .panel[data-closed] { transform: translateY(var(--motion-distance-small)); opacity: 0; pointer-events: none;
     transition-duration: var(--motion-duration-short); transition-timing-function: var(--motion-easing-exit); }
 
-  /* 3. Stagger：20ms間隔、5件で合計100ms */
+  /* 3. Stagger：20ms間隔。5件で最後の遅延は80ms、200msの遷移を足して完了まで280ms */
   .list li { list-style: none; opacity: 1; transform: none;
     transition: opacity var(--motion-duration-medium) var(--motion-easing-enter) calc(var(--i) * var(--motion-stagger-step)),
                 transform var(--motion-duration-medium) var(--motion-easing-enter) calc(var(--i) * var(--motion-stagger-step)); }
@@ -59,6 +59,7 @@
   <button id="save">保存</button>
   <button id="save-fail">保存（失敗を模擬）</button>
   <p class="status" id="status" role="status">未保存</p>
+  <p>同じ結果を続けて表示するときは時刻を併記し、文言を変えて支援技術に再び通知させます。</p>
 </section>
 
 <section>
@@ -81,14 +82,15 @@
   <label for="mail">メールアドレス</label>
   <input id="mail" type="email" aria-describedby="mail-error">
   <button id="check">確認</button>
-  <p id="mail-error"></p>
+  <p id="mail-error" role="alert"></p>
 </section>
 
 <script>
   // 作業者の自作。状態を先に確定し、動きはclassの付け外しだけで行う。
   const status = document.getElementById('status');
   function showStatus(text) {
-    status.textContent = text;            // 情報は即時に確定する
+    const t = new Date().toLocaleTimeString('ja-JP');
+    status.textContent = text + '（' + t + '）';   // 情報は即時に確定する。時刻で同じ文言の繰返しを避ける
     status.setAttribute('data-fresh', '');
     requestAnimationFrame(() => requestAnimationFrame(() => status.removeAttribute('data-fresh')));
   }
@@ -117,6 +119,7 @@
     const ok = input.value === '' ? false : input.checkValidity();
     input.setAttribute('aria-invalid', String(!ok));
     err.textContent = ok ? '' : 'メールアドレスの形式で入力してください（例：name@example.jp）。';
+    if (!ok) input.focus();
   });
 </script>
 </body>
