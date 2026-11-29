@@ -6,7 +6,7 @@
 
 - 取得日：2026-11-30。各repositoryを作業者のscratchの新しい空のdirectoryへ、`git clone --depth 1 --filter=blob:limit=512k`（hookを`/dev/null`へ向けて無効、LFSのsmudgeを無効）で取得した。512 KBを超えるblob（動画・音・font・大きい画像）は取得していない。
 - 読んだのはREADME・LICENSE・CREDITS・license関係の文書・依存の宣言・Skill／promptの本文と、外部通信の箇所である。コード・script・Hook・installは実行していない。外部への送信は無い。
-- 本文は写していない。要約・pathの名前・licenseの名前・数値だけを書く。読取りの一部は読取り専用のサブエージェント（Explore、Sonnet）に分担させ、進行役が原文で確かめたのは、表で「確認」と書いた行のうち、行番号を示した箇所だけである（Remotionの`LICENSE.md`3・16〜23・27・31・43行、`faq.mdx`114〜157行、`telemetry.mdx`36・70〜73・82・93行、`register-usage-event.ts`109行、HyperFramesの`telemetry/config.ts`455行と`skills/hyperframes/SKILL.md`8行、lottie-webの`ExpressionManager.js`440行と`AnimationItem.js`の`pause`、HyperFramesの`LICENSE`と`CREDITS.md`31〜33・44・62行、mg-styles-15の`README.md`38・142〜144行）。表の各行で、原文で確かめた事実には行番号を付け、それ以外を含む行は項目名に「（要約、未確認）」と付けた。それ以外の記述はサブエージェントの要約で、進行役は原文を確かめていない。
+- 本文は写していない。要約・pathの名前・licenseの名前・数値だけを書く。読取りの一部は読取り専用のサブエージェント（Explore、Sonnet）に分担させ、進行役が原文で確かめたのは、表で「確認」と書いた行のうち、行番号を示した箇所だけである（Remotionの`LICENSE.md`3・16〜23・27・31・43行、`faq.mdx`114〜157行、`telemetry.mdx`36・70〜73・82・93行、`register-usage-event.ts`109行、HyperFramesの`telemetry/config.ts`455行と`skills/hyperframes/SKILL.md`8行、lottie-webの`ExpressionManager.js`440行と`AnimationItem.js`の`pause`、HyperFramesの`LICENSE`と`CREDITS.md`31〜33・44・62行、mg-styles-15の`README.md`38・142〜144行）。「（要約、未確認）」と付けた行の行番号はサブエージェントが示したもので、進行役は確かめていない。「（確認）」の行でも、この一覧に無い行番号の無い主張は要約で、未確認である。それ以外の記述はサブエージェントの要約で、進行役は原文を確かめていない。
 
 ## 固定点
 
