@@ -1,0 +1,2 @@
+#phone { transition: border-color var(--motion-duration-short, 100ms) var(--motion-easing-standard); }
+@media (prefers-reduced-motion: reduce) { .input, .button { transition-duration: 0ms; } }

@@ -1,0 +1,4 @@
+.save-status { margin: 0; font-size: 14px; position: relative; top: 0; }
+.save-status.is-shown { animation: status-drop 300ms ease-out; }
+@keyframes status-drop { from { top: -12px; opacity: 0; } to { top: 0; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .save-status.is-shown { animation: none; } }

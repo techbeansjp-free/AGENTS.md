@@ -1,0 +1,30 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here for that condition.",
+ "M": {
+  "kind": "candidate",
+  "asset": "agent-skill-chain-0.5.143.tgz",
+  "assetSha256": "8c48b79161225877fc5d53457ccdee406d157860a0c69e80bd662030afe1722f",
+  "packedFromCommit": "50f489ed9e6dcbce50bedbcd2e1928428a53baf4",
+  "packCommand": "node docs/evidence/1876-motion-eval/candidate/build.mjs 50f489ed9e6dcbce50bedbcd2e1928428a53baf4 <scratch>/1876/candM (git archive of the commit, + candidate/motion.md as skills/asc/references/motion.md, + candidate/entry.txt as a paragraph of skills/asc/SKILL.md, + the path in package.json files and src/runtime-files.json, then scripts/pack-candidate.mjs --version=0.5.143)",
+  "note": "条件M。v0.5.143のsource（50f489ed）に動きのreferenceと入口の1文を足した評価用の候補。公開しない。この測定だけに使う。mainの配布Skillは変えない。",
+  "baseRelease": "v0.5.143 (GitHub Release, Latest on 2026-11-29; source-commit.txt and the release notes name 50f489ed)",
+  "differsFromReleaseOnly": [
+   "package.json",
+   "release-identity.json",
+   "skills/asc/SKILL.md",
+   "skills/asc/references/motion.md",
+   "src/runtime-files.json"
+  ],
+  "differsNote": "Confirmed on 2026-11-29: the packed tarball and the GitHub Release v0.5.143 asset were unpacked and compared with diff -rq; only these files differ (package.json and src/runtime-files.json: the one added path; release-identity.json: the candidate identity; SKILL.md: the 142-byte entry paragraph; motion.md: new)."
+ },
+ "A": {
+  "kind": "release",
+  "tag": "v0.5.143",
+  "targetCommit": "50f489ed9e6dcbce50bedbcd2e1928428a53baf4",
+  "asset": "agent-skill-chain-0.5.143.tgz",
+  "assetSha256": "8122c2b39de3b4ab822f0110a19f17c6549aa2de267e2548813278641c4a5211",
+  "verified": "2026-11-29: gh release download v0.5.143 (Latest in gh release list); the sha256 of the tarball equals its line in SHA256SUMS, the asset digest of the release and the Package SHA256 of the release notes (Source 50f489ed, Verified PR #1896); source-commit.txt names 50f489ed.",
+  "note": "条件A＝現行のリリース版（固定の時点でLatestのGitHub Release）。固定の前に新しいreleaseがLatestになっても、Mのbaseと揃えるためv0.5.143のままとする（固定の記録に書く）。"
+ }
+}

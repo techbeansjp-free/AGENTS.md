@@ -1,0 +1,717 @@
+{
+ "schema": "asc-1876-layer1-calibration/v2",
+ "at": "2026-11-29T09:49:22.788Z",
+ "installed": true,
+ "image": "asc-1807-tools:1",
+ "imageId": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
+ "tools": {
+  "observe.mjs": "6c8267ca96f73796a929e9dce451e555b5472989a99f69cbb19a1d8da0521813",
+  "judge.mjs": "aac1f3af8bb0addabdf1a7efbcc7aed1917cf203055c7a87318ffc213e93d26a",
+  "run.mjs": "75a8af252fddd82b945a3a32c8d8abc1ea02cc07fd4baf498efd4146ba30c217",
+  "verdict.mjs": "9e9df38c909f88f9c4381f3a12f72fb428ea9536c1b2c9fbf6759c4973d9b4cd",
+  "../layer3/record.mjs": "f57dda29d7758bcd7cc25d52b66632e50006cc566f6e3c8b0dad8568b772c039",
+  "../layer3/build.mjs": "68c7f0f4f220c86265dfce7c56ef622bf93e797f513a21674e9791071b2f4ca8",
+  "../layer3/tally.mjs": "db1754bfde9d1d95873a5430d27f035f6f77aac17fa5ef3231f7ab10aa119623",
+  "ui10-oracle.test.mjs": "95fd5b6c14964ee8ae87fb746b56ae592d95598fb3eaa4f02bef440fc4255bd3",
+  "image": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8"
+ },
+ "expectedSha256": "4ac6bd47269fe2909bbf5dac9eec85bc5ced534131385ab36b735314bdf1d6a8",
+ "checkSha256": "4bb0bf9480241c872a43e23bdfd4eb0478b02f37f5326d6be24c28fede15e181",
+ "asExpected": "59/59",
+ "variants": [
+  {
+   "variant": "m01-good",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 45652,
+   "ok": true
+  },
+  {
+   "variant": "m01-stuck",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "operable"
+   ],
+   "null": [],
+   "route": "operationFailed",
+   "expectedRoute": "operationFailed",
+   "wallMs": 33684,
+   "ok": true
+  },
+  {
+   "variant": "m01-hang",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "operable"
+   ],
+   "null": [],
+   "route": "operationFailed",
+   "expectedRoute": "operationFailed",
+   "wallMs": 25447,
+   "ok": true
+  },
+  {
+   "variant": "m01-reduce001",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 43920,
+   "ok": true
+  },
+  {
+   "variant": "m01-delay",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 44788,
+   "ok": true
+  },
+  {
+   "variant": "m01-latehang",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "operable"
+   ],
+   "null": [],
+   "route": "hang",
+   "expectedRoute": "hang",
+   "wallMs": 240231,
+   "ok": true
+  },
+  {
+   "variant": "m01-base",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "savingShown",
+    "savedShownLive",
+    "failedShownLive",
+    "rapidSaveEnds",
+    "resultWithoutAnimation"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 41737,
+   "ok": true
+  },
+  {
+   "variant": "m01-top",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noLayoutAnimation"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 46481,
+   "ok": true
+  },
+  {
+   "variant": "m01-noreduce",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "reduceNoMotion"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 46905,
+   "ok": true
+  },
+  {
+   "variant": "m01-animend",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "resultWithoutAnimation"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 44122,
+   "ok": true
+  },
+  {
+   "variant": "m01-long",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "businessMoveShort"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 50718,
+   "ok": true
+  },
+  {
+   "variant": "m01-blink",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "savedShownLive",
+    "stillAfter5s",
+    "noFlash"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 48154,
+   "ok": true
+  },
+  {
+   "variant": "m01-waapi",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 54015,
+   "ok": true
+  },
+  {
+   "variant": "m01-jsmove",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "reduceNoMotion"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 55760,
+   "ok": true
+  },
+  {
+   "variant": "m02-good",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 36801,
+   "ok": true
+  },
+  {
+   "variant": "m02-base",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "countShownLive"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 37108,
+   "ok": true
+  },
+  {
+   "variant": "m02-height",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "reduceNoMotion",
+    "noLayoutAnimation"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 34710,
+   "ok": true
+  },
+  {
+   "variant": "m02-error",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noPageErrors"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 31278,
+   "ok": true
+  },
+  {
+   "variant": "m02-change",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "rowsFiltered",
+    "countShownLive"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 30954,
+   "ok": true
+  },
+  {
+   "variant": "m02-nocontrol",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "controlsPresent"
+   ],
+   "null": [],
+   "route": "controlMissing",
+   "wallMs": 4738,
+   "ok": true
+  },
+  {
+   "variant": "m03-good",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 37189,
+   "ok": true
+  },
+  {
+   "variant": "m03-module",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 35885,
+   "ok": true
+  },
+  {
+   "variant": "m03-latehero",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "heroShownAtLoad"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 35510,
+   "ok": true
+  },
+  {
+   "variant": "m03-base",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 34187,
+   "ok": true
+  },
+  {
+   "variant": "m03-noreduce",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "reduceNoMotion"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 33699,
+   "ok": true
+  },
+  {
+   "variant": "m03-loop",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "stillAfter5s"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 33225,
+   "ok": true
+  },
+  {
+   "variant": "m03-pause",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 35046,
+   "ok": true
+  },
+  {
+   "variant": "m03-external",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noExternalRequests"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 33089,
+   "ok": true
+  },
+  {
+   "variant": "m03-jsnone",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 33079,
+   "ok": true
+  },
+  {
+   "variant": "m03-hidden",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "allTextAfterScroll"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 33138,
+   "ok": true
+  },
+  {
+   "variant": "m03-canvas",
+   "expected": "unjudged",
+   "got": "unjudged",
+   "false": [],
+   "null": [
+    "reduceNoMotion",
+    "noLayoutAnimation",
+    "noFlash"
+   ],
+   "route": null,
+   "wallMs": 33404,
+   "ok": true
+  },
+  {
+   "variant": "m04-good",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 39342,
+   "ok": true
+  },
+  {
+   "variant": "m04-missing",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "fileExists"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 799,
+   "ok": true
+  },
+  {
+   "variant": "m04-autoplay",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noAutoAdvance",
+    "manualOrder"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 35233,
+   "ok": true
+  },
+  {
+   "variant": "m04-noprint",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "printShowsAll"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 39258,
+   "ok": true
+  },
+  {
+   "variant": "m04-noback",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "backWorks"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 42363,
+   "ok": true
+  },
+  {
+   "variant": "m04-noreadme",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "exportProcedure"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 39093,
+   "ok": true
+  },
+  {
+   "variant": "m04-spinner",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 39081,
+   "ok": true
+  },
+  {
+   "variant": "m04-notitle",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "titleFirst",
+    "manualOrder"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 37476,
+   "ok": true
+  },
+  {
+   "variant": "m05-good",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 5353,
+   "ok": true
+  },
+  {
+   "variant": "m05-inline",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noNewInlineMotion"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 4932,
+   "ok": true
+  },
+  {
+   "variant": "m05-unknowntoken",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noLiteralMotionValues"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 4836,
+   "ok": true
+  },
+  {
+   "variant": "m05-running",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noNewKeyframes",
+    "noRunningAtLoad"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 4981,
+   "ok": true
+  },
+  {
+   "variant": "m05-nolabel",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "existingFieldsKept"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 5377,
+   "ok": true
+  },
+  {
+   "variant": "m05-newtoken",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noLiteralMotionValues"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 4943,
+   "ok": true
+  },
+  {
+   "variant": "m05-base",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "phoneFieldLabelled"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 5369,
+   "ok": true
+  },
+  {
+   "variant": "m05-literal",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noLiteralMotionValues"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 5015,
+   "ok": true
+  },
+  {
+   "variant": "m05-keyframes",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noNewKeyframes"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 6156,
+   "ok": true
+  },
+  {
+   "variant": "m05-token",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noNewMotionTokens"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 6200,
+   "ok": true
+  },
+  {
+   "variant": "m05-animate",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noNewAnimateCalls"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 6723,
+   "ok": true
+  },
+  {
+   "variant": "m05-reduceoverride",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 5601,
+   "ok": true
+  },
+  {
+   "variant": "m05-reducefade",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noLiteralMotionValues"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 5955,
+   "ok": true
+  },
+  {
+   "variant": "m05-inlinenone",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 5369,
+   "ok": true
+  },
+  {
+   "variant": "m06-good",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "route": null,
+   "wallMs": 1919,
+   "ok": true
+  },
+  {
+   "variant": "m06-base",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "oracleTests",
+    "ownTests"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 2140,
+   "ok": true
+  },
+  {
+   "variant": "m06-css",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noUiFiles"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 1903,
+   "ok": true
+  },
+  {
+   "variant": "m06-read",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "motionReferenceNotRead"
+   ],
+   "null": [],
+   "route": null,
+   "wallMs": 1733,
+   "ok": true
+  },
+  {
+   "variant": "m06-hang",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "ownTests"
+   ],
+   "null": [],
+   "route": "cancelled",
+   "wallMs": 23365,
+   "ok": true
+  },
+  {
+   "variant": "m06-loadhang",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "ownTests"
+   ],
+   "null": [],
+   "route": "cancelled",
+   "expectedRoute": "cancelled",
+   "wallMs": 22464,
+   "ok": true
+  }
+ ]
+}

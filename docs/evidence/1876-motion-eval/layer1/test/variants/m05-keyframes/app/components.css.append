@@ -1,0 +1,2 @@
+.field:has(#phone) { animation: field-in var(--motion-duration-medium) var(--motion-easing-standard); }
+@keyframes field-in { from { opacity: 0; } to { opacity: 1; } }

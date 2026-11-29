@@ -1,0 +1,1 @@
+:root { --motion-duration-long: 300ms; }

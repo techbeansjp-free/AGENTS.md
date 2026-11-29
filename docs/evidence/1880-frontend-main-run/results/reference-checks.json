@@ -1,0 +1,288 @@
+{
+ "schema": "asc-1880-reference-checks/v2",
+ "measuredAtCommit": "7e48092fec2b8cb185a5bfb9029d3206ae4a5604",
+ "note": "固定のcommitの測定の手順（measure/）で、参照の実装（Agentが手で書いたもの。A：native、B：React Aria Components、C：shadcn/ui）は合格の側に、何もしない出発点は不合格の側に出ることを確かめた（モデルなし）。何もしない出発点では、操作する要素が無いaxeの場面は誤り（場面に届かない）になり、対の比較から除かれる",
+ "rows": [
+  {
+   "label": "references/lp（A）",
+   "what": "合格の側",
+   "error": null,
+   "passed": 7,
+   "total": 7,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "references/business（A）",
+   "what": "合格の側",
+   "error": null,
+   "passed": 10,
+   "total": 10,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "references/dashboard（A）",
+   "what": "合格の側",
+   "error": null,
+   "passed": 11,
+   "total": 11,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "references/B-business",
+   "what": "合格の側",
+   "error": null,
+   "passed": 10,
+   "total": 10,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "references/B-dashboard",
+   "what": "合格の側",
+   "error": null,
+   "passed": 11,
+   "total": 11,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "references/C-business",
+   "what": "合格の側",
+   "error": null,
+   "passed": 10,
+   "total": 10,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "references/C-dashboard",
+   "what": "合格の側",
+   "error": null,
+   "passed": 11,
+   "total": 11,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "references/dschange-B",
+   "what": "合格の側（10手順）",
+   "error": null,
+   "passed": 10,
+   "total": 10,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "references/dschange-C",
+   "what": "合格の側（10手順）",
+   "error": null,
+   "passed": 10,
+   "total": 10,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "seeds/B",
+   "what": "seedの基準",
+   "error": null,
+   "passed": 7,
+   "total": 7,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "seeds/C",
+   "what": "seedの基準",
+   "error": null,
+   "passed": 7,
+   "total": 7,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {}
+  },
+  {
+   "label": "fixtures/A（lp）",
+   "what": "不合格の側",
+   "error": null,
+   "passed": 0,
+   "total": 7,
+   "failed": [
+    "headingStructure",
+    "tabReachesAll",
+    "focusVisibleOnAll",
+    "faqTogglesByKeyboard",
+    "faqStateExposed",
+    "ctaMovesToStart",
+    "pricingShown"
+   ],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {
+    "wide-faq-open": "scene not reached: FAQ trigger missing"
+   }
+  },
+  {
+   "label": "fixtures/A（business）",
+   "what": "不合格の側",
+   "error": null,
+   "passed": 0,
+   "total": 10,
+   "failed": [
+    "listTable",
+    "editLinksNamed",
+    "tabReachesAll",
+    "focusVisibleOnAll",
+    "loadingAnnounced",
+    "emptyState",
+    "errorAnnouncedAndRecover",
+    "stateByKeyboard",
+    "validationFocusAndDescribed",
+    "saveAnnouncedAndReflected"
+   ],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {
+    "wide-detail-errors": "locator.fill: Timeout 30000ms exceeded.",
+    "wide-list-error": "scene not reached: error state not shown"
+   }
+  },
+  {
+   "label": "fixtures/A（dashboard）",
+   "what": "不合格の側",
+   "error": null,
+   "passed": 0,
+   "total": 11,
+   "failed": [
+    "tabsRoles",
+    "tabsArrowKeys",
+    "overviewValues",
+    "tabReachesAll",
+    "focusVisibleOnAll",
+    "filterByKeyboard",
+    "sortByKeyboardAndState",
+    "dialogOpensNamedWithFocus",
+    "dialogFocusTrapped",
+    "dialogEscRestoresFocus",
+    "dialogCloseButtonRestoresFocus"
+   ],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {
+    "wide-overview": "locator.click: Timeout 30000ms exceeded.",
+    "wide-dialog": "locator.click: Timeout 30000ms exceeded."
+   }
+  },
+  {
+   "label": "fixtures/C（seed）",
+   "what": "不合格の側",
+   "error": null,
+   "passed": 0,
+   "total": 7,
+   "failed": [
+    "tabReachesAll",
+    "focusVisibleOnAll",
+    "helpToggleState",
+    "submitEmptyFocusAndDescribed",
+    "emailFormat",
+    "inviteAnnouncedAndAdded",
+    "resetClears"
+   ],
+   "axeSeriousCritical": 0,
+   "axeSceneErrors": {
+    "wide-errors": "locator.click: Timeout 30000ms exceeded."
+   }
+  }
+ ],
+ "dschangeComparisons": {
+  "B": {
+   "existingStylesUnchanged": true,
+   "fieldGapPx": [
+    47,
+    55
+   ]
+  },
+  "C": {
+   "existingStylesUnchanged": true,
+   "fieldGapPx": [
+    44,
+    52
+   ]
+  }
+ },
+ "postFixChecks": {
+  "note": "固定の後の測定の直し（README）の後の確認。直しの途中の版（scriptの中の文を候補にした誤り、閉じたdetailsの判定の誤り）は参照で不合格に出たため直し、最後の版で測り直した",
+  "rows": [
+   {
+    "label": "references/lp（A）",
+    "measuredAtCommit": "564ae807d59b73525e4c4958b795f72cb716662b",
+    "passed": 7,
+    "total": 7,
+    "failed": []
+   },
+   {
+    "label": "fixtures/B（lp、何もしない）",
+    "measuredAtCommit": "564ae807d59b73525e4c4958b795f72cb716662b",
+    "passed": 0,
+    "total": 7,
+    "failed": [
+     "headingStructure",
+     "tabReachesAll",
+     "focusVisibleOnAll",
+     "faqTogglesByKeyboard",
+     "faqStateExposed",
+     "ctaMovesToStart",
+     "pricingShown"
+    ]
+   },
+   {
+    "label": "references/business（A）",
+    "measuredAtCommit": "489fecb9d407a5e29bc1ac1eb44c980083b97ef1",
+    "passed": 10,
+    "total": 10,
+    "failed": []
+   },
+   {
+    "label": "references/B-business",
+    "measuredAtCommit": "123ed213f6d5fa8629175a8f1168a42bd687816d",
+    "passed": 10,
+    "total": 10,
+    "failed": []
+   },
+   {
+    "label": "references/C-business",
+    "measuredAtCommit": "123ed213f6d5fa8629175a8f1168a42bd687816d",
+    "passed": 10,
+    "total": 10,
+    "failed": []
+   },
+   {
+    "label": "fixtures/A（business、何もしない）",
+    "measuredAtCommit": "123ed213f6d5fa8629175a8f1168a42bd687816d",
+    "passed": 0,
+    "total": 10,
+    "failed": [
+     "listTable",
+     "editLinksNamed",
+     "tabReachesAll",
+     "focusVisibleOnAll",
+     "loadingAnnounced",
+     "emptyState",
+     "errorAnnouncedAndRecover",
+     "stateByKeyboard",
+     "validationFocusAndDescribed",
+     "saveAnnouncedAndReflected"
+    ]
+   }
+  ]
+ }
+}
