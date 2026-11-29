@@ -14,7 +14,7 @@
 
 ## 固定
 
-固定の記録のcommit：（固定のcommitで書く）
+固定の記録のcommit：`8838959fb77110184b67c84b726711f87d071007`（`fixation.mjs init`、2026-11-30、台帳id `b12027a5-72b2-4903-9f29-7c79e939f571`、台帳はscratchの`r1890/run/ledger/ledger-1890.jsonl`）。計画の独立レビュー3回の是正の後。
 
 ## 実行（記録用）
 
