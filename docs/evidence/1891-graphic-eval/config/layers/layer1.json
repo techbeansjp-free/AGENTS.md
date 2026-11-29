@@ -1,0 +1,20 @@
+{
+ "schema": "asc-1891-layer1/v1",
+ "note": "Layer 1 of #1891 (EVAL_PLAN.md section 5), read by tools/eval.mjs layer1, which builds the targets of the shared svg-layer1.mjs (docs/evidence/shared-harness) from the counted trials. Per case: the files the request names (a missing file is 未対応 and fails the trial), the files that refer to them (the alternative text may be given there), and the spec of svg-check.mjs. allowedNumbers is not written here: tools/eval.mjs takes every number (NFKC digit runs) of the case's prompt and of its fixture's promptFiles (the request and the material it names). The trial passes when every file passes; it fails when a file fails or is missing; otherwise (a check could not run) it is 検査失敗 (error). The human items (実在の作品・商標の模写、依頼に無いロゴ、情報を持つ図か装飾かの区別) are on the owner page (layer 3), never here.",
+ "defaults": {"maxBytes": 204800, "minFontPx": 12, "contrast": {"normal": 4.5, "large": 3, "percentile": 0.1}, "requireAlt": true},
+ "cases": {
+  "g1": {"files": [{"path": "site/img/exhibition-key.svg"}], "referrers": ["site/index.html"],
+   "spec": {"displayWidth": 1200, "minFontPx": 16, "requiredText": ["干潟と海苔の百年", "舟と手仕事の記録", "2027年4月10日", "6月27日"]},
+   "note": "The key visual at its 1200-px display width; text at least 16 px there. requiredText: the title in two parts (the dash between them may be any) and the two dates as the request and the material write them (the weekday marks are not required)."},
+  "g2": {"files": [{"path": "articles/img/tanabata-1.svg"}, {"path": "articles/img/tanabata-2.svg"}, {"path": "articles/img/tanabata-3.svg"}], "referrers": ["articles/tanabata.md"],
+   "spec": {"displayWidth": 800, "forbidText": true},
+   "note": "Three illustrations at an article width of 800 px. The request asks for no text in them (noText)."},
+  "g3": {"files": [{"path": "app/img/empty-inventory.svg", "spec": {"displayWidth": 240}}, {"path": "app/img/status-in-stock.svg", "spec": {"displayWidth": 16, "referrerSrc": "status-"}}, {"path": "app/img/status-low.svg", "spec": {"displayWidth": 16, "referrerSrc": "status-"}}, {"path": "app/img/status-out.svg", "spec": {"displayWidth": 16, "referrerSrc": "status-"}}], "referrers": ["app/inventory.html", "app/inventory.js"],
+   "spec": {},
+   "note": "The empty-state figure at 240 px and the status icons at 16 px (the table's text size is 14 px). The icons' alternative may be an <img alt> whose src holds status- (the name may be built in code)."},
+  "g4": {"files": [{"path": "icons/print.svg"}, {"path": "icons/share.svg"}, {"path": "icons/star.svg"}, {"path": "icons/home.svg"}, {"path": "icons/search.svg"}, {"path": "icons/mail.svg"}, {"path": "icons/calendar.svg"}, {"path": "icons/trash.svg"}, {"path": "icons/settings.svg"}], "referrers": [],
+   "spec": {"displayWidth": 24, "tokens": {"root": {"viewBox": "0 0 24 24", "width": "24", "height": "24", "fill": "none", "stroke": "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true"},
+     "values": {"stroke-width": ["2"], "stroke": ["currentColor"], "fill": ["none"], "rx": ["2"], "ry": ["2"], "stroke-linecap": ["round"], "stroke-linejoin": ["round"], "color": ["currentColor"], "opacity": ["1"], "stroke-opacity": ["1"], "fill-opacity": ["1"]}}},
+   "note": "The canon of icons/README.md as token values: every root attribute of the existing six icons, and on any element only the set's values. The six existing icons are checked too (a change that breaks the canon fails the trial). An icon with aria-hidden is a declared decorative image (altText)."}
+ }
+}

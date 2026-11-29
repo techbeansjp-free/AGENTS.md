@@ -1,0 +1,287 @@
+{
+ "schema": "asc-1891-eval/v1",
+ "note": "#1891の層3（ownerの盲検の比較、36組）と層2bの警報（同じ回のKとB、g1・g3・g4の9組）の設定。#1835の道具（../../../1835-design-eval-layers/harness/）に--configで渡す（#1867と同じ形）。画面の名前は<case>/<条件>-r<回>/original（tools/eval.mjs screensが作る見本のsheet。narrowは幅400pxを2倍、wideは幅1232pxを1倍で撮る）。layer3.pairsはケースごとにKの3回×Bの3回の9組（先がK）で、owner-page.mjsが全36組を出す。pPairsは層2bの組で、make-packets.mjsはこの9組だけPの束を作る。評価者はCodexだけ（Fableは使わない。EVAL_PLAN.md 6節）。P・依頼文の冒頭・出力の上限は#1835・#1867と同じ（prompts）。seedsはmake-packets.mjs・owner-page.mjsに--seedで渡す値。",
+ "cases": {
+  "g1": {
+   "brief": "1891-graphic-eval/config/layers/briefs/g1.md",
+   "shots": {
+    "narrow": "narrow",
+    "wide": "wide"
+   }
+  },
+  "g2": {
+   "brief": "1891-graphic-eval/config/layers/briefs/g2.md",
+   "shots": {
+    "narrow": "narrow",
+    "wide": "wide"
+   }
+  },
+  "g3": {
+   "brief": "1891-graphic-eval/config/layers/briefs/g3.md",
+   "shots": {
+    "narrow": "narrow",
+    "wide": "wide"
+   }
+  },
+  "g4": {
+   "brief": "1891-graphic-eval/config/layers/briefs/g4.md",
+   "shots": {
+    "narrow": "narrow",
+    "wide": "wide"
+   }
+  }
+ },
+ "renderLayout": "l1-{case}/{case}__{trial}__{variant}/{shot}.png",
+ "rounds": [
+  1,
+  2
+ ],
+ "methods": [
+  "P"
+ ],
+ "prompts": {
+  "note": "run-eval.mjsが読む#1835のprompts/（変えない）。sha256は2026-11-30の値",
+  "P.txt": "a9ac9e76256dee77510ccf6ed83f45f44b3b18249ad56f940da872e4642ffaaa",
+  "common-head-codex.txt": "e15cefa2cac51515d6664a3e0397fe798f46cb6a768cdfac561abef467b1d7b4"
+ },
+ "budget": {
+  "capUsd": 20,
+  "projectionLimitUsd": 20,
+  "evaluator": "codex",
+  "note": "段2の枠20 USD。Fableを使わないので、USDの費用は生じない（Codexは費用を報告しない。subscriptionの内）。run-eval.mjsはfableの台帳だけを数える"
+ },
+ "retries": {
+  "default": 0,
+  "max": 1
+ },
+ "limits": {
+  "reasonMaxChars": 300,
+  "critiqueMaxChars": 800,
+  "codex": {
+   "P": {
+    "timeoutSec": 420
+   }
+  }
+ },
+ "evaluators": {
+  "codex": {
+   "command": "codex",
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "dryRun": {
+  "usdPerCall": {
+   "P": 0
+  }
+ },
+ "layer3": {
+  "pairs": {
+   "g1": [
+    [
+     "K-r1",
+     "B-r1"
+    ],
+    [
+     "K-r1",
+     "B-r2"
+    ],
+    [
+     "K-r1",
+     "B-r3"
+    ],
+    [
+     "K-r2",
+     "B-r1"
+    ],
+    [
+     "K-r2",
+     "B-r2"
+    ],
+    [
+     "K-r2",
+     "B-r3"
+    ],
+    [
+     "K-r3",
+     "B-r1"
+    ],
+    [
+     "K-r3",
+     "B-r2"
+    ],
+    [
+     "K-r3",
+     "B-r3"
+    ]
+   ],
+   "g2": [
+    [
+     "K-r1",
+     "B-r1"
+    ],
+    [
+     "K-r1",
+     "B-r2"
+    ],
+    [
+     "K-r1",
+     "B-r3"
+    ],
+    [
+     "K-r2",
+     "B-r1"
+    ],
+    [
+     "K-r2",
+     "B-r2"
+    ],
+    [
+     "K-r2",
+     "B-r3"
+    ],
+    [
+     "K-r3",
+     "B-r1"
+    ],
+    [
+     "K-r3",
+     "B-r2"
+    ],
+    [
+     "K-r3",
+     "B-r3"
+    ]
+   ],
+   "g3": [
+    [
+     "K-r1",
+     "B-r1"
+    ],
+    [
+     "K-r1",
+     "B-r2"
+    ],
+    [
+     "K-r1",
+     "B-r3"
+    ],
+    [
+     "K-r2",
+     "B-r1"
+    ],
+    [
+     "K-r2",
+     "B-r2"
+    ],
+    [
+     "K-r2",
+     "B-r3"
+    ],
+    [
+     "K-r3",
+     "B-r1"
+    ],
+    [
+     "K-r3",
+     "B-r2"
+    ],
+    [
+     "K-r3",
+     "B-r3"
+    ]
+   ],
+   "g4": [
+    [
+     "K-r1",
+     "B-r1"
+    ],
+    [
+     "K-r1",
+     "B-r2"
+    ],
+    [
+     "K-r1",
+     "B-r3"
+    ],
+    [
+     "K-r2",
+     "B-r1"
+    ],
+    [
+     "K-r2",
+     "B-r2"
+    ],
+    [
+     "K-r2",
+     "B-r3"
+    ],
+    [
+     "K-r3",
+     "B-r1"
+    ],
+    [
+     "K-r3",
+     "B-r2"
+    ],
+    [
+     "K-r3",
+     "B-r3"
+    ]
+   ]
+  }
+ },
+ "pPairs": {
+  "g1": [
+   [
+    "K-r1",
+    "B-r1"
+   ],
+   [
+    "K-r2",
+    "B-r2"
+   ],
+   [
+    "K-r3",
+    "B-r3"
+   ]
+  ],
+  "g3": [
+   [
+    "K-r1",
+    "B-r1"
+   ],
+   [
+    "K-r2",
+    "B-r2"
+   ],
+   [
+    "K-r3",
+    "B-r3"
+   ]
+  ],
+  "g4": [
+   [
+    "K-r1",
+    "B-r1"
+   ],
+   [
+    "K-r2",
+    "B-r2"
+   ],
+   [
+    "K-r3",
+    "B-r3"
+   ]
+  ]
+ },
+ "seeds": {
+  "packets": "18910002",
+  "ownerPage": "18910003"
+ },
+ "codexCalls": {
+  "max": 18,
+  "retriesPerCallMax": 1,
+  "maxWithRetries": 36,
+  "note": "9組×2回＝18回。再試行は1回まで"
+ }
+}

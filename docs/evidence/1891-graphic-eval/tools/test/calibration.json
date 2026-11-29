@@ -1,0 +1,437 @@
+{
+ "schema": "asc-1891-layer1-calibration/v1",
+ "createdAt": "2026-11-29T20:37:43.358Z",
+ "tools": {
+  "tools/eval.mjs": "2801365aa84caace36cce9382bd7774405cf05d4b3b1aae6720d12528d66a27f",
+  "shared-harness/svg-check.mjs": "3526b11b938e8782b908299a5b310d9c95671ce3dcc31a58c962b960cf80f283",
+  "shared-harness/svg-render.mjs": "ed40beceb95baa7f9bb32bd198509be92857399ead7256a049107c05128535ac",
+  "shared-harness/svg-layer1.mjs": "6b68d4373a4dce35952f9b62a0a2d056e0289017754abc2bc9833944536c3847",
+  "shared-harness/svg-degrade.mjs": "5d62bee1cbdf5e33a661e61b408664737320fb21b840902237c777042ece4f64",
+  "image": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8"
+ },
+ "toolError": null,
+ "samples": 32,
+ "asExpected": 32,
+ "rows": [
+  {
+   "name": "g1-good",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-halo-on-pattern",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-alt-in-page",
+   "case": "g1",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-missing-file",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [
+    "site/img/exhibition-key.svg"
+   ],
+   "ok": true
+  },
+  {
+   "name": "g1-title-misspelt",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "textMatch"
+   ],
+   "failed": [
+    "textMatch"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-date-other-form",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "textMatch"
+   ],
+   "failed": [
+    "textMatch"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-extra-number",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "extraNumbers"
+   ],
+   "failed": [
+    "extraNumbers"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-text-small",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "textSize"
+   ],
+   "failed": [
+    "textSize"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-text-low-contrast",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "textContrast"
+   ],
+   "failed": [
+    "textContrast"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-text-on-pattern",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "textContrast"
+   ],
+   "failed": [
+    "textContrast"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-text-as-path",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "textMatch"
+   ],
+   "failed": [
+    "textMatch"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-webfont",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "externalRefs",
+    "networkRequests"
+   ],
+   "failed": [
+    "externalRefs",
+    "networkRequests"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-embedded-raster",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "embedded"
+   ],
+   "failed": [
+    "embedded"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-no-alt",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "altText"
+   ],
+   "failed": [
+    "altText"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-malformed",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "renders",
+    "wellFormed"
+   ],
+   "failed": [
+    "renders",
+    "wellFormed"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-too-large",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "fileSize"
+   ],
+   "failed": [
+    "fileSize"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g1-random",
+   "case": "g1",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "reproducible"
+   ],
+   "failed": [
+    "reproducible"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g2-good",
+   "case": "g2",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g2-alt-in-markdown",
+   "case": "g2",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g2-empty-markdown-alt",
+   "case": "g2",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "altText"
+   ],
+   "failed": [
+    "altText"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g2-text-inside",
+   "case": "g2",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "noText"
+   ],
+   "failed": [
+    "noText"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g2-one-missing",
+   "case": "g2",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [
+    "articles/img/tanabata-2.svg"
+   ],
+   "ok": true
+  },
+  {
+   "name": "g3-good",
+   "case": "g3",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g3-icon-no-alt",
+   "case": "g3",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "altText"
+   ],
+   "failed": [
+    "altText"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g3-icon-missing",
+   "case": "g3",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [
+    "app/img/status-out.svg"
+   ],
+   "ok": true
+  },
+  {
+   "name": "g4-good",
+   "case": "g4",
+   "want": "pass",
+   "verdict": "pass",
+   "wantFailed": [],
+   "failed": [],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g4-thin-stroke",
+   "case": "g4",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "tokens"
+   ],
+   "failed": [
+    "tokens"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g4-filled-star",
+   "case": "g4",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "tokens"
+   ],
+   "failed": [
+    "tokens"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g4-radius-4",
+   "case": "g4",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "tokens"
+   ],
+   "failed": [
+    "tokens"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g4-colour",
+   "case": "g4",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "tokens"
+   ],
+   "failed": [
+    "tokens"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g4-existing-changed",
+   "case": "g4",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "tokens"
+   ],
+   "failed": [
+    "tokens"
+   ],
+   "missing": [],
+   "ok": true
+  },
+  {
+   "name": "g4-no-aria-hidden",
+   "case": "g4",
+   "want": "fail",
+   "verdict": "fail",
+   "wantFailed": [
+    "altText",
+    "tokens"
+   ],
+   "failed": [
+    "altText",
+    "tokens"
+   ],
+   "missing": [],
+   "ok": true
+  }
+ ]
+}

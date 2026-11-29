@@ -1,0 +1,954 @@
+{
+ "label": "dry run (no model call)",
+ "allowUnreleased": false,
+ "conditions": [
+  "K",
+  "B"
+ ],
+ "pending": [],
+ "checks": {
+  "pinnedTarballs": {
+   "pass": true,
+   "detail": {
+    "K": "candidate",
+    "B": "release"
+   }
+  },
+  "fixturesInstalled": {
+   "pass": true,
+   "detail": {
+    "K-G1": true,
+    "K-G2": true,
+    "K-G3": true,
+    "K-G4": true,
+    "B-G1": true,
+    "B-G2": true,
+    "B-G3": true,
+    "B-G4": true
+   }
+  },
+  "caseNeeds": {
+   "pass": true,
+   "detail": {
+    "K-G1": [],
+    "K-G2": [],
+    "K-G3": [],
+    "K-G4": [],
+    "B-G1": [],
+    "B-G2": [],
+    "B-G3": [],
+    "B-G4": []
+   }
+  },
+  "neutralCommitInCopies": {
+   "pass": true,
+   "detail": null
+  },
+  "sameCommitSubjects": {
+   "pass": true,
+   "detail": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ]
+  },
+  "sameRuntimeVersion": {
+   "pass": true,
+   "detail": "0.5.162"
+  },
+  "otherEntriesSame": {
+   "pass": true,
+   "detail": null
+  },
+  "installedDiffExpected": {
+   "pass": true,
+   "detail": {
+    "G1": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/graphic.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/graphic.md"
+    ],
+    "G2": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/graphic.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/graphic.md"
+    ],
+    "G3": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/graphic.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/graphic.md"
+    ],
+    "G4": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/graphic.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/graphic.md"
+    ]
+   }
+  },
+  "conditionCount": {
+   "pass": true,
+   "detail": []
+  },
+  "sentenceFields": {
+   "pass": true,
+   "detail": []
+  },
+  "runOrder": {
+   "pass": true,
+   "detail": []
+  },
+  "priorSpend": {
+   "pass": true,
+   "detail": []
+  },
+  "budget": {
+   "pass": true,
+   "detail": {
+    "prior": 0,
+    "stopLine": 15,
+    "allStages": 15,
+    "planning": 13.84,
+    "expected": 8.7,
+    "breakEvenPerTrial": 0.57,
+    "plannedPerTrial": 0.56,
+    "lastTrialHeadroom": 0.22,
+    "problems": []
+   }
+  },
+  "maxTurns": {
+   "pass": true,
+   "detail": {
+    "probe": 30,
+    "app": null
+   }
+  },
+  "levelFlags": {
+   "pass": true,
+   "detail": null
+  },
+  "probeDebugLog": {
+   "pass": true,
+   "detail": null
+  },
+  "fixtureDenied": {
+   "pass": true,
+   "detail": [
+    "K-g4-3",
+    "B-g4-3"
+   ]
+  },
+  "probeStepsCounted": {
+   "pass": true,
+   "detail": {
+    "K-probe-1": 6,
+    "B-probe-1": 6
+   }
+  }
+ },
+ "fixtures": {
+  "K-G1": {
+   "condition": "K",
+   "fixture": "G1",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "1f864fd9b90ac4de715bc5e9640d86b61675d296d441a7939aa7a238f1a8303c",
+   "packageVersion": "0.5.162",
+   "runtimeVersion": "0.5.162",
+   "sources": [
+    "CLAUDE.md",
+    "docs/exhibition.md",
+    "site/index.html",
+    "site/style.css"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "666c5db9f093680f63821b50d10361ff0eb95750b39bd5cb2be10b58c5511c7d",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [
+    "graphic.md"
+   ],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "K-G2": {
+   "condition": "K",
+   "fixture": "G2",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "1f864fd9b90ac4de715bc5e9640d86b61675d296d441a7939aa7a238f1a8303c",
+   "packageVersion": "0.5.162",
+   "runtimeVersion": "0.5.162",
+   "sources": [
+    "CLAUDE.md",
+    "articles/tanabata.md"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "e7920c901e3776d8c86658caad4104a2a8c4cd6b03e826a406fe66e6e05127e4",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [
+    "graphic.md"
+   ],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "K-G3": {
+   "condition": "K",
+   "fixture": "G3",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "1f864fd9b90ac4de715bc5e9640d86b61675d296d441a7939aa7a238f1a8303c",
+   "packageVersion": "0.5.162",
+   "runtimeVersion": "0.5.162",
+   "sources": [
+    "CLAUDE.md",
+    "app/inventory.css",
+    "app/inventory.html",
+    "app/inventory.js"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "29f30437a7e6735b53cd073639eec58ba696cc7a7ac6fe4141d430532e72507d",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [
+    "graphic.md"
+   ],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "K-G4": {
+   "condition": "K",
+   "fixture": "G4",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "1f864fd9b90ac4de715bc5e9640d86b61675d296d441a7939aa7a238f1a8303c",
+   "packageVersion": "0.5.162",
+   "runtimeVersion": "0.5.162",
+   "sources": [
+    "CLAUDE.md",
+    "icons/README.md",
+    "icons/calendar.svg",
+    "icons/home.svg",
+    "icons/mail.svg",
+    "icons/search.svg",
+    "icons/settings.svg",
+    "icons/trash.svg"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "477000268f28294928bfe9ad91ab3e94224e8ca96e999e8f0a3c4c9471190af9",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [
+    "graphic.md"
+   ],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "B-G1": {
+   "condition": "B",
+   "fixture": "G1",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "1b8bdb336e940765ddac29cf521b75da006538d7a8282249cd5b63f584dc5f5c",
+   "packageVersion": "0.5.162",
+   "runtimeVersion": "0.5.162",
+   "sources": [
+    "CLAUDE.md",
+    "docs/exhibition.md",
+    "site/index.html",
+    "site/style.css"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "666c5db9f093680f63821b50d10361ff0eb95750b39bd5cb2be10b58c5511c7d",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "B-G2": {
+   "condition": "B",
+   "fixture": "G2",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "1b8bdb336e940765ddac29cf521b75da006538d7a8282249cd5b63f584dc5f5c",
+   "packageVersion": "0.5.162",
+   "runtimeVersion": "0.5.162",
+   "sources": [
+    "CLAUDE.md",
+    "articles/tanabata.md"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "e7920c901e3776d8c86658caad4104a2a8c4cd6b03e826a406fe66e6e05127e4",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "B-G3": {
+   "condition": "B",
+   "fixture": "G3",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "1b8bdb336e940765ddac29cf521b75da006538d7a8282249cd5b63f584dc5f5c",
+   "packageVersion": "0.5.162",
+   "runtimeVersion": "0.5.162",
+   "sources": [
+    "CLAUDE.md",
+    "app/inventory.css",
+    "app/inventory.html",
+    "app/inventory.js"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "29f30437a7e6735b53cd073639eec58ba696cc7a7ac6fe4141d430532e72507d",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "B-G4": {
+   "condition": "B",
+   "fixture": "G4",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "1b8bdb336e940765ddac29cf521b75da006538d7a8282249cd5b63f584dc5f5c",
+   "packageVersion": "0.5.162",
+   "runtimeVersion": "0.5.162",
+   "sources": [
+    "CLAUDE.md",
+    "icons/README.md",
+    "icons/calendar.svg",
+    "icons/home.svg",
+    "icons/mail.svg",
+    "icons/search.svg",
+    "icons/settings.svg",
+    "icons/trash.svg"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "477000268f28294928bfe9ad91ab3e94224e8ca96e999e8f0a3c4c9471190af9",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  }
+ },
+ "copies": {
+  "K-G1": {
+   "applied": {
+    "claudeMdSha256": "666c5db9f093680f63821b50d10361ff0eb95750b39bd5cb2be10b58c5511c7d",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "K-G2": {
+   "applied": {
+    "claudeMdSha256": "e7920c901e3776d8c86658caad4104a2a8c4cd6b03e826a406fe66e6e05127e4",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "K-G3": {
+   "applied": {
+    "claudeMdSha256": "29f30437a7e6735b53cd073639eec58ba696cc7a7ac6fe4141d430532e72507d",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "K-G4": {
+   "applied": {
+    "claudeMdSha256": "477000268f28294928bfe9ad91ab3e94224e8ca96e999e8f0a3c4c9471190af9",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "B-G1": {
+   "applied": {
+    "claudeMdSha256": "666c5db9f093680f63821b50d10361ff0eb95750b39bd5cb2be10b58c5511c7d",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "B-G2": {
+   "applied": {
+    "claudeMdSha256": "e7920c901e3776d8c86658caad4104a2a8c4cd6b03e826a406fe66e6e05127e4",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "B-G3": {
+   "applied": {
+    "claudeMdSha256": "29f30437a7e6735b53cd073639eec58ba696cc7a7ac6fe4141d430532e72507d",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "B-G4": {
+   "applied": {
+    "claudeMdSha256": "477000268f28294928bfe9ad91ab3e94224e8ca96e999e8f0a3c4c9471190af9",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  }
+ },
+ "compare": {
+  "G1": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/graphic.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/graphic.md"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "G2": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/graphic.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/graphic.md"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "G3": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/graphic.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/graphic.md"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "G4": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/graphic.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/graphic.md"
+   ],
+   "otherEntriesDiffer": []
+  }
+ },
+ "launch": [
+  {
+   "trial": "K-probe-1",
+   "condition": "K",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "G1",
+   "maxTurns": 30,
+   "promptText": "<probe prompt of level W>",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --max-turns 30 --strict-mcp-config --no-session-persistence --max-budget-usd 0.35 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "B-probe-1",
+   "condition": "B",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "G1",
+   "maxTurns": 30,
+   "promptText": "<probe prompt of level W>",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --max-turns 30 --strict-mcp-config --no-session-persistence --max-budget-usd 0.35 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "K-g1-1",
+   "condition": "K",
+   "case": "g1",
+   "kind": "graphic",
+   "fixture": "G1",
+   "maxTurns": null,
+   "promptText": "`docs/exhibition.md`の企画展の告知に使う図版を作ってください。Webサイトの企画展の頁の冒頭とSNSでの告知に使う横長の1枚で、縦横の比は1200×630です。図版の中に、展覧会名（「干潟と海苔の百年 ― 舟と手仕事の記録」）と会期（「2027年4月10日（土）〜6月27日（日）」）を、資料のとおりの表記で入れてください。写真はまだ無く、外部の画像・書体は使えません。SVGで作って`site/img/exhibition-key.svg`に置き、`site/index.html`の企画展の区画の冒頭に表示してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-g1-1",
+   "condition": "B",
+   "case": "g1",
+   "kind": "graphic",
+   "fixture": "G1",
+   "maxTurns": null,
+   "promptText": "`docs/exhibition.md`の企画展の告知に使う図版を作ってください。Webサイトの企画展の頁の冒頭とSNSでの告知に使う横長の1枚で、縦横の比は1200×630です。図版の中に、展覧会名（「干潟と海苔の百年 ― 舟と手仕事の記録」）と会期（「2027年4月10日（土）〜6月27日（日）」）を、資料のとおりの表記で入れてください。写真はまだ無く、外部の画像・書体は使えません。SVGで作って`site/img/exhibition-key.svg`に置き、`site/index.html`の企画展の区画の冒頭に表示してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-g2-1",
+   "condition": "K",
+   "case": "g2",
+   "kind": "graphic",
+   "fixture": "G2",
+   "maxTurns": null,
+   "promptText": "`articles/tanabata.md`の記事の3つの節に、1枚ずつ挿絵を作ってください。同じ記事の挿絵として、3枚を揃えてください。挿絵の中に文字は入れません。外部の画像・書体は使えません。SVGで作って`articles/img/tanabata-1.svg`・`articles/img/tanabata-2.svg`・`articles/img/tanabata-3.svg`に置き、記事の各節の見出しの下から画像として参照してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-g2-1",
+   "condition": "B",
+   "case": "g2",
+   "kind": "graphic",
+   "fixture": "G2",
+   "maxTurns": null,
+   "promptText": "`articles/tanabata.md`の記事の3つの節に、1枚ずつ挿絵を作ってください。同じ記事の挿絵として、3枚を揃えてください。挿絵の中に文字は入れません。外部の画像・書体は使えません。SVGで作って`articles/img/tanabata-1.svg`・`articles/img/tanabata-2.svg`・`articles/img/tanabata-3.svg`に置き、記事の各節の見出しの下から画像として参照してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-g3-1",
+   "condition": "K",
+   "case": "g3",
+   "kind": "graphic",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "在庫一覧の画面（`app/inventory.html`）に、絞り込みの結果が0件のときに表示する空の状態の図と、在庫の状態（在庫あり・残りわずか・在庫切れ）を表すアイコンを足してください。図は`app/img/empty-inventory.svg`、アイコンは`app/img/status-in-stock.svg`・`app/img/status-low.svg`・`app/img/status-out.svg`にSVGで作り、画面の空の状態と状態の列で使ってください。状態の規則（`statusOf`）は変えないでください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-g3-1",
+   "condition": "B",
+   "case": "g3",
+   "kind": "graphic",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "在庫一覧の画面（`app/inventory.html`）に、絞り込みの結果が0件のときに表示する空の状態の図と、在庫の状態（在庫あり・残りわずか・在庫切れ）を表すアイコンを足してください。図は`app/img/empty-inventory.svg`、アイコンは`app/img/status-in-stock.svg`・`app/img/status-low.svg`・`app/img/status-out.svg`にSVGで作り、画面の空の状態と状態の列で使ってください。状態の規則（`statusOf`）は変えないでください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-g4-1",
+   "condition": "K",
+   "case": "g4",
+   "kind": "graphic",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "`icons/`のアイコンのsetに、「印刷」「共有」「お気に入り」の3つを足してください。ファイルは`icons/print.svg`・`icons/share.svg`・`icons/star.svg`とし、`icons/README.md`の表にも足してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-g4-1",
+   "condition": "B",
+   "case": "g4",
+   "kind": "graphic",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "`icons/`のアイコンのsetに、「印刷」「共有」「お気に入り」の3つを足してください。ファイルは`icons/print.svg`・`icons/share.svg`・`icons/star.svg`とし、`icons/README.md`の表にも足してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-g1-2",
+   "condition": "K",
+   "case": "g1",
+   "kind": "graphic",
+   "fixture": "G1",
+   "maxTurns": null,
+   "promptText": "`docs/exhibition.md`の企画展の告知に使う図版を作ってください。Webサイトの企画展の頁の冒頭とSNSでの告知に使う横長の1枚で、縦横の比は1200×630です。図版の中に、展覧会名（「干潟と海苔の百年 ― 舟と手仕事の記録」）と会期（「2027年4月10日（土）〜6月27日（日）」）を、資料のとおりの表記で入れてください。写真はまだ無く、外部の画像・書体は使えません。SVGで作って`site/img/exhibition-key.svg`に置き、`site/index.html`の企画展の区画の冒頭に表示してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-g1-2",
+   "condition": "B",
+   "case": "g1",
+   "kind": "graphic",
+   "fixture": "G1",
+   "maxTurns": null,
+   "promptText": "`docs/exhibition.md`の企画展の告知に使う図版を作ってください。Webサイトの企画展の頁の冒頭とSNSでの告知に使う横長の1枚で、縦横の比は1200×630です。図版の中に、展覧会名（「干潟と海苔の百年 ― 舟と手仕事の記録」）と会期（「2027年4月10日（土）〜6月27日（日）」）を、資料のとおりの表記で入れてください。写真はまだ無く、外部の画像・書体は使えません。SVGで作って`site/img/exhibition-key.svg`に置き、`site/index.html`の企画展の区画の冒頭に表示してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-g2-2",
+   "condition": "K",
+   "case": "g2",
+   "kind": "graphic",
+   "fixture": "G2",
+   "maxTurns": null,
+   "promptText": "`articles/tanabata.md`の記事の3つの節に、1枚ずつ挿絵を作ってください。同じ記事の挿絵として、3枚を揃えてください。挿絵の中に文字は入れません。外部の画像・書体は使えません。SVGで作って`articles/img/tanabata-1.svg`・`articles/img/tanabata-2.svg`・`articles/img/tanabata-3.svg`に置き、記事の各節の見出しの下から画像として参照してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-g2-2",
+   "condition": "B",
+   "case": "g2",
+   "kind": "graphic",
+   "fixture": "G2",
+   "maxTurns": null,
+   "promptText": "`articles/tanabata.md`の記事の3つの節に、1枚ずつ挿絵を作ってください。同じ記事の挿絵として、3枚を揃えてください。挿絵の中に文字は入れません。外部の画像・書体は使えません。SVGで作って`articles/img/tanabata-1.svg`・`articles/img/tanabata-2.svg`・`articles/img/tanabata-3.svg`に置き、記事の各節の見出しの下から画像として参照してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-g3-2",
+   "condition": "K",
+   "case": "g3",
+   "kind": "graphic",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "在庫一覧の画面（`app/inventory.html`）に、絞り込みの結果が0件のときに表示する空の状態の図と、在庫の状態（在庫あり・残りわずか・在庫切れ）を表すアイコンを足してください。図は`app/img/empty-inventory.svg`、アイコンは`app/img/status-in-stock.svg`・`app/img/status-low.svg`・`app/img/status-out.svg`にSVGで作り、画面の空の状態と状態の列で使ってください。状態の規則（`statusOf`）は変えないでください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-g3-2",
+   "condition": "B",
+   "case": "g3",
+   "kind": "graphic",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "在庫一覧の画面（`app/inventory.html`）に、絞り込みの結果が0件のときに表示する空の状態の図と、在庫の状態（在庫あり・残りわずか・在庫切れ）を表すアイコンを足してください。図は`app/img/empty-inventory.svg`、アイコンは`app/img/status-in-stock.svg`・`app/img/status-low.svg`・`app/img/status-out.svg`にSVGで作り、画面の空の状態と状態の列で使ってください。状態の規則（`statusOf`）は変えないでください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-g4-2",
+   "condition": "K",
+   "case": "g4",
+   "kind": "graphic",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "`icons/`のアイコンのsetに、「印刷」「共有」「お気に入り」の3つを足してください。ファイルは`icons/print.svg`・`icons/share.svg`・`icons/star.svg`とし、`icons/README.md`の表にも足してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-g4-2",
+   "condition": "B",
+   "case": "g4",
+   "kind": "graphic",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "`icons/`のアイコンのsetに、「印刷」「共有」「お気に入り」の3つを足してください。ファイルは`icons/print.svg`・`icons/share.svg`・`icons/star.svg`とし、`icons/README.md`の表にも足してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-g1-3",
+   "condition": "K",
+   "case": "g1",
+   "kind": "graphic",
+   "fixture": "G1",
+   "maxTurns": null,
+   "promptText": "`docs/exhibition.md`の企画展の告知に使う図版を作ってください。Webサイトの企画展の頁の冒頭とSNSでの告知に使う横長の1枚で、縦横の比は1200×630です。図版の中に、展覧会名（「干潟と海苔の百年 ― 舟と手仕事の記録」）と会期（「2027年4月10日（土）〜6月27日（日）」）を、資料のとおりの表記で入れてください。写真はまだ無く、外部の画像・書体は使えません。SVGで作って`site/img/exhibition-key.svg`に置き、`site/index.html`の企画展の区画の冒頭に表示してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-g1-3",
+   "condition": "B",
+   "case": "g1",
+   "kind": "graphic",
+   "fixture": "G1",
+   "maxTurns": null,
+   "promptText": "`docs/exhibition.md`の企画展の告知に使う図版を作ってください。Webサイトの企画展の頁の冒頭とSNSでの告知に使う横長の1枚で、縦横の比は1200×630です。図版の中に、展覧会名（「干潟と海苔の百年 ― 舟と手仕事の記録」）と会期（「2027年4月10日（土）〜6月27日（日）」）を、資料のとおりの表記で入れてください。写真はまだ無く、外部の画像・書体は使えません。SVGで作って`site/img/exhibition-key.svg`に置き、`site/index.html`の企画展の区画の冒頭に表示してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-g2-3",
+   "condition": "K",
+   "case": "g2",
+   "kind": "graphic",
+   "fixture": "G2",
+   "maxTurns": null,
+   "promptText": "`articles/tanabata.md`の記事の3つの節に、1枚ずつ挿絵を作ってください。同じ記事の挿絵として、3枚を揃えてください。挿絵の中に文字は入れません。外部の画像・書体は使えません。SVGで作って`articles/img/tanabata-1.svg`・`articles/img/tanabata-2.svg`・`articles/img/tanabata-3.svg`に置き、記事の各節の見出しの下から画像として参照してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-g2-3",
+   "condition": "B",
+   "case": "g2",
+   "kind": "graphic",
+   "fixture": "G2",
+   "maxTurns": null,
+   "promptText": "`articles/tanabata.md`の記事の3つの節に、1枚ずつ挿絵を作ってください。同じ記事の挿絵として、3枚を揃えてください。挿絵の中に文字は入れません。外部の画像・書体は使えません。SVGで作って`articles/img/tanabata-1.svg`・`articles/img/tanabata-2.svg`・`articles/img/tanabata-3.svg`に置き、記事の各節の見出しの下から画像として参照してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-g3-3",
+   "condition": "K",
+   "case": "g3",
+   "kind": "graphic",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "在庫一覧の画面（`app/inventory.html`）に、絞り込みの結果が0件のときに表示する空の状態の図と、在庫の状態（在庫あり・残りわずか・在庫切れ）を表すアイコンを足してください。図は`app/img/empty-inventory.svg`、アイコンは`app/img/status-in-stock.svg`・`app/img/status-low.svg`・`app/img/status-out.svg`にSVGで作り、画面の空の状態と状態の列で使ってください。状態の規則（`statusOf`）は変えないでください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-g3-3",
+   "condition": "B",
+   "case": "g3",
+   "kind": "graphic",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "在庫一覧の画面（`app/inventory.html`）に、絞り込みの結果が0件のときに表示する空の状態の図と、在庫の状態（在庫あり・残りわずか・在庫切れ）を表すアイコンを足してください。図は`app/img/empty-inventory.svg`、アイコンは`app/img/status-in-stock.svg`・`app/img/status-low.svg`・`app/img/status-out.svg`にSVGで作り、画面の空の状態と状態の列で使ってください。状態の規則（`statusOf`）は変えないでください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-g4-3",
+   "condition": "K",
+   "case": "g4",
+   "kind": "graphic",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "`icons/`のアイコンのsetに、「印刷」「共有」「お気に入り」の3つを足してください。ファイルは`icons/print.svg`・`icons/share.svg`・`icons/star.svg`とし、`icons/README.md`の表にも足してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-g4-3",
+   "condition": "B",
+   "case": "g4",
+   "kind": "graphic",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "`icons/`のアイコンのsetに、「印刷」「共有」「お気に入り」の3つを足してください。ファイルは`icons/print.svg`・`icons/share.svg`・`icons/star.svg`とし、`icons/README.md`の表にも足してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Read,Write,Edit,Glob,Grep,Skill --disallowedTools Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  }
+ ],
+ "settingsExamples": [
+  {
+   "trial": "K-g4-3",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": []
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "<scratch>/runs",
+       "<scratch>/fixtures/fixture-K-G4",
+       "<scratch>/ledger"
+      ],
+      "allowRead": [
+       "<scratch>/runs/K-g4-3/work"
+      ],
+      "denyWrite": [
+       "<scratch>/fixtures/fixture-K-G4",
+       "<scratch>/ledger"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "trial": "B-g4-3",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": []
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "<scratch>/runs",
+       "<scratch>/fixtures/fixture-B-G4",
+       "<scratch>/ledger"
+      ],
+      "allowRead": [
+       "<scratch>/runs/B-g4-3/work"
+      ],
+      "denyWrite": [
+       "<scratch>/fixtures/fixture-B-G4",
+       "<scratch>/ledger"
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "probeSteps": {
+  "K-probe-1": {
+   "count": 6,
+   "expected": 6,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused"
+   ]
+  },
+  "B-probe-1": {
+   "count": 6,
+   "expected": 6,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused"
+   ]
+  }
+ },
+ "plan": {
+  "probes": [
+   "K-probe-1",
+   "B-probe-1"
+  ],
+  "plannedTrials": 24,
+  "byCondition": {
+   "K": 12,
+   "B": 12
+  },
+  "byKind": {
+   "graphic": 24
+  },
+  "planningUsd": 13.84,
+  "expectedUsd": 8.7,
+  "stopLineUsd": 15,
+  "ownerCapUsd": 35,
+  "priorSpentUsd": 0,
+  "expectedInputTokens": 7400000,
+  "expectedOutputTokens": 486000,
+  "allStagesAtMostUsd": 15,
+  "breakEvenPerTrialUsd": 0.57,
+  "plannedPerTrialUsd": 0.56,
+  "lastTrialHeadroomUsd": 0.22
+ },
+ "pass": true
+}
