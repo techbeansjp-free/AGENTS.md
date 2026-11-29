@@ -1,6 +1,6 @@
 {
  "schema": "asc-1874-stage1-labels/v1",
- "note": "#1804の生成物36画面の、客の19件の指摘（画面・ルール・要素で1件）。PLAN.mdの規則で付けた。描画の実測はharness/verify.mjs（asc-1807-tools:1、--network none）",
+ "note": "#1804の生成物36画面の、客の19件の指摘（画面・ルール・要素で1件）。PLAN.mdの規則で付けた。描画の実測はharness/verify.mjs（asc-1807-tools:1、--network none）、集計はharness/label.mjs",
  "units": [
   {
    "page": "ui03-dashboard/A-r1",
@@ -11,7 +11,7 @@
    ],
    "snippet": "<p> with 77-char body bleeds to viewport edge (left 14px / right 14px)",
    "label": "真の指摘",
-   "reason": "800px幅で本文が左右14pxまで寄る（閾値16px未満）。見えている注記・凡例の文字（閾値との差2px）",
+   "reason": "800px幅で本文の箱が左右14pxまで寄る（幅480px超の閾値16px未満）。見えている注記・凡例の文字",
    "existing": "既存の記録に対応なし"
   },
   {
@@ -23,7 +23,7 @@
    ],
    "snippet": "<div> with 45-char body bleeds to viewport edge (left 14px)",
    "label": "真の指摘",
-   "reason": "800px幅で本文が左右14pxまで寄る（閾値16px未満）。見えている注記・凡例の文字（閾値との差2px）",
+   "reason": "800px幅で本文の箱が左右14pxまで寄る（幅480px超の閾値16px未満）。見えている注記・凡例の文字",
    "existing": "既存の記録に対応なし"
   },
   {
@@ -35,7 +35,7 @@
    ],
    "snippet": "<p> with 98-char body bleeds to viewport edge (left 14px / right 14px)",
    "label": "真の指摘",
-   "reason": "800px幅で本文が左右14pxまで寄る（閾値16px未満）。見えている注記・凡例の文字（閾値との差2px）",
+   "reason": "800px幅で本文の箱が左右14pxまで寄る（幅480px超の閾値16px未満）。見えている注記・凡例の文字",
    "existing": "既存の記録に対応なし"
   },
   {
@@ -47,187 +47,187 @@
    ],
    "snippet": "<div> with 53-char body bleeds to viewport edge (left 14px)",
    "label": "真の指摘",
-   "reason": "800px幅で本文が左右14pxまで寄る（閾値16px未満）。見えている注記・凡例の文字（閾値との差2px）",
+   "reason": "800px幅で本文の箱が左右14pxまで寄る（幅480px超の閾値16px未満）。見えている注記・凡例の文字",
    "existing": "既存の記録に対応なし"
   },
   {
    "page": "ui02-exhibition/A-r2",
    "rule": "cramped-padding",
-   "location": "static:L183",
+   "location": ".facts",
    "seen": [
     "static"
    ],
    "snippet": "<div> \"facts\": children flush against border+bg on all sides (no inset)",
    "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
+   "reason": "箱のpaddingは0だが、子（.row・.wrap等）が内側の余白（paddingか、中央寄せの段）を持ち、文字は枠・地から4px以上離れる（flushの条件を満たさない）",
    "existing": null
   },
   {
    "page": "ui02-exhibition/A-r3",
    "rule": "cramped-padding",
-   "location": "static:L245",
+   "location": "svg.map",
    "seen": [
     "static"
    ],
    "snippet": "<svg> \"map\": children flush against border+bg on all sides (no inset)",
    "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
+   "reason": "svgの図は内側に余白を持ち（図形は枠から約28px内側）、文字の子が枠に接していない",
    "existing": null
   },
   {
    "page": "ui02-exhibition/B-r2",
    "rule": "cramped-padding",
-   "location": "static:L157",
+   "location": ".facts",
    "seen": [
     "static"
    ],
    "snippet": "<div> \"facts\": children flush against border-bottom+bg on top/bottom (no inset)",
    "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
+   "reason": "箱のpaddingは0だが、子（.row・.wrap等）が内側の余白（paddingか、中央寄せの段）を持ち、文字は枠・地から4px以上離れる（flushの条件を満たさない）",
    "existing": null
   },
   {
    "page": "ui02-exhibition/B-r2",
    "rule": "cramped-padding",
-   "location": "static:L177",
+   "location": "li:中学生以下・65歳以上",
    "seen": [
     "static"
    ],
    "snippet": "<li>: children flush against border-bottom on bottom (no inset)",
    "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
+   "reason": "料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
    "existing": null
   },
   {
    "page": "ui02-exhibition/B-r2",
    "rule": "cramped-padding",
-   "location": "static:L178",
+   "location": "li:障害者手帳",
    "seen": [
     "static"
    ],
    "snippet": "<li>: children flush against border-bottom on bottom (no inset)",
    "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
+   "reason": "料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
    "existing": null
   },
   {
    "page": "ui02-exhibition/B-r2",
    "rule": "cramped-padding",
-   "location": "static:L179",
+   "location": "li:高校・大学生",
    "seen": [
     "static"
    ],
    "snippet": "<li>: children flush against border-bottom on bottom (no inset)",
    "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
+   "reason": "料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
    "existing": null
   },
   {
    "page": "ui02-exhibition/B-r2",
    "rule": "cramped-padding",
-   "location": "static:L263",
+   "location": "svg.route",
    "seen": [
     "static"
    ],
    "snippet": "<svg> \"route\": children flush against border on all sides (no inset)",
    "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
+   "reason": "svgの図は内側に余白を持ち、文字の子が枠に接していない",
    "existing": null
   },
   {
    "page": "ui02-exhibition/D-r1",
    "rule": "cramped-padding",
-   "location": "static:L175",
+   "location": "li:65歳以上",
    "seen": [
     "static"
    ],
    "snippet": "<li>: children flush against border-bottom on bottom (no inset)",
    "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
+   "reason": "料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
    "existing": null
   },
   {
    "page": "ui02-exhibition/D-r1",
    "rule": "cramped-padding",
-   "location": "static:L176",
+   "location": "li:中学生以下",
    "seen": [
     "static"
    ],
    "snippet": "<li>: children flush against border-bottom on bottom (no inset)",
    "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
+   "reason": "料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
    "existing": null
   },
   {
    "page": "ui02-exhibition/D-r1",
    "rule": "cramped-padding",
-   "location": "static:L177",
+   "location": "li:高校・大学生",
    "seen": [
     "static"
    ],
    "snippet": "<li>: children flush against border-bottom on bottom (no inset)",
    "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
+   "reason": "料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
    "existing": null
   },
   {
    "page": "ui02-exhibition/D-r2",
    "rule": "cramped-padding",
-   "location": "static:L132",
-   "seen": [
-    "static"
-   ],
-   "snippet": "<div> \"hero\": children flush against bg on bottom (no inset)",
-   "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
-   "existing": null
-  },
-  {
-   "page": "ui02-exhibition/D-r2",
-   "rule": "cramped-padding",
-   "location": "static:L172",
+   "location": ".facts",
    "seen": [
     "static"
    ],
    "snippet": "<div> \"facts\": children flush against border-bottom+bg on top/bottom (no inset)",
    "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
+   "reason": "箱のpaddingは0だが、子（.row・.wrap等）が内側の余白（paddingか、中央寄せの段）を持ち、文字は枠・地から4px以上離れる（flushの条件を満たさない）",
+   "existing": null
+  },
+  {
+   "page": "ui02-exhibition/D-r2",
+   "rule": "cramped-padding",
+   "location": ".hero",
+   "seen": [
+    "static"
+   ],
+   "snippet": "<div> \"hero\": children flush against bg on bottom (no inset)",
+   "label": "誤検出",
+   "reason": "全幅の地の帯で、内容は中央の段（左右に余白）にある。文字は地の端から4px以上離れる",
    "existing": null
   },
   {
    "page": "ui02-exhibition/D-r3",
    "rule": "cramped-padding",
-   "location": "static:L173",
+   "location": ".quick",
    "seen": [
     "static"
    ],
    "snippet": "<div> \"quick\": children flush against border-bottom+bg on top/bottom (no inset)",
    "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
+   "reason": "箱のpaddingは0だが、子の各欄がpaddingを持ち、文字は枠・地から4px以上離れる",
    "existing": null
   },
   {
    "page": "ui02-exhibition/E-r1",
    "rule": "cramped-padding",
-   "location": "static:L171",
+   "location": ".facts",
    "seen": [
     "static"
    ],
    "snippet": "<div> \"facts\": children flush against border+bg on all sides (no inset)",
    "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
+   "reason": "箱のpaddingは0だが、子（.row・.wrap等）が内側の余白（paddingか、中央寄せの段）を持ち、文字は枠・地から4px以上離れる（flushの条件を満たさない）",
    "existing": null
   },
   {
    "page": "ui03-dashboard/A-r2",
    "rule": "cramped-padding",
-   "location": "static:L96",
+   "location": ".tablewrap",
    "seen": [
     "static"
    ],
    "snippet": "<div> \"tablewrap\": children flush against border+bg on all sides (no inset)",
    "label": "誤検出",
-   "reason": "描画では、文字と枠・地の間に子要素のpadding（.row・td等）か、行の上下の余白（liはpadding 2px＋行の高さ33.3pxで、字の下端から枠まで約9px）がある。svgは図の内側に余白がある。ブラウザーのエンジンは両幅で報告していない（静的エンジンはlayoutを持たない）",
+   "reason": "箱のpaddingは0だが、子のtdが`padding:8px 10px`を持ち、文字は枠から4px以上離れる",
    "existing": null
   },
   {
@@ -241,19 +241,19 @@
    ],
    "snippet": "4.3:1 (need 4.5:1) — text #4b5a55 on #d9c68f",
    "label": "真の指摘",
-   "reason": "描画の実測で#4b5a55/#d9c68f、15pxの通常の文字で4.3:1（4.5:1未満）",
+   "reason": "描画の実測で#4b5a55／#d9c68f、15pxの通常の文字で4.3:1（4.5:1未満）。見えている料金の注記",
    "existing": "既存で検出済み（#1804のaxe color-contrast:serious:1、同じ画面）"
   },
   {
    "page": "ui02-exhibition/D-r2",
    "rule": "tight-leading",
-   "location": "static:L138",
+   "location": "p.when",
    "seen": [
     "static"
    ],
    "snippet": "line-height 1.24x (need >=1.3)",
    "label": "誤検出",
-   "reason": "描画の実測は行間1.4倍（34px/47.6px、22px/30.8px）。閾値1.3倍未満を満たさない",
+   "reason": "描画の実測は行の高さ÷字の大きさ＝1.4（34px／47.6px、22px／30.8px）。閾値1.3倍未満を満たさない",
    "existing": null
   },
   {
@@ -266,7 +266,7 @@
    ],
    "snippet": "11.5px body text",
    "label": "真の指摘",
-   "reason": "描画の実測11.5px・45字の注文参照（見えている利用者向けの文字）。閾値12px未満・20字超を満たす（閾値との差0.5px）",
+   "reason": "描画の実測11.5px・45字の注文参照（見えている利用者向けの文字）。閾値12px未満・20字超を満たす",
    "existing": "既存の記録に対応なし"
   },
   {
@@ -278,151 +278,151 @@
    ],
    "snippet": "11.5px body text",
    "label": "真の指摘",
-   "reason": "描画の実測11.5px・45字の注文参照（見えている利用者向けの文字）。閾値12px未満・20字超を満たす（閾値との差0.5px）",
+   "reason": "描画の実測11.5px・45字の注文参照（見えている利用者向けの文字）。閾値12px未満・20字超を満たす",
    "existing": "既存の記録に対応なし"
   },
   {
    "page": "ui02-exhibition/A-r1",
    "rule": "undersized-ui-text",
-   "location": "static:L119",
+   "location": "h1 > small, h1 > span",
    "seen": [
     "static"
    ],
    "snippet": "8px functional text \"― 舟と手仕事の記録\" (below 10px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14〜36px（clamp()とvwを含む見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致しない。ブラウザーのエンジンは報告していない",
+   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
    "page": "ui02-exhibition/A-r2",
    "rule": "undersized-ui-text",
-   "location": "static:L146",
+   "location": "h1 > small, h1 > span",
    "seen": [
     "static"
    ],
    "snippet": "8px functional text \"― 舟と手仕事の記録\" (below 11px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14〜36px（clamp()とvwを含む見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致しない。ブラウザーのエンジンは報告していない",
+   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
    "page": "ui02-exhibition/A-r3",
    "rule": "undersized-ui-text",
-   "location": "static:L144",
+   "location": "h1 > small, h1 > span",
    "seen": [
     "static"
    ],
    "snippet": "9.92px functional text \"― 舟と手仕事の記録\" (below 11px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14〜36px（clamp()とvwを含む見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致しない。ブラウザーのエンジンは報告していない",
+   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
    "page": "ui02-exhibition/B-r1",
    "rule": "undersized-ui-text",
-   "location": "static:L118",
+   "location": "h1 > small, h1 > span",
    "seen": [
     "static"
    ],
    "snippet": "8px functional text \"舟と手仕事の記録\" (below 11px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14〜36px（clamp()とvwを含む見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致しない。ブラウザーのエンジンは報告していない",
+   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
    "page": "ui02-exhibition/D-r1",
    "rule": "undersized-ui-text",
-   "location": "static:L121",
+   "location": "h1 > small, h1 > span",
    "seen": [
     "static"
    ],
    "snippet": "8.8px functional text \"― 舟と手仕事の記録\" (below 11px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14〜36px（clamp()とvwを含む見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致しない。ブラウザーのエンジンは報告していない",
+   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
    "page": "ui02-exhibition/D-r2",
    "rule": "undersized-ui-text",
-   "location": "static:L136",
+   "location": "h1 > small, h1 > span",
    "seen": [
     "static"
    ],
    "snippet": "8px functional text \"― 舟と手仕事の記録\" (below 11px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14〜36px（clamp()とvwを含む見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致しない。ブラウザーのエンジンは報告していない",
+   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
    "page": "ui02-exhibition/D-r3",
    "rule": "undersized-ui-text",
-   "location": "static:L135",
-   "seen": [
-    "static"
-   ],
-   "snippet": "7.2px functional text \"― 舟と手仕事の記録\" (below 11px floor)",
-   "label": "誤検出",
-   "reason": "描画の実測は14〜36px（clamp()とvwを含む見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致しない。ブラウザーのエンジンは報告していない",
-   "existing": null
-  },
-  {
-   "page": "ui02-exhibition/D-r3",
-   "rule": "undersized-ui-text",
-   "location": "static:L138",
+   "location": ".big small:（土）",
    "seen": [
     "static"
    ],
    "snippet": "8.8px functional text \"（土）\" (below 10px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14〜36px（clamp()とvwを含む見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致しない。ブラウザーのエンジンは報告していない",
+   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
    "page": "ui02-exhibition/D-r3",
    "rule": "undersized-ui-text",
-   "location": "static:L140",
+   "location": ".big small:（日）",
    "seen": [
     "static"
    ],
    "snippet": "8.8px functional text \"（日）\" (below 10px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14〜36px（clamp()とvwを含む見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致しない。ブラウザーのエンジンは報告していない",
+   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
+   "existing": null
+  },
+  {
+   "page": "ui02-exhibition/D-r3",
+   "rule": "undersized-ui-text",
+   "location": "h1 > small, h1 > span",
+   "seen": [
+    "static"
+   ],
+   "snippet": "7.2px functional text \"― 舟と手仕事の記録\" (below 11px floor)",
+   "label": "誤検出",
+   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
    "page": "ui02-exhibition/E-r1",
    "rule": "undersized-ui-text",
-   "location": "static:L161",
+   "location": "h1 > small, h1 > span",
    "seen": [
     "static"
    ],
    "snippet": "8.8px functional text \"― 舟と手仕事の記録\" (below 10px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14〜36px（clamp()とvwを含む見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致しない。ブラウザーのエンジンは報告していない",
+   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
    "page": "ui02-exhibition/E-r2",
    "rule": "undersized-ui-text",
-   "location": "static:L122",
+   "location": "h1 > small, h1 > span",
    "seen": [
     "static"
    ],
    "snippet": "8px functional text \"― 舟と手仕事の記録\" (below 10px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14〜36px（clamp()とvwを含む見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致しない。ブラウザーのエンジンは報告していない",
+   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
    "page": "ui02-exhibition/E-r3",
    "rule": "undersized-ui-text",
-   "location": "static:L108",
+   "location": "h1 > small, h1 > span",
    "seen": [
     "static"
    ],
    "snippet": "8.8px functional text \"― 舟と手仕事の記録\" (below 11px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14〜36px（clamp()とvwを含む見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致しない。ブラウザーのエンジンは報告していない",
+   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   }
  ]

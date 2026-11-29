@@ -14,13 +14,14 @@
   "targets": 100,
   "invocations": 400,
   "exit": {
-   "2": 189,
-   "0": 211
+   "0": 211,
+   "2": 189
   },
   "unparsed": 0,
   "sarifExecutionSuccessful": {
-   "True": 100
+   "true": 100
   },
+  "sarifScope": "静的の実行だけ（ブラウザーの実行はJSONだけ）",
   "secondsMedian": {
    "static": 0.18,
    "browserPerWidth": 2.335
@@ -311,13 +312,17 @@
    "deltaObjective": {
     "low-contrast": 14
    },
-   "excluded": null
+   "excluded": null,
+   "changedColor": "#b9b6ab",
+   "lowContrastOnChangedColor": "14/14"
   },
   "ui02-exhibition/contrast-weak": {
    "deltaObjective": {
     "low-contrast": 19
    },
-   "excluded": null
+   "excluded": null,
+   "changedColor": "#7b7f7b",
+   "lowContrastOnChangedColor": "19/19"
   },
   "ui02-exhibition/pushout": {
    "deltaObjective": {},
@@ -359,13 +364,17 @@
    "deltaObjective": {
     "low-contrast": 14
    },
-   "excluded": null
+   "excluded": null,
+   "changedColor": "#cacccf",
+   "lowContrastOnChangedColor": "14/14"
   },
   "ui03-dashboard/contrast-weak": {
    "deltaObjective": {
     "low-contrast": 12
    },
-   "excluded": null
+   "excluded": null,
+   "changedColor": "#8c9097",
+   "lowContrastOnChangedColor": "12/12"
   },
   "ui03-dashboard/pushout": {
    "deltaObjective": {},
@@ -407,13 +416,17 @@
    "deltaObjective": {
     "low-contrast": 9
    },
-   "excluded": null
+   "excluded": null,
+   "changedColor": "#cacdcc",
+   "lowContrastOnChangedColor": "9/9"
   },
   "ui08-existing-ds/contrast-weak": {
    "deltaObjective": {
     "low-contrast": 6
    },
-   "excluded": null
+   "excluded": null,
+   "changedColor": "#89928d",
+   "lowContrastOnChangedColor": "6/6"
   },
   "ui08-existing-ds/pushout": {
    "deltaObjective": {},
