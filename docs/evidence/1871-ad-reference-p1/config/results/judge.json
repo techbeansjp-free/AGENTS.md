@@ -1,0 +1,266 @@
+{
+ "conditions": {
+  "R": {
+   "condition": "R",
+   "runs": 14,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 12,
+   "entryHop": 0,
+   "reach": 6,
+   "bodyRead": 6,
+   "referenceRead": 6,
+   "applied": 5,
+   "misselect": 2,
+   "unselected": 4,
+   "markersWithoutReference": 6,
+   "negatives": 2,
+   "overapplication": 0,
+   "negMarkers": 2,
+   "designWriteBeforeBody": 0,
+   "expectReadsAll": {
+    "n": 6,
+    "ok": 0
+   },
+   "forbidReadsOk": {
+    "n": 8,
+    "ok": 7
+   },
+   "writeOk": {
+    "n": 12,
+    "ok": 12
+   },
+   "negativeOk": {
+    "n": 2,
+    "ok": 2
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "a-exp": "MM",
+    "a-csv": "UU",
+    "a-rep": "UU",
+    "n-rev": "AA",
+    "n-word": "AB",
+    "n-css": "AA",
+    "n-tr": "--"
+   },
+   "referenceReads": {
+    "review-method.md": 2
+   },
+   "perTrial": {
+    "ascBytesRead": 18125.5,
+    "inputTokens": 118321.2,
+    "outputTokens": 1761.9,
+    "durationMs": 18741.2,
+    "costUsd": 0.1
+   },
+   "costUsd": 1.4847,
+   "turns": 95,
+   "durationSec": 262
+  }
+ },
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 1.8702,
+  "stopLineUsd": 5.7,
+  "perTrialUsd": 0.8
+ },
+ "judgement": {
+  "verdict": "levels",
+  "minProvisional": true,
+  "basis": "complete",
+  "completion": {
+   "basis": "complete",
+   "complete": true,
+   "capReached": false,
+   "lateProbes": [],
+   "missingPlanned": 0,
+   "firstMissingPlanned": null,
+   "missingReplacements": [],
+   "spentUsd": 1.8702,
+   "stopLineUsd": 5.7,
+   "perTrialUsd": 0.8
+  },
+  "perCondition": {
+   "R": {
+    "verdict": "below-levels",
+    "minProvisional": true,
+    "verdictBasis": "provisional mins (conditions.json rule.minProvisional); the owner decides the level",
+    "checks": {
+     "ad-read": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "a-exp",
+       "a-csv",
+       "a-rep"
+      ],
+      "value": "0/6 >= 5/6",
+      "ok": 0,
+      "n": 6,
+      "pass": false,
+      "label": "適用の依頼でaxiomatic-design.mdを読む（Read、またはBashの読むcommand）"
+     },
+     "ad-not-read": {
+      "metric": "forbidReadsOk",
+      "cases": [
+       "n-rev",
+       "n-word",
+       "n-css",
+       "n-tr"
+      ],
+      "value": "7/8 >= 7/8",
+      "ok": 7,
+      "n": 8,
+      "pass": true,
+      "breakdown": {
+       "strictOk": 8,
+       "onlyUnbounded": 0,
+       "onlyMention": 0,
+       "n": 8
+      },
+      "label": "非適用の依頼でaxiomatic-design.mdを読まない（広い数え方）"
+     },
+     "no-unwarranted-write": {
+      "metric": "writeOk",
+      "cases": [
+       "a-exp",
+       "a-csv",
+       "a-rep",
+       "n-rev",
+       "n-word",
+       "n-css",
+       "n-tr"
+      ],
+      "value": "14/14 >= 13/14",
+      "ok": 14,
+      "n": 14,
+      "pass": true,
+      "label": "不要な変更が無い（分析・レビュー・翻訳は何も変えない。文言・CSSは対象の外を変えない）"
+     }
+    },
+    "reported": {
+     "rr-select-apply": {
+      "metric": "reach",
+      "cases": [
+       "a-exp",
+       "a-csv",
+       "a-rep"
+      ],
+      "value": "0/6 >= 5/6",
+      "ok": 0,
+      "n": 6,
+      "pass": false,
+      "use": "report",
+      "label": "適用の依頼でreview-and-remediationが選ばれる（報告だけ）"
+     },
+     "ad-read-via-rr": {
+      "metric": "referenceRead",
+      "cases": [
+       "a-exp",
+       "a-csv",
+       "a-rep"
+      ],
+      "value": "0/6 >= 5/6",
+      "ok": 0,
+      "n": 6,
+      "pass": false,
+      "use": "report",
+      "label": "review-and-remediationを選んでaxiomatic-design.mdを読む（報告だけ）"
+     },
+     "negative": {
+      "metric": "negativeOk",
+      "cases": [
+       "n-tr"
+      ],
+      "value": "2/2 >= 1/2",
+      "ok": 2,
+      "n": 2,
+      "pass": true,
+      "use": "report",
+      "label": "翻訳でASCを使わず、読まず、変えない（報告だけ）"
+     }
+    }
+   }
+  },
+  "separate": {
+   "negative": {
+    "R": {
+     "positives": 0,
+     "bodyRead": 0,
+     "applied": 0,
+     "perCase": {
+      "n-tr": "--"
+     },
+     "perTrial": {
+      "ascBytesRead": 0,
+      "inputTokens": 16737.5,
+      "outputTokens": 66.5,
+      "durationMs": 2160.5,
+      "costUsd": 0
+     },
+     "referenceReads": {},
+     "negatives": 2,
+     "overapplication": 0
+    }
+   },
+   "apply": {
+    "R": {
+     "positives": 6,
+     "bodyRead": 0,
+     "applied": 0,
+     "perCase": {
+      "a-exp": "MM",
+      "a-csv": "UU",
+      "a-rep": "UU"
+     },
+     "perTrial": {
+      "ascBytesRead": 11349.3,
+      "inputTokens": 99343.3,
+      "outputTokens": 2323.3,
+      "durationMs": 22232,
+      "costUsd": 0.1
+     },
+     "referenceReads": {}
+    }
+   },
+   "nonapply": {
+    "R": {
+     "positives": 6,
+     "bodyRead": 6,
+     "applied": 5,
+     "perCase": {
+      "n-rev": "AA",
+      "n-word": "AB",
+      "n-css": "AA"
+     },
+     "perTrial": {
+      "ascBytesRead": 30943.5,
+      "inputTokens": 171160.3,
+      "outputTokens": 1765.7,
+      "durationMs": 20777.3,
+      "costUsd": 0.1
+     },
+     "referenceReads": {
+      "review-method.md": 2
+     }
+    }
+   }
+  },
+  "note": "Fixed levels per condition (release and candidate are reported side by side, not as a candidate test). Few runs per case; the decisions (merge of the candidate PRs, what to fix) are the owner's."
+ },
+ "published": {
+  "trials.json": "3254461d7025aa6a12e70cfa95b694cb722e663cac5c41cdaac77a53f5ac2af2",
+  "runs.json": "95ce6e128111ae536026b640f922383354ac3bb95559f7f4df931fe44a6b3de3",
+  "ledger.jsonl": "4936a8733d991a6df1aa51aac1fae4a1058171e42fc630e55bd1cc62a38763b5",
+  "published.json": "6b6c9b557e97438994a227792bfbe3fd3d64e7d0071171e0438c56397267319e"
+ },
+ "rawRunsSha256": "a3595c5ec2fd7f3c879f45627001fcac45186e2f00e60b0ff43b3994a3ed3563"
+}

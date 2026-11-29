@@ -2,7 +2,9 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。
 
-**状態：固定済み。** 最初の固定は`503b63cfcf2851bd253c29522110882720ec5138`（[results/fixation.json](results/fixation.json)、台帳`66bd0075`、32 file）。固定の前に独立レビュー（1回、Medium 3件・Low 6件）を受け、すべて直した（commit `503b63cf`）。
+**状態：測定済み（2026-11-29）。** 結果は[../README.md](../README.md)（referenceの読込みは適用0/6、非適用で読まないのは7/8・strict 8/8、不要な変更が無いのは14/14）。測定の採点は固定したcommitの共通の仕組みで行い、固定の後にmainへ入ったPR #1910（`order.mjs`・`score.mjs`の変更）は使っていない。
+
+固定： 最初の固定は`503b63cfcf2851bd253c29522110882720ec5138`（[results/fixation.json](results/fixation.json)、台帳`66bd0075`、32 file）。固定の前に独立レビュー（1回、Medium 3件・Low 6件）を受け、すべて直した（commit `503b63cf`）。
 
 ## 設定の組み方
 
