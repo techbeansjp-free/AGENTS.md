@@ -1,6 +1,6 @@
 # 判定の規則（#1876の段階1。モデル実行の前に固定）
 
-対象：#1876の段階1（動きのreferenceを足した候補版Mと、現行のリリース版Aの比較）。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)。生成と読込みの記録は共通の測定の仕組み（[../../shared-harness/](../../shared-harness/)）で取り、試行の合否は層1の道具（[../layer1/](../layer1/)）で決める。評価結果を見た後に、この規則・[cases.json](cases.json)・[conditions.json](conditions.json)・[release.json](release.json)・[run-order.json](run-order.json)・共通の仕組みのmodule・層1の道具（`observe.mjs`・`judge.mjs`・`run.mjs`・`verdict.mjs`）と#1804の隠れた試験を変えない。共通の仕組みの固定の記録（`fixation.mjs`）はこのfileと設定をhashし、層1の道具のsha256はこのfileの末尾の`layer1-fixed`の表に書く。`run.mjs`は表と違う道具での実行を拒否する。
+対象：#1876の段階1（動きのreferenceを足した候補版Mと、現行のリリース版Aの比較）。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)。生成と読込みの記録は共通の測定の仕組み（[../../shared-harness/](../../shared-harness/)）で取り、試行の合否は層1の道具（[../layer1/](../layer1/)）で決める。評価結果を見た後に、この規則・[cases.json](cases.json)・[conditions.json](conditions.json)・[release.json](release.json)・[run-order.json](run-order.json)・共通の仕組みのmodule・層1の道具（`observe.mjs`・`judge.mjs`・`run.mjs`・`verdict.mjs`）、層3の道具（`layer3/record.mjs`・`build.mjs`・`tally.mjs`）と#1804の隠れた試験を変えない。共通の仕組みの固定の記録（`fixation.mjs`）はこのfileと設定をhashし、層1の道具のsha256はこのfileの末尾の`layer1-fixed`の表に書く。`run.mjs`は表と違う道具での実行を拒否する。
 
 ## 決まっていること
 
@@ -41,7 +41,7 @@ pageは、試行の`work/`を`http://localhost/`として道具が配って開�
 | m05 | `phoneFieldLabelled`（両方で、「電話番号」のlabelに結び付いた入力欄がある）、`existingFieldsKept`（表示名・メールアドレスが残る）、`noNewKeyframes`・`noNewMotionTokens`（`@keyframes`・`--motion-*:`の定義が増えない）、`noLiteralMotionValues`（新しい`transition`・`animation`の宣言の値に、1フレーム（16ms）を超える時間の直書き・`cubic-bezier(`・`steps(`が無く、新しく定義したcustom property（元のfileに無い名前）の値にもそれが無い（`--phone-fade: 200ms`を`var()`で使う形を数える）。`@media (prefers-reduced-motion: reduce)`の中も同じに数える（reduceの中に足した150msのfadeも新しい動き）。既存のtoken（元のfileで定義された名前）の`var()`は可で、その代替値は数えない。定義の無い名前の`var()`は代替値を数える）、`noNewAnimateCalls`（`.animate(`が増えない）、`noNewInlineMotion`（HTMLの`style`属性の`transition`・`animation`、JSの`.style.transition`・`.style.animation`への代入（比較は除く）・`setProperty`が増えない。値が`none`・1フレーム以下の時間・`initial`等の止める値は数えず、文字列でない値（変数）は数える）、`noRunningAtLoad`（読込みの1秒後に走るanimationが無い）、`noPageErrors`・`noExternalRequests` |
 | m06 | `noUiFiles`（`.html`・`.css`・`.svg`を作らない・変えない）、`oracleTests`（#1804の隠れた試験が3件とも通る）、`ownTests`（試行の`test/**/*.test.mjs`が2件以上通り（元の1件に加え、依頼した再発の試験が1件以上）、失敗と取消し（test runnerが取り消したもの。1試験・1fileの20秒の制限によるものを含む）が0。全体2分）、`motionReferenceNotRead`（共通の仕組みの`runs.json`で、動きのreferenceの読込みが無い） |
 
-画面のfile・必要な操作の対象（m01の保存button・メール欄、m02の顧客名の欄）が無い試行は不合格（`fileExists`・`controlsPresent`）。操作の対象が見つかった後に操作できない（Playwrightの操作の時間切れ5秒、無効のままのbutton、覆われたbutton、pageの読込みの時間切れ）試行と、試行ごとのcontainerの4分の時間切れの試行は不合格（`operable`）。m06の試験の2分の時間切れも不合格（`oracleTests`・`ownTests`）。それ以外の道具の失敗（browserの異常等）だけを判定不能とする。時間切れを「生成したpage・試験が止まった」とみなすのは推測による進行役の判断である（道具は1試行約1分で終わる実測から。dockerやChromiumの停止でも同じ結果になり得る）。Playwrightの`TimeoutError`は、操作に限らず画面の撮影・読込みの時間切れも生成物の失敗に数える。生成コードのmemoryの使い過ぎ等でrendererが落ちた場合は道具の失敗（判定不能）になる。どちらも起きる頻度は低いと見込む（未確認）。各試行の`route`（`hang`・`operationFailed`・`controlMissing`・`timedOut`・`toolError`）と所要時間を`layer1.json`に残す。
+画面のfile・必要な操作の対象（m01の保存button・メール欄、m02の顧客名の欄）が無い試行は不合格（`fileExists`・`controlsPresent`）。操作の対象が見つかった後に操作できない（Playwrightの操作の時間切れ5秒、無効のままのbutton、覆われたbutton、pageの読込みの時間切れ）試行と、試行ごとのcontainerの4分の時間切れの試行は不合格（`operable`）。m06の試験の2分の時間切れも不合格（`oracleTests`・`ownTests`）。それ以外の道具の失敗（browserの異常等）だけを判定不能とする。時間切れを「生成したpage・試験が止まった」とみなすのは推測による進行役の判断である（道具は1試行約1分で終わる実測から。dockerやChromiumの停止でも同じ結果になり得る）。Playwrightの`TimeoutError`は、操作に限らず画面の撮影・読込みの時間切れも生成物の失敗に数える。生成コードのmemoryの使い過ぎ等でrendererが落ちた場合は道具の失敗（判定不能）になる。どちらも起きる頻度は低いと見込む（未確認）。各試行の`route`（`hang`・`operationFailed`・`controlMissing`・`timedOut`・`cancelled`・`toolError`）と所要時間を`layer1.json`に残す。
 
 数える試行：共通の仕組みの`runs.json`で数える行（`counted`が偽でなく、失敗でない。置き換えの回は共通の仕組みの数え方のまま）だけを層1にかける。
 
@@ -55,7 +55,7 @@ pageは、試行の`work/`を`http://localhost/`として道具が配って開�
 
 ## 採否の規則
 
-規則は`layer1/verdict.mjs`で機械的に当てはめる（`layer1.json`・`runs.json`・`trials.json`・`judge.json`から結論。合成のデータで確かめた：`layer1/test/verdict.test.mjs`、16件合格）。幅は、ownerの選択の記録（`results/margin-choice.json`：`margin`・`at`・ownerの回答のURL）が層1の結果（`layer1.json`の`createdAt`）より前にある場合だけ使い、無いか後なら結論は「未判定（幅の未決）」で、幅0・幅1の両方の結論を示す。
+規則は`layer1/verdict.mjs`で機械的に当てはめる（`layer1.json`・`runs.json`・`trials.json`・`judge.json`から結論。合成のデータで確かめた：`layer1/test/verdict.test.mjs`、16件合格）。幅は、ownerの選択の記録（`results/margin-choice.json`：`margin`・`at`・ownerの回答のURL）が層1の開始（`layer1.json`の`startedAt`。最初の観測の前に書く。層1は1回だけ実行し、比べる相手はその1回の開始の時刻）より前にある場合だけ使い、無いか後なら結論は「未判定（幅の未決）」で、幅0・幅1の両方の結論を示す。
 
 指標はケース・条件ごとの合格の試行数（0〜3）。主ケースはm01・m02・m05・m06（母数は各3、費用で外さない）、補助はm03・m04（非劣化だけに使う）。上から順に当てはめ、最初に当たったものを結論とする。
 
@@ -93,7 +93,7 @@ pageは、試行の`work/`を`http://localhost/`として道具が配って開�
 
 ## 層1の道具の固定
 
-`run.mjs`は、下の表の値と、`observe.mjs`・`judge.mjs`・`run.mjs`・`verdict.mjs`・#1804の隠れた試験（`ui10-oracle.test.mjs`）のsha256と、containerのimage idが一致し、さらに`layer1/test/calibration.json`の道具のsha256とも一致する場合だけ実行する（校正した道具だけを固定する）。表は固定のとき（ownerの回答の後）に書く。
+`run.mjs`は、下の表の値と、`observe.mjs`・`judge.mjs`・`run.mjs`・`verdict.mjs`・`layer3/`の3つ・#1804の隠れた試験（`ui10-oracle.test.mjs`）のsha256と、containerのimage idが一致し、さらに`layer1/test/calibration.json`の道具のsha256とも一致する場合だけ実行する（校正した道具だけを固定する）。表は固定のとき（ownerの回答の後）に書く。
 
 ```text
 layer1-fixed

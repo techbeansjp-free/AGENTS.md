@@ -16,8 +16,8 @@ const median = (xs) => { const a = [...xs].sort((x, y) => x - y); if (!a.length)
 const rowsOf = (j) => (Array.isArray(j) ? j : j?.runs ?? j?.trials ?? []);
 
 // Both margins are computed (byMargin). The conclusion uses the owner's choice of margin (marginChoice: {margin: 0|1, at:
-// ISO time, reference: https URL of the owner's answer}), and only when the choice is earlier than the layer-1 results
-// (layer1.createdAt): a missing choice, or one made after the results existed, gives 未判定（幅の未決） with both
+// ISO time, reference: https URL of the owner's answer}), and only when the choice is earlier than the start of layer 1
+// (layer1.startedAt, written before any observation; layer 1 runs once): a missing choice, or one made after the results existed, gives 未判定（幅の未決） with both
 // conclusions (decision-criteria.md, EVAL_PLAN.md). margin (a number) is accepted only by the tests.
 export function verdict(args) {
   const byMargin = {0: verdictAt({...args, margin: 0}).conclusion, 1: verdictAt({...args, margin: 1}).conclusion};
@@ -25,9 +25,11 @@ export function verdict(args) {
   if (args.margin !== undefined) { if (![0, 1].includes(args.margin)) throw new Error('margin must be 0 or 1'); return {...verdictAt(args), byMargin}; }
   if (c && ![0, 1].includes(c.margin)) throw new Error('marginChoice.margin must be 0 or 1');
   if (c && !(typeof c.reference === 'string' && /^https:\/\//.test(c.reference) && !Number.isNaN(Date.parse(c.at)))) throw new Error('marginChoice needs at (ISO time) and reference (https URL)');
-  const created = Date.parse(args.layer1?.createdAt ?? '');
-  if (!c || Number.isNaN(created) || Date.parse(c.at) >= created) {
-    return {...verdictAt({...args, margin: MARGIN}), conclusion: '未判定（幅の未決）', rule: 1, reasons: [!c ? 'the owner has not chosen the non-inferiority margin' : 'the margin was chosen after the layer-1 results existed (or their time is unknown)'], byMargin};
+  const started = Date.parse(args.layer1?.startedAt ?? '');
+  if (!c || Number.isNaN(started) || Date.parse(c.at) >= started) {
+    const v = verdictAt({...args, margin: MARGIN});
+    const why = !c ? 'the owner has not chosen the non-inferiority margin' : 'the margin was chosen after layer 1 started (or its time is unknown)';
+    return {...v, conclusion: '未判定（幅の未決）', rule: 1, reasons: [why, ...(v.rule === 1 ? v.reasons : [])], byMargin};
   }
   return {...verdictAt({...args, margin: c.margin}), byMargin, marginChoice: c};
 }
@@ -55,7 +57,8 @@ function verdictAt({layer1, runs, trials, judge, stage2 = false, ownerLayer3 = n
   if (judge?.verdict === 'not-judged') why.push(`shared harness not-judged: ${judge.reason ?? ''}`);
   if (readM < 3) why.push(`motion reference read in ${readM} of the 6 M trials of m01/m02 (< 3)`);
   for (const c of MAIN) for (const cond of ['M', 'A']) { const x = perCase[c][cond]; if (x.unjudged) why.push(`${c} ${cond}: ${x.unjudged} unjudged`); if (x.pass + x.fail < RUNS) why.push(`${c} ${cond}: ${x.pass + x.fail} judged (< ${RUNS})`); }
-  if (stage2 && !ownerLayer3) why.push('stage 2 was run but the owner layer-3 judgement is missing');
+  const l3 = ownerLayer3, l3ok = l3 && Number.isInteger(l3.pairs) && l3.pairs >= 1 && Number.isInteger(l3.mUnfit) && l3.mUnfit >= 0 && l3.mUnfit <= l3.pairs;
+  if (stage2 && !l3ok) why.push('stage 2 was run but the owner layer-3 judgement is missing (no pair whose M side the owner judged)');
   if (costMissing.length) why.push(`no Host-computed cost for ${costMissing.join(', ')}`);
   if (why.length) return {conclusion: '未判定', rule: 1, reasons: why, ...base};
   const notEvaluated = AUX.filter((c) => ['M', 'A'].some((cond) => perCase[c][cond].unjudged || perCase[c][cond].pass + perCase[c][cond].fail < RUNS));
@@ -77,7 +80,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (!cfg) { console.error('--config <config-dir> is required'); process.exit(2); }
   const md = fs.readFileSync(`${cfg}/decision-criteria.md`, 'utf8'), blk = /```text\nlayer1-fixed\n([\s\S]*?)```/.exec(md);
   const want = blk ? Object.fromEntries(blk[1].trim().split('\n').map((l) => l.trim().split(/\s+/)).map(([h, f]) => [f, h])) : {};
-  const bad = Object.keys(layer1?.tools ?? {}).filter((k) => want[k] !== layer1.tools[k]);
+  const bad = [...new Set([...Object.keys(want), ...Object.keys(layer1?.tools ?? {})])].filter((k) => want[k] !== layer1?.tools?.[k]);
   if (!blk || bad.length) { console.error(`refused: layer1.json tools differ from layer1-fixed: ${bad.join(', ') || 'no block'}`); process.exit(3); }
   console.log(JSON.stringify(verdict({allowUnfixed: false, marginChoice: read('--margin-choice'), layer1, runs: read('--runs'), trials: read('--trials'), judge: read('--judge'), stage2: a.includes('--stage2'), ownerLayer3: read('--owner-layer3')}), null, 1));
 }

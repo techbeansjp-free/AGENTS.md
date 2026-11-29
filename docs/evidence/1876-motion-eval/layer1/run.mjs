@@ -61,7 +61,8 @@ export const TRIAL_TIMEOUT_MS = 4 * 60 * 1000;
 function docker(runsRoot, outDir, script, {timeoutMs = TRIAL_TIMEOUT_MS, memory = '3g'} = {}) {
   const id = spawnSync('docker', ['image', 'inspect', IMAGE, '--format', '{{.Id}}'], {encoding: 'utf8'}).stdout.trim();
   if (!IMAGE_ID || id !== IMAGE_ID) throw new Error(`refused: ${IMAGE} is ${id || 'missing'}, expected ${IMAGE_ID} (#1815 conditions.json)`);
-  // --init: a PID 1 that forwards signals, so the container stops when the CLI is killed.
+  // --init: a PID 1 that handles signals inside the container (the generated page's process is not PID 1). After a time
+  // limit the container is stopped by docker rm -f below, not by the killed CLI.
   const args = ['run', '--rm', '--init', '--pull', 'never', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,size=512m', '--shm-size', '1g', '--memory', '3g', '--cpus', '2',
     '--pids-limit', '512', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--user', 'pwuser', '--label', 'asc.issue=1876',
     '-v', `${runsRoot}:/runs:ro`, '-v', `${here}:/opt/m:ro`, '-v', `${ORACLE_DIR}:/opt/o:ro`, ...(outDir ? ['-v', `${outDir}:/out`] : []), '-e', 'HOME=/tmp', IMAGE, 'sh', '-c', script];
@@ -76,8 +77,10 @@ function docker(runsRoot, outDir, script, {timeoutMs = TRIAL_TIMEOUT_MS, memory 
   const r = spawnSync('docker', args, {encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024});
   if (r.error) {
     const rm = spawnSync('docker', ['rm', '-f', name], {encoding: 'utf8', timeout: 60000});
-    const left = spawnSync('docker', ['ps', '-q', '--filter', `name=^${name}$`], {encoding: 'utf8'}).stdout.trim();
-    if (rm.status !== 0 || left) throw new Error(`refused to continue: the container ${name} could not be removed after its time limit`);
+    const ps = spawnSync('docker', ['ps', '-aq', '--filter', `name=^${name}$`], {encoding: 'utf8'});
+    const left = ps.stdout.trim();
+    // rm -f may report a failure when --rm removed the container at the same time; what counts is that none is left.
+    if (ps.status !== 0 || left) throw new Error(`refused to continue: the container ${name} could not be removed after its time limit`);
   }
   r.wallMs = Date.now() - t0;
   return r;
@@ -85,6 +88,8 @@ function docker(runsRoot, outDir, script, {timeoutMs = TRIAL_TIMEOUT_MS, memory 
 const tapCount = (s, k) => { const m = new RegExp(`^# ${k} (\\d+)`, 'm').exec(s ?? ''); return m ? Number(m[1]) : null; };
 
 export function runLayer1({runsRoot, outDir, configDir, trials = null, runsJson = null, allowUnfixed = false}) {
+  // The start time, before any observation: the owner's margin choice must be earlier (verdict.mjs). Layer 1 runs once.
+  const startedAt = new Date().toISOString();
   if (!allowUnfixed) { const p = fixedProblems(configDir); if (p.length) throw new Error(`refused: ${p.join('; ')}`); }
   if (fs.existsSync(outDir)) throw new Error(`refused: the output directory exists: ${outDir}`);
   if (!allowUnfixed && !(runsJson && fs.existsSync(runsJson))) throw new Error('refused: --runs-json (the published runs.json) is required');
@@ -131,7 +136,7 @@ export function runLayer1({runsRoot, outDir, configDir, trials = null, runsJson 
     if (reads && 'motion-reference' in reads) return Boolean(reads['motion-reference']?.read ?? reads['motion-reference']);
     return row.forbidReadsOk == null ? null : !row.forbidReadsOk;
   };
-  const out = {schema: 'asc-1876-layer1/v1', createdAt: new Date().toISOString(), image: IMAGE, imageId: IMAGE_ID,
+  const out = {schema: 'asc-1876-layer1/v1', startedAt, createdAt: new Date().toISOString(), image: IMAGE, imageId: IMAGE_ID,
     fixed: !allowUnfixed, tools: currentFixed(), trials: {}};
   for (const n of names) {
     const [, cond, caseId, rep] = TRIAL.exec(n);

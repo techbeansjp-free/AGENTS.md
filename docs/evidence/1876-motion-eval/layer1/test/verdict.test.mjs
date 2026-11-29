@@ -17,7 +17,7 @@ function data({passes = {}, read = 6, misfireM = 0, costM = 0.4, costA = 0.35, u
     runs.push({condition: cond, case: c, run: r, counted: true, report: {reads: {'motion-reference': motion}}});
     trials.push({trial: name, condition: cond, case: c, costUsd: cond === 'M' ? costM : costA});
   }
-  layer1.createdAt = '2026-12-01T00:00:00Z';
+  layer1.startedAt = '2026-12-01T00:00:00Z';
   return {layer1, runs, trials, judge: {verdict: 'levels'}, allowUnfixed: true, margin: 1};
 }
 
@@ -84,4 +84,14 @@ test('the margin choice: missing or after the results is 未判定（幅の未�
   assert.equal(verdict({...d, marginChoice: {margin: 0, at: '2026-11-30T00:00:00Z', reference: 'https://example.com/c'}}).conclusion, '不採用（非劣化の失敗）');
   assert.equal(verdict({...d, marginChoice: {margin: 1, at: '2026-11-30T00:00:00Z', reference: 'https://example.com/c'}}).conclusion, '採用候補');
   assert.throws(() => verdict({...d, marginChoice: {margin: 2, at: '2026-11-30T00:00:00Z', reference: 'https://example.com/c'}}), /0 or 1/);
+});
+test('stage 2 needs at least one pair the owner judged; reasons are kept when the margin is open', () => {
+  const d = data({passes: {m01: [3, 1]}});
+  assert.equal(verdict({...d, stage2: true, ownerLayer3: {pairs: 0, mUnfit: 0}}).rule, 1);
+  assert.equal(verdict({...d, stage2: true, ownerLayer3: {pairs: 4, mUnfit: 2}}).conclusion, '採用候補');
+  assert.equal(verdict({...d, stage2: true, ownerLayer3: {pairs: 4, mUnfit: 3}}).rule, 4);
+  const e = data({passes: {m01: [3, 1]}, read: 1}); delete e.margin;
+  const v = verdict(e);
+  assert.equal(v.conclusion, '未判定（幅の未決）');
+  assert.ok(v.reasons.some((r) => /motion reference read/.test(r)));
 });
