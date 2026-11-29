@@ -1,6 +1,6 @@
 {
  "schema": "asc-1874-stage2-original-plan/v1",
- "note": "The conclusion under the plan as first fixed (commit 4aaba527, without the plan change): the shared harness and stage-2 harness of 4aaba527 (git archive) on the runs root as it was at the interruption (the 68 reserved trials; reps 13-16 left out) and the ledger before the resume (no abandon settlement). collect.buildCollection and judge.judgeRun were called directly (judge.mjs main would refuse: fixation.json now has the plan-change record and the modules changed). Then pages.mjs, #1835 run-layer1 for the three cases and decide.mjs without owner answers. Layer 3 would use the same owner page items only where both screens exist; the page published is for the changed plan.",
+ "note": "The conclusion under the plan as first fixed (commit 4aaba527, without the plan change): the shared harness and stage-2 harness of 4aaba527 (git archive) on the runs root as it was at the interruption (the 68 reserved trials; reps 13-16 left out) and the ledger before the resume (no abandon settlement). collect.buildCollection and judge.judgeRun were called directly (judge.mjs main would refuse: fixation.json now has the plan-change record and the modules changed). Then pages.mjs, #1835 run-layer1 for the three cases and decide.mjs without owner answers. In layer 3 a pair with one screen missing counts for the side shown (forced) and one with both missing is not counted (decide.mjs layer3); the page published is for the changed plan.",
  "completion": {
   "basis": "complete",
   "complete": true,

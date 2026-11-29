@@ -62,7 +62,7 @@
 | 参考：最後の画面へのdetect（採否に使わない） | 客の指摘の件数（指摘のある枠）：ui02 A 23（8枠）・D 4（3枠）、ui03 A 17（6枠）・D 2（2枠）、ui08 両方0 |
 | 層3 | ownerの盲検のページ（24組、private）：https://claude.ai/artifact/XDaG6hms82fRUpEQa4QNGi 。鍵（`owner-key.json`）はscratchにだけ置き、sha256 `10872afb…6240`を`results/owner-key-commitment.json`に先にcommitした |
 | 結論 | `decision.json`：「層3の答え待ち」（step null） |
-| 元の計画のまま（`4aaba527`の道具、中断の時点の記録、`results/original-plan.json`） | completion `complete`（上限で失敗した18枠も、その置き換え18件も予約済みで、停止の線に届かないため）。判定1：ui02 5/8（判定する）、ui03 2/8、ui08 0/8（各3枠が欠測）。層1（ui02）：A合格・D不合格1、逆0、非劣化。費用の比1.04。結論は同じく「層3の答え待ち」 |
+| 元の計画のまま（`4aaba527`の道具、中断の時点の記録、`results/original-plan.json`） | completion `complete`（上限で失敗した17枠と中断の1枠も、その置き換え18件も予約済みで、停止の線に届かないため）。判定1：ui02 5/8（判定する）、ui03 2/8、ui08 0/8（各3枠が欠測）。層1（ui02）：A合格・D不合格1、逆0、非劣化。費用の比1.04。結論は同じく「層3の答え待ち」 |
 
 - 判定4の平均は全ケースの数えた枠（`decide.mjs`の`cost`）。ui02だけならA 0.2828・D 0.3135 USD（比1.11）。環境の失敗の費用（D-ui02-exhibition-6の0.3008 USD）は枠に入らないので平均に入らない（台帳の合計には入る）。`judge.json`の条件ごとの`costUsd`は生成のtraceの合計で、Dの再開の費用を含まず環境の失敗を含む（判定には使わない）。
 - 規則から決まること（事実：`../harness/decide.mjs`の`layer3`・`conclude`、`layers/eval.json`）：層3の二項検定は判定1で判定するケース（ui02の8組）だけを数えるので、決まった組は最大8で`minDecided` 12に届かない。業務の画面の害（ui03・ui08）は判定しないケースも数える。結論は「不採用（害）」か「未判定（規模）」で、「採用の候補」にはならない。元の計画のままでも、決まった組は最大6（ui02）で同じ。
