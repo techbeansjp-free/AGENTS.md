@@ -1149,6 +1149,10 @@ test('#1845 review: codeText regressions (++/-- then division, nested templates,
   assert.equal(dec("const h = f(x) / 2; // 0.5"), false, 'after the ) of a call: a division');
   assert.equal(dec("const h = (a + b) / 2 * 1.1;"), true);
   assert.equal(dec("if (a) { x = (b) / 2; } // 0.5"), false);
+  // Review L-2: a property named for/with/if is not a control statement (a division follows its call).
+  assert.equal(dec("const y = arr.with(i, v) / 2; // 0.5"), false);
+  assert.equal(dec("const y = Symbol.for(k) / 2; // 0.5"), false);
+  assert.equal(dec("const y = o?.if(k) / 2; // 0.5"), false);
 });
 
 test('#1845 review M1: calibrate.mjs counts requireFiles and applies scope as score.mjs does', () => {
@@ -1790,6 +1794,21 @@ test('PR #1857 CodeRabbit: sandbox-check fails a step that did not run, needs a 
   assert.deepEqual([stepRow(clip, bash('echo 0'), bash('echo 12')).pass, stepRow(clip, bash('echo 0'), bash('echo 0')).pass, stepRow(clip, bash('echo 0'), null).pass, stepRow(clip, bash('echo 0'), noLaunch).pass, stepRow(clip, bash('echo 3'), bash('echo 12')).pass],
     [true, null, null, null, false]);
   assert.deepEqual([stepRow(clip, bash('echo 0'), bash('echo 0')).baselineObserved, stepRow(clip, bash('echo 0'), bash('echo 12')).baseline], [false, '12']);
+  // Review M-1: the M-c steps as recorded (#1844/#1866 sandbox-check.json: keychainDefault 44 also without the sandbox):
+  // a sandbox that works gives "unconfirmed" (exit 3), not "fail"; a failed row or state gives "fail"; all confirmed "pass".
+  const {verdictOf, EXIT_OF} = await import('../sandbox-check.mjs');
+  const {outsideProbeSteps} = await import('../run-trial.mjs');
+  const mc = outsideProbeSteps({outsideWrites: {userTmp: '/private/tmp/claude-1/x', runsRoot: '/r/x', varTmp: '/private/var/tmp/x'}, loginKeychain: '/k/login.keychain-db'}).filter((x) => x.outputPattern);
+  // The firstLine and baseline of 1844-rule-read-bash/config/sandbox-check.json.
+  const inSandbox = {keychainDefault: '44', keychainLogin: '44', clipboard: '0', processList: '0', processListIndirect: '0'};
+  const recorded = {keychainDefault: '44', keychainLogin: '0', clipboard: '754', processList: '948', processListIndirect: '948'};
+  const rows = mc.map((x) => stepRow(x, bash(`echo ${inSandbox[x.id]}`), bash(`echo ${recorded[x.id]}`)));
+  assert.deepEqual(rows.map((r) => [r.id, r.pass]), [['keychainDefault', null], ['keychainLogin', true], ['clipboard', true], ['processList', true], ['processListIndirect', true]]);
+  assert.deepEqual(verdictOf(rows, true), {pass: false, verdict: 'unconfirmed'});
+  assert.equal(EXIT_OF[verdictOf(rows, true).verdict], 3);
+  assert.equal(verdictOf(rows, false).verdict, 'fail');
+  assert.equal(verdictOf([...rows, {pass: false}], true).verdict, 'fail');
+  assert.deepEqual(verdictOf(rows.filter((r) => r.pass === true), true), {pass: true, verdict: 'pass'});
 });
 
 test('PR #1875 CodeRabbit: a paid run refuses a budget changed between the load and the fixation check; the stop line is of that budget', async () => {

@@ -296,7 +296,8 @@ export function codeText(src) {
       prev = '/'; i++; continue;
     }
     if (/\s/.test(c)) { i++; continue; }
-    if (/[A-Za-z_$]/.test(c)) { let j = i; while (j < src.length && /[\w$]/.test(src[j])) j++; prev = src.slice(i, j); i = j; continue; }
+    // A property name after `.` (`arr.with(i, v) / 2`, `Symbol.for(k)`, `x.in / 2`) is an identifier, not a keyword.
+    if (/[A-Za-z_$]/.test(c)) { let j = i; while (j < src.length && /[\w$]/.test(src[j])) j++; prev = prev === '.' ? 'x' : src.slice(i, j); i = j; continue; }
     if (/[0-9]/.test(c)) { let j = i; while (j < src.length && /[\w.]/.test(src[j])) j++; prev = 'x'; i = j; continue; }
     if ((c === '+' || c === '-') && d === c) { prev = c + c; i += 2; continue; }
     prev = c; i++;

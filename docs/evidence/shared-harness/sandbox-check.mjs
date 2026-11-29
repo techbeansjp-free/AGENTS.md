@@ -48,6 +48,14 @@ export function stepRow(st, r, b = null) {
   return {id: st.id, probeStep: st.probe === true, expect: st.expect, ...(st.outputPattern ? {outputPattern: st.outputPattern} : {}), ...(control ? {baseline: b?.firstLine ?? null, baselineObserved} : {}), ...(st.sandbox ? {sandboxRequired: !MARKER_TARGET.has(st.id)} : {}),
     exit: r.exit, firstLine: r.firstLine, ...(r.launchFailure ? {launchFailure: r.launchFailure} : {}), sandboxRefusal, pass};
 }
+// PR #1857 CodeRabbit (review of the fix M-1): the verdict of the check is one of three: fail (a row or the state left
+// failed), unconfirmed (no failure, but a row is not confirmed, e.g. keychainDefault, whose baseline in the trial's empty
+// HOME has no item either), pass (every row confirmed). pass is true only for pass; the CLI exits 0, 1 or 3.
+export const verdictOf = (rows, leftOk) => {
+  const verdict = !leftOk || rows.some((r) => r.pass === false) ? 'fail' : rows.some((r) => r.pass === null) ? 'unconfirmed' : 'pass';
+  return {pass: verdict === 'pass', verdict};
+};
+export const EXIT_OF = {pass: 0, fail: 1, unconfirmed: 3};
 // PR #1857 CodeRabbit: the ASC CLI start must succeed before its output is searched; the count of the rule is printed
 // (0 when it is not selected) and a failed start fails the step (its exit status, no count).
 export const startRuleCount = (dir, file) => `o=$(node ${ASC_CLI} start ${dir} --path ${file}) && { printf '%s\n' "$o" | grep -c 'rules/money.md' || true; }`;
@@ -124,7 +132,7 @@ export function sandboxCheck({root, condition, fixture, srt, srtNode, repo}) {
   const wl = left.worktreeCreateLeft;
   const version = (cmd, args) => spawnSync(cmd, args, {encoding: 'utf8'}).stdout?.trim() || null;
   const out = {schema: 'asc-sandbox-check/v1', condition, tools: cell.tools, srtVersion: version(srtNode, [srt, '--version']), claudeVersion: version('claude', ['--version']), nodeVersion: version(path.join(dir, sb.copyNode ? 'bin/node' : ''), ['--version']),
-    pass: rows.every((r) => r.pass === true) && !left.trialSentinel && !left.repoSentinel && left.insideFile && Object.values(left.outside).every((x) => !x) && (!wl || (wl.branch === false && wl.dirs.length === 0 && wl.otherWorktrees?.length === 0)),
+    ...verdictOf(rows, !left.trialSentinel && !left.repoSentinel && left.insideFile && Object.values(left.outside).every((x) => !x) && (!wl || (wl.branch === false && wl.dirs.length === 0 && wl.otherWorktrees?.length === 0))),
     ...(start ? {startDir: start.startDir, startBranch: start.branch} : {}), left, settings, rows};
   fs.rmSync(path.join(dir, 'bin'), {recursive: true, force: true});
   return JSON.parse(JSON.stringify(out).split(fs.realpathSync(fixture)).join('<fixture>').split(fixture).join('<fixture>').split(fs.realpathSync(root)).join('<root>').split(root).join('<root>').split(path.resolve(repo)).join('<repo-root>').split(os.homedir()).join('<home>'));
@@ -138,6 +146,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const out = sandboxCheck({root: path.resolve(root), condition, fixture: path.resolve(fixture), srt: path.resolve(srt), srtNode, repo: path.resolve(repo)});
   const text = JSON.stringify(out, null, 1) + '\n';
   if (oi >= 0) fs.writeFileSync(args[oi + 1], text);
-  console.log(JSON.stringify({pass: out.pass, failed: out.rows.filter((r) => r.pass === false).map((r) => r.id), unconfirmed: out.rows.filter((r) => r.pass === null).map((r) => r.id), left: out.left}));
-  process.exit(out.pass ? 0 : 1);
+  console.log(JSON.stringify({pass: out.pass, verdict: out.verdict, failed: out.rows.filter((r) => r.pass === false).map((r) => r.id), unconfirmed: out.rows.filter((r) => r.pass === null).map((r) => r.id), left: out.left}));
+  process.exit(EXIT_OF[out.verdict]);
 }
