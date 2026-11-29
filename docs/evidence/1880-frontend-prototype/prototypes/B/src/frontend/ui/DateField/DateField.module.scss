@@ -1,0 +1,38 @@
+@use "../../design/generated/tokens" as t;
+@use "../../design/styles/field" as f;
+
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: t.token("sys.space.xs");
+}
+.label {
+  @include f.label;
+}
+.input {
+  @include f.control;
+  display: flex;
+  align-items: center;
+  &[data-focus-within] {
+    @include f.focus-ring;
+  }
+}
+.segment {
+  padding-inline: t.token("sys.space.xs");
+  border-radius: t.token("comp.control.radius");
+  &[data-placeholder] {
+    color: t.token("sys.color.text-muted");
+  }
+  &[data-focused] {
+    background: t.token("sys.color.primary");
+    color: t.token("sys.color.on-primary");
+    outline: none;
+  }
+}
+.description {
+  color: t.token("sys.color.text-muted");
+  font-size: t.token("sys.font.size.sm");
+}
+.error {
+  @include f.error-text;
+}

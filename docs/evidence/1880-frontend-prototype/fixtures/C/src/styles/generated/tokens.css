@@ -1,0 +1,108 @@
+/* 生成物。手で編集しない。node tools/gen-tokens.mjs で作る（正本：条件Bのfixtures/B/src/frontend/design/tokens/、--shadcnで作る） */
+:root {
+  --ref-color-white: #ffffff;
+  --ref-color-gray-50: #f9fafb;
+  --ref-color-gray-100: #f3f4f6;
+  --ref-color-gray-300: #d1d5db;
+  --ref-color-gray-500: #6b7280;
+  --ref-color-gray-700: #374151;
+  --ref-color-gray-800: #1f2937;
+  --ref-color-gray-900: #111827;
+  --ref-color-blue-300: #93c5fd;
+  --ref-color-blue-600: #2563eb;
+  --ref-color-blue-700: #1d4ed8;
+  --ref-color-red-300: #fca5a5;
+  --ref-color-red-700: #b91c1c;
+  --ref-color-green-300: #86efac;
+  --ref-color-green-700: #15803d;
+  --ref-font-family-sans: system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic UI", Meiryo, sans-serif;
+  --ref-font-size-14: 0.875rem;
+  --ref-font-size-16: 1rem;
+  --ref-font-size-20: 1.25rem;
+  --ref-font-size-28: 1.75rem;
+  --ref-font-weight-400: 400;
+  --ref-font-weight-700: 700;
+  --ref-font-line-height-140: 1.4;
+  --ref-font-line-height-170: 1.7;
+  --ref-radius-4: 4px;
+  --ref-radius-8: 8px;
+  --ref-stroke-2: 2px;
+  --sys-color-bg: var(--ref-color-white);
+  --sys-color-surface: var(--ref-color-gray-50);
+  --sys-color-text: var(--ref-color-gray-900);
+  --sys-color-text-muted: var(--ref-color-gray-700);
+  --sys-color-border: var(--ref-color-gray-500);
+  --sys-color-primary: var(--ref-color-blue-700);
+  --sys-color-on-primary: var(--ref-color-white);
+  --sys-color-danger: var(--ref-color-red-700);
+  --sys-color-success: var(--ref-color-green-700);
+  --sys-color-focus-ring: var(--ref-color-blue-600);
+  --sys-font-family-body: var(--ref-font-family-sans);
+  --sys-font-size-sm: var(--ref-font-size-14);
+  --sys-font-size-md: var(--ref-font-size-16);
+  --sys-font-size-lg: var(--ref-font-size-20);
+  --sys-font-size-xl: var(--ref-font-size-28);
+  --sys-font-weight-regular: var(--ref-font-weight-400);
+  --sys-font-weight-bold: var(--ref-font-weight-700);
+  --sys-font-line-height-body: var(--ref-font-line-height-170);
+  --sys-font-line-height-heading: var(--ref-font-line-height-140);
+  --sys-radius-control: var(--ref-radius-4);
+  --sys-radius-card: var(--ref-radius-8);
+  --sys-focus-ring-width: var(--ref-stroke-2);
+  --sys-focus-ring-offset: var(--ref-stroke-2);
+  --comp-control-border-color: var(--sys-color-border);
+  --comp-control-radius: var(--sys-radius-control);
+  --ref-space-4: 0.25rem;
+  --ref-space-8: 0.5rem;
+  --ref-space-16: 1rem;
+  --ref-space-24: 1.5rem;
+  --ref-space-32: 2rem;
+  --ref-space-48: 3rem;
+  --ref-size-44: 2.75rem;
+  --ref-size-640: 40rem;
+  --ref-viewport-768: 48rem;
+  --ref-viewport-1280: 80rem;
+  --ref-layer-0: 0;
+  --ref-layer-100: 100;
+  --ref-layer-1000: 1000;
+  --sys-space-xs: var(--ref-space-4);
+  --sys-space-sm: var(--ref-space-8);
+  --sys-space-md: var(--ref-space-16);
+  --sys-space-lg: var(--ref-space-24);
+  --sys-space-xl: var(--ref-space-32);
+  --sys-space-2xl: var(--ref-space-48);
+  --sys-size-control-min-height: var(--ref-size-44);
+  --sys-size-content-narrow: var(--ref-size-640);
+  --sys-breakpoint-md: var(--ref-viewport-768);
+  --sys-breakpoint-lg: var(--ref-viewport-1280);
+  --sys-layer-base: var(--ref-layer-0);
+  --sys-layer-popover: var(--ref-layer-100);
+  --sys-layer-modal: var(--ref-layer-1000);
+  --comp-control-min-height: var(--sys-size-control-min-height);
+  --ref-duration-0: 0ms;
+  --ref-duration-150: 150ms;
+  --ref-duration-250: 250ms;
+  --ref-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --sys-motion-duration-short: var(--ref-duration-150);
+  --sys-motion-duration-medium: var(--ref-duration-250);
+  --sys-motion-easing-standard: var(--ref-easing-standard);
+  --sys-motion-transition-state: var(--sys-motion-duration-short) var(--sys-motion-easing-standard) var(--ref-duration-0);
+}
+:root[data-theme="dark"] {
+  --sys-color-bg: var(--ref-color-gray-900);
+  --sys-color-surface: var(--ref-color-gray-800);
+  --sys-color-text: var(--ref-color-gray-50);
+  --sys-color-text-muted: var(--ref-color-gray-300);
+  --sys-color-border: var(--ref-color-gray-500);
+  --sys-color-primary: var(--ref-color-blue-300);
+  --sys-color-on-primary: var(--ref-color-gray-900);
+  --sys-color-danger: var(--ref-color-red-300);
+  --sys-color-success: var(--ref-color-green-300);
+  --sys-color-focus-ring: var(--ref-color-blue-300);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --sys-motion-duration-short: var(--ref-duration-0);
+    --sys-motion-duration-medium: var(--ref-duration-0);
+  }
+}

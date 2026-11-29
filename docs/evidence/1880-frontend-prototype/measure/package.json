@@ -1,0 +1,10 @@
+{
+  "name": "asc1880-measure",
+  "private": true,
+  "type": "module",
+  "description": "#1880の測定（Playwright・axe-core）。ブラウザーはasc-1807-tools:1のimageにあるchromium-1148（playwright 1.49.1）を使う",
+  "dependencies": {
+    "@axe-core/playwright": "4.13.0",
+    "playwright": "1.49.1"
+  }
+}

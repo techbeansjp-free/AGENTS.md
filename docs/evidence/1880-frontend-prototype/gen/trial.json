@@ -1,0 +1,34 @@
+{
+  "schema": "asc-1880-trial/v1",
+  "purpose": "本番の費用の見込みだけに使う試行（フォームのケースで各条件1回）。本番のデータにも採否の規則の変更にも使わない（EVAL_PLAN.md 5節）",
+  "case": "form",
+  "conditions": [
+    "C",
+    "A",
+    "B"
+  ],
+  "orderNote": "1回ずつなので順は固定（C→A→B）。本番では試行ごとに入れ替える",
+  "model": "sonnet",
+  "host": "Claude Code 2.1.323（-p）",
+  "tools": "Read,Write,Edit,Glob,Grep,Skill",
+  "toolsNote": "Bash・Web・MCPなし（commandを実行できない）。Cは--restricted、A・Bは--setting-sources projectと--settingsのdenyの規則で読取りを作業directoryに閉じる（TRIAL_PLAN.mdの「固定の後の変更」）。生成の後の導入・検査・build・測定はmeasure/container.mjsがモデルなしで行う",
+  "perRunBudgetUsd": 3,
+  "capUsd": 10,
+  "capNote": "ownerの上限10 USD（Issue #1880、2026-11-29）。台帳は1つ（results/ledger.jsonl）。起動の前に、台帳の合計（Hostの計算値）＋perRunBudgetUsd×reserveFactorが上限を超えるなら拒否する（--max-budget-usdが強制の上限かは未確認のため）。1回でも上限を超えたかHostの費用が無ければ、以後を拒否する",
+  "timeoutMs": 1800000,
+  "reps": [
+    1
+  ],
+  "reserveFactor": 1.5,
+  "requiredSkills": [
+    "asc",
+    "project-foundation"
+  ],
+  "requiredSkillsNote": "前の条件のinitのskillsにこれが無ければ、次の条件を起動しない（--restrictedでprojectのSkillが読み込まれるかは、有料の呼出しでしか確かめられないため）",
+  "isolation": {
+    "C": "restricted",
+    "A": "harness-W",
+    "B": "harness-W"
+  },
+  "isolationNote": "Cは--restricted（2026-11-29に実行済み。initにASCのSkillが無かった）。A・Bは--setting-sources project、--settingsのpermissions.blockReadsOutsideWorkingDirectoriesとfile toolのdenyの規則、起動直後のinitの確認。Cの記録はASCのSkillの一覧の分だけ入力が少ない"
+}
