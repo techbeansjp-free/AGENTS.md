@@ -320,6 +320,16 @@ Bashの呼出しの区切りの読み誤りを直した。判定の規則（ど�
 - 「no meta.json」の分岐は無くなったが、精算済みの試行では元々届かない（`meta.json`が無ければ先に`settledFilesProblem`が例外を出し、精算の無い試行は`not settled`を返す）。精算済みの試行の動きは変わらない。
 - どの測定の途中でもない（2026-11-29、mainと公開のbranchで確認）。固定の記録のある設定は、#1823・#1840・#1843・#1846・#1866・#1867・#1877・#1886が判定済み（`judge.json`あり）、#1844はprobeが2回とも不合格で計画の試行を行っていない（未判定のまま終わっている）。共通の仕組みの`order.mjs`・`score.mjs`が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。
 
+## #1874の再開で加えたもの（2026-11-30、測定の途中の計画の変更）
+
+#1874段階2の生成は、利用者の契約の週の使用上限に当たって止まった（応答「You've hit your weekly limit」、`api_error` `usage_limit_reached`、費用0）。共通の仕組みは上限の応答を通常の失敗として数え、計画の残りと置き換えを始め続けた。ownerの決定（2026-11-30、#1874のコメント）で、上限で失敗した試行を環境の失敗として数えず、残りの枠を新しい試行番号で行う。下の「変更するとき」の例外で、ownerの決定と`fixation.mjs refix --plan-change`の記録の下で、測定の途中に変える。どれも設定のfieldで働き、そのfieldの無い設定の計画・置き換え・採点・公開する記録は変えない（試験で確かめる）。
+
+- **上限の応答で止まる**：`score.mjs`の`usageLimitOf`（結果のeventの`api_error`が`usage_limit_reached`、またはerrorの結果の本文が「hit/reached your … limit」「usage limit」）。`run-trial.mjs`は試行を通常どおり精算した後、`meta.json`に`usageLimit: true`を書き、終了code `USAGE_LIMIT_EXIT`（5）で終わる（生成のsessionと再開のsessionのどちらでも）。`run-all.mjs`は0でない終了で止まるので、次の試行も置き換えも始めない。後片付けの失敗（終了code 1）は5を上書きしない。
+- **`conditions.json`の`environmentFailures`**（`score.mjs`の`slotPlanOf`・`environmentFailureProblems`）：`{reason, decision, trials, substituteFromRep, replacementFromRep}`。`trials`の試行は数えず（`runs.json`で`counted: false`・`environmentFailure: true`）、置き換えず、二度と始めない（`orderRefusal`）。一覧の計画の試行（rep ≤ runs）には、条件とケースごとにrepの順で`substituteFromRep`から番号を振った代わり（substitute）が、その枠（`slot`）を計画の順のまま取る（`plannedTrials`。代わりの行は`slot`・`substitutes`を持つ）。計画の試行（代わりを含む）の失敗の置き換えは`replacementFromRep`から（`replacementPlan`・`completionStatus`・`selectCounted`。置き換えは失敗した枠の`slot`を継ぐ）。fieldの無い設定は従来どおり（枠1..runs、置き換えruns+1..。`selectCounted`は`slot`等を書かない）。
+- **`run-all.mjs abandon`**：自分のsessionが終わって記録（`trace.jsonl`・`meta.json`）の無いまま予約だけが残った試行を閉じる。一覧にあり、予約済み・未精算で、どちらのfileも無い試行だけ。`ledger.mjs`の`settle`で費用・exit・sha256をnullとして精算する（台帳は予約額を費用として数え続ける：実費は不明なので上限の予約額）。`collect.mjs`の`abandonedSettlement`はこの精算を改ざんでなく失敗（`abandoned …`）として扱い、後からfileが置かれれば従来どおり改ざんとして拒否する。`ledger.mjs`は#1820の写しのまま変えない。
+- **`fixation.mjs refix --plan-change --decision <ref> --runs-root <dir>`**：測定の途中の計画の変更の記録。`environmentFailures`の各試行が台帳で予約・精算済みで、上限の応答で終わった（`trace.jsonl`の最後の結果のevent、精算の後に変わっていない）か`abandon`で閉じたものであること、計画のrepの外の予約済みの試行がすべて一覧にあること、代わり・置き換えのrep（`substituteFromRep`以上）がまだ予約されていないことを確かめ、`planChange {reason, review, decision, changed, reservationsAtChange}`の記録を加える（`refix`ではないので`run-trial.mjs`の`refixAfterMeasurement`は拒否しない）。`judge.mjs`は、記録の前に予約した試行（`ledgerSeq` < `reservationsAtChange`）がその記録の無い`fixation.json`で走ったことを照らす（`fixation.mjs`の`fixationShaFor`。記録が無ければ従来どおりfile自身のsha256）。
+- 共通の仕組みの`collect`・`fixation`・`judge`・`order`・`run-all`・`run-trial`・`score`が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。測定の途中の他の設定は無い（2026-11-30、開いたPRで確認）。
+
 ## 変更するとき
 
 - 測定の途中（固定の記録の後）に変えない。固定の記録はmoduleのsha256も持つので、変えるとその測定の`run-trial.mjs`と`judge.mjs`が拒否する。

@@ -175,3 +175,14 @@ test('keyProblems: the key and answers must belong to the page of layers/eval.js
   assert.match(keyProblems({page: k3.seed, answers: {zz: 'A'}}, k3).join(), /items differ.*unknown pairs/);
   assert.throws(() => decide({judge: {completion: {basis: 'complete'}}, runsRows: rowsAll(), trialRows: trialsAll(), layer1Files: l1Files(), pagesManifest: {missing: []}, owner: {page: 'bad', answers: {}}, ownerKey: keyAll()}), /owner key/);
 });
+
+test('resume (environmentFailures): substitutes and the replacement of a substitute take their slots through the slot field', () => {
+  const rows = rowsAll().filter((r) => !(r.condition === 'A' && r.case === 'ui03-dashboard' && [1, 6].includes(r.run)));
+  rows.push({condition: 'A', case: 'ui03-dashboard', run: 1, counted: false, environmentFailure: true, failure: 'not settled'});
+  rows.push({condition: 'A', case: 'ui03-dashboard', run: 13, counted: false, slot: 1, substitutes: 1, failure: 'x', replacedBy: 17});
+  rows.push({condition: 'A', case: 'ui03-dashboard', run: 17, counted: true, slot: 1, replaces: 13});
+  rows.push({condition: 'A', case: 'ui03-dashboard', run: 14, counted: true, slot: 6, substitutes: 6});
+  const s = slots(rows).filter((x) => x.condition === 'A' && x.case === 'ui03-dashboard');
+  assert.deepEqual([s[0].name, s[0].failure, s[5].name, s[5].failure], ['A-ui03-dashboard-17', null, 'A-ui03-dashboard-14', null]);
+  assert.equal(slots(rows).filter((x) => x.name).length, 48);
+});

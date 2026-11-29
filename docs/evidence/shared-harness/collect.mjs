@@ -51,6 +51,16 @@ export function followUpSummary(f) {
     wallMs: f.wallMs ?? null, traceSha256: f.traceSha256 ?? null};
 }
 
+// #1874 resume: a reservation closed without records (run-all.mjs abandon): settled with costUsd, exit, traceSha256 and
+// metaSha256 all null (the ledger keeps the reservation as its cost: the cost is unknown), and the trial directory holds
+// neither trace.jsonl nor meta.json. Such a trial is a failure ("abandoned"), not a tampered one; a directory that holds
+// either file with such a settlement is still refused as changed.
+export const ABANDONED = 'abandoned (settled without records; cost unknown, the reservation is kept)';
+export function abandonedSettlement(dir, s) {
+  return Boolean(s) && s.costUsd === null && s.exit === null && s.traceSha256 === null && s.metaSha256 === null
+    && !fs.existsSync(path.join(dir, 'trace.jsonl')) && !fs.existsSync(path.join(dir, 'meta.json'));
+}
+
 export function collectTrial(runsRoot, name, {conds, settled = null}) {
   const dir = path.join(runsRoot, name);
   const m = /^([A-Z]+)-(.+)-(\d+)$/.exec(name);
@@ -59,6 +69,7 @@ export function collectTrial(runsRoot, name, {conds, settled = null}) {
   const raw = {rawTraceSha256: fileSha256(trace), rawMetaSha256: fileSha256(path.join(dir, 'meta.json'))};
   const failed = (missing, failure) => ({row: {trial: name, missing, ...raw}, entry: {name, text: null, failure}});
   if (settled && !settled.has(name)) return failed('not settled', 'not settled');
+  if (settled && abandonedSettlement(dir, settled.get(name))) return failed('abandoned', ABANDONED);
   if (!fs.existsSync(trace) || fs.statSync(trace).size === 0) return failed(true, 'missing trace');
   // #1817 review L-6: a trace without meta.json (killed after the trace was written) is a failure row, not a crash.
   if (!fs.existsSync(path.join(dir, 'meta.json'))) return failed('meta.json', 'missing trace');
@@ -147,7 +158,7 @@ export function buildCollection(runsRoot, {ledger = null, conds = loadConditions
     const reserved = reservedNames(ledger);
     const stray = fs.readdirSync(runsRoot).filter((n) => /^[A-Z]+-.+-\d+$/.test(n) && !reserved.has(n));
     if (stray.length) throw new Error(`trial directories without a reservation (README resume, case 2): ${stray.join(', ')}`);
-    const tampered = fs.readdirSync(runsRoot).filter((n) => settled.has(n)).map((n) => settledFilesProblem(path.join(runsRoot, n), settled.get(n))).filter(Boolean);
+    const tampered = fs.readdirSync(runsRoot).filter((n) => settled.has(n) && !abandonedSettlement(path.join(runsRoot, n), settled.get(n))).map((n) => settledFilesProblem(path.join(runsRoot, n), settled.get(n))).filter(Boolean);
     if (tampered.length) throw new Error(tampered.join('; '));
   }
   // #1840 review M2: the work/ copy of every trial whose meta.json records workFiles must still hold exactly those files.

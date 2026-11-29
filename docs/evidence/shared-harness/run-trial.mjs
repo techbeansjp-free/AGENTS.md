@@ -25,7 +25,7 @@ import * as ledgerOps from './ledger.mjs';
 import {differences, lastRecord, refixAfterMeasurement} from './fixation.mjs';
 import {pinned, gitEnv, releasePlaceholders, workChanges, unreachedChanges} from './make-fixture.mjs';
 import {orderRefusal, probeCompareProblems} from './order.mjs';
-import {initProblems} from './score.mjs';
+import {initProblems, usageLimitOf} from './score.mjs';
 import {approvalProblems, markerTag} from './markers.mjs';
 import {REPO_ROOT, configDir, configFixed, declaringDir, loadSpec} from './config.mjs';
 
@@ -344,6 +344,8 @@ export function followUpModuleOf(cell, root = configDir()) {
 // PR #1874 review 2 M-3: `node <module> --check` before a trial with a follow-up is reserved (the module's environment:
 // e.g. its binary and image); exit 0 passes. A failure refuses the trial, so a broken environment does not turn every
 // follow-up into a missing one at the cost of the trials. Returns null or the problem text.
+// #1874 resume: the exit code of a trial that ended with the usage-limit reply (run-all.mjs stops on any non-zero exit).
+export const USAGE_LIMIT_EXIT = 5;
 export function followUpPreflight(module, env = process.env, run = spawnSync) {
   const modEnv = Object.fromEntries(Object.entries(env).filter(([k]) => !['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', PAID_ENV].includes(k)));
   const r = run(process.execPath, [module, '--check'], {env: modEnv, input: '', encoding: 'utf8', timeout: 2 * 60 * 1000});
@@ -812,6 +814,9 @@ function main() {
       ...(sb ? {sandboxLayout: sb.layout, nodeVersion, endHead: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim(), workFilesOptions: {base: sampleHead, worktrees: true}} : {}),
       // #1866: the worktree the harness made before the trial (the session cwd) and its HEAD at the end (Bash can commit).
       ...(start ? {startDir: start.startDir, startWorktree: {branch: start.branch, base: start.base, endHead: spawnSync('git', ['rev-parse', 'HEAD'], {cwd, env: gitEnv(cwd), encoding: 'utf8'}).stdout.trim()}} : {})};
+    // #1874 resume: the subscription's usage-limit reply (score.mjs usageLimitOf) in the session or the resumed one.
+    const limitHit = usageLimitOf(last) || usageLimitOf([...followUpStream.trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } })].reverse().find((e) => e?.type === 'result') ?? null);
+    if (limitHit) meta.usageLimit = true;
     meta.credentialInChildFiles = filesContaining(home, secret) + filesContaining(config, secret);
     // #1840 review M2: the files the trial changed or created (sha256), pinned through the meta.json sha256 of the settlement.
     if (!probe) { try { meta.workFiles = workChanges(work, meta.workFilesOptions); } catch (e) { meta.workFilesError = String(e.message ?? e); } }
@@ -829,6 +834,9 @@ function main() {
     fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 1));
     ledgerOps.settle(ledger, reservation.id, name, meta.costUsd, {exit: r.status, traceSha256: fileSha(path.join(dir, 'trace.jsonl')), metaSha256: fileSha(path.join(dir, 'meta.json'))});
     console.log(JSON.stringify({trial: name, exit: r.status, subtype: meta.resultSubtype, costUsd: meta.costUsd, resolvedModel: meta.resolvedModel}));
+    // #1874 resume: the trial is settled as it ended; the exit code tells run-all.mjs to stop (no further trial and no
+    // replacement starts on a usage-limit reply; before, every later trial failed the same way at cost 0).
+    if (limitHit) { console.error(`stopped: ${name} ended with the subscription's usage-limit reply; no further trial starts (exit ${USAGE_LIMIT_EXIT})`); process.exitCode = USAGE_LIMIT_EXIT; }
   } finally {
     // #1844: the node copy and Claude Code's temporary directory of the trial (outputs of its commands) are not kept.
     // PR #1857 re-review M-1: removeTree also removes what the trial made unreadable or read-only; a removal that fails does
@@ -838,7 +846,7 @@ function main() {
     // PR #1857 last review L-B (#1866): what was not removed is also written to <trial>/cleanup-left.txt (not settled, not
     // part of the records), so it is found later without the saved standard error.
     // PR #1875 CodeRabbit: the file is named only when it was written.
-    if (left.length) { console.error(cleanupLeftMessage(left, recordCleanupLeft(dir, left))); process.exitCode = 1; }
+    if (left.length) { console.error(cleanupLeftMessage(left, recordCleanupLeft(dir, left))); if (process.exitCode !== USAGE_LIMIT_EXIT) process.exitCode = 1; }
   }
 }
 

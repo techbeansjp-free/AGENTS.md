@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（[../../shared-harness/](../../shared-harness/)）を使い、このdirectoryには設定だけを置く。#1867の設定（[../../1867-design-persona/config/](../../1867-design-persona/config/)）と同じ形で、計画は[../PLAN.md](../PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-**状態：計画の独立レビューは第4回で合格（Lowだけ）。固定の記録は下の「固定」。生成は週の上限で中断した（下の「測定の状態」）。**
+**状態：計画の独立レビューは第4回で合格（Lowだけ）。固定の記録は下の「固定」。生成は週の上限で中断し（下の「測定の状態」）、ownerの決定で計画を変えて再開する（[../PLAN.md](../PLAN.md)の「計画の変更」、下の「再開」）。**
 
 ## 条件
 
@@ -49,6 +49,12 @@
 
 - 共通の仕組みは、上限の応答を通常の失敗として数え、置き換えを続けた（置き換えも上限で失敗した）。上限の応答で`run-all.mjs`を止める仕組みが無い。
 - 固定した計画のままでは、失敗が多すぎて結論は「未判定（完了せず）」になる。上限の解除（2026-12-02 10:00 JST）の後に再開するには、上限で失敗した試行を環境の失敗として数えず、残りの枠を新しい試行番号で行う計画の変更（`fixation.mjs refix`と計画への記録）が要り、ownerの判断を待つ。生の記録・台帳・fixtureはscratchに残してある。
+
+## 再開（2026-11-30、計画の変更）
+
+- `conditions.json`の`environmentFailures`：環境の失敗36件（上限の応答で終わった35件と、記録の無いまま切れたA-ui03-dashboard-1）、代わりは試行番号13から、置き換えは17から（共通の仕組みの[README](../../shared-harness/README.md)の「#1874の再開で加えたもの」）。
+- `../harness/trials.mjs`：枠は`runs.json`の`slot`（代わりと、代わりの置き換え）を使う。
+- 手順：計画の変更をcommitし独立レビューを受けた後、`run-all.mjs abandon $S/run/runs --trial A-ui03-dashboard-1 --ledger $LEDGER --config $EV`、`fixation.mjs refix $EV/results/fixation.json --plan-change --decision <ownerの決定> --runs-root $S/run/runs --ledger $LEDGER --reason <理由> --review <レビュー> --config $EV`、commitの後に下の`run-all.mjs planned`と`replacements`を同じに実行する（使用上限の応答なら終了code 5で止まる）。
 
 ## 手順（統括が行う）
 

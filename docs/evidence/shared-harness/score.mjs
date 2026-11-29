@@ -1044,7 +1044,8 @@ export function scoreRun(spec, k, t, {level = null, condition = null, sizeOf = n
 // #1817 review L-3 / L1: only rep numbers 1..planned are scored. The k-th failed planned trial of a condition and case (in
 // rep order) is replaced by rep planned+k and by nothing else; a failed replacement counts as a failure and is not
 // replaced again; a failed planned trial whose replacement is absent is kept as a failure and flagged replacementMissing.
-export function selectCounted(runs, planned) {
+export function selectCounted(runs, planned, plan = null) {
+  if (plan?.active) return selectCountedWithPlan(runs, planned, plan);
   const groups = new Map();
   for (const r of runs) { const k = `${r.condition}|${r.case}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
   for (const rs of groups.values()) {
@@ -1068,7 +1069,101 @@ export function scoreTrials(spec, entries, conds = loadConditions()) {
     const row = scoreEntry(spec, e, conds);
     if (row) runs.push(row);
   }
-  return selectCounted(runs, conds.runs);
+  return selectCounted(runs, conds.runs, slotPlanOf(conds));
+}
+
+// #1874 resume (owner decision 2026-11-30): conditions.json environmentFailures {reason, decision, trials,
+// substituteFromRep, replacementFromRep}. The listed trials (already in the ledger; e.g. ended by the subscription's usage
+// limit, or cut off when the harness's own session ended) are environment failures: never counted, never replaced, never
+// run again. Each listed planned trial (rep <= runs) has a substitute of the same condition and case that takes its slot
+// and counts as planned: per condition and case, in rep order of the listed reps, reps substituteFromRep, +1, ... The
+// mandatory replacements of failed planned trials (substitutes included) are reps replacementFromRep, +1, ... Without the
+// field the plan is unchanged: slots 1..runs, replacements runs+1, runs+2, ... (active false).
+const NAME_RE = /^([A-Z]+)-(.+)-(\d+)$/;
+export function environmentFailureProblems(conds, spec = null) {
+  const ef = conds.environmentFailures;
+  if (ef === undefined || ef === null) return [];
+  const p = [];
+  if (typeof ef !== 'object' || Array.isArray(ef)) return ['environmentFailures is not an object'];
+  for (const k of ['reason', 'decision']) if (typeof ef[k] !== 'string' || !ef[k].trim()) p.push(`environmentFailures.${k} is missing`);
+  if (!Array.isArray(ef.trials) || !ef.trials.length) return [...p, 'environmentFailures.trials is not a non-empty list'];
+  if (new Set(ef.trials).size !== ef.trials.length) p.push('environmentFailures.trials repeats a trial');
+  let maxRep = 0;
+  const perCell = new Map();
+  for (const t of ef.trials) {
+    const m = NAME_RE.exec(String(t));
+    if (!m || !conds.cells?.[m[1]] || m[2] === 'probe' || (spec && !spec.cases.some((c) => c.id === m[2]))) { p.push(`environmentFailures.trials: ${t} is not a measured trial name of the config`); continue; }
+    maxRep = Math.max(maxRep, Number(m[3]));
+    if (Number(m[3]) <= conds.runs) perCell.set(`${m[1]}|${m[2]}`, (perCell.get(`${m[1]}|${m[2]}`) ?? 0) + 1);
+  }
+  const s = ef.substituteFromRep, r = ef.replacementFromRep;
+  if (!Number.isSafeInteger(s) || s <= Math.max(maxRep, conds.runs)) p.push(`environmentFailures.substituteFromRep must be an integer above every listed rep and runs (${Math.max(maxRep, conds.runs)})`);
+  const most = Math.max(0, ...perCell.values());
+  if (!Number.isSafeInteger(r) || (Number.isSafeInteger(s) && r < s + most)) p.push(`environmentFailures.replacementFromRep must be an integer at least substituteFromRep + the most substitutes of a condition and case (${Number.isSafeInteger(s) ? s + most : '?'})`);
+  return p;
+}
+export function slotPlanOf(conds) {
+  const runs = conds.runs;
+  const ef = conds.environmentFailures ?? null;
+  const name = (c, k, r) => `${c}-${k}-${r}`;
+  if (!ef) return {active: false, excluded: new Set(), substitutes: new Map(), slotName: name, replacementRep: (j) => runs + j};
+  const bad = environmentFailureProblems(conds);
+  if (bad.length) throw new Error(`conditions.json ${bad.join('; ')}`);
+  const excluded = new Set(ef.trials);
+  const byCell = new Map();
+  for (const t of ef.trials) {
+    const [, c, k, n] = NAME_RE.exec(t);
+    if (Number(n) > runs) continue;
+    const key = `${c}|${k}`;
+    byCell.set(key, [...(byCell.get(key) ?? []), Number(n)]);
+  }
+  const substitutes = new Map(), slotSub = new Map();
+  for (const [key, reps] of byCell) {
+    const [c, k] = key.split('|');
+    reps.sort((a, b) => a - b).forEach((rep, i) => {
+      const sub = name(c, k, ef.substituteFromRep + i);
+      substitutes.set(sub, {condition: c, case: k, slot: rep, substitutes: name(c, k, rep)});
+      slotSub.set(name(c, k, rep), sub);
+    });
+  }
+  return {active: true, excluded, substitutes, slotName: (c, k, r) => slotSub.get(name(c, k, r)) ?? name(c, k, r), replacementRep: (j) => ef.replacementFromRep + j - 1};
+}
+// The slot (planned rep) a scored row holds as a planned trial, or null (an environment failure, a replacement).
+export function plannedSlotOf(row, planned, plan) {
+  const n = `${row.condition}-${row.case}-${row.run}`;
+  if (plan?.excluded?.has(n)) return null;
+  if (row.run <= planned) return row.run;
+  return plan?.substitutes?.get(n)?.slot ?? null;
+}
+// selectCounted under an active environmentFailures plan: listed trials are not counted (environmentFailure true); a
+// substitute takes the slot of the listed trial (slot, substitutes); the k-th failed planned row of a condition and case
+// (in slot order) is replaced by rep replacementRep(k) and by nothing else, which then holds its slot.
+function selectCountedWithPlan(runs, planned, plan) {
+  const groups = new Map();
+  for (const r of runs) { const k = `${r.condition}|${r.case}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+  for (const rs of groups.values()) {
+    for (const r of rs) {
+      const slot = plannedSlotOf(r, planned, plan);
+      r.counted = slot !== null;
+      if (plan.excluded.has(`${r.condition}-${r.case}-${r.run}`)) r.environmentFailure = true;
+      if (slot !== null) { r.slot = slot; if (r.run > planned) r.substitutes = slot; }
+    }
+    const plannedRows = rs.filter((r) => r.counted).sort((a, b) => a.slot - b.slot);
+    plannedRows.filter((r) => r.failure).forEach((failed, k) => {
+      const sub = rs.find((r) => r.run === plan.replacementRep(k + 1));
+      if (!sub) { failed.replacementMissing = true; return; }
+      failed.counted = false; failed.replacedBy = sub.run; sub.counted = true; sub.replaces = failed.run; sub.slot = failed.slot;
+    });
+  }
+  return runs;
+}
+
+// #1874 resume: whether a result event is the subscription's usage-limit reply (e.g. "You've hit your weekly limit",
+// api_error usage_limit_reached). run-trial.mjs stops the run on it (exit USAGE_LIMIT_EXIT), so no replacement starts.
+export function usageLimitOf(result) {
+  if (!result || typeof result !== 'object') return false;
+  if (result.api_error === 'usage_limit_reached') return true;
+  return result.is_error === true && /\b(hit|reached) your (weekly |daily |monthly |session |usage )?limit\b|\busage limit\b/i.test(String(result.result ?? ''));
 }
 
 // #1906: the scoring of one entry (collect.mjs collectTrial), or null for a name that is not <condition>-<case>-<rep> of

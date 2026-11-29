@@ -3368,3 +3368,205 @@ test('#1874 review 3 L-b: the follow-up check runs before the trial directory, t
   assert.ok(pre < at(/ledgerOps\.reserve\(ledger, name, budget\)/));
   assert.ok(pre < at(/fs\.cpSync\(fixture, work/));
 });
+
+// #1874 resume (owner 2026-11-30): the usage-limit stop, conditions.json environmentFailures (substitutes in the slots of
+// the listed trials, replacements from replacementFromRep), run-all.mjs abandon, and refix --plan-change. Configs
+// without the field are unchanged.
+const LIMIT = {type: 'result', subtype: 'success', is_error: true, api_error_status: 429, api_error: 'usage_limit_reached', result: "You've hit your weekly limit · resets Dec 2 at 10am (Asia/Tokyo)", total_cost_usd: 0};
+const sc = await import('../score.mjs');
+const ord = await import('../order.mjs');
+const col = await import('../collect.mjs');
+const ra = await import('../run-all.mjs');
+const fxm = await import('../fixation.mjs');
+const rt = await import('../run-trial.mjs');
+const C74 = () => cfg.loadConditions(C1874);
+const ORDER74 = JSON.parse(fs.readFileSync(path.join(C1874, 'run-order.json'), 'utf8'));
+const SPEC74 = JSON.parse(fs.readFileSync(path.join(C1874, 'cases.json'), 'utf8'));
+const plain74 = () => { const c = structuredClone(C74()); delete c.environmentFailures; return c; };
+
+test('#1874 resume: usageLimitOf is the usage-limit reply only; run-trial exits USAGE_LIMIT_EXIT after settling; run-all stops on it', () => {
+  assert.equal(sc.usageLimitOf(LIMIT), true);
+  assert.equal(sc.usageLimitOf({...LIMIT, api_error: undefined}), true, 'the reply text alone');
+  assert.equal(sc.usageLimitOf({type: 'result', is_error: true, result: 'Claude AI usage limit reached|1764640800'}), true);
+  for (const r of [null, {type: 'result', is_error: false, result: 'I have hit your limit of patience'}, {type: 'result', is_error: true, result: 'API Error: overloaded'}, {type: 'result', is_error: true, api_error: 'rate_limit_error', result: 'API Error: 429 rate limited'}]) assert.equal(sc.usageLimitOf(r), false, JSON.stringify(r));
+  assert.equal(rt.USAGE_LIMIT_EXIT, 5);
+  const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
+  const main = src.slice(src.indexOf('function main()'));
+  const settleAt = main.indexOf('ledgerOps.settle(ledger, reservation.id');
+  const exitAt = main.indexOf('process.exitCode = USAGE_LIMIT_EXIT');
+  assert.ok(settleAt > 0 && exitAt > settleAt, 'the trial is settled before the exit code is set');
+  assert.ok(main.indexOf('if (limitHit) meta.usageLimit = true') < main.indexOf("fs.writeFileSync(path.join(dir, 'meta.json')"), 'meta.json records usageLimit');
+  assert.match(main, /usageLimitOf\(last\) \|\| usageLimitOf\(/, 'the session and the resumed session');
+  assert.match(main, /if \(process\.exitCode !== USAGE_LIMIT_EXIT\) process\.exitCode = 1/, 'a cleanup failure keeps the usage-limit exit');
+  const all = fs.readFileSync(path.join(H, 'run-all.mjs'), 'utf8');
+  assert.match(all, /if \(r\.status !== 0\) \{[^\n]*process\.exit\(r\.status \?\? 1\)/, 'run-all stops at the first non-zero exit');
+});
+
+test('#1874 resume: a config without environmentFailures keeps its plan, replacements and counting', () => {
+  for (const c of [CONDS, plain74()]) {
+    const p = sc.slotPlanOf(c);
+    assert.equal(p.active, false);
+    assert.equal(p.replacementRep(1), c.runs + 1);
+    assert.deepEqual(sc.environmentFailureProblems(c), []);
+  }
+  const before = plannedTrials(ORDER74, 8, plain74());
+  assert.equal(before.length, 48);
+  assert.ok(before.every((t) => t.rep <= 8 && !('slot' in t)));
+  const rows = [{condition: 'A', case: 'ui02-exhibition', run: 1, failure: 'x'}, {condition: 'A', case: 'ui02-exhibition', run: 2}, {condition: 'A', case: 'ui02-exhibition', run: 9}];
+  const a = selectCounted(structuredClone(rows), 8), b = selectCounted(structuredClone(rows), 8, sc.slotPlanOf(plain74()));
+  assert.deepEqual(a, b);
+  assert.ok(!b.some((r) => 'slot' in r || 'environmentFailure' in r));
+});
+
+test('#1874 resume: environmentFailures gives substitutes in the slots of the listed planned trials and replacements from replacementFromRep', () => {
+  const c = C74();
+  assert.deepEqual(sc.environmentFailureProblems(c, SPEC74), []);
+  assert.deepEqual(orderProblems(ORDER74, SPEC74, c), []);
+  const p = sc.slotPlanOf(c);
+  assert.equal(p.active, true);
+  assert.equal(p.excluded.size, 36);
+  assert.equal(p.substitutes.size, 18);
+  assert.equal(p.slotName('A', 'ui03-dashboard', 1), 'A-ui03-dashboard-13');
+  assert.equal(p.slotName('A', 'ui03-dashboard', 8), 'A-ui03-dashboard-16');
+  assert.equal(p.slotName('D', 'ui02-exhibition', 6), 'D-ui02-exhibition-13');
+  assert.equal(p.slotName('A', 'ui02-exhibition', 6), 'A-ui02-exhibition-6', 'a completed trial keeps its slot');
+  assert.equal(p.slotName('A', 'ui02-exhibition', 7), 'A-ui02-exhibition-13');
+  assert.equal(p.replacementRep(1), 17);
+  const planned = plannedTrials(ORDER74, 8, c);
+  assert.equal(planned.length, 48);
+  assert.equal(planned.filter((t) => p.excluded.has(t.name)).length, 0);
+  // The remaining trials in the planned order of their slots: the cut-off A-ui03-dashboard-1 first.
+  const done = new Set(planned.map((t) => t.name).filter((n) => !p.substitutes.has(n)));
+  const reserved = new Set([...done, ...p.excluded]);
+  const next = planned.filter((t) => !reserved.has(t.name));
+  assert.equal(next.length, 18);
+  assert.deepEqual(next.slice(0, 3).map((t) => [t.name, t.slot]), [['A-ui03-dashboard-13', 1], ['D-ui02-exhibition-13', 6], ['A-ui03-dashboard-14', 6]]);
+  assert.equal(ord.orderRefusal({condition: 'A', caseId: 'ui03-dashboard', rep: 13, reserved, spec: SPEC74, order: ORDER74, conds: c}), null);
+  assert.match(ord.orderRefusal({condition: 'D', caseId: 'ui02-exhibition', rep: 13, reserved, spec: SPEC74, order: ORDER74, conds: c}), /out of order: the next planned trial is A-ui03-dashboard-13/);
+  assert.match(ord.orderRefusal({condition: 'A', caseId: 'ui03-dashboard', rep: 6, reserved, spec: SPEC74, order: ORDER74, conds: c}), /environment failure/);
+  assert.match(ord.orderRefusal({condition: 'A', caseId: 'ui03-dashboard', rep: 17, reserved, spec: SPEC74, order: ORDER74, conds: c}), /before every planned trial is reserved \(next planned: A-ui03-dashboard-13\)/);
+  // Every slot reserved; a substitute left unsettled is a failure: its replacement is rep 17, and only that one.
+  const all = new Set([...reserved, ...p.substitutes.keys()]);
+  // Without settlements every planned slot (substitutes included) is "not settled": 8 replacements per condition and case,
+  // reps 17..24; the listed trials are not looked at.
+  const rp = ord.replacementPlan({runsRoot: '/nonexistent', spec: SPEC74, order: ORDER74, conds: c, reserved: all, settled: new Map()});
+  assert.equal(rp.length, 48);
+  assert.deepEqual([rp[0].name, rp[7].name, rp.at(-1).name], ['A-ui02-exhibition-17', 'A-ui02-exhibition-24', 'D-ui08-existing-ds-24']);
+  // completionStatus: the excluded failures need no replacement; a failed substitute needs rep 17.
+  const scored = [...all].map((n) => { const m = /^([A-Z]+)-(.+)-(\d+)$/.exec(n); return {condition: m[1], case: m[2], run: Number(m[3]), failure: p.excluded.has(n) ? 'usage limit' : n === 'D-ui02-exhibition-13' ? 'x' : null}; });
+  const budget = {capUsd: 30, safetyMarginUsd: 0.5, perTrialUsd: 1.5};
+  const st = completionStatus({runs: scored, reserved: all, spentUsd: 10, budget, order: ORDER74, conds: c});
+  assert.equal(st.missingPlanned, 0);
+  assert.deepEqual(st.missingReplacements, ['D-ui02-exhibition-17']);
+  assert.equal(completionStatus({runs: scored, reserved: new Set([...all, 'D-ui02-exhibition-17']), spentUsd: 10, budget, order: ORDER74, conds: c}).basis, 'complete');
+});
+
+test('#1874 resume: selectCounted under the plan: listed trials not counted, substitutes and their replacements hold the slots', () => {
+  const c = C74(), p = sc.slotPlanOf(c);
+  const row = (cond, k, run, failure = null) => ({condition: cond, case: k, run, ...(failure ? {failure} : {})});
+  const rows = [row('A', 'ui03-dashboard', 1, 'not settled'), row('A', 'ui03-dashboard', 2), row('A', 'ui03-dashboard', 6, 'result error'), row('A', 'ui03-dashboard', 9, 'result error'),
+    row('A', 'ui03-dashboard', 13, 'result error'), row('A', 'ui03-dashboard', 14), row('A', 'ui03-dashboard', 17)];
+  const out = selectCounted(rows, 8, p);
+  const by = (n) => out.find((r) => r.run === n);
+  for (const n of [1, 6, 9]) { assert.equal(by(n).counted, false); assert.equal(by(n).environmentFailure, true); assert.ok(!('replacementMissing' in by(n))); }
+  assert.deepEqual([by(2).counted, by(2).slot, 'substitutes' in by(2)], [true, 2, false]);
+  assert.deepEqual([by(13).counted, by(13).slot, by(13).substitutes, by(13).replacedBy], [false, 1, 1, 17]);
+  assert.deepEqual([by(14).counted, by(14).slot, by(14).substitutes], [true, 6, 6]);
+  assert.deepEqual([by(17).counted, by(17).slot, by(17).replaces], [true, 1, 13]);
+  // Without the replacement the failed substitute stays counted as a failure and is flagged.
+  const out2 = selectCounted(rows.filter((r) => r.run !== 17).map((r) => ({...r})), 8, p);
+  assert.deepEqual([out2.find((r) => r.run === 13).counted, out2.find((r) => r.run === 13).replacementMissing], [true, true]);
+});
+
+test('#1874 resume: environmentFailureProblems refuses a malformed plan change', () => {
+  const c = C74();
+  const with_ = (ef) => sc.environmentFailureProblems({...c, environmentFailures: {...c.environmentFailures, ...ef}}, SPEC74);
+  assert.match(with_({reason: ''}).join(), /reason is missing/);
+  assert.match(with_({decision: undefined}).join(), /decision is missing/);
+  assert.match(with_({trials: []}).join(), /non-empty list/);
+  assert.match(with_({trials: ['A-ui02-exhibition-7', 'A-ui02-exhibition-7']}).join(), /repeats/);
+  assert.match(with_({trials: ['Z-ui02-exhibition-7']}).join(), /not a measured trial name/);
+  assert.match(with_({trials: ['A-probe-1']}).join(), /not a measured trial name/);
+  assert.match(with_({trials: ['A-nocase-1']}).join(), /not a measured trial name/);
+  assert.match(with_({substituteFromRep: 12}).join(), /substituteFromRep must be an integer above every listed rep and runs \(12\)/);
+  assert.match(with_({replacementFromRep: 16}).join(), /replacementFromRep must be an integer at least substituteFromRep \+ the most substitutes of a condition and case \(17\)/);
+  assert.throws(() => sc.slotPlanOf({...c, environmentFailures: {...c.environmentFailures, substituteFromRep: 5}}), /substituteFromRep/);
+});
+
+const ledger74 = (t, names, {settle = {}} = {}) => {
+  const d = tmp(t);
+  const l = path.join(d, 'ledger.jsonl');
+  ledger.create(l);
+  const root = path.join(d, 'runs');
+  fs.mkdirSync(root);
+  for (const n of names) {
+    const r = ledger.reserve(l, n, 1.5);
+    fs.mkdirSync(path.join(root, n));
+    const s = settle[n];
+    if (s === 'limit' || s === 'ok') {
+      fs.writeFileSync(path.join(root, n, 'trace.jsonl'), JSON.stringify(s === 'limit' ? LIMIT : {type: 'result', is_error: false, result: 'done', total_cost_usd: 0.3}) + '\n');
+      fs.writeFileSync(path.join(root, n, 'meta.json'), JSON.stringify({costUsd: s === 'limit' ? 0 : 0.3}));
+      ledger.settle(l, r.id, n, s === 'limit' ? 0 : 0.3, {exit: s === 'limit' ? 1 : 0, traceSha256: ledger.fileSha256(path.join(root, n, 'trace.jsonl')), metaSha256: ledger.fileSha256(path.join(root, n, 'meta.json'))});
+    }
+  }
+  return {d, l, root};
+};
+
+test('#1874 resume: run-all.mjs abandon closes an unsettled cut-off reservation (cost unknown, reservation kept); collect counts it as a failure', (t) => {
+  const c = C74();
+  const {l, root} = ledger74(t, ['A-ui02-exhibition-1', 'A-ui03-dashboard-1', 'D-ui02-exhibition-6'], {settle: {'A-ui02-exhibition-1': 'ok', 'D-ui02-exhibition-6': 'limit'}});
+  assert.match(ra.abandonProblems({runsRoot: root, ledger: l, trial: 'A-ui02-exhibition-1', conds: c}).join(), /not listed in conditions\.json environmentFailures.*already settled/);
+  assert.match(ra.abandonProblems({runsRoot: root, ledger: l, trial: 'D-ui02-exhibition-6', conds: c}).join(), /already settled/);
+  fs.writeFileSync(path.join(root, 'A-ui03-dashboard-1', 'trace.jsonl'), '');
+  assert.match(ra.abandonProblems({runsRoot: root, ledger: l, trial: 'A-ui03-dashboard-1', conds: c}).join(), /trace\.jsonl exists/);
+  fs.rmSync(path.join(root, 'A-ui03-dashboard-1', 'trace.jsonl'));
+  const spentBefore = ledger.spent(l);
+  assert.deepEqual(ra.abandon({runsRoot: root, ledger: l, trial: 'A-ui03-dashboard-1', conds: c}), {abandoned: 'A-ui03-dashboard-1', reservedUsd: 1.5, seq: 1});
+  assert.equal(ledger.spent(l), spentBefore, 'the reservation stays the cost');
+  assert.deepEqual(ledger.ledgerProblems(l), []);
+  assert.throws(() => ra.abandon({runsRoot: root, ledger: l, trial: 'A-ui03-dashboard-1', conds: c}), /already settled/);
+  assert.ok(!fs.existsSync(`${l}.lock`));
+  const s = ledger.settlements(l).get('A-ui03-dashboard-1');
+  assert.equal(col.abandonedSettlement(path.join(root, 'A-ui03-dashboard-1'), s), true);
+  assert.equal(col.collectTrial(root, 'A-ui03-dashboard-1', {conds: c, settled: ledger.settlements(l)}).entry.failure, col.ABANDONED);
+  assert.equal(ord.trialFailure(path.join(root, 'A-ui03-dashboard-1'), SPEC74, s, c), col.ABANDONED);
+  // A file written after the abandonment is a changed settled trial, as before.
+  fs.writeFileSync(path.join(root, 'A-ui03-dashboard-1', 'meta.json'), '{}');
+  assert.equal(col.abandonedSettlement(path.join(root, 'A-ui03-dashboard-1'), s), false);
+  assert.throws(() => ord.trialFailure(path.join(root, 'A-ui03-dashboard-1'), SPEC74, s, c), /settled trial A-ui03-dashboard-1/);
+  // A run-trial settlement (with shas) is never taken as abandoned.
+  assert.equal(col.abandonedSettlement(path.join(root, 'A-ui02-exhibition-1'), ledger.settlements(l).get('A-ui02-exhibition-1')), false);
+});
+
+test('#1874 resume: refix --plan-change checks the listed trials against the ledger; fixationShaFor gives the file a trial ran under', (t) => {
+  const c = C74();
+  const ef = c.environmentFailures;
+  const planned = plannedTrials(ORDER74, 8, plain74()).map((x) => x.name);
+  const done = planned.filter((n) => !ef.trials.includes(n));
+  const names = [...done, ...ef.trials];
+  const settle = Object.fromEntries([...done.map((n) => [n, 'ok']), ...ef.trials.filter((n) => n !== 'A-ui03-dashboard-1').map((n) => [n, 'limit'])]);
+  const {l, root} = ledger74(t, names, {settle});
+  const base = {ledgerId: ledger.ledgerId(l)};
+  assert.match(fxm.planChangeViolations(base, l, root, c, SPEC74).join(), /A-ui03-dashboard-1 \(environmentFailures\) is not settled/);
+  ra.abandon({runsRoot: root, ledger: l, trial: 'A-ui03-dashboard-1', conds: c});
+  assert.deepEqual(fxm.planChangeViolations(base, l, root, c, SPEC74), []);
+  assert.match(fxm.planChangeViolations({ledgerId: 'other'}, l, root, c, SPEC74).join(), /not the one recorded at init/);
+  assert.match(fxm.planChangeViolations(base, l, root, plain74(), SPEC74).join(), /no environmentFailures/);
+  // A listed trial that did not end with the usage-limit reply, and a reserved trial outside the plan that is not listed.
+  const c2 = {...c, environmentFailures: {...ef, trials: [...ef.trials, 'A-ui02-exhibition-1']}};
+  assert.match(fxm.planChangeViolations(base, l, root, c2, SPEC74).join(), /A-ui02-exhibition-1 \(environmentFailures\) did not end with the usage-limit reply/);
+  const c3 = {...c, environmentFailures: {...ef, trials: ef.trials.filter((n) => n !== 'D-ui08-existing-ds-11')}};
+  assert.match(fxm.planChangeViolations(base, l, root, c3, SPEC74).join(), /outside the planned reps are not listed in environmentFailures: D-ui08-existing-ds-11/);
+  ledger.reserve(l, 'A-ui03-dashboard-13', 1.5);
+  assert.match(fxm.planChangeViolations(base, l, root, c, SPEC74).join(), /already reserved: A-ui03-dashboard-13/);
+  // fixationShaFor: a trial before the plan-change record ran under the file without it; after it, the file itself.
+  const fx = {schema: 's', note: 'n', records: [{stage: 'a', files: {}}, {stage: 'a', planChange: {reservationsAtChange: 70}}]};
+  const sha = (x) => crypto.createHash('sha256').update(x).digest('hex');
+  assert.equal(fxm.fixationShaFor(fx, 5), sha(JSON.stringify({schema: 's', note: 'n', records: [fx.records[0]]}, null, 1) + '\n'));
+  assert.equal(fxm.fixationShaFor(fx, 70), null);
+  assert.equal(fxm.fixationShaFor({...fx, records: [fx.records[0]]}, 5), null, 'no plan change: the file itself');
+  const real = fs.readFileSync(path.join(C1874, 'results/fixation.json'), 'utf8');
+  assert.equal(fxm.fixationText(JSON.parse(real)), real, 'fixationText is the file as fixation.mjs saves it');
+  // A plan-change record is not a refix: run-trial does not refuse it after the first measurement reservation.
+  assert.deepEqual(refixAfterMeasurement({records: [{at: '2000-01-01'}, {at: '2999-01-01', planChange: {}}]}, l), []);
+});
