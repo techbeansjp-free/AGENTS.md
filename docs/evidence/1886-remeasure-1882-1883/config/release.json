@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here for that condition.",
+ "R": {
+  "kind": "release",
+  "tag": "v0.5.139",
+  "targetCommit": "853aa8ea3e7b45f44e555df830e5fb64c419f1bf",
+  "asset": "agent-skill-chain-0.5.139.tgz",
+  "assetSha256": "38087c9a21e4562d1efbb115af8ef3b9105700882e366f6e149d84c455d7e22b",
+  "verified": "2026-11-29: gh release download v0.5.139 (Latest in gh release list); the sha256 of the tarball equals its line in SHA256SUMS, the asset digest of the release and the Package SHA256 of the release notes (Source 853aa8ea, Verified PR #1884, Tested HEAD 4e09320c); source-commit.txt names 853aa8ea. 853aa8ea contains ec8fcfb4 (PR #1885, #1882). Unpacked beside v0.5.136 (60fa862a...4d1f, #1877's R): of the 165 files only package.json (version), release-identity.json (version, the digest of src/project-context.mjs and distributionManifestSha256) and src/project-context.mjs (changedPath: one trailing slash of a changed path is stripped) differ. Beside v0.5.138 (the first release with PR #1885) only package.json and release-identity.json differ.",
+  "note": "条件R＝#1882の修正（PR #1885）を含み、固定の時点でLatestのGitHub Release（Issue #1886の完了の基準1、#1844のdecision-criteria.mdの規則）。2026-11-29の確認でLatestはv0.5.139。固定の前に新しいreleaseがLatestになれば、release.jsonを直してdry runをやり直す。<scratch>/rel139/にSHA256SUMS・source-commit.txtとともに置く。"
+ }
+}
