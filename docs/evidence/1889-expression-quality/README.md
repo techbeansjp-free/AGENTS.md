@@ -20,7 +20,7 @@ Issue：[#1889](https://github.com/techbeansjp-free/AGENTS.md/issues/1889)。own
 | main | `68d68df369577c49c92175304ac7505fc243557d`（release tag `v0.5.156`と同じcommit） |
 | Host | Claude Code 2.1.323（作業の実行環境。評価の実行ではない） |
 | 参考repository | `heydamir/unslop` `620163eedb3529d9cd23a3994ed8d287d06f760d`（2026-11-15）、`Nutlope/hallmark` `04977e15f3dfd6ee4b74c887dac3eb52665d6c92`（2026-11-11）。どちらもshallow clone。読取りのみ |
-| 読んだ評価記録 | `docs/evidence/`の1786・1804・1835・1852・1867・1874-impeccable-survey・1874-impeccable-stage1・1876・1878・1880-frontend-stack・1903 |
+| 読んだ評価記録 | `docs/evidence/`の1786・1804・1807・1815・1835・1852・1867・1874-impeccable-survey・1874-impeccable-stage1・1876・1878・1880-frontend-stack・1903 |
 | 読んだIssue | #1888・#1890・#1891・#1892（本文） |
 
 ## 成果物
@@ -42,9 +42,9 @@ Issue：[#1889](https://github.com/techbeansjp-free/AGENTS.md/issues/1889)。own
 | 4 意図・対象者・媒体・文脈・ブランドとの適合を評価できるようにする | 評価の方法を定めた。実際に評価できるかは未検証（子Issueの評価で確かめる） |
 | 5 画一と意図的な統一の区別 | 判定の手順を定めた。判定の精度は未検証 |
 | 6 客観検証・校正された評価者・人の審美の分離 | 済（#1835の3層を再利用） |
-| 7 #1835・#1852との整合 | 済（[framework.md](framework.md#評価の3層の分離)） |
+| 7 #1835・#1852との整合 | 済（[framework.md](framework.md#評価の3層の分離)。層2は害の警報だけに使い、改善の証拠にしない） |
 | 8 改善と非劣化の検証方針 | 済（方針。実行は子Issue） |
-| 9 DDD・UNIX・SOLIDの反例 | 済（[framework.md](framework.md)の最後の節） |
+| 9 DDD・UNIX・SOLIDの反例 | 済（静的な検討。[framework.md](framework.md)の最後の節） |
 | 10 領域ごとの評価計画・責務・実装候補・採否の基準 | 下書き（固定は各子Issueが実行の前に行う） |
 
 ## ownerが決める未決事項と推奨
@@ -60,6 +60,7 @@ Issueの「品質概念、適用範囲、評価方法、費用、配布条件は
 | 5. 配布条件 | 共通原則は今は配布しない。2領域以上で効果が示されたら、置き場（条件付きreference等）を決める | 1領域だけの効果で共通原則を配布すると、根拠のない規則が全媒体に及ぶ |
 | 6. 参考repositoryの扱い | 丸ごとの導入も、scriptの実行もしない。本文も写さない（unslopはCC BY 4.0で、写すと帰属表示の義務が配布物に及ぶ）。方法の単位の着想だけを、ASCの言葉で書き直す候補とする。候補の評価は、画面の領域として#1878のN3（Art Directionの収束）の計画に渡す | 両者ともWeb UIだけを扱う。効果の証拠が無く、一律の禁止の規則を多く含む |
 | 7. 子Issueの開始 | このPhase 0を区切りとし、#1890〜#1892は各自のPhase 0（費用0）から始めてよいとする。着手の順序は既存のProjectの順序に従い、ここでは決めない | Issueの進め方のcomment（#1889のPhase 0の後に始める）。順序の変更は禁止事項 |
+| 8. 共通の用語の正本 | 子Issueの評価の間は、この記録をcommitで固定して引用し、変えた点を各子Issueの記録に差分として書く。正本の置き場は、E2（2領域以上で効果）の時点で1か所に決める | 評価記録は現行仕様の正本ではない（[評価記録の一覧](../README.md)）。3つの子Issueが別々に定義を変えると、評価の軸がずれる |
 
 既存Issue・ロードマップ・Projectの順序は変えていない。新しいIssueは起票していない。
 
