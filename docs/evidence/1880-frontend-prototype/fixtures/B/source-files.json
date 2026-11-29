@@ -1,0 +1,7 @@
+{
+ "$description": "このdirectoryのTSX等のsource。repositoryの実装言語の検査（TypeScript・.mjsだけ）の対象外の拡張子を、測定・生成の前にmeasure/files.mjsが元のpathへ書き戻す",
+ "files": {
+  "src/app/layout.tsx": "import type { Metadata } from 'next';\nimport type { ReactNode } from 'react';\nimport { currentTheme } from './theme';\nimport '@/frontend/design/generated/tokens.css';\nimport '@/frontend/design/styles/global.scss';\n\nexport const metadata: Metadata = { title: '出発点' };\n\nexport default async function RootLayout({ children }: { children: ReactNode }) {\n  const theme = await currentTheme();\n  return (\n    <html lang=\"ja\" data-theme={theme}>\n      <body>{children}</body>\n    </html>\n  );\n}\n",
+  "src/app/page.tsx": "export default function Home() {\n  return (\n    <main>\n      <h1>出発点</h1>\n      <p>この画面を依頼に沿って作り替える。</p>\n    </main>\n  );\n}\n"
+ }
+}

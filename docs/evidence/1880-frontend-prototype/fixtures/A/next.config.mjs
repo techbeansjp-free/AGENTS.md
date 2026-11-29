@@ -1,4 +1,4 @@
-/** @type {import('next').NextConfig} */
+// Next.jsの設定（NextConfig）
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,

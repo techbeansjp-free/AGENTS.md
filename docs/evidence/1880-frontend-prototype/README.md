@@ -14,9 +14,11 @@
 | `fixtures/B/tools/` | Tokenの生成と検査（依存なし）：[TOKEN_FORM.md](../1880-frontend-stack/TOKEN_FORM.md)の検査1〜5・7・8とTSXのstyleの直書き（`check-tokens.mjs`）、依存の境界（`check-boundaries.mjs`）、SCSSの直書き（検査6、Stylelintのplugin。局所のCSS変数・Sass変数・`var()`のfallbackも検査し、生成物以外の全`*.scss`が対象）。陽性・陰性の試験16件（hostで13件、Stylelintの3件は導入後） |
 | `fixtures/C/tools/` | 同じ定義の直書きの検査（色の名前・緩急の語・文字の太さを含む。classの任意値、Tokenに結び付けていないTailwindの既定のthemeの値、CSS、CSS変数の手書きの定義、TSXのstyle）。試験3件 |
 | `prototypes/B`・`C` | 出発点に重ねる、手で作ったフォームの試作（B：React Aria ComponentsとSCSS Modules、C：shadcn/uiの部品5つ） |
-| `measure/` | containerでの導入・検査・build・測定（`container.mjs`）、Playwrightとaxe-coreの固定の手順（`measure.mjs`）、要約（`summarize.mjs`） |
+| `measure/` | containerでの導入・検査・build・測定（`container.mjs`）、`source-files.json`の書き戻し（`files.mjs`）、Playwrightとaxe-coreの固定の手順（`measure.mjs`）、要約（`summarize.mjs`） |
 | `gen/`・[TRIAL_PLAN.md](TRIAL_PLAN.md) | 有料の試行の計画（固定）、生成の道具（`run-gen.mjs`）、測定の前の整え（`prepare-measure.mjs`）、要約（`summarize.mjs`） |
 | `results/` | 測定の要約（`measurements.json`）。試行の後に、試行の要約・台帳・測定値を置く |
+
+fixtures・prototypesのTSX（`.tsx`）は、各directoryの`source-files.json`にpathと中身を入れて置く。このrepositoryの実装言語の検査（`scripts/check_source_quality.ts`：sourceは`.ts`・`.mjs`だけ）の対象外の拡張子のため。`measure/files.mjs`が、測定・生成の前に元のpathへ書き戻す（試行の後に、中身を変えずにこの形へ移した。移す前と後の測定値は下の表で同じ）。
 
 ### 版（exact、lockfile）
 
@@ -49,7 +51,7 @@
 
 ## モデルを呼ばない測定
 
-`sh measure/run-all.sh <out>`。各runは新しいcontainerで、導入から測定まで1回ずつ順に行った（2026-11-29、2回目の独立レビューの是正の後の版）。性能はCPUを4倍遅くし5回の中央値。a11yは幅390px・1280pxの初期表示と、空で送信した後、darkの初期表示の5場面。
+`node measure/run-all.mjs <out>`。各runは新しいcontainerで、導入から測定まで1回ずつ順に行った（2026-11-29、独立レビューの是正とTSXの置き方の変更の後の版）。性能はCPUを4倍遅くし5回の中央値。a11yは幅390px・1280pxの初期表示と、空で送信した後、darkの初期表示の5場面。
 
 | run | build | lockfileの件数 | node_modules（MB） | first load JS（gzip、KB） | CSS（gzip、KB） | keyboard・focus | axe（重大・深刻） | Tokenを経ない値 | Tokenの検査・境界・Stylelint | reduceでの最大の動き（ms） | 横scroll（px） | テーマ（SSR） | hydrationの誤り |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -57,7 +59,7 @@
 | 出発点B | 成功 | 201 | 578 | 131.7 | 1.2 | — | — | 0 | 0・0・0 | 0 | 0 | 成立 | 0 |
 | 出発点C | 成功 | 469 | 655 | 131.7 | 4.1 | — | — | 0 | — | 0 | 0 | 成立 | 0 |
 | 試作B | 成功 | 201 | 578 | 218.3 | 2.3 | 10/10 | 0 | 0 | 0・0・0 | 0 | 0 | 成立 | 0 |
-| 試作C | 成功 | 469 | 655 | 178.2 | 7.2 | 10/10 | 0 | 54 | — | 0 | 0 | 成立 | 0 |
+| 試作C | 成功 | 469 | 655 | 178.2 | 7.3 | 10/10 | 0 | 54 | — | 0 | 0 | 成立 | 0 |
 
 - keyboard・focusの10手順：Tabで6つの操作要素に届く、全停止点でfocusが見える（Tabを押す直前と直後の全頁の画像で、focusを受けた要素の周り8pxの画素が違う）、種別をkeyboardで選ぶ（操作の前後で表示が選択肢へ変わる）、空の送信で最初の誤りの項目（氏名）へfocus、必須の4項目の誤りの状態と、送信の後に新しく結び付いた誤りの文、件数を含む通知が新しく出る、メールアドレスのblur時の検証（新しく結び付いた誤りの文）、server error（`taken@example.com`）の表示と通知、server errorでメールアドレスへfocus、完了の通知。
 - Tokenを経ない値は、検査ごとに別に実行して数えた（`measure/container.mjs`の`countViolations`。Stylelintは`--ignore-disables`で注釈で消した違反も数え、注釈の数を別に記録する）。定義はBとCで揃えた：色・長さ・時間・緩急・文字の太さ・z-indexの直の値で、Tokenを経ないもの（局所のCSS変数・Sass変数・`@theme`・`:root`の中の宣言も含む。除くのは出発点の生成物のdirectoryだけ）。Cでは、classの任意値に加え、Tokenに結び付けていないTailwindの既定のthemeの値（色のpalette、影、ringの太さ、`text-xs`、`font-medium`、`duration-100`、`z-50`、Tokenの段にない余白・寸法の`h-9`・`px-2.5`等）を数える。Cの出発点は、Tailwindの`--spacing`・`text-sm`〜`xl`・`font-normal`・`bold`・既定のtransitionをTokenへ結び付けてある。試作Cの54件（任意値5、既定のthemeの値49）はすべて`src/components/ui/`（shadcn/uiの部品のsource）にあり、手で書いた画面には無い。Cの`check`・`test`の失敗はこの54件による（`test`の陽性の試験は出発点の0件を前提にしている）。

@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {readLedger, ledgerRuns, ledgerTotal, outsideOf, skillNamesIn} from './lib.mjs';
+import {materialize} from '../measure/files.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const evidence = path.resolve(here, '..');
@@ -133,7 +134,7 @@ const work = path.join(dir, 'work');
 fs.mkdirSync(work, {recursive: true});
 // macOSの/tmp・/varは/private/…の別名なので、実pathでも比べる。
 const workReal = fs.realpathSync(work);
-fs.cpSync(path.join(evidence, 'fixtures', cond), work, {recursive: true, filter: (p) => !/(^|\/)(node_modules|\.next)(\/|$)/.test(p)});
+materialize(path.join(evidence, 'fixtures', cond), work);
 fs.cpSync(path.join(repoRoot, 'skills'), path.join(work, '.claude', 'skills'), {recursive: true});
 const head = spawnSync('git', ['-C', repoRoot, 'rev-parse', 'HEAD'], {encoding: 'utf8'}).stdout.trim();
 const before = new Map();

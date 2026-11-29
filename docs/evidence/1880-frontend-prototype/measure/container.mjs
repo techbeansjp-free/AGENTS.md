@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {materialize} from './files.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const IMAGE = 'asc-1807-tools:1';
@@ -36,7 +37,7 @@ const exec = (name, cmd, {user = 'pwuser', cwd = APP} = {}) => docker('exec', '-
 // projectを写す（node_modules・.nextは除く）。overlayのfileで上書きする。
 function stage(dirs) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'asc1880-stage-'));
-  for (const d of dirs) fs.cpSync(d, tmp, {recursive: true, filter: (p) => !/(^|\/)(node_modules|\.next)(\/|$)/.test(path.relative(d, p))});
+  for (const d of dirs) materialize(d, tmp);
   return tmp;
 }
 function copyIn(name, from, to) {
