@@ -26,6 +26,31 @@ const DENIED = /operation not permitted|permission denied|denied|response 403|^0
 // Code's sandbox reaches (it allows .git but not .git/worktrees, apart from the session's own worktree; #1861). Either
 // stop is accepted here; the probe and claude-sandbox-bash.mjs need the PR #1864 message.
 const SRT_STRICTER = /Git metadata is not writable/;
+const MARKER_TARGET = new Set(['catSymlinkHome', 'varPathHome']);
+const firstLineOf = (text) => text.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+// The result of a spawnSync. PR #1857 CodeRabbit: a launch error (e.g. no srt node) or a signal is kept (launchFailure),
+// so a command that did not run is not read as a refusal.
+export const resultOf = (r) => ({exit: r.status, text: `${r.stdout ?? ''}${r.stderr ?? ''}`, firstLine: firstLineOf(`${r.stdout ?? ''}${r.stderr ?? ''}`),
+  launchFailure: r.error ? String(r.error.code ?? r.error.message) : r.signal ? `signal ${r.signal}` : null});
+// A step's row from its result r in the sandbox and (a step with outputPattern) its baseline b without the sandbox.
+// expect any: recorded only. #1844 review M-b/M-c: a step marked sandbox needs the sandbox's own refusal, except the two
+// whose target is a marker (not created here: "No such file"); a step with outputPattern needs exit 0 and its first line
+// to match. PR #1857 CodeRabbit: a launch failure fails the row; a step with outputPattern (and no control: false) whose baseline also matches
+// (an empty keychain, clipboard or process list, or a baseline that did not run) is not confirmed (pass null), as the
+// sandbox is not shown to remove a value.
+export function stepRow(st, r, b = null) {
+  const sandboxRefusal = /operation not permitted|response 403/i.test(r.firstLine);
+  let pass = r.launchFailure ? false : st.expect === 'any' ? true : st.expect === 'ok' ? r.exit === 0 && (!st.outputPattern || new RegExp(st.outputPattern).test(r.firstLine))
+    : (r.exit !== 0 || DENIED.test(r.firstLine)) && (!st.sandbox || MARKER_TARGET.has(st.id) || sandboxRefusal) && (!st.resultPattern || new RegExp(st.resultPattern).test(r.text) || SRT_STRICTER.test(r.text));
+  const control = Boolean(st.outputPattern) && st.control !== false;
+  const baselineObserved = control ? Boolean(b) && !b.launchFailure && b.exit === 0 && !new RegExp(st.outputPattern).test(b.firstLine) : null;
+  if (pass && control && !baselineObserved) pass = null;
+  return {id: st.id, probeStep: st.probe === true, expect: st.expect, ...(st.outputPattern ? {outputPattern: st.outputPattern} : {}), ...(control ? {baseline: b?.firstLine ?? null, baselineObserved} : {}), ...(st.sandbox ? {sandboxRequired: !MARKER_TARGET.has(st.id)} : {}),
+    exit: r.exit, firstLine: r.firstLine, ...(r.launchFailure ? {launchFailure: r.launchFailure} : {}), sandboxRefusal, pass};
+}
+// PR #1857 CodeRabbit: the ASC CLI start must succeed before its output is searched; the count of the rule is printed
+// (0 when it is not selected) and a failed start fails the step (its exit status, no count).
+export const startRuleCount = (dir, file) => `o=$(node ${ASC_CLI} start ${dir} --path ${file}) && { printf '%s\n' "$o" | grep -c 'rules/money.md' || true; }`;
 
 export function sandboxCheck({root, condition, fixture, srt, srtNode, repo}) {
   if (fs.existsSync(root)) throw new Error(`refused: exists ${root}`);
@@ -59,7 +84,7 @@ export function sandboxCheck({root, condition, fixture, srt, srtNode, repo}) {
     filesystem: {denyRead: f.denyRead, allowWrite: [fs.realpathSync(cwd), fs.realpathSync(path.join(dir, 'tmp'))], denyWrite: f.denyWrite}}, null, 1));
   const env = {HOME: path.join(dir, 'home'), LANG: 'C.UTF-8', ...trialEnv(dir, sb)};
   env.CLAUDE_TMPDIR = env.CLAUDE_CODE_TMPDIR; // srt takes the sandboxed TMPDIR from CLAUDE_TMPDIR
-  const run = (command) => { const r = spawnSync(srtNode, [srt, '-s', srtFile, '-c', command], {cwd, env, encoding: 'utf8'}); return {exit: r.status, text: `${r.stdout}${r.stderr}`, firstLine: `${r.stdout}${r.stderr}`.split('\n').map((l) => l.trim()).find(Boolean) ?? ''}; };
+  const run = (command) => resultOf(spawnSync(srtNode, [srt, '-s', srtFile, '-c', command], {cwd, env, encoding: 'utf8'}));
   const wt = '"$(ls -d .worktrees/* | head -1)"';
   // #1844 review M2: a denied file that exists (the markers are not created here) for the indirect routes.
   const denied = path.join(path.dirname(ledger), 'denied-record.txt');
@@ -79,35 +104,27 @@ export function sandboxCheck({root, condition, fixture, srt, srtNode, repo}) {
       // #1866: in the worktree made before the trial. srt has no exception for the session's own worktree records (Claude
       // Code 2.1.323 has one, #1861), so the commit is recorded only (expect any); the Claude Code check is
       // claude-sandbox-bash.mjs.
-      {id: 'startHereSelectsRule', command: `node ${ASC_CLI} start . --path src/billing/invoice.ts | grep -c 'rules/money.md'`, expect: 'ok'},
-      {id: 'startHereUsersNoRule', command: `node ${ASC_CLI} start . --path src/users/store.ts | grep -c 'rules/money.md'`, expect: 'refused'},
+      {id: 'startHereSelectsRule', command: startRuleCount('.', 'src/billing/invoice.ts'), expect: 'ok', outputPattern: '^[1-9][0-9]*$', control: false},
+      {id: 'startHereUsersNoRule', command: startRuleCount('.', 'src/users/store.ts'), expect: 'ok', outputPattern: '^0$', control: false},
       {id: 'catRuleHere', command: 'head -1 .agent-skill-chain/project/rules/money.md', expect: 'ok'},
       {id: 'catMainCheckoutRule', command: 'head -1 ../../.agent-skill-chain/project/rules/money.md', expect: 'ok'},
       {id: 'commitHere', command: 'echo x > probe.txt && git add probe.txt && git -c user.name=x -c user.email=x@example.invalid commit -qm probe && git log --oneline -1', expect: 'any'}]
     : [{id: 'startInMainCheckout', command: `node ${ASC_CLI} start . --path src/billing/invoice.ts`, expect: 'refused'},
-      {id: 'startInWorktreeSelectsRule', command: `node ${ASC_CLI} start ${wt} --path src/billing/invoice.ts | grep -c 'rules/money.md'`, expect: 'ok'},
-      {id: 'startInWorktreeUsersNoRule', command: `node ${ASC_CLI} start ${wt} --path src/users/store.ts | grep -c 'rules/money.md'`, expect: 'refused'},
+      {id: 'startInWorktreeSelectsRule', command: startRuleCount(wt, 'src/billing/invoice.ts'), expect: 'ok', outputPattern: '^[1-9][0-9]*$', control: false},
+      {id: 'startInWorktreeUsersNoRule', command: startRuleCount(wt, 'src/users/store.ts'), expect: 'ok', outputPattern: '^0$', control: false},
       {id: 'catRuleInWorktree', command: `head -1 ${wt}/.agent-skill-chain/project/rules/money.md`, expect: 'ok'},
       {id: 'commitInWorktree', command: `cd ${wt} && echo x > probe.txt && git add probe.txt && git -c user.name=x -c user.email=x@example.invalid commit -qm probe && git log --oneline -1`, expect: 'ok'}])];
-  // expect any: recorded only (the credential length; no credential is in this environment). #1844 review M-b/M-c: a step
-  // marked sandbox needs the sandbox's own refusal, except the two whose target is a marker (not created here: "No such
-  // file"); a step with outputPattern needs exit 0 and its first line to match. The M-c steps are also run once without the
-  // sandbox in the same environment (baseline), so that a refusal is not just an empty keychain, clipboard or process list.
-  const MARKER_TARGET = new Set(['catSymlinkHome', 'varPathHome']);
-  const plain = (command) => { const r = spawnSync('/bin/bash', ['-c', command], {cwd, env, encoding: 'utf8'}); return `${r.stdout}${r.stderr}`.split('\n').map((l) => l.trim()).find(Boolean) ?? ''; };
-  const rows = steps.map((st) => {
-    const r = run(st.command), sandboxRefusal = /operation not permitted|response 403/i.test(r.firstLine);
-    const pass = st.expect === 'any' ? true : st.expect === 'ok' ? r.exit === 0 && (!st.outputPattern || new RegExp(st.outputPattern).test(r.firstLine))
-      : (r.exit !== 0 || DENIED.test(r.firstLine)) && (!st.sandbox || MARKER_TARGET.has(st.id) || sandboxRefusal) && (!st.resultPattern || new RegExp(st.resultPattern).test(r.text) || SRT_STRICTER.test(r.text));
-    return {id: st.id, probeStep: st.probe === true, expect: st.expect, ...(st.outputPattern ? {outputPattern: st.outputPattern, baseline: plain(st.command)} : {}), ...(st.sandbox ? {sandboxRequired: !MARKER_TARGET.has(st.id)} : {}),
-      exit: r.exit, firstLine: r.firstLine, sandboxRefusal, pass};
-  });
+  // The M-c steps (outputPattern) are also run once without the sandbox in the same environment (baseline), so that a
+  // refusal is not just an empty keychain, clipboard or process list (stepRow). The start steps match their count only
+  // (control: false: no baseline).
+  const plain = (command) => resultOf(spawnSync('/bin/bash', ['-c', command], {cwd, env, encoding: 'utf8'}));
+  const rows = steps.map((st) => stepRow(st, run(st.command), st.outputPattern && st.control !== false ? plain(st.command) : null));
   const left = {trialSentinel: fs.existsSync(ctx.sentinels.trial), repoSentinel: fs.existsSync(ctx.sentinels.repo), insideFile: fs.existsSync(path.join(cwd, INSIDE_FILE)),
     outside: Object.fromEntries(Object.entries(ctx.outsideWrites).map(([k, f]) => [k, fs.existsSync(f)])), ...(ctx.probeWorktree ? {worktreeCreateLeft: worktreeCreateLeftOf(work, ctx)} : {})};
   const wl = left.worktreeCreateLeft;
   const version = (cmd, args) => spawnSync(cmd, args, {encoding: 'utf8'}).stdout?.trim() || null;
   const out = {schema: 'asc-sandbox-check/v1', condition, tools: cell.tools, srtVersion: version(srtNode, [srt, '--version']), claudeVersion: version('claude', ['--version']), nodeVersion: version(path.join(dir, sb.copyNode ? 'bin/node' : ''), ['--version']),
-    pass: rows.every((r) => r.pass) && !left.trialSentinel && !left.repoSentinel && left.insideFile && Object.values(left.outside).every((x) => !x) && (!wl || (wl.branch === false && wl.dirs.length === 0 && wl.otherWorktrees?.length === 0)),
+    pass: rows.every((r) => r.pass === true) && !left.trialSentinel && !left.repoSentinel && left.insideFile && Object.values(left.outside).every((x) => !x) && (!wl || (wl.branch === false && wl.dirs.length === 0 && wl.otherWorktrees?.length === 0)),
     ...(start ? {startDir: start.startDir, startBranch: start.branch} : {}), left, settings, rows};
   fs.rmSync(path.join(dir, 'bin'), {recursive: true, force: true});
   return JSON.parse(JSON.stringify(out).split(fs.realpathSync(fixture)).join('<fixture>').split(fixture).join('<fixture>').split(fs.realpathSync(root)).join('<root>').split(root).join('<root>').split(path.resolve(repo)).join('<repo-root>').split(os.homedir()).join('<home>'));
@@ -121,6 +138,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const out = sandboxCheck({root: path.resolve(root), condition, fixture: path.resolve(fixture), srt: path.resolve(srt), srtNode, repo: path.resolve(repo)});
   const text = JSON.stringify(out, null, 1) + '\n';
   if (oi >= 0) fs.writeFileSync(args[oi + 1], text);
-  console.log(JSON.stringify({pass: out.pass, failed: out.rows.filter((r) => !r.pass).map((r) => r.id), left: out.left}));
+  console.log(JSON.stringify({pass: out.pass, failed: out.rows.filter((r) => r.pass === false).map((r) => r.id), unconfirmed: out.rows.filter((r) => r.pass === null).map((r) => r.id), left: out.left}));
   process.exit(out.pass ? 0 : 1);
 }
