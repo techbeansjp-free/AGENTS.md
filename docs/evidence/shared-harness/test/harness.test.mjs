@@ -1256,11 +1256,14 @@ test('#1867 fixedExtra: the listed config files are fixed; a config without it f
   fs.writeFileSync(path.join(d, 'layers/eval.json'), '{"a":1}\n');
   fs.writeFileSync(path.join(d, 'conditions.json'), JSON.stringify({...conds, fixedExtra: ['layers/eval.json']}));
   assert.deepEqual(fixedOf(d).filter((f) => !FIXED.includes(f)), ['config/layers/eval.json']);
+  fs.writeFileSync(path.join(d, 'conditions.json'), JSON.stringify({...conds, fixedExtra: ['./layers/eval.json']}));
+  assert.deepEqual(fixedOf(d).filter((f) => !FIXED.includes(f)), ['config/layers/eval.json'], 'a ./ path is normalised');
+  fs.writeFileSync(path.join(d, 'conditions.json'), JSON.stringify({...conds, fixedExtra: ['layers/eval.json']}));
   const rec = {files: digests(d)};
   assert.deepEqual(differences(rec, d), []);
   fs.writeFileSync(path.join(d, 'layers/eval.json'), '{"a":2}\n');
   assert.deepEqual(differences(rec, d), ['config/layers/eval.json']);
-  for (const bad of [['../x.json'], ['/abs.json'], ['missing.json'], ['cases.json'], ['results/judge.json'], ['layers/eval.json', 'layers/eval.json'], 'x']) {
+  for (const bad of [['../x.json'], ['/abs.json'], ['missing.json'], ['cases.json'], ['./cases.json'], ['results/judge.json'], ['./results/judge.json'], ['layers/../results/judge.json'], ['layers/eval.json', 'layers/eval.json'], ['layers/eval.json', './layers/eval.json'], 'x']) {
     fs.writeFileSync(path.join(d, 'conditions.json'), JSON.stringify({...conds, fixedExtra: bad}));
     assert.throws(() => fixedOf(d), /fixedExtra/, JSON.stringify(bad));
   }

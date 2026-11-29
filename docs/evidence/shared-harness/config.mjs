@@ -134,12 +134,17 @@ export const CONFIG_FIXED = ['decision-criteria.md', 'cases.json', 'conditions.j
 export function configFixed(dir = configDir()) {
   const extra = loadConditions(dir).fixedExtra ?? [];
   if (!Array.isArray(extra)) throw new Error('conditions.json fixedExtra must be an array of paths');
+  // PR #1898 review: the checks use the normalised relative path, so "./cases.json" or "./results/ledger.jsonl" cannot
+  // slip past them; the returned names are the normalised ones (unchanged for names already in that form).
+  const names = [];
   for (const f of extra) {
     const abs = path.resolve(dir, String(f));
     if (typeof f !== 'string' || !f || path.isAbsolute(f) || !inside(abs, dir) || abs === path.resolve(dir)) throw new Error(`conditions.json fixedExtra: ${f} is not a path inside the config directory`);
-    if (CONFIG_FIXED.includes(f) || f.startsWith('results/')) throw new Error(`conditions.json fixedExtra: ${f} is already fixed or a result`);
+    const rel = path.relative(path.resolve(dir), abs).split(path.sep).join('/');
+    if (CONFIG_FIXED.includes(rel) || rel === 'results' || rel.startsWith('results/')) throw new Error(`conditions.json fixedExtra: ${f} is already fixed or a result`);
     if (!fs.existsSync(abs)) throw new Error(`conditions.json fixedExtra: ${f} does not exist`);
+    names.push(rel);
   }
-  if (new Set(extra).size !== extra.length) throw new Error('conditions.json fixedExtra has a duplicate');
-  return [...CONFIG_FIXED, ...extra];
+  if (new Set(names).size !== names.length) throw new Error('conditions.json fixedExtra has a duplicate');
+  return [...CONFIG_FIXED, ...names];
 }
