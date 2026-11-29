@@ -35,8 +35,10 @@ export function jobFor(caseCfg, th, hostRoots = []) {
   return {project: '/p', hostRoots, page: 'video/index.html', width: r.width, height: r.height, fps: r.fps, durationSec: r.durationSec,
     audio: caseCfg.audioCues ? '/out/audio.wav' : caseCfg.audio ? path.posix.join('/p', caseCfg.audio) : null, reproSampleEvery: 5, ownerMp4: {width: 1280, height: 720, crf: 23}, restSec: th.restSec};
 }
-// The container's time limit: 2 minutes plus 1.5 s per frame (two renders, the encodes).
-export const timeoutFor = (caseCfg) => (120 + 1.5 * Math.round(caseCfg.requested.durationSec * caseCfg.requested.fps)) * 1000;
+// The container's time limit: 5 minutes plus 5 s per frame (two renders, the encodes). #1892: the first limit (2 minutes
+// plus 1.5 s per frame, from a light 3-second sample) stopped a generated 600-frame page whose first render alone took
+// about 12 minutes at 1.2 s per frame on the shared host (a tool limit, not the page's failure; stop condition 6).
+export const timeoutFor = (caseCfg) => (300 + 5 * Math.round(caseCfg.requested.durationSec * caseCfg.requested.fps)) * 1000;
 
 // The project to render: work/<startDir> if it has video/index.html, else work/, else null.
 export function projectRootOf(trialDir, meta) {

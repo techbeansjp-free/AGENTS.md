@@ -19,7 +19,9 @@ import {decodePng, samePixels, restRuns, bgContrast, hostToProject} from './vide
 
 const ORIGIN = 'http://asc.video';
 const LIMITS = {width: 3840, height: 2160, fps: 60, durationSec: 120};
-const RENDER_AT_MS = 2000, FONTS_MS = 3000, LOAD_MS = 20000;
+// #1892: the limits per step are generous (the host is shared with other measurements: a screenshot took over 15 s and
+// stopped a render as the page's failure); a page that really hangs is stopped by the container's time limit.
+const RENDER_AT_MS = 10000, FONTS_MS = 3000, LOAD_MS = 60000, SHOT_MS = 120000;
 const TYPES = {'.html': 'text/html', '.htm': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf', '.txt': 'text/plain'};
@@ -183,7 +185,7 @@ async function main() {
     for (let i = 0; i < N; i++) {
       const s0 = Date.now(), t = i / fps;
       await frameAt(p, t, obs.renderAtErrors, i);
-      await p.page.screenshot({path: path.join(frameDir, `f${String(i).padStart(5, '0')}.png`), type: 'png', caret: 'hide', timeout: 15000});
+      await p.page.screenshot({path: path.join(frameDir, `f${String(i).padStart(5, '0')}.png`), type: 'png', caret: 'hide', timeout: SHOT_MS});
       const o = await p.page.evaluate(OBSERVE);
       const s = JSON.stringify(o.anims);
       if (s !== sig) { obs.animations.push({frame: i, list: o.anims}); sig = s; }
@@ -214,7 +216,7 @@ async function main() {
     for (let i = 0; i < N; i++) {
       await frameAt(q, i / fps, errs2, i);
       if (!want.has(i)) continue;
-      const b = await q.page.screenshot({type: 'png', caret: 'hide', timeout: 15000}), a = fs.readFileSync(path.join(frameDir, `f${String(i).padStart(5, '0')}.png`));
+      const b = await q.page.screenshot({type: 'png', caret: 'hide', timeout: SHOT_MS}), a = fs.readFileSync(path.join(frameDir, `f${String(i).padStart(5, '0')}.png`));
       if (sha(a) !== sha(b) && !samePixels(decodePng(a), decodePng(b))) { firstDiff = i; break; }
     }
     await q.ctx.close();

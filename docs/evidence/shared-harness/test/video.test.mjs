@@ -235,7 +235,7 @@ test('runner: fixed problems, thresholds, job, time limit, expectations', () => 
   assert.equal(thresholdsOf(null, null).restSec, DEFAULTS.restSec);
   const c = {requested: {width: 640, height: 360, fps: 30, durationSec: 3}, audio: 'audio/beat.wav'};
   assert.equal(jobFor(c, DEFAULTS).audio, '/p/audio/beat.wav');
-  assert.equal(timeoutFor(c), (120 + 1.5 * 90) * 1000);
+  assert.equal(timeoutFor(c), (300 + 5 * 90) * 1000);
   assert.deepEqual(compareExpect({a: {pass: true}, b: {pass: null}}, {a: true, b: false, c: true}).map((x) => x.ok), [true, false, false]);
   assert.deepEqual(allFalse(['renderOk', 'misfire', 'spec'], 'x'), {renderOk: {pass: false, detail: {error: 'x'}}, spec: {pass: false, detail: {error: 'x'}}});
   assert.deepEqual(TRIAL.exec('K-v3-data-2').slice(1), ['K', 'v3-data', '2']);
@@ -346,4 +346,28 @@ test('hostToProject: the trial\'s absolute paths of its project map into the mou
   assert.equal(hostToProject('/var/tmp/r/K-v4-1/work/.worktrees/x', roots, '/p'), '/p');
   assert.equal(hostToProject('/var/tmp/r/K-v4-1/work/.worktrees/xy/a', roots, '/p'), '/var/tmp/r/K-v4-1/work/.worktrees/xy/a');
   assert.equal(hostToProject('/etc/passwd', roots, '/p'), '/etc/passwd');
+});
+
+test('pair judge: Fable only with an owner designation, side swap, answers, positions and the decision', async () => {
+  const {modelProblem, toFile, parseAnswer, positionOf, decide, buildPrompt, pairsProblems} = await import('../video-pair-judge.mjs');
+  assert.match(modelProblem('claude', 'claude-fable-5-2', ''), /owner-designation/);
+  assert.equal(modelProblem('claude', 'claude-fable-5-2', 'Issue #1892 comment X'), null);
+  assert.equal(modelProblem('claude', 'opus', null), null);
+  assert.equal(modelProblem('codex', null, null), null);
+  assert.equal(toFile('A', 1), 'A'); assert.equal(toFile('A', 2), 'B'); assert.equal(toFile('same', 2), 'same'); assert.equal(toFile(null, 2), null);
+  assert.deepEqual(parseAnswer('考えた。\n{"choice":"B","reason":"字幕が読みやすい"}'), {choice: 'B', reason: '字幕が読みやすい'});
+  assert.equal(parseAnswer('no json').choice, null);
+  const pair = {id: 'P1', brief: 'b', a: {images: ['/a.png'], caption: 'x'}, b: {images: ['/b.png'], caption: 'y'}};
+  assert.deepEqual(buildPrompt('q', pair, 2).images, ['/b.png', '/a.png']);
+  assert.deepEqual(pairsProblems({schema: 'asc-media-pairs/v1', question: 'q', pairs: [pair]}), []);
+  const j = (id, rep, choice, ev = 'claude') => ({stage: 'judge', id, rep, choice, evaluator: ev});
+  assert.equal(positionOf([j('P1', 1, 'A'), j('P1', 2, 'A')], 'P1'), 'A');
+  assert.equal(positionOf([j('P1', 1, 'A'), j('P1', 2, 'B')], 'P1'), 'unsure');
+  assert.equal(positionOf([j('P1', 1, 'A')], 'P1'), 'unsure');
+  const pairs = [{id: 'P1'}, {id: 'P2'}, {id: 'P3'}, {id: 'P4'}];
+  const A = [j('P1', 1, 'A'), j('P1', 2, 'A'), j('P2', 1, 'A'), j('P2', 2, 'A'), j('P3', 1, 'A'), j('P3', 2, 'B'), j('P4', 1, 'same'), j('P4', 2, 'same'),
+    {stage: 'deliberate', id: 'P2', rep: 1, choice: 'A'}, {stage: 'deliberate', id: 'P3', rep: 1, choice: 'B'}];
+  const B = [j('P1', 1, 'A'), j('P1', 2, 'A'), j('P2', 1, 'B'), j('P2', 2, 'B'), j('P3', 1, 'B'), j('P3', 2, 'B'), j('P4', 1, 'same'), j('P4', 2, 'same'),
+    {stage: 'deliberate', id: 'P2', rep: 1, choice: 'A'}, {stage: 'deliberate', id: 'P3', rep: 1, choice: 'A'}];
+  assert.deepEqual(decide(pairs, A, B).map((d) => d.outcome), ['A', 'A', 'split', 'same']);
 });
