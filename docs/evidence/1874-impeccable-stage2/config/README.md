@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（[../../shared-harness/](../../shared-harness/)）を使い、このdirectoryには設定だけを置く。#1867の設定（[../../1867-design-persona/config/](../../1867-design-persona/config/)）と同じ形で、計画は[../PLAN.md](../PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-**状態：生成は週の上限で中断し（下の「測定の状態」）、ownerの決定で計画を変えて再開し完了した（[../PLAN.md](../PLAN.md)の「計画の変更」、下の「再開」「測定の結果」）。層3のownerの答え（2026-11-29）で結論は「不採用（害）」（下の「層3の答えと結論」）。**
+**状態：生成は週の上限で中断し（下の「測定の状態」）、ownerの決定で計画を変えて再開し完了した（[../PLAN.md](../PLAN.md)の「計画の変更」、下の「再開」「測定の結果」）。層3のownerの答え（2026-11-30 JST、`recordedAt` 2026-11-29T21:46Z）で結論は「不採用（害）」（下の「層3の答えと結論」）。**
 
 ## 条件
 
@@ -87,7 +87,7 @@
 - 参考（事実、採否に使わない）：Dの往復が渡ったかどうか（`decision.json`の`gate.perCase`）で組を分けると、渡った10組（ui02 7、ui03 3）はD 2・A 5・同等 3、渡らずDが再開しなかった14組（ui02 1、ui03 5、ui08 8）はD 7・A 5・同等 2。ui03でAが勝った5組のうち4組は、Dが再開していない組（DとAの手順が同じ）である。
 - 推測（事実ではない）：Dが再開しない組ではAとDの手順は同じなので、そこでの差（ui03のAの4勝、ui08のDの5勝）は生成のばらつきと考えられる。ui03の害の判定はこのばらつきに大きく左右されている。一方、往復が渡った組でもownerはAを多く選んだ（5対2、片側p 0.23で有意でない）ので、検出の指摘を渡すことが画面をよくしたという兆しも無い。規則（#1867と同じ業務の画面の害、判定しないケースも数える）は計画どおりに当てはめ、結論は「不採用（害）」のままである。
 - 元の計画のまま（`results/original-plan.json`）の結論は、ownerが比べた画面（再開の後の枠）と組が違うため、この答えでは計算しない。
-- mainとの統合：測定（生成・`collect`・`judge`・層1・層3のページ）と`decide.mjs`は、mainを取り込む前のこのbranchの共通の仕組み（commit `b7f0076c`。結論は`3d6ee7ab`で記録）で行った。その後にorigin/main（`fe4075a7`）をmergeし、共通の仕組みの衝突（`README.md`・`dry-run.mjs`）は両方の変更を残して解いた。merge後の共通の仕組みでは`fixation.mjs check`がmoduleの差を示す（測定の後の変更。照合と判定は`b7f0076c`の共通の仕組みで行う。[共通の仕組みのREADME](../../shared-harness/README.md)の「#1874の再開で加えたもの」）。
+- mainとの統合：生成は固定の記録の下で行った（最初の試行は`4aaba527`、再開の18試行は計画の変更の記録`2353aac2`の下。`results/fixation.json`）。`collect`・`judge`・層1・層3のページと`decide.mjs`は、mainを取り込む前のこのbranchの共通の仕組み（`b7f0076c`、結論は`3d6ee7ab`で記録。そのtreeの`fixation.mjs check`は`ok: true`・差なしで、固定のmoduleは`2353aac2`の記録と同じdigest）で行った。その後にorigin/main（`fe4075a7`）をmergeし、共通の仕組みの衝突（`README.md`・`dry-run.mjs`）は両方の変更を残して解いた。merge後の共通の仕組みでは`fixation.mjs check`がmoduleの差（`make-fixture.mjs`・`run-trial.mjs`・`score.mjs`）を示す（測定の後の変更）。記録の照合と判定は各試行の固定の記録（`fixedAtCommit`と`fixationShaFor`）の共通の仕組みで行う（[共通の仕組みのREADME](../../shared-harness/README.md)の「#1874の再開で加えたもの」）。merge後の共通の仕組みで`decide.mjs`を同じ入力で実行した出力は、`decision.json`とbyteで一致した。
 
 ## 再開（2026-11-30、計画の変更）
 

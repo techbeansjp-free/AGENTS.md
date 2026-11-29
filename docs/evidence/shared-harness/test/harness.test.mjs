@@ -3675,11 +3675,14 @@ test('#1874 resume: refix --plan-change checks the listed trials against the led
   // Review M-1: against the real first record, only conditions.json (by environmentFailures alone) and the listed modules
   // may differ; another fixed file, or another conditions.json field, is refused.
   const real0 = JSON.parse(fs.readFileSync(path.join(C1874, 'results/fixation.json'), 'utf8')).records[0];
-  // After the measurement and the decision, origin/main was merged (2026-11-30) and changed fixed modules outside
-  // PLAN_CHANGE_ALLOWED (#1857's make-fixture.mjs): those take today's digests here, so the test checks the allowed set
-  // and the conditions.json comparison; the plan change as it ran is recorded in results/fixation.json (planChange).
+  // After the measurement and the decision, origin/main was merged (2026-11-30) and changed one fixed module outside
+  // PLAN_CHANGE_ALLOWED (#1857's make-fixture.mjs): only that file takes today's digest here (the plan change as it ran is
+  // recorded in results/fixation.json's planChange). Every other fixed file must still match the first record.
+  const POST_MEASUREMENT = ['harness/make-fixture.mjs'];
   const now0 = fxm.digests(C1874);
-  const realBase = {...real0, ledgerId: ledger.ledgerId(l), files: Object.fromEntries(Object.entries(real0.files).map(([f, d]) => [f, fxm.PLAN_CHANGE_ALLOWED.includes(f) ? d : (now0[f] ?? d)]))};
+  assert.deepEqual(Object.keys(real0.files).filter((f) => !fxm.PLAN_CHANGE_ALLOWED.includes(f) && real0.files[f] !== now0[f]), POST_MEASUREMENT,
+    'the fixed files outside PLAN_CHANGE_ALLOWED that changed after the measurement');
+  const realBase = {...real0, ledgerId: ledger.ledgerId(l), files: {...real0.files, ...Object.fromEntries(POST_MEASUREMENT.map((f) => [f, now0[f]]))}};
   assert.deepEqual(fxm.planChangeViolations(realBase, l, root, c, SPEC74, {root: C1874}), []);
   assert.match(fxm.planChangeViolations({...realBase, files: {...realBase.files, 'config/cases.json': 'x'}}, l, root, c, SPEC74, {root: C1874}).join(), /config\/cases\.json changed \(a plan change may change only/);
   assert.match(fxm.planChangeViolations(realBase, l, root, {...c, runs: 9}, SPEC74, {root: C1874}).join(), /differs from the base record's commit by more than environmentFailures/);
