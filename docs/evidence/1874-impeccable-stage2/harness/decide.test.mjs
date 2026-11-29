@@ -61,8 +61,11 @@ test('layer1: non-inferiority over the judged cases; unmeasured sides are not co
   // review 2 M-1: a D slot that failed or wrote no page fails layer 1 (A passes): counted against D
   const files = l1Files();
   files[0].pages = files[0].pages.filter((p) => p.trial !== 'D-r5');
-  const l3 = layer1(files, ['ui02-exhibition'], slots(rowsAll({'D-ui02-exhibition-6': true})));
+  const man = {missing: [{case: 'ui02-exhibition', trial: 'D-r5'}]};
+  const l3 = layer1(files, ['ui02-exhibition'], slots(rowsAll({'D-ui02-exhibition-6': true})), RULE, man);
   assert.equal(l3.aPassDFail, 2); assert.equal(l3.notCounted, 0);
+  // review 3 L-a: a page without a layer-1 record stops the decision
+  assert.throws(() => layer1(files, ['ui02-exhibition'], slots(rowsAll()), RULE, {missing: []}), /no record for ui02-exhibition\/D-r5/);
 });
 
 test('layer3: the owner answers through the key; same and skip are left out; a one-sided missing screen counts for the shown side', () => {
@@ -118,7 +121,8 @@ test('cost and the conclusion order 0..6', () => {
   assert.equal(conclude({completion: {basis: 'complete'}, g, l1: l1ok, l3: l3({effect: false}), c}).step, 4);
   assert.equal(conclude({completion: {basis: 'complete'}, g, l1: l1ok, l3: l3(), c: {...c, ok: false}}).step, 5);
   assert.equal(conclude({completion: {basis: 'complete'}, g, l1: l1ok, l3: l3(), c}).step, 6);
-  const d = decide({judge: {completion: {basis: 'complete'}}, runsRows: rowsAll(), trialRows: trialsAll(), layer1Files: l1Files()});
+  const d = decide({judge: {completion: {basis: 'complete'}}, runsRows: rowsAll(), trialRows: trialsAll(), layer1Files: l1Files(), pagesManifest: {missing: []}});
+  assert.throws(() => decide({judge: {completion: {basis: 'complete'}}, runsRows: rowsAll(), trialRows: trialsAll(), layer1Files: l1Files()}), /manifest/);
   assert.equal(d.conclusion, '層3の答え待ち'); assert.equal(d.rule.minDecided, RULE.minDecided);
 });
 
@@ -169,5 +173,5 @@ test('keyProblems: the key and answers must belong to the page of layers/eval.js
   assert.match(keyProblems({page: k2.seed, answers: {}}, k2).join(), /not a D screen/);
   const k3 = keyAll(); delete k3.pairs[Object.keys(k3.pairs)[0]];
   assert.match(keyProblems({page: k3.seed, answers: {zz: 'A'}}, k3).join(), /items differ.*unknown pairs/);
-  assert.throws(() => decide({judge: {completion: {basis: 'complete'}}, runsRows: rowsAll(), trialRows: trialsAll(), layer1Files: l1Files(), owner: {page: 'bad', answers: {}}, ownerKey: keyAll()}), /owner key/);
+  assert.throws(() => decide({judge: {completion: {basis: 'complete'}}, runsRows: rowsAll(), trialRows: trialsAll(), layer1Files: l1Files(), pagesManifest: {missing: []}, owner: {page: 'bad', answers: {}}, ownerKey: keyAll()}), /owner key/);
 });

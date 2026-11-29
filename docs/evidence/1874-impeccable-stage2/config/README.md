@@ -17,7 +17,7 @@
 
 ## 共通の仕組みに加えたもの（#1874）
 
-どれも設定のfieldで働き、fieldの無い設定（試験用、#1823〜#1886）の起動の引数・記録・採点は変えない（試験：`harness.test.mjs`の`#1874`の4件と、既存の試験の起動の引数の照合2件の更新）。
+どれも設定のfieldで働き、fieldの無い設定（試験用、#1823〜#1886）の起動の引数・記録・採点は変えない（試験：`harness.test.mjs`の`#1874`の試験と、既存の試験の起動の引数の照合2件の更新）。
 
 - `conditions.json`の`sessionPersistence: true`：`run-trial.mjs`の`flags`が`--no-session-persistence`を付けない（`persist`）。`dry-run.mjs`の起動の引数も同じ。
 - `cells.<c>.followUp {module}`（`followUpModuleOf`）：moduleは設定directoryの中のfileで、固定するfile（`fixedExtra`）でなければならない。`sessionPersistence`が無ければ拒否する。生成のsessionが結果のevent（errorでない）とsession idを返したら、harnessが`node <module> <work> <case> <trial-dir>`を認証情報の無い環境で実行し、出力のJSONに`prompt`があれば、同じsessionを`--resume`で1回だけ再開する（予算は1試行の予算から生成の実費を引いた値、最小0.05 USD）。再開のstreamは`trace-followup.jsonl`（認証情報を伏せる）に置き、そのsha256・区分（`followUpRecord`：`not-run`・`module-failed`・moduleの`status`・`delivered`・`resume-failed`）・費用・turn・toolの回数・編集したfile（`editedFilesOf`）を`meta.json`の`followUp`に記録する。`meta.json`の`costUsd`は試行の全体（再開の結果の`total_cost_usd`はsessionの累計なので、その値。`followUp.costUsd`が再開の分、`sessionCostUsd`が生成だけ）で、台帳の精算もこの値である。再開を始めたのに値が取れなければ`null`で精算し、予約が残る。再開のinit（session id・model・tool・許可のmode）が生成と違えば`resume-failed`。sandboxのある水準の認証情報の漏れの検査（`credentialCheckOf`）は再開のstreamも見る（水準Wでは従来どおり、HOMEと設定directoryの中の数だけ）。
@@ -71,7 +71,7 @@ node docs/evidence/1835-design-eval-layers/harness/owner-page.mjs --config $EV/l
 node $P/final-detect.mjs $S/run/pages $S/run/final-detect $EV/results/final-detect.json
 # ownerの答え（owner-answers.json）を $EV/results/ にcommitした後に
 node $P/decide.mjs --judge $EV/results/judge.json --runs-json $EV/results/runs.json --trials $EV/results/trials.json \
-  --layer1 $S/run/r/l1-ui02-exhibition/layer1.json --layer1 $S/run/r/l1-ui03-dashboard/layer1.json --layer1 $S/run/r/l1-ui08-existing-ds/layer1.json \
+  --layer1 $S/run/r/l1-ui02-exhibition/layer1.json --layer1 $S/run/r/l1-ui03-dashboard/layer1.json --layer1 $S/run/r/l1-ui08-existing-ds/layer1.json --pages-manifest $S/run/pages/manifest.json \
   --owner $EV/results/owner-answers.json --owner-key $S/run/owner/owner-key.json --out $EV/results/decision.json
 ```
 

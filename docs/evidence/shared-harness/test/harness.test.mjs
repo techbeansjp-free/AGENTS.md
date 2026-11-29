@@ -3358,3 +3358,13 @@ test('#1874 review 2 M-3: followUpPreflight runs `<module> --check` without the 
   assert.deepEqual(Object.keys(seen.env), ['ASC1874_DETECT_BIN']);
   assert.equal(followUpPreflight('/m.mjs', {}, () => ({status: 0, stdout: '{"ok":true}'})), null);
 });
+
+test('#1874 review 3 L-b: the follow-up check runs before the trial directory, the ledger lock and the reservation', () => {
+  const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
+  const main = src.slice(src.indexOf('function main()'));
+  const at = (re) => { const m = re.exec(main); assert.ok(m, `missing ${re}`); return m.index; };
+  const pre = at(/followUpPreflight\(followUpModule\)/);
+  assert.ok(pre < at(/ledgerOps\.lock\(ledger\)/));
+  assert.ok(pre < at(/ledgerOps\.reserve\(ledger, name, budget\)/));
+  assert.ok(pre < at(/fs\.cpSync\(fixture, work/));
+});

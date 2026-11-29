@@ -1,6 +1,6 @@
 // #1874 stage 2: the conclusion of ../PLAN.md (判定1〜4, 結論0〜6) from the published records and the owner's answers.
 // Usage: node decide.mjs --judge <results/judge.json> --runs-json <results/runs.json> --trials <results/trials.json>
-//          --layer1 <l1-ui02>/layer1.json --layer1 <l1-ui03>/layer1.json --layer1 <l1-ui08>/layer1.json
+//          --layer1 <l1-ui02>/layer1.json --layer1 <l1-ui03>/layer1.json --layer1 <l1-ui08>/layer1.json --pages-manifest <pages>/manifest.json
 //          [--owner <results/owner-answers.json> --owner-key <owner-key.json>] --out <results/decision.json>
 // Without --owner the layer-3 part is "pending" (the conclusion is not given). No model call.
 import fs from 'node:fs';
@@ -41,7 +41,7 @@ export function gate(slotList, trialRows, rule = RULE) {
 
 // 判定2: layer 1 (#1835 layer1.json) per slot; pairs A-rN/D-rN of the judged cases; a pair with an unmeasured side is not
 // counted; a side without a screen fails.
-export function layer1(files, judgedCases, slotList, rule = RULE) {
+export function layer1(files, judgedCases, slotList, rule = RULE, manifest = null) {
   const rec = {};
   for (const f of files) for (const p of f.pages ?? []) {
     const v = (p.variants ?? []).find((x) => x.variant === 'original');
@@ -53,8 +53,18 @@ export function layer1(files, judgedCases, slotList, rule = RULE) {
   }
   // PR review 2 M-1: a slot without a screen (a failed slot, or a trial that wrote no page) fails layer 1, as in #1867 and
   // as layer 3 counts a missing screen against its side; only a measurement error (unmeasured) leaves the pair out.
+  // PR review 3 L-a: a slot is without a screen only when it failed or pages.mjs listed it missing (its manifest); a slot
+  // with a page but no layer-1 record is a gap of the tool run, and stops the decision.
   const failedSlot = new Set(slotList.filter((s) => s.failure).map((s) => `${s.case}/${s.slot}`));
-  const of = (c, slot) => (failedSlot.has(`${c}/${slot}`) ? 'fail' : rec[`${c}/${slot}`] ?? 'fail');
+  const noPage = new Set((manifest?.missing ?? []).map((m) => `${m.case}/${m.trial}`));
+  const gaps = [];
+  const of = (c, slot) => {
+    const k = `${c}/${slot}`;
+    if (failedSlot.has(k) || noPage.has(k)) return 'fail';
+    if (k in rec) return rec[k];
+    gaps.push(k);
+    return 'unmeasured';
+  };
   let aOnly = 0, dOnly = 0, notCounted = 0;
   const perCase = {};
   for (const c of CASES) {
@@ -67,6 +77,7 @@ export function layer1(files, judgedCases, slotList, rule = RULE) {
       if (p.A === 'fail' && p.D === 'pass') dOnly += 1;
     }
   }
+  if (gaps.length) throw new Error(`layer 1: no record for ${gaps.join(', ')} (a page exists; run run-layer1.mjs for every case without --trial)`);
   return {perCase, aPassDFail: aOnly, aFailDPass: dOnly, notCounted, nonInferior: aOnly - dOnly <= rule.layer1NonInferiorityMax};
 }
 
@@ -141,10 +152,11 @@ export function conclude({completion, g, l1, l3, c}) {
   return {step: 6, conclusion: '採用の候補', why: [`Dを選んだ組 ${l3.kD}/${l3.n}、p=${l3.pD.toFixed(4)}、層1は非劣化、費用比 ${c.ratio.toFixed(2)}`]};
 }
 
-export function decide({judge, runsRows, trialRows, layer1Files, owner = null, ownerKey = null}) {
+export function decide({judge, runsRows, trialRows, layer1Files, pagesManifest, owner = null, ownerKey = null}) {
+  if (!pagesManifest) throw new Error('the pages manifest (pages.mjs) is required');
   const sl = slots(runsRows);
   const g = gate(sl, trialRows);
-  const l1 = layer1(layer1Files, g.judgedCases, sl);
+  const l1 = layer1(layer1Files, g.judgedCases, sl, RULE, pagesManifest);
   if (owner && ownerKey) { const kp = keyProblems(owner, ownerKey); if (kp.length) throw new Error(`owner key/answers: ${kp.join('; ')}`); }
   const l3 = owner && ownerKey ? layer3(owner, ownerKey, g.judgedCases) : null;
   const c = cost(sl, trialRows);
@@ -157,11 +169,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const all = (k) => a.flatMap((x, i) => (x === k ? [a[i + 1]] : []));
   const rd = (f) => JSON.parse(fs.readFileSync(path.resolve(f), 'utf8'));
   try {
-    for (const k of ['--judge', '--runs-json', '--trials', '--out']) if (!one(k)) throw new Error(`${k} is required`);
+    for (const k of ['--judge', '--runs-json', '--trials', '--pages-manifest', '--out']) if (!one(k)) throw new Error(`${k} is required`);
     if (all('--layer1').length !== CASES.length) throw new Error(`--layer1: one layer1.json per case (${CASES.length})`);
     if (!!one('--owner') !== !!one('--owner-key')) throw new Error('--owner and --owner-key go together');
     const tj = rd(one('--trials'));
-    const d = decide({judge: rd(one('--judge')), runsRows: rd(one('--runs-json')), trialRows: Array.isArray(tj) ? tj : tj.trials, layer1Files: all('--layer1').map(rd),
+    const d = decide({judge: rd(one('--judge')), runsRows: rd(one('--runs-json')), trialRows: Array.isArray(tj) ? tj : tj.trials, layer1Files: all('--layer1').map(rd), pagesManifest: rd(one('--pages-manifest')),
       owner: one('--owner') ? rd(one('--owner')) : null, ownerKey: one('--owner-key') ? rd(one('--owner-key')) : null});
     fs.writeFileSync(path.resolve(one('--out')), JSON.stringify(d, null, 1) + '\n');
     console.log(JSON.stringify({step: d.step, conclusion: d.conclusion, why: d.why}));
