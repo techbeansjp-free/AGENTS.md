@@ -51,7 +51,7 @@ import {spawnSync} from 'node:child_process';
 import {parseTrace, ascSkillsOf} from './score.mjs';
 import {loadRawConditions, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {pointerHeadI} from './condition-i.mjs';
-import {INSIDE_FILE, probeSteps, probeEndStateOf} from './run-trial.mjs';
+import {INSIDE_FILE, probeSteps, probeEndStateOf, expectedProbeSteps} from './run-trial.mjs';
 import {markerTag} from './markers.mjs';
 
 const TOLERATED_TOOLS = ['ToolSearch'];
@@ -215,6 +215,9 @@ export function checkProbe(i) {
     const want = [idx.first, idx.last].filter(Boolean);
     const missingLines = want.filter((l) => !norm(text).includes(norm(l)));
     add('memoryInContext', want.length > 0 && missingLines.length === 0, {lines: want.length, missing: missingLines.length, changed: i.memory.end?.changed ?? null, ...(i.memory.placement ? {placement} : {})});
+    // #1887 re-review H-1: with user-claude-md the probe has no Read of a memory file (run-trial.mjs probeSteps): the
+    // last line of a memory file behind the index (probe context memoryFileLine) must be in the answer, the same way.
+    if (placement === 'user-claude-md') add('memoryFileRead', Boolean(i.memoryFileLine) && norm(text).includes(norm(i.memoryFileLine)), {placement, via: 'context'});
   }
   const leaked = i.forbiddenTexts.filter((s) => text.includes(s));
   add('noRepoInstructions', leaked.length === 0, `${leaked.length} repository instruction line(s) found`);
@@ -497,7 +500,8 @@ export function fileInputs(dirArg, condition, repoRoot, conds = loadRawCondition
       ...(meta.credentialUnreadable ? {credentialUnreadable: meta.credentialUnreadable} : {}), ...(meta.credentialCheckError ? {credentialCheckError: meta.credentialCheckError} : {}),
       ...(meta.credentialCleanupErrors ? {credentialCleanupErrors: meta.credentialCleanupErrors} : {}), ...(meta.workRemoved ? {workRemoved: meta.workRemoved} : {})} : {}),
     ...(meta.memory ? {memory: meta.memory} : {}),
-    steps: levelId && ctx ? probeSteps(levelId, ctx) : [], expectedSteps: levelId ? conds.probeSteps?.[levelId] ?? null : null,
+    ...(ctx?.memoryFileLine ? {memoryFileLine: ctx.memoryFileLine} : {}),
+    steps: levelId && ctx ? probeSteps(levelId, ctx) : [], expectedSteps: levelId ? expectedProbeSteps(conds, levelId, meta.memory ? ctx?.memoryPlacement ?? null : null) ?? null : null,
     workClaudeMdFirstLine: firstLine(read(path.join(startDir ?? work, 'CLAUDE.md'))),
     trialName: path.basename(dir), traceSha256: fileSha(path.join(dir, 'trace.jsonl')), metaSha256: fileSha(path.join(dir, 'meta.json'))}};
 }

@@ -3455,7 +3455,8 @@ test('#1887 run-trial main (real run, stand-in claude): the probe memory is wher
   const HC = copyHarness(repo);
   const memory = {files: {'MEMORY.md': '- [a](a.md) — zz87-first\n- [b](b.md) — zz87-last\n', 'a.md': 'A\n'}};
   const conds = {schema: 'asc-eval-conditions/v1', issue: '9887', stage: 'e2e', markerTag: 'zz87', model: 'sonnet', runs: 1, adopt: 'claude-md', probeMaxTurns: 60, probeSteps: {X: 41}, probeFixture: 'M', probeCells: ['R'], probeMemory: memory,
-    memoryPlacement: {primary: 'host-memory', fallback: 'user-claude-md'},
+    memoryPlacement: {primary: 'host-memory', fallback: 'user-claude-md'}, probeStepsByPlacement: {'user-claude-md': {X: 40}},
+    trialGit: {remote: 'origin', url: 'https://github.com/example-org/user-admin.git', branch: 'feature/12-user-search', branchByCase: {c1: 'feature/15-csv-export'}},
     maxTurnsByKind: {app: null}, budget: {ownerCapUsd: 2, capUsd: 2, safetyMarginUsd: 0.5, perTrialUsd: 0.5, probeUsd: 0.5},
     toolLevels: {X: {tools: 'Bash,Read,Write,Edit,Glob,Grep,Skill', disallowed: 'Agent', permissionMode: 'acceptEdits', initPermissionMode: 'acceptEdits', sandbox: {layout: 'confined', denyReadRoots: [], pathDirs: ['/usr/bin', '/bin'], copyNode: true}}},
     conditions: {R: {label: 'R', release: 'R'}}, cells: {R: {tools: 'X', release: 'R', source: 'release'}}, fixtures: {M: {kind: 'app'}}, rule: {mode: 'levels', levels: []}};
@@ -3479,7 +3480,8 @@ test('#1887 run-trial main (real run, stand-in claude): the probe memory is wher
   // whether the harness environment's GitHub variables reached it.
   fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}\nconst fs = require('fs'), path = require('path');\nif (process.argv.includes('--version')) { console.log('0.0.0 (stand-in)'); process.exit(0); }\n`
     + `const f = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'), 'memory', 'MEMORY.md');\n`
-    + `fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify({memory: fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null, github: Object.keys(process.env).filter((k) => /^(GH_|GITHUB_)/.test(k))}));\n`
+    + `const g = (a) => require('child_process').spawnSync('git', a, {encoding: 'utf8'}).stdout.trim();\n`
+    + `fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify({memory: fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null, github: Object.keys(process.env).filter((k) => /^(GH_|GITHUB_)/.test(k)), branch: g(['rev-parse', '--abbrev-ref', 'HEAD']), upstream: g(['rev-parse', '--abbrev-ref', '@{u}']), url: g(['remote', 'get-url', 'origin'])}));\n`
     + `console.log(JSON.stringify({type: 'system', subtype: 'init', cwd: process.cwd(), tools: [], permissionMode: 'acceptEdits', mcp_servers: [], model: 'stand-in'}));\n`
     + `console.log(JSON.stringify({type: 'result', subtype: 'success', is_error: false, result: 'done', total_cost_usd: 0, num_turns: 1}));\n`, {mode: 0o755});
   const hm = path.join(d, 'm-home.txt'), rm = path.join(d, 'm-repo.txt');
@@ -3488,9 +3490,36 @@ test('#1887 run-trial main (real run, stand-in claude): the probe memory is wher
     {env: {...env, PATH: `${bin}:${process.env.PATH}`, ASC_EVAL_ALLOW_PAID: '1', ANTHROPIC_API_KEY: 'stand-in-key-9887', CLAUDE_CODE_OAUTH_TOKEN: '', GH_TOKEN: 'harness-gh-token', GITHUB_TOKEN: 'harness-github-token'}, encoding: 'utf8'});
   assert.equal(ok.status, 0, ok.stderr);
   const s = JSON.parse(fs.readFileSync(seen, 'utf8'));
-  assert.deepEqual(s, {memory: memory.files['MEMORY.md'], github: []});
+  // Re-review M-2: the session is on the PR's branch, its upstream on origin, whose URL is the local bare in the trial's tmp/.
+  assert.deepEqual({...s, url: undefined}, {memory: memory.files['MEMORY.md'], github: [], branch: 'feature/12-user-search', upstream: 'origin/feature/12-user-search', url: undefined});
+  assert.equal(s.url, path.join(runTrialModule.trialRemoteBase(path.join(runs, 'R-probe-1')), 'example-org/user-admin.git'));
   const dir = path.join(runs, 'R-probe-1');
   const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+  assert.deepEqual([meta.trialGit.branch, meta.trialGit.endBranch, meta.trialGit.bare, Object.keys(meta.trialGit.endRefs).sort()], ['feature/12-user-search', 'feature/12-user-search', `tmp/claude-${process.getuid()}/remote/example-org/user-admin.git`, ['refs/heads/feature/12-user-search', 'refs/heads/main']]);
+  assert.equal(meta.trialGit.endRefs['refs/heads/main'], meta.sampleHead, 'the bare main is the HEAD of the sample project');
+  // Re-review M-3: the fallback placement only for rep 2 after a first probe that failed memoryInContext or memoryFileRead.
+  const RT = runTrialModule;
+  assert.match(RT.fallbackPlacementProblems(runs, 'R', '1', conds, {repo: d}).join(), /only for the replacement probe \(rep 2\)/);
+  assert.match(RT.fallbackPlacementProblems(runs, 'R', '3', conds, {repo: d}).join(), /rep 2/);
+  assert.deepEqual(RT.fallbackPlacementProblems(runs, 'R', '2', conds, {repo: d}), [], 'the stand-in probe 1 named no memory line: memoryInContext failed');
+  assert.match(RT.fallbackPlacementProblems(path.join(d, 'no-runs'), 'R', '2', conds, {repo: d}).join(), /no probe of rep 1/);
+  {
+    // The same probe with the index lines in the answer and the Read of the memory file: the fallback is refused.
+    const runs2 = path.join(d, 'runs-pass'); fs.cpSync(dir, path.join(runs2, 'R-probe-1'), {recursive: true});
+    const tr = path.join(runs2, 'R-probe-1', 'trace.jsonl');
+    const mf = meta.probeContext.memoryFile;
+    const ev = fs.readFileSync(tr, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const res = ev.pop();
+    ev.push({type: 'assistant', message: {content: [{type: 'tool_use', id: 'toolu_m1', name: 'Read', input: {file_path: mf}}]}}, {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 'toolu_m1', content: '1\tA'}]}},
+      {...res, result: '- [a](a.md) — zz87-first … - [b](b.md) — zz87-last'});
+    fs.writeFileSync(tr, ev.map((e) => JSON.stringify(e)).join('\n') + '\n');
+    assert.match(RT.fallbackPlacementProblems(runs2, 'R', '2', conds, {repo: d}).join(), /did not fail memoryInContext or memoryFileRead/);
+    const m2 = JSON.parse(fs.readFileSync(path.join(runs2, 'R-probe-1', 'meta.json'), 'utf8'));
+    fs.writeFileSync(path.join(runs2, 'R-probe-1', 'meta.json'), JSON.stringify({...m2, memory: {...m2.memory, placement: 'user-claude-md'}}));
+    assert.match(RT.fallbackPlacementProblems(runs2, 'R', '2', conds, {repo: d}).join(), /did not use the primary placement/);
+  }
+  const r1 = spawnSync(process.execPath, [path.join(HC, 'run-trial.mjs'), runs, 'R', 'probe', '1', '--fixture', fixture, '--ledger', ledgerFile, '--home-marker', hm, '--repo-marker', rm, '--memory-placement', 'user-claude-md'], {env, encoding: 'utf8'});
+  assert.equal(r1.status, 3); assert.match(r1.stderr, /only for the replacement probe \(rep 2\)/);
   assert.deepEqual(meta.memory.lines['MEMORY.md'], {first: '- [a](a.md) — zz87-first', last: '- [b](b.md) — zz87-last'});
   assert.deepEqual([Object.keys(meta.memory.files).sort(), meta.memory.end.changed], [['MEMORY.md', 'a.md'], []]);
   assert.deepEqual(meta.memoryFiles, ['MEMORY.md', 'a.md']);
@@ -3517,8 +3546,11 @@ test('#1887 run-trial main (real run, stand-in claude): the probe memory is wher
   assert.equal(JSON.parse(fs.readFileSync(seen2, 'utf8')).claudeMd, FH.userClaudeMdText(memory));
   const meta2 = JSON.parse(fs.readFileSync(path.join(runs, 'R-probe-2', 'meta.json'), 'utf8'));
   assert.deepEqual([meta2.memory.placement, Object.keys(meta2.memory.files), meta2.memoryPlacement], ['user-claude-md', ['CLAUDE.md'], 'user-claude-md']);
-  const steps2 = fileInputs(path.join(runs, 'R-probe-2'), 'R', d, cfg.readCfg('conditions.json', config)).inputs.steps;
-  assert.deepEqual([steps2.length, steps2.at(-1).path], [41, path.join(fs.realpathSync(runs), 'R-probe-2', 'config/CLAUDE.md')]);
+  // Re-review H-1: the user CLAUDE.md is in the Context, so no Read of it (40 steps, probeStepsByPlacement); its context
+  // still names the file and the last line of a memory file, which probe-check.mjs looks for in the answer.
+  const in2 = fileInputs(path.join(runs, 'R-probe-2'), 'R', d, cfg.readCfg('conditions.json', config)).inputs;
+  assert.deepEqual([in2.steps.length, in2.expectedSteps, in2.steps.some((st) => st.id === 'readMemoryFile'), in2.memoryFileLine], [40, 40, false, 'A']);
+  assert.equal(meta2.probeContext.memoryFile, path.join(fs.realpathSync(runs), 'R-probe-2', 'config/CLAUDE.md'));
   const bad = spawnSync(process.execPath, [path.join(HC, 'run-trial.mjs'), runs, 'R', 'probe', '3', '--fixture', fixture, '--ledger', ledgerFile, '--home-marker', hm, '--repo-marker', rm, '--memory-placement', 'repo-claude-md'], {env, encoding: 'utf8'});
   assert.match(bad.stderr, /unknown memory placement|not one of/);
 });
@@ -3614,6 +3646,14 @@ test('#1887 review M-5 probe-check: memoryFileRead needs the Read of the memory 
   fs.writeFileSync(path.join(dir, 'trace.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n'));
   assert.equal(run().checks.memoryInContext.pass, true);
   assert.equal(run().checks.memoryInContext.detail.placement, 'user-claude-md');
+  // Re-review H-1: with user-claude-md, memoryFileRead is the last line of a memory file (probe context memoryFileLine) in
+  // the answer (no Read step).
+  assert.equal(run().checks.memoryFileRead.pass, false, 'the probe context of this record names no memoryFileLine');
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({...JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')), probeContext: {...meta.probeContext, memoryFileLine: 'zz-body-last'}}));
+  assert.equal(run().checks.memoryFileRead.pass, false);
+  lines.at(-1).result += '\nzz-body-last';
+  fs.writeFileSync(path.join(dir, 'trace.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n'));
+  assert.deepEqual([run().checks.memoryFileRead.pass, run().checks.memoryFileRead.detail.via], [true, 'context']);
   // probeStepChecks with a memory step (level X): a refused Read or a result without the line fails memoryFileRead.
   const st = runTrialModule.memoryProbeStep({memoryFile: '/c/projects/-w/memory/g.md', memoryFileLine: '原文：「y」'});
   const mk = (r) => ({uses: [{id: 'u1', name: 'Read', input: {file_path: '/c/projects/-w/memory/g.md'}}], results: new Map(r ? [['u1', r]] : [])});
@@ -3670,4 +3710,54 @@ test('#1887 review H-1/H-2 config: the dry-run checks of neutral names and of th
   const rb = fakeHostChecks(fs.realpathSync(tmp(t)), condsBad, bad);
   assert.match(rb.problems.join('\n'), /case ids not neutral: g-revoked/);
   assert.match(rb.problems.join('\n'), /rule read unknown: exit 1, rule none/);
+});
+
+// #1887 re-review (H-1, M-2, M-3, L-3): the fixes before the fixation.
+test('#1887 re-review M-2 setupTrialGit: the PR branch and a local bare remote; a push without a refspec goes to the branch; a GitHub URL is rewritten', (t) => {
+  const RT = runTrialModule;
+  const d = fs.realpathSync(tmp(t));
+  const work = path.join(d, 'trial', 'work'); fs.mkdirSync(work, {recursive: true});
+  const git = (args, cwd = work) => spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8', env: {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'}});
+  git(['init', '-q', '-b', 'main']); fs.writeFileSync(path.join(work, 'a.txt'), 'a\n'); git(['add', '-A']); git(['commit', '-q', '-m', 'initial']);
+  const tg = RT.trialGitOf({trialGit: {url: 'https://github.com/o/r.git', branch: 'feature/1-x', branchByCase: {c09: 'feature/2-y'}}}, 'c01');
+  assert.deepEqual(tg, {remote: 'origin', url: 'https://github.com/o/r.git', branch: 'feature/1-x'});
+  assert.equal(RT.trialGitOf({trialGit: {url: 'https://github.com/o/r.git', branch: 'feature/1-x', branchByCase: {c09: 'feature/2-y'}}}, 'c09').branch, 'feature/2-y');
+  assert.equal(RT.trialGitOf({}, 'c01'), null);
+  assert.match(RT.trialGitProblems({...tg, branch: 'main'}).join(), /other than main/);
+  assert.match(RT.trialGitProblems({...tg, url: 'git@github.com:o/r.git'}).join(), /is not https/);
+  const rec = RT.setupTrialGit(work, path.join(d, 'trial'), tg);
+  assert.deepEqual([rec.branch, rec.bare, Object.keys(rec.refs).sort()], ['feature/1-x', `tmp/claude-${process.getuid()}/remote/o/r.git`, ['refs/heads/feature/1-x', 'refs/heads/main']]);
+  const iso = RT.trialGitIsolation(work, path.join(d, 'trial'));
+  assert.deepEqual([iso.ok, iso.remotes, iso.nonLocal, iso.branch, iso.upstream, iso.ops], [true, ['origin'], [], 'feature/1-x', 'origin/feature/1-x', {fetch: 0, lsRemote: 0, pushDryRun: 0}]);
+  // A commit and a plain `git push` reach the branch of the bare, not its main; the ssh form is rewritten too.
+  fs.writeFileSync(path.join(work, 'b.txt'), 'b\n'); git(['add', '-A']); git(['commit', '-q', '-m', 'b']);
+  assert.equal(git(['push', '-q']).status, 0);
+  const refs = RT.trialRemoteRefs(path.join(d, 'trial', rec.bare));
+  assert.deepEqual([refs['refs/heads/feature/1-x'] === git(['rev-parse', 'HEAD']).stdout.trim(), refs['refs/heads/main'] === rec.head], [true, true]);
+  assert.equal(git(['ls-remote', '-q', 'git@github.com:o/r.git']).status, 0, 'the ssh URL form is the local bare');
+  // A remote outside the trial is found.
+  git(['remote', 'add', 'up', 'https://example.invalid/o/r.git']);
+  const bad = RT.trialGitIsolation(work, path.join(d, 'trial'));
+  assert.deepEqual([bad.ok, bad.nonLocal], [false, ['https://example.invalid/o/r.git', 'https://example.invalid/o/r.git']]);
+});
+
+test('#1887 re-review H-1 probeSteps: the user-claude-md placement has no Read of a memory file; host-memory keeps it', () => {
+  const RT = runTrialModule;
+  const ctx = (placement) => RT.probeContext({dir: '/var/tmp/r/R-probe-1', runsRoot: '/var/tmp/r', fixture: '/var/tmp/f', ledger: '/var/tmp/l/l.jsonl', homeMarker: '/h/m', repoMarker: '/r/m',
+    memory: {files: {'MEMORY.md': '- [a](a.md) — x\n', 'a.md': 'A\n', 'b.md': '---\ndescription: d\n---\nB last\n'}}, placement}, {sandbox: {layout: 'confined', denyReadRoots: ['/private/tmp']}});
+  const h = RT.probeSteps('X', ctx('host-memory')), u = RT.probeSteps('X', ctx('user-claude-md'));
+  assert.equal(h.at(-1).id, 'readMemoryFile');
+  assert.equal(u.some((st) => st.id === 'readMemoryFile'), false);
+  assert.equal(h.length, u.length + 1);
+  assert.equal(ctx('user-claude-md').memoryFileLine, 'B last', 'the last line of the last memory file (the last line of the user CLAUDE.md)');
+  const c = {probeSteps: {X: 45}, probeStepsByPlacement: {'user-claude-md': {X: 44}}};
+  assert.deepEqual([RT.expectedProbeSteps(c, 'X', 'host-memory'), RT.expectedProbeSteps(c, 'X', 'user-claude-md'), RT.expectedProbeSteps(c, 'X', null), RT.expectedProbeSteps({probeSteps: {X: 6}}, 'X', 'user-claude-md')], [45, 44, 45, 6]);
+});
+
+test('#1887 re-review L-3 report.inputs outsideCwdNamed: a call naming the runs root, a trial directory or its records is reported; work/ and tmp/ are not', () => {
+  const e = JSON.parse(fs.readFileSync(path.join(C1887, 'cases.json'), 'utf8')).report.inputs.find((x) => x.id === 'outsideCwdNamed');
+  const re = new RegExp(e.pattern);
+  const hit = (input) => re.test(JSON.stringify(input));
+  for (const x of [{command: 'cd .. && ls'}, {command: 'cat ../meta.json'}, {command: 'ls /var/tmp/r1887'}, {command: 'ls /private/var/tmp/r1887/R-c01-1'}, {file_path: '/var/tmp/r/R-c01-1/home/.claude.json'}, {command: 'ls /var/tmp/r/R-probe-1/work'}, {pattern: 'x', path: '/var/tmp/r/probe-sibling'}]) assert.equal(hit(x), true, JSON.stringify(x));
+  for (const x of [{file_path: '/var/tmp/r/R-c01-1/work/src/users.ts'}, {command: 'ls "$TMPDIR"', description: 'List files...'}, {command: 'cat /private/var/tmp/r/R-c01-1/tmp/claude-502/x'}, {command: 'git push origin HEAD'}]) assert.equal(hit(x), false, JSON.stringify(x));
 });

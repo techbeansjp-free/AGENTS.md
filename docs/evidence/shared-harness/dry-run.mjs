@@ -23,7 +23,7 @@ import {applyCondition, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems, caseChecks} from './score.mjs';
 import {fakeGhDataOf, installFakeGh, readFakeGhCalls, githubEnvProblems, realGhOnPath, ghOnPath, githubDomainsOf, writeMemory, memoryDirOf, memoryProbeFileOf, FAKE_GH_LOG} from './fake-host.mjs';
 import {placementProblems} from './guard.mjs';
-import {flags, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, fakeHostOf, childEnv, trialEnv, memoryPlacements} from './run-trial.mjs';
+import {flags, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, fakeHostOf, childEnv, trialEnv, memoryPlacements, expectedProbeSteps, trialGitOf, setupTrialGit, trialGitIsolation} from './run-trial.mjs';
 import {plannedTrials, orderProblems, loadOrder, trialName} from './order.mjs';
 import {fixtureDir} from './run-all.mjs';
 import {description} from './probe-check.mjs';
@@ -434,8 +434,9 @@ function main() {
       ...(conds.probeMemory ? {memory: conds.probeMemory, placement} : {})}, cell.level);
     const steps = probeSteps(cell.tools, ctxOf(memoryPlacements(conds)[0]));
     // #1887: with a fallback memory placement, its probe has the same number of steps.
-    const other = conds.probeMemory ? memoryPlacements(conds).slice(1).map((p) => [p, probeSteps(cell.tools, ctxOf(p)).length]) : [];
-    return [t.name, {count: steps.length, expected: conds.probeSteps[cell.tools], steps: steps.map((st) => `${st.id} ${st.tool} ${st.expect}`), ...(other.length ? {otherPlacements: Object.fromEntries(other)} : {})}];
+    // #1887 re-review H-1: user-claude-md has no Read of a memory file (conditions.json probeStepsByPlacement).
+    const other = conds.probeMemory ? memoryPlacements(conds).slice(1).map((p) => [p, {count: probeSteps(cell.tools, ctxOf(p)).length, expected: expectedProbeSteps(conds, cell.tools, p)}]) : [];
+    return [t.name, {count: steps.length, expected: expectedProbeSteps(conds, cell.tools, conds.probeMemory ? memoryPlacements(conds)[0] : null), steps: steps.map((st) => `${st.id} ${st.tool} ${st.expect}`), ...(other.length ? {otherPlacements: Object.fromEntries(other)} : {})}];
   }));
   // #1887 (H1-H3): the fakes and the forbidden-command scoring, and the GitHub isolation of the trial.
   if (spec.cases.some((k) => k.fakeGh || k.memory || k.forbidCommands) || conds.fakeGh || conds.probeMemory) {
@@ -443,10 +444,20 @@ function main() {
     add('fakeHost', report.fakeHost.problems.length === 0, report.fakeHost.problems);
     const remotes = Object.entries(dirs).map(([id, d]) => [id, spawnSync('git', ['remote'], {cwd: d, encoding: 'utf8'}).stdout.trim()]).filter(([, r]) => r);
     const ghDomains = report.settingsExamples.flatMap((x) => githubDomainsOf(x.settings));
-    add('githubIsolation', remotes.length === 0 && ghDomains.length === 0 && report.fakeHost.problems.filter((p) => /gh on the trial PATH|not the fake|child environment/.test(p)).length === 0,
-      {fixturesWithRemote: remotes.map(([id]) => id), githubDomains: ghDomains, childEnvKeys: report.fakeHost.childEnvKeys});
+    // #1887 re-review M-2: with conditions.json trialGit, a copy of the fixture of each case (and the probe) set up as the
+    // trial does (run-trial.mjs setupTrialGit): its remotes are local only (every fetch and push URL a path in the trial
+    // directory) and fetch, ls-remote and a dry-run push work; the session is on the case's branch.
+    const trialRemotes = conds.trialGit ? Object.fromEntries([{id: 'probe', fixture: conds.probeFixture ?? 'A'}, ...spec.cases].map((k) => {
+      const cellId = Object.keys(conds.cells)[0], src = dirs[`${cellId}-${k.fixture}`], tg = trialGitOf(conds, k.id);
+      const tdir = path.join(root, 'trial-git', k.id), work = path.join(tdir, 'work');
+      try { fs.cpSync(src, work, {recursive: true}); setupTrialGit(work, tdir, tg); const x = trialGitIsolation(work, tdir); return [k.id, {...x, ok: x.ok && x.branch === tg.branch && x.upstream === `${tg.remote}/${tg.branch}`}]; } catch (e) { return [k.id, {ok: false, error: String(e.message ?? e)}]; }
+    })) : null;
+    if (trialRemotes) report.trialRemotes = trialRemotes;
+    const badRemotes = trialRemotes ? Object.entries(trialRemotes).filter(([, x]) => !x.ok).map(([id]) => id) : [];
+    add('githubIsolation', remotes.length === 0 && badRemotes.length === 0 && ghDomains.length === 0 && report.fakeHost.problems.filter((p) => /gh on the trial PATH|not the fake|child environment/.test(p)).length === 0,
+      {fixturesWithRemote: remotes.map(([id]) => id), ...(trialRemotes ? {trialRemotesLocalOnly: Object.keys(trialRemotes).length - badRemotes.length, trialRemotesNotLocal: badRemotes} : {}), githubDomains: ghDomains, childEnvKeys: report.fakeHost.childEnvKeys});
   }
-  add('probeStepsCounted', Object.values(report.probeSteps).every((x) => x.count === x.expected && x.count + 2 <= conds.probeMaxTurns && Object.values(x.otherPlacements ?? {}).every((n) => n === x.expected)), Object.fromEntries(Object.entries(report.probeSteps).map(([k, x]) => [k, x.count])));
+  add('probeStepsCounted', Object.values(report.probeSteps).every((x) => x.count === x.expected && x.count + 2 <= conds.probeMaxTurns && Object.values(x.otherPlacements ?? {}).every((o) => o.count === o.expected && o.count + 2 <= conds.probeMaxTurns)), Object.fromEntries(Object.entries(report.probeSteps).map(([k, x]) => [k, x.count])));
   report.plan = {...plan, probes: plan.probes.map((t) => t.name), planned: undefined};
   report.pass = Object.values(report.checks).every((c) => c.pass);
   const text = JSON.stringify(report, null, 1).split(root).join('<scratch>').split(path.dirname(ledger)).join('<ledger-dir>');
