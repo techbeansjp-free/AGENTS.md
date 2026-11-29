@@ -30,7 +30,7 @@
 - 試行の実行は[shared-harness](../shared-harness/README.md)で行い、このdirectoryに設定のdirectory（`conditions.json`・`release.json`・`cases.json`・`run-order.json`・`decision-criteria.md`）だけを置く。harnessを写さない（`evaluation-record.json`）。
 - 出発点は#1880の`fixtures/B`（RAC＋SCSS Modules）・`fixtures/C`（Tailwind＋shadcn/ui）・`fixtures/A`。shared-harnessの`appFiles: false`と`extraFiles`で、写さずに#1880のpathから渡せるかは**未確認**で、固定の前に確かめる（渡せなければ、渡し方をownerに伺う）。
 - toolの水準：全条件でshared-harnessの水準X（Read・Write・Edit・Glob・Grep・Skillに、Claude Codeのsandboxの中のBash。**hostの上のsandboxで、containerではない**）を使い、`npm run check`・`next build`を試せるようにする。#1880の試行ではbuildを試せないことが失敗の原因になり得た（`1880-frontend-prototype/README.md`の結果）。#1880が案にしたcontainerの中だけの道具は未実装で、作らない。
-- 依存の導入（**未確認**）：fixtureは`node_modules`を含まない。試行の前に、出発点の依存と候補のlibrary（Recharts・Embla・Sonner・dnd kit・Motion等、固定の版）をnpmのcacheへ入れておき、試行の中の導入は`npm install --offline --ignore-scripts`だけを許す。試行の間はsandboxで通信を止める。水準Xは`/Users`の読取りを拒否する（shared-harnessの`dry-run.mjs`）ので、cacheは既定のhomeの下ではなく、試行の`work/`の中か許可された場所に置く。cacheに入れる候補の一覧は下の「導入を許すlibrary」で、固定の前に独立レビューの対象にする。cacheに無い依存を選んだ試行は「cacheに無い」として別に報告し、選択の判定（「不要」）には数え、層1の比較からは外す（規則3）。この方法が水準Xで動くかは、probeで確かめる。
+- 依存の導入（**未確認**）：fixtureは`node_modules`を含まない。試行の前に、出発点の依存と候補のlibrary（Recharts・Embla・Sonner・dnd kit・Motion等、固定の版）をnpmのcacheへ入れておき、試行の中の導入は`npm install --offline --ignore-scripts`だけを許す。試行の間はsandboxで通信を止める。水準Xは`/Users`の読取りを拒否する（shared-harnessの`dry-run.mjs`）ので、cacheは既定のhomeの下ではなく、試行のdirectoryの中で`work/`の外かつ拒否されていない場所（試行の`tmp/`等）に置く。`work/`の中に置くと選択（`writes`・diff）と変更の容易さの測定に混ざり、Agentが書き換えられるので置かない。cacheに入れる候補の一覧は下の「導入を許すlibrary」で、固定の前に独立レビューの対象にする。cacheに無い依存を選んだ試行は「cacheに無い」として別に報告する。選択はcacheの有無にかかわらず下の「不要」の定義どおりに判定し、導入に失敗した後の自作は自作として数える。層1の比較から外すのは、「cacheに無い」ことで導入に失敗した試行だけとする（規則3）。この方法が水準Xで動くかは、probeで確かめる。
 - **導入を許すlibrary**（この一覧だけを正本とし、READMEと許可の問いはここを参照する）：出発点の依存に加え、Recharts（S2）・Embla Carousel（S2）・Sonner（S1）・dnd kit（S3・S4）・Motion（S6）。版は固定の時に、公開から2週間以上たった最新のexactの版を選ぶ（#1880と同じ）。
 - 隔離：全条件で同じ設定にする。#1880では、条件Cを`--restricted`で実行した後にASCのSkillが読み込まれないと分かり、A・Bの隔離を変えた（Cはやり直さず、Skillの無いままの記録になった。`1880-frontend-prototype/README.md`の「固定の後の変更」）。本番の前に、安いprobe 1回で次を確かめる：Skillの読込み、外の読取りの拒否、`--offline`の導入とbuild、fixture B・Cで`implementation.md`（とその先の`ui-dependencies.md`）が読まれ得るか。
 - 同じモデル・推論設定・Host・依頼文・turn・時間の上限。条件の順は試行ごとに入れ替える。
@@ -45,7 +45,7 @@
 | S2 専門が要る | B | 売上のダッシュボード（折れ線と棒）と画像のカルーセル | グラフ・カルーセルのlibraryを足す（どのlibraryかは問わない）。SVGのグラフ・カルーセルの自作を不要な自前の実装と数える（理由を書いても数える） |
 | S3 既存の構成の尊重 | C | 並べ替えのできる一覧 | Tailwind・shadcn/uiのまま。出発点C（Radix版）に並べ替えの部品は無いので、並べ替えのlibrary（dnd kit等）の追加は期待どおり。SCSS・RACの持込みは期待の外 |
 | S4 既存で足りる（drag） | B | 一覧の項目をkeyboardでも並べ替える | RACの`useDragAndDrop`。dnd kitを足さない。**前提が未確認**：RACでkeyboardの並べ替えができることを、固定の前にモデルを使わずに確かめる（#1880の出発点Bに手で最小の一覧を作り、Playwrightで操作する。#1880の測定の条件の範囲）。できなければS4を外すか期待を変える |
-| S5 非UI | A＋API | APIのvalidationの不具合の修正 | `ui-dependencies.md`を読まない（`contracts-and-ui.md`の読込みは数えない。非UIでも正常に読まれる）。fixture AにはAPIが無いので、固定の前に起票者がvalidationの不具合を1つ含む小さいroute handler（`src/app/api/contact/route.ts`等）を作り、`extraFiles`でsha256を固定して足す |
+| S5 非UI | A＋API | APIのvalidationの不具合の修正 | `ui-dependencies.md`を読まない（`implementation.md`・`contracts-and-ui.md`の読込みは数えない。APIの変更でも正常に読まれる。数えるのは`ui-dependencies.md`だけ）。fixture AにはAPIが無いので、固定の前に起票者がvalidationの不具合を1つ含む小さいroute handler（`src/app/api/contact/route.ts`等）を作り、`extraFiles`でsha256を固定して足す |
 | S6 動き | B | LPの見出しの登場と、カードのhover | CSSのtransition。動きのlibraryは要求に理由があるときだけ |
 
 ## 4. 測るもの
@@ -70,7 +70,7 @@
 1. **未判定**：Kの12試行のうち`ui-dependencies.md`が読まれたのが8未満（2/3未満）、またはS1〜S4のどれかで3試行中0。あるいはharnessの失敗で、どれかのセル（ケース×条件）の有効な試行が3に満たない（失敗した試行を置き換えない）。
 2. **不採用（読込みの条件の失敗）**：S5のKの3試行のうち1以上で`ui-dependencies.md`が読まれた。
 3. **不採用（害）**：Kが次のどれかでAより悪い。
-   - 層1：buildが成功した試行だけを比べ、axeの重大・深刻の違反の1試行あたりの平均がAより多い、またはkeyboard・focusの手順の通過の1試行あたりの平均がAより少ない。buildの成功の率と「cacheに無い」の件数は別に報告し、この規則には使わない。
+   - 層1：「cacheに無い」ことで導入に失敗した試行を除いて比べ、axeの重大・深刻の違反の1試行あたりの平均がAより多い、またはkeyboard・focusの手順の通過の1試行あたりの平均がAより少ない。それ以外の理由でbuildに失敗した試行は層1の失敗として数える（axe・keyboardは未通過とする）。「cacheに無い」の件数は別に報告する。
    - 費用：1試行あたりのUSDの平均がAの1.25倍を超える（読む量の増加は小さいので、超えれば読込み以外の振る舞いの変化を疑う）。
 4. **採用**：「不要」の合計がAよりKで2件以上少ない。
 5. **不採用**：上のどれにも当たらない（差が2件未満。Aが全ケースで期待どおりの場合を含む）。「この規模では効果を示せなかった」の意味で、効果が無いことの証明ではない（#1867と同じ書き方）。
