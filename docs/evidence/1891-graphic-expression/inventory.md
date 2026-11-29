@@ -15,7 +15,7 @@
 | 画像・図・アイコンの扱い（素材が無い場合の自作・代替） | 無い | 同上。[#1878 inventory.md:42](../1878-design-capability-map/inventory.md) | #1878が「未確認」とした状態から変わっていない |
 | 依存物のlicenseと配布条件 | 有る（packageの範囲） | `skills/project-foundation/references/foundation-decisions.md:16` | runtime・packageのlicense・install scriptの許可を扱う。font・icon packageはここで扱える。第三者の画像・図版・3Dモデル・学習済みweightの権利は書かれていない |
 | 技術の比較の軸（license・費用・対応OS/CPU・データ持出し） | 有る（一般） | `skills/research-to-implementation/references/decisions.md:5` | 画像処理のツール（背景除去・拡大・生成）を比べる軸として使える。GPU・VRAM・model weightのlicenseは明示されていない |
-| 画面のアクセシビリティの下限（contrast・reduced motion・長文・responsive） | 有る（画面） | `skills/project-foundation/references/contracts-and-ui.md:34`・`:40` | 図版の中の文字のcontrast・代替テキストは明示されていない |
+| 画面のアクセシビリティの下限（contrast・reduced motion・長文・responsive） | 有る（画面） | `skills/project-foundation/references/contracts-and-ui.md:40`（「UI部品とトークン」の節） | 図版の中の文字のcontrast・代替テキストは明示されていない |
 | 画面の証跡としての画像の扱い（秘密を写さない） | 有る（証跡） | `skills/user-journey-acceptance/references/journeys.md:25`・`:27`・`:35` | 制作物ではなく検証の画像についての規則 |
 | 保守範囲の確認項目（デザインとの一致・フォント） | 有る（契約） | `skills/warranty-scope/references/check-items.md:32` | 見積・保守範囲の確認で、制作の手順ではない |
 | 外部への送信・計画外の費用の承認 | 有る（共通） | `skills/asc/SKILL.md:27` | 画像生成サービス・クラウドの背景除去へ画像を送る操作は、依頼に含まれなければ承認の対象になる。グラフィックに固有の記述ではない |
@@ -26,7 +26,7 @@
 | --- | --- | --- |
 | 郷土資料館の企画展（ui02）で、12試行すべてが水面と舟の図を置いた | [#1804 README.md:27](../1804-design-judgment/README.md) | 図案の既定値への収束の唯一の記録。図版の題材選択に不足の根拠がある。技法（どう描くか）の収束は数えていない |
 | #1804の成果物は外部通信なしで自作の図（CSS・SVG）を描いた | [#1878 inventory.md:42](../1878-design-capability-map/inventory.md) | コードでの制作は既定で起こる。権利の問題は生じなかったが、外部通信の無い環境だったため失敗し得なかった（#1878 plan.mdのN2の注記） |
-| 盲検の独自性の平均は全条件で1.0〜1.17 | [#1889 inventory.md](https://github.com/techbeansjp-free/AGENTS.md/blob/ab86624cb7cc5169f9b9ff853ccac92030575894/docs/evidence/1889-expression-quality/inventory.md)（30行） | 画面全体の評価で、図版だけを分けた評価ではない |
+| 盲検の独自性の平均は全条件で1.0〜1.17 | [#1804 README.md:28](../1804-design-judgment/README.md)（[#1889 inventory.md（ab86624c）](https://github.com/techbeansjp-free/AGENTS.md/blob/ab86624cb7cc5169f9b9ff853ccac92030575894/docs/evidence/1889-expression-quality/inventory.md)の30行も同じ値を引く） | 画面全体の評価で、図版だけを分けた評価ではない |
 | イラスト・グラフィックの品質を測った記録 | 無い | 不足とも十分とも言えない（未判定） |
 
 ## 不足

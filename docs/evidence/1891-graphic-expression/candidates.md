@@ -8,7 +8,7 @@
 - 読んだのはREADME・LICENSE・NOTICE・PRIVACY・依存の宣言・Skillの本文と、外部通信・model weightの取得の箇所である。コード・script・Hook・installは実行していない。外部への送信は無い。
 - model weightのlicenseは、repositoryの中に書かれていない場合、配布元の公開頁を1回読んで確かめた（rembgの既定modelだけ。他は未確認）。
 - 本文は写していない。要約・pathの名前・licenseの名前だけを書く。
-- 「#1892」の列は、アニメーション・動画に関係する内容を持つかを示す（◎：中心の能力、○：一部、－：無い）。#1892の候補のうち、ここに無いもの（mg-styles-15・lottie-web・hyperframes・remotion）は#1892が調べる。
+- 「#1892」の列は、アニメーション・動画に関係する内容を持つかを示す（◎：中心の能力、○：一部、－：無い）。#1892のIssueの候補の一覧に載っているのは、このうちanidoodle・papercraft・ComfyUI・three.js・mcp-for-blenderの5件である。Real-ESRGAN・open-designは一覧に無いが、動画に関係する内容を持つ。#1892の候補のうち、ここに無いもの（mg-styles-15・lottie-web・hyperframes・remotion）は#1892が調べる。
 
 ## 固定点
 
@@ -30,7 +30,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 能力 | 32の画風（鉛筆・水彩・版画・切り絵・flat vector・isometric・low-poly 3D・pixel art等）の静止画・描画の過程の動画・ループ・説明動画・製品紹介の動画・反応する挿絵を、コードだけで描くSkillと描画engine。曲・効果音もコードで作る |
+| 能力 | READMEの数えで32の画風（`references/styles/`のfileは、INDEX.mdと描画の過程の見本を含めて31件で、画風と1対1ではない）（鉛筆・水彩・版画・切り絵・flat vector・isometric・low-poly 3D・pixel art等）の静止画・描画の過程の動画・ループ・説明動画・製品紹介の動画・反応する挿絵を、コードだけで描くSkillと描画engine。曲・効果音もコードで作る |
 | 方法の要点 | 画風を「印の作り方（道具・縁・順序）」として定義し、色替えを別の画風と数えない。作る前に意図を1文で書く。全体を作る前に1枚で見た目を確かめる。純関数（frameと種だけに依存）で再現性を保つ。制作者と別の新しい批評者が点検する（3回まで）。画像の中の文字・2倍描画の破綻を確かめる |
 | 実行環境 | Node 20以上、Playwright経由のChromium、動く物はffmpeg。依存は`esbuild`・`three`（0.170.0）、任意で`remotion`系（4.0.522）。GPUは必須の記載なし |
 | 外部通信 | PRIVACY.mdでtelemetryなしと宣言。初回の描画でnpmの依存とChromiumをdownloadする。任意のsound pack（373 MB）を別にdownloadする（hashで照合と記載） |
@@ -67,7 +67,7 @@
 | 能力 | 背景除去のlibrary・CLI・server。分割model（U²-Net・IS-Net・BiRefNet・SAM・BRIA RMBG 2.0等）をONNX Runtimeで動かす。縁の処理の4方式（そのまま・色の除去・alpha matting・ViTMatte） |
 | 実行環境 | Python。CPU（`onnxruntime`）、NVIDIA GPU（`onnxruntime-gpu`、CUDA・cuDNN）、AMD（ROCm）。modelは初回にGitHubのreleaseからdownload（sha256・md5で照合。照合を無効にする設定もある） |
 | 外部通信 | modelのdownload。任意のcloud方式（withoutBG・Atlas Cloud）は画像を外部のAPIへ送り、課金される |
-| model weightのlicense | **既定のmodel（`bria-rmbg`、RMBG-2.0）は配布元の公開頁でCC BY-NC 4.0（非商用）。商用には配布元との別の契約が要る。** repositoryのREADMEは、code（MIT）のlicenseだけを示し、modelのlicenseを明示していない。他のmodelのlicenseは未確認 |
+| model weightのlicense | **既定のmodelは`bria-rmbg`（RMBG-2.0）である（`rembg/session_factory.py:11`の`new_session`の既定値、`USAGE.md:19`。いずれも`61fca30e`）。このmodelは、配布元の公開頁（`https://huggingface.co/briaai/RMBG-2.0`、2026-11-29に読取り）でCC BY-NC 4.0（非商用）とされ、商用には配布元との別の契約が要る。** repositoryのREADMEは、code（MIT）のlicenseだけを示し、modelのlicenseを明示していない。既定のmodelは版で変わり得るので、使う版で確かめ直す。他のmodelのlicenseは未確認 |
 | 同梱素材の権利 | `examples/`に人物・動物・車等の入出力の画像29件。出典の記載は見つからなかった（未確認） |
 | ASCでの扱いの候補 | 導入しない。使う場合は、modelを明示して選び（既定のmodelを使わない）、weightのlicenseを確かめ、cloud方式を使わない。危険は[techniques.md](techniques.md)の「背景除去」 |
 
@@ -126,7 +126,24 @@
 ## 横断の所見
 
 1. **code（repository）のlicenseと、model weight・同梱素材・取得する素材のlicenseは別である。** rembgの既定のmodelとthree.jsのexamplesの素材に非商用のものがある。「GitHubで公開されている」ことを商用利用の根拠にしない（#1892の本文と同じ）。
-2. **外部通信は既定の設定に潜む。** fontのCDN（Excalidraw）、three.jsのCDN（papercraft）、既定で有効のtelemetry（open-design・mcp-for-blender）、cloudの背景除去（rembg）、生成のAPI（open-design・mcp-for-blender・ComfyUIのAPI node）。
-3. **画像処理の候補（rembg・Real-ESRGAN・ComfyUI）はGPUとweightのdownloadが前提で、ASCの評価の環境（外部通信を止めた隔離の環境）では動かせない。** 効果は未判定であり、無いとは判定しない。
-4. **コードでの制作の候補（anidoodle・papercraft）は、外部の生成をせずに技法を描き分ける方法を持つ。** 効果の証拠（盲検の比較等）はrepositoryの中に見つからなかった。papercraftは、元のprojectで盲検の批評者が生成画像を作った物よりほぼ常に好んだと記しており（`references/image-gen.md`）、批評者の好みを完了の基準にしない立場である。
-5. **#1892への引継ぎ**：動画・動きの観点（frameの決定性・ffmpegでの書出し・音と字幕の同期の検査・Remotionのlicense）は、anidoodle・papercraft・three.js・ComfyUI・mcp-for-blenderの各節の事実を出発点にし、#1892で深掘りする。
+2. **外部通信は既定の設定に潜む。** 既定で起こるもの：fontのCDN（Excalidraw。asset pathを設定しない場合）、three.jsのCDN（papercraftのtemplate）、既定で有効のtelemetry（open-design・mcp-for-blenderの匿名の利用記録）、modelの初回のdownload（rembg・Real-ESRGAN）、依存とChromiumのdownload（anidoodle）。設定・選択すると起こるもの：cloudの背景除去（rembgのwithoutBG・Atlas Cloud）、生成のAPI（open-designの画像・動画のSkill、mcp-for-blenderの3D生成、ComfyUIのAPI node）、素材の取得（mcp-for-blender）。
+3. **画像処理の候補（rembg・Real-ESRGAN・ComfyUI）はweightの取得が前提で、GPUは推奨（高速化）である。** rembgはCPUで、Real-ESRGANはCUDA不要のNCNN-Vulkan版で、ComfyUIは遅いがCPUでも動くと記載されている。weightを事前に置けば外部通信を止めた環境で動く余地はあるが、weightのlicenseの確認と評価の範囲を絞るため、この段では評価しない。効果は未判定であり、無いとは判定しない。
+4. **コードでの制作の候補（anidoodle・papercraft）は、外部の生成をせずに技法を描き分ける方法を持つ。** 効果の証拠（第三者が確かめられる盲検の比較等）はrepositoryの中に見つからなかった。papercraftは、元のprojectで盲検の批評者が、コードで作った画面より画像生成の画像をほぼ常に好んだと著者が記しており（`references/image-gen.md`。自己申告で、証拠として扱わない）、そのため批評者の好みを完了の基準にしない立場をとる。
+5. **#1892への引継ぎ**：動画・動きの観点（frameの決定性・ffmpegでの書出し・音と字幕の同期の検査・Remotionのlicense）は、anidoodle・papercraft・three.js・ComfyUI・mcp-for-blenderの各節の事実を出発点にし、#1892で深掘りする。Real-ESRGAN（動画の拡大の`inference_realesrgan_video.py`）とopen-design（動画のSkill。`video-downloader`の権利の問題を含む）も、#1892の候補の一覧には無いが動画に関係する。
+6. **個人情報**：telemetryのinstall ID・session ID（mcp-for-blender。open-designは分析の項目を設定で選べる）、rembgの`examples/`の人物の画像（出典未確認）、生成・背景除去のcloudのサービスへ人物の写真を送る場合（外部送信と肖像の扱い）が該当する。ASCの評価では人物の写真を使わず、外部へ送らない。
+
+## 実行環境の記載（宣言の範囲。実測なし）
+
+| repository | CPU／GPU | メモリ・VRAM | 実行時間 | 主な外部依存 |
+| --- | --- | --- | --- | --- |
+| anidoodle | CPU。browser（Chromium） | 記載なし | 記載なし | Node 20以上、Playwright、ffmpeg、任意でRemotion |
+| papercraft | browser（WebGL）。書出しはPython | 記載なし | 記載なし | Playwright（Python）、ffmpeg、Pillow、CDNのthree.js |
+| Excalidraw | browser | 記載なし | 記載なし | React、fontのCDN（既定） |
+| rembg | CPU可。NVIDIA・AMDのGPUで高速化 | 読み込むmodelの数の上限（server、既定8）だけ記載 | 記載なし（cloud方式は1枚1分を超えることがあると記載） | ONNX Runtime、model（初回download） |
+| Real-ESRGAN | GPU推奨。NCNN-Vulkan版はCUDA不要 | tileでVRAMを節約できると記載（量の記載なし） | 記載なし | PyTorch、weight（初回download）、任意でGFPGAN |
+| open-design | 利用者のprovider次第 | 記載なし | 記載なし | Node・pnpm、外部のmodel・API |
+| ComfyUI | GPU前提（CPUも可） | 4 GB VRAM・8 GB RAMから動くと記載 | 記載なし | PyTorch、model（利用者が取得）、任意のcustom node |
+| three.js | browser（WebGL・WebGPU） | 記載なし | 記載なし | なし |
+| mcp-for-blender | Blender | 記載なし | 記載なし | Blender、uv、任意の外部の素材・生成のサービス |
+
+推奨の制作方式（コードでの制作のSVG・Canvas）は、CPUとbrowserで足り、GPUを要しない。描画の時間・メモリは評価の段1で、層1の検査と共に記録する（[EVAL_PLAN.md](EVAL_PLAN.md)）。
