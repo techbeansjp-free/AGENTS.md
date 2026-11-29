@@ -1,0 +1,1 @@
+#phone { transition: border-color var(--motion-duration-x, 250ms) var(--motion-easing-standard); }
