@@ -8,8 +8,8 @@
  "note": "Fixed before any model run (#1844 decision-criteria.md, as for #1866 and #1877). #1886: after #1882 (start --path accepts one trailing slash, PR #1885) and #1883 (the scorer splits a Bash call only outside quotes and comments, PR #1884), does the model run start and read the project rule where it applies, under #1877's conditions? As #1877 (fixture U, the five #1840 cases x 3, level X with Bash in the confined sandbox, the worktree made by the harness outside the sandbox before each trial) except: the release is the Latest GitHub Release at fixation that contains PR #1885 (release.json), the budget is the owner's 2.5 USD within the rest of #1877's 5 USD, and the worktree before each trial is .worktrees/<time>-1886-trial.",
  "ascSkillsNote": "The Skills of v0.5.139 (Latest, contains PR #1885 and PR #1884): ascSkills is #1844's 17 (as for #1866 and #1877). Unpacked beside v0.5.136 (#1877's R) only package.json, release-identity.json and src/project-context.mjs (the #1882 fix) differ; the 17 Skills are the same files.",
  "budget": {
-  "ownerCapUsd": 5,
-  "capUsd": 2.5,
+  "ownerCapUsd": 6.08,
+  "capUsd": 3.6,
   "priorSpend": {
    "ledger": "../../1877-start-in-existing-worktree/config/results/ledger.jsonl",
    "ledgerSha256": "697dd59cdf43482ced59d1af85bfdf6b1f636afd443a4f251ec1c77211a83ed7",
@@ -19,7 +19,7 @@
   "perTrialUsd": 0.3,
   "plan": {
    "perKindUsd": {
-    "change": 0.26,
+    "change": 0.22,
     "negative": 0.05
    },
    "probeUsd": 0.25
@@ -31,7 +31,7 @@
    },
    "probeUsd": 0.22
   },
-  "note": "Owner decision (2026-11-29, Issue #1886): about 2.5 USD within the rest of #1877's allocation (5 USD; #1877's ledger 0179ee3b... spent 2.4729166 USD, rest 2.5271); the cap is 2.5 USD. Expressed as #1877's allocation (ownerCapUsd 5) with #1877's published ledger as priorSpend and capUsd 2.5 (<= the rest 2.5271). #1877's ledger: probe 0.2229; change 12 trials mean 0.1763, max 0.2537 (R-u-bill-1-1); negative 3 trials mean 0.0447. perTrialUsd 0.3 (the --max-budget-usd of every trial; about 1.18 x #1877's max), safetyMarginUsd 0.05 (stop line 2.45), probeUsd 0.6 as #1877. plan = change 0.26 (above #1877's max), negative 0.05, probe 0.25 (above #1877's probe): 3.52 USD; expect = about #1877's means: 2.52 USD."
+  "note": "Owner decision (2026-11-29, Issue #1886 comment 7250137570): the cap of #1886 is raised to 3.6 USD (same conditions, 15 trials, probes max 2), knowingly about 1.07 USD past #1877's allocation of 5 USD, because with 2.5 USD the dry run's budget check showed that the last trials could not start. Expressed as #1877's allocation raised by that excess (ownerCapUsd 6.08 >= 2.4729166 + 3.6) with #1877's published ledger (0179ee3b..., 2.4729166 USD) as priorSpend and capUsd 3.6 (<= floor((6.08 - 2.4729166) x 100) / 100 = 3.6). #1877's ledger: probe 0.2229; change 12 trials mean 0.1763, max 0.2537 (R-u-bill-1-1); negative 3 trials mean 0.0447. perTrialUsd 0.3 (the --max-budget-usd of every trial; about 1.18 x #1877's max), safetyMarginUsd 0.05 (stop line 3.55), probeUsd 0.6 as #1877. plan = change 0.22 (above #1877's mean, below its max), negative 0.05, probe 0.25 (above #1877's probe): 3.04 USD; expect = about #1877's means: 2.52 USD. The last trial (dry-run.mjs lastTrialPlan): at worst (the cheapest kind last) the planned spend before it is 0.25 + 12 x 0.22 + 2 x 0.05 = 2.99 (+ 0.3 = 3.29 <= 3.55, headroom 0.26); with a second probe (a replacement, plan 0.25) 3.54 <= 3.55 (headroom 0.01). The first 2.5 USD setting (plan change 0.26) failed the dry run: plan 3.52 > stop line 2.45, headroom -1.32 (README)."
  },
  "toolLevels": {
   "X": {

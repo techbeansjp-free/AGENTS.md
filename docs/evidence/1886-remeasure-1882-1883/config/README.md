@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。
 
-**状態：固定の前に停止（2026-11-29）。** モデルを呼ばないdry runで、`budget`だけが不合格になった（19項目のうち18項目は合格）。上限2.5 USDの内では、15試行を最後まで始められない。Issueの完了の基準2のとおり、モデルを呼ばずに止めて値をownerへ示した。固定（`fixation.mjs init`）・probe・試行は行っていない。費用は0。
+**状態：固定の前（2026-11-29）。** 上限2.5 USDの設定ではdry runの`budget`だけが不合格になり、モデルを呼ばずに止めた（下の「最初のdry run（上限2.5 USD）」）。ownerの決定（2026-11-29、[Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1886#issuecomment-7250137570)）で上限を3.6 USDに上げ、同じ条件で15試行、probeは2回までとした。上限3.6 USDのdry runは19項目すべて合格した（下の「上限3.6 USDでのdry run」）。
 
 ## 設定の組み方
 
@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | `issue`・`markerTag`・`stage`・`note` | `1886` | この測定 |
 | `toolLevels.X.sandbox.startWorktree.issue` | `"1886"` | 試行の前のworktreeは`.worktrees/<時刻>-1886-trial`、branch `test/1886-trial` |
-| `budget` | 下の「費用」 | ownerの決定：上限2.5 USD（#1877の割当て5 USDの残り2.5271 USDの内） |
+| `budget` | 下の「費用」 | ownerの決定：上限3.6 USD（最初は2.5 USD。#1877の割当て5 USDを約1.07 USD超える） |
 | `conditions.R.label`・`ascSkillsNote`・`cellsNote`・`probeNote`・`startWorktreeNote` | v0.5.139 | 条件Rの版 |
 | `release.json` | v0.5.139 | 下の「条件R」 |
 
@@ -27,11 +27,15 @@
 
 ## 費用
 
-- `ownerCapUsd` 5（#1877の割当て）、`priorSpend`は#1877の公開した台帳（`results/ledger.jsonl`、sha256 `697dd59c…3ed7`、2.4729166 USD）、`capUsd` 2.5（ownerの上限。残り2.5271以下）。
-- `perTrialUsd` 0.3（#1877の最大0.2537 USD、R-u-bill-1-1の約1.18倍）、`safetyMarginUsd` 0.05（停止の線2.45 USD）、probeの予算0.6（#1877のまま）。
-- 計画：変更0.26（#1877の最大より上）、該当しない依頼0.05、probe 0.25（#1877の0.2229より上）。合計3.52 USD。見込み（#1877の平均ほど）：2.52 USD。
+- ownerの決定（2026-11-29、Issue #1886のコメント7250137570）：上限3.6 USD、#1877と同じ条件で15試行、probeは2回まで。#1877の割当て（5 USD）を約1.07 USD超えることを承知のうえ。
+- 表し方：`ownerCapUsd` 6.08（#1877の割当てにその超過を足したもの。2.4729166 + 3.6 ≤ 6.08）、`priorSpend`は#1877の公開した台帳（`results/ledger.jsonl`、sha256 `697dd59c…3ed7`、2.4729166 USD）、`capUsd` 3.6（floor((6.08 − 2.4729166) × 100) / 100 = 3.6以下）。
+- `perTrialUsd` 0.3（#1877の最大0.2537 USD、R-u-bill-1-1の約1.18倍）、`safetyMarginUsd` 0.05（停止の線3.55 USD）、probeの予算0.6（#1877のまま）。
+- 計画：変更0.22（#1877の平均0.1763より上、最大より下）、該当しない依頼0.05、probe 0.25（#1877の0.2229より上）。合計3.04 USD。見込み（#1877の平均ほど）：2.52 USD。
+- 最後の試行（`dry-run.mjs`の`lastTrialPlan`）：最悪（いちばん安い種類が最後）でその前の計画は0.25 + 12 × 0.22 + 2 × 0.05 = 2.99、+ 0.3 = 3.29 ≤ 3.55（余り0.26）。probeを2回使うと3.54 ≤ 3.55（余り0.01）。#1877の実際の費用を当てはめると、最後の試行の前の合計は2.34（probe 2回なら約2.56）で、+ 0.3でも停止の線の内である。
 
-## dry run（2026-11-29、v0.5.139の本物のtarball、`--runs-root /var/tmp/r1886`）
+## 最初のdry run（上限2.5 USD。2026-11-29、v0.5.139の本物のtarball、`--runs-root /var/tmp/r1886`）
+
+上限2.5 USD（`ownerCapUsd` 5、`capUsd` 2.5、停止の線2.45）、計画は変更0.26・該当しない依頼0.05・probe 0.25（合計3.52）の設定で行った。
 
 18項目は合格（fixture Uへの導入、`startWorktree`（branch `test/1886-trial`、HEAD・ASC CLI・`CLAUDE.md`・`context.json`が同じ、worktreeが空）、`sameRuntimeVersion`、`priorSpend`、`levelFlags`（各試行の`--max-budget-usd` 0.3、probe 0.6）、`confinedLayout`、`runsRootTmpDir`、probe 43操作等）。**`budget`は不合格**：
 
@@ -50,11 +54,22 @@
 - #1877の実際の費用を順に当てはめると、`run-trial.mjs`は14番目のR-u-neg-3（その前の合計2.2945 USD + 0.3 > 2.45）で拒否し、最後の2試行を始められない（1試行の予算0.2537・余裕0でも同じ）。
 - 15試行とprobeの#1877の実績（2.4729 USD）が、上限2.5 USDとほぼ同じであるため。最後の試行は、その前の合計に1試行の予算を足して停止の線の内でなければ始められない。
 
-## ownerが決めること（案。固定の前）
+## ownerの決定（2026-11-29）
 
-1. **上限を上げて同じ条件で15試行を行う（推奨）**：計画0.22・0.05・0.25、1試行の予算0.3、余裕0.05、probe 2回まで含めると、上限3.6 USD（停止の線3.55）で最後の試行を始められる（余り0.01。probe 1回なら3.35 USDで足りる）。#1877の割当て5 USDを約1.1 USD超える。#1877と比べられる値（5依頼×各3回）が得られる。
-2. **2.5 USDのまま試行を減らす**：u-bill-1・u-bill-2の各3回（6試行）だけにすると、計画1.81 USD、probe 2回でも余り0.35 USD。`money.md`の読込みと`--path`の末尾の`/`は#1877と比べられるが、`start`の実行（12→6）・rule-not-readは比べられない。`run-order.json`等の設定と判定の扱いを変える。
-3. 1試行の予算を#1877の最大より下げる案は、試行が打ち切られうるので勧めない。
+上の値を示し、ownerが案1（上限を3.6 USDに上げ、同じ条件で15試行、probeは2回まで）を選んだ（[Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1886#issuecomment-7250137570)）。示した案は、1：上限3.6 USDで15試行（推奨）、2：2.5 USDのままu-bill-1・u-bill-2の6試行だけ、3：1試行の予算を#1877の最大より下げる（勧めない）。
+
+## 上限3.6 USDでのdry run（2026-11-29）
+
+同じtarball（sha256 `38087c9a…e22b`）、`--runs-root /var/tmp/r1886`で`dry-run.mjs`をやり直した。19項目すべて合格：`budget`は前の段の費用2.4729、停止の線3.55、すべての段で6.0229 ≤ 6.08、計画3.04、見込み2.52、`breakEvenPerTrialUsd` 0.214、`plannedPerTrialUsd` 0.196、`lastTrialHeadroomUsd` 0.26（probe 2回では0.01、`lastTrialPlan`で計算）。`levelFlags`（各試行の`--max-budget-usd` 0.3、probe 0.6）、`startWorktree`（branch `test/1886-trial`）、`priorSpend`、`confinedLayout`、`runsRootTmpDir`、probe 43操作も合格。
+
+## 手順（進行役が行う。固定から）
+
+#1866の設定のREADMEの「手順」と同じで、値だけが違う：`EV=docs/evidence/1886-remeasure-1882-1883/config`、`ROOT=/private/var/tmp/asc-eval-1886`、`RUNS=/var/tmp/r1886`、`LEDGER=$ROOT/ledger/ledger-1886.jsonl`、`TGZ=<scratch>/rel139/agent-skill-chain-0.5.139.tgz`（sha256 `38087c9a21e4562d1efbb115af8ef3b9105700882e366f6e149d84c455d7e22b`）。目印fileは`markers.mjs create|remove <repo-root>`（この測定ではこのworktree）で作って消す。token fileは中身を表示せず、`CLAUDE_CODE_OAUTH_TOKEN`としてenvで渡すだけである。生の記録（`$RUNS`、`$ROOT`）はcommitしない。
+
+## 限界
+
+- #1877の設定のREADMEの「限界」のうち、引用符の中の`|`は#1883で直った版（v0.5.139と同じcommitの共通の仕組み）で採点する。`jq -n`の`input`の扱い等の他の限界と、shared-harnessのREADMEの「#1883で直したもの」の記録された限界はそのまま残る。
+- R-u-bill-2-2の形（読込みの後に同じ呼出しの別のcommandが失敗した呼出し）は、#1844の判定の規則のまま数えない（Issueの「依存と未決」の推奨。ownerは変えると決めていない）。
 
 ## 生の記録
 
