@@ -55,6 +55,7 @@
 | [1878-design-capability-map](1878-design-capability-map/) | デザイン能力の地図と責務分離・実装計画（実証ではない）。不足の根拠があるのはArt Directionだけで、新規の作業は費用0のN1（日本語組版の測定）から |
 | [1880-frontend-stack](1880-frontend-stack/) | 推奨フロントエンド構成（SCSS Modules＋React Aria Components）の第0段：契約の点検・試作とTokenの形式の設計・評価計画の下書き。未判定（依存の実行の許可待ち） |
 | [1880-frontend-prototype](1880-frontend-prototype/) | #1880の第1段：条件A・B・Cの出発点（版の固定・lockfile）、Tokenの検査、試作の測定（container、モデルなし）、有料の試行3回（計1.25 USD、Bはbuildに失敗）と本番の費用の見込み。未判定（本番は未実行） |
+| [1890-writing-expression](1890-writing-expression/) | 文章の表現能力の棚卸し・#1786との差分・tsuzuriの静的調査・有料の対照評価の計画の下書き（Phase 0、有料の評価は未実行で採否は未判定。推奨の上限35 USD） |
 | [1891-graphic-expression](1891-graphic-expression/) | グラフィックの技法・素材・画風の選択の現状確認・技法の体系案・候補9 repositoryの静的調査（#1892と共用）・評価計画の下書き（Phase 0、有料の評価は未実行で採否は未判定） |
 | [1889-expression-quality](1889-expression-quality/) | 表現品質（適合・技巧・独自性・表現力）の枠組み・統一と画一の区別・評価計画の下書きと、unslop・hallmarkの静的調査（Phase 0、有料の評価は未実行。配布物は変えない） |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
