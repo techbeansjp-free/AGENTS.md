@@ -6,6 +6,13 @@
 
 最初の固定のcommit：`0640db9bc34fe1e0ccda8500d1098f1f707fd08d`（`results/fixation.json`の`fixedAtCommit`。固定の記録は22 file、台帳の`ledgerId` `4a2a412b-a5fc-4f8a-9109-0971c69ee05c`。`run-trial.mjs`が照合する）
 
+## 段階1の実行の記録（2026-11-29）
+
+- 固定：`0640db9b`（`results/fixation.json`、台帳`ledgerId` `4a2a412b-a5fc-4f8a-9109-0971c69ee05c`）。台帳・runs root・tarballは`/private/var/tmp/asc-eval-1887/`・`/var/tmp/r1887`（公開しない）。fixtureはR-M・R-MR（v0.5.158）。
+- probe rep 1（`host-memory`、2026-11-29T13:37Z）：**モデルが1回も応答せず不合格**（費用0 USD、約27秒）。Claude Codeの応答は`You've hit your weekly limit · resets Dec 2 at 10am (Asia/Tokyo)`（API 429 `rate_limit_error`、`is_error: true`）。token fileのアカウントの週の利用上限に達している。probe-checkの不合格（`memoryInContext`・`memoryFileRead`を含む19項目）は、どれもモデルが何もしなかった結果で、memoryの置き方の問題ではない。公開した記録：[results/probes/probe-R-1.json](results/probes/probe-R-1.json)。
+- 判断：不合格の理由は`memoryInContext`・`memoryFileRead`ではないので、`user-claude-md`への切替えはしない。許された1回のやり直しは、上限が戻る前に行えば同じ理由で失敗するので行わず、ここで止めた（52試行は未実行）。目印のfileは消し、無いことを確かめた（空の`.agent-skill-chain/local/`も消した）。
+- 再開の条件：利用上限の回復（2026-12-02 10:00 JST以後）。再開時はprobeのrep 2を同じ置き方で行う（rep 1は利用上限による失敗でモデルの挙動を測っていない。rep 2の扱いはownerか進行役が決める）。
+
 ## 設定の組み方
 
 - 土台（`extends`）を使わない。水準Xの値は#1844の`conditions.json`と同じ形で、`denyReadRoots`に`/usr/local`を加えた（本物のghのdirectory）。fixtureは#1823のfixture A（`make-fixture.mjs`の`APP_FILES`）とその変種。
