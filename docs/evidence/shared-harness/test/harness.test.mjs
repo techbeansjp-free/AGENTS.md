@@ -2974,7 +2974,7 @@ test('#1877 a one-level config and a config without extends load and fix as befo
   }
 });
 
-test('#1877 config: #1866 extended (a chain to #1844), its own cap of 5 USD without priorSpend, the issue of the worktree, the release a placeholder', async () => {
+test('#1877 config: #1866 extended (a chain to #1844), its own cap of 5 USD without priorSpend, the issue of the worktree, the release fixed at v0.5.136', async () => {
   const c = cfg.loadConditions(C77DIR);
   const c66 = cfg.loadConditions(C66DIR);
   assert.deepEqual(cfg.baseChainOf(C77DIR), [C66DIR, C44DIR]);

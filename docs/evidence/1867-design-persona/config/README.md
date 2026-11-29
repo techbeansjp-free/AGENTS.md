@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（[../../shared-harness/](../../shared-harness/)）を使い、このdirectoryには設定だけを置く。#1843の設定（[../../1843-spec-rule-path/config/](../../1843-spec-rule-path/config/)）と同じ形である。
 
-**状態：準備済み、固定の前。** dry runは合格した（下の「確認」）。計画（[../EVAL_PLAN.md](../EVAL_PLAN.md)）の固定、独立レビュー（1回目の指摘は反映済み）、ownerの目印fileの承認（`results/probe-approval.json`は仮の値）、固定の記録（`results/fixation.json`）がまだ。有料の実行はしていない。
+**状態：測定と判定を終えた（2026-11-29、不採用。結果は[../README.md](../README.md)の「結果」）。** 固定（`5958bae9`）、probe、生成、門の数え、層1〜3、集計を、下の手順で行った。
 
 ## 目的
 
