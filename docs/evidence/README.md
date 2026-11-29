@@ -49,6 +49,8 @@
 | [1840-user-environment](1840-user-environment/) | 利用者の環境での測定は、R・Cとも固定した水準の一部を満たさなかった（測定の仕組みの直しは#1845） |
 | [1874-impeccable-survey](1874-impeccable-survey/) | Impeccableの静的調査（段階0）。採否は未判定。検出ルール62件の一覧・供給網と権限・評価計画の下書き |
 | [1876-motion-design](1876-motion-design/) | モーション設計の現状確認・語彙カタログ案・評価計画の下書き（Phase 0、有料の評価は未実行で採否は未判定） |
+| [1878-design-capability-map](1878-design-capability-map/) | デザイン能力の地図と責務分離・実装計画（実証ではない）。不足の根拠があるのはArt Directionだけで、新規の作業は費用0のN1（日本語組版の測定）から |
+| [1880-frontend-stack](1880-frontend-stack/) | 推奨フロントエンド構成（SCSS Modules＋React Aria Components）の第0段：契約の点検・試作とTokenの形式の設計・評価計画の下書き。未判定（依存の実行の許可待ち） |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
 | [engineering-judgment](engineering-judgment/) | `engineering-judgment`・`estimate-and-scope`を取り込み、評価して配布した |
 | [shared-harness](shared-harness/) | 評価記録ではなく、共通の測定の仕組み |
