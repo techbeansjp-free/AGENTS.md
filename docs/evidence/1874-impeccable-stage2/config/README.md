@@ -63,6 +63,7 @@
 | 層3 | ownerの盲検のページ（24組、private）：https://claude.ai/artifact/XDaG6hms82fRUpEQa4QNGi 。鍵（`owner-key.json`）はscratchにだけ置き、sha256 `10872afb…6240`を`results/owner-key-commitment.json`に先にcommitした |
 | 結論 | `decision.json`：「層3の答え待ち」（step null）。元の計画のまま（計画の変更が無い場合）の結論は「未判定（完了せず）」 |
 
+- 規則から決まること（事実：`../harness/decide.mjs`の`layer3`・`conclude`、`layers/eval.json`）：層3の二項検定は判定1で判定するケース（ui02の8組）だけを数えるので、決まった組は最大8で`minDecided` 12に届かない。業務の画面の害（ui03・ui08）は判定しないケースも数える。結論は「不採用（害）」か「未判定（規模）」で、「採用の候補」にはならない。
 - 推測（事実ではない）：ui02とui03で、Dの最後の画面のdetectの件数がAより少ないのは、再開で指摘を直したためと考えられる（Dの再開で画面を編集した試行の数は`decision.json`のgate.perCaseの`editedPageAfterDelivery`）。これは同じ検出器で測った値で、品質の改善を示すものではない。判定は層3のownerの比較による。
 - 時期の違い（再開のレビューのL-4）：中断の前と後の試行は、どれも`claudeVersion` 2.1.323、`resolvedModel` claude-sonnet-5-5で同じ（`trials.json`）。
 
