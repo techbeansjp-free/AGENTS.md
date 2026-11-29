@@ -3,7 +3,7 @@
 // Usage: node label.mjs checks <scratch-dir>            -> <scratch-dir>/checks.json (input of verify.mjs)
 //        node label.mjs publish <scratch-dir> <evidence-dir>
 // The labels are the worker's judgement under PLAN.md; this file records each judgement with the measured value it rests
-// on, so a reader can check it against verify.json. Static findings carry only a line number; STATIC_LOC maps each one to
+// on (verify.json itself stays in the scratch directory). Static findings carry only a line number; STATIC_LOC maps each one to
 // the element at that line of the page (read from the staged HTML).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -55,8 +55,10 @@ if (mode === 'checks') {
 const LABEL = {
   'low-contrast': () => ['真の指摘', '描画の実測で#4b5a55／#d9c68f、15pxの通常の文字で4.3:1（4.5:1未満）。見えている料金の注記'],
   'tiny-text': () => ['真の指摘', '描画の実測11.5px・45字の注文参照（見えている利用者向けの文字）。閾値12px未満・20字超を満たす'],
-  'body-text-viewport-edge': () => ['真の指摘', '800px幅で本文の箱が左右14pxまで寄る（幅480px超の閾値16px未満）。見えている注記・凡例の文字'],
-  'undersized-ui-text': () => ['誤検出', '描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない'],
+  'body-text-viewport-edge': (loc, u) => ['真の指摘', `800px幅で本文の箱が画面の端から14pxまで寄る（指摘：${u.snippet.replace(/^.*\((.*)\)$/, '$1')}。幅480px超の閾値16px未満）。見えている注記・凡例の文字`],
+  'undersized-ui-text': (loc) => ['誤検出', loc.startsWith('.big small')
+    ? '会期の日付の後の曜日（.big small、静的では8.8px）。描画の実測は22.88px（1440px）・14.08px（390px）で、閾値10pxを満たさない'
+    : 'h1の中の副題（.5em等、h1はclamp(…vw…)）。描画の実測は14.96〜36px、静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない'],
   'tight-leading': () => ['誤検出', '描画の実測は行の高さ÷字の大きさ＝1.4（34px／47.6px、22px／30.8px）。閾値1.3倍未満を満たさない'],
   'cramped-padding': (loc) => ['誤検出', ({
     '.facts': '箱のpaddingは0だが、子（.row・.wrap等）が内側の余白（paddingか、中央寄せの段）を持ち、文字は枠・地から4px以上離れる（flushの条件を満たさない）',
@@ -65,8 +67,8 @@ const LABEL = {
     '.hero': '全幅の地の帯で、内容は中央の段（左右に余白）にある。文字は地の端から4px以上離れる',
     '.quick': '箱のpaddingは0だが、子の各欄がpaddingを持ち、文字は枠・地から4px以上離れる',
     '.tablewrap': '箱のpaddingは0だが、子のtdが`padding:8px 10px`を持ち、文字は枠から4px以上離れる',
-    li: '料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす',
-  })[loc]],
+    li: '（子の位置は直接測らず、字の大きさと行の高さからの推定。content areaは書体で変わり、CJKの書体では小さく見積もり過ぎ得る。同じルールのブラウザーのエンジンは両幅で報告していない）料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす',
+  })[loc] ?? (() => { throw new Error(`no cramped-padding reason for ${loc}`); })()],
 };
 const units = new Map();
 for (const f of gen) {
@@ -77,7 +79,7 @@ for (const f of gen) {
   units.set(k, u);
 }
 const out = [...units.values()].map((u) => {
-  const [label, reason] = LABEL[u.rule](u.location.startsWith('li:') ? 'li' : u.location);
+  const [label, reason] = LABEL[u.rule](u.location.startsWith('li:') ? 'li' : u.location, u);
   return {...u, seen: [...new Set(u.seen)].sort(), label, reason,
     existing: label === '真の指摘' ? (u.rule === 'low-contrast' ? '既存で検出済み（#1804のaxe color-contrast:serious:1、同じ画面）' : '既存の記録に対応なし') : null};
 }).sort((a, b) => (a.rule + a.page + a.location).localeCompare(b.rule + b.page + b.location));
@@ -94,9 +96,9 @@ for (const [k, v] of Object.entries(expected)) {
   fixtures[k] = {rule: v.rule, defect: v.defect, hitBy, result, otherRules: [...new Set(fs_.filter((f) => !rules.includes(f.rule)).map((f) => f.rule))].sort()};
 }
 // A static finding carries a line number, which moves when a variant adds CSS lines; a delta is a finding whose
-// (rule, engine, width, snippet) does not occur on the original page.
+// (rule, engine, width, selector for browser findings, snippet) does not occur on the original page.
 const degraded = {};
-const sig = (f) => `${f.rule}|${f.engine}|${f.width}|${f.snippet}`;
+const sig = (f) => `${f.rule}|${f.engine}|${f.width}|${f.engine === 'browser' ? f.loc : ''}|${f.snippet}`;
 for (const c of Object.keys(CASE_W)) {
   const recs = JSON.parse(fs.readFileSync(path.join(S, 'out/deg', c, 'records.json'), 'utf8'));
   const orig = new Set(raw.findings.filter((f) => f.kind === 'deg' && f.case === c && f.variant === 'original' && f.objective).map(sig));
@@ -123,7 +125,7 @@ const summary = {
   runs: {targets: new Set(runs.map((r) => r.id)).size, invocations: runs.length, exit: count(runs.map((r) => String(r.exit))),
     unparsed: runs.filter((r) => !r.parsed).length, sarifExecutionSuccessful: count(runs.filter((r) => r.step.endsWith('sarif')).map((r) => String(r.executionSuccessful))),
     sarifScope: '静的の実行だけ（ブラウザーの実行はJSONだけ）',
-    secondsMedian: {static: med(secs('static.json')), browserPerWidth: med(secs('b-'))}, secondsMax: {static: Math.max(...secs('static')), browserPerWidth: Math.max(...secs('b-'))}},
+    secondsMedian: {static: med(secs('static.json')), browserPerWidth: med(secs('b-'))}, secondsMax: {static: Math.max(...secs('static.json')), browserPerWidth: Math.max(...secs('b-'))}},
   findings: {all: raw.findings.length, objective: raw.findings.filter((f) => f.objective).length,
     byKindObjective: count(raw.findings.filter((f) => f.objective).map((f) => f.kind)), generatedByRule: count(raw.findings.filter((f) => f.kind === 'gen').map((f) => f.rule))},
   fixtures, degraded,

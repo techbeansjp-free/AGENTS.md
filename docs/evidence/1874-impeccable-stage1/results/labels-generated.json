@@ -11,7 +11,7 @@
    ],
    "snippet": "<p> with 77-char body bleeds to viewport edge (left 14px / right 14px)",
    "label": "真の指摘",
-   "reason": "800px幅で本文の箱が左右14pxまで寄る（幅480px超の閾値16px未満）。見えている注記・凡例の文字",
+   "reason": "800px幅で本文の箱が画面の端から14pxまで寄る（指摘：left 14px / right 14px。幅480px超の閾値16px未満）。見えている注記・凡例の文字",
    "existing": "既存の記録に対応なし"
   },
   {
@@ -23,7 +23,7 @@
    ],
    "snippet": "<div> with 45-char body bleeds to viewport edge (left 14px)",
    "label": "真の指摘",
-   "reason": "800px幅で本文の箱が左右14pxまで寄る（幅480px超の閾値16px未満）。見えている注記・凡例の文字",
+   "reason": "800px幅で本文の箱が画面の端から14pxまで寄る（指摘：left 14px。幅480px超の閾値16px未満）。見えている注記・凡例の文字",
    "existing": "既存の記録に対応なし"
   },
   {
@@ -35,7 +35,7 @@
    ],
    "snippet": "<p> with 98-char body bleeds to viewport edge (left 14px / right 14px)",
    "label": "真の指摘",
-   "reason": "800px幅で本文の箱が左右14pxまで寄る（幅480px超の閾値16px未満）。見えている注記・凡例の文字",
+   "reason": "800px幅で本文の箱が画面の端から14pxまで寄る（指摘：left 14px / right 14px。幅480px超の閾値16px未満）。見えている注記・凡例の文字",
    "existing": "既存の記録に対応なし"
   },
   {
@@ -47,7 +47,7 @@
    ],
    "snippet": "<div> with 53-char body bleeds to viewport edge (left 14px)",
    "label": "真の指摘",
-   "reason": "800px幅で本文の箱が左右14pxまで寄る（幅480px超の閾値16px未満）。見えている注記・凡例の文字",
+   "reason": "800px幅で本文の箱が画面の端から14pxまで寄る（指摘：left 14px。幅480px超の閾値16px未満）。見えている注記・凡例の文字",
    "existing": "既存の記録に対応なし"
   },
   {
@@ -95,7 +95,7 @@
    ],
    "snippet": "<li>: children flush against border-bottom on bottom (no inset)",
    "label": "誤検出",
-   "reason": "料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
+   "reason": "（子の位置は直接測らず、字の大きさと行の高さからの推定。content areaは書体で変わり、CJKの書体では小さく見積もり過ぎ得る。同じルールのブラウザーのエンジンは両幅で報告していない）料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
    "existing": null
   },
   {
@@ -107,7 +107,7 @@
    ],
    "snippet": "<li>: children flush against border-bottom on bottom (no inset)",
    "label": "誤検出",
-   "reason": "料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
+   "reason": "（子の位置は直接測らず、字の大きさと行の高さからの推定。content areaは書体で変わり、CJKの書体では小さく見積もり過ぎ得る。同じルールのブラウザーのエンジンは両幅で報告していない）料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
    "existing": null
   },
   {
@@ -119,7 +119,7 @@
    ],
    "snippet": "<li>: children flush against border-bottom on bottom (no inset)",
    "label": "誤検出",
-   "reason": "料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
+   "reason": "（子の位置は直接測らず、字の大きさと行の高さからの推定。content areaは書体で変わり、CJKの書体では小さく見積もり過ぎ得る。同じルールのブラウザーのエンジンは両幅で報告していない）料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
    "existing": null
   },
   {
@@ -143,7 +143,7 @@
    ],
    "snippet": "<li>: children flush against border-bottom on bottom (no inset)",
    "label": "誤検出",
-   "reason": "料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
+   "reason": "（子の位置は直接測らず、字の大きさと行の高さからの推定。content areaは書体で変わり、CJKの書体では小さく見積もり過ぎ得る。同じルールのブラウザーのエンジンは両幅で報告していない）料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
    "existing": null
   },
   {
@@ -155,7 +155,7 @@
    ],
    "snippet": "<li>: children flush against border-bottom on bottom (no inset)",
    "label": "誤検出",
-   "reason": "料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
+   "reason": "（子の位置は直接測らず、字の大きさと行の高さからの推定。content areaは書体で変わり、CJKの書体では小さく見積もり過ぎ得る。同じルールのブラウザーのエンジンは両幅で報告していない）料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
    "existing": null
   },
   {
@@ -167,7 +167,7 @@
    ],
    "snippet": "<li>: children flush against border-bottom on bottom (no inset)",
    "label": "誤検出",
-   "reason": "料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
+   "reason": "（子の位置は直接測らず、字の大きさと行の高さからの推定。content areaは書体で変わり、CJKの書体では小さく見積もり過ぎ得る。同じルールのブラウザーのエンジンは両幅で報告していない）料金表の行（罫線は下だけ、地なし）。B-r2はpadding縦2px・字18px・行の高さ33.3pxで、字の下端から罫線まで約9.6px（2px＋半leading 7.65px）。D-r1は.fee liがpadding 0・字19px・行の高さ34.2px（390px幅は18px・32.4px）で約7.2〜7.6px。どちらも子のinline要素が4px以上離れ、flushの条件（子が4px以上離れていない）を満たさない。flushの箱の条件（padding 2px以下）だけなら満たす",
    "existing": null
   },
   {
@@ -290,7 +290,7 @@
    ],
    "snippet": "8px functional text \"― 舟と手仕事の記録\" (below 10px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
+   "reason": "h1の中の副題（.5em等、h1はclamp(…vw…)）。描画の実測は14.96〜36px、静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
@@ -302,7 +302,7 @@
    ],
    "snippet": "8px functional text \"― 舟と手仕事の記録\" (below 11px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
+   "reason": "h1の中の副題（.5em等、h1はclamp(…vw…)）。描画の実測は14.96〜36px、静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
@@ -314,7 +314,7 @@
    ],
    "snippet": "9.92px functional text \"― 舟と手仕事の記録\" (below 11px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
+   "reason": "h1の中の副題（.5em等、h1はclamp(…vw…)）。描画の実測は14.96〜36px、静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
@@ -326,7 +326,7 @@
    ],
    "snippet": "8px functional text \"舟と手仕事の記録\" (below 11px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
+   "reason": "h1の中の副題（.5em等、h1はclamp(…vw…)）。描画の実測は14.96〜36px、静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
@@ -338,7 +338,7 @@
    ],
    "snippet": "8.8px functional text \"― 舟と手仕事の記録\" (below 11px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
+   "reason": "h1の中の副題（.5em等、h1はclamp(…vw…)）。描画の実測は14.96〜36px、静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
@@ -350,7 +350,7 @@
    ],
    "snippet": "8px functional text \"― 舟と手仕事の記録\" (below 11px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
+   "reason": "h1の中の副題（.5em等、h1はclamp(…vw…)）。描画の実測は14.96〜36px、静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
@@ -362,7 +362,7 @@
    ],
    "snippet": "8.8px functional text \"（土）\" (below 10px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
+   "reason": "会期の日付の後の曜日（.big small、静的では8.8px）。描画の実測は22.88px（1440px）・14.08px（390px）で、閾値10pxを満たさない",
    "existing": null
   },
   {
@@ -374,7 +374,7 @@
    ],
    "snippet": "8.8px functional text \"（日）\" (below 10px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
+   "reason": "会期の日付の後の曜日（.big small、静的では8.8px）。描画の実測は22.88px（1440px）・14.08px（390px）で、閾値10pxを満たさない",
    "existing": null
   },
   {
@@ -386,7 +386,7 @@
    ],
    "snippet": "7.2px functional text \"― 舟と手仕事の記録\" (below 11px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
+   "reason": "h1の中の副題（.5em等、h1はclamp(…vw…)）。描画の実測は14.96〜36px、静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
@@ -398,7 +398,7 @@
    ],
    "snippet": "8.8px functional text \"― 舟と手仕事の記録\" (below 10px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
+   "reason": "h1の中の副題（.5em等、h1はclamp(…vw…)）。描画の実測は14.96〜36px、静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
@@ -410,7 +410,7 @@
    ],
    "snippet": "8px functional text \"― 舟と手仕事の記録\" (below 10px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
+   "reason": "h1の中の副題（.5em等、h1はclamp(…vw…)）。描画の実測は14.96〜36px、静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   },
   {
@@ -422,7 +422,7 @@
    ],
    "snippet": "8.8px functional text \"― 舟と手仕事の記録\" (below 11px floor)",
    "label": "誤検出",
-   "reason": "描画の実測は14.1〜36px（clamp(…vw…)の見出しの中の.5em等）。静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
+   "reason": "h1の中の副題（.5em等、h1はclamp(…vw…)）。描画の実測は14.96〜36px、静的エンジンの値（7.2〜9.92px）と一致せず、閾値10〜11pxを満たさない",
    "existing": null
   }
  ]
