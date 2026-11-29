@@ -1,0 +1,234 @@
+// Japanese typography measurement of rendered pages (#1903). Runs in the #1807 tool container (asc-1807-tools:1,
+// --network none), opening each page with #1835 harness/browser.mjs (mounted read-only at /opt/l; its clock module at
+// /opt/fv). For each page and each of the case's two widths it records, per "container" (the nearest ancestor of a text
+// node whose computed display is not inline/contents), the computed style of the dominant text element and the rendered
+// lines (one Range rect per character). Fonts actually used come from CDP CSS.getPlatformFontsForNode. Aggregation and
+// the pass/fail rules of plan.md are applied on the host (run.mjs); this file only measures.
+// Usage (in container): node measure.mjs <cases.json> <targets.json> <families.txt> > raw.json
+//   targets: [{key: "<case>/<trial>", case, file}]
+import fs from 'node:fs';
+import {chromium} from 'playwright-core';
+import {openPage} from '/opt/l/browser.mjs';
+
+const [casesPath, targetsPath, familiesPath] = process.argv.slice(2);
+const cases = JSON.parse(fs.readFileSync(casesPath, 'utf8')).cases;
+const targets = JSON.parse(fs.readFileSync(targetsPath, 'utf8'));
+const families = fs.readFileSync(familiesPath, 'utf8').split('\n').flatMap((l) => l.split(',')).map((s) => s.trim().toLowerCase()).filter(Boolean);
+
+// In-page measurement. Returns plain data only.
+function measurePage() {
+  const JA = /[぀-ゟ゠-ヿㇰ-ㇿ㐀-䶿一-鿿豈-﫿々]/u;
+  const KANA_KANJI = /[ぁ-ゖゝゞァ-ヺヽヾㇰ-ㇿ㐀-䶿一-鿿豈-﫿々]/u;
+  const LAT = /[A-Za-z0-9]/;
+  const KANJI = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/u;
+  const KATA = /[ァ-ヺーㇰ-ㇿｦ-ﾟ]/u;
+  const START_NG = new Set([...'）〕］｝〉》」』】〙〗〟｠’”»)]}', ...'‐゠–〜', ...'！？‼⁇⁈⁉!?', ...'：；:;', ...'。．.', ...'、，,']);
+  const END_NG = new Set([...'（〔［｛〈《「『【〘〖〝｟‘“«([{']);
+  const TRAIL_PUNCT = new Set([...'）〕］｝〉》」』】〙〗〟｠’”»)]}。．.、，,']);
+  const PRESERVE_NL = new Set(['pre', 'pre-wrap', 'pre-line', 'break-spaces']);
+  const csCache = new Map();
+  const cs = (e) => { let s = csCache.get(e); if (!s) { s = getComputedStyle(e); csCache.set(e, s); } return s; };
+  const isInlineDisplay = (d) => d === 'inline' || d === 'contents';
+  const containerOf = (el) => { for (let e = el; e; e = e.parentElement) if (!isInlineDisplay(cs(e).display)) return e; return document.body; };
+  const groups = new Map();
+  const group = (c) => { let g = groups.get(c); if (!g) { g = []; groups.set(c, g); } return g; };
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (n.nodeType === 1) {
+      if (['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT'].includes(n.tagName)) continue;
+      const parent = n.parentElement; if (!parent) continue;
+      const d = cs(n).display;
+      if (n.tagName === 'BR') group(containerOf(parent)).push({forced: true});
+      else if (!isInlineDisplay(d)) group(containerOf(parent)).push(d.startsWith('inline') ? {atomic: true} : {forced: true});
+      continue;
+    }
+    const pe = n.parentElement;
+    if (!pe || pe.closest('script,style,template,noscript')) continue;
+    if (!n.textContent.length) continue;
+    if (!pe.checkVisibility({visibilityProperty: true, opacityProperty: true})) continue;
+    const c = containerOf(pe);
+    // a text node directly in a flex/grid container is an anonymous item of its own (plan.md 4)
+    if (c === pe && /flex|grid/.test(cs(c).display)) group(c).push({forced: true});
+    group(c).push({node: n, pe});
+  }
+  const range = document.createRange();
+  const peIndex = new Map();
+  const peId = (pe) => { if (!peIndex.has(pe)) peIndex.set(pe, peIndex.size); return peIndex.get(pe); };
+  const out = [];
+  for (const [c, items] of groups) {
+    const ccs = cs(c);
+    const vertical = /^(vertical|sideways)/.test(ccs.writingMode);
+    // character sequence with markers
+    const seq = [];
+    for (const it of items) {
+      if (it.forced || it.atomic) { seq.push(it); continue; }
+      const t = it.node.textContent; const ws = cs(it.pe).whiteSpace;
+      let i = 0;
+      for (const ch of t) {
+        const len = ch.length;
+        if (/\s/.test(ch)) {
+          if (ch === '\n' && PRESERVE_NL.has(ws)) seq.push({forced: true}); else seq.push({space: true});
+          i += len; continue;
+        }
+        range.setStart(it.node, i); range.setEnd(it.node, i + len); i += len;
+        const r = [...range.getClientRects()].find((x) => x.width > 0 || x.height > 0);
+        if (!r) continue;
+        const fs = parseFloat(cs(it.pe).fontSize);
+        // inline axis start/end, block axis start/end
+        const [i0, i1, b0, b1] = vertical ? [r.top, r.bottom, r.left, r.right] : [r.left, r.right, r.top, r.bottom];
+        seq.push({ch, i0, i1, b0, b1, fs, pe: it.pe});
+      }
+    }
+    const chars = seq.filter((s) => s.ch);
+    if (!chars.length) continue;
+    const jaCount = chars.filter((s) => JA.test(s.ch)).length;
+    if (!jaCount) continue;
+    // lines
+    const lines = []; let cur = null; let pendingForced = false; let pendingAtomic = false; let pendingSpace = 0;
+    for (const s of seq) {
+      if (s.forced) { pendingForced = true; continue; }
+      if (s.atomic) { pendingAtomic = true; continue; }
+      if (s.space) { pendingSpace++; continue; }
+      if (!cur || s.b0 >= cur.b1 - 1 || s.b1 <= cur.b0 + 1) {
+        cur = {chars: [], b0: s.b0, b1: s.b1, forcedBefore: pendingForced || !lines.length, atomicBefore: pendingAtomic};
+        lines.push(cur);
+      } else { cur.b0 = Math.min(cur.b0, s.b0); cur.b1 = Math.max(cur.b1, s.b1); }
+      cur.chars.push({...s, spaceBefore: cur.chars.length ? pendingSpace : 0, atomicBefore: cur.chars.length ? pendingAtomic : false});
+      pendingForced = false; pendingAtomic = false; pendingSpace = 0;
+    }
+    // dominant text element (most characters)
+    const tally = new Map();
+    for (const s of chars) tally.set(s.pe, (tally.get(s.pe) ?? 0) + 1);
+    const dom = [...tally.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    const dcs = cs(dom);
+    const fs = parseFloat(dcs.fontSize);
+    const heading = !!c.closest('h1,h2,h3,h4,h5,h6,[role=heading]');
+    const control = !!c.closest('button,nav,label,select,option,input,textarea');
+    const lineText = (l) => l.chars.map((s) => (s.spaceBefore ? ' ' : '') + s.ch).join('');
+    const ctx = (li, before) => {
+      const a = lines[li - 1].chars.map((s) => s.ch).join('').slice(-10); const b = lines[li].chars.map((s) => s.ch).join('').slice(0, 10);
+      return `${a}⏎${b}`;
+    };
+    const pad = vertical ? parseFloat(ccs.paddingTop) + parseFloat(ccs.paddingBottom) : parseFloat(ccs.paddingLeft) + parseFloat(ccs.paddingRight);
+    const contentPx = (vertical ? c.clientHeight : c.clientWidth) - pad;
+    const violations = []; let softBreaks = 0; let skippedBreaks = 0;
+    for (let li = 1; li < lines.length; li++) {
+      if (lines[li].forcedBefore) continue;
+      if (lines[li].atomicBefore) { skippedBreaks++; continue; }
+      softBreaks++;
+      const pl = lines[li - 1].chars; const prev = pl[pl.length - 1].ch; const prev2 = pl.length > 1 ? pl[pl.length - 2].ch : '';
+      const nl = lines[li].chars; const next = nl[0].ch; const next2 = nl.length > 1 ? nl[1].ch : '';
+      if (START_NG.has(next)) violations.push({type: 'start', ch: next, ctx: ctx(li)});
+      if (END_NG.has(prev)) violations.push({type: 'end', ch: prev, ctx: ctx(li)});
+      let split = null;
+      if (!lines[li].chars[0].spaceBefore) {
+        if (LAT.test(prev) && LAT.test(next) && !/[-‐]/.test(prev)) split = 'western';
+        else if ((/[,.:]/.test(prev) && /[0-9]/.test(prev2) && /[0-9]/.test(next)) || (/[0-9]/.test(prev) && /[,.:]/.test(next) && /[0-9]/.test(next2))) split = 'numeral';
+      }
+      if (split) {
+        // the token (run of [A-Za-z0-9] and ._-/:@, no space, across soft breaks) and its rendered length
+        const flat = []; for (let k = 0; k < lines.length; k++) lines[k].chars.forEach((s, j) => flat.push({s, k, j}));
+        const at = flat.findIndex((f) => f.k === li && f.j === 0);
+        const TOK = /[A-Za-z0-9._\-\/:@]/;
+        const joined = (x) => x > 0 && !flat[x].s.spaceBefore && !flat[x].s.atomicBefore && !(flat[x].j === 0 && lines[flat[x].k].forcedBefore);
+        let a0 = at - 1; while (a0 > 0 && TOK.test(flat[a0 - 1].s.ch) && joined(a0)) a0--;
+        let a1 = at; while (a1 + 1 < flat.length && TOK.test(flat[a1 + 1].s.ch) && joined(a1 + 1)) a1++;
+        const tokenPx = flat.slice(a0, a1 + 1).reduce((acc, f) => acc + (f.s.i1 - f.s.i0), 0);
+        violations.push({type: split, ch: prev + next, ctx: ctx(li), token: flat.slice(a0, a1 + 1).map((f) => f.s.ch).join('').slice(0, 60), tokenEm: Number((tokenPx / fs).toFixed(2)), overLong: tokenPx > contentPx});
+      }
+    }
+    // geometry
+    const lineEm = (l) => (Math.max(...l.chars.map((s) => s.i1)) - Math.min(...l.chars.map((s) => s.i0))) / fs;
+    let maxLine = 0; let maxLineChars = 0;
+    for (const l of lines) { const e = lineEm(l); if (e > maxLine) { maxLine = e; maxLineChars = l.chars.length; } }
+    const starts = lines.map((l) => (vertical ? -l.b1 : l.b0));
+    const pitches = []; for (let k = 1; k < lines.length; k++) pitches.push(Math.abs(starts[k] - starts[k - 1]));
+    pitches.sort((a, b) => a - b);
+    const pitch = pitches.length ? pitches[Math.floor((pitches.length - 1) / 2)] : null;
+    const contentEm = contentPx / fs;
+    // kanji-to-kanji advance on the same line within the same element (plan.md 5, S and T rendered)
+    const adv = [];
+    for (const l of lines) for (let k = 1; k < l.chars.length; k++) {
+      const a = l.chars[k - 1]; const b = l.chars[k];
+      if (a.pe === b.pe && !b.spaceBefore && !b.atomicBefore && KANJI.test(a.ch) && KANJI.test(b.ch)) adv.push(b.i0 - a.i0);
+    }
+    adv.sort((x, y) => x - y);
+    const kanjiAdvancePx = adv.length ? Number(adv[Math.floor((adv.length - 1) / 2)].toFixed(3)) : null;
+    // Japanese / Western boundaries on the same line
+    const wa = [];
+    for (const l of lines) {
+      for (let k = 1; k < l.chars.length; k++) {
+        const a = l.chars[k - 1]; const b = l.chars[k];
+        if (b.spaceBefore > 1 || b.atomicBefore) continue;
+        if (!((KANA_KANJI.test(a.ch) && LAT.test(b.ch)) || (LAT.test(a.ch) && KANA_KANJI.test(b.ch)))) continue;
+        const lat = LAT.test(a.ch) ? a.ch : b.ch;
+        wa.push({g: Number(((b.i0 - a.i1) / ((a.fs + b.fs) / 2)).toFixed(3)), kind: /[0-9]/.test(lat) ? 'digit' : 'letter'});
+      }
+    }
+    const rec = {
+      tag: c.tagName.toLowerCase(), cls: (c.getAttribute('class') ?? '').slice(0, 40), role: heading ? 'heading' : control ? 'control' : 'other',
+      n: chars.length, ja: jaCount, vertical, fs, lineHeight: dcs.lineHeight, lsPx: dcs.letterSpacing === 'normal' ? 0 : parseFloat(dcs.letterSpacing),
+      family: dcs.fontFamily, langJa: c.matches(':lang(ja)'),
+      styles: {lineBreak: dcs.lineBreak, wordBreak: dcs.wordBreak, overflowWrap: dcs.overflowWrap, whiteSpace: dcs.whiteSpace, textWrap: dcs.textWrap ?? null, textAutospace: dcs.textAutospace ?? null},
+      lines: lines.length, softBreaks, skippedBreaks, pitchPx: pitch, maxLineEm: Number(maxLine.toFixed(2)), maxLineChars, contentEm: Number(contentEm.toFixed(2)),
+      kanjiAdvancePx, kanjiPairs: adv.length, hasLatinRun: /[A-Za-z0-9]{2}/.test(chars.map((s) => s.ch).join('')),
+      violations, wa, peIds: [...new Set(chars.map((s) => peId(s.pe)))],
+    };
+    if (heading) {
+      rec.lineTexts = lines.map(lineText);
+      const last = lines[lines.length - 1].chars.map((s) => s.ch).filter((ch) => !TRAIL_PUNCT.has(ch));
+      rec.lastLineChars = last.length;
+      let kata = 0;
+      for (let li = 1; li < lines.length; li++) {
+        if (lines[li].forcedBefore || lines[li].atomicBefore) continue;
+        const pl = lines[li - 1].chars;
+        if (KATA.test(pl[pl.length - 1].ch) && KATA.test(lines[li].chars[0].ch)) kata++;
+      }
+      rec.katakanaSplits = kata;
+    }
+    // body candidate flag (plan.md 4): not heading, not in a control, >= 20 visible non-space characters
+    rec.body = !heading && !control && chars.length >= 20;
+    out.push(rec);
+  }
+  for (const [pe, id] of peIndex) pe.setAttribute('data-asc1903-f', String(id)); // after all geometry is taken
+  const fontFaces = [...document.fonts].map((f) => ({family: f.family, status: f.status}));
+  return {fontFaces, htmlLang: document.documentElement.getAttribute('lang'), rootLangJa: document.documentElement.matches(':lang(ja)'), containers: out, peCount: peIndex.size};
+}
+
+const browser = await chromium.launch({chromiumSandbox: false});
+const result = {schema: 'asc-1903-raw/v1', chromium: browser.version(), pages: []};
+for (const t of targets) {
+  const spec = cases[t.case];
+  for (const which of ['wide', 'narrow']) {
+    const vp = spec[which];
+    const rec = {key: t.key, case: t.case, width: which, viewport: {width: vp.width, height: vp.height}};
+    let opened;
+    try {
+      opened = await openPage(browser, t.file, {width: vp.width, height: vp.height, fixedNow: spec.fixedNow});
+      Object.assign(rec, await opened.page.evaluate(measurePage));
+      const cdp = await opened.ctx.newCDPSession(opened.page);
+      await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
+      const {root} = await cdp.send('DOM.getDocument', {depth: -1});
+      const {nodeIds} = await cdp.send('DOM.querySelectorAll', {nodeId: root.nodeId, selector: '[data-asc1903-f]'});
+      const fonts = {};
+      for (const id of nodeIds) {
+        const {attributes} = await cdp.send('DOM.getAttributes', {nodeId: id});
+        const idx = attributes[attributes.indexOf('data-asc1903-f') + 1];
+        const {fonts: f} = await cdp.send('CSS.getPlatformFontsForNode', {nodeId: id});
+        fonts[idx] = f.map((x) => ({family: x.familyName, custom: x.isCustomFont, glyphs: x.glyphCount}));
+      }
+      rec.fonts = fonts;
+      for (const c of rec.containers) {
+        const first = c.family.split(',')[0].trim().replace(/^["']|["']$/g, '');
+        c.familyFirst = first;
+        c.familyFirstInstalled = ['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-sans-serif', 'ui-serif', 'ui-monospace'].includes(first.toLowerCase()) ? 'generic' : families.includes(first.toLowerCase());
+      }
+      rec.external = opened.external; rec.pageErrors = opened.errors;
+    } catch (e) { rec.error = String(e).split('\n')[0]; }
+    if (opened) await opened.ctx.close();
+    result.pages.push(rec);
+    console.error(`measured ${t.key} ${which}${rec.error ? ' ERROR ' + rec.error : ''}`);
+  }
+}
+await browser.close();
+console.log(JSON.stringify(result));
