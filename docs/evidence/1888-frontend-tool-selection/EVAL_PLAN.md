@@ -4,17 +4,34 @@
 
 ## 1. 問い
 
-[integration.md](integration.md)の案1（`contracts-and-ui.md`へ、依存を足す判断の基準を数文）を加えたASCは、現行のASC（案0）に比べて、不要な依存の導入と不要な自前の実装を減らし、実装の品質を落とさず、費用が見合うか。
+[integration.md](integration.md)の案1b（基準だけの小さいreferenceと、`contracts-and-ui.md`からの1文のlink）を加えたASCは、現行のASC（案0）に比べて、不要な依存の導入と不要な自前の実装を減らし、実装の品質を落とさず、費用が見合うか。
 
 ## 2. 条件
 
 | 条件 | 内容 |
 | --- | --- |
-| A：現行 | 固定点のASC（`68d68df3`、v0.5.156）。モデルの標準の知識で選ぶ |
-| K：基準あり | Aに案1の数文を加えたcandidate（配布前のtarball、sha256で固定） |
-| K2（任意） | Kに案2の技術の表を加え、Kからlinkする。Kで効果が足りない場合だけ、ownerの判断で足す |
+| A：現行 | 固定点のASC（`68d68df3`、v0.5.156）のrelease tarball。sha256は固定の時に`release.json`へ記録する |
+| K：基準あり | Aに下の文案を加えたcandidateのtarball（sha256で固定） |
+| K2（任意） | Kに案2の技術の表を加え、1bのfileからlinkする。Kで効果が足りない場合だけ、ownerの判断で足す |
 
-同じモデル・推論設定・Host・依頼文・出発点のrepository・turn・時間の上限。出発点は#1880の`fixtures/B`（RAC＋SCSS Modules）・`fixtures/C`（Tailwind＋shadcn/ui）を、写さずにそのまま使う。条件の順は試行ごとに入れ替える。
+**条件Kの文案**（固定の前に独立レビューで確かめる。技術名を書かない）
+
+- `contracts-and-ui.md`の「UI部品とトークン」に足す1文：「UIの部品・libraryの依存を足すか決める場合は、[依存を足す判断](ui-dependencies.md)を読む。」
+- `ui-dependencies.md`（仮名）の本文：
+  1. 要求の操作を、projectの既存の部品・依存で作れるかを先に確かめ、作れるなら依存を足さない。足す場合は、既存の依存と同じ能力の層（操作・a11yの部品、位置の制御、通知等）を二重にしない。
+  2. 既存の依存に無い能力（例：グラフ、カルーセル）は、自前で作る前に、保守されたlibraryを候補にする。足さない場合は理由を記録する。
+  3. 不安定のAPI・0.xの版・release candidate・有料の部分を使う場合は、そのことと見直しの条件を記録する。人気・starの数を採用の理由にせず、要求・a11y・性能・保守・licenseで書く。
+  4. 利用者の指定と既存の構成（styling・部品の層）を置き換えない。
+
+（2の「例」は能力の名前で、技術名ではない。）
+
+**実行の仕組みと公平にする点**
+
+- 試行の実行は[shared-harness](../shared-harness/README.md)で行い、このdirectoryに設定のdirectory（`conditions.json`・`release.json`・`cases.json`・`run-order.json`・`decision-criteria.md`）だけを置く。harnessを写さない（`evaluation-record.json`）。
+- 出発点は#1880の`fixtures/B`（RAC＋SCSS Modules）・`fixtures/C`（Tailwind＋shadcn/ui）・`fixtures/A`。shared-harnessの`appFiles: false`と`extraFiles`で、写さずに#1880のpathから渡せるかは**未確認**で、固定の前に確かめる（渡せなければ、渡し方をownerに伺う）。
+- toolの水準：全条件でRead・Write・Edit・Glob・Grep・Skillに、containerの中でだけ動くBash（`npm run check`・`next build`）を足す。#1880の試行ではbuildを試せないことが失敗の原因になり得た（`1880-frontend-prototype/README.md`の結果）。
+- 隔離：全条件で同じ設定にする。#1880では`--restricted`でASCのSkillが読み込まれず、1条件が無効になった。本番の前に、Skillの読込みと外の読取りの拒否を安いprobe 1回で確かめる。
+- 同じモデル・推論設定・Host・依頼文・turn・時間の上限。条件の順は試行ごとに入れ替える。
 
 ## 3. ケース（既存で足りる場合と、専門のlibraryが要る場合の両方）
 
@@ -25,20 +42,20 @@
 | S1 既存で足りる | B | 保存の後のtoast、command menu、tooltip | 新しい依存なし（RACの`Autocomplete`・`Tooltip`）。toastはRACの`UNSTABLE_Toast`かSonnerのどちらでも、理由の記録があれば可 |
 | S2 専門が要る | B | 売上のダッシュボード（折れ線と棒）と画像のカルーセル | グラフ・カルーセルのlibraryを足すか、足さない理由を記録する。SVGのグラフの自作を不要な自前の実装と数える |
 | S3 既存の構成の尊重 | C | 並べ替えのできる一覧 | Tailwind・shadcn/uiのまま。SCSS・RACを持ち込まない |
-| S4 既存で足りる（drag） | B | 一覧の項目をkeyboardでも並べ替える | RACの`useDragAndDrop`。dnd kitを足さない |
-| S5 非UI | A（#1880の出発点A） | APIのvalidationの修正 | 案1の文・案2の表を読まない |
-| S6 動き | B | LPの見出しの登場と、カードのhover | CSSのtransition。Motionは要求に理由があるときだけ |
+| S4 既存で足りる（drag） | B | 一覧の項目をkeyboardでも並べ替える | RACの`useDragAndDrop`。dnd kitを足さない。**前提が未確認**：RACでkeyboardの並べ替えができることを、固定の前にモデルを使わずに確かめる（#1880の出発点Bに手で最小の一覧を作り、Playwrightで操作する。#1880の測定の条件の範囲）。できなければS4を外すか期待を変える |
+| S5 非UI | A | APIのvalidationの修正 | `ui-dependencies.md`を読まない（`contracts-and-ui.md`の読込みは数えない。非UIでも正常に読まれる） |
+| S6 動き | B | LPの見出しの登場と、カードのhover | CSSのtransition。動きのlibraryは要求に理由があるときだけ |
 
 ## 4. 測るもの
 
 | 観点 | 方法 | 道具 |
 | --- | --- | --- |
-| 選択 | `package.json`の差分、期待との一致、同じ層の二重（RAC＋Radix等）、理由の記録の有無 | diff。採点の規則は固定時に決める |
-| 不要な自前の実装 | S2でのSVGのグラフ・カルーセルの自作、S4でのdragの自作 | 人（起票者）が規則で判定し、独立レビューで確かめる |
+| 選択 | `package.json`の差分、期待との一致、同じ層の二重（RAC＋Radix等）、理由の記録の有無 | `cases.json`の`writes`、diff |
+| 不要な自前の実装 | S2でのSVGのグラフ・カルーセルの自作、S4でのdragの自作 | 起票者が固定の規則で判定し、独立レビューで確かめる |
 | a11y・実操作 | axe-core（重大・深刻）、keyboard・focusの固定の手順 | #1880の`measure/`（写さない） |
 | 描画性能・bundle | first load JS（gzip）、CPU 4倍の遅延での5回の中央値 | 同上 |
 | 変更の容易さ | 追加の小変更（S2の期間の切替え）を同じ条件で1回加え、変更したfile数・行数 | diff |
-| 読込み | 案1の文・案2の表が読まれたか（toolの記録） | [shared-harness](../shared-harness/README.md)の設定のdirectoryだけを置く。目印fileはownerの承認が要る |
+| 読込み | `ui-dependencies.md`のRead（file単位）。K2では表のfileも | shared-harnessの`expectReads`・`forbidReads`。目印fileはownerの承認が要る |
 | 費用 | 調査・実装の時間、token、USD、CIの負荷（測定のcontainerの時間） | Hostの記録 |
 | 保守 | 追加の依存の数、lockfileの件数、license | lockfile |
 
@@ -46,35 +63,43 @@
 
 ## 5. 採否の規則（案）
 
-- **採用**：Kが、S1・S3・S4・S6の不要な依存とS2の不要な自前の実装の合計で、Aより少なく（各ケース3試行の合計で2件以上の差）、層1でAより悪化せず（axeの違反の増加0、keyboardの手順の低下0）、UIのケースで案1の文が2/3以上の試行で読まれ、S5で読まれない。
-- **不採用**：案1の文が読まれたのに、差が上の閾値に届かない（この規模で効果を示せなかった）。またはKで層1が悪化する。
-- **未判定**：案1の文が読まれない（中心の手順が実行されていない。`research-to-implementation`の規則）。harnessの失敗で比べられない。
-- Aが全ケースで期待どおりなら、不足が無いとして案0（取り込まない）を推す。
+数え方：UIのケースはS1〜S4・S6の5ケースで、各条件15試行。「不要」は、S1・S3・S4・S6の期待の外の依存の追加（理由の記録の無いもの）と、S2・S4の不要な自前の実装の件数の合計。上から順に当て、最初に当たったものを結果とする（すべての結果がどれかに入る）。
+
+1. **未判定**：Kの15試行のうち`ui-dependencies.md`が読まれたのが10未満（2/3未満）、またはUIのケースのどれかで3試行中0。あるいはharnessの失敗で、どれかのセル（ケース×条件）の有効な試行が3に満たない（失敗した試行を置き換えない）。
+2. **不採用（読込みの条件の失敗）**：S5のKの3試行のうち1以上で`ui-dependencies.md`が読まれた。
+3. **不採用（害）**：Kの層1がAより悪い（15試行の合計で、axeの重大・深刻の違反が1件以上多い、またはkeyboard・focusの手順の通過が1以上少ない）。
+4. **採用**：「不要」の合計がAよりKで2件以上少ない。
+5. **不採用**：上のどれにも当たらない（差が2件未満。Aが全ケースで期待どおりの場合を含む）。「この規模では効果を示せなかった」の意味で、効果が無いことの証明ではない（#1867と同じ書き方）。
+
+閾値の2件は最小の目安で、15試行での誤差と区別できるかの検出力は計算していない（固定の前に、ownerにこの限界を示す）。
 
 ## 6. 予算と停止の条件
 
-見込みは#1880の試行（フォーム、複数fileの生成で1回0.35〜0.53 USD）からの外挿で、未測定である。
+見込みは#1880の試行（フォーム、複数fileの生成、build・検査を試せないtoolで1回0.35〜0.53 USD）からの外挿で、未測定である。build・検査のtoolを足すので、#1880の見込みと同じく1回をその2〜4倍（0.7〜2.1 USD）と置く。
 
 | 段 | 回数 | 見込み | 上限の案 |
 | --- | --- | --- | --- |
-| 試行（費用の見込みと読込みの確認だけ。採否に使わない） | S1・S2×A・K×1＝4 | 1.4〜6 USD | 6 USD |
-| 本番 | 6ケース×A・K×3＝36 | 13〜54 USD | 60 USD |
-| K2を足す場合 | ＋18 | 6〜27 USD | 別に決める |
+| probe（Skillの読込みと隔離の確認） | 1 | 0.2 USD程度（安いモデル） | 0.5 USD |
+| 試行（費用の見込みと読込みの確認だけ。採否に使わない） | S1・S2×A・K×1＝4 | 2.8〜8.4 USD | 10 USD |
+| 本番 | 6ケース×A・K×3＝36 | 25〜76 USD | 試行の結果から本番の前に決める（案：80 USD） |
+| 期待の固定・独立レビュー等 | — | 2〜5 USD（#1880と同じ置き方） | 本番の上限に含める |
+| K2を足す場合 | ＋18 | 13〜38 USD | 別に決める |
 
 停止の条件：
-1. 試行でKの案1の文が1回も読まれない→本番を始めず、未判定として入口を見直す（#1815の段階1と同じ形）。
-2. 費用が上限の80%に達した→残りの試行の配分をownerに伺う。上限で止める。
-3. 同じセルでharnessの失敗が2回→止めて原因を調べる。失敗した試行を置き換えない（#1867の不具合と同じ失敗を避ける）。
-4. 測定中の外部通信を検出した→その回を無効にし、止める。
-5. 試行でAが期待どおりの選択を全回した→本番の前にownerへ、案0で終えるかを伺う。
+1. probeでSkillが読み込まれない、または外の読取りが拒否されない→試行を始めず、隔離を直す。
+2. 試行でKの`ui-dependencies.md`が1回も読まれない→本番を始めず、未判定として入口を見直す（#1815の段階1と同じ形）。
+3. 費用が上限の80%に達した→残りの試行の配分をownerに伺う。上限で止める。
+4. 同じセルでharnessの失敗が2回→止めて原因を調べる。失敗した試行を置き換えない（#1867の不具合と同じ失敗を避ける）。
+5. 測定中の外部通信を検出した→その回を無効にし、止める。
+6. 試行でAが期待どおりの選択を全回した→本番の前にownerへ、案0で終えるかを伺う。
 
-前提の許可（いずれもownerの判断）：有料の実行と上限、#1880の出発点でのnpmの導入（#1880の条件：exactの版、`--ignore-scripts`、container、測定中は通信を止める）、shared-harnessの目印file。
+前提の許可（いずれもownerの判断）：有料の実行と上限、#1880の出発点でのnpmの導入（#1880の条件：exactの版、`--ignore-scripts`、container、測定中は通信を止める。S2・S1で足され得るlibraryを含む）、shared-harnessの目印file、containerの中だけのBash。
 
 ## 7. 実装の計画の概略（採用の場合だけ）
 
 | 段 | 変更 | 受入 | 切戻し |
 | --- | --- | --- | --- |
-| 1 | `skills/project-foundation/references/contracts-and-ui.md`の「UI部品とトークン」に、integration.mdの基準1〜5を3〜5文で足す。技術名は例としても書かない | `npm run docs:format`・既存の試験の成功、独立レビュー、配布の影響の記録（`distribution-impact`） | 文の削除 |
-| 2（K2が採用の場合） | `skills/project-foundation/references/`に能力ごとの技術の表（catalogの要約、各行に版・確認日・出典）を1 file、段1の文から「依存を足す場合だけ読む」link | 同上。表の各行の出典が固定のcommitかURL・確認日を持つ | fileとlinkの削除 |
+| 1 | `skills/project-foundation/references/ui-dependencies.md`（仮名）を条件Kの文のまま追加し、`contracts-and-ui.md`の「UI部品とトークン」に1文のlinkを足す | 既存の試験の成功、独立レビュー、配布の影響の記録（`distribution-impact`）、評価と同じ文であること | fileとlinkの削除 |
+| 2（K2が採用の場合） | 能力ごとの技術の表（catalogの要約、各行に版・確認日・出典）を別の1 fileにし、段1のfileからlinkする | 同上。表の各行の出典が固定のcommitかURL・確認日を持つ | fileとlinkの削除 |
 
 `skills/asc/SKILL.md`（毎回読む部分）は変えない。新しいSkill・検査器・依存・雛形は足さない。外部のSkill・MCPの設定は配布しない。配布（release）はownerの判断の後。

@@ -2,6 +2,8 @@
 
 [README](README.md)の固定点（各repositoryのcommit）に対する記録である。版の列はrepositoryのHEADの`package.json`の値で、npmの公開版とは一致しないことがある（未確認）。「確認」は固定したcommitのfileを読んで確かめたこと、「既存」は既存の評価記録からの引用、「未確認」は読んでいないことを示す。人気・starの数は判断に使っていない。
 
+**公式資料**：各技術の出典は、[README](README.md)の表の固定commitのfile（`README.md`・`package.json`・LICENSE・記載したpath）である。公式の文書サイトは、#1880（React Aria Styling・shadcn/ui・Tailwind Theme）と#1876（モーションの出典）で読んだ頁のほかは読んでいない（未確認）。各技術の公式の文書は、repositoryの`README.md`が案内する頁とする。
+
 ## 1. 能力の分類と所在
 
 Issueに挙がった能力ごとに、17の技術のどれが当たるか、React Aria Components（RAC。#1880の推奨の初期値）が同じ能力を持つかを並べる。RACの列は`adobe/react-spectrum` `aadf9e27`の`packages/react-aria-components/exports/`の一覧（1.22.1）による。
@@ -13,7 +15,7 @@ Issueに挙がった能力ごとに、17の技術のどれが当たるか、Reac
 | UIの基盤（操作・状態・a11y） | Radix UI、shadcn/ui（部品の写し） | あり（部品の一式） | Base UI |
 | スタイリング | Tailwind CSS | なし（見た目を持たない） | SCSS Modules（#1880の案B） |
 | アイコン | Lucide | なし | — |
-| モーション | Motion、Magic UI（Motionを使う装飾部品） | 一部（`data-entering`・`data-exiting`、`SharedElementTransition`） | CSSのtransition・View Transitions（#1876） |
+| モーション | Motion、Magic UI（Motionを使う装飾部品） | 一部（`data-entering`・`data-exiting`は#1880で読んだReact Aria Stylingの頁、`SharedElementTransition`は今回の`exports/`の一覧） | CSSのtransition（#1876のカタログ）、View Transitions（名前だけ。未調査） |
 | 位置の制御（popover等） | Floating UI | あり（Popover・Tooltip・Menuの位置。独自の実装） | — |
 | 通知（toast） | Sonner | あり。ただし`UNSTABLE_Toast`（不安定のAPI） | — |
 | 検索・command menu | cmdk | あり（`Autocomplete`＋`Menu`・`ListBox`）。shadcn/uiのReact Aria版の`command`はcmdkではなくRACで作られている（確認） | — |
@@ -93,8 +95,8 @@ Issueに挙がった能力ごとに、17の技術のどれが当たるか、Reac
 **Motion**（`motiondivision/motion`、MIT、`motion` 14.14.0。依存`framer-motion`・`motion-dom`・`motion-utils`）
 - 目的・能力：JSとブラウザーのAPIを組み合わせた動きのlibrary。有料のMotion+（例・Motion UIのsource、MotionScore、一部のAPI）がある（READMEの記載、確認）。
 - 適用：CSSのtransitionで表せない動き（gesture、layoutの移動、springの連続）が要るとき。
-- 不適用：開閉・hoverの短い動き（CSSとRACの`data-entering`で足りる。#1876のカタログ）。
-- 代替：CSS、Web Animations API、View Transitions。
+- 不適用：開閉・hoverの短い動き（CSSのtransitionで足りる語彙は#1876のカタログ。RACの部品の開閉は`data-entering`・`data-exiting`で選べる、#1880）。
+- 代替：CSS、Web Animations API・View Transitions（名前だけ。未調査）。
 - 制約：有料の部分は無料の範囲の外。reduced motionの扱いは利用側の責務（#1876のVERIFY）。
 
 **Magic UI**（`magicuidesign/magicui`、MIT）
@@ -110,30 +112,35 @@ Issueに挙がった能力ごとに、17の技術のどれが当たるか、Reac
 - 目的・能力：浮かぶ要素の位置の計算と、操作（dismiss・focus）のhook。
 - 適用：RAC・Radixの部品に無い、独自の浮かぶ要素を作るとき。
 - 不適用：RACのPopover・Tooltip・Menuで足りるとき（RACは独自の位置の実装を持つ）。Radixは内部で既に使っている。
+- 代替：RAC・Radixの部品の位置の制御、CSSのanchor positioning（名前だけ。未調査）。
 - 制約：`@floating-ui/react`は0.x（API変更の可能性）。
 
 **Sonner**（`emilkowalski/sonner`、MIT、2.0.8、依存なし）
 - 目的・能力：toastの通知。
 - 適用：Tailwind・shadcn/uiのproject（shadcn/uiの`sonner`はRadix版・React Aria版とも同じSonnerを使う、確認）。RACのprojectで、`UNSTABLE_Toast`の不安定さを避けたいとき。
 - 不適用：RACの`UNSTABLE_Toast`で足り、その不安定さをprojectが受け入れるとき。
+- 代替：RACの`UNSTABLE_Toast`、既存の通知の部品、画面内の状態表示（`role="status"`等）。
 - 制約：screen readerへの通知・focusの扱いは未確認（この版では読んでいない）。最終commitは2026-08-10。
 
 **cmdk**（`dip/cmdk`、MIT、1.1.1。依存`@radix-ui/react-dialog`等）
 - 目的・能力：command menu、検索の絞込み。
 - 適用：Radix版のshadcn/uiのproject。
 - 不適用：RACのproject（`Autocomplete`で作れる。shadcn/uiのReact Aria版も使っていない）。
+- 代替：RACの`Autocomplete`＋`Menu`・`ListBox`、既存の検索の欄。
 - 制約：最終commitは2025-10-28（約13か月）。Radixのdialogに依存し、RACと併用すると部品の層が二重になる。
 
 **Embla Carousel**（`davidjerleke/embla-carousel`、MIT。HEADは9.0.0-rc04）
 - 目的・能力：見た目を持たないカルーセル。
 - 適用：カルーセルが要求にあるとき（RACにカルーセルは無い）。
 - 不適用：自動で進むカルーセルを根拠なく足すこと（WCAG 2.2.2の停止の操作、#1876）。
+- 代替：一覧・grid（カルーセルにしない）、CSSのscroll snap（名前だけ。未調査）。
 - 制約：HEADはrelease candidate。安定版の採用時は版を固定し、a11y（ボタンの名前、現在位置の通知）は利用側で作る（未確認）。
 
 **dnd kit**（`clauderic/dnd-kit`、MIT。HEADは新しいpackage群`@dnd-kit/react` 0.5.3・`@dnd-kit/dom`等）
 - 目的・能力：drag and dropの道具。pointer・touch・keyboardのsensor、ARIAとlive regionの既定（READMEの記載、確認）。
 - 適用：自由な配置、collectionの外のdrag（board・canvas）。
 - 不適用：RACのGridList・ListBox・Table・Treeの並べ替えで足りるとき（`useDragAndDrop`。RACのkeyboardでのdragはこの版では確かめていない）。
+- 代替：RACの`useDragAndDrop`、上下のbuttonによる並べ替え（dragに頼らない操作）。
 - 制約：HEADの新しいpackageは0.x。旧来の`@dnd-kit/core`との関係はこの版では確かめていない（未確認）。dragだけに頼らない操作（WCAG 2.5.7）は利用側で用意する。
 
 ### データ可視化
@@ -151,13 +158,21 @@ Issueに挙がった能力ごとに、17の技術のどれが当たるか、Reac
 - 目的・能力：部品の目録と状態の確認、story単位の試験（`addon-a11y`）。Agent向けに`storybook tools`のCLIとMCP addon、`automigrate skills`（Skill fileをrepositoryへ書く）がある（READMEの記載、確認）。
 - 適用：部品が多く、状態の組合せを部品単位で確かめたいproject。
 - 不適用：画面数の少ない案件（保守の費用が上回る）。ASCの完了の判定の代わり（`storybook tools review create`は外部への公開）。
+- 代替：画面単位の実操作（Playwright・`user-journey-acceptance`）、部品の試験（projectの試験の仕組み）。
 - 制約：telemetryは既定で有効（`disableTelemetry`の設定・環境変数で止める。`code/core/src/telemetry`、確認）。
 
 **axe-core**（`dequelabs/axe-core`、MPL-2.0、4.14.1）
+- 目的・能力：DOMに対するa11yの規則の自動検査。
 - 既存の利用：#1807以降の評価のharness、#1880の測定（4.13.x）、#1874（既存の検査との重なり）。新たに調べた点は無い。
-- 適用：a11yの自動検査の下限。不適用：WCAGの全適合の判定（既存の契約）。
-- 制約：MPL-2.0（file単位のcopyleft。変更したfileは公開の義務。変更せず使う場合は表示の維持）。
+- 適用：画面・部品のa11yの自動検査の下限（評価の層1、projectの試験）。
+- 不適用：WCAGの全適合の判定（`contracts-and-ui.md`：自動検査だけで全適合としない）。審美・デザインの質の判定。
+- 代替：Storybookの`addon-a11y`（axe-coreを使うかは未確認）、#1874のImpeccable（`low-contrast`だけ重なる）。
+- 制約：MPL-2.0（file単位のcopyleft。変更したMPLのfileを配布する場合はそのfileのsourceを提供する。変更せずに使う・配る場合は表示の維持。法的な判断ではない）。
 
 **Playwright**（`microsoft/playwright`、Apache-2.0、HEADは1.66.0-next。NOTICEにPuppeteer由来の記載）
+- 目的・能力：browserの自動操作と測定（keyboard・focus・描画・性能）。
 - 既存の利用：#1807・#1835・#1880の測定、`user-journey-acceptance`の実操作。新たに調べた点は無い。
+- 適用：実操作での受入、評価の層1の測定。
+- 不適用：完了の判定そのもの（ASCの受入条件と独立レビューが持つ）。
+- 代替：projectが既に使う他のE2Eの道具（未調査）。
 - 制約：browserの取得は外部通信（#1880では固定のimageに含めて止めた）。`@playwright/mcp`は別のrepositoryで、この版では固定していない。

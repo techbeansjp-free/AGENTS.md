@@ -9,9 +9,9 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 ## 結論（Phase 0）
 
 - **採否は未判定。** 効果は評価（未実行）で決める。
-- **17の技術は5つの責務に分かれる**：デザインの知識（UI UX Pro Max）、制作（Penpot）、UIの基盤と実装のlibrary（Radix・shadcn/ui・Tailwind・Lucide・Motion・Magic UI・Floating UI・cmdk・Sonner・Embla・dnd kit・Recharts）、検証（Storybook・axe-core・Playwright）。3D・データグリッド・リッチテキスト・地図は17に含まれず、未判定（[catalog.md](catalog.md)）。
-- **RACの初期値の上では、Radix・Floating UI・cmdk・dnd kit（collectionの並べ替え）と能力が重なり、足す理由が無いことが多い。** RACに無いのはスタイリング・icon・複雑な動き・カルーセル・グラフである。固定したshadcn/uiは下の層にReact Ariaを選べ（`bases.ts`）、React Aria版のcommandはcmdkを使わずRACで作られている。
-- **ASCが持つべきなのは技術の一覧ではなく、足すかの判断の基準（5つ）である。** 基準の大部分は既存の`engineering-judgment`・`foundation-decisions.md`の具体化で、新しい規則は少ない。推奨は、評価で効果が示された場合に`contracts-and-ui.md`へ数文を足す案（案1）。技術の表（案2）は案1で足りない場合だけ。新しいSkill・外部Skillの導入は採らない（[integration.md](integration.md)）。
+- **17の技術は4つの責務に分かれる**：デザインの知識（UI UX Pro Max）、制作（Penpot）、UIの基盤と実装のlibrary（Radix・shadcn/ui・Tailwind・Lucide・Motion・Magic UI・Floating UI・cmdk・Sonner・Embla・dnd kit・Recharts）、検証（Storybook・axe-core・Playwright）。3D・データグリッド・リッチテキスト・地図は17に含まれず、未判定（[catalog.md](catalog.md)）。
+- **RACの初期値の上では、Radix・Floating UI・cmdk・dnd kit（collectionの並べ替え）・Sonner（RACの不安定のAPIを受け入れる場合）と能力が重なり、足す理由が無いことが多い。** RACに無いのはスタイリング・icon・複雑な動き・カルーセル・グラフである。固定したshadcn/uiは下の層にReact Ariaを選べ（`bases.ts`）、React Aria版のcommandはcmdkを使わずRACで作られている。
+- **ASCが持つべきなのは技術の一覧ではなく、足すかの判断の基準（5つ）である。** 基準の大部分は既存の`engineering-judgment`・`foundation-decisions.md`の具体化で、新しい規則は少ない。推奨は、評価で効果が示された場合に、基準だけの小さいreferenceを`project-foundation/references/`に置き、`contracts-and-ui.md`から「依存を足すか決める場合だけ読む」の1文でlinkする案（案1b）。`contracts-and-ui.md`は非UIの作業でも読まれるので、本文を直接足す案（1a）は選択的にならず採らない。技術の表（案2）は1bで足りない場合だけ。新しいSkill・外部Skillの導入は採らない（[integration.md](integration.md)）。
 - **外部の道具の設定の多くは、そのままではASCの契約と衝突する**：版を固定しない`npx -y …@latest`（UI UX Pro Maxの`stack/`、Penpot MCP）、既定で有効のtelemetry（Storybook）、読み書きが1つのtool（`execute_code`）にまとまり、worktreeの外の絶対pathを読み書きできるMCP（Penpot local）、自分の技術を勧める外部Skill（shadcn/ui・Magic UI・Storybook）。
 - Penpotは、tokenのexport（DTCGのJSON）をrepositoryに置く方式を第一候補とし、MCP・APIは書込み・外部通信・実行の許可を別々に受ける場合だけとする。
 
@@ -60,12 +60,21 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 | --- | --- | --- | --- |
 | 1 | 評価の対象の優先順位 | 「追加の依存を入れない判断」（S1・S3・S4）と「専門が要る場合の自前の実装」（S2）を先に。デザインの知識（UI UX Pro Max）・制作（Penpot）の評価は保留 | 前者はRACとの重複で不足の形が分かっている。後者は#1878・#1889と重なり、中心の機能を動かすには取得したコードの実行が要る |
 | 2 | 比較の条件・採否の規則 | [EVAL_PLAN.md](EVAL_PLAN.md)のA対K、6ケース×3試行、5の規則 | 既存で足りる場合・要る場合・非UIの両方を含み、読込みを中心の手順として確かめる |
-| 3 | 有料の評価の予算 | 試行4回・上限6 USDだけを先に許可し、本番（36回、見込み13〜54 USD、上限60 USD）は試行の結果を見て決める | 1回の費用と読込みの有無が未測定。読まれなければ本番は未判定にしかならない |
+| 3 | 有料の評価の予算 | probe 1回（上限0.5 USD）と試行4回（上限10 USD）だけを先に許可し、本番（36回、見込み25〜76 USD）の上限は試行の結果を見て決める（案80 USD） | 1回の費用と読込みの有無が未測定（build・検査のtoolを足すので#1880の試行の2〜4倍と置いた）。読まれなければ本番は未判定にしかならない |
 | 4 | 外部通信・依存の導入の範囲 | #1880と同じ条件（exactの版、`--ignore-scripts`、container、測定中は通信を止める）で、#1880の出発点にRecharts・Embla・Sonner・dnd kitの導入を許すかを本番の前に決める。MCP（Penpot・shadcn・Playwright）・外部Skillの導入は許可しない | 評価の対象は選択で、MCPの能力ではない。MCPは書込み・外部通信・任意のコードの実行を伴う |
-| 5 | 知識の配置先 | 案1（`contracts-and-ui.md`の数文）。案2（技術の表）は案1で足りない場合だけ。新しいSkillは作らない | 毎回読む部分を増やさず、技術名を持たないので陳腐化しない。#1807・#1878の入口の分散の失敗を避ける |
-| 6 | 実装・配布の可否 | 評価の結果の後に判断。配布は採用の場合だけ | Issueの完了の範囲は計画まで |
+| 5 | 知識の配置先 | 案1b（`project-foundation/references/`の基準だけの小さいfileと、`contracts-and-ui.md`からの1文のlink）。案2（技術の表）は1bで足りない場合だけ。新しいSkillは作らない | 毎回読む部分を増やさず、技術名を持たないので陳腐化しない。file単位で読込みを測れる。#1807・#1878の入口の分散の失敗を避ける |
+| 6 | 評価の実行の仕組み・tool・隔離 | shared-harnessに設定のdirectoryだけを置いて実行する。toolはbuild・検査を試せる水準（containerの中だけのBash）、隔離は全条件で同じ（#1880の`--restricted`でSkillが読まれなかった失敗を避ける）。#1880の出発点B・Cを写さずに渡せるか（`appFiles: false`・`extraFiles`）は固定の前に確かめる | `evaluation-record.json`は測定をshared-harnessで行うことを求める。#1880では、toolにbuildが無いことと隔離の違いが結果を左右した |
+| 7 | 実装・配布の可否 | 評価の結果の後に判断。配布は採用の場合だけ | Issueの完了の範囲は計画まで |
 
 既存Issue・ロードマップ・Projectの順序は変えていない。新しいIssueは起票していない。
+
+## 完了の基準との照合（Phase 0の範囲）
+
+| 状態 | 項目 |
+| --- | --- |
+| 記載した | ASC・17の技術の固定、能力別の分類、目的・適用・不適用・代替・制約、RACとの重複、追加しない判断の基準、責務の分離、能力の所在の区別、既存Issueとの境界、取込みの方式の比較、Penpotの方式と権限の分離、license・NOTICE、反例、評価の計画の下書き、実装の計画の概略、ownerの未決事項 |
+| 未達・未確認 | 既知の脆弱性（調べていない）、公式の文書サイトの内容（repositoryのfileだけ）、npmの公開版、第三者の素材の権利、無料の範囲の一部（Penpotのhosted版、Magic UIの有料版）、RACのkeyboardでのdragの動作 |
+| この段の外 | 評価の実行と採否（ownerの判断の後）、実装・配布 |
 
 ## 限界
 
