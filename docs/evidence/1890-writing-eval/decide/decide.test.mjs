@@ -2,7 +2,7 @@
 // Usage: node --test docs/evidence/1890-writing-eval/decide/decide.test.mjs
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {decide, binomTail, ownerRules, fills, pairRows, alarmsOf, ownerFrom, layer2From, POSITIVE, HARM} from './decide.mjs';
+import {decide, binomTail, ownerRules, fills, pairRows, alarmsOf, ownerFrom, layer2From, reported, POSITIVE, HARM} from './decide.mjs';
 
 const CASES = [...POSITIVE, ...HARM];
 const runs = ({costK = 0.3, costB = 0.3, read = () => true} = {}) => CASES.flatMap((c) => [1, 2, 3].flatMap((r) => [
@@ -141,7 +141,26 @@ test('review r2 N-L3/N-M2: owner answers through the shared unblind; layer 2 fro
   assert.throws(() => ownerFrom({answers: {P1: null}}, key), /bad values \[P1\]/);
   assert.equal(ownerFrom(null, key), null);
   const cal = {usable: ['claude'], evaluators: {claude: {resolvedModel: ['m']}, codex: {resolvedModel: []}}};
-  const recs = [1, 2].map((rep) => ({id: 'P1', evaluator: 'claude', rep, choice: 'B', resolvedModel: ['m']}));
-  assert.deepEqual(layer2From(cal, {records: recs}, key).alarms.map((a) => a.toward), ['B']);
+  const recs = [1, 2].map((rep) => ({id: 'P1', evaluator: 'claude', rep, choice: 'B', resolvedModel: ['m'], pairsSha256: 'h', swapped: rep === 2}));
+  assert.deepEqual(layer2From(cal, recs, key, {pairsSha256: 'h'}).alarms.map((a) => a.toward), ['B']);
   assert.equal(layer2From(cal, null, key), null);
+  // Review r3 L-2: the records must name the committed pairs file and swap exactly on even reps.
+  assert.throws(() => layer2From(cal, recs, key, {pairsSha256: 'other'}), /not the committed/);
+  assert.throws(() => layer2From(cal, recs.map((r) => ({...r, swapped: false})), key, {pairsSha256: 'h'}), /swapped/);
+  // Review r3 M-1: an invalid record with no model is a gap (unknown), not an error.
+  const bad = [recs[0], {...recs[1], choice: null, resolvedModel: null}];
+  assert.deepEqual(layer2From(cal, bad, key, {pairsSha256: 'h'}).unknown.filter((a) => a.id === 'P1').map((a) => [a.id, a.gaps]), [['P1', ['claude/2']]]);
+  // Review r3 L-3: the cli version of the calibration is checked when recorded.
+  const calCli = {usable: ['claude'], evaluators: {claude: {resolvedModel: ['m'], cliVersion: 'v1'}}};
+  assert.throws(() => layer2From(calCli, recs, key), /cli/);
+  assert.equal(layer2From(calCli, recs.map((r) => ({...r, cliVersion: 'v1'})), key).alarms.length, 1);
+});
+
+test('review r3 M-2/L-1: the reported conclusion with and without the layer-2 branch', () => {
+  const a = {conclusion: '採用', rule: 5}, b = {available: true, conclusion: '不採用', rule: 2};
+  assert.deepEqual([reported(a, b, null).conclusion, reported(a, b, null).basis], ['未判定', 'pending owner']);
+  assert.equal(reported(a, {...b, conclusion: '採用'}, null).conclusion, '採用');
+  assert.equal(reported(a, b, true).conclusion, '不採用');
+  assert.equal(reported(a, b, false).conclusion, '採用');
+  assert.deepEqual([reported(a, {available: false}, null).conclusion, reported(a, {available: false}, null).basis], ['採用', 'no layer 2']);
 });

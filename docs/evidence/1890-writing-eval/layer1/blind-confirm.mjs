@@ -23,8 +23,10 @@ export function sheet(layer1) {
   const key = {};
   for (const {bid, r} of rows) {
     key[bid] = r.trial;
-    const failed = r.machine.filter((m) => !m.ok).map((m) => m.id);
-    md += `## ${r.case} ${bid}${failed.length ? `（機械の違反：${failed.join('、')}）` : ''}\n\n`;
+    // Review r3 L-5: the failed machine items with their detail (the matched line), so a candidate repeating a counted
+    // defect can be decided as one defect; the detail names no condition.
+    const failed = r.machine.filter((m) => !m.ok);
+    md += `## ${r.case} ${bid}\n\n${failed.length ? `機械の違反（数え済み）：\n${failed.map((m) => `- ${m.id}：${m.detail ?? ''}`).join('\n')}\n\n` : ''}`;
     for (const k of r.candidates) md += `### ${bid}/${k.id}（${k.kind}）\n${k.note}${k.numbers ? `　数値：${k.numbers.join('、')}` : ''}\n\n${k.sentences.map((s) => `- ${s}`).join('\n')}\n\n`;
   }
   return {md, key, items: rows.flatMap(({bid, r}) => r.candidates.map((k) => `${bid}/${k.id}`))};

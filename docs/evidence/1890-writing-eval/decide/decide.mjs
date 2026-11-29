@@ -41,12 +41,16 @@ export function violationsByTrial(layer1, confirm) {
 // mapped to its condition through the key. records: [{id, rep, evaluator, choice, resolvedModel}]; key: blind-pairs key.
 // Review r2 N-M2: a pair whose valid answers agree but where an answer is missing or invalid (choice null) is `unknown`
 // (decided at both ends by decide); a pair whose valid answers already disagree, or include "same", is no alarm.
-// Review r2 N-M3: models (evaluator -> resolved model of the calibration) must match every record, else an error.
-export function alarmsOf(records, usable, key, {reps = 2, models = {}} = {}) {
+// Review r2 N-M3: models (evaluator -> resolved model of the calibration) must match every valid record (choice set),
+// else an error; an invalid record (choice null, e.g. a timeout with no model) is a gap, not an error (review r3 M-1).
+// cli (evaluator -> cliVersion of the calibration, when recorded) likewise (review r3 L-3).
+export function alarmsOf(records, usable, key, {reps = 2, models = {}, cli = {}} = {}) {
   if (!usable.length) return {alarms: [], unknown: []};
   for (const r of records) {
+    if (!usable.includes(r.evaluator) || r.choice == null) continue;
     const want = models[r.evaluator];
-    if (usable.includes(r.evaluator) && want && JSON.stringify(r.resolvedModel ?? []) !== JSON.stringify(want)) throw new Error(`${r.id} rep ${r.rep} ${r.evaluator}: model ${JSON.stringify(r.resolvedModel)} is not the calibrated ${JSON.stringify(want)}`);
+    if (want && JSON.stringify(r.resolvedModel ?? []) !== JSON.stringify(want)) throw new Error(`${r.id} rep ${r.rep} ${r.evaluator}: model ${JSON.stringify(r.resolvedModel)} is not the calibrated ${JSON.stringify(want)}`);
+    if (cli[r.evaluator] && r.cliVersion !== cli[r.evaluator]) throw new Error(`${r.id} rep ${r.rep} ${r.evaluator}: cli ${r.cliVersion} is not the calibrated ${cli[r.evaluator]}`);
   }
   const unknownIds = Object.keys(Object.fromEntries(records.map((r) => [r.id, 1]))).filter((id) => !key.pairs[id]);
   if (unknownIds.length) throw new Error(`layer-2 records for unknown pairs: ${unknownIds.join(', ')}`);
@@ -210,11 +214,28 @@ export function ownerFrom(answers, key) {
   return Object.values(u.pairs).map((x) => ({case: x.case, rep: x.rep, chose: x.chose}));
 }
 
-// Layer 2 from the calibration (usable, resolved models) and the records of the B/K pairs (layer2-apply.json).
-export function layer2From(cal, apply, key) {
+// Layer 2 from the calibration (usable, resolved models, cli versions) and the records of the B/K pairs: apply is the
+// pair-judge JSONL lines of every evaluator (results/layer2-apply.jsonl, review r3 L-2: `cat` of the run outputs, no
+// transformation). pairs (results/layer3-commit.json): every record must name the committed pairs file and be swapped
+// exactly on even reps.
+export function layer2From(cal, apply, key, pairs = null) {
   if (!cal || !apply || !key) return null;
+  if (pairs) for (const r of apply) {
+    if (r.pairsSha256 !== pairs.pairsSha256) throw new Error(`${r.id} rep ${r.rep} ${r.evaluator}: pairs ${r.pairsSha256} is not the committed ${pairs.pairsSha256}`);
+    if (r.swapped !== (r.rep % 2 === 0)) throw new Error(`${r.id} rep ${r.rep} ${r.evaluator}: swapped ${r.swapped}`);
+  }
   const models = Object.fromEntries(Object.entries(cal.evaluators).map(([e, v]) => [e, v.resolvedModel]));
-  return {usable: cal.usable, ...alarmsOf(apply.records, cal.usable, key, {models})};
+  const cli = Object.fromEntries(Object.entries(cal.evaluators).filter(([, v]) => v.cliVersion).map(([e, v]) => [e, v.cliVersion]));
+  return {usable: cal.usable, ...alarmsOf(apply, cal.usable, key, {models, cli})};
+}
+
+// Review r3 M-2: the conclusion reported. branchAnswer: the owner's answer on rule 2's layer-2 branch
+// (results/owner-layer2-branch.json {useBranch: true|false}, valid only when committed before the key is opened and
+// decide.mjs is run; decision-criteria.md), or null. Without an answer the conclusion stands only when both agree.
+export function reported(without, withBranch, branchAnswer) {
+  if (branchAnswer === true || branchAnswer === false) return {...(branchAnswer ? withBranch : without), basis: branchAnswer ? 'owner: with the layer-2 branch' : 'owner: without the layer-2 branch'};
+  if (withBranch.available === false || (without.conclusion === withBranch.conclusion)) return {...without, basis: withBranch.available === false ? 'no layer 2' : 'both agree'};
+  return {...without, conclusion: '未判定', rule: 2, reasons: [`rule 2's layer-2 branch awaits the owner: ${without.conclusion} without it, ${withBranch.conclusion} with it`], basis: 'pending owner'};
 }
 
 function main() {
@@ -225,15 +246,23 @@ function main() {
   const j = (f, d) => (fs.existsSync(path.join(dir, f)) ? JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) : d);
   const key = j('owner-key.json', null);
   const owner = ownerFrom(j('owner-answers.json', null), key);
-  const layer2 = layer2From(j('layer2-calibration.json', null), j('layer2-apply.json', null), key);
+  const applyFile = path.join(dir, 'layer2-apply.jsonl');
+  const apply = fs.existsSync(applyFile) ? fs.readFileSync(applyFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : null;
+  // Review r3 M-1: a layer-2 failure is reported as the branch's failure; the conclusion without it is still given.
+  let layer2 = null, layer2Error = null;
+  try { layer2 = layer2From(j('layer2-calibration.json', null), apply, key, j('layer3-commit.json', null)); } catch (e) { layer2Error = e.message; }
   const cases = j('cases-in-scope.json', null)?.cases;
-  const base = {judge: j('judge.json'), runs: j('runs.json'), layer1: j('layer1.json'), confirm: j('layer1-confirm.json', {}), layer2, owner, ...(cases ? {cases} : {})};
-  const d = decide(base);
-  const alt = decide({...base, layer2Branch: true});
-  d.withLayer2Branch = {conclusion: alt.conclusion, rule: alt.rule, reasons: alt.reasons, ifAnswered: alt.ifAnswered, layer2Ends: alt.layer2Ends};
+  const base = {judge: j('judge.json'), runs: j('runs.json'), layer1: j('layer1.json'), confirm: j('layer1-confirm.json', {}), layer2: null, owner, ...(cases ? {cases} : {})};
+  const without = decide(base);
+  // Review r3 L-1: without layer 2 (no records, no key, or an error) the branch is not available.
+  const alt = layer2 ? decide({...base, layer2, layer2Branch: true}) : null;
+  const withBranch = alt ? {available: true, conclusion: alt.conclusion, rule: alt.rule, reasons: alt.reasons, ifAnswered: alt.ifAnswered, layer2Ends: alt.layer2Ends, layer2: alt.layer2}
+    : {available: false, ...(layer2Error ? {error: layer2Error} : {})};
+  const ans = j('owner-layer2-branch.json', null)?.useBranch ?? null;
+  const d = {...reported(without, withBranch, ans), withoutLayer2Branch: {conclusion: without.conclusion, rule: without.rule, reasons: without.reasons, ifAnswered: without.ifAnswered}, withLayer2Branch: withBranch};
   const text = JSON.stringify(d, null, 1) + '\n';
   if (opt('--out')) fs.writeFileSync(opt('--out'), text);
-  console.log(JSON.stringify({conclusion: d.conclusion, rule: d.rule, reasons: d.reasons, ifAnswered: d.ifAnswered, withLayer2Branch: d.withLayer2Branch, layer1: d.layer1 && {K: d.layer1.K, B: d.layer1.B}, reads: d.reads, cost: d.cost}, null, 1));
+  console.log(JSON.stringify({conclusion: d.conclusion, rule: d.rule, basis: d.basis, reasons: d.reasons, ifAnswered: d.ifAnswered, withoutLayer2Branch: d.withoutLayer2Branch, withLayer2Branch: {...withBranch, layer2: undefined}, layer1: d.layer1 && {K: d.layer1.K, B: d.layer1.B}, reads: d.reads, cost: d.cost}, null, 1));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main();

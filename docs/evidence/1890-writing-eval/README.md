@@ -17,7 +17,7 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 
 ## 状態
 
-計画の第1回・第2回の独立レビュー（[review/](review/)）の是正を済ませ、層2の校正をやり直した（下）。第3回の独立レビューと計画の固定の前。第2回の指摘N-H1により、規則2の層2の枝を仮置きで結論に使わない（`config/decision-criteria.md`の「計画から変えた点」。判断者はowner）。
+計画の独立レビュー3回（[review/](review/)、上限3回）の是正を済ませ、層2の校正をやり直した（下）。第2回の指摘N-H1により、規則2の層2の枝を仮置きで結論に使わない（`config/decision-criteria.md`の「計画から変えた点」。判断者はowner）。
 
 ## 層2の校正（2026-11-30、計画の固定の前）
 
@@ -42,3 +42,4 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 | 層2の校正・第2回（Claude 36回） | 1.2809 | 6.2049 |
 | 計画の独立レビュー・第2回（opus） | 2.2239 | 8.4288 |
 | 層2の校正・Codexのモデルの固定（Codex 36回） | 報告なし | 8.4288 |
+| 計画の独立レビュー・第3回（opus） | 1.4319 | 9.8607 |
