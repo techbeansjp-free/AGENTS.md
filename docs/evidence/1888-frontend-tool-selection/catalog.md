@@ -68,6 +68,7 @@ Issueに挙がった能力ごとに、17の技術のどれが当たるか、Reac
 
 **shadcn/ui**（`shadcn-ui/ui`、MIT、CLI `shadcn` 4.23.1）
 - 目的・能力：「部品のlibraryではない」。部品のsourceをCLIで利用先へ写す（既存、#1880）。HEADの`apps/v4/registry/bases.ts`は下の層として**Base UI・React Aria・Radix UIの3つ**を持つ（確認）。React Aria版でも、carouselはEmbla、chartはRecharts、通知はSonnerを使い、commandはRACで作る（`bases/aria/ui/*.tsx`のimport、確認）。
+- 代替：下の層（RAC・Radix・Base UI）を直接使い、見た目はprojectのstylingで作る（#1880の案B）。
 - 適用：既存のTailwindのprojectで部品を増やすとき。React Aria版は、RACを使いつつTailwindを使うprojectの候補（未検証。#1880の試作Cは`-b radix`だった）。
 - 不適用：SCSS Modulesのproject（Tailwindが前提）。Tokenを経ない値（#1880の試作Cで54件、すべて写した部品のsource）を許さない規約のprojectでは、写した後の直しが要る。
 - 制約：CLIの依存に`@modelcontextprotocol/server`（`shadcn mcp`）、`@dotenvx/dotenvx`、`undici`、`open`、`execa`がある（確認）。registryから外部のfileを取得して書き込む。第三者のregistryの項目は任意のfileを含み得る。供給網は[integration.md](integration.md)。

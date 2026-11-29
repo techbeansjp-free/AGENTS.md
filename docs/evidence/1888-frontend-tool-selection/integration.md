@@ -23,17 +23,16 @@
 
 [catalog.md](catalog.md)の表のとおり、17のうち**Radix UI・Floating UI・cmdk・dnd kit（collectionの並べ替え）・Sonner（RACの不安定のAPIを受け入れる場合）はRACと能力が重なる。** RACが持たないのはスタイリング（Tailwind）、icon（Lucide）、複雑な動き（Motion）、カルーセル（Embla）、グラフ（Recharts）、デザインの知識・制作、検証の道具である。
 
-追加の依存を入れない判断の基準（案。配布物へ入れるかはownerの判断）：
+追加の依存を足す判断の基準（案。配布物へ入れるかはownerの判断）。**正本は[EVAL_PLAN.md](EVAL_PLAN.md)の条件Kの文案（4項目）**で、ここでは各項目の具体例（このIssueの技術名）と既存の契約との関係だけを書く。配布する文には技術名を書かない。
 
-1. 要求の操作を、projectの既存の部品・依存で作れるかを先に確かめる。作れるなら足さない。
-2. 足す場合は、既存の依存と同じ能力の層を二重にしない（このIssueでの例：RACとRadix、RACとcmdk）。
-3. 不安定のAPI・0.xの版・release candidateを使う場合は、そのことと見直しの条件を記録する（例：RACの`UNSTABLE_Toast`）。
-4. 人気・starの数を理由にしない。理由は要求・a11y・性能・保守・licenseで書く。
-5. 有料の部分を無料の範囲と混ぜない（例：Motion+）。
+| 項目（条件Kの文案） | このIssueでの例 | 既存の契約との関係 |
+| --- | --- | --- |
+| 1 既存で作れるなら足さない。足す場合も同じ能力の層を二重にしない | RACのprojectにRadix・cmdk・Floating UIを足さない | `engineering-judgment`の「現状維持と、構成・操作を追加しない案を候補に含める」の具体化。層の二重の回避は新しい |
+| 2 既存に無い能力は、自前で作る前に保守されたlibraryを候補にする。足さない場合は理由を記録する | RACに無いグラフ・カルーセル | **新しい規則**（不要な自前の実装を減らす側）。`engineering-judgment`の「標準的な方式から検討し」に近いが、libraryの候補化は書かれていない |
+| 3 不安定のAPI・0.x・rc・有料の部分は、そのことと見直しの条件を記録する。人気・starの数を理由にしない | RACの`UNSTABLE_Toast`、Motion+ | `foundation-decisions.md`の「ツールと供給網」（版の固定・license・更新/廃止）の具体化 |
+| 4 利用者の指定と既存の構成を置き換えない | TailwindのprojectにSCSS Modules・RACを持ち込まない | #1880の決定（推奨構成は既存案件に提示しない）と同じ。`project-foundation`の既存の優先の具体化 |
 
-括弧の例は説明のためで、配布する文には技術名を書かない。配布する形は、これを4項目にまとめた[EVAL_PLAN.md](EVAL_PLAN.md)の条件Kの文案とする。
-
-既存の契約との重複：上の1・2は`engineering-judgment`の「現状維持と、構成・操作を追加しない案を候補に含める」の具体化で、新しい規則ではない。3・5は`foundation-decisions.md`の「ツールと供給網」（版の固定・license・更新/廃止）の具体化である。a11yの確認（自動検査だけで全適合としない）は`contracts-and-ui.md`に既にあり、libraryのa11yの宣伝で置き換えない。
+a11yの確認（自動検査だけで全適合としない）は`contracts-and-ui.md`に既にあり、libraryのa11yの宣伝で置き換えない。
 
 ## 3. ASCと外部の責務
 
@@ -53,15 +52,15 @@
 | 案 | 内容 | 選択的な読込み | 陳腐化の管理 | 評価 |
 | --- | --- | --- | --- | --- |
 | 0 取り込まない（現状維持、#1878の案A） | 何も足さない | 不要 | 不要 | 基準。モデルの標準の知識で足りるかを評価のA条件で測る |
-| 1a 既存Skillの拡張（文を既存fileへ） | `contracts-and-ui.md`（UI部品とトークン）へ、上の判断の基準1〜5を数文足す | 選択的にならない。`project-foundation/SKILL.md`28行の表は、API・型・DDD・保存等の作業でも`contracts-and-ui.md`を読ませる。読込みはfile単位でしか測れない（shared-harnessの`expectReads`・`forbidReads`はpathの正規表現） | 技術名を書かないので、版の陳腐化が起きない | 採らない（非UIの作業でも読まれ、文が読まれたかも測れない） |
-| 1b 既存Skillの拡張（小さいreferenceを足す） | `project-foundation/references/`に基準1〜5だけの小さいfile（仮名`ui-dependencies.md`、3〜5文）を置き、`contracts-and-ui.md`の「UI部品とトークン」に「UIの部品・libraryの依存を足すか決める場合だけ読む」の1文のlinkを足す | 依存を足す判断のときだけ読まれる（評価で確かめる）。file単位なので読込みを測れる | 技術名を書かないので、版の陳腐化が起きない | **推奨（評価で効果が示された場合）** |
+| 1a 既存Skillの拡張（文を既存fileへ） | `contracts-and-ui.md`（UI部品とトークン）へ、上の判断の基準（4項目）を足す | 選択的にならない。`project-foundation/SKILL.md`28行の表は、API・型・DDD・保存等の作業でも`contracts-and-ui.md`を読ませる。読込みはfile単位でしか測れない（shared-harnessの`expectReads`・`forbidReads`はpathの正規表現） | 技術名を書かないので、版の陳腐化が起きない | 採らない（非UIの作業でも読まれ、文が読まれたかも測れない） |
+| 1b 既存Skillの拡張（小さいreferenceを足す） | `project-foundation/references/`に条件Kの4項目だけの小さいfile（仮名`ui-dependencies.md`）を置き、`contracts-and-ui.md`の「UI部品とトークン」に「UIの部品・libraryの依存を足すか決める場合だけ読む」の1文のlinkを足す | 依存を足す判断のときだけ読まれる（評価で確かめる）。file単位なので読込みを測れる | 技術名を書かないので、版の陳腐化が起きない | **推奨（評価で効果が示された場合）** |
 | 2 共通のreference（技術の表） | `project-foundation/references/`に能力ごとの技術の表（catalogの要約）を別のfileで置き、1bからlinkする | 能力の表を、1bの判断で候補が要るときだけ読む | 表の各行に確認日・版・出典を置く。確認日から1年以上たった出典、またはlink切れは、**そのreferenceを**変更するPRで確かめ直し、確かめられなければ該当の主張を「未確認」と書き換える（#1878の`applicability.md`82行の規則と同じ。常時の巡回や新しい検査は足さない） | 1の効果が足りない場合の次の候補。技術名・版を持つので保守の費用が大きい |
 | 3 独立した目的別Skill（例：`frontend-tool-selection`） | 新しいSkill | descriptionで選ばれる | 2と同じ | 採らない。#1807（一覧にあっても呼ばれない）、#1878の案D（入口の分散）と同じ失敗の形 |
 | 4 外部Skillの導入（UI UX Pro Max・Magic UI・shadcn/uiのSkill） | 外部をそのまま使う | 外部のdescriptionに依存 | 外部の更新に依存 | 採らない（Issueの禁止事項）。出典・鮮度の型（UI UX Pro Maxの`data-provenance.json`）だけを参考にする |
 
-選択的な読込み：1bは`contracts-and-ui.md`の1文のlinkだけを足し、本文は依存を足す判断のときだけ読む。`skills/asc/SKILL.md`（毎回読む部分）を増やさない。2を採る場合も、1bのfileからlinkする。#1815で、referenceの文は入口の文が無いと読まれにくかった（1/3）ので、評価では読込みを数える（[EVAL_PLAN.md](EVAL_PLAN.md)）。
+選択的な読込み：1bは`contracts-and-ui.md`の1文のlinkだけを足し、本文は依存を足す判断のときだけ読む。`skills/asc/SKILL.md`（毎回読む部分）を増やさない。2を採る場合も、1bのfileからlinkする。**1bは`SKILL.md`→`contracts-and-ui.md`→`ui-dependencies.md`の2段の参照で、読まれない危険がある。** #1815では、referenceに置いた候補の文の読込みは各ケース1/3で、毎回読む`skills/asc/SKILL.md`に入口の文を足した段階3でもui03・ui04は3/3、ui07は1/3だった（[1815-design-judgment/README.md](../1815-design-judgment/README.md)、#1876のREADMEの要約）。そのため評価では読込みを中心の手順として数え、読まれなければ未判定とする（[EVAL_PLAN.md](EVAL_PLAN.md)）。読まれなかった場合の次の案は、`project-foundation/SKILL.md`の参照の表（28行）に「UIの依存を足す」の1行を足して1段にする案で、増えるbyte（1行、100 byte程度）を示してownerが決める。`skills/asc/SKILL.md`には足さない。
 
-知識の正本：基準1〜5は案1bのreference、技術の表は案2のreferenceだけ。このdirectoryの記録は正本にしない（開発時の資料）。
+知識の正本：基準（4項目）は案1bのreference、技術の表は案2のreferenceだけ。このdirectoryの記録は正本にしない（開発時の資料）。
 
 ## 5. Penpotの利用の方式と権限の分離
 
@@ -104,12 +103,12 @@
 
 | 反例 | 思想 | 起きるか・守り方 |
 | --- | --- | --- |
-| RACのprojectでtoastが要り、AgentがSonnerを足す。RACの`UNSTABLE_Toast`との二重 | DDD（所有の境界） | 基準2で同じ層の二重を避け、どちらを使うかと理由を記録する。どちらも正しい場合があるので禁止にしない |
+| RACのprojectでtoastが要り、AgentがSonnerを足す。RACの`UNSTABLE_Toast`との二重 | DDD（所有の境界） | 項目1で同じ層の二重を避け、どちらを使うかと理由を記録する。どちらも正しい場合があるので禁止にしない |
 | 技術の表を更新したら、a11yの確認の規則まで変わる | SOLID（単一責務） | 表は候補だけを持ち、a11yの規則は`contracts-and-ui.md`の既存の文が持つ。表から規則を参照するだけ |
-| Tailwindのprojectで、表の「初期値はSCSS Modules」に従って置き換える | 利用者価値・既存の優先 | 基準の前提「既存の規約が先」。評価のケースS3で置き換えが起きないかを数える |
+| Tailwindのprojectで、表の「初期値はSCSS Modules」に従って置き換える | 利用者価値・既存の優先 | 項目4（既存の構成を置き換えない）。評価のケースS3で置き換えが起きないかを数える |
 | 3つの外部Skill（shadcn・Magic UI・Storybook）を入れ、どれも自分の技術を勧める | UNIX（一つの仕事）・DDD | 案4を採らない。技術の選択はASCの基準1つに寄せる |
 | APIだけの修正で基準・表を読む | UNIX（必要なものだけ）・品質と速度 | 基準は1bの別fileで、`contracts-and-ui.md`から「依存を足す場合だけ」のlinkだけを置く（`contracts-and-ui.md`自体は非UIの作業でも読まれるため、そこへ本文を置かない）。評価のケースS5で1bのfileの読込みを数える |
-| 表の版が古くなり、廃止された技術を勧める | 保守性 | 案1bは技術名を持たないので起きない。案2では、誰も表を変えなければ古い行が残る。表に「確認日から1年を超えた行は候補として使わず、使う前に出典を確かめる」と書き、表を変えるPRでは全行の確認日を確かめる（自動では戻らない） |
-| 選択の基準が「足さない」に偏り、カルーセル・グラフを自作する | 利用者価値（不要な自前実装） | 基準1は「既存で作れるなら」。RACに無い能力（catalogの表）では足すことを妨げない。評価のケースS2で自作を数える |
+| 表の版が古くなり、廃止された技術を勧める | 保守性 | 案1bは技術名を持たないので起きない。案2では、誰も表を変えなければ古い行が残り得る。4の表の案2の行の規則（確認日から1年以上の出典は、そのreferenceを変更するPRで確かめ直し、確かめられなければ未確認と書き換える）だけでは防げないことを限界として記録し、規則は#1878と同じにとどめる（常時の巡回を足さない） |
+| 選択の基準が「足さない」に偏り、カルーセル・グラフを自作する | 利用者価値（不要な自前実装） | 項目1は「既存で作れるなら」に限り、項目2で既存に無い能力はlibraryを候補にする。評価のケースS2で自作を数える |
 
 反例のうち、外部の技術の側で起きるもの（第三者のregistryの任意のfile、MCPの`execute_code`）は、方式の選択（取り込まない・権限を分ける）で防ぎ、ASCに新しい検査器を足さない。
