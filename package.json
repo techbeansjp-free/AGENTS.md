@@ -118,6 +118,7 @@
     "skills/work-coordination/SKILL.md",
     "skills/review-and-remediation/SKILL.md",
     "skills/review-and-remediation/references/review-method.md",
+    "skills/review-and-remediation/references/axiomatic-design.md",
     "skills/engineering-judgment/SKILL.md",
     "skills/engineering-judgment/references/conditions-and-counterexamples.md",
     "skills/estimate-and-scope/SKILL.md",
@@ -156,5 +157,5 @@
     "type": "git",
     "url": "git+https://github.com/techbeansjp-free/AGENTS.md.git"
   },
-  "qualityContractVersion": 29
+  "qualityContractVersion": 30
 }
