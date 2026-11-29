@@ -1,6 +1,7 @@
 // 検査6（SCSS）：*.module.scssの値の直書きを拒否するStylelintのplugin。
 // 対象：色（#hex・色の関数・色の名前）、長さ・時間の単位付きの数、cubic-bezier()、z-indexの数、@mediaの幅。
-// 許す：var(--…)、token(…)、例外の一覧（src/frontend/design/tokens/exceptions.json）にある値。
+// 許す：var(--…)（fallbackは検査する）、token(…)、例外の一覧（src/frontend/design/tokens/exceptions.json）にある値。
+// 局所のCSS変数・Sass変数の宣言も検査する（Tokenを経ない値の置き場にしないため）。
 import fs from 'node:fs';
 import path from 'node:path';
 import stylelint from 'stylelint';
@@ -10,7 +11,8 @@ const messages = stylelint.utils.ruleMessages(ruleName, {raw: (prop, v) => `値�
 const UNIT = /(?<![\w-])-?\d*\.?\d+(px|rem|em|vh|vw|vmin|vmax|ch|ex|ms|s|pt|cm|mm|in|dvh|svh|lvh)\b/g;
 const COLOR = /#[0-9a-fA-F]{3,8}\b|\b(rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(/;
 const NAMED = /(?<![\w-])(black|white|red|green|blue|gray|grey|orange|yellow|purple|pink|silver|navy|teal)(?![\w-])/;
-const strip = (v) => v.replace(/var\([^()]*(\([^()]*\)[^()]*)*\)/g, ' ').replace(/token\([^()]*\)/g, ' ').replace(/calc\(/g, ' (');
+// var(--x)とtoken(…)だけを除く。var(--x, 13px)のfallbackは残して検査する。
+const strip = (v) => v.replace(/var\(\s*--[\w-]+\s*\)/g, ' ').replace(/var\(\s*--[\w-]+\s*,/g, ' (').replace(/token\(\s*["'][^"']*["']\s*\)/g, ' ').replace(/calc\(/g, ' (');
 
 function loadExceptions(root) {
   const f = path.join(root, 'src/frontend/design/tokens/exceptions.json');
@@ -23,7 +25,7 @@ const rule = (enabled, options = {}) => (root, result) => {
   const allowed = (prop, v) => exceptions.some((e) => e.value === v && (e.properties.includes('*') || e.properties.includes(prop)));
   const report = (node, prop, v) => stylelint.utils.report({ruleName, result, node, message: messages.raw(prop, v)});
   root.walkDecls((d) => {
-    if (d.prop.startsWith('--') || d.prop.startsWith('$')) return;
+    // 局所のCSS変数（--gap: 13px）・Sass変数（$gap: 13px）への直書きも数える。
     const v = strip(d.value);
     if (COLOR.test(v) || NAMED.test(v) || /cubic-bezier\(/.test(v)) { report(d, d.prop, d.value); return; }
     for (const m of v.matchAll(UNIT)) if (!allowed(d.prop, m[0])) { report(d, d.prop, m[0]); return; }

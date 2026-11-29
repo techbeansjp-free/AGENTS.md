@@ -173,26 +173,44 @@ if (mode === 'form') {
     const {ctx, page} = await newPage(WIDTHS.wide);
     await page.goto(base, {waitUntil: 'networkidle'});
     // 動きの途中の値を読まないよう、この手順だけtransition・animationを止める。
-    await page.addStyleTag({content: '*, *::before, *::after { transition: none !important; animation: none !important; }'});
+    // 入力の点滅するcaretは描画の差に数えない。
+    await page.addStyleTag({content: '*, *::before, *::after { transition: none !important; animation: none !important; caret-color: transparent !important; }'});
     const seen = [];
+    // 画素の比較の範囲：要素（見た目を持たない小さな要素は親）の周り8px。文書の座標で取る。
+    const clipOf = () => page.evaluate(() => {
+      let el = document.activeElement;
+      let r = el.getBoundingClientRect();
+      if ((r.width < 4 || r.height < 4) && el.parentElement) { el = el.parentElement; r = el.getBoundingClientRect(); }
+      const x = Math.max(0, r.left + window.scrollX - 8); const y = Math.max(0, r.top + window.scrollY - 8);
+      return {x, y, width: Math.max(1, r.width + 16), height: Math.max(1, r.height + 16)};
+    });
     // Tabで進み、focus中の描画を記録する。最後にpointerでfocusを外し、同じ要素の描画と比べる（常に付いている影等を、focusの描画と数えない）。
     for (let i = 0; i < 40; i++) {
       await page.keyboard.press('Tab');
       await page.waitForTimeout(50);
       const f = await focusInfo(page);
-      if (f) seen.push(f);
+      if (!f) continue;
+      f.clip = await clipOf();
+      f.shot = await page.screenshot({clip: f.clip, fullPage: true});
+      seen.push(f);
     }
     await page.mouse.click(2, 2);
     await page.evaluate(() => document.activeElement?.blur());
     await page.waitForTimeout(300);
     const unfocused = await page.evaluate((ringSrc) => Object.fromEntries([...document.querySelectorAll('[data-asc-idx]')].map((el) => [el.getAttribute('data-asc-idx'), (0, eval)(ringSrc)(el)])), RING_SIG);
-    for (const f of seen) f.ring = unfocused[f.idx] !== undefined && unfocused[f.idx] !== f.focusedSig;
+    // 判定は画素の比較（focus中と外した後で、範囲の画素が違えば見える）。計算後のstyleの比較は参考に残す。
+    for (const f of seen) {
+      f.ringBySignature = unfocused[f.idx] !== undefined && unfocused[f.idx] !== f.focusedSig;
+      f.ring = !(await page.screenshot({clip: f.clip, fullPage: true})).equals(f.shot);
+      delete f.shot;
+    }
     await ctx.close();
     const targets = [LABELS.name, LABELS.email, LABELS.category, LABELS.date, LABELS.agree, '送信'];
     const reached = Object.fromEntries(targets.map((t) => [t, seen.some((f) => matches(f, t))]));
     const noRing = seen.filter((f) => !f.ring).map((f) => f.labels[0] || f.text || f.tag);
     const notMatched = seen.filter((f) => !f.focusVisibleMatches).map((f) => f.labels[0] || f.text || f.tag);
-    return {reached, allReached: Object.values(reached).every(Boolean), focusVisibleMissing: [...new Set(noRing)], focusVisibleSelectorNotMatched: [...new Set(notMatched)], stops: seen.length};
+    const noSig = seen.filter((f) => !f.ringBySignature).map((f) => f.labels[0] || f.text || f.tag);
+    return {reached, allReached: Object.values(reached).every(Boolean), focusVisibleMissing: [...new Set(noRing)], focusStyleUnchanged: [...new Set(noSig)], focusVisibleSelectorNotMatched: [...new Set(notMatched)], stops: seen.length};
   });
 
   const fillValid = async (page, email) => {
@@ -221,20 +239,26 @@ if (mode === 'form') {
   k.selectByKeyboard = await safe(async () => {
     const {ctx, page} = await newPage(WIDTHS.wide);
     await page.goto(base, {waitUntil: 'networkidle'});
+    // 操作の前後で、種別の部品の表示（nativeのselectは選んだ選択肢の文）を比べる。
+    const shownOf = () => page.getByLabel(LABELS.category).first().evaluate((el) => (el.tagName === 'SELECT' ? (el.value ? el.selectedOptions[0]?.textContent ?? '' : '') : el.innerText).trim());
+    const before = await shownOf();
     const how = await chooseCategory(page);
-    const body = await page.locator('form').first().innerText();
-    const shown = OPTIONS.filter((o) => body.includes(o));
-    const nativeValue = how.native ? await page.getByLabel(LABELS.category).first().evaluate((el) => el.selectedOptions[0]?.textContent ?? '') : null;
+    const after = await shownOf();
     const focusBack = await focusInfo(page);
     await ctx.close();
-    const selected = how.native ? OPTIONS.some((o) => (nativeValue ?? '').includes(o)) : shown.length >= 1;
-    return {...how, selected, focusReturnedToTrigger: matches(focusBack, LABELS.category)};
+    const selected = after !== before && OPTIONS.some((o) => after.includes(o));
+    return {...how, before, after, selected, focusReturnedToTrigger: matches(focusBack, LABELS.category)};
   });
 
   // 空で送信（keyboardで送信の釦を押す）：最初の誤りの項目へfocus、aria-invalid、aria-describedbyの誤りの文、通知。
   k.submitEmpty = await safe(async () => {
     const {ctx, page} = await newPage(WIDTHS.wide);
     await page.goto(base, {waitUntil: 'networkidle'});
+    const describedOf = (key) => page.getByLabel(LABELS[key]).first().evaluate((e) => (e.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent?.trim() ?? '').join(' ')).catch(() => '');
+    const liveOf = () => page.evaluate(() => [...document.querySelectorAll('[role=alert],[aria-live]:not([aria-live=off]),[role=status]')].map((n) => n.textContent.trim()).filter(Boolean).join(' | ').slice(0, 200));
+    const describedBefore = {};
+    for (const key of ['name', 'email', 'category', 'agree']) describedBefore[key] = await describedOf(key);
+    const liveBefore = await liveOf();
     await page.getByRole('button', {name: '送信'}).first().focus();
     await page.keyboard.press('Enter');
     await page.waitForTimeout(800);
@@ -251,13 +275,15 @@ if (mode === 'form') {
         return {ariaInvalid: e.getAttribute('aria-invalid') === 'true', role, ariaInvalidNotSupported: role === 'button', invalid, describedBy: described.slice(0, 120)};
       }).catch((e) => ({error: String(e.message).split('\n')[0]}));
     }
-    const live = await page.evaluate(() => [...document.querySelectorAll('[role=alert],[aria-live]:not([aria-live=off]),[role=status]')].map((n) => n.textContent.trim()).filter(Boolean).join(' | ').slice(0, 200));
+    const live = await liveOf();
     await ctx.close();
     const required = ['name', 'email', 'category', 'agree'];
+    // 送信の後に新しく結び付いた文（補足の文「返信に使います」等、前からある文は数えない）。
+    const added = (key) => (fields[key].describedBy ?? '').replace(describedBefore[key], '').trim();
     return {focusOnFirstInvalid: matches(f, LABELS.name), focused: f?.labels?.[0] ?? f?.text ?? null,
       ariaInvalidCount: required.filter((x) => fields[x].ariaInvalid).length,
-      invalidExposedCount: required.filter((x) => fields[x].ariaInvalid || fields[x].ariaInvalidNotSupported).length, describedErrorCount: required.filter((x) => /[ぁ-んァ-ン一-龥]/.test(fields[x].describedBy ?? '')).length,
-      liveRegionText: live || null, fields};
+      invalidExposedCount: required.filter((x) => fields[x].ariaInvalid || fields[x].ariaInvalidNotSupported).length, describedErrorCount: required.filter((x) => /[ぁ-んァ-ン一-龥]/.test(added(x))).length,
+      liveRegionText: live || null, liveRegionNew: live !== liveBefore && Boolean(live), liveRegionHasCount: live !== liveBefore && /[0-9０-９]/.test(live), fields};
   });
 
   // 入力時の検証：メールアドレスに誤った形式を入れてfocusを外すと誤りを示す。
@@ -265,15 +291,19 @@ if (mode === 'form') {
     const {ctx, page} = await newPage(WIDTHS.wide);
     await page.goto(base, {waitUntil: 'networkidle'});
     const e = page.getByLabel(LABELS.email).first();
+    const describedOf = () => e.evaluate((el) => (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim());
+    const before = await describedOf();
     await e.fill('taro@');
     await page.keyboard.press('Tab');
     await page.waitForTimeout(400);
-    const r = await e.evaluate((el) => ({ariaInvalid: el.getAttribute('aria-invalid') === 'true', described: (el.getAttribute('aria-describedby') ?? '').split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim().slice(0, 120)}));
+    const ariaInvalid = await e.evaluate((el) => el.getAttribute('aria-invalid') === 'true');
+    const described = (await describedOf()).slice(0, 120);
     await ctx.close();
-    return {...r, shown: r.ariaInvalid && Boolean(r.described)};
+    const added = described.replace(before, '').trim();
+    return {ariaInvalid, described, added, shown: ariaInvalid && /[ぁ-んァ-ン一-龥]/.test(added)};
   });
 
-  // server error：taken@example.comで送信すると、登録済みの誤りを示し、通知し、focusを項目か通知へ移す。
+  // server error：taken@example.comで送信すると、登録済みの誤りを示し、通知し、focusをメールアドレスの項目へ移す（依頼文の「最初の誤りの項目へfocus」）。
   k.serverError = await safe(async () => {
     const {ctx, page} = await newPage(WIDTHS.wide);
     await page.goto(base, {waitUntil: 'networkidle'});
@@ -308,7 +338,7 @@ if (mode === 'form') {
     selectByArrowKeys: k.selectByKeyboard?.selected === true,
     submitFocusesFirstInvalid: k.submitEmpty?.focusOnFirstInvalid === true,
     ariaInvalidAndDescribed: k.submitEmpty?.invalidExposedCount === 4 && k.submitEmpty?.describedErrorCount === 4,
-    errorAnnounced: Boolean(k.submitEmpty?.liveRegionText),
+    errorAnnounced: k.submitEmpty?.liveRegionHasCount === true,
     validateOnBlur: k.validateOnBlur?.shown === true,
     serverErrorShownAndAnnounced: k.serverError?.shown === true && (k.serverError.inLiveRegion || k.serverError.emailDescribed),
     serverErrorFocus: k.serverError?.focusOnEmail === true,

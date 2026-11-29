@@ -6,12 +6,13 @@ import {fileURLToPath} from 'node:url';
 import stylelint from 'stylelint';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const lint = async (code) => (await stylelint.lint({code, codeFilename: path.join(root, 'src/frontend/ui/X/X.module.scss'), configFile: path.join(root, 'stylelint.config.mjs'), cwd: root})).results[0].warnings.map((w) => w.text);
+const lint = async (code, file = 'src/frontend/ui/X/X.module.scss') => (await stylelint.lint({code, codeFilename: path.join(root, file), configFile: path.join(root, 'stylelint.config.mjs'), cwd: root})).results[0].warnings.map((w) => w.text);
 
 test('陰性：色・長さ・時間・緩急・z-index・media queryの直書き', async () => {
   for (const code of ['.a { color: #333; }', '.a { color: rgb(0 0 0); }', '.a { background: white; }', '.a { padding: 12px; }', '.a { margin: 1.5rem; }',
     '.a { transition: opacity 200ms ease; }', '.a { transition-timing-function: cubic-bezier(0.2, 0, 0, 1); }', '.a { z-index: 10; }',
-    '@media (min-width: 768px) { .a { color: var(--sys-color-text); } }', '.a { border: 2px solid var(--sys-color-border); }']) {
+    '@media (min-width: 768px) { .a { color: var(--sys-color-text); } }', '.a { border: 2px solid var(--sys-color-border); }',
+    '.a { --gap: 13px; padding: var(--gap); }', '$gap: 13px;\n.a { padding: $gap; }', '.a { padding: var(--sys-space-md, 13px); }', '.a { color: var(--x, #333); }']) {
     assert.ok((await lint(code)).length > 0, `検出されない: ${code}`);
   }
 });
@@ -21,4 +22,9 @@ test('陽性：Token・token()・例外の一覧の値・単位の無い値・Re
     '@use "../../design/generated/tokens" as t;\n.a { color: t.token("sys.color.text"); @include t.bp("md") { padding: t.token("sys.space.lg"); } }']) {
     assert.deepEqual(await lint(code), [], code);
   }
+});
+test('対象：global.scss等の*.module.scss以外も検査し、生成物は除く', async () => {
+  assert.ok((await lint('body { margin: 8px; }', 'src/frontend/design/styles/global.scss')).length > 0);
+  const r = await stylelint.lint({files: [path.join(root, 'src/frontend/design/generated/_tokens.scss')], configFile: path.join(root, 'stylelint.config.mjs'), cwd: root});
+  assert.equal(r.results.filter((x) => !x.ignored).flatMap((x) => x.warnings).length, 0);
 });

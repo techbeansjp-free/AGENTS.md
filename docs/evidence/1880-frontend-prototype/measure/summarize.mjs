@@ -15,7 +15,7 @@ const rows = files.map((f) => {
     label: r.label, error: r.error ?? null, networkOffDuringBuildAndMeasure: r.networkOff ?? null, lockHosts: r.lockHostsAfter ?? r.lockHosts,
     directDependencies: r.directDependencies, lockPackages: r.lockPackages, nodeModulesMB: r.nodeModulesKB ? Number((r.nodeModulesKB / 1024).toFixed(1)) : null,
     installMs: s.install?.ms ?? null, buildMs: s.build?.ms ?? null, buildOk: s.build ? s.build.code === 0 : null,
-    typecheckOk: s.typecheck ? s.typecheck.code === 0 : null, checkOk: s.check ? s.check.code === 0 : null, checkViolations: s.check ? violations(s.check.tail) : null,
+    typecheckOk: s.typecheck ? s.typecheck.code === 0 : null, checkOk: s.check ? s.check.code === 0 : null, checkViolations: r.counts ? ['tokens', 'boundaries', 'stylelint', 'rawValues'].reduce((a, k) => a + (typeof r.counts[k] === 'number' ? r.counts[k] : 0), 0) : (s.check ? violations(s.check.tail) : null), counts: r.counts ?? null, imageId: r.imageId ?? null,
     testOk: s.test ? s.test.code === 0 : null,
     jsGzipKB: m.bundle?.jsGzip ? Number((m.bundle.jsGzip / 1024).toFixed(1)) : null, cssGzipKB: m.bundle?.cssGzip ? Number((m.bundle.cssGzip / 1024).toFixed(1)) : null,
     lcpMs: m.performance?.lcpMs ?? null, cls: m.performance?.cls ?? null,
@@ -25,6 +25,7 @@ const rows = files.map((f) => {
     overflowPx: m.japanese ? Math.max(...Object.values(m.japanese).map((j) => Math.max(j.horizontalOverflowPx ?? 0, j.horizontalOverflowAfterLongInputPx ?? 0))) : null,
     keyboard: kp ? `${kp.passed}/${kp.total}` : null, keyboardFailed: kp ? Object.entries(kp).filter(([k, v]) => v === false).map(([k]) => k) : null,
     axeSeriousCritical: m.axeSeriousCritical ?? null, axeViolationNodes: axeAll,
+    ariaInvalidCount: m.keyboard?.submitEmpty?.ariaInvalidCount ?? null, focusVisibleMissing: m.keyboard?.tabOrder?.focusVisibleMissing ?? null, focusStyleUnchanged: m.keyboard?.tabOrder?.focusStyleUnchanged ?? null,
   };
 });
 fs.writeFileSync(out, JSON.stringify({schema: 'asc-1880-measure-summary/v1', sources: files.map((f) => path.basename(f)), rows}, null, 1) + '\n');

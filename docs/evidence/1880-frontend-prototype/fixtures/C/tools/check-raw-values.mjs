@@ -1,12 +1,29 @@
 // 条件Cの値の直書きの検査（条件Bの検査6と同じ定義：色・長さ・時間・緩急・z-indexの直の値で、Tokenを経ないもの）。依存なし。
 // 対象：classの任意値（p-[13px]・bg-[#333]・z-[5]・duration-[200ms]・ease-[cubic-bezier(…)]等。[var(--…)]は許す）、
-// CSSの@theme・:rootの外の直の値（生成物 src/styles/generated/ は除く）、TSXのstyle属性の直の値。
+// Tokenに結び付けていないTailwindの既定のthemeの値（色の既定のpalette、影、ring・outline・borderの太さ、text-xs・2xl以上、
+// font-normal・bold以外の太さ、duration-N・delay-N・ease-in等、z-N、余白・寸法の尺度のうちTokenの段（0・1・2・4・6・8・12）以外。
+// --spacingはsys.space.xs、text-sm〜xl・font-normal・bold・既定のtransitionは生成物のthemeでTokenへ結び付けてある）、
+// CSSの@theme・:rootの外の直の値（生成物 src/styles/generated/ は除く）、CSS変数--sys-・--ref-・--comp-の手書きの定義（:rootの中も）、
+// TSXのstyle属性の直の値。
 // Usage: node tools/check-raw-values.mjs [project-root] [--json]
 import fs from 'node:fs';
 import path from 'node:path';
 
 const RAW = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\(|cubic-bezier\(|(?<![\w-])-?\d*\.?\d+(?:px|rem|em|vh|vw|ch|ms|s|dvh|svh)\b/;
 const ALLOWED_CSS = new Set(['0', '1px', '100%']);
+const PALETTE = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';
+const SPACE_UTIL = 'p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y|inset|inset-x|inset-y|top|right|bottom|left|start|end|w|h|size|min-w|min-h|max-w|max-h|translate-x|translate-y|scroll-m|scroll-p|indent|basis';
+const TOKEN_STEPS = new Set(['0', '1', '2', '4', '6', '8', '12']);
+const THEME_DEFAULTS = [
+  new RegExp(`(?<![\\w\\[-])(?:bg|text|border|ring|outline|fill|stroke|from|to|via|divide|placeholder|accent|caret|decoration|shadow)-(?:(?:${PALETTE})-\\d+|black|white)(?![\\w-])`, 'g'),
+  /(?<![\w[-])shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl))?(?![\w-])/g,
+  /(?<![\w[-])(?:ring|outline|border(?:-[xytrblse])?)-(?:[2-9]|\d{2,})(?![\w.-])/g,
+  /(?<![\w[-])text-(?:xs|[2-9]xl)(?![\w-])/g,
+  /(?<![\w[-])font-(?:thin|extralight|light|medium|semibold|extrabold|black)(?![\w-])/g,
+  /(?<![\w[-])(?:duration|delay)-\d+(?![\w-])/g,
+  /(?<![\w[-])ease-(?:linear|in|out|in-out)(?![\w-])/g,
+  /(?<![\w[-])-?z-(?:[1-9]\d*)(?![\w-])/g,
+];
 
 function files(root, exts) {
   const out = [];
@@ -42,6 +59,8 @@ export function checkRawValues(root) {
       if (m[1].endsWith('z') && /^-?\d+$/.test(v)) { found.push({rel, kind: 'class', value: m[0]}); continue; }
       if (RAW.test(v)) found.push({rel, kind: 'class', value: m[0]});
     }
+    for (const re of THEME_DEFAULTS) for (const m of text.matchAll(re)) found.push({rel, kind: 'theme-default', value: m[0]});
+    for (const m of text.matchAll(new RegExp(`(?<![\\w[-])-?(?:${SPACE_UTIL})-(\\d+(?:\\.\\d+)?)(?![\\w.-])`, 'g'))) if (!TOKEN_STEPS.has(m[1])) found.push({rel, kind: 'theme-default', value: m[0]});
     for (const s of text.matchAll(/style=\{\{([\s\S]*?)\}\}/g)) {
       for (const v of s[1].matchAll(/([A-Za-z-]+|'[^']+'|"[^"]+")\s*:\s*('[^']*'|"[^"]*"|`[^`]*`|-?\d+(?:\.\d+)?)/g)) {
         const val = v[2].replace(/^['"`]|['"`]$/g, '');
@@ -59,7 +78,7 @@ export function checkRawValues(root) {
       const raws = (v.match(new RegExp(RAW.source, 'g')) ?? []).filter((x) => !ALLOWED_CSS.has(x));
       if (raws.length || (d[1] === 'z-index' && /^\s*-?\d+\s*$/.test(v))) found.push({rel, kind: 'css', value: `${d[1]}: ${d[2].trim()}`});
     }
-    for (const m of body.matchAll(/(--(?:sys|ref|comp)-[\w-]+)\s*:/g)) found.push({rel, kind: 'double-source', value: m[1]});
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(/(--(?:sys|ref|comp)-[\w-]+)\s*:/g)) found.push({rel, kind: 'double-source', value: m[1]});
   }
   return found;
 }
@@ -69,6 +88,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const found = checkRawValues(path.resolve(args.find((a) => !a.startsWith('--')) ?? '.'));
   if (args.includes('--json')) console.log(JSON.stringify(found, null, 1));
   else for (const f of found) console.error(`NG 値の直書き（${f.kind}）: ${f.value}（${f.rel}）`);
-  console.log(found.length ? `raw value check: ${found.length}件の違反` : 'raw value check: ok');
+  if (!args.includes('--json')) console.log(found.length ? `raw value check: ${found.length}件の違反` : 'raw value check: ok');
   process.exit(found.length ? 1 : 0);
 }

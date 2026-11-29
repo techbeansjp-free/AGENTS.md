@@ -244,7 +244,7 @@ ${bps.map((p) => `  "${p.split('.').pop()}": ${literalValue(p, base)},`).join('\
 }
 
 // 条件C（Tailwind CSS v4＋shadcn/ui）向け：同じ値から、shadcn/uiの変数（shadcn initが:root・.darkに書く名前）と、
-// Tailwindの@theme inlineの追加分（文字・緩急・breakpoint・成功の色）を作る。shadcn initの@theme inlineはそのまま使う。
+// Tailwindの@theme inlineの追加分（余白の単位・文字の大きさと太さ・既定のtransition・緩急・breakpoint・成功の色）を作る。shadcn initの@theme inlineはそのまま使う。
 export const SHADCN_MAP = {
   background: 'sys.color.bg', foreground: 'sys.color.text', card: 'sys.color.surface', 'card-foreground': 'sys.color.text',
   popover: 'sys.color.bg', 'popover-foreground': 'sys.color.text', primary: 'sys.color.primary', 'primary-foreground': 'sys.color.on-primary',
@@ -259,11 +259,21 @@ export function generateShadcn(model) {
   const base = merged(model);
   for (const p of Object.values(SHADCN_MAP)) if (!base.has(p)) throw new Error(`SHADCN_MAPの参照先が無い: ${p}`);
   const bps = [...base.keys()].filter((p) => p.startsWith('sys.breakpoint.'));
-  return `${HEADER}:root {
+  const header = '/* 生成物。手で編集しない。条件Bの正本（fixtures/B/src/frontend/design/tokens/）から node fixtures/B/tools/gen-tokens.mjs --shadcn で作る */\n';
+  return `${header}:root {
 ${Object.entries(SHADCN_MAP).map(([k, p]) => `  --${k}: var(${cssVar(p)});`).join('\n')}
 }
 
 @theme inline {
+  --spacing: var(--sys-space-xs);
+  --text-sm: var(--sys-font-size-sm);
+  --text-base: var(--sys-font-size-md);
+  --text-lg: var(--sys-font-size-lg);
+  --text-xl: var(--sys-font-size-xl);
+  --font-weight-normal: var(--sys-font-weight-regular);
+  --font-weight-bold: var(--sys-font-weight-bold);
+  --default-transition-duration: var(--sys-motion-duration-short);
+  --default-transition-timing-function: var(--sys-motion-easing-standard);
   --color-success: var(--sys-color-success);
   --font-sans: var(--sys-font-family-body);
   --font-heading: var(--sys-font-family-body);

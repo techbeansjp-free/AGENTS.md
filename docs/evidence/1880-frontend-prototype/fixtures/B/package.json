@@ -10,7 +10,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "gen:tokens": "node tools/gen-tokens.mjs",
-    "check": "node tools/check-tokens.mjs && node tools/check-boundaries.mjs && stylelint \"src/**/*.module.scss\" --allow-empty-input",
+    "check": "node tools/check-tokens.mjs && node tools/check-boundaries.mjs && stylelint \"src/**/*.scss\" --allow-empty-input",
     "test": "node --test tools/test/*.test.mjs"
   },
   "dependencies": {

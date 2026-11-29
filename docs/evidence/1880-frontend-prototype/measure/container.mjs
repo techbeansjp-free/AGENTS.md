@@ -65,6 +65,27 @@ export function lock(projectDir, add = []) {
   } finally { docker('rm', '-f', name); }
 }
 
+// 検査ごとの違反の件数（無い検査はnull）。
+function countViolations(name) {
+  const has = (f) => exec(name, `test -e ${f}`).code === 0;
+  const json = (out) => { const i = out.search(/[[{]/); try { return JSON.parse(out.slice(i)); } catch { return null; } };
+  const c = {};
+  if (has('tools/check-tokens.mjs')) { const j = json(exec(name, 'node tools/check-tokens.mjs --json').out); c.tokens = j ? j.errors.length : 'unreadable'; c.tokensUnused = j ? j.unused.length : null; }
+  if (has('tools/check-boundaries.mjs')) c.boundaries = (exec(name, 'node tools/check-boundaries.mjs').out.match(/^NG /gm) ?? []).length;
+  if (has('stylelint.config.mjs')) {
+    exec(name, 'npx stylelint "src/**/*.scss" --allow-empty-input -f json -o /tmp/stylelint.json; true');
+    const j = json(exec(name, 'cat /tmp/stylelint.json').out);
+    c.stylelint = j ? j.reduce((a, r) => a + r.warnings.length, 0) : 'unreadable';
+  }
+  if (has('tools/check-raw-values.mjs')) {
+    const j = json(exec(name, 'node tools/check-raw-values.mjs --json').out);
+    c.rawValues = j ? j.length : 'unreadable';
+    if (j) c.rawValuesByKind = j.reduce((a, f) => ({...a, [f.kind]: (a[f.kind] ?? 0) + 1}), {});
+    if (j) c.rawValuesInComponentsUi = j.filter((f) => f.rel.startsWith('src/components/ui/')).length;
+  }
+  return c;
+}
+
 export const SHADCN = 'shadcn@4.22.2';
 export function shadcnAdd(projectDir, overlayDir, components) {
   const name = startContainer();
@@ -91,7 +112,7 @@ export function shadcnAdd(projectDir, overlayDir, components) {
 export function run(projectDir, outJson, {overlays = [], label = path.basename(projectDir), runs = 5, skipChecks = false, mode = 'form', npmInstall = false} = {}) {
   const name = startContainer();
   const cleanup = [];
-  const res = {schema: 'asc-1880-measure/v1', label, image: IMAGE, startedAt: new Date().toISOString(), steps: {}};
+  const res = {schema: 'asc-1880-measure/v1', label, image: IMAGE, imageId: docker('image', 'inspect', IMAGE, '--format', '{{.Id}}').out.trim(), startedAt: new Date().toISOString(), steps: {}};
   const step = (k, r) => { res.steps[k] = {code: r.code, ms: r.ms, tail: tail(r.out, k === 'build' ? 40 : 15)}; return r; };
   try {
     const src = stage([projectDir, ...overlays]);
@@ -119,6 +140,8 @@ export function run(projectDir, outJson, {overlays = [], label = path.basename(p
     res.nodeModulesKB = Number(nm.out.trim());
     const scripts = pkg.scripts ?? {};
     if (!skipChecks) for (const s of ['typecheck', 'check', 'test']) if (scripts[s]) step(s, exec(name, `npm run -s ${s}`));
+    // 違反の件数は検査ごとに別に実行し、出力の全体から数える（checkの&&で途中の検査が止まっても数え落とさない）。
+    if (!skipChecks) res.counts = countViolations(name);
     step('build', exec(name, 'npx next build'));
     if (res.steps.build.code !== 0) throw new Error('build failed');
     if (!skipChecks && scripts.typecheck) step('typecheckAfterBuild', exec(name, 'npm run -s typecheck'));

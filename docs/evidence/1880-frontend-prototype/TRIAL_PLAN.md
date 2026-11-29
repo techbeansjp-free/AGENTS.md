@@ -19,16 +19,16 @@
 | 出発点 | `fixtures/A`・`B`・`C`（版はexactで固定、lockfileあり）と、同じcommitの`skills/`を`.claude/skills/`へ写したもの。同じTokenの値（AとBはDTCGのJSON、Cは同じ値から生成したCSS変数とtheme） |
 | 回数と順 | 各条件1回、計3回。順はC→A→B（固定） |
 | Host・model | Claude Code 2.1.323の`claude -p`、`--model sonnet`（#1804・#1846と同じalias。解決したmodelはinitの記録を残す） |
-| tool | Read・Write・Edit・Glob・Grep・Skill。Bash・Web・MCPなし（`gen/trial.json`）。commandを実行できないので、buildと検査は生成の後にモデルなしで行う |
-| 隔離 | 作業directoryはrepositoryとHOMEの外（scratch）で、祖先に`CLAUDE.md`・`AGENTS.md`・`.claude`・`.git`が無いこと（`run-gen.mjs`が確かめて拒否する）。`--setting-sources project`、通常のhook無効、`--strict-mcp-config`、session非保存。認証はHostの既存の認証で、token fileは使わない |
-| 上限 | 1回`--max-budget-usd 3`。起動の前に台帳の合計（Hostの計算値`total_cost_usd`）＋3が10 USDを超えるなら拒否する。合計の最悪値は9 USD |
+| tool | Read・Write・Edit・Glob・Grep・Skill。Bash・Web・MCPなし（`gen/trial.json`）。commandを実行できないので、buildと検査は生成の後にモデルなしで行う。Cはshadcn/uiのCLIを使えず部品を手で書く（試作Cは`shadcn add`を使った）。費用・turnの比較の限界として扱う |
+| 隔離 | `--restricted`（file toolを作業directoryに閉じ、user・project・localの設定fileを読まない。[host-session](../../../skills/asc/references/host-session.md)の実測と同じflag）。作業directoryはrepositoryとHOMEの外（scratch）で、祖先に`CLAUDE.md`・`CLAUDE.local.md`・`AGENTS.md`・`.claude`・`.git`が無いこと（`run-gen.mjs`が確かめて拒否する）。通常のhook無効、`--strict-mcp-config`、session非保存。環境変数は許可の一覧（HOME・PATH・`CLAUDE_CONFIG_DIR`等）だけを渡す。認証はHostの既存の認証で、token fileは使わない。最初の試行（C）のinitの記録で、ASCのSkillが一覧にあること・MCPとpluginが無いことを確かめ、無ければ残りを止める。全試行のRead・Glob・Grepの対象が作業directoryの中だけであることを、記録から確かめる |
+| 上限 | 1回`--max-budget-usd 3`。これが呼出しの途中で止める強制の上限かは確かめていないため、起動の前に台帳の合計（Hostの計算値`total_cost_usd`）＋4.5（3の1.5倍）が10 USDを超えるなら拒否する。1回でも3を超えたか、Hostの費用が記録に無ければ、以後を拒否する。台帳は`results/ledger.jsonl`の1つだけで、条件と回（各条件の1回目だけ）を`gen/trial.json`で縛り、同じ条件・回の再実行と並行の実行（lock file）を拒否する |
 | 有料の実行の鍵 | `ASC1880_ALLOW_PAID=1`が無ければ起動しない |
 
 ## 生成の後の測定（モデルなし）
 
-`measure/container.mjs run <work> <out> [--npm-install]`で、prototypeと同じ手順を当てる。生成物が`package.json`の依存を変えていれば`npm install --ignore-scripts`（lockfileを更新し、取得先のhostを記録）、変えていなければ`npm ci --ignore-scripts`。その後に網を外し、`typecheck`・`check`・`test`（あるもの）、`next build`、`next start`、`measure/measure.mjs`（form）を行う。
+まず`gen/prepare-measure.mjs <work> <条件> <out>`で作業directoryを写し、検査の道具と設定（`tools/`・`stylelint.config.mjs`・`exceptions.json`・`package.json`の`scripts`）を出発点のものへ戻す（生成物がそれらを変えていたら記録する）。依存の指定がすべてexactのsemverでなければ導入しない（未測定と書く）。次に`measure/container.mjs run <out> <結果> [--npm-install]`で、試作と同じ手順を当てる。生成物が依存を変えていれば`npm install --ignore-scripts`（lockfileを更新し、取得先のhostを記録）、変えていなければ`npm ci --ignore-scripts`。その後に網を外し、`typecheck`・`check`・`test`（あるもの）、`next build`、`next start`、`measure/measure.mjs`（form）を行う。
 
-記録する値：費用（USD、Hostの計算値）、入出力token、wall時間、turn数、tool呼出しの数、変更したfile、buildの成否、keyboard・focusの10手順の合否、axe-core（WCAG 2.2 A・AA）の重大度別の件数、first load JS・CSS（gzip）、値の直書き・Tokenの違反の件数（BとCの`check`の出力）。
+記録する値：費用（USD、Hostの計算値）、入出力token、wall時間、turn数、tool呼出しの数、変更したfile、buildの成否、keyboard・focusの10手順の合否、axe-core（WCAG 2.2 A・AA）の重大度別の件数、first load JS・CSS（gzip）、値の直書き・Tokenの違反の件数（検査ごとに別に実行して数える。BとCで同じ定義：Tokenを経ない色・長さ・時間・緩急・z-index。Cの定義はTokenに結び付けていないTailwindの既定のthemeの値を含む。`fixtures/C/tools/check-raw-values.mjs`の注記）。
 
 ## 止める条件
 

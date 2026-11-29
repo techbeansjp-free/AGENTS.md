@@ -14,7 +14,7 @@ const files = generate(model);
 const out = shadcnOut ? path.resolve(shadcnOut) : path.join(root, 'src/frontend/design/generated');
 fs.mkdirSync(out, {recursive: true});
 if (shadcnOut) {
-  fs.writeFileSync(path.join(out, 'tokens.css'), files['tokens.css']);
+  fs.writeFileSync(path.join(out, 'tokens.css'), files['tokens.css'].replace('（正本：src/frontend/design/tokens/）', '（正本：条件Bのfixtures/B/src/frontend/design/tokens/、--shadcnで作る）'));
   fs.writeFileSync(path.join(out, 'theme.css'), generateShadcn(model));
 } else for (const [n, t] of Object.entries(files)) fs.writeFileSync(path.join(out, n), t);
 console.log(`generated: ${path.relative(process.cwd(), out) || '.'}`);

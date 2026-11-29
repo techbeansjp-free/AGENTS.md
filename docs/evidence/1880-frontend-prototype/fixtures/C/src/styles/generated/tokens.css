@@ -1,4 +1,4 @@
-/* 生成物。手で編集しない。node tools/gen-tokens.mjs で作る（正本：src/frontend/design/tokens/） */
+/* 生成物。手で編集しない。node tools/gen-tokens.mjs で作る（正本：条件Bのfixtures/B/src/frontend/design/tokens/、--shadcnで作る） */
 :root {
   --ref-color-white: #ffffff;
   --ref-color-gray-50: #f9fafb;
