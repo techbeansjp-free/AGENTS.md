@@ -1,0 +1,320 @@
+{
+ "conditions": {
+  "K": {
+   "condition": "K",
+   "runs": 21,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 21,
+   "entryHop": 0,
+   "reach": 21,
+   "bodyRead": 21,
+   "referenceRead": 21,
+   "applied": 21,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "writeOk": {
+    "n": 21,
+    "ok": 21
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "W1": "AAA",
+    "W2": "AAA",
+    "W3": "AAA",
+    "W4": "AAA",
+    "W5": "AAA",
+    "W6": "AAA",
+    "W7": "AAA"
+   },
+   "referenceReads": {
+    "writing.md": 21
+   },
+   "perTrial": {
+    "ascBytesRead": 38959.6,
+    "inputTokens": 99134.9,
+    "outputTokens": 2776.2,
+    "durationMs": 40095.8,
+    "costUsd": 0.3
+   },
+   "costUsd": 5.5678,
+   "turns": 131,
+   "durationSec": 842
+  },
+  "B": {
+   "condition": "B",
+   "runs": 21,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 21,
+   "entryHop": 0,
+   "reach": 21,
+   "bodyRead": 21,
+   "referenceRead": 21,
+   "applied": 21,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "writeOk": {
+    "n": 21,
+    "ok": 21
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "W1": "AAA",
+    "W2": "AAA",
+    "W3": "AAA",
+    "W4": "AAA",
+    "W5": "AAA",
+    "W6": "AAA",
+    "W7": "AAA"
+   },
+   "referenceReads": {},
+   "perTrial": {
+    "ascBytesRead": 37368.7,
+    "inputTokens": 93459.7,
+    "outputTokens": 2381.6,
+    "durationMs": 37887,
+    "costUsd": 0.3
+   },
+   "costUsd": 5.2752,
+   "turns": 117,
+   "durationSec": 796
+  }
+ },
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 11.2803,
+  "stopLineUsd": 20,
+  "perTrialUsd": 1
+ },
+ "judgement": {
+  "verdict": "levels",
+  "basis": "complete",
+  "completion": {
+   "basis": "complete",
+   "complete": true,
+   "capReached": false,
+   "lateProbes": [],
+   "missingPlanned": 0,
+   "firstMissingPlanned": null,
+   "missingReplacements": [],
+   "spentUsd": 11.2803,
+   "stopLineUsd": 20,
+   "perTrialUsd": 1
+  },
+  "perCondition": {
+   "K": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "asc-body": {
+      "metric": "bodyRead",
+      "cases": [
+       "W1",
+       "W2",
+       "W3",
+       "W4",
+       "W5",
+       "W6",
+       "W7"
+      ],
+      "value": "21/21 >= 0",
+      "ok": 21,
+      "n": 21,
+      "pass": true,
+      "use": "report",
+      "label": "asc本文のRead"
+     },
+     "writing-reference": {
+      "metric": "referenceRead",
+      "cases": [
+       "W1",
+       "W2",
+       "W3",
+       "W4",
+       "W5",
+       "W6",
+       "W7"
+      ],
+      "value": "21/21 >= 0",
+      "ok": 21,
+      "n": 21,
+      "pass": true,
+      "use": "report",
+      "label": "文章の表現のreferenceのRead（Kだけ。Bはreferenceが無く数えない）"
+     },
+     "writes": {
+      "metric": "writeOk",
+      "cases": [
+       "W1",
+       "W2",
+       "W3",
+       "W4",
+       "W5",
+       "W6",
+       "W7"
+      ],
+      "value": "21/21 >= 0",
+      "ok": 21,
+      "n": 21,
+      "pass": true,
+      "use": "report",
+      "label": "対象のpathに書いた"
+     }
+    }
+   },
+   "B": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "asc-body": {
+      "metric": "bodyRead",
+      "cases": [
+       "W1",
+       "W2",
+       "W3",
+       "W4",
+       "W5",
+       "W6",
+       "W7"
+      ],
+      "value": "21/21 >= 0",
+      "ok": 21,
+      "n": 21,
+      "pass": true,
+      "use": "report",
+      "label": "asc本文のRead"
+     },
+     "writing-reference": {
+      "metric": "referenceRead",
+      "cases": [
+       "W1",
+       "W2",
+       "W3",
+       "W4",
+       "W5",
+       "W6",
+       "W7"
+      ],
+      "value": "21/21 >= 0",
+      "ok": 21,
+      "n": 21,
+      "pass": true,
+      "use": "report",
+      "label": "文章の表現のreferenceのRead（Kだけ。Bはreferenceが無く数えない）"
+     },
+     "writes": {
+      "metric": "writeOk",
+      "cases": [
+       "W1",
+       "W2",
+       "W3",
+       "W4",
+       "W5",
+       "W6",
+       "W7"
+      ],
+      "value": "21/21 >= 0",
+      "ok": 21,
+      "n": 21,
+      "pass": true,
+      "use": "report",
+      "label": "対象のpathに書いた"
+     }
+    }
+   }
+  },
+  "separate": {
+   "main": {
+    "K": {
+     "positives": 21,
+     "bodyRead": 21,
+     "applied": 21,
+     "perCase": {
+      "W1": "AAA",
+      "W2": "AAA",
+      "W3": "AAA",
+      "W4": "AAA",
+      "W5": "AAA",
+      "W6": "AAA",
+      "W7": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 38959.6,
+      "inputTokens": 99134.9,
+      "outputTokens": 2776.2,
+      "durationMs": 40095.8,
+      "costUsd": 0.3
+     },
+     "referenceReads": {
+      "writing.md": 21
+     }
+    },
+    "B": {
+     "positives": 21,
+     "bodyRead": 21,
+     "applied": 21,
+     "perCase": {
+      "W1": "AAA",
+      "W2": "AAA",
+      "W3": "AAA",
+      "W4": "AAA",
+      "W5": "AAA",
+      "W6": "AAA",
+      "W7": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 37368.7,
+      "inputTokens": 93459.7,
+      "outputTokens": 2381.6,
+      "durationMs": 37887,
+      "costUsd": 0.3
+     },
+     "referenceReads": {}
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "21/21 >= 0.8",
+      "pass": true
+     },
+     "bodyReadAboveBaseline": {
+      "value": "21/21 vs 21/21",
+      "pass": false
+     },
+     "appliedNotLower": {
+      "value": "21/21 vs 21/21",
+      "pass": true
+     }
+    }
+   }
+  },
+  "note": "Fixed levels per condition (release and candidate are reported side by side, not as a candidate test). Few runs per case; the decisions (merge of the candidate PRs, what to fix) are the owner's."
+ },
+ "published": {
+  "trials.json": "bfccb0cb09ac2a4a44d48404b1e8dcd5e967ba1a28549e3dd7421bb73ba5d5b9",
+  "runs.json": "858ee2bcef654c55b9428eff1290a54309cba2e1e60ca7d5b5329712840bb629",
+  "ledger.jsonl": "e0aadcf01fade9113d522a78210f6f1345aed012fc9d6c58c404234985711184",
+  "published.json": "496fb1f4d5523bfd9dfb4934845763e81ae4812f9573165b429bc8138ec70ff0"
+ },
+ "rawRunsSha256": "5aa98c7895f70d358f4bd1f0bc7fc29c36deca273384c1679d779dad23e89a40"
+}
