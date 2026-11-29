@@ -1,0 +1,35 @@
+{
+  "$description": "値の直書きを許す例外（TOKEN_FORM.md 3節）。value: 許す値、properties: 対象の性質（*は全部）、reason: 理由、until: 解消の条件",
+  "values": [
+    {
+      "value": "0",
+      "properties": [
+        "*"
+      ],
+      "reason": "零は単位に依らない",
+      "until": "恒久"
+    },
+    {
+      "value": "1px",
+      "properties": [
+        "border",
+        "border-width",
+        "border-top",
+        "border-bottom",
+        "border-left",
+        "border-right",
+        "outline-width"
+      ],
+      "reason": "1pxの線",
+      "until": "恒久"
+    },
+    {
+      "value": "100%",
+      "properties": [
+        "*"
+      ],
+      "reason": "親に合わせる",
+      "until": "恒久"
+    }
+  ]
+}

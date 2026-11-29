@@ -1,0 +1,146 @@
+{
+  "ref": {
+    "space": {
+      "$type": "dimension",
+      "4": {
+        "$value": {
+          "value": 0.25,
+          "unit": "rem"
+        }
+      },
+      "8": {
+        "$value": {
+          "value": 0.5,
+          "unit": "rem"
+        }
+      },
+      "16": {
+        "$value": {
+          "value": 1,
+          "unit": "rem"
+        }
+      },
+      "24": {
+        "$value": {
+          "value": 1.5,
+          "unit": "rem"
+        }
+      },
+      "32": {
+        "$value": {
+          "value": 2,
+          "unit": "rem"
+        }
+      },
+      "48": {
+        "$value": {
+          "value": 3,
+          "unit": "rem"
+        }
+      }
+    },
+    "size": {
+      "$type": "dimension",
+      "44": {
+        "$value": {
+          "value": 2.75,
+          "unit": "rem"
+        }
+      },
+      "640": {
+        "$value": {
+          "value": 40,
+          "unit": "rem"
+        }
+      }
+    },
+    "viewport": {
+      "$type": "dimension",
+      "768": {
+        "$value": {
+          "value": 48,
+          "unit": "rem"
+        }
+      },
+      "1280": {
+        "$value": {
+          "value": 80,
+          "unit": "rem"
+        }
+      }
+    },
+    "layer": {
+      "$type": "number",
+      "0": {
+        "$value": 0
+      },
+      "100": {
+        "$value": 100
+      },
+      "1000": {
+        "$value": 1000
+      }
+    }
+  },
+  "sys": {
+    "space": {
+      "$type": "dimension",
+      "xs": {
+        "$value": "{ref.space.4}"
+      },
+      "sm": {
+        "$value": "{ref.space.8}"
+      },
+      "md": {
+        "$value": "{ref.space.16}"
+      },
+      "lg": {
+        "$value": "{ref.space.24}"
+      },
+      "xl": {
+        "$value": "{ref.space.32}"
+      },
+      "2xl": {
+        "$value": "{ref.space.48}"
+      }
+    },
+    "size": {
+      "$type": "dimension",
+      "control-min-height": {
+        "$value": "{ref.size.44}"
+      },
+      "content-narrow": {
+        "$value": "{ref.size.640}"
+      }
+    },
+    "breakpoint": {
+      "$type": "dimension",
+      "md": {
+        "$value": "{ref.viewport.768}"
+      },
+      "lg": {
+        "$value": "{ref.viewport.1280}"
+      }
+    },
+    "layer": {
+      "$type": "number",
+      "base": {
+        "$value": "{ref.layer.0}"
+      },
+      "popover": {
+        "$value": "{ref.layer.100}"
+      },
+      "modal": {
+        "$value": "{ref.layer.1000}"
+      }
+    }
+  },
+  "comp": {
+    "control": {
+      "min-height": {
+        "$type": "dimension",
+        "$value": "{sys.size.control-min-height}"
+      }
+    }
+  }
+}

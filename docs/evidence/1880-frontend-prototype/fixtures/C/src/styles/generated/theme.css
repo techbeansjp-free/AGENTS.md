@@ -1,0 +1,53 @@
+/* 生成物。手で編集しない。条件Bの正本（fixtures/B/src/frontend/design/tokens/）から node fixtures/B/tools/gen-tokens.mjs --shadcn で作る */
+:root {
+  --background: var(--sys-color-bg);
+  --foreground: var(--sys-color-text);
+  --card: var(--sys-color-surface);
+  --card-foreground: var(--sys-color-text);
+  --popover: var(--sys-color-bg);
+  --popover-foreground: var(--sys-color-text);
+  --primary: var(--sys-color-primary);
+  --primary-foreground: var(--sys-color-on-primary);
+  --secondary: var(--sys-color-surface);
+  --secondary-foreground: var(--sys-color-text);
+  --muted: var(--sys-color-surface);
+  --muted-foreground: var(--sys-color-text-muted);
+  --accent: var(--sys-color-surface);
+  --accent-foreground: var(--sys-color-text);
+  --destructive: var(--sys-color-danger);
+  --border: var(--sys-color-border);
+  --input: var(--comp-control-border-color);
+  --ring: var(--sys-color-focus-ring);
+  --radius: var(--sys-radius-card);
+  --chart-1: var(--sys-color-primary);
+  --chart-2: var(--sys-color-success);
+  --chart-3: var(--sys-color-danger);
+  --chart-4: var(--sys-color-text-muted);
+  --chart-5: var(--sys-color-text);
+  --sidebar: var(--sys-color-surface);
+  --sidebar-foreground: var(--sys-color-text);
+  --sidebar-primary: var(--sys-color-primary);
+  --sidebar-primary-foreground: var(--sys-color-on-primary);
+  --sidebar-accent: var(--sys-color-bg);
+  --sidebar-accent-foreground: var(--sys-color-text);
+  --sidebar-border: var(--sys-color-border);
+  --sidebar-ring: var(--sys-color-focus-ring);
+}
+
+@theme inline {
+  --spacing: var(--sys-space-xs);
+  --text-sm: var(--sys-font-size-sm);
+  --text-base: var(--sys-font-size-md);
+  --text-lg: var(--sys-font-size-lg);
+  --text-xl: var(--sys-font-size-xl);
+  --font-weight-normal: var(--sys-font-weight-regular);
+  --font-weight-bold: var(--sys-font-weight-bold);
+  --default-transition-duration: var(--sys-motion-duration-short);
+  --default-transition-timing-function: var(--sys-motion-easing-standard);
+  --color-success: var(--sys-color-success);
+  --font-sans: var(--sys-font-family-body);
+  --font-heading: var(--sys-font-family-body);
+  --ease-standard: var(--sys-motion-easing-standard);
+  --breakpoint-md: 48rem;
+  --breakpoint-lg: 80rem;
+}
