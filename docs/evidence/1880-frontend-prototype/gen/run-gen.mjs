@@ -54,7 +54,9 @@ const isolationSettings = () => {
   const runsReal = fs.existsSync(runsRoot) ? fs.realpathSync(runsRoot) : runsRoot;
   const caseDir = path.join(runsReal, trial.case);
   const others = (fs.existsSync(caseDir) ? fs.readdirSync(caseDir) : []).filter((n) => n !== `${cond}-r${rep}`).map((n) => path.join(caseDir, n));
-  const denyRoots = ['/Users', '/tmp', '/private/tmp', '/private/var/folders', '/Volumes', path.dirname(ledger), ...others];
+  // macOSの別名（/var → /private/var）も並べる。
+  const alias = (d) => (d.startsWith('/private/var/') ? [d, d.slice('/private'.length)] : [d]);
+  const denyRoots = ['/Users', '/tmp', '/private/tmp', '/private/var/folders', '/var/folders', '/Volumes', path.dirname(ledger), ...others.flatMap(alias)];
   const workReal = path.join(caseDir, `${cond}-r${rep}`, 'work');
   return {disableAllHooks: true, permissions: {blockReadsOutsideWorkingDirectories: true,
     deny: [...denyRoots.flatMap((d) => [`Read(/${d}/**)`, `Edit(/${d}/**)`]), `Edit(/${workReal}/.claude/**)`, `Read(/${workReal}/.claude/settings*.json)`]}};
