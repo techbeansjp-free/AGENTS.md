@@ -18,7 +18,7 @@
 #1815の段階2では、入口の文の無いreferenceがほとんど読まれず（`implementation.md`は各ケース1/3、`journeys.md`は0/18）、全ケースが読込みの門で未判定になった。段階3で`skills/asc/SKILL.md`に入口の文を1つ足して測り直している。#1890でもreferenceだけを足すと同じ結果になる見込みが高いので、Kには入口の文を含める。
 
 - 置き場の案：`skills/asc/SKILL.md`の「業務操作を単位にした実装と完了」の節、仕様書の書き方を指す文（71行）の直後。
-- 文の案：「文章そのものを成果物として書く・直す変更（顧客向けの文章、UI文言、LP、広報、README等）では、書く前に[文章の表現](references/writing.md)を読む。」
+- 文の案（Markdownの原文。linkは`skills/asc/`からの相対で、この記録からは辿れない）：`文章そのものを成果物として書く・直す変更（顧客向けの文章、UI文言、LP、広報、README等）では、書く前に[文章の表現](references/writing.md)を読む。`
 - 増える量：文の本文が197 byte（UTF-8、上の案）、段落の区切りの改行2つを足して199 byte。`skills/asc/SKILL.md`（main `68d68df3`で34,566 byte）は34,765 byteになる。**上限は300 byte**とし、固定の前の本文がこれを超えれば短くする（evaluation-recordの規則）。
 - 固定の前に、Kのtarballに入口の文とreferenceが入っていること、Bに入っていないことをdry runで確かめる（#1815の段階3と同じ確認）。
 
