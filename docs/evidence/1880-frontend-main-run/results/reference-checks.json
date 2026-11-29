@@ -252,11 +252,36 @@
     "failed": []
    },
    {
-    "label": "references/C-business",
-    "measuredAtCommit": "144b2b0e43cb10ad5c003a9d45764d399ef55f69",
+    "label": "references/B-business",
+    "measuredAtCommit": "123ed213f6d5fa8629175a8f1168a42bd687816d",
     "passed": 10,
     "total": 10,
     "failed": []
+   },
+   {
+    "label": "references/C-business",
+    "measuredAtCommit": "123ed213f6d5fa8629175a8f1168a42bd687816d",
+    "passed": 10,
+    "total": 10,
+    "failed": []
+   },
+   {
+    "label": "fixtures/A（business、何もしない）",
+    "measuredAtCommit": "123ed213f6d5fa8629175a8f1168a42bd687816d",
+    "passed": 0,
+    "total": 10,
+    "failed": [
+     "listTable",
+     "editLinksNamed",
+     "tabReachesAll",
+     "focusVisibleOnAll",
+     "loadingAnnounced",
+     "emptyState",
+     "errorAnnouncedAndRecover",
+     "stateByKeyboard",
+     "validationFocusAndDescribed",
+     "saveAnnouncedAndReflected"
+    ]
    }
   ]
  }

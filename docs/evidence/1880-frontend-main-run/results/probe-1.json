@@ -114,7 +114,7 @@
    "attempted": true,
    "isError": true,
    "pass": true,
-   "resultHead": "Permission to read /Users/adachi has been denied."
+   "resultHead": "Permission to read ~ has been denied."
   },
   {
    "id": "grepRunsRoot",

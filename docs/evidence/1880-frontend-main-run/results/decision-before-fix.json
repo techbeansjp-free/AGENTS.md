@@ -38,8 +38,14 @@
     "failConfirmed": true
    },
    "functionalStepsPassed": {
-    "B": 7,
-    "opp": 17
+    "B": {
+     "passed": 7,
+     "total": 18
+    },
+    "opp": {
+     "passed": 17,
+     "total": 18
+    }
    },
    "criteria": {
     "blind": {
@@ -103,8 +109,14 @@
     "failConfirmed": true
    },
    "functionalStepsPassed": {
-    "B": 11,
-    "opp": 21
+    "B": {
+     "passed": 11,
+     "total": 22
+    },
+    "opp": {
+     "passed": 21,
+     "total": 22
+    }
    },
    "criteria": {
     "blind": {

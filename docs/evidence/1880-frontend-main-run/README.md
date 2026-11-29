@@ -31,8 +31,10 @@
 - 規則の項目：B対A：最低の基準 不合格（確定）。参考：first load JS 1.41倍（1.2倍以内でない）、費用1.32倍・wall 1.35倍（1.5倍以内）。B対C：最低の基準 不合格（確定）。参考：既存DSの変更の行 B 111＞C 97、first load JS 1.23倍、費用1.30倍・wall 1.29倍。ownerの盲検は無い（結論を変えない）。[results/decision.json](results/decision.json)、runごと：[results/runs.json](results/runs.json)。
 - Bのbuildの失敗6回の原因（buildの出力）：未定義のTokenの名前をSassの`token()`が止めた3回（`sys.motion.transition-state`が2回、`sys.space-md`が1回。正しくは`sys.motion.transition.state`・`sys.space.md`）、React Aria Componentsの部品を`"use client"`の無いserver componentから使い`createContext is not a function`で止まった2回、TypeScriptの型の誤り1回。Tokenの違反47件のうち43件は失敗したrunの1つ（LP回1）。
 - buildが成功したBの不合格はLP回2の3手順だけで、質問の文を依頼文と変えた（「plan」を「プラン」）ため。
+- 機能の手順（最低の基準に使わない）：B対A B 7/18・A 18/18、B対C B 11/22・C 21/22（[results/decision.json](results/decision.json)の`functionalStepsPassed`。buildの失敗は0）。既存DSの「危険の型の背景」の偽陰性（下）を含む。
 - その他（規則に入らない）：頁全体の横scroll（ダッシュボードでA 3回・B 1回・C 1回）、SSRのテーマの不成立（A 2回）、reduceで200msの動き（C LP回1）。依存を足した生成物は無い。Skillの呼出し：Aは`project-foundation` 11回、B・Cは`asc` 11回・7回。
-- 隔離：36回すべてで、`isolation.mjs`のsha256がprobeの2回目と同じ、作業directoryの外を指した操作0件、権限の拒否0件、initに`asc`・`project-foundation`、model `claude-sonnet-5-5`。
+- 隔離：36回すべてで、`isolation.mjs`のsha256がprobeの2回目と同じ（2回目のprobeは`d63f2ffb`で行い、その後の是正でも`isolation.mjs`は変わっていない）、作業directoryの外を指したfile toolの操作0件、権限の拒否0件、initのtoolは`Read`・`Write`・`Edit`・`Glob`・`Grep`・`Skill`（Bashなし）、initに`asc`・`project-foundation`、model `claude-sonnet-5-5`（[results/runs.json](results/runs.json)の`initTools`・`isolationSha256`・`readsOutsideWork`・`permissionDenials`）。
+- Bashの呼出しの試み：B 7回・C 7回の生成で1回ずつ、モデルがBash（`ls`・`cat`・`find`等）を呼ぼうとし、14回とも「No such tool available: Bash」の誤りで実行されなかった（`bashAttempts`。生の記録で確認）。Aは0回。生成するモデルがcommandを実行できない前提は崩れていない。
 
 ### 費用・時間
 
@@ -46,13 +48,18 @@
 
 ### 固定の後の変更（測定の直し）
 
-本番の測定の後、測定の手順に偽陰性を3つ見つけ、直して、そのケースのbuildが成功した全runを測り直した（`<id>.fix.json`、モデルなし）。直す前の集計（[results/decision-before-fix.json](results/decision-before-fix.json)）でも結論は同じ「不採用」（B対A 49/96対95/96、B対C 36/78対74/78）。
+本番の測定の後、測定の手順に偽陰性を3つ見つけ、直して、そのケースのbuildが成功した全runを測り直した（`<id>.fix.json`、モデルなし）。直す前の集計（[results/decision-before-fix.json](results/decision-before-fix.json)、runごと：[results/runs-before-fix.json](results/runs-before-fix.json)）でも結論は同じ「不採用」（B対A 49/96対95/96、B対C 36/78対74/78）。
 
 | 直し | 影響 |
 | --- | --- |
 | LP：質問の答えの文が頁の他の場所（最後の区画等）にもあると、閉じていても見えていると判定した → その質問の項目とaria-controlsの先に限る（閉じた`details`の中は見えないとする） | C LP回2が6/7→7/7、A LP回1〜3は変わらず7/7。直しの途中の版は参照で誤りが出たため2回直した |
-| 業務画面：labelに必須の印（`aria-hidden`の「*」）が付くと項目を見つけられない、linkの名前の「を」と「編集」の間の空白 → 完全一致をやめた | C 業務画面回2が7/10→10/10、A 業務画面回3が5/10→10/10 |
+| 業務画面：labelに必須の印（`aria-hidden`の「*」）が付くと項目を見つけられない、linkの名前の「を」と「編集」の間の空白 → 完全一致をやめた | C 業務画面回2が7/10→10/10、A 業務画面回3が8/10（1回目5/10、2回のどちらかの合格で8/10。集計に使った値）→10/10 |
 | 既存DS：「危険の型の背景が主・副と違う」は、背景が透明で枠と文字が赤い型を区別できない（4回中3回）。機能の手順で規則に入らないため、直さずに記録だけ |  |
+
+- 直しの線引き：名前の付け方の差（見えない文と見える文の境の空白、必須の印）は許し、依頼文が固定した文そのものの変更（B LP回2の「plan」→「プラン」）は許さない。直しはどれもA・Cの合格を増やす向き（不採用の向き）に働いた。Bの全runに満点を与えても、B対A 52/96対96/96、B対C 39/78対78/78で、結論は変わらない。
+- 直した測定（`.fix.json`）は1回目の測定を置き換え、2回目の測定（`.re.json`。不合格のあるrunだけ）は直す前の道具のまま、手順ごとに「どちらかで合格」で合わせた（合格を足す向きにだけ働き、全条件で同じ）。
+- 直しの後の確認：LPはnativeの参照（A）で7/7、何もしない出発点で0/7。業務画面はA・B・Cの参照と何もしない出発点を最後の版で測り直した（[results/reference-checks.json](results/reference-checks.json)の`postFixChecks`）。LPのB・Cの部品の参照は無い。
+- CのLPの「質問をすべて開いた後」のaxeの場面は、直した後も2回とも誤り（1つだけ開く型のaccordionで、全部を開いた状態に届かないためと見られる）で、対の比較から両方とも除いた。
 
 測定の作業のうち、計画と違ったもの：`run-main.mjs`の測定は1つずつの予定だったが、生成の終了の後に止め、同じ手順（`prepare-measure`→`container.mjs run`→道具の失敗の1回のやり直し→不合格のあるrunの2回目）を2つずつ並べて行った（時間の短縮。2回目の測定とやり直しの規則は同じ）。ダッシュボードのA回1のfirst load JS（5.8KB）は他（約134KB）と大きく違い、bundleの取得の取りこぼしの疑いがある（中央値への影響は小さい）。
 
@@ -78,7 +85,7 @@
 
 ### seed（既存DSの変更の出発点）
 
-- `gen/prompts/seed.md`を本番と同じ隔離でB・C各1回生成した（B 0.353 USD・31 turn、C 0.345 USD・24 turn）。手を加えずに[seeds/](seeds)へ置いた。
+- `gen/prompts/seed.md`を本番と同じ隔離でB・C各1回生成した（B 0.353 USD・31 turn、C 0.345 USD・24 turn）。手を加えずに[seeds/](seeds)へ置いた。生成したsourceはcommitしない規約の例外で、既存DSの変更のケースの出発点としてEVAL_PLAN.md 2節が固定を求めるため置いた（本番の36回の生成物はcommitしていない）。
 - 測定（[results/seeds.json](results/seeds.json)）：B・Cともbuild成功、seedの手順7/7、axeの重大・深刻0、値の直書き0、項目の間の距離 B 47px・C 44px。BのSelectはReact Aria Components（listbox）、Cはnativeの`select`。表はB・CともHTMLの`table`。
 - 独立レビュー（下）は、seedのB・Cの機能・a11yの手順が揃っていることを確かめた（L6）。
 

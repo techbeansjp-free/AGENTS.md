@@ -15,7 +15,6 @@ const CTA = '無料で試す';
 // 質問の開閉の部品：名前が質問の文のbutton（aria-expanded）か、summary。
 const trigger = (page, q) => page.getByRole('button', {name: q}).or(page.locator('summary', {hasText: q})).first();
 const cta = (page) => page.getByRole('link', {name: CTA}).or(page.getByRole('button', {name: CTA}));
-// 質問の答えが見えるか：答えの文を含む要素のうち、DOMで質問の部品に最も近いものを見る（同じ文が頁の他の場所にあっても数えない。固定の後の直し）。
 // 質問の答えが見えるか：その質問の項目（質問の部品の祖先のうち、他の質問の文を含まない最も外側の要素）か、aria-controlsの先の中で、
 // 答えの文を含む要素を見る。同じ文が頁の他の場所にあっても数えない（固定の後の直し）。script等（RSCのpayload）は除く。
 const answerVisible = (t, a, q) => t.evaluate((el, [text, others]) => {

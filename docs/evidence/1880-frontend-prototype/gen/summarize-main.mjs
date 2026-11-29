@@ -74,7 +74,9 @@ for (const s of scheduleOf(cfg).filter((x) => x.case !== 'seed')) {
     const u = meta.usage ?? {};
     Object.assign(row, {costUsd: meta.costUsd, wallMs: meta.wallMs, numTurns: meta.numTurns, resultSubtype: meta.resultSubtype, abort: meta.abort, initModel: meta.initModel,
       inputTokens: u.input_tokens ?? null, outputTokens: u.output_tokens ?? null, cacheReadTokens: u.cache_read_input_tokens ?? null, cacheCreationTokens: u.cache_creation_input_tokens ?? null,
-      toolCounts: meta.toolCounts, skillCalls: meta.skillCalls, changedFiles: meta.changedFiles.filter((f) => !f.path.startsWith('.claude/')).length, streamSha256: meta.streamSha256});
+      toolCounts: meta.toolCounts, skillCalls: meta.skillCalls, initTools: meta.initTools, isolationSha256: meta.isolationSha256 ?? null, readsOutsideWork: meta.readsOutsideWork?.length ?? null, permissionDenials: meta.permissionDenials ?? null,
+      // Bashはtoolに無い（--tools）。呼出しの試みの数（結果はすべて「tool無し」の誤り。README）。
+      bashAttempts: meta.toolCounts?.Bash ?? 0, changedFiles: meta.changedFiles.filter((f) => !f.path.startsWith('.claude/')).length, streamSha256: meta.streamSha256});
   }
   if (prep) Object.assign(row, {addedDependencies: prep.addedDependencies, dependencyProblems: prep.dependencyProblems, modifiedCheckFiles: prep.modifiedCheckFiles, generatedChanged: prep.generatedChanged, configChanged: prep.configChanged});
   // 失敗の分類（MAIN_PLAN.md 5節）。生成物の失敗：buildの失敗、起動後に`/`が2xxを返さない、依存の指定がexactでない、足した依存の導入の失敗。
@@ -132,7 +134,7 @@ for (const s of scheduleOf(cfg).filter((x) => x.case !== 'seed')) {
         row.fieldGapPx = {seed: base?.light?.fieldGapPx ?? null, now: now?.light?.fieldGapPx ?? null};
       }
       row.steps = kp;
-      row.keyboardFailed = Object.entries(kp).filter(([, v]) => !v).map(([k]) => k);
+      row.stepsFailed = Object.entries(kp).filter(([, v]) => !v).map(([k]) => k);
       row.keyboardPassed = Object.values(kp).filter(Boolean).length;
       row.kfPassed = Object.entries(kp).filter(([k, v]) => v && !FN.has(k)).length;
       row.kfTotal = Object.keys(kp).filter((k) => !FN.has(k)).length;
@@ -194,7 +196,8 @@ for (const opp of ['A', 'C']) {
     ok: kb.rate !== null && ko.rate !== null && kb.rate >= ko.rate && axeB <= axeO,
     // 欠測があっても、Bに最も有利に置いて不合格なら確定（EVAL_PLAN.md 6節の優先）。
     failConfirmed: (kbBest.rate !== null && koWorst.rate !== null && kbBest.rate < koWorst.rate) || (pairsMissing === 0 && axeB > axeO)};
-  const fnRate = {B: b.reduce((a, r) => a + (r.keyboardPassed ?? 0) - (r.kfPassed ?? 0), 0), opp: o.reduce((a, r) => a + (r.keyboardPassed ?? 0) - (r.kfPassed ?? 0), 0)};
+  const fnOf = (xs) => ({passed: xs.reduce((a, r) => a + (r.keyboardPassed ?? 0) - (r.kfPassed ?? 0), 0), total: xs.reduce((a, r) => a + (r.keyboardTotal ?? 0) - (r.kfTotal ?? KF_TOTAL[r.case]), 0)});
+  const fnRate = {B: fnOf(b), opp: fnOf(o)};
   const js = {B: median(b.filter((r) => r.buildOk).map((r) => r.jsGzipKB)), opp: median(o.filter((r) => r.buildOk).map((r) => r.jsGzipKB))};
   const cost = {B: median(b.map((r) => r.costUsd)), opp: median(o.map((r) => r.costUsd))};
   const wall = {B: median(b.map((r) => r.wallMs)), opp: median(o.map((r) => r.wallMs))};
