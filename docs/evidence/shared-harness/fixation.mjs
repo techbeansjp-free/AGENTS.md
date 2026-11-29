@@ -15,11 +15,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import * as ledgerOps from './ledger.mjs';
-import {HARNESS_DIR, CONFIG_FIXED, configDir, loadConditions, cfgPath, baseChainOf, basePrefix} from './config.mjs';
+import {HARNESS_DIR, CONFIG_FIXED, configFixed, configDir, loadConditions, cfgPath, baseChainOf, basePrefix} from './config.mjs';
 import {releasePlaceholders} from './make-fixture.mjs';
 
 export const HARNESS_MODULES = ['apply-condition', 'collect', 'condition-i', 'config', 'fixation', 'guard', 'install-asc', 'judge', 'ledger', 'make-fixture', 'markers', 'order', 'probe-check', 'run-all', 'run-trial', 'score'];
 export const FIXED = [...CONFIG_FIXED.map((f) => `config/${f}`), ...HARNESS_MODULES.map((n) => `harness/${n}.mjs`)];
+// The fixed files of one config: FIXED with the config's fixedExtra (#1867; config.mjs configFixed) as config/<path>.
+export const fixedOf = (root = configDir()) => [...configFixed(root).map((f) => `config/${f}`), ...HARNESS_MODULES.map((n) => `harness/${n}.mjs`)];
 // The only fixed file a pre-measurement correction may change.
 export const REFIX_ALLOWED = ['harness/probe-check.mjs'];
 
@@ -31,7 +33,8 @@ const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 // removed from a base after the fixation changes the names, so check reports it. A one-level config (#1866) has the same
 // names as before (#1844 holds all five).
 const baseFixed = (root) => baseChainOf(root).flatMap((b, i) => CONFIG_FIXED.filter((f) => fs.existsSync(path.join(b, f))).map((f) => `${basePrefix(i)}/${f}`));
-export const fixedNames = (root = configDir()) => [...FIXED, ...baseFixed(root)];
+// #1867 with #1866/#1877: the config's own fixed files (fixedOf, with fixedExtra) and the bases' (baseFixed).
+export const fixedNames = (root = configDir()) => [...fixedOf(root), ...baseFixed(root)];
 // A fixed name to its file: config/<f> as the config reads it (its own file, or a base's: config.mjs cfgPath),
 // base<n>/<f> in that base config, harness/<f> in the shared harness directory.
 export function fixedFile(f, root = configDir()) {

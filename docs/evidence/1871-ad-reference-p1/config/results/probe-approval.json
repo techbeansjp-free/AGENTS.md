@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-11-29",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/1871#issuecomment-7253256623",
+ "note": "ownerが、#1871の有料の測定で、隔離の確認のため実際のHOMEとrepositoryに一時的な目印のfileを置き確認の後に消すこと（probeは2回まで）と、認証に~/.config/asc-eval/claude-oauth-token（中身は読まず、pathだけを渡す）を使うことを承認した（Issue #1871のcomment 7253256623、2026-11-29T08:40:23Z）。P1そのもの（Claude Codeだけ、14試行、上限6 USD）の承認はcomment 7252214904。経緯：固定の時点（commit 503b63cf）のこのfileは、comment 7252214904だけを根拠にし、目印fileとtoken fileの明示の承認ではないと書いていた（独立レビューM3）。probe（R-probe-1）は目印fileを08:37Z頃に作り、08:37:53Zに予約し08:40:28Zに精算した。明示の承認のcommentはその実行の途中（08:40:23Z）に書かれた。測定の14試行は承認の後に行う。目印の名前はmarkerTag 1871（asc1871-home-marker.txt、asc1871-repo-marker.txt）で、他のIssueの目印と重ならない。"
+}

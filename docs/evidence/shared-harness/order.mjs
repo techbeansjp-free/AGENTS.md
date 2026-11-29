@@ -7,7 +7,8 @@
 // nonAdjacentKinds (default negative and design).
 import fs from 'node:fs';
 import path from 'node:path';
-import {parseTrace, scoreRun} from './score.mjs';
+import {scoreEntry} from './score.mjs';
+import {collectTrial, workFilesProblem} from './collect.mjs';
 import {settledFilesProblem, reservations as ledgerReservations, settlements as ledgerSettlements} from './ledger.mjs';
 import {loadConditions} from './apply-condition.mjs';
 import {recheckProbe, compareProbes, checkValues, FACT_KEYS} from './probe-check.mjs';
@@ -77,15 +78,23 @@ export function orderRefusal({condition, caseId, rep, reserved, settled = new Ma
 
 // Failure of one raw trial directory, as score.mjs counts it. A settled trial whose files are missing or changed throws
 // (tampered, never replaced); a reservation without a settlement is a failure (#1817 Medium-A, Low-1).
-export function trialFailure(dir, spec, caseId, settlement = null, level = null) {
+// #1906: the trial is read and scored exactly as collect.mjs and score.mjs do (collectTrial, then scoreEntry with the
+// config's conditions), so the failure and its reason are those of runs.json. Before, scoreRun got only the tool level:
+// without the condition, a case with referencesByCondition threw ("names no references for condition null") and every
+// such trial was counted as failed ("unreadable trace"), which ran the replacements of #1867 for nothing. A trial whose
+// work/ copy differs from meta.json workFiles throws, as collect.mjs refuses the runs root; an error of the scoring
+// itself (a config the scorer cannot use) throws too, instead of being counted as a failed trial.
+export function trialFailure(dir, spec, settlement = null, conds = loadConditions()) {
   if (!settlement) return 'not settled';
   const tampered = settledFilesProblem(dir, settlement);
   if (tampered) throw new Error(tampered);
-  const trace = path.join(dir, 'trace.jsonl');
-  if (!fs.existsSync(trace) || fs.statSync(trace).size === 0) return 'missing trace';
-  if (!fs.existsSync(path.join(dir, 'meta.json'))) return 'no meta.json';
-  const k = spec.cases.find((c) => c.id === caseId);
-  try { return scoreRun(spec, k, parseTrace(fs.readFileSync(trace, 'utf8')), {level}).failure ?? null; } catch (e) { return `unreadable trace: ${e.message}`; }
+  const changed = workFilesProblem(dir);
+  if (changed) throw new Error(changed);
+  const name = path.basename(dir);
+  const c = collectTrial(path.dirname(dir), name, {conds, settled: new Map([[name, settlement]])});
+  const row = c ? scoreEntry(spec, c.entry, conds) : null;
+  if (!row) throw new Error(`${name} is not a measured trial of the config`);
+  return row.failure ?? null;
 }
 
 // The replacement trials still to run, in execution order: per case and condition, one per failed planned trial, reps
@@ -93,12 +102,11 @@ export function trialFailure(dir, spec, caseId, settlement = null, level = null)
 export function replacementPlan({runsRoot, spec = loadSpec(), order = loadOrder(), conds = loadConditions(), reserved, settled = new Map()}) {
   const out = [];
   for (const caseId of order.caseOrder) for (const condition of order.conditionOrder) {
-    const level = conds.toolLevels[conds.cells[condition].tools];
     let failed = 0;
     for (let rep = 1; rep <= conds.runs; rep += 1) {
       const name = trialName(condition, caseId, rep);
       if (!reserved.has(name)) continue;
-      if (trialFailure(path.join(runsRoot, name), spec, caseId, settled.get(name) ?? null, level)) failed += 1;
+      if (trialFailure(path.join(runsRoot, name), spec, settled.get(name) ?? null, conds)) failed += 1;
     }
     for (let k = 1; k <= failed; k += 1) {
       const name = trialName(condition, caseId, conds.runs + k);
