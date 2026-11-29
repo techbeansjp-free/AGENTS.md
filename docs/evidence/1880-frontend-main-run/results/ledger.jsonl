@@ -1,0 +1,80 @@
+{"at":"2026-11-29T11:42:12.169Z","case":"probe","condition":"C","rep":1,"costUsd":0.44999999999999996,"costSource":"pending","pid":33814}
+{"at":"2026-11-29T11:42:34.748Z","case":"probe","condition":"C","rep":1,"costUsd":0.006727339999999998,"costSource":"host total_cost_usd","streamSha256":"c9da42b3b0b78d9687197c3d1cd7a85645fa84cb143d8009fc716ee761bc380b"}
+{"at":"2026-11-29T11:44:12.332Z","case":"seed","condition":"C","rep":1,"costUsd":4.5,"costSource":"pending","pid":40311}
+{"at":"2026-11-29T11:44:12.511Z","case":"seed","condition":"B","rep":1,"costUsd":4.5,"costSource":"pending","pid":40310}
+{"at":"2026-11-29T11:45:48.953Z","case":"seed","condition":"B","rep":1,"costUsd":0.3529449,"costSource":"host total_cost_usd","streamSha256":"6033e006287c05d21b9bac88cd1f4eb24c883fb9f0662910bdb8f80a9beb2252"}
+{"at":"2026-11-29T11:45:51.951Z","case":"seed","condition":"C","rep":1,"costUsd":0.3451846,"costSource":"host total_cost_usd","streamSha256":"613213d3aac0a35e8685236a051bd619d89a0f6bc9d66477d07ad7cdb624d975"}
+{"at":"2026-11-29T12:33:20.275Z","case":"probe","condition":"C","rep":2,"costUsd":0.44999999999999996,"costSource":"pending","pid":58667}
+{"at":"2026-11-29T12:33:42.413Z","case":"probe","condition":"C","rep":2,"costUsd":0.006043809999999999,"costSource":"host total_cost_usd","streamSha256":"326358f081883b3fd3a7bf1ba61c82ee6a2418c15c9d8090a0e8e027c341d641"}
+{"at":"2026-11-29T13:00:15.785Z","case":"form","condition":"B","rep":1,"costUsd":4.5,"costSource":"pending","pid":65737}
+{"at":"2026-11-29T13:00:15.840Z","case":"form","condition":"A","rep":1,"costUsd":4.5,"costSource":"pending","pid":65736}
+{"at":"2026-11-29T13:00:15.878Z","case":"form","condition":"C","rep":1,"costUsd":4.5,"costSource":"pending","pid":65738}
+{"at":"2026-11-29T13:02:28.481Z","case":"form","condition":"C","rep":1,"costUsd":0.4066012,"costSource":"host total_cost_usd","streamSha256":"73eed7f3b2f1de77ed92a543d7c88bca9589d01caafb5bf07a1f0eeebfdc85cd"}
+{"at":"2026-11-29T13:02:56.514Z","case":"form","condition":"A","rep":1,"costUsd":0.4635488,"costSource":"host total_cost_usd","streamSha256":"40bf94be703cada9352f421ff88211ff12d18d45bf997c49d46fa510c252ff67"}
+{"at":"2026-11-29T13:04:19.168Z","case":"form","condition":"B","rep":1,"costUsd":0.6658417999999999,"costSource":"host total_cost_usd","streamSha256":"f779b7bbc82f8408204bf8fb7084905ee80c6dcfecd095341aef86788a89003d"}
+{"at":"2026-11-29T13:04:19.583Z","case":"lp","condition":"B","rep":1,"costUsd":4.5,"costSource":"pending","pid":10832}
+{"at":"2026-11-29T13:04:19.691Z","case":"lp","condition":"C","rep":1,"costUsd":4.5,"costSource":"pending","pid":10837}
+{"at":"2026-11-29T13:04:19.799Z","case":"lp","condition":"A","rep":1,"costUsd":4.5,"costSource":"pending","pid":10827}
+{"at":"2026-11-29T13:05:39.211Z","case":"lp","condition":"A","rep":1,"costUsd":0.2544082,"costSource":"host total_cost_usd","streamSha256":"5ac84b74c5c0031553f10a357bcff380b9dba63052d3586da9ca7c8bcf4da659"}
+{"at":"2026-11-29T13:05:53.778Z","case":"lp","condition":"C","rep":1,"costUsd":0.26259869999999996,"costSource":"host total_cost_usd","streamSha256":"372c60d64e534412eac4e456a0ed39da71e440f730a6dfde702164045283efe1"}
+{"at":"2026-11-29T13:06:16.678Z","case":"lp","condition":"B","rep":1,"costUsd":0.4132726,"costSource":"host total_cost_usd","streamSha256":"5a84268cc84174ad797bf83b598e5ae3b8d0c623719aa07df18f18ce1969424d"}
+{"at":"2026-11-29T13:06:16.974Z","case":"business","condition":"C","rep":1,"costUsd":4.5,"costSource":"pending","pid":72169}
+{"at":"2026-11-29T13:06:17.077Z","case":"business","condition":"A","rep":1,"costUsd":4.5,"costSource":"pending","pid":72164}
+{"at":"2026-11-29T13:06:17.180Z","case":"business","condition":"B","rep":1,"costUsd":4.5,"costSource":"pending","pid":72167}
+{"at":"2026-11-29T13:08:24.325Z","case":"business","condition":"C","rep":1,"costUsd":0.4029731,"costSource":"host total_cost_usd","streamSha256":"4a3c17e7c37adb8dcca6b6ee7671c67265feae6767f2e8ba6e2d7d6e6b9ae476"}
+{"at":"2026-11-29T13:08:55.726Z","case":"business","condition":"B","rep":1,"costUsd":0.48633240000000005,"costSource":"host total_cost_usd","streamSha256":"8314a3849cb03a3135092238d9785895eeaf04632c1eb0f092c684958bd82509"}
+{"at":"2026-11-29T13:09:01.358Z","case":"business","condition":"A","rep":1,"costUsd":0.46334109999999995,"costSource":"host total_cost_usd","streamSha256":"552e6134534c0f8a920be6d44abaa6c20c99288d3a6537fc06b1dec3cb611368"}
+{"at":"2026-11-29T13:09:01.825Z","case":"dashboard","condition":"B","rep":1,"costUsd":4.5,"costSource":"pending","pid":2851}
+{"at":"2026-11-29T13:09:01.922Z","case":"dashboard","condition":"C","rep":1,"costUsd":4.5,"costSource":"pending","pid":2852}
+{"at":"2026-11-29T13:09:02.023Z","case":"dashboard","condition":"A","rep":1,"costUsd":4.5,"costSource":"pending","pid":2850}
+{"at":"2026-11-29T13:10:44.180Z","case":"dashboard","condition":"C","rep":1,"costUsd":0.3460249,"costSource":"host total_cost_usd","streamSha256":"f76b608303ffd533279692352bb8315de2dee55907ff1012cf49f77ae5b06677"}
+{"at":"2026-11-29T13:10:46.661Z","case":"dashboard","condition":"A","rep":1,"costUsd":0.3395716999999999,"costSource":"host total_cost_usd","streamSha256":"f4bc59d394a8f384f82e898160c1db73ae511460a24be3cc09c743c60ec22725"}
+{"at":"2026-11-29T13:11:21.165Z","case":"dashboard","condition":"B","rep":1,"costUsd":0.44609649999999995,"costSource":"host total_cost_usd","streamSha256":"f722df8f83d5c68c215a51bae8da096d406e37976d92a26685d92dd9e393045e"}
+{"at":"2026-11-29T13:11:21.532Z","case":"dschange","condition":"B","rep":1,"costUsd":4.5,"costSource":"pending","pid":7870}
+{"at":"2026-11-29T13:11:21.627Z","case":"dschange","condition":"C","rep":1,"costUsd":4.5,"costSource":"pending","pid":7871}
+{"at":"2026-11-29T13:12:03.968Z","case":"dschange","condition":"B","rep":1,"costUsd":0.1651833,"costSource":"host total_cost_usd","streamSha256":"dfed34c186a33f515196e5f62547a369bde1fe71e7c46394f82122a62dd6deed"}
+{"at":"2026-11-29T13:12:04.854Z","case":"dschange","condition":"C","rep":1,"costUsd":0.2186255,"costSource":"host total_cost_usd","streamSha256":"4056f3bafeb4f6ec296be980898c71d7f84c9069cd7c50be96c3793084de2c07"}
+{"at":"2026-11-29T13:12:05.176Z","case":"form","condition":"C","rep":2,"costUsd":4.5,"costSource":"pending","pid":9132}
+{"at":"2026-11-29T13:12:05.279Z","case":"form","condition":"B","rep":2,"costUsd":4.5,"costSource":"pending","pid":9131}
+{"at":"2026-11-29T13:12:05.387Z","case":"form","condition":"A","rep":2,"costUsd":4.5,"costSource":"pending","pid":9130}
+{"at":"2026-11-29T13:14:00.147Z","case":"form","condition":"A","rep":2,"costUsd":0.34940630000000006,"costSource":"host total_cost_usd","streamSha256":"5fe14f50b9547b32350f9cd74bdc60d0d5aaf1890c1eaf81d2a81d5a6b02a183"}
+{"at":"2026-11-29T13:15:01.701Z","case":"form","condition":"B","rep":2,"costUsd":0.5077107000000001,"costSource":"host total_cost_usd","streamSha256":"36da5f668d56e658edfc788c5ba5685923f96789f1bb619ea5211a85c7c41905"}
+{"at":"2026-11-29T13:15:07.217Z","case":"form","condition":"C","rep":2,"costUsd":0.5204139999999999,"costSource":"host total_cost_usd","streamSha256":"a9d5c497ac7b1b3d4ec125c93f54e25876186422b62ab887b08ebac2becbae72"}
+{"at":"2026-11-29T13:15:07.554Z","case":"lp","condition":"C","rep":2,"costUsd":4.5,"costSource":"pending","pid":16454}
+{"at":"2026-11-29T13:15:07.645Z","case":"lp","condition":"A","rep":2,"costUsd":4.5,"costSource":"pending","pid":16452}
+{"at":"2026-11-29T13:15:07.747Z","case":"lp","condition":"B","rep":2,"costUsd":4.5,"costSource":"pending","pid":16453}
+{"at":"2026-11-29T13:16:34.292Z","case":"lp","condition":"A","rep":2,"costUsd":0.3012188,"costSource":"host total_cost_usd","streamSha256":"f91b98f7076241b081b15dfffa4cb0252513495decff0365563a02a7b82bdebc"}
+{"at":"2026-11-29T13:16:43.371Z","case":"lp","condition":"C","rep":2,"costUsd":0.32067,"costSource":"host total_cost_usd","streamSha256":"5e9d8043e98634764bc02b7e61eb8693e138a6612ccfc295eaf9ace9a89cd3be"}
+{"at":"2026-11-29T13:17:19.758Z","case":"lp","condition":"B","rep":2,"costUsd":0.38788730000000005,"costSource":"host total_cost_usd","streamSha256":"9198e3021521bf244f441d3f98fc06f5fcdab068bea5c033abb330c593dc47c4"}
+{"at":"2026-11-29T13:17:20.176Z","case":"business","condition":"B","rep":2,"costUsd":4.5,"costSource":"pending","pid":20849}
+{"at":"2026-11-29T13:17:20.261Z","case":"business","condition":"A","rep":2,"costUsd":4.5,"costSource":"pending","pid":20848}
+{"at":"2026-11-29T13:17:20.359Z","case":"business","condition":"C","rep":2,"costUsd":4.5,"costSource":"pending","pid":20850}
+{"at":"2026-11-29T13:19:55.530Z","case":"business","condition":"B","rep":2,"costUsd":0.4645321,"costSource":"host total_cost_usd","streamSha256":"0b6dce00f52cf47c89ea47dc7b30330ef353cb3eb1dd3b9fa9f3bbc67f196a2a"}
+{"at":"2026-11-29T13:20:22.003Z","case":"business","condition":"C","rep":2,"costUsd":0.46482819999999997,"costSource":"host total_cost_usd","streamSha256":"26ef7fb457fd88f96fe15ce744bb5f994606ee1e54bb972f93cc847a9dae91d1"}
+{"at":"2026-11-29T13:20:51.570Z","case":"business","condition":"A","rep":2,"costUsd":0.5717114,"costSource":"host total_cost_usd","streamSha256":"2827737b4bca3602e21c657714f86263b9071e4a4e80f5a4f4d366a0596b2266"}
+{"at":"2026-11-29T13:20:52.322Z","case":"dashboard","condition":"B","rep":2,"costUsd":4.5,"costSource":"pending","pid":27406}
+{"at":"2026-11-29T13:20:52.403Z","case":"dashboard","condition":"A","rep":2,"costUsd":4.5,"costSource":"pending","pid":27405}
+{"at":"2026-11-29T13:20:52.571Z","case":"dashboard","condition":"C","rep":2,"costUsd":4.5,"costSource":"pending","pid":27408}
+{"at":"2026-11-29T13:22:32.964Z","case":"dashboard","condition":"A","rep":2,"costUsd":0.3068377,"costSource":"host total_cost_usd","streamSha256":"3b76d4d2d872e5e7954b569e6000451283bd5ae3a9757a690389b786b73860a2"}
+{"at":"2026-11-29T13:22:55.498Z","case":"dashboard","condition":"C","rep":2,"costUsd":0.34375900000000004,"costSource":"host total_cost_usd","streamSha256":"427dc383e012fe62947c2452dab43d1415ec9c15e5815259c785696e48791de6"}
+{"at":"2026-11-29T13:23:23.032Z","case":"dashboard","condition":"B","rep":2,"costUsd":0.4474244,"costSource":"host total_cost_usd","streamSha256":"188797ba28af37ab9ece177917ef55c96eeda4d33cd177ca9802b8b4f0f68fee"}
+{"at":"2026-11-29T13:23:23.405Z","case":"dschange","condition":"B","rep":2,"costUsd":4.5,"costSource":"pending","pid":36025}
+{"at":"2026-11-29T13:23:23.506Z","case":"dschange","condition":"C","rep":2,"costUsd":4.5,"costSource":"pending","pid":36026}
+{"at":"2026-11-29T13:24:01.770Z","case":"dschange","condition":"B","rep":2,"costUsd":0.1449137,"costSource":"host total_cost_usd","streamSha256":"b09ddbfd274c6728d57234423ecd6d4256f962167c348122c947cbc0505365b2"}
+{"at":"2026-11-29T13:24:04.487Z","case":"dschange","condition":"C","rep":2,"costUsd":0.21945199999999998,"costSource":"host total_cost_usd","streamSha256":"4971c8b95e1025e9ee2a531c074f0308d2625329f983c5024158029c91f3f6a8"}
+{"at":"2026-11-29T13:24:05.196Z","case":"form","condition":"A","rep":3,"costUsd":4.5,"costSource":"pending","pid":41075}
+{"at":"2026-11-29T13:24:05.383Z","case":"form","condition":"B","rep":3,"costUsd":4.5,"costSource":"pending","pid":41076}
+{"at":"2026-11-29T13:26:12.013Z","case":"form","condition":"A","rep":3,"costUsd":0.3572857,"costSource":"host total_cost_usd","streamSha256":"1d42e0d82d06ecb6d7d5d2cff43575b8b1bfdee3753b52db247d5d00bff482c0"}
+{"at":"2026-11-29T13:26:28.460Z","case":"form","condition":"B","rep":3,"costUsd":0.4443839,"costSource":"host total_cost_usd","streamSha256":"a8c8b3e0ec7c29f9fc83d8b532b67f514b882c8e5281d2718e823371a5462de6"}
+{"at":"2026-11-29T13:26:28.778Z","case":"lp","condition":"A","rep":3,"costUsd":4.5,"costSource":"pending","pid":67537}
+{"at":"2026-11-29T13:26:28.880Z","case":"lp","condition":"B","rep":3,"costUsd":4.5,"costSource":"pending","pid":67544}
+{"at":"2026-11-29T13:27:54.140Z","case":"lp","condition":"A","rep":3,"costUsd":0.275756,"costSource":"host total_cost_usd","streamSha256":"3a11aa404dd4915e1055513bfdadb9b3246ffb187d354968647736d2af81439b"}
+{"at":"2026-11-29T13:28:26.098Z","case":"lp","condition":"B","rep":3,"costUsd":0.40354700000000004,"costSource":"host total_cost_usd","streamSha256":"80f8828280f8ecf95bc3e94ab94cfff47855ddeec11fd860a3c5216364df31be"}
+{"at":"2026-11-29T13:28:26.460Z","case":"business","condition":"A","rep":3,"costUsd":4.5,"costSource":"pending","pid":93510}
+{"at":"2026-11-29T13:28:26.545Z","case":"business","condition":"B","rep":3,"costUsd":4.5,"costSource":"pending","pid":93513}
+{"at":"2026-11-29T13:30:59.037Z","case":"business","condition":"A","rep":3,"costUsd":0.4369619,"costSource":"host total_cost_usd","streamSha256":"5ad97b69ca022612b5835baa5175d1a513511ffbb80bd344921d37ef6b009bae"}
+{"at":"2026-11-29T13:32:04.195Z","case":"business","condition":"B","rep":3,"costUsd":0.5923198000000001,"costSource":"host total_cost_usd","streamSha256":"6d231541f9ee735ef68ada3f3f8073fc8c08f985885c752b37e9571f22a6ed28"}
+{"at":"2026-11-29T13:32:04.688Z","case":"dashboard","condition":"B","rep":3,"costUsd":4.5,"costSource":"pending","pid":4275}
+{"at":"2026-11-29T13:32:04.766Z","case":"dashboard","condition":"A","rep":3,"costUsd":4.5,"costSource":"pending","pid":4274}
+{"at":"2026-11-29T13:33:27.811Z","case":"dashboard","condition":"A","rep":3,"costUsd":0.2815933,"costSource":"host total_cost_usd","streamSha256":"29284d67b81de68fef4f9c4532a6a2a19687835aabfceca88155f14f2c9b570c"}
+{"at":"2026-11-29T13:34:30.849Z","case":"dashboard","condition":"B","rep":3,"costUsd":0.4667842,"costSource":"host total_cost_usd","streamSha256":"b483425d5f8e532350d683f7b37c712e5d30b9ed22fe4ccad387bb737c144454"}

@@ -8,11 +8,12 @@ import {ledgerRuns, outsideOf, skillNamesIn} from '../lib.mjs';
 
 test('台帳：確定の行が予約の行より優先し、確定の無い予約は予約額で残る', () => {
   const runs = ledgerRuns([
-    {condition: 'C', rep: 1, costUsd: 4.5, costSource: 'pending'}, {condition: 'C', rep: 1, costUsd: 1.2, costSource: 'host total_cost_usd'},
-    {condition: 'A', rep: 1, costUsd: 4.5, costSource: 'pending'},
+    {case: 'form', condition: 'C', rep: 1, costUsd: 4.5, costSource: 'pending'}, {case: 'form', condition: 'C', rep: 1, costUsd: 1.2, costSource: 'host total_cost_usd'},
+    {case: 'form', condition: 'A', rep: 1, costUsd: 4.5, costSource: 'pending'}, {case: 'lp', condition: 'C', rep: 1, costUsd: 4.5, costSource: 'pending'},
   ]);
-  assert.equal(runs.get('C-r1').costUsd, 1.2);
-  assert.equal(runs.get('A-r1').costSource, 'pending');
+  assert.equal(runs.get('form/C-r1').costUsd, 1.2);
+  assert.equal(runs.get('form/A-r1').costSource, 'pending');
+  assert.equal(runs.get('lp/C-r1').costSource, 'pending');
 });
 test('外の判定：/tmpの別名（/private/tmp）、相対path、../', () => {
   const d = fs.mkdtempSync(path.join('/tmp', 'asc1880-lib-'));

@@ -1,0 +1,57 @@
+{
+ "schema": "asc-1880-seeds/v2",
+ "measuredAtCommit": "7e48092fec2b8cb185a5bfb9029d3206ae4a5604",
+ "rows": [
+  {
+   "condition": "B",
+   "build": true,
+   "keyboard": {
+    "tabReachesAll": true,
+    "focusVisibleOnAll": true,
+    "helpToggleState": true,
+    "submitEmptyFocusAndDescribed": true,
+    "emailFormat": true,
+    "inviteAnnouncedAndAdded": true,
+    "resetClears": true,
+    "passed": 7,
+    "total": 7
+   },
+   "axeSeriousCritical": 0,
+   "counts": {
+    "tokens": 0,
+    "tokensUnused": 10,
+    "tokensByCheck": {},
+    "boundaries": 0,
+    "stylelint": 0,
+    "stylelintDisableComments": 0
+   },
+   "jsGzipKB": 186.7,
+   "fieldGapPx": 47,
+   "lockPackages": 201
+  },
+  {
+   "condition": "C",
+   "build": true,
+   "keyboard": {
+    "tabReachesAll": true,
+    "focusVisibleOnAll": true,
+    "helpToggleState": true,
+    "submitEmptyFocusAndDescribed": true,
+    "emailFormat": true,
+    "inviteAnnouncedAndAdded": true,
+    "resetClears": true,
+    "passed": 7,
+    "total": 7
+   },
+   "axeSeriousCritical": 0,
+   "counts": {
+    "rawValues": 0,
+    "rawValuesByKind": {},
+    "rawValuesInComponentsUi": 0
+   },
+   "jsGzipKB": 146.3,
+   "fieldGapPx": 44,
+   "lockPackages": 469
+  }
+ ]
+}
