@@ -31,7 +31,7 @@
 | MIT Axiomatic Design Group, [General Axiomatic Design Concepts](https://web.mit.edu/axiom/www/introduction.shtml) | 全文 | 4領域（顧客・機能・物理・工程）。FRは機能上の必要を完全に特徴づける独立な要求の最小集合。制約は「許容できる解の境界」。独立公理「FRの独立性を維持する」、情報公理「情報量を最小にする」。設計行列の行はFR、列はDP。zigzaggingで上位DPを選んでから下位FRへ分解する |
 | Suh & Do, [Axiomatic design of software systems](https://www.axiomaticdesign.com/wp-content/uploads/cirp_ad_of_software.pdf), CIRP Annals 49 (2000) | 全文（著者側の公開PDF） | ソフトウェアではDPはdata・入力、行列の要素はmethod、「行と対応するDPの積がそのFRを生む」ものをmoduleと定義。葉のFR-DP-Aijで全体の設計行列を作り、分解の判断の一貫性を確かめる。非対角要素が結合の主因。対角要素から実装し、flow chart（module junction）の順で組み立てる |
 | MIT OCW ESD.33 Systems Engineering, Summer 2010, [Lecture 6](https://ocw.mit.edu/courses/esd-33-systems-engineering-summer-2010/resources/mitesd_33sum10_lec06/) | 本文の大部分（PDFの独自符号化を手元で復号。図の一部は読めない） | 「独立公理を満たすには設計行列は対角か三角でなければならない」。制約は入力制約と系の制約の2種類。DSMはネットワークの隣接行列で、partitioningで結合要素を見つける。「相互作用はそれほど悪いか？それが系を優れたものにする」という問いも示す |
-| Fradinho et al., Procedia CIRP 53 (2016)（[公開PDF](https://axiomaticdesign.com/wp-content/uploads/finding-the-minimum-information-content-in-2-fr-2-dp-coupl_2016_procedia-ci.pdf)） | 全文 | Suhの定理の引用（二次資料）：定理1（DPがFRより少なければ結合かFRを満たせない）、定理2（FR＞DPで結合した設計は、行列のn×nの部分行列が三角なら、DPを足して同数にすることで非結合化できる）、定理3（DPが多ければ冗長設計で、uncoupled・decoupled・coupledのいずれかへ縮約できる）、定理4（理想はDPとFRが同数）。正方行列で対角＝uncoupled、三角＝decoupled（正しい順序で調整すれば独立公理に適合）、それ以外＝coupled |
+| Fradinho et al., Procedia CIRP 53 (2016)（[公開PDF](https://axiomaticdesign.com/wp-content/uploads/finding-the-minimum-information-content-in-2-fr-2-dp-coupl_2016_procedia-ci.pdf)） | 全文 | Suhの定理の引用（二次資料）：定理1（DPがFRより少なければ結合かFRを満たせない）、定理2（FR＞DPで結合した設計は、行列のn×nの部分行列が三角なら、DPを足して同数にすることで非結合化できる）、定理3（DPが多ければ冗長設計で、uncoupled・decoupled・coupledのいずれかへ縮約できる。Fradinhoの引用の文言で、Suhの原文は未確認）、定理4（理想はDPとFRが同数）。正方行列で対角＝uncoupled、三角＝decoupled（正しい順序で調整すれば独立公理に適合）、それ以外＝coupled |
 | HKUST IEEM 513の講義頁（[AxiomDes](https://ieda.ust.hk/dfaculty/ajay/courses/ieem513/Design/AxiomDes.html)） | 全文 | 「DPiとFRiを並べ替えて三角にできればdecoupled」（二次資料。並べ替えの定義の確認に使用） |
 | Giordano et al., Decoding the grammar of design theory for LLMs, ICED25 (2025)（[Cambridge](https://www.cambridge.org/core/journals/proceedings-of-the-design-society/article/decoding-the-grammar-of-design-theory-for-large-language-models-the-case-of-axiomatic-design-theory/EA35F875908C8B43631539B770692AD5)） | 公開頁（全文公開）を取得toolの要約で確認 | LLMの性能は測っていない。専門家でもFR/DPの注釈は負担が大きく、一文から複数のDPが読めるなど曖昧さがあると述べ、promptingだけで確実に抽出できる見込みは低いとする（取得toolの要約による。原文の文言は照合していない）。LLMによるFR/DP抽出の効果の根拠には使えない |
 | Kim, Suh & Kim, Design of software systems based on axiomatic design（1991） | 未取得（ScienceDirectが403） | 書誌だけ確認。内容は使っていない |
@@ -58,6 +58,8 @@
 | 4. 対角の要素がすべて影響あり（各DPが対のFRに影響する） | 対角が0なら`invalid-pairing`、?なら`undetermined`、Cは前提5に従い範囲に含めばX・範囲外なら0として扱う |
 | 5. 条件付きの影響（C）があれば、分析の範囲（環境・flag・設定）が宣言されている | `undetermined`（理由：範囲） |
 
+複数の前提を満たさないときは、1→2→3→5→4の順で最初に当たったラベルを出し、他の理由も併記する。cases.jsonの共通反例（AD-C）のFRは出典を持つ（省略は「承認済み要求（合成）」）。構造ケース（AD-S）のFRは手順の計算を試す記号で、前提1の対象外とする。
+
 ### FR
 
 - 対象の要求を満たすために、**互いに独立に満たし・変更できるべき**機能の要素。名詞（「注文」）ではなく、達成すべき結果として書く（「合計が明細の和に一致する」）。
@@ -68,7 +70,7 @@
 
 - FRを満たすために**変更できる**設計要素・選択（data構造、module・関数、設定値、schema、algorithmの選択）。対象SHAとpath・symbol等で特定する。
 - 変更範囲を宣言する（例：「入出力形式は固定し、実装だけを変える」）。同じコードでも変更範囲が違えば別のDPで、行列も変わる（AD-C04）。
-- **固定した契約の向こう側にはXを置かない**：DPの間の入出力形式・イベント・port等の契約を制約として固定したときは、その契約を変えない範囲でDPを変えても、契約の反対側のFRは変わらないので0とする（AD-C03・C04・C10）。契約の内容そのものをDPの変更範囲に含めるときだけXとする。契約を宣言しない受渡し（AD-C05の確定データ）は、データを渡す側の変更が受け取る側のFRを変え得るのでXとする。
+- **固定した契約の向こう側にはXを置かない**：DPの間の入出力形式・イベント・port等の契約を制約として固定したときは、その契約を変えない範囲でDPを変えても、契約の反対側のFRは変わらないので0とする（AD-C03・C04・C10）。契約の内容そのものをDPの変更範囲に含めるときだけXとする。契約を宣言しない受渡し（AD-C05の確定データ）は、データを渡す側の変更が受け取る側のFRを変え得るのでXとする。固定とする契約には出典（承認済み要求、または対象SHAに既にある契約とそのテスト）を求める。改善案の中で新しく契約を宣言して非対角のXを消した場合は、変更範囲が変わったので前後比較は`incomparable`とする。
 - 分析の範囲で変えない共有基盤（logger、DB driver、framework）はDPにしない。変える場合だけDPとして列に加える。
 
 ### 制約・共有基盤・非機能要件・動的影響
@@ -171,7 +173,7 @@
 
 - 入力：cases.jsonの`structural`と`design`の行列（FR/DPのID、対、セル4状態、条件と範囲、Evidence参照、対象SHA）。形式は#1870が決めてよいが、セルの意味と判定区分は本契約に従う。
 - 出力：判定区分、順序または循環の成分、?の位置と取り得る分類、未説明のXの一覧、「入力モデルの構造の検査である」旨。設計判断（`design`欄）は出力しない。
-- 受入：AD-S01〜S15と、AD-C01〜C15の行列を持つ本体・反転対照（`flip`・`flips`）・提案（`proposal`）・代替モデル（`alternative`）・子の分解（`children`）で、cases.jsonの構造の期待値と一致する（現在52件。`verify-cases.mjs`が数える範囲）。`bounds`は両端の意味で比べる。存在しない参照・古いSHA・重複ID・空の行列は不正入力として拒否する。
+- 受入：AD-S01〜S15と、AD-C01〜C15の行列を持つ本体・反転対照（`flip`・`flips`）・提案（`proposal`）・代替モデル（`alternative`）・子の分解（`children`）で、cases.jsonの構造の期待値と一致する（現在52件。`verify-cases.mjs`が数える範囲）。`bounds`は両端の意味で比べる。`order`は一意でないので、有効なトポロジカル順序かどうかで比べ、完全一致を求めない。存在しない参照・古いSHA・重複ID・空の行列は不正入力として拒否する。
 - 対象外：FR/DPの抽出、設計判断、情報公理、非対角の大きさ。
 - 既存の実装：`v05/evaluation/repository-graph/storage.mjs`の強連結成分は評価基盤の一部のため、依存として再利用しないことを推奨する。`verify-cases.mjs`は記録の照合用で、#1870の判定器として配布しない（必要なら#1870が設計・テストし直す）。
 
@@ -216,9 +218,9 @@
 
 ## 検証
 
-- `node docs/evidence/1869-ad-contract/verify-cases.mjs`：上の「構造判定の手順」どおりに、対を保った辺から循環とトポロジカル順序、?の両端を計算し、cases.jsonの構造の期待値と照合する。行列を持つ52件（構造ケースの行列13件のうちAD-S12を`byScope`の3通りで数えた15件、共通反例の本体15件、子の分解1件、反転対照・提案・代替モデル21件）がすべて一致した（`failures: []`、終了コード0）。AD-S13（前後比較）とAD-S14（import graph）は行列で計算しない。順序・循環の成分・`bounds`の中身は照合していない（区分だけ）。
+- `node docs/evidence/1869-ad-contract/verify-cases.mjs`：上の手順のうち区分の計算（前提2〜5と手順3〜5）を行い、cases.jsonの構造の期待値と照合する。前提1と、対の選び方による分類の比較は実装しない。行列の形とFR・DPの数の一致も確かめる。行列を持つ52件（構造ケースの行列13件のうちAD-S12を`byScope`の3通りで数えた15件、共通反例の本体15件、子の分解1件、反転対照・提案・代替モデル21件）がすべて一致した（`failures: []`、終了コード0）。AD-S13（前後比較）とAD-S14（import graph）は行列で計算しない。順序・循環の成分・`bounds`の中身は照合していない（区分だけ）。
 - 設計判断（`design`欄）は計算できない。Issueの共通反例表との整合は人が読んで確かめた。
-- 独立レビュー（Claude Code、新しいContext、Read/Glob/Grepだけ）を1回受け、Medium 7件・Low 5件の指摘を是正した。是正の内容はPRに記録する。
+- 独立レビュー（Claude Code、新しいContext、Read/Glob/Grepだけ）を受けた。1回目のMedium 7件・Low 5件、2回目（別のContext）のMedium 2件・Low 6件を是正した。是正の内容はPRに記録する。
 - 製品コードは変更していない。
 
 ## 限界
