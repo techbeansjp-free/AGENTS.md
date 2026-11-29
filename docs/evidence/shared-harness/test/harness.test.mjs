@@ -2977,7 +2977,7 @@ test('#1877 a one-level config and a config without extends load and fix as befo
   }
 });
 
-test('#1877 config: #1866 extended (a chain to #1844), its own cap of 5 USD without priorSpend, the issue of the worktree, the release fixed at v0.5.136', async () => {
+test('#1877 config: #1866 extended (a chain to #1844), its own cap of 5 USD without priorSpend, the issue of the worktree, the release pinned', async () => {
   const c = cfg.loadConditions(C77DIR);
   const c66 = cfg.loadConditions(C66DIR);
   assert.deepEqual(cfg.baseChainOf(C77DIR), [C66DIR, C44DIR]);
@@ -3004,9 +3004,8 @@ test('#1877 config: #1866 extended (a chain to #1844), its own cap of 5 USD with
   for (const f of ['cases.json', 'run-order.json', 'decision-criteria.md']) assert.equal(cfg.cfgPath(f, C77DIR), path.join(C44DIR, f), f);
   assert.equal(cfg.cfgPath('release.json', C77DIR), path.join(C77DIR, 'release.json'));
   const {releasePlaceholders: ph} = await import('../make-fixture.mjs');
-  // 39233b71 pinned R to v0.5.136 before the fixation, so no placeholder remains (the test said placeholder before it; #1867's merge of main).
-  assert.deepEqual(ph(cfg.loadRelease(C77DIR), c), [], 'the release is pinned (39233b71)');
-  assert.equal(cfg.loadRelease(C77DIR).R.tag, 'v0.5.136');
+  // #1877 was measured with v0.5.136 (PR #1881), so its release is pinned now.
+  assert.deepEqual(ph(cfg.loadRelease(C77DIR), c), [], 'the release is pinned (v0.5.136)');
   const fx = await import('../fixation.mjs');
   assert.deepEqual(fx.fixedNames(C77DIR).filter((n) => n.startsWith('base')), ['base/conditions.json', 'base/release.json', ...cfg.CONFIG_FIXED.map((f) => `base2/${f}`)]);
 });

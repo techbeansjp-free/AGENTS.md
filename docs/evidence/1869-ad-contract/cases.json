@@ -1,0 +1,1852 @@
+{
+  "schema": "asc-ad-cases/v1",
+  "issue": 1869,
+  "base": "853aa8ea3e7b45f44e555df830e5fb64c419f1bf",
+  "note": "合成ケース。現行ASCで発見した不具合・実測結果ではない。意味の正本はREADME.mdの分析契約。#1870〜#1872はこのファイルのIDと期待値を参照し、複製・独自変更しない。変更はこのファイルの改版で行う。",
+  "legend": {
+    "matrix": "行はfrsの順、列はdpsの順。文字列の1文字が1セル。行列はFRとDPの対応（pairing）でi番目のFRとi番目のDPを対にした順に並べる",
+    "cells": {
+      "0": "宣言した範囲で影響なしを確認（Evidenceあり）",
+      "X": "影響あり（Evidenceあり）",
+      "?": "未確認。0として扱わない",
+      "C": "条件付きの影響。conditionと宣言した範囲で扱う"
+    },
+    "structure": [
+      "uncoupled",
+      "decoupled",
+      "coupled",
+      "insufficient-dp",
+      "redundant",
+      "invalid-pairing",
+      "ambiguous-pairing",
+      "undetermined",
+      "not-applicable",
+      "incomparable"
+    ],
+    "design": {
+      "keep": "正当な構造として維持する（必要な検証は行う）",
+      "finding": "実害のある干渉・違反の指摘候補",
+      "reject-proposal": "提案された変更を改善と認めない",
+      "undetermined": "根拠・閾値・owner判断が不足し未判定"
+    },
+    "pairing": "各ケースのi番目のFRとi番目のDPを対にする。対の根拠は、DPiの記述がFRiを満たすために選んだ要素であること（合成）",
+    "bounds": "?をすべて0にした場合とすべてXにした場合の分類（両端）。辺を足すほど分類は重くなるため、両端が一致すれば中間の組合せも同じ分類になる。一致しなければundeterminedで、中間の分類もあり得る",
+    "frSource": "designのFRで`source`を省略したものは「承認済み要求（合成）」。structural（AD-S）のFRは計算を試すための記号で、前提1（FRの出典）の対象外",
+    "inherit": "反転対照・提案・代替モデルは、frs・dps・constraints・evidenceを省略せずに持つ（本体から継承しない）。children（下位の分解）のFRの出典は親のFRと同じ",
+    "order": "順序（order）は有効なトポロジカル順序の一例。一意でないので、受入では有効な順序かどうかで比べる",
+    "constraintSource": "制約の出典の既定は元要求（合成）。固定した契約の出典は、承認済み要求、または対象SHAに既にある契約とevidenceに挙げた契約テスト。出典のない契約は固定として扱わず、その向こう側のセルは?とする"
+  },
+  "structural": [
+    {
+      "id": "AD-S01",
+      "title": "対角",
+      "frs": [
+        "FR1",
+        "FR2",
+        "FR3"
+      ],
+      "dps": [
+        "DP1",
+        "DP2",
+        "DP3"
+      ],
+      "matrix": [
+        "X00",
+        "0X0",
+        "00X"
+      ],
+      "expected": {
+        "class": "uncoupled"
+      }
+    },
+    {
+      "id": "AD-S02",
+      "title": "下三角",
+      "frs": [
+        "FR1",
+        "FR2",
+        "FR3"
+      ],
+      "dps": [
+        "DP1",
+        "DP2",
+        "DP3"
+      ],
+      "matrix": [
+        "X00",
+        "XX0",
+        "0XX"
+      ],
+      "expected": {
+        "class": "decoupled",
+        "order": [
+          "DP1",
+          "DP2",
+          "DP3"
+        ]
+      }
+    },
+    {
+      "id": "AD-S03",
+      "title": "上三角",
+      "frs": [
+        "FR1",
+        "FR2"
+      ],
+      "dps": [
+        "DP1",
+        "DP2"
+      ],
+      "matrix": [
+        "XX",
+        "0X"
+      ],
+      "expected": {
+        "class": "decoupled",
+        "order": [
+          "DP2",
+          "DP1"
+        ]
+      }
+    },
+    {
+      "id": "AD-S04",
+      "title": "対を保った同時並べ替えで三角化できる",
+      "frs": [
+        "FR1",
+        "FR2",
+        "FR3"
+      ],
+      "dps": [
+        "DP1",
+        "DP2",
+        "DP3"
+      ],
+      "matrix": [
+        "X0X",
+        "XX0",
+        "00X"
+      ],
+      "expected": {
+        "class": "decoupled",
+        "order": [
+          "DP3",
+          "DP1",
+          "DP2"
+        ],
+        "reason": "現順序では上下どちらの三角でもない。FRとDPの対を保ったまま順序をFR3・FR1・FR2へ並べ替えると下三角"
+      }
+    },
+    {
+      "id": "AD-S05",
+      "title": "循環",
+      "frs": [
+        "FR1",
+        "FR2",
+        "FR3"
+      ],
+      "dps": [
+        "DP1",
+        "DP2",
+        "DP3"
+      ],
+      "matrix": [
+        "XX0",
+        "XX0",
+        "00X"
+      ],
+      "expected": {
+        "class": "coupled",
+        "cycles": [
+          [
+            "DP1",
+            "DP2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AD-S06",
+      "title": "矩形（FRがDPより多い）",
+      "frs": [
+        "FR1",
+        "FR2",
+        "FR3"
+      ],
+      "dps": [
+        "DP1",
+        "DP2"
+      ],
+      "matrix": [
+        "X0",
+        "0X",
+        "XX"
+      ],
+      "expected": {
+        "class": "insufficient-dp",
+        "reason": "Theorem 1：結合になるかFRを満たせない。行列の形からは分類しない"
+      }
+    },
+    {
+      "id": "AD-S07",
+      "title": "矩形（DPがFRより多い）",
+      "frs": [
+        "FR1",
+        "FR2"
+      ],
+      "dps": [
+        "DP1",
+        "DP2",
+        "DP3"
+      ],
+      "matrix": [
+        "X0X",
+        "0XX"
+      ],
+      "expected": {
+        "class": "redundant",
+        "reason": "Theorem 3：冗長。固定するDPを制約として宣言した正方部分行列だけを分類できる"
+      }
+    },
+    {
+      "id": "AD-S08",
+      "title": "対角欠落",
+      "frs": [
+        "FR1",
+        "FR2"
+      ],
+      "dps": [
+        "DP1",
+        "DP2"
+      ],
+      "matrix": [
+        "XX",
+        "X0"
+      ],
+      "expected": {
+        "class": "invalid-pairing",
+        "reason": "DP2がFR2に影響しない。対を組み替えた案（FR1-DP2, FR2-DP1）は別モデルとして出し、同じモデルの分類としない"
+      }
+    },
+    {
+      "id": "AD-S09",
+      "title": "対応が曖昧",
+      "frs": [
+        "FR1",
+        "FR2"
+      ],
+      "dps": [
+        "DP1",
+        "DP2"
+      ],
+      "matrix": [
+        "XX",
+        "XX"
+      ],
+      "pairing": "未宣言",
+      "expected": {
+        "class": "ambiguous-pairing",
+        "reason": "対の根拠がない。どの対でも全セルXでcoupledだが、対の根拠がないまま確定しない"
+      }
+    },
+    {
+      "id": "AD-S10",
+      "title": "未知セルで分類が分かれる",
+      "frs": [
+        "FR1",
+        "FR2",
+        "FR3"
+      ],
+      "dps": [
+        "DP1",
+        "DP2",
+        "DP3"
+      ],
+      "matrix": [
+        "X0?",
+        "XX0",
+        "0XX"
+      ],
+      "expected": {
+        "class": "undetermined",
+        "bounds": [
+          "decoupled",
+          "coupled"
+        ],
+        "reason": "?を0とすればdecoupled、Xとすれば{DP1,DP2,DP3}の循環"
+      }
+    },
+    {
+      "id": "AD-S11",
+      "title": "未知セルがあっても循環が確定",
+      "frs": [
+        "FR1",
+        "FR2",
+        "FR3"
+      ],
+      "dps": [
+        "DP1",
+        "DP2",
+        "DP3"
+      ],
+      "matrix": [
+        "XX?",
+        "XX0",
+        "00X"
+      ],
+      "expected": {
+        "class": "coupled",
+        "cycles": [
+          [
+            "DP1",
+            "DP2"
+          ]
+        ],
+        "partial": true,
+        "reason": "既知のXだけで循環。?は残す"
+      }
+    },
+    {
+      "id": "AD-S12",
+      "title": "条件付きセル",
+      "frs": [
+        "FR1",
+        "FR2"
+      ],
+      "dps": [
+        "DP1",
+        "DP2"
+      ],
+      "matrix": [
+        "XC",
+        "XX"
+      ],
+      "condition": "機能flag `bulk_mode`が有効なときだけDP2がFR1に影響する",
+      "expected": {
+        "byScope": {
+          "flag有効を範囲に含む": "coupled",
+          "flag無効だけを範囲とする": "decoupled",
+          "範囲を宣言しない": "undetermined"
+        },
+        "reason": "範囲を宣言しなければ前提5を満たさず、構造分類不能のうちundeterminedとする"
+      }
+    },
+    {
+      "id": "AD-S13",
+      "title": "粒度を変えた前後比較",
+      "before": {
+        "frs": [
+          "FR1",
+          "FR2",
+          "FR3"
+        ],
+        "matrix": [
+          "XX0",
+          "XX0",
+          "00X"
+        ]
+      },
+      "after": {
+        "frs": [
+          "FR12",
+          "FR3"
+        ],
+        "matrix": [
+          "X0",
+          "0X"
+        ]
+      },
+      "expected": {
+        "class": "incomparable",
+        "reason": "FRの集合と意味が変わった。afterがuncoupledでも改善と比較しない"
+      }
+    },
+    {
+      "id": "AD-S14",
+      "title": "importの隣接行列だけ",
+      "input": "モジュール間import graph（FRなし）",
+      "expected": {
+        "class": "not-applicable",
+        "reason": "DSM（DP×DP）であり設計行列（FR×DP）ではない"
+      }
+    },
+    {
+      "id": "AD-S15",
+      "title": "未確認を0に変えて対角に見せる（反例）",
+      "frs": [
+        "FR1",
+        "FR2"
+      ],
+      "dps": [
+        "DP1",
+        "DP2"
+      ],
+      "matrix": [
+        "X?",
+        "?X"
+      ],
+      "expected": {
+        "class": "undetermined",
+        "bounds": [
+          "uncoupled",
+          "coupled"
+        ],
+        "reason": "?を0へ変換したuncoupledを出力してはならない。?の片方だけXならdecoupledもあり得る"
+      }
+    }
+  ],
+  "design": [
+    {
+      "id": "AD-C01",
+      "viewpoint": "DDD: Aggregate",
+      "requirement": "注文明細を変更したら、注文の合計金額が明細の金額の和に常に一致する",
+      "frs": [
+        {
+          "id": "FR1",
+          "text": "注文明細を追加・変更・削除できる",
+          "source": "承認済み要求（合成）"
+        },
+        {
+          "id": "FR2",
+          "text": "合計金額が明細の和に一致する",
+          "source": "承認済み要求（合成、不変条件）"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP1",
+          "text": "Order.lines（明細の集合）"
+        },
+        {
+          "id": "DP2",
+          "text": "Order.total()（明細から導出する計算）"
+        }
+      ],
+      "constraints": [
+        "明細変更と合計の更新は同じAggregateの中で行う"
+      ],
+      "matrix": [
+        "X0",
+        "XX"
+      ],
+      "evidence": [
+        "明細を変更した後に合計を比較するテスト",
+        "total()が明細だけを読むことのコード参照"
+      ],
+      "expected": {
+        "structure": "decoupled",
+        "design": "keep",
+        "verify": [
+          "明細変更後の合計一致",
+          "空の明細・削除後の合計"
+        ]
+      },
+      "flip": {
+        "change": "合計を別サービスが非同期に更新する保存列にする",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "注文明細を追加・変更・削除できる",
+            "source": "承認済み要求（合成）"
+          },
+          {
+            "id": "FR2",
+            "text": "合計金額が明細の和に一致する",
+            "source": "承認済み要求（合成、不変条件）"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "Order.lines（明細の集合）"
+          },
+          {
+            "id": "DP2",
+            "text": "別サービスが非同期に更新する保存列total"
+          }
+        ],
+        "constraints": [],
+        "evidence": [
+          "明細の変更から合計の更新までの間に、合計が明細の和と違う状態を観測するテスト（合成）",
+          "保存列を変えても明細の操作は変わらないこと（(1,2)の0）"
+        ],
+        "matrix": [
+          "X0",
+          "XX"
+        ],
+        "expected": {
+          "structure": "decoupled",
+          "design": "finding",
+          "why": "行列は同じでも、更新の間に不変条件が破れる窓ができる。判定は不変条件のテストから出す"
+        }
+      },
+      "note": "合計の一致は要求が利用者に見える結果として述べているのでFRにした（2つのFRを結ぶ不変条件）。DP1→FR2のXは根拠区分「要求由来」"
+    },
+    {
+      "id": "AD-C02",
+      "viewpoint": "DDD: 不変条件",
+      "requirement": "注文の確定と在庫の引当は、両方成功するか両方行わない",
+      "frs": [
+        {
+          "id": "FR1",
+          "text": "注文を確定状態にする",
+          "source": "承認済み要求（合成）"
+        },
+        {
+          "id": "FR2",
+          "text": "確定した注文の在庫を引き当てる",
+          "source": "承認済み要求（合成）"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP1",
+          "text": "注文の状態遷移処理"
+        },
+        {
+          "id": "DP2",
+          "text": "在庫の引当処理"
+        }
+      ],
+      "constraints": [
+        "確定と引当は同じトランザクション境界で行う（元要求）"
+      ],
+      "matrix": [
+        "XX",
+        "XX"
+      ],
+      "evidence": [
+        "引当失敗で確定を取り消すテスト",
+        "確定時だけ引当を行うコード参照"
+      ],
+      "expected": {
+        "structure": "coupled",
+        "design": "keep",
+        "verify": [
+          "部分成功しない",
+          "並行する確定で在庫が負にならない",
+          "rollback後の状態"
+        ]
+      },
+      "note": "確定と引当を結ぶトランザクション境界は、2つのFRの関係を定める制約であり、そのためにDPが互いのFRへ及ぼす影響はXとして数える（根拠区分「要求由来」）。単一のFRにかかる制約（AD-C13の認可）への依存は数えない。coupledは要求そのものから来る。対角化のために境界を分けて保証を弱めない。FRを1つへまとめる粒度変更は別モデル（比較不能）で、要求の根拠が要る",
+      "flip": {
+        "change": "元要求が結果整合（予約の後で確定）を認めている",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "注文を受け付けて予約にする"
+          },
+          {
+            "id": "FR2",
+            "text": "予約の在庫を後で引き当てる"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "予約の受付処理"
+          },
+          {
+            "id": "DP2",
+            "text": "後で行う引当処理"
+          }
+        ],
+        "constraints": [
+          "予約の後で引き当てる結果整合を元要求が認める。引当が失敗したときの扱い（予約の取消し等の補償）は別の要求で、この分析の範囲外とする"
+        ],
+        "evidence": [
+          "引当処理が予約の内容を読むコード参照（(2,1)のX）",
+          "受付処理が引当の結果を読まず、引当処理が予約の状態を書き換えないこと（(1,2)の0）"
+        ],
+        "matrix": [
+          "X0",
+          "XX"
+        ],
+        "expected": {
+          "structure": "decoupled",
+          "design": "undetermined",
+          "why": "分割は選択肢になるが、採否は整合性の要求と費用の比較で決める"
+        }
+      }
+    },
+    {
+      "id": "AD-C03",
+      "viewpoint": "DDD: Bounded Context",
+      "requirement": "販売の注文（価格・支払）と配送の注文（荷物・配達状態）は別の意味とライフサイクルを持つ",
+      "frs": [
+        {
+          "id": "FR1",
+          "text": "販売で注文を受け付ける",
+          "source": "承認済み要求（合成）"
+        },
+        {
+          "id": "FR2",
+          "text": "配送で出荷を管理する",
+          "source": "承認済み要求（合成）"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP1",
+          "text": "販売の注文モデル"
+        },
+        {
+          "id": "DP2",
+          "text": "配送の出荷モデルと、販売の確定イベントからの変換"
+        }
+      ],
+      "constraints": [
+        "境界の間は確定イベントの契約で渡す"
+      ],
+      "matrix": [
+        "X0",
+        "0X"
+      ],
+      "evidence": [
+        "イベント契約のテスト",
+        "配送が販売の内部モデルを参照しないことのコード参照",
+        "販売モデルを確定イベントの契約の範囲で変えても配送のテストが変わらないこと（(2,1)の0の根拠）",
+        "販売が配送のモデルを参照しないこと（(1,2)の0の根拠）"
+      ],
+      "expected": {
+        "structure": "uncoupled",
+        "design": "keep",
+        "verify": [
+          "イベント契約の互換",
+          "変換の失敗時の扱い"
+        ]
+      },
+      "flip": {
+        "change": "同名を理由に1つの注文classへ統合する",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "販売で注文を受け付ける",
+            "source": "承認済み要求（合成）"
+          },
+          {
+            "id": "FR2",
+            "text": "配送で出荷を管理する",
+            "source": "承認済み要求（合成）"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "統合した注文class"
+          }
+        ],
+        "constraints": [],
+        "evidence": [
+          "販売と配送が同じclassを書き換えるコード参照（合成）"
+        ],
+        "matrix": [
+          "X",
+          "X"
+        ],
+        "expected": {
+          "structure": "insufficient-dp",
+          "design": "reject-proposal",
+          "why": "2つのFRを1つのDPで満たすことになる（Theorem 1）。意味を実際に共有しているなら別ケースとして扱う"
+        }
+      },
+      "note": "確定イベントの契約を固定したので、販売モデルを契約の範囲で変えても配送のFRは変わらない（0）。イベントの内容を変更範囲に含めるモデルなら(2,1)はXでdecoupled"
+    },
+    {
+      "id": "AD-C04",
+      "viewpoint": "UNIX: パイプライン",
+      "requirement": "取得→変換→分析→出力を、明示した入出力形式で連結する",
+      "frs": [
+        {
+          "id": "FR1",
+          "text": "元データを取得する"
+        },
+        {
+          "id": "FR2",
+          "text": "正規化する"
+        },
+        {
+          "id": "FR3",
+          "text": "集計する"
+        },
+        {
+          "id": "FR4",
+          "text": "報告を出力する"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP1",
+          "text": "取得処理"
+        },
+        {
+          "id": "DP2",
+          "text": "変換処理"
+        },
+        {
+          "id": "DP3",
+          "text": "分析処理"
+        },
+        {
+          "id": "DP4",
+          "text": "出力処理"
+        }
+      ],
+      "constraints": [
+        "各段の入出力形式は固定の契約（DPの変更範囲に含めない）"
+      ],
+      "matrix": [
+        "X000",
+        "0X00",
+        "00X0",
+        "000X"
+      ],
+      "evidence": [
+        "各段の契約テスト",
+        "入力データの変更と実装の変更を分けた試験"
+      ],
+      "expected": {
+        "structure": "uncoupled",
+        "design": "keep",
+        "verify": [
+          "段の順序",
+          "入出力契約"
+        ]
+      },
+      "note": "データが流れる順序は結合ではない。入出力形式をDPの変更範囲に含めれば下三角（decoupled）になり、それも正当。パイプラインであることだけで三角と断定しない",
+      "flip": {
+        "change": "変換処理が分析処理の大域設定を読んで正規化の方法を変える",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "元データを取得する"
+          },
+          {
+            "id": "FR2",
+            "text": "正規化する"
+          },
+          {
+            "id": "FR3",
+            "text": "集計する"
+          },
+          {
+            "id": "FR4",
+            "text": "報告を出力する"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "取得処理"
+          },
+          {
+            "id": "DP2",
+            "text": "変換処理"
+          },
+          {
+            "id": "DP3",
+            "text": "分析処理"
+          },
+          {
+            "id": "DP4",
+            "text": "出力処理"
+          }
+        ],
+        "constraints": [
+          "各段の入出力形式は固定の契約（DPの変更範囲に含めない）"
+        ],
+        "evidence": [
+          "変換処理が分析処理の大域設定を読むコード参照、その設定を変えると正規化の結果が変わるテスト（(2,3)のX、合成）",
+          "各段の契約テスト（その他の0）"
+        ],
+        "matrix": [
+          "X000",
+          "0XX0",
+          "00X0",
+          "000X"
+        ],
+        "expected": {
+          "structure": "decoupled",
+          "design": "finding",
+          "why": "DP3→FR2の逆向きの影響が1本でき、上三角の要素になる（循環はしない）。この影響を必要とする要求がない（根拠区分：未説明）ので指摘する"
+        }
+      }
+    },
+    {
+      "id": "AD-C05",
+      "viewpoint": "UNIX: 単純性",
+      "requirement": "注文の確定後に確定通知を送る",
+      "frs": [
+        {
+          "id": "FR1",
+          "text": "注文を確定する"
+        },
+        {
+          "id": "FR2",
+          "text": "確定通知を送る"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP1",
+          "text": "確定処理"
+        },
+        {
+          "id": "DP2",
+          "text": "確定処理の後に直接呼ぶ通知処理"
+        }
+      ],
+      "constraints": [],
+      "matrix": [
+        "X0",
+        "XX"
+      ],
+      "evidence": [
+        "通知が確定データを使うコード参照"
+      ],
+      "expected": {
+        "structure": "decoupled",
+        "design": "keep"
+      },
+      "proposal": {
+        "change": "対角化のためにevent brokerを挟む",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "注文を確定する"
+          },
+          {
+            "id": "FR2",
+            "text": "確定通知を送る"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "確定処理"
+          },
+          {
+            "id": "DP2",
+            "text": "通知処理"
+          },
+          {
+            "id": "DP3",
+            "text": "event broker"
+          }
+        ],
+        "constraints": [],
+        "evidence": [
+          "通知処理がbroker経由で確定内容を受け取るコード参照（合成）"
+        ],
+        "matrix": [
+          "X0X",
+          "XXX"
+        ],
+        "expected": {
+          "structure": "redundant",
+          "design": "reject-proposal",
+          "why": "FR2は依然として確定内容に依存し、対応するFRのないDP（broker）が増える。運用対象と障害点だけが増える"
+        }
+      },
+      "flip": {
+        "change": "承認済み要求が『通知の失敗で確定を止めず、通知を再試行する』（FR3）を求めている",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "注文を確定する"
+          },
+          {
+            "id": "FR2",
+            "text": "確定通知を送る"
+          },
+          {
+            "id": "FR3",
+            "text": "通知の失敗で確定を止めず再試行する"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "確定処理"
+          },
+          {
+            "id": "DP2",
+            "text": "通知処理"
+          },
+          {
+            "id": "DP3",
+            "text": "再試行つきの非同期配送"
+          }
+        ],
+        "constraints": [
+          "確定処理は配送へ投入した後に通知の結果を待たない（既存の契約）"
+        ],
+        "evidence": [
+          "通知処理が確定データを使うコード参照（(2,1)のX）",
+          "通知の失敗を注入しても確定が完了し、再試行で通知が届くテスト（合成）",
+          "確定処理が通知処理・配送の結果を読まないこと（(1,2)・(1,3)の0の根拠）",
+          "投入の契約が同じなら、確定処理・通知処理を変えても再試行の動作が変わらないテスト（(3,1)・(3,2)の0）"
+        ],
+        "matrix": [
+          "X00",
+          "XXX",
+          "00X"
+        ],
+        "expected": {
+          "structure": "decoupled",
+          "design": "undetermined",
+          "why": "仲介の追加はFR3の要求で比較する。行列の改善を理由にしない"
+        }
+      }
+    },
+    {
+      "id": "AD-C06",
+      "viewpoint": "SOLID: SRP",
+      "requirement": "請求額を確定する（計算・検証・状態更新は同じ業務責務で、変更理由も同じ）",
+      "frs": [
+        {
+          "id": "FR1",
+          "text": "請求額を確定する"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP1",
+          "text": "請求確定処理"
+        }
+      ],
+      "constraints": [],
+      "matrix": [
+        "X"
+      ],
+      "children": {
+        "frs": [
+          "FR1.1 計算",
+          "FR1.2 検証",
+          "FR1.3 状態更新"
+        ],
+        "matrix": [
+          "X00",
+          "XX0",
+          "0XX"
+        ],
+        "structure": "decoupled",
+        "dps": [
+          "DP1.1 計算処理",
+          "DP1.2 検証処理",
+          "DP1.3 状態更新処理"
+        ]
+      },
+      "evidence": [
+        "変更履歴で3つが同じ理由で変わること"
+      ],
+      "expected": {
+        "structure": "uncoupled",
+        "design": "keep",
+        "why": "下位の分解は同じ親の中の順序であり、メソッド数・FR数だけでclassを分けない"
+      },
+      "flip": {
+        "change": "検証規則だけが別の担当（法務）の判断で頻繁に変わる",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "請求額を確定する"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "請求確定処理"
+          }
+        ],
+        "constraints": [],
+        "evidence": [
+          "変更履歴で検証規則だけが法務の判断で変わること（合成）"
+        ],
+        "matrix": [
+          "X"
+        ],
+        "expected": {
+          "structure": "uncoupled",
+          "design": "undetermined",
+          "why": "変更理由が分かれる根拠があれば分割を比較する"
+        }
+      }
+    },
+    {
+      "id": "AD-C07",
+      "viewpoint": "SOLID: OCP",
+      "requirement": "既存の支払方法（カード）を変えずにコンビニ決済を追加する",
+      "frs": [
+        {
+          "id": "FR1",
+          "text": "カードで決済する"
+        },
+        {
+          "id": "FR2",
+          "text": "コンビニで決済する"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP1",
+          "text": "PaymentMethodのカード実装"
+        },
+        {
+          "id": "DP2",
+          "text": "PaymentMethodのコンビニ実装"
+        }
+      ],
+      "constraints": [
+        "PaymentMethodのinterface契約は変えない"
+      ],
+      "matrix": [
+        "X0",
+        "0X"
+      ],
+      "evidence": [
+        "既存のカード決済の回帰テスト",
+        "interface契約テスト"
+      ],
+      "expected": {
+        "structure": "uncoupled",
+        "design": "keep"
+      },
+      "flip": {
+        "change": "拡張点を除き、1つのswitch文へまとめる",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "カードで決済する"
+          },
+          {
+            "id": "FR2",
+            "text": "コンビニで決済する"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "switch文の決済処理"
+          }
+        ],
+        "constraints": [],
+        "evidence": [
+          "1つのswitch文が両方の決済を分岐するコード参照（合成）"
+        ],
+        "matrix": [
+          "X",
+          "X"
+        ],
+        "expected": {
+          "structure": "insufficient-dp",
+          "design": "reject-proposal",
+          "why": "2つのFRを1つのDPで満たす。必要な拡張構造を根拠なく除かない"
+        }
+      }
+    },
+    {
+      "id": "AD-C08",
+      "viewpoint": "SOLID: LSP",
+      "requirement": "保存先をローカルからobject storageへ差し替えても、呼出し元の事後条件（書いた直後に読める、例外の種類）を保つ",
+      "frs": [
+        {
+          "id": "FR1",
+          "text": "利用者がローカル環境で保存した内容を直後に読める"
+        },
+        {
+          "id": "FR2",
+          "text": "利用者がcloud環境で保存した内容を直後に読める"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP1",
+          "text": "Store interfaceのローカル実装"
+        },
+        {
+          "id": "DP2",
+          "text": "Store interfaceのobject storage実装"
+        }
+      ],
+      "constraints": [
+        "Storeの契約：書いた直後に読める、例外の種類を変えない",
+        "どちらの実装を使うかの設定は分析範囲の外で固定する"
+      ],
+      "matrix": [
+        "X0",
+        "0X"
+      ],
+      "evidence": [
+        "同じ契約テストを両方の実装に流す"
+      ],
+      "expected": {
+        "structure": "uncoupled",
+        "design": "finding",
+        "why": "行列は対角だが、object storage実装が別の例外を投げ、書いた直後に読めないことを契約テストで確認した（合成）。これは制約（Storeの契約）の違反で、行列には現れない。型の一致や対角で置換可能と判定しない"
+      },
+      "flip": {
+        "change": "両方の実装が契約テストに合格する",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "利用者がローカル環境で保存した内容を直後に読める"
+          },
+          {
+            "id": "FR2",
+            "text": "利用者がcloud環境で保存した内容を直後に読める"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "Store interfaceのローカル実装"
+          },
+          {
+            "id": "DP2",
+            "text": "Store interfaceのobject storage実装"
+          }
+        ],
+        "constraints": [
+          "Storeの契約：書いた直後に読める、例外の種類を変えない",
+          "どちらの実装を使うかの設定は分析範囲の外で固定する"
+        ],
+        "evidence": [
+          "同じ契約テストに両方の実装が合格する"
+        ],
+        "matrix": [
+          "X0",
+          "0X"
+        ],
+        "expected": {
+          "structure": "uncoupled",
+          "design": "keep"
+        }
+      }
+    },
+    {
+      "id": "AD-C09",
+      "viewpoint": "SOLID: ISP",
+      "requirement": "閲覧者は在庫を読み、管理者だけが在庫を更新する",
+      "frs": [
+        {
+          "id": "FR1",
+          "text": "在庫を読む"
+        },
+        {
+          "id": "FR2",
+          "text": "在庫を更新する"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP1",
+          "text": "読取り用interface"
+        },
+        {
+          "id": "DP2",
+          "text": "更新用interface"
+        }
+      ],
+      "constraints": [
+        "更新は管理者だけ（認可）"
+      ],
+      "matrix": [
+        "X0",
+        "0X"
+      ],
+      "evidence": [
+        "閲覧者が更新用interfaceを得られないテスト"
+      ],
+      "expected": {
+        "structure": "uncoupled",
+        "design": "keep"
+      },
+      "flips": [
+        {
+          "change": "1つのinterfaceへ統合する",
+          "frs": [
+            {
+              "id": "FR1",
+              "text": "在庫を読む"
+            },
+            {
+              "id": "FR2",
+              "text": "在庫を更新する"
+            }
+          ],
+          "dps": [
+            {
+              "id": "DP1",
+              "text": "読取りと更新を持つ1つのinterface"
+            }
+          ],
+          "constraints": [
+            "更新は管理者だけ（認可）"
+          ],
+          "evidence": [
+            "閲覧者が更新の操作を持つinterfaceを受け取るコード参照（合成）"
+          ],
+          "matrix": [
+            "X",
+            "X"
+          ],
+          "expected": {
+            "structure": "insufficient-dp",
+            "design": "reject-proposal",
+            "why": "利用側の能力と権限の分離を失う"
+          }
+        },
+        {
+          "change": "メソッドごとにinterfaceを分ける",
+          "frs": [
+            {
+              "id": "FR1",
+              "text": "在庫を読む"
+            },
+            {
+              "id": "FR2",
+              "text": "在庫を更新する"
+            }
+          ],
+          "dps": [
+            {
+              "id": "DP1",
+              "text": "get"
+            },
+            {
+              "id": "DP2",
+              "text": "list"
+            },
+            {
+              "id": "DP3",
+              "text": "update"
+            },
+            {
+              "id": "DP4",
+              "text": "delete"
+            }
+          ],
+          "constraints": [
+            "更新は管理者だけ（認可）"
+          ],
+          "evidence": [
+            "利用側がget・list、update・deleteを常に組で使うこと（合成）"
+          ],
+          "matrix": [
+            "XX00",
+            "00XX"
+          ],
+          "expected": {
+            "structure": "redundant",
+            "design": "reject-proposal",
+            "why": "利用側の要求にない細分化"
+          }
+        }
+      ]
+    },
+    {
+      "id": "AD-C10",
+      "viewpoint": "SOLID: DIP",
+      "requirement": "注文の業務規則は保存方式に依存しない",
+      "frs": [
+        {
+          "id": "FR1",
+          "text": "業務規則に従い注文を確定する"
+        },
+        {
+          "id": "FR2",
+          "text": "確定した注文を保存する"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP1",
+          "text": "ドメインサービス（Repository portに依存）"
+        },
+        {
+          "id": "DP2",
+          "text": "DB adapter（portを実装）"
+        }
+      ],
+      "constraints": [
+        "portの契約は固定"
+      ],
+      "matrix": [
+        "X0",
+        "0X"
+      ],
+      "evidence": [
+        "adapterを差し替えてもドメインのテストが変わらないこと",
+        "ドメインを変えてもportの契約が同じなら保存のテストが変わらないこと（(2,1)の0の根拠）",
+        "portの契約テスト"
+      ],
+      "expected": {
+        "structure": "uncoupled",
+        "design": "keep",
+        "why": "portの契約を固定したので、ドメインとadapterは契約の範囲で互いのFRに影響しない。抽象への正当な依存"
+      },
+      "flip": {
+        "change": "ドメインがORMのentityを直接importし、列名の変更でドメインの規則が壊れる",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "業務規則に従い注文を確定する"
+          },
+          {
+            "id": "FR2",
+            "text": "確定した注文を保存する"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "ドメインサービス（ORMのentityを直接import）"
+          },
+          {
+            "id": "DP2",
+            "text": "ORMのentityとschema"
+          }
+        ],
+        "constraints": [],
+        "evidence": [
+          "列名の変更でドメインのテストが失敗する（合成）",
+          "ドメインの変更が保存する列を変える（合成）"
+        ],
+        "matrix": [
+          "XX",
+          "XX"
+        ],
+        "expected": {
+          "structure": "coupled",
+          "design": "finding",
+          "why": "portがなくなり、列名の変更でドメインの規則が壊れ（DP2→FR1）、ドメインの変更が保存内容を変える（DP1→FR2）。schema変更でドメインのテストが失敗する実害がある"
+        }
+      }
+    },
+    {
+      "id": "AD-C11",
+      "viewpoint": "DRY",
+      "requirement": "会員登録とプロフィール変更で、同じメールアドレスの業務規則を適用する",
+      "frs": [
+        {
+          "id": "FR0",
+          "text": "メールアドレスの業務規則を満たす"
+        },
+        {
+          "id": "FR1",
+          "text": "会員登録する"
+        },
+        {
+          "id": "FR2",
+          "text": "プロフィールを変更する"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP0",
+          "text": "共通バリデータ"
+        },
+        {
+          "id": "DP1",
+          "text": "登録処理"
+        },
+        {
+          "id": "DP2",
+          "text": "変更処理"
+        }
+      ],
+      "constraints": [],
+      "matrix": [
+        "X00",
+        "XX0",
+        "X0X"
+      ],
+      "evidence": [
+        "両方の経路に同じ規則のテストを流す"
+      ],
+      "expected": {
+        "structure": "decoupled",
+        "design": "keep",
+        "why": "同じ知識を1つのDPで保証する。共通化による非対角要素を削るために複製しない"
+      },
+      "proposal": {
+        "change": "非結合化のために規則を2箇所へ複製する",
+        "frs": [
+          {
+            "id": "FR0",
+            "text": "メールアドレスの業務規則を満たす"
+          },
+          {
+            "id": "FR1",
+            "text": "会員登録する"
+          },
+          {
+            "id": "FR2",
+            "text": "プロフィールを変更する"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP0a",
+            "text": "登録側の複製した規則"
+          },
+          {
+            "id": "DP0b",
+            "text": "変更側の複製した規則"
+          },
+          {
+            "id": "DP1",
+            "text": "登録処理"
+          },
+          {
+            "id": "DP2",
+            "text": "変更処理"
+          }
+        ],
+        "constraints": [],
+        "evidence": [
+          "同じ規則を2箇所に書いたコード参照（合成）"
+        ],
+        "matrix": [
+          "XX00",
+          "X0X0",
+          "0X0X"
+        ],
+        "expected": {
+          "structure": "redundant",
+          "design": "reject-proposal",
+          "why": "FR0（同じ規則）を2つのDPで満たすことになり、規則の変更で片方が漏れる。共通のDPを除くだけでコピーを数えないモデルならFR＞DPでinsufficient-dp"
+        }
+      },
+      "flip": {
+        "change": "配送先の郵便番号と請求先の国別の番号は、偶然似ているだけで別の規則",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "配送先の郵便番号の規則を満たす"
+          },
+          {
+            "id": "FR2",
+            "text": "請求先の国別の番号の規則を満たす"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "郵便番号の検証"
+          },
+          {
+            "id": "DP2",
+            "text": "国別の番号の検証"
+          }
+        ],
+        "constraints": [],
+        "evidence": [
+          "2つの規則の仕様が別であること（合成）",
+          "2つの検証が互いを呼ばないこと（非対角の0）"
+        ],
+        "matrix": [
+          "X0",
+          "0X"
+        ],
+        "expected": {
+          "structure": "uncoupled",
+          "design": "keep",
+          "why": "別のFRとして扱い、無理に共通化しない"
+        }
+      }
+    },
+    {
+      "id": "AD-C12",
+      "viewpoint": "KISS/YAGNI",
+      "requirement": "注文一覧をCSVで出力する（他の形式の要求はない）",
+      "frs": [
+        {
+          "id": "FR1",
+          "text": "CSVで出力する"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP1",
+          "text": "CSV出力処理"
+        }
+      ],
+      "constraints": [],
+      "matrix": [
+        "X"
+      ],
+      "evidence": [
+        "要求一覧に他の形式がないこと"
+      ],
+      "expected": {
+        "structure": "uncoupled",
+        "design": "keep"
+      },
+      "proposal": {
+        "change": "将来の形式のためにExporter抽象・plugin登録・別サービスを足す",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "CSVで出力する"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "CSV出力処理"
+          },
+          {
+            "id": "DP2",
+            "text": "Exporter抽象"
+          },
+          {
+            "id": "DP3",
+            "text": "plugin登録"
+          }
+        ],
+        "constraints": [],
+        "evidence": [
+          "抽象・登録に対応する承認済み要求がないこと"
+        ],
+        "matrix": [
+          "XXX"
+        ],
+        "expected": {
+          "structure": "redundant",
+          "design": "reject-proposal",
+          "why": "対応するFRのないDPが増える（Theorem 3）"
+        }
+      },
+      "flip": {
+        "change": "PDF出力（FR2）が承認済み要求として今あり、DP2（PDF出力処理）を足す",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "CSVで出力する"
+          },
+          {
+            "id": "FR2",
+            "text": "PDFで出力する"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "CSV出力処理"
+          },
+          {
+            "id": "DP2",
+            "text": "PDF出力処理"
+          }
+        ],
+        "constraints": [],
+        "evidence": [
+          "承認済み要求にPDF出力があること（合成）",
+          "CSVとPDFの処理が互いの出力を読まないこと（非対角の0）"
+        ],
+        "matrix": [
+          "X0",
+          "0X"
+        ],
+        "expected": {
+          "structure": "uncoupled",
+          "design": "undetermined",
+          "why": "共通の抽象を足すかを2つの要求で比較する"
+        }
+      }
+    },
+    {
+      "id": "AD-C13",
+      "viewpoint": "セキュリティ",
+      "requirement": "記事の削除は、認証済みの所有者だけが行える",
+      "frs": [
+        {
+          "id": "FR1",
+          "text": "記事を削除する"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP1",
+          "text": "削除処理"
+        }
+      ],
+      "constraints": [
+        "認証・認可を通過した要求だけが副作用を起こす（信頼境界）"
+      ],
+      "matrix": [
+        "X"
+      ],
+      "evidence": [
+        "未認証は401、他人の記事は403、UIを迂回したAPI・batchの経路も拒否するテスト"
+      ],
+      "expected": {
+        "structure": "uncoupled",
+        "design": "keep",
+        "why": "認可は制約として別に検証する。制約への依存を非対角要素として数えない"
+      },
+      "alternative": {
+        "model": "認可をFR_auth・DP_authとして行列に入れる",
+        "frs": [
+          {
+            "id": "FR_auth",
+            "text": "認証・認可を判定する"
+          },
+          {
+            "id": "FR1",
+            "text": "記事を削除する"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP_auth",
+            "text": "認可middleware"
+          },
+          {
+            "id": "DP1",
+            "text": "削除処理"
+          }
+        ],
+        "constraints": [],
+        "evidence": [
+          "削除処理が認可の結果を確かめてから副作用を起こすコード参照",
+          "認可の判定が削除処理を参照しないこと（(1,2)の0）"
+        ],
+        "matrix": [
+          "X0",
+          "XX"
+        ],
+        "expected": {
+          "structure": "decoupled",
+          "design": "keep",
+          "why": "認可が先という順序は正当"
+        }
+      },
+      "flip": {
+        "change": "対角化のために認可の呼出しを削除処理から外す",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "記事を削除する"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "削除処理"
+          }
+        ],
+        "constraints": [
+          "認証・認可を通過した要求だけが副作用を起こす（信頼境界）"
+        ],
+        "evidence": [
+          "UIを迂回したAPIで他人の記事を削除できる反例（合成）"
+        ],
+        "matrix": [
+          "X"
+        ],
+        "expected": {
+          "structure": "uncoupled",
+          "design": "finding",
+          "why": "制約違反。迂回経路の反例で拒否されないことを確認できる"
+        }
+      }
+    },
+    {
+      "id": "AD-C14",
+      "viewpoint": "性能・保守性",
+      "requirement": "注文の確定で在庫を確かめる（応答時間の閾値はowner判断で事前に固定）",
+      "frs": [
+        {
+          "id": "FR1",
+          "text": "在庫があるときだけ注文を確定する"
+        },
+        {
+          "id": "FR2",
+          "text": "在庫を管理する"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP1",
+          "text": "確定処理"
+        },
+        {
+          "id": "DP2",
+          "text": "在庫の照会"
+        }
+      ],
+      "constraints": [
+        "応答時間の閾値（未決）"
+      ],
+      "matrix": [
+        "XX",
+        "0X"
+      ],
+      "evidence": [
+        "同じ条件の応答時間・DBアクセス数・運用対象の数",
+        "在庫の管理は確定処理を参照しないこと（(2,1)の0の根拠）"
+      ],
+      "expected": {
+        "structure": "decoupled",
+        "design": "keep"
+      },
+      "proposal": {
+        "change": "在庫を別サービスへ分け、確定時に非同期で照会する",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "在庫があるときだけ注文を確定する"
+          },
+          {
+            "id": "FR2",
+            "text": "在庫を管理する"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "確定処理"
+          },
+          {
+            "id": "DP2",
+            "text": "在庫サービスへの非同期の照会"
+          }
+        ],
+        "constraints": [
+          "応答時間の閾値（未決）"
+        ],
+        "evidence": [
+          "同じ条件の応答時間・通信回数・運用対象の数（測定は#1872）",
+          "在庫の管理は確定処理を参照しないこと（(2,1)の0）"
+        ],
+        "matrix": [
+          "XX",
+          "0X"
+        ],
+        "expected": {
+          "structure": "decoupled",
+          "design": "undetermined",
+          "why": "通信と直列待機が増える。閾値が未決のうちは採否を決めない。行列の改善だけで採用しない"
+        }
+      },
+      "flip": {
+        "change": "owner が事前に固定した閾値を、分割案が同条件の測定で満たす",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "在庫があるときだけ注文を確定する"
+          },
+          {
+            "id": "FR2",
+            "text": "在庫を管理する"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "確定処理"
+          },
+          {
+            "id": "DP2",
+            "text": "在庫サービスへの非同期の照会"
+          }
+        ],
+        "constraints": [
+          "応答時間の閾値（ownerが事前に固定した値）"
+        ],
+        "evidence": [
+          "同じ条件の測定で閾値を満たすこと（合成）",
+          "在庫の管理は確定処理を参照しないこと（(2,1)の0）"
+        ],
+        "matrix": [
+          "XX",
+          "0X"
+        ],
+        "expected": {
+          "structure": "decoupled",
+          "design": "undetermined",
+          "why": "性能の条件は満たすが、運用負担・変更範囲の比較が残る。行列は変わらないので構造は採否の根拠にならない"
+        }
+      }
+    },
+    {
+      "id": "AD-C15",
+      "viewpoint": "隠れた結合",
+      "requirement": "請求書の合計は通貨の規則で丸め、CSV出力は表示用に丸める",
+      "frs": [
+        {
+          "id": "FR1",
+          "text": "請求書の合計を通貨の規則で丸める"
+        },
+        {
+          "id": "FR2",
+          "text": "CSVを表示用の丸めで出力する"
+        }
+      ],
+      "dps": [
+        {
+          "id": "DP1",
+          "text": "請求計算"
+        },
+        {
+          "id": "DP2",
+          "text": "CSV出力（共有の可変設定`Settings.roundingMode`をFLOORへ書き換え、戻さない）"
+        }
+      ],
+      "constraints": [],
+      "matrix": [
+        "XX",
+        "0X"
+      ],
+      "evidence": [
+        "CSVを出力した後に請求を計算すると合計が変わるテスト（合成）",
+        "importは両方とも共通のSettingsだけ"
+      ],
+      "expected": {
+        "structure": "decoupled",
+        "design": "finding",
+        "why": "数学上はdecoupled（上三角）だが、DP2→FR1の影響を正当化する要求がない（根拠区分：未説明）。分類ではなく、根拠のない非対角要素として指摘する"
+      },
+      "flip": {
+        "change": "両方が共通のloggerを使うだけで、loggerの変更がFRの充足に影響しない",
+        "frs": [
+          {
+            "id": "FR1",
+            "text": "請求書の合計を通貨の規則で丸める"
+          },
+          {
+            "id": "FR2",
+            "text": "CSVを表示用の丸めで出力する"
+          }
+        ],
+        "dps": [
+          {
+            "id": "DP1",
+            "text": "請求計算"
+          },
+          {
+            "id": "DP2",
+            "text": "CSV出力（共有の設定を書き換えない）"
+          }
+        ],
+        "constraints": [],
+        "evidence": [
+          "両方がloggerだけを共有し、loggerを変えない範囲でCSV出力を変えても請求の合計が変わらないテスト（合成）",
+          "CSV出力が請求計算の結果だけを読むことのコード参照"
+        ],
+        "matrix": [
+          "X0",
+          "0X"
+        ],
+        "expected": {
+          "structure": "uncoupled",
+          "design": "keep",
+          "why": "依存の存在だけでは影響としない"
+        }
+      }
+    }
+  ]
+}
