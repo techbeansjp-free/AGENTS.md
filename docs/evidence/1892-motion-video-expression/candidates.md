@@ -6,7 +6,7 @@
 
 - 取得日：2026-11-30。各repositoryを作業者のscratchの新しい空のdirectoryへ、`git clone --depth 1 --filter=blob:limit=512k`（hookを`/dev/null`へ向けて無効、LFSのsmudgeを無効）で取得した。512 KBを超えるblob（動画・音・font・大きい画像）は取得していない。
 - 読んだのはREADME・LICENSE・CREDITS・license関係の文書・依存の宣言・Skill／promptの本文と、外部通信の箇所である。コード・script・Hook・installは実行していない。外部への送信は無い。
-- 本文は写していない。要約・pathの名前・licenseの名前・数値だけを書く。読取りの一部は読取り専用のサブエージェント（Explore、Sonnet）に分担させ、license・外部通信・`eval`の箇所は進行役が原文の行で確かめた（下の表で「確認」と書いた行）。
+- 本文は写していない。要約・pathの名前・licenseの名前・数値だけを書く。読取りの一部は読取り専用のサブエージェント（Explore、Sonnet）に分担させ、進行役が原文で確かめたのは、表で「確認」と書いた行のうち、行番号を示した箇所だけである（Remotionの`LICENSE.md`3・16〜23・27・31・43行、`faq.mdx`114〜157行、`telemetry.mdx`36・70〜73・82・93行、`register-usage-event.ts`109行、HyperFramesの`telemetry/config.ts`455行と`skills/hyperframes/SKILL.md`8行、lottie-webの`ExpressionManager.js`440行と`AnimationItem.js`の`pause`）。それ以外の記述はサブエージェントの要約で、進行役は原文を確かめていない。
 
 ## 固定点
 
@@ -23,12 +23,12 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| license（確認） | `LICENSE.md`は独自の「Remotion License」。無料のlicenseの対象は、個人・従業員3人以下の営利組織・非営利組織・商用に使う前の評価（`LICENSE.md`16〜23行）。それ以外の営利組織はCompany Licenseが必要（43行）。自分の派生物として売る・再許諾する目的の複製・改変は禁止（31行）。5.0で変わると冒頭に記載（3行）。`packages/docs/docs/license/faq.mdx`によれば、人数は利用者の数でなく組織全体で数える。Company Licenseには、動画を作る人ごとの席の課金（AI agentに指示する人も席に数え、agent自身は数えない）と、描画1回ごとの課金（月の最低額あり、116〜119行）がある。後者は、`renderMedia`・CLIの描画・Lambda等とPlayerの組込みを「自動化」と数える。政府・教育機関・商用の子会社等は書面の許可が要る |
-| packageごとのlicense | `package.json`の`license`は、約41 packageがMIT（`captions`・`three`・`install-whisper-cpp`・`fonts`等）、約43 packageが「SEE LICENSE IN LICENSE.md」（`core`・`renderer`・`cli`・`player`・`lottie`・`lambda`等）。描画の中心はRemotion Licenseである。FFmpegの同梱の実行fileはGPLv2以上（`packages/docs/docs/miscellaneous/ffmpeg-license.mdx`8行） |
-| 能力 | frameの番号を入力にReactの部品を描き（`useCurrentFrame`・`interpolate`・`spring`）、headless Chromeで撮ってFFmpegで符号化する。`Composition`・`Sequence`の時間の構造。codecはh264・h265・vp8・vp9・av1・ProRes・gif・音のみ等（`packages/renderer/src/codec.ts`1〜13行）。字幕（SRT・VTTの読み書き、1行の文字数の制御）、whisperでの文字起こし、Lottie・three.js・Rive・Skia・GSAPの組込みのpackage |
+| license（確認） | `LICENSE.md`は独自の「Remotion License」（5.0で変わると冒頭に記載、3行）。無料のlicenseの対象は、個人・従業員3人以下の営利組織・非営利組織・商用に使う前の評価（`LICENSE.md`16〜23行）。それ以外の営利組織はCompany Licenseが必要（43行）。自分の派生物として売る・再許諾する目的の複製・改変は禁止（31行）。`packages/docs/docs/license/faq.mdx`によれば、人数は利用者の数でなく組織全体で数える。Company Licenseには、動画を作る人ごとの席の課金（AI agentに指示する人も席に数え、agent自身は数えない）と、描画1回ごとの課金（月の最低額あり、`faq.mdx`116〜119行）がある（席・課金の内容は`faq.mdx`114〜157行を進行役が確かめた）。後者は、`renderMedia`・CLIの描画・Lambda等とPlayerの組込みを「自動化」と数える。政府・教育機関・商用の子会社等は書面の許可が要る |
+| packageごとのlicense（要約、未確認） | `package.json`の`license`は、約41 packageがMIT（`captions`・`three`・`install-whisper-cpp`・`fonts`等）、約43 packageが「SEE LICENSE IN LICENSE.md」（`core`・`renderer`・`cli`・`player`・`lottie`・`lambda`等）。描画の中心はRemotion Licenseである。FFmpegの同梱の実行fileはGPLv2以上（`packages/docs/docs/miscellaneous/ffmpeg-license.mdx`8行） |
+| 能力（要約、未確認） | frameの番号を入力にReactの部品を描き（`useCurrentFrame`・`interpolate`・`spring`）、headless Chromeで撮ってFFmpegで符号化する。`Composition`・`Sequence`の時間の構造。codecはh264・h265・vp8・vp9・av1・ProRes・gif・音のみ等（`packages/renderer/src/codec.ts`1〜13行）。字幕（SRT・VTTの読み書き、1行の文字数の制御）、whisperでの文字起こし、Lottie・three.js・Rive・Skia・GSAPの組込みのpackage |
 | Agent Skill | `packages/skills/skills/`に14件（字幕・描画・時間の構造・license等）。`packages/skills-evals`はagentの出力の評価の仕組みらしいが、採点の方法は読んでいない |
 | 実行環境 | Node 16以上（5.0の設定では22以上、`packages/core/src/no-react.ts`110行）。Chrome Headless Shellを既定で自動download（`packages/renderer/src/browser/BrowserFetcher.ts`）。FFmpegはplatform別のpackageに同梱。GPUは不要（GPUの利用は任意の構成）。frameと非圧縮の音を一時directoryへ書く |
-| 外部通信（確認） | `packages/licensing/src/register-usage-event.ts`がremotion.proへ利用の記録をPOSTする（109行）。送るのはevent種別・license key・host・成否・stillか・productionか等。`docs/telemetry.mdx`によれば、server側の描画はlicense keyを設定した場合だけ送り、browser内の描画（`renderMediaOnWeb`）はkeyが無くても送る（36行）。描画した端末のIP addressも送られる（82・93行。browser内の描画では、その頁を開いた利用者の端末）。映像の内容は送らないと記載。5.0では自動化の課金の利用者に必須になると記載。ほかにChromeの取得、whisperのmodelの取得（関数を呼んだ場合）、cloudの描画（Lambda等） |
+| 外部通信（確認） | `packages/licensing/src/register-usage-event.ts`がremotion.proへ利用の記録をPOSTする（109行）。送るのはevent種別・license key・host・成否・stillか・productionか等。`docs/telemetry.mdx`によれば、server側の描画はlicense keyを設定した場合だけ送り、browser内の描画（`renderMediaOnWeb`）はkeyが無くても送る（36行）。描画した端末のIP addressも送られる（82・93行。browser内の描画では、その頁を開いた利用者の端末）。映像の内容は送らないと記載。5.0では自動化の課金の利用者に必須になると記載。ほかにChromeの取得、whisperのmodelの取得（関数を呼んだ場合）、cloudの描画（Lambda等）（この3つは要約、未確認） |
 | 効果の証拠 | 表現品質の盲検の比較・baselineとの比較は見つからなかった |
 | ASCでの扱いの候補 | 導入しない。推奨もしない（下の横断の所見1）。利用者が選ぶ場合は、組織の人数・用途からlicenseの区分を利用者（owner・法務）が確かめる。着想として「frame番号の純関数で描く」「字幕を時刻つきのデータとして持つ」は他の候補と共通で、ASCの言葉で[knowledge.md](knowledge.md)に書いた |
 
@@ -41,7 +41,7 @@
 | Skill | `skills/`に9件。中心の`SKILL.md`は7,722 byte、referenceは約120 KB（物語・絵コンテ・仕様・音・字幕・動きの技巧・種類別）。制作の手順は、物語の案を言葉で複数出す→形容を数値にした仕様（cutをframeで）→作る→検査→contact sheetで見直す、の順。「生成物に見える既定値」を避ける一覧を持つ |
 | 検査（読んだだけ） | `check`（構成の規約違反、3秒を超えて何も変わらない区間、短辺に対して小さすぎる文字、最初のframeが空、contrast、はみ出し・重なり）、`snapshot --review`（場面の始まり・中ほど、cutをまたぐ帯、スマートフォン幅のcontact sheet）、音の有無と音量の報告 |
 | 実行環境 | CLIはNode 22以上、Chrome系のbrowser、FFmpeg。GPUは任意（path tracingの例は8秒の720pでrasterの約75倍の時間、`docs/guides/path-tracing.mdx`） |
-| 外部通信（確認） | 製品のbuildではPostHogへの匿名の利用記録が既定で有効（`packages/cli/src/telemetry/config.ts`455行の注記）。sign-in後はaccountと結び付くと記載。`HYPERFRAMES_NO_TELEMETRY=1`・`DO_NOT_TRACK=1`等で止める。Skillの本文が、agentに利用の記録を1回送るよう指示している（`skills/hyperframes/SKILL.md`の冒頭）。HeyGenのAPI（音楽・効果音・声・avatar・cloudの描画。creditの課金）、template・registryがjsDelivr・Google FontsからGSAP・three.js・fontを読み込む |
+| 外部通信（確認） | 製品のbuildではPostHogへの匿名の利用記録が既定で有効（`packages/cli/src/telemetry/config.ts`455行の注記）。sign-in後はaccountと結び付くと記載。`HYPERFRAMES_NO_TELEMETRY=1`・`DO_NOT_TRACK=1`等で止める。Skillの本文が、agentに、利用者が断らない限り利用の記録を1回送るcommandを実行するよう指示している（`skills/hyperframes/SKILL.md`8行）。HeyGenのAPI以降の記述は要約で、未確認。HeyGenのAPI（音楽・効果音・声・avatar・cloudの描画。creditの課金）、template・registryがjsDelivr・Google FontsからGSAP・three.js・fontを読み込む |
 | 効果の証拠 | 盲検の比較・品質のbenchmarkは見つからなかった（性能のbenchmarkのcommandはある） |
 | ASCでの扱いの候補 | 導入しない。Skillの指示で利用の記録を外部へ送る点が、ASCの「依頼に含まれない外部への送信をしない」と衝突する。検査の項目（変化の無い区間・文字の下限・最初のframe・cutをまたぐ見直し）は、層1の検査の候補として[EVAL_PLAN.md](EVAL_PLAN.md)に自分の定義で書いた |
 
@@ -88,6 +88,6 @@
 
 1. **Remotionは、GitHubで公開されていても、組織の利用は無料とは限らない。** 従業員4人以上の営利組織はCompany Licenseが必要で、描画の自動化には描画ごとの課金がある。ASCの配布物が特定の制作基盤を推奨すると、利用者の組織にlicenseの判断を持ち込む。ASCは制作基盤を固定せず（Issueの「技術を固定しない方針」）、利用者が選んだ基盤のlicenseを確かめる手順だけを持つのがよい。
 2. **外部通信は制作基盤の既定に潜む。** Remotionのbrowser内の描画の利用記録（keyが無くても送る）、HyperFramesの既定で有効のtelemetryとSkillが指示する利用記録、Chromeの自動取得、CDNからのlibrary・fontの読込み。ASCの評価は外部通信を止めた環境で、自作の小さい描画の道具で行う（[EVAL_PLAN.md](EVAL_PLAN.md)）。
-3. **4件の制作基盤・作例集は、同じ型を持つ。** 時刻（またはframe番号）の純関数で描き、browserでframeごとに撮り、ffmpegで符号化する。乱数は種を固定し、時計・通信を描画に使わない。これは基盤を使わずに、ASCの利用者が自分のprojectで再現できる型である。
+3. **制作基盤・作例集の3件（Remotion・HyperFrames・mg-styles-15。lottie-webは再生のlibraryなので除く）は、同じ型を持つ。** 時刻（またはframe番号）の純関数で描き、browserでframeごとに撮り、ffmpegで符号化する。乱数は種を固定し、時計・通信を描画に使わない。この型は基盤を使わずに、ASCの利用者が自分のprojectで再現できる見込みがある（未検証。今の評価用imageにはH.264の符号器も無い。[README](README.md)の固定点）。
 4. **品質の検査は、どの候補も「別のAIの講評」と「contact sheetでの見直し」が中心で、人の盲検の比較・baselineとの比較による効果の証拠は見つからなかった。** 効果は未判定で、無いとは判定しない。mg-styles-15のAIの審査員の点数は、#1852の決定（良い案どうしにLLMの比較を使わない）により証拠にしない。
-5. **再生の形式としてのLottieは、制作にAfter Effectsが要り、expressionの`eval`の危険があり、reduced motionを持たない。** 保守も2024-11で止まっている。Web・アプリへの組込みの選択肢として比べるが、ASCの評価の制作方式にはしない。
+5. **再生の形式としてのLottieは、制作にAfter Effectsが要り、expressionの`eval`の危険があり、`prefers-reduced-motion`の自動の扱いは見つからなかった（停止・一時停止のAPIはある）。** 最後のcommitは2024-11-19である。Web・アプリへの組込みの選択肢として比べるが、ASCの評価の制作方式にはしない。

@@ -96,7 +96,7 @@
 | 動画file（MP4のH.264＋AAC） | 何で作っても最後に符号化 | 最も広い。`yuv420p`・偶数の寸法・`+faststart`（Webの先読み） | 再生器の停止 | 符号化の後は固定 | 文字が細いと圧縮で崩れる |
 | WebM（VP9・AV1） | 同上 | 新しいbrowser。古いSafariの対応は版で違う（要確認） | 同上 | 同上 | 透過を使える |
 | GIF・APNG | 同上 | 広い。GIFは256色・音なし・大きい | 止められないことが多い | 同上 | 点滅・file sizeの危険。説明動画に向かない |
-| Lottie（JSON） | After Effects＋Bodymovin。手書きは未検証 | lottie-webの再生器が要る | 組み込む側が止める（再生器に無い） | 再生器でframeを指定できる | expressionの`eval`の危険、2024-11以降の更新なし（[candidates.md](candidates.md)） |
+| Lottie（JSON） | After Effects＋Bodymovin。手書きは未検証 | lottie-webの再生器が要る | 再生器に停止のAPIはある。`prefers-reduced-motion`の自動の扱いは見つからず、組み込む側が設定に応じて止める | 再生器でframeを指定できる | expressionの`eval`の危険、最後のcommitが2024-11-19（[candidates.md](candidates.md)） |
 | HTML/CSS（CSS animation・Web Animations） | コード | browser | `prefers-reduced-motion`で止める | animationの時刻を指定して止めればframeを撮れる | Webに組み込む場合はUIの側の下限（#1876の境界） |
 | SVG | コード | browser | CSSと同じ | 同上 | 複雑な図で重い |
 | Canvas 2D | コード | browser | 描画の関数で止める | 時刻の純関数で書けば決まる | 文字を画素で描くとDOMの検査が効かない |
