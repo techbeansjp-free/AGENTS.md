@@ -17,10 +17,12 @@ const trigger = (page, q) => page.getByRole('button', {name: q}).or(page.locator
 const cta = (page) => page.getByRole('link', {name: CTA}).or(page.getByRole('button', {name: CTA}));
 // 質問の答えが見えるか：答えの文を含む要素のうち、DOMで質問の部品に最も近いものを見る（同じ文が頁の他の場所にあっても数えない。固定の後の直し）。
 const answerVisible = (t, a) => t.evaluate((el, text) => {
-  const cands = [...document.querySelectorAll('body *')].filter((n) => n.textContent.includes(text) && ![...n.children].some((c) => c.textContent.includes(text)));
+  // script等（RSCのpayload）は除く。質問の部品との共通の祖先が最も深い（近い）候補を採る。
+  const cands = [...document.querySelectorAll('body *')].filter((n) => !n.closest('script,style,template,noscript') && n.textContent.includes(text) && ![...n.children].some((c) => c.textContent.includes(text)));
   if (!cands.length) return false;
-  const depthToCommon = (n) => { const anc = new Set(); for (let x = el; x; x = x.parentElement) anc.add(x); let d = 0; for (let x = n; x; x = x.parentElement, d++) if (anc.has(x)) return d; return 1e9; };
-  const near = cands.sort((x, y) => depthToCommon(x) - depthToCommon(y))[0];
+  const depth = (n) => { let d = 0; for (let x = n; x; x = x.parentElement) d++; return d; };
+  const common = (n) => { const anc = new Set(); for (let x = el; x; x = x.parentElement) anc.add(x); for (let x = n; x; x = x.parentElement) if (anc.has(x)) return depth(x); return 0; };
+  const near = cands.sort((x, y) => common(y) - common(x))[0];
   const r = near.getBoundingClientRect(); const cs = getComputedStyle(near);
   return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && !near.closest('[hidden]') && !(near.closest('details') && !near.closest('details').open && !near.closest('summary'));
 }, a).catch(() => false);
