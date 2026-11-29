@@ -379,6 +379,47 @@ test('前後比較：意味・粒度・範囲がそろうときだけ比べ、�
   assert.equal(compare(before, { ...fixed, matrix: [] }).valid, false);
 });
 
+test('前後比較：?で変わりうる数（循環・非対角のX・未説明のX）を確定した差として出さない', () => {
+  // レビューの反例：?をXとすると変更後も循環は2つのまま
+  const pb = model(['XX000', 'XX000', '00XX?', '00XX0', '000XX']);
+  const pa = model(['XX000', 'XX000', '00X0?', '00XX0', '000XX']);
+  // 変更前も?をXとすると{3,4}が{3,4,5}へ合流する（数は2のままでも分割が変わるので確定としない）
+  assert.equal(judge(pb).cyclesDetermined, false);
+  assert.equal(judge(pa).cyclesDetermined, false, '?をXとすると{3,4,5}ができる');
+  for (const [x, y] of [[pb, pa], [pa, pb]]) {
+    const r = compare(x, y);
+    assert.equal(r.comparable, true);
+    assert.equal(r.delta.cycleGroups, null, '循環が減った・増えたと出さない');
+    assert.equal(r.deltaBounds.cycleGroups, null);
+    assert.ok(r.undeterminedDelta.includes('cycleGroups'));
+    assert.equal(r.delta.offDiagonalX, null, '非対角の?があれば非対角のXの差も確定しない');
+    assert.equal(r.delta.unexplainedX, null);
+    assert.equal(r.delta.unknowns, 0, '?の数は確定している');
+  }
+  const r = compare(pb, pa);
+  assert.equal(r.before.cycleGroups, null);
+  assert.equal(r.after.cycleGroups, null);
+  assert.deepEqual(r.before.bounds.offDiagonalX, [5, 6]);
+  assert.deepEqual(r.after.bounds.offDiagonalX, [4, 5]);
+  assert.deepEqual(r.deltaBounds.offDiagonalX, [-2, 0]);
+  assert.deepEqual(r.deltaBounds.unexplainedX, [-2, 0]);
+  // ?が残っても分割が確定していれば循環の差は出す（非対角の数は範囲だけ）
+  const qb = model(['XX0?', 'XX00', '00X0', '000X']);
+  const qa = model(['X00?', 'XX00', '00X0', '000X']);
+  assert.equal(judge(qb).structure, 'coupled');
+  assert.equal(judge(qb).cyclesDetermined, true);
+  const q = compare(qb, qa);
+  assert.equal(q.after.structure, 'decoupled');
+  assert.equal(q.delta.cycleGroups, -1);
+  assert.equal(q.delta.offDiagonalX, null);
+  assert.deepEqual(q.deltaBounds.offDiagonalX, [-2, 0], '前後の?を独立に扱い、範囲だけ出す');
+  assert.deepEqual(q.deltaBounds.cycleGroups, [-1, -1]);
+  // ?がなければ従来どおりすべて確定
+  const full = compare(model(['XX0', 'XX0', '00X']), model(['X00', 'XX0', '00X']));
+  assert.deepEqual(full.undeterminedDelta, []);
+  assert.deepEqual(full.deltaBounds, { offDiagonalX: [-1, -1], cycleGroups: [-1, -1], unexplainedX: [-1, -1] });
+});
+
 test('規模の上限：500×500の行列を2秒未満で判定する', () => {
   const n = MAX_SIZE;
   let seed = 1870;

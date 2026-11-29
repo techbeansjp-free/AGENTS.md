@@ -50,6 +50,7 @@
 | `reasons` | 分類不能の理由（区分・理由・該当セル） |
 | `pairs`・`order`・`triangular` | 宣言した対、トポロジカル順序（対の列）、その順で行と列を同時に並べ替えた行列（下三角。セルは入力のまま） |
 | `cycles` | 強連結成分ごとのDP・FRと、循環を作る辺（`from` DP → `to` FR、セル、根拠ID） |
+| `cyclesDetermined` | `coupled`のとき、循環（強連結成分の分割）が?の値に依らず確定しているか。?を0とした側とXとした側で分割が一致するときだけ`true`（`partial`の`coupled`の`cycles`は?を0とした側の成分） |
 | `bounds`・`lowOrder`・`highOrder`・`potentialCycles` | `undetermined`のとき、?をすべて0・すべてXとした両端の分類と、それぞれの順序（循環する側は`null`）、すべてXとした側の循環（?の辺は理由付き） |
 | `unknowns`・`unknownCount` | ?の位置と理由（0へ変換しない）。`unknowns`は構造を計算したときだけ、`unknownCount`は常に出す |
 | `offDiagonal`・`unexplainedX` | 非対角のX（範囲に含むC）と根拠区分。区分が未宣言または`unexplained`のものは指摘候補。対が確定しない（`ambiguous-pairing`、または候補で非対角の集合が違う）ときは`null` |
@@ -65,7 +66,7 @@
 
 ## 前後比較（`asc-ad-comparison/v1`）
 
-`compare(before, after)`は、`level`、FRの集合・`text`・出典、DPの集合・`text`・`changeScope`、制約、対、範囲がすべて一致するときだけ比べ、非対角のX・循環の数・?の数・未説明のXの差、増えた・減った非対角のセル、DPごとの影響先の変化を出す。要約には両側の`syntheticEvidence`・`referencesResolved`も出す（根拠の質の差は比較不能の理由にはしない）。一致しない、確認済みのセルが?または条件付き（C）になった、Cの条件が変わった、同じ影響の根拠区分・制約の参照が変わった、?が増えた、対（候補を含む）が違う、対が確定しない、またはどちらかの構造が確定していない（`uncoupled`・`decoupled`・`coupled`以外。循環を0と数えない）ときは`incomparable`と理由を出す（FRの分割・統合、意味の書換え、新しい契約の宣言によるXの消去、?・範囲外のCへの置換、根拠区分の貼替えで改善に見せかけるケース）。FRの意味の同一性はtextの一致で近似しており、同じtextで意味を変えたモデルは検出できない。改善の採否は出さない。
+`compare(before, after)`は、`level`、FRの集合・`text`・出典、DPの集合・`text`・`changeScope`、制約、対、範囲がすべて一致するときだけ比べ、非対角のX・循環の数・?の数・未説明のXの差、増えた・減った非対角のセル、DPごとの影響先の変化を出す。要約には両側の`syntheticEvidence`・`referencesResolved`も出す（根拠の質の差は比較不能の理由にはしない）。一致しない、確認済みのセルが?または条件付き（C）になった、Cの条件が変わった、同じ影響の根拠区分・制約の参照が変わった、?が増えた、対（候補を含む）が違う、対が確定しない、またはどちらかの構造が確定していない（`uncoupled`・`decoupled`・`coupled`以外。循環を0と数えない）ときは`incomparable`と理由を出す（FRの分割・統合、意味の書換え、新しい契約の宣言によるXの消去、?・範囲外のCへの置換、根拠区分の貼替えで改善に見せかけるケース）。数のうち、?の値で変わりうるもの（非対角の?がある側の非対角のX・未説明のX、`cyclesDetermined: false`の側の循環の数）は要約で`null`とし、`bounds`に分かる範囲（非対角のX・未説明のXは`[既知の数, 既知の数+?の数]`、循環の数は確定したときだけ）を出す。差`delta`は両側が確定した数だけ出し、それ以外は`null`として`undeterminedDelta`に名前を、`deltaBounds`に両側の範囲から分かる差の範囲（前後の?は独立に扱う）を出す。?の数の差は常に確定している。FRの意味の同一性はtextの一致で近似しており、同じtextで意味を変えたモデルは検出できない。改善の採否は出さない。
 
 ## 使い方
 
@@ -101,7 +102,7 @@ node --test docs/evidence/1870-ad-matrix-judge/judge.test.mjs
 
 ## 検証
 
-- `node --test docs/evidence/1870-ad-matrix-judge/judge.test.mjs`：15件pass、0件fail（2026-11-29、macOS、Node 20.12.2）。内容：cases.json 52件の一致（区分、三角形が対を保った同時の並べ替えでセルを変えないこと、`cycles`・`bounds`・`partial`、cases.jsonの`order`が有効な順序であること、設計判断・合格を出さないこと）、AD-Cの正当な結合と未説明のXの出力、AD-S13・S14、?を0にしないこと、並べ替え（順序が一意でない場合を含む）、対の候補、前提の順序（継承したproperty名の条件を含む）、不正入力37種の拒否、resolverと一時Git repositoryでの実体の照合（末尾の改行・directory）、根拠区分と制約、決定論、前後比較、規模、CLIの終了コード。
+- `node --test docs/evidence/1870-ad-matrix-judge/judge.test.mjs`：16件pass、0件fail（2026-11-29、macOS、Node 20.12.2）。内容：cases.json 52件の一致（区分、三角形が対を保った同時の並べ替えでセルを変えないこと、`cycles`・`bounds`・`partial`、cases.jsonの`order`が有効な順序であること、設計判断・合格を出さないこと）、AD-Cの正当な結合と未説明のXの出力、AD-S13・S14、?を0にしないこと、並べ替え（順序が一意でない場合を含む）、対の候補、前提の順序（継承したproperty名の条件を含む）、不正入力37種の拒否、resolverと一時Git repositoryでの実体の照合（末尾の改行・directory）、根拠区分と制約、決定論、前後比較（?で変わりうる数を確定した差として出さないことを含む）、規模、CLIの終了コード。
 - 規模：500×500（下三角の約30%がX、約1%が?）の判定は2秒未満を表明する（実測：行列の生成と、非循環・循環の2回の判定を含むテスト全体で約0.7秒）。501件は不正入力として拒否する。`--repo`の照合（根拠1件ごとにgitを起動）はこの規模の確認の対象外。
 - `node docs/evidence/1869-ad-contract/verify-cases.mjs`：`checked: 52`、`failures: []`（cases.jsonを変えていないことの確認）。
 - `npx eslint docs/evidence/1870-ad-matrix-judge/`：error 0。

@@ -414,7 +414,16 @@ function classifyPairs(m, pairs, basisOk) {
   if (!unknowns.length || lowR.class === 'coupled') {
     out = { structure: lowR.class, partial: unknowns.length > 0, reasons: [] };
     if (lowR.order) Object.assign(out, { order: lowR.order.map(nodeRef), triangular: triangular(lowR.order) });
-    if (lowR.comps) out.cycles = cyclesOf(lowR.comps, false);
+    if (lowR.comps) {
+      out.cycles = cyclesOf(lowR.comps, false);
+      // ?が残るとき、循環（強連結成分の分割）は?を0とした側と?をXとした側で一致するときだけ確定とする。
+      // 辺を足すと分割は粗くなるだけなので、両端が一致すれば?のどの値でも同じ分割になる。
+      if (unknowns.length) {
+        const highR = analyze(n, eff, true, rank);
+        const part = (comps) => canon(comps.map((c) => [...c].sort((x, y) => x - y)).sort((x, y) => x[0] - y[0]));
+        out.cyclesDetermined = part(highR.comps) === part(lowR.comps);
+      } else out.cyclesDetermined = true;
+    }
   } else {
     const highR = analyze(n, eff, true, rank);
     if (highR.class === lowR.class) {
@@ -568,16 +577,30 @@ export function compare(before, after, opts = {}) {
       if (b.unknownCount > a.unknownCount) reasons.push(`未確認（?）が増えた: ${a.unknownCount}→${b.unknownCount}`);
     }
   }
-  const summary = (r) => ({
-    structure: r.structure,
-    partial: r.partial ?? false,
-    offDiagonalX: r.offDiagonal ? r.offDiagonal.length : null,
-    cycleGroups: DEFINITE.has(r.structure) ? (r.cycles ?? []).length : null,
-    unknowns: r.unknownCount ?? 0,
-    unexplainedX: r.unexplainedX ? r.unexplainedX.length : null,
-    syntheticEvidence: r.syntheticEvidence ?? false,
-    referencesResolved: r.referencesResolved ?? false,
-  });
+  // 数は、?の値によって変わりうるときnull（確定していない）とし、分かる範囲だけboundsに出す。
+  // 非対角の?は非対角のX・未説明のXの数を上に動かしうる（?がXなら根拠区分は未宣言）。
+  // 循環の数は、?をXにすると成分が合流・新生しうるので、両端の分割が一致するときだけ確定とする。
+  const summary = (r) => {
+    const k = r.unknownCount ?? 0;
+    const off = r.offDiagonal ? r.offDiagonal.length : null;
+    const unx = r.unexplainedX ? r.unexplainedX.length : null;
+    const cyclesKnown = DEFINITE.has(r.structure) && (r.structure !== 'coupled' || r.cyclesDetermined !== false);
+    return {
+      structure: r.structure,
+      partial: r.partial ?? false,
+      offDiagonalX: off !== null && k === 0 ? off : null,
+      cycleGroups: cyclesKnown ? (r.cycles ?? []).length : null,
+      unknowns: k,
+      unexplainedX: unx !== null && k === 0 ? unx : null,
+      bounds: {
+        offDiagonalX: off === null ? null : [off, off + k],
+        unexplainedX: unx === null ? null : [unx, unx + k],
+        cycleGroups: cyclesKnown ? [(r.cycles ?? []).length, (r.cycles ?? []).length] : null,
+      },
+      syntheticEvidence: r.syntheticEvidence ?? false,
+      referencesResolved: r.referencesResolved ?? false,
+    };
+  };
   if (!reasons.length && (a.offDiagonal === null || b.offDiagonal === null)) reasons.push('FR/DPの対が確定していない');
   // 循環を確定して計算した側どうしだけ比べる（undetermined等の循環を0と数えない）
   if (!reasons.length && (!DEFINITE.has(a.structure) || !DEFINITE.has(b.structure))) reasons.push(`構造が確定していない: ${a.structure}→${b.structure}`);
@@ -603,7 +626,16 @@ export function compare(before, after, opts = {}) {
     structure: { before: a.structure, after: b.structure },
     before: sa,
     after: sb,
-    delta: { offDiagonalX: sb.offDiagonalX - sa.offDiagonalX, cycleGroups: sb.cycleGroups - sa.cycleGroups, unknowns: sb.unknowns - sa.unknowns, unexplainedX: sb.unexplainedX - sa.unexplainedX },
+    // 確定していない数を含む差は出さず（null）、両側の範囲から分かる差の範囲だけdeltaBoundsに出す。
+    delta: Object.fromEntries(['offDiagonalX', 'cycleGroups', 'unknowns', 'unexplainedX'].map((f) => [f, sa[f] === null || sb[f] === null ? null : sb[f] - sa[f]])),
+    deltaBounds: Object.fromEntries(
+      ['offDiagonalX', 'cycleGroups', 'unexplainedX'].map((f) => {
+        const x = sa.bounds[f];
+        const y = sb.bounds[f];
+        return [f, x === null || y === null ? null : [y[0] - x[1], y[1] - x[0]]];
+      }),
+    ),
+    undeterminedDelta: ['offDiagonalX', 'cycleGroups', 'unexplainedX'].filter((f) => sa[f] === null || sb[f] === null),
     addedOffDiagonal: [...oa].filter((x) => !ob.has(x)).sort(),
     removedOffDiagonal: [...ob].filter((x) => !oa.has(x)).sort(),
     impactChanges: sortBy(after.dps, (d) => d.id)
