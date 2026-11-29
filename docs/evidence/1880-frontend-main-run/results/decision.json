@@ -24,9 +24,9 @@
      "rate": 0.5104166666666666
     },
     "keyboardRateOpp": {
-     "passed": 95,
+     "passed": 96,
      "total": 96,
-     "rate": 0.9895833333333334
+     "rate": 1
     },
     "axePairs": 6,
     "axeScenes": 29,

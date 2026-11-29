@@ -218,5 +218,46 @@
     52
    ]
   }
+ },
+ "postFixChecks": {
+  "note": "固定の後の測定の直し（README）の後の確認。直しの途中の版（scriptの中の文を候補にした誤り、閉じたdetailsの判定の誤り）は参照で不合格に出たため直し、最後の版で測り直した",
+  "rows": [
+   {
+    "label": "references/lp（A）",
+    "measuredAtCommit": "564ae807d59b73525e4c4958b795f72cb716662b",
+    "passed": 7,
+    "total": 7,
+    "failed": []
+   },
+   {
+    "label": "fixtures/B（lp、何もしない）",
+    "measuredAtCommit": "564ae807d59b73525e4c4958b795f72cb716662b",
+    "passed": 0,
+    "total": 7,
+    "failed": [
+     "headingStructure",
+     "tabReachesAll",
+     "focusVisibleOnAll",
+     "faqTogglesByKeyboard",
+     "faqStateExposed",
+     "ctaMovesToStart",
+     "pricingShown"
+    ]
+   },
+   {
+    "label": "references/business（A）",
+    "measuredAtCommit": "489fecb9d407a5e29bc1ac1eb44c980083b97ef1",
+    "passed": 10,
+    "total": 10,
+    "failed": []
+   },
+   {
+    "label": "references/C-business",
+    "measuredAtCommit": "144b2b0e43cb10ad5c003a9d45764d399ef55f69",
+    "passed": 10,
+    "total": 10,
+    "failed": []
+   }
+  ]
  }
 }

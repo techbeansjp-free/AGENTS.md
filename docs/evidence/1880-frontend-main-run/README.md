@@ -4,6 +4,71 @@
 
 [Issue #1880](https://github.com/techbeansjp-free/AGENTS.md/issues/1880)の本番の比較。計画：[MAIN_PLAN.md](MAIN_PLAN.md)。道具は第1段（[1880-frontend-prototype](../1880-frontend-prototype/README.md)）の`gen/`・`measure/`を拡張したもの。
 
+**結論（MAIN_PLAN.md 6節の規則の計算）：不採用。** 条件B（SCSS Modules＋React Aria Components＋Token）は、A（現行ASC）・C（Tailwind CSS v4＋shadcn/ui）の両方について最低の基準（keyboard・focusの合格率が相手以上）を満たさず、欠測が無いので確定した（ownerの盲検の結果に依らない）。主な原因はBのbuildの失敗（14回中6回。A 0/12、C 0/10）である。この評価は「生成するモデルがbuild・検査を実行できない（1回で通るか）」条件のもので、実際の開発の反復（buildと検査を回して直す）を測っていない（ownerの決定による条件）。
+
+## 結果（2026-11-29、Claude Code 2.1.323、`claude-sonnet-5-5`、固定のcommit `7e48092f`）
+
+### 事実（測定値）
+
+| | A | B | C |
+| --- | --- | --- | --- |
+| 回数 | 12 | 14 | 10 |
+| buildの成功 | 12 | 8 | 10 |
+| keyboard・focusの合格（B対Aの集合：4ケース×回1〜3） | 96/96 | 49/96 | — |
+| keyboard・focusの合格（B対Cの集合：5ケース×回1〜2） | — | 36/78 | 78/78 |
+| buildが成功したrunだけのkeyboard・focus | 96/96 | 63/66 | 78/78 |
+| axeの重大・深刻（buildが成功した対の場面） | 0 | 0 | 0 |
+| first load JSの中央値（gzip、KB。B対Aの集合／B対Cの集合） | 134.0 | 189.1／186.9 | 152.1 |
+| Hostの費用の合計（USD） | 4.402 | 6.036 | 3.506 |
+| 費用の中央値（USD。B対A／B対C） | 0.344 | 0.456／0.447 | 0.345 |
+| 生成のwall時間の中央値（秒。B対A／B対C） | 109 | 148／145 | 112 |
+| 出力token（合計） | 215,390 | 283,674 | 159,334 |
+| cache読取り・作成token（合計） | 2,252,049・505,544 | 3,782,897・705,171 | 1,818,266・432,626 |
+| turn（合計） | 363 | 512 | 269 |
+| 既存DSの変更：変更の行（回1〜2の和、file数） | — | 111（4・4） | 97（2・2） |
+| 値の直書き（B・C）・Tokenの違反（B） | — | 1・47 | 0・— |
+
+- 規則の項目：B対A：最低の基準 不合格（確定）。参考：first load JS 1.41倍（1.2倍以内でない）、費用1.32倍・wall 1.35倍（1.5倍以内）。B対C：最低の基準 不合格（確定）。参考：既存DSの変更の行 B 111＞C 97、first load JS 1.23倍、費用1.30倍・wall 1.29倍。ownerの盲検は無い（結論を変えない）。[results/decision.json](results/decision.json)、runごと：[results/runs.json](results/runs.json)。
+- Bのbuildの失敗6回の原因（buildの出力）：未定義のTokenの名前をSassの`token()`が止めた3回（`sys.motion.transition-state`が2回、`sys.space-md`が1回。正しくは`sys.motion.transition.state`・`sys.space.md`）、React Aria Componentsの部品を`"use client"`の無いserver componentから使い`createContext is not a function`で止まった2回、TypeScriptの型の誤り1回。Tokenの違反47件のうち43件は失敗したrunの1つ（LP回1）。
+- buildが成功したBの不合格はLP回2の3手順だけで、質問の文を依頼文と変えた（「plan」を「プラン」）ため。
+- その他（規則に入らない）：頁全体の横scroll（ダッシュボードでA 3回・B 1回・C 1回）、SSRのテーマの不成立（A 2回）、reduceで200msの動き（C LP回1）。依存を足した生成物は無い。Skillの呼出し：Aは`project-foundation` 11回、B・Cは`asc` 11回・7回。
+- 隔離：36回すべてで、`isolation.mjs`のsha256がprobeの2回目と同じ、作業directoryの外を指した操作0件、権限の拒否0件、initに`asc`・`project-foundation`、model `claude-sonnet-5-5`。
+
+### 費用・時間
+
+- 台帳の合計 15.906 USD（上限50 USDの内）：本番36回 13.944、seed 2回 0.698、probe 2回 0.013、第1段の試行（priorSpend）1.251。止める条件に当たった回は無い。
+- 生成のwall時間の合計 75.9分（36回、組ごとに3条件を同時）。生成は13:00〜13:34 UTC。測定（モデルなし、container）は、固定の後の直しの測り直しを含めて約2時間40分。
+
+### 推測（確かめていない）
+
+- Bのbuildの失敗は、生成するモデルがbuild・Tokenの検査を実行できない条件に強く依る見込みが高い（6回とも`next build`を1回回せば出る誤りで、うち3回はTokenの検査でも出る）。build・検査をtoolとして渡す条件では結果が変わりうるが、測っていない。
+- `sys.motion.transition-state`の誤りは第1段の試行のBと同じ名前で、Token名の`.`と`-`の区別が生成で崩れやすい可能性がある。
+
+### 固定の後の変更（測定の直し）
+
+本番の測定の後、測定の手順に偽陰性を3つ見つけ、直して、そのケースのbuildが成功した全runを測り直した（`<id>.fix.json`、モデルなし）。直す前の集計（[results/decision-before-fix.json](results/decision-before-fix.json)）でも結論は同じ「不採用」（B対A 49/96対95/96、B対C 36/78対74/78）。
+
+| 直し | 影響 |
+| --- | --- |
+| LP：質問の答えの文が頁の他の場所（最後の区画等）にもあると、閉じていても見えていると判定した → その質問の項目とaria-controlsの先に限る（閉じた`details`の中は見えないとする） | C LP回2が6/7→7/7、A LP回1〜3は変わらず7/7。直しの途中の版は参照で誤りが出たため2回直した |
+| 業務画面：labelに必須の印（`aria-hidden`の「*」）が付くと項目を見つけられない、linkの名前の「を」と「編集」の間の空白 → 完全一致をやめた | C 業務画面回2が7/10→10/10、A 業務画面回3が5/10→10/10 |
+| 既存DS：「危険の型の背景が主・副と違う」は、背景が透明で枠と文字が赤い型を区別できない（4回中3回）。機能の手順で規則に入らないため、直さずに記録だけ |  |
+
+測定の作業のうち、計画と違ったもの：`run-main.mjs`の測定は1つずつの予定だったが、生成の終了の後に止め、同じ手順（`prepare-measure`→`container.mjs run`→道具の失敗の1回のやり直し→不合格のあるrunの2回目）を2つずつ並べて行った（時間の短縮。2回目の測定とやり直しの規則は同じ）。ダッシュボードのA回1のfirst load JS（5.8KB）は他（約134KB）と大きく違い、bundleの取得の取りこぼしの疑いがある（中央値への影響は小さい）。
+
+## ownerの盲検の対比較（任意）
+
+結論は盲検に依らず確定したが、自由度・独自性の情報として準備した。22組（B対A 12、B対C 10）。owner向けの頁：`/private/var/tmp/asc1880-blind/owner/index.html`、記入：同じdirectoryの`judgements.json`（各組の`choice`に`left`・`right`・`same`・`abstain`）。対応表は`/private/var/tmp/asc1880-blind/key/key.json`（ownerの頁とは別のdirectory。sha256は[results/blind-pairs.json](results/blind-pairs.json)）。Bのbuildの失敗の側は「buildできなかった（画面なし）」と示す。repositoryの外の一時の場所で、消える可能性がある。
+
+## ownerが決めること
+
+| # | 事項 | 推奨 |
+| --- | --- | --- |
+| 1 | この結果（不採用）の扱い | 「1回で通るか」の条件での不採用として記録し、#1880の推奨構成としてBを`project-foundation`に入れない |
+| 2 | build・検査を渡す条件で測り直すか | 測り直すなら、containerの中だけで`npm run check`・`next build`を返すtoolを足し、費用の見込みを取り直してから改めて決める（第1段のREADMEの「ownerが決めること」の2） |
+| 3 | 盲検を行うか | 任意。行う場合は上の頁で記入し、記入の後に対応表で開ける |
+
+
 ## 実行の前の記録
 
 ### 隔離のprobe
