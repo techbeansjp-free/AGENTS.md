@@ -1,0 +1,111 @@
+{
+ "conclusion": "未判定（幅の未決）",
+ "rule": 1,
+ "inferior": [
+  "m04"
+ ],
+ "notEvaluated": [],
+ "perCase": {
+  "m01": {
+   "M": {
+    "pass": 3,
+    "fail": 0,
+    "unjudged": 0,
+    "n": 3
+   },
+   "A": {
+    "pass": 0,
+    "fail": 3,
+    "unjudged": 0,
+    "n": 3
+   }
+  },
+  "m02": {
+   "M": {
+    "pass": 3,
+    "fail": 0,
+    "unjudged": 0,
+    "n": 3
+   },
+   "A": {
+    "pass": 3,
+    "fail": 0,
+    "unjudged": 0,
+    "n": 3
+   }
+  },
+  "m05": {
+   "M": {
+    "pass": 3,
+    "fail": 0,
+    "unjudged": 0,
+    "n": 3
+   },
+   "A": {
+    "pass": 3,
+    "fail": 0,
+    "unjudged": 0,
+    "n": 3
+   }
+  },
+  "m06": {
+   "M": {
+    "pass": 3,
+    "fail": 0,
+    "unjudged": 0,
+    "n": 3
+   },
+   "A": {
+    "pass": 3,
+    "fail": 0,
+    "unjudged": 0,
+    "n": 3
+   }
+  },
+  "m03": {
+   "M": {
+    "pass": 3,
+    "fail": 0,
+    "unjudged": 0,
+    "n": 3
+   },
+   "A": {
+    "pass": 3,
+    "fail": 0,
+    "unjudged": 0,
+    "n": 3
+   }
+  },
+  "m04": {
+   "M": {
+    "pass": 1,
+    "fail": 2,
+    "unjudged": 0,
+    "n": 3
+   },
+   "A": {
+    "pass": 3,
+    "fail": 0,
+    "unjudged": 0,
+    "n": 3
+   }
+  }
+ },
+ "motionReferenceReadM": "6/6",
+ "misfire": {
+  "M": 0,
+  "A": 0
+ },
+ "medianCostUsd": {
+  "M": 0.12593085,
+  "A": 0.13050060000000002
+ },
+ "margin": 1,
+ "reasons": [
+  "the owner has not chosen the non-inferiority margin"
+ ],
+ "byMargin": {
+  "0": "不採用（非劣化の失敗）",
+  "1": "不採用（非劣化の失敗）"
+ }
+}
