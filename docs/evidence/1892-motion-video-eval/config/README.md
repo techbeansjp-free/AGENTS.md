@@ -14,7 +14,7 @@
 
 ## 固定
 
-（固定の後に書く）
+固定の記録：`fixedAtCommit` `8ddbddbbf304efd6c634d4d051c991750b2f8ced`（[results/fixation.json](results/fixation.json)、38 file、台帳id `300c6856-a206-47ce-a212-f55f4d7711e8`、commit `7b875641`で記録）。計画のレビューは3回（[../review/](../review/)）。r3の是正は4回目の計画のレビューを行わずに固定し、結果の独立レビューで確かめる（[../review/r3-remediation.md](../review/r3-remediation.md)）。
 
 ## 手順（進行役が行う。固定から）
 
