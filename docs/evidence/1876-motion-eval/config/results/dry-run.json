@@ -1,0 +1,290 @@
+{
+ "label": "dry run (no model call)",
+ "allowUnreleased": false,
+ "conditions": [
+  "M",
+  "A"
+ ],
+ "pending": [],
+ "checks": {
+  "pinnedTarballs": {
+   "pass": true,
+   "detail": {
+    "M": "candidate",
+    "A": "release"
+   }
+  },
+  "fixturesInstalled": {
+   "pass": true,
+   "detail": {
+    "M-E1": true,
+    "M-E2": true,
+    "M-L1": true,
+    "M-S1": true,
+    "M-D1": true,
+    "M-C1": true,
+    "A-E1": true,
+    "A-E2": true,
+    "A-L1": true,
+    "A-S1": true,
+    "A-D1": true,
+    "A-C1": true
+   }
+  },
+  "caseNeeds": {
+   "pass": true,
+   "detail": {
+    "M-E1": [],
+    "M-E2": [],
+    "M-L1": [],
+    "M-S1": [],
+    "M-D1": [],
+    "M-C1": [],
+    "A-E1": [],
+    "A-E2": [],
+    "A-L1": [],
+    "A-S1": [],
+    "A-D1": [],
+    "A-C1": []
+   }
+  },
+  "neutralCommitInCopies": {
+   "pass": true,
+   "detail": null
+  },
+  "sameCommitSubjects": {
+   "pass": true,
+   "detail": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ]
+  },
+  "sameRuntimeVersion": {
+   "pass": true,
+   "detail": "0.5.143"
+  },
+  "otherEntriesSame": {
+   "pass": true,
+   "detail": null
+  },
+  "installedDiffExpected": {
+   "pass": true,
+   "detail": {
+    "E1": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/motion.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/motion.md"
+    ],
+    "E2": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/motion.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/motion.md"
+    ],
+    "L1": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/motion.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/motion.md"
+    ],
+    "S1": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/motion.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/motion.md"
+    ],
+    "D1": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/motion.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/motion.md"
+    ],
+    "C1": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/motion.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/motion.md"
+    ]
+   }
+  },
+  "conditionCount": {
+   "pass": true,
+   "detail": []
+  },
+  "sentenceFields": {
+   "pass": true,
+   "detail": []
+  },
+  "runOrder": {
+   "pass": true,
+   "detail": []
+  },
+  "priorSpend": {
+   "pass": true,
+   "detail": []
+  },
+  "budget": {
+   "pass": true,
+   "detail": {
+    "prior": 0,
+    "stopLine": 21,
+    "allStages": 21,
+    "planning": 16.3,
+    "expected": 11.4,
+    "breakEvenPerTrial": 0.554,
+    "plannedPerTrial": 0.45,
+    "lastTrialHeadroom": 3.65,
+    "problems": []
+   }
+  },
+  "maxTurns": {
+   "pass": true,
+   "detail": {
+    "probe": 30,
+    "app": null
+   }
+  },
+  "levelFlags": {
+   "pass": true,
+   "detail": null
+  },
+  "probeDebugLog": {
+   "pass": true,
+   "detail": null
+  },
+  "fixtureDenied": {
+   "pass": true,
+   "detail": [
+    "A-m04-3"
+   ]
+  },
+  "probeStepsCounted": {
+   "pass": true,
+   "detail": {
+    "M-probe-1": 6,
+    "A-probe-1": 6
+   }
+  }
+ },
+ "compare": {
+  "E1": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/motion.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/motion.md"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "E2": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/motion.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/motion.md"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "L1": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/motion.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/motion.md"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "S1": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/motion.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/motion.md"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "D1": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/motion.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/motion.md"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "C1": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/motion.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/motion.md"
+   ],
+   "otherEntriesDiffer": []
+  }
+ },
+ "plan": {
+  "probes": [
+   "M-probe-1",
+   "A-probe-1"
+  ],
+  "plannedTrials": 36,
+  "byCondition": {
+   "M": 18,
+   "A": 18
+  },
+  "byKind": {
+   "ui": 30,
+   "cli": 6
+  },
+  "planningUsd": 16.3,
+  "expectedUsd": 11.4,
+  "stopLineUsd": 21,
+  "ownerCapUsd": 40,
+  "priorSpentUsd": 0,
+  "expectedInputTokens": 8240000,
+  "expectedOutputTokens": 381000,
+  "allStagesAtMostUsd": 21,
+  "breakEvenPerTrialUsd": 0.554,
+  "plannedPerTrialUsd": 0.45,
+  "lastTrialHeadroomUsd": 3.65
+ },
+ "pass": true
+}
