@@ -12,7 +12,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {readLedger, ledgerRuns, ledgerTotal, outsideOf} from './lib.mjs';
+import {readLedger, ledgerRuns, ledgerTotal, outsideOf, skillNamesIn} from './lib.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const evidence = path.resolve(here, '..');
@@ -53,12 +53,7 @@ const configDir = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.cla
 const userInstructionProblems = () => ['CLAUDE.md', 'CLAUDE.local.md', 'rules', 'agents', 'commands', 'output-styles']
   .filter((n) => fs.existsSync(path.join(configDir, n))).map((n) => `user単位の${n}がある: ${path.join(configDir, n)}`);
 // user単位のSkill：requiredSkillsと同じ名前があれば拒否する（projectのSkillが読まれなくてもinitの検査を通ってしまうため）。他は名前を記録する。
-const userSkillNames = () => {
-  const out = [];
-  const walk = (d, depth) => { if (depth > 3 || !fs.existsSync(d)) return; for (const e of fs.readdirSync(d, {withFileTypes: true})) { if (!e.isDirectory()) continue; const p = path.join(d, e.name); if (fs.existsSync(path.join(p, 'SKILL.md'))) out.push(e.name); else walk(p, depth + 1); } };
-  walk(path.join(configDir, 'skills'), 0);
-  return [...new Set(out)].sort();
-};
+const userSkillNames = () => skillNamesIn(path.join(configDir, 'skills'));
 const userSkillProblems = () => userSkillNames().filter((n) => trial.requiredSkills.includes(n)).map((n) => `user単位のSkillに${n}がある`);
 // 前の条件（trial.conditionsの順）が確定し、その記録でASCのSkillが一覧にあり、MCP・pluginが無いこと。
 function priorProblems(runs) {
@@ -139,7 +134,7 @@ walk(work, (p) => { const rel = path.relative(work, p); const h = sha(fs.readFil
 // 作業directoryの外を指したRead・Glob・Grep（--restrictedで拒否されるはずのもの。試みも記録する）。
 // Globのpatternに絶対pathや../があれば、それも対象として見る。
 const readsOutsideWork = toolUses.filter((t) => ['Read', 'Glob', 'Grep'].includes(t.name))
-  .flatMap((t) => [t.input?.file_path, t.input?.path, /^(\/|\.\.)/.test(t.input?.pattern ?? '') && t.name === 'Glob' ? t.input.pattern.replace(/\*.*$/, '') || '/' : null])
+  .flatMap((t) => [t.input?.file_path, t.input?.path, t.name === 'Glob' && /^(\/|~)|(^|\/)\.\.(\/|$)/.test(t.input?.pattern ?? '') ? (/(^|\/)\.\.(\/|$)/.test(t.input.pattern) ? '..' : t.input.pattern.replace(/\*.*$/, '') || '/') : null])
   .filter((p) => outsideOf([work, workReal], p));
 const meta = {schema: 'asc-1880-gen/v1', userSkills: userSkillNames(), claudeCodeVersion: init.claude_code_version ?? null, readsOutsideWork, case: trial.case, condition: cond, rep: Number(rep), model: trial.model, ascCommit: head, envKeys: Object.keys(env),
   exit: r.status, signal: r.signal, spawnError: r.error?.message ?? null, wallMs,

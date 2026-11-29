@@ -1,5 +1,6 @@
 // run-gen.mjs・summarize.mjsが共有する台帳の読取りと、作業directoryの外の判定。依存なし。
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 // 台帳：起動の前に予約の行（costSource: pending、costUsd: 予約額）を書き、終わったら確定の行を書く。
@@ -19,8 +20,29 @@ export const ledgerTotal = (file) => [...ledgerRuns(readLedger(file)).values()].
 // rootsのどれかの中か（相対pathは最後のrootから解決し、実pathでも比べる）。
 export function outsideOf(roots, p) {
   if (typeof p !== 'string' || !p) return false;
-  const abs = path.resolve(roots[roots.length - 1], p);
+  // ~はHOMEへ展開する（Claude Codeのfile toolと同じ）。
+  const q = p === '~' ? os.homedir() : p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p;
+  const abs = path.resolve(roots[roots.length - 1], q);
   const cands = [abs];
   try { cands.push(fs.realpathSync(abs)); } catch { /* 無いpath */ }
   return !cands.some((c) => roots.some((r) => c === r || c.startsWith(r + path.sep)));
+}
+
+// skillsのdirectoryの下のSkillの名前（directoryの名前とSKILL.mdのfrontmatterのname）。symlinkも辿る。
+export function skillNamesIn(root, depth = 0, out = new Set()) {
+  if (depth > 4 || !fs.existsSync(root)) return [...out].sort();
+  for (const n of fs.readdirSync(root)) {
+    const p = path.join(root, n);
+    let st;
+    try { st = fs.statSync(p); } catch { continue; }
+    if (!st.isDirectory()) continue;
+    const f = path.join(p, 'SKILL.md');
+    if (fs.existsSync(f)) {
+      out.add(n);
+      const m = /^---\s*\n([\s\S]*?)\n---/.exec(fs.readFileSync(f, 'utf8'));
+      const nm = m && /^name:\s*["']?([^"'\n]+?)["']?\s*$/m.exec(m[1]);
+      if (nm) out.add(nm[1].trim());
+    } else skillNamesIn(p, depth + 1, out);
+  }
+  return [...out].sort();
 }
