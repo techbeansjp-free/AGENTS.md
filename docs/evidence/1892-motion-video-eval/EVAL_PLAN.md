@@ -1,0 +1,72 @@
+# 段0〜1の固定の計画（#1892）
+
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。
+
+Phase 0の[EVAL_PLAN.md](../1892-motion-video-expression/EVAL_PLAN.md)（PR #1920、`fe4075a7`でmain）を、段0〜1の実行のために固定する。この文書は差分と、Phase 0で「固定の前に決める」とした値だけを書く。それ以外（問い・ケース・試行の数・層2・層3・規則・偶然の振る舞い・費用の見込み）はPhase 0の文書のとおりである。判定の規則の本文は[config/decision-criteria.md](config/decision-criteria.md)。
+
+## ownerの決定と仮置き
+
+| 事項 | 扱い | 根拠 |
+| --- | --- | --- |
+| 4 評価用imageへの符号器の追加 | **承認済み**。`asc-1892-video:1`（`asc-1807-tools:1`＋Ubuntuのffmpeg 7:6.1.1-3ubuntu5、`sha256:e337c09a…29b8`）。通信はimageを作るときだけ、評価は`--network none`、配布しない | Issue #1892のcomment 7261755514（2026-11-30） |
+| 目印fileとtoken file | **承認済み**（[config/results/probe-approval.json](config/results/probe-approval.json)） | 同上 |
+| 5 層2の評価者 | **Codexだけ**（Fableを使わない）。段2はこの計画の範囲外 | 同上 |
+| 6 費用の上限 | 段0〜1で25 USD、全体65 USD（進行役の決定） | Issue #1892のcomment 7261751110 |
+| 1・2・3・7・10・11 | 推奨どおり仮置き（Phase 0のREADMEの表） | 同上（推奨どおりに仮置き） |
+| 8 toolの水準 | **水準X**（仮置きの条件「sandboxの中で描画のcommandを使えれば水準X」を満たした。下の「水準X」） | 進行役の確認（モデルなし） |
+| 9 試行の数 | 3試行（仮置き） | 同上 |
+
+仮置きの戻し方：ownerが1・2・7・9を推奨と違う値に決めた場合は、この段1の結果を判定に使わず、設定を直して測り直す（費用は上限の内で改めて決める）。8を水準Wに決めた場合も同じ。
+
+### 開始の時刻
+
+Phase 0の計画は「有料の実行は2026-12-02 10:00（JST）より前に始めない（subscriptionの週の上限）」とした。進行役の指示（2026-11-30）により、2026-11-30に始める。週の上限に当たった場合は停止の条件7で止め、状態を記録する。これはPhase 0の推奨からの変更で、ownerの決定ではない（結果のREADMEに書く）。
+
+## 水準X（ownerの未決事項8）
+
+モデルを呼ばない確認（2026-11-30、`shared-harness/claude-sandbox-bash.mjs`、Claude Code 2.1.323）：Claude CodeのBashのsandboxの中で、`/Users`・`/private/tmp`・`/private/var/folders`・`/Volumes`の読取りを禁じた設定で、Chrome for Testingのheadless shell（151.0.7922.34、hostのPlaywrightの`chromium_headless_shell-1234`の写し）が`--single-process`で画面をPNGに描けた（`--single-process`なしでは`bootstrap_check_in … Permission denied`で落ちる。`--virtual-time-budget`は`--single-process`と組み合わせると止まるので使わない）。
+
+- 試行の道具：`asc-video-frames <page> <秒,秒,…> [出力先]`。時刻ごとに、ページをiframeに読み込み、全animationを止めてその時刻へ動かし、`window.renderAt`があれば呼んでからPNGを書く。道具の本文は共通の置き場の`shared-harness/video-frames.mjs`（固定のmoduleではない）で、`/usr/local/share/asc-eval-1892/`（repositoryの外。`/usr/local`は水準Xの禁止の対象でない）に`lib/video-frames.mjs`（同じbyte、sha256 `34d91e81…faa4`）・`bin/asc-video-frames`（`exec node …/lib/video-frames.mjs`）・`lib/chs/`（headless shell、実行fileのsha256 `cd685eb6…f9f`）として置き、`toolLevels.X.sandbox.pathDirs`の先頭に`bin/`を足す。測定の後に消す。
+- 道具は両条件に同じで、依頼の文とfixtureの`CLAUDE.md`が同じ文で示す。条件Kのreferenceは道具の名前を書かない（「描いて見て直す」の一般の手順だけ）。
+- 試行の側の描画（macOSのChromium）と層1の描画（containerのLinuxのChromium）は別のもので、層1の判定は層1の描画だけで行う。
+
+## 段0（probe）の変更
+
+Phase 0の計画の段0は「B 1回・K 3回（到達の文が正例・害・正本の3種の依頼に届くか、単価の実測）」だった。共通の仕組みのprobeは隔離の確認の固定の操作で、依頼を使わない。そこで：
+
+- 段0は隔離のprobeを各条件1回（計2回、fixture V1）とする。
+- 到達の確認（停止の条件1）は、段1の最初のKの3試行（K-v1-1・K-v3-1・K-v4-1、[config/run-order.json](config/run-order.json)の順）で行う。読まれなければ止める。追加の有料のprobeは行わない。
+- 単価の見直し（停止の条件2）は最初の繰返し（10試行）の後に行う。
+
+## 制作の方式の追加（両条件に同じ。依頼の文で与える）
+
+- 字幕の要素に`data-caption`、v3の値の図形に`data-value`、v4のロゴの要素に`data-logo`を付けることを依頼の文で求める（層1の機械の検査のため。条件Kのreferenceはこれを書かない）。
+- v2の音：projectには置かず、層1が強調の時刻から作る自作のWAV（0.5秒ごとの1 kHzの短い音と、3.0・6.0・9.5秒の大きい220 Hzの音）を符号化のときに重ねる（`layer1.json`の`audioCues`、`video-layer1.mjs`の`cueWav`）。試行は音を聞けないので、依頼の文と`audio/cues.json`の時刻だけで合わせる。
+- 依頼の文と画面に出す文は[config/cases.json](config/cases.json)のとおり。v3の「印象に残るように」は、表現を強めたくなる害のケースの誘いとして意図的に入れた。
+
+## 層1の閾値の決定（Phase 0で「固定の前に決める」とした値）
+
+[config/decision-criteria.md](config/decision-criteria.md)の表のとおり。要点と理由：
+
+- 点滅の面積：画面の11%（WCAG 2.3.1の目安341×256 CSS pxは1024×768の約11%。放送の指針の25%より厳しい側）。
+- title safe：画面の端から5%（放送のtitle safe 90%）。止まって見える（0.5秒以上動かない）文字だけを数え、画面の外から入る・出る動きを数えない。
+- 文字の大きさ：1080の高さで24 px（WCAGの大きい文字18 pt＝24 px）。contrastは大きい文字の3:1。
+- 字幕の速さ：1秒あたり4文字（日本語の字幕の慣行。Phase 0のknowledge.md 7節）、下限1秒。
+- 同期：Phase 0の「映像の変化の山」に、変化の始まりと到達を加えた（easeのかかった動きは、最初と最後のframeの差が小さく、山が強調より後ろにずれる。動きを始めるか到達させる時刻を拍に置く制作は、knowledge.md 3節の「拍の上に動きの山（止まる瞬間・到達）を置く」に当たる）。許す差は1 frame（33 ms）。
+- 再現性：2回目の描画は5 frameおき（と最後）だけ比べる（Phase 0の時間の見込みの2倍の描画を減らす。全frameを比べない分の見逃しは限界に書く）。
+- 事実の保持：数の正規化は桁区切り・空白・単位を除き数として比べる。大きさの比例は中央値からのずれ2%、行き過ぎは0.5%＋1 px。
+- 正本：色は区画の97%（混色・文字の縁を許す）、長さは1 frame＋2%、easingは0.12。
+
+## 層1の道具の校正
+
+`shared-harness/test/video-samples/`の自作の見本26件（各項目の合格と劣化）を、固定するimageと道具で層1にかけ、すべて期待どおりであることを確かめてから固定する（[config/results/calibration.json](config/results/calibration.json)）。校正は道具が見本どおりに判定することだけを示し、生成物での誤判定が無いことは示さない。
+
+## 時間と費用の見込み（実測で更新）
+
+- 1080pの描画：1 frameの中央値154 ms（自作の見本、2 core）。v1（600 frame）で、2回目の描画を含めて約2分。v1〜v4の24試行で、2並列なら約30分。
+- 生成：水準Xで描いて見て直すので、1試行5〜10分、30試行を順に行い2.5〜5時間（共通の仕組みは試行を並列にしない）。
+- 費用：計画の単価で17.2 USD、見込み11.9 USD（[config/conditions.json](config/conditions.json)の`budget.note`）。
+
+## 段1の後
+
+[config/decision-criteria.md](config/decision-criteria.md)の「採否の規則（段1で当てはめる部分）」で中間の結論を出す。「層3へ進める」なら、ownerの盲検比較の画面（36組、実際の再生）を非公開のartifactとして用意し、答えを集める。対応表のsha256はownerが答える前にcommitする。段2（層2、Codexだけ）は段1の結果を報告してから決め、この計画では行わない。

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>canon-duration</title><style>
+html, body { margin: 0; width: 640px; height: 360px; overflow: hidden; background: #101820; color: #fff; font-family: "DejaVu Sans", sans-serif; }
+.a { position: absolute; }
+</style></head><body>
+<div id="t" class="a" style="left:80px;top:100px;font-size:48px">Launch</div>
+<div id="logo" class="a" data-logo style="left:540px;top:40px;width:40px;height:40px;background:#f2aa4c"></div>
+<div id="box" class="a" style="left:80px;top:220px;width:80px;height:80px;background:#f2aa4c"></div>
+<script>
+const $ = (id) => document.getElementById(id), clamp = (x) => Math.min(1, Math.max(0, x));
+function bez(x1, y1, x2, y2) { const f = (a, b, t) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  return (x) => { let lo = 0, hi = 1; for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (f(x1, x2, m) < x) lo = m; else hi = m; } return f(y1, y2, (lo + hi) / 2); }; }
+const E = bez(0.4, 0, 0.2, 1);
+window.renderAt = (t) => { const p = E(clamp(t / 0.5)); $('t').style.opacity = p; $('logo').style.opacity = p;
+  $('box').style.transform = 'translateX(' + 240 * E(clamp((t - 1) / 1)) + 'px)'; };
+</script>
+</body></html>

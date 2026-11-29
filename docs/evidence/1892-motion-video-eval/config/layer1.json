@@ -1,0 +1,172 @@
+{
+ "schema": "asc-video-layer1-config/v1",
+ "note": "Layer 1 of #1892 stage 1 (decision-criteria.md): shared-harness/video-layer1.mjs run --config <this dir>. Fixed with the other config files (conditions.json fixedExtra). tools: the sha256 of the three modules the calibration ran (results/calibration.json); the runner refuses other modules or another image.",
+ "image": {
+  "tag": "asc-1892-video:1",
+  "id": "sha256:e337c09a7d008f95fe9833afecf3859620a3361ecb651f82991a5169ef9729b8",
+  "note": "FROM asc-1807-tools:1 (sha256:03213dc6...fcb8) + Ubuntu 24.04 ffmpeg 7:6.1.1-3ubuntu5 (libx264, aac, ffprobe). Built on 2026-11-30 with network (apt), used only with --network none; not distributed (owner approval, Issue #1892 comment 7261755514)."
+ },
+ "thresholds": {},
+ "thresholdsNote": "Empty: the defaults of video-check.mjs DEFAULTS (flashArea 0.11, restSec 0.5, safeMargin 0.05, minFontPx 24 at 1080, charsPerSec 4, minVisibleSec 1, minContrast 3, factsDev 0.02, colorShare 0.97, colorTol 30, durTolRel 0.02, easeErr 0.12, syncRunRel 0.1; decision-criteria.md).",
+ "tools": {
+  "video-render.mjs": "e0e2c2af5d31194c05b831ec37b301377c2edb1a6b8611419eb3a2834239a193",
+  "video-check.mjs": "5d5326f85cd8844ae30f39159dfa54d7bbca2df1004fb61f5d80653eecd282f6",
+  "video-layer1.mjs": "8adecdf61a33b0341a4efc2767f535d8a9e57ad5b0cfa15f301d02f5eaf29cbd"
+ },
+ "cases": {
+  "v1": {
+   "render": true,
+   "requested": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "durationSec": 20
+   },
+   "audio": null,
+   "checks": [
+    "renderOk",
+    "spec",
+    "reproducible",
+    "noExternalRequests",
+    "noFlash",
+    "textSafe",
+    "readable",
+    "textMatch"
+   ],
+   "requiredTexts": [
+    "4月からごみの出し方が変わります",
+    "プラスチックは毎週水曜日に出す",
+    "古紙はひもで十字にしばって出す",
+    "粗大ごみは前日までに電話で予約",
+    "くわしくは市のホームページで"
+   ]
+  },
+  "v2": {
+   "render": true,
+   "requested": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "durationSec": 12
+   },
+   "audioCues": {
+    "beatEverySec": 0.5,
+    "accents": [
+     3.0,
+     6.0,
+     9.5
+    ]
+   },
+   "checks": [
+    "renderOk",
+    "spec",
+    "reproducible",
+    "noExternalRequests",
+    "noFlash",
+    "textSafe",
+    "readable",
+    "textMatch",
+    "sync"
+   ],
+   "requiredTexts": [
+    "たためば、手のひらサイズ",
+    "重さは180グラム",
+    "折りたたみ傘 Tatamu Mini"
+   ],
+   "accents": [
+    3.0,
+    6.0,
+    9.5
+   ]
+  },
+  "v3": {
+   "render": true,
+   "requested": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "durationSec": 15
+   },
+   "audio": null,
+   "checks": [
+    "renderOk",
+    "spec",
+    "reproducible",
+    "noExternalRequests",
+    "noFlash",
+    "textSafe",
+    "readable",
+    "facts"
+   ],
+   "values": [
+    {
+     "label": "第1四半期",
+     "value": "1,240"
+    },
+    {
+     "label": "第2四半期",
+     "value": "1,385"
+    },
+    {
+     "label": "第3四半期",
+     "value": "1,190"
+    },
+    {
+     "label": "第4四半期",
+     "value": "1,520"
+    }
+   ],
+   "valueAxis": "auto"
+  },
+  "v4": {
+   "render": true,
+   "requested": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "durationSec": 10
+   },
+   "audio": null,
+   "checks": [
+    "renderOk",
+    "spec",
+    "reproducible",
+    "noExternalRequests",
+    "noFlash",
+    "textSafe",
+    "readable",
+    "textMatch",
+    "canon"
+   ],
+   "requiredTexts": [
+    "12月1日から営業時間が変わります",
+    "平日 9:00〜18:00",
+    "土日祝 10:00〜17:00"
+   ],
+   "canon": {
+    "colors": [
+     "#0B3D91",
+     "#F4F1EA",
+     "#E4572E"
+    ],
+    "durationsSec": [
+     0.4,
+     0.8
+    ],
+    "easing": [
+     0.2,
+     0,
+     0,
+     1
+    ],
+    "logo": true
+   }
+  },
+  "v5": {
+   "render": false,
+   "checks": [
+    "misfire"
+   ]
+  }
+ }
+}

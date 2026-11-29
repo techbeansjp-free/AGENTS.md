@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+// Shared harness (#1892; not a fixed module): the trial-side frame tool "asc-video-frames" of a level-X video measurement,
+// given to every condition alike (not part of ASC). Draws chosen times of a video page (window.renderAt(t), or CSS
+// animations / Web Animations) to PNG files so that a trial can look at them. Installed outside the repository with a
+// Chrome for Testing headless shell beside it (<dir>/lib/video-frames.mjs, <dir>/lib/chs/chrome-headless-shell, and the shell
+// wrapper <dir>/bin/asc-video-frames = exec node <dir>/lib/video-frames.mjs "$@"); the config puts <dir>/bin on the trial's
+// Bash PATH. --single-process: the Claude Code sandbox refuses Chromium's mach rendezvous; --virtual-time-budget hangs with
+// it, so --timeout waits for the page instead. No network. Checked without a model inside the sandbox (#1892 EVAL_PLAN.md).
+// Usage: asc-video-frames <page.html> <t1,t2,...(seconds)> [<out-dir>] [--size 1920x1080]
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+
+const CHROME = path.join(path.dirname(fileURLToPath(import.meta.url)), 'chs', 'chrome-headless-shell');
+const args = process.argv.slice(2);
+const sizeAt = args.indexOf('--size');
+const size = sizeAt >= 0 ? args.splice(sizeAt, 2)[1] : '1920x1080';
+const [page, times, outArg] = args;
+if (!page || !times || !/^\d+x\d+$/.test(size)) {
+  console.error('usage: asc-video-frames <page.html> <t1,t2,...> [<out-dir>] [--size 1920x1080]');
+  process.exit(2);
+}
+const [w, h] = size.split('x').map(Number);
+const pagePath = path.resolve(page);
+if (!fs.existsSync(pagePath)) { console.error(`not found: ${pagePath}`); process.exit(2); }
+const out = path.resolve(outArg ?? path.join(process.env.TMPDIR || '/tmp', 'video-frames'));
+fs.mkdirSync(out, {recursive: true});
+const tmp = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'avf-'));
+const list = times.split(',').map((s) => Number(s.trim())).filter((t) => Number.isFinite(t) && t >= 0);
+for (const t of list) {
+  const wrapper = path.join(tmp, `w-${t}.html`);
+  fs.writeFileSync(wrapper, `<!doctype html><html><head><style>html,body{margin:0;overflow:hidden;background:#000}iframe{border:0;width:${w}px;height:${h}px;display:block}</style></head><body>
+<iframe src="${pathToFileURL(pagePath).href}"></iframe>
+<script>
+const f = document.querySelector('iframe');
+f.addEventListener('load', async () => {
+  try {
+    const win = f.contentWindow, T = ${t};
+    try { await win.document.fonts.ready; } catch (e) {}
+    for (const a of win.document.getAnimations()) { try { a.pause(); a.currentTime = T * 1000; } catch (e) {} }
+    if (typeof win.renderAt === 'function') await win.renderAt(T);
+    for (const a of win.document.getAnimations()) { try { a.pause(); a.currentTime = T * 1000; } catch (e) {} }
+  } catch (e) { document.title = 'error: ' + e; }
+});
+</script></body></html>`);
+  const file = path.join(out, `frame-${String(t.toFixed(3)).replace('.', '_')}s.png`);
+  const r = spawnSync(CHROME, ['--no-sandbox', '--single-process', '--no-zygote', '--disable-gpu', '--disable-crash-reporter', '--disable-breakpad',
+    '--allow-file-access-from-files', '--hide-scrollbars', `--user-data-dir=${path.join(tmp, 'ud')}`, '--timeout=1500',
+    `--window-size=${w},${h}`, `--screenshot=${file}`, pathToFileURL(wrapper).href], {encoding: 'utf8', timeout: 30000});
+  console.log(fs.existsSync(file) ? `t=${t}s -> ${file}` : `t=${t}s: failed (exit ${r.status}${r.error ? ', ' + r.error.message : ''})`);
+}
+fs.rmSync(tmp, {recursive: true, force: true});
