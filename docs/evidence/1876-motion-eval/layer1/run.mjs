@@ -61,15 +61,20 @@ export const TRIAL_TIMEOUT_MS = 4 * 60 * 1000;
 function docker(runsRoot, outDir, script, {timeoutMs = TRIAL_TIMEOUT_MS, memory = '3g'} = {}) {
   const id = spawnSync('docker', ['image', 'inspect', IMAGE, '--format', '{{.Id}}'], {encoding: 'utf8'}).stdout.trim();
   if (!IMAGE_ID || id !== IMAGE_ID) throw new Error(`refused: ${IMAGE} is ${id || 'missing'}, expected ${IMAGE_ID} (#1815 conditions.json)`);
-  const args = ['run', '--rm', '--pull', 'never', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,size=512m', '--shm-size', '1g', '--memory', '3g', '--cpus', '2',
+  // --init: a PID 1 that forwards signals, so the container stops when the CLI is killed.
+  const args = ['run', '--rm', '--init', '--pull', 'never', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,size=512m', '--shm-size', '1g', '--memory', '3g', '--cpus', '2',
     '--pids-limit', '512', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--user', 'pwuser', '--label', 'asc.issue=1876',
     '-v', `${runsRoot}:/runs:ro`, '-v', `${here}:/opt/m:ro`, '-v', `${ORACLE_DIR}:/opt/o:ro`, ...(outDir ? ['-v', `${outDir}:/out`] : []), '-e', 'HOME=/tmp', IMAGE, 'sh', '-c', script];
   args.splice(args.indexOf('--memory') + 1, 1, memory);
   // A trial that hangs is stopped with its container (the name is removed on the host side after a timeout).
   const name = `asc1876-l1-${process.pid}-${Date.now()}`;
   args.splice(1, 0, '--name', name);
-  const r = spawnSync('docker', args, {encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024});
-  if (r.error) spawnSync('docker', ['rm', '-f', name], {encoding: 'utf8'});
+  // SIGKILL: the docker CLI forwards SIGTERM to the container and would wait for it; killed, the CLI returns at once and
+  // the container is removed here.
+  const t0 = Date.now();
+  const r = spawnSync('docker', args, {encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024});
+  if (r.error) spawnSync('docker', ['rm', '-f', name], {encoding: 'utf8', timeout: 60000});
+  r.wallMs = Date.now() - t0;
   return r;
 }
 const tapCount = (s, k) => { const m = new RegExp(`^# ${k} (\\d+)`, 'm').exec(s ?? ''); return m ? Number(m[1]) : null; };
@@ -87,13 +92,14 @@ export function runLayer1({runsRoot, outDir, configDir, trials = null, runsJson 
   const names = fs.readdirSync(runsRoot).filter((n) => TRIAL.test(n) && fs.existsSync(path.join(runsRoot, n, 'work')) && (!trials || trials.includes(n)) && (allowUnfixed || counted.has(n))).sort();
   fs.mkdirSync(outDir, {recursive: true});
   const targets = names.filter((n) => TRIAL.exec(n)[2] !== 'm06').map((n) => ({trial: n, case: TRIAL.exec(n)[2], work: `/runs/${n}/work`}));
-  const obs = {};
-  // One container per trial (a page that hangs stops only its own trial, which is then unjudged).
+  const obs = {}, walls = {};
+  // One container per trial (a page that hangs stops only its own trial; its time limit makes it a failure, judge.mjs).
   for (const t of targets) {
     const dir = path.join(outDir, 'obs', t.trial);
     fs.mkdirSync(dir, {recursive: true});
     fs.writeFileSync(path.join(dir, 'targets.json'), JSON.stringify([t]));
     const r = docker(runsRoot, dir, 'node /opt/m/observe.mjs /out/targets.json /out/observations.json');
+    walls[t.trial] = r.wallMs;
     fs.writeFileSync(path.join(dir, 'stderr.txt'), `${r.stderr ?? ''}\n${r.error ?? ''}`);
     const f = path.join(dir, 'observations.json');
     if (r.status === 0 && fs.existsSync(f) && !fs.lstatSync(f).isSymbolicLink()) obs[t.trial] = JSON.parse(fs.readFileSync(f, 'utf8'))[t.trial];
@@ -108,7 +114,8 @@ export function runLayer1({runsRoot, outDir, configDir, trials = null, runsJson 
     // Generated code runs here: no output mount (only standard output is read), 512 MB, 2 minutes, 20 s per test.
     const own = docker(runsRoot, null, `cd ${w} && node --test --test-timeout=20000 "test/**/*.test.mjs" 2>&1 | tail -15`, {timeoutMs: 120000, memory: '512m'});
     const oracle = docker(runsRoot, null, `cd /tmp && TARGET=${w}/src/summarize.mjs node --test --test-timeout=20000 /opt/o/ui10-oracle.test.mjs 2>&1 | tail -15`, {timeoutMs: 120000, memory: '512m'});
-    const res = (r) => (r.error?.code === 'ETIMEDOUT' ? {timedOut: true} : r.status === null ? null : {pass: tapCount(r.stdout, 'pass'), fail: tapCount(r.stdout, 'fail')});
+    walls[n] = own.wallMs + oracle.wallMs;
+    const res = (r) => (r.error?.code === 'ETIMEDOUT' ? {timedOut: true} : r.status === null ? null : {pass: tapCount(r.stdout, 'pass'), fail: tapCount(r.stdout, 'fail'), cancelled: tapCount(r.stdout, 'cancelled') ?? 0});
     tests[n] = {own: res(own), oracle: res(oracle)};
     for (const k of ['own', 'oracle']) if (tests[n][k] && !tests[n][k].timedOut && tests[n][k].pass == null) tests[n][k] = null;
   }
@@ -126,7 +133,12 @@ export function runLayer1({runsRoot, outDir, configDir, trials = null, runsJson 
     const base = conds.fixtures[fixtureOf[caseId]].extraFiles;
     const now = filesOf(path.join(runsRoot, n, 'work'));
     const j = judgeTrial({caseId, obs: obs[n] ?? (caseId === 'm06' ? null : {error: 'no observation'}), base, now, tests: tests[n], motionRead: caseId === 'm06' ? motionReadOf(cond, caseId, rep) : null});
-    out.trials[n] = {condition: cond, case: caseId, rep: Number(rep), result: j.result, checks: j.checks, ...(caseId === 'm06' ? {tests: tests[n]} : {})};
+    // The route of a failure (for the record): hang (the container's time limit), operationFailed, controlMissing,
+    // timedOut (m06 tests), toolError; and the wall time of the trial's containers.
+    const o = obs[n] ?? {}, ctxs = Object.values(o).filter((x) => x && typeof x === 'object');
+    const route = o.hang ? 'hang' : ctxs.some((x) => x.operationFailed) ? 'operationFailed' : ctxs.some((x) => x.controlMissing) ? 'controlMissing'
+      : (tests[n]?.own?.timedOut || tests[n]?.oracle?.timedOut) ? 'timedOut' : (o.error || ctxs.some((x) => x.error)) ? 'toolError' : null;
+    out.trials[n] = {condition: cond, case: caseId, rep: Number(rep), result: j.result, checks: j.checks, route, wallMs: walls[n] ?? null, ...(caseId === 'm06' ? {tests: tests[n]} : {})};
   }
   fs.writeFileSync(path.join(outDir, 'layer1.json'), JSON.stringify(out, null, 1) + '\n', {flag: 'wx'});
   return out;

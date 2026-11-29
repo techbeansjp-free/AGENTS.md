@@ -17,7 +17,7 @@ function data({passes = {}, read = 6, misfireM = 0, costM = 0.4, costA = 0.35, u
     runs.push({condition: cond, case: c, run: r, counted: true, report: {reads: {'motion-reference': motion}}});
     trials.push({trial: name, condition: cond, case: c, costUsd: cond === 'M' ? costM : costA});
   }
-  return {layer1, runs, trials, judge: {verdict: 'levels'}};
+  return {layer1, runs, trials, judge: {verdict: 'levels'}, allowUnfixed: true};
 }
 
 test('adoption candidate: m01 +2, cost within 1.5x', () => {
@@ -48,4 +48,31 @@ test('no improvement: +1 only, or cost over 1.5x', () => {
 test('the shared harness not-judged stops the verdict', () => {
   const d = data({passes: {m01: [3, 1]}}); d.judge = {verdict: 'not-judged', reason: 'incomplete'};
   assert.equal(verdict(d).rule, 1);
+});
+test('not judged: fewer than 3 judged trials in a main case (a counted-false row)', () => {
+  const d = data({passes: {m01: [3, 1]}}); d.runs.find((r) => r.condition === 'A' && r.case === 'm02' && r.run === 3).counted = false;
+  assert.equal(verdict(d).rule, 1);
+});
+test('not judged: stage 2 without the owner layer-3 judgement', () => {
+  assert.equal(verdict({...data({passes: {m01: [3, 1]}}), stage2: true}).rule, 1);
+});
+test('adoption candidate from m02 alone', () => {
+  assert.deepEqual(verdict(data({passes: {m02: [3, 0]}})).improved, ['m02']);
+});
+test('a main case two fewer rejects even with an improvement elsewhere', () => {
+  assert.equal(verdict(data({passes: {m01: [3, 0], m05: [1, 3]}})).conclusion, '不採用（非劣化の失敗）');
+});
+test('refuses unfixed layer-1 results and a missing judge', () => {
+  const d = data(); d.allowUnfixed = false;
+  assert.throws(() => verdict(d), /not from the fixed tools/);
+  assert.throws(() => verdict({...data(), judge: null}), /judge.json/);
+});
+test('not judged: a missing cost', () => {
+  const d = data({passes: {m01: [3, 1]}}); d.trials[0].costUsd = null;
+  assert.equal(verdict(d).rule, 1);
+});
+test('both margins are recorded; margin 0 rejects one fewer', () => {
+  const v = verdict(data({passes: {m01: [3, 1], m04: [2, 3]}}));
+  assert.deepEqual(v.byMargin, {0: '不採用（非劣化の失敗）', 1: '採用候補'});
+  assert.equal(verdict({...data({passes: {m01: [3, 1], m04: [2, 3]}}), margin: 0}).conclusion, '不採用（非劣化の失敗）');
 });

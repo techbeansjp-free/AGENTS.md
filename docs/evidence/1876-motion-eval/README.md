@@ -9,7 +9,7 @@ Phase 0（[1876-motion-design](../1876-motion-design/README.md)）の評価計�
 | [EVAL_PLAN.md](EVAL_PLAN.md) | 評価計画（未決事項の扱い、ownerに聞くこと、条件、ケース、層、採否の規則、手順と停止） |
 | [config/](config/) | 共通の測定の仕組みの設定（[decision-criteria.md](config/decision-criteria.md)が判定の規則） |
 | [candidate/](candidate/) | 条件Mの差分（`motion.md`・`entry.txt`）と、候補版を作る`build.mjs` |
-| [layer1/](layer1/) | 層1の道具（`observe.mjs`：containerのbrowserでの観測、`judge.mjs`：項目の判定、`run.mjs`：実行）と道具の校正（`test/`、結果は`test/calibration.json`） |
+| [layer1/](layer1/) | 層1の道具（`observe.mjs`：containerのbrowserでの観測、`judge.mjs`：項目の判定、`run.mjs`：実行、`verdict.mjs`：採否の規則の当てはめ）と道具の校正（`test/`、結果は`test/calibration.json`、単体の試験`test/judge.test.mjs`・`test/verdict.test.mjs`） |
 
 ## 状態（2026-11-29）
 
@@ -21,8 +21,8 @@ Phase 0（[1876-motion-design](../1876-motion-design/README.md)）の評価計�
 | 条件M | 作った。v0.5.143のsource `50f489ed`＋reference＋入口の1文（142 byte）。tarball sha256 `8c48b791…722f`（[config/release.json](config/release.json)）。mainの配布Skillは変えていない |
 | 条件A | GitHub Release v0.5.143（sha256 `8122c2b3…5211`。SHA256SUMS・assetのdigestと一致） |
 | dry run | 共通の仕組みの18項目すべて合格（モデルを呼ばない）。36試行＋probe 2、計画16.3 USD、見込み11.4 USD、停止の線21 USD |
-| 層1の道具 | 自作の見本54件で校正した（下）。採否の規則を当てはめる`verdict.mjs`は合成のデータで8件を確かめた |
-| 独立レビュー | 1回目：High 1・Medium 8・Low 10、2回目（是正の再レビュー）：High 1・Medium 4・Low 10。どちらも是正した（[review/](review/)）。3回目の結果は下 |
+| 層1の道具 | 自作の見本59件で校正した（下）。採否の規則を当てはめる`verdict.mjs`は合成のデータで14件、静的な判定は単体で3件を確かめた |
+| 独立レビュー | 1回目：High 1・Medium 8・Low 10。2回目：High 1・Medium 4・Low 10。3回目：Medium 1・Low 6（2回目の指摘はすべて解消）。すべて是正した（[review/](review/)）。3回で止め、3回目のMedium（containerの時間切れ）の是正の範囲を限った確認は固定の直前に行う |
 | probe・生成・層1の本番・層3の資料 | 未実行（ownerの回答待ち） |
 
 ## 測ったこと（事実）
@@ -52,4 +52,9 @@ Phase 0（[1876-motion-design](../1876-motion-design/README.md)）の評価計�
 
 ## ownerが次に行うこと
 
-[EVAL_PLAN.md](EVAL_PLAN.md)の「ownerに聞くこと」の2つ（probeの目印fileの承認、非劣化の幅）に答える。回答の後、進行役が固定・probe・段階1の生成・層1・層3の資料の作成を行う。
+[EVAL_PLAN.md](EVAL_PLAN.md)の「ownerに聞くこと」の2つに答える。
+
+1. probeの目印file（`~/asc1876-home-marker.txt`、`.agent-skill-chain/local/asc1876-repo-marker.txt`）とtoken fileの使用を承認するか（推奨：承認）。
+2. 非劣化の幅を1（推奨）にするか、下書きの0に戻すか。
+
+回答の後に進行役が行うこと：幅の反映（0なら`verdict.mjs`と試験を直す）→ 固定の直前の道具で校正をやり直す → 3回目のレビューのM-1の是正を範囲を限って独立に確認する → `layer1-fixed`を書いて固定（`fixation.mjs init`）→ probe 2回 → 段階1の生成36試行 → 層1・`verdict.mjs` → ownerの盲検比較の資料（同じケース・回のMとAの組。条件名を伏せる）。

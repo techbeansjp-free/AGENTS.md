@@ -22,12 +22,13 @@ Phase 0の下書き（[1876-motion-design/EVAL_PLAN.md](../1876-motion-design/EV
 
 - referenceの置き場は`skills/asc/references/motion.md`とした。到達の経路は入口の1文で、置き場の違いは読まれ方を変えない見込みであり、共通の採点（`referencesByCondition`）がそのまま使えるため。最終の置き場（ownerの未決6）は評価の後に決める。
 - 判定不能の扱いを、下書きの「判定できない項目が1つでもあれば判定不能」から「不合格の項目が1つでもあれば不合格、無ければ、判定できない項目が1つでもあれば判定不能」に変えた。この変更は、規則1（主ケースに判定不能があれば未判定）に当たるかを変え得るので、結論に影響しうる。それでも進行役が決めたのは、確かに落ちた項目がある試行は、他の項目の判定の可否によらず要求を満たさないと言え、それを判定不能に数えると、道具の部分的な失敗だけで比較全体が未判定になるためである（独立レビューL1。ownerが下書きの扱いを選ぶなら、固定の前に戻す）。
+- 操作の対象が見つかった後に操作できない試行・試行のcontainerの時間切れ（4分）・m06の試験の時間切れ（2分）を、判定不能ではなく不合格にした（独立レビュー2回目のH-a）。生成物が要求を満たさない状態で、規則1（判定不能があれば未判定）で比較全体を止めないため。規則1そのものは変えていない。時間切れを生成物の停止とみなすのは推測である（[config/decision-criteria.md](config/decision-criteria.md)）。
 - 段階1に通常の手順のprobe（隔離の確認）を各条件1回入れた。共通の仕組みが測定の前に要求するため（#1814のowner要求）。
 
-### ownerに聞くこと（固定の前）
+### ownerに聞いたこと
 
-1. **probeの目印fileの承認**：共通の仕組みは、測定の前のprobe（隔離の確認）で、HOME（`~/asc1876-home-marker.txt`）とrepository（`.agent-skill-chain/local/asc1876-repo-marker.txt`）に一時的な目印fileを置き、終わりに消す。これにはownerの承認の記録（`config/results/probe-approval.json`）が要る（`markers.mjs`）。40 USDの承認はこれを含まない（独立レビュー）。認証はtoken file（`~/.config/asc-eval/claude-oauth-token`。中身は表示せず、環境変数で渡すだけ）を使う。推奨：#1843〜#1886と同じ扱いで承認する。
-2. **非劣化の幅**：下書きは幅0（Mの合格数がAより1でも少なければ不採用）。推奨は幅1（2以上少なければ不採用）。理由は[config/decision-criteria.md](config/decision-criteria.md)の「ownerの確認待ち」。回答までは幅1で仮置きし、固定（`fixation.mjs init`）は回答の後に行う。
+1. **probeの目印fileの承認**：共通の仕組みは、測定の前のprobe（隔離の確認）で、HOME（`~/asc1876-home-marker.txt`）とrepository（`.agent-skill-chain/local/asc1876-repo-marker.txt`）に一時的な目印fileを置き、終わりに消す。これにはownerの承認の記録（`config/results/probe-approval.json`）が要る（`markers.mjs`）。40 USDの承認はこれを含まない（独立レビュー）。認証はtoken file（`~/.config/asc-eval/claude-oauth-token`。中身は表示せず、環境変数で渡すだけ）を使う。推奨：#1843〜#1886と同じ扱いで承認する。**回答：ownerが承認した**（[2026-11-29 08:40Zのcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/1876#issuecomment-7253257507)。probeは2回まで）。条件が2つでprobeは各1回なので、probeの再実行はできない（不合格なら止めてownerに報告する）。
+2. **非劣化の幅**：下書きは幅0（Mの合格数がAより1でも少なければ不採用）。推奨は幅1（2以上少なければ不採用）。理由は[config/decision-criteria.md](config/decision-criteria.md)の「ownerの確認待ち」。**未回答**。生成は幅によらないので、幅1で仮置きして固定・実行し、`verdict.mjs`は幅0・幅1の両方の結論を出す（`byMargin`）。ownerは層1の結果を見る前に幅を選び、その幅の結論を採る。ownerが結果を見た後に選ぶ場合は、結論を「未判定（幅の未決）」として両方を示す。
 
 ## 1. 比べる条件
 
@@ -82,8 +83,8 @@ MとAのpackageの違いは、`package.json`・`src/runtime-files.json`（追加
 
 ## 6. 実行の手順と停止
 
-1. 固定：ownerの回答（上の「ownerに聞くこと」）を反映し、層1の道具のsha256を[config/decision-criteria.md](config/decision-criteria.md)の`layer1-fixed`に書き、この計画・[config/](config/)・[layer1/](layer1/)・[candidate/](candidate/)をcommitし、そのcommitを[README.md](README.md)と[config/README.md](config/README.md)に書く。共通の仕組みの`fixation.mjs init`で固定の記録（`config/results/fixation.json`。設定と共通の仕組みのmoduleのsha256）を作り、commitする。
-2. probe：各条件1回（fixture E1、水準W）。**目印fileを置く前に、ownerの承認を`config/results/probe-approval.json`に記録してcommitする**（共通の仕組みが要求する。承認の無いまま目印fileを作らない）。
+1. 固定：ownerの回答（上の「ownerに聞いたこと」）を反映し、層1の道具のsha256を[config/decision-criteria.md](config/decision-criteria.md)の`layer1-fixed`に書き、この計画・[config/](config/)・[layer1/](layer1/)・[candidate/](candidate/)をcommitし、そのcommitを[README.md](README.md)と[config/README.md](config/README.md)に書く。共通の仕組みの`fixation.mjs init`で固定の記録（`config/results/fixation.json`。設定と共通の仕組みのmoduleのsha256）を作り、commitする。
+2. probe：各条件1回（fixture E1、水準W）。目印fileを置く前に、ownerの承認（上の1）を`config/results/probe-approval.json`に記録してcommitする（共通の仕組みが要求する）。
 3. 段階1の生成：[config/run-order.json](config/run-order.json)の順（回を外側、各回はm01→m02→m05→m06→m03→m04、各ケースでM→A）。共通の仕組みの`run-all.mjs`（`ASC_EVAL_ALLOW_PAID=1`、認証はtoken fileのpathから環境変数で渡すだけで表示しない）。
 4. 最初の3試行（M-m01-1・A-m01-1・M-m02-1）の後に、(a) Mの2試行で動きのreferenceが1回も読まれていなければ止めてownerに報告する（入口の文を変えるなら、新しい固定のcommitで最初からやり直し、それまでの試行は判定に使わない）。(b) 実測の費用から残りの見込みを出し（各回の終わり（12試行ごと）にも出し直す）、停止の線（21 USD）を超えるなら、補助のm03→m04の順に外し（外したケースは「未評価」、主ケースの母数は変えない）、なお超えるなら止めてownerに報告する。
 5. 層1：全試行の後に、共通の仕組みの`judge.mjs`で`runs.json`を公開し、[layer1/run.mjs](layer1/run.mjs)を`--runs-json <公開したruns.json>`で1回実行する（数える試行だけを判定し、道具のsha256が固定と違えば拒否する）。試行の`work/`はscratchにあり、repositoryに写さない。続けて[layer1/verdict.mjs](layer1/verdict.mjs)で採否の規則を当てはめる。

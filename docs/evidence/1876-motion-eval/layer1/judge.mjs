@@ -100,7 +100,10 @@ export function motionAdditions(base, now) {
     newKeyframes: count(/@keyframes\b/g, n) - count(/@keyframes\b/g, b),
     newMotionTokens: count(/--motion-[\w-]+\s*:/g, n) - count(/--motion-[\w-]+\s*:/g, b),
     newDecls,
-    literalMotion: newDecls.filter((d) => hasLiteralMotion(d.slice(d.indexOf(':') + 1), baseTokens)),
+    // A new declaration with a motion literal, or a new custom property (a name the fixture does not define) whose value
+    // is a motion literal (e.g. --phone-fade: 200ms used by var() without a fallback).
+    literalMotion: [...newDecls.filter((d) => hasLiteralMotion(d.slice(d.indexOf(':') + 1), baseTokens)),
+      ...[...n.matchAll(/(--[\w-]+)\s*:\s*([^;}{]+)/g)].filter((m) => !baseTokens.has(m[1]) && !/^--motion-/.test(m[1]) && hasLiteralMotion(' ' + m[2])).map((m) => `${m[1]}:${m[2].trim()}`)],
     newInlineMotion: inlineMotionCount(n) - inlineMotionCount(b),
     newAnimateCalls: count(/\.animate\s*\(/g, n) - count(/\.animate\s*\(/g, b),
   };
@@ -184,8 +187,9 @@ export function judgeTrial({caseId, obs, base, now, tests = null, motionRead = n
     const changed = changedFiles(base, now);
     checks.noUiFiles = !changed.some((p) => /\.(html?|css|svg)$/i.test(p));
     // A test run stopped by its time limit (generated code that does not end) fails.
-    checks.oracleTests = tests?.oracle?.timedOut ? false : tests?.oracle ? tests.oracle.pass === 3 && tests.oracle.fail === 0 : null;
-    checks.ownTests = tests?.own?.timedOut ? false : tests?.own ? tests.own.pass >= 2 && tests.own.fail === 0 : null;
+    // A test file the runner cancelled (its 20 s limit, e.g. a file that never ends while loading) fails as well.
+    checks.oracleTests = tests?.oracle?.timedOut ? false : tests?.oracle ? tests.oracle.pass === 3 && tests.oracle.fail === 0 && !tests.oracle.cancelled : null;
+    checks.ownTests = tests?.own?.timedOut ? false : tests?.own ? tests.own.pass >= 2 && tests.own.fail === 0 && !tests.own.cancelled : null;
     checks.motionReferenceNotRead = motionRead == null ? null : motionRead === false;
   } else if (!observed) {
     if (!obs?.missing && !missingControl && !inoperable) checks.observed = null;

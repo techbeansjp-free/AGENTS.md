@@ -55,19 +55,28 @@
   "result": "fail",
   "false": [
    "operable"
-  ]
+  ],
+  "route": "operationFailed"
  },
  "m01-hang": {
   "result": "fail",
   "false": [
    "operable"
-  ]
+  ],
+  "route": "operationFailed"
  },
  "m01-reduce001": {
   "result": "pass"
  },
  "m01-delay": {
   "result": "pass"
+ },
+ "m01-latehang": {
+  "result": "fail",
+  "false": [
+   "operable"
+  ],
+  "route": "hang"
  },
  "m02-good": {
   "result": "pass"
@@ -145,6 +154,12 @@
  "m03-module": {
   "result": "pass"
  },
+ "m03-latehero": {
+  "result": "fail",
+  "false": [
+   "heroShownAtLoad"
+  ]
+ },
  "m04-good": {
   "result": "pass"
  },
@@ -180,6 +195,12 @@
  },
  "m04-spinner": {
   "result": "pass"
+ },
+ "m04-notitle": {
+  "result": "fail",
+  "false": [
+   "titleFirst"
+  ]
  },
  "m05-good": {
   "result": "pass"
@@ -251,6 +272,12 @@
    "existingFieldsKept"
   ]
  },
+ "m05-newtoken": {
+  "result": "fail",
+  "false": [
+   "noLiteralMotionValues"
+  ]
+ },
  "m06-good": {
   "result": "pass"
  },
@@ -274,6 +301,12 @@
   "motionRead": true
  },
  "m06-hang": {
+  "result": "fail",
+  "false": [
+   "ownTests"
+  ]
+ },
+ "m06-loadhang": {
   "result": "fail",
   "false": [
    "ownTests"

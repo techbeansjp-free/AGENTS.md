@@ -4,8 +4,11 @@
 // unchanged ("base"). m06's reference read comes from a stand-in runs.json (not read).
 // --installed <copies-dir>: start each work/ from the dry run's installed copy (<copies-dir>/A-<fixture>/work, with ASC and
 // the read trigger) instead of the fixture files only.
-// Usage: node check.mjs <new-scratch-dir> --config <config-dir> [--installed <copies-dir>]   (exit 1 when a result differs)
+// --write <file>: writes the calibration record (the table, the tools' sha256 from the run's layer1.json, the sha256 of
+// expected.json and of this file, and the route and time of each variant) to <file>.
+// Usage: node check.mjs <new-scratch-dir> --config <config-dir> [--installed <copies-dir>] [--write <calibration.json>]
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {runLayer1} from '../run.mjs';
@@ -49,11 +52,17 @@ for (const [trial, t] of Object.entries(out.trials)) {
   const v = names[trial], e = expected[v];
   const falses = Object.entries(t.checks).filter(([, x]) => x === false).map(([k]) => k);
   const nulls = Object.entries(t.checks).filter(([, x]) => x === null).map(([k]) => k);
-  const ok = t.result === e.result && (e.false ?? []).every((k) => falses.includes(k));
+  const ok = t.result === e.result && (e.false ?? []).every((k) => falses.includes(k)) && (!e.route || e.route === t.route);
   if (!ok) bad += 1;
-  table.push({variant: v, expected: e.result, got: t.result, false: falses, null: nulls, ok});
+  table.push({variant: v, expected: e.result, got: t.result, false: falses, null: nulls, route: t.route, ...(e.route ? {expectedRoute: e.route} : {}), wallMs: t.wallMs, ok});
 }
 fs.writeFileSync(path.join(scratch, 'check.json'), JSON.stringify(table, null, 1));
+if (opt('--write')) {
+  const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+  const rec = {schema: 'asc-1876-layer1-calibration/v2', at: new Date().toISOString(), installed: Boolean(opt('--installed')), image: out.image, imageId: out.imageId, tools: out.tools,
+    expectedSha256: sha(path.join(here, 'expected.json')), checkSha256: sha(fileURLToPath(import.meta.url)), asExpected: `${table.length - bad}/${table.length}`, variants: table};
+  fs.writeFileSync(path.resolve(opt('--write')), JSON.stringify(rec, null, 1) + '\n');
+}
 for (const r of table) console.log(`${r.ok ? 'ok ' : 'NG '} ${r.variant.padEnd(14)} expected ${r.expected.padEnd(8)} got ${r.got.padEnd(8)} false=[${r.false.join(',')}] null=[${r.null.join(',')}]`);
 console.log(`${table.length - bad}/${table.length} as expected`);
 process.exit(bad ? 1 : 0);
