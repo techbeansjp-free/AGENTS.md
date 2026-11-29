@@ -1,0 +1,32 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here for that condition. Both entries were filled in on 2026-11-30 (NOT FIXED: the fixation records the commit later).",
+ "A": {
+  "kind": "release",
+  "tag": "v0.5.159",
+  "targetCommit": "8b4eaa38d756072b7be150fafbd732dabfb11c59",
+  "asset": "agent-skill-chain-0.5.159.tgz",
+  "assetSha256": "454bb6af9b6e2704199afdd47b81226f66ce70614ca1c54920911644e3c81ae7",
+  "verified": "2026-11-30: gh release download v0.5.159 (Latest in gh release list); the sha256 of the tarball equals its line in SHA256SUMS and the asset digest of the release; source-commit.txt names 8b4eaa38 (git rev-list -n1 v0.5.159 gives the same commit, the current origin/main and the base of this branch).",
+  "changedFromPhase0": "Phase 0 (README.md) named v0.5.156 (68d68df3). The plan takes the latest release at the time of fixing, and v0.5.159 is the latest on 2026-11-30 (v0.5.157-159 came after Phase 0). If a newer release becomes Latest before fixing, the fixing record says whether A moves to it (then K is rebuilt from its commit with candidate/build.mjs) or stays (K's base must stay the same as A)."
+ },
+ "K": {
+  "kind": "candidate",
+  "asset": "agent-skill-chain-0.5.159.tgz",
+  "assetSha256": "a7d07e9871dcd281b1a00e86740291cbf4d0607c9f5b14b38db8e3859944bf02",
+  "packedFromCommit": "8b4eaa38d756072b7be150fafbd732dabfb11c59",
+  "packCommand": "node docs/evidence/1888-frontend-tool-selection/candidate/build.mjs 8b4eaa38d756072b7be150fafbd732dabfb11c59 <new-dir> (git archive of the commit, + candidate/ui-dependencies.md as skills/project-foundation/references/ui-dependencies.md, + candidate/entry-implementation.txt as the last paragraph of 「業務操作を単位にした実装と完了」 in skills/asc/references/implementation.md, + candidate/entry-contracts.txt as the last paragraph of 「UI部品とトークン」 in skills/project-foundation/references/contracts-and-ui.md, + the path in package.json files and src/runtime-files.json, then scripts/pack-candidate.mjs --version=0.5.159)",
+  "reproduced": "Two builds into two new directories gave the same sha256 (2026-11-30).",
+  "baseCondition": "A",
+  "differsFromReleaseOnly": [
+   "package.json",
+   "release-identity.json",
+   "skills/asc/references/implementation.md",
+   "skills/project-foundation/references/contracts-and-ui.md",
+   "skills/project-foundation/references/ui-dependencies.md",
+   "src/runtime-files.json"
+  ],
+  "differsNote": "Confirmed on 2026-11-30 (../candidate/diff-rq.txt): the packed tarball and the release asset v0.5.159 unpacked and compared with diff -rq; only these differ (package.json and src/runtime-files.json: the added path; release-identity.json: the candidate identity; implementation.md +156 bytes and contracts-and-ui.md +120 bytes: the linking sentence; ui-dependencies.md: new, 845 bytes). skills/asc/SKILL.md (read every time) is unchanged.",
+  "note": "条件K。v0.5.159のsource（8b4eaa38）に、依存を足す判断のreferenceと2か所の1文のlinkを足した評価用の候補。公開しない。この測定だけに使う。repositoryの配布物（skills/等）は変えない。"
+ }
+}

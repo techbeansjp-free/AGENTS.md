@@ -1,0 +1,17 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "NOT FIXED. Reps outermost (1..3); within a rep the cases in caseOrder; the order of A and K changes from trial to trial (alternateConditions, shared harness #1888: A then K when rep - 1 + the case position is even, else K then A), so each condition runs first 9 times of 18. The api case c5 is not first or last.",
+ "caseOrder": [
+  "c1",
+  "c2",
+  "c3",
+  "c5",
+  "c4",
+  "c6"
+ ],
+ "conditionOrder": [
+  "A",
+  "K"
+ ],
+ "alternateConditions": true
+}

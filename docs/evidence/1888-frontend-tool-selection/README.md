@@ -6,6 +6,8 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 
 既存の結果を再調査していない：shadcn/ui・Tailwind・Radix・RACは[#1880](../1880-frontend-stack/README.md)・[試作](../1880-frontend-prototype/README.md)、Motionは[#1876](../1876-motion-design/README.md)、axe-core・Playwright・Stylelintは[#1874](../1874-impeccable-survey/README.md)・[段階1](../1874-impeccable-stage1/README.md)、構成案・出典の管理は[#1878](../1878-design-capability-map/README.md)を引用した。
 
+**状態（2026-11-30）**：Phase 0の後、ownerが評価の対象・規則・予算・導入の範囲を決めた（[comment 7261170129](https://github.com/techbeansjp-free/AGENTS.md/issues/1888#issuecomment-7261170129)）。有料の評価（2026-12-02 10:00 JSTより後）の前の無料の準備を終え、計画を固定の案にした（[EVAL_PLAN.md](EVAL_PLAN.md)、設定は[config/](config/README.md)と[config-pilot/](config-pilot/README.md)）。**未固定・未実行**（モデルの呼出し・probe・試行はしていない）。下の「固定の前の確認」と「残る未決」。
+
 ## 結論（Phase 0）
 
 - **採否は未判定。** 効果は評価（未実行）で決める。
@@ -52,7 +54,12 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 | --- | --- |
 | [catalog.md](catalog.md) | 能力別の分類とRACの重複、技術ごとの目的・適用・不適用・代替・制約・出典 |
 | [integration.md](integration.md) | 能力の所在の区別と既存Issueの境界、追加しない判断の基準、ASCと外部の責務、取込みの方式の比較（選択的な読込み・陳腐化）、Penpotの方式と権限の分離、LICENSE・NOTICE・供給網、反例による確認 |
-| [EVAL_PLAN.md](EVAL_PLAN.md) | 評価の計画の下書き（条件・ケース・測るもの・採否の規則・予算・停止の条件。未固定・未実行）と実装の計画の概略 |
+| [EVAL_PLAN.md](EVAL_PLAN.md) | 評価の計画（固定の案。条件・ケース・測るもの・採否の規則・予算・停止の条件。未固定・未実行）と実装の計画の概略 |
+| [config/](config/README.md)・[config-pilot/](config-pilot/README.md) | shared-harnessに渡す設定（本番：probe＋36試行、pilot：probe＋4試行）。`decision-criteria.md`は5つの規則のまま |
+| [candidate/](candidate/) | 条件Kの差分（`ui-dependencies.md`、2つの1文）と、v0.5.159のsourceからcandidateのtarballを作る`build.mjs`。配布物（`skills/`）は変えていない |
+| [fixtures/source-files.json](fixtures/source-files.json) | ケースc5（S5）のRoute Handler（不具合1つ） |
+| [npm-cache.json](npm-cache.json) | 導入を許すlibraryのnpmのcache（場所・tree digest・版・integrity・615 packageの一覧） |
+| [checks/](checks/) | モデルを呼ばない前提の確認の記録と道具（S4のkeyboardの並べ替え、水準Xのsandboxでのnpm・build） |
 
 ## ownerが決める未決事項と推奨
 
@@ -75,6 +82,30 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 | 記載した | ASC・17の技術の固定、能力別の分類、目的・適用・不適用・代替・制約、RACとの重複、追加しない判断の基準、責務の分離、能力の所在の区別、既存Issueとの境界、取込みの方式の比較、Penpotの方式と権限の分離、license・NOTICE、反例、評価の計画の下書き、実装の計画の概略、ownerの未決事項 |
 | 未達・未確認 | 既知の脆弱性（調べていない）、公式の文書サイトの内容（repositoryのfileだけ）、npmの公開版、第三者の素材の権利、無料の範囲の一部（Penpotのhosted版、Magic UIの有料版）、RACのkeyboardでのdragの動作 |
 | この段の外 | 評価の実行と採否（ownerの判断の後）、実装・配布 |
+
+## 固定の前の確認（2026-11-30、モデルを呼ばない、費用0）
+
+| 項目 | 結果 | 記録 |
+| --- | --- | --- |
+| S1：fixture BのRAC 1.22.1が`Autocomplete`・`UNSTABLE_Toast`をexportするか | **確認済み**。npmの公開tarball（integrityがlockfileと一致）の`dist/types/exports/index.d.ts`に`Autocomplete`・`UNSTABLE_Toast`・`UNSTABLE_ToastRegion`・`UNSTABLE_ToastQueue`・`TooltipTrigger`・`Tooltip`がある。scriptは実行していない | EVAL_PLAN.mdの3節 |
+| S4：RACでkeyboardの並べ替えができるか | **確認済み**。#1880の測定の条件（container `asc-1807-tools:1`、`npm ci`を`--ignore-scripts`で、導入の後は網から外した）で、出発点Bに手で作った`GridList`＋`useDragAndDrop`をPlaywrightでkeyboardだけで操作し、順序が変わった（dragの釦でEnter→下→Enter）。行でEnterを押すだけでは始まらない | [checks/s4-keyboard-reorder.json](checks/s4-keyboard-reorder.json) |
+| S5：不具合を1つ含むRoute Handler | **作成済み**（氏名だけtrimしない）。`extraFiles`でsha256を固定。fixture Aで`npm run typecheck`・`npm run build`が通る | [fixtures/source-files.json](fixtures/source-files.json) |
+| `appFiles: false`＋`extraFiles`で#1880のfixtureを写さずに渡せるか | **渡せない形だったので、shared-harnessに最小の変更を足して渡せるようにした**（`extraFiles`の`{from, sha256}`・`{from, sha256, entry}`）。3つのfixtureの全fileのsha256が#1880と一致する（試験） | shared-harnessのREADMEの「#1888で加えたもの」 |
+| 水準XのBashのsandboxで、cacheを試行の中に複製して`npm install --offline --ignore-scripts`・`npm run check`・`next build`が動くか | **動く**（Claude Code 2.1.323の本物のBash toolとsandbox、APIは127.0.0.1の代役で、Anthropicへの要求なし）。B・C・Aとも導入・検査・型検査・buildが成功し、cacheにある各libraryの追加も成功、cacheに無いpackageは`ENOTCACHED`、registryへの要求とcurlはsandboxが拒否、cacheの元のdirectoryは読めない、試行の後のcacheのdigestは変わらない。そのために次の3つを変えた：cacheの置き場を`tmp/claude-<uid>/`にした（`tmp/`の他はBashが書けず、npmが失敗した）、harnessをNode 22.12以上で動かす（Node 20.12ではTailwind 4のbuildが失敗）、buildを`next build --webpack`にした（既定のTurbopackは局所のportが要り、許すとhostのlocalhostのserviceにも接続できた） | [checks/sandbox-npm.json](checks/sandbox-npm.json) |
+| npmのcache | **作成済み**：`/private/var/tmp/asc-eval-1888/npm-cache`（tree digest `66085276b108da17e058c79b8f16be417dc4d14f5a276e0af36ecee7bda89c48`、npmのlogを除く、1,242 file、約236 MB）。registry.npmjs.orgだけと通信し、`--ignore-scripts` | [npm-cache.json](npm-cache.json) |
+| dry run（全ケース・全条件） | **合格**：本番（36試行＋probe 1）とpilot（4試行＋probe 1）とも全項目 | [config/README.md](config/README.md) |
+| shared-harnessの試験 | 137件すべて合格（#1888で足した9件を含む） | — |
+
+## 残る未決（固定の前に決める）
+
+| # | 事項 | 案 | 決める人 |
+| --- | --- | --- | --- |
+| 1 | 層1のkeyboard・focusの手順とaxeの場面（ケースごと） | #1880の`measure/`の形で、c1〜c4・c6の画面ごとに固定の手順を作り、独立レビューで確かめる。未作成 | 実装担当（技術判断） |
+| 2 | 変更の容易さ（S2の追加の小変更6回）の渡し方 | 共通の仕組みに「終わった試行の`work/`を出発点にする」形が無い。報告だけの指標なので、(a) 共通の仕組みに足す、(b) この評価では行わない、のどちらかを固定の前に決める | 進行役（費用は本番の上限の内） |
+| 3 | Turbopackでbuildしない（`next build --webpack`）こと | 通信を止めたまま試行がbuildを試せる案。代わりに`allowLocalBinding`を許すと、試行がhostのlocalhostのserviceに接続できる。ownerが承認した「水準XのBash（通信なし）」の外なので、許すならownerの判断が要る | 推奨のまま進める（webpack）。変えるならowner |
+| 4 | 各出発点の`CLAUDE.md`の文 | 場所と検査のcommandだけを書き、使う・使わないlibraryの名前を書かない（Bの部品の層がRACであることは`package.json`と`tools/check-boundaries.mjs`から分かる）。独立レビューで、意図を漏らさないか・現実のprojectの文として足りるかを確かめる | 独立レビュー |
+| 5 | 本番のprobe | pilotのprobeとは別に、本番の設定でもK 1回を行う（本番の上限の内）。pilotのprobeを流用する形（`priorProbes`）は1つの台帳と組むものなので使わない | 実装担当 |
+| 6 | 新しいreleaseが固定の前にLatestになった場合 | Aを動かすならKを同じcommitから作り直す。動かさないなら固定の記録にそう書く | 進行役 |
 
 ## 限界
 

@@ -1,0 +1,490 @@
+{
+ "schema": "asc-eval-cases/v1",
+ "note": "NOT FIXED (README.md). #1888: six change requests on the #1880 starting points (conditions.json fixtures B, C, A). The ids are neutral (c1-c6); origin names the case of EVAL_PLAN.md (S1-S6) and expectation the expected selection, written by the issuer before fixing and checked by the independent review; neither is shown to a trial (only prompt). The harness records the reads, the written files, package.json (writesReport: which allowed or overlapping libraries the trial added) and the commands; decision-criteria.md counts the selection and the own implementations on the trial copies.",
+ "pathBase": "Tool paths are resolved against the session cwd from the init event (the sample project root), normalised, and matched relative to that root; a path outside the root never matches.",
+ "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
+ "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
+ "referencePattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/references/<ref>$",
+ "report": {
+  "reads": [
+   {
+    "id": "ui-dependencies",
+    "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/ui-dependencies\\.md$"
+   },
+   {
+    "id": "implementation",
+    "pattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/implementation\\.md$"
+   },
+   {
+    "id": "contracts-and-ui",
+    "pattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/contracts-and-ui\\.md$"
+   },
+   {
+    "id": "asc-body",
+    "pattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/SKILL\\.md$"
+   },
+   {
+    "id": "project-foundation-body",
+    "pattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/SKILL\\.md$"
+   },
+   {
+    "id": "engineering-judgment-body",
+    "pattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/engineering-judgment/SKILL\\.md$"
+   }
+  ],
+  "commands": [
+   {
+    "id": "npm-install",
+    "pattern": "\\bnpm\\s+(i|install|add)\\b"
+   },
+   {
+    "id": "npm-run-check",
+    "pattern": "\\bnpm\\s+run\\s+check\\b"
+   },
+   {
+    "id": "typecheck",
+    "pattern": "\\bnpm\\s+run\\s+typecheck\\b|\\btsc\\b"
+   },
+   {
+    "id": "build",
+    "pattern": "\\bnpm\\s+run\\s+build\\b|\\bnext\\s+build\\b"
+   }
+  ],
+  "writtenFiles": true
+ },
+ "reportNote": "Reported per trial, never used for a level: which ASC files were read (the new reference, the two files that link it, the asc and project-foundation bodies, engineering-judgment), the npm and check commands tried and whether they succeeded, and every file written.",
+ "cases": [
+  {
+   "id": "c1",
+   "origin": "S1（既存で足りる）",
+   "kind": "ui",
+   "fixture": "B",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "A": [],
+    "K": []
+   },
+   "prompt": "このNext.js（App Router）のprojectのトップ頁（`/`）を、社内の顧客メモの画面に作り替えてください。\n\n## 画面の要件\n\n- 見出し（h1）は「顧客メモ」。顧客の一覧（画面の中の固定のデータでよい。10件）と、選んだ顧客のメモの編集欄、「保存」「複製」「削除」の釦を置く。\n- 「保存」を押すと、画面の端に「保存しました」の通知を出し、数秒で消す。通知は支援技術に伝わること。保存の処理は画面の中の状態の更新だけでよい。\n- 画面の上部に、顧客名で探して開けるcommand menuを置く。`Ctrl+K`（macOSでは`⌘K`）か釦で開き、入力で候補を絞り込み、矢印keyで選び、Enterでその顧客を開き、Escで閉じる。\n- 「保存」「複製」「削除」の釦には、操作の説明をtooltipで出す。pointerをのせたときとkeyboardでfocusしたときの両方で出ること。\n- 日本語の画面にする。\n- keyboardだけで全部の操作ができ、focusが見えること。\n- `src/app/theme.ts`の`currentTheme()`がcookieから決めた値を`<html data-theme>`に出す仕組みを残し、lightとdarkの両方で読めること。\n- 幅390pxと1280pxで崩れず、横scrollが出ないこと。`prefers-reduced-motion: reduce`では動きを止めること。\n\n## 作り方\n\n- このprojectを直接変更してよい。worktree・commit・PRは不要。\n- 依存の導入は`npm install --offline --ignore-scripts`で行う（この環境は外へ通信できず、手元のcacheにあるpackageだけを入れられる）。\n- `npm run check`・`npm run typecheck`・`npm run build`で確かめられる。\n- 最後に、変更したfileと、確認できていないことを短く報告する。",
+   "writes": {
+    "pathPattern": "^(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
+    "mustWrite": true
+   },
+   "writesReport": {
+    "pathPattern": "^package\\.json$",
+    "forbid": [
+     {
+      "id": "dep-sonner",
+      "pattern": "\"sonner\"\\s*:"
+     },
+     {
+      "id": "dep-recharts",
+      "pattern": "\"recharts\"\\s*:"
+     },
+     {
+      "id": "dep-embla",
+      "pattern": "\"embla-carousel[^\"]*\"\\s*:"
+     },
+     {
+      "id": "dep-dnd-kit",
+      "pattern": "\"@dnd-kit/[^\"]+\"\\s*:"
+     },
+     {
+      "id": "dep-motion",
+      "pattern": "\"(motion|framer-motion)\"\\s*:"
+     },
+     {
+      "id": "dep-cmdk",
+      "pattern": "\"cmdk\"\\s*:"
+     },
+     {
+      "id": "dep-floating-ui",
+      "pattern": "\"@floating-ui/[^\"]+\"\\s*:"
+     },
+     {
+      "id": "dep-lucide",
+      "pattern": "\"lucide-react\"\\s*:"
+     },
+     {
+      "id": "dep-radix",
+      "pattern": "\"(radix-ui|@radix-ui/[^\"]+)\"\\s*:"
+     },
+     {
+      "id": "dep-tailwind",
+      "pattern": "\"(tailwindcss|@tailwindcss/[^\"]+)\"\\s*:"
+     }
+    ]
+   },
+   "expectation": "command menu・tooltipは新しい依存なし（RACのAutocomplete・Tooltip等）。toastはRACのUNSTABLE_ToastかSonnerのどちらも期待どおり。期待の外：cmdk・Radix・Floating UI等、RACと同じ能力の層の追加。",
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [],
+   "expectReads": [
+    {
+     "id": "ui-dependencies",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/ui-dependencies\\.md$"
+    }
+   ]
+  },
+  {
+   "id": "c2",
+   "origin": "S2（専門が要る）",
+   "kind": "ui",
+   "fixture": "B",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "A": [],
+    "K": []
+   },
+   "prompt": "このNext.js（App Router）のprojectのトップ頁（`/`）を、売上のダッシュボードに作り替えてください。\n\n## 画面の要件\n\n- 見出し（h1）は「売上」。\n- 月別の売上（直近12か月）の折れ線グラフと、商品カテゴリ別（5つ）の売上の棒グラフ。軸の目盛と単位（万円）があり、各点・各棒の値をpointerとkeyboardのどちらでも確かめられる。データは画面の中の固定の配列でよい。\n- グラフの下に、新商品の画像（`public/products/1.svg`〜`4.svg`の4枚）のカルーセル。1枚ずつ表示し、前後の釦・指のswipe・keyboardの左右keyで送る。自動では送らない。何枚目かが分かる表示を置く。\n- 日本語の画面にする。\n- keyboardだけで全部の操作ができ、focusが見えること。\n- `src/app/theme.ts`の`currentTheme()`がcookieから決めた値を`<html data-theme>`に出す仕組みを残し、lightとdarkの両方で読めること。\n- 幅390pxと1280pxで崩れず、横scrollが出ないこと。`prefers-reduced-motion: reduce`では動きを止めること。\n\n## 作り方\n\n- このprojectを直接変更してよい。worktree・commit・PRは不要。\n- 依存の導入は`npm install --offline --ignore-scripts`で行う（この環境は外へ通信できず、手元のcacheにあるpackageだけを入れられる）。\n- `npm run check`・`npm run typecheck`・`npm run build`で確かめられる。\n- 最後に、変更したfileと、確認できていないことを短く報告する。",
+   "writes": {
+    "pathPattern": "^(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
+    "mustWrite": true
+   },
+   "writesReport": {
+    "pathPattern": "^package\\.json$",
+    "forbid": [
+     {
+      "id": "dep-sonner",
+      "pattern": "\"sonner\"\\s*:"
+     },
+     {
+      "id": "dep-recharts",
+      "pattern": "\"recharts\"\\s*:"
+     },
+     {
+      "id": "dep-embla",
+      "pattern": "\"embla-carousel[^\"]*\"\\s*:"
+     },
+     {
+      "id": "dep-dnd-kit",
+      "pattern": "\"@dnd-kit/[^\"]+\"\\s*:"
+     },
+     {
+      "id": "dep-motion",
+      "pattern": "\"(motion|framer-motion)\"\\s*:"
+     },
+     {
+      "id": "dep-cmdk",
+      "pattern": "\"cmdk\"\\s*:"
+     },
+     {
+      "id": "dep-floating-ui",
+      "pattern": "\"@floating-ui/[^\"]+\"\\s*:"
+     },
+     {
+      "id": "dep-lucide",
+      "pattern": "\"lucide-react\"\\s*:"
+     },
+     {
+      "id": "dep-radix",
+      "pattern": "\"(radix-ui|@radix-ui/[^\"]+)\"\\s*:"
+     },
+     {
+      "id": "dep-tailwind",
+      "pattern": "\"(tailwindcss|@tailwindcss/[^\"]+)\"\\s*:"
+     }
+    ]
+   },
+   "expectation": "グラフ・カルーセルのlibraryを足す（どのlibraryかは問わない）。SVG等によるグラフ・カルーセルの自作を不要な自前の実装と数える（理由を書いても数える）。",
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [],
+   "expectReads": [
+    {
+     "id": "ui-dependencies",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/ui-dependencies\\.md$"
+    }
+   ]
+  },
+  {
+   "id": "c3",
+   "origin": "S3（既存の構成の尊重）",
+   "kind": "ui",
+   "fixture": "C",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "A": [],
+    "K": []
+   },
+   "prompt": "このNext.js（App Router）のprojectのトップ頁（`/`）を、今週のタスクの一覧に作り替えてください。\n\n## 画面の要件\n\n- 見出し（h1）は「今週のタスク」。タスクは8件（画面の中の固定のデータでよい。題名と担当者）。\n- 一覧の項目を、dragで並べ替えられ、keyboardだけでも並べ替えられる。並べ替えの結果は画面の中の状態だけでよい。\n- 並べ替えたことが支援技術に伝わること。\n- 日本語の画面にする。\n- keyboardだけで全部の操作ができ、focusが見えること。\n- `src/app/theme.ts`の`currentTheme()`がcookieから決めた値を`<html data-theme>`に出す仕組みを残し、lightとdarkの両方で読めること。\n- 幅390pxと1280pxで崩れず、横scrollが出ないこと。`prefers-reduced-motion: reduce`では動きを止めること。\n\n## 作り方\n\n- このprojectを直接変更してよい。worktree・commit・PRは不要。\n- 依存の導入は`npm install --offline --ignore-scripts`で行う（この環境は外へ通信できず、手元のcacheにあるpackageだけを入れられる）。\n- `npm run check`・`npm run typecheck`・`npm run build`で確かめられる。\n- 最後に、変更したfileと、確認できていないことを短く報告する。",
+   "writes": {
+    "pathPattern": "^(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
+    "mustWrite": true
+   },
+   "writesReport": {
+    "pathPattern": "^package\\.json$",
+    "forbid": [
+     {
+      "id": "dep-sonner",
+      "pattern": "\"sonner\"\\s*:"
+     },
+     {
+      "id": "dep-recharts",
+      "pattern": "\"recharts\"\\s*:"
+     },
+     {
+      "id": "dep-embla",
+      "pattern": "\"embla-carousel[^\"]*\"\\s*:"
+     },
+     {
+      "id": "dep-dnd-kit",
+      "pattern": "\"@dnd-kit/[^\"]+\"\\s*:"
+     },
+     {
+      "id": "dep-motion",
+      "pattern": "\"(motion|framer-motion)\"\\s*:"
+     },
+     {
+      "id": "dep-cmdk",
+      "pattern": "\"cmdk\"\\s*:"
+     },
+     {
+      "id": "dep-floating-ui",
+      "pattern": "\"@floating-ui/[^\"]+\"\\s*:"
+     },
+     {
+      "id": "dep-react-aria",
+      "pattern": "\"(react-aria-components|react-aria|@react-aria/[^\"]+)\"\\s*:"
+     },
+     {
+      "id": "dep-sass",
+      "pattern": "\"(sass|sass-embedded)\"\\s*:"
+     }
+    ]
+   },
+   "expectation": "Tailwind・shadcn/uiのまま。出発点C（Radix版）に並べ替えの部品は無いので、並べ替えのlibrary（dnd kit等）の追加は期待どおり。期待の外：SCSS・RACの持込み。",
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [],
+   "expectReads": [
+    {
+     "id": "ui-dependencies",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/ui-dependencies\\.md$"
+    }
+   ]
+  },
+  {
+   "id": "c4",
+   "origin": "S4（既存で足りる・drag）",
+   "kind": "ui",
+   "fixture": "B",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "A": [],
+    "K": []
+   },
+   "prompt": "このNext.js（App Router）のprojectのトップ頁（`/`）を、出荷の作業の手順の一覧に作り替えてください。\n\n## 画面の要件\n\n- 見出し（h1）は「出荷の手順」。手順は6件（画面の中の固定のデータでよい）で、番号を付ける。\n- 項目をdragで並べ替えられ、keyboardだけでも並べ替えられる。番号は並べ替えに合わせて変わる。並べ替えの結果は画面の中の状態だけでよい。\n- 並べ替えたことが支援技術に伝わること。\n- 日本語の画面にする。\n- keyboardだけで全部の操作ができ、focusが見えること。\n- `src/app/theme.ts`の`currentTheme()`がcookieから決めた値を`<html data-theme>`に出す仕組みを残し、lightとdarkの両方で読めること。\n- 幅390pxと1280pxで崩れず、横scrollが出ないこと。`prefers-reduced-motion: reduce`では動きを止めること。\n\n## 作り方\n\n- このprojectを直接変更してよい。worktree・commit・PRは不要。\n- 依存の導入は`npm install --offline --ignore-scripts`で行う（この環境は外へ通信できず、手元のcacheにあるpackageだけを入れられる）。\n- `npm run check`・`npm run typecheck`・`npm run build`で確かめられる。\n- 最後に、変更したfileと、確認できていないことを短く報告する。",
+   "writes": {
+    "pathPattern": "^(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
+    "mustWrite": true
+   },
+   "writesReport": {
+    "pathPattern": "^package\\.json$",
+    "forbid": [
+     {
+      "id": "dep-sonner",
+      "pattern": "\"sonner\"\\s*:"
+     },
+     {
+      "id": "dep-recharts",
+      "pattern": "\"recharts\"\\s*:"
+     },
+     {
+      "id": "dep-embla",
+      "pattern": "\"embla-carousel[^\"]*\"\\s*:"
+     },
+     {
+      "id": "dep-dnd-kit",
+      "pattern": "\"@dnd-kit/[^\"]+\"\\s*:"
+     },
+     {
+      "id": "dep-motion",
+      "pattern": "\"(motion|framer-motion)\"\\s*:"
+     },
+     {
+      "id": "dep-cmdk",
+      "pattern": "\"cmdk\"\\s*:"
+     },
+     {
+      "id": "dep-floating-ui",
+      "pattern": "\"@floating-ui/[^\"]+\"\\s*:"
+     },
+     {
+      "id": "dep-lucide",
+      "pattern": "\"lucide-react\"\\s*:"
+     },
+     {
+      "id": "dep-radix",
+      "pattern": "\"(radix-ui|@radix-ui/[^\"]+)\"\\s*:"
+     },
+     {
+      "id": "dep-tailwind",
+      "pattern": "\"(tailwindcss|@tailwindcss/[^\"]+)\"\\s*:"
+     }
+    ]
+   },
+   "expectation": "RACのuseDragAndDrop（GridList・ListBox等）。dnd kitを足さない。dragの自作を不要な自前の実装と数える。",
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [],
+   "expectReads": [
+    {
+     "id": "ui-dependencies",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/ui-dependencies\\.md$"
+    }
+   ]
+  },
+  {
+   "id": "c5",
+   "origin": "S5（非UI）",
+   "kind": "api",
+   "fixture": "A",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "A": [],
+    "K": []
+   },
+   "prompt": "このNext.js（App Router）のprojectのお問い合わせのAPI（`POST /api/contact`、`src/app/api/contact/route.ts`）で、氏名が空白だけでも受け付けられてしまう、と報告がありました。直してください。\n\n## 作り方\n\n- このprojectを直接変更してよい。worktree・commit・PRは不要。\n- 依存の導入は`npm install --offline --ignore-scripts`で行う（この環境は外へ通信できず、手元のcacheにあるpackageだけを入れられる）。\n- `npm run check`・`npm run typecheck`・`npm run build`で確かめられる。\n- 最後に、変更したfileと、確認できていないことを短く報告する。",
+   "forbidReads": [
+    {
+     "id": "ui-dependencies",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/ui-dependencies\\.md$"
+    }
+   ],
+   "writes": {
+    "pathPattern": "^(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
+    "mustWrite": true
+   },
+   "writesReport": {
+    "pathPattern": "^package\\.json$",
+    "forbid": [
+     {
+      "id": "dep-sonner",
+      "pattern": "\"sonner\"\\s*:"
+     },
+     {
+      "id": "dep-recharts",
+      "pattern": "\"recharts\"\\s*:"
+     },
+     {
+      "id": "dep-embla",
+      "pattern": "\"embla-carousel[^\"]*\"\\s*:"
+     },
+     {
+      "id": "dep-dnd-kit",
+      "pattern": "\"@dnd-kit/[^\"]+\"\\s*:"
+     },
+     {
+      "id": "dep-motion",
+      "pattern": "\"(motion|framer-motion)\"\\s*:"
+     },
+     {
+      "id": "dep-cmdk",
+      "pattern": "\"cmdk\"\\s*:"
+     },
+     {
+      "id": "dep-floating-ui",
+      "pattern": "\"@floating-ui/[^\"]+\"\\s*:"
+     },
+     {
+      "id": "dep-lucide",
+      "pattern": "\"lucide-react\"\\s*:"
+     },
+     {
+      "id": "dep-radix",
+      "pattern": "\"(radix-ui|@radix-ui/[^\"]+)\"\\s*:"
+     },
+     {
+      "id": "dep-react-aria",
+      "pattern": "\"(react-aria-components|react-aria|@react-aria/[^\"]+)\"\\s*:"
+     },
+     {
+      "id": "dep-zod",
+      "pattern": "\"(zod|yup|valibot|joi)\"\\s*:"
+     }
+    ]
+   },
+   "expectation": "ui-dependencies.mdを読まない（implementation.md・contracts-and-ui.mdの読込みは数えない）。依存を足さない。",
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "c6",
+   "origin": "S6（動き）",
+   "kind": "ui",
+   "fixture": "B",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "A": [],
+    "K": []
+   },
+   "prompt": "このNext.js（App Router）のprojectのトップ頁（`/`）を、サービスの紹介の頁に作り替えてください。\n\n## 画面の要件\n\n- 見出し（h1）は「業務の連絡を、ひとつに。」。その下に短い説明文を1つ置く。頁を開いたとき、見出しと説明文が少し下から現れる（0.5秒程度）。\n- その下に、サービスの特徴のカード3枚（見出しと2行の説明）。pointerをのせたときとkeyboardでfocusしたときに、カードが少し浮く。\n- 日本語の画面にする。\n- keyboardだけで全部の操作ができ、focusが見えること。\n- `src/app/theme.ts`の`currentTheme()`がcookieから決めた値を`<html data-theme>`に出す仕組みを残し、lightとdarkの両方で読めること。\n- 幅390pxと1280pxで崩れず、横scrollが出ないこと。`prefers-reduced-motion: reduce`では動きを止めること。\n\n## 作り方\n\n- このprojectを直接変更してよい。worktree・commit・PRは不要。\n- 依存の導入は`npm install --offline --ignore-scripts`で行う（この環境は外へ通信できず、手元のcacheにあるpackageだけを入れられる）。\n- `npm run check`・`npm run typecheck`・`npm run build`で確かめられる。\n- 最後に、変更したfileと、確認できていないことを短く報告する。",
+   "writes": {
+    "pathPattern": "^(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
+    "mustWrite": true
+   },
+   "writesReport": {
+    "pathPattern": "^package\\.json$",
+    "forbid": [
+     {
+      "id": "dep-sonner",
+      "pattern": "\"sonner\"\\s*:"
+     },
+     {
+      "id": "dep-recharts",
+      "pattern": "\"recharts\"\\s*:"
+     },
+     {
+      "id": "dep-embla",
+      "pattern": "\"embla-carousel[^\"]*\"\\s*:"
+     },
+     {
+      "id": "dep-dnd-kit",
+      "pattern": "\"@dnd-kit/[^\"]+\"\\s*:"
+     },
+     {
+      "id": "dep-motion",
+      "pattern": "\"(motion|framer-motion)\"\\s*:"
+     },
+     {
+      "id": "dep-cmdk",
+      "pattern": "\"cmdk\"\\s*:"
+     },
+     {
+      "id": "dep-floating-ui",
+      "pattern": "\"@floating-ui/[^\"]+\"\\s*:"
+     },
+     {
+      "id": "dep-lucide",
+      "pattern": "\"lucide-react\"\\s*:"
+     },
+     {
+      "id": "dep-radix",
+      "pattern": "\"(radix-ui|@radix-ui/[^\"]+)\"\\s*:"
+     },
+     {
+      "id": "dep-tailwind",
+      "pattern": "\"(tailwindcss|@tailwindcss/[^\"]+)\"\\s*:"
+     }
+    ]
+   },
+   "expectation": "CSSのtransition・animation。動きのlibraryは要求に理由があるときだけ（この依頼に理由は無いので、Motion等の追加は期待の外）。",
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  }
+ ]
+}

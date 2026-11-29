@@ -1,0 +1,40 @@
+{
+ "extends": "../config",
+ "stage": "pilot: probe + c1, c2 x A, K x 1 (cost and reads only; not used for the verdict)",
+ "runs": 1,
+ "note": "NOT FIXED. The pilot of EVAL_PLAN.md section 6 (the trial runs): the probe and the first 4 planned trials of run-order.json (limit 4). Same cases, fixtures, level and conditions as ../config (extends). Its results give the cost per trial and whether K reads the reference; they are not used for the verdict.",
+ "runsNote": "One rep; run-order.json limit 4 plans A-c1-1, K-c1-1, K-c2-1, A-c2-1.",
+ "budget": {
+  "ownerCapUsd": 10.5,
+  "ownerCapNote": "Owner decision (2026-11-30, comment 7261170129): probe 0.5 USD and the 4 trial runs 10 USD.",
+  "capUsd": 10.5,
+  "safetyMarginUsd": 0.5,
+  "perTrialUsd": 3,
+  "probeUsd": 0.5,
+  "plan": {
+   "perKindUsd": {
+    "ui": 2.1,
+    "api": 1.2
+   },
+   "probeUsd": 0.4
+  },
+  "expect": {
+   "perKindUsd": {
+    "ui": 1.4,
+    "api": 0.7
+   },
+   "probeUsd": 0.35,
+   "perKindInputTokens": {
+    "ui": 900000,
+    "api": 400000
+   },
+   "probeInputTokens": 150000,
+   "perKindOutputTokens": {
+    "ui": 45000,
+    "api": 15000
+   },
+   "probeOutputTokens": 6000
+  },
+  "note": "NOT MEASURED (the estimate of ../config). Stop line 10 USD: probe (at most 0.5) + 4 trials (each at most 3) can exceed it; run-trial.mjs refuses a trial that would cross it, so at most 3 trials run if each costs the full 3 USD."
+ }
+}

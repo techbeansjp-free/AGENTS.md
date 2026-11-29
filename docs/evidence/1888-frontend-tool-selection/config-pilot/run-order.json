@@ -1,0 +1,18 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "NOT FIXED. The order of ../config/run-order.json, limited to its first 4 trials (shared harness #1888 limit): A-c1-1, K-c1-1, K-c2-1, A-c2-1.",
+ "caseOrder": [
+  "c1",
+  "c2",
+  "c3",
+  "c5",
+  "c4",
+  "c6"
+ ],
+ "conditionOrder": [
+  "A",
+  "K"
+ ],
+ "alternateConditions": true,
+ "limit": 4
+}
