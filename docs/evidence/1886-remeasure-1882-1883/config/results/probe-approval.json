@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-11-29",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/1886#issuecomment-7250137570",
+ "note": "ownerが、#1886の測り直し（上限3.6 USD、停止の線3.55 USD、probeは2回まで。Issueのコメント7250137570）で、HOMEとrepoに一時的な目印のfileを置くことと、認証にtoken file（~/.config/asc-eval/claude-oauth-token。中身は表示せず、envで渡すだけ）を使うことを承認した。目印fileとtoken fileの扱いは#1843・#1844・#1846・#1866・#1877と同じ（Issue #1886の本文「決まっていること」：owner、2026-11-29、会話。#1877で承認したものと同じ）。進行役が記録した。目印の名前はmarkerTag 1886（asc1886-home-marker.txt、asc1886-repo-marker.txt）で、他のIssueの目印と重ならない。"
+}
