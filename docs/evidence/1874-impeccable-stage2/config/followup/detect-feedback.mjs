@@ -52,7 +52,8 @@ export function promptOf(template, findings) {
   const lines = shown.map((f) => `- ${f.name}（${f.rule}）・${f.engine === 'static' ? 'ソースの解析' : `描画（${f.where.join('・')}）`}・${f.loc}：${f.snippet}`);
   if (findings.length > shown.length) lines.push(`- ほか${findings.length - shown.length}件（省略）`);
   const rules = [...new Map(findings.map((f) => [f.rule, f.description])).entries()].map(([r, d]) => `- ${r}：${d}`);
-  return template.replace('{{COUNT}}', String(findings.length)).replace('{{FINDINGS}}', lines.join('\n')).replace('{{RULES}}', rules.join('\n'));
+  // PR review L1: replacement functions, so a `$&` or `$'` in a finding's snippet is kept as it is.
+  return template.replace('{{COUNT}}', () => String(findings.length)).replace('{{FINDINGS}}', () => lines.join('\n')).replace('{{RULES}}', () => rules.join('\n'));
 }
 
 function main() {
@@ -72,7 +73,9 @@ function main() {
   fs.mkdirSync(IN, {recursive: true}); fs.mkdirSync(OUT, {recursive: true}); fs.chmodSync(OUT, 0o777);
   for (const e of fs.readdirSync(src, {withFileTypes: true})) if (e.isFile() && !/\.md$/i.test(e.name)) fs.copyFileSync(path.join(src, e.name), path.join(IN, e.name));
   const f = `/in/${page.html}`;
-  const steps = [['static.json', `--json --no-config ${f}`], ...page.widths.map((w) => [`b-${w}.json`, `--json --no-config --viewport ${w} file://${f}`])];
+  // --no-config and --no-inline-ignores (stage 1: an `impeccable-disable` comment or visible text, or a config's
+  // ignoreRules, silences rules): the generated page cannot switch the check off.
+  const steps = [['static.json', `--json --no-config --no-inline-ignores ${f}`], ...page.widths.map((w) => [`b-${w}.json`, `--json --no-config --no-inline-ignores --viewport ${w} file://${f}`])];
   const script = steps.map(([o, a]) => `s=$(date +%s.%N); timeout 120 /opt/impeccable detect ${a} > /out/${o} 2> /out/${o}.err; e=$?; echo "${o} $e $s $(date +%s.%N)" >> /out/steps.txt`).join('\n');
   const t0 = Date.now();
   const r = spawnSync('docker', ['run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',

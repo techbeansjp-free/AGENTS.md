@@ -46,6 +46,7 @@ export function followUpSummary(f) {
   const m = f.module ?? {};
   return {status: f.status, findings: m.findings ?? null, byRule: m.byRule ?? null, byEngine: m.byEngine ?? null, moduleStatus: m.status ?? null,
     moduleError: m.error ?? f.reason ?? null, detectWallMs: m.wallMs ?? null, promptSha256: f.promptSha256 ?? null, costUsd: f.costUsd ?? null,
+    trialCostUsd: f.trialCostUsd ?? null, costBasis: f.costBasis ?? null, resolvedModel: f.resolvedModel ?? null, initProblems: f.initProblems ?? null,
     numTurns: f.numTurns ?? null, resultSubtype: f.resultSubtype ?? null, toolCounts: f.toolCounts ?? null, editedFiles: f.editedFiles ?? null,
     wallMs: f.wallMs ?? null, traceSha256: f.traceSha256 ?? null};
 }

@@ -25,6 +25,7 @@ import * as ledgerOps from './ledger.mjs';
 import {differences, lastRecord, refixAfterMeasurement} from './fixation.mjs';
 import {pinned, gitEnv, releasePlaceholders, workChanges, unreachedChanges} from './make-fixture.mjs';
 import {orderRefusal, probeCompareProblems} from './order.mjs';
+import {initProblems} from './score.mjs';
 import {approvalProblems, markerTag} from './markers.mjs';
 import {REPO_ROOT, configDir, configFixed, declaringDir, loadSpec} from './config.mjs';
 
@@ -330,8 +331,8 @@ export const persistOf = (conds = loadConditions()) => conds.sessionPersistence 
 export const FOLLOW_UP_MIN_USD = 0.05;
 export const FOLLOW_UP_TRACE = 'trace-followup.jsonl';
 export function followUpModuleOf(cell, root = configDir()) {
+  if (cell.followUp === undefined || cell.followUp === null) return null;
   const f = cell.followUp?.module;
-  if (f === undefined || f === null) return null;
   if (typeof f !== 'string' || !f || path.isAbsolute(f)) throw new Error('followUp.module must be a path relative to the config directory');
   const abs = path.resolve(root, f);
   const rel = path.relative(path.resolve(root), abs).split(path.sep).join('/');
@@ -355,9 +356,15 @@ export function editedFilesOf(events, cwd) {
 }
 // The follow-up record of one trial (pure): the module's result and the resumed session's stream.
 // status: not-run (the session gave no successful result), module-failed (the module exited non-zero or printed no JSON
-// object), <the module's status> when it gave no prompt (e.g. empty, failed), delivered (resumed and ended with a result
-// that is not an error), resume-failed (resumed without such a result).
-export function followUpRecord({sessionResult, sessionId, moduleRun, resumeRun = null, cwd}) {
+// object), <the module's status> when it gave no prompt (e.g. empty, failed), delivered (resumed, the resumed session's
+// init is the same session with the level's tools, permission mode and the session's model, and it ended with a result
+// that is not an error), resume-failed (resumed without that).
+// Cost (PR review M1/M2, measured with Claude Code 2.1: the resumed session's result total_cost_usd is the session's
+// cumulative cost, while --max-budget-usd bounds the resumed invocation only): trialCostUsd is the resumed total (the
+// whole trial) and costUsd the resumed part (total - the session's cost). A resumed total below the session's cost is
+// taken as the resumed part alone (costBasis per-invocation). A resume launched without a numeric total gives
+// trialCostUsd null, so the trial's settlement keeps its reservation (ledger.mjs).
+export function followUpRecord({sessionResult, sessionId, moduleRun, resumeRun = null, cwd, level = null, sessionModel = null, initProblemsOf = null}) {
   if (!sessionResult || sessionResult.is_error || !sessionId) return {status: 'not-run', reason: !sessionId ? 'no session id' : 'the session gave no successful result'};
   let out = null;
   try { out = JSON.parse(moduleRun.stdout ?? ''); } catch { out = null; }
@@ -368,10 +375,25 @@ export function followUpRecord({sessionResult, sessionId, moduleRun, resumeRun =
   if (!resumeRun) return {status: 'resume-failed', reason: 'not resumed', ...base};
   const events = String(resumeRun.stdout ?? '').trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } });
   const last = [...events].reverse().find((e) => e?.type === 'result') ?? null;
+  const init = events.find((e) => e?.type === 'system' && e.subtype === 'init') ?? null;
   const toolCounts = {};
   for (const e of events) if (e?.type === 'assistant') for (const c of e.message?.content ?? []) if (c?.type === 'tool_use') toolCounts[c.name] = (toolCounts[c.name] ?? 0) + 1;
-  return {status: last && !last.is_error ? 'delivered' : 'resume-failed', ...base, exit: resumeRun.status, signal: resumeRun.signal ?? null,
-    costUsd: last?.total_cost_usd ?? null, numTurns: last?.num_turns ?? null, resultSubtype: last?.subtype ?? null, usage: last?.usage ?? null,
+  const initIssues = [];
+  if (!init) initIssues.push('no init event');
+  else {
+    if (init.session_id !== sessionId) initIssues.push(`session ${init.session_id} != ${sessionId}`);
+    if (sessionModel && init.model !== sessionModel) initIssues.push(`model ${init.model} != ${sessionModel}`);
+    if (level && initProblemsOf) initIssues.push(...initProblemsOf(init, level));
+  }
+  const s0 = sessionResult.total_cost_usd ?? 0, total = typeof last?.total_cost_usd === 'number' ? last.total_cost_usd : null;
+  const cumulative = total !== null && total >= s0;
+  const part = total === null ? null : Number((cumulative ? total - s0 : total).toFixed(8));
+  const trialCostUsd = total === null ? null : Number((cumulative ? total : s0 + total).toFixed(8));
+  const ok = last && !last.is_error && initIssues.length === 0;
+  return {status: ok ? 'delivered' : 'resume-failed', ...(initIssues.length ? {initProblems: initIssues} : {}), ...base, exit: resumeRun.status, signal: resumeRun.signal ?? null,
+    resolvedModel: init?.model ?? null, initTools: init?.tools ?? null, initPermissionMode: init?.permissionMode ?? null,
+    resultTotalCostUsd: total, costBasis: total === null ? null : cumulative ? 'cumulative' : 'per-invocation', costUsd: part, trialCostUsd,
+    numTurns: last?.num_turns ?? null, resultSubtype: last?.subtype ?? null, usage: last?.usage ?? null,
     toolCounts, editedFiles: editedFilesOf(events, cwd), wallMs: resumeRun.wallMs ?? null};
 }
 
@@ -764,15 +786,16 @@ function main() {
         fs.writeFileSync(path.join(dir, 'stderr-followup.txt'), followUpStderr);
         resumeRun = {stdout: followUpStream, status: rr.status, signal: rr.signal, wallMs: Date.now() - r0, budgetUsd: left};
       }
-      followUp = {...followUpRecord({sessionResult: last, sessionId, moduleRun, resumeRun, cwd}), moduleWallMs, ...(resumeRun ? {budgetUsd: resumeRun.budgetUsd, traceSha256: fileSha(path.join(dir, FOLLOW_UP_TRACE))} : {})};
+      followUp = {...followUpRecord({sessionResult: last, sessionId, moduleRun, resumeRun, cwd, level: cell.level, sessionModel: init?.model ?? null, initProblemsOf: initProblems}), moduleWallMs, ...(resumeRun ? {budgetUsd: resumeRun.budgetUsd, traceSha256: fileSha(path.join(dir, FOLLOW_UP_TRACE))} : {})};
     }
     const meta = {...plan, claudeVersion: version, resolvedModel: init?.model ?? null, initTools: init?.tools ?? null, initPermissionMode: init?.permissionMode ?? null,
       sampleHead, ascRuntimeVersion: install?.install?.runtimeVersion ?? null, tarballSha256: install?.install?.tarballSha256 ?? null, installSource: install?.source ?? null, released: install?.released ?? null,
       installCondition: install?.condition ?? null, installFixture: install?.fixture ?? null, adopted: install?.install?.adopted ?? null, claudeMdSha256: install?.claudeMdSha256 ?? null, applied,
       settingsSha256: fileSha(settingsFile), ledgerId: fx.records[0].ledgerId, ledgerSeq: reservation.seq, fixationSha256: fileSha(fixationFile), fixedAtCommit: fixation.fixedAtCommit, fixationStage: fixation.stage,
       credentialKind: credential, exit: r.status, signal: r.signal, error: r.error ? String(r.error) : null, wallMs: Date.now() - t0,
-      // #1874: with a follow-up, costUsd is the session's and the resumed session's together (sessionCostUsd: the first).
-      costUsd: last?.total_cost_usd == null ? null : Number((last.total_cost_usd + (followUp?.costUsd ?? 0)).toFixed(8)),
+      // #1874: with a resumed follow-up, costUsd is the whole trial (followUpRecord trialCostUsd; null when the resume gave
+      // no numeric total, so the reservation is kept); sessionCostUsd is the first session's.
+      costUsd: followUp && followUp.trialCostUsd !== undefined ? followUp.trialCostUsd : last?.total_cost_usd ?? null,
       ...(followUp ? {sessionCostUsd: last?.total_cost_usd ?? null, sessionWallMs: phase1WallMs, followUp} : {}),
       resultSubtype: last?.subtype ?? null, numTurns: last?.num_turns ?? null, budget,
       ...(probe ? {probeContext: ctx, probeSentinels: ctx.sentinels, probeInsideFile: INSIDE_FILE, probeStepCount: probeSteps(cell.tools, ctx).length, probeEndState} : {}),

@@ -20,7 +20,7 @@
 どれも設定のfieldで働き、fieldの無い設定（試験用、#1823〜#1886）の起動の引数・記録・採点は変えない（試験：`harness.test.mjs`の`#1874`の4件と、既存の試験の起動の引数の照合2件の更新）。
 
 - `conditions.json`の`sessionPersistence: true`：`run-trial.mjs`の`flags`が`--no-session-persistence`を付けない（`persist`）。`dry-run.mjs`の起動の引数も同じ。
-- `cells.<c>.followUp {module}`（`followUpModuleOf`）：moduleは設定directoryの中のfileで、固定するfile（`fixedExtra`）でなければならない。`sessionPersistence`が無ければ拒否する。生成のsessionが結果のevent（errorでない）とsession idを返したら、harnessが`node <module> <work> <case> <trial-dir>`を認証情報の無い環境で実行し、出力のJSONに`prompt`があれば、同じsessionを`--resume`で1回だけ再開する（予算は1試行の予算から生成の実費を引いた値、最小0.05 USD）。再開のstreamは`trace-followup.jsonl`（認証情報を伏せる）に置き、そのsha256・区分（`followUpRecord`：`not-run`・`module-failed`・moduleの`status`・`delivered`・`resume-failed`）・費用・turn・toolの回数・編集したfile（`editedFilesOf`）を`meta.json`の`followUp`に記録する。`meta.json`の`costUsd`は生成と再開の合計（`sessionCostUsd`が生成だけ）で、台帳の精算もこの合計である。認証情報の漏れの検査は再開のstreamも見る。
+- `cells.<c>.followUp {module}`（`followUpModuleOf`）：moduleは設定directoryの中のfileで、固定するfile（`fixedExtra`）でなければならない。`sessionPersistence`が無ければ拒否する。生成のsessionが結果のevent（errorでない）とsession idを返したら、harnessが`node <module> <work> <case> <trial-dir>`を認証情報の無い環境で実行し、出力のJSONに`prompt`があれば、同じsessionを`--resume`で1回だけ再開する（予算は1試行の予算から生成の実費を引いた値、最小0.05 USD）。再開のstreamは`trace-followup.jsonl`（認証情報を伏せる）に置き、そのsha256・区分（`followUpRecord`：`not-run`・`module-failed`・moduleの`status`・`delivered`・`resume-failed`）・費用・turn・toolの回数・編集したfile（`editedFilesOf`）を`meta.json`の`followUp`に記録する。`meta.json`の`costUsd`は試行の全体（再開の結果の`total_cost_usd`はsessionの累計なので、その値。`followUp.costUsd`が再開の分、`sessionCostUsd`が生成だけ）で、台帳の精算もこの値である。再開を始めたのに値が取れなければ`null`で精算し、予約が残る。再開のinit（session id・model・tool・許可のmode）が生成と違えば`resume-failed`。sandboxのある水準の認証情報の漏れの検査（`credentialCheckOf`）は再開のstreamも見る（水準Wでは従来どおり、HOMEと設定directoryの中の数だけ）。
 - `collect.mjs`：`trace-followup.jsonl`のsha256が`meta.json`と違えば、その試行は失敗（`follow-up trace differs from meta.json`）。`trials.json`の行に`sessionCostUsd`と`followUp`の要約（`followUpSummary`：区分・件数・ルール別・エンジン別・費用・編集したfile。依頼文と指摘の本文は含めない）を加える。
 - 採点（`score.mjs`）は生成のtrace（`trace.jsonl`）だけを読む。成果物の照合（`writes`）は、再開の後の`work/`を見る。
 
@@ -48,7 +48,7 @@ node $H/fixation.mjs init $EV/results/fixation.json --ledger $LEDGER --config $E
 node $H/markers.mjs create <worktree> --config $EV
 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token)" ASC_EVAL_ALLOW_PAID=1 node $H/run-trial.mjs $S/run/runs A probe 1 --fixture $FX/fixture-A-UI02 --ledger $LEDGER --home-marker <home marker> --repo-marker <repo marker> --run --config $EV
 node $H/probe-check.mjs $S/run/runs/A-probe-1 A <home marker> <repo marker> <worktree> --config $EV > $S/run/probe-A.json
-（Dも同じ）
+（Dも同じ。probeは承認の範囲の2回まで。やり直しにはownerの追加の承認が要る）
 node $H/probe-check.mjs compare $S/run/probe-A.json $S/run/probe-D.json --out $S/run/runs/probe-compare.json --config $EV
 node $H/probe-check.mjs publish $EV/results/probes $S/run/probe-*.json $S/run/runs/probe-compare.json --home-marker <home marker> --repo-marker <repo marker> --repo-root <worktree> --runs-root $S/run/runs --config $EV
 node $H/markers.mjs remove <worktree> --config $EV
@@ -66,6 +66,8 @@ for K in ui02-exhibition ui03-dashboard ui08-existing-ds; do node harness/run-la
 cd -
 # 層3のページ（ownerの答えをcommitするまで、owner-key.jsonを開かない）
 node docs/evidence/1835-design-eval-layers/harness/owner-page.mjs --config $EV/layers/eval.json --render-root $S/run/r --out $S/run/owner --seed 18740003 --allow-missing
+# 参考：最終の画面への同じdetect（件数だけ。採否に使わない）
+node $P/final-detect.mjs $S/run/pages $S/run/final-detect $EV/results/final-detect.json
 # ownerの答え（owner-answers.json）を $EV/results/ にcommitした後に
 node $P/decide.mjs --judge $EV/results/judge.json --runs-json $EV/results/runs.json --trials $EV/results/trials.json \
   --layer1 $S/run/r/l1-ui02-exhibition/layer1.json --layer1 $S/run/r/l1-ui03-dashboard/layer1.json --layer1 $S/run/r/l1-ui08-existing-ds/layer1.json \

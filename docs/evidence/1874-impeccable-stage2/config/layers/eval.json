@@ -140,6 +140,11 @@
   "layer1NonInferiorityMax": 1,
   "gateMinDelivered": 4,
   "costRatioMax": 2,
-  "note": "PLAN.md: gate (a case is judged when at least 4 of its 8 D trials had the detect result delivered), layer 1 non-inferiority (A pass & D fail minus A fail & D pass <= 1 over the judged cases' pairs), layer 3 (one-sided binomial p < 0.05 over the decided pairs of the judged cases; fewer than 12 decided pairs: not judged), cost (D's mean per-trial cost <= 2 x A's; the issue author's proposal)."
+  "note": "PLAN.md: gate (a case is judged when at least 4 of its 8 D trials had the detect result delivered), layer 1 non-inferiority (A pass & D fail minus A fail & D pass <= 1 over the judged cases' pairs), layer 3 (one-sided binomial p < 0.05 over the decided pairs of the judged cases; fewer than 12 decided pairs: not judged), business-screen harm (#1867's owner decision 2026-11-28, aligned as the draft asks: in ui03 or ui08, the owner chose A over D in at least 3 more pairs than D over A; every business case, judged or not, as #1867 applied it to all its cases; a win forced by a missing screen counts once), cost (D's mean per-trial cost <= 2 x A's; the issue author's proposal).",
+  "businessHarmCases": [
+   "ui03-dashboard",
+   "ui08-existing-ds"
+  ],
+  "businessHarmMinAMinusD": 3
  }
 }

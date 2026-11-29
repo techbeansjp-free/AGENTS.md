@@ -89,10 +89,14 @@ export function layer3(owner, key, judgedCases, rule = RULE) {
   const sum = (f) => judgedCases.reduce((s, c) => s + f(perCase[c]), 0);
   const kD = sum((p) => p.D + p.forcedD), kA = sum((p) => p.A + p.forcedA), n = kD + kA;
   const pD = binomUpper(kD, n), pA = binomUpper(kA, n);
-  return {perCase, n, kD, kA, pD, pA, enough: n >= rule.minDecided, effect: n >= rule.minDecided && pD < rule.alpha, harm: n >= rule.minDecided && pA < rule.alpha};
+  // PR review H1: #1867's business-screen harm (owner decision 2026-11-28), in every business case (judged or not, as #1867).
+  const businessHarmCases = rule.businessHarmCases.filter((c) => (perCase[c].A + perCase[c].forcedA) - (perCase[c].D + perCase[c].forcedD) >= rule.businessHarmMinAMinusD);
+  const binomialHarm = n >= rule.minDecided && pA < rule.alpha;
+  return {perCase, n, kD, kA, pD, pA, enough: n >= rule.minDecided, effect: n >= rule.minDecided && pD < rule.alpha, binomialHarm, businessHarmCases, harm: binomialHarm || businessHarmCases.length > 0};
 }
 
-// 判定4: the mean per-trial cost (trials.json costUsd: the session and, for D, the resumed session) of the counted slots.
+// 判定4: the mean per-trial cost (trials.json costUsd: the whole trial, for D the resumed session included) of the counted
+// slots, failed slots included (their cost was spent; PR review L6); a slot without a numeric cost is left out.
 export function cost(slotList, trialRows, rule = RULE) {
   const byName = new Map(trialRows.map((r) => [r.trial, r]));
   const mean = (cond) => {
@@ -107,7 +111,8 @@ export function conclude({completion, g, l1, l3, c}) {
   if (completion?.basis !== 'complete') return {step: 0, conclusion: '未判定（完了せず）', why: [`judge.json completion.basis=${completion?.basis ?? 'missing'}`]};
   if (!g.judgedCases.length) return {step: 1, conclusion: '未判定（能力）', why: ['「渡った」が8試行中4試行以上のケースが無い']};
   if (!l3) return {step: null, conclusion: '層3の答え待ち', why: []};
-  if (l3.harm || !l1.nonInferior) return {step: 2, conclusion: '不採用（害）', why: [...(l3.harm ? [`層3：Aを選んだ組 ${l3.kA}/${l3.n}、p=${l3.pA.toFixed(4)}`] : []), ...(!l1.nonInferior ? [`層1：A合格・D不合格 ${l1.aPassDFail} − A不合格・D合格 ${l1.aFailDPass} > ${RULE.layer1NonInferiorityMax}`] : [])]};
+  if (l3.harm || !l1.nonInferior) return {step: 2, conclusion: '不採用（害）', why: [...(l3.binomialHarm ? [`層3：Aを選んだ組 ${l3.kA}/${l3.n}、p=${l3.pA.toFixed(4)}`] : []),
+    ...((l3.businessHarmCases ?? []).length ? [`層3：業務の画面でownerのAがDより${RULE.businessHarmMinAMinusD}組以上多い（${l3.businessHarmCases.join('・')}）`] : []), ...(!l1.nonInferior ? [`層1：A合格・D不合格 ${l1.aPassDFail} − A不合格・D合格 ${l1.aFailDPass} > ${RULE.layer1NonInferiorityMax}`] : [])]};
   if (!l3.enough) return {step: 3, conclusion: '未判定（規模）', why: [`n=${l3.n} < ${RULE.minDecided}`]};
   if (!l3.effect) return {step: 4, conclusion: '不採用（効果を示せなかった）', why: [`Dを選んだ組 ${l3.kD}/${l3.n}、p=${l3.pD.toFixed(4)} ≥ ${RULE.alpha}`]};
   if (!c.ok) return {step: 5, conclusion: '不採用（費用）', why: [`Dの平均 ${c.meanD} > ${RULE.costRatioMax}×Aの平均 ${c.meanA}`]};

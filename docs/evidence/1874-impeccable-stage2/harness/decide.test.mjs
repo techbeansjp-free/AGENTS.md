@@ -79,6 +79,22 @@ test('layer3: the owner answers through the key; same and skip are left out; a o
   assert.equal(judgedOnly.n, 8);
 });
 
+test('layer3 business-screen harm (#1867 rule): ui03 or ui08 with A - D >= 3, judged or not; ui02 does not count', () => {
+  const key = keyAll();
+  const ids = Object.keys(key.pairs);
+  // every pair: A screen shown left ('A' = D). Choose B (= A condition) in 3 ui08 pairs, same elsewhere
+  const ans = Object.fromEntries(ids.map((id) => [id, '同等']));
+  const ui08 = ids.filter((id) => key.pairs[id].item.includes('ui08'));
+  const ui02 = ids.filter((id) => key.pairs[id].item.includes('ui02'));
+  ui08.slice(0, 3).forEach((id) => { ans[id] = 'B'; });
+  const l = layer3({answers: ans}, key, ['ui02-exhibition']);
+  assert.deepEqual(l.businessHarmCases, ['ui08-existing-ds']); assert.equal(l.harm, true); assert.equal(l.binomialHarm, false);
+  ui08.slice(3, 4).forEach((id) => { ans[id] = 'A'; });
+  assert.deepEqual(layer3({answers: ans}, key, ['ui02-exhibition']).businessHarmCases, []);
+  const a2 = Object.fromEntries(ids.map((id) => [id, '同等'])); ui02.slice(0, 5).forEach((id) => { a2[id] = 'B'; });
+  assert.equal(layer3({answers: a2}, key, CASES).harm, false);
+});
+
 test('cost and the conclusion order 0..6', () => {
   const sl = slots(rowsAll());
   const c = cost(sl, trialsAll());
@@ -89,7 +105,8 @@ test('cost and the conclusion order 0..6', () => {
   assert.equal(conclude({completion: {basis: 'cap-reached'}, g, l1: l1ok, l3: l3(), c}).step, 0);
   assert.equal(conclude({completion: {basis: 'complete'}, g: {judgedCases: []}, l1: l1ok, l3: l3(), c}).step, 1);
   assert.equal(conclude({completion: {basis: 'complete'}, g, l1: l1ok, l3: null, c}).step, null);
-  assert.equal(conclude({completion: {basis: 'complete'}, g, l1: l1ok, l3: l3({harm: true}), c}).step, 2);
+  assert.equal(conclude({completion: {basis: 'complete'}, g, l1: l1ok, l3: l3({harm: true, binomialHarm: true}), c}).step, 2);
+  assert.match(conclude({completion: {basis: 'complete'}, g, l1: l1ok, l3: l3({harm: true, businessHarmCases: ['ui03-dashboard']}), c}).why.join(), /業務の画面/);
   assert.equal(conclude({completion: {basis: 'complete'}, g, l1: {nonInferior: false, aPassDFail: 3, aFailDPass: 0}, l3: l3(), c}).step, 2);
   assert.equal(conclude({completion: {basis: 'complete'}, g, l1: l1ok, l3: l3({enough: false, effect: false}), c}).step, 3);
   assert.equal(conclude({completion: {basis: 'complete'}, g, l1: l1ok, l3: l3({effect: false}), c}).step, 4);

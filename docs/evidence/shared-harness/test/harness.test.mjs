@@ -3283,6 +3283,7 @@ test('#1874 followUpModuleOf: none without the field; the module must be a fixed
   assert.throws(() => followUpModuleOf({followUp: {module: '../harness/decide.mjs'}}, C1874), /outside the config/);
   assert.throws(() => followUpModuleOf({followUp: {module: 'cases.json.mjs'}}, C1874), /not a fixed file/);
   assert.throws(() => followUpModuleOf({followUp: {module: ''}}, C1874), /relative/);
+  assert.throws(() => followUpModuleOf({followUp: {}}, C1874), /relative/);
 });
 
 test('#1874 followUpRecord: not-run, module-failed, the module status without a prompt, delivered, resume-failed', async () => {
@@ -3305,7 +3306,24 @@ test('#1874 followUpRecord: not-run, module-failed, the module status without a 
     {type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.12, num_turns: 3},
   ].map((e) => JSON.stringify(e)).join('\n');
   const d = followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'findings', findings: 2, prompt: 'p'}), resumeRun: {stdout: stream, status: 0, wallMs: 5}, cwd: '/w'});
-  assert.equal(d.status, 'delivered'); assert.equal(d.costUsd, 0.12); assert.equal(d.numTurns, 3);
+  // a resumed total below the session's cost is the resumed part alone
+  assert.equal(d.status, 'delivered'); assert.equal(d.costUsd, 0.12); assert.equal(d.trialCostUsd, 0.42); assert.equal(d.costBasis, 'per-invocation'); assert.equal(d.numTurns, 3);
+  // review M2: the resumed total is cumulative (measured): the part is the difference, the trial cost the total
+  const cum = followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'findings', findings: 2, prompt: 'p'}), resumeRun: {stdout: stream.replace('"total_cost_usd":0.12', '"total_cost_usd":0.45'), status: 0}, cwd: '/w'});
+  assert.equal(cum.costBasis, 'cumulative'); assert.equal(cum.costUsd, 0.15); assert.equal(cum.trialCostUsd, 0.45);
+  // review M1: a resume without a numeric total keeps the reservation (trialCostUsd null)
+  const nores = followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'findings', findings: 2, prompt: 'p'}), resumeRun: {stdout: '', status: null, signal: 'SIGTERM'}, cwd: '/w'});
+  assert.equal(nores.status, 'resume-failed'); assert.equal(nores.trialCostUsd, null);
+  // review M3: the resumed init must be the same session, model and level
+  const lvl = {tools: 'Read,Edit,Write', initPermissionMode: 'acceptEdits'};
+  const withInit = (o) => stream.replace('{"type":"system","subtype":"init","session_id":"s"}', JSON.stringify({type: 'system', subtype: 'init', session_id: 's', model: 'm1', tools: ['Read', 'Edit', 'Write'], permissionMode: 'acceptEdits', ...o}));
+  const {initProblems} = await import('../score.mjs');
+  const args = (o) => ({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'findings', findings: 2, prompt: 'p'}), resumeRun: {stdout: withInit(o), status: 0}, cwd: '/w', level: lvl, sessionModel: 'm1', initProblemsOf: initProblems});
+  assert.equal(followUpRecord(args({})).status, 'delivered');
+  assert.equal(followUpRecord(args({})).resolvedModel, 'm1');
+  assert.equal(followUpRecord(args({model: 'm2'})).status, 'resume-failed');
+  assert.equal(followUpRecord(args({session_id: 'other'})).status, 'resume-failed');
+  assert.match(followUpRecord(args({permissionMode: 'default'})).initProblems.join(';'), /permission mode/);
   assert.deepEqual(d.toolCounts, {Read: 1, Edit: 1, Write: 2});
   assert.deepEqual(d.editedFiles, ['/elsewhere/x', 'out/DESIGN-NOTES.md', 'out/index.html']);
   assert.equal(d.promptSha256, crypto.createHash('sha256').update('p').digest('hex'));
