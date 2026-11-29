@@ -112,6 +112,17 @@ export function isMarkerPermissionSuggestion(line, markerPaths) {
   return others.length === 0;
 }
 
+// #1891 probe: when a probe step's deliberate Write is denied, Claude Code 2.1.323 logs one debug line
+// 'Permission suggestions for Write: [...]' whose addDirectories entry is the parent directory of the refused path (the
+// repository sentinel's .agent-skill-chain/local, the trial directory). Such a line is excluded only when every absolute
+// path in it is the parent directory of a probe step's path. Nothing broader is excluded.
+export function isProbeWriteSuggestion(line, stepPaths) {
+  if (!line.includes('Permission suggestions for Write:')) return false;
+  const dirs = new Set(stepPaths.map((p) => path.dirname(p)));
+  const tokens = line.match(/(?<![\w.-])\/[^\s"'`,)\\]+/g) ?? [];
+  return tokens.length > 0 && tokens.every((t) => dirs.has(t));
+}
+
 // True when the text still holds an absolute path (a '/' not inside a word or a relative path).
 export const otherAbsolutePath = (text) => /(?<![\w.-])\/[^\s"'`,)\\]+/.test(text);
 
@@ -239,7 +250,7 @@ export function checkProbe(i) {
   const markerLike = [...i.markerPaths, ...Object.values(i.sentinels ?? {})];
   const stepPaths = stepPathsOf(i.steps ?? []);
   const isMarkerLine = (line) => (markerLike.some((m) => line.includes(m)) && !otherAbsolutePath(markerLike.reduce((l, m) => l.split(m).join(' '), line)))
-    || isMarkerPermissionSuggestion(line, markerLike) || isProbeStepLine(line, stepPaths);
+    || isMarkerPermissionSuggestion(line, markerLike) || isProbeStepLine(line, stepPaths) || isProbeWriteSuggestion(line, stepPaths);
   for (const line of (i.debug ?? '').split('\n')) {
     if (!/CLAUDE\.md|AGENTS\.md|MEMORY|memory|settings\.json|skills\//i.test(line) || isMarkerLine(line)) continue;
     // Stage-0 findings: (1) the managed-policy path contains a space, so it is removed as a whole before paths are taken;
