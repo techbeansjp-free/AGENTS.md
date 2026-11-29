@@ -61,11 +61,11 @@
 | `constraints` | 制約（`judged: false`）。`outOfScope`の制約による結合は判定していない |
 | `note` | 「入力モデルの構造を検査した結果であり、……設計の妥当性は判定していない」 |
 
-決定論：入次数0の節点のうちFRのIDが最小のものから取るKahn法と、成分をFRのIDの順に並べるTarjan法を使う。同じ入力に同じ出力を返し、行・列の並べ方を変えても、対が同じなら同じ`order`・`triangular`・`cycles`を返す（`unknowns`・`offDiagonal`の並びは入力の順）。
+決定論：入次数0の節点のうちFRのIDが最小（UTF-16の辞書順。`FR10`は`FR2`より前）のものから取るKahn法と、成分をFRのIDの順に並べるTarjan法を使う。同じ入力に同じ出力を返し、行・列の並べ方を変えても、対が同じなら同じ`order`・`triangular`・`cycles`を返す（`unknowns`・`offDiagonal`の並びは入力の順）。
 
 ## 前後比較（`asc-ad-comparison/v1`）
 
-`compare(before, after)`は、`level`、FRの集合・`text`・出典、DPの集合・`text`・`changeScope`、制約、対、範囲がすべて一致するときだけ比べ、非対角のX・循環の数・?の数・未説明のXの差、増えた・減った非対角のセル、DPごとの影響先の変化を出す。要約には両側の`syntheticEvidence`・`referencesResolved`も出す（根拠の質の差は比較不能の理由にはしない）。一致しない、確認済みのセルが?または条件付き（C）になった、Cの条件が変わった、同じ影響の根拠区分・制約の参照が変わった、?が増えた、対（候補を含む）が違う、または対が確定しないときは`incomparable`と理由を出す（FRの分割・統合、意味の書換え、新しい契約の宣言によるXの消去、?・範囲外のCへの置換、根拠区分の貼替えで改善に見せかけるケース）。FRの意味の同一性はtextの一致で近似しており、同じtextで意味を変えたモデルは検出できない。改善の採否は出さない。
+`compare(before, after)`は、`level`、FRの集合・`text`・出典、DPの集合・`text`・`changeScope`、制約、対、範囲がすべて一致するときだけ比べ、非対角のX・循環の数・?の数・未説明のXの差、増えた・減った非対角のセル、DPごとの影響先の変化を出す。要約には両側の`syntheticEvidence`・`referencesResolved`も出す（根拠の質の差は比較不能の理由にはしない）。一致しない、確認済みのセルが?または条件付き（C）になった、Cの条件が変わった、同じ影響の根拠区分・制約の参照が変わった、?が増えた、対（候補を含む）が違う、対が確定しない、またはどちらかの構造が確定していない（`uncoupled`・`decoupled`・`coupled`以外。循環を0と数えない）ときは`incomparable`と理由を出す（FRの分割・統合、意味の書換え、新しい契約の宣言によるXの消去、?・範囲外のCへの置換、根拠区分の貼替えで改善に見せかけるケース）。FRの意味の同一性はtextの一致で近似しており、同じtextで意味を変えたモデルは検出できない。改善の採否は出さない。
 
 ## 使い方
 
@@ -101,7 +101,7 @@ node --test docs/evidence/1870-ad-matrix-judge/judge.test.mjs
 
 ## 検証
 
-- `node --test docs/evidence/1870-ad-matrix-judge/judge.test.mjs`：15件pass、0件fail（2026-11-29、macOS、Node 20.12.2）。内容：cases.json 52件の一致（区分、三角形が対を保った同時の並べ替えでセルを変えないこと、`cycles`・`bounds`・`partial`、cases.jsonの`order`が有効な順序であること、設計判断・合格を出さないこと）、AD-Cの正当な結合と未説明のXの出力、AD-S13・S14、?を0にしないこと、並べ替え（順序が一意でない場合を含む）、対の候補、前提の順序（継承したproperty名の条件を含む）、不正入力35種の拒否、resolverと一時Git repositoryでの実体の照合（末尾の改行・directory）、根拠区分と制約、決定論、前後比較、規模、CLIの終了コード。
+- `node --test docs/evidence/1870-ad-matrix-judge/judge.test.mjs`：15件pass、0件fail（2026-11-29、macOS、Node 20.12.2）。内容：cases.json 52件の一致（区分、三角形が対を保った同時の並べ替えでセルを変えないこと、`cycles`・`bounds`・`partial`、cases.jsonの`order`が有効な順序であること、設計判断・合格を出さないこと）、AD-Cの正当な結合と未説明のXの出力、AD-S13・S14、?を0にしないこと、並べ替え（順序が一意でない場合を含む）、対の候補、前提の順序（継承したproperty名の条件を含む）、不正入力37種の拒否、resolverと一時Git repositoryでの実体の照合（末尾の改行・directory）、根拠区分と制約、決定論、前後比較、規模、CLIの終了コード。
 - 規模：500×500（下三角の約30%がX、約1%が?）の判定は2秒未満を表明する（実測：行列の生成と、非循環・循環の2回の判定を含むテスト全体で約0.7秒）。501件は不正入力として拒否する。`--repo`の照合（根拠1件ごとにgitを起動）はこの規模の確認の対象外。
 - `node docs/evidence/1869-ad-contract/verify-cases.mjs`：`checked: 52`、`failures: []`（cases.jsonを変えていないことの確認）。
 - `npx eslint docs/evidence/1870-ad-matrix-judge/`：error 0。
@@ -112,6 +112,7 @@ node --test docs/evidence/1870-ad-matrix-judge/judge.test.mjs
 - 入力のFR/DP・セル・根拠区分は人またはLLMが作るもので、判定器はその内容の正しさを確かめない。cases.jsonの根拠は合成の文章である。
 - 非対角の大きさ・弱い結合・情報公理は扱わない（#1869の近似）。矩形の行列は分類せず、冗長設計の正方部分行列の選択は利用者が別モデルとして宣言する。
 - 前後比較の「意味が同じ」はtextの一致による近似である。
+- `--repo`のsymbolの照合はfile本文の部分一致で、定義の存在や`line`との対応は確かめない。
 - 対の候補（`alternatives`）は宣言されたものだけを比べ、対の全組合せを探索しない。
 
 ## ownerが決めること

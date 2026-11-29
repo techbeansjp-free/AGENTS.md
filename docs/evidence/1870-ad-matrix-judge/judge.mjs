@@ -140,7 +140,7 @@ export function validate(m, { resolver } = {}) {
   const k = Array.isArray(m.dps) ? m.dps.length : 0;
   const matrixOk = Array.isArray(m.matrix) && m.matrix.length === n && n > 0 && m.matrix.every((r) => typeof r === 'string' && [...r].length === k);
   if (!matrixOk) err(`matrixが${n}行×${k}列の文字列の配列ではない`);
-  const cells = m.cells ?? {};
+  const cells = m.cells === undefined ? {} : m.cells;
   if (!isObj(cells)) err('cellsがobjectではない');
   else {
     const frList = new Set(frIds);
@@ -523,6 +523,7 @@ export function judge(m, { resolver } = {}) {
 }
 
 const canon = (v) => JSON.stringify(v);
+const DEFINITE = new Set(['uncoupled', 'decoupled', 'coupled']);
 const sortBy = (list, f) => [...list].sort((a, b) => (f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : 0));
 
 // 変更前後の比較。FR・DP・階層・範囲・対・制約がそろわなければincomparable。
@@ -571,13 +572,15 @@ export function compare(before, after, opts = {}) {
     structure: r.structure,
     partial: r.partial ?? false,
     offDiagonalX: r.offDiagonal ? r.offDiagonal.length : null,
-    cycleGroups: (r.cycles ?? []).length,
+    cycleGroups: DEFINITE.has(r.structure) ? (r.cycles ?? []).length : null,
     unknowns: r.unknownCount ?? 0,
     unexplainedX: r.unexplainedX ? r.unexplainedX.length : null,
     syntheticEvidence: r.syntheticEvidence ?? false,
     referencesResolved: r.referencesResolved ?? false,
   });
   if (!reasons.length && (a.offDiagonal === null || b.offDiagonal === null)) reasons.push('FR/DPの対が確定していない');
+  // 循環を確定して計算した側どうしだけ比べる（undetermined等の循環を0と数えない）
+  if (!reasons.length && (!DEFINITE.has(a.structure) || !DEFINITE.has(b.structure))) reasons.push(`構造が確定していない: ${a.structure}→${b.structure}`);
   const referencesResolved = Boolean(opts.resolver);
   if (reasons.length) return { schema: COMPARE_SCHEMA, valid: true, comparable: false, structure: 'incomparable', reasons, referencesResolved, before: summary(a), after: summary(b), note: SCOPE_NOTE };
   const offKeys = (r) => new Set(r.offDiagonal.map((o) => cellKey(o.fr, o.dp)));
@@ -646,7 +649,7 @@ function main(argv) {
   try {
     result = isCompare ? compare(models[0], models[1], { resolver }) : judge(models[0], { resolver });
   } catch (e) {
-    process.stderr.write(`Gitの読取りの誤り: ${e.message}\n`);
+    process.stderr.write(`${resolver ? 'Gitの読取りまたは判定の誤り' : '判定の誤り'}: ${e.message}\n`);
     return 1;
   }
   if (resolver && result.valid && !isCompare && result.targetSha) {

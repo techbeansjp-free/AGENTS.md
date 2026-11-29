@@ -245,6 +245,8 @@ test('不正入力は判定を出さず拒否する', () => {
     ['C以外のcondition', { ...ok, cells: { 'FR1/DP2': { condition: 'f' } } }],
     ['0のbasis', { ...ok, cells: { 'FR1/DP2': { basis: 'requirement' } } }],
     ['候補の上限超過', { ...ok, pairing: { ...ok.pairing, alternatives: Array.from({ length: MAX_ALTERNATIVES + 1 }, () => ({ pairs: ok.pairing.pairs, basis: 'x' })) } }],
+    ['根拠の上限超過', { ...ok, evidence: Array.from({ length: 5001 }, (_, i) => ({ id: `E${i + 1}`, kind: 'synthetic', text: 'x' })) }],
+    ['cellsがnull', { ...ok, cells: null }],
     ['上限超過', model(Array.from({ length: MAX_SIZE + 1 }, (_, i) => '0'.repeat(i) + 'X' + '0'.repeat(MAX_SIZE - i)))],
   ];
   for (const [label, m] of bad) {
@@ -369,6 +371,10 @@ test('前後比較：意味・粒度・範囲がそろうときだけ比べ、�
   const synth = clone(fixed);
   synth.evidence = [{ id: 'E1', kind: 'synthetic', text: '合成' }];
   assert.equal(compare(before, synth).after.syntheticEvidence, true, '根拠の質の差を要約に出す');
+  // 循環を確定していない側（?で分かれる、対角欠落）と比べて循環が減ったと出さない
+  assert.equal(compare(model(['XX?', 'XX0', '0XX']), model(['X0?', 'XX0', '0XX'])).structure, 'incomparable');
+  assert.equal(compare(model(['XX', 'XX']), model(['0X', 'XX'])).structure, 'incomparable');
+  assert.equal(compare(model(['XX', 'XX']), model(['0X', 'XX'])).after.cycleGroups, null);
   // 不正入力は比較しない
   assert.equal(compare(before, { ...fixed, matrix: [] }).valid, false);
 });
