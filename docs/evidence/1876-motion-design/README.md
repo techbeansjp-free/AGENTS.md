@@ -28,7 +28,7 @@
 | `skills/asc/references/implementation.md` | 利用者操作・失敗回復 | モーション専用の記述は無い（本文の検索で`motion`・`animation`の該当なし） |
 | 他の配布Skill | — | `skills/`配下で`motion`を含むのは上の2 fileだけ（`grep -ril motion skills/`） |
 
-結論：ASCは「motionをtokenに入れる」「reduced motionを確認する」という下限だけを持ち、語彙・目的・時間設計・媒体差・動きの検証の方法は持たない。登録の有無と読まれるかは別の問題である。#1815の記録では、段階1でASCの本文が2/18、referenceが0/18しか読まれなかった。段階2（v0.5.113）では本文は18/18読まれたが、候補の文を置いたreferenceの読込みは各ケース1/3（`journeys.md`は0/18）にとどまった（[1815-design-judgment/README.md](../1815-design-judgment/README.md)）。ここでの所在の確認は、読まれることの証明ではない。referenceを足すだけの案は、読まれずに未判定になる危険が高い（EVAL_PLANの1・5）。
+結論：ASCは「motionをtokenに入れる」「reduced motionを確認する」という下限だけを持ち、語彙・目的・時間設計・媒体差・動きの検証の方法は持たない。登録の有無と読まれるかは別の問題である。#1815の記録では、段階1でASCの本文が2/18、referenceが0/18しか読まれなかった。段階2（v0.5.113）では本文は18/18読まれたが、候補の文を置いたreferenceの読込みは各ケース1/3（`journeys.md`は0/18）にとどまった。段階3で、毎回読まれる`skills/asc/SKILL.md`に入口の文を1つ加えると、候補の文のreferenceはui03・ui04で3/3、ui07で1/3読まれた（版も違うので、原因は段階をまたいで決められていない）（[1815-design-judgment/README.md](../1815-design-judgment/README.md)）。ここでの所在の確認は、読まれることの証明ではない。referenceを足すだけの案は、読まれずに未判定になる危険が高い（EVAL_PLANの1・5）。
 
 ## 3. #1804のPhase LとMotion Atlasの評価で、行われたこと・行われなかったこと
 
@@ -70,7 +70,7 @@
 | 5 | 元の投稿を評価資料に使うか | 使わない（提供があれば語彙の照合にだけ使う） | 全項目が未取得で、権利も未確認 |
 | 6 | 既存Skillの拡張か独立Skillか | 評価の後に決める。仮置きは「`project-foundation`のreferenceへの最小追加」（候補B） | 現行の所在がproject-foundationにあり、常時読込みを増やさない |
 | 7 | 配布・品質ゲート | 評価の後。ゲートにはしない | 効果未確認 |
-| 8 | Mのreferenceへの到達の手段 | `project-foundation/SKILL.md`の既存の「UI部品とトークン」の案内に、条件付きでreferenceを指す1文（約150 byte以内）を足す。`skills/asc/SKILL.md`の毎回読む部分には足さない | #1815で、referenceを置くだけでは多くの試行で読まれなかった。足すbyteと上限は`evaluation-record`の規則どおりPRに示す |
+| 8 | Mのreferenceへの到達の手段 | (b)を推奨：`skills/asc/SKILL.md`（現在34,566 byte）の「業務操作を単位にした実装と完了」の節に、UIに動き・状態の表示を足す場合だけreferenceを読む条件付きの1文（約200 byte以内。評価用の版だけで、配布は評価の後）を足す。(a)`project-foundation`の案内表（「ディレクトリ構成、API、型、DDD、画面、部品…」の行）への追記は、`asc`が既存projectの通常変更でproject-foundationを使わない（`skills/asc/SKILL.md`の「プロジェクト固有ルール」）ため、主ケースm01・m02・m05で読まれない見込みが高い | #1815の段階3で、毎回読まれる本文の入口の文が候補のreferenceの読込みを上げた。足すbyteと上限は`evaluation-record`の規則どおりPRに示す。(b)でも、段階1の最初の3試行で入口の文からreferenceが読まれた率を見直しの条件にする |
 | 9 | 見本にインラインのJSを使ってよいか | 使ってよい（外部依存なし・自作に限る） | 状態の切替え（保存の成功・失敗、開閉）はJSなしでは示せない |
 
 ## 7. 有料の比較の費用の見込み

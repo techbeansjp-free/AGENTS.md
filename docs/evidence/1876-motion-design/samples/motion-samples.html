@@ -90,7 +90,7 @@
   const status = document.getElementById('status');
   function showStatus(text) {
     const t = new Date().toLocaleTimeString('ja-JP');
-    status.textContent = text + '（' + t + '）';   // 情報は即時に確定する。時刻で同じ文言の繰返しを避ける
+    status.textContent = text + '（' + t + '）';   // 情報は即時に確定する。時刻で同じ文言の繰返しを避ける（限界：同じ秒の中で同じ結果が続くと文言が変わらず、再通知されないことがある）
     status.setAttribute('data-fresh', '');
     requestAnimationFrame(() => requestAnimationFrame(() => status.removeAttribute('data-fresh')));
   }
