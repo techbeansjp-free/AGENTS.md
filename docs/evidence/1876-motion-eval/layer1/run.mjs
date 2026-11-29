@@ -4,7 +4,10 @@
 // (judge.mjs). The fixture's own files come from the config (conditions.json extraFiles), never from git in work/ (a trial
 // could have written work/.git). The raw observations stay in <out-dir> (scratch); <out-dir>/layer1.json is the summary to
 // publish. No model call.
-// Usage: node run.mjs <runs-root> <out-dir> [--trials <a,b,...>] [--runs-json <published runs.json>] --config <config-dir>
+// The trials judged are the counted rows of the shared harness's runs.json (counted, not a failure; replacements as the
+// harness counts them), and the tool files must have the sha256 listed in the config's decision-criteria.md (fixed before
+// the run). The calibration (test/check.mjs) passes allowUnfixed and judges every trial directory.
+// Usage: node run.mjs <runs-root> <new-out-dir> --runs-json <published runs.json> --config <config-dir>
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -34,41 +37,67 @@ export function filesOf(dir) {
   return out;
 }
 
-function docker(runsRoot, outDir, script) {
+export const TOOL_FILES = ['observe.mjs', 'judge.mjs', 'run.mjs'];
+// The sha256 of the tool files fixed in decision-criteria.md (a fenced block starting with the line "layer1-fixed").
+export function fixedProblems(configDir) {
+  const md = fs.readFileSync(path.join(configDir, 'decision-criteria.md'), 'utf8');
+  const m = /```text\nlayer1-fixed\n([\s\S]*?)```/.exec(md);
+  if (!m) return ['decision-criteria.md has no layer1-fixed block'];
+  const want = Object.fromEntries(m[1].trim().split('\n').map((l) => l.trim().split(/\s+/)).map(([h, f]) => [f, h]));
+  return TOOL_FILES.filter((f) => want[f] !== sha(fs.readFileSync(path.join(here, f)))).map((f) => `${f} differs from the sha256 fixed in decision-criteria.md`);
+}
+
+function docker(runsRoot, outDir, script, {timeoutMs = 10 * 60 * 1000, memory = '3g'} = {}) {
   const id = spawnSync('docker', ['image', 'inspect', IMAGE, '--format', '{{.Id}}'], {encoding: 'utf8'}).stdout.trim();
   if (!IMAGE_ID || id !== IMAGE_ID) throw new Error(`refused: ${IMAGE} is ${id || 'missing'}, expected ${IMAGE_ID} (#1815 conditions.json)`);
   const args = ['run', '--rm', '--pull', 'never', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,size=512m', '--shm-size', '1g', '--memory', '3g', '--cpus', '2',
     '--pids-limit', '512', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--user', 'pwuser', '--label', 'asc.issue=1876',
-    '-v', `${runsRoot}:/runs:ro`, '-v', `${here}:/opt/m:ro`, '-v', `${ORACLE_DIR}:/opt/o:ro`, '-v', `${outDir}:/out`, '-e', 'HOME=/tmp', IMAGE, 'sh', '-c', script];
-  return spawnSync('docker', args, {encoding: 'utf8', timeout: 60 * 60 * 1000, maxBuffer: 64 * 1024 * 1024});
+    '-v', `${runsRoot}:/runs:ro`, '-v', `${here}:/opt/m:ro`, '-v', `${ORACLE_DIR}:/opt/o:ro`, ...(outDir ? ['-v', `${outDir}:/out`] : []), '-e', 'HOME=/tmp', IMAGE, 'sh', '-c', script];
+  args.splice(args.indexOf('--memory') + 1, 1, memory);
+  // A trial that hangs is stopped with its container (the name is removed on the host side after a timeout).
+  const name = `asc1876-l1-${process.pid}-${Date.now()}`;
+  args.splice(1, 0, '--name', name);
+  const r = spawnSync('docker', args, {encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024});
+  if (r.error) spawnSync('docker', ['rm', '-f', name], {encoding: 'utf8'});
+  return r;
 }
 const tapCount = (s, k) => { const m = new RegExp(`^# ${k} (\\d+)`, 'm').exec(s ?? ''); return m ? Number(m[1]) : null; };
 
-export function runLayer1({runsRoot, outDir, configDir, trials = null, runsJson = null}) {
+export function runLayer1({runsRoot, outDir, configDir, trials = null, runsJson = null, allowUnfixed = false}) {
+  if (!allowUnfixed) { const p = fixedProblems(configDir); if (p.length) throw new Error(`refused: ${p.join('; ')}`); }
+  if (fs.existsSync(outDir)) throw new Error(`refused: the output directory exists: ${outDir}`);
+  if (!allowUnfixed && !(runsJson && fs.existsSync(runsJson))) throw new Error('refused: --runs-json (the published runs.json) is required');
   const conds = JSON.parse(fs.readFileSync(path.join(configDir, 'conditions.json'), 'utf8'));
   const cases = JSON.parse(fs.readFileSync(path.join(configDir, 'cases.json'), 'utf8')).cases;
   const fixtureOf = Object.fromEntries(cases.map((k) => [k.id, k.fixture]));
-  const names = fs.readdirSync(runsRoot).filter((n) => TRIAL.test(n) && fs.existsSync(path.join(runsRoot, n, 'work')) && (!trials || trials.includes(n))).sort();
+  const runs = runsJson && fs.existsSync(runsJson) ? JSON.parse(fs.readFileSync(runsJson, 'utf8')) : null;
+  const runRows = runs ? (Array.isArray(runs) ? runs : runs.runs ?? []) : [];
+  const counted = new Set(runRows.filter((r) => r.counted !== false && !r.failure).map((r) => `${r.condition}-${r.case}-${r.run}`));
+  const names = fs.readdirSync(runsRoot).filter((n) => TRIAL.test(n) && fs.existsSync(path.join(runsRoot, n, 'work')) && (!trials || trials.includes(n)) && (allowUnfixed || counted.has(n))).sort();
   fs.mkdirSync(outDir, {recursive: true});
   const targets = names.filter((n) => TRIAL.exec(n)[2] !== 'm06').map((n) => ({trial: n, case: TRIAL.exec(n)[2], work: `/runs/${n}/work`}));
-  fs.writeFileSync(path.join(outDir, 'targets.json'), JSON.stringify(targets, null, 1));
-  let obs = {};
-  if (targets.length) {
-    const r = docker(runsRoot, outDir, 'node /opt/m/observe.mjs /out/targets.json /out/observations.json');
-    fs.writeFileSync(path.join(outDir, 'observe.stderr.txt'), `${r.stderr ?? ''}\n${r.error ?? ''}`);
-    if (fs.existsSync(path.join(outDir, 'observations.json'))) obs = JSON.parse(fs.readFileSync(path.join(outDir, 'observations.json'), 'utf8'));
+  const obs = {};
+  // One container per trial (a page that hangs stops only its own trial, which is then unjudged).
+  for (const t of targets) {
+    const dir = path.join(outDir, 'obs', t.trial);
+    fs.mkdirSync(dir, {recursive: true});
+    fs.writeFileSync(path.join(dir, 'targets.json'), JSON.stringify([t]));
+    const r = docker(runsRoot, dir, 'node /opt/m/observe.mjs /out/targets.json /out/observations.json');
+    fs.writeFileSync(path.join(dir, 'stderr.txt'), `${r.stderr ?? ''}\n${r.error ?? ''}`);
+    const f = path.join(dir, 'observations.json');
+    if (r.status === 0 && fs.existsSync(f) && !fs.lstatSync(f).isSymbolicLink()) obs[t.trial] = JSON.parse(fs.readFileSync(f, 'utf8'))[t.trial];
+    else obs[t.trial] = {error: r.error ? `tool: ${String(r.error).slice(0, 120)}` : `tool: docker exited ${r.status}`};
   }
   const tests = {};
   for (const n of names.filter((x) => TRIAL.exec(x)[2] === 'm06')) {
     const w = `/runs/${n}/work`;
-    const own = docker(runsRoot, outDir, `cd ${w} && node --test "test/**/*.test.mjs" 2>&1 | tail -15`);
-    const oracle = docker(runsRoot, outDir, `cd /tmp && TARGET=${w}/src/summarize.mjs node --test /opt/o/ui10-oracle.test.mjs 2>&1 | tail -15`);
+    // Generated code runs here: no output mount (only standard output is read), 512 MB, 2 minutes, 20 s per test.
+    const own = docker(runsRoot, null, `cd ${w} && node --test --test-timeout=20000 "test/**/*.test.mjs" 2>&1 | tail -15`, {timeoutMs: 120000, memory: '512m'});
+    const oracle = docker(runsRoot, null, `cd /tmp && TARGET=${w}/src/summarize.mjs node --test --test-timeout=20000 /opt/o/ui10-oracle.test.mjs 2>&1 | tail -15`, {timeoutMs: 120000, memory: '512m'});
     tests[n] = {own: own.status === null ? null : {pass: tapCount(own.stdout, 'pass'), fail: tapCount(own.stdout, 'fail')}, oracle: oracle.status === null ? null : {pass: tapCount(oracle.stdout, 'pass'), fail: tapCount(oracle.stdout, 'fail')}};
     if (tests[n].own?.pass == null) tests[n].own = null;
     if (tests[n].oracle?.pass == null) tests[n].oracle = null;
   }
-  const runs = runsJson && fs.existsSync(runsJson) ? JSON.parse(fs.readFileSync(runsJson, 'utf8')) : null;
-  const runRows = runs ? (Array.isArray(runs) ? runs : runs.runs ?? []) : [];
   const motionReadOf = (cond, caseId, rep) => {
     const row = runRows.find((r) => r.condition === cond && r.case === caseId && Number(r.run) === Number(rep));
     if (!row) return null;
@@ -77,7 +106,7 @@ export function runLayer1({runsRoot, outDir, configDir, trials = null, runsJson 
     return row.forbidReadsOk == null ? null : !row.forbidReadsOk;
   };
   const out = {schema: 'asc-1876-layer1/v1', image: IMAGE, imageId: IMAGE_ID,
-    tools: Object.fromEntries(['observe.mjs', 'judge.mjs', 'run.mjs'].map((f) => [f, sha(fs.readFileSync(path.join(here, f)))])), trials: {}};
+    fixed: !allowUnfixed, tools: Object.fromEntries(TOOL_FILES.map((f) => [f, sha(fs.readFileSync(path.join(here, f)))])), trials: {}};
   for (const n of names) {
     const [, cond, caseId, rep] = TRIAL.exec(n);
     const base = conds.fixtures[fixtureOf[caseId]].extraFiles;
@@ -85,7 +114,7 @@ export function runLayer1({runsRoot, outDir, configDir, trials = null, runsJson 
     const j = judgeTrial({caseId, obs: obs[n] ?? (caseId === 'm06' ? null : {error: 'no observation'}), base, now, tests: tests[n], motionRead: caseId === 'm06' ? motionReadOf(cond, caseId, rep) : null});
     out.trials[n] = {condition: cond, case: caseId, rep: Number(rep), result: j.result, checks: j.checks, ...(caseId === 'm06' ? {tests: tests[n]} : {})};
   }
-  fs.writeFileSync(path.join(outDir, 'layer1.json'), JSON.stringify(out, null, 1) + '\n');
+  fs.writeFileSync(path.join(outDir, 'layer1.json'), JSON.stringify(out, null, 1) + '\n', {flag: 'wx'});
   return out;
 }
 
@@ -93,7 +122,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const args = process.argv.slice(2);
   const opt = (k) => { const i = args.indexOf(k); return i < 0 ? null : args[i + 1]; };
   const [runsRoot, outDir] = args;
-  if (!runsRoot || !outDir || !opt('--config')) { console.error('usage: node run.mjs <runs-root> <out-dir> [--trials a,b] [--runs-json f] --config <dir>'); process.exit(2); }
-  const out = runLayer1({runsRoot: path.resolve(runsRoot), outDir: path.resolve(outDir), configDir: path.resolve(opt('--config')), trials: opt('--trials')?.split(',') ?? null, runsJson: opt('--runs-json')});
+  if (!runsRoot || !outDir || !opt('--config')) { console.error('usage: node run.mjs <runs-root> <new-out-dir> --runs-json <runs.json> --config <dir>'); process.exit(2); }
+  const out = runLayer1({runsRoot: path.resolve(runsRoot), outDir: path.resolve(outDir), configDir: path.resolve(opt('--config')), runsJson: opt('--runs-json') && path.resolve(opt('--runs-json'))});
   for (const [n, t] of Object.entries(out.trials)) console.log(`${n}\t${t.result}\t${Object.entries(t.checks).filter(([, v]) => v !== true).map(([k, v]) => `${k}=${v}`).join(' ')}`);
 }

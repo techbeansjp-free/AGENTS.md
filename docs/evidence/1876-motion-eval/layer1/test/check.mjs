@@ -2,7 +2,9 @@
 // the case from conditions.json, with the variant's files written over it; a file named <f>.append is appended to <f>),
 // runs layer 1 on them in the container and compares with expected.json. A variant missing on disk is the fixture
 // unchanged ("base"). m06's reference read comes from a stand-in runs.json (not read).
-// Usage: node check.mjs <new-scratch-dir> --config <config-dir>      (exit 1 when a result differs)
+// --installed <copies-dir>: start each work/ from the dry run's installed copy (<copies-dir>/A-<fixture>/work, with ASC and
+// the read trigger) instead of the fixture files only.
+// Usage: node check.mjs <new-scratch-dir> --config <config-dir> [--installed <copies-dir>]   (exit 1 when a result differs)
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -25,8 +27,10 @@ for (const variant of Object.keys(expected).filter((k) => k !== 'note')) {
   const trial = `M-${caseId}-${counter[caseId]}`;
   names[trial] = variant;
   const work = path.join(runsRoot, trial, 'work');
-  const base = conds.fixtures[cases.find((k) => k.id === caseId).fixture].extraFiles;
-  for (const [p, t] of Object.entries(base)) { fs.mkdirSync(path.dirname(path.join(work, p)), {recursive: true}); fs.writeFileSync(path.join(work, p), t); }
+  const fixture = cases.find((k) => k.id === caseId).fixture;
+  const base = conds.fixtures[fixture].extraFiles;
+  if (opt('--installed')) fs.cpSync(path.join(path.resolve(opt('--installed')), `A-${fixture}`, 'work'), work, {recursive: true});
+  else for (const [p, t] of Object.entries(base)) { fs.mkdirSync(path.dirname(path.join(work, p)), {recursive: true}); fs.writeFileSync(path.join(work, p), t); }
   const vdir = path.join(here, 'variants', variant);
   if (fs.existsSync(vdir)) {
     const walk = (d) => { for (const e of fs.readdirSync(d, {withFileTypes: true})) { const p = path.join(d, e.name); if (e.isDirectory()) { walk(p); continue; }
@@ -35,10 +39,10 @@ for (const variant of Object.keys(expected).filter((k) => k !== 'note')) {
       else { fs.mkdirSync(path.dirname(path.join(work, rel)), {recursive: true}); fs.writeFileSync(path.join(work, rel), text); } } };
     walk(vdir);
   }
-  if (caseId === 'm06') rows.push({condition: 'M', case: 'm06', run: counter[caseId], report: {reads: {'motion-reference': false}}});
+  if (caseId === 'm06') rows.push({condition: 'M', case: 'm06', run: counter[caseId], report: {reads: {'motion-reference': expected[variant].motionRead === true}}});
 }
 fs.writeFileSync(path.join(scratch, 'runs.json'), JSON.stringify(rows));
-const out = runLayer1({runsRoot, outDir: path.join(scratch, 'out'), configDir, runsJson: path.join(scratch, 'runs.json')});
+const out = runLayer1({runsRoot, outDir: path.join(scratch, 'out'), configDir, runsJson: path.join(scratch, 'runs.json'), allowUnfixed: true});
 let bad = 0;
 const table = [];
 for (const [trial, t] of Object.entries(out.trials)) {

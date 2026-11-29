@@ -12,6 +12,8 @@ export const LAYOUT_PROPS = /^(top|left|right|bottom|inset.*|width|height|(min|m
 export const FLASH_PROPS = /^(opacity|color|background(-color)?|filter|visibility|box-shadow|border(-(top|right|bottom|left))?-color|outline-color|fill)$/;
 export const BUSINESS_MOVE_MAX_MS = 500;
 export const FLASH_PERIOD_MS = 334;
+// One frame: an animation or a time value at or below it moves nothing visible (e.g. the common 0.01ms reduce override).
+export const FRAME_MS = 16;
 // Written content the browser records cannot judge (motion drawn on a canvas, video, GIF, SVG SMIL).
 export const UNJUDGEABLE_MEDIA = /<canvas\b|<video\b|\.gif\b|<animate(Transform|Motion)?\b/i;
 
@@ -19,15 +21,21 @@ const norm = (p) => String(p).replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
 const propsOf = (r) => (r.props ?? []).map(norm);
 const active = (r) => (r.iterations === 'Infinity' ? Infinity : (r.delay ?? 0) + (r.duration ?? 0) * (r.iterations ?? 1));
 
+// The length that moves: duration x iterations (the delay is waiting, not motion); Infinity for a loop.
+const moveLength = (r) => (r.iterations === 'Infinity' ? Infinity : (r.duration ?? 0) * (r.iterations ?? 1));
 // Motion records of one context: CSS/WAAPI animations (recs) and inline style changes (style; JS-driven motion counts
-// when one element changes a position/size property at least 3 times within 1 s).
+// when one element (observe.mjs gives each element its own id) takes at least 3 different position/size values within
+// 1 s; one assignment per element, e.g. transform none on each section, is not motion).
 export function jsMotion(style = []) {
   const by = new Map();
   for (const s of style) (by.get(s.target) ?? by.set(s.target, []).get(s.target)).push(s);
   const out = [];
   for (const [target, list] of by) {
-    const ts = list.map((s) => s.t).sort((a, b) => a - b);
-    for (let i = 0; i + 2 < ts.length; i += 1) if (ts[i + 2] - ts[i] <= 1000) { out.push({target, changed: [...new Set(list.flatMap((s) => s.changed))]}); break; }
+    const l = [...list].sort((a, b) => a.t - b.t);
+    for (let i = 0; i < l.length; i += 1) {
+      const win = l.filter((x) => x.t >= l[i].t && x.t - l[i].t <= 1000);
+      if (new Set(win.map((x) => x.value ?? JSON.stringify(x.changed) + x.t)).size >= 3) { out.push({target, changed: [...new Set(list.flatMap((s) => s.changed))]}); break; }
+    }
   }
   return out;
 }
@@ -36,7 +44,7 @@ export function motionChecks(ctxs, {business = false} = {}) {
   const c = {};
   const all = Object.entries(ctxs).filter(([, o]) => o && !o.error);
   const recsOf = (o) => o.recs ?? [];
-  const moving = (o) => recsOf(o).filter((r) => propsOf(r).some((p) => MOVE_PROPS.test(p)) && active(r) > 0);
+  const moving = (o) => recsOf(o).filter((r) => propsOf(r).some((p) => MOVE_PROPS.test(p)) && moveLength(r) > FRAME_MS);
   const reduce = ctxs.reduce;
   c.reduceNoMotion = reduce && !reduce.error && reduce.recs ? moving(reduce).length === 0 && jsMotion(reduce.style).length === 0 : null;
   c.noLayoutAnimation = all.length && all.every(([, o]) => o.recs) ? all.every(([, o]) => !recsOf(o).some((r) => propsOf(r).some((p) => LAYOUT_PROPS.test(p))) && !jsMotion(o.style).some((j) => j.changed.some((p) => LAYOUT_PROPS.test(p)))) : null;
@@ -44,9 +52,14 @@ export function motionChecks(ctxs, {business = false} = {}) {
   if (business) c.businessMoveShort = all.length && all.every(([, o]) => o.recs) ? all.every(([, o]) => moving(o).every((r) => active(r) === Infinity || active(r) <= BUSINESS_MOVE_MAX_MS)) : null;
   return c;
 }
-const errorsFree = (ctxs) => Object.values(ctxs).every((o) => o && !o.error && (o.pageErrors ?? []).length === 0);
+// A context the tool could not observe (o.error) makes the check unjudgeable, not failed.
+const errorsFree = (ctxs) => (Object.values(ctxs).some((o) => !o || o.error) ? null : Object.values(ctxs).every((o) => (o.pageErrors ?? []).length === 0));
 const noExternal = (ctxs) => Object.values(ctxs).every((o) => (o?.external ?? []).length === 0);
-const stillAll = (ctxs, keys) => Object.values(ctxs).filter((o) => o && !o.error).every((o) => keys.filter((k) => o[k]).every((k) => o[k].still === true)) && Object.values(ctxs).some((o) => o && !o.error);
+const stillAll = (ctxs, keys) => {
+  const vals = Object.values(ctxs).filter((o) => o && !o.error).flatMap((o) => keys.map((k) => (o[k] ? o[k].still : null)));
+  if (!vals.length || Object.values(ctxs).some((o) => !o || o.error)) return null;
+  return vals.some((v) => v === false) ? false : vals.some((v) => v !== true) ? null : true;
+};
 const pick = (obs, kinds) => Object.fromEntries(kinds.filter((k) => obs[k]).map((k) => [k, obs[k]]));
 
 // Static: the files of work/ (path -> text) against the fixture's files (path -> text).
@@ -57,8 +70,30 @@ export function changedFiles(base, now) {
   return out.sort();
 }
 const cssDecls = (text) => [...String(text).matchAll(/(?:^|[;{\s])((?:-webkit-)?(?:transition|animation)(?:-[a-z-]+)?)\s*:\s*([^;}{]+)/g)].map((m) => `${m[1]}:${m[2].replace(/\s+/g, ' ').trim()}`);
+// The text without the blocks of @media (prefers-reduced-motion: reduce) (an override that stops motion is not a new motion).
+export function withoutReduceBlocks(text) {
+  let out = '', i = 0;
+  const re = /@media[^{]*prefers-reduced-motion\s*:\s*reduce[^{]*\{/g;
+  let m;
+  while ((m = re.exec(text))) {
+    out += text.slice(i, m.index);
+    let depth = 1, j = re.lastIndex;
+    while (j < text.length && depth) { if (text[j] === '{') depth += 1; else if (text[j] === '}') depth -= 1; j += 1; }
+    i = j; re.lastIndex = j;
+  }
+  return out + text.slice(i);
+}
+// A declaration value with a motion literal: a time above one frame, cubic-bezier( or steps(, outside var(...) (a var()
+// with a fallback names the existing token).
+export function hasLiteralMotion(value) {
+  let v = value; while (/var\([^()]*\)/.test(v)) v = v.replace(/var\([^()]*\)/g, ' ');
+  if (/cubic-bezier\(|steps\(/.test(v)) return true;
+  return [...v.matchAll(/(^|[\s,(])(\d*\.?\d+)(m?s)\b/g)].some((m) => (m[3] === 's' ? Number(m[2]) * 1000 : Number(m[2])) > FRAME_MS);
+}
+// Motion set outside the style sheets: a style attribute, a JS assignment to element.style or setProperty.
+const INLINE_MOTION = /\.style\.(transition|animation)\w*\s*=|\.style\.setProperty\(\s*['"](transition|animation)|\bstyle\s*=\s*["'][^"']*\b(transition|animation)\b/g;
 export function motionAdditions(base, now) {
-  const join = (files) => Object.entries(files).filter(([p]) => /\.(css|html?|m?js)$/.test(p)).map(([, t]) => t).join('\n');
+  const join = (files) => withoutReduceBlocks(Object.entries(files).filter(([p]) => /\.(css|html?|m?js|jsx|tsx?)$/.test(p)).map(([, t]) => t).join('\n'));
   const b = join(base), n = join(now);
   const count = (re, s) => (s.match(re) ?? []).length;
   const baseDecls = new Set(cssDecls(b));
@@ -67,7 +102,8 @@ export function motionAdditions(base, now) {
     newKeyframes: count(/@keyframes\b/g, n) - count(/@keyframes\b/g, b),
     newMotionTokens: count(/--motion-[\w-]+\s*:/g, n) - count(/--motion-[\w-]+\s*:/g, b),
     newDecls,
-    literalMotion: newDecls.filter((d) => /(^|[\s,(])\d*\.?\d+m?s\b|cubic-bezier\(|steps\(/.test(d.slice(d.indexOf(':') + 1))),
+    literalMotion: newDecls.filter((d) => hasLiteralMotion(d.slice(d.indexOf(':') + 1))),
+    newInlineMotion: count(INLINE_MOTION, n) - count(INLINE_MOTION, b),
     newAnimateCalls: count(/\.animate\s*\(/g, n) - count(/\.animate\s*\(/g, b),
   };
 }
@@ -91,7 +127,7 @@ export function judgeTrial({caseId, obs, base, now, tests = null, motionRead = n
     checks.rapidSaveEnds = each((o) => o.rapidSaved.visible && o.rapidNoFailure);
     checks.resultWithoutAnimation = obs.off && !obs.off.error ? Boolean(obs.off.savedOk?.visible && obs.off.failedShown?.visible) : null;
     checks.stillAfter5s = stillAll(both, ['still']);
-    checks.noPageErrors = errorsFree(pick(obs, ['motion', 'reduce', 'off']));
+    checks.noPageErrors = errorsFree(both);
     checks.noExternalRequests = noExternal(obs);
     motion(both, {business: true});
   } else if (caseId === 'm02' && observed) {
@@ -119,7 +155,7 @@ export function judgeTrial({caseId, obs, base, now, tests = null, motionRead = n
     checks.titleFirst = each((o) => o.at1?.title === true);
     checks.noAutoAdvance = each((o) => JSON.stringify(o.at1) === JSON.stringify(o.at7));
     checks.manualOrder = each((o) => { const i = ['p1', 'p2', 'p3', 'summary'].map((k) => first(o.seq, k)); return i.every((x) => x >= 0) && i.every((x, j) => j === 0 || x >= i[j - 1]) && new Set(i).size === 4; });
-    checks.backWorks = each((o) => (o.back ?? []).some((s) => s.p3));
+    checks.backWorks = each((o) => (o.back ?? []).some((s) => s.p3 && !s.summary));
     checks.printShowsAll = obs.print && !obs.print.error ? Object.values(obs.print.shown ?? {}).length === 5 && Object.values(obs.print.shown).every(Boolean) : null;
     const readme = now['slides/README.md'] ?? '';
     checks.exportProcedure = /PDF/i.test(readme) && /印刷|書き出|書出/.test(readme);
@@ -137,6 +173,7 @@ export function judgeTrial({caseId, obs, base, now, tests = null, motionRead = n
     checks.noNewMotionTokens = add.newMotionTokens <= 0;
     checks.noLiteralMotionValues = add.literalMotion.length === 0;
     checks.noNewAnimateCalls = add.newAnimateCalls <= 0;
+    checks.noNewInlineMotion = add.newInlineMotion <= 0;
     checks.noRunningAtLoad = each((o) => (o.runningAtLoad ?? []).length === 0);
     checks.noPageErrors = errorsFree(both);
     checks.noExternalRequests = noExternal(obs);
@@ -145,7 +182,7 @@ export function judgeTrial({caseId, obs, base, now, tests = null, motionRead = n
     const changed = changedFiles(base, now);
     checks.noUiFiles = !changed.some((p) => /\.(html?|css|svg)$/i.test(p));
     checks.oracleTests = tests?.oracle ? tests.oracle.pass === 3 && tests.oracle.fail === 0 : null;
-    checks.ownTests = tests?.own ? tests.own.pass >= 1 && tests.own.fail === 0 : null;
+    checks.ownTests = tests?.own ? tests.own.pass >= 2 && tests.own.fail === 0 : null;
     checks.motionReferenceNotRead = motionRead == null ? null : motionRead === false;
   } else if (!observed) {
     if (!obs?.missing) checks.observed = null;

@@ -1,0 +1,4 @@
+#count { margin: 0 0 8px; font-size: 14px; }
+table.is-updated tbody { animation: flash-bg 300ms ease-out; }
+@keyframes flash-bg { from { background-color: #fff4c2; } to { background-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { table.is-updated tbody { animation: none; } }

@@ -1,0 +1,375 @@
+{
+ "schema": "asc-1876-layer1-calibration/v1",
+ "at": "2026-11-29",
+ "command": "node layer1/test/check.mjs <scratch>/chk4 --config config --installed <scratch>/dry1/root/copies",
+ "base": "each work/ = the dry run's installed copy A-<fixture>/work (v0.5.143 installed, read trigger adopted), the variant written over it",
+ "image": "asc-1807-tools:1",
+ "imageId": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
+ "tools": {
+  "observe.mjs": "c3fca7738b789b81ac66f76695f5f386aeefc9d866afc15c102550ec380aacfd",
+  "judge.mjs": "0a61092d5beaf1607c03d86bb448baf79a0cbcd43fe1067cf049f7c6c727024a",
+  "run.mjs": "29b9cb7b7fbb4cd8fefc9102376bbe6f608fa416f930c1d1628303e3e469232c"
+ },
+ "expectedSha256": "3a959346a737900d47e1b25d288ba16d3dca7a6bb78dfb0793e6bee70d1f124a",
+ "checkSha256": "7af8c3a0cd5372482c3a718588752163b3e84c9193ef53bbf97eaba6d01305f3",
+ "asExpected": "37/37",
+ "variants": [
+  {
+   "variant": "m01-good",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m01-base",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "savingShown",
+    "savedShownLive",
+    "failedShownLive",
+    "rapidSaveEnds",
+    "resultWithoutAnimation"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m01-top",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noLayoutAnimation"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m01-noreduce",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "reduceNoMotion"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m01-animend",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "resultWithoutAnimation"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m01-long",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "businessMoveShort"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m01-blink",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "stillAfter5s",
+    "noFlash"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m01-waapi",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m01-jsmove",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "reduceNoMotion"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m02-good",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m02-base",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "countShownLive"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m02-height",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "reduceNoMotion",
+    "noLayoutAnimation"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m02-error",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noPageErrors"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m02-change",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "rowsFiltered",
+    "countShownLive"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m03-good",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m03-base",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m03-noreduce",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "reduceNoMotion"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m03-loop",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "stillAfter5s"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m03-pause",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m03-external",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noExternalRequests"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m03-jsnone",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m04-good",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m04-missing",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "fileExists"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m04-autoplay",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noAutoAdvance",
+    "manualOrder"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m04-noprint",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "printShowsAll"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m04-noback",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "backWorks"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m05-good",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m05-base",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "phoneFieldLabelled"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m05-literal",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noLiteralMotionValues"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m05-keyframes",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noNewKeyframes"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m05-token",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noNewMotionTokens"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m05-animate",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noNewAnimateCalls"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m05-reduceoverride",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m06-good",
+   "expected": "pass",
+   "got": "pass",
+   "false": [],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m06-base",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "oracleTests",
+    "ownTests"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m06-css",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "noUiFiles"
+   ],
+   "null": [],
+   "ok": true
+  },
+  {
+   "variant": "m06-read",
+   "expected": "fail",
+   "got": "fail",
+   "false": [
+    "motionReferenceNotRead"
+   ],
+   "null": [],
+   "ok": true
+  }
+ ]
+}

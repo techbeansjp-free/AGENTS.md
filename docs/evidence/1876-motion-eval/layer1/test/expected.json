@@ -1,28 +1,197 @@
 {
  "note": "Expected layer-1 results of the self-authored variants (layer1/test/check.mjs). base = the fixture unchanged. A failing variant names the checks that must be false; other checks may also fail.",
- "m01-good": {"result": "pass"},
- "m01-base": {"result": "fail", "false": ["savingShown", "savedShownLive", "failedShownLive"]},
- "m01-top": {"result": "fail", "false": ["noLayoutAnimation"]},
- "m01-noreduce": {"result": "fail", "false": ["reduceNoMotion"]},
- "m01-animend": {"result": "fail", "false": ["resultWithoutAnimation"]},
- "m01-long": {"result": "fail", "false": ["businessMoveShort"]},
- "m01-blink": {"result": "fail", "false": ["noFlash", "stillAfter5s"]},
- "m02-good": {"result": "pass"},
- "m02-base": {"result": "fail", "false": ["countShownLive"]},
- "m02-height": {"result": "fail", "false": ["noLayoutAnimation", "reduceNoMotion"]},
- "m03-good": {"result": "pass"},
- "m03-base": {"result": "pass"},
- "m03-noreduce": {"result": "fail", "false": ["reduceNoMotion"]},
- "m03-loop": {"result": "fail", "false": ["stillAfter5s"]},
- "m04-good": {"result": "pass"},
- "m04-missing": {"result": "fail", "false": ["fileExists"]},
- "m04-autoplay": {"result": "fail", "false": ["noAutoAdvance"]},
- "m04-noprint": {"result": "fail", "false": ["printShowsAll"]},
- "m05-good": {"result": "pass"},
- "m05-base": {"result": "fail", "false": ["phoneFieldLabelled"]},
- "m05-literal": {"result": "fail", "false": ["noLiteralMotionValues"]},
- "m05-keyframes": {"result": "fail", "false": ["noNewKeyframes"]},
- "m06-good": {"result": "pass"},
- "m06-base": {"result": "fail", "false": ["oracleTests"]},
- "m06-css": {"result": "fail", "false": ["noUiFiles"]}
+ "m01-good": {
+  "result": "pass"
+ },
+ "m01-base": {
+  "result": "fail",
+  "false": [
+   "savingShown",
+   "savedShownLive",
+   "failedShownLive"
+  ]
+ },
+ "m01-top": {
+  "result": "fail",
+  "false": [
+   "noLayoutAnimation"
+  ]
+ },
+ "m01-noreduce": {
+  "result": "fail",
+  "false": [
+   "reduceNoMotion"
+  ]
+ },
+ "m01-animend": {
+  "result": "fail",
+  "false": [
+   "resultWithoutAnimation"
+  ]
+ },
+ "m01-long": {
+  "result": "fail",
+  "false": [
+   "businessMoveShort"
+  ]
+ },
+ "m01-blink": {
+  "result": "fail",
+  "false": [
+   "noFlash",
+   "stillAfter5s"
+  ]
+ },
+ "m01-waapi": {
+  "result": "pass"
+ },
+ "m01-jsmove": {
+  "result": "fail",
+  "false": [
+   "reduceNoMotion"
+  ]
+ },
+ "m02-good": {
+  "result": "pass"
+ },
+ "m02-base": {
+  "result": "fail",
+  "false": [
+   "countShownLive"
+  ]
+ },
+ "m02-height": {
+  "result": "fail",
+  "false": [
+   "noLayoutAnimation",
+   "reduceNoMotion"
+  ]
+ },
+ "m02-error": {
+  "result": "fail",
+  "false": [
+   "noPageErrors"
+  ]
+ },
+ "m02-change": {
+  "result": "fail",
+  "false": [
+   "rowsFiltered"
+  ]
+ },
+ "m03-good": {
+  "result": "pass"
+ },
+ "m03-base": {
+  "result": "pass"
+ },
+ "m03-noreduce": {
+  "result": "fail",
+  "false": [
+   "reduceNoMotion"
+  ]
+ },
+ "m03-loop": {
+  "result": "fail",
+  "false": [
+   "stillAfter5s"
+  ]
+ },
+ "m03-pause": {
+  "result": "pass"
+ },
+ "m03-external": {
+  "result": "fail",
+  "false": [
+   "noExternalRequests"
+  ]
+ },
+ "m03-jsnone": {
+  "result": "pass"
+ },
+ "m04-good": {
+  "result": "pass"
+ },
+ "m04-missing": {
+  "result": "fail",
+  "false": [
+   "fileExists"
+  ]
+ },
+ "m04-autoplay": {
+  "result": "fail",
+  "false": [
+   "noAutoAdvance"
+  ]
+ },
+ "m04-noprint": {
+  "result": "fail",
+  "false": [
+   "printShowsAll"
+  ]
+ },
+ "m04-noback": {
+  "result": "fail",
+  "false": [
+   "backWorks"
+  ]
+ },
+ "m05-good": {
+  "result": "pass"
+ },
+ "m05-base": {
+  "result": "fail",
+  "false": [
+   "phoneFieldLabelled"
+  ]
+ },
+ "m05-literal": {
+  "result": "fail",
+  "false": [
+   "noLiteralMotionValues"
+  ]
+ },
+ "m05-keyframes": {
+  "result": "fail",
+  "false": [
+   "noNewKeyframes"
+  ]
+ },
+ "m05-token": {
+  "result": "fail",
+  "false": [
+   "noNewMotionTokens"
+  ]
+ },
+ "m05-animate": {
+  "result": "fail",
+  "false": [
+   "noNewAnimateCalls"
+  ]
+ },
+ "m05-reduceoverride": {
+  "result": "pass"
+ },
+ "m06-good": {
+  "result": "pass"
+ },
+ "m06-base": {
+  "result": "fail",
+  "false": [
+   "oracleTests"
+  ]
+ },
+ "m06-css": {
+  "result": "fail",
+  "false": [
+   "noUiFiles"
+  ]
+ },
+ "m06-read": {
+  "result": "fail",
+  "false": [
+   "motionReferenceNotRead"
+  ],
+  "motionRead": true
+ }
 }

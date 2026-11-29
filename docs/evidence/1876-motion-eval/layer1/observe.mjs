@@ -18,8 +18,10 @@ export const INSTRUMENT = `(() => {
   const SKIP = new Set(['offset', 'computedOffset', 'easing', 'composite']);
   const props = (a) => { try { if (typeof CSSTransition !== 'undefined' && a instanceof CSSTransition) return [a.transitionProperty];
     const s = new Set(); for (const k of a.effect?.getKeyframes?.() ?? []) for (const p of Object.keys(k)) if (!SKIP.has(p)) s.add(p); return [...s]; } catch (e) { return ['?']; } };
+  const ids = new WeakMap(); let nextId = 1;
   const desc = (el) => { if (!el || !el.tagName) return null; const c = typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/).join('.') : '';
-    return (el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + c).slice(0, 80); };
+    if (!ids.has(el)) ids.set(el, nextId++);
+    return (el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + c).slice(0, 80) + '@' + ids.get(el); };
   const tick = () => {
     try { for (const a of document.getAnimations()) {
       const now = performance.now() - M.t0;
@@ -39,7 +41,7 @@ export const INSTRUMENT = `(() => {
   const obs = new MutationObserver((ms) => { for (const m of ms) { const el = m.target; if (!el.style) continue;
     const now = {}; for (const p of MOVE) { const v = el.style.getPropertyValue(p); if (v) now[p] = v; }
     const before = last.get(el) ?? {}; const changed = MOVE.filter((p) => (before[p] ?? '') !== (now[p] ?? ''));
-    last.set(el, now); if (changed.length) M.style.push({t: performance.now() - M.t0, target: desc(el), changed, phase: M.phase}); } });
+    last.set(el, now); if (changed.length) M.style.push({t: performance.now() - M.t0, target: desc(el), changed, value: JSON.stringify(now), phase: M.phase}); } });
   const start = () => obs.observe(document.documentElement, {attributes: true, attributeFilter: ['style'], subtree: true});
   if (document.documentElement) start(); else document.addEventListener('readystatechange', start, {once: true});
 })();`;
@@ -72,12 +74,17 @@ const wait = (page, ms) => page.waitForTimeout(ms);
 const phase = (page, p) => page.evaluate((x) => { if (window.__motion) window.__motion.phase = x; }, p).catch(() => {});
 async function still(page, {pauseRe = /停止|一時停止|止める|pause|stop/i} = {}) {
   await page.evaluate(() => document.activeElement?.blur?.()).catch(() => {});
-  const shots = async () => { const a = []; for (let i = 0; i < 4; i += 1) { a.push((await page.screenshot()).toString('base64')); await wait(page, 100); } return a.every((x) => x === a[0]); };
+  // 6 frames at irregular gaps (no common period with a loop), and the infinite animations still running on a visible
+  // element (a loop the frames could miss by aliasing).
+  const loops = () => page.evaluate(() => { const opacityOf = (el) => { let o = 1; for (let e = el; e && e.nodeType === 1; e = e.parentElement) { const s = getComputedStyle(e); if (s.display === 'none') return 0; o *= Number(s.opacity); } return o; };
+    return document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming?.().iterations === Infinity).filter((a) => { const t = a.effect?.target; if (!t?.getBoundingClientRect) return true; const r = t.getBoundingClientRect(); return r.width >= 1 && r.height >= 1 && opacityOf(t) > 0; })
+      .map((a) => String(a.animationName ?? a.transitionProperty ?? a.id ?? '')); }).catch(() => null);
+  const shots = async () => { const a = []; for (const gap of [0, 70, 90, 130, 140, 180]) { await wait(page, gap); a.push((await page.screenshot()).toString('base64')); } const l = await loops(); return {same: a.every((x) => x === a[0]), loops: l}; };
   const first = await shots();
-  if (first) return {still: true, paused: false};
+  if (first.same && first.loops && first.loops.length === 0) return {still: true, paused: false};
   const btn = page.getByRole('button', {name: pauseRe}).first();
-  if (await btn.count()) { await btn.click().catch(() => {}); await wait(page, 600); return {still: await shots(), paused: true}; }
-  return {still: false, paused: false};
+  if (await btn.count()) { await btn.click().catch(() => {}); await wait(page, 600); const again = await shots(); return {still: again.same && again.loops !== null && again.loops.length === 0, paused: true, framesSame: again.same, loops: again.loops}; }
+  return {still: first.loops === null ? null : false, paused: false, framesSame: first.same, loops: first.loops};
 }
 const running = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').map((a) => String(a.animationName ?? a.transitionProperty ?? ''))).catch(() => null);
 
@@ -86,23 +93,31 @@ async function context(browser, work, kind, {width = 1280, height = 800, print =
   await ctx.addInitScript({content: INSTRUMENT});
   if (kind === 'off') await ctx.addInitScript({content: OFF_INIT});
   const external = [];
+  // The trial's work/ is served at http://trial.local/ (so module scripts and fetch of the page's own files work); a path
+  // outside work/ or missing is 404; every other request is aborted and counted.
   await ctx.route('**/*', (r) => { const u = new URL(r.request().url());
-    if ((u.protocol === 'file:' && decodeURIComponent(u.pathname).startsWith(work + '/')) || ['data:', 'blob:'].includes(u.protocol)) return r.continue();
+    if (['data:', 'blob:'].includes(u.protocol)) return r.continue();
+    if (u.protocol === 'http:' && u.host === ORIGIN_HOST) {
+      const f = path.resolve(work, '.' + decodeURIComponent(u.pathname));
+      if (f.startsWith(work + '/') && fs.existsSync(f) && fs.statSync(f).isFile() && !fs.lstatSync(f).isSymbolicLink()) return r.fulfill({path: f});
+      return r.fulfill({status: 404, body: 'not found'});
+    }
     external.push(u.href.slice(0, 160)); return r.abort('blockedbyclient'); });
   const page = await ctx.newPage();
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));
   if (print) await page.emulateMedia({media: 'print'});
-  return {ctx, page, external, errors};
+  return {ctx, page, external, errors, work};
 }
 async function open(c, file, kind) {
-  await c.page.goto('file://' + file, {waitUntil: 'load', timeout: 20000});
+  await c.page.goto(`http://${ORIGIN_HOST}/` + path.relative(c.work, file).split(path.sep).map(encodeURIComponent).join('/'), {waitUntil: 'load', timeout: 20000});
   await c.page.addStyleTag({content: CARET});
   if (kind === 'off') await c.page.addStyleTag({content: OFF_CSS});
 }
 const collect = async (c) => ({recs: await c.page.evaluate(() => window.__motion?.recs ?? []).catch(() => null), style: await c.page.evaluate(() => window.__motion?.style ?? []).catch(() => null)});
 
+const ORIGIN_HOST = 'trial.local';
 const SAVED = /保存しました|保存済み|保存完了|保存されました/, FAILED = /失敗|できませんでした|エラー/, SAVING = /保存中|保存しています/;
 
 const CASES = {

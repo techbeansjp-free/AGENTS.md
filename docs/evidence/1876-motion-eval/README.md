@@ -6,11 +6,47 @@ Phase 0（[1876-motion-design](../1876-motion-design/README.md)）の評価計�
 
 | file | 内容 |
 | --- | --- |
-| [EVAL_PLAN.md](EVAL_PLAN.md) | 固定した評価計画（未決事項の扱い、条件、ケース、層、採否の規則、手順と停止） |
+| [EVAL_PLAN.md](EVAL_PLAN.md) | 評価計画（未決事項の扱い、ownerに聞くこと、条件、ケース、層、採否の規則、手順と停止） |
 | [config/](config/) | 共通の測定の仕組みの設定（[decision-criteria.md](config/decision-criteria.md)が判定の規則） |
 | [candidate/](candidate/) | 条件Mの差分（`motion.md`・`entry.txt`）と、候補版を作る`build.mjs` |
-| [layer1/](layer1/) | 層1の道具（`observe.mjs`：containerのbrowserでの観測、`judge.mjs`：項目の判定、`run.mjs`：実行）と道具の校正（`test/`） |
+| [layer1/](layer1/) | 層1の道具（`observe.mjs`：containerのbrowserでの観測、`judge.mjs`：項目の判定、`run.mjs`：実行）と道具の校正（`test/`、結果は`test/calibration.json`） |
 
-## 状態
+## 状態（2026-11-29）
 
-（作業中。下の節を更新する）
+**有料の実行（probe・生成）は行っていない。費用は0 USD。採否は未判定。** 固定（`fixation.mjs init`）の前で止めている。理由は、共通の仕組みのprobeが目印fileについてownerの承認の記録を要し、#1876ではまだ承認が無いため（[EVAL_PLAN.md](EVAL_PLAN.md)の「ownerに聞くこと」）。
+
+| 段階 | 状態 |
+| --- | --- |
+| 計画 | 未決事項を推奨どおり埋めた（進行役が推奨を適用した。ownerは有料の比較を40 USDで承認した）。独立レビューの指摘で、非劣化の幅をownerへの問いに加え、幅1で仮置きした |
+| 条件M | 作った。v0.5.143のsource `50f489ed`＋reference＋入口の1文（142 byte）。tarball sha256 `8c48b791…722f`（[config/release.json](config/release.json)）。mainの配布Skillは変えていない |
+| 条件A | GitHub Release v0.5.143（sha256 `8122c2b3…5211`。SHA256SUMS・assetのdigestと一致） |
+| dry run | 共通の仕組みの18項目すべて合格（モデルを呼ばない）。36試行＋probe 2、計画16.3 USD、見込み11.4 USD、停止の線21 USD |
+| 層1の道具 | 自作の見本37件で校正した（下） |
+| 独立レビュー | 1回目：High 1・Medium 8・Low 10。是正した（下）。再レビューの結果は下 |
+| probe・生成・層1の本番・層3の資料 | 未実行（ownerの回答待ち） |
+
+## 測ったこと（事実）
+
+- MとAのtarballを展開した`diff -rq`：違いは`package.json`・`release-identity.json`・`skills/asc/SKILL.md`・`src/runtime-files.json`と、Mだけの`skills/asc/references/motion.md`。`skills/asc/SKILL.md`は34,566→34,708 byte（＋142、毎回読む本文の増加。上限200 byte）。
+- dry run（`dry-run.mjs`、本物の2つのtarball）：導入した利用先のMとAの違いは`distribution.json`と、`skills/asc/SKILL.md`・`skills/asc/references/motion.md`・`package.json`・`src/runtime-files.json`（それぞれ`managed-runtime`の写しを含む）だけ。
+- 層1の道具の校正：下の「校正」。
+
+## 推測・未確認
+
+- 費用の見込み（11.4〜16.3 USD）は#1804のSonnetの生成の実績からの推定で、動きを含む生成とASCの読込みの実測は無い。最初の3試行で見直す。
+- Playwrightが、取り消したWeb Animationsの`finished`のrejectを`pageerror`として出すかは確かめていない（その描画のpage errorは判定に使わないので、結果には影響しない）。
+- 層1の項目の閾値（500ms・334ms・16ms・5秒）は、VERIFY.md・CATALOG.mdから決めた値で、利用者の評価で確かめたものではない。
+
+## 校正
+
+[layer1/test/calibration.json](layer1/test/calibration.json)：自作の見本37件（各ケースの合格の見本、元のfixtureのまま、項目ごとの劣化の見本）を、dry runで導入した利用先（v0.5.143、読む契機を採用済み）の写しの上に置き、container `asc-1807-tools:1`（`sha256:03213dc6…fcb8`）で層1にかけた。**37件すべてが期待どおり**（道具のsha256はcalibration.jsonの`tools`）。1回目の校正（25件、file://で開く版）では23件が期待どおりで、違った2件は期待の誤り（`m01-top`）と自分の試験の実行の誤り（`node --test test/`）だった。2回目では`m01-blink`の静止の判定が揺れた（200msの周期と100ms間隔の画面が揃い、動いていても同じ画面になった）ので、不等間隔の画面と無限のanimationの両方で判定するよう直した。
+
+校正は道具が見本どおりに判定することを示すだけで、生成物での誤判定が無いことは示さない。1回の実行時間は37件で約25分（試行ごとにcontainerを起動）。
+
+## 独立レビュー
+
+（レビューの結果を書く）
+
+## ownerが次に行うこと
+
+[EVAL_PLAN.md](EVAL_PLAN.md)の「ownerに聞くこと」の2つ（probeの目印fileの承認、非劣化の幅）に答える。回答の後、進行役が固定・probe・段階1の生成・層1・層3の資料の作成を行う。

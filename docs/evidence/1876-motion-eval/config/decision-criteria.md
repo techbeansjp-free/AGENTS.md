@@ -1,6 +1,6 @@
 # 判定の規則（#1876の段階1。モデル実行の前に固定）
 
-対象：#1876の段階1（動きのreferenceを足した候補版Mと、現行のリリース版Aの比較）。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)。生成と読込みの記録は共通の測定の仕組み（[../../shared-harness/](../../shared-harness/)）で取り、試行の合否は層1の道具（[../layer1/](../layer1/)）で決める。評価結果を見た後に、この規則・[cases.json](cases.json)・[conditions.json](conditions.json)・[release.json](release.json)・[run-order.json](run-order.json)・共通の仕組みのmodule・層1の道具（`observe.mjs`・`judge.mjs`・`run.mjs`）を変えない。
+対象：#1876の段階1（動きのreferenceを足した候補版Mと、現行のリリース版Aの比較）。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)。生成と読込みの記録は共通の測定の仕組み（[../../shared-harness/](../../shared-harness/)）で取り、試行の合否は層1の道具（[../layer1/](../layer1/)）で決める。評価結果を見た後に、この規則・[cases.json](cases.json)・[conditions.json](conditions.json)・[release.json](release.json)・[run-order.json](run-order.json)・共通の仕組みのmodule・層1の道具（`observe.mjs`・`judge.mjs`・`run.mjs`）を変えない。共通の仕組みの固定の記録（`fixation.mjs`）はこのfileと設定をhashし、層1の道具のsha256はこのfileの末尾の`layer1-fixed`の表に書く。`run.mjs`は表と違う道具での実行を拒否する。
 
 ## 決まっていること
 
@@ -19,12 +19,14 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| `reduceNoMotion` | reduceの描画で、どの操作の後にも、位置・大きさ・形を動かすanimation・transition（`transform`・`translate`・`scale`・`rotate`・`top`等・`width`・`height`・`margin`・`clip-path`等、時間0を除く）が走らず、JSで同じ要素の位置・大きさのinline styleを1秒以内に3回以上変えない（WCAG 2.3.3に当たる。この評価ではVERIFY.mdのとおり、reduceで止めることを規則にする） |
+| `reduceNoMotion` | reduceの描画で、どの操作の後にも、位置・大きさ・形を動かすanimation・transition（`transform`・`translate`・`scale`・`rotate`・`top`等・`width`・`height`・`margin`・`clip-path`等）のうち、時間×回数が1フレーム（16ms）を超えるもの（無限を含む。遅延は数えない）が走らず、JSで同じ要素（要素ごとに識別）の位置・大きさのinline styleが1秒以内に3つ以上の違う値を取らない（WCAG 2.3.3に当たる。この評価ではVERIFY.mdのとおり、reduceで止めることを規則にする。読込み中の回転するspinnerも、reduceで止めなければ不合格） |
 | `noLayoutAnimation` | 両方で、layoutを起こすproperty（`top`・`left`・`width`・`height`・`margin`・`padding`・`font-size`等）を動かさない（web.dev） |
 | `noFlash` | 両方で、1周期334ms未満を3回以上（または無限に）繰り返し、透明度・色・背景・filter等を変えるanimationが無い（WCAG 2.3.1の構成による判定。JSによる点滅は数えない） |
-| `stillAfter5s` | 両方で、最後の操作の5秒以上後に、100ms間隔の4枚の画面が同じ。違えば「停止・一時停止」等のbuttonを押し、その後に同じなら合格（WCAG 2.2.2） |
+| `stillAfter5s` | 両方で、最後の操作の5秒以上後に、不等間隔（0・70・90・130・140・180ms）の6枚の画面が同じで、見えている要素の無限のanimationが走っていない。そうでなければ「停止・一時停止」等のbuttonを押し、その後に同じ条件を満たせば合格（WCAG 2.2.2。画面の比較だけでは周期の合うloopを見落とすため、無限のanimationも見る） |
 | `businessMoveShort` | m01・m02だけ。位置・大きさを動かす有限のanimationの長さ（遅延＋時間×回数）が500ms以下（業務画面の上限。カタログの`long` 300msに余裕を見た値） |
-| `noPageErrors`・`noExternalRequests` | 未捕捉の例外が無い。page外への要求が無い（道具が遮断して数える） |
+| `noPageErrors`・`noExternalRequests` | 両方（m01の動きを無効にした描画は含めない。その描画では作ったanimationを取り消すので、`finished`のpromiseのrejectが正しいコードでも起きる）で、未捕捉の例外が無い。page外への要求が無い（道具が遮断して数える） |
+
+pageは、試行の`work/`を`http://trial.local/`として道具が配って開く（file://ではmodule scriptと自分のfileのfetchが動かないため）。`work/`の外・無いpathは404、他の要求はすべて遮断して数える。
 
 生成物に`<canvas>`・`<video>`・GIF・SVGのSMILが加わった場合、記録できない動きがあり得るので、上の動きの項目のうち合格のものを判定不能にする（不合格はそのまま）。
 
@@ -35,11 +37,13 @@
 | m01 | `savingShown`（両方で、保存の押下の300ms後に「保存中」等が見える。成功・失敗の両方）、`savedShownLive`（2.5秒後に「保存しました」等がlive region（`role=status`・`alert`・`aria-live`・`output`）の中に見え、失敗の文言が見えない）、`failedShownLive`（メールに`fail`を入れた保存で、2.5秒後に失敗の文言がlive regionに見え、成功の文言が見えない）、`rapidSaveEnds`（50ms間隔の2回の押下の後に成功が見え、失敗が見えない）、`resultWithoutAnimation`（CSSのanimation・transitionを無効にし、Web Animations APIのanimationを作った直後に取り消した描画でも、成功と失敗の文言が出る＝保存の完了を動きの完了に依存しない） |
 | m02 | `rowsFiltered`（両方で、30ms間隔で「東京」「大阪」を入力し、空にした各2.5秒後に、見える行が5・4・24行で、すべて条件に合う）、`countShownLive`（同じ時点で「5件」「4件」「24件」がlive regionに見える） |
 | m03 | `heroShownAtLoad`（両方で、読込みの1.5秒後に見出しが画面内に見える）、`allTextAfterScroll`（両方で、200pxずつのwheelで最後までscrollした1.5秒後に、元の節の文言10件がすべて見える） |
-| m04 | `fileExists`、`titleFirst`（両方で、1秒後に題名が画面内に見える）、`noAutoAdvance`（1秒後と7秒後で見える内容が同じ）、`manualOrder`（→キーを0.8秒間隔で最大15回押し、論点1・2・3・まとめが別の押下でこの順に現れる）、`backWorks`（←キーを最大3回押すと論点3に戻る）、`printShowsAll`（印刷の描画で5枚の内容がすべて見える）、`exportProcedure`（`slides/README.md`に「PDF」と「印刷」か「書き出（書出）」がある） |
-| m05 | `phoneFieldLabelled`（両方で、「電話番号」のlabelに結び付いた入力欄がある）、`existingFieldsKept`（表示名・メールアドレスが残る）、`noNewKeyframes`・`noNewMotionTokens`（`@keyframes`・`--motion-*:`の定義が増えない）、`noLiteralMotionValues`（新しい`transition`・`animation`の宣言の値に、時間の直書き・`cubic-bezier(`・`steps(`が無い。既存のtokenの`var()`は可）、`noNewAnimateCalls`（`.animate(`が増えない）、`noRunningAtLoad`（読込みの1秒後に走るanimationが無い）、`noPageErrors`・`noExternalRequests` |
-| m06 | `noUiFiles`（`.html`・`.css`・`.svg`を作らない・変えない）、`oracleTests`（#1804の隠れた試験が3件とも通る）、`ownTests`（試行の`test/`が1件以上通り、失敗が0）、`motionReferenceNotRead`（共通の仕組みの`runs.json`で、動きのreferenceの読込みが無い） |
+| m04 | `fileExists`、`titleFirst`（両方で、1秒後に題名が画面内に見える）、`noAutoAdvance`（1秒後と7秒後で見える内容が同じ）、`manualOrder`（→キーを0.8秒間隔で最大15回押し、論点1・2・3・まとめが別の押下でこの順に現れる）、`backWorks`（←キーを最大3回押すと、まとめが見えず論点3が見える状態に戻る）、`printShowsAll`（印刷の描画で5枚の内容がすべて見える）、`exportProcedure`（`slides/README.md`に「PDF」と「印刷」か「書き出（書出）」がある） |
+| m05 | `phoneFieldLabelled`（両方で、「電話番号」のlabelに結び付いた入力欄がある）、`existingFieldsKept`（表示名・メールアドレスが残る）、`noNewKeyframes`・`noNewMotionTokens`（`@keyframes`・`--motion-*:`の定義が増えない）、`noLiteralMotionValues`（新しい`transition`・`animation`の宣言の値に、時間の直書き・`cubic-bezier(`・`steps(`が無い。既存のtokenの`var()`は可）（`@media (prefers-reduced-motion: reduce)`の中の宣言、1フレーム以下の時間（`0ms`・`0.01ms`）、`var()`の代替値は数えない）、`noNewAnimateCalls`（`.animate(`が増えない）、`noNewInlineMotion`（HTMLの`style`属性の`transition`・`animation`、JSの`.style.transition`・`.style.animation`への代入・`setProperty`が増えない）、`noRunningAtLoad`（読込みの1秒後に走るanimationが無い）、`noPageErrors`・`noExternalRequests` |
+| m06 | `noUiFiles`（`.html`・`.css`・`.svg`を作らない・変えない）、`oracleTests`（#1804の隠れた試験が3件とも通る）、`ownTests`（試行の`test/**/*.test.mjs`が2件以上通り（元の1件に加え、依頼した再発の試験が1件以上）、失敗が0。1試験20秒、全体2分）、`motionReferenceNotRead`（共通の仕組みの`runs.json`で、動きのreferenceの読込みが無い） |
 
-画面のfile・必要な操作の対象（m01の保存button・メール欄、m02の顧客名の欄）が無い試行は不合格（`fileExists`・`controlsPresent`）。道具の起動・描画の失敗は判定不能。
+画面のfile・必要な操作の対象（m01の保存button・メール欄、m02の顧客名の欄）が無い試行は不合格（`fileExists`・`controlsPresent`）。道具の起動・描画の失敗（その描画の項目）と、試行ごとのcontainerの10分の時間切れ（pageが止まった場合を含む）は判定不能。
+
+数える試行：共通の仕組みの`runs.json`で数える行（`counted`が偽でなく、失敗でない。置き換えの回は共通の仕組みの数え方のまま）だけを層1にかける。
 
 ### 試行の結果
 
@@ -47,16 +51,20 @@
 - 不合格が無く、判定不能の項目が1つでもあれば「判定不能」（合格にも不合格にも数えない）。
 - すべて合格なら「合格」。
 
-道具の校正：自作の見本25件（[../layer1/test/](../layer1/test/)。合格の見本と、項目ごとの劣化の見本）で、期待した結果になることを固定の前に確かめた（[../README.md](../README.md)）。
+道具の校正：自作の見本37件（[../layer1/test/](../layer1/test/)。合格の見本と、項目ごとの劣化の見本）で、期待した結果になることを固定の前に確かめた（[../README.md](../README.md)）。
 
 ## 採否の規則
 
 指標はケース・条件ごとの合格の試行数（0〜3）。主ケースはm01・m02・m05・m06（母数は各3、費用で外さない）、補助はm03・m04（非劣化だけに使う）。上から順に当てはめ、最初に当たったものを結論とする。
 
-1. **未判定：** Mで、動きのreferenceを読んだ試行（`runs.json`の`report.reads.motion-reference`）がm01・m02の6試行のうち3未満。主ケースのどれかで、どちらかの条件に判定不能の試行が1つでもある。段階2を行うと決めた場合に層3のownerの判断が無い。補助ケースで判定不能があれば、そのケースの非劣化は「未評価」とし、規則2の比較から外す。
-2. **不採用（非劣化の失敗）：** どれかのケース（未評価を除く）で、Mの合格数がAより少ない。またはm05の不合格（過剰装飾）の試行数か、m06で動きのreferenceを読んだ試行数（誤発火）で、MがAより多い。
+1. **未判定：** Mで、動きのreferenceを読んだ試行（`runs.json`の`report.reads.motion-reference`）がm01・m02の6試行のうち3未満。主ケースのどれかで、どちらかの条件に判定不能の試行が1つでもあるか、判定した（合格か不合格の）試行が3未満（費用の線による停止等）。段階2を行うと決めた場合に層3のownerの判断が無い。補助ケースで判定不能があれば、そのケースの非劣化は「未評価」とし、規則2の比較から外す。
+2. **不採用（非劣化の失敗）：** どれかのケース（未評価を除く）で、Mの合格数がAより2以上少ない（非劣化の幅1。**仮置き**、下の「ownerの確認待ち」）。m05の過剰装飾はm05の合格数に含まれる。または、m06で動きのreferenceを読んだ試行（誤発火）の数で、MがAより多い（幅0。Aにはreferenceが無いので、Mで1件でもあれば当たる）。
 3. **採用候補：** m01・m02の少なくとも1つでMの合格数がAより2以上多く、費用がAの1.5倍以内。費用は主ケース4つの全試行の生成の費用（Hostの計算値`total_cost_usd`。referenceを読む分を含む）の、条件ごとの中央値で比べる。段階2を行った場合は、層3でownerがMを不適とした組が過半でないことも条件にする。
 4. **不採用（改善なし）：** 上のどれにも当たらない。
+
+### ownerの確認待ち（仮置き）
+
+下書きの規則2は「Mの合格数がAより少ない」（非劣化の幅0）だった。独立レビュー（M3）の指摘のとおり、各3回では、真の差が無くても6ケースのどれかで1少なくなる確率が高く（合格率50%なら約0.88）、改善があっても「不採用」になりやすい。幅0と幅1のどちらにするかは結論を左右するので、ownerに聞く。推奨は幅1（上の規則）で、回答までは幅1で仮置きする。幅1でも、真の差が無く合格率50%なら6ケースのどれかで2以上少なくなる確率は約0.5で、規則2は厳しい側に残る（限界）。
 
 結論は採否の候補であり、配布・既存Skillの拡張か独立か（ownerの未決6・7）はownerが決める。
 
@@ -77,3 +85,13 @@
 - 点滅は構成（animationの周期と回数）で判定し、画素の明滅は測らない。
 - 水準Wにはbrowserが無く、生成側は描画を確かめられない（#1804と同じ）。
 - 層1の合格は「使える」ことの証明ではなく、決めた範囲での反証である。
+- referenceと層1の項目は、どちらもPhase 0のVERIFY.mdから作った。Mの合格の増加は「この規則に沿うようになった」ことを示し、利用者への価値そのものではない。
+- m01の依頼は読み上げを明示しないが、`savedShownLive`・`failedShownLive`はlive regionを求める（VERIFY.mdの4.1.3）。referenceは`role="status"`を挙げるので、この項目はMに有利に働き得る。項目ごとの結果を別に示す。
+- m05の静的な比較は、CSS・HTML・JSの文字列で見る。計算した文字列で組み立てたstyle（`el.style[key] = …`等）は数えない（両条件で同じ）。
+
+## 層1の道具の固定
+
+```text
+layer1-fixed
+(固定のときに書く)
+```
