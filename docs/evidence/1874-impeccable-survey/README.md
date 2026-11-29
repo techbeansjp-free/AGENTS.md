@@ -6,7 +6,7 @@ Issue：[#1874](https://github.com/techbeansjp-free/AGENTS.md/issues/1874)。own
 
 ## 結論（段階0）
 
-（2026-11-29追記）段階1の結果は[../1874-impeccable-stage1/README.md](../1874-impeccable-stage1/README.md)にある（判定は起票者案の規則で「既存で十分」）。
+（2026-11-29追記）段階1の結果は[../1874-impeccable-stage1/README.md](../1874-impeccable-stage1/README.md)にある（`cramped-padding`の閾値をownerが読み方Bと決め、判定は「段階2へ進む」）。
 
 **採否は未判定である。** 中心の能力（検出エンジン・Skillの手順）を、まだ実行していないためである。ownerは、検出エンジンを隔離して動かす段階1を承認した（下の「ownerの決定」）。静的に読んで分かったことは次のとおり。
 
