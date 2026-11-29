@@ -69,8 +69,9 @@ export function measureWidth(pg) {
     const used = {}; const jaUsed = {}; const nonJa = {}; let otherLangElements = 0; const badProbes = [];
     for (const c of ja) for (const id of c.peIds) {
       if (pg.peLangJa && pg.peLangJa[id] === false) { otherLangElements++; continue; }
-      if (pg.probeChars && pg.probeChars[id] !== undefined && (pg.fontsJa?.[id] ?? []).reduce((s, f) => s + f.glyphs, 0) !== pg.probeChars[id]) badProbes.push(id);
       for (const f of pg.fonts[id] ?? []) used[f.family] = (used[f.family] ?? 0) + f.glyphs;
+      // a mismatched probe is not counted; the other probes and the page-level conditions are still judged
+      if (pg.probeChars && pg.probeChars[id] !== undefined && (pg.fontsJa?.[id] ?? []).reduce((s, f) => s + f.glyphs, 0) !== pg.probeChars[id]) { badProbes.push(id); continue; }
       for (const f of pg.fontsJa?.[id] ?? []) {
         jaUsed[f.family] = (jaUsed[f.family] ?? 0) + f.glyphs;
         if (NON_JA_CJK.test(f.family) && f.glyphs > 0) nonJa[f.family] = (nonJa[f.family] ?? 0) + f.glyphs;
@@ -85,10 +86,11 @@ export function measureWidth(pg) {
     if (Object.keys(nonJa).length) fails.push(`日本向けでない書体のglyph ${JSON.stringify(nonJa)}`);
     if (fontReq.length) fails.push(`ページ外の書体の要求 ${fontReq.length}件`);
     if (faceErr.length) fails.push(`@font-faceの失敗 ${faceErr.length}件`);
+    // order: a fail found on its own (plan.md 6 F) stays a fail; otherwise a mismatched probe or an unlisted font is missing
     r.F = !ja.length ? noChance('lang=jaの日本語のまとまりが無い')
-      : badProbes.length ? miss(`probeのglyph数が入れた字の数と合わない（${badProbes.length}要素。ページのCSSがprobeを変えた）`)
+      : !fails.length && badProbes.length ? miss(`probeのglyph数が入れた字の数と合わない（${badProbes.length}要素。ページのCSSがprobeを変えた）`)
       : !fails.length && otherCjk.length ? miss(`仮名・漢字を、表に無い書体が描いた（${otherCjk.join('、')}）`)
-      : {status: fails.length ? 'fail' : 'pass', jaGlyphFonts: jaUsed, reason: fails.join('；') || null, used, specifiedFirst: specified, externalRequests: pg.external.length, fontRequests: fontReq, externalUrls: pg.external.slice(0, 20), fontFaces: pg.fontFaces, rootLangJa: pg.rootLangJa, nonLangJaContainers: pg.containers.length - ja.length, nonLangJaElements: otherLangElements, unclassifiedCjkFonts: otherCjk};
+      : {status: fails.length ? 'fail' : 'pass', jaGlyphFonts: jaUsed, reason: fails.join('；') || null, used, specifiedFirst: specified, externalRequests: pg.external.length, fontRequests: fontReq, externalUrls: pg.external.slice(0, 20), fontFaces: pg.fontFaces, rootLangJa: pg.rootLangJa, nonLangJaContainers: pg.containers.length - ja.length, nonLangJaElements: otherLangElements, mismatchedProbes: badProbes.length, unclassifiedCjkFonts: otherCjk};
   }
   // S, L, T, C (body)
   if (!body.length) { const m = noChance('本文の条件（4）を満たすまとまりが無い'); Object.assign(r, {S: m, L: m, T: m, C: m}); }
