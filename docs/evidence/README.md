@@ -47,6 +47,7 @@
 | [1829-estimate-warranty](1829-estimate-warranty/) | 保守の依頼の判定について、`estimate-and-scope`の提出版が2回とも水準を満たした |
 | [1835-design-eval-layers](1835-design-eval-layers/) | デザイン評価の方式F（FLR）は不採用。S（SSR）はこの形（ペルソナ無し・画面ごとの講評1件）では不採用で、論文の形は未判定 |
 | [1840-user-environment](1840-user-environment/) | 利用者の環境での測定は、R・Cとも固定した水準の一部を満たさなかった（測定の仕組みの直しは#1845） |
+| [1878-design-capability-map](1878-design-capability-map/) | デザイン能力の地図と責務分離・実装計画（実証ではない）。不足の根拠は一部（Art Direction・Responsive）で、新規の作業は費用0のN1（日本語組版の測定）から |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
 | [engineering-judgment](engineering-judgment/) | `engineering-judgment`・`estimate-and-scope`を取り込み、評価して配布した |
 | [shared-harness](shared-harness/) | 評価記録ではなく、共通の測定の仕組み |
