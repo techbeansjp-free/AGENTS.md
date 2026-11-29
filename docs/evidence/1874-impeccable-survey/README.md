@@ -129,15 +129,17 @@ ASCの欄は、現行の配布Skillと評価記録による。Impeccableの欄�
 
 [Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1874#issuecomment-7251425485)に記録された決定である。
 
-1. **検出エンジンの実行を許す。** 実行ファイル1つをSHA-256で照合し、通信できないcontainerで`detect`だけを動かす。Hook・Live・npm・login・MCPは使わない。具体的な手順は次のとおり。
+1. **検出エンジンの実行を許す。** 実行ファイル1つをSHA-256で照合し、通信できないcontainerで`detect`だけを動かす。Hook・Live・npm・login・MCPは使わない。
+   - 以下は、この決定から実装者が導いた手順と解釈で、ownerが個別に決めたものではない。
    - **取得**：GitHub releaseの`engine-v0.1.32`のlinux用の1つを、`skill/scripts/engine-checksums.txt`（commit `89dd7ea1`）のSHA-256と照合する。launcherも使わない。取得（GitHub releaseからの受信）は、実行ファイル1つの照合を許すこの決定に含まれるものとして扱う。外部への送信はしない（[最初の決定](https://github.com/techbeansjp-free/AGENTS.md/issues/1874#issuecomment-7250033369)）。
    - **隔離**：container（`--network none`、read-only root、`--cap-drop ALL`、`no-new-privileges`、資源の上限。#1807・#1835と同じ）の中で、`detect`だけを実行する。
    - **ブラウザーのエンジン**：#1807の`asc-1807-tools:1`（Playwright公式imageのChromiumを含む）を使い、`CHROME_PATH`（`crates/browser/src/discovery.rs:8-20`）でそれを指す（動くかは未確認）。
    - **照合で防げる範囲**：binaryとchecksumは同じ配布元（`pbakaus/impeccable`）から来ており、署名は無い。照合で防げるのは、転送中の改ざんと、commit `89dd7ea1`の後にreleaseのfileが差し替えられることだけである。配布元そのものの侵害（commitとreleaseの両方が書き換えられる場合）は防げない。この残りは、containerの隔離で受ける。
    - **npm**：使わない。repositoryの`package.json`（`:45-`）と`cli/platform-packages/*/package.json`にinstall scriptは見当たらない。ただし、公開されたpackageの中身と一致するかは確かめていない。
 2. **有料の比較は段階ごとに承認する。** 無料の段階1（検出の精度）の結果を見てから、上限30 USDで行う。段階2は、段階1の結果をownerに報告し、承認を受けてから始める。
-   - 上限は30 USDとする（台帳の合計の上限）。計画の見込みは、案1でDなら約11〜15 USD、Kなら約9〜11 USD、案2なら約9〜12 USDで、上限の中に収まる（下の「費用の見込み」）。
-   - 段階1で、客の19件に既存の検査に無い真の指摘が出ない場合は、比較の承認を求めず「既存で十分」として終える（[EVAL_PLAN_DRAFT.md](EVAL_PLAN_DRAFT.md)の段階1の判定）。
+   - 上限は30 USD。（実装者の補足：台帳の合計の上限として扱う。）計画の見込みは、案1でDなら約11〜15 USD、Kなら約9〜11 USD、案2なら約9〜12 USDで、上限の中に収まる（下の「費用の見込み」）。
+
+- 起票者案（段階1を固定する時にownerが決める）：段階1で、客の19件に既存の検査に無い真の指摘が出ない場合は、比較の承認を求めず「既存で十分」として終える（[EVAL_PLAN_DRAFT.md](EVAL_PLAN_DRAFT.md)の段階1の判定）。
 
 ## ownerが決めること（推奨つき）
 
