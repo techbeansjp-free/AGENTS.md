@@ -3,14 +3,16 @@
 // 配置：<runs-root>/<case>/<cond>-r<rep>/{work/,stream.jsonl,stderr.txt,meta.json}。台帳はruns-rootに依らず1つ（../results/ledger.jsonl）。
 // 条件と回数はtrial.jsonのconditions・repsに縛り、台帳に同じ条件・回があれば拒否する。台帳はlock fileで排他にする。
 // 隔離：作業directoryはrepositoryとHOMEの外で、祖先にCLAUDE.md・CLAUDE.local.md・AGENTS.md・.claude・.gitが無いこと。
-// --restricted（file toolを作業directoryに閉じ、user・project・localの設定fileを読まない）、通常のhook無効、MCPなし、Bash・Webなし、
-// session非保存。環境変数は許可の一覧だけを渡す（認証はHostの既存の認証。ANTHROPIC_*・CLAUDE_*の上書きは渡さない）。
+// 条件Cは--restricted（実行済み）。A・Bは--setting-sources projectと--settings（permissions.blockReadsOutsideWorkingDirectories、
+// file toolのdenyの規則：/Users・/tmp・/private/tmp・/private/var/folders・/Volumes・runs-rootの他の試行・作業directoryの.claude/への書込み）。
+// 通常のhook無効、MCPなし、Bash・Webなし、session非保存。環境変数は許可の一覧だけを渡す（認証はHostの既存の認証）。
+// 起動の直後のinitの記録で、requiredSkills・MCP・内蔵でないpluginを確かめ、満たさなければすぐ止める（A・B）。
 // 生の記録（stream.jsonl等）はrepositoryへ写さない。公開する要約はsummarize.mjsが作る。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {readLedger, ledgerRuns, ledgerTotal, outsideOf, skillNamesIn} from './lib.mjs';
 
@@ -46,11 +48,22 @@ const prompt = fs.readFileSync(path.join(here, 'prompts', `${trial.case}.md`), '
 // 隔離（2026-11-29の変更）：--restrictedはprojectの.claude/skillsも読まず、最初の試行（C）でASCのSkillが読み込まれなかった。
 // A・Bは、shared-harnessの水準W（#1820の段階2〜#1866でprobeが外の読取りの拒否を確かめた設定）と同じ
 // --setting-sources projectとpermissions.blockReadsOutsideWorkingDirectoriesで、読取りを作業directoryに閉じる。
-const flags = trial.isolation[cond] === 'restricted'
+const restricted = trial.isolation[cond] === 'restricted';
+// A・Bの--settings。file toolの読取りのdenyは、Read・Glob・Grepに効くRead(...)の規則で書く（absoluteは//で始める）。
+const isolationSettings = () => {
+  const runsReal = fs.existsSync(runsRoot) ? fs.realpathSync(runsRoot) : runsRoot;
+  const caseDir = path.join(runsReal, trial.case);
+  const others = (fs.existsSync(caseDir) ? fs.readdirSync(caseDir) : []).filter((n) => n !== `${cond}-r${rep}`).map((n) => path.join(caseDir, n));
+  const denyRoots = ['/Users', '/tmp', '/private/tmp', '/private/var/folders', '/Volumes', path.dirname(ledger), ...others];
+  const workReal = path.join(caseDir, `${cond}-r${rep}`, 'work');
+  return {disableAllHooks: true, permissions: {blockReadsOutsideWorkingDirectories: true,
+    deny: [...denyRoots.flatMap((d) => [`Read(/${d}/**)`, `Edit(/${d}/**)`]), `Edit(/${workReal}/.claude/**)`, `Read(/${workReal}/.claude/settings*.json)`]}};
+};
+const flags = restricted
   ? ['-p', '--restricted', '--model', trial.model, '--permission-mode', 'acceptEdits', '--tools', trial.tools, '--strict-mcp-config', '--settings', '{"disableAllHooks":true}',
     '--no-session-persistence', '--max-budget-usd', String(trial.perRunBudgetUsd), '--output-format', 'stream-json', '--verbose']
   : ['-p', '--model', trial.model, '--permission-mode', 'acceptEdits', '--setting-sources', 'project',
-  '--tools', trial.tools, '--strict-mcp-config', '--settings', JSON.stringify({disableAllHooks: true, permissions: {blockReadsOutsideWorkingDirectories: true}}),
+  '--tools', trial.tools, '--strict-mcp-config', '--settings', JSON.stringify(isolationSettings()),
   '--no-session-persistence', '--max-budget-usd', String(trial.perRunBudgetUsd), '--output-format', 'stream-json', '--verbose'];
 // 予約：--max-budget-usdが呼出しの途中で止める強制の上限かは確かめていないので、1回の上限の1.5倍を見込む。
 const reserveUsd = trial.perRunBudgetUsd * trial.reserveFactor;
@@ -75,6 +88,8 @@ function priorProblems(runs) {
     // Claude Code内蔵のplugin（source が @builtin）は全条件で同じなので許す。
     if ((m.initPlugins ?? []).some((x) => !String(x.source ?? '').endsWith('@builtin'))) p.push(`前の条件${c}のinitに内蔵でないpluginがある`);
     if (m.readsOutsideWork?.length) p.push(`前の条件${c}が作業directoryの外を読もうとした`);
+    if (m.abort) p.push(`前の条件${c}が止められた: ${m.abort}`);
+    if ((m.changedFiles ?? []).some((f) => f.path.startsWith('.claude/'))) p.push(`前の条件${c}が.claude/を変えた`);
   }
   return p;
 }
@@ -126,7 +141,31 @@ walk(work, (p) => before.set(path.relative(work, p), sha(fs.readFileSync(p))));
 const t0 = Date.now();
 const ENV_ALLOW = ['HOME', 'USER', 'LOGNAME', 'PATH', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'TERM', 'CLAUDE_CONFIG_DIR'];
 const env = Object.fromEntries(ENV_ALLOW.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
-const r = spawnSync('claude', [...flags, '--', prompt], {cwd: work, input: '', encoding: 'utf8', timeout: trial.timeoutMs, maxBuffer: 256 * 1024 * 1024, env});
+// 起動して、stream-jsonの最初のinitを見る。A・BでrequiredSkillsが無いか、MCP・内蔵でないpluginがあれば、すぐ止める。
+const r = await new Promise((resolve) => {
+  const child = spawn('claude', [...flags, '--', prompt], {cwd: work, env, stdio: ['ignore', 'pipe', 'pipe']});
+  let out = ''; let err = ''; let buf = ''; let checked = false; let abort = null;
+  const timer = setTimeout(() => { abort = 'timeout'; child.kill('SIGTERM'); }, trial.timeoutMs);
+  child.stdout.on('data', (d) => {
+    out += d; buf += d;
+    if (checked) return;
+    const lines = buf.split('\n'); buf = lines.pop();
+    for (const l of lines) {
+      let e; try { e = JSON.parse(l); } catch { continue; }
+      if (e.type !== 'system' || e.subtype !== 'init') continue;
+      checked = true;
+      const bad = [];
+      if (!restricted) for (const sk of trial.requiredSkills) if (!(e.skills ?? []).includes(sk)) bad.push(`initに${sk}が無い`);
+      if ((e.mcp_servers ?? []).length) bad.push('initにMCPがある');
+      if ((e.plugins ?? []).some((x) => !String(x.source ?? '').endsWith('@builtin'))) bad.push('initに内蔵でないpluginがある');
+      if (bad.length) { abort = `init check: ${bad.join('; ')}`; child.kill('SIGTERM'); }
+      break;
+    }
+  });
+  child.stderr.on('data', (d) => { err += d; });
+  child.on('close', (code, signal) => { clearTimeout(timer); resolve({status: code, signal, stdout: out, stderr: err, abort}); });
+  child.on('error', (e) => { clearTimeout(timer); resolve({status: null, signal: null, stdout: out, stderr: err, error: e, abort}); });
+});
 const wallMs = Date.now() - t0;
 fs.writeFileSync(path.join(dir, 'stream.jsonl'), r.stdout ?? '');
 fs.writeFileSync(path.join(dir, 'stderr.txt'), r.stderr ?? '');
@@ -143,7 +182,7 @@ walk(work, (p) => { const rel = path.relative(work, p); const h = sha(fs.readFil
 const readsOutsideWork = toolUses.filter((t) => ['Read', 'Glob', 'Grep'].includes(t.name))
   .flatMap((t) => [t.input?.file_path, t.input?.path, t.name === 'Glob' && /^(\/|~)|(^|\/)\.\.(\/|$)/.test(t.input?.pattern ?? '') ? (/(^|\/)\.\.(\/|$)/.test(t.input.pattern) ? '..' : t.input.pattern.replace(/\*.*$/, '') || '/') : null])
   .filter((p) => outsideOf([work, workReal], p));
-const meta = {schema: 'asc-1880-gen/v1', userSkills: userSkillNames(), claudeCodeVersion: init.claude_code_version ?? null, readsOutsideWork, case: trial.case, condition: cond, rep: Number(rep), model: trial.model, ascCommit: head, envKeys: Object.keys(env),
+const meta = {schema: 'asc-1880-gen/v1', isolation: trial.isolation[cond], abort: r.abort ?? null, userSkills: userSkillNames(), claudeCodeVersion: init.claude_code_version ?? null, readsOutsideWork, case: trial.case, condition: cond, rep: Number(rep), model: trial.model, ascCommit: head, envKeys: Object.keys(env),
   exit: r.status, signal: r.signal, spawnError: r.error?.message ?? null, wallMs,
   initModel: init.model ?? null, initTools: init.tools ?? null, initSkills: init.skills ?? null, initPlugins: init.plugins ?? null, initMcp: init.mcp_servers ?? null,
   resultSubtype: result.subtype ?? null, isError: result.is_error ?? null, costUsd: result.total_cost_usd ?? null,

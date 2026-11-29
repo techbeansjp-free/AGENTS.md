@@ -20,13 +20,20 @@
 | 回数と順 | 各条件1回、計3回。順はC→A→B（固定） |
 | Host・model | Claude Code 2.1.323の`claude -p`、`--model sonnet`（#1804・#1846と同じalias。解決したmodelはinitの記録を残す） |
 | tool | Read・Write・Edit・Glob・Grep・Skill。Bash・Web・MCPなし（`gen/trial.json`）。commandを実行できないので、buildと検査は生成の後にモデルなしで行う。Cはshadcn/uiのCLIを使えず部品を手で書く（試作Cは`shadcn add`を使った）。費用・turnの比較の限界として扱う |
-| 隔離 | `--restricted`（file toolを作業directoryに閉じ、user・project・localの設定fileを読まない。[host-session](../../../skills/asc/references/host-session.md)の実測と同じflag）。作業directoryはrepositoryとHOMEの外（scratch）で、祖先に`CLAUDE.md`・`CLAUDE.local.md`・`AGENTS.md`・`.claude`・`.git`が無いこと（`run-gen.mjs`が確かめて拒否する）。通常のhook無効、`--strict-mcp-config`、session非保存。環境変数は許可の一覧（HOME・PATH・`CLAUDE_CONFIG_DIR`等）だけを渡す。認証はHostの既存の認証で、token fileは使わない。user単位の`CLAUDE.md`・`rules`・`agents`・`commands`等が`CLAUDE_CONFIG_DIR`に無いこと（あれば拒否）。前の条件（C→A→Bの順）が台帳で確定し、そのinitの記録で`asc`・`project-foundation`のSkillが一覧にあり、MCP・pluginが無く、作業directoryの外を読もうとしていないことを、次の条件の起動の前に`run-gen.mjs`が確かめる（満たさなければ拒否）。account同期のSkill（docx等）がinitに載る場合は全条件で同じとして記録する。`skills/`・`gen/`・`fixtures/`に未commitの変更があれば拒否し、Claude Codeの版をinitから記録する |
+| 隔離 | 条件Cは`--restricted`（file toolを作業directoryに閉じ、user・project・localの設定fileを読まない。[host-session](../../../skills/asc/references/host-session.md)の実測と同じflag）。条件A・Bは下の「固定の後の変更」のとおり。作業directoryはrepositoryとHOMEの外（scratch）で、祖先に`CLAUDE.md`・`CLAUDE.local.md`・`AGENTS.md`・`.claude`・`.git`が無いこと（`run-gen.mjs`が確かめて拒否する）。通常のhook無効、`--strict-mcp-config`、session非保存。環境変数は許可の一覧（HOME・PATH・`CLAUDE_CONFIG_DIR`等）だけを渡す。認証はHostの既存の認証で、token fileは使わない。user単位の`CLAUDE.md`・`rules`・`agents`・`commands`等が`CLAUDE_CONFIG_DIR`に無いこと（あれば拒否）。前の条件（C→A→Bの順）が台帳で確定し、そのinitの記録で`asc`・`project-foundation`のSkillが一覧にあり、MCP・内蔵でないpluginが無く、作業directoryの外を読もうとしておらず、`.claude/`を変えていないことを、次の条件の起動の前に`run-gen.mjs`が確かめる（満たさなければ拒否）。account同期のSkill（docx等）がinitに載る場合は全条件で同じとして記録する。`skills/`・`gen/`・`fixtures/`に未commitの変更があれば拒否し、Claude Codeの版をinitから記録する |
 | 上限 | 1回`--max-budget-usd 3`。これが呼出しの途中で止める強制の上限かは確かめていないため、起動の前に台帳の合計（Hostの計算値`total_cost_usd`）＋4.5（3の1.5倍）が10 USDを超えるなら拒否する。1回でも3を超えたか、Hostの費用が記録に無いか、起動の前に書く予約の行（pending）だけが残っていれば（中断）、以後を拒否する。台帳は`results/ledger.jsonl`の1つだけで、条件と回（各条件の1回目だけ）を`gen/trial.json`で縛り、同じ条件・回の再実行と並行の実行（lock file）を拒否する |
 | 有料の実行の鍵 | `ASC1880_ALLOW_PAID=1`が無ければ起動しない |
 
 ### 固定の後の変更（2026-11-29、Cの実行の後、Aの前）
 
-最初の試行（C）は`--restricted`で行い、initのSkillの一覧にASCのSkill（`asc`・`project-foundation`）が無かった（`--restricted`はprojectの`.claude/skills`も読まない）。止める条件のとおり`run-gen.mjs`がAの起動を拒否した。Aは「現行ASC」の条件で、ASCのSkillが要るため、A・Bの隔離を[shared-harness](../shared-harness/README.md)の水準Wと同じ設定（`--setting-sources project`と`--settings`の`permissions.blockReadsOutsideWorkingDirectories: true`。#1820の段階2から#1866までのprobeで外の読取りの拒否を確かめた設定）へ変えた。Cの記録はやり直さない（試行は各条件1回。費用はASCのSkillの一覧の分だけ少ない見込みで、本番の見込みではこの差を限界として書く）。内蔵のplugin（`@builtin`）は全条件で同じなので、止める条件から除いた。
+最初の試行（C）は`--restricted`で行い、initのSkillの一覧にASCのSkill（`asc`・`project-foundation`）が無かった（`--restricted`はprojectの`.claude/skills`も読まない）。止める条件のとおり`run-gen.mjs`がAの起動を拒否した。Aは「現行ASC」の条件で、ASCのSkillが要るため、A・Bの隔離を次に変えた（独立レビューの指摘を受けて2回直した）。
+
+- `--setting-sources project`（作業directoryの`.claude/skills`を読む。#1784・#1804の記録）。
+- `--settings`に、[shared-harness](../shared-harness/README.md)の水準Wの読取りの禁止の一部（`permissions.blockReadsOutsideWorkingDirectories: true`）と、file toolのdenyの規則（`Read(...)`・`Edit(...)`：`/Users`・`/tmp`・`/private/tmp`・`/private/var/folders`・`/Volumes`・台帳のdirectory・runs-rootの他の試行、作業directoryの`.claude/`への書込み）。水準Wそのもの（試行ごとの空のHOMEと設定directory、Bashのsandbox）ではない。この組合せで外の読取りが拒否されることは、Claude Code 2.1.323では有料の呼出しでしか確かめられず、確かめていない。各試行の記録で、外を指した読取りの試みが0件であることを確かめる。
+- runs-rootを`/private/var/tmp/asc1880-runs`（`/private/tmp`とHOMEの外）にし、Cの試行のdirectoryをそこへ移した（中身は変えていない）。
+- 起動の直後のinitの記録で、`asc`・`project-foundation`がSkillの一覧にあり、MCP・内蔵でないpluginが無いことを確かめ、満たさなければすぐ止める（その回の費用は台帳に残り、以後の起動を拒否する）。
+
+Cの記録はやり直さない（試行は各条件1回。費用はASCのSkillの一覧の分だけ少ない見込みで、本番の見込みではこの差を限界として書く）。内蔵のplugin（Cのinitでは`cc-plugin-agents-md`・`cc-plugin-telemetry`・`cc-plugin-privacy`・`cc-plugin-plugin-authoring`・`cc-plugin-easel`、sourceはすべて`@builtin`）は全条件で同じなので、止める条件から除いた。
 
 ## 生成の後の測定（モデルなし）
 

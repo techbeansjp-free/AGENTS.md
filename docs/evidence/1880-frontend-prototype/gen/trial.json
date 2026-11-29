@@ -11,7 +11,7 @@
   "model": "sonnet",
   "host": "Claude Code 2.1.323（-p）",
   "tools": "Read,Write,Edit,Glob,Grep,Skill",
-  "toolsNote": "--restrictedでfile toolを作業directoryに閉じる。Bash・Web・MCPなし（commandを実行できない）。生成の後の導入・検査・build・測定はmeasure/container.mjsがモデルなしで行う",
+  "toolsNote": "Bash・Web・MCPなし（commandを実行できない）。Cは--restricted、A・Bは--setting-sources projectと--settingsのdenyの規則で読取りを作業directoryに閉じる（TRIAL_PLAN.mdの「固定の後の変更」）。生成の後の導入・検査・build・測定はmeasure/container.mjsがモデルなしで行う",
   "perRunBudgetUsd": 3,
   "capUsd": 10,
   "capNote": "ownerの上限10 USD（Issue #1880、2026-11-29）。台帳は1つ（results/ledger.jsonl）。起動の前に、台帳の合計（Hostの計算値）＋perRunBudgetUsd×reserveFactorが上限を超えるなら拒否する（--max-budget-usdが強制の上限かは未確認のため）。1回でも上限を超えたかHostの費用が無ければ、以後を拒否する",
@@ -30,5 +30,5 @@
     "A": "harness-W",
     "B": "harness-W"
   },
-  "isolationNote": "Cは--restricted（2026-11-29に実行済み。initにASCのSkillが無かった）。A・Bは--setting-sources projectと--settingsのpermissions.blockReadsOutsideWorkingDirectories（shared-harnessの水準Wと同じ）。Cの記録はASCのSkillの一覧の分だけ入力が少ない。次の条件の起動の前に、前の条件のinitにrequiredSkillsがあることを確かめる（Cは除く）"
+  "isolationNote": "Cは--restricted（2026-11-29に実行済み。initにASCのSkillが無かった）。A・Bは--setting-sources project、--settingsのpermissions.blockReadsOutsideWorkingDirectoriesとfile toolのdenyの規則、起動直後のinitの確認。Cの記録はASCのSkillの一覧の分だけ入力が少ない"
 }

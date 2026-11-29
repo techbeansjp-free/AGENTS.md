@@ -83,6 +83,8 @@
 
 計画：[TRIAL_PLAN.md](TRIAL_PLAN.md)。**固定のcommit：`4111c91d8459031d685072270ec9af1c0e509c42`**（独立レビュー4回の後。`TRIAL_PLAN.md`・`gen/`・`fixtures/`・`measure/`はこのcommitのまま実行する）。
 
+**固定の後の変更**：条件C（`4111c91d`で実行、0.367 USD）の後、`--restricted`ではASCのSkillが読み込まれないと分かり、A・Bの隔離を変えた（[TRIAL_PLAN.md](TRIAL_PLAN.md)の「固定の後の変更」）。A・Bは、その変更と2回の独立レビューの是正の後のcommitで実行する（下の表に記録する）。Cはやり直さない。
+
 結果は試行の後に追記する。
 
 ## ownerが決めること
