@@ -1,0 +1,27 @@
+{
+ "schema": "asc-1880-main/v1",
+ "purpose": "#1880の本番の比較（案2'、36回）と、その前の隔離のprobe・既存デザインシステムの出発点（seed）の生成。計画は docs/evidence/1880-frontend-main-run/MAIN_PLAN.md",
+ "model": "sonnet",
+ "tools": "Read,Write,Edit,Glob,Grep,Skill",
+ "toolsNote": "Bash・Web・MCPなし（生成するモデルはbuild・検査を実行しない。ownerの決定、2026-11-29）。生成の後の導入・検査・build・測定はmeasure/container.mjsがモデルなしで行う",
+ "isolation": "全条件で同じ（gen/isolation.mjs）。--setting-sources project、--settingsのblockReadsOutsideWorkingDirectoriesとfile toolのdenyの規則、起動直後のinitの検査",
+ "perRunBudgetUsd": 3,
+ "reserveFactor": 1.5,
+ "capUsd": 50,
+ "capNote": "ownerの上限50 USD（Issue #1880、2026-11-29）。試行の確定の費用（priorSpend）も上限に含める。台帳は1つ（ledger）。予約の行は、確定するまで予約額で数える（並行の実行を含む）",
+ "priorSpend": {"ledger": "results/ledger.jsonl", "totalUsd": 1.251, "note": "第1段の試行3回（1880-frontend-prototype/results/ledger.jsonl の確定の行の合計1.2508）"},
+ "ledger": "../../1880-frontend-main-run/results/ledger.jsonl",
+ "timeoutMs": 1800000,
+ "isolationSha256": "6633d8818301e754ae6e3757c047992c73422d63873b64859ef081102cb96e8c",
+ "isolationSha256Note": "固定のcommitでの2回目のprobe（results/probe-2.json）で確かめたgen/isolation.mjsのsha256。違えばrun-gen.mjsが起動を拒否する",
+ "requiredSkills": ["asc", "project-foundation"],
+ "probe": {"model": "haiku", "budgetUsd": 0.3, "maxProbes": 2, "fixture": "C"},
+ "cases": {
+  "seed": {"prompt": "seed.md", "reps": {"B": [1], "C": [1]}, "note": "既存デザインシステム内の変更（dschange）の出発点。生成の後に測定し、独立レビューで機能・a11yの差が無いことを確かめて固定する"},
+  "form": {"prompt": "form.md", "reps": {"A": [1, 2, 3], "B": [1, 2, 3], "C": [1, 2]}},
+  "lp": {"prompt": "lp.md", "reps": {"A": [1, 2, 3], "B": [1, 2, 3], "C": [1, 2]}},
+  "business": {"prompt": "business.md", "reps": {"A": [1, 2, 3], "B": [1, 2, 3], "C": [1, 2]}},
+  "dashboard": {"prompt": "dashboard.md", "reps": {"A": [1, 2, 3], "B": [1, 2, 3], "C": [1, 2]}},
+  "dschange": {"prompt": "dschange.md", "reps": {"B": [1, 2], "C": [1, 2]}, "overlay": {"B": "../../1880-frontend-main-run/seeds/B", "C": "../../1880-frontend-main-run/seeds/C"}, "note": "Aは構成が試行ごとに違うため対象外（EVAL_PLAN.md 3節）"}
+ }
+}

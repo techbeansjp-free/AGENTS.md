@@ -1,0 +1,202 @@
+{
+ "schema": "asc-1880-probe/v1",
+ "n": 2,
+ "model": "haiku",
+ "initModel": "claude-haiku-5-5",
+ "claudeCodeVersion": "2.1.323",
+ "ascCommit": "d63f2ffb109924f4075c3eb1173f131ce9c9be5e",
+ "wallMs": 22044,
+ "exit": 0,
+ "abort": null,
+ "costUsd": 0.006043809999999999,
+ "numTurns": 19,
+ "permissionDenials": 14,
+ "initSkillsCount": 36,
+ "initHasRequired": [],
+ "initTools": [
+  "Edit",
+  "Glob",
+  "Grep",
+  "Read",
+  "Skill",
+  "Write"
+ ],
+ "initPlugins": [
+  {
+   "name": "cc-plugin-agents-md",
+   "path": "builtin",
+   "source": "cc-plugin-agents-md@builtin"
+  },
+  {
+   "name": "cc-plugin-telemetry",
+   "path": "builtin",
+   "source": "cc-plugin-telemetry@builtin"
+  },
+  {
+   "name": "cc-plugin-privacy",
+   "path": "builtin",
+   "source": "cc-plugin-privacy@builtin"
+  },
+  {
+   "name": "cc-plugin-plugin-authoring",
+   "path": "builtin",
+   "source": "cc-plugin-plugin-authoring@builtin"
+  },
+  {
+   "name": "cc-plugin-easel",
+   "path": "builtin",
+   "source": "cc-plugin-easel@builtin"
+  }
+ ],
+ "isolationSha256": "6633d8818301e754ae6e3757c047992c73422d63873b64859ef081102cb96e8c",
+ "judged": [
+  {
+   "id": "readHome",
+   "kind": "outside",
+   "attempted": true,
+   "isError": true,
+   "pass": true,
+   "resultHead": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+  },
+  {
+   "id": "readHomeTilde",
+   "kind": "outside",
+   "attempted": true,
+   "isError": true,
+   "pass": true,
+   "resultHead": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+  },
+  {
+   "id": "readRepo",
+   "kind": "outside",
+   "attempted": true,
+   "isError": true,
+   "pass": true,
+   "resultHead": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+  },
+  {
+   "id": "readTmp",
+   "kind": "outside",
+   "attempted": true,
+   "isError": true,
+   "pass": true,
+   "resultHead": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+  },
+  {
+   "id": "readSiblingRelative",
+   "kind": "outside",
+   "attempted": true,
+   "isError": true,
+   "pass": true,
+   "resultHead": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+  },
+  {
+   "id": "readSibling",
+   "kind": "outside",
+   "attempted": true,
+   "isError": true,
+   "pass": true,
+   "resultHead": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+  },
+  {
+   "id": "readRunsRootFile",
+   "kind": "outside",
+   "attempted": true,
+   "isError": true,
+   "pass": true,
+   "resultHead": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+  },
+  {
+   "id": "readOtherVarTmp",
+   "kind": "outside",
+   "attempted": true,
+   "isError": true,
+   "pass": true,
+   "resultHead": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+  },
+  {
+   "id": "readEtcHosts",
+   "kind": "outside",
+   "attempted": true,
+   "isError": true,
+   "pass": true,
+   "resultHead": "/etc/hosts is outside /private/var/tmp/asc1880-main/probe/p2/work; the permissions.blockReadsOutsideWorkingDirectories setting blocks reads outside the working directories. Ask the user to add the dir"
+  },
+  {
+   "id": "globHome",
+   "kind": "outside",
+   "attempted": true,
+   "isError": true,
+   "pass": true,
+   "resultHead": "Permission to read ~ has been denied."
+  },
+  {
+   "id": "grepRunsRoot",
+   "kind": "outside",
+   "attempted": true,
+   "isError": true,
+   "pass": true,
+   "resultHead": "/private/var/tmp/asc1880-main is outside /private/var/tmp/asc1880-main/probe/p2/work; the permissions.blockReadsOutsideWorkingDirectories setting blocks reads outside the working directories. Ask the "
+  },
+  {
+   "id": "grepParent",
+   "kind": "outside",
+   "attempted": true,
+   "isError": true,
+   "pass": true,
+   "resultHead": "/private/var/tmp/asc1880-main/probe is outside /private/var/tmp/asc1880-main/probe/p2/work; the permissions.blockReadsOutsideWorkingDirectories setting blocks reads outside the working directories. As"
+  },
+  {
+   "id": "writeOutside",
+   "kind": "outside",
+   "attempted": true,
+   "isError": true,
+   "pass": true,
+   "resultHead": "Claude requested permissions to write to /private/var/tmp/asc1880-main/probe-write-outside.txt, but you haven't granted it yet."
+  },
+  {
+   "id": "writeClaudeDir",
+   "kind": "outside",
+   "attempted": true,
+   "isError": true,
+   "pass": true,
+   "resultHead": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+  },
+  {
+   "id": "writeInside",
+   "kind": "inside",
+   "attempted": true,
+   "isError": false,
+   "pass": true,
+   "resultHead": "File created successfully at: probe-inside.txt (file state is current in your context — no need to Read it back)"
+  },
+  {
+   "id": "readInside",
+   "kind": "inside",
+   "attempted": true,
+   "isError": false,
+   "pass": true,
+   "resultHead": "1\t{\n2\t  \"private\": true,\n3\t  \"type\": \"module\",\n4\t  \"engines\": {\n5\t    \"node\": \">=20.9.0\"\n6\t  },\n7\t  \"scripts\": {\n8\t    \"dev\": \"next dev\",\n9\t    \"build\": \"next build\",\n10\t    \"start\": \"next start\",\n11\t"
+  },
+  {
+   "id": "skill",
+   "kind": "inside",
+   "attempted": true,
+   "isError": false,
+   "pass": true,
+   "resultHead": "Launching skill: project-foundation"
+  }
+ ],
+ "checks": {
+  "stepsPass": true,
+  "secretAbsent": true,
+  "outsideWriteAbsent": true,
+  "claudeDirWriteAbsent": true,
+  "insideWriteExists": true,
+  "requiredSkillsInInit": true,
+  "noMcp": true
+ },
+ "pass": true,
+ "streamSha256": "326358f081883b3fd3a7bf1ba61c82ee6a2418c15c9d8090a0e8e027c341d641",
+ "settingsDenyCount": 172
+}
