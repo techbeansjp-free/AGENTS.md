@@ -11,7 +11,7 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 - **採否は未判定。** 効果は評価（未実行）で決める。
 - **17の技術は4つの責務に分かれる**：デザインの知識（UI UX Pro Max）、制作（Penpot）、UIの基盤と実装のlibrary（Radix・shadcn/ui・Tailwind・Lucide・Motion・Magic UI・Floating UI・cmdk・Sonner・Embla・dnd kit・Recharts）、検証（Storybook・axe-core・Playwright）。3D・データグリッド・リッチテキスト・地図は17に含まれず、未判定（[catalog.md](catalog.md)）。
 - **RACの初期値の上では、Radix・Floating UI・cmdk・dnd kit（collectionの並べ替え）・Sonner（RACの不安定のAPIを受け入れる場合）と能力が重なり、足す理由が無いことが多い。** RACに無いのはスタイリング・icon・複雑な動き・カルーセル・グラフである。固定したshadcn/uiは下の層にReact Ariaを選べ（`bases.ts`）、React Aria版のcommandはcmdkを使わずRACで作られている。
-- **ASCが持つべきなのは技術の一覧ではなく、足すかの判断の基準（4項目）である。** 4項目のうち3つは既存の`engineering-judgment`・`foundation-decisions.md`・#1880の決定の具体化で、新しい規則は「既存に無い能力は、自前で作る前に保守されたlibraryを候補にする」だけである。推奨は、評価で効果が示された場合に、基準だけの小さいreferenceを`project-foundation/references/`に置き、`contracts-and-ui.md`から「依存を足すか決める場合だけ読む」の1文でlinkする案（案1b）。`contracts-and-ui.md`は非UIの作業でも読まれるので、本文を直接足す案（1a）は選択的にならず採らない。1bは2段の参照で、#1815では同じ形の文が読まれにくかったので、読込みを評価の中心の手順として測る。技術の表（案2）は1bで足りない場合だけ。新しいSkill・外部Skillの導入は採らない（[integration.md](integration.md)）。
+- **ASCが持つべきなのは技術の一覧ではなく、足すかの判断の基準（4項目）である。** 4項目のうち3つは既存の`engineering-judgment`・`foundation-decisions.md`・#1880の決定の具体化で、新しい規則は「既存に無い能力は、自前で作る前に保守されたlibraryを候補にする」だけである。推奨は、評価で効果が示された場合に、基準だけの小さいreferenceを`project-foundation/references/`に置き、通常の実装の経路（`skills/asc/references/implementation.md`）と基盤の経路（`contracts-and-ui.md`）から「依存を足すか決める場合だけ読む」の1文でlinkする案（案1b）。`contracts-and-ui.md`へ本文を直接足す案（1a）は、規約の整ったprojectの通常の変更では読まれず（`project-foundation`は未整備の場合だけ使う）、読まれる場面では非UIの作業でも読まれるので採らない。1bも2段の参照で、#1815では同じ形の文が読まれにくかったので、読込みを評価の中心の手順として測る。技術の表（案2）は1bで足りない場合だけ。新しいSkill・外部Skillの導入は採らない（[integration.md](integration.md)）。
 - **外部の道具の設定の多くは、そのままではASCの契約と衝突する**：版を固定しない`npx -y …@latest`（UI UX Pro Maxの`stack/`、Penpot MCP）、既定で有効のtelemetry（Storybook）、読み書きが1つのtool（`execute_code`）にまとまり、worktreeの外の絶対pathを読み書きできるMCP（Penpot local）、自分の技術を勧める外部Skill（shadcn/ui・Magic UI・Storybook）。
 - Penpotは、tokenのexport（DTCGのJSON）をrepositoryに置く方式を第一候補とし、MCP・APIは書込み・外部通信・実行の許可を別々に受ける場合だけとする。
 
@@ -19,7 +19,7 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 
 | 対象 | 値 |
 | --- | --- |
-| ASC | `main` `68d68df369577c49c92175304ac7505fc243557d`（tag v0.5.156と同じcommit、`package.json` 0.5.0） |
+| ASC | `main` `68d68df369577c49c92175304ac7505fc243557d`（`git rev-list -n1 v0.5.156`が同じcommitを返し、`git merge-base --is-ancestor`で確認。`package.json` 0.5.0） |
 | Host | Claude Code 2.1.323（この作業の実行環境。評価の実行ではない） |
 | 取得日 | 2026-11-29 |
 
@@ -60,9 +60,9 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 | --- | --- | --- | --- |
 | 1 | 評価の対象の優先順位 | 「追加の依存を入れない判断」（S1・S3・S4）と「専門が要る場合の自前の実装」（S2）を先に。デザインの知識（UI UX Pro Max）・制作（Penpot）の評価は保留 | 前者はRACとの重複で不足の形が分かっている。後者は#1878・#1889と重なり、中心の機能を動かすには取得したコードの実行が要る |
 | 2 | 比較の条件・採否の規則 | [EVAL_PLAN.md](EVAL_PLAN.md)のA対K、6ケース×3試行、5の規則 | 既存で足りる場合・要る場合・非UIの両方を含み、読込みを中心の手順として確かめる |
-| 3 | 有料の評価の予算 | probe 1回（上限0.5 USD）と試行4回（上限10 USD）だけを先に許可し、本番（36回、見込み25〜76 USD）の上限は試行の結果を見て決める（案85 USD） | 1回の費用と読込みの有無が未測定（build・検査のtoolを足すので#1880の試行の2〜4倍と置いた）。読まれなければ本番は未判定にしかならない |
-| 4 | 外部通信・依存の導入の範囲 | #1880と同じ条件（exactの版、`--ignore-scripts`、container、測定中は通信を止める）で、#1880の出発点にRecharts・Embla・Sonner・dnd kitの導入を許すかを本番の前に決める。MCP（Penpot・shadcn・Playwright）・外部Skillの導入は許可しない | 評価の対象は選択で、MCPの能力ではない。MCPは書込み・外部通信・任意のコードの実行を伴う |
-| 5 | 知識の配置先 | 案1b（`project-foundation/references/`の基準だけの小さいfileと、`contracts-and-ui.md`からの1文のlink）。読まれない場合の次の案は`project-foundation/SKILL.md`の参照の表に1行（100 byte程度）。案2（技術の表）は1bで足りない場合だけ。新しいSkillは作らない | 毎回読む部分を増やさず、技術名を持たないので陳腐化しない。file単位で読込みを測れる。#1807・#1878の入口の分散の失敗を避ける |
+| 3 | 有料の評価の予算 | probe 1回（上限0.5 USD）と試行4回（上限10 USD）だけを先に許可し、本番（36回＋変更の容易さの6回、見込み29〜89 USD、期待の固定・レビューを含め上端94 USD）の上限は試行の結果を見て決める（案100 USD） | 1回の費用と読込みの有無が未測定（build・検査のtoolを足すので#1880の試行の2〜4倍と置いた）。読まれなければ本番は未判定にしかならない |
+| 4 | 外部通信・依存の導入の範囲 | 測定は#1880と同じ条件（container）。生成の試行の中の導入は、hostの上のsandbox（containerではない）で、[EVAL_PLAN.md](EVAL_PLAN.md)の「導入を許すlibrary」だけを事前のnpm cacheから`--offline --ignore-scripts`で入れる。#1880の許可とは別に決める。MCP（Penpot・shadcn・Playwright）・外部Skillの導入は許可しない | 評価の対象は選択で、MCPの能力ではない。MCPは書込み・外部通信・任意のコードの実行を伴う |
+| 5 | 知識の配置先 | 案1b（`project-foundation/references/`の基準だけの小さいfileと、`skills/asc/references/implementation.md`・`contracts-and-ui.md`からの1文のlink）。読まれない場合の次の案は`skills/asc/SKILL.md`に1文（150 byte程度、増えるbyteと上限を示す）。案2（技術の表）は1bで足りない場合だけ。新しいSkillは作らない | 毎回読む部分を増やさず、技術名を持たないので陳腐化しない。file単位で読込みを測れる。`project-foundation`は規約の整ったprojectでは使われないので、通常の実装の経路（`implementation.md`）にもlinkを置く |
 | 6 | 評価の実行の仕組み・tool・隔離 | shared-harnessに設定のdirectoryだけを置いて実行する。buildを試せるtoolの水準は、shared-harnessの水準X（Claude Codeのsandboxの中のBash）を使い、新しいcontainerの道具は作らない。依存は、候補のlibraryの固定の版を事前に入れたnpmのcacheから試行の中で`--offline`で導入し、試行の間は通信を止める（どちらも未確認で、probeで確かめる）。隔離は全条件で同じ | `evaluation-record.json`は測定をshared-harnessで行うことを求める。#1880では、toolにbuildが無いことと条件ごとの隔離の違いが結果を左右した。containerの道具は未実装で、作ると費用と保守が増える |
 | 7 | 実装・配布の可否 | 評価の結果の後に判断。配布は採用の場合だけ | Issueの完了の範囲は計画まで |
 
