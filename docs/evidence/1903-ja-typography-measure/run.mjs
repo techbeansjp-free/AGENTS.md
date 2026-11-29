@@ -62,8 +62,11 @@ export function measureWidth(pg) {
   {
     const ja = pg.containers.filter((c) => c.langJa);
     // used: all glyphs of the Japanese containers' elements (W2); jaUsed: glyphs of their kana/kanji only (the probe; F)
-    const used = {}; const jaUsed = {}; const nonJa = {};
+    // an element that itself does not match :lang(ja) (e.g. an inline <span lang="zh-CN"> quote in a Japanese paragraph)
+    // is left out, like a paragraph marked as Chinese (plan.md 6 F). Records without peLangJa predate this check.
+    const used = {}; const jaUsed = {}; const nonJa = {}; let otherLangElements = 0;
     for (const c of ja) for (const id of c.peIds) {
+      if (pg.peLangJa && pg.peLangJa[id] === false) { otherLangElements++; continue; }
       for (const f of pg.fonts[id] ?? []) used[f.family] = (used[f.family] ?? 0) + f.glyphs;
       for (const f of pg.fontsJa?.[id] ?? []) {
         jaUsed[f.family] = (jaUsed[f.family] ?? 0) + f.glyphs;
@@ -81,7 +84,7 @@ export function measureWidth(pg) {
     if (faceErr.length) fails.push(`@font-faceの失敗 ${faceErr.length}件`);
     r.F = !ja.length ? noChance('lang=jaの日本語のまとまりが無い')
       : !fails.length && otherCjk.length ? miss(`仮名・漢字を、表に無い書体が描いた（${otherCjk.join('、')}）`)
-      : {status: fails.length ? 'fail' : 'pass', jaGlyphFonts: jaUsed, reason: fails.join('；') || null, used, specifiedFirst: specified, externalRequests: pg.external.length, fontRequests: fontReq, externalUrls: pg.external.slice(0, 20), fontFaces: pg.fontFaces, rootLangJa: pg.rootLangJa, nonLangJaContainers: pg.containers.length - ja.length, unclassifiedCjkFonts: otherCjk};
+      : {status: fails.length ? 'fail' : 'pass', jaGlyphFonts: jaUsed, reason: fails.join('；') || null, used, specifiedFirst: specified, externalRequests: pg.external.length, fontRequests: fontReq, externalUrls: pg.external.slice(0, 20), fontFaces: pg.fontFaces, rootLangJa: pg.rootLangJa, nonLangJaContainers: pg.containers.length - ja.length, nonLangJaElements: otherLangElements, unclassifiedCjkFonts: otherCjk};
   }
   // S, L, T, C (body)
   if (!body.length) { const m = noChance('本文の条件（4）を満たすまとまりが無い'); Object.assign(r, {S: m, L: m, T: m, C: m}); }
@@ -96,9 +99,10 @@ export function measureWidth(pg) {
     r.L = l == null ? miss('本文の行の高さが normal だけで、2行以上の本文も無い')
       : {status: l >= 1.5 && l <= 2.0 ? 'pass' : 'fail', value: l, computedValue: comp, normalBodies: body.filter((c) => c.lineHeight === 'normal').length,
         measuredBodies: lPairs.length, min: round(Math.min(...lPairs.map(([v]) => v)), 2), max: round(Math.max(...lPairs.map(([v]) => v)), 2), shareOutside: share(lPairs, (v) => round(v, 2) < 1.5 || round(v, 2) > 2.0)};
-    const tp = w((c) => c.lsPx / c.fs); const t = round(wmedian(tp), 3);
+    // pass/fail on the unrounded value (a rounded -0.0004 em would be -0, which is >= 0); only the shown value is rounded
+    const tp = w((c) => c.lsPx / c.fs); const tRaw = wmedian(tp); const t = round(tRaw, 3);
     const rt = round(wmedian(body.map((c) => [c.kanjiAdvancePx == null ? null : c.kanjiAdvancePx / c.fs - 1, c.n])), 3);
-    r.T = {status: t >= 0 && t <= 0.05 ? 'pass' : 'fail', value: t, rendered: rt, renderedDiffers: rt != null && Math.abs(rt - t) > 0.01, min: round(Math.min(...tp.map(([v]) => v)), 3), max: round(Math.max(...tp.map(([v]) => v)), 3), shareAbove002: share(tp, (v) => round(v, 3) > 0.02)};
+    r.T = {status: tRaw >= 0 && tRaw <= 0.05 ? 'pass' : 'fail', value: t, rendered: rt, renderedDiffers: rt != null && Math.abs(rt - t) > 0.01, min: round(Math.min(...tp.map(([v]) => v)), 3), max: round(Math.max(...tp.map(([v]) => v)), 3), shareAbove002: share(tp, (v) => round(v, 3) > 0.02)};
     // 2+ line bodies, and 1-line bodies whose line is already over the limit (plan.md 6 C)
     const limit = (c) => (c.vertical ? 58 : 45);
     const multi = body.filter((c) => c.lines >= 2 || c.maxLineEm > limit(c));
@@ -227,8 +231,15 @@ export function checkFixture(raw, expected) {
         const label = `${key} ${w} ${ec.tag ?? ''}.${ec.cls ?? ''}`;
         for (const k of ['n', 'lines', 'softBreaks', 'lastLineChars']) if (ec[k] !== undefined && c[k] !== ec[k]) bad.push(`${label} ${k}: ${c[k]} (expected ${ec[k]})`);
         if (ec.softBreaks !== undefined && c.breaks?.length !== ec.softBreaks) bad.push(`${label} recorded break positions: ${c.breaks?.length} (expected ${ec.softBreaks})`);
-        if (ec.pitchEm !== undefined && Math.abs(c.pitchPx / c.fs - ec.pitchEm) > 0.02) bad.push(`${label} pitchEm: ${round(c.pitchPx / c.fs, 3)} (expected ${ec.pitchEm})`);
+        if (ec.pitchEm !== undefined) {
+          // an unmeasured pitch (null/NaN) must fail the check, not slip through the tolerance comparison
+          const got = c.pitchPx / c.fs;
+          if (!Number.isFinite(got) || Math.abs(got - ec.pitchEm) > 0.02) bad.push(`${label} pitchEm: ${Number.isFinite(got) ? round(got, 3) : c.pitchPx} (expected ${ec.pitchEm})`);
+        }
         const count = (type) => c.violations.filter((v) => v.type === type).length;
+        const splits = c.violations.filter((v) => v.type === 'western' || v.type === 'numeral');
+        if (ec.splitsAtLeast !== undefined && splits.length < ec.splitsAtLeast) bad.push(`${label} western+numeral splits: ${splits.length} (expected >= ${ec.splitsAtLeast})`);
+        if (ec.countedSplits !== undefined && splits.filter((v) => !v.overLong).length !== ec.countedSplits) bad.push(`${label} splits counted for K2 (not over-long): ${splits.filter((v) => !v.overLong).length} (expected ${ec.countedSplits}) ${JSON.stringify(splits.map((v) => [v.token, v.tokenEm]))}`);
         for (const [type, n] of Object.entries(ec.violations ?? {})) if (count(type) !== n) bad.push(`${label} ${type}: ${count(type)} (expected ${n})`);
         for (const [type, n] of Object.entries(ec.violationsAtLeast ?? {})) if (count(type) < n) bad.push(`${label} ${type}: ${count(type)} (expected >= ${n})`);
       }
@@ -278,15 +289,25 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
   } else if (mode === 'aggregate') {
     const rawPath = path.resolve(a1);
-    const raw = JSON.parse(fs.readFileSync(rawPath, 'utf8'));
+    // read once: the hash written with the results is of the same bytes that were aggregated
+    const rawBytes = fs.readFileSync(rawPath);
+    const raw = JSON.parse(rawBytes.toString('utf8'));
     const res = aggregate(raw);
     for (const [i, x] of Object.entries(res.items)) console.log(i.padEnd(3), x.class, x.measured != null ? `measured ${x.measured} fail ${x.fail} missing ${x.missing} withChance ${x.withChance} oneWidth ${x.oneWidthPass} A:${JSON.stringify(x.conditionA)}` : x.reason);
     console.log('overall', res.overall);
     if (process.argv.includes('--write')) {
+      // only the fixed 36 screens (plan.md 1) may become the published result: exactly one wide and one narrow record
+      // for each, and nothing else (a failed width is written as missing from its error record)
+      const want = new Set(Object.keys(CASES).flatMap((c) => trialsOf(c).map((t) => `${c}/${t}`)));
+      const seen = new Map();
+      for (const p of raw.pages) { const k = `${p.key} ${p.width}`; seen.set(k, (seen.get(k) ?? 0) + 1); }
+      const wrong = [...want].flatMap((k) => ['wide', 'narrow'].filter((w) => seen.get(`${k} ${w}`) !== 1).map((w) => `${k} ${w}: ${seen.get(`${k} ${w}`) ?? 0} records`))
+        .concat(raw.pages.filter((p) => !want.has(p.key) || !['wide', 'narrow'].includes(p.width)).map((p) => `${p.key} ${p.width}: not one of the fixed screens`));
+      if (want.size !== 36 || wrong.length) { console.error(`refused --write: ${want.size} fixed screens; ${wrong.slice(0, 10).join('; ')}`); process.exit(1); }
       const families = path.join(path.dirname(rawPath), 'families.txt');
       const out = {schema: 'asc-1903-measurements/v1', issue: 1903, plan: 'plan.md', image: IMAGE_ID, chromium: raw.chromium,
         fontFamiliesInImage: fs.existsSync(families) ? fs.readFileSync(families, 'utf8').split('\n').filter(Boolean) : null,
-        rawSha256: (await import('node:crypto')).createHash('sha256').update(fs.readFileSync(rawPath)).digest('hex'), ...res};
+        rawSha256: (await import('node:crypto')).createHash('sha256').update(rawBytes).digest('hex'), ...res};
       fs.mkdirSync(path.join(HERE, 'results'), {recursive: true});
       fs.writeFileSync(path.join(HERE, 'results/measurements.json'), JSON.stringify(out, null, 1) + '\n');
       console.log('wrote results/measurements.json');

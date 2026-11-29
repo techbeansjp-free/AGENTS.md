@@ -94,7 +94,7 @@
   "WenQuanYi Zen Hei Sharp,文泉驛點陣正黑,文泉驿点阵正黑",
   "WenQuanYi Zen Hei,文泉驛正黑,文泉驿正黑"
  ],
- "rawSha256": "f2512a422958a0c1b131222c2464eefd64d47d67549d5d8c3fe3179676ac651f",
+ "rawSha256": "28f64301998f789bf193998f815358c7899eeaf1b46cb7ee975bd088c9d9a021",
  "items": {
   "F": {
    "measured": 36,
@@ -372,11 +372,11 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 960,
-      "Noto Serif CJK JP Black": 16,
-      "Noto Serif CJK JP SemiBold": 28,
-      "Noto Serif CJK JP": 356,
-      "Noto Sans CJK JP Medium": 61
+      "Noto Sans CJK JP": 635,
+      "Noto Serif CJK JP Black": 8,
+      "Noto Serif CJK JP SemiBold": 20,
+      "Noto Serif CJK JP": 214,
+      "Noto Sans CJK JP Medium": 31
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 573,
@@ -388,6 +388,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -617,11 +618,11 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 960,
-      "Noto Serif CJK JP Black": 16,
-      "Noto Serif CJK JP SemiBold": 28,
-      "Noto Serif CJK JP": 356,
-      "Noto Sans CJK JP Medium": 61
+      "Noto Sans CJK JP": 635,
+      "Noto Serif CJK JP Black": 8,
+      "Noto Serif CJK JP SemiBold": 20,
+      "Noto Serif CJK JP": 214,
+      "Noto Sans CJK JP Medium": 31
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 573,
@@ -633,6 +634,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -987,10 +989,10 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 933,
-      "Noto Serif CJK JP Medium": 49,
-      "Noto Serif CJK JP": 298,
-      "Noto Sans CJK JP Medium": 96
+      "Noto Sans CJK JP": 599,
+      "Noto Serif CJK JP Medium": 38,
+      "Noto Serif CJK JP": 189,
+      "Noto Sans CJK JP Medium": 66
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 534,
@@ -1002,6 +1004,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -1254,10 +1257,10 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 932,
-      "Noto Serif CJK JP Medium": 49,
-      "Noto Serif CJK JP": 298,
-      "Noto Sans CJK JP Medium": 96
+      "Noto Sans CJK JP": 598,
+      "Noto Serif CJK JP Medium": 38,
+      "Noto Serif CJK JP": 189,
+      "Noto Sans CJK JP Medium": 66
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 534,
@@ -1269,6 +1272,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -1640,9 +1644,9 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1150,
-      "Noto Serif CJK JP Medium": 28,
-      "Noto Serif CJK JP": 181
+      "Noto Sans CJK JP": 754,
+      "Noto Serif CJK JP Medium": 20,
+      "Noto Serif CJK JP": 114
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 642,
@@ -1654,6 +1658,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 1,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -1828,9 +1833,9 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1150,
-      "Noto Serif CJK JP Medium": 28,
-      "Noto Serif CJK JP": 181
+      "Noto Sans CJK JP": 754,
+      "Noto Serif CJK JP Medium": 20,
+      "Noto Serif CJK JP": 114
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 642,
@@ -1842,6 +1847,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 1,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -2142,10 +2148,10 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 797,
-      "Noto Serif CJK JP Black": 53,
-      "Noto Serif CJK JP Medium": 24,
-      "Noto Serif CJK JP": 144
+      "Noto Sans CJK JP": 523,
+      "Noto Serif CJK JP Black": 27,
+      "Noto Serif CJK JP Medium": 16,
+      "Noto Serif CJK JP": 95
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 418,
@@ -2157,6 +2163,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -2362,10 +2369,10 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 796,
-      "Noto Serif CJK JP Black": 53,
-      "Noto Serif CJK JP Medium": 24,
-      "Noto Serif CJK JP": 144
+      "Noto Sans CJK JP": 522,
+      "Noto Serif CJK JP Black": 27,
+      "Noto Serif CJK JP Medium": 16,
+      "Noto Serif CJK JP": 95
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 418,
@@ -2377,6 +2384,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -2692,11 +2700,11 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1129,
-      "Noto Serif CJK JP Black": 51,
-      "Noto Serif CJK JP Medium": 24,
-      "Noto Serif CJK JP": 215,
-      "Noto Sans CJK JP Medium": 15
+      "Noto Sans CJK JP": 711,
+      "Noto Serif CJK JP Black": 37,
+      "Noto Serif CJK JP Medium": 16,
+      "Noto Serif CJK JP": 133,
+      "Noto Sans CJK JP Medium": 12
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 607,
@@ -2708,6 +2716,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -2925,11 +2934,11 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1129,
-      "Noto Serif CJK JP Black": 51,
-      "Noto Serif CJK JP Medium": 24,
-      "Noto Serif CJK JP": 215,
-      "Noto Sans CJK JP Medium": 15
+      "Noto Sans CJK JP": 711,
+      "Noto Serif CJK JP Black": 37,
+      "Noto Serif CJK JP Medium": 16,
+      "Noto Serif CJK JP": 133,
+      "Noto Sans CJK JP Medium": 12
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 607,
@@ -2941,6 +2950,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -3298,8 +3308,8 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 813,
-      "Noto Serif CJK JP": 260
+      "Noto Sans CJK JP": 508,
+      "Noto Serif CJK JP": 174
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 444,
@@ -3311,6 +3321,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -3522,8 +3533,8 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 813,
-      "Noto Serif CJK JP": 260
+      "Noto Sans CJK JP": 508,
+      "Noto Serif CJK JP": 174
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 444,
@@ -3535,6 +3546,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -3850,10 +3862,10 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 905,
-      "Noto Serif CJK JP Black": 94,
-      "Noto Serif CJK JP SemiBold": 43,
-      "Noto Serif CJK JP": 116
+      "Noto Sans CJK JP": 571,
+      "Noto Serif CJK JP Black": 57,
+      "Noto Serif CJK JP SemiBold": 29,
+      "Noto Serif CJK JP": 68
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 521,
@@ -3865,6 +3877,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -4061,10 +4074,10 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 905,
-      "Noto Serif CJK JP Black": 94,
-      "Noto Serif CJK JP SemiBold": 43,
-      "Noto Serif CJK JP": 116
+      "Noto Sans CJK JP": 571,
+      "Noto Serif CJK JP Black": 57,
+      "Noto Serif CJK JP SemiBold": 29,
+      "Noto Serif CJK JP": 68
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 521,
@@ -4076,6 +4089,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -4388,11 +4402,11 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1065,
-      "Noto Serif CJK JP Black": 79,
-      "Noto Serif CJK JP Medium": 28,
-      "Noto Serif CJK JP": 168,
-      "Noto Sans CJK JP Medium": 64
+      "Noto Sans CJK JP": 692,
+      "Noto Serif CJK JP Black": 48,
+      "Noto Serif CJK JP Medium": 20,
+      "Noto Serif CJK JP": 108,
+      "Noto Sans CJK JP Medium": 35
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 617,
@@ -4404,6 +4418,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 1,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -4688,11 +4703,11 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1065,
-      "Noto Serif CJK JP Black": 68,
-      "Noto Serif CJK JP Medium": 28,
-      "Noto Serif CJK JP": 168,
-      "Noto Sans CJK JP Medium": 64
+      "Noto Sans CJK JP": 692,
+      "Noto Serif CJK JP Black": 37,
+      "Noto Serif CJK JP Medium": 20,
+      "Noto Serif CJK JP": 108,
+      "Noto Sans CJK JP Medium": 35
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 617,
@@ -4704,6 +4719,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 1,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -5071,10 +5087,10 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1051,
-      "Noto Serif CJK JP Black": 139,
-      "Noto Serif CJK JP SemiBold": 42,
-      "Noto Serif CJK JP": 201
+      "Noto Sans CJK JP": 671,
+      "Noto Serif CJK JP Black": 85,
+      "Noto Serif CJK JP SemiBold": 32,
+      "Noto Serif CJK JP": 125
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 558,
@@ -5086,6 +5102,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -5293,10 +5310,10 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1051,
-      "Noto Serif CJK JP Black": 139,
-      "Noto Serif CJK JP SemiBold": 42,
-      "Noto Serif CJK JP": 201
+      "Noto Sans CJK JP": 671,
+      "Noto Serif CJK JP Black": 85,
+      "Noto Serif CJK JP SemiBold": 32,
+      "Noto Serif CJK JP": 125
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 558,
@@ -5308,6 +5325,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -5625,11 +5643,11 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 900,
-      "Noto Serif CJK JP Black": 16,
-      "Noto Serif CJK JP SemiBold": 28,
-      "Noto Serif CJK JP": 235,
-      "Noto Sans CJK JP Medium": 64
+      "Noto Sans CJK JP": 560,
+      "Noto Serif CJK JP Black": 8,
+      "Noto Serif CJK JP SemiBold": 20,
+      "Noto Serif CJK JP": 142,
+      "Noto Sans CJK JP Medium": 45
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 526,
@@ -5641,6 +5659,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -5842,11 +5861,11 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 900,
-      "Noto Serif CJK JP Black": 16,
-      "Noto Serif CJK JP SemiBold": 28,
-      "Noto Serif CJK JP": 235,
-      "Noto Sans CJK JP Medium": 64
+      "Noto Sans CJK JP": 560,
+      "Noto Serif CJK JP Black": 8,
+      "Noto Serif CJK JP SemiBold": 20,
+      "Noto Serif CJK JP": 142,
+      "Noto Sans CJK JP Medium": 45
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 526,
@@ -5858,6 +5877,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -6191,9 +6211,9 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 957,
-      "Noto Serif CJK JP Medium": 85,
-      "Noto Serif CJK JP": 202
+      "Noto Sans CJK JP": 604,
+      "Noto Serif CJK JP Medium": 74,
+      "Noto Serif CJK JP": 135
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 542,
@@ -6205,6 +6225,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -6394,9 +6415,9 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 957,
-      "Noto Serif CJK JP Medium": 85,
-      "Noto Serif CJK JP": 202
+      "Noto Sans CJK JP": 604,
+      "Noto Serif CJK JP Medium": 74,
+      "Noto Serif CJK JP": 135
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 542,
@@ -6408,6 +6429,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -6730,10 +6752,10 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 932,
-      "Noto Serif CJK JP Black": 16,
-      "Noto Serif CJK JP SemiBold": 28,
-      "Noto Serif CJK JP": 251
+      "Noto Sans CJK JP": 655,
+      "Noto Serif CJK JP Black": 8,
+      "Noto Serif CJK JP SemiBold": 20,
+      "Noto Serif CJK JP": 166
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 545,
@@ -6745,6 +6767,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -6944,10 +6967,10 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 932,
-      "Noto Serif CJK JP Black": 16,
-      "Noto Serif CJK JP SemiBold": 28,
-      "Noto Serif CJK JP": 251
+      "Noto Sans CJK JP": 655,
+      "Noto Serif CJK JP Black": 8,
+      "Noto Serif CJK JP SemiBold": 20,
+      "Noto Serif CJK JP": 166
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 545,
@@ -6959,6 +6982,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -7228,10 +7252,10 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1044,
+      "Noto Sans CJK JP": 678,
       "DejaVu Sans Mono": 110,
       "DejaVu Sans": 3,
-      "Noto Sans CJK JP Medium": 57
+      "Noto Sans CJK JP Medium": 35
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 575,
@@ -7243,6 +7267,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -7379,10 +7404,10 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 955,
+      "Noto Sans CJK JP": 633,
       "DejaVu Sans Mono": 110,
       "DejaVu Sans": 3,
-      "Noto Sans CJK JP Medium": 45
+      "Noto Sans CJK JP Medium": 29
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 524,
@@ -7394,6 +7419,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -7585,8 +7611,8 @@
      },
      "reason": "日本向けでない書体のglyph {\"WenQuanYi Zen Hei\":8}",
      "used": {
-      "Noto Sans CJK JP": 980,
-      "WenQuanYi Zen Hei": 16,
+      "Noto Sans CJK JP": 670,
+      "WenQuanYi Zen Hei": 8,
       "DejaVu Sans Mono": 4
      },
      "specifiedFirst": {
@@ -7599,6 +7625,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -7718,8 +7745,8 @@
      },
      "reason": "日本向けでない書体のglyph {\"WenQuanYi Zen Hei\":8}",
      "used": {
-      "Noto Sans CJK JP": 980,
-      "WenQuanYi Zen Hei": 16,
+      "Noto Sans CJK JP": 670,
+      "WenQuanYi Zen Hei": 8,
       "DejaVu Sans Mono": 4
      },
      "specifiedFirst": {
@@ -7732,6 +7759,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -7899,8 +7927,8 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 709,
-      "Noto Sans CJK JP Medium": 281
+      "Noto Sans CJK JP": 466,
+      "Noto Sans CJK JP Medium": 173
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 542
@@ -7911,6 +7939,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -8036,8 +8065,8 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 709,
-      "Noto Sans CJK JP Medium": 281
+      "Noto Sans CJK JP": 466,
+      "Noto Sans CJK JP Medium": 173
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 542
@@ -8048,6 +8077,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -8221,8 +8251,8 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1391,
-      "Noto Sans CJK JP Medium": 150
+      "Noto Sans CJK JP": 992,
+      "Noto Sans CJK JP Medium": 86
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 860
@@ -8233,6 +8263,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -8390,8 +8421,8 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1391,
-      "Noto Sans CJK JP Medium": 107
+      "Noto Sans CJK JP": 992,
+      "Noto Sans CJK JP Medium": 61
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 839
@@ -8402,6 +8433,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -8599,8 +8631,8 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1244,
-      "Noto Sans CJK JP Medium": 166
+      "Noto Sans CJK JP": 881,
+      "Noto Sans CJK JP Medium": 93
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 780
@@ -8611,6 +8643,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -8796,8 +8829,8 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1243,
-      "Noto Sans CJK JP Medium": 166
+      "Noto Sans CJK JP": 880,
+      "Noto Sans CJK JP Medium": 93
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 780
@@ -8808,6 +8841,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -9039,8 +9073,8 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1314,
-      "Noto Sans CJK JP Black": 105,
+      "Noto Sans CJK JP": 956,
+      "Noto Sans CJK JP Black": 67,
       "DejaVu Sans": 13
      },
      "specifiedFirst": {
@@ -9052,6 +9086,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -9187,8 +9222,8 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1402,
-      "Noto Sans CJK JP Black": 105,
+      "Noto Sans CJK JP": 1006,
+      "Noto Sans CJK JP Black": 67,
       "DejaVu Sans": 13
      },
      "specifiedFirst": {
@@ -9200,6 +9235,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -9376,10 +9412,10 @@
      },
      "reason": "日本向けでない書体のglyph {\"WenQuanYi Zen Hei\":12}",
      "used": {
-      "Noto Sans CJK JP": 1012,
+      "Noto Sans CJK JP": 613,
       "DejaVu Sans Mono": 232,
-      "Noto Sans CJK JP Black": 102,
-      "WenQuanYi Zen Hei": 28
+      "Noto Sans CJK JP Black": 58,
+      "WenQuanYi Zen Hei": 16
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 585,
@@ -9391,6 +9427,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -9535,10 +9572,10 @@
      },
      "reason": "日本向けでない書体のglyph {\"WenQuanYi Zen Hei\":12}",
      "used": {
-      "Noto Sans CJK JP": 1012,
+      "Noto Sans CJK JP": 613,
       "DejaVu Sans Mono": 232,
-      "Noto Sans CJK JP Black": 102,
-      "WenQuanYi Zen Hei": 28
+      "Noto Sans CJK JP Black": 58,
+      "WenQuanYi Zen Hei": 16
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 585,
@@ -9550,6 +9587,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -9726,10 +9764,10 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1209,
-      "Noto Sans CJK JP Black": 54,
+      "Noto Sans CJK JP": 828,
+      "Noto Sans CJK JP Black": 36,
       "DejaVu Sans": 15,
-      "Noto Sans CJK JP Medium": 17
+      "Noto Sans CJK JP Medium": 12
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 692
@@ -9740,6 +9778,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -9868,10 +9907,10 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1209,
-      "Noto Sans CJK JP Black": 54,
+      "Noto Sans CJK JP": 828,
+      "Noto Sans CJK JP Black": 36,
       "DejaVu Sans": 15,
-      "Noto Sans CJK JP Medium": 17
+      "Noto Sans CJK JP Medium": 12
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 692
@@ -9882,6 +9921,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -10070,7 +10110,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1219
+      "Noto Sans CJK JP": 839
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 671
@@ -10081,6 +10121,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -10205,7 +10246,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1179
+      "Noto Sans CJK JP": 819
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 651
@@ -10216,6 +10257,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -10389,8 +10431,8 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1366,
-      "Noto Sans CJK JP Medium": 167
+      "Noto Sans CJK JP": 980,
+      "Noto Sans CJK JP Medium": 117
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 771
@@ -10401,6 +10443,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -10534,8 +10577,8 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1316,
-      "Noto Sans CJK JP Medium": 167
+      "Noto Sans CJK JP": 950,
+      "Noto Sans CJK JP Medium": 117
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 746
@@ -10546,6 +10589,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -10746,7 +10790,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1169
+      "Noto Sans CJK JP": 844
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 586
@@ -10757,6 +10801,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -10889,7 +10934,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 1169
+      "Noto Sans CJK JP": 844
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 586
@@ -10900,6 +10945,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -11065,10 +11111,10 @@
      },
      "reason": "日本向けでない書体のglyph {\"WenQuanYi Zen Hei\":19}",
      "used": {
-      "Noto Sans CJK JP": 852,
+      "Noto Sans CJK JP": 539,
       "DejaVu Sans Mono": 270,
       "DejaVu Sans": 2,
-      "WenQuanYi Zen Hei": 43
+      "WenQuanYi Zen Hei": 24
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 424,
@@ -11080,6 +11126,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -11216,10 +11263,10 @@
      },
      "reason": "日本向けでない書体のglyph {\"WenQuanYi Zen Hei\":83}",
      "used": {
-      "Noto Sans CJK JP": 943,
+      "Noto Sans CJK JP": 606,
       "DejaVu Sans Mono": 278,
       "DejaVu Sans": 2,
-      "WenQuanYi Zen Hei": 187
+      "WenQuanYi Zen Hei": 104
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 445,
@@ -11231,6 +11278,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -11415,7 +11463,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 342
+      "Noto Sans CJK JP": 217
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 180
@@ -11426,6 +11474,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -11527,7 +11576,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 342
+      "Noto Sans CJK JP": 217
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 180
@@ -11538,6 +11587,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -11694,7 +11744,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 290
+      "Noto Sans CJK JP": 187
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 150
@@ -11705,6 +11755,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -11821,7 +11872,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 290
+      "Noto Sans CJK JP": 187
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 150
@@ -11832,6 +11883,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -11990,7 +12042,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 271
+      "Noto Sans CJK JP": 183
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 148
@@ -12001,6 +12053,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -12102,7 +12155,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 271
+      "Noto Sans CJK JP": 183
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 148
@@ -12113,6 +12166,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -12271,7 +12325,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 269
+      "Noto Sans CJK JP": 163
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 147
@@ -12282,6 +12336,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -12383,7 +12438,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 269
+      "Noto Sans CJK JP": 163
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 147
@@ -12394,6 +12449,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -12552,7 +12608,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 227
+      "Noto Sans CJK JP": 139
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 125
@@ -12563,6 +12619,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -12664,7 +12721,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 227
+      "Noto Sans CJK JP": 139
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 125
@@ -12675,6 +12732,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -12831,7 +12889,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 269
+      "Noto Sans CJK JP": 157
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 144
@@ -12842,6 +12900,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -12958,7 +13017,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 268
+      "Noto Sans CJK JP": 156
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 144
@@ -12969,6 +13028,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -13127,7 +13187,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 270
+      "Noto Sans CJK JP": 163
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 163
@@ -13138,6 +13198,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -13239,7 +13300,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 270
+      "Noto Sans CJK JP": 163
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 163
@@ -13250,6 +13311,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -13415,7 +13477,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 259
+      "Noto Sans CJK JP": 154
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 140
@@ -13426,6 +13488,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -13527,7 +13590,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 259
+      "Noto Sans CJK JP": 154
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 140
@@ -13538,6 +13601,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -13701,7 +13765,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 252
+      "Noto Sans CJK JP": 165
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 130
@@ -13712,6 +13776,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -13828,7 +13893,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 252
+      "Noto Sans CJK JP": 165
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 130
@@ -13839,6 +13904,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -13997,7 +14063,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 263
+      "Noto Sans CJK JP": 159
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 142
@@ -14008,6 +14074,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -14109,7 +14176,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 263
+      "Noto Sans CJK JP": 159
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 142
@@ -14120,6 +14187,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -14278,7 +14346,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 282
+      "Noto Sans CJK JP": 175
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 154
@@ -14289,6 +14357,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -14390,7 +14459,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 282
+      "Noto Sans CJK JP": 175
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 154
@@ -14401,6 +14470,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -14566,7 +14636,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 275
+      "Noto Sans CJK JP": 170
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 149
@@ -14577,6 +14647,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {
@@ -14678,7 +14749,7 @@
      },
      "reason": null,
      "used": {
-      "Noto Sans CJK JP": 275
+      "Noto Sans CJK JP": 170
      },
      "specifiedFirst": {
       "Noto Sans CJK JP": 149
@@ -14689,6 +14760,7 @@
      "fontFaces": [],
      "rootLangJa": true,
      "nonLangJaContainers": 0,
+     "nonLangJaElements": 0,
      "unclassifiedCjkFonts": []
     },
     "S": {

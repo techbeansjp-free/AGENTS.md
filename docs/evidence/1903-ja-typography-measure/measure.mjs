@@ -145,13 +145,15 @@ function measurePage() {
         else if ((/[,.:]/.test(prev) && /[0-9]/.test(prev2) && /[0-9]/.test(next)) || (/[0-9]/.test(prev) && /[,.:]/.test(next) && /[0-9]/.test(next2))) split = 'numeral';
       }
       if (split) {
-        // the token (run of [A-Za-z0-9] and ._-/:@, no space, across soft breaks) and its rendered length
+        // the token (run of [A-Za-z0-9] and ._-/:@, plus a comma between digits as in 12,345,678; no space, across soft
+        // breaks) and its rendered length. Spaces, forced breaks and atomic boxes still end the token.
         const flat = []; for (let k = 0; k < lines.length; k++) lines[k].chars.forEach((s, j) => flat.push({s, k, j}));
         const at = flat.findIndex((f) => f.k === li && f.j === 0);
-        const TOK = /[A-Za-z0-9._\-\/:@]/;
+        const TOK = /[A-Za-z0-9._\-\/:@]/; const DIGIT = /[0-9]/;
+        const tok = (x) => TOK.test(flat[x].s.ch) || (flat[x].s.ch === ',' && x > 0 && x + 1 < flat.length && DIGIT.test(flat[x - 1].s.ch) && DIGIT.test(flat[x + 1].s.ch));
         const joined = (x) => x > 0 && !flat[x].s.spaceBefore && !(flat[x].j === 0 ? lines[flat[x].k].forcedBefore || lines[flat[x].k].atomicBefore : flat[x].s.atomicBefore);
-        let a0 = at - 1; while (a0 > 0 && TOK.test(flat[a0 - 1].s.ch) && joined(a0)) a0--;
-        let a1 = at; while (a1 + 1 < flat.length && TOK.test(flat[a1 + 1].s.ch) && joined(a1 + 1)) a1++;
+        let a0 = at - 1; while (a0 > 0 && tok(a0 - 1) && joined(a0)) a0--;
+        let a1 = at; while (a1 + 1 < flat.length && tok(a1 + 1) && joined(a1 + 1)) a1++;
         const tokenPx = flat.slice(a0, a1 + 1).reduce((acc, f) => acc + (f.s.i1 - f.s.i0), 0);
         violations.push({type: split, ch: prev + next, ctx: ctx(li), token: flat.slice(a0, a1 + 1).map((f) => f.s.ch).join('').slice(0, 60), tokenEm: Number((tokenPx / fs).toFixed(2)), overLong: tokenPx > contentPx});
       }
@@ -212,20 +214,33 @@ function measurePage() {
     rec.body = !heading && !control && chars.length >= 20;
     out.push(rec);
   }
-  // after all geometry is taken: mark the text elements, and add to each one an absolutely positioned probe holding only its
-  // kana/kanji, so that the fonts that drew Japanese glyphs are read apart from symbols and Latin (plan.md 5 F)
-  for (const [pe, id] of peIndex) {
-    pe.setAttribute('data-asc1903-f', String(id));
+  // after all geometry is taken: mark the text elements (their fonts are read before any probe is added; see addProbes).
+  // peLangJa: whether each text element itself matches :lang(ja), so that an inline quote marked as another language
+  // (e.g. <span lang="zh-CN"> inside a Japanese paragraph) is left out of F (plan.md 6 F)
+  const peLangJa = {};
+  for (const [pe, id] of peIndex) { pe.setAttribute('data-asc1903-f', String(id)); peLangJa[id] = pe.matches(':lang(ja)'); }
+  const fontFaces = [...document.fonts].map((f) => ({family: f.family, status: f.status}));
+  return {fontFaces, htmlLang: document.documentElement.getAttribute('lang'), rootLangJa: document.documentElement.matches(':lang(ja)'), containers: out, peCount: peIndex.size, peLangJa};
+}
+
+// Adds to each marked text element an absolutely positioned probe holding only its kana/kanji, so that the fonts that drew
+// Japanese glyphs are read apart from symbols and Latin (plan.md 5 F). The probe's font properties are pinned (inline
+// !important) to the element's computed values, so that page rules that match the probe but not the element's own text
+// (e.g. `p > *`, `*`) cannot change the font the probe is drawn with.
+function addProbes() {
+  const KANA_KANJI = /[ぁ-ゖゝゞァ-ヺヽヾㇰ-ㇿ㐀-䶿一-鿿豈-﫿々]/u;
+  const PIN = ['font-family', 'font-weight', 'font-style', 'font-stretch', 'font-size', 'font-variant-east-asian', 'font-feature-settings', 'font-variation-settings', 'font-kerning', 'font-optical-sizing', 'font-synthesis'];
+  for (const pe of document.querySelectorAll('[data-asc1903-f]')) {
     const ja = [...new Set([...pe.childNodes].filter((x) => x.nodeType === 3).flatMap((x) => [...x.textContent]).filter((ch) => KANA_KANJI.test(ch)))];
     if (!ja.length) continue;
+    const s = getComputedStyle(pe);
     const probe = document.createElement('asc-probe');
-    probe.setAttribute('data-asc1903-p', String(id));
+    probe.setAttribute('data-asc1903-p', pe.getAttribute('data-asc1903-f'));
     probe.style.cssText = 'position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none';
+    for (const k of PIN) { const v = s.getPropertyValue(k); if (v) probe.style.setProperty(k, v, 'important'); }
     probe.textContent = ja.join('');
     pe.appendChild(probe);
   }
-  const fontFaces = [...document.fonts].map((f) => ({family: f.family, status: f.status}));
-  return {fontFaces, htmlLang: document.documentElement.getAttribute('lang'), rootLangJa: document.documentElement.matches(':lang(ja)'), containers: out, peCount: peIndex.size};
 }
 
 const browser = await chromium.launch({chromiumSandbox: false});
@@ -236,6 +251,8 @@ for (const t of targets) {
     const vp = spec[which];
     const rec = {key: t.key, case: t.case, width: which, viewport: {width: vp.width, height: vp.height}};
     let opened;
+    // contexts opened for this width; closed even when openPage fails after creating its context (e.g. a goto timeout)
+    const before = new Set(browser.contexts());
     try {
       opened = await openPage(browser, t.file, {width: vp.width, height: vp.height, fixedNow: spec.fixedNow});
       let timer;
@@ -243,7 +260,7 @@ for (const t of targets) {
         new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout: measurement over 120 s')), 120000); })]).finally(() => clearTimeout(timer)));
       const cdp = await opened.ctx.newCDPSession(opened.page);
       await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
-      const {root} = await cdp.send('DOM.getDocument', {depth: -1});
+      let {root} = await cdp.send('DOM.getDocument', {depth: -1});
       const {nodeIds} = await cdp.send('DOM.querySelectorAll', {nodeId: root.nodeId, selector: '[data-asc1903-f]'});
       const fontsOf = async (selector, attr) => {
         const {nodeIds: ids} = await cdp.send('DOM.querySelectorAll', {nodeId: root.nodeId, selector});
@@ -257,7 +274,10 @@ for (const t of targets) {
         return res;
       };
       void nodeIds;
+      // fonts of the elements' own text first (W2), then the probes (F), so that probe glyphs never enter rec.fonts
       rec.fonts = await fontsOf('[data-asc1903-f]', 'data-asc1903-f');
+      await opened.page.evaluate(addProbes);
+      ({root} = await cdp.send('DOM.getDocument', {depth: -1})); // the probes are new nodes; refresh the document
       rec.fontsJa = await fontsOf('[data-asc1903-p]', 'data-asc1903-p');
       for (const c of rec.containers) {
         const first = c.family.split(',')[0].trim().replace(/^["']|["']$/g, '');
@@ -266,7 +286,7 @@ for (const t of targets) {
       }
       rec.external = opened.external; rec.pageErrors = opened.errors;
     } catch (e) { rec.error = String(e).split('\n')[0]; }
-    if (opened) await opened.ctx.close();
+    for (const ctx of browser.contexts()) if (!before.has(ctx)) await ctx.close().catch(() => {});
     result.pages.push(rec);
     console.error(`measured ${t.key} ${which}${rec.error ? ' ERROR ' + rec.error : ''}`);
   }
