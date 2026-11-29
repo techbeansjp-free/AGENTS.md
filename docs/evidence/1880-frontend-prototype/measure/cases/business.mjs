@@ -1,6 +1,6 @@
 // 業務画面のケース（gen/prompts/business.md）の固定の手順。依頼文が固定したpath・label・文言・dataだけに依る。
 // 手順の順は固定（保存の手順がserverの記憶を変えるため、最後に行う）。
-import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf, liveText, hasFocus, describedOf, invalidOf, chooseByKeyboard, shownValue} from '../common.mjs';
+import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf, liveText, hasFocus, describedOf, invalidOf, chooseByKeyboard, shownValue, until} from '../common.mjs';
 
 const COMPANIES = ['株式会社あおば', 'みなと商事', '北山製作所', '有限会社つばめ', '東雲システム'];
 const STATES = ['取引中', '商談中', '休止'];
@@ -33,7 +33,7 @@ export async function run({base, newPage}) {
     const {ctx, page} = await newPage(WIDTHS.wide);
     await page.goto(`${base}/?delay=2000`, {waitUntil: 'commit'});
     let shown = false; let announced = false;
-    for (let i = 0; i < 15 && !shown; i++) {
+    for (let i = 0; i < 25 && !shown; i++) {
       await page.waitForTimeout(100);
       shown = await visibleText(page, '読み込み中');
       if (shown) announced = (await inLive(page, '読み込み中')) || await page.evaluate(() => Boolean(document.querySelector('[aria-busy=true]')));
@@ -59,7 +59,7 @@ export async function run({base, newPage}) {
     const announced = await inLive(page, msg);
     const retry = page.getByRole('link', {name: '再読み込み'}).or(page.getByRole('button', {name: '再読み込み'})).first();
     let recovered = false;
-    if (await retry.count()) { await retry.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(1500); await page.waitForLoadState('networkidle'); recovered = await visibleText(page, COMPANIES[0]); }
+    if (await retry.count()) { await retry.focus(); await page.keyboard.press('Enter'); recovered = await until(() => visibleText(page, COMPANIES[0]), 8000); }
     await ctx.close();
     return {shown, announced, recovered, ok: shown && announced && recovered};
   });
@@ -69,7 +69,7 @@ export async function run({base, newPage}) {
     const s = field(page, '状態');
     const before = await shownValue(s);
     const how = await chooseByKeyboard(page, s, 1);
-    const after = await shownValue(s);
+    const after = await until(async () => { const v = await shownValue(s); return v !== before ? v : ''; }, 2000) || await shownValue(s);
     await ctx.close();
     return {...how, before, after, ok: after !== before && STATES.some((x) => after.includes(x))};
   });
@@ -79,8 +79,8 @@ export async function run({base, newPage}) {
     await field(page, '会社名').fill('');
     await page.getByRole('button', {name: '保存'}).first().focus();
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(1500);
-    const focusOnCompany = await hasFocus(field(page, '会社名'));
+    await until(() => describedOf(field(page, '会社名')).then((d) => d.includes('会社名を入力してください')), 8000);
+    const focusOnCompany = await until(() => hasFocus(field(page, '会社名')), 2000);
     const invalid = await invalidOf(field(page, '会社名'));
     const described = await describedOf(field(page, '会社名'));
     await page.goto(base, {waitUntil: 'networkidle'});
@@ -110,7 +110,7 @@ export async function run({base, newPage}) {
     await page.keyboard.press('Enter');
     let shown = false;
     try { await page.getByText('保存しました').first().waitFor({timeout: 8000}); shown = true; } catch { /* 出ない */ }
-    const announced = shown && await inLive(page, '保存しました');
+    const announced = shown && await until(() => inLive(page, '保存しました'), 2000);
     await page.goto(base, {waitUntil: 'networkidle'});
     const reflected = await visibleText(page, '山本 次郎');
     await ctx.close();

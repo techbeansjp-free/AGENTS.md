@@ -1,5 +1,5 @@
 // LPのケース（gen/prompts/lp.md）の固定の手順。依頼文が固定した見出し・質問・答え・CTAの名前だけに依る。
-import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf} from '../common.mjs';
+import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf, until} from '../common.mjs';
 
 const H1 = '会議の記録を、迷わず探せる形に';
 const H2 = ['特徴', '料金', 'よくある質問', 'まずは14日間、無料で'];
@@ -42,13 +42,13 @@ export async function run({base, newPage}) {
         it.expandedBefore = await expandedOf(t);
         await t.focus();
         await page.keyboard.press('Enter');
-        await page.waitForTimeout(400);
-        it.shownAfterOpen = await visibleText(page, a);
+        it.shownAfterOpen = await until(() => visibleText(page, a));
+        await until(async () => (await expandedOf(t)) === 'true', 1500);
         it.expandedAfterOpen = await expandedOf(t);
         await t.focus();
         await page.keyboard.press('Enter');
-        await page.waitForTimeout(400);
-        it.hiddenAfterClose = !(await visibleText(page, a));
+        it.hiddenAfterClose = await until(async () => !(await visibleText(page, a)));
+        await until(async () => (await expandedOf(t)) === 'false', 1500);
         it.expandedAfterClose = await expandedOf(t);
       }
       items.push(it);
@@ -62,8 +62,7 @@ export async function run({base, newPage}) {
     await page.goto(base, {waitUntil: 'networkidle'});
     await cta(page).first().focus();
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(1200);
-    const inView = await page.getByRole('heading', {name: H2[3]}).first().evaluate((el) => { const b = el.getBoundingClientRect(); return b.top < window.innerHeight && b.bottom > 0; }).catch(() => false);
+    const inView = await until(() => page.getByRole('heading', {name: H2[3]}).first().evaluate((el) => { const b = el.getBoundingClientRect(); return b.top < window.innerHeight && b.bottom > 0; }).catch(() => false));
     const hash = new URL(page.url()).hash;
     await ctx.close();
     return {inView, hash, ok: inView};

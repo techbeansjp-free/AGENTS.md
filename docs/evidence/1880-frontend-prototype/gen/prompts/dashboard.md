@@ -19,6 +19,7 @@
     | A-1006 | 株式会社あおば | 2,300円 | 未発送 |
 
   - dialog：「詳細」を押すと、見出しが「注文 <注文番号> の詳細」（例：「注文 A-1001 の詳細」）のdialogを開き、顧客・金額・状態を示す。dialogには釦「閉じる」を置く。開いている間focusはdialogの中にとどまり、Escか「閉じる」で閉じ、focusは押した「詳細」の釦へ戻る。
+- 表はHTMLの`table`要素で作る（行・cellの間を矢印keyで移るgridの型にはしない）。行の中の釦・linkは、Tabで順に移れるようにする。並べ替えは、列の見出し（`th`）の中の釦で行う。
 - アクセシビリティ：keyboardだけで全部の操作ができること、focusが見えること、tabs・並べ替え・dialogの状態が支援技術に伝わること。
 - テーマ：`src/app/theme.ts`の`currentTheme()`がcookieから決めた値を`<html data-theme>`に出す仕組みを残し、lightとdarkの両方で読めること。
 - 幅390pxと1280pxで崩れず、頁全体の横scrollが出ないこと（表だけを横にscrollさせるのはよい）。`prefers-reduced-motion: reduce`では動きを止めること。

@@ -1,0 +1,40 @@
+# #1880 本番の比較（第2段）
+
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。
+
+[Issue #1880](https://github.com/techbeansjp-free/AGENTS.md/issues/1880)の本番の比較。計画：[MAIN_PLAN.md](MAIN_PLAN.md)。道具は第1段（[1880-frontend-prototype](../1880-frontend-prototype/README.md)）の`gen/`・`measure/`を拡張したもの。
+
+## 実行の前の記録
+
+### 隔離のprobe
+
+- 1回目（2026-11-29、haiku、0.0067 USD）：合格（[results/probe-1.json](results/probe-1.json)、MAIN_PLAN.md 2節）。道具のcommitの前の未commitの状態で行った。
+
+### seed（既存DSの変更の出発点）
+
+- `gen/prompts/seed.md`を本番と同じ隔離でB・C各1回生成した（B 0.353 USD・31 turn、C 0.345 USD・24 turn）。手を加えずに[seeds/](seeds)へ置いた。
+- 測定（[results/seeds.json](results/seeds.json)）：B・Cともbuild成功、seedの手順7/7、axeの重大・深刻0、値の直書き0、項目の間の距離 B 47px・C 44px。BのSelectはReact Aria Components（listbox）、Cはnativeの`select`。表はB・CともHTMLの`table`。
+- 独立レビュー（下）は、seedのB・Cの機能・a11yの手順が揃っていることを確かめた（L6）。
+
+### 測定の手順の確認
+
+参照の実装（[references/](references)、Agentが手で書いたもの）は合格の側に、何もしない出発点は不合格の側に出た（[results/reference-checks.json](results/reference-checks.json)）。既存DSの変更の参照（B・C）は10/10で、比較の2つ（既存の見た目が変わらない・余白が大きくなった）もB・Cとも成り立った。
+
+### 計画の独立レビュー（1回目）
+
+`host-session`（Claude Code、opus、読取り専用、対象`133ddb75`）。総評は「このままでは固定しない」。High 2・Medium 9・Low 6。直したもの：
+
+| # | 所見 | 直し |
+| --- | --- | --- |
+| H1 | 盲検が1〜5組のとき「未判定」を「まだ決まらない項目」に数え、不採用を免れる | 数えずに除き、必要数はそのまま（`summarize-main.mjs`） |
+| H2 | 欠測があると、最低の基準の不合格が確定していても未判定になる | 欠測をBに最も有利に置いても不合格なら確定とする |
+| M1 | 失敗の分類が計画と実装で食い違う（`server not ready`が欠測、測定の結果が無いと0点） | 生成物の失敗と道具の失敗の表を固定し、実装を合わせた |
+| M2 | axeの場面の誤りが件数を減らす向きに働く | 対の片方でも誤りの場面は両方から除く |
+| M3 | keyboard・focusの合格率に機能の手順が入る | 最低の基準はkeyboard・focusの手順だけ、機能の手順は別に記録 |
+| M4 | 既存DSの比較で表のcellの高さを比べる偽陰性、参照で確かめていない | 寸法を除き、B・Cの参照の実装で確かめた |
+| M5 | React Aria ComponentsのTable等（grid）に不利な判定 | 依頼文で全条件に、表は`table`・行の中の釦はTab・並べ替えは見出しの釦と指定 |
+| M6 | probeが固定のcommitの道具と結び付かない | 固定のcommitで2回目のprobeを行い、`isolation.mjs`のsha256を記録・照合 |
+| M7 | READMEと確認の記録が無い | このREADME、`results/reference-checks.json`・`seeds.json` |
+| M8 | 負荷の下の固定の待ち時間で偶然の不合格 | 条件が成り立つまで待つ形にし、測定は1つずつ、不合格のあるrunは全条件で同じに2回目を測る |
+| M9 | 読めない結果をBだけ0件に数える | B・Cとも欠測 |
+| L1〜L6 | 順の置き換えの明記、probeのGlob・Grepの判定、費用の前提、見出しの数の記述、盲検の対応表の置き場、seedの直書きの件数 | 計画・道具に反映（MAIN_PLAN.md） |

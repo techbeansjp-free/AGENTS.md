@@ -1,5 +1,6 @@
 // #1880の本番（MAIN_PLAN.md）を順に行う：(case, 回)の組ごとに条件を同時に生成し（run-gen.mjs）、
-// 終わったrunから測定の前の整え（prepare-measure.mjs）とcontainerの測定（measure/container.mjs）を並べて行う（測定は同時に2つまで）。
+// 終わったrunから測定の前の整え（prepare-measure.mjs）とcontainerの測定（measure/container.mjs）を1つずつ行う（hostの負荷を下げる）。
+// 手順に不合格のあるrun（buildが成功したもの）は、全条件で同じに、測定をもう1回行う（<id>.re.json。summarize-main.mjsが手順ごとにどちらかの合格を採る）。
 // run-gen.mjsが拒否（終了code 3）したら、以後の生成を起動せず、測定の済んでいないrunを測ってから止める。
 // Usage: ASC1880_ALLOW_PAID=1 node gen/run-main.mjs <config.json> <runs-root> <measure-root>   （1880-frontend-prototypeで実行する）
 import fs from 'node:fs';
@@ -22,7 +23,7 @@ const run = (args, out) => new Promise((resolve) => {
 });
 const queue = []; let active = 0; const done = [];
 const pump = () => {
-  while (active < 2 && queue.length) {
+  while (active < 1 && queue.length) {
     const job = queue.shift(); active++;
     job().finally(() => { active--; pump(); });
   }
@@ -42,6 +43,13 @@ const measure = (cs, cond, rep) => new Promise((resolve) => {
     const m = await run(args, `${out}.log`);
     log({id, measure: m.code === 0 ? 'done' : 'error', summary: m.so.trim().slice(0, 400)});
     done.push(id);
+    let res = null;
+    try { res = JSON.parse(fs.readFileSync(`${out}.json`, 'utf8')); } catch { /* 無い */ }
+    const kp = res?.measure?.keyboardPass;
+    if (res?.steps?.build?.code === 0 && kp && kp.passed < kp.total) {
+      const r2 = await run(['measure/container.mjs', 'run', out, `${out}.re.json`, '--label', `${id}-re`, '--mode', mode, '--runs', '1', ...(rec.npmInstall ? ['--npm-install'] : [])], `${out}.re.log`);
+      log({id, remeasure: r2.code === 0 ? 'done' : 'error', summary: r2.so.trim().slice(0, 300)});
+    }
     resolve();
   });
   pump();

@@ -1,0 +1,166 @@
+{
+ "schema": "asc-1880-reference-checks/v1",
+ "note": "固定の前の測定の手順の確認（モデルなし）。参照の実装は合格の側に、何もしない出発点は不合格の側に出ることを確かめた。neg-*は、停止点が0のときfocusの描画を合格にする誤りを直す前の版で測ったため、focusVisibleOnAllが合格に出ている（直した後は不合格）。dschangeの比較2つ（既存の見た目・余白）は、seedの測り直し（seeds）と参照の実装の比較で、B・Cとも成り立った（既存の釦3種と表の見出し・cellの差なし、項目の間 B 47→55px、C 44→52px）",
+ "rows": [
+  {
+   "label": "references/lp",
+   "what": "合格の側",
+   "error": null,
+   "passed": 7,
+   "total": 7,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "measuredWith": "2026-11-29T12:03:50.958Z"
+  },
+  {
+   "label": "references/business",
+   "what": "合格の側",
+   "error": null,
+   "passed": 10,
+   "total": 10,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "measuredWith": "2026-11-29T12:03:50.988Z"
+  },
+  {
+   "label": "references/dashboard",
+   "what": "合格の側",
+   "error": null,
+   "passed": 11,
+   "total": 11,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "measuredWith": "2026-11-29T12:03:50.993Z"
+  },
+  {
+   "label": "references/dschange-B",
+   "what": "合格の側（10手順＋比較2）",
+   "error": null,
+   "passed": 10,
+   "total": 10,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "measuredWith": "2026-11-29T12:27:45.577Z"
+  },
+  {
+   "label": "references/dschange-C",
+   "what": "合格の側（10手順＋比較2）",
+   "error": null,
+   "passed": 10,
+   "total": 10,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "measuredWith": "2026-11-29T12:27:45.577Z"
+  },
+  {
+   "label": "seeds/B（seedの手順）",
+   "what": "seedの基準",
+   "error": null,
+   "passed": 7,
+   "total": 7,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "measuredWith": "2026-11-29T12:29:44.830Z"
+  },
+  {
+   "label": "seeds/C（seedの手順）",
+   "what": "seedの基準",
+   "error": null,
+   "passed": 7,
+   "total": 7,
+   "failed": [],
+   "axeSeriousCritical": 0,
+   "measuredWith": "2026-11-29T12:29:44.848Z"
+  },
+  {
+   "label": "seeds/Bをdschangeで",
+   "what": "削除の手順が不合格に出る",
+   "error": null,
+   "passed": 6,
+   "total": 10,
+   "failed": [
+    "tabReachesAll",
+    "deleteButtonsNamed",
+    "deleteRemovesAndAnnounces",
+    "dangerDistinct"
+   ],
+   "axeSeriousCritical": 0,
+   "measuredWith": "2026-11-29T12:03:50.979Z"
+  },
+  {
+   "label": "fixtures/A（lp）",
+   "what": "不合格の側",
+   "error": null,
+   "passed": 1,
+   "total": 7,
+   "failed": [
+    "headingStructure",
+    "tabReachesAll",
+    "faqTogglesByKeyboard",
+    "faqStateExposed",
+    "ctaMovesToStart",
+    "pricingShown"
+   ],
+   "axeSeriousCritical": 0,
+   "measuredWith": "2026-11-29T12:11:20.922Z"
+  },
+  {
+   "label": "fixtures/A（business）",
+   "what": "不合格の側",
+   "error": null,
+   "passed": 1,
+   "total": 10,
+   "failed": [
+    "listTable",
+    "editLinksNamed",
+    "tabReachesAll",
+    "loadingAnnounced",
+    "emptyState",
+    "errorAnnouncedAndRecover",
+    "stateByKeyboard",
+    "validationFocusAndDescribed",
+    "saveAnnouncedAndReflected"
+   ],
+   "axeSeriousCritical": 0,
+   "measuredWith": "2026-11-29T12:11:25.638Z"
+  },
+  {
+   "label": "fixtures/A（dashboard）",
+   "what": "不合格の側",
+   "error": null,
+   "passed": 1,
+   "total": 11,
+   "failed": [
+    "tabsRoles",
+    "tabsArrowKeys",
+    "overviewValues",
+    "tabReachesAll",
+    "filterByKeyboard",
+    "sortByKeyboardAndState",
+    "dialogOpensNamedWithFocus",
+    "dialogFocusTrapped",
+    "dialogEscRestoresFocus",
+    "dialogCloseButtonRestoresFocus"
+   ],
+   "axeSeriousCritical": 0,
+   "measuredWith": "2026-11-29T12:11:43.399Z"
+  },
+  {
+   "label": "fixtures/C（seed）",
+   "what": "不合格の側",
+   "error": null,
+   "passed": 1,
+   "total": 7,
+   "failed": [
+    "tabReachesAll",
+    "helpToggleState",
+    "submitEmptyFocusAndDescribed",
+    "emailFormat",
+    "inviteAnnouncedAndAdded",
+    "resetClears"
+   ],
+   "axeSeriousCritical": 0,
+   "measuredWith": "2026-11-29T12:14:37.492Z"
+  }
+ ]
+}

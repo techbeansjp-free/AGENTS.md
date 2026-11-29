@@ -173,10 +173,11 @@ async function main() {
     durationMs: result.duration_ms ?? null, numTurns: result.num_turns ?? null, usage: result.usage ?? null, modelUsage: result.modelUsage ?? null,
     permissionDenials: (result.permission_denials ?? []).length, toolCounts,
     skillCalls: toolUses.filter((t) => t.name === 'Skill').map((t) => t.input?.skill ?? t.input?.command ?? null),
-    changedFiles: changed, streamSha256: sha(r.stdout ?? ''), promptSha256: sha(prompt), finalText: typeof result.result === 'string' ? result.result.slice(0, 3000) : null};
+    changedFiles: changed, streamSha256: sha(r.stdout ?? ''), promptSha256: sha(prompt), isolationSha256: sha(fs.readFileSync(path.join(here, 'isolation.mjs'))), finalText: typeof result.result === 'string' ? result.result.slice(0, 3000) : null};
   fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 1));
-  await withLock(() => fs.appendFileSync(ledger, JSON.stringify({at: new Date().toISOString(), case: cs, condition: cond, rep, costUsd: meta.costUsd ?? cfg.perRunBudgetUsd,
-    costSource: meta.costUsd === null ? 'unknown: charged the per-run budget' : 'host total_cost_usd', streamSha256: meta.streamSha256}) + '\n'));
+  // 費用が分からない回（時間切れ等）は予約額で確定し、以後の起動を止める（止める条件）。
+  await withLock(() => fs.appendFileSync(ledger, JSON.stringify({at: new Date().toISOString(), case: cs, condition: cond, rep, costUsd: meta.costUsd ?? reserveUsd,
+    costSource: meta.costUsd === null ? 'unknown: charged the reserve' : 'host total_cost_usd', streamSha256: meta.streamSha256}) + '\n'));
   const after = ledgerState(cfg, readLedger(ledger), cfg.perRunBudgetUsd);
   console.log(JSON.stringify({case: cs, cond, rep, exit: r.status, abort: meta.abort, subtype: meta.resultSubtype, costUsd: meta.costUsd, turns: meta.numTurns, wallMs, changed: changed.length, ledgerTotalUsd: Number(after.total.toFixed(4))}));
 }

@@ -1,5 +1,5 @@
 // ダッシュボードのケース（gen/prompts/dashboard.md）の固定の手順。依頼文が固定した名前・label・dataだけに依る。
-import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf, hasFocus, chooseByKeyboard} from '../common.mjs';
+import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf, hasFocus, chooseByKeyboard, until} from '../common.mjs';
 
 const ORDERS = [['A-1001', 12000, '発送済み'], ['A-1002', 4500, '未発送'], ['A-1003', 38200, '発送済み'], ['A-1004', 7800, '未発送'], ['A-1005', 21000, '発送済み'], ['A-1006', 2300, '未発送']];
 const tab = (page, name) => page.getByRole('tab', {name}).first();
@@ -34,18 +34,18 @@ export async function run({base, newPage}) {
     const overviewSel = await selectedOf(tab(page, '概要'));
     await tab(page, '注文').focus();
     await page.keyboard.press('ArrowRight');
-    await page.waitForTimeout(300);
     let manual = false;
-    if (await selectedOf(tab(page, '概要')) !== 'true') { manual = true; await page.keyboard.press('Enter'); await page.waitForTimeout(300); }
+    if (!(await until(async () => (await selectedOf(tab(page, '概要'))) === 'true', 1500))) { manual = true; await page.keyboard.press('Enter'); await until(async () => (await selectedOf(tab(page, '概要'))) === 'true', 1500); }
     const movedSel = await selectedOf(tab(page, '概要'));
     const focusOnOverview = await hasFocus(tab(page, '概要'));
-    const overviewShown = await visibleText(page, '今月の売上');
+    const overviewShown = await until(() => visibleText(page, '今月の売上'), 1500);
     const tableHidden = !(await visibleText(page, 'A-1001'));
     const text = (await page.locator('body').innerText()).replace(/[\s,，]/g, '');
     const values = {sales: text.includes('85800'), count: /注文の件数\D{0,6}6/.test(text), unshipped: /未発送\D{0,6}3/.test(text)};
     await page.keyboard.press('ArrowLeft');
-    await page.waitForTimeout(300);
-    if (manual) { await page.keyboard.press('Enter'); await page.waitForTimeout(300); }
+    if (manual) { await until(() => hasFocus(tab(page, '注文')), 1500); await page.keyboard.press('Enter'); }
+    await until(async () => (await selectedOf(tab(page, '注文'))) === 'true', 1500);
+    await until(() => visibleText(page, 'A-1001'), 1500);
     const backSel = await selectedOf(tab(page, '注文'));
     const tableBack = await visibleText(page, 'A-1001');
     await ctx.close();
@@ -60,8 +60,7 @@ export async function run({base, newPage}) {
   r.filter = await safe(async () => {
     const {ctx, page} = await fresh();
     const how = await chooseByKeyboard(page, filter(page), 1);
-    await page.waitForTimeout(300);
-    const shown = await visibleOrder(page);
+    const shown = (await until(async () => { const v = await visibleOrder(page); return v.length === 3 ? v : null; }, 3000)) ?? await visibleOrder(page);
     await ctx.close();
     const expected = ORDERS.filter((o) => o[2] === '未発送').map((o) => o[0]);
     return {...how, shown, ok: shown.length === expected.length && expected.every((n) => shown.includes(n))};
@@ -72,11 +71,11 @@ export async function run({base, newPage}) {
     const sortedBy = (seq) => { const a = seq.map((n) => amount[n]); const asc = a.every((v, i) => i === 0 || a[i - 1] <= v); const desc = a.every((v, i) => i === 0 || a[i - 1] >= v); return asc ? 'ascending' : desc ? 'descending' : 'none'; };
     await sortBtn(page, '金額').focus();
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(400);
+    await until(async () => ['ascending', 'descending'].includes(await ariaSortOf(page, '金額')), 3000);
     const first = await visibleOrder(page); const firstSort = await ariaSortOf(page, '金額');
     await sortBtn(page, '金額').focus();
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(400);
+    await until(async () => (await ariaSortOf(page, '金額')) !== firstSort, 3000);
     const second = await visibleOrder(page); const secondSort = await ariaSortOf(page, '金額');
     await ctx.close();
     const s1 = sortedBy(first); const s2 = sortedBy(second);
@@ -86,26 +85,24 @@ export async function run({base, newPage}) {
     const {ctx, page} = await fresh();
     await detailBtn(page, 'A-1003').focus();
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(500);
-    const opened = await dialogOpen(page);
+    const opened = await until(() => dialogOpen(page), 3000);
+    await until(() => focusInDialog(page), 1500);
     const named = opened && await page.getByRole('dialog', {name: /A-1003/}).count() > 0;
     const focusInside = await focusInDialog(page);
     let trapped = true;
     for (let i = 0; i < 8; i++) { await page.keyboard.press('Tab'); await page.waitForTimeout(40); if (!(await focusNotOutside(page))) trapped = false; }
     for (let i = 0; i < 3; i++) { await page.keyboard.press('Shift+Tab'); await page.waitForTimeout(40); if (!(await focusNotOutside(page))) trapped = false; }
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(500);
-    const closedByEsc = !(await dialogOpen(page));
-    const focusBackEsc = await hasFocus(detailBtn(page, 'A-1003'));
+    const closedByEsc = await until(async () => !(await dialogOpen(page)), 3000);
+    const focusBackEsc = await until(() => hasFocus(detailBtn(page, 'A-1003')), 1500);
     await detailBtn(page, 'A-1005').focus();
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(500);
-    const opened2 = await dialogOpen(page);
+    const opened2 = await until(() => dialogOpen(page), 3000);
     const close = page.getByRole('dialog').getByRole('button', {name: '閉じる'}).first();
     let closedByButton = false; let focusBackButton = false;
     if (opened2 && await close.count()) {
-      await close.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(500);
-      closedByButton = !(await dialogOpen(page)); focusBackButton = await hasFocus(detailBtn(page, 'A-1005'));
+      await close.focus(); await page.keyboard.press('Enter');
+      closedByButton = await until(async () => !(await dialogOpen(page)), 3000); focusBackButton = await until(() => hasFocus(detailBtn(page, 'A-1005')), 1500);
     }
     await ctx.close();
     return {opened, named, focusInside, trapped: opened && trapped, closedByEsc: opened && closedByEsc, focusBackEsc, opened2, closedByButton, focusBackButton};

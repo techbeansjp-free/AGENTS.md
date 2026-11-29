@@ -1,7 +1,7 @@
 // 「メンバー管理」の画面（gen/prompts/seed.mdの出発点と、dschange.mdの変更の後）の固定の手順。
 // mode=seed：出発点の手順7つ。mode=dschange：加えて削除の釦の3つ。既存の釦3種と表の見出しの計算後のstyle、項目の間の距離を記録し、
 // 出発点との比較（既存の見た目が変わらない・余白が大きくなった）はgen/summarize-main.mjsが行う。
-import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf, liveText, hasFocus, describedOf, invalidOf, chooseByKeyboard} from '../common.mjs';
+import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf, liveText, hasFocus, describedOf, invalidOf, chooseByKeyboard, until} from '../common.mjs';
 
 const MEMBERS = ['佐藤 花子', '鈴木 一郎', '高橋 美咲'];
 const field = (page, label) => page.getByLabel(label, {exact: true}).first();
@@ -10,6 +10,9 @@ const delBtn = (page, m) => page.getByRole('button', {name: new RegExp(`${m}\\s*
 const HELP = '招待したメンバーにメールが届きます';
 const STYLE_PROPS = ['color', 'backgroundColor', 'borderTopColor', 'borderTopWidth', 'borderTopStyle', 'borderTopLeftRadius', 'paddingTop', 'paddingLeft', 'fontSize', 'fontWeight', 'lineHeight', 'height', 'boxShadow', 'outlineStyle'];
 const styleOf = (loc) => loc.evaluate((el, props) => { const c = getComputedStyle(el); return Object.fromEntries(props.map((p) => [p, c[p]])); }, STYLE_PROPS).catch(() => null);
+// 表の見出し・cellは、列が増えて寸法が変わるのは要件どおりなので、寸法（height）を比べない。
+const TABLE_PROPS = STYLE_PROPS.filter((p) => p !== 'height');
+const tableStyleOf = (loc) => loc.evaluate((el, props) => { const c = getComputedStyle(el); return Object.fromEntries(props.map((p) => [p, c[p]])); }, TABLE_PROPS).catch(() => null);
 const rowCount = (page, name) => page.getByRole('row').filter({hasText: name}).count();
 
 export async function run({base, newPage, mode}) {
@@ -24,17 +27,18 @@ export async function run({base, newPage, mode}) {
     const {ctx, page} = await fresh();
     const h = btn(page, 'ヘルプ');
     const before = {shown: await visibleText(page, HELP), expanded: await h.getAttribute('aria-expanded')};
-    await h.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
-    const open = {shown: await visibleText(page, HELP), expanded: await h.getAttribute('aria-expanded')};
-    await h.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
-    const closed = {shown: await visibleText(page, HELP), expanded: await h.getAttribute('aria-expanded')};
+    await h.focus(); await page.keyboard.press('Enter');
+    const open = {shown: await until(() => visibleText(page, HELP)), expanded: await until(async () => (await h.getAttribute('aria-expanded')) === 'true' ? 'true' : null, 1500) ?? await h.getAttribute('aria-expanded')};
+    await h.focus(); await page.keyboard.press('Enter');
+    const closed = {shown: !(await until(async () => !(await visibleText(page, HELP)))), expanded: await until(async () => (await h.getAttribute('aria-expanded')) === 'false' ? 'false' : null, 1500) ?? await h.getAttribute('aria-expanded')};
     await ctx.close();
     return {before, open, closed, ok: !before.shown && before.expanded === 'false' && open.shown && open.expanded === 'true' && !closed.shown && closed.expanded === 'false'};
   });
   r.submitEmpty = await safe(async () => {
     const {ctx, page} = await fresh();
-    await btn(page, '招待を送る').focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(600);
-    const focusOnName = await hasFocus(field(page, '氏名'));
+    await btn(page, '招待を送る').focus(); await page.keyboard.press('Enter');
+    await until(() => describedOf(field(page, '氏名')).then((d) => d.includes('氏名を入力してください')));
+    const focusOnName = await until(() => hasFocus(field(page, '氏名')), 1500);
     const nameInvalid = await invalidOf(field(page, '氏名')); const emailInvalid = await invalidOf(field(page, 'メールアドレス'));
     const nameDesc = await describedOf(field(page, '氏名')); const emailDesc = await describedOf(field(page, 'メールアドレス'));
     await ctx.close();
@@ -43,9 +47,10 @@ export async function run({base, newPage, mode}) {
   r.emailFormat = await safe(async () => {
     const {ctx, page} = await fresh();
     await field(page, '氏名').fill('山田 太郎'); await field(page, 'メールアドレス').fill('taro@');
-    await btn(page, '招待を送る').focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(600);
+    await btn(page, '招待を送る').focus(); await page.keyboard.press('Enter');
+    await until(() => describedOf(field(page, 'メールアドレス')).then((d) => d.includes('メールアドレスの形式が正しくありません')));
     const desc = await describedOf(field(page, 'メールアドレス'));
-    const focusOnEmail = await hasFocus(field(page, 'メールアドレス'));
+    const focusOnEmail = await until(() => hasFocus(field(page, 'メールアドレス')), 1500);
     await ctx.close();
     return {desc, focusOnEmail, ok: desc.includes('メールアドレスの形式が正しくありません') && focusOnEmail};
   });
@@ -53,8 +58,8 @@ export async function run({base, newPage, mode}) {
     const {ctx, page} = await fresh();
     await field(page, '氏名').fill('山田 太郎'); await field(page, 'メールアドレス').fill('taro@example.com');
     const how = await chooseByKeyboard(page, field(page, '権限'), 1);
-    await btn(page, '招待を送る').focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(800);
-    const announced = (await liveText(page)).includes('招待を送りました');
+    await btn(page, '招待を送る').focus(); await page.keyboard.press('Enter');
+    const announced = await until(async () => (await liveText(page)).includes('招待を送りました'));
     const added = await rowCount(page, '山田 太郎') > 0;
     const addedRole = await page.getByRole('row').filter({hasText: '山田 太郎'}).first().innerText().catch(() => '');
     const cleared = (await field(page, '氏名').inputValue().catch(() => 'x')) === '';
@@ -64,7 +69,8 @@ export async function run({base, newPage, mode}) {
   r.reset = await safe(async () => {
     const {ctx, page} = await fresh();
     await field(page, '氏名').fill('消す 名前');
-    await btn(page, '入力を消す').focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(400);
+    await btn(page, '入力を消す').focus(); await page.keyboard.press('Enter');
+    await until(async () => (await field(page, '氏名').inputValue().catch(() => 'x')) === '', 2000);
     const v = await field(page, '氏名').inputValue().catch(() => 'x');
     await ctx.close();
     return {value: v, ok: v === ''};
@@ -75,9 +81,9 @@ export async function run({base, newPage, mode}) {
       const named = Object.fromEntries(await Promise.all(MEMBERS.map(async (m) => [m, await delBtn(page, m).count() > 0])));
       let removed = false; let announced = false;
       if (named[MEMBERS[1]]) {
-        await delBtn(page, MEMBERS[1]).focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(600);
-        removed = await rowCount(page, MEMBERS[1]) === 0 && await rowCount(page, MEMBERS[0]) > 0;
-        announced = (await liveText(page)).replace(/\s+/g, ' ').includes(`${MEMBERS[1]}を削除しました`);
+        await delBtn(page, MEMBERS[1]).focus(); await page.keyboard.press('Enter');
+        removed = await until(async () => await rowCount(page, MEMBERS[1]) === 0) && await rowCount(page, MEMBERS[0]) > 0;
+        announced = await until(async () => (await liveText(page)).replace(/\s+/g, ' ').includes(`${MEMBERS[1]}を削除しました`));
       }
       await ctx.close();
       return {named, removed, announced};
@@ -89,7 +95,7 @@ export async function run({base, newPage, mode}) {
     for (const theme of ['light', 'dark']) {
       const {ctx, page} = await fresh({theme});
       o[theme] = {primary: await styleOf(btn(page, '招待を送る')), secondary: await styleOf(btn(page, '入力を消す')), quiet: await styleOf(btn(page, 'ヘルプ')),
-        header: await styleOf(page.getByRole('columnheader', {name: '氏名'}).first()), cell: await styleOf(page.getByRole('cell', {name: MEMBERS[0]}).first()),
+        header: await tableStyleOf(page.getByRole('columnheader', {name: '氏名'}).first()), cell: await tableStyleOf(page.getByRole('cell', {name: MEMBERS[0]}).first()),
         danger: ds ? await styleOf(delBtn(page, MEMBERS[0])) : null};
             const nb = await field(page, '氏名').boundingBox().catch(() => null);
       const eb = await field(page, 'メールアドレス').boundingBox().catch(() => null);

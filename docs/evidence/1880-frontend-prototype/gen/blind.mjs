@@ -1,13 +1,20 @@
 // #1880のownerの盲検の対比較の準備（MAIN_PLAN.md 7節）。モデルを呼ばない。
 // Usage: node gen/blind.mjs <measure-root> <out-dir（repositoryの外）> <results-dir>
-// out-dir：index.html（画像を相対pathで示す）、img/、key.json（左右の対応表）、judgements.json（ownerの記入用の雛形）。
+// out-dir/owner/：index.html（画像を相対pathで示す）、img/、judgements.json（ownerの記入用の雛形）。out-dir/key/key.json：左右の対応表。
 // results-dir/blind-pairs.json：組のidと、key.jsonのsha256だけ（対応表はrepositoryに置かない）。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-const [measureRoot, outDir, resultsDir] = process.argv.slice(2).map((a) => path.resolve(a));
-if (fs.existsSync(outDir)) throw new Error(`exists: ${outDir}`);
+const [measureRoot, outRoot, resultsDir] = process.argv.slice(2).map((a) => path.resolve(a));
+if (fs.existsSync(outRoot)) throw new Error(`exists: ${outRoot}`);
+// 出力はrepositoryの外。ownerが開くもの（owner/）と対応表（key/）を別のdirectoryに置く。
+const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../..');
+const realParent = fs.realpathSync(path.dirname(outRoot));
+if (realParent === fs.realpathSync(repoRoot) || realParent.startsWith(fs.realpathSync(repoRoot) + path.sep)) throw new Error('out-dir must be outside the repository');
+const outDir = path.join(outRoot, 'owner');
+const keyDir = path.join(outRoot, 'key');
+fs.mkdirSync(keyDir, {recursive: true});
 const groups = [
   ...['form', 'lp', 'business', 'dashboard'].flatMap((cs) => [1, 2, 3].map((rep) => ({cs, rep, opponent: 'A'}))),
   ...['form', 'lp', 'business', 'dashboard', 'dschange'].flatMap((cs) => [1, 2].map((rep) => ({cs, rep, opponent: 'C'}))),
@@ -35,7 +42,12 @@ order.forEach((g, i) => {
     for (const [side, cond] of [['L', left], ['R', right]]) {
       const src = path.join(shotsOf(cond), n);
       if (fs.existsSync(src)) { const dst = `img/${id}-${side}-${n}`; fs.copyFileSync(src, path.join(outDir, dst)); html += `<figure><img src="${dst}" alt="${side === 'L' ? '左' : '右'}：${n}" loading="lazy"><figcaption>${side === 'L' ? '左' : '右'}・${n.replace('.png', '')}</figcaption></figure>`; }
-      else html += `<div class="none">${side === 'L' ? '左' : '右'}：この生成物はbuildできなかった（画面なし）</div>`;
+      else {
+        const mj = path.join(measureRoot, `${g.cs}-${cond}-r${g.rep}.json`);
+        const err = fs.existsSync(mj) ? JSON.parse(fs.readFileSync(mj, 'utf8')).error : 'not measured';
+        const why = err === 'build failed' ? 'この生成物はbuildできなかった' : /^server not ready/.test(err ?? '') ? 'この生成物はbuildの後に頁を返さなかった' : '画面を撮れなかった（測定の失敗）';
+        html += `<div class="none">${side === 'L' ? '左' : '右'}：${why}（画面なし）</div>`;
+      }
     }
     html += `</div>`;
   }
@@ -44,9 +56,9 @@ order.forEach((g, i) => {
 html += '</body></html>\n';
 fs.writeFileSync(path.join(outDir, 'index.html'), html);
 const keyText = JSON.stringify(key, null, 1) + '\n';
-fs.writeFileSync(path.join(outDir, 'key.json'), keyText);
+fs.writeFileSync(path.join(keyDir, 'key.json'), keyText);
 fs.writeFileSync(path.join(outDir, 'judgements.json'), JSON.stringify(judgements, null, 1) + '\n');
 fs.mkdirSync(resultsDir, {recursive: true});
 fs.writeFileSync(path.join(resultsDir, 'blind-pairs.json'), JSON.stringify({schema: 'asc-1880-blind-pairs/v1', pairs: judgements.pairs.map((p) => p.id), keySha256: crypto.createHash('sha256').update(keyText).digest('hex'),
-  note: '対応表（key.json）はrepositoryの外に置き、ownerの記入の後に開ける。Bの生成物は同じケース・回のB対AとB対Cの両方の組に出るため、同じ画面が2つの組に現れ、盲検が部分的に破れうる'}, null, 1) + '\n');
+  note: '対応表（key.json）はrepositoryの外（ownerの開く頁とは別のdirectory）に置き、このfileをownerの記入の前にcommitしてから、記入の後に開ける。Bの生成物は同じケース・回のB対AとB対Cの両方の組に出るため、同じ画面が2つの組に現れ、盲検が部分的に破れうる'}, null, 1) + '\n');
 console.log(JSON.stringify({pairs: key.pairs.length, outDir}));

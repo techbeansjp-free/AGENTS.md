@@ -100,3 +100,10 @@ export async function focusWalk(newPage, url, opts = {}) {
     control: {stops: control.seen.length, visible: control.seen.filter((f) => f.ring).length}};
 }
 export const passOf = (pass) => ({...pass, passed: Object.values(pass).filter(Boolean).length, total: Object.keys(pass).length});
+// 条件が成り立つまで待つ（hostの負荷で描画が遅れても偶然の不合格にしない）。最後の値を返す。
+export async function until(fn, ms = 4000, step = 100) {
+  const t0 = Date.now();
+  let v = await fn();
+  while (!v && Date.now() - t0 < ms) { await new Promise((r) => setTimeout(r, step)); v = await fn(); }
+  return v;
+}
