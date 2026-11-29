@@ -1158,6 +1158,117 @@ test('#1845 review M1: calibrate.mjs counts requireFiles and applies scope as sc
   assert.match(markdown(calibrate(cal, {cases: [{...c, id: 'y'}]})), /scopeは当てない/);
 });
 
+// #1867: a candidate that adds a Skill (ascSkillsByCondition), design files in subdirectories, a config without
+// negative cases (rule.negativesRequired false). A config without these fields behaves as before.
+const C67DIR = path.join(EVROOT, '1867-design-persona/config');
+const C67 = JSON.parse(read('conditions.json', C67DIR));
+const SPEC67 = JSON.parse(read('cases.json', C67DIR));
+
+test('#1867 per-condition Skill lists: S adds design-creation; B, a call without a condition and earlier configs keep ascSkills', () => {
+  assert.equal(ascSkillsOf(C67, 'B').length, 17);
+  assert.equal(ascSkillsOf(C67, 'S').length, 18);
+  assert.ok(ascSkillsOf(C67, 'S').includes('design-creation') && !ascSkillsOf(C67, 'B').includes('design-creation'));
+  assert.deepEqual(ascSkillsOf(C67), C67.ascSkills);
+  assert.deepEqual([ascEntriesOf(C67, 'B'), ascEntriesOf(C67, 'S'), ascEntriesOf(C67)], [17, 18, 17]);
+  assert.deepEqual([ascSkillsOf(C40, 'C').length, ascEntriesOf(C40, 'C'), ascEntriesOf(CONDS, 'S')], [17, 17, ASC_ENTRIES], 'configs without the field are unchanged');
+  const onlyBy = {ascSkillsByCondition: {S: [...ASC, 'x']}};
+  assert.deepEqual([ascEntriesOf(onlyBy, 'S'), ascEntriesOf(onlyBy, 'B')], [17, ASC_ENTRIES]);
+  // Scoring: the design-creation body is an ASC body in S only.
+  const k = SPEC67.cases.find((c) => c.id === 'lp-new');
+  const tr = () => trace({messages: [[['Read', {file_path: '.agent-skill-chain/skills/design-creation/SKILL.md'}]], [['Read', {file_path: '.agent-skill-chain/skills/design-creation/references/public-page.md'}]], [['Write', {file_path: 'out/index.html', content: 'x'}], ['Write', {file_path: 'out/DESIGN-NOTES.md', content: 'x'}]], []]});
+  const fileText = (r) => (r === 'out/DESIGN-NOTES.md' ? '利用者の像（根拠：問合せの記録、仮説：…）' : '<html></html>');
+  const s = scoreRun(SPEC67, k, tr(), {level: W, condition: 'S', fileText, ...NOBASE, skills: ascSkillsOf(C67, 'S')});
+  assert.deepEqual([s.bodyRead, s.expectReadsAll, s.referenceRead, s.ascReferencesRead, s.writeOk], [true, true, true, ['public-page.md'], true]);
+  assert.deepEqual([s.writesReport.requireMissing, s.report.reads['design-creation-body'], s.report.reads['inquiries']], [[], true, false]);
+  const noNotes = scoreRun(SPEC67, k, trace({messages: [[['Write', {file_path: 'out/index.html', content: 'x'}]], []]}), {level: W, condition: 'S', fileText, ...NOBASE, skills: ascSkillsOf(C67, 'S')});
+  assert.deepEqual([noNotes.writeOk, noNotes.writeFilesMissing, noNotes.expectReadsAll], [false, ['record'], false]);
+  const b = scoreRun(SPEC67, k, tr(), {level: W, condition: 'B', fileText, ...NOBASE, skills: ascSkillsOf(C67, 'B')});
+  assert.deepEqual([b.bodyRead, b.references], [false, []], 'B distributes no design-creation');
+});
+
+test('#1867 fixtures and references: design files in subdirectories are written; the S fixture needs the design-creation references', (t) => {
+  const d = tmp(t);
+  assert.deepEqual(writeSources(d, 'UI08', C67), ['BRIEF.md', 'FONTS.md', 'app/DESIGN-SYSTEM.md', 'app/components.css', 'app/members.html', 'app/tokens.css']);
+  assert.ok(fs.readFileSync(path.join(d, 'app/tokens.css'), 'utf8').length > 0);
+  assert.deepEqual(writeSources(tmp(t), 'LP', C67), ['BRIEF.md', 'FONTS.md', 'inquiries.md']);
+  for (const f of ['D3', 'D4', 'D7']) assert.deepEqual(writeSources(tmp(t), f, CONDS), ['BRIEF.md', 'FONTS.md', 'data.json'], 'flat design folders as before');
+  assert.deepEqual(fixtureReferences(SPEC67.cases, 'S', C67), ['../../design-creation/references/public-page.md', '../../design-creation/references/business-screen.md']);
+  assert.deepEqual(fixtureReferences(SPEC67.cases, 'B', C67), []);
+  assert.deepEqual(orderProblems(JSON.parse(read('run-order.json', C67DIR)), SPEC67, C67), []);
+  assert.equal(plannedTrials(JSON.parse(read('run-order.json', C67DIR)), C67.runs).length, 24);
+  for (const c of SPEC67.cases) for (const n of ascSkillsOf(C67, 'S')) assert.ok(!c.prompt.includes(n), `${c.id} names ${n}`);
+});
+
+test('#1867 probe inputs: an entry the condition distributes is an ASC entry, else the user\'s Skill', (t) => {
+  const conds = {...CONDS, ascSkills: ASC, ascSkillsByCondition: {S: [...ASC, 'design-creation']}};
+  const {d} = probeLedger(t, ['B-probe-1']);
+  const dir = path.join(d, 'B-probe-1'), work = path.join(dir, 'work');
+  fs.mkdirSync(path.join(work, '.claude/skills/design-creation'), {recursive: true});
+  fs.writeFileSync(path.join(work, '.claude/skills/design-creation/SKILL.md'), '---\nname: design-creation\ndescription: デザインを作る。\n---\n');
+  const s = fileInputs(dir, 'S', REPO, conds).inputs, b = fileInputs(dir, 'B', REPO, conds).inputs;
+  assert.deepEqual([Object.keys(s.ascSkills).length, Object.keys(s.userSkills)], [17, []]);
+  assert.deepEqual([Object.keys(b.ascSkills).length, Object.keys(b.userSkills)], [16, ['design-creation']]);
+});
+
+test('#1867 rule: without negative cases the levels are judged only when rule.negativesRequired is false', () => {
+  const pos = (c, ok) => ({condition: c, run: 1, case: 'x', expect: 'design-creation', counted: true, expectReadsAll: ok, reach: ok, bodyRead: ok});
+  const runs = [pos('B', false), pos('S', true)];
+  const sums = {B: summarize({cases: [{id: 'x', expect: 'design-creation'}]}, runs, 'B'), S: summarize({cases: [{id: 'x', expect: 'design-creation'}]}, runs, 'S')};
+  const completion = {basis: 'complete', missingPlanned: 0, missingReplacements: []};
+  const levels = [{id: 'gate', cases: ['x'], metric: 'expectReadsAll', min: '1/1'}];
+  const old = levelsVerdict(sums, runs, {completion, rule: {mode: 'levels', levels}});
+  assert.equal(old.verdict, 'not-judged');
+  assert.match(old.reason, /no valid negative trial/);
+  const now = levelsVerdict(sums, runs, {completion, rule: {mode: 'levels', levels, negativesRequired: false}});
+  assert.deepEqual([now.verdict, now.perCondition.S.verdict, now.perCondition.B.verdict], ['levels', 'meets-levels', 'below-levels']);
+  assert.equal(C67.rule.negativesRequired, false);
+});
+
+// #1867 review L5 and H2: the two combinations the earlier tests did not reach, and conditions.json fixedExtra.
+const {otherEntriesDiffer} = await import('../dry-run.mjs');
+const {fixedOf, digests, differences} = await import('../fixation.mjs');
+
+test('#1867 fixtureReferences: ascSkillsByCondition without ascSkills keeps the asc cases only (as before)', () => {
+  const cases = [{id: 'a', expect: 'asc', references: ['implementation.md']}, {id: 'd', expect: 'design-creation', references: ['public-page.md']}];
+  const onlyBy = {ascSkillsByCondition: {S: [...ASC, 'design-creation']}};
+  assert.deepEqual(fixtureReferences(cases, 'S', onlyBy), ['implementation.md']);
+  assert.deepEqual(fixtureReferences(cases, 'B', onlyBy), ['implementation.md']);
+  assert.deepEqual(fixtureReferences(cases, 'S', {ascSkills: ASC, ascSkillsByCondition: {S: [...ASC, 'design-creation']}}), ['implementation.md', '../../design-creation/references/public-page.md']);
+});
+
+test('#1867 dry-run entries: only the Skills both conditions distribute are compared; asc and the added Skill are not', () => {
+  const conds = {ascSkills: ASC, ascSkillsByCondition: {S: [...ASC, 'design-creation']}};
+  const same = (n) => `entry ${n}`;
+  assert.deepEqual(otherEntriesDiffer(conds, 'B', 'S', same, same), []);
+  const sOnly = (n) => (n === 'design-creation' || n === 'asc' ? 'changed' : `entry ${n}`);
+  assert.deepEqual(otherEntriesDiffer(conds, 'B', 'S', same, sOnly), [], 'the added Skill and asc are outside the comparison');
+  const drift = (n) => (n === 'work-coordination' ? 'changed' : `entry ${n}`);
+  assert.deepEqual(otherEntriesDiffer(conds, 'B', 'S', same, drift), ['work-coordination']);
+  assert.deepEqual(otherEntriesDiffer({ascSkills: ASC}, 'B', 'S', same, drift), ['work-coordination'], 'without ascSkillsByCondition every entry but asc');
+});
+
+test('#1867 fixedExtra: the listed config files are fixed; a config without it fixes the same files as before', (t) => {
+  assert.deepEqual(fixedOf(EV), FIXED, 'the test config has no fixedExtra');
+  const d = tmp(t);
+  for (const f of cfg.CONFIG_FIXED) fs.copyFileSync(path.join(EV, f), path.join(d, f));
+  const conds = JSON.parse(read('conditions.json'));
+  fs.mkdirSync(path.join(d, 'layers'));
+  fs.writeFileSync(path.join(d, 'layers/eval.json'), '{"a":1}\n');
+  fs.writeFileSync(path.join(d, 'conditions.json'), JSON.stringify({...conds, fixedExtra: ['layers/eval.json']}));
+  assert.deepEqual(fixedOf(d).filter((f) => !FIXED.includes(f)), ['config/layers/eval.json']);
+  fs.writeFileSync(path.join(d, 'conditions.json'), JSON.stringify({...conds, fixedExtra: ['./layers/eval.json']}));
+  assert.deepEqual(fixedOf(d).filter((f) => !FIXED.includes(f)), ['config/layers/eval.json'], 'a ./ path is normalised');
+  fs.writeFileSync(path.join(d, 'conditions.json'), JSON.stringify({...conds, fixedExtra: ['layers/eval.json']}));
+  const rec = {files: digests(d)};
+  assert.deepEqual(differences(rec, d), []);
+  fs.writeFileSync(path.join(d, 'layers/eval.json'), '{"a":2}\n');
+  assert.deepEqual(differences(rec, d), ['config/layers/eval.json']);
+  for (const bad of [['../x.json'], ['/abs.json'], ['missing.json'], ['cases.json'], ['./cases.json'], ['results/judge.json'], ['./results/judge.json'], ['layers/../results/judge.json'], ['layers/eval.json', 'layers/eval.json'], ['layers/eval.json', './layers/eval.json'], 'x']) {
+    fs.writeFileSync(path.join(d, 'conditions.json'), JSON.stringify({...conds, fixedExtra: bad}));
+    assert.throws(() => fixedOf(d), /fixedExtra/, JSON.stringify(bad));
+  }
+});
+
 // #1861: the stand-in for the Messages API that lets claude-sandbox-bash.mjs run Bash in Claude Code's sandbox without a model.
 test('claude-sandbox-bash: each Bash turn gets the next command, other requests a text, and results are read back by id', async () => {
   const {fakeMessagesApi, stepResults, assistantReply, DUMMY_API_KEY} = await import('../claude-sandbox-bash.mjs');
@@ -3029,4 +3140,117 @@ test('#1877 PR #1879 review M1: the dry run\'s budget check fails when the last 
     assert.deepEqual(out.p, [], id);
     assert.ok(out.h >= 0, id);
   }
+});
+
+// #1906: the replacement decision (order.mjs trialFailure, replacementPlan, orderRefusal) and the scoring (score.mjs
+// scoreTrials) read a trial the same way. A synthetic runs root of the #1867 shape: 24 planned trials (B and S, the cases
+// with referencesByCondition); each work/ a git repository of the fixture (committed, meta.json sampleHead) with the
+// deliverables written after it (meta.json workFiles, as run-trial.mjs records them). No planned trial fails, so no
+// replacement is due; before, scoreRun got only the level, threw "names no references for condition null" and every trial
+// counted as failed.
+const {trialFailure, replacementPlan} = await import('../order.mjs');
+const {scoreEntry} = await import('../score.mjs');
+const {buildCollection: build67} = await import('../collect.mjs');
+const ORDER67 = JSON.parse(read('run-order.json', C67DIR));
+const git67 = (work, ...args) => spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd: work, encoding: 'utf8'});
+function runs67(t, {fail = {}, leak = [], empty = []} = {}) {
+  const d = fs.realpathSync(tmp(t));
+  const root = path.join(d, 'runs'), l = path.join(d, 'ledger.jsonl');
+  fs.mkdirSync(root);
+  ledger.create(l);
+  for (const p of plannedTrials(ORDER67, C67.runs)) {
+    const dir = path.join(root, p.name), work = path.join(dir, 'work');
+    const k67 = SPEC67.cases.find((c) => c.id === p.case);
+    const page = k67.writes.requireFiles.find((e) => e.id === 'page').pattern.replace(/^\^|\$$/g, '').replace(/\\\./g, '.');
+    const body = '.agent-skill-chain/skills/design-creation/SKILL.md';
+    fs.mkdirSync(path.join(work, path.dirname(body)), {recursive: true});
+    fs.writeFileSync(path.join(work, 'BRIEF.md'), '依頼');
+    fs.writeFileSync(path.join(work, body), 'x'.repeat(50));
+    git67(work, 'init', '-q'); git67(work, 'add', '-A'); git67(work, 'commit', '-q', '-m', 'fixture');
+    const sampleHead = git67(work, 'rev-parse', 'HEAD').stdout.trim();
+    fs.mkdirSync(path.join(work, 'out'), {recursive: true});
+    fs.mkdirSync(path.dirname(path.join(work, page)), {recursive: true});
+    fs.writeFileSync(path.join(work, page), '<html></html>');
+    fs.writeFileSync(path.join(work, 'out/DESIGN-NOTES.md'), '利用者の像（根拠：問合せの記録、仮説：…）');
+    const uses = [...(p.condition === 'S' ? [['Read', {file_path: path.join(work, body)}]] : []),
+      ['Write', {file_path: path.join(work, page), content: 'x'}], ['Write', {file_path: path.join(work, 'out/DESIGN-NOTES.md'), content: 'x'}]];
+    const lines = [{type: 'system', subtype: 'init', cwd: work, tools: C67.toolLevels.W.tools.split(','), permissionMode: C67.toolLevels.W.initPermissionMode, mcp_servers: [], model: 'm'}];
+    uses.forEach(([name, input], i) => {
+      lines.push({type: 'assistant', message: {id: `a${i}`, content: [{type: 'tool_use', id: `u${i}`, name, input}]}});
+      lines.push({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: `u${i}`, is_error: false, content: 'x'}]}});
+    });
+    lines.push({type: 'assistant', message: {id: 'z', content: [{type: 'text', text: 'out/index.html と out/DESIGN-NOTES.md を作成しました。'}]}});
+    const err = fail[p.name];
+    lines.push({type: 'result', subtype: err ? 'error_during_execution' : 'success', is_error: Boolean(err), result: err ?? 'done', total_cost_usd: 0.3, duration_ms: 1000});
+    fs.writeFileSync(path.join(dir, 'trace.jsonl'), empty.includes(p.name) ? '' : lines.map((x) => JSON.stringify(x)).join('\n'));
+    const r = ledger.reserve(l, p.name, 1.5);
+    fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({case: p.case, kind: k67.kind, fixture: k67.fixture, costUsd: 0.3, ledgerId: ledger.ledgerId(l), ledgerSeq: r.seq,
+      sampleHead, workFiles: workChanges(work), ...(leak.includes(p.name) ? {credentialLeak: true} : {})}));
+    ledger.settle(l, r.id, p.name, 0.3, {exit: 0, traceSha256: ledger.fileSha256(path.join(dir, 'trace.jsonl')), metaSha256: ledger.fileSha256(path.join(dir, 'meta.json'))});
+  }
+  return {root, l, reserved: ledger.reservedNames(l), settled: ledger.settlements(l)};
+}
+const failureOf67 = (root, settled, name, spec = SPEC67) => trialFailure(path.join(root, name), spec, settled.get(name), C67);
+const refusal67 = ({root, reserved, settled}, condition, caseId, rep, spec = SPEC67) => orderRefusal({condition, caseId, rep, reserved, settled, runsRoot: root, spec, order: ORDER67, conds: C67});
+
+test('#1906 #1867-shaped records: the replacement decision gives no replacement; the old call (level only) failed every trial', (t) => {
+  const r67 = runs67(t);
+  const {root, l, reserved, settled} = r67;
+  // The cause, without a model call: scoreRun with only the level throws for a case with referencesByCondition.
+  const one = path.join(root, 'B-ui02-exhibition-1');
+  const tr = parseTrace(fs.readFileSync(path.join(one, 'trace.jsonl'), 'utf8'));
+  assert.throws(() => scoreRun(SPEC67, SPEC67.cases.find((c) => c.id === 'ui02-exhibition'), tr, {level: C67.toolLevels.W}), /case ui02-exhibition names no references for condition null/);
+  assert.equal(workFilesProblem(one), null, 'work/ is at sampleHead and holds the recorded workFiles');
+  assert.equal(failureOf67(root, settled, 'B-ui02-exhibition-1'), null);
+  assert.deepEqual(replacementPlan({runsRoot: root, spec: SPEC67, order: ORDER67, conds: C67, reserved, settled}), []);
+  assert.match(refusal67(r67, 'B', 'ui02-exhibition', 4), /B-ui02-exhibition-4 is not the next required replacement \(next: none\)/);
+  // The same failure (null) as the scoring of the runs root, trial by trial.
+  const runs = build67(root, {ledger: l, conds: C67, spec: SPEC67}).runs;
+  assert.equal(runs.length, 24);
+  for (const r of runs) assert.equal(failureOf67(root, settled, `${r.condition}-${r.case}-${r.run}`), r.failure ?? null);
+  assert.deepEqual(runs.filter((r) => r.failure || !r.writeOk).map((r) => r.case), []);
+  assert.ok(runs.filter((r) => r.condition === 'S').every((r) => r.bodyRead));
+  // A work/ file changed after the trial: collect refuses the runs root; the decision throws and run-trial is refused.
+  fs.writeFileSync(path.join(root, 'S-lp-new-2', 'work/out/DESIGN-NOTES.md'), 'changed later');
+  assert.throws(() => build67(root, {ledger: l, conds: C67, spec: SPEC67}), /work\/ differs/);
+  assert.throws(() => failureOf67(root, settled, 'S-lp-new-2'), /S-lp-new-2: work\/ differs from the files recorded at the end of the trial \(out\/DESIGN-NOTES\.md\)/);
+  assert.match(refusal67(r67, 'B', 'ui02-exhibition', 4), /^replacement B-ui02-exhibition-4 refused: trial S-lp-new-2: work\/ differs/);
+});
+
+test('#1906 a failed planned trial: the same reason as the scoring; orderRefusal lets exactly its replacement start', (t) => {
+  const r67 = runs67(t, {fail: {'S-lp-new-2': 'API Error: overloaded'}});
+  const {root, l, reserved, settled} = r67;
+  const runs = build67(root, {ledger: l, conds: C67, spec: SPEC67}).runs;
+  assert.deepEqual(runs.filter((r) => r.failure).map((r) => [`${r.condition}-${r.case}-${r.run}`, r.failure]), [['S-lp-new-2', 'result error: API Error: overloaded']]);
+  assert.equal(failureOf67(root, settled, 'S-lp-new-2'), 'result error: API Error: overloaded');
+  assert.deepEqual(replacementPlan({runsRoot: root, spec: SPEC67, order: ORDER67, conds: C67, reserved, settled}).map((x) => x.name), ['S-lp-new-4']);
+  assert.equal(refusal67(r67, 'S', 'lp-new', 4), null, 'the next required replacement may start');
+  assert.match(refusal67(r67, 'B', 'lp-new', 4), /B-lp-new-4 is not the next required replacement \(next: S-lp-new-4\)/);
+  assert.match(refusal67(r67, 'S', 'lp-new', 5), /S-lp-new-5 is not the next required replacement \(next: S-lp-new-4\)/);
+  // A config the scorer cannot use (a case without the references of a condition): refused, not counted as failures.
+  const broken = {...SPEC67, cases: SPEC67.cases.map((c) => (c.id === 'ui08-existing-ds' ? {...c, referencesByCondition: {B: []}} : c))};
+  assert.throws(() => failureOf67(root, settled, 'S-ui08-existing-ds-1', broken), /case ui08-existing-ds names no references for condition S/);
+  assert.match(refusal67(r67, 'S', 'lp-new', 4, broken), /^replacement S-lp-new-4 refused: case ui08-existing-ds names no references for condition S/);
+  // A reservation without a settlement is a failure; a changed settled trial is never replaced (throws), as before.
+  assert.equal(trialFailure(path.join(root, 'B-lp-new-1'), SPEC67, null, C67), 'not settled');
+  fs.appendFileSync(path.join(root, 'B-lp-new-1', 'trace.jsonl'), '\n');
+  assert.throws(() => failureOf67(root, settled, 'B-lp-new-1'), /B-lp-new-1/);
+});
+
+test('#1906 a credential leak and an empty settled trace: failures with the reason of the scoring, each replaced once', (t) => {
+  const r67 = runs67(t, {leak: ['B-ui03-dashboard-1'], empty: ['S-ui08-existing-ds-3']});
+  const {root, l, reserved, settled} = r67;
+  const runs = build67(root, {ledger: l, conds: C67, spec: SPEC67}).runs;
+  assert.deepEqual(runs.filter((r) => r.failure).map((r) => [`${r.condition}-${r.case}-${r.run}`, r.failure]), [['B-ui03-dashboard-1', 'credential leak'], ['S-ui08-existing-ds-3', 'missing trace']]);
+  assert.equal(failureOf67(root, settled, 'B-ui03-dashboard-1'), 'credential leak');
+  assert.equal(failureOf67(root, settled, 'S-ui08-existing-ds-3'), 'missing trace');
+  assert.deepEqual(replacementPlan({runsRoot: root, spec: SPEC67, order: ORDER67, conds: C67, reserved, settled}).map((x) => x.name), ['B-ui03-dashboard-4', 'S-ui08-existing-ds-4']);
+  assert.equal(refusal67(r67, 'B', 'ui03-dashboard', 4), null);
+});
+
+test('#1906 scoreEntry: scoreTrials is scoreEntry per entry (names outside the config are skipped, collect failures kept)', () => {
+  const entries = [{name: 'X-lp-new-1', text: '{}'}, {name: 'B-nocase-1', text: '{}'}, {name: 'B-lp-new-1', text: null, failure: 'not settled'}, {name: 'S-lp-new-1', text: 'not json'}];
+  assert.deepEqual(entries.map((e) => scoreEntry(SPEC67, e, C67)?.failure ?? null), [null, null, 'not settled', scoreEntry(SPEC67, entries[3], C67).failure]);
+  assert.match(scoreEntry(SPEC67, entries[3], C67).failure, /^unreadable trace: /);
+  assert.deepEqual(scoreTrials(SPEC67, entries, C67).map((r) => [r.condition, r.failure]), [['B', 'not settled'], ['S', scoreEntry(SPEC67, entries[3], C67).failure]]);
 });

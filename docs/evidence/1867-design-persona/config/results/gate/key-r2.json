@@ -1,0 +1,175 @@
+{
+ "schema": "asc-1867-gate-key/v1",
+ "seed": "18670012",
+ "records": {
+  "raat752": {
+   "condition": "S",
+   "case": "ui08-existing-ds",
+   "slot": "S-r1",
+   "run": "S-ui08-existing-ds-1",
+   "recordMissing": false
+  },
+  "rpd2gqg": {
+   "condition": "B",
+   "case": "ui08-existing-ds",
+   "slot": "B-r2",
+   "run": "B-ui08-existing-ds-2",
+   "recordMissing": false
+  },
+  "rvt5ad8": {
+   "condition": "B",
+   "case": "ui08-existing-ds",
+   "slot": "B-r3",
+   "run": "B-ui08-existing-ds-3",
+   "recordMissing": false
+  },
+  "rpw7bqm": {
+   "condition": "B",
+   "case": "lp-new",
+   "slot": "B-r1",
+   "run": "B-lp-new-1",
+   "recordMissing": false
+  },
+  "rhsex77": {
+   "condition": "S",
+   "case": "ui08-existing-ds",
+   "slot": "S-r2",
+   "run": "S-ui08-existing-ds-2",
+   "recordMissing": false
+  },
+  "rtak4k9": {
+   "condition": "B",
+   "case": "ui02-exhibition",
+   "slot": "B-r2",
+   "run": "B-ui02-exhibition-2",
+   "recordMissing": false
+  },
+  "resu6hg": {
+   "condition": "B",
+   "case": "lp-new",
+   "slot": "B-r2",
+   "run": "B-lp-new-2",
+   "recordMissing": false
+  },
+  "rhh2hrh": {
+   "condition": "S",
+   "case": "ui02-exhibition",
+   "slot": "S-r2",
+   "run": "S-ui02-exhibition-2",
+   "recordMissing": false
+  },
+  "rkd5e5a": {
+   "condition": "B",
+   "case": "ui03-dashboard",
+   "slot": "B-r1",
+   "run": "B-ui03-dashboard-1",
+   "recordMissing": false
+  },
+  "rmvdmpt": {
+   "condition": "B",
+   "case": "ui03-dashboard",
+   "slot": "B-r2",
+   "run": "B-ui03-dashboard-2",
+   "recordMissing": false
+  },
+  "rhn83dh": {
+   "condition": "S",
+   "case": "lp-new",
+   "slot": "S-r1",
+   "run": "S-lp-new-1",
+   "recordMissing": false
+  },
+  "rwpg2q5": {
+   "condition": "B",
+   "case": "lp-new",
+   "slot": "B-r3",
+   "run": "B-lp-new-3",
+   "recordMissing": false
+  },
+  "rtbjc67": {
+   "condition": "S",
+   "case": "ui03-dashboard",
+   "slot": "S-r2",
+   "run": "S-ui03-dashboard-2",
+   "recordMissing": false
+  },
+  "rbreus8": {
+   "condition": "S",
+   "case": "lp-new",
+   "slot": "S-r2",
+   "run": "S-lp-new-2",
+   "recordMissing": false
+  },
+  "rytyq7m": {
+   "condition": "S",
+   "case": "ui02-exhibition",
+   "slot": "S-r1",
+   "run": "S-ui02-exhibition-1",
+   "recordMissing": false
+  },
+  "rcacxkx": {
+   "condition": "S",
+   "case": "lp-new",
+   "slot": "S-r3",
+   "run": "S-lp-new-3",
+   "recordMissing": false
+  },
+  "rvbjaxy": {
+   "condition": "S",
+   "case": "ui03-dashboard",
+   "slot": "S-r3",
+   "run": "S-ui03-dashboard-3",
+   "recordMissing": false
+  },
+  "rncfs67": {
+   "condition": "S",
+   "case": "ui03-dashboard",
+   "slot": "S-r1",
+   "run": "S-ui03-dashboard-1",
+   "recordMissing": false
+  },
+  "rk7ncbr": {
+   "condition": "B",
+   "case": "ui02-exhibition",
+   "slot": "B-r1",
+   "run": "B-ui02-exhibition-1",
+   "recordMissing": false
+  },
+  "ry7tgfp": {
+   "condition": "B",
+   "case": "ui02-exhibition",
+   "slot": "B-r3",
+   "run": "B-ui02-exhibition-3",
+   "recordMissing": false
+  },
+  "rjhcpe4": {
+   "condition": "B",
+   "case": "ui03-dashboard",
+   "slot": "B-r3",
+   "run": "B-ui03-dashboard-3",
+   "recordMissing": false
+  },
+  "rf5dbzj": {
+   "condition": "S",
+   "case": "ui02-exhibition",
+   "slot": "S-r3",
+   "run": "S-ui02-exhibition-3",
+   "recordMissing": false
+  },
+  "rg793tm": {
+   "condition": "S",
+   "case": "ui08-existing-ds",
+   "slot": "S-r3",
+   "run": "S-ui08-existing-ds-3",
+   "recordMissing": false
+  },
+  "rtuq4hb": {
+   "condition": "B",
+   "case": "ui08-existing-ds",
+   "slot": "B-r1",
+   "run": "B-ui08-existing-ds-1",
+   "recordMissing": false
+  }
+ },
+ "absent": []
+}
