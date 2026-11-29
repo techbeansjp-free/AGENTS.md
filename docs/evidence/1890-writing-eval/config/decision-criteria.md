@@ -6,7 +6,7 @@
 
 - 生成：この規則・[cases.json](cases.json)・[conditions.json](conditions.json)・[release.json](release.json)・[run-order.json](run-order.json)・土台の#1876の設定（`extends`）・共通の仕組みの固定のmodule（`fixation.mjs`がsha256で照合する）。
 - 層1・層2の設定（`conditions.json`の`fixedExtra`で固定に加えた）：[layers/gold.json](layers/gold.json)・[layers/calibration-pairs.json](layers/calibration-pairs.json)・[layers/calibration-key.json](layers/calibration-key.json)。
-- 道具（下の「道具の固定」の表のsha256。各段階の前に照合し、違えばその段階を行わない）：共通の仕組みの`text-check.mjs`・`pair-judge.mjs`・`blind-pairs.mjs`・`candidate.mjs`、このIssueの`../decide/decide.mjs`・`../layer2/build-calibration.mjs`・`../layer1/blind-confirm.mjs`・`../layer3/owner-page.mjs`。
+- 道具（下の「道具の固定」の表のsha256。各段階の前に照合し、違えばその段階を行わない）：共通の仕組みの`text-check.mjs`・`pair-judge.mjs`・`blind-pairs.mjs`・`candidate.mjs`、このIssueの`../decide/decide.mjs`・`../layer2/build-calibration.mjs`・`../layer1/blind-confirm.mjs`・`../layer3/owner-page.mjs`・`../layer3/pair-input.mjs`。
 - 層1の材料の写し`../cases/`：`conditions.json`のfixtureと同じ中身であることを`../layer1/calibrate.test.mjs`が確かめる（固定の`conditions.json`を介して固定される）。
 
 ## 決まっていること
@@ -90,10 +90,13 @@
 
 ```text
 tools-fixed
-fe962437d83ec10b708425142ef76370ed79b2528e2d074e3b10ebe1530c3600 docs/evidence/shared-harness/text-check.mjs
-bd6712b003029ca38f4e6d1c9b730ef85f137e64a3c6842fba2377cae5f5ebdd docs/evidence/shared-harness/pair-judge.mjs
+77a59de3a5f33b64bd2a927a117f2ff5d836e7146910733bfc40009a9921eb15 docs/evidence/shared-harness/text-check.mjs
+2995641c057e4e4fe2405cac7e942fc512d02f68e10ee46713f225a5caa7dbba docs/evidence/shared-harness/pair-judge.mjs
 8aeae76d93668485908898106842a3e425bd6281f5895ec0605216fa18325aeb docs/evidence/shared-harness/blind-pairs.mjs
 5a8672ceaf4c7083192612802deb65c3001ef341d65afb73a4bf08d3d74dee5a docs/evidence/shared-harness/candidate.mjs
-95c5c0c866d83834cc8efb711e396077e1225e1ca041481cd039a42525ca8cf3 docs/evidence/1890-writing-eval/decide/decide.mjs
+d887aeff911f4ccf99bc2860071b34fecfa9c491c15464557578dab34f1e4c3d docs/evidence/1890-writing-eval/decide/decide.mjs
 6342971966a75e749f4c564f8f6128b17d7bb60467099801f0bd150f12da861e docs/evidence/1890-writing-eval/layer2/build-calibration.mjs
+1b58056ef88fe2ad7d8a4a637c00a30311d1f11f2ebaf98ab425abdaf1daa889 docs/evidence/1890-writing-eval/layer1/blind-confirm.mjs
+7da8b7a4b8ef80e182fc9c5c3b02648fcee3723b492ef20d969708b066ae401a docs/evidence/1890-writing-eval/layer3/owner-page.mjs
+7e39bed2d0ec230771031234bdef29763499f94be3149b0f4dd145bddebcc543 docs/evidence/1890-writing-eval/layer3/pair-input.mjs
 ```
