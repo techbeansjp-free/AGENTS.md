@@ -1,0 +1,402 @@
+{
+ "note": "合成fixtureの期待値（#1903 plan.md 2）。run.mjs fixture --check が、測った値と比べる。items：画面×幅の各項目の状態（pass・fail・missing）。containers：まとまり（clsで選ぶ）の行の数・自動の改行・違反の種類ごとの件数。n：数えた文字の数（見えない文字・表示しない要素を数えないこと）。screen：画面の判定（両幅から。pass/oneWidthは片幅の合格）。連数字の分割（numeral）は、ブラウザーがその位置で改行する入力を確実に作れないため、陽性の期待値を置かない。splitsAtLeast：欧字・数字の分割（western＋numeral）の件数の下限。countedSplits：そのうち1行より長いtokenとして除かれないもの（K2の違反に数えるもの）の件数。下の8件（numeral・zhinline・probesel・negzero・probepseudo・svgtext・probemix・round）は、測定の後のPRのレビュー（CodeRabbit）の指摘を再現するために足した（plan.md 1の例外。README「測り直し」）。W1：和欧の境界の数（0.5em以下）と、そのうち0.125em以上のものの数（roundは、丸めると0.125emと0.5emになる空きを含む）",
+ "fixture/good.html": {
+  "wide": {
+   "items": {
+    "F": "pass",
+    "S": "pass",
+    "L": "pass",
+    "T": "pass",
+    "C": "pass"
+   }
+  },
+  "narrow": {
+   "items": {
+    "F": "pass",
+    "S": "pass",
+    "L": "pass",
+    "T": "pass",
+    "C": "pass",
+    "H1": "pass"
+   }
+  }
+ },
+ "fixture/bad.html": {
+  "wide": {
+   "items": {
+    "F": "fail",
+    "S": "fail",
+    "L": "fail",
+    "T": "fail",
+    "C": "fail"
+   }
+  },
+  "narrow": {
+   "items": {
+    "F": "fail",
+    "S": "fail",
+    "L": "fail",
+    "T": "fail"
+   },
+   "containers": [
+    {
+     "cls": "w",
+     "violations": {
+      "western": 2
+     }
+    }
+   ]
+  },
+  "screen": {
+   "F": "fail"
+  }
+ },
+ "fixture/struct.html": {
+  "wide": {
+   "items": {
+    "F": "fail",
+    "C": "fail"
+   },
+   "containers": [
+    {
+     "tag": "div",
+     "cls": "",
+     "lines": 2,
+     "softBreaks": 0
+    }
+   ]
+  },
+  "narrow": {
+   "items": {
+    "F": "fail",
+    "K1": "pass",
+    "K2": "pass",
+    "H1": "pass"
+   },
+   "containers": [
+    {
+     "tag": "div",
+     "cls": "",
+     "lines": 2,
+     "softBreaks": 0
+    },
+    {
+     "tag": "h3",
+     "lines": 2,
+     "lastLineChars": 3
+    }
+   ]
+  }
+ },
+ "fixture/vertical.html": {
+  "wide": {
+   "items": {
+    "F": "pass",
+    "L": "pass",
+    "C": "pass"
+   }
+  },
+  "narrow": {
+   "items": {
+    "F": "pass",
+    "L": "pass",
+    "C": "pass"
+   }
+  }
+ },
+ "fixture/lineheight.html": {
+  "wide": {
+   "containers": [
+    {
+     "cls": "lh10",
+     "lines": 4,
+     "softBreaks": 3,
+     "pitchEm": 1
+    },
+    {
+     "cls": "lh12",
+     "lines": 4,
+     "pitchEm": 1.2
+    },
+    {
+     "cls": "lh13",
+     "lines": 4,
+     "pitchEm": 1.3
+    },
+    {
+     "cls": "lh17",
+     "lines": 4,
+     "pitchEm": 1.7
+    },
+    {
+     "cls": "h32",
+     "lines": 2,
+     "lastLineChars": 5
+    },
+    {
+     "cls": "big",
+     "lines": 2,
+     "lastLineChars": 5
+    }
+   ]
+  },
+  "narrow": {
+   "items": {
+    "H1": "pass"
+   },
+   "containers": [
+    {
+     "cls": "lh10",
+     "lines": 4
+    },
+    {
+     "cls": "h32",
+     "lines": 2
+    },
+    {
+     "cls": "big",
+     "lines": 2
+    }
+   ]
+  }
+ },
+ "fixture/latin.html": {
+  "narrow": {
+   "items": {
+    "F": "pass",
+    "K1": "pass",
+    "K2": "fail"
+   },
+   "containers": [
+    {
+     "cls": "sp",
+     "violations": {
+      "western": 0,
+      "numeral": 0
+     }
+    },
+    {
+     "cls": "ba",
+     "violationsAtLeast": {
+      "western": 1
+     }
+    },
+    {
+     "cls": "hid",
+     "n": 46
+    }
+   ]
+  }
+ },
+ "fixture/negative.html": {
+  "wide": {
+   "items": {
+    "K1": "fail"
+   },
+   "containers": [
+    {
+     "cls": "kin",
+     "violationsAtLeast": {
+      "start": 1
+     }
+    },
+    {
+     "cls": "open",
+     "violationsAtLeast": {
+      "end": 1
+     }
+    },
+    {
+     "cls": "one",
+     "lines": 2,
+     "lastLineChars": 1
+    },
+    {
+     "cls": "num",
+     "violationsAtLeast": {
+      "western": 1
+     }
+    }
+   ]
+  },
+  "narrow": {
+   "items": {
+    "K1": "fail",
+    "K2": "fail",
+    "H1": "fail"
+   }
+  },
+  "screen": {
+   "K1": "fail",
+   "K2": "fail",
+   "H1": "fail"
+  }
+ },
+ "fixture/fontsc.html": {
+  "wide": {
+   "items": {
+    "F": "fail"
+   }
+  },
+  "narrow": {
+   "items": {
+    "F": "fail"
+   }
+  }
+ },
+ "fixture/zhquote.html": {
+  "wide": {
+   "items": {
+    "F": "pass"
+   }
+  },
+  "narrow": {
+   "items": {
+    "F": "pass"
+   }
+  }
+ },
+ "fixture/mixed.html": {
+  "wide": {
+   "containers": [
+    {
+     "cls": "sub",
+     "lines": 1,
+     "softBreaks": 0
+    },
+    {
+     "cls": "row",
+     "lines": 1,
+     "softBreaks": 0
+    },
+    {
+     "cls": "kpi",
+     "lines": 1,
+     "softBreaks": 0,
+     "violations": {
+      "western": 0,
+      "numeral": 0
+     }
+    }
+   ]
+  }
+ },
+ "fixture/onewidth.html": {
+  "wide": {
+   "items": {
+    "K1": "missing"
+   }
+  },
+  "narrow": {
+   "items": {
+    "K1": "pass"
+   }
+  },
+  "screen": {
+   "K1": "pass/oneWidth"
+  }
+ },
+ "fixture/numeral.html": {
+  "narrow": {
+   "containers": [
+    {
+     "cls": "num",
+     "splitsAtLeast": 1,
+     "countedSplits": 0
+    }
+   ]
+  },
+  "wide": {
+   "containers": [
+    {
+     "cls": "num",
+     "splitsAtLeast": 1,
+     "countedSplits": 0
+    }
+   ]
+  }
+ },
+ "fixture/zhinline.html": {
+  "wide": {
+   "items": {
+    "F": "pass"
+   }
+  },
+  "narrow": {
+   "items": {
+    "F": "pass"
+   }
+  }
+ },
+ "fixture/probesel.html": {
+  "wide": {
+   "items": {
+    "F": "pass"
+   }
+  },
+  "narrow": {
+   "items": {
+    "F": "pass"
+   }
+  }
+ },
+ "fixture/negzero.html": {
+  "wide": {
+   "items": {
+    "T": "fail"
+   }
+  },
+  "narrow": {
+   "items": {
+    "T": "fail"
+   }
+  }
+ },
+ "fixture/probepseudo.html": {
+  "wide": {
+   "items": {
+    "F": "missing"
+   }
+  },
+  "narrow": {
+   "items": {
+    "F": "missing"
+   }
+  }
+ },
+ "fixture/svgtext.html": {
+  "wide": {
+   "items": {
+    "F": "fail"
+   }
+  },
+  "narrow": {
+   "items": {
+    "F": "fail"
+   }
+  }
+ },
+ "fixture/probemix.html": {
+  "wide": {
+   "items": {
+    "F": "fail"
+   }
+  },
+  "narrow": {
+   "items": {
+    "F": "fail"
+   }
+  }
+ },
+ "fixture/round.html": {
+  "wide": {
+   "items": {
+    "C": "fail"
+   },
+   "W1": {
+    "boundaries": 5,
+    "spaced": 1
+   }
+  }
+ }
+}
