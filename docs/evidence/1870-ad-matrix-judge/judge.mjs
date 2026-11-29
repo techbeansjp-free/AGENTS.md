@@ -226,22 +226,30 @@ export function validate(m, { resolver } = {}) {
 // Git作業treeの実体を読むresolver。
 export function gitResolver(dir) {
   const git = (args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
+  // Gitが「ない」と答えた（終了コードあり）ときだけfalse/nullにし、起動失敗・buffer超過は例外のまま呼出し元へ返す
+  const absent = (e) => typeof e.status === 'number' && e.code !== 'ENOBUFS';
+  const cache = new Map();
   return {
     commitExists: (sha) => {
       try {
         git(['cat-file', '-e', `${sha}^{commit}`]);
         return true;
-      } catch {
-        return false;
+      } catch (e) {
+        if (absent(e)) return false;
+        throw e;
       }
     },
     readFile: (sha, p) => {
-      try {
-        if (git(['cat-file', '-t', `${sha}:${p}`]).trim() !== 'blob') return null;
-        return git(['show', `${sha}:${p}`]);
-      } catch {
-        return null;
+      const key = `${sha}:${p}`;
+      if (!cache.has(key)) {
+        try {
+          cache.set(key, git(['cat-file', '-t', key]).trim() === 'blob' ? git(['show', key]) : null);
+        } catch (e) {
+          if (!absent(e)) throw e;
+          cache.set(key, null);
+        }
       }
+      return cache.get(key);
     },
     head: () => git(['rev-parse', 'HEAD']).trim(),
   };
@@ -437,46 +445,61 @@ export function judge(m, { resolver } = {}) {
       id: m.id,
       kind: m.kind,
       structure: 'not-applicable',
-      referencesResolved: Boolean(resolver),
+      referencesResolved: false,
       reasons: [{ label: 'not-applicable', reason: 'not-design-matrix', detail: m.kind }],
       note: SCOPE_NOTE,
     };
   }
   const p = m.pairing;
   const basisOk = isObj(p) && text(p.basis);
+  const cells = m.cells ?? {};
+  const conds = m.scope?.conditions;
+  // 対の組ごとの非対角の影響（範囲に含むCを含む）と根拠区分
+  const offDiagonalOf = (pairs) => {
+    const paired = new Map((pairs ?? []).map(([fr, dp]) => [fr, dp]));
+    const list = [];
+    m.matrix.forEach((row, i) =>
+      [...row].forEach((ch, j) => {
+        const fr = m.frs[i].id;
+        const dp = m.dps[j].id;
+        if (paired.get(fr) === dp) return;
+        const a = cells[cellKey(fr, dp)] ?? {};
+        if (ch === 'X' || (ch === 'C' && own(conds, a.condition) === 'include')) {
+          list.push({ fr, dp, cell: ch, basis: a.basis ?? null, constraint: a.constraint ?? null, evidence: a.evidence ?? m.matrixEvidence });
+        }
+      }),
+    );
+    return list;
+  };
+  // 候補どうしは、区分だけでなく満たさない前提の集合まで一致するときだけ同じ分類とみなす。
+  // 非対角の集合は対に依存するので、候補の間で一致するときだけ確定として出す。
+  const signature = (res) => canon([res.structure, [...new Set(res.reasons.map((x) => x.label))].sort()]);
+  const offKeys = (pairs) => canon(offDiagonalOf(pairs).map((o) => cellKey(o.fr, o.dp)).sort());
+  let offDiagonalAgrees = true;
   let r = classifyPairs(m, p?.pairs ?? null, basisOk);
   let assumptions = [];
   if (p?.alternatives?.length && basisOk) {
-    const alts = p.alternatives.map((a) => ({ pairs: a.pairs.map(([fr, dp]) => ({ fr, dp })), basis: a.basis ?? null, structure: classifyPairs(m, a.pairs, text(a.basis)).structure }));
-    if (alts.every((a) => a.structure === r.structure)) assumptions = alts;
+    const sig = signature(r);
+    const alts = p.alternatives.map((a) => {
+      const res = classifyPairs(m, a.pairs, text(a.basis));
+      return { pairs: a.pairs.map(([fr, dp]) => ({ fr, dp })), basis: a.basis ?? null, structure: res.structure, reasons: res.reasons, same: text(a.basis) && signature(res) === sig, sameOff: offKeys(a.pairs) === offKeys(p.pairs) };
+    });
+    offDiagonalAgrees = alts.every((a) => a.sameOff);
+    if (alts.every((a) => a.same)) assumptions = alts.map(({ pairs, basis, structure }) => ({ pairs, basis, structure }));
     else {
       r = {
         pairs: r.pairs,
         structure: 'ambiguous-pairing',
         partial: false,
         reasons: [{ label: 'ambiguous-pairing', reason: 'pairing-alternatives-differ' }],
-        byPairing: [{ pairs: r.pairs, basis: p.basis, structure: r.structure }, ...alts],
+        byPairing: [{ pairs: r.pairs, basis: p.basis, structure: r.structure, reasons: r.reasons }, ...alts.map(({ pairs, basis, structure, reasons }) => ({ pairs, basis, structure, reasons }))],
       };
     }
   }
 
-  // 非対角の影響（範囲に含むCを含む）と根拠区分。対が確定しないときは非対角を定められないので出さない。
-  const pairingDetermined = basisOk && r.structure !== 'ambiguous-pairing';
-  const cells = m.cells ?? {};
-  const conds = m.scope?.conditions;
-  const paired = new Map((p?.pairs ?? []).map(([fr, dp]) => [fr, dp]));
-  const offDiagonal = [];
-  m.matrix.forEach((row, i) =>
-    [...row].forEach((ch, j) => {
-      const fr = m.frs[i].id;
-      const dp = m.dps[j].id;
-      if (paired.get(fr) === dp) return;
-      const a = cells[cellKey(fr, dp)] ?? {};
-      if (ch === 'X' || (ch === 'C' && own(conds, a.condition) === 'include')) {
-        offDiagonal.push({ fr, dp, cell: ch, basis: a.basis ?? null, constraint: a.constraint ?? null, evidence: a.evidence ?? m.matrixEvidence });
-      }
-    }),
-  );
+  // 対が確定しないときは非対角を定められないので出さない。
+  const pairingDetermined = basisOk && r.structure !== 'ambiguous-pairing' && offDiagonalAgrees;
+  const offDiagonal = offDiagonalOf(p?.pairs);
   const unknownCount = m.matrix.reduce((s, row) => s + [...row].filter((c) => c === '?').length, 0);
   return {
     schema: RESULT_SCHEMA,
@@ -488,6 +511,7 @@ export function judge(m, { resolver } = {}) {
     ...r,
     unknownCount,
     provisional: m.frs.some((f) => f.source === 'inferred'),
+    symbolicFrs: m.frs.some((f) => f.source === 'symbol'),
     assumptions,
     referencesResolved: Boolean(resolver),
     offDiagonal: pairingDetermined ? offDiagonal : null,
@@ -512,13 +536,13 @@ export function compare(before, after, opts = {}) {
     const frs = (m) => canon(sortBy(m.frs, (f) => f.id).map((f) => [f.id, f.text, f.source ?? null]));
     const dps = (m) => canon(sortBy(m.dps, (d) => d.id).map((d) => [d.id, d.text, d.changeScope ?? null]));
     const ks = (m) => canon(sortBy(m.constraints ?? [], (k) => k.id).map((k) => [k.id, k.text, k.frs ?? null, k.outOfScope ?? null]));
-    const pairs = (m) => canon(sortBy(m.pairing?.pairs ?? [], (pr) => pr[0]));
+    const pairs = (m) => canon([sortBy(m.pairing?.pairs ?? [], (pr) => pr[0]), (m.pairing?.alternatives ?? []).map((a) => sortBy(a.pairs, (pr) => pr[0]))]);
     const scope = (m) => canon(sortBy(Object.entries(m.scope?.conditions ?? {}), (e) => e[0]));
     if (before.level !== after.level) reasons.push('階層・粒度（level）が違う');
     if (frs(before) !== frs(after)) reasons.push('FRの集合・意味（text）・出典が違う');
     if (dps(before) !== dps(after)) reasons.push('DPの集合・意味・変更範囲（changeScope）が違う');
     if (ks(before) !== ks(after)) reasons.push('制約（固定した契約を含む）が違う');
-    if (pairs(before) !== pairs(after)) reasons.push('FR/DPの対が違う');
+    if (pairs(before) !== pairs(after)) reasons.push('FR/DPの対（候補を含む）が違う');
     if (scope(before) !== scope(after)) reasons.push('分析の範囲（scope）が違う');
     if (!reasons.length) {
       const cellMap = (m) => {
@@ -550,6 +574,8 @@ export function compare(before, after, opts = {}) {
     cycleGroups: (r.cycles ?? []).length,
     unknowns: r.unknownCount ?? 0,
     unexplainedX: r.unexplainedX ? r.unexplainedX.length : null,
+    syntheticEvidence: r.syntheticEvidence ?? false,
+    referencesResolved: r.referencesResolved ?? false,
   });
   if (!reasons.length && (a.offDiagonal === null || b.offDiagonal === null)) reasons.push('FR/DPの対が確定していない');
   const referencesResolved = Boolean(opts.resolver);
@@ -616,7 +642,13 @@ function main(argv) {
       return 1;
     }
   }
-  const result = isCompare ? compare(models[0], models[1], { resolver }) : judge(models[0], { resolver });
+  let result;
+  try {
+    result = isCompare ? compare(models[0], models[1], { resolver }) : judge(models[0], { resolver });
+  } catch (e) {
+    process.stderr.write(`Gitの読取りの誤り: ${e.message}\n`);
+    return 1;
+  }
   if (resolver && result.valid && !isCompare && result.targetSha) {
     result.repo = { head, targetIsHead: head === result.targetSha };
   }

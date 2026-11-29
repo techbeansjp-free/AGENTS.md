@@ -151,6 +151,20 @@ test('複数の対の候補：分類が同じなら仮定として出し、違�
   assert.equal(differ.structure, 'ambiguous-pairing');
   assert.deepEqual(differ.byPairing.map((p) => p.structure), ['decoupled', 'invalid-pairing']);
   assert.equal(differ.order, undefined, '保留したら順序を出さない');
+  assert.equal(differ.offDiagonal, null);
+  // 分類が同じでも非対角の集合が対に依存するなら、非対角を確定として出さない
+  assert.equal(same.offDiagonal, null);
+  assert.equal(same.unexplainedX, null);
+  // 前提1を満たさなくても、候補の側の前提2の問題（対角欠落）を隠さない
+  const masked = model(['XX', 'X0'], { pairing: { pairs: [['FR1', 'DP2'], ['FR2', 'DP1']], basis: 'a', alternatives: [{ pairs: [['FR1', 'DP1'], ['FR2', 'DP2']], basis: 'b' }] } });
+  masked.frs.forEach((f) => delete f.source);
+  const mr = judge(masked);
+  assert.equal(mr.structure, 'ambiguous-pairing');
+  assert.equal(mr.offDiagonal, null);
+  assert.deepEqual(mr.byPairing[1].reasons.map((x) => x.label), ['undetermined', 'invalid-pairing']);
+  const maskedAfter = clone(masked);
+  maskedAfter.matrix = ['XX', '00'];
+  assert.equal(compare(masked, maskedAfter).structure, 'incomparable');
 });
 
 test('前提を満たさない入力の分類と、理由の順序（1→2→3→5→4）', () => {
@@ -161,6 +175,10 @@ test('前提を満たさない入力の分類と、理由の順序（1→2→3�
   const inferred = model(['X0', '0X']);
   inferred.frs[1].source = 'inferred';
   assert.equal(judge(inferred).provisional, true);
+  const symbolic = model(['X0', '0X']);
+  symbolic.frs[0].source = 'symbol';
+  assert.equal(judge(symbolic).symbolicFrs, true, '記号のFRを使ったことを出す');
+  assert.equal(judge(model(['X0', '0X'])).symbolicFrs, false);
   const noBasis = model(['X0', '0X'], { pairing: { pairs: [['FR1', 'DP1'], ['FR2', 'DP2']] } });
   assert.equal(judge(noBasis).structure, 'ambiguous-pairing');
   const noPair = model(['X0', '0X']);
@@ -248,6 +266,9 @@ test('実体の照合：存在しない参照・行・symbol・対象SHAを拒�
   assert.equal(judge(withEv({ path: 'src/none.ts' }), { resolver }).valid, false);
   assert.equal(judge(withEv({ path: 'src/a.ts', line: 99 }), { resolver }).valid, false);
   assert.equal(judge(withEv({ path: 'src/a.ts', symbol: 'missing' }), { resolver }).valid, false);
+  assert.equal(judge({ schema: MODEL_SCHEMA, id: 'g', kind: 'import-graph' }, { resolver }).referencesResolved, false, '非適用では照合しない');
+  const broken = { ...resolver, readFile: () => { throw new Error('ENOBUFS'); } };
+  assert.throws(() => judge(withEv({ path: 'src/a.ts' }), { resolver: broken }), /ENOBUFS/, 'Gitの誤りを存在しない参照として扱わない');
   assert.equal(judge({ ...withEv({ path: 'src/a.ts' }), targetSha: 'b'.repeat(40), evidence: [{ id: 'E1', kind: 'code', sha: 'b'.repeat(40), path: 'src/a.ts' }] }, { resolver }).valid, false);
 });
 
@@ -258,7 +279,7 @@ test('gitResolverは対象SHAの実体を読む（一時repository）', () => {
     git('init', '-q');
     fs.writeFileSync(path.join(dir, 'a.mjs'), 'export const total = 1;\n');
     git('add', 'a.mjs');
-    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'init');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'init');
     const sha = git('rev-parse', 'HEAD').trim();
     const m = model(['X0', '0X'], { targetSha: sha, evidence: [{ id: 'E1', kind: 'code', sha, path: 'a.mjs', line: 1, symbol: 'total' }] });
     const resolver = gitResolver(dir);
@@ -267,7 +288,7 @@ test('gitResolverは対象SHAの実体を読む（一時repository）', () => {
     fs.mkdirSync(path.join(dir, 'sub'));
     fs.writeFileSync(path.join(dir, 'sub', 'c.mjs'), '1\n');
     git('add', 'sub');
-    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'sub');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'sub');
     const sha2 = git('rev-parse', 'HEAD').trim();
     const dirRef = { ...m, targetSha: sha2, evidence: [{ id: 'E1', kind: 'code', sha: sha2, path: 'sub' }] };
     assert.equal(judge(dirRef, { resolver }).valid, false, 'directoryは根拠のfileではない');
@@ -344,6 +365,10 @@ test('前後比較：意味・粒度・範囲がそろうときだけ比べ、�
   delete unpaired.pairing;
   assert.equal(compare(unpaired, unpaired).structure, 'incomparable');
   assert.equal(r.referencesResolved, false);
+  assert.equal(r.before.syntheticEvidence, false);
+  const synth = clone(fixed);
+  synth.evidence = [{ id: 'E1', kind: 'synthetic', text: '合成' }];
+  assert.equal(compare(before, synth).after.syntheticEvidence, true, '根拠の質の差を要約に出す');
   // 不正入力は比較しない
   assert.equal(compare(before, { ...fixed, matrix: [] }).valid, false);
 });
@@ -386,6 +411,7 @@ test('CLI：判定は終了コード0、不正入力は2、比較を出力する
     const cmp = spawnSync(process.execPath, [cli, '--compare', good, good], { encoding: 'utf8' });
     assert.equal(cmp.status, 0, cmp.stderr);
     assert.equal(JSON.parse(cmp.stdout).comparable, true);
+    assert.equal(spawnSync(process.execPath, [cli, '--compare', good, bad], { encoding: 'utf8' }).status, 2);
     assert.equal(spawnSync(process.execPath, [cli], { encoding: 'utf8' }).status, 1);
     assert.equal(spawnSync(process.execPath, [cli, good, '--repo', path.join(dir, 'none')], { encoding: 'utf8' }).status, 1, 'Gitを読めないのは読込みの誤り');
   } finally {

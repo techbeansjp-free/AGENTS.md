@@ -38,7 +38,7 @@
 
 ### 不正入力（拒否）と分類不能（判定結果）の区別
 
-- **不正入力**は`valid: false`・`structure: null`・`errors`を返し、CLIは終了コード2になる。分類を一切出さない：object以外、schema・kind・targetSha・levelの欠落、空のFR/DP/行列、行数・列数の不一致、X/0/?/C以外のセル、FR・DP・根拠・制約のID重複、根拠のないX・0・C、存在しない根拠・制約・FR/DPの参照、理由のない?、条件のないC、古いSHA、根拠の種類ごとの必須項目の欠落、セルの記号と矛盾する注記、未知の`kind`、対の重複・欠落・存在しないID、500件を超えるFR/DP、16件を超える対の候補、5000件を超える根拠、（`--repo`時）存在しない参照（directoryを含む）・行・symbol・対象SHA。`--repo`のdirectoryをGitとして読めないときは読込みの誤り（終了コード1）とする。
+- **不正入力**は`valid: false`・`structure: null`・`errors`を返し、CLIは終了コード2になる。分類を一切出さない：object以外、schema・kind・targetSha・levelの欠落、空のFR/DP/行列、行数・列数の不一致、X/0/?/C以外のセル、FR・DP・根拠・制約のID重複、根拠のないX・0・C、存在しない根拠・制約・FR/DPの参照、理由のない?、条件のないC、古いSHA、根拠の種類ごとの必須項目の欠落、セルの記号と矛盾する注記、未知の`kind`、対の重複・欠落・存在しないID、500件を超えるFR/DP、16件を超える対の候補、5000件を超える根拠、（`--repo`時）存在しない参照（directoryを含む）・行・symbol・対象SHA。`--repo`のdirectoryをGitとして読めないとき、Gitの起動失敗・出力の上限超過のときは読込みの誤り（終了コード1）とし、存在しない参照とは扱わない。同じ`sha:path`は1回だけ読む。
 - **分類不能**は妥当な入力に対する判定で、#1869の前提の順（1→2→3→5→4）で最初の区分を`structure`に、満たさない前提を`reasons`に出す（前提4の対角の検査は、正方で対が宣言され、前提5を満たすときだけ行う）：`undetermined`（FRの出典・範囲・対角の?・?で分類が分かれる）、`ambiguous-pairing`、`insufficient-dp`、`redundant`、`invalid-pairing`。
 
 ## 出力（`asc-ad-judgement/v1`）
@@ -52,12 +52,12 @@
 | `cycles` | 強連結成分ごとのDP・FRと、循環を作る辺（`from` DP → `to` FR、セル、根拠ID） |
 | `bounds`・`lowOrder`・`highOrder`・`potentialCycles` | `undetermined`のとき、?をすべて0・すべてXとした両端の分類と、それぞれの順序（循環する側は`null`）、すべてXとした側の循環（?の辺は理由付き） |
 | `unknowns`・`unknownCount` | ?の位置と理由（0へ変換しない）。`unknowns`は構造を計算したときだけ、`unknownCount`は常に出す |
-| `offDiagonal`・`unexplainedX` | 非対角のX（範囲に含むC）と根拠区分。区分が未宣言または`unexplained`のものは指摘候補。対が確定しない（`ambiguous-pairing`）ときは`null` |
-| `referencesResolved` | 根拠のpath・行・symbolと対象SHAの実体を照合したか（`--repo`・resolverを使ったときだけ`true`）。`false`なら存在しない参照を検出していない |
-| `provisional` | 推定（`inferred`）のFRを含む判定で、仮である |
+| `offDiagonal`・`unexplainedX` | 非対角のX（範囲に含むC）と根拠区分。区分が未宣言または`unexplained`のものは指摘候補。対が確定しない（`ambiguous-pairing`、または候補で非対角の集合が違う）ときは`null` |
+| `referencesResolved` | 根拠のpath・行・symbolと対象SHAの実体を照合したか（設計行列を`--repo`・resolverで判定したときだけ`true`。非適用の入力では`false`）。`false`なら存在しない参照を検出していない |
+| `provisional`・`symbolicFrs` | 推定（`inferred`）のFRを含む判定で仮である／記号（`symbol`）のFRを含み、前提1を検査していない |
 | `syntheticEvidence` | 合成の根拠（`synthetic`）を含む |
 | `repo` | CLIで`--repo`を付けて単体判定したとき、作業treeのHEADと、対象SHAがHEADか |
-| `byPairing`・`assumptions` | 対の候補ごとの分類。違えば`ambiguous-pairing`で保留、同じなら仮定として出す |
+| `byPairing`・`assumptions` | 対の候補ごとの分類と満たさない前提。区分か満たさない前提の集合が違えば`ambiguous-pairing`で保留し、同じなら仮定として出す。同じでも非対角の集合が候補で違えば、`offDiagonal`・`unexplainedX`は`null` |
 | `constraints` | 制約（`judged: false`）。`outOfScope`の制約による結合は判定していない |
 | `note` | 「入力モデルの構造を検査した結果であり、……設計の妥当性は判定していない」 |
 
@@ -65,7 +65,7 @@
 
 ## 前後比較（`asc-ad-comparison/v1`）
 
-`compare(before, after)`は、`level`、FRの集合・`text`・出典、DPの集合・`text`・`changeScope`、制約、対、範囲がすべて一致するときだけ比べ、非対角のX・循環の数・?の数・未説明のXの差、増えた・減った非対角のセル、DPごとの影響先の変化を出す。一致しない、確認済みのセルが?または条件付き（C）になった、Cの条件が変わった、同じ影響の根拠区分・制約の参照が変わった、?が増えた、または対が確定しないときは`incomparable`と理由を出す（FRの分割・統合、意味の書換え、新しい契約の宣言によるXの消去、?・範囲外のCへの置換、根拠区分の貼替えで改善に見せかけるケース）。FRの意味の同一性はtextの一致で近似しており、同じtextで意味を変えたモデルは検出できない。改善の採否は出さない。
+`compare(before, after)`は、`level`、FRの集合・`text`・出典、DPの集合・`text`・`changeScope`、制約、対、範囲がすべて一致するときだけ比べ、非対角のX・循環の数・?の数・未説明のXの差、増えた・減った非対角のセル、DPごとの影響先の変化を出す。要約には両側の`syntheticEvidence`・`referencesResolved`も出す（根拠の質の差は比較不能の理由にはしない）。一致しない、確認済みのセルが?または条件付き（C）になった、Cの条件が変わった、同じ影響の根拠区分・制約の参照が変わった、?が増えた、対（候補を含む）が違う、または対が確定しないときは`incomparable`と理由を出す（FRの分割・統合、意味の書換え、新しい契約の宣言によるXの消去、?・範囲外のCへの置換、根拠区分の貼替えで改善に見せかけるケース）。FRの意味の同一性はtextの一致で近似しており、同じtextで意味を変えたモデルは検出できない。改善の採否は出さない。
 
 ## 使い方
 
@@ -102,7 +102,7 @@ node --test docs/evidence/1870-ad-matrix-judge/judge.test.mjs
 ## 検証
 
 - `node --test docs/evidence/1870-ad-matrix-judge/judge.test.mjs`：15件pass、0件fail（2026-11-29、macOS、Node 20.12.2）。内容：cases.json 52件の一致（区分、三角形が対を保った同時の並べ替えでセルを変えないこと、`cycles`・`bounds`・`partial`、cases.jsonの`order`が有効な順序であること、設計判断・合格を出さないこと）、AD-Cの正当な結合と未説明のXの出力、AD-S13・S14、?を0にしないこと、並べ替え（順序が一意でない場合を含む）、対の候補、前提の順序（継承したproperty名の条件を含む）、不正入力35種の拒否、resolverと一時Git repositoryでの実体の照合（末尾の改行・directory）、根拠区分と制約、決定論、前後比較、規模、CLIの終了コード。
-- 規模：500×500（下三角の約30%がX、約1%が?）の判定は2秒未満を表明する（実測：行列の生成と、非循環・循環の2回の判定を含むテスト全体で約0.7秒）。501件は不正入力として拒否する。
+- 規模：500×500（下三角の約30%がX、約1%が?）の判定は2秒未満を表明する（実測：行列の生成と、非循環・循環の2回の判定を含むテスト全体で約0.7秒）。501件は不正入力として拒否する。`--repo`の照合（根拠1件ごとにgitを起動）はこの規模の確認の対象外。
 - `node docs/evidence/1869-ad-contract/verify-cases.mjs`：`checked: 52`、`failures: []`（cases.jsonを変えていないことの確認）。
 - `npx eslint docs/evidence/1870-ad-matrix-judge/`：error 0。
 - CIの`npm run quality`は`test/test_*.mjs`と`eslint src bin test v05`だけを対象にし、このdirectoryのテストを含まない。cases.jsonや判定器を変えたら、上のテストを手で実行する（#1871で配布するpathへ移すなら、そのときCIの対象にする）。
