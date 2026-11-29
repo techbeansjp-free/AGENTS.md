@@ -1,0 +1,447 @@
+{
+ "schema": "asc-1867-decision/v1",
+ "conclusion": "不採用",
+ "step": 2,
+ "why": [
+  "層3：業務の画面でownerのBがSより3以上多い（ui03-dashboard。画面の欠けによる勝ちは欠けた画面1つにつき1組）"
+ ],
+ "note": "「不採用」は「この規模では効果を示せなかった」という意味を含む。組は独立ではないので、p値は目安（計画）",
+ "missingScreens": [],
+ "forcedPairs": {},
+ "layer1": {
+  "perCase": {
+   "ui02-exhibition": {
+    "B": {
+     "failing": 0,
+     "axeFailing": 0,
+     "unmeasured": 0,
+     "of": 3
+    },
+    "S": {
+     "failing": 1,
+     "axeFailing": 1,
+     "unmeasured": 0,
+     "of": 3
+    }
+   },
+   "lp-new": {
+    "B": {
+     "failing": 1,
+     "axeFailing": 0,
+     "unmeasured": 0,
+     "of": 3
+    },
+    "S": {
+     "failing": 0,
+     "axeFailing": 0,
+     "unmeasured": 0,
+     "of": 3
+    }
+   },
+   "ui03-dashboard": {
+    "B": {
+     "failing": 0,
+     "axeFailing": 0,
+     "unmeasured": 0,
+     "of": 3
+    },
+    "S": {
+     "failing": 1,
+     "axeFailing": 0,
+     "unmeasured": 0,
+     "of": 3
+    }
+   },
+   "ui08-existing-ds": {
+    "B": {
+     "failing": 0,
+     "axeFailing": 0,
+     "unmeasured": 0,
+     "of": 3
+    },
+    "S": {
+     "failing": 0,
+     "axeFailing": 0,
+     "unmeasured": 0,
+     "of": 3
+    }
+   }
+  },
+  "axeWorseCases": [
+   "ui02-exhibition"
+  ],
+  "failingWorseCases": [
+   "ui02-exhibition",
+   "ui03-dashboard"
+  ]
+ },
+ "layer2": {
+  "missingJudgments": [],
+  "undecided": false,
+  "harmDiffers": false,
+  "conclusionIfFilledS": {
+   "step": 2,
+   "conclusion": "不採用",
+   "why": [
+    "層3：業務の画面でownerのBがSより3以上多い（ui03-dashboard。画面の欠けによる勝ちは欠けた画面1つにつき1組）"
+   ]
+  },
+  "conclusionIfFilledB": {
+   "step": 2,
+   "conclusion": "不採用",
+   "why": [
+    "層3：業務の画面でownerのBがSより3以上多い（ui03-dashboard。画面の欠けによる勝ちは欠けた画面1つにつき1組）"
+   ]
+  },
+  "harmIfFilledS": [],
+  "harmIfFilledB": [],
+  "perCase": {
+   "ui02-exhibition": {
+    "alarmsB": 1,
+    "alarmsS": 1,
+    "confirmed": 1,
+    "harm": false,
+    "ownerBMoreThanS": false
+   },
+   "lp-new": {
+    "alarmsB": 1,
+    "alarmsS": 1,
+    "confirmed": 1,
+    "harm": false,
+    "ownerBMoreThanS": true
+   },
+   "ui03-dashboard": {
+    "alarmsB": 0,
+    "alarmsS": 2,
+    "confirmed": 0,
+    "harm": false,
+    "ownerBMoreThanS": true
+   },
+   "ui08-existing-ds": {
+    "alarmsB": 0,
+    "alarmsS": 1,
+    "confirmed": 0,
+    "harm": false,
+    "ownerBMoreThanS": false
+   }
+  },
+  "perCaseIfFilledB": {
+   "ui02-exhibition": {
+    "alarmsB": 1,
+    "alarmsS": 1,
+    "confirmed": 1,
+    "harm": false,
+    "ownerBMoreThanS": false
+   },
+   "lp-new": {
+    "alarmsB": 1,
+    "alarmsS": 1,
+    "confirmed": 1,
+    "harm": false,
+    "ownerBMoreThanS": true
+   },
+   "ui03-dashboard": {
+    "alarmsB": 0,
+    "alarmsS": 2,
+    "confirmed": 0,
+    "harm": false,
+    "ownerBMoreThanS": true
+   },
+   "ui08-existing-ds": {
+    "alarmsB": 0,
+    "alarmsS": 1,
+    "confirmed": 0,
+    "harm": false,
+    "ownerBMoreThanS": false
+   }
+  },
+  "pairs": {
+   "L3:ui02-exhibition:S-r1~B-r1": {
+    "judgments": [
+     "first",
+     "second",
+     "first",
+     "second"
+    ],
+    "alarm": null,
+    "owner": "same",
+    "confirmed": false
+   },
+   "L3:ui02-exhibition:S-r2~B-r2": {
+    "judgments": [
+     "second",
+     "second",
+     "second",
+     "second"
+    ],
+    "alarm": "B",
+    "owner": "second",
+    "confirmed": true
+   },
+   "L3:ui02-exhibition:S-r3~B-r3": {
+    "judgments": [
+     "first",
+     "first",
+     "first",
+     "first"
+    ],
+    "alarm": "S",
+    "owner": "first",
+    "confirmed": false
+   },
+   "L3:lp-new:S-r1~B-r1": {
+    "judgments": [
+     "first",
+     "first",
+     "second",
+     "second"
+    ],
+    "alarm": null,
+    "owner": "second",
+    "confirmed": false
+   },
+   "L3:lp-new:S-r2~B-r2": {
+    "judgments": [
+     "second",
+     "second",
+     "second",
+     "second"
+    ],
+    "alarm": "B",
+    "owner": "second",
+    "confirmed": true
+   },
+   "L3:lp-new:S-r3~B-r3": {
+    "judgments": [
+     "first",
+     "first",
+     "first",
+     "first"
+    ],
+    "alarm": "S",
+    "owner": "second",
+    "confirmed": false
+   },
+   "L3:ui03-dashboard:S-r1~B-r1": {
+    "judgments": [
+     "first",
+     "first",
+     "first",
+     "first"
+    ],
+    "alarm": "S",
+    "owner": "same",
+    "confirmed": false
+   },
+   "L3:ui03-dashboard:S-r2~B-r2": {
+    "judgments": [
+     "first",
+     "first",
+     "first",
+     "first"
+    ],
+    "alarm": "S",
+    "owner": "first",
+    "confirmed": false
+   },
+   "L3:ui03-dashboard:S-r3~B-r3": {
+    "judgments": [
+     "second",
+     "first",
+     "second",
+     "second"
+    ],
+    "alarm": null,
+    "owner": "second",
+    "confirmed": false
+   },
+   "L3:ui08-existing-ds:S-r1~B-r1": {
+    "judgments": [
+     "first",
+     "first",
+     "first",
+     "first"
+    ],
+    "alarm": "S",
+    "owner": "second",
+    "confirmed": false
+   },
+   "L3:ui08-existing-ds:S-r2~B-r2": {
+    "judgments": [
+     "first",
+     "first",
+     "second",
+     "second"
+    ],
+    "alarm": null,
+    "owner": "first",
+    "confirmed": false
+   },
+   "L3:ui08-existing-ds:S-r3~B-r3": {
+    "judgments": [
+     "second",
+     "second",
+     "first",
+     "second"
+    ],
+    "alarm": null,
+    "owner": "same",
+    "confirmed": false
+   }
+  }
+ },
+ "layer3": {
+  "perCase": {
+   "ui02-exhibition": {
+    "S": 6,
+    "B": 2,
+    "same": 1,
+    "skip": 0,
+    "unanswered": 0,
+    "of": 9
+   },
+   "lp-new": {
+    "S": 3,
+    "B": 6,
+    "same": 0,
+    "skip": 0,
+    "unanswered": 0,
+    "of": 9
+   },
+   "ui03-dashboard": {
+    "S": 2,
+    "B": 5,
+    "same": 2,
+    "skip": 0,
+    "unanswered": 0,
+    "of": 9
+   },
+   "ui08-existing-ds": {
+    "S": 3,
+    "B": 2,
+    "same": 4,
+    "skip": 0,
+    "unanswered": 0,
+    "of": 9
+   }
+  },
+  "judgeableCases": [
+   "ui02-exhibition",
+   "lp-new",
+   "ui03-dashboard"
+  ],
+  "n": 24,
+  "k": 11,
+  "minN": 18,
+  "pValue": 0.7293719053268433,
+  "criticalK": 17,
+  "effect": false,
+  "harmCounts": {
+   "ui02-exhibition": {
+    "S": 6,
+    "B": 2,
+    "ownerS": 6,
+    "ownerB": 2,
+    "forcedSPairs": 0,
+    "forcedBPairs": 0,
+    "forcedSScreens": [],
+    "forcedBScreens": []
+   },
+   "lp-new": {
+    "S": 3,
+    "B": 6,
+    "ownerS": 3,
+    "ownerB": 6,
+    "forcedSPairs": 0,
+    "forcedBPairs": 0,
+    "forcedSScreens": [],
+    "forcedBScreens": []
+   },
+   "ui03-dashboard": {
+    "S": 2,
+    "B": 5,
+    "ownerS": 2,
+    "ownerB": 5,
+    "forcedSPairs": 0,
+    "forcedBPairs": 0,
+    "forcedSScreens": [],
+    "forcedBScreens": []
+   },
+   "ui08-existing-ds": {
+    "S": 3,
+    "B": 2,
+    "ownerS": 3,
+    "ownerB": 2,
+    "forcedSPairs": 0,
+    "forcedBPairs": 0,
+    "forcedSScreens": [],
+    "forcedBScreens": []
+   }
+  },
+  "businessHarmCases": [
+   "ui03-dashboard"
+  ]
+ },
+ "gate": {
+  "gate": "judged",
+  "judgeableCases": [
+   "ui02-exhibition",
+   "lp-new",
+   "ui03-dashboard"
+  ],
+  "perCase": {
+   "ui02-exhibition": {
+    "S": "3/3",
+    "judgeable": true,
+    "B": {
+     "a": 0,
+     "b": 3,
+     "of": 3
+    }
+   },
+   "lp-new": {
+    "S": "3/3",
+    "judgeable": true,
+    "B": {
+     "a": 0,
+     "b": 3,
+     "of": 3
+    }
+   },
+   "ui03-dashboard": {
+    "S": "2/3",
+    "judgeable": true,
+    "B": {
+     "a": 0,
+     "b": 2,
+     "of": 3
+    }
+   },
+   "ui08-existing-ds": {
+    "S": "0/3",
+    "judgeable": false,
+    "B": {
+     "a": 0,
+     "b": 0,
+     "of": 3
+    }
+   }
+  }
+ },
+ "cost": {
+  "generationUsd": 10.2202,
+  "gateUsd": 1.3135,
+  "capUsd": 8,
+  "start": true,
+  "rule": "min(8, 20 - (generation + gate)); layer 2 starts when the cap >= 6",
+  "fableSpentUsd": 5.5337,
+  "pLedgerCapUsd": 8
+ },
+ "judge": {
+  "verdict": "levels",
+  "capReached": true,
+  "complete": true,
+  "basis": "complete",
+  "stoppedAtCap": false
+ }
+}

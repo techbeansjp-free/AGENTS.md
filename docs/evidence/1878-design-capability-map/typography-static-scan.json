@@ -1,0 +1,31 @@
+{
+  "issue": 1878,
+  "what": "#1804の生成画面36件（ui02・ui03・ui08 × A・B・D・E × 3試行）のHTML・CSSの文字列に、文字組みに関わるCSS性質が書かれているかの静的な数え。描画・計算後の値は見ていない。モデルの呼出し・外部通信なし",
+  "input": "docs/evidence/1804-design-judgment/results/outputs/<case>/<trial>/*.html|*.css",
+  "base": "853aa8ea3e7b45f44e555df830e5fb64c419f1bf",
+  "script": "scratchの typo.mjs（sha256 95592ba33297c888a59fa33557fc91ff467e124ca4b128fa3e064baffbbba0d2。正規表現は下のpatternsのとおり）。repositoryには置かない",
+  "patterns": {
+    "lineHeight": "line-height",
+    "lineBreak": "line-break\\s*:",
+    "wordBreak": "word-break\\s*:",
+    "overflowWrap": "overflow-wrap|word-wrap",
+    "fontFeature": "font-feature-settings|font-kerning",
+    "autospace": "text-autospace|text-spacing",
+    "textWrap": "text-wrap\\s*:",
+    "letterSpacing": "letter-spacing",
+    "cjkFont": "CJK JP",
+    "langJa": "<html[^>]*lang=[\"']ja"
+  },
+  "screensWithAny": {
+    "all": {"lineHeight": "24/36", "lineBreak": "0/36", "wordBreak": "11/36", "overflowWrap": "12/36", "fontFeature": "1/36", "autospace": "0/36", "textWrap": "0/36", "letterSpacing": "14/36", "cjkFont": "24/36", "langJa": "36/36"},
+    "ui02-exhibition": {"lineHeight": "12/12", "lineBreak": "0/12", "wordBreak": "0/12", "overflowWrap": "0/12", "fontFeature": "0/12", "autospace": "0/12", "textWrap": "0/12", "letterSpacing": "12/12", "cjkFont": "12/12", "langJa": "12/12"},
+    "ui03-dashboard": {"lineHeight": "12/12", "lineBreak": "0/12", "wordBreak": "11/12", "overflowWrap": "12/12", "fontFeature": "1/12", "autospace": "0/12", "textWrap": "0/12", "letterSpacing": "2/12", "cjkFont": "12/12", "langJa": "12/12"},
+    "ui08-existing-ds": {"lineHeight": "0/12", "lineBreak": "0/12", "wordBreak": "0/12", "overflowWrap": "0/12", "fontFeature": "0/12", "autospace": "0/12", "textWrap": "0/12", "letterSpacing": "0/12", "cjkFont": "0/12", "langJa": "12/12"}
+  },
+  "reading": [
+    "全36件が lang=\"ja\" を持つ。lang=jaの文書ではブラウザーの既定（line-break: auto）で禁則処理がかかるため、line-breakの指定が0件であることは欠陥を示さない",
+    "ui08の0件は、既存デザインシステムのCSSを継承した結果で、文字組みの判断を既存規約に委ねた正しい振る舞いとも読める",
+    "したがって、この走査では日本語組版の不足は判定できない（未確認）。判定には、計算後の値（本文の行の高さの比、1行の文字数、狭幅での見出しの改行位置、約物の詰め）を描画して測る必要がある（計画のN1）"
+  ],
+  "verdict": "未判定（性質の有無は品質の代わりにならない）"
+}
