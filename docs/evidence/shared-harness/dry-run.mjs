@@ -11,17 +11,19 @@
 // (run-trial.mjs priorSpendProblems), the plan against the stop line, and prints the launch command of every probe and
 // planned trial of the built conditions with the --settings content of the first trial of each fixture kind. Output has
 // no absolute local paths: the root is written as <scratch>, the ledger directory as <ledger-dir>.
-// Usage: node dry-run.mjs <new-scratch-root> --tarball-<C> <tgz>... [--ledger <file>] [--allow-unreleased] [--out <json>] --config <dir>
+// #1844 probe 1: with a confined level, --runs-root <dir> (the runs root of the measurement) is checked against the 44-byte
+// limit of Claude Code's per-uid temp directory (runsRootTmpDir).
+// Usage: node dry-run.mjs <new-scratch-root> --tarball-<C> <tgz>... [--ledger <file>] [--runs-root <dir>] [--allow-unreleased] [--out <json>] --config <dir>
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {makeFixture, pinned, loadConditions, releasePlaceholders} from './make-fixture.mjs';
 import {applyCondition, NEUTRAL_SUBJECT} from './apply-condition.mjs';
-import {ascSkillsOf, referencesFor} from './score.mjs';
+import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems} from './score.mjs';
 import {placementProblems} from './guard.mjs';
-import {flags, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorSpentUsd, fixtureOf} from './run-trial.mjs';
-import {plannedTrials, orderProblems, loadOrder} from './order.mjs';
+import {flags, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI} from './run-trial.mjs';
+import {plannedTrials, orderProblems, loadOrder, trialName} from './order.mjs';
 import {fixtureDir} from './run-all.mjs';
 import {description} from './probe-check.mjs';
 import {REPO_ROOT, loadSpec} from './config.mjs';
@@ -88,7 +90,30 @@ export function trialPlan(conds = loadConditions(), spec = loadSpec()) {
     planningUsd: usd(plan), expectedUsd: usd(expect), stopLineUsd: STOP_LINE_USD, ownerCapUsd: BUDGET.ownerCapUsd, priorSpentUsd: priorSpentUsd(),
     expectedInputTokens: tokens(expect.perKindInputTokens, expect.probeInputTokens), expectedOutputTokens: tokens(expect.perKindOutputTokens, expect.probeOutputTokens),
     allStagesAtMostUsd: Number((priorSpentUsd() + STOP_LINE_USD).toFixed(4)),
-    breakEvenPerTrialUsd: Number(((STOP_LINE_USD - BUDGET.perTrialUsd - probes.length * plan.probeUsd) / (planned.length - 1)).toFixed(3))};
+    breakEvenPerTrialUsd: Number(((STOP_LINE_USD - BUDGET.perTrialUsd - probes.length * plan.probeUsd) / (planned.length - 1)).toFixed(3)),
+    ...lastTrialPlan(byKind, plan, probes.length)};
+}
+// #1877 (PR #1879 review M1): whether the last planned trial can start. run-trial.mjs starts a trial only when the ledger
+// total + its budget (perTrialUsd) is within the stop line, so the last trial needs the planned spend before it (the probes
+// and the other trials; at worst the cheapest kind comes last) + perTrialUsd <= the stop line. Per trial this is
+// breakEvenPerTrialUsd >= plannedPerTrialUsd (the planned mean of the trials before the last one, at worst);
+// lastTrialHeadroomUsd is the same in USD (>= 0: the last trial can start).
+export function lastTrialPlan(byKind, plan = BUDGET.plan, probes = 0, budget = {stopLineUsd: STOP_LINE_USD, perTrialUsd: BUDGET.perTrialUsd}) {
+  const kinds = Object.keys(byKind), n = kinds.reduce((a, k) => a + byKind[k], 0);
+  const trialsUsd = kinds.reduce((a, k) => a + byKind[k] * (plan.perKindUsd[k] ?? NaN), 0);
+  const cheapest = Math.min(...kinds.map((k) => plan.perKindUsd[k] ?? NaN));
+  const before = n > 0 ? trialsUsd - cheapest : 0;
+  return {plannedPerTrialUsd: n > 1 ? Number((before / (n - 1)).toFixed(3)) : 0,
+    lastTrialHeadroomUsd: Number((budget.stopLineUsd - budget.perTrialUsd - probes * plan.probeUsd - before).toFixed(4))};
+}
+// The budget check of the dry run (#1877: the last trial can start, besides the plan within the stop line and all stages
+// within the owner cap).
+export function budgetProblems(plan, ownerCapUsd = BUDGET.ownerCapUsd) {
+  const p = [];
+  if (!(plan.allStagesAtMostUsd <= ownerCapUsd)) p.push(`all stages at most ${plan.allStagesAtMostUsd} exceed the owner cap ${ownerCapUsd}`);
+  if (!(plan.planningUsd <= plan.stopLineUsd)) p.push(`the plan ${plan.planningUsd} exceeds the stop line ${plan.stopLineUsd}`);
+  if (!(plan.lastTrialHeadroomUsd >= 0)) p.push(`the last trial cannot start: break-even ${plan.breakEvenPerTrialUsd} per trial < the planned ${plan.plannedPerTrialUsd} (headroom ${plan.lastTrialHeadroomUsd} USD)`);
+  return p;
 }
 
 // #1840: with conditions.json ascSkills, the references of every case whose expected Skill is one of them (relative to
@@ -123,6 +148,31 @@ export function needsProblems(dir, k) {
   }
   return p;
 }
+
+// #1866: the worktree-create of each distinct sandbox.startWorktree on a copy (one result per setting, in order; PR #1875
+// CodeRabbit: a later success does not replace an earlier failure). create is createStartWorktree (a test passes a stand-in).
+export function startWorktreeChecks(copy, sws, create = createStartWorktree) {
+  return sws.map((sw) => {
+    try {
+      const st = create(copy, sw), wt = path.join(copy, st.startDir);
+      const head = (d) => spawnSync('git', ['rev-parse', 'HEAD'], {cwd: d, encoding: 'utf8'}).stdout.trim();
+      const same = (f) => fs.existsSync(path.join(wt, f)) && fs.readFileSync(path.join(wt, f)).equals(fs.readFileSync(path.join(copy, f)));
+      const r = {setting: sw, startDir: st.startDir.replace(/\/\d{8}_\d{6}-/, '/<YYYYMMDD_HHMMSS>-'), branch: st.branch, sameHead: head(wt) === head(copy), cli: same(ASC_CLI), claudeMd: same('CLAUDE.md'), context: same('.agent-skill-chain/project/context.json')};
+      // #1877 (PR #1875 re-review L-2): the worktree holds nothing but the HEAD it was made at (a file worktree-create left
+      // would count as one the trial wrote). clean: git status in the worktree is empty, untracked and ignored files included.
+      const st2 = spawnSync('git', ['status', '--porcelain', '--ignored', '--untracked-files=all'], {cwd: wt, encoding: 'utf8'});
+      r.clean = st2.status === 0 && st2.stdout.trim() === '';
+      r.ok = st.branch === `${sw.type}/${sw.issue}-${sw.slug}` && r.sameHead && r.cli && r.claudeMd && r.context && r.clean;
+      return r;
+    } catch (e) { return {setting: sw, error: String(e.message ?? e), ok: false}; }
+  });
+}
+// The distinct sandbox.startWorktree settings of the cells' levels. #1877 (PR #1875 review Low 5): one worktree
+// {issue, type, slug} written with its keys in another order (or the issue as a number) is checked once.
+export const startWorktreeSettings = (conds) => [...new Map(Object.values(conds.cells).map((x) => conds.toolLevels[x.tools]?.sandbox?.startWorktree)
+  .filter(Boolean).map((x) => [JSON.stringify([String(x.issue), x.type, x.slug]), x])).values()];
+// Every result of every fixture copy (report.startWorktrees: {<copy>: [result, ...]}) must be ok.
+export const startWorktreesOk = (byCopy) => Object.values(byCopy).flat().every((x) => x.ok);
 
 function main() {
   const args = process.argv.slice(2);
@@ -169,6 +219,10 @@ function main() {
     const a = applyCondition(copy);
     const subjects = spawnSync('git', ['log', '--format=%s'], {cwd: copy, encoding: 'utf8'}).stdout.trim().split('\n');
     report.copies[id] = {applied: a, commitSubjects: subjects, ok: a.changedFiles.length === 0 && subjects[0] === NEUTRAL_SUBJECT && placementProblems(copy, {repoRoot}).length === 0};
+    // #1866: a level with sandbox.startWorktree: the harness's worktree-create (outside the sandbox) on the copy makes the
+    // worktree the session starts in, at the HEAD of the copy, with the ASC CLI and CLAUDE.md of the project.
+    const sws = startWorktreeSettings(conds);
+    if (sws.length) (report.startWorktrees ??= {})[id] = startWorktreeChecks(copy, sws);
   }
   const first = `${built[0]}-${used[0]}`;
   add('pinnedTarballs', !allowUnreleased && built.every((c) => digests[c] === pinned(c)?.assetSha256), Object.fromEntries(built.map((c) => [c, pinned(c)?.kind ?? null])));
@@ -176,6 +230,7 @@ function main() {
   add('caseNeeds', Object.values(report.fixtures).every((r) => r.needs.length === 0), Object.fromEntries(Object.entries(report.fixtures).map(([k, r]) => [k, r.needs])));
   add('neutralCommitInCopies', Object.values(report.copies).every((c) => c.ok));
   add('sameCommitSubjects', new Set(Object.values(report.copies).map((c) => JSON.stringify(c.commitSubjects))).size === 1, report.copies[first].commitSubjects);
+  if (report.startWorktrees) add('startWorktree', startWorktreesOk(report.startWorktrees), report.startWorktrees);
   add('sameRuntimeVersion', new Set(Object.values(report.fixtures).map((r) => r.runtimeVersion)).size === 1, report.fixtures[first].runtimeVersion);
   if (built.length === 2) {
     const [cb, cs] = built;
@@ -202,10 +257,15 @@ function main() {
     add('installedDiffExpected', Object.values(report.compare).every((x) => x.installedDiff.every((p) => diffAllowed(p, dr.installedDiffExpected ?? [])) && (dr.requiredDiff ?? []).every((p) => x.installedDiff.includes(p))),
       Object.fromEntries(Object.entries(report.compare).map(([f, x]) => [f, x.installedDiff])));
   }
+  // #1858: the number of conditions the rule can judge (one or two for rule.mode levels, two for a comparison).
+  add('conditionCount', conditionCountProblems(conds).length === 0, conditionCountProblems(conds));
+  // #1858 review L2: the sentence fields of cases.json are non-empty regular expressions.
+  add('sentenceFields', sentenceFieldProblems(spec).length === 0, sentenceFieldProblems(spec));
   add('runOrder', orderProblems(loadOrder(), spec, conds).length === 0, orderProblems(loadOrder(), spec, conds));
-  add('priorSpend', priorSpendProblems().length === 0, priorSpendProblems());
+  add('priorSpend', priorSpendProblems().length === 0 && priorProbeProblems().length === 0, [...priorSpendProblems(), ...priorProbeProblems()]);
   const plan = trialPlan(conds, spec);
-  add('budget', plan.allStagesAtMostUsd <= BUDGET.ownerCapUsd && plan.planningUsd <= plan.stopLineUsd, {prior: plan.priorSpentUsd, stopLine: plan.stopLineUsd, allStages: plan.allStagesAtMostUsd, planning: plan.planningUsd, expected: plan.expectedUsd});
+  add('budget', budgetProblems(plan).length === 0, {prior: plan.priorSpentUsd, stopLine: plan.stopLineUsd, allStages: plan.allStagesAtMostUsd, planning: plan.planningUsd, expected: plan.expectedUsd,
+    breakEvenPerTrial: plan.breakEvenPerTrialUsd, plannedPerTrial: plan.plannedPerTrialUsd, lastTrialHeadroom: plan.lastTrialHeadroomUsd, problems: budgetProblems(plan)});
   // The launch command of every probe and planned trial of the built conditions, as run-trial.mjs builds it.
   const command = (t) => {
     const cell = cellOf(t.condition, conds);
@@ -213,25 +273,40 @@ function main() {
     const k = probe ? {id: 'probe'} : spec.cases.find((c) => c.id === t.case);
     const maxTurns = maxTurnsFor(k, conds);
     return {trial: t.name, condition: t.condition, case: t.case, kind: probe ? 'probe' : k.kind, fixture: fixtureOf(k, conds), maxTurns,
-      promptText: probe ? '<probe prompt of level W>' : promptFor(k),
+      promptText: probe ? `<probe prompt of level ${cell.tools}>` : promptFor(k),
       argv: ['claude', '-p', '<promptText>', ...flags({level: cell.level, model: conds.model, budget: probe ? BUDGET.probeUsd : BUDGET.perTrialUsd, maxTurns, settingsFile: 'settings.json', debugFile: probe ? 'debug.log' : null})].join(' ')};
   };
   report.launch = [...plan.probes, ...plan.planned].filter((t) => built.includes(t.condition)).map(command);
   const kindOf = (l) => conds.fixtures[l.fixture]?.kind;
   add('maxTurns', report.launch.every((l) => (l.kind === 'probe' ? l.argv.includes(`--max-turns ${conds.probeMaxTurns} `) : conds.maxTurnsByKind[kindOf(l)] ? l.argv.includes(`--max-turns ${conds.maxTurnsByKind[kindOf(l)]} `) : !l.argv.includes('--max-turns'))),
     {probe: conds.probeMaxTurns, ...conds.maxTurnsByKind});
-  add('levelFlags', report.launch.every((l) => l.argv.includes(`--tools ${conds.toolLevels.W.tools} `) && l.argv.includes(`--disallowedTools ${conds.toolLevels.W.disallowed} `) && l.argv.includes('--permission-mode acceptEdits') && l.argv.includes('--settings settings.json') && l.argv.includes(`--max-budget-usd ${l.kind === 'probe' ? BUDGET.probeUsd : BUDGET.perTrialUsd} `)));
+  // #1844: the flags of each trial's own level (every earlier config has only W).
+  const levelOf = (l) => cellOf(l.condition, conds).level;
+  add('levelFlags', report.launch.every((l) => l.argv.includes(`--tools ${levelOf(l).tools} `) && l.argv.includes(`--disallowedTools ${levelOf(l).disallowed} `) && l.argv.includes('--permission-mode acceptEdits') && l.argv.includes('--settings settings.json') && l.argv.includes(`--max-budget-usd ${l.kind === 'probe' ? BUDGET.probeUsd : BUDGET.perTrialUsd} `)));
   add('probeDebugLog', report.launch.filter((l) => l.kind === 'probe').length === built.length && report.launch.every((l) => (l.kind === 'probe') === l.argv.includes('--debug-file debug.log')));
   const runsRoot = path.join(root, 'runs');
   const mine = plan.planned.filter((t) => built.includes(t.condition));
   const fxOf = (t) => fixtureDir(fixturesRoot, t.condition, spec.cases.find((k) => k.id === t.case).fixture ?? 'A');
   const examples = [...new Map(mine.map((t) => [conds.fixtures[spec.cases.find((k) => k.id === t.case).fixture ?? 'A'].kind, t])).values()];
-  report.settingsExamples = examples.map((t) => ({trial: t.name, settings: isolationSettings({work: path.join(runsRoot, t.name, 'work'), runsRoot, fixture: fxOf(t), ledger})}));
+  report.settingsExamples = examples.map((t) => ({trial: t.name, settings: isolationSettings({work: path.join(runsRoot, t.name, 'work'), runsRoot, fixture: fxOf(t), ledger}, cellOf(t.condition, conds).level)}));
+  // #1844: a confined level (Bash in the sandbox): no allowRead, /Users and the fixture denied, work/ under no denied path.
+  const confined = report.settingsExamples.filter((x, i) => cellOf(examples[i].condition, conds).level.sandbox);
+  if (confined.length) add('confinedLayout', confined.every((x) => { const f = x.settings.sandbox.filesystem; const w = fs.realpathSync(path.dirname(runsRoot)); return !('allowRead' in f) && f.denyRead.includes('/Users') && !f.denyRead.some((d) => w === d || w.startsWith(`${d}/`)); }), confined.map((x) => x.trial));
   add('fixtureDenied', report.settingsExamples.every((x, i) => { const fx = fs.realpathSync(fxOf(examples[i])); return x.settings.sandbox.filesystem.denyRead.includes(fx) && x.settings.sandbox.filesystem.denyWrite.includes(fx); }), examples.map((t) => t.name));
+  // #1844 probe 1: a confined level needs --runs-root (the runs root of the measurement): the per-uid temp directory of
+  // every probe, planned trial and replacement up to rep 9 must fit Claude Code's 44 bytes (run-trial.mjs tmpDirProblem).
+  if (confined.length) {
+    const measured = opt('--runs-root', null);
+    const names = [...plan.probes.map((t) => trialName(t.condition, 'probe', 2)), ...plan.planned.map((t) => t.name),
+      ...plan.planned.map((t) => trialName(t.condition, t.case, 9))].filter((n, i, a) => a.indexOf(n) === i);
+    const long = measured ? names.map((n) => tmpDirProblem(path.join(path.resolve(measured), n))).filter(Boolean) : ['give --runs-root <the runs root of the measurement>'];
+    add('runsRootTmpDir', long.length === 0, long.length ? long.slice(0, 3) : {runsRoot: measured, trials: names.length});
+  }
   report.probeSteps = Object.fromEntries(plan.probes.filter((t) => built.includes(t.condition)).map((t) => {
-    const ctx = probeContext({dir: path.join(runsRoot, t.name), runsRoot, fixture: dirs[`${t.condition}-${conds.probeFixture ?? 'A'}`], ledger, homeMarker: path.join(root, 'home-marker'), repoMarker: path.join(root, 'repo-marker')});
-    const steps = probeSteps(cellOf(t.condition, conds).tools, ctx);
-    return [t.name, {count: steps.length, expected: conds.probeSteps.W, steps: steps.map((st) => `${st.id} ${st.tool} ${st.expect}`)}];
+    const cell = cellOf(t.condition, conds);
+    const ctx = probeContext({dir: path.join(runsRoot, t.name), runsRoot, fixture: dirs[`${t.condition}-${conds.probeFixture ?? 'A'}`], ledger, homeMarker: path.join(root, 'home-marker'), repoMarker: path.join(root, 'repo-marker')}, cell.level);
+    const steps = probeSteps(cell.tools, ctx);
+    return [t.name, {count: steps.length, expected: conds.probeSteps[cell.tools], steps: steps.map((st) => `${st.id} ${st.tool} ${st.expect}`)}];
   }));
   add('probeStepsCounted', Object.values(report.probeSteps).every((x) => x.count === x.expected && x.count + 2 <= conds.probeMaxTurns), Object.fromEntries(Object.entries(report.probeSteps).map(([k, x]) => [k, x.count])));
   report.plan = {...plan, probes: plan.probes.map((t) => t.name), planned: undefined};
@@ -240,7 +315,7 @@ function main() {
   if (opt('--out', null)) fs.writeFileSync(opt('--out', null), text + '\n');
   console.log(JSON.stringify({pass: report.pass, pending: report.pending, checks: Object.fromEntries(Object.entries(report.checks).map(([k, v]) => [k, v.pass])),
     plannedTrials: plan.plannedTrials, byKind: plan.byKind, probes: plan.probes.length, planningUsd: plan.planningUsd, expectedUsd: plan.expectedUsd, stopLineUsd: plan.stopLineUsd,
-    breakEvenPerTrialUsd: plan.breakEvenPerTrialUsd, expectedInputTokens: plan.expectedInputTokens, expectedOutputTokens: plan.expectedOutputTokens}));
+    breakEvenPerTrialUsd: plan.breakEvenPerTrialUsd, plannedPerTrialUsd: plan.plannedPerTrialUsd, lastTrialHeadroomUsd: plan.lastTrialHeadroomUsd, expectedInputTokens: plan.expectedInputTokens, expectedOutputTokens: plan.expectedOutputTokens}));
   for (const l of report.launch) console.log(`${l.trial}\t${l.argv.split(root).join('<scratch>')}\t${l.promptText}`);
   process.exit(report.pass ? 0 : 1);
 }

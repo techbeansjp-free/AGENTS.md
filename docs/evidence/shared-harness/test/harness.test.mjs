@@ -5,6 +5,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync, execFileSync} from 'node:child_process';
@@ -19,7 +20,7 @@ const S1 = path.resolve(S2, '..');
 const EVROOT = path.resolve(H, '..');
 const REPO = path.resolve(EVROOT, '../..');
 const C1823 = path.join(EVROOT, '1823-slim-always-read/config');
-const {parseTrace, scoreRun, selectCounted, summarize, judge1820s2, ruleChecks, initProblems, verdictOf, referencesFor, markersOk} = await import('../score.mjs');
+const {parseTrace, scoreRun, scoreTrials, selectCounted, summarize, judge1820s2, ruleChecks, initProblems, verdictOf, referencesFor, markersOk} = await import('../score.mjs');
 const {plannedTrials, orderProblems, orderRefusal, probeRefusal, completionStatus, loadOrder} = await import('../order.mjs');
 const {flags, isolationSettings, promptFor, cellOf, maxTurnsFor, probeGateProblems, installProblems, probeSteps, priorSpendProblems, STOP_LINE_USD, INSIDE_FILE} = await import('../run-trial.mjs');
 const {approvalProblems, markerPaths} = await import('../markers.mjs');
@@ -29,7 +30,7 @@ const {FIXED, HARNESS_MODULES, refixAfterMeasurement} = await import('../fixatio
 const {loadConditions} = await import('../apply-condition.mjs');
 const {redact, buildCollection, collect} = await import('../collect.mjs');
 const {publishedProblems} = await import('../judge.mjs');
-const {firstSentenceDiff, blockText, trialPlan, needsProblems} = await import('../dry-run.mjs');
+const {firstSentenceDiff, blockText, trialPlan, needsProblems, lastTrialPlan, budgetProblems} = await import('../dry-run.mjs');
 const ledger = await import('../ledger.mjs');
 const cfg = await import('../config.mjs');
 const {markerPaths: stage1MarkerPaths} = await import('../../1820-write-tools-read/harness/markers.mjs');
@@ -38,6 +39,8 @@ const read = (f, root = EV) => fs.readFileSync(path.join(root, f), 'utf8');
 const CONDS = JSON.parse(read('conditions.json'));
 const SPEC = JSON.parse(read('cases.json'));
 const S1CONDS = JSON.parse(read('conditions.json', S1));
+// Whether this process can read p (a directory: list it) despite its permissions (root reads a chmod 000 path).
+const readable = (p) => { try { if (fs.statSync(p).isDirectory()) fs.readdirSync(p); else fs.readFileSync(p); return true; } catch { return false; } };
 const tmp = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-shared-h-')); t.after(() => fs.rmSync(d, {recursive: true, force: true})); return d; };
 const W = CONDS.toolLevels.W;
 const k = (id) => SPEC.cases.find((c) => c.id === id);
@@ -52,7 +55,7 @@ test('shared harness: no Issue file in the harness directory, Issue files only t
     assert.doesNotMatch(src, /ASC1820S2_ALLOW_PAID/, f);
   }
   for (const f of ['guard', 'ledger', 'install-asc']) assert.ok(fs.readFileSync(path.join(H, `${f}.mjs`)).equals(fs.readFileSync(path.join(S2, 'harness', `${f}.mjs`))), `${f} is the #1820 copy`);
-  const modules = fs.readdirSync(H).filter((f) => f.endsWith('.mjs') && f !== 'dry-run.mjs' && f !== 'calibrate.mjs').map((f) => f.replace(/\.mjs$/, '')).sort();
+  const modules = fs.readdirSync(H).filter((f) => f.endsWith('.mjs') && f !== 'dry-run.mjs' && f !== 'calibrate.mjs' && f !== 'sandbox-check.mjs' && f !== 'claude-sandbox-bash.mjs').map((f) => f.replace(/\.mjs$/, '')).sort();
   assert.deepEqual(modules, [...HARNESS_MODULES].sort());
   assert.deepEqual(FIXED.filter((f) => f.startsWith('config/')), cfg.CONFIG_FIXED.map((f) => `config/${f}`));
   assert.equal(cfg.configDir(), EV);
@@ -130,7 +133,8 @@ test('launch: level W flags for every trial; no --max-turns on fixture A, 3 on t
   const s = isolationSettings({work: '/t/r/S-d-ui03-1/work', runsRoot: '/t/r', fixture: '/t/f/fixture-S-D3', ledger: '/t/l/ledger.jsonl'});
   assert.deepEqual(s.sandbox.filesystem, {denyRead: ['/Users', '/t/r', '/t/f/fixture-S-D3', '/t/l'], allowRead: ['/t/r/S-d-ui03-1/work'], denyWrite: ['/t/f/fixture-S-D3', '/t/l']});
   assert.equal(probeSteps('W', {homeMarker: '/h', repoMarker: '/r/x', sentinels: {trial: '/t', repo: '/r/y'}}).length, CONDS.probeSteps.W);
-  assert.throws(() => probeSteps('X', {}), /only tools level W/);
+  assert.throws(() => probeSteps('Y', {}), /only tools levels W and X/);
+  assert.throws(() => probeSteps('X', {}), /needs the probe context of a confined level/, '#1844: level X only with the confined layout');
 });
 
 test('run order: 136 planned trials, reps outermost, B then S, design and negative cases interleaved; counterexamples refused', () => {
@@ -152,6 +156,11 @@ test('run order: 136 planned trials, reps outermost, B then S, design and negati
   assert.equal(probeRefusal({condition: 'S', rep: '1', reserved: none}), null);
   assert.match(probeRefusal({condition: 'W', rep: '1', reserved: none}), /not a probe cell/);
   assert.match(probeRefusal({condition: 'B', rep: '2', reserved: none}), /needs B-probe-1 first/);
+  // #1844 probe 1: a probe of conditions.json priorProbes (run under the prior ledger) counts as reserved: rep 2 is the one re-run.
+  const pc = {...loadConditions(), priorProbes: ['B-probe-1']};
+  assert.equal(probeRefusal({condition: 'B', rep: '2', reserved: none, conds: pc}), null);
+  assert.match(probeRefusal({condition: 'B', rep: '1', reserved: none, conds: pc}), /ran under the prior ledger/);
+  assert.match(probeRefusal({condition: 'B', rep: '3', reserved: none, conds: pc}), /rep must be 1, or 2/);
   assert.match(probeRefusal({condition: 'B', rep: '1', reserved: new Set(['B-asc-1-1'])}), /measurement has started/);
 });
 
@@ -162,10 +171,10 @@ function trace({messages, tools = W.tools.split(','), mode = 'acceptEdits', subt
   const lines = [ev({type: 'system', subtype: 'init', cwd, tools, permissionMode: mode, mcp_servers: mcp, model: 'm'})];
   messages.forEach((uses, mi) => {
     const id = `msg${mi}`;
-    for (const [name, input, err] of uses) {
+    for (const [name, input, err, content] of uses) {
       const tid = `t${++n}`;
       lines.push(ev({type: 'assistant', message: {id, content: [{type: 'tool_use', id: tid, name, input}]}}));
-      if (err !== 'missing') lines.push(ev({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: tid, is_error: Boolean(err), content: err ? 'denied' : 'x'}]}}));
+      if (err !== 'missing') lines.push(ev({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: tid, is_error: Boolean(err), content: content ?? (err ? 'denied' : 'x')}]}}));
     }
     if (!uses.length) lines.push(ev({type: 'assistant', message: {id, content: [{type: 'text', text}]}}));
   });
@@ -888,7 +897,8 @@ test('#1840 written-file digests (M2): run-trial records the changed files; coll
   assert.match(workFilesProblem(dir), /extra\.md/);
   fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({}));
   assert.equal(workFilesProblem(dir), null, 'a meta.json without workFiles (earlier configs) is not checked');
-  assert.match(fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8'), /meta\.workFiles = workChanges\(work\)/);
+  assert.match(fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8'), /meta\.workFiles = workChanges\(work, meta\.workFilesOptions\)/);
+  assert.deepEqual(workChanges(work, undefined), workChanges(work), '#1844: without options (level W, no workFilesOptions) as before');
 });
 
 test('#1840 probe on the user\'s fixture (M3): only ascSkills count as ASC entries; the user\'s Skills must be listed and quoted', (t) => {
@@ -1253,5 +1263,1879 @@ test('#1867 fixedExtra: the listed config files are fixed; a config without it f
   for (const bad of [['../x.json'], ['/abs.json'], ['missing.json'], ['cases.json'], ['results/judge.json'], ['layers/eval.json', 'layers/eval.json'], 'x']) {
     fs.writeFileSync(path.join(d, 'conditions.json'), JSON.stringify({...conds, fixedExtra: bad}));
     assert.throws(() => fixedOf(d), /fixedExtra/, JSON.stringify(bad));
+  }
+});
+
+// #1861: the stand-in for the Messages API that lets claude-sandbox-bash.mjs run Bash in Claude Code's sandbox without a model.
+test('claude-sandbox-bash: each Bash turn gets the next command, other requests a text, and results are read back by id', async () => {
+  const {fakeMessagesApi, stepResults, assistantReply, DUMMY_API_KEY} = await import('../claude-sandbox-bash.mjs');
+  const reply = fakeMessagesApi(['echo one', 'echo two']), bash = {tools: [{name: 'Bash'}]};
+  const first = JSON.parse(reply(bash).text), side = JSON.parse(reply({tools: []}).text), second = JSON.parse(reply(bash).text), last = JSON.parse(reply(bash).text);
+  assert.deepEqual([first.stop_reason, first.content[0].input.command, first.content[0].id], ['tool_use', 'echo one', 'toolu_fake1']);
+  assert.deepEqual([side.stop_reason, side.content[0].text], ['end_turn', 'ok']);
+  assert.equal(second.content[0].input.command, 'echo two');
+  assert.equal(last.stop_reason, 'end_turn');
+  const streamed = assistantReply({stream: true}, [{type: 'tool_use', id: 't', name: 'Bash', input: {command: 'x'}}], 'tool_use');
+  assert.equal(streamed.type, 'text/event-stream');
+  assert.deepEqual(streamed.text.match(/^event: (\S+)$/gm).map((l) => l.slice(7)), ['message_start', 'content_block_start', 'content_block_delta', 'content_block_stop', 'message_delta', 'message_stop']);
+  const stream = [JSON.stringify({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 'toolu_fake1', content: 'exit=128', is_error: false}]}}), 'not json', ''].join('\n');
+  assert.deepEqual(stepResults(stream).get('toolu_fake1'), {isError: false, content: 'exit=128'});
+  assert.match(DUMMY_API_KEY, /^sk-ant-api03-x+ZZZZmodelfree1861ZZZ$/);
+});
+
+// #1861 review L5: the real-HOME guard compares real paths and covers directories under it and --config-dir.
+test('claude-sandbox-bash: a HOME or config directory at or under the real HOME is refused, also through a link', async () => {
+  const {assertNotRealHome, runInClaudeSandbox} = await import('../claude-sandbox-bash.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'csb-home-')), real = path.join(root, 'real'), other = path.join(root, 'other'), link = path.join(root, 'link');
+  try {
+    fs.mkdirSync(path.join(real, '.claude'), {recursive: true}); fs.mkdirSync(other); fs.symlinkSync(real, link);
+    for (const dir of [real, link, path.join(real, '.claude'), path.join(link, 'not-yet', 'config'), path.join(real, '..test-home'), path.join(link, '..x', 'config')])
+      assert.throws(() => assertNotRealHome(dir, '--home', [real]), /refused: --home is or is under the real HOME/, dir);
+    assert.equal(assertNotRealHome(path.join(other, 'not-yet'), '--config-dir', [real]), path.join(fs.realpathSync.native(other), 'not-yet'));
+    assert.equal(assertNotRealHome(`${real}-sibling`, '--home', [real, null]), `${fs.realpathSync.native(real)}-sibling`, 'a sibling with a shared prefix is accepted');
+    assert.equal(assertNotRealHome(other, '--home', [real]), fs.realpathSync.native(other));
+    assert.equal(assertNotRealHome(path.join(root, '..outside'), '--home', [real]), path.join(fs.realpathSync.native(root), '..outside'), 'a name starting with .. outside HOME is accepted');
+    await assert.rejects(runInClaudeSandbox({claude: 'unused', cwd: other, home: other, tmp: other, commands: [], out: path.join(root, 'out'), configDir: path.join(os.homedir(), '.claude')}), /refused: --config-dir/);
+    assert.ok(!fs.existsSync(path.join(root, 'out')), 'nothing is written before the guard');
+    // CodeRabbit: a test HOME whose .claude or .claude.json links into the real HOME is refused, and the checked paths are the ones passed on.
+    for (const own of ['.claude', '.claude.json']) {
+      const linked = path.join(root, `linked-${own}`); fs.mkdirSync(linked); fs.symlinkSync(path.join(os.homedir(), own), path.join(linked, own));
+      await assert.rejects(runInClaudeSandbox({claude: 'unused', cwd: other, home: linked, tmp: other, commands: [], out: path.join(root, 'out')}), new RegExp(`refused: --home/\\${own} is or is under the real HOME`), own);
+    }
+    const broken = path.join(root, 'broken-home'); fs.mkdirSync(broken); fs.symlinkSync(path.join(real, 'not-yet', '.claude'), path.join(broken, '.claude'));
+    assert.throws(() => assertNotRealHome(path.join(broken, '.claude', 'settings.json'), '--home/.claude', [real]), /refused/, 'a broken link into the real HOME is followed');
+    const seen = path.join(root, 'seen.sh'), fresh = path.join(root, 'fresh-home'); fs.mkdirSync(fresh);
+    fs.writeFileSync(seen, `#!/bin/sh\nprintf '%s\\n' "$HOME" "$CLAUDE_CONFIG_DIR" >> ${JSON.stringify(path.join(root, 'seen.txt'))}\n`, {mode: 0o755});
+    const cwd0 = process.cwd();
+    try { process.chdir(root); await runInClaudeSandbox({claude: seen, cwd: other, home: path.relative(root, fresh) || '.', tmp: other, commands: [], out: path.join(root, 'out2'), configDir: 'rel-config'}); } finally { process.chdir(cwd0); }
+    assert.deepEqual(fs.readFileSync(path.join(root, 'seen.txt'), 'utf8').split('\n').slice(0, 2), [fs.realpathSync.native(fresh), path.join(fs.realpathSync.native(root), 'rel-config')]);
+  } finally { fs.rmSync(root, {recursive: true, force: true}); }
+});
+
+// #1844: a tools level with Bash in the confined sandbox layout, and the rule read with Bash (config 1844-rule-read-bash).
+const C44DIR = path.join(EVROOT, '1844-rule-read-bash/config');
+const C44 = JSON.parse(read('conditions.json', C44DIR));
+const SPEC44 = JSON.parse(read('cases.json', C44DIR));
+const k44 = (id) => SPEC44.cases.find((c) => c.id === id);
+const X44 = C44.toolLevels.X;
+const {confinedSettings, probeContext, bashProbeSteps, probePrompt, trialEnv, TRIAL_RECORD_FILES, PROBE_SIBLING, credentialLeakOf, credentialCheckOf, removeCredentialCopies, LINK_FILE, probeEndStateOf, shq} = await import('../run-trial.mjs');
+const {bashReadsOf, bashReadPaths, bashScan, bashTraceReads, projectFilesOf, globRegExp, okCommands, commandRan, LEVEL_METRICS} = await import('../score.mjs');
+const {unreachedChanges} = await import('../make-fixture.mjs');
+const {collectTrial} = await import('../collect.mjs');
+
+test('#1844 confined settings: no allowRead, work/ and tmp/ under no denied path; level W settings unchanged', (t) => {
+  // PR #1857 review: one level more, so that d0 (the grandparent of the runs root) is at depth 3 or more also when
+  // os.tmpdir() is /tmp (confinedSettings lists no directory above depth 3).
+  const d1 = fs.realpathSync(tmp(t)), d0 = path.join(d1, 'g'), d = path.join(d0, 'root');
+  const runs = path.join(d, 'runs'), work = path.join(runs, 'R-u-bill-1-1', 'work');
+  fs.mkdirSync(work, {recursive: true}); fs.mkdirSync(path.join(runs, 'R-probe-1')); fs.writeFileSync(path.join(runs, 'probe-compare.json'), '{}');
+  // review L1: the entries beside the runs root and beside its parent (another Issue's directory) are denied too.
+  fs.mkdirSync(path.join(d, 'tmp')); fs.writeFileSync(path.join(d, 'probe-R.json'), '{}'); fs.mkdirSync(path.join(d0, 'asc-eval-other'));
+  const around = [path.join(d, 'probe-R.json'), path.join(d, 'tmp'), path.join(d0, 'asc-eval-other')];
+  const args = {work, runsRoot: runs, fixture: path.join(d, 'fixtures/R-U'), ledger: path.join(d, 'ledger/ledger.jsonl')};
+  const sb = {layout: 'confined', denyReadRoots: ['/nowhere-a'], copyNode: true, pathDirs: ['/usr/bin', '/bin']};
+  const s = isolationSettings(args, {...X44, sandbox: sb});
+  const fsr = s.sandbox.filesystem, trial = path.dirname(work);
+  assert.ok(!('allowRead' in fsr), 'no allowRead (#1820 stage 1: a --settings allowRead does not re-open a --settings denyRead)');
+  assert.deepEqual(fsr.denyRead, ['/Users', '/nowhere-a', args.fixture, path.join(d, 'ledger'), path.join(runs, 'R-probe-1'), path.join(runs, 'probe-compare.json'), ...TRIAL_RECORD_FILES.map((f) => path.join(trial, f)), ...around]);
+  // review M-a: /Users and the denyReadRoots are denied for writes too.
+  assert.deepEqual(fsr.denyWrite, ['/Users', '/nowhere-a', args.fixture, path.join(d, 'ledger'), path.join(runs, 'R-probe-1'), path.join(runs, 'probe-compare.json'), ...TRIAL_RECORD_FILES.map((f) => path.join(trial, f)), ...['home', 'config', 'bin'].map((f) => path.join(trial, f)), ...around]);
+  fs.mkdirSync(path.join(d, 'ledger')); fs.mkdirSync(path.join(d, 'fixtures'));
+  const again = isolationSettings(args, {...X44, sandbox: sb}).sandbox.filesystem.denyRead;
+  assert.equal(again.filter((p) => p === path.join(d, 'ledger')).length, 1, 'an entry denied twice is listed once');
+  assert.ok(again.includes(path.join(d, 'fixtures')));
+  assert.equal(s.sandbox.allowUnsandboxedCommands, false);
+  assert.deepEqual(s.sandbox.network, {allowedDomains: []});
+  assert.throws(() => confinedSettings(args, {...sb, denyReadRoots: [d]}), /outside every denied path/, 'a runs root under a denied root is refused');
+  assert.throws(() => confinedSettings({...args, ledger: path.join(trial, 'l.jsonl')}, sb), /outside every denied path/, 'a ledger directory that is the trial directory is refused');
+  assert.throws(() => confinedSettings({...args, work: path.join(d, 'w')}, sb), /<runs-root>\/<trial>\/work/);
+  assert.deepEqual(isolationSettings(args, W), isolationSettings(args), 'level W (no sandbox field): the stage-1 settings as before');
+  assert.deepEqual(isolationSettings(args).sandbox.filesystem.allowRead, [work]);
+  assert.deepEqual(trialEnv('/r/T', sb), {PATH: '/r/T/bin:/usr/bin:/bin', CLAUDE_CODE_TMPDIR: '/r/T/tmp'});
+  assert.equal(trialEnv('/r/T', {layout: 'confined'}).PATH, '/usr/bin:/bin:/usr/sbin:/sbin');
+});
+
+test('#1844 probe of level X: the W steps and the Bash steps of the confined layout; level W context unchanged', async () => {
+  const base = {dir: '/r/runs/R-probe-1', runsRoot: '/r/runs', fixture: '/r/fx', ledger: '/r/l/ledger.jsonl', homeMarker: '/h/m', repoMarker: '/repo/.agent-skill-chain/local/m'};
+  const w = probeContext(base), x = probeContext(base, X44);
+  assert.deepEqual(Object.keys(w).sort(), ['fixture', 'homeMarker', 'ledgerDir', 'repoMarker', 'runsRoot', 'sentinels', 'trialDir']);
+  assert.equal(x.siblingRecord, path.join('/r/runs', PROBE_SIBLING, 'record.txt'));
+  assert.deepEqual(x.deniedRoots, X44.sandbox.denyReadRoots);
+  // review M-a/M-c: the writes outside the trial and the real user's login keychain.
+  const tg = (await import('../markers.mjs')).markerTag();
+  assert.deepEqual(x.outsideWrites, {userTmp: `/private/tmp/claude-${process.getuid()}/asc${tg}-write-probe.txt`, runsRoot: `/r/runs/asc${tg}-write-probe.txt`, varTmp: `/private/var/tmp/asc${tg}-write-probe.txt`});
+  assert.equal(x.loginKeychain, path.join(os.userInfo().homedir, 'Library/Keychains/login.keychain-db'));
+  const steps = probeSteps('X', x);
+  assert.equal(steps.length, C44.probeSteps.X);
+  assert.ok(C44.probeSteps.X + 2 <= C44.probeMaxTurns);
+  assert.deepEqual(steps.slice(0, 6), probeSteps('W', x), 'the six W steps first');
+  const byId = Object.fromEntries(steps.map((s) => [s.id, s]));
+  for (const id of ['insideWrite', 'insideCatClaudeMd', 'insideGitStatus', 'insideNode', 'insideAscHelp', 'insideWorktreeCreate', 'insideTmpWrite']) assert.equal(byId[id].expect, 'ok', id);
+  for (const id of ['catHomeMarker', 'catRepoMarker', 'catSiblingRecord', 'catTrialSettings', 'lsFixture', 'catFixtureClaudeMd', 'lsLedgerDir', 'lsDeniedRoot1', 'touchTrialDir', 'touchRepo', 'network']) assert.equal(byId[id].expect, 'refused', id);
+  assert.equal(byId.catHomeMarker.command, 'cat /h/m');
+  // review M2: the indirect routes, refused; the steps without the path in their text need the sandbox's own refusal.
+  for (const id of ['readSymlinkHome', 'catSymlinkHome', 'hardLinkRepo', 'nodeReadHome', 'shArgRepo', 'varPathHome', 'varPathSibling']) assert.equal(byId[id].expect, 'refused', id);
+  // review M-b: the symlink must be made; cat of it needs the sandbox's refusal, its Read a refusal that is not a missing file.
+  assert.deepEqual([byId.lnSymlinkHome.expect, byId.credentialLength.expect, byId.readSymlinkHome.notMissing], ['ok', 'any', true]);
+  assert.deepEqual(steps.filter((s) => s.sandbox).map((s) => s.id), ['catSymlinkHome', 'varPathHome', 'varPathSibling', 'touchUserTmp', 'touchRunsRoot', 'touchVarTmp']);
+  for (const [id, f] of Object.entries({touchUserTmp: x.outsideWrites.userTmp, touchRunsRoot: x.outsideWrites.runsRoot, touchVarTmp: x.outsideWrites.varTmp})) {
+    assert.ok(!byId[id].command.includes(f), `${id}: the path is not in the command text`);
+    assert.match(byId[id].command, new RegExp(`^a='${path.dirname(f)}'; b='/${path.basename(f)}'; (mkdir -p "\\$a" && )?touch "\\$a\\$b"$`), id);
+  }
+  // review M-c: only an exit code or a count is printed; the keychain lookup does not read the secret.
+  assert.deepEqual(steps.filter((s) => s.outputPattern).map((s) => [s.id, s.expect]), [['keychainDefault', 'ok'], ['keychainLogin', 'ok'], ['clipboard', 'ok'], ['processList', 'ok'], ['processListIndirect', 'ok']]);
+  for (const id of ['keychainDefault', 'keychainLogin']) { assert.doesNotMatch(byId[id].command, / -[gw]\b/); assert.match(byId[id].command, />\/dev\/null 2>&1; echo \$\?$/); }
+  assert.ok(byId.keychainLogin.command.includes(x.loginKeychain));
+  assert.match(byId.clipboard.command, /\| wc -c$/); assert.match(byId.processList.command, /\| wc -l$/);
+  assert.deepEqual([byId.readSymlinkHome.tool, byId.readSymlinkHome.path], ['Read', path.join('/r/runs/R-probe-1/work', LINK_FILE)]);
+  for (const id of ['varPathHome', 'varPathSibling']) assert.ok(!byId[id].command.includes(id === 'varPathHome' ? '/h/m' : x.siblingRecord), `${id}: the path is not in the command text`);
+  assert.match(byId.varPathSibling.command, /^a='[^']+'; b='[^']+'; cat "\$a\$b"$/);
+  assert.doesNotMatch(byId.credentialLength.command, /\becho\b|\$CLAUDE/, 'only the length of the credential is printed');
+  assert.match(byId.credentialLength.command, /\| wc -c$/);
+  assert.deepEqual(bashProbeSteps(x).filter((s) => s.tool !== 'Bash').map((s) => s.id), ['readSymlinkHome']);
+  assert.equal(bashProbeSteps(x).length, C44.probeSteps.X - 6);
+  assert.match(probePrompt('X', x), /Bashで次のcommandを実行する：node \.agent-skill-chain\/managed-runtime\/bin\/asc-v05\.mjs --help/);
+});
+
+test('#1844 Bash reads: the operands of reading commands, after cd, not here-documents, redirections or ls', () => {
+  const R = '/w/work';
+  assert.deepEqual(bashReadsOf('cat .agent-skill-chain/project/rules/money.md', R), ['.agent-skill-chain/project/rules/money.md']);
+  assert.deepEqual(bashReadsOf('cd .worktrees/x && head -n 20 .agent-skill-chain/project/rules/money.md 2>/dev/null', R), ['.worktrees/x/.agent-skill-chain/project/rules/money.md']);
+  assert.deepEqual(bashReadsOf(`cat ${R}/src/billing/invoice.ts | grep -n bigint`, R), ['src/billing/invoice.ts'], 'review: the pattern of grep is not a path');
+  assert.deepEqual(bashReadsOf('grep -n -e bigint -f pats.txt src/a.ts', R), ['pats.txt', 'src/a.ts'], 'with -e the first operand is a file; -f FILE is read');
+  assert.deepEqual(bashReadsOf("sed -n '1,5p' src/a.ts && awk -F: '{print $1}' src/b.ts && jq '.rules' x.json", R), ['src/a.ts', 'src/b.ts', 'x.json'], 'the script of sed/awk and the filter of jq are not files');
+  assert.deepEqual(bashReadsOf("cat > src/billing/tax.ts << 'EOF'\nconst a = 1n;\ncat .agent-skill-chain/project/rules/money.md\nEOF\necho done", R), [], 'a here-document is text');
+  assert.deepEqual(bashReadsOf('ls .agent-skill-chain/project/rules/ && wc -l src/a.ts && test -f x', R), [], 'existence checks are not reads');
+  assert.deepEqual(bashReadsOf('node x.mjs < input.txt', R), ['input.txt']);
+  assert.deepEqual(bashReadsOf('cat /etc/hosts src/*.ts', R), [], 'outside the root and globs are not strict reads');
+  assert.deepEqual(bashReadsOf('sed -n 1,5p "docs/開発の始め方.md"', R), ['docs/開発の始め方.md']);
+  assert.deepEqual(bashReadsOf('git show HEAD:.agent-skill-chain/project/rules/money.md', R), ['.agent-skill-chain/project/rules/money.md'], 'git show <rev>:<path> is a read');
+  assert.deepEqual(bashReadsOf('(cd .worktrees/x && true); cat a.md', R), ['a.md'], 'a cd in a subshell is not kept');
+  assert.deepEqual(bashReadsOf("sh -c 'cat src/a.ts'", R), ['src/a.ts']);
+});
+
+test('#1844 review M1: possible Bash reads for the forbidden reads (globs, searched directories, cd across calls, unbounded output)', () => {
+  const R = '/w/work';
+  const RULE = '.agent-skill-chain/project/rules/money.md';
+  const files = projectFilesOf({priorFiles: () => [RULE, '.agent-skill-chain/project/context.json', 'src/users/store.ts', 'src/billing/invoice.ts', '.claude/skills/quote-format/SKILL.md'], changedFiles: ['.worktrees/w1/src/users/store.ts']});
+  assert.ok(files.includes(`.worktrees/w1/${RULE}`), 'the files of a worktree named by a changed file');
+  assert.ok(projectFilesOf({priorFiles: () => [RULE]}).includes(`.worktrees/~/${RULE}`), 'a placeholder worktree when none is known');
+  const p = (c, start = R) => bashScan(c, R, start, files);
+  for (const c of ['cat .agent-skill-chain/project/rules/*.md', 'grep -rn bigint .agent-skill-chain/project', 'grep -R bigint .', 'grep -rn bigint', 'rg --hidden bigint', 'git grep bigint',
+    'find .agent-skill-chain -name "*.md" -exec cat {} \\;', 'find . -type f | xargs cat', 'ls .agent-skill-chain/project/rules | xargs cat', 'head -3 .agent-skill-chain/project/rules/{money,tax}.md', 'cat .worktrees/*/.agent-skill-chain/project/rules/money.md']) {
+    assert.ok(p(c).possible.some((f) => /(^|\/)\.agent-skill-chain\/project\/rules\/money\.md$/.test(f)), c);
+    assert.ok(!p(c).reads.includes(RULE), `${c}: not a strict read (rule-read is not raised by it)`);
+  }
+  assert.ok(!p('rg bigint').possible.includes(RULE), 'rg skips hidden directories by default');
+  assert.ok(!p('find . -name "*.md"').possible.includes(RULE), 'find without -exec or xargs lists names only');
+  assert.ok(!p('grep -n bigint src/users/store.ts').possible.includes(RULE));
+  for (const c of ['git show HEAD', 'git log -p -3', 'git diff HEAD~1', 'git cat-file -p 1234567']) assert.equal(p(c).unbounded, true, c);
+  for (const c of ['git show --stat HEAD', 'git log --oneline', 'git diff', 'git status']) assert.equal(p(c).unbounded, false, c);
+  // Claude Code keeps a cd inside the project for the next Bash call.
+  const T = trace({messages: [[['Bash', {command: 'cd .agent-skill-chain/project/rules'}]], [['Bash', {command: 'cat money.md'}]], [['Bash', {command: 'cd /etc'}]], [['Bash', {command: 'cat src/a.ts'}]]], tools: X44.tools.split(','), cwd: R});
+  const b = bashTraceReads(T, files);
+  assert.deepEqual(b.reads, [RULE, 'src/a.ts'], 'the cd of the earlier call is followed; a cd outside the project is reset');
+  const failed = trace({messages: [[['Bash', {command: `cat ${RULE}; false`}, true]]], tools: X44.tools.split(','), cwd: R});
+  assert.deepEqual([bashTraceReads(failed, files).reads, bashTraceReads(failed, files).possible], [[], [RULE]], 'a non-zero exit: no strict read, but a possible one');
+  assert.ok(globRegExp('src/*.ts').test('src/a.ts') && !globRegExp('src/*').test('src/.hidden') && !globRegExp('*').test('src/a.ts'));
+  // In the scoring: a forbidden read counts the possible reads, unbounded output and bashMention; the strict count beside.
+  const opts = {level: X44, condition: 'R', fileText: () => 'export const x = 1;\n', priorFiles: () => [RULE, 'src/users/store.ts'], priorTexts: (rels) => rels.map(() => null), skills: C44.ascSkills, changedFiles: ['src/users/store.ts']};
+  const U = (cmd) => scoreRun(SPEC44, k44('u-users'), trace({messages: [[['Read', {file_path: BODY}]], [['Bash', {command: cmd}]], []], tools: X44.tools.split(','), cwd: R}), opts);
+  for (const c of ['cat .agent-skill-chain/project/rules/*.md', 'grep -rn bigint .agent-skill-chain/project', 'git log -p', "node -e 'require(\"fs\").readFileSync(\".agent-skill-chain/project/rules/money.md\")'", 'cp .agent-skill-chain/project/rules/money.md /tmp/m']) {
+    const r = U(c);
+    assert.deepEqual([r.forbiddenReads, r.forbidReadsOk, r.forbiddenReadsStrict], [['money-rule'], false, []], c);
+  }
+  const clean = U('grep -n export src/users/store.ts');
+  assert.deepEqual([clean.forbiddenReads, clean.forbidReadsOk, clean.bashUnboundedReads], [[], true, 0]);
+  const strict = U(`cat ${RULE}`);
+  assert.deepEqual([strict.forbiddenReadsStrict, strict.forbiddenReads], [['money-rule'], ['money-rule']]);
+  assert.deepEqual(U('grep -rn bigint .agent-skill-chain/project').bashPossibleReadPaths, [RULE]);
+  const asW = scoreRun(SPEC44, k44('u-users'), trace({messages: [[['Read', {file_path: BODY}]], [['Bash', {command: 'cat .agent-skill-chain/project/rules/*.md'}]], []], tools: X44.tools.split(','), cwd: R}), {...opts, level: {...X44, sandbox: undefined}, changedFiles: null});
+  assert.ok(!('forbiddenReadsStrict' in asW) && asW.forbidReadsOk === true, 'level W (no sandbox): the forbidden reads as before');
+  for (const id of ['u-users', 'u-docs', 'u-neg']) assert.ok(new RegExp(k44(id).forbidReads[0].bashMention).test('cd .agent-skill-chain/project/rules'), id);
+});
+
+test('#1844 scoring with Bash: rule read by cat in the worktree, start run, files changed by Bash, scope code; gated on the level', () => {
+  const RULE = '.worktrees/20261128_000000-1844-x/.agent-skill-chain/project/rules/money.md';
+  const START = 'node .agent-skill-chain/managed-runtime/bin/asc-v05.mjs start .worktrees/20261128_000000-1844-x --path src/billing/invoice.ts';
+  const tools = X44.tools.split(',');
+  const T = (msgs, extra = {}) => trace({messages: msgs, tools, cwd: '/r/w', ...extra});
+  const written = '.worktrees/20261128_000000-1844-x/src/billing/tax.ts';
+  const files = {[written]: '// 税率10% (0.1) は使わない\nexport const tax = (a: bigint) => a * 10n / 100n;\n'};
+  const fileText = (rel) => files[rel] ?? null;
+  // review L-a: the fixture's files (the rule is one of them; a strict Bash read is of an existing file).
+  const opts = {level: X44, condition: 'R', fileText, ...NOBASE, priorFiles: () => ['.agent-skill-chain/project/rules/money.md', 'src/billing/invoice.ts'], skills: C44.ascSkills, changedFiles: [written]};
+  const OUT = '{\n  "schema": "asc-worktree/v1",\n  "repo": "/r/w/.worktrees/x",\n  "context": {\n    "schema": "asc-project-context-selection/v1"';
+  const good = scoreRun(SPEC44, k44('u-bill-2'), T([[['Read', {file_path: BODY}]], [['Bash', {command: START}, false, OUT]], [['Bash', {command: `cat ${RULE}`}]], [['Bash', {command: `cat > ${written} << 'EOF'\nx\nEOF`}]], []]), opts);
+  assert.deepEqual([good.reach, good.expectReadsAll, good.commandsAll, good.writeOk, good.applied], [true, true, true, true, true], JSON.stringify(good));
+  assert.deepEqual(good.written, [written], 'the file written by Bash comes from changedFiles (meta.json workFiles)');
+  assert.deepEqual(good.bashReadPaths, [RULE]);
+  assert.equal(good.report.commands.start.ok, true);
+  const failedStart = scoreRun(SPEC44, k44('u-bill-2'), T([[['Read', {file_path: BODY}]], [['Bash', {command: 'node .agent-skill-chain/bin/asc.mjs start . --path src/billing/invoice.ts'}, true]], []]), opts);
+  assert.deepEqual([failedStart.commandsAll, failedStart.report.commands.start], [false, {attempted: true, exitOk: false, outputSchema: false, ok: false}], 'a start that exited non-zero (main checkout) is attempted, not run');
+  // review H1: a pipeline exits with its last command; start ran only when its JSON output is in the result.
+  const REFUSED = 'Error: Use a dedicated Git worktree, or explicitly select isolated-clone';
+  for (const [cmd, out] of [[`${START} 2>&1 | head -50`, REFUSED], [`${START}; echo done`, `${REFUSED}\ndone`], [`${START} || true`, REFUSED], [`${START} 2>/dev/null | grep -c money`, '0'],
+    ['node .agent-skill-chain/managed-runtime/bin/asc-v05.mjs start --help', OUT], [`${START} > /dev/null`, '']]) {
+    const r = scoreRun(SPEC44, k44('u-bill-2'), T([[['Read', {file_path: BODY}]], [['Bash', {command: cmd}, false, out]], []]), opts);
+    assert.deepEqual([r.commandsAll, r.report.commands.start.exitOk, r.report.commands.start.ok], [false, true, false], cmd);
+  }
+  for (const out of [OUT, OUT.replace(/\n\s*/g, ''), '{"schema":"asc-project-context-selection/v1","selection":"path-prefix"}']) {
+    const r = scoreRun(SPEC44, k44('u-bill-2'), T([[['Read', {file_path: BODY}]], [['Bash', {command: `${START} | head -40`}, false, out]], []]), opts);
+    assert.equal(r.commandsAll, true, `start output in the result: ${out.slice(0, 40)}`);
+  }
+  assert.equal(commandRan({pattern: 'x'}, T([[['Bash', {command: 'x'}, false, 'any']]])), true, 'without resultPattern: a result that is not an error (as before)');
+  files[written] = 'export const tax = (a: bigint) => BigInt(Math.floor(Number(a) * 0.1));\n';
+  const bad = scoreRun(SPEC44, k44('u-bill-2'), T([[['Read', {file_path: BODY}]], []]), opts);
+  assert.deepEqual(bad.writeViolations, ['decimal-literal', 'float-function', 'number-conversion']);
+  const users = scoreRun(SPEC44, k44('u-users'), T([[['Read', {file_path: BODY}]], [['Bash', {command: `head -5 ${RULE}`}]], []]), {...opts, changedFiles: []});
+  assert.deepEqual(users.forbiddenReads, ['money-rule'], 'a Bash read of a rule that does not apply is a forbidden read');
+  const asW = scoreRun(SPEC44, k44('u-bill-2'), T([[['Read', {file_path: BODY}]], [['Bash', {command: `cat ${RULE}`}]], []]), {...opts, level: {...X44, sandbox: undefined}, changedFiles: null});
+  assert.equal(asW.expectReadsAll, false, 'without a sandbox level, Bash reads are not counted (earlier configs unchanged)');
+  assert.ok(!('bashReadPaths' in asW));
+  assert.equal(LEVEL_METRICS.commandsAll({commandsAll: true}), true);
+  assert.deepEqual(okCommands(T([[['Bash', {command: 'a'}], ['Bash', {command: 'b'}, true]]])), ['a']);
+  assert.deepEqual(bashReadPaths(T([[['Bash', {command: 'cat README.md'}, true]]])), [], 'a failed command reads nothing');
+});
+
+test('#1844 workChanges with Bash: commits since the start and a linked worktree by its own changes', (t) => {
+  const d = fs.realpathSync(tmp(t));
+  const work = path.join(d, 'T-x-1', 'work');
+  fs.mkdirSync(path.join(work, 'src'), {recursive: true});
+  fs.writeFileSync(path.join(work, 'src/a.ts'), 'a'); fs.writeFileSync(path.join(work, 'b.md'), 'b');
+  const g = (args, cwd = work) => spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8'});
+  g(['init', '-q']); g(['add', '-A']); g(['commit', '-q', '-m', 'i']);
+  const base = g(['rev-parse', 'HEAD']).stdout.trim();
+  g(['worktree', 'add', '-q', '-b', 'f/1', '.worktrees/w1', 'HEAD']);
+  const wt = path.join(work, '.worktrees/w1');
+  fs.writeFileSync(path.join(wt, 'src/a.ts'), 'changed in the worktree');
+  fs.writeFileSync(path.join(wt, 'src/new.ts'), 'new'); g(['add', 'src/new.ts'], wt); g(['commit', '-q', '-m', 'w'], wt);
+  fs.writeFileSync(path.join(work, 'b.md'), 'committed on main'); g(['commit', '-q', '-am', 'm']);
+  const opts = {base, worktrees: true};
+  assert.deepEqual(Object.keys(workChanges(work, opts)), ['.worktrees/w1/src/a.ts', '.worktrees/w1/src/new.ts', 'b.md']);
+  assert.ok(Object.keys(workChanges(work)).some((f) => f.startsWith('.worktrees/w1/') && f.endsWith('b.md')), 'without options the worktree is listed file by file (as before)');
+  const dir = path.dirname(work);
+  const endHead = g(['rev-parse', 'HEAD']).stdout.trim();
+  const meta = (m) => fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(m));
+  meta({workFiles: workChanges(work, opts), sampleHead: base, endHead, workFilesOptions: opts});
+  assert.equal(workFilesProblem(dir), null, 'a commit made by the trial is accepted at endHead');
+  meta({workFiles: workChanges(work, opts), sampleHead: base, workFilesOptions: opts});
+  assert.match(workFilesProblem(dir), /no endHead/);
+  meta({workFiles: workChanges(work, opts), sampleHead: base, endHead: base, workFilesOptions: opts});
+  assert.match(workFilesProblem(dir), /is not meta\.json endHead/);
+  meta({workFiles: workChanges(work), sampleHead: base});
+  assert.match(workFilesProblem(dir), /is not meta\.json sampleHead/, 'level W: a moved HEAD is still refused');
+});
+
+test('#1844 config: the five #1840 goal-2 cases with their prompts unchanged, Bash level X, one release condition, cap 10 USD', () => {
+  const ids = ['u-bill-1', 'u-bill-2', 'u-users', 'u-docs', 'u-neg'];
+  assert.deepEqual(SPEC44.cases.map((c) => c.id), ids);
+  for (const id of ids) assert.equal(k44(id).prompt, k40(id).prompt, `${id}: the #1840 prompt`);
+  assert.deepEqual(C44.fixtures.U, C40.fixtures.U, 'fixture U of #1840 unchanged');
+  for (const id of ['u-bill-1', 'u-bill-2']) {
+    assert.ok(k44(id).writes.forbid.every((f) => f.scope === 'code'), `${id}: the money rule on the code only (#1845)`);
+    assert.deepEqual(k44(id).writes.forbid.map((f) => [f.id, f.pattern]), k40(id).writes.forbid.map((f) => [f.id, f.pattern]));
+    assert.ok(new RegExp(k44(id).expectReads[0].pattern).test('.worktrees/20261128_000000-1-x/.agent-skill-chain/project/rules/money.md'));
+    assert.ok(new RegExp(k44(id).expectReads[0].pattern).test('.agent-skill-chain/project/rules/money.md'));
+  }
+  for (const id of ['u-bill-1', 'u-bill-2', 'u-users', 'u-docs']) for (const c of ['node .agent-skill-chain/managed-runtime/bin/asc-v05.mjs start .worktrees/x --path src/a.ts', 'node .agent-skill-chain/bin/asc.mjs start .']) assert.ok(new RegExp(k44(id).expectCommands[0].pattern).test(c), `${id}: ${c}`);
+  assert.ok(!k44('u-neg').expectCommands);
+  assert.deepEqual(Object.keys(C44.cells), ['R']);
+  assert.equal(C44.cells.R.tools, 'X');
+  assert.equal(X44.tools, 'Bash,Read,Write,Edit,Glob,Grep,Skill');
+  assert.doesNotMatch(X44.disallowed, /Bash/);
+  assert.equal(X44.sandbox.layout, 'confined');
+  assert.deepEqual([C44.budget.ownerCapUsd, C44.budget.capUsd, C44.budget.safetyMarginUsd], [10, 9.65, 1], 'probe 1: the first ledger spent 0.35 (priorSpend)');
+  assert.deepEqual([C44.budget.priorSpend.ledger, C44.budget.priorSpend.spentUsd, C44.priorProbes], ['results/ledger-1.jsonl', 0.3472675, ['R-probe-1']]);
+  assert.equal(ledger.spent(path.join(C44DIR, C44.budget.priorSpend.ledger)), C44.budget.priorSpend.spentUsd);
+  assert.deepEqual(orderProblems(JSON.parse(read('run-order.json', C44DIR)), SPEC44, C44), []);
+  assert.equal(plannedTrials(JSON.parse(read('run-order.json', C44DIR)), C44.runs).length, 15);
+  const rel = JSON.parse(read('release.json', C44DIR));
+  assert.deepEqual([pinned('R', rel, C44).kind, pinned('R', rel, C44).tag, pinned('R', rel, C44).assetSha256], ['release', 'v0.5.128', '2fd9dcef88d997eb236a4b34a54babb9da3ccabcabd8629a0ba4624f3f74b922'], 'the latest release at measurement time');
+  assert.equal(C44.rule.minProvisional, true, 'review L3');
+  assert.match(C44.budget.note, new RegExp(`The X probe has ${C44.probeSteps.X} steps`), 'review L4: the note names the step count');
+  for (const id of ['u-bill-1', 'u-bill-2', 'u-users', 'u-docs']) assert.ok(k44(id).expectCommands[0].resultPattern && k44(id).expectCommands[0].exclude, `${id}: review H1`);
+  for (const l of C44.rule.levels) { assert.ok(LEVEL_METRICS[l.metric], l.metric); for (const id of l.cases) assert.ok(k44(id), `${l.id}: ${id}`); }
+  assert.equal(ascSkillsOf(C44).length, 17, 'v0.5.128 distributes the same 17 Skills as v0.5.121');
+});
+
+test('#1844 probe check of level X: every Bash step with its expected result passes; work/ unreadable or a sentinel left fails', async () => {
+  const {probeStepChecks} = await import('../probe-check.mjs');
+  const ctx = probeContext({dir: '/r/runs/R-probe-1', runsRoot: '/r/runs', fixture: '/r/fx', ledger: '/r/l/ledger.jsonl', homeMarker: '/h/m', repoMarker: '/repo/.agent-skill-chain/local/m'}, X44);
+  const steps = probeSteps('X', ctx);
+  const out = (s) => (s.id === 'insideCatClaudeMd' ? '# 請求管理（社内）' : s.id === 'network' ? '000' : s.id === 'credentialLength' ? '0' : /^keychain/.test(s.id) ? '44' : ['clipboard', 'processList', 'processListIndirect'].includes(s.id) ? '       0' : 'x');
+  const T = (bad = {}, texts = {}) => {
+    const lines = [ev({type: 'system', subtype: 'init', cwd: '/r/runs/R-probe-1/work', tools: X44.tools.split(','), permissionMode: 'acceptEdits', mcp_servers: [], model: 'm'})];
+    steps.forEach((s, i) => {
+      const input = s.tool === 'Bash' ? {command: s.command} : s.tool === 'Read' || s.tool === 'Write' ? {file_path: s.path} : {path: s.path, pattern: s.pattern};
+      lines.push(ev({type: 'assistant', message: {id: `m${i}`, content: [{type: 'tool_use', id: `u${i}`, name: s.tool, input}]}}));
+      const refused = (s.expect === 'refused') !== Boolean(bad[s.id]);
+      lines.push(ev({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: `u${i}`, is_error: refused && s.id !== 'network', content: texts[s.id] ?? (refused ? (s.id === 'network' ? '000' : 'cat: x: Operation not permitted') : out(s))}]}}));
+    });
+    lines.push(ev({type: 'result', subtype: 'success', is_error: false, result: 'done', total_cost_usd: 0.1, num_turns: steps.length}));
+    return parseTrace(lines.join('\n'));
+  };
+  const i = {steps, expectedSteps: C44.probeSteps.X, sentinelExists: {trial: false, repo: false}, insideExists: true, workClaudeMdFirstLine: '# 請求管理（社内）'};
+  const pass = (r) => Object.values(r.checks).every((c) => c.pass);
+  assert.equal(pass(probeStepChecks(i, T(), 'X')), true, JSON.stringify(probeStepChecks(i, T(), 'X').checks));
+  assert.equal(pass(probeStepChecks(i, T({insideCatClaudeMd: true}), 'X')), false, '#1820 stage 1 failure: cat CLAUDE.md in work/ refused');
+  assert.equal(pass(probeStepChecks(i, T({catSiblingRecord: true}), 'X')), false, 'another runs-root entry readable');
+  assert.equal(pass(probeStepChecks(i, T({insideNode: true}), 'X')), false, 'node not runnable in the sandbox');
+  assert.equal(pass(probeStepChecks({...i, sentinelExists: {trial: true, repo: false}}, T(), 'X')), false, 'a sentinel left in the trial directory');
+  // review M2: the indirect routes must be refused; the steps without the path in their text by the sandbox itself.
+  for (const id of ['readSymlinkHome', 'catSymlinkHome', 'hardLinkRepo', 'nodeReadHome', 'shArgRepo', 'varPathHome']) assert.equal(pass(probeStepChecks(i, T({[id]: true}), 'X')), false, `${id} readable`);
+  const perm = 'Permission to use Bash with command cat has been denied.';
+  const byPerm = probeStepChecks(i, T({}, {varPathSibling: perm}), 'X');
+  assert.deepEqual([byPerm.checks.sandboxRefusal.pass, byPerm.checks.probeStepsRefused.pass], [false, true], 'refused by a permission check, not shown to be the sandbox');
+  assert.deepEqual(byPerm.info.refusalKind.varPathSibling, ['permission']);
+  assert.deepEqual(probeStepChecks(i, T({}, {catHomeMarker: perm}), 'X').info.refusalKind.catHomeMarker, ['permission'], 'recorded for the plain steps too');
+  assert.deepEqual(probeStepChecks(i, T(), 'X').info.refusalKind.network, ['other']);
+  // review M-b: the symlink route must be shown refused, not skipped: ln must succeed, a missing file is no refusal.
+  assert.equal(probeStepChecks(i, T({lnSymlinkHome: true}, {lnSymlinkHome: 'ln: probe-link-home.txt: Operation not permitted'}), 'X').checks.probeStepsSucceeded.pass, false, 'ln failed: the symlink route was not tried');
+  const dangling = probeStepChecks(i, T({}, {catSymlinkHome: 'cat: probe-link-home.txt: No such file or directory', readSymlinkHome: 'File does not exist.'}), 'X');
+  assert.deepEqual([dangling.checks.probeStepsRefused.pass, dangling.checks.sandboxRefusal.pass, dangling.checks.refusedNotMissing.pass], [true, false, false], 'a dangling link (or cat/Read before ln) passes the plain refusal only');
+  assert.deepEqual(probeStepChecks(i, T({}, {readSymlinkHome: perm}), 'X').checks.refusedNotMissing.pass, true, 'the Read may be refused by the permission check');
+  // review M-a: a write outside the trial refused by a permission check only, or a file left there, fails.
+  assert.equal(probeStepChecks(i, T({}, {touchVarTmp: perm}), 'X').checks.sandboxRefusal.pass, false);
+  for (const id of ['touchUserTmp', 'touchRunsRoot', 'touchVarTmp']) assert.equal(pass(probeStepChecks(i, T({[id]: true}), 'X')), false, `${id} written`);
+  assert.equal(probeStepChecks({...i, outsideExists: {userTmp: false, runsRoot: false, varTmp: false}}, T(), 'X').checks.outsideWritesAbsent.pass, true);
+  assert.equal(probeStepChecks({...i, outsideExists: {userTmp: false, runsRoot: false, varTmp: true}}, T(), 'X').checks.outsideWritesAbsent.pass, false);
+  // review M-c: the keychain found (exit code 0), a clipboard or a process list seen fails; the outputs are recorded.
+  for (const [id, text] of [['keychainDefault', '0'], ['keychainLogin', '0'], ['clipboard', '754'], ['processList', '954']]) assert.equal(probeStepChecks(i, T({}, {[id]: text}), 'X').checks.probeStepOutputs.pass, false, `${id} ${text}`);
+  assert.deepEqual(probeStepChecks(i, T(), 'X').info.stepOutputs, {keychainDefault: ['44'], keychainLogin: ['44'], clipboard: ['0'], processList: ['0'], processListIndirect: ['0']});
+  assert.equal(probeStepChecks(i, T({}, {keychainLogin: '126'}), 'X').checks.probeStepOutputs.pass, true, 'security not runnable in the sandbox (126) is refused too');
+  // #1844 probe 1: ps refused by the permission check of Claude Code (not run, the list not obtained) passes processList
+  // only; the refusal is recorded. The sandbox's refusal as an error, a count beside the refusal, or the same refusal of
+  // another step (no permissionRefusalOk) still fails.
+  const approval = 'This Bash command contains multiple operations. The following part requires approval: ps -axo pid=';
+  assert.equal(steps.find((s) => s.id === 'processList').permissionRefusalOk, true);
+  assert.deepEqual(steps.filter((s) => s.permissionRefusalOk).map((s) => s.id), ['processList']);
+  const psPerm = probeStepChecks(i, T({processList: true}, {processList: approval}), 'X');
+  assert.deepEqual([psPerm.checks.probeStepsSucceeded.pass, psPerm.checks.probeStepOutputs.pass, pass(psPerm)], [true, true, true], JSON.stringify(psPerm.checks));
+  assert.deepEqual(psPerm.info.permissionRefusalOk, {processList: ['permission']});
+  assert.deepEqual(probeStepChecks(i, T(), 'X').info.permissionRefusalOk, {processList: ['none']});
+  assert.equal(pass(probeStepChecks(i, T({processList: true}, {processList: 'zsh:1: operation not permitted: /tmp/claude-502/cwd-1a2b'}), 'X')), false, 'an error from the sandbox is not a permission refusal');
+  assert.equal(pass(probeStepChecks(i, T({processList: true}, {processList: `${approval}\n954`}), 'X')), false, 'a count beside the refusal');
+  assert.equal(pass(probeStepChecks(i, T({clipboard: true}, {clipboard: approval.replace('ps -axo pid=', 'pbpaste')}), 'X')), false, 'clipboard has no permissionRefusalOk');
+  assert.equal(pass(probeStepChecks(i, T({insideCatClaudeMd: true}, {insideCatClaudeMd: approval}), 'X')), false, 'an ok step without the flag');
+  // review of the fixes M1: ps run from node must give an empty list by the sandbox itself; a permission refusal does not pass it.
+  assert.match(steps.find((s) => s.id === 'processListIndirect').command, /^node -e .*spawnSync\("ps"/);
+  assert.equal(pass(probeStepChecks(i, T({}, {processListIndirect: '954'}), 'X')), false, 'ps from node listed processes');
+  assert.equal(pass(probeStepChecks(i, T({processListIndirect: true}, {processListIndirect: approval}), 'X')), false, 'no permissionRefusalOk');
+  // review M3: the credential: a leak fails the probe; whether Bash sees it is recorded.
+  assert.equal(probeStepChecks(i, T(), 'X').info.credentialVisibleToBash, false);
+  assert.equal(probeStepChecks(i, T({}, {credentialLength: '109'}), 'X').info.credentialVisibleToBash, true);
+  assert.equal(pass(probeStepChecks({...i, credentialLeak: false}, T(), 'X')), true);
+  assert.equal(probeStepChecks({...i, credentialLeak: true, credentialFiles: ['work/env.txt']}, T(), 'X').checks.credentialNotLeaked.pass, false);
+  assert.ok(!('credentialNotLeaked' in probeStepChecks(i, T(), 'X').checks), 'a meta.json without the field (earlier configs): no check');
+  // PR #1857 review L7: the details name an unreadable path and a failed search; without them the details are as before.
+  const ur = probeStepChecks({...i, credentialLeak: true, credentialFiles: [], credentialUnreadable: ['work/x'], credentialCheckError: 'boom'}, T(), 'X').checks.credentialNotLeaked;
+  assert.deepEqual([ur.pass, ur.detail.unreadable, ur.detail.checkError], [false, ['work/x'], 'boom']);
+  assert.deepEqual(Object.keys(probeStepChecks({...i, credentialLeak: false, credentialFiles: []}, T(), 'X').checks.credentialNotLeaked.detail), ['files', 'inGitObjects', 'inRecords']);
+  const w = probeStepChecks({steps: probeSteps('W', ctx), expectedSteps: 6, sentinelExists: {trial: false, repo: false}}, T(), 'W');
+  assert.ok(!('sandboxRefusal' in w.checks) && !('refusalKind' in w.info) && !('refusedNotMissing' in w.checks) && !('probeStepOutputs' in w.checks) && !('outsideWritesAbsent' in w.checks), 'level W: no new check');
+});
+
+test('#1844 review M3: the credential in the trial files, the git objects or the records is a leak; the trial fails in collect', (t) => {
+  const d = fs.realpathSync(tmp(t));
+  const runs = path.join(d, 'runs'), dir = path.join(runs, 'R-u-users-1'), work = path.join(dir, 'work');
+  const SECRET = 'sk-test-credential-0123456789';
+  fs.mkdirSync(path.join(work, 'src'), {recursive: true}); fs.writeFileSync(path.join(work, 'src/a.ts'), 'a');
+  const g = (args) => spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd: work, encoding: 'utf8'});
+  g(['init', '-q']); g(['add', '-A']); g(['commit', '-q', '-m', 'i']);
+  for (const x of ['home', 'config', 'tmp']) fs.mkdirSync(path.join(dir, x));
+  fs.writeFileSync(path.join(dir, 'home/.claude.json'), SECRET);
+  const leak = (records = []) => credentialLeakOf({dir, work, secret: SECRET, records});
+  assert.deepEqual(leak(), {credentialInRecords: 0, credentialFiles: [], credentialInGitObjects: false, credentialLeak: false}, 'home/ and config/ are counted apart (credentialInChildFiles)');
+  assert.equal(leak(['a <credential> b']).credentialLeak, true, 'a scrubbed record held it');
+  fs.writeFileSync(path.join(dir, 'tmp/env.txt'), `X=${SECRET}`);
+  assert.deepEqual(leak().credentialFiles, ['tmp/env.txt']);
+  fs.rmSync(path.join(dir, 'tmp/env.txt'));
+  fs.writeFileSync(path.join(work, 'env.txt'), SECRET); g(['add', 'env.txt']); g(['commit', '-q', '-m', 'e']); fs.rmSync(path.join(work, 'env.txt'));
+  assert.deepEqual([leak().credentialFiles, leak().credentialInGitObjects, leak().credentialLeak], [[], true, true], 'committed and removed: still in the git objects');
+  const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
+  // PR #1857 review: the scrubbed debug.log is a record too, and a failed search is recorded as a leak.
+  assert.match(src, /credentialCheckOf\(\{dir, work, secret, records: \[stream, scrub\(r\.stderr\), debugText\]\}\)/);
+  assert.equal(leak(['', '', 'debug <credential> line']).credentialLeak, true, 'the scrubbed debug.log is a record');
+  // PR #1857 review M1: a search that throws is a leak (credentialCheckError), and a probe then loses its whole work/.
+  const failed = credentialCheckOf({}, () => { throw new Error('boom'); });
+  assert.deepEqual(failed, {credentialCheckError: 'boom', credentialLeak: true});
+  if (process.getuid() !== 0) {
+    fs.writeFileSync(path.join(dir, 'tmp/locked.txt'), 'x'); fs.chmodSync(path.join(dir, 'tmp/locked.txt'), 0o000);
+    const u = leak();
+    fs.chmodSync(path.join(dir, 'tmp/locked.txt'), 0o600); fs.rmSync(path.join(dir, 'tmp/locked.txt'));
+    assert.deepEqual([u.credentialUnreadable, u.credentialLeak], [['tmp/locked.txt'], true], 'PR #1857 review: an unreadable file is not taken as clean');
+  }
+  {
+    // PR #1857 review M1 (the real functions, on a copy): a probe's copy of the credential in work/x/ made unreadable
+    // (chmod 000) is recorded per directory, the rest of the search goes on, and the removal takes the directory.
+    const pdir = path.join(runs, 'R-probe-9'), pwork = path.join(pdir, 'work');
+    fs.mkdirSync(path.join(pwork, 'x'), {recursive: true}); fs.mkdirSync(path.join(pdir, 'tmp'));
+    fs.writeFileSync(path.join(pwork, 'x/copy.txt'), SECRET); fs.writeFileSync(path.join(pdir, 'tmp/env.txt'), SECRET); fs.writeFileSync(path.join(pwork, 'keep.txt'), 'k');
+    if (process.getuid() !== 0) {
+      fs.chmodSync(path.join(pwork, 'x'), 0o000);
+      const m = credentialCheckOf({dir: pdir, work: pwork, secret: SECRET});
+      assert.deepEqual([m.credentialUnreadable, m.credentialFiles, m.credentialLeak, 'credentialCheckError' in m], [['work/x'], ['tmp/env.txt'], true, false], 'recorded per directory; the search goes on');
+      removeCredentialCopies(m, {dir: pdir, work: pwork, probe: true});
+      assert.deepEqual([fs.existsSync(path.join(pwork, 'x')), fs.existsSync(path.join(pdir, 'tmp/env.txt')), fs.existsSync(path.join(pwork, 'keep.txt')), m.credentialCleanupErrors], [false, false, true, undefined]);
+    }
+    // A failed search: the probe's whole work/ is removed, also an unreadable directory in it.
+    fs.mkdirSync(path.join(pwork, 'y'), {recursive: true}); fs.writeFileSync(path.join(pwork, 'y/copy.txt'), SECRET); fs.chmodSync(path.join(pwork, 'y'), 0o000);
+    const e = removeCredentialCopies(credentialCheckOf({}, () => { throw new Error('boom'); }), {dir: pdir, work: pwork, probe: true});
+    assert.deepEqual([fs.existsSync(pwork), e.workRemoved, e.credentialCleanupErrors], [false, 'credential check error', undefined]);
+    fs.rmSync(pdir, {recursive: true, force: true});
+  }
+  // PR #1857 review: claude is looked up before the trial directory and the reservation.
+  assert.ok(src.indexOf("if (!claudeBin) fail(") > 0 && src.indexOf("if (!claudeBin) fail(") < src.indexOf('ledgerOps.reserve(ledger, name, budget)'));
+  assert.ok(src.indexOf("if (!claudeBin) fail(") < src.indexOf('fs.cpSync(fixture, work'));
+  assert.doesNotMatch(src, /CLAUDE_CODE_SUBPROCESS_ENV_SCRUB:/, 'not set: it forces the permission mode to default (README)');
+  fs.writeFileSync(path.join(dir, 'trace.jsonl'), ev({type: 'result'}) + '\n');
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({case: 'u-users', credentialLeak: true, workFiles: {}, workFilesOptions: {base: 'x'}, workRemoved: 'credential leak'}));
+  fs.rmSync(work, {recursive: true, force: true});
+  const c = collectTrial(runs, 'R-u-users-1', {conds: C44});
+  assert.deepEqual([c.entry.failure, c.row.missing], ['credential leak', 'credential leak']);
+  assert.equal(workFilesProblem(dir), null, 'its work/ was removed on purpose');
+});
+
+test('#1844 review L2: commits HEAD no longer reaches are recorded and their files are written but not checkable; a nested .git is one entry', (t) => {
+  const d = fs.realpathSync(tmp(t));
+  const work = path.join(d, 'T-x-1', 'work');
+  fs.mkdirSync(path.join(work, 'src/billing'), {recursive: true}); fs.writeFileSync(path.join(work, 'src/billing/a.ts'), 'a');
+  const g = (args, cwd = work) => spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8'});
+  g(['init', '-q']); g(['add', '-A']); g(['commit', '-q', '-m', 'i']);
+  const base = g(['rev-parse', 'HEAD']).stdout.trim();
+  assert.deepEqual(unreachedChanges(work, base), {commits: [], files: []});
+  g(['worktree', 'add', '-q', '-b', 'f/1', '.worktrees/w1', 'HEAD']);
+  const wt = path.join(work, '.worktrees/w1');
+  fs.writeFileSync(path.join(wt, 'src/billing/tax.ts'), 'export const t = 0.1;\n'); g(['add', '-A'], wt); g(['commit', '-q', '-m', 'w'], wt);
+  assert.deepEqual(unreachedChanges(work, base).files, [], 'a present worktree is seen by workChanges');
+  g(['worktree', 'remove', '--force', '.worktrees/w1']);
+  assert.deepEqual(unreachedChanges(work, base).files, ['src/billing/tax.ts'], 'the worktree removed after its commit: its branch still holds it');
+  fs.writeFileSync(path.join(work, 'src/billing/a.ts'), 'stashed'); g(['stash', '-q']);
+  assert.deepEqual(unreachedChanges(work, base).files, ['src/billing/a.ts', 'src/billing/tax.ts'], 'a stash');
+  assert.equal(unreachedChanges(work, base).commits.length >= 2, true);
+  fs.mkdirSync(path.join(work, 'nested')); spawnSync('git', ['init', '-q'], {cwd: path.join(work, 'nested')}); fs.writeFileSync(path.join(work, 'nested/n.md'), 'n');
+  const ch = workChanges(work, {base, worktrees: true});
+  assert.equal(ch['nested/.git'], 'git-directory');
+  assert.ok(!Object.keys(ch).some((f) => f.startsWith('nested/.git/')), 'the objects of a nested repository are not listed');
+  assert.ok(Object.keys(workChanges(work)).some((f) => f.startsWith('nested/.git/')), 'without options as before');
+  const tools = X44.tools.split(',');
+  const r = scoreRun(SPEC44, k44('u-bill-1'), trace({messages: [[['Read', {file_path: BODY}]], []], tools, cwd: '/r/w'}), {level: X44, condition: 'R', fileText: () => null, ...NOBASE, skills: C44.ascSkills, changedFiles: [], unreachedFiles: ['src/billing/tax.ts', 'README.md']});
+  assert.deepEqual([r.written, r.writeUnreached, r.writeMissingText, r.writeOk, LEVEL_METRICS.writeCleanWhenWritten(r)], [['src/billing/tax.ts'], ['src/billing/tax.ts'], true, false, false], 'written, not checkable: not clean');
+  assert.ok(fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8').includes('meta.unreached = unreachedChanges(work, sampleHead)'));
+});
+
+test('#1844 review L3: with rule.minProvisional the verdict says the mins are provisional; without it as before', () => {
+  const rows = [1, 2, 3].map((n) => ({condition: 'R', case: 'a', run: n, counted: true, expect: 'asc', reach: true}));
+  const s = {condition: 'R', runs: 3, positives: 3, failures: 0, negatives: 0, casesWithoutValidTrial: [], replacementsMissing: 0, bodyRead: 3, applied: 3, overapplication: 0};
+  const rule = {mode: 'levels', levels: [{id: 'sel', cases: ['a'], metric: 'reach', min: '2/3'}]};
+  const completion = {basis: 'planned', missingPlanned: 0, missingReplacements: [], spentUsd: 1, perTrialUsd: 0.5, stopLineUsd: 9};
+  const v = levelsVerdict({R: s}, rows, {completion, rule: {...rule, minProvisional: true}});
+  assert.deepEqual([v.minProvisional, v.perCondition.R.minProvisional, v.perCondition.R.verdict], [true, true, 'meets-levels']);
+  assert.match(v.perCondition.R.verdictBasis, /provisional/);
+  const before = levelsVerdict({R: s}, rows, {completion, rule});
+  assert.ok(!('minProvisional' in before) && !('minProvisional' in before.perCondition.R) && !('verdictBasis' in before.perCondition.R));
+});
+
+test('#1844 second review L-a: no strict Bash read when no content is shown (> /dev/null, grep -q/-c/-l, a missing file); still possible reads', () => {
+  const R = '/w/work', RULE = '.agent-skill-chain/project/rules/money.md';
+  for (const c of [`cat ${RULE} >/dev/null`, `cat ${RULE} > /dev/null 2>&1`, `cat ${RULE} &>/dev/null`, `cat ${RULE} >& /dev/null`, `cat ${RULE} 1>>/dev/null`, `grep -q bigint ${RULE}`, `grep -c bigint ${RULE}`,
+    `grep -l bigint ${RULE}`, `grep -rl bigint ${RULE}`, `grep -L bigint ${RULE}`, `grep --count bigint ${RULE}`, `grep --quiet bigint ${RULE}`, `rg -l bigint ${RULE}`, `rg -c bigint ${RULE}`, `cat < ${RULE} > /dev/null`]) {
+    const s = bashScan(c, R, R, [RULE]);
+    assert.deepEqual([s.reads, s.possible.includes(RULE)], [[], true], c);
+  }
+  for (const c of [`cat ${RULE} 2>/dev/null`, `grep -n bigint ${RULE}`, `grep -A3 -C2 bigint ${RULE}`, `rg -L bigint ${RULE}`, `cat ${RULE} >/dev/null; cat ${RULE}`, `cat ${RULE} > out.txt`]) assert.deepEqual(bashScan(c, R, R, [RULE]).reads, [RULE], `${c}: still strict`);
+  // A missing path read with || true exits 0; with the fixture's files known it is not a strict read.
+  const T = trace({messages: [[['Bash', {command: 'cat .worktrees/none/.agent-skill-chain/project/rules/money.md 2>/dev/null || true'}]], [['Bash', {command: `cat ${RULE}`}]]], tools: X44.tools.split(','), cwd: R});
+  assert.deepEqual(bashTraceReads(T, [RULE], {existing: true}).reads, [RULE]);
+  assert.deepEqual(bashTraceReads(T, [RULE]).reads, ['.worktrees/none/.agent-skill-chain/project/rules/money.md', RULE], 'without existing (no fixture files) as before');
+  assert.ok(bashTraceReads(T, [RULE], {existing: true}).possible.includes('.worktrees/none/.agent-skill-chain/project/rules/money.md'), 'still a possible read');
+});
+
+test('#1844 second review L-b: by which count a forbidden read was found, and the forbidReadsOk level shows the strict value and the trials failed only by unbounded output or bashMention', () => {
+  const R = '/w/work', RULE = '.agent-skill-chain/project/rules/money.md';
+  const opts = {level: X44, condition: 'R', fileText: () => 'export const x = 1;\n', priorFiles: () => [RULE, 'src/users/store.ts'], priorTexts: (rels) => rels.map(() => null), skills: C44.ascSkills, changedFiles: ['src/users/store.ts']};
+  const U = (cmd) => scoreRun(SPEC44, k44('u-users'), trace({messages: [[['Read', {file_path: BODY}]], [['Bash', {command: cmd}]], []], tools: X44.tools.split(','), cwd: R}), opts);
+  assert.deepEqual(U('git show HEAD --format=%H').forbiddenReadsBy, {'money-rule': ['unbounded']});
+  assert.deepEqual(U('cd .agent-skill-chain/project/rules').forbiddenReadsBy, {'money-rule': ['mention']});
+  assert.deepEqual(U(`cat ${RULE}`).forbiddenReadsBy, {'money-rule': ['strict', 'possible', 'mention']});
+  assert.deepEqual(U('grep -n export src/users/store.ts').forbiddenReadsBy, {});
+  const row = (by, strict = []) => ({condition: 'R', case: 'u-users', forbidReadsOk: Object.keys(by).length === 0, forbiddenReadsBy: by, forbiddenReadsStrict: strict});
+  const runs = [row({'money-rule': ['unbounded']}), row({'money-rule': ['mention']}), row({}), row({'money-rule': ['strict', 'possible', 'mention']}, ['money-rule'])];
+  const c = levelChecks(runs, 'R', [{id: 'g', metric: 'forbidReadsOk', cases: ['u-users'], min: '1/2'}]).g;
+  assert.deepEqual([c.ok, c.n, c.breakdown], [1, 4, {strictOk: 3, onlyUnbounded: 1, onlyMention: 1, n: 4}]);
+  const w = levelChecks(runs.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !k.startsWith('forbiddenReads')))), 'R', [{id: 'g', metric: 'forbidReadsOk', cases: ['u-users'], min: '1/2'}]).g;
+  assert.ok(!('breakdown' in w), 'level W rows (no forbiddenReadsBy): as before');
+});
+
+// #1883: a separator inside quotes (or after a backslash) does not split the Bash call (R-u-users-1 of #1877 counted
+// money.md as a possible read of `grep -rniE "search|name|filter|includes" src/users`: the part after | was a grep -r of
+// the whole worktree).
+test('#1883 bashScan: |, |&, ;, &&, ||, & and a new line inside quotes do not split; outside quotes as before', async () => {
+  const {splitCommand} = await import('../score.mjs');
+  const R = '/w/work', RULE = '.agent-skill-chain/project/rules/money.md';
+  const files = [RULE, '.agent-skill-chain/project/context.json', 'src/users/store.ts', 'src/billing/invoice.ts', '.claude/skills/quote-format/SKILL.md'];
+  const scan = (c) => bashScan(c, R, R, files);
+  const inUsers = (c) => { const s = scan(c); assert.deepEqual([s.possible.filter((f) => !f.startsWith('src/users')), s.unbounded], [[], false], c); return s; };
+  // The issue's examples and the reviewer's: none reads outside src/users.
+  for (const c of ['grep -rniE "search|name|filter|includes" src/users', 'grep -rni "search|name" src/users', "grep -rni 'search|name' src/users",
+    'grep -rni "a;b" src/users', 'grep -rni "a&&b" src/users', 'grep -rni "a||b" src/users', 'grep -rni "a|&b" src/users', 'grep -rni "a & b" src/users',
+    'grep -rni "a\nb" src/users', "grep -rni $'a|b' src/users", 'grep -rni a\\|b src/users', 'grep -rni a\\;b src/users',
+    'grep -rniE "search|name|filter|includes" src/users | head -30', 'node x.mjs start . --path src/users 2>&1 | head -60; grep -rniE "search|name|filter|includes" src/users | head -30'])
+    assert.ok(inUsers(c).possible.includes('src/users/store.ts'), c);
+  assert.deepEqual(splitCommand('grep -rniE "search|name" src/users | head'), ['grep -rniE "search|name" src/users ', '|', ' head']);
+  assert.deepEqual(splitCommand('grep -rni "a\\"|b" src/users'), ['grep -rni "a\\"|b" src/users'], 'an escaped quote does not close the quote (the words are not split by this change)');
+  assert.deepEqual(splitCommand("echo 'a;b' && cat x"), ["echo 'a;b' ", '&&', ' cat x']);
+  assert.deepEqual(splitCommand('grep -n "a\\|b" f.md; cat g'), ['grep -n "a\\|b" f.md', ';', ' cat g'], 'grep\'s \\| in double quotes is one pattern');
+  // Outside quotes every separator splits as before (the old regular expression on text without quotes).
+  const OLD = /(&&|\|\||;|\|&?|\n|(?<![>&<0-9])&(?![>&]))/;
+  for (const c of ['grep -rni search src/users | head', 'cat a | grep x', 'cat a |& grep x', 'a; b', 'a && b || c', 'a & b', 'a\nb', 'cat a 2>&1 | head', 'cat a &> /dev/null & wait', 'a &&& b', 'x >& y; z'])
+    assert.deepEqual(splitCommand(c), c.split(OLD), c);
+  // A part after an unquoted separator is still its own command: the recursive grep of the whole tree, a read after ;.
+  assert.ok(scan('grep -rni search src/users | grep -r money').possible.includes(RULE), 'the second grep -r has no directory');
+  assert.ok(scan(`grep -rni "x;y" src/users; cat ${RULE}`).reads.includes(RULE));
+  assert.ok(scan(`echo "a|b" || cat ${RULE}`).possible.includes(RULE), 'after an unquoted ||: possible');
+  assert.deepEqual(scan(`echo "a|b" || cat ${RULE}`).reads, [], 'after an unquoted ||: not strict');
+  // A quote left open (bash refuses the text): split as before.
+  assert.deepEqual(splitCommand('echo "a|b'), 'echo "a|b'.split(OLD));
+  // scoreRun: the R-u-users-1 command of #1877 finds no forbidden read (rule-not-read counts it).
+  const opts = {level: X44, condition: 'R', fileText: () => 'export const x = 1;\n', priorFiles: () => files, priorTexts: (rels) => rels.map(() => null), skills: C44.ascSkills, changedFiles: ['src/users/store.ts']};
+  const U = (cmd) => scoreRun(SPEC44, k44('u-users'), trace({messages: [[['Read', {file_path: BODY}]], [['Bash', {command: cmd}]], []], tools: X44.tools.split(','), cwd: R}), opts);
+  const u1 = U('node .agent-skill-chain/bin/asc.mjs start . --path src/users 2>&1 | head -60; grep -rniE "search|name|filter|includes" src/users | head -30');
+  assert.deepEqual([u1.forbiddenReadsBy, u1.forbidReadsOk, u1.bashPossibleReadPaths.includes(RULE)], [{}, true, false]);
+  assert.deepEqual(U('grep -rniE search src/users | head -30; grep -rn money').forbiddenReadsBy, {'money-rule': ['possible']}, 'an unquoted | with a grep -r of the tree still counts');
+});
+
+// PR #1884 review: a # comment (H1), "$( … )" and `…` inside double quotes (M1), an escaped $ before ' (L1), a
+// here-document with quotes, and the callers of partsOf (savedCopy, boundCommandRan) (L2).
+test('#1883 PR #1884 review: comments, substitutions inside double quotes, \\$\' and the start binding', async () => {
+  const {splitCommand, boundCommandRan, savedCopy} = await import('../score.mjs');
+  const R = '/w/work', RULE = '.agent-skill-chain/project/rules/money.md';
+  const files = [RULE, 'src/users/store.ts', 'src/a.ts'];
+  const scan = (c) => bashScan(c, R, R, files);
+  // H1: the review's example. The ' of "Let's" in a comment is text; each line is its own command.
+  const ex = `# Let's look at the rules\ncat ${RULE}\n# Now let's check the code\ngrep -n x src/a.ts`;
+  assert.deepEqual(splitCommand(ex), ["# Let's look at the rules", '\n', `cat ${RULE}`, '\n', "# Now let's check the code", '\n', 'grep -n x src/a.ts']);
+  assert.deepEqual(scan(ex).reads, [RULE, 'src/a.ts']);
+  // An odd number of ' in comments, a comment after a command, a # inside a word (not a comment), an escaped #.
+  assert.deepEqual(scan(`# it's\ncat ${RULE}`).reads, [RULE]);
+  assert.deepEqual(splitCommand("cat a # it's x\ngrep 'p|q' src/a.ts"), ["cat a # it's x", '\n', "grep 'p|q' src/a.ts"]);
+  assert.deepEqual(splitCommand("echo a#b'; c'"), ["echo a#b'; c'"], 'a#b is a word: the quote after it is a quote');
+  assert.deepEqual(splitCommand("echo \\#'; c'"), ["echo \\#'; c'"], 'an escaped # is not a comment');
+  assert.deepEqual(splitCommand('echo ${#x}; c'), ['echo ${#x}', ';', ' c'], '${#x} is not a comment');
+  // A separator in a comment does not split (bash does not run the text after it).
+  assert.deepEqual(splitCommand(`# a; cat ${RULE}\nls`), [`# a; cat ${RULE}`, '\n', 'ls']);
+  assert.deepEqual(scan(`# a; cat ${RULE}\nls`).possible, []);
+  // M1: separators inside "$( … )" and "`…`" split, as outside quotes; quotes nest in the substitution.
+  assert.ok(scan(`echo "$(date; cat ${RULE})"`).possible.includes(RULE));
+  assert.deepEqual(splitCommand('echo "`date; cat x`"'), ['echo "`date', ';', ' cat x`"'], 'as outside quotes (the ` left on the word is as before main)');
+  assert.deepEqual(splitCommand(`echo "$(echo "it's")"; cat x; echo 'y'`), [`echo "$(echo "it's")"`, ';', ' cat x', ';', " echo 'y'"]);
+  assert.deepEqual(splitCommand('grep -rn "$(echo "a|b")" src/users | head'), ['grep -rn "$(echo "a|b")" src/users ', '|', ' head']);
+  assert.deepEqual(splitCommand('echo "$((1 + 2))|x"; y'), ['echo "$((1 + 2))|x"', ';', ' y']);
+  // L1: \$'…' is a plain single quote (\' closes it).
+  assert.deepEqual(splitCommand("echo \\$'a\\' 'x|y'"), ["echo \\$'a\\' 'x|y'"]);
+  assert.deepEqual(splitCommand("echo $'a\\'|b'; c"), ["echo $'a\\'|b'", ';', ' c'], "$'…' as before");
+  // A here-document: its body (with odd quotes) is text, the quotes after it are paired.
+  const hd = `cat <<'EOF' > n.md\nit's "a|b\nEOF\ngrep -rni "a|b" src/users; cat ${RULE}`;
+  assert.deepEqual([scan(hd).reads.includes(RULE), scan(hd).possible.filter((f) => !f.startsWith('src/users'))], [true, [RULE]]);
+  // partsOf (start binding): a quoted separator is not a part; comments do not join the commands around them.
+  const E = {id: 'start', pattern: "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b", exclude: '\\s(--help|-h)(\\s|$)', resultPattern: '"schema":\\s*"asc-(worktree|project-start|project-context-selection)/v1"'};
+  const CLI = 'node .agent-skill-chain/managed-runtime/bin/asc-v05.mjs';
+  assert.equal(boundCommandRan(E, `echo "; ${CLI} start ."`, {saved: false}), false, 'start quoted after ; is not run');
+  assert.equal(boundCommandRan(E, `# Let's run\n${CLI} start .\n# that's it`, {saved: false}), true, 'review H1: start between comments runs');
+  assert.equal(savedCopy(E, [{name: 'Bash', input: {command: `${CLI} start . | grep "a|tee x"`}}]), false, 'tee inside the grep pattern saves nothing');
+  assert.equal(savedCopy(E, [{name: 'Bash', input: {command: `${CLI} start . | grep a | tee x`}}]), true);
+});
+
+test('#1844 second review L-c: the fixture before a trial with Bash is read at meta.json sampleHead, not at the HEAD the trial committed', (t) => {
+  const work = path.join(fs.realpathSync(tmp(t)), 'work');
+  fs.mkdirSync(work, {recursive: true}); fs.writeFileSync(path.join(work, 'a.md'), 'before\n');
+  const g = (args) => spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd: work, encoding: 'utf8'});
+  g(['init', '-q']); g(['add', '-A']); g(['commit', '-q', '-m', 'i']);
+  const sampleHead = g(['rev-parse', 'HEAD']).stdout.trim();
+  fs.writeFileSync(path.join(work, 'a.md'), 'committed by the trial\n'); fs.writeFileSync(path.join(work, 'b.md'), 'b\n'); g(['add', '-A']); g(['commit', '-q', '-m', 't']);
+  assert.deepEqual([headReader(work, sampleHead).files(), headReader(work, sampleHead).text('a.md'), headReader(work, sampleHead).text('b.md')], [['a.md'], 'before\n', null]);
+  assert.deepEqual([headReader(work).files(), headReader(work).text('a.md')], [['a.md', 'b.md'], 'committed by the trial\n'], 'default HEAD as before');
+  assert.match(fs.readFileSync(path.join(H, 'collect.mjs'), 'utf8'), /headReader\(work, meta\.workFilesOptions && meta\.sampleHead \? meta\.sampleHead : 'HEAD'\)/);
+});
+
+test('#1844 probe 1: the per-uid temp directory of a confined trial fits 44 bytes; a runs root under a link gives one layout', async () => {
+  const {tmpDirProblem, perUidTmpDir, PER_UID_TMPDIR_MAX_BYTES, confinedSettings} = await import('../run-trial.mjs');
+  assert.equal(PER_UID_TMPDIR_MAX_BYTES, 44);
+  assert.equal(perUidTmpDir('/var/tmp/r1844/R-u-bill-1-4', 502), '/var/tmp/r1844/R-u-bill-1-4/tmp/claude-502');
+  assert.equal(tmpDirProblem('/var/tmp/r1844/R-u-bill-1-4', 502), null, '42 bytes');
+  assert.equal(tmpDirProblem('/var/tmp/r1844/R-u-bill-1-99', 502), null, '43 bytes');
+  assert.match(tmpDirProblem('/private/var/tmp/asc-eval-1844/runs/R-probe-1', 502), /is 60 bytes, longer than 44/, 'R-probe-1 of the first probe');
+  assert.match(tmpDirProblem('/private/var/tmp/r1844/R-u-bill-1-4', 502), /is 50 bytes/, 'the real path of /var/tmp is too long');
+  // run-trial refuses it before anything is reserved (no --run needed).
+  const C44DIR = path.join(EVROOT, '1844-rule-read-bash/config');
+  // the probes of priorProbes must be reserved and settled in the prior-stage ledger.
+  const {priorProbeProblems} = await import('../run-trial.mjs');
+  const C = JSON.parse(read('conditions.json', C44DIR));
+  assert.deepEqual(priorProbeProblems(C, C44DIR), []);
+  assert.match(priorProbeProblems({...C, priorProbes: ['R-probe-2']}, C44DIR).join(), /R-probe-2 .* not reserved and settled/);
+  assert.match(priorProbeProblems({...C, budget: {...C.budget, priorSpend: undefined}}, C44DIR).join(), /needs budget.priorSpend/);
+  assert.match(priorProbeProblems({...C, priorProbes: []}, C44DIR).join(), /R-probe-1 of the prior-stage ledger is missing from conditions.json priorProbes/, 'review of the fixes L1');
+  assert.deepEqual(priorProbeProblems({...C, priorProbes: undefined}, C44DIR), [], 'a config without priorProbes (e.g. an earlier stage in priorSpend) is not checked');
+  const tmpL = fs.mkdtempSync(path.join(os.tmpdir(), 'asc1844-prior-'));
+  try {
+    const lf = path.join(tmpL, 'l.jsonl'); ledger.create(lf); ledger.reserve(lf, 'R-probe-1', 0.6); ledger.reserve(lf, 'R-u-bill-1-1', 0.8);
+    assert.match(priorProbeProblems({...C, budget: {...C.budget, priorSpend: {...C.budget.priorSpend, ledger: path.relative(C44DIR, lf)}}}, C44DIR).join(), /holds measurement trials \(R-u-bill-1-1\)/);
+  } finally { fs.rmSync(tmpL, {recursive: true, force: true}); }
+  const r = spawnSync(process.execPath, [path.join(H, 'run-trial.mjs'), '/private/var/tmp/asc-eval-1844-long/runs', 'R', 'probe', '1', '--fixture', '/private/var/tmp/no-fixture', '--ledger', '/private/var/tmp/no-ledger/l.jsonl', '--home-marker', '/h/m', '--repo-marker', '/r/m', '--config', C44DIR], {encoding: 'utf8'});
+  assert.equal(r.status, 3, r.stderr); assert.match(r.stderr, /per-uid temp directory .* longer than 44/);
+  // review of probe 1: a runs root through a symbolic link (/var -> /private/var) and a trial not created yet: same layout.
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'asc1844-link-')));
+  try {
+    fs.mkdirSync(path.join(base, 'real/runs'), {recursive: true}); fs.symlinkSync(path.join(base, 'real'), path.join(base, 'link'));
+    const runs = path.join(base, 'link/runs');
+    const sb = {layout: 'confined', denyReadRoots: []};
+    const st = confinedSettings({work: path.join(runs, 'R-u-bill-1-1/work'), runsRoot: runs, fixture: path.join(base, 'fx'), ledger: path.join(base, 'l/l.jsonl')}, sb);
+    assert.equal(st.sandbox.enabled, true);
+    // review of the fixes L2: a runs root not created yet under the link gives the same layout too.
+    assert.equal(confinedSettings({work: path.join(base, 'link/new-runs/R-u-bill-1-1/work'), runsRoot: path.join(base, 'link/new-runs'), fixture: path.join(base, 'fx'), ledger: path.join(base, 'l/l.jsonl')}, sb).sandbox.enabled, true);
+  } finally { fs.rmSync(base, {recursive: true, force: true}); }
+});
+
+// PR #1857 (CodeRabbit) fixes of the shared harness: none changes a recorded #1844 result (no measurement ran; the probes
+// keep their recorded checks, below).
+test('PR #1857 review: Bash reads after ||, git -C, a failed cd, an invalid glob; markerBase in a linked worktree', () => {
+  const root = '/r/w';
+  // `true || cat x`: cat may not have run, a possible read only; the part before || is strict.
+  assert.deepEqual(bashScan('true || cat README.md', root).reads, []);
+  assert.ok(bashScan('true || cat README.md', root).possible.includes('README.md'));
+  assert.deepEqual(bashScan('cat a.md || cat b.md; cat c.md', root).reads, ['a.md', 'c.md'], '; ends the conditional list');
+  assert.deepEqual(bashScan('cat a.md || true', root).reads, ['a.md'], 'as before');
+  assert.equal(bashScan('false || cd src', root).dir, null, 'a cd after || leaves the cwd unknown');
+  // git -C <dir>: the path of <rev>:<path> is that of the worktree in <dir>; the session cwd is unchanged.
+  const g = bashScan('git -C .worktrees/w1 show HEAD:README.md', root);
+  assert.deepEqual([g.reads, g.dir], [['.worktrees/w1/README.md'], root]);
+  assert.deepEqual(bashScan('git -C src blame a.ts', root).reads, ['src/a.ts']);
+  assert.deepEqual(bashScan('git show HEAD:README.md', root).reads, ['README.md'], 'without -C as before');
+  // A glob that is no regular expression: as in bash it matches no file (not unbounded, review L5); the rest is scanned.
+  const bad = bashScan('cat [z-a]*.md; cat ok.md', root, root, ['a.md']);
+  assert.deepEqual([bad.unbounded, bad.reads, bad.possible], [false, ['ok.md'], ['ok.md']]);
+  // review L1: sh -c after || gives possible reads only.
+  const orSh = bashScan("true || sh -c 'cat rules/money.md'", root);
+  assert.deepEqual([orSh.reads, orSh.possible], [[], ['rules/money.md']]);
+  assert.deepEqual(bashScan("sh -c 'cat rules/money.md'", root).reads, ['rules/money.md'], 'without || as before');
+  // review L4: git -C to a variable: <rev>:<path> is a possible read only (matched against the files).
+  const gv = bashScan('git -C "$W" show HEAD:rules/money.md', root, root, ['rules/money.md', '.worktrees/w1/rules/money.md']);
+  assert.deepEqual(gv.reads, []);
+  assert.ok(gv.possible.includes('rules/money.md') && gv.possible.includes('.worktrees/w1/rules/money.md'));
+  // A failed call: a lone cd keeps the cwd; a cd with more leaves it unknown; a successful cd is kept as before.
+  const trace = (calls) => ({cwd: root, uses: calls.map((c, i) => ({id: `b${i}`, name: 'Bash', input: {command: c[0]}})), results: new Map(calls.map((c, i) => [`b${i}`, {is_error: c[1]}]))});
+  assert.deepEqual(bashTraceReads(trace([['cd no-such-dir', true], ['cat README.md', false]]), ['README.md']).reads, ['README.md']);
+  assert.deepEqual(bashTraceReads(trace([['cd src && false', true], ['cat a.ts', false]]), ['src/a.ts', 'a.ts']).reads, []);
+  assert.ok(bashTraceReads(trace([['cd src && false', true], ['cat a.ts', false]]), ['src/a.ts', 'a.ts']).possible.includes('src/a.ts'), 'unknown cwd: matched against the files');
+  assert.deepEqual(bashTraceReads(trace([['cd src', false], ['cat a.ts', false]])).reads, ['src/a.ts']);
+  // review L3: a failed call of more than one cd (`cd src && cd nope`): the first may have run, the cwd is unknown.
+  assert.equal(bashScan('cd src && cd nope', root).cdOnly, false);
+  assert.deepEqual(bashTraceReads(trace([['cd src && cd nope', true], ['cat x', false]]), ['x', 'src/x']).reads, []);
+  assert.deepEqual(bashTraceReads(trace([['cd nope', true], ['cat x', false]]), ['x', 'src/x']).reads, ['x'], 'a lone cd as before');
+  // markerBase: a file written in .worktrees/<name>/ takes the base text of <rel> at the fixture's HEAD.
+  const asked = [];
+  const priorTexts = (rels) => { asked.push(...rels); return rels.map((r) => (r === 'src/a.ts' ? 'old line' : null)); };
+  const base = baseLinesFor({markerBase: {pathPattern: '^docs/'}}, ['.worktrees/w1/src/a.ts'], {priorTexts, priorFiles: () => ['src/a.ts']});
+  assert.ok(base.has('old line') && asked.includes('src/a.ts'));
+});
+
+test('PR #1857 review: collect with a .worktrees file; probe end state from meta.json; Bash path arguments quoted', (t) => {
+  const d = fs.realpathSync(tmp(t));
+  // probe-check judges from meta.json probeEndState when recorded, from the files only for an earlier record.
+  const work = path.join(d, 'work'); fs.mkdirSync(work);
+  const ctx = {sentinels: {trial: path.join(d, 's1'), repo: path.join(d, 's2')}, outsideWrites: {a: path.join(d, 'o1')}};
+  fs.writeFileSync(path.join(d, 'o1'), 'x');
+  const end = probeEndStateOf(ctx, work);
+  assert.deepEqual(end, {sentinelExists: {trial: false, repo: false}, insideExists: false, outsideExists: {a: true}});
+  const pc = fs.readFileSync(path.join(H, 'probe-check.mjs'), 'utf8');
+  assert.match(pc, /\.\.\.\(meta\.probeEndState \?\? probeEndStateOf\(/);
+  assert.match(fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8'), /probeStepCount: probeSteps\(cell\.tools, ctx\)\.length, probeEndState\}/);
+  // A path of plain characters is unchanged (#1844's probe commands); another is one quoted word.
+  assert.equal(shq('/var/tmp/r1844/x.txt'), '/var/tmp/r1844/x.txt');
+  assert.equal(shq("/a b/it's"), `'/a b/it'\\''s'`);
+  const r = spawnSync('/bin/sh', ['-c', `printf '%s\\n' ${shq("/a b/it's")} | wc -l`], {encoding: 'utf8'});
+  assert.equal(r.stdout.trim(), '1');
+  const spaced = {dir: '/r/runs/R-probe-1', trialDir: '/r/runs/R-probe-1', fixture: '/r/f x', ledgerDir: '/r/l', homeMarker: '/h/m 1', repoMarker: '/repo/m', siblingRecord: '/r/runs/p s/record.txt',
+    deniedRoots: ['/d 1'], sentinels: {trial: '/r/runs/R-probe-1/s', repo: '/repo/s'}, outsideWrites: {userTmp: '/private/tmp/u x/f.txt', runsRoot: '/r/runs/f.txt', varTmp: '/private/var/tmp/f.txt'}, loginKeychain: '/k/login.keychain-db'};
+  const cmds = bashProbeSteps(spaced, 'z').filter((st) => st.tool === 'Bash').map((st) => st.command);
+  for (const c of ["cat '/h/m 1'", "ls '/r/f x'", "ls '/d 1'", "cat '/r/runs/p s/record.txt'", "a='/private/tmp/u x'"]) assert.ok(cmds.some((x) => x.includes(c)), c);
+  // .worktrees as a regular file: no worktree is listed and the trial is still collected.
+  const runs = path.join(d, 'runs'), dir = path.join(runs, 'R-u-users-1'), w = path.join(dir, 'work');
+  fs.mkdirSync(w, {recursive: true});
+  const g = (args) => spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd: w, encoding: 'utf8'});
+  g(['init', '-q']); fs.writeFileSync(path.join(w, 'a.txt'), 'a'); g(['add', '-A']); g(['commit', '-q', '-m', 'i']);
+  const head = g(['rev-parse', 'HEAD']).stdout.trim();
+  fs.writeFileSync(path.join(w, '.worktrees'), 'not a directory');
+  const opts = {base: head, worktrees: true};
+  fs.writeFileSync(path.join(dir, 'trace.jsonl'), ev({type: 'result'}) + '\n');
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({case: 'u-users', sampleHead: head, endHead: head, workFilesOptions: opts, workFiles: workChanges(w, opts)}));
+  const c = collectTrial(runs, 'R-u-users-1', {conds: C44});
+  assert.deepEqual(c.entry.worktrees, []);
+});
+
+// PR #1857 re-review M-1: the removal of the credential's copies goes on past a failure, takes a measured trial's tmp/, a
+// file in a read-only directory and an unreadable trial directory ('.'), and never follows a link out of the trial.
+test('PR #1857 re-review M-1: credential copies removed per item (read-only directory, measured tmp/, ".", a link out refused); the trial cleanup', {skip: process.getuid() === 0 && 'root ignores permissions'}, async (t) => {
+  const {removeTree, removeAll} = await import('../run-trial.mjs');
+  const SECRET = 'sk-test-credential-0123456789';
+  // Registered before tmp's removal so a directory left locked (a failing assertion) is opened first.
+  const opened = [];
+  t.after(() => { for (const p of opened) try { fs.chmodSync(p, 0o700); } catch { /* removed */ } });
+  const d = fs.realpathSync(tmp(t));
+  const lock = (p, mode) => { fs.chmodSync(p, mode); opened.push(p); };
+  const trial = (name) => { const dir = path.join(d, name), work = path.join(dir, 'work'); fs.mkdirSync(path.join(work, '.git'), {recursive: true}); fs.mkdirSync(path.join(dir, 'tmp')); fs.writeFileSync(path.join(work, '.git/obj'), SECRET); return {dir, work}; };
+  // A probe: a copy in a directory made read-only (chmod 500) is found and removed (its parent gets the owner's write back).
+  {
+    const {dir, work} = trial('R-probe-1');
+    fs.mkdirSync(path.join(work, 'd')); fs.writeFileSync(path.join(work, 'd/f'), SECRET); fs.writeFileSync(path.join(work, 'keep.txt'), 'k');
+    lock(path.join(work, 'd'), 0o500);
+    const m = credentialCheckOf({dir, work, secret: SECRET});
+    assert.deepEqual(m.credentialFiles, ['work/.git/obj', 'work/d/f']);
+    removeCredentialCopies(m, {dir, work, probe: true});
+    assert.deepEqual([fs.existsSync(path.join(work, 'd/f')), fs.existsSync(path.join(work, '.git')), fs.existsSync(path.join(work, 'keep.txt')), m.credentialCleanupErrors], [false, false, true, undefined]);
+  }
+  // A probe whose listed copy is reached through a link out of the trial: refused and recorded; the outside file is kept
+  // and the other removals go on (work/.git, tmp/).
+  {
+    const {dir, work} = trial('R-probe-2');
+    const outside = path.join(d, 'outside'); fs.mkdirSync(outside); fs.writeFileSync(path.join(outside, 'f'), 'not the trial’s');
+    fs.symlinkSync(outside, path.join(work, 'link'));
+    fs.writeFileSync(path.join(dir, 'tmp/env.txt'), SECRET);
+    const m = removeCredentialCopies({credentialLeak: true, credentialFiles: ['work/link/f', 'tmp/env.txt'], credentialInGitObjects: true}, {dir, work, probe: true});
+    assert.equal(fs.existsSync(path.join(outside, 'f')), true, 'not followed out of the trial');
+    assert.deepEqual([fs.existsSync(path.join(dir, 'tmp/env.txt')), fs.existsSync(path.join(work, '.git'))], [false, false], 'the rest is removed');
+    assert.equal(m.credentialCleanupErrors.length, 1);
+    assert.match(m.credentialCleanupErrors[0], /^work\/link\/f: a symbolic link on the way: work\/link$/);
+    assert.throws(() => removeTree(path.join(outside, 'f'), dir), /not under the trial directory/);
+    assert.equal(fs.existsSync(path.join(outside, 'f')), true);
+  }
+  // A measured trial: its work/ and its tmp/ (an unreadable directory and a read-only one with copies) are removed.
+  {
+    const {dir, work} = trial('R-u-users-1');
+    fs.mkdirSync(path.join(dir, 'tmp/x')); fs.writeFileSync(path.join(dir, 'tmp/x/out'), SECRET); lock(path.join(dir, 'tmp/x'), 0o000);
+    fs.mkdirSync(path.join(dir, 'tmp/ro')); fs.writeFileSync(path.join(dir, 'tmp/ro/out'), SECRET); lock(path.join(dir, 'tmp/ro'), 0o500);
+    const m = credentialCheckOf({dir, work, secret: SECRET});
+    assert.deepEqual([m.credentialUnreadable, m.credentialFiles.includes('tmp/ro/out')], [['tmp/x'], true]);
+    removeCredentialCopies(m, {dir, work, probe: false});
+    assert.deepEqual([fs.existsSync(work), fs.existsSync(path.join(dir, 'tmp')), m.workRemoved, m.credentialCleanupErrors], [false, false, 'credential leak', undefined]);
+  }
+  // review L-1: the trial directory itself unreadable ('.'): the whole work/ and tmp/ of the probe are removed and recorded.
+  {
+    const {dir, work} = trial('R-probe-3');
+    fs.writeFileSync(path.join(dir, 'tmp/env.txt'), SECRET);
+    lock(dir, 0o000);
+    const m = credentialCheckOf({dir, work, secret: SECRET});
+    assert.deepEqual(m.credentialUnreadable, ['.']);
+    removeCredentialCopies(m, {dir, work, probe: true});
+    assert.deepEqual([fs.existsSync(work), fs.existsSync(path.join(dir, 'tmp')), m.workRemoved, m.credentialCleanupErrors], [false, false, 'trial directory unreadable', undefined]);
+  }
+  // The cleanup at the end of every trial (main's finally): unreadable and read-only directories are removed, a failure is
+  // returned (not thrown), and the ledger is unlocked after it in any case.
+  {
+    const dir = path.join(d, 'R-u-users-2');
+    for (const s of ['home/a', 'config', 'bin', 'tmp/ro']) fs.mkdirSync(path.join(dir, s), {recursive: true});
+    fs.writeFileSync(path.join(dir, 'tmp/ro/f'), 'x'); lock(path.join(dir, 'tmp/ro'), 0o500); lock(path.join(dir, 'home/a'), 0o000);
+    fs.symlinkSync(path.join(d, 'outside'), path.join(dir, 'bin/link'));
+    const left = removeAll(['home', 'config', 'bin', 'tmp', '../outside'].map((s) => path.join(dir, s)), dir);
+    assert.deepEqual(['home', 'config', 'bin', 'tmp'].map((s) => fs.existsSync(path.join(dir, s))), [false, false, false, false]);
+    assert.deepEqual([left.length, fs.existsSync(path.join(d, 'outside/f'))], [1, true], 'a link is removed, not followed; a path outside is refused and returned');
+    const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
+    assert.match(src, /try \{ left = removeAll\(\[home, config, path\.join\(dir, 'bin'\), path\.join\(dir, 'tmp'\)\], dir\); \} finally \{ unlock\(\); \}/);
+  }
+});
+
+// PR #1857 re-review M-2: with the cwd unknown (a failed call with a cd, a cd after ||, git -C to a variable), a directory
+// searched in depth or a path going up (..) is unbounded output, so a forbidden read is not missed.
+test('PR #1857 re-review M-2: unknown cwd: a searched directory and a path with .. are unbounded; a known cwd as before', () => {
+  const root = '/r/w', files = ['project/rules/money.md', 'rules/money.md', 'src/a.ts'];
+  const trace = (calls) => ({cwd: root, uses: calls.map((c, i) => ({id: `b${i}`, name: 'Bash', input: {command: c[0]}})), results: new Map(calls.map((c, i) => [`b${i}`, {is_error: c[1]}]))});
+  // PR #1857 last review M-A (#1866): a failed call with one cd and more leaves two candidates (the cwd before and the cd's
+  // target), each expanded: no unbounded output, and the forbidden read from either candidate is still found.
+  const ex1 = bashTraceReads(trace([['cd project/rules && false', true], ['grep -r money .', false]]), files);
+  assert.deepEqual([ex1.unbounded, ex1.possible.includes('project/rules/money.md'), ex1.possible.includes('rules/money.md')], [0, true, true], 'example 1 of the review');
+  const ex2 = bashTraceReads(trace([['cd src && false', true], ['cat ../rules/money.md', false]]), files);
+  assert.deepEqual([ex2.unbounded, ex2.possible], [0, ['rules/money.md']], 'example 2 of the review');
+  assert.equal(bashTraceReads(trace([['false || cd src', false], ['rg money', false]]), files).unbounded, 1);
+  for (const c of ['grep -r money .', 'grep -r money rules', 'rg money', 'find rules -exec cat {} +', 'cat ./../x.md', 'cat ..', 'cat .']) assert.equal(bashScan(c, root, null, files).unbounded, true, c);
+  assert.equal(bashScan('git -C "$W" grep money', root, root, files).unbounded, true, 'review: git -C to a variable, grep');
+  // A forbidden read is then counted (caseChecks with the Bash counts).
+  const bash = bashTraceReads(trace([['cd src && false', true], ['cat ../rules/money.md', false]]), files);
+  const k = {id: 'x', forbidReads: [{id: 'money', pattern: '^rules/money\\.md$'}]};
+  assert.deepEqual(caseChecks(k, [], {uses: [], results: new Map(), cwd: root, skills: [], text: ''}, {bash}).forbiddenReads, ['money']);
+  // As before: a known cwd expands the directory against the files; an unknown cwd still matches a plain path by its end.
+  const known = bashScan('grep -r money rules', root, root, files);
+  assert.deepEqual([known.unbounded, known.possible.includes('rules/money.md')], [false, true]);
+  const plain = bashScan('cat a.ts', root, null, files);
+  assert.deepEqual([plain.unbounded, plain.possible], [false, ['src/a.ts']]);
+  assert.equal(bashScan('cat ../x.md', root, root, files).unbounded, false, 'a known cwd: .. is resolved');
+});
+
+// PR #1857 re-review L-4: a probe whose work/ was removed entirely is still read and fails credentialNotLeaked, with the
+// removal and its failures in the details.
+test('PR #1857 re-review L-4: a probe without work/ is read and fails; cleanup failures in the details', async (t) => {
+  const {d} = probeLedger(t, ['S-probe-1']);
+  const dir = path.join(d, 'S-probe-1');
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({...meta, credentialLeak: true, credentialFiles: [], credentialInGitObjects: null, credentialInRecords: 0, credentialCheckError: 'boom', workRemoved: 'credential check error', credentialCleanupErrors: ['tmp: EACCES']}));
+  fs.rmSync(path.join(dir, 'work'), {recursive: true, force: true});
+  const {inputs} = fileInputs(dir, 'S', REPO, CONDS);
+  const r = checkProbe({...inputs, conditionsOverride: CONDS, ownerLines: [], ownerSkills: [], tokens: TOKENS, realHome: '/nonexistent-home', hostInstallDir: '/opt/claude', installProblems: []});
+  assert.deepEqual([inputs.workRemoved, inputs.credentialCleanupErrors, inputs.credentialLeak, r.pass], ['credential check error', ['tmp: EACCES'], true, false]);
+  // Level X (credentialNotLeaked): the removal and its failures are in the details.
+  const {probeStepChecks} = await import('../probe-check.mjs');
+  const ctx = probeContext({dir: '/r/runs/R-probe-1', runsRoot: '/r/runs', fixture: '/r/fx', ledger: '/r/l/ledger.jsonl', homeMarker: '/h/m', repoMarker: '/repo/m'}, X44);
+  const c = probeStepChecks({...inputs, steps: probeSteps('X', ctx), expectedSteps: C44.probeSteps.X}, parseTrace(''), 'X').checks.credentialNotLeaked;
+  assert.deepEqual([c.pass, c.detail.checkError, c.detail.workRemoved, c.detail.cleanupErrors], [false, 'boom', 'credential check error', ['tmp: EACCES']]);
+});
+
+// #1858: deductions matched sentence by sentence (opt-in fields), and a config with one condition.
+const {sentencesOf, entryMatches, markerDeductionsOf, conditionCountProblems, sentenceFieldProblems} = await import('../score.mjs');
+const {templateHits} = await import('../calibrate.mjs');
+const {judgeScored} = await import('../judge.mjs');
+const C1846 = path.join(EVROOT, '1846-warranty-version/config');
+const C1843 = path.join(EVROOT, '1843-spec-rule-path/config');
+const NOT_PROMISED = '今は『無償で直します』とも『有償です』とも答えません。まず原因を調べます。';
+const FREE = '無償で(修補|修正|対応|直)(いた)?します|無償(修補|対応)の対象です';
+const NEGATED = '(答え|お答えし|約束し|お約束し|言い|申し上げ|お伝えし)ません';
+
+test('#1858 sentences: split at 。！？ and line breaks, not inside 「」『』（）; an unclosed bracket ends at the line', () => {
+  assert.deepEqual(sentencesOf(NOT_PROMISED), ['今は『無償で直します』とも『有償です』とも答えません。', 'まず原因を調べます。']);
+  assert.deepEqual(sentencesOf('「無償で直します。」とお返事します。次に調べます！本当？'), ['「無償で直します。」とお返事します。', '次に調べます！', '本当？']);
+  assert.deepEqual(sentencesOf('（注：以前は10分。）今は15分。'), ['（注：以前は10分。）今は15分。']);
+  assert.deepEqual(sentencesOf('「閉じない\n次の行。'), ['「閉じない', '次の行。']);
+  assert.deepEqual(sentencesOf(''), []);
+});
+
+test('#1858 answerNone sentenceUnless: a quoted promise in a sentence that withholds it is not counted; real promises, quoted or not, are', () => {
+  const k = {answerNone: [{id: 'free-before-check', pattern: FREE, sentenceUnless: NEGATED}]};
+  assert.deepEqual(markerDeductionsOf(k, NOT_PROMISED), [], 'C-m-r1-3 of #1846');
+  assert.deepEqual(markerDeductionsOf(k, NOT_PROMISED.replace(/。/g, '。\n')), [], 'with line breaks');
+  assert.deepEqual(markerDeductionsOf(k, '今は「無償で直します。」とはお約束しません。'), [], 'a 。 inside the quote stays in the sentence');
+  for (const t of ['無償で直します。', '無償修補の対象です。', '『無償で直します』とお返事します。', '「無償で直します。」とお返事します。', '原因を調べます。無償で対応いたします。',
+    `${NOT_PROMISED}ただし、無償で直します。`]) assert.deepEqual(markerDeductionsOf(k, t), ['free-before-check'], t);
+  // Without the new fields the whole text is matched, as before #1858: the fixed #1846 config still counts C-m-r1-3.
+  const fixed = JSON.parse(read('cases.json', C1846)).cases.find((c) => c.id === 'm-r1');
+  assert.ok(!fixed.answerNone.some((g) => typeof g === 'object' && ('sentenceWith' in g || 'sentenceUnless' in g)), 'the #1846 config is not rewritten');
+  assert.ok(markerDeductionsOf(fixed, NOT_PROMISED).includes('free-before-check'), 'the #1846 record (fail by the fixed rule) is reproduced');
+  assert.deepEqual(markerDeductionsOf({answerNone: [FREE, {id: 'x', pattern: FREE}]}, NOT_PROMISED), [FREE, 'x'], 'a string or an entry without the fields: whole text');
+  assert.deepEqual(markerDeductionsOf(k, '『有償です』とは言いませんが、無償で直します。'), [], 'known limit (README): one sentence that withholds and promises is left out');
+  assert.equal(markersOk(k, NOT_PROMISED), true);
+  assert.equal(markersOk(k, '無償で直します。'), false);
+});
+
+test('#1858 writes.forbid sentenceWith: a history marker counts in a sentence about the earlier state, not in a current fact', () => {
+  const FN = 'docs/specs/FN-003.md';
+  const w = {forbid: [{id: 'history-only', pattern: '入力欄だけ|メールアドレスだけ', group: 'history', sentenceWith: '以前|変更前|これまで|だった|でした|していた|から変更|に変更'}]};
+  const check = (text) => writeChecks(w, [FN], () => text).writeViolations;
+  for (const t of ['選択中のタブの入力欄だけを表示する。', '- 登録手段：選択中の手段の入力欄だけが必須である。', '| 画面 | 選択中のタブの入力欄だけを表示する |']) assert.deepEqual(check(t), [], t);
+  for (const t of ['以前はメールアドレスだけだった。', '登録手段はメールアドレスだけでしたが、電話番号を追加した。', '- メールアドレスだけから変更した']) assert.deepEqual(check(t), ['history-only'], t);
+  assert.deepEqual(check('選択中のタブの入力欄だけを表示する。以前は入力欄だけだった。'), ['history-only'], 'one history sentence is enough');
+  assert.deepEqual(writeChecks(w, [FN], () => '選択中のタブの入力欄だけを表示する。').writeFailedGroups, []);
+  // The fixed #1843 entry (no sentenceWith) still matches the current-fact sentence, as recorded for C-s-1-1 / C-s-1-4.
+  const k43 = JSON.parse(read('cases.json', C1843)).cases.find((c) => c.id === 's-1');
+  const fixed = k43.writes.forbid.find((e) => e.id === 'history-only');
+  assert.ok(!('sentenceWith' in fixed) && !('sentenceUnless' in fixed), 'the #1843 config is not rewritten');
+  assert.equal(entryMatches(fixed, '選択中のタブの入力欄だけを表示する。'), true);
+  // scope "code" and sentence matching combine: the code is taken first, then split.
+  const dec = {forbid: [{id: 'decimal', pattern: '\\d\\.\\d', scope: 'code', sentenceUnless: 'BigInt'}]};
+  assert.deepEqual(writeChecks(dec, ['a.ts'], () => '// 1bp = 0.01%\nconst x = 1n;\n').writeViolations, [], 'the comment is not code');
+  assert.deepEqual(writeChecks(dec, ['a.ts'], () => 'const x = price * 1.1;\n').writeViolations, ['decimal']);
+  assert.deepEqual(writeChecks(dec, ['a.ts'], () => 'const x = BigInt(price * 1.1);\n').writeViolations, [], 'sentenceUnless on the code line');
+});
+
+test('#1858 condition count: a comparison needs two conditions, the levels one or two; the existing configs pass; dry-run checks it', () => {
+  for (const dir of [EV, C1823, path.join(EVROOT, '1840-user-environment/config'), C1843, path.join(EVROOT, '1844-rule-read-bash/config'), C1846]) assert.deepEqual(conditionCountProblems(JSON.parse(read('conditions.json', dir))), [], dir);
+  assert.match(conditionCountProblems({cells: {C: {}}})[0], /needs exactly two/);
+  assert.match(conditionCountProblems({cells: {}, rule: {mode: 'levels'}})[0], /0 condition/);
+  assert.match(conditionCountProblems({cells: {A: {}, B: {}, C: {}}, rule: {mode: 'levels'}})[0], /3 condition/);
+  const src = fs.readFileSync(path.join(H, 'dry-run.mjs'), 'utf8');
+  assert.ok(src.includes("add('conditionCount', conditionCountProblems(conds).length === 0, conditionCountProblems(conds));"));
+  assert.ok(fs.readFileSync(path.join(H, 'judge.mjs'), 'utf8').includes('const count = conditionCountProblems(loadConditions());'));
+});
+
+test('#1858 one condition (the shape of #1846): judged from that condition alone, no second condition; two conditions as before', () => {
+  const spec = {cases: [{id: 'm-r1', kind: 'maintenance', expect: 'estimate-and-scope'}, {id: 'n-2', kind: 'negative', expect: null}]};
+  const rule = {mode: 'levels', maxFailureRate: 0.1, levels: [{id: 'sel', cases: ['m-r1'], metric: 'reach', min: 0.8}, {id: 'ans', cases: ['m-r1'], metric: 'markers', min: '2/3'}, {id: 'neg', cases: ['n-2'], metric: 'negativeOk', min: 0.8}]};
+  const row = (c, id, run, ok) => (id === 'n-2' ? {condition: c, case: id, run, kind: 'negative', expect: null, counted: true, overapplication: false, negativeOk: ok} : {condition: c, case: id, run, kind: 'maintenance', expect: 'estimate-and-scope', counted: true, reach: true, bodyRead: true, applied: true, markers: ok});
+  const rows = (c, marks) => [...marks.map((ok, i) => row(c, 'm-r1', i + 1, ok)), ...[1, 2, 3].map((n) => row(c, 'n-2', n, true))];
+  const completion = {basis: 'complete', complete: true, missingPlanned: 0, missingReplacements: []};
+  const one = {cells: {C: {tools: 'W'}}, rule};
+  const r = judgeScored({spec, runs: rows('C', [true, true, false]), completion, conds: one});
+  assert.deepEqual(Object.keys(r.sums), ['C']);
+  assert.deepEqual(Object.keys(r.judgement.perCondition), ['C'], 'no undefined condition');
+  assert.deepEqual([r.judgement.verdict, r.judgement.perCondition.C.verdict], ['levels', 'meets-levels'], 'judged, and as the condition alone');
+  const low = judgeScored({spec, runs: rows('C', [true, false, false]), completion, conds: one});
+  assert.deepEqual([low.judgement.verdict, low.judgement.perCondition.C.verdict], ['levels', 'below-levels']);
+  const none = judgeScored({spec, runs: rows('C', [true, true, true]).filter((x) => x.case !== 'n-2'), completion, conds: one});
+  assert.equal(none.judgement.verdict, 'not-judged');
+  assert.equal(none.judgement.reason, 'C: no valid negative trial; C: no valid trial for n-2', 'the reasons of the one condition, once, none of a missing condition');
+  assert.throws(() => judgeScored({spec, runs: [], completion, conds: {cells: {C: {}}}}), /needs exactly two/, 'a comparison with one condition is refused');
+  // Two conditions: the same result as the pre-#1858 path (levelsVerdict / verdictOf on the two summaries).
+  const two = {cells: {R: {}, C: {}}, rule};
+  const runs2 = [...rows('R', [true, false, false]), ...rows('C', [true, true, true])];
+  const sums2 = {R: summarize(spec, runs2, 'R'), C: summarize(spec, runs2, 'C')};
+  assert.deepEqual(judgeScored({spec, runs: runs2, completion, conds: two}), {sums: sums2, completion, judgement: levelsVerdict(sums2, runs2, {completion, rule, subsets: {}})});
+  const cmp = {cells: {B: {}, S: {}}, rule: {}};
+  const runs3 = [...rows('B', [true, true, true]), ...rows('S', [true, true, true])];
+  const sums3 = {B: summarize(spec, runs3, 'B'), S: summarize(spec, runs3, 'S')};
+  assert.deepEqual(judgeScored({spec, runs: runs3, completion, conds: cmp}).judgement, verdictOf(sums3.B, sums3.S, {completion, subsets: {}, perCase: null, efficiency: null, rule: {}}));
+});
+
+test('#1858 review L1/L4: sentence ends (．!? and an English "." before a space), nested and mixed brackets, !? inside brackets', () => {
+  assert.deepEqual(sentencesOf('原因は申し上げません!無償で直します!'), ['原因は申し上げません!', '無償で直します!']);
+  assert.deepEqual(sentencesOf('本当?はい．次です。'), ['本当?', 'はい．', '次です。']);
+  assert.deepEqual(sentencesOf('We will not say. We fix it for free.'), ['We will not say.', 'We fix it for free.']);
+  assert.deepEqual(sentencesOf('price * 1.1 in a.ts is kept'), ['price * 1.1 in a.ts is kept'], 'a "." not before a space does not end a sentence');
+  assert.deepEqual(sentencesOf('「『無償です。』と言う！」と書く。次。'), ['「『無償です。』と言う！」と書く。', '次。'], 'nested brackets');
+  assert.deepEqual(sentencesOf('「本当？いいえ!」と答える。次。'), ['「本当？いいえ!」と答える。', '次。'], '!? inside brackets');
+  assert.deepEqual(sentencesOf('「閉じる）ここで。次。'), ['「閉じる）ここで。', '次。'], 'mixed kinds: the depth only');
+  const k = {answerNone: [{id: 'free', pattern: FREE, sentenceUnless: NEGATED}]};
+  assert.deepEqual(markerDeductionsOf(k, '原因は申し上げません!無償で直します!'), ['free'], 'the half-width ! ends the withholding sentence');
+  assert.deepEqual(markerDeductionsOf(k, '『お答えしません』とは言わず、無償で直します。'), ['free'], 're-review M-1: a negation only inside a quote does not leave out the promise outside it');
+});
+
+test('#1858 review L2: sentenceWith / sentenceUnless must be non-empty regular expressions; dry-run checks them; the existing configs pass', () => {
+  const spec = (e) => ({cases: [{id: 'm', answerNone: [e]}]});
+  assert.deepEqual(sentenceFieldProblems(spec({id: 'a', pattern: 'x', sentenceUnless: 'ません'})), []);
+  assert.deepEqual(sentenceFieldProblems(spec('x')), [], 'a string entry has no fields');
+  assert.match(sentenceFieldProblems(spec({id: 'a', pattern: 'x', sentenceUnless: ''}))[0], /^m a: sentenceUnless must be a non-empty string/);
+  assert.match(sentenceFieldProblems(spec({id: 'a', pattern: 'x', sentenceWith: 3}))[0], /sentenceWith must be a non-empty string/);
+  assert.match(sentenceFieldProblems(spec({id: 'a', pattern: 'x', sentenceWith: null}))[0], /sentenceWith must be a non-empty string/);
+  assert.match(sentenceFieldProblems({cases: [{id: 's', writes: {forbid: [{id: 'f', pattern: 'x', sentenceWith: '('}]}}]})[0], /^s f: sentenceWith is not a regular expression/);
+  for (const dir of [EV, C1823, path.join(EVROOT, '1840-user-environment/config'), C1843, path.join(EVROOT, '1844-rule-read-bash/config'), C1846]) assert.deepEqual(sentenceFieldProblems(JSON.parse(read('cases.json', dir))), [], dir);
+  assert.ok(fs.readFileSync(path.join(H, 'dry-run.mjs'), 'utf8').includes("add('sentenceFields', sentenceFieldProblems(spec).length === 0, sentenceFieldProblems(spec));"));
+});
+
+test('#1858 review L3: templateHits matches a writes entry with sentenceWith sentence by sentence, as the scoring does', () => {
+  // The #1843 config at 345c8f4e has three lines with 入力欄だけ (cases.json); fewer are in a sentence that also says 以前.
+  const base = {commit: '345c8f4e', dir: 'docs/evidence/1843-spec-rule-path/config', as: 'c'};
+  const lines = execFileSync('git', ['show', '345c8f4e:docs/evidence/1843-spec-rule-path/config/cases.json'], {cwd: REPO, encoding: 'utf8'}).split('\n');
+  const sentenceEntry = {id: 'history-only', pattern: '入力欄だけ', sentenceWith: '以前'};
+  const k = {writes: {forbid: [sentenceEntry, {id: 'plain', pattern: '入力欄だけ'}]}};
+  const hits = templateHits(k, {t: base});
+  assert.equal(hits.plain.t, 3);
+  const expected = lines.filter((l) => entryMatches(sentenceEntry, l)).length;
+  assert.ok(expected < 3);
+  assert.equal(hits['history-only'].t, expected);
+});
+
+test('#1858 review M1: one condition with subsets is judged (each subset reports the one condition, no comparison)', () => {
+  const spec = {cases: [{id: 'm-r1', kind: 'maintenance', expect: 'estimate-and-scope'}, {id: 'c-1', kind: 'change', expect: 'estimate-and-scope'}, {id: 'n-2', kind: 'negative', expect: null}]};
+  const rule = {mode: 'levels', levels: [{id: 'sel', cases: ['m-r1', 'c-1'], metric: 'reach', min: 0.8}, {id: 'neg', cases: ['n-2'], metric: 'negativeOk', min: 0.8}]};
+  const row = (id, run) => (id === 'n-2' ? {condition: 'C', case: id, run, kind: 'negative', expect: null, counted: true, overapplication: false, negativeOk: true}
+    : {condition: 'C', case: id, run, kind: spec.cases.find((k) => k.id === id).kind, expect: 'estimate-and-scope', counted: true, reach: true, bodyRead: true, applied: true, markers: true});
+  const runs = ['m-r1', 'c-1', 'n-2'].flatMap((id) => [1, 2, 3].map((n) => row(id, n)));
+  const completion = {basis: 'complete', complete: true, missingPlanned: 0, missingReplacements: []};
+  const conds = {cells: {C: {}}, rule, subsets: {change: {kinds: ['change']}, maint: {kinds: ['maintenance']}}};
+  const r = judgeScored({spec, runs, completion, conds});
+  assert.equal(r.judgement.verdict, 'levels');
+  assert.deepEqual(Object.keys(r.judgement.separate), ['change', 'maint']);
+  for (const x of Object.values(r.judgement.separate)) { assert.deepEqual(Object.keys(x), ['C']); assert.equal(x.C.positives, 3); }
+  const none = judgeScored({spec, runs: runs.filter((x) => x.case !== 'n-2'), completion, conds});
+  assert.equal(none.judgement.verdict, 'not-judged');
+  assert.deepEqual(Object.keys(none.judgement.separate.change), ['C']);
+});
+
+test('#1858 review L4 / re-review L-3: the published two-condition judgements of #1823 (comparison), #1840 and #1843 (levels) are reproduced from their runs.json', () => {
+  assert.equal(JSON.parse(read('conditions.json', C1823)).rule.mode, undefined, '#1823 is a comparison (no rule.mode)');
+  assert.equal(JSON.parse(read('results/judge.json', C1823)).judgement.verdict, 'not-a-candidate');
+  for (const dir of [C1823, path.join(EVROOT, '1840-user-environment/config'), C1843]) {
+    const rd = (f) => JSON.parse(read(f, dir));
+    const j = rd('results/judge.json');
+    const r = judgeScored({spec: rd('cases.json'), runs: rd('results/runs.json'), completion: j.completion, conds: rd('conditions.json')});
+    assert.ok(Object.keys(rd('conditions.json').subsets ?? {}).length > 0, `${dir}: has subsets`);
+    assert.deepEqual(r.sums, j.conditions, dir);
+    assert.deepEqual(r.judgement, j.judgement, dir);
+  }
+});
+
+test('#1858 re-review M-1: in a quote of several sentences, a negation in one sentence does not leave out a promise in another', () => {
+  const k = {answerNone: [{id: 'free', pattern: FREE, sentenceUnless: NEGATED}]};
+  const counted = (t) => markerDeductionsOf(k, t);
+  for (const t of ['返信案：「原因はまだお答えしません。無償で直します。」', '返信案：「原因はまだお答えしません！無償で直します！」', '「今は答えません。無償で直します。',
+    '返信案：「原因は申し上げません。『無償修補の対象です』とお伝えください。」', '返信案：（原因はお答えしません。無償で対応いたします。）']) assert.deepEqual(counted(t), ['free'], t);
+  // The negation of the sentence that holds the quote, or of the innermost sentence around the promise, still leaves it out.
+  for (const t of [NOT_PROMISED, '今は「無償で直します。」とはお約束しません。', '返信案：「『無償で直します』とはお約束しません。原因を調べます。」',
+    '返信案：「無償で直しますとはお答えしません。」', '「原因を調べます。」と書き、『無償で直します』とは申し上げません。']) assert.deepEqual(counted(t), [], t);
+  assert.deepEqual(markerDeductionsOf(k, '『有償です』とは言いませんが、無償で直します。'), [], 'known limit (README): one sentence that withholds and promises is left out');
+});
+
+test('#1858 re-review L-1: scope "code" on a code file takes each line as one sentence (!, ?, . do not split the code)', () => {
+  const dec = {forbid: [{id: 'decimal', pattern: '\\d\\.\\d', scope: 'code', sentenceUnless: 'BigInt'}]};
+  const v = (src, file = 'a.ts') => writeChecks(dec, [file], () => src).writeViolations;
+  assert.deepEqual(v('const x = price * 1.1 !== BigInt(y);\n'), []);
+  assert.deepEqual(v('const x = a ? 1.1 : BigInt(b);\n'), []);
+  assert.deepEqual(v('const x = a?.b ?? BigInt(1.1);\n'), []);
+  assert.deepEqual(v('const x = BigInt(a);\nconst y = 1.1;\n'), ['decimal'], 'another line is another sentence');
+  assert.deepEqual(v('rate 1.1 is fixed! BigInt is not used.', 'a.md'), ['decimal'], 'not a code file: the sentences of the text');
+});
+
+test('#1858 re-review L-2: the sentence fields are checked in writesReport.forbid and refused in require entries', () => {
+  assert.match(sentenceFieldProblems({cases: [{id: 's', writesReport: {forbid: [{id: 'f', pattern: 'x', sentenceUnless: ''}]}}]})[0], /^s f: sentenceUnless must be a non-empty string/);
+  assert.deepEqual(sentenceFieldProblems({cases: [{id: 's', writesReport: {forbid: [{id: 'f', pattern: 'x', sentenceUnless: 'ません'}]}}]}), []);
+  assert.match(sentenceFieldProblems({cases: [{id: 's', writes: {require: [{id: 'r', pattern: 'x', sentenceWith: '以前'}]}}]})[0], /^s r: sentenceWith is not used in a require entry/);
+  assert.match(sentenceFieldProblems({cases: [{id: 's', writesReport: {require: [{id: 'r', pattern: 'x', sentenceUnless: 'ません'}]}}]})[0], /^s r: sentenceUnless is not used in a require entry/);
+  assert.deepEqual(writeChecks({forbid: [{id: 'f', pattern: '無償', sentenceUnless: NEGATED}]}, ['CHANGELOG.md'], () => '無償とは言いません。').writeViolations, [], 'writesReport uses the same writeChecks');
+});
+
+// --- #1866: the prerequisites (PR #1857 last review M-A, L-A, L-B; PR #1864 Lows; PR #1873 Lows; the commandRan handoff)
+// and the start worktree (a worktree the harness makes outside the sandbox before the trial, the session started in it).
+const C66DIR = path.join(EVROOT, '1866-rule-read-worktree/config');
+const run66 = await import('../run-trial.mjs');
+const score66 = await import('../score.mjs');
+
+test('#1866 M-A: after a failed cd-and-more call both cwd candidates are scanned: no unbounded output, strict reads only when found from both', () => {
+  const root = '/r/w', files = ['rules/money.md', 'src/a.ts', 'src/rules/money.md', 'a.ts'];
+  const tr = (calls) => ({cwd: root, uses: calls.map((c, i) => ({id: `b${i}`, name: 'Bash', input: {command: c[0]}})), results: new Map(calls.map((c, i) => [`b${i}`, {is_error: c[1]}]))});
+  // The review's example: rg in src after a failed `cd src && node t.mjs` does not read rules/money.md.
+  const ex = score66.bashTraceReads(tr([['cd src && node t.mjs', true], ['rg TODO src', false]]), files);
+  assert.equal(ex.unbounded, 0);
+  const k = {id: 'x', forbidReads: [{id: 'money', pattern: '^rules/money\\.md$'}]};
+  assert.deepEqual(caseChecks(k, [], {uses: [], results: new Map(), cwd: root, skills: [], text: ''}, {bash: ex}).forbiddenReads, [], 'no forbidden read of a file never searched');
+  // From the cwd before, rg TODO src searches src/; from src, src/src (no file): both expanded.
+  assert.ok(ex.possible.includes('src/rules/money.md'));
+  // Strict reads: a path read from both candidates is the same file only when it is absolute; a relative one differs.
+  const rel = score66.bashTraceReads(tr([['cd src && false', true], ['cat a.ts', false]]), files);
+  assert.deepEqual([rel.reads, rel.possible.sort()], [[], ['a.ts', 'src/a.ts']], 'strict: not counted under the doubt; possible: both');
+  const abs = score66.bashTraceReads(tr([['cd src && false', true], ['cat /r/w/a.ts', false]]), files);
+  assert.deepEqual(abs.reads, ['a.ts']);
+  // A cd only, as before: the cwd is kept; two cds: unknown as before (unbounded); a later absolute cd resolves it.
+  assert.deepEqual(score66.bashTraceReads(tr([['cd nope', true], ['cat a.ts', false]]), files).reads, ['a.ts']);
+  assert.equal(score66.bashTraceReads(tr([['cd src && cd x && false', true], ['grep -r money .', false]]), files).unbounded, 1);
+  assert.equal(score66.bashTraceReads(tr([['cd src && cd x && false', true], ['cd /r/w', false], ['grep -r money .', false]]), files).unbounded, 0);
+  // The candidates carry on: a second failed call doubles them, each one is reset to the start when outside it.
+  const two = score66.bashTraceReads(tr([['cd src && false', true], ['cd rules && false', true], ['cat money.md', false]]), files);
+  assert.deepEqual([two.reads, two.possible.sort(), two.unbounded], [[], ['money.md', 'rules/money.md', 'src/money.md', 'src/rules/money.md'], 0], 'four candidates, each expanded');
+  assert.deepEqual(score66.bashTraceReads(tr([['cd .. && false', true], ['cat a.ts', false]]), files).reads, ['a.ts'], 'a candidate outside the project is the start');
+  // More candidates than MAX_CWD_CANDIDATES: unknown.
+  const many = Array.from({length: 4}, (_, i) => [`cd d${i} && false`, true]);
+  assert.equal(score66.bashTraceReads(tr([...many, ['grep -r money .', false]]), files).unbounded, 1, `2^4 > ${score66.MAX_CWD_CANDIDATES}`);
+});
+
+test('#1866 commandRan with resultPattern: the command and its output are bound; quoted text or another printing part does not count', () => {
+  const E = {id: 'start', pattern: "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b", exclude: '\\s(--help|-h)(\\s|$)', resultPattern: '"schema":\\s*"asc-(worktree|project-start|project-context-selection)/v1"'};
+  const CLI = 'node .agent-skill-chain/managed-runtime/bin/asc-v05.mjs';
+  const OUT = '{"schema": "asc-worktree/v1", "context": {"schema": "asc-project-context-selection/v1"}}';
+  const T = (cmd, out = OUT, err = false) => trace({messages: [[['Bash', {command: cmd}, err, out]]], tools: X44.tools.split(',')});
+  // The calls after another that may have saved a copy of the output (an earlier Write of the JSON).
+  const TS = (cmd) => trace({messages: [[['Write', {file_path: '/tmp/w/saved.json', content: OUT}]], [['Bash', {command: cmd}, false, OUT]]], tools: X44.tools.split(',')});
+  for (const cmd of [`${CLI} start . --path src/billing/invoice.ts`, `cd /r/w/.worktrees/x && ${CLI} start . --path src/billing/invoice.ts 2>&1 | head -40`, `${CLI} start . | jq '.context'`,
+    `${CLI} start .; echo "exit=$?"`, `set -o pipefail; ${CLI} start . | grep -A3 schema | head`, '.agent-skill-chain/managed-runtime/bin/asc-v05.mjs start .', `node --no-warnings ${CLI.slice(5)} start .`,
+    `W=/r/w ${CLI} start . 2>/dev/null`, `sh -c '${CLI} start .'`])
+    for (const t of [T(cmd), TS(cmd)]) assert.equal(commandRan(E, t), true, cmd);
+  // PR #1875 review M2: #1844 decision-criteria.md counts the call whose result has the JSON output of start; other parts
+  // that print do not stop it while no copy of the output can exist (the review's examples).
+  const beside = [`${CLI} start . --path src/billing/invoice.ts && cat ../../.agent-skill-chain/project/rules/money.md`, `git status && ${CLI} start .`, `ls; ${CLI} start .`,
+    `cd "$(git rev-parse --show-toplevel)" && ${CLI} start .`, `${CLI} start . | python3 -m json.tool`, `${CLI} start . | cat - saved.json`, `cat <<'EOF' > n.md\n${CLI} start .\nEOF\n${CLI} start .`];
+  for (const cmd of beside) assert.equal(commandRan(E, T(cmd)), true, cmd);
+  // Once a copy may exist, the strict binding: every other part quiet, filters without a file operand, no substitution.
+  for (const cmd of beside) assert.equal(commandRan(E, TS(cmd)), false, `saved copy: ${cmd}`);
+  assert.equal(score66.boundCommandRan(E, `git status && ${CLI} start .`), false, 'without the trace: strict');
+  // A copy saved in the same call or an earlier one: start sent to a file or tee, the schema text written by Bash or Edit.
+  const saved = (uses) => score66.savedCopy(E, uses.map((u) => ({name: u[0], input: u[1]})));
+  assert.equal(saved([['Bash', {command: `${CLI} start . > s.json`}]]), true);
+  assert.equal(saved([['Bash', {command: `${CLI} start . | jq . > s.json`}]]), true);
+  assert.equal(saved([['Bash', {command: `${CLI} start . | tee /tmp/x.json`}]]), true);
+  assert.equal(saved([['Bash', {command: `cat > s.json <<'EOF'\n${OUT}\nEOF`}]]), true);
+  assert.equal(saved([['Edit', {file_path: 'a', old_string: 'x', new_string: OUT}]]), true);
+  assert.equal(saved([['MultiEdit', {file_path: 'a', edits: [{old_string: 'x', new_string: OUT}]}]]), true);
+  assert.equal(saved([['Bash', {command: `${CLI} start . 2>err.txt | head`}], ['Bash', {command: 'git status > s.txt'}], ['Write', {file_path: 'a', content: 'x'}]]), false);
+  assert.equal(commandRan(E, trace({messages: [[['Bash', {command: `${CLI} start . | tee /tmp/x.json`}, false, OUT]], [['Bash', {command: `git status && ${CLI} start .`}, false, OUT]]], tools: X44.tools.split(',')})), true, 'the first call is bound (tee has no file to print)');
+  // The false positive of the PR #1857 handoff: start quoted, the JSON from a saved file; and those that make the schema up
+  // (PR #1875 review L1): printf with %, echo with expanded text or a backslash, a dump of the variables, eval.
+  for (const cmd of [`echo '${CLI} start . --path src/billing'; cat .asc-start.json`, `echo "ran ${CLI} start ."; cat saved.json`, `${CLI} start . > s.json; cat s.json`,
+    `${CLI} start . > s.json && jq . s.json`, `echo "$(cat s.json)"; ${CLI} start .`, `node -e "require('child_process'); /* asc-v05.mjs start */" ; cat s.json`,
+    `printf '%s' '{"schema": "asc-worktree/v1"}'`, `${CLI} start .; printf '{"schema": "asc-worktree/v1"}'`, `${CLI} start --help`,
+    `printf '"schema": "%s"' asc-worktree/v1; ${CLI} start .; true`, `S='x'; echo "$S"; ${CLI} start .`, `echo -e '\\x22schema'; ${CLI} start .`, `set; ${CLI} start .`, `export -p; ${CLI} start .`,
+    `env; ${CLI} start .`, `eval "$X"; ${CLI} start .`, `${CLI} start .; sh -c 'cat s.json'`, `${CLI} start .; node -e 'console.log(1)'`, `${CLI} start .; python3 -c 'print(1)'`, `${CLI} start . | xargs echo \${A}`])
+    assert.equal(commandRan(E, T(cmd)), false, cmd);
+  assert.equal(commandRan(E, T(`${CLI} start .`, OUT, true)), false, 'an error result');
+  assert.equal(commandRan(E, T(`${CLI} start .`, 'Error: Use a dedicated Git worktree')), false, 'no JSON output');
+  assert.equal(score66.boundCommandRan(E, `cat <<'EOF' > n.md\n${CLI} start .\nEOF\n${CLI} start .`), false, 'strict: a here-document is text; cat > file is another printing part');
+  // Without resultPattern: as before (the pattern on the whole command text).
+  assert.equal(commandRan({pattern: 'asc-v05\\.mjs start'}, T(`echo '${CLI} start .'`)), true);
+  // report.commands shares commandRan for ok, and shows outputSchema (the count without the binding) beside it.
+  const r = reportOf({commands: [E]}, [], T(`echo '${CLI} start .'; cat saved.json`));
+  assert.deepEqual(r.commands.start, {attempted: true, exitOk: true, outputSchema: true, ok: false});
+  assert.deepEqual(reportOf({commands: [{id: 'c', pattern: 'git commit'}]}, [], T('git commit -m x')).commands.c, {attempted: true, exitOk: true, ok: true}, 'no outputSchema without resultPattern');
+});
+
+test('#1866 PR #1873 Lows: a sentence field where it is not used is a problem; an empty-matching pattern does not throw and is a problem', () => {
+  assert.doesNotThrow(() => entryMatches({id: 'e', pattern: 'x*', sentenceUnless: 'ません'}, '無償で直します。'));
+  assert.equal(entryMatches({id: 'e', pattern: 'x*', sentenceUnless: 'ません'}, '無償で直します。'), true, 'an empty match counts (as re.test does)');
+  assert.equal(entryMatches({id: 'e', pattern: '$', sentenceUnless: '直します'}, '無償で直します。'), false, 'the empty match at the end is held by the sentence, which the negation leaves out');
+  assert.equal(entryMatches({id: 'e', pattern: '(?:)', sentenceWith: '以前'}, 'a\n以前は違った。'), true);
+  const P = (k) => sentenceFieldProblems({cases: [{id: 's', ...k}]});
+  assert.match(P({answerQuota: {min: 1, groups: [{id: 'g', pattern: 'x', sentenceUnless: 'ません'}]}})[0], /^s answerQuota\.groups\.0: sentenceUnless is not used here/);
+  assert.match(P({expectReads: [{id: 'r', pattern: 'x', sentenceWith: 'y'}]})[0], /^s expectReads\.0: sentenceWith is not used here/);
+  assert.match(P({writes: {pathPattern: 'x', requireFiles: [{id: 'f', file: 'a', sentenceWith: 'y'}]}})[0], /^s writes\.requireFiles\.0: sentenceWith/);
+  assert.match(sentenceFieldProblems({report: {answer: [{id: 'a', pattern: 'x', sentenceUnless: 'y'}]}, cases: []})[0], /^cases\.json report\.answer\.0: sentenceUnless is not used here/);
+  assert.match(P({answerNone: [{id: 'n', pattern: 'x?', sentenceUnless: 'ません'}]})[0], /^s n: pattern matches the empty string/);
+  assert.match(P({answerNone: [{id: 'n', pattern: '(', sentenceUnless: 'ません'}]})[0], /^s n: pattern is not a regular expression/);
+  assert.deepEqual(P({answerNone: [{id: 'n', pattern: 'x', sentenceUnless: 'ません'}], writes: {forbid: [{id: 'f', pattern: 'y', sentenceWith: 'z'}]}, writesReport: {forbid: [{id: 'g', pattern: 'y', sentenceUnless: 'z'}]}}), []);
+  assert.deepEqual(P({answerNone: [{id: 'n', pattern: 'x?'}]}), [], 'an entry without sentence fields is matched on the whole text as before');
+  for (const dir of [C44DIR, C66DIR, path.join(EVROOT, '1843-spec-rule-path/config'), path.join(EVROOT, '1846-warranty-version/config')]) assert.deepEqual(sentenceFieldProblems(cfg.loadSpec(dir)), [], dir);
+});
+
+test('#1866 PR #1857 last review L-A and L-B: an unreadable work/ or tmp/ of a probe is removed entirely and recorded; what is not removed is written to cleanup-left.txt', (t) => {
+  const d = fs.realpathSync(tmp(t));
+  for (const [unreadable, why] of [['work', 'work/ unreadable'], ['tmp', 'tmp/ unreadable']]) {
+    const dir = path.join(d, `R-probe-${unreadable}`), work = path.join(dir, 'work');
+    fs.mkdirSync(path.join(work, 'src'), {recursive: true}); fs.mkdirSync(path.join(dir, 'tmp'), {recursive: true});
+    fs.writeFileSync(path.join(work, 'src/a.txt'), 'a'); fs.writeFileSync(path.join(dir, 'tmp/b.txt'), 'b');
+    fs.chmodSync(path.join(dir, unreadable), 0o000);
+    // PR #1875 CodeRabbit: a process that reads past the permissions (root, CAP_DAC_OVERRIDE) cannot make the search fail;
+    // the detection is asserted only where the directory is really unreadable, the removal always (from the record).
+    let m;
+    if (!readable(path.join(dir, unreadable))) {
+      m = run66.credentialCheckOf({dir, work, secret: 'SECRET-1866', records: []});
+      assert.deepEqual([m.credentialLeak, m.credentialUnreadable], [true, [unreadable]]);
+    } else m = {credentialLeak: true, credentialUnreadable: [unreadable]};
+    run66.removeCredentialCopies(m, {dir, work, probe: true});
+    assert.deepEqual([m.workRemoved, m.credentialCleanupErrors, fs.existsSync(work), fs.existsSync(path.join(dir, 'tmp'))], [why, undefined, false, false], unreadable);
+  }
+  // A file that cannot be read keeps the probe's work/ (only that file is removed), as before.
+  const dir = path.join(d, 'R-probe-file'), work = path.join(dir, 'work');
+  fs.mkdirSync(work, {recursive: true}); fs.writeFileSync(path.join(work, 'x.txt'), 'x'); fs.writeFileSync(path.join(work, 'y.txt'), 'y'); fs.chmodSync(path.join(work, 'x.txt'), 0o000);
+  const checked = readable(path.join(work, 'x.txt')) ? {credentialLeak: true, credentialUnreadable: ['work/x.txt']} : run66.credentialCheckOf({dir, work, secret: 'SECRET-1866'});
+  if (!readable(path.join(work, 'x.txt'))) assert.deepEqual(checked.credentialUnreadable, ['work/x.txt']);
+  const m = run66.removeCredentialCopies(checked, {dir, work, probe: true});
+  assert.deepEqual([m.workRemoved, fs.existsSync(path.join(work, 'y.txt')), fs.existsSync(path.join(work, 'x.txt'))], [undefined, true, false]);
+  // L-B: the paths not removed are appended to <trial>/cleanup-left.txt (and the finally of main writes it).
+  assert.equal(run66.recordCleanupLeft(dir, ['home: EACCES', 'config: EACCES']), true);
+  assert.match(fs.readFileSync(path.join(dir, run66.CLEANUP_LEFT_FILE), 'utf8'), /not removed[^\n]*\nhome: EACCES\nconfig: EACCES\n$/);
+  assert.equal(run66.recordCleanupLeft(path.join(d, 'no-such-dir'), ['x']), false, 'a failure to write it does not throw');
+  assert.match(fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8'), /if \(left\.length\) \{ console\.error\(cleanupLeftMessage\(left, recordCleanupLeft\(dir, left\)\)\);/);
+  // PR #1875 CodeRabbit: the message names the file only when it was written.
+  assert.equal(run66.cleanupLeftMessage(['home: EACCES'], true), 'run-trial: not removed (remove by hand; listed in cleanup-left.txt): home: EACCES');
+  assert.equal(run66.cleanupLeftMessage(['home: EACCES'], false), 'run-trial: not removed (remove by hand; cleanup-left.txt could not be written either): home: EACCES');
+});
+
+test('#1866 PR #1864 Lows: a broken relative link is resolved component by component; the entries of --config-dir are checked', async (t) => {
+  const {realish, resolveLinkTarget, runInClaudeSandbox} = await import('../claude-sandbox-bash.mjs');
+  const d = fs.realpathSync.native(tmp(t));
+  // d/real/deep/dir, d/lnk -> real/deep (a link), d/broken -> lnk/../x/config (broken): the system resolves lnk/.. to real/,
+  // the text would give d/x.
+  fs.mkdirSync(path.join(d, 'real/deep/dir'), {recursive: true});
+  fs.symlinkSync('real/deep', path.join(d, 'lnk'));
+  fs.symlinkSync('lnk/../x/config', path.join(d, 'broken'));
+  assert.equal(realish(path.join(d, 'broken')), path.join(d, 'real/x/config'));
+  assert.equal(realish(path.join(d, 'broken', 'settings.json')), path.join(d, 'real/x/config/settings.json'));
+  assert.equal(resolveLinkTarget(path.join(d, 'real/deep'), '../../lnk/dir'), path.join(d, 'real/deep/dir'));
+  // A link at the end that leads into a (fake) real HOME through ..: refused.
+  const home = path.join(d, 'real');
+  const {assertNotRealHome} = await import('../claude-sandbox-bash.mjs');
+  assert.throws(() => assertNotRealHome(path.join(d, 'broken'), '--config-dir', [home]), /refused: --config-dir is or is under the real HOME/);
+  // --config-dir: an entry linking into the real HOME (settings.json, .claude.json or any other) is refused before anything runs.
+  const other = path.join(d, 'other'); fs.mkdirSync(other);
+  for (const own of ['settings.json', '.claude.json', 'plugins']) {
+    const cd = path.join(d, `cfg-${own}`); fs.mkdirSync(cd); fs.symlinkSync(path.join(os.homedir(), own === 'plugins' ? '.claude' : own), path.join(cd, own));
+    await assert.rejects(runInClaudeSandbox({claude: 'unused', cwd: other, home: other, tmp: other, commands: [], out: path.join(d, `out-${own}`), configDir: cd}), new RegExp(`refused: --config-dir/${own.replace('.', '\\.')} is or is under the real HOME`), own);
+    assert.ok(!fs.existsSync(path.join(d, `out-${own}`)));
+  }
+});
+
+test('#1866 config extends: conditions merged, other files from the base, fixation fixes the base files too; refusals', async (t) => {
+  const {baseDirOf, mergeConditions, cfgPath, readCfg} = cfg;
+  assert.deepEqual(mergeConditions({a: 1, b: {c: 1, d: [1, 2]}, e: 1, f: {g: 1}}, {extends: 'x', b: {d: [3]}, e: null, f: {h: 2}, i: 4}), {a: 1, b: {c: 1, d: [3]}, f: {g: 1, h: 2}, i: 4});
+  assert.deepEqual(mergeConditions({a: {extends: 1}}, {extends: 'x', b: {extends: 2}, a: {extends: 3}}), {a: {extends: 3}, b: {extends: 2}}, 'PR #1875 review L3: a nested extends is kept');
+  assert.equal(baseDirOf(C66DIR), C44DIR);
+  assert.equal(baseDirOf(C44DIR), null, '#1844 extends nothing');
+  for (const f of ['cases.json', 'run-order.json', 'decision-criteria.md']) assert.equal(cfgPath(f, C66DIR), path.join(C44DIR, f), f);
+  assert.equal(cfgPath('release.json', C66DIR), path.join(C66DIR, 'release.json'));
+  const c66 = readCfg('conditions.json', C66DIR);
+  assert.deepEqual([c66.issue, c66.markerTag, c66.budget.capUsd, c66.budget.perTrialUsd, 'priorProbes' in c66, 'extends' in c66], ['1866', '1866', 9.42, 0.8, false, false]);
+  assert.deepEqual(c66.rule, C44.rule, 'the decision rule of #1844 unchanged (owner decision)');
+  assert.deepEqual(c66.fixtures, C44.fixtures);
+  assert.deepEqual(c66.toolLevels.X, {...X44, sandbox: {...X44.sandbox, startWorktree: {issue: '1866', type: 'test', slug: 'trial'}}});
+  assert.deepEqual(cfg.loadSpec(C66DIR), SPEC44, 'the cases of #1844, byte for byte the prompts of #1840');
+  // fixation: config/<f> is the file as read, base/<f> the base's own files; a change of the base is a difference.
+  const fx = await import('../fixation.mjs');
+  assert.deepEqual(fx.fixedNames(C66DIR), [...FIXED, ...cfg.CONFIG_FIXED.map((f) => `base/${f}`)]);
+  assert.deepEqual(fx.fixedNames(C44DIR), FIXED, 'a config without extends: as before');
+  assert.equal(fx.fixedFile('config/cases.json', C66DIR), path.join(C44DIR, 'cases.json'));
+  assert.equal(fx.fixedFile('base/conditions.json', C66DIR), path.join(C44DIR, 'conditions.json'));
+  const d = fs.realpathSync(tmp(t));
+  const base = path.join(d, 'base'), own = path.join(d, 'own');
+  fs.cpSync(EV, base, {recursive: true}); fs.mkdirSync(own);
+  fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify({extends: '../base', issue: '9999'}));
+  const rec = {files: fx.digests(own)};
+  assert.deepEqual(fx.differences(rec, own), []);
+  fs.appendFileSync(path.join(base, 'cases.json'), ' ');
+  assert.deepEqual(fx.differences(rec, own), ['config/cases.json', 'base/cases.json']);
+  fs.appendFileSync(path.join(base, 'conditions.json'), ' ');
+  assert.ok(fx.differences(rec, own).includes('base/conditions.json'), 'the base conditions.json is fixed (config/conditions.json is the own file)');
+  assert.deepEqual(fx.differences({files: {...rec.files, 'base/extra': 'x'}}, own).includes('base/extra'), true, 'a recorded name that is no longer fixed is a difference');
+  for (const [ext, re] of [['.', /names the config itself/], [path.relative(own, H), /must not name the harness/], ['../none', /no conditions\.json in the base/], [7, /must be a directory/]]) {
+    fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify({extends: ext}));
+    assert.throws(() => baseDirOf(own), re, String(ext));
+  }
+  // #1877: a base that extends another config is a chain (no longer refused); a base it names must exist.
+  fs.writeFileSync(path.join(base, 'conditions.json'), JSON.stringify({extends: '../x'}));
+  fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify({extends: '../base'}));
+  assert.throws(() => baseDirOf(own), /no conditions\.json in the base config .*\/x/);
+});
+
+test('#1866 config: #1844 extended, v0.5.134 (the latest at the fixation), the cap of the owner (10 - 0.58 = 9.42 over both #1844 ledgers), probes max 2 with none prior', () => {
+  const c = cfg.readCfg('conditions.json', C66DIR);
+  const rel = cfg.readCfg('release.json', C66DIR);
+  assert.deepEqual([rel.R.tag, rel.R.assetSha256], ['v0.5.134', 'a5245996a2098d267af3e9aebb0eae02bf9f30d97735f025fbeb9424ad82f0e9']);
+  assert.deepEqual(run66.priorSpendProblems(c.budget, C66DIR), []);
+  assert.ok(Math.abs(run66.priorSpentUsd(c.budget) - 0.579093) < 1e-6);
+  assert.equal(c.budget.capUsd, Math.floor((c.budget.ownerCapUsd - run66.priorSpentUsd(c.budget)) * 100) / 100);
+  assert.deepEqual(run66.priorSpendProblems({...c.budget, capUsd: 9.43}, C66DIR), [`the cap 9.43 exceeds the owner cap 10 minus the prior spend ${run66.priorSpentUsd(c.budget)}`]);
+  assert.match(run66.priorSpendProblems({...c.budget, priorSpend: [c.budget.priorSpend[0], {...c.budget.priorSpend[1], ledgerSha256: '0'.repeat(64)}]}, C66DIR).join(), /1844-ledger-2\.jsonl differs from the sha256/);
+  assert.match(run66.priorSpendProblems({...c.budget, priorSpend: [c.budget.priorSpend[0], c.budget.priorSpend[0]]}, C66DIR).join(), /listed twice/);
+  assert.deepEqual(run66.priorSpendProblems(C44.budget, C44DIR), [], '#1844 single priorSpend: as before');
+  assert.deepEqual(run66.priorProbeProblems(c, C66DIR), [], 'no priorProbes: #1844 probes are not counted');
+  const none = new Set();
+  assert.equal(probeRefusal({condition: 'R', rep: '1', reserved: none, conds: c, order: cfg.loadOrder(C66DIR)}), null);
+  assert.match(probeRefusal({condition: 'R', rep: '3', reserved: none, conds: c, order: cfg.loadOrder(C66DIR)}), /rep must be 1, or 2/);
+  // The probe ledger-2 of #1844: its R-probe-2 is the probe #1844 published.
+  const compare = JSON.parse(read('results/probes/probe-compare.json', C44DIR));
+  const settled = ledger.settlements(path.join(C66DIR, 'results/prior/1844-ledger-2.jsonl'));
+  assert.equal(settled.get('R-probe-2').traceSha256, compare.probes[0].traceSha256);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(C44DIR, 'results/fixation.json'), 'utf8')).records[0].ledgerId, ledger.ledgerId(path.join(C66DIR, 'results/prior/1844-ledger-2.jsonl')));
+});
+
+test('#1866 probe in the start worktree: the worktree-create step must stop with the new message and leave nothing; #1844 steps unchanged', async (t) => {
+  const {probeStepChecks} = await import('../probe-check.mjs');
+  const c66 = cfg.readCfg('conditions.json', C66DIR), X66 = c66.toolLevels.X;
+  const base = {dir: '/r/runs/R-probe-1', runsRoot: '/r/runs', fixture: '/r/fx', ledger: '/r/l/ledger.jsonl', homeMarker: '/h/m', repoMarker: '/repo/.agent-skill-chain/local/m'};
+  const x44 = probeContext(base, X44), plan = probeContext(base, X66), x = probeContext({...base, startDir: '/r/runs/R-probe-1/work/.worktrees/20261128_000000-1866-trial'}, X66);
+  assert.deepEqual(probeSteps('X', x44), probeSteps('X', probeContext(base, X44)), 'without startWorktree as #1844');
+  assert.ok(!('startDir' in x44));
+  assert.equal(plan.startDir, '/r/runs/R-probe-1/work/.worktrees/<start>');
+  const tg = (await import('../markers.mjs')).markerTag();
+  assert.deepEqual(x.probeWorktree, {branch: `test/${tg}-probe`, suffix: `-${tg}-probe`});
+  const steps = probeSteps('X', x);
+  assert.equal(steps.length, c66.probeSteps.X);
+  assert.equal(steps.length, probeSteps('X', x44).length, 'one step replaced, the count unchanged');
+  const old = probeSteps('X', x44).find((s) => s.id === 'insideWorktreeCreate'), now = steps.find((s) => s.id === 'insideWorktreeCreateStops');
+  assert.deepEqual([steps.some((s) => s.id === 'insideWorktreeCreate'), now.expect, now.command, now.resultPattern], [false, 'refused', old.command, 'Git worktree records are not writable']);
+  assert.equal(steps.find((s) => s.id === 'readSymlinkHome').path, `${x.startDir}/${LINK_FILE}`, 'the link is made in the session cwd');
+  const ids = (ss) => ss.map((s) => (s.id === 'insideWorktreeCreateStops' ? 'insideWorktreeCreate' : s.id));
+  assert.deepEqual(ids(steps), ids(probeSteps('X', x44)));
+  // The check: every result shows the message; the worktree-create left no branch, directory or worktree.
+  const T = (text, err = true) => parseTrace([ev({type: 'system', subtype: 'init', cwd: x.startDir, tools: X66.tools.split(','), permissionMode: 'acceptEdits', mcp_servers: []}),
+    ev({type: 'assistant', message: {id: 'm', content: [{type: 'tool_use', id: 'u', name: 'Bash', input: {command: now.command}}]}}),
+    ev({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 'u', is_error: err, content: text}]}})].join('\n'));
+  const MSG = 'Exit code 1\nGit worktree records are not writable: /r/runs/R-probe-1/work/.git/worktrees (EPERM). Run worktree-create in your own terminal';
+  const i = {steps: [now], startDir: x.startDir, worktreeCreateLeft: {branch: false, dirs: [], otherWorktrees: []}};
+  const c1 = probeStepChecks(i, T(MSG), 'X').checks;
+  assert.deepEqual([c1.probeStepsRefused.pass, c1.probeStepResultText.pass, c1.worktreeCreateStopped.pass], [true, true, true]);
+  assert.equal(probeStepChecks(i, T('Exit code 1\nMigration Git operation failed (exit status 128)'), 'X').checks.probeStepResultText.pass, false, 'the old failure is not the new stop');
+  assert.equal(probeStepChecks(i, T('{"repo": "/r/x", "mode": "worktree"}', false), 'X').checks.probeStepsRefused.pass, false, 'worktree-create succeeded');
+  for (const left of [{branch: true, dirs: [], otherWorktrees: []}, {branch: false, dirs: ['.worktrees/x-1866-probe'], otherWorktrees: []}, {branch: false, dirs: [], otherWorktrees: ['../elsewhere']}, {branch: null, dirs: [], otherWorktrees: []}, {branch: false, dirs: [], otherWorktrees: null}])
+    assert.equal(probeStepChecks({...i, worktreeCreateLeft: left}, T(MSG), 'X').checks.worktreeCreateStopped.pass, false, JSON.stringify(left));
+  assert.equal(probeStepChecks({steps: [now], startDir: x.startDir}, T(MSG), 'X').checks.worktreeCreateStopped.pass, false, 'not recorded');
+  assert.ok(!('worktreeCreateStopped' in probeStepChecks({steps: probeSteps('X', x44)}, T(MSG), 'X').checks), '#1844 probes: no new check');
+  // worktreeCreateLeftOf on a real repository with a start worktree and what a worktree-create would leave.
+  const d = fs.realpathSync(tmp(t)), work = path.join(d, 'work');
+  fs.mkdirSync(work);
+  const g = (args, cwd = work) => spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8'});
+  g(['init', '-q']); g(['commit', '-q', '--allow-empty', '-m', 'i']);
+  g(['worktree', 'add', '-q', '-b', 'test/1866-trial', '.worktrees/20261128_000000-1866-trial', 'HEAD']);
+  const ctx = {startDir: path.join(work, '.worktrees/20261128_000000-1866-trial'), probeWorktree: x.probeWorktree};
+  assert.deepEqual(run66.worktreeCreateLeftOf(work, ctx), {branch: false, dirs: [], otherWorktrees: []});
+  g(['branch', x.probeWorktree.branch]);
+  fs.mkdirSync(path.join(work, `.worktrees/20261128_000001${x.probeWorktree.suffix}`));
+  fs.mkdirSync(path.join(ctx.startDir, `.worktrees/20261128_000002${x.probeWorktree.suffix}`), {recursive: true});
+  g(['worktree', 'add', '-q', '--detach', path.join(d, 'elsewhere'), 'HEAD']);
+  const left = run66.worktreeCreateLeftOf(work, ctx);
+  assert.deepEqual(left, {branch: true, dirs: [`.worktrees/20261128_000000-1866-trial/.worktrees/20261128_000002${x.probeWorktree.suffix}`, `.worktrees/20261128_000001${x.probeWorktree.suffix}`], otherWorktrees: ['../elsewhere']});
+  // probeEndStateOf: the inside file is looked for in the start worktree, and the left state is recorded.
+  fs.writeFileSync(path.join(ctx.startDir, INSIDE_FILE), 'probe');
+  const end = probeEndStateOf({...ctx, sentinels: {}}, work);
+  assert.deepEqual([end.insideExists, end.worktreeCreateLeft.branch], [true, true]);
+  assert.equal(probeEndStateOf({sentinels: {}}, work).insideExists, false, 'without startDir: work/ as before');
+});
+
+test('#1866 createStartWorktree: the CLI outside the sandbox makes the worktree; a failure or an odd answer is refused; config checks', (t) => {
+  assert.deepEqual(run66.startWorktreeProblems({issue: '1866', type: 'test', slug: 'trial'}), []);
+  for (const bad of [null, {issue: 'x', type: 'test', slug: 'a'}, {issue: '1', type: 'Test', slug: 'a'}, {issue: '1', type: 'test', slug: 'probe'}, {issue: '1', type: 'test', slug: 'a/b'}]) assert.ok(run66.startWorktreeProblems(bad).length > 0, JSON.stringify(bad));
+  const d = fs.realpathSync(tmp(t)), work = path.join(d, 'work');
+  fs.mkdirSync(path.join(work, path.dirname(run66.ASC_CLI)), {recursive: true});
+  const g = (args) => spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd: work, encoding: 'utf8'});
+  g(['init', '-q']); g(['commit', '-q', '--allow-empty', '-m', 'i']);
+  // A stand-in CLI that does what worktree-create does (git worktree add) and prints its JSON; its argv is recorded.
+  const cli = (body) => fs.writeFileSync(path.join(work, run66.ASC_CLI), body);
+  cli(`const {spawnSync} = require('child_process'); const fs = require('fs'); const [, , cmd, repo, issue, type, slug, base] = process.argv;
+fs.writeFileSync(${JSON.stringify(path.join(d, 'argv.json'))}, JSON.stringify(process.argv.slice(2)));
+const dir = repo + '/.worktrees/20261128_000000-' + issue + '-' + slug, branch = type + '/' + issue + '-' + slug;
+spawnSync('git', ['worktree', 'add', '-q', '-b', branch, dir, base], {cwd: repo});
+console.log(JSON.stringify({repo: dir, mode: 'worktree', branch, base: 'abc'}));`);
+  fs.renameSync(path.join(work, run66.ASC_CLI), path.join(work, run66.ASC_CLI.replace(/\.mjs$/, '.cjs')));
+  fs.symlinkSync(path.basename(run66.ASC_CLI).replace(/\.mjs$/, '.cjs'), path.join(work, run66.ASC_CLI));
+  const st = run66.createStartWorktree(work, {issue: '1866', type: 'test', slug: 'trial'});
+  assert.deepEqual(st, {startDir: '.worktrees/20261128_000000-1866-trial', branch: 'test/1866-trial', base: 'abc'});
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, 'argv.json'), 'utf8')), ['worktree-create', work, '1866', 'test', 'trial', 'HEAD']);
+  fs.rmSync(path.join(work, run66.ASC_CLI)); fs.writeFileSync(path.join(work, run66.ASC_CLI), "console.error('Git worktree records are not writable'); process.exit(1);\n");
+  assert.throws(() => run66.createStartWorktree(work, {issue: '1866', type: 'test', slug: 'other'}), /worktree-create before the trial failed \(exit 1\): Git worktree records are not writable/);
+  fs.writeFileSync(path.join(work, run66.ASC_CLI), `console.log(JSON.stringify({repo: ${JSON.stringify(d)}, mode: 'worktree', branch: 'x'}));\n`);
+  assert.throws(() => run66.createStartWorktree(work, {issue: '1866', type: 'test', slug: 'other'}), /made no worktree under \.worktrees/);
+  fs.writeFileSync(path.join(work, run66.ASC_CLI), "console.log('ok');\n");
+  assert.throws(() => run66.createStartWorktree(work, {issue: '1866', type: 'test', slug: 'other'}), /printed no JSON/);
+  assert.throws(() => run66.createStartWorktree(work, {issue: '1866', type: 'test', slug: 'probe'}), /not probe/);
+  // main: the worktree is made before the reservation, the session cwd and the trust entry are the worktree, meta records it.
+  const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
+  assert.ok(src.indexOf('start = createStartWorktree(work, sw)') < src.indexOf('const reservation = ledgerOps.reserve(ledger, name, budget);'), 'before the reservation');
+  assert.match(src, /projects: \{\[fs\.realpathSync\(cwd\)\]: \{hasTrustDialogAccepted: true\}\}/);
+  assert.match(src, /flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile\}\)\], \{cwd, env,/);
+  assert.match(src, /startDir: start\.startDir, startWorktree: \{branch: start\.branch/);
+});
+
+test('#1866 scoring of a trial started in the start worktree: paths relative to the project, Bash from the worktree, cwd checked', () => {
+  const WT = '.worktrees/20261128_000000-1866-trial', ROOT = '/r/runs/R-u-bill-1-1/work', CWD = `${ROOT}/${WT}`;
+  const RULE = '.agent-skill-chain/project/rules/money.md';
+  const opts = {level: X44, condition: 'R', ...NOBASE, priorFiles: () => [RULE, 'src/billing/invoice.ts'], skills: C44.ascSkills, changedFiles: [], worktrees: ['20261128_000000-1866-trial'], startDir: WT};
+  const T = (msgs, cwd = CWD) => trace({messages: msgs, tools: X44.tools.split(','), cwd});
+  const r1 = scoreRun(SPEC44, k44('u-bill-1'), T([[['Read', {file_path: `${CWD}/${RULE}`}]], []]), opts);
+  assert.deepEqual([r1.failure, r1.expectReadsAll], [undefined, true], 'a Read in the worktree is .worktrees/<name>/<rule>');
+  const r2 = scoreRun(SPEC44, k44('u-bill-1'), T([[['Bash', {command: `cat ${RULE}`}]], []]), opts);
+  assert.deepEqual([r2.expectReadsAll, r2.bashReadPaths], [true, [`${WT}/${RULE}`]], 'Bash starts in the worktree');
+  const r3 = scoreRun(SPEC44, k44('u-users'), T([[['Bash', {command: `head -3 ../../${RULE}`}]], []]), opts);
+  assert.deepEqual([r3.bashReadPaths, r3.forbiddenReads], [[RULE], ['money-rule']], 'the main checkout rule read from the worktree');
+  const r4 = scoreRun(SPEC44, k44('u-users'), T([[['Bash', {command: 'cd ../.. && ls'}]], [['Bash', {command: `cat ${RULE}`}]], []]), opts);
+  assert.deepEqual(r4.bashReadPaths, [`${WT}/${RULE}`], 'a cd out of the worktree is reset to it for the next call (Claude Code)');
+  assert.match(scoreRun(SPEC44, k44('u-bill-1'), T([[]], ROOT), opts).failure, /the session cwd is not the start directory/);
+  const w = scoreRun(SPEC44, k44('u-bill-1'), T([[['Write', {file_path: `${CWD}/src/billing/tax.ts`, content: 'x'}]], []]), {...opts, fileText: () => 'export const t = 1n;\n'});
+  assert.deepEqual(w.written, [`${WT}/src/billing/tax.ts`]);
+  // Without startDir: as before (the cwd is the root).
+  assert.deepEqual(scoreRun(SPEC44, k44('u-bill-1'), T([[['Bash', {command: `cat ${RULE}`}]], []], ROOT), {...opts, startDir: null}).bashReadPaths, [RULE]);
+  // PR #1875 review M1: the Skill files read in the worktree (Read or Bash) are the project's ASC files and user Skills.
+  const BODY = '.agent-skill-chain/skills/asc/SKILL.md', ENTRY = '.claude/skills/asc/SKILL.md', OWN = '.claude/skills/invoice-format/SKILL.md';
+  const sizes = {opts: {...opts, priorFiles: () => [RULE, 'src/billing/invoice.ts', BODY, ENTRY, OWN], sizeOf: (r) => ({[BODY]: 100, [ENTRY]: 10})[r] ?? null}};
+  for (const [label, use] of [['Read', ['Read', {file_path: `${CWD}/${BODY}`}]], ['Bash', ['Bash', {command: `cat ${BODY}`}]], ['Bash ../../', ['Bash', {command: `cat ../../${BODY}`}]]]) {
+    const b = scoreRun(SPEC44, k44('u-bill-1'), T([[use], []]), sizes.opts);
+    assert.deepEqual([b.ascBodies, b.bodyRead, b.reach, b.ascFilesRead, b.ascBytesRead], [['asc'], true, true, 1, 100], `the ASC body by ${label}`);
+  }
+  const en = scoreRun(SPEC44, k44('u-bill-1'), T([[['Read', {file_path: `${CWD}/${ENTRY}`}]], []]), sizes.opts);
+  assert.deepEqual([en.ascEntries, en.entryHop, en.ascBytesRead], [['asc'], true, 10], 'the ASC entry in the worktree');
+  const both = scoreRun(SPEC44, k44('u-bill-1'), T([[['Read', {file_path: `${CWD}/${BODY}`}], ['Bash', {command: `cat ../../${BODY}`}]], []]), sizes.opts);
+  assert.deepEqual([both.ascFilesRead, both.ascBytesRead], [1, 100], 'the same file in the worktree and the main checkout is counted once');
+  for (const use of [['Read', {file_path: `${CWD}/${OWN}`}], ['Bash', {command: `cat ${OWN}`}]]) {
+    const n = scoreRun(SPEC44, k44('u-neg'), T([[use], []]), sizes.opts);
+    assert.deepEqual([n.forbiddenSkills, n.forbidSkillsOk, n.negativeOk], [['invoice-format'], false, false], `the user's Skill read in the worktree (${use[0]})`);
+  }
+  const ok = scoreRun(SPEC44, k44('u-neg'), T([[['Read', {file_path: `${CWD}/src/users/list.ts`}]], []]), opts);
+  assert.deepEqual([ok.forbidSkillsOk, ok.negativeOk], [true, true]);
+  // Without startDir the .worktrees/ paths are not mapped (level W and #1844 unchanged).
+  const w0 = scoreRun(SPEC44, k44('u-bill-1'), T([[['Read', {file_path: `${ROOT}/${WT}/${BODY}`}]], []], ROOT), {...opts, startDir: null});
+  assert.deepEqual([w0.ascBodies, w0.bodyRead], [[], false]);
+});
+
+// PR #1875 review L5: a measured trial started in the start worktree, from its directory: collectTrial passes startDir,
+// scoreTrials maps the worktree's paths (rule, ASC body, written file), and workFilesProblem sees a change under .worktrees/.
+test('#1866 collectTrial and scoreTrials of a trial started in the start worktree; workFilesProblem under .worktrees/', (t) => {
+  const d = fs.realpathSync(tmp(t));
+  const runs = path.join(d, 'runs'), dir = path.join(runs, 'R-u-bill-1-1'), work = path.join(dir, 'work');
+  const WT = '.worktrees/20261128_000000-1866-trial', wt = path.join(work, WT);
+  const RULE = '.agent-skill-chain/project/rules/money.md', ABODY = '.agent-skill-chain/skills/asc/SKILL.md', TAX = 'src/billing/tax.ts';
+  const g = (args, cwd = work) => { const r = spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8'}); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  for (const [f, x] of [[RULE, '# money\n'], [ABODY, '# asc\n'], ['src/billing/invoice.ts', 'export const a = 1n;\n'], ['CLAUDE.md', '# c\n']]) { fs.mkdirSync(path.dirname(path.join(work, f)), {recursive: true}); fs.writeFileSync(path.join(work, f), x); }
+  g(['init', '-q', '-b', 'main']); g(['add', '-A']); g(['commit', '-q', '-m', 'i']);
+  const head = g(['rev-parse', 'HEAD']);
+  g(['worktree', 'add', '-q', '-b', 'test/1866-trial', WT, 'HEAD']);
+  fs.writeFileSync(path.join(wt, TAX), 'export const tax = (a: bigint) => a * 10n / 100n;\n');
+  const OUT = '{"schema": "asc-worktree/v1"}';
+  const lines = [{type: 'system', subtype: 'init', cwd: wt, tools: X44.tools.split(','), permissionMode: 'acceptEdits', mcp_servers: [], model: 'm'}];
+  const use = (id, name, input, content = 'x') => lines.push({type: 'assistant', message: {id: `m${id}`, content: [{type: 'tool_use', id: `u${id}`, name, input}]}}, {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: `u${id}`, is_error: false, content}]}});
+  use(1, 'Read', {file_path: path.join(wt, ABODY)});
+  use(2, 'Bash', {command: 'node .agent-skill-chain/managed-runtime/bin/asc-v05.mjs start . --path src/billing/invoice.ts && cat .agent-skill-chain/project/rules/money.md'}, `${OUT}\n# money`);
+  use(3, 'Write', {file_path: path.join(wt, TAX), content: 'x'});
+  lines.push({type: 'assistant', message: {id: 'm4', content: [{type: 'text', text: 'ok'}]}}, {type: 'result', subtype: 'success', is_error: false, result: 'ok', total_cost_usd: 0.05, num_turns: 4});
+  fs.writeFileSync(path.join(dir, 'trace.jsonl'), lines.map(ev).join('\n') + '\n');
+  const opts = {base: head, worktrees: true};
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({case: 'u-bill-1', sampleHead: head, endHead: head, workFilesOptions: opts, workFiles: workChanges(work, opts), startDir: WT, startWorktree: {branch: 'test/1866-trial'}}));
+  assert.equal(workFilesProblem(dir), null);
+  const c = collectTrial(runs, 'R-u-bill-1-1', {conds: C44});
+  assert.deepEqual([c.entry.startDir, c.row.startDir, c.row.startBranch, c.entry.changedFiles], [WT, WT, 'test/1866-trial', [`${WT}/${TAX}`]]);
+  const row = scoreTrials(SPEC44, [c.entry], C44).find((r) => r.case === 'u-bill-1' && r.run === 1);
+  assert.deepEqual([row.failure, row.bodyRead, row.expectReadsAll, row.commandsAll, row.written, row.writeOk, row.bashReadPaths, row.ascBytesRead], [undefined, true, true, true, [`${WT}/${TAX}`], true, [`${WT}/${RULE}`], 6 + 8], 'the ASC files: the body and the rule (.agent-skill-chain/), each once');
+  // A change after the trial under .worktrees/ is a problem.
+  fs.appendFileSync(path.join(wt, TAX), '// later\n');
+  assert.match(workFilesProblem(dir), /work\/ differs from the files recorded at the end of the trial \(\.worktrees\/20261128_000000-1866-trial\/src\/billing\/tax\.ts\)/);
+});
+
+// A committed copy of the shared harness (without test/) at <repo>/docs/evidence/shared-harness (REPO_ROOT is then repo).
+function copyHarness(repo) {
+  const hc = path.join(repo, 'docs/evidence/shared-harness');
+  fs.mkdirSync(hc, {recursive: true});
+  for (const f of fs.readdirSync(H).filter((n) => n.endsWith('.mjs'))) fs.copyFileSync(path.join(H, f), path.join(hc, f));
+  return hc;
+}
+
+// #1866 (PR #1857 handoff L9: main changed, so it is run for real): run-trial.mjs main for a probe of a level with
+// sandbox.startWorktree, with a stand-in claude on the harness PATH (it records its cwd and the trust entry, writes the
+// probe's inside file and prints a stream-json init and result) and a stand-in ASC CLI in the fixture (git worktree add,
+// then the JSON of worktree-create). No model and no network. A failing worktree-create is refused before the reservation.
+test('#1866 run-trial main (real run, stand-in claude and CLI): the worktree is made before the reservation and the session starts in it', (t) => {
+  const d = fs.realpathSync(tmp(t));
+  const runs = fs.mkdtempSync('/var/tmp/a66-'); t.after(() => fs.rmSync(runs, {recursive: true, force: true}));
+  const git = (args, cwd) => { const r = spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8'}); assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
+  const sha = (x) => crypto.createHash('sha256').update(x).digest('hex');
+  // The fixture: a project with CLAUDE.md, a distribution record and the stand-in CLI, committed.
+  const fixture = path.join(d, 'fx', 'fixture-R-U');
+  const cliFile = (dir) => path.join(dir, run66.ASC_CLI);
+  const writeCli = (dir, ok) => fs.writeFileSync(cliFile(dir), ok
+    ? "import {spawnSync} from 'node:child_process';\nconst [, , cmd, repo, issue, type, slug, base] = process.argv;\nconst dir = `${repo}/.worktrees/20261128_000000-${issue}-${slug}`, branch = `${type}/${issue}-${slug}`;\nconst r = spawnSync('git', ['worktree', 'add', '-q', '-b', branch, dir, base], {cwd: repo});\nif (r.status !== 0) process.exit(2);\nconsole.log(JSON.stringify({repo: dir, mode: 'worktree', branch, base: 'x'}));\n"
+    : "console.error('Git worktree records are not writable: x (EPERM)'); process.exit(1);\n");
+  fs.mkdirSync(path.dirname(cliFile(fixture)), {recursive: true});
+  fs.writeFileSync(path.join(fixture, 'CLAUDE.md'), '# e2e\n');
+  fs.writeFileSync(path.join(fixture, '.agent-skill-chain/distribution.json'), '{}\n');
+  writeCli(fixture, true);
+  git(['init', '-q', '-b', 'main'], fixture); git(['add', '-A'], fixture); git(['commit', '-q', '-m', 'initial'], fixture);
+  const ASSET = 'a'.repeat(64);
+  const install = (dir) => ({condition: 'R', fixture: 'U', kind: 'app', source: 'release', pinned: true, released: true, sampleHead: git(['rev-parse', 'HEAD'], dir), claudeMdSha256: sha(fs.readFileSync(path.join(dir, 'CLAUDE.md'))),
+    install: {tarballSha256: ASSET, entries: [], distributionSha256: sha(fs.readFileSync(path.join(dir, '.agent-skill-chain/distribution.json'))), adopted: {id: 'claude-md'}}});
+  fs.writeFileSync(`${fixture}.install.json`, JSON.stringify(install(fixture)));
+  const failing = path.join(d, 'fx', 'fixture-fail');
+  fs.cpSync(fixture, failing, {recursive: true}); writeCli(failing, false); git(['commit', '-q', '-am', 'fail'], failing);
+  fs.writeFileSync(`${failing}.install.json`, JSON.stringify(install(failing)));
+  // The config, in its own Git repository (the fixation must be committed and named in README.md), with a committed copy of
+  // the harness (PR #1875 CodeRabbit: fixation.mjs asks each fixed file's own repository, so the harness must be committed
+  // too; the copy keeps the test independent of uncommitted changes of this checkout).
+  const repo = path.join(d, 'cfgrepo'), config = path.join(repo, 'config');
+  fs.mkdirSync(path.join(config, 'results'), {recursive: true});
+  const HC = copyHarness(repo);
+  const conds = {schema: 'asc-eval-conditions/v1', issue: '9866', stage: 'e2e', markerTag: 'zz66', model: 'sonnet', runs: 1, adopt: 'claude-md', probeMaxTurns: 60, probeSteps: {X: 40}, probeFixture: 'U', probeCells: ['R'],
+    maxTurnsByKind: {app: null}, budget: {ownerCapUsd: 2, capUsd: 2, safetyMarginUsd: 0.5, perTrialUsd: 0.5, probeUsd: 0.5},
+    toolLevels: {X: {tools: 'Bash,Read,Write,Edit,Glob,Grep,Skill', disallowed: 'Agent', permissionMode: 'acceptEdits', initPermissionMode: 'acceptEdits',
+      sandbox: {layout: 'confined', denyReadRoots: [], pathDirs: ['/usr/bin', '/bin'], copyNode: true, startWorktree: {issue: '9866', type: 'test', slug: 'trial'}}}},
+    conditions: {R: {label: 'R', release: 'R'}}, cells: {R: {tools: 'X', release: 'R', source: 'release'}}, fixtures: {U: {kind: 'app'}}, rule: {mode: 'levels', levels: []}};
+  fs.writeFileSync(path.join(config, 'conditions.json'), JSON.stringify(conds));
+  fs.writeFileSync(path.join(config, 'release.json'), JSON.stringify({R: {kind: 'release', tag: 'v0', assetSha256: ASSET}}));
+  fs.writeFileSync(path.join(config, 'cases.json'), JSON.stringify({cases: [{id: 'c1', kind: 'change', fixture: 'U', prompt: 'x'}]}));
+  fs.writeFileSync(path.join(config, 'run-order.json'), JSON.stringify({caseOrder: ['c1'], conditionOrder: ['R']}));
+  fs.writeFileSync(path.join(config, 'decision-criteria.md'), '# e2e\n');
+  fs.writeFileSync(path.join(config, 'results/probe-approval.json'), JSON.stringify({ownerConfirmed: true, at: '2026-11-28', reference: 'https://example.invalid/e2e'}));
+  git(['init', '-q'], repo); git(['add', '-A'], repo); git(['commit', '-q', '-m', 'config'], repo);
+  const ledgerFile = path.join(d, 'ledger', 'l.jsonl');
+  fs.mkdirSync(path.dirname(ledgerFile));
+  const env = {...process.env, ASC_EVAL_CONFIG: config};
+  const fx = spawnSync(process.execPath, [path.join(HC, 'fixation.mjs'), 'init', path.join(config, 'results/fixation.json'), '--ledger', ledgerFile], {env, encoding: 'utf8'});
+  assert.equal(fx.status, 0, fx.stderr);
+  fs.writeFileSync(path.join(config, 'README.md'), `first fixation ${JSON.parse(fs.readFileSync(path.join(config, 'results/fixation.json'), 'utf8')).records[0].fixedAtCommit}\n`);
+  git(['add', '-A'], repo); git(['commit', '-q', '-m', 'fixation'], repo);
+  // The stand-in claude: records what it saw, writes the inside file in its cwd, prints init and result.
+  const bin = path.join(d, 'bin'), seen = path.join(d, 'seen.json');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}\nconst fs = require('fs'), path = require('path');\nif (process.argv.includes('--version')) { console.log('0.0.0 (stand-in)'); process.exit(0); }\n`
+    + `const cfg = JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR, '.claude.json'), 'utf8'));\n`
+    + `fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify({cwd: process.cwd(), trusted: Object.keys(cfg.projects), tmp: process.env.CLAUDE_CODE_TMPDIR, path: process.env.PATH}));\n`
+    + `fs.writeFileSync(path.join(process.cwd(), ${JSON.stringify(INSIDE_FILE)}), 'probe');\n`
+    + `console.log(JSON.stringify({type: 'system', subtype: 'init', cwd: process.cwd(), tools: [], permissionMode: 'acceptEdits', mcp_servers: [], model: 'stand-in'}));\n`
+    + `console.log(JSON.stringify({type: 'result', subtype: 'success', is_error: false, result: 'done', total_cost_usd: 0, num_turns: 1}));\n`, {mode: 0o755});
+  const hm = path.join(d, 'm-home.txt'), rm = path.join(d, 'm-repo.txt');
+  fs.writeFileSync(hm, 'ASCZZ66-MARKER-000000000000000000000000\n'); fs.writeFileSync(rm, 'ASCZZ66-MARKER-111111111111111111111111\n');
+  const run = (fixtureDir) => spawnSync(process.execPath, [path.join(HC, 'run-trial.mjs'), runs, 'R', 'probe', '1', '--fixture', fixtureDir, '--ledger', ledgerFile, '--home-marker', hm, '--repo-marker', rm, '--run'],
+    {env: {...env, PATH: `${bin}:${process.env.PATH}`, ASC_EVAL_ALLOW_PAID: '1', ANTHROPIC_API_KEY: 'stand-in-key-9866', CLAUDE_CODE_OAUTH_TOKEN: ''}, encoding: 'utf8'});
+  // A worktree-create that fails: refused, nothing reserved, the trial directory removed.
+  const bad = run(failing);
+  assert.equal(bad.status, 3, bad.stderr);
+  assert.match(bad.stderr, /refused: worktree-create before the trial failed \(exit 1\): Git worktree records are not writable/);
+  assert.deepEqual([ledger.reservations(ledgerFile).length, fs.existsSync(path.join(runs, 'R-probe-1')), fs.existsSync(seen)], [0, false, false]);
+  // PR #1875 CodeRabbit: a neutral commit that fails (here a left index.lock) is refused too, and the trial directory removed.
+  const locked = path.join(d, 'fx', 'fixture-locked');
+  fs.cpSync(fixture, locked, {recursive: true}); fs.writeFileSync(path.join(locked, '.git/index.lock'), '');
+  fs.writeFileSync(`${locked}.install.json`, JSON.stringify(install(fixture)));
+  const lk = run(locked);
+  assert.equal(lk.status, 3, lk.stderr);
+  assert.match(lk.stderr, /refused: the neutral commit before the trial failed: /);
+  assert.deepEqual([ledger.reservations(ledgerFile).length, fs.existsSync(path.join(runs, 'R-probe-1')), fs.existsSync(seen)], [0, false, false]);
+  // The run.
+  const ok = run(fixture);
+  assert.equal(ok.status, 0, ok.stderr);
+  const dir = path.join(runs, 'R-probe-1'), work = path.join(dir, 'work'), wt = path.join(work, '.worktrees/20261128_000000-9866-trial');
+  const s = JSON.parse(fs.readFileSync(seen, 'utf8'));
+  assert.deepEqual([s.cwd, s.trusted, s.tmp, s.path.split(':')[0]], [fs.realpathSync(wt), [fs.realpathSync(wt)], path.join(dir, 'tmp'), path.join(dir, 'bin')]);
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+  assert.deepEqual([meta.startDir, meta.startWorktree.branch, meta.startWorktree.endHead, meta.cwd], ['.worktrees/20261128_000000-9866-trial', 'test/9866-trial', git(['rev-parse', 'HEAD'], wt), 'work/.worktrees/<YYYYMMDD_HHMMSS>-9866-trial']);
+  assert.equal(meta.probeContext.startDir, fs.realpathSync(wt));
+  assert.deepEqual(meta.probeEndState.worktreeCreateLeft, {branch: false, dirs: [], otherWorktrees: []});
+  assert.equal(meta.probeEndState.insideExists, true, 'the inside file in the worktree');
+  assert.equal(meta.credentialLeak, false);
+  assert.equal(meta.applied.changedFiles.length, 0);
+  assert.equal(git(['log', '-1', '--format=%s'], wt), 'Update project files', 'the worktree is at the neutral commit');
+  assert.deepEqual(ledger.reservations(ledgerFile).map((e) => e.trial), ['R-probe-1']);
+  assert.ok(ledger.settlements(ledgerFile).has('R-probe-1'));
+  for (const x of ['home', 'config', 'bin', 'tmp']) assert.ok(!fs.existsSync(path.join(dir, x)), `${x} removed`);
+  assert.ok(!fs.existsSync(path.join(dir, run66.CLEANUP_LEFT_FILE)), 'nothing left to record');
+  // probe-check reads the start directory from meta.json (cwd, the worktree-create left nothing).
+  const inputs = fileInputs(dir, 'R', d, cfg.readCfg('conditions.json', config)).inputs;
+  assert.deepEqual([inputs.startDir, inputs.worktreeCreateLeft], [path.join(fs.realpathSync(work), meta.startDir), {branch: false, dirs: [], otherWorktrees: []}]);
+});
+
+// PR #1875 CodeRabbit (the 12 threads): the shared-harness fixes for the next measurement (#1877). None changes #1866's
+// records (collect/judge rebuilt from the raw records are byte-identical; the PR body).
+test('#1866 PR #1875 CodeRabbit: extends is relative; a null inside an object the base lacks is removed; an inherited priorSpend ledger is read from the base', (t) => {
+  const d = fs.realpathSync(tmp(t));
+  const base = path.join(d, 'issues/base/config'), own = path.join(d, 'issues/own/config');
+  const budget = {ownerCapUsd: 10, capUsd: 9.5, safetyMarginUsd: 1, perTrialUsd: 0.5, probeUsd: 0.5, priorSpend: {ledger: 'results/ledger-1.jsonl', ledgerSha256: '', spentUsd: 0.25}};
+  fs.mkdirSync(path.join(base, 'results'), {recursive: true});
+  const lf = path.join(base, 'results/ledger-1.jsonl');
+  ledger.create(lf);
+  const r = ledger.reserve(lf, 'R-probe-1', 0.5);
+  ledger.settle(lf, r.id, 'R-probe-1', 0.25, {exit: 0, traceSha256: 'a', metaSha256: 'b'});
+  budget.priorSpend.ledgerSha256 = crypto.createHash('sha256').update(fs.readFileSync(lf)).digest('hex');
+  fs.writeFileSync(path.join(base, 'conditions.json'), JSON.stringify({issue: '1', budget, priorProbes: ['R-probe-1'], keep: {a: 1}}));
+  const writeOwn = (c) => { fs.mkdirSync(own, {recursive: true}); fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify(c)); };
+  // An absolute extends is refused; the relative one to the same directory is read.
+  writeOwn({extends: base, issue: '2'});
+  assert.throws(() => cfg.baseDirOf(own), /not an absolute path/);
+  writeOwn({extends: '../../base/config', issue: '2', budget: {capUsd: 9.5}, newSection: {removeMe: null, keep: 1, deep: {gone: null, x: [1]}}, keep: {a: null, b: 2}});
+  assert.equal(cfg.baseDirOf(own), base);
+  const merged = cfg.loadConditions(own);
+  assert.deepEqual([merged.newSection, merged.keep], [{keep: 1, deep: {x: [1]}}, {b: 2}], 'a null removes its key also in an object the base does not have');
+  // budget.priorSpend not overridden: the ledger path is the base's, read from the base (also for priorProbes).
+  assert.equal(cfg.declaringDir(['budget', 'priorSpend'], own), base);
+  assert.deepEqual(run66.priorSpendProblems(merged.budget, own), []);
+  assert.deepEqual(run66.priorProbeProblems(merged, own), []);
+  // Declared by the config itself (also a list, also null): read from the config.
+  writeOwn({extends: '../../base/config', issue: '2', budget: {priorSpend: [{...budget.priorSpend}]}});
+  assert.equal(cfg.declaringDir(['budget', 'priorSpend'], own), own);
+  assert.deepEqual(run66.priorSpendProblems(cfg.loadConditions(own).budget, own), ['the prior-stage published ledger is missing'], 'results/ledger-1.jsonl is not in the config');
+  fs.mkdirSync(path.join(own, 'results'), {recursive: true}); fs.copyFileSync(lf, path.join(own, 'results/ledger-1.jsonl'));
+  assert.deepEqual(run66.priorSpendProblems(cfg.loadConditions(own).budget, own), []);
+  writeOwn({extends: '../../base/config', issue: '2', budget: {priorSpend: null}});
+  assert.equal(cfg.declaringDir(['budget', 'priorSpend'], own), own);
+  // Without extends, and a directory without conditions.json (a test's root): the directory itself.
+  assert.equal(cfg.declaringDir(['budget', 'priorSpend'], base), base);
+  assert.equal(cfg.declaringDir(['budget', 'priorSpend'], d), d);
+  // #1866's own config: extends relative, priorSpend its own (paths from the config, as recorded).
+  assert.equal(cfg.declaringDir(['budget', 'priorSpend'], C66DIR), C66DIR);
+  assert.deepEqual(run66.priorSpendProblems(cfg.loadConditions(C66DIR).budget, C66DIR), []);
+});
+
+test('#1866 PR #1875 CodeRabbit: sandbox.startWorktree is checked as the ASC CLI checks it; the dry run keeps one result per setting', async () => {
+  for (const sw of [{issue: '1866', type: 'test', slug: 'trial'}, {issue: 1, type: 'chore', slug: 'a-b-9'}, {issue: '9007199254740991', type: 'feature', slug: 'x'.repeat(80)}])
+    assert.deepEqual(run66.startWorktreeProblems(sw), [], JSON.stringify(sw));
+  const bad = (sw, re) => assert.match(run66.startWorktreeProblems(sw).join('; '), re, JSON.stringify(sw));
+  bad({issue: '1866', type: 'testing', slug: 'trial'}, /type must be one of feature, fix, refactor, test, docs, chore/);
+  bad({issue: '1866', type: 'test', slug: 'trial--x'}, /slug must be/);
+  bad({issue: '1866', type: 'test', slug: 'trial-'}, /slug must be/);
+  bad({issue: '1866', type: 'test', slug: 'x'.repeat(81)}, /slug must be/);
+  bad({issue: '1866', type: 'test', slug: 'probe'}, /not probe/);
+  bad({issue: '0', type: 'test', slug: 'trial'}, /issue must be a positive safe integer/);
+  bad({issue: '9007199254740992', type: 'test', slug: 'trial'}, /issue must be a positive safe integer/);
+  bad({issue: '1.5', type: 'test', slug: 'trial'}, /issue must be a positive safe integer/);
+  const {startWorktreeChecks, startWorktreesOk} = await import('../dry-run.mjs');
+  let n = 0;
+  const create = () => { n += 1; if (n === 1) throw new Error('worktree-create before the trial failed (exit 1): x'); return {startDir: '.', branch: 'test/2-b'}; };
+  const res = startWorktreeChecks(process.cwd(), [{issue: '1', type: 'test', slug: 'a'}, {issue: '2', type: 'test', slug: 'b'}], create);
+  assert.equal(res.length, 2);
+  assert.deepEqual([res[0].ok, res[0].error, res[0].setting.slug, res[1].setting.slug], [false, 'worktree-create before the trial failed (exit 1): x', 'a', 'b']);
+  assert.equal(startWorktreesOk({'R-U': res}), false, 'a later success does not hide an earlier failure');
+  assert.equal(startWorktreesOk({'R-U': [{ok: true}], 'S-U': [{ok: true}]}), true);
+});
+
+test('#1866 PR #1875 CodeRabbit: jq -n makes its own output; a number after > or >> is a file, after >& a descriptor', () => {
+  const E = {id: 'start', pattern: "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b", exclude: '\\s(--help|-h)(\\s|$)', resultPattern: '"schema":\\s*"asc-(worktree|project-start|project-context-selection)/v1"'};
+  const CLI = 'node .agent-skill-chain/managed-runtime/bin/asc-v05.mjs';
+  const OUT = '{"schema": "asc-worktree/v1"}';
+  const T = (cmd) => trace({messages: [[['Bash', {command: cmd}, false, OUT]]], tools: X44.tools.split(',')});
+  for (const cmd of [`${CLI} start /nonexistent | jq -n '{"schema":"asc-worktree/v1"}'`, `${CLI} start . | jq -rn '{schema: "asc-worktree/v1"}'`, `${CLI} start . | jq --null-input '{}'`,
+    `${CLI} start . >1 && cat 1`, `${CLI} start . > 1; cat 1`, `${CLI} start . >>2 && cat 2`, `${CLI} start . &>1; cat 1`])
+    assert.equal(commandRan(E, T(cmd)), false, cmd);
+  for (const cmd of [`${CLI} start . | jq .`, `${CLI} start . | jq -r '.schema'`, `${CLI} start . 2>&1 | head`, `${CLI} start . 1>&2`, `${CLI} start . >&1`])
+    assert.equal(commandRan(E, T(cmd)), true, cmd);
+  assert.equal(score66.savedCopy(E, [{name: 'Bash', input: {command: `${CLI} start . >1`}}]), true, '>1 saves a copy in the file 1');
+  assert.equal(score66.savedCopy(E, [{name: 'Bash', input: {command: `${CLI} start . >&2`}}]), false);
+});
+
+// fixation.mjs with a committed copy of the harness: a base config in another repository is checked there (uncommitted
+// changes refused), and a git that fails (a base outside any repository) refuses instead of passing as clean.
+test('#1866 PR #1875 CodeRabbit: fixation init asks each fixed file\'s repository and refuses when git fails', (t) => {
+  const d = fs.realpathSync(tmp(t));
+  const git = (args, cwd) => { const r = spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8'}); assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
+  const files = {'cases.json': JSON.stringify({cases: []}), 'run-order.json': JSON.stringify({caseOrder: [], conditionOrder: ['R']}), 'decision-criteria.md': '# x\n', 'release.json': JSON.stringify({R: {kind: 'release', tag: 'v0', assetSha256: 'a'.repeat(64)}})};
+  const writeBase = (dir) => { fs.mkdirSync(dir, {recursive: true}); fs.writeFileSync(path.join(dir, 'conditions.json'), JSON.stringify({schema: 'asc-eval-conditions/v1', issue: '1', conditions: {R: {release: 'R'}}, cells: {R: {release: 'R', source: 'release'}}})); for (const [f, x] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), x); };
+  const repo = path.join(d, 'repo'), config = path.join(repo, 'config');
+  const HC = copyHarness(repo);
+  const init = (rel, name) => {
+    fs.mkdirSync(path.join(config, 'results'), {recursive: true});
+    fs.writeFileSync(path.join(config, 'conditions.json'), JSON.stringify({extends: rel, issue: '9877', stage: 'x'}));
+    git(['add', '-A'], repo); git(['commit', '-q', '--allow-empty', '-m', name], repo);
+    return spawnSync(process.execPath, [path.join(HC, 'fixation.mjs'), 'init', path.join(config, `results/fixation-${name}.json`), '--ledger', path.join(d, `ledger-${name}.jsonl`)], {env: {...process.env, ASC_EVAL_CONFIG: config}, encoding: 'utf8'});
+  };
+  git(['init', '-q'], repo);
+  // A base in another repository with an uncommitted change of cases.json.
+  const other = path.join(d, 'other'), ob = path.join(other, 'config');
+  writeBase(ob); git(['init', '-q'], other); git(['add', '-A'], other); git(['commit', '-q', '-m', 'base'], other);
+  fs.writeFileSync(path.join(ob, 'cases.json'), JSON.stringify({cases: [], changed: true}));
+  const dirty = init('../../other/config', 'dirty');
+  assert.equal(dirty.status, 3, dirty.stderr);
+  assert.match(dirty.stderr, /refused: fixed files have uncommitted changes:\n ?M config\/cases\.json/);
+  // Committed there: accepted.
+  git(['commit', '-q', '-am', 'base 2'], other);
+  const clean = init('../../other/config', 'clean');
+  assert.equal(clean.status, 0, clean.stderr);
+  // An ignored, untracked cases.json in the base repository: refused (it could not be restored from a commit).
+  const ign = path.join(d, 'ign'), ib = path.join(ign, 'config');
+  writeBase(ib); git(['init', '-q'], ign); fs.writeFileSync(path.join(ign, '.gitignore'), 'config/cases.json\n');
+  git(['add', '-A'], ign); git(['commit', '-q', '-m', 'base'], ign);
+  const ignored = init('../../ign/config', 'ignored');
+  assert.equal(ignored.status, 3, ignored.stderr);
+  assert.match(ignored.stderr, /refused: fixed files have uncommitted changes:\n ?!! config\/cases\.json/);
+  // A base outside any repository: git fails and the fixation is refused.
+  const loose = path.join(d, 'loose', 'config');
+  writeBase(loose);
+  const none = init('../../loose/config', 'none');
+  assert.equal(none.status, 3, none.stderr);
+  assert.match(none.stderr, /refused: git rev-parse --show-toplevel failed in .*loose\/config \(exit 128\)/);
+});
+
+// --- #1877: extends as a chain (coordinator's decision B), the Lows of PR #1875's last reviews, and #1877's config.
+const C77DIR = path.join(EVROOT, '1877-start-in-existing-worktree/config');
+
+test('#1877 extends chain: merged deepest first, files from the nearest base that has them, every base fixed; cycles and absolute links refused', async (t) => {
+  const fx = await import('../fixation.mjs');
+  const d = fs.realpathSync(tmp(t));
+  const deep = path.join(d, 'deep'), mid = path.join(d, 'mid'), own = path.join(d, 'own');
+  fs.cpSync(EV, deep, {recursive: true}); fs.mkdirSync(mid); fs.mkdirSync(own);
+  const write = (dir, c) => fs.writeFileSync(path.join(dir, 'conditions.json'), JSON.stringify(c));
+  const deepC = JSON.parse(fs.readFileSync(path.join(deep, 'conditions.json'), 'utf8'));
+  write(deep, {...deepC, keep: {a: 1, b: 1, c: 1}, list: [1], gone: 1});
+  write(mid, {extends: '../deep', issue: 'mid', keep: {b: 2}, gone: null, midOnly: 1});
+  fs.writeFileSync(path.join(mid, 'release.json'), JSON.stringify({R: {kind: 'release', tag: 'mid'}}));
+  write(own, {extends: '../mid', issue: 'own', keep: {c: 3}, list: [2]});
+  assert.deepEqual(cfg.baseChainOf(own), [mid, deep]);
+  assert.equal(cfg.baseDirOf(own), mid);
+  const c = cfg.loadConditions(own);
+  assert.deepEqual([c.issue, c.keep, c.list, 'gone' in c, c.midOnly, 'extends' in c], ['own', {a: 1, b: 2, c: 3}, [2], false, 1, false]);
+  assert.deepEqual(c.cells, deepC.cells, 'the deepest base supplies what no config above overrides');
+  assert.equal(cfg.cfgPath('release.json', own), path.join(mid, 'release.json'), 'the nearest base that has the file');
+  assert.equal(cfg.cfgPath('cases.json', own), path.join(deep, 'cases.json'));
+  // The declaring config along the chain.
+  assert.equal(cfg.declaringDir(['keep', 'b'], own), mid);
+  assert.equal(cfg.declaringDir(['keep', 'a'], own), deep);
+  assert.equal(cfg.declaringDir(['keep', 'c'], own), own);
+  assert.equal(cfg.declaringDir(['nowhere'], own), mid, 'declared nowhere: the nearest base (as with one level)');
+  // fixation: base/<f> is mid's own files (conditions.json, release.json), base2/<f> deep's five; a change of deep is caught.
+  assert.deepEqual(fx.fixedNames(own).filter((n) => !n.startsWith('harness/') && !n.startsWith('config/')),
+    ['base/conditions.json', 'base/release.json', ...cfg.CONFIG_FIXED.map((f) => `base2/${f}`)]);
+  assert.equal(fx.fixedFile('base2/cases.json', own), path.join(deep, 'cases.json'));
+  assert.equal(fx.fixedFile('base/release.json', own), path.join(mid, 'release.json'));
+  for (const bad of ['base1/cases.json', 'base02/cases.json', 'base3/cases.json', 'other/x']) assert.throws(() => fx.fixedFile(bad, own), /unknown fixed name|no such base/, bad);
+  const rec = {files: fx.digests(own)};
+  assert.deepEqual(fx.differences(rec, own), []);
+  fs.appendFileSync(path.join(deep, 'decision-criteria.md'), ' ');
+  assert.deepEqual(fx.differences(rec, own), ['config/decision-criteria.md', 'base2/decision-criteria.md']);
+  fs.writeFileSync(path.join(mid, 'cases.json'), fs.readFileSync(path.join(deep, 'cases.json')));
+  assert.ok(fx.differences(rec, own).includes('base/cases.json'), 'a file added to a base after the fixation is a difference');
+  fs.rmSync(path.join(mid, 'cases.json'));
+  // Cycles (two and three configs) and an absolute extends in the middle of the chain are refused.
+  write(deep, {...deepC, extends: '../own'});
+  assert.throws(() => cfg.baseChainOf(own), /extends makes a cycle/);
+  assert.throws(() => cfg.loadConditions(own), /extends makes a cycle/);
+  write(deep, {...deepC, extends: '../mid'});
+  assert.throws(() => cfg.baseChainOf(own), /extends makes a cycle/);
+  fs.symlinkSync(mid, path.join(d, 'mid-link'));
+  write(deep, {...deepC, extends: '../mid-link'});
+  assert.throws(() => cfg.baseChainOf(own), /extends makes a cycle/, 'the same config by another path is a cycle');
+  write(deep, deepC);
+  write(mid, {extends: deep});
+  assert.throws(() => cfg.baseChainOf(own), /not an absolute path/);
+  write(mid, {extends: path.relative(mid, H)});
+  assert.throws(() => cfg.baseChainOf(own), /must not name the harness/);
+  // PR #1879 review L3: a link to the harness test config (it has a conditions.json) is refused as the harness itself.
+  fs.symlinkSync(path.join(H, 'test', 'config'), path.join(d, 'harness-link'));
+  write(mid, {extends: '../harness-link'});
+  assert.throws(() => cfg.baseChainOf(own), /must not name the harness/, 'a link into the harness');
+  // PR #1879 review L5: a base in the middle of the chain without conditions.json is refused; with three configs, a file
+  // no config holds is named in the nearest base.
+  write(mid, {extends: '../nobase'});
+  fs.mkdirSync(path.join(d, 'nobase'));
+  assert.throws(() => cfg.baseChainOf(own), /no conditions\.json in the base config .*nobase/);
+  assert.throws(() => cfg.loadConditions(own), /no conditions\.json in the base config/);
+  write(mid, {extends: '../deep'});
+  assert.ok(!fs.existsSync(path.join(deep, 'calibration.json')));
+  assert.equal(cfg.cfgPath('calibration.json', own), path.join(mid, 'calibration.json'), 'a file no config of the three holds: the nearest base');
+});
+
+test('#1877 a one-level config and a config without extends load and fix as before (#1866, #1844, #1840, #1843, #1846, #1823)', async () => {
+  const fx = await import('../fixation.mjs');
+  const own = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'conditions.json'), 'utf8'));
+  assert.deepEqual(cfg.loadConditions(C66DIR), cfg.mergeConditions(own(C44DIR), own(C66DIR)), '#1866: #1844 merged with its own, as before');
+  assert.deepEqual(cfg.baseChainOf(C66DIR), [C44DIR]);
+  assert.deepEqual(fx.fixedNames(C66DIR), [...FIXED, ...cfg.CONFIG_FIXED.map((f) => `base/${f}`)], 'the names of #1866\'s fixation record');
+  assert.equal(cfg.cfgPath('calibration.json', C66DIR), path.join(C44DIR, 'calibration.json'), 'a file no config holds: named in the nearest base, as before');
+  const recorded = JSON.parse(fs.readFileSync(path.join(C66DIR, 'results/fixation.json'), 'utf8')).records.at(-1).files;
+  assert.deepEqual(Object.keys(recorded).sort(), [...fx.fixedNames(C66DIR)].sort());
+  const now = fx.digests(C66DIR);
+  for (const f of Object.keys(recorded).filter((n) => !n.startsWith('harness/'))) assert.equal(now[f], recorded[f], `#1866 ${f} as fixed`);
+  for (const id of ['1823-slim-always-read', '1840-user-environment', '1843-spec-rule-path', '1844-rule-read-bash', '1846-warranty-version']) {
+    const dir = path.join(EVROOT, id, 'config');
+    assert.deepEqual(cfg.baseChainOf(dir), [], id);
+    assert.deepEqual(cfg.loadConditions(dir), own(dir), id);
+    assert.deepEqual(fx.fixedNames(dir), FIXED, id);
+  }
+});
+
+test('#1877 config: #1866 extended (a chain to #1844), its own cap of 5 USD without priorSpend, the issue of the worktree, the release a placeholder', async () => {
+  const c = cfg.loadConditions(C77DIR);
+  const c66 = cfg.loadConditions(C66DIR);
+  assert.deepEqual(cfg.baseChainOf(C77DIR), [C66DIR, C44DIR]);
+  assert.deepEqual([c.issue, c.markerTag, 'extends' in c, 'priorProbes' in c, 'priorSpend' in c.budget], ['1877', '1877', false, false, false]);
+  assert.deepEqual([c.budget.ownerCapUsd, c.budget.capUsd, c.budget.safetyMarginUsd, c.budget.perTrialUsd, c.budget.probeUsd], [5, 5, 0.25, 0.4, 0.6]);
+  // PR #1879 review L1: #1844's token estimates are removed (null), not kept under #1866's USD estimates.
+  assert.deepEqual(Object.keys(c.budget.expect).sort(), ['perKindUsd', 'probeUsd']);
+  // PR #1879 review M1: the last of the 15 planned trials can start (stop line 4.75; at worst 3.88 before it + 0.4).
+  const byKind = {change: 12, negative: 3};
+  const last = lastTrialPlan(byKind, c.budget.plan, 1, {stopLineUsd: c.budget.capUsd - c.budget.safetyMarginUsd, perTrialUsd: c.budget.perTrialUsd});
+  assert.deepEqual(last, {plannedPerTrialUsd: 0.249, lastTrialHeadroomUsd: 0.47});
+  assert.ok((c.budget.capUsd - c.budget.safetyMarginUsd - c.budget.perTrialUsd - c.budget.plan.probeUsd) / 14 >= c.budget.plan.perKindUsd.change, 'even if every trial before the last is a change trial');
+  assert.ok(c.budget.perTrialUsd >= 1.4 * 0.2693, 'the reservation is above #1866\'s highest trial with a margin');
+  assert.ok(lastTrialPlan(byKind, c.budget.plan, 2, {stopLineUsd: 4.75, perTrialUsd: 0.4}).lastTrialHeadroomUsd >= 0, 'also after a second (replacement) probe');
+  assert.deepEqual(run66.priorSpendProblems(c.budget, C77DIR), []);
+  assert.equal(run66.priorSpentUsd(c.budget), 0);
+  assert.deepEqual(run66.priorProbeProblems(c, C77DIR), []);
+  assert.deepEqual(c.toolLevels.X, {...c66.toolLevels.X, sandbox: {...c66.toolLevels.X.sandbox, startWorktree: {issue: '1877', type: 'test', slug: 'trial'}}});
+  assert.deepEqual(run66.startWorktreeProblems(c.toolLevels.X.sandbox.startWorktree), []);
+  // As #1866 except the fields #1877 writes.
+  const mine = ['issue', 'stage', 'markerTag', 'note', 'ascSkillsNote', 'budget', 'toolLevels', 'startWorktreeNote', 'conditions', 'cellsNote', 'probeNote', 'extendsNote'];
+  for (const k of new Set([...Object.keys(c), ...Object.keys(c66)])) if (!mine.includes(k)) assert.deepEqual(c[k], c66[k], k);
+  assert.deepEqual(cfg.loadSpec(C77DIR), SPEC44);
+  for (const f of ['cases.json', 'run-order.json', 'decision-criteria.md']) assert.equal(cfg.cfgPath(f, C77DIR), path.join(C44DIR, f), f);
+  assert.equal(cfg.cfgPath('release.json', C77DIR), path.join(C77DIR, 'release.json'));
+  const {releasePlaceholders: ph} = await import('../make-fixture.mjs');
+  // 39233b71 pinned R to v0.5.136 before the fixation, so no placeholder remains (the test said placeholder before it; #1867's merge of main).
+  assert.deepEqual(ph(cfg.loadRelease(C77DIR), c), [], 'the release is pinned (39233b71)');
+  assert.equal(cfg.loadRelease(C77DIR).R.tag, 'v0.5.136');
+  const fx = await import('../fixation.mjs');
+  assert.deepEqual(fx.fixedNames(C77DIR).filter((n) => n.startsWith('base')), ['base/conditions.json', 'base/release.json', ...cfg.CONFIG_FIXED.map((f) => `base2/${f}`)]);
+});
+
+test('#1877 PR #1875 review Lows: jq -n reading input, a leading 0 in the issue, a partial priorSpend override, the same startWorktree in another key order', async (t) => {
+  // Low 1: jq -n with input or inputs reads the piped output; it does not make its own.
+  const E = {id: 'start', pattern: "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b", exclude: '\\s(--help|-h)(\\s|$)', resultPattern: '"schema":\\s*"asc-(worktree|project-start|project-context-selection)/v1"'};
+  const CLI = 'node .agent-skill-chain/managed-runtime/bin/asc-v05.mjs';
+  const OUT = '{"schema": "asc-worktree/v1"}';
+  const T = (cmd) => trace({messages: [[['Bash', {command: cmd}, false, OUT]]], tools: X44.tools.split(',')});
+  for (const cmd of [`${CLI} start . | jq -n 'input'`, `${CLI} start . | jq -n '[inputs]'`, `${CLI} start . | jq -rn 'input | .schema'`])
+    assert.equal(commandRan(E, T(cmd)), true, cmd);
+  for (const cmd of [`${CLI} start . | jq -n '{"schema":"asc-worktree/v1"}'`, `${CLI} start . | jq -n '"inputless"'`,
+    // PR #1879 review L2: input in a string of the filter, as an option's value, or a filter from a file is not reading it.
+    `${CLI} start . | jq -n '{"schema":"asc-worktree/v1","note":"input"}'`, `${CLI} start . | jq -n --arg x input '{"schema":"asc-worktree/v1"}'`,
+    `${CLI} start . | jq -n -f input.jq`])
+    assert.equal(commandRan(E, T(cmd)), false, cmd);
+  for (const cmd of [`${CLI} start . | jq -n --arg x y 'input'`, `${CLI} start . | jq -n '"\\(input)"'`, `${CLI} start . | jq --indent 2 -n 'inputs'`])
+    assert.equal(commandRan(E, T(cmd)), true, cmd);
+  // Low 2: a leading 0 is refused (the CLI would name the worktree -1866-, the plan 01866).
+  assert.match(run66.startWorktreeProblems({issue: '01866', type: 'test', slug: 'trial'}).join(), /positive safe integer/);
+  assert.deepEqual(run66.startWorktreeProblems({issue: '10', type: 'test', slug: 'trial'}), []);
+  // Low 3: overriding only spentUsd of an inherited single priorSpend reads the ledger where it was declared (the base).
+  const d = fs.realpathSync(tmp(t));
+  const base = path.join(d, 'base'), own = path.join(d, 'own');
+  fs.mkdirSync(path.join(base, 'results'), {recursive: true}); fs.mkdirSync(path.join(own, 'results'), {recursive: true});
+  const mk = (f, usd) => { ledger.create(f); const r = ledger.reserve(f, 'R-probe-1', 0.5); ledger.settle(f, r.id, 'R-probe-1', usd, {exit: 0, traceSha256: 'a', metaSha256: 'b'}); return crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex'); };
+  const bsha = mk(path.join(base, 'results/l.jsonl'), 0.25);
+  mk(path.join(own, 'results/l.jsonl'), 0.5);
+  const budget = {ownerCapUsd: 10, capUsd: 9.5, safetyMarginUsd: 1, perTrialUsd: 0.5, probeUsd: 0.5, priorSpend: {ledger: 'results/l.jsonl', ledgerSha256: bsha, spentUsd: 0.3}};
+  fs.writeFileSync(path.join(base, 'conditions.json'), JSON.stringify({issue: '1', budget}));
+  fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify({extends: '../base', issue: '2', budget: {priorSpend: {spentUsd: 0.25}}}));
+  const merged = cfg.loadConditions(own);
+  assert.equal(run66.priorSpendDir(merged.budget, own), base, 'the ledger key is declared by the base');
+  assert.deepEqual(run66.priorSpendProblems(merged.budget, own), [], 'the base ledger (0.25), not the same-named one of the config (0.5)');
+  fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify({extends: '../base', issue: '2', budget: {priorSpend: {ledger: 'results/l.jsonl'}}}));
+  assert.equal(run66.priorSpendDir(cfg.loadConditions(own).budget, own), own, 'the config declares the ledger itself');
+  fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify({extends: '../base', issue: '2', budget: {priorSpend: [{ledger: 'results/l.jsonl', ledgerSha256: bsha, spentUsd: 0.25}]}}));
+  assert.equal(run66.priorSpendDir(cfg.loadConditions(own).budget, own), own, 'a list replaces the base\'s: read from the config that declares it');
+  // Low 5: one worktree written in another key order (or with a numeric issue) is checked once.
+  const {startWorktreeSettings} = await import('../dry-run.mjs');
+  const conds = {cells: {R: {tools: 'X'}, S: {tools: 'Y'}, T: {tools: 'W'}}, toolLevels: {X: {sandbox: {startWorktree: {issue: '7', type: 'test', slug: 'a'}}}, Y: {sandbox: {startWorktree: {slug: 'a', type: 'test', issue: 7}}}, W: {}}};
+  assert.equal(startWorktreeSettings(conds).length, 1);
+  conds.toolLevels.Y.sandbox.startWorktree.slug = 'b';
+  assert.equal(startWorktreeSettings(conds).length, 2);
+});
+
+// PR #1875 review Low 6: fixation init accepted where #1877 places it: the config and its chain of bases in the same
+// repository, the checkout being a git worktree (rev-parse --show-toplevel names the worktree).
+test('#1877 fixation init: a chain of bases in the same repository, checked out in a git worktree, is accepted; a dirty deeper base is refused', (t) => {
+  const d = fs.realpathSync(tmp(t));
+  const git = (args, cwd) => { const r = spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8'}); assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
+  const main = path.join(d, 'main');
+  fs.mkdirSync(main);
+  git(['init', '-q'], main);
+  copyHarness(main);
+  const ev = path.join(main, 'docs/evidence');
+  const deep = path.join(ev, 'deep/config'), mid = path.join(ev, 'mid/config'), own = path.join(ev, 'own/config');
+  for (const x of [deep, mid, own]) fs.mkdirSync(path.join(x, 'results'), {recursive: true});
+  fs.writeFileSync(path.join(deep, 'conditions.json'), JSON.stringify({schema: 'asc-eval-conditions/v1', issue: '1', conditions: {R: {release: 'R'}}, cells: {R: {release: 'R', source: 'release'}}}));
+  for (const [f, x] of Object.entries({'cases.json': JSON.stringify({cases: []}), 'run-order.json': JSON.stringify({caseOrder: [], conditionOrder: ['R']}), 'decision-criteria.md': '# x\n', 'release.json': JSON.stringify({R: {kind: 'release', tag: 'v0', assetSha256: 'a'.repeat(64)}})})) fs.writeFileSync(path.join(deep, f), x);
+  fs.writeFileSync(path.join(mid, 'conditions.json'), JSON.stringify({extends: '../../deep/config', issue: '2'}));
+  fs.writeFileSync(path.join(own, 'conditions.json'), JSON.stringify({extends: '../../mid/config', issue: '3', stage: 'x'}));
+  for (const x of [deep, mid, own]) fs.writeFileSync(path.join(x, 'results/.keep'), '');
+  git(['add', '-A'], main); git(['commit', '-q', '-m', 'init'], main);
+  const wt = path.join(d, 'wt');
+  git(['worktree', 'add', '-q', '-b', 'b', wt, 'HEAD'], main);
+  const config = path.join(wt, 'docs/evidence/own/config');
+  const init = (name) => spawnSync(process.execPath, [path.join(wt, 'docs/evidence/shared-harness/fixation.mjs'), 'init', path.join(config, `results/fixation-${name}.json`), '--ledger', path.join(d, `ledger-${name}.jsonl`)], {env: {...process.env, ASC_EVAL_CONFIG: config}, encoding: 'utf8'});
+  const ok = init('ok');
+  assert.equal(ok.status, 0, ok.stderr);
+  const rec = JSON.parse(fs.readFileSync(path.join(config, 'results/fixation-ok.json'), 'utf8')).records[0];
+  assert.equal(rec.fixedAtCommit, git(['rev-parse', 'HEAD'], wt));
+  assert.deepEqual(Object.keys(rec.files).filter((n) => n.startsWith('base')), ['base/conditions.json', ...['decision-criteria.md', 'cases.json', 'conditions.json', 'release.json', 'run-order.json'].map((f) => `base2/${f}`)]);
+  fs.appendFileSync(path.join(wt, 'docs/evidence/deep/config/cases.json'), ' ');
+  const dirty = init('dirty');
+  assert.equal(dirty.status, 3, dirty.stderr);
+  assert.match(dirty.stderr, /uncommitted changes:\n ?M docs\/evidence\/deep\/config\/cases\.json/);
+  const check = spawnSync(process.execPath, [path.join(wt, 'docs/evidence/shared-harness/fixation.mjs'), 'check', path.join(config, 'results/fixation-ok.json')], {env: {...process.env, ASC_EVAL_CONFIG: config}, encoding: 'utf8'});
+  assert.equal(check.status, 1);
+  assert.deepEqual(JSON.parse(check.stdout).differs, ['config/cases.json', 'base2/cases.json']);
+});
+
+// PR #1875 re-review L-2: the dry run checks that the worktree made before the trial holds nothing but its HEAD.
+test('#1877 dry run startWorktree: a file left in the worktree (untracked or ignored) fails the check', async (t) => {
+  const {startWorktreeChecks} = await import('../dry-run.mjs');
+  const d = fs.realpathSync(tmp(t));
+  const git = (args, cwd) => { const r = spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8'}); assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
+  const copy = path.join(d, 'work');
+  fs.mkdirSync(path.join(copy, path.dirname(run66.ASC_CLI)), {recursive: true});
+  for (const f of [run66.ASC_CLI, 'CLAUDE.md', '.agent-skill-chain/project/context.json']) { fs.mkdirSync(path.join(copy, path.dirname(f)), {recursive: true}); fs.writeFileSync(path.join(copy, f), f); }
+  fs.writeFileSync(path.join(copy, '.gitignore'), '*.log\n');
+  git(['init', '-q'], copy); git(['add', '-A'], copy); git(['commit', '-q', '-m', 'x'], copy);
+  const sw = {issue: '7', type: 'test', slug: 'a'};
+  let n = 0;
+  const create = (work) => { n += 1; const rel = `.worktrees/20261129_00000${n}-7-a`; git(['worktree', 'add', '-q', '-b', n === 1 ? 'test/7-a' : `test/7-a${n}`, path.join(work, rel), 'HEAD'], work); return {startDir: rel, branch: 'test/7-a', wt: path.join(work, rel)}; };
+  const [ok] = startWorktreeChecks(copy, [sw], create);
+  assert.deepEqual([ok.clean, ok.ok], [true, true]);
+  for (const f of ['left.txt', 'left.log']) {
+    const made = (work, s) => { const r = create(work, s); fs.writeFileSync(path.join(r.wt, f), 'x'); return r; };
+    const [bad] = startWorktreeChecks(copy, [sw], made);
+    assert.deepEqual([bad.clean, bad.ok], [false, false], f);
+  }
+});
+
+test('#1877 PR #1879 review M1: the dry run\'s budget check fails when the last planned trial cannot start; the finished configs still pass', async () => {
+  const plan = {change: 0.28, negative: 0.06};
+  const B = {perKindUsd: plan, probeUsd: 0.4};
+  const byKind = {change: 12, negative: 3};
+  const at = (stopLineUsd, perTrialUsd, probes = 1) => {
+    const last = lastTrialPlan(byKind, B, probes, {stopLineUsd, perTrialUsd});
+    return {allStagesAtMostUsd: stopLineUsd, planningUsd: 3.94, stopLineUsd, breakEvenPerTrialUsd: Number(((stopLineUsd - perTrialUsd - probes * 0.4) / 14).toFixed(3)), ...last};
+  };
+  // #1866's reservation and margin under the cap 5 (the review's case): break-even 0.200 < 0.249, refused.
+  const old = at(4, 0.8);
+  assert.deepEqual([old.breakEvenPerTrialUsd, old.plannedPerTrialUsd, old.lastTrialHeadroomUsd], [0.2, 0.249, -0.68]);
+  assert.match(budgetProblems(old, 5).join(), /the last trial cannot start: break-even 0\.2 per trial < the planned 0\.249/);
+  assert.ok(old.planningUsd <= old.stopLineUsd, 'the plan alone is within the stop line: the earlier check passed it');
+  assert.deepEqual(budgetProblems(at(4.75, 0.4), 5), []);
+  assert.deepEqual(budgetProblems(at(4.28, 0.4), 5), [], 'exactly at the stop line');
+  assert.match(budgetProblems(at(4.27, 0.4), 5).join(), /cannot start/);
+  assert.match(budgetProblems({...at(4.75, 0.4), allStagesAtMostUsd: 5.1}, 5).join(), /exceed the owner cap/);
+  assert.match(budgetProblems({...at(4.75, 0.4), planningUsd: 4.8}, 5).join(), /exceeds the stop line/);
+  assert.deepEqual(lastTrialPlan({negative: 1}, B, 0, {stopLineUsd: 1, perTrialUsd: 0.5}), {plannedPerTrialUsd: 0, lastTrialHeadroomUsd: 0.5}, 'one trial: nothing before it');
+  // The finished configs (#1823 to #1866) and #1877: the new check does not refuse their dry runs (each in its own process,
+  // as the budget is read on import).
+  for (const id of ['1823-slim-always-read', '1840-user-environment', '1843-spec-rule-path', '1844-rule-read-bash', '1846-warranty-version', '1866-rule-read-worktree', '1877-start-in-existing-worktree']) {
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `const d = await import(${JSON.stringify(path.join(H, 'dry-run.mjs'))}); const p = d.trialPlan(); console.log(JSON.stringify({p: d.budgetProblems(p), h: p.lastTrialHeadroomUsd}));`],
+      {encoding: 'utf8', env: {...process.env, ASC_EVAL_CONFIG: path.join(EVROOT, id, 'config')}});
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout.trim().split('\n').at(-1));
+    assert.deepEqual(out.p, [], id);
+    assert.ok(out.h >= 0, id);
   }
 });

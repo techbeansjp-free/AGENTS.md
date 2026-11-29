@@ -23,8 +23,12 @@ function read(root,relative,optional=false,contents=false){
   return {sha256:hash.digest('hex'),bytes};
  }finally{fs.closeSync(fd);}
 }
+// A directory named with one trailing slash on a changed path is the same path (#1882). Strip at most one slash:
+// '/', 'a//' and 'a//b/' still reach name() as absolute or with an empty segment, so the checks stay as strict.
+// Manifest path and appliesTo values are validated unchanged.
+const changedPath=value=>name(typeof value==='string'&&value.length>1&&value.endsWith('/')&&!value.endsWith('//')?value.slice(0,-1):value);
 export function projectContext(root,paths=[]){
- if(!Array.isArray(paths))throw Error('Expected changed paths');paths=paths.map(name);
+ if(!Array.isArray(paths))throw Error('Expected changed paths');paths=paths.map(changedPath);
  const manifest='.agent-skill-chain/project/context.json',bytes=read(root,manifest,true,true);
  const rules=new Map(),observed=new Map();
  const add=(p,scope=[],optional=false)=>{

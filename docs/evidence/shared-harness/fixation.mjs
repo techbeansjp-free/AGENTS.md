@@ -15,7 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import * as ledgerOps from './ledger.mjs';
-import {HARNESS_DIR, CONFIG_FIXED, configFixed, configDir, loadConditions} from './config.mjs';
+import {HARNESS_DIR, CONFIG_FIXED, configFixed, configDir, loadConditions, cfgPath, baseChainOf, basePrefix} from './config.mjs';
 import {releasePlaceholders} from './make-fixture.mjs';
 
 export const HARNESS_MODULES = ['apply-condition', 'collect', 'condition-i', 'config', 'fixation', 'guard', 'install-asc', 'judge', 'ledger', 'make-fixture', 'markers', 'order', 'probe-check', 'run-all', 'run-trial', 'score'];
@@ -26,13 +26,31 @@ export const fixedOf = (root = configDir()) => [...configFixed(root).map((f) => 
 export const REFIX_ALLOWED = ['harness/probe-check.mjs'];
 
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
-// A FIXED name to its file: config/<f> in the config directory, harness/<f> in the shared harness directory.
-export const fixedFile = (f, root = configDir()) => (f.startsWith('config/') ? path.join(root, f.slice(7)) : path.join(HARNESS_DIR, f.slice(8)));
+// #1866: a config that extends a base config (config.mjs baseChainOf) also fixes the base's own files (base/<f>).
+// #1877: every base of the chain is fixed: base/<f> for the nearest, base2/<f>, base3/<f>, ... for the deeper ones
+// (config.mjs basePrefix), each with the fixed files that base holds itself (a base that reads a file from its own base,
+// e.g. #1866's cases.json from #1844, has no name for it; that file is fixed under the deeper base). A file added to or
+// removed from a base after the fixation changes the names, so check reports it. A one-level config (#1866) has the same
+// names as before (#1844 holds all five).
+const baseFixed = (root) => baseChainOf(root).flatMap((b, i) => CONFIG_FIXED.filter((f) => fs.existsSync(path.join(b, f))).map((f) => `${basePrefix(i)}/${f}`));
+// #1867 with #1866/#1877: the config's own fixed files (fixedOf, with fixedExtra) and the bases' (baseFixed).
+export const fixedNames = (root = configDir()) => [...fixedOf(root), ...baseFixed(root)];
+// A fixed name to its file: config/<f> as the config reads it (its own file, or a base's: config.mjs cfgPath),
+// base<n>/<f> in that base config, harness/<f> in the shared harness directory.
+export function fixedFile(f, root = configDir()) {
+  if (f.startsWith('config/')) return cfgPath(f.slice(7), root);
+  if (f.startsWith('harness/')) return path.join(HARNESS_DIR, f.slice(8));
+  const m = /^base([0-9]*)\/(.+)$/.exec(f);
+  if (!m || m[1] === '1' || m[1].startsWith('0')) throw new Error(`unknown fixed name ${f}`);
+  const b = baseChainOf(root)[m[1] ? Number(m[1]) - 1 : 0];
+  if (!b) throw new Error(`${f}: the config has no such base`);
+  return path.join(b, m[2]);
+}
 const read = (f, root) => fs.readFileSync(fixedFile(f, root));
-export const digests = (root = configDir()) => Object.fromEntries(fixedOf(root).map((f) => [f, sha(read(f, root))]));
+export const digests = (root = configDir()) => Object.fromEntries(fixedNames(root).map((f) => [f, sha(read(f, root))]));
 export function differences(record, root = configDir()) {
   const now = digests(root);
-  return fixedOf(root).filter((f) => record.files?.[f] !== now[f]);
+  return [...new Set([...fixedNames(root), ...Object.keys(record.files ?? {})])].filter((f) => record.files?.[f] !== now[f]);
 }
 
 export function refixViolations(base, ledgerFile, root = configDir()) {
@@ -44,8 +62,25 @@ export function refixViolations(base, ledgerFile, root = configDir()) {
   const started = res.filter((e) => !ledgerOps.isProbe(e.trial)).map((e) => e.trial);
   if (started.length) v.push(`measurement trials exist in the ledger (${started.slice(0, 3).join(', ')})`);
   const now = digests(root);
-  for (const f of fixedOf(root)) if (base.files[f] !== now[f] && !REFIX_ALLOWED.includes(f)) v.push(`${f} changed (refix may change only ${REFIX_ALLOWED.join(', ')})`);
+  for (const f of fixedNames(root)) if (base.files[f] !== now[f] && !REFIX_ALLOWED.includes(f)) v.push(`${f} changed (refix may change only ${REFIX_ALLOWED.join(', ')})`);
   return v;
+}
+
+// PR #1875 CodeRabbit: git that fails (a non-zero exit, e.g. a path outside the repository) throws instead of giving an
+// empty output, and the uncommitted changes of the fixed files are asked of the repository each file belongs to (a base
+// config in another repository is checked in that repository; an untracked or ignored fixed file is refused too). Returns the porcelain lines (empty: all committed).
+export function gitOut(args, cwd) {
+  const r = spawnSync('git', args, {cwd, encoding: 'utf8'});
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed in ${cwd} (exit ${r.status}): ${String(r.stderr || r.error || '').trim().split('\n')[0]}`);
+  return r.stdout.trim();
+}
+export function uncommittedFixed(root = configDir()) {
+  const byRepo = new Map();
+  for (const f of fixedNames(root).map((n) => fixedFile(n, root))) {
+    const top = gitOut(['rev-parse', '--show-toplevel'], path.dirname(f));
+    byRepo.set(top, [...(byRepo.get(top) ?? []), f]);
+  }
+  return [...byRepo].map(([top, files]) => gitOut(['status', '--porcelain', '--ignored', '--untracked-files=all', '--', ...files], top)).filter(Boolean).join('\n');
 }
 
 export const lastRecord = (fx) => fx.records.at(-1);
@@ -62,14 +97,14 @@ function main() {
   const [action, file] = argv;
   const opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; };
   const root = configDir();
-  const git = (a) => spawnSync('git', a, {cwd: root, encoding: 'utf8'}).stdout.trim();
   const conds = loadConditions();
   const stageName = `#${conds.issue} ${conds.stage ?? 'measurement'}`;
   const fail = (m) => { console.error(`refused: ${m}`); process.exit(3); };
   const record = (stage, extra = {}) => {
-    const dirty = git(['status', '--porcelain', '--', ...fixedOf(root).map((f) => fixedFile(f, root))]);
+    let dirty, head;
+    try { dirty = uncommittedFixed(root); head = gitOut(['rev-parse', 'HEAD'], root); } catch (e) { fail(e.message); }
     if (dirty) fail(`fixed files have uncommitted changes:\n${dirty}`);
-    return {stage, fixedAtCommit: git(['rev-parse', 'HEAD']), at: new Date().toISOString(), files: digests(root), ...extra};
+    return {stage, fixedAtCommit: head, at: new Date().toISOString(), files: digests(root), ...extra};
   };
   const save = (fx) => fs.writeFileSync(file, JSON.stringify(fx, null, 1) + '\n');
   if (action === 'init') {
@@ -84,7 +119,7 @@ function main() {
     if (ledgerOps.reservations(lf).length) fail('the ledger already holds reservations; init is pre-measurement only');
     const r = record(stageName, {ledgerId: ledgerOps.ledgerId(lf)});
     save({schema: `asc-${conds.issue}-fixation/v1`, note: 'Append-only. run-trial.mjs --run checks the last record. See fixation.mjs for refix.', records: [r]});
-    console.log(JSON.stringify({stage: r.stage, fixedAtCommit: r.fixedAtCommit, files: fixedOf(root).length, ledgerId: r.ledgerId}));
+    console.log(JSON.stringify({stage: r.stage, fixedAtCommit: r.fixedAtCommit, files: fixedNames(root).length, ledgerId: r.ledgerId}));
   } else if (action === 'refix') {
     const fx = JSON.parse(fs.readFileSync(file, 'utf8'));
     const ledgerFile = opt('--ledger'), reason = opt('--reason'), review = opt('--review');

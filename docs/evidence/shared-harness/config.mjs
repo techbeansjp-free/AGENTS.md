@@ -33,8 +33,96 @@ export function configDir() {
   return abs;
 }
 
-export const cfgPath = (f, dir = configDir()) => path.join(dir, f);
-export const readCfg = (f, dir = configDir()) => JSON.parse(fs.readFileSync(cfgPath(f, dir), 'utf8'));
+// #1866: a config may extend another config directory instead of copying its files (the Issue forbids copying #1844's
+// config): its own conditions.json names the base with "extends" (a directory relative to the config, outside the
+// harness, holding a conditions.json). #1877: the base may itself extend another config (a chain, e.g. #1877 -> #1866 ->
+// #1844); a cycle is refused. Then
+// - conditions.json is the deepest base's, merged with each config above it in turn, the config's own last (objects key by
+//   key, recursively; any other value, an array included, replaces the base's; null removes the key; "extends" itself is
+//   not kept);
+// - every other config file (cases.json, run-order.json, release.json, decision-criteria.md, calibration.json) is the
+//   own one when present, else the nearest base's that has it (cfgPath);
+// - README.md and results/ are always the config's own (they are read by path, never through cfgPath).
+// fixation.mjs fixes the files as read (config/<f>) and each base's own fixed files (base/<f> for the first base,
+// base2/<f>, base3/<f>, ... for the deeper ones), so a change of any base after the fixation is caught. A config without
+// "extends" is read as before, and a one-level config (#1866) reads and fixes the same files as before.
+const ownConditions = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'conditions.json'), 'utf8'));
+const realDir = (d) => { try { return fs.realpathSync(d); } catch { return path.resolve(d); } };
+// The base that dir's own conditions.json names (null: none). Checks one link of the chain.
+function nextBase(dir) {
+  const own = ownConditions(dir);
+  if (own.extends === undefined) return null;
+  if (typeof own.extends !== 'string' || !own.extends) throw new Error('conditions.json extends must be a directory relative to the config');
+  // PR #1875 CodeRabbit: an absolute path is refused (the config would not be read in another checkout).
+  if (path.isAbsolute(own.extends)) throw new Error('conditions.json extends must be a directory relative to the config, not an absolute path');
+  const base = path.resolve(dir, own.extends);
+  if (base === path.resolve(dir)) throw new Error('conditions.json extends names the config itself');
+  // #1877 (PR #1879 review L3): also by the real paths, so a link to the harness (or into it) is refused as the cycle check
+  // compares real paths.
+  if (inside(base, HARNESS_DIR) || inside(realDir(base), realDir(HARNESS_DIR))) throw new Error('conditions.json extends must not name the harness directory');
+  if (!fs.existsSync(path.join(base, 'conditions.json'))) throw new Error(`no conditions.json in the base config ${base}`);
+  return base;
+}
+// The bases of a config, nearest first ([] without "extends"). A config met twice (by its real path) is a cycle.
+export function baseChainOf(dir = configDir()) {
+  const chain = [];
+  const seen = new Set([realDir(dir)]);
+  for (let d = nextBase(dir); d; d = nextBase(d)) {
+    if (seen.has(realDir(d))) throw new Error(`conditions.json extends makes a cycle (${d} is met twice)`);
+    seen.add(realDir(d));
+    chain.push(d);
+  }
+  return chain;
+}
+// The nearest base (null: none), as before.
+export const baseDirOf = (dir = configDir()) => baseChainOf(dir)[0] ?? null;
+// The fixed-name prefix of the i-th base (0: the nearest): base, base2, base3, ...
+export const basePrefix = (i) => (i === 0 ? 'base' : `base${i + 1}`);
+const plain = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+// PR #1875 review L3: only the top-level "extends" is the base; a key of that name deeper down is merged like the other keys.
+// PR #1875 CodeRabbit: an object the base does not have (or has as another value) is merged onto {}, so a null inside it
+// removes the key there too; an array still replaces.
+export function mergeConditions(base, own, top = true) {
+  const out = {...base};
+  for (const [k, v] of Object.entries(own)) {
+    if (top && k === 'extends') continue;
+    if (v === null) delete out[k];
+    else if (plain(v)) out[k] = mergeConditions(plain(out[k]) ? out[k] : {}, v, false);
+    else out[k] = v;
+  }
+  return out;
+}
+// PR #1875 CodeRabbit: the directory a path of conditions.json at keys (e.g. ['budget', 'priorSpend']) is relative to: the
+// config's own when its own conditions.json declares the key (null included), else the nearest base's that declares it
+// (#1877: along the chain). When none declares it, the nearest base (the value is then absent from the merge). A
+// directory without conditions.json (a test's root) is returned as it is.
+const declares = (dir, keys) => {
+  let v = ownConditions(dir);
+  for (const k of keys) { if (!plain(v) || !(k in v)) return false; v = v[k]; }
+  return true;
+};
+export function declaringDir(keys, dir = configDir()) {
+  if (!fs.existsSync(path.join(dir, 'conditions.json'))) return dir;
+  if (declares(dir, keys)) return dir;
+  const chain = baseChainOf(dir);
+  return chain.find((b) => declares(b, keys)) ?? chain[0] ?? dir;
+}
+export function cfgPath(f, dir = configDir()) {
+  const own = path.join(dir, f);
+  if (f === 'conditions.json' || fs.existsSync(own)) return own;
+  // A file no config of the chain holds is named in the nearest base, as with one level before #1877.
+  const chain = baseChainOf(dir);
+  return chain.map((b) => path.join(b, f)).find((x) => fs.existsSync(x)) ?? (chain[0] ? path.join(chain[0], f) : own);
+}
+export function readCfg(f, dir = configDir()) {
+  if (f === 'conditions.json') {
+    // The deepest base (it extends nothing) as it is; each config above it is merged onto the result in turn (its "extends"
+    // is dropped by mergeConditions). Without "extends" this is the config's own conditions.json as it is.
+    const dirs = [dir, ...baseChainOf(dir)].reverse();
+    return dirs.slice(1).reduce((acc, d) => mergeConditions(acc, ownConditions(d)), ownConditions(dirs[0]));
+  }
+  return JSON.parse(fs.readFileSync(cfgPath(f, dir), 'utf8'));
+}
 export const loadConditions = (dir) => readCfg('conditions.json', dir);
 export const loadSpec = (dir) => readCfg('cases.json', dir);
 export const loadOrder = (dir) => readCfg('run-order.json', dir);

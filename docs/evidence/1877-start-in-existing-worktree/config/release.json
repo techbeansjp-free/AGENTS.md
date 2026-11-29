@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here for that condition.",
+ "R": {
+  "kind": "release",
+  "tag": "v0.5.136",
+  "targetCommit": "b3ddabd29ae8c0df26b63277fccc4c7bccfee00b",
+  "asset": "agent-skill-chain-0.5.136.tgz",
+  "assetSha256": "60fa862ae1634f3258383e744aa6f6ef1a275c6b5c36d62d71baa93514614d1f",
+  "verified": "2026-11-29: gh release download v0.5.136 (Latest in gh release list); the sha256 of the tarball equals its line in SHA256SUMS, the asset digest of the release and the Package SHA256 of the release notes (Source b3ddabd2, Verified PR #1879, Tested HEAD c798de5e); source-commit.txt names b3ddabd2. v0.5.135 (Source 13982c2c, PR #1875) does not contain the fix, so v0.5.136 is the first release with it. Unpacked beside v0.5.134 (a5245996…f0e9, #1866's R): of the 165 files only package.json (version), release-identity.json (version and distributionManifestSha256) and skills/asc/SKILL.md (line 16, the #1877 sentence) differ; the 17 distributed Skills and the ASC CLI are otherwise the same.",
+  "note": "条件R＝SKILL.mdの修正（#1877、PR #1879）を含む最初のGitHub Release（Issue #1877の完了の基準3）で、固定の時点で最新（#1844のdecision-criteria.mdの規則）。2026-11-29の確認でLatestはv0.5.136。固定の前に新しいreleaseがLatestになれば、release.jsonを直してdry runをやり直す。<scratch>/rel136/にSHA256SUMS・source-commit.txtとともに置く。"
+ }
+}

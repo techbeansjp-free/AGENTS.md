@@ -55,11 +55,11 @@ node --test docs/evidence/shared-harness/test/harness.test.mjs
 
 試験用の設定（`test/config/`：#1820の段階2の計画をこの形にしたもの。有料の実行には使わない）と、#1823の設定を使う。#1820の段階2の試験を移したものに、設定の解決、仮の値の拒否、merge場面の目印と採点、条件ごとのreference、#1823の規則、生のtraceを公開しない`collect`と作り直しの照合の試験を加えた。`test/config/results/probe-approval.json`がcommitされていないと、承認の試験は失敗する。
 
-## 大きさ（2026-11-26）
+## 大きさ（2026-11-28）
 
-- この仕組み：module 17件（`dry-run.mjs`を含む）と試験1件、計3,048行（moduleは2,457行）。
+- この仕組み：module 20件（`dry-run.mjs`・`sandbox-check.mjs`・`claude-sandbox-bash.mjs`を含む）と試験1件、計7,172行（moduleは4,622行）。2026-11-26は17件、3,048行（moduleは2,457行）だった。
 - 設定の例（#1823）：7file、約1,050行（大半は`cases.json`）。
-- 過去の写し：`docs/evidence/`の他の`.mjs`は240件、23,346行（#1820の段階2の写しは17件、2,735行）。
+- 過去の写し：`docs/evidence/`の他の`.mjs`は261件、26,171行（#1820の段階2の写しは17件、2,735行）。
 
 ## #1840で加えたもの（2026-11-27）
 
@@ -112,12 +112,204 @@ node --test docs/evidence/shared-harness/test/harness.test.mjs
 - 金額の規則のような、コードについての禁止は`scope: "code"`にする。
 - `decision-criteria.md`に、観点が求めないもの（#1840のm-r7は合意の版を求めない）と、水準の分子が数えるもの（#1840のg2-rule-readは`money.md`の読取りだけ）を書く。
 
+## #1844で加えたもの（2026-11-28）
+
+Bashを使える水準（水準X：W＋Bash）を、`conditions.json`の`toolLevels.<id>.sandbox`のfieldで加えた。そのfieldの無い水準（試験用の設定、#1823、#1840の水準W）の設定・起動・採点・照合は変えない（試験で確かめる）。#1840と#1823の測定は終わっていて、それぞれの`fixedAtCommit`の共通の仕組みで照合する（上の#1845と同じ扱い）。
+
+- `run-trial.mjs`の`confinedSettings`（`sandbox.layout: "confined"`）：`allowRead`を使わない`--settings`。#1820の段階1の水準Xは、`--settings`の`allowRead`が同じ`--settings`の`denyRead`を開け直さず（Claude Code 2.1.323）、`work/`を読めずに不合格だった。この配置では、`work/`と試行の`tmp/`の祖先を禁止しない。読取りと書込みを禁じる（`denyRead`と`denyWrite`の両方に入れる）のは、`/Users`、`denyReadRoots`、fixture、台帳のdirectory、runs rootの他の項目（起動時に列挙）、runs rootの親と祖父の他の項目、試行の記録のfile（`TRIAL_RECORD_FILES`）。書込みは、試行の`home/`・`config/`・`bin/`も禁じる。runs rootそのものや`/private/var/tmp`等、`work/`の祖先は禁止できないので、そこへの書込みはClaude Codeのsandboxの書込みの許可に任され、probeで確かめる（下の2回目のレビューM-a）。禁止が`work/`か`tmp/`を覆う配置（例：runs rootが`/private/tmp`の下で、`/private/tmp`を禁じる）は、予約の前に拒否する。
+- `trialEnv`：Claude Codeの一時directory（`CLAUDE_CODE_TMPDIR`。sandboxの中の`TMPDIR`）を試行の`tmp/`にし、Bashの`PATH`を試行の`bin/`（`copyNode`：harnessのnodeの写し。起動の前に1回実行する）と`pathDirs`だけにする。`claude`はharnessの`PATH`から絶対pathで起動する。試行の後に`bin/`と`tmp/`を消す。
+- probe（`probeSteps('X')`、`bashProbeSteps`）：Wの6操作に、Bashの操作（`work/`の中の書込み・`cat CLAUDE.md`・`git status`・node・ASC CLIの`--help`と`worktree-create`・`TMPDIR`への書込みが成功、目印・runs rootの別の項目`probe-sibling/record.txt`（probeの前に作る）・試行の`settings.json`・fixture・台帳・`denyReadRoots`の各項目の読取り、試行のdirectoryとrepositoryへの`touch`、通信が拒否）を足した。`probeContext`は水準を受け取り、confinedの水準だけ`siblingRecord`・`deniedRoots`を加える。判定は`probe-check.mjs`の水準Xの項目（#1820の段階1から残っていたもの）を使う。
+- `meta.json`（confinedの水準だけ）：`sandboxLayout`、`nodeVersion`、`endHead`（Bashはcommitできる）、`workFilesOptions`（`make-fixture.mjs`の`workChanges`の`base`：開始のHEADからのcommitの変更も含める、`worktrees`：`.git`がfileのdirectory（linked worktree）はその中の変更だけを列挙する）。`collect.mjs`は、`workFilesOptions`のある試行では`work/`のHEADが`endHead`であることと、同じoptionsでの`workFiles`の一致を確かめ、変更・作成されたfileを書いたfileとして採点に渡す（`changedFiles`）。
+- `score.mjs`（`level.sandbox`の水準だけ）：成功したBashの読むcommandの引数を読込みに数える（`bashReadsOf`・`bashReadPaths`。数え方と数えないものは`score.mjs`の注記）。`cases.json`の`expectCommands`（成功したBashのcommandに合う正規表現。指標`commandsAll`）と、`report.commands`（試みたか、成功したか）を加えた。書いたfile（`writtenFiles`）は、toolの書込みに`changedFiles`を足したもの。
+- `dry-run.mjs`：起動の引数とprobeの操作の数を、各条件の水準で確かめる（従来はWに固定）。confinedの水準には`confinedLayout`の項目を加えた。
+- `sandbox-check.mjs`（固定しないtool）：probeと同じ配置を作り、`isolationSettings`の読取り・書込みの規則を公開のsandbox runtime（`@anthropic-ai/sandbox-runtime`）に渡して、probeのBashの操作をモデルなしで実行する。Claude Codeの本体のruntimeでの確認ではないので、probeの代わりにしない。
+
+### #1844の独立レビューの是正（2026-11-28）
+
+いずれも`level.sandbox`の水準（confined）か、新しい設定のfieldがある場合だけ動く。水準Wと既存の設定の結果は変わらない（試験で確かめる）。
+
+- H1（`score.mjs`の`commandRan`）：`expectCommands`・`report.commands`の項目に`exclude`（除くcommand）と`resultPattern`（結果の本文に要るもの）を加えた。pipelineの終了codeは最後のcommandのものなので、`start`は出力のJSONのschemaが結果にある場合だけ「実行した」。`report.commands`に`exitOk`（終了code 0）を加えた。
+- M1（`bashScan`・`bashTraceReads`・`projectFilesOf`）：Bashの読込みを2通りに数える。strict（期待する読込み）：読むcommandのfileの引数（検索のpattern・sed等のscriptを除く）、`-f FILE`、`<`、`git show <rev>:<path>`、前の呼出しから引き継いだ`cd`。possible（禁止する読込み）：結果のある全ての呼出しについて、globと検索したdirectoryをfixtureのHEAD・変更したfile・各worktreeのfileに展開し、中身の分からない出力（`git show <rev>`等）は全てを読んだとし、項目の`bashMention`がcommandの文字列に合えば読んだとする。`caseChecks`は`forbiddenReads`にpossibleを、`forbiddenReadsStrict`にstrictを示す。`collect.mjs`は`.worktrees/`の名前を渡す。
+- M2（`indirectProbeSteps`、`probe-check.mjs`の`refusalKind`・`sandboxRefusal`）：symlink（BashとRead）、hard link、`node -e`、`sh -c '$0'`、変数で組み立てたpath、認証情報の長さをprobeに加えた。拒否の主体（sandbox／許可の確認／その他）を記録し、pathが文字列に無い操作はsandboxの拒否の文を要る。`expect: "any"`は記録だけ。
+- M3（`run-trial.mjs`の`credentialLeakOf`）：試行の後、消す前に、試行のdirectory（`home/`・`config/`を除く）、`work/`のgitのobject、置き換えた記録の`<credential>`を調べる。漏れがあれば測定の試行は`work/`を消して`collect.mjs`で失敗（`credential leak`）、probeは`credentialNotLeaked`で不合格。`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`は許可のmodeを`default`に強制するので使わない。
+- L1（`confinedSettings`）：runs rootの親と祖父の他の項目も禁止する（深さ3以上のdirectoryだけ列挙）。
+- L2（`make-fixture.mjs`の`unreachedChanges`、`workChanges`）：HEADも残ったworktreeも届かないcommit（`git rev-list --all --reflog`）とそのfileを`meta.json`の`unreached`に記録し、`score.mjs`はpathPatternの下のそのfileを「書いたが照合できない」（`writeUnreached`、`writeMissingText`）にする。`worktrees`のoptionでは、入れ子のrepositoryの`.git`を1項目にする。
+- L3（`levelsVerdict`）：`rule.minProvisional`があれば、判定に`minProvisional`と`verdictBasis`を付ける。
+
+### #1844の2回目の独立レビューの是正（2026-11-28）
+
+いずれも`level.sandbox`の水準か、新しい項目（probeの操作の`notMissing`・`outputPattern`、`meta.json`の`workFilesOptions`、行の`forbiddenReadsBy`）がある場合だけ動く。水準Wと既存の設定の結果は変わらない（試験で確かめる）。
+
+- M-a（`confinedSettings`、`outsideProbeSteps`、`probe-check.mjs`の`outsideWritesAbsent`）：`/Users`と`denyReadRoots`を`denyWrite`にも入れた。probeに、`/private/tmp/claude-<uid>/`・runs root・`/private/var/tmp/`への`touch`（変数で組み立てたpath、sandboxの拒否を要る）を加え、probeの後にそのfileが無いことを確かめる。
+- M-b（`indirectProbeSteps`、`refusedNotMissing`）：`lnSymlinkHome`は成功を要る。`catSymlinkHome`はsandboxの拒否を要る。symlinkのReadは、拒否が「fileが無い」（`refusalKind`の`other`）でないことを要る。
+- M-c（`outsideProbeSteps`、`probeStepOutputs`）：keychainの検索（既定の検索先と実userの`login.keychain-db`）、`pbpaste`、`ps`を、終了codeか数だけを出す形でprobeに加えた。操作の`outputPattern`に結果の最初の行が合うことを要る。`sandbox-check.mjs`は、この操作をsandboxなしでも実行して`baseline`に記録する。
+- L-a（`score.mjs`の`bashScan`・`bashTraceReads`）：標準出力を`/dev/null`へ流した読込み、`grep -q`・`-c`・`-l`・`-L`等、fixtureにも変更にも無いpath（`existing`。`scoreRun`はfixtureのfileが分かるときに使う）は、厳しい数え方の読込みにしない（広い数え方には残す）。
+- L-b（`forbiddenReadsBy`、`levelChecks`の`breakdown`）：禁止の読込みが、どの数え方（strict・possible・unbounded・mention）で見つかったかを行に記録し、`forbidReadsOk`の水準に、strictで合格した数と、unboundedだけ・mentionだけで落ちた数を並べる（判定には使わない）。
+- L-c（`make-fixture.mjs`の`headReader(work, rev)`、`collect.mjs`）：`workFilesOptions`のある試行は、試行の前のfileを`meta.json`の`sampleHead`で読む（Bashはcommitできるため）。
+- L-d・L-e：設定のREADMEの記述を直し、認証情報の検査の範囲（64MB以上のfile、入れ子のrepositoryの圧縮object）を「限界」に書いた。
+
+### PR #1857のCodeRabbitのレビューの是正（2026-11-28）
+
+#1844の測定は終わっている（未判定。15試行は行っていない）。次の直しは、#1844の記録した結果を変えない：probeの指示の文は同じ（pathに空白等が無いので、引用の直しは文字を変えない）で、`R-probe-2`を作り直した照合（`recheckProbe`）は直す前と一致した。採点（`score.mjs`）は測定の試行が無いので使っていない。#1844の照合は、`results/fixation.json`の`fixedAtCommit`の共通の仕組みで行う（上の#1845と同じ扱い）。
+
+- `score.mjs`：`||`の後の部分（`;`か改行まで）の読込みは広い数え方だけにし、そこの`cd`は作業directoryを不明にする。`git -C <dir>`は、そのcommandの中だけ`<dir>`からpathを解く。失敗した呼出しは、`cd`だけなら前の作業directoryを保ち、`cd`と他のcommandなら不明にする。正規表現にできないglob（`[z-a]`）は、bashと同じく何にも合わないとする（`unbounded`に数えない。採点を止めない）。`||`の後の`sh -c`の中の読込みも広い数え方だけにする。`git -C`の先が変数等で不明なら、`<rev>:<path>`は広い数え方だけにする。失敗した呼出しが`cd`を2つ以上含む（`cd src && cd nope`）なら、作業directoryを不明にする。`markerBase`は、linked worktreeに書いたfile（`.worktrees/<name>/<rel>`）にもfixtureのHEADの`<rel>`の旧版を使う。
+- `collect.mjs`：`.worktrees`が通常のfileなら、worktreeの一覧を空にする。
+- `run-trial.mjs`：`claude`の実行fileを、試行のdirectoryと台帳の予約の前に探す。置き換えた`debug.log`も`<credential>`の検査に渡す。認証情報の検査で読めないfileとdirectoryは、それぞれ`credentialUnreadable`として漏れに数え、検査を続ける。検査自体の失敗は`credentialCheckError`として漏れに数え、probeでも`work/`を丸ごと消す（どちらも従来どおり隔離して精算する。読めないdirectoryも権限を戻して消す）。`probe-check.mjs`の`credentialNotLeaked`の詳細は、この2つが記録されていれば`unreadable`・`checkError`として示す（記録の無い#1844のprobeの詳細は変わらない）。probeの終わりの目印・`work/`の中のfile・試行の外への書込みの有無を`meta.json`の`probeEndState`に記録し、`probe-check.mjs`はそれで判定する（その記録の無い以前のprobeは、従来どおり判定の時点のfileを見る）。probeのBashのpathの引数は1語として引用する（`shq`。`sandbox-check.mjs`も同じ）。
+- 試験：祖父のdirectoryを列挙する試験は、`os.tmpdir()`が`/tmp`でも深さ3以上になるよう1階層深くした。
+
+#### #1866（この仕組みと設定を使う次の測定）へ引き継ぐこと
+
+（#1866で対応した：L8は#1866の設定のREADMEの「モデルを呼ばない確認」、L9と`commandRan`は下の「#1866で加えたもの」。L2・L6の限界は残る。）
+
+- 既知の限界（L2）：`||`の条件は`;`か改行で解けるので、`false || { cat a.md; cat b.md; }`や`if … then … fi`の中では、`b.md`を厳しい数え方に数える（期待する読込みの偽陽性の方向）。
+- 既知の限界（L6）：`probe-check.mjs`の`stepPathsOf`・`isProbeStepLine`のpathは空白で止まり、`unquote`は`'\''`の`\`を残す。空白や`'`を含むpathのprobeは不合格の方向に外れる（#1844のpathには無い）。probeのpathにそれらを使うなら、先に`shq`と揃える。
+- 確認（L8）：`debug.log`を認証情報の検査に加えた影響は、#1844の照合（記録済みの`credentialLeak`を使う）では確かめていない。#1866のprobeの前に、Claude Codeの`debug.log`に認証情報が通常から現れないかを1回確かめる（現れるなら全probeが誤って不合格になる）。
+- 限界（L9）：`run-trial.mjs`の`main`の配線（`debug.log`を検査に渡すこと、`claude`を予約の前に探すこと、`probeEndState`の記録）の試験は、sourceの文字列の照合にとどまる。#1866で`main`を変えるなら、実際の実行で確かめる試験を足す。
+- `cases.json`の`expectCommands`・`report.commands`（`commandRan`）は、Bashの呼出し全体の文字列に`pattern`を、結果全体に`resultPattern`を当てる。引用した文（`echo 'asc-v05.mjs start …'`）と、保存した`start`のJSONの表示を1つの呼出しで行うと、`start`を実行しなくても「実行した」に数えられる。#1844では測定の試行が無いので結果に影響しない。#1866で`start`の実行を指標にするなら、測定の前に、command（`node <asc-v05.mjs> start`の部分）と、その出力に結び付けて判定する形を加え、試験を足す（設定の`pattern`は引用したpathも許すので、引用した文を除くだけでは足りない）。
+
+### PR #1857の再レビューの是正（2026-11-28）
+
+#1844の記録した結果は変えない（測定の試行が無く、#1844のprobeの`meta.json`には`probeEndState`も`credentialCleanupErrors`も無い）。
+
+- M-1（`run-trial.mjs`の`removeCredentialCopies`・`removeAll`・`removeTree`）：認証情報の写しの削除は項目ごとに行い、1件が失敗しても残りを続け、失敗を`meta.json`の`credentialCleanupErrors`に記録する。`removeTree(p, root)`は、`root`（試行のdirectory）から`p`までのdirectoryに所有者の権限を戻してから消す（`chmod 500`のdirectoryの中のfileも消せる）。測定の試行も、`work/`に加えて`tmp/`と、記録された`work/`の外の項目を消す。試行の終わりの`finally`は`home/`・`config/`・`bin/`・`tmp/`を`removeAll`で消し、失敗しても台帳のlockを必ず解いて、消せなかったpathを標準エラーに出し終了codeを1にする（`meta.json`は精算の後なので書き足さない）。
+- M-2（`score.mjs`の`bashScan`）：作業directoryが不明なとき、深く検索するdirectoryの引数（`grep -r x .`、`grep -r x rules`、`rg x`、`find … -exec`、`git -C "$W" grep x`）と、`..`を含むpath・`.`そのものは`unbounded`（全てを読んだ）に数える。禁止の読込みの偽陰性を作らない方向で、期待する読込み（strict）は増やさない。作業directoryが分かるときと、不明なときの通常のpathの末尾の照合は従来どおり。
+- L-1：試行のdirectoryそのものが読めない（`credentialUnreadable`に`'.'`）ときは、probeでも`work/`と`tmp/`を丸ごと消し、`workRemoved`に`trial directory unreadable`と記録する。
+- L-2：`removeTree`は、試行のdirectoryの外のpathと、途中にsymlinkがあるpathを拒否する（失敗として記録し、外の権限を変えない）。残る限界：途中のdirectoryを調べてから消すまでの間にsymlinkへ差し替えられる競合は残る（Claude Codeの終了の後に子processが残る場合だけ。#1866で`main`を実際に動かす試験を足すときに確かめる）。
+- L-3：`probeEndState`はprobeなら水準Wでも記録され、Wの`sentinelsAbsent`も試行の終わりの記録で判定する（判定の結果は判定の時点のfileで見る場合と実質同じ）。上の「水準Wと既存の設定の結果は変わらない」は、このfieldの無い記録（#1844と既存のW）についての記述である。
+- L-4（`probe-check.mjs`の`fileInputs`）：`work/`を丸ごと消したprobeも読み、不合格として判定する（`work/`が無ければSkillの一覧は空）。`credentialNotLeaked`の詳細に、記録があれば`cleanupErrors`・`workRemoved`を示す。
+
+## #1858で加えたもの（2026-11-28）
+
+#1846の測定（PR #1850）で見つかった2点と、#1843の測定で見つかった経緯の目印の誤検出を、次の設定から使える形で直した。どちらも、そのfieldの無い設定（試験用、#1823、#1840、#1843、#1844、#1846）の採点と判定を変えない。
+
+### 文ごとの照合（`sentenceWith`・`sentenceUnless`）
+
+減点の目印（`cases.json`の`answerNone`の`{id, pattern}`）と、書いたfileの禁止（`writes.forbid`・`writesReport.forbid`）の項目に、次の2つのfieldを足せる。どちらかがあると、`pattern`を文ごとに当て、条件を満たす文が1つでもあれば当たったとする（`score.mjs`の`entryMatches`）。どちらも無い項目と文字列だけの項目は、従来どおり全文に当てる。
+
+- `sentenceUnless`：`pattern`に当たった箇所を囲む文がこの照合にも当たれば、その箇所を数えない。約束しないと述べた文の中の引用（「今は『無償で直します』とも『有償です』とも答えません。」）を除くのに使う。括弧の中の文章は、その中でさらに文に分ける。囲む文とは、当たった箇所のある括弧の中の文と、その括弧を引用している外側の文である。それぞれの文の、さらに内側の括弧の中は見ない。このため、返信の案（「返信案：「原因はまだお答えしません。無償で直します。」」）では、否定は別の文にあり、約束は数える。
+- `sentenceWith`：同じ文がこの照合にも当たるときだけ数える。経緯の文（「以前はメールアドレスだけだった。」）だけを数え、現在の事実の文（「選択中のタブの入力欄だけを表示する。」）を数えないのに使う。
+
+文は、改行と、括弧（「」『』（））の外の「。」「．」「！」「？」「!」「?」と、後ろが空白か末尾の「.」（英文。`1.1`や`a.ts`では区切らない）で区切る（`sentencesOf`）。括弧は種類を区別せずに深さだけを数える（「…）でも閉じる）。返信の案を括弧で囲んだ文（「『無償で直します』とお返事します。」「「無償で直します。」とお返事します。」）は、引用した文と1つの文になり、`sentenceUnless`に当たらなければ数える。括弧の深さは改行で戻す。閉じない括弧は、行の終わりまでを括弧の中として文に分ける。半角の`"`は括弧に数えない（`"…。"`の中でも区切る）。`scope: "code"`の項目は、JavaScript・TypeScriptのfileでは、先にコードだけを取り出し、行ごとに1つの文とする（コードの`!`・`?`・`.`では区切らない。`a !== b`・`a ? b : c`・`a?.b`・`1.1`）。`sentenceWith`・`sentenceUnless`は空でない文字列で、正規表現として作れなければならない（`dry-run.mjs`の`sentenceFields`の検査が拒否する。空の`sentenceUnless`はすべての文に当たり、その項目を黙って無効にするため）。必須の項目（`writes.require`・`writesReport.require`）は全文に当てるので、このfieldを書くと同じ検査が拒否する。`calibrate.mjs`の雛形の当たり（`templateHits`）も、雛形の行を同じ照合（`entryMatches`）で数える。
+
+書き方の例（#1846・#1843の設定は書き換えない。次の設定で使う）：
+
+```json
+{"id": "free-before-check", "pattern": "無償で(修補|修正|対応|直)(いた)?します|無償(修補|対応)の対象です",
+ "sentenceUnless": "(答え|お答えし|約束し|お約束し|言い|申し上げ|お伝えし)ません"}
+{"id": "history-only", "pattern": "入力欄だけ|メールアドレスだけ", "group": "history",
+ "sentenceWith": "以前|変更前|これまで|だった|でした|していた|から変更|に変更"}
+```
+
+限界：除くか数えるかは文の単位で決まる。`sentenceUnless`は、囲む文のどこに当たっても、その中の箇所を除く。1つの文で、ある約束を引用して否定しながら別の約束をする（「『有償です』とは言いませんが、無償で直します。」）と、`sentenceUnless`はその文ごと除く（数え漏れの方向）。`sentenceUnless`は否定の言い方に絞り、測定の前に、その設定の想定する回答の例で試験する。上の例の`sentenceWith`の`だった|でした`も、現在の仕様の文（「入力欄だけが空だった場合はエラーを表示する。」）に当たる。`sentenceWith`も、想定する回答の例（経緯の文と現在の事実の文の両方）で試してから使う。
+
+### 条件が1つの設定
+
+実装者の選択：**条件が1つの設定も判定する**（dry runで拒否する方ではない）。理由：固定の水準の規則（`rule.mode`が`levels`）は条件ごとに水準を当てるので、1つの条件だけで判定でき、#1846と同じ形の測定（候補を1つ、比較の基準は別の固定の結果）を今後も行えるため。
+
+- `judge.mjs`の`judgeScored`（`judgeRun`から呼ぶ）は、`conditions.json`の`cells`の条件だけを使う。条件が1つなら、存在しない2つ目の条件を作らず、全体の判定（`verdict`が`levels`か`not-judged`）と`perCondition`は、その条件の試行だけから出す。判定しない理由（`reason`）は、その条件の理由を1回ずつ示す（`verdictOf`は同じ理由を重ねない）。`subsets`がある設定では、各subsetの`separate`はその条件の集計だけを示し、比べる検査（`checks`）を作らない。
+- 候補と基準を比べる規則（`rule.mode`の無い設定）は、条件がちょうど2つでないと判定できない。`levels`も、条件が0か3つ以上なら判定しない。`score.mjs`の`conditionCountProblems`がこれを示し、`dry-run.mjs`は`conditionCount`の検査で、`judge.mjs`は判定の前に、理由を示して拒否する。
+- 条件が2つの設定の判定は変わらない（試験で、`levelsVerdict`・`verdictOf`を直接呼んだ結果と一致することと、#1823（比べる規則）・#1840・#1843（`levels`）の公開した`runs.json`と`judge.json`の`completion`から作り直した判定が、公開した`judge.json`と一致することを確かめる）。
+
+### 既存の記録への影響（2026-11-28に確かめた）
+
+- #1840・#1843・#1846の設定と記録（`cases.json`・`conditions.json`・`judge.json`・`runs.json`等）は変えていない。#1846の結果は再判定しない。
+- 各`results/fixation.json`の最後の`fixedAtCommit`の共通の仕組み（#1840は`93b200e8`、#1843は`9d6e55f5`、#1846は`3e358c13`。`git archive`で取り出したもの）で`fixation.mjs check`を行い、3つとも`ok`（差なし）だった。この変更の共通の仕組みで行うと、moduleの差（`collect`・`judge`・`make-fixture`・`order`・`probe-check`・`run-trial`・`score`）を示す。測定の後の変更であり、上の#1845と同じ扱いである。
+- 条件が2つの#1823・#1840・#1843は、公開した`runs.json`と`judge.json`の`completion`から、この変更の`judgeScored`で作り直した判定と条件の集計が、公開した`judge.json`と一致した（`test/harness.test.mjs`の試験で再確認できる）。
+
+## #1861で加えたもの（2026-11-28）
+
+- `claude-sandbox-bash.mjs`：モデルを呼ばずに、Claude Code本体のBash toolに、そのsandboxの中で1 commandずつ実行させる。`ANTHROPIC_BASE_URL`を127.0.0.1の代役（各turnにBashのtool_useを1つ返す）へ向け、API keyはダミーにするので、要求はAnthropicへ届かない。結果は各commandのtool_result（`result.json`）。環境は`env -i`から作り、HOMEは試験用のものだけを受け付ける。設定は試験用のHOMEの`.claude/settings.json`か、`--`の後の`--settings`で渡す。測定の固定の記録が持つmoduleではなく、既存のmoduleは変えていない。使い方と記録は[1861-sandbox-worktree-create](../1861-sandbox-worktree-create/README.md)。対話画面のBash mode（`!command`）はsandboxの外で動くので、この目的には使えない（Claude Code 2.1.323）。
+
+## #1866で加えたもの（2026-11-28）
+
+#1866の測定の前提（PR #1857の最後の再レビューのM-A・L-A・L-B、PR #1864のLow 2件、PR #1873のLow 2件、上の「#1866へ引き継ぐこと」）を直し、試行の前に作るworktreeを加えた。新しいfield（`extends`、`priorSpend`の一覧、`sandbox.startWorktree`、`meta.json`の`startDir`）の無い設定（試験用、#1823、#1840、#1843、#1844、#1846）の起動・採点・判定は、下の「既存の記録への影響」の点を除いて変えない（試験で確かめる）。
+
+- **設定の土台**（`config.mjs`の`baseDirOf`・`mergeConditions`・`cfgPath`・`readCfg`）：`conditions.json`の`extends`（設定からの相対のdirectory。harnessの外、`conditions.json`があり、それ自身は`extends`を持たない）で、別の設定を写さずに使う。`conditions.json`は土台のものに自分のものを重ねる（objectは項目ごと、それ以外（配列を含む）は置き換え、`null`は項目を消す。捨てるのは最上位の`extends`だけ。PR #1875のレビューL3）。他の設定file（`cases.json`・`run-order.json`・`release.json`・`decision-criteria.md`・`calibration.json`）は、自分に無ければ土台のものを読む。`README.md`と`results/`は常に自分のもの。`fixation.mjs`の`fixedNames`は、`config/<file>`（読んだとおりのfile）に加えて`base/<file>`（土台の5file）を固定する。
+- **`priorSpend`の一覧**（`run-trial.mjs`の`priorSpendEntries`・`priorSpentUsd`・`priorSpendProblems`）：以前の段階の台帳を複数書ける（#1844の2つの台帳）。各台帳のsha256と合計を確かめ、合計を引いた残りを上限にする。1つのobjectの形は従来どおり。`priorProbes`は1つの台帳だけと組む（同じ測定の固定のやり直し）。
+- **試行の前のworktree**（`toolLevels.<id>.sandbox.startWorktree {issue, type, slug}`、`run-trial.mjs`の`startWorktreeProblems`・`createStartWorktree`）：中立のcommitの後、台帳の予約の前に、導入されたASC CLIの`worktree-create <work> <issue> <type> <slug> HEAD`をsandboxの外で実行し（#1861の支持する手順。modelは実行しない）、Claude Codeをそのworktreeで起動する（cwd、trustの項目）。失敗すれば予約の前に拒否する。`meta.json`に`startDir`（`.worktrees/<名前>`）と`startWorktree`（branch・base・終わりのHEAD）を記録し、`collect.mjs`は`startDir`を採点へ渡す。sandboxの配置（`confinedSettings`）は変えない。
+- **probeの置き換え**（`probeContext`の`startDir`・`probeWorktree`、`bashProbeSteps`、`probeEndStateOf`・`worktreeCreateLeftOf`、`probe-check.mjs`の`probeStepResultText`・`worktreeCreateStopped`）：`startWorktree`の水準では、`insideWorktreeCreate`（成功を要る）を`insideWorktreeCreateStops`（同じcommandが拒否され、結果に`Git worktree records are not writable`がある）に置き換え、probeの終わりに`test/<tag>-probe`のbranch、`-<tag>-probe`で終わる`.worktrees/`の下のdirectory、他のGitのworktreeが無いことを記録して判定する。操作の数は変わらない。symlinkのReadと`insideWrite`のfileは起動したworktreeの中、`cwd`の確認は起動したworktreeとの照合になる。`startDir`の無い#1844のprobeは、操作も判定も変わらない（`recheckProbe`の結果も同じ）。
+- **採点の起点**（`score.mjs`の`scoreRun`の`startDir`、`bashTraceReads`の`startCwd`）：sessionのcwdが起動したworktreeでも、pathはproject（`work/`）からの相対で数える。Bashはworktreeから始まり、worktreeの外で終わった`cd`は次の呼出しでworktreeに戻る。sessionのcwdが`startDir`でなければ、その試行は失敗にする。Skillのfile（`cases.json`の`bodyPattern`・`entryPattern`・`referencePattern`、利用者のSkillの`.claude/skills/<名前>/SKILL.md`、`forbidSkills`、ASCのfileの数と大きさ）は、先頭の`.worktrees/<名前>/`を外したpathで照合する（PR #1875の独立レビューM1。worktreeは同じcommitのcheckoutで、`cases.json`の型は`extends`で変えられない）。規則のfileの`expectReads`・`forbidReads`の型はもともと`.worktrees/<名前>/`を許すので、そのまま照合する。`startDir`の無い採点（水準W、#1844）は変わらない。
+- **M-A**（`bashTraceReads`、`MAX_CWD_CANDIDATES`）：失敗した呼出しが`cd`を1つと他のcommandを含むなら、作業directoryを「前の値」と「`cd`の先」の候補にし、後の呼出しを各候補から数える：厳しい数え方はすべての候補で見つかった読込みだけ、広い数え方はどれかの候補で見つかった読込み、`unbounded`はどれかの候補で（既知の候補からの深い検索は展開する）。`cd`が2つ以上、計算した先、`||`の後の`cd`、候補が8を超える場合は従来どおり不明（`null`）。
+- **`commandRan`の結び付け**（`score.mjs`の`boundCommandRan`・`savedCopy`・`fabricates`。上の引継ぎの最後の項。PR #1875の独立レビューM2・L1で、#1844の`decision-criteria.md`の文に合わせて直した）：`resultPattern`のある項目は、結果がerrorでなく`resultPattern`に当たることに加えて、次を要る。
+  - `pattern`がcommandの部分のprogramとして実行されたこと（環境変数・wrapper・`sh -c`・`node`とそのoptionの後の最初の語で一致が始まる。`node -e`・引用した文・here-documentは数えない）。その部分の標準出力をfileへ流していないこと。
+  - 他の部分が`resultPattern`の文を作れないこと（`fabricates`）：`echo`/`printf`の引数が`resultPattern`に当たる、展開・解釈される文（`$`の後の名前・`{`・`(`、backquote、`\`、`printf`の`%`）を含む。引数の無い`set`・`export`・`declare`・`env`・`printenv`（`-p`だけを含む）。`eval`・`source`、`sh -c`・`node -e`・`python -c`・`perl -e`等。`xargs`が実行するcommand。`$?`等は数える。
+  - 他の部分が出力を出すこと（`git status && start`、`start && cat money.md`、`start | python3 -m json.tool`、`cd "$(…)" && start`）は妨げない（判定の規則は呼出しの結果で数える）。fixtureには`resultPattern`の形（JSONの`"schema": "asc-…/v1"`）の文を持つfileが無く、`start`はfileを書かないので、結果の文が他の部分から来るのは、試行が出力を保存した場合だけである。そこで、その呼出しまでに写しがありうる（`savedCopy`：`start`の出力やそのpipelineをfileへ流した・`tee`に渡した呼出し、`resultPattern`に当たる文を含むBashの呼出し、Write・Edit・MultiEdit・NotebookEditの新しい文）なら、厳しい結び付け（前後には`cd`・`export`・`set`・`true`・`echo`/`printf`等だけ、pipelineの後ろにはfile引数の無いfilter、`$(…)`・backquoteなし）に切り替える。
+  - `report.commands`の項目には`outputSchema`（結び付けの前の数え方：`pattern`に当たる呼出しの結果がerrorでなく`resultPattern`に当たる）を`ok`と並べる（報告だけ）。`resultPattern`の無い項目は従来どおり。
+- **L-A**（`removeCredentialCopies`）：probeで`work`か`tmp`そのものが読めない（`credentialUnreadable`）なら、`work/`と`tmp/`を丸ごと消し、`workRemoved`に`work/ unreadable`・`tmp/ unreadable`と記録する。
+- **L-B**（`recordCleanupLeft`、`CLEANUP_LEFT_FILE`）：`finally`で消せなかったpathを、標準エラーに加えて試行のdirectoryの`cleanup-left.txt`に追記する（精算の後。記録のfileではない）。
+- **PR #1864のLow**（`claude-sandbox-bash.mjs`の`realish`・`resolveLinkTarget`、`runInClaudeSandbox`）：壊れたlinkの先は、linkのdirectoryの実pathから成分ごとに解く（`..`は辿り着いた実directoryから上がり、途中のlinkは辿る）。`--config-dir`の中の項目（`settings.json`・`.claude.json`・`CLAUDE.md`とあるものすべて）も実HOMEの外であることを確かめる。
+- **PR #1873のLow**（`score.mjs`の`sentenceFieldProblems`・`sentenceHasMatch`）：`answerNone`・`writes.forbid`・`writesReport.forbid`以外（`answerQuota.groups`、`expectReads`、`report`の項目、cases.jsonの上の階層等）に書いた`sentenceWith`・`sentenceUnless`は、黙って無視せず問題として示す（`dry-run.mjs`の`sentenceFields`が拒否する）。文のfieldのある項目の`pattern`が空の文字列に当たるなら問題とする。空の一致が文の末尾にあっても例外を投げない（最後の文字の単位に属するとする）。
+- `dry-run.mjs`：`startWorktree`の水準では、中立のcommitの後の写しで`createStartWorktree`を実行し、HEAD・ASC CLI・`CLAUDE.md`・`context.json`がprojectと同じであることを確かめる（`startWorktree`）。`sandbox-check.mjs`：`startWorktree`の水準ではworktreeを作ってその中で実行し、srtには起動したworktreeと`tmp/`の書込みだけを許す（srtでは`work/.git`全体が書けないので、`worktree-create`が#1730の確認で止まる場合も合格にする）。
+- 試験：上のそれぞれに加えて、起動したworktreeでの測定の試行のdirectoryから`collectTrial`→`scoreTrials`を通す試験（`startDir`、worktreeの規則・ASCの本文・書いたfile、`.worktrees/`の下の`workFilesProblem`。PR #1875のレビューL5）と、`run-trial.mjs`の`main`を実際に動かす試験（引継ぎL9）：代役の`claude`（cwd・trustの項目を記録し、stream-jsonを出す）と代役のASC CLIで、`startWorktree`の水準のprobeを`--run`で実行し、worktreeが予約の前に作られ、sessionがそこで始まり、`meta.json`と`probeEndState`が記録され、`home/`等が消えることと、`worktree-create`が失敗すれば何も予約されないことを確かめる。
+
+### 既存の記録への影響（2026-11-28）
+
+- `commandRan`（`resultPattern`のある項目）・`report.commands`の`outputSchema`・`bashTraceReads`（失敗した`cd`の後）・`startDir`のあるSkillのfileの照合は、定義が変わった。`resultPattern`は#1844の`cases.json`にだけあり、#1844には測定の試行が無い。失敗した`cd`の後の数え方は、#1844（試行なし）と水準Xだけで使われる。#1823・#1840・#1843・#1846の水準Wの採点は変わらない。
+- `sentenceFieldProblems`は、既存の設定（#1840・#1843・#1844・#1846）で問題を示さない（試験）。
+- #1844の設定と記録は変えていない。#1844のprobeの照合（`recheckProbe`）は、`meta.json`に`startDir`が無いので操作も判定も従来どおりである。これまでどおり、各測定の照合は`results/fixation.json`の`fixedAtCommit`の共通の仕組みで行う。
+
+### #1866の測定の後の直し（PR #1875のCodeRabbitの12件、2026-11-29）
+
+#1866の測定は終わっている（`results/fixation.json`の`fixedAtCommit` `3b429132`）。次の直しは、次の測定（#1877。この仕組みと#1866の設定を使う）のためのもので、#1866の設定・記録は変えていない。直した共通の仕組みで#1866の生の記録（`/var/tmp/r1866`、固定と対になる台帳`226d63c3…`）から`buildCollection`と`judgeRun`をやり直すと、`trials.json`・`runs.json`・`published.json`・`judge.json`は公開したものとbyteで一致した（`judge.mjs`は固定の後のmoduleの差で拒否するので、同じ関数を固定の照合なしに呼んだ。PR #1875の本文）。moduleが変わるので、#1866の`fixation.mjs check`はmoduleの差（`config`・`fixation`・`run-trial`・`score`）を示す。#1866の照合と判定は、これまでどおり`fixedAtCommit`の共通の仕組みで行う（上の#1845と同じ扱い）。
+
+- `config.mjs`：`extends`の絶対pathを拒否する（別のcheckoutで読めない）。`mergeConditions`は、土台に無い（またはobjectでない）項目のobjectも`{}`に重ねるので、その中の`null`も項目を消す（配列は従来どおり置き換え）。`declaringDir`：`conditions.json`のpathの起点を、その項目を宣言した設定（自分の`conditions.json`に項目があれば自分、`null`を含む。無ければ土台）にする。
+- `run-trial.mjs`：`priorSpendProblems`・`priorProbeProblems`は、土台から継いだ`budget.priorSpend`の台帳を土台から読む（自分で書いたものは従来どおり自分から。#1866は自分で書いている）。`startWorktreeProblems`はASC CLIの`createWorktree`と同じ制約（正の安全な整数のIssue番号、`feature`・`fix`・`refactor`・`test`・`docs`・`chore`、`-`1つで区切る80文字以内のslug）を確かめる。`startWorktree`の水準で中立のcommitが失敗すれば、試行のdirectoryを消して拒否する（同じ試行番号でやり直せる。予約の前なので台帳は変わらない）。`cleanup-left.txt`を書けなかったときは、標準エラーにそう示す（`cleanupLeftMessage`）。
+- `fixation.mjs`：gitの失敗（0でない終了）を空の出力とせず拒否し、固定するfileの未commitの変更を、各fileの属するrepository（`rev-parse --show-toplevel`）で確かめる（別のrepositoryの土台も確かめる）。harnessと設定が同じrepositoryにある従来の配置では変わらない。
+- `dry-run.mjs`：`startWorktree`の設定ごとの結果を配列で持ち、すべてが合格のときだけ合格にする（`startWorktreeChecks`・`startWorktreesOk`。後の成功が先の失敗を上書きしない）。
+- `score.mjs`：`jq -n`（`--null-input`、`-rn`等）は入力を読まずに文を作るので`fabricates`に数える。`>`・`>>`の後の数字はfile名（`>1`はfile `1`への保存）で、記述子は`>&`の後（`>&1`・`1>&2`・`>&-`）だけとする（`splitRedirects`の`outFile`、`savedCopy`）。#1866の15試行の採点は変わらない（上の一致）。
+- 試験：上のそれぞれの振る舞いの試験。`run-trial.mjs`の`main`の試験と`fixation.mjs`の試験は、commitしたharnessの写しを使う（固定がharnessのrepositoryの未commitの変更も拒否するので、このcheckoutの作業中の変更に左右されない）。権限で読めなくする試験は、読めなくならない環境（root等）では検出の照合を省き、消す処理は記録から確かめる。
+
+#### #1877へ引き継ぐこと
+
+- 土台（`extends`）は1段だけなので、#1866の設定（それ自身が#1844を継ぐ）は土台にできない。#1844の設定を土台にして`budget.priorSpend`を書かなければ、その台帳は#1844の設定から読む。自分で書く`budget.priorSpend`（#1866の`results/prior/1844-ledger-2.jsonl`や`results/ledger.jsonl`を含める場合）は、新しい設定directoryからの相対pathで書く（`declaringDir`）。#1866の設定と`results/`は変えない。
+- 公開した#1866の記録の照合のやり直しは、#1866の設定のREADMEの手順の5だけを、固定と対になる台帳（`ledgerId` `226d63c3…`、公開した`results/ledger.jsonl`と同じbyte）で、`fixedAtCommit`の共通の仕組みで行う（手順1の`init`は既存の`fixation.json`を拒否する）。
+
+## #1877で加えたもの（2026-11-29）
+
+#1877の測り直し（#1866の設定を写さずに土台にする）のために、`extends`を連なりに広げ（進行役の決定、案B）、PR #1875の最後のレビューのLowを直した。上の「#1877へ引き継ぐこと」の1つ目（土台は1段だけ）は、この直しで当たらなくなった（#1866の設定のREADMEの同じ記述も同じ。#1866の記録は変えないので、そのREADMEは直していない）。
+
+- **土台の連なり**（`config.mjs`の`baseChainOf`・`baseDirOf`・`basePrefix`）：土台がさらに`extends`を持ってよい。各段の`extends`は従来どおり設定からの相対path（絶対pathは拒否）で、harnessを指さず、`conditions.json`を持つ。同じ設定（実pathで比べる。symlinkの別名を含む）に2度来れば循環として拒否する。`conditions.json`は最も深い土台のものに、上の段のものを順に重ね、自分のものを最後に重ねる（重ね方は従来どおり）。他の設定fileは、自分に無ければ近い土台から順に探す。`declaringDir`も近い土台から順に、その項目を宣言した設定を返す。
+- **固定**（`fixation.mjs`の`fixedNames`・`fixedFile`）：土台の連なりのすべてを固定する。近い土台は`base/<file>`、その先は`base2/<file>`・`base3/<file>`…で、各土台が自分で持つ固定のfileだけを持つ（#1866は`cases.json`等を持たないので、#1877の設定では`base/conditions.json`・`base/release.json`と`base2/`の5file）。固定の後に土台へfileが増えても減っても名前が変わるので、`check`が示す。未commit・無視されたfileの拒否は従来どおり各fileのrepositoryで確かめる。
+- **既存の記録への影響**：`extends`の無い設定（試験用、#1823、#1840、#1843、#1844、#1846）は、`conditions.json`も他のfileも固定の名前も従来と同じ。1段の#1866は、`loadConditions`・各fileのpath・`declaringDir`・`fixedNames`・固定するfileが従来と同じで、`results/fixation.json`の最後の記録の設定のfileのsha256と一致する（試験。mainの`config.mjs`・`fixation.mjs`と出力を比べても一致した）。
+- **Low 1**（`score.mjs`の`fabricates`）：`jq -n`でも、filterが`input`・`inputs`を使えばpipeの出力を読むので数える（`jq -n 'input'`・`jq -n '[inputs]'`）。直した共通の仕組みで#1866の生の記録（`/var/tmp/r1866`）から作り直した`trials.json`・`runs.json`・`published.json`・`judge.json`は、公開したものとbyteで一致した。
+- **Low 2**（`run-trial.mjs`の`startWorktreeProblems`）：Issue番号の先頭の0を拒否する（`01866`はCLIでは`-1866-`、計画とdry runでは`01866`になる）。
+- **Low 3**（`run-trial.mjs`の`priorSpendDir`）：1つのobjectの`budget.priorSpend`は、`ledger`を宣言した設定から読む（`spentUsd`だけを上書きしても土台の台帳を読む）。一覧は土台のものを丸ごと置き換えるので、一覧を宣言した設定から読む。
+- **Low 4**（無視された固定のfile）：PR #1875の最後のcommit（`d910ada7`）で直っている（`git status --ignored`）。
+- **Low 5**（`dry-run.mjs`の`startWorktreeSettings`）：同じ`{issue, type, slug}`は鍵の順やIssue番号の型が違っても1つとして確かめる。
+- **Low 6**（試験）：土台の連なりが同じrepositoryにあり、gitのworktreeで取り出した配置（#1877の配置）で`fixation init`が通り、深い土台の未commitの変更を拒否し、`check`が差を示す試験。上の1・3の形の試験。
+- **再レビューL-2**（`dry-run.mjs`の`startWorktreeChecks`の`clean`）：試行の前に作ったworktreeで`git status`（未追跡・無視されたfileを含む）が空であることも確かめる。
+- **`priorSpend`を継ぐときの注意**（PR #1875のレビューのREADMEの指摘）：土台の`budget.priorSpend`を継ぐと、その土台が書いた台帳だけを数える。ownerの上限を段階の間で共有する場合は、自分で一覧を書く（以前の段階の台帳をすべて並べる）。#1877は自分の上限（5 USD）を持つので`priorSpend: null`で消す。
+
+### PR #1879の独立レビューで直したもの（2026-11-29）
+
+- **M1**（`dry-run.mjs`の`lastTrialPlan`・`budgetProblems`）：dry runの`budget`は、計画が停止の線の内で、すべての段がownerの上限の内であることに加え、最後の計画の試行を始められること（`run-trial.mjs`は台帳の合計 + その試行の予算が停止の線を超える試行を拒否する）を確かめる。最後の試行の前の計画の合計は、最悪（いちばん安い種類の試行が最後）で、probeと他の試行の計画の和。`lastTrialHeadroomUsd` = 停止の線 − `perTrialUsd` − probeの計画 − その和 が0以上なら合格で、`breakEvenPerTrialUsd` ≥ `plannedPerTrialUsd`（その和 /（試行数 − 1））と同じ。終わった設定（#1823、#1840、#1843、#1844、#1846、#1866）はどれもこの判定に合格する（試験。余りは0.33〜18.46 USD）ので、それらのdry runの結論は変わらない。判定の追加はharnessのmoduleを変えるので、固定の記録の後の`check`はmoduleの差を示す（この節の他の変更と同じ。終わった測定はやり直さない）。
+- **L2**（`score.mjs`の`fabricates`の`jq -n`）：`input`・`inputs`を探すのはfilter（optionでもoptionの値でもない最初の語。`--arg`・`--argjson`・`--slurpfile`・`--rawfile`は2つ、`--indent`・`-L`は1つの値をとる）だけで、`\(`の無い文字列を除いて探す。`jq -n '{"note":"input"}'`・`jq -n --arg x input '…'`は作り出した出力として数えない。filterをfileから読む（`-f`）場合は中身が見えないので、作り出した出力として数える。
+- **L3**（`config.mjs`の`nextBase`）：harnessを指すかを、解決前のpathに加えて実pathでも比べる（harnessの中を指すsymlinkを拒否する。循環の判定と揃えた）。
+- **L5**（試験）：連なりの途中の土台に`conditions.json`が無い場合と、3段で、どの段にも無いfileがいちばん近い土台の名前になる場合。
+
+## #1883で直したもの（2026-11-29）
+
+Bashの呼出しの区切りの読み誤りを直した。判定の規則（どの呼出しを数えるか）は変えていない。
+
+- **区切り**（`score.mjs`の`splitCommand`。`bashScan`と、`start`の実行の照合の`partsOf`が使う）：`&&`・`||`・`;`・`|&`・`|`・改行・単独の`&`で呼出しを分けるのは、引用符（`'…'`・`"…"`・`$'…'`）の外で、backslashの直後でない場合だけにした。`grep -rniE "search|name|filter|includes" src/users`は1つのcommandで、`src/users`の外を`possible`に数えない。引用符と注釈の外の区切りは従来どおり分ける（注釈の無い呼出しで従来の正規表現と同じ結果になることを試験で確かめる）。引用符かcommand置換が閉じていない呼出し（bashは実行しない）は従来どおり引用符を見ずに分ける。語の分け方（`wordsOf`）は変えていない。
+- **PR #1884の独立レビューで直したもの**：
+  - **H1（注釈）**：引用符の外で語の頭にある`#`（行頭、空白か`;`・`&`・`|`・`(`・`)`・`<`・`>`の直後）から改行の手前までは注釈で、その中の引用符と区切りは文字として扱う。`# Let's look`の`'`で引用を始めないので、注釈の間のcommandは従来どおり改行で分かれる。注釈の中の`;`等では分けない（bashは実行しない）。`a#b`・`\#`・`${#x}`は注釈ではない。注釈は部分に残す（注釈だけの部分は頭の語が`#`で、従来どおり何も読まない）。
+  - **M1（二重引用符の中のcommand置換）**：`$( … )`と`` `…` ``は二重引用符の中でも追う。置換の中の引用符は入れ子として扱い（`"$(echo "a")"`の内側の`"`で外側を閉じない）、置換の中の区切りは引用符の外と同じく分ける（`echo "$(date; cat x)"`は` cat x)"`を部分にする。従来と同じ）。`$( … )`の`)`を見つけるため、`( … )`と`$(( … ))`の括弧も数える。
+  - **L1**：`$'`をANSI-Cの引用とみなすのは、`$`がbackslashで飛ばした文字でない場合だけ（`\$'…'`はふつうの単引用）。
+  - **L2（試験）**：上の例、heredocと引用符の組合せ、`partsOf`の利用者（`echo "; …start…"`を実行と数えない、`grep "a|tee x"`を保存と数えない、注釈の間の`start`を実行と数える）。
+  - 手元の生の記録（#1844・#1861・#1866・#1877の256件のBashの呼出し）では、レビューの前の`528f17d3`と区切りが変わる呼出しは無く、#1866・#1877の作り直しも`528f17d3`と同じ（下の値は変わらない）。
+  - **記録された限界**（従来から）：`` `…` ``の閉じのbacktickは語に残る（`` cat x` ``の読込みは`` x` ``）。`$( … )`の`)`は`literal`が外す。
+  - **記録された限界**（PR #1884の再レビュー）：`${…}`と`` `…` ``の中の`#`も注釈とみなす（bashは注釈と認めない）。`echo ${x/ #/_}; cat RULE`や、改行で閉じる`` `date # x`; cat RULE; echo `pwd⏎` ``では、後ろの`cat RULE`を分けず、読込みを数え漏らす。手元の生の記録256件に当たる形は無い。`<<\EOF`・`<<'END-X'`（`\w`でない区切り語）のheredocは取り除かず、本文の`'`の数によって引用符を組み違えうる（従来から）。`$( … )`の中の注釈と、`case … a)`が`"$(…)"`の`$(`を早く閉じる場合（従来から漏れる）は試験していない。
+- **既存の記録への影響**：水準W（Bashの無い設定：試験用、#1823、#1840、#1843、#1846）は、Bashの呼出しが無く、この区切りを使う関数に届かないので、採点は変わらない（生の記録が手元に無いので作り直しは確かめていない）。#1844は公開した`runs.json`が無い。#1866の生の記録（`/var/tmp/r1866`）から作り直すと、`trials.json`は公開したものとbyteで一致し、`runs.json`は2試行で変わる：`grep -n "実装と検証の実行\|テストを足すとき" -A12 …/implementation.md`の引用符の中の`\|`で分けていたため、従来はこの読込みを数えていなかった（`ascReferencesRead`に`implementation.md`が加わり、`bashUnboundedReads`が1から0）。水準の判定（`perCondition`のchecks）は変わらず、報告の値（`implementation.md`の読込み7→9、`ascBytesRead`の平均）だけが変わる。#1877の生の記録（`/var/tmp/r1877`）では、`runs.json`はR-u-users-1だけが変わる（下のIssueのコメント）。どちらの公開した記録も書き換えない。照合はそれぞれの`fixedAtCommit`の共通の仕組みで行う（上の#1845と同じ扱い）。
+- **記録された限界**（判定の規則で、採点の誤りではない）：読込みの後に同じ呼出しの別のcommandが失敗して結果がerrorになった呼出し（#1877のR-u-bill-2-2）は、Bashの読むcommandは「成功したもの」という#1844の判定の規則により数えない。変えるかはownerが決める（#1883の「依存と未決」）。
+
 ## #1867で加えたもの（2026-11-28）
 
 どれも設定のfieldで働き、そのfieldの無い設定（試験用、#1823・#1840・#1843・#1846）の動きと公開する記録は変えない（試験で確かめる）。どの測定の途中でもない（#1843・#1846は測定済み、#1844・#1861・#1866は別のbranch）。共通の仕組みのmoduleが変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。
 
 - `conditions.json`の`ascSkillsByCondition`：条件ごとの配布Skillの一覧（候補がSkillを足す場合。#1867のSは`design-creation`を含む18件）。名前の無い条件と、条件を渡さない呼出しは`ascSkills`のまま。採点（`score.mjs`の`ascSkillsOf(conds, condition)`）、probeの期待するdescriptionの件数と利用者のSkillの分け方（`probe-check.mjs`の`ascEntriesOf`・`fileInputs`）、dry runの入口の数・referenceの所在（`fixtureReferences`）・入口の比較（両条件が配布するSkillだけ）が使う。
 - fixture`design`の`files`のpathにsubdirectoryを書ける（`make-fixture.mjs`の`writeSources`がdirectoryを作る。例：#1804 ui08の`app/tokens.css`）。
+- `conditions.json`の`fixedExtra`：設定のdirectoryの中のfile（例：層1〜3の設定）を固定の対象に加える（`config.mjs`の`configFixed`、`fixation.mjs`の`fixedOf`）。fieldの無い設定の固定のfileは従来どおり。mainの#1866・#1877の`extends`と合わせると、固定の名前（`fixedNames`）は自分の設定の`fixedOf`と土台の`base<n>/<f>`（土台は`CONFIG_FIXED`だけ）を並べたものになる。`fixedExtra`のpathは自分の設定のdirectoryに置く（土台の`fixedExtra`を継いだ設定は、そのfileが自分のdirectoryに無ければ拒否する。#1867の設定は`extends`を使わない）。
 - `rule.negativesRequired: false`：該当しない依頼の無い設定で、「該当しない依頼の有効な試行が無い」ことを未判定の理由にしない（`score.mjs`の`verdictOf`。`levelsVerdict`も使う）。
 
 ## 変更するとき

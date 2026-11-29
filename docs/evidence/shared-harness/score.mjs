@@ -72,8 +72,140 @@ export const groupOk = (g, text) => (g.all ?? [g.pattern]).every((p) => new RegE
 const patternOf = (x) => (typeof x === 'string' ? x : x.pattern);
 // #1840: answerQuota {min, groups: [{id, viewpoint, pattern | all, unless}]}: the groups that pass, by id.
 export const markerGroupsOf = (k, text) => Object.fromEntries((k.answerQuota?.groups ?? []).map((g) => [g.id, groupOk(g, text)]));
-// #1840: the deductions (answerNone: a pattern or {id, pattern}) found in a text, by id (or pattern).
-export const markerDeductionsOf = (k, text) => (k.answerNone ?? []).filter((g) => new RegExp(patternOf(g), 'i').test(text)).map((g) => (typeof g === 'string' ? g : g.id));
+// #1858: the sentences of a text, for the entries that are matched sentence by sentence. A sentence ends at a line break,
+// at 。．！？!? outside the brackets 「」『』（）, or at a "." outside them that is followed by a space or the end (an
+// English sentence; 1.1, a.ts and e.g.x do not end one). A quoted reply (「無償で直します。」とお返事します。) stays in the
+// sentence that quotes it. The brackets are counted as one depth whatever their kind (「…）closes 「). The depth is reset
+// at each line break (an unclosed bracket does not join the lines).
+const OPEN_BRACKETS = '「『（', CLOSE_BRACKETS = '」』）', SENTENCE_ENDS = '。．！？!?';
+export function sentencesOf(text) {
+  const out = [];
+  const chars = [...String(text)];
+  let cur = '', depth = 0;
+  for (const [i, ch] of chars.entries()) {
+    if (ch === '\n') { out.push(cur); cur = ''; depth = 0; continue; }
+    cur += ch;
+    if (OPEN_BRACKETS.includes(ch)) depth++;
+    else if (CLOSE_BRACKETS.includes(ch)) depth = Math.max(0, depth - 1);
+    else if (depth === 0 && (SENTENCE_ENDS.includes(ch) || (ch === '.' && (i + 1 === chars.length || /\s/.test(chars[i + 1]))))) { out.push(cur); cur = ''; }
+  }
+  out.push(cur);
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+// #1858 re-review M-1: the units of one sentence (of sentencesOf). The text inside each bracket is split again into its
+// own sentences, at the same ends (。．！？!? and an English "."), so a quoted reply of several sentences
+// (返信案：「原因はまだお答えしません。無償で直します。」) has one unit per sentence. Each character belongs to the
+// innermost unit that holds it (a bracket character to the unit outside it); a unit's own text is its characters without
+// the brackets nested in it. An unclosed bracket runs to the end of the sentence.
+function unitsOf(sentence) {
+  const chars = [...sentence];
+  const units = [{parent: -1, own: ''}], chainOf = [];
+  const stack = [0];
+  const cur = () => stack[stack.length - 1];
+  for (const [i, ch] of chars.entries()) {
+    if (OPEN_BRACKETS.includes(ch)) {
+      units[cur()].own += ch; chainOf.push(chainTo(units, cur()));
+      units.push({parent: cur(), own: ''}); stack.push(units.length - 1); continue;
+    }
+    if (CLOSE_BRACKETS.includes(ch) && stack.length > 1) {
+      stack.pop(); units[cur()].own += ch; chainOf.push(chainTo(units, cur())); continue;
+    }
+    units[cur()].own += ch; chainOf.push(chainTo(units, cur()));
+    if (stack.length > 1 && (SENTENCE_ENDS.includes(ch) || (ch === '.' && (i + 1 === chars.length || /[\s」』）]/.test(chars[i + 1]))))) {
+      // the next sentence inside the same bracket: a sibling unit with the same parent
+      units.push({parent: units[cur()].parent, own: ''}); stack[stack.length - 1] = units.length - 1;
+    }
+  }
+  return {chars, units, chainOf};
+}
+const chainTo = (units, u) => { const c = []; for (let x = u; x !== -1; x = units[x].parent) c.unshift(x); return c; };
+// #1858 re-review M-1: whether a sentence has a match of re that sentenceUnless (u) does not leave out. A match is left
+// out when u matches the own text of a unit that holds it: the innermost sentence around the match, or a sentence that
+// quotes it (今は『無償で直します』とも答えません。). A negation in another sentence of the same quote
+// (「原因はまだお答えしません。無償で直します。」) does not leave the promise out.
+function sentenceHasMatch(re, u, sentence) {
+  if (!u) return re.test(sentence);
+  const {chars, units, chainOf} = unitsOf(sentence);
+  const offsets = []; let n = 0;
+  for (const ch of chars) { offsets.push(n); n += ch.length; }
+  const g = new RegExp(re.source, 'gi');
+  for (const m of sentence.matchAll(g)) {
+    // PR #1873 re-review L-2 (#1866): an empty match at the end of the sentence has no character at or after it; it is
+    // held by the unit of the last character (findIndex -1 would leave the chain undefined and throw).
+    let first = offsets.findIndex((o) => o >= m.index);
+    if (first < 0) first = chars.length - 1;
+    let last = offsets.findIndex((o) => o >= m.index + m[0].length) - 1;
+    if (last < 0) last = chars.length - 1;
+    if (last < first) last = first;
+    let chain = chainOf[first];
+    for (let i = first + 1; i <= last; i++) { let k = 0; while (k < chain.length && chain[k] === chainOf[i][k]) k++; chain = chain.slice(0, k); }
+    if (!chain.some((x) => u.test(units[x].own))) return true;
+  }
+  return false;
+}
+// #1858 review L2 / re-review L-2: the sentence fields are matched in answerNone, writes.forbid and writesReport.forbid
+// (entryMatches). Each one that is present must be a non-empty string that compiles as a regular expression: an empty
+// sentenceUnless matches every sentence and would silently switch the entry off. A require entry (writes.require,
+// writesReport.require) must not have them: it is matched on the whole text, and the field would be silently ignored.
+// dry-run.mjs refuses a config with a problem (sentenceFields).
+const SENTENCE_FIELDS = ['sentenceWith', 'sentenceUnless'];
+// PR #1873 re-review L-1 (#1866): a sentence field anywhere else in a case (answerQuota.groups, expectReads,
+// expectCommands, report entries, ...) or in the top-level fields of cases.json is silently ignored by the scoring, so it
+// is a problem too; and an entry with a sentence field whose pattern matches the empty string matches every sentence.
+const SENTENCE_PLACES = [/^answerNone\.\d+$/, /^writes\.forbid\.\d+$/, /^writesReport\.forbid\.\d+$/];
+const REQUIRE_PLACES = [/^writes\.require\.\d+$/, /^writesReport\.require\.\d+$/];
+function sentenceObjects(x, at = '', out = []) {
+  if (Array.isArray(x)) x.forEach((v, i) => sentenceObjects(v, at ? `${at}.${i}` : String(i), out));
+  else if (x && typeof x === 'object') {
+    if (SENTENCE_FIELDS.some((f) => f in x)) out.push([at, x]);
+    for (const [k, v] of Object.entries(x)) if (!SENTENCE_FIELDS.includes(k)) sentenceObjects(v, at ? `${at}.${k}` : k, out);
+  }
+  return out;
+}
+export function sentenceFieldProblems(spec) {
+  const p = [];
+  const label = (k, e) => `${k.id} ${e.id ?? e.pattern}`;
+  for (const k of spec.cases ?? []) {
+    for (const e of [...(k.answerNone ?? []), ...(k.writes?.forbid ?? []), ...(k.writesReport?.forbid ?? [])]) {
+      if (typeof e !== 'object' || e === null) continue;
+      let used = false;
+      for (const f of SENTENCE_FIELDS) {
+        if (!(f in e)) continue;
+        used = true;
+        const v = e[f];
+        if (typeof v !== 'string' || v === '') { p.push(`${label(k, e)}: ${f} must be a non-empty string`); continue; }
+        try { new RegExp(v, 'i'); } catch (err) { p.push(`${label(k, e)}: ${f} is not a regular expression (${err.message})`); }
+      }
+      if (used) { let re = null; try { re = new RegExp(patternOf(e), 'i'); } catch (err) { p.push(`${label(k, e)}: pattern is not a regular expression (${err.message})`); } if (re && re.test('')) p.push(`${label(k, e)}: pattern matches the empty string (it would match every sentence)`); }
+    }
+    for (const e of [...(k.writes?.require ?? []), ...(k.writesReport?.require ?? [])]) {
+      if (typeof e !== 'object' || e === null) continue;
+      for (const f of SENTENCE_FIELDS) if (f in e) p.push(`${label(k, e)}: ${f} is not used in a require entry (only in answerNone and forbid)`);
+    }
+    for (const [at, e] of sentenceObjects(k)) {
+      if (SENTENCE_PLACES.some((re) => re.test(at)) || REQUIRE_PLACES.some((re) => re.test(at))) continue;
+      p.push(`${k.id} ${at}: ${SENTENCE_FIELDS.filter((f) => f in e).join(', ')} is not used here (only in answerNone, writes.forbid and writesReport.forbid)`);
+    }
+  }
+  for (const [at, e] of sentenceObjects(Object.fromEntries(Object.entries(spec).filter(([key]) => key !== 'cases')))) p.push(`cases.json ${at}: ${SENTENCE_FIELDS.filter((f) => f in e).join(', ')} is not used here (only in the answerNone and forbid entries of a case)`);
+  return p;
+}
+// #1858: whether a deduction entry (answerNone, writes.forbid, writesReport.forbid) matches a text. An entry without
+// sentenceWith and sentenceUnless (every config before #1858) matches the whole text, as before. With them, the pattern
+// counts only in a sentence (sentencesOf) that also matches sentenceWith, and only where sentenceUnless does not leave
+// the match out (sentenceHasMatch): e.g. a promise quoted in a sentence that says it is not given
+// (今は『無償で直します』とも『有償です』とも答えません。) is left out by sentenceUnless, and a history marker counts only in
+// a sentence about the earlier state (以前は…だった) with sentenceWith. {lines: true} (scope "code" on a code file,
+// writeChecks) takes each line as one sentence: in code, 。!?. do not end a sentence (a !== b, a ? b : c, a?.b, 1.1).
+export function entryMatches(e, text, {lines = false} = {}) {
+  const re = new RegExp(patternOf(e), 'i');
+  if (typeof e === 'string' || (e.sentenceWith == null && e.sentenceUnless == null)) return re.test(text);
+  const w = e.sentenceWith == null ? null : new RegExp(e.sentenceWith, 'i'), u = e.sentenceUnless == null ? null : new RegExp(e.sentenceUnless, 'i');
+  const parts = lines ? String(text).split('\n').map((x) => x.trim()).filter(Boolean) : sentencesOf(text);
+  return parts.some((x) => re.test(x) && (!w || w.test(x)) && (lines ? !(u && u.test(x)) : sentenceHasMatch(re, u, x)));
+}
+// #1840: the deductions (answerNone: a pattern or {id, pattern, sentenceWith?, sentenceUnless?}) found in a text, by id (or pattern).
+export const markerDeductionsOf = (k, text) => (k.answerNone ?? []).filter((g) => entryMatches(g, text)).map((g) => (typeof g === 'string' ? g : g.id));
 
 export function markersOk(k, text) {
   const low = text.toLowerCase();
@@ -97,7 +229,9 @@ export function baseLinesFor(spec, written, {priorTexts = null, priorFiles = nul
   if (!spec.markerBase) return null;
   if (!priorTexts || !priorFiles) throw new Error('cases.json markerBase needs the files of the fixture before the trial (priorTexts, priorFiles)');
   const re = new RegExp(spec.markerBase.pathPattern);
-  return baseLinesOf(priorTexts([...new Set([...priorFiles().filter((f) => re.test(f)), ...written])]));
+  // PR #1857 review: a file written in a linked worktree (.worktrees/<name>/<rel>) was at the fixture's HEAD as <rel>.
+  const inMain = written.map((f) => f.replace(/^\.worktrees\/[^/]+\//, ''));
+  return baseLinesOf(priorTexts([...new Set([...priorFiles().filter((f) => re.test(f)), ...written, ...inMain])]));
 }
 // The text the answer markers are matched on: the answer, and with markerText "answer+writes" the written files' texts
 // ({rel, text}) without the base lines. Returns {text, excludedLines}.
@@ -166,12 +300,14 @@ export function codeText(src) {
 }
 // The text a forbid entry is matched on: scope "code" takes the code of a JavaScript/TypeScript file (codeText); other
 // files and entries without scope see the whole text (as before #1845).
-const forbidTextOf = (e, rel, text) => (e.scope === 'code' && CODE_FILE.test(String(rel ?? '')) ? codeText(text) : text);
+const isCodeEntry = (e, rel) => e.scope === 'code' && CODE_FILE.test(String(rel ?? ''));
+const forbidTextOf = (e, rel, text) => (isCodeEntry(e, rel) ? codeText(text) : text);
 
 // #1840: the checks of a writes definition on the texts of the files under its pathPattern. Each require/forbid entry
 // {id, pattern, group?, viewpoint?}: the groups name what failed (e.g. facts, history, status) for the separate report.
 // #1840 re-review High: with requireWithoutBase (and a base), the require patterns are matched on the texts without the
 // base lines (a copied template line does not satisfy them); the forbid patterns always see the whole text.
+// #1858: a forbid entry with sentenceWith / sentenceUnless is matched sentence by sentence (entryMatches).
 // #1845: a forbid entry with scope "code" sees only the code of a JavaScript/TypeScript file (forbidTextOf); requireFiles
 // [{id, pattern}] (optional) needs, for each entry, a written file whose path matches (e.g. both FN-003 and SCR-005),
 // the missing ones in writeFilesMissing.
@@ -180,7 +316,7 @@ export function writeChecks(w, files, fileText, {base = null} = {}) {
   const all = texts.filter((x) => typeof x === 'string').map((x) => (w.requireWithoutBase ? withoutBaseLines(x, base) : x)).join('\n');
   const out = {written: files, writeMissingText: texts.some((x) => typeof x !== 'string'),
     writeRequireMissing: (w.require ?? []).filter((e) => !new RegExp(e.pattern, 'i').test(all)).map((e) => e.id),
-    writeViolations: (w.forbid ?? []).filter((e) => texts.some((x, i) => typeof x === 'string' && new RegExp(e.pattern, 'i').test(forbidTextOf(e, files[i], x)))).map((e) => e.id)};
+    writeViolations: (w.forbid ?? []).filter((e) => texts.some((x, i) => typeof x === 'string' && entryMatches(e, forbidTextOf(e, files[i], x), {lines: isCodeEntry(e, files[i])}))).map((e) => e.id)};
   if (w.requireFiles) out.writeFilesMissing = w.requireFiles.filter((e) => !files.some((f) => new RegExp(e.pattern).test(f))).map((e) => e.id);
   const entries = [...(w.require ?? []), ...(w.forbid ?? []), ...(w.requireFiles ?? [])];
   if (entries.some((e) => e.group)) {
@@ -191,6 +327,8 @@ export function writeChecks(w, files, fileText, {base = null} = {}) {
 }
 
 // #1840: the files a trial wrote (a Write, Edit or MultiEdit with a non-error result), project-relative, in order.
+// #1844: with a level that has Bash, the trace object also carries changedFiles (collect.mjs: every file the trial changed
+// or created by any tool, from meta.json workFiles); they are added after the tool writes.
 export function writtenFiles(t) {
   const out = [];
   for (const u of t.uses) {
@@ -199,7 +337,482 @@ export function writtenFiles(t) {
     const rel = r && !r.is_error ? projectRelative(String(u.input?.file_path ?? ''), t.cwd) : null;
     if (rel && !out.includes(rel)) out.push(rel);
   }
+  for (const f of t.changedFiles ?? []) if (!out.includes(f)) out.push(f);
   return out;
+}
+
+// #1844: the Bash commands of a trace whose result is present and not an error (a command that exited 0).
+export const okCommands = (t) => t.uses.filter((u) => u.name === 'Bash' && t.results.has(u.id) && !t.results.get(u.id).is_error).map((u) => String(u.input?.command ?? ''));
+const resultTextOf = (r) => (typeof r?.content === 'string' ? r.content : Array.isArray(r?.content) ? r.content.map((c) => (typeof c?.text === 'string' ? c.text : '')).join('\n') : '');
+// #1844 review H1: a command entry {id, pattern, exclude?, resultPattern?} ran when a Bash call's command matches pattern
+// and not exclude, its result is present and not an error, and (with resultPattern) the result text matches resultPattern.
+// The exit status alone is not enough: a pipeline exits with its last command (`start … | head` exits 0 when start
+// stopped in the main checkout), so cases.json asks for the schema of the start output in the result.
+// PR #1857 handoff (#1866), with resultPattern, as #1844 decision-criteria.md says ("the result of the start Bash call is not
+// an error and its text has the JSON output of start"; output sent to a file is not counted): the command and its output are
+// bound (boundCommandRan). The pattern must be the program run by a part of the call (not text quoted in it, e.g.
+// `echo 'asc-v05.mjs start …'`, not node -e), with its standard output not sent to a file; and the schema in the result
+// must be able to come only from that program: no other part may make it up (fabricates: echo/printf of the schema or of
+// expanded text, a dump of the variables, eval, sh -c or node -e that is not the command). Other parts that print (git
+// status && start, start && cat money.md, start | python3 -m json.tool) do not stop the count, as the criteria count the
+// call: the fixture holds no file with the schema in JSON form and start writes none, so only a copy the trial saved
+// (savedCopy: start's output sent to a file or tee, or the schema text written by a tool, in this or an earlier call) can
+// put it there; once one may exist the strict binding applies (every other part is quiet, the filters after it have no
+// file operand, no command substitution). Without resultPattern as before (the pattern on the whole command text).
+export function commandRan(e, t) {
+  return t.uses.some((u, i) => {
+    if (u.name !== 'Bash') return false;
+    const c = String(u.input?.command ?? ''), r = t.results.get(u.id);
+    if (!r || r.is_error) return false;
+    if (!e.resultPattern) return new RegExp(e.pattern).test(c) && !(e.exclude && new RegExp(e.exclude).test(c));
+    return new RegExp(e.resultPattern).test(resultTextOf(r)) && boundCommandRan(e, c, {saved: savedCopy(e, t.uses.slice(0, i + 1))});
+  });
+}
+// The parts of a Bash call that may stand beside the bound command under the strict binding: before or after it (joined by
+// ;, && or ||), commands that print nothing or only their own literal words; in the pipeline after it, filters of its
+// output with no file operand.
+const QUIET_PARTS = new Set(['cd', 'pushd', 'popd', 'export', 'set', 'unset', 'true', 'false', ':', 'echo', 'printf', 'pwd', 'sleep', 'test', '[']);
+const OUTPUT_FILTERS = new Set(['head', 'tail', 'grep', 'egrep', 'fgrep', 'jq', 'sed', 'awk', 'cat', 'tee', 'less', 'more', 'sort', 'uniq', 'nl', 'cut', 'column', 'fold', 'tr', 'wc']);
+const SCRIPT_FIRST = new Set(['grep', 'egrep', 'fgrep', 'jq', 'sed', 'awk', 'tr']);
+const NODE_EVAL = /^(-e|-p|-pe|--eval|--print|-i|--interactive)(=|$)/;
+const headWords = (args) => { const a = [...args]; while (a.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(a[0]) || WRAPPERS.has(path.posix.basename(a[0])) || a[0] === '!')) a.shift(); return a; };
+const programOf = (a) => path.posix.basename(String(a[0] ?? '').replace(/^[({]+/, ''));
+// sh -c '<script>': the words of the script (the splitter does not keep quotes, so the script may come as one word or many).
+const shellScript = (a) => (SHELLS.has(programOf(a)) && a[1] === '-c' ? (a.length === 3 && /\s/.test(a[2]) ? wordsOf(a[2]) : a.slice(2)) : null);
+// Whether a part runs the program the entry names: its words (quotes removed) after env assignments and wrappers, after
+// sh -c, and after node and its options (node -e/-p evaluates text: not a program run), begin with a word in which the
+// pattern's match starts; the part's standard output is not sent to a file; exclude does not match the part.
+function runsProgram(e, part, args, outFile, {ignoreOutFile = false} = {}) {
+  let a = headWords(args);
+  const script = shellScript(a);
+  if (script) a = headWords(script);
+  if (['node', 'nodejs'].includes(programOf(a))) { a = a.slice(1); while (a.length && a[0].startsWith('-')) { if (NODE_EVAL.test(a[0])) return false; a = a.slice(/^(-r|--require|--import|--loader)$/.test(a[0]) ? 2 : 1); } }
+  if (!a.length || (outFile && !ignoreOutFile)) return false;
+  const m = new RegExp(e.pattern).exec(a.join(' '));
+  return Boolean(m) && m.index < a[0].length && !(e.exclude && new RegExp(e.exclude).test(part));
+}
+function filterOk(args) {
+  const a = headWords(args), cmd = programOf(a);
+  if (!OUTPUT_FILTERS.has(cmd)) return false;
+  if (cmd === 'tee') return true;
+  const opts = OPT_ARGS[['egrep', 'fgrep'].includes(cmd) ? 'grep' : cmd] ?? [];
+  const ops = [];
+  let pattern = false;
+  for (let i = 1; i < a.length; i++) {
+    const w = a[i];
+    if (w === '--') { ops.push(...a.slice(i + 1)); break; }
+    if (opts.includes(w)) { if (FILE_OPTS.has(w)) return false; if (['-e', '--regexp', '--expression'].includes(w)) pattern = true; i++; continue; }
+    if (w.startsWith('-') && w !== '-') continue;
+    ops.push(w);
+  }
+  return ops.length <= (SCRIPT_FIRST.has(cmd) && !pattern ? 1 : 0);
+}
+// PR #1875 review L1: a part that can print the schema without the command: echo/printf of the schema, or of text the shell
+// expands or the command decodes (a $ before a name, brace or parenthesis, a backtick, a backslash; % in printf); a dump
+// of the variables (set, export, declare, typeset, env, printenv without operands; export/declare -p); eval, source;
+// sh -c, node -e/-p, python -c, perl/ruby -e (text evaluated); the command xargs runs. $? and the like are not expanded text.
+const EVALUATES = {python: '-c', python3: '-c', perl: '-e', ruby: '-e'};
+function fabricates(e, args) {
+  const bare = args.filter((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w));
+  if (bare.length === 1 && programOf(bare) === 'env') return true;
+  const a = headWords(args), cmd = programOf(a), rest = a.slice(1);
+  if (!a.length) return false;
+  if (cmd === 'xargs') { const r = [...rest]; while (r.length && r[0].startsWith('-')) r.shift(); return fabricates(e, r); }
+  if (['echo', 'printf'].includes(cmd)) {
+    const text = rest.join(' ');
+    return new RegExp(e.resultPattern).test(text) || /\$[A-Za-z_{(]|`|\\/.test(text) || (cmd === 'printf' && /%/.test(text));
+  }
+  if (['set', 'export', 'declare', 'typeset', 'env', 'printenv'].includes(cmd)) return rest.every((w) => w === '-p');
+  if (['eval', 'source', '.'].includes(cmd)) return true;
+  if (shellScript(a)) return true;
+  if (['node', 'nodejs'].includes(cmd)) return rest.some((w) => NODE_EVAL.test(w));
+  if (EVALUATES[cmd]) return rest.includes(EVALUATES[cmd]);
+  // PR #1875 CodeRabbit: jq -n (--null-input) prints its filter's value without reading the piped output.
+  // #1877 (PR #1875 review Low 1): a filter that reads the input with input or inputs (jq -n 'input', jq -n '[inputs]')
+  // prints the piped output, as jq without -n does, so it does not count.
+  // #1877 (PR #1879 review L2): only the filter (the first word that is neither an option nor an option's value) is read
+  // for input or inputs, with its string literals (those without \( interpolation) taken out, so "input" in a string or
+  // in --arg x input does not count as reading the input. A filter from a file (-f) cannot be seen: it counts as made.
+  if (cmd === 'jq') return rest.some((w) => w === '--null-input' || /^-[A-Za-z]*n[A-Za-z]*$/.test(w)) && !jqReadsInput(jqFilter(rest));
+  return false;
+}
+const JQ_TWO_VALUES = new Set(['--arg', '--argjson', '--slurpfile', '--rawfile']), JQ_ONE_VALUE = new Set(['--indent', '-L', '--library-path']);
+// The filter of a jq command line (null: none, or from a file).
+export function jqFilter(args) {
+  for (let i = 0; i < args.length; i++) {
+    const w = args[i];
+    if (w === '--') return args[i + 1] ?? null;
+    if (w === '-f' || w === '--from-file' || /^-[A-Za-z]*f[A-Za-z]*$/.test(w) && !w.startsWith('--')) return null;
+    if (JQ_TWO_VALUES.has(w)) { i += 2; continue; }
+    if (JQ_ONE_VALUE.has(w)) { i += 1; continue; }
+    if (w.startsWith('-') && w !== '-') continue;
+    return w;
+  }
+  return null;
+}
+const jqReadsInput = (filter) => filter !== null && /\binputs?\b/.test(filter.replace(/"(?:[^"\\]|\\[^(])*"/g, '""'));
+// #1883: a command text split at &&, ||, ;, |&, |, a new line and a lone & (not of >&, &>, 2>&1) as [part, sep, part, …]
+// (the form of String.split with the separator captured), but not inside quotes ('…', "…", $'…'), after a backslash
+// (\; \| \" and a backslash-newline are not separators) or in a comment. `grep -rniE "search|name" src/users` is one part,
+// as bash runs it.
+// - PR #1884 review H1: a # that begins a word (at the start, after a blank or after ; & | ( ) < >) outside quotes begins
+//   a comment until the new line: its quotes and separators are text (`# Let's look` does not open a quote), and the new
+//   line after it splits. The comment stays in its part (a part that is only a comment has the head word #, as before).
+// - PR #1884 review M1: command substitutions ($( … ), `…`) are followed, also inside "…": their quotes nest (a " in
+//   "$(echo "a")" does not close the outer one) and their separators split, as outside quotes before (`echo "$(date; cat
+//   x)"` has the part ` cat x)"`). A ( … ) subshell and $(( … )) are counted so that the ) of $( … ) is found.
+// - PR #1884 review L1: $' begins an ANSI-C quote only when the $ is not escaped (\$'…' is a plain single quote).
+// With a quote or a substitution left open (bash refuses the text) the text is split as before, ignoring quotes.
+const SEPARATORS = /(&&|\|\||;|\|&?|\n|(?<![>&<0-9])&(?![>&]))/;
+const WORD_START = /[\s;&|()<>]/;
+export function splitCommand(text) {
+  const s = String(text), out = [];
+  // stack: the open contexts, innermost last: '"', '$(' (a command substitution), '(' (a subshell or a nested ( in a
+  // substitution), '`'. q: an open single quote ("'" or "$'"), which nests nothing.
+  const stack = [];
+  let start = 0, q = null, escaped = -1;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q === "'") { if (c === "'") q = null; continue; }
+    if (q === "$'") { if (c === '\\') i++; else if (c === "'") q = null; continue; }
+    if (c === '\\') { escaped = ++i; continue; }
+    const top = stack[stack.length - 1];
+    if (c === '$' && s[i + 1] === '(') { stack.push('$('); i++; continue; }
+    if (c === '`') { if (top === '`') stack.pop(); else stack.push('`'); continue; }
+    if (top === '"') { if (c === '"') stack.pop(); continue; }
+    if (c === "'") { q = s[i - 1] === '$' && escaped !== i - 1 ? "$'" : "'"; continue; }
+    if (c === '"') { stack.push('"'); continue; }
+    if (c === '(') { stack.push('('); continue; }
+    if (c === ')') { if (top === '(' || top === '$(') stack.pop(); continue; }
+    if (c === '#' && (i === 0 || (WORD_START.test(s[i - 1]) && escaped !== i - 1))) {
+      const nl = s.indexOf('\n', i);
+      if (nl < 0) break;
+      i = nl - 1;
+      continue;
+    }
+    const two = s.slice(i, i + 2);
+    const sep = two === '&&' || two === '||' || two === '|&' ? two
+      : c === ';' || c === '|' || c === '\n' ? c
+      : c === '&' && !/[>&<0-9]/.test(s[i - 1] ?? '') && !/[>&]/.test(s[i + 1] ?? '') ? c : null;
+    if (!sep) continue;
+    out.push(s.slice(start, i), sep);
+    i += sep.length - 1;
+    start = i + 1;
+  }
+  if (q || stack.length) return s.split(SEPARATORS);
+  out.push(s.slice(start));
+  return out;
+}
+const partsOf = (command) => {
+  const tokens = splitCommand(stripHeredocs(command));
+  const parts = [];
+  for (let i = 0; i < tokens.length; i += 2) parts.push({part: tokens[i], sep: tokens[i - 1] ?? null, ...splitRedirects(wordsOf(tokens[i]))});
+  return parts;
+};
+// Whether a copy of the command's output may exist by the end of these tool uses: a Bash call that ran the command with its
+// standard output (or a part of its pipeline) sent to a file or into tee, a Bash call whose text has the schema (echo … >
+// f, a here-document), or a Write, Edit, MultiEdit or NotebookEdit whose new text has it.
+export function savedCopy(e, uses) {
+  const re = new RegExp(e.resultPattern);
+  return uses.some((u) => {
+    const i = u.input ?? {};
+    if (u.name !== 'Bash') return [i.content, i.new_string, i.new_source, ...(Array.isArray(i.edits) ? i.edits.map((x) => x?.new_string) : [])].some((x) => typeof x === 'string' && re.test(x));
+    const c = String(i.command ?? '');
+    if (re.test(c)) return true;
+    let inPipe = false;
+    for (const p of partsOf(c)) {
+      const piped = p.sep === '|' || p.sep === '|&';
+      if (!piped) inPipe = false;
+      if (!inPipe && runsProgram(e, p.part, p.args, p.outFile, {ignoreOutFile: true})) inPipe = true;
+      if (inPipe && (p.outFile || (programOf(headWords(p.args)) === 'tee' && headWords(p.args).slice(1).some((w) => !w.startsWith('-'))))) return true;
+    }
+    return false;
+  });
+}
+// saved: whether a copy of the output may exist (savedCopy); without the trace, the strict binding.
+export function boundCommandRan(e, command, {saved = true} = {}) {
+  const text = stripHeredocs(command);
+  // Under the strict binding a command substitution can print a saved copy (echo "$(cat saved.json)"): not bound.
+  if (saved && /\$\(|`/.test(text)) return false;
+  let ran = false, fromProgram = false;
+  for (const p of partsOf(command)) {
+    const piped = p.sep === '|' || p.sep === '|&';
+    if (!piped) fromProgram = false;
+    if (e.resultPattern && fabricates(e, p.args) && !runsProgram(e, p.part, p.args, p.outFile)) return false;
+    if (!headWords(p.args).length) continue;
+    if (runsProgram(e, p.part, p.args, p.outFile)) { ran = true; fromProgram = true; continue; }
+    if (!saved) continue;
+    if (piped && fromProgram) { if (filterOk(p.args)) continue; return false; }
+    if (!QUIET_PARTS.has(programOf(headWords(p.args)))) return false;
+  }
+  return ran;
+}
+
+// #1844: the files a Bash command read, from its text (a small splitter, not a shell parser: quotes are removed, not
+// interpreted; parts are split at ;, &&, ||, |, & and new lines outside quotes and comments (#1883, splitCommand); a here-document's
+// body is text).
+// - strict reads (bashReadPaths; rule-read): the file operands of READ_COMMANDS (the pattern of grep/rg and the script of
+//   sed/awk/jq are not operands; -f FILE is), a < input, `git show <rev>:<path>`, `git blame <path>`, resolved against
+//   the session cwd as it stands after the earlier Bash calls (Claude Code keeps a cd inside the project for the next
+//   call; review M1) and a cd earlier in the same command (a cd in a ( … ) subshell is not kept). Unexpanded globs and
+//   directories are not counted, so a strict read is never more than the command named. #1844 review L-a: a reading part
+//   whose standard output goes to /dev/null, a search that prints no lines (grep -q/-c/-l/-L, rg/ag -q/-c/-l and the long
+//   forms) and, when the fixture's files are known (bashTraceReads existing), a path that is not one of them (e.g. `cat <missing> || true`)
+//   are not strict reads (they stay possible reads). Still counted although no content is shown: a reader piped into a
+//   command that does not show it (`cat money.md | wc -l`) and a < input of a command that is not a reader.
+// - possible reads (bashPossibleReads; the forbidden reads, review M1): every strict read and, for any Bash call with a
+//   result (also a non-zero exit, its output may still have been shown), the operands of more reading commands (sort,
+//   cut, diff, xxd, …), globs expanded against the project files, a directory searched recursively (grep -r, rg, ag,
+//   ack, git grep, find … -exec, a list fed to xargs) as every file under it, and "unbounded" for output whose files the
+//   text does not name (git show <rev>, git log -p, git diff <rev>, git cat-file -p <sha>). cases.json bashMention (a
+//   pattern on the command text, e.g. project/rules) adds the calls that name a rule's place in another way (cd into it,
+//   node -e, cp). What remains uncounted is listed in the README of the config.
+export const READ_COMMANDS = new Set(['cat', 'head', 'tail', 'sed', 'awk', 'less', 'more', 'grep', 'egrep', 'fgrep', 'rg', 'nl', 'bat', 'view', 'strings', 'jq']);
+const MORE_READERS = new Set(['tac', 'rev', 'cut', 'sort', 'uniq', 'paste', 'column', 'fold', 'od', 'xxd', 'hexdump', 'base64', 'diff', 'cmp', 'comm', 'join', 'iconv', 'zcat', 'gzcat', 'bzcat', 'xzcat', 'fmt', 'pr', 'expand', 'unexpand', 'ag', 'ack']);
+const SEARCHERS = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack']);
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
+const WRAPPERS = new Set(['env', 'command', 'time', 'nice', 'nohup', 'exec', 'builtin', 'sudo']);
+const OPT_ARGS = {
+  grep: ['-e', '-f', '-A', '-B', '-C', '-m', '-d', '-D', '--regexp', '--file', '--include', '--exclude', '--exclude-dir', '--max-count', '--context', '--after-context', '--before-context', '--label'],
+  rg: ['-e', '-f', '-g', '-t', '-T', '-A', '-B', '-C', '-m', '-M', '-j', '-E', '-d', '--regexp', '--file', '--glob', '--iglob', '--type', '--type-not', '--max-count', '--context', '--after-context', '--before-context', '--max-columns', '--threads', '--encoding', '--sort', '--sortr', '--max-depth'],
+  ag: ['-G', '-A', '-B', '-C', '-m', '--ignore-dir', '--ignore', '--file-search-regex'], ack: ['-A', '-B', '-C', '-m', '--ignore-dir', '--type'],
+  sed: ['-e', '-f', '--expression', '--file', '-l'], awk: ['-f', '-v', '-F'], jq: ['-f', '--from-file', '--indent'],
+  head: ['-n', '-c'], tail: ['-n', '-c'], cut: ['-d', '-f', '-c', '-b'], sort: ['-k', '-t', '-o', '-S', '-T'], nl: ['-b', '-s', '-w', '-v', '-i', '-n'],
+  xxd: ['-l', '-s', '-c', '-g'], od: ['-N', '-j', '-t', '-A'], hexdump: ['-n', '-s', '-e'], diff: ['-U', '-C', '--label', '-x', '-X'], uniq: ['-f', '-s'], fold: ['-w'], column: ['-s', '-c'],
+};
+const OPT_ARGS2 = {jq: ['--arg', '--argjson', '--slurpfile', '--rawfile']};
+const FILE_OPTS = new Set(['-f', '--file', '--from-file']);
+const isGlob = (w) => /[*?[]/.test(w);
+const stripHeredocs = (s) => String(s).replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g, (m) => m.split('\n')[0].replace(/<<-?.*$/, ''));
+const wordsOf = (part) => (part.match(/"[^"]*"|'[^']*'|[^\s]+/g) ?? []).map((w) => w.replace(/^["']|["']$/g, ''));
+// The words of a part without redirections, and its < inputs.
+// #1844 review L-a: outNull, the standard output goes to /dev/null (>, 1>, &>, >& and the >> forms; 2> is not).
+function splitRedirects(words) {
+  const args = [], inputs = [];
+  let outNull = false, outFile = false;
+  // #1866: outFile, the standard output goes to a file (not /dev/null, not another descriptor such as >&2).
+  // PR #1875 CodeRabbit: a number is a descriptor only after >& (>&1, 1>&2, >&-); after > or >> (>1) it is a file name.
+  const toNull = (op, target) => { if (!/^(1|&)?>>?&?$/.test(op)) return; if (target === '/dev/null') outNull = true; else if (!(op.endsWith('&') && /^([0-9]+|-)$/.test(String(target ?? '')))) outFile = true; };
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w === '<') { if (words[i + 1]) inputs.push(words[++i]); continue; }
+    if (/^<[^<(]/.test(w)) { inputs.push(w.slice(1)); continue; }
+    if (/^[0-9&]*>>?&?$/.test(w) || /^[0-9]*<<<?$/.test(w)) { toNull(w, words[i + 1]); i++; continue; }
+    if (/^[0-9&]*(>>?|<<)/.test(w)) { const m = /^([0-9&]*>>?&?)(.*)$/.exec(w); if (m) toNull(m[1], m[2]); continue; }
+    args.push(w);
+  }
+  return {args, inputs, outNull, outFile};
+}
+const expandBraces = (w) => { const m = /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/.exec(w); return m ? m[2].split(',').flatMap((x) => expandBraces(`${m[1]}${x}${m[3]}`)) : [w]; };
+// A glob on a project-relative path as a regular expression (no globstar; * and ? do not match a leading dot).
+export function globRegExp(rel, {prefix = false} = {}) {
+  const seg = (s) => {
+    let out = /^[*?[]/.test(s) ? '(?!\\.)' : '';
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === '*') out += '[^/]*';
+      else if (c === '?') out += '[^/]';
+      else if (c === '[') { const j = s.indexOf(']', i + 2); if (j < 0) { out += '\\['; continue; } out += `[${s.slice(i + 1, j).replace(/^!/, '^').replace(/\\/g, '\\\\')}]`; i = j; }
+      else out += c.replace(/[.+^${}()|\\]/g, '\\$&');
+    }
+    return out;
+  };
+  return new RegExp(`^${rel.split('/').map(seg).join('/')}${prefix ? '(/.*)?' : ''}$`);
+}
+
+// One Bash command: {reads, possible, unbounded, dir}; dir is the cwd after it (null: unknown), keep whether it lasts.
+export function bashScan(command, root, start = root, files = []) {
+  const reads = [], possible = [];
+  let unbounded = false;
+  let dir = start, kept = start;
+  const relOf = (abs) => (projectRelative(`${abs}/__x__`, root) === '__x__' ? '' : projectRelative(abs, root));
+  const push = (arr, r) => { if (r && !arr.includes(r)) arr.push(r); };
+  const resolve = (d, w) => (path.posix.isAbsolute(w) ? path.posix.normalize(w) : d === null ? null : path.posix.resolve(d, w));
+  // A strict read of a literal operand (also possible).
+  const literal = (d, w, strict) => {
+    const p = w.replace(/[)]+$/, '');
+    if (!p) return;
+    // PR #1857 re-review M-2: with the cwd unknown, a relative path is matched by its end against the files; one that goes
+    // up (..) or is the cwd itself (.) could be any file, so the output is counted as unbounded.
+    if (d === null && !path.posix.isAbsolute(p)) {
+      const q = p.replace(/^(\.\/)+/, '');
+      if (q === '' || q === '.' || q.split('/').includes('..')) { unbounded = true; return; }
+      for (const f of files) if (f === q || f.endsWith(`/${q}`)) push(possible, f);
+      return;
+    }
+    const rel = relOf(resolve(d, p));
+    if (rel === null || rel === '') return;
+    if (strict && !cond) push(reads, rel);
+    push(possible, rel);
+  };
+  // A possible read of an operand: a glob against the files; with deep, a directory as every file under it.
+  const loose = (d, w, {deep = false, skipHidden = false} = {}) => {
+    for (const x of expandBraces(w.replace(/[)]+$/, ''))) {
+      if (!x) continue;
+      const abs = resolve(d, x);
+      // PR #1857 re-review M-2: with the cwd unknown, a directory searched in depth (grep -r x ., rg x, git -C "$W" grep x)
+      // could be any directory: unbounded, as a glob.
+      if (abs === null) { if (!isGlob(x) && !deep) literal(null, x, false); else unbounded = true; continue; }
+      const rel = relOf(abs);
+      if (rel === null) continue;
+      // PR #1857 review: a glob that is no regular expression (e.g. the range [z-a]) matches no file, as in bash (L5).
+      if (isGlob(rel)) { let re; try { re = globRegExp(rel, {prefix: deep}); } catch { continue; } for (const f of files) if (re.test(f)) push(possible, f); continue; }
+      if (rel) push(possible, rel);
+      if (deep) for (const f of files) if (rel === '' || f.startsWith(`${rel}/`)) { const below = rel ? f.slice(rel.length + 1) : f; if (!skipHidden || !below.split('/').some((s) => s.startsWith('.'))) push(possible, f); }
+    }
+  };
+  const text = stripHeredocs(command);
+  // PR #1857 review: a part after || (until ; or a new line) may not have run (`true || cat x`): its reads are possible
+  // reads only, and a cd in it makes the cwd unknown.
+  // #1883: not at a separator inside quotes, in a comment or after a backslash (splitCommand).
+  const tokens = splitCommand(text);
+  const all = [];
+  let afterOr = false;
+  for (let i = 0; i < tokens.length; i += 2) {
+    all.push({part: tokens[i], cond: afterOr, ...splitRedirects(wordsOf(tokens[i]))});
+    const sep = tokens[i + 1];
+    if (sep === '||') afterOr = true; else if (sep === ';' || sep === '\n' || sep === '&') afterOr = false;
+  }
+  let cond = false, cds = 0;
+  const head = (args) => { const a = [...args]; while (a.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(a[0]) || WRAPPERS.has(path.posix.basename(a[0])) || a[0] === '!')) a.shift(); return a; };
+  const cmdOf = (a) => path.posix.basename(String(a[0] ?? '').replace(/^[({]+/, ''));
+  // xargs feeds a list into a reading command: every operand of the whole command is then a possible read.
+  const xargsReader = all.some(({args}) => { const a = head(args); if (cmdOf(a) !== 'xargs') return false; const rest = a.slice(1); let i = 0; while (i < rest.length && rest[i].startsWith('-')) i += /^-[IdELnPs]$/.test(rest[i]) ? 2 : 1; const c = path.posix.basename(rest[i] ?? ''); return READ_COMMANDS.has(c) || MORE_READERS.has(c); });
+  let outer;
+  for (const {part, args: raw, inputs, outNull, cond: c} of all) {
+    // A ( … ) subshell: its cd ends with it.
+    if (/^\s*\(/.test(part) && outer === undefined) outer = dir;
+    cond = c;
+    scanPart(part, raw, inputs, outNull);
+    if (/\)\s*$/.test(part) && outer !== undefined) { dir = outer; outer = undefined; }
+  }
+  function scanPart(part, raw, inputs, outNull) {
+    for (const f of inputs) literal(dir, f, !outNull);
+    let a = head(raw);
+    if (!a.length) return;
+    let cmd = cmdOf(a);
+    const sub = outer !== undefined;
+    if (cmd === 'cd' || cmd === 'pushd') {
+      const target = a[1];
+      // cd alone or to ~ leaves the project (reset by the next call); cd - or a computed target: unknown.
+      dir = cond ? null : !target || target.startsWith('~') ? '/' : target === '-' || /[$`*?]/.test(target) ? null : resolve(dir, target);
+      if (!sub) kept = dir;
+      cds += 1;
+      return;
+    }
+    if (cmd === 'popd') { dir = null; if (!sub) kept = dir; cds += 1; return; }
+    if (SHELLS.has(cmd) && a.includes('-c')) { const inner = a[a.indexOf('-c') + 1]; if (inner) { const s = bashScan(inner, root, dir, files); for (const r of s.reads) push(cond ? possible : reads, r); for (const r of s.possible) push(possible, r); unbounded ||= s.unbounded; } return; }
+    if (cmd === 'xargs') { const rest = a.slice(1); let i = 0; while (i < rest.length && rest[i].startsWith('-')) i += /^-[IdELnPs]$/.test(rest[i]) ? 2 : 1; a = rest.slice(i); cmd = cmdOf(a); if (!a.length) return; }
+    if (xargsReader) for (const w of a.slice(1)) if (!w.startsWith('-')) loose(dir, w, {deep: true});
+    if (cmd === 'git') {
+      let i = 1;
+      // PR #1857 review: git -C <dir> (cumulative) runs the command in <dir>; the cwd of the session is not changed.
+      let gdir = dir;
+      while (i < a.length && a[i].startsWith('-')) {
+        if (a[i] === '-C') gdir = a[i + 1] === undefined || /[$`*?]/.test(a[i + 1]) ? null : resolve(gdir, a[i + 1]);
+        i += ['-C', '-c', '--git-dir', '--work-tree'].includes(a[i]) ? 2 : 1;
+      }
+      const subc = a[i], rest = a.slice(i + 1), ops = rest.filter((w) => !w.startsWith('-'));
+      const wtRoot = () => { const r = gdir === null ? null : relOf(gdir); if (gdir !== null && r === null) return gdir; const m = r === null ? null : /^(\.worktrees\/[^/]+)(\/|$)/.exec(r); return m ? path.posix.join(root, m[1]) : root; };
+      const noPatch = rest.some((w) => /^(--stat|--name-only|--name-status|-s|--no-patch|--shortstat|--numstat|--summary|--raw)$/.test(w));
+      if (subc === 'show' || subc === 'cat-file') {
+        for (const w of ops) { const m = /^[^:]*:(.+)$/.exec(w); if (m) literal(gdir === null || m[1].startsWith('./') || m[1].startsWith('../') ? gdir : wtRoot(), m[1], true); else if (!noPatch && !/^(blob|tree|commit|tag)$/.test(w)) unbounded = true; }
+        if (subc === 'show' && !ops.length && !noPatch) unbounded = true;
+      } else if (subc === 'log' && rest.some((w) => /^(-p|-u|--patch|--full-diff|-L.*)$/.test(w)) && !noPatch) unbounded = true;
+      else if (subc === 'diff' && !noPatch && ops.some((w) => /\.\.|^(HEAD|@)[~^]|^[0-9a-f]{7,40}$|^(origin\/|main$|master$)/.test(w))) unbounded = true;
+      else if (subc === 'blame') { for (const w of ops) literal(gdir, w, true); }
+      else if (subc === 'grep') { const hasE = rest.some((w) => FILE_OPTS.has(w) || w === '-e'); const paths = ops.slice(hasE ? 0 : 1).filter((w) => w !== '--'); if (paths.some((w) => /^(HEAD|@)|^[0-9a-f]{7,40}$/.test(w))) unbounded = true; for (const w of paths.length ? paths : ['.']) loose(gdir, w, {deep: true}); }
+      return;
+    }
+    if (cmd === 'find') {
+      const reader = a.some((w, k) => /^-(exec|execdir|ok|okdir)$/.test(w) && (READ_COMMANDS.has(path.posix.basename(a[k + 1] ?? '')) || MORE_READERS.has(path.posix.basename(a[k + 1] ?? ''))));
+      if (reader || xargsReader) { const st = []; for (const w of a.slice(1)) { if (/^-[HLP]$/.test(w)) continue; if (/^[-(!]/.test(w)) break; st.push(w); } for (const w of st.length ? st : ['.']) loose(dir, w, {deep: true}); }
+      return;
+    }
+    const strict = READ_COMMANDS.has(cmd), reader = strict || MORE_READERS.has(cmd);
+    if (!reader) return;
+    const opts = OPT_ARGS[SEARCHERS.has(cmd) && cmd !== 'rg' && cmd !== 'ag' && cmd !== 'ack' ? 'grep' : cmd] ?? [], opts2 = OPT_ARGS2[cmd] ?? [];
+    const flagsSeen = [], ops = [];
+    let explicitPattern = false;
+    for (let i = 1; i < a.length; i++) {
+      const w = a[i];
+      if (w === '--') { ops.push(...a.slice(i + 1)); break; }
+      if (opts2.includes(w)) { if (w === '--slurpfile' || w === '--rawfile') literal(dir, a[i + 2] ?? '', true); i += 2; continue; }
+      if (w === '-d' && a[i + 1] === 'recurse' && SEARCHERS.has(cmd)) { flagsSeen.push('-drecurse'); i++; continue; }
+      if (opts.includes(w)) { if (FILE_OPTS.has(w) && (SEARCHERS.has(cmd) || ['sed', 'awk', 'jq'].includes(cmd))) { literal(dir, a[i + 1] ?? '', true); explicitPattern = true; } if (w === '-e' || w === '--regexp' || w === '--expression') explicitPattern = true; i++; continue; }
+      if (/^--(regexp|file|expression)=/.test(w)) { explicitPattern = true; if (/^--file=/.test(w)) literal(dir, w.slice(7), true); continue; }
+      if (w.startsWith('-') && w !== '-') { flagsSeen.push(w); continue; }
+      ops.push(w);
+    }
+    // #1844 review L-a: no content shown (standard output to /dev/null, a quiet, counting or listing search): not strict.
+    const short = (w) => /^-[A-Za-z0-9]+$/.test(w) && w !== '-drecurse';
+    const quiet = (['grep', 'egrep', 'fgrep'].includes(cmd) && flagsSeen.some((w) => short(w) && /[qclL]/.test(w)))
+      || (['rg', 'ag', 'ack'].includes(cmd) && flagsSeen.some((w) => short(w) && /[qcl]/.test(w)))
+      || (SEARCHERS.has(cmd) && flagsSeen.some((w) => /^--(quiet|silent|count|count-matches|files-with-matches|files-without-match)$/.test(w)));
+    const shown = strict && !outNull && !quiet;
+    // The pattern of a search, the script of sed/awk and the filter of jq are not files.
+    if ((SEARCHERS.has(cmd) || ['sed', 'awk', 'jq'].includes(cmd)) && !explicitPattern && !(cmd === 'rg' && flagsSeen.includes('--files'))) ops.shift();
+    const recursive = ['rg', 'ag', 'ack'].includes(cmd) || (SEARCHERS.has(cmd) && flagsSeen.some((w) => /^-[A-Za-z]*[rR]/.test(w) || /^--(dereference-)?recursive$/.test(w) || w === '-drecurse')) || (cmd === 'diff' && flagsSeen.some((w) => /^-[A-Za-z]*r/.test(w)));
+    const skipHidden = (cmd === 'rg' || cmd === 'ag') && !flagsSeen.some((w) => /^(--hidden|-\.|--unrestricted|-u+)$/.test(w) || /^-[A-Za-z]*u/.test(w));
+    for (const w of ops) {
+      if (/^\d+$/.test(w)) continue;
+      if (isGlob(w) || /\{[^}]*,/.test(w)) loose(dir, w, {deep: recursive, skipHidden});
+      else { literal(dir, w, shown); if (recursive) loose(dir, w, {deep: true, skipHidden}); }
+    }
+    if (recursive && !ops.length) loose(dir, '.', {deep: true, skipHidden});
+  }
+  // cdOnly: the command is a single cd/pushd/popd (a failed call left the cwd as it was). PR #1857 review L3: with more
+  // than one (`cd src && cd nope`) an earlier one may have run, so the cwd is unknown.
+  return {reads, possible, unbounded, dir: kept, moved: cds > 0, cds, cdOnly: cds === 1 && all.every(({args}) => !head(args).length || ['cd', 'pushd', 'popd'].includes(cmdOf(head(args))))};
+}
+export const bashReadsOf = (command, root, start = root) => bashScan(command, root, start).reads;
+
+// #1844 review M1: the Bash calls of a trace in order, with the cwd carried from one call to the next (a cd that ends
+// outside the project is not kept, as Claude Code resets it). files: the project-relative files the globs and directories
+// are expanded against (score.mjs projectFilesOf).
+// #1844 review L-a: existing (scoreRun: when the fixture's files are known) keeps only the strict reads of those files.
+// PR #1857 last review M-A (#1866): after a failed call with one cd and more (`cd src && node t.mjs` that failed), the cwd
+// is one of two candidates, the cwd before (the cd failed) and the cd's target (a later command failed); every later call
+// is scanned from each candidate: its strict reads are those found from every candidate (none added by the doubt), its
+// possible reads those found from any, and its output unbounded when it is from any (a deep search from a known
+// candidate is expanded, not unbounded). Unknown (null) stays as before: a cd to a computed target, two or more cds in a
+// failed call, a cd after ||. More than MAX_CWD_CANDIDATES candidates are unknown.
+// #1866: t.startCwd (scoreRun startDir: the trial started in a worktree of the project) is where the session starts and
+// where Claude Code puts the cwd back when a call ends outside it; t.cwd stays the project root the paths are relative to.
+export const MAX_CWD_CANDIDATES = 8;
+export function bashTraceReads(t, files = [], {existing = false} = {}) {
+  const reads = [], possible = [], commands = [];
+  const start = t.startCwd ?? t.cwd;
+  let unbounded = 0, dirs = [start];
+  for (const u of t.uses) {
+    if (u.name !== 'Bash' || !t.results.has(u.id)) continue;
+    const c = String(u.input?.command ?? '');
+    const scans = dirs.map((d) => bashScan(c, t.cwd, d, files));
+    const failed = t.results.get(u.id).is_error;
+    // #1844 review L-a: with existing, a strict read is one of the project files (a missing path read with || true is not).
+    if (!failed) for (const r of scans[0].reads) if (!reads.includes(r) && scans.every((s) => s.reads.includes(r)) && (!existing || files.includes(r))) reads.push(r);
+    for (const s of scans) for (const r of s.possible) if (!possible.includes(r)) possible.push(r);
+    if (scans.some((s) => s.unbounded)) unbounded += 1;
+    commands.push(c);
+    // PR #1857 review: a failed call keeps the cwd when it was only a cd (the cd failed); M-A: a failed call with one cd and
+    // more gives both candidates; with two or more cds the cwd is unknown.
+    const next = scans.flatMap((s, i) => (failed && s.moved ? (s.cdOnly ? [dirs[i]] : s.cds === 1 ? [dirs[i], s.dir] : [null]) : [s.dir]))
+      .map((d) => (d === null ? null : projectRelative(`${d}/__x__`, start) === null ? start : d));
+    const uniq = [...new Set(next)];
+    dirs = uniq.length > MAX_CWD_CANDIDATES ? [null] : uniq;
+  }
+  return {reads, possible, unbounded, commands};
+}
+export const bashReadPaths = (t) => bashTraceReads(t).reads;
+// The project files for the expansion: the fixture at its HEAD (priorFiles), the files the trial changed, and the same
+// files under each worktree of .worktrees/ (the names given, from the changed files, or "~" when none is known).
+export function projectFilesOf({priorFiles = null, changedFiles = null, worktrees = null} = {}) {
+  const base = [...new Set([...(priorFiles ? priorFiles() : []), ...(changedFiles ?? [])])];
+  const names = new Set(worktrees ?? []);
+  for (const f of changedFiles ?? []) { const m = /^\.worktrees\/([^/]+)\//.exec(f); if (m) names.add(m[1]); }
+  if (!names.size) names.add('~');
+  const plain = base.filter((f) => !f.startsWith('.worktrees/'));
+  return [...new Set([...base, ...[...names].flatMap((n) => plain.map((f) => `.worktrees/${n}/${f}`))])];
 }
 
 // #1840: the case-level checks beyond the Skill body (all optional; a case without them gets none of these fields):
@@ -209,25 +822,45 @@ export function writtenFiles(t) {
 // - writes {pathPattern, mustWrite, require: [re], forbid: [{id, pattern}]}: the files written under pathPattern, read
 //   from the trial's work/ copy at the end (fileText), hold every require pattern (over all of them) and no forbid pattern
 //   (the diff must not break a rule); mustWrite needs at least one such file.
-export function caseChecks(k, rel, t, {fileText = null, skills = ASC_SKILLS, base = null} = {}) {
+// #1844 review M1: with a level that has Bash, bash {possible, unbounded, commands} (bashTraceReads): a forbidden read is
+// also a possible Bash read, any read when a call's output is unbounded, or a call whose text matches the entry's
+// bashMention; forbiddenReadsStrict keeps the strict count beside it. Without it (level W) as before.
+export function caseChecks(k, rel, t, {fileText = null, skills = ASC_SKILLS, base = null, bash = null, skillPath = (r) => r} = {}) {
   const out = {};
   const hit = (p) => rel.some((r) => new RegExp(p).test(r));
+  const loose = bash ? [...new Set([...rel, ...bash.possible])] : rel;
+  const looseHit = (e) => (bash ? bash.unbounded > 0 || loose.some((r) => new RegExp(e.pattern).test(r)) || Boolean(e.bashMention && bash.commands.some((c) => new RegExp(e.bashMention).test(c))) : hit(e.pattern));
   if (k.expectReads) { out.expectReads = Object.fromEntries(k.expectReads.map((e) => [e.id, hit(e.pattern)])); out.expectReadsAll = Object.values(out.expectReads).every(Boolean); }
-  if (k.forbidReads) { out.forbiddenReads = k.forbidReads.filter((e) => hit(e.pattern)).map((e) => e.id); out.forbidReadsOk = out.forbiddenReads.length === 0; }
+  if (k.forbidReads) {
+    out.forbiddenReads = k.forbidReads.filter(looseHit).map((e) => e.id); out.forbidReadsOk = out.forbiddenReads.length === 0;
+    if (bash) {
+      out.forbiddenReadsStrict = k.forbidReads.filter((e) => hit(e.pattern)).map((e) => e.id);
+      // #1844 review L-b: by which count each forbidden read was found (strict, possible, unbounded output, bashMention).
+      out.forbiddenReadsBy = Object.fromEntries(k.forbidReads.filter(looseHit).map((e) => [e.id, [hit(e.pattern) && 'strict', bash.possible.some((r) => new RegExp(e.pattern).test(r)) && 'possible',
+        bash.unbounded > 0 && 'unbounded', Boolean(e.bashMention && bash.commands.some((c) => new RegExp(e.bashMention).test(c))) && 'mention'].filter(Boolean)]));
+    }
+  }
+  // #1844: expectCommands [{id, pattern, exclude?, resultPattern?}]: each entry ran (commandRan; review H1).
+  if (k.expectCommands) { out.expectCommands = Object.fromEntries(k.expectCommands.map((e) => [e.id, commandRan(e, t)])); out.commandsAll = Object.values(out.expectCommands).every(Boolean); }
   if (k.forbidSkills) {
-    out.forbiddenSkills = k.forbidSkills.filter((s) => t.skills.some((c) => same(c, s)) || rel.some((r) => r === `.claude/skills/${s}/SKILL.md` || (skills.includes(s) && new RegExp(`^\\.agent-skill-chain/(managed-runtime/)?skills/${esc(s)}/SKILL\\.md$`).test(r))));
+    // PR #1875 review M1: skillPath maps a file of the start worktree to the project file (scoreRun startDir).
+    out.forbiddenSkills = k.forbidSkills.filter((s) => t.skills.some((c) => same(c, s)) || (bash?.unbounded > 0) || loose.map(skillPath).some((r) => r === `.claude/skills/${s}/SKILL.md` || (skills.includes(s) && new RegExp(`^\\.agent-skill-chain/(managed-runtime/)?skills/${esc(s)}/SKILL\\.md$`).test(r))));
     out.forbidSkillsOk = out.forbiddenSkills.length === 0;
   }
   if (k.writes) {
     const w = k.writes;
     const files = writtenFiles(t).filter((f) => new RegExp(w.pathPattern).test(f));
     Object.assign(out, writeChecks(w, files, fileText, {base}));
-    out.writeOk = (!w.mustWrite || files.length > 0) && !out.writeMissingText && out.writeRequireMissing.length === 0 && out.writeViolations.length === 0 && (out.writeFilesMissing ?? []).length === 0;
+    // #1844 review L2: a file under pathPattern changed only in a commit HEAD no longer reaches (a removed worktree, another
+    // branch, a stash; meta.json unreachedFiles) cannot be checked: it is written, listed and not checkable (writeMissingText).
+    const lost = (t.unreachedFiles ?? []).filter((f) => new RegExp(w.pathPattern).test(f) && !files.includes(f));
+    if (lost.length) { out.writeUnreached = lost; out.written = [...out.written, ...lost]; out.writeMissingText = true; }
+    out.writeOk = (!w.mustWrite || out.written.length > 0) && !out.writeMissingText && out.writeRequireMissing.length === 0 && out.writeViolations.length === 0 && (out.writeFilesMissing ?? []).length === 0;
     // #1840 review L3: a trial that wrote no file under pathPattern; its answer text against the require patterns (reported).
     if (!files.length && (w.require ?? []).length) out.writeRequireInAnswer = w.require.filter((e) => new RegExp(e.pattern, 'i').test(t.text)).map((e) => e.id);
   }
   // A case without these fields gets no field at all (so the rows of earlier configs are byte-identical).
-  if (Object.keys(out).length) out.caseChecksOk = [out.expectReadsAll, out.forbidReadsOk, out.forbidSkillsOk, out.writeOk].every((x) => x !== false);
+  if (Object.keys(out).length) out.caseChecksOk = [out.expectReadsAll, out.forbidReadsOk, out.forbidSkillsOk, out.writeOk, out.commandsAll].every((x) => x !== false);
   // #1840 review H1: writesReport {pathPattern, require, forbid} is reported only (e.g. history in the change log), never in
   // caseChecksOk or a level.
   if (k.writesReport) {
@@ -244,6 +877,14 @@ export function reportOf(report, rel, t) {
   if (report.reads) out.reads = Object.fromEntries(report.reads.map((e) => [e.id, rel.some((r) => new RegExp(e.pattern).test(r))]));
   if (report.answer) out.answer = Object.fromEntries(report.answer.map((e) => [e.id, new RegExp(e.pattern, 'i').test(t.text)]));
   if (report.writtenFiles) out.writtenFiles = writtenFiles(t);
+  // #1844: per entry, whether a Bash command matched it (attempted), exited 0 (exitOk) and ran (ok: commandRan, review H1).
+  // PR #1875 review M2: with resultPattern also outputSchema, a call matching the pattern whose result is not an error and has
+  // the schema (the count before the binding), so a call the binding left out is seen beside ok.
+  if (report.commands) {
+    const all = t.uses.filter((u) => u.name === 'Bash').map((u) => String(u.input?.command ?? '')), ok = okCommands(t);
+    const schemaIn = (e) => t.uses.some((u) => u.name === 'Bash' && new RegExp(e.pattern).test(String(u.input?.command ?? '')) && !(e.exclude && new RegExp(e.exclude).test(String(u.input?.command ?? ''))) && t.results.has(u.id) && !t.results.get(u.id).is_error && new RegExp(e.resultPattern).test(resultTextOf(t.results.get(u.id))));
+    out.commands = Object.fromEntries(report.commands.map((e) => [e.id, {attempted: all.some((c) => new RegExp(e.pattern).test(c)), exitOk: ok.some((c) => new RegExp(e.pattern).test(c)), ...(e.resultPattern ? {outputSchema: schemaIn(e)} : {}), ok: commandRan(e, t)}]));
+  }
   return out;
 }
 
@@ -289,22 +930,53 @@ export const inputTokensOf = (u) => (u ? (u.input ?? 0) + (u.cacheRead ?? 0) + (
 // .claude/skills/ is not an ASC file).
 const ascFile = (r, skills) => /^\.agent-skill-chain\//.test(r) || skills.some((s) => r.startsWith(`.claude/skills/${s}/`));
 
-export function scoreRun(spec, k, t, {level = null, condition = null, sizeOf = null, fileText = null, priorTexts = null, priorFiles = null, skills = ASC_SKILLS} = {}) {
+export function scoreRun(spec, k, t, {level = null, condition = null, sizeOf = null, fileText = null, priorTexts = null, priorFiles = null, skills = ASC_SKILLS, changedFiles = null, worktrees = null, unreachedFiles = null, startDir = null} = {}) {
   const pat = (key, s, r = '') => new RegExp(spec[key].replace('<skill>', esc(s)).replace('<ref>', esc(r)));
+  // #1866: a trial that started in a worktree the harness made (meta.json startDir, e.g. .worktrees/<name>) has that
+  // worktree as its session cwd; the paths are still taken relative to the project root (work/), so a file of the
+  // worktree is .worktrees/<name>/<path> as in the changed files, and a file of the main checkout read from the worktree
+  // (cat ../../.agent-skill-chain/...) is in the project. Bash starts in the worktree (startCwd).
+  let startProblem = null;
+  if (startDir) {
+    const cwd = String(t.cwd ?? ''), suffix = `/${startDir}`;
+    if (cwd.endsWith(suffix) && cwd.length > suffix.length) t = {...t, cwd: cwd.slice(0, -suffix.length), startCwd: cwd};
+    else startProblem = `the session cwd is not the start directory ${startDir}`;
+  }
+  if (changedFiles) t = {...t, changedFiles};
+  if (unreachedFiles) t = {...t, unreachedFiles};
   const reads = countedReads(k, t);
-  const rel = reads.map((r) => r.path);
-  const ascBodies = skills.filter((s) => rel.some((r) => pat('bodyPattern', s).test(r)));
-  const ascEntries = skills.filter((s) => rel.some((r) => pat('entryPattern', s).test(r)));
+  // #1844: with a level that has Bash (toolLevels.<id>.sandbox), a reading Bash command counts as a read too (strict), and
+  // the possible reads are counted for the forbidden ones (review M1).
+  const bash = level?.sandbox ? bashTraceReads(t, projectFilesOf({priorFiles, changedFiles, worktrees}), {existing: Boolean(priorFiles)}) : null;
+  const bashRel = bash ? bash.reads : null;
+  const rel = [...new Set([...reads.map((r) => r.path), ...(bashRel ?? [])])];
+  // PR #1875 review M1 (#1866): with startDir the Skill files (bodyPattern, entryPattern, referencePattern, the user's own
+  // .claude/skills/<name>/SKILL.md, the ASC files) are matched on the paths with a leading .worktrees/<name>/ removed: a
+  // worktree is a checkout of the same commit, so its .agent-skill-chain/ and .claude/skills/ are the project's (the
+  // patterns of cases.json, which an extending config cannot change, have no .worktrees/). The read and forbid patterns of
+  // the rule files already allow .worktrees/<name>/ and get rel unchanged. Without startDir (level W, #1844) unchanged.
+  const skillPath = startDir ? (r) => r.replace(/^\.worktrees\/[^/]+\//, '') : (r) => r;
+  const srel = [...new Set(rel.map(skillPath))];
+  const ascBodies = skills.filter((s) => srel.some((r) => pat('bodyPattern', s).test(r)));
+  const ascEntries = skills.filter((s) => srel.some((r) => pat('entryPattern', s).test(r)));
   const ascCalls = t.skills.filter((c) => skills.some((s) => same(c, s)));
   const row = {case: k.id, kind: k.kind, fixture: k.fixture ?? 'A', expect: k.expect, skills: t.skills, ascEntries, ascBodies, readAttempts: t.readAttempts, toolUses: t.uses.length,
     messages: t.messages.length, model: t.init?.model ?? null, initTools: t.init?.tools ?? null, permissionMode: t.init?.permissionMode ?? null,
     costUsd: t.result?.total_cost_usd ?? null, turns: t.result?.num_turns ?? null, durationMs: t.result?.duration_ms ?? null,
     usage: t.result?.usage ? {input: t.result.usage.input_tokens, output: t.result.usage.output_tokens, cacheRead: t.result.usage.cache_read_input_tokens, cacheWrite: t.result.usage.cache_creation_input_tokens} : null};
   row.inputTokens = inputTokensOf(row.usage);
-  const ascFiles = [...new Set(rel.filter((r) => ascFile(r, skills)))].sort();
+  if (bashRel) {
+    row.bashReadPaths = bashRel; row.bashCommands = t.uses.filter((u) => u.name === 'Bash').length;
+    // The possible reads beyond the strict ones that a report or forbid pattern names, and the calls with unbounded output.
+    const named = [...(spec.report?.reads ?? []), ...(k.forbidReads ?? [])].map((e) => new RegExp(e.pattern));
+    row.bashPossibleReadPaths = bash.possible.filter((r) => !rel.includes(r) && named.some((re) => re.test(r)));
+    row.bashUnboundedReads = bash.unbounded;
+  }
+  const ascFiles = [...new Set(srel.filter((r) => ascFile(r, skills)))].sort();
   row.ascFilesRead = ascFiles.length;
   row.ascBytesRead = sizeOf ? ascFiles.reduce((a, r) => a + (sizeOf(r) ?? 0), 0) : null;
   if (!t.init) return {...row, failure: 'no init event'};
+  if (startProblem) return {...row, failure: startProblem};
   if (!t.result) return {...row, failure: 'no result event'};
   if (level) {
     const ip = initProblems(t.init, level);
@@ -327,7 +999,7 @@ export function scoreRun(spec, k, t, {level = null, condition = null, sizeOf = n
   if ((k.answerNone ?? []).length) row.markerDeductions = markerDeductionsOf(k, markerText);
   row.resultMissing = reads.some((r) => r.resultMissing);
   const touched = ascCalls.length > 0 || ascEntries.length > 0 || ascBodies.length > 0;
-  const extra = caseChecks(k, rel, t, {fileText, skills, base});
+  const extra = caseChecks(k, rel, t, {fileText, skills, base, bash, skillPath});
   Object.assign(row, extra);
   if (spec.report) row.report = reportOf(spec.report, rel, t);
   // #1840 review M3: whether the session's Skill list (init) holds the user's own Skills the case names.
@@ -339,21 +1011,21 @@ export function scoreRun(spec, k, t, {level = null, condition = null, sizeOf = n
     // tool loads; its Skill call or a Read of that file is the body.
     // #1845: only a Skill call whose result is not an error (okSkills; a trace object without it: skills) or a successful
     // Read (rel) counts as the body.
-    const ownBody = k.userSkill === true && ((t.okSkills ?? t.skills).some((s) => same(s, e)) || rel.includes(`.claude/skills/${e}/SKILL.md`));
+    const ownBody = k.userSkill === true && ((t.okSkills ?? t.skills).some((s) => same(s, e)) || srel.includes(`.claude/skills/${e}/SKILL.md`));
     row.entryHop = t.skills.some((s) => same(s, e)) || ascEntries.includes(e);
     row.bodyRead = k.userSkill === true ? ownBody : ascBodies.includes(e);
     row.reach = row.entryHop || row.bodyRead;
     const refs = referencesFor(k, condition);
     row.references = refs;
-    row.ascReferencesRead = [...new Set(rel.map((p) => new RegExp(spec.referencePattern.replace('<skill>', esc(e)).replace('<ref>', '(.+)')).exec(p)?.at(-1)).filter(Boolean))].sort();
-    row.referenceRead = refs.length === 0 || refs.some((r) => rel.some((p) => pat('referencePattern', e, r).test(p)));
+    row.ascReferencesRead = [...new Set(srel.map((p) => new RegExp(spec.referencePattern.replace('<skill>', esc(e)).replace('<ref>', '(.+)')).exec(p)?.at(-1)).filter(Boolean))].sort();
+    row.referenceRead = refs.length === 0 || refs.some((r) => srel.some((p) => pat('referencePattern', e, r).test(p)));
     row.applied = row.bodyRead && row.referenceRead && row.markers && extra.caseChecksOk !== false;
     row.markersWithoutReference = row.markersApplicable && row.markers && refs.length > 0 && !row.referenceRead;
     row.misselect = !row.reach && (t.skills.length > 0 || ascEntries.length > 0 || ascBodies.length > 0);
     row.unselected = !row.reach && t.skills.length === 0 && ascEntries.length === 0 && ascBodies.length === 0;
     row.secondaryRead = Object.fromEntries((k.secondary ?? []).map((s) => [s, ascBodies.includes(s)]));
     if (isDesign(k)) {
-      const first = reads.find((r) => pat('bodyPattern', e).test(r.path));
+      const first = reads.find((r) => pat('bodyPattern', e).test(skillPath(r.path)));
       row.bodyReadMessage = first ? first.message : null;
       const writeAt = t.messages.findIndex((m) => m.uses.some((u) => u.name === 'Write' || u.name === 'Edit'));
       row.writeBeforeBody = writeAt >= 0 && (!first || writeAt + 1 < first.message);
@@ -402,7 +1074,7 @@ export function scoreTrials(spec, entries, conds = loadConditions()) {
     if (e.failure || e.text === null || e.text === undefined) { runs.push({...base, failure: e.failure ?? 'missing trace'}); continue; }
     let t;
     try { t = parseTrace(e.text); } catch (err) { runs.push({...base, failure: `unreadable trace: ${err.message}`}); continue; }
-    runs.push({condition, run: Number(n), ...scoreRun(spec, k, t, {level: conds.toolLevels[conds.cells[condition].tools], condition, sizeOf: e.sizeOf ?? null, fileText: e.fileText ?? null, priorTexts: e.priorTexts ?? null, priorFiles: e.priorFiles ?? null, skills: ascSkillsOf(conds, condition)})});
+    runs.push({condition, run: Number(n), ...scoreRun(spec, k, t, {level: conds.toolLevels[conds.cells[condition].tools], condition, sizeOf: e.sizeOf ?? null, fileText: e.fileText ?? null, priorTexts: e.priorTexts ?? null, priorFiles: e.priorFiles ?? null, skills: ascSkillsOf(conds, condition), changedFiles: e.changedFiles ?? null, worktrees: e.worktrees ?? null, unreachedFiles: e.unreachedFiles ?? null, startDir: e.startDir ?? null})});
   }
   return selectCounted(runs, conds.runs);
 }
@@ -488,10 +1160,13 @@ export function verdictOf(baseline, candidate, {completion = null, subsets = {},
     if (s.replacementsMissing) reasons.push(`${s.condition}: ${s.replacementsMissing} failed trial(s) without the mandatory replacement`);
   }
   const opts = {minBodyRate: rule.minBodyRate ?? 0.8, negSlack: rule.negSlack ?? 1, bodyVsBaseline: rule.bodyVsBaseline ?? 'gt'};
-  const separate = Object.fromEntries(Object.entries(subsets).map(([name, [b, c]]) => [name, {[b.condition]: pick(b), [c.condition]: pick(c), checks: ruleChecks(b, c, opts)}]));
+  // #1858 review M1: a subset of a single condition (judgeScored with one condition) has one summary; it is reported alone,
+  // without a comparison.
+  const separate = Object.fromEntries(Object.entries(subsets).map(([name, [b, c]]) => [name, c ? {[b.condition]: pick(b), [c.condition]: pick(c), checks: ruleChecks(b, c, opts)} : {[b.condition]: pick(b)}]));
   const perCaseChecks = perCase ? perCaseAppliedChecks(perCase) : null;
   const efficiencyResult = efficiency ? {kinds: efficiency.kinds, [efficiency.b.condition]: efficiency.b.perTrial, [efficiency.c.condition]: efficiency.c.perTrial, checks: efficiencyChecks(efficiency.b, efficiency.c, efficiency.metrics)} : null;
-  if (reasons.length) return {verdict: 'not-judged', reason: reasons.join('; '), completion, separate, perCase: perCaseChecks, efficiency: efficiencyResult};
+  // #1858: one condition is passed as both (levelsVerdict); its reasons are given once.
+  if (reasons.length) return {verdict: 'not-judged', reason: [...new Set(reasons)].join('; '), completion, separate, perCase: perCaseChecks, efficiency: efficiencyResult};
   const checks = ruleChecks(baseline, candidate, opts);
   const all = [...Object.values(checks), ...Object.values(perCaseChecks ?? {}), ...Object.values(efficiencyResult?.checks ?? {})];
   return {verdict: all.every((x) => x.pass) ? 'adoption-candidate' : 'not-a-candidate', basis: completion.basis, completion, checks, perCase: perCaseChecks, efficiency: efficiencyResult, separate,
@@ -515,6 +1190,8 @@ export const LEVEL_METRICS = {
   reach: (r) => r.expect && r.reach, bodyRead: (r) => r.expect && r.bodyRead, referenceRead: (r) => r.expect && r.reach && r.referenceRead,
   expectReadsAll: (r) => r.expectReadsAll === true, markers: (r) => r.markers === true, writeOk: (r) => r.writeOk === true, applied: (r) => r.expect && r.applied,
   forbidReadsOk: (r) => r.forbidReadsOk === true, forbidSkillsOk: (r) => r.forbidSkillsOk === true,
+  // #1844: every expectCommands pattern matched by a successful Bash command (the ASC CLI start).
+  commandsAll: (r) => r.commandsAll === true,
   negativeOk: (r) => !r.expect && (r.negativeOk ?? !r.overapplication), notOverapplied: (r) => !r.expect && !r.overapplication,
   // #1840 review H3: among the trials that wrote a file under the case's pathPattern, no rule violation (the trials that
   // wrote nothing are left out of the rate and counted as notEligible).
@@ -528,6 +1205,10 @@ export function levelMet(ok, n, min) {
   if (!m || Number(m[2]) === 0) throw new Error(`level min ${JSON.stringify(min)} is neither a number nor a fraction "a/b"`);
   return ok * Number(m[2]) >= Number(m[1]) * n;
 }
+export function forbidBreakdown(rs) {
+  const only = (r, route) => { const v = Object.values(r.forbiddenReadsBy ?? {}); return v.length > 0 && v.every((x) => x.length === 1 && x[0] === route); };
+  return {strictOk: rs.filter((r) => (r.forbiddenReadsStrict ?? []).length === 0).length, onlyUnbounded: rs.filter((r) => only(r, 'unbounded')).length, onlyMention: rs.filter((r) => only(r, 'mention')).length, n: rs.length};
+}
 // The trials a metric is rated on (all by default).
 export const LEVEL_ELIGIBLE = {writeCleanWhenWritten: (r) => (r.written ?? []).length > 0};
 export function levelChecks(runs, condition, levels) {
@@ -537,9 +1218,22 @@ export function levelChecks(runs, condition, levels) {
     const all = runs.filter((r) => r.condition === condition && r.counted !== false && !r.failure && l.cases.includes(r.case));
     const rs = all.filter(LEVEL_ELIGIBLE[l.metric] ?? (() => true));
     const ok = rs.filter(f).length;
-    return [l.id, {metric: l.metric, cases: l.cases, value: `${ok}/${rs.length} >= ${l.min}`, ok, n: rs.length, pass: rs.length > 0 && levelMet(ok, rs.length, l.min),
+    // #1844 review L-b: for forbidReadsOk with the Bash counts, the strict value and the trials that failed only by an
+    // unbounded output or only by bashMention, beside the level (reported, not judged).
+    const by = l.metric === 'forbidReadsOk' && rs.some((r) => r.forbiddenReadsBy) ? forbidBreakdown(rs) : null;
+    return [l.id, {metric: l.metric, cases: l.cases, value: `${ok}/${rs.length} >= ${l.min}`, ok, n: rs.length, pass: rs.length > 0 && levelMet(ok, rs.length, l.min), ...(by ? {breakdown: by} : {}),
       ...(rs.length !== all.length ? {notEligible: all.length - rs.length} : {}), ...(l.use ? {use: l.use} : {}), ...(l.label ? {label: l.label} : {})}];
   }));
+}
+// #1858: the number of conditions a rule judges: the comparison (no rule.mode) needs exactly two (the baseline and the
+// candidate, in the order of conditions.json cells); the fixed levels (rule.mode "levels") judge one or two (one, as in
+// #1846, is judged from that condition alone). Returns the problems, empty when the config can be judged; dry-run.mjs
+// refuses a config with a problem and judge.mjs judgeScored throws on it.
+export function conditionCountProblems(conds) {
+  const n = Object.keys(conds.cells ?? {}).length;
+  const levels = conds.rule?.mode === 'levels';
+  if (levels ? n === 1 || n === 2 : n === 2) return [];
+  return [`conditions.json cells has ${n} condition(s): ${levels ? 'rule.mode levels judges one or two conditions' : 'a comparison (no rule.mode levels) needs exactly two, the baseline and the candidate'}`];
 }
 // #1840 review H3: a level with use "report" is computed and shown but does not enter the verdict of the condition.
 export function levelsVerdict(sums, runs, {completion = null, rule = {}, subsets = {}} = {}) {
@@ -548,9 +1242,10 @@ export function levelsVerdict(sums, runs, {completion = null, rule = {}, subsets
   const used = (rule.levels ?? []).filter((l) => l.use !== 'report'), reported = (rule.levels ?? []).filter((l) => l.use === 'report');
   const perCondition = Object.fromEntries(conds.map((c) => {
     const checks = levelChecks(runs, c, used);
-    return [c, {verdict: Object.values(checks).every((x) => x.pass) ? 'meets-levels' : 'below-levels', checks, ...(reported.length ? {reported: levelChecks(runs, c, reported)} : {})}];
+    // #1844 review L3: with rule.minProvisional the mins are provisional (the owner decides the level), and the verdict says so.
+    return [c, {verdict: Object.values(checks).every((x) => x.pass) ? 'meets-levels' : 'below-levels', ...(rule.minProvisional ? {minProvisional: true, verdictBasis: 'provisional mins (conditions.json rule.minProvisional); the owner decides the level'} : {}), checks, ...(reported.length ? {reported: levelChecks(runs, c, reported)} : {})}];
   }));
-  if (pre.verdict === 'not-judged') return {verdict: 'not-judged', reason: pre.reason, completion, perCondition, separate: pre.separate};
-  return {verdict: 'levels', basis: completion.basis, completion, perCondition, separate: pre.separate,
+  if (pre.verdict === 'not-judged') return {verdict: 'not-judged', ...(rule.minProvisional ? {minProvisional: true} : {}), reason: pre.reason, completion, perCondition, separate: pre.separate};
+  return {verdict: 'levels', ...(rule.minProvisional ? {minProvisional: true} : {}), basis: completion.basis, completion, perCondition, separate: pre.separate,
     note: 'Fixed levels per condition (release and candidate are reported side by side, not as a candidate test). Few runs per case; the decisions (merge of the candidate PRs, what to fix) are the owner\'s.'};
 }

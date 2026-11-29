@@ -172,6 +172,10 @@ node $P67/decide.mjs decide --judge $EV/results/judge.json --gate $EV/results/ga
 - `--run`を付けない`run-trial.mjs`・`run-all.mjs`は、起動するcommandや試行の一覧を出すだけでモデルを呼ばない。
 - 台帳とtarballと生の記録は`<scratch>`に置く。scratchが消えると判定（生の記録からの作り直し）ができないので、評価の終わりまで消さない。層1〜3は生の記録の`work/`の画面を使う。
 
+## 測定の後のmainの取込み（2026-11-29）
+
+測定の後にmain（`853aa8ea`、PR #1884のmerge。#1866・#1877・#1883等の共通の仕組みの変更を含む）を取り込み、共通の仕組みのmoduleが変わったため、今の`fixation.mjs check`は差を報告する（`harness/collect.mjs`・`config.mjs`・`fixation.mjs`・`judge.mjs`・`make-fixture.mjs`・`order.mjs`・`probe-check.mjs`・`run-trial.mjs`・`score.mjs`。設定のfileと`fixedExtra`の層1〜3の設定は差なし）。測定の時点の状態は、固定のcommit `5958bae9`（`results/fixation.json`の`fixedAtCommit`）と、測定の記録のcommit（生成の結果`78d7fe3f`、判定の結果`dd8d81ac`）で再現する。`results/`の記録は書き換えていない。
+
 ## 限界
 
 - Bashが無いのでASCの`start`を実行できない（#1840と同じ）。
