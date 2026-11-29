@@ -45,6 +45,13 @@ const measure = (cs, cond, rep) => new Promise((resolve) => {
     done.push(id);
     let res = null;
     try { res = JSON.parse(fs.readFileSync(`${out}.json`, 'utf8')); } catch { /* 無い */ }
+    // 道具の失敗（生成物に依らない誤り、測定の結果が無い）は、全条件で同じに1回だけ自動でやり直す（<id>.retry.json）。
+    const toolFail = !res || (res.error && res.error !== 'build failed' && !(res.error === 'npm ci failed' && rec.npmInstall) && !/^server not ready/.test(res.error)) || (!res.error && !res.measure);
+    if (toolFail) {
+      const r3 = await run([...args.slice(0, 3), `${out}.retry.json`, ...args.slice(4)], `${out}.retry.log`);
+      log({id, retry: r3.code === 0 ? 'done' : 'error', summary: r3.so.trim().slice(0, 300)});
+      try { res = JSON.parse(fs.readFileSync(`${out}.retry.json`, 'utf8')); } catch { res = null; }
+    }
     const kp = res?.measure?.keyboardPass;
     if (res?.steps?.build?.code === 0 && kp && kp.passed < kp.total) {
       const r2 = await run(['measure/container.mjs', 'run', out, `${out}.re.json`, '--label', `${id}-re`, '--mode', mode, '--runs', '1', ...(rec.npmInstall ? ['--npm-install'] : [])], `${out}.re.log`);

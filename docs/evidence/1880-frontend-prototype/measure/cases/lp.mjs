@@ -79,7 +79,8 @@ export async function run({base, newPage}) {
   axeR['wide-faq-open'] = await safe(async () => {
     const {ctx, page} = await newPage(WIDTHS.wide);
     await page.goto(base, {waitUntil: 'networkidle'});
-    for (const [q] of FAQ) { const t = trigger(page, q); if (await t.count()) { await t.click(); await page.waitForTimeout(200); } }
+    for (const [q] of FAQ) { const t = trigger(page, q); if (!(await t.count())) { await ctx.close(); throw new Error('scene not reached: FAQ trigger missing'); } await t.click(); }
+    for (const [, a] of FAQ) if (!(await until(() => visibleText(page, a), 3000))) { await ctx.close(); throw new Error('scene not reached: FAQ answer not shown'); }
     const x = await axe(page); await ctx.close(); return x;
   });
   axeR['wide-dark'] = await safe(async () => { const {ctx, page} = await newPage(WIDTHS.wide, {theme: 'dark'}); await page.goto(base, {waitUntil: 'networkidle'}); const x = await axe(page); await ctx.close(); return x; });

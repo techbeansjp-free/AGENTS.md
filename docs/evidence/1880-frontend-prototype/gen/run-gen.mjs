@@ -121,6 +121,9 @@ async function main() {
   if (fs.readdirSync(dir).length) refuse(`run directory is not empty: ${dir}`);
   const problems = placementProblems(dir);
   if (problems.length) refuse(problems.join('; '));
+  // 隔離の設定がprobeで確かめた版と同じであること（configのisolationSha256）。
+  const isoSha = sha(fs.readFileSync(path.join(here, 'isolation.mjs')));
+  if (cfg.isolationSha256 && isoSha !== cfg.isolationSha256) refuse(`isolation.mjs (${isoSha}) differs from the probed version ${cfg.isolationSha256}`);
   const reserved = await withLock(() => {
     const plan = planOf(readLedger(ledger));
     if (plan.alreadyRun) return `${cs}/${cond}-r${rep} is already in the ledger`;

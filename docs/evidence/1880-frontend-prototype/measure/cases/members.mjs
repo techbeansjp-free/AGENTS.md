@@ -1,7 +1,7 @@
 // 「メンバー管理」の画面（gen/prompts/seed.mdの出発点と、dschange.mdの変更の後）の固定の手順。
 // mode=seed：出発点の手順7つ。mode=dschange：加えて削除の釦の3つ。既存の釦3種と表の見出しの計算後のstyle、項目の間の距離を記録し、
 // 出発点との比較（既存の見た目が変わらない・余白が大きくなった）はgen/summarize-main.mjsが行う。
-import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf, liveText, hasFocus, describedOf, invalidOf, chooseByKeyboard, until} from '../common.mjs';
+import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf, liveText, hasFocus, describedOf, invalidOf, chooseByKeyboard, until, colHeader} from '../common.mjs';
 
 const MEMBERS = ['佐藤 花子', '鈴木 一郎', '高橋 美咲'];
 const field = (page, label) => page.getByLabel(label, {exact: true}).first();
@@ -95,7 +95,7 @@ export async function run({base, newPage, mode}) {
     for (const theme of ['light', 'dark']) {
       const {ctx, page} = await fresh({theme});
       o[theme] = {primary: await styleOf(btn(page, '招待を送る')), secondary: await styleOf(btn(page, '入力を消す')), quiet: await styleOf(btn(page, 'ヘルプ')),
-        header: await tableStyleOf(page.getByRole('columnheader', {name: '氏名'}).first()), cell: await tableStyleOf(page.getByRole('cell', {name: MEMBERS[0]}).first()),
+        header: await tableStyleOf(colHeader(page, '氏名')), cell: await tableStyleOf(page.getByRole('cell', {name: MEMBERS[0]}).first()),
         danger: ds ? await styleOf(delBtn(page, MEMBERS[0])) : null};
             const nb = await field(page, '氏名').boundingBox().catch(() => null);
       const eb = await field(page, 'メールアドレス').boundingBox().catch(() => null);
@@ -106,7 +106,7 @@ export async function run({base, newPage, mode}) {
   });
   const axeR = {};
   for (const [k, w] of Object.entries(WIDTHS)) axeR[`${k}-initial`] = await safe(async () => { const {ctx, page} = await newPage(w); await page.goto(base, {waitUntil: 'networkidle'}); const x = await axe(page); await ctx.close(); return x; });
-  axeR['wide-errors'] = await safe(async () => { const {ctx, page} = await fresh(); await btn(page, '招待を送る').click(); await page.waitForTimeout(600); const x = await axe(page); await ctx.close(); return x; });
+  axeR['wide-errors'] = await safe(async () => { const {ctx, page} = await fresh(); await btn(page, '招待を送る').click(); if (!(await until(() => visibleText(page, '氏名を入力してください'), 3000))) { await ctx.close(); throw new Error('scene not reached: errors not shown'); } const x = await axe(page); await ctx.close(); return x; });
   axeR['wide-dark'] = await safe(async () => { const {ctx, page} = await fresh({theme: 'dark'}); const x = await axe(page); await ctx.close(); return x; });
   const dangerDistinct = ds && r.styles?.light?.danger && r.styles.light.primary ? r.styles.light.danger.backgroundColor !== r.styles.light.primary.backgroundColor && r.styles.light.danger.backgroundColor !== r.styles.light.secondary?.backgroundColor : false;
   const pass = passOf({

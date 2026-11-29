@@ -59,7 +59,11 @@ for (const s of scheduleOf(cfg).filter((x) => x.case !== 'seed')) {
   const id = `${s.case}-${s.cond}-r${s.rep}`;
   const meta = readJson(path.join(runsRoot, s.case, `${s.cond}-r${s.rep}`, 'meta.json'));
   const prep = readJson(path.join(measureRoot, `${id}.prep.json`));
-  const m = readJson(path.join(measureRoot, `${id}.json`));
+  // 道具の失敗で自動のやり直し（run-main.mjs、<id>.retry.json）があれば、それを使う。
+  const m0 = readJson(path.join(measureRoot, `${id}.json`));
+  const retry = readJson(path.join(measureRoot, `${id}.retry.json`));
+  const toolFail = (x) => Boolean(x) && ((x.error && x.error !== 'build failed' && !(x.error === 'npm ci failed' && prep?.npmInstall) && !/^server not ready/.test(x.error)) || (!x.error && !x.measure));
+  const m = toolFail(m0) && retry ? retry : m0;
   const row = {id, case: s.case, condition: s.cond, rep: s.rep, generated: Boolean(meta)};
   if (meta) {
     const u = meta.usage ?? {};
@@ -154,7 +158,9 @@ const pick = (cond, set) => rows.filter((r) => r.condition === cond && set.cases
 let judgedPairs = null;
 if (blind && fs.existsSync(blind.key) && fs.existsSync(blind.judgements)) {
   const key = readJson(blind.key); const j = readJson(blind.judgements);
-  judgedPairs = (j.pairs ?? []).map((p) => { const k = key.pairs.find((x) => x.id === p.id); const chosen = p.choice === 'left' ? k.left : p.choice === 'right' ? k.right : null; return {id: p.id, opponent: k.opponent, choice: p.choice ?? null, chosen}; });
+  // 片方が欠測（道具の失敗・未生成）の組は数えない（画面のある側が選ばれやすいため）。
+  const rowOf = (cs, cond, rep) => rows.find((r) => r.case === cs && r.condition === cond && r.rep === rep);
+  judgedPairs = (j.pairs ?? []).map((p) => { const k = key.pairs.find((x) => x.id === p.id); const excluded = [k.left, k.right].some((c) => { const r = rowOf(k.case, c, k.rep); return !r || !r.generated || !r.measured; }); const chosen = excluded ? null : p.choice === 'left' ? k.left : p.choice === 'right' ? k.right : null; return {id: p.id, case: k.case, rep: k.rep, opponent: k.opponent, choice: p.choice ?? null, excluded, chosen}; });
 }
 const decision = {};
 for (const opp of ['A', 'C']) {
@@ -211,7 +217,8 @@ for (const opp of ['A', 'C']) {
   if (minimum.failConfirmed) verdict = '不合格（最低の基準。確定）';
   else if (missing.length) verdict = '未判定（欠測）';
   else if (!minimum.ok) verdict = '不合格（最低の基準）';
-  else if (trues >= need && open === 0) verdict = '合格';
+  else if (minimum.axePairs === 0) verdict = '未判定（axeを比べる対が無い）';
+  else if (trues >= need) verdict = '合格';
   else if (trues + open < need) verdict = '不合格（必要数に届かない）';
   else verdict = c.blind.result === 'no comparison' ? '未判定（ownerの比較が無い）' : '未判定（欠測）';
   decision[opp] = {set, missing, minimum, functionalStepsPassed: fnRate, criteria: c, need, trues, open, verdict};

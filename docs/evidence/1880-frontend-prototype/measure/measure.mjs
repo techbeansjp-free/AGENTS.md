@@ -7,6 +7,7 @@ import zlib from 'node:zlib';
 import {chromium} from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
 import {decodePng, regionEqual} from './png.mjs';
+import {until} from './common.mjs';
 
 const [base, out, runsArg = '5', mode = 'form', shotsDir] = process.argv.slice(2);
 const RUNS = Number(runsArg);
@@ -150,7 +151,10 @@ if (mode === 'form') {
       const {ctx, page} = await newPage(w);
       await page.goto(base, {waitUntil: 'networkidle'});
       await page.getByRole('button', {name: '送信'}).first().click();
-      await page.waitForTimeout(800);
+      // 誤りの表示に届いたこと（aria-invalidか通知の領域の文）を確かめてから測る。届かなければ場面の誤り（対の比較から除く）。
+      const reached = await until(() => page.evaluate(() => Boolean(document.querySelector('[aria-invalid="true"],[data-invalid]')) || [...document.querySelectorAll('[role=alert],[aria-live]:not([aria-live=off]),[role=status]')].some((n) => n.textContent.trim())), 3000);
+      if (!reached) { await ctx.close(); throw new Error('scene not reached: errors not shown'); }
+      await page.waitForTimeout(300);
       const r = await axe(page); await ctx.close(); return r;
     });
   }
@@ -346,7 +350,7 @@ if (mode === 'form') {
   // 手順ごとの合否（EVAL_PLAN.mdの「keyboard・focus」）。
   const pass = {
     tabReachesAll: k.tabOrder?.allReached === true,
-    focusVisibleOnAll: Array.isArray(k.tabOrder?.focusVisibleMissing) && k.tabOrder.focusVisibleMissing.length === 0,
+    focusVisibleOnAll: Array.isArray(k.tabOrder?.focusVisibleMissing) && k.tabOrder.focusVisibleMissing.length === 0 && k.tabOrder.stops > 0,
     selectByArrowKeys: k.selectByKeyboard?.selected === true,
     submitFocusesFirstInvalid: k.submitEmpty?.focusOnFirstInvalid === true,
     ariaInvalidAndDescribed: k.submitEmpty?.invalidExposedCount === 4 && k.submitEmpty?.describedErrorCount === 4,

@@ -1,6 +1,6 @@
 // 業務画面のケース（gen/prompts/business.md）の固定の手順。依頼文が固定したpath・label・文言・dataだけに依る。
 // 手順の順は固定（保存の手順がserverの記憶を変えるため、最後に行う）。
-import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf, liveText, hasFocus, describedOf, invalidOf, chooseByKeyboard, shownValue, until} from '../common.mjs';
+import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf, liveText, hasFocus, describedOf, invalidOf, chooseByKeyboard, shownValue, until, colHeader} from '../common.mjs';
 
 const COMPANIES = ['株式会社あおば', 'みなと商事', '北山製作所', '有限会社つばめ', '東雲システム'];
 const STATES = ['取引中', '商談中', '休止'];
@@ -17,7 +17,7 @@ export async function run({base, newPage}) {
     await page.goto(base, {waitUntil: 'networkidle'});
     const table = await page.getByRole('table').count();
     const headers = {};
-    for (const h of ['会社名', '担当者', '状態']) headers[h] = await page.getByRole('columnheader', {name: h}).count() > 0;
+    for (const h of ['会社名', '担当者', '状態']) headers[h] = await colHeader(page, h).count() > 0;
     const companies = {};
     for (const c of COMPANIES) companies[c] = await visibleText(page, c);
     const links = {};
@@ -96,10 +96,10 @@ export async function run({base, newPage}) {
     await page.goto(detail, {waitUntil: 'networkidle'});
     await field(page, '会社名').fill(''); await field(page, '担当者').fill('');
     await page.getByRole('button', {name: '保存'}).first().click();
-    await page.waitForTimeout(1500);
+    if (!(await until(() => visibleText(page, '会社名を入力してください'), 8000))) { await ctx.close(); throw new Error('scene not reached: errors not shown'); }
     const x = await axe(page); await ctx.close(); return x;
   });
-  axeR['wide-list-error'] = await safe(async () => { const {ctx, page} = await newPage(WIDTHS.wide); await page.goto(`${base}/?state=error`, {waitUntil: 'networkidle'}); const x = await axe(page); await ctx.close(); return x; });
+  axeR['wide-list-error'] = await safe(async () => { const {ctx, page} = await newPage(WIDTHS.wide); await page.goto(`${base}/?state=error`, {waitUntil: 'networkidle'}); if (!(await visibleText(page, '顧客の一覧を読み込めませんでした'))) { await ctx.close(); throw new Error('scene not reached: error state not shown'); } const x = await axe(page); await ctx.close(); return x; });
   axeR['wide-dark'] = await safe(async () => { const {ctx, page} = await newPage(WIDTHS.wide, {theme: 'dark'}); await page.goto(base, {waitUntil: 'networkidle'}); const x = await axe(page); await ctx.close(); return x; });
   // 最後に保存（serverの記憶を変える）。
   r.save = await safe(async () => {

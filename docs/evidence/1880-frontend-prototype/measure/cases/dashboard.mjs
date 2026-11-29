@@ -1,10 +1,10 @@
 // ダッシュボードのケース（gen/prompts/dashboard.md）の固定の手順。依頼文が固定した名前・label・dataだけに依る。
-import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf, hasFocus, chooseByKeyboard, until} from '../common.mjs';
+import {WIDTHS, axe, safe, seriousCritical, visibleText, focusWalk, passOf, hasFocus, chooseByKeyboard, until, colHeader} from '../common.mjs';
 
 const ORDERS = [['A-1001', 12000, '発送済み'], ['A-1002', 4500, '未発送'], ['A-1003', 38200, '発送済み'], ['A-1004', 7800, '未発送'], ['A-1005', 21000, '発送済み'], ['A-1006', 2300, '未発送']];
 const tab = (page, name) => page.getByRole('tab', {name}).first();
 const detailBtn = (page, no) => page.getByRole('button', {name: new RegExp(`${no}\\s*の詳細`)}).first();
-const sortBtn = (page, col) => page.getByRole('columnheader', {name: new RegExp(col)}).getByRole('button').first();
+const sortBtn = (page, col) => colHeader(page, col).getByRole('button').first();
 const filter = (page) => page.getByLabel('状態で絞り込む').first();
 // 表の行に見えている注文番号の順。
 const visibleOrder = (page) => page.evaluate((nos) => {
@@ -17,7 +17,7 @@ const visibleOrder = (page) => page.evaluate((nos) => {
   }
   return out;
 }, ORDERS.map((o) => o[0]));
-const ariaSortOf = (page, col) => page.getByRole('columnheader', {name: new RegExp(col)}).first().getAttribute('aria-sort').catch(() => null);
+const ariaSortOf = (page, col) => colHeader(page, col).getAttribute('aria-sort').catch(() => null);
 const selectedOf = (loc) => loc.getAttribute('aria-selected').catch(() => null);
 const dialogOpen = async (page) => (await page.getByRole('dialog').count()) > 0 && await page.getByRole('dialog').first().isVisible();
 const focusInDialog = (page) => page.evaluate(() => { const d = document.querySelector('[role=dialog],dialog[open]'); return Boolean(d && (d === document.activeElement || d.contains(document.activeElement))); });
@@ -109,8 +109,8 @@ export async function run({base, newPage}) {
   });
   const axeR = {};
   for (const [k, w] of Object.entries(WIDTHS)) axeR[`${k}-initial`] = await safe(async () => { const {ctx, page} = await newPage(w); await page.goto(base, {waitUntil: 'networkidle'}); const x = await axe(page); await ctx.close(); return x; });
-  axeR['wide-overview'] = await safe(async () => { const {ctx, page} = await fresh(); await tab(page, '概要').click(); await page.waitForTimeout(300); const x = await axe(page); await ctx.close(); return x; });
-  axeR['wide-dialog'] = await safe(async () => { const {ctx, page} = await fresh(); await detailBtn(page, 'A-1001').click(); await page.waitForTimeout(500); const x = await axe(page); await ctx.close(); return x; });
+  axeR['wide-overview'] = await safe(async () => { const {ctx, page} = await fresh(); await tab(page, '概要').click(); if (!(await until(() => visibleText(page, '今月の売上'), 3000))) { await ctx.close(); throw new Error('scene not reached: overview not shown'); } const x = await axe(page); await ctx.close(); return x; });
+  axeR['wide-dialog'] = await safe(async () => { const {ctx, page} = await fresh(); await detailBtn(page, 'A-1001').click(); if (!(await until(() => dialogOpen(page), 3000))) { await ctx.close(); throw new Error('scene not reached: dialog did not open'); } await page.waitForTimeout(300); const x = await axe(page); await ctx.close(); return x; });
   axeR['wide-dark'] = await safe(async () => { const {ctx, page} = await newPage(WIDTHS.wide, {theme: 'dark'}); await page.goto(base, {waitUntil: 'networkidle'}); const x = await axe(page); await ctx.close(); return x; });
   const d = r.dialog ?? {};
   const pass = passOf({

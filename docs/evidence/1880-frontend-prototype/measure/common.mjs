@@ -99,11 +99,15 @@ export async function focusWalk(newPage, url, opts = {}) {
     focusVisibleMissing: [...new Set(main.seen.filter((f) => !f.ring).map((f) => f.name))],
     control: {stops: control.seen.length, visible: control.seen.filter((f) => f.ring).length}};
 }
+// 列の見出し：role=columnheaderか、scope=rowでない`th`（HTMLでは`thead`の`th`はscopeが無くても列の見出し。Playwrightの役割の計算に依らない）。
+export const colHeader = (page, name) => page.locator('th:not([scope=row]), [role=columnheader]').filter({hasText: name}).first();
 export const passOf = (pass) => ({...pass, passed: Object.values(pass).filter(Boolean).length, total: Object.keys(pass).length});
 // 条件が成り立つまで待つ（hostの負荷で描画が遅れても偶然の不合格にしない）。最後の値を返す。
+// 遷移の途中で評価が失敗した場合（Execution context was destroyed等）は、まだ成り立たないとして待ち続ける。
 export async function until(fn, ms = 4000, step = 100) {
   const t0 = Date.now();
-  let v = await fn();
-  while (!v && Date.now() - t0 < ms) { await new Promise((r) => setTimeout(r, step)); v = await fn(); }
+  const tryFn = async () => { try { return await fn(); } catch { return null; } };
+  let v = await tryFn();
+  while (!v && Date.now() - t0 < ms) { await new Promise((r) => setTimeout(r, step)); v = await tryFn(); }
   return v;
 }

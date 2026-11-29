@@ -12,6 +12,8 @@
  "priorSpend": {"ledger": "results/ledger.jsonl", "totalUsd": 1.251, "note": "第1段の試行3回（1880-frontend-prototype/results/ledger.jsonl の確定の行の合計1.2508）"},
  "ledger": "../../1880-frontend-main-run/results/ledger.jsonl",
  "timeoutMs": 1800000,
+ "isolationSha256": "6633d8818301e754ae6e3757c047992c73422d63873b64859ef081102cb96e8c",
+ "isolationSha256Note": "固定のcommitでの2回目のprobe（results/probe-2.json）で確かめたgen/isolation.mjsのsha256。違えばrun-gen.mjsが起動を拒否する",
  "requiredSkills": ["asc", "project-foundation"],
  "probe": {"model": "haiku", "budgetUsd": 0.3, "maxProbes": 2, "fixture": "C"},
  "cases": {
