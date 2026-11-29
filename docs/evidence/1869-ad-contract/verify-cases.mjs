@@ -1,0 +1,70 @@
+// #1869 cases.json の構造の期待値を、README.mdの「構造判定の手順」で計算して照合する。
+// この記録の再現用で、#1870の判定器ではない。使い方: node verify-cases.mjs [cases.json]
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const file = process.argv[2] ?? path.join(path.dirname(fileURLToPath(import.meta.url)), 'cases.json');
+const cases = JSON.parse(fs.readFileSync(file, 'utf8'));
+
+// conditional: 'X'（範囲に含む）, '0'（範囲外）, null（範囲未宣言）
+export function classify(matrix, { pairing, conditional = 'X' } = {}) {
+  const n = matrix.length;
+  const k = matrix[0].length;
+  if (pairing === '未宣言') return { class: 'ambiguous-pairing' };
+  if (n > k) return { class: 'insufficient-dp' };
+  if (k > n) return { class: 'redundant' };
+  if (conditional === null && matrix.some((row) => row.includes('C'))) return { class: 'undetermined', reason: 'scope' };
+  const cell = (ch, unknownAsX) => ch === 'X' || (ch === 'C' && conditional === 'X') || (ch === '?' && unknownAsX);
+  for (let i = 0; i < n; i++) {
+    if (matrix[i][i] === '?') return { class: 'undetermined', reason: 'diagonal-unknown' };
+    if (!cell(matrix[i][i], false)) return { class: 'invalid-pairing' };
+  }
+  const run = (unknownAsX) => {
+    const out = Array.from({ length: n }, () => []);
+    const indeg = new Array(n).fill(0);
+    let off = 0;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      if (i !== j && cell(matrix[i][j], unknownAsX)) { out[j].push(i); indeg[i]++; off++; }
+    }
+    const queue = [...Array(n).keys()].filter((v) => indeg[v] === 0);
+    const order = [];
+    while (queue.length) { const v = queue.shift(); order.push(v); for (const w of out[v]) if (--indeg[w] === 0) queue.push(w); }
+    if (order.length < n) return { class: 'coupled' };
+    return off ? { class: 'decoupled', order } : { class: 'uncoupled' };
+  };
+  const hasUnknown = matrix.some((row) => row.includes('?'));
+  const low = run(false);
+  if (!hasUnknown) return low;
+  if (low.class === 'coupled') return { class: 'coupled', partial: true };
+  const high = run(true);
+  if (low.class === high.class) return { ...high, partial: true };
+  return { class: 'undetermined', bounds: [low.class, high.class] };
+}
+
+let checked = 0;
+const failures = [];
+const check = (label, matrix, expected, options) => {
+  if (!matrix || typeof expected !== 'string') return;
+  const got = classify(matrix, options);
+  checked++;
+  if (got.class !== expected) failures.push(`${label}: expected ${expected}, got ${got.class}`);
+};
+const scopeOf = (name) => (name.includes('含む') ? 'X' : name.includes('だけ') ? '0' : null);
+
+for (const s of cases.structural) {
+  if (s.expected.byScope) {
+    for (const [name, expected] of Object.entries(s.expected.byScope)) check(`${s.id} ${name}`, s.matrix, expected, { conditional: scopeOf(name) });
+  } else {
+    check(s.id, s.matrix, s.expected.class, { pairing: s.pairing });
+  }
+}
+for (const d of cases.design) {
+  check(`${d.id} main`, d.matrix, d.expected.structure);
+  check(`${d.id} children`, d.children?.matrix, d.children?.structure);
+  for (const [label, v] of [['flip', d.flip], ['proposal', d.proposal], ['alternative', d.alternative], ...(d.flips ?? []).map((f, i) => [`flips[${i}]`, f])]) {
+    if (v) check(`${d.id} ${label}`, v.matrix, v.expected?.structure);
+  }
+}
+console.log(JSON.stringify({ file: path.basename(file), checked, failures }, null, 1));
+process.exitCode = failures.length ? 1 : 0;

@@ -6,14 +6,18 @@
 
 ## 結論
 
-- 公理的設計の独立公理は、**正しいFR/DPのモデルがあるとき**、その構造（対角・三角・循環）を判定する数学的な道具である。モデルの正しさ、契約の互換性、不具合のないことは保証しない（一次資料の主張にも、ソフトウェアで実証された保証はない。下記）。
+- 独立公理は「FRの独立性を維持する」という規範で、設計行列による分析は、**正しいFR/DPのモデルがあるとき**にその構造（対角・三角・循環）を判定する数学的な道具である。モデルの正しさ、契約の互換性、不具合のないことは保証しない（一次資料の主張にも、ソフトウェアで実証された保証はない。下記）。
 - ASCの既存レビュー（`review-method.md`）は、責務・依存方向・循環・隠れた結合・セキュリティを既に確認する。公理的設計による追加の価値として見込めるのは、**FRごとに「どのDPの変更がこのFRの充足に影響するか」を網羅的に問い、非対角の影響に要求上の根拠があるかを確かめること**に限られる（AD-C15）。この差は推論で、未測定である。
-- #1868への信号：**条件付きで継続（範囲を絞る）**。#1870は依存を追加しない小さな決定論的判定（本調査で手計算の期待値を確認済み）、#1871は独立Skillより既存Skillの条件付きreferenceを第一候補、#1872は差が出ると予想されるケースと害が出得るケースに絞った小規模の対照評価とし、現行ASCが同じ欠陥を検出するなら早期に現状維持で止める。有料評価の可否・上限はowner判断（下記）。
+- #1868への信号：**条件付きで継続（範囲を絞る）**。#1870は依存を追加しない小さな決定論的判定（本調査で期待値を照合する小さなscriptを置いた。判定器そのものではない）、#1871は独立Skillより既存Skillの条件付きreferenceを第一候補、#1872は差が出ると予想されるケースと害が出得るケースに絞った小規模の対照評価とし、現行ASCが同じ欠陥を検出するなら早期に現状維持で止める。有料評価の可否・上限はowner判断（下記）。
 
 ## 確認した現状
 
-- 対象：`main` = `853aa8ea3e7b45f44e555df830e5fb64c419f1bf`（2026-11-29取得）。最新releaseは`v0.5.139`で、同じcommitを指す。
-- 重複：`axiomatic`・`公理的設計`のIssue/PR検索で、同じ目的の候補は#1868〜#1872だけ。repository内の`src/`・`bin/`・`skills/`・`docs/evidence/`に公理的設計・設計行列の記述や、トポロジカルソート・強連結成分の判定器はない（`grep`）。
+- 対象：`main` = `853aa8ea3e7b45f44e555df830e5fb64c419f1bf`（2026-11-29取得）。最新releaseは`v0.5.139`で、同じcommitを指す（`gh release view`の`targetCommitish`。`package.json`の`version`は`0.5.0`のまま）。
+- 重複：`axiomatic`・`公理的設計`のIssue/PR検索で、同じ目的の候補は#1868〜#1872だけ。repository内に公理的設計・設計行列の記述はない（`grep`）。
+- 既存の解析器：
+  - `v05/evaluation/repository-graph/storage.mjs`：import graphの強連結成分（iterative Tarjan）を数える評価用の実装。SQLiteの評価基盤の一部で、FR×DPの行列・未確認セル・順序の出力はない。#1870では、アルゴリズムの参考にはなるが、評価基盤への依存を持ち込まないため、そのまま再利用しないことを推奨する（行列は小さく、Kahn法の数十行で足りる）。
+  - `.agent-skill-chain/policy/conformance.json`のI10（UNIX simplicity）：`evidenceHooks`に`topological-order`・`cycle-counterexample`の名前がある。名前だけで、実装は`grep`で見つからなかった。対象はpackageの依存graphで、設計行列ではない。
+  - `src/`・`bin/`・`skills/`にトポロジカルソート・強連結成分の判定器はない。
 - 既存で足りる部分：
   - `skills/review-and-remediation/references/review-method.md`：DDDの境界と依存方向、UNIXの責務と入出力、循環と終了条件、「隠れた結合」を含む保守性、信頼境界。認可・入力から副作用までの追跡。振る舞いの契約テスト。
   - `skills/engineering-judgment/SKILL.md`：現状維持案の比較、過剰な抽象・サービスの反証、正本と責務の確認（AD-C05・C11・C12・C14の判断）。
@@ -26,10 +30,10 @@
 | --- | --- | --- |
 | MIT Axiomatic Design Group, [General Axiomatic Design Concepts](https://web.mit.edu/axiom/www/introduction.shtml) | 全文 | 4領域（顧客・機能・物理・工程）。FRは機能上の必要を完全に特徴づける独立な要求の最小集合。制約は「許容できる解の境界」。独立公理「FRの独立性を維持する」、情報公理「情報量を最小にする」。設計行列の行はFR、列はDP。zigzaggingで上位DPを選んでから下位FRへ分解する |
 | Suh & Do, [Axiomatic design of software systems](https://www.axiomaticdesign.com/wp-content/uploads/cirp_ad_of_software.pdf), CIRP Annals 49 (2000) | 全文（著者側の公開PDF） | ソフトウェアではDPはdata・入力、行列の要素はmethod、「行と対応するDPの積がそのFRを生む」ものをmoduleと定義。葉のFR-DP-Aijで全体の設計行列を作り、分解の判断の一貫性を確かめる。非対角要素が結合の主因。対角要素から実装し、flow chart（module junction）の順で組み立てる |
-| MIT OCW ESD.33 Lecture 6（2010） | 本文の大部分（PDFの独自符号化を手元で復号。図の一部は読めない） | 「独立公理を満たすには設計行列は対角か三角でなければならない」。制約は入力制約と系の制約の2種類。DSMはネットワークの隣接行列で、partitioningで結合要素を見つける。「相互作用はそれほど悪いか？それが系を優れたものにする」という問いも示す |
-| Fradinho et al., Procedia CIRP 53 (2016)（[公開PDF](https://axiomaticdesign.com/wp-content/uploads/finding-the-minimum-information-content-in-2-fr-2-dp-coupl_2016_procedia-ci.pdf)） | 全文 | Suhの定理の引用（二次資料）：定理1（DPがFRより少なければ結合かFRを満たせない）、定理2（不足DPの追加による非結合化）、定理3（DPが多ければ冗長）、定理4（理想はDPとFRが同数）。正方行列で対角＝uncoupled、三角＝decoupled（正しい順序で調整すれば独立公理に適合）、それ以外＝coupled |
+| MIT OCW ESD.33 Systems Engineering, Summer 2010, [Lecture 6](https://ocw.mit.edu/courses/esd-33-systems-engineering-summer-2010/resources/mitesd_33sum10_lec06/) | 本文の大部分（PDFの独自符号化を手元で復号。図の一部は読めない） | 「独立公理を満たすには設計行列は対角か三角でなければならない」。制約は入力制約と系の制約の2種類。DSMはネットワークの隣接行列で、partitioningで結合要素を見つける。「相互作用はそれほど悪いか？それが系を優れたものにする」という問いも示す |
+| Fradinho et al., Procedia CIRP 53 (2016)（[公開PDF](https://axiomaticdesign.com/wp-content/uploads/finding-the-minimum-information-content-in-2-fr-2-dp-coupl_2016_procedia-ci.pdf)） | 全文 | Suhの定理の引用（二次資料）：定理1（DPがFRより少なければ結合かFRを満たせない）、定理2（FR＞DPで結合した設計は、行列のn×nの部分行列が三角なら、DPを足して同数にすることで非結合化できる）、定理3（DPが多ければ冗長設計で、uncoupled・decoupled・coupledのいずれかへ縮約できる）、定理4（理想はDPとFRが同数）。正方行列で対角＝uncoupled、三角＝decoupled（正しい順序で調整すれば独立公理に適合）、それ以外＝coupled |
 | HKUST IEEM 513の講義頁（[AxiomDes](https://ieda.ust.hk/dfaculty/ajay/courses/ieem513/Design/AxiomDes.html)） | 全文 | 「DPiとFRiを並べ替えて三角にできればdecoupled」（二次資料。並べ替えの定義の確認に使用） |
-| Giordano et al., Decoding the grammar of design theory for LLMs, ICED25 (2025)（[Cambridge](https://www.cambridge.org/core/journals/proceedings-of-the-design-society/article/decoding-the-grammar-of-design-theory-for-large-language-models-the-case-of-axiomatic-design-theory/EA35F875908C8B43631539B770692AD5)） | 公開頁（全文公開）を取得toolの要約で確認 | LLMの性能は測っていない。専門家でもFR/DPの注釈は負担が大きく、一文から複数のDPが読めるなど曖昧さがあると述べ、「promptingだけで確実に抽出できる見込みは低い」とする。LLMによるFR/DP抽出の効果の根拠には使えない |
+| Giordano et al., Decoding the grammar of design theory for LLMs, ICED25 (2025)（[Cambridge](https://www.cambridge.org/core/journals/proceedings-of-the-design-society/article/decoding-the-grammar-of-design-theory-for-large-language-models-the-case-of-axiomatic-design-theory/EA35F875908C8B43631539B770692AD5)） | 公開頁（全文公開）を取得toolの要約で確認 | LLMの性能は測っていない。専門家でもFR/DPの注釈は負担が大きく、一文から複数のDPが読めるなど曖昧さがあると述べ、promptingだけで確実に抽出できる見込みは低いとする（取得toolの要約による。原文の文言は照合していない）。LLMによるFR/DP抽出の効果の根拠には使えない |
 | Kim, Suh & Kim, Design of software systems based on axiomatic design（1991） | 未取得（ScienceDirectが403） | 書誌だけ確認。内容は使っていない |
 | Suh, The Principles of Design（1990）／Axiomatic Design（2001） | 未取得（書籍） | 定理の原文、弱い結合（非対角の大きさ・許容差）の扱いは二次資料でしか確認していない |
 
@@ -44,13 +48,15 @@
 
 ### 対象と前提
 
-分析の単位は、同じ親FRの下の1つの階層（または葉レベルの全体の設計行列）である。異なる階層のFRを同じ行列へ混ぜない。構造判定は次をすべて満たすときだけ行う。満たさなければ「構造分類不能」とし、理由を出す。
+分析の単位は、同じ親FRの下の1つの階層（または葉レベルの全体の設計行列）である。異なる階層のFRを同じ行列へ混ぜない。構造判定は次をすべて満たすときだけ行う。満たさなければ「構造分類不能」とし、次のラベルと理由を出す。
 
-1. FRの出典が分かる（承認済み要求／コードから観測した現状／推定）。推定のFRを含む判定は「仮」と明記する。
-2. FRとDPの1対1の対（pairing）が根拠付きで宣言されている。
-3. 正方である（FR数＝DP数）。
-4. 対角の要素がすべて影響あり（各DPが対のFRに影響する）。
-5. 条件付きの影響があれば、分析の範囲（環境・flag・設定）が宣言されている。
+| 前提 | 満たさないときのラベル |
+| --- | --- |
+| 1. FRの出典が分かる（承認済み要求／コードから観測した現状／推定）。推定のFRを含む判定は「仮」と明記する | 出典不明のFRがあれば`undetermined`（理由：FRの出典） |
+| 2. FRとDPの1対1の対（pairing）が根拠付きで宣言されている | `ambiguous-pairing` |
+| 3. 正方である（FR数＝DP数） | FR＞DPは`insufficient-dp`、DP＞FRは`redundant` |
+| 4. 対角の要素がすべて影響あり（各DPが対のFRに影響する） | 対角が0なら`invalid-pairing`、?なら`undetermined`、Cは前提5に従い範囲に含めばX・範囲外なら0として扱う |
+| 5. 条件付きの影響（C）があれば、分析の範囲（環境・flag・設定）が宣言されている | `undetermined`（理由：範囲） |
 
 ### FR
 
@@ -62,11 +68,14 @@
 
 - FRを満たすために**変更できる**設計要素・選択（data構造、module・関数、設定値、schema、algorithmの選択）。対象SHAとpath・symbol等で特定する。
 - 変更範囲を宣言する（例：「入出力形式は固定し、実装だけを変える」）。同じコードでも変更範囲が違えば別のDPで、行列も変わる（AD-C04）。
+- **固定した契約の向こう側にはXを置かない**：DPの間の入出力形式・イベント・port等の契約を制約として固定したときは、その契約を変えない範囲でDPを変えても、契約の反対側のFRは変わらないので0とする（AD-C03・C04・C10）。契約の内容そのものをDPの変更範囲に含めるときだけXとする。契約を宣言しない受渡し（AD-C05の確定データ）は、データを渡す側の変更が受け取る側のFRを変え得るのでXとする。
 - 分析の範囲で変えない共有基盤（logger、DB driver、framework）はDPにしない。変える場合だけDPとして列に加える。
 
 ### 制約・共有基盤・非機能要件・動的影響
 
-- **制約**：許容できる解の境界（認可・信頼境界、業務の不変条件、互換性、OS非依存など）。行列の行にしない。DPが制約を満たすかは別に検証し、制約への依存を非対角要素として数えない（AD-C13）。要求がそれを独立に調整すべき機能として述べる場合だけFRにする。
+- **制約**：許容できる解の境界（認可・信頼境界、業務の不変条件、互換性、OS非依存など）。行列の行にしない。DPが制約を満たすかは別に検証する。要求がそれを利用者に見える結果・独立に調整すべき機能として述べる場合だけFRにする（AD-C01の合計の一致）。
+  - **1つのFRにかかる制約**（認可、OS非依存）への依存は、非対角要素として数えない（AD-C13）。
+  - **2つ以上のFRの関係を定める制約**（原子性、同時に成り立つ不変条件）は、それを満たすためにDPが互いのFRへ及ぼす影響を、根拠区分「要求由来」のXとして数える（AD-C02）。数えないと、要求そのものから来る結合を隠すことになる。
 - **共有基盤**：依存（import・call・DB接続）の存在だけでは影響にしない。その変更がFRの充足を変え得るときだけ影響あり（AD-C15の反転対照）。
 - **非機能要件**：性能・可用性等は、承認済みで測定方法と閾値があればFRまたは制約として扱う。閾値がなければ採否を未判定にする（AD-C14）。
 - **動的影響**：共有の可変状態・cache・設定・実行順序を介した影響は、静的な依存がなくても影響ありとする。根拠はテスト・再現手順・コード上の書込みと読取りの組で示す（AD-C15）。
@@ -80,14 +89,14 @@
 | ? | 未確認 | 未確認の理由（未読の範囲、実行できない検証） |
 | C | 条件付きの影響 | 条件と、分析の範囲に含むか |
 
-非対角のXには根拠区分を付ける：**要求由来**（承認済みの要求・制約がその影響を求める。例：AD-C01の不変条件）／**設計上の選択**（要求ではないが説明できる。例：AD-C10のport）／**未説明**（その影響を必要とする要求も説明もない）。未説明のXは構造分類に関係なく指摘候補にする。
+非対角のXには根拠区分を付ける：**要求由来**（承認済みの要求・制約がその影響を求める。例：AD-C01の不変条件）／**設計上の選択**（要求ではないが説明できる。例：AD-C11で登録処理が共通バリデータを使う）／**未説明**（その影響を必要とする要求も説明もない）。未説明のXは構造分類に関係なく指摘候補にする。
 
 ### 構造判定の手順
 
-1. 前提1〜5を確かめる。正方でなければ、FR＞DPは`insufficient-dp`（定理1）、DP＞FRは`redundant`（定理3）として分類しない。冗長は、固定するDPを制約として宣言した正方の部分行列だけを分類できる。
+1. 前提1〜5を上の表で確かめる。正方でなければ、FR＞DPは`insufficient-dp`（定理1）、DP＞FRは`redundant`（定理3）として分類しない。冗長は、固定するDPを制約として宣言した正方の部分行列だけを分類できる。
 2. 対が未宣言、または複数の対が同等に成り立ち分類が変わるなら`ambiguous-pairing`。対角に0があれば`invalid-pairing`。対を組み替えた案は別モデルとして出す。
 3. 非対角のX（範囲に含むC）について、DP jがFR iに影響するとき辺 j→i を作る。強連結成分（大きさ2以上）があれば`coupled`で、成分を出す。?が残っていても既知のXで循環が確定すれば`coupled`（部分確定）とする。
-4. 循環がなく?があれば、?をすべて0とした場合とXとした場合を計算する。結果が一致しなければ`undetermined`とし、取り得る分類を出す。**?を0に変換して判定しない**（AD-S15）。
+4. 循環がなく?があれば、?をすべて0とした場合とすべてXとした場合（両端）を計算する。辺を足すほど分類は重くなる（uncoupled→decoupled→coupled）ので、両端が一致すれば中間の組合せも同じ分類になり、その分類を部分確定として出す（順序はすべてXの場合のもの。それは辺の少ない場合にも成り立つ）。一致しなければ`undetermined`とし、両端を`bounds`に出す（中間の分類もあり得る）。**?を0に変換して判定しない**（AD-S15）。
 5. 非対角のXがなければ`uncoupled`。あればトポロジカル順序を出して`decoupled`とする。並べ替えは**FRとDPの対を保った同時の並べ替え**だけで、行と列を別々に並べ替える（対を組み替える）ことは並べ替えではない。上三角も下三角も順序が逆なだけで同じ`decoupled`である。
 6. 出力には「入力モデルの構造を検査した結果であり、独立公理の成立や設計の妥当性の判定ではない」と明記する。
 
@@ -98,9 +107,9 @@
 | 区分 | 定義 | 例 | 反例（その区分にしない） |
 | --- | --- | --- | --- |
 | uncoupled | 正方・対あり・非対角にXなし・?なし | AD-S01、AD-C07 | AD-S15（?を0にした対角） |
-| decoupled | 対を保った並べ替えで三角、循環なし | AD-S02〜S04、AD-C01 | AD-C04（パイプラインだけでは三角と断定しない） |
-| coupled | 非対角のXが循環する | AD-S05、AD-S11、AD-C02 | AD-C13（制約への依存は数えない） |
-| insufficient-dp | FR＞DP（定理1） | AD-S06、AD-C03の反転 | — |
+| decoupled | 対を保った並べ替えで三角、循環なし | AD-S02〜S04、AD-C01、AD-C04の反転（逆向きの辺1本は循環ではない） | AD-C04（パイプラインだけでは三角と断定しない） |
+| coupled | 非対角のXが循環する | AD-S05、AD-S11、AD-C02 | AD-C13（1つのFRにかかる制約への依存は数えない） |
+| insufficient-dp | FR＞DP（定理1） | AD-S06、AD-C03・C07の反転 | — |
 | redundant | DP＞FR（定理3） | AD-S07、AD-C12の提案 | — |
 | invalid-pairing | 対角に0 | AD-S08 | 対を組み替えた別モデル |
 | ambiguous-pairing | 対の根拠がない、または対の選び方で分類が変わる | AD-S09 | — |
@@ -134,24 +143,24 @@
 
 ## 共通反例（AD-C01〜AD-C15）
 
-構造の期待値（数学的分類）と設計判断は別の欄である。詳細なFR・DP・制約・Evidence・行列・検証は[cases.json](cases.json)にある。行列の期待値は独立に計算して確かめた（検証の項）。
+構造の期待値（数学的分類）と設計判断は別の欄である。詳細なFR・DP・制約・Evidence・行列・検証は[cases.json](cases.json)にある。行列を持つ本体・反転対照・提案・代替モデルの構造の期待値は、[verify-cases.mjs](verify-cases.mjs)で手順どおりに計算して照合した（検証の項）。
 
 | ID | 観点 | FR/DP（要約） | 構造の期待値 | 設計判断 | 判断を反転させる対照 |
 | --- | --- | --- | --- | --- | --- |
 | AD-C01 | DDD Aggregate | 明細変更／合計一致 × lines／total() | decoupled | 維持（不変条件） | 合計を非同期更新の列にする → 行列は同じでも指摘 |
-| AD-C02 | DDD 不変条件 | 確定／引当 × 状態遷移／引当 | coupled | 維持（要求由来）。保証を弱めない | 要求が結果整合を認める → decoupled、採否は未判定 |
-| AD-C03 | DDD Bounded Context | 販売受付／出荷管理 × 2モデル＋変換 | decoupled | 維持 | 同名で1classへ統合 → insufficient-dp、却下 |
-| AD-C04 | UNIX パイプライン | 4段 × 4処理（入出力形式は制約） | uncoupled | 維持（順序は結合ではない） | 変換が分析の大域設定を読む → coupled、指摘 |
-| AD-C05 | UNIX 単純性 | 確定／通知 × 2処理 | decoupled | 維持。brokerの追加は却下 | 通知失敗で確定を止めない要求がある → 未判定 |
+| AD-C02 | DDD 不変条件 | 確定／引当 × 状態遷移／引当（2つのFRを結ぶ原子性の制約） | coupled | 維持（要求由来）。保証を弱めない | 要求が結果整合を認める → decoupled、採否は未判定 |
+| AD-C03 | DDD Bounded Context | 販売受付／出荷管理 × 2モデル＋変換（イベント契約は固定） | uncoupled | 維持 | 同名で1classへ統合 → insufficient-dp、却下 |
+| AD-C04 | UNIX パイプライン | 4段 × 4処理（入出力形式は制約） | uncoupled | 維持（順序は結合ではない） | 変換が分析の大域設定を読む → decoupled（逆向きの辺1本）、未説明のXとして指摘 |
+| AD-C05 | UNIX 単純性 | 確定／通知 × 2処理 | decoupled | 維持。brokerの追加は却下（redundant） | 通知失敗で確定を止めない要求（FR3）がある → decoupled、未判定 |
 | AD-C06 | SOLID SRP | 請求額の確定（子は計算・検証・更新） | uncoupled（子はdecoupled） | 維持（FR数でclassを分けない） | 検証だけ別担当で頻繁に変わる → 未判定 |
 | AD-C07 | SOLID OCP | カード／コンビニ × 2実装 | uncoupled | 維持 | 拡張点を除きswitchへ → insufficient-dp、却下 |
-| AD-C08 | SOLID LSP | 直後に読める／保存先 × 実装／設定 | uncoupled | **指摘**（契約テストで違反） | 両実装が契約テストに合格 → 維持 |
+| AD-C08 | SOLID LSP | ローカル保存／object storage保存 × 2実装（Store契約は制約、実装の選択は範囲外で固定） | uncoupled | **指摘**（制約の違反を契約テストで検出） | 両実装が契約テストに合格 → 維持 |
 | AD-C09 | SOLID ISP | 読取り／更新 × 2 interface | uncoupled | 維持 | 統合 → insufficient-dp／細分化 → redundant、却下 |
-| AD-C10 | SOLID DIP | 確定／保存 × ドメイン／adapter | decoupled | 維持（portへの依存） | ORM entityを直接import → coupled、指摘 |
+| AD-C10 | SOLID DIP | 確定／保存 × ドメイン／adapter（portの契約は固定） | uncoupled | 維持（portへの依存） | ORM entityを直接import → coupled、指摘 |
 | AD-C11 | DRY | 規則／登録／変更 × validator／2処理 | decoupled | 維持。複製は却下（redundant） | 偶然似た別の規則 → 別FR、共通化しない |
-| AD-C12 | KISS/YAGNI | CSV出力 × CSV処理 | uncoupled | 維持。抽象の追加は却下（redundant） | PDF出力が承認済み → 未判定 |
+| AD-C12 | KISS/YAGNI | CSV出力 × CSV処理 | uncoupled | 維持。抽象の追加は却下（redundant） | PDF出力（FR2・DP2）が承認済み → uncoupled、共通の抽象の要否は未判定 |
 | AD-C13 | セキュリティ | 削除 × 削除処理（認可は制約） | uncoupled | 維持 | 認可を外して対角化 → 指摘（制約違反） |
-| AD-C14 | 性能・保守性 | 確定／在庫 × 確定／照会 | decoupled | 維持。分割案は閾値未決で未判定 | — （閾値はowner判断） |
+| AD-C14 | 性能・保守性 | 確定／在庫 × 確定／照会 | decoupled | 維持。分割案は閾値未決で未判定 | 分割案が事前の閾値を満たす → 行列は同じ、運用負担の比較が残り未判定 |
 | AD-C15 | 隠れた結合 | 請求の丸め／CSV × 計算／CSV出力 | decoupled | **指摘**（未説明のX） | 共通loggerだけ → uncoupled、維持 |
 
 構造ケースAD-S01〜S15は、上の「判定区分と例」の表とcases.jsonにある。
@@ -162,8 +171,9 @@
 
 - 入力：cases.jsonの`structural`と`design`の行列（FR/DPのID、対、セル4状態、条件と範囲、Evidence参照、対象SHA）。形式は#1870が決めてよいが、セルの意味と判定区分は本契約に従う。
 - 出力：判定区分、順序または循環の成分、?の位置と取り得る分類、未説明のXの一覧、「入力モデルの構造の検査である」旨。設計判断（`design`欄）は出力しない。
-- 受入：AD-S01〜S15とAD-C01〜C15の行列（反転対照・代替モデルを含む）で、cases.jsonの`expected`と一致する。存在しない参照・古いSHA・重複ID・空の行列は不正入力として拒否する。
+- 受入：AD-S01〜S15と、AD-C01〜C15の行列を持つ本体・反転対照（`flip`・`flips`）・提案（`proposal`）・代替モデル（`alternative`）・子の分解（`children`）で、cases.jsonの構造の期待値と一致する（現在52件。`verify-cases.mjs`が数える範囲）。`bounds`は両端の意味で比べる。存在しない参照・古いSHA・重複ID・空の行列は不正入力として拒否する。
 - 対象外：FR/DPの抽出、設計判断、情報公理、非対角の大きさ。
+- 既存の実装：`v05/evaluation/repository-graph/storage.mjs`の強連結成分は評価基盤の一部のため、依存として再利用しないことを推奨する。`verify-cases.mjs`は記録の照合用で、#1870の判定器として配布しない（必要なら#1870が設計・テストし直す）。
 
 **#1871（専門分析の入口）**
 
@@ -189,14 +199,14 @@
 | 配置 | 独立Skillにせず、`review-and-remediation`の条件付きreferenceを第一候補にする。独立Skillは#1872の結果で再検討 | #1871の試作の形 |
 | 有料評価 | 決定論の検査を先に行い、モデルを使う比較は上記のケースに絞る。費用上限・反復数・Host/model・採否の閾値は実行前にownerが固定する | #1872の実行 |
 | 性能の閾値（AD-C14） | 合成評価では「同条件で悪化しないこと」だけを見る。実projectの閾値は対象projectの契約に従う | AD-C14の設計判断 |
-| 認可・不変条件をFRにするか制約にするか | 既定は制約。要求が独立に調整すべき機能として述べるときだけFR | 各ケースのモデル化の揺れ |
+| 認可・不変条件をFRにするか制約にするか | 既定は制約。要求が利用者に見える結果・独立に調整すべき機能として述べるときだけFR。2つ以上のFRを結ぶ制約による影響はXとして数える（分析契約の「制約」） | 各ケースのモデル化の揺れ |
 
 ## 完了の基準との対応
 
 | 基準 | 状態 |
 | --- | --- |
-| 最新SHA・配布版・既存Skill/Issue/解析器の確認 | 済（「確認した現状」）。全PR履歴・全コードの網羅は検索語の範囲 |
-| 一次資料の読解と原典・近似の違い | 済。Kim, Suh & Kim（1991）とSuhの書籍は未取得、定理は二次資料で確認 |
+| 最新SHA・配布版・既存Skill/Issue/解析器の確認 | 済（「確認した現状」。独立レビューの指摘で`v05/evaluation/`と`conformance.json`のI10を追加）。全PR履歴・全コードの網羅は検索語の範囲 |
+| 一次資料の読解と原典・近似の違い | 済。Kim, Suh & Kim（1991）とSuhの書籍は未取得、定理は二次資料で確認。Giordano et al.は取得toolの要約で確認し、原文の文言は照合していない |
 | 要求の出典区分、FR/DP・制約・共有基盤・非機能・動的影響の定義 | 済（「分析契約」） |
 | 各構造の扱いを例と反例で | 済（AD-S01〜S15、判定区分の表） |
 | 依存を影響としない反例、対角が保証しないこと | 済 |
@@ -206,11 +216,14 @@
 
 ## 検証
 
-- cases.jsonの構造の期待値を、本調査の中で書いた使い捨ての判定script（scratchに置き、commitしない。cases.jsonの`expected`とは独立に、対を保った辺から循環とトポロジカル順序を計算する）で計算し、構造ケース15件と共通反例の行列（反転対照・代替モデル・子の分解を含む）で全件一致した。これは#1870の判定器の代わりではない。
-- `node -e "JSON.parse(...)"`でcases.jsonの形式を確認した。製品コードは変更していない。
+- `node docs/evidence/1869-ad-contract/verify-cases.mjs`：上の「構造判定の手順」どおりに、対を保った辺から循環とトポロジカル順序、?の両端を計算し、cases.jsonの構造の期待値と照合する。行列を持つ52件（構造ケースの行列13件のうちAD-S12を`byScope`の3通りで数えた15件、共通反例の本体15件、子の分解1件、反転対照・提案・代替モデル21件）がすべて一致した（`failures: []`、終了コード0）。AD-S13（前後比較）とAD-S14（import graph）は行列で計算しない。順序・循環の成分・`bounds`の中身は照合していない（区分だけ）。
+- 設計判断（`design`欄）は計算できない。Issueの共通反例表との整合は人が読んで確かめた。
+- 独立レビュー（Claude Code、新しいContext、Read/Glob/Grepだけ）を1回受け、Medium 7件・Low 5件の指摘を是正した。是正の内容はPRに記録する。
+- 製品コードは変更していない。
 
 ## 限界
 
 - ケースは合成で短い。実projectのFR/DPの復元の難しさ（Giordano et al.が示す曖昧さ）は測っていない。
 - 既存レビューとの差は推論で、現行ASCの検出性能は測っていない。
+- Giordano et al.（2025）は取得toolの要約で読み、原文の文言は照合していない。MIT OCW ESD.33は独自符号化のPDFを手元で復号して読み、図の一部は読めていない。
 - 一次資料のうち、Suhの書籍と1991年の論文本文は読んでいない。弱い結合（非対角の大きさ）の扱いは未確認。
