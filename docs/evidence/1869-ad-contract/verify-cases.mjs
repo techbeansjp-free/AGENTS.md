@@ -46,7 +46,8 @@ export function classify(matrix, { pairing, conditional = null } = {}) {
 let checked = 0;
 const failures = [];
 const check = (label, matrix, expected, options, frs, dps) => {
-  if (!matrix || typeof expected !== 'string') return;
+  if (typeof expected !== 'string') { failures.push(label + ': 構造の期待値がない'); return; }
+  if (!matrix) { if (!['incomparable', 'not-applicable'].includes(expected)) failures.push(label + ': 行列がない'); return; }
   if (matrix.some((row) => row.length !== matrix[0].length)) failures.push(label + ': 行の長さがそろわない');
   if (frs && frs.length !== matrix.length) failures.push(label + ': frsと行数が違う');
   if (dps && dps.length !== matrix[0].length) failures.push(label + ': dpsと列数が違う');
@@ -58,16 +59,18 @@ const scopeOf = (name) => (name.includes('含む') ? 'X' : name.includes('だけ
 
 for (const s of cases.structural) {
   if (s.expected.byScope) {
-    for (const [name, expected] of Object.entries(s.expected.byScope)) check(`${s.id} ${name}`, s.matrix, expected, { conditional: scopeOf(name) });
+    for (const [name, expected] of Object.entries(s.expected.byScope)) check(`${s.id} ${name}`, s.matrix, expected, { conditional: scopeOf(name) }, s.frs, s.dps);
   } else {
     check(s.id, s.matrix, s.expected.class, { pairing: s.pairing }, s.frs, s.dps);
   }
 }
 for (const d of cases.design) {
   check(`${d.id} main`, d.matrix, d.expected.structure, {}, d.frs, d.dps);
-  check(`${d.id} children`, d.children?.matrix, d.children?.structure);
+  if (d.children) check(`${d.id} children`, d.children.matrix, d.children.structure, {}, d.children.frs);
   for (const [label, v] of [['flip', d.flip], ['proposal', d.proposal], ['alternative', d.alternative], ...(d.flips ?? []).map((f, i) => [`flips[${i}]`, f])]) {
-    if (v) check(`${d.id} ${label}`, v.matrix, v.expected?.structure, {}, v.frs ?? d.frs, v.dps ?? d.dps);
+    if (!v) continue;
+    for (const key of ['frs', 'dps', 'constraints', 'evidence']) if (v[key] === undefined) failures.push(`${d.id} ${label}: ${key}がない（継承しない）`);
+    check(`${d.id} ${label}`, v.matrix, v.expected?.structure, {}, v.frs, v.dps);
   }
 }
 console.log(JSON.stringify({ file: path.basename(file), checked, failures }, null, 1));

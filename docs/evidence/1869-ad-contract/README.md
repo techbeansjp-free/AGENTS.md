@@ -218,9 +218,9 @@
 
 ## 検証
 
-- `node docs/evidence/1869-ad-contract/verify-cases.mjs`：上の手順のうち区分の計算（前提2〜5と手順3〜5）を行い、cases.jsonの構造の期待値と照合する。前提1と、対の選び方による分類の比較は実装しない。行列の形とFR・DPの数の一致も確かめる。行列を持つ52件（構造ケースの行列13件のうちAD-S12を`byScope`の3通りで数えた15件、共通反例の本体15件、子の分解1件、反転対照・提案・代替モデル21件）がすべて一致した（`failures: []`、終了コード0）。AD-S13（前後比較）とAD-S14（import graph）は行列で計算しない。順序・循環の成分・`bounds`の中身は照合していない（区分だけ）。
+- `node docs/evidence/1869-ad-contract/verify-cases.mjs`：上の手順のうち区分の計算（前提2〜5と手順3〜5）を行い、cases.jsonの構造の期待値と照合する。前提1と、対の選び方による分類の比較は実装しない。行列の形とFR・DPの数の一致（AD-S12と子の分解を含む）、反転対照・提案・代替モデルがfrs・dps・constraints・evidenceを省略しないこと（本体から継承しない）、行列のない期待値がAD-S13・S14だけであることも確かめる。行列を持つ52件（構造ケースの行列13件のうちAD-S12を`byScope`の3通りで数えた15件、共通反例の本体15件、子の分解1件、反転対照・提案・代替モデル21件）がすべて一致した（`failures: []`、終了コード0）。行の長さ・期待値・dpsを壊した入力では失敗を報告し終了コード1になることも確かめた。AD-S13（前後比較）とAD-S14（import graph）は行列で計算しない。順序・循環の成分・`bounds`の中身は照合していない（区分だけ）。
 - 設計判断（`design`欄）は計算できない。Issueの共通反例表との整合は人が読んで確かめた。
-- 独立レビュー（Claude Code、新しいContext、Read/Glob/Grepだけ）を受けた。1回目のMedium 7件・Low 5件、2回目（別のContext）のMedium 2件・Low 6件を是正した。是正の内容はPRに記録する。
+- 独立レビュー（Claude Code、新しいContext、Read/Glob/Grepだけ）を受けた。1回目のMedium 7件・Low 5件、2回目（別のContext）のMedium 2件・Low 6件、3回目（別のContext）のMedium 1件・Low 3件を是正した。是正の内容はPRに記録する。
 - 製品コードは変更していない。
 
 ## 限界
