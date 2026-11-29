@@ -1,0 +1,82 @@
+# #1874 段階2の生成の測定：設定
+
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（[../../shared-harness/](../../shared-harness/)）を使い、このdirectoryには設定だけを置く。#1867の設定（[../../1867-design-persona/config/](../../1867-design-persona/config/)）と同じ形で、計画は[../PLAN.md](../PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。
+
+**状態：固定の前（計画の独立レビュー中）。**
+
+## 条件
+
+| | A（基準） | D（候補） |
+| --- | --- | --- |
+| 中身 | release v0.5.150（target `d1e05ef9`。17 Skill）。sha256 `f5d601c6…1fdc`（assetのdigest・`SHA256SUMS`と一致） | Aと同じtarball・導入 |
+| 導入 | 利用者の手順（専用のworktreeで`project-assets --register-claude-skill --apply`、読む契機`claude-md`） | 同じ |
+| 違い | — | `conditions.json`の`cells.D.followUp`：生成のsessionの後に[followup/detect-feedback.mjs](followup/detect-feedback.mjs)を実行し、客の指摘があれば[followup/prompt.md](followup/prompt.md)で同じsessionを一度だけ再開する |
+
+- fixtureと依頼は#1867のUI02・UI03・UI08と同じ（sha256で固定）。指示文は#1804の`gen-prompt.txt`のまま。
+- `sessionPersistence: true`：両条件とも生成のsessionを試行の設定directoryに保存する（再開のため。試行の後に消す）。
+
+## 共通の仕組みに加えたもの（#1874）
+
+どれも設定のfieldで働き、fieldの無い設定（試験用、#1823〜#1886）の起動の引数・記録・採点は変えない（試験：`harness.test.mjs`の`#1874`の4件と、既存の試験の起動の引数の照合2件の更新）。
+
+- `conditions.json`の`sessionPersistence: true`：`run-trial.mjs`の`flags`が`--no-session-persistence`を付けない（`persist`）。`dry-run.mjs`の起動の引数も同じ。
+- `cells.<c>.followUp {module}`（`followUpModuleOf`）：moduleは設定directoryの中のfileで、固定するfile（`fixedExtra`）でなければならない。`sessionPersistence`が無ければ拒否する。生成のsessionが結果のevent（errorでない）とsession idを返したら、harnessが`node <module> <work> <case> <trial-dir>`を認証情報の無い環境で実行し、出力のJSONに`prompt`があれば、同じsessionを`--resume`で1回だけ再開する（予算は1試行の予算から生成の実費を引いた値、最小0.05 USD）。再開のstreamは`trace-followup.jsonl`（認証情報を伏せる）に置き、そのsha256・区分（`followUpRecord`：`not-run`・`module-failed`・moduleの`status`・`delivered`・`resume-failed`）・費用・turn・toolの回数・編集したfile（`editedFilesOf`）を`meta.json`の`followUp`に記録する。`meta.json`の`costUsd`は生成と再開の合計（`sessionCostUsd`が生成だけ）で、台帳の精算もこの合計である。認証情報の漏れの検査は再開のstreamも見る。
+- `collect.mjs`：`trace-followup.jsonl`のsha256が`meta.json`と違えば、その試行は失敗（`follow-up trace differs from meta.json`）。`trials.json`の行に`sessionCostUsd`と`followUp`の要約（`followUpSummary`：区分・件数・ルール別・エンジン別・費用・編集したfile。依頼文と指摘の本文は含めない）を加える。
+- 採点（`score.mjs`）は生成のtrace（`trace.jsonl`）だけを読む。成果物の照合（`writes`）は、再開の後の`work/`を見る。
+
+## 費用
+
+- ownerの上限30 USD＝生成の台帳（`capUsd` 30、余裕0.5、停止の線29.5 USD）。1試行の予約1.5 USD、probe 0.6 USD。
+- 見込み：1試行の平均約0.38 USD（Aは約0.3、Dは約0.45）、48試行で約18 USD、probe 2回で約0.4 USD。
+
+## 手順（統括が行う）
+
+```text
+H=docs/evidence/shared-harness
+EV=docs/evidence/1874-impeccable-stage2/config
+S=<scratch>/s2-1874
+TGZ=$S/release/agent-skill-chain-0.5.150.tgz; SHA=f5d601c6761a3c9877940469b4022edf0d7afc82b9d9c3f78dc5bc3011f42fdc
+LEDGER=$S/ledger/ledger-1874.jsonl; FX=$S/run/fixtures; mkdir -p $S/run/tmp $S/ledger
+export ASC1874_DETECT_BIN=$S/bin/impeccable-linux-x64      # engine-v0.1.32、SHA-256 739c719e…6913を照合済み
+for C in A D; do for F in UI02 UI03 UI08; do mkdir -p $S/run/tmp/$C-$F
+  node $H/make-fixture.mjs $C $F $TGZ $SHA $FX/fixture-$C-$F $S/run/tmp/$C-$F --config $EV
+done; done
+node $H/dry-run.mjs $S/run/dry --tarball-A $TGZ --tarball-D $TGZ --config $EV --out $S/run/dry.json
+# 固定（計画・設定・道具をcommitした後）
+node $H/fixation.mjs init $EV/results/fixation.json --ledger $LEDGER --config $EV
+# probe（A・D各1回、fixture UI02。目印fileは確認の後に消す）
+node $H/markers.mjs create <worktree> --config $EV
+CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token)" ASC_EVAL_ALLOW_PAID=1 node $H/run-trial.mjs $S/run/runs A probe 1 --fixture $FX/fixture-A-UI02 --ledger $LEDGER --home-marker <home marker> --repo-marker <repo marker> --run --config $EV
+node $H/probe-check.mjs $S/run/runs/A-probe-1 A <home marker> <repo marker> <worktree> --config $EV > $S/run/probe-A.json
+（Dも同じ）
+node $H/probe-check.mjs compare $S/run/probe-A.json $S/run/probe-D.json --out $S/run/runs/probe-compare.json --config $EV
+node $H/probe-check.mjs publish $EV/results/probes $S/run/probe-*.json $S/run/runs/probe-compare.json --home-marker <home marker> --repo-marker <repo marker> --repo-root <worktree> --runs-root $S/run/runs --config $EV
+node $H/markers.mjs remove <worktree> --config $EV
+# 測定：固定した順の48試行、その後に必須の置き換え
+CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token)" ASC_EVAL_ALLOW_PAID=1 node $H/run-all.mjs planned $S/run/runs --fixtures $FX --ledger $LEDGER --run --config $EV
+CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token)" ASC_EVAL_ALLOW_PAID=1 node $H/run-all.mjs replacements $S/run/runs --fixtures $FX --ledger $LEDGER --run --config $EV
+node $H/fixation.mjs check $EV/results/fixation.json --config $EV
+node $H/collect.mjs $S/run/runs $EV/results --ledger $LEDGER --config $EV
+node $H/judge.mjs $EV/results --runs-root $S/run/runs --ledger $LEDGER --out $EV/results/judge.json --config $EV
+# 層1（ケースごと、0 USD）
+P=docs/evidence/1874-impeccable-stage2/harness
+node $P/pages.mjs $S/run/runs $S/run/pages --runs-json $EV/results/runs.json
+cd docs/evidence/1835-design-eval-layers
+for K in ui02-exhibition ui03-dashboard ui08-existing-ds; do node harness/run-layer1.mjs layer1 $S/run/pages $S/run/r/l1-$K --case $K; done
+cd -
+# 層3のページ（ownerの答えをcommitするまで、owner-key.jsonを開かない）
+node docs/evidence/1835-design-eval-layers/harness/owner-page.mjs --config $EV/layers/eval.json --render-root $S/run/r --out $S/run/owner --seed 18740003 --allow-missing
+# ownerの答え（owner-answers.json）を $EV/results/ にcommitした後に
+node $P/decide.mjs --judge $EV/results/judge.json --runs-json $EV/results/runs.json --trials $EV/results/trials.json \
+  --layer1 $S/run/r/l1-ui02-exhibition/layer1.json --layer1 $S/run/r/l1-ui03-dashboard/layer1.json --layer1 $S/run/r/l1-ui08-existing-ds/layer1.json \
+  --owner $EV/results/owner-answers.json --owner-key $S/run/owner/owner-key.json --out $EV/results/decision.json
+```
+
+- `--run`を付けない`run-trial.mjs`・`run-all.mjs`は、起動するcommandや試行の一覧を出すだけでモデルを呼ばない。
+- token fileの中身は表示しない（pathから環境変数へ渡すだけ）。
+- 台帳・tarball・binary・生の記録（trace・`detect/`・画面）は`<scratch>`に置き、評価の終わりまで消さない。
+
+## 限界
+
+- Bashが無いのでASCの`start`を実行できない（#1840・#1867と同じ）。browserとnetworkが無いので、生成者は自分で描画して確かめられない。
+- 再開のsessionのtraceは採点（`score.mjs`）に入らない。再開で読んだfileは`meta.json`の`followUp.toolCounts`の回数だけを記録する。

@@ -1658,7 +1658,7 @@ test('#1844 review M3: the credential in the trial files, the git objects or the
   assert.deepEqual([leak().credentialFiles, leak().credentialInGitObjects, leak().credentialLeak], [[], true, true], 'committed and removed: still in the git objects');
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
   // PR #1857 review: the scrubbed debug.log is a record too, and a failed search is recorded as a leak.
-  assert.match(src, /credentialCheckOf\(\{dir, work, secret, records: \[stream, scrub\(r\.stderr\), debugText\]\}\)/);
+  assert.match(src, /credentialCheckOf\(\{dir, work, secret, records: \[stream, scrub\(r\.stderr\), debugText, followUpStream, followUpStderr\]\}\)/);
   assert.equal(leak(['', '', 'debug <credential> line']).credentialLeak, true, 'the scrubbed debug.log is a record');
   // PR #1857 review M1: a search that throws is a leak (credentialCheckError), and a probe then loses its whole work/.
   const failed = credentialCheckOf({}, () => { throw new Error('boom'); });
@@ -2585,7 +2585,7 @@ console.log(JSON.stringify({repo: dir, mode: 'worktree', branch, base: 'abc'}));
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
   assert.ok(src.indexOf('start = createStartWorktree(work, sw)') < src.indexOf('const reservation = ledgerOps.reserve(ledger, name, budget);'), 'before the reservation');
   assert.match(src, /projects: \{\[fs\.realpathSync\(cwd\)\]: \{hasTrustDialogAccepted: true\}\}/);
-  assert.match(src, /flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile\}\)\], \{cwd, env,/);
+  assert.match(src, /flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile, persist\}\)\], \{cwd, env,/);
   assert.match(src, /startDir: start\.startDir, startWorktree: \{branch: start\.branch/);
 });
 
@@ -3253,4 +3253,79 @@ test('#1906 scoreEntry: scoreTrials is scoreEntry per entry (names outside the c
   assert.deepEqual(entries.map((e) => scoreEntry(SPEC67, e, C67)?.failure ?? null), [null, null, 'not settled', scoreEntry(SPEC67, entries[3], C67).failure]);
   assert.match(scoreEntry(SPEC67, entries[3], C67).failure, /^unreadable trace: /);
   assert.deepEqual(scoreTrials(SPEC67, entries, C67).map((r) => [r.condition, r.failure]), [['B', 'not settled'], ['S', scoreEntry(SPEC67, entries[3], C67).failure]]);
+});
+
+// #1874: session persistence and a cell's follow-up (run-trial.mjs flags persist/resume, followUpModuleOf, followUpRecord,
+// editedFilesOf; collect.mjs followUpSummary and the follow-up trace pin). Configs without the fields are as before.
+const C1874 = path.join(EVROOT, '1874-impeccable-stage2/config');
+test('#1874 flags: persist drops --no-session-persistence, resume adds --resume; the default is unchanged', () => {
+  const level = CONDS.toolLevels?.W ?? {tools: 'Read', disallowed: 'Bash'};
+  const base = flags({level, model: 'sonnet', budget: 1.5, maxTurns: null, settingsFile: 's.json'});
+  assert.ok(base.includes('--no-session-persistence'));
+  assert.ok(!base.includes('--resume'));
+  const p = flags({level, model: 'sonnet', budget: 1.5, maxTurns: null, settingsFile: 's.json', persist: true});
+  assert.ok(!p.includes('--no-session-persistence'));
+  const r = flags({level, model: 'sonnet', budget: 0.4, maxTurns: null, settingsFile: 's.json', persist: true, resume: 'sid-1'});
+  assert.deepEqual(r.slice(r.indexOf('--resume'), r.indexOf('--resume') + 2), ['--resume', 'sid-1']);
+  assert.deepEqual(base.filter((x) => x !== '--no-session-persistence'), p);
+});
+
+test('#1874 followUpModuleOf: none without the field; the module must be a fixed file inside the config', async (t) => {
+  const {followUpModuleOf, persistOf} = await import('../run-trial.mjs');
+  assert.equal(followUpModuleOf({tools: 'W'}, EV), null);
+  assert.equal(persistOf(CONDS), false);
+  const c = cfg.loadConditions(C1874);
+  assert.equal(persistOf(c), true);
+  assert.equal(followUpModuleOf(c.cells.A, C1874), null);
+  assert.equal(followUpModuleOf(c.cells.D, C1874), path.join(C1874, 'followup/detect-feedback.mjs'));
+  assert.ok(cfg.configFixed(C1874).includes('followup/detect-feedback.mjs'));
+  assert.throws(() => followUpModuleOf({followUp: {module: '/abs/x.mjs'}}, C1874), /relative/);
+  assert.throws(() => followUpModuleOf({followUp: {module: '../harness/decide.mjs'}}, C1874), /outside the config/);
+  assert.throws(() => followUpModuleOf({followUp: {module: 'cases.json.mjs'}}, C1874), /not a fixed file/);
+  assert.throws(() => followUpModuleOf({followUp: {module: ''}}, C1874), /relative/);
+});
+
+test('#1874 followUpRecord: not-run, module-failed, the module status without a prompt, delivered, resume-failed', async () => {
+  const {followUpRecord, editedFilesOf} = await import('../run-trial.mjs');
+  const ok = {is_error: false, total_cost_usd: 0.3};
+  const mod = (o, status = 0) => ({status, stdout: JSON.stringify(o), stderr: ''});
+  assert.equal(followUpRecord({sessionResult: null, sessionId: 's', moduleRun: mod({}), cwd: '/w'}).status, 'not-run');
+  assert.equal(followUpRecord({sessionResult: {is_error: true}, sessionId: 's', moduleRun: mod({}), cwd: '/w'}).status, 'not-run');
+  assert.equal(followUpRecord({sessionResult: ok, sessionId: null, moduleRun: mod({}), cwd: '/w'}).status, 'not-run');
+  assert.equal(followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: {status: 1, stdout: '', stderr: 'x'}, cwd: '/w'}).status, 'module-failed');
+  assert.equal(followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: {status: 0, stdout: '[1]', stderr: ''}, cwd: '/w'}).status, 'module-failed');
+  const empty = followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'empty', findings: 0, prompt: null}), cwd: '/w'});
+  assert.equal(empty.status, 'empty'); assert.equal(empty.promptSha256, null); assert.equal(empty.module.findings, 0); assert.ok(!('prompt' in empty.module));
+  assert.equal(followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'failed', error: 'docker'}), cwd: '/w'}).status, 'failed');
+  assert.equal(followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'findings', findings: 2, prompt: 'p'}), cwd: '/w'}).status, 'resume-failed');
+  const stream = [
+    {type: 'system', subtype: 'init', session_id: 's'},
+    {type: 'assistant', message: {content: [{type: 'tool_use', name: 'Read', input: {file_path: '/w/out/index.html'}}, {type: 'tool_use', name: 'Edit', input: {file_path: '/w/out/index.html'}}]}},
+    {type: 'assistant', message: {content: [{type: 'tool_use', name: 'Write', input: {file_path: 'out/DESIGN-NOTES.md'}}, {type: 'tool_use', name: 'Write', input: {file_path: '/elsewhere/x'}}]}},
+    {type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.12, num_turns: 3},
+  ].map((e) => JSON.stringify(e)).join('\n');
+  const d = followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'findings', findings: 2, prompt: 'p'}), resumeRun: {stdout: stream, status: 0, wallMs: 5}, cwd: '/w'});
+  assert.equal(d.status, 'delivered'); assert.equal(d.costUsd, 0.12); assert.equal(d.numTurns, 3);
+  assert.deepEqual(d.toolCounts, {Read: 1, Edit: 1, Write: 2});
+  assert.deepEqual(d.editedFiles, ['/elsewhere/x', 'out/DESIGN-NOTES.md', 'out/index.html']);
+  assert.equal(d.promptSha256, crypto.createHash('sha256').update('p').digest('hex'));
+  const bad = followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'findings', findings: 2, prompt: 'p'}), resumeRun: {stdout: stream.replace('"is_error":false', '"is_error":true'), status: 1}, cwd: '/w'});
+  assert.equal(bad.status, 'resume-failed');
+  assert.deepEqual(editedFilesOf([], '/w'), []);
+});
+
+test('#1874 collect: a follow-up trace that differs from meta.json fails the trial; the summary carries no prompt text', async (t) => {
+  const {collectTrial, followUpSummary} = await import('../collect.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'asc1874-collect-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const dir = path.join(root, 'D-ui02-exhibition-1');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'trace.jsonl'), '{"type":"system","subtype":"init"}\n');
+  fs.writeFileSync(path.join(dir, 'trace-followup.jsonl'), 'resumed\n');
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({case: 'ui02-exhibition', followUp: {status: 'delivered', traceSha256: '0'.repeat(64)}}));
+  const c = collectTrial(root, 'D-ui02-exhibition-1', {conds: loadConditions()});
+  assert.equal(c.row.missing, 'follow-up trace');
+  assert.equal(c.entry.failure, 'follow-up trace differs from meta.json');
+  const s = followUpSummary({status: 'delivered', module: {status: 'findings', findings: 3, byRule: {'tiny-text': 3}, byEngine: {static: 0, browser: 3}, wallMs: 9}, promptSha256: 'a', costUsd: 0.1, editedFiles: ['out/index.html']});
+  assert.equal(s.findings, 3); assert.deepEqual(s.editedFiles, ['out/index.html']); assert.ok(!JSON.stringify(s).includes('prompt"'));
 });

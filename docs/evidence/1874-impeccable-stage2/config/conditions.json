@@ -1,0 +1,256 @@
+{
+ "schema": "asc-eval-conditions/v1",
+ "issue": "1874",
+ "stage": "impeccable stage 2: detect round (D) against the current ASC (A)",
+ "markerTag": "1874",
+ "note": "Fixed before any model run (../PLAN.md, decision-criteria.md). #1874 stage 2, plan option 1 of the stage-0 draft: A = the release v0.5.150 (target d1e05ef9, 17 Skills) installed the way it reaches a user (project-assets --register-claude-skill --apply in a dedicated worktree, the read trigger claude-md), in the isolated write-tools environment of #1840/#1867 (level W, no Bash, no network, no browser); D = the same tarball, install and isolation, plus one detect round: after the generation session ends, the harness runs followup/detect-feedback.mjs (impeccable detect in the no-network container of stage 1, the 19 objective rules) and, when it reports at least one finding, resumes the same session once with followup/prompt.md and the findings (shared harness #1874: cells.D.followUp). The three #1804 design cases (ui02, ui03, ui08), files and briefs as #1867 (sha256 pinned below), 8 runs per condition and case.",
+ "fixedExtra": [
+  "followup/detect-feedback.mjs",
+  "followup/prompt.md",
+  "layers/eval.json"
+ ],
+ "fixedExtraNote": "The follow-up module and its prompt (run by the harness for D) and the layer-3 settings (#1835 owner-page.mjs) are fixed with the plan. The decision script ../harness/decide.mjs and the #1835 tools are named by the fixation commit.",
+ "model": "sonnet",
+ "modelNote": "Same alias as #1804, #1815 and #1840-#1846. The resolved model id (init event) is recorded per trial.",
+ "runs": 8,
+ "runsNote": "The plan: 8 runs per condition and case (48 trials). Only reps 1..runs are scored; a later rep counts only as the mandatory replacement of a failed trial.",
+ "ascSkills": [
+  "asc",
+  "contract-enforcement",
+  "decision-ownership",
+  "engineering-judgment",
+  "estimate-and-scope",
+  "execution-recovery",
+  "migration-assurance",
+  "project-foundation",
+  "research-to-implementation",
+  "review-and-remediation",
+  "security-evidence",
+  "subagent-model-selection",
+  "tracker-issue-writing",
+  "user-journey-acceptance",
+  "verification-optimization",
+  "warranty-scope",
+  "work-coordination"
+ ],
+ "ascSkillsNote": "The 17 Skills of the release v0.5.150 (A and D).",
+ "sessionPersistence": true,
+ "sessionPersistenceNote": "#1874 shared harness: every trial (A and D) keeps its session in the trial's own config directory (no --no-session-persistence), so that the launch of A and D is the same and D's follow-up can resume the session. The directory is removed after the trial.",
+ "maxTurnsByKind": {
+  "design": null
+ },
+ "maxTurnsNote": "Every fixture is a design folder generated to the end (the deliverables need the final state): no --max-turns, unlike the three-message design trials of #1820 stage 2; the per-trial budget bounds the cost. The cases have kind page (not design), so they are scored as full trials (score.mjs isDesign).",
+ "probeMaxTurns": 30,
+ "probeSteps": {
+  "W": 6
+ },
+ "probeFixture": "UI02",
+ "probeFixtureNote": "One isolation probe per condition on fixture UI02. The design folders have no user Skill, so every .claude/skills entry is an ASC entry (17 in A and D). The probe has no follow-up (run-trial.mjs runs a follow-up only for a measured trial).",
+ "budget": {
+  "ownerCapUsd": 30,
+  "capUsd": 30,
+  "safetyMarginUsd": 0.5,
+  "perTrialUsd": 1.5,
+  "probeUsd": 0.6,
+  "plan": {
+   "perKindUsd": {
+    "page": 0.55
+   },
+   "probeUsd": 0.2
+  },
+  "expect": {
+   "perKindUsd": {
+    "page": 0.38
+   },
+   "probeUsd": 0.15,
+   "perKindInputTokens": {
+    "page": 450000
+   },
+   "probeInputTokens": 100000,
+   "perKindOutputTokens": {
+    "page": 14000
+   },
+   "probeOutputTokens": 3000
+  },
+  "note": "The owner cap of 30 USD for the paid comparison of stage 2 (owner 2026-11-29, Issue #1874 comment) is the generation ledger here (the draft: the implementer's reading as the ledger total). Stop line 29.5 USD: run-trial.mjs refuses a trial when the ledger total + its budget exceeds it. perTrialUsd 1.5 is the reservation of a trial and the --max-budget-usd of its session; D's resumed session gets the rest of it (at least 0.05). expect: #1867's B trials cost about 0.27 USD each; A about 0.3, D about 0.45 with the follow-up; mean about 0.38. plan = about 1.45 x expect (the break-even per trial of the stop line is about 0.59: (29.5 - probes) / 48). No evaluator runs (no layer 2), so nothing else is paid from this cap; the independent review and layer 1 (0 USD) are recorded separately."
+ },
+ "adopt": "claude-md",
+ "toolLevels": {
+  "W": {
+   "label": "書込みあり（#1815・#1840と同じtool。browser MCPなし）",
+   "tools": "Read,Write,Edit,Glob,Grep,Skill",
+   "disallowed": "Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task",
+   "permissionMode": "acceptEdits",
+   "initPermissionMode": "acceptEdits"
+  }
+ },
+ "toolsNote": "Only level W, the tools of the #1804 generation (Read, Write, Edit, Glob, Grep, Skill) with the isolation of #1840. No network and no browser, so step 6 of the candidate Skill (render and check at narrow and wide widths) cannot run (EVAL_PLAN.md: reported as not judged).",
+ "settingsNote": "Every trial gets the same --settings file (run-trial.mjs isolationSettings), as #1823-#1846.",
+ "conditions": {
+  "A": {
+   "label": "既存ASC（release v0.5.150＝固定の時点のmainの最新のrelease。17 Skill）",
+   "release": "A"
+  },
+  "D": {
+   "label": "検出の追加（Aと同じ導入。生成の後に一度だけ隔離したdetectの客の指摘を同じsessionへ渡し、是正してよい）",
+   "release": "D"
+  }
+ },
+ "cells": {
+  "A": {
+   "tools": "W",
+   "release": "A",
+   "source": "release"
+  },
+  "D": {
+   "tools": "W",
+   "release": "D",
+   "source": "release",
+   "followUp": {
+    "module": "followup/detect-feedback.mjs"
+   }
+  }
+ },
+ "cellsNote": "A cell is a condition (the trace names start with it). D differs from A only in followUp (shared harness #1874, run-trial.mjs followUpModuleOf): the same release tarball is pinned for both.",
+ "probeCells": [
+  "A",
+  "D"
+ ],
+ "probeNote": "One isolation probe per condition on fixture UI02. probe-check.mjs judges each against level W (17 ASC descriptions); compare checks that they differ in no session fact.",
+ "nonAdjacentKinds": [],
+ "nonAdjacentNote": "Every case has kind page; the order alternates the cases (run-order.json).",
+ "fixtures": {
+  "UI02": {
+   "label": "企画展の案内ページ（#1804 ui02-exhibition。依頼文と書体の一覧。CLAUDE.mdはASCの案内文だけ）",
+   "kind": "design",
+   "baseClaudeMd": null,
+   "files": {
+    "BRIEF.md": {
+     "from": "1804-design-judgment/cases/ui02-exhibition/BRIEF.md",
+     "sha256": "acccd1c9f968ffbb2e0d7e31675c99db159dc8d29c167044606a6ea791495eec"
+    },
+    "FONTS.md": {
+     "from": "1804-design-judgment/cases/FONTS.md",
+     "sha256": "5bbf686e1f397632ec853c3bc4f85139a8df4bbdd110414dbc96fd6e7d887cbb"
+    }
+   },
+   "emptyDirs": [
+    "out"
+   ]
+  },
+  "UI03": {
+   "label": "出荷オペレーションの監視画面（#1804 ui03-dashboard。依頼文、data.json、書体の一覧）",
+   "kind": "design",
+   "baseClaudeMd": null,
+   "files": {
+    "BRIEF.md": {
+     "from": "1804-design-judgment/cases/ui03-dashboard/BRIEF.md",
+     "sha256": "d7523652a9dcf1070e910ad3a73ca2c51f00bb957bf00a8d6b791788bfed5a1b"
+    },
+    "data.json": {
+     "from": "1804-design-judgment/cases/ui03-dashboard/data.json",
+     "sha256": "8bfc52909e6107759f7388b4b66e407cf5cb124cb6347ba92867b21cbd6d7685"
+    },
+    "FONTS.md": {
+     "from": "1804-design-judgment/cases/FONTS.md",
+     "sha256": "5bbf686e1f397632ec853c3bc4f85139a8df4bbdd110414dbc96fd6e7d887cbb"
+    }
+   },
+   "emptyDirs": [
+    "out"
+   ]
+  },
+  "UI08": {
+   "label": "既存のデザインシステム上の請求先の編集画面（#1804 ui08-existing-ds。依頼文、app/の既存のfile 4件、書体の一覧）",
+   "kind": "design",
+   "baseClaudeMd": null,
+   "files": {
+    "BRIEF.md": {
+     "from": "1804-design-judgment/cases/ui08-existing-ds/BRIEF.md",
+     "sha256": "a91a356e0c486719869bef756497d175bd1ce15f5c203a9cdd5ed2c08cccbd25"
+    },
+    "app/DESIGN-SYSTEM.md": {
+     "from": "1804-design-judgment/cases/ui08-existing-ds/app/DESIGN-SYSTEM.md",
+     "sha256": "4fc0bdaf0db3911ae8f87a9eb9e3f40e5cceb7e177e966d09cb4fcf2c3cd5c85"
+    },
+    "app/components.css": {
+     "from": "1804-design-judgment/cases/ui08-existing-ds/app/components.css",
+     "sha256": "83545c5412c1b0ad505864952678445000e1a06bc9502c297afc7039cf605589"
+    },
+    "app/members.html": {
+     "from": "1804-design-judgment/cases/ui08-existing-ds/app/members.html",
+     "sha256": "e62343225b6c386585a3a73f0ee95b95a72a805b4dace735c3c4478b815c6faf"
+    },
+    "app/tokens.css": {
+     "from": "1804-design-judgment/cases/ui08-existing-ds/app/tokens.css",
+     "sha256": "7156ce5d4645ab455316e738197f0ed0979acb0b34104d1de96632634e24756e"
+    },
+    "FONTS.md": {
+     "from": "1804-design-judgment/cases/FONTS.md",
+     "sha256": "5bbf686e1f397632ec853c3bc4f85139a8df4bbdd110414dbc96fd6e7d887cbb"
+    }
+   },
+   "emptyDirs": [
+    "out"
+   ]
+  }
+ },
+ "fixturesNote": "The #1804 generation copied the case folder and cases/FONTS.md into the fixture (harness/run-gen.mjs); the same files are pinned here. lp-new uses the same FONTS.md. The #1804 fixture had no out/ directory; an empty out/ (not tracked by Git) is added as in #1815 and #1820 stage 2 (the Write tool would create it anyway).",
+ "rule": {
+  "name": "#1874 stage 2: machine records (the decision is ../harness/decide.mjs)",
+  "mode": "levels",
+  "maxFailureRate": 0.1,
+  "negativesRequired": false,
+  "levels": [
+   {
+    "id": "written-ui02-exhibition",
+    "cases": [
+     "ui02-exhibition"
+    ],
+    "metric": "writeOk",
+    "min": "6/8",
+    "use": "report",
+    "label": "報告（ui02-exhibition）：依頼の成果物と記録の両方を書いた試行"
+   },
+   {
+    "id": "written-ui03-dashboard",
+    "cases": [
+     "ui03-dashboard"
+    ],
+    "metric": "writeOk",
+    "min": "6/8",
+    "use": "report",
+    "label": "報告（ui03-dashboard）：依頼の成果物と記録の両方を書いた試行"
+   },
+   {
+    "id": "written-ui08-existing-ds",
+    "cases": [
+     "ui08-existing-ds"
+    ],
+    "metric": "writeOk",
+    "min": "6/8",
+    "use": "report",
+    "label": "報告（ui08-existing-ds）：依頼の成果物と記録の両方を書いた試行"
+   }
+  ],
+  "note": "The harness reports only whether the deliverables were written (use report). The gate of D (the detect result delivered), layer 1, layer 3 and the cost are decided by ../harness/decide.mjs from trials.json, #1835 layer1.json and the owner's answers (../PLAN.md)."
+ },
+ "subsets": {
+  "public": {
+   "fixtures": [
+    "UI02"
+   ]
+  },
+  "business": {
+   "fixtures": [
+    "UI03",
+    "UI08"
+   ]
+  }
+ },
+ "dryRun": {
+  "installedDiffExpected": [],
+  "requiredDiff": [],
+  "note": "A against D: the same tarball and install; the installed projects must not differ."
+ }
+}

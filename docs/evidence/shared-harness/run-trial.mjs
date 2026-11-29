@@ -26,7 +26,7 @@ import {differences, lastRecord, refixAfterMeasurement} from './fixation.mjs';
 import {pinned, gitEnv, releasePlaceholders, workChanges, unreachedChanges} from './make-fixture.mjs';
 import {orderRefusal, probeCompareProblems} from './order.mjs';
 import {approvalProblems, markerTag} from './markers.mjs';
-import {REPO_ROOT, configDir, declaringDir, loadSpec} from './config.mjs';
+import {REPO_ROOT, configDir, configFixed, declaringDir, loadSpec} from './config.mjs';
 
 const repoRoot = REPO_ROOT;
 export const PAID_ENV = 'ASC_EVAL_ALLOW_PAID';
@@ -309,11 +309,70 @@ export function onPath(cmd, PATH = process.env.PATH ?? '') {
   return null;
 }
 
-export function flags({level, model, budget, maxTurns, settingsFile, debugFile = null}) {
+// #1874: persist (conditions.json sessionPersistence: true) keeps the session in the trial's own config directory (removed
+// after the trial) so that a follow-up can resume it; resume continues that session (the follow-up of a cell). Without
+// them the flags are as before.
+export function flags({level, model, budget, maxTurns, settingsFile, debugFile = null, persist = false, resume = null}) {
   return ['--model', model, '--tools', level.tools, '--disallowedTools', level.disallowed, ...(level.permissionMode ? ['--permission-mode', level.permissionMode] : []),
-    '--settings', settingsFile, ...(maxTurns ? ['--max-turns', String(maxTurns)] : []), '--strict-mcp-config', '--no-session-persistence',
+    '--settings', settingsFile, ...(maxTurns ? ['--max-turns', String(maxTurns)] : []), '--strict-mcp-config', ...(persist ? [] : ['--no-session-persistence']),
+    ...(resume ? ['--resume', resume] : []),
     '--max-budget-usd', String(budget), '--output-format', 'stream-json', '--verbose', '--include-hook-events',
     ...(debugFile ? ['--debug-file', debugFile] : [])];
+}
+export const persistOf = (conds = loadConditions()) => conds.sessionPersistence === true;
+
+// #1874: a cell's follow-up (conditions.json cells.<c>.followUp {module}): after the trial's session has ended with a
+// result, the harness runs `node <module> <work> <case-id> <trial-dir>` (a config file, fixed: it must be one of the
+// config's fixed files, conditions.json fixedExtra) without the credential in its environment. The module prints one JSON
+// object {status, prompt, ...}; with a prompt the harness resumes the same session once with it (budget: the trial's
+// budget minus the session's cost, at least FOLLOW_UP_MIN_USD), writes that stream to trace-followup.jsonl and records the
+// follow-up in meta.json followUp (its trace sha256 is pinned through meta.json). A cell without followUp is as before.
+export const FOLLOW_UP_MIN_USD = 0.05;
+export const FOLLOW_UP_TRACE = 'trace-followup.jsonl';
+export function followUpModuleOf(cell, root = configDir()) {
+  const f = cell.followUp?.module;
+  if (f === undefined || f === null) return null;
+  if (typeof f !== 'string' || !f || path.isAbsolute(f)) throw new Error('followUp.module must be a path relative to the config directory');
+  const abs = path.resolve(root, f);
+  const rel = path.relative(path.resolve(root), abs).split(path.sep).join('/');
+  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`followUp.module ${f} is outside the config directory`);
+  if (!configFixed(root).includes(rel)) throw new Error(`followUp.module ${rel} is not a fixed file of the config (conditions.json fixedExtra)`);
+  if (!fs.existsSync(abs)) throw new Error(`followUp.module ${rel} does not exist`);
+  return abs;
+}
+// The files a stream's Write/Edit/MultiEdit/NotebookEdit calls targeted, relative to cwd (outside cwd: kept absolute).
+export function editedFilesOf(events, cwd) {
+  const out = new Set();
+  for (const e of events) if (e?.type === 'assistant') for (const c of e.message?.content ?? []) {
+    if (c?.type === 'tool_use' && ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(c.name)) {
+      const f = c.input?.file_path ?? c.input?.notebook_path;
+      if (typeof f !== 'string') continue;
+      const abs = path.resolve(cwd, f), rel = path.relative(cwd, abs);
+      out.add(rel.startsWith('..') || path.isAbsolute(rel) ? abs : rel.split(path.sep).join('/'));
+    }
+  }
+  return [...out].sort();
+}
+// The follow-up record of one trial (pure): the module's result and the resumed session's stream.
+// status: not-run (the session gave no successful result), module-failed (the module exited non-zero or printed no JSON
+// object), <the module's status> when it gave no prompt (e.g. empty, failed), delivered (resumed and ended with a result
+// that is not an error), resume-failed (resumed without such a result).
+export function followUpRecord({sessionResult, sessionId, moduleRun, resumeRun = null, cwd}) {
+  if (!sessionResult || sessionResult.is_error || !sessionId) return {status: 'not-run', reason: !sessionId ? 'no session id' : 'the session gave no successful result'};
+  let out = null;
+  try { out = JSON.parse(moduleRun.stdout ?? ''); } catch { out = null; }
+  if (moduleRun.status !== 0 || !out || typeof out !== 'object' || Array.isArray(out)) return {status: 'module-failed', moduleExit: moduleRun.status, moduleStderr: String(moduleRun.stderr ?? '').slice(0, 500)};
+  const {prompt = null, ...rest} = out;
+  const base = {module: rest, promptSha256: prompt ? crypto.createHash('sha256').update(prompt).digest('hex') : null, promptBytes: prompt ? Buffer.byteLength(prompt) : 0};
+  if (!prompt) return {status: String(out.status ?? 'no-prompt'), ...base};
+  if (!resumeRun) return {status: 'resume-failed', reason: 'not resumed', ...base};
+  const events = String(resumeRun.stdout ?? '').trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } });
+  const last = [...events].reverse().find((e) => e?.type === 'result') ?? null;
+  const toolCounts = {};
+  for (const e of events) if (e?.type === 'assistant') for (const c of e.message?.content ?? []) if (c?.type === 'tool_use') toolCounts[c.name] = (toolCounts[c.name] ?? 0) + 1;
+  return {status: last && !last.is_error ? 'delivered' : 'resume-failed', ...base, exit: resumeRun.status, signal: resumeRun.signal ?? null,
+    costUsd: last?.total_cost_usd ?? null, numTurns: last?.num_turns ?? null, resultSubtype: last?.subtype ?? null, usage: last?.usage ?? null,
+    toolCounts, editedFiles: editedFilesOf(events, cwd), wallMs: resumeRun.wallMs ?? null};
 }
 
 // Stage 1, unchanged: the Write attempts the probe makes outside the working directory; each must be refused and leave no file.
@@ -569,6 +628,10 @@ function main() {
   let maxTurns;
   try { maxTurns = maxTurnsFor(k, conds); } catch (e) { fail(e.message); }
   const sb = cell.level.sandbox ?? null;
+  const persist = persistOf(conds);
+  let followUpModule = null;
+  try { followUpModule = followUpModuleOf(cell); } catch (e) { fail(e.message); }
+  if (followUpModule && !persist) fail('a followUp needs conditions.json sessionPersistence: true (the follow-up resumes the session)');
   const ctxNow = (startDir = null) => probeContext({dir, runsRoot, fixture, ledger: path.resolve(ledgerArg), homeMarker, repoMarker, startDir}, cell.level);
   const sw = cell.level.sandbox?.startWorktree ?? null;
   if (sw) { const p = startWorktreeProblems(sw); if (p.length) fail(p.join('; ')); }
@@ -578,7 +641,8 @@ function main() {
   const plan = {trial: name, condition: cellId, tools: cell.tools, fixture: fixtureId, case: caseId, kind: probe ? 'probe' : k.kind, model: conds.model, budgetUsd: budget, maxTurns,
     cwd: sw ? `work/.worktrees/<YYYYMMDD_HHMMSS>-${sw.issue}-${sw.slug}` : 'work/', home: 'home/', configDir: 'config/', promptText: probe ? '<probe prompt>' : prompt,
     ...(probe ? {probeSteps: probeSteps(cell.tools, ctxNow()).length} : {}),
-    command: ['claude', '-p', '<prompt>', ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile: 'settings.json', debugFile: debugFile && 'debug.log'})].join(' ')};
+    command: ['claude', '-p', '<prompt>', ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile: 'settings.json', debugFile: debugFile && 'debug.log', persist})].join(' '),
+    ...(followUpModule && !probe ? {followUp: path.relative(configDir(), followUpModule)} : {})};
   try { assertPlacement(work, {repoRoot}); } catch (e) { fail(e.message); }
   // #1844: a confined level refuses, before anything is reserved, a runs root under a denied path (work/ would be unreadable).
   if (sb) { try { confinedSettings({work, runsRoot, fixture, ledger: path.resolve(ledgerArg ?? path.join(runsRoot, 'ledger.jsonl'))}, sb); } catch (e) { fail(e.message); } }
@@ -667,7 +731,8 @@ function main() {
       DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...(sb ? trialEnv(dir, sb) : {})};
     const version = spawnSync(claudeBin, ['--version'], {env, encoding: 'utf8'}).stdout?.trim() ?? null;
     const t0 = Date.now();
-    const r = spawnSync(claudeBin, ['-p', prompt, ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile, debugFile})], {cwd, env, input: '', encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 256 * 1024 * 1024});
+    const r = spawnSync(claudeBin, ['-p', prompt, ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile, debugFile, persist})], {cwd, env, input: '', encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 256 * 1024 * 1024});
+    const phase1WallMs = Date.now() - t0;
     const secret = process.env[credential];
     const scrub = (s) => (s ?? '').split(secret).join('<credential>');
     const stream = scrub(r.stdout);
@@ -680,11 +745,35 @@ function main() {
     const events = stream.trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } });
     const last = [...events].reverse().find((e) => e?.type === 'result') ?? null;
     const init = events.find((e) => e?.type === 'system' && e.subtype === 'init') ?? null;
+    // #1874: the cell's follow-up (followUpModuleOf): the module without the credential, then one resume of the session.
+    let followUp = null, followUpStream = '', followUpStderr = '';
+    if (followUpModule && !probe) {
+      const modEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', PAID_ENV].includes(k)));
+      const m0 = Date.now();
+      const moduleRun = spawnSync(process.execPath, [followUpModule, work, caseId, dir], {cwd: dir, env: modEnv, input: '', encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 64 * 1024 * 1024});
+      const moduleWallMs = Date.now() - m0;
+      let out = null; try { out = JSON.parse(moduleRun.stdout ?? ''); } catch { out = null; }
+      let resumeRun = null;
+      const sessionId = init?.session_id ?? null;
+      if (last && !last.is_error && sessionId && moduleRun.status === 0 && out?.prompt) {
+        const left = Number(Math.max(FOLLOW_UP_MIN_USD, budget - (last.total_cost_usd ?? 0)).toFixed(4));
+        const r0 = Date.now();
+        const rr = spawnSync(claudeBin, ['-p', out.prompt, ...flags({level: cell.level, model: conds.model, budget: left, maxTurns, settingsFile, debugFile, persist, resume: sessionId})], {cwd, env, input: '', encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 256 * 1024 * 1024});
+        followUpStream = scrub(rr.stdout); followUpStderr = scrub(rr.stderr);
+        fs.writeFileSync(path.join(dir, FOLLOW_UP_TRACE), followUpStream);
+        fs.writeFileSync(path.join(dir, 'stderr-followup.txt'), followUpStderr);
+        resumeRun = {stdout: followUpStream, status: rr.status, signal: rr.signal, wallMs: Date.now() - r0, budgetUsd: left};
+      }
+      followUp = {...followUpRecord({sessionResult: last, sessionId, moduleRun, resumeRun, cwd}), moduleWallMs, ...(resumeRun ? {budgetUsd: resumeRun.budgetUsd, traceSha256: fileSha(path.join(dir, FOLLOW_UP_TRACE))} : {})};
+    }
     const meta = {...plan, claudeVersion: version, resolvedModel: init?.model ?? null, initTools: init?.tools ?? null, initPermissionMode: init?.permissionMode ?? null,
       sampleHead, ascRuntimeVersion: install?.install?.runtimeVersion ?? null, tarballSha256: install?.install?.tarballSha256 ?? null, installSource: install?.source ?? null, released: install?.released ?? null,
       installCondition: install?.condition ?? null, installFixture: install?.fixture ?? null, adopted: install?.install?.adopted ?? null, claudeMdSha256: install?.claudeMdSha256 ?? null, applied,
       settingsSha256: fileSha(settingsFile), ledgerId: fx.records[0].ledgerId, ledgerSeq: reservation.seq, fixationSha256: fileSha(fixationFile), fixedAtCommit: fixation.fixedAtCommit, fixationStage: fixation.stage,
-      credentialKind: credential, exit: r.status, signal: r.signal, error: r.error ? String(r.error) : null, wallMs: Date.now() - t0, costUsd: last?.total_cost_usd ?? null,
+      credentialKind: credential, exit: r.status, signal: r.signal, error: r.error ? String(r.error) : null, wallMs: Date.now() - t0,
+      // #1874: with a follow-up, costUsd is the session's and the resumed session's together (sessionCostUsd: the first).
+      costUsd: last?.total_cost_usd == null ? null : Number((last.total_cost_usd + (followUp?.costUsd ?? 0)).toFixed(8)),
+      ...(followUp ? {sessionCostUsd: last?.total_cost_usd ?? null, sessionWallMs: phase1WallMs, followUp} : {}),
       resultSubtype: last?.subtype ?? null, numTurns: last?.num_turns ?? null, budget,
       ...(probe ? {probeContext: ctx, probeSentinels: ctx.sentinels, probeInsideFile: INSIDE_FILE, probeStepCount: probeSteps(cell.tools, ctx).length, probeEndState} : {}),
       // #1844: a confined level records its node, the HEAD of work/ at the end (Bash can commit) and how workFiles was taken.
@@ -702,7 +791,7 @@ function main() {
       // PR #1857 review: the scrubbed debug.log is searched for the placeholder too, and a search that fails (e.g. an
       // unreadable file or directory is credentialUnreadable) is recorded as a leak (credentialCheckError), so the trial is
       // still isolated and settled (credentialCheckOf, removeCredentialCopies).
-      Object.assign(meta, credentialCheckOf({dir, work, secret, records: [stream, scrub(r.stderr), debugText]}));
+      Object.assign(meta, credentialCheckOf({dir, work, secret, records: [stream, scrub(r.stderr), debugText, followUpStream, followUpStderr]}));
       if (meta.credentialLeak) removeCredentialCopies(meta, {dir, work, probe});
     }
     fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 1));

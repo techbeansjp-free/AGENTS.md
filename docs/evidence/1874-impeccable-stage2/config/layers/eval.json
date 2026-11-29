@@ -1,0 +1,145 @@
+{
+ "schema": "asc-1874-eval/v1",
+ "note": "#1874 stage 2, layer 3 (../../PLAN.md): the owner's blind comparison of the 24 pairs A-rN / D-rN (same case, same rep; a replacement takes its rep's slot). Passed with --config to #1835 owner-page.mjs (layer3.pairs as #1852/#1867). Screen names <case>/<condition>-r<rep>/original, rendered by #1835 run-layer1.mjs layer1 into l1-<case>/ (../../harness/pages.mjs builds its pages directory). No layer 2 (no evaluator; #1852). The seed is passed with --seed. The decision numbers are read by ../../harness/decide.mjs.",
+ "cases": {
+  "ui02-exhibition": {
+   "brief": "1804-design-judgment/cases/ui02-exhibition/BRIEF.md",
+   "shots": {
+    "narrow": "mobile",
+    "wide": "desktop"
+   }
+  },
+  "ui03-dashboard": {
+   "brief": "1804-design-judgment/cases/ui03-dashboard/BRIEF.md",
+   "shots": {
+    "narrow": "tablet",
+    "wide": "desktop"
+   }
+  },
+  "ui08-existing-ds": {
+   "brief": "1804-design-judgment/cases/ui08-existing-ds/BRIEF.md",
+   "shots": {
+    "narrow": "mobile",
+    "wide": "desktop"
+   }
+  }
+ },
+ "renderLayout": "l1-{case}/{case}__{trial}__{variant}/{shot}.png",
+ "layer3": {
+  "pairs": {
+   "ui02-exhibition": [
+    [
+     "D-r1",
+     "A-r1"
+    ],
+    [
+     "D-r2",
+     "A-r2"
+    ],
+    [
+     "D-r3",
+     "A-r3"
+    ],
+    [
+     "D-r4",
+     "A-r4"
+    ],
+    [
+     "D-r5",
+     "A-r5"
+    ],
+    [
+     "D-r6",
+     "A-r6"
+    ],
+    [
+     "D-r7",
+     "A-r7"
+    ],
+    [
+     "D-r8",
+     "A-r8"
+    ]
+   ],
+   "ui03-dashboard": [
+    [
+     "D-r1",
+     "A-r1"
+    ],
+    [
+     "D-r2",
+     "A-r2"
+    ],
+    [
+     "D-r3",
+     "A-r3"
+    ],
+    [
+     "D-r4",
+     "A-r4"
+    ],
+    [
+     "D-r5",
+     "A-r5"
+    ],
+    [
+     "D-r6",
+     "A-r6"
+    ],
+    [
+     "D-r7",
+     "A-r7"
+    ],
+    [
+     "D-r8",
+     "A-r8"
+    ]
+   ],
+   "ui08-existing-ds": [
+    [
+     "D-r1",
+     "A-r1"
+    ],
+    [
+     "D-r2",
+     "A-r2"
+    ],
+    [
+     "D-r3",
+     "A-r3"
+    ],
+    [
+     "D-r4",
+     "A-r4"
+    ],
+    [
+     "D-r5",
+     "A-r5"
+    ],
+    [
+     "D-r6",
+     "A-r6"
+    ],
+    [
+     "D-r7",
+     "A-r7"
+    ],
+    [
+     "D-r8",
+     "A-r8"
+    ]
+   ]
+  }
+ },
+ "seeds": {
+  "ownerPage": "18740003"
+ },
+ "decision": {
+  "alpha": 0.05,
+  "minDecided": 12,
+  "layer1NonInferiorityMax": 1,
+  "gateMinDelivered": 4,
+  "costRatioMax": 2,
+  "note": "PLAN.md: gate (a case is judged when at least 4 of its 8 D trials had the detect result delivered), layer 1 non-inferiority (A pass & D fail minus A fail & D pass <= 1 over the judged cases' pairs), layer 3 (one-sided binomial p < 0.05 over the decided pairs of the judged cases; fewer than 12 decided pairs: not judged), cost (D's mean per-trial cost <= 2 x A's; the issue author's proposal)."
+ }
+}
