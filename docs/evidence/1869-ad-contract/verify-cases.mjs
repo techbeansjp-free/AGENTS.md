@@ -43,11 +43,15 @@ export function classify(matrix, { pairing, conditional = null } = {}) {
   return { class: 'undetermined', bounds: [low.class, high.class] };
 }
 
+// 照合する件数。cases.jsonで行列を足し引きしたら、この値とREADMEの件数を同時に直す。
+const EXPECTED_CHECKED = 52;
+const NO_MATRIX = ['AD-S13', 'AD-S14'];
 let checked = 0;
+const noMatrix = [];
 const failures = [];
 const check = (label, matrix, expected, options, frs, dps) => {
   if (typeof expected !== 'string') { failures.push(label + ': 構造の期待値がない'); return; }
-  if (!matrix) { if (!['incomparable', 'not-applicable'].includes(expected)) failures.push(label + ': 行列がない'); return; }
+  if (!matrix) { noMatrix.push(label); return; }
   if (matrix.some((row) => row.length !== matrix[0].length)) failures.push(label + ': 行の長さがそろわない');
   if (frs && frs.length !== matrix.length) failures.push(label + ': frsと行数が違う');
   if (dps && dps.length !== matrix[0].length) failures.push(label + ': dpsと列数が違う');
@@ -66,12 +70,14 @@ for (const s of cases.structural) {
 }
 for (const d of cases.design) {
   check(`${d.id} main`, d.matrix, d.expected.structure, {}, d.frs, d.dps);
-  if (d.children) check(`${d.id} children`, d.children.matrix, d.children.structure, {}, d.children.frs);
+  if (d.children) check(`${d.id} children`, d.children.matrix, d.children.structure, {}, d.children.frs, d.children.dps);
   for (const [label, v] of [['flip', d.flip], ['proposal', d.proposal], ['alternative', d.alternative], ...(d.flips ?? []).map((f, i) => [`flips[${i}]`, f])]) {
     if (!v) continue;
     for (const key of ['frs', 'dps', 'constraints', 'evidence']) if (v[key] === undefined) failures.push(`${d.id} ${label}: ${key}がない（継承しない）`);
     check(`${d.id} ${label}`, v.matrix, v.expected?.structure, {}, v.frs, v.dps);
   }
 }
+if (checked !== EXPECTED_CHECKED) failures.push(`照合した件数が${checked}（期待${EXPECTED_CHECKED}）`);
+if (noMatrix.join() !== NO_MATRIX.join()) failures.push(`行列のない期待値: ${noMatrix.join()}（期待${NO_MATRIX.join()}）`);
 console.log(JSON.stringify({ file: path.basename(file), checked, failures }, null, 1));
 process.exitCode = failures.length ? 1 : 0;
