@@ -15,6 +15,8 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 
 共通の仕組みに足した汎用の道具（Issueのfileを持たない。試験は`shared-harness/test/text.test.mjs`）：`candidate.mjs`（候補のpackage）、`text-check.mjs`（層1）、`pair-judge.mjs`（層2）、`blind-pairs.mjs`（盲検の組と対応表）。
 
+> **ownerへ（層3に答える前に）**：回答を終えるまで、このREADMEの「結果」の節、`config/results/`の`layer1*.json`・`layer2-apply.jsonl`・`decision-interim.json`、PR #1922の差分を開かないでください。条件名つきの層1の抜粋と、ページの組のidごとの層2の回答が入っており、組の条件を推定できます（結果の独立レビューH1）。回答の記録に、回答の前にこれらを見たかどうかを残します。
+
 ## 状態
 
 計画を固定（commit `8838959f`、`config/results/fixation.json`）し、probe 2回・生成42試行・層1・層2の適用まで実行した。**結論は未判定（規則0：ownerの層3の答えが無い）。** ownerの盲検比較のページは公開済み（非公開のArtifact、回答は保存先の`answers/owner`）。ownerの答えを記録した後に対応表を公開し、`decide/decide.mjs`で結論を出す。
@@ -40,7 +42,8 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 - 規則5：費用の比は1.0555。
 - 規則2・4：ownerの答えを待つ。
 - 層2（`results/layer2-apply.jsonl`、Claude opus 42回1.7674 USD・Codex `gpt-6.2-sol` 42回、無効0件）：21組のうち、両評価者の4回の回答がすべて同じ側の組は5組（条件の向きは対応表の公開の後に`decide.mjs`が計算する）。「same」はClaudeが6回、Codexが2回選んだ。各評価者の2回（2回目は左右を入れ替え）が一致した組はClaude 14組、Codex 16組。規則2の層2の枝は仮置きで結論に使わない（`config/decision-criteria.md`）。
-- 層1の伏せた確かめは、新しいContext（サブエージェント、opus）が表だけを見て138件を決めた（`results/layer1-confirm-blind.json`をcommitしてから対応表で戻した）。
+- 層1の伏せた確かめは、新しいContext（サブエージェント、opus）が表だけを見て138件を決めた（`results/layer1-confirm-blind.json`をcommitしてから対応表で戻した）。**計画からの逸脱**（結果の独立レビューM1）：固定の規則は「作業者が確かめる」。作業者が層1の記録（条件名つき）を作った後なので、伏せる効果を保つために別のContextに任せた。渡した入力は表（`blind-confirm.mjs make`の出力、試行は乱数のid）・決める項目の一覧・材料（`cases/`）・依頼文（`cases.json`）・規則（`decision-criteria.md`）だけで、対応表は別のdirectoryへ移してから起動した（2026-11-30、層1の照合の直後、層3の組を作る前）。道具はRead・Write等の通常の道具で、読取りの範囲は指示による制限だけ（道具の設定で禁じてはいない）なので、盲検だったことは記録で確かめられない（本人の報告では、指示のfile以外は開いていない）。費用はHostの報告が無い（81,367 token、サブエージェントの合計）。
+- 途中の判定（`results/decision-interim.json`）の`basis: "no layer 2"`・`withLayer2Branch.available: false`は、対応表を公開する前で層2の警報の向きを計算できないためで、層2は実行済み（結果の独立レビューL3）。
 
 推測・限界：
 
@@ -75,3 +78,22 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 | probe 2回（K・B） | 0.4373 | 10.2980 |
 | 生成42試行（K 5.5678、B 5.2752。台帳の精算の合計11.2803はprobeを含む） | 10.8430 | 21.1410 |
 | 層2の適用（Claude 42回。Codexは報告なし） | 1.7674 | 22.9084 |
+| 層1の伏せた確かめ（サブエージェント、opus） | 未記録（Hostの報告なし、81,367 token） | 22.9084 |
+| 結果の独立レビュー（opus） | 2.0250 | 24.9334 |
+
+Codexの呼出し（校正108回・適用42回）は費用の報告が無い（ChatGPTの契約の内）。停止の線32 USDまでの残りは7.07 USD（未記録の項目を除く）。
+
+## 生の記録の保管（commitしない）
+
+生の記録（runs・fixtures・台帳・層3の組と対応表・層2の生の出力・校正の記録）は、sessionのscratch（`r1890/`）と、残る場所として`/var/tmp/r1890/`（2026-11-30に写した。結果の独立レビューH2）にある。対応表`run/layer3/owner-key.json`と組のfile`run/layer3/layer3-pairs.json`のsha256は`config/results/layer3-commit.json`と一致する。
+
+## ownerの回答の後の手順（結果の独立レビューM2）
+
+1. ownerが層3に答える（ページの保存先`answers/owner`）。進行役が`results/owner-answers.json`（`asc-1890-owner-answers/v1`）に写し、回答の前にこのPRの記録を見たかどうかを書いてcommitする。
+2. ownerが規則2の層2の枝を使うか答え、`results/owner-layer2-branch.json`（`{"useBranch": true|false, "answeredAt", "reference"}`）をcommitする。固定の規則の期限「対応表を開く前、かつ`decide.mjs`を実行する前」は、対応表を使う`decide.mjs`の実行の前と読む（2026-11-30の途中の実行は対応表もownerの回答も無いもので、層2の向きを計算していない）。この読み方はownerに確認する。答えが無ければ、2つの結論が同じときだけ結論とし、違えば未判定。
+3. `/var/tmp/r1890/run/layer3/owner-key.json`のsha256を`layer3-commit.json`（`47805014…`）と照合し、`results/owner-key.json`としてcommitする。
+4. `node docs/evidence/1890-writing-eval/decide/decide.mjs --results docs/evidence/1890-writing-eval/config/results --out docs/evidence/1890-writing-eval/config/results/decision.json`。
+
+## 固定の後の道具の変更
+
+- `shared-harness/pair-judge.mjs`：CIの型表現の検査（`scripts/check_source_quality.ts`の`:\s*any`）に注釈の1行が当たったので、注釈だけを直した（`b468ad70…`→`66be14a3…`）。動作は変わらない。層2の校正と適用は、道具の表の版（`b468ad70…`）で実行し終えている。道具の表（固定の文書）は書き換えない。

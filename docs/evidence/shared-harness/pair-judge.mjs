@@ -101,7 +101,7 @@ export function claudeCommand(model) {
 export const codexCommand = (work, lastFile, codexModel = null) => ['codex', ['exec', '--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '-s', 'read-only', ...(codexModel ? ['-m', codexModel] : []), '-C', work, '-o', lastFile, '-']];
 export const codexVersion = () => { const r = spawnSync('codex', ['--version'], {encoding: 'utf8'}); return r.status === 0 ? r.stdout.trim() : null; };
 
-// Items of codex --json events other than the answer itself (agent_message, reasoning): any tool use makes the call invalid.
+// Items of codex --json events other than the answer itself (agent_message, reasoning); a tool use of any kind makes the call invalid.
 export function codexToolItems(stdout) {
   const out = [];
   for (const l of String(stdout ?? '').split('\n')) {
