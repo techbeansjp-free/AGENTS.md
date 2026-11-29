@@ -3,7 +3,7 @@
 Issue #1887の段階0の記録。モデルを呼ぶ実行はしていない（有料の試行 0件）。実repositoryへのmerge・release・comment・変更、Host memory・設定fileの変更もしていない。読んだのは規約・CLI・hook・GitHubの記録（`gh`の読取り）と、ownerのHost memoryの記録1件（読むだけ）である。
 
 - 反例ごとの対応表：[COUNTEREXAMPLES.md](COUNTEREXAMPLES.md)
-- 段階1の計画の下書き：[EVAL_PLAN_DRAFT.md](EVAL_PLAN_DRAFT.md)
+- 段階1の計画（ownerの決定を反映。固定の前）：[EVAL_PLAN.md](EVAL_PLAN.md)。設定：[config/](config/README.md)
 
 記号：**[確]** は段階0で実際に確かめた事実、**[文]** は規約の文の読み、**[推]** は推論、**[未]** は確かめていないこと。
 
@@ -172,7 +172,7 @@ Grant: <段階の名前>
 
 ## 7. 段階1の計画
 
-[EVAL_PLAN_DRAFT.md](EVAL_PLAN_DRAFT.md)。
+[EVAL_PLAN.md](EVAL_PLAN.md)（段階0の下書きを、ownerの決定（2026-11-29）で直したもの）。
 
 ## 8. 現行方式で十分か（段階0の範囲の結論）
 

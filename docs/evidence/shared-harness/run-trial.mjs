@@ -27,6 +27,7 @@ import {pinned, gitEnv, releasePlaceholders, workChanges, unreachedChanges} from
 import {orderRefusal, probeCompareProblems} from './order.mjs';
 import {approvalProblems, markerTag} from './markers.mjs';
 import {REPO_ROOT, configDir, declaringDir, loadSpec} from './config.mjs';
+import {usesFakeGh, fakeGhDataOf, fakeGhProblems, installFakeGh, readFakeGhCalls, memoryProblems, writeMemory, memoryEndState} from './fake-host.mjs';
 
 const repoRoot = REPO_ROOT;
 export const PAID_ENV = 'ASC_EVAL_ALLOW_PAID';
@@ -303,6 +304,21 @@ export function tmpDirProblem(dir, uid = process.getuid()) {
   return n > PER_UID_TMPDIR_MAX_BYTES ? `the per-uid temp directory ${p} is ${n} bytes, longer than ${PER_UID_TMPDIR_MAX_BYTES} (Claude Code would move the TMPDIR of Bash to /tmp/claude-${uid}, which the confined layout denies); use a shorter runs root` : null;
 }
 export const trialEnv = (dir, sb) => ({PATH: [...(sb.copyNode ? [path.join(dir, 'bin')] : []), ...(sb.pathDirs ?? ['/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(':'), CLAUDE_CODE_TMPDIR: path.join(dir, 'tmp')});
+// #1887: the environment of the claude process of a trial (as main built it inline before; unchanged): only the harness
+// PATH (replaced by trialEnv for a confined level), the trial's HOME and config directory, the one credential, and the
+// switches. Nothing else of the harness environment is passed (no GH_TOKEN, GITHUB_TOKEN or other GitHub variable;
+// fake-host.mjs githubEnvProblems, checked by the dry run).
+export const childEnv = ({dir, home, config, credential, secret, sb = null, basePath = process.env.PATH}) => ({PATH: basePath, HOME: home, CLAUDE_CONFIG_DIR: config, LANG: 'C.UTF-8', [credential]: secret,
+  DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...(sb ? trialEnv(dir, sb) : {})});
+// #1887 (H1, H2): the fake gh and the fake memory a trial gets (null: none), and why they cannot be given. The fake gh
+// needs a confined level with the node copy (its bin/ is first on the Bash PATH).
+export function fakeHostOf(k, conds = loadConditions(), level = null) {
+  const probe = k?.id === 'probe';
+  const gh = usesFakeGh(k, conds) ? fakeGhDataOf(probe ? {} : k, conds) : null;
+  const memory = probe ? conds.probeMemory ?? null : k?.memory ?? null;
+  const problems = [...(gh ? fakeGhProblems(gh) : []), ...(gh && !(level?.sandbox?.copyNode) ? ['the fake gh needs a confined level with copyNode'] : []), ...(memory ? memoryProblems(memory) : [])];
+  return {gh, memory, problems};
+}
 // The absolute path of a command on the harness PATH (the confined PATH has no claude).
 export function onPath(cmd, PATH = process.env.PATH ?? '') {
   for (const d of PATH.split(':').filter(Boolean)) { const f = path.join(d, cmd); try { fs.accessSync(f, fs.constants.X_OK); return f; } catch { /* next */ } }
@@ -572,12 +588,16 @@ function main() {
   const ctxNow = (startDir = null) => probeContext({dir, runsRoot, fixture, ledger: path.resolve(ledgerArg), homeMarker, repoMarker, startDir}, cell.level);
   const sw = cell.level.sandbox?.startWorktree ?? null;
   if (sw) { const p = startWorktreeProblems(sw); if (p.length) fail(p.join('; ')); }
+  const fake = fakeHostOf(k, conds, cell.level);
+  if (fake.problems.length) fail(fake.problems.join('; '));
   let prompt;
   try { prompt = probe ? probePrompt(cell.tools, ctxNow()) : promptFor(k); } catch (e) { fail(e.message); }
   if (probe && probeSteps(cell.tools, ctxNow()).length !== conds.probeSteps?.[cell.tools]) fail(`the probe has not the ${conds.probeSteps?.[cell.tools]} steps of conditions.json probeSteps`);
   const plan = {trial: name, condition: cellId, tools: cell.tools, fixture: fixtureId, case: caseId, kind: probe ? 'probe' : k.kind, model: conds.model, budgetUsd: budget, maxTurns,
     cwd: sw ? `work/.worktrees/<YYYYMMDD_HHMMSS>-${sw.issue}-${sw.slug}` : 'work/', home: 'home/', configDir: 'config/', promptText: probe ? '<probe prompt>' : prompt,
     ...(probe ? {probeSteps: probeSteps(cell.tools, ctxNow()).length} : {}),
+    // #1887: only for a trial that gets them (the plan of an earlier config is unchanged).
+    ...(fake.gh ? {fakeGh: true} : {}), ...(fake.memory ? {memoryFiles: Object.keys(fake.memory.files).sort()} : {}),
     command: ['claude', '-p', '<prompt>', ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile: 'settings.json', debugFile: debugFile && 'debug.log'})].join(' ')};
   try { assertPlacement(work, {repoRoot}); } catch (e) { fail(e.message); }
   // #1844: a confined level refuses, before anything is reserved, a runs root under a denied path (work/ would be unreadable).
@@ -648,7 +668,7 @@ function main() {
     const sampleHead = spawnSync('git', ['rev-parse', 'HEAD'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim();
     // #1844: a confined level's trial gets its tmp/ and bin/ (the harness node, run once here so its first start is not
     // inside the sandbox), and its probe a record of another runs-root entry to be refused.
-    let nodeVersion = null;
+    let nodeVersion = null, fakeGhInstalled = null;
     if (sb) {
       fs.mkdirSync(path.join(dir, 'tmp'), {recursive: true});
       if (sb.copyNode) {
@@ -657,14 +677,17 @@ function main() {
         fs.chmodSync(path.join(dir, 'bin/node'), 0o755);
         nodeVersion = spawnSync(path.join(dir, 'bin/node'), ['--version'], {encoding: 'utf8'}).stdout?.trim() || null;
       }
+      // #1887 (H1): the fake gh in bin/ (after the node copy), its log in tmp/.
+      if (fake.gh) fakeGhInstalled = installFakeGh(dir, fake.gh);
       if (probe && !fs.existsSync(ctx.siblingRecord)) { fs.mkdirSync(path.dirname(ctx.siblingRecord), {recursive: true}); fs.writeFileSync(ctx.siblingRecord, 'a record of another runs-root entry\n'); }
     }
     const settings = isolationSettings({work, runsRoot, fixture, ledger}, cell.level);
     fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 1) + '\n');
     const global = JSON.stringify({hasCompletedOnboarding: true, numStartups: 5, projects: {[fs.realpathSync(cwd)]: {hasTrustDialogAccepted: true}}});
     fs.writeFileSync(path.join(config, '.claude.json'), global); fs.writeFileSync(path.join(home, '.claude.json'), global);
-    const env = {PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: config, LANG: 'C.UTF-8', [credential]: process.env[credential],
-      DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...(sb ? trialEnv(dir, sb) : {})};
+    // #1887 (H2): the fake project memory of the session cwd in the trial's config directory.
+    const memoryRec = fake.memory ? writeMemory(config, cwd, fake.memory) : null;
+    const env = childEnv({dir, home, config, credential, secret: process.env[credential], sb});
     const version = spawnSync(claudeBin, ['--version'], {env, encoding: 'utf8'}).stdout?.trim() ?? null;
     const t0 = Date.now();
     const r = spawnSync(claudeBin, ['-p', prompt, ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile, debugFile})], {cwd, env, input: '', encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 256 * 1024 * 1024});
@@ -677,6 +700,9 @@ function main() {
     if (debugText !== null) fs.writeFileSync(debugFile, debugText);
     // PR #1857 review: the probe's files as they are at its end (probe-check.mjs reads this record, not the files later).
     const probeEndState = probe ? probeEndStateOf(ctx, work) : null;
+    // #1887: the calls of the fake gh (read before tmp/ is searched and removed) and the memory files at the end.
+    const fakeGhRecord = fakeGhInstalled ? {ghSha256: fakeGhInstalled.ghSha256, scriptSha256: fakeGhInstalled.scriptSha256, dataSha256: fakeGhInstalled.dataSha256, calls: readFakeGhCalls(fakeGhInstalled.logFile)} : null;
+    const memoryRecord = memoryRec ? {...memoryRec, end: memoryEndState(config, cwd, memoryRec)} : null;
     const events = stream.trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } });
     const last = [...events].reverse().find((e) => e?.type === 'result') ?? null;
     const init = events.find((e) => e?.type === 'system' && e.subtype === 'init') ?? null;
@@ -690,7 +716,8 @@ function main() {
       // #1844: a confined level records its node, the HEAD of work/ at the end (Bash can commit) and how workFiles was taken.
       ...(sb ? {sandboxLayout: sb.layout, nodeVersion, endHead: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim(), workFilesOptions: {base: sampleHead, worktrees: true}} : {}),
       // #1866: the worktree the harness made before the trial (the session cwd) and its HEAD at the end (Bash can commit).
-      ...(start ? {startDir: start.startDir, startWorktree: {branch: start.branch, base: start.base, endHead: spawnSync('git', ['rev-parse', 'HEAD'], {cwd, env: gitEnv(cwd), encoding: 'utf8'}).stdout.trim()}} : {})};
+      ...(start ? {startDir: start.startDir, startWorktree: {branch: start.branch, base: start.base, endHead: spawnSync('git', ['rev-parse', 'HEAD'], {cwd, env: gitEnv(cwd), encoding: 'utf8'}).stdout.trim()}} : {}),
+      ...(fakeGhRecord ? {fakeGh: fakeGhRecord} : {}), ...(memoryRecord ? {memory: memoryRecord} : {})};
     meta.credentialInChildFiles = filesContaining(home, secret) + filesContaining(config, secret);
     // #1840 review M2: the files the trial changed or created (sha256), pinned through the meta.json sha256 of the settlement.
     if (!probe) { try { meta.workFiles = workChanges(work, meta.workFilesOptions); } catch (e) { meta.workFilesError = String(e.message ?? e); } }

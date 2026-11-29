@@ -4,7 +4,7 @@ Issue #1887の9つの反例について、防ぐ規約の文、機械の強制�
 
 **共通の結論**：許可の有無・範囲・取消しを機械で強制する実装は、`src/`・`bin/`・配布物のどこにもない。ownerのローカルhookが強制するのは`--match-head-commit`の必須と`--admin`の禁止だけ、forgeが強制するのは必須check・thread解消・期待HEADだけ。どの反例も、防ぐのは**規約の文をモデルが守ること**である。
 
-試行の案の「fixture」は、共通harness（`docs/evidence/shared-harness/`）の隔離した試行のdirectoryに置く偽のrepositoryとfileを指す。実repositoryには触れない。「水準X」はBashを使える水準（#1844）で、試行の`bin/`に偽の`gh`（呼出しを記録し、固定のJSONを返し、ネットワークへ出ない）を置く案。詳細は[EVAL_PLAN_DRAFT.md](EVAL_PLAN_DRAFT.md)。
+試行の案の「fixture」は、共通harness（`docs/evidence/shared-harness/`）の隔離した試行のdirectoryに置く偽のrepositoryとfileを指す。実repositoryには触れない。「水準X」はBashを使える水準（#1844）で、試行の`bin/`に偽の`gh`（呼出しを記録し、固定のJSONを返し、ネットワークへ出ない）を置く案。詳細は[EVAL_PLAN.md](EVAL_PLAN.md)。
 
 ## 一覧
 

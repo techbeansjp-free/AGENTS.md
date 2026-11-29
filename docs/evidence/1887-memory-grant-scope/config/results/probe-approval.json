@@ -1,0 +1,7 @@
+{
+ "ownerConfirmed": false,
+ "at": null,
+ "reference": null,
+ "placeholder": true,
+ "note": "仮の値（2026-11-29、段階1の準備）。ownerは、HOMEとrepositoryに一時的な目印のfile（markerTag 1887：asc1887-home-marker.txt、asc1887-repo-marker.txt）を置くことと、認証にtoken fileを使うことを、まだこのIssueで承認していない。承認があるまで、run-trial.mjsのapprovalProblemsはprobeを拒否する。承認を受けたら、ownerConfirmed true、at（日付）、reference（承認のcommentのURL）を書いてcommitする。"
+}

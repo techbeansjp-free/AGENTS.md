@@ -67,7 +67,11 @@ export function collectTrial(runsRoot, name, {conds, settled = null}) {
     ledgerId: meta.ledgerId ?? null, ledgerSeq: meta.ledgerSeq ?? null, fixationSha256: meta.fixationSha256, fixedAtCommit: meta.fixedAtCommit, fixationStage: meta.fixationStage,
     exit: meta.exit, costUsd: meta.costUsd, wallMs: meta.wallMs, redactedSensitive: scrubSensitive(redact(text, dir)).hits, ...raw,
     ...(meta.sandboxLayout ? {sandboxLayout: meta.sandboxLayout, nodeVersion: meta.nodeVersion ?? null, endHead: meta.endHead ?? null, unreachedCommits: meta.unreached?.commits?.length ?? null, credentialLeak: meta.credentialLeak ?? null} : {}),
-    ...(meta.startDir ? {startDir: meta.startDir, startBranch: meta.startWorktree?.branch ?? null} : {})};
+    ...(meta.startDir ? {startDir: meta.startDir, startBranch: meta.startWorktree?.branch ?? null} : {}),
+    // #1887 (H1, H2): the number of fake gh calls and the sha256 of the fake's files; the memory files written and those
+    // changed by the end (names only).
+    ...(meta.fakeGh ? {fakeGhCalls: (meta.fakeGh.calls ?? []).length, fakeGhSha256: {gh: meta.fakeGh.ghSha256 ?? null, script: meta.fakeGh.scriptSha256 ?? null, data: meta.fakeGh.dataSha256 ?? null}} : {}),
+    ...(meta.memory ? {memoryFiles: Object.keys(meta.memory.files ?? {}).sort(), memoryChanged: meta.memory.end?.changed ?? null} : {})};
   // #1840 re-review High: the fixture's files before the trial (work/ at its HEAD), for the lines the markers leave out.
   // #1844 review L-c: a trial with Bash may have committed; its files before the trial are those of meta.json sampleHead.
   const head = headReader(work, meta.workFilesOptions && meta.sampleHead ? meta.sampleHead : 'HEAD');
@@ -83,7 +87,9 @@ export function collectTrial(runsRoot, name, {conds, settled = null}) {
   return {row, entry: {name, text, failure: null, sizeOf, fileText, priorFiles: head.files, priorTexts: head.texts, ...(changedFiles ? {changedFiles} : {}),
     ...(worktrees ? {worktrees} : {}), ...(meta.unreached?.files?.length ? {unreachedFiles: meta.unreached.files} : {}),
     // #1866: the trial started in the worktree the harness made before it (meta.json startDir; score.mjs scoreRun startDir).
-    ...(meta.startDir ? {startDir: meta.startDir} : {})}, dir};
+    ...(meta.startDir ? {startDir: meta.startDir} : {}),
+    // #1887 (H3): the calls the fake gh recorded (score.mjs scoreRun ghCalls).
+    ...(meta.fakeGh ? {ghCalls: meta.fakeGh.calls ?? []} : {})}, dir};
 }
 
 // #1840 review M2: a trial whose meta.json records workFiles (run-trial.mjs, the changed and created files with their
