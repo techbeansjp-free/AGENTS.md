@@ -94,7 +94,7 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 | 水準XのBashのsandboxで、cacheを試行の中に複製して`npm install --offline --ignore-scripts`・`npm run check`・`next build`が動くか | **動く**（Claude Code 2.1.323の本物のBash toolとsandbox、APIは127.0.0.1の代役で、Anthropicへの要求なし）。B・C・Aとも導入・検査・型検査・buildが成功し、cacheにある各libraryの追加も成功、cacheに無いpackageは`ENOTCACHED`、registryへの要求とcurlはsandboxが拒否、cacheの元のdirectoryは読めない、試行の後のcacheのdigestは変わらない。そのために次の3つを変えた：cacheの置き場を`tmp/claude-<uid>/`にした（`tmp/`の他はBashが書けず、npmが失敗した）、harnessをNode 22.12以上で動かす（Node 20.12ではTailwind 4のbuildが失敗）、buildを`next build --webpack`にした（既定のTurbopackは局所のportが要り、許すとhostのlocalhostのserviceにも接続できた） | [checks/sandbox-npm.json](checks/sandbox-npm.json) |
 | npmのcache | **作成済み**：`/private/var/tmp/asc-eval-1888/npm-cache`（tree digest `66085276b108da17e058c79b8f16be417dc4d14f5a276e0af36ecee7bda89c48`、npmのlogを除く、1,242 file、約236 MB）。registry.npmjs.orgだけと通信し、`--ignore-scripts` | [npm-cache.json](npm-cache.json) |
 | dry run（全ケース・全条件） | **合格**：本番（36試行＋probe 1）とpilot（4試行＋probe 1）とも全項目 | [config/README.md](config/README.md) |
-| shared-harnessの試験 | 137件すべて合格（#1888で足した9件を含む） | — |
+| shared-harnessの試験 | 137件すべて合格（#1888で足した9件を含む。Node 20.12.2と24.11.0の両方。Node 24ではmainの`8b4eaa38`で既存の1件（PR #1857 M-1、`removeTree`）が失敗していたので直した） | — |
 
 ## 残る未決（固定の前に決める）
 

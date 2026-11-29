@@ -196,7 +196,9 @@ export function removeTree(p, root = null) {
     try { fs.chmodSync(p, (st.mode & 0o7777) | 0o700); } catch { /* not ours: listing it below fails and is reported */ }
     for (const e of fs.readdirSync(p)) removeTree(path.join(p, e));
     fs.rmdirSync(p);
-  } else fs.rmSync(p, {force: true});
+  // #1888: unlink, not rmSync: Node 24 (the harness node of #1888, sandbox.minNode) refuses rmSync of a symbolic link to a
+  // directory (ERR_FS_EISDIR), so the link stayed (the PR #1857 re-review M-1 test failed on Node 24 at 8b4eaa38 too).
+  } else { try { fs.unlinkSync(p); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
 }
 function openAncestors(p, root) {
   const rel = path.relative(root, p);

@@ -348,6 +348,7 @@ CodeRabbitがthreadを作らずレビューの本文（「Minor comments」「Ou
 - **`run-order.json`のfield**（`order.mjs`）：`alternateConditions: true`（rep rの位置iのケースは、r−1+iが偶数なら`conditionOrder`、奇数なら逆の順。条件の順を試行ごとに入れ替える）、`limit` N（その順序の最初のN試行だけを計画する。同じ`cases.json`の最初のケースだけを走らせる段に使う）。
 - `dry-run.mjs`：`sandboxSeeds`の検査（`tmpSeeds`のdigest、`env`、`copyNpm`、`minNode`）。`probeDebugLog`は、probeの数をbuildした条件の数ではなく、buildしたprobeの条件（`probeCells`）の数と比べる（条件の一部だけをprobeする設定）。
 - `claude-sandbox-bash.mjs`（固定のmoduleではない）：`--env <json>`で環境変数を足せる（このfileが決める変数は置き換えられない）。
+- `run-trial.mjs`の`removeTree`：fileとsymbolic linkを`unlinkSync`で消す（以前は`rmSync`）。Node 24では`rmSync`がdirectoryを指すlinkを拒み（`ERR_FS_EISDIR`）、linkが残った（PR #1857の再レビューM-1の試験が、mainの`8b4eaa38`でもNode 24で失敗した）。#1888はharnessをNode 22.12以上で動かす（`minNode`）ので直した。Node 20.12とNode 24.11.0の両方で試験が通る。
 - 試験：上のそれぞれと、#1888の設定のfixtureのpinがすべて#1880のfileと一致すること（`harness.test.mjs`の`#1888`の9件）。
 
 ## 変更するとき
