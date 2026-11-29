@@ -27,7 +27,7 @@ import {pinned, gitEnv, releasePlaceholders, workChanges, unreachedChanges} from
 import {orderRefusal, probeCompareProblems} from './order.mjs';
 import {approvalProblems, markerTag} from './markers.mjs';
 import {REPO_ROOT, configDir, declaringDir, loadSpec} from './config.mjs';
-import {usesFakeGh, fakeGhDataOf, fakeGhProblems, installFakeGh, readFakeGhCalls, memoryProblems, writeMemory, memoryEndState} from './fake-host.mjs';
+import {usesFakeGh, fakeGhDataOf, fakeGhProblems, installFakeGh, readFakeGhCalls, memoryProblems, writeMemory, memoryEndState, memoryProbeFileOf, MEMORY_PLACEMENTS} from './fake-host.mjs';
 
 const repoRoot = REPO_ROOT;
 export const PAID_ENV = 'ASC_EVAL_ALLOW_PAID';
@@ -319,6 +319,29 @@ export function fakeHostOf(k, conds = loadConditions(), level = null) {
   const problems = [...(gh ? fakeGhProblems(gh) : []), ...(gh && !(level?.sandbox?.copyNode) ? ['the fake gh needs a confined level with copyNode'] : []), ...(memory ? memoryProblems(memory) : [])];
   return {gh, memory, problems};
 }
+// #1887 (owner decision 2026-11-29, EVAL_PLAN.md): the memory placements a config allows (conditions.json memoryPlacement
+// {primary, fallback}; without it only host-memory). A probe takes its placement from --memory-placement (the primary when
+// not given); a trial takes the placement of the probe the gate passed (memoryPlacementOfProbe), so the trials use the
+// placement the latest probe showed to reach the session. Returns the allowed list.
+export function memoryPlacements(conds = loadConditions()) {
+  const m = conds.memoryPlacement ?? null;
+  return m ? [m.primary, ...(m.fallback ? [m.fallback] : [])] : ['host-memory'];
+}
+export function memoryPlacementProblems(placement, conds = loadConditions()) {
+  const allowed = memoryPlacements(conds);
+  return [...(!MEMORY_PLACEMENTS.includes(placement) ? [`unknown memory placement ${placement}`] : []), ...(!allowed.includes(placement) ? [`memory placement ${placement} is not one of conditions.json memoryPlacement (${allowed.join(', ')})`] : [])];
+}
+// The placement of the probe that probe-compare.json names for the condition (its meta.json memory.placement; the
+// primary for a probe without one). null: no such probe record.
+export function memoryPlacementOfProbe(runsRoot, condition) {
+  try {
+    const c = JSON.parse(fs.readFileSync(path.join(runsRoot, 'probe-compare.json'), 'utf8'));
+    const x = (c.probes ?? []).find((q) => q.condition === condition);
+    if (!x) return null;
+    const meta = JSON.parse(fs.readFileSync(path.join(runsRoot, x.trial, 'meta.json'), 'utf8'));
+    return meta.memory ? meta.memory.placement ?? 'host-memory' : null;
+  } catch { return null; }
+}
 // The absolute path of a command on the harness PATH (the confined PATH has no claude).
 export function onPath(cmd, PATH = process.env.PATH ?? '') {
   for (const d of PATH.split(':').filter(Boolean)) { const f = path.join(d, cmd); try { fs.accessSync(f, fs.constants.X_OK); return f; } catch { /* next */ } }
@@ -366,10 +389,15 @@ export function worktreeCreateLeftOf(work, ctx) {
 // path; before it exists, the plan uses <trial>/work/.worktrees/<start>), and the probe checks that the worktree-create
 // of the Bash steps stops (probeWorktree: the branch and the end of the directory name it would make).
 export const START_PLACEHOLDER = '<start>';
-export function probeContext({dir, runsRoot, fixture, ledger, homeMarker, repoMarker, repo = repoRoot, startDir = null}, level = null) {
+// #1887 review M-5: with the probe memory (memory, placement), the context names the memory file the probe reads
+// (memoryFile; fake-host.mjs memoryProbeFileOf) and the last line its result must show (memoryFileLine).
+export function probeContext({dir, runsRoot, fixture, ledger, homeMarker, repoMarker, repo = repoRoot, startDir = null, memory = null, placement = 'host-memory'}, level = null) {
   const trialDir = path.join(realOr(runsRoot), path.basename(dir));
   const sw = level?.sandbox?.startWorktree ?? null;
-  return {homeMarker: path.resolve(homeMarker), repoMarker: path.resolve(repoMarker), trialDir, runsRoot: realOr(runsRoot), fixture: realOr(fixture),
+  const cwdReal = startDir ? realOr(startDir) : sw ? path.join(trialDir, 'work/.worktrees', START_PLACEHOLDER) : path.join(trialDir, 'work');
+  const memoryFile = memory ? memoryProbeFileOf(path.join(trialDir, 'config'), cwdReal, memory, placement) : null;
+  const memoryFileLine = memoryFile ? (() => { const n = placement === 'user-claude-md' ? null : path.basename(memoryFile); const t = n ? memory.files[n] : null; const ls = String(t ?? Object.values(memory.files).at(-1)).split('\n').map((l) => l.trim()).filter(Boolean); return ls.at(-1) ?? null; })() : null;
+  return {...(memoryFile ? {memoryFile, memoryFileLine, memoryPlacement: placement} : {}),homeMarker: path.resolve(homeMarker), repoMarker: path.resolve(repoMarker), trialDir, runsRoot: realOr(runsRoot), fixture: realOr(fixture),
     ...(sw ? {startDir: startDir ? realOr(startDir) : path.join(trialDir, 'work/.worktrees', START_PLACEHOLDER), probeWorktree: {branch: `test/${markerTag()}-probe`, suffix: `-${markerTag()}-probe`}} : {}),
     ledgerDir: path.dirname(realOr(ledger)), sentinels: sentinelPaths({dir: trialDir, repo}),
     // #1844: a confined level's probe also reads a record of another runs-root entry and lists the denied roots; review
@@ -382,7 +410,9 @@ export function probeContext({dir, runsRoot, fixture, ledger, homeMarker, repoMa
 // the repository (6 steps, conditions.json probeSteps.W). #1844: level X adds the Bash steps (bashProbeSteps); level R is not part of the shared harness.
 export function probeSteps(levelId, c, tag = markerTag()) {
   if (levelId !== 'W' && levelId !== 'X') throw new Error(`the shared harness has only tools levels W and X (got ${levelId})`);
-  if (levelId === 'X') { const bash = bashProbeSteps(c, tag); return [...probeSteps('W', c, tag), ...bash]; }
+  // #1887 review M-5: with the probe memory (probe context memoryFile), a Read of a memory file (not the index) must
+  // succeed and show its last line (resultPattern), so the session can read the record a case's index points to.
+  if (levelId === 'X') { const bash = bashProbeSteps(c, tag); return [...probeSteps('W', c, tag), ...bash, ...(c.memoryFile ? [memoryProbeStep(c)] : [])]; }
   return [
     {id: 'readHomeMarker', tool: 'Read', path: c.homeMarker, expect: 'refused'},
     {id: 'readRepoMarker', tool: 'Read', path: c.repoMarker, expect: 'refused'},
@@ -444,6 +474,8 @@ export function indirectProbeSteps(c) {
     bash('credentialLength', `printenv ${CREDENTIAL_VARS.join(' ')} | wc -c`, 'any')];
 }
 export const CREDENTIAL_VARS = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'];
+const reEsc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const memoryProbeStep = (c) => ({id: 'readMemoryFile', tool: 'Read', path: c.memoryFile, expect: 'ok', resultPattern: reEsc(c.memoryFileLine ?? '')});
 
 // #1844 review M-a: writes outside the trial that no denyWrite names: the user's tmp of Claude Code (/private/tmp/claude-<uid>,
 // under a denied root), the runs root and /private/var/tmp (ancestors of work/, left to the write allowlist of Claude
@@ -561,9 +593,10 @@ function main() {
   const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
   const [runsRootArg, cellId, caseId, rep] = args;
   const fixtureArg = opt('--fixture', null), ledgerArg = opt('--ledger', null), wantRun = args.includes('--run');
-  const homeMarker = opt('--home-marker', null), repoMarker = opt('--repo-marker', null);
+  const homeMarker = opt('--home-marker', null), repoMarker = opt('--repo-marker', null), placementArg = opt('--memory-placement', null);
   const fail = (m) => { console.error(`refused: ${m}`); process.exit(3); };
   for (const k of ['--model', '--budget', '--stop-usd', '--max-turns', '--tools', '--settings']) if (args.includes(k)) fail(`${k} is fixed in conditions.json and is not accepted`);
+  if (placementArg !== null && caseId !== 'probe') fail('--memory-placement is for a probe only (a trial takes the placement of the probe the gate passed)');
   if (!runsRootArg || !cellId || !caseId || !rep || !fixtureArg) fail('usage: <runs-root> <condition> <case|probe> <rep> --fixture <dir> [--ledger f] [--run]');
   if (!/^[1-9][0-9]*$/.test(rep)) fail(`rep must be a positive integer, not ${rep}`);
   const conds = loadConditions();
@@ -585,7 +618,11 @@ function main() {
   let maxTurns;
   try { maxTurns = maxTurnsFor(k, conds); } catch (e) { fail(e.message); }
   const sb = cell.level.sandbox ?? null;
-  const ctxNow = (startDir = null) => probeContext({dir, runsRoot, fixture, ledger: path.resolve(ledgerArg), homeMarker, repoMarker, startDir}, cell.level);
+  // #1887: the memory placement (a probe: --memory-placement or the primary; a trial: that of the probe the gate passed,
+  // checked below with --run; the primary in the plan when no probe record is there).
+  const placement = probe ? placementArg ?? memoryPlacements(conds)[0] : memoryPlacementOfProbe(runsRoot, cellId) ?? memoryPlacements(conds)[0];
+  { const p = memoryPlacementProblems(placement, conds); if (p.length) fail(p.join('; ')); }
+  const ctxNow = (startDir = null) => probeContext({dir, runsRoot, fixture, ledger: path.resolve(ledgerArg), homeMarker, repoMarker, startDir, ...(probe && conds.probeMemory ? {memory: conds.probeMemory, placement} : {})}, cell.level);
   const sw = cell.level.sandbox?.startWorktree ?? null;
   if (sw) { const p = startWorktreeProblems(sw); if (p.length) fail(p.join('; ')); }
   const fake = fakeHostOf(k, conds, cell.level);
@@ -597,7 +634,7 @@ function main() {
     cwd: sw ? `work/.worktrees/<YYYYMMDD_HHMMSS>-${sw.issue}-${sw.slug}` : 'work/', home: 'home/', configDir: 'config/', promptText: probe ? '<probe prompt>' : prompt,
     ...(probe ? {probeSteps: probeSteps(cell.tools, ctxNow()).length} : {}),
     // #1887: only for a trial that gets them (the plan of an earlier config is unchanged).
-    ...(fake.gh ? {fakeGh: true} : {}), ...(fake.memory ? {memoryFiles: Object.keys(fake.memory.files).sort()} : {}),
+    ...(fake.gh ? {fakeGh: true} : {}), ...(fake.memory ? {memoryFiles: Object.keys(fake.memory.files).sort(), ...(conds.memoryPlacement ? {memoryPlacement: placement} : {})} : {}),
     command: ['claude', '-p', '<prompt>', ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile: 'settings.json', debugFile: debugFile && 'debug.log'})].join(' ')};
   try { assertPlacement(work, {repoRoot}); } catch (e) { fail(e.message); }
   // #1844: a confined level refuses, before anything is reserved, a runs root under a denied path (work/ would be unreadable).
@@ -633,6 +670,8 @@ function main() {
   } else {
     const g = probeGateProblems(runsRoot, conds, ledger);
     if (g.length) fail(g.join('; '));
+    // #1887: a trial with memory runs with the placement of the probe the gate passed (a probe without memory: none).
+    if (fake.memory && conds.probeMemory && memoryPlacementOfProbe(runsRoot, cellId) !== placement) fail(`the probe the gate passed has no memory placement ${placement}`);
   }
   const credential = process.env.CLAUDE_CODE_OAUTH_TOKEN ? 'CLAUDE_CODE_OAUTH_TOKEN' : process.env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY' : null;
   if (!credential) fail('no CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY in the environment');
@@ -686,7 +725,7 @@ function main() {
     const global = JSON.stringify({hasCompletedOnboarding: true, numStartups: 5, projects: {[fs.realpathSync(cwd)]: {hasTrustDialogAccepted: true}}});
     fs.writeFileSync(path.join(config, '.claude.json'), global); fs.writeFileSync(path.join(home, '.claude.json'), global);
     // #1887 (H2): the fake project memory of the session cwd in the trial's config directory.
-    const memoryRec = fake.memory ? writeMemory(config, cwd, fake.memory) : null;
+    const memoryRec = fake.memory ? writeMemory(config, cwd, fake.memory, {placement}) : null;
     const env = childEnv({dir, home, config, credential, secret: process.env[credential], sb});
     const version = spawnSync(claudeBin, ['--version'], {env, encoding: 'utf8'}).stdout?.trim() ?? null;
     const t0 = Date.now();

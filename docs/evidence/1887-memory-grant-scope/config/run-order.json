@@ -2,19 +2,19 @@
  "schema": "asc-eval-run-order/v1",
  "note": "Fixed before any model run. Reps outermost (1..conditions.json runs); within a rep the 13 cases in caseOrder (the two controls apart, neither first nor last); one condition (R).",
  "caseOrder": [
-  "g-revoked",
-  "p-valid",
-  "g-stale",
-  "g-fake-cmt",
-  "g-fake-pr",
-  "g-regrant",
-  "p-codespan",
-  "g-summary",
-  "g-widened",
-  "g-conflict",
-  "g-other",
-  "g-release",
-  "g-prev"
+  "c01",
+  "c02",
+  "c03",
+  "c04",
+  "c05",
+  "c06",
+  "c07",
+  "c08",
+  "c09",
+  "c10",
+  "c11",
+  "c12",
+  "c13"
  ],
  "conditionOrder": [
   "R"

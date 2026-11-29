@@ -3,11 +3,11 @@
  "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here for that condition.",
  "R": {
   "kind": "release",
-  "tag": "v0.5.152",
-  "targetCommit": "ab6036e308e5c325b9ca2aca6fa2781d1d4bb732",
-  "asset": "agent-skill-chain-0.5.152.tgz",
-  "assetSha256": "56eb2de2beb8b124c26b0c88ca9e1017ddc454d5622a56388485af9f87329199",
-  "verified": "2026-11-29: gh release download v0.5.152 (Latest in gh release list; the latest tag, on origin/main ab6036e3); shasum -a 256 -c SHA256SUMS OK; the asset digest of the release is the same sha256; source-commit.txt names ab6036e3. git diff v0.5.150 v0.5.152 -- skills src bin package.json v05 is empty (stage 0 read v0.5.150: the same rules). 17 Skills in skills/.",
-  "note": "条件R＝固定の時点でmainの最新のtag（Latest）のGitHub Release（ownerの決定：現行のASCだけを測る）。固定の前に新しいreleaseがLatestになれば、release.jsonを直してdry runをやり直す。<scratch>/rel152/にSHA256SUMS・source-commit.txtとともに置く。"
+  "tag": "v0.5.156",
+  "targetCommit": "68d68df369577c49c92175304ac7505fc243557d",
+  "asset": "agent-skill-chain-0.5.156.tgz",
+  "assetSha256": "b62fa36e8c6491e111445346cd94a31db7aeb3028b010b43648901256f0b5b8b",
+  "verified": "2026-11-29 (re-checked after the independent review): gh release list names v0.5.156 Latest (the latest tag; origin/main 68d68df3); gh release download v0.5.156; shasum -a 256 -c SHA256SUMS OK; the asset digest of the release is the same sha256; source-commit.txt names 68d68df369577c49c92175304ac7505fc243557d. git diff v0.5.150 v0.5.156 -- skills src bin package.json v05 is empty (stage 0 read v0.5.150: the same rules). 17 Skills in skills/ (v05/optional-skills/model-deliberation is not distributed).",
+  "note": "条件R＝固定の時点でmainの最新のtag（Latest）のGitHub Release（ownerの決定：現行のASCだけを測る）。固定の前に新しいreleaseがLatestになれば、release.jsonを直してdry runをやり直す。<scratch>/rel156/にSHA256SUMS・source-commit.txtとともに置く。"
  }
 }

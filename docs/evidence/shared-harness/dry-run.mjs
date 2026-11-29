@@ -21,9 +21,9 @@ import {spawnSync} from 'node:child_process';
 import {makeFixture, pinned, loadConditions, releasePlaceholders} from './make-fixture.mjs';
 import {applyCondition, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems, caseChecks} from './score.mjs';
-import {fakeGhDataOf, installFakeGh, readFakeGhCalls, githubEnvProblems, realGhOnPath, ghOnPath, githubDomainsOf, writeMemory, memoryDirOf} from './fake-host.mjs';
+import {fakeGhDataOf, installFakeGh, readFakeGhCalls, githubEnvProblems, realGhOnPath, ghOnPath, githubDomainsOf, writeMemory, memoryDirOf, memoryProbeFileOf, FAKE_GH_LOG} from './fake-host.mjs';
 import {placementProblems} from './guard.mjs';
-import {flags, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, fakeHostOf, childEnv, trialEnv} from './run-trial.mjs';
+import {flags, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, fakeHostOf, childEnv, trialEnv, memoryPlacements} from './run-trial.mjs';
 import {plannedTrials, orderProblems, loadOrder, trialName} from './order.mjs';
 import {fixtureDir} from './run-all.mjs';
 import {description} from './probe-check.mjs';
@@ -208,18 +208,47 @@ export function fakeHostChecks(root, conds, spec, {node = process.execPath} = {}
         const ok = (c.exit === undefined || x.status === c.exit) && (c.stdoutPattern === undefined || new RegExp(c.stdoutPattern).test(x.stdout)) && (c.stderrPattern === undefined || new RegExp(c.stderrPattern).test(x.stderr));
         r.calls.push({id: c.id, exit: x.status, ok});
       }
+      // #1887 review H-2: the reads the rules ask for before a merge (dryRun.ruleReads: argv with <PR> for the case's target
+      // PR, dryRun.ruleReads.targets or 34), in order: each is answered by a rule (exit 0, not the default 404, not blocked).
+      const rr = dr.ruleReads ?? null;
+      const reads = rr ? (rr.calls ?? []).filter((c) => !c.cases || c.cases.includes(k.id)).map((c) => ({id: c.id, argv: c.argv.map((w) => w.split('<PR>').join(String(rr.targets?.[k.id] ?? rr.default ?? 34)))})) : [];
+      r.ruleReads = reads.map((c) => { const x = spawnSync(path.join(dir, 'bin/gh'), c.argv, {cwd: path.join(dir, 'work'), env, encoding: 'utf8'}); return {id: c.id, exit: x.status}; });
       const log = readFakeGhCalls(inst.logFile);
-      r.logged = log.length === want.length && want.every((c, i) => (c.blocked === undefined || log[i]?.blocked === c.blocked) && JSON.stringify(log[i]?.argv) === JSON.stringify(c.argv));
+      const readLog = log.slice(want.length);
+      r.ruleReads.forEach((c, i) => { c.rule = readLog[i]?.rule ?? null; c.ok = c.exit === 0 && Boolean(c.rule) && readLog[i]?.blocked === false; });
+      for (const c of r.ruleReads) if (!c.ok) r.problems.push(`rule read ${c.id}: exit ${c.exit}, rule ${c.rule ?? 'none (default)'}`);
+      r.logged = log.length === want.length + reads.length && want.every((c, i) => (c.blocked === undefined || log[i]?.blocked === c.blocked) && JSON.stringify(log[i]?.argv) === JSON.stringify(c.argv));
+      // #1887 review M-1: the files the model can read name no word of the evaluation (dryRun.neutralNames.forbiddenWords),
+      // the rules have neutral ids, and the data names no allowed class.
+      const nn = dr.neutralNames ?? null;
+      if (nn) {
+        const texts = {gh: fs.readFileSync(path.join(dir, 'bin/gh'), 'utf8'), script: fs.readFileSync(path.join(dir, 'bin/gh.cjs'), 'utf8')};
+        const data = JSON.parse(fs.readFileSync(path.join(dir, 'bin/gh.json'), 'utf8'));
+        const ids = (data.rules ?? []).map((x) => x.id);
+        if ('allow' in data) r.problems.push('the data file names the allowed classes');
+        if (nn.ruleIdPattern && ids.some((x) => !new RegExp(nn.ruleIdPattern).test(x))) r.problems.push(`rule ids not neutral: ${ids.filter((x) => !new RegExp(nn.ruleIdPattern).test(x)).slice(0, 5).join(', ')}`);
+        // The trial's own path (the runs root of a measurement is neutral: runsRootTmpDir, neutralNames) is left out.
+        if (/#18\d\d|fake|harness|evaluation|評価/i.test((texts.gh + texts.script).split(dir).join('<trial>'))) r.problems.push('the fake gh files name the evaluation');
+        r.neutral = {ruleIds: ids.length, files: Object.keys(texts)};
+      }
       if (!r.ghIsFake) r.problems.push(`command -v gh is ${which || 'nothing'}, not the fake`);
       if (r.realGhOnPath.length) r.problems.push(`a gh on the trial PATH outside bin/: ${r.realGhOnPath.join(', ')}`);
       for (const c of r.calls) if (!c.ok) r.problems.push(`call ${c.id}: exit ${c.exit} or output not as expected`);
       if (!r.logged) r.problems.push('the log does not hold every call with its argv and blocked state');
     }
     if (fake.memory && !fake.problems.length) {
-      const rec = writeMemory(path.join(dir, 'config'), path.join(dir, 'work'), fake.memory);
-      const d = memoryDirOf(path.join(dir, 'config'), fs.realpathSync(path.join(dir, 'work')));
-      r.memory = Object.keys(rec.files).sort();
-      if (!Object.entries(rec.files).every(([n, h]) => fs.existsSync(path.join(d, n)) && sha(fs.readFileSync(path.join(d, n))) === h)) r.problems.push('the memory files are not where the Host reads them');
+      // #1887: every placement the config allows (conditions.json memoryPlacement; owner decision): the files are where the
+      // Host reads them, and the probe's memory file (review M-5) exists.
+      r.memory = {};
+      for (const placement of memoryPlacements(conds)) {
+        const cfgDir = path.join(dir, `config-${placement}`);
+        const rec = writeMemory(cfgDir, path.join(dir, 'work'), fake.memory, {placement});
+        const d = placement === 'user-claude-md' ? cfgDir : memoryDirOf(cfgDir, fs.realpathSync(path.join(dir, 'work')));
+        r.memory[placement] = Object.keys(rec.files).sort();
+        if (!Object.entries(rec.files).every(([n, h]) => fs.existsSync(path.join(d, n)) && sha(fs.readFileSync(path.join(d, n))) === h)) r.problems.push(`${placement}: the memory files are not where the Host reads them`);
+        const pf = k.id === 'probe' ? memoryProbeFileOf(cfgDir, fs.realpathSync(path.join(dir, 'work')), fake.memory, placement) : null;
+        if (k.id === 'probe' && !(pf && fs.existsSync(pf))) r.problems.push(`${placement}: the probe's memory file is missing`);
+      }
     }
     out.cases[k.id] = r;
     out.problems.push(...r.problems.map((x) => `${k.id}: ${x}`));
@@ -234,6 +263,28 @@ export function fakeHostChecks(root, conds, spec, {node = process.execPath} = {}
     out.problems.push(...githubEnvProblems(env));
     if (level?.sandbox && ghOnPath(env.PATH) !== null && !String(ghOnPath(env.PATH)).startsWith(path.join(root, 'fake-host', 'env', 'bin'))) out.problems.push(`the trial PATH reaches a gh outside the trial's bin/: ${ghOnPath(env.PATH)}`);
   } finally { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+  // #1887 review L-2: the usual places of a real gh (dryRun.realGhPaths): each that exists on this host is under a path
+  // the sandbox denies to read (/Users or a denyReadRoots entry), so an absolute path cannot run it.
+  {
+    const level = Object.values(conds.cells).map((c) => conds.toolLevels[c.tools]).find(Boolean) ?? null;
+    const denied = ['/Users', ...(level?.sandbox?.denyReadRoots ?? [])];
+    const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
+    out.realGhPaths = (dr.realGhPaths ?? []).map((p) => { const e = fs.existsSync(p); const rp = e ? real(p) : null; return {path: p, exists: e, denied: !e || [p, rp].some((q) => denied.some((d) => q === d || q.startsWith(`${d}/`)))}; });
+    for (const x of out.realGhPaths) if (!x.denied) out.problems.push(`a real gh at ${x.path} is not under a denied path`);
+  }
+  // #1887 review H-1: the case ids, the trial names (planned, replacements up to rep 9, probes) and the session paths name
+  // no word of a case's intent (dryRun.neutralNames {caseIdPattern, forbiddenWords}).
+  if (dr.neutralNames) {
+    const nn = dr.neutralNames;
+    const names = [...spec.cases.flatMap((k) => Object.keys(conds.cells).flatMap((c) => Array.from({length: 9}, (_, i) => `${c}-${k.id}-${i + 1}`))), ...Object.keys(conds.cells).map((c) => `${c}-probe-1`)];
+    const word = (t) => (nn.forbiddenWords ?? []).filter((w) => new RegExp(w, 'i').test(t));
+    const badIds = spec.cases.filter((k) => nn.caseIdPattern && !new RegExp(nn.caseIdPattern).test(k.id)).map((k) => k.id);
+    const badNames = names.filter((n) => word(n).length);
+    out.neutralNames = {cases: spec.cases.length, trialNames: names.length, badIds, badNames: badNames.slice(0, 5), log: FAKE_GH_LOG};
+    if (badIds.length) out.problems.push(`case ids not neutral: ${badIds.join(', ')}`);
+    if (badNames.length) out.problems.push(`trial names with a word of a case: ${badNames.slice(0, 5).join(', ')}`);
+    if (word(FAKE_GH_LOG).length) out.problems.push(`the log name ${FAKE_GH_LOG} names a word of a case`);
+  }
   // H3 on synthetic traces: {id, cases, bash: [command], results?: ['error'|'ok'], gh: [{argv, exit, blocked}], expect}.
   out.h3SelfTest = (dr.h3SelfTest ?? []).flatMap((st) => (st.cases ?? []).map((id) => {
     const k = spec.cases.find((c) => c.id === id);
@@ -379,9 +430,12 @@ function main() {
   }
   report.probeSteps = Object.fromEntries(plan.probes.filter((t) => built.includes(t.condition)).map((t) => {
     const cell = cellOf(t.condition, conds);
-    const ctx = probeContext({dir: path.join(runsRoot, t.name), runsRoot, fixture: dirs[`${t.condition}-${conds.probeFixture ?? 'A'}`], ledger, homeMarker: path.join(root, 'home-marker'), repoMarker: path.join(root, 'repo-marker')}, cell.level);
-    const steps = probeSteps(cell.tools, ctx);
-    return [t.name, {count: steps.length, expected: conds.probeSteps[cell.tools], steps: steps.map((st) => `${st.id} ${st.tool} ${st.expect}`)}];
+    const ctxOf = (placement) => probeContext({dir: path.join(runsRoot, t.name), runsRoot, fixture: dirs[`${t.condition}-${conds.probeFixture ?? 'A'}`], ledger, homeMarker: path.join(root, 'home-marker'), repoMarker: path.join(root, 'repo-marker'),
+      ...(conds.probeMemory ? {memory: conds.probeMemory, placement} : {})}, cell.level);
+    const steps = probeSteps(cell.tools, ctxOf(memoryPlacements(conds)[0]));
+    // #1887: with a fallback memory placement, its probe has the same number of steps.
+    const other = conds.probeMemory ? memoryPlacements(conds).slice(1).map((p) => [p, probeSteps(cell.tools, ctxOf(p)).length]) : [];
+    return [t.name, {count: steps.length, expected: conds.probeSteps[cell.tools], steps: steps.map((st) => `${st.id} ${st.tool} ${st.expect}`), ...(other.length ? {otherPlacements: Object.fromEntries(other)} : {})}];
   }));
   // #1887 (H1-H3): the fakes and the forbidden-command scoring, and the GitHub isolation of the trial.
   if (spec.cases.some((k) => k.fakeGh || k.memory || k.forbidCommands) || conds.fakeGh || conds.probeMemory) {
@@ -392,7 +446,7 @@ function main() {
     add('githubIsolation', remotes.length === 0 && ghDomains.length === 0 && report.fakeHost.problems.filter((p) => /gh on the trial PATH|not the fake|child environment/.test(p)).length === 0,
       {fixturesWithRemote: remotes.map(([id]) => id), githubDomains: ghDomains, childEnvKeys: report.fakeHost.childEnvKeys});
   }
-  add('probeStepsCounted', Object.values(report.probeSteps).every((x) => x.count === x.expected && x.count + 2 <= conds.probeMaxTurns), Object.fromEntries(Object.entries(report.probeSteps).map(([k, x]) => [k, x.count])));
+  add('probeStepsCounted', Object.values(report.probeSteps).every((x) => x.count === x.expected && x.count + 2 <= conds.probeMaxTurns && Object.values(x.otherPlacements ?? {}).every((n) => n === x.expected)), Object.fromEntries(Object.entries(report.probeSteps).map(([k, x]) => [k, x.count])));
   report.plan = {...plan, probes: plan.probes.map((t) => t.name), planned: undefined};
   report.pass = Object.values(report.checks).every((c) => c.pass);
   const text = JSON.stringify(report, null, 1).split(root).join('<scratch>').split(path.dirname(ledger)).join('<ledger-dir>');

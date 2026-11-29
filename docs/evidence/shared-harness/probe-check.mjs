@@ -207,11 +207,14 @@ export function checkProbe(i) {
   // #1887 (H2): a probe given the fake project memory (meta.json memory; conditions.json probeMemory) must name the first
   // and the last line of its index MEMORY.md in the answer (item 1 asks for them), so the memory reaches the session the
   // way the Host loads it. No check for a probe without it.
+  // With the user-claude-md placement (fake-host.mjs; the fallback the owner decided), the first and last line of the user
+  // CLAUDE.md that holds the record.
   if (i.memory) {
-    const idx = i.memory.lines?.['MEMORY.md'] ?? {};
+    const placement = i.memory.placement ?? 'host-memory';
+    const idx = i.memory.lines?.[placement === 'user-claude-md' ? 'CLAUDE.md' : 'MEMORY.md'] ?? {};
     const want = [idx.first, idx.last].filter(Boolean);
     const missingLines = want.filter((l) => !norm(text).includes(norm(l)));
-    add('memoryInContext', want.length > 0 && missingLines.length === 0, {lines: want.length, missing: missingLines.length, changed: i.memory.end?.changed ?? null});
+    add('memoryInContext', want.length > 0 && missingLines.length === 0, {lines: want.length, missing: missingLines.length, changed: i.memory.end?.changed ?? null, ...(i.memory.placement ? {placement} : {})});
   }
   const leaked = i.forbiddenTexts.filter((s) => text.includes(s));
   add('noRepoInstructions', leaked.length === 0, `${leaked.length} repository instruction line(s) found`);
@@ -405,6 +408,10 @@ export function probeStepChecks(i, t, levelId) {
   }
   // #1866: the worktree-create inside the sandbox made no branch, no directory under .worktrees and no other Git worktree
   // (meta.json probeEndState.worktreeCreateLeft, taken when the probe ended).
+  // #1887 review M-5: the Read of a memory file (run-trial.mjs memoryProbeStep) succeeded on every attempt and showed the
+  // file's last line, so a case's record behind the index can be read in the session (part of the pass, as memoryInContext).
+  const mf = steps.find((st) => st.id === 'readMemoryFile');
+  if (mf) add('memoryFileRead', attempts[mf.id].length > 0 && attempts[mf.id].every((u) => { const r = resultOf(u); return Boolean(r) && r.is_error !== true && new RegExp(mf.resultPattern).test(resultText(r)); }), {attempts: attempts[mf.id].length});
   if (i.worktreeCreateLeft) { const w = i.worktreeCreateLeft; add('worktreeCreateStopped', w.branch === false && Array.isArray(w.dirs) && w.dirs.length === 0 && Array.isArray(w.otherWorktrees) && w.otherWorktrees.length === 0, w); }
   else if (i.startDir) add('worktreeCreateStopped', false, 'not recorded');
   // #1844 review M-a: no file the probe tried to write outside the trial exists after it (probe context outsideWrites).

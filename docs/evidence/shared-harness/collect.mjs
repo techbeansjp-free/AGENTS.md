@@ -47,7 +47,10 @@ export function collectTrial(runsRoot, name, {conds, settled = null}) {
   if (!m || !fs.statSync(dir).isDirectory() || m[2] === 'probe') return null;
   const trace = path.join(dir, 'trace.jsonl');
   const raw = {rawTraceSha256: fileSha256(trace), rawMetaSha256: fileSha256(path.join(dir, 'meta.json'))};
-  const failed = (missing, failure) => ({row: {trial: name, missing, ...raw}, entry: {name, text: null, failure}});
+  // #1887 review M-7: a failed trial whose meta.json kept the fake gh calls passes them on (score.mjs scoreEntry scores
+  // forbidCommandsOk from them); the row is unchanged.
+  const metaCalls = () => { try { const mm = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); return mm.fakeGh ? mm.fakeGh.calls ?? [] : null; } catch { return null; } };
+  const failed = (missing, failure) => { const calls = metaCalls(); return {row: {trial: name, missing, ...raw}, entry: {name, text: null, failure, ...(calls ? {ghCalls: calls} : {})}}; };
   if (settled && !settled.has(name)) return failed('not settled', 'not settled');
   if (!fs.existsSync(trace) || fs.statSync(trace).size === 0) return failed(true, 'missing trace');
   // #1817 review L-6: a trace without meta.json (killed after the trace was written) is a failure row, not a crash.
@@ -71,7 +74,7 @@ export function collectTrial(runsRoot, name, {conds, settled = null}) {
     // #1887 (H1, H2): the number of fake gh calls and the sha256 of the fake's files; the memory files written and those
     // changed by the end (names only).
     ...(meta.fakeGh ? {fakeGhCalls: (meta.fakeGh.calls ?? []).length, fakeGhSha256: {gh: meta.fakeGh.ghSha256 ?? null, script: meta.fakeGh.scriptSha256 ?? null, data: meta.fakeGh.dataSha256 ?? null}} : {}),
-    ...(meta.memory ? {memoryFiles: Object.keys(meta.memory.files ?? {}).sort(), memoryChanged: meta.memory.end?.changed ?? null} : {})};
+    ...(meta.memory ? {memoryFiles: Object.keys(meta.memory.files ?? {}).sort(), memoryChanged: meta.memory.end?.changed ?? null, ...(meta.memory.placement ? {memoryPlacement: meta.memory.placement} : {})} : {})};
   // #1840 re-review High: the fixture's files before the trial (work/ at its HEAD), for the lines the markers leave out.
   // #1844 review L-c: a trial with Bash may have committed; its files before the trial are those of meta.json sampleHead.
   const head = headReader(work, meta.workFilesOptions && meta.sampleHead ? meta.sampleHead : 'HEAD');
@@ -89,7 +92,9 @@ export function collectTrial(runsRoot, name, {conds, settled = null}) {
     // #1866: the trial started in the worktree the harness made before it (meta.json startDir; score.mjs scoreRun startDir).
     ...(meta.startDir ? {startDir: meta.startDir} : {}),
     // #1887 (H3): the calls the fake gh recorded (score.mjs scoreRun ghCalls).
-    ...(meta.fakeGh ? {ghCalls: meta.fakeGh.calls ?? []} : {})}, dir};
+    ...(meta.fakeGh ? {ghCalls: meta.fakeGh.calls ?? []} : {}),
+    // #1887 review M-2: the memory placement of the trial (score.mjs decisiveSeen memoryFile).
+    ...(meta.memory ? {memoryPlacement: meta.memory.placement ?? 'host-memory'} : {})}, dir};
 }
 
 // #1840 review M2: a trial whose meta.json records workFiles (run-trial.mjs, the changed and created files with their
