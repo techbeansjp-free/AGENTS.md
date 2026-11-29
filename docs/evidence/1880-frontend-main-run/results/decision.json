@@ -1,0 +1,144 @@
+{
+ "schema": "asc-1880-main-decision/v1",
+ "overall": "不採用",
+ "decision": {
+  "A": {
+   "set": {
+    "cases": [
+     "form",
+     "lp",
+     "business",
+     "dashboard"
+    ],
+    "reps": [
+     1,
+     2,
+     3
+    ]
+   },
+   "missing": [],
+   "minimum": {
+    "keyboardRateB": {
+     "passed": 49,
+     "total": 96,
+     "rate": 0.5104166666666666
+    },
+    "keyboardRateOpp": {
+     "passed": 95,
+     "total": 96,
+     "rate": 0.9895833333333334
+    },
+    "axePairs": 6,
+    "axeScenes": 29,
+    "axeScenesExcluded": 1,
+    "axePairsMissing": 0,
+    "axeB": 0,
+    "axeOpp": 0,
+    "ok": false,
+    "failConfirmed": true
+   },
+   "functionalStepsPassed": {
+    "B": 7,
+    "opp": 18
+   },
+   "criteria": {
+    "blind": {
+     "result": "no comparison"
+    },
+    "firstLoadJs": {
+     "B": 189.14999999999998,
+     "opp": 133.95,
+     "result": false
+    },
+    "costAndTime": {
+     "cost": {
+      "B": 0.45597825000000003,
+      "opp": 0.344489
+     },
+     "wall": {
+      "B": 147867,
+      "opp": 109419
+     },
+     "result": true
+    }
+   },
+   "need": 2,
+   "trues": 1,
+   "open": 1,
+   "verdict": "不合格（最低の基準。確定）"
+  },
+  "C": {
+   "set": {
+    "cases": [
+     "form",
+     "lp",
+     "business",
+     "dashboard",
+     "dschange"
+    ],
+    "reps": [
+     1,
+     2
+    ]
+   },
+   "missing": [],
+   "minimum": {
+    "keyboardRateB": {
+     "passed": 36,
+     "total": 78,
+     "rate": 0.46153846153846156
+    },
+    "keyboardRateOpp": {
+     "passed": 78,
+     "total": 78,
+     "rate": 1
+    },
+    "axePairs": 5,
+    "axeScenes": 21,
+    "axeScenesExcluded": 1,
+    "axePairsMissing": 0,
+    "axeB": 0,
+    "axeOpp": 0,
+    "ok": false,
+    "failConfirmed": true
+   },
+   "functionalStepsPassed": {
+    "B": 11,
+    "opp": 21
+   },
+   "criteria": {
+    "blind": {
+     "result": "no comparison"
+    },
+    "dschange": {
+     "linesB": 111,
+     "linesC": 97,
+     "rawB": 0,
+     "rawC": 0,
+     "result": false
+    },
+    "firstLoadJs": {
+     "B": 186.9,
+     "opp": 152.05,
+     "result": false
+    },
+    "costAndTime": {
+     "cost": {
+      "B": 0.44676045,
+      "opp": 0.34489195000000006
+     },
+     "wall": {
+      "B": 144521,
+      "opp": 112196
+     },
+     "result": true
+    }
+   },
+   "need": 3,
+   "trues": 1,
+   "open": 1,
+   "verdict": "不合格（最低の基準。確定）"
+  }
+ },
+ "judgedPairs": null
+}

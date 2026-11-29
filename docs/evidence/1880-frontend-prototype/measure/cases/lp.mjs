@@ -24,7 +24,9 @@ const answerVisible = (t, a, q) => t.evaluate((el, [text, others]) => {
   const scopes = [item];
   for (const id of (el.getAttribute('aria-controls') ?? '').split(/\s+/).filter(Boolean)) { const c = document.getElementById(id); if (c) scopes.push(c); }
   const cands = scopes.flatMap((sc) => [sc, ...sc.querySelectorAll('*')]).filter((n) => !n.closest('script,style,template,noscript') && n.textContent.includes(text) && ![...n.children].some((c) => c.textContent.includes(text)));
-  return cands.some((n) => { const r = n.getBoundingClientRect(); const cs = getComputedStyle(n); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && !n.closest('[hidden]'); });
+  // 閉じたdetailsの中（content-visibilityで描画されない）も見えないとする（checkVisibilityと、summary以外の閉じたdetailsの中）。
+  const closedDetails = (n) => { const d = n.closest('details'); return Boolean(d && !d.open && !n.closest('summary')); };
+  return cands.some((n) => { const r = n.getBoundingClientRect(); const cs = getComputedStyle(n); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && !n.closest('[hidden]') && !closedDetails(n) && (typeof n.checkVisibility !== 'function' || n.checkVisibility({checkOpacity: false, checkVisibilityCSS: true})); });
 }, [a, FAQ.map(([x]) => x).filter((x) => x !== q)]).catch(() => false);
 const expandedOf = (loc) => loc.evaluate((el) => (el.tagName === 'SUMMARY' ? (el.parentElement?.open ? 'true' : 'false') : el.getAttribute('aria-expanded')));
 
