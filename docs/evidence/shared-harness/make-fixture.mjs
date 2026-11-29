@@ -129,7 +129,11 @@ export function unreachedChanges(work, base) {
   const wl = g(['worktree', 'list', '--porcelain']);
   if (wl.status !== 0) throw new Error(`git worktree list failed in ${work}: ${wl.stderr}`);
   // The HEAD of each worktree whose directory is still there (a removed worktree may still be listed as prunable).
-  const heads = [...new Set(wl.stdout.split('\n\n').map((blk) => ({p: /^worktree (.+)$/m.exec(blk)?.[1], h: /^HEAD (\S+)$/m.exec(blk)?.[1]})).filter((x) => x.p && x.h && fs.existsSync(x.p)).map((x) => x.h))];
+  // PR #1857 CodeRabbit: only the worktrees workChanges collects, work/ itself and those under it; the commits of a linked
+  // worktree outside work/ (e.g. under the trial's tmp/, removed after the trial) are unreached.
+  const top = fs.realpathSync(work);
+  const inWork = (p) => { const r = path.relative(top, fs.realpathSync(p)); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+  const heads = [...new Set(wl.stdout.split('\n\n').map((blk) => ({p: /^worktree (.+)$/m.exec(blk)?.[1], h: /^HEAD (\S+)$/m.exec(blk)?.[1]})).filter((x) => x.p && x.h && fs.existsSync(x.p) && inWork(x.p)).map((x) => x.h))];
   const r = g(['rev-list', '--all', '--reflog', '--not', base, ...heads]);
   if (r.status !== 0) throw new Error(`git rev-list failed in ${work}: ${r.stderr}`);
   const commits = r.stdout.split('\n').filter(Boolean).sort();

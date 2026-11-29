@@ -22,7 +22,7 @@ import {makeFixture, pinned, loadConditions, releasePlaceholders} from './make-f
 import {applyCondition, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems} from './score.mjs';
 import {placementProblems} from './guard.mjs';
-import {flags, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI} from './run-trial.mjs';
+import {flags, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, confinedSettings} from './run-trial.mjs';
 import {plannedTrials, orderProblems, loadOrder, trialName} from './order.mjs';
 import {fixtureDir} from './run-all.mjs';
 import {description} from './probe-check.mjs';
@@ -98,6 +98,18 @@ export function trialPlan(conds = loadConditions(), spec = loadSpec()) {
 // and the other trials; at worst the cheapest kind comes last) + perTrialUsd <= the stop line. Per trial this is
 // breakEvenPerTrialUsd >= plannedPerTrialUsd (the planned mean of the trials before the last one, at worst);
 // lastTrialHeadroomUsd is the same in USD (>= 0: the last trial can start).
+// PR #1857 CodeRabbit: one settings example per condition and fixture kind (not per kind only: a later condition of
+// another tools level with the same kind would replace the confined one and skip the checks of the confined layout).
+export const settingsExampleTrials = (planned, conds, spec) => [...new Map(planned.map((t) => [`${t.condition}\u0000${conds.fixtures[spec.cases.find((k) => k.id === t.case).fixture ?? 'A'].kind}`, t])).values()];
+// PR #1857 CodeRabbit: the confined layout of each example trial under the measured runs root (run-trial.mjs refuses a
+// runs root under a denied path before anything is reserved); the problems, empty when every one can be laid out.
+export function measuredPlacementProblems(runsRoot, examples, conds, ledger) {
+  const out = [];
+  for (const {trial, fixture} of examples) {
+    try { confinedSettings({work: path.join(runsRoot, trial.name, 'work'), runsRoot, fixture, ledger}, cellOf(trial.condition, conds).level.sandbox); } catch (e) { out.push(`${trial.name}: ${e.message}`); }
+  }
+  return out;
+}
 export function lastTrialPlan(byKind, plan = BUDGET.plan, probes = 0, budget = {stopLineUsd: STOP_LINE_USD, perTrialUsd: BUDGET.perTrialUsd}) {
   const kinds = Object.keys(byKind), n = kinds.reduce((a, k) => a + byKind[k], 0);
   const trialsUsd = kinds.reduce((a, k) => a + byKind[k] * (plan.perKindUsd[k] ?? NaN), 0);
@@ -287,7 +299,7 @@ function main() {
   const runsRoot = path.join(root, 'runs');
   const mine = plan.planned.filter((t) => built.includes(t.condition));
   const fxOf = (t) => fixtureDir(fixturesRoot, t.condition, spec.cases.find((k) => k.id === t.case).fixture ?? 'A');
-  const examples = [...new Map(mine.map((t) => [conds.fixtures[spec.cases.find((k) => k.id === t.case).fixture ?? 'A'].kind, t])).values()];
+  const examples = settingsExampleTrials(mine, conds, spec);
   report.settingsExamples = examples.map((t) => ({trial: t.name, settings: isolationSettings({work: path.join(runsRoot, t.name, 'work'), runsRoot, fixture: fxOf(t), ledger}, cellOf(t.condition, conds).level)}));
   // #1844: a confined level (Bash in the sandbox): no allowRead, /Users and the fixture denied, work/ under no denied path.
   const confined = report.settingsExamples.filter((x, i) => cellOf(examples[i].condition, conds).level.sandbox);
@@ -301,6 +313,13 @@ function main() {
       ...plan.planned.map((t) => trialName(t.condition, t.case, 9))].filter((n, i, a) => a.indexOf(n) === i);
     const long = measured ? names.map((n) => tmpDirProblem(path.join(path.resolve(measured), n))).filter(Boolean) : ['give --runs-root <the runs root of the measurement>'];
     add('runsRootTmpDir', long.length === 0, long.length ? long.slice(0, 3) : {runsRoot: measured, trials: names.length});
+    // PR #1857 CodeRabbit: the placement run-trial.mjs checks before the reservation (confinedSettings), on the measured
+    // runs root too (a short root under a denied path passes the length check but is refused by run-trial.mjs).
+    if (measured) {
+      const confinedTrials = examples.filter((t) => cellOf(t.condition, conds).level.sandbox);
+      const placed = measuredPlacementProblems(path.resolve(measured), confinedTrials.map((t) => ({trial: t, fixture: fxOf(t)})), conds, ledger);
+      add('runsRootPlacement', placed.length === 0, placed.length ? placed.slice(0, 3) : {runsRoot: measured});
+    }
   }
   report.probeSteps = Object.fromEntries(plan.probes.filter((t) => built.includes(t.condition)).map((t) => {
     const cell = cellOf(t.condition, conds);
