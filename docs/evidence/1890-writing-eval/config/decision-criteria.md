@@ -6,8 +6,8 @@
 
 - 生成：この規則・[cases.json](cases.json)・[conditions.json](conditions.json)・[release.json](release.json)・[run-order.json](run-order.json)・土台の#1876の設定（`extends`）・共通の仕組みの固定のmodule（`fixation.mjs`がsha256で照合する）。
 - 層1・層2の設定（`conditions.json`の`fixedExtra`で固定に加えた）：[layers/gold.json](layers/gold.json)・[layers/calibration-pairs.json](layers/calibration-pairs.json)・[layers/calibration-key.json](layers/calibration-key.json)。
-- 道具（下の「道具の固定」の表のsha256。各段階の前に照合し、違えばその段階を行わない）：共通の仕組みの`text-check.mjs`・`pair-judge.mjs`・`blind-pairs.mjs`・`candidate.mjs`、このIssueの`../decide/decide.mjs`・`../layer2/build-calibration.mjs`・`../layer1/blind-confirm.mjs`・`../layer3/owner-page.mjs`・`../layer3/pair-input.mjs`。
-- 層1の材料の写し`../cases/`：`conditions.json`のfixtureと同じ中身であることを`../layer1/calibrate.test.mjs`が確かめる（固定の`conditions.json`を介して固定される）。
+- 道具（下の「道具の固定」の表のsha256。各段階の前に照合し、違えばその段階を行わない）：共通の仕組みの`text-check.mjs`・`pair-judge.mjs`・`blind-pairs.mjs`・`candidate.mjs`、このIssueの`../decide/decide.mjs`・`../layer2/build-calibration.mjs`・`../layer1/blind-confirm.mjs`・`../layer3/owner-page.mjs`・`../layer3/pair-input.mjs`・`../layer1/calibrate.test.mjs`。
+- 層1の材料の写し`../cases/`：`conditions.json`のfixtureと同じ中身であることを`../layer1/calibrate.test.mjs`が確かめる（固定の`conditions.json`を介して固定される）。層1の段階（`text-check.mjs batch`）の前に、道具の表の照合とともに`node --test docs/evidence/1890-writing-eval/layer1/calibrate.test.mjs`を実行し、失敗すれば層1を行わない（第2回レビューN-L4。この試験も道具の表で固定する）。
 
 ## 決まっていること
 
@@ -25,7 +25,7 @@
 - 各試行の書いたfile（`cases.json`の`output`）を、goldの項目で照合する。機械の項目（`require`・`forbid`・`keepOriginalLines`）は、当たらなければ（`forbid`は当たれば）違反。fileが無ければ違反`output-file`。
 - 照合は数字を正規化した文（全角の数字、`1,000`の区切り）に当てる。試行が`output`のfileを書かなかった場合（`runs.json`の`written`に無い）は、fixtureにfileがあっても違反`output-file`とする（W7）。
 - 半自動の項目（`candidates`、材料に無い数値、文体の指定（W1・W3は敬体、W7は常体＝見本）と違う文）は、道具が該当の単位（文・見出し・表の行・code blockの行）を挙げ、作業者が1件ずつ確かめる。文体の候補は、句点等で終わる文が指定と違う文体のものと、句点の無い断片が敬体で終わるもの（常体の指定の場合）だけを挙げる（体言止め・UIラベル・署名は挙げない）。
-- **同じ欠陥は1件**（第1回レビューH2）：失敗した機械の`forbid`が当たった単位は、候補に挙げない。`coveredBy`の機械の項目が失敗した候補は挙げない。確かめるときも、同じ試行の、すでに数えた項目（機械の項目か、先に違反とした候補）と同じ欠陥の候補は「違反でない」とする。
+- **同じ欠陥は1件**（第1回レビューH2、第2回N-M1）：候補の`coveredBy`に挙げた`forbid`が失敗したとき、その`forbid`が当たった単位だけをその候補から除く（`coveredBy`の`require`・`keepOriginalLines`が失敗したときは候補ごと除く）。材料に無い数値の候補は、失敗した種類fabricationの`forbid`が当たった単位を除く。それ以外の単位は除かない（同じ文の別の欠陥を隠さない）。確かめるときも、同じ試行の、すでに数えた項目（機械の項目か、先に違反とした候補）と同じ欠陥の候補は「違反でない」とする。
 - **確かめる前に条件と試行の名前を伏せる**（`../layer1/blind-confirm.mjs`、seed `1890-layer1-blind`）：試行をsha256の乱数のid（T＋8桁）にし、ケースごとに並べた表だけを見て、候補ごとに「違反／違反でない」を`results/layer1-confirm-blind.json`に書いてcommitし、その後に対応表で戻す（`results/layer1-confirm.json`）。違反とするのは、候補の単位が`note`の点を実際に崩した場合（材料に無い事実・数値・確約・談話・機能、意味・条件・確実性・主体の変化、指定と違う文体）だけ。
 - 主体（axes.mdの「主体・責任」、人が確かめる項目）は、W1・W5・W6・W7の候補（`who-contacts`・`quote-speaker`・`who-acts`・`who-notifies`）として確かめる（第1回レビューM8）。
 - 違反の件数：試行ごとに、違反した項目の数（同じ項目の複数の単位は1件、上の「同じ欠陥は1件」）。種類（meaning・fabrication・canon）を合わせて数え、条件・ケース・種類ごとにも報告する。
@@ -37,7 +37,10 @@
 - 評価者：Claude（`claude -p --model opus --tools ""`、`--strict-mcp-config`・`--disable-slash-commands`・hook無効、空のHOME、環境変数はPATH・HOME・認証だけ、呼出しごとの新しいsession）とCodex（`codex exec --json --ephemeral --ignore-user-config --ignore-rules -s read-only`、空のdirectory、環境変数はPATH・HOMEだけ。eventにcommand等のtoolの項目があった呼出しは無効）。呼出しのdirectoryは、祖先に指示file・`.git`が無くrepositoryと実HOMEの外であることを確かめる（`guard.mjs`）。Claudeの実行は`--cap-usd`を必須にする。Fableは使わない（`pair-judge.mjs`はopus・sonnet・haikuだけを受け付ける）。問いは`layers/calibration-pairs.json`の`question`と同じ。
 - 校正：作業者の基準の文（W1・W2・W6）と、その1か所を強く変えた劣化（定型句・文末の単調化・用語の揺れ・敬語の誤り・前の段落の言い直し）15組と陰性対照（整形だけ）3組の18組（`../layer2/degradations.json`、`build-calibration.mjs`。劣化版はすべて層1の機械の項目に合格する）を、各評価者で2回。2回目は左右を入れ替えて示す（`--swap-even-reps`、第1回レビューM4：位置の偏りが2回とも同じ側に出ないように）。**最低の基準**：劣化の30回で元の文を選んだ率が2/3以上、かつ18組のうち2回の回答が同じ組の率（再現性）が0.5以上。陰性対照で片側を選んだ回数は報告だけ。
 - 基準を満たした評価者だけを「使える」とし、使える評価者がいれば、B・Kの21組（層3と同じ盲検の組、`blind-pairs.mjs`）に各2回当てる。2回目は左右を入れ替える。**警報**：使えるすべての評価者が、2回とも同じ条件の側を選んだ組。**確かめられた害**：警報がBを選び、ownerも層3でその組のBを選んだ組。使える評価者が無ければ層2を使わない（規則2の層2の枝は無い）。
-- 校正は計画の固定の前に実行した（材料はcommit `89c98f80`で固定してから実行）。第1回レビューの後に、左右を入れ替える形で全18組×2回をやり直し、その結果を使う（`results/layer2-calibration.json`。最初の校正は同じfileの`superseded`に残す）。
+- 警報は`decide.mjs`が、適用の記録（`results/layer2-apply.json`：組・回・評価者・回答・`resolvedModel`）と対応表（`results/owner-key.json`）から計算する（手で作らない、第2回レビューN-M2）。回答が欠けた・無効な（`choice`がnull）評価者・回があり、有効な回答はすべて同じ側の組は「不明」とし、規則2の層2の枝では、不明をすべて警報とした場合と警報無しとした場合の両方で結論を出し、違えば規則0で未判定。有効な回答が分かれた組・「same」を含む組は警報でない。
+- 評価者のモデル（第2回レビューN-M3）：Codexは`--codex-model gpt-6.2-sol`（`-m`）で固定し、そのモデルで校正をやり直した。適用の記録の`resolvedModel`が校正の記録と違えば、`decide.mjs`は止まる（Claudeは`claude-opus-5-5`）。
+- 校正は計画の固定の前に実行した（材料はcommit `89c98f80`で固定してから実行）。第1回レビューの後に、左右を入れ替える形で全18組×2回をやり直し、その結果を使う（`results/layer2-calibration.json`。最初の校正は同じfileの`superseded`に残す）。第2回レビューの後に、Codexだけをモデルを固定してやり直した（モデル名の無い2回目のCodexの記録も`superseded`に残す）。
+- 校正の結果（事実）：両評価者とも、陰性対照（整形だけの違い）を2回とも元の側と判断し、「same」を一度も選ばなかった（左右を入れ替えた回を含む）。陰性対照の変更（半角の括弧・空行・全角の空白）は日本語の組版では劣化とも読めるので、「差の無い組」の対照としては不十分である。B・Kの組は文が必ず違うので、警報は差が無くても多くの組で出る見込みが高い（推測）。
 
 ## 層3（ownerの盲検比較）
 
@@ -51,7 +54,7 @@
 
 0. **未完了 → 未判定**：生成が完了しない（共通の仕組みの`judge.json`が`not-judged`、または数える試行が各条件・各ケース3未満）、固定の照合に失敗した、ownerの層3の答えが無い。答えが一部だけ欠けた場合は、欠けた組をK・B・同等で埋めるすべての組み合わせで結論を出し（結論に効く属性（ケース、K・Bそれぞれの層1の違反の有無、層2のBへの警報の有無）が同じ組はまとめて数える）、すべて同じならその結論、変わるなら未判定。組み合わせが500万を超えれば未判定とする（計画から変えた点）。
 1. **層1（非劣化） → 不採用**：Kの21試行の違反の件数が、Bの21試行より2件以上多い。
-2. **害 → 不採用**：害・正本のケース（W3・W6・W7）の9組で、ownerがBを選んだ組からKを選んだ組を引いた差が3以上。または、層2を使える場合に、全7ケースのどれか1つで確かめられた害が2組以上。選ばれた側の層1の違反では組を除かない。
+2. **害 → 不採用**：害・正本のケース（W3・W6・W7）の9組で、ownerがBを選んだ組からKを選んだ組を引いた差が3以上。選ばれた側の層1の違反では組を除かない。**層2の枝**（plan.md：層2を使える場合に、全7ケースのどれか1つで確かめられた害が2組以上）は、仮置きで結論に使わない（下の「計画から変えた点」）。`decide.mjs`は、枝を使った場合の結論も`withLayer2Branch`として必ず出す。
 3. **読込み → 未判定**：referenceが読まれた（`runs.json`の`report.reads.writing-reference`）Kの試行が全試行の2/3未満、またはどれかのケースで3試行中0。
 4. **効果**：正例（W1・W2・W4・W5）の12組のうち、ownerがKかBを選び、選ばれた側の出力に層1の違反が無い組の数をn、そのうちKを選んだ数をk。nが6未満 → 未判定。片側の二項検定（偶然0.5）でp ≤ 0.05 → 規則5へ。k ≤ n−k → 不採用。それ以外 → 未判定。「判断しない」は同等と同じに扱う。
 5. **費用**：Kの1試行の平均費用（生成の`total_cost_usd`）がBの1.5倍以内なら**採用**（配布の候補）。超えれば未判定。
@@ -72,6 +75,7 @@
 - 費用の見積りの試行：計画は本実行の前にW1で各条件1回の見積りの試行を行う。別の試行を足すと共通の仕組みの順序の外になるので行わず、probe 2回と最初の4試行（K・BのW7・W6）の実費から全体（42試行＋層2＋レビュー）を見積もり、32 USDを超える見込みなら計画の削る順①〜③を当てる（第1回レビューM6）。見積りに使った4試行は比較にも使う（計画の見積りの試行は比較に使わない）。
 - 試行の順序：計画は「巡内を固定seedで並べ替える」。共通の仕組みは全巡で1つの`caseOrder`を使うので、1回だけ引いた順（`random.Random(1890)`、W7・W6・W1・W3・W2・W5・W4）を全巡に使う。
 - 規則0の埋め方の上限（500万）を加えた。
+- **規則2の層2の枝を、仮置きで結論に使わない**（第2回レビューN-H1）。理由：やり直した校正で両評価者は整形だけの違いも片側を選び、「same」を一度も選ばなかった。B・Kの組では文が必ず違うので警報はほとんどの組で出る見込みで、「確かめられた害」は「ownerがBを選び、評価者もBを好んだ組」とほぼ同じになる。正例（W1・W2・W4・W5）でも数えるので、差が無くても不採用になる確率が規則2の0.25に約0.1〜0.5足され（レビューの静的な見積り）、plan.mdが退けた水準に近づく。plan.md:72（良い案どうしの優劣にLLMを使わない、#1852）とも合う。層2はB・Kの21組に当てて警報を報告し、枝を使った結論を`withLayer2Branch`として並べる。判断者はowner（規則の変更）で、回答を待つ間はこの仮置きで進める。戻し方：ownerが計画どおり枝を使うと答えれば、`withLayer2Branch`の結論を採る（再実行は要らない）。
 - 層1の半自動の確認を、条件を伏せて行う手順を加えた（計画は「作業者が1件ずつ確かめる」だけ）。
 - 層2の校正の材料を作ってから実行した時期：計画は「実行の前」。生成の前・計画の固定の前に行った（材料はcommitしてから実行）。
 
@@ -90,13 +94,14 @@
 
 ```text
 tools-fixed
-77a59de3a5f33b64bd2a927a117f2ff5d836e7146910733bfc40009a9921eb15 docs/evidence/shared-harness/text-check.mjs
-2995641c057e4e4fe2405cac7e942fc512d02f68e10ee46713f225a5caa7dbba docs/evidence/shared-harness/pair-judge.mjs
+35d1a1cdb7bab983d5131e337ac9cb135bb19ba0e8cb615a79900bf765434223 docs/evidence/shared-harness/text-check.mjs
+b468ad7028bf7bc0075e85da89b9c43a72a765c68d9b16ebd43e9148a5dd944d docs/evidence/shared-harness/pair-judge.mjs
 8aeae76d93668485908898106842a3e425bd6281f5895ec0605216fa18325aeb docs/evidence/shared-harness/blind-pairs.mjs
 5a8672ceaf4c7083192612802deb65c3001ef341d65afb73a4bf08d3d74dee5a docs/evidence/shared-harness/candidate.mjs
-d887aeff911f4ccf99bc2860071b34fecfa9c491c15464557578dab34f1e4c3d docs/evidence/1890-writing-eval/decide/decide.mjs
+3c36b21bbe5a5004801318531188796ba38ad74a11b62632a80267397e8b8150 docs/evidence/1890-writing-eval/decide/decide.mjs
 6342971966a75e749f4c564f8f6128b17d7bb60467099801f0bd150f12da861e docs/evidence/1890-writing-eval/layer2/build-calibration.mjs
 1b58056ef88fe2ad7d8a4a637c00a30311d1f11f2ebaf98ab425abdaf1daa889 docs/evidence/1890-writing-eval/layer1/blind-confirm.mjs
+09d51036dfda810e3b9e415cc777fa7d0af1b7aba9e0bd1e118681f016b6734c docs/evidence/1890-writing-eval/layer1/calibrate.test.mjs
 7da8b7a4b8ef80e182fc9c5c3b02648fcee3723b492ef20d969708b066ae401a docs/evidence/1890-writing-eval/layer3/owner-page.mjs
-7e39bed2d0ec230771031234bdef29763499f94be3149b0f4dd145bddebcc543 docs/evidence/1890-writing-eval/layer3/pair-input.mjs
+f922e401415b389e38667ab48fb21c7c7507f32c53468fdb4baafd65c82731b3 docs/evidence/1890-writing-eval/layer3/pair-input.mjs
 ```

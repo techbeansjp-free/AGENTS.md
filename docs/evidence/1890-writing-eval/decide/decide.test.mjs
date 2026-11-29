@@ -2,7 +2,7 @@
 // Usage: node --test docs/evidence/1890-writing-eval/decide/decide.test.mjs
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {decide, binomTail, ownerRules, fills, pairRows, alarmsOf, POSITIVE, HARM} from './decide.mjs';
+import {decide, binomTail, ownerRules, fills, pairRows, alarmsOf, ownerFrom, layer2From, POSITIVE, HARM} from './decide.mjs';
 
 const CASES = [...POSITIVE, ...HARM];
 const runs = ({costK = 0.3, costB = 0.3, read = () => true} = {}) => CASES.flatMap((c) => [1, 2, 3].flatMap((r) => [
@@ -14,7 +14,7 @@ const layer1 = (bad = {}) => ({results: runs().map((r) => {
 })});
 const judge = {judgement: {verdict: 'meets-levels', reason: null}};
 const owner = (f) => CASES.flatMap((c) => [1, 2, 3].map((r) => ({case: c, rep: r, chose: f(c, r)})));
-const base = (o = {}) => ({judge, runs: runs(o.runsOpt), layer1: layer1(o.bad), confirm: o.confirm ?? {}, layer2: o.layer2 ?? null, owner: o.owner ?? null});
+const base = (o = {}) => ({judge, runs: runs(o.runsOpt), layer1: layer1(o.bad), confirm: o.confirm ?? {}, layer2: o.layer2 ?? null, owner: o.owner ?? null, layer2Branch: o.layer2Branch ?? false});
 
 test('binomial tail', () => {
   assert.equal(binomTail(6, 6), 1 / 64);
@@ -48,10 +48,17 @@ test('rule 2: harm pairs B-K >= 3; layer-2 confirmed harm >= 2 in a case', () =>
   const d = decide(base({owner: owner((c, r) => (HARM.includes(c) && r === 1 ? 'B' : 'same'))}));
   assert.deepEqual([d.conclusion, d.rule, d.owner.bMinusK], ['不採用', 2, 3]);
   const alarms = [{case: 'W1', rep: 1, toward: 'B'}, {case: 'W1', rep: 2, toward: 'B'}];
-  const d2 = decide(base({layer2: {usable: ['claude'], alarms}, owner: owner((c, r) => (c === 'W1' && r < 3 ? 'B' : 'K'))}));
+  const own = owner((c, r) => (c === 'W1' && r < 3 ? 'B' : 'K'));
+  const d2 = decide(base({layer2: {usable: ['claude'], alarms, unknown: []}, owner: own, layer2Branch: true}));
   assert.deepEqual([d2.conclusion, d2.rule], ['不採用', 2]);
-  const d3 = decide(base({layer2: {usable: [], alarms}, owner: owner((c, r) => (c === 'W1' && r < 3 ? 'B' : 'K'))}));
+  const d3 = decide(base({layer2: {usable: [], alarms, unknown: []}, owner: own, layer2Branch: true}));
   assert.notEqual(d3.rule, 2);
+  // Review r2 N-H1: the layer-2 branch is off unless asked for (provisional decision).
+  const d4 = decide(base({layer2: {usable: ['claude'], alarms, unknown: []}, owner: own}));
+  assert.notEqual(d4.rule, 2);
+  // Review r2 N-M2: an unknown alarm is decided at both ends; a changed conclusion is rule 0.
+  const d5 = decide(base({layer2: {usable: ['claude'], alarms: [alarms[0]], unknown: [{case: 'W1', rep: 2, toward: 'B', gaps: ['claude/2']}]}, owner: own, layer2Branch: true}));
+  assert.deepEqual([d5.conclusion, d5.rule, d5.layer2Ends[0]], ['未判定', 0, '不採用']);
 });
 
 test('rule 3: reads below 2/3 or a case with 0/3', () => {
@@ -94,10 +101,19 @@ test('layer-2 alarms: every usable evaluator, every rep, the same side', () => {
   const key = {pairs: {P1: {case: 'W1', rep: 1, A: 'K', B: 'B'}, P2: {case: 'W2', rep: 1, A: 'B', B: 'K'}, P3: {case: 'W3', rep: 1, A: 'K', B: 'B'}}};
   const rec = (id, e, c1, c2) => [{id, evaluator: e, rep: 1, choice: c1}, {id, evaluator: e, rep: 2, choice: c2}];
   const records = [...rec('P1', 'claude', 'B', 'B'), ...rec('P1', 'codex', 'B', 'B'), ...rec('P2', 'claude', 'A', 'A'), ...rec('P2', 'codex', 'A', 'B'), ...rec('P3', 'claude', 'same', 'same'), ...rec('P3', 'codex', 'same', 'same')];
-  assert.deepEqual(alarmsOf(records, ['claude', 'codex'], key), [{id: 'P1', case: 'W1', rep: 1, toward: 'B'}]);
-  assert.deepEqual(alarmsOf(records, ['claude'], key).map((a) => [a.id, a.toward]), [['P1', 'B'], ['P2', 'B']]);
-  assert.deepEqual(alarmsOf(records, [], key), []);
-  assert.deepEqual(alarmsOf(records.filter((r) => !(r.id === 'P1' && r.rep === 2 && r.evaluator === 'codex')), ['claude', 'codex'], key), []);
+  assert.deepEqual(alarmsOf(records, ['claude', 'codex'], key), {alarms: [{id: 'P1', case: 'W1', rep: 1, toward: 'B'}], unknown: []});
+  assert.deepEqual(alarmsOf(records, ['claude'], key).alarms.map((a) => [a.id, a.toward]), [['P1', 'B'], ['P2', 'B']]);
+  assert.deepEqual(alarmsOf(records, [], key), {alarms: [], unknown: []});
+  // Review r2 N-M2: a missing or invalid answer makes an agreeing pair unknown, not "no alarm".
+  const gap = alarmsOf(records.filter((r) => !(r.id === 'P1' && r.rep === 2 && r.evaluator === 'codex')), ['claude', 'codex'], key);
+  assert.deepEqual([gap.alarms, gap.unknown.map((a) => [a.id, a.toward, a.gaps])], [[], [['P1', 'B', ['codex/2']]]]);
+  const inv = alarmsOf(records.map((r) => (r.id === 'P1' && r.rep === 1 && r.evaluator === 'claude' ? {...r, choice: null} : r)), ['claude', 'codex'], key);
+  assert.deepEqual(inv.unknown.map((a) => a.id), ['P1']);
+  // Review r2 N-M3: a record from another model than the calibrated one is refused.
+  const withModel = records.map((r) => ({...r, resolvedModel: [r.evaluator === 'claude' ? 'claude-opus-5-5' : 'gpt-x']}));
+  assert.equal(alarmsOf(withModel, ['claude', 'codex'], key, {models: {claude: ['claude-opus-5-5'], codex: ['gpt-x']}}).alarms.length, 1);
+  assert.throws(() => alarmsOf(withModel, ['claude', 'codex'], key, {models: {claude: ['claude-opus-5-5'], codex: ['gpt-y']}}), /not the calibrated/);
+  assert.throws(() => alarmsOf([...records, {id: 'P9', evaluator: 'claude', rep: 1, choice: 'A'}], ['claude'], key), /unknown pairs/);
 });
 
 test('review M1: a counted replacement stands for the rep it replaces; its violations reach that pair', () => {
@@ -116,4 +132,16 @@ test('review M1: a counted replacement stands for the rep it replaces; its viola
   assert.equal(d.owner.n, 11);
   const bad = [...rs, {condition: 'K', case: 'W2', run: 5, counted: true, costUsd: 0.3}];
   assert.throws(() => decide({judge, runs: bad, layer1: l1, confirm: {}}), /no planned rep/);
+});
+
+test('review r2 N-L3/N-M2: owner answers through the shared unblind; layer 2 from the calibration and the records', () => {
+  const key = {pairs: {P1: {case: 'W1', rep: 1, A: 'K', B: 'B'}, P2: {case: 'W2', rep: 1, A: 'B', B: 'K'}, P3: {case: 'W3', rep: 1, A: 'K', B: 'B'}}};
+  assert.deepEqual(ownerFrom({answers: {P1: 'A', P2: 'skip'}}, key), [{case: 'W1', rep: 1, chose: 'K'}, {case: 'W2', rep: 1, chose: 'same'}]);
+  assert.throws(() => ownerFrom({answers: {P9: 'A'}}, key), /unknown ids \[P9\]/);
+  assert.throws(() => ownerFrom({answers: {P1: null}}, key), /bad values \[P1\]/);
+  assert.equal(ownerFrom(null, key), null);
+  const cal = {usable: ['claude'], evaluators: {claude: {resolvedModel: ['m']}, codex: {resolvedModel: []}}};
+  const recs = [1, 2].map((rep) => ({id: 'P1', evaluator: 'claude', rep, choice: 'B', resolvedModel: ['m']}));
+  assert.deepEqual(layer2From(cal, {records: recs}, key).alarms.map((a) => a.toward), ['B']);
+  assert.equal(layer2From(cal, null, key), null);
 });

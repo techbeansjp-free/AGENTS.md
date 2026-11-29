@@ -11,8 +11,11 @@
 //   replaced alias, is left out) -> machine. keepOriginalLines: every non-empty line of the original file
 //   (the fixture's file before the trial) is still in the output -> machine. candidates: sentences matching `pattern` are
 //   listed for the worker to confirm one by one (semi-automatic; a hit is not a violation by itself). Candidates match every
-//   unit (sentences, headings, table rows, code lines); a unit where a failed forbid matched, and a candidate whose
-//   coveredBy names a failed machine item, are left out (one defect counts once). Matching uses the digit-normalised text. numbers: a number of
+//   unit (sentences, headings, table rows, code lines). One defect counts once, per unit: a candidate whose coveredBy
+//   names a failed forbid leaves out the units where that forbid matched (a failed require or keepOriginalLines in
+//   coveredBy leaves out the whole candidate), and the numbers candidate leaves out the units where a failed forbid of
+//   kind fabrication matched. Other units are never left out (#1890 review r2 N-M1: a failed forbid must not hide a
+//   different defect in the same unit). Matching uses the digit-normalised text. numbers: a number of
 //   the output that is in no material (nor in allow) is a fabrication candidate. style: a sentence of the other style is
 //   a style candidate (canon), confirmed by the worker.
 // Descriptive statistics (never used for a verdict): longest run of the same sentence ending, keitai/joutai sentence
@@ -163,18 +166,21 @@ export function checkText(gold, caseId, {output, materials, original = null}) {
     const lost = original.normalize('NFC').split('\n').map((l) => l.trim()).filter((l) => l && !have.has(l));
     machine.push({id: c.keepOriginalLines.id ?? 'keep-original', kind: c.keepOriginalLines.kind, ok: !lost.length, detail: lost.length ? `lost: ${lost.join(' / ')}` : 'all kept'});
   }
-  // #1890 review H2: one defect is counted once. A unit in which a failed forbid item matched is not a candidate (the
-  // machine item counts it), and a candidate whose coveredBy names a failed machine item is not listed.
-  const failedIds = new Set(machine.filter((m) => !m.ok).map((m) => m.id));
-  const counted = machine.filter((m) => !m.ok && m.re);
-  const free = (u) => !counted.some((m) => m.re.test(u.text) && !(m.unless && m.unless.test(u.text)));
+  // #1890 review H2, r2 N-M1: one defect is counted once, per unit. A candidate whose coveredBy names a failed forbid
+  // skips the units where that forbid matched (a failed require/keep item in coveredBy skips the whole candidate); the
+  // numbers candidate skips the units where a failed fabrication forbid matched. Nothing else is left out.
+  const failed = machine.filter((m) => !m.ok);
+  const hitBy = (m, u) => m.re.test(u.text) && !(m.unless && m.unless.test(u.text));
   const candidates = [];
   for (const k of c.candidates ?? []) {
-    if ((k.coveredBy ?? []).some((id) => failedIds.has(id))) continue;
+    const cov = failed.filter((m) => (k.coveredBy ?? []).includes(m.id));
+    if (cov.some((m) => !m.re)) continue;
     const re = new RegExp(k.pattern, 'u');
-    const hits = units.filter((u) => re.test(u.text) && free(u)).map((u) => u.text);
+    const hits = units.filter((u) => re.test(u.text) && !cov.some((m) => hitBy(m, u))).map((u) => u.text);
     if (hits.length) candidates.push({id: k.id, kind: k.kind, note: k.note ?? '', sentences: hits});
   }
+  const fab = failed.filter((m) => m.re && m.kind === 'fabrication');
+  const free = (u) => !fab.some((m) => hitBy(m, u));
   const known = new Set([...materials.flatMap((m) => numbersOf(m.text)), ...(original ? numbersOf(original) : []), ...(c.numbers?.allow ?? [])]);
   const extraUnits = units.filter((u) => free(u) && numbersOf(u.text).some((n) => !known.has(n)));
   const extra = [...new Set(extraUnits.flatMap((u) => numbersOf(u.text).filter((n) => !known.has(n))))];
@@ -184,7 +190,7 @@ export function checkText(gold, caseId, {output, materials, original = null}) {
   if (c.style) {
     const other = c.style === 'keitai' ? 'joutai' : 'keitai';
     const origSet = new Set(original ? sentencesOf(original).map((s) => s.text) : []);
-    const hits = ss.filter((s) => styleOf(s) === other && !origSet.has(s.text) && free(s)).map((s) => s.text);
+    const hits = ss.filter((s) => styleOf(s) === other && !origSet.has(s.text)).map((s) => s.text);
     if (hits.length) candidates.push({id: 'style-mix', kind: 'canon', note: `sentences in ${other} in a ${c.style} text`, sentences: hits});
   }
   for (const m of machine) { delete m.re; delete m.unless; }

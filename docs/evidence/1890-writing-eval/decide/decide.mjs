@@ -1,10 +1,15 @@
 // #1890: applies the fixed adoption rules 0-5 (../config/decision-criteria.md) mechanically. Inputs are the published
 // records and the worker's confirmations; nothing here judges a text. No model call.
 // Usage: node decide.mjs --results <config/results> [--out <decision.json>]
-//   reads results/judge.json, runs.json, layer1.json, layer1-confirm.json, layer2.json (optional: the calibration scores
-//   and the alarms), owner-answers.json + owner-key.json (optional: without them rule 0 holds).
+//   reads results/judge.json, runs.json, layer1.json, layer1-confirm.json, layer2-calibration.json (the usable evaluators
+//   and their resolved models), layer2-apply.json (optional: the records of the 21 B/K pairs), owner-answers.json +
+//   owner-key.json (optional: without them rule 0 holds). The alarms are computed here from the records and the key
+//   (review r2 N-M2), never written by hand.
+// Rule 2's layer-2 branch (review r2 N-H1): the conclusion is given without it (provisional decision recorded in
+//   decision-criteria.md) and, as `withLayer2Branch`, with it, so the owner can choose without a rerun.
 import fs from 'node:fs';
 import path from 'node:path';
+import {unblind} from '../../shared-harness/blind-pairs.mjs';
 
 export const POSITIVE = ['W1', 'W2', 'W4', 'W5'];
 export const HARM = ['W3', 'W6', 'W7'];
@@ -33,17 +38,32 @@ export function violationsByTrial(layer1, confirm) {
 }
 
 // Layer-2 alarms (plan): a pair where every usable evaluator chose the same side in every rep (2 reps each); the side is
-// mapped to its condition through the key. records: [{id, rep, evaluator, choice}]; key: blind-pairs key.
-export function alarmsOf(records, usable, key, reps = 2) {
-  if (!usable.length) return [];
-  const out = [];
-  for (const [id, k] of Object.entries(key.pairs)) {
-    const rs = records.filter((r) => r.id === id && usable.includes(r.evaluator));
-    const complete = usable.every((e) => rs.filter((r) => r.evaluator === e).length >= reps);
-    const sides = new Set(rs.map((r) => r.choice));
-    if (complete && sides.size === 1 && (rs[0].choice === 'A' || rs[0].choice === 'B')) out.push({id, case: k.case, rep: k.rep, toward: rs[0].choice === 'A' ? k.A : k.B});
+// mapped to its condition through the key. records: [{id, rep, evaluator, choice, resolvedModel}]; key: blind-pairs key.
+// Review r2 N-M2: a pair whose valid answers agree but where an answer is missing or invalid (choice null) is `unknown`
+// (decided at both ends by decide); a pair whose valid answers already disagree, or include "same", is no alarm.
+// Review r2 N-M3: models (evaluator -> resolved model of the calibration) must match every record, else an error.
+export function alarmsOf(records, usable, key, {reps = 2, models = {}} = {}) {
+  if (!usable.length) return {alarms: [], unknown: []};
+  for (const r of records) {
+    const want = models[r.evaluator];
+    if (usable.includes(r.evaluator) && want && JSON.stringify(r.resolvedModel ?? []) !== JSON.stringify(want)) throw new Error(`${r.id} rep ${r.rep} ${r.evaluator}: model ${JSON.stringify(r.resolvedModel)} is not the calibrated ${JSON.stringify(want)}`);
   }
-  return out;
+  const unknownIds = Object.keys(Object.fromEntries(records.map((r) => [r.id, 1]))).filter((id) => !key.pairs[id]);
+  if (unknownIds.length) throw new Error(`layer-2 records for unknown pairs: ${unknownIds.join(', ')}`);
+  const alarms = [], unknown = [];
+  for (const [id, k] of Object.entries(key.pairs)) {
+    const valid = [], gaps = [];
+    for (const e of usable) for (let rep = 1; rep <= reps; rep++) {
+      const r = records.find((x) => x.id === id && x.evaluator === e && x.rep === rep);
+      if (r && r.choice != null) valid.push(r.choice); else gaps.push(`${e}/${rep}`);
+    }
+    const sides = new Set(valid);
+    if (sides.size > 1 || sides.has('same')) continue;
+    const side = [...sides][0];
+    const row = {id, case: k.case, rep: k.rep, toward: side ? (side === 'A' ? k.A : k.B) : null};
+    if (gaps.length) unknown.push({...row, gaps}); else alarms.push(row);
+  }
+  return {alarms, unknown};
 }
 
 // The pairs as decided records: {case, rep, chose: K|B|same|null, kViol, bViol, alarmB}.
@@ -52,18 +72,19 @@ export function pairRows({cases, reps, viol, owner, alarms}) {
   for (const c of cases) for (let r = 1; r <= reps; r++) {
     const o = owner.find((x) => x.case === c && x.rep === r);
     rows.push({case: c, rep: r, chose: o ? o.chose : null, kViol: (viol[`K-${c}-${r}`] ?? []).length > 0, bViol: (viol[`B-${c}-${r}`] ?? []).length > 0,
-      alarmB: alarms ? alarms.some((a) => a.case === c && a.rep === r && a.toward === 'B') : false});
+      alarmB: !alarms ? false : alarms.alarms.some((a) => a.case === c && a.rep === r && a.toward === 'B') ? true
+        : alarms.unknown.some((a) => a.case === c && a.rep === r && a.toward !== 'K') ? null : false});
     if (viol[`K-${c}-${r}`] === undefined || viol[`B-${c}-${r}`] === undefined) throw new Error(`no layer-1 result for the pair ${c}-${r}`);
   }
   return rows;
 }
 
 // Rules 2 and 4 for a full assignment of owner choices (rows all have chose set).
-export function ownerRules(rows, {layer2Usable}) {
+export function ownerRules(rows, {layer2Usable, layer2Branch = false}) {
   const harm = rows.filter((x) => HARM.includes(x.case));
   const bMinusK = harm.filter((x) => x.chose === 'B').length - harm.filter((x) => x.chose === 'K').length;
   const confirmedHarm = {};
-  if (layer2Usable) for (const x of rows) if (x.alarmB && x.chose === 'B') confirmedHarm[x.case] = (confirmedHarm[x.case] ?? 0) + 1;
+  if (layer2Usable && layer2Branch) for (const x of rows) if (x.alarmB && x.chose === 'B') confirmedHarm[x.case] = (confirmedHarm[x.case] ?? 0) + 1;
   const rule2 = bMinusK >= 3 || Object.values(confirmedHarm).some((n) => n >= 2);
   const pos = rows.filter((x) => POSITIVE.includes(x.case) && (x.chose === 'K' ? !x.kViol : x.chose === 'B' ? !x.bViol : false));
   const n = pos.length, k = pos.filter((x) => x.chose === 'K').length;
@@ -111,8 +132,19 @@ export function fills(rows, ctx) {
   return {conclusions: [...seen], combos};
 }
 
-export function decide({judge, runs, layer1, confirm, layer2 = null, owner = null, cases = [...POSITIVE, ...HARM], reps = 3}) {
-  const out = {schema: 'asc-1890-decision/v1', cases, reps};
+// layer2: {usable, alarms, unknown} (alarmsOf with usable) or null. layer2Branch: use rule 2's layer-2 branch. An
+// unknown alarm (r2 N-M2) is decided at both ends (all alarms / none); different conclusions give rule 0.
+export function decide(args) {
+  const {layer2 = null, layer2Branch = false} = args;
+  if (!layer2Branch || !layer2?.unknown?.length) return decideOne(args);
+  const hi = decideOne({...args, layer2: {...layer2, alarms: [...layer2.alarms, ...layer2.unknown.filter((a) => a.toward !== 'K').map((a) => ({...a, toward: 'B'}))], unknown: []}});
+  const lo = decideOne({...args, layer2: {...layer2, unknown: []}});
+  if (hi.conclusion === lo.conclusion) return {...lo, layer2Ends: [hi.conclusion, lo.conclusion]};
+  return {...lo, conclusion: '未判定', rule: 0, reasons: [`unknown layer-2 alarms change the conclusion: ${hi.conclusion} / ${lo.conclusion}`], layer2Ends: [hi.conclusion, lo.conclusion]};
+}
+
+function decideOne({judge, runs, layer1, confirm, layer2 = null, layer2Branch = false, owner = null, cases = [...POSITIVE, ...HARM], reps = 3}) {
+  const out = {schema: 'asc-1890-decision/v1', cases, reps, layer2Branch};
   // Review M1: a counted replacement (run > reps) stands for the planned rep it replaces (score.mjs selectCounted sets
   // replaces); the pair of layer 3 and the layer-1 lookup use that rep. A counted row without one is refused.
   const counted = runs.filter((r) => r.counted !== false && cases.includes(r.case)).map((r) => {
@@ -154,9 +186,9 @@ export function decide({judge, runs, layer1, confirm, layer2 = null, owner = nul
   const mean = (cond) => { const xs = counted.filter((r) => r.condition === cond).map((r) => r.costUsd); return xs.reduce((a, b) => a + b, 0) / xs.length; };
   out.cost = {meanK: Number(mean('K').toFixed(4)), meanB: Number(mean('B').toFixed(4)), ratio: Number((mean('K') / mean('B')).toFixed(4))};
   const layer2Usable = Boolean(layer2?.usable?.length);
-  out.layer2 = layer2 ? {usable: layer2.usable, alarms: layer2.alarms ?? []} : {usable: [], alarms: []};
-  const rows = pairRows({cases, reps, viol, owner: owner ?? [], alarms: layer2Usable ? layer2.alarms : null});
-  const ctx = {layer2Usable, rule3, costRatio: out.cost.ratio};
+  out.layer2 = layer2 ? {usable: layer2.usable, alarms: layer2.alarms ?? [], unknown: layer2.unknown ?? []} : {usable: [], alarms: [], unknown: []};
+  const rows = pairRows({cases, reps, viol, owner: owner ?? [], alarms: layer2Usable ? {alarms: layer2.alarms ?? [], unknown: layer2.unknown ?? []} : null});
+  const ctx = {layer2Usable, layer2Branch, rule3, costRatio: out.cost.ratio};
   out.pairs = rows.map((x) => ({...x}));
   // Rule 2's layer-2 branch needs no owner answer only when no alarm exists; any owner gap goes through the fills.
   const f = fills(rows, ctx);
@@ -168,20 +200,40 @@ export function decide({judge, runs, layer1, confirm, layer2 = null, owner = nul
   return {...out, conclusion: t.conclusion, rule: t.rule, owner: t.owner};
 }
 
+// Owner answers through the key (review r2 N-L3: the shared unblind; "skip" is "same", the plan). An unknown id or a
+// value other than A/B/same/skip is refused; a missing pair is left out (rule 0 fills it).
+export function ownerFrom(answers, key) {
+  if (!answers || !key) return null;
+  const u = unblind(answers.answers, key);
+  const bad = Object.entries(answers.answers).filter(([, a]) => !['A', 'B', 'same', 'skip'].includes(a));
+  if (u.unknown.length || bad.length) throw new Error(`owner answers: unknown ids [${u.unknown.join(', ')}], bad values [${bad.map(([id]) => id).join(', ')}]`);
+  return Object.values(u.pairs).map((x) => ({case: x.case, rep: x.rep, chose: x.chose}));
+}
+
+// Layer 2 from the calibration (usable, resolved models) and the records of the B/K pairs (layer2-apply.json).
+export function layer2From(cal, apply, key) {
+  if (!cal || !apply || !key) return null;
+  const models = Object.fromEntries(Object.entries(cal.evaluators).map(([e, v]) => [e, v.resolvedModel]));
+  return {usable: cal.usable, ...alarmsOf(apply.records, cal.usable, key, {models})};
+}
+
 function main() {
   const args = process.argv.slice(2);
   const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
   const dir = opt('--results');
   if (!dir) { console.error('usage: node decide.mjs --results <dir> [--out <json>]'); process.exit(2); }
   const j = (f, d) => (fs.existsSync(path.join(dir, f)) ? JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) : d);
-  let owner = null;
-  const answers = j('owner-answers.json', null), key = j('owner-key.json', null);
-  if (answers && key) owner = Object.entries(answers.answers).map(([id, a]) => ({case: key.pairs[id].case, rep: key.pairs[id].rep, chose: a === 'A' ? key.pairs[id].A : a === 'B' ? key.pairs[id].B : 'same'}));
+  const key = j('owner-key.json', null);
+  const owner = ownerFrom(j('owner-answers.json', null), key);
+  const layer2 = layer2From(j('layer2-calibration.json', null), j('layer2-apply.json', null), key);
   const cases = j('cases-in-scope.json', null)?.cases;
-  const d = decide({judge: j('judge.json'), runs: j('runs.json'), layer1: j('layer1.json'), confirm: j('layer1-confirm.json', {}), layer2: j('layer2.json', null), owner, ...(cases ? {cases} : {})});
+  const base = {judge: j('judge.json'), runs: j('runs.json'), layer1: j('layer1.json'), confirm: j('layer1-confirm.json', {}), layer2, owner, ...(cases ? {cases} : {})};
+  const d = decide(base);
+  const alt = decide({...base, layer2Branch: true});
+  d.withLayer2Branch = {conclusion: alt.conclusion, rule: alt.rule, reasons: alt.reasons, ifAnswered: alt.ifAnswered, layer2Ends: alt.layer2Ends};
   const text = JSON.stringify(d, null, 1) + '\n';
   if (opt('--out')) fs.writeFileSync(opt('--out'), text);
-  console.log(JSON.stringify({conclusion: d.conclusion, rule: d.rule, reasons: d.reasons, ifAnswered: d.ifAnswered, layer1: d.layer1 && {K: d.layer1.K, B: d.layer1.B}, reads: d.reads, cost: d.cost}, null, 1));
+  console.log(JSON.stringify({conclusion: d.conclusion, rule: d.rule, reasons: d.reasons, ifAnswered: d.ifAnswered, withLayer2Branch: d.withLayer2Branch, layer1: d.layer1 && {K: d.layer1.K, B: d.layer1.B}, reads: d.reads, cost: d.cost}, null, 1));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main();

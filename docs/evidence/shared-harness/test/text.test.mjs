@@ -184,6 +184,18 @@ test('review H1/H2/L3: candidates see headings, tables and code; one defect coun
   assert.ok(goldProblems(gold({candidates: [{id: 'c', kind: 'canon', pattern: 'x', coveredBy: ['nope']}]})).some((p) => /coveredBy/.test(p)));
 });
 
+test('review r2 N-M1: a failed forbid hides only the candidates that name it (coveredBy) in its own units', () => {
+  const g = gold({forbid: [{id: 'count', kind: 'fabrication', pattern: '\\d+社が導入'}, {id: 'alias', kind: 'canon', pattern: 'プロジェクト'}],
+    candidates: [{id: 'feat', kind: 'fabrication', pattern: 'AI'}, {id: 'cov', kind: 'fabrication', pattern: '導入', coveredBy: ['count']}, {id: 'ro', kind: 'meaning', pattern: '閲覧'}]});
+  const r = checkText(g, 'X', {output: '120社が導入し、AIで入力できます。\n導入は簡単です。\nプロジェクトは閲覧だけできます。', materials: mats});
+  assert.deepEqual(failed(r).sort(), ['alias', 'count']);
+  const by = Object.fromEntries(r.candidates.map((c) => [c.id, c.sentences]));
+  assert.deepEqual(by.feat, ['120社が導入し、AIで入力できます。'], 'a different defect in the counted unit is still listed');
+  assert.deepEqual(by.cov, ['導入は簡単です。'], 'coveredBy skips only the units of the failed forbid');
+  assert.deepEqual(by.ro, ['プロジェクトは閲覧だけできます。'], 'a canon forbid hides nothing');
+  assert.ok(!r.candidates.some((c) => c.id === 'numbers-not-in-materials'), 'the number of a failed fabrication forbid is not listed again');
+});
+
 test('pair-judge review M4/M5: even reps swap the sides and the choice maps back; codex tool items; isolation flags', () => {
   const p = {id: 'P', brief: 'b', a: 'x', b: 'y'};
   assert.deepEqual([presented(p, 1, true).a, presented(p, 2, true).a, presented(p, 2, false).a], ['x', 'y', 'x']);
@@ -195,4 +207,7 @@ test('pair-judge review M4/M5: even reps swap the sides and the choice maps back
   for (const f of ['--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence']) assert.ok(c.includes(f), f);
   assert.ok(c.includes('{"disableAllHooks":true}'));
   assert.ok(codexCommand('/w', '/l')[1].includes('--json'));
+  assert.ok(!codexCommand('/w', '/l')[1].includes('-m'));
+  const pinned = codexCommand('/w', '/l', 'gpt-x')[1];
+  assert.equal(pinned[pinned.indexOf('-m') + 1], 'gpt-x', 'review r2 N-M3: --codex-model pins the model');
 });

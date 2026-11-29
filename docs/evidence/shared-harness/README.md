@@ -337,8 +337,8 @@ CodeRabbitがthreadを作らずレビューの本文（「Minor comments」「Ou
 文章を書く・直す成果物を評価するための汎用の道具を4つ足した。どれも固定のmodule（`fixation.mjs`の`HARNESS_MODULES`）ではなく、`dry-run.mjs`・`calibrate.mjs`と同じく固定の記録に含めない（`test/harness.test.mjs`の`NOT_FIXED`）。使う設定が、自分の判定の規則にsha256を書いて固定する（#1890は`decision-criteria.md`の`tools-fixed`）。Issueの値はmoduleに書かず、設定のfile（goldの`asc-text-gold/v1`、組の`asc-pairs/v1`等）から読む。既存のmoduleは変えていないので、測定済みの設定の照合・判定は変わらない（測定中の設定は無い。2026-11-30、mainと公開のbranchで確認）。試験は`test/text.test.mjs`。
 
 - `candidate.mjs`：source commitに条件付きのreferenceと入口の1段落を足し、配布の目録2つに加えて`scripts/pack-candidate.mjs`でpackする（#1876の`candidate/build.mjs`の汎用の形。referenceと入口と挿入の位置は引数）。
-- `text-check.mjs`：層1。goldの機械の項目（必須の字・禁止の字・元の行の保持）と、半自動の候補（材料に無い数値、指定と違う文体、goldの候補の正規表現）を出す。候補は文・見出し・表の行・code blockの行に当て、失敗した機械の項目と同じ欠陥は重ねて挙げない。記述統計（文末の連続、敬体・常体の数、読点、文長、定型句、書出し）は採否に使わない。
-- `pair-judge.mjs`：層2。同じ依頼の2つの文章を、tool無し・隔離した新しいsession（Claudeはopus・sonnet・haikuだけ。Fableは拒否）かCodexに比べさせ、回答を1行ずつ記録する。偶数回は左右を入れ替える（`--swap-even-reps`）。校正の採点（劣化で元を選んだ率、再現性、陰性対照）。
+- `text-check.mjs`：層1。goldの機械の項目（必須の字・禁止の字・元の行の保持）と、半自動の候補（材料に無い数値、指定と違う文体、goldの候補の正規表現）を出す。候補は文・見出し・表の行・code blockの行に当て、失敗した機械の項目と同じ欠陥は重ねて挙げない（候補の`coveredBy`に挙げたforbidが当たった単位と、材料に無い数値の候補でfabricationのforbidが当たった単位だけを除き、同じ文の別の欠陥は隠さない）。記述統計（文末の連続、敬体・常体の数、読点、文長、定型句、書出し）は採否に使わない。
+- `pair-judge.mjs`：層2。同じ依頼の2つの文章を、tool無し・隔離した新しいsession（Claudeはopus・sonnet・haikuだけ。Fableは拒否）かCodexに比べさせ、回答を1行ずつ記録する。偶数回は左右を入れ替える（`--swap-even-reps`）。Codexのモデルは`--codex-model`（`-m`）で固定でき、記録にCLIの版（`cliVersion`）を残す（指定しなければ従来どおりCLIの既定）。校正の採点（劣化で元を選んだ率、再現性、陰性対照）。
 - `blind-pairs.mjs`：seedから決まる盲検の組（乱数のID・左右・順序）と対応表。ownerの回答を対応表で条件へ戻す。
 
 ## 変更するとき

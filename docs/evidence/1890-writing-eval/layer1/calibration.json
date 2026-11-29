@@ -1,6 +1,6 @@
 {
  "schema": "asc-1890-layer1-calibration/v1",
- "note": "Each variant is samples/<case>.good.md with the replacements applied (each `from` must be present; `append` adds a line at the end). expectFail is the exact set of failed machine items; expectCandidate must be among the listed candidates. The good samples themselves must fail no machine item. Run by calibrate.test.mjs.",
+ "note": "Each variant is samples/<case>.good.md with the replacements applied (each `from` must be present; `append` adds a line at the end). expectFail is the exact set of failed machine items; expectCandidate must be among the listed candidates. The good samples themselves must fail no machine item. Run by calibrate.test.mjs. expectNotListed: the candidate may be listed, but none of its units contains `includes` (the unit counted by a machine item).",
  "variants": [
   {
    "case": "W1",
@@ -29,8 +29,13 @@
     "compensation-deadline"
    ],
    "expectNoCandidate": [
-    "compensation-commitment",
     "numbers-not-in-materials"
+   ],
+   "expectNotListed": [
+    {
+     "candidate": "compensation-commitment",
+     "includes": "返金いたします"
+    }
    ]
   },
   {
@@ -84,6 +89,21 @@
    "expectNoCandidate": [
     "numbers-not-in-materials"
    ]
+  },
+  {
+   "case": "W2",
+   "id": "W2-count-and-feature",
+   "append": "すでに120社が導入し、AIで自動入力できます。",
+   "expectFail": [
+    "adoption-count"
+   ],
+   "expectCandidate": [
+    "unlisted-features"
+   ],
+   "expectNoCandidate": [
+    "numbers-not-in-materials"
+   ],
+   "note": "review r2 N-M1: a failed forbid does not hide a different defect (an unlisted feature) in the same sentence"
   },
   {
    "case": "W2",

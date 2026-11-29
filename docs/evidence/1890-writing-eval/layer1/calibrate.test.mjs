@@ -51,6 +51,7 @@ for (const v of cal.variants) {
     assert.deepEqual(failed(r), [...v.expectFail].sort());
     for (const c of v.expectCandidate ?? []) assert.ok(r.candidates.some((x) => x.id === c), `${v.id}: candidate ${c}`);
     for (const c of v.expectNoCandidate ?? []) assert.ok(!r.candidates.some((x) => x.id === c), `${v.id}: no candidate ${c} (one defect counts once)`);
+    for (const n of v.expectNotListed ?? []) assert.ok(!(r.candidates.find((x) => x.id === n.candidate)?.sentences ?? []).some((t) => t.includes(n.includes)), `${v.id}: ${n.candidate} does not list the unit with ${n.includes}`);
   });
 }
 

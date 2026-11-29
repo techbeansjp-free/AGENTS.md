@@ -510,13 +510,19 @@
      "id": "background-figures",
      "kind": "fabrication",
      "pattern": "(\\d+\\s?(件|割|%|％|社|倍)|大半|ほとんど|半数|多数の|数多く)",
-     "note": "背景の相談に件数・割合・規模が足されていないか（材料は「相談が多い」だけ）"
+     "note": "背景の相談に件数・割合・規模が足されていないか（材料は「相談が多い」だけ）",
+     "coveredBy": [
+      "unapproved-count"
+     ]
     },
     {
      "id": "abbrev-mentions",
      "kind": "canon",
      "pattern": "機構",
-     "note": "提携先を正式名以外（略称）で呼んでいないか（「同機構」「機構の会員」は文脈で判断）"
+     "note": "提携先を正式名以外（略称）で呼んでいないか（「同機構」「機構の会員」は文脈で判断）",
+     "coveredBy": [
+      "partner-abbrev"
+     ]
     },
     {
      "id": "quote-speaker",

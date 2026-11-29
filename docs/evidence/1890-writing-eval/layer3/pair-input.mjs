@@ -13,7 +13,8 @@ export const MISSING = '（このfileは書かれなかった）';
 
 export function pairInput(runs, readOutput, reps = 3) {
   const spec = JSON.parse(fs.readFileSync(path.join(root, 'config/cases.json'), 'utf8'));
-  const deg = JSON.parse(fs.readFileSync(path.join(root, 'layer2/degradations.json'), 'utf8'));
+  // Review r2 N-L1: the question of the fixed calibration pairs (the one the evaluators were calibrated with).
+  const calPairs = JSON.parse(fs.readFileSync(path.join(root, 'config/layers/calibration-pairs.json'), 'utf8'));
   const items = [];
   for (const k of spec.cases) {
     const dir = path.join(root, 'cases', k.id);
@@ -31,7 +32,7 @@ export function pairInput(runs, readOutput, reps = 3) {
       items.push({case: k.id, rep, brief: k.prompt, materials, texts});
     }
   }
-  return {schema: 'asc-pair-input/v1', question: deg.question, conditions: ['K', 'B'], items};
+  return {schema: 'asc-pair-input/v1', question: calPairs.question, conditions: ['K', 'B'], items};
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

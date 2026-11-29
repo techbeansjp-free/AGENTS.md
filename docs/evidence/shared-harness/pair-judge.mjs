@@ -20,7 +20,7 @@
 // Records (one JSON line per call, appended to --out; a pair/rep already recorded is skipped, so a stopped run resumes):
 //   {id, rep, evaluator, model, choice: "A"|"B"|"same"|null, answerSha256, costUsd, durationMs, usage, error?}
 // Usage: node pair-judge.mjs run --pairs <json> --evaluator claude|codex --reps N --out <jsonl> --work <empty-dir>
-//          [--model opus] [--token-file <path>] [--cap-usd X] [--swap-even-reps]   (a paid run also needs
+//          [--model opus] [--token-file <path>] [--cap-usd X] [--swap-even-reps] [--codex-model <m>]   (a paid run also needs
 //          ASC_EVAL_ALLOW_PAID=1; claude needs --token-file and --cap-usd)
 //        node pair-judge.mjs score --records <jsonl> --key <json> [--out <json>]   (calibration, see calibrationScore)
 import fs from 'node:fs';
@@ -97,7 +97,9 @@ export function claudeCommand(model) {
   if (!CLAUDE_MODELS.includes(model)) throw new Error(`model ${model} is not allowed (allowed: ${CLAUDE_MODELS.join(', ')})`);
   return ['claude', ['-p', '--model', model, '--tools', '', '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands', '--settings', '{"disableAllHooks":true}']];
 }
-export const codexCommand = (work, lastFile) => ['codex', ['exec', '--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '-s', 'read-only', '-C', work, '-o', lastFile, '-']];
+// codexModel (#1890 review r2 N-M3): `-m <model>` pins the model (the --json events name none); without it the CLI default.
+export const codexCommand = (work, lastFile, codexModel = null) => ['codex', ['exec', '--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '-s', 'read-only', ...(codexModel ? ['-m', codexModel] : []), '-C', work, '-o', lastFile, '-']];
+export const codexVersion = () => { const r = spawnSync('codex', ['--version'], {encoding: 'utf8'}); return r.status === 0 ? r.stdout.trim() : null; };
 
 // Items of codex --json events other than the answer itself (agent_message, reasoning): any tool use makes the call invalid.
 export function codexToolItems(stdout) {
@@ -114,7 +116,7 @@ export function codexToolItems(stdout) {
 export const presented = (pair, rep, swap) => (swap && rep % 2 === 0 ? {...pair, a: pair.b, b: pair.a, swapped: true} : {...pair, swapped: false});
 export const unswap = (choice, swapped) => (!swapped || choice == null || choice === 'same' ? choice : choice === 'A' ? 'B' : 'A');
 
-function callOnce({evaluator, model, prompt, work, tokenFile}) {
+function callOnce({evaluator, model, prompt, work, tokenFile, codexModel = null}) {
   const t0 = Date.now();
   const dir = fs.mkdtempSync(path.join(work, 'call-'));
   const cwd = path.join(dir, 'cwd'); fs.mkdirSync(cwd);
@@ -131,12 +133,12 @@ function callOnce({evaluator, model, prompt, work, tokenFile}) {
     }
     if (evaluator === 'codex') {
       const last = path.join(dir, 'last.txt');
-      const [cmd, args] = codexCommand(cwd, last);
+      const [cmd, args] = codexCommand(cwd, last, codexModel);
       const r = spawnSync(cmd, args, {cwd, input: prompt, encoding: 'utf8', timeout: 600000, maxBuffer: 1 << 26, env: {PATH: process.env.PATH, HOME: process.env.HOME}});
       const text = fs.existsSync(last) ? fs.readFileSync(last, 'utf8') : '';
       const m = /^model:\s*(\S+)/m.exec(`${r.stdout}\n${r.stderr}`);
       const toolItems = codexToolItems(r.stdout);
-      return {choice: toolItems.length ? null : parseChoice(text), answerSha256: sha(text), eventsSha256: sha(r.stdout ?? ''), toolItems, costUsd: null, usage: null, durationMs: Date.now() - t0, resolvedModel: m ? [m[1]] : null,
+      return {choice: toolItems.length ? null : parseChoice(text), answerSha256: sha(text), eventsSha256: sha(r.stdout ?? ''), toolItems, costUsd: null, usage: null, durationMs: Date.now() - t0, resolvedModel: m ? [m[1]] : codexModel ? [codexModel] : null,
         error: r.status !== 0 ? `exit ${r.status} ${String(r.stderr).slice(-200)}` : toolItems.length ? `tool used: ${toolItems.join(', ')}` : undefined};
     }
     throw new Error(`evaluator ${evaluator}`);
@@ -162,6 +164,8 @@ function main() {
   const evaluator = opt('--evaluator'), model = opt('--model') ?? 'opus', reps = Number(opt('--reps') ?? 1), out = opt('--out'), work = opt('--work');
   const cap = opt('--cap-usd') != null ? Number(opt('--cap-usd')) : null;
   const swap = rest.includes('--swap-even-reps');
+  const codexModel = evaluator === 'codex' ? opt('--codex-model') : null;
+  const cliVersion = evaluator === 'codex' ? codexVersion() : null;
   if (evaluator === 'claude' && !opt('--token-file')) { console.error('refused: --token-file is required for claude'); process.exit(3); }
   if (evaluator === 'claude' && !(cap > 0)) { console.error('refused: --cap-usd is required for claude (review L7)'); process.exit(3); }
   const placed = work ? placementProblems(path.resolve(work), {repoRoot: REPO_ROOT}) : ['no --work'];
@@ -176,8 +180,8 @@ function main() {
       const spent = done.reduce((n, r) => n + (r.costUsd ?? 0), 0);
       if (cap != null && spent >= cap) { console.error(`stopped: spent ${spent.toFixed(4)} >= cap ${cap}`); process.exit(4); }
       const shown = presented(pair, rep, swap);
-      const res = callOnce({evaluator, model, prompt: buildPrompt(file.question, shown), work, tokenFile: opt('--token-file')});
-      const rec = {id: pair.id, rep, evaluator, model: evaluator === 'claude' ? model : null, pairsSha256: pairsSha, work: path.resolve(work), swapped: shown.swapped, at: new Date().toISOString(), ...res, rawChoice: res.choice, choice: unswap(res.choice, shown.swapped)};
+      const res = callOnce({evaluator, model, prompt: buildPrompt(file.question, shown), work, tokenFile: opt('--token-file'), codexModel});
+      const rec = {id: pair.id, rep, evaluator, model: evaluator === 'claude' ? model : codexModel, ...(cliVersion ? {cliVersion} : {}), pairsSha256: pairsSha, work: path.resolve(work), swapped: shown.swapped, at: new Date().toISOString(), ...res, rawChoice: res.choice, choice: unswap(res.choice, shown.swapped)};
       fs.appendFileSync(out, JSON.stringify(rec) + '\n');
       console.log(`${pair.id} rep${rep} ${evaluator}: ${res.choice ?? 'invalid'}${res.costUsd != null ? ` ${res.costUsd.toFixed(4)} USD` : ''}${res.error ? ` ERROR ${res.error}` : ''}`);
       if (res.error && /limit|usage|quota/i.test(res.error)) { console.error('stopped: the evaluator reported a usage limit'); process.exit(5); }
