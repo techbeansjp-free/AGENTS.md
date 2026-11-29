@@ -79,6 +79,12 @@
 
 現在のTokenでは発症しないが、`tokens.mjs`は次を扱わない：`hex`があるときの`alpha`、`typography`・`shadow`の配列、`$value`の中を指すJSON Pointer、modifierの組合せ（darkとreducedを同時に選ぶ場合）の検査、contextでの`$type`の変更の検出。`exceptions.json`は値と性質だけを持ち、TOKEN_FORM.mdの「対象のfileとselector」を持たない。
 
+## 有料の試行
+
+計画：[TRIAL_PLAN.md](TRIAL_PLAN.md)。**固定のcommit：`4111c91d8459031d685072270ec9af1c0e509c42`**（独立レビュー4回の後。`TRIAL_PLAN.md`・`gen/`・`fixtures/`・`measure/`はこのcommitのまま実行する）。
+
+結果は試行の後に追記する。
+
 ## ownerが決めること
 
 試行の後に追記する。
