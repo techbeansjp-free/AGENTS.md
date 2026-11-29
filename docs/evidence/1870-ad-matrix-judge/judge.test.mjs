@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { judge, compare, validate, gitResolver, MAX_SIZE, MODEL_SCHEMA, SCOPE_NOTE } from './judge.mjs';
+import { judge, compare, validate, gitResolver, MAX_SIZE, MAX_ALTERNATIVES, MODEL_SCHEMA, SCOPE_NOTE } from './judge.mjs';
 import { fromCases } from './from-cases.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -76,6 +76,17 @@ test('#1869 cases.jsonの行列52件すべてが構造の期待値と一致す�
   }
 });
 
+test('AD-C：正当な結合を0化せず、未説明のXを候補として出す（構造の出力だけ）', () => {
+  const get = (label) => judge(entries.find((e) => e.label === label).model);
+  const keys = (list) => list.map((o) => `${o.fr}/${o.dp}`);
+  assert.deepEqual(keys(get('AD-C02 main').offDiagonal), ['FR1/DP2', 'FR2/DP1'], '要求由来の結合を残す');
+  assert.deepEqual(keys(get('AD-C15 main').unexplainedX), ['FR1/DP2'], '根拠区分が未宣言のXを候補にする');
+  assert.ok(keys(get('AD-C04 flip').unexplainedX).includes('FR2/DP3'));
+  assert.deepEqual(get('AD-C08 main').offDiagonal, [], '対角でも合格と出さない（設計判断の欄がない）');
+  assert.equal(get('AD-S09').offDiagonal, null, '対が未確定なら非対角を出さない');
+  assert.equal(get('AD-S09').unexplainedX, null);
+});
+
 test('AD-S13は粒度が変わったので比較不能、AD-S14は設計行列ではない', () => {
   for (const c of comparisons) {
     const r = compare(c.before, c.after);
@@ -118,6 +129,13 @@ test('対を保った同時の並べ替えで三角化し、対を組み替え�
   rows.frs = [base.frs[1], base.frs[2], base.frs[0]];
   rows.matrix = [base.matrix[1], base.matrix[2], base.matrix[0]];
   assert.deepEqual(judge(rows).order, a.order);
+  // 順序が一意でない行列でも、行の並べ方によらずFRのIDの順で決まる
+  const tie = model(['X00', 'XX0', '00X']);
+  const tieRows = clone(tie);
+  tieRows.frs = [tie.frs[2], tie.frs[0], tie.frs[1]];
+  tieRows.matrix = [tie.matrix[2], tie.matrix[0], tie.matrix[1]];
+  assert.deepEqual(judge(tieRows).order, judge(tie).order);
+  assert.deepEqual(judge(tieRows).triangular, judge(tie).triangular);
   // 対角欠落（AD-S08）は、対を組み替えれば三角になる行列でもinvalid-pairingのまま
   const s08 = judge(model(['XX', 'X0']));
   assert.equal(s08.structure, 'invalid-pairing');
@@ -157,6 +175,13 @@ test('前提を満たさない入力の分類と、理由の順序（1→2→3�
   assert.equal(judge(cond).reasons[0].reason, 'scope');
   assert.equal(judge({ ...cond, scope: { conditions: { bulk_mode: 'include' } } }).structure, 'coupled');
   assert.equal(judge({ ...cond, scope: { conditions: { bulk_mode: 'exclude' } } }).structure, 'decoupled');
+  // 継承したpropertyの名前でも範囲を宣言したとは扱わない
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    const proto = model(['XC', 'XX']);
+    proto.cells['FR1/DP2'] = { condition: name };
+    assert.equal(judge(proto).structure, 'undetermined', name);
+    assert.equal(judge({ ...proto, scope: { conditions: {} } }).structure, 'undetermined', name);
+  }
   const diagUnknown = model(['?0', '0X']);
   assert.equal(judge(diagUnknown).structure, 'undetermined');
   assert.equal(judge(diagUnknown).reasons[0].reason, 'diagonal-unknown');
@@ -193,10 +218,15 @@ test('不正入力は判定を出さず拒否する', () => {
     ['重複した対', { ...ok, pairing: { pairs: [['FR1', 'DP1'], ['FR1', 'DP2']], basis: 'x' } }],
     ['対の欠落', { ...ok, pairing: { pairs: [['FR1', 'DP1']], basis: 'x' } }],
     ['cellsのkey', { ...ok, cells: { 'FR9/DP1': { reason: 'x' } } }],
-    ['basis', { ...ok, cells: { 'FR1/DP2': { basis: 'ok' } } }],
-    ['存在しない制約', { ...ok, cells: { 'FR1/DP2': { constraint: 'K9' } } }],
+    ['basis', { ...ok, cells: { 'FR1/DP1': { basis: 'ok' } } }],
+    ['存在しない制約', { ...ok, cells: { 'FR1/DP1': { constraint: 'K9' } } }],
     ['scopeの値', { ...ok, scope: { conditions: { f: true } } }],
     ['FRの出典の値', { ...ok, frs: [{ ...ok.frs[0], source: 'guess' }, ok.frs[1]] }],
+    ['kindの打ち間違い', { ...ok, kind: 'design-matrix ' }],
+    ['?以外のreason', { ...ok, cells: { 'FR1/DP2': { reason: 'x' } } }],
+    ['C以外のcondition', { ...ok, cells: { 'FR1/DP2': { condition: 'f' } } }],
+    ['0のbasis', { ...ok, cells: { 'FR1/DP2': { basis: 'requirement' } } }],
+    ['候補の上限超過', { ...ok, pairing: { ...ok.pairing, alternatives: Array.from({ length: MAX_ALTERNATIVES + 1 }, () => ({ pairs: ok.pairing.pairs, basis: 'x' })) } }],
     ['上限超過', model(Array.from({ length: MAX_SIZE + 1 }, (_, i) => '0'.repeat(i) + 'X' + '0'.repeat(MAX_SIZE - i)))],
   ];
   for (const [label, m] of bad) {
@@ -212,7 +242,9 @@ test('実体の照合：存在しない参照・行・symbol・対象SHAを拒�
   const files = { 'src/a.ts': 'export function total() {}\n' };
   const resolver = { commitExists: (sha) => sha === SHA, readFile: (sha, p) => (sha === SHA && p in files ? files[p] : null) };
   const withEv = (e) => model(['X0', '0X'], { evidence: [{ id: 'E1', kind: 'code', sha: SHA, ...e }] });
-  assert.equal(judge(withEv({ path: 'src/a.ts', line: 1, symbol: 'total' }), { resolver }).valid, true);
+  assert.equal(judge(withEv({ path: 'src/a.ts', line: 1, symbol: 'total' }), { resolver }).referencesResolved, true);
+  assert.equal(judge(withEv({ path: 'src/none.ts' })).referencesResolved, false, 'resolverなしでは実体を照合していないと出す');
+  assert.equal(judge(withEv({ path: 'src/a.ts', line: 2 }), { resolver }).valid, false, '末尾の改行の後に行はない');
   assert.equal(judge(withEv({ path: 'src/none.ts' }), { resolver }).valid, false);
   assert.equal(judge(withEv({ path: 'src/a.ts', line: 99 }), { resolver }).valid, false);
   assert.equal(judge(withEv({ path: 'src/a.ts', symbol: 'missing' }), { resolver }).valid, false);
@@ -232,6 +264,13 @@ test('gitResolverは対象SHAの実体を読む（一時repository）', () => {
     const resolver = gitResolver(dir);
     assert.equal(judge(m, { resolver }).valid, true);
     assert.equal(judge({ ...m, evidence: [{ ...m.evidence[0], path: 'b.mjs' }] }, { resolver }).valid, false);
+    fs.mkdirSync(path.join(dir, 'sub'));
+    fs.writeFileSync(path.join(dir, 'sub', 'c.mjs'), '1\n');
+    git('add', 'sub');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'sub');
+    const sha2 = git('rev-parse', 'HEAD').trim();
+    const dirRef = { ...m, targetSha: sha2, evidence: [{ id: 'E1', kind: 'code', sha: sha2, path: 'sub' }] };
+    assert.equal(judge(dirRef, { resolver }).valid, false, 'directoryは根拠のfileではない');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -288,6 +327,23 @@ test('前後比較：意味・粒度・範囲がそろうときだけ比べ、�
   scoped.dps[1].changeScope = '入出力は固定';
   assert.equal(compare(before, scoped).structure, 'incomparable');
   assert.equal(compare(before, { ...fixed, level: 'L1' }).structure, 'incomparable');
+  // Xを範囲外の条件付き（C）に言い換える、Cの条件を差し替える、根拠区分を貼り替える
+  const scopeF = { conditions: { f: 'exclude', g: 'exclude' } };
+  const xBefore = model(['XX', 'XX'], { scope: scopeF });
+  const xAfter = model(['XC', 'XX'], { scope: scopeF });
+  xAfter.cells['FR1/DP2'] = { condition: 'f' };
+  assert.equal(compare(xBefore, xAfter).structure, 'incomparable');
+  const cAfter = clone(xAfter);
+  cAfter.cells['FR1/DP2'] = { condition: 'g' };
+  assert.equal(compare(xAfter, cAfter).structure, 'incomparable');
+  const labelled = clone(before);
+  labelled.cells['FR1/DP2'] = { basis: 'requirement' };
+  assert.equal(compare(before, labelled).structure, 'incomparable');
+  // 対が未確定のモデルは比較しない
+  const unpaired = clone(before);
+  delete unpaired.pairing;
+  assert.equal(compare(unpaired, unpaired).structure, 'incomparable');
+  assert.equal(r.referencesResolved, false);
   // 不正入力は比較しない
   assert.equal(compare(before, { ...fixed, matrix: [] }).valid, false);
 });
@@ -331,6 +387,7 @@ test('CLI：判定は終了コード0、不正入力は2、比較を出力する
     assert.equal(cmp.status, 0, cmp.stderr);
     assert.equal(JSON.parse(cmp.stdout).comparable, true);
     assert.equal(spawnSync(process.execPath, [cli], { encoding: 'utf8' }).status, 1);
+    assert.equal(spawnSync(process.execPath, [cli, good, '--repo', path.join(dir, 'none')], { encoding: 'utf8' }).status, 1, 'Gitを読めないのは読込みの誤り');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

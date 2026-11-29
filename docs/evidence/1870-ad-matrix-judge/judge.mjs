@@ -12,6 +12,10 @@ export const MODEL_SCHEMA = 'asc-ad-model/v1';
 export const RESULT_SCHEMA = 'asc-ad-judgement/v1';
 export const COMPARE_SCHEMA = 'asc-ad-comparison/v1';
 export const MAX_SIZE = 500;
+export const MAX_ALTERNATIVES = 16;
+export const MAX_EVIDENCE = 5000;
+// 設計行列ではないと宣言された入力の種類（not-applicableを返す）。それ以外のkindは不正入力。
+export const NON_MATRIX_KINDS = new Set(['import-graph', 'dsm']);
 export const SCOPE_NOTE =
   '入力モデルの構造を検査した結果であり、独立公理の成立、モデル（FR/DPの抽出・セル・根拠の内容）の正しさ、制約の充足、設計の妥当性は判定していない';
 
@@ -23,6 +27,8 @@ const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const ID = /^[^\s/]+$/;
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// 継承したpropertyを読まない（条件名がconstructor等でも範囲を宣言したと扱わない）
+const own = (o, k) => (isObj(o) && Object.hasOwn(o, k) ? o[k] : undefined);
 const text = (v) => typeof v === 'string' && v.trim() !== '';
 const posInt = (v) => Number.isInteger(v) && v > 0;
 export const cellKey = (fr, dp) => `${fr}/${dp}`;
@@ -35,7 +41,10 @@ export function validate(m, { resolver } = {}) {
   if (m.schema !== MODEL_SCHEMA) err(`schemaが${MODEL_SCHEMA}ではない`);
   if (!text(m.id)) err('idがない');
   if (!text(m.kind)) err('kindがない');
-  if (m.kind !== 'design-matrix') return errors;
+  if (m.kind !== 'design-matrix') {
+    if (text(m.kind) && !NON_MATRIX_KINDS.has(m.kind)) err(`kindが不正: ${m.kind}（design-matrix・${[...NON_MATRIX_KINDS].join('・')}）`);
+    return errors;
+  }
   if (typeof m.targetSha !== 'string' || !SHA.test(m.targetSha)) err('targetShaが40桁または64桁の16進ではない');
   if (!text(m.level)) err('level（階層・粒度）がない');
 
@@ -66,6 +75,7 @@ export function validate(m, { resolver } = {}) {
   // 根拠
   const evIds = new Set();
   if (!Array.isArray(m.evidence)) err('evidenceが配列ではない');
+  else if (m.evidence.length > MAX_EVIDENCE) err(`evidenceが${MAX_EVIDENCE}件を超える`);
   for (const [i, e] of (Array.isArray(m.evidence) ? m.evidence : []).entries()) {
     if (!isObj(e) || typeof e.id !== 'string' || !ID.test(e.id)) {
       err(`evidence[${i}]のidが不正`);
@@ -159,6 +169,9 @@ export function validate(m, { resolver } = {}) {
         if (ch === '?' && !text(a.reason)) err(`matrix ${key}: ?に未確認の理由（reason）がない`);
         if (ch === 'C' && !text(a.condition)) err(`matrix ${key}: Cに条件（condition）がない`);
         if (ch === 'C' && a.evidence === undefined && m.matrixEvidence === undefined) err(`matrix ${key}: Cに根拠がない`);
+        if (a.reason !== undefined && ch !== '?') err(`cells ${key}: reasonは?のセルだけに付ける（${ch}）`);
+        if (a.condition !== undefined && ch !== 'C') err(`cells ${key}: conditionはCのセルだけに付ける（${ch}）`);
+        if ((a.basis !== undefined || a.constraint !== undefined) && ch !== 'X' && ch !== 'C') err(`cells ${key}: basis・constraintはX・Cのセルだけに付ける（${ch}）`);
       }),
     );
   }
@@ -185,6 +198,7 @@ export function validate(m, { resolver } = {}) {
     checkPairs(m.pairing, 'pairing');
     if (isObj(m.pairing) && m.pairing.alternatives !== undefined) {
       if (!Array.isArray(m.pairing.alternatives)) err('pairing.alternativesが配列ではない');
+      else if (m.pairing.alternatives.length > MAX_ALTERNATIVES) err(`pairing.alternativesが${MAX_ALTERNATIVES}件を超える`);
       else m.pairing.alternatives.forEach((a, i) => checkPairs(a, `pairing.alternatives[${i}]`));
     }
   }
@@ -200,7 +214,8 @@ export function validate(m, { resolver } = {}) {
           err(`evidence ${e.id}: 存在しない参照 ${e.sha.slice(0, 12)}:${e.path}`);
           continue;
         }
-        if (e.line !== undefined && e.line > body.split('\n').length) err(`evidence ${e.id}: ${e.path}に${e.line}行目がない`);
+        const lines = body === '' ? 0 : body.split('\n').length - (body.endsWith('\n') ? 1 : 0);
+        if (e.line !== undefined && e.line > lines) err(`evidence ${e.id}: ${e.path}に${e.line}行目がない`);
         if (e.symbol !== undefined && !body.includes(e.symbol)) err(`evidence ${e.id}: ${e.path}にsymbol「${e.symbol}」がない`);
       }
     }
@@ -222,6 +237,7 @@ export function gitResolver(dir) {
     },
     readFile: (sha, p) => {
       try {
+        if (git(['cat-file', '-t', `${sha}:${p}`]).trim() !== 'blob') return null;
         return git(['show', `${sha}:${p}`]);
       } catch {
         return null;
@@ -231,8 +247,8 @@ export function gitResolver(dir) {
   };
 }
 
-// 強連結成分（Tarjan）。nodesは0..n-1、outは隣接list。大きさ2以上の成分を、要素の昇順・最小要素の昇順で返す。
-function sccs(n, out) {
+// 強連結成分（Tarjan）。nodesは0..n-1、outは隣接list。大きさ2以上の成分を、rank（FRのIDの順）の昇順で返す。
+function sccs(n, out, rank) {
   let index = 0;
   const idx = new Array(n).fill(-1);
   const low = new Array(n).fill(0);
@@ -257,15 +273,15 @@ function sccs(n, out) {
         on[w] = false;
         comp.push(w);
       } while (w !== v);
-      if (comp.length > 1) found.push(comp.sort((a, b) => a - b));
+      if (comp.length > 1) found.push(comp.sort((a, b) => rank[a] - rank[b]));
     }
   };
   for (let v = 0; v < n; v++) if (idx[v] === -1) visit(v);
-  return found.sort((a, b) => a[0] - b[0]);
+  return found.sort((a, b) => rank[a[0]] - rank[b[0]]);
 }
 
 // 対i（FR i とその対のDP）を節点とし、DP jがFR iへ影響するとき j→i の辺を作る。
-function analyze(n, eff, unknownAsX) {
+function analyze(n, eff, unknownAsX, rank) {
   const out = Array.from({ length: n }, () => []);
   const indeg = new Array(n).fill(0);
   let edges = 0;
@@ -279,17 +295,14 @@ function analyze(n, eff, unknownAsX) {
         edges++;
       }
     }
-  const comps = sccs(n, out);
+  const comps = sccs(n, out, rank);
   if (comps.length) return { class: 'coupled', comps };
-  // Kahn法。決定論のため、入次数0の節点のうち最小の番号から取る。
+  // Kahn法。決定論のため、入次数0の節点のうちFRのIDが最小のものから取る（行の並べ方に依らない）。
   const done = new Array(n).fill(false);
   const order = [];
   for (let step = 0; step < n; step++) {
     let v = -1;
-    for (let u = 0; u < n; u++) if (!done[u] && indeg[u] === 0) {
-      v = u;
-      break;
-    }
+    for (let u = 0; u < n; u++) if (!done[u] && indeg[u] === 0 && (v === -1 || rank[u] < rank[v])) v = u;
     done[v] = true;
     order.push(v);
     for (const w of out[v]) indeg[w]--;
@@ -304,7 +317,7 @@ function classifyPairs(m, pairs, basisOk) {
   const fi = new Map(m.frs.map((f, i) => [f.id, i]));
   const di = new Map(m.dps.map((d, j) => [d.id, j]));
   const cells = m.cells ?? {};
-  const conds = m.scope?.conditions ?? {};
+  const conds = m.scope?.conditions;
   const grid = m.matrix.map((row) => [...row]);
   const raw = (i, j) => grid[i][j];
   const reasons = [];
@@ -318,7 +331,7 @@ function classifyPairs(m, pairs, basisOk) {
   m.matrix.forEach((row, i) =>
     [...row].forEach((ch, j) => {
       const key = cellKey(m.frs[i].id, m.dps[j].id);
-      if (ch === 'C' && conds[cells[key].condition] === undefined) unscoped.push({ cell: key, condition: cells[key].condition });
+      if (ch === 'C' && own(conds, cells[key].condition) === undefined) unscoped.push({ cell: key, condition: cells[key].condition });
     }),
   );
   if (unscoped.length) reasons.push({ label: 'undetermined', reason: 'scope', detail: unscoped });
@@ -332,7 +345,7 @@ function classifyPairs(m, pairs, basisOk) {
   const effAt = (i, j) => {
     const ch = raw(i, j);
     if (ch !== 'C') return ch;
-    const v = conds[cells[cellKey(m.frs[i].id, m.dps[j].id)].condition];
+    const v = own(conds, cells[cellKey(m.frs[i].id, m.dps[j].id)].condition);
     return v === 'include' ? 'X' : v === 'exclude' ? '0' : '?';
   };
   if (col && !unscoped.length) {
@@ -385,14 +398,17 @@ function classifyPairs(m, pairs, basisOk) {
     dps: order.map((v) => m.dps[col[v]].id),
     rows: order.map((i) => order.map((j) => raw(i, col[j])).join('')),
   });
-  const lowR = analyze(n, eff, false);
+  const ids = m.frs.map((f) => f.id);
+  const rankOf = new Map([...ids].sort().map((id, r) => [id, r]));
+  const rank = ids.map((id) => rankOf.get(id));
+  const lowR = analyze(n, eff, false, rank);
   let out;
   if (!unknowns.length || lowR.class === 'coupled') {
     out = { structure: lowR.class, partial: unknowns.length > 0, reasons: [] };
     if (lowR.order) Object.assign(out, { order: lowR.order.map(nodeRef), triangular: triangular(lowR.order) });
     if (lowR.comps) out.cycles = cyclesOf(lowR.comps, false);
   } else {
-    const highR = analyze(n, eff, true);
+    const highR = analyze(n, eff, true, rank);
     if (highR.class === lowR.class) {
       out = { structure: highR.class, partial: true, reasons: [], order: highR.order.map(nodeRef), triangular: triangular(highR.order) };
     } else {
@@ -402,6 +418,7 @@ function classifyPairs(m, pairs, basisOk) {
         reasons: [{ label: 'undetermined', reason: 'unknown-cells' }],
         bounds: [lowR.class, highR.class],
         lowOrder: lowR.order.map(nodeRef),
+        highOrder: highR.order ? highR.order.map(nodeRef) : null,
         potentialCycles: highR.comps ? cyclesOf(highR.comps, true) : [],
       };
     }
@@ -420,6 +437,7 @@ export function judge(m, { resolver } = {}) {
       id: m.id,
       kind: m.kind,
       structure: 'not-applicable',
+      referencesResolved: Boolean(resolver),
       reasons: [{ label: 'not-applicable', reason: 'not-design-matrix', detail: m.kind }],
       note: SCOPE_NOTE,
     };
@@ -442,9 +460,10 @@ export function judge(m, { resolver } = {}) {
     }
   }
 
-  // 非対角の影響（範囲に含むCを含む）と根拠区分
+  // 非対角の影響（範囲に含むCを含む）と根拠区分。対が確定しないときは非対角を定められないので出さない。
+  const pairingDetermined = basisOk && r.structure !== 'ambiguous-pairing';
   const cells = m.cells ?? {};
-  const conds = m.scope?.conditions ?? {};
+  const conds = m.scope?.conditions;
   const paired = new Map((p?.pairs ?? []).map(([fr, dp]) => [fr, dp]));
   const offDiagonal = [];
   m.matrix.forEach((row, i) =>
@@ -453,7 +472,7 @@ export function judge(m, { resolver } = {}) {
       const dp = m.dps[j].id;
       if (paired.get(fr) === dp) return;
       const a = cells[cellKey(fr, dp)] ?? {};
-      if (ch === 'X' || (ch === 'C' && conds[a.condition] === 'include')) {
+      if (ch === 'X' || (ch === 'C' && own(conds, a.condition) === 'include')) {
         offDiagonal.push({ fr, dp, cell: ch, basis: a.basis ?? null, constraint: a.constraint ?? null, evidence: a.evidence ?? m.matrixEvidence });
       }
     }),
@@ -470,8 +489,9 @@ export function judge(m, { resolver } = {}) {
     unknownCount,
     provisional: m.frs.some((f) => f.source === 'inferred'),
     assumptions,
-    offDiagonal,
-    unexplainedX: offDiagonal.filter((o) => o.basis === null || o.basis === 'unexplained').map(({ fr, dp, basis }) => ({ fr, dp, basisDeclared: basis !== null })),
+    referencesResolved: Boolean(resolver),
+    offDiagonal: pairingDetermined ? offDiagonal : null,
+    unexplainedX: pairingDetermined ? offDiagonal.filter((o) => o.basis === null || o.basis === 'unexplained').map(({ fr, dp, basis }) => ({ fr, dp, basisDeclared: basis !== null })) : null,
     constraints: (m.constraints ?? []).map((k) => ({ id: k.id, text: k.text, frs: k.frs ?? null, judged: false, outOfScope: k.outOfScope ?? null })),
     syntheticEvidence: m.evidence.some((e) => e.kind === 'synthetic'),
     note: SCOPE_NOTE,
@@ -510,24 +530,36 @@ export function compare(before, after, opts = {}) {
       const ca = cellMap(after);
       const toUnknown = [...cb].filter(([key, ch]) => ch !== '?' && ca.get(key) === '?').map(([key]) => key);
       if (toUnknown.length) reasons.push(`確認済みのセルが未確認（?）になった: ${toUnknown.join(', ')}`);
+      const note = (m, key) => own(m.cells, key) ?? {};
+      const toConditional = [...cb].filter(([key, ch]) => ch !== 'C' && ca.get(key) === 'C').map(([key]) => key);
+      if (toConditional.length) reasons.push(`セルが条件付き（C）になった: ${toConditional.join(', ')}`);
+      const condChanged = [...cb].filter(([key, ch]) => ch === 'C' && ca.get(key) === 'C' && note(before, key).condition !== note(after, key).condition).map(([key]) => key);
+      if (condChanged.length) reasons.push(`Cの条件が変わった: ${condChanged.join(', ')}`);
+      const basisChanged = [...cb]
+        .filter(([key, ch]) => (ch === 'X' || ch === 'C') && ch === ca.get(key))
+        .filter(([key]) => (note(before, key).basis ?? null) !== (note(after, key).basis ?? null) || (note(before, key).constraint ?? null) !== (note(after, key).constraint ?? null))
+        .map(([key]) => key);
+      if (basisChanged.length) reasons.push(`同じ影響の根拠区分・制約の参照が変わった: ${basisChanged.join(', ')}`);
       if (b.unknownCount > a.unknownCount) reasons.push(`未確認（?）が増えた: ${a.unknownCount}→${b.unknownCount}`);
     }
   }
   const summary = (r) => ({
     structure: r.structure,
     partial: r.partial ?? false,
-    offDiagonalX: (r.offDiagonal ?? []).length,
+    offDiagonalX: r.offDiagonal ? r.offDiagonal.length : null,
     cycleGroups: (r.cycles ?? []).length,
     unknowns: r.unknownCount ?? 0,
-    unexplainedX: (r.unexplainedX ?? []).length,
+    unexplainedX: r.unexplainedX ? r.unexplainedX.length : null,
   });
-  if (reasons.length) return { schema: COMPARE_SCHEMA, valid: true, comparable: false, structure: 'incomparable', reasons, before: summary(a), after: summary(b), note: SCOPE_NOTE };
-  const offKeys = (r) => new Set((r.offDiagonal ?? []).map((o) => cellKey(o.fr, o.dp)));
+  if (!reasons.length && (a.offDiagonal === null || b.offDiagonal === null)) reasons.push('FR/DPの対が確定していない');
+  const referencesResolved = Boolean(opts.resolver);
+  if (reasons.length) return { schema: COMPARE_SCHEMA, valid: true, comparable: false, structure: 'incomparable', reasons, referencesResolved, before: summary(a), after: summary(b), note: SCOPE_NOTE };
+  const offKeys = (r) => new Set(r.offDiagonal.map((o) => cellKey(o.fr, o.dp)));
   const ob = offKeys(a);
   const oa = offKeys(b);
   const impacts = (r) => {
     const map = new Map(after.dps.map((d) => [d.id, []]));
-    for (const o of r.offDiagonal ?? []) map.get(o.dp).push(o.fr);
+    for (const o of r.offDiagonal) map.get(o.dp).push(o.fr);
     return map;
   };
   const ib = impacts(a);
@@ -538,6 +570,7 @@ export function compare(before, after, opts = {}) {
     schema: COMPARE_SCHEMA,
     valid: true,
     comparable: true,
+    referencesResolved,
     structure: { before: a.structure, after: b.structure },
     before: sa,
     after: sb,
@@ -574,14 +607,17 @@ function main(argv) {
     return 1;
   }
   const resolver = repo ? gitResolver(repo) : undefined;
-  const result = isCompare ? compare(models[0], models[1], { resolver }) : judge(models[0], { resolver });
-  if (resolver && result.valid && !isCompare && result.targetSha) {
-    let head;
+  let head = null;
+  if (resolver) {
     try {
       head = resolver.head();
     } catch {
-      head = null;
+      process.stderr.write(`Git repositoryを読めない: ${repo}\n`);
+      return 1;
     }
+  }
+  const result = isCompare ? compare(models[0], models[1], { resolver }) : judge(models[0], { resolver });
+  if (resolver && result.valid && !isCompare && result.targetSha) {
     result.repo = { head, targetIsHead: head === result.targetSha };
   }
   process.stdout.write(JSON.stringify(result, null, 1) + '\n');
