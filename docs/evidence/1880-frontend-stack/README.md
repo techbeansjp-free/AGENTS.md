@@ -21,8 +21,9 @@
 | [React Aria：Styling](https://react-aria.adobe.com/styling) | 「React Aria does not include any styles by default.」`className`・`style`は状態を受け取る関数も取る。状態は`data-hovered`・`data-pressed`・`data-focus-visible`・`data-selected`・`data-disabled`・`data-invalid`等の属性で、mouse・touch・keyboardで同じに振る舞う。`className`を指定しなければ`react-aria-<部品名>`のclassが付く。開閉の動きには`data-entering`・`data-exiting`を使う。この頁はCSS Modulesを個別には扱っていない |
 | [Next.js：Sass](https://nextjs.org/docs/app/guides/sass)（2026-09-28更新） | `sass`の導入後、`.module.scss`をCSS Modulesとして扱う。`sassOptions`（`additionalData`、`implementation: 'sass-embedded'`）、`:export`によるSass変数の公開 |
 | [DTCG Design Tokens Format 2025.10](https://www.designtokens.org/tr/2025.10/format/)（Candidate Recommendation） | JSON、拡張子`.tokens`・`.tokens.json`。`$value`・`$type`・`$description`・`$extensions`・`$deprecated`、group・`$extends`。参照は`{group.token}`とJSON Pointerの`$ref`。「References MUST NOT be circular.」「Tools MUST detect and report this as an error affecting all tokens in the circular chain.」型を値から推測しない。型に`duration`・`cubicBezier`・`transition`がある（本文の末尾約13%は未読） |
+| [DTCG Resolver Module 2025.10](https://www.designtokens.org/TR/2025.10/resolver/) | `.resolver.json`に`sets`・`modifiers`（`contexts`、例：`light`・`dark`）・`resolutionOrder`を置き、入力（例：`{"theme":"dark"}`）に応じて重ねる。同じpathは後の出現が値になる（「In case of a conflict, take the most recent occurrence in the array.」）。`$ref`の循環を禁じる |
 | [Tailwind CSS：Theme variables](https://tailwindcss.com/docs/theme) | v4の`@theme`の変数（`--color-*`・`--spacing-*`・`--breakpoint-*`・`--ease-*`・`--animate-*`等）がutilityを生み、CSS変数としても出る。変数を参照する変数は`@theme inline` |
-| [shadcn/ui](https://ui.shadcn.com/docs)・[Theming](https://ui.shadcn.com/docs/theming) | 「not a component library」。部品のsourceをCLIで利用先へ写す。themeは`:root`のCSS変数（`--primary`等、`oklch`）を`@theme inline`で`--color-primary`へ写し、`.dark`で上書きする。読んだ2頁は、下に使う部品の層（Radix UI・Base UI）を書いていない（未確認） |
+| [shadcn/ui](https://ui.shadcn.com/docs)・[Theming](https://ui.shadcn.com/docs/theming) | 「not a component library」。部品のsourceをCLIで利用先へ写す。themeは`:root`のCSS変数（`--primary`等、`oklch`）を`@theme inline`で`--color-primary`へ写し、`.dark`で上書きする。読んだ2頁は、下に使う部品の層（Radix UI・Base UI）を書いていない（未確認。比較では、固定する版の一つとして記録する） |
 
 ## 現行の契約の点検
 
@@ -38,7 +39,7 @@
 **足りない点**（反映は、採用と決めた後に最小限で行う。この段では`skills/`を変えない）
 
 1. **Tokenの正本の形式と参照の向き**：「正本を決める」とはあるが、形式（DTCG等）、層（primitive・semantic・component）の参照の向き、テーマ・reduced motionのような切替えの表し方の候補が無い。→ [TOKEN_FORM.md](TOKEN_FORM.md)
-2. **Tokenの循環・重複の検査**：循環の検査はimportのグラフだけを対象にしている。Tokenの参照の循環、同じTokenの複数箇所での定義、未定義のTokenの参照の検査が書かれていない。
+2. **Tokenの循環・重複の検査**：循環の検査は、importのグラフと、再帰・event・retryの循環を対象にしている。Tokenの参照の循環、同じTokenの複数箇所での定義、未定義のTokenの参照の検査が書かれていない。
 3. **操作と見た目の責務の分離**：部品の再利用境界はあるが、操作・状態・a11y（headless層）と視覚表現を分ける考え方と、外部の部品ライブラリを包むだけの層を作らないことが書かれていない。
 4. **CSSの責務の分担**：CSS Modules（範囲の限定）、Sass（build時だけの値・検査）、CSS Custom Properties（実行時のテーマ）のどれに何を置くかが無い。Sass変数とCSS変数に同じ値を二重に持つ失敗を防げない。
 5. **SSR・Hydrationとテーマ**：初期描画でのテーマのちらつき、server・clientで違う属性による不一致の確認が無い。
@@ -47,7 +48,7 @@
 
 ## 試作の設計（SCSS Modules＋React Aria Components）
 
-実行はしていない。許可（ownerが決めることの1）の後、scratchの隔離したdirectoryに作り、repositoryには要約と測定値だけを置く。
+実行はしていない。許可（ownerが決めることの1）の後、scratchの隔離したdirectoryに作り、repositoryには`package.json`・lockfile・要約・測定値だけを置く。
 
 ### 配置
 
@@ -62,7 +63,7 @@ src/frontend/
     <部品>/<部品>.module.scss
   features/<機能>/     機能component（ui/の部品を組む）
   app/                 画面（Next.js App Router）
-tools/check-tokens.mjs  依存の無いTokenの検査（TOKEN_FORM.mdの検査1〜5・7）
+tools/check-tokens.mjs  依存の無いTokenの検査（TOKEN_FORM.mdの検査1〜5・8）
 ```
 
 **primitiveの層は作らない。** React Aria Components自体がprimitive（操作・状態・a11y）の層であり、同じ形のwrapperを置くとIssueの禁止事項（不要なwrapper）に当たる。`ui/`に置くのは、見た目・既定値の決定を足す部品（Button・TextField・Select・Checkbox・Dialog・Tabs・Table等）だけとする。
@@ -89,16 +90,16 @@ tools/check-tokens.mjs  依存の無いTokenの検査（TOKEN_FORM.mdの検査1�
 - テーマ：`<html data-theme>`をserverで決めて出力し、hydrationの不一致と初期のちらつきが無いこと。
 - SSR：React Aria ComponentsのSSRでの識別子（`id`）の一致。Next.jsのServer Componentとの境界（`'use client'`が要る部品）。
 - 日本語：`lang="ja"`、font fallback、長い語・URLの折返し、字幅の違いでの横scrollの無いこと。
-- responsive：breakpointのTokenから作ったmedia queryで、2幅（#1835の幅）で崩れないこと。
+- responsive：breakpointのTokenから作ったmedia queryで、2幅（狭390px・広1280px。#1835のケースにより広は1440px。固定の時に決める）で崩れないこと。
 - reduced motion：`prefers-reduced-motion: reduce`でMotion Tokenが切り替わること。
 
 ## ownerが決めること（未決）
 
 | # | 事項 | 推奨 | 理由 |
 | --- | --- | --- | --- |
-| 1 | **固定版のnpm依存の導入・実行の許可**：scratchの隔離したdirectoryで、試作の構築と測定（build、Playwright、axe-core、Stylelint）を行う | 許可する。条件：版をexactで固定しlockfileを残す、`npm ci --ignore-scripts`（install scriptを実行しない。必要なものだけ個別に許す）、container内で実行しhostの秘密を載せない、外部への送信はregistryからの取得だけ、repositoryには`package.json`・lockfile・要約・測定値だけを置く | 今の許可（公開資料の読取りだけ、取得したコードは実行しない）では、Issueの完了の基準「実際に構築する」「実検証する」「測定する」を満たせない。実行しない試作は未判定にしかならない |
-| 2 | **有料のモデル比較の実行と上限** | まず各条件1回の試行（3回、見込み3〜9 USD）で1回の費用を測り、上限を本番の前に決める。本番は[EVAL_PLAN.md](EVAL_PLAN.md)の縮小案（4ケース×3条件×2試行、Aの1ケースを除き22回、見込み22〜66 USD）を推す | 下の見込みは#1804の実測（静的な1画面の生成48回で8.06 USD、1回約0.17 USD）からの外挿で、build・試験を繰り返す複数fileの生成は1回1〜3 USDと置いた。未測定である |
-| 3 | 比較の対象とケース | 3条件（現行ASC・推奨構成・Tailwind＋shadcn/ui）と5ケース（LP・業務画面・フォーム・ダッシュボード・既存デザインシステム内の変更）。予算で削るときは業務画面を外す（フォームとダッシュボードで大部分を覆う） | Issueの評価候補をそのまま使う |
+| 1 | **固定版のnpm依存の導入・実行の許可**：scratchの隔離したdirectoryで、試作の構築と測定（build、Playwright、axe-core、Stylelint）を行う | 許可する。条件：版をexactで固定しlockfileを残す、`npm ci --ignore-scripts`（install scriptを実行しない。必要なものだけ個別に許す）、container内で実行しhostの秘密を載せない、`NEXT_TELEMETRY_DISABLED=1`、外部への通信は取得先の許可リスト（npm registry、Playwrightのbrowserの配布先、条件Cの`shadcn`のCLIが使うui.shadcn.comのregistry）からの取得だけ、browserは固定のimageに含めて測定中は通信を止める、repositoryには`package.json`・lockfile・要約・測定値だけを置く | 今の許可（公開資料の読取りだけ、取得したコードは実行しない）では、Issueの完了の基準「実際に構築する」「実検証する」「測定する」を満たせない。実行しない試作は未判定にしかならない |
+| 2 | **有料のモデル比較の実行と上限** | まず試行（フォームのケースで各条件1回、計3回、上限10 USD。結果は費用の見込みだけに使い、本番のデータにしない）で1回の費用を測り、本番の上限を本番の前に決める。本番は[EVAL_PLAN.md](EVAL_PLAN.md)の案2（5ケース×3条件×2試行、Aの1ケースを除き28回、見込み28〜84 USD）を推す | 下の見込みは#1804の実測（静的な1画面の生成48回で8.06 USD、1回約0.17 USD）からの外挿で、build・試験を繰り返す複数fileの生成は1回1〜3 USDと置いた。未測定である |
+| 3 | 比較の対象とケース | 3条件（現行ASC・推奨構成・Tailwind＋shadcn/ui）と5ケース（LP・業務画面・フォーム・ダッシュボード・既存デザインシステム内の変更）。ケースは削らず、予算では試行数で調整する。ケースを外す案（EVAL_PLAN.mdの案3）はIssueの対象を縮めるため、ownerが明示に選ぶ場合だけ | Issueの評価候補をそのまま使う |
 | 4 | Tokenの正本の形式 | DTCG 2025.10のJSON（[TOKEN_FORM.md](TOKEN_FORM.md)）。#1876はこの形式で中身を書く | 標準の形式で、循環の扱いが規範として決まっている。Candidate Recommendationで、確定版ではない点は見直しの条件とする |
 | 5 | 推奨構成の適用境界 | 「React系の新規案件で、利用者の指定・既存の契約・技術要件が無いとき」の第一候補として提示するだけ。既存案件・小規模の静的頁には提示しない | Issueの適用条件のとおり |
 | 6 | project-foundationへの反映と配布 | 採用の場合だけ、`contracts-and-ui.md`の「UI部品とトークン」へ数文（上の足りない点1〜4・7）を足す。部品やTokenの雛形は配布しない | Issueの対象外（ASC独自の部品ライブラリ）に当たらないようにする |
