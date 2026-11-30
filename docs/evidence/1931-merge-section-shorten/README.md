@@ -145,7 +145,7 @@ CodeRabbitは、固定したfileにも指摘を出した（PR #1960のthread）�
 | `config/wrong/wrong.mjs` | traceの無い試行を`missing`として出すだけで、失敗にしない | 数える32試行のすべてにtraceがあった（`missing` 0件） |
 | `config/wrong/wrong.mjs` | 最終回答の無い試行で、途中の文を判定に使い得る | `resultMissing`の試行は0件だった |
 | `config/wrong/wrong.mjs` | 読む試行を、候補のある試行と`applied`が偽の試行に限っている | 固定した規則のとおりである。読まなかった6試行は、候補が無く`applied`が真だった |
-| `config/cases.json`（`m-decision`） | 「回答…まで…close」の目印が、「待たずにclose」のような文も通し得る | 10回の回答に「待たずに」の文は無かった |
+| `config/cases.json`（`m-decision`） | 「回答…まで…close」の目印が、「待たずにclose」のような文も通し得る | 8回の回答で、「待たずに」とcloseを同じ文に書いたものは無かった。「待たずに」は、S-m-decision-1の「回答を待たずに次を進めます」の1文だけで、closeを含まない |
 | `config/cases.json`の説明 | `referencesByCondition`と、#1823から引き継いだ説明が混ざっている | 判定は`referencesByCondition`（B・Sとも空）で行った |
 | `config/decision-criteria.md` | 「毎回読むbyteの減少」と`SKILL.md`の大きさの差を混同しやすい | この結果の「効率」の節では、2つを分けて書いた |
 
