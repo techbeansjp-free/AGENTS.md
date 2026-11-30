@@ -88,7 +88,7 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 | 結果の独立レビュー（opus） | 2.0250 | 24.9334 |
 | 層3の判断者の変更：Fableのprobe（校正の組P6060を1回、`claude-fable-5-2`） | 0.0912 | 25.0246 |
 
-Codexの呼出し（校正108回・適用42回）は費用の報告が無い（ChatGPTの契約の内）。停止の線32 USDまでの残りは6.98 USD（未記録の項目を除く。2026-11-30、Fableのprobeの後）。
+Codexの呼出し（校正108回・適用42回）は費用の報告が無い（ChatGPTの契約の内）。停止の線は、計画の変更で38 USD（上限40 USD）に変えた（[config/plan-change-layer3.md](config/plan-change-layer3.md)、#1890のcomment 7264980098）。残りは12.98 USD（未記録の項目を除く。2026-11-30、Fableのprobeの後）。
 
 ## 生の記録の保管（commitしない）
 

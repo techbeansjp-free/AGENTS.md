@@ -35,4 +35,6 @@
 | 協議（21組） | 21 | 約2.3 |
 | 計 | 64 | 約6.7 |
 
-Codexは費用の報告が無い（ChatGPTの契約の内）。独立レビュー（opus、1回約2 USD）を足すと、停止の線32 USDを超える見込みになる。
+Codexは費用の報告が無い（ChatGPTの契約の内）。独立レビュー（opus、1回約2 USD）を足すと、停止の線32 USDを超える見込みだった。
+
+**費用の上限の変更**（計画の変更、実行の前）：進行役が、ownerの規則「推奨で費用を決めればいい」に基づき、上限を35→40 USD、停止の線を32→38 USDに変えた（[#1890のcomment 7264980098](https://github.com/techbeansjp-free/AGENTS.md/issues/1890#issuecomment-7264980098)、2026-11-30）。`decision-criteria.md`の費用の行は書き換えず、この変更の後は40 USD・38 USDで止める。生成の台帳の上限（21 USD、`conditions.json`）は変えない（生成は終えている）。Fableの1回目・協議は、それぞれ`--cap-usd`で4.8 USD・2.8 USDまでとし、各段階の前に累計が38 USDに届かないことを確かめる。
