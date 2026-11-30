@@ -316,7 +316,8 @@ export function assertSymlinksStayInside(names,targets){
 /**
  * After creation, resolve each link again with the file system itself: lstat decides which components are links,
  * with the folding of the actual file system. Components that do not exist are applied lexically (#1972).
- * This guards the walk above; it should never be the first to refuse.
+ * The directory of each link is resolved the same way, so the check does not rely on the creation order. It guards the
+ * walk above for name mappings that walk cannot know, such as those of a network file system.
  */
 export function assertCreatedLinksStayInside(root,targets){
  const gitFile=fs.lstatSync(path.join(root,'.git'));
@@ -336,7 +337,7 @@ export function assertCreatedLinksStayInside(root,targets){
    }
    return parts;
   };
-  walk(name.split('/').slice(0,-1),target);
+  walk(walk([],name.split('/').slice(0,-1).join('/')),target);
  }
 }
 
@@ -401,9 +402,11 @@ export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}
  }catch(error){
   // Never leave a link that may escape, whichever step failed; the rest of the partly created worktree is kept for
   // inspection. Only symbolic links are removed: under name folding a path may now denote a directory or file.
+  const left=[];
   for(const {name} of targets){const file=path.join(destination,name);
-   try{if(fs.lstatSync(file).isSymbolicLink())fs.unlinkSync(file);}catch(cleanup){if(cleanup?.code!=='ENOENT')throw cleanup;}}
-  throw Object.assign(Error(`${error.message} The symlinks were removed again; the partly created worktree ${destination} and branch ${branch} are kept for inspection.`),{cause:error});
+   try{if(fs.lstatSync(file).isSymbolicLink())fs.unlinkSync(file);}catch(cleanup){if(cleanup?.code!=='ENOENT')left.push(`${JSON.stringify(name)} (${cleanup?.code??cleanup})`);}}
+  const removal=left.length?` These symlinks could not be removed; delete them before using the worktree: ${left.join(', ')}.`:' The symlinks were removed again.';
+  throw Object.assign(Error(`${error.message}${removal} The partly created worktree ${destination} and branch ${branch} are kept for inspection.`),{cause:error});
  }
  git(destination,'read-tree',head);
  return {...assertWorkLocation(destination),branch,base:head,issue,slug};

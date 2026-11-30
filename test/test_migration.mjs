@@ -492,9 +492,35 @@ test('a symlink that fails to be created removes the links made before it (#1972
  const f=fixture(t);withEntry(f,'120000','first','AGENTS.md');withEntry(f,'120000','second','AGENTS.md');f.git('commit','-qm','links');
  const original=fs.symlinkSync;let calls=0;
  t.mock.method(fs,'symlinkSync',(...args)=>{if(++calls===2)throw Object.assign(Error('injected'),{code:'EIO'});return original(...args);});
- assert.throws(()=>createWorktree(f.source,{issue:1972,type:'fix',slug:'partial-links'}),/Create symlink "second" .*\(EIO\)\. The symlinks were removed again; .* are kept for inspection/);
+ assert.throws(()=>createWorktree(f.source,{issue:1972,type:'fix',slug:'partial-links'}),/Create symlink "second" .*\(EIO\)\. The symlinks were removed again\. The partly created worktree .* are kept for inspection/);
  const [kept]=fs.readdirSync(path.join(f.source,'.worktrees'));assert(kept,'the partly created worktree is kept');
  assert.throws(()=>fs.lstatSync(path.join(f.source,'.worktrees',kept,'first')),/ENOENT/);assert.equal(fs.readFileSync(path.join(f.source,'.worktrees',kept,'AGENTS.md'),'utf8'),'Owner instructions');
+});
+test('cleanup after a refused creation removes only symlinks and reports what it could not remove (#1972)',{skip:process.platform==='win32'},t=>{
+ const f=fixture(t);withEntry(f,'120000','first','second');withEntry(f,'120000','second','AGENTS.md');f.git('commit','-qm','links');
+ const original=fs.symlinkSync;let calls=0;
+ // The second link name now denotes a directory, as under name folding; cleanup must keep it.
+ t.mock.method(fs,'symlinkSync',(target,file)=>{if(++calls===2){fs.mkdirSync(file);throw Object.assign(Error('exists'),{code:'EEXIST'});}return original(target,file);});
+ assert.throws(()=>createWorktree(f.source,{issue:1972,type:'fix',slug:'folded-directory'}),/The symlinks were removed again/);
+ const kept=path.join(f.source,'.worktrees',fs.readdirSync(path.join(f.source,'.worktrees'))[0]);
+ assert(fs.lstatSync(path.join(kept,'second')).isDirectory());assert.throws(()=>fs.lstatSync(path.join(kept,'first')),/ENOENT/);
+ t.mock.restoreAll();
+ // The check after creation refuses a link that the file system resolves outside, and the link is removed.
+ const readlink=fs.readlinkSync;t.mock.method(fs,'readlinkSync',(file,...rest)=>path.basename(String(file))==='second'?'../..':readlink(file,...rest));
+ assert.throws(()=>createWorktree(f.source,{issue:1972,type:'fix',slug:'escapes-after'}),/resolves outside the worktree on this file system\. .*The symlinks were removed again/s);
+ const after=fs.readdirSync(path.join(f.source,'.worktrees')).map(name=>path.join(f.source,'.worktrees',name)).find(dir=>dir.endsWith('-escapes-after'));
+ assert.throws(()=>fs.lstatSync(path.join(after,'first')),/ENOENT/);assert.throws(()=>fs.lstatSync(path.join(after,'second')),/ENOENT/);
+ t.mock.restoreAll();
+ // A link that cannot be removed is named instead of claiming removal.
+ const unlink=fs.unlinkSync;t.mock.method(fs,'readlinkSync',(file,...rest)=>path.basename(String(file))==='second'?'../..':readlink(file,...rest));
+ t.mock.method(fs,'unlinkSync',file=>{if(path.basename(String(file))==='first')throw Object.assign(Error('denied'),{code:'EPERM'});return unlink(file);});
+ assert.throws(()=>createWorktree(f.source,{issue:1972,type:'fix',slug:'cannot-remove'}),error=>{assert.match(error.message,/These symlinks could not be removed; delete them before using the worktree: "first" \(EPERM\)/);assert.doesNotMatch(error.message,/removed again/);return true;});
+});
+test('the check after creation also resolves the directory of each link (#1972)',{skip:process.platform==='win32'},t=>{
+ const root=tempDir('asc-created-parent-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const work=path.join(root,'work');fs.mkdirSync(work);fs.writeFileSync(path.join(work,'.git'),'gitdir: elsewhere\n');
+ fs.symlinkSync('.',path.join(work,'d'));fs.symlinkSync('../x',path.join(work,'l2'));
+ assert.throws(()=>assertCreatedLinksStayInside(work,[{name:'d',target:'.'},{name:'d/l2',target:'../x'}]),/Symlink "d\/l2" .*resolves outside the worktree on this file system/);
 });
 test('the check after creation resolves links with the file system itself (#1972)',{skip:process.platform==='win32'},t=>{
  const root=tempDir('asc-created-links-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
