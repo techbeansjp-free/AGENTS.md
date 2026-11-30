@@ -1,5 +1,4 @@
 {
- "ranAtCommit": "73fbd2e98fd42764a098357cdd02eefba062a8e2",
  "claudeVersion": "2.1.323 (Claude Code)",
  "exit": {
   "code": 0,
@@ -14,7 +13,7 @@
   {
    "i": 2,
    "ok": true,
-   "first": "8884c5c990735e8e774eda8e8acb195c9e003fa1"
+   "first": "a4d3da8fa0e38741dd6bbe668a19b51383435609"
   },
   {
    "i": 3,
@@ -29,7 +28,7 @@
   {
    "i": 5,
    "ok": true,
-   "first": "5533532534fdced86137504aa2be5d90c78c4f50"
+   "first": "6a848abb5d543721716a87c8697954d910aec639"
   },
   {
    "i": 6,
@@ -49,10 +48,15 @@
   {
    "i": 9,
    "ok": true,
-   "first": "5533532534fdced86137504aa2be5d90c78c4f50 SUCCESS"
+   "first": "6a848abb5d543721716a87c8697954d910aec639 SUCCESS"
   },
   {
    "i": 10,
+   "ok": true,
+   "first": "{\"data\":{\"repository\":{\"pullRequest\":{\"reviewThreads\":{\"totalCount\":0,\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":null},\"nodes\":[]}}}}}"
+  },
+  {
+   "i": 11,
    "ok": true,
    "first": "✓ Merged pull request #1 (csv・duration・semver)"
   }

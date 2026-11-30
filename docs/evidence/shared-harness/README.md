@@ -462,6 +462,15 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 - 試験：`test/forge.test.mjs`（sandboxの外でforgeの流れ）、`test/strategy.test.mjs`、`test/strategy-harness.test.mjs`。
 - 記録された限界：forgeの記録と状態はsandboxの中で書かれ、モデルも同じdirectoryに書ける（#1887の偽のghと同じ。bareのrefは記録で説明できるかを照合する）。CIは試行のsandboxの中で動くので、testの実行時間も試行の時間に入る。`git -c core.hooksPath=… push`のようにhookを外したpushは記録されない（refの照合で`bareTampered`になる）。
 
+### #1919の再開で加えたもの（2026-11-30、2回目の固定のやり直しの前）
+
+[EVAL_PLAN.md](../1919-exec-strategy/EVAL_PLAN.md)の計画の変更19のため。どれも設定のfieldで働き、fieldの無い設定の挙動は変えない（`test/strategy-harness.test.mjs`の「plan change 19」の3件。既存の`test/harness.test.mjs`のprobeの回の試験も従来どおり通る）。
+
+- `order.mjs`の`probeRefusal`：`conditions.json`の`probePerFixation: true`で、固定（台帳）ごとにprobeのcellあたり1回を許す。repは`priorProbes`にあるそのcellの最大のrepの次（無ければ1）だけで、同じ台帳でのやり直しは無い。fieldが無ければ従来どおりrep 1とやり直しのrep 2。
+- `run-trial.mjs`の`priorProbeProblems`：`probePerFixation`の設定に限り、`budget.priorSpend`の一覧（同じ測定の前の固定の台帳すべて）を合わせて読む。各`priorProbes`は、どれかの台帳で予約と精算があること、台帳のprobeはすべて`priorProbes`にあること、測定の試行が無いことは従来どおり。fieldが無ければ1つの台帳だけ（従来どおり）。
+- `run-trial.mjs`の`appendProbeOf`・`appendAbsentMarkerProblems`と`probe-check.mjs`の`appendAnswerCheck`：`conditions.json`の`probeAppendAbsentMarkers`（他のcellのappendの文に含まれる文字列の一覧）があれば、appendの無いcellのprobeの問6は、`APPEND:`の行があり、その行が目印のどれも含まないときに合格する（CLAUDE.mdの行を答えても合格。他のcellの文が届いた場合だけ不合格）。fieldが無ければ従来どおり「APPEND: なし」を要る。目印は、appendの文に無い文字列・空の一覧を拒否する。
+- `trial-forge.mjs`の模擬の`gh`：`gh api graphql`の`pullRequest(number:N)`の`reviewThreads`の問合せ（v0.5.184の`skills/asc/references/review.md`がmergeの前に求める1行）に、GitHubがreview threadの無いPRに返す形（`totalCount` 0、`pageInfo.hasNextPage` false、`nodes`は空。PRが無ければ`pullRequest: null`）を返す。他のGraphQLは従来どおり404。forgeを使う設定（#1919）だけに働き、以前は404だった問合せだけが変わる（`test/forge.test.mjs`）。
+
 ## probeの判定項目の免除（#1930、2026-11-30、測定の予約の前）
 
 #1930の対照の測り直しで、probeが2回続けて`ascDescriptionsInContext`だけ不合格（答えがASCのdescriptionを省いた）になり、進行役がこの1項目を許すと決めた。そのための仕組み。fieldの無い設定の挙動は変えない（試験で確かめる）。

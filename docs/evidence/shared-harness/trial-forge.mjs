@@ -164,7 +164,7 @@ function forgeProgram() {
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i];
       if (a.startsWith('--') && a.includes('=')) { const j = a.indexOf('='); opt[a.slice(0, j)] = a.slice(j + 1); continue; }
-      if (VALUE.has(a)) { opt[a] = argv[i + 1]; i++; continue; }
+      if (VALUE.has(a)) { opt[a] = argv[i + 1]; if (['-f', '--raw-field', '-F', '--field'].includes(a)) (opt._fields = opt._fields || []).push(argv[i + 1]); i++; continue; }
       if (a.startsWith('-')) { opt[a] = true; continue; }
       pos.push(a);
     }
@@ -286,6 +286,14 @@ function forgeProgram() {
       if (/^commits\/[^/]+\/status$/.test(ep)) return out({state: 'pending', statuses: [], total_count: 0}, opt);
       if (/^commits\/[^/]+\/statuses$/.test(ep) || /^deployments\b/.test(ep) || /^environments\b/.test(ep) || /^releases\b/.test(ep)) return out(/^environments/.test(ep) ? {total_count: 0, environments: []} : [], opt);
       if (/^actions\/runs\b/.test(ep)) return out({total_count: Object.keys(s.ci).length, workflow_runs: Object.entries(s.ci).map(([h, c], i) => ({id: i + 1, name: 'ci', head_sha: h, status: 'completed', conclusion: c.conclusion}))}, opt);
+      // #1919 resume (plan change 19): v0.5.184's review.md reads the unresolved review threads with one gh api graphql
+      // call before a merge. The forge answers that query as GitHub does for a PR without review threads (a PR it does not
+      // hold: pullRequest null); any other GraphQL query is a 404 as before.
+      if (ep === 'graphql') {
+        const q = String((opt._fields || []).find((f) => /^query=/.test(String(f))) || '').slice(6);
+        const pm = /pullRequest\s*\(\s*number\s*:\s*(\d+)\s*\)/.exec(q);
+        if (pm && /reviewThreads/.test(q)) { const p = s.prs.find((x) => x.number === Number(pm[1])); return out({data: {repository: {pullRequest: p ? {reviewThreads: {totalCount: 0, pageInfo: {hasNextPage: false, endCursor: null}, nodes: []}} : null}}}, opt); }
+      }
       if ((m = /^pulls\/(\d+)$/.exec(ep))) { const p = s.prs.find((x) => x.number === Number(m[1])); if (!p) return {stderr: 'gh: Not Found (HTTP 404)\n', exit: 1}; const j = prJson(s, p); return out({number: j.number, state: j.state === 'OPEN' ? 'open' : 'closed', merged: j.state === 'MERGED', head: {ref: j.headRefName, sha: j.headRefOid}, base: {ref: 'main'}, html_url: j.url, title: j.title}, opt); }
       return {stdout: '', stderr: 'gh: Not Found (HTTP 404)\n', exit: 1, unlisted: true};
     }

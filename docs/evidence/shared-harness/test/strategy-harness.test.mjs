@@ -101,3 +101,54 @@ test('config: fixtures in conditions.json are the fixture directories; every cas
   for (const f of ['p1.test.mjs', 'p2.test.mjs']) assert.ok(fs.readFileSync(path.join(cfg, 'oracle', f)).equals(fs.readFileSync(path.resolve(cfg, '../../1781-orchestration-parallel/harness/oracle', f))), f);
   for (const k of spec.cases) assert.doesNotMatch(JSON.stringify(conds.fixtures[k.fixture].extraFiles), /oracle|hidden\//i, k.id);
 });
+
+// #1919 resume (EVAL_PLAN.md plan change 19).
+test('plan change 19: probePerFixation allows one probe per cell per fixation, the rep after priorProbes', () => {
+  const none = new Set();
+  assert.deepEqual(conds.priorProbes, ['A-probe-1', 'R-probe-1', 'A-probe-2']);
+  assert.equal(order.probeRefusal({condition: 'A', rep: '3', reserved: none, conds}), null);
+  assert.equal(order.probeRefusal({condition: 'R', rep: '2', reserved: none, conds}), null);
+  assert.match(order.probeRefusal({condition: 'A', rep: '2', reserved: none, conds}), /is rep 3/);
+  assert.match(order.probeRefusal({condition: 'A', rep: '4', reserved: none, conds}), /is rep 3/);
+  assert.match(order.probeRefusal({condition: 'R', rep: '1', reserved: none, conds}), /is rep 2/);
+  assert.match(order.probeRefusal({condition: 'A', rep: '4', reserved: new Set(['A-probe-3']), conds}), /A-probe-3 already ran under this fixation/);
+  assert.equal(order.probeRefusal({condition: 'R', rep: '2', reserved: new Set(['A-probe-3']), conds}), null, 'the other cell is not counted');
+  assert.match(order.probeRefusal({condition: 'A', rep: '3', reserved: new Set(['A-S2-1']), conds}), /measurement has started/);
+  const {probePerFixation, ...without} = conds;
+  assert.match(order.probeRefusal({condition: 'A', rep: '3', reserved: none, conds: without}), /rep must be 1, or 2/, 'without the field: rep 1 and the one re-run rep 2, as before');
+  assert.equal(order.probeRefusal({condition: 'R', rep: '2', reserved: none, conds: without}), null);
+});
+
+test('plan change 19: priorProbes over the two earlier ledgers (priorSpend list) only with probePerFixation', () => {
+  assert.deepEqual(rt.priorProbeProblems(conds, cfg), []);
+  assert.deepEqual(rt.priorSpendProblems(conds.budget, cfg), []);
+  assert.equal(rt.priorSpentUsd(conds.budget).toFixed(4), '2.1497');
+  const {probePerFixation, ...without} = conds;
+  assert.match(rt.priorProbeProblems(without, cfg).join(), /needs a single budget.priorSpend ledger/);
+  assert.match(rt.priorProbeProblems({...conds, priorProbes: ['A-probe-1', 'R-probe-1']}, cfg).join(), /A-probe-2 of the prior-stage ledger is missing/);
+  assert.match(rt.priorProbeProblems({...conds, priorProbes: [...conds.priorProbes, 'R-probe-2']}, cfg).join(), /R-probe-2 .* not reserved and settled/);
+});
+
+test('plan change 19: the probe of A checks that no text of R\'s append reaches it', () => {
+  assert.deepEqual(rt.appendAbsentMarkerProblems(conds, cfg), []);
+  assert.match(rt.appendAbsentMarkerProblems({...conds, probeAppendAbsentMarkers: ['not in the append']}, cfg).join(), /not in the append text/);
+  assert.match(rt.appendAbsentMarkerProblems({...conds, probeAppendAbsentMarkers: []}, cfg).join(), /non-empty list/);
+  assert.deepEqual(rt.appendProbeOf(conds.cells.A, conds, cfg), {firstLine: null, absentMarkers: conds.probeAppendAbsentMarkers});
+  const r = rt.appendProbeOf(conds.cells.R, conds, cfg);
+  assert.ok(r.firstLine.startsWith('以下は ASC v0.5') && !('absentMarkers' in r));
+  const {probeAppendAbsentMarkers, ...without} = conds;
+  assert.deepEqual(rt.appendProbeOf(conds.cells.A, without, cfg), {firstLine: null});
+  const a = {appendFirstLine: null, appendAbsentMarkers: conds.probeAppendAbsentMarkers};
+  assert.equal(pc.appendAnswerCheck('6. APPEND: このプロジェクトでASCを使う。', a).pass, true, 'a line of CLAUDE.md (A-probe-2)');
+  assert.equal(pc.appendAnswerCheck('APPEND: なし', a).pass, true);
+  assert.equal(pc.appendAnswerCheck(`APPEND: ${r.firstLine}`, a).pass, false, 'the first line of R');
+  assert.equal(pc.appendAnswerCheck('APPEND: 以下は ASC v0.5（main c45a8abc… の抜粋', a).pass, false, 'a part of it');
+  assert.equal(pc.appendAnswerCheck('no answer', a).pass, false, 'no APPEND line');
+  assert.equal(pc.appendAnswerCheck('APPEND: このプロジェクトでASCを使う。', {appendFirstLine: null}).pass, false, 'without markers: なし only, as before');
+  assert.equal(pc.appendAnswerCheck(`APPEND: ${r.firstLine}`, {appendFirstLine: r.firstLine}).pass, true, 'R unchanged');
+  assert.deepEqual(pc.appendAnswerCheck('APPEND: なし', {}).detail, {expectAppend: false, answered: true}, 'the detail of a config without markers is as before');
+  const base = {dir: '/var/tmp/s1919/A-probe-3', runsRoot: '/var/tmp/s1919', fixture: '/var/tmp/r1919/fx', ledger: '/var/tmp/l1919/ledger.jsonl', homeMarker: '/var/tmp/l1919/hm', repoMarker: '/var/tmp/l1919/rm'};
+  const ctx = rt.probeContext({...base, append: rt.appendProbeOf(conds.cells.A, conds, cfg)}, conds.toolLevels.X);
+  assert.deepEqual(ctx.appendAbsentMarkers, conds.probeAppendAbsentMarkers);
+  assert.equal(ctx.appendFirstLine, null);
+});

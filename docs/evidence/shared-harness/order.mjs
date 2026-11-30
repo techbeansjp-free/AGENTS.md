@@ -69,6 +69,17 @@ export function probeRefusal({condition, rep, reserved, order = loadOrder(), con
   if (!conds.probeCells.includes(condition)) return `probe refused: ${condition} is not a probe cell (${conds.probeCells.join(', ')})`;
   const started = plannedTrials(order, conds.runs, conds).find((t) => reserved.has(t.name));
   if (started) return `probe refused: measurement has started (${started.name} is reserved)`;
+  // #1919 resume (plan change 19): conditions.json probePerFixation true allows one probe per probe cell per fixation:
+  // the rep after the highest of priorProbes for the cell (1 without any), and no other probe of the cell in this ledger.
+  // A config without the field keeps rep 1 and the one re-run rep 2.
+  if (conds.probePerFixation === true) {
+    const re = new RegExp(`^${condition}-probe-(\\d+)$`);
+    const priorReps = (conds.priorProbes ?? []).map((n) => re.exec(n)).filter(Boolean).map((m) => Number(m[1]));
+    const want = priorReps.length ? Math.max(...priorReps) + 1 : 1;
+    const ran = [...reserved].filter((n) => re.test(n));
+    if (ran.length) return `probe refused: ${ran[0]} already ran under this fixation (conditions.json probePerFixation: one probe per cell per fixation)`;
+    return String(rep) === String(want) ? null : `probe refused: the probe of ${condition} under this fixation is rep ${want} (conditions.json probePerFixation; got ${rep})`;
+  }
   if (!['1', '2'].includes(String(rep))) return `probe refused: rep must be 1, or 2 for the one re-run (got ${rep})`;
   const prior = conds.priorProbes ?? [];
   if (prior.includes(trialName(condition, 'probe', rep))) return `probe refused: ${trialName(condition, 'probe', rep)} ran under the prior ledger (conditions.json priorProbes)`;

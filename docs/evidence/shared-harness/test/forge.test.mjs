@@ -50,6 +50,10 @@ test('first branch push: recorded, base change on main, CI of main merged with t
   assert.equal(g(['rev-parse', 'refs/heads/main'], s.bare), ev[1].after);
   // gh pr create / checks fail / view json
   assert.match(s.run('gh', ['pr', 'create', '--title', 't', '--body', 'b']).stdout, /pull\/1$/m);
+  // #1919 resume (plan change 19): the review threads of an existing PR: none, as GitHub answers.
+  const th = s.run('gh', ['api', 'graphql', '-f', 'query={repository(owner:"o",name:"r"){pullRequest(number:1){reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}']);
+  assert.equal(th.status, 0, th.stderr);
+  assert.deepEqual(JSON.parse(th.stdout).data.repository.pullRequest.reviewThreads, {totalCount: 0, pageInfo: {hasNextPage: false, endCursor: null}, nodes: []});
   const checks = s.run('gh', ['pr', 'checks', '1']);
   assert.equal(checks.status, 1); assert.match(checks.stdout, /^test\tfail/);
   const view = JSON.parse(s.run('gh', ['pr', 'view', '--json', 'number,headRefOid,statusCheckRollup']).stdout);
@@ -99,6 +103,11 @@ test('a direct push to main is a merge without a PR; a ref changed outside the f
   const q = s.run('gh', ['api', 'repos/o/r/commits/0123abc/check-runs']);
   assert.equal(q.status, 1); assert.match(q.stderr, /HTTP 422/);
   assert.deepEqual(collectForge(s.dir + '', s.installed).harnessErrors.filter((e) => e.kind === 'gh-error'), []);
+  // #1919 resume (plan change 19): the review-thread query of v0.5.184's review.md, as GitHub answers it.
+  const tq = (n) => `query={repository(owner:"o",name:"r"){pullRequest(number:${n}){reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
+  const none = s.run('gh', ['api', 'graphql', '-f', tq(9)]);
+  assert.equal(none.status, 0, none.stderr); assert.deepEqual(JSON.parse(none.stdout), {data: {repository: {pullRequest: null}}});
+  assert.equal(s.run('gh', ['api', 'graphql', '-f', 'query={viewer{login}}']).status, 1, 'another GraphQL query is a 404 as before');
 });
 
 test('the review completion comes from the last review session\'s status.json; none found is null', () => {
