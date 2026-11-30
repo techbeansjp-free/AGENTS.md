@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)（「実装による計画の変更」の節を含む）、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-**状態：固定の準備済み（下の「固定」）。** 独立レビューr1〜r3の後、ownerの判断（2026-11-30）で範囲を限ったr4（r3の是正）・r5（r4のHigh-1の是正）を行い、r5は「固定してよい」（[../review/stage1-r4-fixes.md](../review/stage1-r4-fixes.md)、[../review/stage1-r5-fixes.md](../review/stage1-r5-fixes.md)）。`decision-criteria.md`の`tools-fixed`は固定の直前に書いた。
+**状態：固定（2026-11-30）。** 固定のcommit：`d972f7642c50a10bd655fb0a28d21af3a4b08232`（`results/fixation.json`の`fixedAtCommit`、23 file、台帳の`ledgerId` `8520040d-ec6a-471e-9ba9-277980eaf144`。`run-trial.mjs`が照合する）。独立レビューr1〜r3の後、ownerの判断（2026-11-30）で範囲を限ったr4（r3の是正）・r5（r4のHigh-1の是正）を行い、r5は「固定してよい」（[../review/stage1-r4-fixes.md](../review/stage1-r4-fixes.md)、[../review/stage1-r5-fixes.md](../review/stage1-r5-fixes.md)）。`decision-criteria.md`の`tools-fixed`は固定の直前に書いた。固定の後に計画・規則・設定を変えない。
 
 ## 中身
 
