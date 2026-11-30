@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here for that condition.",
+ "R": {
+  "kind": "release",
+  "tag": "v0.5.166",
+  "targetCommit": "34912fa89653ccbcb80b8c30e1313e1029683242",
+  "asset": "agent-skill-chain-0.5.166.tgz",
+  "assetSha256": "3f4e4a28acc022a9c714f2ecc7cd63532ce5c53398c3cd52296f28392ff585bd",
+  "verified": "2026-11-30 (re-checked at the refix after probe rep 2): gh release list names v0.5.166 Latest (the latest tag; origin/main 34912fa8); gh release download v0.5.166; shasum -a 256 -c SHA256SUMS OK; the asset digest of the release is the same sha256; source-commit.txt names 34912fa89653ccbcb80b8c30e1313e1029683242. git diff v0.5.158 v0.5.166 -- skills src bin package.json v05 is empty, and the unpacked tarball differs from v0.5.158 only in package.json and release-identity.json (the rules are the same text). Before: v0.5.158 (c2d75693, sha256 65bce867...), fixed at 0640db9b.",
+  "note": "条件R＝固定の時点でmainの最新のtag（Latest）のGitHub Release（ownerの決定：現行のASCだけを測る）。固定の前に新しいreleaseがLatestになれば、release.jsonを直してdry runをやり直す。/private/var/tmp/asc-eval-1887/rel166/にSHA256SUMS・source-commit.txtとともに置く。"
+ }
+}
