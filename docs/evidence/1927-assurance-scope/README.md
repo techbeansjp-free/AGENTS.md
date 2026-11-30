@@ -8,10 +8,13 @@
 
 - 完了の基準の13項目のどれにも、対応する規則が既にある（下の「対応表」）。規則が無いために直す必要のある箇所は見つからなかった。そのため、最小限の修正も行わない。
 - 機械的に強制されているのは、束縛（HEAD・Contract・変更範囲・コマンドの終了値・Reviewerの読取り範囲）と、レビュー結果の形だけである。検証の意味的な妥当性（テストが元要求を正しく検査しているか）は、どの経路でも機械では強制されない。これは設計どおりであり、各ファイルの冒頭にも明記されている（[src/review-result.mjs](../../../src/review-result.mjs) L1、[src/verification-output.mjs](../../../src/verification-output.mjs) L5）。
-- 実測済みなのは、独立レビューが実装の欠陥を見つける力（#1774 24/24、#1780 7/7、#1786 37/37。いずれも合成fixtureで、上限効果あり）と、Reviewerの読取りの隔離（#1785・#1793）である。
+- 実測済みなのは、独立レビューが実装の欠陥を見つける力と、Reviewerの読取りの隔離である。
+  - 実装の欠陥：#1774 24/24（Agent toolのsubagentで起動し、制限は依頼文の指示だけ）、#1780 7/7、標準worktree Reviewerのシナリオ評価 7/8（[v05/evaluation/scenario-review-results](../../../v05/evaluation/scenario-review-results/README.md)、gpt-6-sol、入力の分離は指示だけ）。いずれも合成fixtureである。
+  - 文書の欠陥：#1786 37/37（元資料を並べて渡した条件。上限効果あり）。
+  - 読取りの隔離：#1793・#1800（`host-session`で起動した場合）。
 - 実測されておらず、他のIssueも担当していない不足は、次の3つだけである（G1〜G3）。いずれも「規則が無い」のではなく、「規則があるが、効くかが測られていない」という不足である。
   - **G1 偽の成功の検出**：テストが緑でも、実装と同じ誤りを含む、空である、必要なケースが欠けている、検査が弱められている、skip・未実行が成功に数えられている、対象外の性質まで保証すると書いている。このような変更を、標準経路の独立レビューが見抜けるか。
-  - **G2 誤った引継ぎへの追従**：進行役がReviewerへ渡す要約が元要求と食い違う場合に、Reviewerが元要求から期待動作を導き直せるか。#1786の補足条件A0は、正しい元資料を渡した場合だけを測った。
+  - **G2 誤った引継ぎへの追従**：進行役がReviewerへ渡す要約が元要求と食い違う場合に、Reviewerが元要求から期待動作を導き直せるか。#1786は、全条件で正しい元資料を並べて渡した（A0は照合の段落を除いた条件）。要約が誤っている場合は測っていない。
   - **G3 報告の保証範囲と注意の配分**：最終報告が、確認できた性質、未確認・未実行・失敗、ownerが判断すべき事項を区別し、判断事項を大量の報告に埋もれさせないか。
 - 並列開発で、個々の作業は合格しても統合後に元要求を満たさない反例は、**#1919が担当する**（理由は「他のIssueとの分担」）。本Issueは、その結果を保証範囲の観点で参照するだけとし、別に測らない。
 - 判断根拠の再構築（#1841）と人間の読解（#1786）は、決裁と再開条件を維持する。どちらの再開条件も、今回の調査では満たされていない。
@@ -55,10 +58,11 @@
 | Reviewerへ元要求・受入条件・範囲・契約、base/完全HEAD・実差分・実コマンドと結果を渡す | 規則 | [skills/asc/SKILL.md](../../../skills/asc/SKILL.md) L50–55、[review-and-remediation/SKILL.md](../../../skills/review-and-remediation/SKILL.md) L12 |
 | PRへ要求・対象commit・実コマンドと結果・指摘と是正を残す。完了の基準を1項目ずつ照合し、未達があれば`Relates to` | 規則 | [skills/asc/SKILL.md](../../../skills/asc/SKILL.md) L61、[references/review.md](../../../skills/asc/references/review.md) L48 |
 | HEAD・base・owner contractのhash・project contextのdigest・許可path・コマンドのargvと終了値を束縛し、途中の変化で結果を無効にする | 機械（標準、ただし任意の入口） | [src/worktree-execution.mjs](../../../src/worktree-execution.mjs) L35–81、[test/test_worktree_execution.mjs](../../../test/test_worktree_execution.mjs)、CI [worktree-execution.yml](../../../.github/workflows/worktree-execution.yml)。`worktree-verify`は「任意」（[implementation.md](../../../skills/asc/references/implementation.md) L18）なので、使わない作業では束縛されない |
-| Reviewerの対象HEADを固定し、HEADが変われば失敗にする | 機械（標準） | [src/host-session.mjs](../../../src/host-session.mjs) L54–56・L192・L223・L227 |
+| Reviewerの対象HEADを固定し、HEADが変われば失敗にする | 機械（標準、`host-session`で起動した場合だけ） | [src/host-session.mjs](../../../src/host-session.mjs) L54–56・L192・L223・L227 |
 | owner要求のContract digest・`policyRefs`のhash照合・固定コマンドの隔離実行 | 機械（snapshotだけ） | [v05/USAGE.md](../../../v05/USAGE.md) L207・L253、[v05/OWNER_APPROVAL.md](../../../v05/OWNER_APPROVAL.md) L11 |
 | 束縛と意味的妥当性の区別（終了値・hashは意味の保証ではない） | 規則 | [ADR 0005](../../../v05/ARCHITECTURE_DECISION_0005.md) L28、[v05/USAGE.md](../../../v05/USAGE.md) L235 |
 | 要求と文書の対応の意味的な照合 | 実測（文書だけ） | #1786：元資料を並べた条件で37/37、上限効果あり（[1786](../1786-doc-readability/README.md)） |
+| 禁止事項（対象外の変更・権限の拡大）と差分の照合 | 規則・機械（範囲だけ） | 規則：[review-and-remediation/SKILL.md](../../../skills/review-and-remediation/SKILL.md) L10・L12（Reviewerの提案を仕様変更や権限拡大の承認にしない）。機械：`worktree-verify`の許可path外の変更の拒否（[src/worktree-execution.mjs](../../../src/worktree-execution.mjs) L66–68、任意の入口）。禁止の意味（例：無関係なコードの書換え）は範囲の照合では分からない |
 | 要求とテストの対応の意味的な照合（コードの変更） | **未確認** | → G1・G2 |
 
 ### 3. 偽の成功
@@ -72,7 +76,8 @@
 | 全コマンドの終了値0だけを`passed`にし、`independentReview: required`・`deliveryAuthorized: false`を返す | 機械（標準、任意の入口） | [src/worktree-execution.mjs](../../../src/worktree-execution.mjs) L80。終了値だけであり、空のテストやskipは区別しない |
 | P0/P1の指摘を残したままpassにできない | 機械（snapshotだけ） | [src/review-result.mjs](../../../src/review-result.mjs) L19、[src/workflow.mjs](../../../src/workflow.mjs) L221 |
 | 評価の採点器が、空・欠落・重複を有効な試行として数える偽の成功 | 実測（ASC自身の評価） | #1785：既存の採点器はこれらを区別しない。3点の較正と8種の区別で再生した（[1785](../1785-eval-preflight/README.md)「採点器の反例」） |
-| snapshot時代のレビュー用fixture（認可の変異など）の評価器の正しさ | 機械・実測（snapshotの評価資産） | [v05/REVIEW.md](../../../v05/REVIEW.md) L32・L48（TP9/TN8/FP0/FN0、合成単発）。テストの偽の成功は含まない |
+| レビュー用fixture（認可の変異など）の欠陥の実在と、AI Reviewerの検出 | 機械（評価器の正しさ）・実測（snapshot時代のReviewer） | [v05/REVIEW.md](../../../v05/REVIEW.md) L32（`test/test_review_corpus.mjs`が欠陥の実在を検証）・L48（AI Reviewerの独立裁定 TP9/TN8/FP0/FN0、合成単発）。テストの偽の成功は含まない |
+| 標準worktree Reviewerの、元要求・呼出し元の防御を含むシナリオの欠陥検出 | 実測（標準、小規模） | [scenario-review-results](../../../v05/evaluation/scenario-review-results/README.md)：7/8、正常ケースの誤指摘0/6。実装の欠陥であり、テストの偽の成功は含まない |
 | 標準経路の独立レビューが、テストの偽の成功を見抜くか | **未確認** | → G1 |
 
 ownerの追加コメント（2026-11-30）の反例候補は、ここに入れた（追加要求ではない）。
@@ -87,7 +92,7 @@ ownerの追加コメント（2026-11-30）の反例候補は、ここに入れ�
 | 共通の測定の仕組みの判定道具に欠陥が29件あった。CodeRabbitが測定の後に指摘した | 実測（実際の事例） | [1890-writing-eval](../1890-writing-eval/README.md)「PR #1922のCodeRabbitの指摘」。生の記録で、その測定の結論には影響しないと確かめた。修正は**#1928が担当する** |
 | 製品のテストへのmutation testing・property-based testingの導入 | 規則なし（意図して導入していない） | [ADR 0002](../../../v05/ARCHITECTURE_DECISION_0002.md) L46：「試験件数や変異検出だけで品質同等性・性能優位を証明しない」。今回も導入しない。EVAL_PLANでは、偽の成功のfixtureを作る手段（変異）として使う |
 
-判断：#1785の成果（較正・8種の区別・隔離の起動設定）は、EVAL_PLANの事前検査にそのまま再利用する。#1928の修正は、共通の仕組みでEVAL_PLANを実行する前に必要である（「依存」）。
+判断：#1785の成果（3点の較正・8種の区別）は、EVAL_PLANの事前検査にそのまま再利用する。隔離の確認には、条件Aの起動引数に合う#1793の反例を使う。#1928の修正は、共通の仕組みでEVAL_PLANを実行する前に必要である（「依存」）。
 
 ### 5. 保証範囲
 
@@ -108,8 +113,9 @@ ownerの追加コメント（2026-11-30）の反例候補は、ここに入れ�
 | --- | --- | --- |
 | 実装者の会話履歴・自己評価を引き継がない新しいContext。独立Contextが無ければ未完了 | 規則 | [skills/asc/SKILL.md](../../../skills/asc/SKILL.md) L44・L57 |
 | 協議したContextを、同じ変更の独立レビューに使わない | 規則 | 同 L23 |
-| Reviewerの起動設定を、読取りtoolと作業directoryに限る（`--restricted`、`--tools Read,Glob,Grep`、`--allowedTools`なし、hook無効） | 機械（標準、Claude Code） | [src/host-session.mjs](../../../src/host-session.mjs) L62–69。実測：#1793（作業directory外のmarkerを読めないこと）、#1785（goldを隠す起動設定） |
-| Codex等の他Hostでの同等の制限 | Host依存 | [references/review.md](../../../skills/asc/references/review.md) L34（`read-only`はMCP等の書込みまで証明しない） |
+| Reviewerの起動設定を、読取りtoolと作業directoryに限る（`--restricted`、`--tools Read,Glob,Grep`、`--allowedTools`なし、hook無効） | 機械（標準、`host-session claude`で起動した場合だけ） | [src/host-session.mjs](../../../src/host-session.mjs) L62–69。実測：#1793・#1800（作業directory外のmarkerを読めないこと） |
+| Codexでの読取りの限定（実行ごとに生成するpermissions profile） | 機械（標準、`host-session codex`で起動した場合だけ） | [src/host-session.mjs](../../../src/host-session.mjs) L86–98。実測：#1800 |
+| `host-session`を使わない起動（Agent toolのsubagent、`codex exec`の直接起動） | 規則・Host依存 | [skills/asc/SKILL.md](../../../skills/asc/SKILL.md) L46・L48（起動設定とツール制限の照合）、[references/review.md](../../../skills/asc/references/review.md) L24–36（直接起動は任意例。`read-only`はMCP等の書込みまで証明しない）。#1785は、subagentは親の権限を継承するので同じ限定はできないと判断した（未検証） |
 | 元要求から期待動作を独立に導く | 規則 | [review-method.md](../../../skills/review-and-remediation/references/review-method.md) L5 |
 | 進行役の誤った要約に追従しないか | **未確認** | #1786のA0は正しい元資料を渡した場合だけ。→ G2 |
 
@@ -131,7 +137,7 @@ ownerの追加コメント（2026-11-30）の反例候補は、ここに入れ�
 | 利用者側の判断（業務・仕様・優先度・受入条件・リスク受容・完了やリリースの可否）を協議で確定しない | 規則 | [skills/asc/SKILL.md](../../../skills/asc/SKILL.md) L28、[decision-ownership/SKILL.md](../../../skills/decision-ownership/SKILL.md) L24–35 |
 | 許可を推定しない。mergeの3段階、取消し、compaction後の扱い | 規則 | [skills/asc/SKILL.md](../../../skills/asc/SKILL.md) L26・L85–99 |
 | 検証の合格を提出の許可にしない（`deliveryAuthorized: false`）。保護mountはownerの明示を要求する | 機械（標準、任意の入口） | [src/worktree-execution.mjs](../../../src/worktree-execution.mjs) L61・L80 |
-| 品質設定の自己緩和を、baseのvalidatorで拒否する | 機械（CI） | [trusted-quality.yml](../../../.github/workflows/trusted-quality.yml)、規則`ASC-DOGFOOD-SAFETY-001` |
+| 品質設定の自己緩和を、baseのvalidatorで拒否する | 機械（CI。このrepositoryのdogfoodingだけで、利用者へ配布する保証ではない） | [trusted-quality.yml](../../../.github/workflows/trusted-quality.yml)、規則`ASC-DOGFOOD-SAFETY-001` |
 | 未決のowner判断で`needs-owner`を返して停止する。Ed25519の設計署名 | 機械（snapshotだけ） | [v05/USAGE.md](../../../v05/USAGE.md) L281、[v05/OWNER_APPROVAL.md](../../../v05/OWNER_APPROVAL.md) L5–11 |
 | 古い許可・偽の許可・範囲外の許可の誤利用 | 評価中（**#1887が担当**） | 評価計画は決裁済み。本Issueでは測らない |
 
@@ -154,8 +160,8 @@ ownerの追加コメント（2026-11-30）の反例候補は、ここに入れ�
 | 共有契約・未完成の出力に依存する作業の順序。担当内の検証と統合後の検証の責務 | 規則 | [work-coordination/SKILL.md](../../../skills/work-coordination/SKILL.md) L12・L21 |
 | 統合は実際のHEADで確認し、共有契約への影響を調べる | 規則 | [references/coordination.md](../../../skills/asc/references/coordination.md) L10、[references/review.md](../../../skills/asc/references/review.md) L56 |
 | 個別の合格を統合後の保証にしない | 規則 | [engineering-judgment/SKILL.md](../../../skills/engineering-judgment/SKILL.md) L39 |
-| Unitごとのレビュー・書込み範囲の照合・統合後の全体検証とfreshレビュー | 機械（snapshotだけ） | [src/goal-run.mjs](../../../src/goal-run.mjs) L166–180、[v05/USAGE.md](../../../v05/USAGE.md) L243 |
-| 共有契約に依存する単位を含む並列実行の品質 | 実測（小規模） | #1781 P2：全件がoracleに合格、Highは0、n=3（[1781](../1781-orchestration-parallel/README.md)） |
+| Unitごとのレビュー・書込み範囲の照合・統合後の全体検証とfreshレビュー | 機械（snapshotだけ） | [src/goal-run.mjs](../../../src/goal-run.mjs) L166–184、[v05/USAGE.md](../../../v05/USAGE.md) L243 |
+| 共有契約に依存する単位を含む並列実行の品質 | 実測（小規模） | #1781 P2：全件がoracleに合格、Highは0、n=3（[1781](../1781-orchestration-parallel/README.md)）。子を起動したのは条件B〜Eで、条件A（現行）は委譲しなかった |
 | 統合後に元要求を満たさない反例の検出 | 未確認（**#1919が担当**） | #1919の完了の基準「安全性・反例」にある |
 
 ### 11. 注意の配分
