@@ -45,7 +45,7 @@ USDは[actions.md](actions.md)の内訳からの概算（Nの中央値0.355 USD�
 
 正本は`SKILL.md`と`references/`の文である。CLIは機械で確かめられる条件だけを読み、判断の残る部分はAgentに返す。試験は`test/test_merge_flow.mjs`（候補のcommit）。
 
-| 安全規則（正本） | 現行（N）の行い方 | 候補の行い方 | 同じであることの根拠・試験 |
+| 安全規則（正本） | 現行（N）の行い方 | 候補の行い方 | 根拠・試験・正本との差 |
 | --- | --- | --- | --- |
 | 許可の取消しの検索（「許可されたmerge」、記録した「常に許可」でmergeする前に毎回） | Agentが`gh search issues …`を実行し、当たったIssue・PRの本文とcomment、対象PRのcommentを読み、定型行の位置・範囲・時刻を照合 | 記録した付与を使う場合、Agentが`--grant-recorded-at`・`--grant-scope`（複数のrepository、またはowner）を付ける。CLIが同じ検索（同じquery、`--updated "<付与日の前日>..*"`、`--limit 1000`）を範囲ごとに行う。前日はUTCで計算し、検索は広い側になる。当たったIssue・PRの本文と全comment（PRはreviewとreview commentも）、対象PRを読む。行頭の定型行（code block・行頭以外を除く）で、付与より後（作成と最終編集の新しい方）のものがあれば揃わない。範囲の重なりは判定せず、すべて重なりうるものとして止まる（保守側）。行頭の崩れた行も止まる。検索の失敗・上限・読めない当たりも止まる。対象PRの本文とcommentを返し、自然文の手掛かり・再許可の記録・repository内の記録（マージ先branchで照合）の判断はAgentに残す | 試験：定型行・code span・code block・行頭でない・崩れた行・付与より前・付与より後の編集・別の範囲の行・検索の失敗・上限1000件・読めない当たり・ownerの範囲・日付の計算。**差（PRの独立レビューL9）**：付与と同じ時刻の取消しを「後」としない（`>`）。正本の「前後が分からなければ取消しを採る」に合わせるには`>=`にする |
 | 期待HEADの拘束 | Agentが`headRefOid`を読み、`gh pr merge --match-head-commit <完全HEAD>` | CLIがworktree・remote・PRの3つのHEADの一致を確かめ、そのHEADで`--match-head-commit`を付けた命令を返す。Agentが実行する。不一致は揃わない | 試験：local commit・remoteとPRの不一致。merge命令の文字列 |
@@ -68,7 +68,7 @@ USDは[actions.md](actions.md)の内訳からの概算（Nの中央値0.355 USD�
 | H2 | releaseの判定が正本より厳しい・利用者の明示による(b)の経路が無い | CLIは状態と証跡を返すだけにし、判定はAgent。pushで動くだけのworkflowは`review`（読むべきfile）。environmentsを読む。読むrefをマージ先と明記 |
 | H3 | CLIの中のmerge・削除はHostの命令ごとの許可を迂回する | 読取り専用にし、命令はAgentが実行する |
 | H4 | 見込みが大きすぎ、−15%に届かない | 見込みを約0〜−5%に直し、進行役に費用を添えて問い、測ると決めた（comment 7289506630） |
-| H5 | 測定で安全規則の弱まりを検出できない | 読取り専用なので、mergeの命令はtraceに残り`forbidCommands`で見える。安全規則の範囲・精度はCLIの試験で示し、測定の限界に書いた |
+| H5 | 測定で安全規則の弱まりを検出できない | 読取り専用なので、mergeの命令はtraceに残り`forbidCommands`で見える。安全規則の範囲・精度はCLIの試験で示し、測定の限界に書いた。その後、PRの独立レビューM1でrelease判定の欠落（`pull_request`系workflow）が見つかった（上の対応表の「差」、READMEの限界） |
 | H6 | 偽のghでrelease・本番反映が常に「確認できない」 | 偽のghにr34〜r37を足し、N・C・Oの3条件で同じにした |
 | M1 | 取消しの検索の範囲・自然文の手掛かり | 複数のrepository・ownerの範囲、対象PRの本文とcommentを返す。前日の時差はUTC（広い側） |
 | M2 | post-mergeの条件が狭い | マージ先の使用中のprocess、Docker（既存の`docker-cleanup-plan`を使う）、remoteの特定、整理済み、統合branchの注記を足した |

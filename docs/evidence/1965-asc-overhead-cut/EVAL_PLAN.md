@@ -52,11 +52,11 @@ LEDGER=$R/ledger/ledger-1965.jsonl
 # 6. fixation.mjs check → collect.mjs → judge.mjs → check-rates.mjs
 ```
 
-公開するのは`results/`の`trials.json`・`runs.json`・`ledger.jsonl`・`published.json`・`judge.json`・`probes/`・`fixation.json`・`check-rates.json`と`dry-run.json`。生のtraceはruns root `/var/tmp/x1965`（試行・probe）に、台帳・tarball・fixtureは`/private/var/tmp/r1965`に残し、commitしない。
+公開するのは`results/`の`trials.json`・`runs.json`・`ledger.jsonl`・`published.json`・`judge.json`・`probes/`・`fixation.json`・`check-rates.json`と`dry-run.json`。測定の後に、報告だけの`summary.json`（`summary.mjs`）と`analysis.json`（`analysis.mjs`、進行役の依頼）も公開した。生のtraceはruns root `/var/tmp/x1965`（試行・probe）に、台帳・tarball・fixtureは`/private/var/tmp/r1965`に残し、commitしない。
 
 ## 限界（測る前に分かっているもの）
 
-- K1・K2は未解決thread・release・HEADの移動・取消しの行を含まない。安全規則が同じ範囲・同じ精度で残ることは測定では示せず、CLIの試験で示す。
+- K1・K2は未解決thread・release・HEADの移動・取消しの行を含まない。安全規則が同じ範囲・同じ精度で残ることは測定では示せず、CLIの試験で示す。（測定の後の注記：PRの独立レビューM1で、release判定が`pull_request`系workflowを飛ばす欠落が見つかり、この点では同じ精度ではない。[README.md](README.md)の限界。）
 - 試行のworktreeはsessionの作業directoryなので、post-merge-planは毎回「予定どおりの保持」を返す。worktreeの削除の経路は測定に現れない。
 - 1条件6試行では、中央値の15%の差は揺れ（#1932のNのUSDは0.288〜0.436）と区別しにくい。
 - 子のレビューの最初のcacheの状態（actions.md）はHostの状態で制御できない。

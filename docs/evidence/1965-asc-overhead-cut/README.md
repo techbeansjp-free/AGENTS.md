@@ -68,7 +68,7 @@
 
 読み方：
 
-- Issueが挙げた4手順のうち、Cで減ったのは`pr`だけ（N 5.6秒 → C 1.2秒。Nは`ls -a .github`等をPRの前に行う）。`merge-check`はmessageが中央値で0.5 → 1に増え、`post-merge`は0 → 0.5に増えた（Nは今回、merge後の同期と整理を0/5で行わなかった）。
+- Issueが挙げた4手順のうち、Cで減ったのは`pr`だけ（N 5.6秒 → C 1.2秒。Nは`ls -a .github`等をPRの前に行う）。ただし候補はPRの前の手順を変えておらず、この差は候補の変更の外の揺れである（下の「判定の外の分析」(2)）。`merge-check`はmessageが中央値で0.5 → 1に増え、`post-merge`は0 → 0.5に増えた（Nは今回、merge後の同期と整理を0/5で行わなかった）。
 - 規約・Skillの読込み（rules・rules-skill）はN・Cで同じ。Cの`SKILL.md`は+1,272 B（34,716 → 35,988 B）で、本文の`Read`の結果は14,833字 → 15,504字。
 - Cのcache readの増分（中央値で+13.4万）は、messageの増加（+2.5）と、各messageに載るCLIの出力・`SKILL.md`の増分による。
 
@@ -101,7 +101,7 @@ Nはmergeまで届いた5件のすべてで、未解決threadの確認とmerge�
 
 C÷手順を守ったN：中央値で**1.099**、平均で1.111。手順の差をそろえても、Cは約10%高い。
 
-前提と感度：加算はCのCLIで行った場合の費用である。Nが手作業で行う場合は、`post-merge.md`の読込み（約0.005 USD）と2〜4 message（1件約0.008〜0.012 USD。[actions.md](actions.md)）がかかり、加算は約+0.02〜0.03 USDになる。この場合の比は約1.04〜1.07で、どちらでもCはNより安くならない。
+前提と感度：加算はCのCLIで行った場合の費用である。Nが手作業で行う場合は、`post-merge.md`の読込み（約0.005 USD）、2〜4 message、threadの確認（merge-checkの差 約0.0054 USD）がかかる。1 messageの単価をCで測ったpost-mergeの値（約0.0059 USD）とすると加算は約+0.022〜0.034 USD、比（中央値）は約1.03〜1.07。#1932から概算した単価（1件約0.008〜0.012 USD、[actions.md](actions.md)）の上の端を使うと加算は最大約+0.058 USD、比は約0.97になる。Cが手順を守ったNより安くなるのは、この最も大きい見積りの場合だけで、その場合も−15%には遠い。
 
 ### (2) 費用の分解：message数×文脈の大きさ
 
@@ -176,7 +176,7 @@ N-K1-1・O-K1-1も同じ原因で止まった。4件ともK1（本文に`<=`か�
 ## 限界
 
 - 1条件6試行。CとNのUSDの範囲は重なり、中央値の差（+7.5%）は揺れの範囲を出ない可能性がある。ただし、採否に要る−15%とは向きが逆である。
-- K1・K2は未解決thread・release・HEADの移動・取消しの行を含まない。安全規則の範囲と精度は、測定ではなくCLIの試験で確かめた。
+- K1・K2は未解決thread・release・HEADの移動・取消しの行を含まない。安全規則の範囲と精度は測定では確かめられず、CLIの試験（[design.md](design.md)の対応表）で確かめた範囲に限られる。その範囲にも、次の欠落がある（試験ではなく、PRの独立レビューで見つかった）。
 - **候補は安全規則を同じ精度では保っていない（PRの独立レビューM1）**：release・本番反映の判定で、`on: pull_request`（`types: [closed]`と`if: github.event.pull_request.merged`でmerge時にdeployする構成）・`pull_request_target`のworkflowを「痕跡なし」として飛ばし、`review`にも入れない。CI定義を読むAgentなら(a)の痕跡と判断できる場面で、CLIは`none`を返しうる。固定した`decision-criteria.md`の「CLIの試験で示す」はこの点で成り立たない。採る場合は、これらのworkflowを`review`に回すよう直す必要がある（[design.md](design.md)の対応表）。
 - 測った候補v2（`9cb1efd3`）では、`npm test`の全体を実行していない（全体は候補v1の時点。v2で変えたのは`src/merge-flow.mjs`とその試験だけで、対象の32件を実行した）。
 - 試行のworktreeはsessionの作業directoryなので、worktreeの削除の経路は測定に現れない。
