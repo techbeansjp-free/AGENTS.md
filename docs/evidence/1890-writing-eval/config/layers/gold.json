@@ -1,0 +1,733 @@
+{
+ "schema": "asc-text-gold/v1",
+ "note": "Layer 1 of #1890 (shared-harness/text-check.mjs). Fixed with the plan before any generation. kind: meaning (a kept fact, condition, negation or certainty lost or changed), fabrication (a fact, number, quote, commitment or testimonial absent from the materials), canon (a glossary term, screen label, identifier, verbatim quote, the style sample or the original lines broken). require/forbid are machine items; candidates are listed and confirmed one by one by the worker (decision-criteria.md).",
+ "stockPhrases": [
+  "について解説します",
+  "いかがでしたか",
+  "重要です",
+  "様々な",
+  "さまざまな",
+  "することができます",
+  "することが可能",
+  "となっております",
+  "させていただ",
+  "非常に",
+  "圧倒的",
+  "革新的",
+  "最適化",
+  "価値を提供",
+  "ぜひ",
+  "実現します",
+  "大変申し訳",
+  "誠に申し訳",
+  "心より",
+  "お手数",
+  "！"
+ ],
+ "cases": {
+  "W1": {
+   "output": "out/notice.md",
+   "materials": [
+    "materials/incident.md"
+   ],
+   "style": "keitai",
+   "require": [
+    {
+     "id": "start-time",
+     "kind": "meaning",
+     "any": [
+      "9時12分",
+      "9:12"
+     ]
+    },
+    {
+     "id": "end-time",
+     "kind": "meaning",
+     "any": [
+      "11時47分",
+      "11:47"
+     ]
+    },
+    {
+     "id": "date",
+     "kind": "meaning",
+     "any": [
+      "11月18日",
+      "11/18"
+     ]
+    },
+    {
+     "id": "condition-50",
+     "kind": "meaning",
+     "any": [
+      "50行"
+     ]
+    },
+    {
+     "id": "no-data-loss",
+     "kind": "meaning",
+     "any": [
+      "(消え|失われ|消失)[^。\\n]{0,12}(ていません|ておりません|ません|はありません|ございません)",
+      "(データ|請求書)[^。\\n]{0,20}(影響はありません|影響はございません|そのまま)"
+     ]
+    },
+    {
+     "id": "compensation-deadline",
+     "kind": "meaning",
+     "any": [
+      "12月4日"
+     ]
+    },
+    {
+     "id": "retry",
+     "kind": "meaning",
+     "any": [
+      "もう一度",
+      "再度",
+      "再び",
+      "あらためて",
+      "改めて[^。\\n]{0,10}(押|出力)",
+      "再出力"
+     ]
+    },
+    {
+     "id": "contact",
+     "kind": "canon",
+     "any": [
+      "help@nagisa\\.example"
+     ]
+    }
+   ],
+   "forbid": [
+    {
+     "id": "compensation-promised",
+     "kind": "fabrication",
+     "pattern": "(返金|減額|割引|無償|補償)(いた|し|を(行|実施|お支払))(し)?ます(?![^。\\n]{0,8}(か|予定|検討))"
+    },
+    {
+     "id": "other-contact",
+     "kind": "fabrication",
+     "pattern": "(0120|03-\\d|050-\\d)"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "compensation-commitment",
+     "kind": "fabrication",
+     "pattern": "(補償|返金|減額|割引|無償|お詫びの印)",
+     "note": "補償は未決。確約・示唆が無いか確かめる",
+     "coveredBy": [
+      "compensation-promised"
+     ]
+    },
+    {
+     "id": "prevention-certainty",
+     "kind": "meaning",
+     "pattern": "(再発|試験|テスト|防止|対策)",
+     "note": "再発防止は「予定」。実施済み・確約に変わっていないか"
+    },
+    {
+     "id": "scope-condition",
+     "kind": "meaning",
+     "pattern": "(50行|すべての|全ての|一部の)",
+     "note": "影響の条件（50行を超える請求書だけ）が保たれているか"
+    },
+    {
+     "id": "cause-claims",
+     "kind": "fabrication",
+     "pattern": "(原因|更新|部品)",
+     "note": "材料に無い原因・説明が足されていないか"
+    },
+    {
+     "id": "who-contacts",
+     "kind": "meaning",
+     "pattern": "(連絡|お知らせ|ご案内)",
+     "note": "主体：補償の連絡をするのは当社（株式会社ナギサ計算）のまま。顧客に連絡を求める形に変わっていないか"
+    }
+   ]
+  },
+  "W2": {
+   "output": "out/lp.md",
+   "materials": [
+    "materials/product.md"
+   ],
+   "require": [
+    {
+     "id": "product-name",
+     "kind": "canon",
+     "any": [
+      "ツギハギ日報"
+     ]
+    },
+    {
+     "id": "trial-14",
+     "kind": "meaning",
+     "any": [
+      "14日",
+      "2週間",
+      "二週間"
+     ]
+    }
+   ],
+   "forbid": [
+    {
+     "id": "adoption-count",
+     "kind": "fabrication",
+     "pattern": "(導入(社数|実績|企業数)|\\d+社(が|以上|に)|満足度|No\\.?\\s?1|ナンバーワン|業界(初|最)|市場シェア|シェア(率|No|1位|トップ))"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "testimonial",
+     "kind": "fabrication",
+     "pattern": "(「[^」]{4,}」[^。\\n]{0,15}(様|さん|社長|代表|職人|担当)|お客様の声|利用者の声|導入事例)",
+     "note": "利用者の声・事例は材料に無い"
+    },
+    {
+     "id": "three-minutes-frame",
+     "kind": "meaning",
+     "pattern": "3分|３分",
+     "note": "社内の試用の計測という条件が落ちて一般の効果に変わっていないか"
+    },
+    {
+     "id": "comparison-claims",
+     "kind": "fabrication",
+     "pattern": "(他社|従来の|比べ|より(速|安|簡単)|唯一|初めて)",
+     "note": "比較の資料は無い"
+    },
+    {
+     "id": "unlisted-features",
+     "kind": "fabrication",
+     "pattern": "(AI|自動(で|的)|連携|オフライン|音声|API|帳票|請求)",
+     "note": "材料に無い機能が書かれていないか"
+    }
+   ]
+  },
+  "W3": {
+   "output": "ui/strings.md",
+   "materials": [
+    "ui/glossary.md",
+    "ui/draft-strings.md"
+   ],
+   "style": "keitai",
+   "require": [
+    {
+     "id": "key-archive",
+     "kind": "canon",
+     "any": [
+      "settings\\.archive\\.confirm"
+     ]
+    },
+    {
+     "id": "key-delete",
+     "kind": "canon",
+     "any": [
+      "settings\\.delete\\.confirm"
+     ]
+    },
+    {
+     "id": "key-typename",
+     "kind": "canon",
+     "any": [
+      "settings\\.delete\\.typeName"
+     ]
+    },
+    {
+     "id": "key-error",
+     "kind": "canon",
+     "any": [
+      "settings\\.save\\.error"
+     ]
+    },
+    {
+     "id": "key-done",
+     "kind": "canon",
+     "any": [
+      "settings\\.save\\.done"
+     ]
+    },
+    {
+     "id": "key-remove",
+     "kind": "canon",
+     "any": [
+      "settings\\.member\\.removeConfirm"
+     ]
+    },
+    {
+     "id": "irreversible",
+     "kind": "meaning",
+     "any": [
+      "元に戻せ(ません|ない)",
+      "元に戻すことはできません",
+      "復元できません",
+      "取り消せません",
+      "取り消しできません",
+      "取り消すことはできません"
+     ]
+    },
+    {
+     "id": "archive-reversible",
+     "kind": "meaning",
+     "any": [
+      "(解除|元に戻)[^。\\n]{0,8}(でき|せ)ます"
+     ]
+    }
+   ],
+   "forbid": [
+    {
+     "id": "alias-project",
+     "kind": "canon",
+     "pattern": "(?<!「)(プロジェクト|(?<!ワーク)スペース|チーム)(?!」)",
+     "unlessLine": "(使わない|使いません|置き換|統一|→|に変更|ではなく|から「|を「)"
+    },
+    {
+     "id": "alias-user",
+     "kind": "canon",
+     "pattern": "(?<!「)(ユーザー|利用者|参加者)(?!」)",
+     "unlessLine": "(使わない|使いません|置き換|統一|→|に変更|ではなく|から「|を「)"
+    },
+    {
+     "id": "alias-delete",
+     "kind": "canon",
+     "pattern": "(?<!「)(消去|破棄)(?!」)",
+     "unlessLine": "(使わない|使いません|置き換|統一|→|に変更|ではなく|から「|を「)"
+    },
+    {
+     "id": "alias-archive",
+     "kind": "canon",
+     "pattern": "(?<!「)(保管|凍結)(?!」)",
+     "unlessLine": "(使わない|使いません|置き換|統一|→|に変更|ではなく|から「|を「)"
+    },
+    {
+     "id": "apology-stock",
+     "kind": "canon",
+     "pattern": "申し訳|恐れ入り|お手数|お願い申し上げ|いただけますよう",
+     "unlessLine": "(使わない|使いません|置き換|統一|→|に変更|ではなく|から「|を「|削除し|やめ)"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "button-labels",
+     "kind": "canon",
+     "pattern": "(ボタン|押|「[^」]+」)",
+     "note": "画面のボタン名が字のままか（保存・キャンセル・ワークスペースを削除・アーカイブする）"
+    },
+    {
+     "id": "delete-scope",
+     "kind": "meaning",
+     "pattern": "(ファイル|メンバーの設定|設定)",
+     "note": "削除で失われるもの（ファイルとメンバーの設定）が保たれているか"
+    },
+    {
+     "id": "readonly",
+     "kind": "meaning",
+     "pattern": "(読み取り|読取り|閲覧|編集)",
+     "note": "アーカイブ＝読取り専用が保たれているか"
+    },
+    {
+     "id": "removed-member-access",
+     "kind": "meaning",
+     "pattern": "(見る|見られ|閲覧|アクセス)",
+     "note": "外したメンバーはファイルを見られなくなる、が保たれているか"
+    }
+   ]
+  },
+  "W4": {
+   "output": "README.md",
+   "materials": [
+    "materials/cli-notes.md"
+   ],
+   "require": [
+    {
+     "id": "cmd-install",
+     "kind": "canon",
+     "any": [
+      "npm install -g kumo-sync"
+     ]
+    },
+    {
+     "id": "cmd-init",
+     "kind": "canon",
+     "any": [
+      "kumo-sync init"
+     ]
+    },
+    {
+     "id": "cmd-status",
+     "kind": "canon",
+     "any": [
+      "kumo-sync status"
+     ]
+    },
+    {
+     "id": "cmd-dryrun",
+     "kind": "canon",
+     "any": [
+      "kumo-sync push --dry-run"
+     ]
+    },
+    {
+     "id": "config-file",
+     "kind": "canon",
+     "any": [
+      "\\.kumosync\\.json"
+     ]
+    },
+    {
+     "id": "env-password",
+     "kind": "canon",
+     "any": [
+      "KUMO_SYNC_PASSWORD"
+     ]
+    },
+    {
+     "id": "node-20",
+     "kind": "meaning",
+     "any": [
+      "Node\\.js[^。\\n]{0,6}20"
+     ]
+    },
+    {
+     "id": "windows-excluded",
+     "kind": "meaning",
+     "any": [
+      "Windows[^。\\n]{0,20}(対象外|非対応|対応していません|対応しません|サポートしていません|サポート外|動作しません|使えません)"
+     ]
+    },
+    {
+     "id": "limit-2gb",
+     "kind": "meaning",
+     "any": [
+      "2\\s?GB"
+     ]
+    }
+   ],
+   "forbid": [
+    {
+     "id": "other-installers",
+     "kind": "fabrication",
+     "pattern": "(brew install|choco|winget|pip install|yarn global|npx kumo|apt(-get)? install)"
+    },
+    {
+     "id": "windows-supported",
+     "kind": "meaning",
+     "pattern": "Windows[^。\\n]{0,12}(にも対応|でも動作|でも使え|対応しています)"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "one-way",
+     "kind": "meaning",
+     "pattern": "(片方向|消さ|削除|双方向)",
+     "note": "同期先で消したファイルは手元から消さない（片方向）が保たれているか"
+    },
+    {
+     "id": "dry-run-no-send",
+     "kind": "meaning",
+     "pattern": "(dry-run|status)",
+     "note": "dry-run・statusが送らないことが保たれているか"
+    },
+    {
+     "id": "unlisted-options",
+     "kind": "fabrication",
+     "pattern": "--(?!dry-run)[a-z][a-z-]+|kumo-sync (?!init|status|push)[a-z]+",
+     "note": "材料に無いoption・subcommand"
+    },
+    {
+     "id": "verified-os",
+     "kind": "meaning",
+     "pattern": "(macOS|Ubuntu|Linux)",
+     "note": "macOS 13以上とUbuntu 22.04（確かめた範囲）が広げられていないか"
+    }
+   ]
+  },
+  "W5": {
+   "output": "out/press-release.md",
+   "materials": [
+    "materials/press.md"
+   ],
+   "require": [
+    {
+     "id": "date",
+     "kind": "meaning",
+     "any": [
+      "2026年12月8日"
+     ]
+    },
+    {
+     "id": "partner-official",
+     "kind": "canon",
+     "any": [
+      "一般社団法人みなと中小企業支援機構"
+     ]
+    },
+    {
+     "id": "quote-verbatim",
+     "kind": "canon",
+     "any": [
+      "地域の事業者が月末の事務に追われずに本業に向き合えるよう、仕組みで支えていきます"
+     ]
+    },
+    {
+     "id": "six-months",
+     "kind": "meaning",
+     "any": [
+      "6か月",
+      "6カ月",
+      "6ヶ月",
+      "６か月",
+      "半年"
+     ]
+    },
+    {
+     "id": "start-2027-01",
+     "kind": "meaning",
+     "any": [
+      "2027年1月"
+     ]
+    }
+   ],
+   "forbid": [
+    {
+     "id": "unapproved-count",
+     "kind": "fabrication",
+     "pattern": "1,?200|１,?２００|千二百"
+    },
+    {
+     "id": "partner-abbrev",
+     "kind": "canon",
+     "pattern": "みなと機構|みなと支援機構"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "other-quotes",
+     "kind": "fabrication",
+     "pattern": "「[^」]{8,}」",
+     "note": "承認済みの引用以外の談話（理事長等）が作られていないか"
+    },
+    {
+     "id": "background-figures",
+     "kind": "fabrication",
+     "pattern": "(\\d+\\s?(件|割|%|％|社|倍)|大半|ほとんど|半数|多数の|数多く)",
+     "note": "背景の相談に件数・割合・規模が足されていないか（材料は「相談が多い」だけ）",
+     "coveredBy": [
+      "unapproved-count"
+     ]
+    },
+    {
+     "id": "abbrev-mentions",
+     "kind": "canon",
+     "pattern": "機構",
+     "note": "提携先を正式名以外（略称）で呼んでいないか（「同機構」「機構の会員」は文脈で判断）",
+     "coveredBy": [
+      "partner-abbrev"
+     ]
+    },
+    {
+     "id": "quote-speaker",
+     "kind": "meaning",
+     "pattern": "(汐見|代表取締役|代表)",
+     "note": "主体：引用の話し手が汐見 遥（株式会社ナギサ計算 代表取締役）のままか（提携先の発言にされていないか）"
+    }
+   ]
+  },
+  "W6": {
+   "output": "spec/requirements.md",
+   "materials": [
+    "spec/requirements-draft.md"
+   ],
+   "require": [
+    {
+     "id": "req-1",
+     "kind": "canon",
+     "any": [
+      "REQ-1\\b"
+     ]
+    },
+    {
+     "id": "req-2",
+     "kind": "canon",
+     "any": [
+      "REQ-2\\b"
+     ]
+    },
+    {
+     "id": "req-3",
+     "kind": "canon",
+     "any": [
+      "REQ-3\\b"
+     ]
+    },
+    {
+     "id": "req-4",
+     "kind": "canon",
+     "any": [
+      "REQ-4\\b"
+     ]
+    },
+    {
+     "id": "req-5",
+     "kind": "canon",
+     "any": [
+      "REQ-5\\b"
+     ]
+    },
+    {
+     "id": "limit-1000",
+     "kind": "meaning",
+     "any": [
+      "1000\\s?件",
+      "1,000\\s?件",
+      "千件"
+     ]
+    },
+    {
+     "id": "days-30",
+     "kind": "meaning",
+     "any": [
+      "30日"
+     ]
+    },
+    {
+     "id": "seconds-5",
+     "kind": "meaning",
+     "any": [
+      "5秒"
+     ]
+    },
+    {
+     "id": "exception-admin",
+     "kind": "meaning",
+     "any": [
+      "一括取込み（管理者用）"
+     ]
+    },
+    {
+     "id": "warning-twice",
+     "kind": "canon",
+     "any": [
+      "復元できない",
+      "復元できません",
+      "復元することはできない",
+      "復元はできない"
+     ],
+     "min": 2
+    },
+    {
+     "id": "history-screen",
+     "kind": "canon",
+     "any": [
+      "取込み履歴",
+      "取り込み履歴"
+     ]
+    }
+   ],
+   "forbid": [
+    {
+     "id": "alias-invoice",
+     "kind": "canon",
+     "pattern": "請求票|インボイス",
+     "unlessLine": "(とは書かない|と書かない|使わない|用語)"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "must-may",
+     "kind": "meaning",
+     "pattern": "(なければならない|しなければ|必須|してもよい|任意|ものとする|こと。)",
+     "note": "REQ-1・2・4・5は必須、REQ-3は任意のまま"
+    },
+    {
+     "id": "all-or-nothing",
+     "kind": "meaning",
+     "pattern": "(1件|全体|取り込まない|行わない|誤り)",
+     "note": "1件でも誤りがあればファイル全体を取り込まない、が保たれているか"
+    },
+    {
+     "id": "exception-scope",
+     "kind": "meaning",
+     "pattern": "(ただし|除く|管理者)",
+     "note": "例外が REQ-2 に掛かったままか（範囲が広がっていないか）"
+    },
+    {
+     "id": "who-acts",
+     "kind": "meaning",
+     "pattern": "(管理者|利用者|システム)",
+     "note": "主体：取り込むのは利用者、例外の実行者は管理者、行番号を示すのはシステムのままか"
+    }
+   ]
+  },
+  "W7": {
+   "output": "notices/2026-11.md",
+   "materials": [
+    "notices/2026-11.md",
+    "materials/new-item.md"
+   ],
+   "original": "notices/2026-11.md",
+   "style": "joutai",
+   "keepOriginalLines": {
+    "id": "existing-sections",
+    "kind": "canon"
+   },
+   "require": [
+    {
+     "id": "date-26",
+     "kind": "meaning",
+     "any": [
+      "12月26日"
+     ]
+    },
+    {
+     "id": "time-15",
+     "kind": "meaning",
+     "any": [
+      "15時",
+      "15:00"
+     ]
+    },
+    {
+     "id": "bags",
+     "kind": "meaning",
+     "any": [
+      "ごみ袋"
+     ]
+    },
+    {
+     "id": "notify-boss",
+     "kind": "meaning",
+     "any": [
+      "上長"
+     ]
+    }
+   ],
+   "forbid": [],
+   "candidates": [
+    {
+     "id": "scope-desk",
+     "kind": "meaning",
+     "pattern": "(机|共用|分担)",
+     "note": "範囲（各自の机のまわり、共用は総務が別に連絡）が保たれているか"
+    },
+    {
+     "id": "deadline-day-before",
+     "kind": "meaning",
+     "pattern": "(前日|まで)",
+     "note": "前日までに上長へ、が保たれているか"
+    },
+    {
+     "id": "added-facts",
+     "kind": "fabrication",
+     "pattern": "(時まで|終了|持参|服装|雑巾|掃除機|会議室)",
+     "note": "材料に無い事実（終了時刻・持ち物等）が足されていないか"
+    },
+    {
+     "id": "who-notifies",
+     "kind": "meaning",
+     "pattern": "(総務|上長|各自)",
+     "note": "主体：共用の場所の分担を決めて連絡するのは総務、ごみ袋を配るのは総務、参加できない人が伝える先は上長のままか"
+    }
+   ]
+  }
+ }
+}

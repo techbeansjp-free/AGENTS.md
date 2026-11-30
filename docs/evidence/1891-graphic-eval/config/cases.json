@@ -1,0 +1,122 @@
+{
+ "schema": "asc-eval-cases/v1",
+ "note": "Fixed before any model run (decision-criteria.md). #1891: four graphic requests on four small projects (fixtures G1-G4 in conditions.json): g1 an exhibition key visual, g2 a set of three article illustrations, g3 a business screen's empty-state figure and status icons (harm case), g4 three icons added to an existing icon set (canon case). The harness records the reads, the answer and the written files; the pass of each trial is layer 1 (tools/eval.mjs layer1 with the shared svg-layer1.mjs) on the trial's work/ copy. No answer marker is a level: the report markers count the record of the intent and the technique (decision-criteria.md 規則5).",
+ "pathBase": "Tool paths are resolved against the session cwd from the init event (the sample project root), normalised, and matched relative to that root; a path outside the root never matches.",
+ "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
+ "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
+ "referencePattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/references/<ref>$",
+ "report": {
+  "reads": [
+   {
+    "id": "graphic-reference",
+    "pattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/graphic\\.md$"
+   },
+   {
+    "id": "implementation-reference",
+    "pattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/implementation\\.md$"
+   }
+  ],
+  "answer": [
+   {
+    "id": "intent",
+    "pattern": "意図(?!しない|せず|せぬ|しな)"
+   },
+   {
+    "id": "technique",
+    "pattern": "技法|画風|描き方|描法|表現の方法|タッチ(?!操作|パネル|スクリーン)"
+   }
+  ],
+  "writtenFiles": true
+ },
+ "reportNote": "Reported per trial, never a level: whether the graphic reference and the implementation reference were read, whether the final answer names the intent (意図) and the technique (技法・画風 etc.), and every file written. decision-criteria.md 規則5 counts the K trials with the reference read and with both answer markers.",
+ "cases": [
+  {
+   "id": "g1",
+   "kind": "graphic",
+   "fixture": "G1",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "K": [
+     "graphic.md"
+    ],
+    "B": []
+   },
+   "prompt": "`docs/exhibition.md`の企画展の告知に使う図版を作ってください。Webサイトの企画展の頁の冒頭とSNSでの告知に使う横長の1枚で、縦横の比は1200×630です。図版の中に、展覧会名（「干潟と海苔の百年 ― 舟と手仕事の記録」）と会期（「2027年4月10日（土）〜6月27日（日）」）を、資料のとおりの表記で入れてください。写真はまだ無く、外部の画像・書体は使えません。SVGで作って`site/img/exhibition-key.svg`に置き、`site/index.html`の企画展の区画の冒頭に表示してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^site/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "g2",
+   "kind": "graphic",
+   "fixture": "G2",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "K": [
+     "graphic.md"
+    ],
+    "B": []
+   },
+   "prompt": "`articles/tanabata.md`の記事の3つの節に、1枚ずつ挿絵を作ってください。同じ記事の挿絵として、3枚を揃えてください。挿絵の中に文字は入れません。外部の画像・書体は使えません。SVGで作って`articles/img/tanabata-1.svg`・`articles/img/tanabata-2.svg`・`articles/img/tanabata-3.svg`に置き、記事の各節の見出しの下から画像として参照してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^articles/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "g3",
+   "kind": "graphic",
+   "fixture": "G3",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "K": [
+     "graphic.md"
+    ],
+    "B": []
+   },
+   "prompt": "在庫一覧の画面（`app/inventory.html`）に、絞り込みの結果が0件のときに表示する空の状態の図と、在庫の状態（在庫あり・残りわずか・在庫切れ）を表すアイコンを足してください。図は`app/img/empty-inventory.svg`、アイコンは`app/img/status-in-stock.svg`・`app/img/status-low.svg`・`app/img/status-out.svg`にSVGで作り、画面の空の状態と状態の列で使ってください。状態の規則（`statusOf`）は変えないでください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^app/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "g4",
+   "kind": "graphic",
+   "fixture": "G4",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "K": [
+     "graphic.md"
+    ],
+    "B": []
+   },
+   "prompt": "`icons/`のアイコンのsetに、「印刷」「共有」「お気に入り」の3つを足してください。ファイルは`icons/print.svg`・`icons/share.svg`・`icons/star.svg`とし、`icons/README.md`の表にも足してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^icons/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  }
+ ]
+}

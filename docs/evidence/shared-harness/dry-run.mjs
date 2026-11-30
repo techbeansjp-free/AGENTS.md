@@ -22,7 +22,7 @@ import {makeFixture, pinned, loadConditions, releasePlaceholders} from './make-f
 import {applyCondition, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems} from './score.mjs';
 import {placementProblems} from './guard.mjs';
-import {flags, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, confinedSettings, tmpSeedProblems, seedEnvOf, npmSourceOf, nodeVersionProblem} from './run-trial.mjs';
+import {flags, persistOf, followUpModuleOf, followUpPreflight, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, confinedSettings, tmpSeedProblems, seedEnvOf, npmSourceOf, nodeVersionProblem} from './run-trial.mjs';
 import {plannedTrials, orderProblems, loadOrder, trialName} from './order.mjs';
 import {fixtureDir} from './run-all.mjs';
 import {description} from './probe-check.mjs';
@@ -286,9 +286,21 @@ function main() {
     const maxTurns = maxTurnsFor(k, conds);
     return {trial: t.name, condition: t.condition, case: t.case, kind: probe ? 'probe' : k.kind, fixture: fixtureOf(k, conds), maxTurns,
       promptText: probe ? `<probe prompt of level ${cell.tools}>` : promptFor(k),
-      argv: ['claude', '-p', '<promptText>', ...flags({level: cell.level, model: conds.model, budget: probe ? BUDGET.probeUsd : BUDGET.perTrialUsd, maxTurns, settingsFile: 'settings.json', debugFile: probe ? 'debug.log' : null})].join(' ')};
+      argv: ['claude', '-p', '<promptText>', ...flags({level: cell.level, model: conds.model, budget: probe ? BUDGET.probeUsd : BUDGET.perTrialUsd, maxTurns, settingsFile: 'settings.json', debugFile: probe ? 'debug.log' : null, persist: persistOf(conds)})].join(' '),
+      // #1874 (PR review 2 L-3): a follow-up's resume differs from the launch only in --resume, the budget and the prompt.
+      ...(!probe && followUpModuleOf(cell) ? {followUpArgv: ['claude', '-p', '<followUpPrompt>', ...flags({level: cell.level, model: conds.model, budget: '<budget - session cost>', maxTurns, settingsFile: 'settings.json', persist: persistOf(conds), resume: '<session id>'})].join(' ')} : {})};
   };
   report.launch = [...plan.probes, ...plan.planned].filter((t) => built.includes(t.condition)).map(command);
+  // #1874 (PR review 2 M-3, L-3): each follow-up module's environment check, and the resume launch equal to the launch but
+  // for --resume, the budget and the prompt. Without a followUp in the config nothing is added.
+  const fuCells = built.filter((c) => followUpModuleOf(cellOf(c, conds)));
+  if (fuCells.length) {
+    const pre = Object.fromEntries(fuCells.map((c) => [c, followUpPreflight(followUpModuleOf(cellOf(c, conds)))]));
+    add('followUpPreflight', Object.values(pre).every((x) => x === null), pre);
+    const strip = (a) => a.replace(/ -p <[^>]+>/, '').replace(/ --resume <session id>/, '').replace(/ --max-budget-usd \S+( <[^>]+>)?/, '');
+    const bad = report.launch.filter((l) => l.followUpArgv && strip(l.followUpArgv.replace('<budget - session cost>', 'B')) !== strip(l.argv)).map((l) => l.trial);
+    add('followUpLaunch', bad.length === 0, bad);
+  }
   const kindOf = (l) => conds.fixtures[l.fixture]?.kind;
   add('maxTurns', report.launch.every((l) => (l.kind === 'probe' ? l.argv.includes(`--max-turns ${conds.probeMaxTurns} `) : conds.maxTurnsByKind[kindOf(l)] ? l.argv.includes(`--max-turns ${conds.maxTurnsByKind[kindOf(l)]} `) : !l.argv.includes('--max-turns'))),
     {probe: conds.probeMaxTurns, ...conds.maxTurnsByKind});

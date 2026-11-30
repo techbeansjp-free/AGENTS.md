@@ -351,6 +351,45 @@ CodeRabbitがthreadを作らずレビューの本文（「Minor comments」「Ou
 - `run-trial.mjs`の`removeTree`：fileとsymbolic linkを`unlinkSync`で消す（以前は`rmSync`）。Node 24では`rmSync`がdirectoryを指すlinkを拒み（`ERR_FS_EISDIR`）、linkが残った（PR #1857の再レビューM-1の試験が、mainの`8b4eaa38`でもNode 24で失敗した）。#1888はharnessをNode 22.12以上で動かす（`minNode`）ので直した。Node 20.12とNode 24.11.0の両方で試験が通る。
 - 試験：上のそれぞれと、#1888の設定のfixtureのpinがすべて#1880のfileと一致すること（`harness.test.mjs`の`#1888`の9件）。
 
+## #1891で加えたもの（2026-11-30）：SVGの層1の検査
+
+SVGの図版・アイコンを機械で検査する部品を、固定のmoduleの外（`dry-run.mjs`・`calibrate.mjs`と同じ扱い）に足した。既存のmoduleは変えていない（試験の一覧の除外に`svg-`で始まるfileを足しただけ）。使う測定は、自分の設定でこれらのsha256を固定する（#1891は`decision-criteria.md`の`layer1-fixed`）。モデルを呼ばない。
+
+| file | 内容 |
+| --- | --- |
+| `svg-check.mjs` | 依存なしのNodeだけの検査。小さなXMLの解析器（整形式）、sourceの検査（外部の参照・画像/書体/data URIの埋込み・`text`と依頼の文字の照合・依頼に無い数・文字を入れない依頼・代替テキスト（使う側の`img alt`・Markdownの画像を含む）・file size・token（icon setの線幅・角・色））と編集可能性の数え（記録だけ）、PNGの復号、描画の観測からの検査（1倍・2倍の描画、要求0件、描き直しの画素の一致、文字の大きさ、地の画素に対する文字のcontrast（WCAG 2、AA））、fileごとの判定（`pass`・`fail`・`error`。`error`は検査失敗で、違反と分けて数える） |
+| `svg-render.mjs` | containerの中のChromium（`playwright-core`）で描画し、観測だけを書く（判定しない）。file自身の外への要求はすべて遮断して数える。`--sheets`は、fileを`img`で並べた見本のHTMLを全頁で撮る（人と評価者に見せる画像） |
+| `svg-layer1.mjs` | hostの側。fileを出力先の`in/`へ写し、固定したimage id（`--image-id`）のcontainer（`--network none`・読取り専用・capabilityなし）で`svg-render.mjs`を動かし、`svg-check.mjs`で判定して`result.json`を書く。`renderSheets`・`sheetHtml`は見本のsheet |
+| `svg-degrade.mjs` | 評価者の校正の材料：1か所だけを変えた劣化版（文字の崩れ・境界の欠け・様式の混在・無関係な装飾）と陰性対照。乱数を使わず、作れない版は理由を返す |
+
+試験：`node --test docs/evidence/shared-harness/test/svg.test.mjs`（containerの試験は、image `asc-1807-tools:1`が無ければ飛ばす）。
+
+#1891の測定の間（`1891-graphic-eval/config/results/fixation.json`の後、結果のcommitまで）は`svg-*`を変えない（変えると#1891の`tools/eval.mjs`がすべての命令を拒否する）。他のIssueで要る変更は、新しいfileか、#1891の測定の後に行う。
+
+限界：解析器はSVGに要る範囲の整形式だけを見る（名前空間の宣言の検査・内部subsetのentityは扱わない）。contrastは文字の箱の中の地の画素（文字を隠して描いたもの）に対する値で、文字の形の上の位置ごとの比ではない。`defs`・`symbol`の中の`text`と`use`で使う文字は数えない。使う側の代替テキストは`img`の`src`の文字の照合で、JavaScriptで作る`img`（`img.alt = ''`）は見つけない。
+- mainとの統合（2026-11-30、#1891の測定の後）：#1891のprobeの後の`probe-check.mjs`の是正（#1891の`results/fixation.json`のrefix）は固定のmoduleの変更なので、mergeの後は#1874等の測定済みの設定の`fixation.mjs check`がこのmoduleの差も示す（照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。`test/harness.test.mjs`の#1874の`POST_MEASUREMENT`にこのmoduleを足した。
+
+## #1890で加えたもの（2026-11-30）
+
+文章を書く・直す成果物を評価するための汎用の道具を4つ足した。どれも固定のmodule（`fixation.mjs`の`HARNESS_MODULES`）ではなく、`dry-run.mjs`・`calibrate.mjs`と同じく固定の記録に含めない（`test/harness.test.mjs`の`NOT_FIXED`）。使う設定が、自分の判定の規則にsha256を書いて固定する（#1890は`decision-criteria.md`の`tools-fixed`）。Issueの値はmoduleに書かず、設定のfile（goldの`asc-text-gold/v1`、組の`asc-pairs/v1`等）から読む。既存のmoduleは変えていないので、測定済みの設定の照合・判定は変わらない（測定中の設定は無い。2026-11-30、mainと公開のbranchで確認）。試験は`test/text.test.mjs`。
+
+- `candidate.mjs`：source commitに条件付きのreferenceと入口の1段落を足し、配布の目録2つに加えて`scripts/pack-candidate.mjs`でpackする（#1876の`candidate/build.mjs`の汎用の形。referenceと入口と挿入の位置は引数）。
+- `text-check.mjs`：層1。goldの機械の項目（必須の字・禁止の字・元の行の保持）と、半自動の候補（材料に無い数値、指定と違う文体、goldの候補の正規表現）を出す。候補は文・見出し・表の行・code blockの行に当て、失敗した機械の項目と同じ欠陥は重ねて挙げない（候補の`coveredBy`に挙げたforbidが当たった単位と、材料に無い数値の候補でfabricationのforbidが当たった単位だけを除き、同じ文の別の欠陥は隠さない）。記述統計（文末の連続、敬体・常体の数、読点、文長、定型句、書出し）は採否に使わない。
+- `pair-judge.mjs`：層2。同じ依頼の2つの文章を、tool無し・隔離した新しいsession（Claudeはopus・sonnet・haikuだけ。Fableは拒否）かCodexに比べさせ、回答を1行ずつ記録する。偶数回は左右を入れ替える（`--swap-even-reps`）。Codexのモデルは`--codex-model`（`-m`）で固定でき、記録にCLIの版（`cliVersion`）を残す（指定しなければ従来どおりCLIの既定）。校正の採点（劣化で元を選んだ率、再現性、陰性対照）。Fable（`claude-fable-5-2`だけ）は、ownerの明示の指定の参照（`--fable-designation`、10字以上）がある場合だけ通し、各記録にその参照を残す（#1890の層3の判断者の変更）。`--record-answer`は答えの本文を記録に残す（生の記録として扱い、公開しない）。
+- `blind-pairs.mjs`：seedから決まる盲検の組（乱数のID・左右・順序）と対応表。ownerの回答を対応表で条件へ戻す。
+
+## #1874の再開で加えたもの（2026-11-30、測定の途中の計画の変更）
+
+#1874段階2の生成は、利用者の契約の週の使用上限に当たって止まった（応答「You've hit your weekly limit」、`api_error` `usage_limit_reached`、費用0）。共通の仕組みは上限の応答を通常の失敗として数え、計画の残りと置き換えを始め続けた。ownerの決定（2026-11-30、#1874のコメント）で、上限で失敗した試行を環境の失敗として数えず、残りの枠を新しい試行番号で行う。下の「変更するとき」の例外で、ownerの決定と`fixation.mjs refix --plan-change`の記録の下で、測定の途中に変える。どれも設定のfieldで働き、そのfieldの無い設定の計画・置き換え・採点・公開する記録は変えない（試験で確かめる）。
+
+- **上限の応答で止まる**：`score.mjs`の`usageLimitOf`（結果のeventの`api_error`が`usage_limit_reached`、またはerrorの結果の本文が「hit/reached your … limit」「usage limit」）。`run-trial.mjs`は試行を通常どおり精算した後、`meta.json`に`usageLimit: true`を書き、終了code `USAGE_LIMIT_EXIT`（5）で終わる（生成のsessionと再開のsessionのどちらでも）。`run-all.mjs`は0でない終了で止まるので、次の試行も置き換えも始めない。後片付けの失敗（終了code 1）は5を上書きしない。
+- **`conditions.json`の`environmentFailures`**（`score.mjs`の`slotPlanOf`・`environmentFailureProblems`）：`{reason, decision, trials, substituteFromRep, replacementFromRep}`。`trials`の試行は数えず（`runs.json`で`counted: false`・`environmentFailure: true`）、置き換えず、二度と始めない（`orderRefusal`）。一覧の計画の試行（rep ≤ runs）には、条件とケースごとにrepの順で`substituteFromRep`から番号を振った代わり（substitute）が、その枠（`slot`）を計画の順のまま取る（`plannedTrials`。代わりの行は`slot`・`substitutes`を持つ）。計画の試行（代わりを含む）の失敗の置き換えは`replacementFromRep`から（`replacementPlan`・`completionStatus`・`selectCounted`。置き換えは失敗した枠の`slot`を継ぐ）。fieldの無い設定は従来どおり（枠1..runs、置き換えruns+1..。`selectCounted`は`slot`等を書かない）。
+- **`run-all.mjs abandon`**：自分のsessionが終わって記録（`trace.jsonl`・`meta.json`）の無いまま予約だけが残った試行を閉じる。一覧にあり、予約済み・未精算で、どちらのfileも無い試行だけ。`ledger.mjs`の`settle`で費用・exit・sha256をnullとして精算する（台帳は予約額を費用として数え続ける：実費は不明なので上限の予約額）。`collect.mjs`の`abandonedSettlement`はこの精算を改ざんでなく失敗（`abandoned …`）として扱い、後からfileが置かれれば従来どおり改ざんとして拒否する。`ledger.mjs`は#1820の写しのまま変えない。
+- **`fixation.mjs refix --plan-change --decision <ref> --runs-root <dir>`**：測定の途中の計画の変更の記録。`environmentFailures`の各試行が台帳で予約・精算済みで、上限の応答で終わった（`trace.jsonl`の最後の結果のevent、精算の後に変わっていない）か`abandon`で閉じたものであること、計画のrepの外の予約済みの試行がすべて一覧にあること、代わり・置き換えのrep（`substituteFromRep`以上）がまだ予約されていないことを確かめ、`planChange {reason, review, decision, changed, reservationsAtChange}`の記録を加える（`refix`ではないので`run-trial.mjs`の`refixAfterMeasurement`は拒否しない）。`judge.mjs`は、記録の前に予約した試行（`ledgerSeq` < `reservationsAtChange`）がその記録の無い`fixation.json`で走ったことを照らす（`fixation.mjs`の`fixationShaFor`。記録が無ければ従来どおりfile自身のsha256）。
+- 独立レビュー（host-session claude opus、`40839f2b`、条件付き）の是正：M-1 `refix --plan-change`で変えてよい固定のfileを`PLAN_CHANGE_ALLOWED`（`config/conditions.json`と上の7つのmodule）に限り、`conditions.json`は基の記録のcommitの内容と`environmentFailures`だけが違うことを求める。L-1 `usageLimitOf`は「limit reached」も上限とみなす（誤検出は止まるだけで安全側）。L-2 上限で終わった試行は`trials.json`の行に`usageLimit: true`を載せる。Dの再開だけが上限に当たった試行は、生成が数えられ、往復は`resume-failed`（判定1の欠測）になり、runは止まる。2回目の計画の変更は想定しない（代わりは計画のrep 1..runsの枠にだけ振る）ので、その場合はownerの判断に戻す。L-3 上限で終わった精算済みの試行が一覧から漏れていれば`--plan-change`を拒否する。
+- 共通の仕組みの`collect`・`fixation`・`judge`・`order`・`run-all`・`run-trial`・`score`が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。測定の途中の他の設定は無い（2026-11-30、開いたPRで確認）。
+- mainとの統合（2026-11-30）：#1874段階2の生成は、固定の記録の下で行った（`results/fixation.json`：最初の試行は`4aaba527`の記録、計画の変更の後の再開の18試行は`2353aac2`の記録（`planChange`、`reservationsAtChange` 68）の下）。`collect`・`judge`・層1・`decide.mjs`は、mainを取り込む前のこのbranchの共通の仕組み（`b7f0076c`・`3d6ee7ab`。そのtreeで`fixation.mjs check`は`ok: true`、`differs`なし＝固定のmoduleは`2353aac2`の記録と同じdigest）で行った。mainの変更（上の「PR #1848・#1857・#1875・#1881のCodeRabbitの本文だけの指摘の是正」）は測定と判定が終わった後にmergeで取り込み、両方の変更を残した（`dry-run.mjs`は#1874の`persistOf`・`followUpModuleOf`・`followUpPreflight`とmainの`confinedSettings`の両方をimportする）。merge後の`fixation.mjs check`は`make-fixture.mjs`・`run-trial.mjs`・`score.mjs`の差を示す。#1874の記録の照合と判定は、他の設定と同じく各試行の固定の記録（`fixedAtCommit`と`fixationShaFor`）の共通の仕組みで行う。
+
 ## 変更するとき
 
 - 測定の途中（固定の記録の後）に変えない。固定の記録はmoduleのsha256も持つので、変えるとその測定の`run-trial.mjs`と`judge.mjs`が拒否する。

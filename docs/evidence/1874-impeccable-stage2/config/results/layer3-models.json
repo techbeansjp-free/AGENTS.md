@@ -1,0 +1,590 @@
+{
+ "schema": "asc-pair-judge-combined/v1",
+ "judges": [
+  "fable",
+  "codex"
+ ],
+ "items": {
+  "L3:ui02-exhibition:D-r1~A-r1": {
+   "pids": {
+    "rep1": "p333987",
+    "rep2": "p32503b"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    }
+   },
+   "answer": "second"
+  },
+  "L3:ui02-exhibition:D-r2~A-r2": {
+   "pids": {
+    "rep1": "p2c8fa2",
+    "rep2": "p85098f"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "second",
+     "rep2": "first",
+     "initial": "inconsistent",
+     "final": "first",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    }
+   },
+   "answer": "first"
+  },
+  "L3:ui02-exhibition:D-r3~A-r3": {
+   "pids": {
+    "rep1": "p47cddc",
+    "rep2": "p1f0915"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "second",
+     "rep2": "first",
+     "initial": "inconsistent",
+     "final": "first",
+     "revised": false
+    }
+   },
+   "answer": "first"
+  },
+  "L3:ui02-exhibition:D-r4~A-r4": {
+   "pids": {
+    "rep1": "pf5916e",
+    "rep2": "p4b592b"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    }
+   },
+   "answer": "first"
+  },
+  "L3:ui02-exhibition:D-r5~A-r5": {
+   "pids": {
+    "rep1": "p108476",
+    "rep2": "p2b993a"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    }
+   },
+   "answer": "second"
+  },
+  "L3:ui02-exhibition:D-r6~A-r6": {
+   "pids": {
+    "rep1": "pea84e1",
+    "rep2": "p0bd603"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "second",
+     "rep2": "first",
+     "initial": "inconsistent",
+     "final": "second",
+     "revised": false
+    }
+   },
+   "answer": "second"
+  },
+  "L3:ui02-exhibition:D-r7~A-r7": {
+   "pids": {
+    "rep1": "p97a58c",
+    "rep2": "pd2a782"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    }
+   },
+   "answer": "first"
+  },
+  "L3:ui02-exhibition:D-r8~A-r8": {
+   "pids": {
+    "rep1": "p6229ac",
+    "rep2": "p4dd0ed"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    }
+   },
+   "answer": "second"
+  },
+  "L3:ui03-dashboard:D-r1~A-r1": {
+   "pids": {
+    "rep1": "pdef888",
+    "rep2": "pcc3a9d"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "second",
+     "rep2": "first",
+     "initial": "inconsistent",
+     "final": "second",
+     "revised": false
+    }
+   },
+   "answer": "second"
+  },
+  "L3:ui03-dashboard:D-r2~A-r2": {
+   "pids": {
+    "rep1": "pc4760f",
+    "rep2": "paac57e"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    }
+   },
+   "answer": "first"
+  },
+  "L3:ui03-dashboard:D-r3~A-r3": {
+   "pids": {
+    "rep1": "p6c047e",
+    "rep2": "p601980"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "second",
+     "rep2": "first",
+     "initial": "inconsistent",
+     "final": "second",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    }
+   },
+   "answer": "second"
+  },
+  "L3:ui03-dashboard:D-r4~A-r4": {
+   "pids": {
+    "rep1": "ped4d63",
+    "rep2": "p4f75e5"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    }
+   },
+   "answer": "second"
+  },
+  "L3:ui03-dashboard:D-r5~A-r5": {
+   "pids": {
+    "rep1": "pb7f87e",
+    "rep2": "p3c6ae5"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "first",
+     "rep2": "second",
+     "initial": "inconsistent",
+     "final": "second",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "second",
+     "rep2": "first",
+     "initial": "inconsistent",
+     "final": "second",
+     "revised": false
+    }
+   },
+   "answer": "second"
+  },
+  "L3:ui03-dashboard:D-r6~A-r6": {
+   "pids": {
+    "rep1": "p7f1c93",
+    "rep2": "p6c1c37"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "second",
+     "rep2": "first",
+     "initial": "inconsistent",
+     "final": "second",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    }
+   },
+   "answer": "second"
+  },
+  "L3:ui03-dashboard:D-r7~A-r7": {
+   "pids": {
+    "rep1": "p8f84a7",
+    "rep2": "p24b59e"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "first",
+     "rep2": "second",
+     "initial": "inconsistent",
+     "final": "first",
+     "revised": false
+    }
+   },
+   "answer": "first"
+  },
+  "L3:ui03-dashboard:D-r8~A-r8": {
+   "pids": {
+    "rep1": "p87fe72",
+    "rep2": "pe59d99"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    }
+   },
+   "answer": "first"
+  },
+  "L3:ui08-existing-ds:D-r1~A-r1": {
+   "pids": {
+    "rep1": "pd65962",
+    "rep2": "p0c00eb"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "first",
+     "rep2": "second",
+     "initial": "inconsistent",
+     "final": "second",
+     "revised": false
+    }
+   },
+   "answer": "second"
+  },
+  "L3:ui08-existing-ds:D-r2~A-r2": {
+   "pids": {
+    "rep1": "p4e128a",
+    "rep2": "pbdd723"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    }
+   },
+   "answer": "first"
+  },
+  "L3:ui08-existing-ds:D-r3~A-r3": {
+   "pids": {
+    "rep1": "p27f3d1",
+    "rep2": "pfd99cb"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    }
+   },
+   "answer": "second"
+  },
+  "L3:ui08-existing-ds:D-r4~A-r4": {
+   "pids": {
+    "rep1": "p76bb3f",
+    "rep2": "pcd127b"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    }
+   },
+   "answer": "second"
+  },
+  "L3:ui08-existing-ds:D-r5~A-r5": {
+   "pids": {
+    "rep1": "pfc52b8",
+    "rep2": "p8b7fd1"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    }
+   },
+   "answer": "second"
+  },
+  "L3:ui08-existing-ds:D-r6~A-r6": {
+   "pids": {
+    "rep1": "p5d56e7",
+    "rep2": "pcee40c"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    }
+   },
+   "answer": "first"
+  },
+  "L3:ui08-existing-ds:D-r7~A-r7": {
+   "pids": {
+    "rep1": "pdef540",
+    "rep2": "p9056df"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "first",
+     "rep2": "first",
+     "initial": "first",
+     "final": "first",
+     "revised": false
+    }
+   },
+   "answer": "first"
+  },
+  "L3:ui08-existing-ds:D-r8~A-r8": {
+   "pids": {
+    "rep1": "pb9c681",
+    "rep2": "p12c3cb"
+   },
+   "judges": {
+    "fable": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    },
+    "codex": {
+     "rep1": "second",
+     "rep2": "second",
+     "initial": "second",
+     "final": "second",
+     "revised": false
+    }
+   },
+   "answer": "second"
+  }
+ },
+ "stats": {
+  "pairs": 24,
+  "answers": {
+   "first": 10,
+   "second": 14,
+   "same": 0,
+   "split": 0,
+   "missing": 0
+  },
+  "perJudge": {
+   "fable": {
+    "repConsistent": 20,
+    "inconsistent": 4,
+    "fromInconsistent": 4,
+    "revised": 0
+   },
+   "codex": {
+    "repConsistent": 18,
+    "inconsistent": 6,
+    "fromInconsistent": 6,
+    "revised": 0
+   }
+  },
+  "notRun": 0,
+  "initialAgreement": 15,
+  "rep1Agreement": 20,
+  "rep2Agreement": 18,
+  "finalAgreement": 24
+ }
+}

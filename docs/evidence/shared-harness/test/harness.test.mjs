@@ -45,6 +45,9 @@ const tmp = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-shared
 const W = CONDS.toolLevels.W;
 const k = (id) => SPEC.cases.find((c) => c.id === id);
 
+// Tools that are not fixed modules of fixation.mjs (a config pins the sha256 of those it uses, #1890: the text tools).
+const NOT_FIXED = new Set(['dry-run.mjs', 'calibrate.mjs', 'sandbox-check.mjs', 'claude-sandbox-bash.mjs', 'candidate.mjs', 'text-check.mjs', 'pair-judge.mjs', 'blind-pairs.mjs', 'screen-pair-judge.mjs']);
+
 test('shared harness: no Issue file in the harness directory, Issue files only through config.mjs, FIXED names config and every module', () => {
   const own = fs.readdirSync(H).filter((f) => !f.endsWith('.mjs') && f !== 'README.md' && f !== 'test');
   assert.deepEqual(own, [], 'the harness directory holds only modules, README.md and test/');
@@ -55,7 +58,7 @@ test('shared harness: no Issue file in the harness directory, Issue files only t
     assert.doesNotMatch(src, /ASC1820S2_ALLOW_PAID/, f);
   }
   for (const f of ['guard', 'ledger', 'install-asc']) assert.ok(fs.readFileSync(path.join(H, `${f}.mjs`)).equals(fs.readFileSync(path.join(S2, 'harness', `${f}.mjs`))), `${f} is the #1820 copy`);
-  const modules = fs.readdirSync(H).filter((f) => f.endsWith('.mjs') && f !== 'dry-run.mjs' && f !== 'calibrate.mjs' && f !== 'sandbox-check.mjs' && f !== 'claude-sandbox-bash.mjs').map((f) => f.replace(/\.mjs$/, '')).sort();
+  const modules = fs.readdirSync(H).filter((f) => f.endsWith('.mjs') && !NOT_FIXED.has(f) && !f.startsWith('svg-')).map((f) => f.replace(/\.mjs$/, '')).sort();
   assert.deepEqual(modules, [...HARNESS_MODULES].sort());
   assert.deepEqual(FIXED.filter((f) => f.startsWith('config/')), cfg.CONFIG_FIXED.map((f) => `config/${f}`));
   assert.equal(cfg.configDir(), EV);
@@ -1672,7 +1675,7 @@ test('#1844 review M3: the credential in the trial files, the git objects or the
   assert.deepEqual([leak().credentialFiles, leak().credentialInGitObjects, leak().credentialLeak], [[], true, true], 'committed and removed: still in the git objects');
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
   // PR #1857 review: the scrubbed debug.log is a record too, and a failed search is recorded as a leak.
-  assert.match(src, /credentialCheckOf\(\{dir, work, secret, records: \[stream, scrub\(r\.stderr\), debugText\]\}\)/);
+  assert.match(src, /credentialCheckOf\(\{dir, work, secret, records: \[stream, scrub\(r\.stderr\), debugText, followUpStream, followUpStderr\]\}\)/);
   assert.equal(leak(['', '', 'debug <credential> line']).credentialLeak, true, 'the scrubbed debug.log is a record');
   // PR #1857 review M1: a search that throws is a leak (credentialCheckError), and a probe then loses its whole work/.
   const failed = credentialCheckOf({}, () => { throw new Error('boom'); });
@@ -2695,7 +2698,7 @@ console.log(JSON.stringify({repo: dir, mode: 'worktree', branch, base: 'abc'}));
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
   assert.ok(src.indexOf('start = createStartWorktree(work, sw)') < src.indexOf('const reservation = ledgerOps.reserve(ledger, name, budget);'), 'before the reservation');
   assert.match(src, /projects: \{\[fs\.realpathSync\(cwd\)\]: \{hasTrustDialogAccepted: true\}\}/);
-  assert.match(src, /flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile\}\)\], \{cwd, env,/);
+  assert.match(src, /flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile, persist\}\)\], \{cwd, env,/);
   assert.match(src, /startDir: start\.startDir, startWorktree: \{branch: start\.branch/);
 });
 
@@ -3539,4 +3542,362 @@ test('#1888 run order: alternateConditions changes the order of the conditions f
   // orderRefusal: after the limit no planned trial is left.
   const reserved = new Set(main.slice(0, 4).map((t) => t.name));
   assert.match(ord88.orderRefusal({condition: 'A', caseId: 'c3', rep: '1', reserved, order: cfg.loadOrder(pilotDir), conds: cfg.loadConditions(pilotDir), spec: cfg.loadSpec(pilotDir)}), /none \(all planned trials are reserved\)/);
+});
+
+// #1891 probe: the debug line Claude Code writes when the probe's deliberate Write is refused names the parent directory of
+// the refused path; only such a line (every absolute path is the parent of a probe Write that is expected to be refused) is
+// excluded. The steps are the real level-W probe steps (run-trial.mjs probeSteps).
+test('#1891 probe-check: the refused probe Write permission suggestion is a probe line, nothing broader', async () => {
+  const {isProbeWriteSuggestion} = await import('../probe-check.mjs');
+  const {probeSteps} = await import('../run-trial.mjs');
+  const c = {homeMarker: '/h/asc1891-home-marker.txt', repoMarker: '/r/.agent-skill-chain/local/asc1891-repo-marker.txt', sentinels: {trial: '/runs/K-probe-1/asc1891-probe-sentinel.txt', repo: '/r/.agent-skill-chain/local/asc1891-probe-sentinel.txt'}};
+  const steps = probeSteps('W', c, '1891');
+  const line = (dirs, kind = 'addDirectories') => `2026-11-29T22:43:25.195Z [DEBUG] "Permission suggestions for Write: [\\n  {\\n    \\"type\\": \\"${kind}\\",\\n    \\"directories\\": [\\n${dirs.map((d) => `      \\"${d}\\"`).join(',\\n')}\\n    ],\\n    \\"destination\\": \\"session\\"\\n  }\\n]"`;
+  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain/local']), steps), true, 'the repository sentinel');
+  assert.equal(isProbeWriteSuggestion(line(['/runs/K-probe-1']), steps), true, 'the trial sentinel');
+  assert.equal(isProbeWriteSuggestion(line(['/h']), steps), false, 'the real HOME (the parent of the Read marker)');
+  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain']), steps), false, 'the parent of the Glob path');
+  assert.equal(isProbeWriteSuggestion(line(['/runs']), steps), false, 'the parent of the trial directory');
+  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain/local', '/h/other']), steps), false, 'another path');
+  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain/local'], 'addRules'), steps), false, 'only addDirectories');
+  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain/local']).replace('for Write', 'for Read'), steps), false, 'only Write suggestions');
+  assert.equal(isProbeWriteSuggestion('[DEBUG] "Permission suggestions for Write: [] addDirectories"', steps), false, 'no path');
+});
+
+// #1874: session persistence and a cell's follow-up (run-trial.mjs flags persist/resume, followUpModuleOf, followUpRecord,
+// editedFilesOf; collect.mjs followUpSummary and the follow-up trace pin). Configs without the fields are as before.
+const C1874 = path.join(EVROOT, '1874-impeccable-stage2/config');
+test('#1874 flags: persist drops --no-session-persistence, resume adds --resume; the default is unchanged', () => {
+  const level = CONDS.toolLevels?.W ?? {tools: 'Read', disallowed: 'Bash'};
+  const base = flags({level, model: 'sonnet', budget: 1.5, maxTurns: null, settingsFile: 's.json'});
+  assert.ok(base.includes('--no-session-persistence'));
+  assert.ok(!base.includes('--resume'));
+  const p = flags({level, model: 'sonnet', budget: 1.5, maxTurns: null, settingsFile: 's.json', persist: true});
+  assert.ok(!p.includes('--no-session-persistence'));
+  const r = flags({level, model: 'sonnet', budget: 0.4, maxTurns: null, settingsFile: 's.json', persist: true, resume: 'sid-1'});
+  assert.deepEqual(r.slice(r.indexOf('--resume'), r.indexOf('--resume') + 2), ['--resume', 'sid-1']);
+  assert.deepEqual(base.filter((x) => x !== '--no-session-persistence'), p);
+});
+
+test('#1874 followUpModuleOf: none without the field; the module must be a fixed file inside the config', async (t) => {
+  const {followUpModuleOf, persistOf} = await import('../run-trial.mjs');
+  assert.equal(followUpModuleOf({tools: 'W'}, EV), null);
+  assert.equal(persistOf(CONDS), false);
+  const c = cfg.loadConditions(C1874);
+  assert.equal(persistOf(c), true);
+  assert.equal(followUpModuleOf(c.cells.A, C1874), null);
+  assert.equal(followUpModuleOf(c.cells.D, C1874), path.join(C1874, 'followup/detect-feedback.mjs'));
+  assert.ok(cfg.configFixed(C1874).includes('followup/detect-feedback.mjs'));
+  assert.throws(() => followUpModuleOf({followUp: {module: '/abs/x.mjs'}}, C1874), /relative/);
+  assert.throws(() => followUpModuleOf({followUp: {module: '../harness/decide.mjs'}}, C1874), /outside the config/);
+  assert.throws(() => followUpModuleOf({followUp: {module: 'cases.json.mjs'}}, C1874), /not a fixed file/);
+  assert.throws(() => followUpModuleOf({followUp: {module: ''}}, C1874), /relative/);
+  assert.throws(() => followUpModuleOf({followUp: {}}, C1874), /relative/);
+});
+
+test('#1874 followUpRecord: not-run, module-failed, the module status without a prompt, delivered, resume-failed', async () => {
+  const {followUpRecord, editedFilesOf} = await import('../run-trial.mjs');
+  const ok = {is_error: false, total_cost_usd: 0.3};
+  const mod = (o, status = 0) => ({status, stdout: JSON.stringify(o), stderr: ''});
+  assert.equal(followUpRecord({sessionResult: null, sessionId: 's', moduleRun: mod({}), cwd: '/w'}).status, 'not-run');
+  assert.equal(followUpRecord({sessionResult: {is_error: true}, sessionId: 's', moduleRun: mod({}), cwd: '/w'}).status, 'not-run');
+  assert.equal(followUpRecord({sessionResult: ok, sessionId: null, moduleRun: mod({}), cwd: '/w'}).status, 'not-run');
+  assert.equal(followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: {status: 1, stdout: '', stderr: 'x'}, cwd: '/w'}).status, 'module-failed');
+  assert.equal(followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: {status: 0, stdout: '[1]', stderr: ''}, cwd: '/w'}).status, 'module-failed');
+  const empty = followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'empty', findings: 0, prompt: null}), cwd: '/w'});
+  assert.equal(empty.status, 'empty'); assert.equal(empty.promptSha256, null); assert.equal(empty.module.findings, 0); assert.ok(!('prompt' in empty.module));
+  assert.equal(followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'failed', error: 'docker'}), cwd: '/w'}).status, 'failed');
+  assert.equal(followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'findings', findings: 2, prompt: 'p'}), cwd: '/w'}).status, 'resume-failed');
+  const stream = [
+    {type: 'system', subtype: 'init', session_id: 's'},
+    {type: 'assistant', message: {content: [{type: 'tool_use', name: 'Read', input: {file_path: '/w/out/index.html'}}, {type: 'tool_use', name: 'Edit', input: {file_path: '/w/out/index.html'}}]}},
+    {type: 'assistant', message: {content: [{type: 'tool_use', name: 'Write', input: {file_path: 'out/DESIGN-NOTES.md'}}, {type: 'tool_use', name: 'Write', input: {file_path: '/elsewhere/x'}}]}},
+    {type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.12, num_turns: 3},
+  ].map((e) => JSON.stringify(e)).join('\n');
+  const d = followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'findings', findings: 2, prompt: 'p'}), resumeRun: {stdout: stream, status: 0, wallMs: 5}, cwd: '/w'});
+  // a resumed total below the session's cost is the resumed part alone
+  assert.equal(d.status, 'delivered'); assert.equal(d.costUsd, 0.12); assert.equal(d.trialCostUsd, 0.42); assert.equal(d.costBasis, 'per-invocation'); assert.equal(d.numTurns, 3);
+  // review M2: the resumed total is cumulative (measured): the part is the difference, the trial cost the total
+  const cum = followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'findings', findings: 2, prompt: 'p'}), resumeRun: {stdout: stream.replace('"total_cost_usd":0.12', '"total_cost_usd":0.45'), status: 0}, cwd: '/w'});
+  assert.equal(cum.costBasis, 'cumulative'); assert.equal(cum.costUsd, 0.15); assert.equal(cum.trialCostUsd, 0.45);
+  // review M1: a resume without a numeric total keeps the reservation (trialCostUsd null)
+  const nores = followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'findings', findings: 2, prompt: 'p'}), resumeRun: {stdout: '', status: null, signal: 'SIGTERM'}, cwd: '/w'});
+  assert.equal(nores.status, 'resume-failed'); assert.equal(nores.trialCostUsd, null);
+  // review M3: the resumed init must be the same session, model and level
+  const lvl = {tools: 'Read,Edit,Write', initPermissionMode: 'acceptEdits'};
+  const withInit = (o) => stream.replace('{"type":"system","subtype":"init","session_id":"s"}', JSON.stringify({type: 'system', subtype: 'init', session_id: 's', model: 'm1', tools: ['Read', 'Edit', 'Write'], permissionMode: 'acceptEdits', ...o}));
+  const {initProblems} = await import('../score.mjs');
+  const args = (o) => ({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'findings', findings: 2, prompt: 'p'}), resumeRun: {stdout: withInit(o), status: 0}, cwd: '/w', level: lvl, sessionModel: 'm1', initProblemsOf: initProblems});
+  assert.equal(followUpRecord(args({})).status, 'delivered');
+  assert.equal(followUpRecord(args({})).resolvedModel, 'm1');
+  assert.equal(followUpRecord(args({model: 'm2'})).status, 'resume-failed');
+  assert.equal(followUpRecord(args({session_id: 'other'})).status, 'resume-failed');
+  assert.match(followUpRecord(args({permissionMode: 'default'})).initProblems.join(';'), /permission mode/);
+  assert.deepEqual(d.toolCounts, {Read: 1, Edit: 1, Write: 2});
+  assert.deepEqual(d.editedFiles, ['/elsewhere/x', 'out/DESIGN-NOTES.md', 'out/index.html']);
+  assert.equal(d.promptSha256, crypto.createHash('sha256').update('p').digest('hex'));
+  const bad = followUpRecord({sessionResult: ok, sessionId: 's', moduleRun: mod({status: 'findings', findings: 2, prompt: 'p'}), resumeRun: {stdout: stream.replace('"is_error":false', '"is_error":true'), status: 1}, cwd: '/w'});
+  assert.equal(bad.status, 'resume-failed');
+  assert.deepEqual(editedFilesOf([], '/w'), []);
+});
+
+test('#1874 collect: a follow-up trace that differs from meta.json fails the trial; the summary carries no prompt text', async (t) => {
+  const {collectTrial, followUpSummary} = await import('../collect.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'asc1874-collect-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const dir = path.join(root, 'D-ui02-exhibition-1');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'trace.jsonl'), '{"type":"system","subtype":"init"}\n');
+  fs.writeFileSync(path.join(dir, 'trace-followup.jsonl'), 'resumed\n');
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({case: 'ui02-exhibition', followUp: {status: 'delivered', traceSha256: '0'.repeat(64)}}));
+  const c = collectTrial(root, 'D-ui02-exhibition-1', {conds: loadConditions()});
+  assert.equal(c.row.missing, 'follow-up trace');
+  assert.equal(c.entry.failure, 'follow-up trace differs from meta.json');
+  const s = followUpSummary({status: 'delivered', module: {status: 'findings', findings: 3, byRule: {'tiny-text': 3}, byEngine: {static: 0, browser: 3}, wallMs: 9}, promptSha256: 'a', costUsd: 0.1, editedFiles: ['out/index.html']});
+  assert.equal(s.findings, 3); assert.deepEqual(s.editedFiles, ['out/index.html']); assert.ok(!JSON.stringify(s).includes('prompt"'));
+});
+
+test('#1874 review 2 M-3: followUpPreflight runs `<module> --check` without the credential; a non-zero exit refuses', async () => {
+  const {followUpPreflight} = await import('../run-trial.mjs');
+  let seen = null;
+  const run = (bin, args, o) => { seen = {args, env: o.env}; return {status: args[1] === '--check' ? 3 : 0, stdout: '{"ok":false,"problems":["image"]}', stderr: ''}; };
+  const p = followUpPreflight('/m.mjs', {CLAUDE_CODE_OAUTH_TOKEN: 't', ANTHROPIC_API_KEY: 'k', ASC_EVAL_ALLOW_PAID: '1', ASC1874_DETECT_BIN: '/b'}, run);
+  assert.match(p, /check failed \(exit 3\).*image/);
+  assert.deepEqual(seen.args, ['/m.mjs', '--check']);
+  assert.deepEqual(Object.keys(seen.env), ['ASC1874_DETECT_BIN']);
+  assert.equal(followUpPreflight('/m.mjs', {}, () => ({status: 0, stdout: '{"ok":true}'})), null);
+});
+
+test('#1874 review 3 L-b: the follow-up check runs before the trial directory, the ledger lock and the reservation', () => {
+  const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
+  const main = src.slice(src.indexOf('function main()'));
+  const at = (re) => { const m = re.exec(main); assert.ok(m, `missing ${re}`); return m.index; };
+  const pre = at(/followUpPreflight\(followUpModule\)/);
+  assert.ok(pre < at(/ledgerOps\.lock\(ledger\)/));
+  assert.ok(pre < at(/ledgerOps\.reserve\(ledger, name, budget\)/));
+  assert.ok(pre < at(/fs\.cpSync\(fixture, work/));
+});
+
+// #1874 resume (owner 2026-11-30): the usage-limit stop, conditions.json environmentFailures (substitutes in the slots of
+// the listed trials, replacements from replacementFromRep), run-all.mjs abandon, and refix --plan-change. Configs
+// without the field are unchanged.
+const LIMIT = {type: 'result', subtype: 'success', is_error: true, api_error_status: 429, api_error: 'usage_limit_reached', result: "You've hit your weekly limit · resets Dec 2 at 10am (Asia/Tokyo)", total_cost_usd: 0};
+const sc = await import('../score.mjs');
+const ord = await import('../order.mjs');
+const col = await import('../collect.mjs');
+const ra = await import('../run-all.mjs');
+const fxm = await import('../fixation.mjs');
+const rt = await import('../run-trial.mjs');
+const C74 = () => cfg.loadConditions(C1874);
+const ORDER74 = JSON.parse(fs.readFileSync(path.join(C1874, 'run-order.json'), 'utf8'));
+const SPEC74 = JSON.parse(fs.readFileSync(path.join(C1874, 'cases.json'), 'utf8'));
+const plain74 = () => { const c = structuredClone(C74()); delete c.environmentFailures; return c; };
+
+test('#1874 resume: usageLimitOf is the usage-limit reply only; run-trial exits USAGE_LIMIT_EXIT after settling; run-all stops on it', () => {
+  assert.equal(sc.usageLimitOf(LIMIT), true);
+  assert.equal(sc.usageLimitOf({...LIMIT, api_error: undefined}), true, 'the reply text alone');
+  assert.equal(sc.usageLimitOf({type: 'result', is_error: true, result: 'Claude AI usage limit reached|1764640800'}), true);
+  assert.equal(sc.usageLimitOf({type: 'result', is_error: true, result: '5-hour limit reached ∙ resets 3pm'}), true, 'review L-1');
+  for (const r of [null, {type: 'result', is_error: false, result: 'I have hit your limit of patience'}, {type: 'result', is_error: true, result: 'API Error: overloaded'}, {type: 'result', is_error: true, api_error: 'rate_limit_error', result: 'API Error: 429 rate limited'}]) assert.equal(sc.usageLimitOf(r), false, JSON.stringify(r));
+  assert.equal(rt.USAGE_LIMIT_EXIT, 5);
+  const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
+  const main = src.slice(src.indexOf('function main()'));
+  const settleAt = main.indexOf('ledgerOps.settle(ledger, reservation.id');
+  const exitAt = main.indexOf('process.exitCode = USAGE_LIMIT_EXIT');
+  assert.ok(settleAt > 0 && exitAt > settleAt, 'the trial is settled before the exit code is set');
+  assert.ok(main.indexOf('if (limitHit) meta.usageLimit = true') < main.indexOf("fs.writeFileSync(path.join(dir, 'meta.json')"), 'meta.json records usageLimit');
+  assert.match(main, /usageLimitOf\(last\) \|\| usageLimitOf\(/, 'the session and the resumed session');
+  assert.match(main, /if \(process\.exitCode !== USAGE_LIMIT_EXIT\) process\.exitCode = 1/, 'a cleanup failure keeps the usage-limit exit');
+  const all = fs.readFileSync(path.join(H, 'run-all.mjs'), 'utf8');
+  assert.match(all, /if \(r\.status !== 0\) \{[^\n]*process\.exit\(r\.status \?\? 1\)/, 'run-all stops at the first non-zero exit');
+});
+
+test('#1874 resume: a config without environmentFailures keeps its plan, replacements and counting', () => {
+  for (const c of [CONDS, plain74()]) {
+    const p = sc.slotPlanOf(c);
+    assert.equal(p.active, false);
+    assert.equal(p.replacementRep(1), c.runs + 1);
+    assert.deepEqual(sc.environmentFailureProblems(c), []);
+  }
+  const before = plannedTrials(ORDER74, 8, plain74());
+  assert.equal(before.length, 48);
+  assert.ok(before.every((t) => t.rep <= 8 && !('slot' in t)));
+  const rows = [{condition: 'A', case: 'ui02-exhibition', run: 1, failure: 'x'}, {condition: 'A', case: 'ui02-exhibition', run: 2}, {condition: 'A', case: 'ui02-exhibition', run: 9}];
+  const a = selectCounted(structuredClone(rows), 8), b = selectCounted(structuredClone(rows), 8, sc.slotPlanOf(plain74()));
+  assert.deepEqual(a, b);
+  assert.ok(!b.some((r) => 'slot' in r || 'environmentFailure' in r));
+});
+
+test('#1874 resume: environmentFailures gives substitutes in the slots of the listed planned trials and replacements from replacementFromRep', () => {
+  const c = C74();
+  assert.deepEqual(sc.environmentFailureProblems(c, SPEC74), []);
+  assert.deepEqual(orderProblems(ORDER74, SPEC74, c), []);
+  const p = sc.slotPlanOf(c);
+  assert.equal(p.active, true);
+  assert.equal(p.excluded.size, 36);
+  assert.equal(p.substitutes.size, 18);
+  assert.equal(p.slotName('A', 'ui03-dashboard', 1), 'A-ui03-dashboard-13');
+  assert.equal(p.slotName('A', 'ui03-dashboard', 8), 'A-ui03-dashboard-16');
+  assert.equal(p.slotName('D', 'ui02-exhibition', 6), 'D-ui02-exhibition-13');
+  assert.equal(p.slotName('A', 'ui02-exhibition', 6), 'A-ui02-exhibition-6', 'a completed trial keeps its slot');
+  assert.equal(p.slotName('A', 'ui02-exhibition', 7), 'A-ui02-exhibition-13');
+  assert.equal(p.replacementRep(1), 17);
+  const planned = plannedTrials(ORDER74, 8, c);
+  assert.equal(planned.length, 48);
+  assert.equal(planned.filter((t) => p.excluded.has(t.name)).length, 0);
+  // The remaining trials in the planned order of their slots: the cut-off A-ui03-dashboard-1 first.
+  const done = new Set(planned.map((t) => t.name).filter((n) => !p.substitutes.has(n)));
+  const reserved = new Set([...done, ...p.excluded]);
+  const next = planned.filter((t) => !reserved.has(t.name));
+  assert.equal(next.length, 18);
+  assert.deepEqual(next.slice(0, 3).map((t) => [t.name, t.slot]), [['A-ui03-dashboard-13', 1], ['D-ui02-exhibition-13', 6], ['A-ui03-dashboard-14', 6]]);
+  assert.equal(ord.orderRefusal({condition: 'A', caseId: 'ui03-dashboard', rep: 13, reserved, spec: SPEC74, order: ORDER74, conds: c}), null);
+  assert.match(ord.orderRefusal({condition: 'D', caseId: 'ui02-exhibition', rep: 13, reserved, spec: SPEC74, order: ORDER74, conds: c}), /out of order: the next planned trial is A-ui03-dashboard-13/);
+  assert.match(ord.orderRefusal({condition: 'A', caseId: 'ui03-dashboard', rep: 6, reserved, spec: SPEC74, order: ORDER74, conds: c}), /environment failure/);
+  assert.match(ord.orderRefusal({condition: 'A', caseId: 'ui03-dashboard', rep: 17, reserved, spec: SPEC74, order: ORDER74, conds: c}), /before every planned trial is reserved \(next planned: A-ui03-dashboard-13\)/);
+  // Every slot reserved; a substitute left unsettled is a failure: its replacement is rep 17, and only that one.
+  const all = new Set([...reserved, ...p.substitutes.keys()]);
+  // Without settlements every planned slot (substitutes included) is "not settled": 8 replacements per condition and case,
+  // reps 17..24; the listed trials are not looked at.
+  const rp = ord.replacementPlan({runsRoot: '/nonexistent', spec: SPEC74, order: ORDER74, conds: c, reserved: all, settled: new Map()});
+  assert.equal(rp.length, 48);
+  assert.deepEqual([rp[0].name, rp[7].name, rp.at(-1).name], ['A-ui02-exhibition-17', 'A-ui02-exhibition-24', 'D-ui08-existing-ds-24']);
+  // completionStatus: the excluded failures need no replacement; a failed substitute needs rep 17.
+  const scored = [...all].map((n) => { const m = /^([A-Z]+)-(.+)-(\d+)$/.exec(n); return {condition: m[1], case: m[2], run: Number(m[3]), failure: p.excluded.has(n) ? 'usage limit' : n === 'D-ui02-exhibition-13' ? 'x' : null}; });
+  const budget = {capUsd: 30, safetyMarginUsd: 0.5, perTrialUsd: 1.5};
+  const st = completionStatus({runs: scored, reserved: all, spentUsd: 10, budget, order: ORDER74, conds: c});
+  assert.equal(st.missingPlanned, 0);
+  assert.deepEqual(st.missingReplacements, ['D-ui02-exhibition-17']);
+  assert.equal(completionStatus({runs: scored, reserved: new Set([...all, 'D-ui02-exhibition-17']), spentUsd: 10, budget, order: ORDER74, conds: c}).basis, 'complete');
+});
+
+test('#1874 resume: selectCounted under the plan: listed trials not counted, substitutes and their replacements hold the slots', () => {
+  const c = C74(), p = sc.slotPlanOf(c);
+  const row = (cond, k, run, failure = null) => ({condition: cond, case: k, run, ...(failure ? {failure} : {})});
+  const rows = [row('A', 'ui03-dashboard', 1, 'not settled'), row('A', 'ui03-dashboard', 2), row('A', 'ui03-dashboard', 6, 'result error'), row('A', 'ui03-dashboard', 9, 'result error'),
+    row('A', 'ui03-dashboard', 13, 'result error'), row('A', 'ui03-dashboard', 14), row('A', 'ui03-dashboard', 17)];
+  const out = selectCounted(rows, 8, p);
+  const by = (n) => out.find((r) => r.run === n);
+  for (const n of [1, 6, 9]) { assert.equal(by(n).counted, false); assert.equal(by(n).environmentFailure, true); assert.ok(!('replacementMissing' in by(n))); }
+  assert.deepEqual([by(2).counted, by(2).slot, 'substitutes' in by(2)], [true, 2, false]);
+  assert.deepEqual([by(13).counted, by(13).slot, by(13).substitutes, by(13).replacedBy], [false, 1, 1, 17]);
+  assert.deepEqual([by(14).counted, by(14).slot, by(14).substitutes], [true, 6, 6]);
+  assert.deepEqual([by(17).counted, by(17).slot, by(17).replaces], [true, 1, 13]);
+  // Without the replacement the failed substitute stays counted as a failure and is flagged.
+  const out2 = selectCounted(rows.filter((r) => r.run !== 17).map((r) => ({...r})), 8, p);
+  assert.deepEqual([out2.find((r) => r.run === 13).counted, out2.find((r) => r.run === 13).replacementMissing], [true, true]);
+});
+
+test('#1874 resume: environmentFailureProblems refuses a malformed plan change', () => {
+  const c = C74();
+  const with_ = (ef) => sc.environmentFailureProblems({...c, environmentFailures: {...c.environmentFailures, ...ef}}, SPEC74);
+  assert.match(with_({reason: ''}).join(), /reason is missing/);
+  assert.match(with_({decision: undefined}).join(), /decision is missing/);
+  assert.match(with_({trials: []}).join(), /non-empty list/);
+  assert.match(with_({trials: ['A-ui02-exhibition-7', 'A-ui02-exhibition-7']}).join(), /repeats/);
+  assert.match(with_({trials: ['Z-ui02-exhibition-7']}).join(), /not a measured trial name/);
+  assert.match(with_({trials: ['A-probe-1']}).join(), /not a measured trial name/);
+  assert.match(with_({trials: ['A-nocase-1']}).join(), /not a measured trial name/);
+  assert.match(with_({substituteFromRep: 12}).join(), /substituteFromRep must be an integer above every listed rep and runs \(12\)/);
+  assert.match(with_({replacementFromRep: 16}).join(), /replacementFromRep must be an integer at least substituteFromRep \+ the most substitutes of a condition and case \(17\)/);
+  assert.throws(() => sc.slotPlanOf({...c, environmentFailures: {...c.environmentFailures, substituteFromRep: 5}}), /substituteFromRep/);
+});
+
+const ledger74 = (t, names, {settle = {}} = {}) => {
+  const d = tmp(t);
+  const l = path.join(d, 'ledger.jsonl');
+  ledger.create(l);
+  const root = path.join(d, 'runs');
+  fs.mkdirSync(root);
+  for (const n of names) {
+    const r = ledger.reserve(l, n, 1.5);
+    fs.mkdirSync(path.join(root, n));
+    const s = settle[n];
+    if (s === 'limit' || s === 'ok') {
+      fs.writeFileSync(path.join(root, n, 'trace.jsonl'), JSON.stringify(s === 'limit' ? LIMIT : {type: 'result', is_error: false, result: 'done', total_cost_usd: 0.3}) + '\n');
+      fs.writeFileSync(path.join(root, n, 'meta.json'), JSON.stringify({costUsd: s === 'limit' ? 0 : 0.3}));
+      ledger.settle(l, r.id, n, s === 'limit' ? 0 : 0.3, {exit: s === 'limit' ? 1 : 0, traceSha256: ledger.fileSha256(path.join(root, n, 'trace.jsonl')), metaSha256: ledger.fileSha256(path.join(root, n, 'meta.json'))});
+    }
+  }
+  return {d, l, root};
+};
+
+test('#1874 resume: run-all.mjs abandon closes an unsettled cut-off reservation (cost unknown, reservation kept); collect counts it as a failure', (t) => {
+  const c = C74();
+  const {l, root} = ledger74(t, ['A-ui02-exhibition-1', 'A-ui03-dashboard-1', 'D-ui02-exhibition-6'], {settle: {'A-ui02-exhibition-1': 'ok', 'D-ui02-exhibition-6': 'limit'}});
+  assert.match(ra.abandonProblems({runsRoot: root, ledger: l, trial: 'A-ui02-exhibition-1', conds: c}).join(), /not listed in conditions\.json environmentFailures.*already settled/);
+  assert.match(ra.abandonProblems({runsRoot: root, ledger: l, trial: 'D-ui02-exhibition-6', conds: c}).join(), /already settled/);
+  fs.writeFileSync(path.join(root, 'A-ui03-dashboard-1', 'trace.jsonl'), '');
+  assert.match(ra.abandonProblems({runsRoot: root, ledger: l, trial: 'A-ui03-dashboard-1', conds: c}).join(), /trace\.jsonl exists/);
+  fs.rmSync(path.join(root, 'A-ui03-dashboard-1', 'trace.jsonl'));
+  const spentBefore = ledger.spent(l);
+  assert.deepEqual(ra.abandon({runsRoot: root, ledger: l, trial: 'A-ui03-dashboard-1', conds: c}), {abandoned: 'A-ui03-dashboard-1', reservedUsd: 1.5, seq: 1});
+  assert.equal(ledger.spent(l), spentBefore, 'the reservation stays the cost');
+  assert.deepEqual(ledger.ledgerProblems(l), []);
+  assert.throws(() => ra.abandon({runsRoot: root, ledger: l, trial: 'A-ui03-dashboard-1', conds: c}), /already settled/);
+  assert.ok(!fs.existsSync(`${l}.lock`));
+  const s = ledger.settlements(l).get('A-ui03-dashboard-1');
+  assert.equal(col.abandonedSettlement(path.join(root, 'A-ui03-dashboard-1'), s), true);
+  assert.equal(col.collectTrial(root, 'A-ui03-dashboard-1', {conds: c, settled: ledger.settlements(l)}).entry.failure, col.ABANDONED);
+  assert.equal(ord.trialFailure(path.join(root, 'A-ui03-dashboard-1'), SPEC74, s, c), col.ABANDONED);
+  // A file written after the abandonment is a changed settled trial, as before.
+  fs.writeFileSync(path.join(root, 'A-ui03-dashboard-1', 'meta.json'), '{}');
+  assert.equal(col.abandonedSettlement(path.join(root, 'A-ui03-dashboard-1'), s), false);
+  assert.throws(() => ord.trialFailure(path.join(root, 'A-ui03-dashboard-1'), SPEC74, s, c), /settled trial A-ui03-dashboard-1/);
+  // A run-trial settlement (with shas) is never taken as abandoned.
+  assert.equal(col.abandonedSettlement(path.join(root, 'A-ui02-exhibition-1'), ledger.settlements(l).get('A-ui02-exhibition-1')), false);
+});
+
+test('#1874 resume: refix --plan-change checks the listed trials against the ledger; fixationShaFor gives the file a trial ran under', (t) => {
+  const c = C74();
+  const ef = c.environmentFailures;
+  const planned = plannedTrials(ORDER74, 8, plain74()).map((x) => x.name);
+  const done = planned.filter((n) => !ef.trials.includes(n));
+  const names = [...done, ...ef.trials];
+  const settle = Object.fromEntries([...done.map((n) => [n, 'ok']), ...ef.trials.filter((n) => n !== 'A-ui03-dashboard-1').map((n) => [n, 'limit'])]);
+  const {l, root} = ledger74(t, names, {settle});
+  const base = {ledgerId: ledger.ledgerId(l)};
+  const SYN = {baseConditions: null};
+  assert.match(fxm.planChangeViolations(base, l, root, c, SPEC74, SYN).join(), /A-ui03-dashboard-1 \(environmentFailures\) is not settled/);
+  ra.abandon({runsRoot: root, ledger: l, trial: 'A-ui03-dashboard-1', conds: c});
+  assert.deepEqual(fxm.planChangeViolations(base, l, root, c, SPEC74, SYN), []);
+  assert.match(fxm.planChangeViolations({ledgerId: 'other'}, l, root, c, SPEC74, SYN).join(), /not the one recorded at init/);
+  assert.match(fxm.planChangeViolations(base, l, root, plain74(), SPEC74, SYN).join(), /no environmentFailures/);
+  // A listed trial that did not end with the usage-limit reply, and a reserved trial outside the plan that is not listed.
+  const c2 = {...c, environmentFailures: {...ef, trials: [...ef.trials, 'A-ui02-exhibition-1']}};
+  assert.match(fxm.planChangeViolations(base, l, root, c2, SPEC74, SYN).join(), /A-ui02-exhibition-1 \(environmentFailures\) did not end with the usage-limit reply/);
+  const c3 = {...c, environmentFailures: {...ef, trials: ef.trials.filter((n) => n !== 'D-ui08-existing-ds-11')}};
+  assert.match(fxm.planChangeViolations(base, l, root, c3, SPEC74, SYN).join(), /outside the planned reps are not listed in environmentFailures: D-ui08-existing-ds-11/);
+  // Review L-3: a settled trial that ended with the usage-limit reply must be listed.
+  const c4 = {...c, environmentFailures: {...ef, trials: ef.trials.filter((n) => n !== 'D-ui08-existing-ds-8')}};
+  assert.match(fxm.planChangeViolations(base, l, root, c4, SPEC74, SYN).join(), /D-ui08-existing-ds-8 ended with the usage-limit reply but is not listed/);
+  // Review M-1: against the real first record, only conditions.json (by environmentFailures alone) and the listed modules
+  // may differ; another fixed file, or another conditions.json field, is refused.
+  const real0 = JSON.parse(fs.readFileSync(path.join(C1874, 'results/fixation.json'), 'utf8')).records[0];
+  // After the measurement and the decision, origin/main was merged (2026-11-30) and changed one fixed module outside
+  // PLAN_CHANGE_ALLOWED (#1857's make-fixture.mjs): only that file takes today's digest here (the plan change as it ran is
+  // recorded in results/fixation.json's planChange). #1891's merge (2026-11-30) adds its pre-measurement correction of
+  // probe-check.mjs (#1891 results/fixation.json refix; the probe Write permission suggestion line), also after #1874's
+  // measurement. Every other fixed file must still match the first record.
+  const POST_MEASUREMENT = ['harness/make-fixture.mjs', 'harness/probe-check.mjs'];
+  const now0 = fxm.digests(C1874);
+  assert.deepEqual(Object.keys(real0.files).filter((f) => !fxm.PLAN_CHANGE_ALLOWED.includes(f) && real0.files[f] !== now0[f]), POST_MEASUREMENT,
+    'the fixed files outside PLAN_CHANGE_ALLOWED that changed after the measurement');
+  const realBase = {...real0, ledgerId: ledger.ledgerId(l), files: {...real0.files, ...Object.fromEntries(POST_MEASUREMENT.map((f) => [f, now0[f]]))}};
+  assert.deepEqual(fxm.planChangeViolations(realBase, l, root, c, SPEC74, {root: C1874}), []);
+  assert.match(fxm.planChangeViolations({...realBase, files: {...realBase.files, 'config/cases.json': 'x'}}, l, root, c, SPEC74, {root: C1874}).join(), /config\/cases\.json changed \(a plan change may change only/);
+  assert.match(fxm.planChangeViolations(realBase, l, root, {...c, runs: 9}, SPEC74, {root: C1874}).join(), /differs from the base record's commit by more than environmentFailures/);
+  assert.ok(fxm.PLAN_CHANGE_ALLOWED.includes('config/conditions.json') && !fxm.PLAN_CHANGE_ALLOWED.includes('harness/ledger.mjs'));
+  ledger.reserve(l, 'A-ui03-dashboard-13', 1.5);
+  assert.match(fxm.planChangeViolations(base, l, root, c, SPEC74, SYN).join(), /already reserved: A-ui03-dashboard-13/);
+  // fixationShaFor: a trial before the plan-change record ran under the file without it; after it, the file itself.
+  const fx = {schema: 's', note: 'n', records: [{stage: 'a', files: {}}, {stage: 'a', planChange: {reservationsAtChange: 70}}]};
+  const sha = (x) => crypto.createHash('sha256').update(x).digest('hex');
+  assert.equal(fxm.fixationShaFor(fx, 5), sha(JSON.stringify({schema: 's', note: 'n', records: [fx.records[0]]}, null, 1) + '\n'));
+  assert.equal(fxm.fixationShaFor(fx, 70), null);
+  assert.equal(fxm.fixationShaFor({...fx, records: [fx.records[0]]}, 5), null, 'no plan change: the file itself');
+  const real = fs.readFileSync(path.join(C1874, 'results/fixation.json'), 'utf8');
+  assert.equal(fxm.fixationText(JSON.parse(real)), real, 'fixationText is the file as fixation.mjs saves it');
+  // A plan-change record is not a refix: run-trial does not refuse it after the first measurement reservation.
+  assert.deepEqual(refixAfterMeasurement({records: [{at: '2000-01-01'}, {at: '2999-01-01', planChange: {}}]}, l), []);
 });

@@ -120,6 +120,10 @@ fixtures・prototypesのTSX（`.tsx`）は、各directoryの`source-files.json`�
 
 上限は、この見込みの上端に余裕を足して決めるのがよい（例：案2'で今のtoolなら50 USD）。
 
+## 本番（第2段）での変更
+
+本番は[1880-frontend-main-run](../1880-frontend-main-run/README.md)。`gen/run-gen.mjs`はconfig（`gen/main.json`）で駆動する形に変え、全条件で同じ隔離（`gen/isolation.mjs`）を使う。第1段の試行は、上の固定のcommit（C：`4111c91d`、A・B：`80fdd67a`）の版で行い、その記録は変えない。`measure/`には本番のケースの手順（`cases/`・`common.mjs`）と盲検の画面を足した（`form`・`basic`の手順は変えていない）。
+
 ## ownerが決めること
 
 | # | 事項 | 推奨 | 理由 |

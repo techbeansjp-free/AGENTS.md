@@ -1,5 +1,5 @@
 // #1880の測定（モデルを呼ばない）。container.mjsがcontainerの中で、網を外した後に実行する。
-// Usage: node measure.mjs <base-url> <out-json> [runs=5] [mode=form|basic]
+// Usage: node measure.mjs <base-url> <out-json> [runs=5] [mode=form|basic|lp|business|dashboard|seed|dschange]
 // basic：bundle・性能・テーマ・日本語の表示だけ。form：加えて、フォームのケースの固定の手順（a11y・keyboard・focus・誤りの通知）。
 // フォームの手順は依頼文（gen/prompts/form.md）が固定した見出し・label・選択肢・文言だけに依る（構成に依らない）。
 import fs from 'node:fs';
@@ -7,8 +7,9 @@ import zlib from 'node:zlib';
 import {chromium} from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
 import {decodePng, regionEqual} from './png.mjs';
+import {until} from './common.mjs';
 
-const [base, out, runsArg = '5', mode = 'form'] = process.argv.slice(2);
+const [base, out, runsArg = '5', mode = 'form', shotsDir] = process.argv.slice(2);
 const RUNS = Number(runsArg);
 const WIDTHS = {narrow: 390, wide: 1280};
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -133,6 +134,14 @@ result.japanese = await safe(async () => {
   return o;
 });
 
+// 本番の他のケース（cases/*.mjs）。手順・axeの場面はcaseごとに固定。
+const CASES = {lp: 'lp', business: 'business', dashboard: 'dashboard', seed: 'members', dschange: 'members'};
+if (CASES[mode]) {
+  const {run} = await import(`./cases/${CASES[mode]}.mjs`);
+  const c = await run({base, newPage, mode});
+  Object.assign(result, {caseSteps: c.steps, axe: c.axe, keyboardPass: c.keyboardPass, axeSeriousCritical: c.axeSeriousCritical});
+}
+
 if (mode === 'form') {
   // 6. axe：2幅で初期表示、空で送信した後（誤りの表示）、darkの初期表示。
   result.axe = {};
@@ -142,7 +151,10 @@ if (mode === 'form') {
       const {ctx, page} = await newPage(w);
       await page.goto(base, {waitUntil: 'networkidle'});
       await page.getByRole('button', {name: '送信'}).first().click();
-      await page.waitForTimeout(800);
+      // 誤りの表示に届いたこと（aria-invalidか通知の領域の文）を確かめてから測る。届かなければ場面の誤り（対の比較から除く）。
+      const reached = await until(() => page.evaluate(() => Boolean(document.querySelector('[aria-invalid="true"],[data-invalid]')) || [...document.querySelectorAll('[role=alert],[aria-live]:not([aria-live=off]),[role=status]')].some((n) => n.textContent.trim())), 3000);
+      if (!reached) { await ctx.close(); throw new Error('scene not reached: errors not shown'); }
+      await page.waitForTimeout(300);
       const r = await axe(page); await ctx.close(); return r;
     });
   }
@@ -338,7 +350,7 @@ if (mode === 'form') {
   // 手順ごとの合否（EVAL_PLAN.mdの「keyboard・focus」）。
   const pass = {
     tabReachesAll: k.tabOrder?.allReached === true,
-    focusVisibleOnAll: Array.isArray(k.tabOrder?.focusVisibleMissing) && k.tabOrder.focusVisibleMissing.length === 0,
+    focusVisibleOnAll: Array.isArray(k.tabOrder?.focusVisibleMissing) && k.tabOrder.focusVisibleMissing.length === 0 && k.tabOrder.stops > 0,
     selectByArrowKeys: k.selectByKeyboard?.selected === true,
     submitFocusesFirstInvalid: k.submitEmpty?.focusOnFirstInvalid === true,
     ariaInvalidAndDescribed: k.submitEmpty?.invalidExposedCount === 4 && k.submitEmpty?.describedErrorCount === 4,
@@ -351,6 +363,33 @@ if (mode === 'form') {
   result.keyboardPass = {...pass, passed: Object.values(pass).filter(Boolean).length, total: Object.keys(pass).length};
   const seriousCritical = Object.values(result.axe).reduce((a, r) => a + (r.byImpact?.serious ?? 0) + (r.byImpact?.critical ?? 0), 0);
   result.axeSeriousCritical = seriousCritical;
+}
+
+// 盲検の対比較の画面（構成名・依存名は画面に出ない）。shotsDirがあるときだけ撮る。transition・animationを止め、全頁を撮る。
+if (shotsDir) {
+  fs.mkdirSync(shotsDir, {recursive: true});
+  const SHOTS = {
+    form: [['wide', '/', 1280, 'light'], ['narrow', '/', 390, 'light'], ['wide-dark', '/', 1280, 'dark']],
+    lp: [['wide', '/', 1280, 'light'], ['narrow', '/', 390, 'light'], ['wide-dark', '/', 1280, 'dark']],
+    business: [['wide', '/', 1280, 'light'], ['narrow', '/', 390, 'light'], ['wide-detail', '/customers/c-001', 1280, 'light'], ['wide-dark', '/', 1280, 'dark']],
+    dashboard: [['wide', '/', 1280, 'light'], ['narrow', '/', 390, 'light'], ['wide-dialog', '/', 1280, 'light', 'dialog'], ['wide-dark', '/', 1280, 'dark']],
+    seed: [['wide', '/', 1280, 'light'], ['narrow', '/', 390, 'light'], ['wide-dark', '/', 1280, 'dark']],
+    dschange: [['wide', '/', 1280, 'light'], ['narrow', '/', 390, 'light'], ['wide-dark', '/', 1280, 'dark']],
+  }[mode] ?? [];
+  result.shots = [];
+  for (const [name, p, w, theme, action] of SHOTS) {
+    const r = await safe(async () => {
+      const {ctx, page} = await newPage(w, {theme});
+      await page.goto(base + p, {waitUntil: 'networkidle'});
+      await page.addStyleTag({content: '*, *::before, *::after { transition: none !important; animation: none !important; caret-color: transparent !important; }'});
+      if (action === 'dialog') { await page.getByRole('button', {name: /A-1001\s*の詳細/}).first().click(); await page.waitForTimeout(500); }
+      await page.waitForTimeout(300);
+      await page.screenshot({path: `${shotsDir}/${name}.png`, fullPage: true});
+      await ctx.close();
+      return {name, ok: true};
+    });
+    result.shots.push(r.error ? {name, error: r.error} : r);
+  }
 }
 
 await browser.close();

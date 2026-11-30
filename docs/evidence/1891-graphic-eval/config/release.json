@@ -1,0 +1,30 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here for that condition.",
+ "K": {
+  "kind": "candidate",
+  "asset": "agent-skill-chain-0.5.162.tgz",
+  "assetSha256": "1f864fd9b90ac4de715bc5e9640d86b61675d296d441a7939aa7a238f1a8303c",
+  "packedFromCommit": "a24af261e924046a36aff250fbfcc8e91ffc17d5",
+  "packCommand": "node docs/evidence/1891-graphic-eval/candidate/build.mjs a24af261e924046a36aff250fbfcc8e91ffc17d5 <scratch>/1891/candK (git archive of the commit, + candidate/graphic.md as skills/asc/references/graphic.md, + candidate/entry.txt as a paragraph of skills/asc/SKILL.md, + the path in package.json files and src/runtime-files.json, then scripts/pack-candidate.mjs --version=0.5.162)",
+  "note": "条件K。v0.5.162のsource（a24af261）に技法の選択のreferenceと入口の1文を足した評価用の候補。公開しない。この測定だけに使う。mainの配布Skillは変えない。",
+  "baseRelease": "v0.5.162 (GitHub Release, Latest on 2026-11-30; the release notes name Source a24af261)",
+  "differsFromReleaseOnly": [
+   "package.json",
+   "release-identity.json",
+   "skills/asc/SKILL.md",
+   "skills/asc/references/graphic.md",
+   "src/runtime-files.json"
+  ],
+  "differsNote": "Confirmed on 2026-11-30: the packed tarball and the GitHub Release v0.5.162 asset were unpacked and compared with diff -rq; only these files differ (package.json and src/runtime-files.json: the one added path; release-identity.json: the candidate identity; SKILL.md: the 150-byte entry paragraph, 34566 -> 34716 bytes; graphic.md: new)."
+ },
+ "B": {
+  "kind": "release",
+  "tag": "v0.5.162",
+  "targetCommit": "a24af261e924046a36aff250fbfcc8e91ffc17d5",
+  "asset": "agent-skill-chain-0.5.162.tgz",
+  "assetSha256": "1b8bdb336e940765ddac29cf521b75da006538d7a8282249cd5b63f584dc5f5c",
+  "verified": "2026-11-30: gh release download v0.5.162 (Latest in gh release list); the sha256 of the tarball equals its line in SHA256SUMS, the asset digest of the release and the Package SHA256 of the release notes (Source a24af261, Verified PR #1916).",
+  "note": "条件B＝現行のリリース版（固定の時点でLatestのGitHub Release。mainの基点a24af261と同じsource）。固定の前に新しいreleaseがLatestになっても、Kのbaseと揃えるためv0.5.162のままとする。"
+ }
+}

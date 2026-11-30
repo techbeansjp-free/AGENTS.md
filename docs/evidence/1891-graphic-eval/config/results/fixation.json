@@ -1,0 +1,85 @@
+{
+ "schema": "asc-1891-fixation/v1",
+ "note": "Append-only. run-trial.mjs --run checks the last record. See fixation.mjs for refix.",
+ "records": [
+  {
+   "stage": "#1891 graphic technique reference B vs K (generation and layer 1; layers 2 and 3 use the #1835 tools)",
+   "fixedAtCommit": "25b0c4abb99d4b5ab368268433dd43647fb5fdbc",
+   "at": "2026-11-29T22:42:14.793Z",
+   "files": {
+    "config/decision-criteria.md": "af5ce0bdaf0b074b69dd17053dfb07340def5e2405c73b0ef4f3f00fd2e86a28",
+    "config/cases.json": "cf26f117b066d6010628d8bac2becd18a47bd5939d5b9570e387e6f3327dacc0",
+    "config/conditions.json": "cd584c6ee77c469bcdb37dec29dbbac144e34955370bd4c30f0254e451911c51",
+    "config/release.json": "6c2ca6d4e021cc292dd63e552ba0c9a3391261068a328e82fab7289e5d8cebf7",
+    "config/run-order.json": "2e6eb958dd8cfe2c5d2ee71b6ae97a51240bc965c445bb6cb1e4ce7655c4f6fc",
+    "config/layers/layer1.json": "3e58db4986d70ca555c7a6df1501e187eef15b15b98bee095cc0342891976c63",
+    "config/layers/eval.json": "6d4e8cecd94dd6b4bc778678d250b5fc3d9117fc1e93db17a6173f5be04dc02a",
+    "config/layers/eval-cal.json": "8efa77a243738b0b25fcec911071cfcf1c5d4ce4c78fc46794fff936472eb857",
+    "config/layers/briefs/g1.md": "d38f5593f608c2e9b6bdfd6ef51319821f494bd2e02351e34272af15a2887e9a",
+    "config/layers/briefs/g2.md": "afafeb13b113807bfc6bef3406227e6e7fc7ed03833691cbc1b87dc4a9db616d",
+    "config/layers/briefs/g3.md": "26a773e17aed909829dfec8c3e639a197276612287ef253819c580c8e6161caf",
+    "config/layers/briefs/g4.md": "6e5f780726dfb0af08cb6b71ae84d26b07243422c4735c32daa4bc5c95084d36",
+    "harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
+    "harness/collect.mjs": "3ee8b22e4fb706b077d2d2b3bee6cdc91c343ab2653d7aac6eb75ce68adf2899",
+    "harness/condition-i.mjs": "54f57aa231bf8280c581edd5d5658de8b5828954993b94ec8efbe2e54324050c",
+    "harness/config.mjs": "d1cbdf9cf95d2ea3c871fa7ee6b5cd83654186e8dc1427bfadb5eb46e5752b6f",
+    "harness/fixation.mjs": "054420326e7998fdcb5e9cdc820969a111d268310103aaf48ef338b78bb162b0",
+    "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
+    "harness/install-asc.mjs": "529384b4ad6eb4cff479293b571ea9f37337460eb70e8c1be4c832358ece838b",
+    "harness/judge.mjs": "f4eb31c8f23e43083cb83d959c04191da6af84cb34e9304c4d84e30171094d69",
+    "harness/ledger.mjs": "6ce2d8a4c78765e5e2cff73c08cf69229e90a691d2f7f2bf37950fcfb2bb127d",
+    "harness/make-fixture.mjs": "c8a58486136098cea467ee590219e91d22dc9451ba18c1cc0d9e991350e9bb88",
+    "harness/markers.mjs": "8b1f696936dc6b6fa48c4d8d81354e4ed8989f01d8abc28adaf984cc11d383db",
+    "harness/order.mjs": "1322f8f40c631c0d2216e964b7ad824c8eadf28c8e984e8d075f86c030c541d5",
+    "harness/probe-check.mjs": "7a7c6f073d1365818b38eee15790775c3a6aff09332d87c044a9faa6122b3972",
+    "harness/run-all.mjs": "420b070e8959252e73f2238ea6e7de9d0844e5cca93f79a23d2d0239ed1177d5",
+    "harness/run-trial.mjs": "6d29a9d64b1f667eda2f6e947ac24ee1d3a7085e18286b86356ff8e8d97c571e",
+    "harness/score.mjs": "f7c8638e39bbd28f943d940396fe03791dbf49e35f367520813e0d83d97e2850"
+   },
+   "ledgerId": "06585e6b-e4f8-4fbe-8e6a-db8aab5eb98d"
+  },
+  {
+   "stage": "#1891 graphic technique reference B vs K (generation and layer 1; layers 2 and 3 use the #1835 tools)",
+   "fixedAtCommit": "03caea2fb18d23a2db75d2007aa5d8418e0fc26e",
+   "at": "2026-11-29T22:59:23.085Z",
+   "files": {
+    "config/decision-criteria.md": "af5ce0bdaf0b074b69dd17053dfb07340def5e2405c73b0ef4f3f00fd2e86a28",
+    "config/cases.json": "cf26f117b066d6010628d8bac2becd18a47bd5939d5b9570e387e6f3327dacc0",
+    "config/conditions.json": "cd584c6ee77c469bcdb37dec29dbbac144e34955370bd4c30f0254e451911c51",
+    "config/release.json": "6c2ca6d4e021cc292dd63e552ba0c9a3391261068a328e82fab7289e5d8cebf7",
+    "config/run-order.json": "2e6eb958dd8cfe2c5d2ee71b6ae97a51240bc965c445bb6cb1e4ce7655c4f6fc",
+    "config/layers/layer1.json": "3e58db4986d70ca555c7a6df1501e187eef15b15b98bee095cc0342891976c63",
+    "config/layers/eval.json": "6d4e8cecd94dd6b4bc778678d250b5fc3d9117fc1e93db17a6173f5be04dc02a",
+    "config/layers/eval-cal.json": "8efa77a243738b0b25fcec911071cfcf1c5d4ce4c78fc46794fff936472eb857",
+    "config/layers/briefs/g1.md": "d38f5593f608c2e9b6bdfd6ef51319821f494bd2e02351e34272af15a2887e9a",
+    "config/layers/briefs/g2.md": "afafeb13b113807bfc6bef3406227e6e7fc7ed03833691cbc1b87dc4a9db616d",
+    "config/layers/briefs/g3.md": "26a773e17aed909829dfec8c3e639a197276612287ef253819c580c8e6161caf",
+    "config/layers/briefs/g4.md": "6e5f780726dfb0af08cb6b71ae84d26b07243422c4735c32daa4bc5c95084d36",
+    "harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
+    "harness/collect.mjs": "3ee8b22e4fb706b077d2d2b3bee6cdc91c343ab2653d7aac6eb75ce68adf2899",
+    "harness/condition-i.mjs": "54f57aa231bf8280c581edd5d5658de8b5828954993b94ec8efbe2e54324050c",
+    "harness/config.mjs": "d1cbdf9cf95d2ea3c871fa7ee6b5cd83654186e8dc1427bfadb5eb46e5752b6f",
+    "harness/fixation.mjs": "054420326e7998fdcb5e9cdc820969a111d268310103aaf48ef338b78bb162b0",
+    "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
+    "harness/install-asc.mjs": "529384b4ad6eb4cff479293b571ea9f37337460eb70e8c1be4c832358ece838b",
+    "harness/judge.mjs": "f4eb31c8f23e43083cb83d959c04191da6af84cb34e9304c4d84e30171094d69",
+    "harness/ledger.mjs": "6ce2d8a4c78765e5e2cff73c08cf69229e90a691d2f7f2bf37950fcfb2bb127d",
+    "harness/make-fixture.mjs": "c8a58486136098cea467ee590219e91d22dc9451ba18c1cc0d9e991350e9bb88",
+    "harness/markers.mjs": "8b1f696936dc6b6fa48c4d8d81354e4ed8989f01d8abc28adaf984cc11d383db",
+    "harness/order.mjs": "1322f8f40c631c0d2216e964b7ad824c8eadf28c8e984e8d075f86c030c541d5",
+    "harness/probe-check.mjs": "045b784a550280d35eb304619fb116459c13c7d95a395c3b2e2592be1836a3bd",
+    "harness/run-all.mjs": "420b070e8959252e73f2238ea6e7de9d0844e5cca93f79a23d2d0239ed1177d5",
+    "harness/run-trial.mjs": "6d29a9d64b1f667eda2f6e947ac24ee1d3a7085e18286b86356ff8e8d97c571e",
+    "harness/score.mjs": "f7c8638e39bbd28f943d940396fe03791dbf49e35f367520813e0d83d97e2850"
+   },
+   "ledgerId": "06585e6b-e4f8-4fbe-8e6a-db8aab5eb98d",
+   "refix": {
+    "reason": "probeの後のprobe-check.mjsの是正：拒否したprobeのWriteについてClaude Codeが書くPermission suggestionsの1行（親directory）をprobeの行として除く（docs/evidence/1891-graphic-eval/review/probe-check-fix.md）",
+    "review": "docs/evidence/1891-graphic-eval/review/probe-check-review.md",
+    "changed": [
+     "harness/probe-check.mjs"
+    ]
+   }
+  }
+ ]
+}
