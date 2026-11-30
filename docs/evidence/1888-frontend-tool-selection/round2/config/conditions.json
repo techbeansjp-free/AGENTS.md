@@ -1,7 +1,7 @@
 {
  "extends": "../../config",
  "stage": "#1888 round 2: frontend dependency decision A vs K with the entry sentence in SKILL.md (main: 6 cases x 3 reps)",
- "note": "NOT FIXED (../README.md). #1888 round 2 (owner decision 2026-12-01, Issue #1888 comment 7288914721): round 1 (../../config) was undecided by rule 1 because the reference ui-dependencies.md was read in 2 of the 12 K trials of c1-c4. Round 2 changes only condition K: the round-1 candidate (the reference and the two linking sentences, unchanged) + one entry sentence in skills/asc/SKILL.md, the file every trial reads first (../candidate/build.mjs, ../candidate/entry-skill.txt). A, the cases, fixtures, level X, run order, the 5 rules and the 8-of-12 read threshold are those of round 1 (extends; decision-criteria.md here only points at them). New ledger, new runs root, new fixtures.",
+ "note": "NOT FIXED (README.md, ../README.md). #1888 round 2 (owner decision 2026-12-01, Issue #1888 comment 7288914721): round 1 (../../config) was undecided by rule 1 because the reference ui-dependencies.md was read in 2 of the 12 K trials of c1-c4. Round 2 changes only condition K: the round-1 candidate (the reference and the two linking sentences, unchanged) + one entry sentence in skills/asc/SKILL.md, the file every trial reads first (../candidate/build.mjs, ../candidate/entry-skill.txt). A, the cases, fixtures, level X, run order, the 5 rules and the 8-of-12 read threshold are those of round 1 (extends; decision-criteria.md here only points at them). New ledger, new runs root, new fixtures.",
  "conditions": {
   "K": {
    "label": "基準あり・入口あり（第1回のcandidate（v0.5.159＋ui-dependencies.md＋2か所の1文のlink）に、skills/asc/SKILL.mdの「業務操作を単位にした実装と完了」の末尾の入口の文1つを足したcandidate。round2/candidate/build.mjs）",
@@ -9,16 +9,15 @@
   }
  },
  "budget": {
-  "ownerCapUsd": 21,
-  "ownerCapNote": "Owner decision (2026-12-01, comment 7288914721): round 2 at the scale of round 1, about 16 USD for the main stage (round 1: probe + 36 trials = 15.81 USD). The amounts here are set by the executor under the owner rule of 2026-11-29 (the coordinator sets the budget from the estimate and records it): this ledger (probe + 36 trials) takes at most 21 USD so that the last trial is not refused by the per-trial reservation (run-trial.mjs refuses a trial when spent + perTrialUsd > the stop line).",
-  "capUsd": 21,
+  "ownerCapUsd": 22,
+  "ownerCapNote": "Owner decision (2026-12-01, comment 7288914721): round 2 at the scale of round 1, about 16 USD for the main ledger (round 1: probe + 36 trials = 15.81 USD; the pilot is a separate ledger, ../config-pilot, expected about 3 USD). The amounts here are set by the executor under the owner rule of 2026-11-29 (the coordinator sets the budget from the estimate and records it): this ledger (probe + 36 trials) takes at most 22 USD so that the last trial is not refused by the per-trial reservation (run-trial.mjs refuses a trial when spent + perTrialUsd > the stop line 21). The ask line 18 bounds the actual spend.",
+  "capUsd": 22,
   "priorSpend": null,
   "priorSpendNote": "Round 2 takes a new ledger and a new owner amount; round 1's spend (../../config/results/ledger.jsonl, 15.81 USD) is reported, not counted against this cap.",
   "safetyMarginUsd": 1,
   "askOwnerUsd": 18,
-  "askOwnerNote": "Executor decision (2026-12-01): ask the owner at 18 USD (about 1.1x the owner's 16 USD scale; with the stop line 20 and the reservation 2 USD it is also the last total a trial can start from). run-all.mjs stops before a trial when the ledger total is at or above it; continue only with --past-ask-line after the owner's answer, recorded in ../README.md.",
-  "perTrialUsd": 2,
-  "perTrialNote": "Round 1's most expensive trial cost 0.82 USD (K-c1-2) and the mean 0.43; 2 USD (about 2.4x the maximum) as --max-budget-usd keeps the reservation small. A trial cut by it is a harness failure (budgetStopIsFailure, as round 1).",
+  "askOwnerNote": "Executor decision (2026-12-01): ask the owner at 18 USD (about 1.1x the owner scale of 16 USD). run-all.mjs stops before a trial when the ledger total is at or above it; continue only with --past-ask-line after the owner answer, recorded in README.md.",
+  "perTrialUsd": 3,
   "probeUsd": 0.5,
   "plan": {
    "perKindUsd": {
@@ -44,7 +43,8 @@
    },
    "probeOutputTokens": 14000
   },
-  "note": "MEASURED IN ROUND 1 (../../README.md): the 36 trials cost 15.53 USD (A mean 0.4255, K mean 0.4372; c5 lower) and the probe 0.28. expect = round 1 means (ui about 0.47, api about 0.25); plan = a little above them (ui 0.5, api 0.3, probe 0.4), so the plan (about 17.2 USD) stays within the stop line 20 and the last trial can start (dry-run.mjs lastTrialPlan). Expected ledger about 16 USD. A run above the plan is stopped by the ask line (18) or refused at the stop line (run-trial.mjs)."
+  "note": "MEASURED IN ROUND 1 (../../README.md): the 36 trials cost 15.53 USD (A mean 0.4255, K mean 0.4372; c5 lower) and the probe 0.28. expect = round 1 means (ui about 0.47, api about 0.25); plan = a little above them (ui 0.5, api 0.3, probe 0.4), so the plan (about 17.2 USD) stays within the stop line 21 and the last trial can start (dry-run.mjs lastTrialPlan). Expected ledger about 16 USD. A run above the plan is stopped by the ask line (18) or refused at the stop line 21 (run-trial.mjs).",
+  "perTrialNote": "As round 1: 3 USD --max-budget-usd per trial (round 1 maximum 0.82 USD). Kept at 3 (independent review before fixing, Medium 3): a trial cut by it is a harness failure (budgetStopIsFailure) and, with no replacements, makes rule 1 undecided; K may now install and rebuild more than in round 1."
  },
  "dryRun": {
   "installedDiffExpected": [

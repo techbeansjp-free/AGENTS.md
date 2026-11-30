@@ -1,12 +1,12 @@
 {
  "schema": "asc-eval-run-order/v1",
- "note": "NOT FIXED. The same as round 1 ../../config-pilot/run-order.json: the order of ../../config/run-order.json, limited to its first 4 trials: A-c1-1, K-c1-1, K-c2-1, A-c2-1 (c2 is the case where round 1 never read the reference).",
+ "note": "NOT FIXED. Round 2 pilot: the main order with c2 and c4 first (the cases where round 1 never reached the reference; independent review before fixing, Medium 2), limited to its first 4 trials by the shared-harness limit: A-c2-1, K-c2-1, K-c4-1, A-c4-1 (alternateConditions: rep 1, position 0 A then K, position 1 K then A). The main stage keeps ../../config/run-order.json.",
  "caseOrder": [
-  "c1",
   "c2",
+  "c4",
+  "c1",
   "c3",
   "c5",
-  "c4",
   "c6"
  ],
  "conditionOrder": [

@@ -27,7 +27,7 @@
    "skills/project-foundation/references/ui-dependencies.md",
    "src/runtime-files.json"
   ],
-  "differsNote": "Confirmed on 2026-12-01 (../candidate/diff-rq.txt, diff -rq of the unpacked release asset and candidate): only these differ. skills/asc/SKILL.md (read every time): 34,566 -> 34,745 bytes (+179: the 178-byte sentence with its newline and the blank line before it). implementation.md +156 and contracts-and-ui.md +120 bytes and ui-dependencies.md (847 bytes) are the same as round 1.",
+  "differsNote": "Confirmed on 2026-12-01 (../candidate/diff-rq.txt, diff -rq of the unpacked release asset and candidate): only these differ. skills/asc/SKILL.md (read every time): 34,566 -> 34,745 bytes (+179: the 177-byte sentence (UTF-8) and 2 newlines: the blank line before it and the line end). implementation.md +156 and contracts-and-ui.md +120 bytes and ui-dependencies.md (847 bytes) are the same as round 1.",
   "note": "条件K（第2回）。第1回のcandidateに、skills/asc/SKILL.mdの入口の文1つを足した評価用の候補。公開しない。この測定だけに使う。repositoryの配布物（skills/等）は変えない。"
  }
 }

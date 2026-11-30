@@ -2,17 +2,17 @@
  "extends": "../config",
  "stage": "round 2 pilot: probe + c1, c2 x A, K x 1 (cost and reads only; not used for the verdict)",
  "runs": 1,
- "note": "NOT FIXED. The pilot of round 2 (../EVAL_PLAN.md), as round 1 ../../config-pilot: the probe and the first 4 planned trials (run-order.json limit 4). Same cases, fixtures, level and conditions as ../config (extends, which extends ../../config). Its results give the cost and whether K reads the reference; they are not used for the verdict.",
- "runsNote": "One rep; run-order.json limit 4 plans A-c1-1, K-c1-1, K-c2-1, A-c2-1.",
+ "note": "NOT FIXED (README.md). The pilot of round 2 (../EVAL_PLAN.md): the probe and the first 4 planned trials of its own run-order.json (limit 4, cases c2 and c4 first, so that K runs in the two cases where round 1 never reached the reference; independent review before fixing, Medium 2). Same cases, fixtures, level and conditions as ../config (extends, which extends ../../config). Its results give the cost and whether K reads the reference; they are not used for the verdict.",
+ "runsNote": "One rep; run-order.json limit 4 plans A-c2-1, K-c2-1, K-c4-1, A-c4-1.",
  "budget": {
-  "ownerCapUsd": 6.5,
-  "ownerCapNote": "Executor decision under the owner rule of 2026-11-29 (round 2, owner decision 2026-12-01, comment 7288914721): round 1 pilot cost 3.45 USD (probe 0.42 + 4 trials 3.03). Cap 6.5 USD so that the 4th trial is not refused by the 2 USD reservation.",
-  "capUsd": 6.5,
+  "ownerCapUsd": 7.5,
+  "ownerCapNote": "Executor decision under the owner rule of 2026-11-29 (round 2, owner decision 2026-12-01, comment 7288914721): the round-1 pilot ledger cost 3.03 USD (probe 0.42 + 4 trials 2.61; with the first failed probe 3.32). Cap 7.5 USD, stop line 7.0 (the dry run with 6.5 left 0.15 USD headroom for the 4th trial), so that the 4th trial is not refused by the 3 USD reservation.",
+  "capUsd": 7.5,
   "priorSpend": null,
   "safetyMarginUsd": 0.5,
   "askOwnerUsd": null,
-  "askOwnerNote": "No ask line in the pilot (the stop line 6.0 stops it).",
-  "perTrialUsd": 2,
+  "askOwnerNote": "No ask line in the pilot (the stop line 7.0 stops it).",
+  "perTrialUsd": 3,
   "probeUsd": 0.5,
   "plan": {
    "perKindUsd": {
@@ -38,6 +38,8 @@
    },
    "probeOutputTokens": 14000
   },
-  "note": "MEASURED IN ROUND 1: pilot trials 0.62-0.68 USD, probe 0.42 USD. Expected about 3.0 USD, plan about 3.7 USD."
+  "note": "MEASURED IN ROUND 1: pilot trials 0.62-0.68 USD (c1, c2), probe 0.42 USD; c4 trials of the main stage 0.37-0.52 USD. Expected about 3.0 USD, plan about 3.7 USD.",
+  "priorSpendNote": "The round-2 pilot takes its own new ledger; no earlier spend is counted against its cap (round 1 is reported in ../../README.md).",
+  "perTrialNote": "3 USD --max-budget-usd per trial, as round 1 and ../config."
  }
 }
