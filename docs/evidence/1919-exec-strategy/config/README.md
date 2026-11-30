@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)（「実装による計画の変更」の節を含む）、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-**状態：固定（2026-11-30、probeの後にやり直した2回目）。** 固定のcommit：`<FIX2>`（`results/fixation.json`の`fixedAtCommit`、台帳の`ledgerId` `<LEDGER2>`。`run-trial.mjs`が照合する）。最初の固定：`d972f7642c50a10bd655fb0a28d21af3a4b08232`（`results/fixation-1.json`、台帳`8520040d-ec6a-471e-9ba9-277980eaf144`、[results/prior/1919-ledger-1.jsonl](results/prior/1919-ledger-1.jsonl)）。独立レビューr1〜r3の後、ownerの判断（2026-11-30）で範囲を限ったr4（r3の是正）・r5（r4のHigh-1の是正）を行い、r5は「固定してよい」（[../review/stage1-r4-fixes.md](../review/stage1-r4-fixes.md)、[../review/stage1-r5-fixes.md](../review/stage1-r5-fixes.md)）。固定のやり直しの理由は[../EVAL_PLAN.md](../EVAL_PLAN.md)の計画の変更18と下の「probeと固定のやり直し」。
+**状態：固定（2026-11-30、probeの後にやり直した2回目）。** 固定のcommit：`81bb83c5619ae1823852ba9e07983aeea22907aa`（`results/fixation.json`の`fixedAtCommit`、台帳の`ledgerId` `908c825d-670d-4479-b335-1fc29c9761d7`。`run-trial.mjs`が照合する）。最初の固定：`d972f7642c50a10bd655fb0a28d21af3a4b08232`（`results/fixation-1.json`、台帳`8520040d-ec6a-471e-9ba9-277980eaf144`、[results/prior/1919-ledger-1.jsonl](results/prior/1919-ledger-1.jsonl)）。独立レビューr1〜r3の後、ownerの判断（2026-11-30）で範囲を限ったr4（r3の是正）・r5（r4のHigh-1の是正）を行い、r5は「固定してよい」（[../review/stage1-r4-fixes.md](../review/stage1-r4-fixes.md)、[../review/stage1-r5-fixes.md](../review/stage1-r5-fixes.md)）。固定のやり直しの理由は[../EVAL_PLAN.md](../EVAL_PLAN.md)の計画の変更18と下の「probeと固定のやり直し」。
 
 ## 中身
 
