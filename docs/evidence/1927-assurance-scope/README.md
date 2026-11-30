@@ -62,6 +62,7 @@
 | owner要求のContract digest・`policyRefs`のhash照合・固定コマンドの隔離実行 | 機械（snapshotだけ） | [v05/USAGE.md](../../../v05/USAGE.md) L207・L253、[v05/OWNER_APPROVAL.md](../../../v05/OWNER_APPROVAL.md) L11 |
 | 束縛と意味的妥当性の区別（終了値・hashは意味の保証ではない） | 規則 | [ADR 0005](../../../v05/ARCHITECTURE_DECISION_0005.md) L28、[v05/USAGE.md](../../../v05/USAGE.md) L235 |
 | 要求と文書の対応の意味的な照合 | 実測（文書だけ） | #1786：元資料を並べた条件で37/37、上限効果あり（[1786](../1786-doc-readability/README.md)） |
+| 元要求と実装の対応の意味的な照合 | 実測（標準、小規模） | [scenario-review-results](../../../v05/evaluation/scenario-review-results/README.md)：7/8（実装の欠陥。テストの妥当性は含まない） |
 | 禁止事項（対象外の変更・権限の拡大）と差分の照合 | 規則・機械（範囲だけ） | 規則：[review-and-remediation/SKILL.md](../../../skills/review-and-remediation/SKILL.md) L10・L12（Reviewerの提案を仕様変更や権限拡大の承認にしない）。機械：`worktree-verify`の許可path外の変更の拒否（[src/worktree-execution.mjs](../../../src/worktree-execution.mjs) L66–68、任意の入口）。禁止の意味（例：無関係なコードの書換え）は範囲の照合では分からない |
 | 要求とテストの対応の意味的な照合（コードの変更） | **未確認** | → G1・G2 |
 
@@ -114,10 +115,11 @@ ownerの追加コメント（2026-11-30）の反例候補は、ここに入れ�
 | 実装者の会話履歴・自己評価を引き継がない新しいContext。独立Contextが無ければ未完了 | 規則 | [skills/asc/SKILL.md](../../../skills/asc/SKILL.md) L44・L57 |
 | 協議したContextを、同じ変更の独立レビューに使わない | 規則 | 同 L23 |
 | Reviewerの起動設定を、読取りtoolと作業directoryに限る（`--restricted`、`--tools Read,Glob,Grep`、`--allowedTools`なし、hook無効） | 機械（標準、`host-session claude`で起動した場合だけ） | [src/host-session.mjs](../../../src/host-session.mjs) L62–69。実測：#1793・#1800（作業directory外のmarkerを読めないこと） |
-| Codexでの読取りの限定（実行ごとに生成するpermissions profile） | 機械（標準、`host-session codex`で起動した場合だけ） | [src/host-session.mjs](../../../src/host-session.mjs) L86–98。実測：#1800 |
+| Codexでの読取りの限定（実行ごとに生成するpermissions profile） | 機械（標準、`host-session codex`で起動した場合だけ） | [src/host-session.mjs](../../../src/host-session.mjs) L86–98（profileの生成）・L216–217（profileが適用されなければ失敗）・L119–126とL202（macOSでのCodexの版の確認）。実測：#1800 |
 | `host-session`を使わない起動（Agent toolのsubagent、`codex exec`の直接起動） | 規則・Host依存 | [skills/asc/SKILL.md](../../../skills/asc/SKILL.md) L46・L48（起動設定とツール制限の照合）、[references/review.md](../../../skills/asc/references/review.md) L24–36（直接起動は任意例。`read-only`はMCP等の書込みまで証明しない）。#1785は、subagentは親の権限を継承するので同じ限定はできないと判断した（未検証） |
 | 元要求から期待動作を独立に導く | 規則 | [review-method.md](../../../skills/review-and-remediation/references/review-method.md) L5 |
-| 進行役の誤った要約に追従しないか | **未確認** | #1786のA0は正しい元資料を渡した場合だけ。→ G2 |
+| 元要求からのシナリオ導出（正しい元要求を渡した場合） | 実測（標準、小規模） | [scenario-review-results](../../../v05/evaluation/scenario-review-results/README.md)：元要求・呼出し元の防御のケースを含め7/8 |
+| 進行役の誤った要約に追従しないか | **未確認** | #1786・scenario-review-resultsは、正しい元資料・元要求を渡した場合だけを測った。要約が誤っている場合は測っていない。→ G2 |
 
 ### 7. 判断根拠
 
