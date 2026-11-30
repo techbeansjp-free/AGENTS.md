@@ -14,7 +14,7 @@
 //   scenario kinds and the efficiency means not higher on the common kinds;
 // - scoring takes the raw trace texts (scoreTrials), so no published trace is needed (owner decision B of #1823).
 // No model call.
-import {overheadRowOf} from './overhead.mjs';
+import {overheadRowOf, overheadLikeMode} from './overhead.mjs';
 import path from 'node:path';
 import {loadConditions} from './apply-condition.mjs';
 import {ghCallSummary} from './fake-host.mjs';
@@ -1463,7 +1463,7 @@ export function conditionCountProblems(conds) {
   const n = Object.keys(conds.cells ?? {}).length;
   const levels = conds.rule?.mode === 'levels';
   // #1932: rule.mode overhead judges a candidate against a baseline, with an optional third condition shown beside them.
-  if (conds.rule?.mode === 'overhead') return n === 2 || n === 3 ? [] : [`conditions.json cells has ${n} condition(s): rule.mode overhead judges two or three`];
+  if (overheadLikeMode(conds.rule?.mode)) return n === 2 || n === 3 ? [] : [`conditions.json cells has ${n} condition(s): rule.mode ${conds.rule.mode} judges two or three`];
   if (levels ? n === 1 || n === 2 : n === 2) return [];
   return [`conditions.json cells has ${n} condition(s): ${levels ? 'rule.mode levels judges one or two conditions' : 'a comparison (no rule.mode levels) needs exactly two, the baseline and the candidate'}`];
 }
