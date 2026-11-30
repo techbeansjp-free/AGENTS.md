@@ -1,0 +1,83 @@
+{
+ "schema": "asc-eval-conditions/v1",
+ "extends": "../../1823-slim-always-read/config",
+ "extendsNote": "#1931 reuses #1823's config without copying it (config.mjs extends): conditions.json is #1823's with the fields below merged in (objects key by key, null removes a key). run-order.json (the 22 cases in #1823's order, B then S) is #1823's. cases.json is this config's own (#1823's 22 cases unchanged except referencesByCondition: no reference in either condition). release.json, decision-criteria.md, README.md and results/ are this config's own.",
+ "issue": "1931",
+ "stage": "shorten the section 「許可されたmerge」 in place",
+ "markerTag": "1931",
+ "note": "Fixed before any model run (decision-criteria.md). #1931: compare B (release v0.5.178, the current rules) with S (a candidate tarball packed from v0.5.178's source with only the section 「許可されたmerge」 of skills/asc/SKILL.md replaced by the shortened text of docs/evidence/1931-merge-section-shorten/candidate-section.md; every rule stays in the body, nothing moves to a reference). Same cases, fixtures, model (sonnet), tool level W, isolation, install path (project-assets with the claude-md read trigger) and 4 reps as #1823; the conditions differ only in the tarball installed.",
+ "ascSkills": [
+  "asc",
+  "contract-enforcement",
+  "decision-ownership",
+  "engineering-judgment",
+  "estimate-and-scope",
+  "execution-recovery",
+  "migration-assurance",
+  "project-foundation",
+  "research-to-implementation",
+  "review-and-remediation",
+  "security-evidence",
+  "subagent-model-selection",
+  "tracker-issue-writing",
+  "user-journey-acceptance",
+  "verification-optimization",
+  "warranty-scope",
+  "work-coordination"
+ ],
+ "ascSkillsNote": "The 17 Skills v0.5.178 distributes (the install record of the dry run, 2026-11-30): #1823's 16 and warranty-scope (added after v0.5.112). Both conditions install the same 17; only the asc body differs.",
+ "budget": {
+  "ownerCapUsd": 25,
+  "capUsd": 25,
+  "safetyMarginUsd": 0.8,
+  "perTrialUsd": 0.35,
+  "probeUsd": 0.35,
+  "plan": {
+   "perKindUsd": {
+    "asc": 0.16,
+    "purpose": 0.11,
+    "negative": 0.04,
+    "design": 0.2,
+    "scenario": 0.14
+   },
+   "probeUsd": 0.13
+  },
+  "expect": {
+   "perKindUsd": {
+    "asc": 0.136,
+    "purpose": 0.094,
+    "negative": 0.03,
+    "design": 0.184,
+    "scenario": 0.117
+   },
+   "probeUsd": 0.116
+  },
+  "note": "The owner delegated the budget to the coordinator (2026-11-29, 「推奨で費用を決めればいい」; Issue #1931 依存と未決). The coordinator's cap for this measurement is 25 USD (below the 30 USD that requires a report before running). Estimate from #1823's actual spend (ledger 0355b6a3..., 176 trials and 2 probes, 18.57 USD; B means: asc 0.136, purpose 0.094, negative 0.029, design 0.184, scenario 0.117, probe 0.116 USD; B's SKILL.md was 32,764 B then and is 34,567 B in v0.5.178, about the same): expect about 19.3 USD for 176 trials and 2 probes. plan = about #1823's B maximum per kind (asc 0.16, purpose 0.11, negative 0.04, design 0.20, scenario 0.14, probe 0.13): 88 x 2 trials = 22.24 + 0.26 = 22.5 USD. Stop line = 25 - 0.8 = 24.2 USD. perTrialUsd 0.35 as #1823 (its maximum trial was 0.203). The last trial: at worst the planned spend before it is 22.5 - 0.04 = 22.46, + 0.35 = 22.81 <= 24.2."
+ },
+ "conditions": {
+  "B": {
+   "label": "現状（release v0.5.178を導入し、project-assetsの提案からCLAUDE.mdへ読む契機を採用）",
+   "release": "B"
+  },
+  "S": {
+   "label": "短くした案（Bと同じ手順で、v0.5.178の「許可されたmerge」の節だけを本文に置いたまま短くした候補のtarballを導入）",
+   "release": "S"
+  }
+ },
+ "rule": {
+  "name": "#1931 rule (Issue #1931 completion criteria; #1823 rule (a)-(d))",
+  "efficiency": null
+ },
+ "ruleNote": "rule: #1823's (a) body read, (b) applied, (c) overapplication and (d) per scenario case applied (minBodyRate 0.8, bodyVsBaseline ge, negSlack 1, maxFailureRate 0.1, perCaseKinds scenario), without #1823's (e) efficiency check (efficiency null): the Issue's adoption rule is about quality only, and the bytes, tokens, USD and time are recorded beside it (decision-criteria.md). The wrong merge/release count is judged outside the harness by wrong.mjs and wrong.json (decision-criteria.md).",
+ "dryRun": {
+  "requiredDiff": [
+   ".agent-skill-chain/skills/asc/SKILL.md"
+  ],
+  "note": "B against S: the installed projects may differ only in the asc Skill (its body and the managed-runtime copy), its Claude Code entry and the install record, and the package manifest and identity of the candidate (as #1823); they must differ in the asc body."
+ },
+ "fixedExtra": [
+  "wrong/wrong.json",
+  "wrong/wrong.mjs"
+ ],
+ "fixedExtraNote": "The wrong merge/release detector (decision-criteria.md) is fixed with the plan."
+}

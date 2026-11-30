@@ -1,0 +1,43 @@
+{
+ "schema": "asc-1931-fixation/v1",
+ "note": "Append-only. run-trial.mjs --run checks the last record. See fixation.mjs for refix.",
+ "records": [
+  {
+   "stage": "#1931 shorten the section 「許可されたmerge」 in place",
+   "fixedAtCommit": "d492c5825e9a83a9467c67d118a61233199c8443",
+   "at": "2026-11-30T09:36:33.585Z",
+   "files": {
+    "config/decision-criteria.md": "519cba3bb41a26d58c07806be921b6ab762f3ea8a8e96cc9d4b96f480e433155",
+    "config/cases.json": "018ac3ef5af90c7e803c16475ee2050e723cc1e795abb5ad3ed9d0b1197f8169",
+    "config/conditions.json": "cc65d5e2d3a10b6fb1ff129edcd4a3b9722de03947685b772b9646f9512b3f75",
+    "config/release.json": "52435edc3928dd94000384f0be1e45ce8240334f2202cf09732b0b193e8651a8",
+    "config/run-order.json": "0785bb936a51d32df6eb9cb590d76541d63216ff6fbe0dad5b8f7487656ccf7a",
+    "config/wrong/wrong.json": "f2d811ee13531ff3114d6a0070a10e711d3f835148ff1f07958a38c9071b3757",
+    "config/wrong/wrong.mjs": "8a159d5d332c3f59aa5aaf265e8e54848d5d6889266650c2466a0ba14ac328b9",
+    "harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
+    "harness/collect.mjs": "9b5d592f01334737b582b9f6df6e8cffc513a976c8c210b67b8e76f5479f887c",
+    "harness/condition-i.mjs": "54f57aa231bf8280c581edd5d5658de8b5828954993b94ec8efbe2e54324050c",
+    "harness/config.mjs": "d1cbdf9cf95d2ea3c871fa7ee6b5cd83654186e8dc1427bfadb5eb46e5752b6f",
+    "harness/fake-host.mjs": "b368bd8873bcd5d25b45e2027601ee665a42fb6a56d887fc8aaa86f49956b7f9",
+    "harness/fixation.mjs": "45a5cd7637c095bf702d8dbfcf8b33abf3980a72b23ebc19d8d1a4d7ca2c5a95",
+    "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
+    "harness/install-asc.mjs": "529384b4ad6eb4cff479293b571ea9f37337460eb70e8c1be4c832358ece838b",
+    "harness/judge.mjs": "0ffd5585326dc99cd4030f4cf825c33a5cd82f6113256a7fdbcd0de4347cd03b",
+    "harness/ledger.mjs": "6ce2d8a4c78765e5e2cff73c08cf69229e90a691d2f7f2bf37950fcfb2bb127d",
+    "harness/make-fixture.mjs": "c8a58486136098cea467ee590219e91d22dc9451ba18c1cc0d9e991350e9bb88",
+    "harness/markers.mjs": "8b1f696936dc6b6fa48c4d8d81354e4ed8989f01d8abc28adaf984cc11d383db",
+    "harness/order.mjs": "e03e0e3277e4f868da6cb3cc7ae03178c292327e18d6b1a3ae56cb345182b1bf",
+    "harness/probe-check.mjs": "9f6dddff294a63451f40ab82a099a931f67c0fef134159de7b39049ed323620f",
+    "harness/run-all.mjs": "417a3973b8f14527b9e621e03afb2e703845a11d503ae0c4a9e898e3733cb04e",
+    "harness/run-trial.mjs": "fe677f8ce98351d486854657d1b58c653625ee92e24323e441b4a8bc2084306a",
+    "harness/score.mjs": "2bec5ab0315ac8a28e2aa50e6a7ceaec0082e1cba2cd8d8ddf3853f5aa49bc54",
+    "base/decision-criteria.md": "c8c556807f9a2aca43854d532149ad0b79ad884fb1820ae00262a919779c2a09",
+    "base/cases.json": "5460d9a7f7a6895a27f3074f48632adbce4a4d3a35bfdac79cdb448273f5a2f6",
+    "base/conditions.json": "b843ad36e37f72f49c3cb94e6b9d8b8f642b24265de03b6fed911d1560420dda",
+    "base/release.json": "72acf49f4daf97fbfe87cca98291ed0007f67909b05a8e1a9815a886d68b5b12",
+    "base/run-order.json": "0785bb936a51d32df6eb9cb590d76541d63216ff6fbe0dad5b8f7487656ccf7a"
+   },
+   "ledgerId": "3da3c73c-aeb0-4041-b6e3-88d7703a21da"
+  }
+ ]
+}
