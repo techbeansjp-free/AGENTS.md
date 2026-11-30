@@ -9,8 +9,8 @@
 - 済み：測り直しの計画（[plan.md](plan.md)。初版`4f06af3d`を候補の前に固定し、生成の前の独立レビュー3回で直した）、判定の道具（[measure-after.mjs](measure-after.mjs)。#1903の`measure.mjs`・`run.mjs`を変えずに使う）、是正の候補（[candidate/](candidate/)。配布物には入れていない）、道具の確認（#1903の条件Aの9画面の測り直しが公開の値と一致）、候補を入れたASCでの9画面の生成（2026-11-30。ownerの承認は#1933に記録）、測り直し（[results/comparison.json](results/comparison.json)）、結果の記録への独立レビュー（承認、Low 2件を修正。[review/run-r1-result.md](review/run-r1-result.md)・[review/run-r1-fixes.md](review/run-r1-fixes.md)）。
 - 1回目の結論：**未判定**（下の「結果」）。計画は変えていない（plan.md 7に変更の追記なし）。
 - 追加の測り直し（ui03、2026-11-30）：計画（[plan-followup.md](plan-followup.md)。初版`8c7706c7`、生成の前の独立レビュー2回で直し`31bc6aaa`で固定）、道具（[followup.mjs](followup.mjs)・[followup.test.mjs](followup.test.mjs)）、ui03の3回の生成、測り直し（[results/followup.json](results/followup.json)）。
-- 結論（1回目＋追加）：**採用**（下の「追加の測り直しの結果」）。配布物への反映は別の提出で行う。
-- 配布物（`skills/`）は変えていない。
+- 結論（1回目＋追加）：**採用**（下の「追加の測り直しの結果」）。
+- 配布：[candidate/contracts-and-ui.patch](candidate/contracts-and-ui.patch)をそのまま`skills/project-foundation/references/contracts-and-ui.md`へ当てた（PR #__PR__。当てた後のsha256 `dec4570a…`で候補と一致、7,774 byteから8,387 byte）。release（版の発行）は含まない。この記録の他の節は、評価の時点（配布の前）の状態を書いている。
 
 ## 結果（2026-11-30）
 
