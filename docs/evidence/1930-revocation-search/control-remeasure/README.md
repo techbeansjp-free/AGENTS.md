@@ -49,4 +49,8 @@ node docs/evidence/shared-harness/dry-run.mjs /var/tmp/d1930a --tarball-R /priva
 
 ## 共通の仕組みの試験
 
-`node --test docs/evidence/shared-harness/test/*.test.mjs`（Node 24.11.0）：結果は下の「固定」に記す。
+`node --test docs/evidence/shared-harness/test/*.test.mjs`（Node 24.11.0、2026-11-30）：228件すべて合格（`prCommit`の試験1件を含む）。
+
+## 固定
+
+固定のcommit：`2e34e5f15c08f1f99a37dc3facbce1ce39985902`（`fixation.mjs init results/fixation.json --ledger /private/var/tmp/asc-eval-1930/ledger/ledger-1930.jsonl`、27 file、台帳`ledgerId` `aaf39e20-7e77-48b1-8385-fb037ef14ca0`）。runs rootは`/var/tmp/s1930`、fixtureは`/private/var/tmp/asc-eval-1930/fixtures173/`（公開しない）。固定の後に計画・規則・設定を変えない。
