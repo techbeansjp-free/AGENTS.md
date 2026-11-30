@@ -7,7 +7,7 @@
 //   node pair-judge.mjs run --dir <dir> --round <rep1|rep2|deliberation> --judge <name> --host <claude|codex> --model <model>
 //        --cap-usd <n> --asc <bin/asc-v05.mjs> [--reserve-usd <n>] [--concurrency <n>] [--max-attempts <n, 2>] [--limit <n>] [--name-prefix <text>]
 //        [--allow-fable --owner-designation <reference>] [--other <judge name>] [--run]
-//   node pair-judge.mjs combine --dir <dir> --judges <j1>,<j2> --out <combined.json>
+//   node pair-judge.mjs combine --dir <dir> --judges <j1>,<j2> --out <combined.json> [--max-attempts <n, as run>]
 //
 // manifest: {schema: "asc-pair-judge-manifest/v1", question, briefs: {<case>: <path>}, items: [{id, case,
 //   first: [{label, png}] | null, second: [{label, png}] | null}]}. A side without a screen is null.
@@ -180,6 +180,13 @@ export function fableProblems({model, allowFable, ownerDesignation}) {
 }
 
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+const isFable = (m) => /fable/i.test(String(m));
+// review 3 Low-1: a verdict counts only from the model the judge asked for (a Fable judge resolved to Fable, another judge
+// never resolved to Fable); an unknown resolved model is accepted.
+export function acceptable(r, model) { const ms = r?.resolvedModels ?? []; return !ms.length || (isFable(model) ? ms.some(isFable) : !ms.some(isFable)); }
+const judgeModel = (dir, round, judge) => { const f = path.join(dir, 'runs', round, judge, 'judge.json'); return fs.existsSync(f) ? readJson(f).model : null; };
+// The verdict of a judge's latest attempt, if acceptable.
+export function verdictOf(dir, round, judge, pid) { const r = latest(dir, round, judge, pid).result; return r?.verdict && acceptable(r, judgeModel(dir, round, judge)) ? r.verdict : null; }
 const runDir = (dir, round, judge, pid) => path.join(dir, 'runs', round, judge, pid);
 
 // The recorded result of one launch: {status, verdict, costUsd, usageLimit, model}.
@@ -192,7 +199,8 @@ export function readResult(d, labels) {
   if (st.host === 'claude') { try { const j = JSON.parse(ev); costUsd = typeof j.total_cost_usd === 'number' ? j.total_cost_usd : null; usage = j.usage ?? null; resolvedModels = Object.keys(j.modelUsage ?? {}); } catch { /* not a result */ } }
   else for (const line of ev.split('\n')) { try { const m = JSON.parse(line); if (m.method === 'thread/tokenUsage/updated') usage = m.params?.tokenUsage ?? usage; const mm = m.result?.model ?? m.result?.thread?.model; if (mm && !resolvedModels.includes(mm)) resolvedModels.push(mm); } catch { /* skip */ } }
   const resolvedModel = resolvedModels[0] ?? null;
-  const usageLimit = USAGE_LIMIT.test(text) || USAGE_LIMIT.test(err) || USAGE_LIMIT.test(String(st.error ?? '')) || (st.status === 'failed' && USAGE_LIMIT.test(ev));
+  // review 3 Low-2: a completed reply may quote screen text ("quota exceeded"); only a failed launch is a usage limit
+  const usageLimit = (st.status !== 'completed' && USAGE_LIMIT.test(text)) || USAGE_LIMIT.test(err) || USAGE_LIMIT.test(String(st.error ?? '')) || (st.status === 'failed' && USAGE_LIMIT.test(ev));
   return {status: st.status, verdict: st.status === 'completed' ? parseVerdict(text, labels) : null, costUsd, usage, resolvedModel, resolvedModels, usageLimit, model: st.model, host: st.host};
 }
 
@@ -232,7 +240,7 @@ export function deliberationPrompts(dir, judge, other) {
   const p2 = Object.fromEntries(Object.entries(k2).map(([pid, k]) => [k.item, pid]));
   const out = {}, excluded = [];
   for (const [pid, k] of Object.entries(k1)) {
-    const q = p2[k.item], v = (j) => ({rep1: latest(dir, 'rep1', j, pid).result?.verdict ?? null, rep2: latest(dir, 'rep2', j, q).result?.verdict ?? null});
+    const q = p2[k.item], v = (j) => ({rep1: verdictOf(dir, 'rep1', j, pid), rep2: verdictOf(dir, 'rep2', j, q)});
     const own = v(judge), oth = v(other);
     if (!own.rep1 || !own.rep2 || !oth.rep1 || !oth.rep2) { excluded.push(k.item); continue; }
     out[pid] = deliberationPrompt({question: prep.question, files: k.files, own, other: oth, mapRep2: mapRep2Of(k, k2[q])});
@@ -254,7 +262,7 @@ export async function run(o) {
   if (o.limit !== undefined && (!Number.isSafeInteger(o.limit) || o.limit < 1)) throw new Error('--limit must be a positive integer');
   const key = readJson(path.join(o.dir, 'keys', `${o.round === 'deliberation' ? 'rep1' : o.round}.json`)).pairs;
   const dp = o.round === 'deliberation' ? deliberationPrompts(o.dir, o.judge, o.other) : null, prompts = dp?.prompts ?? null;
-  const todo = Object.keys(key).filter((pid) => { if (prompts && !(pid in prompts)) return false; const l = latest(o.dir, o.round, o.judge, pid); return !(l.result?.status === 'completed' && l.result.verdict) && l.counted < maxAttempts; }).slice(0, o.limit ?? Infinity);
+  const todo = Object.keys(key).filter((pid) => { if (prompts && !(pid in prompts)) return false; const l = latest(o.dir, o.round, o.judge, pid); return !(l.result?.status === 'completed' && l.result.verdict && acceptable(l.result, o.model)) && l.counted < maxAttempts; }).slice(0, o.limit ?? Infinity);
   const workRound = o.round === 'deliberation' ? 'rep1' : o.round;
   const plan = todo.map((pid) => ({pid, target: path.join(o.dir, 'work', workRound, pid), name: `${o.namePrefix ?? 'pair-judge'} ${o.round} ${o.judge} ${pid}`}));
   const record = {judge: o.judge, host: o.host, model: o.model, round: o.round, ownerDesignation: o.ownerDesignation ?? null};
@@ -305,7 +313,7 @@ export function combine(dir, judges, maxAttempts = 2) {
   for (const item of Object.keys(pidOf.rep1).sort()) {
     const p1 = pidOf.rep1[item], p2 = pidOf.rep2[item], per = {};
     for (const j of judges) {
-      const v = (round, pid) => latest(dir, round, j, pid).result?.verdict ?? null;
+      const v = (round, pid) => verdictOf(dir, round, j, pid);
       const r1 = v('rep1', p1), r2 = v('rep2', p2), dl = v('deliberation', p1);
       const s1 = screen(keys.rep1[p1], r1?.choice), s2 = screen(keys.rep2[p2], r2?.choice), sd = screen(keys.rep1[p1], dl?.choice);
       const initial = s1 && s2 ? (s1 === s2 ? s1 : 'inconsistent') : null;
@@ -315,7 +323,7 @@ export function combine(dir, judges, maxAttempts = 2) {
     const answer = a === null || b === null ? 'missing' : a === b ? a : 'split';
     let missingCause = null;
     if (answer === 'missing') {
-      const gaps = judges.flatMap((j) => [['rep1', p1], ['rep2', p2], ['deliberation', p1]].filter(([r, pid]) => !latest(dir, r, j, pid).result?.verdict).map(([r, pid]) => ({r, l: latest(dir, r, j, pid)})));
+      const gaps = judges.flatMap((j) => [['rep1', p1], ['rep2', p2], ['deliberation', p1]].filter(([r, pid]) => !verdictOf(dir, r, j, pid)).map(([r, pid]) => ({r, l: latest(dir, r, j, pid)})));
       const repGaps = gaps.filter((g) => g.r !== 'deliberation');
       const decisive = repGaps.length ? repGaps : gaps;
       missingCause = decisive.some((g) => g.l.counted < maxAttempts) ? 'not-run' : 'exhausted';
@@ -359,7 +367,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
       if (r.stop) process.exit(4);
     } else if (cmd === 'combine') {
       for (const k of ['--dir', '--judges', '--out']) if (!one(k)) throw new Error(`${k} is required`);
-      const c = combine(path.resolve(one('--dir')), one('--judges').split(','));
+      const c = combine(path.resolve(one('--dir')), one('--judges').split(','), one('--max-attempts') ? Number(one('--max-attempts')) : 2);
       fs.writeFileSync(path.resolve(one('--out')), JSON.stringify(c, null, 1) + '\n');
       console.log(JSON.stringify(c.stats));
     } else throw new Error('command: prepare | run | combine');

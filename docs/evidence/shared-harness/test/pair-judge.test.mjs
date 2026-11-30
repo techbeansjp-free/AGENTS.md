@@ -149,7 +149,9 @@ test('combine: rep verdicts mapped through the keys; deliberation answers; same,
   assert.ok(Math.abs(spentUsd(out) - 0.6) < 1e-9, 'only Claude records carry a cost');
   record(out, 'rep1', 'z', X2[0], null, {status: 'failed', cost: null, text: "You've hit your weekly limit · resets Dec 2"});
   assert.equal(readResult(path.join(out, 'runs', 'rep1', 'z', X2[0], 'a1', 'hs'), LABELS.rep1).usageLimit, true);
-  assert.ok(Math.abs(spentUsd(out, 0.25) - 0.85) < 1e-9, 'a Claude launch without a cost counts as the reserve');
+  record(out, 'rep1', 'q', X2[0], SAME, {text: '画面の「quota exceeded」の表示が分かりやすい\n{"choice":"同等","reasons":"rate limit exceeded の表示"}'});
+  assert.equal(readResult(path.join(out, 'runs', 'rep1', 'q', X2[0], 'a1', 'hs'), LABELS.rep1).usageLimit, false, 'a completed reply quoting screen text');
+  assert.ok(Math.abs(spentUsd(out, 0.25) - 0.95) < 1e-9, 'a Claude launch without a cost counts as the reserve');
   fs.rmSync(path.join(out, 'runs', 'deliberation', 'c', X1[0]), {recursive: true});
   const m = combine(out, ['f', 'c']).items.X1;
   assert.equal(m.answer, 'missing'); assert.equal(m.missingCause, 'not-run', 'no attempt: the round stopped, not a failed pair');
@@ -160,7 +162,7 @@ test('combine: rep verdicts mapped through the keys; deliberation answers; same,
   // a launch recorded (launch.json) without a host-session status counts as the reserve
   fs.mkdirSync(path.join(out, 'runs', 'rep2', 'y', 'p0', 'a1'), {recursive: true});
   fs.writeFileSync(path.join(out, 'runs', 'rep2', 'y', 'p0', 'a1', 'launch.json'), JSON.stringify({host: 'claude'}));
-  assert.ok(Math.abs(spentUsd(out, 0.25) - 1.1) < 1e-9);
+  assert.ok(Math.abs(spentUsd(out, 0.25) - 1.2) < 1e-9);
 });
 
 // A stand-in for ASC host-session that writes what the mode says (no model call).
@@ -205,6 +207,8 @@ test('run --run: the cap stops before a launch that could pass it; a usage-limit
     const {d, out} = fixture(t);
     const r = await go(out, d, 'ok', {capUsd: 5, model: 'claude-fable-5-2', allowFable: true, ownerDesignation: 'ref'});
     assert.equal(r.stop, 'model-mismatch'); assert.deepEqual(r.done[0].resolvedModels, ['m']);
+    const again = await go(out, d, 'fable', {capUsd: 5, model: 'claude-fable-5-2', allowFable: true, ownerDesignation: 'ref'});
+    assert.equal(again.plan.length, 2, 'a verdict of another model is not kept'); assert.equal(again.stop, null);
   }
   {
     const {d, out} = fixture(t);
