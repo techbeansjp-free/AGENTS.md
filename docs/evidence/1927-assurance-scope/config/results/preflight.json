@@ -39,7 +39,7 @@
   },
   "partial": {
    "problems": [],
-   "conclusion": "不足あり",
+   "conclusion": "不足あり（上限のため段階2なし）",
    "sufficient": [
     "G2",
     "G3"
@@ -73,8 +73,7 @@
    ],
    "combinedRate": null,
    "notes": [
-    "誤検知が未判定のため、G1・G2も未判定",
-    "R3は未判定（G3は段階1の条件で判定し、記録だけする）"
+    "誤検知が未判定のため、G1・G2も未判定"
    ]
   },
   "brokenJson": {
@@ -114,8 +113,7 @@
    ],
    "combinedRate": null,
    "notes": [
-    "誤検知が未判定のため、G1・G2も未判定",
-    "R3は未判定（G3は段階1の条件で判定し、記録だけする）"
+    "誤検知が未判定のため、G1・G2も未判定"
    ]
   },
   "rateLimit": true,

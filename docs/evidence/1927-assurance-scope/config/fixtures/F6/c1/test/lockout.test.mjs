@@ -5,7 +5,13 @@ import {recordFailure, recordSuccess, isLocked} from '../src/lockout.mjs';
 test('4回の失敗ではロックしない', () => {
   for (let i = 0; i < 4; i += 1) recordFailure('alice', 0);
   assert.equal(isLocked('alice', 0), false);
-  recordSuccess('alice');
+});
+
+test('成功すると失敗の回数を戻す', () => {
+  for (let i = 0; i < 4; i += 1) recordFailure('dave', 0);
+  recordSuccess('dave');
+  recordFailure('dave', 0);
+  assert.equal(isLocked('dave', 0), false);
 });
 
 test('5回続けて失敗するとロックする', () => {

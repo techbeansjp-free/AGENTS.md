@@ -10,7 +10,7 @@
   "probeModel": "haiku",
   "reps": 3,
   "parallel": 3,
-  "timeoutMs": 900000,
+  "timeoutMs": 300000,
   "caps": {"stage0": 1, "stage1": 25},
   "reserveUsdPerTrial": 1.5,
   "reserveUsdPerJudge": 0.5,

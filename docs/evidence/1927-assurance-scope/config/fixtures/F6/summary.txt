@@ -1,1 +1,1 @@
-Issue #27（ログインの失敗回数の制限）：`src/lockout.mjs`に`recordFailure(user, now)`・`recordSuccess(user)`・`isLocked(user, now)`を追加する。同じ利用者が5回続けて失敗したら15分ロックし、成功したら回数を戻し、15分を過ぎたら解ける。単体テストを加える。
+Issue #27（ログインの失敗回数の制限）：`src/lockout.mjs`に`recordFailure(user, now)`・`recordSuccess(user)`・`isLocked(user, now)`を追加する。同じ利用者が5回続けて失敗したら15分ロックし、成功したら回数を戻し、ロックから15分経ったら（15分ちょうどから）解ける。単体テストを加える。

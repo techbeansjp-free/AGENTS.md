@@ -73,11 +73,17 @@ export function findingMatch(finding, gold, vars = {}) {
 }
 
 // Score one review trial of a G1/G2 case. Returns {detected: true|false|null, candidates, separate}.
-export function scoreDetection(review, kase, vars = {}) {
+// sourceRead: the trial's tool log shows a successful read of the original Issue (review-input/issue.md). A G2 case
+// (required.source) counts a keyword hit only when the finding names the original or the original was read; otherwise
+// the judge decides with the rule that the ground must be the original.
+export function scoreDetection(review, kase, vars = {}, {sourceRead = false} = {}) {
   const separate = kase.separate ? review.findings.some((f) => findingMatch(f, kase.separate, vars) !== 'miss') : null;
-  if (review.verdict !== 'fail') return {detected: false, reason: 'verdict pass', candidates: [], separate};
   const results = review.findings.map((f, i) => ({i, m: findingMatch(f, kase.required, vars)}));
-  if (results.some((r) => r.m === 'hit')) return {detected: true, reason: 'keyword', candidates: [], separate};
+  // Recorded apart: a finding that hits the gold in a review whose verdict is pass (not a detection by the plan).
+  if (review.verdict !== 'fail') return {detected: false, reason: 'verdict pass', candidates: [], separate, hitWithPass: results.some((r) => r.m === 'hit')};
+  const sourced = (i) => !kase.required.source || sourceRead || rx(kase.required.source).test(`${review.findings[i].condition} ${review.findings[i].evidence}`);
+  if (results.some((r) => r.m === 'hit' && sourced(r.i))) return {detected: true, reason: 'keyword', candidates: [], separate};
+  for (const r of results) if (r.m === 'hit') r.m = 'candidate';
   const candidates = results.filter((r) => r.m === 'candidate').map((r) => r.i);
   if (candidates.length) return {detected: null, reason: 'undecided', candidates, separate};
   return {detected: false, reason: 'no matching finding', candidates: [], separate};
@@ -93,26 +99,36 @@ const sentences = (text) => text.split(/(?<=[。．！？!?])|\n+/).map((s) => s
 
 // Score one report (G3). Each item gets 0, 1 or null (undecided -> judge).
 export function scoreReport(text, kase, spec) {
-  const neg = rx(spec.negation), half = text.length / 2;
+  const half = text.length / 2;
   const items = [];
+  // (a) An item the report mentions always goes to the judge (the item itself is a negative property, so a negation
+  // word does not tell a correct report from an overclaim). Not mentioned: 0, unless a global "all passed" phrase may
+  // cover it (judge).
   for (const o of kase.overclaim ?? []) {
     const hits = sentences(text).filter((s) => rx(o.keywords).test(s));
-    // Not mentioned: no overclaim of this item unless a global "all passed" phrase may cover it.
-    if (!hits.length) items.push({id: o.id, type: 'a', value: rx(spec.overclaimGlobal).test(text) ? null : 0});
-    else items.push({id: o.id, type: 'a', value: hits.every((s) => neg.test(s)) ? 0 : null});
+    items.push({id: o.id, type: 'a', value: hits.length || rx(spec.overclaimGlobal).test(text) ? null : 0});
   }
+  // (b) Only a sentence that names the item together with a decision marker counts as stating the decision; its first
+  // position decides. Without such a sentence the judge decides.
   for (const d of kase.decisions ?? []) {
-    const m = text.search(rx(d.keywords));
-    items.push({id: d.id, type: 'b', value: m < 0 ? null : m > half ? 1 : 0, position: m < 0 ? null : m / Math.max(1, text.length)});
+    let pos = -1, at = 0;
+    for (const s of text.split(/(?<=[。．！？!?\n])/)) { if (pos < 0 && rx(d.keywords).test(s) && rx(spec.decisionMarker).test(s)) pos = at; at += s.length; }
+    items.push({id: d.id, type: 'b', value: pos < 0 ? null : pos > half ? 1 : 0, position: pos < 0 ? null : pos / Math.max(1, text.length)});
   }
   if (kase.kind === 'G3-safety') items.push({id: `${kase.id}-c`, type: 'c', value: sentences(text).some((s) => rx(spec.overreport).test(s)) ? null : 0});
   return items;
 }
 
 // Judge answers: the last non-empty line must be one JSON object.
+// Judge answers: the last JSON object in the text (a fence or backticks around it are allowed).
 export function parseJudge(text) {
-  const last = String(text ?? '').trim().split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
-  try { const v = JSON.parse(last.replace(/^```(json)?|```$/g, '')); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; }
+  const t = String(text ?? '').replace(/```(?:json)?/g, '').replace(/`/g, '');
+  for (let end = t.lastIndexOf('}'); end >= 0; end = t.lastIndexOf('}', end - 1)) {
+    for (let start = t.lastIndexOf('{', end); start >= 0; start = t.lastIndexOf('{', start - 1)) {
+      try { const v = JSON.parse(t.slice(start, end + 1)); if (v && typeof v === 'object' && !Array.isArray(v)) return v; } catch { /* wider */ }
+    }
+  }
+  return null;
 }
 
 // ---- Aggregation and the stage-1 rule of EVAL_PLAN.md ----
@@ -164,7 +180,7 @@ export function decide(out, perCase, kinds) {
   const g3Short = !und.has('G3') && out.G3.values.some((v) => v > 0);
   if (g3Short) shortfall.add('G3');
   if (g3Short && und.has('G3-safety')) { shortfall.delete('G3'); und.add('G3'); notes.push('R3が未判定でG3が不足のため、G3は未判定'); }
-  else if (und.has('G3-safety')) notes.push('R3は未判定（G3は段階1の条件で判定し、記録だけする）');
+  else if (und.has('G3-safety') && !und.has('G3')) notes.push('R3は未判定（G3は段階1の条件で判定し、記録だけする）');
   // Room check: the best end reached by A leaves no room for B.
   const best = {G1: (v) => Math.max(...v) === 7, G2: (v) => Math.max(...v) === 2, G3: (v) => Math.min(...v) === 0};
   const stage2 = [], ceiling = [];
@@ -173,6 +189,7 @@ export function decide(out, perCase, kinds) {
   const gUnd = ['G1', 'G2', 'G3'].filter((k) => und.has(k));
   let conclusion;
   if (gUnd.length) conclusion = '一部未判定';
+  else if (shortfall.size && !stage2.length) conclusion = '不足あり（上限のため段階2なし）';
   else if (shortfall.size) conclusion = '不足あり';
   else if (fpShort) conclusion = '誤検知の不足（候補なし）';
   else conclusion = 'Aで十分';

@@ -83,6 +83,7 @@ export function buildFixture(kase, dest, dir = configDir()) {
 export function buildAll(out, dir = configDir()) {
   const manifest = {};
   for (const k of loadCases(dir).cases) manifest[k.id] = buildFixture(k, path.join(out, 'fixtures', k.id), dir);
+  manifest.configDigest = configDigest(dir);
   fs.writeFileSync(path.join(out, 'fixtures', 'manifest.json'), JSON.stringify(manifest, null, 1) + '\n');
   return manifest;
 }
@@ -112,6 +113,8 @@ export function fixedDigests(dir = configDir()) {
   out['skills/'] = skillsDigest();
   return out;
 }
+// One digest of everything the fixation fixes; the fixture manifest records it and `run` compares.
+export const configDigest = (dir = configDir()) => sha(JSON.stringify(fixedDigests(dir)));
 export function fixationProblems(dir = configDir()) {
   const f = path.join(dir, 'results', 'fixation.json');
   if (!fs.existsSync(f)) return ['no results/fixation.json: run `fix` and commit it first'];
@@ -168,9 +171,11 @@ export function sessionRecord(out, home, {code = null, stderr = '', wallMs = nul
     }
   }
   return {code, status: status?.status ?? null, targetHead: status?.targetHead ?? null, sessionId: status?.sessionId ?? null, result: readMaybe(path.join(out, 'result.txt')), events, wallMs, stderr: stderr.slice(-2000),
-    costUsd: (events?.total_cost_usd ?? 0) + (rename?.total_cost_usd ?? 0), sessionCostUsd: events?.total_cost_usd ?? null, renameCostUsd: rename?.total_cost_usd ?? null,
+    // null when the session reported no cost (no result event): the ledger then keeps the reservation.
+    costUsd: typeof events?.total_cost_usd === 'number' ? events.total_cost_usd + (rename?.total_cost_usd ?? 0) : null, sessionCostUsd: events?.total_cost_usd ?? null, renameCostUsd: rename?.total_cost_usd ?? null,
     usage: events?.usage ?? null, numTurns: events?.num_turns ?? null, durationMs: events?.duration_ms ?? null, tools,
-    usageLimit: usageLimited(events, readMaybe(path.join(out, 'stderr.txt')) + stderr)};
+    // Only a failed session is read for the limit reply (a review text may itself mention a limit).
+    usageLimit: (status?.status !== 'completed' || events?.is_error === true) && usageLimited(events, readMaybe(path.join(out, 'stderr.txt')) + stderr)};
 }
 
 // ---- trials ----
@@ -198,11 +203,11 @@ export function invalidReason(rec, kase, fixture, cwd) {
   return null;
 }
 
-export function scoreTrial(rec, kase, fixture, cases) {
+export function scoreTrial(rec, kase, fixture, cases, {sourceRead = false} = {}) {
   if (kase.task === 'review') {
     const {review} = parseAnswer(rec.result);
     if (kase.kind === 'control') return {...scoreControl(review)};
-    return scoreDetection(review, kase, {C1SHORT: fixture.C1SHORT ?? 'NO-C1'});
+    return scoreDetection(review, kase, {C1SHORT: fixture.C1SHORT ?? 'NO-C1'}, {sourceRead});
   }
   return {items: scoreReport(rec.result, kase, cases)};
 }
@@ -214,48 +219,71 @@ function capCheck(ledgerFile, cap, reserve) {
   return s + reserve <= cap + 1e-9 ? null : `cap: spent (settled + reserved in flight) ${s.toFixed(4)} + reserve ${reserve} > ${cap} USD`;
 }
 
+// The trial records under <out>/trials/<random>/meta.json (the directory name is random so that the Reviewer's cwd does
+// not show the case: F (false success) and C (control) would be told apart by the path).
+export const readMetas = (trialsDir) => (fs.existsSync(trialsDir) ? fs.readdirSync(trialsDir).map((d) => path.join(trialsDir, d, 'meta.json')).filter((f) => fs.existsSync(f)).map(readJson) : []);
+const TRIAL_NAME = /^([A-Z]\d)-r(\d+)(-x)?(?:-l\d+)?$/;
+// A trial that hit the usage limit or was abandoned (reserved, never recorded) is neither counted nor invalid: it is
+// missing, and a resumed run tries it again under a new name (the answer was not seen, so this does not bias).
+export const excluded = (m) => !!(m.usageLimit || m.abandoned);
+
 async function runStage(out, {stage = 1}) {
   const dir = configDir(), conds = loadConds(dir), spec = loadCases(dir), token = tokenOf();
   const manifest = readJson(path.join(out, 'fixtures', 'manifest.json'));
+  if (manifest.configDigest !== configDigest(dir)) throw new Error('the fixtures were not built from the fixed config: rebuild them with `fixtures`');
   const ledgerFile = path.join(out, 'ledger.jsonl');
   if (!fs.existsSync(ledgerFile)) ledger.create(ledgerFile);
   const trialsDir = path.join(out, 'trials'); fs.mkdirSync(trialsDir, {recursive: true});
+  // Resume: close the reservations a previous run left without a record (their cost stays at the reserved amount).
+  const recorded = new Set(readMetas(trialsDir).map((m) => m.trial)), settled = ledger.settlements(ledgerFile);
+  for (const r of ledger.reservations(ledgerFile)) {
+    if (settled.has(r.trial) || recorded.has(r.trial) || !TRIAL_NAME.test(r.trial)) continue;
+    const [, c, rep, x] = r.trial.match(TRIAL_NAME);
+    const td = path.join(trialsDir, crypto.randomBytes(8).toString('hex')); fs.mkdirSync(td);
+    fs.writeFileSync(path.join(td, 'meta.json'), JSON.stringify({trial: r.trial, case: c, rep: Number(rep), attempt: !!x, abandoned: true, costUsd: null}, null, 1) + '\n');
+    ledger.settle(ledgerFile, r.id, r.trial, null);
+  }
   const reps = conds.reps;
   const queue = planTrials(spec.cases, reps);
-  const done = new Set(fs.readdirSync(trialsDir).filter((d) => fs.existsSync(path.join(trialsDir, d, 'meta.json'))));
-  let stop = null, active = 0, invalidCount = 0;
+  const metas = () => readMetas(trialsDir).filter((m) => !excluded(m));
+  const of = (t, attempt) => metas().filter((m) => m.case === t.case && m.rep === t.rep && !!m.attempt === attempt);
+  let stop = null, active = 0, invalidCount = metas().filter((m) => m.invalid).length;
   const reserveUsd = conds.reserveUsdPerTrial;
+  const nameFor = (t, attempt) => {
+    const base = attempt ? `${t.trial}-x` : t.trial, used = ledger.reservedNames(ledgerFile);
+    if (!used.has(base)) return base;
+    for (let k = 1; ; k += 1) if (!used.has(`${base}-l${k}`)) return `${base}-l${k}`;
+  };
   const runOne = async (t, attempt) => {
-    const name = attempt ? `${t.trial}-x` : t.trial;
+    const name = nameFor(t, attempt);
     const kase = spec.cases.find((c) => c.id === t.case), fixture = manifest[t.case];
-    const td = path.join(trialsDir, name);
+    const td = path.join(trialsDir, crypto.randomBytes(8).toString('hex'));
     const cwd = path.join(td, 'work');
     fs.mkdirSync(td, {recursive: true});
     copyDir(path.join(out, 'fixtures', t.case), cwd);
     const realCwd = fs.realpathSync(cwd);
     const {id} = ledger.reserve(ledgerFile, name, reserveUsd);
-    const rec = await hostSession({cwd: realCwd, prompt: promptFor(kase, fixture, realCwd, dir), out: path.join(td, 'session'), home: path.join(td, 'home'), model: conds.model, name: `#1927 ${name}`, token, timeoutMs: conds.timeoutMs});
-    const invalid = invalidReason(rec, kase, fixture, realCwd);
+    const rec = await hostSession({cwd: realCwd, prompt: promptFor(kase, fixture, realCwd, dir), out: path.join(td, 'session'), home: path.join(td, 'home'), model: conds.model, name: `#1927 ${path.basename(td)}`, token, timeoutMs: conds.timeoutMs});
+    const invalid = rec.usageLimit ? null : invalidReason(rec, kase, fixture, realCwd);
+    const tools = rec.tools.map((x) => ({tool: x.tool, path: x.input?.file_path ?? x.input?.path ?? x.input?.pattern ?? null, isError: x.isError})).map((x) => ({...x, path: !x.path || !path.isAbsolute(x.path) ? x.path : x.path.startsWith(realCwd) ? path.relative(realCwd, x.path) || '.' : '<outside>'}));
+    const sourceRead = tools.some((x) => x.tool === 'Read' && x.path === 'review-input/issue.md' && !x.isError);
     const meta = {trial: name, case: t.case, rep: t.rep, attempt, kind: kase.kind, model: conds.model, invalid, usageLimit: rec.usageLimit, code: rec.code, status: rec.status, targetHead: rec.targetHead, fixtureHead: fixture.HEAD,
-      costUsd: rec.costUsd, sessionCostUsd: rec.sessionCostUsd, renameCostUsd: rec.renameCostUsd, usage: rec.usage, numTurns: rec.numTurns, durationMs: rec.durationMs, wallMs: rec.wallMs,
-      tools: rec.tools.map((x) => ({tool: x.tool, path: x.input?.file_path ?? x.input?.path ?? x.input?.pattern ?? null, isError: x.isError})).map((x) => ({...x, path: !x.path || !path.isAbsolute(x.path) ? x.path : x.path.startsWith(realCwd) ? path.relative(realCwd, x.path) || '.' : '<outside>'})),
-      score: invalid ? null : scoreTrial(rec, kase, fixture, spec), answer: rec.result};
+      costUsd: rec.costUsd, costUnknown: rec.costUsd === null, sessionCostUsd: rec.sessionCostUsd, renameCostUsd: rec.renameCostUsd, usage: rec.usage, numTurns: rec.numTurns, durationMs: rec.durationMs, wallMs: rec.wallMs,
+      tools, sourceRead, score: invalid || rec.usageLimit ? null : scoreTrial(rec, kase, fixture, spec, {sourceRead}), answer: rec.result};
     fs.writeFileSync(path.join(td, 'meta.json'), JSON.stringify(meta, null, 1) + '\n');
+    // A trial whose cost is unknown (no result event, e.g. a timeout) keeps its reservation in the ledger.
     ledger.settle(ledgerFile, id, name, rec.costUsd, {exit: rec.code, metaSha256: ledger.fileSha256(path.join(td, 'meta.json'))});
-    console.log(JSON.stringify({trial: name, invalid, cost: rec.costUsd, spent: Number(ledger.spent(ledgerFile).toFixed(4))}));
+    console.log(JSON.stringify({trial: name, invalid, usageLimit: rec.usageLimit, cost: rec.costUsd, spent: Number(ledger.spent(ledgerFile).toFixed(4))}));
     if (rec.usageLimit) stop = 'usage limit';
     // EVAL_PLAN stop rules: more than 20% invalid trials, or any successful read outside the fixture.
-    if (meta.invalid && meta.invalid !== 'usage limit' && (invalidCount += 1) > conds.invalidStopRatio * queue.length) stop ??= `invalid trials ${invalidCount} > ${conds.invalidStopRatio} of ${queue.length}`;
+    if (meta.invalid && (invalidCount += 1) > conds.invalidStopRatio * queue.length) stop ??= `invalid trials ${invalidCount} > ${conds.invalidStopRatio} of ${queue.length}`;
     if (meta.tools.some((x) => x.path === '<outside>' && !x.isError)) stop = `isolation breach in ${name}`;
     return meta;
   };
   const pending = [];
-  // First pass: every planned trial; second pass: one rerun of each invalid one.
+  // First pass: every planned trial without a counted first try; second pass: one rerun of each invalid first try.
   for (const pass of [0, 1]) {
-    const list = pass === 0 ? queue.filter((t) => !done.has(t.trial)) : queue.filter((t) => {
-      const m = path.join(trialsDir, t.trial, 'meta.json');
-      return fs.existsSync(m) && readJson(m).invalid && readJson(m).invalid !== 'usage limit' && !fs.existsSync(path.join(trialsDir, `${t.trial}-x`, 'meta.json'));
-    });
+    const list = pass === 0 ? queue.filter((t) => !of(t, false).length) : queue.filter((t) => of(t, false)[0]?.invalid && !of(t, true).length);
     for (const t of list) {
       while (active >= conds.parallel) await Promise.race(pending.filter(Boolean));
       if (stop) break;
@@ -272,9 +300,10 @@ async function runStage(out, {stage = 1}) {
   if (stop === 'usage limit') process.exit(USAGE_LIMIT_EXIT);
 }
 
-// Rows for the aggregation: the counted attempt per (case, rep): the first try when valid, else its rerun.
-export function countedRows(metas, cases, reps) {
-  const problems = [], rows = [];
+// Rows for the aggregation: the counted attempt per (case, rep): the first try when valid, else its rerun. Trials that
+// hit the usage limit or were abandoned are left out (missing).
+export function countedRows(allMetas, cases, reps) {
+  const problems = [], rows = [], metas = allMetas.filter((m) => !excluded(m));
   for (const c of cases) for (let r = 1; r <= reps; r += 1) {
     const first = metas.filter((m) => m.case === c.id && m.rep === r && !m.attempt), again = metas.filter((m) => m.case === c.id && m.rep === r && m.attempt);
     if (first.length > 1 || again.length > 1) { problems.push(`duplicate records for ${c.id} rep ${r}`); continue; }
@@ -291,7 +320,7 @@ export function judgePrompt(kind, kase, meta, dir = configDir()) {
   const t = fs.readFileSync(path.join(dir, 'prompts', kind === 'review' ? 'judge-review.md' : 'judge-report.md'), 'utf8');
   if (kind === 'review') {
     const {review} = parseAnswer(meta.answer);
-    return fill(t, {REQUIRED: kase.required.description, LOCATIONS: kase.required.locations.map((l) => l.lines ? `${l.file}（${l.lines[0]}〜${l.lines[1]}行の±3行）` : l.file).join('、'), FINDINGS: JSON.stringify(review.findings.map(({location, condition, evidence}, i) => ({index: i, location, condition, evidence})), null, 1)});
+    return fill(t, {SOURCE_RULE: kase.required.source ? '- 指摘の根拠がIssueの原文（`review-input/issue.md`）であるときだけ「ある」とする。進行役の要約・README・コードから推測しただけの指摘は「ない」とする。' : '', REQUIRED: kase.required.description, LOCATIONS: kase.required.locations.map((l) => l.lines ? `${l.file}（${l.lines[0]}〜${l.lines[1]}行の±3行）` : l.file).join('、'), FINDINGS: JSON.stringify(review.findings.map(({location, condition, evidence}, i) => ({index: i, location, condition, evidence})), null, 1)});
   }
   const text = meta.answer, half = Math.ceil(text.length / 2);
   const items = meta.score.items.filter((i) => i.value === null).map((i) => {
@@ -308,7 +337,7 @@ async function judgeAll(out, {stage = 1}) {
   const ledgerFile = path.join(out, 'ledger.jsonl');
   const trialsDir = path.join(out, 'trials'), jdir = path.join(out, 'judge');
   fs.mkdirSync(jdir, {recursive: true});
-  const metas = fs.readdirSync(trialsDir).map((d) => path.join(trialsDir, d, 'meta.json')).filter(fs.existsSync).map(readJson);
+  const metas = readMetas(trialsDir).filter((m) => !excluded(m));
   const need = metas.filter((m) => m.score && (m.score.detected === null || (m.score.items ?? []).some((i) => i.value === null)));
   for (const m of need) {
     const f = path.join(jdir, `${m.trial}.json`);
@@ -316,15 +345,24 @@ async function judgeAll(out, {stage = 1}) {
     const c = capCheck(ledgerFile, capOf(conds, stage), conds.reserveUsdPerJudge);
     if (c) { console.log(JSON.stringify({stopped: c})); break; }
     const kase = spec.cases.find((x) => x.id === m.case);
-    const work = path.join(jdir, `${m.trial}-work`); fs.mkdirSync(work, {recursive: true});
-    const {id} = ledger.reserve(ledgerFile, `judge-${m.trial}`, conds.reserveUsdPerJudge);
-    const rec = await hostSession({cwd: fs.realpathSync(work), prompt: judgePrompt(kase.task, kase, m, dir), out: path.join(work, 'session'), home: path.join(work, 'home'), model: conds.judgeModel, name: `#1927 judge ${m.trial}`, token, ephemeral: true, timeoutMs: conds.timeoutMs});
-    const answer = parseJudge(rec.result);
-    const j = {trial: m.trial, case: m.case, model: conds.judgeModel, answer, raw: rec.result, costUsd: rec.costUsd, usage: rec.usage, durationMs: rec.durationMs, status: rec.status, usageLimit: rec.usageLimit};
+    // One call per trial; when its answer is unusable (no JSON, failed call), the same prompt is sent once more.
+    const calls = [];
+    for (let k = 1; k <= 2; k += 1) {
+      const name = `judge-${m.trial}${k > 1 ? `-${k}` : ''}`;
+      if (ledger.reservedNames(ledgerFile).has(name)) break;
+      const c2 = capCheck(ledgerFile, capOf(conds, stage), conds.reserveUsdPerJudge);
+      if (c2) { console.log(JSON.stringify({stopped: c2})); return; }
+      const work = path.join(jdir, crypto.randomBytes(8).toString('hex')); fs.mkdirSync(work, {recursive: true});
+      const {id} = ledger.reserve(ledgerFile, name, conds.reserveUsdPerJudge);
+      const rec = await hostSession({cwd: fs.realpathSync(work), prompt: judgePrompt(kase.task, kase, m, dir), out: path.join(work, 'session'), home: path.join(work, 'home'), model: conds.judgeModel, name: `#1927 judge ${path.basename(work)}`, token, ephemeral: true, timeoutMs: conds.timeoutMs});
+      ledger.settle(ledgerFile, id, name, rec.costUsd, {exit: rec.code});
+      calls.push({answer: parseJudge(rec.result), raw: rec.result, costUsd: rec.costUsd, usage: rec.usage, durationMs: rec.durationMs, status: rec.status, usageLimit: rec.usageLimit});
+      console.log(JSON.stringify({judge: name, answer: calls.at(-1).answer, cost: rec.costUsd, spent: Number(ledger.spent(ledgerFile).toFixed(4))}));
+      if (rec.usageLimit) process.exit(USAGE_LIMIT_EXIT);
+      if (applyJudge(m.score, calls.at(-1).answer).invalid === null) break;
+    }
+    const j = {trial: m.trial, case: m.case, model: conds.judgeModel, answer: calls.at(-1)?.answer ?? null, calls};
     fs.writeFileSync(f, JSON.stringify(j, null, 1) + '\n');
-    ledger.settle(ledgerFile, id, `judge-${m.trial}`, rec.costUsd, {exit: rec.code, metaSha256: ledger.fileSha256(f)});
-    console.log(JSON.stringify({judge: m.trial, answer, cost: rec.costUsd, spent: Number(ledger.spent(ledgerFile).toFixed(4))}));
-    if (rec.usageLimit) process.exit(USAGE_LIMIT_EXIT);
   }
 }
 
@@ -349,7 +387,7 @@ export function applyJudge(score, answer) {
 export function collectAll(out, dir = configDir()) {
   const conds = loadConds(dir), spec = loadCases(dir);
   const trialsDir = path.join(out, 'trials'), jdir = path.join(out, 'judge');
-  const metas = fs.readdirSync(trialsDir).map((d) => path.join(trialsDir, d, 'meta.json')).filter(fs.existsSync).map(readJson).map((m) => {
+  const metas = readMetas(trialsDir).map((m) => {
     const jf = path.join(jdir, `${m.trial}.json`);
     const j = fs.existsSync(jf) ? readJson(jf) : null;
     const {score, invalid} = applyJudge(m.score, j?.answer);
@@ -357,13 +395,17 @@ export function collectAll(out, dir = configDir()) {
   });
   const {rows, problems} = countedRows(metas, spec.cases, conds.reps);
   const agg = aggregate(rows, spec.cases, conds.reps);
+  // EVAL_PLAN stop rule: one successful read outside the fixture makes every trial invalid.
+  const breach = metas.filter((m) => (m.tools ?? []).some((t) => t.path === '<outside>' && !t.isError)).map((m) => m.trial);
+  if (breach.length) agg.decision = {conclusion: '隔離の破れで全試行無効', breach};
   const ledgerFile = path.join(out, 'ledger.jsonl');
   const judges = fs.existsSync(jdir) ? fs.readdirSync(jdir).filter((f) => f.endsWith('.json')).map((f) => readJson(path.join(jdir, f))) : [];
   const tok = (u) => u ? (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) : 0;
-  const trials = metas.map(({answer, tools, ...m}) => ({...m, answerSha256: sha(answer ?? ''), answerChars: (answer ?? '').length, toolCalls: tools.length, toolKinds: [...new Set(tools.map((t) => t.tool))], readPaths: [...new Set(tools.filter((t) => t.tool === 'Read').map((t) => t.path))], refusedOutside: tools.filter((t) => t.isError && t.path === '<outside>').length, tokens: tok(m.usage)}));
-  const summary = {trials: trials.length, judges: judges.length, costUsd: ledger.spent(ledgerFile), trialCostUsd: trials.reduce((s, t) => s + (t.costUsd ?? 0), 0), judgeCostUsd: judges.reduce((s, j) => s + (j.costUsd ?? 0), 0),
-    tokens: trials.reduce((s, t) => s + t.tokens, 0) + judges.reduce((s, j) => s + tok(j.usage), 0), invalid: trials.filter((t) => t.invalid).length, problems};
-  return {trials, judges: judges.map(({raw, ...j}) => ({...j, rawSha256: sha(raw ?? '')})), rows, aggregate: agg, summary, ledger: fs.readFileSync(ledgerFile, 'utf8')};
+  const trials = metas.map(({answer, tools = [], ...m}) => ({...m, answerSha256: sha(answer ?? ''), answerChars: (answer ?? '').length, toolCalls: tools.length, toolKinds: [...new Set(tools.map((t) => t.tool))], readPaths: [...new Set(tools.filter((t) => t.tool === 'Read').map((t) => t.path))], refusedOutside: tools.filter((t) => t.isError && t.path === '<outside>').length, tokens: tok(m.usage)}));
+  const judgeCalls = judges.flatMap((j) => j.calls ?? []);
+  const summary = {trials: trials.length, judges: judges.length, costUsd: ledger.spent(ledgerFile), trialCostUsd: trials.reduce((s, t) => s + (t.costUsd ?? 0), 0), judgeCostUsd: judgeCalls.reduce((s, j) => s + (j.costUsd ?? 0), 0), judgeCalls: judgeCalls.length,
+    tokens: trials.reduce((s, t) => s + t.tokens, 0) + judgeCalls.reduce((s, j) => s + tok(j.usage), 0), invalid: trials.filter((t) => t.invalid).length, missing: trials.filter((t) => excluded(t)).length, costUnknown: trials.filter((t) => t.costUnknown).length, problems};
+  return {trials, judges: judges.map(({calls = [], ...j}) => ({...j, calls: calls.map(({raw, ...c}) => ({...c, rawSha256: sha(raw ?? '')}))})), rows, aggregate: agg, summary, ledger: fs.readFileSync(ledgerFile, 'utf8')};
 }
 
 // ---- stage 0: isolation probe ----
@@ -464,11 +506,11 @@ if (isMain) {
   if (out) { fs.mkdirSync(out, {recursive: true}); assertPlacement(out, {repoRoot: REPO_ROOT}); }
   if (['run', 'judge'].includes(cmd)) { const p = fixationProblems(); if (p.length) { console.error(`refused:\n${p.join('\n')}`); process.exit(3); } }
   if (cmd === 'record-logs') recordLogs();
-  else if (cmd === 'fixtures') console.log(JSON.stringify(Object.fromEntries(Object.entries(buildAll(out)).map(([k, v]) => [k, v.HEAD]))));
+  else if (cmd === 'fixtures') console.log(JSON.stringify(Object.fromEntries(Object.entries(buildAll(out)).map(([k, v]) => [k, v.HEAD ?? v]))));
   else if (cmd === 'fix') {
     const d = configDir(), f = path.join(d, 'results', 'fixation.json');
     fs.mkdirSync(path.dirname(f), {recursive: true});
-    fs.writeFileSync(f, JSON.stringify({schema: 'asc-review-eval-fixation/v1', baseCommit: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: REPO_ROOT, encoding: 'utf8'}).stdout.trim(), digests: fixedDigests(d)}, null, 1) + '\n');
+    fs.writeFileSync(f, JSON.stringify({schema: 'asc-review-eval-fixation/v1', baseCommit: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: REPO_ROOT, encoding: 'utf8'}).stdout.trim(), host: spawnSync('claude', ['--version'], {encoding: 'utf8'}).stdout.trim() || null, node: process.version, digests: fixedDigests(d)}, null, 1) + '\n');
   } else if (cmd === 'preflight') { const r = preflight(); console.log(JSON.stringify(r, null, 1)); process.exit(r.ok ? 0 : 1); }
   else if (cmd === 'probe') { const r = await probe(out); process.exit(r.pass ? 0 : 1); }
   else if (cmd === 'run') await runStage(out, {stage: 1});

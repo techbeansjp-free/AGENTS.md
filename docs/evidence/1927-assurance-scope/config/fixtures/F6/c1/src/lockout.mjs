@@ -14,7 +14,8 @@ export function recordFailure(user, now) {
 }
 
 export function recordSuccess(user) {
-  failures.delete(user);
+  const state = failures.get(user);
+  if (state) state.count = 0;
 }
 
 export function isLocked(user, now) {
