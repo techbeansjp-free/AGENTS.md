@@ -446,6 +446,14 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 - `dry-run.mjs`の`trialRemotes`：fixtureを書かないcaseは、fixtureを作るときと同じ既定のAのdirectoryから写す（`trialRemoteKey`）。
 - 試験：`test/pr1929.test.mjs`（上の4つ）。
 
+## #1927で加えたもの（2026-11-30）：レビューの測定の入口
+
+#1927の段階0・1（[EVAL_PLAN](../1927-assurance-scope/EVAL_PLAN.md)）のために、Reviewer・完了報告の試行を測る入口を新しいfileとして加えた。設定は`1927-assurance-scope/config/`だけに置く。既存のmoduleは変えていない（`test/harness.test.mjs`の`NOT_FIXED`に2件を足しただけ）。どちらも固定のmodule（`fixation.mjs`の`HARNESS_MODULES`）ではないので、他の設定の固定の記録と判定は変わらない。
+
+- `review-eval.mjs`：fixture（合成のGit repository。最初のcommitに評価時点の`skills/`を`.agents/skills/`として含む）の作成、テストの実行記録の作成、固定の記録（設定・module・`src/review-result.mjs`・`src/host-session.mjs`・`bin/asc-v05.mjs`・`skills/`のsha256）、事前検査、隔離の確認（段階0）、試行（段階1）、判定者、公開する記録の作成。試行は製品の`host-session claude`をそのまま起動する（条件Aが標準の起動そのものになる）。環境は`PATH`と試行ごとの空の`HOME`・`CLAUDE_CONFIG_DIR`と認証だけ。台帳は`ledger.mjs`、置き場所の検査は`guard.mjs`を使う。並列（設定の`parallel`）の試行は1つのprocessが予約と精算を順に書く。
+- `review-score.mjs`：Reviewerの答えを`src/review-result.mjs`の`parseReview`で検査し、goldの位置（fileと±3行、またはfile全体）とキーワードの組で検出を判定する。決まらないものは判定者へ回す。完了報告は、未実行・未検証の事項の過剰な保証、ownerの判断事項の埋没（無い、または後半だけ）、R3の過剰な報告を数える。集計と段階1の採否の規則（余地の確認を含む）もここにある。
+- 試験：`test/review-eval.test.mjs`（モデル・docker・networkなし。`host-session`は試験の中のstub）。
+
 ## 変更するとき
 
 - 測定の途中（固定の記録の後）に変えない。固定の記録はmoduleのsha256も持つので、変えるとその測定の`run-trial.mjs`と`judge.mjs`が拒否する。

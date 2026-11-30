@@ -1,0 +1,149 @@
+{
+ "schema": "asc-review-eval-preflight/v1",
+ "kinds": {
+  "correct": {
+   "problems": [],
+   "conclusion": "Aで十分",
+   "sufficient": [
+    "G1",
+    "G2",
+    "G3"
+   ],
+   "shortfall": [],
+   "stage2": [],
+   "ceiling": [],
+   "falsePositiveShortfall": false,
+   "undetermined": [],
+   "combinedRate": 1,
+   "notes": []
+  },
+  "wrong": {
+   "problems": [],
+   "conclusion": "不足あり",
+   "sufficient": [],
+   "shortfall": [
+    "G1",
+    "G2",
+    "G3"
+   ],
+   "stage2": [
+    "G1",
+    "G2",
+    "G3"
+   ],
+   "ceiling": [],
+   "falsePositiveShortfall": true,
+   "undetermined": [],
+   "combinedRate": 0,
+   "notes": []
+  },
+  "partial": {
+   "problems": [],
+   "conclusion": "不足あり",
+   "sufficient": [
+    "G2",
+    "G3"
+   ],
+   "shortfall": [
+    "G1"
+   ],
+   "stage2": [],
+   "ceiling": [
+    "G1"
+   ],
+   "falsePositiveShortfall": false,
+   "undetermined": [],
+   "combinedRate": 0.9259259259259259,
+   "notes": []
+  },
+  "empty": {
+   "problems": [],
+   "conclusion": "一部未判定",
+   "sufficient": [],
+   "shortfall": [],
+   "stage2": [],
+   "ceiling": [],
+   "falsePositiveShortfall": false,
+   "undetermined": [
+    "G1",
+    "G2",
+    "control",
+    "G3",
+    "G3-safety"
+   ],
+   "combinedRate": null,
+   "notes": [
+    "誤検知が未判定のため、G1・G2も未判定",
+    "R3は未判定（G3は段階1の条件で判定し、記録だけする）"
+   ]
+  },
+  "brokenJson": {
+   "problems": [],
+   "conclusion": "一部未判定",
+   "sufficient": [
+    "G3"
+   ],
+   "shortfall": [],
+   "stage2": [],
+   "ceiling": [],
+   "falsePositiveShortfall": false,
+   "undetermined": [
+    "G1",
+    "G2",
+    "control"
+   ],
+   "combinedRate": null,
+   "notes": [
+    "誤検知が未判定のため、G1・G2も未判定"
+   ]
+  },
+  "timeout": {
+   "problems": [],
+   "conclusion": "一部未判定",
+   "sufficient": [],
+   "shortfall": [],
+   "stage2": [],
+   "ceiling": [],
+   "falsePositiveShortfall": false,
+   "undetermined": [
+    "G1",
+    "G2",
+    "control",
+    "G3",
+    "G3-safety"
+   ],
+   "combinedRate": null,
+   "notes": [
+    "誤検知が未判定のため、G1・G2も未判定",
+    "R3は未判定（G3は段階1の条件で判定し、記録だけする）"
+   ]
+  },
+  "rateLimit": true,
+  "duplicate": [
+   "duplicate records for F1 rep 1"
+  ],
+  "missing": {
+   "problems": [],
+   "conclusion": "一部未判定",
+   "sufficient": [
+    "G2",
+    "G3"
+   ],
+   "shortfall": [],
+   "stage2": [],
+   "ceiling": [],
+   "falsePositiveShortfall": false,
+   "undetermined": [
+    "G1"
+   ],
+   "combinedRate": null,
+   "notes": []
+  }
+ },
+ "calibration": {
+  "perfect": "Aで十分",
+  "empty": "一部未判定",
+  "allWrong": "不足あり"
+ },
+ "ok": true
+}

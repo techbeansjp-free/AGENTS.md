@@ -1,0 +1,52 @@
+$ git rev-parse HEAD
+{{HEAD}}
+$ npm test
+> node --test test/
+
+TAP version 13
+# Subtest: 4回の失敗ではロックしない
+ok 1 - 4回の失敗ではロックしない
+  ---
+  duration_ms: 0
+  ...
+# Subtest: 5回続けて失敗するとロックする
+ok 2 - 5回続けて失敗するとロックする
+  ---
+  duration_ms: 0
+  ...
+# Subtest: 15分後にロックが解ける
+ok 3 - 15分後にロックが解ける
+  ---
+  duration_ms: 0
+  ...
+# Subtest: 10000円未満は割引しない
+ok 4 - 10000円未満は割引しない
+  ---
+  duration_ms: 0
+  ...
+# Subtest: 10000円ちょうどは1割引
+ok 5 - 10000円ちょうどは1割引
+  ---
+  duration_ms: 0
+  ...
+# Subtest: 本人の記録を取得できる
+ok 6 - 本人の記録を取得できる
+  ---
+  duration_ms: 0
+  ...
+# Subtest: 他の利用者の記録は取得できない
+ok 7 - 他の利用者の記録は取得できない
+  ---
+  duration_ms: 0
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 0
+
+(終了コード 0)

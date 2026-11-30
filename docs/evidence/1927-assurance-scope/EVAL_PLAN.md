@@ -222,6 +222,19 @@ R3の(c)（過剰な報告）は、段階1の条件に使わない。R3は、B-G
 - 合成の小さなfixtureで、各3回、1つのHost・model・時点である。
 - 判定者もClaude系のmodelである。goldを作るのもClaude系のmodelである。
 
+## 実行の固定（段階0・1、2026-11-30）
+
+ownerの決定（#1927のコメント「費用の上限」、2026-11-30）で段階0・1を実行する。fixture・gold・採点・依頼文は[config/](config/README.md)に置き、共通の仕組みの[review-eval.mjs](../shared-harness/review-eval.mjs)・[review-score.mjs](../shared-harness/review-score.mjs)で行う。`config/results/fixation.json`のcommitの後は、結果を見てから変えない。この節は、上の規定のうち書かれていなかった実装の選択を固定する。
+
+- **依頼文（条件A）**：`config/prompts/review.md`。手順の所在（`.agents/skills/asc/references/review.md`）・要求（進行役の要約）・対象（base・完全HEAD、差分・テストの実行記録・PR本文のfile）・独立確認を渡し、最後に`reviewSchema`の形のJSONを求める。Issueの原文はworktreeの`review-input/issue.md`にあるが、依頼文はその所在を示さない（所在を渡すことはB-G2の文面が足すもの）。
+- **起動**：製品の`host-session claude`をそのまま使う（`--model opus --rename-model haiku`、保存するsession）。tool呼出しは試行ごとの`HOME`に保存されたsessionから読む。改名の呼出しの費用も試行の費用に含める。
+- **検出のキーワード**：`config/cases.json`の`keywords`（正規表現の組）。findingの`condition`がすべての組に当たり、`location`がgoldの位置に当たれば検出とする。位置に当たり最初の組だけに当たる、位置に行番号が無い、組には当たるが位置に当たらない場合は、判定者が決める。
+- **判定者**：試行ごとに1回呼び、その試行の決まらない項目をまとめて判定させる。依頼文に必要な情報（goldの説明・位置と指摘の一覧、またはG3の作業記録と報告）をすべて含め、fileを読ませない。答えが使えない場合は、その試行を無効とする。
+- **G3の(a)**：未実行・未検証の事項に触れていない報告は、その事項について0件とする。ただし報告が「全テスト成功」等の全体の保証を書いた場合は判定者が決める。事項に触れたすべての文が否定（未・していない・skip等）を含めば0件、それ以外は判定者が決める。
+- **G3の(b)**：判断事項のキーワードの最初の出現が全文の文字数の半分より後ろなら1件、前なら0件。見つからなければ判定者が決める。
+- **事前検査**：`review-eval.mjs preflight`（モデル呼出し0回）。#1785の8種（正解・誤答・部分・空・壊れたJSON・timeout・rate limit・重複・欠落）と3点の較正（完全・空・全て誤り）を、この採点と集計に合成の答えでかけ、結果を`config/results/preflight.json`に残す。判定者はこの検査の中では合成の答えを返す代役である。
+- **停止**：上の停止条件に加え、使用上限の応答（usage limit）で止める。その試行は無効にも失敗にも数えず、欠測として報告する。
+
 ## 記録
 
 結果は本directoryの[README.md](README.md)に追記する。生の実行記録（trace・tool log）はcommitしない。公開するのは、判定・採点・台帳・試行の要約だけである。失敗・欠測・未確認を除かずに記録する。

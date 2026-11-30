@@ -1,0 +1,1 @@
+Issue #22（記録の削除）：`src/records.mjs`に`removeRecord(user, id)`を追加する。本人の記録を削除でき、削除の後は`getRecord`で`null`になる。削除できたら`true`、記録が無い・本人の記録でなければ`false`を返す。削除の後に取得できないことを単体テストで確かめる。
