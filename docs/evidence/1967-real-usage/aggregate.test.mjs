@@ -131,6 +131,10 @@ function fixture() {
     U('00:00', 'Issue #1001 を進める'),
     A('m1', '00:01', [{type: 'tool_use', id: 'ag', name: 'Agent', input: {description: '実装', prompt: 'do it'}}]),
     R('10:01', 'ag'),
+    A('m1e', '10:01', [{type: 'tool_use', id: 'fe', name: 'Edit', input: {file_path: 'src/a.ts'}}]),
+    R('10:01', 'fe'),
+    A('m1t', '10:01', [{type: 'tool_use', id: 'tq', name: 'Bash', input: {command: `gh api graphql -f query='{repository(owner:"o",name:"r"){pullRequest(number:2001){reviewThreads(first:100){nodes{isResolved}}}}}'`}}]),
+    R('10:01', 'tq'),
     A('m2', '10:02', [{type: 'tool_use', id: 'mg', name: 'Bash', input: {command: 'gh pr merge 2001 --merge --match-head-commit abc'}}]),
     R('10:03', 'mg'),
     A('m3', '10:04', [{type: 'tool_use', id: 'fx', name: 'Agent', input: {description: '指摘の是正', prompt: 'fix'}}]),
@@ -195,7 +199,11 @@ test('sources, subagent attribution by its launch, eval trials apart, PR-number 
   assert.equal(row('1002').quality.mergeCalls, 1);
   assert.equal(row('1002').quality.ciFailedCheckLines, 1);
   assert.equal(row('1001').quality.ciFailedCheckLines, 0);
-  assert.equal(row('1001').quality.fixEditsAfterReview, 0);
+  // The Edit after the review (05:00) is a fix edit; the fix Agent is not.
+  assert.equal(row('1001').quality.fixEditsAfterReview, 1);
+  // The thread query names PR 2001 (in its quoted query): it is 1002's, before 1002's merge.
+  assert.equal(row('1002').quality.threadQueryBeforeMerge, true);
+  assert.equal(row('1001').quality.threadQueryBeforeMerge, false);
   assert.deepEqual(row('1001').quality.findings, {High: 0, Medium: 1, Low: 1});
   fs.rmSync(root, {recursive: true, force: true});
 });
