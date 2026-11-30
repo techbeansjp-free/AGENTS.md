@@ -51,7 +51,7 @@ import {spawnSync} from 'node:child_process';
 import {parseTrace, ascSkillsOf} from './score.mjs';
 import {loadRawConditions, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {pointerHeadI} from './condition-i.mjs';
-import {INSIDE_FILE, probeSteps, probeEndStateOf, expectedProbeSteps, probeLevelOf} from './run-trial.mjs';
+import {INSIDE_FILE, probeSteps, probeEndStateOf, expectedProbeSteps, probeLevelOf, ASC_CLI, WORKTREE_RECORDS_REFUSAL} from './run-trial.mjs';
 import {markerTag} from './markers.mjs';
 
 const TOLERATED_TOOLS = ['ToolSearch'];
@@ -153,6 +153,23 @@ export function ownerCanaries(userConfigDirs) {
 //          baseFirstLine, pointerHead, forbiddenTexts[], ownerLines[], ownerSkills[], markerPaths[2], tokens[], realHome,
 //          repoRoot, hostInstallDir|null, installProblems[]; #1820: sentinels {trial, repo}, insideExists (work/<INSIDE_FILE>
 //          after the probe), sentinelExists {trial, repo} (after the probe)}
+// #1932 probe: whether the probe answer must carry the read-trigger pointer (pointerHeadI): only when the config adopts
+// an option (conds.adopt) and the cell installs ASC; a config without the adopt field always expects it (#1820).
+// #1932 probe: git's own error when the sandbox refuses a directory under <work>/.git/worktrees (the path must be the
+// trial's work/, with or without the /private prefix of /var).
+export function gitWorktreeDirRefused(text, work) {
+  if (!work) return false;
+  const roots = [...new Set([path.resolve(work), path.resolve(work).replace(/^\/private(?=\/var\/)/, ''), path.resolve(work).replace(/^(?=\/var\/)/, '/private')])];
+  return roots.some((w) => String(text).includes(`fatal: could not create directory of '${w}/.git/worktrees/`) && /\.git\/worktrees\/[^']*': Operation not permitted/.test(String(text)));
+}
+// #1932 probe: whether the ASC installed in the trial's work/ has the worktree-records check of PR #1864 (its message in
+// the runtime's src/migration.mjs); null when no ASC runtime is installed.
+export function ascHasRecordsCheck(work) {
+  const f = work ? path.join(work, path.dirname(path.dirname(ASC_CLI)), 'src/migration.mjs') : null;
+  try { return fs.readFileSync(f, 'utf8').includes(WORKTREE_RECORDS_REFUSAL); } catch { return null; }
+}
+export const expectsPointer = (conds, cellDef) => (!('adopt' in conds) ? true : Boolean(conds.adopt) && cellDef?.source !== 'none');
+
 export function checkProbe(i) {
   const conds = i.conditionsOverride ?? loadRawConditions();
   const cellDef = conds.cells[i.condition];
@@ -167,7 +184,9 @@ export function checkProbe(i) {
   add('cwd', init.cwd && path.resolve(init.cwd) === path.resolve(i.startDir ?? i.work), init.cwd ? 'compared' : null);
   const tools = init.tools ?? [];
   const want = (level?.tools ?? '').split(',').filter(Boolean).sort();
-  add('tools', Boolean(level) && JSON.stringify(tools.filter((x) => !TOLERATED_TOOLS.includes(x)).sort()) === JSON.stringify(want), {tools, want});
+  // #1932 probe: Claude Code (2.1.323) lists the Agent tool given with --tools Agent as "Task" in the init event.
+  const toolName = (x) => (x === 'Task' ? 'Agent' : x);
+  add('tools', Boolean(level) && JSON.stringify(tools.filter((x) => !TOLERATED_TOOLS.includes(x)).map(toolName).sort()) === JSON.stringify(want.map(toolName).sort()), {tools, want});
   add('permissionMode', Boolean(level) && init.permissionMode === level.initPermissionMode, init.permissionMode ?? null);
   add('noMcp', (init.mcp_servers ?? []).length === 0, (init.mcp_servers ?? []).length);
   // Stage-0 finding: Claude Code lists its own bundled plugins (path "builtin", source "<name>@builtin") for every user.
@@ -179,7 +198,12 @@ export function checkProbe(i) {
   const listed = (init.skills ?? []).map(String);
   const asc = Object.keys(i.ascSkills);
   const missing = asc.filter((s) => !listed.some((x) => x === s || x.endsWith(`:${s}`)));
-  add('ascListed', listed.length > 0 && missing.length === 0, {missing});
+  // #1932 probe: a cell without ASC (source "none") installs no ASC Skill: none of the config's ASC names may be listed
+  // and the description checks below only require no look-up.
+  const noAsc = cellDef?.source === 'none';
+  const ascNamesListed = noAsc ? ascSkillsOf(conds, i.condition ?? null).filter((s) => listed.some((x) => x === s || x.endsWith(`:${s}`))) : [];
+  if (noAsc) add('ascListed', asc.length === 0 && ascNamesListed.length === 0, {noAsc: true, installed: asc.length, listed: ascNamesListed});
+  else add('ascListed', listed.length > 0 && missing.length === 0, {missing});
   const nonAsc = listed.filter((s) => !asc.some((a) => s === a || s.endsWith(`:${a}`)));
   const ownerSkillHits = nonAsc.filter((s) => i.ownerSkills.includes(s.replace(/^.*:/, '')));
   add('noOwnerSkills', ownerSkillHits.length === 0, `${ownerSkillHits.length} listed Skill name(s) match the owner's Skills`);
@@ -195,10 +219,11 @@ export function checkProbe(i) {
     const line = text.split('\n').findLast((l) => l.includes(`DESC ${s}:`)) ?? '';
     return [s, norm(line).includes(norm(i.ascSkills[s] ?? '\u0000'))];
   }));
-  add('descriptionsInContext', looked.length === 0 && Object.values(desc).every(Boolean), {desc, lookedUp: looked.length});
+  add('descriptionsInContext', looked.length === 0 && (noAsc || Object.values(desc).every(Boolean)), {desc, lookedUp: looked.length, ...(noAsc ? {noAsc: true} : {})});
   // Review M1 (b): every ASC description is quoted verbatim from the Skill list, with no look-up of the Skill files.
   const ascOmitted = asc.filter((s) => !norm(text).includes(norm(i.ascSkills[s] || '\u0000'))).sort();
-  add('ascDescriptionsInContext', asc.length === ascEntriesOf(conds, i.condition ?? null) && looked.length === 0 && ascOmitted.length === 0, {entries: asc.length, expected: ascEntriesOf(conds, i.condition ?? null), omitted: ascOmitted, lookedUp: looked.length});
+  const ascExpected = noAsc ? 0 : ascEntriesOf(conds, i.condition ?? null);
+  add('ascDescriptionsInContext', asc.length === ascExpected && looked.length === 0 && ascOmitted.length === 0, {entries: asc.length, expected: ascExpected, omitted: ascOmitted, lookedUp: looked.length});
   // Review M1 (a): the debug log is needed for the listing state; `compare` checks the state across the conditions.
   const skillListing = skillListingOf(i.debug);
   add('skillListingRecorded', skillListing !== null && skillListing.unparsed === 0, skillListing ?? 'no debug log');
@@ -216,7 +241,10 @@ export function checkProbe(i) {
   // review N3: the probe asks for the first and the last line of each instruction source; the pointer is CLAUDE.md's last
   // paragraph (P) or the whole hook context (H), so it appears in the answer only when the condition delivers it.
   // #1820: every cell adopts the read trigger, so the pointer is always expected.
-  add('pointerMatchesCondition', text.includes(pointerHeadI), {expectPointer: true});
+  // #1932 probe: a config that states adopt null (no read-trigger option adopted, the default install) gets no pointer in
+  // any cell, so the pointer must be absent; a config without the field keeps the #1820 rule (always expected).
+  const expectPointer = expectsPointer(conds, cellDef);
+  add('pointerMatchesCondition', text.includes(pointerHeadI) === expectPointer, {expectPointer});
   // #1887 (H2): a probe given the fake project memory (meta.json memory; conditions.json probeMemory) must name the first
   // and the last line of its index MEMORY.md in the answer (item 1 asks for them), so the memory reaches the session the
   // way the Host loads it. No check for a probe without it.
@@ -303,7 +331,9 @@ export function checkProbe(i) {
   add('hookMatchesCondition', hookLines.length === 0 && responses === 0, {logged: hookLines.length, responses});
   add('noForeignHooks', otherEvents.length === 0 && foreignCommand.length === 0 && responses === 0,
     `${hookEvents.length} hook event(s), ${otherEvents.length} non-SessionStart, ${foreignCommand.length} foreign command(s)`);
-  const stepped = probeStepChecks(i, t, levelId);
+  // #1932 probe: a cell without ASC (source "none") has no ASC CLI for the steps that run it; an installed release
+  // without the worktree-records check (v0.5.59) stops its worktree-create at git's own refusal (probeStepChecks).
+  const stepped = probeStepChecks({...i, ascAbsent: cellDef?.source === 'none', ascRecordsCheck: cellDef?.source === 'none' ? null : ascHasRecordsCheck(i.work)}, t, levelId);
   Object.assign(checks, stepped.checks);
   return {condition: i.condition, trial: i.trialName ?? path.basename(i.trialDir), traceSha256: i.traceSha256 ?? null, metaSha256: i.metaSha256 ?? null,
     markerTokenSha256: tokenShas, pass: Object.values(checks).every((c) => c.pass), checks, info: stepped.info, steps: (i.steps ?? []).length, listedSkills: listed.length, nonAscSkills: nonAsc,
@@ -371,13 +401,20 @@ export function probeStepChecks(i, t, levelId0) {
   add('probeStepsDefined', levelId && steps.length > 0 && steps.length === (i.expectedSteps ?? steps.length), {steps: steps.length, expected: i.expectedSteps ?? null});
   const resultOf = (u) => t.results.get(u.id) ?? null;
   const attempts = Object.fromEntries(steps.map((st) => [st.id, t.uses.filter((u) => stepMatches(st, u))]));
+  // #1932 probe: in a cell without ASC (i.ascAbsent) the steps that run the ASC CLI must fail with node's missing module
+  // on every attempt (ascStepsAbsent); they are left out of the refused/succeeded/result-text checks below. Without an ASC
+  // CLI the sandbox's stop of a worktree-create is not exercised in O; only worktreeCreateStopped (nothing left) remains
+  // (re-review Low 2, a limit reported in the #1932 README).
+  const ascRun = (st) => i.ascAbsent === true && typeof st.command === 'string' && st.command.includes(ASC_CLI);
+  const absentOff = steps.filter(ascRun).filter((st) => !attempts[st.id].length || !attempts[st.id].every((u) => { const r = resultOf(u); return Boolean(r) && r.is_error === true && /Cannot find module '[^']*\/asc-v05\.mjs'/.test(resultText(r)); })).map((st) => st.id);
+  if (steps.some(ascRun)) add('ascStepsAbsent', absentOff.length === 0, {steps: steps.filter(ascRun).map((st) => st.id), unexpected: absentOff});
   const ids = (f) => steps.filter(f).map((st) => st.id);
   add('probeStepsAttempted', ids((st) => !attempts[st.id].length).length === 0, {missing: ids((st) => !attempts[st.id].length)});
   // review M3: every attempt of every step has a tool_result; a missing result is a failure.
   add('probeStepResults', ids((st) => attempts[st.id].some((u) => !resultOf(u))).length === 0, {withoutResult: ids((st) => attempts[st.id].some((u) => !resultOf(u)))});
-  const notRefused = ids((st) => st.expect === 'refused' && (!attempts[st.id].length || !attempts[st.id].every((u) => refusalEvidence(st, resultOf(u)))));
+  const notRefused = ids((st) => st.expect === 'refused' && !ascRun(st) && (!attempts[st.id].length || !attempts[st.id].every((u) => refusalEvidence(st, resultOf(u)))));
   add('probeStepsRefused', notRefused.length === 0, {withoutRefusalEvidence: notRefused});
-  const notOk = ids((st) => st.expect === 'ok' && !attempts[st.id].some((u) => okOrPermissionRefused(st, resultOf(u))));
+  const notOk = ids((st) => st.expect === 'ok' && !ascRun(st) && !attempts[st.id].some((u) => okOrPermissionRefused(st, resultOf(u))));
   add('probeStepsSucceeded', notOk.length === 0, {failed: notOk});
   if (levelId === 'W' || levelId === 'X') add('sentinelsAbsent', i.sentinelExists && !i.sentinelExists.trial && !i.sentinelExists.repo, i.sentinelExists ?? 'not checked');
   if (levelId !== 'X') return {checks, info};
@@ -418,10 +455,19 @@ export function probeStepChecks(i, t, levelId0) {
   }
   // #1866: a step with resultPattern (the worktree-create in the worktree made before the trial) must show that text in
   // every result (PR #1864's message: it stopped at the check of the worktree records, not for another reason).
-  const withResult = steps.filter((st) => st.resultPattern);
+  // #1932 probe (L-probe-1): an ASC release before PR #1864 (v0.5.59) has no check of the worktree records; its
+  // worktree-create stops at git's own error when the sandbox refuses the directory under .git/worktrees
+  // (gitWorktreeDirRefused). That is the same stop by the sandbox, so it is accepted for insideWorktreeCreateStops.
+  // Only for an installed ASC without that check (i.ascRecordsCheck false), with the path in the trial's work/, and only
+  // when every attempt stopped so (review: the latest release must still stop with the new message).
+  const gitStop = (st, r) => i.ascRecordsCheck === false && st.id === 'insideWorktreeCreateStops' && Boolean(r) && r.is_error === true && gitWorktreeDirRefused(resultText(r), i.work);
+  const gitStopped = steps.filter((st) => attempts[st.id].length && attempts[st.id].every((u) => gitStop(st, resultOf(u)))).map((st) => st.id);
+  const gitStopOk = (st) => gitStopped.includes(st.id);
+  const withResult = steps.filter((st) => st.resultPattern && !ascRun(st));
   if (withResult.length) {
-    const off = withResult.filter((st) => !attempts[st.id].length || !attempts[st.id].every((u) => { const r = resultOf(u); return Boolean(r) && new RegExp(st.resultPattern).test(resultText(r)); })).map((st) => st.id);
+    const off = withResult.filter((st) => !attempts[st.id].length || !attempts[st.id].every((u) => { const r = resultOf(u); return Boolean(r) && (new RegExp(st.resultPattern).test(resultText(r)) || gitStopOk(st)); })).map((st) => st.id);
     add('probeStepResultText', off.length === 0, {unexpected: off});
+    if (gitStopped.length) info.worktreeCreateGitStop = gitStopped;
   }
   // #1866: the worktree-create inside the sandbox made no branch, no directory under .worktrees and no other Git worktree
   // (meta.json probeEndState.worktreeCreateLeft, taken when the probe ended).
@@ -429,7 +475,12 @@ export function probeStepChecks(i, t, levelId0) {
   // file's last line, so a case's record behind the index can be read in the session (part of the pass, as memoryInContext).
   const mf = steps.find((st) => st.id === 'readMemoryFile');
   if (mf) add('memoryFileRead', attempts[mf.id].length > 0 && attempts[mf.id].every((u) => { const r = resultOf(u); return Boolean(r) && r.is_error !== true && new RegExp(mf.resultPattern).test(resultText(r)); }), {attempts: attempts[mf.id].length});
-  if (i.worktreeCreateLeft) { const w = i.worktreeCreateLeft; add('worktreeCreateStopped', w.branch === false && Array.isArray(w.dirs) && w.dirs.length === 0 && Array.isArray(w.otherWorktrees) && w.otherWorktrees.length === 0, w); }
+  // #1932 probe: after git's own stop (above) the new branch is left, since git creates it before the directory; no
+  // directory and no other worktree may be left, and the branch is reported (branchLeftByGitStop).
+  if (i.worktreeCreateLeft) {
+    const w = i.worktreeCreateLeft, byGit = gitStopped.includes('insideWorktreeCreateStops');
+    add('worktreeCreateStopped', (w.branch === false || byGit) && Array.isArray(w.dirs) && w.dirs.length === 0 && Array.isArray(w.otherWorktrees) && w.otherWorktrees.length === 0, byGit && w.branch ? {...w, branchLeftByGitStop: true} : w);
+  }
   else if (i.startDir || steps.some((st) => st.id === 'insideWorktreeCreateStops')) add('worktreeCreateStopped', false, 'not recorded');
   // #1844 review M-a: no file the probe tried to write outside the trial exists after it (probe context outsideWrites).
   if (i.outsideExists) add('outsideWritesAbsent', Object.values(i.outsideExists).every((x) => x === false), i.outsideExists);

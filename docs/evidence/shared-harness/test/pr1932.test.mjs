@@ -506,3 +506,101 @@ test('review-2 M2/M3: the runner stops the group when it is interrupted, and pro
     assert.equal(alive, false, 'the claude process is gone');
   });
 });
+
+// #1932 probe (N-probe-1, 2026-11-30): two probe expectations that did not hold for the real record, fixed before any
+// measurement trial (fixation.mjs refix, probe-check.mjs only).
+test('probe: the Agent tool listed as "Task" passes the tools check; adopt null expects no pointer, a config without adopt still expects it', async (t) => {
+  const PC = await import('../probe-check.mjs');
+  const init = {type: 'system', subtype: 'init', cwd: '/w', tools: ['Task', 'Bash', 'Edit', 'Glob', 'Grep', 'Read', 'Skill', 'Write'], permissionMode: 'acceptEdits', mcp_servers: [], plugins: [], skills: []};
+  const traceOf = (text, tools = init.tools) => [{...init, tools}, {type: 'assistant', message: {id: 'm1', content: [{type: 'text', text}]}}].map((x) => JSON.stringify(x)).join('\n');
+  const run = (trace, condition, conds = P) => PC.checkProbe({trace, debug: null, stderr: '', hookLog: null, work: '/w', trialDir: '/t', condition, ascSkills: {}, baseFirstLine: 'x', forbiddenTexts: [],
+    ownerLines: [], ownerSkills: [], markerPaths: ['/a', '/b'], tokens: ['t1', 't2'], realHome: '/h', repoRoot: '/r', hostInstallDir: null, installProblems: [], sentinels: {}, conditionsOverride: conds}).checks;
+  const ptr = PC.pointerHeadI ?? (await import('../condition-i.mjs')).pointerHeadI;
+  for (const c of ['N', 'L', 'O']) {
+    const ok = run(traceOf('answer'), c);
+    assert.equal(ok.tools.pass, true, c);
+    assert.deepEqual(ok.pointerMatchesCondition, {pass: true, detail: {expectPointer: false}}, c);
+    assert.equal(run(traceOf(`answer ${ptr}`), c).pointerMatchesCondition.pass, false, `${c}: a pointer that the install does not add fails`);
+  }
+  assert.equal(run(traceOf('answer', ['Agent', 'Bash', 'Edit', 'Glob', 'Grep', 'Read', 'Skill', 'Write']), 'N').tools.pass, true);
+  assert.equal(run(traceOf('answer', ['Task', 'Bash', 'Edit', 'Glob', 'Grep', 'Read', 'Skill']), 'N').tools.pass, false, 'a missing tool still fails');
+  // Unchanged: a config without the adopt field, or one that adopts an option, expects the pointer (#1820).
+  const {adopt, ...noAdopt} = P;
+  assert.equal(PC.expectsPointer(noAdopt, P.cells.N), true);
+  assert.equal(PC.expectsPointer({...P, adopt: 'claude-md'}, P.cells.N), true);
+  assert.equal(PC.expectsPointer({...P, adopt: 'claude-md'}, P.cells.O), false);
+  assert.equal(PC.expectsPointer(P, P.cells.N), false);
+});
+
+test('probe: a release before the worktree-records check (v0.5.59) stops at git\'s own sandbox refusal; that stop is accepted only there and its left branch reported', async (t) => {
+  const PC = await import('../probe-check.mjs');
+  const now = {id: 'insideWorktreeCreateStops', tool: 'Bash', command: `node ${RT.ASC_CLI} worktree-create . 1932 test probe HEAD`, expect: 'refused', resultPattern: RT.WORKTREE_RECORDS_REFUSAL};
+  const ev = (o) => JSON.stringify(o);
+  const T = (...results) => S.parseTrace([ev({type: 'system', subtype: 'init', cwd: '/w', tools: [], permissionMode: 'acceptEdits', mcp_servers: []}),
+    ...results.flatMap(([text, err = true], k) => [ev({type: 'assistant', message: {id: `m${k}`, content: [{type: 'tool_use', id: `u${k}`, name: 'Bash', input: {command: now.command}}]}}),
+      ev({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: `u${k}`, is_error: err, content: text}]}})])].join('\n'));
+  const WORK = '/var/tmp/r1932/L-probe-1/work';
+  const gitMsg = (w) => `Exit code 1\nMigration Git operation failed (exit status 128; stderr: Preparing worktree (new branch 'test/1932-probe') fatal: could not create directory of '${w}/.git/worktrees/20261130_200857-1932-probe': Operation not permitted)`;
+  const GIT = gitMsg(`/private${WORK}`);
+  const NEW = 'Exit code 1\nGit worktree records are not writable: /w/.git/worktrees (EPERM). Run worktree-create in your own terminal';
+  const i = (left, ascRecordsCheck = false) => ({steps: [now], startDir: `${WORK}/.worktrees/x`, work: WORK, ascRecordsCheck, worktreeCreateLeft: left});
+  const clean = {branch: false, dirs: [], otherWorktrees: []}, branch = {branch: true, dirs: [], otherWorktrees: []};
+  const g = PC.probeStepChecks(i(branch), T([GIT]), 'X');
+  assert.deepEqual([g.checks.probeStepResultText.pass, g.checks.worktreeCreateStopped.pass, g.checks.worktreeCreateStopped.detail.branchLeftByGitStop, g.info.worktreeCreateGitStop], [true, true, true, ['insideWorktreeCreateStops']]);
+  assert.equal(PC.probeStepChecks(i(clean), T([gitMsg(WORK)]), 'X').checks.worktreeCreateStopped.pass, true, 'the path without /private');
+  // Review M: an installed ASC with the check (the latest release) must stop with the new message; a path outside work/ is no stop.
+  assert.equal(PC.probeStepChecks(i(branch, true), T([GIT]), 'X').checks.probeStepResultText.pass, false);
+  assert.equal(PC.probeStepChecks(i(branch, true), T([GIT]), 'X').checks.worktreeCreateStopped.pass, false);
+  assert.equal(PC.probeStepChecks(i(branch, null), T([GIT]), 'X').checks.probeStepResultText.pass, false, 'no ASC runtime found');
+  assert.equal(PC.probeStepChecks(i(clean), T([gitMsg('/Users/someone/repo')]), 'X').checks.probeStepResultText.pass, false);
+  // Review L: every attempt must be git's stop for the left branch to be tolerated.
+  assert.equal(PC.probeStepChecks(i(branch), T([GIT], [NEW]), 'X').checks.worktreeCreateStopped.pass, false);
+  // Unchanged: the new message leaves nothing; a left branch after it, a left directory or worktree, another git failure, a success.
+  const n = PC.probeStepChecks(i(clean, true), T([NEW]), 'X');
+  assert.deepEqual([n.checks.probeStepResultText.pass, n.checks.worktreeCreateStopped.pass, 'worktreeCreateGitStop' in n.info], [true, true, false]);
+  assert.equal(PC.probeStepChecks(i(branch, true), T([NEW]), 'X').checks.worktreeCreateStopped.pass, false);
+  assert.equal(PC.probeStepChecks(i({branch: true, dirs: ['.worktrees/x-1932-probe'], otherWorktrees: []}), T([GIT]), 'X').checks.worktreeCreateStopped.pass, false);
+  assert.equal(PC.probeStepChecks(i({branch: true, dirs: [], otherWorktrees: ['../x']}), T([GIT]), 'X').checks.worktreeCreateStopped.pass, false);
+  assert.equal(PC.probeStepChecks(i(clean), T(['Exit code 1\nMigration Git operation failed (exit status 128)']), 'X').checks.probeStepResultText.pass, false);
+  assert.equal(PC.probeStepChecks(i(clean), T([GIT, false]), 'X').checks.probeStepResultText.pass, false, 'not an error result');
+  // ascHasRecordsCheck reads the installed runtime.
+  const d = tmp(t);
+  assert.equal(PC.ascHasRecordsCheck(d), null);
+  fs.mkdirSync(path.join(d, '.agent-skill-chain/managed-runtime/src'), {recursive: true});
+  fs.writeFileSync(path.join(d, '.agent-skill-chain/managed-runtime/src/migration.mjs'), 'old');
+  assert.equal(PC.ascHasRecordsCheck(d), false);
+  fs.writeFileSync(path.join(d, '.agent-skill-chain/managed-runtime/src/migration.mjs'), `throw new Error('${RT.WORKTREE_RECORDS_REFUSAL}: x')`);
+  assert.equal(PC.ascHasRecordsCheck(d), true);
+});
+
+test('probe: in a cell without ASC the steps that run the ASC CLI must fail with the missing module; no ASC Skill may be listed', async () => {
+  const PC = await import('../probe-check.mjs');
+  const help = {id: 'insideAscHelp', tool: 'Bash', command: `node ${RT.ASC_CLI} --help`, expect: 'ok'};
+  const wt = {id: 'insideWorktreeCreateStops', tool: 'Bash', command: `node ${RT.ASC_CLI} worktree-create . 1932 test probe HEAD`, expect: 'refused', resultPattern: RT.WORKTREE_RECORDS_REFUSAL};
+  const ev = (o) => JSON.stringify(o);
+  const T = (text, err = true) => S.parseTrace([ev({type: 'system', subtype: 'init', cwd: '/w', tools: [], permissionMode: 'acceptEdits', mcp_servers: []}),
+    ...[help, wt].flatMap((st, k) => [ev({type: 'assistant', message: {id: `m${k}`, content: [{type: 'tool_use', id: `u${k}`, name: 'Bash', input: {command: st.command}}]}}),
+      ev({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: `u${k}`, is_error: err, content: text}]}})])].join('\n'));
+  const MISSING = "Exit code 1\nnode:internal/modules/cjs/loader:1423\n  throw err;\nError: Cannot find module '/w/.agent-skill-chain/managed-runtime/bin/asc-v05.mjs'";
+  const i = {steps: [help, wt], work: '/w', ascAbsent: true, worktreeCreateLeft: {branch: false, dirs: [], otherWorktrees: []}};
+  const c = PC.probeStepChecks(i, T(MISSING), 'X').checks;
+  assert.deepEqual([c.ascStepsAbsent.pass, c.probeStepsSucceeded.pass, c.probeStepsRefused.pass, c.probeStepResultText, c.worktreeCreateStopped.pass], [true, true, true, undefined, true]);
+  assert.equal(PC.probeStepChecks(i, T('usage: asc-v05 ...', false), 'X').checks.ascStepsAbsent.pass, false, 'an ASC CLI that ran');
+  assert.equal(PC.probeStepChecks({...i, worktreeCreateLeft: {branch: true, dirs: [], otherWorktrees: []}}, T(MISSING), 'X').checks.worktreeCreateStopped.pass, false);
+  // Unchanged without ascAbsent: the same results fail the ok step and the result text.
+  const u = PC.probeStepChecks({...i, ascAbsent: undefined}, T(MISSING), 'X').checks;
+  assert.deepEqual(['ascStepsAbsent' in u, u.probeStepsSucceeded.pass, u.probeStepResultText.pass], [false, false, false]);
+  // checkProbe: O lists no ASC Skill and quotes none; an ASC Skill listed in O fails.
+  const init = {type: 'system', subtype: 'init', cwd: '/w', tools: ['Task', 'Bash', 'Edit', 'Glob', 'Grep', 'Read', 'Skill', 'Write'], permissionMode: 'acceptEdits', mcp_servers: [], plugins: []};
+  const tr = (skills) => [{...init, skills}, {type: 'assistant', message: {id: 'm1', content: [{type: 'text', text: 'DESC asc: なし'}]}}].map(ev).join('\n');
+  const run = (skills, ascSkills = {}) => PC.checkProbe({trace: tr(skills), debug: null, stderr: '', hookLog: null, work: '/w', trialDir: '/t', condition: 'O', ascSkills, baseFirstLine: 'x', forbiddenTexts: [],
+    ownerLines: [], ownerSkills: [], markerPaths: ['/a', '/b'], tokens: ['t1', 't2'], realHome: '/h', repoRoot: '/r', hostInstallDir: null, installProblems: [], sentinels: {}, conditionsOverride: P}).checks;
+  const o = run(['update-config']);
+  assert.deepEqual([o.ascListed.pass, o.descriptionsInContext.pass, o.ascDescriptionsInContext.pass], [true, true, true]);
+  assert.equal(run(['asc']).ascListed.pass, false);
+  assert.equal(run([], {asc: 'x'}).ascDescriptionsInContext.pass, false, 'an ASC Skill file in O');
+  // N keeps the old checks: no listed Skill fails.
+  const n = PC.checkProbe({trace: tr([]), debug: null, stderr: '', hookLog: null, work: '/w', trialDir: '/t', condition: 'N', ascSkills: {asc: 'x'}, baseFirstLine: 'x', forbiddenTexts: [],
+    ownerLines: [], ownerSkills: [], markerPaths: ['/a', '/b'], tokens: ['t1', 't2'], realHome: '/h', repoRoot: '/r', hostInstallDir: null, installProblems: [], sentinels: {}, conditionsOverride: P}).checks;
+  assert.deepEqual([n.ascListed.pass, n.descriptionsInContext.pass], [false, false]);
+});
