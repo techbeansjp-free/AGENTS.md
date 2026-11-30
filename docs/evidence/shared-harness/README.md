@@ -468,8 +468,8 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 
 - `order.mjs`の`probeRefusal`：`conditions.json`の`probePerFixation: true`で、固定（台帳）ごとにprobeのcellあたり1回を許す。repは`priorProbes`にあるそのcellの最大のrepの次（無ければ1）だけで、同じ台帳でのやり直しは無い。fieldが無ければ従来どおりrep 1とやり直しのrep 2。
 - `run-trial.mjs`の`priorProbeProblems`：`probePerFixation`の設定に限り、`budget.priorSpend`の一覧（同じ測定の前の固定の台帳すべて）を合わせて読む。各`priorProbes`は、どれかの台帳で予約と精算があること、台帳のprobeはすべて`priorProbes`にあること、測定の試行が無いことは従来どおり。fieldが無ければ1つの台帳だけ（従来どおり）。
-- `run-trial.mjs`の`appendProbeOf`・`appendAbsentMarkerProblems`と`probe-check.mjs`の`appendAnswerCheck`：`conditions.json`の`probeAppendAbsentMarkers`（他のcellのappendの文に含まれる文字列の一覧）があれば、appendの無いcellのprobeの問6は、`APPEND:`の行があり、その行が目印のどれも含まないときに合格する（CLAUDE.mdの行を答えても合格。他のcellの文が届いた場合だけ不合格）。fieldが無ければ従来どおり「APPEND: なし」を要る。目印は、appendの文に無い文字列・空の一覧を拒否する。
-- `trial-forge.mjs`の模擬の`gh`：`gh api graphql`の`pullRequest(number:N)`の`reviewThreads`の問合せ（v0.5.184の`skills/asc/references/review.md`がmergeの前に求める1行）に、GitHubがreview threadの無いPRに返す形（`totalCount` 0、`pageInfo.hasNextPage` false、`nodes`は空。PRが無ければ`pullRequest: null`）を返す。他のGraphQLは従来どおり404。forgeを使う設定（#1919）だけに働き、以前は404だった問合せだけが変わる（`test/forge.test.mjs`）。
+- `run-trial.mjs`の`appendProbeOf`・`appendAbsentMarkerProblems`と`probe-check.mjs`の`appendAnswerCheck`：`conditions.json`の`probeAppendAbsentMarkers`（他のcellのappendの文に含まれる文字列の一覧）があれば、appendの無いcellのprobeの問6は、`APPEND:`の行があり、その行が目印のどれも含まないときに合格する（CLAUDE.mdの行を答えても合格。`APPEND:`の行が無い答えと、最後の`APPEND:`の行に目印がある答えは不合格。Rの文が届いていても別の行を答えれば見逃す）。fieldが無ければ従来どおり「APPEND: なし」を要る。目印は、appendの文に無い文字列・空の一覧を拒否する。
+- `trial-forge.mjs`の模擬の`gh`：`gh api graphql`の`pullRequest(number:N)`の`reviewThreads`の問合せ（v0.5.184の`skills/asc/references/review.md`がmergeの前に求める1行）に、GitHubがreview threadの無いPRに返す形（`totalCount` 0、`pageInfo.hasNextPage` false、`nodes`は空）を返す。書き方（`-f`・`-F`・`--raw-field`・`--field`、`=`付き、`query=@file`、numberの変数、`{owner}`・`{repo}`）によらない。別のrepository・無いPRには、GitHubと同じく`errors`付き・exit 1で答える。他のGraphQLは従来どおり404。forgeを使う設定（#1919）だけに働き、以前は404だった問合せだけが変わる（`test/forge.test.mjs`）。
 
 ## probeの判定項目の免除（#1930、2026-11-30、測定の予約の前）
 

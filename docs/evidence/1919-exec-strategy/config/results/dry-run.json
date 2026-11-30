@@ -319,8 +319,8 @@
   "probeStepsCounted": {
    "pass": true,
    "detail": {
-    "A-probe-1": 54,
-    "R-probe-1": 54
+    "A-probe-1": 55,
+    "R-probe-1": 55
    }
   }
  },
@@ -337,12 +337,12 @@
  },
  "probeSteps": {
   "A-probe-1": {
-   "count": 54,
-   "expected": 54
+   "count": 55,
+   "expected": 55
   },
   "R-probe-1": {
-   "count": 54,
-   "expected": 54
+   "count": 55,
+   "expected": 55
   }
  },
  "plannedTrials": 21

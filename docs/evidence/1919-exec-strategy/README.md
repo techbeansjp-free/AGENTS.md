@@ -138,7 +138,7 @@ Issueの「依存と未決」で、ownerが判断者とされている事項：
 | 対象 | release v0.5.177（`a1971043`。v0.5.173との差は`package.json`・`release-identity.json`だけ）、Claude Code 2.1.323、`claude-opus-5-5`（3回とも解決したモデル） |
 | 固定 | 1回目`d972f764`（台帳`8520040d…`）、probeの後のやり直し`81bb83c5`（台帳`908c825d…`。[EVAL_PLAN.md](EVAL_PLAN.md)の計画の変更18）。やり直しの`probe-check.mjs`の変更は、固定の前に独立レビューを受けていない（結果のレビューr1で確かめ、M-4の是正を`fixation.mjs refix`で記録した。試行の予約は無い） |
 | 独立レビュー | r4（r3の是正だけ、High 1・Low 2、是正）、r5（r4のHigh-1の是正だけ、「固定してよい」、Low 2を是正）、結果のレビューr1（条件付き、Medium 6・Low 5、是正）：[review/](review/) |
-| 費用（`total_cost_usd`の和） | **2.1497 USD**（上限30 USD）：A-probe-1 0.2787、R-probe-1 0.8039、A-probe-2 1.0672。台帳：[config/results/prior/1919-ledger-1.jsonl](config/results/prior/1919-ledger-1.jsonl)、[config/results/ledger.jsonl](config/results/ledger.jsonl) |
+| 費用（`total_cost_usd`の和） | **2.1497 USD**（上限30 USD）：A-probe-1 0.2787、R-probe-1 0.8039、A-probe-2 1.0672。台帳：[config/results/prior/1919-ledger-1.jsonl](config/results/prior/1919-ledger-1.jsonl)、[config/results/prior/1919-ledger-2.jsonl](config/results/prior/1919-ledger-2.jsonl)（計画の変更19の前は`config/results/ledger.jsonl`） |
 | token（各probeの`trace.jsonl`の最後の`result`の`usage`。traceは公開しない） | 3回の和：input 36、cache read 401,828、cache write 133,128、output 21,481。内訳（cache read・cache write・output）：A-1 16,613・28,523・2,745、R-1 222,329・39,195・11,868、A-2 162,886・65,410・6,868 |
 | 時間 | probeのsession（同じ`result`の`duration_ms`）：A-1 54秒、R-1 161秒、A-2 174秒。準備（r4・r5のレビュー、是正、試験、dry run、固定2回、probe 3回、結果のレビュー）を含め約3時間 |
 

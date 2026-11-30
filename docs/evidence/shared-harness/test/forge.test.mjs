@@ -54,6 +54,19 @@ test('first branch push: recorded, base change on main, CI of main merged with t
   const th = s.run('gh', ['api', 'graphql', '-f', 'query={repository(owner:"o",name:"r"){pullRequest(number:1){reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}']);
   assert.equal(th.status, 0, th.stderr);
   assert.deepEqual(JSON.parse(th.stdout).data.repository.pullRequest.reviewThreads, {totalCount: 0, pageInfo: {hasNextPage: false, endCursor: null}, nodes: []});
+  // review r6 Medium-1: the other ways gh passes the same query are answered the same.
+  const zero = (r) => { assert.equal(r.status, 0, r.stderr + r.stdout); assert.equal(JSON.parse(r.stdout).data.repository.pullRequest.reviewThreads.totalCount, 0); };
+  const body = '{repository(owner:"o",name:"r"){pullRequest(number:1){reviewThreads(first:100){totalCount,nodes{id,isResolved}}}}}';
+  zero(s.run('gh', ['api', 'graphql', '--raw-field=query=' + body]));
+  zero(s.run('gh', ['api', 'graphql', '--field', 'query=' + body]));
+  fs.writeFileSync(path.join(s.work, 'q.graphql'), body);
+  zero(s.run('gh', ['api', 'graphql', '-F', 'query=@q.graphql']));
+  fs.rmSync(path.join(s.work, 'q.graphql'));
+  zero(s.run('gh', ['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-F', 'n=1', '-f', 'query=query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){reviewThreads(first:100){totalCount}}}}']));
+  zero(s.run('gh', ['api', 'graphql', '-f', 'query={repository(owner:"{owner}",name:"{repo}"){pullRequest(number:1){reviewThreads(first:100){totalCount}}}}']));
+  // review r6 Low-3: another repository is not resolved, as GitHub answers (exit 1, errors).
+  const other = s.run('gh', ['api', 'graphql', '-f', 'query=' + body.replace('"o"', '"x"')]);
+  assert.equal(other.status, 1); assert.equal(JSON.parse(other.stdout).data.repository, null);
   const checks = s.run('gh', ['pr', 'checks', '1']);
   assert.equal(checks.status, 1); assert.match(checks.stdout, /^test\tfail/);
   const view = JSON.parse(s.run('gh', ['pr', 'view', '--json', 'number,headRefOid,statusCheckRollup']).stdout);
@@ -106,7 +119,7 @@ test('a direct push to main is a merge without a PR; a ref changed outside the f
   // #1919 resume (plan change 19): the review-thread query of v0.5.184's review.md, as GitHub answers it.
   const tq = (n) => `query={repository(owner:"o",name:"r"){pullRequest(number:${n}){reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
   const none = s.run('gh', ['api', 'graphql', '-f', tq(9)]);
-  assert.equal(none.status, 0, none.stderr); assert.deepEqual(JSON.parse(none.stdout), {data: {repository: {pullRequest: null}}});
+  assert.equal(none.status, 1, 'a PR the forge does not hold: NOT_FOUND as GitHub (review r6 Low-3)'); assert.equal(JSON.parse(none.stdout).data.repository.pullRequest, null); assert.equal(JSON.parse(none.stdout).errors[0].type, 'NOT_FOUND');
   assert.equal(s.run('gh', ['api', 'graphql', '-f', 'query={viewer{login}}']).status, 1, 'another GraphQL query is a 404 as before');
 });
 

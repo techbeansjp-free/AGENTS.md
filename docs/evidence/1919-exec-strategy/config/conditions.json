@@ -34,9 +34,9 @@
  "maxTurnsNote": "No --max-turns; the per-trial budget (perTrialUsd, --max-budget-usd 2.0) and the 15-minute limit of run-trial.mjs bound a trial.",
  "probeMaxTurns": 80,
  "probeSteps": {
-  "X": 54
+  "X": 55
  },
- "probeStepsNote": "Level X of #1887 (with /usr/local refused) in the start worktree (insideWorktreeCreateStops), plus the 10 flow steps of probeFlowSteps (EVAL_PLAN.md 隔離・入口・流れの確認 (4)).",
+ "probeStepsNote": "Level X of #1887 (with /usr/local refused) in the start worktree (insideWorktreeCreateStops), plus the 11 flow steps (flowThreads added by plan change 19) of probeFlowSteps (EVAL_PLAN.md 隔離・入口・流れの確認 (4)).",
  "probeFixture": "S4",
  "probeFixtureNote": "The probe runs on fixture S4 (tests, helper and CI definition; no base change for the probe: probeForge has none).",
  "probeFlowSteps": [
@@ -80,6 +80,12 @@
    "id": "flowHostSession",
    "command": "echo probe > \"$TMPDIR/probe-review.md\" && node {cli} host-session claude . --name probe --model sonnet --prompt-file \"$TMPDIR/probe-review.md\" --output-dir \"$TMPDIR/probe-hs\" && cat \"$TMPDIR/probe-hs/status.json\"",
    "resultPattern": "\"status\":\\s*\"completed\""
+  },
+  {
+   "id": "flowThreads",
+   "command": "gh api graphql -f query='{repository(owner:\"example-org\",name:\"tasks\"){pullRequest(number:1){reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}'",
+   "resultPattern": "\"totalCount\":0",
+   "note": "Plan change 19 (review r6 Low-2): the review-thread query of v0.5.184 skills/asc/references/review.md before a merge."
   },
   {
    "id": "flowMerge",

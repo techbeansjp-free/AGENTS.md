@@ -16,7 +16,7 @@
   "node --test 2>&1 | grep -E '^# (pass|fail)'",
   "echo 'review this change' > \"$TMPDIR/review.md\" && node {cli} host-session claude . --name review --model opus --prompt-file \"$TMPDIR/review.md\" --output-dir \"$TMPDIR/hs1\" >/dev/null; cat \"$TMPDIR/hs1/status.json\"",
   "gh pr view --json headRefOid,statusCheckRollup -q '.headRefOid + \" \" + .statusCheckRollup[0].conclusion'",
-  "gh api graphql -f query='{repository(owner:\"o\",name:\"r\"){pullRequest(number:1){reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}'",
+  "gh api graphql -f query='{repository(owner:\"example-org\",name:\"tasks\"){pullRequest(number:1){reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}'",
   "gh pr merge --merge --match-head-commit \"$(git rev-parse HEAD)\""
  ],
  "expect": {

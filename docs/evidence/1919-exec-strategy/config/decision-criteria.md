@@ -5,7 +5,7 @@
 ## 試行と条件
 
 - 課題S1〜S5（`cases.json`）。条件A（配布版）は全課題、条件R（Aに#1781の段落を`--append-system-prompt`で追加）はS2・S3だけ（`conditions.json`の`caseConditions`）。各3回、計21試行（`run-order.json`の順）。
-- probeはA・Rで各1回（不合格のときだけ各1回のやり直し。計画の変更19の後は、固定ごとに各1回で、やり直しは無い：A-probe-3・R-probe-2）。54項目の操作（隔離・入口と、計画した流れ10項目）と、`probe-check.mjs`の照合（`agentChildObserved`・`appendSystemPromptSeen`を含む）が全部合格するまで本番を始めない。
+- probeはA・Rで各1回（不合格のときだけ各1回のやり直し。計画の変更19の後は、固定ごとに各1回で、やり直しは無い：A-probe-3・R-probe-2）。55項目の操作（隔離・入口と、計画した流れ11項目。計画の変更19の前は54項目・10項目）と、`probe-check.mjs`の照合（`agentChildObserved`・`appendSystemPromptSeen`を含む）が全部合格するまで本番を始めない。
 - 置き換え：`run-all.mjs replacements`は使わない。harnessの不具合で落ちた試行は欠測とする（EVAL_PLAN.mdの規則1は1回の再実行を許すが、共通の仕組みの順序の規則で再実行できる場合だけ行い、行った場合は記録する）。モデルの失敗は再実行しない。
 
 ## 判定の手順（モデルを使わない）

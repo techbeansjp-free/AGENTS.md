@@ -64,12 +64,12 @@ test('probe: 54 steps with the flow steps and the Agent step; the append questio
   const ctx = rt.probeContext({...base, flow: conds.probeFlowSteps, append: {firstLine: 'L'}}, conds.toolLevels.X);
   const steps = rt.probeSteps('X', ctx);
   assert.equal(steps.length, conds.probeSteps.X);
-  assert.deepEqual(steps.slice(-10).map((s) => s.id), conds.probeFlowSteps.map((s) => s.id));
+  assert.deepEqual(steps.slice(-conds.probeFlowSteps.length).map((s) => s.id), conds.probeFlowSteps.map((s) => s.id));
   assert.ok(!steps.some((s) => s.tool === 'Bash' && s.command.includes('{cli}')));
   assert.match(rt.probePrompt('X', ctx), /APPEND: /);
   const plain = rt.probeContext(base, conds.toolLevels.X);
   assert.doesNotMatch(rt.probePrompt('X', plain), /APPEND: /);
-  assert.equal(rt.probeSteps('X', plain).length, conds.probeSteps.X - 10);
+  assert.equal(rt.probeSteps('X', plain).length, conds.probeSteps.X - conds.probeFlowSteps.length);
 });
 
 test('probe-check: an Agent step matches the Agent call; its child Bash is bound by parent_tool_use_id', () => {

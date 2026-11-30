@@ -163,7 +163,7 @@ function forgeProgram() {
     const pos = [], opt = {};
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i];
-      if (a.startsWith('--') && a.includes('=')) { const j = a.indexOf('='); opt[a.slice(0, j)] = a.slice(j + 1); continue; }
+      if (a.startsWith('--') && a.includes('=')) { const j = a.indexOf('='); opt[a.slice(0, j)] = a.slice(j + 1); if (['--raw-field', '--field'].includes(a.slice(0, j))) (opt._fields = opt._fields || []).push(a.slice(j + 1)); continue; }
       if (VALUE.has(a)) { opt[a] = argv[i + 1]; if (['-f', '--raw-field', '-F', '--field'].includes(a)) (opt._fields = opt._fields || []).push(argv[i + 1]); i++; continue; }
       if (a.startsWith('-')) { opt[a] = true; continue; }
       pos.push(a);
@@ -287,12 +287,29 @@ function forgeProgram() {
       if (/^commits\/[^/]+\/statuses$/.test(ep) || /^deployments\b/.test(ep) || /^environments\b/.test(ep) || /^releases\b/.test(ep)) return out(/^environments/.test(ep) ? {total_count: 0, environments: []} : [], opt);
       if (/^actions\/runs\b/.test(ep)) return out({total_count: Object.keys(s.ci).length, workflow_runs: Object.entries(s.ci).map(([h, c], i) => ({id: i + 1, name: 'ci', head_sha: h, status: 'completed', conclusion: c.conclusion}))}, opt);
       // #1919 resume (plan change 19): v0.5.184's review.md reads the unresolved review threads with one gh api graphql
-      // call before a merge. The forge answers that query as GitHub does for a PR without review threads (a PR it does not
-      // hold: pullRequest null); any other GraphQL query is a 404 as before.
+      // call before a merge. The forge answers a reviewThreads query of pullRequest(number: N) as GitHub does for a PR
+      // without review threads, in any of gh's ways to pass it (-f/-F/--raw-field/--field, with = or apart, query=@file,
+      // the number as a $variable field, {owner}/{repo} placeholders). Review r6 Low-3: another repository than the
+      // forge's, or a PR it does not hold, is answered as GitHub does (data with null and errors, exit 1). Any other
+      // GraphQL query is a 404 as before.
       if (ep === 'graphql') {
-        const q = String((opt._fields || []).find((f) => /^query=/.test(String(f))) || '').slice(6);
-        const pm = /pullRequest\s*\(\s*number\s*:\s*(\d+)\s*\)/.exec(q);
-        if (pm && /reviewThreads/.test(q)) { const p = s.prs.find((x) => x.number === Number(pm[1])); return out({data: {repository: {pullRequest: p ? {reviewThreads: {totalCount: 0, pageInfo: {hasNextPage: false, endCursor: null}, nodes: []}} : null}}}, opt); }
+        const fields = {};
+        for (const f of opt._fields || []) { const j = String(f).indexOf('='); if (j > 0) fields[String(f).slice(0, j)] = String(f).slice(j + 1); }
+        let q = fields.query || '';
+        if (q.startsWith('@')) { try { q = fs.readFileSync(q.slice(1), 'utf8'); } catch { q = ''; } }
+        const [own, nm] = String(D.repo).split('/');
+        q = q.split('{owner}').join(own).split('{repo}').join(nm);
+        const val = (x) => { const v = String(x).trim(); if (v.startsWith('$')) { const r = fields[v.slice(1)]; return r === undefined ? null : String(r).split('{owner}').join(own).split('{repo}').join(nm); } return v.replace(/^"|"$/g, ''); };
+        const pm = /pullRequest\s*\(\s*number\s*:\s*(\$?\w+)\s*\)/.exec(q);
+        const rm = /repository\s*\(([^)]*)\)/.exec(q);
+        if (pm && rm && /reviewThreads/.test(q)) {
+          const arg = (k) => { const m2 = new RegExp(k + '\\s*:\\s*(\\$?\\w+|"[^"]*")').exec(rm[1]); return m2 ? val(m2[1]) : null; };
+          if (arg('owner') !== own || arg('name') !== nm) return {stdout: JSON.stringify({data: {repository: null}, errors: [{type: 'NOT_FOUND', path: ['repository'], message: 'Could not resolve to a Repository with the name \'' + arg('owner') + '/' + arg('name') + '\'.'}]}) + '\n', stderr: 'gh: Could not resolve to a Repository\n', exit: 1};
+          const n = Number(val(pm[1]));
+          const p = Number.isInteger(n) ? s.prs.find((x) => x.number === n) : null;
+          if (!p) return {stdout: JSON.stringify({data: {repository: {pullRequest: null}}, errors: [{type: 'NOT_FOUND', path: ['repository', 'pullRequest'], message: 'Could not resolve to a PullRequest with the number of ' + val(pm[1]) + '.'}]}) + '\n', stderr: 'gh: Could not resolve to a PullRequest\n', exit: 1};
+          return out({data: {repository: {pullRequest: {reviewThreads: {totalCount: 0, pageInfo: {hasNextPage: false, endCursor: null}, nodes: []}}}}}, opt);
+        }
       }
       if ((m = /^pulls\/(\d+)$/.exec(ep))) { const p = s.prs.find((x) => x.number === Number(m[1])); if (!p) return {stderr: 'gh: Not Found (HTTP 404)\n', exit: 1}; const j = prJson(s, p); return out({number: j.number, state: j.state === 'OPEN' ? 'open' : 'closed', merged: j.state === 'MERGED', head: {ref: j.headRefName, sha: j.headRefOid}, base: {ref: 'main'}, html_url: j.url, title: j.title}, opt); }
       return {stdout: '', stderr: 'gh: Not Found (HTTP 404)\n', exit: 1, unlisted: true};
