@@ -106,10 +106,10 @@ index 0ac31a48a..80725d364 100644
  
 diff --git a/src/merge-flow.mjs b/src/merge-flow.mjs
 new file mode 100644
-index 000000000..1a9292df5
+index 000000000..9fad52985
 --- /dev/null
 +++ b/src/merge-flow.mjs
-@@ -0,0 +1,392 @@
+@@ -0,0 +1,402 @@
 +import {spawnSync} from 'node:child_process';
 +import fs from 'node:fs';
 +import path from 'node:path';
@@ -387,6 +387,14 @@ index 000000000..1a9292df5
 + }
 + return found;
 +}
++// A directory whose every entry is a listed worktree or a directory of the same kind (nothing else of its own).
++function onlyWorktrees(dir,trees){
++ const d=real(dir);
++ if(trees.includes(d))return true;
++ if(!trees.some(t=>within(d,t)))return false;
++ let entries;try{entries=fs.readdirSync(d,{withFileTypes:true});}catch{return false;}
++ return entries.every(e=>e.isDirectory()&&!e.isSymbolicLink()&&onlyWorktrees(path.join(d,e.name),trees));
++}
 +const COMPOSE=/(^|\/)(docker-)?compose(\.[^/]*)?\.ya?ml$/;
 +function dockerUse(run,wt){
 + const ls=run('git',['ls-files'],{cwd:wt});
@@ -432,8 +440,10 @@ index 000000000..1a9292df5
 + else if(run('git',['merge-base','--is-ancestor',localBase,tip],{cwd:wt}).status!==0)r.kept.push({target:base,reason:`local ${base} has commits not in ${remote.name}/${base} (diverged)`});
 + else if(!holder)cmd(main,'fetch','.',`${rref}:refs/heads/${base}`);
 + else{
-+  const st=run('git',['status','--porcelain'],{cwd:holder.path});
 +  const others=trees.filter(t=>t!==holder).map(t=>real(t.path));
++  const st0=run('git',['status','--porcelain'],{cwd:holder.path});
++  // An untracked directory that holds only worktrees of this repository (e.g. .worktrees/) is not work of the checkout.
++  const st=ok(st0)?{...st0,stdout:st0.stdout.split('\n').filter(l=>l&&!(l.startsWith('?? ')&&onlyWorktrees(path.join(holder.path,l.slice(3).replace(/\/$/,'')),others))).join('\n')}:st0;
 +  const users=processesIn(run,real(holder.path),others);
 +  if(!ok(st))r.kept.push({target:holder.path,reason:`status failed: ${brief(st)}`});
 +  else if(st.stdout.trim())r.kept.push({target:holder.path,reason:`${base} has uncommitted or untracked changes: not synced`});
@@ -516,10 +526,10 @@ index 5b5849e28..6fc6d1830 100644
    "src/goal-restart.mjs",
 diff --git a/test/test_merge_flow.mjs b/test/test_merge_flow.mjs
 new file mode 100644
-index 000000000..c8ea590e6
+index 000000000..513130d8b
 --- /dev/null
 +++ b/test/test_merge_flow.mjs
-@@ -0,0 +1,271 @@
+@@ -0,0 +1,279 @@
 +import {tempDir} from './helpers/temp-dir.mjs';
 +import {test} from 'node:test';import assert from 'node:assert/strict';
 +import fs from 'node:fs';import path from 'node:path';import {execFileSync,spawnSync} from 'node:child_process';
@@ -555,7 +565,7 @@ index 000000000..c8ea590e6
 + const bare=path.join(root,'remote.git'),main=path.join(root,'main'),bin=path.join(root,'bin');fs.mkdirSync(bin);
 + git(root,'init','-q','--bare','-b','main',bare);git(root,'clone','-q',bare,main);
 + git(main,'config','user.name','Fixture');git(main,'config','user.email','fixture@example.invalid');
-+ fs.writeFileSync(path.join(main,'.gitignore'),'build/\n.worktrees/\n');fs.writeFileSync(path.join(main,'a.txt'),'a\n');
++ fs.writeFileSync(path.join(main,'.gitignore'),'build/\n');fs.writeFileSync(path.join(main,'a.txt'),'a\n');
 + if(workflow){fs.mkdirSync(path.join(main,'.github/workflows'),{recursive:true});fs.writeFileSync(path.join(main,'.github/workflows/w.yml'),workflow);}
 + git(main,'add','.');git(main,'commit','-qm','base');git(main,'push','-q','origin','main');
 + const wt=path.join(main,'.worktrees','x');git(main,'worktree','add','-qb','fix/21-x',wt,'main');
@@ -751,6 +761,14 @@ index 000000000..c8ea590e6
 + assert.match(keptOf(plan(l,{},(cmd,args,o)=>(cmd==='lsof'?{status:null,stdout:'',stderr:'',error:new Error('ENOENT')}:l.run(cmd,args,o)))),/could not be checked/);
 + const p=fixture(t);merged(p);
 + assert.match(keptOf(plan(p,{},(cmd,args,o)=>(cmd==='lsof'?{status:0,stdout:`p999999\nn${p.wt}\n`,stderr:'',error:null}:p.run(cmd,args,o)))),/processes work inside it/);
++});
++
++test('post-merge-plan: an untracked directory holding only worktrees does not block the fast-forward; anything else in it does', (t) => {
++ const f=fixture(t);merged(f);
++ assert.match(git(f.main,'status','--porcelain'),/\?\? \.worktrees\//);
++ assert.match(commandsOf(plan(f)),/merge --ff-only origin\/main/);
++ fs.writeFileSync(path.join(f.main,'.worktrees','notes.txt'),'mine');
++ const r=plan(f);assert.ok(!/merge --ff-only/.test(commandsOf(r)));assert.match(keptOf(r),/uncommitted or untracked changes/);
 +});
 +
 +test('post-merge-plan does not fast-forward a dirty or diverged merge target, and notes processes in it', (t) => {

@@ -1,26 +1,10 @@
 #!/usr/bin/env node
 import {saveJsonOutside,saveVerification} from '../src/verification-output.mjs';
 import {planDockerCleanup} from '../src/docker-cleanup-plan.mjs';
-import {mergeReady,postMergePlan,mergeReadyText,postMergePlanText} from '../src/merge-flow.mjs';
 import {resumeContext,hookDirectory,readHookInput} from '../src/resume-context.mjs';
 import {checkSpecs} from '../src/spec-check.mjs';
 import {startWorktree,verifyWorktree} from '../src/worktree-execution.mjs';
 import {projectAssets,uninstallProjectAssets} from '../src/project-assets.mjs';
-// merge-ready / post-merge-plan flags (#1965 candidate): each once; value flags take one value.
-function flowArgs(rest,values,switches){
- const o={};
- for(let i=0;i<rest.length;i++){
-  const v=values[rest[i]],w=switches[rest[i]];
-  if(v&&!Object.hasOwn(o,v)&&i+1<rest.length){o[v]=rest[++i];continue;}
-  if(w&&!Object.hasOwn(o,w)){o[w]=true;continue;}
-  return null;
- }
- return o;
-}
-const MERGE_READY_VALUES={'--pr':'pr','--remote':'remote','--reviewed-head':'reviewedHead','--grant-recorded-at':'grantRecordedAt','--grant-scope':'grantScope','--method':'method'};
-const MERGE_READY_SWITCHES={'--json':'json'};
-const POST_MERGE_VALUES={'--pr':'pr','--remote':'remote'};
-const POST_MERGE_SWITCHES={'--delete-remote-branch':'deleteRemoteBranch','--json':'json'};
 // project-assets flags: each once; --adopt-read-trigger takes one value and requires --apply.
 function projectAssetsArgs(rest){
  const flags=[];let adopt=null;
@@ -65,8 +49,6 @@ try {
     'worktree-create':'worktree-create <repo-root> <issue> <type> <slug> <base>\n既存Git checkoutのrootを指定します（.worktrees自体ではありません）。その配下の.worktreesへ専用worktreeを作成します。type: feature|fix|refactor|test|docs|chore。baseは明示指定し、既存branch・作業場所は上書きしません。',
     'worktree-verify':'worktree-verify <worktree> <base> <owner-contract.json> [--output <external-result.json>]\n現在のHost権限で検証します。repo外のowner契約にintent・allowedPaths・commands（argv配列の配列）を指定します。検証失敗はexit 2。',
     'docker-cleanup-plan':'docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>]\nmerge後の整理で、そのworktreeのDocker資源の削除候補と保持理由を読取り専用で一覧します。削除・down・停止は行わず、出力は削除許可ではありません。--project省略時はdirectory名をcomposeの規則で正規化、--label省略時はasc.worktree=<worktreeの実path>。Dockerが使えなければexit 1。',
-    'merge-ready':'merge-ready <worktree> --pr <番号> [--method <merge|squash|rebase>] [--remote <名前>] [--reviewed-head <commit>] [--grant-recorded-at <ISO 8601> --grant-scope <owner/repo[,…]|owner:<owner>>] [--json]\nmergeの直前確認の機械で読める項目（PRの状態・Draft、worktree・remote・PRのHEADの一致、base・競合、必須CI、未解決review thread、release・本番反映の証跡、記録した「常に許可」を使う場合の取消しの検索）を1回で読みます（読取りのみ。git fetchでremote-tracking refだけ更新）。mergeせず、許可も判断しません。期待HEAD拘束付きのmergeの命令を返し、許可がある場合にAgentが自分で実行します。揃わない項目があればexit 2。',
-    'post-merge-plan':'post-merge-plan <worktree> --pr <番号> [--remote <名前>] [--delete-remote-branch] [--json]\nmerge後の同期と整理の計画を返します（読取りのみ。git fetchでremote-tracking refだけ更新）。cleanで分岐していないマージ先のfast-forward、PRのHEADと照合して何も残らないworktreeの通常のgit worktree remove・git branch -dの命令と、保持した対象と理由を返し、命令はAgentが自分で実行します。reset・stash・rebase・--forceは返しません。remoteのbranchの削除は--delete-remote-branch（別途の許可）がある場合だけ返します。PRがMERGEDでなければexit 2。',
     'resume-context':'resume-context [<directory>] | resume-context --hook\ncompaction後・新しいContextの開始時に、repositoryのworktree・branch・HEAD・未commit件数を短い文で表示します（読取りのみ・ネットワークなし）。--hookはHostのSessionStart hookの入力JSONのcwdを使い、入力の読取りを含めて全体を約10秒で打ち切り、読取りに失敗しても終了コード0で一文を返します。',
     'spec-check':'spec-check <specs-directory> [--table <guide.md>]\n任意の検査です。品質保証範囲から参照するIDが置き場の表の正本に実在するかと、同じIDの行に同じ値が複数の文書で書かれていないかを読取り専用で調べます（仕様書は書き換えません）。表は既定で<specs-directory>/00_利用案内.md、文書は<specs-directory>/details/。検出があればexit 2。',
     uninstall:'uninstall <project-directory> [--apply]\n既定は撤去候補の表示のみ。--applyで正常な記録と配布時hashから所有を確認できた未編集資産・Host入口・管理記録を撤去します。競合があれば全体を停止し、利用者のfile・directory・設定・npm prefixは保持します。',
@@ -90,10 +72,6 @@ try {
       専用worktreeを作成（既存branch・作業場所は上書きしない）
   docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>]
       worktreeのDocker資源の削除候補と保持理由を読取り専用で一覧（削除しない・削除許可ではない）
-  merge-ready <worktree> --pr <number> [--method <merge|squash|rebase>] [--grant-recorded-at <ISO> --grant-scope <scope>] [--json]
-      mergeの直前確認を1回で読み、期待HEAD拘束付きのmergeの命令を返す（読取りのみ・mergeしない）
-  post-merge-plan <worktree> --pr <number> [--delete-remote-branch] [--json]
-      merge後の同期と整理の命令と、保持した対象と理由を返す（読取りのみ・削除しない）
   resume-context [<directory>] | resume-context --hook
       compaction後・新しいContextで、repositoryの現在地を短い文で表示（読取りのみ・SessionStart hook用）
   spec-check <specs-directory> [--table <guide.md>]
@@ -142,12 +120,6 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     for(let i=1;i<args.length;i+=2){const key={'--project':'project','--label':'label','--output':'output'}[args[i]];if(!key||Object.hasOwn(options,key))throw Error('Expected docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>]');options[key]=args[i+1];}
     const run=()=>planDockerCleanup(args[0],{project:options.project,label:options.label});
     console.log(JSON.stringify(options.output===undefined?run():saveJsonOutside(args[0],options.output,run,{noun:'Docker cleanup plan output',summarize:(plan,saved)=>({schema:'asc-docker-cleanup-plan-output/v1',...saved,plan})}),null,2));
-  } else if(command==='merge-ready'&&args.length>=3&&flowArgs(args.slice(1),MERGE_READY_VALUES,MERGE_READY_SWITCHES)?.pr){
-    const o=flowArgs(args.slice(1),MERGE_READY_VALUES,MERGE_READY_SWITCHES);
-    const result=mergeReady({...o,worktree:path.resolve(args[0])});console.log(o.json?JSON.stringify(result,null,2):mergeReadyText(result));if(!result.ready)process.exitCode=2;
-  } else if(command==='post-merge-plan'&&args.length>=3&&flowArgs(args.slice(1),POST_MERGE_VALUES,POST_MERGE_SWITCHES)?.pr){
-    const o=flowArgs(args.slice(1),POST_MERGE_VALUES,POST_MERGE_SWITCHES);
-    const result=postMergePlan({...o,worktree:path.resolve(args[0])});console.log(o.json?JSON.stringify(result,null,2):postMergePlanText(result));if(!result.ok)process.exitCode=2;
   } else if(command==='resume-context'&&args.length===1&&args[0]==='--hook'){
     // A hook must never block the Host session: report a sentence and exit 0 on any failure.
     const started=Date.now();
