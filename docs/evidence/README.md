@@ -81,6 +81,7 @@
 | [1892-motion-video-expression](1892-motion-video-expression/) | アニメーション・動画の能力の棚卸し・#1876との責務境界・知識の地図と、Remotion・HyperFrames・mg-styles-15・lottie-webの静的調査・評価計画の下書き（Phase 0、有料の評価は未実行。配布物は変えない） |
 | [1903-ja-typography-measure](1903-ja-typography-measure/) | 既存36画面の日本語の文字組みの実測：全体で不足（F（書体）・S（大きさ）・C（1行の文字数）の3項目、ui03に集中） |
 | [1925-knowledge-reuse](1925-knowledge-reuse/) | 過去の改善知見の再利用（Phase 0）：既存の記録で取り出せ、機構は現行のまま。不足はこの一覧の陳腐化で、行の追加と古い結論の是正をした。対照評価は行わない |
+| [1924-design-reference](1924-design-reference/) | 作例・制作技法の参照の現状と不足の確認・Scrolltide等の公開資料の調査・仮説と反証の条件（Phase 0、有料の比較は行わない推奨で、作例の参照は未判定。配布物は変えない） |
 | [1927-assurance-scope](1927-assurance-scope/) | 検証範囲・判断根拠・残存リスクの保証の棚卸し（Phase 0）：全項目に規則はあり製品は現行維持。偽の成功・誤った引継ぎ・報告の保証範囲は未確認で、対照評価の計画を固定した（未実行、採否は未判定） |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
 | [engineering-judgment](engineering-judgment/) | `engineering-judgment`・`estimate-and-scope`を取り込み、評価して配布した |
