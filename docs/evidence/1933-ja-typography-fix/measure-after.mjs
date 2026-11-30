@@ -72,7 +72,8 @@ export function newPageFiles(runsRoot, caseId, trial) {
   const given = new Set(['index.html', ...Object.keys(extra)]);
   const refs = [...html.toString('utf8').matchAll(/<link\b(?=[^>]*\brel\s*=\s*["']?stylesheet)[^>]*\bhref\s*=\s*["']([^"']+)["']|<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']|@import\s+(?:url\()?\s*["']?([^"')\s;]+)/gi)]
     .map((m) => m[1] ?? m[2] ?? m[3]).filter((u) => !/^(https?:|data:|#|\/\/)/i.test(u));
-  const missingRefs = refs.filter((u) => !given.has(u.replace(/^\.\//, '').split(/[?#]/)[0]));
+  // an absolute or file: reference is recorded by its last part only (no local path in the published record)
+  const missingRefs = refs.filter((u) => !given.has(u.replace(/^\.\//, '').split(/[?#]/)[0])).map((u) => (/^(\/|file:|[A-Za-z]:\\)/i.test(u) ? `<absolute>/${path.basename(u.split(/[?#]/)[0])}` : u));
   // files the model made next to the page (the request asks for one HTML file; ui08 also billing.css)
   const outDir = path.dirname(path.join(fx, conf.html.split('__').join('/')));
   const caseDir = path.join(EVIDENCE, '1804-design-judgment/cases', caseId, path.relative(fx, outDir));
@@ -109,7 +110,7 @@ export function selectedTrials(runsRoot) {
       const mp = path.join(dir, t, 'meta.json');
       const meta = fs.existsSync(mp) ? JSON.parse(fs.readFileSync(mp, 'utf8')) : {exit: null, resultSubtype: 'no meta.json (stopped)'};
       const ok = meta.exit === 0 && meta.resultSubtype === 'success' && fs.existsSync(path.join(dir, t, 'fixture', CASES[c].html.split('__').join('/')));
-      if (!ok) { failed.push({key: `${c}/${t}`, exit: meta.exit, subtype: meta.resultSubtype, budget: meta.resultSubtype === 'error_max_budget_usd' || /budget/i.test(meta.resultSubtype ?? '')}); caseFailed++; continue; }
+      if (!ok) { failed.push({key: `${c}/${t}`, exit: meta.exit, subtype: meta.resultSubtype, budget: /budget/i.test(meta.resultSubtype ?? '') || (meta.costUsd != null && meta.budget != null && meta.costUsd >= meta.budget)}); caseFailed++; continue; }
       sel[c].push(t);
     }
   }
