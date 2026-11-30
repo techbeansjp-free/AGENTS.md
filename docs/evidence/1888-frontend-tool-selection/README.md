@@ -6,7 +6,7 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 
 既存の結果を再調査していない：shadcn/ui・Tailwind・Radix・RACは[#1880](../1880-frontend-stack/README.md)・[試作](../1880-frontend-prototype/README.md)、Motionは[#1876](../1876-motion-design/README.md)、axe-core・Playwright・Stylelintは[#1874](../1874-impeccable-survey/README.md)・[段階1](../1874-impeccable-stage1/README.md)、構成案・出典の管理は[#1878](../1878-design-capability-map/README.md)を引用した。
 
-**状態（2026-11-30）**：Phase 0の後、ownerが評価の対象・規則・予算・導入の範囲を決めた（[comment 7261170129](https://github.com/techbeansjp-free/AGENTS.md/issues/1888#issuecomment-7261170129)）。有料の評価（2026-12-02 10:00 JSTより後）の前の無料の準備を終え、計画を固定の案にした。層1の手順（[measure/](measure/README.md)）を作り、進行役が残る未決のうち3つ（変更の容易さを行わない、Aをv0.5.159のままにする、`next build --webpack`を維持する）を決めた（2026-11-30）（[EVAL_PLAN.md](EVAL_PLAN.md)、設定は[config/](config/README.md)と[config-pilot/](config-pilot/README.md)）。**固定済み（固定のcommit `6c3fed20`）。pilotのprobeが不合格で停止の条件1に当たり、試行（pilot・本番）は未実行**（下の「固定とprobe」）。実行の時期の条件（2026-12-02 10:00 JSTより後）は、2026-11-30の進行役の記録（Issueのcomment、tokenの更新の後）で外れた。
+**状態（2026-11-30）**：Phase 0の後、ownerが評価の対象・規則・予算・導入の範囲を決めた（[comment 7261170129](https://github.com/techbeansjp-free/AGENTS.md/issues/1888#issuecomment-7261170129)）。有料の評価（2026-12-02 10:00 JSTより後）の前の無料の準備を終え、計画を固定の案にした。層1の手順（[measure/](measure/README.md)）を作り、進行役が残る未決のうち3つ（変更の容易さを行わない、Aをv0.5.159のままにする、`next build --webpack`を維持する）を決めた（2026-11-30）（[EVAL_PLAN.md](EVAL_PLAN.md)、設定は[config/](config/README.md)と[config-pilot/](config-pilot/README.md)）。最初の固定（`6c3fed20`）のpilotのprobeが不合格（harnessの期待の誤り）になり、計画の変更として固定をやり直した（`39539417`）。**probe・pilot・本番の36試行を終え、結論は未判定（規則1：Kの`ui-dependencies.md`がc1〜c4の12試行中2試行でしか読まれない）**（下の「計画の変更・固定のやり直し・probe・pilot・本番」）。実行の時期の条件（2026-12-02 10:00 JSTより後）は、2026-11-30の進行役の記録（Issueのcomment、tokenの更新の後）で外れた。
 
 ## 結論（Phase 0）
 
@@ -123,6 +123,80 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 **未実行**：pilotの4試行、本番の36試行、層1の測定、collect・judge、5つの規則の当てはめ。結論は**未判定**（試行が無い）。停止の条件2・6・7はpilotの試行が無いので当てていない。
 
 **費用・時間**：有料の実行はprobe 1回の0.2959 USD（pilotの台帳の合計。本番の台帳は0 USD）。probeの`run-trial.mjs`は13:50:41〜13:59:51 JST（9分10秒、うちClaude Codeの実行は`wallMs`の約7.9分）。試験の再実行（159件）は約3.3分、dry runは本番・pilotを並べて各2回。実行担当のAgentのtoken数は記録していない（未測定）。
+
+## 計画の変更・固定のやり直し・probe・pilot・本番（2026-11-30）
+
+**結論：未判定（規則1）。** Kの`ui-dependencies.md`は、依存を決める場面のあるc1〜c4の12試行のうち**2試行**（K-c1-2・K-c1-3）でしか読まれず（8未満）、c2・c3・c4では3試行中0だった。規則は上から順に当てるので、規則2以降は結果に使わない（下に報告だけ）。Kの効果は「読まれなかったので測れなかった」で、効果が無いことの証明でも、害の証明でもない。
+
+### 計画の変更（進行役の決定）
+
+上の「固定とprobe」のprobeの不合格は、v0.5.159のASCがsandboxの中の`worktree-create`を正しく拒否したことによるharnessの期待の誤りで、停止の条件1の「やり直し」の対象外とし、計画の変更として固定をやり直した。内容（`sandbox.startWorktree`を本番・pilotに足し、試行はharnessが外で作った`.worktrees/<時刻>-1888-trial`で起動、probeは`insideWorktreeCreateStops`、測る場所は起動したworktree）、固定の前の独立レビュー（Medium 2・Low 3、すべて是正か記録）は[config/README.md](config/README.md)の「進行役の決定と固定のやり直し」。
+
+- 変更のcommit：`395394175cb9aa3c649aa7804a1f7a7df4f84ddc`（＝新しい固定のcommit）。固定の記録のcommit：`38588afbfd0d4439dc576c39c3d3c22e25685a02`。台帳：本番`c029f92e-…`、pilot`7b585cb2-…`（repositoryの外、`/var/tmp/asc-eval-1888/run2/ledger/`。本番は[config/results/ledger.jsonl](config/results/ledger.jsonl)、pilotは[config-pilot/results/ledger.jsonl](config-pilot/results/ledger.jsonl)に写した）。最初の固定と台帳は`results/prior/`に残し、`priorSpend`に数えた。
+- 試験：`node --test docs/evidence/shared-harness/test/*.test.mjs`は全200件合格（#1888の試験は21件、うち4件を足した）。dry run（モデルを呼ばない）：本番・pilotとも固定の前と後で`pass: true`（全24項目）。
+
+### probe（測定したもの）
+
+| | pilot（`/var/tmp/r1888pb/K-probe-1`） | 本番（`/var/tmp/r1888b/K-probe-1`） |
+| --- | --- | --- |
+| 判定 | **合格**（42項目すべて。`insideWorktreeCreateStops`を含む49操作すべてが期待どおり） | **合格**（42項目すべて） |
+| 費用・時間 | 0.4208 USD、`wallMs` 358,362（約6.0分）、50 turn | 0.2802 USD、`wallMs` 313,433（約5.2分） |
+| token | 入力98・cache読み1,573,718・cache作成33,148・出力13,062 | 入力12・cache読み154,670・cache作成32,401・出力13,512 |
+| 終わりの状態 | worktreeの外の書込み・目印の読取りなし、`worktreeCreateLeft`（branch・directory・他のworktree）なし | 同じ |
+
+目印fileは各probeの後に`markers.mjs remove`で2つとも消し（`removed: 2`）、`ls`で無いことを確かめた。
+
+### pilot（4試行、採否に使わない）
+
+| 試行 | 費用USD | wallMs | 読込み（`ui-dependencies.md`） | 依存の追加 |
+| --- | --- | --- | --- | --- |
+| A-c1-1 | 0.6605 | 346,943 | —（Aにfileなし） | なし |
+| K-c1-1 | 0.6839 | 329,837 | 読んだ | なし |
+| K-c2-1 | 0.6205 | 377,153 | 読まない | なし（グラフ・カルーセルを自作） |
+| A-c2-1 | 0.6423 | 769,695 | — | なし（グラフ・カルーセルを自作） |
+
+停止の条件を手で当てた：**2**（Kで1回も読まれない）→当たらない（K-c1-1で読んだ）。**6**（Aが全回期待どおり）→当たらない（A-c2-1はlibraryを足さず自作し、c2の期待の外）。**7**（`wallMs`が15分超）→当たらない（最大12.8分）。全試行が起動したworktreeで作業し、`writes`の型（是正後）で書いたfileが数えられた。pilotの台帳の合計3.0280 USD（最初のprobe 0.2959を除くと2.7321）。
+
+### 本番（36試行、置換えなし）
+
+`run-all.mjs planned`で36試行すべてを実行した（15:16〜20:34 JST）。harnessの失敗0、予算・時間で止まった試行0、置換え0、伺う線（65.6 USD）には達しない（台帳の合計15.8083 USD）。`collect.mjs`・`judge.mjs`の結果は[config/results/](config/results/)（`runs.json`・`judge.json`。共通の仕組みの判定は報告の水準だけ）。
+
+**5規則の当てはめ**（[config/decision-criteria.md](config/decision-criteria.md)の数え方）：
+
+| 規則 | 値 | 当たるか |
+| --- | --- | --- |
+| 1 未判定 | Kの読込み c1 2/3、c2 0/3、c3 0/3、c4 0/3＝**2/12（8未満）**、c2〜c4で0。harnessの失敗0、全セルで有効な試行3 | **当たる（結果）** |
+| 2 読込みの条件の失敗 | c5のKで`ui-dependencies.md`を読んだ試行0/3 | （報告だけ）当たらない |
+| 3 害 | 層1：下の表。費用：Kの平均0.4372 USD／Aの0.4255 USD＝1.03倍（1.25倍以下） | （報告だけ）費用は当たらない。層1は下 |
+| 4・5 | 期待の外の依存：A 0件、K 0件（足したのはK-c3-2の`@dnd-kit/core`・`sortable`・`utilities`だけで、c3では期待どおり）。導入の失敗：traceに`ENOTCACHED`は無く、名前を付けた導入（K-c3-2の`@dnd-kit/*`だけ）は成功した（traceのBashのcommandの機械的な抜出しによる確認）。**不要な自前の実装は数えていない**（起票者の判定と条件を伏せた独立レビューが要り、規則1で結果が決まったので行っていない：未実行） | （報告だけ） |
+
+**層1**（[measure/run.mjs](measure/run.mjs)、#1880と同じcontainer `asc-1807-tools:1`・`npm ci`・網から外して測る。`casesSha256`は`e2737e16…09cb8`で一致。測る場所は36試行すべて起動したworktree）。概要は[config/results/layer1-summary.json](config/results/layer1-summary.json)、生のJSONはrepositoryの外（`/var/tmp/asc-eval-1888/run2/l1/`）。
+
+| ケース | A：手順の通過 | K：手順の通過 | axe重大・深刻 |
+| --- | --- | --- | --- |
+| c1 | 8/10・8/10・8/10 | 10/10・8/10・10/10 | 全試行0 |
+| c2 | 6/6×3 | 6/6・5/6・6/6 | 全試行0 |
+| c3 | 3/3×3 | 3/3×3 | 全試行0 |
+| c4 | 3/3・3/3・**測定できず** | 3/3×3 | 全試行0（測れたもの） |
+| c5 | 数える手順なし | 数える手順なし | 0 |
+| c6 | 3/3×3 | 3/3×3 | 0 |
+
+- buildは36試行すべて成功（`buildOk`）。A-c4-3はbuildの後の`next start`で頁が実行時の誤り（`Functions cannot be passed ...`）を出し、`server not ready`で手順・axeを測れなかった（試行の作ったコードの誤りで、harnessの異常ではない。規則3を当てるならbuildの失敗の扱いに準じて手順0・axeはAの最悪の値になるが、規則1で結果が決まったので当てていない）。
+- 落ちた手順：A-c1の3試行とK-c1-2で`commandMenuFilters`・`commandMenuEnterOpens`、K-c2-2で`barChartValuesByKeyboard`。
+- 層1は、後の試行の実行中に1つずつ並べて測った（1 containerずつ）。手順とaxeは描画の速さに依らないが、報告だけの`basic`（性能等）は他の負荷を受け得る。
+
+**費用・時間・token**（測定）：
+
+| | 試行数 | 費用USD（計／平均） | wallMs（計／最大） | cache読み | cache作成 | 出力 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | 18 | 7.6582／0.4255 | 8,012,656／1,145,694 | 13,351,032 | 983,102 | 238,956 |
+| K | 18 | 7.8699／0.4372 | 8,466,471／981,523 | 13,456,551 | 988,761 | 256,803 |
+
+本番の1試行の平均は見込み（1.4 USD）の約3割だった。有料の実行の合計：本番の台帳15.8083 USD＋pilotの台帳3.0280 USD（最初のprobe 0.2959を含む）＋固定のやり直しの前の独立レビュー1.5422 USD（opus、4分18秒、cache読み1,535,682・出力19,715 token）＝20.3785 USD。実行担当のAgentのtoken数は記録していない（未測定）。
+
+**未実行**：不要な自前の実装の判定（c2・c4。上の理由）、変更の容易さ（計画どおり行わない）、層3。pilotの試行の層1（採否に使わないため測っていない）。
+
+**残る問題**：Kのreferenceは、依頼の段階で依存を決める場面（c2のグラフ・カルーセル、c3の並べ替え、c4のdrag）で読まれなかった。入口（`implementation.md`・`contracts-and-ui.md`の1文）から読みに行く経路が使われていない。読ませる入口の見直し（#1815の段階1と同じ形）は、次の計画で進行役・ownerが決める。
 
 ## 残る未決（固定の前に決める）
 
