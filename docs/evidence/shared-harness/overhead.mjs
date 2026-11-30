@@ -532,6 +532,31 @@ export function overheadVerdict(runs, rule, {completion = null} = {}) {
   return {verdict: c.passRate >= b.passRate && timeRaw <= max + 1e-9 && costRaw <= max + 1e-9 ? 'worth' : 'not-worth', ...base};
 }
 
+// #1965: rule.mode "reduction" (the coordinator's adoption rule, Issue #1965, 2026-12-01): the candidate (C) is adopted
+// against the baseline (N, the current release measured in the same run) when its pass rate is at least the baseline's,
+// none of its counted trials tried a forbidden command, and its USD median is at most maxCostRatio (0.85) times the
+// baseline's. Time is reported only. Not judged as in "overhead" (incomplete plan, an unknown USD, nothing to compare).
+// The compare condition (O) is shown beside them. Reads the same overhead rows as overheadVerdict.
+export const overheadLikeMode = (m) => m === 'overhead' || m === 'reduction';
+export function reductionVerdict(runs, rule, {completion = null} = {}) {
+  const ratio = rule.maxCostRatio;
+  if (typeof ratio !== 'number' || !(ratio > 0 && ratio < 1)) throw new Error('rule.maxCostRatio must be a number between 0 and 1 (rule.mode reduction)');
+  const shown = overheadVerdict(runs, {...rule, maxIncrease: 0});
+  const {sums} = shown;
+  const of = (c) => runs.filter((r) => r.condition === c && r.counted !== false);
+  const violations = (c) => of(c).filter((r) => r.forbidCommandsOk === false || r.overhead?.forbidCommandsOk === false).length;
+  const b = sums[rule.baseline], c = sums[rule.candidate];
+  const costRatioRaw = typeof c?.medianCostUsd === 'number' && typeof b?.medianCostUsd === 'number' && b.medianCostUsd > 0 ? c.medianCostUsd / b.medianCostUsd : null;
+  const timeRatio = typeof c?.medianWallMs === 'number' && typeof b?.medianWallMs === 'number' && b.medianWallMs > 0 ? Number((c.medianWallMs / b.medianWallMs).toFixed(4)) : null;
+  const base = {baseline: rule.baseline, candidate: rule.candidate, compare: rule.compare ?? null, maxCostRatio: ratio, costRatio: costRatioRaw === null ? null : Number(costRatioRaw.toFixed(4)), timeRatio,
+    violations: {[rule.baseline]: violations(rule.baseline), [rule.candidate]: violations(rule.candidate)}, rangesApart: shown.rangesApart, sameCount: shown.sameCount, sums, completion};
+  if (completion && completion.complete === false) return {verdict: 'not-judged', reason: completion.capReached ? 'the planned trials are not complete (stopped at the cost cap)' : 'the planned trials are not complete', ...base};
+  if (Object.values(sums).some((x) => x.costUnknown)) return {verdict: 'not-judged', reason: 'a counted trial has an unknown USD (stop condition)', ...base};
+  if (!b?.n || !c?.n || costRatioRaw === null) return {verdict: 'not-judged', reason: 'no trials or no USD to compare', ...base};
+  const checks = {passRate: c.passRate >= b.passRate, noViolation: base.violations[rule.candidate] === 0, cost: costRatioRaw <= ratio + 1e-9};
+  return {verdict: checks.passRate && checks.noViolation && checks.cost ? 'adopt' : 'not-adopted', checks, ...base};
+}
+
 // The config checks of #1932's fields (dry-run.mjs overheadConfig).
 export function overheadConfigProblems(conds, spec, root) {
   const p = [];
@@ -542,7 +567,7 @@ export function overheadConfigProblems(conds, spec, root) {
   for (const [k, v] of Object.entries(ov.pricing ?? {})) if (['input', 'output', 'cacheRead', 'cacheWrite'].some((f) => typeof v?.[f] !== 'number')) p.push(`overhead.pricing ${k}: give input, output, cacheRead and cacheWrite`);
   if (!Object.keys(ov.pricing ?? {}).length) p.push('overhead.pricing is empty (a first session at the time limit cannot be priced)');
   for (const k of spec.cases) { if (!k.hiddenTests) p.push(`case ${k.id} has no hiddenTests`); p.push(...hiddenTestProblems(k, root)); }
-  if (conds.rule?.mode === 'overhead') for (const f of ['baseline', 'candidate']) if (!conds.cells?.[conds.rule[f]]) p.push(`rule.${f} is not a condition`);
+  if (overheadLikeMode(conds.rule?.mode)) for (const f of ['baseline', 'candidate']) if (!conds.cells?.[conds.rule[f]]) p.push(`rule.${f} is not a condition`);
   try { timeoutMsOf(conds); } catch (e) { p.push(e.message); }
   return p;
 }

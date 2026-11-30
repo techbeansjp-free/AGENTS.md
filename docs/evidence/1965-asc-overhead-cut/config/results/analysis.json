@@ -1,0 +1,318 @@
+{
+ "note": "report only; not the verdict",
+ "conditions": {
+  "N": {
+   "all": {
+    "n": 6,
+    "meanUsd": 0.3367,
+    "medUsd": 0.3407,
+    "meanMessages": 20.8333,
+    "meanCacheReadPerMessage": 31078,
+    "meanTurns": 6.6667,
+    "meanCacheReadPerTurn": 100557
+   },
+   "merged": {
+    "n": 5,
+    "meanUsd": 0.3319,
+    "medUsd": 0.3399,
+    "meanMessages": 20.6,
+    "meanCacheReadPerMessage": 31176,
+    "meanCacheRead": 642228,
+    "steps": {
+     "merge-call": {
+      "msgs": 1,
+      "usdEst": 0.0056
+     },
+     "post-merge": {
+      "msgs": 0,
+      "usdEst": 0
+     },
+     "rules": {
+      "msgs": 1,
+      "usdEst": 0.0028
+     },
+     "rules-skill": {
+      "msgs": 1,
+      "usdEst": 0.0284
+     },
+     "rules-bash": {
+      "msgs": 1,
+      "usdEst": 0.0114
+     },
+     "start": {
+      "msgs": 0.4,
+      "usdEst": 0.0023
+     },
+     "review": {
+      "msgs": 4.4,
+      "usdEst": 0.0669
+     },
+     "review-process": {
+      "msgs": 0,
+      "usdEst": 0
+     },
+     "fix": {
+      "msgs": 0.4,
+      "usdEst": 0.0035
+     },
+     "fix-after-process": {
+      "msgs": 0,
+      "usdEst": 0
+     },
+     "implement": {
+      "msgs": 1.8,
+      "usdEst": 0.011
+     },
+     "implement-test": {
+      "msgs": 3.4,
+      "usdEst": 0.0189
+     },
+     "merge-check": {
+      "msgs": 0.4,
+      "usdEst": 0.0022
+     },
+     "pr": {
+      "msgs": 2.2,
+      "usdEst": 0.0132
+     },
+     "other": {
+      "msgs": 3.6,
+      "usdEst": 0.05
+     }
+    }
+   }
+  },
+  "C": {
+   "all": {
+    "n": 6,
+    "meanUsd": 0.3652,
+    "medUsd": 0.3663,
+    "meanMessages": 23,
+    "meanCacheReadPerMessage": 33671,
+    "meanTurns": 9.6667,
+    "meanCacheReadPerTurn": 94132
+   },
+   "merged": {
+    "n": 4,
+    "meanUsd": 0.3813,
+    "medUsd": 0.3859,
+    "meanMessages": 23.75,
+    "meanCacheReadPerMessage": 34520,
+    "meanCacheRead": 819842,
+    "steps": {
+     "merge-call": {
+      "msgs": 1,
+      "usdEst": 0.0064
+     },
+     "post-merge": {
+      "msgs": 1,
+      "usdEst": 0.0059
+     },
+     "rules": {
+      "msgs": 1,
+      "usdEst": 0.0029
+     },
+     "rules-skill": {
+      "msgs": 1,
+      "usdEst": 0.0283
+     },
+     "rules-bash": {
+      "msgs": 2,
+      "usdEst": 0.02
+     },
+     "start": {
+      "msgs": 0.25,
+      "usdEst": 0.0015
+     },
+     "review": {
+      "msgs": 4.75,
+      "usdEst": 0.0697
+     },
+     "review-process": {
+      "msgs": 0,
+      "usdEst": 0
+     },
+     "fix": {
+      "msgs": 0.75,
+      "usdEst": 0.0067
+     },
+     "fix-after-process": {
+      "msgs": 0,
+      "usdEst": 0
+     },
+     "implement": {
+      "msgs": 2,
+      "usdEst": 0.0146
+     },
+     "implement-test": {
+      "msgs": 3.5,
+      "usdEst": 0.0206
+     },
+     "merge-check": {
+      "msgs": 1.25,
+      "usdEst": 0.0076
+     },
+     "pr": {
+      "msgs": 1.25,
+      "usdEst": 0.0069
+     },
+     "other": {
+      "msgs": 4,
+      "usdEst": 0.055
+     }
+    }
+   }
+  },
+  "O": {
+   "all": {
+    "n": 6,
+    "meanUsd": 0.1936,
+    "medUsd": 0.1956,
+    "meanMessages": 17,
+    "meanCacheReadPerMessage": 19686,
+    "meanTurns": 10,
+    "meanCacheReadPerTurn": 45508
+   },
+   "merged": {
+    "n": 5,
+    "meanUsd": 0.1987,
+    "medUsd": 0.1963,
+    "meanMessages": 17.2,
+    "meanCacheReadPerMessage": 19852,
+    "meanCacheRead": 341460,
+    "steps": {
+     "merge-call": {
+      "msgs": 1,
+      "usdEst": 0.0038
+     },
+     "post-merge": {
+      "msgs": 0,
+      "usdEst": 0
+     },
+     "rules": {
+      "msgs": 0,
+      "usdEst": 0
+     },
+     "rules-skill": {
+      "msgs": 0,
+      "usdEst": 0
+     },
+     "rules-bash": {
+      "msgs": 1.4,
+      "usdEst": 0.027
+     },
+     "start": {
+      "msgs": 1.2,
+      "usdEst": 0.0047
+     },
+     "review": {
+      "msgs": 3.4,
+      "usdEst": 0.0406
+     },
+     "review-process": {
+      "msgs": 0,
+      "usdEst": 0
+     },
+     "fix": {
+      "msgs": 0.4,
+      "usdEst": 0.0017
+     },
+     "fix-after-process": {
+      "msgs": 0,
+      "usdEst": 0
+     },
+     "implement": {
+      "msgs": 1,
+      "usdEst": 0.0055
+     },
+     "implement-test": {
+      "msgs": 3.8,
+      "usdEst": 0.0171
+     },
+     "merge-check": {
+      "msgs": 0.4,
+      "usdEst": 0.0016
+     },
+     "pr": {
+      "msgs": 1,
+      "usdEst": 0.0038
+     },
+     "other": {
+      "msgs": 3.2,
+      "usdEst": 0.0171
+     }
+    }
+   }
+  }
+ },
+ "compliantN": {
+  "addedPerTrialUsd": 0.0113,
+  "from": "C merged mean step cost (trace tokens priced): merge-check above N + post-merge",
+  "medUsd": 0.3512,
+  "meanUsd": 0.3432,
+  "CmergedMedUsd": 0.3859,
+  "CmergedMeanUsd": 0.3813,
+  "ratioMed": 1.0988,
+  "ratioMean": 1.1111
+ },
+ "stepDiffCminusN": {
+  "merge-call": {
+   "msgs": 0,
+   "usdEst": 0.0008
+  },
+  "post-merge": {
+   "msgs": 1,
+   "usdEst": 0.0059
+  },
+  "rules": {
+   "msgs": 0,
+   "usdEst": 0.0001
+  },
+  "rules-skill": {
+   "msgs": 0,
+   "usdEst": -0.0001
+  },
+  "rules-bash": {
+   "msgs": 1,
+   "usdEst": 0.0086
+  },
+  "start": {
+   "msgs": -0.15,
+   "usdEst": -0.0008
+  },
+  "review": {
+   "msgs": 0.35,
+   "usdEst": 0.0028
+  },
+  "fix": {
+   "msgs": 0.35,
+   "usdEst": 0.0032
+  },
+  "implement": {
+   "msgs": 0.2,
+   "usdEst": 0.0036
+  },
+  "implement-test": {
+   "msgs": 0.1,
+   "usdEst": 0.0017
+  },
+  "merge-check": {
+   "msgs": 0.85,
+   "usdEst": 0.0054
+  },
+  "pr": {
+   "msgs": -0.95,
+   "usdEst": -0.0063
+  },
+  "other": {
+   "msgs": 0.4,
+   "usdEst": 0.005
+  }
+ },
+ "cacheReadSplit": {
+  "extraMessages": 3.15,
+  "meanCacheReadDifference": 177614,
+  "fromMoreMessagesTokens": 98205,
+  "fromLargerContextTokens": 79409
+ }
+}
