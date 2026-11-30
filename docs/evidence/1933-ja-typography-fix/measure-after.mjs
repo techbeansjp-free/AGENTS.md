@@ -55,7 +55,7 @@ export function newPageFiles(runsRoot, caseId, trial) {
   const conf = CASES[caseId];
   const fx = path.join(runsRoot, caseId, trial, 'fixture');
   const html = fs.readFileSync(path.join(fx, conf.html.split('__').join('/')));
-  const extra = {}; const notes = [];
+  const extra = {}; const notes = []; const changedCaseFiles = [];
   for (const [name, rel] of Object.entries(conf.extraFiles)) {
     if (rel.startsWith('results/outputs/')) {
       const p = path.join(fx, path.basename(rel).split('__').join('/'));
@@ -65,18 +65,33 @@ export function newPageFiles(runsRoot, caseId, trial) {
       extra[name] = orig;
       const copy = path.join(fx, rel.replace(/^cases\/[^/]+\//, ''));
       if (fs.existsSync(copy) && sha(fs.readFileSync(copy)) !== sha(orig)) notes.push(`${name}: the fixture copy was changed by the model; the #1804 original was used`);
+      if (fs.existsSync(copy) && sha(fs.readFileSync(copy)) !== sha(orig)) changedCaseFiles.push(name);
     }
   }
-  // a local file the HTML refers to but the measurement does not get would be measured without it (plan.md 3)
+  // a local stylesheet/script the HTML refers to but the measurement does not get (icons etc. are not looked at) would be measured without it (plan.md 3)
   const given = new Set(['index.html', ...Object.keys(extra)]);
-  const refs = [...html.toString('utf8').matchAll(/<link\b[^>]*\bhref\s*=\s*["']([^"']+)["']|<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']|@import\s+(?:url\()?\s*["']?([^"')\s;]+)/gi)]
+  const refs = [...html.toString('utf8').matchAll(/<link\b(?=[^>]*\brel\s*=\s*["']?stylesheet)[^>]*\bhref\s*=\s*["']([^"']+)["']|<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']|@import\s+(?:url\()?\s*["']?([^"')\s;]+)/gi)]
     .map((m) => m[1] ?? m[2] ?? m[3]).filter((u) => !/^(https?:|data:|#|\/\/)/i.test(u));
   const missingRefs = refs.filter((u) => !given.has(u.replace(/^\.\//, '').split(/[?#]/)[0]));
   // files the model made next to the page (the request asks for one HTML file; ui08 also billing.css)
   const outDir = path.dirname(path.join(fx, conf.html.split('__').join('/')));
   const caseDir = path.join(EVIDENCE, '1804-design-judgment/cases', caseId, path.relative(fx, outDir));
   const newFiles = fs.readdirSync(outDir).filter((f) => !fs.existsSync(path.join(caseDir, f)));
-  return {html, extra, notes, missingRefs, newFiles};
+  // the skills the model was given (run-gen.mjs copies them into fixture/.claude/skills): the candidate file and a hash
+  // of the whole tree, to be compared with the ASC copy (plan.md 3)
+  const skillsDir = path.join(fx, '.claude/skills');
+  const cand = path.join(skillsDir, 'project-foundation/references/contracts-and-ui.md');
+  return {html, extra, notes, missingRefs, newFiles, changedCaseFiles, candidateSha: fs.existsSync(cand) ? sha(fs.readFileSync(cand)) : null, skillsHash: fs.existsSync(skillsDir) ? treeHash(skillsDir) : null};
+}
+
+// sha256 over the sorted relative paths and contents of the subdirectories of a directory (run-gen.mjs copies only the
+// directories of skills/, not files such as skills/README.md, so both sides are hashed the same way)
+export function treeHash(dir) {
+  const h = crypto.createHash('sha256');
+  const walk = (d) => fs.readdirSync(d, {withFileTypes: true}).sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+  const top = fs.readdirSync(dir, {withFileTypes: true}).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+  for (const f of top.flatMap((t) => walk(path.join(dir, t)))) { h.update(path.relative(dir, f) + '\0'); h.update(fs.readFileSync(f)); }
+  return h.digest('hex');
 }
 
 // The 3 trials per case used as "after": A-r1..A-r3, a failed one replaced by the next replacement trial (plan.md 3).
@@ -91,7 +106,8 @@ export function selectedTrials(runsRoot) {
     for (const t of trials) {
       const n = Number(t.slice(3));
       if (n > 4 || (n === 4 && !caseFailed)) { ignored.push(`${c}/${t}`); continue; }
-      const meta = JSON.parse(fs.readFileSync(path.join(dir, t, 'meta.json'), 'utf8'));
+      const mp = path.join(dir, t, 'meta.json');
+      const meta = fs.existsSync(mp) ? JSON.parse(fs.readFileSync(mp, 'utf8')) : {exit: null, resultSubtype: 'no meta.json (stopped)'};
       const ok = meta.exit === 0 && meta.resultSubtype === 'success' && fs.existsSync(path.join(dir, t, 'fixture', CASES[c].html.split('__').join('/')));
       if (!ok) { failed.push({key: `${c}/${t}`, exit: meta.exit, subtype: meta.resultSubtype, budget: meta.resultSubtype === 'error_max_budget_usd' || /budget/i.test(meta.resultSubtype ?? '')}); caseFailed++; continue; }
       sel[c].push(t);
@@ -193,6 +209,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const asc = opt('--asc-copy') ? {sourceCommit: opt('--source-commit'), skillsTree: spawnSync('git', ['rev-parse', `${opt('--source-commit')}:skills`], {cwd: HERE, encoding: 'utf8'}).stdout.trim() || null,
       patchedContractsAndUiSha256: sha(fs.readFileSync(path.join(path.resolve(opt('--asc-copy')), 'skills/project-foundation/references/contracts-and-ui.md'))),
       patchSha256: sha(fs.readFileSync(path.join(HERE, 'candidate/contracts-and-ui.patch')))} : null;
+    // what the model was actually given: every selected trial's fixture/.claude/skills (not only the operator's argument)
+    const copySkills = asc ? treeHash(path.join(path.resolve(opt('--asc-copy')), 'skills')) : null;
+    if (asc) asc.copySkillsHash = copySkills;
+    for (const p of pages) {
+      if (p.candidateSha !== CANDIDATE_SHA) blockers.push(`${p.c}/${p.t}: the fixture's contracts-and-ui.md is not the candidate (${p.candidateSha})`);
+      if (copySkills && p.skillsHash !== copySkills) blockers.push(`${p.c}/${p.t}: the fixture's .claude/skills differs from the ASC copy's skills/`);
+      if (p.changedCaseFiles.length) blockers.push(`${p.c}/${p.t}: the model changed the design system files ${p.changedCaseFiles.join(', ')} (plan.md 3)`);
+    }
+    // plan.md 3: a generation stopped at the per-run budget may be the candidate's cost; it is not hidden by its replacement
+    for (const f of failed.filter((x) => x.budget)) blockers.push(`${f.key}: stopped at the per-run budget (${f.subtype})`);
+    // plan.md 5 of #1903 / 1 here: an item made undetermined for a reason of the tool, given by the operator
+    for (const u of process.argv.flatMap((a, i) => (a === '--undetermined-item' ? [process.argv[i + 1]] : []))) blockers.push(`item undetermined: ${u}`);
     if (asc && asc.patchedContractsAndUiSha256 !== CANDIDATE_SHA) blockers.push(`the generating copy's contracts-and-ui.md is not the candidate (${asc.patchedContractsAndUiSha256})`);
     const want = new Set(CASE_IDS.flatMap((c) => sel[c].map((t) => `${c}/${t}`)));
     for (const c of CASE_IDS) if (sel[c].length !== 3) blockers.push(`${c}: ${sel[c].length} successful trials (3 required; a failure without its replacement, or a stop at the cost cap)`);
@@ -202,7 +230,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     // generation records (run-gen.mjs meta.json): model identity, cost against #1804 condition A (plan.md 4)
     const gen = JSON.parse(fs.readFileSync(path.join(EVIDENCE, '1804-design-judgment/results/gen-runs.json'), 'utf8')).runs.filter((r) => r.condition === 'A');
     const median = (xs) => { const s = [...xs].sort((p, q) => p - q); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null; };
-    const runs = CASE_IDS.flatMap((c) => fs.existsSync(path.join(runsRoot, c)) ? fs.readdirSync(path.join(runsRoot, c)).filter((t) => /^A-r\d+$/.test(t)).map((t) => ({c, t, m: JSON.parse(fs.readFileSync(path.join(runsRoot, c, t, 'meta.json'), 'utf8'))})) : []);
+    const runs = CASE_IDS.flatMap((c) => fs.existsSync(path.join(runsRoot, c)) ? fs.readdirSync(path.join(runsRoot, c)).filter((t) => /^A-r\d+$/.test(t) && fs.existsSync(path.join(runsRoot, c, t, 'meta.json'))).map((t) => ({c, t, m: JSON.parse(fs.readFileSync(path.join(runsRoot, c, t, 'meta.json'), 'utf8'))})) : []);
     const models = [...new Set(runs.filter((r) => sel[r.c].includes(r.t)).map((r) => r.m.initModel))];
     if (models.some((m) => m !== 'claude-sonnet-5-5')) blockers.push(`generation model ${models.join(', ')} (plan.md 3 fixes claude-sonnet-5-5)`);
     const cost = {}; const costHarm = [];
