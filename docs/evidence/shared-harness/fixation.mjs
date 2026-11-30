@@ -38,7 +38,7 @@ export const FIXED = [...CONFIG_FIXED.map((f) => `config/${f}`), ...HARNESS_MODU
 // claude-sandbox-bash.mjs (run-trial.mjs runModelFreeSteps), so that module is fixed too; without the field the list is as before.
 export const harnessModulesOf = (root = configDir()) => {
   let c = null;
-  try { c = JSON.parse(fs.readFileSync(cfgPath('conditions.json', root), 'utf8')); } catch { c = null; }
+  try { c = loadConditions(root); } catch { c = null; }
   return [...HARNESS_MODULES, ...(c?.probeModelFreeSteps === true ? ['claude-sandbox-bash'] : [])];
 };
 export const fixedOf = (root = configDir()) => [...configFixed(root).map((f) => `config/${f}`), ...harnessModulesOf(root).map((n) => `harness/${n}.mjs`)];

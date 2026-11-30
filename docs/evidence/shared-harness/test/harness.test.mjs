@@ -426,7 +426,8 @@ test('#1930 probeWaivedChecks: a named check is left out of the probe pass and t
   const probe = (dir, cond, conds) => { const {inputs} = fileInputs(dir, cond, REPO, conds); return checkProbe({...inputs, conditionsOverride: conds, ownerLines: [], ownerSkills: [], tokens: TOKENS, realHome: '/nonexistent-home', hostInstallDir: '/opt/claude', installProblems: []}); };
   // Without the field: as before (no waivedChecks in the result or the comparison; S omits one description and fails).
   assert.deepEqual(probeWaivers(CONDS), []);
-  // Both probes omit the same description (a different omission would differ in ascOmitted, a compared session fact).
+  // Both probes omit the same description (without the ascDescriptionsInContext waiver a different omission would differ in
+  // ascOmitted, a compared session fact; with it the difference is only recorded: strategy-harness.test.mjs, #1919 review r8 High-1).
   const {d, l, results} = probeLedger(t, ['B-probe-1', 'S-probe-1'], {}, {B: 'work-coordination', S: 'work-coordination'});
   const write = (o) => fs.writeFileSync(path.join(d, 'probe-compare.json'), JSON.stringify(o));
   for (const r of Object.values(results)) assert.equal(r.pass, false);
@@ -1813,7 +1814,7 @@ test('#1844 review M3: the credential in the trial files, the git objects or the
   assert.deepEqual([leak().credentialFiles, leak().credentialInGitObjects, leak().credentialLeak], [[], true, true], 'committed and removed: still in the git objects');
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
   // PR #1857 review: the scrubbed debug.log is a record too, and a failed search is recorded as a leak.
-  assert.match(src, /credentialCheckOf\(\{dir, work, secret, records: \[stream, scrub\(r\.stderr\), debugText, followUpStream, followUpStderr\]\}\)/);
+  assert.match(src, /credentialCheckOf\(\{dir, work, secret, records: \[stream, scrub\(r\.stderr\), debugText, followUpStream, followUpStderr(, \.\.\.freeRecords)?\]\}\)/);
   assert.equal(leak(['', '', 'debug <credential> line']).credentialLeak, true, 'the scrubbed debug.log is a record');
   // PR #1857 review M1: a search that throws is a leak (credentialCheckError), and a probe then loses its whole work/.
   const failed = credentialCheckOf({}, () => { throw new Error('boom'); });
@@ -2834,7 +2835,7 @@ console.log(JSON.stringify({repo: dir, mode: 'worktree', branch, base: 'abc'}));
   assert.throws(() => run66.createStartWorktree(work, {issue: '1866', type: 'test', slug: 'probe'}), /not probe/);
   // main: the worktree is made before the reservation, the session cwd and the trust entry are the worktree, meta records it.
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
-  assert.ok(src.indexOf('start = createStartWorktree(work, sw)') < src.indexOf('const reservation = ledgerOps.reserve(ledger, name, reserveUsd);'), 'before the reservation');
+  assert.ok(src.indexOf('start = createStartWorktree(work, sw)') < src.indexOf('ledgerOps.reserve(ledger, name, reserveUsd);'), 'before the reservation');
   assert.match(src, /projects: \{\[fs\.realpathSync\(cwd\)\]: \{hasTrustDialogAccepted: true\}\}/);
   assert.match(src, /flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile, persist(, append: append\?\.text \?\? null)?\}\)\], \{cwd, env,/);
   assert.match(src, /startDir: start\.startDir, startWorktree: \{branch: start\.branch/);
