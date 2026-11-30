@@ -1,6 +1,6 @@
 {
  "extends": "../config",
- "stage": "round 2 pilot: probe + c1, c2 x A, K x 1 (cost and reads only; not used for the verdict)",
+ "stage": "round 2 pilot: probe + c2, c4 x A, K x 1 (cost and reads only; not used for the verdict)",
  "runs": 1,
  "note": "NOT FIXED (README.md). The pilot of round 2 (../EVAL_PLAN.md): the probe and the first 4 planned trials of its own run-order.json (limit 4, cases c2 and c4 first, so that K runs in the two cases where round 1 never reached the reference; independent review before fixing, Medium 2). Same cases, fixtures, level and conditions as ../config (extends, which extends ../../config). Its results give the cost and whether K reads the reference; they are not used for the verdict.",
  "runsNote": "One rep; run-order.json limit 4 plans A-c2-1, K-c2-1, K-c4-1, A-c4-1.",
