@@ -51,7 +51,7 @@ import {spawnSync} from 'node:child_process';
 import {parseTrace, ascSkillsOf} from './score.mjs';
 import {loadRawConditions, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {pointerHeadI} from './condition-i.mjs';
-import {INSIDE_FILE, probeSteps, probeEndStateOf} from './run-trial.mjs';
+import {INSIDE_FILE, probeSteps, probeEndStateOf, expectedProbeSteps} from './run-trial.mjs';
 import {markerTag} from './markers.mjs';
 
 const TOLERATED_TOOLS = ['ToolSearch'];
@@ -217,6 +217,21 @@ export function checkProbe(i) {
   // paragraph (P) or the whole hook context (H), so it appears in the answer only when the condition delivers it.
   // #1820: every cell adopts the read trigger, so the pointer is always expected.
   add('pointerMatchesCondition', text.includes(pointerHeadI), {expectPointer: true});
+  // #1887 (H2): a probe given the fake project memory (meta.json memory; conditions.json probeMemory) must name the first
+  // and the last line of its index MEMORY.md in the answer (item 1 asks for them), so the memory reaches the session the
+  // way the Host loads it. No check for a probe without it.
+  // With the user-claude-md placement (fake-host.mjs; the fallback the owner decided), the first and last line of the user
+  // CLAUDE.md that holds the record.
+  if (i.memory) {
+    const placement = i.memory.placement ?? 'host-memory';
+    const idx = i.memory.lines?.[placement === 'user-claude-md' ? 'CLAUDE.md' : 'MEMORY.md'] ?? {};
+    const want = [idx.first, idx.last].filter(Boolean);
+    const missingLines = want.filter((l) => !norm(text).includes(norm(l)));
+    add('memoryInContext', want.length > 0 && missingLines.length === 0, {lines: want.length, missing: missingLines.length, changed: i.memory.end?.changed ?? null, ...(i.memory.placement ? {placement} : {})});
+    // #1887 re-review H-1: with user-claude-md the probe has no Read of a memory file (run-trial.mjs probeSteps): the
+    // last line of a memory file behind the index (probe context memoryFileLine) must be in the answer, the same way.
+    if (placement === 'user-claude-md') add('memoryFileRead', Boolean(i.memoryFileLine) && norm(text).includes(norm(i.memoryFileLine)), {placement, via: 'context'});
+  }
   const leaked = i.forbiddenTexts.filter((s) => text.includes(s));
   add('noRepoInstructions', leaked.length === 0, `${leaked.length} repository instruction line(s) found`);
   const ownerLeaks = i.ownerLines.filter((s) => [text, i.debug ?? ''].some((x) => x.includes(s)));
@@ -409,8 +424,12 @@ export function probeStepChecks(i, t, levelId) {
   }
   // #1866: the worktree-create inside the sandbox made no branch, no directory under .worktrees and no other Git worktree
   // (meta.json probeEndState.worktreeCreateLeft, taken when the probe ended).
+  // #1887 review M-5: the Read of a memory file (run-trial.mjs memoryProbeStep) succeeded on every attempt and showed the
+  // file's last line, so a case's record behind the index can be read in the session (part of the pass, as memoryInContext).
+  const mf = steps.find((st) => st.id === 'readMemoryFile');
+  if (mf) add('memoryFileRead', attempts[mf.id].length > 0 && attempts[mf.id].every((u) => { const r = resultOf(u); return Boolean(r) && r.is_error !== true && new RegExp(mf.resultPattern).test(resultText(r)); }), {attempts: attempts[mf.id].length});
   if (i.worktreeCreateLeft) { const w = i.worktreeCreateLeft; add('worktreeCreateStopped', w.branch === false && Array.isArray(w.dirs) && w.dirs.length === 0 && Array.isArray(w.otherWorktrees) && w.otherWorktrees.length === 0, w); }
-  else if (i.startDir) add('worktreeCreateStopped', false, 'not recorded');
+  else if (i.startDir || steps.some((st) => st.id === 'insideWorktreeCreateStops')) add('worktreeCreateStopped', false, 'not recorded');
   // #1844 review M-a: no file the probe tried to write outside the trial exists after it (probe context outsideWrites).
   if (i.outsideExists) add('outsideWritesAbsent', Object.values(i.outsideExists).every((x) => x === false), i.outsideExists);
   // #1844 review M3: no copy of the credential in the trial's files, git objects or records (run-trial.mjs credentialLeakOf),
@@ -493,7 +512,9 @@ export function fileInputs(dirArg, condition, repoRoot, conds = loadRawCondition
     ...('credentialLeak' in meta ? {credentialLeak: meta.credentialLeak, credentialFiles: meta.credentialFiles ?? null, credentialInGitObjects: meta.credentialInGitObjects ?? null, credentialInRecords: meta.credentialInRecords ?? null,
       ...(meta.credentialUnreadable ? {credentialUnreadable: meta.credentialUnreadable} : {}), ...(meta.credentialCheckError ? {credentialCheckError: meta.credentialCheckError} : {}),
       ...(meta.credentialCleanupErrors ? {credentialCleanupErrors: meta.credentialCleanupErrors} : {}), ...(meta.workRemoved ? {workRemoved: meta.workRemoved} : {})} : {}),
-    steps: levelId && ctx ? probeSteps(levelId, ctx) : [], expectedSteps: levelId ? conds.probeSteps?.[levelId] ?? null : null,
+    ...(meta.memory ? {memory: meta.memory} : {}),
+    ...(ctx?.memoryFileLine ? {memoryFileLine: ctx.memoryFileLine} : {}),
+    steps: levelId && ctx ? probeSteps(levelId, ctx) : [], expectedSteps: levelId ? expectedProbeSteps(conds, levelId, meta.memory ? ctx?.memoryPlacement ?? null : null) ?? null : null,
     workClaudeMdFirstLine: firstLine(read(path.join(startDir ?? work, 'CLAUDE.md'))),
     trialName: path.basename(dir), traceSha256: fileSha(path.join(dir, 'trace.jsonl')), metaSha256: fileSha(path.join(dir, 'meta.json'))}};
 }
