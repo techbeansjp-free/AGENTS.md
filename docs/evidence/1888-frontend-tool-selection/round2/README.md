@@ -126,6 +126,10 @@ tokenの欄は生のtraceの最後のresult eventの`modelUsage`の和（第1回
 
 第2回の有料の実行の合計：本番の台帳15.8119 USD＋pilotの台帳2.1030 USD＋固定の前の独立レビュー1.8247 USD（opus、約5.1分）＝**19.7396 USD**（PRの独立レビューの費用は含まない）。ownerの規模（本番約16 USD）に対し、本番は15.81 USDだった。実行担当のAgentのtoken数は記録していない（未測定）。
 
+### 測定の後のmainの取込み
+
+測定・collect・judge・層1の集計は、固定のmoduleのままの`ce00370b`までに行った。その後にorigin/main（`c8a732ee`、#1965等）をmergeしたため、`fixation.mjs check`は共通の仕組みの3 module（`judge.mjs`・`overhead.mjs`・`score.mjs`）の差を示す（第1回と同じ扱い：照合と判定は`fixedAtCommit`の共通の仕組みで行う）。計画のfileに差は無い。
+
 ### 結論と限界
 
 - 入口の文（`SKILL.md`に+179 byte）で、referenceは基準どおり読まれるようになった（2/12→10/12）。**入口の設計の問題は解けた。**
