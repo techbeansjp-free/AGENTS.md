@@ -172,15 +172,15 @@ node $P/decide.mjs --judge $EV/results/judge.json --runs-json $EV/results/runs.j
 ```text
 W=<worktree>; H=docs/evidence/shared-harness; P=docs/evidence/1874-impeccable-stage2/harness; S=<scratch>/s2-1874
 node $P/layer3-models.mjs manifest --render-root $S/run/r --out $S/l3/manifest.json
-node $H/pair-judge.mjs prepare --manifest $S/l3/manifest.json --out $S/l3/pj --seed 18740030
+node $H/screen-pair-judge.mjs prepare --manifest $S/l3/manifest.json --out $S/l3/pj --seed 18740030
 # 評価者ごと（Fable：--host claude --model claude-fable-5-2 --allow-fable --owner-designation <Issueのコメント7265006022のURL>、
 #   Claudeの起動だけCLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token)"。Codex：--host codex --model gpt-5.6-sol）
 # 試しの1組（Fable、第1回、同じdirectory）：... --round rep1 --judge fable ... --limit 1 --concurrency 1 --reserve-usd 2 --run
 #   その費用の2倍（最低0.5 USD）を以後の--reserve-usdにし、見込み（×72起動＋やり直し）が上限を超えるなら始めない
-node $H/pair-judge.mjs run --dir $S/l3/pj --round rep1 --judge <fable|codex> ... --cap-usd 14.5 --reserve-usd <予約> --asc $W/bin/asc-v05.mjs --name-prefix '1874 層3' --concurrency 4 --run
-node $H/pair-judge.mjs run ... --round rep2 ...
-node $H/pair-judge.mjs run ... --round deliberation --other <もう一方> ...
-node $H/pair-judge.mjs combine --dir $S/l3/pj --judges fable,codex --out $S/l3/combined.json
+node $H/screen-pair-judge.mjs run --dir $S/l3/pj --round rep1 --judge <fable|codex> ... --cap-usd 14.5 --reserve-usd <予約> --asc $W/bin/asc-v05.mjs --name-prefix '1874 層3' --concurrency 4 --run
+node $H/screen-pair-judge.mjs run ... --round rep2 ...
+node $H/screen-pair-judge.mjs run ... --round deliberation --other <もう一方> ...
+node $H/screen-pair-judge.mjs combine --dir $S/l3/pj --judges fable,codex --out $S/l3/combined.json
 shasum -a 256 $S/run/owner/owner-key.json   # 10872afb…6240（layer3-models.mjs answersも照合する）
 node $P/layer3-models.mjs answers --combined $S/l3/combined.json --owner-key $S/run/owner/owner-key.json --out $EV/results/layer3-models-answers.json
 node $P/decide.mjs （上の「手順」の最後のcommandと同じ入力で、--owner $EV/results/layer3-models-answers.json --out $EV/results/decision-layer3-models.json）
@@ -227,3 +227,5 @@ node $P/decide.mjs （上の「手順」の最後のcommandと同じ入力で、
   - DがAより良いという兆しは無い（全24組でD 10・A 14、判定するui02は4対4）。二項検定は、判定できるのがui02の8組だけ（n＜12）なので、効果も害も判定できない。業務の画面の害の規則（nに関係なく当てる）は当てたが、ui03・ui08ともAが2組多いだけで当たらなかった。
   - 事実として、協議の前に2人が一貫して別の画面を選んだ組は0で、協議で決まったのは、どちらか（または両方）の2回の判断が揺れていた9組だけである。揺れていた側は、8組とも一貫していた側の判断に合わせた。揺れは、位置（左右）による偏りでも起こり得る。
   - FableとCodexの判断は、ownerや利用者の判断と一致するとは確かめていない（#1852では一対比較とownerの一致は偶然と区別できなかった）。
+
+- 道具の名前（2026-11-30、mainの取込み）：層3の判定を行ったときの道具の名前は`docs/evidence/shared-harness/pair-judge.mjs`（commit `62244aa5`まで）だった。mainに#1890の別の道具（文の一対比較）が同じ名前で入ったため、内容を変えずに`screen-pair-judge.mjs`（試験`test/screen-pair-judge.test.mjs`）へ名前を変えた。この節と[../PLAN.md](../PLAN.md)の名前は新しい名前に揃えた。

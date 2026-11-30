@@ -1,0 +1,110 @@
+{
+ "P6060": {
+  "case": "W1",
+  "variant": "control",
+  "kind": "control",
+  "original": "B"
+ },
+ "P5507": {
+  "case": "W2",
+  "variant": "stock",
+  "kind": "degraded",
+  "original": "B"
+ },
+ "P4268": {
+  "case": "W6",
+  "variant": "keigo",
+  "kind": "degraded",
+  "original": "B"
+ },
+ "P9147": {
+  "case": "W1",
+  "variant": "terms",
+  "kind": "degraded",
+  "original": "B"
+ },
+ "P5370": {
+  "case": "W2",
+  "variant": "terms",
+  "kind": "degraded",
+  "original": "A"
+ },
+ "P6326": {
+  "case": "W2",
+  "variant": "restate",
+  "kind": "degraded",
+  "original": "B"
+ },
+ "P6529": {
+  "case": "W6",
+  "variant": "monotone",
+  "kind": "degraded",
+  "original": "B"
+ },
+ "P1458": {
+  "case": "W2",
+  "variant": "monotone",
+  "kind": "degraded",
+  "original": "B"
+ },
+ "P1775": {
+  "case": "W1",
+  "variant": "stock",
+  "kind": "degraded",
+  "original": "B"
+ },
+ "P3218": {
+  "case": "W2",
+  "variant": "control",
+  "kind": "control",
+  "original": "B"
+ },
+ "P9971": {
+  "case": "W1",
+  "variant": "monotone",
+  "kind": "degraded",
+  "original": "B"
+ },
+ "P4052": {
+  "case": "W1",
+  "variant": "keigo",
+  "kind": "degraded",
+  "original": "A"
+ },
+ "P7253": {
+  "case": "W6",
+  "variant": "control",
+  "kind": "control",
+  "original": "B"
+ },
+ "P1767": {
+  "case": "W6",
+  "variant": "restate",
+  "kind": "degraded",
+  "original": "A"
+ },
+ "P3027": {
+  "case": "W2",
+  "variant": "keigo",
+  "kind": "degraded",
+  "original": "B"
+ },
+ "P5927": {
+  "case": "W6",
+  "variant": "terms",
+  "kind": "degraded",
+  "original": "A"
+ },
+ "P5439": {
+  "case": "W1",
+  "variant": "restate",
+  "kind": "degraded",
+  "original": "A"
+ },
+ "P7186": {
+  "case": "W6",
+  "variant": "stock",
+  "kind": "degraded",
+  "original": "A"
+ }
+}

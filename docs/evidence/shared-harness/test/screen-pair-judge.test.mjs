@@ -1,12 +1,12 @@
-// Synthetic tests of pair-judge.mjs. No model call (run is used without --run, results are written by the test).
-// Usage: node --test docs/evidence/shared-harness/test/pair-judge.test.mjs
+// Synthetic tests of screen-pair-judge.mjs (#1874; named pair-judge.mjs when it was used). No model call (run is used without --run, results are written by the test).
+// Usage: node --test docs/evidence/shared-harness/test/screen-pair-judge.test.mjs
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import {readPng, writePng, tiles, assignRounds, fableProblems, parseVerdict, prepare, run, combine, readResult, spentUsd, deliberationPrompts, LABELS, SAME} from '../pair-judge.mjs';
+import {readPng, writePng, tiles, assignRounds, fableProblems, parseVerdict, prepare, run, combine, readResult, spentUsd, deliberationPrompts, LABELS, SAME} from '../screen-pair-judge.mjs';
 
 const tmp = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-pair-judge-')); t.after(() => fs.rmSync(d, {recursive: true, force: true})); return d; };
 

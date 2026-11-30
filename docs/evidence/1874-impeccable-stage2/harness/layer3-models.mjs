@@ -2,7 +2,7 @@
 // Usage:
 //   node layer3-models.mjs manifest --render-root <r> --out <manifest.json>
 //     The 24 pairs of ../config/layers/eval.json (the same screens as the owner page: <r>/l1-<case>/<case>__<trial>__original/
-//     <shot>.png, narrow and wide) as a ../../shared-harness/pair-judge.mjs manifest; first = D-rN, second = A-rN.
+//     <shot>.png, narrow and wide) as a ../../shared-harness/screen-pair-judge.mjs manifest; first = D-rN, second = A-rN.
 //   node layer3-models.mjs answers --combined <combined.json> --owner-key <owner-key.json> --out <answers.json>
 //     After the sha256 of owner-key.json equals ../config/results/owner-key-commitment.json ownerKeySha256 (checked on the
 //     bytes read, before they are parsed), the

@@ -1,0 +1,315 @@
+{
+ "label": "dry run (no model call)",
+ "allowUnreleased": false,
+ "conditions": [
+  "K",
+  "B"
+ ],
+ "pending": [],
+ "checks": {
+  "pinnedTarballs": {
+   "pass": true,
+   "detail": {
+    "K": "candidate",
+    "B": "release"
+   }
+  },
+  "fixturesInstalled": {
+   "pass": true,
+   "detail": {
+    "K-FW1": true,
+    "K-FW2": true,
+    "K-FW3": true,
+    "K-FW4": true,
+    "K-FW5": true,
+    "K-FW6": true,
+    "K-FW7": true,
+    "B-FW1": true,
+    "B-FW2": true,
+    "B-FW3": true,
+    "B-FW4": true,
+    "B-FW5": true,
+    "B-FW6": true,
+    "B-FW7": true
+   }
+  },
+  "caseNeeds": {
+   "pass": true,
+   "detail": {
+    "K-FW1": [],
+    "K-FW2": [],
+    "K-FW3": [],
+    "K-FW4": [],
+    "K-FW5": [],
+    "K-FW6": [],
+    "K-FW7": [],
+    "B-FW1": [],
+    "B-FW2": [],
+    "B-FW3": [],
+    "B-FW4": [],
+    "B-FW5": [],
+    "B-FW6": [],
+    "B-FW7": []
+   }
+  },
+  "neutralCommitInCopies": {
+   "pass": true,
+   "detail": null
+  },
+  "sameCommitSubjects": {
+   "pass": true,
+   "detail": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ]
+  },
+  "sameRuntimeVersion": {
+   "pass": true,
+   "detail": "0.5.162"
+  },
+  "otherEntriesSame": {
+   "pass": true,
+   "detail": null
+  },
+  "installedDiffExpected": {
+   "pass": true,
+   "detail": {
+    "FW1": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/writing.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/writing.md"
+    ],
+    "FW2": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/writing.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/writing.md"
+    ],
+    "FW3": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/writing.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/writing.md"
+    ],
+    "FW4": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/writing.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/writing.md"
+    ],
+    "FW5": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/writing.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/writing.md"
+    ],
+    "FW6": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/writing.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/writing.md"
+    ],
+    "FW7": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/writing.md",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/writing.md"
+    ]
+   }
+  },
+  "conditionCount": {
+   "pass": true,
+   "detail": []
+  },
+  "sentenceFields": {
+   "pass": true,
+   "detail": []
+  },
+  "runOrder": {
+   "pass": true,
+   "detail": []
+  },
+  "priorSpend": {
+   "pass": true,
+   "detail": []
+  },
+  "budget": {
+   "pass": true,
+   "detail": {
+    "prior": 0,
+    "stopLine": 20,
+    "allStages": 20,
+    "planning": 15.3,
+    "expected": 10.8,
+    "breakEvenPerTrial": 0.449,
+    "plannedPerTrial": 0.35,
+    "lastTrialHeadroom": 4.05,
+    "problems": []
+   }
+  },
+  "maxTurns": {
+   "pass": true,
+   "detail": {
+    "probe": 30,
+    "app": null
+   }
+  },
+  "levelFlags": {
+   "pass": true,
+   "detail": null
+  },
+  "probeDebugLog": {
+   "pass": true,
+   "detail": null
+  },
+  "fixtureDenied": {
+   "pass": true,
+   "detail": [
+    "K-W4-3",
+    "B-W4-3"
+   ]
+  },
+  "probeStepsCounted": {
+   "pass": true,
+   "detail": {
+    "K-probe-1": 6,
+    "B-probe-1": 6
+   }
+  }
+ },
+ "compare": {
+  "FW1": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/writing.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/writing.md"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "FW2": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/writing.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/writing.md"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "FW3": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/writing.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/writing.md"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "FW4": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/writing.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/writing.md"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "FW5": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/writing.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/writing.md"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "FW6": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/writing.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/writing.md"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "FW7": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/writing.md",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/writing.md"
+   ],
+   "otherEntriesDiffer": []
+  }
+ },
+ "plan": {
+  "probes": [
+   "K-probe-1",
+   "B-probe-1"
+  ],
+  "plannedTrials": 42,
+  "byCondition": {
+   "K": 21,
+   "B": 21
+  },
+  "byKind": {
+   "write": 42
+  },
+  "planningUsd": 15.3,
+  "expectedUsd": 10.8,
+  "stopLineUsd": 20,
+  "ownerCapUsd": 35,
+  "priorSpentUsd": 0,
+  "expectedInputTokens": 6500000,
+  "expectedOutputTokens": 258000,
+  "allStagesAtMostUsd": 20,
+  "breakEvenPerTrialUsd": 0.449,
+  "plannedPerTrialUsd": 0.35,
+  "lastTrialHeadroomUsd": 4.05
+ },
+ "pass": true
+}
