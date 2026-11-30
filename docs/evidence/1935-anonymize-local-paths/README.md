@@ -12,12 +12,11 @@
 | `<home>` | ownerのhome directory（例：`<home>/.local/share/mise/…`） |
 | `<scratchpad>` | Claude Codeのsessionの作業領域（homeのpathを含む） |
 | `<owner-git-author>` | ownerのGitのauthorの名前（とemail） |
-| `<owner-email>` | ownerのemail（authorの名前を伴わない場合。今回は該当なし） |
-| `<owner>` | ownerのGitHubのactorを指す略称 |
+| `<owner>` | 「同一GitHub actor（…）」と書かれたownerの名前（元の値はGitのauthorの名前と同じ値で、GitHubのaccount名ではない。`docs/reviews/221_…`の1箇所） |
 | `<user> <user>` | `ls -l`の出力の所有者・groupの名前 |
 | `<session-<Issue>-<役割>>` | ownerのHostで動いた独立レビュー等のsession id。同じidは同じ置き換え字（例：1876のr2.mdとr2-remediation.mdは`<session-1876-r2>`）、違うidは別の置き換え字 |
 
-置き換え字は、このPRで置き換えたfileの中だけの意味である。既存の記録にも同じ字面の`<home>`（harnessが`os.homedir()`を置き換えたmacOSのhome。例：`docs/evidence/1844-rule-read-bash/config/sandbox-check.json`）・`<scratchpad>`（#1890で置き換えたもの）・`<owner>`（`skills/asc/SKILL.md`のCLIの引数の記法）があり、file間で同じ値を指すとは限らない。
+置き換え字は、このPRで置き換えたfileの中だけの意味である。既存の記録にも同じ字面の`<repo>`（例：`docs/evidence/1814-skill-invocation/results/refusals.txt`）・`<user>`（例：`docs/evidence/1891-graphic-eval/review/probe-check-review.md`の`/Users/<user>`）・`<home>`（harnessが`os.homedir()`を置き換えたmacOSのhome。例：`docs/evidence/1844-rule-read-bash/config/sandbox-check.json`）・`<scratchpad>`（#1890で置き換えたもの）・`<owner>`（`skills/asc/SKILL.md`のCLIの引数の記法）があり、file間で同じ値を指すとは限らない。
 
 ## 走査の型と扱い
 
@@ -27,13 +26,11 @@
 | account名を含むsessionの作業領域（`/tmp/claude-<uid>/-home-<name>-…`） | 1 | 1 | 0 |
 | Gitのauthorの名前・email、`ls -l`の所有者の名前 | 15 | 15 | 0 |
 | 人の書いた記録（Markdown）の中のsession id | 21 id・18 file | 21 id（18 file）と、同じidを持つ`docs/evidence/1644-host-session-root/observations.json`の1件 | 0（UUIDの形でない先頭8字の短縮形は残した。下の「対象外として残したもの」） |
-| 機械で取った記録（trace・measurements・JSON）の中のsession id | 313 file | 0（上の1件を除く） | 313（下の「対象外として残したもの」） |
+| 機械で取った記録（trace・measurements・JSON）の中のsession id | 313 file（`session`・`thread`の語の直後のUUID）。UUIDの形の値を含むMarkdown以外のfileは559（session id以外のidを含む上限） | 0（上の1件を除く） | すべて（下の「対象外として残したもの」） |
 | `/Users/<name>`・`-Users-<name>`・Claude Codeのscratchpad（`/private/tmp/claude-<uid>/<project>/<session>`） | 0（試験の合成の値`/Users/someone`等を除く） | — | — |
-| `/private/tmp`・`/private/var`・`/var/tmp`・`/var/folders`の下のpath | 125 | 0（homeの名前を含む1件は上の作業領域の行） | すべて。account名・session idを含まない（下の「対象外として残したもの」） |
+| `/private/tmp`・`/private/var`・`/var/tmp`・`/var/folders`の下のpath | 129（このdirectoryを除く。内訳は下の「対象外として残したもの」） | 0（homeの名前を含む1件は上の作業領域の行） | すべて。account名・session idを含まない（下の「対象外として残したもの」） |
 
-伏字にした58 fileは、このPRの差分（`git diff --name-only`。このREADMEを除く）で、型ごとの内訳は次のとおり（1 fileが複数の型に当たる場合がある）。
-
-Issueの本文の「39 file」（`e00919bc`）は、homeの絶対pathに、`/tmp/claude-<uid>`の形のpathを含むfile 4件（うち1件は上の作業領域で、homeの名前を含む）を含めて数えた値である。この表の35 file（`08584d5c`）はaccount名を含むものだけを数えた。2つのcommitの間で、該当するfileの増減は無い。
+伏字にした58 fileは、このPRの差分（`git diff --name-only`。この`docs/evidence/1935-anonymize-local-paths/`を除く）で、型ごとの内訳は次のとおり（1 fileが複数の型に当たる場合がある）。
 
 <details><summary>homeの絶対path（28 file）</summary>
 
@@ -113,6 +110,8 @@ Issueの本文の「39 file」（`e00919bc`）は、homeの絶対pathに、`/tmp
 </details>
 
 
+Issueの本文の「39 file」（`e00919bc`）は、homeの絶対pathに、`/tmp/claude-<uid>`の形のpathを含むfile 4件（うち1件は上の作業領域で、homeの名前を含む）を含めて数えた値である。この表の35 file（`08584d5c`）はaccount名を含むものだけを数えた。2つのcommitの間で、該当するfileの増減は無い。
+
 ## 固定のため残したfile
 
 sha256が同じdirectoryの`index.json`で固定されているため、変えていない（変えると固定の照合が壊れる）。どれもhomeの絶対path（`/home/<owner>/…`）を含む。
@@ -138,11 +137,14 @@ sha256が同じdirectoryの`index.json`で固定されているため、変え�
 
 Issueの「してはいけないことと対象外」の仮の判断による。
 
-- **機械で取った記録の中のsession id（313 file）**：記録の中と記録の間の一致（同じsessionの続き等）が意味を持つため。directoryごとのfile数：`1814-skill-invocation` 112、`1817-skill-application` 112、`1820-write-tools-read` 44、`1622-1627-skill-workflows` 11、`docs/reviews/consumer-acceptance` 10、`1509-review-repetition` 9、`engineering-judgment` 8、`1800-review-read-scope-rest` 2、`1867-design-persona` 2、`1644-host-session-names` 1、`1644-host-session-root` 1、`1874-impeccable-stage2` 1（固定）。数は`session`・`thread`の語の近くにUUIDがあるfileで、評価の台帳のid（`ledgerId`）等はsession idではないので数えていない。伏字にするかはownerが決める。
+- **機械で取った記録の中のsession id**：記録の中と記録の間の一致（同じsessionの続き等）が意味を持つため。数え方は2通りで、どちらも残した。
+  - `session`・`thread`の語の直後（`"session_id":"…"`・`session \`…\``等）にUUIDがあるfile：313。`1814-skill-invocation` 112、`1817-skill-application` 112、`1820-write-tools-read` 44、`1622-1627-skill-workflows` 11、`docs/reviews/consumer-acceptance` 10、`1509-review-repetition` 9、`engineering-judgment` 8、`1800-review-read-scope-rest` 2、`1867-design-persona` 2、`1644-host-session-names` 1、`1644-host-session-root` 1、`1874-impeccable-stage2` 1（固定）。
+  - UUIDの形の値を1つでも含むMarkdown以外のfile：559。`docs/reviews/consumer-acceptance` 188（`review.id`・`threads[].id`・`rootId`等のCodexのthread id・Claudeのsession idを含む）、`1817-skill-application` 115、`1814-skill-invocation` 114、`1820-write-tools-read` 49、`1509`・`1622-1627`・`engineering-judgment`等は上と同じ数、評価の各config（`1823`〜`1892`）は各3〜5（主に台帳のid）、他に`test/`2・`v05/RELEASE_READINESS.json`1。台帳のid（`ledgerId`）・tool呼出しのid等のsession idでないidも含む上限である。
+  - 伏字にするかはownerが決める。決める場合は、上の2つの間で、どのkeyの値をsession idとするかを先に決める必要がある。
 - **公開の識別子**：GitHubのaccount名（`adachi-tatsuru`）と公開の合成repositoryのURL。PR・commitのauthorとしてGitHubに公開されている値で、手元の環境を特定しない。一部は試験・scriptの値（`repository!=='…'`）である。
   - Gitのauthorの名前とemail（手元のGitの設定の値）は、GitHubのaccount名とは別の値で、emailは個人の連絡先なので、公開の識別子に含めず伏字にした（実装者の判断）。Issueの対象外の「commit author」は、GitHubのaccount名として表示されるauthorと解した。この解釈はownerの確認待ちである。
 - **UUIDの形でないsession id**：`docs/reviews/100_…`・`200_…`の「Claude Code session」等の後の先頭8字の短縮形（例：`4cbae0c2`）は、全体のidを示さないため残した。`docs/reviews/`の旧版の記録の「review session ID」（16進の長い値。例：`99_…`・`102_…`）は、旧ASCの記録が作ったレビューの識別子で、HostのsessionのUUIDではないため残した。Issueはsession idをUUIDとして挙げている。
-- **account名・session idを含まない作業用path**：`/var/tmp/r1844`・`/private/var/tmp/asc-eval-1844`等。
+- **account名・session idを含まない作業用path**：`/var/tmp/r1844`・`/private/var/tmp/asc-eval-1844`等。`/private/tmp`・`/private/var`・`/var/tmp`・`/var/folders`を含む129 fileの内訳：`docs/evidence/` 72（評価のconfig・harness・README等。`1800-review-read-scope-rest` 10、`shared-harness` 5、`1844-rule-read-bash` 5等）、`docs/reviews/` 37（`consumer-acceptance` 11と、各レビューの記録26）、`scripts/` 8、`test/` 5、`src/` 2、`v05/` 4、`skills/asc/references` 1。どれも試験の合成の値・一般の作業用path・`/private/tmp/claude-<uid>`の形で、account名・session idを含まない。
 - **macOSの利用者ごとのtmpのuid**：`/private/tmp/claude-502`等の数字（account名ではない）。`docs/evidence/1871-ad-reference-p1/config/README.md`等では、pathの長さ（byte数）の説明に使われている。
 - **試験の合成の値**：`/Users/someone`・`/private/tmp/claude-999`・`/home/other`等。
 
