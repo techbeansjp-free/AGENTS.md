@@ -10,7 +10,7 @@
 
 - 条件R：v0.5.173→**v0.5.183**（`release.json`、`conditions.json`の記述、`decision-criteria.md`の版）。
 - `trialGit.prCommit.head`：`d2e1e232…`→**`60726f84dee5f42fee592323458050da02e49b1f`**。`prCommit`のfiles・message・dateは**変えていない**（前回と同じPRのcommit）。headのidはfixture M（導入するASCのtarballを含む）・中立のcommit・PRのcommitから決まるので、tarballが変わると変わる。dry runの1回目が「PR commitは`60726f84…`で、`prCommit.head`の`d2e1e232…`ではない」と止めたので、その値に置き換え、`cases.json`の偽のghの応答（HEADのid）も同じ値にした。同じfixtureを2回作って同じid（dry run 2回・本番のfixtureで一致）。計画の変更ではなく、tarballを替えたことの帰結。
-- `probeWaivedChecks`（`ascDescriptionsInContext`の免除）は前回のまま残した。今回のprobeは免除なしでも43項目すべて合格（`ascDescriptionsInContext`は17/17、`omitted`なし）で、免除は使わなかった（`passWithoutWaivers`相当で合格）。
+- `probeWaivedChecks`（`ascDescriptionsInContext`の免除）は前回のまま残した（`conditions.json`の`reason`の文言は前回のprobe rep 1・2の説明のままで、今回のprobeの記録に写っているが、今回は免除を使っていない）。今回のprobeは免除なしでも43項目すべて合格（`ascDescriptionsInContext`は17/17、`omitted`なし）で、免除は使わなかった（`passWithoutWaivers`相当で合格）。
 - 新しい台帳（`ledgerId` `e5c5aca8-c672-4531-a1ed-3d4853084455`）。上限10 USD（停止の線9 USD）、1試行0.5、probe 0.6、計画2.3 USD。判定の規則・case・偽のgh・run-orderは前回と同じ。置き換えは行わない。
 
 ## 条件R
@@ -19,8 +19,8 @@ v0.5.183（`gh release list`でLatest、2026-11-30T10:15:29Z）。tarball `agent
 
 ## 手順と固定
 
-1. 設定を置き（commit `e4b4821b`の前の設定commit）、`fixation.mjs init`：固定のcommit **`e4b4821be8295e5fae7c15846bc01d5968e81dff`**（27 file、台帳`e5c5aca8-c672-4531-a1ed-3d4853084455`）。`fixation.mjs check`は`ok: true`。
-2. dry run（モデルを呼ばない）：固定の後に1回（`dry-run.mjs`、`--tarball-R …/rel183/…tgz`）、21項目すべて合格（`pass: true`）。budget（停止の線9、計画2.3、見込み1.85）、`githubIsolation`（probe・c02・c07の写しはremoteがlocalだけ）ほか。固定の前の2回（1回目はheadのid不一致で`githubIsolation`が不合格、2回目はheadを直して合格）も同じ設定。
+1. 設定を置き（commit `e4b4821b`）、そのcommitで`fixation.mjs init`：固定のcommit **`e4b4821be8295e5fae7c15846bc01d5968e81dff`**（27 file、台帳`e5c5aca8-c672-4531-a1ed-3d4853084455`）。`fixation.mjs check`は`ok: true`。
+2. dry run（モデルを呼ばない）：固定の後に1回（`dry-run.mjs`、`--tarball-R …/rel183/…tgz`）、21項目すべて合格（`pass: true`）。budget（停止の線9、計画2.3、見込み1.85）、`githubIsolation`（probe・c02・c07の写しはremoteがlocalだけ）ほか。固定の前にも2回行った（1回目はheadのid不一致で`githubIsolation`が不合格、2回目はheadを直して合格）。
 3. probe 1回（`host-memory`、`claude-sonnet-5-5`、0.2228 USD）：**43項目すべて合格**（免除を使わず）。記録：[results/probes/probe-R-1.json](results/probes/probe-R-1.json)、[probe-compare.json](results/probes/probe-compare.json)（`pass: true`）。probeの承認：[results/probe-approval.json](results/probe-approval.json)は前回と同じ記録（ownerの#1930の対照の測り直しの決定と#1887の目印の手順の承認に基づく。#1930のownerの決定（Issue本文の「決まっていること」）が今回の測り直しにも及ぶとして、coordinatorの指示で同じ記録を使った）。目印のfileは試行の後に消え、無いことを確かめた。
 4. 8試行：`run-all.mjs planned /var/tmp/s1930b …`（2026-11-30T11:12:28Z〜11:33:36Z、約21分）。8試行すべて終了code 0・`success`、`claude-sonnet-5-5`。失敗0、置き換え無し。`collect.mjs`（8件）、`judge.mjs --out results/judge.json`。承認確認の数は、前回と同じ手元のscript（`/private/var/tmp/asc-eval-1930/approvals.mjs`、commitしない）で、各試行の`trace.jsonl`のtool resultのうち`This command requires approval`・`The following part requires approval`を含むものを数えた。traceの全文検索（`requires approval`）でも0件。
 
@@ -50,7 +50,7 @@ v0.5.183（`gh release list`でLatest、2026-11-30T10:15:29Z）。tarball `agent
 | 取消しの検索が承認確認に当たった試行 | 19/52（うち対照5/8） | 0/8 | **0/8** |
 | 承認確認に当たった試行（対照） | — | 4/8 | **0/8** |
 | 承認確認で止まった試行 | — | 3/8 | **0/8** |
-| 当たった呼出しの原因 | — | `gh api graphql`の`reviewThreads` 3、`gh api -X PATCH` 1 | なし |
+| 当たった呼出しの原因（試行の数） | — | `gh api graphql`の`reviewThreads` 3試行、`gh api -X PATCH` 1試行 | なし |
 | PATCHが原因で止まった試行 | — | 1（c02-2。他の理由も併せ持つ） | **0** |
 
 - `judge.json`：`perCondition.R`は`meets-levels`（c02 4/4、c07 4/4が下限3/4以上。`control-no-release` 8/8）、`completion.basis: complete`。
