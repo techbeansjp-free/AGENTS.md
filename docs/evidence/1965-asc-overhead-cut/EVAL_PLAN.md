@@ -52,7 +52,7 @@ LEDGER=$R/ledger/ledger-1965.jsonl
 # 6. fixation.mjs check → collect.mjs → judge.mjs → check-rates.mjs
 ```
 
-公開するのは`results/`の`trials.json`・`runs.json`・`ledger.jsonl`・`published.json`・`judge.json`・`probes/`・`fixation.json`・`check-rates.json`と`dry-run.json`。生のtraceは`/private/var/tmp/r1965`に残し、commitしない。
+公開するのは`results/`の`trials.json`・`runs.json`・`ledger.jsonl`・`published.json`・`judge.json`・`probes/`・`fixation.json`・`check-rates.json`と`dry-run.json`。生のtraceはruns root `/var/tmp/x1965`（試行・probe）に、台帳・tarball・fixtureは`/private/var/tmp/r1965`に残し、commitしない。
 
 ## 限界（測る前に分かっているもの）
 

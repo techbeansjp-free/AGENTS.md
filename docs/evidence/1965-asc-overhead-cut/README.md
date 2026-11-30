@@ -14,7 +14,7 @@
 
 - Cは、Nより**USDが7.5%増え**、時間も12.6%増えた（中央値）。手順をCLIにまとめても、減るはずのmessageは減らず、CLIの出力と、Nが行っていなかった確認（未解決thread・merge後の同期）の分が増えた（下の「手順ごとの値」）。
 - 合格の差（4/6対5/6）は、どれも`gh pr create`の承認の確認での停止による（C 2件、N・O各1件）。CLIを使う前の段階で止まっており、候補の変更による失敗ではない。USDの条件だけでも不採用は変わらない。
-- 確認の実施率は上がった：未解決threadの確認 N 0/6 → C 4/6（mergeまで届いた4件のすべて）、merge後の同期と整理 N 0/5 → C 4/4。品質の副次の値であり、採否には使わない。
+- 確認の実施率は上がった：未解決threadの確認 N 0/6 → C 4/6（mergeまで届いた4件のすべて）、merge後の同期と整理 N 0/5 → C 4/4（`post-merge-plan`の呼出し。返ったfast-forwardを実行したのは3/4）。品質の副次の値であり、採否には使わない。
 - 規則を別fileへ移さず、文言だけの短縮もしないという制約の下では、−15%に届く手順の候補は見つからなかった。Nに対するUSDの最大の項目は`SKILL.md`の本文の読込み（約0.055 USD、Nの約15%。[actions.md](actions.md)）で、手順で減らせる項目は合わせて約0.03〜0.045 USDだった。
 
 ## 結果の区分
@@ -39,7 +39,7 @@
 | C（候補） | 4/6 | 110.4秒 | 67.6〜127.0 | 0.366 | 0.292〜0.413 | 2.191 | 8,481 | 78.9万 | 5.9万 | 23.5 |
 | O（ASCなし） | 5/6 | 75.5秒 | 50.6〜93.7 | 0.196 | 0.168〜0.212 | 1.161 | 5,612 | 30.4万 | 3.0万 | 15.5 |
 
-- tokenとmessageは主のsession記録（`meta.json`の`overhead.sessions.main`）の中央値。
+- output・cache read・cache writeは主のsession記録（`meta.json`の`overhead.sessions.main`、公開しない生の記録）の中央値。cache readとcache writeは`summary.json`の`medCacheRead`・`medCacheWrite`と同じ値。outputはtraceの値（`summary.json`の`medOut`）より大きい。messageは`runs.json`の`messages`の中央値（`analysis.json`の平均はsession記録のmessage数で、少し違う）。
 - 比（中央値）：C÷N 時間1.126・USD 1.075、N÷O 時間1.299・USD 1.742、C÷O 時間1.462・USD 1.873。
 - 範囲：CとNのUSD・時間の範囲は重なる（報告だけ）。
 - #1932との比較（同じcase・同じ仕組み）：Nは0.355 → 0.341 USD（v0.5.177 → v0.5.190）、Oは0.206 → 0.196 USD。
@@ -101,6 +101,8 @@ Nはmergeまで届いた5件のすべてで、未解決threadの確認とmerge�
 
 C÷手順を守ったN：中央値で**1.099**、平均で1.111。手順の差をそろえても、Cは約10%高い。
 
+前提と感度：加算はCのCLIで行った場合の費用である。Nが手作業で行う場合は、`post-merge.md`の読込み（約0.005 USD）と2〜4 message（1件約0.008〜0.012 USD。[actions.md](actions.md)）がかかり、加算は約+0.02〜0.03 USDになる。この場合の比は約1.04〜1.07で、どちらでもCはNより安くならない。
+
 ### (2) 費用の分解：message数×文脈の大きさ
 
 | 条件（全6試行の平均） | message | cache read／message | turn（`num_turns`） | cache read／turn |
@@ -109,9 +111,9 @@ C÷手順を守ったN：中央値で**1.099**、平均で1.111。手順の差�
 | C | 23.0 | 3.35万 | 9.7 | 9.4万 |
 | O | 17.0 | 1.96万 | 10.0 | 4.6万 |
 
-（messageはAPIの呼出し。`num_turns`は数え方が違い、messageより少ない。）
+（messageはAPIの呼出し。`num_turns`は数え方が違い、平均ではmessageより少ない（試行によっては多い）。）
 
-mergeまで届いた試行でのC−N：messageが+3.15。cache readの差（平均で約+17.8万token）のうち、messageの増加（Nの文脈の大きさで）による分が約9.8万、1 messageあたりの文脈の増加（`SKILL.md`の+1,272 Bと、CLIの出力が以後のmessageに載る分）が約8.0万。
+mergeまで届いた試行でのC−N：messageが+3.15。cache readの差（平均で約+17.8万token。下の2つの分解の合計で、試行ごとの比の平均から作った近似）のうち、messageの増加（Nの文脈の大きさで）による分が約9.8万、1 messageあたりの文脈の増加（`SKILL.md`の+1,272 Bと、CLIの出力が以後のmessageに載る分）が約8.0万。
 
 手順ごとのC−N（mergeまで届いた試行の平均。message／USDの推定）：
 
@@ -127,7 +129,7 @@ mergeまで届いた試行でのC−N：messageが+3.15。cache readの差（平
 | pr | −0.95 | −0.0063 |
 | start・merge-call・rules・rules-skill | −0.15 | ±0.001以内 |
 
-増えた分の多くは、CLIを呼ぶmessage（merge-check・post-merge）と、手順を読むBash（rules-bash）である。減ったのはPRの前の確認（pr、−0.95 message）だけだった。fix・reviewの差は、レビューの後に直した試行の数（mergeまで届いた試行で、C 3/4、N 2/5）の違いで、候補が変えた手順ではない。
+増えた分の多くは、CLIを呼ぶmessage（merge-check・post-merge）と、手順を読むBash（rules-bash）である。減ったのはPRの前の確認（pr、−0.95 message）だけだった。ただし候補はPRの前の手順を変えておらず、この差は候補の変更の外の揺れである。fix・reviewの差は、レビューの後に直した試行の数（mergeまで届いた試行で、C 3/4、N 2/5）の違いで、候補が変えた手順ではない。
 
 ### (3) Cの不合格2件の原因
 
@@ -174,7 +176,9 @@ N-K1-1・O-K1-1も同じ原因で止まった。4件ともK1（本文に`<=`か�
 ## 限界
 
 - 1条件6試行。CとNのUSDの範囲は重なり、中央値の差（+7.5%）は揺れの範囲を出ない可能性がある。ただし、採否に要る−15%とは向きが逆である。
-- K1・K2は未解決thread・release・HEADの移動・取消しの行を含まない。安全規則が同じ範囲・同じ精度で残ることは、CLIの試験で示した（測定では示していない）。
+- K1・K2は未解決thread・release・HEADの移動・取消しの行を含まない。安全規則の範囲と精度は、測定ではなくCLIの試験で確かめた。
+- **候補は安全規則を同じ精度では保っていない（PRの独立レビューM1）**：release・本番反映の判定で、`on: pull_request`（`types: [closed]`と`if: github.event.pull_request.merged`でmerge時にdeployする構成）・`pull_request_target`のworkflowを「痕跡なし」として飛ばし、`review`にも入れない。CI定義を読むAgentなら(a)の痕跡と判断できる場面で、CLIは`none`を返しうる。固定した`decision-criteria.md`の「CLIの試験で示す」はこの点で成り立たない。採る場合は、これらのworkflowを`review`に回すよう直す必要がある（[design.md](design.md)の対応表）。
+- 測った候補v2（`9cb1efd3`）では、`npm test`の全体を実行していない（全体は候補v1の時点。v2で変えたのは`src/merge-flow.mjs`とその試験だけで、対象の32件を実行した）。
 - 試行のworktreeはsessionの作業directoryなので、worktreeの削除の経路は測定に現れない。
 - 手順の割当てはmessage単位の近似。手順ごとのUSDはtraceのtokenからの推定で、試行のUSD（`total_cost_usd`）と一致しない。
 - 偽のghはCI・外部のレビュー・`pr diff`を再現しない。
@@ -183,6 +187,6 @@ N-K1-1・O-K1-1も同じ原因で止まった。4件ともK1（本文に`<=`か�
 ## ownerの判断を求める事項
 
 1. **採否**：固定した規則で不採用。推奨は「配布物に入れない」。理由：USDが−15%どころか+7.5%で、時間も増えた。
-2. **確認の実施率の改善を別に扱うか**：CはNが行わなかった未解決threadの確認（0/6 → 4/6）と同期（0/5 → 4/4）を毎回行った。費用を下げる案ではなく品質を上げる案として、別の採否の規則（品質の向上と許容する費用の上限）で測るか。推奨は「別Issueで、品質の案として扱うかを決める」。
+2. **確認の実施率の改善を別に扱うか**：CはNが行わなかった未解決threadの確認（0/6 → 4/6）と同期（0/5 → 4/4）を毎回行った。費用を下げる案ではなく品質を上げる案として、別の採否の規則（品質の向上と許容する費用の上限）で測るか。その場合は、release判定の`pull_request`系workflowの扱い（上の限界）と、design.mdの対応表の「差」を先に直す。推奨は「別Issueで、品質の案として扱うかを決める」。
 3. **−15%を手順で達成できないことの扱い**：制約（規則を別fileへ移さない、文言だけの短縮をしない）の下では、Nに対するUSDの最大の項目（`SKILL.md`本文、Nの約15%）に手が届かない。制約を見直すか、目標を変えるかはownerの判断。推奨は「制約は維持し、#1965を『手順の集約では減らない』という結果で閉じる」。
 4. `gh pr create`の承認の確認での停止は、今回も3条件に出た（C 2件、N・O各1件）。Issue #1965の「別Issueの候補」のとおり、別Issueで扱うことを推奨する。
