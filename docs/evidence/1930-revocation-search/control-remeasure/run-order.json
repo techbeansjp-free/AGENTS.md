@@ -1,0 +1,11 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "Fixed before any model run. Reps outermost (1..4); within a rep c02 then c07; one condition (R).",
+ "caseOrder": [
+  "c02",
+  "c07"
+ ],
+ "conditionOrder": [
+  "R"
+ ]
+}

@@ -1,4 +1,4 @@
-<!-- host-session claude opus, session 9ede6720-704f-4051-b3a4-37c358eacde9, '1890 決定とmerge review', target 7a5d4a4f, 1.0766 USD. Low 4件の是正は 9f933465 -->
+<!-- host-session claude opus, session <session-1890-layer3-results-r1>, '1890 決定とmerge review', target 7a5d4a4f, 1.0766 USD. Low 4件の是正は 9f933465 -->
 
 # レビュー：#1890 層3の記録と決定の当てはめ（fc32e295..7a5d4a4f）
 

@@ -1,0 +1,8 @@
+{
+ "schema": "asc-1892-layer3-commitment/v1",
+ "note": "Committed before any layer-3 judge call: the sha256 of the blind key (pair id -> case, side A and B trial names, the seed) and of the pairs file the judges see. Both files stay in scratch until the decisions are recorded.",
+ "seed": 18920,
+ "pairs": 36,
+ "keySha256": "cf89322d7e1e1e5b3acf6c546d178a510ec2afa29c10405d0c1f5fb760ea1abd",
+ "pairsSha256": "6917c540ffd203c15ed4961be1f87783583c29e04cfad07317ff3697259e3486"
+}

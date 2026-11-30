@@ -1,0 +1,24 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here for that condition.",
+ "K": {
+  "kind": "candidate",
+  "asset": "agent-skill-chain-0.5.163.tgz",
+  "assetSha256": "0e93f415185c2f18f80aba80d51a4e129b14f3a913069dadfc27d211196ba2ba",
+  "packedFromCommit": "fe4075a711c1c344920e77f2b095eafa6d11c344",
+  "packCommand": "node <scratch>/candidate.mjs fe4075a711c1c344920e77f2b095eafa6d11c344 <scratch>/K --reference docs/evidence/1892-motion-video-eval/candidate/video.md=skills/asc/references/video.md --entry docs/evidence/1892-motion-video-eval/candidate/entry.txt --skill skills/asc/SKILL.md --after 'UI・API・業務ルール・永続化・入力境界を変更する場合は、分担・実装前に' --version=0.5.163 --max-entry-bytes 200 (candidate.mjs = the generic candidate builder of #1890, docs/evidence/shared-harness/candidate.mjs in that Issue's branch, sha256 5a8672ceaf4c7083192612802deb65c3001ef341d65afb73a4bf08d3d74dee5a, with its one import of REPO_ROOT replaced by this worktree's path; not copied into this repository)",
+  "note": "条件K。v0.5.163のsource（fe4075a7）に動画のreferenceと入口の1文を足した評価用の候補。公開しない。この測定だけに使う。mainの配布Skillは変えない。",
+  "baseRelease": "v0.5.163 (GitHub Release, Latest on 2026-11-30; source-commit.txt and the release notes name fe4075a7)",
+  "differsFromReleaseOnly": ["package.json", "release-identity.json", "skills/asc/SKILL.md", "skills/asc/references/video.md", "src/runtime-files.json"],
+  "differsNote": "Confirmed on 2026-11-30: the packed tarball and the GitHub Release v0.5.163 asset were unpacked and compared with diff -rq; only these files differ (SKILL.md: the 187-byte entry paragraph, 34,566 -> 34,753 bytes; video.md: new, 3,064 bytes)."
+ },
+ "B": {
+  "kind": "release",
+  "tag": "v0.5.163",
+  "targetCommit": "fe4075a711c1c344920e77f2b095eafa6d11c344",
+  "asset": "agent-skill-chain-0.5.163.tgz",
+  "assetSha256": "4c12c639c2712149ec981d28abe5f245c59b9b5c20fc7882468fbabbcf0bfb1b",
+  "verified": "2026-11-30: gh release download v0.5.163 (Latest in gh release list); the sha256 of the tarball equals its line in SHA256SUMS, the asset digest of the release and the Package SHA256 of the release notes (Source fe4075a7, Verified PR #1920); source-commit.txt names fe4075a7.",
+  "note": "条件B＝現行のリリース版（固定の時点でLatestのGitHub Release）。"
+ }
+}

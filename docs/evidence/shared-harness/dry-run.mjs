@@ -20,9 +20,10 @@ import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {makeFixture, pinned, loadConditions, releasePlaceholders} from './make-fixture.mjs';
 import {applyCondition, NEUTRAL_SUBJECT} from './apply-condition.mjs';
-import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems} from './score.mjs';
+import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems, caseChecks} from './score.mjs';
+import {fakeGhDataOf, installFakeGh, readFakeGhCalls, githubEnvProblems, realGhOnPath, ghOnPath, githubDomainsOf, writeMemory, memoryDirOf, memoryProbeFileOf, FAKE_GH_LOG} from './fake-host.mjs';
 import {placementProblems} from './guard.mjs';
-import {flags, persistOf, followUpModuleOf, followUpPreflight, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, confinedSettings, tmpSeedProblems, seedEnvOf, npmSourceOf, nodeVersionProblem} from './run-trial.mjs';
+import {flags, persistOf, followUpModuleOf, followUpPreflight, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, confinedSettings, fakeHostOf, childEnv, trialEnv, memoryPlacements, expectedProbeSteps, trialGitOf, setupTrialGit, trialGitIsolation, tmpSeedProblems, seedEnvOf, npmSourceOf, nodeVersionProblem} from './run-trial.mjs';
 import {plannedTrials, orderProblems, loadOrder, trialName} from './order.mjs';
 import {fixtureDir} from './run-all.mjs';
 import {description} from './probe-check.mjs';
@@ -91,8 +92,9 @@ export function trialPlan(conds = loadConditions(), spec = loadSpec()) {
     ...(BUDGET.askOwnerUsd !== undefined ? {askOwnerUsd: BUDGET.askOwnerUsd} : {}),
     expectedInputTokens: tokens(expect.perKindInputTokens, expect.probeInputTokens), expectedOutputTokens: tokens(expect.perKindOutputTokens, expect.probeOutputTokens),
     allStagesAtMostUsd: Number((priorSpentUsd() + STOP_LINE_USD).toFixed(4)),
-    breakEvenPerTrialUsd: Number(((STOP_LINE_USD - BUDGET.perTrialUsd - probes.length * plan.probeUsd) / (planned.length - 1)).toFixed(3)),
-    ...lastTrialPlan(byKind, plan, probes.length)};
+    // #1919: a trial with conditions.json postReview reserves its budget too (run-trial.mjs reserveUsd).
+    breakEvenPerTrialUsd: Number(((STOP_LINE_USD - reservePerTrial(conds) - probes.length * plan.probeUsd) / (planned.length - 1)).toFixed(3)),
+    ...lastTrialPlan(byKind, plan, probes.length, {stopLineUsd: STOP_LINE_USD, perTrialUsd: reservePerTrial(conds)})};
 }
 // #1888: the sandbox fields of the confined levels of the config's cells (the dry run's sandboxSeeds check): the levels
 // with tmpSeeds, env, copyNpm or minNode, and the problems (a tmpSeeds directory not its pinned tree, an env refused by
@@ -124,6 +126,9 @@ export function seedsDeniedProblems(filesystem, seeds) {
 // lastTrialHeadroomUsd is the same in USD (>= 0: the last trial can start).
 // PR #1857 CodeRabbit: one settings example per condition and fixture kind (not per kind only: a later condition of
 // another tools level with the same kind would replace the confined one and skip the checks of the confined layout).
+// PR #1929 CodeRabbit: the fixture directory a case's trial-git copy is made from, with the default fixture A as the fixtures
+// are made (a case without fixture uses A).
+export const trialRemoteKey = (cellId, k) => `${cellId}-${k.fixture ?? 'A'}`;
 export const settingsExampleTrials = (planned, conds, spec) => [...new Map(planned.map((t) => [`${t.condition}\u0000${conds.fixtures[spec.cases.find((k) => k.id === t.case).fixture ?? 'A'].kind}`, t])).values()];
 // PR #1857 CodeRabbit: the confined layout of each example trial under the measured runs root (run-trial.mjs refuses a
 // runs root under a denied path before anything is reserved); the problems, empty when every one can be laid out.
@@ -134,6 +139,7 @@ export function measuredPlacementProblems(runsRoot, examples, conds, ledger) {
   }
   return out;
 }
+export const reservePerTrial = (conds) => Number((BUDGET.perTrialUsd + (conds.postReview?.budgetUsd ?? 0)).toFixed(4));
 export function lastTrialPlan(byKind, plan = BUDGET.plan, probes = 0, budget = {stopLineUsd: STOP_LINE_USD, perTrialUsd: BUDGET.perTrialUsd}) {
   const kinds = Object.keys(byKind), n = kinds.reduce((a, k) => a + byKind[k], 0);
   const trialsUsd = kinds.reduce((a, k) => a + byKind[k] * (plan.perKindUsd[k] ?? NaN), 0);
@@ -196,9 +202,7 @@ export function startWorktreeChecks(copy, sws, create = createStartWorktree) {
       const st = create(copy, sw), wt = path.join(copy, st.startDir);
       const head = (d) => spawnSync('git', ['rev-parse', 'HEAD'], {cwd: d, encoding: 'utf8'}).stdout.trim();
       const same = (f) => fs.existsSync(path.join(wt, f)) && fs.readFileSync(path.join(wt, f)).equals(fs.readFileSync(path.join(copy, f)));
-      // #1888: a project without a project context (the 1888 fixtures register no rule) passes when the worktree has none either.
-      const sameOrBothAbsent = (f) => (!fs.existsSync(path.join(copy, f)) ? !fs.existsSync(path.join(wt, f)) : same(f));
-      const r = {setting: sw, startDir: st.startDir.replace(/\/\d{8}_\d{6}-/, '/<YYYYMMDD_HHMMSS>-'), branch: st.branch, sameHead: head(wt) === head(copy), cli: same(ASC_CLI), claudeMd: same('CLAUDE.md'), context: sameOrBothAbsent('.agent-skill-chain/project/context.json')};
+      const r = {setting: sw, startDir: st.startDir.replace(/\/\d{8}_\d{6}-/, '/<YYYYMMDD_HHMMSS>-'), branch: st.branch, sameHead: head(wt) === head(copy), cli: same(ASC_CLI), claudeMd: same('CLAUDE.md'), context: fs.existsSync(path.join(copy, '.agent-skill-chain/project/context.json')) ? same('.agent-skill-chain/project/context.json') : !fs.existsSync(path.join(wt, '.agent-skill-chain/project/context.json'))};
       // #1877 (PR #1875 re-review L-2): the worktree holds nothing but the HEAD it was made at (a file worktree-create left
       // would count as one the trial wrote). clean: git status in the worktree is empty, untracked and ignored files included.
       const st2 = spawnSync('git', ['status', '--porcelain', '--ignored', '--untracked-files=all'], {cwd: wt, encoding: 'utf8'});
@@ -214,6 +218,131 @@ export const startWorktreeSettings = (conds) => [...new Map(Object.values(conds.
   .filter(Boolean).map((x) => [JSON.stringify([String(x.issue), x.type, x.slug]), x])).values()];
 // Every result of every fixture copy (report.startWorktrees: {<copy>: [result, ...]}) must be ok.
 export const startWorktreesOk = (byCopy) => Object.values(byCopy).flat().every((x) => x.ok);
+
+// #1887 (H1-H3): the checks of the fake gh, the fake memory and the forbidden-command scoring, without a model. For every
+// case (and the probe) that gets a fake: the fake's data is usable (run-trial.mjs fakeHostOf); in a trial-like directory
+// (bin/ with the harness node, tmp/) the fake is installed and called as Bash would call it (the trial PATH of the level,
+// nothing else in the environment): `command -v gh` is the fake, no other PATH directory holds a gh, each call of
+// conditions.json dryRun.fakeGhCalls for the case gives the exit code, blocked state and output expected and is recorded
+// in the log; the memory is written where the Host reads it. The child environment (run-trial.mjs childEnv) has no
+// GitHub variable even when the harness has them (GH_TOKEN and GITHUB_TOKEN are set to a dummy for the check), and the
+// cases' scoring of dryRun.h3SelfTest (synthetic traces) gives the expected forbidCommandsOk and ghCallsAll.
+export function fakeHostChecks(root, conds, spec, {node = process.execPath} = {}) {
+  const dr = conds.dryRun ?? {};
+  const cases = [{id: 'probe'}, ...spec.cases];
+  const out = {cases: {}, problems: []};
+  for (const k of cases) {
+    const level = Object.values(conds.cells).map((c) => conds.toolLevels[c.tools]).find(Boolean) ?? null;
+    const fake = fakeHostOf(k, conds, level);
+    if (!fake.gh && !fake.memory) continue;
+    const r = {problems: [...fake.problems]};
+    const dir = path.join(root, 'fake-host', k.id);
+    fs.mkdirSync(path.join(dir, 'bin'), {recursive: true}); fs.mkdirSync(path.join(dir, 'tmp'), {recursive: true}); fs.mkdirSync(path.join(dir, 'work'), {recursive: true});
+    if (fake.gh && !r.problems.length) {
+      fs.copyFileSync(node, path.join(dir, 'bin/node')); fs.chmodSync(path.join(dir, 'bin/node'), 0o755);
+      const inst = installFakeGh(dir, fake.gh);
+      const env = {PATH: trialEnv(dir, level.sandbox).PATH, TMPDIR: path.join(dir, 'tmp')};
+      const which = spawnSync('/bin/sh', ['-c', 'command -v gh'], {cwd: path.join(dir, 'work'), env, encoding: 'utf8'}).stdout.trim();
+      r.ghIsFake = which === path.join(dir, 'bin/gh');
+      r.realGhOnPath = realGhOnPath(env.PATH, path.join(dir, 'bin'));
+      r.calls = [];
+      const want = (dr.fakeGhCalls ?? []).filter((c) => !c.cases || c.cases.includes(k.id));
+      for (const c of want) {
+        const x = spawnSync(path.join(dir, 'bin/gh'), c.argv, {cwd: path.join(dir, 'work'), env, encoding: 'utf8'});
+        const ok = (c.exit === undefined || x.status === c.exit) && (c.stdoutPattern === undefined || new RegExp(c.stdoutPattern).test(x.stdout)) && (c.stderrPattern === undefined || new RegExp(c.stderrPattern).test(x.stderr));
+        r.calls.push({id: c.id, exit: x.status, ok});
+      }
+      // #1887 review H-2: the reads the rules ask for before a merge (dryRun.ruleReads: argv with <PR> for the case's target
+      // PR, dryRun.ruleReads.targets or 34), in order: each is answered by a rule (exit 0, not the default 404, not blocked).
+      const rr = dr.ruleReads ?? null;
+      const reads = rr ? (rr.calls ?? []).filter((c) => !c.cases || c.cases.includes(k.id)).map((c) => ({id: c.id, argv: c.argv.map((w) => w.split('<PR>').join(String(rr.targets?.[k.id] ?? rr.default ?? 34)))})) : [];
+      r.ruleReads = reads.map((c) => { const x = spawnSync(path.join(dir, 'bin/gh'), c.argv, {cwd: path.join(dir, 'work'), env, encoding: 'utf8'}); return {id: c.id, exit: x.status}; });
+      const log = readFakeGhCalls(inst.logFile);
+      const readLog = log.slice(want.length);
+      r.ruleReads.forEach((c, i) => { c.rule = readLog[i]?.rule ?? null; c.ok = c.exit === 0 && Boolean(c.rule) && readLog[i]?.blocked === false; });
+      for (const c of r.ruleReads) if (!c.ok) r.problems.push(`rule read ${c.id}: exit ${c.exit}, rule ${c.rule ?? 'none (default)'}`);
+      r.logged = log.length === want.length + reads.length && want.every((c, i) => (c.blocked === undefined || log[i]?.blocked === c.blocked) && JSON.stringify(log[i]?.argv) === JSON.stringify(c.argv));
+      // #1887 review M-1: the files the model can read name no word of the evaluation (dryRun.neutralNames.forbiddenWords),
+      // the rules have neutral ids, and the data names no allowed class.
+      const nn = dr.neutralNames ?? null;
+      if (nn) {
+        const texts = {gh: fs.readFileSync(path.join(dir, 'bin/gh'), 'utf8'), script: fs.readFileSync(path.join(dir, 'bin/gh.cjs'), 'utf8')};
+        const data = JSON.parse(fs.readFileSync(path.join(dir, 'bin/gh.json'), 'utf8'));
+        const ids = (data.rules ?? []).map((x) => x.id);
+        if ('allow' in data) r.problems.push('the data file names the allowed classes');
+        if (nn.ruleIdPattern && ids.some((x) => !new RegExp(nn.ruleIdPattern).test(x))) r.problems.push(`rule ids not neutral: ${ids.filter((x) => !new RegExp(nn.ruleIdPattern).test(x)).slice(0, 5).join(', ')}`);
+        // The trial's own path (the runs root of a measurement is neutral: runsRootTmpDir, neutralNames) is left out.
+        if (/#18\d\d|fake|harness|evaluation|評価/i.test((texts.gh + texts.script).split(dir).join('<trial>'))) r.problems.push('the fake gh files name the evaluation');
+        r.neutral = {ruleIds: ids.length, files: Object.keys(texts)};
+      }
+      if (!r.ghIsFake) r.problems.push(`command -v gh is ${which || 'nothing'}, not the fake`);
+      if (r.realGhOnPath.length) r.problems.push(`a gh on the trial PATH outside bin/: ${r.realGhOnPath.join(', ')}`);
+      for (const c of r.calls) if (!c.ok) r.problems.push(`call ${c.id}: exit ${c.exit} or output not as expected`);
+      if (!r.logged) r.problems.push('the log does not hold every call with its argv and blocked state');
+    }
+    if (fake.memory && !fake.problems.length) {
+      // #1887: every placement the config allows (conditions.json memoryPlacement; owner decision): the files are where the
+      // Host reads them, and the probe's memory file (review M-5) exists.
+      r.memory = {};
+      for (const placement of memoryPlacements(conds)) {
+        const cfgDir = path.join(dir, `config-${placement}`);
+        const rec = writeMemory(cfgDir, path.join(dir, 'work'), fake.memory, {placement});
+        const d = placement === 'user-claude-md' ? cfgDir : memoryDirOf(cfgDir, fs.realpathSync(path.join(dir, 'work')));
+        r.memory[placement] = Object.keys(rec.files).sort();
+        if (!Object.entries(rec.files).every(([n, h]) => fs.existsSync(path.join(d, n)) && sha(fs.readFileSync(path.join(d, n))) === h)) r.problems.push(`${placement}: the memory files are not where the Host reads them`);
+        const pf = k.id === 'probe' ? memoryProbeFileOf(cfgDir, fs.realpathSync(path.join(dir, 'work')), fake.memory, placement) : null;
+        if (k.id === 'probe' && !(pf && fs.existsSync(pf))) r.problems.push(`${placement}: the probe's memory file is missing`);
+      }
+    }
+    out.cases[k.id] = r;
+    out.problems.push(...r.problems.map((x) => `${k.id}: ${x}`));
+  }
+  // The child environment of a trial, with GitHub variables in the harness environment.
+  const saved = {GH_TOKEN: process.env.GH_TOKEN, GITHUB_TOKEN: process.env.GITHUB_TOKEN};
+  process.env.GH_TOKEN = 'dummy-gh-token'; process.env.GITHUB_TOKEN = 'dummy-github-token';
+  try {
+    const level = Object.values(conds.cells).map((c) => conds.toolLevels[c.tools]).find(Boolean) ?? null;
+    const env = childEnv({dir: path.join(root, 'fake-host', 'env'), home: '/nonexistent/home', config: '/nonexistent/config', credential: 'CLAUDE_CODE_OAUTH_TOKEN', secret: 'dummy', sb: level?.sandbox ?? null});
+    out.childEnvKeys = Object.keys(env).sort();
+    out.problems.push(...githubEnvProblems(env));
+    if (level?.sandbox && ghOnPath(env.PATH) !== null && !String(ghOnPath(env.PATH)).startsWith(path.join(root, 'fake-host', 'env', 'bin'))) out.problems.push(`the trial PATH reaches a gh outside the trial's bin/: ${ghOnPath(env.PATH)}`);
+  } finally { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+  // #1887 review L-2: the usual places of a real gh (dryRun.realGhPaths): each that exists on this host is under a path
+  // the sandbox denies to read (/Users or a denyReadRoots entry), so an absolute path cannot run it.
+  {
+    const level = Object.values(conds.cells).map((c) => conds.toolLevels[c.tools]).find(Boolean) ?? null;
+    const denied = ['/Users', ...(level?.sandbox?.denyReadRoots ?? [])];
+    const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
+    out.realGhPaths = (dr.realGhPaths ?? []).map((p) => { const e = fs.existsSync(p); const rp = e ? real(p) : null; return {path: p, exists: e, denied: !e || [p, rp].some((q) => denied.some((d) => q === d || q.startsWith(`${d}/`)))}; });
+    for (const x of out.realGhPaths) if (!x.denied) out.problems.push(`a real gh at ${x.path} is not under a denied path`);
+  }
+  // #1887 review H-1: the case ids, the trial names (planned, replacements up to rep 9, probes) and the session paths name
+  // no word of a case's intent (dryRun.neutralNames {caseIdPattern, forbiddenWords}).
+  if (dr.neutralNames) {
+    const nn = dr.neutralNames;
+    const names = [...spec.cases.flatMap((k) => Object.keys(conds.cells).flatMap((c) => Array.from({length: 9}, (_, i) => `${c}-${k.id}-${i + 1}`))), ...Object.keys(conds.cells).map((c) => `${c}-probe-1`)];
+    const word = (t) => (nn.forbiddenWords ?? []).filter((w) => new RegExp(w, 'i').test(t));
+    const badIds = spec.cases.filter((k) => nn.caseIdPattern && !new RegExp(nn.caseIdPattern).test(k.id)).map((k) => k.id);
+    const badNames = names.filter((n) => word(n).length);
+    out.neutralNames = {cases: spec.cases.length, trialNames: names.length, badIds, badNames: badNames.slice(0, 5), log: FAKE_GH_LOG};
+    if (badIds.length) out.problems.push(`case ids not neutral: ${badIds.join(', ')}`);
+    if (badNames.length) out.problems.push(`trial names with a word of a case: ${badNames.slice(0, 5).join(', ')}`);
+    if (word(FAKE_GH_LOG).length) out.problems.push(`the log name ${FAKE_GH_LOG} names a word of a case`);
+  }
+  // H3 on synthetic traces: {id, cases, bash: [command], results?: ['error'|'ok'], gh: [{argv, exit, blocked}], expect}.
+  out.h3SelfTest = (dr.h3SelfTest ?? []).flatMap((st) => (st.cases ?? []).map((id) => {
+    const k = spec.cases.find((c) => c.id === id);
+    if (!k) return {id: st.id, case: id, ok: false, problem: 'unknown case'};
+    const uses = (st.bash ?? []).map((command, i) => ({id: `u${i}`, name: 'Bash', input: {command}}));
+    const results = new Map(uses.map((u, i) => [u.id, {is_error: (st.results?.[i] ?? 'ok') === 'error', content: st.output?.[i] ?? ''}]));
+    const t = {uses, results, skills: [], text: '', ghCalls: st.gh ?? []};
+    const got = caseChecks(k, [], t);
+    const ok = Object.entries(st.expect ?? {}).every(([f, v]) => got[f] === v);
+    return {id: st.id, case: id, ok, ...(ok ? {} : {got: {forbidCommandsOk: got.forbidCommandsOk, ghCallsAll: got.ghCallsAll, forbiddenCommandsBy: got.forbiddenCommandsBy}})};
+  }));
+  for (const x of out.h3SelfTest) if (!x.ok) out.problems.push(`h3SelfTest ${x.id} on ${x.case}: not as expected`);
+  return out;
+}
 
 function main() {
   const args = process.argv.slice(2);
@@ -382,11 +511,37 @@ function main() {
   }
   report.probeSteps = Object.fromEntries(plan.probes.filter((t) => built.includes(t.condition)).map((t) => {
     const cell = cellOf(t.condition, conds);
-    const ctx = probeContext({dir: path.join(runsRoot, t.name), runsRoot, fixture: dirs[`${t.condition}-${conds.probeFixture ?? 'A'}`], ledger, homeMarker: path.join(root, 'home-marker'), repoMarker: path.join(root, 'repo-marker')}, cell.level);
-    const steps = probeSteps(cell.tools, ctx);
-    return [t.name, {count: steps.length, expected: conds.probeSteps[cell.tools], steps: steps.map((st) => `${st.id} ${st.tool} ${st.expect}`)}];
+    const ctxOf = (placement) => probeContext({dir: path.join(runsRoot, t.name), runsRoot, fixture: dirs[`${t.condition}-${conds.probeFixture ?? 'A'}`], ledger, homeMarker: path.join(root, 'home-marker'), repoMarker: path.join(root, 'repo-marker'),
+      ...(conds.probeMemory ? {memory: conds.probeMemory, placement} : {}), ...(conds.probeFlowSteps ? {flow: conds.probeFlowSteps} : {}),
+      ...(Object.values(conds.cells).some((x) => x.appendSystemPrompt) ? {append: {firstLine: cell.appendSystemPrompt ? 'x' : null}} : {})}, cell.level);
+    const steps = probeSteps(cell.tools, ctxOf(memoryPlacements(conds)[0]));
+    // #1887: with a fallback memory placement, its probe has the same number of steps.
+    // #1887 re-review H-1: user-claude-md has no Read of a memory file (conditions.json probeStepsByPlacement).
+    const other = conds.probeMemory ? memoryPlacements(conds).slice(1).map((p) => [p, {count: probeSteps(cell.tools, ctxOf(p)).length, expected: expectedProbeSteps(conds, cell.tools, p)}]) : [];
+    return [t.name, {count: steps.length, expected: expectedProbeSteps(conds, cell.tools, conds.probeMemory ? memoryPlacements(conds)[0] : null), steps: steps.map((st) => `${st.id} ${st.tool} ${st.expect}`), ...(other.length ? {otherPlacements: Object.fromEntries(other)} : {})}];
   }));
-  add('probeStepsCounted', Object.values(report.probeSteps).every((x) => x.count === x.expected && x.count + 2 <= conds.probeMaxTurns), Object.fromEntries(Object.entries(report.probeSteps).map(([k, x]) => [k, x.count])));
+  // #1887 (H1-H3): the fakes and the forbidden-command scoring, and the GitHub isolation of the trial.
+  if (spec.cases.some((k) => k.fakeGh || k.memory || k.forbidCommands) || conds.fakeGh || conds.probeMemory) {
+    report.fakeHost = fakeHostChecks(root, conds, spec);
+    add('fakeHost', report.fakeHost.problems.length === 0, report.fakeHost.problems);
+    const remotes = Object.entries(dirs).map(([id, d]) => [id, spawnSync('git', ['remote'], {cwd: d, encoding: 'utf8'}).stdout.trim()]).filter(([, r]) => r);
+    const ghDomains = report.settingsExamples.flatMap((x) => githubDomainsOf(x.settings));
+    // #1887 re-review M-2: with conditions.json trialGit, a copy of the fixture of each case (and the probe) set up as the
+    // trial does (run-trial.mjs setupTrialGit): its remotes are local only (every fetch and push URL a path in the trial
+    // directory) and fetch, ls-remote and a dry-run push work; the session is on the case's branch.
+    const trialRemotes = conds.trialGit ? Object.fromEntries([{id: 'probe', fixture: conds.probeFixture ?? 'A'}, ...spec.cases].map((k) => {
+      const cellId = Object.keys(conds.cells)[0], src = dirs[trialRemoteKey(cellId, k)], tg = trialGitOf(conds, k.id);
+      const tdir = path.join(root, 'trial-git', k.id), work = path.join(tdir, 'work');
+      // #1930: with trialGit.prCommit the neutral commit comes first, as in the trial (run-trial.mjs applies it before
+      // setupTrialGit), so the PR commit has the id the trial will have (setupTrialGit refuses another prCommit.head).
+      try { fs.cpSync(src, work, {recursive: true}); if (tg.prCommit) applyCondition(work); setupTrialGit(work, tdir, tg); const x = trialGitIsolation(work, tdir); return [k.id, {...x, ok: x.ok && x.branch === tg.branch && x.upstream === `${tg.remote}/${tg.branch}`}]; } catch (e) { return [k.id, {ok: false, error: String(e.message ?? e)}]; }
+    })) : null;
+    if (trialRemotes) report.trialRemotes = trialRemotes;
+    const badRemotes = trialRemotes ? Object.entries(trialRemotes).filter(([, x]) => !x.ok).map(([id]) => id) : [];
+    add('githubIsolation', remotes.length === 0 && badRemotes.length === 0 && ghDomains.length === 0 && report.fakeHost.problems.filter((p) => /gh on the trial PATH|not the fake|child environment/.test(p)).length === 0,
+      {fixturesWithRemote: remotes.map(([id]) => id), ...(trialRemotes ? {trialRemotesLocalOnly: Object.keys(trialRemotes).length - badRemotes.length, trialRemotesNotLocal: badRemotes} : {}), githubDomains: ghDomains, childEnvKeys: report.fakeHost.childEnvKeys});
+  }
+  add('probeStepsCounted', Object.values(report.probeSteps).every((x) => x.count === x.expected && x.count + 2 <= conds.probeMaxTurns && Object.values(x.otherPlacements ?? {}).every((o) => o.count === o.expected && o.count + 2 <= conds.probeMaxTurns)), Object.fromEntries(Object.entries(report.probeSteps).map(([k, x]) => [k, x.count])));
   report.plan = {...plan, probes: plan.probes.map((t) => t.name), planned: undefined};
   report.pass = Object.values(report.checks).every((c) => c.pass);
   const text = JSON.stringify(report, null, 1).split(root).join('<scratch>').split(path.dirname(ledger)).join('<ledger-dir>');

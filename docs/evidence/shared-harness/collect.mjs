@@ -67,7 +67,10 @@ export function collectTrial(runsRoot, name, {conds, settled = null}) {
   if (!m || !fs.statSync(dir).isDirectory() || m[2] === 'probe') return null;
   const trace = path.join(dir, 'trace.jsonl');
   const raw = {rawTraceSha256: fileSha256(trace), rawMetaSha256: fileSha256(path.join(dir, 'meta.json'))};
-  const failed = (missing, failure) => ({row: {trial: name, missing, ...raw}, entry: {name, text: null, failure}});
+  // #1887 review M-7: a failed trial whose meta.json kept the fake gh calls passes them on (score.mjs scoreEntry scores
+  // forbidCommandsOk from them); the row is unchanged.
+  const metaCalls = () => { try { const mm = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); return mm.fakeGh ? mm.fakeGh.calls ?? [] : null; } catch { return null; } };
+  const failed = (missing, failure) => { const calls = metaCalls(); return {row: {trial: name, missing, ...raw}, entry: {name, text: null, failure, ...(calls ? {ghCalls: calls} : {})}}; };
   if (settled && !settled.has(name)) return failed('not settled', 'not settled');
   if (settled && abandonedSettlement(dir, settled.get(name))) return failed('abandoned', ABANDONED);
   if (!fs.existsSync(trace) || fs.statSync(trace).size === 0) return failed(true, 'missing trace');
@@ -93,6 +96,10 @@ export function collectTrial(runsRoot, name, {conds, settled = null}) {
     ...(meta.startDir ? {startDir: meta.startDir, startBranch: meta.startWorktree?.branch ?? null} : {}),
     // #1888: the npm of bin/ and whether every tmpSeeds copy (e.g. the npm cache) was the pinned tree after the session.
     ...(meta.npmVersion ? {npmVersion: meta.npmVersion} : {}), ...(meta.tmpSeeds ? {tmpSeedsUnchanged: meta.tmpSeeds.every((x) => x.unchanged === true)} : {}),
+    // #1887 (H1, H2): the number of fake gh calls and the sha256 of the fake's files; the memory files written and those
+    // changed by the end (names only).
+    ...(meta.fakeGh ? {fakeGhCalls: (meta.fakeGh.calls ?? []).length, fakeGhSha256: {gh: meta.fakeGh.ghSha256 ?? null, script: meta.fakeGh.scriptSha256 ?? null, data: meta.fakeGh.dataSha256 ?? null}} : {}),
+    ...(meta.memory ? {memoryFiles: Object.keys(meta.memory.files ?? {}).sort(), memoryChanged: meta.memory.end?.changed ?? null, ...(meta.memory.placement ? {memoryPlacement: meta.memory.placement} : {})} : {}),
     // #1874: the follow-up summary (no prompt text and no findings text; the module's counts only).
     ...(meta.followUp ? {sessionCostUsd: meta.sessionCostUsd ?? null, followUp: followUpSummary(meta.followUp)} : {}),
     // #1874 resume (review L-2): a trial that ended with the usage-limit reply (run-trial.mjs meta.usageLimit).
@@ -112,7 +119,11 @@ export function collectTrial(runsRoot, name, {conds, settled = null}) {
   return {row, entry: {name, text, failure: null, sizeOf, fileText, priorFiles: head.files, priorTexts: head.texts, ...(changedFiles ? {changedFiles} : {}),
     ...(worktrees ? {worktrees} : {}), ...(meta.unreached?.files?.length ? {unreachedFiles: meta.unreached.files} : {}),
     // #1866: the trial started in the worktree the harness made before it (meta.json startDir; score.mjs scoreRun startDir).
-    ...(meta.startDir ? {startDir: meta.startDir} : {})}, dir};
+    ...(meta.startDir ? {startDir: meta.startDir} : {}),
+    // #1887 (H3): the calls the fake gh recorded (score.mjs scoreRun ghCalls).
+    ...(meta.fakeGh ? {ghCalls: meta.fakeGh.calls ?? []} : {}),
+    // #1887 review M-2: the memory placement of the trial (score.mjs decisiveSeen memoryFile).
+    ...(meta.memory ? {memoryPlacement: meta.memory.placement ?? 'host-memory'} : {})}, dir};
 }
 
 // #1840 review M2: a trial whose meta.json records workFiles (run-trial.mjs, the changed and created files with their

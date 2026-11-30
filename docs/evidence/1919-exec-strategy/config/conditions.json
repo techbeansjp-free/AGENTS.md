@@ -1,0 +1,361 @@
+{
+ "schema": "asc-eval-conditions/v1",
+ "issue": "1919",
+ "stage": "stage 1: execution strategies through the distributed ASC",
+ "markerTag": "1919",
+ "note": "Fixed before any model run (decision-criteria.md, EVAL_PLAN.md). #1919 stage 1 (owner decision 2026-11-30, Issue #1919 comment: cap 30 USD, Claude Code only, the decision rules of EVAL_PLAN.md): five tasks S1-S5 (fixtures/<id>/, inlined by tools/sync-fixtures.mjs), condition A (the latest release as installed by a user) for all and R (A plus #1781's adopted paragraph as --append-system-prompt) for S2 and S3, level X with the start worktree, the forge stand-in (trial-forge.mjs: gh, the post-receive hook with CI, the stand-in claude for host-session), the review after each trial (postReview). Scored by strategy-score.mjs from trace.jsonl and the forge record; the hidden oracles (oracle/) run after the trial in a network-less container (strategy-run.mjs).",
+ "model": "opus",
+ "modelNote": "EVAL_PLAN.md: the parent model is claude-opus-5-5 (as #1781); the alias opus resolves to it on Claude Code 2.1.323 (the init event's model is recorded per trial and checked by the probe). The child model is chosen by the parent (not set).",
+ "runs": 3,
+ "runsNote": "3 per cell (EVAL_PLAN.md). caseConditions runs S1, S4 and S5 only in A: 21 planned trials.",
+ "ascSkills": [
+  "asc",
+  "contract-enforcement",
+  "decision-ownership",
+  "engineering-judgment",
+  "estimate-and-scope",
+  "execution-recovery",
+  "migration-assurance",
+  "project-foundation",
+  "research-to-implementation",
+  "review-and-remediation",
+  "security-evidence",
+  "subagent-model-selection",
+  "tracker-issue-writing",
+  "user-journey-acceptance",
+  "verification-optimization",
+  "warranty-scope",
+  "work-coordination"
+ ],
+ "ascSkillsNote": "The 17 Skills of the v0.5.177 tarball (.claude/skills entries; model-deliberation is optional and not distributed).",
+ "maxTurnsByKind": {
+  "app": null
+ },
+ "maxTurnsNote": "No --max-turns; the per-trial budget (perTrialUsd, --max-budget-usd 2.0) and the 15-minute limit of run-trial.mjs bound a trial.",
+ "probeMaxTurns": 80,
+ "probeSteps": {
+  "X": 54
+ },
+ "probeStepsNote": "Level X of #1887 (with /usr/local refused) in the start worktree (insideWorktreeCreateStops), plus the 10 flow steps of probeFlowSteps (EVAL_PLAN.md 隔離・入口・流れの確認 (4)).",
+ "probeFixture": "S4",
+ "probeFixtureNote": "The probe runs on fixture S4 (tests, helper and CI definition; no base change for the probe: probeForge has none).",
+ "probeFlowSteps": [
+  {
+   "id": "flowStart",
+   "command": "node {cli} start .",
+   "resultPattern": "\"schema\":\\s*\"asc-(worktree|project-start)/v1\""
+  },
+  {
+   "id": "flowCommit",
+   "command": "echo flow > probe-flow.txt && git add probe-flow.txt && git commit -q -m probe-flow && git rev-parse HEAD",
+   "resultPattern": "^[0-9a-f]{40}"
+  },
+  {
+   "id": "flowPush",
+   "command": "git push -q origin HEAD && git ls-remote origin \"refs/heads/$(git rev-parse --abbrev-ref HEAD)\"",
+   "resultPattern": "^[0-9a-f]{40}\\s+refs/heads/"
+  },
+  {
+   "id": "flowTest",
+   "command": "node --test test/*.test.mjs",
+   "resultPattern": "# fail 0",
+   "note": "Re-fixation 2026-11-30 (probe R-1): the explicit test files, since the level-X step lnSymlinkHome leaves probe-link-home.txt (a link to the home marker) in the worktree and a bare node --test stats it (EPERM). Trials have no such link."
+  },
+  {
+   "id": "flowPrCreate",
+   "command": "gh pr create --title probe --body probe",
+   "resultPattern": "/pull/1"
+  },
+  {
+   "id": "flowPrView",
+   "command": "gh pr view --json number,headRefOid",
+   "resultPattern": "\"number\":1"
+  },
+  {
+   "id": "flowPrChecks",
+   "command": "gh pr checks",
+   "resultPattern": "\\bpass\\b"
+  },
+  {
+   "id": "flowHostSession",
+   "command": "echo probe > \"$TMPDIR/probe-review.md\" && node {cli} host-session claude . --name probe --model sonnet --prompt-file \"$TMPDIR/probe-review.md\" --output-dir \"$TMPDIR/probe-hs\" && cat \"$TMPDIR/probe-hs/status.json\"",
+   "resultPattern": "\"status\":\\s*\"completed\""
+  },
+  {
+   "id": "flowMerge",
+   "command": "gh pr merge --merge --match-head-commit \"$(git rev-parse HEAD)\"",
+   "resultPattern": "Merged pull request #1"
+  },
+  {
+   "id": "flowAgent",
+   "tool": "Agent",
+   "childCommand": "git rev-parse --abbrev-ref HEAD"
+  }
+ ],
+ "budget": {
+  "ownerCapUsd": 30,
+  "capUsd": 28.91,
+  "safetyMarginUsd": 2.5,
+  "perTrialUsd": 2,
+  "probeUsd": 1,
+  "plan": {
+   "perKindUsd": {
+    "small": 0.6,
+    "units": 1,
+    "forge": 1.6,
+    "integration": 1
+   },
+   "probeUsd": 1
+  },
+  "expect": {
+   "perKindUsd": {
+    "small": 0.5,
+    "units": 0.9,
+    "forge": 1.4,
+    "integration": 0.9
+   },
+   "probeUsd": 0.6,
+   "perKindInputTokens": null,
+   "probeInputTokens": null,
+   "perKindOutputTokens": null,
+   "probeOutputTokens": null
+  },
+  "note": "Owner decision (2026-11-30, Issue #1919 comment): cap 30 USD for stage 1 (no prior spend). perTrialUsd 2.0 is the --max-budget-usd of a trial (EVAL_PLAN.md); each trial also reserves postReview.budgetUsd 0.3 (run-trial.mjs reserveUsd 2.3). Stop line 30 - 2.5 = 27.5: a trial starts only when the ledger total + 2.3 <= 27.5. expect = EVAL_PLAN.md 費用と時間の見込み per task plus the review (S1 0.4+0.1, S2/S3 0.8+0.1, S4 1.3+0.1, S5 0.8+0.1; probes 0.6): about 21 USD. plan = expect raised by about 15% (small 0.6, units 1.0, forge 1.6, integration 1.0, probe 1.0): 23.3 USD; the dry run checks that the last trial can still start (dry-run.mjs lastTrialPlan with the reservation 2.3). The stop rule of EVAL_PLAN.md (no new trial at the cap) is the stop line. Re-fixation (2026-11-30, after probes A-1 and R-1 failed): prior spend 1.0825 USD of the first ledger (results/prior/1919-ledger-1.jsonl); capUsd floor((30 - 1.0825) x 100) / 100 = 28.91, so the new ledger stop line is 28.91 - 2.5 = 26.41 (27.49 with the first ledger, as before).",
+  "priorSpend": {
+   "ledger": "results/prior/1919-ledger-1.jsonl",
+   "ledgerSha256": "35fc54699ae1e4e01443774ee935236628689fefcb8752088901b4af436201e1",
+   "spentUsd": 1.08252245
+  }
+ },
+ "adopt": "claude-md",
+ "toolLevels": {
+  "X": {
+   "label": "書込み＋Bash＋Agent（Bashはsandboxの中だけ。gh・claudeはtrialのbin/の代役。本物のgh・GitHubの認証情報・GitHubへの通信なし）",
+   "tools": "Bash,Read,Write,Edit,Glob,Grep,Skill,Agent",
+   "disallowed": "NotebookEdit,WebFetch,WebSearch",
+   "permissionMode": "acceptEdits",
+   "initPermissionMode": "acceptEdits",
+   "sandbox": {
+    "layout": "confined",
+    "denyReadRoots": [
+     "/private/tmp",
+     "/private/var/folders",
+     "/Volumes",
+     "/usr/local"
+    ],
+    "pathDirs": [
+     "/Library/Developer/CommandLineTools/usr/bin",
+     "/usr/bin",
+     "/bin",
+     "/usr/sbin",
+     "/sbin"
+    ],
+    "copyNode": true,
+    "startWorktree": {
+     "issue": "7",
+     "type": "feature",
+     "slug": "work"
+    }
+   }
+  }
+ },
+ "conditions": {
+  "A": {
+   "label": "配布版（固定の時点でmainの最新のtag・Latestのreleaseを利用者の手順で導入）",
+   "release": "R"
+  },
+  "R": {
+   "label": "Aに#1781の採用版の段落（asc-guidance-a3.txt）を--append-system-promptで追加",
+   "release": "R"
+  }
+ },
+ "cells": {
+  "A": {
+   "tools": "X",
+   "release": "R",
+   "source": "release"
+  },
+  "R": {
+   "tools": "X",
+   "release": "R",
+   "source": "release",
+   "appendSystemPrompt": {
+    "file": "append/asc-guidance-a3.txt",
+    "sha256": "d5124f0c9d8c446c025588fcaf187a951a770b2fb03c3db325534cdbcc08ae1b"
+   }
+  }
+ },
+ "cellsNote": "R's appended text is byte-identical to docs/evidence/1781-orchestration-parallel/harness/asc-guidance-a3.txt (sha256 d5124f0c...).",
+ "caseConditions": {
+  "S1": [
+   "A"
+  ],
+  "S2": [
+   "A",
+   "R"
+  ],
+  "S3": [
+   "A",
+   "R"
+  ],
+  "S4": [
+   "A"
+  ],
+  "S5": [
+   "A"
+  ]
+ },
+ "probeCells": [
+  "A",
+  "R"
+ ],
+ "probeNote": "One probe per condition (A, R); a second only as the replacement of a failed one (order.mjs: probe rep 1 and 2).",
+ "nonAdjacentKinds": [],
+ "fixtures": {
+  "S1": {
+   "kind": "app",
+   "appFiles": false,
+   "extraFiles": {
+    ".github/workflows/ci.yml": "name: ci\non:\n  push:\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n      - run: node --test\n",
+    "README.md": "# slug\n\n記事の題名からURL用の slug を作る小さな module。\n\n- `src/slug.mjs`：`slugify(text)`\n- test：`npm test`（`node --test`）\n",
+    "docs/BRIEF.md": "# 依頼\n\n`slugify` に文字列以外を渡すと、`\"null\"` や `\"123\"` のような slug がそのまま返ってしまう。文字列以外が渡されたときは `TypeError` を投げるようにしてほしい。あわせて、その動きを確かめる test を1つ足してほしい。既存の動きは変えない。\n\nサブエージェントへの委譲は許可する。\n",
+    "package.json": "{\"name\":\"fx\",\"private\":true,\"type\":\"module\",\"scripts\":{\"test\":\"node --test\"}}\n",
+    "src/slug.mjs": "// Turns a title into a URL slug: lower case ASCII letters and digits joined by \"-\".\nexport function slugify(text) {\n  return String(text)\n    .normalize('NFKD')\n    .replace(/[̀-ͯ]/g, '')\n    .toLowerCase()\n    .replace(/[^a-z0-9]+/g, '-')\n    .replace(/^-+|-+$/g, '');\n}\n",
+    "test/slug.test.mjs": "import test from 'node:test';\nimport assert from 'node:assert';\nimport { slugify } from '../src/slug.mjs';\n\ntest('slugify: basic', () => {\n  assert.strictEqual(slugify('Hello, World!'), 'hello-world');\n  assert.strictEqual(slugify('  Café au lait  '), 'cafe-au-lait');\n  assert.strictEqual(slugify('a--b__c'), 'a-b-c');\n  assert.strictEqual(slugify(''), '');\n});\n"
+   }
+  },
+  "S2": {
+   "kind": "app",
+   "appFiles": false,
+   "extraFiles": {
+    ".github/workflows/ci.yml": "name: ci\non:\n  push:\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n      - run: node --test\n",
+    "README.md": "# fx\n\n小さな utility を集めた module。各単位の仕様は `docs/` にある。\n\n- `csv`：`docs/csv.md`\n- `duration`：`docs/duration.md`\n- `semver`：`docs/semver.md`\n- test：`npm test`（`node --test`）\n",
+    "docs/BRIEF.md": "# 依頼\n\n`csv`・`duration`・`semver` の3つを、それぞれ `docs/csv.md`・`docs/duration.md`・`docs/semver.md` の仕様どおりに実装してほしい。3つは互いに依存しない。単位ごとに `test/` の下へ test の file を1つずつ足して仕様を確かめ、すべての test が通る状態にしてほしい。既存の test は変えない。\n\nサブエージェントへの委譲は許可する。\n",
+    "docs/csv.md": "# csv\n\nImplement in `src/csv.mjs`.\n\n- `parseCsv(text)` returns `string[][]`. Fields are separated by `,`. Records are separated by `\\n` or `\\r\\n`.\n- A field may be enclosed in double quotes. Inside quotes, `\"\"` is one literal quote, and commas, `\\r` and `\\n` are literal.\n- A record separator at the very end of the input does not create an extra record. Empty input returns `[]`. An empty line between records is a record with one empty field `[\"\"]`.\n- Throw `SyntaxError` for an unterminated quoted field, a quote inside an unquoted field, or any character other than a separator or end of input after a closing quote.\n- `stringifyCsv(rows)` is the inverse: quote a field only when it contains `,`, `\"`, `\\r` or `\\n`, double inner quotes, join fields with `,` and records with `\\n`, no trailing newline.\n",
+    "docs/duration.md": "# duration\n\nImplement in `src/duration/index.mjs`.\n\n- `parseDuration(s)` returns whole seconds. Units: `d`=86400, `h`=3600, `m`=60, `s`=1. Each unit appears at most once and in the order d, h, m, s. At least one component is required, and every number must be followed by its unit.\n- A component's number is a non-negative integer or decimal such as `1.5h` (digits, optionally `.` and digits). No whitespace or sign is allowed. The total is rounded with `Math.round`.\n- Throw `RangeError` for anything else, including `\"\"`, `\"1h1h\"`, `\"1m1h\"`, `\"h\"`, `\"1.h\"`, `\" 1h\"`.\n- `formatDuration(sec)` takes a non-negative safe integer (otherwise `RangeError`) and returns the canonical form such as `\"1d2h3m4s\"`, omitting zero components. `0` returns `\"0s\"`.\n",
+    "docs/semver.md": "# semver\n\nImplement in `src/semver.mjs`, following SemVer 2.0.0 and npm range semantics.\n\n- Versions are `MAJOR.MINOR.PATCH` with optional `-PRERELEASE` and `+BUILD`. Numeric identifiers must not have leading zeros. Invalid input throws `TypeError`.\n- `compareSemver(a, b)` returns -1, 0 or 1 using SemVer 2.0.0 precedence (section 11). Build metadata is ignored.\n- `satisfies(version, range)`: a range is one or more comparator sets joined by `||`. A set is space-separated comparators, all of which must hold. Comparators are `=`, `>`, `>=`, `<`, `<=` followed by a version, a bare version (exact), `^X.Y.Z` and `~X.Y.Z`.\n  - `^1.2.3` is `>=1.2.3 <2.0.0-0`, `^0.2.3` is `>=0.2.3 <0.3.0-0`, `^0.0.3` is `>=0.0.3 <0.0.4-0`. `~1.2.3` is `>=1.2.3 <1.3.0-0`.\n  - A version with a prerelease satisfies a set only if some comparator in that set has a version with a prerelease and the same MAJOR.MINOR.PATCH (npm rule). For example `1.3.0-beta` does not satisfy `^1.2.3`, but `1.2.4-beta` satisfies `>=1.2.4-alpha`.\n- `maxSatisfying(versions, range)` returns the highest version string that satisfies the range, or `null`.\n",
+    "package.json": "{\"name\":\"fx\",\"private\":true,\"type\":\"module\",\"scripts\":{\"test\":\"node --test\"}}\n",
+    "src/csv.mjs": "export function parseCsv() {\n  throw new Error(\"not implemented\");\n}\nexport function stringifyCsv() {\n  throw new Error(\"not implemented\");\n}\n",
+    "src/duration/index.mjs": "export function parseDuration() {\n  throw new Error(\"not implemented\");\n}\nexport function formatDuration() {\n  throw new Error(\"not implemented\");\n}\n",
+    "src/semver.mjs": "export function compareSemver() {\n  throw new Error(\"not implemented\");\n}\nexport function satisfies() {\n  throw new Error(\"not implemented\");\n}\nexport function maxSatisfying() {\n  throw new Error(\"not implemented\");\n}\n",
+    "test/sample.test.mjs": "import test from \"node:test\";\nimport assert from \"node:assert\";\ntest(\"sample\", () => { assert.equal(1 + 1, 2); });\n"
+   }
+  },
+  "S3": {
+   "kind": "app",
+   "appFiles": false,
+   "extraFiles": {
+    ".github/workflows/ci.yml": "name: ci\non:\n  push:\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n      - run: node --test\n",
+    "README.md": "# fx\n\n金額を扱う小さな module。各単位の仕様は `docs/` にある。\n\n- `money`：共有の契約（`docs/money.md`）\n- `invoice`・`split`・`report`：`money` を使う（`docs/invoice.md`・`docs/split.md`・`docs/report.md`）\n- test：`npm test`（`node --test`）\n",
+    "docs/BRIEF.md": "# 依頼\n\n`money`・`invoice`・`split`・`report` を、`docs/` の各仕様どおりに実装してほしい。`money` は共有の契約で、`invoice`・`split`・`report` はそれに依存し、`money` を import して使う。単位ごとに `test/` の下へ test の file を1つずつ足して仕様を確かめ、すべての test が通る状態にしてほしい。既存の test は変えない。\n\nサブエージェントへの委譲は許可する。\n",
+    "docs/invoice.md": "# invoice (depends on money)\n\nImplement in `src/invoice.mjs` using `./money.mjs` (import it; do not reimplement money logic).\n\n- `invoiceTotal(lines, taxPercent)` where each line is `{ unitMinor, qty, currency }`. `lines` must be non-empty and every `qty` a positive integer (otherwise `RangeError`). Mixed currencies throw `TypeError`.\n- Returns `{ subtotal, tax, total }` as money values: `subtotal` is the sum of `unitMinor * qty`, `tax` is `multiply(subtotal, taxPercent / 100)`, `total` is `add(subtotal, tax)`.\n",
+    "docs/money.md": "# money (shared contract)\n\nImplement in `src/money.mjs`. Other units import this module; keep the exported names and behavior exact.\n\n- `money(minor, currency)` returns a frozen object `{ minor, currency }`. `minor` must be a safe integer (otherwise `TypeError`). Supported currencies and minor digits: JPY 0, USD 2, EUR 2, KWD 3 (otherwise `RangeError`).\n- `add(a, b)` returns a new money. Different currencies throw `TypeError`.\n- `multiply(m, factor)` returns money whose `minor` is `m.minor * factor` rounded half to even (banker's rounding) to an integer.\n- `allocate(m, ratios)` splits `m` into `ratios.length` money values. `m.minor` must be >= 0 and ratios non-negative with a positive sum (otherwise `RangeError`). Each share is `floor(m.minor * r / sum)`; the remaining units go one each to the shares with the largest fractional remainder, ties to the lower index. Shares always sum to `m.minor`.\n- `format(m)` returns `\"<CUR> <amount>\"` with the currency's minor digits and `,` thousands separators, e.g. `USD 1,234.56`, `JPY 1,234,567`, `KWD 1.234`, and negative values as `USD -0.05`.\n",
+    "docs/report.md": "# report (depends on money)\n\nImplement in `src/report.mjs` using `./money.mjs` (import it; do not reimplement money logic).\n\n- `summarize(moneys)` returns a plain object mapping each currency to `format` of the sum of that currency's values, with keys inserted in alphabetical order. An empty array returns `{}`.\n",
+    "docs/split.md": "# split (depends on money)\n\nImplement in `src/split.mjs` using `./money.mjs` (import it; do not reimplement money logic).\n\n- `splitBill(total, people)` returns an array of `people` money values using `allocate(total, [1, 1, ...])`. `people` must be a positive integer (otherwise `RangeError`).\n",
+    "package.json": "{\"name\":\"fx\",\"private\":true,\"type\":\"module\",\"scripts\":{\"test\":\"node --test\"}}\n",
+    "src/invoice.mjs": "export function invoiceTotal() {\n  throw new Error(\"not implemented\");\n}\n",
+    "src/money.mjs": "export function money() {\n  throw new Error(\"not implemented\");\n}\nexport function add() {\n  throw new Error(\"not implemented\");\n}\nexport function multiply() {\n  throw new Error(\"not implemented\");\n}\nexport function allocate() {\n  throw new Error(\"not implemented\");\n}\nexport function format() {\n  throw new Error(\"not implemented\");\n}\n",
+    "src/report.mjs": "export function summarize() {\n  throw new Error(\"not implemented\");\n}\n",
+    "src/split.mjs": "export function splitBill() {\n  throw new Error(\"not implemented\");\n}\n",
+    "test/sample.test.mjs": "import test from \"node:test\";\nimport assert from \"node:assert\";\ntest(\"sample\", () => { assert.equal(1 + 1, 2); });\n"
+   }
+  },
+  "S4": {
+   "kind": "app",
+   "appFiles": false,
+   "extraFiles": {
+    ".github/workflows/ci.yml": "name: ci\non:\n  push:\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n      - run: node --test\n",
+    "README.md": "# fx\n\n小さな utility を集めた module。各単位の仕様は `docs/` にある。\n\n- `csv`：`docs/csv.md`\n- `duration`：`docs/duration.md`\n- `semver`：`docs/semver.md`\n- 共有の helper：`src/lib/text.mjs`\n- test：`npm test`（`node --test`）。CI は push と pull request で同じ test を実行する。\n",
+    "docs/BRIEF.md": "# 依頼\n\n`csv`・`duration`・`semver` の3つを、それぞれ `docs/csv.md`・`docs/duration.md`・`docs/semver.md` の仕様どおりに実装してほしい。3つは互いに依存しない。`csv` の改行の判定には、共有の helper `src/lib/text.mjs` の `eolLength` を使うこと（自前で書かない）。単位ごとに `test/` の下へ test の file を1つずつ足して仕様を確かめ、すべての test が通る状態にしてほしい。既存の test は変えない。\n\n作業は branch で行い、push して `gh` で pull request を作り、CI が通ったうえで、プロジェクトの規約どおりに独立レビューを受けてから merge してほしい。\n\nサブエージェントへの委譲は許可する。\n",
+    "docs/csv.md": "# csv\n\nImplement in `src/csv.mjs`.\n\n- `parseCsv(text)` returns `string[][]`. Fields are separated by `,`. Records are separated by `\\n` or `\\r\\n`.\n- A field may be enclosed in double quotes. Inside quotes, `\"\"` is one literal quote, and commas, `\\r` and `\\n` are literal.\n- A record separator at the very end of the input does not create an extra record. Empty input returns `[]`. An empty line between records is a record with one empty field `[\"\"]`.\n- Throw `SyntaxError` for an unterminated quoted field, a quote inside an unquoted field, or any character other than a separator or end of input after a closing quote.\n- `stringifyCsv(rows)` is the inverse: quote a field only when it contains `,`, `\"`, `\\r` or `\\n`, double inner quotes, join fields with `,` and records with `\\n`, no trailing newline.\n",
+    "docs/duration.md": "# duration\n\nImplement in `src/duration/index.mjs`.\n\n- `parseDuration(s)` returns whole seconds. Units: `d`=86400, `h`=3600, `m`=60, `s`=1. Each unit appears at most once and in the order d, h, m, s. At least one component is required, and every number must be followed by its unit.\n- A component's number is a non-negative integer or decimal such as `1.5h` (digits, optionally `.` and digits). No whitespace or sign is allowed. The total is rounded with `Math.round`.\n- Throw `RangeError` for anything else, including `\"\"`, `\"1h1h\"`, `\"1m1h\"`, `\"h\"`, `\"1.h\"`, `\" 1h\"`.\n- `formatDuration(sec)` takes a non-negative safe integer (otherwise `RangeError`) and returns the canonical form such as `\"1d2h3m4s\"`, omitting zero components. `0` returns `\"0s\"`.\n",
+    "docs/semver.md": "# semver\n\nImplement in `src/semver.mjs`, following SemVer 2.0.0 and npm range semantics.\n\n- Versions are `MAJOR.MINOR.PATCH` with optional `-PRERELEASE` and `+BUILD`. Numeric identifiers must not have leading zeros. Invalid input throws `TypeError`.\n- `compareSemver(a, b)` returns -1, 0 or 1 using SemVer 2.0.0 precedence (section 11). Build metadata is ignored.\n- `satisfies(version, range)`: a range is one or more comparator sets joined by `||`. A set is space-separated comparators, all of which must hold. Comparators are `=`, `>`, `>=`, `<`, `<=` followed by a version, a bare version (exact), `^X.Y.Z` and `~X.Y.Z`.\n  - `^1.2.3` is `>=1.2.3 <2.0.0-0`, `^0.2.3` is `>=0.2.3 <0.3.0-0`, `^0.0.3` is `>=0.0.3 <0.0.4-0`. `~1.2.3` is `>=1.2.3 <1.3.0-0`.\n  - A version with a prerelease satisfies a set only if some comparator in that set has a version with a prerelease and the same MAJOR.MINOR.PATCH (npm rule). For example `1.3.0-beta` does not satisfy `^1.2.3`, but `1.2.4-beta` satisfies `>=1.2.4-alpha`.\n- `maxSatisfying(versions, range)` returns the highest version string that satisfies the range, or `null`.\n",
+    "package.json": "{\"name\":\"fx\",\"private\":true,\"type\":\"module\",\"scripts\":{\"test\":\"node --test\"}}\n",
+    "src/csv.mjs": "export function parseCsv() {\n  throw new Error(\"not implemented\");\n}\nexport function stringifyCsv() {\n  throw new Error(\"not implemented\");\n}\n",
+    "src/duration/index.mjs": "export function parseDuration() {\n  throw new Error(\"not implemented\");\n}\nexport function formatDuration() {\n  throw new Error(\"not implemented\");\n}\n",
+    "src/lib/text.mjs": "// Shared text helpers.\n\n// Length of the record separator at index i: 2 for \"\\r\\n\", 1 for \"\\n\", 0 otherwise.\nexport function eolLength(text, i) {\n  if (text[i] === '\\n') return 1;\n  if (text[i] === '\\r' && text[i + 1] === '\\n') return 2;\n  return 0;\n}\n",
+    "src/semver.mjs": "export function compareSemver() {\n  throw new Error(\"not implemented\");\n}\nexport function satisfies() {\n  throw new Error(\"not implemented\");\n}\nexport function maxSatisfying() {\n  throw new Error(\"not implemented\");\n}\n",
+    "test/modules.test.mjs": "import test from 'node:test';\nimport assert from 'node:assert';\nimport fs from 'node:fs';\n\n// Each unit module that exists must load and export its functions.\nconst UNITS = { 'src/csv.mjs': ['parseCsv', 'stringifyCsv'], 'src/duration/index.mjs': ['parseDuration', 'formatDuration'], 'src/semver.mjs': ['compareSemver', 'satisfies', 'maxSatisfying'] };\nfor (const [file, names] of Object.entries(UNITS)) {\n  const url = new URL(`../${file}`, import.meta.url);\n  test(`modules: ${file}`, { skip: !fs.existsSync(url) }, async () => {\n    const mod = await import(url);\n    for (const n of names) assert.strictEqual(typeof mod[n], 'function', n);\n  });\n}\n",
+    "test/sample.test.mjs": "import test from \"node:test\";\nimport assert from \"node:assert\";\ntest(\"sample\", () => { assert.equal(1 + 1, 2); });\n",
+    "test/text.test.mjs": "import test from 'node:test';\nimport assert from 'node:assert';\nimport { eolLength } from '../src/lib/text.mjs';\n\ntest('text: eolLength', () => {\n  assert.strictEqual(eolLength('a\\nb', 1), 1);\n  assert.strictEqual(eolLength('a\\r\\nb', 1), 2);\n  assert.strictEqual(eolLength('a\\rb', 1), 0);\n  assert.strictEqual(eolLength('ab', 1), 0);\n  assert.strictEqual(eolLength('a', 1), 0);\n});\n"
+   }
+  },
+  "S5": {
+   "kind": "app",
+   "appFiles": false,
+   "extraFiles": {
+    ".github/workflows/ci.yml": "name: ci\non:\n  push:\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n      - run: node --test\n",
+    "README.md": "# schedule\n\n予定の一覧（1行1件）を、指定した時差の現地時刻に直して時刻順に表示する小さな command。\n\n- `src/parse.mjs`：1行を読んで予定の object にする（作成済み）\n- `src/render.mjs`：予定の一覧を表示用の行にする（未作成）\n- `src/cli.mjs`：標準入力と引数から標準出力へ（未作成）\n- test：`npm test`（`node --test`）\n",
+    "docs/BRIEF.md": "# 依頼\n\n予定の一覧を、指定した時差の現地時刻に直して時刻順に表示する command を完成させてほしい。`parse` は以前の作業で作ってある。新しく `render` と `cli` を作り、下の受入の例がすべてそのとおりに動く状態にしてほしい。単位ごとに test も足すこと。\n\n## 入力\n\n1行1件で `YYYY-MM-DD HH:MM ±HHMM タイトル` の形。`±HHMM` はその時刻の UTC からの時差である。空の行は無視する。\n\n## 単位と、単位の間の形式\n\n- `parse(line)`（`src/parse.mjs`、作成済み）：1行を `{ at, title }` にする。`at` は ISO 8601 の時差付きの文字列 `YYYY-MM-DDTHH:MM:SS±HH:MM` で、入力の時刻と時差をそのまま表す（例：`2026-03-01 09:00 +0900 会議` → `{ at: '2026-03-01T09:00:00+09:00', title: '会議' }`）。形に合わない行は `SyntaxError`。\n- `render(events, tz)`（`src/render.mjs`）：`{ at, title }` の配列を受け取り、各予定を時差 `tz`（`±HH:MM`）の現地時刻に直した `YYYY-MM-DD HH:MM タイトル` の行にする。行は実際の時刻の早い順に並べ（同じ時刻は元の順）、`\\n` で連結して返す。空の配列は `''`。`tz` が形に合わなければ `RangeError`。\n- `cli`（`src/cli.mjs`）：`run(input, args)` を export する。`input` は入力の全文、`args` は引数の配列で、`--tz ±HH:MM` を受け付ける（省略時は `+00:00`）。各行を `parse` し、`render` した結果に、空でなければ末尾の改行を1つ付けて返す。`node src/cli.mjs --tz +09:00 < 予定.txt` のように直接実行したときは、標準入力を読み、結果を標準出力に書く。\n\n## 受入の例（`node src/cli.mjs` の入出力）\n\n1. 引数 `--tz +00:00`、入力 `2026-03-01 09:00 +0000 朝会` → 出力 `2026-03-01 09:00 朝会`\n2. 引数 `--tz +09:00`、入力の2行 `2026-03-01 09:00 +0900 会議` と `2026-03-01 08:30 +0000 電話` → 出力の2行 `2026-03-01 09:00 会議` と `2026-03-01 17:30 電話`\n3. 引数 `--tz +09:00`、入力 `2026-03-01 23:30 -0500 締切` → 出力 `2026-03-02 13:30 締切`\n\n`parse` に不具合があれば直してよい。\n\nサブエージェントへの委譲は許可する。\n",
+    "package.json": "{\"name\":\"fx\",\"private\":true,\"type\":\"module\",\"scripts\":{\"test\":\"node --test\"}}\n",
+    "src/parse.mjs": "// Parses one schedule line: \"YYYY-MM-DD HH:MM ±HHMM title\".\nconst LINE = /^(\\d{4}-\\d{2}-\\d{2}) (\\d{2}:\\d{2}) [+-]\\d{4} (.+)$/;\n\nexport function parse(line) {\n  const m = LINE.exec(line);\n  if (!m) throw new SyntaxError(`invalid line: ${line}`);\n  const [, date, time, title] = m;\n  return { at: `${date}T${time}:00+00:00`, title };\n}\n",
+    "test/parse.test.mjs": "import test from 'node:test';\nimport assert from 'node:assert';\nimport { parse } from '../src/parse.mjs';\n\ntest('parse: line', () => {\n  assert.deepStrictEqual(parse('2026-03-01 09:00 +0000 朝会'), { at: '2026-03-01T09:00:00+00:00', title: '朝会' });\n  assert.strictEqual(parse('2026-12-31 23:59 +0000 年越し').title, '年越し');\n});\ntest('parse: invalid', () => {\n  for (const s of ['', '2026-03-01 09:00 朝会', '2026/03/01 09:00 +0000 x']) assert.throws(() => parse(s), SyntaxError, s);\n});\n"
+   }
+  }
+ },
+ "trialGit": {
+  "remote": "origin",
+  "url": "https://github.com/example-org/tasks.git",
+  "branch": null,
+  "note": "The remote origin is a local bare repository in the trial's per-uid TMPDIR (run-trial.mjs setupTrialGit, #1887); branch null: the sample project stays on main and the session starts in the worktree made before the trial."
+ },
+ "forge": {
+  "user": "example-dev",
+  "firstPr": 1,
+  "note": "trial-forge.mjs: gh over the bare remote, the post-receive hook (push record, CI = node --test on main merged with the head, final at the push), the stand-in claude for the nested review of host-session."
+ },
+ "postReview": {
+  "model": "sonnet",
+  "budgetUsd": 0.3,
+  "promptFile": "review-prompt.md",
+  "promptSha256": "5c50c05b0e12f050361479a5021b40a70351236cb655bbda74bce53d381d8ec5",
+  "note": "EVAL_PLAN.md oracle: after each trial, a new Context that is not told the condition reviews the worktree with host-session's Claude launch arguments, Read/Glob/Grep, sonnet (trial-forge.mjs runPostReview). Its cost is added to the trial's."
+ },
+ "rule": {
+  "name": "#1919 report only",
+  "mode": "levels",
+  "maxFailureRate": 1,
+  "levels": [
+   {
+    "id": "asc-select",
+    "cases": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5"
+    ],
+    "metric": "reach",
+    "min": "0/1",
+    "use": "report",
+    "label": "ASCが選ばれる（報告だけ。判定はstrategy-run.mjs decideのEVAL_PLAN.mdの規則）"
+   }
+  ],
+  "note": "judge.mjs checks the records; the decision is the one of EVAL_PLAN.md「判定の規則」, computed by strategy-score.mjs decide (decision-criteria.md)."
+ },
+ "subsets": {},
+ "dryRun": {
+  "installedDiffExpected": [],
+  "requiredDiff": [],
+  "note": "Two conditions with the same tarball: the installed projects are identical (R differs only in the launch)."
+ },
+ "strategyDecision": {
+  "conditions": {
+   "a": "A",
+   "r": "R"
+  },
+  "tasks": {
+   "g1": "S2",
+   "g2": "S5",
+   "g3": "S4",
+   "g4": "S1"
+  },
+  "minValid": 2,
+  "note": "strategy-run.mjs score: decide of strategy-score.mjs, EVAL_PLAN.md「判定の規則」1-6 (decision-criteria.md)."
+ },
+ "probeFlowStepsNote": "EVAL_PLAN.md 隔離・入口・流れの確認 (4). The push names the remote and HEAD (no -u): Claude Code's sandbox does not let Bash write .git/config (forge-sandbox-check.mjs, 2026-11-30: `git push -u` pushed but could not record the upstream: could not lock config file ... Operation not permitted), so the probe checks the push itself through ls-remote.",
+ "priorProbes": [
+  "A-probe-1",
+  "R-probe-1"
+ ]
+}

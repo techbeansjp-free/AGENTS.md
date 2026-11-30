@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-11-30",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/1919#issuecomment-7272166354",
+ "note": "ownerは、評価用のトークンファイル（場所だけを環境変数で渡し、中身は読まない）と一時的な目印のファイル（markerTag 1919：asc1919-home-marker.txt、asc1919-repo-marker.txt。終わったら消す）を#1919の有料の評価で使うことを、会話の問いへの回答で承認した（2026-11-30、Issueのcomment（reference）に記録）。上限は30 USD。"
+}

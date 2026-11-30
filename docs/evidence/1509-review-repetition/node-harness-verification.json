@@ -8,7 +8,7 @@
     {
       "name": "direct child ignores TERM",
       "argv": [
-        "/home/tatsuru/.local/share/mise/installs/node/24.22.0/bin/node",
+        "<home>/.local/share/mise/installs/node/24.22.0/bin/node",
         "-e",
         "process.on('SIGTERM',()=>{}); console.log('ready'); setInterval(()=>{},1000)"
       ],
@@ -28,7 +28,7 @@
     {
       "name": "direct child closes on TERM; ignored-stdio descendant ignores TERM",
       "argv": [
-        "/home/tatsuru/.local/share/mise/installs/node/24.22.0/bin/node",
+        "<home>/.local/share/mise/installs/node/24.22.0/bin/node",
         "-e",
         "\nconst {spawn}=require('node:child_process');\nconst descendant=spawn(process.execPath,['-e',\"process.on('SIGTERM',()=>{});setInterval(()=>{},1000)\"],{stdio:'ignore'});\nconsole.log(descendant.pid);\nprocess.on('SIGTERM',()=>process.exit(0));\nsetInterval(()=>{},1000);\n"
       ],

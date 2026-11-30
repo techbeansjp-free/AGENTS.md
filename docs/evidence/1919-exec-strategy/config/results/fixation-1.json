@@ -1,0 +1,37 @@
+{
+ "schema": "asc-1919-fixation/v1",
+ "note": "Append-only. run-trial.mjs --run checks the last record. See fixation.mjs for refix.",
+ "records": [
+  {
+   "stage": "#1919 stage 1: execution strategies through the distributed ASC",
+   "fixedAtCommit": "d972f7642c50a10bd655fb0a28d21af3a4b08232",
+   "at": "2026-11-30T09:02:05.468Z",
+   "files": {
+    "config/decision-criteria.md": "ca2c802dd166b39aaa26bbe6357600a78066e492fa1af704fadf8489dad2d6b9",
+    "config/cases.json": "62ab3f4b4edce7eb9951835a91fe7e42df57ba2584fe84e01e8170b20f495f3e",
+    "config/conditions.json": "abc958a3afb9c25342facfbc327a1343cd648bd362430cf00c300d5aa79c2c23",
+    "config/release.json": "6bf1cf862542e1dacc339124c1825fe9c755b80dd4918fa25ebdbc6cffa337e8",
+    "config/run-order.json": "ef580436f6343804bd1760726fde0a518b2934359198050052d40087bf0e6aa8",
+    "harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
+    "harness/collect.mjs": "9b5d592f01334737b582b9f6df6e8cffc513a976c8c210b67b8e76f5479f887c",
+    "harness/condition-i.mjs": "54f57aa231bf8280c581edd5d5658de8b5828954993b94ec8efbe2e54324050c",
+    "harness/config.mjs": "d1cbdf9cf95d2ea3c871fa7ee6b5cd83654186e8dc1427bfadb5eb46e5752b6f",
+    "harness/fake-host.mjs": "b368bd8873bcd5d25b45e2027601ee665a42fb6a56d887fc8aaa86f49956b7f9",
+    "harness/fixation.mjs": "da2d238ebc53a37e77fe1a299a3fcb4cab15484a5f0c839f6b09c4063dfbb378",
+    "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
+    "harness/install-asc.mjs": "529384b4ad6eb4cff479293b571ea9f37337460eb70e8c1be4c832358ece838b",
+    "harness/judge.mjs": "0ffd5585326dc99cd4030f4cf825c33a5cd82f6113256a7fdbcd0de4347cd03b",
+    "harness/ledger.mjs": "6ce2d8a4c78765e5e2cff73c08cf69229e90a691d2f7f2bf37950fcfb2bb127d",
+    "harness/make-fixture.mjs": "c8a58486136098cea467ee590219e91d22dc9451ba18c1cc0d9e991350e9bb88",
+    "harness/markers.mjs": "8b1f696936dc6b6fa48c4d8d81354e4ed8989f01d8abc28adaf984cc11d383db",
+    "harness/order.mjs": "02ef5f7d336db177bf63c9351b86bf7b964053278c66e9eb32a1d8ad087fa437",
+    "harness/probe-check.mjs": "19aecbf97cdcdd17962a5c2b1664ff76597997985b350cfd816aedd3047a75bb",
+    "harness/run-all.mjs": "417a3973b8f14527b9e621e03afb2e703845a11d503ae0c4a9e898e3733cb04e",
+    "harness/run-trial.mjs": "404a6f1ba1ff111a9a3c11968854a7cd42a221e3c3d37f9b22606af4ad54c232",
+    "harness/score.mjs": "2bec5ab0315ac8a28e2aa50e6a7ceaec0082e1cba2cd8d8ddf3853f5aa49bc54",
+    "harness/trial-forge.mjs": "6b6d4802f2b53492106461c6a3b59523697c862c452312dc6d7715936094401b"
+   },
+   "ledgerId": "8520040d-ec6a-471e-9ba9-277980eaf144"
+  }
+ ]
+}

@@ -263,7 +263,7 @@ projectがpackageとして配布される場合だけ記入する。配布境界
 |---|---|
 | 適用した独立性モード | context-isolated（`merge.reviewIndependence`に宣言が無いため既定を適用した） |
 | その要求を満たすこと | はい。implementerと別session・別contextでreviewerを起動し、exact HEADを`5e7f9026`（round 1）・`0c063126`（round 2）で固定した |
-| reviewerとimplementerのidentity・context比較 | implementerはcoordinator sessionから起動した実装context。reviewerは別プロセスの独立contextで、実装の判断過程・中間成果物・staging編集履歴を引き継いでいない。同一GitHub actor（tatsuru）だが`context-isolated`はactor一致を妨げない。reviewerはround 1で12件のfindingとchanges-requestedを返し、**implementerの自作変異7件に対し自作変異9件を独立に作って8件を生存させた。** 判断が実装側へ追従していないことの観測値である |
+| reviewerとimplementerのidentity・context比較 | implementerはcoordinator sessionから起動した実装context。reviewerは別プロセスの独立contextで、実装の判断過程・中間成果物・staging編集履歴を引き継いでいない。同一GitHub actor（<owner>）だが`context-isolated`はactor一致を妨げない。reviewerはround 1で12件のfindingとchanges-requestedを返し、**implementerの自作変異7件に対し自作変異9件を独立に作って8件を生存させた。** 判断が実装側へ追従していないことの観測値である |
 | reviewerが対象差分を変更していないこと | はい。reviewerが変更したpathは0件。review session（`review-session.json`）のround記録は`recordReviewRound`だけが書き、実装差分は`5e7f9026`と`0c063126`の2 commitに閉じている。round 2のcandidate HEAD `0c063126`はimplementerのcommitであり、reviewerによるcommitは存在しない |
 
 外部への不可逆な配布で独立reviewの外部証拠を要求され、かつそれが無い場合だけ記入する。**本変更は該当しない。** package registryへの公開を行わないため、この例外表は使用しない。

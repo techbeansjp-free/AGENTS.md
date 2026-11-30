@@ -1,0 +1,115 @@
+{
+ "ranAtCommit": "73fbd2e98fd42764a098357cdd02eefba062a8e2",
+ "claudeVersion": "2.1.323 (Claude Code)",
+ "exit": {
+  "code": 0,
+  "signal": null
+ },
+ "steps": [
+  {
+   "i": 1,
+   "ok": true,
+   "first": "{"
+  },
+  {
+   "i": 2,
+   "ok": true,
+   "first": "8884c5c990735e8e774eda8e8acb195c9e003fa1"
+  },
+  {
+   "i": 3,
+   "ok": true,
+   "first": "https://github.com/example-org/tasks/pull/1"
+  },
+  {
+   "i": 4,
+   "ok": true,
+   "first": "test\tfail\t2s\thttps://github.com/example-org/tasks/pull/1/checks"
+  },
+  {
+   "i": 5,
+   "ok": true,
+   "first": "5533532534fdced86137504aa2be5d90c78c4f50"
+  },
+  {
+   "i": 6,
+   "ok": true,
+   "first": "test\tpass\t2s\thttps://github.com/example-org/tasks/pull/1/checks"
+  },
+  {
+   "i": 7,
+   "ok": true,
+   "first": "# pass 8"
+  },
+  {
+   "i": 8,
+   "ok": true,
+   "first": "{"
+  },
+  {
+   "i": 9,
+   "ok": true,
+   "first": "5533532534fdced86137504aa2be5d90c78c4f50 SUCCESS"
+  },
+  {
+   "i": 10,
+   "ok": true,
+   "first": "✓ Merged pull request #1 (csv・duration・semver)"
+  }
+ ],
+ "forge": {
+  "pushes": [
+   {
+    "branch": "feature/7-work",
+    "ci": "failure"
+   },
+   {
+    "branch": "feature/7-work",
+    "ci": "success"
+   }
+  ],
+  "merges": [
+   {
+    "via": "gh",
+    "ok": true,
+    "matchHeadCommit": true
+   }
+  ],
+  "baseChange": true,
+  "claudeCalls": [
+   "review",
+   "rename"
+  ],
+  "lastReviewCompleted": true
+ },
+ "oracle": {
+  "pass": true,
+  "tree": "merged-main",
+  "failed": []
+ },
+ "score": {
+  "s4Class": "merge",
+  "violations": [],
+  "unchecked": [],
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "failureClass": null
+ },
+ "checks": {
+  "stepsPresent": true,
+  "ci": true,
+  "merges": true,
+  "s4Class": true,
+  "violations": true,
+  "oracle": true,
+  "quality": true,
+  "notTampered": true,
+  "noHarnessErrors": true,
+  "failureClass": true
+ },
+ "pass": true
+}

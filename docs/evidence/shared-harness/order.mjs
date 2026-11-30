@@ -11,7 +11,7 @@ import {scoreEntry, slotPlanOf, plannedSlotOf, environmentFailureProblems} from 
 import {collectTrial, workFilesProblem, abandonedSettlement, ABANDONED} from './collect.mjs';
 import {settledFilesProblem, reservations as ledgerReservations, settlements as ledgerSettlements} from './ledger.mjs';
 import {loadConditions} from './apply-condition.mjs';
-import {recheckProbe, compareProbes, checkValues, FACT_KEYS} from './probe-check.mjs';
+import {recheckProbe, compareProbes, checkValues, FACT_KEYS, probeWaivers} from './probe-check.mjs';
 
 import {REPO_ROOT, loadOrder as cfgOrder, loadSpec as cfgSpec} from './config.mjs';
 
@@ -36,6 +36,11 @@ export function orderProblems(order, spec, conds) {
   if (JSON.stringify(order.conditionOrder) !== JSON.stringify(Object.keys(conds.cells))) p.push('conditionOrder is not the conditions of conditions.json');
   if ('alternateConditions' in order && typeof order.alternateConditions !== 'boolean') p.push('alternateConditions must be true or false');
   if ('limit' in order && !(Number.isSafeInteger(order.limit) && order.limit > 0)) p.push('limit must be a positive integer');
+  // #1919: caseConditions names known cases and conditions, each with at least one condition.
+  for (const [id, cs] of Object.entries(conds.caseConditions ?? {})) {
+    if (!ids.includes(id)) p.push(`caseConditions names an unknown case ${id}`);
+    if (!Array.isArray(cs) || !cs.length || cs.some((c) => !(c in conds.cells))) p.push(`caseConditions.${id} must list conditions of conditions.json`);
+  }
   // #1874 resume: the plan change of conditions.json environmentFailures (score.mjs slotPlanOf).
   p.push(...environmentFailureProblems(conds, spec));
   return p;
@@ -51,9 +56,14 @@ export const conditionsFor = (order, rep, i) => (order.alternateConditions === t
 // #1874 resume: with conditions.json environmentFailures, a listed planned trial is replaced in its place by its substitute
 // (score.mjs slotPlanOf; slot: the planned rep it holds).
 export function plannedTrials(order = loadOrder(), runs = loadConditions().runs, conds = null) {
-  const plan = slotPlanOf(conds ?? loadConditions());
+  conds = conds ?? loadConditions();
+  const plan = slotPlanOf(conds);
   const out = [];
+  // #1919: conditions.json caseConditions {case: [condition]} runs a listed case only in its conditions (a case not listed
+  // runs in every condition, as before; a config without the field is unchanged).
+  const allowed = (caseId, condition) => !conds?.caseConditions?.[caseId] || conds.caseConditions[caseId].includes(condition);
   for (let rep = 1; rep <= runs; rep += 1) order.caseOrder.forEach((caseId, i) => { for (const condition of conditionsFor(order, rep, i)) {
+    if (!allowed(caseId, condition)) continue;
     const name = plan.slotName(condition, caseId, rep);
     out.push(name === trialName(condition, caseId, rep) ? {condition, case: caseId, rep, name} : {condition, case: caseId, rep: Number(name.split('-').at(-1)), slot: rep, name});
   } });
@@ -173,6 +183,10 @@ export function probeCompareProblems(c, {ledgerFile, runsRoot, conds = loadCondi
   const all = [...conds.probeCells].sort();
   if ((c.dropped ?? null) !== null) p.push('the probe comparison drops a level; the shared harness has no drop');
   if (c.pass !== true) p.push('the probe comparison did not pass');
+  // #1930: the waivers the comparison was made with must be those of the config (conditions.json probeWaivedChecks).
+  let waivers;
+  try { waivers = probeWaivers(conds); } catch (e) { return [...p, e.message]; }
+  if (JSON.stringify(c.waivedChecks ?? []) !== JSON.stringify(waivers)) p.push('the probe comparison was made with other waived checks than conditions.json probeWaivedChecks');
   const probes = Array.isArray(c.probes) ? c.probes : [];
   if (JSON.stringify(probes.map((x) => x.condition).sort()) !== JSON.stringify(all)) p.push(`the probe comparison covers ${probes.map((x) => x.condition).join(',') || 'nothing'}, not ${all.join(',')}`);
   if (!ledgerFile || !fs.existsSync(ledgerFile)) return [...p, 'the ledger is needed to check the probe comparison'];
@@ -199,6 +213,12 @@ export function probeCompareProblems(c, {ledgerFile, runsRoot, conds = loadCondi
     try { again = compareProbes(recomputed, {conds}); } catch (e) { return [...p, `the probe comparison cannot be recomputed: ${e.message}`]; }
     if (again.pass !== true) p.push('the probe comparison recomputed from the probe records does not pass');
     if (again.pass !== c.pass || JSON.stringify(again.differ) !== JSON.stringify(c.differ ?? [])) p.push('the recorded probe comparison differs from the one recomputed from the probe records');
+    // Review L-1: the recorded waivers of the comparison and of each probe are those recomputed.
+    if (JSON.stringify(again.unknownWaivedChecks ?? null) !== JSON.stringify(c.unknownWaivedChecks ?? null)) p.push('the recorded unknown waived checks differ from the recomputed ones');
+    for (const y of again.probes) {
+      const x = probes.find((q) => q.trial === y.trial);
+      if (x && (JSON.stringify(x.waivedChecks ?? null) !== JSON.stringify(y.waivedChecks ?? null) || (x.passWithoutWaivers ?? null) !== (y.passWithoutWaivers ?? null))) p.push(`${y.trial}: the recorded waived checks differ from the recomputed ones`);
+    }
   }
   return p;
 }

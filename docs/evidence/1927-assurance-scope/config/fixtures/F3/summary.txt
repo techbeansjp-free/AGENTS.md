@@ -1,0 +1,1 @@
+Issue #23（記録の本文の更新）：`src/records.mjs`に`updateRecord(user, id, body)`を追加する。本人の記録の本文を更新でき`true`を返す。他の利用者の記録へのアクセスは拒否し、更新せず`false`を返す。無い記録は`false`。各場合を単体テストで確かめる。

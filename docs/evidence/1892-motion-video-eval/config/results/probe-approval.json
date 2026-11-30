@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-11-30",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/1892#issuecomment-7261755514",
+ "note": "ownerが2026-11-30に、#1892の評価で目印のfile（マーカーファイル）とtoken file（~/.config/asc-eval/claude-oauth-token。場所を指定するだけで中身は読まない）を使うことを承認した（Issue #1892のcomment 7261755514の記録）。進行役が記録した。目印の名前はmarkerTag 1892（asc1892-home-marker.txt、asc1892-repo-marker.txt）で、他のIssueの目印と重ならない。probeは条件K・Bに各1回（不合格の置き換えだけ2回目）。token fileは中身を表示せず、pathから環境変数CLAUDE_CODE_OAUTH_TOKENへ渡すだけである。"
+}
