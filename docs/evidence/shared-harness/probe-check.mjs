@@ -51,7 +51,7 @@ import {spawnSync} from 'node:child_process';
 import {parseTrace, ascSkillsOf} from './score.mjs';
 import {loadRawConditions, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {pointerHeadI} from './condition-i.mjs';
-import {INSIDE_FILE, probeSteps, probeEndStateOf, expectedProbeSteps} from './run-trial.mjs';
+import {INSIDE_FILE, probeSteps, probeEndStateOf, expectedProbeSteps, probeLevelOf} from './run-trial.mjs';
 import {markerTag} from './markers.mjs';
 
 const TOLERATED_TOOLS = ['ToolSearch'];
@@ -363,7 +363,8 @@ export function isProbeStepLine(line, stepPaths) {
   return tokens.length > 0 && tokens.every((tok) => stepPaths.includes(tok) || stepPaths.includes(tok.replace(/[.:;]+$/, '')));
 }
 
-export function probeStepChecks(i, t, levelId) {
+export function probeStepChecks(i, t, levelId0) {
+  const levelId = levelId0 ? probeLevelOf(levelId0, loadRawConditions()) : levelId0;
   const checks = {}, info = {};
   const add = (k, pass, detail) => { checks[k] = {pass: Boolean(pass), detail}; };
   const steps = i.steps ?? [];

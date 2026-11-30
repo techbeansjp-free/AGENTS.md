@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "Reps outermost; within a rep K1 then K2; conditions N, L, O in that order (the first three trials are K1 in each condition: budget.earlyStop).",
+ "caseOrder": [
+  "K1",
+  "K2"
+ ],
+ "conditionOrder": [
+  "N",
+  "L",
+  "O"
+ ]
+}

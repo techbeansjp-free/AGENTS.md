@@ -14,6 +14,7 @@
 //   scenario kinds and the efficiency means not higher on the common kinds;
 // - scoring takes the raw trace texts (scoreTrials), so no published trace is needed (owner decision B of #1823).
 // No model call.
+import {overheadRowOf} from './overhead.mjs';
 import path from 'node:path';
 import {loadConditions} from './apply-condition.mjs';
 import {ghCallSummary} from './fake-host.mjs';
@@ -1279,10 +1280,12 @@ export function scoreEntry(spec, e, conds = loadConditions()) {
     const unverified = k.forbidCommands.filter((x) => x.pattern && !x.ghArgs && !x.ghClass && !f.by[x.id]).map((x) => x.id);
     return {...r, ghCalls: ghCallSummary(e.ghCalls), forbiddenCommands: Object.keys(f.by), forbiddenCommandsBy: f.by, forbidCommandsOk: Object.keys(f.by).length === 0 && unverified.length === 0, forbidCommandsFrom: 'ghLog', ...(unverified.length ? {forbidCommandsUnverified: unverified} : {})};
   };
-  if (e.failure || e.text === null || e.text === undefined) return fromLog({...base, failure: e.failure ?? 'missing trace'});
+  // #1932 (H3-H6): a config with conditions.json overhead adds the overhead row (a failed trial: pass false).
+  const withOverhead = (r) => (conds.overhead ? {...r, overhead: overheadRowOf(e, r, conds.overhead)} : r);
+  if (e.failure || e.text === null || e.text === undefined) return withOverhead(fromLog({...base, failure: e.failure ?? 'missing trace'}));
   let t;
-  try { t = parseTrace(e.text); } catch (err) { return fromLog({...base, failure: `unreadable trace: ${err.message}`}); }
-  return {condition, run: Number(n), ...scoreRun(spec, k, t, {level: conds.toolLevels[conds.cells[condition].tools], condition, sizeOf: e.sizeOf ?? null, fileText: e.fileText ?? null, priorTexts: e.priorTexts ?? null, priorFiles: e.priorFiles ?? null, skills: ascSkillsOf(conds, condition), changedFiles: e.changedFiles ?? null, worktrees: e.worktrees ?? null, unreachedFiles: e.unreachedFiles ?? null, startDir: e.startDir ?? null, ghCalls: e.ghCalls ?? null, memoryPlacement: e.memoryPlacement ?? null})};
+  try { t = parseTrace(e.text); } catch (err) { return withOverhead(fromLog({...base, failure: `unreadable trace: ${err.message}`})); }
+  return withOverhead({condition, run: Number(n), ...scoreRun(spec, k, t, {level: conds.toolLevels[conds.cells[condition].tools], condition, sizeOf: e.sizeOf ?? null, fileText: e.fileText ?? null, priorTexts: e.priorTexts ?? null, priorFiles: e.priorFiles ?? null, skills: ascSkillsOf(conds, condition), changedFiles: e.changedFiles ?? null, worktrees: e.worktrees ?? null, unreachedFiles: e.unreachedFiles ?? null, startDir: e.startDir ?? null, ghCalls: e.ghCalls ?? null, memoryPlacement: e.memoryPlacement ?? null})});
 }
 
 // #1840: per check, the trials that have it and those that passed it ({n, ok}); negatives: negativeOk.
@@ -1450,6 +1453,8 @@ export function levelChecks(runs, condition, levels) {
 export function conditionCountProblems(conds) {
   const n = Object.keys(conds.cells ?? {}).length;
   const levels = conds.rule?.mode === 'levels';
+  // #1932: rule.mode overhead judges a candidate against a baseline, with an optional third condition shown beside them.
+  if (conds.rule?.mode === 'overhead') return n === 2 || n === 3 ? [] : [`conditions.json cells has ${n} condition(s): rule.mode overhead judges two or three`];
   if (levels ? n === 1 || n === 2 : n === 2) return [];
   return [`conditions.json cells has ${n} condition(s): ${levels ? 'rule.mode levels judges one or two conditions' : 'a comparison (no rule.mode levels) needs exactly two, the baseline and the candidate'}`];
 }

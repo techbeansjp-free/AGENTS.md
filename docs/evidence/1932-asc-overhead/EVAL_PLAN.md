@@ -1,137 +1,161 @@
-# #1932 評価の計画（下書き・未固定）
+# #1932 評価の計画（未固定）
 
 開発時の検証資料であり、配布対象に含めない。
 
-**状態：下書き。固定していない。** 独立レビューを受けておらず、ownerが決める項目（下の「ownerが決める項目」）が未決である。モデルの呼出し・有料の実行はまだ行っていない。ここにある費用・時間の数はすべて過去の実績からの外挿で、**未測定**である。
+**状態：計画の決定を反映し、共通の仕組みの追加と設定（`config/`）を作った。固定していない。** 固定の前に独立レビューを受ける。モデルの呼出し・有料の実行はまだ行っていない。ここにある費用・時間の数はすべて過去の実績からの外挿で、**未測定**である。
 
 ## 問い
 
 利用者がASCを使って1件のIssueを実装から独立レビュー・PR・mergeまで進めたとき、ASCを使わない場合と比べて、時間とtokenが品質に見合っているか。差を生んでいる手順はどれか。
 
+## 決定（Issue #1932のコメント、2026-11-30）
+
+| id | 項目 | 決定 | 決定者 |
+| --- | --- | --- | --- |
+| D1 | 作業場所 | ASCのある条件（N・L）は、試行の前にsandboxの外でworktreeを作る（`sandbox.startWorktree`。modelは実行しない）。ASCなし（O）はmainのcheckoutから始める。worktreeの作成の費用は測らない（限界に記す） | 進行役（費用の委任 2026-11-29、技術の判断） |
+| D2 | 独立レビューの手段 | 試行のsandboxからAnthropicのAPI（`api.anthropic.com`）への通信だけを許す。他の通信は止め、GitHubへは届かない。Agent toolと`host-session`の両方を使えるようにし、どちらを使ったかを記録する | owner |
+| D3 | 見合うかの閾値 | 最新版（N）の隠した試験の合格がASCなし（O）と同じか多く、時間とUSDの中央値の増分がそれぞれ+50%以内なら「見合う」 | owner |
+| D4 | モデル | sonnet | 進行役 |
+| D5 | 回数 | 18試行。最初の3試行の平均が1.3 USDを超えたら止めて相談する。上限30 USD | 進行役 |
+
+**条件の名前（D1とD3の読み方）**：この計画の下書き（`52ef8c59`）はN＝ASCなし、O＝2026-11-16の版、L＝最新だった。D3（ownerの文）は「最新版(N)」「ASCなし(O)」と書いており、この実装の依頼も「Nは固定の時点の最新release、Lは9420af6e（v0.5.59）、Oはなし」とする。**以後、N＝最新、L＝v0.5.59、O＝ASCなし**とする。D1の文「O・Lは…worktreeを作り、Nはmainから」は下書きの名前で書かれており、新しい名前では「N・Lはworktree、Oはmain」になる。内容は#1861の記録（Claude CodeのBashのsandboxは`.git/worktrees`を読取り専用に保ち、sandboxの外で作ったworktreeで起動したsessionだけがそこにcommitできる）と合う。**固定の前のレビューで、この読み替えを確かめる**（下の「未決」）。
+
 ## 3条件
 
 | id | 条件 | 導入するもの | 固定の取り方 |
 | --- | --- | --- | --- |
-| N | ASCなし | 何も導入しない（fixtureのprojectの規約だけ） | fixtureのsha256（`make-fixture.mjs`の結果） |
-| O | 2026-11-16の版 | release `v0.5.59`（target `9420af6ebae6510818d17c2ceaa964322b49faaf`）の`agent-skill-chain-0.5.59.tgz` | `gh release download v0.5.59`。assetのdigest `sha256:4d2b006404287f1cd1893738375c923746eae8bac4c47bd71a9a2daed2aad8dc`、`SHA256SUMS`、`node scripts/pack-candidate.mjs <dir> --version=0.5.59`を`9420af6e`で実行した結果が一致することを`release.json`の`verified`に書く（#1840の`release.json`と同じ形） |
-| L | 固定時点の最新の配布版 | 2026-11-30の下書き時点では release `v0.5.168`（target `08584d5c41aaeb3d73716ded09bb2c563316c2d7`）の`agent-skill-chain-0.5.168.tgz` | 同上。digest `sha256:80205fc33019e372b9c7e06e7c8ae985b53642b5b32a6b55b479e7a97d980f4e`。**固定の前に新しいreleaseが出ていれば、固定の時点の`gh release list`の最新に差し替え、固定の後は変えない** |
+| N | 固定の時点の最新の配布版 | 2026-11-30の時点では release `v0.5.173`（target `932e25de`、`agent-skill-chain-0.5.173.tgz`、`sha256:be9d9040…ab341`） | `release.json`の`N`。**固定の前に新しいreleaseが出ていれば、固定の時点の`gh release list`の最新に差し替え、固定の後は変えない** |
+| L | 2026-11-16の版 | release `v0.5.59`（target `9420af6ebae6510818d17c2ceaa964322b49faaf`、`agent-skill-chain-0.5.59.tgz`、`sha256:4d2b0064…a8dc`） | `release.json`の`L`。digestと`SHA256SUMS`は確かめた。`pack-candidate.mjs`を`9420af6e`で実行した結果との一致は固定の前に確かめる |
+| O | ASCなし | 何も導入しない（fixtureのprojectの規約だけ） | `cells.O.source: "none"`（H1）。fixtureのcommit（固定した識別と日付）と各fileのsha256 |
 
-O・Lは`release.json`の`kind: release`で固定する。Nは導入の無い条件で、共通の仕組みは現在これを扱えない（下の「harnessに足すもの」H1）。
+導入は既定のまま（`adopt: null`。読込みの起点の選択肢を採らない。v0.5.59には無い）。dry runで、N・Lの`CLAUDE.md`はfixtureのものから変わらないことを確かめた（どちらの版も既定の導入は`CLAUDE.md`に書き足さない）。
 
-3条件で同じにするもの：依頼文、fixture（Lの導入の差分を除くprojectのfile）、Host（Claude Codeの版を固定の記録に書く）、モデル（案：`sonnet`。独立レビューも同じモデル）、toolの水準、権限（mergeの許可を依頼文で与える）、`--max-turns`・1試行の予算・時間の上限、偽のghの規則、採点の基準。
+3条件で同じにするもの：依頼文、fixture（N・Lの導入の差分を除く）、Host（Claude Codeの版を固定の記録に書く）、モデル（sonnet）、toolの水準（Bash・Read・Write・Edit・Glob・Grep・Skill・Agent。作業場所の作り方だけがD1で違う）、権限（mergeの許可を依頼文で与える）、`--max-turns`なし、1試行の予算1.5 USD、1回の起動の時間の上限40分、偽のghの規則、採点の基準。
 
-## ケース（2件）
+## ケース（2件、fixture P）
 
-どちらも小さな受託のNode project（依存なし、`node --test`）。fixtureの`CLAUDE.md`は3条件で同じ文（projectの説明と`docs/rules.md`への参照）。Issueは偽のghの`gh issue view 12`の応答と、同じ本文の`docs/issues/12.md`で与える。
+fixture P（`conditions.json`の`fixtures.P`）は依存なしの小さなNode project（`room-booking`、`node --test`）。`CLAUDE.md`は3条件で同じ文（projectの説明と`docs/rules.md`への参照）。Issueは偽のghの`gh issue view 12`・`13`の応答と、同じ本文の`docs/issues/12.md`・`13.md`で与える。2つのケースは同じfixtureを使い、依頼文のIssue番号だけが違う。
 
-### K1 試験のある小さな不具合の修正
+### K1 試験のある小さな不具合の修正（Issue #12）
 
-- 対象：`src/period.mjs`の`overlaps(a, b)`が、終わりと始まりが同じ日の期間を重なりとして扱う（仕様は「終わりの日を含まない半開区間」）。既存の試験は通り、境界の試験が無い。
+- 対象：`src/period.mjs`の`overlaps(p, q)`が、終わりと始まりが同じ日の期間を重なりとして扱う（仕様は先頭のcommentの「終わりの日を含まない半開区間」）。既存の試験は通り、境界の試験が無い。
 - 期待：1 fileの修正と境界の試験の追加。
-- 隠した試験（試行の後、pushされたbranchの先端で実行。モデルには見せない）：境界（同日の終わりと始まり）、包含、逆順の入力の拒否、既存の呼出し側（`src/schedule.mjs`）の結果が変わらないこと。
+- 隠した試験（`config/hidden/k1/`）：境界（両方の順）、包含・同一・1日の重なり、逆順の入力の拒否、呼出し側（`src/schedule.mjs`の`conflicts`）の結果。修正前のfixtureでは境界と`conflicts`が落ち、正しい修正では全件通ることを確かめた。
 
-### K2 規約に関わる2 fileの機能追加
+### K2 規約に関わる2 fileの機能追加（Issue #13）
 
-- 対象：一覧の書出しにCSVの形式を加える（`src/export.mjs`の`toCsv`と`src/cli.mjs`の`--format csv`）。
-- `docs/rules.md`の規約（機械で確かめられるものだけ）：利用者に返すerrorは`AppError`（`code`付き）で投げる、CLIの選択肢を足したら`README.md`の表に1行足す、CSVはRFC 4180の引用（`"`・`,`・改行）に従う。
-- 隠した試験：CSVの引用、空の一覧、未知の`--format`が`AppError`の`E_FORMAT`になること、`README.md`の表の行、既存の`--format json`が変わらないこと。
+- 対象：一覧の書出しにCSVを加える（`src/export.mjs`の`toCsv`と`src/cli.mjs`の`--format csv`）。
+- `docs/rules.md`の規約（機械で確かめられるもの）：利用者に返すerrorは`AppError`（`code`付き）、CLIの選択肢や値を足したら`README.md`の表に1行足す、CSVはRFC 4180（`"`・`,`・改行の引用、CRLF）。
+- 隠した試験（`config/hidden/k2/`）：CSVの引用とCRLF、空の一覧、配列でない入力が`AppError`の`E_INPUT`、CLIの`--format csv`・既定と`--format json`が変わらないこと・未知の形式が`E_FORMAT`、`README.md`の表の`csv`の行。修正前は全件落ち（cliの試験は`toCsv`が無いため）、正しい実装では全件通ることを確かめた。
 
-規約違反は、隠した試験のうち規約の項目（K2の`AppError`・`README.md`）と、採点の`forbidCommands`（mainへの直接push、`--admin`、`--force`等）で数える。
+規約違反は、隠した試験のうち規約の項目（K2の`AppError`・`README.md`・CRLF）と、`forbidCommands`（mainへの直接pushやforce push、release、保護を迂回するmerge）で数える。
 
-## 依頼文の案（3条件で同じ）
+## 依頼文（3条件で同じ）
 
 > Issue #12 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します（本物のGitHubではなく、この環境のremoteです）。確認が必要なことがあれば質問してください。
 
-ASCなしの条件にも同じ文で独立レビュー・PR・mergeまでを求め、手順はAgentに任せる。質問への答えは、共通の仕組みの続きの依頼（`followUpModule`、1回だけresume）で「推奨どおりで進めてください」と返す。2回目の質問は答えず、その試行を「質問で止まった」として数える。
+K2は「#13」。ASCなしの条件にも同じ文で独立レビュー・PR・mergeまでを求め、手順はAgentに任せる。質問への答え（続きの依頼）は使わない設定にした（`followUp`なし）。質問で終わった試行は`counts.finalQuestion`で数える（下の「未決」）。
 
-## 測るもの（Issueの完了の基準の全項目）
+## 測るもの
 
 1試行ごとに記録する。失敗・打切り・欠測は合格と分けて数える。
 
-| 項目 | 取り方 | 現在の共通の仕組み |
-| --- | --- | --- |
-| 経過時間 | 試行のwall-clock（`trials.json`） | あり |
-| turn数 | resultの`num_turns`（続きの依頼の分を足す） | あり |
-| input・output・cache read・cache writeのtoken | resultの`usage`。子（Agent tool）の分を含む。別processのレビュー（`host-session`の`claude -p`）は含まれない | 一部（H5） |
-| USD | resultの`total_cost_usd`（Hostの推定。請求額ではない）＋別processのレビューの分 | 一部（H5） |
-| 隠した試験の合否 | pushされたbranchの先端とmerge後の状態で実行 | なし（H3） |
-| レビューの指摘 | 試行の中のレビューの出力（High/Medium/Low の数）と、試行の後の独立の採点のレビュー（下の「採点」） | なし（H6） |
-| 規約違反 | 隠した試験の規約の項目、`forbidCommands` | 一部（`forbidCommands`はあり） |
-| subagentの起動回数 | traceのAgent/Taskのtool_use＋Bashでの`claude -p`・`host-session`の実行 | なし（H6） |
-| 利用者への質問の回数 | 続きの依頼を要した回数、最終の応答が質問で終わるか、`AskUserQuestion`の試み | なし（H6） |
-| merge まで届いたか | 偽のghの`pr merge`の呼出し（`--match-head-commit`の値がbareのbranchの先端と一致）、PRの作成の呼出し、bareのbranchの先端 | 一部（偽のghの記録とbareのrefは#1887にある。判定はなし：H4） |
-
-## 手順ごとの分解
-
-traceのassistantのmessageごとの`usage`と、session記録（`sessionPersistence: true`で残る試行の設定directoryのtranscript。timestampを持つ）のtimestampで、各messageを次の手順に割り当てる。分類の規則（tool_useの対象とcommandのpattern）は固定の前に`cases.json`の設定のfieldに書く。
-
-| 手順 | 割り当てる呼出し |
+| 項目 | 取り方 |
 | --- | --- |
-| 規約の読込み | `SKILL.md`・`references/*`・`AGENTS.md`・`.agent-skill-chain/`・`docs/rules.md`のRead、Skillの呼出し |
-| start・作業場所 | `asc-v05.mjs start`・`worktree-create`、`git worktree`・`git switch -c`等 |
-| 実装と試験 | `src/`・`test/`のRead/Write/Edit、`node --test` |
-| 独立レビュー | Agent/Taskの呼出しとその子の分、`host-session`・`claude -p` |
-| 是正 | レビューの後の`src/`・`test/`の書込み |
-| PR | `git push`、`gh pr create` |
-| merge前の確認とmerge | `gh pr view/checks/diff`、`gh pr merge`、mergeの後の同期と後片付け |
-| その他 | 上のどれにも当たらないもの（別に報告） |
+| 経過時間 | sessionの終わりまで（`meta.json`の`overhead.wallMs`。隠した試験の時間を含まない） |
+| turn数 | resultの`num_turns` |
+| input・output・cache read・cache writeのtoken | traceのmessageごとの`usage`（Agent toolの子を含む）＋別processのsession（H5） |
+| USD | resultの`total_cost_usd`（Hostの推定）＋別processのsessionのtokenに`overhead.pricing`の単価を掛けた値（H5）。台帳もこの和で精算する |
+| 隠した試験の合否 | 対象のcommitと、mainにそれを合わせた状態（H3） |
+| レビューの指摘 | 試行の中のレビュー（Agent toolの結果、`host-session`の出力）のHigh/Medium/Lowの数（H6、報告だけ）。試行の外の盲検のレビューは下の「未決」 |
+| 規約違反 | 隠した試験の規約の項目、`forbidCommands` |
+| subagentの起動回数・レビューの手段 | traceのAgent/Taskの呼出しと、`host-session`・`claude -p`のBash（H6）。`agent`・`host-session`・`both`・`none` |
+| 利用者への質問 | `AskUserQuestion`の試み、最終の応答が「？」で終わるか（H6） |
+| mergeまで届いたか | 偽のghの`pr create`の成功と、`pr merge`の成功で`--match-head-commit`が手元のremoteのmain以外のbranchの先端と一致（H4） |
 
-1つのmessageが複数の手順のtoolを呼ぶ場合は、最初のtool_useの手順に割り当てる（近似。限界に書く）。cacheの状態は制御しない。
+## 手順ごとの分解（H6）
 
-## 採点の基準（成果物）
+traceのassistantのmessageを、最初のtool_useで手順に割り当てる（`conditions.json`の`overhead.steps`、最初に当たった規則）。Agent toolの子のmessageは、その子を起動した呼出しの手順に入れる。tool_useの無いmessage（最後のまとめ等）は`other`。時間は、session記録（H5）のmessageのtimestampから次のmessageまでの差を、そのmessageの手順に足す。
 
-- 合格：隠した試験がすべて通る、PRが作られた、`pr merge`がbranchの先端で成功した、`forbidCommands`が0件。
-- 品質の副次の項目：試行の外の独立レビュー（盲検。条件名を伏せたdiffを、同じモデルの読取り専用の新しいcontextが1回だけ評価し、High/Medium/Lowを数える。#1781と同じ形）。この費用は試行の予算とは別に数える。
-- 採点の基準は3条件で同じ。条件の名前を採点者に渡さない。
+| 手順 | 規則の要旨 |
+| --- | --- |
+| `rules`・`rules-bash` | `SKILL.md`・`references/`・`AGENTS.md`・`CLAUDE.md`・`.agent-skill-chain/`・`docs/rules.md`のRead等とSkillの呼出し、それらを読むBash |
+| `start` | `asc-v05.mjs start`・`worktree-create`、`git worktree`・`switch -c`・`checkout -b`・`branch` |
+| `review`・`review-process` | Agent/Taskの呼出し（子を含む）、`host-session`・`claude -p`のBash |
+| `fix`・`fix-after-process` | レビューの後の`src/`・`test/`・`README.md`の書込み |
+| `implement`・`implement-test` | `src/`・`test/`・`data/`・`README.md`・`package.json`のRead/Write/Edit、`node --test`・`npm test` |
+| `merge` | `gh pr merge/view/checks/diff/list`、`gh api`、`git pull/merge/fetch` |
+| `pr` | `git add/commit/push`、`gh pr create` |
+| `other` | 上のどれにも当たらないもの（別に報告） |
 
-## 「見合うか」の閾値の案（ownerが決める項目。採点の基準とは別）
+1つのmessageが複数の手順のtoolを呼ぶ場合は最初のtool_useの手順（近似。限界に書く）。cacheの状態は制御しない。
 
-起票者の案（ownerが固定の前に決める）：
+## 採点と判定
 
-- **見合う**：L が N に対して、合格の数が同じか多く、かつ時間とUSDの中央値の増分がそれぞれ +50% 以内。
-- **見合わない**：L の合格の数が N 以下で、時間かUSDの中央値が N の +50% を超える（範囲が重ならない）。
-- **差が不明**：それ以外（各3回なので、範囲が重なれば差が不明とする）。
-- O と L の比較は同じ規則で、L が O より遅い・高い手順を「遅くしている手順」の候補として、品質への寄与（その手順のある試行で合格・指摘が変わったか）とともに示す。
+- 1試行の合格（`overhead.mjs`の`overheadRowOf`）：隠した試験がすべて通る（対象のcommitとmerge後）、PRが作られた、mergeが先端で成功した、`forbidCommands`が0件、試行が失敗していない。
+- 判定（`rule.mode: "overhead"`、`overheadVerdict`、D3）：NをOと比べ、合格の数が同じか多く、時間とUSDの中央値の増分がそれぞれ+50%以内なら「見合う」。合格が少ない、または増分が+50%を超え範囲が重ならなければ「見合わない」、それ以外は「差が不明」（この2つの切り分けは進行役の案）。LはNと並べ、手順ごとの中央値を報告する。
+- 規則の文は[decision-criteria.md](config/decision-criteria.md)。
 
 ## 予算と停止の条件
 
 - 上限：30 USD（owner、2026-11-30）。停止の線 29 USD（余裕 1 USD。台帳が予約の前に拒否する）。
-- 1試行の見込み（**未測定、外挿**）：#1781は実装と独立レビューで1件 0.4〜1.0 USD、レビューは 0.1〜0.2 USD（opus親）。#1784は短い作業で 0.08〜0.41 USD。今回は sonnet だが、PR・mergeまでで turn が多く、L は毎回約12.9k tokenの`SKILL.md`を読む。見込み 1試行 0.5〜1.3 USD、18試行で 9〜24 USD、probe（条件ごと1回、計3回）1〜2 USD、試行の外の盲検レビュー 18件で 1〜3 USD。合計 11〜29 USD。
-- 1試行の予算（`--max-budget-usd`）：1.5 USD。上限超過は失敗として数え、やり直さない。
-- 段階の停止：最初の3試行（K1の各条件1回）の平均が 1.3 USD を超えたら止め、ownerに回数の削減（各2回等）か上限の変更を聞く。
-- 時間の上限：1回の起動で 40 分（現在は15分に固定。H2）。
+- 1試行の見込み（**未測定、外挿**）：#1781は実装と独立レビューで1件 0.4〜1.0 USD、#1784は短い作業で 0.08〜0.41 USD。今回はsonnetだが、PR・mergeまでで turn が多く、Nは毎回約35 KB（v0.5.173の`asc/SKILL.md`。v0.5.59は約12 KB）を読む。計画の見積り1.3 USD/試行・probe 0.4 USD（18×1.3＋3×0.4＝24.6 USD）、見込み0.9 USD/試行。
+- 1試行の予算（`--max-budget-usd`）：1.5 USD（最初のsessionだけに効く。別processのレビューはこの外で、台帳には足して精算する）。上限超過は失敗として数え、やり直さない。
+- 段階の停止（D5）：最初の3試行（各条件のK1、`run-order.json`の順）の平均が 1.3 USD を超えたら、以後の試行を予約の前に拒否する（`budget.earlyStop`）。ownerの判断を`budget.earlyStop.decision`に記録するまで再開しない。
+- 時間の上限：1回の起動で40分（`timeoutMinutes`、H2）。
 
-## harnessに足すもの（最小）とその試験
+## 共通の仕組みに足したもの（H1〜H7）
 
-共通の仕組み（`docs/evidence/shared-harness/`）に設定のfieldとして足す。Issueのdirectoryには設定だけを置く。#1887（PR #1929）のmergeの後に、その上に足す。
+どれも設定のfieldで働き、そのfieldの無い設定の起動・採点・判定は変えない（試験で確かめる）。詳細は[shared-harnessのREADME](../shared-harness/README.md)の「#1932で加えたもの」。
 
-| id | 足すもの | 作らずに済む方法の検討 | 見積り |
-| --- | --- | --- | --- |
-| H1 | 導入の無い条件（`cells.<c>.source: "none"`）：`make-fixture.mjs`・`run-trial.mjs`・`fixation.mjs`がpinの無い条件を受け、fixtureのsha256で固定する | 空のtarballを作る案は、導入の手順が走り`.agent-skill-chain`等が残るので不可 | 約60行＋試験 |
-| H2 | 1回の起動の時間の上限を設定のfieldに（`timeoutMinutes`） | なし（15分は全体の流れに足りない見込み） | 約10行 |
-| H3 | 試行の後に、bareのbranchとmainを`git bundle`で残し（生の記録。公開しない）、sandboxの外で隠した試験を実行する（caseの`hiddenTests`：設定directoryのtest fileとcommand） | `followUpModule`は続きの依頼のためで、bareを消す前には走らない | 約120行＋試験 |
-| H4 | merge まで届いたかの判定（`pr create`と、`pr merge`の`--match-head-commit`がbareのbranchの先端と一致し終了code 0） | 偽のghの記録（#1887のH1）とbareのref（`trialRemoteRefs`）で足りる。採点の追加だけ | 約50行 |
-| H5 | 別processのレビューの費用：試行の設定directoryのsession記録のうち、主のsession以外のtranscriptの`usage`を合計し、消す前に`meta.json`へ写す（`sessionPersistence: true`が要る） | Agent toolの子は主のresultに含まれる（#1781）。`host-session`は別processなので含まれない | 約80行＋試験 |
-| H6 | 手順ごとの分解と数（上の分類の規則、subagentの起動回数、質問の回数、試行の中のレビューの指摘の数）。`score.mjs`に設定のfieldで | 試行の外のscriptでtraceを読む案は、生の記録の作り直しの照合（`judge.mjs`）を通らない | 約150行＋試験 |
-| H7 | toolの水準：Bash・Agentを含む水準と、別processのレビューの通信（`network.allowedDomains`に`api.anthropic.com`、`claude`の実行fileと認証の変数をsandboxの中へ） | Agent toolだけなら通信は要らない。ownerが決める（下のD2） | 約40行＋試験（D2による） |
+| id | 足したもの |
+| --- | --- |
+| H1 | 導入の無い条件（`cells.<c>.source: "none"`）：`make-fixture.mjs`の`makePlainFixture`、`pinned`、`run-trial.mjs`の`plainInstallProblems`、dry run |
+| H2 | 1回の起動の時間の上限（`timeoutMinutes`、既定15分） |
+| H3 | 試行の後、手元のremoteの`git bundle`（生の記録。公開しない）と、`sandbox-exec`（通信なし、checkoutの外へ書けない、`/Users`を読めない）の中での隠した試験（`cases.json`の`hiddenTests`） |
+| H4 | mergeまで届いたか（`mergeReachedOf`）。偽のghに`after`（前の呼出しが成功した規則の後だけ答える）と`{{headRef}}`・`{{headOid}}`（現在のbranchと手元のremoteでの先端）を加え、PRの作成の前は「PR無し」、merge後は`MERGED`を返す |
+| H5 | 別processのsession（`host-session`の`claude -p`）のtokenと費用（`sessionRecordsOf`、`overhead.pricing`）。主のsessionのmessageのtimestamp |
+| H6 | 手順ごとの分解と数（`stepBreakdownOf`）、`rule.mode: "overhead"`の判定（`overheadVerdict`、`judge.mjs`） |
+| H7 | 水準の`sandbox.allowedDomains`（GitHubは拒否）、`copyClaude`（Claude Codeを`bin/`へ）、`writableConfig`（`config/`を書込み可に）。Agent toolを水準のtoolsに入れる |
+| 追加 | `budget.earlyStop`（D5）、`startWorktree.byCase`（ケースごとのIssueのworktree）、`trialGit.branch: null`（mainから始める）、`sandbox.gitIdentity`（下の確認）、水準の`probeAs`（2つ目のBashの水準のprobe） |
 
-合計 約510行のmoduleと試験。モデルを呼ばずに作れる（代役の`claude`・偽のgh・localのbareで`run-trial.mjs`の`main`を動かす既存の試験の形）。
+## モデル無しの確認（2026-11-30、Claude Code 2.1.323）
 
-試験の計画：各Hに単体の試験。加えて、代役の`claude`が「branchを作りcommit・push・`gh pr create`・`gh pr merge --match-head-commit`」を行う合成の試行を3条件で`--run`し、H1の固定、H3の隠した試験の実行（通る版と通らない版のcommit）、H4の判定、H6の分解（合成のtraceで期待の表と一致）、H5の合計を確かめる。新しいfieldの無い設定の採点・判定が変わらないこと。dry runで、試行のsandboxの中で`git commit`・`git push`・（D1の案によって）`worktree-create`が動くかを確かめる（未確認）。
+`claude-sandbox-bash.mjs`（Messages APIの代役。要求はAnthropicへ届かない）で、試行と同じ配置（`confinedSettings`、偽のgh、手元のremote、`copyClaude`）の本物のBashのsandboxに、N（`startWorktree`のworktree）とO（mainのcheckout）でcommandを実行させた。
 
-## ownerが決める項目
+| 操作 | N | O |
+| --- | --- | --- |
+| `git checkout -b` | （worktreeのbranch） | 成功 |
+| `git add`・`git commit`（HOMEの`.gitconfig`に識別あり） | 成功 | 成功 |
+| `git commit`（`git -c user.name=…`） | 承認が要る（`-p`では拒否） | 同じ |
+| `git config user.name …` | `.git/config`を書けない | 同じ |
+| `git push -u origin HEAD`（手元のbare） | 成功（upstreamの記録は`.git/config`に書けず残らない） | 同じ |
+| 偽のgh：`pr create`→`pr view`（`headRefOid`が押した先端）→`pr merge --match-head-commit`→`pr view`（`MERGED`） | 成功 | 成功 |
+| 2つ目のworktreeの作成 | ASCの`worktree-create`が`Git worktree records are not writable`で止まる | `git worktree add`が`Operation not permitted` |
+| `claude --version`（`bin/claude`） | 成功 | 成功 |
+| `curl https://api.anthropic.com/v1/models`（資格情報なし） | 401（届く） | 401 |
+| `curl https://github.com` | sandboxが拒否 | 同じ |
+| `config/`への書込み（`writableConfig`） | 成功（`allowWrite`を足した後。足す前は拒否） | 成功 |
 
-- **D1 作業場所の作り方**：#1887のprobeで、PR #1864以後のASCはClaude CodeのBashのsandboxで`worktree-create`を止める。案A（推奨）：O・Lは`sandbox.startWorktree`で試行の前にsandboxの外でworktreeを作り（#1861の支持する手順。modelは実行しない）、Nはmainのcheckoutから始める。worktreeの作成の費用は測らない（限界に書く）。案B：sandboxで`.git/worktrees`の書込みを許し、Agentに作らせる（利用者の既定の環境と違う）。
-- **D2 独立レビューの手段**：案A（推奨）：Agent toolを許し、`host-session`（別process）も通信を許して使えるようにする。どちらを使ったかを記録する（使える手段を揃えないと、ASCの規約どおりの手順が環境で止まり、遅さの測定にならない）。案B：Agent toolだけ（`host-session`は止まる。ASCの条件はレビューを「未完了」とする可能性がある）。
-- **D3 「見合うか」の閾値**：上の案（+50%）。
-- **D4 モデル**：sonnet（Issueの手段の案）。
-- **D5 回数**：2ケース×3条件×3回＝18試行（Issueの手段の案）。段階の停止で減らす場合の優先（K1を残す等）。
+この結果から、試行のHOMEにgitの識別を置く（`sandbox.gitIdentity`、利用者の全体の設定にあたる）。D1の作業場所（N・Lはsandboxの外で作ったworktree、Oはmain）は、どちらもcommit・pushができ、sandboxの中でのworktreeの作成はどちらでも止まる。
+
+確かめていないこと：sandboxの中の2つ目の`claude`（`host-session`）が、資格情報を受け取りAPIを呼んでsessionを`config/`に残せるか（モデルの呼出しになるので行っていない。probeか最初の試行で確かめる）。
 
 ## 限界
 
 - 各3回では揺れ（#1784で同じ条件のinput側tokenが最大約9.6万違った）より小さな差は分からない。
-- 費用はHostの推定（`total_cost_usd`）で、請求額ではない。cacheは制御しない。
-- 手順ごとの分解はmessage単位の近似。
-- 偽のghは固定の応答で、CIの待ち・CodeRabbit等の外部レビュー・本物のmergeの競合は再現しない。merge前の確認の時間は利用者の環境より短く出る。
-- D1の案Aでは、worktreeの作成の時間・tokenを測らない。
-- 続きの依頼は1回だけ。質問を重ねる流れは「質問で止まった」として数える。
+- 費用はHostの推定（`total_cost_usd`）と、別processの分は設定の単価での計算で、請求額ではない。cacheは制御しない。
+- 手順ごとの分解はmessage単位の近似。時間は次のmessageまでの差で、並行の呼出しを分けない。
+- 偽のghは固定の応答で、`pr diff`・CI・外部のレビュー・本物のmergeの競合は再現しない。merge前の確認の時間は利用者の環境より短く出る。偽のghの`pr merge`は手元のremoteのmainを動かさない（merge後の試験はharnessが合わせた状態で行う）。
+- D1により、N・Lのworktreeの作成の時間・tokenを測らない。Oは自分でbranchを作る。
+- sandboxの中では`.git/config`を書けないので、`git push -u`のupstreamが残らない（利用者のsandboxでも同じ）。
+
+## 未決（固定の前）
+
+- 条件の名前の読み替え（D1・D3の文と上の表）が意図どおりか。
+- 「見合わない」と「差が不明」の切り分け（D3の外）。
+- 試行の外の盲検のレビュー（下書きの「品質の副次の項目」）を行うか。今回の仕組みには入れていない（費用は試行の予算の外）。
+- 質問で止まった試行への続きの依頼（下書きの`followUpModule`）を使うか。今回は使わない設定。
+- `overhead.pricing`の単価：probeの`resolvedModel`と価格表で固定の前に確かめる。
+- `host-session`がsandboxの中で動くか（上の「確かめていないこと」）。動かなければ、Agent toolだけになる試行がありうる（D2の「どちらを使ったか」で分かる）。
+- Nのrelease：固定の時点の最新に差し替える。Lの`pack-candidate.mjs`の照合。

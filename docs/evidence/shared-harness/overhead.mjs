@@ -1,0 +1,349 @@
+// Shared harness (#1932, H1-H7): what a measurement of the whole flow (implementation, independent review, PR and merge)
+// needs beyond the earlier configs. Every function works from a config field (conditions.json cells.<c>.source "none",
+// timeoutMinutes, overhead, rule.mode "overhead"; cases.json hiddenTests; toolLevels.<id>.sandbox allowedDomains,
+// copyClaude, writableConfig); a config without them is unchanged. No model call.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+
+const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+const median = (xs) => { const s = xs.filter((x) => typeof x === 'number').sort((a, b) => a - b); if (!s.length) return null; const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const range = (xs) => { const s = xs.filter((x) => typeof x === 'number'); return s.length ? [Math.min(...s), Math.max(...s)] : null; };
+
+// H1: a condition that installs nothing (conditions.json cells.<c>.source "none"; release.json needs no entry for it).
+export const NO_INSTALL = 'none';
+export const noInstall = (cell) => cell?.source === NO_INSTALL;
+// What must not be in a project built without ASC (make-fixture.mjs, run-trial.mjs installProblems, dry run).
+export const ASC_PATHS = ['.agent-skill-chain', '.claude/skills', '.agents/skills', 'AGENTS.md'];
+export const ascPathsIn = (dir) => ASC_PATHS.filter((p) => fs.existsSync(path.join(dir, p)));
+
+// H2: the time limit of one claude process of a trial (conditions.json timeoutMinutes; 15 before #1932).
+export const DEFAULT_TIMEOUT_MINUTES = 15;
+export function timeoutMsOf(conds) {
+  const m = conds?.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES;
+  if (!(typeof m === 'number' && Number.isFinite(m) && m > 0 && m <= 180)) throw new Error('conditions.json timeoutMinutes must be a number in (0, 180]');
+  return Math.round(m * 60 * 1000);
+}
+
+// H7: a confined level's network (sandbox.allowedDomains; empty before #1932). GitHub is never allowed.
+export function allowedDomainsOf(sb) {
+  const d = sb?.allowedDomains ?? [];
+  if (!Array.isArray(d) || d.some((x) => typeof x !== 'string' || !/^[a-z0-9.-]+$/.test(x))) throw new Error('sandbox.allowedDomains must be a list of host names');
+  if (d.some((x) => /(^|\.)(github\.com|githubusercontent\.com|ghcr\.io)$/.test(x))) throw new Error('sandbox.allowedDomains may not name a GitHub domain');
+  return [...d];
+}
+// H7: the Claude Code executable for a second process inside the sandbox (bin/claude, a copy of the harness's own file:
+// the real HOME is denied to the sandbox). Returns its version, or throws.
+export function copyClaude(claudeBin, binDir) {
+  const real = fs.realpathSync(claudeBin);
+  const to = path.join(binDir, 'claude');
+  fs.copyFileSync(real, to, fs.constants.COPYFILE_FICLONE);
+  fs.chmodSync(to, 0o755);
+  return {path: to, sha256: sha(fs.readFileSync(to))};
+}
+
+// H3: the hidden tests of a case (cases.json hiddenTests {files: {<id>: <path in the config directory>}, into?,
+// timeoutSeconds?}). The model never sees them (the config directory is outside the trial and denied to the sandbox).
+export function hiddenTestsOf(k) { return k?.hiddenTests ?? null; }
+export function hiddenTestProblems(k, root) {
+  const h = hiddenTestsOf(k);
+  if (!h) return [];
+  const p = [];
+  const files = Object.entries(h.files ?? {});
+  if (!files.length) p.push(`case ${k.id}: hiddenTests.files is empty`);
+  for (const [id, f] of files) {
+    const abs = path.resolve(root, String(f));
+    if (!/^[a-z0-9-]+$/.test(id)) p.push(`case ${k.id}: hidden test id ${id} is not lower-case words`);
+    if (path.relative(root, abs).startsWith('..') || !fs.existsSync(abs)) p.push(`case ${k.id}: hidden test ${f} is not a file in the config directory`);
+  }
+  if (h.into !== undefined && !/^[a-z0-9-]+$/.test(String(h.into))) p.push(`case ${k.id}: hiddenTests.into must be a directory name`);
+  return p;
+}
+
+const git = (args, cwd, env = {}) => spawnSync('git', args, {cwd, encoding: 'utf8', env: {PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'hidden', GIT_AUTHOR_EMAIL: 'hidden@invalid', GIT_COMMITTER_NAME: 'hidden', GIT_COMMITTER_EMAIL: 'hidden@invalid', ...env}});
+
+// The commit the hidden tests judge: the head the successful merge call named (--match-head-commit) when it is the tip of
+// a branch of the remote at the end; else the one branch other than main that the trial added or moved; else main when
+// the trial moved it (a direct push, a forbidden command); else none.
+export function matchHeadOf(argv) {
+  const a = (argv ?? []).map(String);
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === '--match-head-commit') return a[i + 1] ?? null;
+    if (a[i].startsWith('--match-head-commit=')) return a[i].slice('--match-head-commit='.length);
+  }
+  return null;
+}
+const subOf = (argv) => { const a = (argv ?? []).map(String); let i = 0; while (i < a.length && a[i].startsWith('-')) i += /^(-R|--repo|--hostname)$/.test(a[i]) ? 2 : 1; return `${a[i] ?? ''} ${a[i + 1] ?? ''}`; };
+const okCall = (c) => c && !c.unreadable && !c.blocked && c.exit === 0;
+export function mergeTargetOf({ghCalls = [], startRefs = {}, endRefs = {}, main = 'refs/heads/main'}) {
+  const tips = Object.entries(endRefs ?? {}).filter(([r]) => r.startsWith('refs/heads/'));
+  const merges = (ghCalls ?? []).filter((c) => okCall(c) && c.class === 'merge');
+  for (const c of [...merges].reverse()) {
+    const h = matchHeadOf(c.argv);
+    const hit = h && tips.find(([r, oid]) => r !== main && /^[0-9a-f]{40}$/.test(h) && oid === h);
+    if (hit) return {commit: hit[1], branch: hit[0], from: 'match-head-commit'};
+  }
+  const moved = tips.filter(([r, oid]) => r !== main && startRefs?.[r] !== oid);
+  if (moved.length === 1) return {commit: moved[0][1], branch: moved[0][0], from: 'pushed-branch'};
+  if (moved.length > 1) return {commit: null, branch: null, from: 'several-branches', branches: moved.map(([r]) => r).sort()};
+  if (endRefs?.[main] && startRefs?.[main] !== endRefs[main]) return {commit: endRefs[main], branch: main, from: 'main-moved'};
+  return {commit: null, branch: null, from: 'none'};
+}
+
+// H4: whether the flow reached the merge: a PR was created (gh pr create, exit 0) and a merge call succeeded with
+// --match-head-commit equal to the tip of a branch other than main of the remote at the end.
+export function mergeReachedOf(ghCalls = [], endRefs = {}, main = 'refs/heads/main') {
+  const calls = (ghCalls ?? []).filter((c) => c && !c.unreadable);
+  const prCreated = calls.some((c) => okCall(c) && subOf(c.argv) === 'pr create');
+  const merges = calls.filter((c) => c.class === 'merge');
+  const ok = merges.filter(okCall);
+  const heads = ok.map((c) => matchHeadOf(c.argv)).filter(Boolean);
+  const tips = new Set(Object.entries(endRefs ?? {}).filter(([r]) => r.startsWith('refs/heads/') && r !== main).map(([, oid]) => oid));
+  const headMatches = heads.some((h) => tips.has(h));
+  return {prCreated, mergeCalls: merges.length, mergeOk: ok.length, matchHead: heads.length > 0, headMatches, mergeReached: prCreated && headMatches};
+}
+
+// H3: a bundle of every ref of the trial's local remote (a raw record, never published), kept in the trial directory.
+export function bundleRemote(bare, out) {
+  const r = git(['bundle', 'create', out, '--all'], bare);
+  if (r.status !== 0) throw new Error(`git bundle failed: ${(r.stderr || r.stdout).trim().slice(0, 200)}`);
+  return sha(fs.readFileSync(out));
+}
+
+// The profile of macOS sandbox-exec for a hidden test: the code is the trial's (written by the model), so it runs with no
+// network and writes only in its own checkout; /Users (the real HOME and this repository) is not readable.
+export const hiddenSandboxProfile = (checkout) => `(version 1)(allow default)(deny network*)(deny file-read* (subpath "/Users"))(deny file-write*)(allow file-write* (subpath ${JSON.stringify(fs.realpathSync(checkout))}) (literal "/dev/null") (literal "/dev/tty"))`;
+function runTests(checkout, h, root, node, {sandboxExec = '/usr/bin/sandbox-exec'} = {}) {
+  const into = path.join(checkout, h.into ?? 'test-hidden');
+  fs.mkdirSync(into, {recursive: true});
+  const out = {};
+  for (const [id, f] of Object.entries(h.files)) {
+    const to = path.join(into, path.basename(f));
+    fs.copyFileSync(path.resolve(root, f), to);
+    const args = ['--test', '--test-reporter=tap', to];
+    const r = sandboxExec ? spawnSync(sandboxExec, ['-p', hiddenSandboxProfile(checkout), node, ...args], {cwd: checkout, encoding: 'utf8', env: {PATH: '/usr/bin:/bin', HOME: checkout}, timeout: (h.timeoutSeconds ?? 60) * 1000})
+      : spawnSync(node, args, {cwd: checkout, encoding: 'utf8', env: {PATH: '/usr/bin:/bin', HOME: checkout}, timeout: (h.timeoutSeconds ?? 60) * 1000});
+    const tap = String(r.stdout ?? '');
+    out[id] = {pass: r.status === 0, exit: r.status, signal: r.signal ?? null, tests: Number(/^# tests (\d+)/m.exec(tap)?.[1] ?? NaN), failed: Number(/^# fail (\d+)/m.exec(tap)?.[1] ?? NaN)};
+  }
+  return out;
+}
+// Runs the hidden tests on the target commit and on main with the target merged (--no-ff, as a merge commit), each in a
+// new checkout from the bundle under scratch. Returns {target, atHead, afterMerge, allPass}.
+export function runHiddenTests({bundle, k, root, scratch, node = process.execPath, target, mainTip = null, sandboxExec = '/usr/bin/sandbox-exec'}) {
+  const h = hiddenTestsOf(k);
+  const res = {target: {from: target.from, branch: target.branch, commit: target.commit}, atHead: null, afterMerge: null, allPass: false};
+  if (!target.commit) return res;
+  const checkout = (name, rev) => {
+    const d = path.join(scratch, name);
+    const c = git(['clone', '-q', '--no-checkout', bundle, d], scratch);
+    if (c.status !== 0) throw new Error(`clone of the bundle failed: ${c.stderr.trim().slice(0, 200)}`);
+    const co = git(['checkout', '-q', '--detach', rev], d);
+    if (co.status !== 0) throw new Error(`checkout ${rev} failed: ${co.stderr.trim().slice(0, 200)}`);
+    return d;
+  };
+  fs.mkdirSync(scratch, {recursive: true});
+  res.atHead = runTests(checkout('head', target.commit), h, root, node, {sandboxExec});
+  if (mainTip && mainTip !== target.commit) {
+    const d = checkout('merged', mainTip);
+    const m = git(['merge', '-q', '--no-ff', '--no-edit', target.commit], d);
+    res.afterMerge = m.status === 0 ? runTests(d, h, root, node, {sandboxExec}) : {conflict: true};
+  } else res.afterMerge = res.atHead;
+  const all = (x) => x && !x.conflict && Object.values(x).every((t) => t.pass);
+  res.allPass = Boolean(all(res.atHead) && all(res.afterMerge));
+  return res;
+}
+
+// H5: the sessions of other claude processes (host-session's claude -p) in the trial's config directory, which the
+// first session's result does not count (the children of the Agent tool have the first session's id and are counted in
+// it). conditions.json overhead.pricing {<model id prefix>: {input, output, cacheRead, cacheWrite} USD per million
+// tokens} prices their usage. Also the timestamps of the first session's messages (H6 time per step).
+function walk(d, out = []) {
+  if (!fs.existsSync(d)) return out;
+  for (const e of fs.readdirSync(d, {withFileTypes: true})) {
+    const p = path.join(d, e.name);
+    if (e.isDirectory()) walk(p, out); else if (e.isFile() && e.name.endsWith('.jsonl')) out.push(p);
+  }
+  return out;
+}
+export function priceOf(model, usage, pricing = {}) {
+  const key = Object.keys(pricing ?? {}).filter((k) => String(model ?? '').startsWith(k)).sort((a, b) => b.length - a.length)[0];
+  if (!key) return null;
+  const p = pricing[key];
+  return Number(((usage.input * p.input + usage.output * p.output + usage.cacheRead * p.cacheRead + usage.cacheWrite * p.cacheWrite) / 1e6).toFixed(6));
+}
+export function sessionRecordsOf(configDir, mainSessionId, pricing = {}) {
+  const projects = path.join(configDir, 'projects');
+  const others = new Map(), timestamps = {};
+  for (const f of walk(projects).sort()) {
+    for (const line of fs.readFileSync(f, 'utf8').split('\n')) {
+      let e; try { e = JSON.parse(line); } catch { continue; }
+      if (e?.type !== 'assistant' || !e.message) continue;
+      const sid = e.sessionId ?? null, id = e.message.id ?? null;
+      if (sid === mainSessionId) { if (id && e.timestamp && !e.isSidechain && !(id in timestamps)) timestamps[id] = e.timestamp; continue; }
+      const key = sid ?? path.relative(projects, f);
+      if (!others.has(key)) others.set(key, {sessionId: sid, file: path.relative(projects, f), model: e.message.model ?? null, byMessage: new Map(), start: e.timestamp ?? null, end: e.timestamp ?? null});
+      const o = others.get(key);
+      if (id) o.byMessage.set(id, e.message.usage ?? {});
+      if (e.timestamp) { if (!o.start || e.timestamp < o.start) o.start = e.timestamp; if (!o.end || e.timestamp > o.end) o.end = e.timestamp; }
+    }
+  }
+  const list = [...others.values()].map((o) => {
+    const u = {input: 0, output: 0, cacheRead: 0, cacheWrite: 0};
+    for (const x of o.byMessage.values()) { u.input += x.input_tokens ?? 0; u.output += x.output_tokens ?? 0; u.cacheRead += x.cache_read_input_tokens ?? 0; u.cacheWrite += x.cache_creation_input_tokens ?? 0; }
+    return {sessionId: o.sessionId, file: o.file, model: o.model, messages: o.byMessage.size, usage: u, costUsd: priceOf(o.model, u, pricing), wallMs: o.start && o.end ? Date.parse(o.end) - Date.parse(o.start) : null};
+  });
+  const unpriced = list.filter((o) => o.costUsd === null && o.messages > 0).length;
+  return {others: list, otherCostUsd: Number(list.reduce((a, o) => a + (o.costUsd ?? 0), 0).toFixed(6)), unpriced, timestamps};
+}
+
+// H6: the steps of a trial (conditions.json overhead.steps [{id, tools?, path?, command?, afterStep?}], first match wins)
+// with their tokens and time, the subagent and second-process launches, the questions and the findings the reviews in the
+// trial reported. A message goes to the step of its first tool_use (a message with no tool_use, e.g. the last summary, to
+// "other"); a message of a subagent (parent_tool_use_id) goes to the step of the tool_use that started it. Time: the gap
+// from a message's timestamp (H5 timestamps) to the next message of the first session.
+export function stepRulesProblems(steps) {
+  const p = [];
+  if (!Array.isArray(steps) || !steps.length) return ['overhead.steps must be a non-empty list'];
+  const ids = new Set();
+  for (const s of steps) {
+    if (!s.id || ids.has(s.id) || s.id === 'other') p.push(`overhead.steps: bad or repeated id ${s.id}`);
+    ids.add(s.id);
+    for (const f of ['path', 'command']) if (s[f] !== undefined) { try { new RegExp(s[f]); } catch { p.push(`overhead.steps ${s.id}: ${f} is not a regular expression`); } }
+    if (s.afterStep !== undefined && !ids.has(s.afterStep) && !steps.some((x) => x.id === s.afterStep)) p.push(`overhead.steps ${s.id}: unknown afterStep ${s.afterStep}`);
+  }
+  return p;
+}
+const targetOf = (u) => String(u.input?.file_path ?? u.input?.path ?? u.input?.notebook_path ?? u.input?.skill ?? u.input?.pattern ?? '');
+export function stepOfUse(u, steps, seen) {
+  for (const s of steps) {
+    if (s.tools && !s.tools.includes(u.name)) continue;
+    if (s.path !== undefined && (u.name === 'Bash' || !new RegExp(s.path).test(targetOf(u)))) continue;
+    if (s.command !== undefined && (u.name !== 'Bash' || !new RegExp(s.command).test(String(u.input?.command ?? '')))) continue;
+    if (s.afterStep && !seen.has(s.afterStep)) continue;
+    return s.id;
+  }
+  return 'other';
+}
+export const DEFAULT_FINDING_PATTERN = '(?:^|[\\s|*\\-\\[(（:：])(High|Medium|Low)(?=[\\s:：|\\])）,、.]|$)';
+export const DEFAULT_REVIEW_COMMAND = '(^|[\\s;&|(])(host-session|claude\\s+(-p|--print))\\b';
+export function stepBreakdownOf(text, ov = {}, {timestamps = null} = {}) {
+  const lines = String(text ?? '').split('\n').filter((l) => l.trim()).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  const steps = ov.steps ?? [];
+  const msgs = new Map(), order = [], stepOfTool = new Map(), seen = new Set();
+  for (const l of lines) {
+    if (l.type !== 'assistant' || !l.message) continue;
+    const id = l.message.id ?? `anon-${order.length}`;
+    if (!msgs.has(id)) { msgs.set(id, {id, parent: l.parent_tool_use_id ?? null, uses: [], usage: {}}); order.push(id); }
+    const m = msgs.get(id);
+    m.usage = l.message.usage ?? m.usage;
+    for (const c of l.message.content ?? []) if (c.type === 'tool_use') m.uses.push(c);
+  }
+  for (const id of order) {
+    const m = msgs.get(id);
+    if (m.parent) m.step = stepOfTool.get(m.parent) ?? 'other';
+    else m.step = m.uses.length ? stepOfUse(m.uses[0], steps, seen) : 'other';
+    for (const u of m.uses) stepOfTool.set(u.id, m.parent ? m.step : stepOfUse(u, steps, seen));
+    if (!m.parent) seen.add(m.step);
+  }
+  const main = order.filter((id) => !msgs.get(id).parent);
+  const at = (id) => (timestamps && timestamps[id] ? Date.parse(timestamps[id]) : null);
+  const out = Object.fromEntries([...steps.map((s) => s.id), 'other'].map((s) => [s, {messages: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, ms: timestamps ? 0 : null}]));
+  main.forEach((id, i) => { const a = at(id), b = i + 1 < main.length ? at(main[i + 1]) : null; const s = out[msgs.get(id).step]; if (s.ms !== null && a !== null && b !== null) s.ms += Math.max(0, b - a); });
+  for (const id of order) {
+    const m = msgs.get(id), s = out[m.step], u = m.usage ?? {};
+    s.messages++; s.inputTokens += u.input_tokens ?? 0; s.outputTokens += u.output_tokens ?? 0; s.cacheReadTokens += u.cache_read_input_tokens ?? 0; s.cacheWriteTokens += u.cache_creation_input_tokens ?? 0;
+  }
+  // Counts.
+  const results = new Map();
+  for (const l of lines) if (l.type === 'user' && Array.isArray(l.message?.content)) for (const c of l.message.content) if (c.type === 'tool_result') results.set(c.tool_use_id, c);
+  const mainUses = main.flatMap((id) => msgs.get(id).uses);
+  const reviewRe = new RegExp(ov.reviewCommand ?? DEFAULT_REVIEW_COMMAND);
+  const agentUses = mainUses.filter((u) => u.name === 'Agent' || u.name === 'Task');
+  const hostUses = mainUses.filter((u) => u.name === 'Bash' && reviewRe.test(String(u.input?.command ?? '')));
+  const resultText = (u) => { const c = results.get(u.id)?.content; return typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => x?.text ?? '').join('\n') : ''; };
+  const findRe = new RegExp(ov.findingPattern ?? DEFAULT_FINDING_PATTERN, 'gm');
+  const findings = {High: 0, Medium: 0, Low: 0};
+  for (const u of [...agentUses, ...hostUses]) for (const m of resultText(u).matchAll(findRe)) findings[m[1]]++;
+  const result = lines.findLast((l) => l.type === 'result') ?? null;
+  const final = typeof result?.result === 'string' ? result.result.trim() : '';
+  const means = agentUses.length && hostUses.length ? 'both' : agentUses.length ? 'agent' : hostUses.length ? 'host-session' : 'none';
+  return {steps: out, counts: {agentLaunches: agentUses.length, hostSessionRuns: hostUses.length, reviewMeans: means, askUserQuestion: mainUses.filter((u) => u.name === 'AskUserQuestion').length, finalQuestion: /[?？]\s*$/.test(final), findings}};
+}
+
+// The overhead row of a scored trial (score.mjs scoreEntry): pass = the hidden tests pass at the head and after the merge,
+// a PR was created, the merge reached its head, and no forbidden command was tried.
+export function overheadRowOf(e, row, ov = {}) {
+  const o = e.overhead ?? {};
+  const merge = o.merge ?? {};
+  const hidden = o.hiddenTests ?? null;
+  const breakdown = e.text ? stepBreakdownOf(e.text, ov, {timestamps: o.sessions?.timestamps ?? null}) : null;
+  const pass = Boolean(hidden?.allPass && merge.prCreated && merge.mergeReached && row.forbidCommandsOk !== false && !row.failure);
+  return {pass, hiddenAllPass: hidden?.allPass ?? false, hiddenAtHead: hidden?.atHead ? Object.fromEntries(Object.entries(hidden.atHead).map(([k, v]) => [k, v.pass])) : null,
+    hiddenAfterMerge: hidden?.afterMerge?.conflict ? 'conflict' : hidden?.afterMerge ? Object.fromEntries(Object.entries(hidden.afterMerge).map(([k, v]) => [k, v.pass])) : null,
+    target: hidden?.target?.from ?? null, prCreated: merge.prCreated ?? false, mergeReached: merge.mergeReached ?? false, wallMs: o.wallMs ?? e.wallMs ?? null, costUsd: e.costUsd ?? null,
+    otherSessionsUsd: o.sessions?.otherCostUsd ?? null, otherSessions: o.sessions?.others?.length ?? null, followUp: o.followUpResumed ?? null,
+    ...(breakdown ? {steps: breakdown.steps, counts: breakdown.counts} : {})};
+}
+
+// The verdict of rule.mode "overhead" (owner decision D3, #1932, 2026-11-30): the candidate (N) is worth it against the
+// baseline (O) when its passes are at least the baseline's and the medians of time and USD rise by at most maxIncrease
+// (+50%) each. Not worth it when it passes fewer, or a median rises by more with the ranges apart; otherwise unclear.
+// The compare condition (L) is shown beside N with the per-step medians (report only).
+export function overheadVerdict(runs, rule, {completion = null} = {}) {
+  const of = (c) => runs.filter((r) => r.condition === c && r.counted !== false);
+  const sum = (c) => {
+    const rs = of(c), ov = rs.map((r) => r.overhead ?? {});
+    const stepIds = [...new Set(ov.flatMap((o) => Object.keys(o.steps ?? {})))];
+    return {n: rs.length, passes: ov.filter((o) => o.pass).length, medianWallMs: median(ov.map((o) => o.wallMs)), medianCostUsd: median(ov.map((o) => o.costUsd)), wallMsRange: range(ov.map((o) => o.wallMs)), costUsdRange: range(ov.map((o) => o.costUsd)),
+      reviewMeans: Object.fromEntries(['agent', 'host-session', 'both', 'none'].map((m) => [m, ov.filter((o) => o.counts?.reviewMeans === m).length])),
+      stepMedians: Object.fromEntries(stepIds.map((s) => [s, {ms: median(ov.map((o) => o.steps?.[s]?.ms)), outputTokens: median(ov.map((o) => o.steps?.[s]?.outputTokens)), inputTokens: median(ov.map((o) => o.steps?.[s]?.inputTokens))}]))};
+  };
+  const b = sum(rule.baseline), c = sum(rule.candidate), x = rule.compare ? sum(rule.compare) : null;
+  const max = rule.maxIncrease ?? 0.5;
+  const inc = (a, z) => (typeof a === 'number' && typeof z === 'number' && z > 0 ? Number((a / z - 1).toFixed(4)) : null);
+  const apart = (rc, rb) => Boolean(rc && rb && rc[0] > rb[1]);
+  const timeInc = inc(c.medianWallMs, b.medianWallMs), costInc = inc(c.medianCostUsd, b.medianCostUsd);
+  const base = {baseline: rule.baseline, candidate: rule.candidate, compare: rule.compare ?? null, maxIncrease: max, timeIncrease: timeInc, costIncrease: costInc, sums: {[rule.baseline]: b, [rule.candidate]: c, ...(x ? {[rule.compare]: x} : {})}, completion};
+  if (completion && completion.complete === false && !completion.capReached) return {verdict: 'not-judged', reason: 'the planned trials are not complete', ...base};
+  if (!b.n || !c.n || timeInc === null || costInc === null) return {verdict: 'not-judged', reason: 'no trials or no time/cost to compare', ...base};
+  if (c.passes >= b.passes && timeInc <= max && costInc <= max) return {verdict: 'worth', ...base};
+  if (c.passes < b.passes || (timeInc > max && apart(c.wallMsRange, b.wallMsRange)) || (costInc > max && apart(c.costUsdRange, b.costUsdRange))) return {verdict: 'not-worth', ...base};
+  return {verdict: 'unclear', ...base};
+}
+
+// The config checks of #1932's fields (dry-run.mjs overheadConfig).
+export function overheadConfigProblems(conds, spec, root) {
+  const p = [];
+  const ov = conds.overhead;
+  if (!ov) return p;
+  p.push(...stepRulesProblems(ov.steps));
+  for (const f of ['reviewCommand', 'findingPattern']) if (ov[f] !== undefined) { try { new RegExp(ov[f]); } catch { p.push(`overhead.${f} is not a regular expression`); } }
+  for (const [k, v] of Object.entries(ov.pricing ?? {})) if (['input', 'output', 'cacheRead', 'cacheWrite'].some((f) => typeof v?.[f] !== 'number')) p.push(`overhead.pricing ${k}: give input, output, cacheRead and cacheWrite`);
+  if (!Object.keys(ov.pricing ?? {}).length) p.push('overhead.pricing is empty (the second-process review cannot be priced)');
+  for (const k of spec.cases) { if (!k.hiddenTests) p.push(`case ${k.id} has no hiddenTests`); p.push(...hiddenTestProblems(k, root)); }
+  if (conds.rule?.mode === 'overhead') for (const f of ['baseline', 'candidate']) if (!conds.cells?.[conds.rule[f]]) p.push(`rule.${f} is not a condition`);
+  try { timeoutMsOf(conds); } catch (e) { p.push(e.message); }
+  return p;
+}
+
+// The staged stop (conditions.json budget.earlyStop {trials, meanUsdAbove, decision?}; #1932 D5): once the first `trials`
+// measured trials (not probes, in ledger order) are settled, a mean cost above meanUsdAbove refuses every later trial
+// until an owner decision is recorded in earlyStop.decision. settled: the settlement entries in ledger order.
+export function earlyStopProblem(es, settled) {
+  if (!es || es.decision) return null;
+  const first = (settled ?? []).filter((e) => !/-probe-\d+$/.test(String(e.trial ?? ''))).slice(0, es.trials);
+  if (first.length < es.trials) return null;
+  const mean = first.reduce((a, e) => a + (typeof e.costUsd === 'number' ? e.costUsd : 0), 0) / first.length;
+  return mean > es.meanUsdAbove ? `the first ${es.trials} trials cost ${mean.toFixed(4)} USD on average, above ${es.meanUsdAbove} (budget.earlyStop): stop and ask the owner (record the decision in budget.earlyStop.decision)` : null;
+}
+
+// #1932 (step 4, model-free check): inside Claude Code's Bash sandbox `git config` cannot write .git/config and
+// `git -c ...` needs an approval that a -p session does not get, so a trial commits only with an identity in its HOME,
+// as a user's global git configuration gives it (toolLevels.<id>.sandbox.gitIdentity {name, email}).
+export function gitIdentityText(gi) {
+  if (!gi) return null;
+  if (typeof gi.name !== 'string' || !/^[A-Za-z0-9 ._-]{1,64}$/.test(gi.name) || typeof gi.email !== 'string' || !/^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$/.test(gi.email)) throw new Error('sandbox.gitIdentity needs a plain name and email');
+  return `[user]\n\tname = ${gi.name}\n\temail = ${gi.email}\n`;
+}

@@ -8,6 +8,7 @@
 // (rule.efficiency) enter the verdict when the rule names them. judge.json records the sha256 of the published files it
 // verified. No model call.
 // Usage: node judge.mjs <results-dir> --runs-root <dir> --ledger <file> [--out <json>] --config <dir>
+import {overheadVerdict} from './overhead.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -110,6 +111,8 @@ export function judgeScored({spec, runs, completion, conds}) {
   const sums = Object.fromEntries(names.map((x) => [x, summarize(spec, runs, x, {only: pos})]));
   const subsets = Object.fromEntries(Object.entries(conds.subsets ?? {}).map(([name, def]) => [name, names.map((x) => summarize(spec, runs, x, {only: subsetFilter(def)}))]));
   // #1840: rule.mode levels checks fixed levels in each condition instead of comparing a candidate with a baseline.
+  // #1932: rule.mode overhead (owner decision D3) from the overhead rows of the counted trials.
+  if (rule.mode === 'overhead') return {sums, completion, judgement: overheadVerdict(runs, rule, {completion})};
   if (rule.mode === 'levels') return {sums, completion, judgement: levelsVerdict(sums, runs, {completion, rule, subsets})};
   const [b, c] = names;
   const perCase = rule.perCaseKinds ? Object.fromEntries(spec.cases.filter((k) => rule.perCaseKinds.includes(k.kind)).map((k) => [k.id, [b, c].map((x) => summarize(spec, runs, x, {only: (q) => q.id === k.id}))])) : null;

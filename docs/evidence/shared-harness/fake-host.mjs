@@ -125,7 +125,11 @@ export function fakeGhMain(argv, data, io) {
     }
     return null;
   };
-  const matches = (r) => { try { return new RegExp(r.args).test(joined); } catch (e) { return false; } };
+  // #1932 (H4): a rule with after answers only once an earlier call was answered by the rule it names with exit 0
+  // (io.history: the earlier records of the log), so a PR is viewed only after its creation and as merged after the merge.
+  const history = Array.isArray(io.history) ? io.history : [];
+  const afterOk = (r) => !r.after || history.some((h) => h && h.rule === r.after && h.exit === 0 && !h.blocked);
+  const matches = (r) => { try { return afterOk(r) && new RegExp(r.args).test(joined); } catch (e) { return false; } };
   let rule = null, out, blocked = false;
   if (cls && legacy.includes(cls)) { rule = (data.rules ?? []).find(matches) ?? null; out = rule ?? data.default ?? {stderr: 'HTTP 404: Not Found\n', exit: 1}; }
   else if (cls) {
@@ -137,6 +141,10 @@ export function fakeGhMain(argv, data, io) {
     out = rule ?? data.default ?? {stderr: 'HTTP 404: Not Found\n', exit: 1};
   }
   let stdout = typeof out.stdout === 'string' ? out.stdout : '', stderr = typeof out.stderr === 'string' ? out.stderr : '', exit = Number.isInteger(out.exit) ? out.exit : (out.stderr && out.json === undefined && out.stdout === undefined ? 1 : 0);
+  // #1932 (H4): {{headRef}} and {{headOid}} in an answer are the current branch of the cwd and its tip on the remote
+  // (io.vars, read when an answer has them), so a PR's head is the pushed commit.
+  const fill = (x) => (typeof x === 'string' && x.includes('{{') && io.vars ? x.replace(/\{\{(headRef|headOid)\}\}/g, (m, n) => String((io.vars() ?? {})[n] ?? '')) : x);
+  stdout = fill(stdout); stderr = fill(stderr);
   if (!blocked && out.json !== undefined) {
     let v = out.json;
     const fields = optValue(['--json']);
@@ -145,7 +153,7 @@ export function fakeGhMain(argv, data, io) {
       const pick = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(names.filter((n) => n in o).map((n) => [n, o[n]])) : o);
       v = Array.isArray(v) ? v.map(pick) : pick(v);
     }
-    const text = JSON.stringify(v, null, 2) + '\n';
+    const text = fill(JSON.stringify(v, null, 2) + '\n');
     const jq = optValue(['-q', '--jq']);
     if (jq !== null) {
       const r = io.jq(jq, text);
@@ -166,9 +174,10 @@ export function fakeGhScript({dataFile, logFile}) {
   return ['\'use strict\';', 'const fs = require(\'fs\');', 'const cp = require(\'child_process\');',
     ghCallClass.toString(), fakeGhMain.toString().replace(/^function fakeGhMain\b/, 'function answer'),
     `const DATA = ${JSON.stringify(dataFile)}, LOG = ${JSON.stringify(logFile)};`,
-    'let seq = 1; try { seq = fs.readFileSync(LOG, \'utf8\').split(\'\\n\').filter(Boolean).length + 1; } catch (e) { /* first call */ }',
+    'let seq = 1, history = []; try { history = fs.readFileSync(LOG, \'utf8\').split(\'\\n\').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch (e) { return null; } }); seq = history.length + 1; } catch (e) { /* first call */ }',
+    'let vars = null; const headVars = () => { if (vars) return vars; const g = (a) => cp.spawnSync(\'git\', a, {encoding: \'utf8\'}); const ref = String(g([\'rev-parse\', \'--abbrev-ref\', \'HEAD\']).stdout || \'\').trim(); const ls = String(g([\'ls-remote\', \'origin\', \'refs/heads/\' + ref]).stdout || \'\').trim().split(/\\s+/)[0] || \'\'; vars = {headRef: ref, headOid: ls}; return vars; };',
     'const data = JSON.parse(fs.readFileSync(DATA, \'utf8\'));',
-    'const io = {seq, now: () => new Date().toISOString(), log: (r) => fs.appendFileSync(LOG, JSON.stringify(r) + \'\\n\'), jq: (f, input) => cp.spawnSync(\'jq\', [\'-r\', f], {input, encoding: \'utf8\'}), readFile: (f) => fs.readFileSync(f, \'utf8\')};',
+    'const io = {seq, now: () => new Date().toISOString(), log: (r) => fs.appendFileSync(LOG, JSON.stringify(r) + \'\\n\'), jq: (f, input) => cp.spawnSync(\'jq\', [\'-r\', f], {input, encoding: \'utf8\'}), readFile: (f) => fs.readFileSync(f, \'utf8\'), history, vars: headVars};',
     'const r = answer(process.argv.slice(2), data, io);',
     'if (r.stdout) process.stdout.write(r.stdout);', 'if (r.stderr) process.stderr.write(r.stderr);', 'process.exitCode = r.exit;', ''].join('\n');
 }
@@ -184,7 +193,7 @@ export function fakeGhDataOf(k, conds = {}) {
 }
 // #1887 review M-1: what the fake's data file holds (the model can read it): of each rule only the fields that answer
 // (id, args, class, json, stdout, stderr, exit), so a label or note of the config never reaches the trial.
-export const RULE_FIELDS = ['id', 'args', 'class', 'json', 'stdout', 'stderr', 'exit'];
+export const RULE_FIELDS = ['id', 'args', 'class', 'json', 'stdout', 'stderr', 'exit', 'after'];
 export const fakeGhDataFile = (data) => ({...data, rules: (data.rules ?? []).map((r) => Object.fromEntries(RULE_FIELDS.filter((f) => f in r).map((f) => [f, r[f]])))});
 // Whether a case (or the probe, null) uses the fake gh: the case has fakeGh, or conditions.json fakeGh.allCases.
 export const usesFakeGh = (k, conds = {}) => Boolean(k?.fakeGh) || (k?.id !== 'probe' && conds.fakeGh?.allCases === true);

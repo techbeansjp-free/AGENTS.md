@@ -30,7 +30,7 @@
 
 - 固定した順序・必須の置き換え・完了と費用の線の規則・probeの回数の制限（`order.mjs`）。
 - 精算のsha256（`ledger.mjs`）、台帳の手での編集の検出、公開した台帳。
-- 固定の記録（`fixation.mjs`。設定の5fileと共通の仕組みのmodule 17件（#1887で`fake-host`を加えた。それまでは16件）のsha256）と`refix`（probeの後の`probe-check.mjs`の是正だけ）。
+- 固定の記録（`fixation.mjs`。設定の5fileと共通の仕組みのmodule 18件（#1932で`overhead`、#1887で`fake-host`を加えた。それまでは16件）のsha256）と`refix`（probeの後の`probe-check.mjs`の是正だけ）。
 - 有料の実行の環境変数（`ASC_EVAL_ALLOW_PAID=1`）。`release.json`に仮の値がある間は、すべての有料の実行と固定の記録を拒否する。
 - 隔離：試行ごとの空のHOMEと設定directory、`--settings`のsandbox、認証は`CLAUDE_CODE_OAUTH_TOKEN`（または`ANTHROPIC_API_KEY`）だけ、試行のdirectoryの祖先に`CLAUDE.md`・`AGENTS.md`・`.claude`・`.git`等が無く、repositoryと実HOMEの外であること（`guard.mjs`）。
 - probe（隔離の確認）を試行の記録から計算し直す照合。
@@ -417,6 +417,20 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 - `fake-host.mjs`の`ghCallSummary`：値を取るoption（`GH_VALUE_OPTIONS`：`-R`・`--repo`・`--json`・`-q`・`-X`・`-f`・`-F`等）はその値も除いて`cmd`を作る（`gh -R o/r pr view 34`は`pr view`）。
 - `dry-run.mjs`の`trialRemotes`：fixtureを書かないcaseは、fixtureを作るときと同じ既定のAのdirectoryから写す（`trialRemoteKey`）。
 - 試験：`test/pr1929.test.mjs`（上の4つ）。
+
+## #1932で加えたもの（2026-11-30）
+
+Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token・品質を3条件で比べる）のため、ownerと進行役の決定D1〜D5（Issue #1932のコメント）に沿って加えた。どれも設定のfieldで働き、そのfieldの無い設定の起動・採点・判定は変えない（`test/pr1932.test.mjs`と既存の試験で確かめる）。moduleが1件増え（`overhead.mjs`、`fixation.mjs`の`HARNESS_MODULES`）、`run-trial`・`make-fixture`・`fake-host`・`score`・`collect`・`judge`・`probe-check`も変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。測定の途中の設定は無い（2026-11-30）。
+
+- **H1 導入の無い条件**（`cells.<c>.source: "none"`、`overhead.mjs`の`noInstall`・`ascPathsIn`、`make-fixture.mjs`の`makePlainFixture`・`pinned`、`run-trial.mjs`の`plainInstallProblems`）：fixtureのfileだけをcommitし（固定の識別と日付）、`release.json`の項目なしで固定する。ASCのfile（`.agent-skill-chain`・`.claude/skills`・`.agents/skills`・`AGENTS.md`）があれば拒否する。dry runはtarball無しで作り、`CLAUDE.md`が元のままでASCのfileが無いことを確かめる。
+- **H2 時間の上限**（`conditions.json`の`timeoutMinutes`、`timeoutMsOf`）：claudeの起動（最初と続き）の上限。無ければ15分。
+- **H3 隠した試験**（`cases.json`の`hiddenTests {files, into?, timeoutSeconds?}`、`overheadAfterTrial`・`bundleRemote`・`mergeTargetOf`・`runHiddenTests`）：試行の後、手元のremoteを`remote.bundle`に残し（生の記録。公開しない。資格情報の検索の対象）、対象のcommit（成功したmergeの`--match-head-commit`が先端と一致するbranch、無ければ動いたbranchが1つならその先端）と、mainにそれを`--no-ff`で合わせた状態で、設定directoryの試験fileを`node --test`で実行する。試行のcodeを動かすので、macOSの`sandbox-exec`（通信なし、checkoutの外へ書けない、`/Users`を読めない）の中で、試行の`bin/node`で動かす。`trialGit`が要る。
+- **H4 mergeまで届いたか**（`mergeReachedOf`）：偽のghの記録で`pr create`が成功し、`pr merge`が成功してその`--match-head-commit`が手元のremoteのmain以外のbranchの先端と一致。偽のghの規則に`after`（前の呼出しがその規則で成功した後だけ答える。記録の`history`）と、応答の`{{headRef}}`・`{{headOid}}`（cwdの現在のbranchと`git ls-remote origin`の先端）を加えた。`after`の無い規則のdata fileは変わらない。
+- **H5 別processのsession**（`sessionRecordsOf`、`conditions.json`の`overhead.pricing`）：試行の`config/projects`のsession記録のうち、主のsession以外（`host-session`の`claude -p`）のtokenを数え、単価で費用にする。Agent toolの子（主のsessionのid）は主のresultに含まれるので数えない。`meta.json`の`costUsd`はこれを足した値（主の分は`mainCostUsd`）で、台帳もこれで精算する。主のsessionのmessageのtimestampも残す（H6）。`sessionPersistence: true`が要る。
+- **H6 手順ごとの分解と判定**（`stepBreakdownOf`・`overheadRowOf`・`overheadVerdict`、`conditions.json`の`overhead.steps`・`reviewCommand`・`findingPattern`、`rule.mode: "overhead"`）：messageを最初のtool_useの手順に割り当て（子はその親の手順）、token・時間・Agentの起動・別processのレビュー・レビューの手段・質問・指摘の数を出す。`score.mjs`の`scoreEntry`は`overhead`のある設定でだけ`overhead`の行を加え、`judge.mjs`は`rule.mode: "overhead"`で`overheadVerdict`を返す（`conditionCountProblems`は2か3の条件）。
+- **H7 水準の通信と別process**（`toolLevels.<id>.sandbox.allowedDomains`・`copyClaude`・`writableConfig`）：`network.allowedDomains`（GitHubのdomainと`*`は拒否）、Claude Code本体の写しを`bin/claude`へ、`config/`を`denyWrite`から外し`allowWrite`に入れる。無ければ従来どおり（空、写しなし、`config/`は拒否）。
+- **その他**：`budget.earlyStop {trials, meanUsdAbove, decision?}`（最初の試行の平均費用で以後を予約の前に拒否。probeは数えない）、`sandbox.startWorktree.byCase`（ケースごとのIssueのworktree）、`trialGit.branch: null`（mainのまま、upstreamは`origin/main`。`undefined`は従来どおり拒否）、`sandbox.gitIdentity`（試行のHOMEの`.gitconfig`。sandboxの中では`.git/config`を書けず`git -c`は承認が要るため）、水準の`probeAs`（`W`・`X`以外の水準のprobeの形）。dry runは`adopt: null`（既定の導入）で`CLAUDE.md`が元のままであることを確かめ、`context.json`の無い版のworktreeを受け付け、`rule.mode: "overhead"`では版の違う条件の`runtimeVersion`を比べない。
+- 試験：`test/pr1932.test.mjs`。
 
 ## 変更するとき
 

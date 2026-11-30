@@ -3082,7 +3082,7 @@ test('#1877 a one-level config and a config without extends load and fix as befo
   const recorded = JSON.parse(fs.readFileSync(path.join(C66DIR, 'results/fixation.json'), 'utf8')).records.at(-1).files;
   // #1887: a module added to the shared harness after #1866's fixation (fake-host.mjs) is a module difference of the
   // finished measurement, as a changed module is (README "変更するとき"); every other name is as recorded.
-  const ADDED_AFTER_1866 = ['harness/fake-host.mjs'];
+  const ADDED_AFTER_1866 = ['harness/fake-host.mjs', 'harness/overhead.mjs']; // #1932: overhead.mjs too
   assert.deepEqual(Object.keys(recorded).sort(), [...fx.fixedNames(C66DIR)].filter((n) => !ADDED_AFTER_1866.includes(n)).sort());
   const now = fx.digests(C66DIR);
   for (const f of Object.keys(recorded).filter((n) => !n.startsWith('harness/'))) assert.equal(now[f], recorded[f], `#1866 ${f} as fixed`);
@@ -4254,8 +4254,9 @@ test('#1874 resume: refix --plan-change checks the listed trials against the led
   const now0 = fxm.digests(C1874);
   assert.deepEqual(Object.keys(real0.files).filter((f) => !fxm.PLAN_CHANGE_ALLOWED.includes(f) && real0.files[f] !== now0[f]), POST_MEASUREMENT,
     'the fixed files outside PLAN_CHANGE_ALLOWED that changed after the measurement');
-  // #1887's fake-host.mjs (a new fixed module, 2026-11-30) is not in the first record: it takes today's digest as well.
-  const realBase = {...real0, ledgerId: ledger.ledgerId(l), files: {...real0.files, ...Object.fromEntries([...POST_MEASUREMENT, 'harness/fake-host.mjs'].map((f) => [f, now0[f]]))}};
+  // #1887's fake-host.mjs and #1932's overhead.mjs (new fixed modules, 2026-11-30) are not in the first record: they take
+  // today's digest as well.
+  const realBase = {...real0, ledgerId: ledger.ledgerId(l), files: {...real0.files, ...Object.fromEntries([...POST_MEASUREMENT, 'harness/fake-host.mjs', 'harness/overhead.mjs'].map((f) => [f, now0[f]]))}};
   assert.deepEqual(fxm.planChangeViolations(realBase, l, root, c, SPEC74, {root: C1874}), []);
   assert.match(fxm.planChangeViolations({...realBase, files: {...realBase.files, 'config/cases.json': 'x'}}, l, root, c, SPEC74, {root: C1874}).join(), /config\/cases\.json changed \(a plan change may change only/);
   assert.match(fxm.planChangeViolations(realBase, l, root, {...c, runs: 9}, SPEC74, {root: C1874}).join(), /differs from the base record's commit by more than environmentFailures/);

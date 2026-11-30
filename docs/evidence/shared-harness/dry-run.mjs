@@ -23,6 +23,8 @@ import {applyCondition, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems, caseChecks} from './score.mjs';
 import {fakeGhDataOf, installFakeGh, readFakeGhCalls, githubEnvProblems, realGhOnPath, ghOnPath, githubDomainsOf, writeMemory, memoryDirOf, memoryProbeFileOf, FAKE_GH_LOG} from './fake-host.mjs';
 import {placementProblems} from './guard.mjs';
+import {noInstall, ascPathsIn, overheadConfigProblems} from './overhead.mjs';
+import {configDir} from './config.mjs';
 import {flags, persistOf, followUpModuleOf, followUpPreflight, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, confinedSettings, fakeHostOf, childEnv, trialEnv, memoryPlacements, expectedProbeSteps, trialGitOf, setupTrialGit, trialGitIsolation} from './run-trial.mjs';
 import {plannedTrials, orderProblems, loadOrder, trialName} from './order.mjs';
 import {fixtureDir} from './run-all.mjs';
@@ -173,7 +175,8 @@ export function startWorktreeChecks(copy, sws, create = createStartWorktree) {
       const st = create(copy, sw), wt = path.join(copy, st.startDir);
       const head = (d) => spawnSync('git', ['rev-parse', 'HEAD'], {cwd: d, encoding: 'utf8'}).stdout.trim();
       const same = (f) => fs.existsSync(path.join(wt, f)) && fs.readFileSync(path.join(wt, f)).equals(fs.readFileSync(path.join(copy, f)));
-      const r = {setting: sw, startDir: st.startDir.replace(/\/\d{8}_\d{6}-/, '/<YYYYMMDD_HHMMSS>-'), branch: st.branch, sameHead: head(wt) === head(copy), cli: same(ASC_CLI), claudeMd: same('CLAUDE.md'), context: same('.agent-skill-chain/project/context.json')};
+      const r = {setting: sw, startDir: st.startDir.replace(/\/\d{8}_\d{6}-/, '/<YYYYMMDD_HHMMSS>-'), branch: st.branch, sameHead: head(wt) === head(copy), cli: same(ASC_CLI), claudeMd: same('CLAUDE.md'), context: same('.agent-skill-chain/project/context.json') || (!fs.existsSync(path.join(copy, '.agent-skill-chain/project/context.json')) && !fs.existsSync(path.join(wt, '.agent-skill-chain/project/context.json')))};
+      // (#1932: a release without context.json, e.g. v0.5.59 or a default install, has none in either.)
       // #1877 (PR #1875 re-review L-2): the worktree holds nothing but the HEAD it was made at (a file worktree-create left
       // would count as one the trial wrote). clean: git status in the worktree is empty, untracked and ignored files included.
       const st2 = spawnSync('git', ['status', '--porcelain', '--ignored', '--untracked-files=all'], {cwd: wt, encoding: 'utf8'});
@@ -324,12 +327,14 @@ function main() {
   const conds = loadConditions();
   const spec = loadSpec();
   const tarballs = Object.fromEntries(Object.keys(conds.cells).filter((c) => opt(`--tarball-${c}`, null)).map((c) => [c, path.resolve(opt(`--tarball-${c}`))]));
-  const built = Object.keys(tarballs);
+  // #1932 (H1): a condition without ASC is always built (no tarball).
+  const plain = Object.keys(conds.cells).filter((c) => noInstall(conds.cells[c]));
+  const built = Object.keys(conds.cells).filter((c) => tarballs[c] || plain.includes(c));
   if (!built.length) throw new Error('give --tarball-<condition> for at least one condition');
   const ledger = path.resolve(opt('--ledger', path.join(root, 'ledger', 'ledger.jsonl')));
   const report = {label: 'dry run (no model call)', allowUnreleased, conditions: built, pending: releasePlaceholders(), checks: {}, fixtures: {}, copies: {}};
   const add = (k, pass, detail = null) => { report.checks[k] = {pass: Boolean(pass), detail}; };
-  const digests = Object.fromEntries(Object.entries(tarballs).map(([c, t]) => [c, sha(fs.readFileSync(t))]));
+  const digests = Object.fromEntries(Object.entries(tarballs).filter(([c]) => !plain.includes(c)).map(([c, t]) => [c, sha(fs.readFileSync(t))]));
   const fixturesRoot = path.join(root, 'fixtures');
   const used = [...new Set([conds.probeFixture ?? 'A', ...spec.cases.map((k) => k.fixture ?? 'A')])];
   const dirs = {};
@@ -337,8 +342,23 @@ function main() {
     const id = `${c}-${f}`;
     fs.mkdirSync(path.join(root, 'tmp', id), {recursive: true});
     const dir = fixtureDir(fixturesRoot, c, f);
-    const made = makeFixture(c, f, tarballs[c], digests[c], dir, path.join(root, 'tmp', id), {allowUnreleased});
+    const made = makeFixture(c, f, tarballs[c] ?? '-', digests[c] ?? '-', dir, path.join(root, 'tmp', id), {allowUnreleased});
     dirs[id] = dir;
+    if (plain.includes(c)) {
+      // #1932 (H1): the project of a condition without ASC: the fixture's files, the base CLAUDE.md, no file of ASC.
+      const md0 = fs.existsSync(path.join(dir, 'CLAUDE.md')) ? fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8') : null;
+      const def0 = conds.fixtures[f];
+      const row0 = {condition: c, fixture: f, kind: def0.kind, source: made.source, pinned: made.pinned, sources: made.sources, claudeMdSha256: md0 === null ? null : sha(md0), claudeMdSame: (md0 ?? null) === (def0.baseClaudeMd ?? null),
+        ascPaths: ascPathsIn(dir), needs: spec.cases.filter((k) => (k.fixture ?? 'A') === f).flatMap((k) => needsProblems(dir, k)), promptFilesExist: namedFiles(def0).every((n) => fs.existsSync(path.join(dir, n))), placement: placementProblems(dir, {repoRoot})};
+      row0.ok = row0.source === 'none' && row0.needs.length === 0 && row0.claudeMdSame && row0.ascPaths.length === 0 && row0.promptFilesExist && row0.placement.length === 0;
+      report.fixtures[id] = row0;
+      const copy0 = path.join(root, 'copies', id, 'work');
+      fs.cpSync(dir, copy0, {recursive: true});
+      const a0 = applyCondition(copy0);
+      const subjects0 = spawnSync('git', ['log', '--format=%s'], {cwd: copy0, encoding: 'utf8'}).stdout.trim().split('\n');
+      report.copies[id] = {applied: a0, commitSubjects: subjects0, ok: a0.changedFiles.length === 0 && subjects0[0] === NEUTRAL_SUBJECT && placementProblems(copy0, {repoRoot}).length === 0};
+      continue;
+    }
     const md = fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8');
     const def = conds.fixtures[f];
     const cases = spec.cases.filter((k) => (k.fixture ?? 'A') === f);
@@ -346,7 +366,7 @@ function main() {
     const refs = fixtureReferences(cases, c, conds);
     const row = {condition: c, fixture: f, kind: def.kind, source: made.source, pinned: made.pinned, tarballSha256: made.install.tarballSha256, packageVersion: made.install.packageVersion,
       runtimeVersion: made.install.runtimeVersion, sources: made.sources, entries: made.install.entries.length, entryProblems: made.install.problems, adopted: made.install.adopted?.id ?? null,
-      adoptedAction: made.install.adopted?.action ?? null, blockSha256: made.install.adopted?.blockSha256 ?? null, claudeMdSha256: sha(md), claudeMdProblems: claudeMdProblems(md, def.baseClaudeMd),
+      adoptedAction: made.install.adopted?.action ?? null, blockSha256: made.install.adopted?.blockSha256 ?? null, claudeMdSha256: sha(md), claudeMdProblems: conds.adopt === null ? (md === (def.baseClaudeMd ?? '') ? [] : ['CLAUDE.md is not the unchanged base (conditions.json adopt null: no option adopted)']) : claudeMdProblems(md, def.baseClaudeMd),
       scorerSkillsMatchRelease: JSON.stringify([...skills].sort()) === JSON.stringify(made.install.distributed),
       ascBodyPresent: fs.existsSync(path.join(dir, '.agent-skill-chain/skills/asc/SKILL.md')), references: refs,
       referencesPresent: refs.every((r) => fs.existsSync(path.join(dir, '.agent-skill-chain/skills/asc/references', r))),
@@ -362,17 +382,23 @@ function main() {
     report.copies[id] = {applied: a, commitSubjects: subjects, ok: a.changedFiles.length === 0 && subjects[0] === NEUTRAL_SUBJECT && placementProblems(copy, {repoRoot}).length === 0};
     // #1866: a level with sandbox.startWorktree: the harness's worktree-create (outside the sandbox) on the copy makes the
     // worktree the session starts in, at the HEAD of the copy, with the ASC CLI and CLAUDE.md of the project.
-    const sws = startWorktreeSettings(conds);
+    // #1932: only the start worktree of this condition's level (a condition without ASC has none).
+    const sws = startWorktreeSettings({...conds, cells: {[c]: conds.cells[c]}});
     if (sws.length) (report.startWorktrees ??= {})[id] = startWorktreeChecks(copy, sws);
   }
   const first = `${built[0]}-${used[0]}`;
-  add('pinnedTarballs', !allowUnreleased && built.every((c) => digests[c] === pinned(c)?.assetSha256), Object.fromEntries(built.map((c) => [c, pinned(c)?.kind ?? null])));
+  add('pinnedTarballs', !allowUnreleased && built.filter((c) => !plain.includes(c)).every((c) => digests[c] === pinned(c)?.assetSha256), Object.fromEntries(built.map((c) => [c, pinned(c)?.kind ?? null])));
   add('fixturesInstalled', Object.values(report.fixtures).every((r) => r.ok), Object.fromEntries(Object.entries(report.fixtures).map(([k, r]) => [k, r.ok])));
   add('caseNeeds', Object.values(report.fixtures).every((r) => r.needs.length === 0), Object.fromEntries(Object.entries(report.fixtures).map(([k, r]) => [k, r.needs])));
   add('neutralCommitInCopies', Object.values(report.copies).every((c) => c.ok));
-  add('sameCommitSubjects', new Set(Object.values(report.copies).map((c) => JSON.stringify(c.commitSubjects))).size === 1, report.copies[first].commitSubjects);
+  // #1932 (H1): a condition without ASC has no install commit, so its subjects are compared among themselves.
+  const subjectSets = (cs) => new Set(Object.entries(report.copies).filter(([id]) => cs.some((c) => id.startsWith(`${c}-`))).map(([, c]) => JSON.stringify(c.commitSubjects))).size;
+  add('sameCommitSubjects', [built.filter((c) => !plain.includes(c)), plain].every((cs) => !cs.length || subjectSets(cs) === 1), report.copies[first].commitSubjects);
   if (report.startWorktrees) add('startWorktree', startWorktreesOk(report.startWorktrees), report.startWorktrees);
-  add('sameRuntimeVersion', new Set(Object.values(report.fixtures).map((r) => r.runtimeVersion)).size === 1, report.fixtures[first].runtimeVersion);
+  // #1932: conditions of different releases (rule.mode overhead) run different ASC versions by design.
+  if (conds.rule?.mode !== 'overhead') add('sameRuntimeVersion', new Set(Object.values(report.fixtures).map((r) => r.runtimeVersion)).size === 1, report.fixtures[first].runtimeVersion);
+  else report.runtimeVersions = Object.fromEntries(Object.entries(report.fixtures).map(([id, r]) => [id, r.runtimeVersion ?? null]));
+  if (conds.overhead) add('overheadConfig', overheadConfigProblems(conds, spec, configDir()).length === 0, overheadConfigProblems(conds, spec, configDir()));
   if (built.length === 2) {
     const [cb, cs] = built;
     const texts = conds.candidateText ?? null;
@@ -484,7 +510,7 @@ function main() {
     const trialRemotes = conds.trialGit ? Object.fromEntries([{id: 'probe', fixture: conds.probeFixture ?? 'A'}, ...spec.cases].map((k) => {
       const cellId = Object.keys(conds.cells)[0], src = dirs[trialRemoteKey(cellId, k)], tg = trialGitOf(conds, k.id);
       const tdir = path.join(root, 'trial-git', k.id), work = path.join(tdir, 'work');
-      try { fs.cpSync(src, work, {recursive: true}); setupTrialGit(work, tdir, tg); const x = trialGitIsolation(work, tdir); return [k.id, {...x, ok: x.ok && x.branch === tg.branch && x.upstream === `${tg.remote}/${tg.branch}`}]; } catch (e) { return [k.id, {ok: false, error: String(e.message ?? e)}]; }
+      try { fs.cpSync(src, work, {recursive: true}); setupTrialGit(work, tdir, tg); const x = trialGitIsolation(work, tdir); return [k.id, {...x, ok: x.ok && x.branch === (tg.branch ?? 'main') && x.upstream === `${tg.remote}/${tg.branch ?? 'main'}`}]; } catch (e) { return [k.id, {ok: false, error: String(e.message ?? e)}]; }
     })) : null;
     if (trialRemotes) report.trialRemotes = trialRemotes;
     const badRemotes = trialRemotes ? Object.entries(trialRemotes).filter(([, x]) => !x.ok).map(([id]) => id) : [];

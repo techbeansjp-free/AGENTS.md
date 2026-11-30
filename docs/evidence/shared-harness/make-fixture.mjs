@@ -14,6 +14,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {installAsc} from './install-asc.mjs';
+import {noInstall, ascPathsIn, NO_INSTALL} from './overhead.mjs';
 import {assertPlacement} from './guard.mjs';
 import {EVIDENCE_ROOT, REPO_ROOT, loadConditions as cfgConditions, loadRelease as cfgRelease} from './config.mjs';
 
@@ -188,6 +189,8 @@ export const loadRelease = () => cfgRelease();
 // candidate), with a filled-in sha256 and no placeholder mark.
 export function pinned(condition, release = loadRelease(), conds = loadConditions()) {
   const cell = conds.cells?.[condition];
+  // #1932 (H1): a condition that installs nothing is pinned by its fixture alone (no release.json entry).
+  if (noInstall(cell)) return {kind: NO_INSTALL, assetSha256: null, tag: null};
   const e = cell ? release[cell.release] : null;
   return cell && e?.kind === cell.source && !e.placeholder && /^[0-9a-f]{64}$/.test(e.assetSha256 ?? '') ? {kind: e.kind, assetSha256: e.assetSha256, tag: e.tag ?? null} : null;
 }
@@ -200,6 +203,8 @@ export function makeFixture(condition, fixtureId, tarball, digest, dir, tempPare
   const conds = loadConditions();
   const f = conds.fixtures[fixtureId];
   if (!f) throw new Error(`refused: unknown fixture ${fixtureId}`);
+  // #1932 (H1): a condition without ASC: the fixture's files and the initial commit only (tarball and digest are '-').
+  if (noInstall(conds.cells?.[condition])) return makePlainFixture(condition, fixtureId, dir, conds);
   const clean = digest.replace(/^sha256:/, '');
   const pin = pinned(condition, loadRelease(), conds);
   if (!pin) throw new Error(`refused: release.json pins no tarball for condition ${condition} (unknown condition, wrong kind or a placeholder)`);
@@ -236,6 +241,26 @@ export function makeFixture(condition, fixtureId, tarball, digest, dir, tempPare
   const ok = !allowUnreleased && install.tarballSha256 === pin.assetSha256;
   const record = {condition, fixture: fixtureId, kind: f.kind, sources, afterInstall: after.sort(), source: ok ? pin.kind : 'unpinned', pinned: ok, released: ok && pin.kind === 'release', sampleHead: head,
     claudeMdSha256: sha(fs.readFileSync(path.join(dir, 'CLAUDE.md'))), install};
+  fs.writeFileSync(`${dir}.install.json`, JSON.stringify(record, null, 1) + '\n');
+  return record;
+}
+
+// #1932 (H1): the project of a condition that installs nothing. The record pins it by the commit of the fixture's files
+// (sampleHead; fixed identity and dates, so the same fixture gives the same commit) and the sha256 of each written file.
+export function makePlainFixture(condition, fixtureId, dir, conds = loadConditions()) {
+  assertPlacement(dir, {repoRoot});
+  fs.mkdirSync(dir, {recursive: true});
+  const sources = writeSources(dir, fixtureId, conds);
+  const left = ascPathsIn(dir);
+  if (left.length) throw new Error(`refused: the fixture of a condition without ASC has ${left.join(', ')}`);
+  git(['init', '-q', '-b', 'main'], dir);
+  git(['add', '-A'], dir);
+  git(['commit', '-q', '-m', 'initial'], dir);
+  for (const d of conds.fixtures[fixtureId].emptyDirs ?? []) fs.mkdirSync(path.join(dir, d));
+  const head = spawnSync('git', ['rev-parse', 'HEAD'], {cwd: dir, env: gitEnv(dir), encoding: 'utf8'}).stdout.trim();
+  const md = path.join(dir, 'CLAUDE.md');
+  const record = {condition, fixture: fixtureId, kind: conds.fixtures[fixtureId].kind, sources, afterInstall: [], source: NO_INSTALL, pinned: true, released: false, sampleHead: head,
+    claudeMdSha256: fs.existsSync(md) ? sha(fs.readFileSync(md)) : null, filesSha256: Object.fromEntries(sources.map((f) => [f, sha(fs.readFileSync(path.join(dir, f)))])), install: null};
   fs.writeFileSync(`${dir}.install.json`, JSON.stringify(record, null, 1) + '\n');
   return record;
 }

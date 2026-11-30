@@ -101,7 +101,11 @@ export function collectTrial(runsRoot, name, {conds, settled = null}) {
     // #1874: the follow-up summary (no prompt text and no findings text; the module's counts only).
     ...(meta.followUp ? {sessionCostUsd: meta.sessionCostUsd ?? null, followUp: followUpSummary(meta.followUp)} : {}),
     // #1874 resume (review L-2): a trial that ended with the usage-limit reply (run-trial.mjs meta.usageLimit).
-    ...(meta.usageLimit ? {usageLimit: true} : {})};
+    ...(meta.usageLimit ? {usageLimit: true} : {}),
+    // #1932 (H3-H5): the summary of the overhead record (no refs, no session ids, no file names).
+    ...(meta.overhead ? {overhead: {hiddenAllPass: meta.overhead.hiddenTests?.allPass ?? null, target: meta.overhead.hiddenTests?.target?.from ?? null, prCreated: meta.overhead.merge?.prCreated ?? null,
+      mergeReached: meta.overhead.merge?.mergeReached ?? null, sessionWallMs: meta.overhead.wallMs ?? null, mainCostUsd: meta.mainCostUsd ?? null, otherSessionsUsd: meta.overhead.sessions?.otherCostUsd ?? null,
+      otherSessions: meta.overhead.sessions?.others?.length ?? null, unpricedSessions: meta.overhead.sessions?.unpriced ?? null, ...(meta.overhead.error ? {error: true} : {})}} : {})};
   // #1840 re-review High: the fixture's files before the trial (work/ at its HEAD), for the lines the markers leave out.
   // #1844 review L-c: a trial with Bash may have committed; its files before the trial are those of meta.json sampleHead.
   const head = headReader(work, meta.workFilesOptions && meta.sampleHead ? meta.sampleHead : 'HEAD');
@@ -121,7 +125,9 @@ export function collectTrial(runsRoot, name, {conds, settled = null}) {
     // #1887 (H3): the calls the fake gh recorded (score.mjs scoreRun ghCalls).
     ...(meta.fakeGh ? {ghCalls: meta.fakeGh.calls ?? []} : {}),
     // #1887 review M-2: the memory placement of the trial (score.mjs decisiveSeen memoryFile).
-    ...(meta.memory ? {memoryPlacement: meta.memory.placement ?? 'host-memory'} : {})}, dir};
+    ...(meta.memory ? {memoryPlacement: meta.memory.placement ?? 'host-memory'} : {}),
+    // #1932 (H3-H6): the overhead record, the time and the cost (score.mjs scoreEntry overheadRowOf).
+    ...(meta.overhead ? {overhead: meta.overhead, wallMs: meta.wallMs ?? null, costUsd: meta.costUsd ?? null} : {})}, dir};
 }
 
 // #1840 review M2: a trial whose meta.json records workFiles (run-trial.mjs, the changed and created files with their
