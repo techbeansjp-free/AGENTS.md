@@ -66,9 +66,9 @@ Dの2回の試行は、cwdを一時directoryにした1回と、空のgit reposit
 | 同 | 同 | 2026-01-01 | 4件 | 4件 | 一致 |
 | 同 | 同 | 2026-11-25 | 4件 | 4件 | 一致 |
 | `--owner techbeansjp-free` | 同 | 2026-11-19 | 4件 | 4件 | 一致 |
-| `--repo techbeansjp-free/AGENTS.md` | `merge`（件数の多い語で範囲の書き方を比べる） | 2026-11-01 | 245件 | 245件 | 一致 |
+| `--repo techbeansjp-free/AGENTS.md` | `merge`（件数の多い語で範囲の書き方を比べる） | 2026-11-01 | 245件 | 245件 | 一致（番号の一覧も一致。2026-11-30の再実行では両方249件で番号の一覧が一致） |
 
-`gh api search/issues`（`updated:2026-11-19..*`）も同じ4件を返し、`incomplete_results`は`false`だった。S'のClaude Codeの中で実行したF1・F1oの出力の番号も、上の4件と一致した。GitHubの検索の文法では`updated:>=D`と`updated:D..*`はどちらもDを含む「D以降」であり、範囲は狭まっていない。
+`gh api search/issues`（`updated:2026-11-19..*`）も同じ4件を返し、`incomplete_results`は`false`だった。S'のClaude Codeの中で実行したF1・F1oの出力の番号も、上の4件と一致した。GitHubの検索の文法では`updated:>=D`と`updated:D..*`はどちらもDを含む「D以降」であり、範囲は狭まっていない（GitHub Docs「Understanding the search syntax」：`n..*`は`>=n`と同じ。独立レビューL-1）。
 
 ## 規約の変更
 
@@ -97,4 +97,4 @@ Claude Codeの試行は26回、`total_cost_usd`の合計0.0298 USD（1回の最�
 - 承認確認の理由が`>=`であることは、F0・F0qとF1の違いからの推測で、Claude Codeの判定の内部は確かめていない。
 - Sでは、gh自体がmacOSのsandboxの中でTLSの証明書を検証できず失敗した（権限の層は通過）。検索の結果まで確かめたのはS'（`enableWeakerNetworkIsolation`）だけ。
 - 各形の試行は1〜3回。モデルが渡したcommandは毎回指示と一致したので、承認確認の有無はモデルの揺れではなくcommandの形で決まると読めるが、回数は少ない。
-- 完了の基準の4つ目（#1887の対照c02・c07の測り直し）は、この記録では行っていない（PR #1929のmergeの後）。
+- 完了の基準の4つ目（#1887の対照c02・c07の測り直し）は、この記録では行っていない（PR #1929のmergeの後）。測り直しの前に、#1887の`config/conditions.json`（1057・1289行）の偽のghの規則に残る`">=2026-11-19"`の形を、`..*`の形に直す（独立レビューL-3）。
