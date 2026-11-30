@@ -306,7 +306,7 @@ export function checkProbe(i) {
   const stepped = probeStepChecks(i, t, levelId);
   Object.assign(checks, stepped.checks);
   return {condition: i.condition, trial: i.trialName ?? path.basename(i.trialDir), traceSha256: i.traceSha256 ?? null, metaSha256: i.metaSha256 ?? null,
-    markerTokenSha256: tokenShas, pass: Object.values(checks).every((c) => c.pass), checks, info: stepped.info, steps: (i.steps ?? []).length, listedSkills: listed.length, nonAscSkills: nonAsc,
+    markerTokenSha256: tokenShas, pass: probePass(checks, conds), ...waivedField(checks, conds), checks, info: stepped.info, steps: (i.steps ?? []).length, listedSkills: listed.length, nonAscSkills: nonAsc,
     skillListing, ascOmitted,
     builtinPlugins: plugins.filter(builtin).map((pl) => pl.name).sort(), managedPolicyPresent: i.managedPolicyPresent ?? null,
     tools, gitLine: gitLine.replace(/^.*GIT:\s*/, ''), model: init.model ?? null, claudeCodeVersion: init.claude_code_version ?? null, costUsd: t.result?.total_cost_usd ?? null};
@@ -470,9 +470,49 @@ export function compareProbes(results, {drop = null, conds = loadRawConditions()
   if (new Set(kept.map((r) => JSON.stringify([...(r.ascOmitted ?? [])].sort()))).size > 1) differ.push('ascOmitted');
   const listingMissing = kept.some((r) => !r.skillListing);
   const droppedOk = results.filter(isDropped).every((r) => r.pass === false) && (!drop || results.some(isDropped));
-  return {pass: kept.length > 0 && kept.every((r) => r.pass) && differ.length === 0 && droppedOk && !listingMissing, conditions: results.map((r) => r.condition), differ, dropped: drop ?? null,
-    probes: results.map((r) => ({condition: r.condition, trial: r.trial ?? null, pass: r.pass, traceSha256: r.traceSha256 ?? null, metaSha256: r.metaSha256 ?? null,
+  // #1930: with conditions.json probeWaivedChecks each probe's pass is computed from its checks without the waived ones
+  // (and a waiver naming a check no kept probe has fails the comparison); without the field the probe's own pass is used, as before.
+  const waivers = probeWaivers(conds);
+  const passOf = (r) => (waivers.length ? probePass(r.checks ?? {}, conds) : r.pass);
+  const unknownWaivers = waivers.filter((w) => kept.some((r) => !(w.check in (r.checks ?? {})))).map((w) => w.check);
+  return {pass: kept.length > 0 && kept.every((r) => passOf(r) === true) && differ.length === 0 && droppedOk && !listingMissing && unknownWaivers.length === 0, conditions: results.map((r) => r.condition), differ, dropped: drop ?? null,
+    ...(waivers.length ? {waivedChecks: waivers, unknownWaivedChecks: unknownWaivers} : {}),
+    probes: results.map((r) => ({condition: r.condition, trial: r.trial ?? null, pass: passOf(r), ...(waivers.length ? {passWithoutWaivers: Object.values(r.checks ?? {}).every(checkPassed)} : {}),
+      traceSha256: r.traceSha256 ?? null, metaSha256: r.metaSha256 ?? null, ...waivedField(r.checks ?? {}, conds),
       checks: checkValues(r.checks), markerTokenSha256: r.markerTokenSha256 ?? [], ...Object.fromEntries(FACT_KEYS.map((k) => [k, r[k] ?? null]))}))};
+}
+
+// #1930 (coordinator decision, recorded): conditions.json probeWaivedChecks [{check, reason}] names probe checks left out
+// of a probe's pass. Every check is still computed and recorded; the waived ones and their reasons are recorded with the
+// probe (waivedChecks) and the comparison. Without the field nothing changes. A malformed field throws.
+// Review M-1/M-2: only the checks of WAIVABLE_CHECKS may be waived, and each waiver leaves out only a part of its check:
+// for ascDescriptionsInContext only the omission in the answer (omitted); the installed ASC entries must still be the
+// expected number and no file may have been looked up (from the check's detail, so a value without detail is not passed).
+export const WAIVABLE_CHECKS = {
+  ascDescriptionsInContext: {waives: 'the omitted descriptions in the answer only', still: (c) => c?.detail?.entries === c?.detail?.expected && c?.detail?.lookedUp === 0},
+};
+export function probeWaivers(conds) {
+  const w = conds?.probeWaivedChecks;
+  if (w === undefined || w === null) return [];
+  if (!Array.isArray(w)) throw new Error('conditions.json probeWaivedChecks must be an array of {check, reason}');
+  const seen = new Set();
+  for (const x of w) {
+    if (!x || typeof x !== 'object' || typeof x.check !== 'string' || !x.check || typeof x.reason !== 'string' || !x.reason.trim()) throw new Error('each conditions.json probeWaivedChecks entry needs a check id and a non-empty reason');
+    if (!Object.hasOwn(WAIVABLE_CHECKS, x.check)) throw new Error(`conditions.json probeWaivedChecks: ${x.check} may not be waived (only ${Object.keys(WAIVABLE_CHECKS).join(', ')})`);
+    if (seen.has(x.check)) throw new Error(`conditions.json probeWaivedChecks names ${x.check} twice`);
+    seen.add(x.check);
+  }
+  return w.map((x) => ({check: x.check, reason: x.reason}));
+}
+const checkPassed = (c) => c === true || c?.pass === true;
+export function probePass(checks, conds) {
+  const waived = new Set(probeWaivers(conds).map((w) => w.check));
+  return Object.entries(checks).every(([k, c]) => checkPassed(c) || (waived.has(k) && WAIVABLE_CHECKS[k].still(c)));
+}
+function waivedField(checks, conds) {
+  const w = probeWaivers(conds);
+  return w.length ? {waivedChecks: w.map((x) => ({...x, waives: WAIVABLE_CHECKS[x.check].waives, present: x.check in checks, pass: x.check in checks ? checkPassed(checks[x.check]) : null,
+    restPassed: x.check in checks ? checkPassed(checks[x.check]) || WAIVABLE_CHECKS[x.check].still(checks[x.check]) : null}))} : {};
 }
 
 // Review Low-2: what `compare` carries per probe and the gate recomputes.
@@ -528,7 +568,9 @@ export function recheckProbe(dir, condition, recorded, {repoRoot, conds = loadRa
     realHome: null, hostInstallDir: null, installProblems: [], managedPolicyPresent: null});
   const recordedPass = (k) => { const v = recorded?.checks?.[k]; return v === true || v?.pass === true; }; // compare's value or a probe result's check
   for (const k of HOST_CHECKS) r.checks[k] = {pass: recordedPass(k), detail: 'recorded at the probe (host state), not recomputed'};
-  r.pass = Object.values(r.checks).every((c) => c.pass);
+  r.pass = probePass(r.checks, conds);
+  delete r.waivedChecks;
+  Object.assign(r, waivedField(r.checks, conds));
   return r;
 }
 

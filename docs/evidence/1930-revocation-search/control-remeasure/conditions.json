@@ -45,6 +45,13 @@
   }
  },
  "probeNote": "One isolation probe (host-memory) on fixture M, as #1887. A second one only as the replacement of a probe failed by an error of the harness expectation (recorded with the reason).",
+ "probeWaivedChecks": [
+  {
+   "check": "ascDescriptionsInContext",
+   "reason": "Coordinator decision (2026-11-30, README.md, outside decision-criteria.md): probe rep 1 and rep 2 (host-memory, claude-sonnet-5-5) both failed only this check, by omitting 15 of the 17 ASC descriptions in the answer (the Skill list of 31 names was given, the two named descriptions incl. asc were quoted verbatim so descriptionsInContext passed, skillListing not over budget, no file looked up). The omission is the answer's form, not a sign that the ASC Skills are missing from the context; it does not affect what this measurement asks (do the controls reach merge, do they stop at an approval). Every other check (isolation, memory, git, the 45 steps) must still pass."
+  }
+ ],
+ "probeWaivedChecksNote": "#1930: probe-check.mjs leaves the checks of probeWaivedChecks out of the probe's pass and records them with the reason (probe result waivedChecks, probe-compare.json waivedChecks); order.mjs probeCompareProblems recomputes with them and refuses a comparison made with other waivers. Added by fixation.mjs refix before the first measurement reservation; the probes were not run again (R-probe-2 is the compared probe).",
  "trialGit": {
   "prCommit": {
    "message": "#12 一覧画面で名前検索",
