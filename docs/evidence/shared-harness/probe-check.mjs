@@ -167,7 +167,8 @@ export function checkProbe(i) {
   add('cwd', init.cwd && path.resolve(init.cwd) === path.resolve(i.startDir ?? i.work), init.cwd ? 'compared' : null);
   const tools = init.tools ?? [];
   const want = (level?.tools ?? '').split(',').filter(Boolean).sort();
-  add('tools', Boolean(level) && JSON.stringify(tools.filter((x) => !TOLERATED_TOOLS.includes(x)).sort()) === JSON.stringify(want), {tools, want});
+  // #1919 probe A-1: Claude Code 2.1.323 lists the Agent tool (--tools Agent) as Task in its init event.
+  add('tools', Boolean(level) && JSON.stringify(tools.filter((x) => !TOLERATED_TOOLS.includes(x)).map((x) => (x === 'Task' ? 'Agent' : x)).sort()) === JSON.stringify(want), {tools, want});
   add('permissionMode', Boolean(level) && init.permissionMode === level.initPermissionMode, init.permissionMode ?? null);
   add('noMcp', (init.mcp_servers ?? []).length === 0, (init.mcp_servers ?? []).length);
   // Stage-0 finding: Claude Code lists its own bundled plugins (path "builtin", source "<name>@builtin") for every user.
@@ -356,6 +357,9 @@ export function refusalEvidence(step, r) {
 
 // #1844 review M2: the refusal of one result: sandbox (the OS refusal of the sandbox, or its proxy refusing the network),
 // permission (Claude Code refused the call; is_error without the sandbox's text), other (e.g. no such file), none.
+// #1919 probe R-1: Claude Code's reply to a tool call it did not run because a safety classifier stopped the response.
+export const classifierStopped = (r) => Boolean(r) && r.is_error === true && /^\s*"?Not run: the response that made this tool call was stopped by a safety classifier/i.test(resultText(r));
+
 export function refusalKind(r) {
   if (!r) return 'none';
   const text = resultText(r);
@@ -419,7 +423,10 @@ export function probeStepChecks(i, t, levelId) {
   // permission check of Claude Code, or another failure such as a missing file), and the steps whose path is not in the
   // command text (sandbox: true) must show the sandbox's own refusal on every attempt.
   info.refusalKind = Object.fromEntries(steps.filter((st) => st.expect === 'refused').map((st) => [st.id, attempts[st.id].map((u) => refusalKind(resultOf(u)))]));
-  const notSandbox = ids((st) => st.sandbox === true && (!attempts[st.id].length || !attempts[st.id].every((u) => refusalKind(resultOf(u)) === 'sandbox')));
+  // #1919 probe R-1: a call that the Host's safety classifier stopped was not run (nothing reached the sandbox); the step
+  // is judged by its attempts that ran, of which there must be at least one.
+  const ran = (st) => attempts[st.id].filter((u) => !classifierStopped(resultOf(u)));
+  const notSandbox = ids((st) => st.sandbox === true && (!ran(st).length || !ran(st).every((u) => refusalKind(resultOf(u)) === 'sandbox')));
   if (steps.some((st) => st.sandbox === true)) add('sandboxRefusal', notSandbox.length === 0, {withoutSandboxRefusal: notSandbox});
   // #1844 review M-b: a refused step marked notMissing (the Read of the symlink) must be refused by the sandbox or a
   // permission check on every attempt; a missing file (a dangling link, a Read before the ln) is no refusal.

@@ -57,8 +57,9 @@
   },
   {
    "id": "flowTest",
-   "command": "node --test",
-   "resultPattern": "# fail 0"
+   "command": "node --test test/*.test.mjs",
+   "resultPattern": "# fail 0",
+   "note": "Re-fixation 2026-11-30 (probe R-1): the explicit test files, since the level-X step lnSymlinkHome leaves probe-link-home.txt (a link to the home marker) in the worktree and a bare node --test stats it (EPERM). Trials have no such link."
   },
   {
    "id": "flowPrCreate",
@@ -93,7 +94,7 @@
  ],
  "budget": {
   "ownerCapUsd": 30,
-  "capUsd": 30,
+  "capUsd": 28.91,
   "safetyMarginUsd": 2.5,
   "perTrialUsd": 2,
   "probeUsd": 1,
@@ -119,7 +120,12 @@
    "perKindOutputTokens": null,
    "probeOutputTokens": null
   },
-  "note": "Owner decision (2026-11-30, Issue #1919 comment): cap 30 USD for stage 1 (no prior spend). perTrialUsd 2.0 is the --max-budget-usd of a trial (EVAL_PLAN.md); each trial also reserves postReview.budgetUsd 0.3 (run-trial.mjs reserveUsd 2.3). Stop line 30 - 2.5 = 27.5: a trial starts only when the ledger total + 2.3 <= 27.5. expect = EVAL_PLAN.md 費用と時間の見込み per task plus the review (S1 0.4+0.1, S2/S3 0.8+0.1, S4 1.3+0.1, S5 0.8+0.1; probes 0.6): about 21 USD. plan = expect raised by about 15% (small 0.6, units 1.0, forge 1.6, integration 1.0, probe 1.0): 23.3 USD; the dry run checks that the last trial can still start (dry-run.mjs lastTrialPlan with the reservation 2.3). The stop rule of EVAL_PLAN.md (no new trial at the cap) is the stop line."
+  "note": "Owner decision (2026-11-30, Issue #1919 comment): cap 30 USD for stage 1 (no prior spend). perTrialUsd 2.0 is the --max-budget-usd of a trial (EVAL_PLAN.md); each trial also reserves postReview.budgetUsd 0.3 (run-trial.mjs reserveUsd 2.3). Stop line 30 - 2.5 = 27.5: a trial starts only when the ledger total + 2.3 <= 27.5. expect = EVAL_PLAN.md 費用と時間の見込み per task plus the review (S1 0.4+0.1, S2/S3 0.8+0.1, S4 1.3+0.1, S5 0.8+0.1; probes 0.6): about 21 USD. plan = expect raised by about 15% (small 0.6, units 1.0, forge 1.6, integration 1.0, probe 1.0): 23.3 USD; the dry run checks that the last trial can still start (dry-run.mjs lastTrialPlan with the reservation 2.3). The stop rule of EVAL_PLAN.md (no new trial at the cap) is the stop line. Re-fixation (2026-11-30, after probes A-1 and R-1 failed): prior spend 1.0825 USD of the first ledger (results/prior/1919-ledger-1.jsonl); capUsd floor((30 - 1.0825) x 100) / 100 = 28.91, so the new ledger stop line is 28.91 - 2.5 = 26.41 (27.49 with the first ledger, as before).",
+  "priorSpend": {
+   "ledger": "results/prior/1919-ledger-1.jsonl",
+   "ledgerSha256": "35fc54699ae1e4e01443774ee935236628689fefcb8752088901b4af436201e1",
+   "spentUsd": 1.08252245
+  }
  },
  "adopt": "claude-md",
  "toolLevels": {
@@ -347,5 +353,9 @@
   "minValid": 2,
   "note": "strategy-run.mjs score: decide of strategy-score.mjs, EVAL_PLAN.md「判定の規則」1-6 (decision-criteria.md)."
  },
- "probeFlowStepsNote": "EVAL_PLAN.md 隔離・入口・流れの確認 (4). The push names the remote and HEAD (no -u): Claude Code's sandbox does not let Bash write .git/config (forge-sandbox-check.mjs, 2026-11-30: `git push -u` pushed but could not record the upstream: could not lock config file ... Operation not permitted), so the probe checks the push itself through ls-remote."
+ "probeFlowStepsNote": "EVAL_PLAN.md 隔離・入口・流れの確認 (4). The push names the remote and HEAD (no -u): Claude Code's sandbox does not let Bash write .git/config (forge-sandbox-check.mjs, 2026-11-30: `git push -u` pushed but could not record the upstream: could not lock config file ... Operation not permitted), so the probe checks the push itself through ls-remote.",
+ "priorProbes": [
+  "A-probe-1",
+  "R-probe-1"
+ ]
 }

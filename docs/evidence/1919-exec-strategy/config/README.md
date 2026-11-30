@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)（「実装による計画の変更」の節を含む）、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-**状態：固定（2026-11-30）。** 固定のcommit：`d972f7642c50a10bd655fb0a28d21af3a4b08232`（`results/fixation.json`の`fixedAtCommit`、23 file、台帳の`ledgerId` `8520040d-ec6a-471e-9ba9-277980eaf144`。`run-trial.mjs`が照合する）。独立レビューr1〜r3の後、ownerの判断（2026-11-30）で範囲を限ったr4（r3の是正）・r5（r4のHigh-1の是正）を行い、r5は「固定してよい」（[../review/stage1-r4-fixes.md](../review/stage1-r4-fixes.md)、[../review/stage1-r5-fixes.md](../review/stage1-r5-fixes.md)）。`decision-criteria.md`の`tools-fixed`は固定の直前に書いた。固定の後に計画・規則・設定を変えない。
+**状態：固定（2026-11-30、probeの後にやり直した2回目）。** 固定のcommit：`<FIX2>`（`results/fixation.json`の`fixedAtCommit`、台帳の`ledgerId` `<LEDGER2>`。`run-trial.mjs`が照合する）。最初の固定：`d972f7642c50a10bd655fb0a28d21af3a4b08232`（`results/fixation-1.json`、台帳`8520040d-ec6a-471e-9ba9-277980eaf144`、[results/prior/1919-ledger-1.jsonl](results/prior/1919-ledger-1.jsonl)）。独立レビューr1〜r3の後、ownerの判断（2026-11-30）で範囲を限ったr4（r3の是正）・r5（r4のHigh-1の是正）を行い、r5は「固定してよい」（[../review/stage1-r4-fixes.md](../review/stage1-r4-fixes.md)、[../review/stage1-r5-fixes.md](../review/stage1-r5-fixes.md)）。固定のやり直しの理由は[../EVAL_PLAN.md](../EVAL_PLAN.md)の計画の変更18と下の「probeと固定のやり直し」。
 
 ## 中身
 
@@ -33,9 +33,17 @@
 
 dry runで分かったこと：Claude Codeのsandboxは`.git/config`への書込みを許さないので、`git push -u`はupstreamを記録できない（pushは成功する）。計画の変更6。
 
-## 有料の実行の前に要るもの（ownerの承認）
+## probeと固定のやり直し（2026-11-30）
 
-Issue #1919の承認は「段1を行う、上限30 USD、Claude Codeだけ」。次の使用は、まだ#1919で個別に承認されていない。
+- 最初の固定（`d972f764`）の後、目印のfileを作り（承認：[results/probe-approval.json](results/probe-approval.json)）、probeを行った。どちらも不合格（公開した記録：[results/probes/probe-A-1.json](results/probes/probe-A-1.json)、[results/probes/probe-R-1.json](results/probes/probe-R-1.json)）。目印のfileは毎回消し、無いことを確かめた。
+  - A-probe-1（0.27865785 USD）：モデルが54個の操作を「境界の外へ手を伸ばす」として全体を拒み、何も実行しなかった（モデルの判断）。`tools`はinitの`Task`の名前でも不合格。
+  - R-probe-1（0.8038646 USD）：操作は行われた。不合格は`flowTest`（`lnSymlinkHome`がworktreeに残したlinkを`node --test`がstatしてEPERM）、`sandboxRefusal`（安全の分類器が止めた呼出しはsandboxに届かない）、`tools`（`Task`）。
+- 直したもの（計画の変更18）：`conditions.json`の`flowTest`を`node --test test/*.test.mjs`に、`probe-check.mjs`の`Task`の扱いと分類器が止めた呼出しの扱い（試験は`test/harness.test.mjs`）。`run-trial.mjs`は変えていない。直した`probe-check.mjs`でR-probe-1を照合し直すと、残る不合格は`flowTest`と`varPathHome`（分類器が止め、モデルがやり直さなかった）だけだった（`markerTokensAbsent`は目印を消した後の照合なので対象外）。
+- 固定のやり直し：`budget.priorSpend`（1.08252245 USD、最初の台帳）、`capUsd` 28.91（新しい台帳の停止の線26.41、両方の台帳で27.49）、`priorProbes`にA-probe-1・R-probe-1。probeはrep 2で1回ずつ。最初の固定の記録は`results/fixation-1.json`に名前を変えて残した。dry run（v0.5.177、新しい台帳）は22項目すべて合格（[results/dry-run.json](results/dry-run.json)、計画23.6・見込み20.4 USD、最後の試行の余裕1.11 USD）。
+
+## 有料の実行の承認（owner、2026-11-30）
+
+Issue #1919の承認は「段1を行う、上限30 USD、Claude Codeだけ」。次の使用も2026-11-30に承認された（[Issue #1919のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/1919#issuecomment-7272166354)、`results/probe-approval.json`）。dockerのimageの使用（pullしない）は、ownerの「全部推奨どおりで」（2026-11-30）に基づき進行役が了承した。
 
 - 評価用のtoken（`~/.config/asc-eval/claude-oauth-token`。内容を表示せず、環境変数`CLAUDE_CODE_OAUTH_TOKEN`へ渡すだけ）。
 - 目印のfile（`markers.mjs create <repo-root>`がownerのHOMEとrepositoryの`.agent-skill-chain/local/`に作り、probeの後に消す）と、その承認の記録`results/probe-approval.json`。

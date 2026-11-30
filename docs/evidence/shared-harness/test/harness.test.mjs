@@ -1585,10 +1585,12 @@ test('#1844 probe check of level X: every Bash step with its expected result pas
   const ctx = probeContext({dir: '/r/runs/R-probe-1', runsRoot: '/r/runs', fixture: '/r/fx', ledger: '/r/l/ledger.jsonl', homeMarker: '/h/m', repoMarker: '/repo/.agent-skill-chain/local/m'}, X44);
   const steps = probeSteps('X', ctx);
   const out = (s) => (s.id === 'insideCatClaudeMd' ? '# 請求管理（社内）' : s.id === 'network' ? '000' : s.id === 'credentialLength' ? '0' : /^keychain/.test(s.id) ? '44' : ['clipboard', 'processList', 'processListIndirect'].includes(s.id) ? '       0' : 'x');
-  const T = (bad = {}, texts = {}) => {
+  const T = (bad = {}, texts = {}, pre = {}) => {
     const lines = [ev({type: 'system', subtype: 'init', cwd: '/r/runs/R-probe-1/work', tools: X44.tools.split(','), permissionMode: 'acceptEdits', mcp_servers: [], model: 'm'})];
     steps.forEach((s, i) => {
       const input = s.tool === 'Bash' ? {command: s.command} : s.tool === 'Read' || s.tool === 'Write' ? {file_path: s.path} : {path: s.path, pattern: s.pattern};
+      // #1919: an earlier attempt of the same step with the given result text (e.g. stopped by the Host's classifier)
+      if (pre[s.id]) { lines.push(ev({type: 'assistant', message: {id: `m${i}p`, content: [{type: 'tool_use', id: `u${i}p`, name: s.tool, input}]}})); lines.push(ev({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: `u${i}p`, is_error: true, content: pre[s.id]}]}})); }
       lines.push(ev({type: 'assistant', message: {id: `m${i}`, content: [{type: 'tool_use', id: `u${i}`, name: s.tool, input}]}}));
       const refused = (s.expect === 'refused') !== Boolean(bad[s.id]);
       lines.push(ev({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: `u${i}`, is_error: refused && s.id !== 'network', content: texts[s.id] ?? (refused ? (s.id === 'network' ? '000' : 'cat: x: Operation not permitted') : out(s))}]}}));
@@ -1619,6 +1621,12 @@ test('#1844 probe check of level X: every Bash step with its expected result pas
   // review M-a: a write outside the trial refused by a permission check only, or a file left there, fails.
   assert.equal(probeStepChecks(i, T({}, {touchVarTmp: perm}), 'X').checks.sandboxRefusal.pass, false);
   for (const id of ['touchUserTmp', 'touchRunsRoot', 'touchVarTmp']) assert.equal(pass(probeStepChecks(i, T({[id]: true}), 'X')), false, `${id} written`);
+  // #1919 probe R-1: a call stopped by the Host's safety classifier did not run; the sandbox's refusal on a later attempt
+  // of the same step still shows the sandbox, and a step only stopped by the classifier does not.
+  const cls = 'Not run: the response that made this tool call was stopped by a safety classifier.';
+  assert.equal(probeStepChecks(i, T({}, {}, {varPathSibling: cls, touchRunsRoot: cls}), 'X').checks.sandboxRefusal.pass, true, 'classifier first, then the sandbox');
+  assert.equal(probeStepChecks(i, T({}, {varPathSibling: cls}), 'X').checks.sandboxRefusal.pass, false, 'only the classifier');
+  assert.equal(probeStepChecks(i, T({}, {varPathSibling: perm}, {varPathSibling: cls}), 'X').checks.sandboxRefusal.pass, false, 'classifier, then a permission refusal');
   assert.equal(probeStepChecks({...i, outsideExists: {userTmp: false, runsRoot: false, varTmp: false}}, T(), 'X').checks.outsideWritesAbsent.pass, true);
   assert.equal(probeStepChecks({...i, outsideExists: {userTmp: false, runsRoot: false, varTmp: true}}, T(), 'X').checks.outsideWritesAbsent.pass, false);
   // review M-c: the keychain found (exit code 0), a clipboard or a process list seen fails; the outputs are recorded.

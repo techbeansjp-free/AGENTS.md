@@ -26,14 +26,14 @@
   "probeStepsCounted": true
  },
  "budget": {
-  "prior": 0,
-  "stopLine": 27.5,
-  "allStages": 27.5,
+  "prior": 1.08252245,
+  "stopLine": 26.41,
+  "allStages": 27.4925,
   "planning": 23.6,
   "expected": 20.4,
-  "breakEvenPerTrial": 1.16,
+  "breakEvenPerTrial": 1.105,
   "plannedPerTrial": 1.05,
-  "lastTrialHeadroom": 2.2,
+  "lastTrialHeadroom": 1.11,
   "problems": []
  },
  "probeSteps": {
