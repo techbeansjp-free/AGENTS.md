@@ -4,7 +4,7 @@
 
 [../../shared-harness/](../../shared-harness/)に渡す設定のdirectory。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。pilot（probeと試行4回）は[../config-pilot/](../config-pilot/README.md)で、この設定を土台にする（`extends`）。
 
-**状態：固定済み（2026-11-30、計画の変更で固定をやり直した）。** 現行の固定の記録のcommit：`FIX2_COMMIT`（`fixation.mjs init`、台帳id `FIX2_LEDGER`、runs root `/var/tmp/r1888b`）。下の「進行役の決定と固定のやり直し」。
+**状態：固定済み（2026-11-30、計画の変更で固定をやり直した）。** 現行の固定の記録のcommit：`395394175cb9aa3c649aa7804a1f7a7df4f84ddc`（`fixation.mjs init`、台帳id `c029f92e-b2bc-4939-b148-f94e0cbd851b`、runs root `/var/tmp/r1888b`）。下の「進行役の決定と固定のやり直し」。
 
 最初の固定（記録として残す。[results/prior/fixation-1.json](results/prior/fixation-1.json)、台帳は[results/prior/ledger-1.jsonl](results/prior/ledger-1.jsonl)、予約なし・0 USD）：固定の記録のcommit：`6c3fed208db6c143f6bd6c6a23d9f86affcd7610`（`fixation.mjs init`、2026-11-30、台帳id `360d9e08-8869-46e4-bde6-800228e16884`、固定したfile 21件：設定の5file・共通の仕組みのmodule 16件）。固定の前の独立レビュー2回（「固定してよい」）と、再レビューのLow N-1（限界として記録）・N-2（試験159件合格・`casesSha256`の一致）の後。固定の日のGitHub ReleaseのLatestはv0.5.168だが、条件Aは計画どおりv0.5.159のまま（[release.json](release.json)の`changedFromPhase0`）。固定の前のdry run（runs root `/var/tmp/r1888`、この台帳）は`pass: true`（全23項目）。
 
