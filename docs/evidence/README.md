@@ -91,6 +91,7 @@
 | [1928-harness-judge-tools](1928-harness-judge-tools/) | 共通の測定の仕組みの判定道具（pair-judge・text-check・blind-pairs・video-pair-judge）の欠陥の是正と試験の記録。評価の記録ではない（固定したsha256の測定は各固定のcommitの版で照合する） |
 | [1933-ja-typography-fix](1933-ja-typography-fix/) | 日本語の文字組みの候補で9画面を生成し直し、F・S・Cの不合格は4→0・害なし。1回目はui03でCの判定の機会が減り未判定、先に固定した追加の計画でui03を3回生成し、Cの機会の無い画面を置き換えて**採用**し、`project-foundation`の`contracts-and-ui.md`へ配布した（PR #1950。releaseは含まない） |
 | [1932-asc-overhead](1932-asc-overhead/) | ASCの全体の手順（実装〜独立レビュー・PR・merge）の時間・token・品質の比較。N（v0.5.177）・L（v0.5.59）・O（ASCなし）で各6試行、sonnet。合格はどれも5/6。NのUSDの中央値はOより+72%、時間は+43%で、D3は「見合わない」（直した採点の値。ownerの受入れ待ち）。固定の仕組みの判定は、Task/Agentの採点の誤りで`not-judged`。費用6.48 USD |
+| [1965-asc-overhead-cut](1965-asc-overhead-cut/) | ASCが足す手順（merge前の確認・merge後の同期と整理）を読取り専用のCLIにまとめた候補の測定。#1932の操作の特定、候補と安全規則の対応、N（v0.5.190）・C（候補）・O（ASCなし）各6試行の計画（`extends`で#1932の設定）。結果はREADMEに書く（測定中） |
 | [1947-thread-check-form](1947-thread-check-form/) | 未解決review threadを読むgraphqlの形ごとのClaude Code 2.1.323の承認確認の実測：sandboxの自動許可では空白・改行・`$`変数を含む形が承認確認になり、選択をcommaで区切った1行の形は通る（結果は一致）。ghをallowの規則で許す環境では逆にその形が`Brace expansion`で止まる。review.mdにその形を追記 |
 | [1935-anonymize-local-paths](1935-anonymize-local-paths/) | commit済みの手元のpath・Gitのauthor・session idの匿名化の調査と置換の記録。評価の記録ではない（固定のため残したfileと理由を含む） |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
