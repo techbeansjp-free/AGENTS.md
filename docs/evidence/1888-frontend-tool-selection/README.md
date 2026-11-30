@@ -6,7 +6,7 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 
 既存の結果を再調査していない：shadcn/ui・Tailwind・Radix・RACは[#1880](../1880-frontend-stack/README.md)・[試作](../1880-frontend-prototype/README.md)、Motionは[#1876](../1876-motion-design/README.md)、axe-core・Playwright・Stylelintは[#1874](../1874-impeccable-survey/README.md)・[段階1](../1874-impeccable-stage1/README.md)、構成案・出典の管理は[#1878](../1878-design-capability-map/README.md)を引用した。
 
-**状態（2026-11-30）**：Phase 0の後、ownerが評価の対象・規則・予算・導入の範囲を決めた（[comment 7261170129](https://github.com/techbeansjp-free/AGENTS.md/issues/1888#issuecomment-7261170129)）。有料の評価（2026-12-02 10:00 JSTより後）の前の無料の準備を終え、計画を固定の案にした（[EVAL_PLAN.md](EVAL_PLAN.md)、設定は[config/](config/README.md)と[config-pilot/](config-pilot/README.md)）。**未固定・未実行**（モデルの呼出し・probe・試行はしていない）。下の「固定の前の確認」と「残る未決」。
+**状態（2026-11-30）**：Phase 0の後、ownerが評価の対象・規則・予算・導入の範囲を決めた（[comment 7261170129](https://github.com/techbeansjp-free/AGENTS.md/issues/1888#issuecomment-7261170129)）。有料の評価（2026-12-02 10:00 JSTより後）の前の無料の準備を終え、計画を固定の案にした。層1の手順（[measure/](measure/README.md)）を作り、進行役が残る未決のうち3つ（変更の容易さを行わない、Aをv0.5.159のままにする、`next build --webpack`を維持する）を決めた（2026-11-30）（[EVAL_PLAN.md](EVAL_PLAN.md)、設定は[config/](config/README.md)と[config-pilot/](config-pilot/README.md)）。**未固定・未実行**（モデルの呼出し・probe・試行はしていない）。下の「固定の前の確認」と「残る未決」。
 
 ## 結論（Phase 0）
 
@@ -59,7 +59,8 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 | [candidate/](candidate/) | 条件Kの差分（`ui-dependencies.md`、2つの1文）と、v0.5.159のsourceからcandidateのtarballを作る`build.mjs`。配布物（`skills/`）は変えていない |
 | [fixtures/source-files.json](fixtures/source-files.json) | ケースc5（S5）のRoute Handler（不具合1つ） |
 | [npm-cache.json](npm-cache.json) | 導入を許すlibraryのnpmのcache（場所・tree digest・版・integrity・615 packageの一覧） |
-| [checks/](checks/) | モデルを呼ばない前提の確認の記録と道具（S4のkeyboardの並べ替え、水準Xのsandboxでのnpm・build） |
+| [checks/](checks/) | モデルを呼ばない前提の確認の記録と道具（S4のkeyboardの並べ替え、水準Xのsandboxでのnpm・build、層1の手順の確認） |
+| [measure/](measure/README.md) | 層1（規則3）のkeyboard・focusの手順とaxeの場面（ケースごと）と、試行の`work/`を測る道具。#1880の`measure/`を写さずに使う |
 
 ## ownerが決める未決事項と推奨
 
@@ -93,19 +94,20 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 | `appFiles: false`＋`extraFiles`で#1880のfixtureを写さずに渡せるか | **渡せない形だったので、shared-harnessに最小の変更を足して渡せるようにした**（`extraFiles`の`{from, sha256}`・`{from, sha256, entry}`）。3つのfixtureの全fileのsha256が#1880と一致する（試験） | shared-harnessのREADMEの「#1888で加えたもの」 |
 | 水準XのBashのsandboxで、cacheを試行の中に複製して`npm install --offline --ignore-scripts`・`npm run check`・`next build`が動くか | **動く**（Claude Code 2.1.323の本物のBash toolとsandbox、APIは127.0.0.1の代役で、Anthropicへの要求なし）。B・C・Aとも導入・検査・型検査・buildが成功し、cacheにある各libraryの追加も成功、cacheに無いpackageは`ENOTCACHED`、registryへの要求とcurlはsandboxが拒否、cacheの元のdirectoryは読めない、試行の後のcacheのdigestは変わらない。そのために次の3つを変えた：cacheの置き場を`tmp/claude-<uid>/`にした（`tmp/`の他はBashが書けず、npmが失敗した）、harnessをNode 22.12以上で動かす（Node 20.12ではTailwind 4のbuildが失敗）、buildを`next build --webpack`にした（既定のTurbopackは局所のportが要り、許すとhostのlocalhostのserviceにも接続できた） | [checks/sandbox-npm.json](checks/sandbox-npm.json) |
 | npmのcache | **作成済み**：`/private/var/tmp/asc-eval-1888/npm-cache`（tree digest `66085276b108da17e058c79b8f16be417dc4d14f5a276e0af36ecee7bda89c48`、npmのlogを除く、1,242 file、約236 MB）。registry.npmjs.orgだけと通信し、`--ignore-scripts` | [npm-cache.json](npm-cache.json) |
-| dry run（全ケース・全条件） | **合格**：本番（36試行＋probe 1）とpilot（4試行＋probe 1）とも全項目 | [config/README.md](config/README.md) |
-| shared-harnessの試験 | 137件すべて合格（#1888で足した9件を含む。Node 20.12.2と24.11.0の両方。Node 24ではmainの`8b4eaa38`で既存の1件（PR #1857 M-1、`removeTree`）が失敗していたので直した） | — |
+| 層1の手順（c1〜c6のkeyboard・focusとaxeの場面） | **作成し、動くことを確かめた**（#1880と同じcontainer・exactの版・`--ignore-scripts`・測定中は網を外す）。6つの出発点では、どの数える手順も通らず（頁は出発点の仮の頁）、axeの重大・深刻は0。手書きの参照の頁（c1：RACの`Autocomplete`＋`Menu`・`UNSTABLE_Toast`・`Tooltip`、c2：Recharts＋Embla、c3：出発点Cにdnd kit、c4：前の担当のS4の一覧（RACの`GridList`＋`useDragAndDrop`）とdnd kit、c6：CSSのtransition）では数える手順がすべて通り、c5はAPIの確認が出発点で不具合を示し、直した参照で通った。自作・Sonner・cmdkの形は確かめていない | [measure/README.md](measure/README.md)、[checks/layer1-procedures.json](checks/layer1-procedures.json) |
+| dry run（全ケース・全条件） | **合格**：本番（36試行＋probe 1）とpilot（4試行＋probe 1）とも全22項目（2026-11-30、層1と未決の決定の反映の後に再実行、Node 24.11.0） | [config/README.md](config/README.md) |
+| shared-harnessの試験 | 137件すべて合格（#1888で足した9件を含む。Node 20.12.2と24.11.0の両方。層1と未決の決定の反映の後にNode 24.11.0で再実行して137件合格。Node 24ではmainの`8b4eaa38`で既存の1件（PR #1857 M-1、`removeTree`）が失敗していたので直した） | — |
 
 ## 残る未決（固定の前に決める）
 
 | # | 事項 | 案 | 決める人 |
 | --- | --- | --- | --- |
-| 1 | 層1のkeyboard・focusの手順とaxeの場面（ケースごと） | #1880の`measure/`の形で、c1〜c4・c6の画面ごとに固定の手順を作り、独立レビューで確かめる。未作成 | 実装担当（技術判断） |
-| 2 | 変更の容易さ（S2の追加の小変更6回）の渡し方 | 共通の仕組みに「終わった試行の`work/`を出発点にする」形が無い。報告だけの指標なので、(a) 共通の仕組みに足す、(b) この評価では行わない、のどちらかを固定の前に決める | 進行役（費用は本番の上限の内） |
-| 3 | Turbopackでbuildしない（`next build --webpack`）こと | 通信を止めたまま試行がbuildを試せる案。代わりに`allowLocalBinding`を許すと、試行がhostのlocalhostのserviceに接続できる。ownerが承認した「水準XのBash（通信なし）」の外なので、許すならownerの判断が要る | 推奨のまま進める（webpack）。変えるならowner |
+| 1 | 層1のkeyboard・focusの手順とaxeの場面（ケースごと） | **作成済み**（[measure/](measure/README.md)。#1880の`measure/`を写さずに使う）。出発点と参照の頁で動くことを確かめた（上の表）。固定の前の独立レビューで、手順が特定の実装を有利にしないか・数え方を確かめる | 独立レビュー |
+| 2 | 変更の容易さ（S2の追加の小変更6回）の渡し方 | **決定：この評価では行わない**（進行役、2026-11-30）。報告だけの指標で採否に使わず、共通の仕組みに「終わった試行を出発点にする」形を足す費用と保守が見合わないため。予算の表から外し、EVAL_PLAN.mdの6節の「限界」に記した | 済 |
+| 3 | Turbopackでbuildしない（`next build --webpack`）こと | **決定：`next build --webpack`を維持し、`allowLocalBinding`は使わない**（進行役、2026-11-30）。`allowLocalBinding`を許すと試行がhostのlocalhostのserviceに接続でき、ownerが承認した「水準XのBash（通信なし）」の外になる。層1の測定のbuildも同じ`next build --webpack`で固定した（[measure/](measure/README.md)） | 済（変えるならowner） |
 | 4 | 各出発点の`CLAUDE.md`の文 | 場所と検査のcommandだけを書き、使う・使わないlibraryの名前を書かない（Bの部品の層がRACであることは`package.json`と`tools/check-boundaries.mjs`から分かる）。独立レビューで、意図を漏らさないか・現実のprojectの文として足りるかを確かめる | 独立レビュー |
 | 5 | 本番のprobe | pilotのprobeとは別に、本番の設定でもK 1回を行う（本番の上限の内）。pilotのprobeを流用する形（`priorProbes`）は1つの台帳と組むものなので使わない | 実装担当 |
-| 6 | 新しいreleaseが固定の前にLatestになった場合 | Aを動かすならKを同じcommitから作り直す。動かさないなら固定の記録にそう書く | 進行役 |
+| 6 | 新しいreleaseが固定の前にLatestになった場合 | **決定：Aはv0.5.159のまま**（進行役、2026-11-30）。固定は計画の一部で、途中で変えると条件Kのcandidateを作り直すことになるため。固定の記録には、その日のLatestが違えばその版を書く（[config/release.json](config/release.json)の`changedFromPhase0`） | 済 |
 
 ## 限界
 

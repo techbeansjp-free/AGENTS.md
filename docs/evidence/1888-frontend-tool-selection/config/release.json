@@ -8,7 +8,7 @@
   "asset": "agent-skill-chain-0.5.159.tgz",
   "assetSha256": "454bb6af9b6e2704199afdd47b81226f66ce70614ca1c54920911644e3c81ae7",
   "verified": "2026-11-30: gh release download v0.5.159 (Latest in gh release list); the sha256 of the tarball equals its line in SHA256SUMS and the asset digest of the release; source-commit.txt names 8b4eaa38 (git rev-list -n1 v0.5.159 gives the same commit, the current origin/main and the base of this branch).",
-  "changedFromPhase0": "Phase 0 (README.md) named v0.5.156 (68d68df3). The plan takes the latest release at the time of fixing, and v0.5.159 is the latest on 2026-11-30 (v0.5.157-159 came after Phase 0). If a newer release becomes Latest before fixing, the fixing record says whether A moves to it (then K is rebuilt from its commit with candidate/build.mjs) or stays (K's base must stay the same as A)."
+  "changedFromPhase0": "Phase 0 (README.md) named v0.5.156 (68d68df3). The plan takes the latest release at the time of fixing, and v0.5.159 is the latest on 2026-11-30 (v0.5.157-159 came after Phase 0). Coordinator decision (2026-11-30): A stays v0.5.159 even if a newer release becomes Latest before fixing (the pin is part of the plan; moving A would mean rebuilding the K candidate). The fixing record names the Latest release of that day if it differs."
  },
  "K": {
   "kind": "candidate",

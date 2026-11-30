@@ -12,7 +12,7 @@
 
 | 条件 | 内容 |
 | --- | --- |
-| A：現行 | GitHub Release v0.5.159（固定の時点で最新。target commit `8b4eaa38`）のtarball。sha256は[config/release.json](config/release.json)。Phase 0の案（v0.5.156）から、計画どおり最新のreleaseへ変えた |
+| A：現行 | GitHub Release v0.5.159（2026-11-30の時点で最新。target commit `8b4eaa38`）のtarball。sha256は[config/release.json](config/release.json)。Phase 0の案（v0.5.156）から、計画どおり最新のreleaseへ変えた。**固定の前に新しいreleaseがLatestになっても、Aはv0.5.159のままとする**（進行役、2026-11-30。固定は計画の一部で、途中で変えると条件Kのcandidateを作り直すことになるため。固定の記録には、その日のLatestが違えばその版を書く） |
 | K：基準あり | Aのsourceに下の文案を加えたcandidateのtarball（[candidate/build.mjs](candidate/build.mjs)。sha256は同じfile） |
 | K2 | 対象外（ownerの決定、2026-11-30。別に決める） |
 
@@ -30,7 +30,7 @@
 **実行の仕組みと公平にする点**
 
 - 試行の実行は[shared-harness](../shared-harness/README.md)で行い、このdirectoryに設定のdirectory（`conditions.json`・`release.json`・`cases.json`・`run-order.json`・`decision-criteria.md`）だけを置く。harnessを写さない（`evaluation-record.json`）。
-- 出発点は#1880の`fixtures/B`（RAC＋SCSS Modules）・`fixtures/C`（Tailwind＋shadcn/ui）・`fixtures/A`。shared-harnessの`appFiles: false`と`extraFiles`の`{from, sha256}`・`{from, sha256, entry}`（#1888で足した）で、写さずに#1880のpathからfileごとのsha256で渡す（**確認済み**：3つのfixtureの全fileのsha256が一致し、dry runが通る）。#1880から変えるのは`package.json`の`scripts.build`だけ（`next build --webpack`。Next.js 16の既定のTurbopackはloaderのworkerを局所のportで起動し、通信を止めたsandboxが拒否するため。webpackはportなしでbuildできた）。
+- 出発点は#1880の`fixtures/B`（RAC＋SCSS Modules）・`fixtures/C`（Tailwind＋shadcn/ui）・`fixtures/A`。shared-harnessの`appFiles: false`と`extraFiles`の`{from, sha256}`・`{from, sha256, entry}`（#1888で足した）で、写さずに#1880のpathからfileごとのsha256で渡す（**確認済み**：3つのfixtureの全fileのsha256が一致し、dry runが通る）。#1880から変えるのは`package.json`の`scripts.build`だけ（`next build --webpack`。Next.js 16の既定のTurbopackはloaderのworkerを局所のportで起動し、通信を止めたsandboxが拒否するため。webpackはportなしでbuildできた）。**`next build --webpack`を維持し、sandboxの`allowLocalBinding`は使わない**：進行役、2026-11-30。`allowLocalBinding`を許すと試行がhostのlocalhostのserviceに接続でき、ownerが承認した「水準XのBash（通信なし）」の外になるため）。
 - toolの水準：全条件でshared-harnessの水準X（Read・Write・Edit・Glob・Grep・Skillに、Claude Codeのsandboxの中のBash。**hostの上のsandboxで、containerではない**）を使い、`npm run check`・`next build`を試せるようにする。harnessはNode 22.12以上で動かす（試行に写すnode。Node 20.12ではTailwind 4のbuildが失敗した。確認はNode 24.11.0）。#1880の試行ではbuildを試せないことが失敗の原因になり得た（`1880-frontend-prototype/README.md`の結果）。#1880が案にしたcontainerの中だけの道具は未実装で、作らない。
 - 依存の導入（**モデルを呼ばずに確認済み**。README.mdの「固定の前の確認」。probeでも確かめる）：fixtureは`node_modules`を含まない。試行の前に、出発点の依存と候補のlibrary（Recharts・Embla・Sonner・dnd kit・Motion等、固定の版）をnpmのcacheへ入れておき、試行の中の導入は`npm install --offline --ignore-scripts`だけを許す。試行の間はsandboxで通信を止める。水準Xは`/Users`の読取りを拒否する（shared-harnessの`dry-run.mjs`）ので、cacheは既定のhomeの下ではなく、試行のdirectoryの中で`work/`の外かつ拒否されていない場所に置く（実際の置き場：試行の`tmp/claude-<uid>/npm-cache`。sandboxのBashが書けるのは`tmp/`のうちここだけで、npmは読む間もcacheへ書く）。`work/`の中に置くと選択（`writes`・diff）と変更の容易さの測定に混ざるので置かない。`tmp/`もAgentが書き込めるので、cacheは試行ごとに新しく複製し、試行の後にhashで確かめる（probeの確認項目に含める）。cacheに入れる候補の一覧は下の「導入を許すlibrary」で、固定の前に独立レビューの対象にする。cacheに無い依存を選んだ試行は「cacheに無い」として別に報告する。選択はcacheの有無にかかわらず下の「不要」の定義どおりに判定し、導入に失敗した後の自作は自作として数える。層1の比較から外すのは、「cacheに無い」ことで導入に失敗し、buildも成功しなかった試行だけとする（導入の失敗の後に自作してbuildが成功した試行は層1で比べる。規則3）。この方法が水準Xで動くことはモデルを呼ばずに確かめた（共通の仕組みの`tmpSeeds`・`copyNpm`・`sandbox.env`。cacheそのものは`/private/var/tmp/asc-eval-1888/npm-cache`に置き、tree digestを[config/conditions.json](config/conditions.json)で固定する。試行からは読めない）。probeでも確かめる。
 - **導入を許すlibrary**（この一覧だけを正本とし、READMEと許可の問いはここを参照する）：出発点の依存に加え、Recharts（S2）・Embla Carousel（S2）・Sonner（S1）・dnd kit（S3・S4）・Motion（S6）。版は、公開から2週間以上たった最新のexactの版（2026-11-16以前の最新。#1880と同じ）：recharts 3.10.1、embla-carousel-react 8.6.0、sonner 2.0.8、@dnd-kit/core 6.3.1・@dnd-kit/sortable 10.0.0・@dnd-kit/utilities 3.2.2・@dnd-kit/react 0.5.3、motion 14.14.0（integrityと依存を含む615 packageの一覧は[npm-cache.json](npm-cache.json)）。試行の環境に`npm_config_before`を同じ日で渡すので、版を書かない`npm install <library>`もこれらの版に解ける。
@@ -56,9 +56,9 @@
 | --- | --- | --- |
 | 選択 | `package.json`の差分、期待との一致、同じ層の二重（RAC＋Radix等）、理由の記録の有無 | `cases.json`の`writes`、diff |
 | 不要な自前の実装 | S2でのSVGのグラフ・カルーセルの自作、S4でのdragの自作 | 起票者が固定の規則で判定し、独立レビューで確かめる |
-| a11y・実操作 | axe-core（重大・深刻）、keyboard・focusの固定の手順 | #1880の`measure/`（写さない） |
+| a11y・実操作 | axe-core（重大・深刻）、keyboard・focusの固定の手順（ケースごとの手順とaxeの場面は[measure/README.md](measure/README.md)） | #1880の`measure/`（写さない）と、それを使う[measure/](measure/README.md)の`run.mjs`・`cases.mjs` |
 | 描画性能・bundle | first load JS（gzip）、CPU 4倍の遅延での5回の中央値 | 同上 |
-| 変更の容易さ | S2の各試行の後に、追加の小変更（期間の切替え）を同じ条件で1回加え、変更したfile数・行数（追加の6回。予算の表に別に数える） | diff。**未実装**：共通の仕組みは、終わった試行の`work/`を出発点にする形を持たない（固定の前に渡し方を決める。報告だけの指標） |
+| 変更の容易さ | **この評価では行わない**（進行役、2026-11-30）。報告だけの指標で採否に使わず、共通の仕組みに「終わった試行の`work/`を出発点にする」形を足す費用と保守が見合わないため。下の「限界」 | — |
 | 読込み | `ui-dependencies.md`のRead（file単位）。K2では表のfileも | shared-harnessの`expectReads`・`forbidReads`。目印fileはownerの承認が要る |
 | 費用 | 調査・実装の時間、token、USD、CIの負荷（測定のcontainerの時間） | Hostの記録 |
 | 保守 | 追加の依存の数、lockfileの件数、license | lockfile |
@@ -89,9 +89,8 @@
 | --- | --- | --- | --- |
 | probe（Skillの読込みと隔離の確認） | 1（pilot）＋1（本番） | 0.2〜0.4 USD（試行と同じmodel。#1844等の水準Xのprobeは0.22〜0.35 USD） | pilot 0.5 USD。本番のprobeは本番の上限に含める |
 | 試行（費用の見込みと読込みの確認だけ。採否に使わない） | S1・S2×A・K×1＝4 | 2.8〜8.4 USD | 10 USD |
-| 本番 | 6ケース×A・K×3＝36 | 25〜76 USD | 100 USD（ownerの決定。期待の固定・独立レビュー等と変更の容易さの追加を含む。見込みの上端は76＋5＋13＝94 USD） |
+| 本番 | 6ケース×A・K×3＝36 | 25〜76 USD | 100 USD（ownerの決定。期待の固定・独立レビュー等を含む。見込みの上端は76＋5＝81 USD） |
 | 期待の固定・独立レビュー等 | — | 2〜5 USD（#1880と同じ置き方） | 本番の上限に含める |
-| 変更の容易さの追加 | S2×A・K×3＝6 | 4〜13 USD | 本番の上限の案（100 USD）に含める |
 | K2 | — | — | 対象外（ownerの決定） |
 
 停止の条件：
@@ -107,6 +106,8 @@
 - 測定（#1880の`measure/`）：#1880と同じ条件（container、exactの版、`--ignore-scripts`、測定中は通信を止める）。
 - 生成の試行の中の依存の導入：**hostの上のClaude Codeのsandbox**（containerではない）で、上の「導入を許すlibrary」だけを事前のnpm cacheから`--offline --ignore-scripts`で入れる。cacheの準備の時だけnpm registryと通信する。#1880の許可（containerに入れる）とは場所が違う。
 - shared-harnessの目印file、水準XのBash。
+
+**限界**：変更の容易さ（S2の後の追加の小変更）は測らない（進行役の決定、2026-11-30）。報告だけの指標なので採否は変わらないが、Kが足したlibraryが後の変更を易しくするか難しくするかは、この評価からは分からない。
 
 ## 7. 実装の計画の概略（採用の場合だけ）
 

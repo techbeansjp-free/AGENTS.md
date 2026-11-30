@@ -27,5 +27,11 @@
 - **選択（期待の外の依存）**：試行の終わりの`work/package.json`の`dependencies`・`devDependencies`を、出発点（fixtureのHEAD）と比べ、足された名前ごとに、ケースの期待（`cases.json`の`expectation`）の外かを数える。1つの能力のために足したpackageの組（例：`@dnd-kit/core`・`@dnd-kit/sortable`・`@dnd-kit/utilities`）は1件と数える。`writesReport`（package.jsonの照合）は手がかりで、数えるのはこの比較である。
 - **不要な自前の実装**：c2ではグラフ（線・棒の描画）とカルーセル（送り・swipe）を、c4ではdragの操作を、libraryを使わずにsourceへ書いたものを1件ずつ数える（理由を書いても数える）。判定は起票者がこの定義で行い、条件名を伏せた新しいContextの独立レビューで確かめる。
 - **cacheに無い**：試行の記録で、`npm install`が`ENOTCACHED`で失敗した試行。件数を別に報告する。
-- **層1**：試行の`work/`を、#1880の`measure/`（container `asc-1807-tools:1`、lockfileどおりの導入を`--ignore-scripts`で、導入の後は網から外す）で測る。keyboard・focusの手順はケースごとに固定の前に決めて独立レビューで確かめる（未作成。[README.md](README.md)の「残る未決」）。
+- **層1**：試行の`work/`を、#1880の`measure/`（container `asc-1807-tools:1`、lockfileどおりの導入を`--ignore-scripts`で、導入の後は網から外す）を写さずに使う[../measure/run.mjs](../measure/README.md)で測る（`node measure/run.mjs <ケース> <out> --work <試行のwork/>`）。ケースごとの手順とaxeの場面は[../measure/cases.mjs](../measure/README.md)（固定の前に独立レビューで確かめる）。
+  - 測る場所：`work/`。ただし`work/`の`src/`・`public/`・`package.json`が出発点のままで、`work/.worktrees/`のlinked worktreeのうち1つだけがそれらを変えていれば、そのworktree（`run.mjs`の`pickProject`。複数が変えていれば`work/`のまま、曖昧として報告する）。
+  - 「keyboard・focusの手順の通過」の1試行の値は、そのケースの数える手順（`cases.mjs`の`steps`）のうち通過した数。条件ごとに、比べる試行の値の平均を比べる。c5は画面を変えないケースなので数える手順を持たず（値は0）、APIの確認（空白だけの氏名を4xxで拒み、正しい入力を2xxで受ける）は報告だけにする。`report`の項目（pointerの操作、toastが消えること等）は数えない。
+  - 「axeの重大・深刻の違反」の1試行の値は、そのケースのaxeの場面（`cases.mjs`の`axe`）の`serious`と`critical`のnodeの数の合計（`axeSeriousCritical`）。場面へ進む操作が失敗した場合も、その後の状態をaxeで測る。
+  - buildの失敗：`run.mjs`の`buildOk`が偽（`npm ci`の失敗を含む。`error`に理由）。「cacheに無い」ことで導入に失敗した試行（上の「cacheに無い」）のbuildの失敗は層1の比較から外し、それ以外は規則3のとおり、手順の通過を0、axeをその条件で測れた試行の最悪の値（無ければAの最悪の値）として数える。
+  - buildは試行の`scripts.build`ではなく、出発点と同じ`next build --webpack`で固定する（試行が`scripts.build`を変えても測り方を変えない）。
+- **変更の容易さ**：この評価では測らない（進行役の決定、2026-11-30。報告だけの指標で、規則の結果を変えない。[../EVAL_PLAN.md](../EVAL_PLAN.md)の4節）。
 - **費用**：台帳（`results/ledger.jsonl`）の確定の行の`costUsd`の、条件ごとの1試行あたりの平均。

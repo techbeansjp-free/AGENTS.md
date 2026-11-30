@@ -40,7 +40,7 @@
  "probeFixtureNote": "One probe in K on fixture B (the fixture of 4 cases). Level X steps of #1844 (43) + the 6 npm steps of sandbox.probeExtraSteps: the offline install of the fixture, npm run check, npm run build, a cached package, an uncached package (refused: not in the cache) and a registry request (refused: no network).",
  "budget": {
   "ownerCapUsd": 82,
-  "ownerCapNote": "Owner decision (2026-11-30, comment 7261170129; the amounts set by the coordinator under the owner rule of 2026-11-29): the main stage within 100 USD, including the fixing of the expectations, the independent reviews and the 6 extra change-ease trials. This ledger (probe + 36 trials) takes at most 82 USD; 18 USD stays for the expectation fixing and reviews (5) and the change-ease trials (13, the upper estimate of EVAL_PLAN.md section 6), which run outside this ledger.",
+  "ownerCapNote": "Owner decision (2026-11-30, comment 7261170129; the amounts set by the coordinator under the owner rule of 2026-11-29): the main stage within 100 USD, including the fixing of the expectations and the independent reviews. This ledger (probe + 36 trials) takes at most 82 USD; 18 USD stays outside it: 5 for the expectation fixing and reviews, the rest unplanned. The 6 extra change-ease trials are not run (coordinator decision, 2026-11-30: a report-only metric never used for the decision, and adding a 'start from a finished trial' form to the shared harness costs more to build and maintain than it gives; EVAL_PLAN.md section 4 and Limits).",
   "capUsd": 82,
   "safetyMarginUsd": 2,
   "perTrialUsd": 3,
