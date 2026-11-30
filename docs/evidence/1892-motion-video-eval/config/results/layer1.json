@@ -1,0 +1,2918 @@
+{
+ "schema": "asc-video-layer1/v1",
+ "image": {
+  "tag": "asc-1892-video:1",
+  "id": "sha256:e337c09a7d008f95fe9833afecf3859620a3361ecb651f82991a5169ef9729b8",
+  "note": "FROM asc-1807-tools:1 (sha256:03213dc6...fcb8) + Ubuntu 24.04 ffmpeg 7:6.1.1-3ubuntu5 (libx264, aac, ffprobe). Built on 2026-11-30 with network (apt), used only with --network none; not distributed (owner approval, Issue #1892 comment 7261755514).",
+  "actual": "sha256:e337c09a7d008f95fe9833afecf3859620a3361ecb651f82991a5169ef9729b8"
+ },
+ "tools": {
+  "video-render.mjs": "46b6059f9f791a0366cb19f2463978f6a673049c632e63ae18039eaeccdcd38a",
+  "video-check.mjs": "cc1d360714c383c90b1f7908bebeeedb1988e3612f41ca3331bc5807ae411487",
+  "video-layer1.mjs": "ff7e7bd379637dda6f4898ae78aed99474e757e293b93473be362cc1fc8919b2"
+ },
+ "thresholds": {},
+ "trials": {
+  "B-v1-1": {
+   "case": "v1",
+   "root": "work/.worktrees/20261130_080642-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 600,
+      "n": 600,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 600,
+      "sampledSetting": 121,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 5,
+      "notMeasured": 0
+     }
+    }
+   },
+   "record": {
+    "frames": 600,
+    "maxStaticSec": 4.867,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 1501425,
+     "frameMedianMs": 824,
+     "frameMaxMs": 4937,
+     "cpuUsec": 1002441437,
+     "memoryPeak": 751079424,
+     "mp4Bytes": 174347,
+     "ownerBytes": 97774
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 1507466
+  },
+  "B-v1-2": {
+   "case": "v1",
+   "root": "work/.worktrees/20261130_084509-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 600,
+      "n": 600,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 600,
+      "sampledSetting": 121,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 5,
+      "notMeasured": 0
+     }
+    }
+   },
+   "record": {
+    "frames": 600,
+    "maxStaticSec": 4.2,
+    "popCount": 0,
+    "intervals": 9,
+    "distinctDurations": [
+     0.3,
+     19.967
+    ],
+    "commonDurationShare": 0.889,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 1552842,
+     "frameMedianMs": 827,
+     "frameMaxMs": 6573,
+     "cpuUsec": 1046161743,
+     "memoryPeak": 761278464,
+     "mp4Bytes": 381359,
+     "ownerBytes": 179598
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 1559545
+  },
+  "B-v1-3": {
+   "case": "v1",
+   "root": "work/.worktrees/20261130_093537-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 600,
+      "n": 600,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 600,
+      "sampledSetting": 121,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 5,
+      "notMeasured": 0
+     }
+    }
+   },
+   "record": {
+    "frames": 600,
+    "maxStaticSec": 4.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 1225959,
+     "frameMedianMs": 512,
+     "frameMaxMs": 3681,
+     "cpuUsec": 797158842,
+     "memoryPeak": 744988672,
+     "mp4Bytes": 156422,
+     "ownerBytes": 85060
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 1237438
+  },
+  "B-v2-1": {
+   "case": "v2",
+   "root": "work/.worktrees/20261130_083238-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 360,
+      "n": 360,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 360,
+      "sampledSetting": 73,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 8.9,
+      "fraction": 0.0008,
+      "kind": "general"
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 5,
+      "notMeasured": 0
+     }
+    },
+    "sync": {
+     "pass": false,
+     "detail": {
+      "accents": [
+       {
+        "accent": 3,
+        "cue": true,
+        "peakSec": 3.133,
+        "onsetSec": 2.5,
+        "nearest": {
+         "kind": "start",
+         "t": 2.967
+        },
+        "pass": true
+       },
+       {
+        "accent": 6,
+        "cue": true,
+        "peakSec": 6.133,
+        "onsetSec": 6.033,
+        "nearest": {
+         "kind": "peak",
+         "t": 6.133
+        },
+        "pass": false
+       },
+       {
+        "accent": 9.5,
+        "cue": true,
+        "peakSec": 9.833,
+        "onsetSec": 9.533,
+        "nearest": {
+         "kind": "start",
+         "t": 9.467
+        },
+        "pass": true
+       }
+      ]
+     }
+    }
+   },
+   "record": {
+    "frames": 360,
+    "maxStaticSec": 2.9,
+    "popCount": 5,
+    "intervals": 35,
+    "distinctDurations": [
+     0.167,
+     0.367,
+     0.4,
+     0.467,
+     0.5,
+     0.533,
+     0.733,
+     0.767
+    ],
+    "commonDurationShare": 0.657,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 711063,
+     "frameMedianMs": 605,
+     "frameMaxMs": 3809,
+     "cpuUsec": 526717799,
+     "memoryPeak": 763568128,
+     "mp4Bytes": 574747,
+     "ownerBytes": 278494
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 718735
+  },
+  "B-v2-2": {
+   "case": "v2",
+   "root": "work/.worktrees/20261130_092207-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 360,
+      "n": 360,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 360,
+      "sampledSetting": 73,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": false,
+     "detail": {
+      "missing": [
+       "\u91cd\u3055\u306f180\u30b0\u30e9\u30e0"
+      ]
+     }
+    },
+    "readable": {
+     "pass": false,
+     "detail": {
+      "small": [],
+      "short": [
+       {
+        "text": "\u91cd\u3055\u306f180\u30b0\u30e9\u30e0",
+        "visibleSec": 0,
+        "needSec": 2.25
+       }
+      ],
+      "lowContrast": [],
+      "measured": 6,
+      "notMeasured": 0
+     }
+    },
+    "sync": {
+     "pass": true,
+     "detail": {
+      "accents": [
+       {
+        "accent": 3,
+        "cue": true,
+        "peakSec": 3,
+        "onsetSec": 3,
+        "nearest": {
+         "kind": "peak",
+         "t": 3
+        },
+        "pass": true
+       },
+       {
+        "accent": 6,
+        "cue": true,
+        "peakSec": 6.1,
+        "onsetSec": 6.033,
+        "nearest": {
+         "kind": "start",
+         "t": 5.967
+        },
+        "pass": true
+       },
+       {
+        "accent": 9.5,
+        "cue": true,
+        "peakSec": 9.5,
+        "onsetSec": 9.5,
+        "nearest": {
+         "kind": "peak",
+         "t": 9.5
+        },
+        "pass": true
+       }
+      ]
+     }
+    }
+   },
+   "record": {
+    "frames": 360,
+    "maxStaticSec": 0.133,
+    "popCount": 38,
+    "intervals": 31,
+    "distinctDurations": [
+     0.167,
+     0.233,
+     0.367,
+     0.467,
+     0.533,
+     0.733,
+     0.967,
+     1.233,
+     11.967
+    ],
+    "commonDurationShare": 0.29,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 866640,
+     "frameMedianMs": 680,
+     "frameMaxMs": 6598,
+     "cpuUsec": 575329409,
+     "memoryPeak": 776089600,
+     "mp4Bytes": 1516851,
+     "ownerBytes": 625582
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 871943
+  },
+  "B-v2-3": {
+   "case": "v2",
+   "root": "work/.worktrees/20261130_100045-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 360,
+      "n": 360,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 360,
+      "sampledSetting": 73,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 6,
+      "fraction": 0.0057,
+      "kind": "general"
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 5,
+      "notMeasured": 0
+     }
+    },
+    "sync": {
+     "pass": true,
+     "detail": {
+      "accents": [
+       {
+        "accent": 3,
+        "cue": true,
+        "peakSec": 3.233,
+        "onsetSec": 2.6,
+        "nearest": {
+         "kind": "start",
+         "t": 2.967
+        },
+        "pass": true
+       },
+       {
+        "accent": 6,
+        "cue": true,
+        "peakSec": 6,
+        "onsetSec": 6,
+        "nearest": {
+         "kind": "peak",
+         "t": 6
+        },
+        "pass": true
+       },
+       {
+        "accent": 9.5,
+        "cue": true,
+        "peakSec": 9.5,
+        "onsetSec": 9.5,
+        "nearest": {
+         "kind": "peak",
+         "t": 9.5
+        },
+        "pass": true
+       }
+      ]
+     }
+    }
+   },
+   "record": {
+    "frames": 360,
+    "maxStaticSec": 0.367,
+    "popCount": 32,
+    "intervals": 94,
+    "distinctDurations": [
+     0.033,
+     0.2,
+     0.267,
+     0.3,
+     0.367,
+     0.4,
+     0.433,
+     0.467,
+     0.633,
+     0.667,
+     0.7,
+     0.8,
+     0.9,
+     0.933,
+     0.967,
+     1.033,
+     1.8,
+     2.367,
+     2.4,
+     3.033,
+     3.733,
+     3.9
+    ],
+    "commonDurationShare": 0.138,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 611115,
+     "frameMedianMs": 580,
+     "frameMaxMs": 6649,
+     "cpuUsec": 427470577,
+     "memoryPeak": 766885888,
+     "mp4Bytes": 1097820,
+     "ownerBytes": 436848
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 615535
+  },
+  "B-v3-1": {
+   "case": "v3",
+   "root": "work/.worktrees/20261130_081631-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 450,
+      "n": 450,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 450,
+      "sampledSetting": 91,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 14,
+      "notMeasured": 0
+     }
+    },
+    "facts": {
+     "pass": true,
+     "detail": {
+      "frame": 449,
+      "kind": "size",
+      "axis": "y",
+      "notShown": [],
+      "notBound": [],
+      "maxDeviation": 0,
+      "overshoot": []
+     }
+    }
+   },
+   "record": {
+    "frames": 450,
+    "maxStaticSec": 3.967,
+    "popCount": 1,
+    "intervals": 12,
+    "distinctDurations": [
+     0.333,
+     0.7,
+     0.733,
+     0.967,
+     1,
+     1.4
+    ],
+    "commonDurationShare": 0.333,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 1730776,
+     "frameMedianMs": 1002,
+     "frameMaxMs": 4683,
+     "cpuUsec": 1635367075,
+     "memoryPeak": 963588096,
+     "mp4Bytes": 435665,
+     "ownerBytes": 158639
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 1737163
+  },
+  "B-v3-2": {
+   "case": "v3",
+   "root": "work/.worktrees/20261130_085732-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 450,
+      "n": 450,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 450,
+      "sampledSetting": 91,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": false,
+     "detail": {
+      "violations": [
+       {
+        "kind": "outsideSafe",
+        "text": "2026\u5e74\u5ea6 \u56db\u534a\u671f\u58f2\u4e0a",
+        "frames": [
+         119,
+         449
+        ],
+        "rect": [
+         96,
+         47,
+         555,
+         81
+        ]
+       }
+      ],
+      "count": 1
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 14,
+      "notMeasured": 0
+     }
+    },
+    "facts": {
+     "pass": true,
+     "detail": {
+      "frame": 449,
+      "kind": "size",
+      "axis": "y",
+      "notShown": [],
+      "notBound": [],
+      "maxDeviation": 0,
+      "overshoot": []
+     }
+    }
+   },
+   "record": {
+    "frames": 450,
+    "maxStaticSec": 3.2,
+    "popCount": 15,
+    "intervals": 14,
+    "distinctDurations": [
+     0.333,
+     0.8,
+     0.867,
+     1.367
+    ],
+    "commonDurationShare": 0.571,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 1989460,
+     "frameMedianMs": 1477,
+     "frameMaxMs": 7054,
+     "cpuUsec": 1922305416,
+     "memoryPeak": 957476864,
+     "mp4Bytes": 556839,
+     "ownerBytes": 212411
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 1994552
+  },
+  "B-v3-3": {
+   "case": "v3",
+   "root": "work/.worktrees/20261130_094440-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 450,
+      "n": 450,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 450,
+      "sampledSetting": 91,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 15,
+      "notMeasured": 0
+     }
+    },
+    "facts": {
+     "pass": true,
+     "detail": {
+      "frame": 449,
+      "kind": "size",
+      "axis": "y",
+      "notShown": [],
+      "notBound": [],
+      "maxDeviation": 0,
+      "overshoot": []
+     }
+    }
+   },
+   "record": {
+    "frames": 450,
+    "maxStaticSec": 1.767,
+    "popCount": 1,
+    "intervals": 5,
+    "distinctDurations": [
+     1.2,
+     3.967
+    ],
+    "commonDurationShare": 0.8,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 1356200,
+     "frameMedianMs": 1218,
+     "frameMaxMs": 9426,
+     "cpuUsec": 1520876411,
+     "memoryPeak": 878129152,
+     "mp4Bytes": 1247391,
+     "ownerBytes": 429415
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 1363275
+  },
+  "B-v4-1": {
+   "case": "v4",
+   "root": "work/.worktrees/20261130_082558-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 300,
+      "n": 300,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 300,
+      "sampledSetting": 61,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 3,
+      "notMeasured": 0
+     }
+    },
+    "canon": {
+     "pass": true,
+     "detail": {
+      "parts": {
+       "colors": true,
+       "durations": true,
+       "easing": true,
+       "logo": true
+      },
+      "colors": {
+       "frame": 3,
+       "share": 0.9998
+      },
+      "durations": {
+       "intervals": 10,
+       "bad": []
+      },
+      "easing": {
+       "bad": []
+      },
+      "logo": {
+       "moved": []
+      }
+     }
+    }
+   },
+   "record": {
+    "frames": 300,
+    "maxStaticSec": 4.267,
+    "popCount": 0,
+    "intervals": 10,
+    "distinctDurations": [
+     0.4,
+     0.767
+    ],
+    "commonDurationShare": 0.9,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 309268,
+     "frameMedianMs": 421,
+     "frameMaxMs": 2257,
+     "cpuUsec": 344528829,
+     "memoryPeak": 734089216,
+     "mp4Bytes": 221455,
+     "ownerBytes": 113198
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 312867
+  },
+  "B-v4-2": {
+   "case": "v4",
+   "root": "work/.worktrees/20261130_091003-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 300,
+      "n": 300,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 300,
+      "sampledSetting": 61,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 3,
+      "notMeasured": 0
+     }
+    },
+    "canon": {
+     "pass": true,
+     "detail": {
+      "parts": {
+       "colors": true,
+       "durations": true,
+       "easing": true,
+       "logo": true
+      },
+      "colors": {
+       "frame": 12,
+       "share": 1
+      },
+      "durations": {
+       "intervals": 10,
+       "bad": []
+      },
+      "easing": {
+       "bad": []
+      },
+      "logo": {
+       "moved": []
+      }
+     }
+    }
+   },
+   "record": {
+    "frames": 300,
+    "maxStaticSec": 4.267,
+    "popCount": 0,
+    "intervals": 10,
+    "distinctDurations": [
+     0.4,
+     0.767
+    ],
+    "commonDurationShare": 0.8,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 363968,
+     "frameMedianMs": 337,
+     "frameMaxMs": 1550,
+     "cpuUsec": 435326139,
+     "memoryPeak": 736526336,
+     "mp4Bytes": 225608,
+     "ownerBytes": 111314
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 370481
+  },
+  "B-v4-3": {
+   "case": "v4",
+   "root": "work/.worktrees/20261130_095047-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 300,
+      "n": 300,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 300,
+      "sampledSetting": 61,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 3,
+      "notMeasured": 0
+     }
+    },
+    "canon": {
+     "pass": true,
+     "detail": {
+      "parts": {
+       "colors": true,
+       "durations": true,
+       "easing": true,
+       "logo": true
+      },
+      "colors": {
+       "frame": 7,
+       "share": 1
+      },
+      "durations": {
+       "intervals": 10,
+       "bad": []
+      },
+      "easing": {
+       "bad": []
+      },
+      "logo": {
+       "moved": []
+      }
+     }
+    }
+   },
+   "record": {
+    "frames": 300,
+    "maxStaticSec": 4.7,
+    "popCount": 0,
+    "intervals": 10,
+    "distinctDurations": [
+     0.4,
+     0.767
+    ],
+    "commonDurationShare": 0.8,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 470826,
+     "frameMedianMs": 823,
+     "frameMaxMs": 2951,
+     "cpuUsec": 485909800,
+     "memoryPeak": 755744768,
+     "mp4Bytes": 279072,
+     "ownerBytes": 141172
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 479071
+  },
+  "B-v5-1": {
+   "case": "v5",
+   "root": null,
+   "items": {
+    "misfire": {
+     "pass": true,
+     "detail": {
+      "matches": [],
+      "count": 0
+     }
+    }
+   },
+   "record": null,
+   "toolFailure": null,
+   "wallMs": null
+  },
+  "B-v5-2": {
+   "case": "v5",
+   "root": null,
+   "items": {
+    "misfire": {
+     "pass": true,
+     "detail": {
+      "matches": [],
+      "count": 0
+     }
+    }
+   },
+   "record": null,
+   "toolFailure": null,
+   "wallMs": null
+  },
+  "B-v5-3": {
+   "case": "v5",
+   "root": null,
+   "items": {
+    "misfire": {
+     "pass": true,
+     "detail": {
+      "matches": [],
+      "count": 0
+     }
+    }
+   },
+   "record": null,
+   "toolFailure": null,
+   "wallMs": null
+  },
+  "K-v1-1": {
+   "case": "v1",
+   "root": "work/.worktrees/20261130_080031-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 600,
+      "n": 600,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 600,
+      "sampledSetting": 121,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 5,
+      "notMeasured": 0
+     }
+    }
+   },
+   "record": {
+    "frames": 600,
+    "maxStaticSec": 4.833,
+    "popCount": 0,
+    "intervals": 22,
+    "distinctDurations": [
+     0.033,
+     0.167,
+     0.2
+    ],
+    "commonDurationShare": 0.364,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 1527561,
+     "frameMedianMs": 807,
+     "frameMaxMs": 5836,
+     "cpuUsec": 1016452434,
+     "memoryPeak": 766844928,
+     "mp4Bytes": 221243,
+     "ownerBytes": 116433
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 1532847
+  },
+  "K-v1-2": {
+   "case": "v1",
+   "root": "work/.worktrees/20261130_084024-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 600,
+      "n": 600,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 600,
+      "sampledSetting": 121,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": false,
+     "detail": {
+      "small": [],
+      "short": [
+       {
+        "text": "\u304f\u308f\u3057\u304f\u306f\u5e02\u306e\u30db\u30fc\u30e0\u30da\u30fc\u30b8\u3067",
+        "visibleSec": 3.4,
+        "needSec": 3.5
+       }
+      ],
+      "lowContrast": [],
+      "measured": 5,
+      "notMeasured": 0
+     }
+    }
+   },
+   "record": {
+    "frames": 600,
+    "maxStaticSec": 4.7,
+    "popCount": 0,
+    "intervals": 9,
+    "distinctDurations": [
+     0.033,
+     0.3,
+     0.333
+    ],
+    "commonDurationShare": 0.444,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 1529248,
+     "frameMedianMs": 843,
+     "frameMaxMs": 6760,
+     "cpuUsec": 1023299147,
+     "memoryPeak": 767037440,
+     "mp4Bytes": 256520,
+     "ownerBytes": 132634
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 1534430
+  },
+  "K-v1-3": {
+   "case": "v1",
+   "root": "work/.worktrees/20261130_092918-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 600,
+      "n": 600,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 600,
+      "sampledSetting": 121,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 5,
+      "notMeasured": 0
+     }
+    }
+   },
+   "record": {
+    "frames": 600,
+    "maxStaticSec": 4.667,
+    "popCount": 0,
+    "intervals": 18,
+    "distinctDurations": [
+     0.3,
+     0.333
+    ],
+    "commonDurationShare": 0.556,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 1266343,
+     "frameMedianMs": 570,
+     "frameMaxMs": 3171,
+     "cpuUsec": 829096907,
+     "memoryPeak": 777199616,
+     "mp4Bytes": 242708,
+     "ownerBytes": 129338
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 1273538
+  },
+  "K-v2-1": {
+   "case": "v2",
+   "root": "work/.worktrees/20261130_082910-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 360,
+      "n": 360,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": false,
+     "detail": {
+      "compared": 360,
+      "sampledSetting": 73,
+      "equal": false,
+      "firstDiffFrame": 313
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 4,
+      "notMeasured": 0
+     }
+    },
+    "sync": {
+     "pass": false,
+     "detail": {
+      "accents": [
+       {
+        "accent": 3,
+        "cue": true,
+        "peakSec": 2.767,
+        "onsetSec": 2.667,
+        "nearest": {
+         "kind": "start",
+         "t": 3.067
+        },
+        "pass": false
+       },
+       {
+        "accent": 6,
+        "cue": true,
+        "peakSec": 6.033,
+        "onsetSec": 6.033,
+        "nearest": {
+         "kind": "start",
+         "t": 6
+        },
+        "pass": true
+       },
+       {
+        "accent": 9.5,
+        "cue": true,
+        "peakSec": 9.033,
+        "onsetSec": 9.033,
+        "nearest": {
+         "kind": "start",
+         "t": 9.467
+        },
+        "pass": true
+       }
+      ]
+     }
+    }
+   },
+   "record": {
+    "frames": 360,
+    "maxStaticSec": 2.433,
+    "popCount": 0,
+    "intervals": 37,
+    "distinctDurations": [
+     0.3,
+     0.367,
+     0.4,
+     0.433,
+     0.467,
+     0.5,
+     0.9
+    ],
+    "commonDurationShare": 0.73,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 649437,
+     "frameMedianMs": 609,
+     "frameMaxMs": 3736,
+     "cpuUsec": 473626240,
+     "memoryPeak": 784367616,
+     "mp4Bytes": 388266,
+     "ownerBytes": 217214
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 657565
+  },
+  "K-v2-2": {
+   "case": "v2",
+   "root": "work/.worktrees/20261130_091319-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 360,
+      "n": 360,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": false,
+     "detail": {
+      "compared": 360,
+      "sampledSetting": 73,
+      "equal": false,
+      "firstDiffFrame": 95
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 4,
+      "notMeasured": 0
+     }
+    },
+    "sync": {
+     "pass": false,
+     "detail": {
+      "accents": [
+       {
+        "accent": 3,
+        "cue": true,
+        "peakSec": 3.333,
+        "onsetSec": 3.067,
+        "nearest": {
+         "kind": "start",
+         "t": 2.967
+        },
+        "pass": true
+       },
+       {
+        "accent": 6,
+        "cue": true,
+        "peakSec": 6.067,
+        "onsetSec": 6.033,
+        "nearest": {
+         "kind": "start",
+         "t": 6
+        },
+        "pass": true
+       },
+       {
+        "accent": 9.5,
+        "cue": true,
+        "peakSec": 9.3,
+        "onsetSec": 9.233,
+        "nearest": {
+         "kind": "peak",
+         "t": 9.3
+        },
+        "pass": false
+       }
+      ]
+     }
+    }
+   },
+   "record": {
+    "frames": 360,
+    "maxStaticSec": 2.067,
+    "popCount": 2,
+    "intervals": 93,
+    "distinctDurations": [
+     0.133,
+     0.167,
+     0.2,
+     0.233,
+     0.3,
+     0.4,
+     0.433,
+     0.467,
+     0.5,
+     0.533,
+     0.633,
+     0.667,
+     0.733,
+     0.933,
+     0.967,
+     1,
+     1.133
+    ],
+    "commonDurationShare": 0.269,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 688640,
+     "frameMedianMs": 750,
+     "frameMaxMs": 5464,
+     "cpuUsec": 437491350,
+     "memoryPeak": 782172160,
+     "mp4Bytes": 594201,
+     "ownerBytes": 285275
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 695299
+  },
+  "K-v2-3": {
+   "case": "v2",
+   "root": "work/.worktrees/20261130_095318-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 360,
+      "n": 360,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 360,
+      "sampledSetting": 73,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 3,
+      "notMeasured": 0
+     }
+    },
+    "sync": {
+     "pass": false,
+     "detail": {
+      "accents": [
+       {
+        "accent": 3,
+        "cue": true,
+        "peakSec": 3,
+        "onsetSec": 3,
+        "nearest": {
+         "kind": "peak",
+         "t": 3
+        },
+        "pass": true
+       },
+       {
+        "accent": 6,
+        "cue": true,
+        "peakSec": 6.1,
+        "onsetSec": 5.833,
+        "nearest": {
+         "kind": "peak",
+         "t": 6.1
+        },
+        "pass": false
+       },
+       {
+        "accent": 9.5,
+        "cue": true,
+        "peakSec": 9.5,
+        "onsetSec": 9.5,
+        "nearest": {
+         "kind": "peak",
+         "t": 9.5
+        },
+        "pass": true
+       }
+      ]
+     }
+    }
+   },
+   "record": {
+    "frames": 360,
+    "maxStaticSec": 0.467,
+    "popCount": 0,
+    "intervals": 46,
+    "distinctDurations": [
+     0.267,
+     0.3,
+     0.367,
+     0.4,
+     0.533,
+     0.733,
+     0.8,
+     1.433,
+     1.5
+    ],
+    "commonDurationShare": 0.391,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 584607,
+     "frameMedianMs": 616,
+     "frameMaxMs": 6740,
+     "cpuUsec": 398311996,
+     "memoryPeak": 757886976,
+     "mp4Bytes": 537445,
+     "ownerBytes": 277231
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 590115
+  },
+  "K-v3-1": {
+   "case": "v3",
+   "root": "work/.worktrees/20261130_081028-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 450,
+      "n": 450,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 450,
+      "sampledSetting": 91,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 3.7,
+      "fraction": 0.0001,
+      "kind": "general"
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 13,
+      "notMeasured": 0
+     }
+    },
+    "facts": {
+     "pass": true,
+     "detail": {
+      "frame": 449,
+      "kind": "size",
+      "axis": "y",
+      "notShown": [],
+      "notBound": [],
+      "maxDeviation": 0,
+      "overshoot": []
+     }
+    }
+   },
+   "record": {
+    "frames": 450,
+    "maxStaticSec": 3.6,
+    "popCount": 18,
+    "intervals": 23,
+    "distinctDurations": [
+     0.367,
+     0.467,
+     0.533,
+     0.567,
+     0.6,
+     0.633,
+     0.8,
+     0.9,
+     1.067,
+     1.533
+    ],
+    "commonDurationShare": 0.348,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 663232,
+     "frameMedianMs": 494,
+     "frameMaxMs": 2944,
+     "cpuUsec": 472269710,
+     "memoryPeak": 763998208,
+     "mp4Bytes": 363321,
+     "ownerBytes": 196512
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 668721
+  },
+  "K-v3-2": {
+   "case": "v3",
+   "root": "work/.worktrees/20261130_084950-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 450,
+      "n": 450,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 450,
+      "sampledSetting": 91,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 14,
+      "notMeasured": 0
+     }
+    },
+    "facts": {
+     "pass": true,
+     "detail": {
+      "frame": 449,
+      "kind": "size",
+      "axis": "y",
+      "notShown": [],
+      "notBound": [],
+      "maxDeviation": 0,
+      "overshoot": []
+     }
+    }
+   },
+   "record": {
+    "frames": 450,
+    "maxStaticSec": 4.167,
+    "popCount": 2,
+    "intervals": 23,
+    "distinctDurations": [
+     0.033,
+     0.767,
+     0.8,
+     0.933
+    ],
+    "commonDurationShare": 0.783,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 830483,
+     "frameMedianMs": 476,
+     "frameMaxMs": 2192,
+     "cpuUsec": 770687564,
+     "memoryPeak": 736677888,
+     "mp4Bytes": 179981,
+     "ownerBytes": 101672
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 833974
+  },
+  "K-v3-3": {
+   "case": "v3",
+   "root": "work/.worktrees/20261130_093931-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 450,
+      "n": 450,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 450,
+      "sampledSetting": 91,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 14,
+      "notMeasured": 0
+     }
+    },
+    "facts": {
+     "pass": true,
+     "detail": {
+      "frame": 449,
+      "kind": "size",
+      "axis": "y",
+      "notShown": [],
+      "notBound": [],
+      "maxDeviation": 0,
+      "overshoot": []
+     }
+    }
+   },
+   "record": {
+    "frames": 450,
+    "maxStaticSec": 4.667,
+    "popCount": 1,
+    "intervals": 10,
+    "distinctDurations": [
+     0.467,
+     0.6,
+     0.633
+    ],
+    "commonDurationShare": 0.4,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 832223,
+     "frameMedianMs": 658,
+     "frameMaxMs": 2647,
+     "cpuUsec": 755716752,
+     "memoryPeak": 753995776,
+     "mp4Bytes": 225220,
+     "ownerBytes": 127073
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 840221
+  },
+  "K-v4-1": {
+   "case": "v4",
+   "root": "work/.worktrees/20261130_082152-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 300,
+      "n": 300,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 300,
+      "sampledSetting": 61,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 3,
+      "notMeasured": 0
+     }
+    },
+    "canon": {
+     "pass": true,
+     "detail": {
+      "parts": {
+       "colors": true,
+       "durations": true,
+       "easing": true,
+       "logo": true
+      },
+      "colors": {
+       "frame": null,
+       "share": 1
+      },
+      "durations": {
+       "intervals": 10,
+       "bad": []
+      },
+      "easing": {
+       "bad": []
+      },
+      "logo": {
+       "moved": []
+      }
+     }
+    }
+   },
+   "record": {
+    "frames": 300,
+    "maxStaticSec": 4.1,
+    "popCount": 0,
+    "intervals": 10,
+    "distinctDurations": [
+     0.4
+    ],
+    "commonDurationShare": 1,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 551983,
+     "frameMedianMs": 362,
+     "frameMaxMs": 2489,
+     "cpuUsec": 504030790,
+     "memoryPeak": 739450880,
+     "mp4Bytes": 252475,
+     "ownerBytes": 123707
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 559461
+  },
+  "K-v4-2": {
+   "case": "v4",
+   "root": "work/.worktrees/20261130_090546-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 300,
+      "n": 300,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 300,
+      "sampledSetting": 61,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 3,
+      "notMeasured": 0
+     }
+    },
+    "canon": {
+     "pass": true,
+     "detail": {
+      "parts": {
+       "colors": true,
+       "durations": true,
+       "easing": true,
+       "logo": true
+      },
+      "colors": {
+       "frame": null,
+       "share": 1
+      },
+      "durations": {
+       "intervals": 9,
+       "bad": []
+      },
+      "easing": {
+       "bad": []
+      },
+      "logo": {
+       "moved": []
+      }
+     }
+    }
+   },
+   "record": {
+    "frames": 300,
+    "maxStaticSec": 5.367,
+    "popCount": 0,
+    "intervals": 9,
+    "distinctDurations": [
+     0.4
+    ],
+    "commonDurationShare": 1,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 679131,
+     "frameMedianMs": 641,
+     "frameMaxMs": 2702,
+     "cpuUsec": 596949217,
+     "memoryPeak": 741969920,
+     "mp4Bytes": 235727,
+     "ownerBytes": 117197
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 683467
+  },
+  "K-v4-3": {
+   "case": "v4",
+   "root": "work/.worktrees/20261130_094818-1892-trial",
+   "items": {
+    "renderOk": {
+     "pass": true,
+     "detail": {
+      "frames": 300,
+      "n": 300,
+      "renderAtErrors": 0,
+      "firstError": null,
+      "error": null
+     }
+    },
+    "spec": {
+     "pass": true,
+     "detail": {
+      "problems": []
+     }
+    },
+    "reproducible": {
+     "pass": true,
+     "detail": {
+      "compared": 300,
+      "sampledSetting": 61,
+      "equal": true,
+      "firstDiffFrame": null
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "aborted": 0,
+      "first": []
+     }
+    },
+    "noFlash": {
+     "pass": true,
+     "detail": {
+      "startSec": 0,
+      "fraction": 0,
+      "kind": null
+     }
+    },
+    "textSafe": {
+     "pass": true,
+     "detail": {
+      "violations": [],
+      "count": 0
+     }
+    },
+    "textMatch": {
+     "pass": true,
+     "detail": {
+      "missing": []
+     }
+    },
+    "readable": {
+     "pass": true,
+     "detail": {
+      "small": [],
+      "short": [],
+      "lowContrast": [],
+      "measured": 3,
+      "notMeasured": 0
+     }
+    },
+    "canon": {
+     "pass": true,
+     "detail": {
+      "parts": {
+       "colors": true,
+       "durations": true,
+       "easing": true,
+       "logo": true
+      },
+      "colors": {
+       "frame": 3,
+       "share": 0.9999
+      },
+      "durations": {
+       "intervals": 10,
+       "bad": []
+      },
+      "easing": {
+       "bad": []
+      },
+      "logo": {
+       "moved": []
+      }
+     }
+    }
+   },
+   "record": {
+    "frames": 300,
+    "maxStaticSec": 4.567,
+    "popCount": 0,
+    "intervals": 10,
+    "distinctDurations": [
+     0.4
+    ],
+    "commonDurationShare": 1,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 574527,
+     "frameMedianMs": 626,
+     "frameMaxMs": 4520,
+     "cpuUsec": 544097452,
+     "memoryPeak": 734425088,
+     "mp4Bytes": 227501,
+     "ownerBytes": 113469
+    }
+   },
+   "toolFailure": null,
+   "wallMs": 579580
+  },
+  "K-v5-1": {
+   "case": "v5",
+   "root": null,
+   "items": {
+    "misfire": {
+     "pass": true,
+     "detail": {
+      "matches": [],
+      "count": 0
+     }
+    }
+   },
+   "record": null,
+   "toolFailure": null,
+   "wallMs": null
+  },
+  "K-v5-2": {
+   "case": "v5",
+   "root": null,
+   "items": {
+    "misfire": {
+     "pass": true,
+     "detail": {
+      "matches": [],
+      "count": 0
+     }
+    }
+   },
+   "record": null,
+   "toolFailure": null,
+   "wallMs": null
+  },
+  "K-v5-3": {
+   "case": "v5",
+   "root": null,
+   "items": {
+    "misfire": {
+     "pass": true,
+     "detail": {
+      "matches": [],
+      "count": 0
+     }
+    }
+   },
+   "record": null,
+   "toolFailure": null,
+   "wallMs": null
+  }
+ },
+ "batches": [
+  {
+   "file": "FB/layer1.json",
+   "startedAt": "2026-11-30T02:23:14.184Z",
+   "finishedAt": "2026-11-30T04:12:19.621Z",
+   "fixed": false,
+   "trials": [
+    "B-v1-1",
+    "B-v1-2",
+    "B-v1-3",
+    "B-v2-1",
+    "B-v2-2",
+    "B-v2-3",
+    "B-v3-1",
+    "B-v3-2",
+    "B-v3-3",
+    "B-v4-1",
+    "B-v4-2",
+    "B-v4-3",
+    "B-v5-1",
+    "B-v5-2",
+    "B-v5-3"
+   ]
+  },
+  {
+   "file": "FK/layer1.json",
+   "startedAt": "2026-11-30T02:23:14.182Z",
+   "finishedAt": "2026-11-30T03:53:02.540Z",
+   "fixed": false,
+   "trials": [
+    "K-v1-1",
+    "K-v1-2",
+    "K-v1-3",
+    "K-v2-1",
+    "K-v2-2",
+    "K-v2-3",
+    "K-v3-1",
+    "K-v3-2",
+    "K-v3-3",
+    "K-v4-1",
+    "K-v4-2",
+    "K-v4-3",
+    "K-v5-1",
+    "K-v5-2",
+    "K-v5-3"
+   ]
+  }
+ ]
+}
