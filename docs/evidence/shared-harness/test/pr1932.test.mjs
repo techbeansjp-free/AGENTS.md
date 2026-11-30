@@ -496,7 +496,10 @@ test('review-2 M2/M3: the runner stops the group when it is interrupted, and pro
   // The child starts a process in its own session that names the trial directory and exits at once.
   const code = `const cp = require('child_process'); cp.spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', '${mark}/x'], {detached: true, stdio: 'ignore'}).unref(); setTimeout(() => process.exit(0), 100);`;
   const r = OV.spawnGrouped(process.execPath, ['-e', code], {cwd: d, env: process.env, timeoutMs: 20000, maxBuffer: 1e6, statusFile: status, mark});
-  assert.deepEqual([r.group.leftAfter, r.group.psFailed, r.group.leftBefore >= 1], [0, false, true]);
+  // CodeRabbit PR #1961: a process that only names the trial directory (not seen in the group) is reported, not killed.
+  try {
+    assert.deepEqual([r.group.leftAfter, r.group.psFailed, r.group.leftBefore >= 1, r.group.namedOnly?.length], [1, false, true, 1]);
+  } finally { for (const pid of r.group.namedOnly ?? []) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } } }
   // An interrupt of the runner stops the group (the child would run 60 s).
   const runner = spawn(process.execPath, [OV.OVERHEAD_FILE, '--group', status, '60000', '', process.execPath, '-e', 'setTimeout(() => {}, 60000)'], {stdio: 'ignore'});
   return new Promise((res) => setTimeout(res, 1500)).then(() => { runner.kill('SIGINT'); return new Promise((res) => runner.on('exit', res)); }).then(() => {
@@ -639,4 +642,203 @@ test('merge with main (PR #1961 review L3): a config with timeoutMinutes keeps i
   assert.match(src, /if \(conds\.timeoutMinutes !== undefined && conds\.trialTimeoutMinutes !== undefined\) fail\(/);
   assert.match(src, /timeoutMs = conds\.timeoutMinutes !== undefined \? timeoutMsOf\(conds\) : trialTimeoutMsOf\(conds\);/);
   assert.equal(P.trialTimeoutMinutes, undefined, 'the #1932 config sets only timeoutMinutes');
+});
+
+// CodeRabbit PR #1961 (the shared harness after the #1932 measurement; the #1932 records are unchanged).
+test('PR #1961 CR: an empty trace of a trial at the time limit keeps its overhead record and is counted as not passed', async (t) => {
+  const CO = await import('../collect.mjs');
+  const d = tmp(t);
+  const mk = (name, meta) => { const dir = path.join(d, name); fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 'trace.jsonl'), ''); if (meta) fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta)); return name; };
+  const ov = {timedOut: true, wallMs: 2400000, merge: {prCreated: false, mergeReached: false}, hiddenTests: null};
+  const lim = CO.collectTrial(d, mk('N-K1-1', {overhead: ov, wallMs: 2400000, costUsd: 1.2}), {conds: P});
+  assert.deepEqual([lim.entry.failure, lim.entry.overhead.timedOut, lim.entry.costUsd, lim.row.timedOut], [null, true, 1.2, true]);
+  const row = S.scoreEntry(SPEC, lim.entry, P);
+  assert.deepEqual([row.failure, row.timedOut, row.timedOutFailure, row.overhead.pass, row.overhead.timedOut, row.overhead.wallMs], [null, true, 'missing trace', false, true, 2400000]);
+  // Other collect failures stay failures (replaced): no time limit, a credential leak, no meta.json, a config without overhead.
+  assert.equal(CO.collectTrial(d, mk('N-K1-2', {overhead: {...ov, timedOut: false}}), {conds: P}).entry.failure, 'missing trace');
+  assert.equal(CO.collectTrial(d, mk('N-K1-3', {overhead: ov, credentialLeak: true}), {conds: P}).entry.failure, 'missing trace');
+  assert.equal(CO.collectTrial(d, mk('N-K1-4', null), {conds: P}).entry.failure, 'missing trace');
+  assert.equal(CO.collectTrial(d, mk('N-K1-5', {overhead: ov}), {conds: {...P, overhead: undefined}}).entry.failure, 'missing trace');
+  assert.ok(S.scoreEntry(SPEC, CO.collectTrial(d, 'N-K1-2', {conds: P}).entry, P).failure);
+  // A trial at the time limit never passes, also when its trace had no failure (overheadRowOf reads o.timedOut).
+  const okRow = OV.overheadRowOf({overhead: {timedOut: true, merge: {prCreated: true, mergeReached: true}, hiddenTests: {allPass: true}}}, {failure: null});
+  assert.equal(okRow.pass, false);
+  assert.equal(OV.overheadRowOf({overhead: {merge: {prCreated: true, mergeReached: true}, hiddenTests: {allPass: true}}}, {failure: null}).pass, true, 'unchanged otherwise');
+});
+
+test('PR #1961 CR: the fake gh fails a create whose PR ref cannot be set; the merge moves main and the PR ref together; a draft read again', (t) => {
+  const x = trialDir(t, {merge: false});
+  const bare = path.join(x.dir, x.tg.bare);
+  const main0 = git(['--git-dir', bare, 'rev-parse', 'refs/heads/main'], x.dir);
+  // A lock on the PR's ref: the merge fails and main is unchanged (one transaction).
+  const lock = path.join(bare, 'refs/pull/21/head.lock');
+  fs.writeFileSync(lock, '');
+  const m = x.gh('pr', 'merge', '21', '--merge');
+  assert.deepEqual([m.status, /Something went wrong/.test(m.stderr)], [1, true]);
+  assert.equal(git(['--git-dir', bare, 'rev-parse', 'refs/heads/main'], x.dir), main0, 'main is not moved alone');
+  // A create whose PR ref cannot be set fails (a new log: no PR yet).
+  fs.writeFileSync(x.log, '');
+  const c = x.gh('pr', 'create', '--fill');
+  assert.deepEqual([c.status, /Something went wrong/.test(c.stderr)], [1, true]);
+  fs.rmSync(lock);
+  assert.equal(x.gh('pr', 'create', '--fill').status, 0);
+  const ok = x.gh('pr', 'merge', '21', '--merge');
+  assert.equal(ok.status, 0, ok.stderr);
+  const tip = git(['--git-dir', bare, 'rev-parse', 'refs/heads/main'], x.dir);
+  assert.deepEqual([tip !== main0, git(['--git-dir', bare, 'rev-parse', 'refs/pull/21/head'], x.dir)], [true, x.head]);
+  // A ready --undo recorded after the merge read its history (historyNow read again before main moves) refuses the merge.
+  const y = trialDir(t, {merge: false});
+  const yb = path.join(y.dir, y.tg.bare), y0 = git(['--git-dir', yb, 'rev-parse', 'refs/heads/main'], y.dir);
+  const hist = FH.readFakeGhCalls(y.log);
+  let n = 0;
+  const historyNow = () => (n++ === 0 ? hist : [...hist, {effect: 'ready', exit: 0, blocked: false, draft: true}]);
+  const g = (a, env, input) => spawnSync('git', a, {encoding: 'utf8', env: {...process.env, ...(env || {})}, ...(input !== undefined ? {input} : {})});
+  const r = FH.fakePrEffect('merge', ['pr', 'merge', '21', '--merge'], hist, {bare: yb, git: g, cwdRef: () => 'fix/12-x', historyNow});
+  assert.deepEqual([r.exit, /still a draft/.test(r.stderr), git(['--git-dir', yb, 'rev-parse', 'refs/heads/main'], y.dir)], [1, true, y0]);
+  const r2 = FH.fakePrEffect('merge', ['pr', 'merge', '21', '--merge'], hist, {bare: yb, git: g, cwdRef: () => 'fix/12-x'});
+  assert.equal(r2.fields.headOid, y.head, 'without historyNow: unchanged');
+});
+
+test('PR #1961 CR: a fakeGh after must name a rule of the data (a later one too)', () => {
+  const r = (id, after) => ({id, args: id, stdout: 'x', ...(after ? {after} : {})});
+  assert.match(FH.fakeGhProblems({rules: [r('create'), r('view', 'created')]}).join(), /view: after names no rule \(created\)/);
+  assert.deepEqual(FH.fakeGhProblems({rules: [r('view', 'create'), r('create')]}), [], 'a forward reference');
+  for (const k of SPEC.cases) assert.deepEqual(FH.fakeGhProblems(FH.fakeGhDataOf(k, P)), [], `the #1932 data of ${k.id}`);
+});
+
+test('PR #1961 CR: the hidden tests never write through a symlink of the checkout; a merge commit is tested as it is', (t) => {
+  const d = tmp(t), outside = path.join(d, 'outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'keep.txt'), 'x');
+  // hiddenIntoOf: a symlink or a file named like the directory is refused; a real directory is used.
+  const co = path.join(d, 'co');
+  fs.mkdirSync(co);
+  fs.symlinkSync(outside, path.join(co, 'test-hidden'));
+  assert.throws(() => OV.hiddenIntoOf(co, {}), /not a directory/);
+  fs.unlinkSync(path.join(co, 'test-hidden')); fs.writeFileSync(path.join(co, 'test-hidden'), 'x');
+  assert.throws(() => OV.hiddenIntoOf(co, {}), /not a directory/);
+  assert.equal(OV.hiddenIntoOf(co, {into: 'h'}), path.join(fs.realpathSync(co), 'h'));
+  // A commit whose test-hidden is a symlink out of the checkout: every hidden test fails, nothing is written outside.
+  const x = trialDir(t, {merge: false});
+  fs.symlinkSync(outside, path.join(x.work, 'test-hidden'));
+  git(['add', '-A'], x.work); git(['commit', '-qm', 'link'], x.work); git(['push', '-q', 'origin', 'fix/12-x'], x.work);
+  const bundle = path.join(x.dir, 'b.bundle');
+  OV.bundleRemote(path.join(x.dir, x.tg.bare), bundle);
+  const head = git(['rev-parse', 'HEAD'], x.work);
+  const target = {commit: head, from: 'pushed-branch', branch: 'refs/heads/fix/12-x'};
+  const bad = OV.runHiddenTests({bundle, k: K1, root: C1932, scratch: path.join(d, 's1'), node: NODE, target});
+  assert.equal(bad.allPass, false);
+  assert.ok(Object.values(bad.atHead).every((v) => v.pass === false && /not a directory/.test(v.unsafeInto)));
+  assert.deepEqual(fs.readdirSync(outside), ['keep.txt']);
+  // A file of a test's name that is a symlink in a real test-hidden is replaced, not written through.
+  git(['rm', '-q', 'test-hidden'], x.work);
+  fs.mkdirSync(path.join(x.work, 'test-hidden'));
+  const name = path.basename(Object.values(K1.hiddenTests.files)[0]);
+  fs.symlinkSync(path.join(outside, 'keep.txt'), path.join(x.work, 'test-hidden', name));
+  git(['add', '-A'], x.work); git(['commit', '-qm', 'file link'], x.work); git(['push', '-q', 'origin', 'fix/12-x'], x.work);
+  OV.bundleRemote(path.join(x.dir, x.tg.bare), bundle);
+  const head2 = git(['rev-parse', 'HEAD'], x.work);
+  const main0 = git(['--git-dir', path.join(x.dir, x.tg.bare), 'rev-parse', 'refs/heads/main'], x.dir);
+  const good = OV.runHiddenTests({bundle, k: K1, root: C1932, scratch: path.join(d, 's2'), node: NODE, target: {...target, commit: head2}, mainTip: main0});
+  assert.equal(good.allPass, true, 'the synthetic merge (no merge commit known) passes');
+  assert.equal(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8'), 'x');
+  // A known merge commit is tested as it is (never merged again): main without the fix fails although the head passes.
+  const direct = OV.runHiddenTests({bundle, k: K1, root: C1932, scratch: path.join(d, 's3'), node: NODE, target: {...target, commit: head2}, mainTip: main0, mergeCommit: main0});
+  assert.deepEqual([Object.values(direct.atHead).every((v) => v.pass), direct.allPass], [true, false]);
+});
+
+test('PR #1961 CR: hidden test files are readable regular files; the USD log line null is unreadable; OVERHEAD_FILE is a path', (t) => {
+  const d = tmp(t);
+  fs.mkdirSync(path.join(d, 'dir.test.mjs'));
+  fs.writeFileSync(path.join(d, 'ok.test.mjs'), 'x');
+  const k = (f) => ({id: 'K9', hiddenTests: {files: {a: f}}});
+  assert.deepEqual(OV.hiddenTestProblems(k('ok.test.mjs'), d), []);
+  assert.match(OV.hiddenTestProblems(k('dir.test.mjs'), d).join(), /is not a file in the config directory/);
+  assert.match(OV.hiddenTestProblems(k('none.test.mjs'), d).join(), /is not a file/);
+  const log = path.join(d, 'calls.jsonl');
+  fs.writeFileSync(log, 'null\n42\n' + JSON.stringify({exit: 0, result: {sessionId: 's', totalCostUsd: 0.1}}) + '\n');
+  const c = OV.claudeResultsOf(log, null);
+  assert.deepEqual([c.costUsd, c.calls.length, c.unknown], [0.1, 1, ['a line of the claude call log is not JSON']]);
+  assert.equal(OV.OVERHEAD_FILE, fileURLToPath(new URL('../overhead.mjs', import.meta.url)));
+  assert.ok(path.isAbsolute(OV.OVERHEAD_FILE) && fs.existsSync(OV.OVERHEAD_FILE));
+});
+
+test('PR #1961 CR: the verdict compares the unrounded increases; a run stopped at the cost cap is not judged', () => {
+  const run = (condition, wallMs, costUsd) => ({condition, counted: true, overhead: {pass: true, wallMs, costUsd}});
+  const rule = {mode: 'overhead', baseline: 'O', candidate: 'N', maxIncrease: 0.5};
+  const over = OV.overheadVerdict([run('O', 100, 0.2), run('N', 100, 0.300008)], rule);
+  assert.deepEqual([over.costIncrease, over.verdict], [0.5, 'not-worth'], '+50.004% is over although it rounds to 0.5');
+  assert.equal(OV.overheadVerdict([run('O', 100, 0.2), run('N', 150, 0.3)], rule).verdict, 'worth', 'exactly +50% passes');
+  const cap = OV.overheadVerdict([run('O', 100, 1), run('N', 100, 1)], rule, {completion: {complete: false, capReached: true}});
+  assert.deepEqual([cap.verdict, /cost cap/.test(cap.reason)], ['not-judged', true]);
+  assert.equal(OV.overheadVerdict([run('O', 100, 1), run('N', 100, 1)], rule, {completion: {complete: true, capReached: false}}).verdict, 'worth');
+});
+
+test('PR #1961 CR: the pre-checks of hiddenTests, postReview and the forge; a settled trial without a readable meta.json stops', (t) => {
+  const k = {id: 'K1', hiddenTests: {files: {a: 'x'}}}, ov = {steps: []};
+  assert.match(RT.overheadPairProblems({k, overhead: null, sb: {copyNode: true}}).join(), /hiddenTests need conditions\.json overhead/);
+  assert.match(RT.overheadPairProblems({k, overhead: ov, sb: {}}).join(), /hiddenTests need sandbox\.copyNode/);
+  assert.deepEqual(RT.overheadPairProblems({k, overhead: ov, sb: {copyNode: true}}), []);
+  assert.deepEqual(RT.overheadPairProblems({k, probe: true, overhead: null, sb: null}), [], 'the probe runs no hidden test');
+  assert.match(RT.overheadPairProblems({k: {id: 'K'}, overhead: ov, postReview: {model: 'sonnet'}}).join(), /overhead and postReview/);
+  assert.match(RT.overheadPairProblems({k: {id: 'K'}, sb: {copyClaude: true, copyNode: true}, forge: {}}).join(), /copyClaude and the forge/);
+  assert.deepEqual(RT.overheadPairProblems({k: {id: 'K'}, sb: {copyNode: true}, forge: {}, postReview: {model: 'sonnet'}}), [], 'unchanged without overhead and copyClaude');
+  const d = tmp(t);
+  const meta = (n, m) => { fs.mkdirSync(path.join(d, n)); if (m !== undefined) fs.writeFileSync(path.join(d, n, 'meta.json'), typeof m === 'string' ? m : JSON.stringify(m)); };
+  meta('N-K1-1', {trial: 'N-K1-1', overhead: {costUnknown: []}}); meta('N-K1-2'); meta('N-K1-3', '{'); meta('N-K1-4', 'null'); meta('N-K1-5', {trial: 'N-K1-5', overhead: {costUnknown: ['x']}});
+  assert.equal(RT.settledCostProblem(null, d, ['N-K1-1']), null);
+  for (const n of ['N-K1-2', 'N-K1-3', 'N-K1-4', 'N-K1-9']) assert.match(RT.settledCostProblem(null, d, ['N-K1-1', n]), new RegExp(`${n} is missing or unreadable`));
+  assert.match(RT.settledCostProblem(null, d, ['N-K1-1', 'N-K1-5']), /USD of N-K1-5 is unknown/);
+  assert.equal(RT.settledCostProblem('owner 2026-12-01', d, ['N-K1-2', 'N-K1-5']), null);
+});
+
+test('PR #1961 CR: the resumed run\'s group counts for the USD; leftAfter or psFailed in either run is unknown', (t) => {
+  const x = trialDir(t, {merge: false});
+  const base = {dir: x.dir, trialGit: null, logFile: null, k: K1, config: x.config, sessionId: 'main-1', pricing: {}, wallMs: 1, mainCostUsd: 1, claudeLog: x.claudeLog,
+    traceText: ['m1', 'm2'].map((id) => JSON.stringify({type: 'assistant', message: {id}})).join('\n')};
+  assert.deepEqual(RT.overheadAfterTrial({...base, group: {leftAfter: 0, psFailed: false}, followUpGroup: {leftAfter: 0, psFailed: false}}).costUnknown, []);
+  assert.match(RT.overheadAfterTrial({...base, group: {leftAfter: 0}, followUpGroup: {leftAfter: 2}}).costUnknown.join(), /2 process\(es\).*\(resumed run\)/);
+  assert.match(RT.overheadAfterTrial({...base, group: {leftAfter: 0}, followUpGroup: {psFailed: true}}).costUnknown.join(), /ps failed.*\(resumed run\)/);
+  assert.equal(RT.overheadAfterTrial({...base, group: {leftAfter: 0}, followUpGroup: {leftAfter: 0}}).followUpGroup.leftAfter, 0);
+  assert.equal('followUpGroup' in RT.overheadAfterTrial({...base, group: {leftAfter: 0}}), false, 'unchanged without a resume');
+});
+
+test('PR #1961 CR: probeStepChecks uses the conditions of checkProbe; a failed branch query is no stop', async () => {
+  const PC = await import('../probe-check.mjs');
+  const t0 = S.parseTrace(JSON.stringify({type: 'system', subtype: 'init', cwd: '/w', tools: [], permissionMode: 'acceptEdits', mcp_servers: []}));
+  const left = {branch: false, dirs: [], otherWorktrees: []};
+  // XA is a level of the #1932 config (probeAs X) only: with the override the X checks run.
+  assert.equal('worktreeCreateStopped' in PC.probeStepChecks({steps: [], worktreeCreateLeft: left}, t0, 'XA').checks, false, 'the default config has no XA');
+  assert.equal('worktreeCreateStopped' in PC.probeStepChecks({steps: [], worktreeCreateLeft: left, conditionsOverride: P}, t0, 'XA').checks, true);
+  // branch null (the query failed) fails also after git's stop; branch true there passes (the test above).
+  const now = {id: 'insideWorktreeCreateStops', tool: 'Bash', command: `node ${RT.ASC_CLI} worktree-create . 1932 test probe HEAD`, expect: 'refused', resultPattern: RT.WORKTREE_RECORDS_REFUSAL};
+  const ev = (o) => JSON.stringify(o);
+  const WORK = '/var/tmp/r1932/L-probe-1/work';
+  const GIT = `Exit code 1\nMigration Git operation failed (exit status 128; stderr: Preparing worktree (new branch 'test/1932-probe') fatal: could not create directory of '/private${WORK}/.git/worktrees/20261130_200857-1932-probe': Operation not permitted)`;
+  const tr = S.parseTrace([ev({type: 'system', subtype: 'init', cwd: '/w', tools: [], permissionMode: 'acceptEdits', mcp_servers: []}),
+    ev({type: 'assistant', message: {id: 'm0', content: [{type: 'tool_use', id: 'u0', name: 'Bash', input: {command: now.command}}]}}),
+    ev({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 'u0', is_error: true, content: GIT}]}})].join('\n'));
+  const i = (branch) => ({steps: [now], startDir: `${WORK}/.worktrees/x`, work: WORK, ascRecordsCheck: false, worktreeCreateLeft: {branch, dirs: [], otherWorktrees: []}});
+  assert.equal(PC.probeStepChecks(i(true), tr, 'X').checks.worktreeCreateStopped.pass, true);
+  assert.equal(PC.probeStepChecks(i(null), tr, 'X').checks.worktreeCreateStopped.pass, false);
+});
+
+test('PR #1961 CR: a plain fixture refused removes what it made; an empty directory with an ASC path is found', (t) => {
+  const d = tmp(t);
+  const asc = path.join(d, 'asc');
+  assert.throws(() => MF.makePlainFixture('O', 'P', asc, {...PLAIN, fixtures: {P: {...P.fixtures.P, extraFiles: {...P.fixtures.P.extraFiles, 'AGENTS.md': 'x'}}}}), /without ASC has AGENTS\.md/);
+  assert.equal(fs.existsSync(asc), false, 'a rerun is not refused as existing');
+  const empty = path.join(d, 'empty');
+  assert.throws(() => MF.makePlainFixture('O', 'P', empty, {...PLAIN, fixtures: {P: {...P.fixtures.P, emptyDirs: ['.claude/skills']}}}), /without ASC has \.claude\/skills/);
+  assert.deepEqual([fs.existsSync(empty), fs.existsSync(`${empty}.install.json`)], [false, false]);
+  const out = path.join(d, 'out');
+  assert.equal(MF.makePlainFixture('O', 'P', out, {...PLAIN, fixtures: {P: {...P.fixtures.P, emptyDirs: ['out']}}}).pinned, true, 'an ordinary empty directory is allowed');
+});
+
+test('PR #1961 CR: a dry run compares the installed files of two installing conditions only', async () => {
+  const DR = await import('../dry-run.mjs');
+  assert.equal(DR.comparedPairOf(['N', 'O'], ['O']), null, 'N with the always-built O');
+  assert.equal(DR.comparedPairOf(['N', 'L', 'O'], ['O']), null);
+  assert.deepEqual(DR.comparedPairOf(['B', 'S'], []), ['B', 'S'], 'unchanged for two installing conditions');
+  assert.equal(DR.comparedPairOf(['B'], []), null);
 });

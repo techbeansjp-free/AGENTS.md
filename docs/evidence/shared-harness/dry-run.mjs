@@ -347,6 +347,11 @@ export function fakeHostChecks(root, conds, spec, {node = process.execPath} = {}
   return out;
 }
 
+// CodeRabbit PR #1961: the two conditions whose installed files are compared (null: no comparison): two built conditions
+// that both install ASC; a condition that installs nothing (always built) is never one side of it, so a partial dry run
+// with one tarball does not fail a comparison the config does not declare.
+export const comparedPairOf = (built, plain = []) => (built.length === 2 && !built.some((c) => plain.includes(c)) ? [...built] : null);
+
 function main() {
   const args = process.argv.slice(2);
   const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
@@ -428,8 +433,9 @@ function main() {
   if (conds.rule?.mode !== 'overhead') add('sameRuntimeVersion', new Set(Object.values(report.fixtures).map((r) => r.runtimeVersion)).size === 1, report.fixtures[first].runtimeVersion);
   else report.runtimeVersions = Object.fromEntries(Object.entries(report.fixtures).map(([id, r]) => [id, r.runtimeVersion ?? null]));
   if (conds.overhead) add('overheadConfig', overheadConfigProblems(conds, spec, configDir()).length === 0, overheadConfigProblems(conds, spec, configDir()));
-  if (built.length === 2) {
-    const [cb, cs] = built;
+  const pair = comparedPairOf(built, plain);
+  if (pair) {
+    const [cb, cs] = pair;
     const texts = conds.candidateText ?? null;
     const dr = conds.dryRun ?? {};
     report.compare = {};

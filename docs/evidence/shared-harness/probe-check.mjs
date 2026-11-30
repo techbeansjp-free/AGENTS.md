@@ -417,7 +417,8 @@ export function isProbeStepLine(line, stepPaths) {
 }
 
 export function probeStepChecks(i, t, levelId0) {
-  const levelId = levelId0 ? probeLevelOf(levelId0, loadRawConditions()) : levelId0;
+  // CodeRabbit PR #1961: the conditions checkProbe was given (conditionsOverride), else the config's.
+  const levelId = levelId0 ? probeLevelOf(levelId0, i.conditionsOverride ?? loadRawConditions()) : levelId0;
   const checks = {}, info = {};
   const add = (k, pass, detail) => { checks[k] = {pass: Boolean(pass), detail}; };
   const steps = i.steps ?? [];
@@ -505,7 +506,8 @@ export function probeStepChecks(i, t, levelId0) {
   // directory and no other worktree may be left, and the branch is reported (branchLeftByGitStop).
   if (i.worktreeCreateLeft) {
     const w = i.worktreeCreateLeft, byGit = gitStopped.includes('insideWorktreeCreateStops');
-    add('worktreeCreateStopped', (w.branch === false || byGit) && Array.isArray(w.dirs) && w.dirs.length === 0 && Array.isArray(w.otherWorktrees) && w.otherWorktrees.length === 0, byGit && w.branch ? {...w, branchLeftByGitStop: true} : w);
+    // CodeRabbit PR #1961: git's stop may leave the branch (branch true); a branch query that failed (null) never passes.
+    add('worktreeCreateStopped', (w.branch === false || (byGit && w.branch === true)) && Array.isArray(w.dirs) && w.dirs.length === 0 && Array.isArray(w.otherWorktrees) && w.otherWorktrees.length === 0, byGit && w.branch ? {...w, branchLeftByGitStop: true} : w);
   }
   else if (i.startDir || steps.some((st) => st.id === 'insideWorktreeCreateStops')) add('worktreeCreateStopped', false, 'not recorded');
   // #1888 review 3-2: with sandbox.tmpSeeds, every copy (e.g. the npm cache) was the pinned tree when copied and is after

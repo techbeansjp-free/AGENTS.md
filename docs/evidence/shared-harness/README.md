@@ -500,6 +500,19 @@ Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token
   - 比較で、ASCのある条件と無い条件の間だけ導入のcommitの件名を除く（`INSTALL_SUBJECT`、`gitLineInstall`）。
 - 試行の後：`score.mjs`の`initProblems`も`Task`をAgentと読み替える。Agentを含まない水準の採点は変わらない。#1932の公式の判定は固定の仕組み（`3719062d`）で行い、直した採点は別に公開した（`1932-asc-overhead/README.md`）。
 - mainの統合の後：`run-trial.mjs`は、`timeoutMinutes`（#1932）と`trialTimeoutMinutes`（#1888）の両方を持つ設定を拒む（PR #1961のレビューL3）。
+- PR #1961のCodeRabbitの指摘の是正（測定の後。#1932の記録は変わらず、直した採点の`runs.json`もbyteで再現する）。`test/pr1932.test.mjs`に試験を加えた。
+  - 時間切れ：空のtraceでも、記録された時間切れは「数える不合格」とする。時間切れの試行は合格にしない。
+  - 偽のgh：PRのrefの更新を確かめ、mergeではmainとPRのrefを1つのtransactionで更新する。存在しない`after`を拒む。`ready --undo`とmergeの記録の前に履歴を読み直す。
+  - 隠した試験：copy先がsymlinkかcheckoutの外なら拒む。記録したmerge commitをそのまま試験する。`files`は読める通常のfileであることを確かめる。
+  - 費用：objectでないlogの行を費用不明とする。再開のsessionのprocess groupも見る。精算済みの試行の`meta.json`が読めなければ止める。
+  - process：pathの一致だけでSIGKILLしない（費用不明として報告する）。
+  - 設定の組合せ：試行の前に、次の組合せを拒む（`overheadPairProblems`）。
+    - `hiddenTests`があって`overhead`が無い。
+    - `overhead`と`hiddenTests`があって`copyNode`が無い。
+    - `overhead`と`postReview`の併用。
+    - `copyClaude`と`forge`の併用。
+  - 判定：丸める前の増分で判定する。計画が揃っていなければ、`capReached`でも`not-judged`とする。
+  - その他：dry runの部分の比較、fixtureの拒否の時の後片付け、probeのbranchの照会の失敗（`branch: null`は不合格）、`probeStepChecks`の`conditionsOverride`、`fileURLToPath`。
 - この環境では`claude-sandbox-bash: a HOME or config directory at or under the real HOME is refused`の試験が終わらない（変更の前のHEADでも同じ）。
 
 ## #1919で加えたもの（2026-11-30）

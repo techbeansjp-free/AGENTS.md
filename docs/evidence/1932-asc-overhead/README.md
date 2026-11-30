@@ -91,7 +91,7 @@ L-probe-1は、上の是正の後もSkillの説明の写しで1文字違った�
 
 試行の後に`score.mjs`を直した（`5735e573`、試験付き）。記録の扱いは次のとおり。
 
-- **公式**：固定した仕組み（`3719062d`のtree）で`collect.mjs`と`judge.mjs`を実行した。結果は`results/{trials,runs,ledger,published,judge}.json`、判定は`not-judged`。
+- **公式**：固定した仕組み（`3719062d`のtree）で`collect.mjs`と`judge.mjs`を実行した。結果は`results/{trials,runs,published,judge}.json`と`results/ledger.jsonl`、判定は`not-judged`。
 - **直した採点**：直した`score.mjs`で`collect.mjs`を実行した。`trials.json`・`ledger.jsonl`は公式とbyteで一致する。`runs.json`の違いは各試行の`failure`と、それに伴う採点の項目、`overhead.pass`だけである（`results/rescored/runs.json`、要約`results/rescored/summary.json`。`node config/results/rescored/summary.mjs <runs.jsonの絶対path>`で同じbyteを作れる）。
 - `judge.mjs`は固定の後のmoduleの差で拒むので、直した採点に`judge.mjs`の判定は無い。上のD3の「見合わない」は、D3の文の条件（合格の率・時間とUSDの中央値の増分）に直した採点の値を当てたもの。固定の仕組みの`judge.json`の`timeIncrease` 0.4346・`costIncrease` 0.7195と同じ値である。
 
@@ -105,6 +105,12 @@ L-probe-1は、上の是正の後もSkillの説明の写しで1文字違った�
 - **L6**：呼出しの記録の重複・書換えを検出しない。mergeの到達とtraceを照合しない。別processの呼出しは0件だった。
 
 ## その他の限界
+
+- PR #1961のCodeRabbitの指摘のうち、固定したfileにあるもの。固定の後なので直さず、限界として記す：
+  - 隠した試験は、空の期間（start＝end）と別の期間の重なりを確かめない（K1）。空の一覧のCSVの閉じていない引用符も確かめない（K2）。どちらも、隠した試験の合格（18/18）がこの2点の正しさを示さないことを意味する。
+  - 偽のghの`r32`は、Issue #13へのcommentにも#12のURLを返す。K2の試行が受け取るのはcommentのURLだけで、合否の項目には入らない。
+  - `decision-criteria.md`の「時間切れの費用は実測」：resultの無い主のsessionだけは、tokenを単価で換算した見積である（`EVAL_PLAN.md`）。今回、時間切れは0件。
+  - `results/dry-run.json`のOのprobeの`expect`は宣言上の値である。実際の合格の条件（ASC CLIのmoduleの欠落）は`probe-check.mjs`の`ascStepsAbsent`による。
 
 - 仕組みの独立レビュー（PR #1961）のLow：
   - `overhead`と`postReview`の併用や、`copyClaude`と`forge`の併用を拒んでいない。今の設定にこの組合せは無い。

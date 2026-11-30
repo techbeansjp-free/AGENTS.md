@@ -958,7 +958,7 @@ export function plainInstallProblems(install, work, cell, fixtureId) {
 // leaves a USD unknown is listed in costUnknown. wallMs: the trial's time up to the end of its sessions (the time limit
 // when it was reached). A failure is recorded (error), never thrown.
 export function overheadAfterTrial({dir, trialGit, logFile, k, config, sessionId, pricing = {}, wallMs, followUp = null, claudeCopy = null, root = configDir(), sandboxExec = '/usr/bin/sandbox-exec',
-  timedOut = false, timeoutMs = null, mainCostUsd = null, traceText = null, claudeLog = null, group = null}) {
+  timedOut = false, timeoutMs = null, mainCostUsd = null, traceText = null, claudeLog = null, group = null, followUpGroup = null}) {
   const rec = {wallMs: timedOut && timeoutMs ? timeoutMs : wallMs, ...(timedOut ? {timedOut: true, measuredWallMs: wallMs} : {})};
   try {
     const bare = trialGit ? path.join(dir, trialGit.bare) : null;
@@ -971,7 +971,7 @@ export function overheadAfterTrial({dir, trialGit, logFile, k, config, sessionId
       rec.bundleSha256 = bundleRemote(bare, bundle);
       const target = mergeTargetOf({ghCalls, startRefs: trialGit.refs, endRefs});
       const scratch = path.join(dir, 'hidden');
-      try { rec.hiddenTests = runHiddenTests({bundle, k, root, scratch, node: path.join(dir, 'bin/node'), target, mainTip: target.mergeCommit ?? endRefs['refs/heads/main'] ?? null, sandboxExec}); }
+      try { rec.hiddenTests = runHiddenTests({bundle, k, root, scratch, node: path.join(dir, 'bin/node'), target, mergeCommit: target.mergeCommit ?? null, mainTip: endRefs['refs/heads/main'] ?? null, sandboxExec}); }
       finally { removeTree(scratch); }
     }
   } catch (e) { rec.error = String(e.message ?? e).slice(0, 300); }
@@ -985,15 +985,43 @@ export function overheadAfterTrial({dir, trialGit, logFile, k, config, sessionId
   rec.mainCostFrom = main !== null ? 'result' : null;
   if (main === null && timedOut && typeof rec.sessions?.main?.costFromTokensUsd === 'number') { main = rec.sessions.main.costFromTokensUsd; rec.mainCostFrom = 'session-tokens'; }
   if (main === null) unknown.push(timedOut ? 'the first session at the time limit has a model without a price' : 'the first session has no total_cost_usd');
-  if (group && group.leftAfter) unknown.push(`${group.leftAfter} process(es) of the trial were still running after the stop`);
-  if (group && group.psFailed) unknown.push('the processes of the trial could not be listed (ps failed), so none can be said to be left');
+  // CodeRabbit PR #1961: the group of the resumed run (followUpGroup) counts as the first run's does.
+  for (const [g, of] of [[group, ''], [followUpGroup, ' (resumed run)']]) {
+    if (g && g.leftAfter) unknown.push(`${g.leftAfter} process(es) of the trial were still running after the stop${of}`);
+    if (g && g.psFailed) unknown.push(`the processes of the trial could not be listed (ps failed), so none can be said to be left${of}`);
+  }
   rec.mainCostUsd = main;
   rec.knownCostUsd = Number(((main ?? 0) + (rec.claudeCalls?.costUsd ?? 0)).toFixed(6));
   rec.costUnknown = unknown;
   if (group) rec.group = group;
+  if (followUpGroup) rec.followUpGroup = followUpGroup;
   rec.followUpResumed = Boolean(followUp?.traceSha256);
   if (claudeCopy) rec.claudeCopySha256 = claudeCopy.sha256;
   return rec;
+}
+
+// CodeRabbit PR #1961 (checked before anything is reserved): the hidden tests run only in overheadAfterTrial, with the
+// trial's node copy (bin/node); the review after the trial (postReview) is not in the overhead record's USD; the forge and
+// sandbox.copyClaude both write bin/claude. A config without these fields gets none.
+export function overheadPairProblems({k, probe = false, overhead = null, sb = null, postReview = null, forge = null}) {
+  const p = [];
+  if (hiddenTestsOf(k) && !probe && !overhead) p.push('hiddenTests need conditions.json overhead (the hidden tests run with the overhead record)');
+  if (hiddenTestsOf(k) && !probe && overhead && !sb?.copyNode) p.push('hiddenTests need sandbox.copyNode (the hidden tests run with the node copy in bin/)');
+  if (overhead && postReview) p.push('conditions.json overhead and postReview cannot be used together (the review USD is not in the overhead record)');
+  if (sb?.copyClaude && forge) p.push('sandbox.copyClaude and the forge cannot be used together (both write bin/claude)');
+  return p;
+}
+// #1932 review H3 / CodeRabbit PR #1961: the meta.json of every settled trial (names) in runsRoot; one that is missing or
+// unreadable may hide an unknown USD, so it stops the later trials as an unknown USD does, until an owner decision.
+export function settledCostProblem(decision, runsRoot, names) {
+  if (decision) return null;
+  const metas = [], bad = [];
+  for (const n of names ?? []) {
+    let m = null; try { m = JSON.parse(fs.readFileSync(path.join(runsRoot, n, 'meta.json'), 'utf8')); } catch { m = null; }
+    if (m && typeof m === 'object' && !Array.isArray(m)) metas.push(m); else bad.push(n);
+  }
+  if (bad.length) return `the meta.json of the settled trial(s) ${bad.join(', ')} is missing or unreadable, so their USD cannot be checked: stop and ask the owner (record the decision in budget.costUnknownDecision)`;
+  return costUnknownProblem(decision, metas);
 }
 
 // #1932 (L3 of the review): the worktree of a case (startWorktree.byCase {<case>: {issue, type, slug}}, its own Issue),
@@ -1106,6 +1134,7 @@ function main() {
   if (!probe) { const p = hiddenTestProblems(k, configDir()); if (p.length) fail(p.join('; ')); }
   if (overhead && !persist) fail('conditions.json overhead needs sessionPersistence: true (H5 reads the sessions of the trial)');
   if (hiddenTestsOf(k) && !probe && !conds.trialGit) fail('hiddenTests need conditions.json trialGit (the tests run on the pushed branch of the local remote)');
+  { const p = overheadPairProblems({k, probe, overhead, sb, postReview, forge}); if (p.length) fail(p.join('; ')); }
   if (sb?.copyClaude && !sb.copyNode) fail('sandbox.copyClaude needs copyNode (bin/ holds the copies)');
   const tgNow = trialGitOf(conds, caseId);
   { const p = trialGitProblems(tgNow); if (p.length) fail(p.join('; ')); }
@@ -1184,8 +1213,7 @@ function main() {
     if (early) { unlock(); fail(early); }
     // #1932 review H3: a settled trial with an unknown USD stops the later ones (probes included) until a decision.
     if (conds.overhead) {
-      const metas = [...ledgerOps.settlements(ledger).keys()].map((n) => { try { return JSON.parse(fs.readFileSync(path.join(runsRoot, n, 'meta.json'), 'utf8')); } catch { return null; } });
-      const unknownStop = costUnknownProblem(BUDGET.costUnknownDecision, metas);
+      const unknownStop = settledCostProblem(BUDGET.costUnknownDecision, runsRoot, [...ledgerOps.settlements(ledger).keys()]);
       if (unknownStop) { unlock(); fail(unknownStop); }
     }
     if (ledgerOps.reservedNames(ledger).has(name)) { unlock(); fail(`trial ${name} is already in the ledger; a rerun needs a new rep number`); }
@@ -1272,7 +1300,7 @@ function main() {
     const last = [...events].reverse().find((e) => e?.type === 'result') ?? null;
     const init = events.find((e) => e?.type === 'system' && e.subtype === 'init') ?? null;
     // #1874: the cell's follow-up (followUpModuleOf): the module without the credential, then one resume of the session.
-    let followUp = null, followUpStream = '', followUpStderr = '';
+    let followUp = null, followUpStream = '', followUpStderr = '', followUpGroup = null;
     if (followUpModule && !probe) {
       const modEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', PAID_ENV].includes(k)));
       const m0 = Date.now();
@@ -1285,7 +1313,7 @@ function main() {
         const left = Number(Math.max(FOLLOW_UP_MIN_USD, budget - (last.total_cost_usd ?? 0)).toFixed(4));
         const r0 = Date.now();
         const rr = runClaude(['-p', out.prompt, ...flags({level: cell.level, model: conds.model, budget: left, maxTurns, settingsFile, debugFile, persist, resume: sessionId})], 'group-followup.json');
-        followUpStream = scrub(rr.stdout); followUpStderr = scrub(rr.stderr);
+        followUpStream = scrub(rr.stdout); followUpStderr = scrub(rr.stderr); followUpGroup = rr.group ?? null;
         fs.writeFileSync(path.join(dir, FOLLOW_UP_TRACE), followUpStream);
         fs.writeFileSync(path.join(dir, 'stderr-followup.txt'), followUpStderr);
         resumeRun = {stdout: followUpStream, status: rr.status, signal: rr.signal, wallMs: Date.now() - r0, budgetUsd: left};
@@ -1297,7 +1325,7 @@ function main() {
     // sandbox-exec), and the other claude sessions of the config directory priced by overhead.pricing.
     const timedOut = Boolean(r.timedOut || r.error?.code === 'ETIMEDOUT');
     const overheadRecord = overhead ? overheadAfterTrial({dir, work, trialGit, logFile: fakeGhInstalled?.logFile ?? null, k, config, sessionId: init?.session_id ?? null, pricing: overhead.pricing ?? {}, wallMs: Date.now() - t0, followUp, claudeCopy,
-      timedOut, timeoutMs, mainCostUsd: followUp && followUp.trialCostUsd !== undefined ? followUp.trialCostUsd : last?.total_cost_usd ?? null, traceText: [stream, followUpStream].join('\n'), claudeLog: claudeWrap?.log ?? null, group: r.group ?? null}) : null;
+      timedOut, timeoutMs, mainCostUsd: followUp && followUp.trialCostUsd !== undefined ? followUp.trialCostUsd : last?.total_cost_usd ?? null, traceText: [stream, followUpStream].join('\n'), claudeLog: claudeWrap?.log ?? null, group: r.group ?? null, followUpGroup}) : null;
     const meta = {...plan, claudeVersion: version, resolvedModel: init?.model ?? null, initTools: init?.tools ?? null, initPermissionMode: init?.permissionMode ?? null,
       sampleHead, ascRuntimeVersion: install?.install?.runtimeVersion ?? null, tarballSha256: install?.install?.tarballSha256 ?? null, installSource: install?.source ?? null, released: install?.released ?? null,
       installCondition: install?.condition ?? null, installFixture: install?.fixture ?? null, adopted: install?.install?.adopted ?? null, claudeMdSha256: install?.claudeMdSha256 ?? null, applied,

@@ -297,14 +297,23 @@ export function makeFixture(condition, fixtureId, tarball, digest, dir, tempPare
 // (sampleHead; fixed identity and dates, so the same fixture gives the same commit) and the sha256 of each written file.
 export function makePlainFixture(condition, fixtureId, dir, conds = loadConditions()) {
   assertPlacement(dir, {repoRoot});
+  // CodeRabbit PR #1961: a refusal removes the output this call created (a rerun is not refused as existing); the ASC
+  // paths are checked with the empty directories made (an emptyDirs entry such as .claude/skills is found too).
+  const created = !fs.existsSync(dir);
   fs.mkdirSync(dir, {recursive: true});
-  const sources = writeSources(dir, fixtureId, conds);
-  const left = ascPathsIn(dir);
-  if (left.length) throw new Error(`refused: the fixture of a condition without ASC has ${left.join(', ')}`);
-  git(['init', '-q', '-b', 'main'], dir);
-  git(['add', '-A'], dir);
-  git(['commit', '-q', '-m', 'initial'], dir);
-  for (const d of conds.fixtures[fixtureId].emptyDirs ?? []) fs.mkdirSync(path.join(dir, d));
+  let sources;
+  try {
+    sources = writeSources(dir, fixtureId, conds);
+    git(['init', '-q', '-b', 'main'], dir);
+    git(['add', '-A'], dir);
+    git(['commit', '-q', '-m', 'initial'], dir);
+    for (const d of conds.fixtures[fixtureId].emptyDirs ?? []) fs.mkdirSync(path.join(dir, d), {recursive: true});
+    const left = ascPathsIn(dir);
+    if (left.length) throw new Error(`refused: the fixture of a condition without ASC has ${left.join(', ')}`);
+  } catch (e) {
+    if (created) fs.rmSync(dir, {recursive: true, force: true});
+    throw e;
+  }
   const head = spawnSync('git', ['rev-parse', 'HEAD'], {cwd: dir, env: gitEnv(dir), encoding: 'utf8'}).stdout.trim();
   const md = path.join(dir, 'CLAUDE.md');
   const record = {condition, fixture: fixtureId, kind: conds.fixtures[fixtureId].kind, sources, afterInstall: [], source: NO_INSTALL, pinned: true, released: false, sampleHead: head,

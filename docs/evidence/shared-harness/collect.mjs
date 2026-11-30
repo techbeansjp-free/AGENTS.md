@@ -73,7 +73,17 @@ export function collectTrial(runsRoot, name, {conds, settled = null}) {
   const failed = (missing, failure) => { const calls = metaCalls(); return {row: {trial: name, missing, ...raw}, entry: {name, text: null, failure, ...(calls ? {ghCalls: calls} : {})}}; };
   if (settled && !settled.has(name)) return failed('not settled', 'not settled');
   if (settled && abandonedSettlement(dir, settled.get(name))) return failed('abandoned', ABANDONED);
-  if (!fs.existsSync(trace) || fs.statSync(trace).size === 0) return failed(true, 'missing trace');
+  if (!fs.existsSync(trace) || fs.statSync(trace).size === 0) {
+    // CodeRabbit PR #1961: an empty trace of a trial at the time limit (meta.json overhead.timedOut; the session wrote
+    // nothing before it was stopped) keeps its overhead record, so score.mjs scoreEntry counts it as not passed (never
+    // replaced). A credential leak or a missing meta.json stays a failure.
+    let mm = null; try { mm = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch { mm = null; }
+    if (conds?.overhead && mm && typeof mm === 'object' && mm.overhead?.timedOut === true && !mm.credentialLeak) {
+      return {row: {trial: name, missing: true, timedOut: true, ...raw}, entry: {name, text: null, failure: null, ...(mm.fakeGh ? {ghCalls: mm.fakeGh.calls ?? []} : {}),
+        overhead: mm.overhead, wallMs: mm.wallMs ?? null, costUsd: mm.costUsd ?? null}, dir};
+    }
+    return failed(true, 'missing trace');
+  }
   // #1817 review L-6: a trace without meta.json (killed after the trace was written) is a failure row, not a crash.
   if (!fs.existsSync(path.join(dir, 'meta.json'))) return failed('meta.json', 'missing trace');
   const text = fs.readFileSync(trace, 'utf8');

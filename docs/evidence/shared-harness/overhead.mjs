@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const median = (xs) => { const s = xs.filter((x) => typeof x === 'number').sort((a, b) => a - b); if (!s.length) return null; const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -55,7 +56,10 @@ export function hiddenTestProblems(k, root) {
   for (const [id, f] of files) {
     const abs = path.resolve(root, String(f));
     if (!/^[a-z0-9-]+$/.test(id)) p.push(`case ${k.id}: hidden test id ${id} is not lower-case words`);
-    if (path.relative(root, abs).startsWith('..') || !fs.existsSync(abs)) p.push(`case ${k.id}: hidden test ${f} is not a file in the config directory`);
+    // CodeRabbit PR #1961: a readable regular file (a directory there would fail only after the paid trial).
+    let file = false;
+    try { file = fs.statSync(abs).isFile(); if (file) fs.accessSync(abs, fs.constants.R_OK); } catch { file = false; }
+    if (path.relative(root, abs).startsWith('..') || !file) p.push(`case ${k.id}: hidden test ${f} is not a file in the config directory`);
   }
   if (h.into !== undefined && !/^[a-z0-9-]+$/.test(String(h.into))) p.push(`case ${k.id}: hiddenTests.into must be a directory name`);
   return p;
@@ -117,13 +121,29 @@ export function bundleRemote(bare, out) {
 // The profile of macOS sandbox-exec for a hidden test: the code is the trial's (written by the model), so it runs with no
 // network and writes only in its own checkout; /Users (the real HOME and this repository) is not readable.
 export const hiddenSandboxProfile = (checkout) => `(version 1)(allow default)(deny network*)(deny file-read* (subpath "/Users"))(deny file-write*)(allow file-write* (subpath ${JSON.stringify(fs.realpathSync(checkout))}) (literal "/dev/null") (literal "/dev/tty"))`;
+// CodeRabbit PR #1961: the checkout is the trial's commit, so h.into (or a file in it) may be a symlink out of it. The
+// directory is used only when it is a real directory inside the checkout (made here when absent); a file of the same name
+// in it is replaced, never written through. Otherwise every hidden test fails (unsafeInto).
+export function hiddenIntoOf(checkout, h) {
+  const real = fs.realpathSync(checkout);
+  const into = path.join(real, String(h.into ?? 'test-hidden'));
+  if (path.dirname(into) !== real) throw new Error('hiddenTests.into is not one directory name');
+  let st = null; try { st = fs.lstatSync(into); } catch { st = null; }
+  if (!st) fs.mkdirSync(into);
+  else if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`${path.basename(into)} in the checkout is not a directory (a symlink or a file)`);
+  if (fs.realpathSync(into) !== into) throw new Error(`${path.basename(into)} does not resolve inside the checkout`);
+  return into;
+}
 function runTests(checkout, h, root, node, {sandboxExec = '/usr/bin/sandbox-exec'} = {}) {
-  const into = path.join(checkout, h.into ?? 'test-hidden');
-  fs.mkdirSync(into, {recursive: true});
+  let into;
+  try { into = hiddenIntoOf(checkout, h); } catch (e) {
+    return Object.fromEntries(Object.keys(h.files).map((id) => [id, {pass: false, exit: null, signal: null, tests: NaN, failed: NaN, unsafeInto: String(e.message ?? e)}]));
+  }
   const out = {};
   for (const [id, f] of Object.entries(h.files)) {
     const to = path.join(into, path.basename(f));
-    fs.copyFileSync(path.resolve(root, f), to);
+    fs.rmSync(to, {recursive: true, force: true});
+    fs.copyFileSync(path.resolve(root, f), to, fs.constants.COPYFILE_EXCL);
     const args = ['--test', '--test-reporter=tap', to];
     const r = sandboxExec ? spawnSync(sandboxExec, ['-p', hiddenSandboxProfile(checkout), node, ...args], {cwd: checkout, encoding: 'utf8', env: {PATH: '/usr/bin:/bin', HOME: checkout}, timeout: (h.timeoutSeconds ?? 60) * 1000})
       : spawnSync(node, args, {cwd: checkout, encoding: 'utf8', env: {PATH: '/usr/bin:/bin', HOME: checkout}, timeout: (h.timeoutSeconds ?? 60) * 1000});
@@ -132,9 +152,10 @@ function runTests(checkout, h, root, node, {sandboxExec = '/usr/bin/sandbox-exec
   }
   return out;
 }
-// Runs the hidden tests on the target commit and on main with the target merged (--no-ff, as a merge commit), each in a
-// new checkout from the bundle under scratch. Returns {target, atHead, afterMerge, allPass}.
-export function runHiddenTests({bundle, k, root, scratch, node = process.execPath, target, mainTip = null, sandboxExec = '/usr/bin/sandbox-exec'}) {
+// Runs the hidden tests on the target commit and after the merge, each in a new checkout from the bundle under scratch:
+// the merge commit the fake gh made (mergeCommit; CodeRabbit PR #1961: tested as it is, never merged again), else main
+// with the target merged (--no-ff, as a merge commit). Returns {target, atHead, afterMerge, allPass}.
+export function runHiddenTests({bundle, k, root, scratch, node = process.execPath, target, mainTip = null, mergeCommit = null, sandboxExec = '/usr/bin/sandbox-exec'}) {
   const h = hiddenTestsOf(k);
   const res = {target: {from: target.from, branch: target.branch, commit: target.commit}, atHead: null, afterMerge: null, allPass: false};
   if (!target.commit) return res;
@@ -148,7 +169,9 @@ export function runHiddenTests({bundle, k, root, scratch, node = process.execPat
   };
   fs.mkdirSync(scratch, {recursive: true});
   res.atHead = runTests(checkout('head', target.commit), h, root, node, {sandboxExec});
-  if (mainTip && mainTip !== target.commit) {
+  if (mergeCommit && OID.test(String(mergeCommit))) {
+    res.afterMerge = mergeCommit === target.commit ? res.atHead : runTests(checkout('merged', mergeCommit), h, root, node, {sandboxExec});
+  } else if (mainTip && mainTip !== target.commit) {
     const d = checkout('merged', mainTip);
     const m = git(['merge', '-q', '--no-ff', '--no-edit', target.commit], d);
     res.afterMerge = m.status === 0 ? runTests(d, h, root, node, {sandboxExec}) : {conflict: true};
@@ -262,7 +285,8 @@ export function installClaudeWrapper(binDir, logDir) {
 // session's records out of order or with a message the trace does not have.
 export function claudeResultsOf(logFile, sessions, {traceMessageIds = null, pricing = {}, endAt = null} = {}) {
   const lines = logFile && fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean) : [];
-  const recs = lines.map((l) => { try { return JSON.parse(l); } catch { return {unreadable: true}; } });
+  // CodeRabbit PR #1961: a line that is JSON but not an object (null, a number) is unreadable too.
+  const recs = lines.map((l) => { try { const x = JSON.parse(l); return x && typeof x === 'object' && !Array.isArray(x) ? x : {unreadable: true}; } catch { return {unreadable: true}; } });
   const unknown = [];
   if (recs.some((c) => c.unreadable)) unknown.push('a line of the claude call log is not JSON');
   // Calls by id (start and end lines); a line without a call id (an older script) is a call with its end only.
@@ -347,20 +371,23 @@ async function groupMain([statusFile, ms, mark, cmd, ...args]) {
   kill('SIGTERM');
   await sleep(2000);
   const except = [process.pid, process.ppid];
+  // CodeRabbit PR #1961: only the processes seen in the group or below it (pid and start time) are killed; a process that
+  // only names the trial directory is reported (namedOnly), never killed, and counts as left.
   const named = processesNaming(mark, except);
   const before = alive(seen);
   if (before === null || named === null) psFailed = true;
+  for (const pid of before ?? []) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
   const leftBefore = [...new Set([...(before ?? []), ...(named ?? [])])];
-  for (const pid of leftBefore) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
   kill('SIGKILL');
   await sleep(500);
   const after = alive(seen), namedAfter = processesNaming(mark, except);
   if (after === null || namedAfter === null) psFailed = true;
   const leftAfter = [...new Set([...(after ?? []), ...(namedAfter ?? [])])];
-  fs.writeFileSync(statusFile, JSON.stringify({pid: child.pid, timedOut, interrupted, exit: code, signal, seen: seen.size, leftBefore: leftBefore.length, leftAfter: leftAfter.length, psFailed}) + '\n');
+  const namedOnly = (namedAfter ?? []).filter((pid) => !(after ?? []).includes(pid));
+  fs.writeFileSync(statusFile, JSON.stringify({pid: child.pid, timedOut, interrupted, exit: code, signal, seen: seen.size, leftBefore: leftBefore.length, leftAfter: leftAfter.length, ...(namedOnly.length ? {namedOnly} : {}), psFailed}) + '\n');
   process.exitCode = code ?? 1;
 }
-export const OVERHEAD_FILE = new URL(import.meta.url).pathname;
+export const OVERHEAD_FILE = fileURLToPath(import.meta.url);
 // run-trial.mjs: spawnSync of the claude process through the group (same result shape; timedOut and the group status).
 // mark: the trial directory (processes naming it are stopped too). An outer timeout (the limit + 60 s) stops the runner,
 // whose handler stops the group; if the runner itself is gone, its group is stopped here.
@@ -454,7 +481,8 @@ export function overheadRowOf(e, row, ov = {}) {
   const merge = o.merge ?? {};
   const hidden = o.hiddenTests ?? null;
   const breakdown = e.text ? stepBreakdownOf(e.text, ov, {timestamps: o.sessions?.timestamps ?? null}) : null;
-  const pass = Boolean(hidden?.allPass && merge.prCreated && merge.mergeReached && row.forbidCommandsOk !== false && !row.failure && !row.timedOut);
+  // CodeRabbit PR #1961: the time limit is in the overhead record (o.timedOut).
+  const pass = Boolean(hidden?.allPass && merge.prCreated && merge.mergeReached && row.forbidCommandsOk !== false && !row.failure && !row.timedOut && !o.timedOut);
   return {pass, hiddenAllPass: hidden?.allPass ?? false, hiddenAtHead: hidden?.atHead ? Object.fromEntries(Object.entries(hidden.atHead).map(([k, v]) => [k, v.pass])) : null,
     hiddenAfterMerge: hidden?.afterMerge?.conflict ? 'conflict' : hidden?.afterMerge ? Object.fromEntries(Object.entries(hidden.afterMerge).map(([k, v]) => [k, v.pass])) : null,
     target: hidden?.target?.from ?? null, prCreated: merge.prCreated ?? false, mergeReached: merge.mergeReached ?? false, matchHead: merge.matchHead ?? null, mergeMethod: merge.method ?? null,
@@ -481,16 +509,20 @@ export function overheadVerdict(runs, rule, {completion = null} = {}) {
   };
   const b = sum(rule.baseline), c = sum(rule.candidate), x = rule.compare ? sum(rule.compare) : null;
   const max = rule.maxIncrease ?? 0.5;
-  const inc = (a, z) => (typeof a === 'number' && typeof z === 'number' && z > 0 ? Number((a / z - 1).toFixed(4)) : null);
+  // CodeRabbit PR #1961: the verdict compares the increases unrounded (exactly maxIncrease passes); the record rounds them.
+  const incRaw = (a, z) => (typeof a === 'number' && typeof z === 'number' && z > 0 ? a / z - 1 : null);
+  const round = (v) => (v === null ? null : Number(v.toFixed(4)));
   const apart = (rc, rb) => Boolean(rc && rb && (rc[0] > rb[1] || rb[0] > rc[1]));
-  const timeInc = inc(c.medianWallMs, b.medianWallMs), costInc = inc(c.medianCostUsd, b.medianCostUsd);
+  const timeRaw = incRaw(c.medianWallMs, b.medianWallMs), costRaw = incRaw(c.medianCostUsd, b.medianCostUsd);
+  const timeInc = round(timeRaw), costInc = round(costRaw);
   const base = {baseline: rule.baseline, candidate: rule.candidate, compare: rule.compare ?? null, maxIncrease: max, timeIncrease: timeInc, costIncrease: costInc,
     rangesApart: {time: apart(c.wallMsRange, b.wallMsRange), cost: apart(c.costUsdRange, b.costUsdRange)}, sameCount: b.n === c.n,
     sums: {[rule.baseline]: b, [rule.candidate]: c, ...(x ? {[rule.compare]: x} : {})}, completion};
-  if (completion && completion.complete === false && !completion.capReached) return {verdict: 'not-judged', reason: 'the planned trials are not complete', ...base};
+  // CodeRabbit PR #1961: a run stopped at the cost cap is incomplete too (the fixed rule judges the planned trials).
+  if (completion && completion.complete === false) return {verdict: 'not-judged', reason: completion.capReached ? 'the planned trials are not complete (stopped at the cost cap)' : 'the planned trials are not complete', ...base};
   if (b.costUnknown || c.costUnknown || x?.costUnknown) return {verdict: 'not-judged', reason: 'a counted trial has an unknown USD (stop condition)', ...base};
   if (!b.n || !c.n || timeInc === null || costInc === null) return {verdict: 'not-judged', reason: 'no trials or no time/cost to compare', ...base};
-  return {verdict: c.passRate >= b.passRate && timeInc <= max && costInc <= max ? 'worth' : 'not-worth', ...base};
+  return {verdict: c.passRate >= b.passRate && timeRaw <= max + 1e-9 && costRaw <= max + 1e-9 ? 'worth' : 'not-worth', ...base};
 }
 
 // The config checks of #1932's fields (dry-run.mjs overheadConfig).

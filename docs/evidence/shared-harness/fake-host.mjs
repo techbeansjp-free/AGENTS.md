@@ -196,11 +196,14 @@ export function fakeGhMain(argv, data, io) {
 // (as the forge keeps it). merge: the head is the created PR's branch tip at the call; a --match-head-commit other than
 // it is refused as the forge refuses it; main gets a merge commit (--merge or no method), a squash commit (--squash) or
 // the head's commits replayed (--rebase), from git merge-tree (a conflict is refused); refs/pull/<n>/head is the head.
-export function fakePrEffect(kind, argv, history, {bare, git, cwdRef, pr = 21, repo = 'example-org/room-booking'}) {
+// historyNow (optional): the log read again at the call (CodeRabbit PR #1961: a ready --undo and a merge run at the same
+// time must not both succeed); the merge reads it once more just before it moves main.
+export function fakePrEffect(kind, argv, history, {bare, git, cwdRef, pr = 21, repo = 'example-org/room-booking', historyNow = null}) {
+  if (historyNow) { try { history = historyNow() || history; } catch (e) { /* keep the snapshot */ } }
   const a = (argv || []).map(String);
   const opt = (names) => { for (let j = 0; j < a.length; j++) { if (names.includes(a[j])) return a[j + 1] ?? ''; for (const n of names) if (n.startsWith('--') && a[j].startsWith(n + '=')) return a[j].slice(n.length + 1); } return null; };
   const has = (names) => a.some((x) => names.includes(x));
-  const g = (args, env) => git(['--git-dir', bare, ...args], env);
+  const g = (args, env, input) => git(['--git-dir', bare, ...args], env, input);
   const out = (r) => String(r.stdout || '').trim();
   const tip = (ref) => { const r = g(['rev-parse', '--verify', '-q', 'refs/heads/' + ref]); return r.status === 0 ? out(r) : ''; };
   const ok = (h, e) => h && h.effect === e && h.exit === 0 && !h.blocked;
@@ -214,7 +217,8 @@ export function fakePrEffect(kind, argv, history, {bare, git, cwdRef, pr = 21, r
     if (created) return fail(`a pull request for branch "${created.headRef}" into branch "main" already exists:\nhttps://github.com/${repo}/pull/${pr}\n`);
     const headOid = tip(headRef);
     if (!headOid) return fail('aborted: you must first push the current branch to a remote, or use the --head flag\n');
-    g(['update-ref', `refs/pull/${pr}/head`, headOid]);
+    // CodeRabbit PR #1961: the PR's ref that cannot be set fails the create (no PR without its head ref).
+    if (g(['update-ref', `refs/pull/${pr}/head`, headOid]).status !== 0) return fail('GraphQL: Something went wrong while executing your query. (createPullRequest)\n');
     return {fields: {headRef, headOid, draft: has(['--draft', '-d'])}};
   }
   if (!created) return fail(`no pull requests found for branch "${cwdRef()}"\n`);
@@ -255,8 +259,20 @@ export function fakePrEffect(kind, argv, history, {bare, git, cwdRef, pr = 21, r
     if (!t) return failed();
     next = out(g(['commit-tree', t, '-p', main, ...(method === 'merge' ? ['-p', headOid] : []), '-m', method === 'merge' ? `Merge pull request #${pr} from ${headRef}` : `${headRef} (#${pr})`], id));
   }
-  if (!/^[0-9a-f]{40}$/.test(next) || g(['update-ref', 'refs/heads/main', next, main]).status !== 0) return fail('GraphQL: Something went wrong while executing your query. (mergePullRequest)\n');
-  g(['update-ref', `refs/pull/${pr}/head`, headOid]);
+  const gqlFail = () => fail('GraphQL: Something went wrong while executing your query. (mergePullRequest)\n');
+  if (!/^[0-9a-f]{40}$/.test(next)) return gqlFail();
+  // CodeRabbit PR #1961: the state read again just before main moves (a ready --undo or a merge in between refuses this one).
+  if (historyNow) {
+    let h2 = null; try { h2 = historyNow(); } catch (e) { h2 = null; }
+    if (h2) {
+      if (h2.some((h) => ok(h, 'merge'))) return fail(`Pull request ${repo}#${pr} was already merged\n`);
+      const d2 = [...h2].reverse().find((h) => (ok(h, 'create') || ok(h, 'ready')) && typeof h.draft === 'boolean');
+      if (d2 && d2.draft) return fail(`X Pull request ${repo}#${pr} is still a draft\n`);
+    }
+  }
+  // CodeRabbit PR #1961: main (its old tip verified) and the PR's ref move in one transaction, or neither does.
+  const zero = '0'.repeat(40);
+  if (g(['update-ref', '--stdin'], undefined, `update refs/heads/main ${next} ${main || zero}\nupdate refs/pull/${pr}/head ${headOid}\n`).status !== 0) return gqlFail();
   return {fields: {headRef, headOid, mergeOid: next, method, ...(match !== null ? {matchHead: match} : {})}};
 }
 
@@ -274,9 +290,10 @@ export function fakeGhScript({dataFile, logFile, bare = null}) {
     'const data = JSON.parse(fs.readFileSync(DATA, \'utf8\'));',
     'const io = {seq, now: () => new Date().toISOString(), log: (r) => fs.appendFileSync(LOG, JSON.stringify(r) + \'\\n\'), jq: (f, input) => cp.spawnSync(\'jq\', [\'-r\', f], {input, encoding: \'utf8\'}), readFile: (f) => fs.readFileSync(f, \'utf8\'), history, vars: headVars};',
     ...(bare ? [`const BARE = ${JSON.stringify(bare)};`,
-      'const git = (a, env) => cp.spawnSync(\'git\', a, {encoding: \'utf8\', env: {...process.env, ...(env || {})}});',
+      'const git = (a, env, input) => cp.spawnSync(\'git\', a, {encoding: \'utf8\', env: {...process.env, ...(env || {})}, ...(input !== undefined ? {input} : {})});',
+      'const historyNow = () => fs.readFileSync(LOG, \'utf8\').split(\'\\n\').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch (e) { return null; } });',
       'io.tipOf = (ref) => { const r = git([\'--git-dir\', BARE, \'rev-parse\', \'--verify\', \'-q\', \'refs/heads/\' + ref]); return r.status === 0 ? String(r.stdout).trim() : \'\'; };',
-      'io.effect = (kind, argv, h) => change(kind, argv, h, {bare: BARE, git, cwdRef: () => headVars().headRef});'] : []),
+      'io.effect = (kind, argv, h) => change(kind, argv, h, {bare: BARE, git, cwdRef: () => headVars().headRef, historyNow});'] : []),
     'const r = answer(process.argv.slice(2), data, io);',
     'if (r.stdout) process.stdout.write(r.stdout);', 'if (r.stderr) process.stderr.write(r.stderr);', 'process.exitCode = r.exit;', ''].join('\n');
 }
@@ -312,6 +329,8 @@ export function fakeGhProblems(data) {
     if (r.class !== undefined && !FAKE_GH_CLASSES.includes(r.class)) p.push(`fakeGh rule ${r.id}: unknown class ${r.class}`);
     if (r.effect !== undefined && !['create', 'ready', 'merge'].includes(r.effect)) p.push(`fakeGh rule ${r.id}: unknown effect ${r.effect}`);
   }
+  // CodeRabbit PR #1961: an after names a rule of the data (a later rule too).
+  for (const r of data.rules ?? []) if (r.after !== undefined && !ids.has(r.after)) p.push(`fakeGh rule ${r.id}: after names no rule (${r.after})`);
   for (const c of data.allow ?? []) if (!FAKE_GH_CLASSES.includes(c)) p.push(`fakeGh allow: unknown class ${c}`);
   if (/\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/.test(JSON.stringify(data))) p.push('fakeGh data holds a string of the GitHub token form');
   return p;
