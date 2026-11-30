@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-11-30",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/1930",
+ "note": "ownerは2026-11-30の会話（「全部推奨どおりで」、Issue #1930の本文の「決まっていること」に記録）で、直した後に#1887の対照を測り直すこと（約7 USD）を決めた。測り直しは#1887の手順（目印のfileをHOMEとrepositoryに一時的に置くprobe、認証のtoken file）をそのまま使うもので、その手順はIssue #1887のcomment 7255167404（2026-11-29）でownerが承認した。markerTag 1930の目印（asc1930-home-marker.txt、asc1930-repo-marker.txt）の名前を個別に承認する記録は無く、上の2つの決定から進行役が測り直しの承認と読んだ（2026-11-30）。有料の実行（ASC_EVAL_ALLOW_PAID=1）の許可そのものではない。"
+}
