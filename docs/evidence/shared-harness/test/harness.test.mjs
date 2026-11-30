@@ -2837,7 +2837,9 @@ console.log(JSON.stringify({repo: dir, mode: 'worktree', branch, base: 'abc'}));
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
   assert.ok(src.indexOf('start = createStartWorktree(work, sw)') < src.indexOf('ledgerOps.reserve(ledger, name, reserveUsd);'), 'before the reservation');
   assert.match(src, /projects: \{\[fs\.realpathSync\(cwd\)\]: \{hasTrustDialogAccepted: true\}\}/);
-  assert.match(src, /flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile, persist(, append: append\?\.text \?\? null)?\}\)\], \{cwd, env,/);
+  // #1932 review M5: the session runs through runClaude, which passes the session cwd (grouped or not).
+  assert.match(src, /runClaude\(\['-p', prompt, \.\.\.flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile, persist, append: append\?\.text \?\? null\}\)\]/);
+  assert.match(src, /spawnGrouped\(claudeBin, args, \{cwd, env,[^\n]*\n\s*: spawnSync\(claudeBin, args, \{cwd, env,/);
   assert.match(src, /startDir: start\.startDir, startWorktree: \{branch: start\.branch/);
 });
 
@@ -3220,7 +3222,7 @@ test('#1877 a one-level config and a config without extends load and fix as befo
   const recorded = JSON.parse(fs.readFileSync(path.join(C66DIR, 'results/fixation.json'), 'utf8')).records.at(-1).files;
   // #1887: a module added to the shared harness after #1866's fixation (fake-host.mjs) is a module difference of the
   // finished measurement, as a changed module is (README "変更するとき"); every other name is as recorded.
-  const ADDED_AFTER_1866 = ['harness/fake-host.mjs', 'harness/trial-forge.mjs']; // #1919: trial-forge.mjs
+  const ADDED_AFTER_1866 = ['harness/fake-host.mjs', 'harness/overhead.mjs', 'harness/trial-forge.mjs']; // #1932: overhead.mjs; #1919: trial-forge.mjs
   assert.deepEqual(Object.keys(recorded).sort(), [...fx.fixedNames(C66DIR)].filter((n) => !ADDED_AFTER_1866.includes(n)).sort());
   const now = fx.digests(C66DIR);
   for (const f of Object.keys(recorded).filter((n) => !n.startsWith('harness/'))) assert.equal(now[f], recorded[f], `#1866 ${f} as fixed`);
@@ -3725,7 +3727,11 @@ test('#1888 trialTimeoutMinutes: 15 minutes without the field; the 1888 config 2
   assert.equal(r88.trialTimeoutMsOf(cfg.loadConditions(path.join(EVROOT, '1888-frontend-tool-selection/config-pilot'))), 25 * 60 * 1000, 'the pilot inherits it');
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
   assert.doesNotMatch(src, /timeout: 15 \* 60 \* 1000/);
-  assert.equal(src.match(/timeout: timeoutMs,/g).length, 3, 'the session, the follow-up module and its resume');
+  // #1932 (merge with main): the session and its resume run through runClaude (one spawnSync with the limit, or
+  // spawnGrouped with timeoutMs); the follow-up module has its own.
+  assert.equal(src.match(/timeout: timeoutMs,/g).length, 2, 'runClaude and the follow-up module');
+  assert.equal(src.match(/runClaude\(\['-p', (prompt|out\.prompt),/g).length, 2, 'the session and the resume');
+  assert.match(src, /spawnGrouped\(claudeBin, args, \{cwd, env, timeoutMs,/);
 });
 
 test('#1888 noReplacements: run-trial (orderRefusal) and run-all replacements refuse every replacement; completion needs none; no field as before', async () => {
@@ -3837,7 +3843,7 @@ test('#1888 run-trial: the tmpSeeds are checked before the reservation, copied a
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
   const at = (s) => { const i = src.indexOf(s); assert.ok(i > 0, s); return i; };
   const check = at('const ts = tmpSeedProblems(sb)'), reserve = at('ledgerOps.reserve(ledger, name, reserveUsd)'), copy = at('seeds = copyTmpSeeds(dir, sb)');
-  const settings = at('const settings = isolationSettings({work, runsRoot, fixture, ledger'), session = at("spawnSync(claudeBin, ['-p', prompt,"), after = at('tmpSeeds: tmpSeedsAfter(dir, sb, seeds)');
+  const settings = at('const settings = isolationSettings({work, runsRoot, fixture, ledger'), session = at("runClaude(['-p', prompt,"), after = at('tmpSeeds: tmpSeedsAfter(dir, sb, seeds)');
   assert.ok(check < reserve, 'a cache that is not the pinned tree reserves nothing');
   assert.ok(reserve < copy && copy < settings && settings < session && session < after, 'the copy is new per trial, before the settings (which list the trial directory) and the session; the digest after it');
 });
@@ -4809,8 +4815,9 @@ test('#1874 resume: refix --plan-change checks the listed trials against the led
   const now0 = fxm.digests(C1874);
   assert.deepEqual(Object.keys(real0.files).filter((f) => !fxm.PLAN_CHANGE_ALLOWED.includes(f) && real0.files[f] !== now0[f]), POST_MEASUREMENT,
     'the fixed files outside PLAN_CHANGE_ALLOWED that changed after the measurement');
-  // #1887's fake-host.mjs (a new fixed module, 2026-11-30) is not in the first record: it takes today's digest as well.
-  const realBase = {...real0, ledgerId: ledger.ledgerId(l), files: {...real0.files, ...Object.fromEntries([...POST_MEASUREMENT, 'harness/fake-host.mjs', 'harness/trial-forge.mjs'].map((f) => [f, now0[f]]))}};
+  // #1887's fake-host.mjs, #1932's overhead.mjs and #1919's trial-forge.mjs (new fixed modules, 2026-11-30) are not in the
+  // first record: they take today's digest as well.
+  const realBase = {...real0, ledgerId: ledger.ledgerId(l), files: {...real0.files, ...Object.fromEntries([...POST_MEASUREMENT, 'harness/fake-host.mjs', 'harness/overhead.mjs', 'harness/trial-forge.mjs'].map((f) => [f, now0[f]]))}};
   assert.deepEqual(fxm.planChangeViolations(realBase, l, root, c, SPEC74, {root: C1874}), []);
   assert.match(fxm.planChangeViolations({...realBase, files: {...realBase.files, 'config/cases.json': 'x'}}, l, root, c, SPEC74, {root: C1874}).join(), /config\/cases\.json changed \(a plan change may change only/);
   assert.match(fxm.planChangeViolations(realBase, l, root, {...c, runs: 9}, SPEC74, {root: C1874}).join(), /differs from the base record's commit by more than environmentFailures/);

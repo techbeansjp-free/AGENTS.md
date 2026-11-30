@@ -1,0 +1,20 @@
+{
+  "schema": "asc-eval-release/v1",
+  "note": "The tarball each ASC condition installs (conditions.json cells[c].release and .source; O installs nothing: source none, no entry). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here.",
+  "N": {
+    "kind": "release",
+    "tag": "v0.5.177",
+    "targetCommit": "a1971043affb8f1874750a1b4ffc8570c1bb79aa",
+    "asset": "agent-skill-chain-0.5.177.tgz",
+    "assetSha256": "ecdd4ad6f95abb36914e556b8376bed4e2035b59080b17fa03e5d382468a13a8",
+    "verified": "2026-11-30 (at the fixation): gh release list names v0.5.177 Latest (target a1971043 = origin/main then; replaces the draft's v0.5.173); gh release download v0.5.177; shasum -a 256 -c SHA256SUMS OK; the asset digest of the release is the same sha256. Not changed after the fixation."
+  },
+  "L": {
+    "kind": "release",
+    "tag": "v0.5.59",
+    "targetCommit": "9420af6ebae6510818d17c2ceaa964322b49faaf",
+    "asset": "agent-skill-chain-0.5.59.tgz",
+    "assetSha256": "4d2b006404287f1cd1893738375c923746eae8bac4c47bd71a9a2daed2aad8dc",
+    "verified": "2026-11-30: gh release download v0.5.59; shasum -a 256 -c SHA256SUMS OK; the asset digest of the release is the same sha256; the release target is 9420af6e. At the fixation: scripts/pack-candidate.mjs of 9420af6e (git archive, node 24.11.0, npm 11.6.1, --version=0.5.59) gives the same sha256 4d2b0064...a8dc."
+  }
+}

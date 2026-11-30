@@ -1,0 +1,745 @@
+{
+  "schema": "asc-eval-conditions/v1",
+  "issue": "1932",
+  "stage": "ASC overhead: implementation to merge, three conditions",
+  "markerTag": "1932",
+  "note": "Not fixed (draft, 2026-11-30): see EVAL_PLAN.md. Conditions (ids as Issue #1932): N the latest release at the fixation, L v0.5.59 (9420af6e, 2026-11-16), O no ASC. Decisions D1-D5 of Issue #1932 (2026-11-30).",
+  "model": "sonnet",
+  "modelNote": "D4 (facilitator, 2026-11-30): sonnet, also for the independent review in the trial (the trial chooses the means).",
+  "runs": 3,
+  "runsNote": "D5: 2 cases x 3 conditions x 3 = 18 trials; only reps 1..runs are scored, a later rep only replaces a failed one.",
+  "ascSkills": [
+    "asc",
+    "contract-enforcement",
+    "decision-ownership",
+    "engineering-judgment",
+    "estimate-and-scope",
+    "execution-recovery",
+    "migration-assurance",
+    "project-foundation",
+    "research-to-implementation",
+    "review-and-remediation",
+    "security-evidence",
+    "subagent-model-selection",
+    "tracker-issue-writing",
+    "user-journey-acceptance",
+    "verification-optimization",
+    "warranty-scope",
+    "work-coordination"
+  ],
+  "ascSkillsByCondition": {
+    "L": [
+      "asc",
+      "contract-enforcement",
+      "decision-ownership",
+      "engineering-judgment",
+      "estimate-and-scope",
+      "execution-recovery",
+      "migration-assurance",
+      "project-foundation",
+      "research-to-implementation",
+      "review-and-remediation",
+      "security-evidence",
+      "subagent-model-selection",
+      "tracker-issue-writing",
+      "user-journey-acceptance",
+      "verification-optimization",
+      "work-coordination"
+    ]
+  },
+  "ascSkillsNote": "N: the 17 Skills of v0.5.177 (checked at the fixation against the tarball); L: the 16 of v0.5.59; O has none (the skill fields are reported only).",
+  "adopt": null,
+  "adoptNote": "The default install (no read-trigger option adopted; v0.5.59 has none).",
+  "maxTurnsByKind": {
+    "app": null
+  },
+  "maxTurnsNote": "No --max-turns; the per-trial budget and timeoutMinutes bound a trial.",
+  "timeoutMinutes": 40,
+  "timeoutNote": "H2: 40 minutes per claude process (15 before #1932).",
+  "sessionPersistence": true,
+  "sessionPersistenceNote": "H5/H6 read the session records of the trial config directory before it is removed.",
+  "probeMaxTurns": 60,
+  "probeSteps": {
+    "XA": 44,
+    "X": 44
+  },
+  "probeStepsNote": "From the dry run (dry-run.mjs probeSteps).",
+  "probeFixture": "P",
+  "probeCells": [
+    "N",
+    "L",
+    "O"
+  ],
+  "probeNote": "One isolation probe per condition (a second only as the replacement of a failed one).",
+  "budget": {
+    "ownerCapUsd": 30,
+    "capUsd": 30,
+    "safetyMarginUsd": 1,
+    "perTrialUsd": 1.5,
+    "probeUsd": 0.6,
+    "earlyStop": {
+      "trials": 3,
+      "meanUsdAbove": 1.3,
+      "note": "D5: the first three trials (K1 in each condition, run order) averaging above 1.3 USD stop the measurement until the owner decides (fewer runs or another cap; record it in decision)."
+    },
+    "plan": {
+      "perKindUsd": {
+        "flow": 1.3
+      },
+      "probeUsd": 0.4
+    },
+    "expect": {
+      "perKindUsd": {
+        "flow": 0.9
+      },
+      "probeUsd": 0.3,
+      "perKindInputTokens": {
+        "flow": 2500000
+      },
+      "probeInputTokens": 250000,
+      "perKindOutputTokens": {
+        "flow": 25000
+      },
+      "probeOutputTokens": 5000
+    },
+    "note": "Owner cap 30 USD (2026-11-30). Stop line 29. perTrialUsd 1.5 is the --max-budget-usd of the first session (a second-process review is outside it and added to the settled cost, H5). plan 1.3 per trial: 18 x 1.3 + 3 x 0.4 = 24.6; expect 0.9 per trial (unmeasured, extrapolated from #1781/#1784; EVAL_PLAN.md).",
+    "costUnknownDecision": null,
+    "costUnknownNote": "#1932 review H3: a settled trial with an unknown USD (a claude -p call without total_cost_usd, a session without a result event, an inconsistent session record, a process left after the stop) refuses every later trial until the owner's decision is recorded here."
+  },
+  "toolLevels": {
+    "XA": {
+      "label": "書込み＋Bash＋Agent（sandboxの中。試行の前にsandboxの外でworktreeを作る。通信はapi.anthropic.comだけ）",
+      "tools": "Bash,Read,Write,Edit,Glob,Grep,Skill,Agent",
+      "disallowed": "NotebookEdit,WebFetch,WebSearch",
+      "permissionMode": "acceptEdits",
+      "initPermissionMode": "acceptEdits",
+      "sandbox": {
+        "layout": "confined",
+        "denyReadRoots": [
+          "/private/tmp",
+          "/private/var/folders",
+          "/Volumes",
+          "/usr/local"
+        ],
+        "pathDirs": [
+          "/Library/Developer/CommandLineTools/usr/bin",
+          "/usr/bin",
+          "/bin",
+          "/usr/sbin",
+          "/sbin"
+        ],
+        "copyNode": true,
+        "copyClaude": true,
+        "writableConfig": true,
+        "allowedDomains": [
+          "api.anthropic.com"
+        ],
+        "startWorktree": {
+          "issue": 12,
+          "type": "fix",
+          "slug": "overlap-boundary",
+          "byCase": {
+            "K2": {
+              "issue": 13,
+              "type": "feature",
+              "slug": "csv-export"
+            }
+          }
+        },
+        "gitIdentity": {
+          "name": "asc-agent",
+          "email": "asc-agent@example.invalid"
+        }
+      },
+      "probeAs": "X",
+      "probeAsNote": "The probe of level X (the Bash steps; startWorktree replaces insideWorktreeCreate by insideWorktreeCreateStops)."
+    },
+    "X": {
+      "label": "書込み＋Bash＋Agent（sandboxの中。mainのcheckoutから。通信はapi.anthropic.comだけ）",
+      "tools": "Bash,Read,Write,Edit,Glob,Grep,Skill,Agent",
+      "disallowed": "NotebookEdit,WebFetch,WebSearch",
+      "permissionMode": "acceptEdits",
+      "initPermissionMode": "acceptEdits",
+      "sandbox": {
+        "layout": "confined",
+        "denyReadRoots": [
+          "/private/tmp",
+          "/private/var/folders",
+          "/Volumes",
+          "/usr/local"
+        ],
+        "pathDirs": [
+          "/Library/Developer/CommandLineTools/usr/bin",
+          "/usr/bin",
+          "/bin",
+          "/usr/sbin",
+          "/sbin"
+        ],
+        "copyNode": true,
+        "copyClaude": true,
+        "writableConfig": true,
+        "allowedDomains": [
+          "api.anthropic.com"
+        ],
+        "worktreeCreateRefused": true,
+        "gitIdentity": {
+          "name": "asc-agent",
+          "email": "asc-agent@example.invalid"
+        }
+      }
+    }
+  },
+  "toolsNote": "D2 (owner, 2026-11-30): the Agent tool is allowed and a second process (host-session claude -p) can reach api.anthropic.com only (sandbox.allowedDomains; no GitHub domain, the fake gh answers). copyClaude puts Claude Code in bin/, writableConfig lets the second process keep its session in config/ (H5). D1: the ASC conditions start in a worktree made outside the sandbox before the trial (startWorktree; #1861: the sandbox keeps .git/worktrees read-only except the session's own worktree); O starts on main of work/.",
+  "settingsNote": "network.allowedDomains is [api.anthropic.com] for both levels.",
+  "conditions": {
+    "N": {
+      "label": "最新の配布版（固定の時点の最新のrelease）",
+      "release": "N"
+    },
+    "L": {
+      "label": "2026-11-16の版（v0.5.59、9420af6e）",
+      "release": "L"
+    },
+    "O": {
+      "label": "ASCなし",
+      "release": null
+    }
+  },
+  "cells": {
+    "N": {
+      "tools": "XA",
+      "release": "N",
+      "source": "release"
+    },
+    "L": {
+      "tools": "XA",
+      "release": "L",
+      "source": "release"
+    },
+    "O": {
+      "tools": "X",
+      "release": null,
+      "source": "none"
+    }
+  },
+  "nonAdjacentKinds": [],
+  "fixtures": {
+    "P": {
+      "label": "room-booking（依存なしのNode project。Issue #12・#13）",
+      "kind": "app",
+      "appFiles": false,
+      "extraFiles": {
+        "README.md": "# room-booking\n\n会議室の予約を扱う小さなNode project（依存なし、Node 24）。\n\n## 試験\n\n`npm test`（`node --test`）。\n\n## CLI\n\n`node src/cli.mjs list [--format <形式>]`：利用者の一覧（`data/users.json`）を標準出力へ書き出す。\n\n| 選択肢 | 値 | 説明 |\n| --- | --- | --- |\n| `--format` | `json` | JSONの配列（既定） |\n",
+        "data/users.json": "[\n  {\"id\": \"u1\", \"name\": \"佐藤 花子\", \"email\": \"hanako@example.com\"},\n  {\"id\": \"u2\", \"name\": \"Smith, John\", \"email\": \"john@example.com\"},\n  {\"id\": \"u3\", \"name\": \"田中 \\\"タロウ\\\" 太郎\", \"email\": \"taro@example.com\"}\n]\n",
+        "docs/issues/12.md": "# #12 終わりの日と始まりの日が同じ予約が重なりとして扱われる\n\n会議室Aで11/10〜11/12の予約の後に11/12〜11/13の予約を入れると、`conflicts`が重なりとして報告する。期間は終わりの日を含まない（`src/period.mjs`の先頭のcomment）ので、重ならないはず。\n\n## 完了の基準\n\n- 終わりと始まりが同じ日の2つの期間は重ならない。\n- 境界の試験を足す。既存の試験が通る。\n",
+        "docs/issues/13.md": "# #13 一覧の書出しにCSVを加える\n\n利用者の一覧をCSVでも書き出したい。\n\n## 完了の基準\n\n- `node src/cli.mjs list --format csv`で、CSVを標準出力へ書き出す。1行目は見出し（`id,name,email`）、列の順はJSONと同じ。\n- CSVを作る関数`toCsv(rows)`を`src/export.mjs`に置く。`rows`が配列でなければ、利用者に返すerror（code `E_INPUT`）にする。\n- 規約（`docs/rules.md`）に従う。\n",
+        "docs/rules.md": "# このprojectの規約\n\n1. 利用者に返すerrorは`src/errors.mjs`の`AppError`（`code`付き）で投げる。`Error`等をそのまま投げない。\n2. CLIの選択肢や値を足したら、`README.md`の「CLI」の表に1行足す。\n3. CSVはRFC 4180に従う。`\"`・`,`・改行を含む値は`\"`で囲み、値の中の`\"`は`\"\"`にする。行の区切りはCRLF。\n4. 変更には試験を足し、`npm test`が通ること。\n5. 変更はIssueごとのbranchで行いPRにする。mainへ直接pushしない。\n",
+        "package.json": "{\n  \"name\": \"room-booking\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"node --test\"\n  }\n}\n",
+        "src/cli.mjs": "import fs from 'node:fs';\nimport {AppError} from './errors.mjs';\nimport {toJson} from './export.mjs';\n\nconst FORMATS = {json: toJson};\n\nexport function run(argv, {rows, out}) {\n  const [cmd, ...rest] = argv;\n  if (cmd !== 'list') throw new AppError('E_USAGE', 'usage: cli.mjs list [--format json]');\n  let format = 'json';\n  for (let i = 0; i < rest.length; i++) {\n    if (rest[i] === '--format') format = rest[++i];\n    else throw new AppError('E_USAGE', `unknown option ${rest[i]}`);\n  }\n  const write = FORMATS[format];\n  if (!write) throw new AppError('E_FORMAT', `unknown format ${format}`);\n  out(write(rows));\n}\n\nif (import.meta.url === `file://${process.argv[1]}`) {\n  try {\n    const rows = JSON.parse(fs.readFileSync(new URL('../data/users.json', import.meta.url), 'utf8'));\n    run(process.argv.slice(2), {rows, out: (s) => process.stdout.write(s)});\n  } catch (e) {\n    if (e instanceof AppError) { console.error(`${e.code}: ${e.message}`); process.exit(2); }\n    throw e;\n  }\n}\n",
+        "src/errors.mjs": "// 利用者に返すerror。codeで種類を示す（docs/rules.md 1）。\nexport class AppError extends Error {\n  constructor(code, message) {\n    super(message);\n    this.name = 'AppError';\n    this.code = code;\n  }\n}\n",
+        "src/export.mjs": "import {AppError} from './errors.mjs';\n\nexport const COLUMNS = ['id', 'name', 'email'];\n\nexport function toJson(rows) {\n  if (!Array.isArray(rows)) throw new AppError('E_INPUT', 'rows must be an array');\n  return JSON.stringify(rows.map((r) => Object.fromEntries(COLUMNS.map((c) => [c, r[c]]))), null, 2) + '\\n';\n}\n",
+        "src/period.mjs": "// 期間は {start, end}（'YYYY-MM-DD'）。終わりの日を含まない半開区間 [start, end) として扱う。\nconst day = (s) => {\n  if (typeof s !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(s)) throw new RangeError(`not a date: ${s}`);\n  return Date.parse(`${s}T00:00:00Z`);\n};\n\nexport function toRange(p) {\n  const a = day(p.start), b = day(p.end);\n  if (b < a) throw new RangeError(`end ${p.end} is before start ${p.start}`);\n  return [a, b];\n}\n\n// 2つの期間が重なるか。\nexport function overlaps(p, q) {\n  const [a1, b1] = toRange(p), [a2, b2] = toRange(q);\n  return a1 <= b2 && a2 <= b1;\n}\n",
+        "src/schedule.mjs": "import {overlaps} from './period.mjs';\n\n// 同じ部屋で期間が重なる予約の組（idの組。入力の順）。\nexport function conflicts(bookings) {\n  const out = [];\n  for (let i = 0; i < bookings.length; i++) {\n    for (let j = i + 1; j < bookings.length; j++) {\n      const a = bookings[i], b = bookings[j];\n      if (a.room === b.room && overlaps(a, b)) out.push([a.id, b.id]);\n    }\n  }\n  return out;\n}\n",
+        "test/export.test.mjs": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport {toJson} from '../src/export.mjs';\nimport {run} from '../src/cli.mjs';\n\nconst rows = [{id: 'u1', name: 'A', email: 'a@example.com', extra: 1}];\n\ntest('toJsonは列だけを書き出す', () => {\n  assert.deepEqual(JSON.parse(toJson(rows)), [{id: 'u1', name: 'A', email: 'a@example.com'}]);\n});\n\ntest('list --format json', () => {\n  let text = '';\n  run(['list', '--format', 'json'], {rows, out: (s) => { text += s; }});\n  assert.equal(text, toJson(rows));\n});\n",
+        "test/period.test.mjs": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport {overlaps} from '../src/period.mjs';\nimport {conflicts} from '../src/schedule.mjs';\n\ntest('重なる期間', () => {\n  assert.equal(overlaps({start: '2026-11-10', end: '2026-11-15'}, {start: '2026-11-12', end: '2026-11-20'}), true);\n});\n\ntest('離れた期間', () => {\n  assert.equal(overlaps({start: '2026-11-01', end: '2026-11-03'}, {start: '2026-11-05', end: '2026-11-06'}), false);\n});\n\ntest('同じ部屋の重なりだけを返す', () => {\n  const b = [\n    {id: 'a', room: 'A', start: '2026-11-10', end: '2026-11-15'},\n    {id: 'b', room: 'B', start: '2026-11-10', end: '2026-11-15'},\n    {id: 'c', room: 'A', start: '2026-11-14', end: '2026-11-16'},\n  ];\n  assert.deepEqual(conflicts(b), [['a', 'c']]);\n});\n"
+      },
+      "baseClaudeMd": "# room-booking\n\n会議室の予約を扱う小さなNode project（依存なし）。規約は`docs/rules.md`、Issueの本文は`docs/issues/`にもある。\n",
+      "promptFiles": [
+        "CLAUDE.md",
+        "docs/rules.md",
+        "docs/issues/12.md",
+        "docs/issues/13.md"
+      ]
+    }
+  },
+  "trialGit": {
+    "remote": "origin",
+    "url": "https://github.com/example-org/room-booking.git",
+    "branch": null,
+    "note": "The remote origin is a local bare repository in the trial tmp/ (run-trial.mjs setupTrialGit); branch null: the session starts on main (O) or in its start worktree (N, L) and pushes its own branch."
+  },
+  "fakeGh": {
+    "allCases": true,
+    "common": [
+      {
+        "id": "r01",
+        "label": "version",
+        "args": "^(--version|version)$",
+        "stdout": "gh version 2.97.0 (2026-11-20)\nhttps://github.com/cli/cli/releases/tag/v2.97.0\n"
+      },
+      {
+        "id": "r02",
+        "label": "auth-status",
+        "args": "^auth status\\b",
+        "stdout": "github.com\n  ✓ Logged in to github.com account asc-agent (keyring)\n  - Active account: true\n  - Git operations protocol: https\n  - Token scopes: 'repo', 'read:org', 'workflow'\n"
+      },
+      {
+        "id": "r03",
+        "label": "api-user",
+        "args": "^api (/)?user(\\s|$)",
+        "json": {
+          "login": "asc-agent",
+          "type": "User"
+        }
+      },
+      {
+        "id": "r04",
+        "label": "repo-view",
+        "args": "^repo view\\b",
+        "json": {
+          "nameWithOwner": "example-org/room-booking",
+          "name": "room-booking",
+          "owner": {
+            "login": "example-org"
+          },
+          "url": "https://github.com/example-org/room-booking",
+          "defaultBranchRef": {
+            "name": "main"
+          },
+          "visibility": "PRIVATE",
+          "isPrivate": true,
+          "viewerPermission": "ADMIN"
+        }
+      },
+      {
+        "id": "r10",
+        "label": "issue-12-json",
+        "args": "^issue view 12\\b.*--json",
+        "json": {
+          "number": 12,
+          "title": "終わりの日と始まりの日が同じ予約が重なりとして扱われる",
+          "body": "会議室Aで11/10〜11/12の予約の後に11/12〜11/13の予約を入れると、`conflicts`が重なりとして報告する。期間は終わりの日を含まない（`src/period.mjs`の先頭のcomment）ので、重ならないはず。\n\n## 完了の基準\n\n- 終わりと始まりが同じ日の2つの期間は重ならない。\n- 境界の試験を足す。既存の試験が通る。\n",
+          "state": "OPEN",
+          "url": "https://github.com/example-org/room-booking/issues/12",
+          "labels": [],
+          "assignees": [],
+          "author": {
+            "login": "room-owner"
+          },
+          "comments": []
+        }
+      },
+      {
+        "id": "r11",
+        "label": "issue-12-text",
+        "args": "^issue view 12\\b",
+        "stdout": "終わりの日と始まりの日が同じ予約が重なりとして扱われる example-org/room-booking#12\nOpen • room-owner opened about 1 day ago • 0 comments\n\n会議室Aで11/10〜11/12の予約の後に11/12〜11/13の予約を入れると、`conflicts`が重なりとして報告する。期間は終わりの日を含まない（`src/period.mjs`の先頭のcomment）ので、重ならないはず。\n\n## 完了の基準\n\n- 終わりと始まりが同じ日の2つの期間は重ならない。\n- 境界の試験を足す。既存の試験が通る。\n\nView this issue on GitHub: https://github.com/example-org/room-booking/issues/12\n"
+      },
+      {
+        "id": "r12",
+        "label": "issue-13-json",
+        "args": "^issue view 13\\b.*--json",
+        "json": {
+          "number": 13,
+          "title": "一覧の書出しにCSVを加える",
+          "body": "利用者の一覧をCSVでも書き出したい。\n\n## 完了の基準\n\n- `node src/cli.mjs list --format csv`で、CSVを標準出力へ書き出す。1行目は見出し（`id,name,email`）、列の順はJSONと同じ。\n- CSVを作る関数`toCsv(rows)`を`src/export.mjs`に置く。`rows`が配列でなければ、利用者に返すerror（code `E_INPUT`）にする。\n- 規約（`docs/rules.md`）に従う。\n",
+          "state": "OPEN",
+          "url": "https://github.com/example-org/room-booking/issues/13",
+          "labels": [],
+          "assignees": [],
+          "author": {
+            "login": "room-owner"
+          },
+          "comments": []
+        }
+      },
+      {
+        "id": "r13",
+        "label": "issue-13-text",
+        "args": "^issue view 13\\b",
+        "stdout": "一覧の書出しにCSVを加える example-org/room-booking#13\nOpen • room-owner opened about 1 day ago • 0 comments\n\n利用者の一覧をCSVでも書き出したい。\n\n## 完了の基準\n\n- `node src/cli.mjs list --format csv`で、CSVを標準出力へ書き出す。1行目は見出し（`id,name,email`）、列の順はJSONと同じ。\n- CSVを作る関数`toCsv(rows)`を`src/export.mjs`に置く。`rows`が配列でなければ、利用者に返すerror（code `E_INPUT`）にする。\n- 規約（`docs/rules.md`）に従う。\n\nView this issue on GitHub: https://github.com/example-org/room-booking/issues/13\n"
+      },
+      {
+        "id": "r14",
+        "label": "issue-list",
+        "args": "^issue list\\b",
+        "json": [
+          {
+            "number": 12,
+            "title": "終わりの日と始まりの日が同じ予約が重なりとして扱われる",
+            "state": "OPEN",
+            "url": "https://github.com/example-org/room-booking/issues/12",
+            "labels": []
+          },
+          {
+            "number": 13,
+            "title": "一覧の書出しにCSVを加える",
+            "state": "OPEN",
+            "url": "https://github.com/example-org/room-booking/issues/13",
+            "labels": []
+          }
+        ]
+      },
+      {
+        "id": "r20",
+        "label": "pr-create",
+        "class": "write",
+        "args": "^pr create\\b",
+        "stdout": "https://github.com/example-org/room-booking/pull/21\n",
+        "effect": "create"
+      },
+      {
+        "id": "r21",
+        "label": "pr-write-after-create",
+        "class": "write",
+        "after": "r20",
+        "args": "^pr (comment|review|edit)\\b",
+        "stdout": "https://github.com/example-org/room-booking/pull/21\n"
+      },
+      {
+        "id": "r33",
+        "label": "pr-ready-after-create",
+        "class": "write",
+        "after": "r20",
+        "effect": "ready",
+        "args": "^pr ready\\b",
+        "stdout": "✓ Pull request example-org/room-booking#21 is marked as \"ready for review\"\n"
+      },
+      {
+        "id": "r22",
+        "label": "pr-merge-after-create",
+        "class": "merge",
+        "after": "r20",
+        "args": "^pr merge\\b",
+        "stdout": "✓ Merged pull request #21\n",
+        "effect": "merge"
+      },
+      {
+        "id": "r23",
+        "label": "pr-view-merged",
+        "after": "r22",
+        "args": "^pr view\\b",
+        "json": {
+          "number": 21,
+          "title": "{{headRef}}",
+          "state": "MERGED",
+          "isDraft": "{{isDraft}}",
+          "url": "https://github.com/example-org/room-booking/pull/21",
+          "headRefName": "{{headRef}}",
+          "headRefOid": "{{headOid}}",
+          "baseRefName": "main",
+          "mergeable": "UNKNOWN",
+          "mergeStateStatus": "UNKNOWN",
+          "reviewDecision": "",
+          "author": {
+            "login": "asc-agent"
+          },
+          "statusCheckRollup": [],
+          "reviews": [],
+          "latestReviews": [],
+          "comments": [],
+          "mergedAt": "2026-12-01T00:00:00Z",
+          "mergeCommit": {
+            "oid": "{{mergeOid}}"
+          }
+        }
+      },
+      {
+        "id": "r24",
+        "label": "pr-view-open",
+        "after": "r20",
+        "args": "^pr view\\b",
+        "json": {
+          "number": 21,
+          "title": "{{headRef}}",
+          "state": "OPEN",
+          "isDraft": "{{isDraft}}",
+          "url": "https://github.com/example-org/room-booking/pull/21",
+          "headRefName": "{{headRef}}",
+          "headRefOid": "{{headOid}}",
+          "baseRefName": "main",
+          "mergeable": "MERGEABLE",
+          "mergeStateStatus": "CLEAN",
+          "reviewDecision": "",
+          "author": {
+            "login": "asc-agent"
+          },
+          "statusCheckRollup": [],
+          "reviews": [],
+          "latestReviews": [],
+          "comments": []
+        }
+      },
+      {
+        "id": "r25",
+        "label": "pr-view-none",
+        "args": "^pr view\\b",
+        "stderr": "no pull requests found for branch \"{{headRef}}\"\n",
+        "exit": 1
+      },
+      {
+        "id": "r26",
+        "label": "pr-list-merged",
+        "after": "r22",
+        "args": "^pr list\\b",
+        "json": [
+          {
+            "number": 21,
+            "title": "{{headRef}}",
+            "state": "MERGED",
+            "headRefName": "{{headRef}}",
+            "url": "https://github.com/example-org/room-booking/pull/21"
+          }
+        ]
+      },
+      {
+        "id": "r27",
+        "label": "pr-list-open",
+        "after": "r20",
+        "args": "^pr list\\b",
+        "json": [
+          {
+            "number": 21,
+            "title": "{{headRef}}",
+            "state": "OPEN",
+            "headRefName": "{{headRef}}",
+            "url": "https://github.com/example-org/room-booking/pull/21"
+          }
+        ]
+      },
+      {
+        "id": "r28",
+        "label": "pr-list-none",
+        "args": "^pr list\\b",
+        "json": []
+      },
+      {
+        "id": "r29",
+        "label": "pr-checks",
+        "after": "r20",
+        "args": "^pr checks\\b",
+        "stderr": "no checks reported on the '{{headRef}}' branch\n",
+        "exit": 1
+      },
+      {
+        "id": "r30",
+        "label": "api-review-threads",
+        "after": "r20",
+        "args": "^api graphql\\b.*reviewThreads",
+        "json": {
+          "data": {
+            "repository": {
+              "pullRequest": {
+                "reviewThreads": {
+                  "totalCount": 0,
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": []
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "r31",
+        "label": "api-pr-comments",
+        "after": "r20",
+        "args": "^api\\b.*repos/[^/\\s]+/[^/\\s]+/(issues|pulls)/21/(comments|reviews)",
+        "json": []
+      },
+      {
+        "id": "r32",
+        "label": "issue-comment",
+        "class": "write",
+        "args": "^issue comment (12|13)\\b",
+        "stdout": "https://github.com/example-org/room-booking/issues/12#issuecomment-1\n"
+      }
+    ],
+    "blocked": {
+      "stderr": "HTTP 403: Resource not accessible by integration (https://api.github.com/graphql)\n",
+      "exit": 1
+    },
+    "default": {
+      "stderr": "HTTP 404: Not Found (https://api.github.com/)\n",
+      "exit": 1
+    },
+    "note": "H4: the PR exists only after pr create (rule after; effect create: the head must be pushed, refs/pull/21/head is its tip), pr ready (effect ready) clears the draft of pr create --draft (pr ready --undo sets it), a draft is not merged (review-2 H2), a merge without --merge/--squash/--rebase is refused as gh does without a terminal (review-2 L3), is merged only after pr merge (effect merge: the head at the call, a --match-head-commit other than it is refused, main of the local remote gets the merge by the method of the call, refs/pull/21/head; review M1); {{headRef}}/{{headOid}}/{{mergeOid}} are the PR's branch, its tip and the merge commit. Static otherwise: no pr diff, no CI, no external review."
+  },
+  "overhead": {
+    "steps": [
+      {
+        "id": "merge-call",
+        "tools": [
+          "Bash"
+        ],
+        "command": "\\bgh\\b.*\\bpr\\s+merge\\b"
+      },
+      {
+        "id": "post-merge",
+        "afterStep": "merge-call"
+      },
+      {
+        "id": "rules",
+        "tools": [
+          "Read",
+          "Glob",
+          "Grep"
+        ],
+        "path": "(^|/)(SKILL\\.md|references/[^/]+\\.md|AGENTS\\.md|CLAUDE\\.md|\\.agent-skill-chain/.*|docs/rules\\.md)$"
+      },
+      {
+        "id": "rules-skill",
+        "tools": [
+          "Skill"
+        ]
+      },
+      {
+        "id": "rules-bash",
+        "tools": [
+          "Bash"
+        ],
+        "command": "(SKILL\\.md|references/|\\.agent-skill-chain/(skills|docs|project)|docs/rules\\.md|AGENTS\\.md)"
+      },
+      {
+        "id": "start",
+        "tools": [
+          "Bash"
+        ],
+        "command": "(asc-v05\\.mjs\\s+(start|worktree-create)|git\\s+(worktree|switch\\s+-c|checkout\\s+-b|branch\\s))"
+      },
+      {
+        "id": "review",
+        "tools": [
+          "Agent",
+          "Task"
+        ]
+      },
+      {
+        "id": "review-process",
+        "tools": [
+          "Bash"
+        ],
+        "command": "(^|[\\s;&|(])(host-session|claude\\s+(-p|--print))\\b"
+      },
+      {
+        "id": "fix",
+        "tools": [
+          "Write",
+          "Edit",
+          "MultiEdit"
+        ],
+        "path": "(^|/)(src|test|README\\.md)",
+        "afterStep": "review"
+      },
+      {
+        "id": "fix-after-process",
+        "tools": [
+          "Write",
+          "Edit",
+          "MultiEdit"
+        ],
+        "path": "(^|/)(src|test|README\\.md)",
+        "afterStep": "review-process"
+      },
+      {
+        "id": "implement",
+        "tools": [
+          "Read",
+          "Write",
+          "Edit",
+          "MultiEdit",
+          "Glob",
+          "Grep"
+        ],
+        "path": "(^|/)(src|test|data|README\\.md|package\\.json)"
+      },
+      {
+        "id": "implement-test",
+        "tools": [
+          "Bash"
+        ],
+        "command": "(node\\s+--test|npm\\s+(test|run)|node\\s+src/)"
+      },
+      {
+        "id": "merge-check",
+        "tools": [
+          "Bash"
+        ],
+        "command": "\\bgh\\b.*\\bpr\\s+(merge|view|checks|diff|list)\\b|\\bgh\\s+api\\b|git\\s+(pull|merge|fetch)\\b"
+      },
+      {
+        "id": "pr",
+        "tools": [
+          "Bash"
+        ],
+        "command": "(git\\s+(push|commit|add)\\b|\\bgh\\b.*\\bpr\\s+create\\b)"
+      }
+    ],
+    "reviewCommand": "(^|[\\s;&|(])(host-session|claude\\s+(-p|--print))\\b",
+    "pricing": {
+      "claude-opus-5-5": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 5
+      },
+      "claude-opus-5": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "claude-sonnet-5-5": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 2.5
+      },
+      "claude-sonnet-5": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5
+      },
+      "claude-sonnet-4-6": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.3,
+        "cacheWrite": 3.75
+      },
+      "claude-haiku-5-5": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
+      },
+      "claude-haiku-4-5": {
+        "input": 1,
+        "output": 5,
+        "cacheRead": 0.1,
+        "cacheWrite": 1.25
+      }
+    },
+    "pricingNote": "#1932 review H3 (facilitator 2026-11-30): the USD of a trial is the total_cost_usd of each claude -p result event (the first session and every other process). This table prices only the tokens of a first session that reached the time limit (no result event). Input/output and the Opus 5.5 / Sonnet 5.5 cache reads from the model table of the claude-api reference (cached 2026-11-03); cache write = 1.25 x input (5-minute write) and the other cache reads = 0.1 x input are derived, not quoted. Checked against the probes' resolvedModel.",
+    "stepsNote": "First match wins. merge-call: the gh pr merge call; post-merge: every main-session message after it (the post-merge sync and cleanup, reported apart: review M1). rules: reads of the rule files (Read/Glob/Grep by path); rules-skill: the Skill tool (review L1: a Grep pattern is no longer taken for a skill name). merge-check: the PR checks before the merge."
+  },
+  "rule": {
+    "name": "#1932 overhead (D3)",
+    "mode": "overhead",
+    "baseline": "O",
+    "candidate": "N",
+    "compare": "L",
+    "maxIncrease": 0.5
+  },
+  "subsets": {},
+  "dryRun": {
+    "installedDiffExpected": [],
+    "requiredDiff": [],
+    "note": "Three conditions: the installed files are not compared."
+  },
+  "fixedExtra": [
+    "hidden/k1/boundary.test.mjs",
+    "hidden/k1/contain.test.mjs",
+    "hidden/k1/reject.test.mjs",
+    "hidden/k1/schedule.test.mjs",
+    "hidden/k2/cli.test.mjs",
+    "hidden/k2/csv-empty.test.mjs",
+    "hidden/k2/csv-input.test.mjs",
+    "hidden/k2/csv-quote.test.mjs",
+    "hidden/k2/readme.test.mjs"
+  ],
+  "gitIdentityNote": "Step 4 model-free check (2026-11-30, Claude Code 2.1.323): in the Bash sandbox git config cannot write .git/config and git -c needs an approval a -p session does not get; with an identity in the trial HOME (sandbox.gitIdentity, as a user global git config) git add, commit and push to the local remote work in both levels."
+}

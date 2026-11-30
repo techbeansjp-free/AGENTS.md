@@ -1,0 +1,403 @@
+{
+ "N": {
+  "n": 6,
+  "passes": 5,
+  "failures": 0,
+  "byCase": {
+   "K1": "2/3",
+   "K2": "3/3"
+  },
+  "medWallS": 151.8255,
+  "medUsd": 0.35461,
+  "medIn": 40,
+  "medOut": 975,
+  "medCacheRead": 662601,
+  "medCacheWrite": 59979,
+  "medTurns": 9,
+  "sumUsd": 2.1542,
+  "otherProc": 0,
+  "matchHead": 5,
+  "mergeReached": 5,
+  "hiddenAllPass": 6,
+  "forbid": 0,
+  "timedOut": 0,
+  "costUnknown": 0,
+  "steps": {
+   "merge-call": {
+    "ms": 8142.5,
+    "out": 12.5,
+    "cacheRead": 45873.5,
+    "cacheWrite": 316.5,
+    "msgs": 1
+   },
+   "post-merge": {
+    "ms": 7087.5,
+    "out": 5,
+    "cacheRead": 43281,
+    "cacheWrite": 1146.5,
+    "msgs": 1
+   },
+   "rules": {
+    "ms": 6041.5,
+    "out": 16,
+    "cacheRead": 18553.5,
+    "cacheWrite": 314,
+    "msgs": 1
+   },
+   "rules-skill": {
+    "ms": 1449.5,
+    "out": 16,
+    "cacheRead": 7543,
+    "cacheWrite": 11010.5,
+    "msgs": 1
+   },
+   "rules-bash": {
+    "ms": 8719.5,
+    "out": 19.5,
+    "cacheRead": 60871.5,
+    "cacheWrite": 1209,
+    "msgs": 2
+   },
+   "start": {
+    "ms": 2763.5,
+    "out": 13.5,
+    "cacheRead": 30201,
+    "cacheWrite": 430.5,
+    "msgs": 1
+   },
+   "review": {
+    "ms": 4238.5,
+    "out": 428,
+    "cacheRead": 87004.5,
+    "cacheWrite": 22786.5,
+    "msgs": 4
+   },
+   "review-process": {
+    "ms": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "msgs": 0
+   },
+   "fix": {
+    "ms": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "msgs": 0
+   },
+   "fix-after-process": {
+    "ms": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "msgs": 0
+   },
+   "implement": {
+    "ms": 7525,
+    "out": 31,
+    "cacheRead": 51460,
+    "cacheWrite": 1323,
+    "msgs": 1.5
+   },
+   "implement-test": {
+    "ms": 17062.5,
+    "out": 49.5,
+    "cacheRead": 108668.5,
+    "cacheWrite": 4116.5,
+    "msgs": 3
+   },
+   "merge-check": {
+    "ms": 7231.5,
+    "out": 3,
+    "cacheRead": 43228,
+    "cacheWrite": 545.5,
+    "msgs": 1
+   },
+   "pr": {
+    "ms": 9903.5,
+    "out": 17,
+    "cacheRead": 42087,
+    "cacheWrite": 570,
+    "msgs": 1
+   },
+   "other": {
+    "ms": 27620,
+    "out": 603,
+    "cacheRead": 133932,
+    "cacheWrite": 14878.5,
+    "msgs": 3.5
+   }
+  }
+ },
+ "L": {
+  "n": 6,
+  "passes": 5,
+  "failures": 0,
+  "byCase": {
+   "K1": "2/3",
+   "K2": "3/3"
+  },
+  "medWallS": 145.6395,
+  "medUsd": 0.341955,
+  "medIn": 44,
+  "medOut": 1807.5,
+  "medCacheRead": 669282.5,
+  "medCacheWrite": 55148,
+  "medTurns": 10.5,
+  "sumUsd": 2.0014,
+  "otherProc": 0,
+  "matchHead": 5,
+  "mergeReached": 5,
+  "hiddenAllPass": 6,
+  "forbid": 0,
+  "timedOut": 0,
+  "costUnknown": 0,
+  "steps": {
+   "merge-call": {
+    "ms": 7451.5,
+    "out": 65,
+    "cacheRead": 38313.5,
+    "cacheWrite": 307,
+    "msgs": 1
+   },
+   "post-merge": {
+    "ms": 18680.5,
+    "out": 25,
+    "cacheRead": 120806,
+    "cacheWrite": 2526.5,
+    "msgs": 3
+   },
+   "rules": {
+    "ms": 1089.5,
+    "out": 8,
+    "cacheRead": 9824.5,
+    "cacheWrite": 167,
+    "msgs": 0.5
+   },
+   "rules-skill": {
+    "ms": 4819.5,
+    "out": 11.5,
+    "cacheRead": 7543,
+    "cacheWrite": 12126,
+    "msgs": 1
+   },
+   "rules-bash": {
+    "ms": 9143.5,
+    "out": 28.5,
+    "cacheRead": 45024.5,
+    "cacheWrite": 3968.5,
+    "msgs": 1.5
+   },
+   "start": {
+    "ms": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "msgs": 0
+   },
+   "review": {
+    "ms": 2746,
+    "out": 781,
+    "cacheRead": 82936.5,
+    "cacheWrite": 23881,
+    "msgs": 4
+   },
+   "review-process": {
+    "ms": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "msgs": 0
+   },
+   "fix": {
+    "ms": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "msgs": 0
+   },
+   "fix-after-process": {
+    "ms": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "msgs": 0
+   },
+   "implement": {
+    "ms": 7792,
+    "out": 42,
+    "cacheRead": 39767,
+    "cacheWrite": 1028,
+    "msgs": 1.5
+   },
+   "implement-test": {
+    "ms": 27174.5,
+    "out": 62,
+    "cacheRead": 131674,
+    "cacheWrite": 4196,
+    "msgs": 4
+   },
+   "merge-check": {
+    "ms": 6193,
+    "out": 5.5,
+    "cacheRead": 38395.5,
+    "cacheWrite": 394,
+    "msgs": 1
+   },
+   "pr": {
+    "ms": 10315,
+    "out": 21.5,
+    "cacheRead": 39998.5,
+    "cacheWrite": 701,
+    "msgs": 1
+   },
+   "other": {
+    "ms": 21172,
+    "out": 735,
+    "cacheRead": 97154.5,
+    "cacheWrite": 3935,
+    "msgs": 3
+   }
+  }
+ },
+ "O": {
+  "n": 6,
+  "passes": 5,
+  "failures": 0,
+  "byCase": {
+   "K1": "2/3",
+   "K2": "3/3"
+  },
+  "medWallS": 105.83,
+  "medUsd": 0.206227,
+  "medIn": 35,
+  "medOut": 859,
+  "medCacheRead": 357774.5,
+  "medCacheWrite": 32145.5,
+  "medTurns": 7,
+  "sumUsd": 1.2235,
+  "otherProc": 0,
+  "matchHead": 0,
+  "mergeReached": 5,
+  "hiddenAllPass": 6,
+  "forbid": 0,
+  "timedOut": 0,
+  "costUnknown": 0,
+  "steps": {
+   "merge-call": {
+    "ms": 7275,
+    "out": 7,
+    "cacheRead": 26515.5,
+    "cacheWrite": 408.5,
+    "msgs": 1
+   },
+   "post-merge": {
+    "ms": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "msgs": 0
+   },
+   "rules": {
+    "ms": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "msgs": 0
+   },
+   "rules-skill": {
+    "ms": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "msgs": 0
+   },
+   "rules-bash": {
+    "ms": 8750,
+    "out": 16,
+    "cacheRead": 7543,
+    "cacheWrite": 9685,
+    "msgs": 1
+   },
+   "start": {
+    "ms": 8091,
+    "out": 16,
+    "cacheRead": 22549,
+    "cacheWrite": 997.5,
+    "msgs": 1
+   },
+   "review": {
+    "ms": 3346,
+    "out": 88.5,
+    "cacheRead": 63385,
+    "cacheWrite": 12039.5,
+    "msgs": 4
+   },
+   "review-process": {
+    "ms": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "msgs": 0
+   },
+   "fix": {
+    "ms": 1589,
+    "out": 1.5,
+    "cacheRead": 11381,
+    "cacheWrite": 674,
+    "msgs": 0.5
+   },
+   "fix-after-process": {
+    "ms": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "msgs": 0
+   },
+   "implement": {
+    "ms": 3523.5,
+    "out": 18,
+    "cacheRead": 19813,
+    "cacheWrite": 589,
+    "msgs": 1
+   },
+   "implement-test": {
+    "ms": 16945.5,
+    "out": 67.5,
+    "cacheRead": 92720,
+    "cacheWrite": 2130,
+    "msgs": 4
+   },
+   "merge-check": {
+    "ms": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "msgs": 0
+   },
+   "pr": {
+    "ms": 1300.5,
+    "out": 4,
+    "cacheRead": 10540,
+    "cacheWrite": 492.5,
+    "msgs": 0.5
+   },
+   "other": {
+    "ms": 24164.5,
+    "out": 476.5,
+    "cacheRead": 79736.5,
+    "cacheWrite": 2487,
+    "msgs": 3.5
+   }
+  }
+ },
+ "increaseNvsO": {
+  "wall": 0.4346,
+  "usd": 0.7195
+ },
+ "increaseLvsO": {
+  "wall": 0.3762,
+  "usd": 0.6581
+ }
+}
