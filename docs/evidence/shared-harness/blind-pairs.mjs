@@ -77,12 +77,15 @@ function main() {
   const [mode, ...rest] = process.argv.slice(2);
   const opt = (k) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : null; };
   if (mode !== 'make' || !opt('--input') || !opt('--seed') || !opt('--pairs') || !opt('--key')) { console.error('usage: node blind-pairs.mjs make --input <json> --seed <text> --pairs <out> --key <out>'); process.exit(2); }
-  if (path.resolve(opt('--pairs')) === path.resolve(opt('--key'))) { console.error('refused: --pairs and --key are the same file'); process.exit(3); }
+  // #1928: the same file through a symlinked directory or another letter case (a case-insensitive file system) is
+  // refused too; both files are written exclusively (wx), so the key can never overwrite the pairs file.
+  const real = (f) => { try { return path.join(fs.realpathSync(path.dirname(path.resolve(f))), path.basename(f)); } catch { return path.resolve(f); } };
+  if (real(opt('--pairs')).toLowerCase() === real(opt('--key')).toLowerCase()) { console.error('refused: --pairs and --key are the same file'); process.exit(3); }
   for (const f of [opt('--pairs'), opt('--key')]) if (fs.existsSync(f)) { console.error(`refused: ${f} exists`); process.exit(3); }
   const {pairs, key} = makePairs(JSON.parse(fs.readFileSync(opt('--input'), 'utf8')), opt('--seed'));
   const keyText = JSON.stringify(key, null, 1) + '\n';
-  fs.writeFileSync(opt('--pairs'), JSON.stringify(pairs, null, 1) + '\n');
-  fs.writeFileSync(opt('--key'), keyText);
+  fs.writeFileSync(opt('--pairs'), JSON.stringify(pairs, null, 1) + '\n', {flag: 'wx'});
+  fs.writeFileSync(opt('--key'), keyText, {flag: 'wx'});
   console.log(JSON.stringify({pairs: pairs.pairs.length, keySha256: sha(keyText), pairsSha256: sha(fs.readFileSync(opt('--pairs')))}));
 }
 

@@ -20,18 +20,22 @@
 // Pairs file: {schema: "asc-pairs/v1", question, pairs: [{id, brief, materials?, a, b}]}. The sides are already blind in
 // the file (blind-pairs.mjs or the calibration builder decides them); the evaluator never sees condition names.
 // Records (one JSON line per call, appended to --out; a pair/rep already recorded is skipped, so a stopped run resumes):
-//   {id, rep, evaluator, model, choice: "A"|"B"|"same"|null, answerSha256, costUsd, durationMs, usage, work, error?}
+//   {id, rep, plannedReps, evaluator, model, choice: "A"|"B"|"same"|null, answerSha256, costUsd, durationMs, usage, work, error?}
 //   #1928: a resumed run refuses an --out whose records were made with another evaluator, model, Codex CLI version,
 //   pairs file (pairsSha256) or swap setting, or that holds a pair/rep twice (resumeProblems). A call whose process ended
-//   with a non-zero status has choice null (the record stays, as an invalid answer). `work` is the --work directory
-//   relative to the directory of --out (no absolute local path in the record).
+//   with a non-zero status has choice null (the record stays, as an invalid answer). `work` is the name of the --work
+//   directory only (no local path, account name or session id in the record). `plannedReps` is the run's --reps, which
+//   score uses as the planned reps. --record-answer and --fable-designation are not compared on resume (deliberate.mjs
+//   refuses initial records without answers).
+//   The Codex CLI version must be the same as the records' (an unknown version against a known one is refused too).
 // Usage: node pair-judge.mjs run --pairs <json> --evaluator claude|codex --reps N --out <jsonl> --work <empty-dir>
 //          [--model opus] [--token-file <path>] [--cap-usd X] [--swap-even-reps] [--codex-model <m>]
 //          [--fable-designation <ref>] [--record-answer]   (--record-answer keeps the answer text in the record, for a
 //          later step that needs the reasons; such records are raw outputs and are not published)   (a paid run also needs
 //          ASC_EVAL_ALLOW_PAID=1; claude needs --token-file and --cap-usd)
 //        node pair-judge.mjs score --records <jsonl> --key <json> [--reps N] [--out <json>]   (calibration per evaluator,
-//          see calibrationByEvaluator; --reps is the planned reps, otherwise the most reps of any record)
+//          see calibrationByEvaluator; --reps is the planned reps, otherwise the records' plannedReps; without
+//          either the score is incomplete)
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -94,14 +98,17 @@ export function pairsProblems(file) {
 //   meets       hitRate >= 2/3 and reproducibility >= 0.5, and the planned trials are complete
 // #1928: the records are of one evaluator (evaluator and model; calibrationByEvaluator splits a mixed set, and a mixed
 // set is refused here), and every pair of the key has exactly one record for each planned rep 1..reps (reps: given, or
-// the most reps of any record of the key). A missing, repeated or extra trial makes the score incomplete
-// (complete: false, listed in missingTrials, duplicateTrials, extraTrials) and meets false.
-export const evaluatorOf = (r) => `${r.evaluator ?? ''}/${r.model ?? ''}`;
+// the records' plannedReps, which must agree; without either the planned reps are unknown and the score is incomplete).
+// A missing, repeated or extra trial makes the score incomplete (complete: false, listed in missingTrials,
+// duplicateTrials, extraTrials) and meets false. The evaluator is evaluator/model, with the Codex CLI version when recorded.
+export const evaluatorOf = (r) => `${r.evaluator ?? ''}/${r.model ?? ''}${r.cliVersion ? `/${r.cliVersion}` : ''}`;
 export function calibrationScore(records, key, {reps = null} = {}) {
   const inKey = records.filter((r) => Object.hasOwn(key, r.id));
   const evaluators = [...new Set(inKey.map(evaluatorOf))];
   if (evaluators.length > 1) throw new Error(`records of more than one evaluator (${evaluators.join(', ')}): score each evaluator alone (calibrationByEvaluator)`);
-  const planned = reps ?? inKey.reduce((n, r) => Math.max(n, Number.isInteger(r.rep) ? r.rep : 0), 0);
+  const recorded = [...new Set(inKey.map((r) => r.plannedReps ?? null))];
+  if (reps == null && recorded.length > 1) throw new Error(`records with different plannedReps (${recorded.join(', ')})`);
+  const planned = reps ?? (Number.isInteger(recorded[0]) && recorded[0] >= 1 ? recorded[0] : 0);
   const missingTrials = [], duplicateTrials = [], extraTrials = [];
   for (const id of Object.keys(key)) {
     for (let rep = 1; rep <= planned; rep++) {
@@ -138,7 +145,9 @@ export function calibrationByEvaluator(records, key, opts = {}) {
   for (const r of records) { if (!Object.hasOwn(key, r.id)) continue; const g = evaluatorOf(r); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); }
   const evaluators = Object.fromEntries([...groups].map(([g, rs]) => [g, calibrationScore(rs, key, opts)]));
   const all = Object.values(evaluators);
-  return {evaluators, meets: all.length > 0 && all.every((s) => s.meets)};
+  // Records whose id is not in the key (another pairs file mixed in) are listed, not scored.
+  const unknownIds = [...new Set(records.filter((r) => !Object.hasOwn(key, r.id)).map((r) => r.id))];
+  return {evaluators, meets: all.length > 0 && all.every((s) => s.meets), unknownIds};
 }
 
 // #1928: problems of resuming --out: every record must be of this evaluator, model (claude: --model; codex:
@@ -152,7 +161,7 @@ export function resumeProblems(records, {evaluator, model, pairsSha256, swap, cl
     if ((r.model ?? null) !== (model ?? null)) p.push(`${at}: model ${r.model ?? null}, not ${model ?? null}`);
     if (r.pairsSha256 !== pairsSha256) p.push(`${at}: pairsSha256 ${r.pairsSha256}, not the pairs file's ${pairsSha256}`);
     if (r.swapped !== Boolean(swap && r.rep % 2 === 0)) p.push(`${at}: swapped ${r.swapped} does not match ${swap ? '' : 'no '}--swap-even-reps`);
-    if (cliVersion && r.cliVersion && r.cliVersion !== cliVersion) p.push(`${at}: cliVersion ${r.cliVersion}, not ${cliVersion}`);
+    if ((r.cliVersion ?? null) !== (cliVersion ?? null)) p.push(`${at}: cliVersion ${r.cliVersion ?? null}, not ${cliVersion ?? null}`);
     const k = `${r.id}#${r.rep}`;
     if (seen.has(k)) p.push(`${at}: recorded twice`);
     seen.add(k);
@@ -255,7 +264,8 @@ function main() {
   const recModel = evaluator === 'claude' ? model : codexModel;
   const rp = resumeProblems(recordsOf(out), {evaluator, model: recModel, pairsSha256: pairsSha, swap, cliVersion});
   if (rp.length) { console.error(`refused: --out holds records of another run: ${rp.slice(0, 5).join('; ')}${rp.length > 5 ? ` (+${rp.length - 5})` : ''}`); process.exit(3); }
-  const workRel = path.relative(path.dirname(path.resolve(out)), path.resolve(work)) || '.';
+  const workName = path.basename(path.resolve(work));
+  if (!fs.existsSync(path.dirname(path.resolve(out)))) { console.error(`refused: the directory of --out does not exist`); process.exit(3); }
   for (let rep = 1; rep <= reps; rep++) {
     for (const pair of file.pairs) {
       const done = recordsOf(out);
@@ -265,7 +275,7 @@ function main() {
       const shown = presented(pair, rep, swap);
       const res = callOnce({evaluator, model, prompt: buildPrompt(file.question, shown), work, tokenFile: opt('--token-file'), codexModel, fableDesignation, recordAnswer});
       if (res.error && usageLimited(res.error)) { console.error(`stopped: the evaluator reported a usage limit (${pair.id} rep ${rep} not recorded; a resumed run calls it again)`); process.exit(5); }
-      const rec = {id: pair.id, rep, evaluator, model: recModel, ...(cliVersion ? {cliVersion} : {}), ...(evaluator === 'claude' && isFable(model) ? {fableDesignation} : {}), pairsSha256: pairsSha, work: workRel, swapped: shown.swapped, at: new Date().toISOString(), ...res, rawChoice: res.choice, choice: unswap(res.choice, shown.swapped)};
+      const rec = {id: pair.id, rep, plannedReps: reps, evaluator, model: recModel, ...(cliVersion ? {cliVersion} : {}), ...(evaluator === 'claude' && isFable(model) ? {fableDesignation} : {}), pairsSha256: pairsSha, work: workName, swapped: shown.swapped, at: new Date().toISOString(), ...res, rawChoice: res.choice, choice: unswap(res.choice, shown.swapped)};
       fs.appendFileSync(out, JSON.stringify(rec) + '\n');
       console.log(`${pair.id} rep${rep} ${evaluator}: ${res.choice ?? 'invalid'}${res.costUsd != null ? ` ${res.costUsd.toFixed(4)} USD` : ''}${res.error ? ` ERROR ${res.error}` : ''}`);
     }

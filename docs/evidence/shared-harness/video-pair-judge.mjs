@@ -201,7 +201,7 @@ function main() {
     if (evaluator === 'claude' && prior + spentOf(done) >= cap) { console.error(`stopped: the cap ${cap} USD is reached`); process.exitCode = 3; return; }
     const prompt = buildPrompt(file.question, j.pair, j.rep, j.previous ?? null);
     const r = call(prompt), ans = parseAnswer(r.text);
-    record({stage: j.stage, id: j.pair.id, rep: j.rep, evaluator, model: r.model, rawChoice: ans.choice, choice: r.isError ? null : toFile(ans.choice, j.rep), reason: ans.reason,
+    record({stage: j.stage, id: j.pair.id, rep: j.rep, evaluator, model: r.model, rawChoice: r.isError ? null : ans.choice, choice: r.isError ? null : toFile(ans.choice, j.rep), reason: r.isError ? null : ans.reason,
       answerSha256: sha(r.text ?? ''), costUsd: r.costUsd, durationMs: r.durationMs, pairsSha256: pairsSha, requestedModel: model ?? null, ...(RESTRICTED.test(model ?? '') ? {ownerDesignation: owner} : {}), ...(r.error ? {error: r.error} : {})});
     if (r.error && /usage limit|rate limit|limit reached/i.test(r.error)) { console.error('stopped: usage limit'); process.exitCode = 4; return; }
   }

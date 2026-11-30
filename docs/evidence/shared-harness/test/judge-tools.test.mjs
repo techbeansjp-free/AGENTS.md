@@ -53,28 +53,38 @@ test('#1928 pair-judge: the calibration is scored per evaluator; a mixed set is 
   const recs = [r('claude', 'opus', 'd1', 1, 'A'), r('claude', 'opus', 'd1', 2, 'A'), r('claude', 'opus', 'c1', 1, 'same'), r('claude', 'opus', 'c1', 2, 'same'),
     r('codex', 'm', 'd1', 1, 'B'), r('codex', 'm', 'd1', 2, 'B'), r('codex', 'm', 'c1', 1, 'same'), r('codex', 'm', 'c1', 2, 'same')];
   assert.throws(() => calibrationScore(recs, key), /more than one evaluator/);
-  const by = calibrationByEvaluator(recs, key);
+  const by = calibrationByEvaluator([...recs, r('codex', 'm', 'zz', 1, 'A')], key, {reps: 2});
+  assert.deepEqual(by.unknownIds, ['zz'], 'a record of another pairs file is listed');
   assert.deepEqual(Object.keys(by.evaluators).sort(), ['claude/opus', 'codex/m']);
   assert.equal(by.evaluators['claude/opus'].hitRate, 1);
   assert.equal(by.evaluators['codex/m'].hitRate, 0);
   assert.equal(by.meets, false);
   // The same evaluator with another model is another evaluator.
   assert.throws(() => calibrationScore([...recs.slice(0, 3), r('claude', 'sonnet', 'c1', 2, 'same')], key), /more than one evaluator/);
-  assert.equal(calibrationByEvaluator(recs.slice(0, 4), key).meets, true);
+  assert.equal(calibrationByEvaluator(recs.slice(0, 4), key, {reps: 2}).meets, true);
   assert.equal(calibrationByEvaluator([], key).meets, false);
+  // Codex runs of different CLI versions are different evaluators (review r1 L3).
+  const cv = (v, id, rep) => ({evaluator: 'codex', model: null, cliVersion: v, id, rep, choice: 'same', plannedReps: 1});
+  assert.deepEqual(Object.keys(calibrationByEvaluator([cv('1', 'c1', 1), cv('2', 'd1', 1)], key).evaluators).sort(), ['codex//1', 'codex//2']);
 });
 
 test('#1928 pair-judge: a missing, repeated or extra planned trial makes the calibration incomplete', () => {
   const key = {d1: {original: 'A', kind: 'degraded'}, d2: {original: 'B', kind: 'degraded'}};
   const full = [{id: 'd1', rep: 1, choice: 'A'}, {id: 'd1', rep: 2, choice: 'A'}, {id: 'd2', rep: 1, choice: 'B'}, {id: 'd2', rep: 2, choice: 'B'}];
-  const ok = calibrationScore(full, key);
+  const ok = calibrationScore(full, key, {reps: 2});
   assert.deepEqual([ok.complete, ok.meets, ok.plannedReps], [true, true, 2]);
-  const lost = calibrationScore(full.slice(0, 3), key);
+  const lost = calibrationScore(full.slice(0, 3), key, {reps: 2});
   assert.deepEqual([lost.complete, lost.meets, lost.missingTrials], [false, false, ['d2#2']]);
-  const onlyOne = calibrationScore(full.slice(0, 2), key);
+  // Review r1 M1: without --reps the planned reps come from the records' plannedReps, never from the most reps seen.
+  const stopped = full.map((x) => ({...x, plannedReps: 3}));
+  assert.deepEqual([calibrationScore(stopped, key).complete, calibrationScore(stopped, key).missingTrials], [false, ['d1#3', 'd2#3']]);
+  assert.equal(calibrationScore(full.map((x) => ({...x, plannedReps: 2})), key).complete, true);
+  assert.deepEqual([calibrationScore(full, key).complete, calibrationScore(full, key).meets], [false, false], 'planned reps unknown');
+  assert.throws(() => calibrationScore([{...full[0], plannedReps: 2}, ...full.slice(1).map((x) => ({...x, plannedReps: 3}))], key), /different plannedReps/);
+  const onlyOne = calibrationScore(full.slice(0, 2), key, {reps: 2});
   assert.deepEqual([onlyOne.meets, onlyOne.missingTrials], [false, ['d2#1', 'd2#2']], 'a pair of the key with no record is missing');
   assert.deepEqual(calibrationScore(full, key, {reps: 3}).missingTrials, ['d1#3', 'd2#3'], 'the planned reps, when given');
-  assert.deepEqual(calibrationScore([...full, full[0]], key).duplicateTrials, ['d1#1']);
+  assert.deepEqual(calibrationScore([...full, full[0]], key, {reps: 2}).duplicateTrials, ['d1#1']);
   assert.deepEqual(calibrationScore(full, key, {reps: 1}).extraTrials, ['d1#2', 'd2#2']);
   assert.equal(calibrationScore([], key).complete, false);
 });
@@ -120,18 +130,33 @@ test('#1928 pair-judge: a non-zero exit leaves no choice (claude and codex stubs
   });
 });
 
-test('#1928 pair-judge: the pairs file is read once, its sha256 recorded, and work is relative to --out', () => {
+test('#1928 pair-judge: the pairs file is read once, its sha256 recorded, work is only a name, plannedReps recorded', () => {
   const src = fs.readFileSync(path.join(H, 'pair-judge.mjs'), 'utf8');
   assert.equal(src.split("readFileSync(opt('--pairs')").length - 1, 1, 'one read of the pairs file');
   withBin('sha', (d) => {
     stubClaude(path.join(d, 'bin'));
-    const {r, out} = judgeRun(d, ['--evaluator', 'claude', '--model', 'opus', '--reps', '1']);
-    assert.equal(r.status, 0, r.stderr);
-    for (const x of lines(out)) {
-      assert.equal(x.pairsSha256, sha(fs.readFileSync(path.join(d, 'pairs.json'))));
-      assert.equal(x.work, path.join('..', 'work'));
-      assert.ok(!path.isAbsolute(x.work));
-    }
+    // Review r1 H1: --out in another temporary directory than --work; no part of the local path reaches the record.
+    const other = tmp('out');
+    try {
+      const {r, out} = judgeRun(d, ['--evaluator', 'claude', '--model', 'opus', '--reps', '1'], {out: path.join(other, 'claude.jsonl')});
+      assert.equal(r.status, 0, r.stderr);
+      for (const x of lines(out)) {
+        assert.equal(x.pairsSha256, sha(fs.readFileSync(path.join(d, 'pairs.json'))));
+        assert.equal(x.work, 'work');
+        assert.equal(x.plannedReps, 1);
+        for (const part of [os.userInfo().username, path.basename(d), ...fs.realpathSync(os.tmpdir()).split(path.sep).filter((x) => x.length >= 6)]) assert.ok(!JSON.stringify(x).includes(part), part);
+      }
+    } finally { fs.rmSync(other, {recursive: true, force: true}); }
+  });
+  // Review r1 L5: a missing directory of --out is refused before any call.
+  withBin('nodir', (d) => {
+    fs.writeFileSync(path.join(d, 'bin', 'claude'), '#!/bin/sh\ntouch "$0.called"\nexit 1\n', {mode: 0o755});
+    fs.writeFileSync(path.join(d, 'pairs.json'), JSON.stringify(PAIRS)); fs.writeFileSync(path.join(d, 'token'), 't');
+    const work = path.join(d, 'work'); fs.mkdirSync(work);
+    const r = spawnSync(process.execPath, [path.join(H, 'pair-judge.mjs'), 'run', '--pairs', path.join(d, 'pairs.json'), '--evaluator', 'claude', '--model', 'opus', '--reps', '1',
+      '--out', path.join(d, 'missing', 'o.jsonl'), '--work', work, '--token-file', path.join(d, 'token'), '--cap-usd', '1'], {encoding: 'utf8', env: {...process.env, ASC_EVAL_ALLOW_PAID: '1', PATH: `${path.join(d, 'bin')}:${process.env.PATH}`}});
+    assert.equal(r.status, 3); assert.match(r.stderr, /directory of --out/);
+    assert.equal(fs.existsSync(path.join(d, 'bin', 'claude.called')), false, 'no call');
   });
 });
 
@@ -146,6 +171,8 @@ test('#1928 pair-judge: a resume refuses records of another pairs file, model, e
   assert.match(resumeProblems([rec({rep: 2, swapped: true})], {...base, swap: false}).join(), /swap/);
   assert.match(resumeProblems([rec({}), rec({})], base).join(), /twice/);
   assert.match(resumeProblems([rec({cliVersion: 'a'})], {...base, cliVersion: 'b'}).join(), /cliVersion/);
+  assert.match(resumeProblems([rec({cliVersion: 'a'})], base).join(), /cliVersion/, 'review r1 L2: an unknown version against a known one');
+  assert.match(resumeProblems([rec({})], {...base, cliVersion: 'b'}).join(), /cliVersion/);
   withBin('resume', (d) => {
     stubClaude(path.join(d, 'bin'));
     const first = judgeRun(d, ['--evaluator', 'claude', '--model', 'opus', '--reps', '2', '--swap-even-reps']);
@@ -186,6 +213,16 @@ test('#1928 blind-pairs: own properties only, at most MAX_ITEMS items, --pairs a
     const r = spawnSync(process.execPath, [path.join(H, 'blind-pairs.mjs'), 'make', '--input', path.join(d, 'in.json'), '--seed', 's', '--pairs', path.join(d, 'x.json'), '--key', path.join(d, '.', 'x.json')], {encoding: 'utf8'});
     assert.equal(r.status, 3); assert.match(r.stderr, /same file/);
     assert.equal(fs.existsSync(path.join(d, 'x.json')), false);
+    // Review r1 M2: another letter case and a symlinked directory are the same file too.
+    fs.symlinkSync(d, path.join(d, 'link'));
+    for (const key of [path.join(d, 'X.JSON'), path.join(d, 'link', 'x.json')]) {
+      const s = spawnSync(process.execPath, [path.join(H, 'blind-pairs.mjs'), 'make', '--input', path.join(d, 'in.json'), '--seed', 's', '--pairs', path.join(d, 'x.json'), '--key', key], {encoding: 'utf8'});
+      assert.equal(s.status, 3, key); assert.match(s.stderr, /same file/);
+      assert.equal(fs.existsSync(path.join(d, 'x.json')), false);
+    }
+    const ok = spawnSync(process.execPath, [path.join(H, 'blind-pairs.mjs'), 'make', '--input', path.join(d, 'in.json'), '--seed', 's', '--pairs', path.join(d, 'p.json'), '--key', path.join(d, 'k.json')], {encoding: 'utf8'});
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.doesNotMatch(fs.readFileSync(path.join(d, 'p.json'), 'utf8'), /"K"|"B"/);
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
 
@@ -193,14 +230,15 @@ test('#1928 launch check: a tool under a path with a space still runs its main',
   const d = tmp('space'), sp = path.join(d, 'dir with space');
   try {
     fs.mkdirSync(sp);
-    for (const f of ['blind-pairs.mjs', 'text-check.mjs', 'video-pair-judge.mjs']) fs.copyFileSync(path.join(H, f), path.join(sp, f));
+    // pair-judge.mjs imports guard.mjs and config.mjs, so every module is copied (review r1 L6: pair-judge is launched too).
+    for (const f of fs.readdirSync(H).filter((x) => x.endsWith('.mjs'))) fs.copyFileSync(path.join(H, f), path.join(sp, f));
     // Without arguments each main prints its usage or an error and exits non-zero; a skipped main would exit 0 silently.
-    for (const f of ['blind-pairs.mjs', 'text-check.mjs', 'video-pair-judge.mjs']) {
+    for (const f of ['pair-judge.mjs', 'blind-pairs.mjs', 'text-check.mjs', 'video-pair-judge.mjs']) {
       const r = spawnSync(process.execPath, [path.join(sp, f)], {encoding: 'utf8'});
       assert.notEqual(r.status, 0, f);
       assert.ok((r.stderr ?? '').length > 0, f);
     }
-    const f = path.join(sp, 'pair-judge.mjs'); fs.writeFileSync(f, '');
+    const f = path.join(sp, 'empty.mjs'); fs.writeFileSync(f, '');
     assert.equal(isMain(pathToFileURL(f).href, f), true);
     assert.equal(isMain(pathToFileURL(f).href, path.join(d, 'other.mjs')), false);
     assert.equal(isMain(pathToFileURL(f).href, undefined), false);
@@ -233,6 +271,7 @@ test('#1928 video-pair-judge: last-line answers, --reps, resume checks and a non
     const recs = lines(path.join(d, 'out.jsonl'));
     assert.equal(recs.length, 1);
     assert.equal(recs[0].choice, null); assert.match(recs[0].error, /exit 1/);
+    assert.deepEqual([recs[0].rawChoice, recs[0].reason], [null, null], 'review r1 L1: a failed call shows no earlier judgement to the deliberation');
     assert.equal(recs[0].pairsSha256, sha(fs.readFileSync(path.join(d, 'pairs.json'))));
     fs.writeFileSync(path.join(d, 'pairs.json'), JSON.stringify({...pairs, question: 'other'}));
     const again = run(['--reps', '1']);

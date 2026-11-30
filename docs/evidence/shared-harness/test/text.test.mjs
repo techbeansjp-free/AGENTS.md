@@ -128,7 +128,7 @@ test('pair-judge: calibration score (hit rate, reproducibility, controls, missin
     {id: 'd2', rep: 1, choice: 'B'}, {id: 'd2', rep: 2, choice: null},
     {id: 'c1', rep: 1, choice: 'same'}, {id: 'c1', rep: 2, choice: 'A'}, {id: 'zz', rep: 1, choice: 'A'},
   ];
-  const s = calibrationScore(recs, key);
+  const s = calibrationScore(recs, key, {reps: 2});
   assert.equal(s.hitRate, 0.75);
   assert.equal(s.pairHits, 1);
   assert.equal(s.reproducibility, 0.3333);
@@ -136,8 +136,8 @@ test('pair-judge: calibration score (hit rate, reproducibility, controls, missin
   assert.equal(s.missing, 1);
   assert.equal(s.meets, false);
   // #1928: two records of one pair are not a complete calibration (the other pairs' planned trials are missing).
-  assert.equal(calibrationScore(recs.slice(0, 2), key).meets, false);
-  assert.equal(calibrationScore(recs.slice(0, 2), key).complete, false);
+  assert.equal(calibrationScore(recs.slice(0, 2), key, {reps: 2}).meets, false);
+  assert.equal(calibrationScore(recs.slice(0, 2), key, {reps: 2}).complete, false);
   assert.equal(s.complete, true);
 });
 
