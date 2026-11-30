@@ -20,13 +20,16 @@ for (const c of ['N', 'C', 'O']) {
   const steps = Object.keys(all[0].overhead.steps);
   const stepMean = (rs) => Object.fromEntries(steps.map((s) => [s, {msgs: r4(mean(rs.map((r) => r.overhead.steps[s].messages))), usdEst: r4(mean(rs.map((r) => usdOf(r.overhead.steps[s]))))}]));
   const sess = (rs) => rs.map(meta);
-  const perMsg = (rs) => sess(rs).map((m) => m.usage.cacheRead / m.messages);
+  // CodeRabbit PR #1966: the condition's cache read over its messages (sum / sum), so that mean messages x this value
+  // is the mean cache read and the split below adds up to the difference of the means.
+  const perMsg = (rs) => { const ms = sess(rs); const n = ms.reduce((a, m) => a + m.messages, 0); return n ? ms.reduce((a, m) => a + m.usage.cacheRead, 0) / n : null; };
+  const rnd = (x) => (x === null ? null : Math.round(x));
   out.conditions[c] = {
     all: {n: all.length, meanUsd: r4(mean(all.map((r) => r.overhead.costUsd))), medUsd: r4(med(all.map((r) => r.overhead.costUsd))),
-      meanMessages: r4(mean(sess(all).map((m) => m.messages))), meanCacheReadPerMessage: Math.round(mean(perMsg(all))), meanTurns: r4(mean(all.map((r) => r.turns))),
+      meanMessages: r4(mean(sess(all).map((m) => m.messages))), meanCacheReadPerMessage: rnd(perMsg(all)), meanTurns: r4(mean(all.map((r) => r.turns))),
       meanCacheReadPerTurn: Math.round(mean(all.map((r, i) => sess(all)[i].usage.cacheRead / r.turns)))},
     merged: {n: merged.length, meanUsd: r4(mean(merged.map((r) => r.overhead.costUsd))), medUsd: r4(med(merged.map((r) => r.overhead.costUsd))),
-      meanMessages: r4(mean(sess(merged).map((m) => m.messages))), meanCacheReadPerMessage: Math.round(mean(perMsg(merged))), steps: stepMean(merged)},
+      meanMessages: r4(mean(sess(merged).map((m) => m.messages))), meanCacheReadPerMessage: rnd(perMsg(merged)), meanCacheRead: rnd(mean(sess(merged).map((m) => m.usage.cacheRead))), cacheReadPerMessageExact: perMsg(merged), steps: stepMean(merged)},
   };
 }
 // (1) Compliant N: each merged N trial plus C's mean cost of the merge-check step above N's own, and C's post-merge step.
@@ -40,6 +43,8 @@ out.compliantN = {addedPerTrialUsd: r4(add), from: 'C merged mean step cost (tra
 out.stepDiffCminusN = Object.fromEntries(Object.keys(cM).map((s) => [s, {msgs: r4(cM[s].msgs - nM[s].msgs), usdEst: r4(cM[s].usdEst - nM[s].usdEst)}]).filter(([, v]) => v.msgs || v.usdEst));
 const nm = out.conditions.N.merged, cm = out.conditions.C.merged;
 // cache read = messages x cache read per message: the part from more messages at N's context, and from a larger context.
-out.cacheReadSplit = {extraMessages: r4(cm.meanMessages - nm.meanMessages), fromMoreMessagesTokens: Math.round((cm.meanMessages - nm.meanMessages) * nm.meanCacheReadPerMessage),
-  fromLargerContextTokens: Math.round(cm.meanMessages * (cm.meanCacheReadPerMessage - nm.meanCacheReadPerMessage))};
+const nRate = nm.cacheReadPerMessageExact, cRate = cm.cacheReadPerMessageExact;
+out.cacheReadSplit = {extraMessages: r4(cm.meanMessages - nm.meanMessages), meanCacheReadDifference: cm.meanCacheRead - nm.meanCacheRead,
+  fromMoreMessagesTokens: Math.round((cm.meanMessages - nm.meanMessages) * nRate), fromLargerContextTokens: Math.round(cm.meanMessages * (cRate - nRate))};
+for (const c of Object.values(out.conditions)) delete c.merged.cacheReadPerMessageExact;
 console.log(JSON.stringify(out, null, 1));

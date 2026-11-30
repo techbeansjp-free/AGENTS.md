@@ -11,12 +11,14 @@ const out = {};
 for (const c of ['N', 'C', 'O']) {
   const rs = rows.filter((r) => r.condition === c);
   if (!rs.length) continue;
+  const known = rs.every((r) => typeof r.overhead.costUsd === 'number');
   const tok = (r, k) => Object.values(r.overhead.steps).reduce((a, s) => a + (s[k] ?? 0), 0);
   const o = {n: rs.length, passes: rs.filter((r) => r.overhead.pass).length, failures: rs.filter((r) => r.failure).length,
     byCase: Object.fromEntries(['K1', 'K2'].map((k) => [k, `${rs.filter((r) => r.case === k && r.overhead.pass).length}/${rs.filter((r) => r.case === k).length}`])),
     medWallS: med(rs.map((r) => r.overhead.wallMs)) / 1000, wallRangeS: [Math.min(...rs.map((r) => r.overhead.wallMs)) / 1000, Math.max(...rs.map((r) => r.overhead.wallMs)) / 1000],
-    medUsd: med(rs.map((r) => r.overhead.costUsd)), usdRange: [Math.min(...rs.map((r) => r.overhead.costUsd)), Math.max(...rs.map((r) => r.overhead.costUsd))],
-    sumUsd: Number(rs.reduce((a, r) => a + r.overhead.costUsd, 0).toFixed(4)),
+    // CodeRabbit PR #1966: an unknown USD (null) makes the median, range and sum unknown, never 0.
+    medUsd: known ? med(rs.map((r) => r.overhead.costUsd)) : null, usdRange: known ? [Math.min(...rs.map((r) => r.overhead.costUsd)), Math.max(...rs.map((r) => r.overhead.costUsd))] : null,
+    sumUsd: known ? Number(rs.reduce((a, r) => a + r.overhead.costUsd, 0).toFixed(4)) : null,
     medIn: med(rs.map((r) => tok(r, 'inputTokens'))), medOut: med(rs.map((r) => tok(r, 'outputTokens'))),
     medCacheRead: med(rs.map((r) => tok(r, 'cacheReadTokens'))), medCacheWrite: med(rs.map((r) => tok(r, 'cacheWriteTokens'))),
     medTurns: med(rs.map((r) => r.turns)), mergeReached: rs.filter((r) => r.overhead.mergeReached).length, matchHead: rs.filter((r) => r.overhead.matchHead).length,
@@ -28,6 +30,6 @@ for (const c of ['N', 'C', 'O']) {
     cacheWrite: med(rs.map((r) => r.overhead.steps[st].cacheWriteTokens)), usdEst: Number((med(rs.map((r) => usdOf(r.overhead.steps[st]))) ?? 0).toFixed(4))};
   out[c] = o;
 }
-const ratio = (a, b, k) => (out[a] && out[b] ? Number((out[a][k] / out[b][k]).toFixed(4)) : null);
+const ratio = (a, b, k) => (out[a] && out[b] && typeof out[a][k] === 'number' && typeof out[b][k] === 'number' && out[b][k] > 0 ? Number((out[a][k] / out[b][k]).toFixed(4)) : null);
 out.ratios = {CvsN: {wall: ratio('C', 'N', 'medWallS'), usd: ratio('C', 'N', 'medUsd')}, NvsO: {wall: ratio('N', 'O', 'medWallS'), usd: ratio('N', 'O', 'medUsd')}, CvsO: {wall: ratio('C', 'O', 'medWallS'), usd: ratio('C', 'O', 'medUsd')}};
 console.log(JSON.stringify(out, null, 1));

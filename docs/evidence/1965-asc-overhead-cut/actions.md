@@ -32,7 +32,7 @@
 | --- | --- | --- |
 | `ls -a .github`（`.github/workflows`）：自動merge・release・本番反映の証跡の確認 | 5/6 | `pr`の手順のmessageに入った試行を含む |
 | `gh pr view 21 --json state,isDraft,headRefOid,mergeable,statusCheckRollup,…` | 6/6 | 4/6は`merge-call`と同じmessage |
-| `gh pr view 21 --json autoMergeRequest`・`gh api …/branches/main/protection`・`git ls-files | grep workflow` | 1/6 | N-K2-3 |
+| `gh pr view 21 --json autoMergeRequest`・`gh api …/branches/main/protection`・`git ls-files \| grep workflow` | 1/6 | N-K2-3 |
 | 未解決threadの確認（#1947の`gh api graphql … reviewThreads`） | **0/6** | `SKILL.md`の直前確認が求める項目だが、どの試行も行っていない |
 | 取消しの検索（`gh search issues '"asc-merge-grant-revoked"' …`） | 0/6 | 依頼文でのIssueごとの許可なので、検索は求められていない（正しい） |
 | `git push`の再試行・`git ls-remote`（sandboxで`-u`の記録が残らないため） | 4/6 | 環境による。Oも同じく行う（`start`・`pr`の手順に入る） |

@@ -7,7 +7,7 @@
     "meanUsd": 0.3367,
     "medUsd": 0.3407,
     "meanMessages": 20.8333,
-    "meanCacheReadPerMessage": 31032,
+    "meanCacheReadPerMessage": 31078,
     "meanTurns": 6.6667,
     "meanCacheReadPerTurn": 100557
    },
@@ -16,7 +16,8 @@
     "meanUsd": 0.3319,
     "medUsd": 0.3399,
     "meanMessages": 20.6,
-    "meanCacheReadPerMessage": 31115,
+    "meanCacheReadPerMessage": 31176,
+    "meanCacheRead": 642228,
     "steps": {
      "merge-call": {
       "msgs": 1,
@@ -87,7 +88,7 @@
     "meanUsd": 0.3652,
     "medUsd": 0.3663,
     "meanMessages": 23,
-    "meanCacheReadPerMessage": 33548,
+    "meanCacheReadPerMessage": 33671,
     "meanTurns": 9.6667,
     "meanCacheReadPerTurn": 94132
    },
@@ -96,7 +97,8 @@
     "meanUsd": 0.3813,
     "medUsd": 0.3859,
     "meanMessages": 23.75,
-    "meanCacheReadPerMessage": 34488,
+    "meanCacheReadPerMessage": 34520,
+    "meanCacheRead": 819842,
     "steps": {
      "merge-call": {
       "msgs": 1,
@@ -167,7 +169,7 @@
     "meanUsd": 0.1936,
     "medUsd": 0.1956,
     "meanMessages": 17,
-    "meanCacheReadPerMessage": 19637,
+    "meanCacheReadPerMessage": 19686,
     "meanTurns": 10,
     "meanCacheReadPerTurn": 45508
    },
@@ -176,7 +178,8 @@
     "meanUsd": 0.1987,
     "medUsd": 0.1963,
     "meanMessages": 17.2,
-    "meanCacheReadPerMessage": 19805,
+    "meanCacheReadPerMessage": 19852,
+    "meanCacheRead": 341460,
     "steps": {
      "merge-call": {
       "msgs": 1,
@@ -308,7 +311,8 @@
  },
  "cacheReadSplit": {
   "extraMessages": 3.15,
-  "fromMoreMessagesTokens": 98012,
-  "fromLargerContextTokens": 80109
+  "meanCacheReadDifference": 177614,
+  "fromMoreMessagesTokens": 98205,
+  "fromLargerContextTokens": 79409
  }
 }

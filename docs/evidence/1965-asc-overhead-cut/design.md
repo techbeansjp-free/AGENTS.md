@@ -16,7 +16,7 @@ USDは[actions.md](actions.md)の内訳からの概算（Nの中央値0.355 USD�
 | F | Skillの入口（`.claude/skills/asc/SKILL.md`）が本文を直接返す（`Read`を1回減らす） | 0。6/6で本文の`Read`は`docs/rules.md`の`cat`と同じmessageで並べて呼ばれ、messageは増えていない（actions.md） | 中 | 採らない |
 | G | 文言の短縮 | #1931で入力tokenが−2.3% | — | 対象外（Issue #1965） |
 
-**採る案（候補。測定の条件名はC）＝A＋B（読取り専用）。** 設計レビュー（下）のH3を受け、CLIはmerge・削除・pushを行わない。そのため、減る量は当初の見込み（−7〜−14%）から**約0〜−5%**に下がった。**−15%の下限には届かない見込み**である。進行役は、この見込みのまま測ることを決めた（Issue #1965 comment 7289506630。理由：Nは未解決threadの確認を0/6で行わず、post-mergeをmergeまで届いた5件のうち2件で行っておらず、手順をまとめた場合の確認の実施率と、時間・USDを実測で示すことが#1965の問いに答えるため）。
+**採る案（候補。測定の条件名はC）＝A＋B（読取り専用）。** 設計レビュー（下）のH3を受け、CLIはmerge・削除・pushを行わない。そのため、減る量は当初の見込み（−7〜−14%）から**約0〜−5%**に下がった。**−15%の下限には届かない見込み**である。進行役は、この見込みのまま測ることを決めた（Issue #1965 comment 7289506630。理由：#1932のNは未解決threadの確認を0/6で行わず、post-mergeをmergeまで届いた5件のうち2件で行っておらず（この測定のNは5件すべてで行わなかった。README）、手順をまとめた場合の確認の実施率と、時間・USDを実測で示すことが#1965の問いに答えるため）。
 
 `SKILL.md`は規則を残したまま、「許可されたmerge」の最後と「マージ後の同期と整理」の節に、CLIで行う手段を書き足す（34,716 → 35,988 B、+1,272 B）。`references/review.md`の直前確認と`references/post-merge.md`は、CLIがその形で読む・計画だけを返すことを1文ずつ書き足す（+43 B、+120 B）。差分は[candidate.patch](candidate.patch)。
 
@@ -55,8 +55,26 @@ USDは[actions.md](actions.md)の内訳からの概算（Nの中央値0.355 USD�
 | Draftと自動merge（進め方の原則2） | PRの提出の前にAgentが確かめる | 変えない。CLIはDraftを揃わないとし、auto-mergeの有無を返す | 試験：Draft |
 | 必須CI・レビューの対象HEAD・base | Agentが`statusCheckRollup`・`mergeable`を読む | CLIが必須CIの全成功、CONFLICTING・BLOCKED、BEHIND（注記）、`--reviewed-head`との関係を返す | 試験：失敗・未完了・skip・必須CIなし・読めない、Draft・CLOSED・CONFLICTING・BLOCKED・BEHIND、レビューの対象HEAD。**差（L9）**：`mergeable: UNKNOWN`は揃わないとしない（forgeのmergeが拒む）。remoteの特定で`owner/repo`の2つ目以降の`.`をescapeしない（`replace`、別のremoteに当たりうる） |
 | 完了の基準の照合 | Agentが行う | 変えない。閉じるIssueの一覧を返すだけ | — |
-| merge後の同期と整理 | Agentが`post-merge.md`を読み、行う（Nは2/5で行わなかった） | CLIが条件を確かめて命令と保持の理由を返し、Agentが実行する。予定どおりでない保持・Docker・統合branchは`post-merge.md`で扱う | 試験：未merge、clean→命令を実行すると最終の状態、未追跡・ignored・PRに無いcommit・compose・lsofなし・作業中のprocess、マージ先の未commit・分岐・作業中のprocess（入れ子のworktreeを除く）・checkoutされていない場合、squash merge、sessionの作業directory、整理済み、remoteのbranchの削除の別許可、reset・stash・rebase・--force・pushを返さないこと |
+| merge後の同期と整理 | Agentが`post-merge.md`を読み、行う（#1932のNはmergeまで届いた5件のうち2件、この測定のNは5件すべてで行わなかった） | CLIが条件を確かめて命令と保持の理由を返し、Agentが実行する。予定どおりでない保持・Docker・統合branchは`post-merge.md`で扱う | 試験：未merge、clean→命令を実行すると最終の状態、未追跡・ignored・PRに無いcommit・compose・lsofなし・作業中のprocess、マージ先の未commit・分岐・作業中のprocess（入れ子のworktreeを除く）・checkoutされていない場合、squash merge、sessionの作業directory、整理済み、remoteのbranchの削除の別許可、reset・stash・rebase・--force・pushを返さないこと |
 | 権限 | — | CLIは書込み（merge・削除・push）を行わない。命令はAgentがHostの命令ごとの許可を通して実行する（設計レビューH3） | 試験：上の各項目 |
+
+## 候補の既知の欠陥（測定の後のレビューで見つかったもの。候補は固定の後なので直さず、採る場合に直す）
+
+PRの独立レビュー（M1・L9）とCodeRabbit（PR #1966）の指摘。どれも、merge・削除をしない読取り専用の候補が返す判定や命令の精度の問題で、測定（K1・K2）の経路には現れなかった。
+
+| id | 欠陥 | 採る場合の直し方 |
+| --- | --- | --- |
+| D1 | release判定が`pull_request`・`pull_request_target`（`types: [closed]`＋`merged`）のworkflowを飛ばす（M1、CodeRabbit） | これらを`review`に回し、activity typeが分からなければ`review` |
+| D2 | 付与と同じ時刻の取消しを「後」としない（L9、CodeRabbit） | `>=`にする |
+| D3 | 未解決threadの続きのpageで、cursorの再出現や100 pageの上限での`hasNextPage: true`を拒まず、数をnodeの数で照合する（CodeRabbit） | 異なるthread idの数で照合し、cursorの再出現と上限での未完了を失敗にする |
+| D4 | deploymentの証跡のcheck run・statusの2 page目以降を読まない（CodeRabbit） | 最後のpageまで読み、読めなければ`unknown` |
+| D5 | `git fetch`がtagを追従し、`fetch.pruneTags`があればlocalのtagを消しうる。`FETCH_HEAD`を書く（CodeRabbit） | `--no-tags`と`--no-prune`、必要なrefだけを取得し、書く範囲を仕様に書く |
+| D6 | `--method`が無いと、`mergeCommand`が実行できない雛形（`--<merge\|squash\|rebase>`）になる（CodeRabbit） | 方式を選んで再実行するよう案内するか、方式ごとの命令を返す |
+| D7 | `post-merge-plan`で`git fetch`が失敗しても、古いremote-tracking refでマージ先のfast-forwardを返しうる（CodeRabbit） | fetchが失敗したらマージ先の同期を保留する |
+| D8 | 返すfast-forwardがignoredのfileを上書きしうる（CodeRabbit） | `git merge --ff-only --no-overwrite-ignore` |
+| D9 | 祖先判定に`git worktree list`の時点のHEADを使い、fetchの間のcommitを見ない（CodeRabbit） | 判定の直前にHEADを読み直す |
+| D10 | `--delete-remote-branch`の命令がbranch名だけで、merge後に同じbranchへpushされたcommitも消しうる（CodeRabbit） | mergeしたHEADに結び付ける（`git push --force-with-lease=<branch>:<merged HEAD> <remote> --delete <branch>`等）。保証できなければ返さない |
+| D11 | `mergeable: UNKNOWN`を揃わないとしない、remoteの特定で`owner/repo`の2つ目以降の`.`をescapeしない（L9） | UNKNOWNは再読込みを促す、すべての`.`をescapeする |
 
 ## 設計レビュー（2026-12-01、host-session、opus、読取りだけ）
 
