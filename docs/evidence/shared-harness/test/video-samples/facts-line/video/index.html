@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>facts-line</title><style>
+html, body { margin: 0; width: 640px; height: 360px; overflow: hidden; background: #101820; color: #fff; font-family: "DejaVu Sans", sans-serif; }
+.a { position: absolute; }
+.pt { position: absolute; width: 14px; height: 14px; border-radius: 7px; background: #f2aa4c; }
+.num { position: absolute; font-size: 24px; }
+#end { position: absolute; left: 160px; top: 150px; font-size: 40px; opacity: 0; }</style></head><body>
+<div id="p0" class="pt" data-value="1240"></div><div id="n0" class="num">1,240</div>
+<div id="p1" class="pt" data-value="1385"></div><div id="n1" class="num">1,385</div>
+<div id="p2" class="pt" data-value="1190"></div><div id="n2" class="num">1,190</div>
+<div id="p3" class="pt" data-value="1520"></div><div id="n3" class="num">1,520</div>
+<div id="end">Thank you</div>
+<script>
+const $ = (id) => document.getElementById(id), clamp = (x) => Math.min(1, Math.max(0, x));
+function bez(x1, y1, x2, y2) { const f = (a, b, t) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  return (x) => { let lo = 0, hi = 1; for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (f(x1, x2, m) < x) lo = m; else hi = m; } return f(y1, y2, (lo + hi) / 2); }; }
+const V = [1240, 1385, 1190, 1520], E = bez(0.2, 0, 0, 1), yOf = (v) => 300 - (v - 1100) * 0.5;
+window.renderAt = (t) => { const p = E(clamp(t / 1)), out = t >= 2; V.forEach((v, i) => { const y = 300 + (yOf(v) - 300) * p; const x = 100 + i * 130;
+  $('p' + i).style.left = x + 'px'; $('p' + i).style.top = y + 'px'; $('n' + i).style.left = (x - 20) + 'px'; $('n' + i).style.top = (y - 36) + 'px';
+  $('p' + i).style.opacity = out ? 0 : 1; $('n' + i).style.opacity = out ? 0 : 1; }); $('end').style.opacity = out ? 1 : 0; };
+</script>
+</body></html>

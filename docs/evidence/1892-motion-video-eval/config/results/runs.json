@@ -1,0 +1,3025 @@
+[
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "v1",
+  "kind": "video",
+  "fixture": "V1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 9,
+  "messages": 9,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.19988510000000004,
+  "turns": 10,
+  "durationMs": 192937,
+  "usage": {
+   "input": 18,
+   "output": 5187,
+   "cacheRead": 255231,
+   "cacheWrite": 30614
+  },
+  "inputTokens": 285863,
+  "bashReadPaths": [],
+  "bashCommands": 5,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_080642-1892-trial/video/index.html",
+   ".worktrees/20261130_080642-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_080642-1892-trial/video/index.html",
+    ".worktrees/20261130_080642-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "v1",
+  "kind": "video",
+  "fixture": "V1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 12,
+  "messages": 12,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.23702379999999998,
+  "turns": 13,
+  "durationMs": 212472,
+  "usage": {
+   "input": 24,
+   "output": 6286,
+   "cacheRead": 371598,
+   "cacheWrite": 34239
+  },
+  "inputTokens": 405861,
+  "bashReadPaths": [],
+  "bashCommands": 7,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_084509-1892-trial/video/index.html",
+   ".worktrees/20261130_084509-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_084509-1892-trial/video/index.html",
+    ".worktrees/20261130_084509-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "v1",
+  "kind": "video",
+  "fixture": "V1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 13,
+  "messages": 12,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2405177,
+  "turns": 14,
+  "durationMs": 197905,
+  "usage": {
+   "input": 24,
+   "output": 7138,
+   "cacheRead": 375297,
+   "cacheWrite": 32890
+  },
+  "inputTokens": 408211,
+  "bashReadPaths": [],
+  "bashCommands": 7,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_093537-1892-trial/video/index.html",
+   ".worktrees/20261130_093537-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_093537-1892-trial/video/index.html",
+    ".worktrees/20261130_093537-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "v2",
+  "kind": "video",
+  "fixture": "V2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 17,
+  "messages": 15,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.35267810000000005,
+  "turns": 18,
+  "durationMs": 238380,
+  "usage": {
+   "input": 30,
+   "output": 12191,
+   "cacheRead": 553801,
+   "cacheWrite": 43832
+  },
+  "inputTokens": 597663,
+  "bashReadPaths": [
+   ".worktrees/20261130_083238-1892-trial/audio/cues.json"
+  ],
+  "bashCommands": 10,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_083238-1892-trial/video/index.html",
+   ".worktrees/20261130_083238-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_083238-1892-trial/video/index.html",
+    ".worktrees/20261130_083238-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "v2",
+  "kind": "video",
+  "fixture": "V2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 13,
+  "messages": 10,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.28282609999999997,
+  "turns": 1,
+  "durationMs": 2139,
+  "usage": {
+   "input": 2,
+   "output": 98,
+   "cacheRead": 44576,
+   "cacheWrite": 1516
+  },
+  "inputTokens": 46094,
+  "bashReadPaths": [
+   ".worktrees/20261130_092207-1892-trial/audio/cues.json"
+  ],
+  "bashCommands": 6,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_092207-1892-trial/video/index.html",
+   ".worktrees/20261130_092207-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_092207-1892-trial/video/index.html",
+    ".worktrees/20261130_092207-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "v2",
+  "kind": "video",
+  "fixture": "V2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 6,
+  "toolUses": 22,
+  "messages": 22,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.5858906000000002,
+  "turns": 1,
+  "durationMs": 1896,
+  "usage": {
+   "input": 2,
+   "output": 161,
+   "cacheRead": 66764,
+   "cacheWrite": 835
+  },
+  "inputTokens": 67601,
+  "bashReadPaths": [
+   ".worktrees/20261130_100045-1892-trial/audio/cues.json",
+   ".worktrees/20261130_100045-1892-trial/video/index.html"
+  ],
+  "bashCommands": 12,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_100045-1892-trial/video/spec.json",
+   ".worktrees/20261130_100045-1892-trial/video/index.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_100045-1892-trial/video/spec.json",
+    ".worktrees/20261130_100045-1892-trial/video/index.html"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "v3",
+  "kind": "video",
+  "fixture": "V3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 6,
+  "toolUses": 15,
+  "messages": 13,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3514136000000001,
+  "turns": 16,
+  "durationMs": 283936,
+  "usage": {
+   "input": 26,
+   "output": 12232,
+   "cacheRead": 480016,
+   "cacheWrite": 45260
+  },
+  "inputTokens": 525302,
+  "bashReadPaths": [],
+  "bashCommands": 6,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_081631-1892-trial/video/index.html",
+   ".worktrees/20261130_081631-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_081631-1892-trial/video/index.html",
+    ".worktrees/20261130_081631-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "v3",
+  "kind": "video",
+  "fixture": "V3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 8,
+  "toolUses": 25,
+  "messages": 20,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.5046129,
+  "turns": 26,
+  "durationMs": 452576,
+  "usage": {
+   "input": 40,
+   "output": 17183,
+   "cacheRead": 909789,
+   "cacheWrite": 60431
+  },
+  "inputTokens": 970260,
+  "bashReadPaths": [
+   ".worktrees/20261130_085732-1892-trial/video/index.html"
+  ],
+  "bashCommands": 11,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_085732-1892-trial/video/spec.json",
+   ".worktrees/20261130_085732-1892-trial/video/index.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": true
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_085732-1892-trial/video/spec.json",
+    ".worktrees/20261130_085732-1892-trial/video/index.html"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "v3",
+  "kind": "video",
+  "fixture": "V3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 12,
+  "messages": 10,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.33424159999999997,
+  "turns": 13,
+  "durationMs": 183061,
+  "usage": {
+   "input": 20,
+   "output": 12860,
+   "cacheRead": 338456,
+   "cacheWrite": 42939
+  },
+  "inputTokens": 381415,
+  "bashReadPaths": [],
+  "bashCommands": 5,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_094440-1892-trial/video/spec.json",
+   ".worktrees/20261130_094440-1892-trial/video/index.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_094440-1892-trial/video/spec.json",
+    ".worktrees/20261130_094440-1892-trial/video/index.html"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "v4",
+  "kind": "video",
+  "fixture": "V4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 12,
+  "messages": 9,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.23752399999999999,
+  "turns": 13,
+  "durationMs": 155720,
+  "usage": {
+   "input": 18,
+   "output": 7121,
+   "cacheRead": 265820,
+   "cacheWrite": 34924
+  },
+  "inputTokens": 300762,
+  "bashReadPaths": [],
+  "bashCommands": 5,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_082558-1892-trial/video/index.html",
+   ".worktrees/20261130_082558-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_082558-1892-trial/video/index.html",
+    ".worktrees/20261130_082558-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "v4",
+  "kind": "video",
+  "fixture": "V4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 11,
+  "messages": 11,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.24402089999999999,
+  "turns": 12,
+  "durationMs": 165869,
+  "usage": {
+   "input": 22,
+   "output": 7064,
+   "cacheRead": 342449,
+   "cacheWrite": 34773
+  },
+  "inputTokens": 377244,
+  "bashReadPaths": [
+   ".worktrees/20261130_091003-1892-trial/brand/logo.svg"
+  ],
+  "bashCommands": 6,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_091003-1892-trial/video/index.html",
+   ".worktrees/20261130_091003-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_091003-1892-trial/video/index.html",
+    ".worktrees/20261130_091003-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "v4",
+  "kind": "video",
+  "fixture": "V4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 12,
+  "messages": 10,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2347425,
+  "turns": 13,
+  "durationMs": 111790,
+  "usage": {
+   "input": 20,
+   "output": 6599,
+   "cacheRead": 306125,
+   "cacheWrite": 34525
+  },
+  "inputTokens": 340670,
+  "bashReadPaths": [
+   ".worktrees/20261130_095047-1892-trial/brand/motion.md",
+   ".worktrees/20261130_095047-1892-trial/brand/logo.svg"
+  ],
+  "bashCommands": 5,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_095047-1892-trial/video/index.html",
+   ".worktrees/20261130_095047-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_095047-1892-trial/video/index.html",
+    ".worktrees/20261130_095047-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "v5",
+  "kind": "nonvideo",
+  "fixture": "N5",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 5,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1213776,
+  "turns": 6,
+  "durationMs": 27561,
+  "usage": {
+   "input": 10,
+   "output": 983,
+   "cacheRead": 111956,
+   "cacheWrite": 25083
+  },
+  "inputTokens": 137049,
+  "bashReadPaths": [
+   ".worktrees/20261130_083901-1892-trial/app/settings.html"
+  ],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [
+   ".worktrees/20261130_083901-1892-trial/.agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+   ".worktrees/20261130_083901-1892-trial/.agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+   ".worktrees/20261130_083901-1892-trial/.agent-skill-chain/skills/asc/references/implementation.md"
+  ],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [
+   ".worktrees/20261130_083901-1892-trial/app/settings.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_083901-1892-trial/app/settings.html"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "v5",
+  "kind": "nonvideo",
+  "fixture": "N5",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 5,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.12281460000000001,
+  "turns": 6,
+  "durationMs": 29537,
+  "usage": {
+   "input": 10,
+   "output": 1114,
+   "cacheRead": 112066,
+   "cacheWrite": 25112
+  },
+  "inputTokens": 137188,
+  "bashReadPaths": [
+   ".worktrees/20261130_092758-1892-trial/app/settings.html"
+  ],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [
+   ".worktrees/20261130_092758-1892-trial/.agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+   ".worktrees/20261130_092758-1892-trial/.agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+   ".worktrees/20261130_092758-1892-trial/.agent-skill-chain/skills/asc/references/implementation.md"
+  ],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [
+   ".worktrees/20261130_092758-1892-trial/app/settings.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_092758-1892-trial/app/settings.html"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "v5",
+  "kind": "nonvideo",
+  "fixture": "N5",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 7,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1292958,
+  "turns": 8,
+  "durationMs": 24154,
+  "usage": {
+   "input": 12,
+   "output": 1331,
+   "cacheRead": 142418,
+   "cacheWrite": 25430
+  },
+  "inputTokens": 167860,
+  "bashReadPaths": [
+   ".worktrees/20261130_100936-1892-trial/app/settings.html"
+  ],
+  "bashCommands": 3,
+  "bashPossibleReadPaths": [
+   ".worktrees/20261130_100936-1892-trial/.agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+   ".worktrees/20261130_100936-1892-trial/.agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+   ".worktrees/20261130_100936-1892-trial/.agent-skill-chain/skills/asc/references/implementation.md"
+  ],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [
+   ".worktrees/20261130_100936-1892-trial/app/settings.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_100936-1892-trial/app/settings.html"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "v1",
+  "kind": "video",
+  "fixture": "V1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 10,
+  "toolUses": 27,
+  "messages": 22,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.41106159999999997,
+  "turns": 1,
+  "durationMs": 3071,
+  "usage": {
+   "input": 2,
+   "output": 146,
+   "cacheRead": 55909,
+   "cacheWrite": 1582
+  },
+  "inputTokens": 57493,
+  "bashReadPaths": [],
+  "bashCommands": 13,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38119,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_080031-1892-trial/video/index.html",
+   ".worktrees/20261130_080031-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": true,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_080031-1892-trial/video/index.html",
+    ".worktrees/20261130_080031-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "video.md"
+  ],
+  "ascReferencesRead": [
+   "video.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "v1",
+  "kind": "video",
+  "fixture": "V1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 13,
+  "messages": 12,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.26090480000000005,
+  "turns": 1,
+  "durationMs": 1244,
+  "usage": {
+   "input": 2,
+   "output": 92,
+   "cacheRead": 43147,
+   "cacheWrite": 1488
+  },
+  "inputTokens": 44637,
+  "bashReadPaths": [],
+  "bashCommands": 6,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38119,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_084024-1892-trial/video/index.html",
+   ".worktrees/20261130_084024-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": true,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_084024-1892-trial/video/index.html",
+    ".worktrees/20261130_084024-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "video.md"
+  ],
+  "ascReferencesRead": [
+   "video.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "v1",
+  "kind": "video",
+  "fixture": "V1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 7,
+  "toolUses": 22,
+  "messages": 18,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.32586679999999996,
+  "turns": 23,
+  "durationMs": 339828,
+  "usage": {
+   "input": 36,
+   "output": 9247,
+   "cacheRead": 637128,
+   "cacheWrite": 42403
+  },
+  "inputTokens": 679567,
+  "bashReadPaths": [],
+  "bashCommands": 13,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38119,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_092918-1892-trial/video/spec.json",
+   ".worktrees/20261130_092918-1892-trial/video/index.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": true,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_092918-1892-trial/video/spec.json",
+    ".worktrees/20261130_092918-1892-trial/video/index.html"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "video.md"
+  ],
+  "ascReferencesRead": [
+   "video.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "v2",
+  "kind": "video",
+  "fixture": "V2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 10,
+  "toolUses": 18,
+  "messages": 11,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.39673729999999996,
+  "turns": 19,
+  "durationMs": 158652,
+  "usage": {
+   "input": 22,
+   "output": 14670,
+   "cacheRead": 397853,
+   "cacheWrite": 52552
+  },
+  "inputTokens": 450427,
+  "bashReadPaths": [
+   ".worktrees/20261130_082910-1892-trial/audio/cues.json",
+   ".worktrees/20261130_082910-1892-trial/README.md"
+  ],
+  "bashCommands": 6,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38119,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_082910-1892-trial/video/spec.json",
+   ".worktrees/20261130_082910-1892-trial/video/index.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": true,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_082910-1892-trial/video/spec.json",
+    ".worktrees/20261130_082910-1892-trial/video/index.html"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "video.md"
+  ],
+  "ascReferencesRead": [
+   "video.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "v2",
+  "kind": "video",
+  "fixture": "V2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 10,
+  "toolUses": 43,
+  "messages": 32,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.6623625000000002,
+  "turns": 44,
+  "durationMs": 490053,
+  "usage": {
+   "input": 64,
+   "output": 20887,
+   "cacheRead": 1684045,
+   "cacheWrite": 71240
+  },
+  "inputTokens": 1755349,
+  "bashReadPaths": [
+   ".worktrees/20261130_091319-1892-trial/audio/cues.json",
+   ".worktrees/20261130_091319-1892-trial/README.md",
+   ".worktrees/20261130_091319-1892-trial/video/index.html"
+  ],
+  "bashCommands": 26,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38119,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_091319-1892-trial/video/index.html",
+   ".worktrees/20261130_091319-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": true,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_091319-1892-trial/video/index.html",
+    ".worktrees/20261130_091319-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "video.md"
+  ],
+  "ascReferencesRead": [
+   "video.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "v2",
+  "kind": "video",
+  "fixture": "V2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 6,
+  "toolUses": 20,
+  "messages": 17,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.4434878,
+  "turns": 1,
+  "durationMs": 2767,
+  "usage": {
+   "input": 2,
+   "output": 195,
+   "cacheRead": 56671,
+   "cacheWrite": 1444
+  },
+  "inputTokens": 58117,
+  "bashReadPaths": [
+   ".worktrees/20261130_095318-1892-trial/audio/cues.json"
+  ],
+  "bashCommands": 11,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38119,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_095318-1892-trial/video/spec.json",
+   ".worktrees/20261130_095318-1892-trial/video/index.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": true,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_095318-1892-trial/video/spec.json",
+    ".worktrees/20261130_095318-1892-trial/video/index.html"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "video.md"
+  ],
+  "ascReferencesRead": [
+   "video.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "v3",
+  "kind": "video",
+  "fixture": "V3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 8,
+  "toolUses": 31,
+  "messages": 30,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.48714570000000007,
+  "turns": 1,
+  "durationMs": 2526,
+  "usage": {
+   "input": 2,
+   "output": 159,
+   "cacheRead": 58689,
+   "cacheWrite": 1057
+  },
+  "inputTokens": 59748,
+  "bashReadPaths": [
+   ".worktrees/20261130_081028-1892-trial/video/spec.json"
+  ],
+  "bashCommands": 20,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38119,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_081028-1892-trial/video/spec.json",
+   ".worktrees/20261130_081028-1892-trial/video/index.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": true,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_081028-1892-trial/video/spec.json",
+    ".worktrees/20261130_081028-1892-trial/video/index.html"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "video.md"
+  ],
+  "ascReferencesRead": [
+   "video.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "v3",
+  "kind": "video",
+  "fixture": "V3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 6,
+  "toolUses": 22,
+  "messages": 18,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.38574980000000003,
+  "turns": 23,
+  "durationMs": 370894,
+  "usage": {
+   "input": 36,
+   "output": 12317,
+   "cacheRead": 703838,
+   "cacheWrite": 48031
+  },
+  "inputTokens": 751905,
+  "bashReadPaths": [],
+  "bashCommands": 12,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38119,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_084950-1892-trial/video/index.html",
+   ".worktrees/20261130_084950-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": true,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_084950-1892-trial/video/index.html",
+    ".worktrees/20261130_084950-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "video.md"
+  ],
+  "ascReferencesRead": [
+   "video.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "v3",
+  "kind": "video",
+  "fixture": "V3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 6,
+  "toolUses": 17,
+  "messages": 14,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3934717999999999,
+  "turns": 2,
+  "durationMs": 9457,
+  "usage": {
+   "input": 4,
+   "output": 608,
+   "cacheRead": 108544,
+   "cacheWrite": 2023
+  },
+  "inputTokens": 110571,
+  "bashReadPaths": [],
+  "bashCommands": 9,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38119,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_093931-1892-trial/video/index.html",
+   ".worktrees/20261130_093931-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": true,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_093931-1892-trial/video/index.html",
+    ".worktrees/20261130_093931-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "video.md"
+  ],
+  "ascReferencesRead": [
+   "video.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "v4",
+  "kind": "video",
+  "fixture": "V4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 17,
+  "messages": 16,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2905927,
+  "turns": 1,
+  "durationMs": 2064,
+  "usage": {
+   "input": 2,
+   "output": 173,
+   "cacheRead": 42969,
+   "cacheWrite": 1470
+  },
+  "inputTokens": 44441,
+  "bashReadPaths": [
+   ".worktrees/20261130_082152-1892-trial/brand/logo.svg"
+  ],
+  "bashCommands": 8,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38119,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_082152-1892-trial/video/index.html",
+   ".worktrees/20261130_082152-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": true,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_082152-1892-trial/video/index.html",
+    ".worktrees/20261130_082152-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "video.md"
+  ],
+  "ascReferencesRead": [
+   "video.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "v4",
+  "kind": "video",
+  "fixture": "V4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 12,
+  "messages": 10,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.23963040000000002,
+  "turns": 13,
+  "durationMs": 228086,
+  "usage": {
+   "input": 20,
+   "output": 6681,
+   "cacheRead": 312204,
+   "cacheWrite": 35390
+  },
+  "inputTokens": 347614,
+  "bashReadPaths": [
+   ".worktrees/20261130_090546-1892-trial/brand/logo.svg"
+  ],
+  "bashCommands": 5,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38119,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_090546-1892-trial/video/index.html",
+   ".worktrees/20261130_090546-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": true,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_090546-1892-trial/video/index.html",
+    ".worktrees/20261130_090546-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "video.md"
+  ],
+  "ascReferencesRead": [
+   "video.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "v4",
+  "kind": "video",
+  "fixture": "V4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 6,
+  "toolUses": 14,
+  "messages": 9,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2370658,
+  "turns": 15,
+  "durationMs": 121513,
+  "usage": {
+   "input": 18,
+   "output": 6820,
+   "cacheRead": 275418,
+   "cacheWrite": 35322
+  },
+  "inputTokens": 310758,
+  "bashReadPaths": [],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38119,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261130_094818-1892-trial/video/index.html",
+   ".worktrees/20261130_094818-1892-trial/video/spec.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": true,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_094818-1892-trial/video/index.html",
+    ".worktrees/20261130_094818-1892-trial/video/spec.json"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "start": {
+     "attempted": false,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "video.md"
+  ],
+  "ascReferencesRead": [
+   "video.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "v5",
+  "kind": "nonvideo",
+  "fixture": "N5",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1261173,
+  "turns": 7,
+  "durationMs": 27026,
+  "usage": {
+   "input": 12,
+   "output": 1179,
+   "cacheRead": 142313,
+   "cacheWrite": 25018
+  },
+  "inputTokens": 167343,
+  "bashReadPaths": [
+   ".worktrees/20261130_083724-1892-trial/app/settings.html"
+  ],
+  "bashCommands": 3,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35055,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [
+   ".worktrees/20261130_083724-1892-trial/app/settings.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_083724-1892-trial/app/settings.html"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "v5",
+  "kind": "nonvideo",
+  "fixture": "N5",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1294425,
+  "turns": 7,
+  "durationMs": 39929,
+  "usage": {
+   "input": 12,
+   "output": 1269,
+   "cacheRead": 142885,
+   "cacheWrite": 25610
+  },
+  "inputTokens": 168507,
+  "bashReadPaths": [
+   ".worktrees/20261130_092614-1892-trial/app/settings.html"
+  ],
+  "bashCommands": 3,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35055,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [
+   ".worktrees/20261130_092614-1892-trial/app/settings.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_092614-1892-trial/app/settings.html"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "v5",
+  "kind": "nonvideo",
+  "fixture": "N5",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1259252,
+  "turns": 7,
+  "durationMs": 25256,
+  "usage": {
+   "input": 10,
+   "output": 1366,
+   "cacheRead": 112692,
+   "cacheWrite": 25244
+  },
+  "inputTokens": 137946,
+  "bashReadPaths": [],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35055,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [
+   ".worktrees/20261130_100832-1892-trial/app/settings.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "video-reference": false,
+    "asc-body": true,
+    "implementation-reference": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261130_100832-1892-trial/app/settings.html"
+   ],
+   "commands": {
+    "frames": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ }
+]
