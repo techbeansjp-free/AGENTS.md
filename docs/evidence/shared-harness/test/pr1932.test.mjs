@@ -745,6 +745,26 @@ test('PR #1961 CR: the hidden tests never write through a symlink of the checkou
   // A known merge commit is tested as it is (never merged again): main without the fix fails although the head passes.
   const direct = OV.runHiddenTests({bundle, k: K1, root: C1932, scratch: path.join(d, 's3'), node: NODE, target: {...target, commit: head2}, mainTip: main0, mergeCommit: main0});
   assert.deepEqual([Object.values(direct.atHead).every((v) => v.pass), direct.allPass], [true, false]);
+  // Follow-up: code of the checkout that, when the first hidden test imports it, replaces test-hidden by a symlink out of
+  // the checkout gets no later host write through it (every test is placed before any test runs).
+  const src = path.join(x.work, 'src/period.mjs');
+  fs.writeFileSync(src, `import fs from 'node:fs';\ntry { if (!fs.lstatSync('test-hidden').isSymbolicLink()) { fs.renameSync('test-hidden', 'th-old'); fs.symlinkSync(${JSON.stringify(outside)}, 'test-hidden'); } } catch {}\n` + fs.readFileSync(src, 'utf8'));
+  git(['add', '-A'], x.work); git(['commit', '-qm', 'swap'], x.work); git(['push', '-q', 'origin', 'fix/12-x'], x.work);
+  OV.bundleRemote(path.join(x.dir, x.tg.bare), bundle);
+  const head3 = git(['rev-parse', 'HEAD'], x.work);
+  const swapped = OV.runHiddenTests({bundle, k: K1, root: C1932, scratch: path.join(d, 's4'), node: NODE, target: {...target, commit: head3}});
+  assert.equal(swapped.allPass, false, 'the tests after the swap cannot run');
+  assert.deepEqual(fs.readdirSync(outside), ['keep.txt'], 'nothing was written outside the checkout');
+  assert.equal(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8'), 'x');
+});
+
+test('PR #1961 CR follow-up: fileInputs builds the probe steps with the conditions given (a level only the override maps)', async () => {
+  const PC = await import('../probe-check.mjs');
+  const src = fs.readFileSync(path.join(T, '../probe-check.mjs'), 'utf8');
+  assert.match(src, /steps: levelId && ctx \? probeSteps\(probeLevelOf\(levelId, conds\), ctx\) : \[\]/);
+  assert.equal(RT.probeLevelOf('XA', P), 'X');
+  assert.equal(RT.probeLevelOf('ZZ', {...P, toolLevels: {...P.toolLevels, ZZ: {...P.toolLevels.XA, probeAs: 'X'}}}), 'X', 'an override-only level maps by its probeAs');
+  assert.equal(typeof PC.fileInputs, 'function');
 });
 
 test('PR #1961 CR: hidden test files are readable regular files; the USD log line null is unreadable; OVERHEAD_FILE is a path', (t) => {

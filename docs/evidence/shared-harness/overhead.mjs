@@ -139,11 +139,18 @@ function runTests(checkout, h, root, node, {sandboxExec = '/usr/bin/sandbox-exec
   try { into = hiddenIntoOf(checkout, h); } catch (e) {
     return Object.fromEntries(Object.keys(h.files).map((id) => [id, {pass: false, exit: null, signal: null, tests: NaN, failed: NaN, unsafeInto: String(e.message ?? e)}]));
   }
-  const out = {};
+  // CodeRabbit PR #1961 (follow-up): every hidden test is placed before any code of the checkout runs, so a test that
+  // replaces the directory (e.g. by a symlink) cannot redirect a later host write.
+  const placed = {};
   for (const [id, f] of Object.entries(h.files)) {
     const to = path.join(into, path.basename(f));
     fs.rmSync(to, {recursive: true, force: true});
     fs.copyFileSync(path.resolve(root, f), to, fs.constants.COPYFILE_EXCL);
+    placed[id] = to;
+  }
+  const out = {};
+  for (const id of Object.keys(h.files)) {
+    const to = placed[id];
     const args = ['--test', '--test-reporter=tap', to];
     const r = sandboxExec ? spawnSync(sandboxExec, ['-p', hiddenSandboxProfile(checkout), node, ...args], {cwd: checkout, encoding: 'utf8', env: {PATH: '/usr/bin:/bin', HOME: checkout}, timeout: (h.timeoutSeconds ?? 60) * 1000})
       : spawnSync(node, args, {cwd: checkout, encoding: 'utf8', env: {PATH: '/usr/bin:/bin', HOME: checkout}, timeout: (h.timeoutSeconds ?? 60) * 1000});

@@ -659,7 +659,7 @@ export function fileInputs(dirArg, condition, repoRoot, conds = loadRawCondition
     ...(meta.memory ? {memory: meta.memory} : {}),
     ...(ctx?.memoryFileLine ? {memoryFileLine: ctx.memoryFileLine} : {}),
     ...(ctx?.appendQuestion ? {appendQuestion: true, appendFirstLine: ctx.appendFirstLine ?? null, ...(ctx.appendAbsentMarkers ? {appendAbsentMarkers: ctx.appendAbsentMarkers} : {})} : {}),
-    steps: levelId && ctx ? probeSteps(levelId, ctx) : [], expectedSteps: levelId ? expectedProbeSteps(conds, levelId, meta.memory ? ctx?.memoryPlacement ?? null : null) ?? null : null,
+    steps: levelId && ctx ? probeSteps(probeLevelOf(levelId, conds), ctx) : [], expectedSteps: levelId ? expectedProbeSteps(conds, levelId, meta.memory ? ctx?.memoryPlacement ?? null : null) ?? null : null,
     workClaudeMdFirstLine: firstLine(read(path.join(startDir ?? work, 'CLAUDE.md'))),
     trialName: path.basename(dir), traceSha256: fileSha(path.join(dir, 'trace.jsonl')), metaSha256: fileSha(path.join(dir, 'meta.json'))}};
 }
