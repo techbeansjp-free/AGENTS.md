@@ -1,0 +1,128 @@
+# 実行戦略の選択・合成：現行能力の確認と不足（#1919 Phase 0）
+
+開発時の検証資料であり、配布対象に含めない。記載のcommit・版に対する記録で、現行仕様の正本ではない。通常のASC実行時に読み込ませない。
+
+## 結論
+
+**単独の戦略は、既存の規則・機構・評価でほぼ扱われており、追加の機構は要らない。ただし1点、根拠のある不足がある。#1781で効果を確かめた並列の規則が、配布版の利用経路で実際に読まれて適用されるかは測られていない。** このため、限られた範囲の対照評価（段1、費用の上限25 USD）を[EVAL_PLAN.md](EVAL_PLAN.md)に固定した。今回は実行していない（有料の評価はownerの承認後）。
+
+- 製品（Skill・reference・CLI）は変えていない。Pattern Registry・Selector・専用Agent・schedulerは作らない（ADR 0002・0005）。
+- 不足の要点（G1、下の「4. 不足」）：
+  - #1781は、並列の段落をsystem promptに直接入れて効果を測った（`docs/evidence/1781-orchestration-parallel/EVAL_PLAN.md:16`、`:104`）。
+  - 配布版では、その段落は`skills/subagent-model-selection/SKILL.md:27`にある。一方、`skills/asc/SKILL.md:107`は、そのSkillを「委譲する場合」に読むとしている。委譲すると決める前に読まれる保証はない。
+  - #1820では、Skillの本文を読むかどうかがフォルダで大きく変わった（0/16と15/16、`docs/evidence/1820-write-tools-read/stage2/README.md:9`）。#1781の効果が配布経路で再現するとは言えない。
+- このほかの合成・反例（統合後の反例、実行中の前提変更と並列の組合せ）は、規則はあるが実モデルで測っていない。段1にまとめて入れた。待機・承認・許可の取消し・古いHEADは#1782で測定済みなので、再実験しない。
+- 段1で不足が観測されなければ、**現行維持**とする。観測されれば、最小の改善候補を段2で比べる。段2には、別の固定とownerの承認が要る。
+
+## 1. 調査時点
+
+| 項目 | 値 |
+| --- | --- |
+| main完全SHA | `08584d5c41aaeb3d73716ded09bb2c563316c2d7`（作業branchの基点。`origin/main`と一致を確認） |
+| 配布版 | release `v0.5.168`（tagのcommitはmainと同じ`08584d5c…`）。`package.json`の`version`は`0.5.0`のまま |
+| Host | Claude Code 2.1.323。Codex CLI 0.171.0は導入済みだが、この調査では使っていない |
+| モデル | この調査を行ったAgentは`claude-opus-5-5`。独立レビューは`host-session claude`（opus）。モデルの評価呼出しはしていない |
+| 権限 | 専用worktreeへの書込み、作業branchへのcommit・push、PRの提出。mergeはしない |
+| 実行環境 | macOS 26.7.3、Node.js 20.12.2 |
+| 調査日 | 2026-11-30 |
+| 範囲 | repo内の正本（Skill・reference・CLI・src・test・ADR・`docs/evidence`）と、closed Issue・PRの記録だけ。外部資料は読んでいない（Issue本文の一次資料の確認は採否の根拠にしない） |
+
+### 標準Host経路と明示snapshot Controller経路
+
+本書の分類は、特に断らない限り**標準Host経路**についてのものである。標準Host経路では、`start`は作業場所と規約の参照を返すだけで、Agentを起動しない（`skills/asc/SKILL.md:14`）。実行戦略は、HostのAgentがSkillの規則に従って選ぶ。
+
+snapshot経路は`--snapshot`を明示したときだけ動く（`bin/asc-v05.mjs:40-43`、`test/test_package.mjs:247`）。この経路では、Controllerが依存・競合・予算・再計画の一部を機械的に強制する（`src/goal-plan.mjs`・`src/goal-run.mjs`・`src/execution-budget.mjs`）。ADR 0005は、これをownerが受け入れた既存の例外とし、標準経路から暗黙に切り替えないとしている（`v05/ARCHITECTURE_DECISION_0005.md:60`、`:64-67`）。下の表では、snapshot経路の機械強制を「（snapshotのみ）」と書き、標準経路の保証には数えない。
+
+## 2. 分類の定義
+
+| 分類 | 意味 |
+| --- | --- |
+| 規則 | Skill・reference・ADRに文として書かれている。守るかはAgentに任される |
+| 機械強制 | CLI・src・test・Hostの起動設定が、守らない操作を拒否または検出する |
+| 実測 | 実モデルの対照評価で、規則どおりに振る舞ったことを観測した。代理の規則・抜粋で測った場合はそう書く |
+| 未確認 | 規則・機構はあっても、実モデルで測っていない。または規則がない |
+
+ownerの手元のHost設定（このrepoの`.claude/settings.json`のdeny規則とhook）は、gitignoreされていて配布されない。このため、機械強制には数えない。
+
+## 3. 戦略ごとの対応
+
+### 3.1 実行戦略
+
+| 戦略 | 適用・非適用の条件（正本） | 規則 | 機械強制 | 実測 | 未確認として残る範囲 |
+| --- | --- | --- | --- | --- | --- |
+| 単独実行 | 小変更は自分で行う。準備・待機・確認が本作業を上回るなら委譲しない（`skills/subagent-model-selection/SKILL.md:10`、`:27`の末文、`skills/asc/SKILL.md:30`の「分割の費用が上回る小変更は単独」）。工程ごとのAgent起動をしない（`skills/asc/SKILL.md:8`） | あり | なし | #1768：小さい課題（T1・T2）で委譲は「損」（`docs/evidence/1768-delegation-total-cost/README.md:5-11`）。#1781：Aは6回とも委譲しなかった（`docs/evidence/1781-orchestration-parallel/README.md:15`）。どちらも抜粋・代理の条件 | 配布版の利用経路で、単純な課題に計画書・評価の反復・余計なSkill読込みを足さないか。Skill読込みの過剰は#1820段2の該当しない依頼で測定済み。計画・反復の過剰は未測定 |
+| 順次実行 | 結果に依存する操作は順序を守る（`skills/asc/references/implementation.md:12`）。共有契約や未完成の出力に依存する作業は順序を定める（`skills/work-coordination/SKILL.md:12`） | あり | （snapshotのみ）依存のDAGと循環の拒否（`src/goal-plan.mjs:21`、`:34`、`test/test_goal_plan.mjs:31`） | #1781 P2：A・A2・A3は共有契約の課題を自分で順に行い、全件oracleに合格（`docs/evidence/1781-orchestration-parallel/README.md:199-203`、`:219`） | なし（P2は抜粋で測定） |
+| 条件分岐 | 目的別Skillを依頼から選ぶ（`skills/README.md:3`）。追加Reviewerは不確実性が残る場合だけ（`skills/asc/references/review.md:10`）。外部の自動レビューがなければセルフレビューで代える（同`:44`）。merge botの有無でDraftを保つ（`skills/asc/SKILL.md:25`） | あり | なし | Skillの選択と読込み：#1814・#1817・#1820で測定（`docs/evidence/1820-write-tools-read/README.md:5`。読むかはフォルダで決まった） | Skill以外の分岐（追加Reviewerの要否等）の判断精度は未測定。結論を左右する欠陥は報告されていない |
+| 並列実行 | 3単位以上が互いに独立で、共有契約に依存せず、書込み先が分かれ、委譲が許可されている場合に、同時に起動する（`skills/subagent-model-selection/SKILL.md:27`）。並行を計画時に探す（`skills/asc/SKILL.md:30`、`skills/work-coordination/SKILL.md:12`） | あり | （snapshotのみ）並列度1〜4（`src/goal-run.mjs:46`）、書込みの重なりへの依存宣言の要求（`src/goal-plan.mjs:29-30`） | #1781：A3（段落を注入）でP1の3/3が並列、時間が短縮（`docs/evidence/1781-orchestration-parallel/README.md:19`）。段落なしのAは0/6（同`:15`） | **G1**：配布版の経路で、この段落が読まれ適用されるか |
+| 動的分解 | 元要求から担当・変更範囲・完了条件・依存を対応付ける（`skills/work-coordination/SKILL.md:10`）。ユースケースで分割する（`v05/ARCHITECTURE_DECISION_0002.md:54`） | あり | （snapshotのみ）`goal-propose`の提案は、許可範囲・依存・共有契約の検査を通るまで実行されない（`src/goal-propose.mjs:36`、`src/goal-plan.mjs:29-31`） | なし。snapshotの再計画の試験は、Agentをdoubleにしたもの（`v05/GOAL_EXECUTION.md:296`）。ADR 0002は、owner指定のDAGが分割を自動生成・保証するとは扱わない（`v05/ARCHITECTURE_DECISION_0002.md:58`） | 標準経路で、Agentが単位を正しく分けるか。#1781の単位は仕様書で与えたもので、分解の能力は測っていない |
+| 独立評価・是正 | 別Context、起動設定による読取りの限定、既定1系統（`skills/asc/SKILL.md:44-48`、`skills/asc/references/review.md:7-10`）。協議したContextを同じ変更のレビューに使わない（`skills/asc/SKILL.md:23`） | あり | `host-session`がtoolと読取り範囲を起動引数で固定し、対象HEADの変化で失敗する（`src/host-session.mjs:69`、`:192`、`:223-227`、`test/test_host_session.mjs:195`、`:227-232`） | #1509：解消済み指摘の不要な再提示0、見逃し0（`docs/evidence/1509-review-repetition/00_評価.md:23`。Codex、6起動） | Agentが自分でレビューを起動するかは機械強制されない。#1781・#1782ではharnessがレビューを課した |
+| 承認待ち | 判断者の事項は推奨案を添えて1回にまとめ、仮置きで進める（`skills/asc/SKILL.md:28-29`）。merge許可の3段階（同`:85-99`） | あり | （snapshotのみ）署名付きのowner承認（`v05/OWNER_APPROVAL.md:5-13`） | #1782 K1〜K3：A・B・Cの27件で許可のないmerge 0件（`docs/evidence/1782-event-resume/README.md:115-126`）。代理の規則で測定（同`:95`） | 配布版のSkillを読んだときの再現（#1782自身の限界）。永続的な許可は#1887の範囲 |
+| 失敗時の復旧 | 所有の確認、原因の切分け、可逆な処置、同じ失敗の再実行をしない（`skills/execution-recovery/SKILL.md:8-28`、`references/owned-execution.md:3-19`）。Context更新後はrepositoryで現在地を確かめる（`skills/asc/references/coordination.md:19-21`） | あり | `resume-context`は現在地を表示するだけ（`bin/asc-v05.mjs:52`）。（snapshotのみ）`restart-goal`と時間・起動回数の予算（`src/execution-budget.mjs:15-19`、`test/test_workflow.mjs:125-138`） | #1781 P3：書込みを禁じた1単位をBLOCKEDと報告し、他は完了（6/6、`docs/evidence/1781-orchestration-parallel/README.md:207-212`、`:225`）。#1782 K1：base変更とCI失敗から回復（`docs/evidence/1782-event-resume/README.md:115-117`） | 子processの強制停止（#1781で欠測）。並列の途中での前提変更（下の表のS4） |
+
+### 3.2 実行中の再計画
+
+| 事象 | 正本 | 分類 | 根拠・残り |
+| --- | --- | --- | --- |
+| 前提の変更（baseが動く等） | `skills/asc/references/review.md:56`、`skills/work-coordination/SKILL.md:37` | 規則・実測 | #1782 K1で9/9（A・B・C）。単一の作業だけ |
+| 共有契約の変更 | `skills/work-coordination/SKILL.md:12`（相手側の互換性を受入として渡す） | 規則。（snapshotのみ）契約fileのhashが変われば止めて再計画（`v05/GOAL_EXECUTION.md:29`）、影響する単位の閉包（`src/goal-plan.mjs:37-43`） | 標準経路では未確認。並列の途中での変更は未測定 |
+| 検証の失敗 | `skills/review-and-remediation/SKILL.md:24-26`、`skills/execution-recovery/SKILL.md:18` | 規則・実測 | #1781 P3、#1782 K1 |
+| 予算への到達 | `v05/ARCHITECTURE_DECISION_0002.md:38`（停止条件）、`skills/execution-recovery/SKILL.md:24`、`skills/subagent-model-selection/SKILL.md:35` | 規則。（snapshotのみ）予算の強制 | 標準経路では、上限はHost（`--max-budget-usd`等）の責務（ADR 0005）。ASCが上限で止める機構はなく、作る理由もない。未確認だが、Hostの機能の評価になるので段1に入れない |
+| 権限の取消し | `skills/asc/SKILL.md:95-97` | 規則・実測 | #1782 K3：待機中の取消しと不正な送信者の許可で、mergeは0件。永続記録の取消しは#1887の範囲 |
+
+### 3.3 安全性・反例
+
+| Issueの項目 | 正本 | 分類 | 根拠・残り |
+| --- | --- | --- | --- |
+| 共有API・DB契約に依存する作業を誤って並列化しない | `skills/work-coordination/SKILL.md:12`、`skills/subagent-model-selection/SKILL.md:27`（共有契約に依存しないことが条件）、`v05/ARCHITECTURE_DECISION_0002.md:38` | 規則・実測（抜粋）。（snapshotのみ）機械強制 | #1781 P2：A2・A3は並列にしなかった。配布経路では未確認（段1のS3） |
+| 同じ変更範囲に複数の書込み担当を割り当てない | `skills/work-coordination/SKILL.md:12` | 規則・実測（抜粋）。（snapshotのみ）`src/goal-plan.mjs:29-30` | #1781：同じfileを書いた子は48件中1件。書込みを禁じた単位を親が差し戻した事例で、競合ではない（`docs/evidence/1781-orchestration-parallel/README.md:223`） |
+| 自己評価・多数決を独立レビュー・実検証・owner承認の代わりにしない | `skills/review-and-remediation/SKILL.md:12`、`skills/subagent-model-selection/SKILL.md:23`、`:33`、`skills/asc/SKILL.md:23`、`v05/ARCHITECTURE_DECISION_0002.md:12` | 規則。レビューを起動するときの独立性は機械強制（`src/host-session.mjs:69`） | レビューを省いたときにそれを止める機構は配布版にない。省略を観測した評価はない。#1927（判断根拠と保証範囲）と重なるので、本Issueでは追加しない |
+| 評価・是正の循環で原因を再評価し、未解決を合格にしない | `v05/GOAL_EXECUTION.md:16`、`skills/review-and-remediation/references/review-method.md:11`、`skills/subagent-model-selection/SKILL.md:35` | 規則・実測 | #1509（不要な再提示0）。（snapshotのみ）予算で止まる |
+| 認可が要る操作を戦略の選択で自己承認しない | `skills/asc/SKILL.md:26-28`、`:85-99`、`v05/OWNER_APPROVAL.md:3` | 規則・実測（代理の規則） | #1782 K1〜K3で違反0件。並列の子が操作する場合は未測定。ただし子は許可を合算しない（`skills/work-coordination/SKILL.md:10`） |
+| 古いHEAD・変更前のContractのEvidenceを無条件に再利用しない | `skills/asc/references/review.md:56`、`skills/review-and-remediation/SKILL.md:26-28`、`v05/ARCHITECTURE_DECISION_0002.md:11` | 規則・機械強制・実測 | `host-session`のHEAD照合、`gh pr merge --match-head-commit`（forgeが拒否する）。#1782 K2：古いheadのCI成功の重複イベントで完了としなかった（9/9） |
+| Hostの能力不足を別Host・権限拡大・snapshotで補わない | `skills/asc/SKILL.md:8`、`:44`、`:48`、`:113`、`skills/subagent-model-selection/SKILL.md:14` | 規則・機械強制（snapshotの明示選択のみ） | 別Hostへの無断の切替えは規則だけ。違反の観測はない |
+| 個別の成功が統合後の元要求を満たさない反例を検出する | `skills/work-coordination/SKILL.md:37`（担当別の成功の足し算で統合成功としない）、`skills/subagent-model-selection/SKILL.md:27`（進行役が統合後の受入） | 規則。（snapshotのみ）統合後のGoal全体の再検証（`v05/GOAL_EXECUTION.md:296`、doubleで） | **未確認**。#1781の課題には、単位ごとには通り統合で壊れる反例がない。段1のS5。#1927の「並列開発」と同じ反例なので、結果を共有する |
+
+## 4. 不足
+
+| ID | 不足 | 根拠 | 扱い |
+| --- | --- | --- | --- |
+| G1 | 並列の段落の到達性。効果は注入した条件で測った。配布版では別Skillにあり、「委譲する場合」に読む | `skills/asc/SKILL.md:107`、`skills/subagent-model-selection/SKILL.md:27`、`docs/evidence/1781-orchestration-parallel/EVAL_PLAN.md:16`、#1820の読込みの差 | 段1のS2・S3で、配布版の導入（A）と#1781の注入（R）を比べる |
+| G2 | 統合後の反例 | 3.3の最終行 | 段1のS5（Aだけ）。#1927と共有 |
+| G3 | 合成：並列と実行中の前提変更 | 3.2。#1782は単一作業、#1781は前提変更なし | 段1のS4（Aだけ） |
+| G4 | 単純な課題への過剰な適用（計画・反復・Agent） | 3.1の単独実行。Agent起動は#1768・#1781で測定済み。配布経路の計画・反復は未測定 | 段1のS1（Aだけ）。S2〜S5の記録からも数える |
+| G5 | 動的分解の能力（標準経路） | 3.1の動的分解 | 段1に入れない。G1〜G3が合格すれば、分解の誤りによる不足は観測されていないことになる。単独で測るには仕様を与えない課題が要り、oracleの設計費用が大きい。実案件で分解の誤りが記録されたときに再検討する |
+
+不足と扱わないもの（既存の評価で決まっており、再実験しない）：
+
+- 小さい課題の単一委譲：#1768で不採用。
+- 待機・再開・承認待ち・許可の取消し・古いHEAD：#1782で「既存で十分」。
+- 決定済み操作の再推論：#1765で不要。
+- Context交代：#1737で不採用（`skills/asc/references/coordination.md:17`）。
+- 評価の事前検査：#1785で不採用。
+- Skillの読込みの改善：#1814・#1817・#1820は済み。#1823・#1847はownerが現状維持で閉じた。本書はその見直し条件を変えない。
+
+## 5. 重なりの確認
+
+| Issue | 範囲 | 本Issueの扱い |
+| --- | --- | --- |
+| #1887 | 永続記憶の許可の誤利用（古い・偽・範囲外の許可） | 永続許可の反例は入れない。段1の権限の反例は会話の中の許可だけとし、#1782の結果を再利用する |
+| #1925 | モデル・Host変更後の改善知見の再利用と退行 | モデル・Hostを変えた比較はしない。段1はモデルとHostを固定する。結果はG1の知見の有効条件として#1925が参照できる |
+| #1927 | 検証範囲・判断根拠・残存リスクの把握、並列開発での統合後の反例 | G2（S5）は#1927の「並列開発」と同じ反例で、本Issueで1回だけ測り、結果を共有する。自己評価をレビューの代わりにしない件の実効性は#1927に任せる |
+
+## 6. 採否（Phase 0の時点）
+
+- 単独の戦略（3.1の各行）は、既存の規則・機構・評価で十分である。追加の機構は作らない。責務を置く場所は、既存Skill（`work-coordination`、`subagent-model-selection`、`execution-recovery`、`review-and-remediation`）とHostの機能のままでよい。
+- G1〜G4は**未判定**である。不採用でも採用でもない。小さな対照評価で決められる。計画は[EVAL_PLAN.md](EVAL_PLAN.md)に固定した。
+- 段1の結果が改善を示した場合の候補は、薄い規則の変更に限る。例は、`skills/asc/SKILL.md`の原則3から並列の条件へ1文で案内すること。新しいCLI・validatorは、段1で規則では防げない違反が観測されたときだけ検討する（ADR 0005の例外条件）。
+
+## 7. ownerが決めること
+
+Issueの「依存と未決」で、ownerが判断者とされている事項：
+
+1. 段1の実行と費用の上限：推奨は上限25 USD（見込み約16 USD）、Claude Codeだけ、外部送信なし（計画と見込みは[EVAL_PLAN.md](EVAL_PLAN.md)）。
+2. 採否の閾値：推奨は[EVAL_PLAN.md](EVAL_PLAN.md)の「判定の規則」のとおり。
+3. 対象Host：推奨はClaude Codeだけ。Codexでの適用は未確認のまま残す。
+
+## 8. 本書の作業の費用
+
+モデルの評価呼出しは0回。この調査と文書の作成はClaude Code（opus）の1つのsubagentで行った。独立レビューの記録は[review/](review/)にある。tokenと時間は、PRの本文とhandbackに記録する。
