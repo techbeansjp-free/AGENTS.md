@@ -753,6 +753,9 @@ test('PR #1961 CR: the hidden tests never write through a symlink of the checkou
   OV.bundleRemote(path.join(x.dir, x.tg.bare), bundle);
   const head3 = git(['rev-parse', 'HEAD'], x.work);
   const swapped = OV.runHiddenTests({bundle, k: K1, root: C1932, scratch: path.join(d, 's4'), node: NODE, target: {...target, commit: head3}});
+  assert.ok(fs.lstatSync(path.join(d, 's4', 'head', 'test-hidden')).isSymbolicLink(), 'the swap happened in the checkout');
+  assert.equal(fs.realpathSync(path.join(d, 's4', 'head', 'test-hidden')), fs.realpathSync(outside));
+  assert.equal(Object.values(swapped.atHead)[0].pass, true, 'the first test ran (and made the swap)');
   assert.equal(swapped.allPass, false, 'the tests after the swap cannot run');
   assert.deepEqual(fs.readdirSync(outside), ['keep.txt'], 'nothing was written outside the checkout');
   assert.equal(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8'), 'x');
