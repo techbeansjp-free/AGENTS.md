@@ -15,5 +15,6 @@
   "reserveUsdPerTrial": 1.5,
   "reserveUsdPerJudge": 0.5,
   "reserveUsdPerProbe": 0.2,
-  "invalidStopRatio": 0.2
+  "invalidStopRatio": 0.2,
+  "priorSpendUsd": {"stage1": 1.2, "note": "最初の実行（捨てた）の費用の見積りの上限：完了した3試行の0.585 USD＋途中で止めた3試行の各0.2 USD（実額は不明）＋改名3回。EVAL_PLANの「計画の変更」"}
 }

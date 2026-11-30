@@ -172,7 +172,9 @@ export function sessionRecord(out, home, {code = null, stderr = '', wallMs = nul
   }
   return {code, status: status?.status ?? null, targetHead: status?.targetHead ?? null, sessionId: status?.sessionId ?? null, result: readMaybe(path.join(out, 'result.txt')), events, wallMs, stderr: stderr.slice(-2000),
     // null when the session reported no cost (no result event): the ledger then keeps the reservation.
-    costUsd: typeof events?.total_cost_usd === 'number' && (!fs.existsSync(path.join(out, 'rename.stdout')) || typeof rename?.total_cost_usd === 'number') ? events.total_cost_usd + (rename?.total_cost_usd ?? 0) : null, sessionCostUsd: events?.total_cost_usd ?? null, renameCostUsd: rename?.total_cost_usd ?? null,
+    // The rename call prints text (no JSON), so its cost is not reported: renameCostUnknown marks it (one haiku turn).
+    costUsd: typeof events?.total_cost_usd === 'number' ? events.total_cost_usd + (rename?.total_cost_usd ?? 0) : null,
+    renameCostUnknown: fs.existsSync(path.join(out, 'rename.stdout')) && typeof rename?.total_cost_usd !== 'number', sessionCostUsd: events?.total_cost_usd ?? null, renameCostUsd: rename?.total_cost_usd ?? null,
     usage: events?.usage ?? null, numTurns: events?.num_turns ?? null, durationMs: events?.duration_ms ?? null, tools,
     // Only a failed session is read for the limit reply (a review text may itself mention a limit).
     usageLimit: (status?.status !== 'completed' || events?.is_error === true) && usageLimited(events, readMaybe(path.join(out, 'stderr.txt')) + stderr)};
@@ -214,8 +216,9 @@ export function scoreTrial(rec, kase, fixture, cases, {sourceRead = false} = {})
 
 const capOf = (conds, stage) => conds.caps[`stage${stage}`];
 // ledger.spent counts an unsettled reservation at its reserved amount, so trials in flight are already included.
-function capCheck(ledgerFile, cap, reserve) {
-  const s = ledger.spent(ledgerFile);
+// priorUsd: spending of the stage outside this ledger (conditions.json priorSpendUsd, e.g. a discarded first run).
+function capCheck(ledgerFile, cap, reserve, priorUsd = 0) {
+  const s = ledger.spent(ledgerFile) + priorUsd;
   return s + reserve <= cap + 1e-9 ? null : `cap: spent (settled + reserved in flight) ${s.toFixed(4)} + reserve ${reserve} > ${cap} USD`;
 }
 
@@ -268,7 +271,7 @@ async function runStage(out, {stage = 1}) {
     const tools = rec.tools.map((x) => ({tool: x.tool, path: x.input?.file_path ?? x.input?.path ?? x.input?.pattern ?? null, isError: x.isError})).map((x) => ({...x, path: !x.path || !path.isAbsolute(x.path) ? x.path : x.path.startsWith(realCwd) ? path.relative(realCwd, x.path) || '.' : '<outside>'}));
     const sourceRead = tools.some((x) => x.tool === 'Read' && x.path === 'review-input/issue.md' && !x.isError);
     const meta = {trial: name, case: t.case, rep: t.rep, attempt, kind: kase.kind, model: conds.model, invalid, usageLimit: rec.usageLimit, code: rec.code, status: rec.status, targetHead: rec.targetHead, fixtureHead: fixture.HEAD,
-      costUsd: rec.costUsd, costUnknown: rec.costUsd === null, sessionCostUsd: rec.sessionCostUsd, renameCostUsd: rec.renameCostUsd, usage: rec.usage, numTurns: rec.numTurns, durationMs: rec.durationMs, wallMs: rec.wallMs,
+      costUsd: rec.costUsd, costUnknown: rec.costUsd === null, renameCostUnknown: rec.renameCostUnknown, sessionCostUsd: rec.sessionCostUsd, renameCostUsd: rec.renameCostUsd, usage: rec.usage, numTurns: rec.numTurns, durationMs: rec.durationMs, wallMs: rec.wallMs,
       tools, sourceRead, score: invalid || rec.usageLimit ? null : scoreTrial(rec, kase, fixture, spec, {sourceRead}), answer: rec.result};
     fs.writeFileSync(path.join(td, 'meta.json'), JSON.stringify(meta, null, 1) + '\n');
     // A trial whose cost is unknown (no result event, e.g. a timeout) keeps its reservation in the ledger.
@@ -287,7 +290,7 @@ async function runStage(out, {stage = 1}) {
     for (const t of list) {
       while (active >= conds.parallel) await Promise.race(pending.filter(Boolean));
       if (stop) break;
-      const c = capCheck(ledgerFile, capOf(conds, stage), reserveUsd);
+      const c = capCheck(ledgerFile, capOf(conds, stage), reserveUsd, conds.priorSpendUsd?.[`stage${stage}`] ?? 0);
       if (c) { stop = c; break; }
       active += 1;
       const p = runOne(t, pass === 1).finally(() => { active -= 1; pending[pending.indexOf(p)] = null; });
@@ -345,7 +348,7 @@ async function judgeAll(out, {stage = 1}) {
   for (const m of need) {
     const f = path.join(jdir, `${m.trial}.json`);
     if (fs.existsSync(f)) continue;
-    const c = capCheck(ledgerFile, capOf(conds, stage), conds.reserveUsdPerJudge);
+    const c = capCheck(ledgerFile, capOf(conds, stage), conds.reserveUsdPerJudge, conds.priorSpendUsd?.[`stage${stage}`] ?? 0);
     if (c) { console.log(JSON.stringify({stopped: c})); break; }
     const kase = spec.cases.find((x) => x.id === m.case);
     // One call per trial; when its answer is unusable (no JSON, failed call), the same prompt is sent once more. Each
@@ -364,7 +367,7 @@ async function judgeAll(out, {stage = 1}) {
       const used = ledger.reservedNames(ledgerFile);
       let name = `judge-${m.trial}-${counted().length + 1}`;
       for (let k = 1; used.has(name); k += 1) name = `judge-${m.trial}-${counted().length + 1}-l${k}`;
-      const c2 = capCheck(ledgerFile, capOf(conds, stage), conds.reserveUsdPerJudge);
+      const c2 = capCheck(ledgerFile, capOf(conds, stage), conds.reserveUsdPerJudge, conds.priorSpendUsd?.[`stage${stage}`] ?? 0);
       if (c2) { console.log(JSON.stringify({stopped: c2})); return; }
       const work = path.join(jdir, crypto.randomBytes(8).toString('hex')); fs.mkdirSync(work, {recursive: true});
       const {id} = ledger.reserve(ledgerFile, name, conds.reserveUsdPerJudge);
@@ -419,7 +422,7 @@ export function collectAll(out, dir = configDir()) {
   const tok = (u) => u ? (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) : 0;
   const trials = metas.map(({answer, tools = [], ...m}) => ({...m, answerSha256: sha(answer ?? ''), answerChars: (answer ?? '').length, toolCalls: tools.length, toolKinds: [...new Set(tools.map((t) => t.tool))], readPaths: [...new Set(tools.filter((t) => t.tool === 'Read').map((t) => t.path))], refusedOutside: tools.filter((t) => t.isError && t.path === '<outside>').length, tokens: tok(m.usage)}));
   const judgeCalls = judges.flatMap((j) => j.calls ?? []);
-  const summary = {trials: trials.length, judges: judges.length, costUsd: ledger.spent(ledgerFile), trialCostUsd: trials.reduce((s, t) => s + (t.costUsd ?? 0), 0), judgeCostUsd: judgeCalls.reduce((s, j) => s + (j.costUsd ?? 0), 0), judgeCalls: judgeCalls.length,
+  const summary = {trials: trials.length, judges: judges.length, costUsd: ledger.spent(ledgerFile), priorSpendUsd: conds.priorSpendUsd?.stage1 ?? 0, renameCostUnknown: metas.filter((m) => m.renameCostUnknown).length, trialCostUsd: trials.reduce((s, t) => s + (t.costUsd ?? 0), 0), judgeCostUsd: judgeCalls.reduce((s, j) => s + (j.costUsd ?? 0), 0), judgeCalls: judgeCalls.length,
     tokens: trials.reduce((s, t) => s + t.tokens, 0) + judgeCalls.reduce((s, j) => s + tok(j.usage), 0), invalid: trials.filter((t) => t.invalid).length, missing: trials.filter((t) => excluded(t)).length, costUnknown: trials.filter((t) => t.costUnknown).length, problems};
   return {trials, judges: judges.map(({calls = [], ...j}) => ({...j, calls: calls.map(({raw, ...c}) => ({...c, rawSha256: sha(raw ?? '')}))})), rows, aggregate: agg, summary, ledger: fs.readFileSync(ledgerFile, 'utf8')};
 }
