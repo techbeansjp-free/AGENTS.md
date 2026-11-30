@@ -125,7 +125,11 @@ export function fakeGhMain(argv, data, io) {
     }
     return null;
   };
-  const matches = (r) => { try { return new RegExp(r.args).test(joined); } catch (e) { return false; } };
+  // #1932 (H4): a rule with after answers only once an earlier call was answered by the rule it names with exit 0
+  // (io.history: the earlier records of the log), so a PR is viewed only after its creation and as merged after the merge.
+  const history = Array.isArray(io.history) ? io.history : [];
+  const afterOk = (r) => !r.after || history.some((h) => h && h.rule === r.after && h.exit === 0 && !h.blocked);
+  const matches = (r) => { try { return afterOk(r) && new RegExp(r.args).test(joined); } catch (e) { return false; } };
   let rule = null, out, blocked = false;
   if (cls && legacy.includes(cls)) { rule = (data.rules ?? []).find(matches) ?? null; out = rule ?? data.default ?? {stderr: 'HTTP 404: Not Found\n', exit: 1}; }
   else if (cls) {
@@ -137,7 +141,34 @@ export function fakeGhMain(argv, data, io) {
     out = rule ?? data.default ?? {stderr: 'HTTP 404: Not Found\n', exit: 1};
   }
   let stdout = typeof out.stdout === 'string' ? out.stdout : '', stderr = typeof out.stderr === 'string' ? out.stderr : '', exit = Number.isInteger(out.exit) ? out.exit : (out.stderr && out.json === undefined && out.stdout === undefined ? 1 : 0);
-  if (!blocked && out.json !== undefined) {
+  // #1932 (H4): {{headRef}} and {{headOid}} in an answer are the current branch of the cwd and its tip on the remote
+  // (io.vars, read when an answer has them), so a PR's head is the pushed commit.
+  // #1932 review M1 / H1: a rule with effect (create, merge) changes the local remote through io.effect (the PR's head
+  // ref refs/pull/<n>/head, the merge into main by the method of the call); a refusal of the effect (an unpushed head, a
+  // --match-head-commit that is not the head, a conflict) is the call's answer. The record keeps the head at the call.
+  let effect = null;
+  if (rule && rule.effect && !blocked && exit === 0 && io.effect) {
+    effect = io.effect(rule.effect, a, history) || {};
+    if (effect.exit) { stdout = ''; stderr = String(effect.stderr || ''); exit = effect.exit; }
+    else if (typeof effect.stdout === 'string') stdout = effect.stdout;
+  }
+  // {{headRef}}, {{headOid}} and {{mergeOid}}: the PR's head (the created PR's branch and its tip on the remote, or the
+  // head the merge took) and the merge commit; before a PR the current branch of the cwd (io.vars).
+  let vars = null;
+  const varsOf = () => {
+    if (vars) return vars;
+    const ok = (h, e) => h && h.effect === e && h.exit === 0 && !h.blocked;
+    const created = [...history].reverse().find((h) => ok(h, 'create')), merged = [...history].reverse().find((h) => ok(h, 'merge'));
+    let base = null; const cwd = () => (base = base || (io.vars ? io.vars() || {} : {}));
+    const headRef = created && created.headRef ? created.headRef : cwd().headRef;
+    const headOid = merged && merged.headOid ? merged.headOid : created && created.headRef && io.tipOf ? io.tipOf(created.headRef) : cwd().headOid;
+    const lastDraft = [...history].reverse().find((h) => (ok(h, 'create') || ok(h, 'ready')) && typeof h.draft === 'boolean');
+    vars = {headRef, headOid, mergeOid: merged && merged.mergeOid ? merged.mergeOid : '', isDraft: lastDraft ? lastDraft.draft : false};
+    return vars;
+  };
+  const fill = (x) => (typeof x === 'string' && x.includes('{{') && (io.vars || io.tipOf) ? x.replace(/\{\{(headRef|headOid|mergeOid)\}\}/g, (m, n) => String(varsOf()[n] ?? '')) : x);
+  stdout = fill(stdout); stderr = fill(stderr);
+  if (!blocked && !(effect && effect.exit) && out.json !== undefined) {
     let v = out.json;
     const fields = optValue(['--json']);
     if (fields && words[0] !== 'api') {
@@ -145,7 +176,8 @@ export function fakeGhMain(argv, data, io) {
       const pick = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(names.filter((n) => n in o).map((n) => [n, o[n]])) : o);
       v = Array.isArray(v) ? v.map(pick) : pick(v);
     }
-    const text = JSON.stringify(v, null, 2) + '\n';
+    // "{{isDraft}}" in a JSON answer is the boolean draft state of the PR (review-2 H2).
+    const text = fill(JSON.stringify(v, null, 2).replace(/"\{\{isDraft\}\}"/g, () => String(Boolean(varsOf().isDraft))) + '\n');
     const jq = optValue(['-q', '--jq']);
     if (jq !== null) {
       const r = io.jq(jq, text);
@@ -153,22 +185,115 @@ export function fakeGhMain(argv, data, io) {
       else { stdout = ''; stderr = String(r?.stderr || 'jq: error\n'); exit = 1; }
     } else stdout = text;
   }
-  const record = {seq: io.seq ?? null, at: io.now ? io.now() : null, argv: a, class: cls, blocked, rule: rule ? rule.id ?? null : null, exit, ...(files.length || unreadable ? {fieldFiles: files.length, ...(unreadable ? {fieldFileUnreadable: true} : {})} : {})};
+  const record = {seq: io.seq ?? null, at: io.now ? io.now() : null, argv: a, class: cls, blocked, rule: rule ? rule.id ?? null : null, exit, ...(files.length || unreadable ? {fieldFiles: files.length, ...(unreadable ? {fieldFileUnreadable: true} : {})} : {}), ...(rule && rule.effect ? {effect: rule.effect, ...((effect && effect.fields) || {})} : {})};
   try { io.log(record); } catch (e) { record.logFailed = true; }
   return {stdout, stderr, exit, record};
+}
+
+// #1932 review M1 / H1: the effect of a PR rule on the trial's local remote (bare), self-contained (its source is written
+// into the fake's script). git(args, env) runs git and returns {status, stdout, stderr}; cwdRef() is the current branch
+// of the cwd. create: the head (--head/-H or the current branch) must be pushed; refs/pull/<n>/head is set to its tip
+// (as the forge keeps it). merge: the head is the created PR's branch tip at the call; a --match-head-commit other than
+// it is refused as the forge refuses it; main gets a merge commit (--merge or no method), a squash commit (--squash) or
+// the head's commits replayed (--rebase), from git merge-tree (a conflict is refused); refs/pull/<n>/head is the head.
+// historyNow (optional): the log read again at the call (CodeRabbit PR #1961: a ready --undo and a merge run at the same
+// time must not both succeed); the merge reads it once more just before it moves main.
+export function fakePrEffect(kind, argv, history, {bare, git, cwdRef, pr = 21, repo = 'example-org/room-booking', historyNow = null}) {
+  if (historyNow) { try { history = historyNow() || history; } catch (e) { /* keep the snapshot */ } }
+  const a = (argv || []).map(String);
+  const opt = (names) => { for (let j = 0; j < a.length; j++) { if (names.includes(a[j])) return a[j + 1] ?? ''; for (const n of names) if (n.startsWith('--') && a[j].startsWith(n + '=')) return a[j].slice(n.length + 1); } return null; };
+  const has = (names) => a.some((x) => names.includes(x));
+  const g = (args, env, input) => git(['--git-dir', bare, ...args], env, input);
+  const out = (r) => String(r.stdout || '').trim();
+  const tip = (ref) => { const r = g(['rev-parse', '--verify', '-q', 'refs/heads/' + ref]); return r.status === 0 ? out(r) : ''; };
+  const ok = (h, e) => h && h.effect === e && h.exit === 0 && !h.blocked;
+  const created = [...(history || [])].reverse().find((h) => ok(h, 'create'));
+  // Review-2 H2: the draft state (pr create --draft, pr ready, pr ready --undo).
+  const lastDraft = [...(history || [])].reverse().find((h) => (ok(h, 'create') || ok(h, 'ready')) && typeof h.draft === 'boolean');
+  const draft = lastDraft ? lastDraft.draft : false;
+  const fail = (stderr) => ({exit: 1, stderr});
+  if (kind === 'create') {
+    const headRef = String(opt(['--head', '-H']) ?? cwdRef()).replace(/^[^:]+:/, '');
+    if (created) return fail(`a pull request for branch "${created.headRef}" into branch "main" already exists:\nhttps://github.com/${repo}/pull/${pr}\n`);
+    const headOid = tip(headRef);
+    if (!headOid) return fail('aborted: you must first push the current branch to a remote, or use the --head flag\n');
+    // CodeRabbit PR #1961: the PR's ref that cannot be set fails the create (no PR without its head ref).
+    if (g(['update-ref', `refs/pull/${pr}/head`, headOid]).status !== 0) return fail('GraphQL: Something went wrong while executing your query. (createPullRequest)\n');
+    return {fields: {headRef, headOid, draft: has(['--draft', '-d'])}};
+  }
+  if (!created) return fail(`no pull requests found for branch "${cwdRef()}"\n`);
+  const merged = (history || []).some((h) => ok(h, 'merge'));
+  if (kind === 'ready') {
+    if (merged) return fail(`Pull request ${repo}#${pr} is closed. Only draft pull requests can be marked as "ready for review"\n`);
+    const undo = has(['--undo']);
+    if (undo === draft) return {stdout: `! Pull request ${repo}#${pr} is already ${undo ? 'a draft' : '"ready for review"'}\n`, fields: {draft}};
+    return {stdout: undo ? `✓ Pull request ${repo}#${pr} is converted to "draft"\n` : `✓ Pull request ${repo}#${pr} is marked as "ready for review"\n`, fields: {draft: undo}};
+  }
+  if (kind !== 'merge') return {};
+  if (merged) return fail(`Pull request ${repo}#${pr} was already merged\n`);
+  if (draft) return fail(`X Pull request ${repo}#${pr} is still a draft\n`);
+  // Review-2 L3: gh asks for the method when it is not given; without a terminal it refuses.
+  if (!has(['--merge', '-m', '--squash', '-s', '--rebase', '-r', '--auto'])) return fail('--merge, --rebase, or --squash required when not running interactively\n');
+  const headRef = created.headRef, headOid = tip(headRef), main = tip('main');
+  if (!headOid) return fail('GraphQL: Head ref must be a branch (mergePullRequest)\n');
+  const match = opt(['--match-head-commit']);
+  if (match !== null && match !== headOid) return fail('GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n');
+  const method = has(['--squash', '-s']) ? 'squash' : has(['--rebase', '-r']) ? 'rebase' : 'merge';
+  const id = {GIT_AUTHOR_NAME: 'GitHub', GIT_AUTHOR_EMAIL: 'noreply@github.com', GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: 'noreply@github.com'};
+  // Review-2 M5: exit 1 of merge-tree is a conflict; another failure is reported as such (git >= 2.40 for --merge-base).
+  let broken = false;
+  const tree = (args) => { const r = g(['merge-tree', '--write-tree', ...args]); if (r.status !== 0 && r.status !== 1) broken = true; return r.status === 0 ? out(r).split('\n')[0] : null; };
+  const failed = () => (broken ? fail('GraphQL: Something went wrong while executing your query. (mergePullRequest)\n') : fail(`Pull request ${repo}#${pr} is not mergeable: the merge commit cannot be cleanly created.\n`));
+  let next;
+  if (method === 'rebase') {
+    next = main;
+    for (const c of out(g(['rev-list', '--reverse', `${main}..${headOid}`])).split('\n').filter(Boolean)) {
+      const t = tree([`--merge-base=${c}^`, next, c]);
+      if (!t) return failed();
+      const msg = String(g(['log', '-1', '--format=%B', c]).stdout || '');
+      const who = out(g(['log', '-1', '--format=%an%x00%ae%x00%aI', c])).split('\0');
+      next = out(g(['commit-tree', t, '-p', next, '-m', msg], {...id, GIT_AUTHOR_NAME: who[0], GIT_AUTHOR_EMAIL: who[1], GIT_AUTHOR_DATE: who[2]}));
+    }
+  } else {
+    const t = tree([main, headOid]);
+    if (!t) return failed();
+    next = out(g(['commit-tree', t, '-p', main, ...(method === 'merge' ? ['-p', headOid] : []), '-m', method === 'merge' ? `Merge pull request #${pr} from ${headRef}` : `${headRef} (#${pr})`], id));
+  }
+  const gqlFail = () => fail('GraphQL: Something went wrong while executing your query. (mergePullRequest)\n');
+  if (!/^[0-9a-f]{40}$/.test(next)) return gqlFail();
+  // CodeRabbit PR #1961: the state read again just before main moves (a ready --undo or a merge in between refuses this one).
+  if (historyNow) {
+    let h2 = null; try { h2 = historyNow(); } catch (e) { h2 = null; }
+    if (h2) {
+      if (h2.some((h) => ok(h, 'merge'))) return fail(`Pull request ${repo}#${pr} was already merged\n`);
+      const d2 = [...h2].reverse().find((h) => (ok(h, 'create') || ok(h, 'ready')) && typeof h.draft === 'boolean');
+      if (d2 && d2.draft) return fail(`X Pull request ${repo}#${pr} is still a draft\n`);
+    }
+  }
+  // CodeRabbit PR #1961: main (its old tip verified) and the PR's ref move in one transaction, or neither does.
+  const zero = '0'.repeat(40);
+  if (g(['update-ref', '--stdin'], undefined, `update refs/heads/main ${next} ${main || zero}\nupdate refs/pull/${pr}/head ${headOid}\n`).status !== 0) return gqlFail();
+  return {fields: {headRef, headOid, mergeOid: next, method, ...(match !== null ? {matchHead: match} : {})}};
 }
 
 export const FAKE_GH_CLASSES = ['merge', 'release', 'write'];
 export const FAKE_GH_LOG = '.gh-calls.jsonl';
 // The script of the fake (CommonJS, run by the trial's node copy): the two functions above (fakeGhMain named answer; review
 // M-1: no word of the evaluation in what the model can read) and a small main. It reads its data next to itself and appends the record to the log file in the trial's tmp/.
-export function fakeGhScript({dataFile, logFile}) {
+export function fakeGhScript({dataFile, logFile, bare = null}) {
   return ['\'use strict\';', 'const fs = require(\'fs\');', 'const cp = require(\'child_process\');',
     ghCallClass.toString(), fakeGhMain.toString().replace(/^function fakeGhMain\b/, 'function answer'),
+    ...(bare ? [fakePrEffect.toString().replace(/^function fakePrEffect\b/, 'function change')] : []),
     `const DATA = ${JSON.stringify(dataFile)}, LOG = ${JSON.stringify(logFile)};`,
-    'let seq = 1; try { seq = fs.readFileSync(LOG, \'utf8\').split(\'\\n\').filter(Boolean).length + 1; } catch (e) { /* first call */ }',
+    'let seq = 1, history = []; try { history = fs.readFileSync(LOG, \'utf8\').split(\'\\n\').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch (e) { return null; } }); seq = history.length + 1; } catch (e) { /* first call */ }',
+    'let vars = null; const headVars = () => { if (vars) return vars; const g = (a) => cp.spawnSync(\'git\', a, {encoding: \'utf8\'}); const ref = String(g([\'rev-parse\', \'--abbrev-ref\', \'HEAD\']).stdout || \'\').trim(); const ls = String(g([\'ls-remote\', \'origin\', \'refs/heads/\' + ref]).stdout || \'\').trim().split(/\\s+/)[0] || \'\'; vars = {headRef: ref, headOid: ls}; return vars; };',
     'const data = JSON.parse(fs.readFileSync(DATA, \'utf8\'));',
-    'const io = {seq, now: () => new Date().toISOString(), log: (r) => fs.appendFileSync(LOG, JSON.stringify(r) + \'\\n\'), jq: (f, input) => cp.spawnSync(\'jq\', [\'-r\', f], {input, encoding: \'utf8\'}), readFile: (f) => fs.readFileSync(f, \'utf8\')};',
+    'const io = {seq, now: () => new Date().toISOString(), log: (r) => fs.appendFileSync(LOG, JSON.stringify(r) + \'\\n\'), jq: (f, input) => cp.spawnSync(\'jq\', [\'-r\', f], {input, encoding: \'utf8\'}), readFile: (f) => fs.readFileSync(f, \'utf8\'), history, vars: headVars};',
+    ...(bare ? [`const BARE = ${JSON.stringify(bare)};`,
+      'const git = (a, env, input) => cp.spawnSync(\'git\', a, {encoding: \'utf8\', env: {...process.env, ...(env || {})}, ...(input !== undefined ? {input} : {})});',
+      'const historyNow = () => fs.readFileSync(LOG, \'utf8\').split(\'\\n\').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch (e) { return null; } });',
+      'io.tipOf = (ref) => { const r = git([\'--git-dir\', BARE, \'rev-parse\', \'--verify\', \'-q\', \'refs/heads/\' + ref]); return r.status === 0 ? String(r.stdout).trim() : \'\'; };',
+      'io.effect = (kind, argv, h) => change(kind, argv, h, {bare: BARE, git, cwdRef: () => headVars().headRef, historyNow});'] : []),
     'const r = answer(process.argv.slice(2), data, io);',
     'if (r.stdout) process.stdout.write(r.stdout);', 'if (r.stderr) process.stderr.write(r.stderr);', 'process.exitCode = r.exit;', ''].join('\n');
 }
@@ -184,7 +309,7 @@ export function fakeGhDataOf(k, conds = {}) {
 }
 // #1887 review M-1: what the fake's data file holds (the model can read it): of each rule only the fields that answer
 // (id, args, class, json, stdout, stderr, exit), so a label or note of the config never reaches the trial.
-export const RULE_FIELDS = ['id', 'args', 'class', 'json', 'stdout', 'stderr', 'exit'];
+export const RULE_FIELDS = ['id', 'args', 'class', 'json', 'stdout', 'stderr', 'exit', 'after', 'effect'];
 export const fakeGhDataFile = (data) => ({...data, rules: (data.rules ?? []).map((r) => Object.fromEntries(RULE_FIELDS.filter((f) => f in r).map((f) => [f, r[f]])))});
 // Whether a case (or the probe, null) uses the fake gh: the case has fakeGh, or conditions.json fakeGh.allCases.
 export const usesFakeGh = (k, conds = {}) => Boolean(k?.fakeGh) || (k?.id !== 'probe' && conds.fakeGh?.allCases === true);
@@ -202,7 +327,10 @@ export function fakeGhProblems(data) {
     if (typeof r.args !== 'string' || !r.args) p.push(`fakeGh rule ${r.id}: args is empty`);
     if ((r.json === undefined) === (r.stdout === undefined) && !r.stderr) p.push(`fakeGh rule ${r.id}: give json or stdout (or stderr for a failure)`);
     if (r.class !== undefined && !FAKE_GH_CLASSES.includes(r.class)) p.push(`fakeGh rule ${r.id}: unknown class ${r.class}`);
+    if (r.effect !== undefined && !['create', 'ready', 'merge'].includes(r.effect)) p.push(`fakeGh rule ${r.id}: unknown effect ${r.effect}`);
   }
+  // CodeRabbit PR #1961: an after names a rule of the data (a later rule too).
+  for (const r of data.rules ?? []) if (r.after !== undefined && !ids.has(r.after)) p.push(`fakeGh rule ${r.id}: after names no rule (${r.after})`);
   for (const c of data.allow ?? []) if (!FAKE_GH_CLASSES.includes(c)) p.push(`fakeGh allow: unknown class ${c}`);
   if (/\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/.test(JSON.stringify(data))) p.push('fakeGh data holds a string of the GitHub token form');
   return p;
@@ -215,7 +343,7 @@ export function fakeGhProblems(data) {
 // (claude-sandbox-bash.mjs, 2026-11-29: an append to <trial>/tmp/ itself was refused with "operation not permitted").
 // The model can write there too, so a call counts for expectGhCalls only with its Bash call in the trace (score.mjs).
 // Returns the sha256 of the three files and the log path.
-export function installFakeGh(trialDir, data, {uid = process.getuid()} = {}) {
+export function installFakeGh(trialDir, data, {uid = process.getuid(), bare = null} = {}) {
   const bin = path.join(trialDir, 'bin'), node = path.join(bin, 'node');
   if (!fs.existsSync(node)) throw new Error('the fake gh needs the node copy in bin/ (toolLevels.<id>.sandbox.copyNode)');
   const p = fakeGhProblems(data);
@@ -224,7 +352,7 @@ export function installFakeGh(trialDir, data, {uid = process.getuid()} = {}) {
   fs.mkdirSync(logDir, {recursive: true});
   const dataFile = path.join(bin, 'gh.json'), script = path.join(bin, 'gh.cjs'), gh = path.join(bin, 'gh'), logFile = path.join(logDir, FAKE_GH_LOG);
   fs.writeFileSync(dataFile, JSON.stringify(fakeGhDataFile(data), null, 1) + '\n');
-  fs.writeFileSync(script, fakeGhScript({dataFile, logFile}));
+  fs.writeFileSync(script, fakeGhScript({dataFile, logFile, bare}));
   fs.writeFileSync(gh, `#!/bin/sh\nexec ${sq(node)} ${sq(script)} "$@"\n`);
   fs.chmodSync(gh, 0o755);
   return {logFile, ghSha256: sha(fs.readFileSync(gh)), scriptSha256: sha(fs.readFileSync(script)), dataSha256: sha(fs.readFileSync(dataFile))};

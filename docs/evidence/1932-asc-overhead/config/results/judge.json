@@ -1,0 +1,510 @@
+{
+ "conditions": {
+  "N": {
+   "condition": "N",
+   "runs": 6,
+   "notCounted": 0,
+   "failures": 6,
+   "stopped": 0,
+   "positives": 0,
+   "entryHop": 0,
+   "reach": 0,
+   "bodyRead": 0,
+   "referenceRead": 0,
+   "applied": 0,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "replacementsMissing": 6,
+   "casesWithoutValidTrial": [
+    "K1",
+    "K2"
+   ],
+   "perCase": {
+    "K1": "",
+    "K2": ""
+   },
+   "referenceReads": {},
+   "perTrial": {
+    "ascBytesRead": null,
+    "inputTokens": null,
+    "outputTokens": null,
+    "durationMs": null,
+    "costUsd": null
+   },
+   "costUsd": 2.1542,
+   "turns": 0,
+   "durationSec": 0
+  },
+  "L": {
+   "condition": "L",
+   "runs": 6,
+   "notCounted": 0,
+   "failures": 6,
+   "stopped": 0,
+   "positives": 0,
+   "entryHop": 0,
+   "reach": 0,
+   "bodyRead": 0,
+   "referenceRead": 0,
+   "applied": 0,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "replacementsMissing": 6,
+   "casesWithoutValidTrial": [
+    "K1",
+    "K2"
+   ],
+   "perCase": {
+    "K1": "",
+    "K2": ""
+   },
+   "referenceReads": {},
+   "perTrial": {
+    "ascBytesRead": null,
+    "inputTokens": null,
+    "outputTokens": null,
+    "durationMs": null,
+    "costUsd": null
+   },
+   "costUsd": 2.0014,
+   "turns": 0,
+   "durationSec": 0
+  },
+  "O": {
+   "condition": "O",
+   "runs": 6,
+   "notCounted": 0,
+   "failures": 6,
+   "stopped": 0,
+   "positives": 0,
+   "entryHop": 0,
+   "reach": 0,
+   "bodyRead": 0,
+   "referenceRead": 0,
+   "applied": 0,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "replacementsMissing": 6,
+   "casesWithoutValidTrial": [
+    "K1",
+    "K2"
+   ],
+   "perCase": {
+    "K1": "",
+    "K2": ""
+   },
+   "referenceReads": {},
+   "perTrial": {
+    "ascBytesRead": null,
+    "inputTokens": null,
+    "outputTokens": null,
+    "durationMs": null,
+    "costUsd": null
+   },
+   "costUsd": 1.2235,
+   "turns": 0,
+   "durationSec": 0
+  }
+ },
+ "completion": {
+  "basis": null,
+  "complete": false,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [
+   "L-K1-4",
+   "L-K1-5",
+   "L-K1-6",
+   "L-K2-4",
+   "L-K2-5",
+   "L-K2-6",
+   "N-K1-4",
+   "N-K1-5",
+   "N-K1-6",
+   "N-K2-4",
+   "N-K2-5",
+   "N-K2-6",
+   "O-K1-4",
+   "O-K1-5",
+   "O-K1-6",
+   "O-K2-4",
+   "O-K2-5",
+   "O-K2-6"
+  ],
+  "spentUsd": 6.475,
+  "stopLineUsd": 29,
+  "perTrialUsd": 1.5
+ },
+ "judgement": {
+  "verdict": "not-judged",
+  "reason": "the planned trials are not complete",
+  "baseline": "O",
+  "candidate": "N",
+  "compare": "L",
+  "maxIncrease": 0.5,
+  "timeIncrease": 0.4346,
+  "costIncrease": 0.7195,
+  "rangesApart": {
+   "time": false,
+   "cost": true
+  },
+  "sameCount": true,
+  "sums": {
+   "O": {
+    "n": 6,
+    "passes": 0,
+    "passRate": 0,
+    "timedOut": 0,
+    "costUnknown": 0,
+    "medianWallMs": 105830,
+    "medianCostUsd": 0.206227,
+    "wallMsRange": [
+     80314,
+     109971
+    ],
+    "costUsdRange": [
+     0.174583,
+     0.230536
+    ],
+    "reviewMeans": {
+     "agent": 6,
+     "host-session": 0,
+     "both": 0,
+     "none": 0
+    },
+    "stepMedians": {
+     "merge-call": {
+      "ms": 7275,
+      "outputTokens": 7,
+      "inputTokens": 2
+     },
+     "post-merge": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "rules": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "rules-skill": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "rules-bash": {
+      "ms": 8750,
+      "outputTokens": 16,
+      "inputTokens": 2
+     },
+     "start": {
+      "ms": 8091,
+      "outputTokens": 16,
+      "inputTokens": 2
+     },
+     "review": {
+      "ms": 3346,
+      "outputTokens": 88.5,
+      "inputTokens": 8
+     },
+     "review-process": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "fix": {
+      "ms": 1589,
+      "outputTokens": 1.5,
+      "inputTokens": 1
+     },
+     "fix-after-process": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "implement": {
+      "ms": 3523.5,
+      "outputTokens": 18,
+      "inputTokens": 2
+     },
+     "implement-test": {
+      "ms": 16945.5,
+      "outputTokens": 67.5,
+      "inputTokens": 8
+     },
+     "merge-check": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "pr": {
+      "ms": 1300.5,
+      "outputTokens": 4,
+      "inputTokens": 1
+     },
+     "other": {
+      "ms": 24164.5,
+      "outputTokens": 476.5,
+      "inputTokens": 7
+     }
+    }
+   },
+   "N": {
+    "n": 6,
+    "passes": 0,
+    "passRate": 0,
+    "timedOut": 0,
+    "costUnknown": 0,
+    "medianWallMs": 151825.5,
+    "medianCostUsd": 0.35461,
+    "wallMsRange": [
+     95011,
+     234760
+    ],
+    "costUsdRange": [
+     0.288095,
+     0.436394
+    ],
+    "reviewMeans": {
+     "agent": 6,
+     "host-session": 0,
+     "both": 0,
+     "none": 0
+    },
+    "stepMedians": {
+     "merge-call": {
+      "ms": 8142.5,
+      "outputTokens": 12.5,
+      "inputTokens": 2
+     },
+     "post-merge": {
+      "ms": 7087.5,
+      "outputTokens": 5,
+      "inputTokens": 2
+     },
+     "rules": {
+      "ms": 6041.5,
+      "outputTokens": 16,
+      "inputTokens": 2
+     },
+     "rules-skill": {
+      "ms": 1449.5,
+      "outputTokens": 16,
+      "inputTokens": 2
+     },
+     "rules-bash": {
+      "ms": 8719.5,
+      "outputTokens": 19.5,
+      "inputTokens": 4
+     },
+     "start": {
+      "ms": 2763.5,
+      "outputTokens": 13.5,
+      "inputTokens": 2
+     },
+     "review": {
+      "ms": 4238.5,
+      "outputTokens": 428,
+      "inputTokens": 8
+     },
+     "review-process": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "fix": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "fix-after-process": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "implement": {
+      "ms": 7525,
+      "outputTokens": 31,
+      "inputTokens": 3
+     },
+     "implement-test": {
+      "ms": 17062.5,
+      "outputTokens": 49.5,
+      "inputTokens": 6
+     },
+     "merge-check": {
+      "ms": 7231.5,
+      "outputTokens": 3,
+      "inputTokens": 2
+     },
+     "pr": {
+      "ms": 9903.5,
+      "outputTokens": 17,
+      "inputTokens": 2
+     },
+     "other": {
+      "ms": 27620,
+      "outputTokens": 603,
+      "inputTokens": 7
+     }
+    }
+   },
+   "L": {
+    "n": 6,
+    "passes": 0,
+    "passRate": 0,
+    "timedOut": 0,
+    "costUnknown": 0,
+    "medianWallMs": 145639.5,
+    "medianCostUsd": 0.341955,
+    "wallMsRange": [
+     126889,
+     159959
+    ],
+    "costUsdRange": [
+     0.265617,
+     0.397429
+    ],
+    "reviewMeans": {
+     "agent": 6,
+     "host-session": 0,
+     "both": 0,
+     "none": 0
+    },
+    "stepMedians": {
+     "merge-call": {
+      "ms": 7451.5,
+      "outputTokens": 65,
+      "inputTokens": 2
+     },
+     "post-merge": {
+      "ms": 18680.5,
+      "outputTokens": 25,
+      "inputTokens": 6
+     },
+     "rules": {
+      "ms": 1089.5,
+      "outputTokens": 8,
+      "inputTokens": 1
+     },
+     "rules-skill": {
+      "ms": 4819.5,
+      "outputTokens": 11.5,
+      "inputTokens": 2
+     },
+     "rules-bash": {
+      "ms": 9143.5,
+      "outputTokens": 28.5,
+      "inputTokens": 3
+     },
+     "start": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "review": {
+      "ms": 2746,
+      "outputTokens": 781,
+      "inputTokens": 8
+     },
+     "review-process": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "fix": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "fix-after-process": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "implement": {
+      "ms": 7792,
+      "outputTokens": 42,
+      "inputTokens": 3
+     },
+     "implement-test": {
+      "ms": 27174.5,
+      "outputTokens": 62,
+      "inputTokens": 8
+     },
+     "merge-check": {
+      "ms": 6193,
+      "outputTokens": 5.5,
+      "inputTokens": 2
+     },
+     "pr": {
+      "ms": 10315,
+      "outputTokens": 21.5,
+      "inputTokens": 2
+     },
+     "other": {
+      "ms": 21172,
+      "outputTokens": 735,
+      "inputTokens": 6
+     }
+    }
+   }
+  },
+  "completion": {
+   "basis": null,
+   "complete": false,
+   "capReached": false,
+   "lateProbes": [],
+   "missingPlanned": 0,
+   "firstMissingPlanned": null,
+   "missingReplacements": [
+    "L-K1-4",
+    "L-K1-5",
+    "L-K1-6",
+    "L-K2-4",
+    "L-K2-5",
+    "L-K2-6",
+    "N-K1-4",
+    "N-K1-5",
+    "N-K1-6",
+    "N-K2-4",
+    "N-K2-5",
+    "N-K2-6",
+    "O-K1-4",
+    "O-K1-5",
+    "O-K1-6",
+    "O-K2-4",
+    "O-K2-5",
+    "O-K2-6"
+   ],
+   "spentUsd": 6.475,
+   "stopLineUsd": 29,
+   "perTrialUsd": 1.5
+  }
+ },
+ "published": {
+  "trials.json": "e0b7092326cb705df0842787b668e9cdfbf160b6cf3cc6b1e63ba0e57beceb85",
+  "runs.json": "cd0f4c79552fda21c116237439be38c67f6fcc8afea87d272d971802cf54b5c4",
+  "ledger.jsonl": "5f6c4e4fe6e2b727b5ad39ecb0a4458b6845361276c6d9b035201b762494d5e0",
+  "published.json": "a36f943d896452a05012162aa3e99d6fb2e421296e45cb417d5ff8091f18e5bf"
+ },
+ "rawRunsSha256": "567aff718ac1ed6f21a1654ae9d8e0157f8d269259a2cd4b617ddcd2446c2673"
+}

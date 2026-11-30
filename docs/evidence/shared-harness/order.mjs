@@ -34,6 +34,12 @@ export function orderProblems(order, spec, conds) {
     for (let i = 1; i < is.length; i += 1) if (is[i] && is[i - 1]) p.push(`${k} cases are adjacent at ${i}`);
   }
   if (JSON.stringify(order.conditionOrder) !== JSON.stringify(Object.keys(conds.cells))) p.push('conditionOrder is not the conditions of conditions.json');
+  // #1932 review M3: conditionOrderByRep [[...], ...] gives each rep its own order of the conditions (rep r uses entry
+  // (r - 1) mod length); without it every rep uses conditionOrder.
+  if (order.conditionOrderByRep !== undefined) {
+    const want = JSON.stringify([...Object.keys(conds.cells)].sort());
+    if (!Array.isArray(order.conditionOrderByRep) || !order.conditionOrderByRep.length || order.conditionOrderByRep.some((o) => !Array.isArray(o) || JSON.stringify([...o].sort()) !== want)) p.push('conditionOrderByRep is not a list of orders of the conditions of conditions.json');
+  }
   if ('alternateConditions' in order && typeof order.alternateConditions !== 'boolean') p.push('alternateConditions must be true or false');
   if ('limit' in order && !(Number.isSafeInteger(order.limit) && order.limit > 0)) p.push('limit must be a positive integer');
   // #1919: caseConditions names known cases and conditions, each with at least one condition.
@@ -46,11 +52,13 @@ export function orderProblems(order, spec, conds) {
   return p;
 }
 
+export const conditionOrderOf = (order, rep) => (Array.isArray(order.conditionOrderByRep) && order.conditionOrderByRep.length ? order.conditionOrderByRep[(rep - 1) % order.conditionOrderByRep.length] : order.conditionOrder);
 // The planned trials in execution order.
 // #1888: run-order.json alternateConditions true: the conditions of the case at position i (0-based) of rep r run in
 // conditionOrder when r - 1 + i is even and in the reverse order when it is odd, so each condition runs first equally
 // often and the order changes from trial to trial. Without the field the order is as before.
-export const conditionsFor = (order, rep, i) => (order.alternateConditions === true && (rep - 1 + i) % 2 === 1 ? [...order.conditionOrder].reverse() : order.conditionOrder);
+// #1932 review M3: the base order of rep r is conditionOrderOf (conditionOrderByRep, else conditionOrder).
+export const conditionsFor = (order, rep, i) => (order.alternateConditions === true && (rep - 1 + i) % 2 === 1 ? [...conditionOrderOf(order, rep)].reverse() : conditionOrderOf(order, rep));
 // #1888: run-order.json limit N (a positive integer): only the first N trials of that order are planned (a stage that runs
 // the start of the order, e.g. the 4 trials of a pilot whose cases are the first 2 of caseOrder, with the same cases.json).
 // #1874 resume: with conditions.json environmentFailures, a listed planned trial is replaced in its place by its substitute

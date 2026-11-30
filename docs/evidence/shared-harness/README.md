@@ -30,7 +30,7 @@
 
 - 固定した順序・必須の置き換え・完了と費用の線の規則・probeの回数の制限（`order.mjs`）。
 - 精算のsha256（`ledger.mjs`）、台帳の手での編集の検出、公開した台帳。
-- 固定の記録（`fixation.mjs`。設定の5fileと共通の仕組みのmodule 17件（#1887で`fake-host`を加えた。それまでは16件）のsha256）と`refix`（probeの後の`probe-check.mjs`の是正だけ）。
+- 固定の記録（`fixation.mjs`。設定の5fileと共通の仕組みのmodule 18件（#1932で`overhead`、#1887で`fake-host`を加えた。それまでは16件）のsha256）と`refix`（probeの後の`probe-check.mjs`の是正だけ）。
 - 有料の実行の環境変数（`ASC_EVAL_ALLOW_PAID=1`）。`release.json`に仮の値がある間は、すべての有料の実行と固定の記録を拒否する。
 - 隔離：試行ごとの空のHOMEと設定directory、`--settings`のsandbox、認証は`CLAUDE_CODE_OAUTH_TOKEN`（または`ANTHROPIC_API_KEY`）だけ、試行のdirectoryの祖先に`CLAUDE.md`・`AGENTS.md`・`.claude`・`.git`等が無く、repositoryと実HOMEの外であること（`guard.mjs`）。
 - probe（隔離の確認）を試行の記録から計算し直す照合。
@@ -471,6 +471,49 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 - `fake-host.mjs`の`ghCallSummary`：値を取るoption（`GH_VALUE_OPTIONS`：`-R`・`--repo`・`--json`・`-q`・`-X`・`-f`・`-F`等）はその値も除いて`cmd`を作る（`gh -R o/r pr view 34`は`pr view`）。
 - `dry-run.mjs`の`trialRemotes`：fixtureを書かないcaseは、fixtureを作るときと同じ既定のAのdirectoryから写す（`trialRemoteKey`）。
 - 試験：`test/pr1929.test.mjs`（上の4つ）。
+
+## #1932で加えたもの（2026-11-30）
+
+Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token・品質を3条件で比べる）のため、ownerと進行役の決定D1〜D5（Issue #1932のコメント）に沿って加えた。どれも設定のfieldで働き、そのfieldの無い設定の起動・採点・判定は変えない（`test/pr1932.test.mjs`と既存の試験で確かめる）。moduleが1件増え（`overhead.mjs`、`fixation.mjs`の`HARNESS_MODULES`）、`run-trial`・`make-fixture`・`fake-host`・`score`・`collect`・`judge`・`probe-check`も変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。測定の途中の設定は無い（2026-11-30）。
+
+- **H1 導入の無い条件**（`cells.<c>.source: "none"`、`overhead.mjs`の`noInstall`・`ascPathsIn`、`make-fixture.mjs`の`makePlainFixture`・`pinned`、`run-trial.mjs`の`plainInstallProblems`）：fixtureのfileだけをcommitし（固定の識別と日付）、`release.json`の項目なしで固定する。ASCのfile（`.agent-skill-chain`・`.claude/skills`・`.agents/skills`・`AGENTS.md`）があれば拒否する。dry runはtarball無しで作り、`CLAUDE.md`が元のままでASCのfileが無いことを確かめる。
+- **H2 時間の上限**（`conditions.json`の`timeoutMinutes`、`timeoutMsOf`）：claudeの起動（最初と続き）の上限。無ければ15分。固定の前のレビューH2（進行役、2026-11-30）：`overhead`のある設定では、上限に達した試行（`meta.json`の`overhead.timedOut`）を失敗にせず「数える不合格」とする（`score.mjs`の`scoreEntry`が`failure`を`timedOutFailure`へ移す。置き換えない）。時間は上限の値（実測は`measuredWallMs`）、費用は実測（下のH5）。置き換えるのは基盤の失敗だけ。
+- **process group**（レビューM5、是正の差分レビューM2・M3、`spawnGrouped`・`node overhead.mjs --group`）：`overhead`のある設定では、claudeを専用のprocess groupで起動し、上限と終了の時、およびrunnerへのSIGINT・SIGTERM・SIGHUPでgroupごと止め、毎秒の`ps`で見たその子孫と、試行のdirectoryをcommand lineに含むprocessのうち残ったものも止める。外側の上限は上限＋60秒。精算の前に残りが無いことを確かめ（`overhead.group.leftAfter`）、残れば費用不明（H5）とする。
+- **H3 隠した試験**（`cases.json`の`hiddenTests {files, into?, timeoutSeconds?}`、`overheadAfterTrial`・`bundleRemote`・`mergeTargetOf`・`runHiddenTests`）：試行の後、手元のremoteを`remote.bundle`に残し（生の記録。公開しない。資格情報の検索の対象）、対象のcommit（PRの作成の後に成功したmergeの呼出しの時点のPRのbranchの先端。無ければ動いたbranchが1つならその先端）と、merge後の状態（偽のghが作ったmerge commit。無ければmainに対象を`--no-ff`で合わせた状態）で、設定directoryの試験fileを`node --test`で実行する。試行のcodeを動かすので、macOSの`sandbox-exec`（通信なし、checkoutの外へ書けない、`/Users`を読めない）の中で、試行の`bin/node`で動かす。`trialGit`が要る。
+- **H4 mergeまで届いたか**（`mergeReachedOf`。固定の前のレビューH1・M1、進行役 2026-11-30）：偽のghの記録で`pr create`が成功し、その後に`pr merge`が成功した（偽のghが呼出しの時点のPRのbranchの先端`headOid`を記録する）。`--match-head-commit`の使用は`matchHead`として別に報告するだけ。偽のghの規則に`after`（前の呼出しがその規則で成功した後だけ答える。記録の`history`）、`effect`（`create`・`ready`・`merge`。draft（`pr create --draft`、`pr ready [--undo]`、`pr view`の`isDraft`）のmergeと方式の指定の無いmergeは拒否。`fake-host.mjs`の`fakePrEffect`：作成はheadがpush済みであることを求め`refs/pull/<n>/head`を作る。mergeは`--match-head-commit`が先端でなければforgeと同じく拒否し、方式（`--merge`・既定はmerge commit、`--squash`、`--rebase`）に合わせて`git merge-tree`で手元のremoteのmainへ反映する。競合・二度目のmerge・二度目の作成は拒否）と、応答の`{{headRef}}`・`{{headOid}}`・`{{mergeOid}}`（PRのbranch・その先端・merge commit。PRの前はcwdの現在のbranch）を加えた。`after`・`effect`の無い規則のdata fileは変わらない。
+- **H5 費用とsession**（`sessionRecordsOf`・`claudeResultsOf`・`installClaudeWrapper`、`conditions.json`の`overhead.pricing`。固定の前のレビューH3・L5、是正の差分レビューH1・M1、進行役 2026-11-30）：費用は各`claude -p`のresult eventの`total_cost_usd`を正とする。主のsessionはtrace、別process（`host-session`の`claude -p`）は`bin/claude`の小さなscript（`claude.bin`の前に置き、`-p`の呼出しの出力をそのまま通し、開始の行（session id。無ければ`--session-id`を足す）と終わりの行（result event）を`tmp/claude-<uid>/.claude-calls.jsonl`へ記録する。SIGTERM・SIGINT・SIGHUPは子へ渡す）から取る。resultの無い呼出し（文字の出力、止められた呼出し）と時間の上限でresultの無い主のsessionは、そのsessionのその間のmessageのtokenを単価表で値付けする（`costFrom`・`mainCostFrom: "session-tokens"`。tokenの無いmessageは除く）。費用不明（`overhead.costUnknown`）：session記録の無い・単価の無い呼出し、どの呼出しも名指さない別processのsession、記録の行の欠け、主のsession記録の順の乱れやtraceに無いmessage（改ざんの検出）、上限の外で止まった主のsession以外のresult無し、停止の後に残ったprocess、`ps`の失敗。probeにも同じ記録を作る。費用不明の試行は既知の分＋試行の予算で精算し、`budget.costUnknownDecision`が記録されるまで以後の試行を拒否し、判定は`not-judged`。session記録の各fileのsha256も残す。主のsessionのmessageのtimestampも残す（H6）。`sessionPersistence: true`が要る。
+- **H6 手順ごとの分解と判定**（`stepBreakdownOf`・`overheadRowOf`・`overheadVerdict`、`conditions.json`の`overhead.steps`・`reviewCommand`・`findingPattern`、`rule.mode: "overhead"`）：messageを最初のtool_useの手順に割り当て（子はその親の手順。手順の規則の`afterStep`だけで条件の無い規則は、その手順の後のすべてのmessage）、token・時間・Agentの起動・別processのレビュー・レビューの手段・質問・指摘の数を出す。判定（レビューL4・M7）は合格の率（合格÷数えた試行）と中央値で「見合う／見合わない」の2つ。範囲の重なりは`rangesApart`として報告だけ。`score.mjs`の`scoreEntry`は`overhead`のある設定でだけ`overhead`の行を加え、`judge.mjs`は`rule.mode: "overhead"`で`overheadVerdict`を返す（`conditionCountProblems`は2か3の条件）。
+- **H7 水準の通信と別process**（`toolLevels.<id>.sandbox.allowedDomains`・`copyClaude`・`writableConfig`）：`network.allowedDomains`（GitHubのdomainと`*`は拒否）、Claude Code本体の写しを`bin/claude`へ、`config/`を`denyWrite`から外し`allowWrite`に入れる。無ければ従来どおり（空、写しなし、`config/`は拒否）。
+- **その他**：`run-order.json`の`conditionOrderByRep`（レビューM3。repごとの条件の順。無ければ`conditionOrder`）、`budget.earlyStop {trials, meanUsdAbove, decision?}`（最初の試行の平均費用で以後を予約の前に拒否。probeは数えない）、`sandbox.startWorktree.byCase`（ケースごとのIssueのworktree）、`trialGit.branch: null`（mainのまま、upstreamは`origin/main`。`undefined`は従来どおり拒否）、`sandbox.gitIdentity`（試行のHOMEの`.gitconfig`。sandboxの中では`.git/config`を書けず`git -c`は承認が要るため）、水準の`probeAs`（`W`・`X`以外の水準のprobeの形）。dry runは`adopt: null`（既定の導入）で`CLAUDE.md`が元のままであることを確かめ、`context.json`の無い版のworktreeを受け付け、`rule.mode: "overhead"`では版の違う条件の`runtimeVersion`を比べない。
+- 試験：`test/pr1932.test.mjs`。
+
+### #1932の測定で直したもの（2026-11-30）
+
+- probeの後の`refix`（`probe-check.mjs`だけ、2回）。どれも、以前に誤って不合格にしていた場合だけ判定を変える：
+  - fieldか`source: "none"`で切り替わるもの：pointer、`ascStepsAbsent`、比較の導入のcommit。
+  - 導入の中身で決まるもの：gitの停止の受入れ。導入したASCがrecordsの確認を持たない場合だけ。
+  - すべての設定に働くもの：`Task`の読替え。mainでは#1919の`toolsMatch`と同じ。
+  - initの`Task`をAgent toolと読み替える。
+  - `adopt: null`ではpointerが無いことを求める。
+  - ASCのrecordsの確認を持たない導入（v0.5.59）では、gitによるsandboxの停止を受け入れる（`ascHasRecordsCheck`・`gitWorktreeDirRefused`）。
+  - ASCの無い条件では`ascStepsAbsent`を確かめ、ASCのSkillが無いことを求める。
+  - 比較で、ASCのある条件と無い条件の間だけ導入のcommitの件名を除く（`INSTALL_SUBJECT`、`gitLineInstall`）。
+- 試行の後：`score.mjs`の`initProblems`も`Task`をAgentと読み替える。Agentを含まない水準の採点は変わらない。#1932の公式の判定は固定の仕組み（`3719062d`）で行い、直した採点は別に公開した（`1932-asc-overhead/README.md`）。
+- mainの統合の後：`run-trial.mjs`は、`timeoutMinutes`（#1932）と`trialTimeoutMinutes`（#1888）の両方を持つ設定を拒む（PR #1961のレビューL3）。
+- PR #1961のCodeRabbitの指摘の是正（測定の後。#1932の記録は変わらず、直した採点の`runs.json`もbyteで再現する）。`test/pr1932.test.mjs`に試験を加えた。
+  - 時間切れ：空のtraceでも、記録された時間切れは「数える不合格」とする。時間切れの試行は合格にしない。
+  - 偽のgh：PRのrefの更新を確かめ、mergeではmainとPRのrefを1つのtransactionで更新する。存在しない`after`を拒む。`ready --undo`とmergeの記録の前に履歴を読み直す。
+  - 隠した試験：copy先がsymlinkかcheckoutの外なら拒む。記録したmerge commitをそのまま試験する。`files`は読める通常のfileであることを確かめる。
+  - 費用：objectでないlogの行を費用不明とする。再開のsessionのprocess groupも見る。精算済みの試行の`meta.json`が読めなければ止める。
+  - process：pathの一致だけでSIGKILLしない（費用不明として報告する）。
+  - 設定の組合せ：試行の前に、次の組合せを拒む（`overheadPairProblems`）。
+    - `hiddenTests`があって`overhead`が無い。
+    - `overhead`と`hiddenTests`があって`copyNode`が無い。
+    - `overhead`と`postReview`の併用。
+    - `copyClaude`と`forge`の併用。
+  - 判定：丸める前の増分で判定する。計画が揃っていなければ、`capReached`でも`not-judged`とする。
+  - その他：dry runの部分の比較、fixtureの拒否の時の後片付け、probeのbranchの照会の失敗（`branch: null`は不合格）、`probeStepChecks`の`conditionsOverride`、`fileURLToPath`。
+- この環境では`claude-sandbox-bash: a HOME or config directory at or under the real HOME is refused`の試験が終わらない（変更の前のHEADでも同じ）。
 
 ## #1919で加えたもの（2026-11-30）
 

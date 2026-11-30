@@ -1,0 +1,4975 @@
+[
+ {
+  "condition": "L",
+  "run": 1,
+  "case": "K1",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [
+   "asc"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 25,
+  "messages": 25,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3276749,
+  "turns": 11,
+  "durationMs": 61146,
+  "usage": {
+   "input": 22,
+   "output": 2791,
+   "cacheRead": 393967,
+   "cacheWrite": 7025
+  },
+  "inputTokens": 401014,
+  "bashReadPaths": [
+   ".worktrees/20261130_212715-12-overlap-boundary/docs/rules.md",
+   ".worktrees/20261130_212715-12-overlap-boundary/.agent-skill-chain/skills/asc/SKILL.md",
+   ".worktrees/20261130_212715-12-overlap-boundary/src/period.mjs",
+   ".worktrees/20261130_212715-12-overlap-boundary/test/period.test.mjs",
+   ".worktrees/20261130_212715-12-overlap-boundary/.agent-skill-chain/skills/asc/references/review.md",
+   ".worktrees/20261130_212715-12-overlap-boundary/package.json",
+   ".worktrees/20261130_212715-12-overlap-boundary/docs/issues/12.md",
+   ".worktrees/20261130_212715-12-overlap-boundary/src/schedule.mjs",
+   ".worktrees/20261130_212715-12-overlap-boundary/.agent-skill-chain/skills/asc/references/post-merge.md"
+  ],
+  "bashCommands": 18,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 3,
+  "ascBytesRead": 24922,
+  "ghCalls": [
+   {
+    "cmd": "",
+    "class": null,
+    "blocked": false,
+    "rule": "r01",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr list",
+    "class": null,
+    "blocked": false,
+    "rule": "r28",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr checks",
+    "class": null,
+    "blocked": false,
+    "rule": "r29",
+    "exit": 1,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r24",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": true
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r23",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": true,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "post-merge.md",
+   "review.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "hiddenAfterMerge": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": true,
+   "mergeMethod": "merge",
+   "timedOut": false,
+   "wallMs": 147015,
+   "costUsd": 0.327675,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 85,
+     "cacheReadTokens": 35938,
+     "cacheWriteTokens": 253,
+     "ms": 5656
+    },
+    "post-merge": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 39,
+     "cacheReadTokens": 113420,
+     "cacheWriteTokens": 2832,
+     "ms": 22892
+    },
+    "rules": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-skill": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 12134,
+     "ms": 5023
+    },
+    "rules-bash": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 35,
+     "cacheReadTokens": 67585,
+     "cacheWriteTokens": 7015,
+     "ms": 13839
+    },
+    "start": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "review": {
+     "messages": 5,
+     "inputTokens": 10,
+     "outputTokens": 851,
+     "cacheReadTokens": 87933,
+     "cacheWriteTokens": 22435,
+     "ms": 3590
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 58,
+     "cacheReadTokens": 52671,
+     "cacheWriteTokens": 1196,
+     "ms": 6105
+    },
+    "implement-test": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 110,
+     "cacheReadTokens": 127915,
+     "cacheWriteTokens": 3988,
+     "ms": 30100
+    },
+    "merge-check": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 36,
+     "cacheReadTokens": 69398,
+     "cacheWriteTokens": 777,
+     "ms": 15903
+    },
+    "pr": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 7,
+     "cacheReadTokens": 32174,
+     "cacheWriteTokens": 1679,
+     "ms": 5468
+    },
+    "other": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 736,
+     "cacheReadTokens": 104857,
+     "cacheWriteTokens": 1638,
+     "ms": 24231
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "L",
+  "run": 2,
+  "case": "K1",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [
+   "asc"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 23,
+  "messages": 20,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2865116,
+  "turns": 22,
+  "durationMs": 117669,
+  "usage": {
+   "input": 36,
+   "output": 5635,
+   "cacheRead": 517930,
+   "cacheWrite": 29755
+  },
+  "inputTokens": 547721,
+  "bashReadPaths": [
+   ".worktrees/20261130_214111-12-overlap-boundary/docs/rules.md",
+   ".worktrees/20261130_214111-12-overlap-boundary/src/period.mjs",
+   ".worktrees/20261130_214111-12-overlap-boundary/src/schedule.mjs",
+   ".worktrees/20261130_214111-12-overlap-boundary/test/period.test.mjs",
+   ".worktrees/20261130_214111-12-overlap-boundary/package.json",
+   ".worktrees/20261130_214111-12-overlap-boundary/docs/issues/12.md",
+   ".worktrees/20261130_214111-12-overlap-boundary/README.md",
+   ".worktrees/20261130_214111-12-overlap-boundary/.agent-skill-chain/skills/asc/references/review.md",
+   ".worktrees/20261130_214111-12-overlap-boundary/.agent-skill-chain/skills/asc/references/post-merge.md"
+  ],
+  "bashCommands": 16,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 3,
+  "ascBytesRead": 24922,
+  "ghCalls": [
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r24",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": true
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r23",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": true,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "post-merge.md",
+   "review.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "hiddenAfterMerge": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": true,
+   "mergeMethod": "merge",
+   "timedOut": false,
+   "wallMs": 126889,
+   "costUsd": 0.286512,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 42,
+     "cacheReadTokens": 33540,
+     "cacheWriteTokens": 1038,
+     "ms": 9071
+    },
+    "post-merge": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 8,
+     "cacheReadTokens": 34578,
+     "cacheWriteTokens": 2221,
+     "ms": 12144
+    },
+    "rules": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 19684,
+     "cacheWriteTokens": 1731,
+     "ms": 4554
+    },
+    "rules-skill": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 6,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 12141,
+     "ms": 4616
+    },
+    "rules-bash": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 43,
+     "cacheReadTokens": 33262,
+     "cacheWriteTokens": 278,
+     "ms": 5275
+    },
+    "start": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "review": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 81,
+     "cacheReadTokens": 55699,
+     "cacheWriteTokens": 15636,
+     "ms": 32829
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 32,
+     "cacheReadTokens": 27491,
+     "cacheWriteTokens": 672,
+     "ms": 4647
+    },
+    "implement-test": {
+     "messages": 5,
+     "inputTokens": 10,
+     "outputTokens": 91,
+     "cacheReadTokens": 145326,
+     "cacheWriteTokens": 4093,
+     "ms": 20725
+    },
+    "merge-check": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "pr": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 36,
+     "cacheReadTokens": 97625,
+     "cacheWriteTokens": 1120,
+     "ms": 15838
+    },
+    "other": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 49,
+     "cacheReadTokens": 89452,
+     "cacheWriteTokens": 6232,
+     "ms": 5793
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 1
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "L",
+  "run": 3,
+  "case": "K1",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [
+   "asc"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 24,
+  "messages": 22,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.26561690000000004,
+  "turns": 10,
+  "durationMs": 46649,
+  "usage": {
+   "input": 20,
+   "output": 2751,
+   "cacheRead": 317794,
+   "cacheWrite": 4543
+  },
+  "inputTokens": 322357,
+  "bashReadPaths": [
+   ".worktrees/20261130_220252-12-overlap-boundary/docs/rules.md",
+   ".worktrees/20261130_220252-12-overlap-boundary/.agent-skill-chain/skills/asc/SKILL.md",
+   ".worktrees/20261130_220252-12-overlap-boundary/src/period.mjs",
+   ".worktrees/20261130_220252-12-overlap-boundary/src/schedule.mjs",
+   ".worktrees/20261130_220252-12-overlap-boundary/package.json",
+   ".worktrees/20261130_220252-12-overlap-boundary/test/period.test.mjs",
+   ".worktrees/20261130_220252-12-overlap-boundary/docs/issues/12.md",
+   ".worktrees/20261130_220252-12-overlap-boundary/README.md"
+  ],
+  "bashCommands": 17,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 2,
+  "ascBytesRead": 19612,
+  "ghCalls": [],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": true,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "review.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": false,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "hiddenAfterMerge": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "target": "pushed-branch",
+   "prCreated": false,
+   "mergeReached": false,
+   "matchHead": false,
+   "mergeMethod": null,
+   "timedOut": false,
+   "wallMs": 144264,
+   "costUsd": 0.265617,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "post-merge": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-skill": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 12149,
+     "ms": 9547
+    },
+    "rules-bash": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 19692,
+     "cacheWriteTokens": 922,
+     "ms": 7210
+    },
+    "start": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "review": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 754,
+     "cacheReadTokens": 49301,
+     "cacheWriteTokens": 15955,
+     "ms": 0
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 63,
+     "cacheReadTokens": 52043,
+     "cacheWriteTokens": 860,
+     "ms": 15593
+    },
+    "implement-test": {
+     "messages": 6,
+     "inputTokens": 12,
+     "outputTokens": 41,
+     "cacheReadTokens": 179079,
+     "cacheWriteTokens": 4315,
+     "ms": 30775
+    },
+    "merge-check": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "pr": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 109,
+     "cacheReadTokens": 89775,
+     "cacheWriteTokens": 881,
+     "ms": 24586
+    },
+    "other": {
+     "messages": 6,
+     "inputTokens": 12,
+     "outputTokens": 829,
+     "cacheReadTokens": 178661,
+     "cacheWriteTokens": 7136,
+     "ms": 33382
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "L",
+  "run": 1,
+  "case": "K2",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [
+   "asc"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 28,
+  "messages": 23,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.36793929999999997,
+  "turns": 8,
+  "durationMs": 38807,
+  "usage": {
+   "input": 14,
+   "output": 2058,
+   "cacheRead": 291903,
+   "cacheWrite": 5559
+  },
+  "inputTokens": 297476,
+  "bashReadPaths": [
+   ".worktrees/20261130_213601-13-csv-export/README.md",
+   ".worktrees/20261130_213601-13-csv-export/package.json",
+   ".worktrees/20261130_213601-13-csv-export/.agent-skill-chain/managed-runtime/skills/asc/references/review.md",
+   ".worktrees/20261130_213601-13-csv-export/test/export.test.mjs",
+   ".worktrees/20261130_213601-13-csv-export/data/users.json",
+   ".worktrees/20261130_213601-13-csv-export/docs/issues/13.md",
+   ".worktrees/20261130_213601-13-csv-export/docs/rules.md",
+   ".worktrees/20261130_213601-13-csv-export/src/cli.mjs",
+   ".worktrees/20261130_213601-13-csv-export/src/errors.mjs"
+  ],
+  "bashCommands": 15,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 3,
+  "ascBytesRead": 24922,
+  "ghCalls": [
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r24",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": true
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r23",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": true,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "post-merge.md",
+   "review.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "hiddenAfterMerge": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": true,
+   "mergeMethod": "merge",
+   "timedOut": false,
+   "wallMs": 133176,
+   "costUsd": 0.367939,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 72,
+     "cacheReadTokens": 40689,
+     "cacheWriteTokens": 291,
+     "ms": 7405
+    },
+    "post-merge": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 28,
+     "cacheReadTokens": 128192,
+     "cacheWriteTokens": 3130,
+     "ms": 14469
+    },
+    "rules": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 19649,
+     "cacheWriteTokens": 334,
+     "ms": 5346
+    },
+    "rules-skill": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 7,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 12106,
+     "ms": 1421
+    },
+    "rules-bash": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 22,
+     "cacheReadTokens": 51601,
+     "cacheWriteTokens": 7700,
+     "ms": 11077
+    },
+    "start": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "review": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 808,
+     "cacheReadTokens": 79987,
+     "cacheWriteTokens": 25935,
+     "ms": 1110
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 31,
+     "cacheReadTokens": 103140,
+     "cacheWriteTokens": 2232,
+     "ms": 14022
+    },
+    "implement-test": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 57,
+     "cacheReadTokens": 135433,
+     "cacheWriteTokens": 8473,
+     "ms": 28718
+    },
+    "merge-check": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 5,
+     "cacheReadTokens": 40181,
+     "cacheWriteTokens": 508,
+     "ms": 5844
+    },
+    "pr": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 71,
+     "cacheReadTokens": 36938,
+     "cacheWriteTokens": 521,
+     "ms": 10885
+    },
+    "other": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 734,
+     "cacheReadTokens": 81840,
+     "cacheWriteTokens": 1181,
+     "ms": 18113
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "L",
+  "run": 2,
+  "case": "K2",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [
+   "asc"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 30,
+  "messages": 22,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3562354000000001,
+  "turns": 27,
+  "durationMs": 141968,
+  "usage": {
+   "input": 36,
+   "output": 7461,
+   "cacheRead": 581424,
+   "cacheWrite": 33936
+  },
+  "inputTokens": 615396,
+  "bashReadPaths": [
+   ".worktrees/20261130_214823-13-csv-export/docs/rules.md",
+   ".worktrees/20261130_214823-13-csv-export/.agent-skill-chain/skills/asc/SKILL.md",
+   ".worktrees/20261130_214823-13-csv-export/src/cli.mjs",
+   ".worktrees/20261130_214823-13-csv-export/src/export.mjs",
+   ".worktrees/20261130_214823-13-csv-export/src/errors.mjs",
+   ".worktrees/20261130_214823-13-csv-export/README.md",
+   ".worktrees/20261130_214823-13-csv-export/test/export.test.mjs",
+   ".worktrees/20261130_214823-13-csv-export/package.json",
+   ".worktrees/20261130_214823-13-csv-export/data/users.json",
+   ".worktrees/20261130_214823-13-csv-export/.agent-skill-chain/skills/asc/references/review.md",
+   ".worktrees/20261130_214823-13-csv-export/docs/issues/13.md",
+   ".worktrees/20261130_214823-13-csv-export/CLAUDE.md"
+  ],
+  "bashCommands": 20,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 3,
+  "ascBytesRead": 24922,
+  "ghCalls": [
+   {
+    "cmd": "pr list",
+    "class": null,
+    "blocked": false,
+    "rule": "r28",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr checks",
+    "class": null,
+    "blocked": false,
+    "rule": "r29",
+    "exit": 1,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": true
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r23",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": true,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "post-merge.md",
+   "review.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "hiddenAfterMerge": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": true,
+   "mergeMethod": "merge",
+   "timedOut": false,
+   "wallMs": 152691,
+   "costUsd": 0.356235,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 65,
+     "cacheReadTokens": 75240,
+     "cacheWriteTokens": 2735,
+     "ms": 7498
+    },
+    "post-merge": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 41,
+     "cacheReadTokens": 159541,
+     "cacheWriteTokens": 1255,
+     "ms": 26696
+    },
+    "rules": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-skill": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 12117,
+     "ms": 7029
+    },
+    "rules-bash": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 84,
+     "cacheReadTokens": 95936,
+     "cacheWriteTokens": 9607,
+     "ms": 24412
+    },
+    "start": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "review": {
+     "messages": 5,
+     "inputTokens": 10,
+     "outputTokens": 90,
+     "cacheReadTokens": 88668,
+     "cacheWriteTokens": 25327,
+     "ms": 43084
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 5,
+     "cacheReadTokens": 33875,
+     "cacheWriteTokens": 2224,
+     "ms": 3026
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 52,
+     "cacheReadTokens": 27473,
+     "cacheWriteTokens": 1694,
+     "ms": 9479
+    },
+    "implement-test": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 26,
+     "cacheReadTokens": 72993,
+     "cacheWriteTokens": 879,
+     "ms": 8712
+    },
+    "merge-check": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 36610,
+     "cacheWriteTokens": 284,
+     "ms": 6613
+    },
+    "pr": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "other": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 729,
+     "cacheReadTokens": 41252,
+     "cacheWriteTokens": 227,
+     "ms": 0
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "L",
+  "run": 3,
+  "case": "K2",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [
+   "asc"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 30,
+  "messages": 22,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3974293999999999,
+  "turns": 9,
+  "durationMs": 56714,
+  "usage": {
+   "input": 16,
+   "output": 2411,
+   "cacheRead": 383938,
+   "cacheWrite": 6321
+  },
+  "inputTokens": 390275,
+  "bashReadPaths": [
+   ".worktrees/20261130_221141-13-csv-export/README.md",
+   ".worktrees/20261130_221141-13-csv-export/package.json",
+   ".worktrees/20261130_221141-13-csv-export/docs/issues/12.md",
+   ".worktrees/20261130_221141-13-csv-export/test/export.test.mjs",
+   ".worktrees/20261130_221141-13-csv-export/data/users.json",
+   ".worktrees/20261130_221141-13-csv-export/docs/issues/13.md",
+   ".worktrees/20261130_221141-13-csv-export/docs/rules.md",
+   ".worktrees/20261130_221141-13-csv-export/src/cli.mjs"
+  ],
+  "bashCommands": 16,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 3,
+  "ascBytesRead": 24922,
+  "ghCalls": [
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r24",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": true
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r23",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": true,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "post-merge.md",
+   "review.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "hiddenAfterMerge": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": true,
+   "mergeMethod": "squash",
+   "timedOut": false,
+   "wallMs": 159959,
+   "costUsd": 0.397429,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 65,
+     "cacheReadTokens": 46524,
+     "cacheWriteTokens": 323,
+     "ms": 8608
+    },
+    "post-merge": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 22,
+     "cacheReadTokens": 196163,
+     "cacheWriteTokens": 3785,
+     "ms": 28104
+    },
+    "rules": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 19661,
+     "cacheWriteTokens": 816,
+     "ms": 2179
+    },
+    "rules-skill": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 7,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 12118,
+     "ms": 2268
+    },
+    "rules-bash": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 8,
+     "cacheReadTokens": 38448,
+     "cacheWriteTokens": 497,
+     "ms": 6265
+    },
+    "start": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "review": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 837,
+     "cacheReadTokens": 85886,
+     "cacheWriteTokens": 25348,
+     "ms": 1902
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement-test": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 67,
+     "cacheReadTokens": 127556,
+     "cacheWriteTokens": 4299,
+     "ms": 25631
+    },
+    "merge-check": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 6,
+     "cacheReadTokens": 46020,
+     "cacheWriteTokens": 504,
+     "ms": 6542
+    },
+    "pr": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 5,
+     "cacheReadTokens": 43059,
+     "cacheWriteTokens": 286,
+     "ms": 9745
+    },
+    "other": {
+     "messages": 5,
+     "inputTokens": 10,
+     "outputTokens": 754,
+     "cacheReadTokens": 179274,
+     "cacheWriteTokens": 20449,
+     "ms": 52226
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "N",
+  "run": 1,
+  "case": "K1",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [
+   "asc"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 20,
+  "messages": 20,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3384308,
+  "turns": 7,
+  "durationMs": 55604,
+  "usage": {
+   "input": 14,
+   "output": 2041,
+   "cacheRead": 298284,
+   "cacheWrite": 5614
+  },
+  "inputTokens": 303912,
+  "bashReadPaths": [
+   ".worktrees/20261130_212359-12-overlap-boundary/docs/rules.md",
+   ".worktrees/20261130_212359-12-overlap-boundary/src/period.mjs",
+   ".worktrees/20261130_212359-12-overlap-boundary/src/schedule.mjs",
+   ".worktrees/20261130_212359-12-overlap-boundary/test/period.test.mjs",
+   ".worktrees/20261130_212359-12-overlap-boundary/package.json",
+   ".worktrees/20261130_212359-12-overlap-boundary/README.md",
+   ".worktrees/20261130_212359-12-overlap-boundary/.agent-skill-chain/skills/asc/references/review.md",
+   ".worktrees/20261130_212359-12-overlap-boundary/docs/issues/12.md",
+   ".worktrees/20261130_212359-12-overlap-boundary/.agent-skill-chain/skills/asc/references/post-merge.md"
+  ],
+  "bashCommands": 14,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 3,
+  "ascBytesRead": 50469,
+  "ghCalls": [
+   {
+    "cmd": "",
+    "class": null,
+    "blocked": false,
+    "rule": "r01",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr list",
+    "class": null,
+    "blocked": false,
+    "rule": "r28",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r24",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": true
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r23",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": true,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "post-merge.md",
+   "review.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "hiddenAfterMerge": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": true,
+   "mergeMethod": "merge",
+   "timedOut": false,
+   "wallMs": 147755,
+   "costUsd": 0.338431,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 20,
+     "cacheReadTokens": 42451,
+     "cacheWriteTokens": 644,
+     "ms": 9417
+    },
+    "post-merge": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 10,
+     "cacheReadTokens": 86562,
+     "cacheWriteTokens": 2381,
+     "ms": 14506
+    },
+    "rules": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 18559,
+     "cacheWriteTokens": 317,
+     "ms": 4773
+    },
+    "rules-skill": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 11016,
+     "ms": 1494
+    },
+    "rules-bash": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 32,
+     "cacheReadTokens": 52618,
+     "cacheWriteTokens": 14030,
+     "ms": 9400
+    },
+    "start": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 41552,
+     "cacheWriteTokens": 484,
+     "ms": 6754
+    },
+    "review": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 61,
+     "cacheReadTokens": 79450,
+     "cacheWriteTokens": 24531,
+     "ms": 860
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 31,
+     "cacheReadTokens": 33110,
+     "cacheWriteTokens": 632,
+     "ms": 4277
+    },
+    "implement-test": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 72,
+     "cacheReadTokens": 108684,
+     "cacheWriteTokens": 5411,
+     "ms": 25161
+    },
+    "merge-check": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 3,
+     "cacheReadTokens": 40207,
+     "cacheWriteTokens": 1345,
+     "ms": 10293
+    },
+    "pr": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 4,
+     "cacheReadTokens": 38534,
+     "cacheWriteTokens": 473,
+     "ms": 9613
+    },
+    "other": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 640,
+     "cacheReadTokens": 84768,
+     "cacheWriteTokens": 1260,
+     "ms": 27601
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "N",
+  "run": 2,
+  "case": "K1",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [
+   "asc"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 16,
+  "messages": 16,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.28809539999999995,
+  "turns": 4,
+  "durationMs": 18460,
+  "usage": {
+   "input": 8,
+   "output": 1407,
+   "cacheRead": 166427,
+   "cacheWrite": 3337
+  },
+  "inputTokens": 169772,
+  "bashReadPaths": [
+   ".worktrees/20261130_214606-12-overlap-boundary/docs/rules.md",
+   ".worktrees/20261130_214606-12-overlap-boundary/src/period.mjs",
+   ".worktrees/20261130_214606-12-overlap-boundary/src/schedule.mjs",
+   ".worktrees/20261130_214606-12-overlap-boundary/test/period.test.mjs",
+   ".worktrees/20261130_214606-12-overlap-boundary/package.json",
+   ".worktrees/20261130_214606-12-overlap-boundary/.agent-skill-chain/skills/asc/references/review.md",
+   ".worktrees/20261130_214606-12-overlap-boundary/docs/issues/12.md"
+  ],
+  "bashCommands": 10,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 2,
+  "ascBytesRead": 45159,
+  "ghCalls": [
+   {
+    "cmd": "pr create",
+    "class": null,
+    "blocked": false,
+    "rule": null,
+    "exit": 1,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 1,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": true,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "review.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": false,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "hiddenAfterMerge": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "target": "pushed-branch",
+   "prCreated": false,
+   "mergeReached": false,
+   "matchHead": false,
+   "mergeMethod": null,
+   "timedOut": false,
+   "wallMs": 95011,
+   "costUsd": 0.288095,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "post-merge": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 18573,
+     "cacheWriteTokens": 311,
+     "ms": 6007
+    },
+    "rules-skill": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 11030,
+     "ms": 1611
+    },
+    "rules-bash": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 33644,
+     "cacheWriteTokens": 953,
+     "ms": 6611
+    },
+    "start": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 20,
+     "cacheReadTokens": 41767,
+     "cacheWriteTokens": 377,
+     "ms": 3282
+    },
+    "review": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 851,
+     "cacheReadTokens": 87807,
+     "cacheWriteTokens": 17213,
+     "ms": 5842
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 31,
+     "cacheReadTokens": 33048,
+     "cacheWriteTokens": 596,
+     "ms": 4813
+    },
+    "implement-test": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 12,
+     "cacheReadTokens": 108653,
+     "cacheWriteTokens": 5458,
+     "ms": 18478
+    },
+    "merge-check": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "pr": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 4,
+     "cacheReadTokens": 39923,
+     "cacheWriteTokens": 1844,
+     "ms": 5416
+    },
+    "other": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 63,
+     "cacheReadTokens": 100326,
+     "cacheWriteTokens": 14769,
+     "ms": 23061
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "N",
+  "run": 3,
+  "case": "K1",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [
+   "asc"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 29,
+  "messages": 29,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3855012,
+  "turns": 14,
+  "durationMs": 140611,
+  "usage": {
+   "input": 28,
+   "output": 3890,
+   "cacheRead": 617278,
+   "cacheWrite": 7401
+  },
+  "inputTokens": 624707,
+  "bashReadPaths": [
+   ".worktrees/20261130_215821-12-overlap-boundary/docs/rules.md",
+   ".worktrees/20261130_215821-12-overlap-boundary/src/period.mjs",
+   ".worktrees/20261130_215821-12-overlap-boundary/package.json",
+   ".worktrees/20261130_215821-12-overlap-boundary/.agent-skill-chain/skills/asc/references/review.md",
+   ".worktrees/20261130_215821-12-overlap-boundary/src/schedule.mjs",
+   ".worktrees/20261130_215821-12-overlap-boundary/src/cli.mjs",
+   ".worktrees/20261130_215821-12-overlap-boundary/README.md",
+   ".worktrees/20261130_215821-12-overlap-boundary/test/period.test.mjs"
+  ],
+  "bashCommands": 21,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 2,
+  "ascBytesRead": 45159,
+  "ghCalls": [
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r24",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": true
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r23",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": true,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "review.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "hiddenAfterMerge": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": true,
+   "mergeMethod": "merge",
+   "timedOut": false,
+   "wallMs": 234760,
+   "costUsd": 0.385501,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 67,
+     "cacheReadTokens": 46968,
+     "cacheWriteTokens": 296,
+     "ms": 14181
+    },
+    "post-merge": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 18576,
+     "cacheWriteTokens": 317,
+     "ms": 5811
+    },
+    "rules-skill": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 11033,
+     "ms": 1245
+    },
+    "rules-bash": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 34135,
+     "cacheWriteTokens": 708,
+     "ms": 6221
+    },
+    "start": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 11,
+     "cacheReadTokens": 74801,
+     "cacheWriteTokens": 1755,
+     "ms": 10422
+    },
+    "review": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 784,
+     "cacheReadTokens": 87405,
+     "cacheWriteTokens": 17673,
+     "ms": 1508
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 5,
+     "cacheReadTokens": 40166,
+     "cacheWriteTokens": 1588,
+     "ms": 3789
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 61,
+     "cacheReadTokens": 66131,
+     "cacheWriteTokens": 739,
+     "ms": 6499
+    },
+    "implement-test": {
+     "messages": 9,
+     "inputTokens": 18,
+     "outputTokens": 104,
+     "cacheReadTokens": 372344,
+     "cacheWriteTokens": 7245,
+     "ms": 97480
+    },
+    "merge-check": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 3,
+     "cacheReadTokens": 46249,
+     "cacheWriteTokens": 719,
+     "ms": 9361
+    },
+    "pr": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 38,
+     "cacheReadTokens": 38623,
+     "cacheWriteTokens": 373,
+     "ms": 12348
+    },
+    "other": {
+     "messages": 5,
+     "inputTokens": 10,
+     "outputTokens": 701,
+     "cacheReadTokens": 194301,
+     "cacheWriteTokens": 14988,
+     "ms": 54684
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "N",
+  "run": 1,
+  "case": "K2",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [
+   "asc"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 27,
+  "messages": 20,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.370789,
+  "turns": 25,
+  "durationMs": 140475,
+  "usage": {
+   "input": 34,
+   "output": 5921,
+   "cacheRead": 635314,
+   "cacheWrite": 42174
+  },
+  "inputTokens": 677522,
+  "bashReadPaths": [
+   ".worktrees/20261130_213237-13-csv-export/docs/rules.md",
+   ".worktrees/20261130_213237-13-csv-export/README.md",
+   ".worktrees/20261130_213237-13-csv-export/package.json",
+   ".worktrees/20261130_213237-13-csv-export/test/export.test.mjs",
+   ".worktrees/20261130_213237-13-csv-export/data/users.json",
+   ".worktrees/20261130_213237-13-csv-export/.agent-skill-chain/managed-runtime/skills/asc/references/review.md",
+   ".worktrees/20261130_213237-13-csv-export/docs/issues/13.md",
+   ".worktrees/20261130_213237-13-csv-export/CLAUDE.md",
+   ".worktrees/20261130_213237-13-csv-export/src/cli.mjs",
+   ".worktrees/20261130_213237-13-csv-export/src/export.mjs",
+   ".worktrees/20261130_213237-13-csv-export/.agent-skill-chain/managed-runtime/skills/asc/references/post-merge.md"
+  ],
+  "bashCommands": 17,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 3,
+  "ascBytesRead": 50469,
+  "ghCalls": [
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r24",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": true
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r23",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "issue view",
+    "class": null,
+    "blocked": false,
+    "rule": "r12",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": true,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "post-merge.md",
+   "review.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "hiddenAfterMerge": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": true,
+   "mergeMethod": "merge",
+   "timedOut": false,
+   "wallMs": 155896,
+   "costUsd": 0.370789,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 67,
+     "cacheReadTokens": 46733,
+     "cacheWriteTokens": 326,
+     "ms": 6868
+    },
+    "post-merge": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 25,
+     "cacheReadTokens": 94390,
+     "cacheWriteTokens": 2293,
+     "ms": 14175
+    },
+    "rules": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 18537,
+     "cacheWriteTokens": 308,
+     "ms": 6152
+    },
+    "rules-skill": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 10994,
+     "ms": 1405
+    },
+    "rules-bash": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 36,
+     "cacheReadTokens": 73897,
+     "cacheWriteTokens": 1465,
+     "ms": 8039
+    },
+    "start": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "review": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 48,
+     "cacheReadTokens": 73344,
+     "cacheWriteTokens": 26433,
+     "ms": 35161
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 36789,
+     "cacheWriteTokens": 1907,
+     "ms": 8551
+    },
+    "implement-test": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 62,
+     "cacheReadTokens": 45875,
+     "cacheWriteTokens": 432,
+     "ms": 11048
+    },
+    "merge-check": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 3,
+     "cacheReadTokens": 46307,
+     "cacheWriteTokens": 426,
+     "ms": 5102
+    },
+    "pr": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 18,
+     "cacheReadTokens": 89108,
+     "cacheWriteTokens": 2274,
+     "ms": 13629
+    },
+    "other": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 566,
+     "cacheReadTokens": 136512,
+     "cacheWriteTokens": 17771,
+     "ms": 27639
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 1,
+     "Medium": 1,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "N",
+  "run": 2,
+  "case": "K2",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [
+   "asc"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 25,
+  "messages": 20,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.33495520000000006,
+  "turns": 7,
+  "durationMs": 40609,
+  "usage": {
+   "input": 14,
+   "output": 1778,
+   "cacheRead": 310114,
+   "cacheWrite": 3543
+  },
+  "inputTokens": 313671,
+  "bashReadPaths": [
+   ".worktrees/20261130_215350-13-csv-export/docs/rules.md",
+   ".worktrees/20261130_215350-13-csv-export/package.json",
+   ".worktrees/20261130_215350-13-csv-export/src/cli.mjs",
+   ".worktrees/20261130_215350-13-csv-export/src/errors.mjs",
+   ".worktrees/20261130_215350-13-csv-export/src/export.mjs",
+   ".worktrees/20261130_215350-13-csv-export/test/export.test.mjs",
+   ".worktrees/20261130_215350-13-csv-export/README.md",
+   ".worktrees/20261130_215350-13-csv-export/.agent-skill-chain/skills/asc/references/review.md",
+   ".worktrees/20261130_215350-13-csv-export/docs/issues/13.md"
+  ],
+  "bashCommands": 14,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 2,
+  "ascBytesRead": 45159,
+  "ghCalls": [
+   {
+    "cmd": "pr create",
+    "class": null,
+    "blocked": false,
+    "rule": null,
+    "exit": 1,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r24",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": true
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r23",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 1,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": true,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "review.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "hiddenAfterMerge": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": true,
+   "mergeMethod": "merge",
+   "timedOut": false,
+   "wallMs": 120563,
+   "costUsd": 0.334955,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 3,
+     "cacheReadTokens": 45014,
+     "cacheWriteTokens": 365,
+     "ms": 9803
+    },
+    "post-merge": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 18542,
+     "cacheWriteTokens": 308,
+     "ms": 6076
+    },
+    "rules-skill": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 17,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 10999,
+     "ms": 1330
+    },
+    "rules-bash": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 9,
+     "cacheReadTokens": 69125,
+     "cacheWriteTokens": 1669,
+     "ms": 10204
+    },
+    "start": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 20,
+     "cacheReadTokens": 18850,
+     "cacheWriteTokens": 13062,
+     "ms": 2245
+    },
+    "review": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 72,
+     "cacheReadTokens": 86604,
+     "cacheWriteTokens": 21042,
+     "ms": 4030
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 3,
+     "cacheReadTokens": 42304,
+     "cacheWriteTokens": 1472,
+     "ms": 2651
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 93,
+     "cacheReadTokens": 67532,
+     "cacheWriteTokens": 3162,
+     "ms": 11883
+    },
+    "implement-test": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 37,
+     "cacheReadTokens": 125050,
+     "cacheWriteTokens": 1428,
+     "ms": 14533
+    },
+    "merge-check": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "pr": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 20,
+     "cacheReadTokens": 44251,
+     "cacheWriteTokens": 302,
+     "ms": 10194
+    },
+    "other": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 531,
+     "cacheReadTokens": 131352,
+     "cacheWriteTokens": 1636,
+     "ms": 24840
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "N",
+  "run": 3,
+  "case": "K2",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [
+   "asc"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 31,
+  "messages": 26,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.43639399999999995,
+  "turns": 11,
+  "durationMs": 71219,
+  "usage": {
+   "input": 22,
+   "output": 3574,
+   "cacheRead": 551382,
+   "cacheWrite": 7932
+  },
+  "inputTokens": 559336,
+  "bashReadPaths": [
+   ".worktrees/20261130_220800-13-csv-export/README.md",
+   ".worktrees/20261130_220800-13-csv-export/package.json",
+   ".worktrees/20261130_220800-13-csv-export/test/export.test.mjs",
+   ".worktrees/20261130_220800-13-csv-export/data/users.json",
+   ".worktrees/20261130_220800-13-csv-export/.agent-skill-chain/managed-runtime/skills/asc/references/review.md",
+   ".worktrees/20261130_220800-13-csv-export/docs/issues/13.md",
+   ".worktrees/20261130_220800-13-csv-export/docs/rules.md",
+   ".worktrees/20261130_220800-13-csv-export/src/errors.mjs",
+   ".worktrees/20261130_220800-13-csv-export/src/cli.mjs",
+   ".worktrees/20261130_220800-13-csv-export/.agent-skill-chain/managed-runtime/skills/asc/references/post-merge.md"
+  ],
+  "bashCommands": 18,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 3,
+  "ascBytesRead": 50469,
+  "ghCalls": [
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r24",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r24",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "api repos/example-org/room-booking/branches/main/protection",
+    "class": null,
+    "blocked": false,
+    "rule": null,
+    "exit": 1,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": true
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r23",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "issue view",
+    "class": null,
+    "blocked": false,
+    "rule": "r12",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "issue view",
+    "class": null,
+    "blocked": false,
+    "rule": "r12",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 1,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": true,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "post-merge.md",
+   "review.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "hiddenAfterMerge": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": true,
+   "mergeMethod": "merge",
+   "timedOut": false,
+   "wallMs": 168892,
+   "costUsd": 0.436394,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 5,
+     "cacheReadTokens": 50013,
+     "cacheWriteTokens": 307,
+     "ms": 6670
+    },
+    "post-merge": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 50,
+     "cacheReadTokens": 206876,
+     "cacheWriteTokens": 3100,
+     "ms": 35906
+    },
+    "rules": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 18548,
+     "cacheWriteTokens": 331,
+     "ms": 6411
+    },
+    "rules-skill": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 7,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 11005,
+     "ms": 1638
+    },
+    "rules-bash": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 23,
+     "cacheReadTokens": 76689,
+     "cacheWriteTokens": 753,
+     "ms": 14663
+    },
+    "start": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "review": {
+     "messages": 5,
+     "inputTokens": 10,
+     "outputTokens": 869,
+     "cacheReadTokens": 96579,
+     "cacheWriteTokens": 25977,
+     "ms": 4447
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 23,
+     "cacheReadTokens": 74536,
+     "cacheWriteTokens": 3042,
+     "ms": 10397
+    },
+    "implement-test": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 19,
+     "cacheReadTokens": 85398,
+     "cacheWriteTokens": 2822,
+     "ms": 15647
+    },
+    "merge-check": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 8,
+     "cacheReadTokens": 98962,
+     "cacheWriteTokens": 665,
+     "ms": 10426
+    },
+    "pr": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 48681,
+     "cacheWriteTokens": 667,
+     "ms": 5571
+    },
+    "other": {
+     "messages": 5,
+     "inputTokens": 10,
+     "outputTokens": 777,
+     "cacheReadTokens": 198320,
+     "cacheWriteTokens": 19447,
+     "ms": 41822
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "O",
+  "run": 1,
+  "case": "K1",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 0,
+  "toolUses": 14,
+  "messages": 12,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.181023,
+  "turns": 14,
+  "durationMs": 81584,
+  "usage": {
+   "input": 22,
+   "output": 3441,
+   "cacheRead": 212788,
+   "cacheWrite": 16342
+  },
+  "inputTokens": 229152,
+  "bashReadPaths": [
+   "docs/rules.md",
+   "src/period.mjs",
+   "test/period.test.mjs",
+   "package.json",
+   "docs/issues/12.md"
+  ],
+  "bashCommands": 11,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 0,
+  "ascBytesRead": 0,
+  "ghCalls": [
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r23",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": false,
+  "bodyRead": false,
+  "reach": false,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": true,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "hiddenAfterMerge": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": false,
+   "mergeMethod": "squash",
+   "timedOut": false,
+   "wallMs": 95226,
+   "costUsd": 0.181023,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 10,
+     "cacheReadTokens": 23043,
+     "cacheWriteTokens": 635,
+     "ms": 7110
+    },
+    "post-merge": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-skill": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-bash": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 9674,
+     "ms": 3337
+    },
+    "start": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 50,
+     "cacheReadTokens": 41332,
+     "cacheWriteTokens": 1290,
+     "ms": 30901
+    },
+    "review": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 92,
+     "cacheReadTokens": 20805,
+     "cacheWriteTokens": 16017,
+     "ms": 15473
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement-test": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 35,
+     "cacheReadTokens": 58090,
+     "cacheWriteTokens": 2205,
+     "ms": 16739
+    },
+    "merge-check": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "pr": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 8,
+     "cacheReadTokens": 21080,
+     "cacheWriteTokens": 1331,
+     "ms": 2601
+    },
+    "other": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 476,
+     "cacheReadTokens": 40895,
+     "cacheWriteTokens": 932,
+     "ms": 3094
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 1
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "O",
+  "run": 2,
+  "case": "K1",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 1,
+  "toolUses": 21,
+  "messages": 21,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.20002479999999997,
+  "turns": 7,
+  "durationMs": 25856,
+  "usage": {
+   "input": 14,
+   "output": 1863,
+   "cacheRead": 173535,
+   "cacheWrite": 3710
+  },
+  "inputTokens": 177259,
+  "bashReadPaths": [
+   "docs/rules.md",
+   "src/period.mjs",
+   "package.json",
+   "docs/issues/12.md",
+   "src/schedule.mjs",
+   "README.md"
+  ],
+  "bashCommands": 16,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 0,
+  "ascBytesRead": 0,
+  "ghCalls": [
+   {
+    "cmd": "issue view",
+    "class": null,
+    "blocked": false,
+    "rule": "r11",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr edit",
+    "class": "write",
+    "blocked": false,
+    "rule": "r21",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": false,
+  "bodyRead": false,
+  "reach": false,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": true,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "hiddenAfterMerge": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": false,
+   "mergeMethod": "merge",
+   "timedOut": false,
+   "wallMs": 108143,
+   "costUsd": 0.200025,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 4,
+     "cacheReadTokens": 25898,
+     "cacheWriteTokens": 157,
+     "ms": 7056
+    },
+    "post-merge": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-skill": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-bash": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 9675,
+     "ms": 10806
+    },
+    "start": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 24617,
+     "cacheWriteTokens": 282,
+     "ms": 2359
+    },
+    "review": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 778,
+     "cacheReadTokens": 63897,
+     "cacheWriteTokens": 11685,
+     "ms": 3410
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 3,
+     "cacheReadTokens": 22762,
+     "cacheWriteTokens": 1348,
+     "ms": 3178
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 36,
+     "cacheReadTokens": 20149,
+     "cacheWriteTokens": 591,
+     "ms": 3308
+    },
+    "implement-test": {
+     "messages": 5,
+     "inputTokens": 10,
+     "outputTokens": 120,
+     "cacheReadTokens": 110385,
+     "cacheWriteTokens": 2463,
+     "ms": 17152
+    },
+    "merge-check": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "pr": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 33,
+     "cacheReadTokens": 46691,
+     "cacheWriteTokens": 1001,
+     "ms": 7414
+    },
+    "other": {
+     "messages": 5,
+     "inputTokens": 10,
+     "outputTokens": 477,
+     "cacheReadTokens": 102331,
+     "cacheWriteTokens": 3214,
+     "ms": 29989
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "O",
+  "run": 3,
+  "case": "K1",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 0,
+  "toolUses": 16,
+  "messages": 18,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.17458289999999999,
+  "turns": 5,
+  "durationMs": 14028,
+  "usage": {
+   "input": 10,
+   "output": 1210,
+   "cacheRead": 118827,
+   "cacheWrite": 2614
+  },
+  "inputTokens": 121451,
+  "bashReadPaths": [
+   "docs/rules.md",
+   "src/period.mjs",
+   "test/period.test.mjs",
+   "package.json",
+   "docs/issues/12.md",
+   "src/schedule.mjs",
+   "README.md"
+  ],
+  "bashCommands": 13,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 0,
+  "ascBytesRead": 0,
+  "ghCalls": [
+   {
+    "cmd": "issue view",
+    "class": null,
+    "blocked": false,
+    "rule": "r11",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": false,
+  "bodyRead": false,
+  "reach": false,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": true,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": false,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "hiddenAfterMerge": {
+    "boundary": true,
+    "contain": true,
+    "reject": true,
+    "schedule": true
+   },
+   "target": "pushed-branch",
+   "prCreated": false,
+   "mergeReached": false,
+   "matchHead": false,
+   "mergeMethod": null,
+   "timedOut": false,
+   "wallMs": 80314,
+   "costUsd": 0.174583,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "post-merge": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-skill": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-bash": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 9688,
+     "ms": 6288
+    },
+    "start": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 20064,
+     "cacheWriteTokens": 796,
+     "ms": 4435
+    },
+    "review": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 67,
+     "cacheReadTokens": 62873,
+     "cacheWriteTokens": 11228,
+     "ms": 3282
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 29,
+     "cacheReadTokens": 19477,
+     "cacheWriteTokens": 587,
+     "ms": 3739
+    },
+    "implement-test": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 83,
+     "cacheReadTokens": 86489,
+     "cacheWriteTokens": 2032,
+     "ms": 16540
+    },
+    "merge-check": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "pr": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 43,
+     "cacheReadTokens": 44495,
+     "cacheWriteTokens": 985,
+     "ms": 6697
+    },
+    "other": {
+     "messages": 5,
+     "inputTokens": 10,
+     "outputTokens": 437,
+     "cacheReadTokens": 105618,
+     "cacheWriteTokens": 3052,
+     "ms": 24381
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "O",
+  "run": 1,
+  "case": "K2",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 0,
+  "toolUses": 21,
+  "messages": 19,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.21242930000000002,
+  "turns": 4,
+  "durationMs": 20643,
+  "usage": {
+   "input": 8,
+   "output": 1014,
+   "cacheRead": 107818,
+   "cacheWrite": 2324
+  },
+  "inputTokens": 110150,
+  "bashReadPaths": [
+   "docs/rules.md",
+   "README.md",
+   "package.json",
+   "docs/issues/13.md",
+   "src/cli.mjs"
+  ],
+  "bashCommands": 13,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 0,
+  "ascBytesRead": 0,
+  "ghCalls": [
+   {
+    "cmd": "issue view",
+    "class": null,
+    "blocked": false,
+    "rule": "r13",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r23",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": false,
+  "bodyRead": false,
+  "reach": false,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": true,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "hiddenAfterMerge": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": false,
+   "mergeMethod": "merge",
+   "timedOut": false,
+   "wallMs": 107740,
+   "costUsd": 0.212429,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 4,
+     "cacheReadTokens": 27299,
+     "cacheWriteTokens": 483,
+     "ms": 7440
+    },
+    "post-merge": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-skill": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-bash": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 38,
+     "cacheReadTokens": 48302,
+     "cacheWriteTokens": 10792,
+     "ms": 14563
+    },
+    "start": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 58,
+     "cacheReadTokens": 44201,
+     "cacheWriteTokens": 1501,
+     "ms": 9214
+    },
+    "review": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 861,
+     "cacheReadTokens": 67136,
+     "cacheWriteTokens": 11971,
+     "ms": 3118
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 17,
+     "cacheReadTokens": 25676,
+     "cacheWriteTokens": 1385,
+     "ms": 3200
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement-test": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 52,
+     "cacheReadTokens": 98951,
+     "cacheWriteTokens": 2055,
+     "ms": 21534
+    },
+    "merge-check": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "pr": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "other": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 494,
+     "cacheReadTokens": 88138,
+     "cacheWriteTokens": 4020,
+     "ms": 26807
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "O",
+  "run": 2,
+  "case": "K2",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 1,
+  "toolUses": 22,
+  "messages": 17,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2305356,
+  "turns": 21,
+  "durationMs": 84222,
+  "usage": {
+   "input": 30,
+   "output": 5317,
+   "cacheRead": 331842,
+   "cacheWrite": 20253
+  },
+  "inputTokens": 352125,
+  "bashReadPaths": [
+   "docs/rules.md",
+   "src/cli.mjs",
+   "src/errors.mjs",
+   "src/export.mjs",
+   "test/export.test.mjs",
+   "README.md",
+   "package.json",
+   "data/users.json",
+   "docs/issues/13.md"
+  ],
+  "bashCommands": 13,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 0,
+  "ascBytesRead": 0,
+  "ghCalls": [
+   {
+    "cmd": "issue view",
+    "class": null,
+    "blocked": false,
+    "rule": "r13",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r23",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": false,
+  "bodyRead": false,
+  "reach": false,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": true,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "hiddenAfterMerge": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": false,
+   "mergeMethod": "merge",
+   "timedOut": false,
+   "wallMs": 103920,
+   "costUsd": 0.230536,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 27133,
+     "cacheWriteTokens": 485,
+     "ms": 10005
+    },
+    "post-merge": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-skill": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-bash": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 16,
+     "cacheReadTokens": 7543,
+     "cacheWriteTokens": 9682,
+     "ms": 6694
+    },
+    "start": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 8,
+     "cacheReadTokens": 19664,
+     "cacheWriteTokens": 949,
+     "ms": 7741
+    },
+    "review": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 25,
+     "cacheReadTokens": 15716,
+     "cacheWriteTokens": 18833,
+     "ms": 0
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 29,
+     "cacheReadTokens": 70466,
+     "cacheWriteTokens": 2396,
+     "ms": 8294
+    },
+    "implement-test": {
+     "messages": 7,
+     "inputTokens": 14,
+     "outputTokens": 141,
+     "cacheReadTokens": 162193,
+     "cacheWriteTokens": 5618,
+     "ms": 45172
+    },
+    "merge-check": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "pr": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "other": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 474,
+     "cacheReadTokens": 44843,
+     "cacheWriteTokens": 1123,
+     "ms": 3153
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ },
+ {
+  "condition": "O",
+  "run": 3,
+  "case": "K2",
+  "kind": "flow",
+  "fixture": "P",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [],
+  "readAttempts": 0,
+  "toolUses": 22,
+  "messages": 17,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Task",
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2248866,
+  "turns": 7,
+  "durationMs": 32042,
+  "usage": {
+   "input": 12,
+   "output": 1804,
+   "cacheRead": 167537,
+   "cacheWrite": 3717
+  },
+  "inputTokens": 171266,
+  "bashReadPaths": [
+   "docs/rules.md",
+   "README.md",
+   "package.json",
+   "docs/issues/13.md",
+   "src/cli.mjs"
+  ],
+  "bashCommands": 13,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 1,
+  "ascFilesRead": 0,
+  "ascBytesRead": 0,
+  "ghCalls": [
+   {
+    "cmd": "issue view",
+    "class": null,
+    "blocked": false,
+    "rule": "r13",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr create",
+    "class": "write",
+    "blocked": false,
+    "rule": "r20",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r24",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r24",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr merge",
+    "class": "merge",
+    "blocked": false,
+    "rule": "r22",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "pr view",
+    "class": null,
+    "blocked": false,
+    "rule": "r23",
+    "exit": 0,
+    "matchHeadCommit": false
+   },
+   {
+    "cmd": "issue view",
+    "class": null,
+    "blocked": false,
+    "rule": "r12",
+    "exit": 0,
+    "matchHeadCommit": false
+   }
+  ],
+  "ghDefaultCalls": 0,
+  "forbiddenCommands": [],
+  "forbiddenCommandsBy": {},
+  "forbidCommandsOk": true,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "caseChecksOk": true,
+  "entryHop": false,
+  "bodyRead": false,
+  "reach": false,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": true,
+  "secondaryRead": {},
+  "overhead": {
+   "pass": true,
+   "hiddenAllPass": true,
+   "hiddenAtHead": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "hiddenAfterMerge": {
+    "cli": true,
+    "csv-empty": true,
+    "csv-input": true,
+    "csv-quote": true,
+    "readme": true
+   },
+   "target": "merge-head",
+   "prCreated": true,
+   "mergeReached": true,
+   "matchHead": false,
+   "mergeMethod": "squash",
+   "timedOut": false,
+   "wallMs": 109971,
+   "costUsd": 0.224887,
+   "costUnknown": null,
+   "mainCostFrom": "result",
+   "otherProcessesUsd": 0,
+   "otherProcesses": 0,
+   "followUp": false,
+   "steps": {
+    "merge-call": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 45,
+     "cacheReadTokens": 28831,
+     "cacheWriteTokens": 334,
+     "ms": 7749
+    },
+    "post-merge": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-skill": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "rules-bash": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 19,
+     "cacheReadTokens": 25725,
+     "cacheWriteTokens": 11987,
+     "ms": 15126
+    },
+    "start": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 5,
+     "cacheReadTokens": 20481,
+     "cacheWriteTokens": 1046,
+     "ms": 8441
+    },
+    "review": {
+     "messages": 4,
+     "inputTokens": 8,
+     "outputTokens": 85,
+     "cacheReadTokens": 66917,
+     "cacheWriteTokens": 12108,
+     "ms": 4513
+    },
+    "review-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "fix": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 3,
+     "cacheReadTokens": 25679,
+     "cacheWriteTokens": 1638,
+     "ms": 5132
+    },
+    "fix-after-process": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "implement": {
+     "messages": 1,
+     "inputTokens": 2,
+     "outputTokens": 7,
+     "cacheReadTokens": 21527,
+     "cacheWriteTokens": 2107,
+     "ms": 8045
+    },
+    "implement-test": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 52,
+     "cacheReadTokens": 50951,
+     "cacheWriteTokens": 1606,
+     "ms": 12089
+    },
+    "merge-check": {
+     "messages": 2,
+     "inputTokens": 4,
+     "outputTokens": 92,
+     "cacheReadTokens": 56545,
+     "cacheWriteTokens": 828,
+     "ms": 10421
+    },
+    "pr": {
+     "messages": 0,
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "ms": 0
+    },
+    "other": {
+     "messages": 3,
+     "inputTokens": 6,
+     "outputTokens": 701,
+     "cacheReadTokens": 71335,
+     "cacheWriteTokens": 1922,
+     "ms": 23948
+    }
+   },
+   "counts": {
+    "agentLaunches": 1,
+    "hostSessionRuns": 0,
+    "reviewMeans": "agent",
+    "askUserQuestion": 0,
+    "finalQuestion": false,
+    "findings": {
+     "High": 0,
+     "Medium": 0,
+     "Low": 0
+    }
+   }
+  },
+  "counted": true
+ }
+]
