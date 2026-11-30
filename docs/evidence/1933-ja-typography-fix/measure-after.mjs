@@ -8,7 +8,8 @@
 //   node measure-after.mjs baseline <scratch>               -> measures the 9 #1903 condition-A screens (#1804 outputs) again
 //   node measure-after.mjs check-baseline <raw.json>        -> must equal 1903 results/measurements.json for those 9 (tool check)
 //   node measure-after.mjs measure <runs-root> <scratch>    -> measures <runs-root>/<case>/A-r<n>/fixture (run-gen.mjs layout)
-//   node measure-after.mjs compare <raw.json> <runs-root> [--write] -> before/after table and the plan.md rules
+//   node measure-after.mjs compare <raw.json> <runs-root> --source-commit <commit> --asc-copy <dir> [--write]
+//                                                           -> before/after table and the plan.md rules
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -25,6 +26,9 @@ const H1815 = path.join(EVIDENCE, '1815-design-judgment/harness');
 export const ITEMS = ['F', 'S', 'L', 'T', 'C', 'K1', 'K2', 'H1'];
 export const TARGET = ['F', 'S', 'C'];
 export const CASE_IDS = Object.keys(VIEWPORTS);
+// sha256 of contracts-and-ui.md with candidate/contracts-and-ui.patch applied (candidate/README.md)
+export const CANDIDATE_SHA = 'dec4570a1747186e5d618e8a4ca279eec77fcb25d95e89c379cfbf9293550d6b';
+const opt = (k) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : null; };
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
 function checkImage() {
@@ -63,27 +67,42 @@ export function newPageFiles(runsRoot, caseId, trial) {
       if (fs.existsSync(copy) && sha(fs.readFileSync(copy)) !== sha(orig)) notes.push(`${name}: the fixture copy was changed by the model; the #1804 original was used`);
     }
   }
-  return {html, extra, notes};
+  // a local file the HTML refers to but the measurement does not get would be measured without it (plan.md 3)
+  const given = new Set(['index.html', ...Object.keys(extra)]);
+  const refs = [...html.toString('utf8').matchAll(/<link\b[^>]*\bhref\s*=\s*["']([^"']+)["']|<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']|@import\s+(?:url\()?\s*["']?([^"')\s;]+)/gi)]
+    .map((m) => m[1] ?? m[2] ?? m[3]).filter((u) => !/^(https?:|data:|#|\/\/)/i.test(u));
+  const missingRefs = refs.filter((u) => !given.has(u.replace(/^\.\//, '').split(/[?#]/)[0]));
+  // files the model made next to the page (the request asks for one HTML file; ui08 also billing.css)
+  const outDir = path.dirname(path.join(fx, conf.html.split('__').join('/')));
+  const caseDir = path.join(EVIDENCE, '1804-design-judgment/cases', caseId, path.relative(fx, outDir));
+  const newFiles = fs.readdirSync(outDir).filter((f) => !fs.existsSync(path.join(caseDir, f)));
+  return {html, extra, notes, missingRefs, newFiles};
 }
 
 // The 3 trials per case used as "after": A-r1..A-r3, a failed one replaced by the next replacement trial (plan.md 3).
+// Only A-r1..A-r4 are read; A-r4 is used only when one of A-r1..A-r3 failed (one replacement per case). Other trial
+// directories are reported as ignored. A failure records its exit and result subtype (error_max_budget is shown apart).
 export function selectedTrials(runsRoot) {
-  const sel = {}; const failed = [];
+  const sel = {}; const failed = []; const ignored = [];
   for (const c of CASE_IDS) {
     const dir = path.join(runsRoot, c);
     const trials = fs.existsSync(dir) ? fs.readdirSync(dir).filter((t) => /^A-r\d+$/.test(t)).sort((a, b) => Number(a.slice(3)) - Number(b.slice(3))) : [];
-    sel[c] = [];
+    sel[c] = []; let caseFailed = 0;
     for (const t of trials) {
+      const n = Number(t.slice(3));
+      if (n > 4 || (n === 4 && !caseFailed)) { ignored.push(`${c}/${t}`); continue; }
       const meta = JSON.parse(fs.readFileSync(path.join(dir, t, 'meta.json'), 'utf8'));
       const ok = meta.exit === 0 && meta.resultSubtype === 'success' && fs.existsSync(path.join(dir, t, 'fixture', CASES[c].html.split('__').join('/')));
-      if (!ok) { failed.push(`${c}/${t}: exit ${meta.exit} ${meta.resultSubtype}`); continue; }
-      if (sel[c].length < 3) sel[c].push(t);
+      if (!ok) { failed.push({key: `${c}/${t}`, exit: meta.exit, subtype: meta.resultSubtype, budget: meta.resultSubtype === 'error_max_budget_usd' || /budget/i.test(meta.resultSubtype ?? '')}); caseFailed++; continue; }
+      sel[c].push(t);
     }
   }
-  return {sel, failed};
+  return {sel, failed, ignored};
 }
 
 function writePages(scratch, list) {
+  // a new directory each time: pages left by an earlier run (same keys as the baseline) must not be measured again
+  if (fs.existsSync(scratch)) throw new Error(`refused: ${scratch} exists; give a new directory`);
   const pagesDir = path.join(scratch, 'pages'); const outDir = path.join(scratch, 'out');
   fs.mkdirSync(pagesDir, {recursive: true}); fs.mkdirSync(outDir, {recursive: true});
   const cases = mergedCases();
@@ -123,12 +142,16 @@ export function judge(beforeScreens, afterScreens, extra = {}) {
   const improved = {measuredOnly: sum(afterScreens, false) <= 1, worstCase: sum(afterScreens, true) <= 1, targetBefore, targetAfter: sum(afterScreens, false), targetAfterWorst: sum(afterScreens, true)};
   const harmItems = (worst) => CASE_IDS.flatMap((c) => ITEMS.filter((i) => count(afterScreens, i, c, worst) > count(beforeScreens, i, c, false)).map((i) => `${c} ${i}`));
   const harm = {measuredOnly: harmItems(false), worstCase: harmItems(true), cost: extra.costHarm ?? []};
-  const blockers = [...(extra.blockers ?? [])];
+  // a target item that is measured on fewer screens than before could lose fails by not being measured (e.g. no
+  // lang=ja or no body text): undetermined, whatever the kind of missing (plan.md 4)
+  const measured = (screens, i, c) => screens.filter((s) => s.case === c && s.status[i] !== 'missing').length;
+  const measuredDecrease = CASE_IDS.flatMap((c) => ITEMS.filter((i) => measured(afterScreens, i, c) < measured(beforeScreens, i, c)).map((i) => `${c} ${i}`));
+  const blockers = [...(extra.blockers ?? []), ...measuredDecrease.filter((k) => TARGET.includes(k.split(' ')[1])).map((k) => `${k}: fewer measured screens than before`)];
   let conclusion;
   if (harm.measuredOnly.length || harm.cost.length || !improved.measuredOnly) conclusion = blockers.length ? '未判定' : '不採用';
   else if (improved.worstCase && !harm.worstCase.length && !blockers.length) conclusion = '採用';
   else conclusion = '未判定';
-  return {table, improved, harm, blockers, conclusion};
+  return {table, improved, harm, measuredDecrease, blockers, conclusion};
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -158,10 +181,21 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   } else if (mode === 'compare') {
     const rawPath = path.resolve(a1); const runsRoot = path.resolve(a2);
     const rawBytes = fs.readFileSync(rawPath); const res = aggregate(JSON.parse(rawBytes.toString('utf8')));
-    const {sel, failed} = selectedTrials(runsRoot);
+    const {sel, failed, ignored} = selectedTrials(runsRoot);
     const blockers = [];
+    // the raw output must be the measurement of exactly these pages: page-sha256.json next to it equals the fixtures now
+    const pageSha = JSON.parse(fs.readFileSync(path.join(path.dirname(rawPath), 'page-sha256.json'), 'utf8'));
+    const pages = CASE_IDS.flatMap((c) => sel[c].map((t) => ({c, t, ...newPageFiles(runsRoot, c, t)})));
+    const nowSha = Object.fromEntries(pages.flatMap((p) => [[`${p.c}/${p.t}/index.html`, sha(p.html)], ...Object.entries(p.extra).map(([n, b]) => [`${p.c}/${p.t}/${n}`, sha(b)])]));
+    if (JSON.stringify(Object.entries(nowSha).sort()) !== JSON.stringify(Object.entries(pageSha).sort())) { console.error('refused: raw.json was not measured from these runs (page-sha256.json differs)'); process.exit(1); }
+    for (const p of pages) if (p.missingRefs.length) blockers.push(`${p.c}/${p.t}: the HTML refers to local files not measured (${p.missingRefs.join(', ')})`);
+    if (opt('--source-commit') == null || opt('--asc-copy') == null) blockers.push('--source-commit and --asc-copy are required to record the ASC that generated the screens');
+    const asc = opt('--asc-copy') ? {sourceCommit: opt('--source-commit'), skillsTree: spawnSync('git', ['rev-parse', `${opt('--source-commit')}:skills`], {cwd: HERE, encoding: 'utf8'}).stdout.trim() || null,
+      patchedContractsAndUiSha256: sha(fs.readFileSync(path.join(path.resolve(opt('--asc-copy')), 'skills/project-foundation/references/contracts-and-ui.md'))),
+      patchSha256: sha(fs.readFileSync(path.join(HERE, 'candidate/contracts-and-ui.patch')))} : null;
+    if (asc && asc.patchedContractsAndUiSha256 !== CANDIDATE_SHA) blockers.push(`the generating copy's contracts-and-ui.md is not the candidate (${asc.patchedContractsAndUiSha256})`);
     const want = new Set(CASE_IDS.flatMap((c) => sel[c].map((t) => `${c}/${t}`)));
-    for (const c of CASE_IDS) if (sel[c].length !== 3) blockers.push(`${c}: ${sel[c].length} successful trials (3 required)`);
+    for (const c of CASE_IDS) if (sel[c].length !== 3) blockers.push(`${c}: ${sel[c].length} successful trials (3 required; a failure without its replacement, or a stop at the cost cap)`);
     if (failed.length >= 2) blockers.push(`${failed.length} failed generations (plan.md 3: 2 or more makes the result undetermined)`);
     const after = res.screens.filter((s) => want.has(s.key));
     if (after.length !== want.size) blockers.push(`${after.length} measured screens for ${want.size} selected trials`);
@@ -169,7 +203,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const gen = JSON.parse(fs.readFileSync(path.join(EVIDENCE, '1804-design-judgment/results/gen-runs.json'), 'utf8')).runs.filter((r) => r.condition === 'A');
     const median = (xs) => { const s = [...xs].sort((p, q) => p - q); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null; };
     const runs = CASE_IDS.flatMap((c) => fs.existsSync(path.join(runsRoot, c)) ? fs.readdirSync(path.join(runsRoot, c)).filter((t) => /^A-r\d+$/.test(t)).map((t) => ({c, t, m: JSON.parse(fs.readFileSync(path.join(runsRoot, c, t, 'meta.json'), 'utf8'))})) : []);
-    const models = [...new Set(runs.map((r) => r.m.initModel))];
+    const models = [...new Set(runs.filter((r) => sel[r.c].includes(r.t)).map((r) => r.m.initModel))];
     if (models.some((m) => m !== 'claude-sonnet-5-5')) blockers.push(`generation model ${models.join(', ')} (plan.md 3 fixes claude-sonnet-5-5)`);
     const cost = {}; const costHarm = [];
     for (const c of CASE_IDS) {
@@ -180,11 +214,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const totalUsd = runs.reduce((s, r) => s + (r.m.costUsd ?? 0), 0);
     const j = judge(before(), after, {blockers, costHarm});
     for (const [k, v] of Object.entries(j.table)) console.log(k.padEnd(22), `before fail ${v.before.fail}/${v.before.measured}`, `after fail ${v.after.fail}/${v.after.measured} missing ${v.after.missing} (value ${v.after.valueMissing})`);
-    console.log(JSON.stringify({improved: j.improved, harm: j.harm, blockers: j.blockers, conclusion: j.conclusion, cost, totalUsd}, null, 1));
+    console.log(JSON.stringify({improved: j.improved, harm: j.harm, measuredDecrease: j.measuredDecrease, blockers: j.blockers, conclusion: j.conclusion, failed, ignored, cost, totalUsd}, null, 1));
     if (process.argv.includes('--write')) {
       const values = (s) => Object.fromEntries(ITEMS.concat(['W1', 'W2']).map((i) => [i, {status: s.status?.[i], wide: s.wide[i], narrow: s.narrow[i]}]));
       const out = {schema: 'asc-1933-comparison/v1', issue: 1933, plan: 'plan.md', image: IMAGE_ID, chromium: JSON.parse(rawBytes).chromium,
-        rawSha256: sha(rawBytes), before: '1903 results/measurements.json (condition A)', selected: sel, failedGenerations: failed,
+        rawSha256: sha(rawBytes), before: '1903 results/measurements.json (condition A)', selected: sel, failedGenerations: failed, ignoredTrials: ignored, asc, pageSha256: pageSha,
+        pageFiles: pages.map((p) => ({key: `${p.c}/${p.t}`, newFiles: p.newFiles, missingRefs: p.missingRefs, notes: p.notes})),
         generation: runs.map((r) => ({key: `${r.c}/${r.t}`, initModel: r.m.initModel, exit: r.m.exit, subtype: r.m.resultSubtype, costUsd: r.m.costUsd, wallMs: r.m.wallMs, numTurns: r.m.numTurns,
           outputTokens: r.m.usage?.output_tokens ?? null, skillCalls: r.m.skillCalls, skillFileReads: r.m.skillFileReads})),
         cost, totalUsd, ...j, screens: after.map((s) => ({key: s.key, case: s.case, status: s.status, missingReasons: s.missingReasons, oneWidth: s.oneWidth, values: values(s)}))};

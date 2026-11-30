@@ -1,7 +1,10 @@
 // #1933 plan.md 4: unit checks of the improvement / harm / conclusion rules (no container, no model). node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {judge, ITEMS} from './measure-after.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {judge, selectedTrials, ITEMS} from './measure-after.mjs';
 
 const ok = () => ({status: 'pass', noOpportunity: false});
 // a screen with the given per-item statuses ('p','f','n' = no-occasion missing, 'v' = value missing)
@@ -48,4 +51,26 @@ test('a value missing that could hide harm makes it undetermined; no-occasion mi
 test('cost harm and blockers', () => {
   assert.equal(judge(before, clean(), {costHarm: ['ui03-dashboard cost']}).conclusion, '不採用');
   assert.equal(judge(before, clean(), {blockers: ['model']}).conclusion, '未判定');
+});
+test('a target item measured on fewer screens (no-occasion missing, e.g. lang=ja lost) is undetermined, not improved', () => {
+  const a = clean(); a[4] = scr('ui03-dashboard', {F: 'n'});
+  const j = judge(before, a);
+  assert.deepEqual(j.measuredDecrease, ['ui03-dashboard F']); assert.equal(j.conclusion, '未判定');
+});
+test('selectedTrials: one replacement per case, later trials ignored, failures recorded', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'asc1933-'));
+  const mk = (c, t, ok, html = 'out/index.html') => {
+    const d = path.join(root, c, t, 'fixture', path.dirname(html)); fs.mkdirSync(d, {recursive: true});
+    if (ok) fs.writeFileSync(path.join(root, c, t, 'fixture', html), '<html></html>');
+    fs.writeFileSync(path.join(root, c, t, 'meta.json'), JSON.stringify({exit: ok ? 0 : 1, resultSubtype: ok ? 'success' : 'error_max_budget_usd'}));
+  };
+  for (const t of ['A-r1', 'A-r2', 'A-r3', 'A-r4']) mk('ui02-exhibition', t, true);
+  mk('ui03-dashboard', 'A-r1', true); mk('ui03-dashboard', 'A-r2', false); mk('ui03-dashboard', 'A-r3', true); mk('ui03-dashboard', 'A-r4', true); mk('ui03-dashboard', 'A-r5', true);
+  const r = selectedTrials(root);
+  assert.deepEqual(r.sel['ui02-exhibition'], ['A-r1', 'A-r2', 'A-r3']);
+  assert.deepEqual(r.sel['ui03-dashboard'], ['A-r1', 'A-r3', 'A-r4']);
+  assert.deepEqual(r.sel['ui08-existing-ds'], []);
+  assert.deepEqual(r.ignored, ['ui02-exhibition/A-r4', 'ui03-dashboard/A-r5']);
+  assert.equal(r.failed.length, 1); assert.equal(r.failed[0].budget, true);
+  fs.rmSync(root, {recursive: true, force: true});
 });
