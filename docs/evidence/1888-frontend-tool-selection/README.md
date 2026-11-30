@@ -108,7 +108,7 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 | 再レビューのLow N-1・N-2 | N-1は限界として記録（[measure/README.md](measure/README.md)・[config/decision-criteria.md](config/decision-criteria.md)、直さない）。N-2は試験159件合格（`#1888`の試験17件）と`casesSha256`の一致を「固定の前の確認」に記録。commit `6c3fed208db6c143f6bd6c6a23d9f86affcd7610` |
 | 固定 | `fixation.mjs init`を本番（台帳id `360d9e08-…`、21file）とpilot（台帳id `eb05972c-…`、26file）に行った。固定のcommit `6c3fed208db6c143f6bd6c6a23d9f86affcd7610`、固定の記録のcommit `80ffa67f8fae19dc160e134014fdafc505507d15`。`fixation.mjs check`は両方`ok`。固定の日のLatestはv0.5.168で、Aはv0.5.159のまま（計画どおり） |
 | dry run（固定の前と後） | 本番・pilotとも`pass: true`（全23項目、runs root `/var/tmp/r1888`・`/var/tmp/r1888p`、固定と対になる台帳）。本番は計画36試行・probe 1回 |
-| probe（pilot、`K-probe-1`、fixture B） | **不合格**（`probe-check.mjs`の`pass: false`）。41項目のうち`probeStepsSucceeded`だけが偽で、失敗した操作は`insideWorktreeCreate`の1つ。費用0.2959 USD（`--max-budget-usd` 0.5）、`wallMs` 472,693（約7.9分）、Claude Code 2.1.323、model `claude-sonnet-5-5`、51 turn（最後のresult eventの`modelUsage`：入力16・cache読み184,435・cache作成38,997・出力12,147 token）。台帳は[config-pilot/results/ledger.jsonl](config-pilot/results/ledger.jsonl)（sha256 `41b66308…7617`）。probeの照合の生の記録はcommitしない（sha256 `ef30e102…bcfe`、trace `13c5fb73…145d`） |
+| probe（pilot、`K-probe-1`、fixture B） | **不合格**（`probe-check.mjs`の`pass: false`）。41項目のうち`probeStepsSucceeded`だけが偽で、失敗した操作は`insideWorktreeCreate`の1つ。費用0.2959 USD（`--max-budget-usd` 0.5）、`wallMs` 472,693（約7.9分）、Claude Code 2.1.323、model `claude-sonnet-5-5`、51 turn（最後のresult eventの`modelUsage`：入力16・cache読み184,435・cache作成38,997・出力12,147 token）。台帳は[config-pilot/results/prior/ledger-1.jsonl](config-pilot/results/prior/ledger-1.jsonl)（sha256 `41b66308…7617`。`config-pilot/results/ledger.jsonl`は後の新しい台帳）。probeの照合の生の記録はcommitしない（sha256 `ef30e102…bcfe`、trace `13c5fb73…145d`） |
 | probeで合格したもの | Skillの一覧（`ascListed`）、外の読取り・書込みの拒否（目印2つの拒否と不在、`outsideWritesAbsent`）、通信の拒否（`networkBlocked`）、npmの6操作（cacheからの`--offline`の導入・`npm run check`・`npm run build`・cacheにあるpackageの追加・cacheに無いpackageの拒否・registryへの要求の拒否）を含む他の操作、cacheの不変（`tmpSeedsUnchanged`）、認証の不漏洩（`credentialNotLeaked`） |
 | 目印file | probeの後に`markers.mjs remove`で2つとも消し（`removed: 2`）、`ls`で無いことを確かめた |
 
@@ -122,7 +122,7 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 
 **未実行**：pilotの4試行、本番の36試行、層1の測定、collect・judge、5つの規則の当てはめ。結論は**未判定**（試行が無い）。停止の条件2・6・7はpilotの試行が無いので当てていない。
 
-**費用・時間**：有料の実行はprobe 1回の0.2959 USD（pilotの台帳の合計。本番の台帳は0 USD）。probeの`run-trial.mjs`は13:50:41〜13:59:51 JST（9分10秒、うちClaude Codeの実行は`wallMs`の約7.9分）。試験の再実行（159件）は約3.3分、dry runは本番・pilotを並べて各2回。実行担当のAgentのtoken数は記録していない（未測定）。
+**費用・時間**：有料の実行はprobe 1回の0.2959 USD（pilotの最初の台帳（`config-pilot/results/prior/ledger-1.jsonl`）の合計。本番の最初の台帳は0 USD）。probeの`run-trial.mjs`は13:50:41〜13:59:51 JST（9分10秒、うちClaude Codeの実行は`wallMs`の約7.9分）。試験の再実行（159件）は約3.3分、dry runは本番・pilotを並べて各2回。実行担当のAgentのtoken数は記録していない（未測定）。
 
 ## 計画の変更・固定のやり直し・probe・pilot・本番（2026-11-30）
 
@@ -198,7 +198,7 @@ tokenの欄の出典：repositoryの外の生のtraceの最後のresult eventの
 
 **未実行**：不要な自前の実装の判定（c2・c4。上の理由）、変更の容易さ（計画どおり行わない）、層3。pilotの試行の層1（採否に使わないため測っていない）。
 
-**読込みの内訳**（`runs.json`の`ascReferencesRead`）：Kの`implementation.md`を読んだ試行はc1 3/3・c3 1/3・c2 0/3・c4 0/3。c1・c3では入口には届いたが、そこから`ui-dependencies.md`へのlinkを追った試行はc1の2試行・c3の0試行で、c2・c4では入口に届いていない。入口に届かない失敗と、届いてもlinkを追わない失敗の2つがある。報告だけの`report.reads`は、起動したworktreeの下のpath（`.worktrees/<時刻>-1888-trial/…`）を型が数えないため、`ui-dependencies`以外は36試行すべてで`false`になり、使えない（固定の後で型は変えない。読込みは`expectReadsAll`・`ascReferencesRead`を見る）。
+**読込みの内訳**（`implementation.md`は`runs.json`の`ascReferencesRead`、`ui-dependencies.md`は`expectReads`）：Kの`implementation.md`を読んだ試行はc1 3/3・c3 1/3・c2 0/3・c4 0/3。c1・c3では入口には届いたが、そこから`ui-dependencies.md`へのlinkを追った試行はc1の2試行・c3の0試行で、c2・c4では入口に届いていない。入口に届かない失敗と、届いてもlinkを追わない失敗の2つがある。報告だけの`report.reads`は、起動したworktreeの下のpath（`.worktrees/<時刻>-1888-trial/…`）を型が数えないため、`ui-dependencies`以外は36試行すべてで`false`になり、使えない（固定の後で型は変えない。読込みは`expectReadsAll`・`ascReferencesRead`を見る）。
 
 **残る問題**：Kのreferenceは、依頼の段階で依存を決める場面（c2のグラフ・カルーセル、c3の並べ替え、c4のdrag）で読まれなかった。入口（`implementation.md`・`contracts-and-ui.md`の1文）から読みに行く経路が使われていない。読ませる入口の見直し（#1815の段階1と同じ形）は、次の計画で進行役・ownerが決める。
 
