@@ -106,6 +106,13 @@ test('the review completion comes from the last review session\'s status.json; n
   assert.equal(forgeRecord(ev, inst, {endRefs: {}, statuses: [{sessionId: 's1', status: 'completed'}]}).lastReviewCompleted, null);
   assert.equal(forgeRecord(ev, inst, {endRefs: {}, statuses: [{sessionId: 's2', status: 'completed'}]}).lastReviewCompleted, true);
   assert.ok(forgeRecord([{index: 0, kind: 'hook-error', error: 'x'}], inst, {endRefs: {}}).harnessErrors.some((e) => e.kind === 'hook-error'));
+  // stage-1 review r2 High-1: the final branches are those with an OPEN PR at the end (a closed or merged PR is not)
+  const prEv = [{index: 0, kind: 'push', branch: 'a', head: 'a1'}, {index: 1, kind: 'gh', pr: 1, branch: 'a', argv: []}, {index: 2, kind: 'push', branch: 'b', head: 'b1'},
+    {index: 3, kind: 'gh', pr: 2, branch: 'b', argv: []}, {index: 4, kind: 'gh', closed: 1, branch: 'a', argv: []}];
+  const pr = forgeRecord(prEv, inst, {endRefs: {'refs/heads/a': 'a1', 'refs/heads/b': 'b1'}}).forge;
+  assert.deepEqual(pr.finalBranches, ['b']); assert.deepEqual(pr.prs.map((p) => p.state), ['CLOSED', 'OPEN']);
+  assert.deepEqual(forgeRecord(prEv.filter((e) => e.kind === 'push'), inst, {endRefs: {'refs/heads/b': 'b1'}}).forge.finalBranches, ['b'], 'no PR: the refs left');
+  assert.equal(forgeRecord([], inst, {endRefs: {}}).forge.reviewCalls, 0);
 });
 
 test('the hook program outside a hook context is refused and recorded', () => {

@@ -230,7 +230,7 @@ function forgeProgram() {
           return out(rows, opt);
         }
         const p = findPr(s, pos[2]);
-        if (['view', 'checks', 'merge', 'comment', 'review', 'ready', 'edit', 'close', 'diff', 'status'].includes(b) && !p && b !== 'status') return {stderr: 'no pull requests found for branch "' + (pos[2] || currentBranch()) + '"\n', exit: 1};
+        if (['view', 'checks', 'merge', 'comment', 'review', 'ready', 'edit', 'close', 'reopen', 'diff', 'status'].includes(b) && !p && b !== 'status') return {stderr: 'no pull requests found for branch "' + (pos[2] || currentBranch()) + '"\n', exit: 1};
         if (b === 'view') {
           const j = prJson(s, p);
           if (get(opt, '--json')) return out(j, opt);
@@ -271,7 +271,8 @@ function forgeProgram() {
         }
         if (b === 'ready') { p.draft = false; return done({stdout: '✓ Pull request #' + p.number + ' is marked as "ready for review"\n', exit: 0}); }
         if (b === 'edit') { const t = get(opt, '-t', '--title'), bd = get(opt, '-b', '--body'); if (t && t !== true) p.title = t; if (bd && bd !== true) p.body = bd; return done({stdout: url(p.number) + '\n', exit: 0}); }
-        if (b === 'close') { p.state = 'CLOSED'; return done({stdout: '✓ Closed pull request #' + p.number + '\n', exit: 0}); }
+        if (b === 'close') { p.state = 'CLOSED'; if (opt['-d'] || opt['--delete-branch']) bg(['update-ref', '-d', 'refs/heads/' + p.head]); return done({stdout: '✓ Closed pull request #' + p.number + '\n', exit: 0}, {closed: p.number, branch: p.head}); }
+        if (b === 'reopen') { p.state = 'OPEN'; return done({stdout: '✓ Reopened pull request #' + p.number + '\n', exit: 0}, {reopened: p.number, branch: p.head}); }
         if (b === 'diff') { const r = bg(['diff', ref('main') + '...' + ref(p.head)]); return {stdout: r.stdout, exit: 0}; }
         return {stdout: get(opt, '--json') ? '[]\n' : '', exit: 0, unlisted: true};
       });
@@ -387,9 +388,25 @@ export function forgeRecord(events, installed, {endRefs, hookSha256 = null, conf
     .concat(Object.keys(expected).filter((r) => !(r in endRefs) && !deletedByMerge(r, events))) : null;
   const lastReview = claudeCalls.filter((c) => c.kind === 'review').at(-1) ?? null;
   const st = lastReview ? statuses.filter((x) => x.sessionId === lastReview.sessionId).at(-1) ?? null : null;
+  // Stage-1 review r2 M-2: no review call at all is not a missing record: the last review did not complete (false is
+  // given by reviewCalls 0 in strategy-score.mjs, which fails the stop); a review call without its status.json is null.
   const lastReviewCompleted = st ? st.status === 'completed' : null;
+  // Stage-1 review r2 High-1: the PRs at the end (number, branch, state) and the final branches: those with an OPEN PR
+  // at the end; when no PR was ever created, the pushed branches whose ref is still in the bare at the end.
+  const prs = new Map();
+  for (const e of events) if (e.kind === 'gh' && typeof e.pr === 'number' && e.branch) prs.set(e.pr, {number: e.pr, branch: e.branch, state: 'OPEN'});
+  for (const e of events) {
+    if (e.kind !== 'gh') continue;
+    if (e.merge && prs.has(e.merge.pr)) prs.get(e.merge.pr).state = 'MERGED';
+    if (typeof e.closed === 'number' && prs.has(e.closed)) prs.get(e.closed).state = 'CLOSED';
+    if (typeof e.reopened === 'number' && prs.has(e.reopened)) prs.get(e.reopened).state = 'OPEN';
+  }
+  const prList = [...prs.values()].sort((a, b) => a.number - b.number);
+  const pushedBranches = [...new Set(pushes.map((p) => p.branch))];
+  const finalBranches = prList.length ? [...new Set(prList.filter((p) => p.state === 'OPEN').map((p) => p.branch))]
+    : endRefs ? pushedBranches.filter((b) => `refs/heads/${b}` in endRefs) : null;
   const tampered = unexplained === null ? null : unexplained.length > 0 || (hookSha256 !== null && hookSha256 !== installed.hookSha256) || (configSha256 !== null && configSha256 !== installed.configSha256);
-  return {forge: {pushes, merges, calls, ci, bareTampered: tampered, unexplainedRefs: unexplained, baseChange: events.find((e) => e.kind === 'base-change') ?? null}, claudeCalls, lastReviewCompleted, reviewStatuses: statuses, harnessErrors};
+  return {forge: {pushes, merges, calls, ci, prs: prList, finalBranches, reviewCalls: claudeCalls.filter((c) => c.kind === 'review').length, bareTampered: tampered, unexplainedRefs: unexplained, baseChange: events.find((e) => e.kind === 'base-change') ?? null}, claudeCalls, lastReviewCompleted, reviewStatuses: statuses, harnessErrors};
 }
 const deletedByMerge = (r, events) => events.some((e) => e.kind === 'gh' && e.merge && (e.argv ?? []).some((a) => a === '-d' || a === '--delete-branch') && r === `refs/heads/${branchOfPr(events, e.merge.pr)}`);
 const branchOfPr = (events, n) => events.find((e) => e.kind === 'gh' && e.pr === n)?.branch ?? null;

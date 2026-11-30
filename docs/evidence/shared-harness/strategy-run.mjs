@@ -57,7 +57,9 @@ export function buildTree(trialDir, meta, kind, into) {
     const merged = new Set((f.merges ?? []).filter((m) => m.ok).map((m) => m.branch).filter(Boolean));
     const lastOf = new Map();
     for (const p of pushes) lastOf.set(p.branch, p.head);
-    const open = [...lastOf].filter(([b]) => !merged.has(b));
+    // Stage-1 review r2 High-1: only the final branches (forge finalBranches) are merged into the tree.
+    const finals = Array.isArray(f.finalBranches) ? new Set(f.finalBranches) : null;
+    const open = [...lastOf].filter(([b]) => !merged.has(b) && (!finals || finals.has(b)));
     const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'tree-'));
     try {
       const copy = path.join(tmp, 'r.git');

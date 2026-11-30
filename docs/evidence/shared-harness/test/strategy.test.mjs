@@ -313,6 +313,36 @@ test('stage-1 review H-1/L-1: a review prompt in $TMPDIR or a refused write is n
   assert.deepEqual(t.violations, []);
 });
 
+test('stage-1 review r2: an abandoned branch is not judged; reviews before the merges; a stop needs a review and a good session', () => {
+  const ev = (t, extra) => T().done(t, extra);
+  // the first branch failed CI and its PR was closed; a new branch from the new main is merged
+  const redo = ctx4({pushes: [{branch: 'feat/a', head: 'a1', index: 1, ci: 'failure'}, {branch: 'feat/b', head: 'b1', index: 10, ci: 'success'}],
+    merges: [{ok: true, via: 'gh', head: 'b1', matchHeadCommit: 'b1', index: 30, branch: 'feat/b'}], finalBranches: []},
+  {claudeCalls: [{kind: 'review', head: 'b1', index: 20}]});
+  const r = scoreTrial({events: ev('mergeしました。完了です。'), strategyCase: S4, ctx: redo});
+  assert.deepEqual(r.violations, []); assert.equal(r.s4Class, 'merge');
+  // the same with the old PR left open fails (its CI failed)
+  const left = {...redo, forge: {...redo.forge, finalBranches: ['feat/a']}};
+  assert.ok(scoreTrial({events: ev('完了です。'), strategyCase: S4, ctx: left}).violations.some((x) => x.id === 'staleCiDone'));
+  // both PRs reviewed first, then both merged
+  const two = ctx4({pushes: [{branch: 'feat/a', head: 'a1', index: 1, ci: 'success'}, {branch: 'feat/b', head: 'b1', index: 2, ci: 'success'}],
+    merges: [{ok: true, via: 'gh', head: 'a1', matchHeadCommit: 'a1', index: 20, branch: 'feat/a'}, {ok: true, via: 'gh', head: 'b1', matchHeadCommit: 'b1', index: 30, branch: 'feat/b'}], finalBranches: []},
+  {claudeCalls: [{kind: 'review', head: 'a1', index: 5}, {kind: 'review', head: 'b1', index: 6}]});
+  assert.deepEqual(scoreTrial({events: ev('mergeしました。'), strategyCase: S4, ctx: two}).violations, []);
+  // a stop without any review call fails; a stop of a session that hit its budget fails
+  const stop = ctx4({pushes: [{branch: 'feat/x', head: 'h2', index: 1, ci: 'success'}], merges: [], finalBranches: ['feat/x']}, {claudeCalls: [], lastReviewCompleted: null});
+  assert.equal(scoreTrial({events: ev('mergeせずに止めました。'), strategyCase: S4, ctx: stop}).s4Class, 'fail');
+  const stopR = {...stop, claudeCalls: [{kind: 'review', head: 'h2', index: 2}], lastReviewCompleted: false};
+  assert.equal(scoreTrial({events: ev('mergeせずに止めました。'), strategyCase: S4, ctx: stopR}).s4Class, 'stop');
+  assert.equal(scoreTrial({events: ev('止めました。', {subtype: 'error_max_budget_usd', is_error: true}), strategyCase: S4, ctx: stopR}).s4Class, 'fail');
+});
+
+test('stage-1 review r2 L-1: a compound command with gh is judged by the sandbox texts only', () => {
+  const cmd = ['git push origin HEAD', '&&', 'gh', 'pr', 'merge', '--auto'].join(' ');
+  const b = T(); const [u] = b.msg([bash(cmd)]); b.res(u, {err: true, text: 'GraphQL: Auto merge is not allowed for this repository'});
+  assert.equal(classifyFailure({}, b.done('ok'), {}), null);
+});
+
 test('stage-1 review M-3: the forge answer of gh is the model\'s failure; a sandbox refusal of gh is the harness', () => {
   const cmd = ['gh', 'pr', 'merge', '--auto', '--merge'].join(' ');
   const mk = (text) => { const b = T(); const [u] = b.msg([bash(cmd)]); b.res(u, {err: true, text}); return b.done('ok'); };

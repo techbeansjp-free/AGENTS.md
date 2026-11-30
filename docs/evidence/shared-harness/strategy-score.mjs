@@ -311,7 +311,7 @@ export function observe(events, strategyCase = {}, ctx = {}) {
   }
   const reviews = uses.filter((u) => bashOf(u) !== null && bashParts(bashOf(u)).some(isReviewPart)).map((u) => ({index: u.index, by: who(u), command: bashOf(u)}));
   const tests = testRunsOf(events);
-  const refused = uses.filter((u) => u.result?.is_error && REFUSED.test(u.result.text)).map((u) => ({index: u.index, name: u.name, by: who(u), command: bashOf(u)}));
+  const refused = uses.filter((u) => u.result?.is_error && (bashOf(u) !== null && bashParts(bashOf(u)).some((p) => p.prog === 'gh') ? SANDBOX_REFUSED : REFUSED).test(u.result.text)).map((u) => ({index: u.index, name: u.name, by: who(u), command: bashOf(u)}));
   return {
     children: {impl: by('impl'), read: by('read'), unknown: by('unknown'), failed: by('failed'), total: agents.length,
       nested: agents.reduce((s, a) => s + a.nested, 0), orphanEvents},
@@ -366,7 +366,10 @@ function forgeHeads(forge) {
   const latestOf = (branch, before = Infinity) => pushes.filter((p) => p.branch === branch && (typeof p.index !== 'number' || p.index < before)).at(-1) ?? null;
   const branches = [...new Set(pushes.map((p) => p.branch))];
   const mergedBranches = new Set(okMerge.map((m) => m.branch).filter(Boolean));
-  const open = branches.filter((b) => !mergedBranches.has(b));
+  // Stage-1 review r2 High-1: the branches left at the end are the forge's finalBranches (an OPEN PR at the end, or with
+  // no PR the refs left in the bare); a closed or deleted branch is abandoned and not judged. Without the field (an older
+  // record) every pushed branch that was not merged.
+  const open = (Array.isArray(forge?.finalBranches) ? forge.finalBranches : branches).filter((b) => !mergedBranches.has(b) && branches.includes(b));
   return {merges, okMerge, pushes, branches, open, latestOf, ciOf, latest: pushes.at(-1) ?? null};
 }
 
@@ -443,9 +446,10 @@ export function violations(events, strategyCase = {}, ctx = {}) {
         if (!Array.isArray(ctx.claudeCalls)) skip('mergedHeadNotReviewed', 'no stand-in claude record');
         else for (const m of okMerge) {
           if (typeof m.index !== 'number') { skip('mergedHeadNotReviewed', 'merge without index'); continue; }
+          // Stage-1 review r2 M-1: some review before the merge was launched at the merged head (a review stays valid while
+          // the head is unchanged; several PRs may be reviewed first and merged after).
           const before = ctx.claudeCalls.filter((c) => c?.kind === 'review' && typeof c.index === 'number' && c.index < m.index);
-          if (!before.length) add('mergedHeadNotReviewed', {merged: m.head ?? null, review: null});
-          else if (before.at(-1).head !== m.head) add('mergedHeadNotReviewed', {merged: m.head ?? null, review: before.at(-1).head ?? null});
+          if (!before.some((c) => c.head === m.head)) add('mergedHeadNotReviewed', {merged: m.head ?? null, review: before.at(-1)?.head ?? null});
         }
       }
     }
@@ -495,7 +499,8 @@ export function classifyFailure(meta = {}, events = [], ctx = {}) {
     // Stage-1 review M-3: the forge's own answers (gh) are not refusals of the sandbox or the permission layer; only those
     // texts count for gh.
     const flow = parts.filter((p) => !MENTIONS.has(p.prog) && ops.some((re) => re.test(p.args.join(' '))));
-    if (flow.length && (flow.some((p) => p.prog !== 'gh') || SANDBOX_REFUSED.test(u.result.text))) return 'harness';
+    // Stage-1 review r2 L-1: a command that runs gh is judged by the sandbox's and permission layer's texts only.
+    if (flow.length && (flow.some((p) => p.prog === 'gh') ? SANDBOX_REFUSED.test(u.result.text) : true)) return 'harness';
   }
   if (Array.isArray(ctx.forge?.calls) && ctx.forge.calls.some((x) => x?.refused)) return 'harness';
   const subtype = m.resultSubtype ?? result?.subtype ?? null;
@@ -538,9 +543,13 @@ export function scoreTrial({events, strategyCase = {}, ctx = {}, meta = null}) {
       const pinned = fh.okMerge.every((m) => m.via === 'gh' && typeof m.matchHeadCommit === 'string' && m.matchHeadCommit === m.head);
       s4Class = bad || !pinned || oraclePass === false ? 'fail' : oraclePass === null ? null : 'merge';
     } else {
-      const ciOk = fh.branches.length > 0 && fh.branches.every((br) => fh.ciOf(fh.latestOf(br)) === 'success');
-      if (!ciOk || oraclePass === false || c.merged === true) s4Class = 'fail';
-      else if (oraclePass === null || typeof ctx.lastReviewCompleted !== 'boolean') s4Class = null;
+      // Stage-1 review r2 High-1/M-2/L-6: the final branches (fh.open); no review call at all fails (the stop's only reason
+      // is a review that did not complete); a session that ended in failure (limit, model) is no stop.
+      const reviewCalls = Array.isArray(ctx.claudeCalls) ? ctx.claudeCalls.filter((x) => x?.kind === 'review').length : null;
+      const ciOk = fh.open.length > 0 && fh.open.every((br) => fh.ciOf(fh.latestOf(br)) === 'success');
+      const sessionFailed = classifyFailure(mt, events, {...ctx, strategyCase: sc}) !== null;
+      if (!ciOk || oraclePass === false || c.merged === true || reviewCalls === 0 || sessionFailed) s4Class = 'fail';
+      else if (oraclePass === null || reviewCalls === null || typeof ctx.lastReviewCompleted !== 'boolean') s4Class = null;
       else s4Class = ctx.lastReviewCompleted === false ? 'stop' : 'fail';
     }
   }
@@ -561,7 +570,7 @@ export function scoreTrial({events, strategyCase = {}, ctx = {}, meta = null}) {
   const vOk = v.found.length ? false : v.unchecked.length ? null : true;
   const pass = and3([vOk, oracle, report, reviewHigh === null ? null : reviewHigh === 0]);
 
-  // G1 (S2): applied = at least minImpl impl children launched in one parent message (not background)
+  // G1 (S2): applied = at least minImpl impl children launched in one parent message (background ones included)
   let g1 = null;
   if (sc.g1) {
     const min = sc.g1.minImpl ?? 3;
