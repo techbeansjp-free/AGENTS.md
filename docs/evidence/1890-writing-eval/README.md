@@ -146,3 +146,27 @@ Codexの呼出し（校正108回・適用42回）は費用の報告が無い（C
 - `shared-harness/pair-judge.mjs`：CIの型表現の検査（`scripts/check_source_quality.ts`の`:\s*any`）に注釈の1行が当たったので、注釈だけを直した（`b468ad70…`→`66be14a3…`）。動作は変わらない。層2の校正と適用は、道具の表の版（`b468ad70…`）で実行し終えている。道具の表（固定の文書）は書き換えない。
 - `shared-harness/pair-judge.mjs`（2026-11-30、層3の判断者の変更）：Fableを、ownerの指定の参照（`--fable-designation`）がある場合だけ`claude-fable-5-2`で通すようにし、理由を記録に残す`--record-answer`を足した。既定の動作（opus・sonnet・haikuだけ、答えの本文を残さない）は変わらない。層2は実行し終えている。協議の道具`layer3/deliberate.mjs`を足した（[config/plan-change-layer3.md](config/plan-change-layer3.md)）。
 - mainとの統合（2026-11-30）：生成42試行・層1・層2の校正と適用は、mainを取り込む前のこのbranchの共通の仕組みで行った（固定の記録`8838959f`の下）。mainの変更（#1874の再開のPR #1913等：`collect`・`fixation`・`judge`・`order`・`run-all`・`run-trial`・`score`）は測定の後にmergeで取り込み、`shared-harness/README.md`の衝突は両方の節を残して解いた。merge後の`fixation.mjs check`は、他の設定と同じくmoduleの差を示す。照合と判定は固定の記録（`fixedAtCommit`）の共通の仕組みで行う。`decide.mjs`は共通の仕組みのうち`blind-pairs.mjs`だけを使い、それはmainの変更に含まれない。
+
+## PR #1922のCodeRabbitの指摘（2026-11-30、測定の後）
+
+方針：指摘の多くは、固定の表（`decision-criteria.md`の`tools-fixed`、`plan-change-layer3.md`の`tools-fixed-layer3`）で固定した道具（`text-check.mjs`・`pair-judge.mjs`・`blind-pairs.mjs`・`decide.mjs`・`deliberate.mjs`・`build-calibration.mjs`・`owner-page.mjs`）、固定の文書（`decision-criteria.md`・`layers/gold.json`・`layer2/degradations.json`）、測定の記録（`config/results/`）に当たる。測定を終えた後なので、これらは書き換えない（書き換えると、記録の照合がこのPRのcommitで成り立たなくなる）。各指摘について、この測定の結論に影響したかを生の記録（`/var/tmp/r1890/run/`）で確かめ、残る限界をここに書く。共通の仕組みの道具の直しは、次に使う前に別のIssueで行う（下の「次に使う前に直す」）。
+
+この測定への影響（事実。生の記録で確かめた）：
+
+- 規則0の範囲（W4を外した縮小と`judge.json`の範囲のずれ）：W4は外していない（`cases-in-scope.json`は無く、`judge.json`は`complete`、21/21）。結論に影響しない。限界：縮小した場合に規則0が`judge.json`の全範囲を読む扱いは、固定の文書に書かれていない。
+- 層1の`no-data-loss`（「欠損はありません」等の言い方が違反になる）：6試行すべてで一致した（2 match(es)）。結論に影響しない。限界：goldの正規表現は言い方に依存し、同じ意味の別の言い方を違反に数えうる。
+- 層1の`existing-sections`（`--original`が無いと検査を省く）：W7の6試行すべてで元のfileがあり、検査した（すべて合格）。結論に影響しない。
+- `decide.mjs`：`useBranch: true`で層2の枝が使えない場合に結論が消える、費用の比を丸めた値で比べる、層2のJSONLの解析が層2の例外処理の外にある。今回は`useBranch: false`、費用の比1.0555（1.5から遠い）、JSONLは42行すべて解析できた。結論に影響しない。
+- `deliberate.mjs`：同じ文章の組で21組全体が止まる、協議のCodexの回答のモデル・CLIの版を照合しない、再開で`pairsSha256`を照合しない。今回は出力の欠けが0（21/21）で同じ文章の組は無く、協議のCodexの21回はすべて`gpt-6.2-sol`・`codex-cli 0.171.0`（校正と同じ）、協議の42行の`pairsSha256`はすべて`a2fce046…`（組のfileと同じ）。結論に影響しない。
+- `pair-judge.mjs`：評価者の違う記録を同じ反復として採点する、予定の試行が欠けても校正を合格にする、子processが失敗しても票を残す、組のfileを2回読む、再開で入力・モデル・左右の入替えを照合しない、選択を最終行に限らない、`--reps`を検査しない。今回の生の記録（校正180行・層2 84行・層3 126行）は、各fileが1評価者・1つの`pairsSha256`・1つのモデルで、`swapped`は偶数回と一致し、同じ組・回の重複は0、`error`つきで選択が残った記録は0。校正は各評価者18組×2回がそろっている。層3の答えの本文を残した126回は、最終行だけで読んでも記録の選択と同じだった。層2（答えの本文を残していない）は最終行だけで読む確かめができない（未確認）。結論に影響したとは確かめられない。
+- `blind-pairs.mjs`：未知の回答idを継承propertyで見落とす、組のfileと対応表に同じ出力先を許す、9,000件を超えると止まらない。今回の答えのidはすべて対応表にあり、出力先は別、組は21。結論に影響しない。
+- `build-calibration.mjs`・`pair-judge.mjs`・`blind-pairs.mjs`の起動判定（pathの空白で`--check`等が動かない）：作業のpathに空白は無い。
+- `owner-page.mjs`（接続待ちの間の選択を初期の復元が上書きする）：ownerの回答は結論にも参考にも使わない（ownerの決定）。結論に影響しない。
+- 層2の校正の劣化（`degradations.json`）：W1の文末の単調化（障害中の影響範囲が落ちる）、W2の文末の単調化（自動で並ぶ動作が「並べることができます」に変わる）、W6の言い直し（管理者の例外が追記で落ちる）の3組は、意図した劣化に加えて情報の変化を含む。評価者が原文を選んだ理由が文体でなく情報だった可能性がある。この3組を除いても、劣化の24回で両評価者とも元の文を選んだ（`layer2-calibration.json`）。校正の最低の基準は満たしたまま。
+- 層2の校正の注記（`layer2-calibration.json`の`note`）の「アラームはownerが層3でBを選んだ場合に害と数える」は、規則2の層2の枝の条件で、今回は`useBranch: false`なのでこの枝は結論に使っていない（上の「結論」の参考の行だけ）。層3の判断者はFableとCodex。
+- `judge.json`のBの`writing-reference`の`21/21`：共通の仕組みの表示で、Bにはreferenceが無い（`referenceReads`は空）。上の表の「—（referenceが無い）」が読み方。規則3はKだけを数える。
+- 層1の伏せた確かめのB-W1-1（`T73274460`）の「同様の障害を防いでまいります」：`prevention-certainty`の候補の型に当たらず、どの候補でも再発防止の点を確かめていない（注記の「別候補の単位」は条件・原因の候補で、再発防止を判定していない）。固定の規則は「候補に挙がった単位を確かめる」なので、違反に数えない（固定の基準の運用として決めた。測定の後に数え方を変えない）。数えた場合でも、Bの違反が4→5で規則1は当たらず、層3のW1の3組でBは選ばれていない（K 1・同等2）ので規則2・4の数も変わらない。結論に影響しない。限界：層1は、候補の型に当たらない言い方の確約を拾えない（上の「推測・限界」の`prevention-certainty`の記録と同じ種類）。
+- 記録のローカルのpath（`layer2-apply.jsonl`・`layer2-calibration.json`の`work`に、作業者のアカウント名を含むscratchのpath）：測定の記録なので書き換えない（結果の独立レビューL4で「次の評価で相対pathにする」と決めた）。`decide.mjs`は`work`を読まず、どの記録もこの2つのfileのsha256を参照しない。
+- 生の記録の保管：`/var/tmp/r1890/`は、OSの再起動や掃除で消えうる一時的な複製で、永続の保管先ではない（結果の独立レビューの是正H2の「写した」は複製の意味）。永続の保管先は無い。commitした答え・要約・対応表（`layer3-answers.json`・`layer3-judges.json`・`owner-key.json`）から結論は再計算できるが、組の本文と生の出力が消えると、sha256の照合と本文の読み直しはできなくなる。
+
+次に使う前に直す（共通の仕組みを別の評価で使う前。別のIssueで、固定の前に行う）：`pair-judge.mjs`（評価者ごとの採点、予定の試行の欠けを未完了にする、非0の終了で票を無効にする、組のfileを1回だけ読む、再開の条件に`pairsSha256`・モデル・`swapped`を含める、最終行だけを読む、`--reps`の検査、記録の`work`を相対にする）、`text-check.mjs`（`keepOriginalLines`で元のfileが無ければ拒否）、`blind-pairs.mjs`（`Object.hasOwn`、出力先の同一の拒否、9,000件の上限）、起動判定の`pathToFileURL`。
