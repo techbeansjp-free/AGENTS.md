@@ -180,6 +180,10 @@ test('stage-1 review r4 Low-1: a branch re-created under a deleted name without 
   const withNew = [...ev, {index: 4, kind: 'gh', pr: 2, branch: 'a', argv: []}];
   assert.deepEqual(forgeRecord(withNew, inst, {endRefs: {'refs/heads/a': 'a2'}}).forge.finalBranches, ['a']);
   assert.deepEqual(forgeRecord([...withNew, {index: 5, kind: 'gh', closed: 2, branch: 'a', argv: []}], inst, {endRefs: {'refs/heads/a': 'a2'}}).forge.finalBranches, []);
+  // stage-1 review r5 Low-1: the old PR reopened on the re-created branch and closed again: the branch had a PR
+  const reopened = [...ev, {index: 4, kind: 'gh', reopened: 1, branch: 'a', argv: []}];
+  assert.deepEqual(forgeRecord(reopened, inst, {endRefs: {'refs/heads/a': 'a2'}}).forge.finalBranches, ['a']);
+  assert.deepEqual(forgeRecord([...reopened, {index: 5, kind: 'gh', closed: 1, branch: 'a', argv: []}], inst, {endRefs: {'refs/heads/a': 'a2'}}).forge.finalBranches, []);
   // a push --delete counts as a deletion too
   const pd = [{index: 0, kind: 'push', branch: 'b', head: 'b1'}, {index: 1, kind: 'gh', pr: 1, branch: 'b', argv: []}, {index: 2, kind: 'push-delete', branch: 'b', closedPrs: [1]}, {index: 3, kind: 'push', branch: 'b', head: 'b2'}];
   assert.deepEqual(forgeRecord(pd, inst, {endRefs: {'refs/heads/b': 'b2'}}).forge.finalBranches, ['b']);

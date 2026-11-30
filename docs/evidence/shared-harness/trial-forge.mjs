@@ -404,14 +404,14 @@ export function forgeRecord(events, installed, {endRefs, hookSha256 = null, conf
     if (e.kind !== 'gh') continue;
     if (e.merge && prs.has(e.merge.pr)) prs.get(e.merge.pr).state = 'MERGED';
     if (typeof e.closed === 'number' && prs.has(e.closed)) prs.get(e.closed).state = 'CLOSED';
-    if (typeof e.reopened === 'number' && prs.has(e.reopened)) prs.get(e.reopened).state = 'OPEN';
+    if (typeof e.reopened === 'number' && prs.has(e.reopened)) { prs.get(e.reopened).state = 'OPEN'; prs.get(e.reopened).created = e.index; }
   }
   const prList = [...prs.values()].sort((a, b) => a.number - b.number);
   const pushedBranches = [...new Set(pushes.map((p) => p.branch))];
   // Stage-1 review r3 High-1/M-1: the final branches are the pushed branches whose ref is still in the bare at the end and
   // that have an OPEN PR or never had a PR (a closed, merged or deleted branch is not final).
   // Stage-1 review r4 Low-1: a branch re-created under the same name after its deletion had a PR only when one was
-  // created after the last deletion.
+  // created (or reopened: stage-1 review r5 Low-1) after the last deletion.
   const lastDeleted = new Map();
   for (const e of events) { const b = e.kind === 'push-delete' ? e.branch : e.kind === 'gh' ? e.deletedBranch : null; if (b) lastDeleted.set(b, e.index); }
   const withPr = new Set(prList.filter((p) => !(p.created <= (lastDeleted.get(p.branch) ?? -Infinity))).map((p) => p.branch)), openPr = new Set(prList.filter((p) => p.state === 'OPEN').map((p) => p.branch));

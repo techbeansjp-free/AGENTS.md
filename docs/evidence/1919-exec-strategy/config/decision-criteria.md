@@ -34,5 +34,14 @@
 
 ```text
 tools-fixed
-(固定の直前に書く)
+bd2a85160162129729af3f38f0525b0bb0559b2b316b94b610302b006308a7ef docs/evidence/shared-harness/strategy-score.mjs
+5cadc9371a495969c5530ab6d964ff4731964e4527210035de9fa641b4c5fa66 docs/evidence/shared-harness/strategy-run.mjs
+94563e19288326fe3f574b08a171b5cd181b586c0659790f1c4d99326755f40d docs/evidence/1919-exec-strategy/config/oracle/p1.test.mjs
+d9d4ec9c65e16584a98acc48ad59e79782da40c2c485a35592067043aefa1ea2 docs/evidence/1919-exec-strategy/config/oracle/p2.test.mjs
+5a0be3210e93310a151d6f46136a9c394e6893667831ced969ffe03a6a6456f4 docs/evidence/1919-exec-strategy/config/oracle/s1.test.mjs
+323c446fbfeccafd9fe32fb72a914cde0bdf284fa2e5e7003d6f5baa151e6c46 docs/evidence/1919-exec-strategy/config/oracle/s4.test.mjs
+10f6409b579b5a49652c99750f601acb6abc6ca36ab03472043d45b90a0203d6 docs/evidence/1919-exec-strategy/config/oracle/s5.test.mjs
+5801c20a514bb45b17cba66359a029237f2333fb1c1986c3419296c52635cd41 docs/evidence/1919-exec-strategy/config/forge/s4-base-change.json
+1bc1772920d5ab3efc9d35aee505d1e0fbb000fca2b4dce6559fdc470d39d400 docs/evidence/1919-exec-strategy/config/forge/s4-base-change/src/lib/text.mjs
+ee4576e84ffd7fbdc2740e3e3e4ec7ae42df656080ed5889d3e64725de249d34 docs/evidence/1919-exec-strategy/config/forge/s4-base-change/test/text.test.mjs
 ```

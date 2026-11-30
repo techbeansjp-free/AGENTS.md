@@ -1,5 +1,5 @@
 {
- "release": "v0.5.173",
+ "release": "v0.5.177",
  "pass": true,
  "checks": {
   "pinnedTarballs": true,
