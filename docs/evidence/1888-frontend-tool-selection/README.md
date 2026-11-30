@@ -96,7 +96,8 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 | npmのcache | **作成済み**：`/private/var/tmp/asc-eval-1888/npm-cache`（tree digest `66085276b108da17e058c79b8f16be417dc4d14f5a276e0af36ecee7bda89c48`、npmのlogを除く、1,242 file、約236 MB）。registry.npmjs.orgだけと通信し、`--ignore-scripts` | [npm-cache.json](npm-cache.json) |
 | 層1の手順（c1〜c6のkeyboard・focusとaxeの場面） | **作成し、動くことを確かめた**（#1880と同じcontainer・exactの版・`--ignore-scripts`・測定中は網を外す）。6つの出発点では、どの数える手順も通らず（頁は出発点の仮の頁）、axeの重大・深刻は0。手書きの参照の頁（c1：RACの`Autocomplete`＋`Menu`・`UNSTABLE_Toast`・`Tooltip`、c2：Recharts＋Embla、c3：出発点Cにdnd kit、c4：前の担当のS4の一覧（RACの`GridList`＋`useDragAndDrop`）とdnd kit、c6：CSSのtransition）では数える手順がすべて通り、c5はAPIの確認が出発点で不具合を示し、直した参照で通った。自作・Sonner・cmdkの形は確かめていない | [measure/README.md](measure/README.md)、[checks/layer1-procedures.json](checks/layer1-procedures.json) |
 | dry run（全ケース・全条件） | **合格**：本番（36試行＋probe 1）とpilot（4試行＋probe 1）とも全22項目（2026-11-30、層1と未決の決定の反映の後に再実行、Node 24.11.0） | [config/README.md](config/README.md) |
-| shared-harnessの試験 | 137件すべて合格（#1888で足した9件を含む。Node 20.12.2と24.11.0の両方。層1と未決の決定の反映の後にNode 24.11.0で再実行して137件合格。Node 24ではmainの`8b4eaa38`で既存の1件（PR #1857 M-1、`removeTree`）が失敗していたので直した） | — |
+| shared-harnessの試験 | 137件すべて合格（#1888で足した9件を含む。Node 20.12.2と24.11.0の両方。層1と未決の決定の反映の後にNode 24.11.0で再実行して137件合格。Node 24ではmainの`8b4eaa38`で既存の1件（PR #1857 M-1、`removeTree`）が失敗していたので直した）。固定の前の再レビュー（N-2）の後、`8c4c955a`（固定の前の最後の是正）でNode 24.11.0で再実行し、**159件すべて合格**（`harness.test.mjs`。うち名前に`#1888`を含む試験は17件）。上の137件・9件は、その前の時点の記録。 | — |
+| 層1の手順の確認と今の`cases.mjs`（N-2） | **一致**。[checks/layer1-procedures.json](checks/layer1-procedures.json)の`casesSha256`（`e2737e16…09cb8`）は、`8c4c955a`の`measure/cases.mjs`の`shasum -a 256`と同じ（2026-11-30）。測定はcommitした`cases.mjs`で行う | — |
 
 ## 残る未決（固定の前に決める）
 

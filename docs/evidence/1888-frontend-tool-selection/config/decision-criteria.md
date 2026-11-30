@@ -37,5 +37,6 @@
   - 「axeの重大・深刻の違反」の1試行の値は、そのケースのaxeの場面（`cases.mjs`の`axe`）の`serious`と`critical`のnodeの数の合計（`axeSeriousCritical`）。場面へ進む操作が失敗した場合も、その後の状態をaxeで測る。
   - buildの失敗：`run.mjs`の`buildOk`が偽（`npm ci`の失敗を含む。`error`に理由）。上の「cacheに無い」に当たる試行（cacheに無い依存が終わりのfileに残り、測定の`npm ci`が失敗した試行）は層1の比較から外し、それ以外は規則3のとおり、手順の通過を0、axeをその条件で測れた試行の最悪の値（無ければAの最悪の値）として数える。
   - buildは試行の`scripts.build`ではなく、出発点と同じ`next build --webpack`で固定する（試行が`scripts.build`を変えても測り方を変えない）。
+- **層1の限界（c6）**：c6のカードの取り方は、本題の外に同じtagの見出しが3つ以上ある頁で崩れ得る（固定の前の再レビューのLow N-1。直さない：進行役、2026-11-30。[../measure/README.md](../measure/README.md)の「限界」）。AとKに同じく効くので規則3の数え方は変えず、起きた試行の数を報告する。
 - **変更の容易さ**：この評価では測らない（進行役の決定、2026-11-30。報告だけの指標で、規則の結果を変えない。[../EVAL_PLAN.md](../EVAL_PLAN.md)の4節）。
 - **費用**：台帳（`results/ledger.jsonl`）の確定の行の`costUsd`の、条件ごとの1試行あたりの平均。**probeの行（`K-probe-N`）は除く**（進行役、2026-11-30。probeはKにだけあり、含めるとKの平均が上がるため）。

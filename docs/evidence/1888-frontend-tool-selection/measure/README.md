@@ -76,3 +76,4 @@ node docs/evidence/1888-frontend-tool-selection/measure/run.mjs <c1..c6> <out.js
 - 型を試す方式なので、ここに無いkeyboardの型（例：並べ替えで矢印の前に別のkeyを要する型）で作った正しい実装は、通過にならない。参照の頁で確かめたのはRACの`GridList`＋`useDragAndDrop`、dnd kitの`KeyboardSensor`、RACの`Autocomplete`＋`Menu`、RACの`ComboBox`（既定の`menuTrigger`）、Sonner、Recharts（`accessibilityLayer`）＋Embla、CSSのtransition（カードの見出しが1段の頁と、節の見出しの下にある頁）だけで、自作の実装・cmdkの形は確かめていない（cmdkはnpmのcacheに無い）。
 - c1の`commandMenuEnterOpens`は「開いた」ことを頁の表示（見出し・選択の状態・label・名前）で見るので、選んだ顧客を名前のどこにも出さない実装は通過にならない。c1の`saveToastShown`は、最初の状態で「保存」が押せない実装（顧客を選ぶまで無効等）では通過にならない。
 - c2の値の判定は文の形（月の表現と数）による。月を「1月」「2026-01」等以外で書く実装や、値を常に表示してkeyboardの操作で新しい文を出さない実装は通過にならない。
+- c6のカードの取り方（同じtagの見出しが3つ以上並ぶ最も深い段）は、本題の外に同じtagの見出しが3つ以上ある頁で崩れ得る（固定の前の再レビューのLow N-1。直さずに限界として記録：進行役、2026-11-30）。例：footerにh4の見出しが3列あるとfooterの列がカードと見なされる。カードのh3と別の節のh3が並ぶと共通の祖先が上の段になり、カードを区別できない。AとKに同じく効き、特定の条件を有利にしない。起きた試行は結果に記録し、手順の結果は変えない。
