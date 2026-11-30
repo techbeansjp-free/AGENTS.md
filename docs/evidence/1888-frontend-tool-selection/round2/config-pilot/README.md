@@ -4,7 +4,7 @@
 
 [../config/](../config/README.md)（第2回の本番）を土台にし（`extends`。その土台が第1回の[../../config/](../../config/README.md)）、変えるのは次だけである。
 
-**状態：固定の前。**
+**状態：固定済み（2026-12-01）。** 固定の記録のcommit：`76532c38474514332c006638331cb8dfada004a0`（`fixation.mjs init`、台帳id `3e3ab73d-9941-404f-b9dc-b754355d4903`）。固定の前の独立レビュー（[../README.md](../README.md)）の是正の後。
 
 | 項目 | 値 |
 | --- | --- |
