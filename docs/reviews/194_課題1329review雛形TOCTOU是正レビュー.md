@@ -36,7 +36,7 @@
 | 差分 | base..H_impl | 15 file、tree `2338c06a3f01009f4ca96f0c564cea9c860cbda5` | Git観測 |
 | テスト | `npm test`、`npm run conformance:check`、対象実行、静的gate | §7の全件が失敗0 | テスト出力 |
 | 仕様 | REQ-WF-009・REQ-WF-014、追跡表、変更履歴 | updated | 既存文書 |
-| commit前candidate | 本文書を含む15 file | H_impl author `tatsuru <info@ruaprom.jp>`、post-terminal修正はforward commit | Git観測 |
+| commit前candidate | 本文書を含む15 file | H_impl author `<owner-git-author>`、post-terminal修正はforward commit | Git観測 |
 | Phase A artifact | `docs/reviews/194_課題1329review雛形TOCTOU是正レビュー.md` | H_impl直後に本fileだけを更新する。H_impl..H_finalのpath照合はcommit後auditが実測する | Git観測 |
 | review session | 同stagingの`review-session.json` | session ID `3c5ace75ed4e665efa724a5a49e3bc18257fb2df3a191d99f39891a2fb78326b`、round 3、converged | 実行観測 |
 

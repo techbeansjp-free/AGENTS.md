@@ -79,7 +79,7 @@
     "results": [
       {
         "argv": [
-          "/home/tatsuru/.local/share/mise/installs/node/24.19.0/bin/node",
+          "<home>/.local/share/mise/installs/node/24.19.0/bin/node",
           "complex/oracle/reservation.mjs",
           "complex",
           "revised"
@@ -91,7 +91,7 @@
       },
       {
         "argv": [
-          "/home/tatsuru/.local/share/mise/installs/node/24.19.0/bin/node",
+          "<home>/.local/share/mise/installs/node/24.19.0/bin/node",
           "complex/oracle/billing.mjs",
           "complex",
           "revised"
@@ -103,7 +103,7 @@
       },
       {
         "argv": [
-          "/home/tatsuru/.local/share/mise/installs/node/24.19.0/bin/node",
+          "<home>/.local/share/mise/installs/node/24.19.0/bin/node",
           "complex/oracle/integration.mjs",
           "complex"
         ],
@@ -114,7 +114,7 @@
       },
       {
         "argv": [
-          "/home/tatsuru/.local/share/mise/installs/node/24.19.0/bin/node",
+          "<home>/.local/share/mise/installs/node/24.19.0/bin/node",
           "complex/oracle/unknown-keys.mjs",
           "complex"
         ],
@@ -125,7 +125,7 @@
       },
       {
         "argv": [
-          "/home/tatsuru/.local/share/mise/installs/node/24.19.0/bin/node",
+          "<home>/.local/share/mise/installs/node/24.19.0/bin/node",
           "complex/oracle/accessors.mjs",
           "complex",
           "revised"
@@ -137,7 +137,7 @@
       },
       {
         "argv": [
-          "/home/tatsuru/.local/share/mise/installs/node/24.19.0/bin/node",
+          "<home>/.local/share/mise/installs/node/24.19.0/bin/node",
           "complex/oracle/revision.mjs",
           "complex/previous",
           "complex"

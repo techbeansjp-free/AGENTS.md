@@ -1,6 +1,6 @@
 # 3回目の独立レビュー（計画の固定の前）の是正
 
-対象は[r3.md](r3.md)（`host-session claude`、opus、session `6d9ab782-e5ad-44cd-bc97-df22b9c8913f`、対象 `2f6ddeef`、費用1.4319 USD）。判定は「是正の後に固定してよい」。第2回の指摘8件は是正済みと確かめられた。
+対象は[r3.md](r3.md)（`host-session claude`、opus、session `<session-1890-r3>`、対象 `2f6ddeef`、費用1.4319 USD）。判定は「是正の後に固定してよい」。第2回の指摘8件は是正済みと確かめられた。
 
 | 指摘 | 是正 |
 | --- | --- |

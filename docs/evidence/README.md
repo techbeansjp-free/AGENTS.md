@@ -88,6 +88,7 @@
 | [1924-design-reference](1924-design-reference/) | 作例・制作技法の参照の現状と不足の確認・Scrolltide等の公開資料の調査・仮説と反証の条件（Phase 0、有料の比較は行わない推奨で、作例の参照は未判定。配布物は変えない） |
 | [1927-assurance-scope](1927-assurance-scope/) | 検証範囲・判断根拠・残存リスクの保証の棚卸し（Phase 0）：全項目に規則はあり製品は現行維持。偽の成功・誤った引継ぎ・報告の保証範囲は未確認で、対照評価の計画を固定した（未実行、採否は未判定） |
 | [1928-harness-judge-tools](1928-harness-judge-tools/) | 共通の測定の仕組みの判定道具（pair-judge・text-check・blind-pairs・video-pair-judge）の欠陥の是正と試験の記録。評価の記録ではない（固定したsha256の測定は各固定のcommitの版で照合する） |
+| [1935-anonymize-local-paths](1935-anonymize-local-paths/) | commit済みの手元のpath・Gitのauthor・session idの匿名化の調査と置換の記録。評価の記録ではない（固定のため残したfileと理由を含む） |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
 | [engineering-judgment](engineering-judgment/) | `engineering-judgment`・`estimate-and-scope`を取り込み、評価して配布した |
 | [shared-harness](shared-harness/) | 評価記録ではなく、共通の測定の仕組み |

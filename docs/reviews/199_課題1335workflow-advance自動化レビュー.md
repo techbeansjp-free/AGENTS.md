@@ -23,7 +23,7 @@
 
 | role欄（担当role） | 必要証拠 | 必要model tier | provider欄 | model設定欄 | fallback欄 | 独立性証拠欄・非変更証拠 |
 |---|---|---|---|---|---|---|
-| reviewer | 肯定・敵対review、finding分類 | advanced | Codex | provider推奨 | Critical/High未解決なら停止 | 別context read-only review（sessions `01a0926c-6c75-7741-8942-a9b70c4149ee`、`01a09274-71d6-7611-8ce9-25baf561b9b2`、`01a09285-548f-7313-9868-5327fdea5dd9`、`01a0928b-2905-79f0-916c-dd97b7cfed1b`）、対象差分の変更なし |
+| reviewer | 肯定・敵対review、finding分類 | advanced | Codex | provider推奨 | Critical/High未解決なら停止 | 別context read-only review（sessions `<session-1335-review-1>`、`<session-1335-review-2>`、`<session-1335-review-3>`、`<session-1335-review-4>`）、対象差分の変更なし |
 
 ## 1. 入力証拠
 
@@ -161,13 +161,13 @@
 - 全指摘の最終分類: resolved 7、out-of-scope 1、未解決0
 - 任意の危険範囲を縮小した結果: preview既定、Step 10/11 delegate、同期は明示apply＋body digest必須
 - 同じ範囲の予算を自動更新していない: はい
-- AIによる裁定: approved。session `01a09274-71d6-7611-8ce9-25baf561b9b2`が修正commitにactionable regressionなしと判定
+- AIによる裁定: approved。session `<session-1335-review-2>`が修正commitにactionable regressionなしと判定
 
 ### ラウンド4
 
 - PR公開後指摘: CodeRabbit 6件を5件修正・1件false-positiveとして証跡化
-- 追加独立review: session `01a09285-548f-7313-9868-5327fdea5dd9`のMedium 1件を修正
-- 最終確認: session `01a0928b-2905-79f0-916c-dd97b7cfed1b`が回復経路とfail-closed保持にactionable findingなしと判定
+- 追加独立review: session `<session-1335-review-3>`のMedium 1件を修正
+- 最終確認: session `<session-1335-review-4>`が回復経路とfail-closed保持にactionable findingなしと判定
 - round digest: `a5f393b782133155b7e1d988780b5cc2d5a503c3b627376e553639a8fa3f865e`
 
 ## 7. テスト結果

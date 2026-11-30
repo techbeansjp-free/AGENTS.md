@@ -1,6 +1,6 @@
 # 1回目の独立レビュー（計画の固定の前）の是正
 
-対象は[r1.md](r1.md)（`host-session claude`、opus、session `4a753e4a-2085-4951-9550-070488572b75`、対象 `2df3173c`、費用3.6468 USD）。判定は「是正と再レビューが要る」。
+対象は[r1.md](r1.md)（`host-session claude`、opus、session `<session-1890-r1>`、対象 `2df3173c`、費用3.6468 USD）。判定は「是正と再レビューが要る」。
 
 | 指摘 | 是正 |
 | --- | --- |

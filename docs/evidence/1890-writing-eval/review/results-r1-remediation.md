@@ -1,6 +1,6 @@
 # 結果（途中）の独立レビューの是正
 
-対象は[results-r1.md](results-r1.md)（`host-session claude`、opus、session `3da2ddd5-4972-4ca3-a5de-fdaefec344e6`、対象 `276aec1a`、費用2.0250 USD）。判定は「是正が要る」。
+対象は[results-r1.md](results-r1.md)（`host-session claude`、opus、session `<session-1890-results-r1>`、対象 `276aec1a`、費用2.0250 USD）。判定は「是正が要る」。
 
 | 指摘 | 是正 |
 | --- | --- |
