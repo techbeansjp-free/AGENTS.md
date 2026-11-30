@@ -29,7 +29,7 @@
   {
    "run": "A",
    "toolsAt": "fb4147b0 (container, screenshot, renderAt and load limits widened)",
-   "stoppedBecause": "B-v2-1 and K-v1-1 reproducible false on pages that are pure functions of time; B-v3-1 timed out (about 5 s per frame with five containers of this and other measurements); stopped to rerun everything with one corrected tool",
+   "stoppedBecause": "B-v2-1 and K-v1-1 reproducible false on pages that are pure functions of time; B-v3-1 timed out (about 5 s per frame while 3-5 containers of this evaluation (this run 2, the run B 2 until it was stopped, the calibration 1) and containers of other measurements ran); stopped to rerun everything with one corrected tool",
    "trials": [
     {
      "trial": "B-v2-1",
