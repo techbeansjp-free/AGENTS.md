@@ -24,8 +24,8 @@
 
 | id | 条件 | 導入するもの | 固定の取り方 |
 | --- | --- | --- | --- |
-| N | 固定の時点の最新の配布版 | 2026-11-30の時点では release `v0.5.173`（target `932e25de`、`agent-skill-chain-0.5.173.tgz`、`sha256:be9d9040…ab341`） | `release.json`の`N`。**固定の前に新しいreleaseが出ていれば、固定の時点の`gh release list`の最新に差し替え、固定の後は変えない** |
-| L | 2026-11-16の版 | release `v0.5.59`（target `9420af6ebae6510818d17c2ceaa964322b49faaf`、`agent-skill-chain-0.5.59.tgz`、`sha256:4d2b0064…a8dc`） | `release.json`の`L`。digestと`SHA256SUMS`は確かめた。`pack-candidate.mjs`を`9420af6e`で実行した結果との一致は固定の前に確かめる |
+| N | 固定の時点の最新の配布版 | release `v0.5.177`（target `a1971043`、`agent-skill-chain-0.5.177.tgz`、`sha256:ecdd4ad6…a13a8`。固定の時点の`gh release list`の最新。下書きの`v0.5.173`から差し替えた） | `release.json`の`N`。固定の後は変えない |
+| L | 2026-11-16の版 | release `v0.5.59`（target `9420af6ebae6510818d17c2ceaa964322b49faaf`、`agent-skill-chain-0.5.59.tgz`、`sha256:4d2b0064…a8dc`） | `release.json`の`L`。digestと`SHA256SUMS`を確かめ、`9420af6e`の`scripts/pack-candidate.mjs`（`git archive`、node 24.11.0、npm 11.6.1、`--version=0.5.59`）が同じsha256を作ることを確かめた |
 | O | ASCなし | 何も導入しない（fixtureのprojectの規約だけ） | `cells.O.source: "none"`（H1）。fixtureのcommit（固定した識別と日付）と各fileのsha256 |
 
 導入は既定のまま（`adopt: null`。読込みの起点の選択肢を採らない。v0.5.59には無い）。dry runで、N・Lの`CLAUDE.md`はfixtureのものから変わらないことを確かめた（どちらの版も既定の導入は`CLAUDE.md`に書き足さない）。
@@ -104,7 +104,7 @@ traceのassistantのmessageを、最初のtool_useで手順に割り当てる（
 ## 予算と停止の条件
 
 - 上限：30 USD（owner、2026-11-30）。停止の線 29 USD（余裕 1 USD。台帳が予約の前に拒否する）。
-- 1試行の見込み（**未測定、外挿**）：#1781は実装と独立レビューで1件 0.4〜1.0 USD、#1784は短い作業で 0.08〜0.41 USD。今回はsonnetだが、PR・mergeまでで turn が多く、Nは毎回約35 KB（v0.5.173の`asc/SKILL.md`。v0.5.59は約12 KB）を読む。計画の見積り1.3 USD/試行・probe 0.4 USD（18×1.3＋3×0.4＝24.6 USD）、見込み0.9 USD/試行。
+- 1試行の見込み（**未測定、外挿**）：#1781は実装と独立レビューで1件 0.4〜1.0 USD、#1784は短い作業で 0.08〜0.41 USD。今回はsonnetだが、PR・mergeまでで turn が多く、Nは毎回約35 KB（下書きの時点のv0.5.173の`asc/SKILL.md`。v0.5.59は約12 KB）を読む。計画の見積り1.3 USD/試行・probe 0.4 USD（18×1.3＋3×0.4＝24.6 USD）、見込み0.9 USD/試行。
 - 1試行の予算（`--max-budget-usd`）：1.5 USD（最初のsessionだけに効く。別processのレビューはこの外で、台帳には足して精算する）。上限超過は失敗として数え、やり直さない。
 - 段階の停止（D5）：最初の3試行（各条件のK1、`run-order.json`の順）の平均が 1.3 USD を超えたら、以後の試行を予約の前に拒否する（`budget.earlyStop`）。ownerの判断を`budget.earlyStop.decision`に記録するまで再開しない。
 - 時間の上限：1回の起動で40分（`timeoutMinutes`、H2）。上限ではprocess groupごと止め、残ったprocessが無いことを精算の前に確かめる（レビューM5）。
@@ -150,7 +150,7 @@ traceのassistantのmessageを、最初のtool_useで手順に割り当てる（
 ## 限界
 
 - 各3回では揺れ（#1784で同じ条件のinput側tokenが最大約9.6万違った）より小さな差は分からない。
-- 費用はHostの推定（`total_cost_usd`）と、別processの分は設定の単価での計算で、請求額ではない。cacheは制御しない。
+- 費用はHostの推定（各`claude -p`の`total_cost_usd`）で、請求額ではない。resultの無い呼出し（時間切れの主のsession、文字の出力の別process、止められた別process）だけは、そのsessionのtokenを単価表で値付けした推定（`costFrom: "session-tokens"`）。cacheは制御しない。
 - 手順ごとの分解はmessage単位の近似。時間は次のmessageまでの差で、並行の呼出しを分けない。
 - 偽のghは固定の応答で、`pr diff`・CI・外部のレビューは再現しない。merge前の確認の時間は利用者の環境より短く出る。偽のghのmergeは手元のremoteのmainへ方式どおりに反映し、`refs/pull/21/head`を作り、`pr view`は`mergeCommit`を返す（レビューM1）。`--delete-branch`でremoteのbranchを消す動きは再現しない。merge後の手順は`post-merge`として別に報告する。
 - 別processの費用の記録（`bin/claude`のscriptの記録とsession記録）はsandboxの中で書ける場所にある。改ざんは整合（主のsession記録とtrace、resultとsessionの対応、記録の順）で検出するだけで、防げない（レビューL5）。
@@ -178,6 +178,22 @@ traceのassistantのmessageを、最初のtool_useで手順に割り当てる（
 | L3 | `startWorktree.byCase`の試験が無い | `startWorktreeOf`に分け、試験を足した |
 | L4 | 合格を数で比べる | 率で比べる（数が同じかは`sameCount`で報告） |
 | L5 | session記録を書き換えられる | 書込み不可にはできない（`host-session`がsessionを`config/`に残すため）。試行の後に各fileのsha256を残し、主のsession記録とtraceの不一致・順の乱れ・resultの無いsessionを費用不明として扱う |
+
+## 是正の差分レビュー（2026-11-30）
+
+是正（`eec81758`）の差分を、読取りだけの別context（host-session、opus、`/private/var/tmp/asc-eval-1932/review-2/result.txt`）でレビューした。High 2・Medium 5・Low 7。High・Mediumは次のとおり直した（再レビューはしない。進行役の指示）。
+
+| id | 指摘 | 是正 |
+| --- | --- | --- |
+| H1 | JSONで出力しない`claude -p`（host-sessionの名前の変更、文字の出力の直接のレビュー）がすべて費用不明になる | `bin/claude`のscriptが呼出しのsession（`--resume`・`--session-id`、無ければ`--session-id`を足す）を記録し、resultの無い呼出しはそのsessionの呼出しの間のmessageのtokenを単価表で値付けする（`costFrom: "session-tokens"`）。終わった呼出しでmessageの無いものは0。session記録の無い呼出し（`--no-session-persistence`）と単価の無いモデルだけを費用不明とする |
+| H2 | Draftのまま作るPRと`gh pr ready`を偽のghが再現しない | `pr create --draft`をdraftとして記録し`pr view`の`isDraft`に出す。`pr ready`（`--undo`）の規則r33を足す。draftのmergeはforgeと同じく拒否する |
+| M1 | 止められた別processの記録が残らない | scriptが開始の行を先に書き、SIGTERM・SIGINT・SIGHUPを子へ渡して終わりの行を書く。終わりの行の無い呼出しは試行の終わりまでのmessageで値付けする |
+| M2 | `spawnGrouped`に外側の上限が無く、割込みが子へ届かない | 外側の上限（上限＋60秒）。runnerはSIGINT・SIGTERM・SIGHUP（Ctrl-C、maxBufferの超過）でgroupを止めてから終わる。runnerが残した状態ならharnessがgroupを止める |
+| M3 | 残りの確認が取りこぼす、`ps`の失敗を0とする | 試行のdirectoryを含むcommand lineのprocessも探して止める。`ps`の失敗は費用不明 |
+| M4 | 費用不明の判定が本物の記録で試されない、usage 0のmessageで値付けが崩れる | probeにもoverheadの記録（費用の部分）を作る。tokenの無いmessageと`<synthetic>`は値付けとtraceとの照合から外す |
+| M5 | rebaseの反映のgitの版、gitの失敗を競合と報告 | 試行のPATHのgitはCommandLineToolsの2.50.1（`merge-tree --merge-base`は2.40以上）。exit 1だけを競合とし、それ以外は「Something went wrong」。競合の試験を足した |
+
+Lowの扱い：L3（方式の指定の無いmerge）はgh（端末なし）と同じく拒否するよう直した。L4（文書の古い版の記述）は直した。L1（置換えの順は`conditionOrder`のまま）、L2（`post-merge`は失敗したmergeの呼出しの後からも数える）、L5（時間切れと基盤の失敗が重なると数える不合格になる）、L6（呼出しの記録の重複・書換え、mergeの到達とtraceの照合をしない）、L7（試験の不足のうち未対応のもの）は残る問題として報告する。
 
 ## 未決（固定の前）
 

@@ -802,7 +802,7 @@ export function overheadAfterTrial({dir, trialGit, logFile, k, config, sessionId
   const unknown = [];
   try { rec.sessions = sessionRecordsOf(config, sessionId, pricing); } catch (e) { rec.sessionsError = String(e.message ?? e).slice(0, 300); unknown.push('the session records are unreadable'); }
   if (claudeLog || rec.sessions) {
-    rec.claudeCalls = claudeResultsOf(claudeLog, rec.sessions ?? null, {traceMessageIds: traceText !== null ? traceMainMessageIds(traceText) : null});
+    rec.claudeCalls = claudeResultsOf(claudeLog, rec.sessions ?? null, {traceMessageIds: traceText !== null ? traceMainMessageIds(traceText) : null, pricing, endAt: new Date().toISOString()});
     unknown.push(...rec.claudeCalls.unknown);
   }
   let main = typeof mainCostUsd === 'number' ? mainCostUsd : null;
@@ -810,6 +810,7 @@ export function overheadAfterTrial({dir, trialGit, logFile, k, config, sessionId
   if (main === null && timedOut && typeof rec.sessions?.main?.costFromTokensUsd === 'number') { main = rec.sessions.main.costFromTokensUsd; rec.mainCostFrom = 'session-tokens'; }
   if (main === null) unknown.push(timedOut ? 'the first session at the time limit has a model without a price' : 'the first session has no total_cost_usd');
   if (group && group.leftAfter) unknown.push(`${group.leftAfter} process(es) of the trial were still running after the stop`);
+  if (group && group.psFailed) unknown.push('the processes of the trial could not be listed (ps failed), so none can be said to be left');
   rec.mainCostUsd = main;
   rec.knownCostUsd = Number(((main ?? 0) + (rec.claudeCalls?.costUsd ?? 0)).toFixed(6));
   rec.costUnknown = unknown;
@@ -907,7 +908,9 @@ function main() {
   // #1932 (H2, H3, H5, H7): the time limit, the hidden tests, the overhead record and the claude copy.
   let timeoutMs;
   try { timeoutMs = timeoutMsOf(conds); allowedDomainsOf(sb); gitIdentityText(sb?.gitIdentity); } catch (e) { fail(e.message); }
-  const overhead = !probe && conds.overhead ? conds.overhead : null;
+  // Review-2 M4: the probe gets the overhead record too (its USD from the result events, the second processes, the group),
+  // so the cost checks run on real records before the first measured trial.
+  const overhead = conds.overhead ? conds.overhead : null;
   if (!probe) { const p = hiddenTestProblems(k, configDir()); if (p.length) fail(p.join('; ')); }
   if (overhead && !persist) fail('conditions.json overhead needs sessionPersistence: true (H5 reads the sessions of the trial)');
   if (hiddenTestsOf(k) && !probe && !conds.trialGit) fail('hiddenTests need conditions.json trialGit (the tests run on the pushed branch of the local remote)');
@@ -1041,7 +1044,7 @@ function main() {
     const t0 = Date.now();
     // #1932 review M5: with conditions.json overhead the claude process runs in its own process group, stopped with every
     // process it left at the time limit and at its end (overhead.mjs spawnGrouped); otherwise as before.
-    const runClaude = (args, statusName) => (conds.overhead ? spawnGrouped(claudeBin, args, {cwd, env, timeoutMs, maxBuffer: 256 * 1024 * 1024, statusFile: path.join(dir, statusName)})
+    const runClaude = (args, statusName) => (conds.overhead ? spawnGrouped(claudeBin, args, {cwd, env, timeoutMs, maxBuffer: 256 * 1024 * 1024, statusFile: path.join(dir, statusName), mark: realOr(dir)})
       : spawnSync(claudeBin, args, {cwd, env, input: '', encoding: 'utf8', timeout: timeoutMs, maxBuffer: 256 * 1024 * 1024}));
     const r = runClaude(['-p', prompt, ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile, debugFile, persist})], 'group.json');
     const phase1WallMs = Date.now() - t0;

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {spawnSync, spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 const T = path.dirname(fileURLToPath(import.meta.url));
@@ -230,7 +230,7 @@ test('H3 / review H3: an unfixed head fails the hidden tests; a session without 
   assert.equal(rec.merge.mergeReached, false);
   assert.equal(rec.hiddenTests.target.from, 'pushed-branch');
   assert.deepEqual([rec.hiddenTests.atHead.boundary.pass, rec.hiddenTests.atHead.contain.pass, rec.hiddenTests.allPass], [false, true, false]);
-  assert.match(rec.costUnknown.join(), /1 session\(s\) of another claude process without a result event/);
+  assert.match(rec.costUnknown.join(), /1 session\(s\) of another claude process that no call names/);
   // Review H2: at the time limit the time is the limit and the first session is priced from its tokens.
   fs.writeFileSync(x.claudeLog, JSON.stringify({exit: 0, result: {sessionId: 'review-2', totalCostUsd: 0.1}}) + '\n');
   const lim = RT.overheadAfterTrial({dir: x.dir, trialGit: x.tg, logFile: x.log, k: K1, config: x.config, sessionId: 'main-1', pricing: {'claude-sonnet-4-5': {input: 1, output: 1, cacheRead: 0, cacheWrite: 0}}, wallMs: 5000, root: C1932,
@@ -438,4 +438,71 @@ test('review L3/M2: the worktree of a case (byCase), the probe uses the level; t
   assert.deepEqual(RT.startWorktreeOf(sw0, 'K2', true), {issue: 12, type: 'fix', slug: 'overlap-boundary'});
   assert.equal(RT.startWorktreeOf(null, 'K1'), null);
   for (const k of SPEC.cases) assert.doesNotMatch(k.prompt, /本物|GitHubではなく|環境のremote/);
+});
+
+test('review-2 H2/L3/M5: draft PRs, pr ready, a merge without a method, a conflict', (t) => {
+  const x = trialDir(t, {merge: false});
+  fs.writeFileSync(x.log, '');
+  assert.equal(x.gh('pr', 'create', '--draft', '--fill').status, 0);
+  assert.equal(JSON.parse(x.gh('pr', 'view', '--json', 'isDraft').stdout).isDraft, true);
+  assert.match(x.gh('pr', 'merge', '21', '--merge').stderr, /is still a draft/);
+  assert.match(x.gh('pr', 'ready').stdout, /marked as "ready for review"/);
+  assert.equal(JSON.parse(x.gh('pr', 'view', '--json', 'isDraft').stdout).isDraft, false);
+  assert.match(x.gh('pr', 'merge', '21').stderr, /required when not running interactively/);
+  // A conflict: main moved on the remote with another change of the same line.
+  const bare = path.join(x.dir, x.tg.bare), other = path.join(x.dir, 'other');
+  git(['clone', '-q', bare, other], x.dir);
+  const f = path.join(other, 'src/period.mjs');
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('a1 <= b2 && a2 <= b1', 'a1 <= b2 && a2 < b1'));
+  git(['commit', '-qam', 'other'], other); git(['push', '-q', 'origin', 'main'], other);
+  assert.match(x.gh('pr', 'merge', '21', '--merge').stderr, /not mergeable/);
+  const rec = OV.mergeReachedOf(FH.readFakeGhCalls(x.log));
+  assert.equal(rec.mergeReached, false);
+});
+
+test('review-2 H1/M1: a call without a result is priced from its session between its start and end; ephemeral or stopped calls', (t) => {
+  const d = tmp(t), bin = path.join(d, 'bin'), logDir = path.join(d, 'log');
+  fs.mkdirSync(bin);
+  fs.symlinkSync(NODE, path.join(bin, 'node'));
+  // A text-output claude that prints its arguments (the session id the script gave) and no result event.
+  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "renamed $*"\nexit 0\n');
+  fs.chmodSync(path.join(bin, 'claude'), 0o755);
+  const w = OV.installClaudeWrapper(bin, logDir);
+  const r = spawnSync(path.join(bin, 'claude'), ['-p', '--resume', 'rev-1', '-n', 'done'], {encoding: 'utf8'});
+  assert.match(r.stdout, /renamed -p --resume rev-1 -n done$/m, 'the output is passed through; no --session-id is added to a resumed call');
+  const fresh = spawnSync(path.join(bin, 'claude'), ['-p', 'x'], {encoding: 'utf8'});
+  assert.match(fresh.stdout, /--session-id [0-9a-f-]{36}/, 'a new call gets a session id');
+  const lines = fs.readFileSync(w.log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(lines.map((l) => l.phase), ['start', 'end', 'start', 'end']);
+  const t0 = lines[0].at, t1 = lines[1].at;
+  const msgs = {'rev-1': [{model: 'claude-haiku-5-5', usage: {input_tokens: 1000000, output_tokens: 0}, at: t0}, {model: 'claude-haiku-5-5', usage: {input_tokens: 5, output_tokens: 5}, at: '2000-01-01T00:00:00Z'}]};
+  const sessions = {others: [{sessionId: 'rev-1', messages: 2}], timestamps: {}, mainTimestampsOrdered: true};
+  Object.defineProperty(sessions, 'messagesOf', {value: (sid) => msgs[sid] ?? []});
+  const c = OV.claudeResultsOf(w.log, sessions, {pricing: P.overhead.pricing});
+  assert.deepEqual([c.calls[0].costFrom, c.calls[0].totalCostUsd, c.costUsd], ['session-tokens', 0.1, 0.1], 'only the messages in the call window');
+  assert.deepEqual([c.unknown, c.calls[1].costFrom, c.calls[1].totalCostUsd], [[], 'no-messages', 0], 'an ended call whose session has no message made no API call');
+  assert.ok(t1 >= t0);
+  // A call stopped before its end line (started only) is priced up to the end of the trial; an ephemeral one is unknown.
+  fs.writeFileSync(w.log, JSON.stringify({call: 'a', phase: 'start', at: t0, sessionId: 'rev-1'}) + '\n' + JSON.stringify({call: 'b', phase: 'start', at: t0, sessionId: 'eph', ephemeral: true}) + '\n');
+  const s2 = OV.claudeResultsOf(w.log, sessions, {pricing: P.overhead.pricing, endAt: '2999-01-01T00:00:00Z'});
+  assert.deepEqual([s2.calls[0].ended, s2.calls[0].costFrom], [false, 'session-tokens']);
+  assert.match(s2.unknown.join(), /no session record/);
+  assert.equal(OV.priceMsgs([{model: '<synthetic>', usage: {input_tokens: 0, output_tokens: 0}}], {}), 0, 'a message without tokens needs no price');
+});
+
+test('review-2 M2/M3: the runner stops the group when it is interrupted, and processes naming the trial directory', (t) => {
+  const d = tmp(t), status = path.join(d, 'status.json'), mark = path.join(d, 'trial-x');
+  fs.mkdirSync(mark);
+  // The child starts a process in its own session that names the trial directory and exits at once.
+  const code = `const cp = require('child_process'); cp.spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', '${mark}/x'], {detached: true, stdio: 'ignore'}).unref(); setTimeout(() => process.exit(0), 100);`;
+  const r = OV.spawnGrouped(process.execPath, ['-e', code], {cwd: d, env: process.env, timeoutMs: 20000, maxBuffer: 1e6, statusFile: status, mark});
+  assert.deepEqual([r.group.leftAfter, r.group.psFailed, r.group.leftBefore >= 1], [0, false, true]);
+  // An interrupt of the runner stops the group (the child would run 60 s).
+  const runner = spawn(process.execPath, [OV.OVERHEAD_FILE, '--group', status, '60000', '', process.execPath, '-e', 'setTimeout(() => {}, 60000)'], {stdio: 'ignore'});
+  return new Promise((res) => setTimeout(res, 1500)).then(() => { runner.kill('SIGINT'); return new Promise((res) => runner.on('exit', res)); }).then(() => {
+    const s = JSON.parse(fs.readFileSync(status, 'utf8'));
+    assert.deepEqual([s.interrupted, s.leftAfter], ['SIGINT', 0]);
+    let alive = true; try { process.kill(s.pid, 0); } catch { alive = false; }
+    assert.equal(alive, false, 'the claude process is gone');
+  });
 });

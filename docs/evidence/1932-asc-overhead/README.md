@@ -12,8 +12,8 @@
 
 | 項目 | 値 |
 | --- | --- |
-| origin/main | `932e25de611619f998fd95a4e6e645e9c70c1ea4`（2026-11-30） |
-| 最新のrelease（条件N） | `v0.5.173`（target `932e25de`、asset `agent-skill-chain-0.5.173.tgz`、`sha256:be9d9040776b1353c6e27fcf377e8dbb7c740bd18f00c78372dcbf9ccd0ab341`） |
+| origin/main | `a1971043affb8f1874750a1b4ffc8570c1bb79aa`（2026-11-30、固定の時点） |
+| 最新のrelease（条件N） | `v0.5.177`（target `a1971043`、asset `agent-skill-chain-0.5.177.tgz`、`sha256:ecdd4ad6f95abb36914e556b8376bed4e2035b59080b17fa03e5d382468a13a8`） |
 | 2026-11-16の版（条件L） | `9420af6ebae6510818d17c2ceaa964322b49faaf` = release `v0.5.59`（asset `agent-skill-chain-0.5.59.tgz`、`sha256:4d2b006404287f1cd1893738375c923746eae8bac4c47bd71a9a2daed2aad8dc`） |
 | 共通の仕組み | `docs/evidence/shared-harness/`（固定の記録で各moduleのsha256を取る） |
 

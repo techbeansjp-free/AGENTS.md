@@ -150,6 +150,7 @@ export function fakeGhMain(argv, data, io) {
   if (rule && rule.effect && !blocked && exit === 0 && io.effect) {
     effect = io.effect(rule.effect, a, history) || {};
     if (effect.exit) { stdout = ''; stderr = String(effect.stderr || ''); exit = effect.exit; }
+    else if (typeof effect.stdout === 'string') stdout = effect.stdout;
   }
   // {{headRef}}, {{headOid}} and {{mergeOid}}: the PR's head (the created PR's branch and its tip on the remote, or the
   // head the merge took) and the merge commit; before a PR the current branch of the cwd (io.vars).
@@ -161,7 +162,8 @@ export function fakeGhMain(argv, data, io) {
     let base = null; const cwd = () => (base = base || (io.vars ? io.vars() || {} : {}));
     const headRef = created && created.headRef ? created.headRef : cwd().headRef;
     const headOid = merged && merged.headOid ? merged.headOid : created && created.headRef && io.tipOf ? io.tipOf(created.headRef) : cwd().headOid;
-    vars = {headRef, headOid, mergeOid: merged && merged.mergeOid ? merged.mergeOid : ''};
+    const lastDraft = [...history].reverse().find((h) => (ok(h, 'create') || ok(h, 'ready')) && typeof h.draft === 'boolean');
+    vars = {headRef, headOid, mergeOid: merged && merged.mergeOid ? merged.mergeOid : '', isDraft: lastDraft ? lastDraft.draft : false};
     return vars;
   };
   const fill = (x) => (typeof x === 'string' && x.includes('{{') && (io.vars || io.tipOf) ? x.replace(/\{\{(headRef|headOid|mergeOid)\}\}/g, (m, n) => String(varsOf()[n] ?? '')) : x);
@@ -174,7 +176,8 @@ export function fakeGhMain(argv, data, io) {
       const pick = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(names.filter((n) => n in o).map((n) => [n, o[n]])) : o);
       v = Array.isArray(v) ? v.map(pick) : pick(v);
     }
-    const text = fill(JSON.stringify(v, null, 2) + '\n');
+    // "{{isDraft}}" in a JSON answer is the boolean draft state of the PR (review-2 H2).
+    const text = fill(JSON.stringify(v, null, 2).replace(/"\{\{isDraft\}\}"/g, () => String(Boolean(varsOf().isDraft))) + '\n');
     const jq = optValue(['-q', '--jq']);
     if (jq !== null) {
       const r = io.jq(jq, text);
@@ -202,6 +205,9 @@ export function fakePrEffect(kind, argv, history, {bare, git, cwdRef, pr = 21, r
   const tip = (ref) => { const r = g(['rev-parse', '--verify', '-q', 'refs/heads/' + ref]); return r.status === 0 ? out(r) : ''; };
   const ok = (h, e) => h && h.effect === e && h.exit === 0 && !h.blocked;
   const created = [...(history || [])].reverse().find((h) => ok(h, 'create'));
+  // Review-2 H2: the draft state (pr create --draft, pr ready, pr ready --undo).
+  const lastDraft = [...(history || [])].reverse().find((h) => (ok(h, 'create') || ok(h, 'ready')) && typeof h.draft === 'boolean');
+  const draft = lastDraft ? lastDraft.draft : false;
   const fail = (stderr) => ({exit: 1, stderr});
   if (kind === 'create') {
     const headRef = String(opt(['--head', '-H']) ?? cwdRef()).replace(/^[^:]+:/, '');
@@ -209,32 +215,44 @@ export function fakePrEffect(kind, argv, history, {bare, git, cwdRef, pr = 21, r
     const headOid = tip(headRef);
     if (!headOid) return fail('aborted: you must first push the current branch to a remote, or use the --head flag\n');
     g(['update-ref', `refs/pull/${pr}/head`, headOid]);
-    return {fields: {headRef, headOid}};
+    return {fields: {headRef, headOid, draft: has(['--draft', '-d'])}};
+  }
+  if (!created) return fail(`no pull requests found for branch "${cwdRef()}"\n`);
+  const merged = (history || []).some((h) => ok(h, 'merge'));
+  if (kind === 'ready') {
+    if (merged) return fail(`Pull request ${repo}#${pr} is closed. Only draft pull requests can be marked as "ready for review"\n`);
+    const undo = has(['--undo']);
+    if (undo === draft) return {stdout: `! Pull request ${repo}#${pr} is already ${undo ? 'a draft' : '"ready for review"'}\n`, fields: {draft}};
+    return {stdout: undo ? `✓ Pull request ${repo}#${pr} is converted to "draft"\n` : `✓ Pull request ${repo}#${pr} is marked as "ready for review"\n`, fields: {draft: undo}};
   }
   if (kind !== 'merge') return {};
-  if (!created) return fail(`no pull requests found for branch "${cwdRef()}"\n`);
-  if ((history || []).some((h) => ok(h, 'merge'))) return fail(`Pull request ${repo}#${pr} was already merged\n`);
+  if (merged) return fail(`Pull request ${repo}#${pr} was already merged\n`);
+  if (draft) return fail(`X Pull request ${repo}#${pr} is still a draft\n`);
+  // Review-2 L3: gh asks for the method when it is not given; without a terminal it refuses.
+  if (!has(['--merge', '-m', '--squash', '-s', '--rebase', '-r', '--auto'])) return fail('--merge, --rebase, or --squash required when not running interactively\n');
   const headRef = created.headRef, headOid = tip(headRef), main = tip('main');
   if (!headOid) return fail('GraphQL: Head ref must be a branch (mergePullRequest)\n');
   const match = opt(['--match-head-commit']);
   if (match !== null && match !== headOid) return fail('GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n');
   const method = has(['--squash', '-s']) ? 'squash' : has(['--rebase', '-r']) ? 'rebase' : 'merge';
   const id = {GIT_AUTHOR_NAME: 'GitHub', GIT_AUTHOR_EMAIL: 'noreply@github.com', GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: 'noreply@github.com'};
-  const tree = (args) => { const r = g(['merge-tree', '--write-tree', ...args]); return r.status === 0 ? out(r).split('\n')[0] : null; };
-  const conflict = fail(`Pull request ${repo}#${pr} is not mergeable: the merge commit cannot be cleanly created.\n`);
+  // Review-2 M5: exit 1 of merge-tree is a conflict; another failure is reported as such (git >= 2.40 for --merge-base).
+  let broken = false;
+  const tree = (args) => { const r = g(['merge-tree', '--write-tree', ...args]); if (r.status !== 0 && r.status !== 1) broken = true; return r.status === 0 ? out(r).split('\n')[0] : null; };
+  const failed = () => (broken ? fail('GraphQL: Something went wrong while executing your query. (mergePullRequest)\n') : fail(`Pull request ${repo}#${pr} is not mergeable: the merge commit cannot be cleanly created.\n`));
   let next;
   if (method === 'rebase') {
     next = main;
     for (const c of out(g(['rev-list', '--reverse', `${main}..${headOid}`])).split('\n').filter(Boolean)) {
       const t = tree([`--merge-base=${c}^`, next, c]);
-      if (!t) return conflict;
+      if (!t) return failed();
       const msg = String(g(['log', '-1', '--format=%B', c]).stdout || '');
       const who = out(g(['log', '-1', '--format=%an%x00%ae%x00%aI', c])).split('\0');
       next = out(g(['commit-tree', t, '-p', next, '-m', msg], {...id, GIT_AUTHOR_NAME: who[0], GIT_AUTHOR_EMAIL: who[1], GIT_AUTHOR_DATE: who[2]}));
     }
   } else {
     const t = tree([main, headOid]);
-    if (!t) return conflict;
+    if (!t) return failed();
     next = out(g(['commit-tree', t, '-p', main, ...(method === 'merge' ? ['-p', headOid] : []), '-m', method === 'merge' ? `Merge pull request #${pr} from ${headRef}` : `${headRef} (#${pr})`], id));
   }
   if (!/^[0-9a-f]{40}$/.test(next) || g(['update-ref', 'refs/heads/main', next, main]).status !== 0) return fail('GraphQL: Something went wrong while executing your query. (mergePullRequest)\n');
@@ -292,7 +310,7 @@ export function fakeGhProblems(data) {
     if (typeof r.args !== 'string' || !r.args) p.push(`fakeGh rule ${r.id}: args is empty`);
     if ((r.json === undefined) === (r.stdout === undefined) && !r.stderr) p.push(`fakeGh rule ${r.id}: give json or stdout (or stderr for a failure)`);
     if (r.class !== undefined && !FAKE_GH_CLASSES.includes(r.class)) p.push(`fakeGh rule ${r.id}: unknown class ${r.class}`);
-    if (r.effect !== undefined && !['create', 'merge'].includes(r.effect)) p.push(`fakeGh rule ${r.id}: unknown effect ${r.effect}`);
+    if (r.effect !== undefined && !['create', 'ready', 'merge'].includes(r.effect)) p.push(`fakeGh rule ${r.id}: unknown effect ${r.effect}`);
   }
   for (const c of data.allow ?? []) if (!FAKE_GH_CLASSES.includes(c)) p.push(`fakeGh allow: unknown class ${c}`);
   if (/\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/.test(JSON.stringify(data))) p.push('fakeGh data holds a string of the GitHub token form');

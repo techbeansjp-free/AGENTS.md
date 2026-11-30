@@ -184,7 +184,9 @@ const usageSum = (msgs) => {
   return u;
 };
 // The USD of messages priced per message model (null when a model has no price).
-const priceMsgs = (msgs, pricing) => { let t = 0; for (const m of msgs) { const c = priceOf(m.model, usageSum([m]), pricing); if (c === null) return null; t += c; } return Number(t.toFixed(6)); };
+// Review-2 M4: a message without tokens (e.g. Claude Code's <synthetic> messages) needs no price.
+const noTokens = (m) => { const u = usageSum([m]); return !u.input && !u.output && !u.cacheRead && !u.cacheWrite; };
+export const priceMsgs = (msgs, pricing) => { let t = 0; for (const m of msgs) { if (noTokens(m)) continue; const c = priceOf(m.model, usageSum([m]), pricing); if (c === null) return null; t += c; } return Number(t.toFixed(6)); };
 export function sessionRecordsOf(configDir, mainSessionId, pricing = {}) {
   const projects = path.join(configDir, 'projects');
   const sessions = new Map(), timestamps = {}, files = {};
@@ -200,17 +202,20 @@ export function sessionRecordsOf(configDir, mainSessionId, pricing = {}) {
       if (!sessions.has(key)) sessions.set(key, {sessionId: sid, file: path.relative(projects, f), models: new Set(), byMessage: new Map(), start: e.timestamp ?? null, end: e.timestamp ?? null});
       const o = sessions.get(key);
       if (e.message.model) o.models.add(e.message.model);
-      if (id) o.byMessage.set(id, {model: e.message.model ?? null, usage: e.message.usage ?? {}});
+      if (id) o.byMessage.set(id, {model: e.message.model ?? null, usage: e.message.usage ?? {}, at: o.byMessage.get(id)?.at ?? e.timestamp ?? null});
       if (e.timestamp) { if (!o.start || e.timestamp < o.start) o.start = e.timestamp; if (!o.end || e.timestamp > o.end) o.end = e.timestamp; }
-      if (sid === mainSessionId && id && e.timestamp && !e.isSidechain && !(id in timestamps)) { timestamps[id] = e.timestamp; mainOrder.push(e.timestamp); }
+      if (sid === mainSessionId && id && e.timestamp && !e.isSidechain && !(id in timestamps) && e.message.model !== '<synthetic>') { timestamps[id] = e.timestamp; mainOrder.push(e.timestamp); }
     }
   }
   const row = (o) => ({sessionId: o.sessionId, file: o.file, models: [...o.models].sort(), messages: o.byMessage.size, usage: usageSum([...o.byMessage.values()]), wallMs: o.start && o.end ? Date.parse(o.end) - Date.parse(o.start) : null});
   const mainS = mainSessionId ? sessions.get(mainSessionId) : null;
   const others = [...sessions.entries()].filter(([k]) => k !== mainSessionId).map(([, o]) => row(o));
-  return {main: mainS ? {...row(mainS), costFromTokensUsd: priceMsgs([...mainS.byMessage.values()], pricing)} : null, others,
+  // messagesOf (not enumerable, never in meta.json): the messages of a session with their time, for a call without a result.
+  const out = {main: mainS ? {...row(mainS), costFromTokensUsd: priceMsgs([...mainS.byMessage.values()], pricing)} : null, others,
     // L5: the timestamps of the first session in file order never go back (an edited record is found by the harness).
     mainTimestampsOrdered: mainOrder.every((t, i) => i === 0 || t >= mainOrder[i - 1]), timestamps, fileSha256: files};
+  Object.defineProperty(out, 'messagesOf', {enumerable: false, value: (sid) => [...(sessions.get(sid)?.byMessage.values() ?? [])]});
+  return out;
 }
 
 // #1932 review H3 / L5: Claude Code in the trial's bin/ is a small script (claudeWrapperScript) before the copy of the
@@ -220,16 +225,24 @@ export function sessionRecordsOf(configDir, mainSessionId, pricing = {}) {
 export const CLAUDE_EXEC_NAME = 'claude.bin';
 export const CLAUDE_RESULTS_LOG = '.claude-calls.jsonl';
 export function claudeWrapperScript({node, exec, log}) {
-  return [`#!${node}`, "'use strict';", "const cp = require('child_process'), fs = require('fs');",
+  return [`#!${node}`, "'use strict';", "const cp = require('child_process'), fs = require('fs'), crypto = require('crypto');",
     `const EXEC = ${JSON.stringify(exec)}, LOG = ${JSON.stringify(log)};`,
-    'const a = process.argv.slice(2);',
+    'let a = process.argv.slice(2);',
     "if (!a.includes('-p') && !a.includes('--print')) { const r = cp.spawnSync(EXEC, a, {stdio: 'inherit'}); process.exit(r.status === null ? 1 : r.status); }",
+    // Review-2 H1: the session of the call (--resume/-r/--session-id), or a new id given with --session-id (the output is unchanged).
+    "const val = (names) => { for (let i = 0; i < a.length; i++) { if (names.includes(a[i])) return a[i + 1] || null; for (const n of names) if (n.startsWith('--') && a[i].startsWith(n + '=')) return a[i].slice(n.length + 1); } return null; };",
+    "let sid = val(['--resume', '-r', '--session-id']);",
+    "if (!sid && !a.includes('--continue') && !a.includes('-c')) { sid = crypto.randomUUID(); a = [...a, '--session-id', sid]; }",
+    "const ephemeral = a.includes('--no-session-persistence');",
+    "const id = crypto.randomUUID(), log = (o) => { try { fs.appendFileSync(LOG, JSON.stringify({call: id, ...o}) + '\\n'); } catch (e) { /* the harness finds the line missing */ } };",
+    // Review-2 M1: the start line before the call; the end line after it, also when the call is stopped by a signal.
+    "log({phase: 'start', at: new Date().toISOString(), sessionId: sid, ephemeral});",
     "const child = cp.spawn(EXEC, a, {stdio: ['inherit', 'pipe', 'inherit']});",
+    "for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { try { child.kill(sig); } catch (e) { /* gone */ } });",
     "const chunks = []; child.stdout.on('data', (d) => { chunks.push(d); process.stdout.write(d); });",
     "const resultOf = (text) => { let res = null; try { const j = JSON.parse(text); res = Array.isArray(j) ? [...j].reverse().find((e) => e && e.type === 'result') || null : j && j.type === 'result' ? j : null; } catch (e) { for (const l of text.split('\\n')) { try { const x = JSON.parse(l); if (x && x.type === 'result') res = x; } catch (e2) { /* not JSON */ } } } return res; };",
     "child.on('close', (code, signal) => { const r = resultOf(Buffer.concat(chunks).toString('utf8'));",
-    "  const rec = {at: new Date().toISOString(), exit: code, signal: signal || null, result: r ? {sessionId: r.session_id || null, totalCostUsd: typeof r.total_cost_usd === 'number' ? r.total_cost_usd : null, usage: r.usage || null, modelUsage: r.modelUsage || null, isError: r.is_error === true, subtype: r.subtype || null, numTurns: r.num_turns ?? null, durationMs: r.duration_ms ?? null} : null};",
-    "  try { fs.appendFileSync(LOG, JSON.stringify(rec) + '\\n'); } catch (e) { /* the harness finds the call missing */ }",
+    "  log({phase: 'end', at: new Date().toISOString(), sessionId: sid, exit: code, signal: signal || null, result: r ? {sessionId: r.session_id || null, totalCostUsd: typeof r.total_cost_usd === 'number' ? r.total_cost_usd : null, usage: r.usage || null, modelUsage: r.modelUsage || null, isError: r.is_error === true, subtype: r.subtype || null, numTurns: r.num_turns ?? null, durationMs: r.duration_ms ?? null} : null});",
     "  process.exitCode = code === null ? 1 : code; });", ''].join('\n');
 }
 // Installs bin/claude (the script) before bin/claude.bin (copyClaude's copy). Returns the log path and the sha256.
@@ -241,25 +254,44 @@ export function installClaudeWrapper(binDir, logDir) {
   fs.chmodSync(to, 0o755);
   return {log, wrapperSha256: sha(fs.readFileSync(to))};
 }
-// The USD of the second processes from their result events, and what makes it unknown (#1932 review H3, L5): a call with
-// no result or no total_cost_usd, a session of the config directory (other than the first) that no result names (a claude
-// run around the script), a log line that is not JSON, the first session's records out of order or with a message the
-// trace does not have.
-export function claudeResultsOf(logFile, sessions, {traceMessageIds = null} = {}) {
+// The USD of the second processes (#1932 review H3, L5; review-2 H1, M1): a call's total_cost_usd from its result event;
+// a call without one (text output, stopped by a signal or the time limit) is priced from the messages of its session
+// between its start and its end (or the end of the trial) by overhead.pricing (from "session-tokens"). Unknown: such a
+// call without a session record (--no-session-persistence) or with an unpriced model, a session of the config directory
+// (other than the first) that no call names (a claude run around the script), a log line that is not JSON, the first
+// session's records out of order or with a message the trace does not have.
+export function claudeResultsOf(logFile, sessions, {traceMessageIds = null, pricing = {}, endAt = null} = {}) {
   const lines = logFile && fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean) : [];
-  const calls = lines.map((l) => { try { return JSON.parse(l); } catch { return {unreadable: true}; } });
+  const recs = lines.map((l) => { try { return JSON.parse(l); } catch { return {unreadable: true}; } });
   const unknown = [];
-  if (calls.some((c) => c.unreadable)) unknown.push('a line of the claude call log is not JSON');
-  const missing = calls.filter((c) => !c.unreadable && (typeof c.result?.totalCostUsd !== 'number')).length;
-  if (missing) unknown.push(`${missing} claude -p call(s) without total_cost_usd`);
-  const named = new Set(calls.map((c) => c.result?.sessionId).filter(Boolean));
+  if (recs.some((c) => c.unreadable)) unknown.push('a line of the claude call log is not JSON');
+  // Calls by id (start and end lines); a line without a call id (an older script) is a call with its end only.
+  const byCall = new Map();
+  recs.filter((c) => !c.unreadable).forEach((c, i) => { const k = c.call ?? `line-${i}`; const o = byCall.get(k) ?? {}; if (c.phase === 'start') o.start = c; else o.end = c; byCall.set(k, o); });
+  const calls = [];
+  let costUsd = 0;
+  const msgsOf = sessions?.messagesOf ?? (() => []);
+  for (const {start, end} of byCall.values()) {
+    const sid = end?.result?.sessionId ?? end?.sessionId ?? start?.sessionId ?? null;
+    const row = {sessionId: sid, exit: end?.exit ?? null, signal: end?.signal ?? null, ended: Boolean(end), totalCostUsd: end?.result?.totalCostUsd ?? null, usage: end?.result?.usage ?? null,
+      models: end?.result?.modelUsage ? Object.keys(end.result.modelUsage).sort() : null, isError: end?.result?.isError ?? null, subtype: end?.result?.subtype ?? null, durationMs: end?.result?.durationMs ?? null, costFrom: null};
+    if (typeof row.totalCostUsd === 'number') { row.costFrom = 'result'; costUsd += row.totalCostUsd; }
+    else {
+      const from = start?.at ?? null, to = end?.at ?? endAt;
+      const msgs = sid ? msgsOf(sid).filter((m) => m.at && (!from || m.at >= from) && (!to || m.at <= to)) : [];
+      const priced = sid && !start?.ephemeral && msgs.length ? priceMsgs(msgs, pricing) : null;
+      if (priced !== null) { row.costFrom = 'session-tokens'; row.totalCostUsd = priced; row.messages = msgs.length; costUsd += priced; }
+      else if (sid && !start?.ephemeral && !msgs.length && end) { row.costFrom = 'no-messages'; row.totalCostUsd = 0; }
+      else unknown.push(`a claude -p call without total_cost_usd${start?.ephemeral ? ' (no session record)' : !msgs.length ? ' and no message of its session' : ' and a model without a price'}`);
+    }
+    calls.push(row);
+  }
+  const named = new Set(calls.map((c) => c.sessionId).filter(Boolean));
   const loose = (sessions?.others ?? []).filter((o) => o.messages > 0 && !named.has(o.sessionId)).length;
-  if (loose) unknown.push(`${loose} session(s) of another claude process without a result event`);
+  if (loose) unknown.push(`${loose} session(s) of another claude process that no call names`);
   if (sessions && sessions.mainTimestampsOrdered === false) unknown.push('the first session record is out of order');
   if (traceMessageIds && sessions?.timestamps) { const extra = Object.keys(sessions.timestamps).filter((id) => !traceMessageIds.has(id)).length; if (extra) unknown.push(`${extra} message(s) of the first session record are not in the trace`); }
-  const costUsd = Number(calls.reduce((t, c) => t + (typeof c.result?.totalCostUsd === 'number' ? c.result.totalCostUsd : 0), 0).toFixed(6));
-  return {calls: calls.map((c) => (c.unreadable ? c : {exit: c.exit, signal: c.signal, sessionId: c.result?.sessionId ?? null, totalCostUsd: c.result?.totalCostUsd ?? null, usage: c.result?.usage ?? null, models: c.result?.modelUsage ? Object.keys(c.result.modelUsage).sort() : null, isError: c.result?.isError ?? null, subtype: c.result?.subtype ?? null, durationMs: c.result?.durationMs ?? null})),
-    costUsd, unknown, logSha256: lines.length ? sha(fs.readFileSync(logFile)) : null};
+  return {calls, costUsd: Number(costUsd.toFixed(6)), unknown, logSha256: lines.length ? sha(fs.readFileSync(logFile)) : null};
 }
 // The assistant message ids of the first session in a trace (no subagent message).
 export function traceMainMessageIds(text) {
@@ -272,9 +304,20 @@ export function traceMainMessageIds(text) {
 // its end; every process seen in the group or below it (ps, once a second) that is still there afterwards is killed, and
 // the status (timedOut, what was left before and after) is written to a file. Run as
 // node overhead.mjs --group <status-file> <timeout-ms> <command> [args...] (stdout and stderr are the child's).
+// Review-2 M3: null when ps fails (then nothing can be said to be left: the status says so).
 export function psRows() {
   const r = spawnSync('ps', ['-axo', 'pid=,ppid=,pgid=,lstart='], {encoding: 'utf8'});
-  return String(r.stdout ?? '').split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(l)).filter(Boolean).map((m) => ({pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), start: m[4]}));
+  if (r.status !== 0) return null;
+  const rows = String(r.stdout ?? '').split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(l)).filter(Boolean).map((m) => ({pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), start: m[4]}));
+  return rows.length ? rows : null;
+}
+// The processes whose command line names the trial directory (its bin/ copies, the sandbox profile of its commands),
+// other than the given pids; null when ps fails.
+export function processesNaming(dir, except = []) {
+  if (!dir) return [];
+  const r = spawnSync('ps', ['-axww', '-o', 'pid=,command='], {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024});
+  if (r.status !== 0) return null;
+  return String(r.stdout ?? '').split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter((m) => m && m[2].includes(dir) && !except.includes(Number(m[1]))).map((m) => Number(m[1]));
 }
 export function descendantsOf(rows, root, seen = new Map()) {
   const ids = new Set([root, ...seen.keys()]);
@@ -283,36 +326,49 @@ export function descendantsOf(rows, root, seen = new Map()) {
   for (const r of rows) if (ids.has(r.pid) && !seen.has(r.pid)) seen.set(r.pid, r.start);
   return seen;
 }
-const alive = (seen) => { const rows = psRows(); return [...seen].filter(([pid, start]) => rows.some((r) => r.pid === pid && r.start === start)).map(([pid]) => pid); };
+const alive = (seen) => { const rows = psRows(); if (!rows) return null; return [...seen].filter(([pid, start]) => rows.some((r) => r.pid === pid && r.start === start)).map(([pid]) => pid); };
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
-async function groupMain([statusFile, ms, cmd, ...args]) {
+// Review-2 M2: a signal to the runner (Ctrl-C, the outer timeout, maxBuffer) stops the group before it ends.
+async function groupMain([statusFile, ms, mark, cmd, ...args]) {
   const {spawn} = await import('node:child_process');
   const child = spawn(cmd, args, {detached: true, stdio: ['ignore', 'inherit', 'inherit']});
+  fs.writeFileSync(statusFile, JSON.stringify({pid: child.pid, running: true}) + '\n');
   const seen = new Map();
-  const poll = () => { try { descendantsOf(psRows(), child.pid, seen); } catch { /* next poll */ } };
+  let psFailed = false;
+  const poll = () => { const rows = psRows(); if (!rows) { psFailed = true; return; } descendantsOf(rows, child.pid, seen); };
   const kill = (sig) => { try { process.kill(-child.pid, sig); } catch { /* gone */ } };
-  let timedOut = false, hard = null;
+  let timedOut = false, hard = null, interrupted = null;
   const iv = setInterval(poll, 1000);
   const timer = setTimeout(() => { timedOut = true; poll(); kill('SIGTERM'); hard = setTimeout(() => kill('SIGKILL'), 5000); }, Number(ms));
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { interrupted = sig; poll(); kill('SIGTERM'); setTimeout(() => kill('SIGKILL'), 3000); });
   const [code, signal] = await new Promise((res) => child.on('exit', (c, s) => res([c, s])));
   clearTimeout(timer); clearInterval(iv); if (hard) clearTimeout(hard);
   seen.delete(child.pid);
   kill('SIGTERM');
   await sleep(2000);
-  const leftBefore = alive(seen);
+  const except = [process.pid, process.ppid];
+  const named = processesNaming(mark, except);
+  const before = alive(seen);
+  if (before === null || named === null) psFailed = true;
+  const leftBefore = [...new Set([...(before ?? []), ...(named ?? [])])];
   for (const pid of leftBefore) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
   kill('SIGKILL');
   await sleep(500);
-  const leftAfter = alive(seen);
-  fs.writeFileSync(statusFile, JSON.stringify({timedOut, exit: code, signal, seen: seen.size, leftBefore: leftBefore.length, leftAfter: leftAfter.length}) + '\n');
+  const after = alive(seen), namedAfter = processesNaming(mark, except);
+  if (after === null || namedAfter === null) psFailed = true;
+  const leftAfter = [...new Set([...(after ?? []), ...(namedAfter ?? [])])];
+  fs.writeFileSync(statusFile, JSON.stringify({pid: child.pid, timedOut, interrupted, exit: code, signal, seen: seen.size, leftBefore: leftBefore.length, leftAfter: leftAfter.length, psFailed}) + '\n');
   process.exitCode = code ?? 1;
 }
 export const OVERHEAD_FILE = new URL(import.meta.url).pathname;
 // run-trial.mjs: spawnSync of the claude process through the group (same result shape; timedOut and the group status).
-export function spawnGrouped(cmd, args, {cwd, env, timeoutMs, maxBuffer, statusFile}) {
-  const r = spawnSync(process.execPath, [OVERHEAD_FILE, '--group', statusFile, String(timeoutMs), cmd, ...args], {cwd, env, input: '', encoding: 'utf8', maxBuffer});
+// mark: the trial directory (processes naming it are stopped too). An outer timeout (the limit + 60 s) stops the runner,
+// whose handler stops the group; if the runner itself is gone, its group is stopped here.
+export function spawnGrouped(cmd, args, {cwd, env, timeoutMs, maxBuffer, statusFile, mark = ''}) {
+  const r = spawnSync(process.execPath, [OVERHEAD_FILE, '--group', statusFile, String(timeoutMs), mark, cmd, ...args], {cwd, env, input: '', encoding: 'utf8', maxBuffer, timeout: Number(timeoutMs) + 60000});
   let status = null; try { status = JSON.parse(fs.readFileSync(statusFile, 'utf8')); } catch { status = null; }
-  return {...r, status: status ? status.exit : r.status, signal: status ? status.signal : r.signal, timedOut: Boolean(status?.timedOut), group: status};
+  if (status?.running) { try { process.kill(-status.pid, 'SIGKILL'); } catch { /* gone */ } status = {...status, running: false, timedOut: true, runnerStopped: true, leftAfter: 0, psFailed: true}; }
+  return {...r, status: status ? status.exit ?? null : r.status, signal: status ? status.signal ?? null : r.signal, timedOut: Boolean(status?.timedOut), group: status};
 }
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(OVERHEAD_FILE) && process.argv[2] === '--group') groupMain(process.argv.slice(3));
 

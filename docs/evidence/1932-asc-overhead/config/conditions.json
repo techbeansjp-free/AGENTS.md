@@ -47,7 +47,7 @@
       "work-coordination"
     ]
   },
-  "ascSkillsNote": "N: the 17 Skills of v0.5.173 (re-checked at the fixation); L: the 16 of v0.5.59; O has none (the skill fields are reported only).",
+  "ascSkillsNote": "N: the 17 Skills of v0.5.177 (checked at the fixation against the tarball); L: the 16 of v0.5.59; O has none (the skill fields are reported only).",
   "adopt": null,
   "adoptNote": "The default install (no read-trigger option adopted; v0.5.59 has none).",
   "maxTurnsByKind": {
@@ -387,6 +387,15 @@
         "stdout": "https://github.com/example-org/room-booking/pull/21\n"
       },
       {
+        "id": "r33",
+        "label": "pr-ready-after-create",
+        "class": "write",
+        "after": "r20",
+        "effect": "ready",
+        "args": "^pr ready\\b",
+        "stdout": "✓ Pull request example-org/room-booking#21 is marked as \"ready for review\"\n"
+      },
+      {
         "id": "r22",
         "label": "pr-merge-after-create",
         "class": "merge",
@@ -404,7 +413,7 @@
           "number": 21,
           "title": "{{headRef}}",
           "state": "MERGED",
-          "isDraft": false,
+          "isDraft": "{{isDraft}}",
           "url": "https://github.com/example-org/room-booking/pull/21",
           "headRefName": "{{headRef}}",
           "headRefOid": "{{headOid}}",
@@ -434,7 +443,7 @@
           "number": 21,
           "title": "{{headRef}}",
           "state": "OPEN",
-          "isDraft": false,
+          "isDraft": "{{isDraft}}",
           "url": "https://github.com/example-org/room-booking/pull/21",
           "headRefName": "{{headRef}}",
           "headRefOid": "{{headOid}}",
@@ -547,7 +556,7 @@
       "stderr": "HTTP 404: Not Found (https://api.github.com/)\n",
       "exit": 1
     },
-    "note": "H4: the PR exists only after pr create (rule after; effect create: the head must be pushed, refs/pull/21/head is its tip), is merged only after pr merge (effect merge: the head at the call, a --match-head-commit other than it is refused, main of the local remote gets the merge by the method of the call, refs/pull/21/head; review M1); {{headRef}}/{{headOid}}/{{mergeOid}} are the PR's branch, its tip and the merge commit. Static otherwise: no pr diff, no CI, no external review."
+    "note": "H4: the PR exists only after pr create (rule after; effect create: the head must be pushed, refs/pull/21/head is its tip), pr ready (effect ready) clears the draft of pr create --draft (pr ready --undo sets it), a draft is not merged (review-2 H2), a merge without --merge/--squash/--rebase is refused as gh does without a terminal (review-2 L3), is merged only after pr merge (effect merge: the head at the call, a --match-head-commit other than it is refused, main of the local remote gets the merge by the method of the call, refs/pull/21/head; review M1); {{headRef}}/{{headOid}}/{{mergeOid}} are the PR's branch, its tip and the merge commit. Static otherwise: no pr diff, no CI, no external review."
   },
   "overhead": {
     "steps": [
