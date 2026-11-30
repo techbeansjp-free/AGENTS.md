@@ -6,7 +6,7 @@
     "state": {
       "schema": "asc-host-session/v1",
       "host": "codex",
-      "cwd": "/home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20261104_121418-1644-host-session-names",
+      "cwd": "<repo>/.worktrees/20261104_121418-1644-host-session-names",
       "model": "gpt-6.1-sol",
       "ephemeral": false,
       "name": "自動: 1644 動作確認",
@@ -38,7 +38,7 @@
     "state": {
       "schema": "asc-host-session/v1",
       "host": "claude",
-      "cwd": "/home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20261104_121418-1644-host-session-names",
+      "cwd": "<repo>/.worktrees/20261104_121418-1644-host-session-names",
       "model": "haiku",
       "ephemeral": false,
       "name": "自動: 1644 動作確認",
@@ -78,7 +78,7 @@
       "status": {
         "schema": "asc-host-session/v1",
         "host": "codex",
-        "cwd": "/home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20261104_121418-1644-host-session-names",
+        "cwd": "<repo>/.worktrees/20261104_121418-1644-host-session-names",
         "model": "gpt-6.1-sol",
         "ephemeral": false,
         "name": "自動: 1644 最終独立レビュー",

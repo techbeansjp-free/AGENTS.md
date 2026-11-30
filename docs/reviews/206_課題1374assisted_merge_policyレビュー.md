@@ -203,7 +203,7 @@ projectがpackageとして配布される場合だけ記入する。配布境界
 |---|---|
 | 適用した独立性モード | context-isolated（未宣言時の既定） |
 | その要求を満たすこと | はい |
-| reviewerとimplementerのidentity・context比較 | implementerはCodex subagent session、reviewerは別Anthropic Claude Code Opus 5 session `81104c6a-c9e9-427b-abb0-53ab57a23bfa` |
+| reviewerとimplementerのidentity・context比較 | implementerはCodex subagent session、reviewerは別Anthropic Claude Code Opus 5 session `<session-1374-reviewer>` |
 | reviewerが対象差分を変更していないこと | はい。plan mode・Read限定で、review前後のtracked HEADは`6361432bb58e72eaef0256c9a6240b09589e6211`のまま |
 
 外部への不可逆な配布で独立reviewの外部証拠を要求され、かつそれが無い場合だけ記入する。
