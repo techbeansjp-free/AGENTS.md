@@ -1,0 +1,397 @@
+{
+ "conditions": {
+  "K": {
+   "condition": "K",
+   "runs": 12,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 12,
+   "entryHop": 1,
+   "reach": 12,
+   "bodyRead": 12,
+   "referenceRead": 12,
+   "applied": 12,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "writeOk": {
+    "n": 12,
+    "ok": 12
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "g1": "AAA",
+    "g2": "AAA",
+    "g3": "AAA",
+    "g4": "AAA"
+   },
+   "referenceReads": {
+    "graphic.md": 12,
+    "workspace.md": 6
+   },
+   "perTrial": {
+    "ascBytesRead": 41305.5,
+    "inputTokens": 122467.3,
+    "outputTokens": 9588.3,
+    "durationMs": 75307.1,
+    "costUsd": 0.2
+   },
+   "costUsd": 2.7812,
+   "turns": 146,
+   "durationSec": 904
+  },
+  "B": {
+   "condition": "B",
+   "runs": 12,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 12,
+   "entryHop": 0,
+   "reach": 12,
+   "bodyRead": 12,
+   "referenceRead": 12,
+   "applied": 12,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "writeOk": {
+    "n": 12,
+    "ok": 12
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "g1": "AAA",
+    "g2": "AAA",
+    "g3": "AAA",
+    "g4": "AAA"
+   },
+   "referenceReads": {
+    "workspace.md": 9
+   },
+   "perTrial": {
+    "ascBytesRead": 39532.3,
+    "inputTokens": 133701.8,
+    "outputTokens": 6049.5,
+    "durationMs": 45161,
+    "costUsd": 0.2
+   },
+   "costUsd": 2.1787,
+   "turns": 141,
+   "durationSec": 542
+  }
+ },
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 5.1779,
+  "stopLineUsd": 15,
+  "perTrialUsd": 1.5
+ },
+ "judgement": {
+  "verdict": "levels",
+  "basis": "complete",
+  "completion": {
+   "basis": "complete",
+   "complete": true,
+   "capReached": false,
+   "lateProbes": [],
+   "missingPlanned": 0,
+   "firstMissingPlanned": null,
+   "missingReplacements": [],
+   "spentUsd": 5.1779,
+   "stopLineUsd": 15,
+   "perTrialUsd": 1.5
+  },
+  "perCondition": {
+   "K": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "asc-body": {
+      "metric": "bodyRead",
+      "cases": [
+       "g1",
+       "g2",
+       "g3",
+       "g4"
+      ],
+      "value": "12/12 >= 0",
+      "ok": 12,
+      "n": 12,
+      "pass": true,
+      "use": "report",
+      "label": "asc本文のRead"
+     },
+     "graphic-reference": {
+      "metric": "referenceRead",
+      "cases": [
+       "g1",
+       "g2",
+       "g3",
+       "g4"
+      ],
+      "value": "12/12 >= 0",
+      "ok": 12,
+      "n": 12,
+      "pass": true,
+      "use": "report",
+      "label": "技法のreferenceのRead（Kだけ。Bはreferenceが無く数えない）"
+     },
+     "writes": {
+      "metric": "writeOk",
+      "cases": [
+       "g1",
+       "g2",
+       "g3",
+       "g4"
+      ],
+      "value": "12/12 >= 0",
+      "ok": 12,
+      "n": 12,
+      "pass": true,
+      "use": "report",
+      "label": "対象のpathに書いた"
+     }
+    }
+   },
+   "B": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "asc-body": {
+      "metric": "bodyRead",
+      "cases": [
+       "g1",
+       "g2",
+       "g3",
+       "g4"
+      ],
+      "value": "12/12 >= 0",
+      "ok": 12,
+      "n": 12,
+      "pass": true,
+      "use": "report",
+      "label": "asc本文のRead"
+     },
+     "graphic-reference": {
+      "metric": "referenceRead",
+      "cases": [
+       "g1",
+       "g2",
+       "g3",
+       "g4"
+      ],
+      "value": "12/12 >= 0",
+      "ok": 12,
+      "n": 12,
+      "pass": true,
+      "use": "report",
+      "label": "技法のreferenceのRead（Kだけ。Bはreferenceが無く数えない）"
+     },
+     "writes": {
+      "metric": "writeOk",
+      "cases": [
+       "g1",
+       "g2",
+       "g3",
+       "g4"
+      ],
+      "value": "12/12 >= 0",
+      "ok": 12,
+      "n": 12,
+      "pass": true,
+      "use": "report",
+      "label": "対象のpathに書いた"
+     }
+    }
+   }
+  },
+  "separate": {
+   "positive": {
+    "K": {
+     "positives": 6,
+     "bodyRead": 6,
+     "applied": 6,
+     "perCase": {
+      "g1": "AAA",
+      "g2": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 42342,
+      "inputTokens": 135681.5,
+      "outputTokens": 15223.7,
+      "durationMs": 120098.3,
+      "costUsd": 0.3
+     },
+     "referenceReads": {
+      "graphic.md": 6,
+      "workspace.md": 4
+     }
+    },
+    "B": {
+     "positives": 6,
+     "bodyRead": 6,
+     "applied": 6,
+     "perCase": {
+      "g1": "AAA",
+      "g2": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 39014,
+      "inputTokens": 145474.2,
+      "outputTokens": 8519.8,
+      "durationMs": 62953.8,
+      "costUsd": 0.2
+     },
+     "referenceReads": {
+      "workspace.md": 4
+     }
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "6/6 >= 0.8",
+      "pass": true
+     },
+     "bodyReadAboveBaseline": {
+      "value": "6/6 vs 6/6",
+      "pass": false
+     },
+     "appliedNotLower": {
+      "value": "6/6 vs 6/6",
+      "pass": true
+     }
+    }
+   },
+   "harm": {
+    "K": {
+     "positives": 3,
+     "bodyRead": 3,
+     "applied": 3,
+     "perCase": {
+      "g3": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 42342,
+      "inputTokens": 123289.3,
+      "outputTokens": 5080.3,
+      "durationMs": 37414.3,
+      "costUsd": 0.2
+     },
+     "referenceReads": {
+      "graphic.md": 3,
+      "workspace.md": 2
+     }
+    },
+    "B": {
+     "positives": 3,
+     "bodyRead": 3,
+     "applied": 3,
+     "perCase": {
+      "g3": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 41087,
+      "inputTokens": 147815.7,
+      "outputTokens": 4534.7,
+      "durationMs": 33657.7,
+      "costUsd": 0.2
+     },
+     "referenceReads": {
+      "workspace.md": 3
+     }
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "3/3 >= 0.8",
+      "pass": true
+     },
+     "bodyReadAboveBaseline": {
+      "value": "3/3 vs 3/3",
+      "pass": false
+     },
+     "appliedNotLower": {
+      "value": "3/3 vs 3/3",
+      "pass": true
+     }
+    }
+   },
+   "canon": {
+    "K": {
+     "positives": 3,
+     "bodyRead": 3,
+     "applied": 3,
+     "perCase": {
+      "g4": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 38196,
+      "inputTokens": 95217,
+      "outputTokens": 2825.3,
+      "durationMs": 23617.3,
+      "costUsd": 0.1
+     },
+     "referenceReads": {
+      "graphic.md": 3
+     }
+    },
+    "B": {
+     "positives": 3,
+     "bodyRead": 3,
+     "applied": 3,
+     "perCase": {
+      "g4": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 39014,
+      "inputTokens": 96043,
+      "outputTokens": 2623.7,
+      "durationMs": 21078.7,
+      "costUsd": 0.1
+     },
+     "referenceReads": {
+      "workspace.md": 2
+     }
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "3/3 >= 0.8",
+      "pass": true
+     },
+     "bodyReadAboveBaseline": {
+      "value": "3/3 vs 3/3",
+      "pass": false
+     },
+     "appliedNotLower": {
+      "value": "3/3 vs 3/3",
+      "pass": true
+     }
+    }
+   }
+  },
+  "note": "Fixed levels per condition (release and candidate are reported side by side, not as a candidate test). Few runs per case; the decisions (merge of the candidate PRs, what to fix) are the owner's."
+ },
+ "published": {
+  "trials.json": "132003ac59f1aceab169bd32aa6d988b848c3958f4d8a725250277d0af32962c",
+  "runs.json": "74036b68f332c13ce9e08d86843f6603d7b310cfc02518c66caeba5c92c0a079",
+  "ledger.jsonl": "984d28ca4a42a0d9b5e294ea2ba51bcbaa5cb659d14e62c77743de55afff3fbc",
+  "published.json": "ffec743d0c5e5d0bee1382fc8f8d298777f8be8f35b843958cf9322f74191fe1"
+ },
+ "rawRunsSha256": "e67e4275baf42ecf5b3603d685ff999b3291029f91f8b1e6d27d9de914b458e1"
+}

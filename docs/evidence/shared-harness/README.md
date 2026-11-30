@@ -332,6 +332,24 @@ CodeRabbitがthreadを作らずレビューの本文（「Minor comments」「Ou
 - `sandbox-check.mjs`（PR #1857。固定のmoduleではない）：起動の失敗（`spawnSync`のerror）とsignalでの終了は`launchFailure`として不合格にする（拒否と数えない）。`start`の確認は、`start`が成功したうえで規則の数を出す形にし（`startRuleCount`）、失敗した`start`を「規則なし」と数えない。`outputPattern`の操作（keychain・clipboard・process list）は、sandboxなしの対照でも値が観測されなければ「未確認」（`pass: null`、`unconfirmed`）とする。全体は`verdict`の3つ（`fail`：失敗した行か残った状態がある、`unconfirmed`：失敗は無いが未確認の行がある、`pass`：すべて確認できた）で示し、`pass`は`pass`のときだけtrue、終了codeは0・1・3。`keychainDefault`は対照でも試行の空のHOMEで項目が無い（記録では44）ので、sandboxが効いていても`unconfirmed`になる（独立レビューM-1）。clipboardは、空なら未確認になるので、値を入れてから実行する。以前に記録した`sandbox-check.json`は書き換えない。`--runs-root`の配置の検査は、dry runの台帳の場所で行う（測定の`--ledger`の場所による拒否は見つけない。レビューLow-1）。
 - 直さず限界として残すもの（PR #1875のMinor、`score.mjs`の`ascBytesRead`）：worktreeで編集した後のASCのfileの読込みは、main checkoutのfileの大きさで数える（worktreeにだけあるfileは0）。読込みの時点の大きさはtraceから一般には得られない（Bashの読込みは中身の大きさを残さない）ため、報告の値（判定に使わない）の限界とする。試行がASCのfileを編集してから読む場合だけ差が出る。
 
+## #1891で加えたもの（2026-11-30）：SVGの層1の検査
+
+SVGの図版・アイコンを機械で検査する部品を、固定のmoduleの外（`dry-run.mjs`・`calibrate.mjs`と同じ扱い）に足した。既存のmoduleは変えていない（試験の一覧の除外に`svg-`で始まるfileを足しただけ）。使う測定は、自分の設定でこれらのsha256を固定する（#1891は`decision-criteria.md`の`layer1-fixed`）。モデルを呼ばない。
+
+| file | 内容 |
+| --- | --- |
+| `svg-check.mjs` | 依存なしのNodeだけの検査。小さなXMLの解析器（整形式）、sourceの検査（外部の参照・画像/書体/data URIの埋込み・`text`と依頼の文字の照合・依頼に無い数・文字を入れない依頼・代替テキスト（使う側の`img alt`・Markdownの画像を含む）・file size・token（icon setの線幅・角・色））と編集可能性の数え（記録だけ）、PNGの復号、描画の観測からの検査（1倍・2倍の描画、要求0件、描き直しの画素の一致、文字の大きさ、地の画素に対する文字のcontrast（WCAG 2、AA））、fileごとの判定（`pass`・`fail`・`error`。`error`は検査失敗で、違反と分けて数える） |
+| `svg-render.mjs` | containerの中のChromium（`playwright-core`）で描画し、観測だけを書く（判定しない）。file自身の外への要求はすべて遮断して数える。`--sheets`は、fileを`img`で並べた見本のHTMLを全頁で撮る（人と評価者に見せる画像） |
+| `svg-layer1.mjs` | hostの側。fileを出力先の`in/`へ写し、固定したimage id（`--image-id`）のcontainer（`--network none`・読取り専用・capabilityなし）で`svg-render.mjs`を動かし、`svg-check.mjs`で判定して`result.json`を書く。`renderSheets`・`sheetHtml`は見本のsheet |
+| `svg-degrade.mjs` | 評価者の校正の材料：1か所だけを変えた劣化版（文字の崩れ・境界の欠け・様式の混在・無関係な装飾）と陰性対照。乱数を使わず、作れない版は理由を返す |
+
+試験：`node --test docs/evidence/shared-harness/test/svg.test.mjs`（containerの試験は、image `asc-1807-tools:1`が無ければ飛ばす）。
+
+#1891の測定の間（`1891-graphic-eval/config/results/fixation.json`の後、結果のcommitまで）は`svg-*`を変えない（変えると#1891の`tools/eval.mjs`がすべての命令を拒否する）。他のIssueで要る変更は、新しいfileか、#1891の測定の後に行う。
+
+限界：解析器はSVGに要る範囲の整形式だけを見る（名前空間の宣言の検査・内部subsetのentityは扱わない）。contrastは文字の箱の中の地の画素（文字を隠して描いたもの）に対する値で、文字の形の上の位置ごとの比ではない。`defs`・`symbol`の中の`text`と`use`で使う文字は数えない。使う側の代替テキストは`img`の`src`の文字の照合で、JavaScriptで作る`img`（`img.alt = ''`）は見つけない。
+- mainとの統合（2026-11-30、#1891の測定の後）：#1891のprobeの後の`probe-check.mjs`の是正（#1891の`results/fixation.json`のrefix）は固定のmoduleの変更なので、mergeの後は#1874等の測定済みの設定の`fixation.mjs check`がこのmoduleの差も示す（照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。`test/harness.test.mjs`の#1874の`POST_MEASUREMENT`にこのmoduleを足した。
+
 ## #1890で加えたもの（2026-11-30）
 
 文章を書く・直す成果物を評価するための汎用の道具を4つ足した。どれも固定のmodule（`fixation.mjs`の`HARNESS_MODULES`）ではなく、`dry-run.mjs`・`calibrate.mjs`と同じく固定の記録に含めない（`test/harness.test.mjs`の`NOT_FIXED`）。使う設定が、自分の判定の規則にsha256を書いて固定する（#1890は`decision-criteria.md`の`tools-fixed`）。Issueの値はmoduleに書かず、設定のfile（goldの`asc-text-gold/v1`、組の`asc-pairs/v1`等）から読む。既存のmoduleは変えていないので、測定済みの設定の照合・判定は変わらない（測定中の設定は無い。2026-11-30、mainと公開のbranchで確認）。試験は`test/text.test.mjs`。

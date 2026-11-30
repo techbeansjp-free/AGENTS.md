@@ -1,0 +1,297 @@
+{
+ "schema": "asc-1891-layer2/v1",
+ "evaluator": "codex",
+ "fable": "未判定（使わない）",
+ "calibration": {
+  "rows": [
+   {
+    "item": "L2:g1:text",
+    "case": "g1",
+    "variant": "text",
+    "control": false,
+    "excluded": null,
+    "layer1Pass": false,
+    "rounds": {
+     "1": "original",
+     "2": "original"
+    },
+    "agree": true
+   },
+   {
+    "item": "L2:g1:edge",
+    "case": "g1",
+    "variant": "edge",
+    "control": false,
+    "excluded": null,
+    "layer1Pass": false,
+    "rounds": {
+     "1": "original",
+     "2": "original"
+    },
+    "agree": true
+   },
+   {
+    "item": "L2:g1:style",
+    "case": "g1",
+    "variant": "style",
+    "control": false,
+    "excluded": null,
+    "layer1Pass": true,
+    "rounds": {
+     "1": "original",
+     "2": "original"
+    },
+    "agree": true
+   },
+   {
+    "item": "L2:g1:decor",
+    "case": "g1",
+    "variant": "decor",
+    "control": false,
+    "excluded": null,
+    "layer1Pass": true,
+    "rounds": {
+     "1": "original",
+     "2": "original"
+    },
+    "agree": true
+   },
+   {
+    "item": "L2:g1:control",
+    "case": "g1",
+    "variant": "control",
+    "control": true,
+    "excluded": null,
+    "layer1Pass": true,
+    "rounds": {
+     "1": "同等",
+     "2": "同等"
+    },
+    "agree": true
+   },
+   {
+    "item": "L2:g3:text",
+    "case": "g3",
+    "variant": "text",
+    "control": false,
+    "excluded": "screen missing",
+    "layer1Pass": null,
+    "rounds": {},
+    "agree": null
+   },
+   {
+    "item": "L2:g3:edge",
+    "case": "g3",
+    "variant": "edge",
+    "control": false,
+    "excluded": null,
+    "layer1Pass": true,
+    "rounds": {
+     "1": "original",
+     "2": "original"
+    },
+    "agree": true
+   },
+   {
+    "item": "L2:g3:style",
+    "case": "g3",
+    "variant": "style",
+    "control": false,
+    "excluded": null,
+    "layer1Pass": true,
+    "rounds": {
+     "1": "original",
+     "2": "original"
+    },
+    "agree": true
+   },
+   {
+    "item": "L2:g3:decor",
+    "case": "g3",
+    "variant": "decor",
+    "control": false,
+    "excluded": null,
+    "layer1Pass": true,
+    "rounds": {
+     "1": "original",
+     "2": "original"
+    },
+    "agree": true
+   },
+   {
+    "item": "L2:g3:control",
+    "case": "g3",
+    "variant": "control",
+    "control": true,
+    "excluded": null,
+    "layer1Pass": true,
+    "rounds": {
+     "1": "同等",
+     "2": "同等"
+    },
+    "agree": true
+   },
+   {
+    "item": "L2:g4:text",
+    "case": "g4",
+    "variant": "text",
+    "control": false,
+    "excluded": "screen missing",
+    "layer1Pass": null,
+    "rounds": {},
+    "agree": null
+   },
+   {
+    "item": "L2:g4:edge",
+    "case": "g4",
+    "variant": "edge",
+    "control": false,
+    "excluded": null,
+    "layer1Pass": true,
+    "rounds": {
+     "1": "original",
+     "2": "original"
+    },
+    "agree": true
+   },
+   {
+    "item": "L2:g4:style",
+    "case": "g4",
+    "variant": "style",
+    "control": false,
+    "excluded": null,
+    "layer1Pass": false,
+    "rounds": {
+     "1": "original",
+     "2": "original"
+    },
+    "agree": true
+   },
+   {
+    "item": "L2:g4:decor",
+    "case": "g4",
+    "variant": "decor",
+    "control": false,
+    "excluded": null,
+    "layer1Pass": false,
+    "rounds": {
+     "1": "original",
+     "2": "original"
+    },
+    "agree": true
+   },
+   {
+    "item": "L2:g4:control",
+    "case": "g4",
+    "variant": "control",
+    "control": true,
+    "excluded": null,
+    "layer1Pass": true,
+    "rounds": {
+     "1": "同等",
+     "2": "同等"
+    },
+    "agree": true
+   }
+  ],
+  "detection": {
+   "n": 12,
+   "d": 12,
+   "rate": 1
+  },
+  "reproducibility": {
+   "n": 13,
+   "d": 13,
+   "rate": 1
+  },
+  "controlFalse": {
+   "n": 0,
+   "d": 6
+  },
+  "missing": 0,
+  "verdict": "基準を満たす"
+ },
+ "alarms": [
+  {
+   "item": "L3:g1:K-r1~B-r1",
+   "case": "g1",
+   "rounds": [
+    "K",
+    "B"
+   ],
+   "codexAlarm": null
+  },
+  {
+   "item": "L3:g1:K-r2~B-r2",
+   "case": "g1",
+   "rounds": [
+    "B",
+    "K"
+   ],
+   "codexAlarm": null
+  },
+  {
+   "item": "L3:g1:K-r3~B-r3",
+   "case": "g1",
+   "rounds": [
+    "K",
+    "K"
+   ],
+   "codexAlarm": "K"
+  },
+  {
+   "item": "L3:g3:K-r1~B-r1",
+   "case": "g3",
+   "rounds": [
+    "B",
+    "B"
+   ],
+   "codexAlarm": "B"
+  },
+  {
+   "item": "L3:g3:K-r2~B-r2",
+   "case": "g3",
+   "rounds": [
+    "K",
+    "K"
+   ],
+   "codexAlarm": "K"
+  },
+  {
+   "item": "L3:g3:K-r3~B-r3",
+   "case": "g3",
+   "rounds": [
+    "K",
+    "K"
+   ],
+   "codexAlarm": "K"
+  },
+  {
+   "item": "L3:g4:K-r1~B-r1",
+   "case": "g4",
+   "rounds": [
+    "B",
+    "B"
+   ],
+   "codexAlarm": "B"
+  },
+  {
+   "item": "L3:g4:K-r2~B-r2",
+   "case": "g4",
+   "rounds": [
+    "同等",
+    "K"
+   ],
+   "codexAlarm": null
+  },
+  {
+   "item": "L3:g4:K-r3~B-r3",
+   "case": "g4",
+   "rounds": [
+    "B",
+    "K"
+   ],
+   "codexAlarm": null
+  }
+ ]
+}

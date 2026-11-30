@@ -1,0 +1,109 @@
+{
+ "schema": "asc-1891-eval/v1",
+ "note": "#1891の層2aの校正の設定（decision-criteria.md の層2）。#1835の道具に--configで渡す。g1・g3・g4の各ケースの校正の基の試行（最初の層1合格のBの試行。tools/eval.mjs calBase）から、校正の対象のfileを1か所だけ変えた4種の劣化版と陰性対照（shared-harnessのsvg-degrade.mjs）を作り、元の見本のsheetと組にする。画面の名前は<case>/cal/<variant>。layer3は組を持たない（pairs {}）。評価者はCodexだけ。",
+ "cases": {
+  "g1": {
+   "brief": "1891-graphic-eval/config/layers/briefs/g1.md",
+   "shots": {
+    "narrow": "narrow",
+    "wide": "wide"
+   }
+  },
+  "g3": {
+   "brief": "1891-graphic-eval/config/layers/briefs/g3.md",
+   "shots": {
+    "narrow": "narrow",
+    "wide": "wide"
+   }
+  },
+  "g4": {
+   "brief": "1891-graphic-eval/config/layers/briefs/g4.md",
+   "shots": {
+    "narrow": "narrow",
+    "wide": "wide"
+   }
+  }
+ },
+ "renderLayout": "l1-{case}/{case}__{trial}__{variant}/{shot}.png",
+ "rounds": [
+  1,
+  2
+ ],
+ "methods": [
+  "P"
+ ],
+ "prompts": {
+  "note": "run-eval.mjsが読む#1835のprompts/（変えない）。sha256は2026-11-30の値",
+  "P.txt": "a9ac9e76256dee77510ccf6ed83f45f44b3b18249ad56f940da872e4642ffaaa",
+  "common-head-codex.txt": "e15cefa2cac51515d6664a3e0397fe798f46cb6a768cdfac561abef467b1d7b4"
+ },
+ "budget": {
+  "capUsd": 20,
+  "projectionLimitUsd": 20,
+  "evaluator": "codex",
+  "note": "段2の枠20 USD。Fableを使わないので、USDの費用は生じない（Codexは費用を報告しない。subscriptionの内）。run-eval.mjsはfableの台帳だけを数える"
+ },
+ "retries": {
+  "default": 0,
+  "max": 1
+ },
+ "limits": {
+  "reasonMaxChars": 300,
+  "critiqueMaxChars": 800,
+  "codex": {
+   "P": {
+    "timeoutSec": 420
+   }
+  }
+ },
+ "evaluators": {
+  "codex": {
+   "command": "codex",
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "dryRun": {
+  "usdPerCall": {
+   "P": 0
+  }
+ },
+ "layer2": {
+  "base": "cal",
+  "variants": {
+   "text": {
+    "kind": "text",
+    "strength": "strong"
+   },
+   "edge": {
+    "kind": "edge",
+    "strength": "strong"
+   },
+   "style": {
+    "kind": "style",
+    "strength": "strong"
+   },
+   "decor": {
+    "kind": "decor",
+    "strength": "strong"
+   },
+   "control": {
+    "kind": "control",
+    "strength": null
+   }
+  },
+  "control": "control",
+  "minPairsPerCaseFraction": 0.5
+ },
+ "layer3": {
+  "pairs": {}
+ },
+ "seeds": {
+  "packets": "18910001"
+ },
+ "codexCalls": {
+  "max": 30,
+  "retriesPerCallMax": 1,
+  "maxWithRetries": 60,
+  "note": "3ケース×5組×2回＝30回（作れない劣化版は除く）"
+ }
+}

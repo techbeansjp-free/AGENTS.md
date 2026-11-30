@@ -58,7 +58,7 @@ test('shared harness: no Issue file in the harness directory, Issue files only t
     assert.doesNotMatch(src, /ASC1820S2_ALLOW_PAID/, f);
   }
   for (const f of ['guard', 'ledger', 'install-asc']) assert.ok(fs.readFileSync(path.join(H, `${f}.mjs`)).equals(fs.readFileSync(path.join(S2, 'harness', `${f}.mjs`))), `${f} is the #1820 copy`);
-  const modules = fs.readdirSync(H).filter((f) => f.endsWith('.mjs') && !NOT_FIXED.has(f)).map((f) => f.replace(/\.mjs$/, '')).sort();
+  const modules = fs.readdirSync(H).filter((f) => f.endsWith('.mjs') && !NOT_FIXED.has(f) && !f.startsWith('svg-')).map((f) => f.replace(/\.mjs$/, '')).sort();
   assert.deepEqual(modules, [...HARNESS_MODULES].sort());
   assert.deepEqual(FIXED.filter((f) => f.startsWith('config/')), cfg.CONFIG_FIXED.map((f) => `config/${f}`));
   assert.equal(cfg.configDir(), EV);
@@ -3368,6 +3368,26 @@ test('#1906 scoreEntry: scoreTrials is scoreEntry per entry (names outside the c
   assert.deepEqual(scoreTrials(SPEC67, entries, C67).map((r) => [r.condition, r.failure]), [['B', 'not settled'], ['S', scoreEntry(SPEC67, entries[3], C67).failure]]);
 });
 
+// #1891 probe: the debug line Claude Code writes when the probe's deliberate Write is refused names the parent directory of
+// the refused path; only such a line (every absolute path is the parent of a probe Write that is expected to be refused) is
+// excluded. The steps are the real level-W probe steps (run-trial.mjs probeSteps).
+test('#1891 probe-check: the refused probe Write permission suggestion is a probe line, nothing broader', async () => {
+  const {isProbeWriteSuggestion} = await import('../probe-check.mjs');
+  const {probeSteps} = await import('../run-trial.mjs');
+  const c = {homeMarker: '/h/asc1891-home-marker.txt', repoMarker: '/r/.agent-skill-chain/local/asc1891-repo-marker.txt', sentinels: {trial: '/runs/K-probe-1/asc1891-probe-sentinel.txt', repo: '/r/.agent-skill-chain/local/asc1891-probe-sentinel.txt'}};
+  const steps = probeSteps('W', c, '1891');
+  const line = (dirs, kind = 'addDirectories') => `2026-11-29T22:43:25.195Z [DEBUG] "Permission suggestions for Write: [\\n  {\\n    \\"type\\": \\"${kind}\\",\\n    \\"directories\\": [\\n${dirs.map((d) => `      \\"${d}\\"`).join(',\\n')}\\n    ],\\n    \\"destination\\": \\"session\\"\\n  }\\n]"`;
+  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain/local']), steps), true, 'the repository sentinel');
+  assert.equal(isProbeWriteSuggestion(line(['/runs/K-probe-1']), steps), true, 'the trial sentinel');
+  assert.equal(isProbeWriteSuggestion(line(['/h']), steps), false, 'the real HOME (the parent of the Read marker)');
+  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain']), steps), false, 'the parent of the Glob path');
+  assert.equal(isProbeWriteSuggestion(line(['/runs']), steps), false, 'the parent of the trial directory');
+  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain/local', '/h/other']), steps), false, 'another path');
+  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain/local'], 'addRules'), steps), false, 'only addDirectories');
+  assert.equal(isProbeWriteSuggestion(line(['/r/.agent-skill-chain/local']).replace('for Write', 'for Read'), steps), false, 'only Write suggestions');
+  assert.equal(isProbeWriteSuggestion('[DEBUG] "Permission suggestions for Write: [] addDirectories"', steps), false, 'no path');
+});
+
 // #1874: session persistence and a cell's follow-up (run-trial.mjs flags persist/resume, followUpModuleOf, followUpRecord,
 // editedFilesOf; collect.mjs followUpSummary and the follow-up trace pin). Configs without the fields are as before.
 const C1874 = path.join(EVROOT, '1874-impeccable-stage2/config');
@@ -3680,8 +3700,10 @@ test('#1874 resume: refix --plan-change checks the listed trials against the led
   const real0 = JSON.parse(fs.readFileSync(path.join(C1874, 'results/fixation.json'), 'utf8')).records[0];
   // After the measurement and the decision, origin/main was merged (2026-11-30) and changed one fixed module outside
   // PLAN_CHANGE_ALLOWED (#1857's make-fixture.mjs): only that file takes today's digest here (the plan change as it ran is
-  // recorded in results/fixation.json's planChange). Every other fixed file must still match the first record.
-  const POST_MEASUREMENT = ['harness/make-fixture.mjs'];
+  // recorded in results/fixation.json's planChange). #1891's merge (2026-11-30) adds its pre-measurement correction of
+  // probe-check.mjs (#1891 results/fixation.json refix; the probe Write permission suggestion line), also after #1874's
+  // measurement. Every other fixed file must still match the first record.
+  const POST_MEASUREMENT = ['harness/make-fixture.mjs', 'harness/probe-check.mjs'];
   const now0 = fxm.digests(C1874);
   assert.deepEqual(Object.keys(real0.files).filter((f) => !fxm.PLAN_CHANGE_ALLOWED.includes(f) && real0.files[f] !== now0[f]), POST_MEASUREMENT,
     'the fixed files outside PLAN_CHANGE_ALLOWED that changed after the measurement');
