@@ -173,9 +173,8 @@ async function main() {
     const {fps, durationSec} = obs.used, N = obs.n = Math.round(durationSec * fps);
     // 2-4. render and observe
     stage = 'render';
-    // --run-all-compositor-stages-before-draw: a screenshot waits until every tile is rastered. #1892: on a busy host the
-    // second render of pages that are pure functions of time differed from the first (K-v1-1, B-v2-1), which the same
-    // pages did not show on a quiet host (checked: every frame, every 5th frame, twice, all equal), a tool defect.
+    // --run-all-compositor-stages-before-draw: a screenshot waits until every compositor stage is done (#1892; added while
+    // looking for the cause of the reproducibility defect below, kept as it is harmless).
     browser = await chromium.launch({args: ['--disable-gpu', '--font-render-hinting=none', '--run-all-compositor-stages-before-draw']});
     const rec = {aborted: [], missing: [], allowed: 0, console: [], pageErrors: []};
     const p = await openPage(browser, job, obs.used, rec);
@@ -216,11 +215,16 @@ async function main() {
     // Every frame is stepped through as in the first render (the same clock steps, renderAt calls and seeks); only the
     // sampled ones are captured and compared.
     const want = new Set(sampled);
+    // #1892: the observation of the DOM after each frame (OBSERVE) is run here too: without it the second render's pixels
+    // differed from the first one's on pages that are pure functions of time (checked: the first render's steps with the
+    // observation vs every 5th frame without it differed at frame 205 of B-v2-1; every 5th frame with it was equal).
     for (let i = 0; i < N; i++) {
       await frameAt(q, i / fps, errs2, i);
-      if (!want.has(i)) continue;
-      const b = await q.page.screenshot({type: 'png', caret: 'hide', timeout: SHOT_MS}), a = fs.readFileSync(path.join(frameDir, `f${String(i).padStart(5, '0')}.png`));
-      if (sha(a) !== sha(b) && !samePixels(decodePng(a), decodePng(b))) { firstDiff = i; break; }
+      if (want.has(i)) {
+        const b = await q.page.screenshot({type: 'png', caret: 'hide', timeout: SHOT_MS}), a = fs.readFileSync(path.join(frameDir, `f${String(i).padStart(5, '0')}.png`));
+        if (sha(a) !== sha(b) && !samePixels(decodePng(a), decodePng(b))) { firstDiff = i; break; }
+      }
+      await q.page.evaluate(OBSERVE);
     }
     await q.ctx.close();
     obs.repro = {sampled: sampled.length, equal: firstDiff === null, firstDiffFrame: firstDiff};
