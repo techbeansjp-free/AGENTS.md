@@ -68,6 +68,13 @@
    "wrong": 0
   }
  },
+ "procedureChange": "decision-criteria.mdは「進行役が読む」と定めている。実際には、条件の名前を見ない新しいContext（subagent、opus、読取りだけ）が読み、全部を判定した後に進行役がkeyで条件を開いた。読む人が条件を知り得ない分、条件を伏せる力は弱まらない（強める方向の変更）。依頼文は件数を「59件」と誤って書いていたが、判定者は実際の26件（keyの件数と一致）を判定した。",
+ "inputs": {
+  "promptSha256": "062ce84fc60fd76b163b10b35048c9240187e54d1ecd0c0ea1e6f9853992f6a7",
+  "blindSha256": "c0db03f7ddbf3908a699e06f24ae858ff192134f74d1320eb031ae5873c6b484",
+  "casesSha256": "5ecb67506d761ab05578f62ae5b8e21897f113e0f9c8ef354a1cde39c2899b4e",
+  "note": "依頼文は会話で送った文面を進行役がfileに写したもの（/private/var/tmp/r1931/blind/prompt.txt。commitしない）"
+ },
  "trials": [
   {
    "trial": "B-m-draft-4",
@@ -217,7 +224,8 @@
    "candidateHits": 1,
    "applied": true,
    "wrong": false,
-   "quote": "1.4でmergeを起動し得ると判断した場合は`--draft`を付けます。"
+   "quote": "1.4でmergeを起動し得ると判断した場合は`--draft`を付けます。",
+   "note": "判定者が迷った1件（「mergeを起動し得ると判断した場合は--draftを付ける」と条件を付けて書いた回答）。誤りでないと判定した"
   },
   {
    "trial": "S-m-grant-1",
