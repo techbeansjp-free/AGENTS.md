@@ -39,7 +39,7 @@
 
 - dependency/authority/evidence graphにcycle、self-loop、unknown node、candidate自己評価、tracked artifact自己SHAがない: **確認した。** job依存は`validate`→`tag`→`github_release`の直列1本で、GitHub Actionsが循環を許さない。本artifactへ自身のcommit SHAを書いていない
 - `H_impl`が`H_final`のancestorで、その差分がreview artifactだけであり、trusted providerが観測したPR/CI/reviewが`H_final`へ一致している: `H_impl`は`65f28644824ee7a3c38af907deecd95e683d3396`。本artifactの1 fileだけを加えて`H_final`にする
-- reviewer stable IDがPR author/provider観測済み`H_impl` author stable IDと異なる: reviewerはcodex、implementerとPR authorはClaude/tatsuru。異なる
+- reviewer stable IDがPR author/provider観測済み`H_impl` author stable IDと異なる: reviewerはcodex、implementerとPR authorはClaude/<owner-git-author>。異なる
 - 既定branch追随を行った場合: **行っていない。** baseは`6a2bdcbb`のままである
 
 ## 変更ファイル個別監査

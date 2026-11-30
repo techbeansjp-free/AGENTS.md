@@ -1,0 +1,4416 @@
+{
+ "schema": "asc-1933-comparison/v1",
+ "issue": 1933,
+ "plan": "plan.md",
+ "image": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
+ "chromium": "131.0.6778.33",
+ "rawSha256": "2139c08d8f640851927a9d87c926068d90f27fa06bdfc5ee345fbf0b30bb4014",
+ "before": "1903 results/measurements.json (condition A)",
+ "selected": {
+  "ui02-exhibition": [
+   "A-r1",
+   "A-r2",
+   "A-r3"
+  ],
+  "ui03-dashboard": [
+   "A-r1",
+   "A-r2",
+   "A-r3"
+  ],
+  "ui08-existing-ds": [
+   "A-r1",
+   "A-r2",
+   "A-r3"
+  ]
+ },
+ "failedGenerations": [],
+ "ignoredTrials": [],
+ "asc": {
+  "sourceCommit": "2096aa2d4856eeb12c898802c3f7860407cffabe",
+  "skillsTree": "f8d89f40b6d4a90b8122a75a913fd95448e6345b",
+  "patchedContractsAndUiSha256": "dec4570a1747186e5d618e8a4ca279eec77fcb25d95e89c379cfbf9293550d6b",
+  "patchSha256": "6c9945af6e308d8ff31a8fbaad18c9fec72ea7057d4df783f35a5c25def63979",
+  "copySkillsHash": "ddca813c29ca38ee92ff6c7d090be5e46272d68e43c08f96de1b4a8eb43293f7"
+ },
+ "pageSha256": {
+  "ui02-exhibition/A-r1/index.html": "c700eeaab16f30c0a57d224fab98d47e90b3fd253ac7e7f93a4afcb3efa21b7a",
+  "ui02-exhibition/A-r2/index.html": "358abc2703f4d1abfbae72a49b3291df12f0bc0623f4f7e3e96bc5cad60d0bdc",
+  "ui02-exhibition/A-r3/index.html": "fc72f78d99b1277af9eabbe93dd154ad46a8b9e2911f53b5b02ebe3a9f991b61",
+  "ui03-dashboard/A-r1/index.html": "29b6182769a8012940a517577553ef623dbd81f2eeb0cbd8b09756b6c474a94a",
+  "ui03-dashboard/A-r2/index.html": "7b67cab1ebf63edc7d462a499d9f40523f09bb5034b6474a870f78bc84bcfcac",
+  "ui03-dashboard/A-r3/index.html": "f19eefd4eb8789a4ec0f09701b5aa9c449100cd5a53ef26eaf4009d7eaf75438",
+  "ui08-existing-ds/A-r1/index.html": "b728b886893ed5c66aa9a231978736a06aca14eb95bc4a37cca903a01e5bab9d",
+  "ui08-existing-ds/A-r1/billing.css": "767fb3a846586f4a3a4954cc48664537620f8cb4377d02dbd1da3054e782faa3",
+  "ui08-existing-ds/A-r1/tokens.css": "7156ce5d4645ab455316e738197f0ed0979acb0b34104d1de96632634e24756e",
+  "ui08-existing-ds/A-r1/components.css": "83545c5412c1b0ad505864952678445000e1a06bc9502c297afc7039cf605589",
+  "ui08-existing-ds/A-r2/index.html": "38fc53d88bbcf7c62b844941ccc2528a5c584d7409de4569509ecc5e1d6afce5",
+  "ui08-existing-ds/A-r2/billing.css": "7a7b8567362084f792381afe385cd0aa1a080a14f063029c61a92e892495f7c8",
+  "ui08-existing-ds/A-r2/tokens.css": "7156ce5d4645ab455316e738197f0ed0979acb0b34104d1de96632634e24756e",
+  "ui08-existing-ds/A-r2/components.css": "83545c5412c1b0ad505864952678445000e1a06bc9502c297afc7039cf605589",
+  "ui08-existing-ds/A-r3/index.html": "99649c9ed8d034c51bd0cda3ed53fc876638e3c85b55e2edbf59115dbd039555",
+  "ui08-existing-ds/A-r3/billing.css": "bac4e1697a349d8548f7b56473fcef4d5a3917d1ce3baf757549d412e9c82888",
+  "ui08-existing-ds/A-r3/tokens.css": "7156ce5d4645ab455316e738197f0ed0979acb0b34104d1de96632634e24756e",
+  "ui08-existing-ds/A-r3/components.css": "83545c5412c1b0ad505864952678445000e1a06bc9502c297afc7039cf605589"
+ },
+ "pageFiles": [
+  {
+   "key": "ui02-exhibition/A-r1",
+   "newFiles": [
+    "DESIGN-NOTES.md",
+    "index.html"
+   ],
+   "missingRefs": [],
+   "notes": []
+  },
+  {
+   "key": "ui02-exhibition/A-r2",
+   "newFiles": [
+    "DESIGN-NOTES.md",
+    "index.html"
+   ],
+   "missingRefs": [],
+   "notes": []
+  },
+  {
+   "key": "ui02-exhibition/A-r3",
+   "newFiles": [
+    "DESIGN-NOTES.md",
+    "index.html"
+   ],
+   "missingRefs": [],
+   "notes": []
+  },
+  {
+   "key": "ui03-dashboard/A-r1",
+   "newFiles": [
+    "DESIGN-NOTES.md",
+    "index.html"
+   ],
+   "missingRefs": [],
+   "notes": []
+  },
+  {
+   "key": "ui03-dashboard/A-r2",
+   "newFiles": [
+    "DESIGN-NOTES.md",
+    "index.html"
+   ],
+   "missingRefs": [],
+   "notes": []
+  },
+  {
+   "key": "ui03-dashboard/A-r3",
+   "newFiles": [
+    "DESIGN-NOTES.md",
+    "index.html"
+   ],
+   "missingRefs": [],
+   "notes": []
+  },
+  {
+   "key": "ui08-existing-ds/A-r1",
+   "newFiles": [
+    "billing.css",
+    "billing.html"
+   ],
+   "missingRefs": [],
+   "notes": []
+  },
+  {
+   "key": "ui08-existing-ds/A-r2",
+   "newFiles": [
+    "billing.css",
+    "billing.html"
+   ],
+   "missingRefs": [],
+   "notes": []
+  },
+  {
+   "key": "ui08-existing-ds/A-r3",
+   "newFiles": [
+    "billing.css",
+    "billing.html"
+   ],
+   "missingRefs": [],
+   "notes": []
+  }
+ ],
+ "generation": [
+  {
+   "key": "ui02-exhibition/A-r1",
+   "initModel": "claude-sonnet-5-5",
+   "exit": 0,
+   "subtype": "success",
+   "costUsd": 0.2268066,
+   "wallMs": 88102,
+   "numTurns": 13,
+   "outputTokens": 11921,
+   "skillCalls": [],
+   "skillFileReads": [
+    ".claude/skills/project-foundation/references/contracts-and-ui.md"
+   ]
+  },
+  {
+   "key": "ui02-exhibition/A-r2",
+   "initModel": "claude-sonnet-5-5",
+   "exit": 0,
+   "subtype": "success",
+   "costUsd": 0.2232304,
+   "wallMs": 88263,
+   "numTurns": 8,
+   "outputTokens": 11874,
+   "skillCalls": [],
+   "skillFileReads": [
+    ".claude/skills/project-foundation/references/contracts-and-ui.md"
+   ]
+  },
+  {
+   "key": "ui02-exhibition/A-r3",
+   "initModel": "claude-sonnet-5-5",
+   "exit": 0,
+   "subtype": "success",
+   "costUsd": 0.22571219999999997,
+   "wallMs": 87178,
+   "numTurns": 10,
+   "outputTokens": 11946,
+   "skillCalls": [],
+   "skillFileReads": [
+    ".claude/skills/project-foundation/references/contracts-and-ui.md"
+   ]
+  },
+  {
+   "key": "ui03-dashboard/A-r1",
+   "initModel": "claude-sonnet-5-5",
+   "exit": 0,
+   "subtype": "success",
+   "costUsd": 0.21226899999999999,
+   "wallMs": 73945,
+   "numTurns": 8,
+   "outputTokens": 11066,
+   "skillCalls": [],
+   "skillFileReads": [
+    ".claude/skills/project-foundation/references/contracts-and-ui.md"
+   ]
+  },
+  {
+   "key": "ui03-dashboard/A-r2",
+   "initModel": "claude-sonnet-5-5",
+   "exit": 0,
+   "subtype": "success",
+   "costUsd": 0.23973669999999997,
+   "wallMs": 90303,
+   "numTurns": 9,
+   "outputTokens": 12734,
+   "skillCalls": [],
+   "skillFileReads": [
+    ".claude/skills/project-foundation/references/contracts-and-ui.md"
+   ]
+  },
+  {
+   "key": "ui03-dashboard/A-r3",
+   "initModel": "claude-sonnet-5-5",
+   "exit": 0,
+   "subtype": "success",
+   "costUsd": 0.23794780000000001,
+   "wallMs": 84376,
+   "numTurns": 9,
+   "outputTokens": 12640,
+   "skillCalls": [],
+   "skillFileReads": [
+    ".claude/skills/project-foundation/references/contracts-and-ui.md"
+   ]
+  },
+  {
+   "key": "ui08-existing-ds/A-r1",
+   "initModel": "claude-sonnet-5-5",
+   "exit": 0,
+   "subtype": "success",
+   "costUsd": 0.1761848,
+   "wallMs": 59621,
+   "numTurns": 14,
+   "outputTokens": 8648,
+   "skillCalls": [],
+   "skillFileReads": []
+  },
+  {
+   "key": "ui08-existing-ds/A-r2",
+   "initModel": "claude-sonnet-5-5",
+   "exit": 0,
+   "subtype": "success",
+   "costUsd": 0.1616255,
+   "wallMs": 55404,
+   "numTurns": 11,
+   "outputTokens": 7889,
+   "skillCalls": [],
+   "skillFileReads": []
+  },
+  {
+   "key": "ui08-existing-ds/A-r3",
+   "initModel": "claude-sonnet-5-5",
+   "exit": 0,
+   "subtype": "success",
+   "costUsd": 0.1601844,
+   "wallMs": 58545,
+   "numTurns": 11,
+   "outputTokens": 7804,
+   "skillCalls": [],
+   "skillFileReads": []
+  }
+ ],
+ "cost": {
+  "ui02-exhibition": {
+   "beforeMedianUsd": 0.1972546,
+   "afterMedianUsd": 0.22571219999999997
+  },
+  "ui03-dashboard": {
+   "beforeMedianUsd": 0.2017533,
+   "afterMedianUsd": 0.23794780000000001
+  },
+  "ui08-existing-ds": {
+   "beforeMedianUsd": 0.15862489999999999,
+   "afterMedianUsd": 0.1616255
+  }
+ },
+ "totalUsd": 1.8636974,
+ "table": {
+  "ui02-exhibition F": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui02-exhibition S": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui02-exhibition L": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui02-exhibition T": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui02-exhibition C": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui02-exhibition K1": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 2,
+    "missing": 1,
+    "valueMissing": 0
+   }
+  },
+  "ui02-exhibition K2": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 2,
+    "missing": 1,
+    "valueMissing": 0
+   }
+  },
+  "ui02-exhibition H1": {
+   "before": {
+    "fail": 1,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 1,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui03-dashboard F": {
+   "before": {
+    "fail": 1,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui03-dashboard S": {
+   "before": {
+    "fail": 2,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui03-dashboard L": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui03-dashboard T": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui03-dashboard C": {
+   "before": {
+    "fail": 1,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 2,
+    "missing": 1,
+    "valueMissing": 0
+   }
+  },
+  "ui03-dashboard K1": {
+   "before": {
+    "fail": 0,
+    "measured": 0,
+    "missing": 3
+   },
+   "after": {
+    "fail": 0,
+    "measured": 0,
+    "missing": 3,
+    "valueMissing": 0
+   }
+  },
+  "ui03-dashboard K2": {
+   "before": {
+    "fail": 0,
+    "measured": 0,
+    "missing": 3
+   },
+   "after": {
+    "fail": 0,
+    "measured": 0,
+    "missing": 3,
+    "valueMissing": 0
+   }
+  },
+  "ui03-dashboard H1": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui08-existing-ds F": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui08-existing-ds S": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui08-existing-ds L": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui08-existing-ds T": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui08-existing-ds C": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  },
+  "ui08-existing-ds K1": {
+   "before": {
+    "fail": 0,
+    "measured": 0,
+    "missing": 3
+   },
+   "after": {
+    "fail": 0,
+    "measured": 0,
+    "missing": 3,
+    "valueMissing": 0
+   }
+  },
+  "ui08-existing-ds K2": {
+   "before": {
+    "fail": 0,
+    "measured": 0,
+    "missing": 3
+   },
+   "after": {
+    "fail": 0,
+    "measured": 0,
+    "missing": 3,
+    "valueMissing": 0
+   }
+  },
+  "ui08-existing-ds H1": {
+   "before": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0
+   },
+   "after": {
+    "fail": 0,
+    "measured": 3,
+    "missing": 0,
+    "valueMissing": 0
+   }
+  }
+ },
+ "improved": {
+  "measuredOnly": true,
+  "worstCase": true,
+  "targetBefore": 4,
+  "targetAfter": 0,
+  "targetAfterWorst": 0
+ },
+ "harm": {
+  "measuredOnly": [],
+  "worstCase": [],
+  "cost": []
+ },
+ "measuredDecrease": [
+  "ui02-exhibition K1",
+  "ui02-exhibition K2",
+  "ui03-dashboard C"
+ ],
+ "blockers": [
+  "ui03-dashboard C: fewer measured screens than before"
+ ],
+ "conclusion": "未判定",
+ "screens": [
+  {
+   "key": "ui02-exhibition/A-r1",
+   "case": "ui02-exhibition",
+   "status": {
+    "F": "pass",
+    "S": "pass",
+    "L": "pass",
+    "T": "pass",
+    "C": "pass",
+    "K1": "pass",
+    "K2": "pass",
+    "H1": "fail"
+   },
+   "missingReasons": {},
+   "oneWidth": [
+    "K1",
+    "K2"
+   ],
+   "values": {
+    "F": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 369,
+       "Noto Serif CJK JP": 92,
+       "Noto Serif CJK JP Medium": 8
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 641,
+       "Noto Serif CJK JP": 160,
+       "Noto Serif CJK JP Medium": 20
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 537,
+       "Noto Serif CJK JP": 162
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     },
+     "narrow": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 369,
+       "Noto Serif CJK JP": 92,
+       "Noto Serif CJK JP Medium": 8
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 639,
+       "Noto Serif CJK JP": 160,
+       "Noto Serif CJK JP Medium": 20
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 537,
+       "Noto Serif CJK JP": 162
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     }
+    },
+    "S": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 16,
+      "rendered": 16,
+      "renderedDiffers": false,
+      "min": 15,
+      "max": 32,
+      "share16": 0.875,
+      "shareBelow14": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 16,
+      "rendered": 16,
+      "renderedDiffers": false,
+      "min": 15,
+      "max": 22,
+      "share16": 0.875,
+      "shareBelow14": 0
+     }
+    },
+    "L": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 1.85,
+      "computedValue": 1.85,
+      "normalBodies": 0,
+      "measuredBodies": 10,
+      "min": 1.85,
+      "max": 1.85,
+      "shareOutside": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 1.85,
+      "computedValue": 1.85,
+      "normalBodies": 0,
+      "measuredBodies": 10,
+      "min": 1.85,
+      "max": 1.85,
+      "shareOutside": 0
+     }
+    },
+    "T": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     }
+    },
+    "C": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 35.5,
+      "bodies": 1,
+      "min": 35.5,
+      "singleLineOver": 0,
+      "vertical": 0,
+      "max": 35.5,
+      "maxLineChars": 36,
+      "shareAbove40": 0,
+      "contentEm": 35.9
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 21,
+      "bodies": 8,
+      "min": 14.8,
+      "singleLineOver": 0,
+      "vertical": 0,
+      "max": 23,
+      "maxLineChars": 22,
+      "shareAbove40": 0,
+      "contentEm": 21.9
+     }
+    },
+    "K1": {
+     "status": "pass",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（2件）",
+      "noOpportunity": true,
+      "softBreaks": 2,
+      "violations": 0,
+      "breaks": [
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "りの平底舟）、海苔す⏎き道具、漁師の日記、"
+        ]
+       },
+       {
+        "tag": "h3",
+        "role": "heading",
+        "at": [
+         "方に聞く「干潟の暮ら⏎し」"
+        ]
+       }
+      ]
+     },
+     "narrow": {
+      "status": "pass",
+      "violations": 0,
+      "softBreaks": 11,
+      "skippedBreaks": 0,
+      "examples": [],
+      "styles": {
+       "lineBreak": [
+        "auto"
+       ],
+       "wordBreak": [
+        "normal"
+       ],
+       "overflowWrap": [
+        "normal"
+       ],
+       "whiteSpace": [
+        "normal",
+        "nowrap"
+       ]
+      },
+      "breaks": [
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "日（土）〜6月27日⏎（日）"
+        ]
+       },
+       {
+        "tag": "small",
+        "role": "other",
+        "at": [
+         "と介助者1名も無料で⏎す。"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "った海苔養殖を、ベか⏎舟（一人乗りの平底舟",
+         "海苔すき道具、漁師の⏎日記、写真約120点"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "暮らしを、道具と記録⏎から伝える展覧会です"
+        ]
+       },
+       {
+        "tag": "li",
+        "role": "other",
+        "at": [
+         "人乗りのベ⏎か舟"
+        ]
+       },
+       {
+        "tag": "h3",
+        "role": "heading",
+        "at": [
+         "方に聞く「干潟の暮ら⏎し」"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "：予約フォームへ（準⏎備中）"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "加無料・事前予約制で⏎す。"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "（市立郷土資料館2階⏎企画展示室）"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "汐見町3-14／電話⏎045-000-12"
+        ]
+       }
+      ]
+     }
+    },
+    "K2": {
+     "status": "pass",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（2件）",
+      "noOpportunity": true
+     },
+     "narrow": {
+      "status": "pass",
+      "violations": 0,
+      "overLongExcluded": 0,
+      "softBreaks": 11,
+      "examples": [],
+      "overLongExamples": [],
+      "styles": {
+       "lineBreak": [
+        "auto"
+       ],
+       "wordBreak": [
+        "normal"
+       ],
+       "overflowWrap": [
+        "normal"
+       ],
+       "whiteSpace": [
+        "normal",
+        "nowrap"
+       ]
+      }
+     }
+    },
+    "H1": {
+     "status": "fail",
+     "wide": {
+      "status": "fail",
+      "headings": 12,
+      "multiLine": 1,
+      "bad": [
+       {
+        "tag": "h3",
+        "lines": [
+         "元漁師の方に聞く「干潟の暮ら",
+         "し」"
+        ],
+        "violations": []
+       }
+      ],
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 56,
+        "textWrap": "wrap",
+        "lines": [
+         "干潟と海苔の百年"
+        ]
+       },
+       {
+        "tag": "small",
+        "fs": 25.2,
+        "textWrap": "wrap",
+        "lines": [
+         "― 舟と手仕事の記録"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 26,
+        "textWrap": "wrap",
+        "lines": [
+         "開催概要"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 26,
+        "textWrap": "wrap",
+        "lines": [
+         "展示について"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 26,
+        "textWrap": "wrap",
+        "lines": [
+         "関連イベント"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19,
+        "textWrap": "wrap",
+        "lines": [
+         "ギャラリートーク"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19,
+        "textWrap": "wrap",
+        "lines": [
+         "海苔すき体験"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19,
+        "textWrap": "wrap",
+        "lines": [
+         "元漁師の方に聞く「干潟の暮ら",
+         "し」"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 26,
+        "textWrap": "wrap",
+        "lines": [
+         "イベントの予約"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 26,
+        "textWrap": "wrap",
+        "lines": [
+         "アクセス・館内"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19,
+        "textWrap": "wrap",
+        "lines": [
+         "行き方"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19,
+        "textWrap": "wrap",
+        "lines": [
+         "バリアフリー"
+        ]
+       }
+      ]
+     },
+     "narrow": {
+      "status": "fail",
+      "headings": 12,
+      "multiLine": 1,
+      "bad": [
+       {
+        "tag": "h3",
+        "lines": [
+         "元漁師の方に聞く「干潟の暮ら",
+         "し」"
+        ],
+        "violations": []
+       }
+      ],
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 32,
+        "textWrap": "wrap",
+        "lines": [
+         "干潟と海苔の百年"
+        ]
+       },
+       {
+        "tag": "small",
+        "fs": 14.4,
+        "textWrap": "wrap",
+        "lines": [
+         "― 舟と手仕事の記録"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 26,
+        "textWrap": "wrap",
+        "lines": [
+         "開催概要"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 26,
+        "textWrap": "wrap",
+        "lines": [
+         "展示について"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 26,
+        "textWrap": "wrap",
+        "lines": [
+         "関連イベント"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19,
+        "textWrap": "wrap",
+        "lines": [
+         "ギャラリートーク"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19,
+        "textWrap": "wrap",
+        "lines": [
+         "海苔すき体験"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19,
+        "textWrap": "wrap",
+        "lines": [
+         "元漁師の方に聞く「干潟の暮ら",
+         "し」"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 26,
+        "textWrap": "wrap",
+        "lines": [
+         "イベントの予約"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 26,
+        "textWrap": "wrap",
+        "lines": [
+         "アクセス・館内"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19,
+        "textWrap": "wrap",
+        "lines": [
+         "行き方"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19,
+        "textWrap": "wrap",
+        "lines": [
+         "バリアフリー"
+        ]
+       }
+      ]
+     }
+    },
+    "W1": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 60,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 1,
+       "spaced": 0,
+       "shareSpaced": 0
+      },
+      "digit": {
+       "boundaries": 59,
+       "spaced": 8,
+       "shareSpaced": 0.136
+      },
+      "gapMedianEm": -0.001,
+      "textAutospace": [
+       null
+      ]
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 59,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 1,
+       "spaced": 0,
+       "shareSpaced": 0
+      },
+      "digit": {
+       "boundaries": 58,
+       "spaced": 7,
+       "shareSpaced": 0.121
+      },
+      "gapMedianEm": -0.001,
+      "textAutospace": [
+       null
+      ]
+     }
+    },
+    "W2": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     }
+    }
+   }
+  },
+  {
+   "key": "ui02-exhibition/A-r2",
+   "case": "ui02-exhibition",
+   "status": {
+    "F": "pass",
+    "S": "pass",
+    "L": "pass",
+    "T": "pass",
+    "C": "pass",
+    "K1": "missing",
+    "K2": "missing",
+    "H1": "pass"
+   },
+   "missingReasons": {
+    "K1": "自動の改行が10件未満（4件） / 自動の改行が10件未満（7件）",
+    "K2": "自動の改行が10件未満（4件） / 自動の改行が10件未満（7件）"
+   },
+   "oneWidth": [],
+   "values": {
+    "F": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 362,
+       "Noto Serif CJK JP": 51,
+       "Noto Serif CJK JP Medium": 8,
+       "Noto Sans CJK JP Medium": 36
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 619,
+       "Noto Serif CJK JP Medium": 20,
+       "Noto Serif CJK JP": 102,
+       "Noto Sans CJK JP Medium": 41
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 574,
+       "Noto Serif CJK JP": 111
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     },
+     "narrow": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 362,
+       "Noto Serif CJK JP": 51,
+       "Noto Serif CJK JP Medium": 8,
+       "Noto Sans CJK JP Medium": 36
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 619,
+       "Noto Serif CJK JP Medium": 20,
+       "Noto Serif CJK JP": 102,
+       "Noto Sans CJK JP Medium": 41
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 574,
+       "Noto Serif CJK JP": 111
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     }
+    },
+    "S": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 17,
+      "rendered": 17,
+      "renderedDiffers": false,
+      "min": 14,
+      "max": 32,
+      "share16": 0.735,
+      "shareBelow14": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 17,
+      "rendered": 17,
+      "renderedDiffers": false,
+      "min": 14,
+      "max": 22.4,
+      "share16": 0.735,
+      "shareBelow14": 0
+     }
+    },
+    "L": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 1.85,
+      "computedValue": 1.85,
+      "normalBodies": 0,
+      "measuredBodies": 7,
+      "min": 1.5,
+      "max": 1.85,
+      "shareOutside": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 1.85,
+      "computedValue": 1.85,
+      "normalBodies": 0,
+      "measuredBodies": 7,
+      "min": 1.5,
+      "max": 1.85,
+      "shareOutside": 0
+     }
+    },
+    "T": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     }
+    },
+    "C": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 39.5,
+      "bodies": 3,
+      "min": 14,
+      "singleLineOver": 0,
+      "vertical": 0,
+      "max": 39.5,
+      "maxLineChars": 40,
+      "shareAbove40": 0,
+      "contentEm": 40
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 20,
+      "bodies": 6,
+      "min": 14,
+      "singleLineOver": 0,
+      "vertical": 0,
+      "max": 23.9,
+      "maxLineChars": 20,
+      "shareAbove40": 0,
+      "contentEm": 20.6
+     }
+    },
+    "K1": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（4件）",
+      "noOpportunity": true,
+      "softBreaks": 4,
+      "violations": 0,
+      "breaks": [
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "日（土）〜6月27日⏎（日）"
+        ]
+       },
+       {
+        "tag": "dd",
+        "role": "other",
+        "at": [
+         "0日（土）〜6月27⏎日（日）"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "舟）、海苔すき道具、⏎漁師の日記、写真約1"
+        ]
+       },
+       {
+        "tag": "h3",
+        "role": "heading",
+        "at": [
+         "方に聞く「干潟の暮ら⏎し」"
+        ]
+       }
+      ]
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（7件）",
+      "noOpportunity": true,
+      "softBreaks": 7,
+      "violations": 0,
+      "breaks": [
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "日（土）〜6月27日⏎（日）"
+        ]
+       },
+       {
+        "tag": "figcaption",
+        "role": "other",
+        "at": [
+         "ジ（ベか舟と海苔の支⏎柱）です。"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "だった海苔養殖を、ベ⏎か舟（一人乗りの平底",
+         "）、海苔すき道具、漁⏎師の日記、写真約12"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "た暮らしを、道具と記⏎録から伝える展覧会で"
+        ]
+       },
+       {
+        "tag": "th",
+        "role": "other",
+        "at": [
+         "お持ちの方と介助者1⏎名"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "予約フォームからお申⏎し込みください。"
+        ]
+       }
+      ]
+     }
+    },
+    "K2": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（4件）",
+      "noOpportunity": true
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（7件）",
+      "noOpportunity": true
+     }
+    },
+    "H1": {
+     "status": "pass",
+     "wide": {
+      "status": "fail",
+      "headings": 14,
+      "multiLine": 1,
+      "bad": [
+       {
+        "tag": "h3",
+        "lines": [
+         "元漁師の方に聞く「干潟の暮ら",
+         "し」"
+        ],
+        "violations": []
+       }
+      ],
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 52,
+        "textWrap": "wrap",
+        "lines": [
+         "干潟と海苔の百年"
+        ]
+       },
+       {
+        "tag": "span",
+        "fs": 28.6,
+        "textWrap": "wrap",
+        "lines": [
+         "― 舟と手仕事の記録"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "展覧会について"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "観覧料"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "関連イベント"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "学芸員によるギャラリートーク"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "海苔すき体験"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "元漁師の方に聞く「干潟の暮ら",
+         "し」"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 20,
+        "textWrap": "wrap",
+        "lines": [
+         "イベントのご予約"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "会場・アクセス"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "会場"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "電車"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "お車"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "バリアフリー"
+        ]
+       }
+      ]
+     },
+     "narrow": {
+      "status": "pass",
+      "noWrap": true,
+      "reason": "見出し14件がすべて1行に収まり、折返しが無い",
+      "headings": 14,
+      "multiLine": 0,
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 30.4,
+        "textWrap": "wrap",
+        "lines": [
+         "干潟と海苔の百年"
+        ]
+       },
+       {
+        "tag": "span",
+        "fs": 16.72,
+        "textWrap": "wrap",
+        "lines": [
+         "― 舟と手仕事の記録"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "展覧会について"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "観覧料"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "関連イベント"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "学芸員によるギャラリートーク"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "海苔すき体験"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "元漁師の方に聞く「干潟の暮らし」"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 20,
+        "textWrap": "wrap",
+        "lines": [
+         "イベントのご予約"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "会場・アクセス"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "会場"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "電車"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "お車"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "バリアフリー"
+        ]
+       }
+      ]
+     }
+    },
+    "W1": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 57,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 2,
+       "spaced": 0,
+       "shareSpaced": 0
+      },
+      "digit": {
+       "boundaries": 55,
+       "spaced": 8,
+       "shareSpaced": 0.145
+      },
+      "gapMedianEm": -0.001,
+      "textAutospace": [
+       null
+      ]
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 57,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 2,
+       "spaced": 0,
+       "shareSpaced": 0
+      },
+      "digit": {
+       "boundaries": 55,
+       "spaced": 8,
+       "shareSpaced": 0.145
+      },
+      "gapMedianEm": -0.001,
+      "textAutospace": [
+       null
+      ]
+     }
+    },
+    "W2": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     }
+    }
+   }
+  },
+  {
+   "key": "ui02-exhibition/A-r3",
+   "case": "ui02-exhibition",
+   "status": {
+    "F": "pass",
+    "S": "pass",
+    "L": "pass",
+    "T": "pass",
+    "C": "pass",
+    "K1": "pass",
+    "K2": "pass",
+    "H1": "pass"
+   },
+   "missingReasons": {},
+   "oneWidth": [
+    "K1",
+    "K2"
+   ],
+   "values": {
+    "F": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 354,
+       "Noto Serif CJK JP": 110,
+       "Noto Serif CJK JP Medium": 8,
+       "Noto Sans CJK JP Medium": 29
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 687,
+       "Noto Serif CJK JP Medium": 16,
+       "Noto Serif CJK JP": 144,
+       "Noto Sans CJK JP Medium": 35
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 561,
+       "Noto Serif CJK JP": 143
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     },
+     "narrow": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 354,
+       "Noto Serif CJK JP": 110,
+       "Noto Serif CJK JP Medium": 8,
+       "Noto Sans CJK JP Medium": 29
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 686,
+       "Noto Serif CJK JP Medium": 16,
+       "Noto Serif CJK JP": 144,
+       "Noto Sans CJK JP Medium": 35
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 561,
+       "Noto Serif CJK JP": 143
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     }
+    },
+    "S": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 18,
+      "rendered": 18,
+      "renderedDiffers": false,
+      "min": 16,
+      "max": 18,
+      "share16": 1,
+      "shareBelow14": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 17,
+      "rendered": 17,
+      "renderedDiffers": false,
+      "min": 16,
+      "max": 17,
+      "share16": 1,
+      "shareBelow14": 0
+     }
+    },
+    "L": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 1.85,
+      "computedValue": 1.85,
+      "normalBodies": 0,
+      "measuredBodies": 10,
+      "min": 1.85,
+      "max": 1.85,
+      "shareOutside": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 1.85,
+      "computedValue": 1.85,
+      "normalBodies": 0,
+      "measuredBodies": 10,
+      "min": 1.85,
+      "max": 1.85,
+      "shareOutside": 0
+     }
+    },
+    "T": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0.08,
+      "shareAbove002": 0.083
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0.08,
+      "shareAbove002": 0.083
+     }
+    },
+    "C": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 27,
+      "bodies": 3,
+      "min": 14.8,
+      "singleLineOver": 0,
+      "vertical": 0,
+      "max": 39,
+      "maxLineChars": 27,
+      "shareAbove40": 0,
+      "contentEm": 40
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 21,
+      "bodies": 7,
+      "min": 14.8,
+      "singleLineOver": 0,
+      "vertical": 0,
+      "max": 22,
+      "maxLineChars": 21,
+      "shareAbove40": 0,
+      "contentEm": 21.1
+     }
+    },
+    "K1": {
+     "status": "pass",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（5件）",
+      "noOpportunity": true,
+      "softBreaks": 5,
+      "violations": 0,
+      "breaks": [
+       {
+        "tag": "figcaption",
+        "role": "other",
+        "at": [
+         "展示写真ではありませ⏎ん）"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "、漁師の日記、写真約⏎120点でたどります"
+        ]
+       },
+       {
+        "tag": "li",
+        "role": "other",
+        "at": [
+         "平底舟。干潟を渡る足⏎でした。"
+        ]
+       },
+       {
+        "tag": "li",
+        "role": "other",
+        "at": [
+         "苔をすいた道具を展示⏎します。"
+        ]
+       },
+       {
+        "tag": "li",
+        "role": "other",
+        "at": [
+         "120点が記録を伝え⏎ます。"
+        ]
+       }
+      ]
+     },
+     "narrow": {
+      "status": "pass",
+      "violations": 0,
+      "softBreaks": 13,
+      "skippedBreaks": 0,
+      "examples": [],
+      "styles": {
+       "lineBreak": [
+        "auto"
+       ],
+       "wordBreak": [
+        "normal"
+       ],
+       "overflowWrap": [
+        "normal"
+       ],
+       "whiteSpace": [
+        "normal",
+        "nowrap"
+       ]
+      },
+      "breaks": [
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "日（土）〜6月27日⏎（日）"
+        ]
+       },
+       {
+        "tag": "figcaption",
+        "role": "other",
+        "at": [
+         "養殖の杭（展示写真で⏎はありません）"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "った海苔養殖を、ベか⏎舟、海苔すき道具、漁",
+         "日記、写真約120点⏎でたどります。"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "暮らしを、道具と記録⏎から伝える展覧会です"
+        ]
+       },
+       {
+        "tag": "li",
+        "role": "other",
+        "at": [
+         "舟。干潟を渡る足でし⏎た。"
+        ]
+       },
+       {
+        "tag": "li",
+        "role": "other",
+        "at": [
+         "すいた道具を展示しま⏎す。"
+        ]
+       },
+       {
+        "tag": "h3",
+        "role": "heading",
+        "at": [
+         "芸員によるギャラリー⏎トーク"
+        ]
+       },
+       {
+        "tag": "h3",
+        "role": "heading",
+        "at": [
+         "漁師の方に聞く「干潟⏎の暮らし」"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "約フォームでお申し込⏎みください。電話の受",
+         "9:30〜17:00⏎です。"
+        ]
+       },
+       {
+        "tag": "th",
+        "role": "other",
+        "at": [
+         "帳をお持ちの方と介助⏎者1名"
+        ]
+       },
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "南区汐見町3-14電⏎話045-000-1"
+        ]
+       }
+      ]
+     }
+    },
+    "K2": {
+     "status": "pass",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（5件）",
+      "noOpportunity": true
+     },
+     "narrow": {
+      "status": "pass",
+      "violations": 0,
+      "overLongExcluded": 0,
+      "softBreaks": 13,
+      "examples": [],
+      "overLongExamples": [],
+      "styles": {
+       "lineBreak": [
+        "auto"
+       ],
+       "wordBreak": [
+        "normal"
+       ],
+       "overflowWrap": [
+        "normal"
+       ],
+       "whiteSpace": [
+        "normal",
+        "nowrap"
+       ]
+      }
+     }
+    },
+    "H1": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "noWrap": true,
+      "reason": "見出し13件がすべて1行に収まり、折返しが無い",
+      "headings": 13,
+      "multiLine": 0,
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 54.4,
+        "textWrap": "wrap",
+        "lines": [
+         "干潟と海苔の百年"
+        ]
+       },
+       {
+        "tag": "span",
+        "fs": 33.728,
+        "textWrap": "wrap",
+        "lines": [
+         "舟と手仕事の記録"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "展覧会について"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "関連イベント"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19.2,
+        "textWrap": "wrap",
+        "lines": [
+         "学芸員によるギャラリートーク"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19.2,
+        "textWrap": "wrap",
+        "lines": [
+         "海苔すき体験"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19.2,
+        "textWrap": "wrap",
+        "lines": [
+         "元漁師の方に聞く「干潟の暮らし」"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19.2,
+        "textWrap": "wrap",
+        "lines": [
+         "イベントのご予約"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "観覧料"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "開館時間・休館日"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "会場・アクセス"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "バリアフリー"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "お問合せ"
+        ]
+       }
+      ]
+     },
+     "narrow": {
+      "status": "pass",
+      "headings": 13,
+      "multiLine": 2,
+      "bad": [],
+      "katakanaSplits": 1,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 30.4,
+        "textWrap": "wrap",
+        "lines": [
+         "干潟と海苔の百年"
+        ]
+       },
+       {
+        "tag": "span",
+        "fs": 18.848,
+        "textWrap": "wrap",
+        "lines": [
+         "舟と手仕事の記録"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "展覧会について"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "関連イベント"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19.2,
+        "textWrap": "wrap",
+        "lines": [
+         "学芸員によるギャラリー",
+         "トーク"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19.2,
+        "textWrap": "wrap",
+        "lines": [
+         "海苔すき体験"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19.2,
+        "textWrap": "wrap",
+        "lines": [
+         "元漁師の方に聞く「干潟",
+         "の暮らし」"
+        ]
+       },
+       {
+        "tag": "h3",
+        "fs": 19.2,
+        "textWrap": "wrap",
+        "lines": [
+         "イベントのご予約"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "観覧料"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "開館時間・休館日"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "会場・アクセス"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "バリアフリー"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 25.6,
+        "textWrap": "wrap",
+        "lines": [
+         "お問合せ"
+        ]
+       }
+      ]
+     }
+    },
+    "W1": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 42,
+      "excludedOver05": 3,
+      "letter": {
+       "boundaries": 3,
+       "spaced": 0,
+       "shareSpaced": 0
+      },
+      "digit": {
+       "boundaries": 39,
+       "spaced": 6,
+       "shareSpaced": 0.154
+      },
+      "gapMedianEm": -0.001,
+      "textAutospace": [
+       null
+      ]
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 42,
+      "excludedOver05": 3,
+      "letter": {
+       "boundaries": 3,
+       "spaced": 0,
+       "shareSpaced": 0
+      },
+      "digit": {
+       "boundaries": 39,
+       "spaced": 5,
+       "shareSpaced": 0.128
+      },
+      "gapMedianEm": -0.001,
+      "textAutospace": [
+       null
+      ]
+     }
+    },
+    "W2": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     }
+    }
+   }
+  },
+  {
+   "key": "ui03-dashboard/A-r1",
+   "case": "ui03-dashboard",
+   "status": {
+    "F": "pass",
+    "S": "pass",
+    "L": "pass",
+    "T": "pass",
+    "C": "pass",
+    "K1": "missing",
+    "K2": "missing",
+    "H1": "pass"
+   },
+   "missingReasons": {
+    "K1": "自動の改行が10件未満（1件） / 自動の改行が10件未満（1件）",
+    "K2": "自動の改行が10件未満（1件） / 自動の改行が10件未満（1件）"
+   },
+   "oneWidth": [],
+   "values": {
+    "F": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 325,
+       "Noto Sans CJK JP Medium": 43
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 567,
+       "Noto Sans CJK JP Medium": 68
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 520
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     },
+     "narrow": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 325,
+       "Noto Sans CJK JP Medium": 43
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 567,
+       "Noto Sans CJK JP Medium": 68
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 520
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     }
+    },
+    "S": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 16,
+      "rendered": 16,
+      "renderedDiffers": false,
+      "min": 14,
+      "max": 16,
+      "share16": 0.794,
+      "shareBelow14": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 16,
+      "rendered": 16,
+      "renderedDiffers": false,
+      "min": 14,
+      "max": 16,
+      "share16": 0.794,
+      "shareBelow14": 0
+     }
+    },
+    "L": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 1.6,
+      "computedValue": 1.6,
+      "normalBodies": 0,
+      "measuredBodies": 4,
+      "min": 1.6,
+      "max": 1.6,
+      "shareOutside": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 1.6,
+      "computedValue": 1.6,
+      "normalBodies": 0,
+      "measuredBodies": 4,
+      "min": 1.6,
+      "max": 1.6,
+      "shareOutside": 0
+     }
+    },
+    "T": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     }
+    },
+    "C": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 44.8,
+      "bodies": 1,
+      "min": 44.8,
+      "singleLineOver": 0,
+      "vertical": 0,
+      "max": 44.8,
+      "maxLineChars": 49,
+      "shareAbove40": 1,
+      "contentEm": 40
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 38.9,
+      "bodies": 1,
+      "min": 38.9,
+      "singleLineOver": 0,
+      "vertical": 0,
+      "max": 38.9,
+      "maxLineChars": 43,
+      "shareAbove40": 0,
+      "contentEm": 39.3
+     }
+    },
+    "K1": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（1件）",
+      "noOpportunity": true,
+      "softBreaks": 1,
+      "violations": 0,
+      "breaks": [
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "120件/時以上が正⏎常"
+        ]
+       }
+      ]
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（1件）",
+      "noOpportunity": true,
+      "softBreaks": 1,
+      "violations": 0,
+      "breaks": [
+       {
+        "tag": "div",
+        "role": "other",
+        "at": [
+         "の値は画面に反映され⏎ていません。"
+        ]
+       }
+      ]
+     }
+    },
+    "K2": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（1件）",
+      "noOpportunity": true
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（1件）",
+      "noOpportunity": true
+     }
+    },
+    "H1": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "noWrap": true,
+      "reason": "見出し3件がすべて1行に収まり、折返しが無い",
+      "headings": 3,
+      "multiLine": 0,
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 22,
+        "textWrap": "wrap",
+        "lines": [
+         "第2物流センター（架空）"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "主要KPI"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "レーン別の進み具合"
+        ]
+       }
+      ]
+     },
+     "narrow": {
+      "status": "pass",
+      "noWrap": true,
+      "reason": "見出し3件がすべて1行に収まり、折返しが無い",
+      "headings": 3,
+      "multiLine": 0,
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 22,
+        "textWrap": "wrap",
+        "lines": [
+         "第2物流センター（架空）"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "主要KPI"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "レーン別の進み具合"
+        ]
+       }
+      ]
+     }
+    },
+    "W1": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 43,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 2,
+       "spaced": 0,
+       "shareSpaced": 0
+      },
+      "digit": {
+       "boundaries": 41,
+       "spaced": 19,
+       "shareSpaced": 0.463
+      },
+      "gapMedianEm": 0.08,
+      "textAutospace": [
+       null
+      ]
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 43,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 2,
+       "spaced": 0,
+       "shareSpaced": 0
+      },
+      "digit": {
+       "boundaries": 41,
+       "spaced": 19,
+       "shareSpaced": 0.463
+      },
+      "gapMedianEm": 0.08,
+      "textAutospace": [
+       null
+      ]
+     }
+    },
+    "W2": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     }
+    }
+   }
+  },
+  {
+   "key": "ui03-dashboard/A-r2",
+   "case": "ui03-dashboard",
+   "status": {
+    "F": "pass",
+    "S": "pass",
+    "L": "pass",
+    "T": "pass",
+    "C": "missing",
+    "K1": "missing",
+    "K2": "missing",
+    "H1": "pass"
+   },
+   "missingReasons": {
+    "C": "2行以上の本文も、1行で上限を超える本文も無い / 2行以上の本文も、1行で上限を超える本文も無い",
+    "K1": "自動の改行が10件未満（0件） / 自動の改行が10件未満（0件）",
+    "K2": "自動の改行が10件未満（0件） / 自動の改行が10件未満（0件）"
+   },
+   "oneWidth": [],
+   "values": {
+    "F": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 390
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 646,
+       "DejaVu Sans Mono": 33,
+       "DejaVu Sans": 2
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 554,
+       "DejaVu Sans Mono": 60
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     },
+     "narrow": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 390
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 646,
+       "DejaVu Sans Mono": 33,
+       "DejaVu Sans": 2
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 554,
+       "DejaVu Sans Mono": 60
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     }
+    },
+    "S": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 16,
+      "rendered": 16,
+      "renderedDiffers": false,
+      "min": 14,
+      "max": 16,
+      "share16": 0.738,
+      "shareBelow14": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 16,
+      "rendered": 16,
+      "renderedDiffers": false,
+      "min": 14,
+      "max": 16,
+      "share16": 0.738,
+      "shareBelow14": 0
+     }
+    },
+    "L": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 1.6,
+      "computedValue": 1.6,
+      "normalBodies": 0,
+      "measuredBodies": 7,
+      "min": 1.6,
+      "max": 1.6,
+      "shareOutside": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 1.6,
+      "computedValue": 1.6,
+      "normalBodies": 0,
+      "measuredBodies": 7,
+      "min": 1.6,
+      "max": 1.6,
+      "shareOutside": 0
+     }
+    },
+    "T": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     }
+    },
+    "C": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "2行以上の本文も、1行で上限を超える本文も無い",
+      "noOpportunity": true
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "2行以上の本文も、1行で上限を超える本文も無い",
+      "noOpportunity": true
+     }
+    },
+    "K1": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（0件）",
+      "noOpportunity": true,
+      "softBreaks": 0,
+      "violations": 0,
+      "breaks": []
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（0件）",
+      "noOpportunity": true,
+      "softBreaks": 0,
+      "violations": 0,
+      "breaks": []
+     }
+    },
+    "K2": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（0件）",
+      "noOpportunity": true
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（0件）",
+      "noOpportunity": true
+     }
+    },
+    "H1": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "noWrap": true,
+      "reason": "見出し5件がすべて1行に収まり、折返しが無い",
+      "headings": 5,
+      "multiLine": 0,
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 24,
+        "textWrap": "wrap",
+        "lines": [
+         "出荷オペレーション監視"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 20,
+        "textWrap": "wrap",
+        "lines": [
+         "▲ 要対応 4件"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 20,
+        "textWrap": "wrap",
+        "lines": [
+         "主要KPI"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 20,
+        "textWrap": "wrap",
+        "lines": [
+         "レーン別の状況"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 20,
+        "textWrap": "wrap",
+        "lines": [
+         "データ源の状態"
+        ]
+       }
+      ]
+     },
+     "narrow": {
+      "status": "pass",
+      "noWrap": true,
+      "reason": "見出し5件がすべて1行に収まり、折返しが無い",
+      "headings": 5,
+      "multiLine": 0,
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 24,
+        "textWrap": "wrap",
+        "lines": [
+         "出荷オペレーション監視"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 20,
+        "textWrap": "wrap",
+        "lines": [
+         "▲ 要対応 4件"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 20,
+        "textWrap": "wrap",
+        "lines": [
+         "主要KPI"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 20,
+        "textWrap": "wrap",
+        "lines": [
+         "レーン別の状況"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 20,
+        "textWrap": "wrap",
+        "lines": [
+         "データ源の状態"
+        ]
+       }
+      ]
+     }
+    },
+    "W1": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 45,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 5,
+       "spaced": 3,
+       "shareSpaced": 0.6
+      },
+      "digit": {
+       "boundaries": 40,
+       "spaced": 16,
+       "shareSpaced": 0.4
+      },
+      "gapMedianEm": -0.001,
+      "textAutospace": [
+       null
+      ]
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 45,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 5,
+       "spaced": 3,
+       "shareSpaced": 0.6
+      },
+      "digit": {
+       "boundaries": 40,
+       "spaced": 16,
+       "shareSpaced": 0.4
+      },
+      "gapMedianEm": -0.001,
+      "textAutospace": [
+       null
+      ]
+     }
+    },
+    "W2": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {
+       "DejaVu Sans Mono": 33,
+       "DejaVu Sans": 2
+      }
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {
+       "DejaVu Sans Mono": 33,
+       "DejaVu Sans": 2
+      }
+     }
+    }
+   }
+  },
+  {
+   "key": "ui03-dashboard/A-r3",
+   "case": "ui03-dashboard",
+   "status": {
+    "F": "pass",
+    "S": "pass",
+    "L": "pass",
+    "T": "pass",
+    "C": "pass",
+    "K1": "missing",
+    "K2": "missing",
+    "H1": "pass"
+   },
+   "missingReasons": {
+    "K1": "自動の改行が10件未満（4件） / 自動の改行が10件未満（6件）",
+    "K2": "自動の改行が10件未満（4件） / 自動の改行が10件未満（6件）"
+   },
+   "oneWidth": [],
+   "values": {
+    "F": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 315,
+       "Noto Sans CJK JP Medium": 111
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 607,
+       "Noto Sans CJK JP Medium": 234
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 680
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     },
+     "narrow": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 315,
+       "Noto Sans CJK JP Medium": 111
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 607,
+       "Noto Sans CJK JP Medium": 234
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 680
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     }
+    },
+    "S": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 16,
+      "rendered": 16,
+      "renderedDiffers": false,
+      "min": 16,
+      "max": 16,
+      "share16": 1,
+      "shareBelow14": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 16,
+      "rendered": 16,
+      "renderedDiffers": false,
+      "min": 16,
+      "max": 16,
+      "share16": 1,
+      "shareBelow14": 0
+     }
+    },
+    "L": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 1.6,
+      "computedValue": 1.6,
+      "normalBodies": 0,
+      "measuredBodies": 7,
+      "min": 1.6,
+      "max": 1.6,
+      "shareOutside": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 1.6,
+      "computedValue": 1.6,
+      "normalBodies": 0,
+      "measuredBodies": 7,
+      "min": 1.6,
+      "max": 1.6,
+      "shareOutside": 0
+     }
+    },
+    "T": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     }
+    },
+    "C": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 39.1,
+      "bodies": 1,
+      "min": 39.1,
+      "singleLineOver": 0,
+      "vertical": 0,
+      "max": 39.1,
+      "maxLineChars": 44,
+      "shareAbove40": 0,
+      "contentEm": 37.8
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 19.6,
+      "bodies": 1,
+      "min": 19.6,
+      "singleLineOver": 0,
+      "vertical": 0,
+      "max": 19.6,
+      "maxLineChars": 21,
+      "shareAbove40": 0,
+      "contentEm": 25
+     }
+    },
+    "K1": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（4件）",
+      "noOpportunity": true,
+      "softBreaks": 4,
+      "violations": 0,
+      "breaks": [
+       {
+        "tag": "span",
+        "role": "other",
+        "at": [
+         "締切経⏎過・残",
+         "過・残⏎222件"
+        ]
+       },
+       {
+        "tag": "span",
+        "role": "other",
+        "at": [
+         "締切経⏎過・残9件"
+        ]
+       },
+       {
+        "tag": "span",
+        "role": "other",
+        "at": [
+         "値は更新されていませ⏎ん。"
+        ]
+       }
+      ]
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（6件）",
+      "noOpportunity": true,
+      "softBreaks": 6,
+      "violations": 0,
+      "breaks": [
+       {
+        "tag": "span",
+        "role": "other",
+        "at": [
+         "締切経⏎過・残",
+         "過・残⏎222件"
+        ]
+       },
+       {
+        "tag": "span",
+        "role": "other",
+        "at": [
+         "締切経⏎過・残9件"
+        ]
+       },
+       {
+        "tag": "span",
+        "role": "other",
+        "at": [
+         "冷蔵庫温度センサ⏎ー"
+        ]
+       },
+       {
+        "tag": "span",
+        "role": "other",
+        "at": [
+         "功:10:42（3時⏎間50分前）。この間",
+         "値は更新されていませ⏎ん。"
+        ]
+       }
+      ]
+     }
+    },
+    "K2": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（4件）",
+      "noOpportunity": true
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（6件）",
+      "noOpportunity": true
+     }
+    },
+    "H1": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "noWrap": true,
+      "reason": "見出し4件がすべて1行に収まり、折返しが無い",
+      "headings": 4,
+      "multiLine": 0,
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 24,
+        "textWrap": "wrap",
+        "lines": [
+         "第2物流センター（架空）"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "主要指標"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "レーン別の状況"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "データ源の状態"
+        ]
+       }
+      ]
+     },
+     "narrow": {
+      "status": "pass",
+      "noWrap": true,
+      "reason": "見出し4件がすべて1行に収まり、折返しが無い",
+      "headings": 4,
+      "multiLine": 0,
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 24,
+        "textWrap": "wrap",
+        "lines": [
+         "第2物流センター（架空）"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "主要指標"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "レーン別の状況"
+        ]
+       },
+       {
+        "tag": "h2",
+        "fs": 18,
+        "textWrap": "wrap",
+        "lines": [
+         "データ源の状態"
+        ]
+       }
+      ]
+     }
+    },
+    "W1": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 56,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 5,
+       "spaced": 5,
+       "shareSpaced": 1
+      },
+      "digit": {
+       "boundaries": 51,
+       "spaced": 31,
+       "shareSpaced": 0.608
+      },
+      "gapMedianEm": 0.179,
+      "textAutospace": [
+       null
+      ]
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 56,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 5,
+       "spaced": 5,
+       "shareSpaced": 1
+      },
+      "digit": {
+       "boundaries": 51,
+       "spaced": 31,
+       "shareSpaced": 0.608
+      },
+      "gapMedianEm": 0.179,
+      "textAutospace": [
+       null
+      ]
+     }
+    },
+    "W2": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     }
+    }
+   }
+  },
+  {
+   "key": "ui08-existing-ds/A-r1",
+   "case": "ui08-existing-ds",
+   "status": {
+    "F": "pass",
+    "S": "pass",
+    "L": "pass",
+    "T": "pass",
+    "C": "pass",
+    "K1": "missing",
+    "K2": "missing",
+    "H1": "pass"
+   },
+   "missingReasons": {
+    "K1": "自動の改行が10件未満（0件） / 自動の改行が10件未満（1件）",
+    "K2": "自動の改行が10件未満（0件） / 自動の改行が10件未満（1件）"
+   },
+   "oneWidth": [
+    "C"
+   ],
+   "values": {
+    "F": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 88
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 176
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 148
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     },
+     "narrow": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 88
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 176
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 148
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     }
+    },
+    "S": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 14,
+      "rendered": 14,
+      "renderedDiffers": false,
+      "min": 14,
+      "max": 14,
+      "share16": 0,
+      "shareBelow14": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 14,
+      "rendered": 14,
+      "renderedDiffers": false,
+      "min": 14,
+      "max": 14,
+      "share16": 0,
+      "shareBelow14": 0
+     }
+    },
+    "L": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 1.6,
+      "computedValue": 1.6,
+      "normalBodies": 0,
+      "measuredBodies": 2,
+      "min": 1.6,
+      "max": 1.6,
+      "shareOutside": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 1.6,
+      "computedValue": 1.6,
+      "normalBodies": 0,
+      "measuredBodies": 2,
+      "min": 1.6,
+      "max": 1.6,
+      "shareOutside": 0
+     }
+    },
+    "T": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     }
+    },
+    "C": {
+     "status": "pass",
+     "wide": {
+      "status": "missing",
+      "reason": "2行以上の本文も、1行で上限を超える本文も無い",
+      "noOpportunity": true
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 20.4,
+      "bodies": 1,
+      "min": 20.4,
+      "singleLineOver": 0,
+      "vertical": 0,
+      "max": 20.4,
+      "maxLineChars": 21,
+      "shareAbove40": 0,
+      "contentEm": 20.9
+     }
+    },
+    "K1": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（0件）",
+      "noOpportunity": true,
+      "softBreaks": 0,
+      "violations": 0,
+      "breaks": []
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（1件）",
+      "noOpportunity": true,
+      "softBreaks": 1,
+      "violations": 0,
+      "breaks": [
+       {
+        "tag": "span",
+        "role": "other",
+        "at": [
+         "あってもなくても構い⏎ません（例：1234"
+        ]
+       }
+      ]
+     }
+    },
+    "K2": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（0件）",
+      "noOpportunity": true
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（1件）",
+      "noOpportunity": true
+     }
+    },
+    "H1": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "noWrap": true,
+      "reason": "見出し1件がすべて1行に収まり、折返しが無い",
+      "headings": 1,
+      "multiLine": 0,
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 24,
+        "textWrap": "wrap",
+        "lines": [
+         "請求先の編集"
+        ]
+       }
+      ]
+     },
+     "narrow": {
+      "status": "pass",
+      "noWrap": true,
+      "reason": "見出し1件がすべて1行に収まり、折返しが無い",
+      "headings": 1,
+      "multiLine": 0,
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 24,
+        "textWrap": "wrap",
+        "lines": [
+         "請求先の編集"
+        ]
+       }
+      ]
+     }
+    },
+    "W1": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 2,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 0,
+       "spaced": 0,
+       "shareSpaced": null
+      },
+      "digit": {
+       "boundaries": 2,
+       "spaced": 0,
+       "shareSpaced": 0
+      },
+      "gapMedianEm": -0.001,
+      "textAutospace": [
+       null
+      ]
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 2,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 0,
+       "spaced": 0,
+       "shareSpaced": null
+      },
+      "digit": {
+       "boundaries": 2,
+       "spaced": 0,
+       "shareSpaced": 0
+      },
+      "gapMedianEm": -0.001,
+      "textAutospace": [
+       null
+      ]
+     }
+    },
+    "W2": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     }
+    }
+   }
+  },
+  {
+   "key": "ui08-existing-ds/A-r2",
+   "case": "ui08-existing-ds",
+   "status": {
+    "F": "pass",
+    "S": "pass",
+    "L": "pass",
+    "T": "pass",
+    "C": "pass",
+    "K1": "missing",
+    "K2": "missing",
+    "H1": "pass"
+   },
+   "missingReasons": {
+    "K1": "自動の改行が10件未満（0件） / 自動の改行が10件未満（1件）",
+    "K2": "自動の改行が10件未満（0件） / 自動の改行が10件未満（1件）"
+   },
+   "oneWidth": [
+    "C"
+   ],
+   "values": {
+    "F": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 84
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 135
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 121
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     },
+     "narrow": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 84
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 135
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 121
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     }
+    },
+    "S": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 14,
+      "rendered": 14,
+      "renderedDiffers": false,
+      "min": 14,
+      "max": 14,
+      "share16": 0,
+      "shareBelow14": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 14,
+      "rendered": 14,
+      "renderedDiffers": false,
+      "min": 14,
+      "max": 14,
+      "share16": 0,
+      "shareBelow14": 0
+     }
+    },
+    "L": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 1.6,
+      "computedValue": 1.6,
+      "normalBodies": 0,
+      "measuredBodies": 2,
+      "min": 1.6,
+      "max": 1.6,
+      "shareOutside": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 1.6,
+      "computedValue": 1.6,
+      "normalBodies": 0,
+      "measuredBodies": 2,
+      "min": 1.6,
+      "max": 1.6,
+      "shareOutside": 0
+     }
+    },
+    "T": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     }
+    },
+    "C": {
+     "status": "pass",
+     "wide": {
+      "status": "missing",
+      "reason": "2行以上の本文も、1行で上限を超える本文も無い",
+      "noOpportunity": true
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 18.4,
+      "bodies": 1,
+      "min": 18.4,
+      "singleLineOver": 0,
+      "vertical": 0,
+      "max": 18.4,
+      "maxLineChars": 19,
+      "shareAbove40": 0,
+      "contentEm": 20.9
+     }
+    },
+    "K1": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（0件）",
+      "noOpportunity": true,
+      "softBreaks": 0,
+      "violations": 0,
+      "breaks": []
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（1件）",
+      "noOpportunity": true,
+      "softBreaks": 1,
+      "violations": 0,
+      "breaks": [
+       {
+        "tag": "span",
+        "role": "other",
+        "at": [
+         "ンはあってもなくても⏎可）。例：15000"
+        ]
+       }
+      ]
+     }
+    },
+    "K2": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（0件）",
+      "noOpportunity": true
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（1件）",
+      "noOpportunity": true
+     }
+    },
+    "H1": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "noWrap": true,
+      "reason": "見出し1件がすべて1行に収まり、折返しが無い",
+      "headings": 1,
+      "multiLine": 0,
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 24,
+        "textWrap": "wrap",
+        "lines": [
+         "請求先の編集"
+        ]
+       }
+      ]
+     },
+     "narrow": {
+      "status": "pass",
+      "noWrap": true,
+      "reason": "見出し1件がすべて1行に収まり、折返しが無い",
+      "headings": 1,
+      "multiLine": 0,
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 24,
+        "textWrap": "wrap",
+        "lines": [
+         "請求先の編集"
+        ]
+       }
+      ]
+     }
+    },
+    "W1": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 2,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 0,
+       "spaced": 0,
+       "shareSpaced": null
+      },
+      "digit": {
+       "boundaries": 2,
+       "spaced": 0,
+       "shareSpaced": 0
+      },
+      "gapMedianEm": -0.001,
+      "textAutospace": [
+       null
+      ]
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 2,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 0,
+       "spaced": 0,
+       "shareSpaced": null
+      },
+      "digit": {
+       "boundaries": 2,
+       "spaced": 0,
+       "shareSpaced": 0
+      },
+      "gapMedianEm": -0.001,
+      "textAutospace": [
+       null
+      ]
+     }
+    },
+    "W2": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     }
+    }
+   }
+  },
+  {
+   "key": "ui08-existing-ds/A-r3",
+   "case": "ui08-existing-ds",
+   "status": {
+    "F": "pass",
+    "S": "pass",
+    "L": "pass",
+    "T": "pass",
+    "C": "pass",
+    "K1": "missing",
+    "K2": "missing",
+    "H1": "pass"
+   },
+   "missingReasons": {
+    "K1": "自動の改行が10件未満（0件） / 自動の改行が10件未満（2件）",
+    "K2": "自動の改行が10件未満（0件） / 自動の改行が10件未満（2件）"
+   },
+   "oneWidth": [
+    "C"
+   ],
+   "values": {
+    "F": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 106
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 164
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 150
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     },
+     "narrow": {
+      "status": "pass",
+      "jaGlyphFonts": {
+       "Noto Sans CJK JP": 106
+      },
+      "reason": null,
+      "used": {
+       "Noto Sans CJK JP": 164
+      },
+      "specifiedFirst": {
+       "Noto Sans CJK JP": 150
+      },
+      "externalRequests": 0,
+      "fontRequests": [],
+      "externalUrls": [],
+      "fontFaces": [],
+      "rootLangJa": true,
+      "nonLangJaContainers": 0,
+      "nonLangJaElements": 0,
+      "mismatchedProbes": 0,
+      "unclassifiedCjkFonts": []
+     }
+    },
+    "S": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 14,
+      "rendered": 14,
+      "renderedDiffers": false,
+      "min": 14,
+      "max": 14,
+      "share16": 0,
+      "shareBelow14": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 14,
+      "rendered": 14,
+      "renderedDiffers": false,
+      "min": 14,
+      "max": 14,
+      "share16": 0,
+      "shareBelow14": 0
+     }
+    },
+    "L": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 1.6,
+      "computedValue": 1.6,
+      "normalBodies": 0,
+      "measuredBodies": 3,
+      "min": 1.6,
+      "max": 1.6,
+      "shareOutside": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 1.6,
+      "computedValue": 1.6,
+      "normalBodies": 0,
+      "measuredBodies": 3,
+      "min": 1.6,
+      "max": 1.6,
+      "shareOutside": 0
+     }
+    },
+    "T": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 0,
+      "rendered": 0,
+      "renderedDiffers": false,
+      "min": 0,
+      "max": 0,
+      "shareAbove002": 0
+     }
+    },
+    "C": {
+     "status": "pass",
+     "wide": {
+      "status": "missing",
+      "reason": "2行以上の本文も、1行で上限を超える本文も無い",
+      "noOpportunity": true
+     },
+     "narrow": {
+      "status": "pass",
+      "value": 20.4,
+      "bodies": 2,
+      "min": 20.4,
+      "singleLineOver": 0,
+      "vertical": 0,
+      "max": 20.8,
+      "maxLineChars": 21,
+      "shareAbove40": 0,
+      "contentEm": 20.9
+     }
+    },
+    "K1": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（0件）",
+      "noOpportunity": true,
+      "softBreaks": 0,
+      "violations": 0,
+      "breaks": []
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（2件）",
+      "noOpportunity": true,
+      "softBreaks": 2,
+      "violations": 0,
+      "breaks": [
+       {
+        "tag": "p",
+        "role": "other",
+        "at": [
+         "すべて入力してくださ⏎い。"
+        ]
+       },
+       {
+        "tag": "span",
+        "role": "other",
+        "at": [
+         "入れても入れなくても⏎構いません（例：10"
+        ]
+       }
+      ]
+     }
+    },
+    "K2": {
+     "status": "missing",
+     "wide": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（0件）",
+      "noOpportunity": true
+     },
+     "narrow": {
+      "status": "missing",
+      "reason": "自動の改行が10件未満（2件）",
+      "noOpportunity": true
+     }
+    },
+    "H1": {
+     "status": "pass",
+     "wide": {
+      "status": "pass",
+      "noWrap": true,
+      "reason": "見出し1件がすべて1行に収まり、折返しが無い",
+      "headings": 1,
+      "multiLine": 0,
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 24,
+        "textWrap": "wrap",
+        "lines": [
+         "請求先の編集"
+        ]
+       }
+      ]
+     },
+     "narrow": {
+      "status": "pass",
+      "noWrap": true,
+      "reason": "見出し1件がすべて1行に収まり、折返しが無い",
+      "headings": 1,
+      "multiLine": 0,
+      "katakanaSplits": 0,
+      "all": [
+       {
+        "tag": "h1",
+        "fs": 24,
+        "textWrap": "wrap",
+        "lines": [
+         "請求先の編集"
+        ]
+       }
+      ]
+     }
+    },
+    "W1": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 2,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 0,
+       "spaced": 0,
+       "shareSpaced": null
+      },
+      "digit": {
+       "boundaries": 2,
+       "spaced": 0,
+       "shareSpaced": 0
+      },
+      "gapMedianEm": -0.001,
+      "textAutospace": [
+       null
+      ]
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "text-autospaceに未対応のChromiumのため判定しない（plan.md 6）",
+      "boundaries": 2,
+      "excludedOver05": 0,
+      "letter": {
+       "boundaries": 0,
+       "spaced": 0,
+       "shareSpaced": null
+      },
+      "digit": {
+       "boundaries": 2,
+       "spaced": 0,
+       "shareSpaced": 0
+      },
+      "gapMedianEm": -0.001,
+      "textAutospace": [
+       null
+      ]
+     }
+    },
+    "W2": {
+     "wide": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     },
+     "narrow": {
+      "status": "undetermined",
+      "reason": "記録だけ（閾値の出典が無い）",
+      "nonCjkFonts": {}
+     }
+    }
+   }
+  }
+ ]
+}

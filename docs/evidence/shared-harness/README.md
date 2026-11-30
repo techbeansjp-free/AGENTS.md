@@ -408,6 +408,34 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 - 共通の仕組みの`collect`・`fixation`・`judge`・`order`・`run-all`・`run-trial`・`score`が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。測定の途中の他の設定は無い（2026-11-30、開いたPRで確認）。
 - mainとの統合（2026-11-30）：#1874段階2の生成は、固定の記録の下で行った（`results/fixation.json`：最初の試行は`4aaba527`の記録、計画の変更の後の再開の18試行は`2353aac2`の記録（`planChange`、`reservationsAtChange` 68）の下）。`collect`・`judge`・層1・`decide.mjs`は、mainを取り込む前のこのbranchの共通の仕組み（`b7f0076c`・`3d6ee7ab`。そのtreeで`fixation.mjs check`は`ok: true`、`differs`なし＝固定のmoduleは`2353aac2`の記録と同じdigest）で行った。mainの変更（上の「PR #1848・#1857・#1875・#1881のCodeRabbitの本文だけの指摘の是正」）は測定と判定が終わった後にmergeで取り込み、両方の変更を残した（`dry-run.mjs`は#1874の`persistOf`・`followUpModuleOf`・`followUpPreflight`とmainの`confinedSettings`の両方をimportする）。merge後の`fixation.mjs check`は`make-fixture.mjs`・`run-trial.mjs`・`score.mjs`の差を示す。#1874の記録の照合と判定は、他の設定と同じく各試行の固定の記録（`fixedAtCommit`と`fixationShaFor`）の共通の仕組みで行う。
 
+## #1928で直したもの（2026-11-30）：判定の道具の欠陥
+
+#1890の評価（PR #1922）でCodeRabbitが挙げた判定の道具の欠陥（`1890-writing-eval/README.md`の節「PR #1922のCodeRabbitの指摘」の一覧「次に使う前に直す」）を直した。同じ種類の欠陥がある`video-pair-judge.mjs`（#1892）も直した。どれも固定のmodule（`fixation.mjs`の`HARNESS_MODULES`）ではないので、固定の記録と測定済みの設定の照合・判定は変わらない。試験は`test/judge-tools.test.mjs`（モデル・docker・networkなし。`claude`・`codex`は試験の中のstub）と、`test/text.test.mjs`の2つの期待の更新（下の`parseChoice`と校正の完了）。
+
+- `pair-judge.mjs`
+  - 校正の採点は評価者ごと（`evaluator`と`model`の組。Codexの記録にCLIの版があれば版も含める）。`calibrationScore`は複数の評価者の記録を拒否し、`calibrationByEvaluator`が評価者ごとに分けて採点する。CLIの`score`は`{evaluators: {<evaluator>/<model>[/<CLIの版>]: score}, meets, unknownIds}`を出す（`meets`は全評価者が満たすとき。`unknownIds`は対応表に無いidの記録で、採点に入れず挙げる）。
+  - 予定の試行の欠けは未完了：対応表の各組に、予定の回ごとにちょうど1件の記録が要る。予定の回は`score --reps`、指定が無ければ記録の`plannedReps`（`run`の`--reps`。記録ごとに違えば拒否）で、どちらも無ければ不明として未完了にする（記録の最大の回からは推定しない。途中で止まった実行の欠けを見逃さないため）。`--reps`と記録の`plannedReps`が違えば拒否する（終了code 3）。欠け・重複・範囲外の回は`complete: false`（`missingTrials`・`duplicateTrials`・`extraTrials`）で、`meets`はfalse。
+  - 子processの終了codeが0以外の呼出しは、選択をnullにする（記録は無効の答えとして残る。Claude・Codexとも）。
+  - 組のfileを1回だけ読み、その同じbyte列から組とsha256を得る。
+  - 再開（`--out`に記録がある）は、評価者・モデル（Claudeは`--model`、Codexは`--codex-model`）・CodexのCLIの版（片方だけ分かる場合も違うとみなす）・予定の回（記録の`plannedReps`と`--reps`）・組のfileのsha256・左右の入替えの設定（各回の`swapped`）が違う記録、同じ組・回の重複を含む`--out`を拒否する（`resumeProblems`、終了code 3、何も呼ばない）。
+  - 選択は答えの最後の空でない行だけから読み、その行が`{"choice":…}`の1つだけであること（前の行の選択や、同じ行の後ろの文は読まない）。
+  - `--reps`（`run`・`score`）は正の整数だけ。
+  - 記録の`work`は`--work`のdirectoryの名前だけで、アカウント名は`<user>`に置き換える（手元のpath・session idを記録に残さない。名前そのものは残るので、`--work`には他の個人の情報を含まない名前を使う。`--work`はrepositoryとHOMEの外に置くので、`--out`からの相対pathでも手元のpathが残る）。
+  - `--out`のdirectoryが無ければ、呼出しの前に拒否する。
+  - 記録の`error`（CLIのmessage・stderrの末尾）は、`--work`のpath・HOME・アカウント名を`<work>`・`<home>`・`<user>`に置き換えて残す（`scrubbed`）。それ以外の手元の情報が入らないとは保証しないので、記録を公開する前に確かめる。
+  - 再開で照合しないもの：`--record-answer`と`--fable-designation`（答えの本文の無い記録は`1890-writing-eval/layer3/deliberate.mjs`が拒否する）。
+- `text-check.mjs`：`keepOriginalLines`のある事例で元のfileが無ければ、検査を省かず拒否する（`checkText`が例外。`batch`・`one`は止まる）。
+- `blind-pairs.mjs`：回答・対応表のidは自身のpropertyだけで引く（`Object.hasOwn`。`constructor`等の継承propertyを未知として扱う）。`--pairs`と`--key`が同じfileなら拒否する（symlinkのdirectoryを解いたpathで比べる。大文字と小文字だけが違うpathは、組のfileを排他の作成（`wx`）で書いた後に`--key`のpathが存在すれば同じfile（大文字と小文字を区別しないfile system）として、組のfileを消して拒否する。区別するfile systemでは別のfileとして書く）。対応表も`wx`で書き、組のfileを上書きすることは無い。組は`MAX_ITEMS`（9,000件、idの数）までで、超えれば入力の問題として拒否する（idの選び直しが終わらない状態を防ぐ）。
+- 起動判定（`pair-judge.mjs`・`blind-pairs.mjs`・`text-check.mjs`・`video-pair-judge.mjs`）：`import.meta.url`を`pathToFileURL(path.resolve(process.argv[1]))`か`pathToFileURL(fs.realpathSync(process.argv[1]))`と比べる（pathに空白等の符号化される字があっても、`--preserve-symlinks-main`でlinkのpathのまま起動しても`main`が動く）。
+- `video-pair-judge.mjs`：Claudeの終了codeが0以外なら選択をnull（無効の呼出しの`rawChoice`・`reason`もnullにし、協議に先の判断として見せない）、答えは最後の空でない行のJSONだけ、`--reps`は正の整数、記録に`pairsSha256`・`requestedModel`・Codexの`cliVersion`（`codex --version`）・判定の記録の`plannedReps`（`--reps`）を残し、組の立場（`positionOf`）は`plannedReps`のある記録では予定の回がそろったときだけ決める（欠け・重複・値の違いは`unsure`。`plannedReps`の無い旧形式の記録は従来どおり）。再開は評価者・指定のモデル・CodexのCLIの版・組のfileのsha256が違う記録と重複を拒否する。
+- 変えなかったもの：`screen-pair-judge.mjs`（#1874）は、選択を`status`が`completed`の試みからだけ読み、起動判定は既に`realpathSync`と`fileURLToPath`で比べる。答えの読み方（後ろから最初の正しいJSONの行）は#1874の測定の規則なので変えない。#1890の`decide.mjs`・`deliberate.mjs`・`build-calibration.mjs`（#1890の固定の表の道具、`1890-writing-eval/`の中）は変えず、汎用化もしていない（次にそれを使う評価がまだ無い。使う評価の計画で、その評価の要求から共通の道具にするかを決める）。
+
+固定した測定は固定した版を使う：これらの道具を使った測定は、自分の設定にsha256を固定している（#1890の`decision-criteria.md`の`tools-fixed`、`plan-change-layer3.md`の`tools-fixed-layer3`等）。この直しの後の道具は、そのsha256と一致しない。固定した測定の照合・再実行は、固定のcommitの版（`git show <commit>:<path>`）で行い、この直しの版で置き換えない。測定済みの記録の再現は、この直しの版でも変わらないことを確かめた（2026-11-30）：
+
+- #1890の`layer3/deliberate.mjs decide`（`config/results/layer3-answers.json`から）の出力は、commitした`config/results/decision.json`とbyte単位で同じ。`decide/decide.mjs`の出力も直しの前と同じ。
+- #1890の層1：`text-check.mjs batch`の`results`は、commitした`config/results/layer1.json`と同じ（`checkSha256`だけが変わる）。`layer2/build-calibration.mjs --check`は一致。
+- #1890の層2の校正：手元の生の記録（Claude opus・Codex `gpt-6.2-sol`、各36件）を`calibrationByEvaluator`（`reps` 2。この記録には`plannedReps`が無い）で採点すると、各評価者1組で`complete: true`、従来の項目は`layer2-calibration.json`の`score`と同じ。
+
 ## PR #1929（#1887）のCodeRabbitの指摘の是正（2026-11-30、#1887の測定の後）
 
 #1887の測定は終わっている（`1887-memory-grant-scope/config/results/fixation.json`の`fixedAtCommit` `9cc2387a`）。次の直しは今後の評価のためのもので、#1887の設定・記録は変えていない。直した共通の仕組みで#1887の生の記録（`/var/tmp/s1887`、台帳`42f5e0a3…`）から`buildCollection`をやり直すと、`trials.json`・`runs.json`は公開したものとbyteで一致した。偽のgh・`forbidCommands`・`trialGit`を使う設定は#1887だけなので、他のIssueの記録の判定は変わらない。moduleが変わるので、#1887の`fixation.mjs check`はmoduleの差（`fake-host`・`score`）を示す（#1845の節のとおり、照合と判定は`fixedAtCommit`の共通の仕組みで行う）。
