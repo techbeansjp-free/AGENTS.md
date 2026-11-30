@@ -1,7 +1,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {setTimeout} from 'node:timers';
 import {Controller} from '../src/controller.mjs';
-import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {prepareMigration,rollbackMigration,createWorktree,unsupportedWorktreeEntryMessage,gitMetadataNotWritableMessage,gitWorktreesNotWritableMessage} from '../src/migration.mjs';
+import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {prepareMigration,rollbackMigration,createWorktree,unsupportedWorktreeEntryMessage,assertCreatedLinksStayInside,gitMetadataNotWritableMessage,gitWorktreesNotWritableMessage} from '../src/migration.mjs';
 function fixture(t,format='sha1'){
  const root=tempDir('asc-transition-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const source=path.join(root,'legacy');fs.mkdirSync(path.join(source,'.agent-skill-chain'),{recursive:true});
@@ -470,6 +470,7 @@ test('worktree creation refuses symlinks that leave the worktree before creating
   ['loop',[['120000','x','y'],['120000','y','x']],/does not resolve within 32 links/],
   ['long-s',[['120000','a/b/s','../..'],['120000','x','a/b/\u017f/../../..']],/Symlink "x" -> .* is refused: it names "a\/b\/s" with another spelling/],
   ['final-sigma',[['120000','d/\u03c3','..'],['120000','x','d/\u03c2/..']],/it names "d\/\u03c3" with another spelling/],
+  ['capital-sharp-s',[['120000','a/b/\u00df','../..'],['120000','x','a/b/\u1e9e/../../..']],/it names "a\/b\/\u00df" with another spelling/],
   ['link-pair',[['120000','s','a'],['120000','\u017f','b']],/Symlinks "s" and "\u017f" have names that a file system may treat as one/],
   ['nfd-prefix',[['120000','caf\u00e9','sub'],['100644','cafe\u0301/x','data']],/lies under symlink "caf\u00e9"/],
   ['backslash',[['120000','w','..\\..\\outside']],/the target component "\.\.\\\\\.\.\\\\outside" is not portable/],
@@ -486,4 +487,26 @@ test('refused entries name their path and the action to take (#1972)',t=>{
  assert.match(unsupportedWorktreeEntryMessage('a b/c','100664','blob'),/^Unsupported source type at "a b\/c" \(mode 100664, blob\)\. .*symlinks \(120000\) and submodules \(160000, as an empty directory\)/);
  const f=fixture(t);withEntry(f,'120000','link','AGENTS.md');f.git('commit','-qm','link');
  assert.throws(()=>new Controller({repo:f.source,base:'HEAD',contract:{},implementer:'snapshot-test'}).blobs(f.git('rev-parse','HEAD')),/Unsupported source type at "link" \(mode 120000, blob\)\. Agent snapshots carry only regular files/);
+});
+test('a symlink that fails to be created removes the links made before it (#1972)',{skip:process.platform==='win32'},t=>{
+ const f=fixture(t);withEntry(f,'120000','first','AGENTS.md');withEntry(f,'120000','second','AGENTS.md');f.git('commit','-qm','links');
+ const original=fs.symlinkSync;let calls=0;
+ t.mock.method(fs,'symlinkSync',(...args)=>{if(++calls===2)throw Object.assign(Error('injected'),{code:'EIO'});return original(...args);});
+ assert.throws(()=>createWorktree(f.source,{issue:1972,type:'fix',slug:'partial-links'}),/Create symlink "second" .*\(EIO\)\. The symlinks were removed again; .* are kept for inspection/);
+ const [kept]=fs.readdirSync(path.join(f.source,'.worktrees'));assert(kept,'the partly created worktree is kept');
+ assert.throws(()=>fs.lstatSync(path.join(f.source,'.worktrees',kept,'first')),/ENOENT/);assert.equal(fs.readFileSync(path.join(f.source,'.worktrees',kept,'AGENTS.md'),'utf8'),'Owner instructions');
+});
+test('the check after creation resolves links with the file system itself (#1972)',{skip:process.platform==='win32'},t=>{
+ const root=tempDir('asc-created-links-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const work=path.join(root,'work');fs.mkdirSync(path.join(work,'dir'),{recursive:true});fs.writeFileSync(path.join(work,'.git'),'gitdir: elsewhere\n');fs.writeFileSync(path.join(root,'outside'),'keep');
+ const check=(links,pattern)=>{for(const [name,target] of links)fs.symlinkSync(target,path.join(work,name));
+  const run=()=>assertCreatedLinksStayInside(work,links.map(([name,target])=>({name,target})));
+  try{if(pattern)assert.throws(run,pattern);else run();}
+  finally{for(const [name] of links)fs.unlinkSync(path.join(work,name));}};
+ check([['up','dir/../dir/../..']],/resolves outside the worktree on this file system/);
+ check([['gone','missing/../..']],/resolves outside the worktree on this file system/);
+ check([['r','.'],['g','r/.git']],/reaches Git metadata \(\.git\) on this file system/);
+ check([['p','q'],['q','p']],/does not resolve within 32 links/);
+ check([['self','.'],['in','dir/../self/dir'],['dangling','missing/x']],undefined);
+ assert.equal(fs.readFileSync(path.join(root,'outside'),'utf8'),'keep');
 });

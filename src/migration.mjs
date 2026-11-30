@@ -245,7 +245,8 @@ const SYMLINK_MODE='120000',GITLINK_MODE='160000',SYMLINK_HOPS=32,SYMLINK_TARGET
  * reaches an entry through folding but not by its exact spelling is refused, so the walk never depends on how a
  * particular file system folds names.
  */
-const portableKey=name=>[...name.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu,'')].map(c=>c.toUpperCase().toLowerCase()).join('').normalize('NFKC');
+const foldCharacter=c=>{for(let i=0;i<8;i++){const next=c.toUpperCase().toLowerCase();if(next===c)return c;c=next;}return c;};
+const portableKey=name=>[...name.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu,'')].map(foldCharacter).join('').normalize('NFKC');
 
 /** Name a tree entry worktree-create still refuses and what the user can do (#1972). */
 export function unsupportedWorktreeEntryMessage(name,mode,kind){
@@ -317,7 +318,7 @@ export function assertSymlinksStayInside(names,targets){
  * with the folding of the actual file system. Components that do not exist are applied lexically (#1972).
  * This guards the walk above; it should never be the first to refuse.
  */
-function assertCreatedLinksStayInside(root,targets){
+export function assertCreatedLinksStayInside(root,targets){
  const gitFile=fs.lstatSync(path.join(root,'.git'));
  for(const {name,target} of targets){let hops=0;
   const walk=(from,text)=>{
@@ -391,13 +392,17 @@ export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}
  // Symlinks come last, after every directory they need exists: no write or mkdir of this creation can then pass
  // through a link, whatever case or Unicode aliasing the file system applies.
  for(const {name} of targets)fs.mkdirSync(path.dirname(path.join(destination,name)),{recursive:true});
- for(const {name,target} of targets){
-  try{fs.symlinkSync(target,path.join(destination,name));}
-  catch(error){throw Object.assign(Error(`Create symlink ${JSON.stringify(name)} -> ${JSON.stringify(target)} in ${destination} (${error.code}). The partly created worktree is kept for inspection.`),{cause:error});}
- }
- try{assertCreatedLinksStayInside(destination,targets);}catch(error){
-  // Never leave a link that escapes; the rest of the partly created worktree is kept for inspection.
-  for(const {name} of targets)fs.rmSync(path.join(destination,name),{force:true});
+ try{
+  for(const {name,target} of targets){
+   try{fs.symlinkSync(target,path.join(destination,name));}
+   catch(error){throw Object.assign(Error(`Create symlink ${JSON.stringify(name)} -> ${JSON.stringify(target)} in ${destination} (${error.code}).`),{cause:error});}
+  }
+  assertCreatedLinksStayInside(destination,targets);
+ }catch(error){
+  // Never leave a link that may escape, whichever step failed; the rest of the partly created worktree is kept for
+  // inspection. Only symbolic links are removed: under name folding a path may now denote a directory or file.
+  for(const {name} of targets){const file=path.join(destination,name);
+   try{if(fs.lstatSync(file).isSymbolicLink())fs.unlinkSync(file);}catch(cleanup){if(cleanup?.code!=='ENOENT')throw cleanup;}}
   throw Object.assign(Error(`${error.message} The symlinks were removed again; the partly created worktree ${destination} and branch ${branch} are kept for inspection.`),{cause:error});
  }
  git(destination,'read-tree',head);
