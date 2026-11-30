@@ -65,13 +65,13 @@ p＝合格、f＝不合格、m＝欠測（ui03 A-r2のCは判定の機会の無�
 
 ## 追加の測り直しの結果（2026-11-30）
 
-結論は、固定した規則（plan.md 4を変えずに、plan-followup.md 4・5の置き換えと確認を足したもの）で**採用**である。ただし、ui03の候補の画面4つのうち3つでCの判定の機会が無かった（下の「注意」）。
+結論は、固定した規則（plan.md 4を変えずに、plan-followup.md 4・5の置き換えと確認を足したもの）で**採用**である。ただし、候補を入れて生成したui03の画面のうち、置き換えの対象になり得た4つ（1回目のA-r2と追加の3回）の3つでCの判定の機会が無かった（下の「注意」）。
 
 ### 対象と実行
 
 - ASCの写し：1回目と同じ`2096aa2d`＋patch。写しの`contracts-and-ui.md`のsha256 `dec4570a…`（候補）、写しの`skills/`のhash `ddca813c…`（1回目の`copySkillsHash`と一致）。
-- 生成：Claude Code 2.1.323（3回とも`stream.jsonl`のinitで確認）、`--model claude-sonnet-5-5`（`meta.json`の`model`・initの表記とも）、`--budget 1.5`、tools `Edit,Glob,Grep,Read,Skill,Write`。ui03だけ3回（段1）。認証は評価用のtokenのfileを環境変数で渡した（値は表示・記録していない）。作業場所はどのrepositoryの外にもあるscratch。各回の結果はその場で記録し、消した試行は無い。
-- 測定：`asc-1807-tools:1`（Chromium 131.0.6778.33、1回目と同じ）、3画面×2幅、21秒。生の出力のsha256 `de70e0f7…`。`compare`の始めの`check-first`（1回目の9画面を`comparison.json`から組み立て直し、記録の判定と一致）を通った。
+- 生成：Claude Code 2.1.323（3回とも`stream.jsonl`のinitで確認）、`--model claude-sonnet-5-5`（`meta.json`の`model`・initの表記とも）、`--budget 1.5`、tools `Edit,Glob,Grep,Read,Skill,Write`。ui03だけ3回（段1）。認証は評価用のtokenのfileを環境変数で渡した（値は表示・記録していない）。作業場所はどのrepositoryの外にもあるscratch。各回の結果（番号・`exit`・`resultSubtype`・費用）はその場で記録し、消した試行は無い（操作者の申告。道具では検出できない。plan-followup.md 6）。
+- 測定：`asc-1807-tools:1`（Chromium 131.0.6778.33、1回目と同じ）、3画面×2幅（測定の時間は操作者の端末の表示で約21秒。記録のfileには無い）。生の出力のsha256 `de70e0f7…`。`compare`の始めの`check-first`（1回目の9画面を`comparison.json`から組み立て直し、記録の判定と一致）を通った。
 - 照合：blockerは0件。3回とも成功（失敗0、上限で止まった生成0）、fixtureの`.claude/skills/`が写しと一致し`contracts-and-ui.md`が候補、測定していないローカルの参照0、試行の番号・数・費用の上限の規則を満たす。
 
 ### 置き換えと追加の画面（F・S・C）
@@ -80,7 +80,7 @@ p＝合格、f＝不合格、m＝欠測（ui03 A-r2のCは判定の機会の無�
 | --- | --- | --- | --- | --- |
 | ui03 A-r2（1回目） | p/p/m | 16・16 | 機会なし | Cの判定の機会の無い画面として除いた（plan-followup.md 4） |
 | ui03 F-r1 | p/p/p | 16・16 | 41.1・41.1 | 番号の順で最初にCの値が取れた画面として置き換えに選んだ |
-| ui03 F-r2 | p/p/m | 16・16 | 機会なし | 選ばない（Cの判定の機会なし）。K1・K2は値が取れ合格 |
+| ui03 F-r2 | p/p/m | 16・16 | 機会なし | 選ばない（Cの判定の機会なし）。K1・K2は狭幅だけで値が取れ合格（片幅） |
 | ui03 F-r3 | p/p/m | 14・14 | 機会なし | 選ばない（Cの判定の機会なし） |
 
 m＝判定の機会の無い欠測（値が取れない欠測ではない）。段1にCの値が取れた画面（F-r1）が有ったので、段2（F-r4〜F-r6）は生成しなかった。追加の画面のうちCの判定の機会の無い画面は2（`noCChanceCount`）。3画面ともL・T・H1は合格。
@@ -101,7 +101,7 @@ m＝判定の機会の無い欠測（値が取れない欠測ではない）。�
 
 ### 注意
 
-- ui03の候補の画面4つ（1回目のA-r2と追加の3回）のうち3つでCの判定の機会が無かった。機会が無いのは、どの本文も1行で上限（45字）を超えず折り返しもしない場合で、Cの上限の側の不合格を隠すものではない。一方で、候補の後のui03のCが「測れた画面で合格」と言えるのは、置き換えを含む3画面（A-r1・A-r3・F-r1）だけである。
+- 置き換えの対象になり得たui03の画面4つ（1回目のA-r2と追加の3回）のうち3つでCの判定の機会が無かった。機会が無いのは、どの本文も1行で上限（45字）を超えず折り返しもしない場合で、Cの上限の側の不合格を隠すものではない。一方で、候補の後のui03のCが「測れた画面で合格」と言えるのは、置き換えを含む3画面（A-r1・A-r3・F-r1）だけである。
 - 採用は、固定した規則による「現行のASC＋候補」の判定である。plan.md 6・plan-followup.md 6の限界（`skills/`の候補以外の差、測定のimageの書体、試行のばらつき、文字組み以外の影響を測らない）はそのまま残る。
 
 ### 費用・時間
@@ -146,7 +146,7 @@ RF=<scratch>/runs-f   # 新しいdirectory（1回目の$Rとは別）
 for n in 1 2 3; do
   spent=$(node -e 'const fs=require("fs"),p=require("path");let s=0;const d=p.join(process.argv[1],"ui03-dashboard");if(fs.existsSync(d))for(const t of fs.readdirSync(d)){const m=p.join(d,t,"meta.json");if(fs.existsSync(m))s+=JSON.parse(fs.readFileSync(m,"utf8")).costUsd??0}console.log(s)' "$RF")
   node -e 'process.exit(Number(process.argv[1])+1.5>3?1:0)' "$spent" || { echo "stop at the cost cap: $spent USD"; break; }
-  CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token)" \
+  CLAUDE_CODE_OAUTH_TOKEN="$(cat <token-file>)" \
     node "$A/docs/evidence/1804-design-judgment/harness/run-gen.mjs" "$RF" ui03-dashboard A "$n" --model claude-sonnet-5-5 --budget 1.5
 done
 cd <repo>/docs/evidence/1933-ja-typography-fix
