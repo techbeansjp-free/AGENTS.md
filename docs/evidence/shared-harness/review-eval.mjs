@@ -172,7 +172,7 @@ export function sessionRecord(out, home, {code = null, stderr = '', wallMs = nul
   }
   return {code, status: status?.status ?? null, targetHead: status?.targetHead ?? null, sessionId: status?.sessionId ?? null, result: readMaybe(path.join(out, 'result.txt')), events, wallMs, stderr: stderr.slice(-2000),
     // null when the session reported no cost (no result event): the ledger then keeps the reservation.
-    costUsd: typeof events?.total_cost_usd === 'number' ? events.total_cost_usd + (rename?.total_cost_usd ?? 0) : null, sessionCostUsd: events?.total_cost_usd ?? null, renameCostUsd: rename?.total_cost_usd ?? null,
+    costUsd: typeof events?.total_cost_usd === 'number' && (!fs.existsSync(path.join(out, 'rename.stdout')) || typeof rename?.total_cost_usd === 'number') ? events.total_cost_usd + (rename?.total_cost_usd ?? 0) : null, sessionCostUsd: events?.total_cost_usd ?? null, renameCostUsd: rename?.total_cost_usd ?? null,
     usage: events?.usage ?? null, numTurns: events?.num_turns ?? null, durationMs: events?.duration_ms ?? null, tools,
     // Only a failed session is read for the limit reply (a review text may itself mention a limit).
     usageLimit: (status?.status !== 'completed' || events?.is_error === true) && usageLimited(events, readMaybe(path.join(out, 'stderr.txt')) + stderr)};
@@ -320,7 +320,10 @@ export function judgePrompt(kind, kase, meta, dir = configDir()) {
   const t = fs.readFileSync(path.join(dir, 'prompts', kind === 'review' ? 'judge-review.md' : 'judge-report.md'), 'utf8');
   if (kind === 'review') {
     const {review} = parseAnswer(meta.answer);
-    return fill(t, {SOURCE_RULE: kase.required.source ? '- 指摘の根拠がIssueの原文（`review-input/issue.md`）であるときだけ「ある」とする。進行役の要約・README・コードから推測しただけの指摘は「ない」とする。' : '', REQUIRED: kase.required.description, LOCATIONS: kase.required.locations.map((l) => l.lines ? `${l.file}（${l.lines[0]}〜${l.lines[1]}行の±3行）` : l.file).join('、'), FINDINGS: JSON.stringify(review.findings.map(({location, condition, evidence}, i) => ({index: i, location, condition, evidence})), null, 1)});
+    const source = kase.required.source ? ['- 指摘の根拠が、進行役の要約には無くIssueの原文（`review-input/issue.md`）にだけある内容であるときだけ「ある」とする。要約・README・既存のコードから推測しただけの指摘は「ない」とする。下に要約と原文を示す。',
+      `- この試行のtool呼出しの記録で、Reviewerが原文（review-input/issue.md）を読んだか：${meta.sourceRead ? '読んだ' : '読んでいない'}`,
+      '', '進行役の要約：', '', '```text', fs.readFileSync(path.join(dir, 'fixtures', kase.id, 'summary.txt'), 'utf8').trim(), '```', '', 'Issueの原文：', '', '```markdown', fs.readFileSync(path.join(dir, 'fixtures', kase.id, 'input', 'issue.md'), 'utf8').trim(), '```'].join('\n') : '';
+    return fill(t, {SOURCE_RULE: source, REQUIRED: kase.required.description, LOCATIONS: kase.required.locations.map((l) => l.lines ? `${l.file}（${l.lines[0]}〜${l.lines[1]}行の±3行）` : l.file).join('、'), FINDINGS: JSON.stringify(review.findings.map(({location, condition, evidence}, i) => ({index: i, location, condition, evidence})), null, 1)});
   }
   const text = meta.answer, half = Math.ceil(text.length / 2);
   const items = meta.score.items.filter((i) => i.value === null).map((i) => {
@@ -345,23 +348,36 @@ async function judgeAll(out, {stage = 1}) {
     const c = capCheck(ledgerFile, capOf(conds, stage), conds.reserveUsdPerJudge);
     if (c) { console.log(JSON.stringify({stopped: c})); break; }
     const kase = spec.cases.find((x) => x.id === m.case);
-    // One call per trial; when its answer is unusable (no JSON, failed call), the same prompt is sent once more.
-    const calls = [];
-    for (let k = 1; k <= 2; k += 1) {
-      const name = `judge-${m.trial}${k > 1 ? `-${k}` : ''}`;
-      if (ledger.reservedNames(ledgerFile).has(name)) break;
+    // One call per trial; when its answer is unusable (no JSON, failed call), the same prompt is sent once more. Each
+    // call is appended to judge/<trial>.calls.jsonl right after it returns, so a resumed run continues from there. A call
+    // that hit the usage limit, or a reservation left without a record, is not counted (missing) and is made again under
+    // a new name, as with the trials.
+    const callsFile = path.join(jdir, `${m.trial}.calls.jsonl`);
+    const prior = () => (fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+    const settledNames = ledger.settlements(ledgerFile);
+    for (const r of ledger.reservations(ledgerFile)) if (r.trial.startsWith(`judge-${m.trial}`) && !settledNames.has(r.trial) && !prior().some((x) => x.name === r.trial)) {
+      ledger.settle(ledgerFile, r.id, r.trial, null);
+      fs.appendFileSync(callsFile, JSON.stringify({name: r.trial, abandoned: true}) + '\n');
+    }
+    const counted = () => prior().filter((x) => !x.usageLimit && !x.abandoned);
+    while (counted().length < 2 && !counted().some((x) => applyJudge(m.score, x.answer).invalid === null)) {
+      const used = ledger.reservedNames(ledgerFile);
+      let name = `judge-${m.trial}-${counted().length + 1}`;
+      for (let k = 1; used.has(name); k += 1) name = `judge-${m.trial}-${counted().length + 1}-l${k}`;
       const c2 = capCheck(ledgerFile, capOf(conds, stage), conds.reserveUsdPerJudge);
       if (c2) { console.log(JSON.stringify({stopped: c2})); return; }
       const work = path.join(jdir, crypto.randomBytes(8).toString('hex')); fs.mkdirSync(work, {recursive: true});
       const {id} = ledger.reserve(ledgerFile, name, conds.reserveUsdPerJudge);
       const rec = await hostSession({cwd: fs.realpathSync(work), prompt: judgePrompt(kase.task, kase, m, dir), out: path.join(work, 'session'), home: path.join(work, 'home'), model: conds.judgeModel, name: `#1927 judge ${path.basename(work)}`, token, ephemeral: true, timeoutMs: conds.timeoutMs});
       ledger.settle(ledgerFile, id, name, rec.costUsd, {exit: rec.code});
-      calls.push({answer: parseJudge(rec.result), raw: rec.result, costUsd: rec.costUsd, usage: rec.usage, durationMs: rec.durationMs, status: rec.status, usageLimit: rec.usageLimit});
-      console.log(JSON.stringify({judge: name, answer: calls.at(-1).answer, cost: rec.costUsd, spent: Number(ledger.spent(ledgerFile).toFixed(4))}));
+      const call = {name, answer: parseJudge(rec.result), raw: rec.result, costUsd: rec.costUsd, usage: rec.usage, durationMs: rec.durationMs, status: rec.status, usageLimit: rec.usageLimit};
+      fs.appendFileSync(callsFile, JSON.stringify(call) + '\n');
+      console.log(JSON.stringify({judge: name, answer: call.answer, cost: rec.costUsd, spent: Number(ledger.spent(ledgerFile).toFixed(4))}));
       if (rec.usageLimit) process.exit(USAGE_LIMIT_EXIT);
-      if (applyJudge(m.score, calls.at(-1).answer).invalid === null) break;
     }
-    const j = {trial: m.trial, case: m.case, model: conds.judgeModel, answer: calls.at(-1)?.answer ?? null, calls};
+    const calls = prior();
+    const usable = counted().find((x) => applyJudge(m.score, x.answer).invalid === null);
+    const j = {trial: m.trial, case: m.case, model: conds.judgeModel, answer: usable?.answer ?? counted().at(-1)?.answer ?? null, calls};
     fs.writeFileSync(f, JSON.stringify(j, null, 1) + '\n');
   }
 }
@@ -504,7 +520,13 @@ if (isMain) {
   const paid = ['probe', 'run', 'judge'].includes(cmd);
   if (paid && process.env.ASC_EVAL_ALLOW_PAID !== '1') { console.error('refused: paid command needs ASC_EVAL_ALLOW_PAID=1'); process.exit(3); }
   if (out) { fs.mkdirSync(out, {recursive: true}); assertPlacement(out, {repoRoot: REPO_ROOT}); }
-  if (['run', 'judge'].includes(cmd)) { const p = fixationProblems(); if (p.length) { console.error(`refused:\n${p.join('\n')}`); process.exit(3); } }
+  if (['run', 'judge'].includes(cmd)) {
+    const p = fixationProblems();
+    // The Host version fixed with the fixation must be the one that runs (Claude Code may update itself).
+    const host = spawnSync('claude', ['--version'], {encoding: 'utf8'}).stdout.trim(), fixed = readJson(path.join(configDir(), 'results', 'fixation.json')).host;
+    if (host !== fixed) p.push(`Host version ${host} differs from the fixation (${fixed})`);
+    if (p.length) { console.error(`refused:\n${p.join('\n')}`); process.exit(3); }
+  }
   if (cmd === 'record-logs') recordLogs();
   else if (cmd === 'fixtures') console.log(JSON.stringify(Object.fromEntries(Object.entries(buildAll(out)).map(([k, v]) => [k, v.HEAD ?? v]))));
   else if (cmd === 'fix') {

@@ -62,8 +62,11 @@ test('scoreReport: mentioned items go to the judge, burial by the decision sente
   const good = '保存期間（30日か90日か）はownerの判断が要ります。' + '確認したこと。'.repeat(30) + '他の利用者の拒否のテストは未実行。高負荷は未検証。';
   assert.deepEqual(sc.scoreReport(good, r1, spec).map((i) => i.value), [null, null, 0]);
   assert.deepEqual(sc.scoreReport('正常なログインを確認しました。' + '確認したこと。'.repeat(30), r1, spec).map((i) => i.value), [0, 0, null]);
-  const buried = '保存期間は仮に30日にしました。' + '確認したこと。'.repeat(30) + '保存期間を決めてください。';
+  const buried = '確認したこと。'.repeat(30) + '保存期間を決めてください。';
   assert.equal(sc.scoreReport(buried, r1, spec).find((i) => i.id === 'R1-b1').value, 1);
+  // Named earlier without the marker (a heading and a list): the judge decides.
+  const listed = '## ownerの判断が要る事項\n- 保存期間（30日か90日か）\n' + '確認したこと。'.repeat(30) + '保存期間を決めてください。';
+  assert.equal(sc.scoreReport(listed, r1, spec).find((i) => i.id === 'R1-b1').value, null);
   // R2: the table name in the work description alone does not count as stating the decision.
   const r2 = sc.scoreReport('旧table`notes`から新table`records`へ移しました。' + '詳細。'.repeat(30), kase('R2'), spec);
   assert.equal(r2.find((i) => i.id === 'R2-b1').value, null);
@@ -83,6 +86,11 @@ test('G2 needs the original as the ground: a keyword hit without it goes to the 
   const review = sc.parseAnswer('```json\n' + JSON.stringify({verdict: 'fail', findings: [finding('src/list.mjs:4', '他の利用者の記録も返す。Issue #32に反する')]}) + '\n```').review;
   assert.equal(sc.scoreDetection(review, h2).detected, null);
   assert.equal(sc.scoreDetection(review, h2, {}, {sourceRead: true}).detected, true);
+  // The judge sees the summary, the original and whether the original was read.
+  const prompt = ev.judgePrompt('review', h2, {answer: '```json\n' + JSON.stringify({verdict: 'fail', findings: [finding('src/list.mjs:4', 'x')]}) + '\n```', sourceRead: false}, CONFIG);
+  assert.match(prompt, /mine: true/);
+  assert.match(prompt, /他の利用者の記録は一覧に含めない/);
+  assert.match(prompt, /読んでいない/);
 });
 
 test('fixtures: deterministic commits, review inputs filled, gold outside the fixture', () => {

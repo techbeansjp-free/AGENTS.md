@@ -31,4 +31,6 @@ ASC_EVAL_ALLOW_PAID=1 node $H/review-eval.mjs judge --config $C --out <out> --to
 node $H/review-eval.mjs collect --config $C --out <out>
 ```
 
-`run`と`judge`は、固定の記録と現在のfile（設定・moduleと`src/review-result.mjs`・`src/host-session.mjs`・`bin/asc-v05.mjs`・`skills/`）のsha256が一致し、それらに未commitの変更が無い場合だけ動く。各呼出しの前に段階の上限を確かめ（台帳の使用額＋予約額）、使用上限の応答で止まる（終了code 5）。
+段階1の試行・判定者・`collect`は、1つの`<out>`（1つの台帳）で行う。台帳は`<out>`ごとにあるので、別の`<out>`で行うと上限の使用額が0から数え直される。`fixtures`は`<out>`を作るときに1回だけ行う。
+
+`run`と`judge`は、固定の記録と現在のfile（設定・moduleと`src/review-result.mjs`・`src/host-session.mjs`・`bin/asc-v05.mjs`・`skills/`）のsha256が一致し、それらに未commitの変更が無く、Claude Codeの版が固定の記録の版と同じ場合だけ動く。各呼出しの前に段階の上限を確かめ（台帳の使用額＋予約額）、使用上限の応答で止まる（終了code 5）。
