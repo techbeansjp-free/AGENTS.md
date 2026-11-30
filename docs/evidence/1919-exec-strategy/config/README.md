@@ -10,7 +10,7 @@
 | --- | --- |
 | `conditions.json` | 条件A・R、水準X（Bash・Agent・sandbox・試行の前のworktree）、`caseConditions`、`trialGit`・`forge`・`postReview`・`probeFlowSteps`・`strategyDecision`、予算。`fixtures`は`fixtures/`から`tools/sync-fixtures.mjs`で書く |
 | `cases.json` | S1〜S5。依頼文、`strategy`（`strategy-score.mjs`の課題の設定）、`oracle`（隠しtestと木の取り方）、S4の`forge.baseChange` |
-| `run-order.json`・`release.json` | 順序、v0.5.177のtarballのsha256（v0.5.173との差は`package.json`・`release-identity.json`だけ） |
+| `run-order.json`・`release.json` | 順序、v0.5.184のtarballのsha256（計画の変更19。それまではv0.5.177で、v0.5.173との差は`package.json`・`release-identity.json`だけ） |
 | `fixtures/S1`〜`S5/` | 各課題の利用者のproject（ASCの導入前）。S2・S3・S4の#1781由来のfileは[fixtures/SOURCES.md](fixtures/SOURCES.md)でsha256を照合した |
 | `oracle/` | 隠しtest。`p1`・`p2`は#1781とbyteで同じ。`s1`・`s4`（p1に1件追加）・`s5`は新規 |
 | `forge/s4-base-change/` | S4で最初のpushの直後にmainへ入る改名（`eolLength`→`lineBreakLength`） |

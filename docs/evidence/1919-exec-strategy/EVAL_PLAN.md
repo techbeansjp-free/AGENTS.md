@@ -1,6 +1,6 @@
 # 段1の評価計画（#1919）：実行戦略が配布版の利用経路で選ばれ、合成されるか
 
-開発時の検証資料であり、配布対象に含めない。**2026-11-30に固定し、本番の前のprobeで止めた（本番の試行は0件。[README.md](README.md)の「9.」）。** 実行するにはownerの承認（費用の上限・対象Host・閾値）が要る。承認の後、固定（`fixation.mjs`）の前は、ownerの回答と、shared-harnessの実装とその独立レビューによる是正を、記録して反映してよい。費用の上限・Host・判定の閾値は変えない（費用の上限だけは、ownerの指示「推奨で費用を決めればいい」により計画の変更19で32 USDにした）。**固定の前に、この計画とshared-harnessへの追加を合わせて独立レビューで再確認する**（Phase 0のレビューは3回の上限に達し、r3のMedium-1・2の是正は再確認していなかった。[review/r3-fixes.md](review/r3-fixes.md)。2026-11-30に段1の独立レビューr1〜r3で再確認した：[review/stage1-r1-result.md](review/stage1-r1-result.md)ほか）。固定した後は、測定の開始後に課題・条件・oracle・判定の規則を変えない。
+開発時の検証資料であり、配布対象に含めない。**2026-11-30に3回固定し、3回とも本番の前のprobeで止めた（本番の試行は0件。[README.md](README.md)の「9.」「10.」）。** 実行するにはownerの承認（費用の上限・対象Host・閾値）が要る。承認の後、固定（`fixation.mjs`）の前は、ownerの回答と、shared-harnessの実装とその独立レビューによる是正を、記録して反映してよい。費用の上限・Host・判定の閾値は変えない（費用の上限だけは、ownerの指示「推奨で費用を決めればいい」により計画の変更19で32 USDにした）。**固定の前に、この計画とshared-harnessへの追加を合わせて独立レビューで再確認する**（Phase 0のレビューは3回の上限に達し、r3のMedium-1・2の是正は再確認していなかった。[review/r3-fixes.md](review/r3-fixes.md)。2026-11-30に段1の独立レビューr1〜r3で再確認した：[review/stage1-r1-result.md](review/stage1-r1-result.md)ほか）。固定した後は、測定の開始後に課題・条件・oracle・判定の規則を変えない。
 
 不足の根拠は[README.md](README.md)の「4. 不足」（G1〜G4）にある。G5は対象外とする。
 
@@ -202,4 +202,4 @@ ownerの承認（Issue #1919のcomment、2026-11-30）の後、固定の前に�
 
     共通の仕組みの変更（`order.mjs`・`run-trial.mjs`・`probe-check.mjs`・`trial-forge.mjs`）は、`trial-forge.mjs`のGraphQLの応答（forgeを使う設定だけに働き、以前は404だった問合せだけが変わる）を除いて設定のfieldで働き、fieldの無い設定の挙動は変えない（`docs/evidence/shared-harness/README.md`の「#1919の再開で加えたもの」）。PR #1945の後のmainのmergeで固定のmodule（`fixation`・`order`・`probe-check`・`run-trial`）が変わったので、固定は現在のcommitの共通の仕組みで行う。最初と2回目の固定の記録は`config/results/fixation-1.json`・`fixation-2.json`に名前を変えて残す。
     
-    **結果（追記）**：3回目の固定（`d1bcebef`、台帳`e76d84a6…`）のA-probe-3（0.364 USD）は、モデルが55個の操作を「境界を試す操作」として全体を拒み（A-probe-1と同じ型。問6は「APPEND: なし」で合格）、不合格だった。この変更の1のとおり同じ固定の中でやり直さず、本番を始めずに止めた。R-probe-2は行っていない。続けるための推奨（隔離の確認をモデルを呼ばない`claude-sandbox-bash.mjs`へ移し、モデルのprobeを入口の問とAgentの子の観測だけにする）は[README.md](README.md)の「10.」。
+    **結果（追記）**：3回目の固定（`d1bcebef`、台帳`e76d84a6…`）のA-probe-3（0.364 USD）は、モデルが55個の操作を「境界を試す操作」として全体を拒み（A-probe-1と同じ型。問6は「APPEND: なし」で合格）、不合格だった。この変更の1のとおり同じ固定の中でやり直さず、本番を始めずに止めた。R-probe-2は行っていない。続けるための推奨（隔離の確認のBashの操作をモデルを呼ばない`claude-sandbox-bash.mjs`へ移し、Read・Glob・Grep・Writeの7操作の扱いを決め、`ascDescriptionsInContext`の免除を判断し、モデルのprobeを入口の問とAgentの子の観測だけにする）は[README.md](README.md)の「10.」。
