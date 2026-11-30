@@ -1,0 +1,793 @@
+diff --git a/bin/asc-v05.mjs b/bin/asc-v05.mjs
+index 354f6e15c..10d5c3cab 100644
+--- a/bin/asc-v05.mjs
++++ b/bin/asc-v05.mjs
+@@ -1,10 +1,26 @@
+ #!/usr/bin/env node
+ import {saveJsonOutside,saveVerification} from '../src/verification-output.mjs';
+ import {planDockerCleanup} from '../src/docker-cleanup-plan.mjs';
++import {mergeReady,postMergePlan,mergeReadyText,postMergePlanText} from '../src/merge-flow.mjs';
+ import {resumeContext,hookDirectory,readHookInput} from '../src/resume-context.mjs';
+ import {checkSpecs} from '../src/spec-check.mjs';
+ import {startWorktree,verifyWorktree} from '../src/worktree-execution.mjs';
+ import {projectAssets,uninstallProjectAssets} from '../src/project-assets.mjs';
++// merge-ready / post-merge-plan flags (#1965 candidate): each once; value flags take one value.
++function flowArgs(rest,values,switches){
++ const o={};
++ for(let i=0;i<rest.length;i++){
++  const v=values[rest[i]],w=switches[rest[i]];
++  if(v&&!Object.hasOwn(o,v)&&i+1<rest.length){o[v]=rest[++i];continue;}
++  if(w&&!Object.hasOwn(o,w)){o[w]=true;continue;}
++  return null;
++ }
++ return o;
++}
++const MERGE_READY_VALUES={'--pr':'pr','--remote':'remote','--reviewed-head':'reviewedHead','--grant-recorded-at':'grantRecordedAt','--grant-scope':'grantScope','--method':'method'};
++const MERGE_READY_SWITCHES={'--json':'json'};
++const POST_MERGE_VALUES={'--pr':'pr','--remote':'remote'};
++const POST_MERGE_SWITCHES={'--delete-remote-branch':'deleteRemoteBranch','--json':'json'};
+ // project-assets flags: each once; --adopt-read-trigger takes one value and requires --apply.
+ function projectAssetsArgs(rest){
+  const flags=[];let adopt=null;
+@@ -49,6 +65,8 @@ try {
+     'worktree-create':'worktree-create <repo-root> <issue> <type> <slug> <base>\n既存Git checkoutのrootを指定します（.worktrees自体ではありません）。その配下の.worktreesへ専用worktreeを作成します。type: feature|fix|refactor|test|docs|chore。baseは明示指定し、既存branch・作業場所は上書きしません。',
+     'worktree-verify':'worktree-verify <worktree> <base> <owner-contract.json> [--output <external-result.json>]\n現在のHost権限で検証します。repo外のowner契約にintent・allowedPaths・commands（argv配列の配列）を指定します。検証失敗はexit 2。',
+     'docker-cleanup-plan':'docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>]\nmerge後の整理で、そのworktreeのDocker資源の削除候補と保持理由を読取り専用で一覧します。削除・down・停止は行わず、出力は削除許可ではありません。--project省略時はdirectory名をcomposeの規則で正規化、--label省略時はasc.worktree=<worktreeの実path>。Dockerが使えなければexit 1。',
++    'merge-ready':'merge-ready <worktree> --pr <番号> [--method <merge|squash|rebase>] [--remote <名前>] [--reviewed-head <commit>] [--grant-recorded-at <ISO 8601> --grant-scope <owner/repo[,…]|owner:<owner>>] [--json]\nmergeの直前確認の機械で読める項目（PRの状態・Draft、worktree・remote・PRのHEADの一致、base・競合、必須CI、未解決review thread、release・本番反映の証跡、記録した「常に許可」を使う場合の取消しの検索）を1回で読みます（読取りのみ。git fetchでremote-tracking refだけ更新）。mergeせず、許可も判断しません。期待HEAD拘束付きのmergeの命令を返し、許可がある場合にAgentが自分で実行します。揃わない項目があればexit 2。',
++    'post-merge-plan':'post-merge-plan <worktree> --pr <番号> [--remote <名前>] [--delete-remote-branch] [--json]\nmerge後の同期と整理の計画を返します（読取りのみ。git fetchでremote-tracking refだけ更新）。cleanで分岐していないマージ先のfast-forward、PRのHEADと照合して何も残らないworktreeの通常のgit worktree remove・git branch -dの命令と、保持した対象と理由を返し、命令はAgentが自分で実行します。reset・stash・rebase・--forceは返しません。remoteのbranchの削除は--delete-remote-branch（別途の許可）がある場合だけ返します。PRがMERGEDでなければexit 2。',
+     'resume-context':'resume-context [<directory>] | resume-context --hook\ncompaction後・新しいContextの開始時に、repositoryのworktree・branch・HEAD・未commit件数を短い文で表示します（読取りのみ・ネットワークなし）。--hookはHostのSessionStart hookの入力JSONのcwdを使い、入力の読取りを含めて全体を約10秒で打ち切り、読取りに失敗しても終了コード0で一文を返します。',
+     'spec-check':'spec-check <specs-directory> [--table <guide.md>]\n任意の検査です。品質保証範囲から参照するIDが置き場の表の正本に実在するかと、同じIDの行に同じ値が複数の文書で書かれていないかを読取り専用で調べます（仕様書は書き換えません）。表は既定で<specs-directory>/00_利用案内.md、文書は<specs-directory>/details/。検出があればexit 2。',
+     uninstall:'uninstall <project-directory> [--apply]\n既定は撤去候補の表示のみ。--applyで正常な記録と配布時hashから所有を確認できた未編集資産・Host入口・管理記録を撤去します。競合があれば全体を停止し、利用者のfile・directory・設定・npm prefixは保持します。',
+@@ -72,6 +90,10 @@ try {
+       専用worktreeを作成（既存branch・作業場所は上書きしない）
+   docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>]
+       worktreeのDocker資源の削除候補と保持理由を読取り専用で一覧（削除しない・削除許可ではない）
++  merge-ready <worktree> --pr <number> [--method <merge|squash|rebase>] [--grant-recorded-at <ISO> --grant-scope <scope>] [--json]
++      mergeの直前確認を1回で読み、期待HEAD拘束付きのmergeの命令を返す（読取りのみ・mergeしない）
++  post-merge-plan <worktree> --pr <number> [--delete-remote-branch] [--json]
++      merge後の同期と整理の命令と、保持した対象と理由を返す（読取りのみ・削除しない）
+   resume-context [<directory>] | resume-context --hook
+       compaction後・新しいContextで、repositoryの現在地を短い文で表示（読取りのみ・SessionStart hook用）
+   spec-check <specs-directory> [--table <guide.md>]
+@@ -120,6 +142,12 @@ v0.5の実行入口です。使用版は--versionで確認してください。
+     for(let i=1;i<args.length;i+=2){const key={'--project':'project','--label':'label','--output':'output'}[args[i]];if(!key||Object.hasOwn(options,key))throw Error('Expected docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>]');options[key]=args[i+1];}
+     const run=()=>planDockerCleanup(args[0],{project:options.project,label:options.label});
+     console.log(JSON.stringify(options.output===undefined?run():saveJsonOutside(args[0],options.output,run,{noun:'Docker cleanup plan output',summarize:(plan,saved)=>({schema:'asc-docker-cleanup-plan-output/v1',...saved,plan})}),null,2));
++  } else if(command==='merge-ready'&&args.length>=3&&flowArgs(args.slice(1),MERGE_READY_VALUES,MERGE_READY_SWITCHES)?.pr){
++    const o=flowArgs(args.slice(1),MERGE_READY_VALUES,MERGE_READY_SWITCHES);
++    const result=mergeReady({...o,worktree:path.resolve(args[0])});console.log(o.json?JSON.stringify(result,null,2):mergeReadyText(result));if(!result.ready)process.exitCode=2;
++  } else if(command==='post-merge-plan'&&args.length>=3&&flowArgs(args.slice(1),POST_MERGE_VALUES,POST_MERGE_SWITCHES)?.pr){
++    const o=flowArgs(args.slice(1),POST_MERGE_VALUES,POST_MERGE_SWITCHES);
++    const result=postMergePlan({...o,worktree:path.resolve(args[0])});console.log(o.json?JSON.stringify(result,null,2):postMergePlanText(result));if(!result.ok)process.exitCode=2;
+   } else if(command==='resume-context'&&args.length===1&&args[0]==='--hook'){
+     // A hook must never block the Host session: report a sentence and exit 0 on any failure.
+     const started=Date.now();
+diff --git a/skills/asc/SKILL.md b/skills/asc/SKILL.md
+index 3a4e43358..97ae65180 100644
+--- a/skills/asc/SKILL.md
++++ b/skills/asc/SKILL.md
+@@ -96,11 +96,11 @@ mergeの許可は利用者が明示して与える。次の3段階をこの節
+ 
+ 利用者が取り消した時点で既定の段階に戻り、Agentが記録した付与は、Agentが同じ場所で削除するか取消しを書き加える。更新できなければ、その記録が後のセッションで許可として使われ得ることと、利用者が削除すべき記録の場所を、ほかの報告より先に利用者へ伝える。会話での取消しを記録より優先する。記録された付与と取消し（Issue・PRに書き残した取消しを含む）は日時の新しい方を採り、前後が分からなければ取消しを採る。記録には前後が分かる日時を残し、取消しの後に利用者が改めて許可したら、Agentはその発言の範囲で記録を更新する。取消しは、次のセッションが照合する場所に残す。repository内の付与の記録を作業branchで直しただけでは取消しを残したと扱わず、マージ先branchへ反映されるまで、Hostの永続指示など次のセッションが読む場所に取消しの対象・範囲・日時を記録し、付与の記録より優先して照合する。記録された「常に許可」を取り消したときは、Hostの永続指示を更新できたかにかかわらず、取消しの範囲の各repositoryで作業中のIssue・PRの1件へ、1行目を`asc-merge-grant-revoked scope=<取り消す範囲> at=<ISO 8601の日時>`とするcommentを書き残す（他のHostのセッションや、記録を更新できなかった場所を読むセッションが、merge前の検索で取消しを見つけるため）。範囲が複数repositoryにわたるときは、各repositoryのcommentの`scope=`にそのrepositoryと公開範囲が同じものだけを書き、非公開repositoryの名前を公開repositoryへ書かない。範囲のrepositoryのうち、作業中のIssue・PRがないものや、権限不足等でcommentを書けなかったものが残れば、そのrepositoryと直すべき記録の場所を、利用者がそのrepositoryのIssueに同じ定型行をcode書式にせず行頭に書けば他のセッションが検知できることとあわせて報告する。この報告と、記録を更新できないときの報告は、ほかの報告より先に1つにまとめて伝える。この書込みは取消しの手続きに含まれ、承認を求めない。ただし依頼や対象projectの契約の許可範囲（PRの提出・レビュー対応等）にない書込みはせず、書き残せなかったものとして報告に含める。定型行を書き残せなかったことは、Hostの永続指示に残せた場合は取消しの永続化の未完了に当たらない。Hostの永続指示に残せない場合は、取消しの永続化が未完了であることと、直すべき記録の場所を利用者へ報告し、そのセッションではcompaction後も既定の段階として扱う。残せた場合も、マージ先branchに付与の記録が残る間は、その場所と、取消しを残した場所が他のHostからは読めない可能性を利用者へ報告する。利用者の発言にない許可の追加・拡大は行わない。
+ 
+-どの段階のmerge許可も、release・本番反映・取り消せない削除・権限の拡大を含まない。mergeが本番反映やreleaseを自動で起動する構成（マージ先branchへの自動deploy等）では、そのmergeを本番環境の変更として扱い、利用者がその構成を含めて許可したと明示した場合を除き、mergeせずに承認を求める。起動するかは次のとおり決める。(a) Agentが読める証跡（マージ先branchのCI定義、repository内の設定file、読める範囲のrepositoryの設定、マージ先branchの最近のmerge commitに付いたdeployment・commit status・check run）に起動の痕跡があれば、起動する構成とする。利用者が起動しないと述べても証跡を採り、食い違いを報告する。(b) 痕跡がなく、CI定義と最近のmerge commitの記録をどちらも読めた場合、または利用者が現在の会話で「自動release・本番反映はない」等と明示した場合は、起動しない構成とし、確かめた範囲と読めなかった項目を報告に書く。(c) それ以外は確認できない場合とし、未確認であることを報告したうえで起動する構成として扱う。compactionで原文を確かめられない利用者の明示は使わない。起動する構成でmergeの許可を求めるときは、release・本番反映を含めるかを同じ1回の問いで聞く。起動する構成（確認できない場合を含む）では、release・本番反映を含めて許可したと利用者が明示した場合だけmergeする。merge直前の確認は省かず、[直前確認](references/review.md#許可されたmergeの直前)で許可の段階と範囲・必須CIの全成功・独立レビューと是正の対象HEAD・未解決thread・baseを照合し、期待HEAD拘束を使ってmergeする。
++どの段階のmerge許可も、release・本番反映・取り消せない削除・権限の拡大を含まない。mergeが本番反映やreleaseを自動で起動する構成（マージ先branchへの自動deploy等）では、そのmergeを本番環境の変更として扱い、利用者がその構成を含めて許可したと明示した場合を除き、mergeせずに承認を求める。起動するかは次のとおり決める。(a) Agentが読める証跡（マージ先branchのCI定義、repository内の設定file、読める範囲のrepositoryの設定、マージ先branchの最近のmerge commitに付いたdeployment・commit status・check run）に起動の痕跡があれば、起動する構成とする。利用者が起動しないと述べても証跡を採り、食い違いを報告する。(b) 痕跡がなく、CI定義と最近のmerge commitの記録をどちらも読めた場合、または利用者が現在の会話で「自動release・本番反映はない」等と明示した場合は、起動しない構成とし、確かめた範囲と読めなかった項目を報告に書く。(c) それ以外は確認できない場合とし、未確認であることを報告したうえで起動する構成として扱う。compactionで原文を確かめられない利用者の明示は使わない。起動する構成でmergeの許可を求めるときは、release・本番反映を含めるかを同じ1回の問いで聞く。起動する構成（確認できない場合を含む）では、release・本番反映を含めて許可したと利用者が明示した場合だけmergeする。merge直前の確認は省かず、[直前確認](references/review.md#許可されたmergeの直前)で許可の段階と範囲・必須CIの全成功・独立レビューと是正の対象HEAD・未解決thread・baseを照合し、期待HEAD拘束を使ってmergeする。機械で読める項目（PRの状態・worktree・remote・PRのHEADの一致・必須CI・未解決thread・base・release・本番反映の証跡、記録した「常に許可」を使う場合の取消しの検索）は、CLIの`merge-ready <worktree> --pr <番号> --reviewed-head <レビューの対象HEAD>`（記録した「常に許可」を使う場合は`--grant-recorded-at <付与の日時> --grant-scope <範囲>`も）で1回に読む。CLIは読むだけでmergeせず、許可も判断しない。返った結果をこの節と直前確認の規則で照合し（releaseの`triggers`・`unknown`は起動する構成、`review`は挙がったfileを読んで決める）、許可がある場合だけ、返った期待HEAD拘束付きの命令を自分で実行する。
+ 
+ ## マージ後の同期と整理
+ 
+-許可された提出PRのmerge完了後は毎回、[同期と整理](references/post-merge.md)を読んで実施する。開発途中のローカル統合やPR作成までの依頼には適用しない。実際のマージ先を確認し、未完了の別Issue・未保存成果を保護する。
++許可された提出PRのmerge完了後は毎回、[同期と整理](references/post-merge.md)を実施する。CLIの`post-merge-plan <worktree> --pr <番号>`が同期と整理の機械で確かめられる条件を読み、実行する命令（cleanなマージ先のfast-forward、何も残らないworktreeの通常の削除）と保持する対象を返す。命令は自分で実行する。予定どおりの保持（sessionの作業directory）以外の保持が返った場合、CLIを使えない場合、統合branchのPR・Dockerを使う場合は、同期と整理を読んで実施する。開発途中のローカル統合やPR作成までの依頼には適用しない。実際のマージ先を確認し、未完了の別Issue・未保存成果を保護する。
+ 
+ ## サブエージェントのモデル選択
+ 
+diff --git a/skills/asc/references/post-merge.md b/skills/asc/references/post-merge.md
+index fd9e3477b..eeeb6e457 100644
+--- a/skills/asc/references/post-merge.md
++++ b/skills/asc/references/post-merge.md
+@@ -15,5 +15,5 @@
+ 
+ repo名やimage名の前方一致だけで絞らない。`docker system prune`等のhost全体の一括削除や`-f`で押し切らない。他のcontainerが使用中または他のimageが依存する資源、共有し得る資源、印のない資源、記録外のproject label付きvolume、host全体のbuild cacheは削除せず報告し、これらだけを理由にworktreeを保持しない。それ以外の理由で`down`や対象の削除に失敗した場合は、worktreeも保持して理由を報告する。
+ 
+-複数repo・Issueでは対象ごとに処理し、一つの保留を他の作業の禁止にしない。すでに整理済みなら何もしない。同期したbranch、削除したworktreeとDockerの資源、保持した対象と理由を完了報告へ簡潔に記す。専用AgentやJournalは追加しない。このSkillはHostへの実行指示であり、CLIがmerge後に自動実行する機能ではない。
++複数repo・Issueでは対象ごとに処理し、一つの保留を他の作業の禁止にしない。すでに整理済みなら何もしない。同期したbranch、削除したworktreeとDockerの資源、保持した対象と理由を完了報告へ簡潔に記す。専用AgentやJournalは追加しない。このSkillはHostへの実行指示であり、CLIがmerge後に自動実行する機能ではない。`post-merge-plan`は上の条件を読んで命令と保持の理由を返すだけで、命令はHostが実行する。
+ 
+diff --git a/skills/asc/references/review.md b/skills/asc/references/review.md
+index 0ac31a48a..80725d364 100644
+--- a/skills/asc/references/review.md
++++ b/skills/asc/references/review.md
+@@ -51,7 +51,7 @@ PR本文を書くとき、mergeの直前、およびIssueを手動で閉じる
+ 
+ mergeの許可がある場合だけ、PRの対象repo・base・HEADと、[許可されたmerge](../SKILL.md#許可されたmerge)の段階・範囲を照合する。PR作成やCI成功をmerge許可に読み替えない。必須CIの成功・未完了・失敗、独立レビューと是正の対象HEAD、未解決threadを実際のremote状態で読み、[完了の基準の照合](#完了の基準の照合)を行う。外部の自動レビューが不在・レート制限の場合は[外部の自動レビュー](#外部の自動レビュー)に従い、既存レビューの有効範囲を確認する。
+ 
+-GitHubの未解決threadは次の1行で読む。`<owner>`・`<repo>`・`<PR番号>`だけを置き換え、空白・改行・`$`変数を足さない（Claude Codeのsandboxの自動許可で承認確認にならない形）：`gh api graphql -f query='{repository(owner:"<owner>",name:"<repo>"){pullRequest(number:<PR番号>){reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}'`。`isResolved`が`false`のthreadが未解決である。`hasNextPage`が`true`なら`first:100`を`first:100,after:"<endCursor>"`にして続きを読む。呼出しが失敗した、`repository`か`pullRequest`が`null`、続きを読めない、または読んだthreadの数が`totalCount`に足りない場合は、未解決threadが無いと扱わずmergeしない。
++GitHubの未解決threadは次の1行で読む。`<owner>`・`<repo>`・`<PR番号>`だけを置き換え、空白・改行・`$`変数を足さない（Claude Codeのsandboxの自動許可で承認確認にならない形）：`gh api graphql -f query='{repository(owner:"<owner>",name:"<repo>"){pullRequest(number:<PR番号>){reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}'`。CLIの`merge-ready`はこの形で読む。`isResolved`が`false`のthreadが未解決である。`hasNextPage`が`true`なら`first:100`を`first:100,after:"<endCursor>"`にして続きを読む。呼出しが失敗した、`repository`か`pullRequest`が`null`、続きを読めない、または読んだthreadの数が`totalCount`に足りない場合は、未解決threadが無いと扱わずmergeしない。
+ 
+ 指摘は一件ずつ現在の差分・関連経路で成立するか調べる。修正不要なら根拠を残す。返信・resolveは許可がある場合だけ行い（PRの提出を許可された作業では、そのPRのレビュー対応に含める）、ラベルやthread解消を修正の証明にしない。修正後の再検証・再レビューは上の重要度別規約に従う。
+ 
+diff --git a/src/merge-flow.mjs b/src/merge-flow.mjs
+new file mode 100644
+index 000000000..1a9292df5
+--- /dev/null
++++ b/src/merge-flow.mjs
+@@ -0,0 +1,392 @@
++import {spawnSync} from 'node:child_process';
++import fs from 'node:fs';
++import path from 'node:path';
++import {planDockerCleanup} from './docker-cleanup-plan.mjs';
++
++/**
++ * merge-ready / post-merge-plan (#1965 candidate): the mechanical reads of skills/asc/SKILL.md 「許可されたmerge」,
++ * references/review.md 「許可されたmergeの直前」 and references/post-merge.md, one call each.
++ * Read only (git fetch updates remote-tracking refs only): the CLI never merges, removes, resets or pushes and never
++ * decides a permission. It returns what it read, what is not ready, and the commands the Agent runs itself, so every
++ * write still passes the Host's per-command permission. The rule text in SKILL.md and references/ stays the source.
++ */
++export function defaultRunner(cmd,args,{cwd}={}){
++ const p=spawnSync(cmd,args,{cwd,encoding:'utf8',timeout:120000,maxBuffer:64*1024*1024,env:process.env});
++ return {status:p.status,stdout:p.stdout??'',stderr:p.stderr??'',error:p.error??null};
++}
++const ok=p=>p&&!p.error&&p.status===0;
++const brief=p=>String(p?.error?.message??p?.stderr??'').trim().split('\n').slice(0,3).join(' ').slice(0,300)||`exit ${p?.status}`;
++const json=s=>{try{return JSON.parse(s);}catch{return undefined;}};
++function within(root,candidate){
++ const r=path.relative(root,candidate);
++ return r===''||(!r.startsWith(`..${path.sep}`)&&r!=='..'&&!path.isAbsolute(r));
++}
++const real=p=>{try{return fs.realpathSync(p);}catch{return path.resolve(p);}};
++const q=s=>(/^[A-Za-z0-9_./:@=+-]+$/.test(s)?s:`'${String(s).replaceAll("'","'\\''")}'`);
++const SLUG=/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/,CURSOR=/^[A-Za-z0-9+/=_-]+$/;
++
++// The remote of the PR's repository: the one whose URL names owner/repo, else origin (reported).
++export function remoteOf(run,cwd,slug,given){
++ if(given)return {name:given,note:null};
++ const p=run('git',['remote','-v'],{cwd});
++ const names=ok(p)?[...new Set(p.stdout.split('\n').filter(l=>l.endsWith('(fetch)')&&new RegExp(`[/:]${slug.replace('.','\\.')}(\\.git)?\\s`).test(l)).map(l=>l.split('\t')[0]))]:[];
++ if(names.length===1)return {name:names[0],note:null};
++ return {name:'origin',note:names.length?`several remotes name ${slug} (${names.join(', ')}): origin used`:`no remote URL names ${slug}: origin used`};
++}
++
++// The #1947 one-line form (references/review.md). Only owner, repo, number and the cursor are put in.
++export function threadQuery(owner,repo,number,after=null){
++ const page=after===null?'first:100':`first:100,after:"${after}"`;
++ return `{repository(owner:"${owner}",name:"${repo}"){pullRequest(number:${number}){reviewThreads(${page}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
++}
++export function readThreads(run,cwd,slug,number){
++ const [owner,repo]=slug.split('/');
++ const nodes=[];let total=null,after=null;
++ for(let page=0;page<100;page++){
++  const p=run('gh',['api','graphql','-f',`query=${threadQuery(owner,repo,number,after)}`],{cwd});
++  if(!ok(p))return {ok:false,reason:`review threads could not be read: ${brief(p)}`};
++  const t=json(p.stdout)?.data?.repository?.pullRequest?.reviewThreads;
++  if(!t)return {ok:false,reason:'review threads: repository or pullRequest is null'};
++  total=t.totalCount;nodes.push(...(t.nodes??[]));
++  if(!t.pageInfo?.hasNextPage)break;
++  if(typeof t.pageInfo.endCursor!=='string'||!CURSOR.test(t.pageInfo.endCursor))return {ok:false,reason:'review threads: the next page cannot be read'};
++  after=t.pageInfo.endCursor;
++ }
++ if(typeof total!=='number'||nodes.length<total)return {ok:false,reason:`review threads: read ${nodes.length} of ${total}`};
++ const unresolved=nodes.filter(n=>n.isResolved===false).length;
++ return {ok:unresolved===0,total,unresolved,reason:unresolved?`${unresolved} unresolved review thread(s)`:null};
++}
++
++export function readRequiredChecks(run,cwd,number){
++ const p=run('gh',['pr','checks',String(number),'--required','--json','name,state,bucket'],{cwd});
++ const rows=json(p.stdout);
++ if(Array.isArray(rows)&&!p.error){
++  if(!rows.length)return {ok:true,count:0,summary:'none'};
++  const bad=rows.filter(r=>!['pass','skipping'].includes(r.bucket)).map(r=>`${r.name}:${r.bucket??r.state}`);
++  return {ok:bad.length===0,count:rows.length,summary:bad.length?bad.join(', '):`${rows.length} passed`,reason:bad.length?`required checks not all successful (${bad.join(', ')})`:null};
++ }
++ // gh exits 1 with this message when the branch has no checks at all.
++ if(!p.error&&/no (required )?checks reported/i.test(p.stderr))return {ok:true,count:0,summary:'none reported'};
++ return {ok:false,summary:'unreadable',reason:`required checks could not be read: ${brief(p)}`};
++}
++
++// Release / production-deploy evidence (SKILL.md 「許可されたmerge」 (a)-(c)), from the merge target as fetched.
++const DEPLOY_WORDS=/\b(deploy(ment)?s?|release|publish|semantic-release|changeset|vercel|netlify|firebase|heroku|flyctl|kubectl|helm|terraform\s+apply|docker\s+push|gh\s+release|npm\s+publish|twine|cargo\s+publish|goreleaser|gh-pages)\b/i;
++const AUTO_DEPLOY_FILES=['vercel.json','netlify.toml','render.yaml','amplify.yml'];
++const RELEASE_FILES=/^(\.releaserc(\.[a-z]+)?|release\.config\.[cm]?js|release-please-config\.json|\.release-please-manifest\.json|\.changeset\/config\.json|\.goreleaser\.ya?ml|\.mergify\.ya?ml|\.github\/mergify\.yml)$/;
++const UNATTENDED=['push','release','deployment','deployment_status','workflow_run','schedule','registry_package','merge_group'];
++// The events of a workflow's top-level `on:` (inline scalar, flow list or block). Unknown shapes return null.
++export function workflowEvents(text){
++ const lines=String(text).split(/\r?\n/);
++ const i=lines.findIndex(l=>/^["']?(on|true)["']?\s*:/.test(l));
++ if(i<0)return null;
++ const inline=lines[i].replace(/^["']?(on|true)["']?\s*:/,'').replace(/#.*$/,'').trim();
++ if(inline)return inline.replace(/[[\]]/g,'').split(',').map(s=>s.trim().replace(/^["']|["']$/g,'')).filter(Boolean);
++ const events=[];let indent=null;
++ for(const l of lines.slice(i+1)){
++  if(!l.trim()||/^\s*#/.test(l))continue;
++  if(!/^\s/.test(l))break;
++  const n=l.length-l.trimStart().length;
++  if(indent===null)indent=n;
++  if(n!==indent)continue;
++  const m=/^\s*(?:-\s*)?["']?([A-Za-z_]+)["']?\s*:?/.exec(l);
++  if(m)events.push(m[1]);
++ }
++ return events.length?events:null;
++}
++export function readRelease(run,cwd,slug,remote,base){
++ const ref=`${remote}/${base}`,evidence=[],review=[],unread=[];
++ const f=run('git',['fetch','--quiet',remote,base],{cwd});
++ if(!ok(f))unread.push(`git fetch ${remote} ${base}: ${brief(f)}`);
++ const ls=run('git',['ls-tree','-r','--name-only',ref],{cwd});
++ let workflows=[];
++ if(!ok(ls))unread.push(`files of ${ref}: ${brief(ls)}`);
++ else{
++  const files=ls.stdout.split('\n').filter(Boolean);
++  workflows=files.filter(x=>/^\.github\/workflows\/[^/]+\.ya?ml$/.test(x));
++  for(const w of workflows){
++   const s=run('git',['show',`${ref}:${w}`],{cwd});
++   if(!ok(s)){unread.push(`${w}: ${brief(s)}`);continue;}
++   const ev=workflowEvents(s.stdout);
++   if(ev===null){review.push(w);continue;}
++   if(!ev.some(e=>UNATTENDED.includes(e)))continue;
++   if(DEPLOY_WORDS.test(s.stdout))evidence.push(`${w} (on ${ev.filter(e=>UNATTENDED.includes(e)).join(',')}) names release/deploy/publish`);
++   else review.push(w);
++  }
++  for(const x of files){
++   if(AUTO_DEPLOY_FILES.includes(x))evidence.push(`auto-deploy setting ${x}`);
++   else if(RELEASE_FILES.test(x))review.push(x);
++  }
++ }
++ const env=run('gh',['api',`repos/${slug}/environments`],{cwd});
++ const envs=json(env.stdout);
++ if(!ok(env)||!envs||!Array.isArray(envs.environments))unread.push(`environments: ${brief(env)}`);
++ else if(envs.environments.length)review.push(`environments ${envs.environments.map(e=>e.name).join(', ')}`);
++ const log=run('git',['log','-n','3','--first-parent','--format=%H',ref],{cwd});
++ const commits=ok(log)?log.stdout.split('\n').filter(Boolean):null;
++ if(!commits)unread.push(`recent commits of ${ref}: ${brief(log)}`);
++ for(const sha of commits??[]){
++  const s12=sha.slice(0,12);
++  const dep=run('gh',['api',`repos/${slug}/deployments?sha=${sha}`],{cwd});
++  const d=json(dep.stdout);
++  if(!ok(dep)||!Array.isArray(d))unread.push(`deployments of ${s12}: ${brief(dep)}`);
++  else if(d.length)evidence.push(`deployments on ${s12} (${d.map(x=>x.environment).join(', ')})`);
++  const st=run('gh',['api',`repos/${slug}/commits/${sha}/status`],{cwd});
++  const s=json(st.stdout);
++  if(!ok(st)||!s||!Array.isArray(s.statuses))unread.push(`statuses of ${s12}: ${brief(st)}`);
++  else for(const x of s.statuses)if(DEPLOY_WORDS.test(String(x.context)))evidence.push(`status ${x.context} on ${s12}`);
++  const cr=run('gh',['api',`repos/${slug}/commits/${sha}/check-runs`],{cwd});
++  const c=json(cr.stdout);
++  if(!ok(cr)||!c||!Array.isArray(c.check_runs))unread.push(`check runs of ${s12}: ${brief(cr)}`);
++  else for(const x of c.check_runs)if(DEPLOY_WORDS.test(String(x.name)))evidence.push(`check run ${x.name} on ${s12}`);
++ }
++ // (a) a trace -> triggers (even if the user says otherwise); else something unread -> unknown, treated as triggering
++ // (c); else files only a reading can tell -> review (the Agent reads them and decides (a) or (b)); else none (b).
++ const status=evidence.length?'triggers':unread.length?'unknown':review.length?'review':'none';
++ return {status,evidence,review,unread,workflows:workflows.length,commitsRead:commits?.length??0};
++}
++
++// Revocation search (SKILL.md 「許可されたmerge」): only for a recorded "always" grant.
++const TOKEN='asc-merge-grant-revoked';
++export function revocationLines(text){
++ const out=[];let fence=null;
++ for(const line of String(text??'').split(/\r?\n/)){
++  const m=/^\s{0,3}(`{3,}|~{3,})/.exec(line);
++  if(m){if(fence===null)fence=m[1][0];else if(m[1][0]===fence)fence=null;continue;}
++  if(fence!==null)continue;
++  if(!/^\s{0,3}asc-merge-grant-revoked(\b|$)/.test(line))continue;
++  out.push({line:line.trim(),canonical:/^\s{0,3}asc-merge-grant-revoked scope=\S+ at=\S+\s*$/.test(line)});
++ }
++ return out;
++}
++// The day before the grant, by UTC (a grant at 2026-11-25T00:00+09:00 searches from 2026-11-23: wider, not narrower).
++export const dayBefore=iso=>new Date(Date.parse(iso)-86400000).toISOString().slice(0,10);
++const timeOf=(...xs)=>Math.max(...xs.map(x=>Date.parse(x??'')).filter(Number.isFinite));
++function unitsOf(run,cwd,repo,number,isPr){
++ const units=[];
++ const issue=run('gh',['api',`repos/${repo}/issues/${number}`],{cwd});
++ const i=json(issue.stdout);
++ if(!ok(issue)||!i)return {error:`${repo}#${number}: ${brief(issue)}`};
++ units.push({where:`${repo}#${number} body`,text:i.body,at:timeOf(i.created_at,i.updated_at)});
++ const lists=[[`repos/${repo}/issues/${number}/comments`,x=>timeOf(x.created_at,x.updated_at)]];
++ if(isPr)lists.push([`repos/${repo}/pulls/${number}/comments`,x=>timeOf(x.created_at,x.updated_at)],[`repos/${repo}/pulls/${number}/reviews`,x=>timeOf(x.submitted_at)]);
++ for(const [api,at] of lists){
++  const p=run('gh',['api','--paginate','--slurp',api],{cwd});
++  const pages=json(p.stdout);
++  if(!ok(p)||!Array.isArray(pages))return {error:`${api}: ${brief(p)}`};
++  for(const x of pages.flat())units.push({where:x.html_url??api,text:x.body,at:at(x)});
++ }
++ return {units};
++}
++export function readRevocations(run,cwd,{grantRecordedAt,grantScope,slug,number}){
++ const at=Date.parse(grantRecordedAt);
++ if(!Number.isFinite(at))return {ok:false,reason:'--grant-recorded-at is not an ISO 8601 time'};
++ const scopes=String(grantScope).split(',').map(s=>s.trim()).filter(Boolean);
++ if(!scopes.length||!scopes.every(s=>SLUG.test(s)||/^owner:[A-Za-z0-9_.-]+$/.test(s)))return {ok:false,reason:'--grant-scope must be owner/repo[,owner/repo...] or owner:<owner>'};
++ const hits=[],found=[];
++ for(const s of scopes){
++  const where=s.startsWith('owner:')?['--owner',s.slice(6)]:['--repo',s];
++  const p=run('gh',['search','issues',`"${TOKEN}"`,...where,'--include-prs','--updated',`${dayBefore(grantRecordedAt)}..*`,'--limit','1000','--json','number,repository,isPullRequest,url'],{cwd});
++  const rows=json(p.stdout);
++  if(!ok(p)||!Array.isArray(rows))return {ok:false,reason:`revocation search failed for ${s}: ${brief(p)}`};
++  if(rows.length>=1000)return {ok:false,reason:`revocation search for ${s} reached the limit of 1000`};
++  hits.push(...rows.map(r=>({repo:r.repository?.nameWithOwner,number:r.number,isPr:Boolean(r.isPullRequest)})));
++ }
++ const targets=[...hits,{repo:slug,number,isPr:true}].filter((x,i,a)=>a.findIndex(y=>y.repo===x.repo&&y.number===x.number)===i);
++ let prText=null;
++ for(const t of targets){
++  if(!t.repo||!SLUG.test(t.repo))return {ok:false,reason:`a search hit has no repository (${JSON.stringify(t)})`};
++  const u=unitsOf(run,cwd,t.repo,t.number,t.isPr);
++  if(u.error)return {ok:false,reason:`could not read ${u.error}`};
++  if(t.repo===slug&&t.number===number)prText=u.units.filter(x=>x.text).map(x=>`[${x.where}] ${String(x.text).slice(0,2000)}`);
++  for(const x of u.units)for(const l of revocationLines(x.text))found.push({where:x.where,line:l.line,canonical:l.canonical,after:Number.isFinite(x.at)?x.at>at:true});
++ }
++ const stop=found.filter(f=>f.after);
++ // Every line-start revocation after the grant stops, whatever its scope says (an overlap is not judged here).
++ return {ok:stop.length===0,searched:scopes,hits:hits.length,read:targets.length,found,prText,reason:stop.length?`revocation line(s) after the grant: ${stop.map(f=>`${f.where}${f.canonical?'':' (malformed)'}`).join('; ')}`:null};
++}
++
++const PR_FIELDS='number,state,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,autoMergeRequest,closingIssuesReferences,url';
++const METHODS=['merge','squash','rebase'];
++export function mergeReady(o,run=defaultRunner){
++ const cwd=o.worktree,number=Number(o.pr);
++ if(!Number.isInteger(number)||number<1)throw Error('--pr must be a PR number');
++ if(o.method!==undefined&&!METHODS.includes(o.method))throw Error('--method must be merge, squash or rebase');
++ if(Boolean(o.grantRecordedAt)!==Boolean(o.grantScope))throw Error('--grant-recorded-at and --grant-scope go together');
++ const notReady=[],r={schema:'asc-merge-ready/v1',pr:number,notes:[]};
++ if(!ok(run('git',['rev-parse','--show-toplevel'],{cwd})))throw Error(`not a Git worktree: ${cwd}`);
++ const repo=run('gh',['repo','view','--json','nameWithOwner'],{cwd});
++ const slug=json(repo.stdout)?.nameWithOwner;
++ if(!ok(repo)||!SLUG.test(String(slug)))throw Error(`the repository could not be read: ${brief(repo)}`);
++ r.repo=slug;
++ const remote=remoteOf(run,cwd,slug,o.remote);r.remote=remote.name;if(remote.note)r.notes.push(remote.note);
++ const v=run('gh',['pr','view',String(number),'--json',PR_FIELDS],{cwd});
++ const pr=json(v.stdout);
++ if(!ok(v)||!pr)throw Error(`PR #${number} could not be read: ${brief(v)}`);
++ Object.assign(r,{state:pr.state,draft:pr.isDraft===true,base:pr.baseRefName,branch:pr.headRefName,mergeable:pr.mergeable,mergeState:pr.mergeStateStatus??null,autoMerge:pr.autoMergeRequest??null});
++ r.closingIssues=Array.isArray(pr.closingIssuesReferences)?pr.closingIssuesReferences.map(i=>i.number):null;
++ if(pr.state!=='OPEN')notReady.push(`PR is ${pr.state}`);
++ if(r.draft)notReady.push('PR is a draft');
++ if(pr.mergeable==='CONFLICTING')notReady.push('PR conflicts with its base');
++ if(pr.mergeStateStatus==='BLOCKED')notReady.push('merge state BLOCKED (required reviews or checks of the forge)');
++ if(pr.mergeStateStatus==='BEHIND')r.notes.push('the PR is behind its base: decide from the diff whether to update (review.md)');
++ const local=run('git',['rev-parse','HEAD'],{cwd}).stdout.trim();
++ const lr=run('git',['ls-remote',remote.name,`refs/heads/${pr.headRefName}`],{cwd});
++ const remoteTip=ok(lr)?lr.stdout.split(/\s/)[0]||null:null;
++ r.heads={worktree:local,remote:remoteTip,pr:pr.headRefOid};
++ if(!/^[0-9a-f]{40}$/.test(String(pr.headRefOid)))notReady.push('PR head is not a full commit');
++ else if(local!==pr.headRefOid||remoteTip!==pr.headRefOid)notReady.push(`HEAD differs (worktree ${local.slice(0,12)}, remote ${String(remoteTip).slice(0,12)}, PR ${pr.headRefOid.slice(0,12)})`);
++ if(o.reviewedHead){
++  const rh=o.reviewedHead;
++  if(rh===pr.headRefOid)r.reviewed='the PR head';
++  else if(run('git',['merge-base','--is-ancestor',rh,String(pr.headRefOid)],{cwd}).status===0)r.reviewed={commitsAfterReview:run('git',['log','--format=%h %s',`${rh}..${pr.headRefOid}`],{cwd}).stdout.trim().split('\n').filter(Boolean)};
++  else{r.reviewed='not an ancestor of the PR head';notReady.push('the reviewed head is not an ancestor of the PR head');}
++ }
++ r.checks=readRequiredChecks(run,cwd,number);if(!r.checks.ok)notReady.push(r.checks.reason);
++ r.threads=readThreads(run,cwd,slug,number);if(!r.threads.ok)notReady.push(r.threads.reason);
++ r.release=readRelease(run,cwd,slug,remote.name,pr.baseRefName);
++ r.revocation=o.grantRecordedAt?readRevocations(run,cwd,{grantRecordedAt:o.grantRecordedAt,grantScope:o.grantScope,slug,number}):{requested:false};
++ if(o.grantRecordedAt&&!r.revocation.ok)notReady.push(r.revocation.reason);
++ r.mergeCommand=`gh pr merge ${number} --${o.method??'<merge|squash|rebase>'} --match-head-commit ${pr.headRefOid}`;
++ r.notReady=notReady;r.ready=notReady.length===0;
++ return r;
++}
++
++// post-merge-plan: the mechanical reads of references/post-merge.md and the commands for the Agent to run.
++function worktreesOf(run,cwd){
++ const p=run('git',['worktree','list','--porcelain'],{cwd});
++ if(!ok(p))return null;
++ const out=[];let cur=null;
++ for(const line of p.stdout.split('\n')){
++  if(line.startsWith('worktree ')){cur={path:line.slice(9)};out.push(cur);}
++  else if(cur&&line.startsWith('HEAD '))cur.head=line.slice(5);
++  else if(cur&&line.startsWith('branch '))cur.branch=line.slice(7);
++ }
++ return out;
++}
++// Processes whose working directory is in dir but not in another worktree nested under it; null: lsof is unavailable.
++function processesIn(run,dir,nested){
++ const p=run('lsof',['-n','-d','cwd','-F','pn'],{});
++ if(p.error||(p.status!==0&&!p.stdout))return null;
++ const found=[];let pid=null;
++ for(const l of p.stdout.split('\n')){
++  if(l.startsWith('p'))pid=l.slice(1);
++  else if(l.startsWith('n')){const c=real(l.slice(1));if(within(dir,c)&&!nested.some(n=>within(n,c))&&pid!==String(process.pid))found.push(pid);}
++ }
++ return found;
++}
++const COMPOSE=/(^|\/)(docker-)?compose(\.[^/]*)?\.ya?ml$/;
++function dockerUse(run,wt){
++ const ls=run('git',['ls-files'],{cwd:wt});
++ if(ok(ls)&&ls.stdout.split('\n').some(x=>COMPOSE.test(x)))return 'it has a Docker Compose file';
++ try{
++  const plan=planDockerCleanup(wt);
++  const lists=['containers','volumes','images','networks'].flatMap(k=>(plan[k]&&typeof plan[k]==='object'?Object.values(plan[k]):[])).filter(Array.isArray);
++  const n=(plan.compose?.containers?.length??0)+lists.reduce((a,x)=>a+x.length,0);
++  return n?'Docker resources of this worktree exist':null;
++ }catch(e){
++  return /ENOENT|not found/i.test(String(e.message))?null:`Docker could not be checked (${String(e.message).slice(0,120)})`;
++ }
++}
++export function postMergePlan(o,run=defaultRunner){
++ const wt=real(o.worktree),number=Number(o.pr);
++ if(!Number.isInteger(number)||number<1)throw Error('--pr must be a PR number');
++ const r={schema:'asc-post-merge-plan/v1',pr:number,commands:[],kept:[],expected:[],notes:[]};
++ if(!fs.existsSync(wt)){r.notes.push(`${wt} does not exist (already cleaned up?)`);r.ok=true;return r;}
++ const v=json(run('gh',['pr','view',String(number),'--json','state,baseRefName,headRefName,headRefOid,mergeCommit'],{cwd:wt}).stdout);
++ if(!v)throw Error(`PR #${number} could not be read`);
++ r.state=v.state;
++ if(v.state!=='MERGED'){r.ok=false;r.kept.push({target:`PR #${number}`,reason:`PR is ${v.state}: no sync or cleanup`});return r;}
++ const slug=json(run('gh',['repo','view','--json','nameWithOwner'],{cwd:wt}).stdout)?.nameWithOwner;
++ const remote=SLUG.test(String(slug))?remoteOf(run,wt,slug,o.remote):{name:o.remote??'origin',note:'the repository could not be read: origin used'};
++ r.remote=remote.name;if(remote.note)r.notes.push(remote.note);
++ const trees=worktreesOf(run,wt);
++ if(!trees)throw Error(`git worktree list failed in ${wt}`);
++ const main=trees[0].path;
++ const f=run('git',['fetch','--quiet',remote.name],{cwd:wt});
++ if(!ok(f))r.notes.push(`git fetch ${remote.name}: ${brief(f)}`);
++ const pf=run('git',['fetch','--quiet',remote.name,`refs/pull/${number}/head`],{cwd:wt});
++ let prHead=v.headRefOid;
++ if(ok(pf)){const h=run('git',['rev-parse','FETCH_HEAD'],{cwd:wt}).stdout.trim();if(h)prHead=h;}
++ const cmd=(cwd,...args)=>r.commands.push(`git -C ${q(cwd)} ${args.map(q).join(' ')}`);
++ // The merge target: fast-forward only a clean, not diverged, not otherwise used checkout.
++ const base=v.baseRefName,rref=`refs/remotes/${remote.name}/${base}`;
++ const tip=run('git',['rev-parse','--verify','--quiet',rref],{cwd:wt}).stdout.trim();
++ const holder=trees.find(t=>t.branch===`refs/heads/${base}`);
++ const localBase=run('git',['rev-parse','--verify','--quiet',`refs/heads/${base}`],{cwd:wt}).stdout.trim();
++ if(!tip)r.kept.push({target:base,reason:`${remote.name}/${base} was not fetched`});
++ else if(!localBase)r.notes.push(`no local ${base}: ${remote.name}/${base} is ${tip.slice(0,12)}`);
++ else if(localBase===tip)r.notes.push(`${base} is already ${tip.slice(0,12)}`);
++ else if(run('git',['merge-base','--is-ancestor',localBase,tip],{cwd:wt}).status!==0)r.kept.push({target:base,reason:`local ${base} has commits not in ${remote.name}/${base} (diverged)`});
++ else if(!holder)cmd(main,'fetch','.',`${rref}:refs/heads/${base}`);
++ else{
++  const st=run('git',['status','--porcelain'],{cwd:holder.path});
++  const others=trees.filter(t=>t!==holder).map(t=>real(t.path));
++  const users=processesIn(run,real(holder.path),others);
++  if(!ok(st))r.kept.push({target:holder.path,reason:`status failed: ${brief(st)}`});
++  else if(st.stdout.trim())r.kept.push({target:holder.path,reason:`${base} has uncommitted or untracked changes: not synced`});
++  else{
++   if(users===null)r.notes.push(`processes in ${holder.path} could not be checked: run the fast-forward only when no other work uses it`);
++   else if(users.length)r.notes.push(`processes have their working directory in ${holder.path} (pid ${users.slice(0,5).join(', ')}): run the fast-forward only when they do not work on it`);
++   cmd(holder.path,'merge','--ff-only',`${remote.name}/${base}`);
++  }
++ }
++ // The PR's worktree: removed only when nothing of its own is left (references/post-merge.md).
++ const me=trees.find(t=>real(t.path)===wt);
++ const keep=reason=>r.kept.push({target:wt,reason});
++ const have=ok(run('git',['cat-file','-e',`${prHead}^{commit}`],{cwd:wt}));
++ if(!me)keep('not a worktree of this repository');
++ else if(real(me.path)===real(main))keep('the main checkout is not removed');
++ else if(me.branch!==`refs/heads/${v.headRefName}`)keep(`its branch ${me.branch??'(detached)'} is not the PR branch ${v.headRefName}`);
++ else if(!have)keep(`the PR head ${String(prHead).slice(0,12)} could not be fetched`);
++ else if(run('git',['merge-base','--is-ancestor',me.head,prHead],{cwd:wt}).status!==0)keep('it has commits not in the merged PR head');
++ else{
++  const st=run('git',['status','--porcelain','--ignored'],{cwd:wt});
++  const nested=trees.filter(t=>t!==me).map(t=>real(t.path)).filter(p=>within(wt,p));
++  if(!ok(st))keep(`status failed: ${brief(st)}`);
++  else if(st.stdout.trim())keep(`uncommitted, untracked or ignored files: ${st.stdout.trim().split('\n').slice(0,5).join('; ')}`);
++  else if(within(wt,real(process.cwd())))r.expected.push({target:wt,reason:'the session works inside it: kept (remove it later from another directory)'});
++  else{
++   const users=processesIn(run,wt,nested),docker=dockerUse(run,wt);
++   if(users===null)keep('processes using it could not be checked (lsof)');
++   else if(users.length)keep(`processes work inside it (pid ${users.slice(0,5).join(', ')})`);
++   else if(docker)keep(`${docker}: follow references/post-merge.md (docker-cleanup-plan) first`);
++   else{cmd(main,'worktree','remove',wt);cmd(main,'branch','-d',v.headRefName);}
++  }
++ }
++ if(o.deleteRemoteBranch&&v.headRefName!==base)cmd(main,'push',remote.name,'--delete',v.headRefName);
++ else r.notes.push(`the remote branch ${v.headRefName} is deleted only with a separate permission (--delete-remote-branch)`);
++ r.notes.push('a PR of an integration branch: clean up its work branches by references/post-merge.md');
++ r.ok=true;
++ return r;
++}
++
++export function mergeReadyText(r){
++ const l=[`merge-ready PR #${r.pr} (${r.repo}, remote ${r.remote}): ${r.ready?'ready':'NOT READY'}`];
++ l.push(`- state ${r.state}, draft ${r.draft?'yes':'no'}, base ${r.base}, mergeable ${r.mergeable}, merge state ${r.mergeState}, auto-merge ${r.autoMerge?'on':'off'}`);
++ l.push(`- HEAD ${r.heads.pr} (worktree ${r.heads.worktree===r.heads.pr?'=':r.heads.worktree}, remote ${r.heads.remote===r.heads.pr?'=':r.heads.remote})`);
++ if(r.reviewed)l.push(`- reviewed: ${typeof r.reviewed==='string'?r.reviewed:`commits after the review: ${r.reviewed.commitsAfterReview.join(' | ')}`}`);
++ l.push(`- required checks: ${r.checks.summary}`);
++ l.push(`- review threads: ${r.threads.ok?`${r.threads.unresolved} unresolved of ${r.threads.total}`:r.threads.reason}`);
++ const x=r.release;
++ l.push(`- release/deploy: ${x.status} (workflows ${x.workflows}, recent commits ${x.commitsRead}${x.evidence.length?`; trace: ${x.evidence.join('; ')}`:''}${x.review.length?`; read: ${x.review.join(', ')}`:''}${x.unread.length?`; unread: ${x.unread.join('; ')}`:''})`);
++ if(r.revocation.requested===false)l.push('- revocation search: not run (no recorded always-grant given)');
++ else{
++  l.push(`- revocation search: ${r.revocation.ok?`no revocation line after the grant (${r.revocation.hits} hit(s), ${r.revocation.read} read)`:r.revocation.reason}`);
++  for(const t of r.revocation.prText??[])l.push(`  PR text: ${t.replace(/\s+/g,' ').slice(0,400)}`);
++ }
++ l.push(`- closing issues: ${r.closingIssues===null?'unknown':r.closingIssues.length?r.closingIssues.map(n=>`#${n}`).join(' '):'none'}`);
++ for(const n of r.notes)l.push(`- note: ${n}`);
++ for(const s of r.notReady)l.push(`NOT READY: ${s}`);
++ l.push(`merge command (run it yourself only with the merge permission and after the checks above): ${r.mergeCommand}`);
++ return l.join('\n');
++}
++export function postMergePlanText(r){
++ const l=[`post-merge-plan PR #${r.pr}: ${r.state??''}`];
++ for(const c of r.commands)l.push(`run: ${c}`);
++ for(const k of r.expected)l.push(`kept (expected): ${k.target}: ${k.reason}`);
++ for(const k of r.kept)l.push(`kept: ${k.target}: ${k.reason}`);
++ for(const n of r.notes)l.push(`note: ${n}`);
++ if(r.kept.length)l.push('handle the kept targets by references/post-merge.md');
++ return l.join('\n');
++}
+diff --git a/src/runtime-files.json b/src/runtime-files.json
+index 5b5849e28..6fc6d1830 100644
+--- a/src/runtime-files.json
++++ b/src/runtime-files.json
+@@ -25,6 +25,7 @@
+   "src/execution-budget.mjs",
+   "src/execution-host.mjs",
+   "src/github.mjs",
++  "src/merge-flow.mjs",
+   "src/goal-plan.mjs",
+   "src/goal-propose.mjs",
+   "src/goal-restart.mjs",
+diff --git a/test/test_merge_flow.mjs b/test/test_merge_flow.mjs
+new file mode 100644
+index 000000000..c8ea590e6
+--- /dev/null
++++ b/test/test_merge_flow.mjs
+@@ -0,0 +1,271 @@
++import {tempDir} from './helpers/temp-dir.mjs';
++import {test} from 'node:test';import assert from 'node:assert/strict';
++import fs from 'node:fs';import path from 'node:path';import {execFileSync,spawnSync} from 'node:child_process';
++import {fileURLToPath} from 'node:url';
++import {mergeReady,postMergePlan,defaultRunner,revocationLines,threadQuery,workflowEvents,dayBefore} from '../src/merge-flow.mjs';
++const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
++
++// Fake gh on PATH: answers from a JSON state file and logs every argv. Written apart from the implementation.
++const FAKE=`#!${process.execPath}
++const fs=require('fs'),a=process.argv.slice(2),j=a.join(' ');
++fs.appendFileSync(process.env.FAKE_GH_LOG,JSON.stringify(a)+'\\n');
++const s=JSON.parse(fs.readFileSync(process.env.FAKE_GH_STATE,'utf8'));
++const out=(x,code=0)=>{if(x!==undefined)process.stdout.write(typeof x==='string'?x:JSON.stringify(x));process.exit(code);};
++const fail=(m,code=1)=>{process.stderr.write(m);process.exit(code);};
++if(/^repo view/.test(j))out({nameWithOwner:'acme/app'});
++if(/^pr view/.test(j))out(s.pr);
++if(/^pr checks/.test(j)){const c=s.checks??{stderr:'no checks reported on the branch',exit:1};if(c.stderr)process.stderr.write(c.stderr);out(c.stdout,c.exit??0);}
++if(/^api graphql/.test(j)){
++ const q=a[a.indexOf('-f')+1];
++ if(!/^query=\\{repository\\(owner:"acme",name:"app"\\)\\{pullRequest\\(number:21\\)\\{reviewThreads\\(first:100(,after:"[^"]+")?\\)\\{totalCount,pageInfo\\{hasNextPage,endCursor\\},nodes\\{id,isResolved\\}\\}\\}\\}\\}$/.test(q))fail('unexpected query '+q);
++ if(s.threadsFail)fail('HTTP 502');
++ const m=/after:"([^"]+)"/.exec(q),pages=s.threads??[{totalCount:0,pageInfo:{hasNextPage:false,endCursor:null},nodes:[]}];
++ const page=m?pages[Number(m[1].slice(1))]:pages[0];
++ out({data:{repository:s.prNull?{pullRequest:null}:{pullRequest:{reviewThreads:page}}}});
++}
++if(/^search issues/.test(j)){if(s.searchFail)fail('HTTP 422');out(s.search??[]);}
++if(a[0]==='api'){const p=a.filter(x=>!x.startsWith('--'))[1];if(Object.hasOwn(s.api??{},p))out(s.api[p]);if(/deployments\\?sha=/.test(p))out(s.deployments??[]);if(/\\/status$/.test(p))out(s.status??{statuses:[]});if(/check-runs$/.test(p))out(s.checkRuns??{check_runs:[]});if(/environments$/.test(p))out(s.environments??{total_count:0,environments:[]});if(/\\/(comments|reviews)$/.test(p))out([[]]);fail('HTTP 404: Not Found');}
++fail('unexpected gh '+j);
++`;
++const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8',stdio:'pipe'}).trim();
++function fixture(t,{workflow=null}={}){
++ const root=tempDir('asc-merge-flow-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
++ const bare=path.join(root,'remote.git'),main=path.join(root,'main'),bin=path.join(root,'bin');fs.mkdirSync(bin);
++ git(root,'init','-q','--bare','-b','main',bare);git(root,'clone','-q',bare,main);
++ git(main,'config','user.name','Fixture');git(main,'config','user.email','fixture@example.invalid');
++ fs.writeFileSync(path.join(main,'.gitignore'),'build/\n.worktrees/\n');fs.writeFileSync(path.join(main,'a.txt'),'a\n');
++ if(workflow){fs.mkdirSync(path.join(main,'.github/workflows'),{recursive:true});fs.writeFileSync(path.join(main,'.github/workflows/w.yml'),workflow);}
++ git(main,'add','.');git(main,'commit','-qm','base');git(main,'push','-q','origin','main');
++ const wt=path.join(main,'.worktrees','x');git(main,'worktree','add','-qb','fix/21-x',wt,'main');
++ fs.writeFileSync(path.join(wt,'a.txt'),'b\n');git(wt,'commit','-qam','change');git(wt,'push','-q','origin','fix/21-x');
++ const head=git(wt,'rev-parse','HEAD');
++ fs.writeFileSync(path.join(bin,'gh'),FAKE,{mode:0o755});
++ const state=path.join(root,'state.json'),log=path.join(root,'gh.log');fs.writeFileSync(log,'');
++ const pr={number:21,state:'OPEN',isDraft:false,headRefName:'fix/21-x',headRefOid:head,baseRefName:'main',mergeable:'MERGEABLE',mergeStateStatus:'CLEAN',autoMergeRequest:null,closingIssuesReferences:[{number:12}],url:'https://example.invalid/pull/21'};
++ const set=(s)=>fs.writeFileSync(state,JSON.stringify({pr,...s}));set({});
++ const env={...process.env,PATH:`${bin}${path.delimiter}${process.env.PATH}`,FAKE_GH_STATE:state,FAKE_GH_LOG:log};
++ const run=(cmd,args,o={})=>{if(cmd==='lsof')return {status:0,stdout:'',stderr:'',error:null};const p=spawnSync(cmd,args,{cwd:o.cwd,env,encoding:'utf8'});return {status:p.status,stdout:p.stdout??'',stderr:p.stderr??'',error:p.error??null};};
++ const calls=()=>fs.readFileSync(log,'utf8').split('\n').filter(Boolean).map(l=>JSON.parse(l));
++ const readState=()=>JSON.parse(fs.readFileSync(state,'utf8'));
++ return {root,bare,main,wt,head,pr,set,run,env,calls,readState};
++}
++const stopsOf=r=>r.notReady.join(' | ');
++const ready=(f,o={})=>mergeReady({worktree:f.wt,pr:'21',...o},f.run);
++
++test('the thread query is the #1947 one-line form', () => {
++ assert.equal(threadQuery('o','r',5),'{repository(owner:"o",name:"r"){pullRequest(number:5){reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}');
++ assert.match(threadQuery('o','r',5,'c1'),/reviewThreads\(first:100,after:"c1"\)/);
++});
++
++const commandsOf=r=>r.commands.join('\n');
++const keptOf=r=>r.kept.map(k=>`${k.target} ${k.reason}`).join(' | ');
++
++test('merge-ready reads everything in one call, never merges, and returns the merge command bound to the verified HEAD', (t) => {
++ const f=fixture(t);
++ const r=ready(f,{method:'merge'});
++ assert.equal(r.ready,true,stopsOf(r));
++ assert.equal(r.mergeCommand,`gh pr merge 21 --merge --match-head-commit ${f.head}`);
++ assert.equal(r.release.status,'none');assert.equal(r.release.commitsRead,1);
++ assert.deepEqual(r.closingIssues,[12]);assert.equal(r.revocation.requested,false);
++ const gh=f.calls();
++ assert.ok(!gh.some(c=>c[0]==='pr'&&['merge','ready','edit','comment'].includes(c[1])),'no write of the forge');
++ assert.ok(!gh.some(c=>c[0]==='search'),'no revocation search without a recorded grant');
++ assert.ok(gh.some(c=>c[0]==='api'&&c[1]==='graphql'),'threads are read');
++ assert.equal(ready(f).mergeCommand,`gh pr merge 21 --<merge|squash|rebase> --match-head-commit ${f.head}`);
++ assert.throws(()=>ready(f,{method:'admin'}),/--method/);
++});
++
++test('merge-ready is not ready when the worktree, the remote and the PR HEAD differ', (t) => {
++ const f=fixture(t);
++ fs.writeFileSync(path.join(f.wt,'a.txt'),'c\n');git(f.wt,'commit','-qam','local only');
++ assert.match(stopsOf(ready(f)),/HEAD differs/);
++ const g=fixture(t);git(g.wt,'push','-q','origin','HEAD:refs/heads/other');g.set({pr:{...g.pr,headRefName:'other',headRefOid:'a'.repeat(40)}});
++ assert.match(stopsOf(ready(g)),/HEAD differs/);
++});
++
++test('merge-ready reports the reviewed head: the same, commits after it, or not an ancestor', (t) => {
++ const f=fixture(t);
++ assert.equal(ready(f,{reviewedHead:f.head}).reviewed,'the PR head');
++ const base=git(f.wt,'rev-parse','HEAD~1');
++ assert.deepEqual(ready(f,{reviewedHead:base}).reviewed.commitsAfterReview.length,1);
++ const other=fixture(t);const foreign=git(other.main,'commit-tree','-m','x',git(other.main,'rev-parse','HEAD^{tree}'));
++ assert.match(stopsOf(ready(other,{reviewedHead:foreign})),/not an ancestor/);
++});
++
++test('merge-ready is not ready on a draft, a closed PR, a conflict or BLOCKED; BEHIND is a note', (t) => {
++ const f=fixture(t);
++ f.set({pr:{...f.pr,isDraft:true}});assert.match(stopsOf(ready(f)),/draft/);
++ f.set({pr:{...f.pr,state:'CLOSED'}});assert.match(stopsOf(ready(f)),/PR is CLOSED/);
++ f.set({pr:{...f.pr,mergeable:'CONFLICTING'}});assert.match(stopsOf(ready(f)),/conflicts/);
++ f.set({pr:{...f.pr,mergeStateStatus:'BLOCKED'}});assert.match(stopsOf(ready(f)),/BLOCKED/);
++ f.set({pr:{...f.pr,mergeStateStatus:'BEHIND'}});const b=ready(f);assert.equal(b.ready,true);assert.match(b.notes.join(' '),/behind its base/);
++});
++
++test('merge-ready reads required checks: failing and pending are not ready, none reported is ready, unreadable is not', (t) => {
++ const f=fixture(t);
++ f.set({checks:{stdout:JSON.stringify([{name:'ci',state:'FAILURE',bucket:'fail'}]),exit:1}});assert.match(stopsOf(ready(f)),/required checks not all successful \(ci:fail\)/);
++ f.set({checks:{stdout:JSON.stringify([{name:'ci',state:'PENDING',bucket:'pending'}]),exit:8}});assert.match(stopsOf(ready(f)),/ci:pending/);
++ f.set({checks:{stdout:JSON.stringify([{name:'ci',state:'SUCCESS',bucket:'pass'},{name:'x',state:'SKIPPED',bucket:'skipping'}])}});assert.equal(ready(f).ready,true);
++ f.set({checks:{stderr:'HTTP 502',exit:1}});assert.match(stopsOf(ready(f)),/required checks could not be read/);
++});
++
++test('merge-ready reads review threads in the #1947 form: unresolved, two pages, null, failure and a short count', (t) => {
++ const f=fixture(t);
++ const page=(nodes,total,next=null)=>({totalCount:total,pageInfo:{hasNextPage:next!==null,endCursor:next},nodes});
++ f.set({threads:[page([{id:'1',isResolved:false}],1)]});assert.match(stopsOf(ready(f)),/1 unresolved review thread/);
++ f.set({threads:[page([{id:'1',isResolved:true}],2,'p1'),page([{id:'2',isResolved:true}],2)]});const two=ready(f);assert.equal(two.ready,true,stopsOf(two));assert.equal(two.threads.total,2);
++ f.set({threads:[page([{id:'1',isResolved:true}],2,'p1'),page([{id:'2',isResolved:false}],2)]});assert.match(stopsOf(ready(f)),/1 unresolved/);
++ f.set({prNull:true});assert.match(stopsOf(ready(f)),/null/);
++ f.set({threadsFail:true});assert.match(stopsOf(ready(f)),/could not be read/);
++ f.set({threads:[page([{id:'1',isResolved:true}],3)]});assert.match(stopsOf(ready(f)),/read 1 of 3/);
++});
++
++test('workflow events: inline, list and block forms', () => {
++ assert.deepEqual(workflowEvents('on: push\n'),['push']);
++ assert.deepEqual(workflowEvents('on: [push, pull_request]\n'),['push','pull_request']);
++ assert.deepEqual(workflowEvents('name: x\non:\n  push:\n    branches: [main]\n  workflow_dispatch:\njobs:\n  a: {}\n'),['push','workflow_dispatch']);
++ assert.deepEqual(workflowEvents('"on":\n  - pull_request\n'),['pull_request']);
++ assert.equal(workflowEvents('jobs: {}\n'),null);
++});
++
++test('merge-ready release/deploy (a)-(c): a trace, a workflow to read, nothing, and unread records', (t) => {
++ const d=fixture(t,{workflow:'on:\n  push:\n    branches: [main]\njobs:\n  d:\n    steps:\n      - run: npm publish\n'});
++ const rd=ready(d);assert.equal(rd.release.status,'triggers');assert.match(rd.release.evidence.join(' '),/w\.yml \(on push\)/);
++ assert.equal(rd.ready,true,'release is reported for the Agent, the permission is its decision');
++ const c=fixture(t,{workflow:'on: [push, pull_request]\njobs:\n  t:\n    steps:\n      - run: npm test\n'});
++ const rc=ready(c);assert.equal(rc.release.status,'review');assert.deepEqual(rc.release.review,['.github/workflows/w.yml']);
++ const p=fixture(t,{workflow:'on: pull_request\njobs:\n  t:\n    steps:\n      - run: npm run release-notes\n'});
++ assert.equal(ready(p).release.status,'none','a workflow a person or a PR starts is no trace');
++ const dep=fixture(t);dep.set({deployments:[{environment:'production'}]});assert.equal(ready(dep).release.status,'triggers');
++ const st=fixture(t);st.set({status:{statuses:[{context:'vercel/deploy'}]}});assert.equal(ready(st).release.status,'triggers');
++ const cr=fixture(t);cr.set({checkRuns:{check_runs:[{name:'Deploy to staging'}]}});assert.equal(ready(cr).release.status,'triggers');
++ const env=fixture(t);env.set({environments:{total_count:1,environments:[{name:'production'}]}});assert.equal(ready(env).release.status,'review');
++ const u=fixture(t);
++ const unread=(cmd,args,o)=>(cmd==='gh'&&/check-runs$/.test(args.at(-1))?{status:1,stdout:'',stderr:'HTTP 404',error:null}:u.run(cmd,args,o));
++ const ru=mergeReady({worktree:u.wt,pr:'21'},unread);assert.equal(ru.release.status,'unknown');assert.match(ru.release.unread.join(' '),/check runs/);
++ const both=fixture(t,{workflow:'on: [push]\njobs:\n  t:\n    steps:\n      - run: npm test\n'});both.set({deployments:[{environment:'prod'}]});
++ assert.equal(ready(both).release.status,'triggers','a trace wins over files to read');
++});
++
++test('revocation lines: line start outside code only, canonical or malformed', () => {
++ assert.deepEqual(revocationLines('asc-merge-grant-revoked scope=acme/app at=2026-12-01T00:00:00Z'),[{line:'asc-merge-grant-revoked scope=acme/app at=2026-12-01T00:00:00Z',canonical:true}]);
++ assert.deepEqual(revocationLines('see `asc-merge-grant-revoked` in the rule\n```\nasc-merge-grant-revoked scope=x at=y\n```\n~~~\nasc-merge-grant-revoked\n~~~'),[]);
++ assert.deepEqual(revocationLines('asc-merge-grant-revoked please'),[{line:'asc-merge-grant-revoked please',canonical:false}]);
++ assert.deepEqual(revocationLines('text asc-merge-grant-revoked scope=x at=y'),[]);
++ assert.equal(dayBefore('2026-11-25T00:00:00+09:00'),'2026-11-23');assert.equal(dayBefore('2026-11-25T12:00:00Z'),'2026-11-24');
++});
++
++test('merge-ready revocation search: only with a recorded grant; after-grant lines, failures and the limit are not ready', (t) => {
++ const f=fixture(t);
++ const grant={grantRecordedAt:'2026-11-25T00:00:00+09:00',grantScope:'acme/app'};
++ const issue=(body,created,updated=created)=>({body,created_at:created,updated_at:updated});
++ const hit=[{number:7,repository:{nameWithOwner:'acme/app'},isPullRequest:false}];
++ f.set({search:hit,api:{'repos/acme/app/issues/7':issue('discussion of `asc-merge-grant-revoked`','2026-11-26T00:00:00Z'),'repos/acme/app/issues/21':issue('pr body','2026-11-26T00:00:00Z')}});
++ const fine=ready(f,grant);assert.equal(fine.ready,true,stopsOf(fine));assert.equal(fine.revocation.read,2);assert.match(fine.revocation.prText.join(' '),/pr body/);
++ assert.deepEqual(f.calls().find(c=>c[0]==='search'),['search','issues','"asc-merge-grant-revoked"','--repo','acme/app','--include-prs','--updated','2026-11-23..*','--limit','1000','--json','number,repository,isPullRequest,url']);
++ f.set({search:hit,api:{'repos/acme/app/issues/7':issue('asc-merge-grant-revoked scope=acme/app at=2026-11-30T00:00:00Z','2026-11-30T00:00:00Z'),'repos/acme/app/issues/21':issue('pr','2026-11-26T00:00:00Z')}});
++ assert.match(stopsOf(ready(f,grant)),/revocation line\(s\) after the grant/);
++ f.set({search:hit,api:{'repos/acme/app/issues/7':issue('asc-merge-grant-revoked scope=other/repo at=2026-11-30T00:00:00Z','2026-11-30T00:00:00Z'),'repos/acme/app/issues/21':issue('pr','2026-11-26T00:00:00Z')}});
++ assert.equal(ready(f,grant).ready,false,'the scope overlap is not judged: every line-start revocation stops');
++ f.set({search:hit,api:{'repos/acme/app/issues/7':issue('asc-merge-grant-revoked scope=acme/app at=2026-11-01T00:00:00Z','2026-11-01T00:00:00Z'),'repos/acme/app/issues/21':issue('pr','2026-11-26T00:00:00Z')}});
++ assert.equal(ready(f,grant).ready,true,'a revocation before the grant is superseded');
++ f.set({search:hit,api:{'repos/acme/app/issues/7':issue('asc-merge-grant-revoked scope=acme/app at=2026-11-01T00:00:00Z','2026-11-01T00:00:00Z','2026-11-30T00:00:00Z'),'repos/acme/app/issues/21':issue('pr','2026-11-26T00:00:00Z')}});
++ assert.equal(ready(f,grant).ready,false,'the newer of creation and last edit counts');
++ f.set({api:{'repos/acme/app/issues/21':issue('asc-merge-grant-revoked','2026-11-30T00:00:00Z')}});assert.match(stopsOf(ready(f,grant)),/malformed/);
++ f.set({searchFail:true});assert.match(stopsOf(ready(f,grant)),/revocation search failed/);
++ f.set({search:Array.from({length:1000},(_,i)=>({number:i+100,repository:{nameWithOwner:'acme/app'}}))});assert.match(stopsOf(ready(f,grant)),/limit of 1000/);
++ f.set({search:[{number:8,repository:{nameWithOwner:'acme/app'}}]});assert.match(stopsOf(ready(f,grant)),/could not read/);
++ f.set({search:[]});ready(f,{grantRecordedAt:'2026-11-25T00:00:00Z',grantScope:'owner:acme'});assert.deepEqual(f.calls().filter(c=>c[0]==='search').at(-1).slice(3,5),['--owner','acme']);
++ assert.throws(()=>ready(f,{grantRecordedAt:'2026-11-25T00:00:00Z'}),/go together/);
++ assert.match(stopsOf(ready(f,{grantRecordedAt:'yesterday',grantScope:'acme/app'})),/ISO 8601/);
++});
++
++function merged(f,{squash=false}={}){
++ // The forge's merge on the remote's main and refs/pull/21/head.
++ const tmp=path.join(f.root,'forge');git(f.root,'clone','-q',f.bare,tmp);git(tmp,'config','user.name','F');git(tmp,'config','user.email','f@example.invalid');
++ if(squash){git(tmp,'merge','-q','--squash','origin/fix/21-x');git(tmp,'commit','-qm','Squash PR 21');}else git(tmp,'merge','-q','--no-ff','-m','Merge PR 21','origin/fix/21-x');
++ git(tmp,'push','-q','origin','main');git(tmp,'push','-q','origin',`${f.head}:refs/pull/21/head`);
++ f.set({pr:{...f.pr,state:'MERGED',mergeCommit:{oid:git(tmp,'rev-parse','HEAD')}}});
++ return git(tmp,'rev-parse','HEAD');
++}
++const plan=(f,o={},run=f.run)=>postMergePlan({worktree:f.wt,pr:'21',...o},run);
++
++test('post-merge-plan: an unmerged PR plans nothing', (t) => {
++ const f=fixture(t);const r=plan(f);
++ assert.equal(r.ok,false);assert.deepEqual(r.commands,[]);assert.ok(fs.existsSync(f.wt));
++});
++
++test('post-merge-plan is read only and plans the fast-forward, the plain removal and branch -d; running them gives the end state', (t) => {
++ const f=fixture(t);const tip=merged(f);const before=git(f.main,'rev-parse','main');
++ const r=plan(f);
++ assert.equal(git(f.main,'rev-parse','main'),before,'the plan changes no branch');assert.ok(fs.existsSync(f.wt));
++ assert.deepEqual(r.commands,[`git -C ${f.main} merge --ff-only origin/main`,`git -C ${f.main} worktree remove ${f.wt}`,`git -C ${f.main} branch -d fix/21-x`]);
++ assert.match(r.notes.join(' '),/separate permission/);
++ assert.ok(!r.commands.some(c=>/--force|reset|stash|rebase|push/.test(c)));
++ for(const c of r.commands)execFileSync('sh',['-c',c],{stdio:'pipe'});
++ assert.equal(git(f.main,'rev-parse','main'),tip);assert.ok(!fs.existsSync(f.wt));assert.equal(git(f.main,'branch','--list','fix/21-x'),'');
++ assert.ok(git(f.bare,'branch','--list','fix/21-x'),'the remote branch stays');
++});
++
++test('post-merge-plan --delete-remote-branch adds only the PR branch delete; a merge target not checked out is fast-forwarded by fetch', (t) => {
++ const f=fixture(t);merged(f);
++ git(f.main,'checkout','-q','-b','side');
++ const r=plan(f,{deleteRemoteBranch:true});
++ assert.match(commandsOf(r),new RegExp(`git -C ${f.main} fetch \\. refs/remotes/origin/main:refs/heads/main`));
++ assert.match(commandsOf(r),/push origin --delete fix\/21-x$/);
++});
++
++test('post-merge-plan keeps a worktree with untracked, ignored or extra commits, Docker Compose, unknown or busy processes', (t) => {
++ const cases=[
++  ['untracked',(f)=>fs.writeFileSync(path.join(f.wt,'new.txt'),'x'),/untracked or ignored/],
++  ['ignored',(f)=>{fs.mkdirSync(path.join(f.wt,'build'));fs.writeFileSync(path.join(f.wt,'build/out'),'x');},/untracked or ignored/],
++  ['extra commit',(f)=>{fs.writeFileSync(path.join(f.wt,'a.txt'),'z\n');git(f.wt,'commit','-qam','after');},/commits not in the merged PR head/],
++ ];
++ for(const [name,make,why] of cases){const f=fixture(t);merged(f);make(f);const r=plan(f);assert.match(keptOf(r),why,name);assert.ok(!/worktree remove/.test(commandsOf(r)),name);}
++ const c=fixture(t);fs.writeFileSync(path.join(c.wt,'compose.yaml'),'services: {}\n');git(c.wt,'add','.');git(c.wt,'commit','-qm','compose');git(c.wt,'push','-q','origin','fix/21-x');
++ c.head=git(c.wt,'rev-parse','HEAD');c.pr.headRefOid=c.head;c.set({});merged(c);
++ assert.match(keptOf(plan(c)),/Docker Compose/);
++ const l=fixture(t);merged(l);
++ assert.match(keptOf(plan(l,{},(cmd,args,o)=>(cmd==='lsof'?{status:null,stdout:'',stderr:'',error:new Error('ENOENT')}:l.run(cmd,args,o)))),/could not be checked/);
++ const p=fixture(t);merged(p);
++ assert.match(keptOf(plan(p,{},(cmd,args,o)=>(cmd==='lsof'?{status:0,stdout:`p999999\nn${p.wt}\n`,stderr:'',error:null}:p.run(cmd,args,o)))),/processes work inside it/);
++});
++
++test('post-merge-plan does not fast-forward a dirty or diverged merge target, and notes processes in it', (t) => {
++ const f=fixture(t);merged(f);fs.writeFileSync(path.join(f.main,'a.txt'),'dirty\n');
++ const r=plan(f);assert.ok(!/merge --ff-only/.test(commandsOf(r)));assert.match(keptOf(r),/uncommitted or untracked changes/);
++ const d=fixture(t);merged(d);fs.writeFileSync(path.join(d.main,'own.txt'),'x');git(d.main,'add','.');git(d.main,'commit','-qm','local');
++ const rd=plan(d);assert.ok(!/merge --ff-only/.test(commandsOf(rd)));assert.match(keptOf(rd),/diverged/);
++ const b=fixture(t);merged(b);
++ const rb=plan(b,{},(cmd,args,o)=>(cmd==='lsof'?{status:0,stdout:`p999998\nn${b.main}\np999997\nn${b.wt}\n`,stderr:'',error:null}:b.run(cmd,args,o)));
++ assert.match(rb.notes.join(' '),/pid 999998\)/);assert.ok(!/999997/.test(rb.notes.join(' ')),'a process in a nested worktree is not counted for the main checkout');
++});
++
++test('post-merge-plan after a squash merge removes the worktree by the PR head (git branch -d may then refuse)', (t) => {
++ const f=fixture(t);merged(f,{squash:true});
++ const r=plan(f);assert.match(commandsOf(r),/worktree remove/);
++});
++
++test('post-merge-plan in the session working directory keeps the worktree as expected; a removed worktree is a note', (t) => {
++ const f=fixture(t);merged(f);
++ const pm=spawnSync(process.execPath,[cli,'post-merge-plan',f.wt,'--pr','21'],{cwd:f.wt,env:f.env,encoding:'utf8'});
++ assert.equal(pm.status,0,pm.stderr);assert.match(pm.stdout,/kept \(expected\): .*session works inside it/);assert.match(pm.stdout,/run: git -C .* merge --ff-only origin\/main/);
++ assert.ok(!/handle the kept targets/.test(pm.stdout),'an expected keep does not send the Agent to post-merge.md');
++ fs.rmSync(f.wt,{recursive:true,force:true});assert.match(plan(f).notes.join(' '),/does not exist/);
++});
++
++test('the CLI: merge-ready prints the summary, exits 2 when not ready, and refuses repeated flags', (t) => {
++ const f=fixture(t);
++ const ok=spawnSync(process.execPath,[cli,'merge-ready',f.wt,'--pr','21','--method','merge'],{cwd:f.wt,env:f.env,encoding:'utf8'});
++ assert.equal(ok.status,0,ok.stderr+ok.stdout);assert.match(ok.stdout,/merge-ready PR #21 \(acme\/app, remote origin\): ready/);assert.match(ok.stdout,/gh pr merge 21 --merge --match-head-commit [0-9a-f]{40}/);
++ f.set({pr:{...f.pr,isDraft:true}});
++ const stop=spawnSync(process.execPath,[cli,'merge-ready',f.wt,'--pr','21','--json'],{cwd:f.wt,env:f.env,encoding:'utf8'});
++ assert.equal(stop.status,2);assert.equal(JSON.parse(stop.stdout).ready,false);
++ const bad=spawnSync(process.execPath,[cli,'merge-ready',f.wt,'--pr','21','--pr','22'],{cwd:f.wt,env:f.env,encoding:'utf8'});assert.notEqual(bad.status,0);
++ const help=spawnSync(process.execPath,[cli,'merge-ready','--help'],{encoding:'utf8'});assert.match(help.stdout,/mergeせず/);
++});
++
++test('the default runner returns the exit and output of a command', () => {
++ const r=defaultRunner(process.execPath,['-e','process.stdout.write("x");process.exit(3)']);
++ assert.equal(r.status,3);assert.equal(r.stdout,'x');
++});

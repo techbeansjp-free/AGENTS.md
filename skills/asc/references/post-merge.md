@@ -15,5 +15,5 @@
 
 repo名やimage名の前方一致だけで絞らない。`docker system prune`等のhost全体の一括削除や`-f`で押し切らない。他のcontainerが使用中または他のimageが依存する資源、共有し得る資源、印のない資源、記録外のproject label付きvolume、host全体のbuild cacheは削除せず報告し、これらだけを理由にworktreeを保持しない。それ以外の理由で`down`や対象の削除に失敗した場合は、worktreeも保持して理由を報告する。
 
-複数repo・Issueでは対象ごとに処理し、一つの保留を他の作業の禁止にしない。すでに整理済みなら何もしない。同期したbranch、削除したworktreeとDockerの資源、保持した対象と理由を完了報告へ簡潔に記す。専用AgentやJournalは追加しない。このSkillはHostへの実行指示であり、CLIがmerge後に自動実行する機能ではない。`post-merge-plan`は上の条件を読んで命令と保持の理由を返すだけで、命令はHostが実行する。
+複数repo・Issueでは対象ごとに処理し、一つの保留を他の作業の禁止にしない。すでに整理済みなら何もしない。同期したbranch、削除したworktreeとDockerの資源、保持した対象と理由を完了報告へ簡潔に記す。専用AgentやJournalは追加しない。このSkillはHostへの実行指示であり、CLIがmerge後に自動実行する機能ではない。
 

@@ -25,7 +25,6 @@
   "src/execution-budget.mjs",
   "src/execution-host.mjs",
   "src/github.mjs",
-  "src/merge-flow.mjs",
   "src/goal-plan.mjs",
   "src/goal-propose.mjs",
   "src/goal-restart.mjs",
