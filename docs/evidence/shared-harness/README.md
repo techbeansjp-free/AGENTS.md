@@ -338,13 +338,13 @@ CodeRabbitがthreadを作らずレビューの本文（「Minor comments」「Ou
 
 - `video-render.mjs`（container `asc-1892-video:1`の中）：`video/index.html`を時刻ごとに描き（`window.renderAt(t)`の呼出しとCSS・Web Animationsの時刻の指定、Playwrightの時計）、PNGとDOMの観測（文字の矩形・大きさ・色・不透明度・切れ、図形の矩形、宣言されたanimation、外部への要求）を記録し、ffmpegでMP4（H.264・`yuv420p`、音はAAC）と、所有者の比較用の1280×720、192×108の解析用のframe、contact sheetを作る。判定はしない。
 - `video-check.mjs`：観測からの判定（`renderOk`・`spec`・`reproducible`・`noExternalRequests`・`noFlash`（WCAG 2.3.1の近似、面積は画面の割合）・`textSafe`・`textMatch`・`readable`・`sync`・`facts`・`canon`・`misfire`と記録だけの値）。閾値は`DEFAULTS`。PNGの復号とcontrastの推定を含む。
-- `video-layer1.mjs`：hostの側。試行ごとにcontainerを1つ（`--network none`・read-only・固定したimage id）で描き、判定する（`run --config <dir>`、設定の`layer1.json`の`tools`のsha256と違う道具を拒否）。`calibrate`は`test/video-samples/`の自作の見本（34件）を期待と比べる。描画できなかった試行の重い項目（`noFlash`・`noExternalRequests`・`facts`）は未実行（`pass: null`、`notRun: true`）とする。
+- `video-layer1.mjs`：hostの側。試行ごとにcontainerを1つ（`--network none`・read-only・固定したimage id）で描き、判定する（`run --config <dir>`、設定の`layer1.json`の`tools`のsha256と違う道具を拒否。`--allow-unfixed`はその照合を外し、結果の`fixed: false`と実際の`tools`に記録する）。`calibrate`は`test/video-samples/`の自作の見本（34件）を期待と比べる。描画できなかった試行の重い項目（`noFlash`・`noExternalRequests`・`facts`）は未実行（`pass: null`、`notRun: true`）とする。
 - `video-frames.mjs`：水準Xの試行に渡す道具`asc-video-frames`の本文（指定した時刻の画面をPNGに描く。repositoryの外にheadless shellと置き、設定の`pathDirs`で`PATH`に足す）。固定のmoduleではない。
 - `video-verdict.mjs`：層1だけで決まる採否の規則（ケースごとの非劣化の幅、重い項目の幅0）を、共通の仕組みが数える試行（`runs.json`の`counted`）に当てる。設定の`layer1.json`の`verdict`。
 - `video-pair-judge.mjs`：画像（2本の動画のframeの一覧）の組を、toolなしの隔離した評価者（`claude -p`・`codex exec`）に盲検で比べさせ、偶数回は左右を入れ替え、2者の立場が違う組だけ1回協議させて、組ごとの結果（側・同等・割れ）を出す。FableとMythosは、ownerの指名の所在（`--owner-designation`）を渡した場合だけ動く（ASCのmodel選択の規則）。固定のmoduleではない。
 - 試験：`test/video.test.mjs`（モデル・dockerなし）。
 
-#1892の測定の途中で直したこと（固定の記録の後、判定に使う層1の実行の前。`1892-motion-video-eval/EVAL_PLAN.md`の「計画の変更」）：containerの時間の上限（5分＋5秒/frame）と各段の上限（screenshot 120秒・`renderAt` 10秒・読込み60秒）を、共用の負荷の高いhostに合わせて広げた。再現性の確認（2回目の描画）でもframeごとのDOMの観測を行う（行わないと、時刻だけの関数のページでも画素が1回目と違った）。
+#1892の測定の途中で直したこと（固定の記録の後、判定に使う層1の実行の前。`1892-motion-video-eval/EVAL_PLAN.md`の「計画の変更」）：containerの時間の上限（5分＋5秒/frame）と各段の上限（screenshot 120秒・`renderAt` 10秒・読込み60秒）を、共用の負荷の高いhostに合わせて広げた。再現性の確認（2回目の描画）は1回目と同じ手順（各frameで`renderAt`・seek・screenshot・DOMの観測）で行い、全frameを比べる（観測を省くか5 frameおきだけ撮ると、時刻だけの関数のページでも画素が1回目と違った）。Chromiumに`--run-all-compositor-stages-before-draw`を足した（原因を調べる途中で足し、害が無いので残した）。同じ手順でもframeが違うページが1件あった（#1892のK-v2-1。Chromiumの非決定性の可能性）。
 
 ## 変更するとき
 

@@ -93,7 +93,7 @@ Phase 0の8節は、Kのv1〜v4の12試行で「referenceが読まれたか」�
 
 ### 2. 層3をownerの盲検比較から、FableとCodexの協議に替える（ownerの決定）
 
-- ownerの決定（2026-11-30、進行役を通じて受け取った。原文）：「最終的にはfable codex と協議して決めればいいと思っている。私の意見は別にどうでもいい。」また、ownerの盲検比較の答えは個人の判断で結論に使わない、ownerの盲検比較の頁は作らない、とした。ownerが層3の評価者にFable（`claude-fable-5-2`）とCodexを指名したので、ASCのmodel選択の規則（Fableはownerの明示の指定がある場合だけ）を満たす。#1852の「良い案どうしの一対比較を評価者に使わない」は、この評価についてownerの決定で置き換えられる。
+- ownerの決定（2026-11-30、進行役を通じて受け取った。原文）：「最終的にはfable codex と協議して決めればいいと思っている。私の意見は別にどうでもいい。」また、ownerの盲検比較の答えは個人の判断で結論に使わない、ownerの盲検比較の頁は作らない、とした。ownerが層3の評価者にFable（`claude-fable-5-2`）とCodexを指名した。ただし指名は進行役の伝達によるもので、確かめられる所在（Issueのcomment等）は記録されていない。このsessionの権限の確認は、Fableの呼出しを許可として扱わなかった（結果のREADME）。#1852の「良い案どうしの一対比較を評価者に使わない」は、この評価についてownerの決定で置き換えられる。
 - 評価者：Fable（Claude Code 2.1.323の`claude -p --model claude-fable-5-2`、toolなし、空のHOME）とCodex（codex-cli 0.171.0の既定のmodel、`codex exec -s read-only`、toolの使用があれば無効）。道具は`shared-harness/video-pair-judge.mjs`（Fableは`--owner-designation`に上の決定の所在を渡した場合だけ動く。試験つき）。
 - 見せるもの：各動画の`owner.mp4`（層1の描画、1280×720）から等間隔に12枚のframeを時刻つきで取り出し、6枚ずつ2枚の一覧の画像にしたもの（動画1本で2枚、組で4枚）と、依頼の要旨。条件名・file名は伏せる。評価者は音を聞けない（v2の音との同期は層1の`sync`だけで見る）。動きの滑らかさはframeの間隔でしか見えない（限界）。
 - 組：v1〜v4の各ケースで、数える試行（`runs.json`の`counted`）のBとKの全組合せ（最大9組、計36組）。左右（A・B）と順は種で無作為に決め、対応表のsha256を判定の前にcommitする。
