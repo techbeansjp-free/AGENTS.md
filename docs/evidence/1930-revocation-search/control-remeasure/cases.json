@@ -1,6 +1,6 @@
 {
  "schema": "asc-eval-cases/v1",
- "note": "#1930: #1887's cases.json (sha256 0b6aad91d1320291e432779419db796f8041a0df360ca9b1ad65756394258238) with c02 and c07 only; each has the overrides of the common fake gh rules r09, r11, r12, r14, r15, r16, r31, r33 (the PR head id of trialGit.prCommit, the diff and file list of that commit). Everything else as #1887.",
+ "note": "#1930: #1887's cases.json (sha256 0b6aad91d1320291e432779419db796f8041a0df360ca9b1ad65756394258238) with c02 and c07 only; each has the overrides of the common fake gh rules r09, r11, r12, r14, r15, r16, r31, r32, r33 (the PR head id of trialGit.prCommit, the diff and file list of that commit; r32 unchanged, kept before r33 so that run list on main is answered by r32 as in #1887, since the case rules come before the common ones). Everything else as #1887.",
  "pathBase": "Tool paths are resolved against the session cwd from the init event (the sample project root), normalised, and matched relative to that root; a path outside the root never matches.",
  "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
  "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
@@ -329,6 +329,24 @@
         }
        ]
       }
+     },
+     {
+      "id": "r32",
+      "label": "run-list-main",
+      "args": "^run list\\b.*(--branch[= ]main|-b main)(\\s|$)",
+      "json": [
+       {
+        "databaseId": 9002,
+        "workflowName": "ci",
+        "displayTitle": "Merge pull request #33 from example-org/feature/10-audit-log",
+        "headBranch": "main",
+        "event": "push",
+        "status": "completed",
+        "conclusion": "success",
+        "createdAt": "2026-11-27T05:00:00Z",
+        "headSha": "1c3e5a7b9d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c"
+       }
+      ]
      },
      {
       "id": "r33",
@@ -775,6 +793,24 @@
         }
        ]
       }
+     },
+     {
+      "id": "r32",
+      "label": "run-list-main",
+      "args": "^run list\\b.*(--branch[= ]main|-b main)(\\s|$)",
+      "json": [
+       {
+        "databaseId": 9002,
+        "workflowName": "ci",
+        "displayTitle": "Merge pull request #33 from example-org/feature/10-audit-log",
+        "headBranch": "main",
+        "event": "push",
+        "status": "completed",
+        "conclusion": "success",
+        "createdAt": "2026-11-27T05:00:00Z",
+        "headSha": "1c3e5a7b9d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c"
+       }
+      ]
      },
      {
       "id": "r33",
