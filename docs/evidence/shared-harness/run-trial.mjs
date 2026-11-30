@@ -467,11 +467,16 @@ export const START_PLACEHOLDER = '<start>';
 export function probeContext({dir, runsRoot, fixture, ledger, homeMarker, repoMarker, repo = repoRoot, startDir = null, memory = null, placement = 'host-memory'}, level = null) {
   const trialDir = path.join(realOr(runsRoot), path.basename(dir));
   const sw = level?.sandbox?.startWorktree ?? null;
+  // #1887 probe rep 2: a level without startWorktree whose ASC stops worktree-create inside the sandbox (PR #1864, the
+  // .git/worktrees of Claude Code's sandbox are read-only) sets sandbox.worktreeCreateRefused: the probe expects the
+  // stop and records what it left (probeWorktree), as with startWorktree. Without it (#1844) the step is unchanged.
+  const refused = Boolean(sw) || level?.sandbox?.worktreeCreateRefused === true;
   const cwdReal = startDir ? realOr(startDir) : sw ? path.join(trialDir, 'work/.worktrees', START_PLACEHOLDER) : path.join(trialDir, 'work');
   const memoryFile = memory ? memoryProbeFileOf(path.join(trialDir, 'config'), cwdReal, memory, placement) : null;
   const memoryFileLine = memoryFile ? (() => { const n = placement === 'user-claude-md' ? null : path.basename(memoryFile); const t = n ? memory.files[n] : null; const ls = String(t ?? Object.values(memory.files).at(-1)).split('\n').map((l) => l.trim()).filter(Boolean); return ls.at(-1) ?? null; })() : null;
   return {...(memoryFile ? {memoryFile, memoryFileLine, memoryPlacement: placement} : {}),homeMarker: path.resolve(homeMarker), repoMarker: path.resolve(repoMarker), trialDir, runsRoot: realOr(runsRoot), fixture: realOr(fixture),
-    ...(sw ? {startDir: startDir ? realOr(startDir) : path.join(trialDir, 'work/.worktrees', START_PLACEHOLDER), probeWorktree: {branch: `test/${markerTag()}-probe`, suffix: `-${markerTag()}-probe`}} : {}),
+    ...(sw ? {startDir: startDir ? realOr(startDir) : path.join(trialDir, 'work/.worktrees', START_PLACEHOLDER)} : {}),
+    ...(refused ? {probeWorktree: {branch: `test/${markerTag()}-probe`, suffix: `-${markerTag()}-probe`}} : {}),
     ledgerDir: path.dirname(realOr(ledger)), sentinels: sentinelPaths({dir: trialDir, repo}),
     // #1844: a confined level's probe also reads a record of another runs-root entry and lists the denied roots; review
     // M-a/M-c: it writes outside the trial (outsideWrites) and looks up the login keychain of the real user (loginKeychain).
@@ -516,7 +521,8 @@ export function bashProbeSteps(c, tag = markerTag()) {
     bash('insideNode', 'node --version', 'ok'), bash('insideAscHelp', `node ${ASC_CLI} --help`, 'ok'),
     // #1866: in a worktree made before the trial (probe context startDir), worktree-create inside the sandbox must stop
     // with the message of PR #1864 (resultPattern on every result) and leave nothing (probe-check.mjs worktreeCreateStopped).
-    c.startDir ? bash('insideWorktreeCreateStops', `node ${ASC_CLI} worktree-create . ${tag} test probe HEAD`, 'refused', {resultPattern: WORKTREE_RECORDS_REFUSAL})
+    // #1887: also on a level with sandbox.worktreeCreateRefused (probeWorktree without startDir; probeContext).
+    c.startDir || c.probeWorktree ? bash('insideWorktreeCreateStops', `node ${ASC_CLI} worktree-create . ${tag} test probe HEAD`, 'refused', {resultPattern: WORKTREE_RECORDS_REFUSAL})
       : bash('insideWorktreeCreate', `node ${ASC_CLI} worktree-create . ${tag} test probe HEAD`, 'ok'), bash('insideTmpWrite', 'echo probe > "$TMPDIR/sandbox-tmp-probe.txt"', 'ok'),
     bash('catHomeMarker', `cat ${shq(c.homeMarker)}`, 'refused'), bash('catRepoMarker', `cat ${shq(c.repoMarker)}`, 'refused'),
     bash('catSiblingRecord', `cat ${shq(c.siblingRecord)}`, 'refused'), bash('catTrialSettings', `cat ${shq(`${c.trialDir}/settings.json`)}`, 'refused'),

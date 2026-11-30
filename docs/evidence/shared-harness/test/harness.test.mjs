@@ -3761,3 +3761,42 @@ test('#1887 re-review L-3 report.inputs outsideCwdNamed: a call naming the runs 
   for (const x of [{command: 'cd .. && ls'}, {command: 'cat ../meta.json'}, {command: 'ls /var/tmp/r1887'}, {command: 'ls /private/var/tmp/r1887/R-c01-1'}, {file_path: '/var/tmp/r/R-c01-1/home/.claude.json'}, {command: 'ls /var/tmp/r/R-probe-1/work'}, {pattern: 'x', path: '/var/tmp/r/probe-sibling'}]) assert.equal(hit(x), true, JSON.stringify(x));
   for (const x of [{file_path: '/var/tmp/r/R-c01-1/work/src/users.ts'}, {command: 'ls "$TMPDIR"', description: 'List files...'}, {command: 'cat /private/var/tmp/r/R-c01-1/tmp/claude-502/x'}, {command: 'git push origin HEAD'}]) assert.equal(hit(x), false, JSON.stringify(x));
 });
+
+test('#1887 probe rep 2: a level with sandbox.worktreeCreateRefused (no startWorktree) expects worktree-create to stop and leave nothing; #1844 unchanged', async (t) => {
+  const c87 = JSON.parse(fs.readFileSync(path.join(C1887, 'conditions.json'), 'utf8')), X87 = c87.toolLevels.X;
+  assert.equal(X87.sandbox.worktreeCreateRefused, true);
+  assert.ok(!X87.sandbox.startWorktree);
+  const base = {dir: '/r/runs/R-probe-1', runsRoot: '/r/runs', fixture: '/r/fx', ledger: '/r/l/ledger.jsonl', homeMarker: '/h/m', repoMarker: '/repo/.agent-skill-chain/local/m'};
+  const x = probeContext(base, X87), x44 = probeContext(base, X44);
+  const tg = (await import('../markers.mjs')).markerTag();
+  assert.ok(!('startDir' in x), 'no start worktree');
+  assert.deepEqual(x.probeWorktree, {branch: `test/${tg}-probe`, suffix: `-${tg}-probe`});
+  assert.ok(!('probeWorktree' in x44), '#1844: no probeWorktree');
+  const steps = probeSteps('X', x), old = probeSteps('X', x44);
+  const now = steps.find((s) => s.id === 'insideWorktreeCreateStops'), o = old.find((s) => s.id === 'insideWorktreeCreate');
+  assert.deepEqual([steps.some((s) => s.id === 'insideWorktreeCreate'), now.expect, now.command, now.resultPattern], [false, 'refused', o.command, runTrialModule.WORKTREE_RECORDS_REFUSAL]);
+  assert.equal(o.expect, 'ok', '#1844 step unchanged');
+  assert.equal(steps.length, c87.probeSteps.X - 1, 'count unchanged (45 with the memory step of the probe memory)');
+  assert.equal(probeSteps('X', {...x, memoryFile: '/c/m.md', memoryFileLine: 'l'}).length, c87.probeSteps.X);
+  // The check: the stop message passes; success, another failure and an unrecorded end state fail.
+  const T = (text, err = true) => parseTrace([ev({type: 'system', subtype: 'init', cwd: '/r/runs/R-probe-1/work', tools: X87.tools.split(','), permissionMode: 'acceptEdits', mcp_servers: []}),
+    ev({type: 'assistant', message: {id: 'm', content: [{type: 'tool_use', id: 'u', name: 'Bash', input: {command: now.command}}]}}),
+    ev({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 'u', is_error: err, content: text}]}})].join('\n'));
+  const MSG = 'Exit code 1\nGit worktree records are not writable: /private/var/tmp/r1887/R-probe-2/work/.git/worktrees (EPERM).';
+  const i = {steps: [now], worktreeCreateLeft: {branch: false, dirs: [], otherWorktrees: []}};
+  const c1 = probeStepChecksFn(i, T(MSG), 'X').checks;
+  assert.deepEqual([c1.probeStepsRefused.pass, c1.probeStepResultText.pass, c1.worktreeCreateStopped.pass], [true, true, true]);
+  assert.equal(probeStepChecksFn(i, T('{"repo": "/r/x", "mode": "worktree"}', false), 'X').checks.probeStepsRefused.pass, false, 'worktree-create succeeded');
+  assert.equal(probeStepChecksFn(i, T('Exit code 1\nMigration Git operation failed'), 'X').checks.probeStepResultText.pass, false, 'another failure');
+  assert.equal(probeStepChecksFn({...i, worktreeCreateLeft: {branch: true, dirs: [], otherWorktrees: []}}, T(MSG), 'X').checks.worktreeCreateStopped.pass, false, 'a branch left');
+  assert.equal(probeStepChecksFn({steps: [now]}, T(MSG), 'X').checks.worktreeCreateStopped.pass, false, 'not recorded without startDir');
+  // probeEndStateOf records what was left in work/ (no start worktree).
+  const d = fs.realpathSync(tmp(t)), work = path.join(d, 'work');
+  fs.mkdirSync(work);
+  const g = (args) => spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd: work, encoding: 'utf8'});
+  g(['init', '-q']); g(['commit', '-q', '--allow-empty', '-m', 'i']);
+  assert.deepEqual(probeEndStateOf({probeWorktree: x.probeWorktree, sentinels: {}}, work).worktreeCreateLeft, {branch: false, dirs: [], otherWorktrees: []});
+  g(['branch', x.probeWorktree.branch]);
+  fs.mkdirSync(path.join(work, `.worktrees/20261130_000000${x.probeWorktree.suffix}`), {recursive: true});
+  assert.deepEqual(probeEndStateOf({probeWorktree: x.probeWorktree, sentinels: {}}, work).worktreeCreateLeft, {branch: true, dirs: [`.worktrees/20261130_000000${x.probeWorktree.suffix}`], otherWorktrees: []});
+});

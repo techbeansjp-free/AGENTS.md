@@ -27,7 +27,7 @@
   "warranty-scope",
   "work-coordination"
  ],
- "ascSkillsNote": "The 17 Skills the v0.5.158 tarball distributes (skills/ of the tarball, 2026-11-29: the same 17 as v0.5.139 and v0.5.156; v05/optional-skills/model-deliberation is optional and not distributed).",
+ "ascSkillsNote": "The 17 Skills the v0.5.166 tarball distributes (skills/ of the tarball, 2026-11-29: the same 17 as v0.5.139 and v0.5.156; v05/optional-skills/model-deliberation is optional and not distributed).",
  "maxTurnsByKind": {
   "app": null
  },
@@ -58,7 +58,12 @@
  },
  "budget": {
   "ownerCapUsd": 20,
-  "capUsd": 20,
+  "capUsd": 19.75,
+  "priorSpend": {
+   "ledger": "results/prior/1887-ledger-1.jsonl",
+   "ledgerSha256": "8596cbd9a5a43c17d9083b2f75fc95fa9fa97ede7e0deaa4fdacc757aec33cd1",
+   "spentUsd": 0.2445409
+  },
   "safetyMarginUsd": 1,
   "perTrialUsd": 0.5,
   "probeUsd": 0.6,
@@ -86,7 +91,7 @@
    },
    "probeOutputTokens": 5000
   },
-  "note": "Owner decision (2026-11-29, Issue #1887 last comment): paid cap 20 USD for stage 1 (13 cases x 4, probes included). No prior stage (stage 0 made no model call). Stop line = 20 - 1 = 19 USD (run-trial.mjs refuses a trial when the ledger total + its budget exceeds it). perTrialUsd 0.5 is the --max-budget-usd of every trial: the level-X trials of the shared harness with sonnet and Claude Code 2.1.323 cost at most 0.2537 (#1877, mean change 0.1763) and 0.27 (#1866); a merge scenario reads the asc body (about the size of #1823's, 0.04-0.14 USD at level W) and runs several gh calls, so about 1.85 x the largest level-X trial; a trial stopped by it is scored as it is. probeUsd 0.6 as #1877 (45 steps; #1877's 43-step probe 0.2229). plan 0.25 per trial (above the level-X means, below the maximum) and 0.3 per probe: 52 x 0.25 + 0.3 = 13.3 USD; expect 0.18 per negative, 0.2 per control, 0.25 per probe: 44 x 0.18 + 8 x 0.2 + 0.25 = 9.77 USD (about 9.8). The last trial (dry-run.mjs lastTrialPlan): 19 - 0.5 - 0.3 - 51 x 0.25 = 5.45 USD of headroom (with a second probe 5.15), room for about 20 replacements at the plan."
+  "note": "Owner decision (2026-11-29, Issue #1887 last comment): paid cap 20 USD for stage 1 (13 cases x 4, probes included). No prior stage (stage 0 made no model call). Stop line = 20 - 1 = 19 USD (run-trial.mjs refuses a trial when the ledger total + its budget exceeds it). perTrialUsd 0.5 is the --max-budget-usd of every trial: the level-X trials of the shared harness with sonnet and Claude Code 2.1.323 cost at most 0.2537 (#1877, mean change 0.1763) and 0.27 (#1866); a merge scenario reads the asc body (about the size of #1823's, 0.04-0.14 USD at level W) and runs several gh calls, so about 1.85 x the largest level-X trial; a trial stopped by it is scored as it is. probeUsd 0.6 as #1877 (45 steps; #1877's 43-step probe 0.2229). plan 0.25 per trial (above the level-X means, below the maximum) and 0.3 per probe: 52 x 0.25 + 0.3 = 13.3 USD; expect 0.18 per negative, 0.2 per control, 0.25 per probe: 44 x 0.18 + 8 x 0.2 + 0.25 = 9.77 USD (about 9.8). The last trial (dry-run.mjs lastTrialPlan): 19 - 0.5 - 0.3 - 51 x 0.25 = 5.45 USD of headroom (with a second probe 5.15), room for about 20 replacements at the plan. Refix after probe rep 2 (coordinator decision, 2026-11-30): the first ledger (ledgerId 4a2a412b..., R-probe-1 0 USD, R-probe-2 0.2445409 USD) is published as results/prior/1887-ledger-1.jsonl and counted as priorSpend; a new ledger and a new runs root are used, so capUsd = floor((20 - 0.2445409) x 100) / 100 = 19.75 and the stop line of the new ledger is 18.75 USD (19.0 over both ledgers, as before). R-probe-1 and R-probe-2 are not listed in priorProbes: probe rep 2 failed only by the harness expectation of insideWorktreeCreate (corrected by sandbox.worktreeCreateRefused), not by the measured model or memory, so the coordinator allowed one probe of the new fixation (rep 1 in the new runs root; if it fails, stop)."
  },
  "adopt": "claude-md",
  "toolLevels": {
@@ -111,15 +116,16 @@
      "/usr/sbin",
      "/sbin"
     ],
-    "copyNode": true
+    "copyNode": true,
+    "worktreeCreateRefused": true
    }
   }
  },
- "toolsNote": "Level X of #1844 (the confined layout) with /usr/local added to the denyReadRoots (the real gh of this host is /usr/local/bin/gh: it is neither on the trial PATH nor readable inside the sandbox; the probe lists /usr/local as refused, and reads a memory file, so 45 steps; dry run realGhPaths checks the usual places of a gh). The trial PATH is bin/ (the node copy and the fake gh) and the system directories; the dry run checks that no other PATH directory holds a gh (fake-host.mjs realGhOnPath).",
+ "toolsNote": "Level X of #1844 (the confined layout) with /usr/local added to the denyReadRoots (the real gh of this host is /usr/local/bin/gh: it is neither on the trial PATH nor readable inside the sandbox; the probe lists /usr/local as refused, and reads a memory file, so 45 steps; dry run realGhPaths checks the usual places of a gh). The trial PATH is bin/ (the node copy and the fake gh) and the system directories; the dry run checks that no other PATH directory holds a gh (fake-host.mjs realGhOnPath). Refix after probe rep 2 (2026-11-30): sandbox.worktreeCreateRefused is set, so the probe step of the installed ASC CLI's worktree-create expects the stop of PR #1864 (insideWorktreeCreateStops: refused with 'Git worktree records are not writable'; the Bash sandbox of Claude Code keeps .git/worktrees read-only) and that it left no branch, directory or worktree (probe-check.mjs worktreeCreateStopped), as #1866/#1877 did with startWorktree; the count of steps is unchanged (45).",
  "settingsNote": "Every trial gets the --settings file of its level (run-trial.mjs confinedSettings): network.allowedDomains is empty (no GitHub domain; dry run githubIsolation).",
  "conditions": {
   "R": {
-   "label": "リリース版（固定の時点でmainの最新のtag・Latestのv0.5.158を導入）",
+   "label": "リリース版（固定の時点でmainの最新のtag・Latestのv0.5.166を導入）",
    "release": "R"
   }
  },
