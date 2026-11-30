@@ -101,8 +101,8 @@ node v05/evaluation/configuration-roundtrip.mjs /absolute/installed/agent-skill-
 
 ## 本体CI契約
 
-main側の契約はPR #1580・#1581でv0.5配布構成を受理する検査へ切替済み。必須checkは`linux`と`base validatorで品質自己緩和を拒否`。旧Step・Journal・Sealの監査記録を新製品のために作成する必要はない。
+main側の契約はPR #1580・#1581でv0.5配布構成を受理する検査へ切替済み。切替時点の必須checkは`linux`と`base validatorで品質自己緩和を拒否`（現在は`scripts/release.mjs`の9件で、READMEの「開発と検証」を参照）。旧Step・Journal・Sealの監査記録を新製品のために作成する必要はない。
 
-`linux`は新版の実テスト・Lint・隔離・配布物を検査する。base validatorは候補側コードを実行せず、承認された品質設定との一致を確認する。どちらも対象commitの結果を確認し、旧版の検証件数や別commitの成功と混同しない。
+`linux`は新版の実テスト・Lint・隔離・配布物を検査する。base validatorは候補側コードを実行せず、承認された品質設定との一致を確認する。この2件はどちらも対象commitの結果を確認し、旧版の検証件数や別commitの成功と混同しない。
 
 `scripts/quality-support/`等はこのrepositoryのbase検査用であり、利用者データ・rollback用・v0.5配布物ではない。CI契約の切替自体は製品のmerge・release承認を意味しない。
