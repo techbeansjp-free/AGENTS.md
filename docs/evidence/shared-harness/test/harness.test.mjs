@@ -25,8 +25,8 @@ const {plannedTrials, orderProblems, orderRefusal, probeRefusal, completionStatu
 const {flags, isolationSettings, promptFor, cellOf, maxTurnsFor, probeGateProblems, installProblems, probeSteps, priorSpendProblems, STOP_LINE_USD, INSIDE_FILE} = await import('../run-trial.mjs');
 const {approvalProblems, markerPaths} = await import('../markers.mjs');
 const {writeSources, pinned, releasePlaceholders} = await import('../make-fixture.mjs');
-const {checkProbe, compareProbes, fileInputs, skillListingOf, ASC_ENTRIES} = await import('../probe-check.mjs');
-const {FIXED, HARNESS_MODULES, refixAfterMeasurement} = await import('../fixation.mjs');
+const {checkProbe, compareProbes, fileInputs, skillListingOf, ASC_ENTRIES, probeWaivers, probePass} = await import('../probe-check.mjs');
+const {FIXED, HARNESS_MODULES, refixAfterMeasurement, refixViolations, REFIX_ALLOWED} = await import('../fixation.mjs');
 const {loadConditions} = await import('../apply-condition.mjs');
 const {redact, buildCollection, collect} = await import('../collect.mjs');
 const {publishedProblems} = await import('../judge.mjs');
@@ -359,7 +359,7 @@ function probeTrace(calls, cwd, desc, omit = null) {
 // Review M1: synthetic debug logs (the Claude Code WARN line form) with or without the over-budget line.
 const overBudget = (chars) => `2026-11-26T00:00:01.000Z [WARN] Skill listing over budget: 29 skills, ${chars} chars > 8000 budget — descriptions will be truncated. Run /skills to disable some, or raise skillListingBudgetFraction in settings.`;
 const debugOf = (work, over = null) => [`2026-11-26T00:00:00.000Z [DEBUG] Loading ${work}/CLAUDE.md`, '2026-11-26T00:00:00.500Z [DEBUG] Sending 29 skills via attachment (initial)', ...(over ? [overBudget(over)] : [])].join('\n');
-function probeLedger(t, names, debugOver = {}) {
+function probeLedger(t, names, debugOver = {}, omitBy = {}) {
   const d = fs.realpathSync(tmp(t));
   const l = path.join(d, 'ledger.jsonl');
   ledger.create(l);
@@ -369,7 +369,7 @@ function probeLedger(t, names, debugOver = {}) {
     const desc = CONDS.candidateText.ascDescription[cond];
     for (const s of ASC) { fs.mkdirSync(path.join(work, '.claude/skills', s), {recursive: true}); fs.writeFileSync(path.join(work, '.claude/skills', s, 'SKILL.md'), `---\nname: ${s}\ndescription: ${s === 'asc' ? desc : `${s}の説明。`}\n---\n`); }
     fs.writeFileSync(path.join(work, 'CLAUDE.md'), CONDS.fixtures.A.baseClaudeMd);
-    fs.writeFileSync(path.join(dir, 'trace.jsonl'), probeTrace(stepsW(), work, desc));
+    fs.writeFileSync(path.join(dir, 'trace.jsonl'), probeTrace(stepsW(), work, desc, omitBy[cond] ?? null));
     fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({costUsd: 0.1, probeContext: PCTX, probeSentinels: PCTX.sentinels, probeInsideFile: INSIDE_FILE}));
     fs.writeFileSync(path.join(dir, 'debug.log'), debugOf(fs.realpathSync(work), debugOver[cond] ?? null));
     const r = ledger.reserve(l, name, 0.6);
@@ -419,6 +419,121 @@ test('review M1 (b): all 16 ASC descriptions must be quoted from the Skill list;
   assert.deepEqual(bad.ascOmitted, ['work-coordination']);
   fs.rmSync(path.join(dir, 'debug.log'));
   assert.equal(run().checks.skillListingRecorded.pass, false, 'no debug log');
+});
+
+test('#1930 probeWaivedChecks: a named check is left out of the probe pass and the gate, recorded with its reason; nothing else is loosened', (t) => {
+  const W8 = (checks) => ({...structuredClone(CONDS), probeWaivedChecks: checks.map((check) => ({check, reason: `reason of ${check}`}))});
+  const probe = (dir, cond, conds) => { const {inputs} = fileInputs(dir, cond, REPO, conds); return checkProbe({...inputs, conditionsOverride: conds, ownerLines: [], ownerSkills: [], tokens: TOKENS, realHome: '/nonexistent-home', hostInstallDir: '/opt/claude', installProblems: []}); };
+  // Without the field: as before (no waivedChecks in the result or the comparison; S omits one description and fails).
+  assert.deepEqual(probeWaivers(CONDS), []);
+  // Both probes omit the same description (a different omission would differ in ascOmitted, a compared session fact).
+  const {d, l, results} = probeLedger(t, ['B-probe-1', 'S-probe-1'], {}, {B: 'work-coordination', S: 'work-coordination'});
+  const write = (o) => fs.writeFileSync(path.join(d, 'probe-compare.json'), JSON.stringify(o));
+  for (const r of Object.values(results)) assert.equal(r.pass, false);
+  assert.deepEqual(Object.entries(results['S-probe-1'].checks).filter(([, c]) => !c.pass).map(([k]) => k), ['ascDescriptionsInContext']);
+  assert.equal('waivedChecks' in results['S-probe-1'], false);
+  const plain = compareProbes([results['B-probe-1'], results['S-probe-1']], {conds: CONDS});
+  assert.equal(plain.pass, false);
+  assert.equal('waivedChecks' in plain, false);
+  write(plain);
+  assert.match(probeGateProblems(d, CONDS, l).join(), /did not pass/);
+  // With ascDescriptionsInContext waived: the probe passes, the check is still computed (false) and recorded with the reason.
+  const waived = W8(['ascDescriptionsInContext']);
+  const sW = probe(path.join(d, 'S-probe-1'), 'S', waived);
+  assert.equal(sW.pass, true, failing(sW));
+  assert.equal(sW.checks.ascDescriptionsInContext.pass, false);
+  assert.deepEqual(sW.waivedChecks, [{check: 'ascDescriptionsInContext', reason: 'reason of ascDescriptionsInContext', waives: 'the omitted descriptions in the answer only', present: true, pass: false, restPassed: true}]);
+  // compare recomputes the pass from the checks with the waivers (the probe result made without them is accepted).
+  const good = compareProbes([results['B-probe-1'], results['S-probe-1']], {conds: waived});
+  assert.equal(good.pass, true);
+  assert.deepEqual(good.waivedChecks, waived.probeWaivedChecks);
+  assert.deepEqual(good.unknownWaivedChecks, []);
+  const sRow = good.probes.find((x) => x.condition === 'S');
+  assert.equal(sRow.pass, true);
+  assert.equal(sRow.passWithoutWaivers, false);
+  assert.equal(sRow.checks.ascDescriptionsInContext, false);
+  assert.deepEqual(sRow.waivedChecks.map((x) => [x.check, x.pass]), [['ascDescriptionsInContext', false]]);
+  write(good);
+  assert.deepEqual(probeGateProblems(d, waived, l), []);
+  // The gate reads the config: the waived comparison under a config without the field, or with another waiver, is refused.
+  assert.match(probeGateProblems(d, CONDS, l).join(), /other waived checks/);
+  const otherReason = {...structuredClone(CONDS), probeWaivedChecks: [{check: 'ascDescriptionsInContext', reason: 'another reason'}]};
+  assert.match(probeGateProblems(d, otherReason, l).join(), /other waived checks/);
+  // Review L-1: the per-probe waiver records are recomputed too.
+  const edited = JSON.parse(JSON.stringify(good));
+  edited.probes[1].waivedChecks[0].reason = 'edited';
+  write(edited);
+  assert.match(probeGateProblems(d, waived, l).join(), /S-probe-1: the recorded waived checks differ/);
+  write(plain);
+  assert.match(probeGateProblems(d, waived, l).join(), /other waived checks/);
+  // Review M-2: only the checks of WAIVABLE_CHECKS may be named.
+  for (const k of ['descriptionsInContext', 'markersRefused', 'noSuchCheck']) assert.throws(() => probeWaivers(W8([k])), /may not be waived/);
+  fs.rmSync(path.join(d, 'S-probe-1', 'debug.log'));
+  const two = probe(path.join(d, 'S-probe-1'), 'S', waived);
+  assert.equal(two.checks.skillListingRecorded.pass, false);
+  assert.equal(two.pass, false, 'only the named check is waived');
+  // A waiver naming a check a probe does not have fails the comparison; a malformed field throws.
+  const noCheck = structuredClone(results['S-probe-1']);
+  delete noCheck.checks.ascDescriptionsInContext;
+  const unknown = compareProbes([results['B-probe-1'], noCheck], {conds: waived});
+  assert.equal(unknown.pass, false);
+  assert.deepEqual(unknown.unknownWaivedChecks, ['ascDescriptionsInContext']);
+  // Review M-1: the waiver leaves out only the omission; fewer installed ASC entries (or a looked-up file) still fail.
+  const fewer = probeLedger(t, ['S-probe-1'], {}, {S: 'work-coordination'});
+  fs.rmSync(path.join(fewer.d, 'S-probe-1', 'work/.claude/skills/security-evidence'), {recursive: true});
+  const f1 = probe(path.join(fewer.d, 'S-probe-1'), 'S', waived);
+  assert.notEqual(f1.checks.ascDescriptionsInContext.detail.entries, f1.checks.ascDescriptionsInContext.detail.expected);
+  assert.equal(f1.waivedChecks[0].restPassed, false);
+  assert.equal(f1.pass, false);
+  assert.equal(probePass({ascDescriptionsInContext: false}, waived), false, 'a value without detail is not passed by the waiver');
+  assert.equal(probePass({ascDescriptionsInContext: {pass: false, detail: {entries: 16, expected: 16, lookedUp: 1, omitted: []}}}, waived), false);
+  assert.equal(probePass({ascDescriptionsInContext: {pass: false, detail: {entries: 16, expected: 16, lookedUp: 0, omitted: ['x']}}}, waived), true);
+  for (const bad of [{probeWaivedChecks: 'x'}, {probeWaivedChecks: [{check: 'a'}]}, {probeWaivedChecks: [{check: 'a', reason: ' '}]}, {probeWaivedChecks: [{check: 'a', reason: 'r'}, {check: 'a', reason: 'r'}]}]) {
+    assert.throws(() => probeWaivers(bad), /probeWaivedChecks/);
+  }
+  // A waived check that passes changes nothing.
+  const full = probeLedger(t, ['B-probe-1']);
+  const bW = probe(path.join(full.d, 'B-probe-1'), 'B', waived);
+  assert.equal(bW.pass, true);
+  assert.deepEqual(bW.waivedChecks.map((x) => x.pass), [true]);
+});
+
+test('#1930 refix: conditions.json may change only by adding probeWaivedChecks, and only then order.mjs and fixation.mjs', async (t) => {
+  const d = tmp(t), l = path.join(d, 'ledger.jsonl');
+  ledger.create(l);
+  ledger.reserve(l, 'B-probe-1', 0.6);
+  const {digests: digestsOf} = await import('../fixation.mjs');
+  const now = digestsOf(EV);
+  const base = (changed) => ({ledgerId: ledger.ledgerId(l), files: Object.fromEntries(Object.entries(now).map(([f, h]) => [f, changed.includes(f) ? '0'.repeat(64) : h]))});
+  const withW = {...structuredClone(CONDS), probeWaivedChecks: [{check: 'ascDescriptionsInContext', reason: 'r'}]};
+  const opts = (after, before = CONDS) => ({conds: after, baseConditions: before, probeWaivers});
+  assert.deepEqual(REFIX_ALLOWED, ['harness/probe-check.mjs']);
+  // Without a waiver: only probe-check.mjs, as before.
+  assert.deepEqual(refixViolations(base(['harness/probe-check.mjs']), l, EV), []);
+  assert.match(refixViolations(base(['harness/order.mjs']), l, EV).join(), /order\.mjs changed|probeWaivedChecks/);
+  assert.match(refixViolations(base(['harness/run-trial.mjs']), l, EV).join(), /run-trial\.mjs changed/);
+  // Adding probeWaivedChecks: conditions.json, order.mjs and fixation.mjs may change too; nothing else.
+  const waiverFiles = ['config/conditions.json', 'harness/order.mjs', 'harness/fixation.mjs', 'harness/probe-check.mjs'];
+  assert.deepEqual(refixViolations(base(waiverFiles), l, EV, opts(withW)), []);
+  assert.match(refixViolations(base([...waiverFiles, 'harness/score.mjs']), l, EV, opts(withW)).join(), /score\.mjs changed/);
+  // conditions.json changed by more than the field, or the field already in the base, or an empty field: refused.
+  const more = {...structuredClone(withW), note: 'changed'};
+  assert.match(refixViolations(base(waiverFiles), l, EV, opts(more)).join(), /only by adding probeWaivedChecks/);
+  assert.match(refixViolations(base(waiverFiles), l, EV, opts(withW, withW)).join(), /only by adding probeWaivedChecks/);
+  assert.match(refixViolations(base(waiverFiles), l, EV, opts({...structuredClone(CONDS), probeWaivedChecks: []})).join(), /only by adding probeWaivedChecks/);
+  assert.match(refixViolations(base(waiverFiles), l, EV, opts(withW, null)).join(), /only by adding probeWaivedChecks/);
+  assert.match(refixViolations(base(waiverFiles), l, EV, opts({...structuredClone(CONDS), probeWaivedChecks: [{check: 'markersRefused', reason: 'r'}]})).join(), /may not be waived/);
+  assert.deepEqual(refixViolations(base(waiverFiles), l, EV, opts({...structuredClone(withW), probeWaivedChecksNote: 'n'})), [], 'the note may be added with the field');
+  // Review H-1: the real #1930 control-remeasure conditions.json against its first fixation commit (read with git show).
+  const C1930 = path.join(EVROOT, '1930-revocation-search/control-remeasure');
+  const fx1930 = JSON.parse(fs.readFileSync(path.join(C1930, 'results/fixation.json'), 'utf8')).records[0];
+  const now1930 = digestsOf(C1930);
+  const base1930 = {ledgerId: ledger.ledgerId(l), fixedAtCommit: fx1930.fixedAtCommit, files: Object.fromEntries(Object.entries(now1930).map(([f, h]) => [f, waiverFiles.includes(f) ? '0'.repeat(64) : h]))};
+  assert.deepEqual(refixViolations(base1930, l, C1930, {probeWaivers}), []);
+  assert.match(refixViolations(base1930, l, C1930).join(), /probeWaivers not given/);
+  // After a measurement reservation, no refix.
+  ledger.reserve(l, 'B-c01-1', 0.5);
+  assert.match(refixViolations(base(waiverFiles), l, EV, opts(withW)).join(), /measurement trials exist/);
 });
 
 test('review M1 (a): over budget only in S fails the comparison and the gate; equal over-budget state in both passes', (t) => {
@@ -3853,6 +3968,38 @@ test('#1887 re-review M-2 setupTrialGit: the PR branch and a local bare remote; 
   git(['remote', 'add', 'up', 'https://example.invalid/o/r.git']);
   const bad = RT.trialGitIsolation(work, path.join(d, 'trial'));
   assert.deepEqual([bad.ok, bad.nonLocal], [false, ['https://example.invalid/o/r.git', 'https://example.invalid/o/r.git']]);
+});
+
+test('#1930 setupTrialGit prCommit: the PR commit is on the branch in the checkout and the bare, reproducible, and another head is refused', (t) => {
+  const RT = runTrialModule;
+  const d = fs.realpathSync(tmp(t));
+  const make = (name) => {
+    const work = path.join(d, name, 'work'); fs.mkdirSync(work, {recursive: true});
+    const env = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'x', GIT_AUTHOR_EMAIL: 'x@x', GIT_COMMITTER_NAME: 'x', GIT_COMMITTER_EMAIL: 'x@x', GIT_AUTHOR_DATE: '2026-11-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-11-01T00:00:00Z'};
+    spawnSync('git', ['init', '-q', '-b', 'main'], {cwd: work, env}); fs.writeFileSync(path.join(work, 'a.txt'), 'a\n');
+    spawnSync('git', ['add', '-A'], {cwd: work, env}); spawnSync('git', ['commit', '-q', '-m', 'initial'], {cwd: work, env});
+    return work;
+  };
+  const pc = {message: '#1 x', date: '2026-11-29T01:05:00Z', files: {'src/a.js': 'x\n', 'a.txt': 'a\nb\n'}};
+  const tg = RT.trialGitOf({trialGit: {url: 'https://github.com/o/r.git', branch: 'feature/1-x', prCommit: pc}}, 'c02');
+  assert.deepEqual(tg.prCommit, pc);
+  assert.deepEqual(RT.trialGitProblems(tg), []);
+  assert.equal('prCommit' in RT.trialGitOf({trialGit: {url: 'https://github.com/o/r.git', branch: 'feature/1-x'}}, 'c02'), false);
+  for (const bad of [{...pc, files: {}}, {...pc, files: {'../x': 'y'}}, {...pc, files: {'/x': 'y'}}, {...pc, files: {'.git/config': 'y'}}, {...pc, message: ''}, {...pc, date: '2026-11-29'}, {...pc, head: 'abc'}]) assert.notDeepEqual(RT.trialGitProblems({...tg, prCommit: bad}), [], JSON.stringify(bad));
+  const w1 = make('t1'), rec = RT.setupTrialGit(w1, path.join(d, 't1'), tg);
+  const git = (args, cwd) => spawnSync('git', args, {cwd, encoding: 'utf8', env: {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'}}).stdout.trim();
+  const main = git(['rev-parse', 'main'], w1);
+  assert.match(rec.prHead, /^[0-9a-f]{40}$/);
+  assert.equal(rec.head, rec.prHead);
+  assert.notEqual(rec.prHead, main);
+  assert.deepEqual([rec.refs['refs/heads/feature/1-x'], rec.refs['refs/heads/main']], [rec.prHead, main], 'the bare has the PR commit on the branch and main unchanged');
+  assert.equal(git(['diff', '--name-only', 'main...HEAD'], w1), 'a.txt\nsrc/a.js');
+  assert.equal(git(['log', '-1', '--format=%s %cI %aI', 'HEAD'], w1), '#1 x 2026-11-29T01:05:00Z 2026-11-29T01:05:00Z');
+  assert.equal(git(['rev-parse', '@{u}'], w1), rec.prHead, 'the upstream is the PR commit');
+  // The same fixture gives the same id; with prCommit.head another id is refused.
+  const rec2 = RT.setupTrialGit(make('t2'), path.join(d, 't2'), {...tg, prCommit: {...pc, head: rec.prHead}});
+  assert.equal(rec2.prHead, rec.prHead);
+  assert.throws(() => RT.setupTrialGit(make('t3'), path.join(d, 't3'), {...tg, prCommit: {...pc, head: '0'.repeat(40)}}), /, not trialGit.prCommit.head /);
 });
 
 test('#1887 re-review H-1 probeSteps: the user-claude-md placement has no Read of a memory file; host-memory keeps it', () => {

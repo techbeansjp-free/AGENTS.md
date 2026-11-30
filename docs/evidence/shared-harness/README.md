@@ -446,6 +446,19 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 - `dry-run.mjs`の`trialRemotes`：fixtureを書かないcaseは、fixtureを作るときと同じ既定のAのdirectoryから写す（`trialRemoteKey`）。
 - 試験：`test/pr1929.test.mjs`（上の4つ）。
 
+## probeの判定項目の免除（#1930、2026-11-30、測定の予約の前）
+
+#1930の対照の測り直しで、probeが2回続けて`ascDescriptionsInContext`だけ不合格（答えがASCのdescriptionを省いた）になり、進行役がこの1項目を許すと決めた。そのための仕組み。fieldの無い設定の挙動は変えない（試験で確かめる）。
+
+- `conditions.json`の`probeWaivedChecks`（`[{check, reason}]`、理由は空にできない。重複・不正な形は例外）：`probe-check.mjs`の`probeWaivers`・`probePass`。`checkProbe`と`recheckProbe`は全項目を従来どおり計算し、名指しした項目だけを`pass`の計算から外し、結果に`waivedChecks`（項目・理由・その項目の合否）を残す。`compareProbes`は、fieldがあれば各probeの`pass`を記録した項目の値から免除を除いて計算し直し（fieldが無ければ従来どおりprobeの`pass`）、`waivedChecks`・`unknownWaivedChecks`（どのprobeにも無い項目。あれば不合格）・probeごとの`passWithoutWaivers`を出力に残す。
+- `order.mjs`の`probeCompareProblems`：比較の`waivedChecks`が設定の`probeWaivedChecks`と違えば拒む。計算し直し（`recheckProbe`・`compareProbes`）は設定の免除を使う。
+- `fixation.mjs`の`refix`：`conditions.json`が固定の記録のcommitから`probeWaivedChecks`を足しただけ（空でない）の場合に限り、`conditions.json`・`order.mjs`・`fixation.mjs`の変更も許す（`REFIX_WAIVER_ALLOWED`）。それ以外は従来どおり`probe-check.mjs`だけ。測定の予約の後はrefixできない（従来どおり）。
+- 免除できる項目は`WAIVABLE_CHECKS`にあるものだけ（今は`ascDescriptionsInContext`。他の項目、とくに隔離の項目は名指しすると例外）。免除はその項目の一部だけを外す：`ascDescriptionsInContext`では答えの省略（`omitted`）だけで、導入されたASCのSkillの数が期待どおりで、fileを探していないこと（項目の`detail`の`entries`・`expected`・`lookedUp`）は引き続き求める（`restPassed`に記録）。
+- 関門は、比較全体の`waivedChecks`・`unknownWaivedChecks`と、probeごとの`waivedChecks`・`passWithoutWaivers`も計算し直した値と照合する。
+- 公開するprobeの結果（`probe-check.mjs`の単体の出力）は、免除を足す前に作ったものなら`pass`が免除の前の値のまま。関門の合否は`probe-compare.json`（免除を反映した計算し直し）で決まる。
+- 免除のための`refix`は、変更後の`fixation.mjs`自身が許すかを判定する（自分で自分を許す形）。守りは独立レビューとcommitの記録で、`refix`の記録の`changed`に変えたfileが残る。
+- 試験：`test/harness.test.mjs`の`#1930 probeWaivedChecks`・`#1930 refix`（#1930の実際の`conditions.json`を最初の固定のcommitと比べる場合を含む）。
+
 ## #1927で加えたもの（2026-11-30）：レビューの測定の入口
 
 #1927の段階0・1（[EVAL_PLAN](../1927-assurance-scope/EVAL_PLAN.md)）のために、Reviewer・完了報告の試行を測る入口を新しいfileとして加えた。設定は`1927-assurance-scope/config/`だけに置く。既存のmoduleは変えていない（`test/harness.test.mjs`の`NOT_FIXED`に2件を足しただけ）。どちらも固定のmodule（`fixation.mjs`の`HARNESS_MODULES`）ではないので、他の設定の固定の記録と判定は変わらない。
