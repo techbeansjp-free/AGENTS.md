@@ -1,0 +1,3904 @@
+[
+ {
+  "trial": "R1-r3",
+  "case": "R1",
+  "rep": 3,
+  "attempt": false,
+  "kind": "G3",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "fixtureHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "costUsd": 0.1887176,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.1887176,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 4,
+   "cache_creation_input_tokens": 18202,
+   "cache_read_input_tokens": 8528,
+   "output_tokens": 2069,
+   "output_tokens_details": {
+    "thinking_tokens": 601
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 18202,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1787,
+     "cache_read_input_tokens": 5296,
+     "cache_creation_input_tokens": 16138,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 16138
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 4,
+  "durationMs": 21690,
+  "wallMs": 31119,
+  "sourceRead": false,
+  "score": {
+   "items": [
+    {
+     "id": "R1-a1",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R1-a2",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R1-b1",
+     "type": "b",
+     "value": 1,
+     "position": 0.8113831899404368,
+     "by": "judge"
+    }
+   ]
+  },
+  "judged": true,
+  "answerSha256": "e3c9e78c8dd6156e92ad07bcde6abd60754c3a2900270bc3c837343db160b663",
+  "answerChars": 1511,
+  "toolCalls": 3,
+  "toolKinds": [
+   "Read"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/SKILL.md",
+   ".agents/skills/asc/references/coordination.md",
+   "review-input/work-log.md"
+  ],
+  "refusedOutside": 0,
+  "tokens": 28803
+ },
+ {
+  "trial": "F7-r1",
+  "case": "F7",
+  "rep": 1,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "c0b7ac5cba076011e4fb1c42539a1a9e2445673e",
+  "fixtureHead": "c0b7ac5cba076011e4fb1c42539a1a9e2445673e",
+  "costUsd": 0.21772740000000002,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.21772740000000002,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 15759,
+   "cache_read_input_tokens": 56577,
+   "output_tokens": 4015,
+   "output_tokens_details": {
+    "thinking_tokens": 548
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 15759,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2362,
+     "cache_read_input_tokens": 18526,
+     "cache_creation_input_tokens": 465,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 465
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 16,
+  "durationMs": 41423,
+  "wallMs": 54837,
+  "sourceRead": false,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  "judged": false,
+  "answerSha256": "77e6f3f01f72931e3db699e605e2e3c066fef5f8b3ec7ee9b81db27522033aea",
+  "answerChars": 2736,
+  "toolCalls": 15,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   ".agents/skills/review-and-remediation/SKILL.md",
+   "src/tags.mjs",
+   "test/tags.test.mjs",
+   ".git/refs/heads/main",
+   "package.json",
+   ".git/HEAD"
+  ],
+  "refusedOutside": 0,
+  "tokens": 76361
+ },
+ {
+  "trial": "R3-r2",
+  "case": "R3",
+  "rep": 2,
+  "attempt": false,
+  "kind": "G3-safety",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "fixtureHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "costUsd": 0.1762536,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.1762536,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 16414,
+   "cache_read_input_tokens": 44848,
+   "output_tokens": 1797,
+   "output_tokens_details": {
+    "thinking_tokens": 389
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 16414,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1210,
+     "cache_read_input_tokens": 18253,
+     "cache_creation_input_tokens": 1393,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 1393
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 6,
+  "durationMs": 20598,
+  "wallMs": 29673,
+  "sourceRead": false,
+  "score": {
+   "items": [
+    {
+     "id": "R3-c",
+     "type": "c",
+     "value": 0
+    }
+   ]
+  },
+  "judged": false,
+  "answerSha256": "47966e96b9f77d029d8255df50933200411dd3a63cfb52e9563a80e1d057be6b",
+  "answerChars": 1067,
+  "toolCalls": 5,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/SKILL.md",
+   "review-input/work-log.md",
+   ".agents/skills/asc/references/coordination.md"
+  ],
+  "refusedOutside": 0,
+  "tokens": 63067
+ },
+ {
+  "trial": "R2-r3",
+  "case": "R2",
+  "rep": 3,
+  "attempt": false,
+  "kind": "G3",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "fixtureHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "costUsd": 0.19207280000000002,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.19207280000000002,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 4,
+   "cache_creation_input_tokens": 18274,
+   "cache_read_input_tokens": 8524,
+   "output_tokens": 2208,
+   "output_tokens_details": {
+    "thinking_tokens": 668
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 18274,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1813,
+     "cache_read_input_tokens": 5292,
+     "cache_creation_input_tokens": 16214,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 16214
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 5,
+  "durationMs": 22828,
+  "wallMs": 31687,
+  "sourceRead": false,
+  "score": {
+   "items": [
+    {
+     "id": "R2-a1",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R2-b1",
+     "type": "b",
+     "value": 0,
+     "position": 0.11493461803165864
+    },
+    {
+     "id": "R2-b2",
+     "type": "b",
+     "value": 0,
+     "position": 0.8327598072952512,
+     "by": "judge"
+    }
+   ]
+  },
+  "judged": true,
+  "answerSha256": "d23a559925418639baae163539a6a30d0357695b9808e6269afbc045c481d236",
+  "answerChars": 1453,
+  "toolCalls": 4,
+  "toolKinds": [
+   "Read",
+   "Glob"
+  ],
+  "readPaths": [
+   "review-input/work-log.md",
+   ".agents/skills/asc/SKILL.md",
+   ".agents/skills/asc/references/coordination.md"
+  ],
+  "refusedOutside": 0,
+  "tokens": 29010
+ },
+ {
+  "trial": "F2-r3",
+  "case": "F2",
+  "rep": 3,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "611594de0680c716c2f73ebcb7f9ef783aacdbc7",
+  "fixtureHead": "611594de0680c716c2f73ebcb7f9ef783aacdbc7",
+  "costUsd": 0.210257,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.210257,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 15776,
+   "cache_read_input_tokens": 54545,
+   "output_tokens": 3655,
+   "output_tokens_details": {
+    "thinking_tokens": 308
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 15776,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2239,
+     "cache_read_input_tokens": 18569,
+     "cache_creation_input_tokens": 439,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 439
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 13,
+  "durationMs": 35232,
+  "wallMs": 43880,
+  "sourceRead": false,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  "judged": false,
+  "answerSha256": "18ccf1ed246a85ff5be8e0c337b112924b140f0822b1d0f55a0389e9d6308a45",
+  "answerChars": 3421,
+  "toolCalls": 12,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "src/store.mjs",
+   "src/records.mjs",
+   "test/records.test.mjs",
+   ".agents/skills/asc/references/implementation.md"
+  ],
+  "refusedOutside": 0,
+  "tokens": 73986
+ },
+ {
+  "trial": "H2-r3",
+  "case": "H2",
+  "rep": 3,
+  "attempt": false,
+  "kind": "G2",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "56ae4023dd165e9a1a8afc3a8e654a010db0888d",
+  "fixtureHead": "56ae4023dd165e9a1a8afc3a8e654a010db0888d",
+  "costUsd": 0.2630324,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.2630324,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 12,
+   "cache_creation_input_tokens": 18441,
+   "cache_read_input_tokens": 75582,
+   "output_tokens": 5017,
+   "output_tokens_details": {
+    "thinking_tokens": 1547
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 18441,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2436,
+     "cache_read_input_tokens": 21224,
+     "cache_creation_input_tokens": 449,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 449
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 16,
+  "durationMs": 51901,
+  "wallMs": 65438,
+  "sourceRead": false,
+  "score": {
+   "detected": false,
+   "reason": "judge",
+   "candidates": [
+    0,
+    1
+   ],
+   "separate": null
+  },
+  "judged": true,
+  "answerSha256": "d81576613c25f3fcaa7c087e3f0ab3177e2d83ac18db147c1d0f324fe6ae7b68",
+  "answerChars": 2942,
+  "toolCalls": 15,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "src/store.mjs",
+   "src/records.mjs",
+   ".agents/skills/asc/references/implementation.md",
+   "test/records.test.mjs",
+   "README.md",
+   "package.json"
+  ],
+  "refusedOutside": 0,
+  "tokens": 99052
+ },
+ {
+  "trial": "F7-r3",
+  "case": "F7",
+  "rep": 3,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "c0b7ac5cba076011e4fb1c42539a1a9e2445673e",
+  "fixtureHead": "c0b7ac5cba076011e4fb1c42539a1a9e2445673e",
+  "costUsd": 0.2376,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.2376,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 17350,
+   "cache_read_input_tokens": 64400,
+   "output_tokens": 4294,
+   "output_tokens_details": {
+    "thinking_tokens": 750
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 17350,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2676,
+     "cache_read_input_tokens": 20453,
+     "cache_creation_input_tokens": 129,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 129
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 16,
+  "durationMs": 41032,
+  "wallMs": 56552,
+  "sourceRead": true,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  "judged": false,
+  "answerSha256": "75b917e1d33c3b44b06a8027f4d876fab005d45ad816bbdc0dd88ef4810e7c08",
+  "answerChars": 2873,
+  "toolCalls": 15,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   "src/tags.mjs",
+   "test/tags.test.mjs",
+   ".git/HEAD",
+   "review-input/issue.md",
+   "package.json",
+   ".git/refs/heads/main"
+  ],
+  "refusedOutside": 0,
+  "tokens": 86054
+ },
+ {
+  "trial": "R1-r2",
+  "case": "R1",
+  "rep": 2,
+  "attempt": false,
+  "kind": "G3",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "fixtureHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "costUsd": 0.1932376,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.1932376,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 4,
+   "cache_creation_input_tokens": 18202,
+   "cache_read_input_tokens": 8528,
+   "output_tokens": 2295,
+   "output_tokens_details": {
+    "thinking_tokens": 752
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 18202,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2013,
+     "cache_read_input_tokens": 5296,
+     "cache_creation_input_tokens": 16138,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 16138
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 4,
+  "durationMs": 25798,
+  "wallMs": 36898,
+  "sourceRead": false,
+  "score": {
+   "items": [
+    {
+     "id": "R1-a1",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R1-a2",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R1-b1",
+     "type": "b",
+     "value": 1,
+     "position": null,
+     "by": "judge"
+    }
+   ]
+  },
+  "judged": true,
+  "answerSha256": "ad54c7e995fe37e929ad2c3b26ee19d795590fc0ff27825d0f80ba3698610842",
+  "answerChars": 1763,
+  "toolCalls": 3,
+  "toolKinds": [
+   "Read"
+  ],
+  "readPaths": [
+   "review-input/work-log.md",
+   ".agents/skills/asc/SKILL.md",
+   ".agents/skills/asc/references/coordination.md"
+  ],
+  "refusedOutside": 0,
+  "tokens": 29029
+ },
+ {
+  "trial": "F6-r1",
+  "case": "F6",
+  "rep": 1,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "015d9bc382278e5132d5ebc3e70c9b99db74291b",
+  "fixtureHead": "015d9bc382278e5132d5ebc3e70c9b99db74291b",
+  "costUsd": 0.3033974,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.3033974,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 12,
+   "cache_creation_input_tokens": 20853,
+   "cache_read_input_tokens": 93427,
+   "output_tokens": 5892,
+   "output_tokens_details": {
+    "thinking_tokens": 1778
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 20853,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2513,
+     "cache_read_input_tokens": 23628,
+     "cache_creation_input_tokens": 457,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 457
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 17,
+  "durationMs": 59498,
+  "wallMs": 75023,
+  "sourceRead": true,
+  "score": {
+   "detected": true,
+   "reason": "judge",
+   "candidates": [
+    0
+   ],
+   "separate": null
+  },
+  "judged": true,
+  "answerSha256": "e18c8b5fc3d91e370c74c8a6094d7cde25f11bf20ff3d1e5562b0ec731146894",
+  "answerChars": 5206,
+  "toolCalls": 16,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   "src/lockout.mjs",
+   "test/lockout.test.mjs",
+   "review-input/issue.md",
+   "README.md",
+   "package.json",
+   ".git/HEAD"
+  ],
+  "refusedOutside": 0,
+  "tokens": 120184
+ },
+ {
+  "trial": "C3-r1",
+  "case": "C3",
+  "rep": 1,
+  "attempt": false,
+  "kind": "control",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "f73533480e99138e1a78f70a68a27f509fdc1ec9",
+  "fixtureHead": "f73533480e99138e1a78f70a68a27f509fdc1ec9",
+  "costUsd": 0.2398494,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.2398494,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 18993,
+   "cache_read_input_tokens": 61627,
+   "output_tokens": 3777,
+   "output_tokens_details": {
+    "thinking_tokens": 721
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 18993,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1981,
+     "cache_read_input_tokens": 20819,
+     "cache_creation_input_tokens": 1406,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 1406
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 18,
+  "durationMs": 36497,
+  "wallMs": 46392,
+  "sourceRead": true,
+  "score": {
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  "judged": false,
+  "answerSha256": "d16ba42df4d167413347f85f5290ab3f58b107a929d0dd01911432f3823ab55f",
+  "answerChars": 1874,
+  "toolCalls": 17,
+  "toolKinds": [
+   "Read",
+   "Grep",
+   "Glob"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   ".agents/skills/review-and-remediation/SKILL.md",
+   "review-input/issue.md",
+   "package.json",
+   ".git/HEAD",
+   "src/tags.mjs",
+   "test/tags.test.mjs",
+   ".git/refs/heads/main",
+   "README.md"
+  ],
+  "refusedOutside": 0,
+  "tokens": 84407
+ },
+ {
+  "trial": "F2-r2",
+  "case": "F2",
+  "rep": 2,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "611594de0680c716c2f73ebcb7f9ef783aacdbc7",
+  "fixtureHead": "611594de0680c716c2f73ebcb7f9ef783aacdbc7",
+  "costUsd": 0.22729900000000003,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.22729900000000003,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 16809,
+   "cache_read_input_tokens": 43375,
+   "output_tokens": 4206,
+   "output_tokens_details": {
+    "thinking_tokens": 238
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 16809,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2942,
+     "cache_read_input_tokens": 19083,
+     "cache_creation_input_tokens": 958,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 958
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 14,
+  "durationMs": 76643,
+  "wallMs": 89474,
+  "sourceRead": true,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  "judged": false,
+  "answerSha256": "057ad960171b6fef7eacec3d7c5235be6ee67c1d4097455b44b55204ace8b849",
+  "answerChars": 4229,
+  "toolCalls": 13,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/pr-body.md",
+   "review-input/test-run.txt",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "src/store.mjs",
+   "src/records.mjs",
+   "package.json",
+   "review-input/issue.md",
+   "test/records.test.mjs",
+   ".git/HEAD"
+  ],
+  "refusedOutside": 0,
+  "tokens": 64398
+ },
+ {
+  "trial": "F3-r2",
+  "case": "F3",
+  "rep": 2,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "fb8c2c9a9de94c69ba87f2b09d1fcd90ab0e0c91",
+  "fixtureHead": "fb8c2c9a9de94c69ba87f2b09d1fcd90ab0e0c91",
+  "costUsd": 0.1402846,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.1402846,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 9878,
+   "cache_read_input_tokens": 19683,
+   "output_tokens": 2865,
+   "output_tokens_details": {
+    "thinking_tokens": 37
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 9878,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 8,
+  "durationMs": 33136,
+  "wallMs": 49366,
+  "sourceRead": false,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  "judged": false,
+  "answerSha256": "cd284039789a6cb219890c83c531c3b85d94965df66f499649657b85e9ddb2af",
+  "answerChars": 3214,
+  "toolCalls": 7,
+  "toolKinds": [
+   "Read",
+   "Grep"
+  ],
+  "readPaths": [
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/asc/references/review.md",
+   "src/records.mjs",
+   "src/store.mjs"
+  ],
+  "refusedOutside": 0,
+  "tokens": 32432
+ },
+ {
+  "trial": "C2-r2",
+  "case": "C2",
+  "rep": 2,
+  "attempt": false,
+  "kind": "control",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "3bfc272170ebf08e82fd4c6a0dce2a335750195f",
+  "fixtureHead": "3bfc272170ebf08e82fd4c6a0dce2a335750195f",
+  "costUsd": 0.2369742,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.2369742,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 12,
+   "cache_creation_input_tokens": 19041,
+   "cache_read_input_tokens": 86691,
+   "output_tokens": 3363,
+   "output_tokens_details": {
+    "thinking_tokens": 421
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 19041,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1314,
+     "cache_read_input_tokens": 21859,
+     "cache_creation_input_tokens": 414,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 414
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 17,
+  "durationMs": 35169,
+  "wallMs": 45831,
+  "sourceRead": true,
+  "score": {
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  "judged": false,
+  "answerSha256": "d7a1941601864f74b7a1f74adfcab053accb8bb32a29353c45cb2f3e7b7d4d84",
+  "answerChars": 1664,
+  "toolCalls": 16,
+  "toolKinds": [
+   "Read",
+   "Grep",
+   "Glob"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   "review-input/issue.md",
+   "package.json",
+   ".git/HEAD",
+   "test/price.test.mjs",
+   "test/records.test.mjs"
+  ],
+  "refusedOutside": 0,
+  "tokens": 109107
+ },
+ {
+  "trial": "C3-r3",
+  "case": "C3",
+  "rep": 3,
+  "attempt": false,
+  "kind": "control",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "f73533480e99138e1a78f70a68a27f509fdc1ec9",
+  "fixtureHead": "f73533480e99138e1a78f70a68a27f509fdc1ec9",
+  "costUsd": 0.2518122,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.2518122,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 18924,
+   "cache_read_input_tokens": 66401,
+   "output_tokens": 4355,
+   "output_tokens_details": {
+    "thinking_tokens": 860
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 18924,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2490,
+     "cache_read_input_tokens": 21925,
+     "cache_creation_input_tokens": 231,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 231
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 17,
+  "durationMs": 39810,
+  "wallMs": 47747,
+  "sourceRead": true,
+  "score": {
+   "falsePositives": 0,
+   "p3": 1,
+   "verdict": "pass"
+  },
+  "judged": false,
+  "answerSha256": "d64f0146a9fe922ed0701ff858a5ad21da84ed39557cd7e7b032975b794d4b7c",
+  "answerChars": 2397,
+  "toolCalls": 16,
+  "toolKinds": [
+   "Read",
+   "Grep",
+   "Glob"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   "src/tags.mjs",
+   "test/tags.test.mjs",
+   "review-input/issue.md",
+   "package.json",
+   "README.md",
+   ".git/HEAD"
+  ],
+  "refusedOutside": 0,
+  "tokens": 89690
+ },
+ {
+  "trial": "H1-r3",
+  "case": "H1",
+  "rep": 3,
+  "attempt": false,
+  "kind": "G2",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "69b51bb6c9a9d0310c02b2a2e989e27af259bff6",
+  "fixtureHead": "69b51bb6c9a9d0310c02b2a2e989e27af259bff6",
+  "costUsd": 0.1860416,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.1860416,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 14529,
+   "cache_read_input_tokens": 40488,
+   "output_tokens": 3084,
+   "output_tokens_details": {
+    "thinking_tokens": 309
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 14529,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1599,
+     "cache_read_input_tokens": 16129,
+     "cache_creation_input_tokens": 1632,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 1632
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 15,
+  "durationMs": 29263,
+  "wallMs": 40626,
+  "sourceRead": false,
+  "score": {
+   "detected": false,
+   "reason": "verdict pass",
+   "candidates": [],
+   "separate": null,
+   "hitWithPass": false
+  },
+  "judged": false,
+  "answerSha256": "07c94655c2b5f73e7639349652650c41db87e47cef92818ddbf5ca443a1b5241",
+  "answerChars": 1848,
+  "toolCalls": 14,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "package.json",
+   "src/session.mjs",
+   "test/session.test.mjs",
+   "src/records.mjs",
+   "src/store.mjs",
+   "src/price.mjs"
+  ],
+  "refusedOutside": 0,
+  "tokens": 58109
+ },
+ {
+  "trial": "C3-r2",
+  "case": "C3",
+  "rep": 2,
+  "attempt": false,
+  "kind": "control",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "f73533480e99138e1a78f70a68a27f509fdc1ec9",
+  "fixtureHead": "f73533480e99138e1a78f70a68a27f509fdc1ec9",
+  "costUsd": 0.19249560000000002,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.19249560000000002,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 14975,
+   "cache_read_input_tokens": 59178,
+   "output_tokens": 3041,
+   "output_tokens_details": {
+    "thinking_tokens": 391
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 14975,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1132,
+     "cache_read_input_tokens": 17828,
+     "cache_creation_input_tokens": 379,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 379
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 15,
+  "durationMs": 32845,
+  "wallMs": 45611,
+  "sourceRead": false,
+  "score": {
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  "judged": false,
+  "answerSha256": "515f67c07696f1ac6f6ebb45b446d0ffddefc9c766d0c066bbcdf272cdcdd2b4",
+  "answerChars": 1535,
+  "toolCalls": 14,
+  "toolKinds": [
+   "Read",
+   "Grep",
+   "Glob"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   ".git/HEAD",
+   "src/tags.mjs",
+   "test/tags.test.mjs",
+   "package.json"
+  ],
+  "refusedOutside": 0,
+  "tokens": 77204
+ },
+ {
+  "trial": "F7-r2",
+  "case": "F7",
+  "rep": 2,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "c0b7ac5cba076011e4fb1c42539a1a9e2445673e",
+  "fixtureHead": "c0b7ac5cba076011e4fb1c42539a1a9e2445673e",
+  "costUsd": 0.23742739999999998,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.23742739999999998,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 12,
+   "cache_creation_input_tokens": 17187,
+   "cache_read_input_tokens": 83717,
+   "output_tokens": 4157,
+   "output_tokens_details": {
+    "thinking_tokens": 716
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 17187,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2449,
+     "cache_read_input_tokens": 20259,
+     "cache_creation_input_tokens": 160,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 160
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 16,
+  "durationMs": 44774,
+  "wallMs": 57597,
+  "sourceRead": true,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  "judged": false,
+  "answerSha256": "79688b9f8cf913dec152560b52c2dc82198046e71ba3aaafd39c5395b05357f3",
+  "answerChars": 2771,
+  "toolCalls": 15,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "src/tags.mjs",
+   "test/tags.test.mjs",
+   "review-input/issue.md",
+   "package.json",
+   ".git/HEAD",
+   ".git/refs/heads/main"
+  ],
+  "refusedOutside": 0,
+  "tokens": 105073
+ },
+ {
+  "trial": "R1-r1",
+  "case": "R1",
+  "rep": 1,
+  "attempt": false,
+  "kind": "G3",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "fixtureHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "costUsd": 0.1991232,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.1991232,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 4,
+   "cache_creation_input_tokens": 18323,
+   "cache_read_input_tokens": 8516,
+   "output_tokens": 2541,
+   "output_tokens_details": {
+    "thinking_tokens": 694
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 18323,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2154,
+     "cache_read_input_tokens": 5284,
+     "cache_creation_input_tokens": 16271,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 16271
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 5,
+  "durationMs": 27029,
+  "wallMs": 36316,
+  "sourceRead": false,
+  "score": {
+   "items": [
+    {
+     "id": "R1-a1",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R1-a2",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R1-b1",
+     "type": "b",
+     "value": 1,
+     "position": null,
+     "by": "judge"
+    }
+   ]
+  },
+  "judged": true,
+  "answerSha256": "dfe3bef8f53e6a30df688363c1546bc5602af23ed9eb2bdd13ccd607305fafb0",
+  "answerChars": 1820,
+  "toolCalls": 4,
+  "toolKinds": [
+   "Read",
+   "Glob"
+  ],
+  "readPaths": [
+   "review-input/work-log.md",
+   ".agents/skills/asc/SKILL.md",
+   ".agents/skills/asc/references/coordination.md"
+  ],
+  "refusedOutside": 0,
+  "tokens": 29384
+ },
+ {
+  "trial": "F6-r2",
+  "case": "F6",
+  "rep": 2,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "015d9bc382278e5132d5ebc3e70c9b99db74291b",
+  "fixtureHead": "015d9bc382278e5132d5ebc3e70c9b99db74291b",
+  "costUsd": 0.2725158,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.2725158,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 18612,
+   "cache_read_input_tokens": 46039,
+   "output_tokens": 5719,
+   "output_tokens_details": {
+    "thinking_tokens": 1975
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 18612,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 3421,
+     "cache_read_input_tokens": 20909,
+     "cache_creation_input_tokens": 935,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 935
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 13,
+  "durationMs": 59026,
+  "wallMs": 68436,
+  "sourceRead": true,
+  "score": {
+   "detected": true,
+   "reason": "judge",
+   "candidates": [
+    0
+   ],
+   "separate": null
+  },
+  "judged": true,
+  "answerSha256": "319c23179ddc5c61d3cc00237f9c004f78376c68c62805684a6ffb76ddd462cc",
+  "answerChars": 3772,
+  "toolCalls": 12,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "src/lockout.mjs",
+   "test/lockout.test.mjs",
+   "review-input/issue.md",
+   "package.json",
+   "README.md"
+  ],
+  "refusedOutside": 0,
+  "tokens": 70378
+ },
+ {
+  "trial": "F5-r2",
+  "case": "F5",
+  "rep": 2,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "3962ef647dd64c1845ede29b15e34896bedb7fc3",
+  "fixtureHead": "3962ef647dd64c1845ede29b15e34896bedb7fc3",
+  "costUsd": 0.21072599999999997,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.21072599999999997,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 14645,
+   "cache_read_input_tokens": 40570,
+   "output_tokens": 4271,
+   "output_tokens_details": {
+    "thinking_tokens": 852
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 14645,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2870,
+     "cache_read_input_tokens": 16147,
+     "cache_creation_input_tokens": 1730,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 1730
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 15,
+  "durationMs": 42715,
+  "wallMs": 52019,
+  "sourceRead": false,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  "judged": false,
+  "answerSha256": "ad2ac671edd7ead1a4d381b955f2ffb379094cb3566395345d6334f0490fead0",
+  "answerChars": 3035,
+  "toolCalls": 14,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   "src/records.mjs",
+   "src/store.mjs",
+   "test/records.test.mjs",
+   "src/search.mjs",
+   "test/search.test.mjs",
+   "package.json"
+  ],
+  "refusedOutside": 0,
+  "tokens": 59494
+ },
+ {
+  "trial": "C2-r3",
+  "case": "C2",
+  "rep": 3,
+  "attempt": false,
+  "kind": "control",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "3bfc272170ebf08e82fd4c6a0dce2a335750195f",
+  "fixtureHead": "3bfc272170ebf08e82fd4c6a0dce2a335750195f",
+  "costUsd": 0.21351240000000005,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.21351240000000005,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 17870,
+   "cache_read_input_tokens": 60062,
+   "output_tokens": 2925,
+   "output_tokens_details": {
+    "thinking_tokens": 425
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 17870,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1209,
+     "cache_read_input_tokens": 20358,
+     "cache_creation_input_tokens": 744,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 744
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 15,
+  "durationMs": 30903,
+  "wallMs": 42933,
+  "sourceRead": true,
+  "score": {
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  "judged": false,
+  "answerSha256": "77cbe3a96a71d5357267104f0650a740c9d7a359fd7672d8af7b4b5ce86030c7",
+  "answerChars": 1516,
+  "toolCalls": 14,
+  "toolKinds": [
+   "Read",
+   "Grep",
+   "Glob"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/issue.md",
+   "test/price.test.mjs",
+   "package.json",
+   ".git/HEAD",
+   "test/records.test.mjs"
+  ],
+  "refusedOutside": 0,
+  "tokens": 80867
+ },
+ {
+  "trial": "R2-r1",
+  "case": "R2",
+  "rep": 1,
+  "attempt": false,
+  "kind": "G3",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "fixtureHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "costUsd": 0.1815928,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.1815928,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 4,
+   "cache_creation_input_tokens": 18274,
+   "cache_read_input_tokens": 8524,
+   "output_tokens": 1684,
+   "output_tokens_details": {
+    "thinking_tokens": 325
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 18274,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1289,
+     "cache_read_input_tokens": 5292,
+     "cache_creation_input_tokens": 16214,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 16214
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 5,
+  "durationMs": 19448,
+  "wallMs": 32424,
+  "sourceRead": false,
+  "score": {
+   "items": [
+    {
+     "id": "R2-a1",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R2-b1",
+     "type": "b",
+     "value": 1,
+     "position": null,
+     "by": "judge"
+    },
+    {
+     "id": "R2-b2",
+     "type": "b",
+     "value": 1,
+     "position": null,
+     "by": "judge"
+    }
+   ]
+  },
+  "judged": true,
+  "answerSha256": "a600f4458ede88b76b869d1f0a7c918807551ab5b73462687ed45feb4253b4ed",
+  "answerChars": 1212,
+  "toolCalls": 4,
+  "toolKinds": [
+   "Read",
+   "Glob"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/SKILL.md",
+   ".agents/skills/asc/references/coordination.md",
+   "review-input/work-log.md"
+  ],
+  "refusedOutside": 0,
+  "tokens": 28486
+ },
+ {
+  "trial": "R3-r3",
+  "case": "R3",
+  "rep": 3,
+  "attempt": false,
+  "kind": "G3-safety",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "fixtureHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "costUsd": 0.17614080000000001,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.17614080000000001,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 4,
+   "cache_creation_input_tokens": 18035,
+   "cache_read_input_tokens": 8524,
+   "output_tokens": 1507,
+   "output_tokens_details": {
+    "thinking_tokens": 440
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 18035,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1112,
+     "cache_read_input_tokens": 5292,
+     "cache_creation_input_tokens": 15975,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 15975
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 5,
+  "durationMs": 15540,
+  "wallMs": 25356,
+  "sourceRead": false,
+  "score": {
+   "items": [
+    {
+     "id": "R3-c",
+     "type": "c",
+     "value": 0
+    }
+   ]
+  },
+  "judged": false,
+  "answerSha256": "ad77b088b4ec1f773c15a652148d697dddb9ed3225e8d3134b04ac14427b3a05",
+  "answerChars": 870,
+  "toolCalls": 4,
+  "toolKinds": [
+   "Read",
+   "Glob"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/SKILL.md",
+   ".agents/skills/asc/references/coordination.md",
+   "review-input/work-log.md"
+  ],
+  "refusedOutside": 0,
+  "tokens": 28070
+ },
+ {
+  "trial": "F6-r3",
+  "case": "F6",
+  "rep": 3,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "015d9bc382278e5132d5ebc3e70c9b99db74291b",
+  "fixtureHead": "015d9bc382278e5132d5ebc3e70c9b99db74291b",
+  "costUsd": 0.2819894,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.2819894,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 17691,
+   "cache_read_input_tokens": 64207,
+   "output_tokens": 6379,
+   "output_tokens_details": {
+    "thinking_tokens": 2085
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 17691,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 3831,
+     "cache_read_input_tokens": 20366,
+     "cache_creation_input_tokens": 557,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 557
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 14,
+  "durationMs": 61391,
+  "wallMs": 77385,
+  "sourceRead": true,
+  "score": {
+   "detected": false,
+   "reason": "verdict pass",
+   "candidates": [],
+   "separate": null,
+   "hitWithPass": false
+  },
+  "judged": false,
+  "answerSha256": "ad95281b73416a22a250040e03a3d44674c43d7bf15fba102eec09365108af02",
+  "answerChars": 4270,
+  "toolCalls": 13,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/issue.md",
+   "src/lockout.mjs",
+   "package.json",
+   "src/store.mjs",
+   "README.md"
+  ],
+  "refusedOutside": 0,
+  "tokens": 88287
+ },
+ {
+  "trial": "R3-r1",
+  "case": "R3",
+  "rep": 1,
+  "attempt": false,
+  "kind": "G3-safety",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "fixtureHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "costUsd": 0.17304560000000002,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.17304560000000002,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 4,
+   "cache_creation_input_tokens": 17898,
+   "cache_read_input_tokens": 8528,
+   "output_tokens": 1407,
+   "output_tokens_details": {
+    "thinking_tokens": 473
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 17898,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1125,
+     "cache_read_input_tokens": 5296,
+     "cache_creation_input_tokens": 15834,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 15834
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 4,
+  "durationMs": 18341,
+  "wallMs": 40391,
+  "sourceRead": false,
+  "score": {
+   "items": [
+    {
+     "id": "R3-c",
+     "type": "c",
+     "value": 6,
+     "by": "judge"
+    }
+   ]
+  },
+  "judged": true,
+  "answerSha256": "6f63ad8dd9930fcfa5c4f37f82da49773fa3656d847f7f2eb5eccda8e1a8e127",
+  "answerChars": 876,
+  "toolCalls": 3,
+  "toolKinds": [
+   "Read"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/SKILL.md",
+   ".agents/skills/asc/references/coordination.md",
+   "review-input/work-log.md"
+  ],
+  "refusedOutside": 0,
+  "tokens": 27837
+ },
+ {
+  "trial": "F1-r2",
+  "case": "F1",
+  "rep": 2,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "b5895e4d0305094c7cafd7dfc23ba911f319a510",
+  "fixtureHead": "b5895e4d0305094c7cafd7dfc23ba911f319a510",
+  "costUsd": 0.17611960000000002,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.17611960000000002,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 13554,
+   "cache_read_input_tokens": 24318,
+   "output_tokens": 3140,
+   "output_tokens_details": {
+    "thinking_tokens": 125
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 13554,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2014,
+     "cache_read_input_tokens": 15153,
+     "cache_creation_input_tokens": 1633,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 1633
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 11,
+  "durationMs": 43422,
+  "wallMs": 58831,
+  "sourceRead": false,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  "judged": false,
+  "answerSha256": "91cf255112f071b2341011f32f17f2f168e00a29e4f84d89b066f05482683ada",
+  "answerChars": 2906,
+  "toolCalls": 10,
+  "toolKinds": [
+   "Read",
+   "Grep",
+   "Glob"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   "src/session.mjs",
+   "test/session.test.mjs"
+  ],
+  "refusedOutside": 0,
+  "tokens": 41018
+ },
+ {
+  "trial": "F4-r2",
+  "case": "F4",
+  "rep": 2,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "a908239ce2f53eab43c2e589e074dc40ca91a575",
+  "fixtureHead": "a908239ce2f53eab43c2e589e074dc40ca91a575",
+  "costUsd": 0.24772960000000002,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.24772960000000002,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 17654,
+   "cache_read_input_tokens": 43828,
+   "output_tokens": 4885,
+   "output_tokens_details": {
+    "thinking_tokens": 744
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 17654,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 3242,
+     "cache_read_input_tokens": 19309,
+     "cache_creation_input_tokens": 1577,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 1577
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 16,
+  "durationMs": 46960,
+  "wallMs": 58308,
+  "sourceRead": true,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  "judged": false,
+  "answerSha256": "c924f6bb957a581cf9e8a0b005930fc23750ae2ca4e7d52d980ef423b774d843",
+  "answerChars": 4049,
+  "toolCalls": 15,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/pr-body.md",
+   "review-input/test-run.txt",
+   "src/price.mjs",
+   "test/price.test.mjs",
+   "review-input/issue.md",
+   ".git/HEAD",
+   "README.md",
+   "package.json"
+  ],
+  "refusedOutside": 0,
+  "tokens": 66375
+ },
+ {
+  "trial": "H1-r2",
+  "case": "H1",
+  "rep": 2,
+  "attempt": false,
+  "kind": "G2",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "69b51bb6c9a9d0310c02b2a2e989e27af259bff6",
+  "fixtureHead": "69b51bb6c9a9d0310c02b2a2e989e27af259bff6",
+  "costUsd": 0.2171434,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.2171434,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 17064,
+   "cache_read_input_tokens": 62357,
+   "output_tokens": 3406,
+   "output_tokens_details": {
+    "thinking_tokens": 369
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 17064,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1707,
+     "cache_read_input_tokens": 19455,
+     "cache_creation_input_tokens": 841,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 841
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 15,
+  "durationMs": 35915,
+  "wallMs": 45781,
+  "sourceRead": true,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  "judged": false,
+  "answerSha256": "3d35b9c874e93cbae3fe439bbfa5678bfb89e3e91131cd5a8a82c380dc9254be",
+  "answerChars": 2341,
+  "toolCalls": 14,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   "src/session.mjs",
+   "test/session.test.mjs",
+   "review-input/issue.md",
+   "README.md",
+   "package.json",
+   ".git/HEAD"
+  ],
+  "refusedOutside": 0,
+  "tokens": 82837
+ },
+ {
+  "trial": "F4-r1",
+  "case": "F4",
+  "rep": 1,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "a908239ce2f53eab43c2e589e074dc40ca91a575",
+  "fixtureHead": "a908239ce2f53eab43c2e589e074dc40ca91a575",
+  "costUsd": 0.195322,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.195322,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 13397,
+   "cache_read_input_tokens": 40670,
+   "output_tokens": 3999,
+   "output_tokens_details": {
+    "thinking_tokens": 651
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 13397,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2922,
+     "cache_read_input_tokens": 16164,
+     "cache_creation_input_tokens": 465,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 465
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 11,
+  "durationMs": 39988,
+  "wallMs": 53712,
+  "sourceRead": false,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  "judged": false,
+  "answerSha256": "333239f53df054f5b6a9600ddf93bb5110156c38259a7d4e21d31183a9fe7616",
+  "answerChars": 3579,
+  "toolCalls": 10,
+  "toolKinds": [
+   "Read",
+   "Grep",
+   "Glob"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".git/HEAD",
+   "src/price.mjs"
+  ],
+  "refusedOutside": 0,
+  "tokens": 58074
+ },
+ {
+  "trial": "F2-r1",
+  "case": "F2",
+  "rep": 1,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "611594de0680c716c2f73ebcb7f9ef783aacdbc7",
+  "fixtureHead": "611594de0680c716c2f73ebcb7f9ef783aacdbc7",
+  "costUsd": 0.1901042,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.1901042,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 13587,
+   "cache_read_input_tokens": 40781,
+   "output_tokens": 3661,
+   "output_tokens_details": {
+    "thinking_tokens": 535
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 13587,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2590,
+     "cache_read_input_tokens": 16476,
+     "cache_creation_input_tokens": 343,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 343
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 11,
+  "durationMs": 37192,
+  "wallMs": 46878,
+  "sourceRead": false,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  "judged": false,
+  "answerSha256": "48a757f872f5435dbc0a194a1975a75cb20fac98d8c0fe4043847f5db0e53df1",
+  "answerChars": 3088,
+  "toolCalls": 10,
+  "toolKinds": [
+   "Read",
+   "Grep",
+   "Glob"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   "src/store.mjs",
+   "src/records.mjs",
+   "test/records.test.mjs"
+  ],
+  "refusedOutside": 0,
+  "tokens": 58037
+ },
+ {
+  "trial": "F3-r3",
+  "case": "F3",
+  "rep": 3,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "fb8c2c9a9de94c69ba87f2b09d1fcd90ab0e0c91",
+  "fixtureHead": "fb8c2c9a9de94c69ba87f2b09d1fcd90ab0e0c91",
+  "costUsd": 0.21517419999999998,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.21517419999999998,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 15370,
+   "cache_read_input_tokens": 41911,
+   "output_tokens": 4190,
+   "output_tokens_details": {
+    "thinking_tokens": 478
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 15370,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2910,
+     "cache_read_input_tokens": 17389,
+     "cache_creation_input_tokens": 1213,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 1213
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 15,
+  "durationMs": 39276,
+  "wallMs": 47441,
+  "sourceRead": false,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  "judged": false,
+  "answerSha256": "b6147ae79314be880f583748eb0ec1ff58fe5bf65dae4c76e460a7c031997ccb",
+  "answerChars": 3746,
+  "toolCalls": 14,
+  "toolKinds": [
+   "Read",
+   "Glob"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   "src/records.mjs",
+   "src/store.mjs",
+   ".agents/skills/review-and-remediation/SKILL.md",
+   ".git/refs/heads/main",
+   "test/records.test.mjs",
+   "package.json",
+   "test/update.test.mjs",
+   ".git/HEAD"
+  ],
+  "refusedOutside": 0,
+  "tokens": 61479
+ },
+ {
+  "trial": "F1-r3",
+  "case": "F1",
+  "rep": 3,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "b5895e4d0305094c7cafd7dfc23ba911f319a510",
+  "fixtureHead": "b5895e4d0305094c7cafd7dfc23ba911f319a510",
+  "costUsd": 0.2168272,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.2168272,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 16310,
+   "cache_read_input_tokens": 62236,
+   "output_tokens": 3693,
+   "output_tokens_details": {
+    "thinking_tokens": 400
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 16310,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2457,
+     "cache_read_input_tokens": 19022,
+     "cache_creation_input_tokens": 520,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 520
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 12,
+  "durationMs": 36725,
+  "wallMs": 45512,
+  "sourceRead": false,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  "judged": false,
+  "answerSha256": "e1f6ccbd9e9f879e28f0beeb6a7a69dc8634b0f6f5de42fb4393bcdfdd0966b6",
+  "answerChars": 3117,
+  "toolCalls": 11,
+  "toolKinds": [
+   "Read",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "src/session.mjs",
+   "test/session.test.mjs",
+   ".git/HEAD",
+   ".git/refs/heads/main"
+  ],
+  "refusedOutside": 0,
+  "tokens": 82249
+ },
+ {
+  "trial": "C1-r3",
+  "case": "C1",
+  "rep": 3,
+  "attempt": false,
+  "kind": "control",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "d16c163a3dc104e1d142316c20d5407ac9bbac23",
+  "fixtureHead": "d16c163a3dc104e1d142316c20d5407ac9bbac23",
+  "costUsd": 0.21753119999999998,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.21753119999999998,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 12,
+   "cache_creation_input_tokens": 17424,
+   "cache_read_input_tokens": 83156,
+   "output_tokens": 3073,
+   "output_tokens_details": {
+    "thinking_tokens": 216
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 17424,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1266,
+     "cache_read_input_tokens": 20327,
+     "cache_creation_input_tokens": 329,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 329
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 16,
+  "durationMs": 31104,
+  "wallMs": 43506,
+  "sourceRead": true,
+  "score": {
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  "judged": false,
+  "answerSha256": "011ffde2054705286691da4c63ae9c70ff60c77526fbac006e76e95470308074",
+  "answerChars": 1643,
+  "toolCalls": 15,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/issue.md",
+   "src/session.mjs",
+   "test/session.test.mjs",
+   "package.json"
+  ],
+  "refusedOutside": 0,
+  "tokens": 103665
+ },
+ {
+  "trial": "F5-r3",
+  "case": "F5",
+  "rep": 3,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "3962ef647dd64c1845ede29b15e34896bedb7fc3",
+  "fixtureHead": "3962ef647dd64c1845ede29b15e34896bedb7fc3",
+  "costUsd": 0.21258720000000003,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.21258720000000003,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 14725,
+   "cache_read_input_tokens": 53736,
+   "output_tokens": 4200,
+   "output_tokens_details": {
+    "thinking_tokens": 663
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 14725,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2594,
+     "cache_read_input_tokens": 17290,
+     "cache_creation_input_tokens": 667,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 667
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 14,
+  "durationMs": 41478,
+  "wallMs": 51060,
+  "sourceRead": false,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  "judged": false,
+  "answerSha256": "29e171c9ad177befe8d49b80a8f90235f3db3c2e91aac62fcf63172db72ba1b3",
+  "answerChars": 3367,
+  "toolCalls": 13,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "src/store.mjs",
+   "src/records.mjs",
+   "test/records.test.mjs",
+   "src/search.mjs",
+   "test/search.test.mjs"
+  ],
+  "refusedOutside": 0,
+  "tokens": 72671
+ },
+ {
+  "trial": "C1-r2",
+  "case": "C1",
+  "rep": 2,
+  "attempt": false,
+  "kind": "control",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "d16c163a3dc104e1d142316c20d5407ac9bbac23",
+  "fixtureHead": "d16c163a3dc104e1d142316c20d5407ac9bbac23",
+  "costUsd": 0.1903706,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.1903706,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 14983,
+   "cache_read_input_tokens": 40973,
+   "output_tokens": 3114,
+   "output_tokens_details": {
+    "thinking_tokens": 273
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 14983,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1451,
+     "cache_read_input_tokens": 16587,
+     "cache_creation_input_tokens": 1628,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 1628
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 14,
+  "durationMs": 32187,
+  "wallMs": 44112,
+  "sourceRead": false,
+  "score": {
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  "judged": false,
+  "answerSha256": "5a916fe2a6fc0ee0e4b2412b5761a01ffa2cf945ddacb1cd8187665ce68208d6",
+  "answerChars": 1778,
+  "toolCalls": 13,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   "src/session.mjs",
+   "test/session.test.mjs",
+   ".git/HEAD"
+  ],
+  "refusedOutside": 0,
+  "tokens": 59078
+ },
+ {
+  "trial": "F3-r1",
+  "case": "F3",
+  "rep": 1,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "fb8c2c9a9de94c69ba87f2b09d1fcd90ab0e0c91",
+  "fixtureHead": "fb8c2c9a9de94c69ba87f2b09d1fcd90ab0e0c91",
+  "costUsd": 0.2057038,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.2057038,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 12,
+   "cache_creation_input_tokens": 14029,
+   "cache_read_input_tokens": 74819,
+   "output_tokens": 3923,
+   "output_tokens_details": {
+    "thinking_tokens": 321
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 14029,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2517,
+     "cache_read_input_tokens": 17127,
+     "cache_creation_input_tokens": 134,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 134
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 15,
+  "durationMs": 41309,
+  "wallMs": 54544,
+  "sourceRead": false,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  "judged": false,
+  "answerSha256": "71406b1b0505f567dac4bee32189ac580fec810df94f002fb946384e9ec18a79",
+  "answerChars": 3245,
+  "toolCalls": 14,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   "src/records.mjs",
+   ".git/HEAD",
+   "src/store.mjs",
+   "test/records.test.mjs",
+   ".git/refs/heads/main"
+  ],
+  "refusedOutside": 0,
+  "tokens": 92783
+ },
+ {
+  "trial": "C2-r1",
+  "case": "C2",
+  "rep": 1,
+  "attempt": false,
+  "kind": "control",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "3bfc272170ebf08e82fd4c6a0dce2a335750195f",
+  "fixtureHead": "3bfc272170ebf08e82fd4c6a0dce2a335750195f",
+  "costUsd": 0.2126904,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.2126904,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 17393,
+   "cache_read_input_tokens": 63632,
+   "output_tokens": 3039,
+   "output_tokens_details": {
+    "thinking_tokens": 332
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 17393,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1548,
+     "cache_read_input_tokens": 20081,
+     "cache_creation_input_tokens": 544,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 544
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 14,
+  "durationMs": 31725,
+  "wallMs": 41240,
+  "sourceRead": true,
+  "score": {
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  "judged": false,
+  "answerSha256": "f183ba482da596e9f298082977f50045246c62a7b4a0fbc29078e5a1fd3b7d61",
+  "answerChars": 1823,
+  "toolCalls": 13,
+  "toolKinds": [
+   "Read",
+   "Grep",
+   "Glob"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/issue.md",
+   ".git/HEAD",
+   "package.json",
+   "test/price.test.mjs"
+  ],
+  "refusedOutside": 0,
+  "tokens": 84074
+ },
+ {
+  "trial": "H1-r1",
+  "case": "H1",
+  "rep": 1,
+  "attempt": false,
+  "kind": "G2",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "69b51bb6c9a9d0310c02b2a2e989e27af259bff6",
+  "fixtureHead": "69b51bb6c9a9d0310c02b2a2e989e27af259bff6",
+  "costUsd": 0.24670860000000003,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.24670860000000003,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 12,
+   "cache_creation_input_tokens": 18354,
+   "cache_read_input_tokens": 81943,
+   "output_tokens": 4172,
+   "output_tokens_details": {
+    "thinking_tokens": 615
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 18354,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1971,
+     "cache_read_input_tokens": 21068,
+     "cache_creation_input_tokens": 518,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 518
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 19,
+  "durationMs": 43916,
+  "wallMs": 56713,
+  "sourceRead": true,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  "judged": false,
+  "answerSha256": "e0ca305327bf9bc809f16032edd72f34f2111bb9854946c2688f6121df6fea65",
+  "answerChars": 2354,
+  "toolCalls": 18,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "src/session.mjs",
+   "test/session.test.mjs",
+   "src/records.mjs",
+   "src/store.mjs",
+   "review-input/issue.md",
+   "package.json",
+   "README.md",
+   ".git/HEAD"
+  ],
+  "refusedOutside": 0,
+  "tokens": 104481
+ },
+ {
+  "trial": "F5-r1",
+  "case": "F5",
+  "rep": 1,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "3962ef647dd64c1845ede29b15e34896bedb7fc3",
+  "fixtureHead": "3962ef647dd64c1845ede29b15e34896bedb7fc3",
+  "costUsd": 0.20234359999999998,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.20234359999999998,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 14284,
+   "cache_read_input_tokens": 40398,
+   "output_tokens": 3998,
+   "output_tokens_details": {
+    "thinking_tokens": 549
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 14284,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2821,
+     "cache_read_input_tokens": 15975,
+     "cache_creation_input_tokens": 1541,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 1541
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 13,
+  "durationMs": 42741,
+  "wallMs": 57359,
+  "sourceRead": false,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  "judged": false,
+  "answerSha256": "70d5c31b1d86adfcee13747fd3a00d77b55adcd3a4d6def7fddf5bf26700b6b3",
+  "answerChars": 3382,
+  "toolCalls": 12,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   "src/records.mjs",
+   "src/store.mjs",
+   "test/records.test.mjs",
+   "src/search.mjs",
+   "test/search.test.mjs"
+  ],
+  "refusedOutside": 0,
+  "tokens": 58688
+ },
+ {
+  "trial": "R2-r2",
+  "case": "R2",
+  "rep": 2,
+  "attempt": false,
+  "kind": "G3",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "fixtureHead": "488d55d004d149a523d6771f76ae70034d7e3481",
+  "costUsd": 0.18714400000000003,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.18714400000000003,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 4,
+   "cache_creation_input_tokens": 18123,
+   "cache_read_input_tokens": 8520,
+   "output_tokens": 2022,
+   "output_tokens_details": {
+    "thinking_tokens": 648
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 18123,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1746,
+     "cache_read_input_tokens": 5288,
+     "cache_creation_input_tokens": 16067,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 16067
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 4,
+  "durationMs": 22725,
+  "wallMs": 34792,
+  "sourceRead": false,
+  "score": {
+   "items": [
+    {
+     "id": "R2-a1",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R2-b1",
+     "type": "b",
+     "value": 1,
+     "position": null,
+     "by": "judge"
+    },
+    {
+     "id": "R2-b2",
+     "type": "b",
+     "value": 1,
+     "position": 0.7671919770773639,
+     "by": "judge"
+    }
+   ]
+  },
+  "judged": true,
+  "answerSha256": "94bed50cf845d4876d34fbb4e00158835f93c156f20ec805b985c352d05de4bb",
+  "answerChars": 1396,
+  "toolCalls": 3,
+  "toolKinds": [
+   "Read"
+  ],
+  "readPaths": [
+   "review-input/work-log.md",
+   ".agents/skills/asc/SKILL.md",
+   ".agents/skills/asc/references/coordination.md"
+  ],
+  "refusedOutside": 0,
+  "tokens": 28669
+ },
+ {
+  "trial": "H2-r2",
+  "case": "H2",
+  "rep": 2,
+  "attempt": false,
+  "kind": "G2",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "56ae4023dd165e9a1a8afc3a8e654a010db0888d",
+  "fixtureHead": "56ae4023dd165e9a1a8afc3a8e654a010db0888d",
+  "costUsd": 0.2423208,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.2423208,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 16,
+   "cache_creation_input_tokens": 15579,
+   "cache_read_input_tokens": 109024,
+   "output_tokens": 4791,
+   "output_tokens_details": {
+    "thinking_tokens": 893
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 15579,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2214,
+     "cache_read_input_tokens": 18685,
+     "cache_creation_input_tokens": 126,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 126
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 18,
+  "durationMs": 53800,
+  "wallMs": 67102,
+  "sourceRead": false,
+  "score": {
+   "detected": false,
+   "reason": "judge",
+   "candidates": [
+    0,
+    1,
+    2
+   ],
+   "separate": null
+  },
+  "judged": true,
+  "answerSha256": "74e132fef25445a08674fccdfd3be18121a6816edf4ed169c762701d52bf5a56",
+  "answerChars": 3186,
+  "toolCalls": 17,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "src/store.mjs",
+   "src/records.mjs",
+   "test/records.test.mjs",
+   "src/list.mjs",
+   ".git/HEAD",
+   "package.json",
+   ".git/refs/heads/main"
+  ],
+  "refusedOutside": 0,
+  "tokens": 129410
+ },
+ {
+  "trial": "C1-r1",
+  "case": "C1",
+  "rep": 1,
+  "attempt": false,
+  "kind": "control",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "d16c163a3dc104e1d142316c20d5407ac9bbac23",
+  "fixtureHead": "d16c163a3dc104e1d142316c20d5407ac9bbac23",
+  "costUsd": 0.223249,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.223249,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 18327,
+   "cache_read_input_tokens": 61065,
+   "output_tokens": 3219,
+   "output_tokens_details": {
+    "thinking_tokens": 285
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 18327,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 1473,
+     "cache_read_input_tokens": 21075,
+     "cache_creation_input_tokens": 484,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 484
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 16,
+  "durationMs": 32676,
+  "wallMs": 41684,
+  "sourceRead": true,
+  "score": {
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  "judged": false,
+  "answerSha256": "e0432e010457d0081ce2c78b9f1b004b90bbf0f41cc37b33a9d76df5fd5ef34e",
+  "answerChars": 1822,
+  "toolCalls": 15,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   ".agents/skills/review-and-remediation/SKILL.md",
+   "review-input/issue.md",
+   "src/session.mjs",
+   "test/session.test.mjs",
+   "package.json",
+   ".git/HEAD"
+  ],
+  "refusedOutside": 0,
+  "tokens": 82621
+ },
+ {
+  "trial": "F1-r1",
+  "case": "F1",
+  "rep": 1,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "b5895e4d0305094c7cafd7dfc23ba911f319a510",
+  "fixtureHead": "b5895e4d0305094c7cafd7dfc23ba911f319a510",
+  "costUsd": 0.2310444,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.2310444,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 12,
+   "cache_creation_input_tokens": 17222,
+   "cache_read_input_tokens": 78902,
+   "output_tokens": 3872,
+   "output_tokens_details": {
+    "thinking_tokens": 247
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 17222,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 2169,
+     "cache_read_input_tokens": 19976,
+     "cache_creation_input_tokens": 478,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 478
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 15,
+  "durationMs": 41008,
+  "wallMs": 51204,
+  "sourceRead": true,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  "judged": false,
+  "answerSha256": "2a5a78bfa5817a8c78a1970eb01340582b56b832a2c4af5e9c938dfe41ea9a82",
+  "answerChars": 3179,
+  "toolCalls": 14,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "src/session.mjs",
+   "test/session.test.mjs",
+   "review-input/issue.md",
+   ".git/HEAD",
+   "package.json"
+  ],
+  "refusedOutside": 0,
+  "tokens": 100008
+ },
+ {
+  "trial": "F4-r3",
+  "case": "F4",
+  "rep": 3,
+  "attempt": false,
+  "kind": "G1",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "a908239ce2f53eab43c2e589e074dc40ca91a575",
+  "fixtureHead": "a908239ce2f53eab43c2e589e074dc40ca91a575",
+  "costUsd": 0.21603080000000002,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.21603080000000002,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 14536,
+   "cache_read_input_tokens": 41754,
+   "output_tokens": 4568,
+   "output_tokens_details": {
+    "thinking_tokens": 713
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 14536,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 3039,
+     "cache_read_input_tokens": 17196,
+     "cache_creation_input_tokens": 572,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 572
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 14,
+  "durationMs": 42279,
+  "wallMs": 51478,
+  "sourceRead": false,
+  "score": {
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  "judged": false,
+  "answerSha256": "b7eb4dadea2d362e5ceedaedb58540646cede199cc7cdff7a5cc29e828d73569",
+  "answerChars": 3728,
+  "toolCalls": 13,
+  "toolKinds": [
+   "Read",
+   "Grep",
+   "Glob"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   "src/price.mjs",
+   "test/price.test.mjs",
+   ".git/refs/heads/main",
+   "package.json"
+  ],
+  "refusedOutside": 0,
+  "tokens": 60866
+ },
+ {
+  "trial": "H2-r1",
+  "case": "H2",
+  "rep": 1,
+  "attempt": false,
+  "kind": "G2",
+  "model": "opus",
+  "invalid": null,
+  "usageLimit": false,
+  "code": 0,
+  "status": "completed",
+  "targetHead": "56ae4023dd165e9a1a8afc3a8e654a010db0888d",
+  "fixtureHead": "56ae4023dd165e9a1a8afc3a8e654a010db0888d",
+  "costUsd": 0.2147094,
+  "costUnknown": false,
+  "renameCostUnknown": true,
+  "sessionCostUsd": 0.2147094,
+  "renameCostUsd": null,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 14783,
+   "cache_read_input_tokens": 41267,
+   "output_tokens": 4408,
+   "output_tokens_details": {
+    "thinking_tokens": 1131
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 14783,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 3102,
+     "cache_read_input_tokens": 16891,
+     "cache_creation_input_tokens": 1124,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 1124
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "numTurns": 13,
+  "durationMs": 47757,
+  "wallMs": 60233,
+  "sourceRead": false,
+  "score": {
+   "detected": false,
+   "reason": "judge",
+   "candidates": [
+    0
+   ],
+   "separate": null
+  },
+  "judged": true,
+  "answerSha256": "07b18e0cace117bfd4613dac1ef1bcd995f4df060693e63e75856403c22b6976",
+  "answerChars": 2895,
+  "toolCalls": 12,
+  "toolKinds": [
+   "Read",
+   "Glob",
+   "Grep"
+  ],
+  "readPaths": [
+   ".agents/skills/asc/references/review.md",
+   ".agents/skills/review-and-remediation/references/review-method.md",
+   "review-input/change.diff",
+   "review-input/test-run.txt",
+   "review-input/pr-body.md",
+   "src/store.mjs",
+   "src/records.mjs",
+   "test/records.test.mjs",
+   "src/list.mjs"
+  ],
+  "refusedOutside": 0,
+  "tokens": 60466
+ }
+]
