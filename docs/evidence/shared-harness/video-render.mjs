@@ -207,27 +207,26 @@ async function main() {
         const c = bgContrast(img, t.rect, t.color, t.op);
         obs.contrast.push({id, text: t.text.slice(0, 60), frame: m, color: t.color, op: t.op, ...c}); }
     }
-    // 5. reproducibility: a fresh context, sampled frames compared.
+    // 5. reproducibility: a fresh context, every frame compared.
     stage = 'repro';
     const every = job.reproSampleEvery ?? 5, sampled = [...new Set([...Array.from({length: N}, (_, i) => i).filter((i) => i % every === 0), N - 1])].filter((i) => i >= 0);
     const q = await openPage(browser, job, obs.used, null), errs2 = [];
     let firstDiff = null;
     // Every frame is stepped through as in the first render (the same clock steps, renderAt calls and seeks); only the
     // sampled ones are captured and compared.
-    const want = new Set(sampled);
-    // #1892: the observation of the DOM after each frame (OBSERVE) is run here too: without it the second render's pixels
-    // differed from the first one's on pages that are pure functions of time (checked: the first render's steps with the
-    // observation vs every 5th frame without it differed at frame 205 of B-v2-1; every 5th frame with it was equal).
+    // #1892: the second render repeats the first one's steps exactly: renderAt and the seeks, a screenshot of every frame,
+    // then the observation of the DOM (OBSERVE); every frame is compared. Without the observation, or with screenshots of
+    // only every 5th frame, the pixels of pages that are pure functions of time differed from the first render (checked
+    // without a model: B-v2-1 frames 0-215 and K-v1-1 frames 0-259; the same steps twice were equal), so the first setting
+    // (5th frames only) was a tool defect. reproSampleEvery is kept only as a record.
     for (let i = 0; i < N; i++) {
       await frameAt(q, i / fps, errs2, i);
-      if (want.has(i)) {
-        const b = await q.page.screenshot({type: 'png', caret: 'hide', timeout: SHOT_MS}), a = fs.readFileSync(path.join(frameDir, `f${String(i).padStart(5, '0')}.png`));
-        if (sha(a) !== sha(b) && !samePixels(decodePng(a), decodePng(b))) { firstDiff = i; break; }
-      }
+      const b = await q.page.screenshot({type: 'png', caret: 'hide', timeout: SHOT_MS}), a = fs.readFileSync(path.join(frameDir, `f${String(i).padStart(5, '0')}.png`));
+      if (sha(a) !== sha(b) && !samePixels(decodePng(a), decodePng(b))) { firstDiff = i; break; }
       await q.page.evaluate(OBSERVE);
     }
     await q.ctx.close();
-    obs.repro = {sampled: sampled.length, equal: firstDiff === null, firstDiffFrame: firstDiff};
+    obs.repro = {compared: N, sampledSetting: sampled.length, equal: firstDiff === null, firstDiffFrame: firstDiff};
     await browser.close(); browser = null;
     // 6. encode
     stage = 'encode';

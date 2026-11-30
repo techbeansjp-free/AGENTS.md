@@ -341,7 +341,10 @@ CodeRabbitがthreadを作らずレビューの本文（「Minor comments」「Ou
 - `video-layer1.mjs`：hostの側。試行ごとにcontainerを1つ（`--network none`・read-only・固定したimage id）で描き、判定する（`run --config <dir>`、設定の`layer1.json`の`tools`のsha256と違う道具を拒否）。`calibrate`は`test/video-samples/`の自作の見本（34件）を期待と比べる。描画できなかった試行の重い項目（`noFlash`・`noExternalRequests`・`facts`）は未実行（`pass: null`、`notRun: true`）とする。
 - `video-frames.mjs`：水準Xの試行に渡す道具`asc-video-frames`の本文（指定した時刻の画面をPNGに描く。repositoryの外にheadless shellと置き、設定の`pathDirs`で`PATH`に足す）。固定のmoduleではない。
 - `video-verdict.mjs`：層1だけで決まる採否の規則（ケースごとの非劣化の幅、重い項目の幅0）を、共通の仕組みが数える試行（`runs.json`の`counted`）に当てる。設定の`layer1.json`の`verdict`。
+- `video-pair-judge.mjs`：画像（2本の動画のframeの一覧）の組を、toolなしの隔離した評価者（`claude -p`・`codex exec`）に盲検で比べさせ、偶数回は左右を入れ替え、2者の立場が違う組だけ1回協議させて、組ごとの結果（側・同等・割れ）を出す。FableとMythosは、ownerの指名の所在（`--owner-designation`）を渡した場合だけ動く（ASCのmodel選択の規則）。固定のmoduleではない。
 - 試験：`test/video.test.mjs`（モデル・dockerなし）。
+
+#1892の測定の途中で直したこと（固定の記録の後、判定に使う層1の実行の前。`1892-motion-video-eval/EVAL_PLAN.md`の「計画の変更」）：containerの時間の上限（5分＋5秒/frame）と各段の上限（screenshot 120秒・`renderAt` 10秒・読込み60秒）を、共用の負荷の高いhostに合わせて広げた。再現性の確認（2回目の描画）でもframeごとのDOMの観測を行う（行わないと、時刻だけの関数のページでも画素が1回目と違った）。
 
 ## 変更するとき
 
