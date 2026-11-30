@@ -79,6 +79,7 @@
 | [1891-graphic-eval](1891-graphic-eval/) | 技法の選択のreference（K）と現行（B）の比較：不採用（規則3：害のケースg3・g4でBが選ばれた。層3はownerの指定でFableとCodexの協議。効果の規則2は効果あり）。層1はK 12試行・B 12試行の計24試行すべて合格（非劣化の違反なし）。共通の仕組みにSVGの層1の検査を足した |
 | [1889-expression-quality](1889-expression-quality/) | 表現品質（適合・技巧・独自性・表現力）の枠組み・統一と画一の区別・評価計画の下書きと、unslop・hallmarkの静的調査（Phase 0、有料の評価は未実行。配布物は変えない） |
 | [1892-motion-video-expression](1892-motion-video-expression/) | アニメーション・動画の能力の棚卸し・#1876との責務境界・知識の地図と、Remotion・HyperFrames・mg-styles-15・lottie-webの静的調査・評価計画の下書き（Phase 0、有料の評価は未実行。配布物は変えない） |
+| [1930-revocation-search](1930-revocation-search/) | 取消しの検索の形ごとのClaude Code 2.1.323の承認確認の実測：sandboxの自動許可では`>=`の形だけが承認確認になり、`<日付>..*`の形は通る（結果は一致）。既定の権限ではどの形も承認確認。SKILL.mdの検索の例を`..*`の形へ変更 |
 | [1903-ja-typography-measure](1903-ja-typography-measure/) | 既存36画面の日本語の文字組みの実測：全体で不足（F（書体）・S（大きさ）・C（1行の文字数）の3項目、ui03に集中） |
 | [1925-knowledge-reuse](1925-knowledge-reuse/) | 過去の改善知見の再利用（Phase 0）：既存の記録で取り出せ、機構は現行のまま。不足はこの一覧の陳腐化で、行の追加と古い結論の是正をした。対照評価は行わない |
 | [1924-design-reference](1924-design-reference/) | 作例・制作技法の参照の現状と不足の確認・Scrolltide等の公開資料の調査・仮説と反証の条件（Phase 0、有料の比較は行わない推奨で、作例の参照は未判定。配布物は変えない） |
