@@ -10,8 +10,8 @@
 | --- | --- |
 | [conditions.json](conditions.json) | 第1回から変えるもの：`stage`・`note`、条件Kの`label`、`budget`（新しい台帳、上限22 USD・停止の線21・伺う線18、`priorSpend`を消す）、`dryRun`（SKILL.mdの差を許し、求める） |
 | [release.json](release.json) | Aは第1回と同じ（v0.5.159）。Kは第2回のcandidate（[../candidate/build.mjs](../candidate/build.mjs)）のsha256 |
-| [decision-criteria.md](decision-criteria.md) | 第1回の規則と数え方を変えずに使うことと、変えた対象・置き場所だけ |
-| `results/` | `probe-approval.json`（第1回の承認を同じ手順の再測定に使う記録）。固定・台帳・結果はここに置く |
+| [decision-criteria.md](decision-criteria.md) | 第1回の規則と数え方を変えずに使うことと、変えた対象・置き場所だけ。冒頭の「固定の前（案）」は固定の時点の文のまま（固定したfileなので直さない） |
+| `results/` | `probe-approval.json`（第1回の承認を同じ手順の再測定に使う記録）、`fixation.json`、`ledger.jsonl`（台帳の写し）、`trials.json`・`runs.json`・`published.json`・`judge.json`（`collect.mjs`・`judge.mjs`）、`layer1-summary.json`（層1） |
 
 `cases.json`・`run-order.json`は持たず、土台（第1回）のものを読む。
 

@@ -13,7 +13,7 @@
 | probe | 条件Kの1回（fixture B）。第1回と同じ49操作 |
 | 予算 | 上限7.5 USD、停止の線7.0 USD、1試行の`--max-budget-usd` 3 USD、probe 0.5 USD。見込みは約3 USD（第1回のpilotの実測3.03 USD） |
 
-`results/probe-approval.json`だけを持つ（`results/`は土台から継がない）。
+`results/`は自分のもの（土台から継がない）：`probe-approval.json`、`fixation.json`、`ledger.jsonl`（台帳の写し）、`trials.json`・`runs.json`・`published.json`（`collect.mjs`）。
 
 - runs root：`/var/tmp/r1888r2p`。台帳：`/var/tmp/asc-eval-1888/round2/ledger/ledger-1888r2-pilot.jsonl`。fixture：`/var/tmp/asc-eval-1888/round2/fx-pilot/`。
 - 停止の条件（[../EVAL_PLAN.md](../EVAL_PLAN.md)の6節）：probeが不合格なら試行を始めない。K-c2-1とK-c4-1のどちらでも`ui-dependencies.md`が読まれなければ本番を始めない。

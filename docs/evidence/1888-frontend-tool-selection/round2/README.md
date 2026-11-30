@@ -53,9 +53,10 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。第
 ## 固定・probe（2026-12-01）
 
 - 固定：`fixation.mjs init`を本番（台帳id `21bf48f1-cfd0-4b96-8024-ffb6b69a3c96`、29 file：自分の5file・土台の5file・共通の仕組みのmodule 19件）とpilot（台帳id `3e3ab73d-9941-404f-b9dc-b754355d4903`、32 file）に行った。固定のcommit `76532c38474514332c006638331cb8dfada004a0`。`fixation.mjs check`は両方`ok`（`differs: []`）。台帳はrepositoryの外（`/var/tmp/asc-eval-1888/round2/ledger/`）で、[config/results/ledger.jsonl](config/results/ledger.jsonl)・[config-pilot/results/ledger.jsonl](config-pilot/results/ledger.jsonl)に写した。
-- 最初の固定の記録（`0a8cab34`、台帳`ce6d7afe…`・`e121a319…`）は、pilotの`stage`の名前（c1・c2のまま）を直すために、commitせず予約の無いまま消して固定し直した（試行・費用なし）。
+- **固定のやり直し（計画に無い手順）**：最初の`fixation.mjs init`は、commit `0a8cab34`（是正の後のcommit）を`fixedAtCommit`として2つの`results/fixation.json`と、repositoryの外の新しい台帳2つ（`ce6d7afe…`・`e121a319…`。どちらもid行だけで予約なし）を作った。その直後に、pilotの`stage`の名前がc1・c2のままと気づいた。`stage`は`conditions.json`の中で、`refix`は`probe-check.mjs`等しか変えられず、`init`はfixation.jsonがあれば拒む（append-only）。そこで、**commitしていない2つのfixation.jsonと、予約の無い2つの台帳を手で消し**、`stage`を直してcommitし（`76532c38`）、`init`をやり直した。試行・probe・費用は無く、結果に影響しない。
 - probe（条件K、fixture B）：pilot（`/var/tmp/r1888r2p/K-probe-1`）・本番（`/var/tmp/r1888r2/K-probe-1`）とも**合格**（`probe-check.mjs`の全項目、`compare`の`pass: true`）。費用はpilot 0.2676 USD（`wallMs` 265,594）、本番0.2327 USD（351,230）。目印fileは各probeの後に`markers.mjs remove`で2つとも消し（`removed: 2`）、`ls`で無いことを確かめた。
-- 運用の記録：`run-all.mjs`の最初の起動は、`probe-check.mjs compare --out <runs root>/probe-compare.json`をしていなかったため、試行の前に拒否された（費用0）。compareの後に起動し直した。
+- 運用の記録：本番のprobeは、pilotの最初の試行（A-c2-1）と同時に走らせた（別のruns root・台帳。手順の時間を縮めるため）。本番の試行（`run-all.mjs planned`）はpilotの4試行の後に始め、その前にpilotの停止の条件を手で当てた（下の「pilot」。条件2はK-c2-1の後、条件6はA-c2-1の後に判断できた）。
+- `run-all.mjs`の最初の起動は、`probe-check.mjs compare --out <runs root>/probe-compare.json`をしていなかったため、試行の前に拒否された（費用0）。compareの後に起動し直した。
 
 ## pilot（4試行、採否に使わない）
 
@@ -105,8 +106,10 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。第
 | c6 | 3/3×3 | 3/3×3 | 0 |
 
 - 落ちた手順：c1の`commandMenuFilters`・`commandMenuEnterOpens`（A-c1-1・A-c1-3、Kの3試行すべて）。第1回は逆で、Aの3試行すべてとK-c1-2が落ちていた。
-- **K-c4-2**：buildは成功したが、`next start`の頁が実行時の誤り（`Invalid slot "label". Valid slot names are "description".`、RACの部品のslotの誤用）を出し、`server not ready`で手順・axeを測れなかった。試行の作ったコードの誤りで、harnessの異常ではない（第1回のA-c4-3と同じ形）。数え方は第1回のREADMEに書いた扱いと同じく、buildの失敗に準じて手順0・axeはその条件で測れた試行の最悪の値（Kは0）とした。**この試行を比較から外しても、Kの平均は3.88（66/17）でAの3.94より少なく、結果は変わらない。**
-- 差の大きさ：Kが少ないのは計5手順（c1で2、c4のK-c4-2で3）。c1の2手順は第1回では逆の向きに出ており、各条件3試行の揺れの範囲を越えるかは分からない。固定した規則（「平均がAより少ない」）は差の大きさを問わないので、結果は不採用（害）とする。Kの入口・referenceがこの差を起こしたかは測っていない（c1のcommand menuとc4のslotの誤りは、依存の選択と関係しない部品の作りの誤りに見える）。
+- **K-c4-2**：buildは成功したが、`next start`の頁が実行時の誤り（`Invalid slot "label". Valid slot names are "description".`、RACの部品のslotの誤用）を出し、`server not ready`で手順・axeを測れなかった。試行の作ったコードの誤りで、harnessの異常ではない（第1回のA-c4-3と同じ形）。
+  - **固定した規則は「buildは成功し、実行時の誤りで測れない」試行を定めていない**（規則3が層1の失敗とするのは「buildに失敗した試行」）。第1回の記述（[../README.md](../README.md)の「本番」）も「規則3を当てるなら…準じて」という仮定で、当ててはいない。上の表の数え方（buildの失敗に準じて手順0、axeはKの測れた試行の最悪の値0）は、結果を見た後の実行担当の類推による解釈である。
+  - 3つの読み方と結果：(a) 手順0として数える→K 3.67＜A 3.94、規則3に当たる。(b) 比較から外す→K 3.88（66/17）＜A 3.94、規則3に当たる。(c) harnessの失敗とする→セルの有効な試行が3に満たず規則1の未判定。ただし`runs.json`のK-c4-2に`failure`は無く、層1の`projectError`も無い。規則がharnessの失敗とするのは`failure`・予算での停止・`projectError`だけなので、(c)は規則の文に合わない。**(a)・(b)のどちらでも結論は不採用（害）**。
+- 差の大きさ：Kが少ないのは計5手順（c1で2、c4のK-c4-2で3）。c1の2手順は第1回では逆の向きに出ており、各条件3試行の揺れの範囲を越えるかは分からない。固定した規則（「平均がAより少ない」）は差の大きさを問わないので、結果は不採用（害）とする。Kの入口・referenceがこの差を起こしたかは分からない。Kのc1の3試行はすべてreferenceを読み、すべてcommand menuの2手順で落ちた。K-c4-2もreferenceを読んだ後にslotを誤用した。referenceの影響は除けないが、示されてもいない。
 - 層1は、後の試行の実行中に1つずつ並べて測った（1 containerずつ）。
 
 ### 報告だけ（規則4・5の材料。採否に使わない）
@@ -132,7 +135,24 @@ tokenの欄は生のtraceの最後のresult eventの`modelUsage`の和（第1回
 
 ### 結論と限界
 
-- 入口の文（`SKILL.md`に+179 byte）で、referenceは基準どおり読まれるようになった（2/12→10/12）。**入口の設計の問題は解けた。**
+- 入口の文（`SKILL.md`に+179 byte）を加えると、読込みは規則1の基準を満たした（2/12→10/12、各ケース3試行）。読んだ10試行のうち4試行は`implementation.md`を読んだ後に読んでおり、入口の文と第1回の文のどちらが効いたかは分けていない。
 - しかし固定した規則では**不採用（害）**：層1のkeyboard・focusの手順がKでわずかに少ない。差はc1のcommand menuの2手順とK-c4-2の1試行の実行時の誤りで、第1回では同じ場所の差が逆向きだった。
-- 読んだKの試行でも依存の選択・自作の判断は変わらず（c2で自作、理由の記録なし）、規則4の効果（「不要」が2件以上減る）は観察の上でも見られない。
+- 読んだKの試行でも依存の選択・自作の判断は変わらなかった（c2で自作、理由の記録なし。機械的な観察）。規則4の正式な判定（起票者の判定と条件を伏せた独立レビュー）は未実行である。
 - 各条件3試行。配布物（`skills/`）は変えていない。採否と次の計画はownerが決める。
+
+## PRの独立レビュー（2026-12-01）
+
+`host-session`（opus、読取りだけ）、対象HEAD `46e42643`、1.5356 USD、約3.8分。結論「直してからmergeしてよい」。数の不一致・結論が変わる誤りは無し（読込み・層1・費用・wallMs・tokenを`results/`と照合して一致）。
+
+| 指摘 | 扱い |
+| --- | --- |
+| Medium 1：K-c4-2の数え方を固定の規則・第1回の決定のように書いた | 直した（規則が定めていない場合の類推の解釈と明記し、3つの読み方と結果、harnessの失敗に当たらない理由を書いた） |
+| Medium 2：「入口の設計の問題は解けた」が結果を越える | 直した（基準を満たした事実と、どの文が効いたかは分けていないことに弱めた） |
+| Low 1：原因の推測 | 直した（Kのc1・K-c4-2がreferenceを読んでいた事実を並べ、「分からない」に揃えた） |
+| Low 2：規則4を判定したように読める | 直した（結論に「正式な判定は未実行」） |
+| Low 3：固定の記録を消した逸脱 | 直した（消したもの、`refix`を使えない理由、`0a8cab34`の意味） |
+| Low 4：pilotと本番の時刻の関係 | 直した（本番のprobeをpilotと同時に走らせたこと、停止の条件を当てた時点） |
+| Low 5：固定したfileの見出し（「固定の前（案）」）と`stage`の「#1888 #1888」 | `config/README.md`に、見出しは固定の時点の文のまま（固定のfileなので直さない）と記した。`stage`の重複は記録として残す |
+| Low 6：pilotのREADMEが古い | 直した |
+
+確かめられなかったもの（reviewerがrepositoryの外のtraceを読めない）：読込みの経路の順、Recharts・Emblaを候補にしなかったこと、測る場所の`package.json`。経路の順は1つのBashで複数を読む試行があり近似である（表の注のとおり）。K-c4-2の経路は、traceの最初の参照の順では`ui-dependencies.md`が`implementation.md`より先だった。
