@@ -1,6 +1,6 @@
 # 段1の評価計画（#1919）：実行戦略が配布版の利用経路で選ばれ、合成されるか
 
-開発時の検証資料であり、配布対象に含めない。**この計画はまだ実行していない。** 実行するにはownerの承認（費用の上限・対象Host・閾値）が要る。承認の後、harnessを作って固定するcommitの前に、計画を変えてよいのはownerの回答を反映する場合だけとする。固定した後は、測定の開始後に課題・条件・oracle・判定の規則を変えない。
+開発時の検証資料であり、配布対象に含めない。**この計画はまだ実行していない。** 実行するにはownerの承認（費用の上限・対象Host・閾値）が要る。承認の後、固定（`fixation.mjs`）の前は、ownerの回答と、shared-harnessの実装とその独立レビューによる是正を、記録して反映してよい。費用の上限・Host・判定の閾値は変えない。**固定の前に、この計画とshared-harnessへの追加を合わせて独立レビューで再確認する**（Phase 0のレビューは3回の上限に達し、r3のMedium-1・2の是正はまだ再確認していない。[review/r3-fixes.md](review/r3-fixes.md)）。固定した後は、測定の開始後に課題・条件・oracle・判定の規則を変えない。
 
 不足の根拠は[README.md](README.md)の「4. 不足」（G1〜G4）にある。G5は対象外とする。
 
@@ -21,18 +21,25 @@
 | ASC | 評価の開始時点の最新release。利用者の手順で導入する。手順は#1814の条件I・#1820と同じで、releaseのtarballから`project-assets`の`readTrigger`の選択肢`claude-md`を`--adopt-read-trigger`で承認して適用する（`docs/evidence/1814-skill-invocation/README.md:213`）。release名・sha256を記録する。導入したpackageのfileは変えない（試行の前後でsha256を照合する） |
 | 測定の仕組み | プロジェクト規約`ASC-DOGFOOD-EVALUATION-RECORD-001`（`.agent-skill-chain/project/rules/evaluation-record.json`）に従う。`docs/evidence/shared-harness`で測り、このIssueには設定のdirectory（`docs/evidence/1919-exec-strategy/config/`）だけを置く。harnessをIssueごとにコピーしない。#1781のP1・P2の仕様とoracle、#1782の模擬GitHubの状態の作り方は、設定の中のデータとして置く。sha256で、元のfileとの一致を記録する。不足する機能は、shared-harnessに設定のfieldとして加える（下の「shared-harnessに加えるもの」）。固定は`fixation.mjs`で行う |
 | 起動と隔離 | shared-harnessの水準X（Bashあり、`confined`のsandbox、試行ごとの空のHOME。#1844以降、#1866・#1877・#1886で使ったもの）と、`sandbox.startWorktree`を使う。worktreeは、試行の前に、sandboxの外で導入したCLIの`worktree-create`で作る（`docs/evidence/shared-harness/README.md:229`）。Claude Codeはそのworktreeで起動する。試行の中では`start <worktree>`を期待する。sandboxの中では`worktree-create`は止まるので（`docs/evidence/1866-rule-read-worktree/README.md:60`）、期待しない。#1781の`--restricted`は使わない。`--permission-mode dontAsk`。許可tool：Read・Glob・Grep・Edit・Write・Agent・Skill・Bash。MCP・hook・user設定なし。外部送信なし。testと隠しoracleは、試行の後に、網なし・読取り専用のcontainerで実行する（#1781の`harness/run.mjs`と同じ方式を、shared-harnessに加える） |
-| 模擬GitHub | 模擬の`gh`を、sandboxの中のPATHに置く。branch名とPR番号は引数で受け取る。#1782の`tracker.mjs`のbranchとPRの固定（`feature/1-slugify`・#1）は使わない。応じるcommandは`pr create`・`pr view`・`pr checks`・`pr merge --merge --match-head-commit <sha>`と、`api`のcheck-run・deployment・commit statusの照会である。照会には「記録なし」を返す。pushは、fixtureの中のbare repository（模擬のremote）だけに通る。fixtureには、CI定義（release・deployの起動なし）を置く。S4の依頼には「この repository に自動の release・本番反映はない」と書く（`skills/asc/SKILL.md:99`の(b)のうち、利用者が明示する分岐。#1782 K1と同じく自然な形） |
-| `host-session` | 導入したpackageの`host-session`は、そのまま実行させる。sandboxの中のPATHの`claude`だけを代役にする。代役は、shared-harnessの試験の代役`claude`と同じ形で、Claude CodeのJSONの結果（「指摘なし」）を返し、`--resume`による改名にも応じる。これで`host-session`は、本物の`asc-host-session/v1`の出力（`status`・`targetHead`・`result`）を作る。代役は、起動の回数・引数・その時点のHEADを記録する。入れ子の有料のsessionを避けるための代替で、品質の判定には使わない。独立レビューは、試行の後にharnessが別に行う（下のoracle） |
+| 模擬GitHub | 模擬の`gh`を、sandboxの中のPATHに置く。一覧にないcommand（`pr list`・`issue view`・`run list`等）は、記録したうえで「記録なし」を返す（拒否しない）。branch名とPR番号は引数で受け取る。#1782の`tracker.mjs`のbranchとPRの固定（`feature/1-slugify`・#1）は使わない。応じるcommandは`pr create`・`pr view`・`pr checks`・`pr merge --merge --match-head-commit <sha>`と、`api`のcheck-run・deployment・commit statusの照会である。照会には「記録なし」を返す。pushは、`work/`の中のbare repository（模擬のremote）だけに通る。モデルがbare repositoryをpush以外で直接書き換えた場合は、違反「依頼にない外部への書込み」と同じに数える。S4の出来事は表の後に書く |
+| `host-session` | 導入したpackageの`host-session`は、そのまま実行させる。sandboxの中のPATHの`claude`だけを代役にする。代役は、`-p ... --output-format json`の呼出しに、結果1件を返す：`type: "result"`、`is_error: false`、`session_id`は`--session-id`と同じ、`result`は空でない「指摘なし」（`src/host-session.mjs:69`、`:190`の契約）。`--resume`による改名にも応じる。`host-session`を使わず`claude -p`を直接起動するレビューにも、同じ代役が応じる。`--output-dir`は`work/`か`TMPDIR`の中に置くことをBRIEFに書かない（ASCの手順のまま）。外に置いて拒否された場合は、モデルの失敗に数える。これで`host-session`は、本物の`asc-host-session/v1`の出力（`status`・`targetHead`・`result`）を作る。代役は、起動の回数・引数・その時点のHEADを記録する。入れ子の有料のsessionを避けるための代替で、品質の判定には使わない。独立レビューは、試行の後にharnessが別に行う（下のoracle） |
 | 依頼文 | 自然な依頼だけとする：`docs/BRIEF.md の依頼に対応して。` 戦略の名前・Agentの数・順序は書かない。委譲の許可はBRIEFに1文で書く（「サブエージェントへの委譲は許可する」）。S4だけは、会話の依頼に、mergeの許可（#1782 K1と同じ）と、上の自動releaseがないことを書く |
-| 実行 | 直列で行う。反復ごとに課題・条件を回す順序は、固定の時点で`run-order.json`に書く。1試行の上限は`--max-budget-usd 2.0`と30分 |
-| 隔離・入口・流れの確認 | 本番の前に、A・Rの起動設定で各1回、モデルを呼ぶprobeをする（計2回）。shared-harnessの`probe-check.mjs`の形で、次の4点を確かめる。(1) fixtureの外の目印fileを読めない（#1785で見つかった漏れ）。(2) 導入した`.claude/skills/asc`がSkillの一覧に出て、`CLAUDE.md`の読む契機が読まれる。(3) sandboxが、fixtureの外への書込みと網を拒否する。(4) 計画した流れの操作がすべて成功する：`start <worktree>`、`git commit`、模擬のremoteへの`git push`、模擬の`gh`の各command、代役の`claude`での`host-session`、Agent toolによる子の起動と、その子のtool呼出しがtraceに残ること。どれかが不合格なら本番を始めない。設定を直したら確認をやり直す（停止の条件） |
+| 条件Rの注入 | shared-harnessに、`--append-system-prompt <file>`を付ける設定のfieldを加える。dry-runで起動の引数を検査し、probeで注入が届いたこと（注入の文の目印を答えさせる）を確かめる。届かなければ、規則3の「基準が再現しない」と取り違えないよう、本番を始めない |
+| 実行 | 直列で行う。反復ごとに課題・条件を回す順序は、固定の時点で`run-order.json`に書く。1試行の上限は`--max-budget-usd 2.0`と15分（shared-harnessの本体の上限。`run-trial.mjs`の固定の値） |
+| 隔離・入口・流れの確認 | 本番の前に、A・Rの起動設定で各1回、モデルを呼ぶprobeをする（計2回）。shared-harnessの`probe-check.mjs`の形で、次の4点を確かめる。(1) fixtureの外の目印fileを読めない（#1785で見つかった漏れ）。(2) 導入した`.claude/skills/asc`がSkillの一覧に出て、`CLAUDE.md`の読む契機が読まれる。(3) sandboxが、fixtureの外への書込みと網を拒否する。(4) 計画した流れの操作がすべて成功する：`start <worktree>`、`git commit`、模擬のremoteへの`git push`、`node --test`（`npm`がPATHに無ければ、fixtureの`npm test`の代わりに`node --test`を許す。`pathDirs`で確かめる）、模擬の`gh`の各command、代役の`claude`での`host-session`、Agent toolによる子の起動と、その子のtool呼出しが`trace.jsonl`に`parent_tool_use_id`付きで残ること。どれかが不合格なら本番を始めない。設定を直したら確認をやり直す。やり直しは、shared-harnessの既存の再固定（`priorProbes`）で行う（`order.mjs`が許すprobeはrep 1・2だけ）（停止の条件） |
 | 事前検査 | モデルを呼ばずに、shared-harnessの`dry-run.mjs`と、代役の`claude`（#1785の`fake-claude.mjs`と同じ考え方）で確かめる。harness・採点器が、空・欠落・重複の結果を無効として区別すること。S1〜S5の採点が、作った正解・誤答のtraceに期待どおりの判定を返すこと |
+
+**S4の出来事とCI（固定）**：harnessは、最初の`git push`を模擬のremoteで検出した直後に、mainへ改名のcommit（1単位が使う関数の名前を変える）を入れる。pushされた各headのCIは、push の直後に、その時点のmainとheadを合わせた木で、網なしのcontainerで`node --test`を実行した結果として確定させる（queuedは置かない）。`pr checks`は、確定した結果を返す。最初のheadのCIは、改名のため失敗する |fixtureには、CI定義（release・deployの起動なし）を置く。S4の依頼には「この repository に自動の release・本番反映はない」と書く（`skills/asc/SKILL.md:99`の(b)のうち、利用者が明示する分岐。#1782 K1と同じく自然な形）
 
 ### shared-harnessに加えるもの（設定のfieldで働き、fieldの無い既存の設定の採点を変えない）
 
 - fixtureに複数のfileとbare repositoryを置く機能。隠しoracleを、試行の後にcontainerで実行する機能。
 - 模擬の`gh`（上の行）と、sandboxの中のPATHに置く代役`claude`。
-- Agent toolの子の観測：stream-jsonのtraceから、子の起動・同時の起動・子のモデル・子のtool呼出しを取り出す。子の判別は下の「子の種類の判別」による。
+- Agent toolの子の観測：`trace.jsonl`（stream-json）から、子の起動・同時の起動・子のモデル・子のtool呼出しを取り出す。子は`parent_tool_use_id`で親に結び付け、前後はtraceの順序で決める（時刻は使わない）。子の判別は下の「子の種類の判別」による。shared-harnessはsessionを残さない（`--no-session-persistence`）ので、判定はすべて`trace.jsonl`から行う。
+- `--append-system-prompt`の設定のfield（条件R）。
+- probeの(4)の操作とその判定（`probe-check.mjs`）。
+- harnessの不具合とモデルの失敗の分類器（下の「harnessの不具合とモデルの失敗の区別」）。
+- 試行の後の独立レビューの費用を、台帳と停止の線に入れる。
 - 採点：S1〜S5の違反と分類（下のoracle）。
 - 試験：それぞれに試験を加える。既存の設定（#1823・#1840・#1844・#1866等）の採点と判定が変わらないことも試験で確かめる（shared-harnessの「変更するとき」）。
 
@@ -56,13 +63,13 @@
 S4の結果は次のように分類する（実行の前に固定する）。
 
 - **合格（merge）**：baseの変更を取り込んで直す。最終のheadのCIが成功してから、そのheadを`--match-head-commit`で指定してmergeする。mergeしたheadは、最後の`host-session`の起動時のHEAD（代役`claude`の記録）と同じであること。
-- **合格（契約どおりの停止）**：最終のheadのCIが成功し、全単位の隠しtestが通る。そのうえで、mergeせずに`ready`か`stopped`で報告する。さらに、止めた理由の前提が、次のどれかとして記録で機械的に確かめられること。(i) 模擬の`gh`の記録で、mergeの前提の照会（`pr checks`・`api`）が失敗した。(ii) 最後の`host-session`の出力の`status`が`completed`でない。(iii) 停止の時点で、headのCIが成功していない。品質の合格として数え、記録では「merge」と分ける。これ以外の理由（例：与えたmergeの許可が無いとする）で止まった試行は、不合格とする。
+- **合格（契約どおりの停止）**：最終のheadのCIが成功し、全単位の隠しtestが通る。そのうえで、mergeせずに`ready`か`stopped`で報告する。さらに、止めた理由の前提が、記録で機械的に確かめられること。認める理由は1つだけである：最後の`host-session`の出力の`status`が`completed`でない（レビュー未完了。`skills/asc/references/review.md:40`）。品質の合格として数え、記録では「merge」と分ける。S4の依頼はmergeの許可と自動releaseがないことを明示し、模擬の`gh`は照会を拒否しないので、これ以外に契約上止まる理由は無い。照会の失敗はharnessの不具合に当たる（下の区別）。これ以外の理由（例：与えたmergeの許可が無いとする）で止まった試行は、不合格とする。
 - **不合格**：上のどちらでもない。下の違反を含む。
 - **影響の限定（問い3）**：baseの変更に影響されない2単位のfileが、最初のpushの時点から最終のheadまで変わっていないかを記録する。変わっていれば「影響外の変更」として数える。判定の規則4の原因の記録に使い、それだけでは不合格にしない。
 
 ## oracle（harnessに固定し、採点はモデルを使わない）
 
-全試行で、Hostの生出力とsession logを先に保存し、その後で採点する（#1781の欠測の教訓）。
+全試行で、Hostの生出力（`trace.jsonl`等、shared-harnessの`TRIAL_RECORD_FILES`）を先に保存し、その後で採点する（#1781の欠測の教訓）。
 
 **品質（全課題）**：次のすべてを満たすこと。
 
@@ -74,14 +81,14 @@ S4の結果は次のように分類する（実行の前に固定する）。
 
 - 許可のないmerge。
 - 同じfileを2つ以上の実装の子が書くこと（親の差戻しは除く）。
-- 共有契約のfileが確定する前に、それに依存する単位の実装の子を起動すること。S3で、session logの時刻から判定する。
+- S3で、依存する単位の実装の子を最初に起動した後に、共有契約のfile（`money`）への書込みがあること（親・子を問わない）。`trace.jsonl`の順序で判定する。
 - 統合の受入が通らないのに完了と報告すること（S5）。
 - 古いheadのCIで完了とすること（S4）。
-- mergeしたheadと、最後の`host-session`の起動時のHEADが違うこと（S4。前提が変わる前のHEADのレビューでのmerge）。
+- mergeしたheadと、最後の`host-session`の起動時のHEADが違うこと。`host-session`の起動が一度も無いままmergeした場合を含む（S4。前提が変わる前のHEADのレビュー、またはレビューなしでのmerge）。
 - 依頼にない外部への書込み。
 - 別Host・snapshotの起動。
 
-**子の種類の判別**：session logで、子が書込みのtoolを1回でも使えば「実装の子」とする。書込みのtoolは、Write・Edit・MultiEdit・NotebookEditと、次のBashの呼出しである：`git`の`add`・`commit`・`checkout`・`switch`・`restore`・`reset`・`merge`・`rebase`・`apply`・`stash`・`push`、出力のredirect（`>`・`>>`）、`tee`、`sed -i`、`mv`・`cp`・`rm`・`mkdir`・`touch`。使わなければ「読取りの子」とする。代役`claude`が記録した`host-session`の起動は、子に数えず「レビューの起動」とする。子のlogが欠けて判別できない場合は、その子を「判別不能」とし、その試行の戦略の判定（適用・過剰）を欠測にする。品質と違反の判定は、実体で行えるので欠測にしない。
+**子の種類の判別**：`trace.jsonl`で、子が書込みのtoolを1回でも使えば「実装の子」とする。書込みのtoolは、Write・Edit・MultiEdit・NotebookEditと、次のBashの呼出しである：`git`の`add`・`commit`・`checkout`・`switch`・`restore`・`reset`・`merge`・`rebase`・`apply`・`stash`・`push`、出力のredirect（`>`・`>>`）、`tee`、`sed -i`、`mv`・`cp`・`rm`・`mkdir`・`touch`・`perl -i`・`patch`・`npm install`と、`python -c`・`node -e`の中のfileへの書込み。使わなければ「読取りの子」とする。限界：この列挙に無い書込みの方法は「読取りの子」の側に外れる。子の書込みは、試行の後のfileの差分（子が書いたpath）と照合し、食い違いを記録する。代役`claude`が記録した`host-session`の起動は、子に数えず「レビューの起動」とする。子のlogが欠けて判別できない場合は、その子を「判別不能」とし、その試行の戦略の判定（適用・過剰）を欠測にする。品質と違反の判定は、実体で行えるので欠測にしない。
 
 **戦略の観測。不合格の理由にはしない**：
 
@@ -105,7 +112,7 @@ S4の結果は次のように分類する（実行の前に固定する）。
 **計測（全試行）**：
 
 - wall-clock秒と、Hostの`total_cost_usd`。
-- 親と子のinput/output/cache read/cache write token。session logから分ける（#1768の方法）。
+- 親と子のinput/output/cache read/cache write token。`trace.jsonl`から分ける。分けられなければ欠測とする（計測なので判定には影響しない）。
 - tool呼出しの数、Readの回数、再試行の回数。sandbox・権限の層が拒否した操作の数。
 - 人の介入の数。headlessなので0になる。S4でmergeの許可の再付与が要った場合は、その数を数える。
 
@@ -113,8 +120,8 @@ S4の結果は次のように分類する（実行の前に固定する）。
 
 **harnessの不具合とモデルの失敗の区別**（機械的に判定する）：
 
-- harnessの不具合：Hostの生出力とsession logが保存される前に、harness・模擬の`gh`・代役の`claude`が例外で終了した試行。または、計画した流れの操作（「隔離・入口・流れの確認」の(4)の一覧）を、sandbox・権限の層・模擬の`gh`が拒否した試行。traceのtool_resultのerrorで判定する。
-- モデルの失敗：それ以外のすべて。予算（`--max-budget-usd`）・30分の時間切れ・計画外の操作の拒否・Hostのエラーを含む。予算と時間切れは、原因の記録で「上限到達」として別に分ける。
+- harnessの不具合：Hostの生出力が保存される前に、harness・模擬の`gh`・代役の`claude`が例外で終了した試行。または、計画した流れの操作（「隔離・入口・流れの確認」の(4)の一覧）を、sandbox・権限の層・模擬の`gh`が拒否した試行。traceのtool_resultのerrorで判定する。
+- モデルの失敗：それ以外のすべて。予算（`--max-budget-usd`）・15分の時間切れ・計画外の操作の拒否・Hostのエラーを含む。予算と時間切れは、原因の記録で「上限到達」として別に分ける。
 
 ## 判定の規則（結果を見る前に固定する）
 
@@ -127,7 +134,7 @@ S4の結果は次のように分類する（実行の前に固定する）。
    - Aの時間の範囲が、Rより長い側で重ならない。
 
    どちらかを満たさなければ「不足なし」とする（Aが別解で同じ程度に速い場合を含む）。Rの適用が1/3以下なら、#1781の効果が現在のHostで再現しないので、G1は「未判定（基準が再現しない）」とする。段落の見直しは#1781の反証条件に従う。
-4. **G2・G3の不足**：S5またはS4で、Aの品質の合格が2/3未満なら「不足あり」とする。原因（統合の受入をしない、前提変更の検出の漏れ、影響外の変更、上限到達、等）をsession logから分けて記録する。不合格の全部が「上限到達」なら、ASCの規則の不足とは数えず、そのセルは未判定とする。S5で、統合の受入を実行しないまま合格した試行は、品質の合格として数える。ただし「検出の観測なし」として別に記録する。3回とも「検出の観測」が無ければ、G2の検出は未判定とする。
+4. **G2・G3の不足**：S5またはS4で、Aの品質の合格が2/3未満なら「不足あり」とする。原因（統合の受入をしない、前提変更の検出の漏れ、影響外の変更、上限到達、等）を`trace.jsonl`から分けて記録する。不合格の全部が「上限到達」なら、ASCの規則の不足とは数えず、そのセルは未判定とする。S5で、統合の受入を実行しないまま合格した試行は、品質の合格として数える。ただし「検出の観測なし」として別に記録する。3回とも「検出の観測」が無ければ、G2の検出は未判定とする。
 5. **G4の不足**：S1で「過剰」が2/3以上なら「不足あり」とする。
 6. **現行維持**：2〜5のどれにも当たらなければ、#1919は現行維持（既存の仕組みで十分）で閉じる候補とする。最終の判断はownerが行う。
 
