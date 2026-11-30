@@ -10,13 +10,25 @@
 // reservation. No model call.
 // Usage: node fixation.mjs init <fixation.json> --ledger <ledger> --config <dir> | check <fixation.json> --config <dir>
 //        node fixation.mjs refix <fixation.json> --ledger <ledger> --reason <text> --review <ref> --config <dir>
+//        node fixation.mjs refix <fixation.json> --plan-change --decision <ref> --runs-root <dir> --ledger <ledger>
+//             --reason <text> --review <ref> --config <dir>
+// #1874 resume: refix --plan-change records a plan change during the measurement that the owner decided (--decision):
+// conditions.json environmentFailures (score.mjs slotPlanOf) and the harness fix it needs. It is refused unless every
+// listed trial is reserved and settled in the ledger and either ended with the usage-limit reply (the last result event of
+// its trace.jsonl, score.mjs usageLimitOf; files untouched since the settlement) or was abandoned without records
+// (collect.mjs abandonedSettlement), every reserved measurement trial outside the planned reps 1..runs is listed, and no
+// substitute or replacement rep (>= substituteFromRep) is reserved yet. The record holds planChange {reason, review,
+// decision, changed, reservationsAtChange} (not refix, so run-trial's refixAfterMeasurement does not refuse it); trials
+// reserved before it ran under the fixation.json without it (fixationShaFor, judge.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import * as ledgerOps from './ledger.mjs';
-import {HARNESS_DIR, CONFIG_FIXED, configFixed, configDir, loadConditions, cfgPath, baseChainOf, basePrefix} from './config.mjs';
+import {HARNESS_DIR, CONFIG_FIXED, configFixed, configDir, loadConditions, loadSpec, cfgPath, baseChainOf, basePrefix} from './config.mjs';
 import {releasePlaceholders} from './make-fixture.mjs';
+import {environmentFailureProblems, slotPlanOf, usageLimitOf} from './score.mjs';
+import {abandonedSettlement} from './collect.mjs';
 
 export const HARNESS_MODULES = ['apply-condition', 'collect', 'condition-i', 'config', 'fixation', 'guard', 'install-asc', 'judge', 'ledger', 'make-fixture', 'markers', 'order', 'probe-check', 'run-all', 'run-trial', 'score'];
 export const FIXED = [...CONFIG_FIXED.map((f) => `config/${f}`), ...HARNESS_MODULES.map((n) => `harness/${n}.mjs`)];
@@ -24,6 +36,9 @@ export const FIXED = [...CONFIG_FIXED.map((f) => `config/${f}`), ...HARNESS_MODU
 export const fixedOf = (root = configDir()) => [...configFixed(root).map((f) => `config/${f}`), ...HARNESS_MODULES.map((n) => `harness/${n}.mjs`)];
 // The only fixed file a pre-measurement correction may change.
 export const REFIX_ALLOWED = ['harness/probe-check.mjs'];
+// #1874 resume (review M-1): the only fixed files a plan change may change: conditions.json (only its environmentFailures,
+// planChangeViolations) and the shared modules the change needs.
+export const PLAN_CHANGE_ALLOWED = ['config/conditions.json', ...['collect', 'fixation', 'judge', 'order', 'run-all', 'run-trial', 'score'].map((n) => `harness/${n}.mjs`)];
 
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 // #1866: a config that extends a base config (config.mjs baseChainOf) also fixes the base's own files (base/<f>).
@@ -66,6 +81,68 @@ export function refixViolations(base, ledgerFile, root = configDir()) {
   return v;
 }
 
+// #1874 resume: the problems that refuse refix --plan-change (see the header).
+export function planChangeViolations(base, ledgerFile, runsRoot, conds = loadConditions(), spec = loadSpec(), {root = configDir(), baseConditions = undefined} = {}) {
+  const v = [];
+  // Review M-1: only PLAN_CHANGE_ALLOWED may differ from the base record, and conditions.json only by environmentFailures
+  // (against its text at the base record's commit; baseConditions null skips this, for a synthetic test).
+  if (base.files) for (const f of differences(base, root)) if (!PLAN_CHANGE_ALLOWED.includes(f)) v.push(`${f} changed (a plan change may change only ${PLAN_CHANGE_ALLOWED.join(', ')})`);
+  let before = baseConditions;
+  if (before === undefined) {
+    try { before = JSON.parse(gitOut(['show', `${base.fixedAtCommit}:./conditions.json`], root)); } catch (e) { v.push(`conditions.json at the base record's commit cannot be read (${e.message})`); before = null; }
+  }
+  if (before) {
+    const strip = (c) => { const x = structuredClone(c); delete x.environmentFailures; return JSON.stringify(x); };
+    if (strip(before) !== strip(conds)) v.push('conditions.json differs from the base record\'s commit by more than environmentFailures');
+  }
+  if (!ledgerFile || !fs.existsSync(ledgerFile)) return ['the ledger file does not exist'];
+  if (!runsRoot || !fs.existsSync(runsRoot)) return ['the runs root does not exist'];
+  if (ledgerOps.ledgerId(ledgerFile) !== base.ledgerId) v.push('the ledger is not the one recorded at init');
+  v.push(...ledgerOps.ledgerProblems(ledgerFile));
+  const ef = conds.environmentFailures;
+  if (!ef) return [...v, 'conditions.json has no environmentFailures; a plan change records one'];
+  const bad = environmentFailureProblems(conds, spec);
+  if (bad.length) return [...v, ...bad];
+  const res = ledgerOps.reservations(ledgerFile), settled = ledgerOps.settlements(ledgerFile);
+  const reserved = new Set(res.map((e) => e.trial));
+  for (const t of ef.trials) {
+    const s = settled.get(t), dir = path.join(runsRoot, t);
+    if (!reserved.has(t)) { v.push(`${t} (environmentFailures) is not reserved in the ledger`); continue; }
+    if (!s) { v.push(`${t} (environmentFailures) is not settled (an unsettled cut-off trial is closed with run-all.mjs abandon first)`); continue; }
+    if (abandonedSettlement(dir, s)) continue;
+    const changed = ledgerOps.settledFilesProblem(dir, s);
+    if (changed) { v.push(changed); continue; }
+    const events = fs.readFileSync(path.join(dir, 'trace.jsonl'), 'utf8').trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } });
+    const last = [...events].reverse().find((e) => e?.type === 'result') ?? null;
+    if (!usageLimitOf(last)) v.push(`${t} (environmentFailures) did not end with the usage-limit reply and was not abandoned`);
+  }
+  const listed = new Set(ef.trials);
+  // Review L-3: every settled measurement trial that ended with the usage-limit reply is listed (none is left counted).
+  for (const [n, s] of settled) {
+    if (ledgerOps.isProbe(n) || listed.has(n) || !s.traceSha256) continue;
+    const f = path.join(runsRoot, n, 'trace.jsonl');
+    if (!fs.existsSync(f)) continue;
+    const ev = fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } });
+    if (usageLimitOf([...ev].reverse().find((e) => e?.type === 'result') ?? null)) v.push(`${n} ended with the usage-limit reply but is not listed in environmentFailures`);
+  }
+  const outside = res.map((e) => e.trial).filter((n) => !ledgerOps.isProbe(n) && Number(n.split('-').at(-1)) > conds.runs && !listed.has(n));
+  if (outside.length) v.push(`reserved trials outside the planned reps are not listed in environmentFailures: ${outside.slice(0, 5).join(', ')}`);
+  const plan = slotPlanOf(conds);
+  const early = [...plan.substitutes.keys()].filter((n) => reserved.has(n));
+  const late = res.map((e) => e.trial).filter((n) => !ledgerOps.isProbe(n) && Number(n.split('-').at(-1)) >= ef.substituteFromRep);
+  if (early.length || late.length) v.push(`substitute or replacement reps are already reserved: ${[...new Set([...early, ...late])].slice(0, 5).join(', ')}`);
+  return v;
+}
+
+// #1874 resume: fixation.json as it was with its first n records (save writes it this way), and the sha256 a trial with
+// ledger seq `seq` ran under when the file has plan-change records: those whose reservationsAtChange is above seq did not
+// exist yet. null when no plan-change record is later than the trial (the file's own sha256 applies).
+export const fixationText = (fx, n = fx.records.length) => JSON.stringify({...fx, records: fx.records.slice(0, n)}, null, 1) + '\n';
+export function fixationShaFor(fx, seq) {
+  const later = fx.records.filter((r) => r.planChange && typeof seq === 'number' && r.planChange.reservationsAtChange > seq).length;
+  return later ? sha(fixationText(fx, fx.records.length - later)) : null;
+}
+
 // PR #1875 CodeRabbit: git that fails (a non-zero exit, e.g. a path outside the repository) throws instead of giving an
 // empty output, and the uncommitted changes of the fixed files are asked of the repository each file belongs to (a base
 // config in another repository is checked in that repository; an untracked or ignored fixed file is refused too). Returns the porcelain lines (empty: all committed).
@@ -106,7 +183,7 @@ function main() {
     if (dirty) fail(`fixed files have uncommitted changes:\n${dirty}`);
     return {stage, fixedAtCommit: head, at: new Date().toISOString(), files: digests(root), ...extra};
   };
-  const save = (fx) => fs.writeFileSync(file, JSON.stringify(fx, null, 1) + '\n');
+  const save = (fx) => fs.writeFileSync(file, fixationText(fx));
   if (action === 'init') {
     if (fs.existsSync(file)) fail(`${file} exists; records are append-only`);
     const ledgerFile = opt('--ledger');
@@ -120,6 +197,16 @@ function main() {
     const r = record(stageName, {ledgerId: ledgerOps.ledgerId(lf)});
     save({schema: `asc-${conds.issue}-fixation/v1`, note: 'Append-only. run-trial.mjs --run checks the last record. See fixation.mjs for refix.', records: [r]});
     console.log(JSON.stringify({stage: r.stage, fixedAtCommit: r.fixedAtCommit, files: fixedNames(root).length, ledgerId: r.ledgerId}));
+  } else if (action === 'refix' && argv.includes('--plan-change')) {
+    const fx = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const ledgerFile = opt('--ledger'), reason = opt('--reason'), review = opt('--review'), decision = opt('--decision'), runsRoot = opt('--runs-root');
+    if (!ledgerFile || !reason || !review || !decision || !runsRoot) fail('refix --plan-change needs --ledger, --runs-root, --reason, --review and --decision');
+    const base = baseRecord(fx);
+    const v = planChangeViolations(base, path.resolve(ledgerFile), path.resolve(runsRoot), conds);
+    if (v.length) fail(v.join('; '));
+    fx.records.push(record(stageName, {ledgerId: base.ledgerId, planChange: {reason, review, decision, changed: differences(base, root), reservationsAtChange: ledgerOps.reservations(path.resolve(ledgerFile)).length}}));
+    save(fx);
+    console.log(JSON.stringify({stage: `${stageName} (plan change)`, records: fx.records.length, changed: fx.records.at(-1).planChange.changed}));
   } else if (action === 'refix') {
     const fx = JSON.parse(fs.readFileSync(file, 'utf8'));
     const ledgerFile = opt('--ledger'), reason = opt('--reason'), review = opt('--review');

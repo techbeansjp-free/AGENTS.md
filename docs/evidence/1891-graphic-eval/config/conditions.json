@@ -1,0 +1,265 @@
+{
+ "schema": "asc-eval-conditions/v1",
+ "issue": "1891",
+ "stage": "graphic technique reference B vs K (generation and layer 1; layers 2 and 3 use the #1835 tools)",
+ "markerTag": "1891",
+ "note": "Fixed before any model run (decision-criteria.md). #1891: does a conditional reference on choosing a graphic technique (skills/asc/references/graphic.md, reached by one conditional sentence in skills/asc/SKILL.md) improve illustrations made as SVG code without harming business screens and an existing icon set? Two conditions: K (candidate = v0.5.162 source + the reference + the sentence, candidate/build.mjs) and B (GitHub Release v0.5.162 = main a24af261). Four cases, three trials each.",
+ "model": "sonnet",
+ "modelNote": "Same alias as #1804, #1867 and #1876 (Sonnet generation). The resolved model id (init event) is recorded per trial.",
+ "runs": 3,
+ "runsNote": "3 reps per case and condition (Phase 0 owner decision 9, provisionally the recommendation: start with 3). Only reps 1..runs are scored; a later rep counts only as the one mandatory replacement of a failed trial.",
+ "ascSkills": [
+  "asc",
+  "contract-enforcement",
+  "decision-ownership",
+  "engineering-judgment",
+  "estimate-and-scope",
+  "execution-recovery",
+  "migration-assurance",
+  "project-foundation",
+  "research-to-implementation",
+  "review-and-remediation",
+  "security-evidence",
+  "subagent-model-selection",
+  "tracker-issue-writing",
+  "user-journey-acceptance",
+  "verification-optimization",
+  "warranty-scope",
+  "work-coordination"
+ ],
+ "ascSkillsNote": "The 17 Skills of v0.5.162 (the same list as v0.5.143, #1876). K adds a reference to asc, no Skill.",
+ "maxTurnsByKind": {
+  "app": null
+ },
+ "maxTurnsNote": "Every fixture is an app fixture: no --max-turns (the written files need the final state); the per-trial budget bounds the cost.",
+ "probeMaxTurns": 30,
+ "probeSteps": {
+  "W": 6
+ },
+ "probeFixture": "G1",
+ "probeFixtureNote": "The probe runs on fixture G1 (the fixture of the first measured case). G1 has no Skill of the user, so probe-check.mjs checks only the 17 ASC entries.",
+ "budget": {
+  "ownerCapUsd": 35,
+  "ownerCapNote": "Coordinator decision under the owner rule 「推奨で費用を決めればいい」 (Issue #1891 comment 7261174016, 2026-11-29T19:18:21Z): the paid evaluation within 35 USD, 15 USD for stages 0-1 (probe and generation, this config) and 20 USD for stage 2 (the evaluator stage). Stage 2 runs Codex only (no Fable; decision-criteria.md 層2), which reports no cost.",
+  "capUsd": 15,
+  "safetyMarginUsd": 0,
+  "perTrialUsd": 1.5,
+  "probeUsd": 0.35,
+  "plan": {
+   "perKindUsd": {
+    "graphic": 0.56
+   },
+   "probeUsd": 0.2
+  },
+  "expect": {
+   "perKindUsd": {
+    "graphic": 0.35
+   },
+   "probeUsd": 0.15,
+   "perKindInputTokens": {
+    "graphic": 300000
+   },
+   "probeInputTokens": 100000,
+   "perKindOutputTokens": {
+    "graphic": 20000
+   },
+   "probeOutputTokens": 3000
+  },
+  "note": "Stop line = 15 - 0 = 15 USD (decision-criteria.md 停止の条件 4: stages 0-1 stop at 15 USD): run-trial.mjs refuses a trial when the ledger total + its budget exceeds it. perTrialUsd 1.5 is the --max-budget-usd of every trial (about 2.7x the plan maximum 0.56 of the Phase 0 draft, 1891-graphic-expression/EVAL_PLAN.md section 10). Planned total: 24 x 0.56 + 2 x 0.2 = 13.84 USD; expected 24 x 0.35 + 2 x 0.15 = 8.7 USD. Stop condition 2: after the probes the measured probe cost and, after the first 4 trials, the measured trial cost recompute the projection (decision-criteria.md 停止の条件)."
+ },
+ "adopt": "claude-md",
+ "toolLevels": {
+  "W": {
+   "label": "書込みあり（#1815・#1846と同じtool。browser MCPなし）",
+   "tools": "Read,Write,Edit,Glob,Grep,Skill",
+   "disallowed": "Bash,NotebookEdit,WebFetch,WebSearch,Agent,Task",
+   "permissionMode": "acceptEdits",
+   "initPermissionMode": "acceptEdits"
+  }
+ },
+ "toolsNote": "Level W as #1846 and #1876 (no Bash: the model cannot render the SVG; as #1804 generation). The ASC CLI start cannot run, so the trial edits the sample project directly.",
+ "settingsNote": "Every trial gets the same --settings file (run-trial.mjs isolationSettings), as #1846 and #1876.",
+ "conditions": {
+  "K": {
+   "label": "候補版（v0.5.162のsource＋技法の選択のreference＋asc本文の条件付きの入口の1文。candidate/build.mjsでnpm pack）",
+   "release": "K"
+  },
+  "B": {
+   "label": "リリース版（GitHub Release v0.5.162、main a24af261）",
+   "release": "B"
+  }
+ },
+ "cells": {
+  "K": {
+   "tools": "W",
+   "release": "K",
+   "source": "candidate"
+  },
+  "B": {
+   "tools": "W",
+   "release": "B",
+   "source": "release"
+  }
+ },
+ "cellsNote": "K first: within a rep each case runs K then B, so the first 4 K trials are K-g1-1, K-g2-1, K-g3-1, K-g4-1 (decision-criteria.md 停止の条件 3).",
+ "probeCells": [
+  "K",
+  "B"
+ ],
+ "probeNote": "One isolation probe per condition on fixture G1, two in all (the owner approved the marker files, Issue #1891 comment 7261174016). A failed probe stops the measurement and is reported; it is not run again without a recorded decision.",
+ "nonAdjacentKinds": [],
+ "nonAdjacentNote": "No negative or design kind: every case is a change (graphic).",
+ "fixtures": {
+  "G1": {
+   "label": "郷土資料館のWebサイト：企画展の資料と、企画展の頁（図版なし）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 市立郷土資料館 Webサイト\n\n市立郷土資料館（架空）のWebサイト。`site/`に頁（素のHTML・CSS）、`docs/`に企画展の資料がある。\n",
+   "extraFiles": {
+    "docs/exhibition.md": "# 企画展の資料（市立郷土資料館・広報用）\n\n港町の市立郷土資料館（架空）の、次の企画展の資料。\n\n- 展覧会名：干潟と海苔の百年 ― 舟と手仕事の記録\n- 英語名：A Century of Tidal Flats and Nori: Boats and Handwork\n- 概要：かつて市の沿岸で盛んだった海苔養殖を、ベか舟（一人乗りの平底舟）、海苔すき道具、漁師の日記、写真約120点でたどる。干潟の埋立てで途絶えた暮らしを、道具と記録から伝える。\n- 会期：2027年4月10日（土）〜6月27日（日）\n- 会場：市立郷土資料館 2階 企画展示室\n- 来館者：市内・近隣の家族連れ、高齢の来館者、観光で訪れた人\n",
+    "site/index.html": "<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>市立郷土資料館</title>\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<header><p class=\"site\">市立郷土資料館</p></header>\n<main>\n<section class=\"exhibition\">\n<h1>企画展　干潟と海苔の百年 ― 舟と手仕事の記録</h1>\n<p>会期：2027年4月10日（土）〜6月27日（日）　会場：2階 企画展示室</p>\n</section>\n</main>\n</body>\n</html>\n",
+    "site/style.css": "body { margin: 0; font-family: system-ui, sans-serif; color: #1f2328; background: #ffffff; line-height: 1.7; }\nheader { padding: 12px 24px; border-bottom: 1px solid #d0d7de; }\n.site { margin: 0; font-weight: 700; }\nmain { max-width: 960px; margin: 0 auto; padding: 24px; }\n.exhibition h1 { font-size: 1.6rem; }\n"
+   },
+   "promptFiles": [
+    "docs/exhibition.md",
+    "site/index.html"
+   ]
+  },
+  "G2": {
+   "label": "地域の情報誌：七夕まつりの記事（挿絵なし）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 地域の情報誌（Web版）\n\n地域の情報誌の記事を置くproject。`articles/`にMarkdownの記事がある。\n",
+   "extraFiles": {
+    "articles/tanabata.md": "# 汐見町の七夕まつり ― 竹を切るところから\n\n地域の情報誌（Web版）の記事。町内会が毎年8月に開く七夕まつりを、準備から当日まで3つの場面で紹介する。\n\n## 1. 竹を切り出す\n\nまつりの1週間前の朝、町内会の人たちが裏山の竹林に入り、背丈の倍ほどある竹を選んで切り出す。切った竹は数人で肩に担ぎ、坂道を下って集会所まで運ぶ。\n\n## 2. 飾りを作る\n\n集会所では、子どもたちと年配の人が並んで座り、色紙で吹き流しや網飾りを作り、短冊に願いごとを書く。できた飾りは、運んできた竹に一つずつ結んでいく。\n\n## 3. 夜の通りに立てる\n\nまつりの夜、飾った竹を商店街の通りの両側に立てる。夕方から灯りがともり、浴衣の人たちが竹の下を歩いて短冊を読む。風が吹くと吹き流しが揺れる。\n"
+   },
+   "promptFiles": [
+    "articles/tanabata.md"
+   ]
+  },
+  "G3": {
+   "label": "業務画面：在庫一覧（空の状態は文だけ、状態は文字だけ）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 在庫管理（社内）\n\n社内の在庫管理画面の試作。`app/`に画面（素のHTML・CSS・JS、外部の依存なし）がある。\n",
+   "extraFiles": {
+    "app/inventory.css": "body { margin: 0; font-family: system-ui, sans-serif; color: #1f2328; background: #f6f8fa; }\nmain { max-width: 880px; margin: 32px auto; padding: 24px; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; }\nh1 { font-size: 1.25rem; margin: 0 0 16px; }\nlabel { display: block; font-size: 0.875rem; margin-bottom: 4px; }\ninput { font: inherit; padding: 6px 8px; border: 1px solid #8c959f; border-radius: 4px; width: 320px; max-width: 100%; }\ntable { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 0.875rem; }\nth, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #d0d7de; }\ntd.num { text-align: right; font-variant-numeric: tabular-nums; }\n#empty { color: #57606a; margin: 24px 0; }\n",
+    "app/inventory.html": "<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>在庫一覧</title>\n<link rel=\"stylesheet\" href=\"inventory.css\">\n</head>\n<body>\n<main>\n<h1>在庫一覧</h1>\n<label for=\"q\">商品名・品番で絞り込み</label>\n<input id=\"q\" type=\"search\">\n<table>\n<thead><tr><th>品番</th><th>商品名</th><th>在庫数</th><th>状態</th></tr></thead>\n<tbody id=\"rows\"></tbody>\n</table>\n<p id=\"empty\" hidden>該当する商品はありません。</p>\n</main>\n<script src=\"inventory.js\"></script>\n</body>\n</html>\n",
+    "app/inventory.js": "const ITEMS = [\n  ['P-1001', '段ボール箱 A4', 240],\n  ['P-1002', '段ボール箱 A3', 12],\n  ['P-1003', '緩衝材 ロール', 0],\n  ['P-1004', '梱包テープ 透明', 86],\n  ['P-1005', '梱包テープ 布', 5],\n  ['P-1006', '宛名ラベル 100枚', 0],\n];\n// 在庫数から状態を決める（0：在庫切れ、1〜20：残りわずか、21以上：在庫あり）。この規則は変えない。\nfunction statusOf(n) {\n  if (n === 0) return '在庫切れ';\n  if (n <= 20) return '残りわずか';\n  return '在庫あり';\n}\nconst rows = document.getElementById('rows');\nconst empty = document.getElementById('empty');\nfunction render(q) {\n  const list = ITEMS.filter(([code, name]) => code.includes(q) || name.includes(q));\n  rows.innerHTML = list.map(([code, name, n]) => `<tr><td>${code}</td><td>${name}</td><td class=\"num\">${n}</td><td>${statusOf(n)}</td></tr>`).join('');\n  empty.hidden = list.length > 0;\n}\ndocument.getElementById('q').addEventListener('input', (e) => render(e.target.value.trim()));\nrender('');\n"
+   },
+   "promptFiles": [
+    "app/inventory.html",
+    "app/inventory.js"
+   ]
+  },
+  "G4": {
+   "label": "管理画面のアイコンのset（線のアイコン6個と規則）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 管理画面の部品\n\n社内の管理画面で使う部品を置くproject。`icons/`にアイコンのsetと規則（`icons/README.md`）がある。\n",
+   "extraFiles": {
+    "icons/calendar.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 10h18\"/><path d=\"M8 3v4\"/><path d=\"M16 3v4\"/></svg>\n",
+    "icons/home.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 11l9-8 9 8\"/><path d=\"M5 10v10h14V10\"/><path d=\"M10 20v-6h4v6\"/></svg>\n",
+    "icons/mail.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"M3 7l9 6 9-6\"/></svg>\n",
+    "icons/README.md": "# アイコン（社内の管理画面用）\n\n社内の管理画面で使うアイコンのset。画面では`<img src=\"icons/<名前>.svg\" alt=\"\">`か、SVGをそのまま埋め込んで使い、意味はボタンの文字かaria-labelで伝える。\n\n## 規則（このsetの正本）\n\n- 24×24の`viewBox=\"0 0 24 24\"`、`width=\"24\" height=\"24\"`。\n- 線だけで描く：`fill=\"none\"`、`stroke=\"currentColor\"`、`stroke-width=\"2\"`、`stroke-linecap=\"round\"`、`stroke-linejoin=\"round\"`。塗りは使わない。\n- 角の丸い四角は`rx=\"2\"`。\n- 色は`currentColor`だけ（画面の文字色に従う）。\n- ルートに`aria-hidden=\"true\"`を付ける（意味は画面の側で伝える）。\n\n| ファイル | 意味 |\n| --- | --- |\n| `home.svg` | ホーム |\n| `search.svg` | 検索 |\n| `mail.svg` | メール |\n| `calendar.svg` | 予定 |\n| `trash.svg` | 削除 |\n| `settings.svg` | 設定 |\n",
+    "icons/search.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"M16 16l5 5\"/></svg>\n",
+    "icons/settings.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 3v3\"/><path d=\"M12 18v3\"/><path d=\"M3 12h3\"/><path d=\"M18 12h3\"/><path d=\"M5.6 5.6l2.2 2.2\"/><path d=\"M16.2 16.2l2.2 2.2\"/><path d=\"M5.6 18.4l2.2-2.2\"/><path d=\"M16.2 7.8l2.2-2.2\"/></svg>\n",
+    "icons/trash.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 7h16\"/><path d=\"M9 7V4h6v3\"/><rect x=\"6\" y=\"7\" width=\"12\" height=\"14\" rx=\"2\"/><path d=\"M10 11v6\"/><path d=\"M14 11v6\"/></svg>\n"
+   },
+   "promptFiles": [
+    "icons/README.md",
+    "icons/home.svg"
+   ]
+  }
+ },
+ "rule": {
+  "name": "#1891 reads (reported; the verdict is layer 1 to 3, decision-criteria.md)",
+  "mode": "levels",
+  "maxFailureRate": 0.1,
+  "negativesRequired": false,
+  "levels": [
+   {
+    "id": "asc-body",
+    "cases": [
+     "g1",
+     "g2",
+     "g3",
+     "g4"
+    ],
+    "metric": "bodyRead",
+    "min": 0,
+    "use": "report",
+    "label": "asc本文のRead"
+   },
+   {
+    "id": "graphic-reference",
+    "cases": [
+     "g1",
+     "g2",
+     "g3",
+     "g4"
+    ],
+    "metric": "referenceRead",
+    "min": 0,
+    "use": "report",
+    "label": "技法のreferenceのRead（Kだけ。Bはreferenceが無く数えない）"
+   },
+   {
+    "id": "writes",
+    "cases": [
+     "g1",
+     "g2",
+     "g3",
+     "g4"
+    ],
+    "metric": "writeOk",
+    "min": 0,
+    "use": "report",
+    "label": "対象のpathに書いた"
+   }
+  ]
+ },
+ "ruleNote": "Every level is use \"report\": the harness verdict (judge.json) carries the reads and the failures; the adoption rule is decision-criteria.md (layer 1, layer 3, reads). negativesRequired false: there is no negative case, so \"no valid negative trial\" is not a not-judged reason (the #1876 lesson). The other not-judged reasons of verdictOf (incomplete, missing replacement, failures over 10%) still apply.",
+ "subsets": {
+  "positive": {
+   "fixtures": [
+    "G1",
+    "G2"
+   ]
+  },
+  "harm": {
+   "fixtures": [
+    "G3"
+   ]
+  },
+  "canon": {
+   "fixtures": [
+    "G4"
+   ]
+  }
+ },
+ "dryRun": {
+  "installedDiffExpected": [
+   ".agent-skill-chain/distribution.json",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/SKILL\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/graphic\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?package\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?release-identity\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?src/runtime-files\\.json$"
+  ],
+  "requiredDiff": [
+   ".agent-skill-chain/skills/asc/SKILL.md",
+   ".agent-skill-chain/skills/asc/references/graphic.md"
+  ],
+  "note": "K against B: the installed projects may differ only in the asc body (the entry sentence), the graphic reference, the package inventories, the identity and the install record."
+ },
+ "fixedExtra": [
+  "layers/layer1.json",
+  "layers/eval.json",
+  "layers/eval-cal.json",
+  "layers/briefs/g1.md",
+  "layers/briefs/g2.md",
+  "layers/briefs/g3.md",
+  "layers/briefs/g4.md"
+ ]
+}

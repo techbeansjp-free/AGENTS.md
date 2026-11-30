@@ -1,0 +1,28 @@
+{
+ "schema": "asc-1891-fixation-layer3/v1",
+ "note": "層3の固定（config/plan-change-layer3.mdの「層3の実行の変更と固定のやり直し」）。results/fixation.jsonは共通のfixation.mjsが測定後のrefixを拒否するので追記しない。層3の各段階の前にこの表と照合する。",
+ "fixedAtCommit": "506f9b6e065b9f460c97b218a5143c0bca2bde5e",
+ "at": "2026-11-30T01:32:25.385Z",
+ "files": {
+  "docs/evidence/1891-graphic-eval/tools/deliberate.mjs": "079580db91ff2cd166991bacea4f877a2565a66ce0e5c13eb4429f33914f99b3",
+  "docs/evidence/1891-graphic-eval/config/layers/eval-l3.json": "b87553ff7ebd989e777970c80295729ee432cfa96ed48a1959a82fd41b7f329d",
+  "docs/evidence/1891-graphic-eval/tools/eval.mjs": "ea47f387d8e9900c9c87bad002443c9597c8e960c606657f8cb9219633ed5924",
+  "docs/evidence/1835-design-eval-layers/harness/run-eval.mjs": "55ce1adc77946c61ea2b8d5446f8248637c307a6b57dad017d6b71bbb647ec1c",
+  "docs/evidence/1835-design-eval-layers/harness/eval-common.mjs": "17364025433dfc26d9a429fb765ee5751e5f1a225580375246e08d31beaff73a",
+  "docs/evidence/1835-design-eval-layers/harness/make-packets.mjs": "ec534244e3c2b42336307b2c448450ef4e2da5e578fa8a882c9d8d0676e6235a",
+  "docs/evidence/1835-design-eval-layers/prompts/P.txt": "a9ac9e76256dee77510ccf6ed83f45f44b3b18249ad56f940da872e4642ffaaa",
+  "docs/evidence/1835-design-eval-layers/prompts/common-head.txt": "c50794d54e150bfe788b0b25cb79b0bd6b38d4095995354eb793a95901dd804f",
+  "docs/evidence/1835-design-eval-layers/prompts/common-head-codex.txt": "e15cefa2cac51515d6664a3e0397fe798f46cb6a768cdfac561abef467b1d7b4",
+  "docs/evidence/1891-graphic-eval/config/plan-change-layer3.md": "9a3edcbea23ac27d123232f04c5b165abdc09fcdd6816c40d281a1089f756b78"
+ },
+ "scratch": {
+  "<scratchpad>/1891/run/l3/key/key.json": "62c55b65c7a1c999e4d95b4e99d794b3ddbd8ae03018b18b0e59f0d221e5e4b0",
+  "<scratchpad>/1891/run/l3/packets/index.json": "ac7e3731345068284d1242a643e3877f6669b7a1aadc2a54684186cce77dc64d"
+ },
+ "reviews": [
+  "review/l3-change-r1.md",
+  "review/l3-change-r2.md",
+  "review/l3-change-r3.md"
+ ],
+ "verdictOfLastReview": "層3を実行してよい"
+}

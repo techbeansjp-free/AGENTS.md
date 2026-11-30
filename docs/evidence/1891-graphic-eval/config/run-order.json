@@ -1,0 +1,14 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "Fixed before any model run. Reps outermost (1..conditions.json runs); within a rep the 4 cases in caseOrder, each K then B (conditions.json cells). The first 4 K trials are the 4 cases of rep 1 (stop condition 3).",
+ "caseOrder": [
+  "g1",
+  "g2",
+  "g3",
+  "g4"
+ ],
+ "conditionOrder": [
+  "K",
+  "B"
+ ]
+}

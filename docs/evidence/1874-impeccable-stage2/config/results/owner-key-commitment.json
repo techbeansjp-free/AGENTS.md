@@ -1,0 +1,16 @@
+{
+ "schema": "asc-1874-owner-key-commitment/v1",
+ "note": "Committed before the owner judges. owner-key.json stays in the scratch directory and is not opened until owner-answers.json is committed; the owner-key.json passed to decide.mjs must have ownerKeySha256 (compared with shasum before decide.mjs; decide.mjs itself does not read this file).",
+ "seed": "18740003",
+ "ownerKeySha256": "10872afbaab1ece6b3a13512b765c1eb2346e8bc303772fef9d8aafa28b56240",
+ "ownerPageSha256": "61952d004a52d77d57fe65e8059fec9b2a1f1522575495c766a5078dae0c01cb",
+ "artifactPageSha256": "0945693ee99ebebe50e6946add48638b95abc8bf1592e80446e08c04eb031280",
+ "pairs": 24,
+ "artifactUrl": "https://claude.ai/artifact/XDaG6hms82fRUpEQa4QNGi",
+ "pagesManifestSha256": "c51519bc1adeba10b4ccd55387d2e210aa552825531546ad7916099a69b9e85e",
+ "layer1Sha256": {
+  "ui02-exhibition": "20dc9c36ce0ef4b797333b59484ffb334540d2a478c491cc8b94f154f272f474",
+  "ui03-dashboard": "5781c616b83d0355d96c5ba93e875e01060e3ac3ce28add9e5550795d6a7de48",
+  "ui08-existing-ds": "bc438d2eab6b7807fff8e41f342295010aacca5655c4e1c91dbaf41a77897027"
+ }
+}

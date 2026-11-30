@@ -1,0 +1,22 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball each condition installs. Both conditions install the same release asset (D differs only by the follow-up of conditions.json cells.D.followUp). Filled in on 2026-11-29.",
+ "A": {
+  "kind": "release",
+  "tag": "v0.5.150",
+  "targetCommit": "d1e05ef93d6b0458b5586b189d477a1d8569ab18",
+  "asset": "agent-skill-chain-0.5.150.tgz",
+  "assetSha256": "f5d601c6761a3c9877940469b4022edf0d7afc82b9d9c3f78dc5bc3011f42fdc",
+  "verified": "2026-11-29: gh release download v0.5.150; the sha256 equals the asset digest of the release and its SHA256SUMS. The target commit d1e05ef9 is origin/main at the time of fixing (the merge of #1910). The branch base is origin/main ab6036e3 (later than d1e05ef9): git diff d1e05ef9 ab6036e3 touches only docs/evidence/ (the #1874 stage 1 records), so the distributed files equal the release.",
+  "note": "<scratch>/s2-1874/release/ with SHA256SUMS."
+ },
+ "D": {
+  "kind": "release",
+  "tag": "v0.5.150",
+  "targetCommit": "d1e05ef93d6b0458b5586b189d477a1d8569ab18",
+  "asset": "agent-skill-chain-0.5.150.tgz",
+  "assetSha256": "f5d601c6761a3c9877940469b4022edf0d7afc82b9d9c3f78dc5bc3011f42fdc",
+  "verified": "2026-11-29: gh release download v0.5.150; the sha256 equals the asset digest of the release and its SHA256SUMS. The target commit d1e05ef9 is origin/main at the time of fixing (the merge of #1910). The branch base is origin/main ab6036e3 (later than d1e05ef9): git diff d1e05ef9 ab6036e3 touches only docs/evidence/ (the #1874 stage 1 records), so the distributed files equal the release.",
+  "note": "<scratch>/s2-1874/release/ with SHA256SUMS."
+ }
+}
