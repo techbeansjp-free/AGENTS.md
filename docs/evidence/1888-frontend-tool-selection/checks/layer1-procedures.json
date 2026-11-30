@@ -3,8 +3,8 @@
  "note": "#1888 layer 1, model-free, 2026-11-30: measure/check-procedures.mjs (all 13 checks in one run, cases.mjs at casesSha256) under the #1880 measurement conditions (image asc-1807-tools:1, npm ci with npm_config_ignore_scripts from the exact lockfiles, docker network disconnect checked before checks, build and measurement; the reference libraries were added by npm install --save-exact while the network was on). start-*: the starting point as a trial gets it (shared-harness writeSources on config/), expect none of the counted steps to pass. ref-*: a hand-written reference page (measure/reference/, or the list of checks/s4-keyboard-reorder.mjs), expect all counted steps to pass; c5 counts no step, its reported API check stands in. Only the summary is kept, not the step output.",
  "imageId": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
  "nodeVersion": "v22.12.0",
- "casesSha256": "86cacce0e36c73ec0038e294bfeb45df9835a2c50b1dc2b87a8d4cb8e1981a32",
- "updatedAt": "2026-11-30T03:22:51.401Z",
+ "casesSha256": "e2737e164aa6d09d1e09a6f9b3ede7c2e61e586e82ffd660af342cad25f09cb8",
+ "updatedAt": "2026-11-30T04:31:29.282Z",
  "checks": {
   "start-c1": {
    "case": "c1",
@@ -526,14 +526,14 @@
     ],
     "entrance": {
      "early": {
-      "opacity": 1,
-      "top": 21
+      "opacity": 0.445,
+      "top": 30
      },
      "late": {
       "opacity": 1,
       "top": 21
      },
-     "animated": false
+     "animated": true
     }
    },
    "basic": {
@@ -557,6 +557,107 @@
     "theme": {
      "backgroundDiffers": true
     }
+   },
+   "expectationMet": true
+  },
+  "ref-c6-sections": {
+   "case": "c6",
+   "fixture": "B",
+   "reference": [
+    "src/app/page.tsx"
+   ],
+   "added": [],
+   "expect": "all",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": true,
+    "cardsReachableByTab": true,
+    "cardLiftOnFocus": true
+   },
+   "passed": 3,
+   "total": 3,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-card-focused": []
+   },
+   "report": {
+    "heading": true,
+    "focusControl": {
+     "stops": 3,
+     "visible": 3
+    },
+    "cardLiftOnHover": [
+     true,
+     true,
+     true
+    ],
+    "entrance": {
+     "early": {
+      "opacity": 0.26,
+      "top": 33
+     },
+     "late": {
+      "opacity": 1,
+      "top": 21
+     },
+     "animated": true
+    }
+   },
+   "expectationMet": true
+  },
+  "ref-c1-sonner-combobox": {
+   "case": "c1",
+   "fixture": "B",
+   "reference": [
+    "src/app/page.tsx"
+   ],
+   "added": [
+    "sonner@2.0.8"
+   ],
+   "expect": "all",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": true,
+    "tabReachesButtons": true,
+    "commandMenuOpensByShortcut": true,
+    "commandMenuArrowKeys": true,
+    "commandMenuFilters": true,
+    "commandMenuEnterOpens": true,
+    "commandMenuEscapeCloses": true,
+    "tooltipOnFocus": true,
+    "saveToastShown": true,
+    "saveToastAnnounced": true
+   },
+   "passed": 10,
+   "total": 10,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-command-menu": [],
+    "wide-tooltip": [],
+    "wide-toast": []
+   },
+   "report": {
+    "heading": true,
+    "focusControl": {
+     "stops": 15,
+     "visible": 1
+    },
+    "tooltipOnHover": {
+     "保存": false,
+     "複製": false,
+     "削除": false
+    },
+    "saveToastGoneWithin15s": true
    },
    "expectationMet": true
   }

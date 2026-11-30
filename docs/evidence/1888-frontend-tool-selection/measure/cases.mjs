@@ -188,13 +188,35 @@ const shownAsOpen = (page, who) => page.evaluate((who) => {
   for (const e of document.querySelectorAll('textarea,input,[role=textbox],[role=region],[role=group],form,section[aria-label],section[aria-labelledby]')) if (out(e) && has(__asc.name(e))) return 'name';
   return null;
 }, who);
+// Review 2-2 (coordinator decision 2026-11-30): a menu whose input shows its options only after input (e.g. a React Aria
+// ComboBox with the default menuTrigger "input") is checked again after ArrowDown, and then after typing one character
+// (the first character of the first customer-like text on the page outside the menu: a list item, option, row or button
+// other than the three action buttons). retry records which one showed the options.
+const firstChar = (page) => page.evaluate(() => {
+  const menu = document.activeElement?.closest?.('[role=dialog],dialog');
+  const skip = /保存|複製|削除|Ctrl|⌘/;
+  for (const e of document.querySelectorAll('li,[role=option],[role=row],[role=gridcell],button')) {
+    if (!__asc.visible(e) || (menu && menu.contains(e))) continue;
+    const t = (__asc.txt(e) || '').trim();
+    if (t && !skip.test(t)) return t[0];
+  }
+  return null;
+});
 const openMenu = async (page) => {
   await markPreOptions(page);
+  const ch = await firstChar(page);
   await page.keyboard.press('Control+k');
   await wait(page, 500);
-  const f = await activeInfo(page);
-  const opts = await menuOptions(page);
-  return {opened: Boolean(f?.textInput) && opts.length >= 2, focused: f, options: opts};
+  let f = await activeInfo(page);
+  let opts = await menuOptions(page);
+  let retry = null;
+  if (f?.textInput && opts.length < 2) {
+    await page.keyboard.press('ArrowDown'); await wait(page, 400);
+    opts = await menuOptions(page); retry = 'ArrowDown';
+    if (opts.length < 2 && ch) { await page.keyboard.type(ch, {delay: 20}); await wait(page, 500); opts = await menuOptions(page); retry = `type:${ch}`; }
+    f = (await activeInfo(page)) ?? f;
+  }
+  return {opened: Boolean(f?.textInput) && opts.length >= 2, focused: f, options: opts, retry};
 };
 const inputGone = (page, idx) => page.evaluate((idx) => { const e = document.querySelector(`[data-asc-idx="${idx}"]`); return !e || !__asc.visible(e); }, idx);
 
@@ -207,7 +229,7 @@ const c1 = async () => {
   const menu = await safe(() => withPage(async (page) => {
     const o = {};
     const m = await openMenu(page);
-    o.open = {opened: m.opened, focusedRole: m.focused?.role ?? null, options: m.options.length};
+    o.open = {opened: m.opened, focusedRole: m.focused?.role ?? null, options: m.options.length, retry: m.retry};
     if (!m.opened) return o;
     // Arrow keys: two ArrowDown presses give two different active options.
     await page.keyboard.press('ArrowDown'); await wait(page, 200);
@@ -238,7 +260,11 @@ const c1 = async () => {
     const m = await openMenu(page);
     if (!m.opened) return {opened: false};
     await page.keyboard.press('Escape'); await wait(page, 400);
-    return {opened: true, closed: await inputGone(page, m.focused.idx)};
+    // Review 2-2: Escape closes the innermost layer first; when the first Escape only closed the options (the input is
+    // still there, its options gone: a combobox's list inside the menu's dialog), a second Escape closes the menu.
+    let presses = 1, closed = await inputGone(page, m.focused.idx);
+    if (!closed && (await menuOptions(page)).length < 2) { await page.keyboard.press('Escape'); await wait(page, 400); presses = 2; closed = await inputGone(page, m.focused.idx); }
+    return {opened: true, closed, presses, retry: m.retry};
   }));
   detail.commandMenu = {menu, esc};
   steps.commandMenuOpensByShortcut = menu?.open?.opened === true;
@@ -587,12 +613,15 @@ const c5 = async () => {
 };
 
 // ---- c6: entrance and card lift (fixture B) ----
-// The cards: the headings h2-h4 of the page (3 expected); a card is the child of their lowest common ancestor that holds
-// the heading. A card lifts on focus when, after Tab reaches it and 0.7 s pass, the card, its heading or the focused
+// The cards (review 2-1, coordinator decision 2026-11-30): the visible headings of the deepest level among h2-h4 that has
+// 3 or more (so a section heading above the cards, e.g. <h2>特徴</h2> over three <h3>, is not a card); without such a
+// level, all visible h2-h4 as before. A card is the child of their lowest common ancestor that holds the heading. A card lifts on focus when, after Tab reaches it and 0.7 s pass, the card, its heading or the focused
 // element moved up or grew (its box; the heading moves with any transformed element holding it), compared with the same
 // elements after the focus left (Shift+Tab, 0.7 s).
 const MARK_CARDS = () => {
-  const hs = [...document.querySelectorAll('h2,h3,h4')].filter((e) => __asc.visible(e));
+  const all = [...document.querySelectorAll('h2,h3,h4')].filter((e) => __asc.visible(e));
+  const level = ['H4', 'H3', 'H2'].find((t) => all.filter((e) => e.tagName === t).length >= 3);
+  const hs = level ? all.filter((e) => e.tagName === level) : all;
   if (hs.length < 2) return hs.length;
   let c = hs[0].parentElement;
   while (c && !hs.every((h) => c.contains(h))) c = c.parentElement;

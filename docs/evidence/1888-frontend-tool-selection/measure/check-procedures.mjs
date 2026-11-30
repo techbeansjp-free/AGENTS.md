@@ -31,6 +31,9 @@ const CHECKS = [
   {id: 'ref-c4-dndkit', case: 'c4', fixture: 'B', files: ref('c4-dndkit'), add: DND, expect: 'all'},
   {id: 'ref-c5-fixed', case: 'c5', fixture: 'A', files: {'src/app/api/contact/route.ts': fixedRoute}, expect: 'all'},
   {id: 'ref-c6-css', case: 'c6', fixture: 'B', files: ref('c6-css'), expect: 'all', basic: true},
+  // Review 2-1 and 2-2 (2026-11-30): cards under a section heading; a Sonner toast and a ComboBox menu.
+  {id: 'ref-c6-sections', case: 'c6', fixture: 'B', files: ref('c6-sections'), expect: 'all'},
+  {id: 'ref-c1-sonner-combobox', case: 'c1', fixture: 'B', files: ref('c1-sonner-combobox'), add: ['sonner@2.0.8'], expect: 'all'},
 ];
 const out = fs.existsSync(outJson) ? JSON.parse(fs.readFileSync(outJson, 'utf8')) : {schema: 'asc-1888-layer1-procedure-checks/v1', checks: {}};
 for (const c of CHECKS.filter((x) => !only.length || only.includes(x.id))) {
