@@ -59,7 +59,7 @@ test('trialGit branch null keeps main; a branch must still not be main', () => {
   assert.ok(rt.trialGitProblems({remote: 'origin', url: 'https://github.com/o/r.git', branch: 'main'}).length);
 });
 
-test('probe: 54 steps with the flow steps and the Agent step; the append question only when a cell appends', () => {
+test('probe: the steps of conditions.json probeSteps (55 since plan change 19) with the flow steps and the Agent step; the append question only when a cell appends', () => {
   const base = {dir: '/var/tmp/s1919/A-probe-1', runsRoot: '/var/tmp/s1919', fixture: '/var/tmp/r1919/fx', ledger: '/var/tmp/l1919/ledger.jsonl', homeMarker: '/var/tmp/l1919/hm', repoMarker: '/var/tmp/l1919/rm'};
   const ctx = rt.probeContext({...base, flow: conds.probeFlowSteps, append: {firstLine: 'L'}}, conds.toolLevels.X);
   const steps = rt.probeSteps('X', ctx);
