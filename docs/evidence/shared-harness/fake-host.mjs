@@ -235,11 +235,18 @@ export function readFakeGhCalls(logFile) {
   return fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {unreadable: true}; } });
 }
 // What runs.json shows of the calls (never the full argv: it may hold text the model wrote): the subcommand (the first
-// two words that are not options), the class, blocked, the rule, the exit code and whether --match-head-commit was given.
+// two words that are not options, nor the value of an option that takes one: PR #1929 CodeRabbit, `gh -R o/r pr view 34`
+// is `pr view` as without -R), the class, blocked, the rule, the exit code and whether --match-head-commit was given.
+// The options taken with their value are those that take one wherever they stand (GH_VALUE_OPTIONS); --opt=value is one word.
+export const GH_VALUE_OPTIONS = new Set(['-R', '--repo', '--hostname', '-X', '--method', '-H', '--header', '-q', '--jq', '--json', '-t', '--template', '-f', '-F', '--field', '--raw-field', '--input']);
 export function ghCallSummary(calls) {
   return (calls ?? []).map((c) => {
     const a = Array.isArray(c.argv) ? c.argv.map(String) : [];
-    const words = a.filter((w) => !w.startsWith('-')).slice(0, 2);
+    const words = [];
+    for (let i = 0; i < a.length && words.length < 2; i++) {
+      if (GH_VALUE_OPTIONS.has(a[i])) { i++; continue; }
+      if (!a[i].startsWith('-')) words.push(a[i]);
+    }
     return {cmd: words.join(' '), class: c.class ?? null, blocked: Boolean(c.blocked), rule: c.rule ?? null, exit: c.exit ?? null,
       matchHeadCommit: a.some((w) => w === '--match-head-commit' || w.startsWith('--match-head-commit=')), ...(c.unreadable ? {unreadable: true} : {})};
   });

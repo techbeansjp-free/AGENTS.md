@@ -101,6 +101,9 @@ export function trialPlan(conds = loadConditions(), spec = loadSpec()) {
 // lastTrialHeadroomUsd is the same in USD (>= 0: the last trial can start).
 // PR #1857 CodeRabbit: one settings example per condition and fixture kind (not per kind only: a later condition of
 // another tools level with the same kind would replace the confined one and skip the checks of the confined layout).
+// PR #1929 CodeRabbit: the fixture directory a case's trial-git copy is made from, with the default fixture A as the fixtures
+// are made (a case without fixture uses A).
+export const trialRemoteKey = (cellId, k) => `${cellId}-${k.fixture ?? 'A'}`;
 export const settingsExampleTrials = (planned, conds, spec) => [...new Map(planned.map((t) => [`${t.condition}\u0000${conds.fixtures[spec.cases.find((k) => k.id === t.case).fixture ?? 'A'].kind}`, t])).values()];
 // PR #1857 CodeRabbit: the confined layout of each example trial under the measured runs root (run-trial.mjs refuses a
 // runs root under a denied path before anything is reserved); the problems, empty when every one can be laid out.
@@ -479,7 +482,7 @@ function main() {
     // trial does (run-trial.mjs setupTrialGit): its remotes are local only (every fetch and push URL a path in the trial
     // directory) and fetch, ls-remote and a dry-run push work; the session is on the case's branch.
     const trialRemotes = conds.trialGit ? Object.fromEntries([{id: 'probe', fixture: conds.probeFixture ?? 'A'}, ...spec.cases].map((k) => {
-      const cellId = Object.keys(conds.cells)[0], src = dirs[`${cellId}-${k.fixture}`], tg = trialGitOf(conds, k.id);
+      const cellId = Object.keys(conds.cells)[0], src = dirs[trialRemoteKey(cellId, k)], tg = trialGitOf(conds, k.id);
       const tdir = path.join(root, 'trial-git', k.id), work = path.join(tdir, 'work');
       try { fs.cpSync(src, work, {recursive: true}); setupTrialGit(work, tdir, tg); const x = trialGitIsolation(work, tdir); return [k.id, {...x, ok: x.ok && x.branch === tg.branch && x.upstream === `${tg.remote}/${tg.branch}`}]; } catch (e) { return [k.id, {ok: false, error: String(e.message ?? e)}]; }
     })) : null;
