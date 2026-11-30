@@ -332,6 +332,15 @@ CodeRabbitがthreadを作らずレビューの本文（「Minor comments」「Ou
 - `sandbox-check.mjs`（PR #1857。固定のmoduleではない）：起動の失敗（`spawnSync`のerror）とsignalでの終了は`launchFailure`として不合格にする（拒否と数えない）。`start`の確認は、`start`が成功したうえで規則の数を出す形にし（`startRuleCount`）、失敗した`start`を「規則なし」と数えない。`outputPattern`の操作（keychain・clipboard・process list）は、sandboxなしの対照でも値が観測されなければ「未確認」（`pass: null`、`unconfirmed`）とする。全体は`verdict`の3つ（`fail`：失敗した行か残った状態がある、`unconfirmed`：失敗は無いが未確認の行がある、`pass`：すべて確認できた）で示し、`pass`は`pass`のときだけtrue、終了codeは0・1・3。`keychainDefault`は対照でも試行の空のHOMEで項目が無い（記録では44）ので、sandboxが効いていても`unconfirmed`になる（独立レビューM-1）。clipboardは、空なら未確認になるので、値を入れてから実行する。以前に記録した`sandbox-check.json`は書き換えない。`--runs-root`の配置の検査は、dry runの台帳の場所で行う（測定の`--ledger`の場所による拒否は見つけない。レビューLow-1）。
 - 直さず限界として残すもの（PR #1875のMinor、`score.mjs`の`ascBytesRead`）：worktreeで編集した後のASCのfileの読込みは、main checkoutのfileの大きさで数える（worktreeにだけあるfileは0）。読込みの時点の大きさはtraceから一般には得られない（Bashの読込みは中身の大きさを残さない）ため、報告の値（判定に使わない）の限界とする。試行がASCのfileを編集してから読む場合だけ差が出る。
 
+## #1890で加えたもの（2026-11-30）
+
+文章を書く・直す成果物を評価するための汎用の道具を4つ足した。どれも固定のmodule（`fixation.mjs`の`HARNESS_MODULES`）ではなく、`dry-run.mjs`・`calibrate.mjs`と同じく固定の記録に含めない（`test/harness.test.mjs`の`NOT_FIXED`）。使う設定が、自分の判定の規則にsha256を書いて固定する（#1890は`decision-criteria.md`の`tools-fixed`）。Issueの値はmoduleに書かず、設定のfile（goldの`asc-text-gold/v1`、組の`asc-pairs/v1`等）から読む。既存のmoduleは変えていないので、測定済みの設定の照合・判定は変わらない（測定中の設定は無い。2026-11-30、mainと公開のbranchで確認）。試験は`test/text.test.mjs`。
+
+- `candidate.mjs`：source commitに条件付きのreferenceと入口の1段落を足し、配布の目録2つに加えて`scripts/pack-candidate.mjs`でpackする（#1876の`candidate/build.mjs`の汎用の形。referenceと入口と挿入の位置は引数）。
+- `text-check.mjs`：層1。goldの機械の項目（必須の字・禁止の字・元の行の保持）と、半自動の候補（材料に無い数値、指定と違う文体、goldの候補の正規表現）を出す。候補は文・見出し・表の行・code blockの行に当て、失敗した機械の項目と同じ欠陥は重ねて挙げない（候補の`coveredBy`に挙げたforbidが当たった単位と、材料に無い数値の候補でfabricationのforbidが当たった単位だけを除き、同じ文の別の欠陥は隠さない）。記述統計（文末の連続、敬体・常体の数、読点、文長、定型句、書出し）は採否に使わない。
+- `pair-judge.mjs`：層2。同じ依頼の2つの文章を、tool無し・隔離した新しいsession（Claudeはopus・sonnet・haikuだけ。Fableは拒否）かCodexに比べさせ、回答を1行ずつ記録する。偶数回は左右を入れ替える（`--swap-even-reps`）。Codexのモデルは`--codex-model`（`-m`）で固定でき、記録にCLIの版（`cliVersion`）を残す（指定しなければ従来どおりCLIの既定）。校正の採点（劣化で元を選んだ率、再現性、陰性対照）。Fable（`claude-fable-5-2`だけ）は、ownerの明示の指定の参照（`--fable-designation`、10字以上）がある場合だけ通し、各記録にその参照を残す（#1890の層3の判断者の変更）。`--record-answer`は答えの本文を記録に残す（生の記録として扱い、公開しない）。
+- `blind-pairs.mjs`：seedから決まる盲検の組（乱数のID・左右・順序）と対応表。ownerの回答を対応表で条件へ戻す。
+
 ## #1874の再開で加えたもの（2026-11-30、測定の途中の計画の変更）
 
 #1874段階2の生成は、利用者の契約の週の使用上限に当たって止まった（応答「You've hit your weekly limit」、`api_error` `usage_limit_reached`、費用0）。共通の仕組みは上限の応答を通常の失敗として数え、計画の残りと置き換えを始め続けた。ownerの決定（2026-11-30、#1874のコメント）で、上限で失敗した試行を環境の失敗として数えず、残りの枠を新しい試行番号で行う。下の「変更するとき」の例外で、ownerの決定と`fixation.mjs refix --plan-change`の記録の下で、測定の途中に変える。どれも設定のfieldで働き、そのfieldの無い設定の計画・置き換え・採点・公開する記録は変えない（試験で確かめる）。
