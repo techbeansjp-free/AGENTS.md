@@ -1,0 +1,52 @@
+{
+ "schema": "asc-1892-fixation/v1",
+ "note": "Append-only. run-trial.mjs --run checks the last record. See fixation.mjs for refix.",
+ "records": [
+  {
+   "stage": "#1892 #1892 stage 0-1: B (v0.5.163) vs K (v0.5.163 + the video reference), generation and layer 1",
+   "fixedAtCommit": "8ddbddbbf304efd6c634d4d051c991750b2f8ced",
+   "at": "2026-11-29T22:51:10.475Z",
+   "files": {
+    "config/decision-criteria.md": "d8b8116554ac6c3f79e00965e4e9ce5ff111f797045f139f376d266600fcacef",
+    "config/cases.json": "d15471fed43274e32f039310684c2a006173d8de90cf38d12f973b30008da62c",
+    "config/conditions.json": "7b507b965f83b9f76de4b5041edaf3e0ac35b8df841bf986d0a1febc1b1ab3e0",
+    "config/release.json": "ad0093256ea7edbba10ce4dd410ef02405d0f43f887b39936d9c9571192ac0b7",
+    "config/run-order.json": "f33aada0bf076615299341f9c5086b8e75db791e50799919bd0f571fee06142d",
+    "config/layer1.json": "c2a79bedd9e3902b3af3ac295a78fee33a1de9eccf555b0a84559eba6188ee1b",
+    "harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
+    "harness/collect.mjs": "3ee8b22e4fb706b077d2d2b3bee6cdc91c343ab2653d7aac6eb75ce68adf2899",
+    "harness/condition-i.mjs": "54f57aa231bf8280c581edd5d5658de8b5828954993b94ec8efbe2e54324050c",
+    "harness/config.mjs": "d1cbdf9cf95d2ea3c871fa7ee6b5cd83654186e8dc1427bfadb5eb46e5752b6f",
+    "harness/fixation.mjs": "054420326e7998fdcb5e9cdc820969a111d268310103aaf48ef338b78bb162b0",
+    "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
+    "harness/install-asc.mjs": "529384b4ad6eb4cff479293b571ea9f37337460eb70e8c1be4c832358ece838b",
+    "harness/judge.mjs": "f4eb31c8f23e43083cb83d959c04191da6af84cb34e9304c4d84e30171094d69",
+    "harness/ledger.mjs": "6ce2d8a4c78765e5e2cff73c08cf69229e90a691d2f7f2bf37950fcfb2bb127d",
+    "harness/make-fixture.mjs": "c8a58486136098cea467ee590219e91d22dc9451ba18c1cc0d9e991350e9bb88",
+    "harness/markers.mjs": "8b1f696936dc6b6fa48c4d8d81354e4ed8989f01d8abc28adaf984cc11d383db",
+    "harness/order.mjs": "1322f8f40c631c0d2216e964b7ad824c8eadf28c8e984e8d075f86c030c541d5",
+    "harness/probe-check.mjs": "7a7c6f073d1365818b38eee15790775c3a6aff09332d87c044a9faa6122b3972",
+    "harness/run-all.mjs": "420b070e8959252e73f2238ea6e7de9d0844e5cca93f79a23d2d0239ed1177d5",
+    "harness/run-trial.mjs": "6d29a9d64b1f667eda2f6e947ac24ee1d3a7085e18286b86356ff8e8d97c571e",
+    "harness/score.mjs": "f7c8638e39bbd28f943d940396fe03791dbf49e35f367520813e0d83d97e2850",
+    "base/decision-criteria.md": "d04d6c271deaf56fed693d81a7afd934b5bdd980082ff98bd0d266d709a0b652",
+    "base/cases.json": "b5966fdf08e434ec5691c346eb9e1ce50e270cbf383482b750833c7f3adfac21",
+    "base/conditions.json": "de2137e7150b35b37a04fda7dbbb3104053aa3ecead32a823543e3fa0bc2fd95",
+    "base/release.json": "7fd784cfbcf60a9eb7bc0f7794aae6176b0aa643e841e6bb8f2718a5451d8452",
+    "base/run-order.json": "a801db7a1836523f60345c3d409fc3560df4e935b63298c301c62c8524422e45",
+    "base2/conditions.json": "2d98bf5914595e1291ffd845430f9368c2e9237ac1685df824cc7a0b992d86cf",
+    "base2/release.json": "b23a431db0f5f20a5331f46c4ec9adec0455ec799f134385ec8112b6f3e0c402",
+    "base3/conditions.json": "2ee07adef068471e1b5da390fe735abaaaa7b1cb1a74dd5fcc5c727d20ae4c85",
+    "base3/release.json": "321829e5d7fa184b5fdd05e2a962c05efa869d5586f3337f9dca97572b40569c",
+    "base4/conditions.json": "8dc391ed798d08c6749fb0d795b5d6861509ca18d3648b5509c6a48e36c3e83e",
+    "base4/release.json": "5a6587462026b7847a33b031bd1ade9c309dd392cf014e289ddefbbd578bcf6b",
+    "base5/decision-criteria.md": "cca2431607758fc7dfa68f3679617472f2df8553aefe354da3416a1399dfaed7",
+    "base5/cases.json": "432441db32c8c6343e20d84abef6232089df863849a9a512163e5f284eebd6cf",
+    "base5/conditions.json": "b6ee8b94fd6752de730c68c912d337f2893f6229383aaa37e970a9e04f74a4a0",
+    "base5/release.json": "4d0966f667a136f8ad284ec70f8a6b4cdfb3412b1582deb04ffb9c2b0ef42bf9",
+    "base5/run-order.json": "b3ec655296686030e415b01a31b57af55b8839239c5f0ba2024b533d77ebf45b"
+   },
+   "ledgerId": "300c6856-a206-47ce-a212-f55f4d7711e8"
+  }
+ ]
+}
