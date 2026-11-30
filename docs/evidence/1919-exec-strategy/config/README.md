@@ -22,7 +22,7 @@
 
 ## dry run（モデルを呼ばない、2026-11-30、v0.5.173、独立レビューr1の是正の後のcode）
 
-共通の仕組みのdry runは（r1の是正）のcode、sandboxの中のS4の流れは（r2の是正）のcodeで実行した（・の是正はdry runの項目に関わらない）。手元の場所は公開しない（`<scratch>`等）。
+共通の仕組みのdry runは`9e402040`（r1の是正）のcode、sandboxの中のS4の流れは`810d3beddcc37110c5e4f8eed827d7a7158ce66a`（r2の是正）のcodeで実行した（r2の是正はdry runの項目に関わらない）。手元の場所は公開しない（`<scratch>`等）。
 
 | 確認 | command | 結果 |
 | --- | --- | --- |
