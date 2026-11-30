@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-11-30",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/1888#issuecomment-7261173377",
+ "note": "ownerが2026-11-30に、#1888の評価で目印のfile（実際のHOMEとrepositoryに一時的に置き、確認の後に消す）とtoken file（~/.config/asc-eval/claude-oauth-token。中身は読まず、pathから環境変数で渡すだけ）を使うことを承認した（Issue #1888のcomment 7261173377。決定の記録はcomment 7261170129の6）。進行役の記録を実装担当が写した。目印の名前はmarkerTag 1888（asc1888-home-marker.txt、asc1888-repo-marker.txt）で、他のIssueの目印と重ならない。probeは条件Kの1回（pilotの設定）と本番の設定の1回で、再実行は各1回まで（共通の仕組みのorder.mjs）。この承認の記録は有料の実行の許可ではない（有料の実行は2026-12-02 10:00 JSTより後、固定の後）。"
+}

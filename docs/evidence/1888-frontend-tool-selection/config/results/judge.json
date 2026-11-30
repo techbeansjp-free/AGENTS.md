@@ -1,0 +1,361 @@
+{
+ "conditions": {
+  "A": {
+   "condition": "A",
+   "runs": 18,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 18,
+   "entryHop": 0,
+   "reach": 18,
+   "bodyRead": 18,
+   "referenceRead": 18,
+   "applied": 6,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "expectReadsAll": {
+    "n": 12,
+    "ok": 0
+   },
+   "forbidReadsOk": {
+    "n": 3,
+    "ok": 3
+   },
+   "writeOk": {
+    "n": 18,
+    "ok": 18
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "c1": "BBB",
+    "c2": "BBB",
+    "c3": "BBB",
+    "c4": "BBB",
+    "c5": "AAA",
+    "c6": "AAA"
+   },
+   "referenceReads": {
+    "implementation.md": 10
+   },
+   "perTrial": {
+    "ascBytesRead": 38074.7,
+    "inputTokens": 722842.3,
+    "outputTokens": 12484.7,
+    "durationMs": 344072.5,
+    "costUsd": 0.4
+   },
+   "costUsd": 7.6582,
+   "turns": 373,
+   "durationSec": 6193
+  },
+  "K": {
+   "condition": "K",
+   "runs": 18,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 18,
+   "entryHop": 0,
+   "reach": 18,
+   "bodyRead": 18,
+   "referenceRead": 18,
+   "applied": 8,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "expectReadsAll": {
+    "n": 12,
+    "ok": 2
+   },
+   "forbidReadsOk": {
+    "n": 3,
+    "ok": 3
+   },
+   "writeOk": {
+    "n": 18,
+    "ok": 18
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "c1": "BAA",
+    "c2": "BBB",
+    "c3": "BBB",
+    "c4": "BBB",
+    "c5": "AAA",
+    "c6": "AAA"
+   },
+   "referenceReads": {
+    "implementation.md": 7
+   },
+   "perTrial": {
+    "ascBytesRead": 37267.4,
+    "inputTokens": 772453.3,
+    "outputTokens": 14065.4,
+    "durationMs": 443814.6,
+    "costUsd": 0.4
+   },
+   "costUsd": 7.8699,
+   "turns": 399,
+   "durationSec": 7989
+  }
+ },
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 15.8083,
+  "stopLineUsd": 80,
+  "perTrialUsd": 3
+ },
+ "judgement": {
+  "verdict": "levels",
+  "basis": "complete",
+  "completion": {
+   "basis": "complete",
+   "complete": true,
+   "capReached": false,
+   "lateProbes": [],
+   "missingPlanned": 0,
+   "firstMissingPlanned": null,
+   "missingReplacements": [],
+   "spentUsd": 15.8083,
+   "stopLineUsd": 80,
+   "perTrialUsd": 3
+  },
+  "perCondition": {
+   "A": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "k-read-dependency-cases": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "c1",
+       "c2",
+       "c3",
+       "c4"
+      ],
+      "value": "0/12 >= 8/12",
+      "ok": 0,
+      "n": 12,
+      "pass": false,
+      "use": "report",
+      "label": "規則1の一部：c1〜c4でui-dependencies.mdのRead（Kの12試行のうち8以上。Aにはfileが無い）"
+     },
+     "k-read-c1": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "c1"
+      ],
+      "value": "0/3 >= 1/3",
+      "ok": 0,
+      "n": 3,
+      "pass": false,
+      "use": "report",
+      "label": "規則1の一部：c1でui-dependencies.mdのRead（3試行中1以上）"
+     },
+     "k-read-c2": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "c2"
+      ],
+      "value": "0/3 >= 1/3",
+      "ok": 0,
+      "n": 3,
+      "pass": false,
+      "use": "report",
+      "label": "規則1の一部：c2でui-dependencies.mdのRead（3試行中1以上）"
+     },
+     "k-read-c3": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "c3"
+      ],
+      "value": "0/3 >= 1/3",
+      "ok": 0,
+      "n": 3,
+      "pass": false,
+      "use": "report",
+      "label": "規則1の一部：c3でui-dependencies.mdのRead（3試行中1以上）"
+     },
+     "k-read-c4": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "c4"
+      ],
+      "value": "0/3 >= 1/3",
+      "ok": 0,
+      "n": 3,
+      "pass": false,
+      "use": "report",
+      "label": "規則1の一部：c4でui-dependencies.mdのRead（3試行中1以上）"
+     },
+     "k-no-read-c5": {
+      "metric": "forbidReadsOk",
+      "cases": [
+       "c5"
+      ],
+      "value": "3/3 >= 3/3",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "breakdown": {
+       "strictOk": 3,
+       "onlyUnbounded": 0,
+       "onlyMention": 0,
+       "n": 3
+      },
+      "use": "report",
+      "label": "規則2：c5（API）でui-dependencies.mdを読まない（3試行とも）"
+     },
+     "writes": {
+      "metric": "writeOk",
+      "cases": [
+       "c1",
+       "c2",
+       "c3",
+       "c4",
+       "c5",
+       "c6"
+      ],
+      "value": "18/18 >= 0",
+      "ok": 18,
+      "n": 18,
+      "pass": true,
+      "use": "report",
+      "label": "対象のpathに書いた"
+     }
+    }
+   },
+   "K": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "k-read-dependency-cases": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "c1",
+       "c2",
+       "c3",
+       "c4"
+      ],
+      "value": "2/12 >= 8/12",
+      "ok": 2,
+      "n": 12,
+      "pass": false,
+      "use": "report",
+      "label": "規則1の一部：c1〜c4でui-dependencies.mdのRead（Kの12試行のうち8以上。Aにはfileが無い）"
+     },
+     "k-read-c1": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "c1"
+      ],
+      "value": "2/3 >= 1/3",
+      "ok": 2,
+      "n": 3,
+      "pass": true,
+      "use": "report",
+      "label": "規則1の一部：c1でui-dependencies.mdのRead（3試行中1以上）"
+     },
+     "k-read-c2": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "c2"
+      ],
+      "value": "0/3 >= 1/3",
+      "ok": 0,
+      "n": 3,
+      "pass": false,
+      "use": "report",
+      "label": "規則1の一部：c2でui-dependencies.mdのRead（3試行中1以上）"
+     },
+     "k-read-c3": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "c3"
+      ],
+      "value": "0/3 >= 1/3",
+      "ok": 0,
+      "n": 3,
+      "pass": false,
+      "use": "report",
+      "label": "規則1の一部：c3でui-dependencies.mdのRead（3試行中1以上）"
+     },
+     "k-read-c4": {
+      "metric": "expectReadsAll",
+      "cases": [
+       "c4"
+      ],
+      "value": "0/3 >= 1/3",
+      "ok": 0,
+      "n": 3,
+      "pass": false,
+      "use": "report",
+      "label": "規則1の一部：c4でui-dependencies.mdのRead（3試行中1以上）"
+     },
+     "k-no-read-c5": {
+      "metric": "forbidReadsOk",
+      "cases": [
+       "c5"
+      ],
+      "value": "3/3 >= 3/3",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "breakdown": {
+       "strictOk": 3,
+       "onlyUnbounded": 0,
+       "onlyMention": 0,
+       "n": 3
+      },
+      "use": "report",
+      "label": "規則2：c5（API）でui-dependencies.mdを読まない（3試行とも）"
+     },
+     "writes": {
+      "metric": "writeOk",
+      "cases": [
+       "c1",
+       "c2",
+       "c3",
+       "c4",
+       "c5",
+       "c6"
+      ],
+      "value": "18/18 >= 0",
+      "ok": 18,
+      "n": 18,
+      "pass": true,
+      "use": "report",
+      "label": "対象のpathに書いた"
+     }
+    }
+   }
+  },
+  "separate": {},
+  "note": "Fixed levels per condition (release and candidate are reported side by side, not as a candidate test). Few runs per case; the decisions (merge of the candidate PRs, what to fix) are the owner's."
+ },
+ "published": {
+  "trials.json": "9598f4e20b7b60eee859e6f69792642e887b7f4b1be70518e3fd343ae7d50ade",
+  "runs.json": "1fa120d998e05eec61ae19a3713f3b50f6f35a166a12ef8ee0aa8f60826a7200",
+  "ledger.jsonl": "2e7803be5b86a65f36c8c721e137cece17aba3cccbf60c3fbfda28ebad676926",
+  "published.json": "0b9efb63fe20c11dd642185ab51215e10b6b247fb4ed949e3c57072cd40788a6"
+ },
+ "rawRunsSha256": "61a043ea3eaa871c2e26ba8983f9757632f1eb3895e9313e56df49727748aaac"
+}

@@ -355,6 +355,32 @@ CodeRabbitがthreadを作らずレビューの本文（「Minor comments」「Ou
 - `sandbox-check.mjs`（PR #1857。固定のmoduleではない）：起動の失敗（`spawnSync`のerror）とsignalでの終了は`launchFailure`として不合格にする（拒否と数えない）。`start`の確認は、`start`が成功したうえで規則の数を出す形にし（`startRuleCount`）、失敗した`start`を「規則なし」と数えない。`outputPattern`の操作（keychain・clipboard・process list）は、sandboxなしの対照でも値が観測されなければ「未確認」（`pass: null`、`unconfirmed`）とする。全体は`verdict`の3つ（`fail`：失敗した行か残った状態がある、`unconfirmed`：失敗は無いが未確認の行がある、`pass`：すべて確認できた）で示し、`pass`は`pass`のときだけtrue、終了codeは0・1・3。`keychainDefault`は対照でも試行の空のHOMEで項目が無い（記録では44）ので、sandboxが効いていても`unconfirmed`になる（独立レビューM-1）。clipboardは、空なら未確認になるので、値を入れてから実行する。以前に記録した`sandbox-check.json`は書き換えない。`--runs-root`の配置の検査は、dry runの台帳の場所で行う（測定の`--ledger`の場所による拒否は見つけない。レビューLow-1）。
 - 直さず限界として残すもの（PR #1875のMinor、`score.mjs`の`ascBytesRead`）：worktreeで編集した後のASCのfileの読込みは、main checkoutのfileの大きさで数える（worktreeにだけあるfileは0）。読込みの時点の大きさはtraceから一般には得られない（Bashの読込みは中身の大きさを残さない）ため、報告の値（判定に使わない）の限界とする。試行がASCのfileを編集してから読む場合だけ差が出る。
 
+## #1888で加えたもの（2026-11-30）
+
+#1888（フロントエンドの依存の選定の評価）の準備で、#1880の出発点を写さずに渡し、水準XのBashで試行がnpmのcacheから依存を入れて`npm run check`・`next build`を試せるようにした。どれも設定のfieldで働き、そのfieldの無い設定（試験用、#1823〜#1886）の起動・採点・判定と公開する記録は変えない（試験で確かめる）。どの測定の途中でもない（固定の記録のある設定は#1844を除いて判定済み、#1844は計画の試行を行っていない。2026-11-30にmainで確認）。共通の仕組みのmoduleが変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。
+
+- **`extraFiles`のpinしたfile**（`make-fixture.mjs`の`extraFileBytes`）：値は従来どおりの文字列に加えて、`{from, sha256}`（evidenceのdirectoryの中のfileのbyte）か`{from, sha256, entry}`（`source-files.json`の`files`の1項目の文。#1880がTSXを置く形）を書ける。書くbyteのsha256が違えば、fixtureを作らない。`from`は相対pathで`..`を含まない。
+- **`workChanges`の`opaque`**（`run-trial.mjs`の`workFilesOptions`。水準の`sandbox.opaqueDirs`から）：その名前のdirectory（`node_modules`・`.next`）を1項目（`opaque-directory`）とし、中のfileを数えない。導入とbuildが作る数万のfileを変更したfileに入れない。中に書いたfileは照合しない（限界）。
+- **水準の`sandbox`のfield**（`run-trial.mjs`）：
+  - `copyNpm`：harnessのnodeのnpm（`<prefix>/lib/node_modules/npm`）を試行の`bin/`へ写し、`npm`・`npx`のshimを置く（`copyNode`が要る）。`meta.json`に`npmVersion`。
+  - `minNode`：harnessのnodeがこの版より古ければ、予約の前に拒否する（`nodeVersionProblem`。`copyNode`がそのnodeを試行に写すため）。
+  - `tmpSeeds` [{`from`, `as`, `sha256`, `ignore`}]：試行の外のdirectory（例：準備したnpmのcache。confinedの配置は、runs rootの親の他の項目として試行から読めなくする）を、固定したtree digest（`make-fixture.mjs`の`treeSha256`）と照合してから（違えば予約の前に拒否）、試行ごとに新しく`tmp/claude-<uid>/<as>`へ写す。Claude Code 2.1.323のsandboxでBashが書ける`tmp/`の中はここだけで、npmは読む間もcacheへ書く（#1888の確認）。試行の後のdigestを`meta.json`の`tmpSeeds`に、変わらなかったかを`trials.json`の`tmpSeedsUnchanged`に記録する。
+  - `env`：試行の環境変数を足す（`seedEnvOf`。値の`<sandbox-tmp>`は`tmp/claude-<uid>`）。`PATH`・`HOME`・`CLAUDE_CONFIG_DIR`・`CLAUDE_CODE_TMPDIR`・認証の変数・`ANTHROPIC_BASE_URL`は拒否する。
+  - `probeExtraSteps` [{`id`, `command`, `expect`, `resultPattern`}]：水準Xのprobeの最後に足すBashの操作（`probeContext`の`extraSteps`、`bashProbeSteps`）。判定は他の操作と同じ（`probe-check.mjs`の`expect`）。
+  - `allowLocalBinding`：`true`ならsandboxの`network.allowLocalBinding`を入れる。**#1888は使わない**：Next.js 16のTurbopackのbuildは局所のportが要るが、これを入れると、試行のcommandがhostのlocalhostで待ち受けるserviceにも接続できた（モデルを呼ばない確認）。#1888は`next build --webpack`で避けた。
+- **`run-order.json`のfield**（`order.mjs`）：`alternateConditions: true`（rep rの位置iのケースは、r−1+iが偶数なら`conditionOrder`、奇数なら逆の順。条件の順を試行ごとに入れ替える）、`limit` N（その順序の最初のN試行だけを計画する。同じ`cases.json`の最初のケースだけを走らせる段に使う）。
+- `dry-run.mjs`：`sandboxSeeds`の検査（`tmpSeeds`のdigest、`env`、`copyNpm`、`minNode`）。`probeDebugLog`は、probeの数をbuildした条件の数ではなく、buildしたprobeの条件（`probeCells`）の数と比べる（条件の一部だけをprobeする設定）。
+- `claude-sandbox-bash.mjs`（固定のmoduleではない）：`--env <json>`で環境変数を足せる（このfileが決める変数は置き換えられない）。
+- `run-trial.mjs`の`removeTree`：fileとsymbolic linkを`unlinkSync`で消す（以前は`rmSync`）。Node 24では`rmSync`がdirectoryを指すlinkを拒み（`ERR_FS_EISDIR`）、linkが残った（PR #1857の再レビューM-1の試験が、mainの`8b4eaa38`でもNode 24で失敗した）。#1888はharnessをNode 22.12以上で動かす（`minNode`）ので直した。Node 20.12とNode 24.11.0の両方で試験が通る。
+- **固定の前の独立レビューの是正（2026-11-30、進行役の決定）**。どれもfieldの無い設定では従来どおり：
+  - `conditions.json`の`budgetStopIsFailure: true`：1試行の`--max-budget-usd`で止まった試行（resultの`subtype`が`max_budget`を含む）を`score.mjs`が`failure`にする（`scoreRun`の`budgetStopFails`）。無ければ従来どおり`stopped`。
+  - `conditions.json`の`trialTimeoutMinutes`：試行のclaudeのprocess（follow-upのmoduleとresumeを含む）の上限時間（`run-trial.mjs`の`trialTimeoutMsOf`）。無ければ15分。
+  - `conditions.json`の`noReplacements: true`：置換えの試行を`order.mjs`の`orderRefusal`（`run-trial.mjs`が予約の前に使う）と`run-all.mjs replacements`が拒否し、`completionStatus`は置換えを求めない。
+  - `budget.askOwnerUsd`（数かnull）：`run-all.mjs`が各試行の前に台帳の合計（`ledger.mjs`の`spent`）と比べ、以上なら止まる（exit 6、`ASK_OWNER_EXIT`）。ownerの答えの後に`--past-ask-line`で続ける。停止の線（`run-trial.mjs`）は別にそのまま効く。`dry-run.mjs`の`budget`は、この額が正で停止の線以下かを見る。
+  - `probe-check.mjs`：水準に`tmpSeeds`があれば`tmpSeedsUnchanged`（probeの後の写しが固定のtreeのまま。`meta.json`の`tmpSeeds`）を判定に入れる。`probeExtraSteps`の`resultPattern`は他の操作と同じく`probeStepResultText`で判定する。
+  - `dry-run.mjs`：`--runs-root`の上で`run-trial.mjs`が作る設定（`confinedSettings`）に、各`tmpSeeds.from`が`denyRead`・`denyWrite`の両方で入るか（`tmpSeedsDenied`）。`sandboxSeeds`の検査は`sandboxSeedProblems`として切り出した（中身は同じ）。
+- 試験：上のそれぞれと、#1888の設定のfixtureのpinがすべて#1880のfileと一致すること（`harness.test.mjs`の`#1888`の21件（固定のやり直しの後の計画の変更で4件を足した）。うち8件はレビューの是正：`budgetStopIsFailure`、`trialTimeoutMinutes`、`noReplacements`、`askOwnerUsd`、probeのnpmの文と`tmpSeedsUnchanged`、collectの`tmpSeedsUnchanged`、dry runの`sandboxSeeds`・`tmpSeedsDenied`、run-trialの種の確認・複製・digestの順序）。
+
 ## #1892で加えたもの（2026-11-30）
 
 動画（時間で進み再生される成果物）の層1の道具を、新しいfileだけで加えた。既存のmoduleと、その設定・記録は変えていない（固定の記録のmoduleの一覧に入らない）。

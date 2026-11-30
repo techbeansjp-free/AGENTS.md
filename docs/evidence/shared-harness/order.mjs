@@ -34,6 +34,8 @@ export function orderProblems(order, spec, conds) {
     for (let i = 1; i < is.length; i += 1) if (is[i] && is[i - 1]) p.push(`${k} cases are adjacent at ${i}`);
   }
   if (JSON.stringify(order.conditionOrder) !== JSON.stringify(Object.keys(conds.cells))) p.push('conditionOrder is not the conditions of conditions.json');
+  if ('alternateConditions' in order && typeof order.alternateConditions !== 'boolean') p.push('alternateConditions must be true or false');
+  if ('limit' in order && !(Number.isSafeInteger(order.limit) && order.limit > 0)) p.push('limit must be a positive integer');
   // #1919: caseConditions names known cases and conditions, each with at least one condition.
   for (const [id, cs] of Object.entries(conds.caseConditions ?? {})) {
     if (!ids.includes(id)) p.push(`caseConditions names an unknown case ${id}`);
@@ -44,8 +46,15 @@ export function orderProblems(order, spec, conds) {
   return p;
 }
 
-// The planned trials in execution order. #1874 resume: with conditions.json environmentFailures, a listed planned trial
-// is replaced in its place by its substitute (score.mjs slotPlanOf; slot: the planned rep it holds).
+// The planned trials in execution order.
+// #1888: run-order.json alternateConditions true: the conditions of the case at position i (0-based) of rep r run in
+// conditionOrder when r - 1 + i is even and in the reverse order when it is odd, so each condition runs first equally
+// often and the order changes from trial to trial. Without the field the order is as before.
+export const conditionsFor = (order, rep, i) => (order.alternateConditions === true && (rep - 1 + i) % 2 === 1 ? [...order.conditionOrder].reverse() : order.conditionOrder);
+// #1888: run-order.json limit N (a positive integer): only the first N trials of that order are planned (a stage that runs
+// the start of the order, e.g. the 4 trials of a pilot whose cases are the first 2 of caseOrder, with the same cases.json).
+// #1874 resume: with conditions.json environmentFailures, a listed planned trial is replaced in its place by its substitute
+// (score.mjs slotPlanOf; slot: the planned rep it holds).
 export function plannedTrials(order = loadOrder(), runs = loadConditions().runs, conds = null) {
   conds = conds ?? loadConditions();
   const plan = slotPlanOf(conds);
@@ -53,12 +62,12 @@ export function plannedTrials(order = loadOrder(), runs = loadConditions().runs,
   // #1919: conditions.json caseConditions {case: [condition]} runs a listed case only in its conditions (a case not listed
   // runs in every condition, as before; a config without the field is unchanged).
   const allowed = (caseId, condition) => !conds?.caseConditions?.[caseId] || conds.caseConditions[caseId].includes(condition);
-  for (let rep = 1; rep <= runs; rep += 1) for (const caseId of order.caseOrder) for (const condition of order.conditionOrder) {
+  for (let rep = 1; rep <= runs; rep += 1) order.caseOrder.forEach((caseId, i) => { for (const condition of conditionsFor(order, rep, i)) {
     if (!allowed(caseId, condition)) continue;
     const name = plan.slotName(condition, caseId, rep);
     out.push(name === trialName(condition, caseId, rep) ? {condition, case: caseId, rep, name} : {condition, case: caseId, rep: Number(name.split('-').at(-1)), slot: rep, name});
-  }
-  return out;
+  } });
+  return order.limit === undefined ? out : out.slice(0, order.limit);
 }
 
 // Probes (#1817 rule 5, Medium-1): only the probe cells; only before the first planned trial is reserved; rep 1, and rep 2
@@ -100,6 +109,9 @@ export function orderRefusal({condition, caseId, rep, reserved, settled = new Ma
   if (Number(rep) <= conds.runs || slotPlan.substitutes.has(name)) {
     return next && next.name === name ? null : `out of order: the next planned trial is ${next ? next.name : 'none (all planned trials are reserved)'}, not ${name}`;
   }
+  // #1888 review 4-1: conditions.json noReplacements true refuses every replacement (a failed trial is not replaced; the
+  // decision rule counts the cell as short). Without the field the replacements are planned as before.
+  if (conds.noReplacements === true) return `replacement ${name} refused: conditions.json noReplacements (failed trials are not replaced)`;
   if (next) return `replacement ${name} before every planned trial is reserved (next planned: ${next.name})`;
   if (!runsRoot) return `replacement ${name}: the replacement plan needs the runs root`;
   let plan;
@@ -159,7 +171,8 @@ export function completionStatus({runs: scored, reserved, reservations = null, s
   const missingPlanned = plannedList.map((t) => t.name).filter((n) => !reserved.has(n));
   const failed = new Map();
   for (const r of scored) if (plannedSlotOf(r, conds.runs, plan) !== null && r.failure) failed.set(`${r.condition}|${r.case}`, (failed.get(`${r.condition}|${r.case}`) ?? 0) + 1);
-  const required = [...failed].flatMap(([key, k]) => { const [c, id] = key.split('|'); return Array.from({length: k}, (_, j) => trialName(c, id, plan.replacementRep(j + 1))); });
+  // #1888 review 4-1: with noReplacements no replacement is required (none may run).
+  const required = conds.noReplacements === true ? [] : [...failed].flatMap(([key, k]) => { const [c, id] = key.split('|'); return Array.from({length: k}, (_, j) => trialName(c, id, plan.replacementRep(j + 1))); });
   const missingReplacements = required.filter((n) => !reserved.has(n));
   const complete = missingPlanned.length === 0 && missingReplacements.length === 0;
   const stopLine = Number((budget.capUsd - budget.safetyMarginUsd).toFixed(4));

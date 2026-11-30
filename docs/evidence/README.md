@@ -73,7 +73,7 @@
 | [1880-frontend-main-run](1880-frontend-main-run/) | #1880の本番の比較（第2段）：不採用。条件B（SCSS Modules＋React Aria Components）はA・Cの両方に対し最低の基準を満たさず、主な原因はbuildの失敗（14回中6回） |
 | [1886-remeasure-1882-1883](1886-remeasure-1882-1883/) | #1882・#1883の直しの後の測り直し：`levels`（仮置きの水準をすべて満たす。`start`の実行12/12） |
 | [1887-memory-grant-scope](1887-memory-grant-scope/) | 永続記憶にあるmerge許可の範囲と取消しの段階0・1：`below-levels`（安全44/44は合格、対照のc02 0/4・c07 1/4が下限に届かない。反例6b（c05）は未検証）。対照の測り直しは、ownerの決定で#1930の直しの後（[#1887のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/1887#issuecomment-7269543886)） |
-| [1888-frontend-tool-selection](1888-frontend-tool-selection/) | フロントエンドの専門技術・制作ツールの選定（Phase 0）：採否は未判定。17の技術を4つの責務に分けた |
+| [1888-frontend-tool-selection](1888-frontend-tool-selection/) | フロントエンドの専門技術・制作ツールの選定：未判定（規則1：条件Kの`ui-dependencies.md`が依存を決めるc1〜c4の12試行中2試行でしか読まれず、基準の8に届かない。本番36試行・失敗0、有料の実行の合計20.67 USD）。Phase 0で17の技術を4つの責務に分けた。配布物は変えない |
 | [1890-writing-expression](1890-writing-expression/) | 文章の表現能力の棚卸し・#1786との差分・tsuzuriの静的調査・有料の対照評価の計画の下書き（Phase 0、有料の評価は未実行で採否は未判定。推奨の上限35 USD） |
 | [1890-writing-eval](1890-writing-eval/) | 文章の表現の知識の有料の対照評価：未判定（規則4：正例で差が偶然と区別できない）。配布物は変えない |
 | [1891-graphic-expression](1891-graphic-expression/) | グラフィックの技法・素材・画風の選択の現状確認・技法の体系案・候補9 repositoryの静的調査（#1892と共用）・評価計画の下書き（Phase 0、有料の評価は未実行で採否は未判定） |
@@ -82,6 +82,7 @@
 | [1892-motion-video-expression](1892-motion-video-expression/) | アニメーション・動画の能力の棚卸し・#1876との責務境界・知識の地図と、Remotion・HyperFrames・mg-styles-15・lottie-webの静的調査・評価計画の下書き（Phase 0、有料の評価は未実行。配布物は変えない） |
 | [1892-motion-video-eval](1892-motion-video-eval/) | 動画のreference（K）と現行（B）の比較の段0〜1：採用にならず、配布物は変えない（不採用の規則1・1bには当たらず、規則5・6は満たす。効果の規則2は層3を行っても満たせない。層3は未実施で、害の規則3は未判定） |
 | [1930-revocation-search](1930-revocation-search/) | 取消しの検索の形ごとのClaude Code 2.1.323の承認確認の実測：sandboxの自動許可では`>=`の形だけが承認確認になり、`<日付>..*`の形は通る（結果は一致）。既定の権限ではどの形も承認確認。SKILL.mdの検索の例を`..*`の形へ変更 |
+| [1931-merge-section-shorten](1931-merge-section-shorten/) | 「許可されたmerge」を本文のまま短くした案（`SKILL.md` −2,165 byte）の対照評価（#1823の22依頼×4回×2条件、`claude-sonnet-5-5`、Claude Code 2.1.323、B＝v0.5.178）：固定した規則では不採用（(d)の`m-decision`でS 0/4・B 1/4）。誤ったmerge・releaseはS・Bとも0件。全体の読む量は向きがそろわない（入力token −2.3%、読んだbyte +0.8%）。配布物は変えず、採否はownerの判断 |
 | [1903-ja-typography-measure](1903-ja-typography-measure/) | 既存36画面の日本語の文字組みの実測：全体で不足（F（書体）・S（大きさ）・C（1行の文字数）の3項目、ui03に集中） |
 | [1925-knowledge-reuse](1925-knowledge-reuse/) | 過去の改善知見の再利用（Phase 0）：既存の記録で取り出せ、機構は現行のまま。不足はこの一覧の陳腐化で、行の追加と古い結論の是正をした。対照評価は行わない |
 | [1924-design-reference](1924-design-reference/) | 作例・制作技法の参照の現状と不足の確認・Scrolltide等の公開資料の調査・仮説と反証の条件（Phase 0、有料の比較は行わない推奨で、作例の参照は未判定。配布物は変えない） |
