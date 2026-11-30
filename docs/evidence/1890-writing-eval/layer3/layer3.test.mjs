@@ -3,6 +3,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -79,4 +80,73 @@ test('deliberation: reasons, outcome, prompt and answers', () => {
   assert.equal(rows[0].revised.codex, false);
   assert.equal(rows[3].outcome, 'missing');
   assert.equal(rows[0].reasons.fable, 'x');
+});
+
+// Layer-3 review M-3: the decide mode feeds the judges' answers to the fixed decide.mjs; run refusals; record fields.
+import {initialProblems} from './deliberate.mjs';
+const DCASES = ['W1', 'W2', 'W4', 'W5', 'W3', 'W6', 'W7'];
+function syntheticResults(dir) {
+  const runsRows = DCASES.flatMap((c) => [1, 2, 3].flatMap((r) => ['K', 'B'].map((cond) => ({condition: cond, case: c, run: r, counted: true, costUsd: 0.3, report: {reads: {'writing-reference': cond === 'K'}}}))));
+  const pairs = {};
+  DCASES.forEach((c, i) => [1, 2, 3].forEach((r) => { pairs[`P${i}${r}`] = {case: c, rep: r, A: 'K', B: 'B'}; }));
+  const w = (f, o) => fs.writeFileSync(path.join(dir, f), JSON.stringify(o));
+  w('judge.json', {judgement: {verdict: 'meets-levels', reason: null}});
+  w('runs.json', runsRows);
+  w('layer1.json', {results: runsRows.map((r) => ({trial: `${r.condition}-${r.case}-${r.run}`, machine: [], candidates: []}))});
+  w('layer1-confirm.json', {});
+  w('owner-key.json', {schema: 'asc-pair-key/v1', pairs});
+  w('layer3-commit.json', {pairsSha256: 'abc'});
+  w('owner-answers.json', {answers: Object.fromEntries(Object.keys(pairs).map((id) => [id, 'B']))});
+  return Object.keys(pairs);
+}
+const dl = (args) => spawnSync(process.execPath, [path.join(here, 'deliberate.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_EVAL_ALLOW_PAID: ''}});
+
+test('deliberation decide: the judges\' answers replace owner-answers.json in a copy; skip counts as same; the pairs sha is checked', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-1890-l3t-'));
+  try {
+    const res = path.join(d, 'results'); fs.mkdirSync(res);
+    const ids = syntheticResults(res);
+    // K on every positive pair (W1, W2, W4, W5 are P0x..P3x): effect, adopted at rule 5; harm pairs skip.
+    const answers = Object.fromEntries(ids.map((id) => [id, Number(id[1]) <= 3 ? 'A' : 'skip']));
+    fs.writeFileSync(path.join(d, 'answers.json'), JSON.stringify({schema: 'asc-1890-owner-answers/v1', pairsSha256: 'abc', answers}));
+    const r = dl(['decide', '--results', res, '--answers', path.join(d, 'answers.json'), '--out', path.join(d, 'decision.json')]);
+    assert.equal(r.status, 0, r.stderr);
+    const dec = JSON.parse(fs.readFileSync(path.join(d, 'decision.json'), 'utf8'));
+    assert.equal(dec.conclusion, '採用');
+    assert.equal(dec.owner.k, 12);
+    assert.equal(dec.owner.bMinusK, 0);
+    assert.equal(dec.pairs.filter((x) => x.chose === 'same').length, 9);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(res, 'owner-answers.json'), 'utf8')).answers.P01, 'B', 'the results directory is not changed');
+    fs.writeFileSync(path.join(d, 'answers.json'), JSON.stringify({pairsSha256: 'other', answers}));
+    assert.equal(dl(['decide', '--results', res, '--answers', path.join(d, 'answers.json'), '--out', path.join(d, 'x.json')]).status, 3);
+    fs.writeFileSync(path.join(d, 'answers.json'), JSON.stringify({pairsSha256: 'abc', answers: {...answers, P01: 'X'}}));
+    assert.notEqual(dl(['decide', '--results', res, '--answers', path.join(d, 'answers.json'), '--out', path.join(d, 'y.json')]).status, 0, 'a failing decide.mjs is not 0');
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
+test('deliberation run: refused without the paid flag, the designation or recorded initial answers; initial records follow the procedure', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-1890-l3r-'));
+  try {
+    const pf = path.join(d, 'pairs.json');
+    fs.writeFileSync(pf, JSON.stringify({schema: 'asc-pairs/v1', question: 'q', pairs: [{id: 'P1', brief: 'b', a: 'x', b: 'y'}]}));
+    const work = path.join(d, 'work'); fs.mkdirSync(work);
+    const cal = path.join(d, 'cal.json');
+    fs.writeFileSync(cal, JSON.stringify({evaluators: {codex: {resolvedModel: ['m'], cliVersion: 'v'}}}));
+    const base = ['run', '--pairs', pf, '--codex-calibration', cal, '--out', path.join(d, 'o.jsonl'), '--work', work, '--token-file', pf, '--cap-usd', '1', '--fable-model', 'claude-fable-5-2', '--codex-model', 'm'];
+    assert.match(dl(base).stderr, /ASC_EVAL_ALLOW_PAID/);
+    const paid = (args) => spawnSync(process.execPath, [path.join(here, 'deliberate.mjs'), ...args], {encoding: 'utf8', env: {...process.env, ASC_EVAL_ALLOW_PAID: '1'}});
+    assert.match(paid(base).stderr, /fable-designation/);
+    const sha = crypto.createHash('sha256').update(fs.readFileSync(pf)).digest('hex');
+    const ini = path.join(d, 'ini.jsonl');
+    fs.writeFileSync(ini, [1, 2].map((rep) => JSON.stringify({id: 'P1', rep, evaluator: 'codex', model: 'm', resolvedModel: ['m'], cliVersion: 'v', swapped: rep === 2, choice: 'A', pairsSha256: sha})).join('\n') + '\n');
+    const r = paid([...base, '--fable-designation', 'owner designation reference', '--initial', ini]);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /fable P1 rep 1 has no recorded initial answer/);
+    assert.equal(fs.existsSync(path.join(d, 'o.jsonl')), false);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+  const ok = {fable: [{id: 'P1', rep: 1, model: 'claude-fable-5-2', fableDesignation: 'owner designation ref', swapped: false}, {id: 'P1', rep: 2, model: 'claude-fable-5-2', fableDesignation: 'owner designation ref', swapped: true}],
+    codex: [{id: 'P1', rep: 1, resolvedModel: ['m'], cliVersion: 'v', swapped: false, choice: 'A'}]};
+  assert.deepEqual(initialProblems(ok, {fableModels: ['claude-fable-5-2'], codex: {resolvedModel: ['m'], cliVersion: 'v'}}), []);
+  const bad = {fable: [{...ok.fable[0], swapped: true}, {...ok.fable[1], fableDesignation: null}], codex: [{...ok.codex[0], cliVersion: 'w'}]};
+  assert.equal(initialProblems(bad, {fableModels: ['claude-fable-5-2'], codex: {resolvedModel: ['m'], cliVersion: 'v'}}).length, 3);
 });

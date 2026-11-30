@@ -238,3 +238,24 @@ test('pair-judge #1890: a Fable run without --fable-designation is refused befor
     assert.equal(fs.existsSync(path.join(d, 'out.jsonl')), false);
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
+
+test('pair-judge #1890: --record-answer keeps the answer and a Fable record carries the designation (stub claude)', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-pj-stub-'));
+  try {
+    const bin = path.join(d, 'bin'); fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\ncat >/dev/null\nprintf \'%s\' \'{"result":"理由です。\\n{\\"choice\\":\\"A\\"}","total_cost_usd":0.01,"modelUsage":{"claude-fable-5-2":{}}}\'\n', {mode: 0o755});
+    const work = path.join(d, 'work'); fs.mkdirSync(work);
+    fs.writeFileSync(path.join(d, 'pairs.json'), JSON.stringify({schema: 'asc-pairs/v1', question: 'q', pairs: [{id: 'p1', brief: 'b', a: 'x', b: 'y'}]}));
+    fs.writeFileSync(path.join(d, 'token'), 't');
+    const out = path.join(d, 'out.jsonl');
+    const r = spawnSync(process.execPath, [path.join(here, '..', 'pair-judge.mjs'), 'run', '--pairs', path.join(d, 'pairs.json'), '--evaluator', 'claude', '--model', 'claude-fable-5-2',
+      '--fable-designation', 'owner designation reference', '--record-answer', '--swap-even-reps', '--reps', '2', '--out', out, '--work', work, '--token-file', path.join(d, 'token'), '--cap-usd', '1'],
+    {encoding: 'utf8', env: {...process.env, ASC_EVAL_ALLOW_PAID: '1', PATH: `${bin}:${process.env.PATH}`}});
+    assert.equal(r.status, 0, r.stderr);
+    const recs = fs.readFileSync(out, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(recs.length, 2);
+    assert.match(recs[0].answer, /理由です。/);
+    assert.equal(recs[0].fableDesignation, 'owner designation reference');
+    assert.deepEqual(recs.map((x) => [x.rawChoice, x.choice, x.swapped]), [['A', 'A', false], ['A', 'B', true]]);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});

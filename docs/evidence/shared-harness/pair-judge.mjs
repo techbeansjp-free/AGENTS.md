@@ -156,6 +156,9 @@ export function callOnce({evaluator, model, prompt, work, tokenFile, codexModel 
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 }
 
+// A usage-limit answer (#1890 layer-3 review M-1) stops the run without a record: it is the environment, not the judge.
+export const usageLimited = (error) => /limit|usage|quota/i.test(String(error ?? ''));
+
 export const recordsOf = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 
 function main() {
@@ -193,10 +196,10 @@ function main() {
       if (cap != null && spent >= cap) { console.error(`stopped: spent ${spent.toFixed(4)} >= cap ${cap}`); process.exit(4); }
       const shown = presented(pair, rep, swap);
       const res = callOnce({evaluator, model, prompt: buildPrompt(file.question, shown), work, tokenFile: opt('--token-file'), codexModel, fableDesignation, recordAnswer});
+      if (res.error && usageLimited(res.error)) { console.error(`stopped: the evaluator reported a usage limit (${pair.id} rep ${rep} not recorded; a resumed run calls it again)`); process.exit(5); }
       const rec = {id: pair.id, rep, evaluator, model: evaluator === 'claude' ? model : codexModel, ...(cliVersion ? {cliVersion} : {}), ...(evaluator === 'claude' && isFable(model) ? {fableDesignation} : {}), pairsSha256: pairsSha, work: path.resolve(work), swapped: shown.swapped, at: new Date().toISOString(), ...res, rawChoice: res.choice, choice: unswap(res.choice, shown.swapped)};
       fs.appendFileSync(out, JSON.stringify(rec) + '\n');
       console.log(`${pair.id} rep${rep} ${evaluator}: ${res.choice ?? 'invalid'}${res.costUsd != null ? ` ${res.costUsd.toFixed(4)} USD` : ''}${res.error ? ` ERROR ${res.error}` : ''}`);
-      if (res.error && /limit|usage|quota/i.test(res.error)) { console.error('stopped: the evaluator reported a usage limit'); process.exit(5); }
     }
   }
 }

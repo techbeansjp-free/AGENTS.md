@@ -6,18 +6,21 @@
 // Usage:
 //   node deliberate.mjs run --pairs <layer3-pairs.json> --initial <fable.jsonl> --initial <codex.jsonl> --out <delib.jsonl>
 //        --work <empty-dir> --token-file <path> --cap-usd X --fable-model claude-fable-5-2 --fable-designation <ref>
-//        --codex-model <m>   (ASC_EVAL_ALLOW_PAID=1; a pair/evaluator already recorded is skipped, so a stopped run resumes)
+//        --codex-model <m> --codex-calibration <layer2-calibration.json>   (ASC_EVAL_ALLOW_PAID=1; a pair/evaluator already
+//        recorded is skipped, so a stopped run resumes; a usage-limit answer is not recorded and stops the run)
 //   node deliberate.mjs answers --pairs <layer3-pairs.json> --initial <jsonl>... --delib <delib.jsonl> --out <answers.json>
-//        --summary <summary.json>   (the summary holds choices, short reasons and sha256s, no full answers)
+//        --summary <summary.json> --codex-calibration <layer2-calibration.json>   (the summary holds choices, short reasons and sha256s, no full answers)
 //   node deliberate.mjs decide --results <config/results> --answers <answers.json> --out <decision.json>
-//        (runs the fixed decide.mjs on a copy of the results with the judges' answers as its layer-3 input)
+//        (runs the fixed decide.mjs on a copy of the results with the judges' answers as its layer-3 input; the answers'
+//        pairsSha256 must be the one of results/layer3-commit.json)
+// Both run and answers check the initial records (initialProblems) and refuse records of another pairs file.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {callOnce, parseChoice, recordsOf, pairsProblems, designationOk, codexVersion} from '../../shared-harness/pair-judge.mjs';
+import {callOnce, recordsOf, pairsProblems, designationOk, codexVersion, usageLimited, FABLE_MODELS} from '../../shared-harness/pair-judge.mjs';
 import {placementProblems} from '../../shared-harness/guard.mjs';
 import {REPO_ROOT} from '../../shared-harness/config.mjs';
 
@@ -64,6 +67,18 @@ export function outcomeOf(f, c) {
   return 'skip';
 }
 
+// The initial records follow the procedure (review L-2): rep 2 swapped, rep 1 not; Fable only as FABLE_MODELS with a
+// designation; Codex with the calibrated model and cli (when the calibration record is given).
+export function initialProblems(initial, {fableModels, codex = null}) {
+  const p = [];
+  for (const j of JUDGES) for (const r of initial[j]) {
+    if (r.swapped !== (r.rep === 2)) p.push(`${j} ${r.id} rep ${r.rep}: swapped ${r.swapped}`);
+    if (j === 'fable' && (!fableModels.includes(r.model) || !designationOk(r.fableDesignation))) p.push(`${j} ${r.id} rep ${r.rep}: model ${r.model} or designation`);
+    if (j === 'codex' && codex && r.choice != null && (JSON.stringify(r.resolvedModel) !== JSON.stringify(codex.resolvedModel) || r.cliVersion !== codex.cliVersion)) p.push(`${j} ${r.id} rep ${r.rep}: model ${JSON.stringify(r.resolvedModel)} cli ${r.cliVersion}`);
+  }
+  return p;
+}
+
 function initialByJudge(files) {
   const by = {fable: [], codex: []};
   for (const f of files) for (const r of recordsOf(f)) { const j = judgeOf(r); if (j) by[j].push(r); }
@@ -90,7 +105,11 @@ function main() {
   const opt = (k) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : null; };
   const opts = (k) => rest.flatMap((v, i) => (rest[i - 1] === k ? [v] : []));
   if (mode === 'decide') {
-    const res = path.resolve(opt('--results')), d = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-1890-l3d-'));
+    const res = path.resolve(opt('--results'));
+    const ans = JSON.parse(fs.readFileSync(path.resolve(opt('--answers')), 'utf8'));
+    const commit = JSON.parse(fs.readFileSync(path.join(res, 'layer3-commit.json'), 'utf8'));
+    if (ans.pairsSha256 !== commit.pairsSha256) { console.error(`refused: answers for pairs ${ans.pairsSha256}, committed ${commit.pairsSha256}`); process.exit(3); }
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-1890-l3d-'));
     let status = 1;
     try {
       for (const f of fs.readdirSync(res)) if (f !== 'owner-answers.json') fs.symlinkSync(path.join(res, f), path.join(d, f));
@@ -107,8 +126,13 @@ function main() {
   const pairsSha = sha(fs.readFileSync(pairsFile));
   const initial = initialByJudge(opts('--initial'));
   for (const j of JUDGES) for (const r of initial[j]) if (r.pairsSha256 !== pairsSha) { console.error(`${j} ${r.id}: initial record of another pairs file`); process.exit(3); }
+  if (!opt('--codex-calibration')) { console.error('refused: --codex-calibration is required'); process.exit(3); }
+  const procedure = initialProblems(initial, {fableModels: FABLE_MODELS, codex: JSON.parse(fs.readFileSync(opt('--codex-calibration'), 'utf8')).evaluators.codex});
+  if (procedure.length) { console.error(`initial records refused: ${procedure.join('; ')}`); process.exit(3); }
   if (mode === 'answers') {
     const delib = recordsOf(opt('--delib'));
+    const bad = delib.filter((r) => r.pairsSha256 !== pairsSha).map((r) => `${r.id}/${r.judge}`);
+    if (bad.length) { console.error(`deliberation records of another pairs file: ${bad.join(', ')}`); process.exit(3); }
     const {answers, rows} = answersOf(pairs, initial, delib);
     const fileSha = (f) => sha(fs.readFileSync(f));
     fs.writeFileSync(opt('--out'), JSON.stringify({schema: 'asc-1890-owner-answers/v1', judges: 'fable+codex (owner designation 2026-11-30)', recordedAt: new Date().toISOString(), pairsSha256: pairsSha, answers}, null, 1) + '\n');
@@ -144,11 +168,11 @@ function main() {
     const prompt = deliberationPrompt(pairs.question, p, own, other);
     const res = j === 'fable' ? callOnce({evaluator: 'claude', model: fableModel, prompt, work, tokenFile: opt('--token-file'), fableDesignation, recordAnswer: true})
       : callOnce({evaluator: 'codex', prompt, work, codexModel, recordAnswer: true});
+    if (res.error && usageLimited(res.error)) { console.error(`stopped: the evaluator reported a usage limit (${p.id} ${j} not recorded; a resumed run calls it again)`); process.exit(5); }
     const rec = {id: p.id, judge: j, phase: 'deliberation', evaluator: j === 'fable' ? 'claude' : 'codex', model: j === 'fable' ? fableModel : codexModel, ...(j === 'fable' ? {fableDesignation} : {cliVersion}),
       pairsSha256: pairsSha, promptSha256: sha(prompt), at: new Date().toISOString(), ...res};
     fs.appendFileSync(out, JSON.stringify(rec) + '\n');
     console.log(`${p.id} ${j}: ${res.choice ?? 'invalid'}${res.costUsd != null ? ` ${res.costUsd.toFixed(4)} USD` : ''}${res.error ? ` ERROR ${res.error}` : ''}`);
-    if (res.error && /limit|usage|quota/i.test(res.error)) { console.error('stopped: the evaluator reported a usage limit'); process.exit(5); }
   }
 }
 

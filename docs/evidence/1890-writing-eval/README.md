@@ -19,7 +19,7 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 
 ## 状態
 
-計画を固定（commit `8838959f`、`config/results/fixation.json`）し、probe 2回・生成42試行・層1・層2の適用まで実行した。**結論は未判定（規則0：層3の答えが無い）。** 層3の判断者は、ownerの決定（下の節）でFableとCodexの協議に替えた（[config/plan-change-layer3.md](config/plan-change-layer3.md)）。この手順はまだ実行していない。
+計画を固定（commit `8838959f`、`config/results/fixation.json`）し、probe 2回・生成42試行・層1・層2の適用まで実行した。**結論は未判定（規則0：層3の答えが無い）。** 層3の判断者は、ownerの決定（下の節）でFableとCodexの協議に替えた（[config/plan-change-layer3.md](config/plan-change-layer3.md)）。この手順は、Fableのprobe（校正の組1つ）の他はまだ実行していない。
 
 ## ownerの決定（2026-11-30）
 
@@ -87,8 +87,9 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 | 層1の伏せた確かめ（サブエージェント、opus） | 未記録（Hostの報告なし、81,367 token） | 22.9084 |
 | 結果の独立レビュー（opus） | 2.0250 | 24.9334 |
 | 層3の判断者の変更：Fableのprobe（校正の組P6060を1回、`claude-fable-5-2`） | 0.0912 | 25.0246 |
+| 層3の計画の変更の独立レビュー（opus、条件付き：M-1〜3を是正） | 1.0295 | 26.0541 |
 
-Codexの呼出し（校正108回・適用42回）は費用の報告が無い（ChatGPTの契約の内）。停止の線は、計画の変更で38 USD（上限40 USD）に変えた（[config/plan-change-layer3.md](config/plan-change-layer3.md)、#1890のcomment 7264980098）。残りは12.98 USD（未記録の項目を除く。2026-11-30、Fableのprobeの後）。
+Codexの呼出し（校正108回・適用42回）は費用の報告が無い（ChatGPTの契約の内）。停止の線は、計画の変更で38 USD（上限40 USD）に変えた（[config/plan-change-layer3.md](config/plan-change-layer3.md)、#1890のcomment 7264980098）。残りは11.95 USD（未記録の項目を除く。2026-11-30、計画の変更のレビューの後）。
 
 ## 生の記録の保管（commitしない）
 
