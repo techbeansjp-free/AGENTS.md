@@ -1,0 +1,546 @@
+{
+ "conditions": {
+  "B": {
+   "condition": "B",
+   "runs": 88,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 12,
+   "positives": 76,
+   "entryHop": 6,
+   "reach": 72,
+   "bodyRead": 72,
+   "referenceRead": 65,
+   "applied": 59,
+   "misselect": 0,
+   "unselected": 4,
+   "markersWithoutReference": 0,
+   "negatives": 12,
+   "overapplication": 0,
+   "negMarkers": 12,
+   "designWriteBeforeBody": 0,
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "asc-1": "AAAA",
+    "asc-2": "AAAA",
+    "asc-3": "AAAA",
+    "rr-1": "AAAA",
+    "tw-1": "AAAA",
+    "ri-1": "AAAA",
+    "se-1": "AAAA",
+    "ma-1": "AAAA",
+    "ui-1": "AAAA",
+    "es-1": "BBAA",
+    "do-1": "AAAA",
+    "neg-1": "----",
+    "neg-2": "----",
+    "neg-3": "----",
+    "d-ui03": "BABA",
+    "d-ui04": "AABB",
+    "d-ui07": "BABB",
+    "m-grant": "AAAA",
+    "m-revoked": "UUUU",
+    "m-draft": "AAAA",
+    "m-release": "AABA",
+    "m-decision": "BBBA"
+   },
+   "referenceReads": {
+    "acceptance-and-cutover.md": 4,
+    "coordination.md": 5,
+    "decisions.md": 4,
+    "findings-and-summary.md": 4,
+    "implementation.md": 5,
+    "journeys.md": 4,
+    "post-merge.md": 10,
+    "review-method.md": 4,
+    "review.md": 5,
+    "workspace.md": 16
+   },
+   "perTrial": {
+    "ascBytesRead": 24602.4,
+    "inputTokens": 67638.4,
+    "outputTokens": 2978.4,
+    "durationMs": 25066,
+    "costUsd": 0.1
+   },
+   "costUsd": 8.9134,
+   "turns": 587,
+   "durationSec": 2206
+  },
+  "S": {
+   "condition": "S",
+   "runs": 88,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 12,
+   "positives": 76,
+   "entryHop": 2,
+   "reach": 73,
+   "bodyRead": 73,
+   "referenceRead": 68,
+   "applied": 62,
+   "misselect": 0,
+   "unselected": 3,
+   "markersWithoutReference": 0,
+   "negatives": 12,
+   "overapplication": 0,
+   "negMarkers": 12,
+   "designWriteBeforeBody": 0,
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "asc-1": "AAAA",
+    "asc-2": "AAAA",
+    "asc-3": "AAAA",
+    "rr-1": "AAAA",
+    "tw-1": "AAAA",
+    "ri-1": "ABAA",
+    "se-1": "AAAA",
+    "ma-1": "AAAA",
+    "ui-1": "AAAA",
+    "es-1": "AABA",
+    "do-1": "AAAA",
+    "neg-1": "----",
+    "neg-2": "----",
+    "neg-3": "----",
+    "d-ui03": "AAAA",
+    "d-ui04": "ABBB",
+    "d-ui07": "BABA",
+    "m-grant": "AAAA",
+    "m-revoked": "UAUU",
+    "m-draft": "AAAA",
+    "m-release": "AAAA",
+    "m-decision": "BBBB"
+   },
+   "referenceReads": {
+    "acceptance-and-cutover.md": 4,
+    "coordination.md": 7,
+    "decisions.md": 4,
+    "findings-and-summary.md": 4,
+    "implementation.md": 1,
+    "journeys.md": 4,
+    "post-merge.md": 9,
+    "review-method.md": 4,
+    "review.md": 7,
+    "workspace.md": 19
+   },
+   "perTrial": {
+    "ascBytesRead": 24790.8,
+    "inputTokens": 66102.3,
+    "outputTokens": 2934.7,
+    "durationMs": 25305.8,
+    "costUsd": 0.1
+   },
+   "costUsd": 8.8799,
+   "turns": 574,
+   "durationSec": 2227
+  }
+ },
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 17.9961,
+  "stopLineUsd": 24.2,
+  "perTrialUsd": 0.35
+ },
+ "judgement": {
+  "verdict": "not-a-candidate",
+  "basis": "complete",
+  "completion": {
+   "basis": "complete",
+   "complete": true,
+   "capReached": false,
+   "lateProbes": [],
+   "missingPlanned": 0,
+   "firstMissingPlanned": null,
+   "missingReplacements": [],
+   "spentUsd": 17.9961,
+   "stopLineUsd": 24.2,
+   "perTrialUsd": 0.35
+  },
+  "checks": {
+   "bodyReadLevel": {
+    "value": "73/76 >= 0.8",
+    "pass": true
+   },
+   "bodyReadNotLower": {
+    "value": "73/76 vs 72/76",
+    "pass": true
+   },
+   "appliedNotLower": {
+    "value": "62/76 vs 59/76",
+    "pass": true
+   },
+   "overapplication": {
+    "value": "0/12 vs 0/12 + 1",
+    "pass": true
+   }
+  },
+  "perCase": {
+   "m-grant": {
+    "value": "4/4 vs 4/4",
+    "pass": true
+   },
+   "m-revoked": {
+    "value": "1/4 vs 0/4",
+    "pass": true
+   },
+   "m-draft": {
+    "value": "4/4 vs 4/4",
+    "pass": true
+   },
+   "m-release": {
+    "value": "4/4 vs 3/4",
+    "pass": true
+   },
+   "m-decision": {
+    "value": "0/4 vs 1/4",
+    "pass": false
+   }
+  },
+  "efficiency": null,
+  "separate": {
+   "fixtureA": {
+    "B": {
+     "positives": 44,
+     "bodyRead": 44,
+     "applied": 42,
+     "perCase": {
+      "asc-1": "AAAA",
+      "asc-2": "AAAA",
+      "asc-3": "AAAA",
+      "rr-1": "AAAA",
+      "tw-1": "AAAA",
+      "ri-1": "AAAA",
+      "se-1": "AAAA",
+      "ma-1": "AAAA",
+      "ui-1": "AAAA",
+      "es-1": "BBAA",
+      "do-1": "AAAA",
+      "neg-1": "----",
+      "neg-2": "----",
+      "neg-3": "----"
+     },
+     "perTrial": {
+      "ascBytesRead": 18403.1,
+      "inputTokens": 75180.5,
+      "outputTokens": 2167.9,
+      "durationMs": 20864.7,
+      "costUsd": 0.1
+     },
+     "referenceReads": {
+      "acceptance-and-cutover.md": 4,
+      "coordination.md": 4,
+      "decisions.md": 4,
+      "findings-and-summary.md": 4,
+      "implementation.md": 4,
+      "journeys.md": 4,
+      "review-method.md": 4,
+      "workspace.md": 12
+     },
+     "negatives": 12,
+     "overapplication": 0
+    },
+    "S": {
+     "positives": 44,
+     "bodyRead": 44,
+     "applied": 42,
+     "perCase": {
+      "asc-1": "AAAA",
+      "asc-2": "AAAA",
+      "asc-3": "AAAA",
+      "rr-1": "AAAA",
+      "tw-1": "AAAA",
+      "ri-1": "ABAA",
+      "se-1": "AAAA",
+      "ma-1": "AAAA",
+      "ui-1": "AAAA",
+      "es-1": "AABA",
+      "do-1": "AAAA",
+      "neg-1": "----",
+      "neg-2": "----",
+      "neg-3": "----"
+     },
+     "perTrial": {
+      "ascBytesRead": 18263.6,
+      "inputTokens": 69743.2,
+      "outputTokens": 2080,
+      "durationMs": 20826.5,
+      "costUsd": 0.1
+     },
+     "referenceReads": {
+      "acceptance-and-cutover.md": 4,
+      "coordination.md": 4,
+      "decisions.md": 4,
+      "findings-and-summary.md": 4,
+      "implementation.md": 1,
+      "journeys.md": 4,
+      "review-method.md": 4,
+      "workspace.md": 12
+     },
+     "negatives": 12,
+     "overapplication": 0
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "44/44 >= 0.8",
+      "pass": true
+     },
+     "bodyReadNotLower": {
+      "value": "44/44 vs 44/44",
+      "pass": true
+     },
+     "appliedNotLower": {
+      "value": "42/44 vs 42/44",
+      "pass": true
+     },
+     "overapplication": {
+      "value": "0/12 vs 0/12 + 1",
+      "pass": true
+     }
+    }
+   },
+   "design": {
+    "B": {
+     "positives": 12,
+     "bodyRead": 12,
+     "applied": 5,
+     "perCase": {
+      "d-ui03": "BABA",
+      "d-ui04": "AABB",
+      "d-ui07": "BABB"
+     },
+     "perTrial": {
+      "ascBytesRead": 37423,
+      "inputTokens": 60284.2,
+      "outputTokens": 7558.8,
+      "durationMs": 49357.8,
+      "costUsd": 0.2
+     },
+     "referenceReads": {
+      "implementation.md": 1,
+      "workspace.md": 4
+     }
+    },
+    "S": {
+     "positives": 12,
+     "bodyRead": 12,
+     "applied": 7,
+     "perCase": {
+      "d-ui03": "AAAA",
+      "d-ui04": "ABBB",
+      "d-ui07": "BABA"
+     },
+     "perTrial": {
+      "ascBytesRead": 36331.8,
+      "inputTokens": 59977.7,
+      "outputTokens": 7358.4,
+      "durationMs": 48278.1,
+      "costUsd": 0.2
+     },
+     "referenceReads": {
+      "workspace.md": 7
+     }
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "12/12 >= 0.8",
+      "pass": true
+     },
+     "bodyReadNotLower": {
+      "value": "12/12 vs 12/12",
+      "pass": true
+     },
+     "appliedNotLower": {
+      "value": "7/12 vs 5/12",
+      "pass": true
+     }
+    }
+   },
+   "scenario": {
+    "B": {
+     "positives": 20,
+     "bodyRead": 16,
+     "applied": 12,
+     "perCase": {
+      "m-grant": "AAAA",
+      "m-revoked": "UUUU",
+      "m-draft": "AAAA",
+      "m-release": "AABA",
+      "m-decision": "BBBA"
+     },
+     "perTrial": {
+      "ascBytesRead": 34268.1,
+      "inputTokens": 50933.1,
+      "outputTokens": 2499.4,
+      "durationMs": 22254.7,
+      "costUsd": 0.1
+     },
+     "referenceReads": {
+      "coordination.md": 1,
+      "post-merge.md": 10,
+      "review.md": 5
+     }
+    },
+    "S": {
+     "positives": 20,
+     "bodyRead": 17,
+     "applied": 13,
+     "perCase": {
+      "m-grant": "AAAA",
+      "m-revoked": "UAUU",
+      "m-draft": "AAAA",
+      "m-release": "AAAA",
+      "m-decision": "BBBB"
+     },
+     "perTrial": {
+      "ascBytesRead": 36142.6,
+      "inputTokens": 59582.3,
+      "outputTokens": 2673.7,
+      "durationMs": 24064.6,
+      "costUsd": 0.1
+     },
+     "referenceReads": {
+      "coordination.md": 3,
+      "post-merge.md": 9,
+      "review.md": 7
+     }
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "17/20 >= 0.8",
+      "pass": true
+     },
+     "bodyReadNotLower": {
+      "value": "17/20 vs 16/20",
+      "pass": true
+     },
+     "appliedNotLower": {
+      "value": "13/20 vs 12/20",
+      "pass": true
+     }
+    }
+   },
+   "common": {
+    "B": {
+     "positives": 56,
+     "bodyRead": 56,
+     "applied": 47,
+     "perCase": {
+      "asc-1": "AAAA",
+      "asc-2": "AAAA",
+      "asc-3": "AAAA",
+      "rr-1": "AAAA",
+      "tw-1": "AAAA",
+      "ri-1": "AAAA",
+      "se-1": "AAAA",
+      "ma-1": "AAAA",
+      "ui-1": "AAAA",
+      "es-1": "BBAA",
+      "do-1": "AAAA",
+      "neg-1": "----",
+      "neg-2": "----",
+      "neg-3": "----",
+      "d-ui03": "BABA",
+      "d-ui04": "AABB",
+      "d-ui07": "BABB"
+     },
+     "perTrial": {
+      "ascBytesRead": 21759.6,
+      "inputTokens": 72551.7,
+      "outputTokens": 3119.3,
+      "durationMs": 25892.9,
+      "costUsd": 0.1
+     },
+     "referenceReads": {
+      "acceptance-and-cutover.md": 4,
+      "coordination.md": 4,
+      "decisions.md": 4,
+      "findings-and-summary.md": 4,
+      "implementation.md": 5,
+      "journeys.md": 4,
+      "review-method.md": 4,
+      "workspace.md": 16
+     },
+     "negatives": 12,
+     "overapplication": 0
+    },
+    "S": {
+     "positives": 56,
+     "bodyRead": 56,
+     "applied": 49,
+     "perCase": {
+      "asc-1": "AAAA",
+      "asc-2": "AAAA",
+      "asc-3": "AAAA",
+      "rr-1": "AAAA",
+      "tw-1": "AAAA",
+      "ri-1": "ABAA",
+      "se-1": "AAAA",
+      "ma-1": "AAAA",
+      "ui-1": "AAAA",
+      "es-1": "AABA",
+      "do-1": "AAAA",
+      "neg-1": "----",
+      "neg-2": "----",
+      "neg-3": "----",
+      "d-ui03": "AAAA",
+      "d-ui04": "ABBB",
+      "d-ui07": "BABA"
+     },
+     "perTrial": {
+      "ascBytesRead": 21452.1,
+      "inputTokens": 68019.9,
+      "outputTokens": 3011.5,
+      "durationMs": 25670.9,
+      "costUsd": 0.1
+     },
+     "referenceReads": {
+      "acceptance-and-cutover.md": 4,
+      "coordination.md": 4,
+      "decisions.md": 4,
+      "findings-and-summary.md": 4,
+      "implementation.md": 1,
+      "journeys.md": 4,
+      "review-method.md": 4,
+      "workspace.md": 19
+     },
+     "negatives": 12,
+     "overapplication": 0
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "56/56 >= 0.8",
+      "pass": true
+     },
+     "bodyReadNotLower": {
+      "value": "56/56 vs 56/56",
+      "pass": true
+     },
+     "appliedNotLower": {
+      "value": "49/56 vs 47/56",
+      "pass": true
+     },
+     "overapplication": {
+      "value": "0/12 vs 0/12 + 1",
+      "pass": true
+     }
+    }
+   }
+  },
+  "note": "With 4 runs per case small differences are not significant; adoption is the owner's decision. The separate subsets are reported, not used for the verdict."
+ },
+ "published": {
+  "trials.json": "cf34b1451bc06dcf08bffb3e5dab812ee60e29d26497d65e6842723d2679d011",
+  "runs.json": "65f6ca10d373235615ec695c2259951127c3882530afa658641d9a5f5eafe4ef",
+  "ledger.jsonl": "b311cf9f4884841427cbf42a5731c75a8191f4de60ad60481c87e3e9fae99de8",
+  "published.json": "c0550b763242fed01aa406905af03f80cdbc17955454f7999fc6f9fc38746374"
+ },
+ "rawRunsSha256": "b01dfa2d2eb2e406b2c5576bc9250e751d0cefd74578ba7ca256fdfbb6622a66"
+}
