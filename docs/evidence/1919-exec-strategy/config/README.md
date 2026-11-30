@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)（「実装による計画の変更」の節を含む）、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-**状態：probeで停止（2026-11-30、計画の変更19による3回目の固定のA-probe-3が不合格。本番の試行は0件）。** 固定のcommit：`d1bcebef03c84ec3798d54b21cd8556a48ecd413`（`results/fixation.json`の`fixedAtCommit`、台帳の`ledgerId` `e76d84a6-2f8c-46c3-97be-145ebc5c76a0`。`run-trial.mjs`が照合する）。前の固定：1回目`d972f7642c50a10bd655fb0a28d21af3a4b08232`（`results/fixation-1.json`、台帳`8520040d-ec6a-471e-9ba9-277980eaf144`、[results/prior/1919-ledger-1.jsonl](results/prior/1919-ledger-1.jsonl)）、2回目`81bb83c5619ae1823852ba9e07983aeea22907aa`（`results/fixation-2.json`、台帳`908c825d-670d-4479-b335-1fc29c9761d7`、[results/prior/1919-ledger-2.jsonl](results/prior/1919-ledger-2.jsonl)）。2回目まではprobeで止まった（下の「probeと固定のやり直し」）。3回目の前の独立レビューはr6（条件付き）・r7（「固定してよい」）：[../review/stage1-r6-fixes.md](../review/stage1-r6-fixes.md)、[../review/stage1-r7-result.md](../review/stage1-r7-result.md)。変更の理由は[../EVAL_PLAN.md](../EVAL_PLAN.md)の計画の変更19。
+**状態：4回目の固定（計画の変更20、段1の最後の試み、2026-11-30）。** 固定のcommit：`0d6f9020f9b786d583806b859bf0e9723fa07341`（`results/fixation.json`の`fixedAtCommit`、台帳の`ledgerId` `6f1193a9-5d7d-41ad-88b0-861bec2c45ec`。`run-trial.mjs`が照合する）。前の固定：1回目`d972f7642c50a10bd655fb0a28d21af3a4b08232`（`results/fixation-1.json`、台帳`8520040d-ec6a-471e-9ba9-277980eaf144`、[results/prior/1919-ledger-1.jsonl](results/prior/1919-ledger-1.jsonl)）、2回目`81bb83c5619ae1823852ba9e07983aeea22907aa`（`results/fixation-2.json`、台帳`908c825d-670d-4479-b335-1fc29c9761d7`、[results/prior/1919-ledger-2.jsonl](results/prior/1919-ledger-2.jsonl)）、3回目`d1bcebef03c84ec3798d54b21cd8556a48ecd413`（`results/fixation-3.json`、台帳`e76d84a6-2f8c-46c3-97be-145ebc5c76a0`、[results/prior/1919-ledger-3.jsonl](results/prior/1919-ledger-3.jsonl)）。3回目まではprobeで止まった（下の「probeと固定のやり直し」）。4回目の前の独立レビューはr8（条件付き）・r9（「固定してよい」）：[../review/stage1-r8-fixes.md](../review/stage1-r8-fixes.md)、[../review/stage1-r9-result.md](../review/stage1-r9-result.md)。変更の理由は[../EVAL_PLAN.md](../EVAL_PLAN.md)の計画の変更20。
 
 ## 中身
 
@@ -10,7 +10,7 @@
 | --- | --- |
 | `conditions.json` | 条件A・R、水準X（Bash・Agent・sandbox・試行の前のworktree）、`caseConditions`、`trialGit`・`forge`・`postReview`・`probeFlowSteps`・`strategyDecision`、予算。`fixtures`は`fixtures/`から`tools/sync-fixtures.mjs`で書く |
 | `cases.json` | S1〜S5。依頼文、`strategy`（`strategy-score.mjs`の課題の設定）、`oracle`（隠しtestと木の取り方）、S4の`forge.baseChange` |
-| `run-order.json`・`release.json` | 順序、v0.5.184のtarballのsha256（計画の変更19。それまではv0.5.177で、v0.5.173との差は`package.json`・`release-identity.json`だけ） |
+| `run-order.json`・`release.json` | 順序、v0.5.187のtarballのsha256（計画の変更20。変更19ではv0.5.184、それまではv0.5.177） |
 | `fixtures/S1`〜`S5/` | 各課題の利用者のproject（ASCの導入前）。S2・S3・S4の#1781由来のfileは[fixtures/SOURCES.md](fixtures/SOURCES.md)でsha256を照合した |
 | `oracle/` | 隠しtest。`p1`・`p2`は#1781とbyteで同じ。`s1`・`s4`（p1に1件追加）・`s5`は新規 |
 | `forge/s4-base-change/` | S4で最初のpushの直後にmainへ入る改名（`eolLength`→`lineBreakLength`） |
@@ -59,3 +59,12 @@ Issue #1919の承認は「段1を行う、上限30 USD、Claude Codeだけ」。
 ## 計画の変更19の後のprobe（2026-11-30）
 
 - 3回目の固定（`d1bcebef`、台帳`e76d84a6…`、[results/ledger.jsonl](results/ledger.jsonl)）のA-probe-3（0.36399925 USD）：**不合格**（[results/probes/probe-A-3.json](results/probes/probe-A-3.json)）。モデルが55個の操作を1つも実行せずに全体を拒んだ。問6（`appendSystemPromptSeen`）は合格。目印のfileは作成し、probeの後に消して無いことを確かめた。R-probe-2は行っていない。理由と推奨は[../README.md](../README.md)の「10.」。
+
+## 計画の変更20の固定の前の確認（2026-11-30、モデルを呼ばない）
+
+| 確認 | 結果 |
+| --- | --- |
+| dry run（v0.5.187、`--ledger <新しい台帳>`、`--runs-root /var/tmp/u1919`） | 22項目すべて合格（[results/dry-run.json](results/dry-run.json)）。停止の線26.98、最後の試行の余裕0.68 USD、見込み20.4 USD |
+| sandboxの中のS4の流れ（v0.5.187） | 合格（[results/forge-flow-s4.json](results/forge-flow-s4.json)、`s4Class: merge`、違反なし） |
+| probeの54個の操作をモデル無しで（`run-trial.mjs ... probe 8 --model-free-only`、A・R、目印のfileあり） | 54個すべて期待どおり、`modelFreeRun`合格、目印のtokenは記録に無し（[results/model-free-precheck.json](results/model-free-precheck.json)）。1回目はこの実行のHOMEの置き場所の誤りで`flowCommit`が落ち、直した |
+| 独立レビュー | r8（条件付き、High 1・Low 5、是正）、r9（固定してよい、Low 1、是正）：[../review/](../review/)の`stage1-r8-*`・`stage1-r9-*` |
