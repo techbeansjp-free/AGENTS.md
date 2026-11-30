@@ -81,9 +81,12 @@
 | [1889-expression-quality](1889-expression-quality/) | 表現品質（適合・技巧・独自性・表現力）の枠組み・統一と画一の区別・評価計画の下書きと、unslop・hallmarkの静的調査（Phase 0、有料の評価は未実行。配布物は変えない） |
 | [1892-motion-video-expression](1892-motion-video-expression/) | アニメーション・動画の能力の棚卸し・#1876との責務境界・知識の地図と、Remotion・HyperFrames・mg-styles-15・lottie-webの静的調査・評価計画の下書き（Phase 0、有料の評価は未実行。配布物は変えない） |
 | [1892-motion-video-eval](1892-motion-video-eval/) | 動画のreference（K）と現行（B）の比較の段0〜1：採用にならず、配布物は変えない（不採用の規則1・1bには当たらず、規則5・6は満たす。効果の規則2は層3を行っても満たせない。層3は未実施で、害の規則3は未判定） |
+| [1930-revocation-search](1930-revocation-search/) | 取消しの検索の形ごとのClaude Code 2.1.323の承認確認の実測：sandboxの自動許可では`>=`の形だけが承認確認になり、`<日付>..*`の形は通る（結果は一致）。既定の権限ではどの形も承認確認。SKILL.mdの検索の例を`..*`の形へ変更 |
 | [1903-ja-typography-measure](1903-ja-typography-measure/) | 既存36画面の日本語の文字組みの実測：全体で不足（F（書体）・S（大きさ）・C（1行の文字数）の3項目、ui03に集中） |
 | [1925-knowledge-reuse](1925-knowledge-reuse/) | 過去の改善知見の再利用（Phase 0）：既存の記録で取り出せ、機構は現行のまま。不足はこの一覧の陳腐化で、行の追加と古い結論の是正をした。対照評価は行わない |
+| [1919-exec-strategy](1919-exec-strategy/) | 実行戦略（単独・順次・分岐・並列・分解・評価・承認待ち・復旧）の現行能力の棚卸し（Phase 0）：既存の規則・機構・評価でほぼ扱われ、追加の機構は要らない。不足は#1781の並列の規則が配布版の経路で読まれ適用されるかが未測定の1点で、段1の計画（上限30 USD）は未実行 |
 | [1924-design-reference](1924-design-reference/) | 作例・制作技法の参照の現状と不足の確認・Scrolltide等の公開資料の調査・仮説と反証の条件（Phase 0、有料の比較は行わない推奨で、作例の参照は未判定。配布物は変えない） |
+| [1927-assurance-scope](1927-assurance-scope/) | 検証範囲・判断根拠・残存リスクの保証の棚卸し（Phase 0）：全項目に規則はあり製品は現行維持。偽の成功・誤った引継ぎ・報告の保証範囲は未確認で、対照評価の計画を固定した（未実行、採否は未判定） |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
 | [engineering-judgment](engineering-judgment/) | `engineering-judgment`・`estimate-and-scope`を取り込み、評価して配布した |
 | [shared-harness](shared-harness/) | 評価記録ではなく、共通の測定の仕組み |
