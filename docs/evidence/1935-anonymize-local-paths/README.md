@@ -131,7 +131,7 @@ sha256が同じdirectoryの`index.json`で固定されているため、変え�
 
 ## 意味のため残したfile（ownerの判断待ち）
 
-- `docs/evidence/1642-host-skill-sync/run.mjs`（115・121行）：containerの中でhostのhome（`/home/<owner>`）が見えないことを確かめる検査の値（`fs.existsSync('/home/…')`）。置き換えると、実行した検査とは別の検査になる。このfileはどの`index.json`にも固定されていない（各subdirectoryの`index.json`が固定するのは、そのsubdirectoryの`run.mjs`）。Issueの完了の基準2は、固定されたfile以外の例外を定めていないため、基準2に対しては未達で、残すかはownerが決める。なお、固定のため残した6 fileに同じaccount名が60箇所あるため、このfileを伏せても、treeから名前は消えない。
+- `docs/evidence/1642-host-skill-sync/run.mjs`（115・121行）：containerの中でhostのhome（`/home/<owner>`）が見えないことを確かめる検査の値（`fs.existsSync('/home/…')`）。置き換えると、実行した検査とは別の検査になる。このfileはどの`index.json`にも固定されていない（各subdirectoryの`index.json`が固定するのは、そのsubdirectoryの`run.mjs`）。Issueの完了の基準2は、固定されたfile以外の例外を定めていないため、基準2に対しては未達で、残すかはownerが決める。なお、固定のため残した6 fileに同じaccount名が58箇所（このfileの2箇所を足すと60）あるため、このfileを伏せても、treeから名前は消えない。
 
 ## 対象外として残したもの
 
@@ -147,6 +147,14 @@ Issueの「してはいけないことと対象外」の仮の判断による。
 - **account名・session idを含まない作業用path**：`/var/tmp/r1844`・`/private/var/tmp/asc-eval-1844`等。`/private/tmp`・`/private/var`・`/var/tmp`・`/var/folders`を含む129 fileの内訳：`docs/evidence/` 72（評価のconfig・harness・README等。`1800-review-read-scope-rest` 10、`shared-harness` 5、`1844-rule-read-bash` 5等）、`docs/reviews/` 37（`consumer-acceptance` 11と、各レビューの記録26）、`scripts/` 8、`test/` 5、`src/` 2、`v05/` 4、`skills/asc/references` 1。どれも試験の合成の値・一般の作業用path・`/private/tmp/claude-<uid>`の形で、account名・session idを含まない。
 - **macOSの利用者ごとのtmpのuid**：`/private/tmp/claude-502`等の数字（account名ではない）。`docs/evidence/1871-ad-reference-p1/config/README.md`等では、pathの長さ（byte数）の説明に使われている。
 - **試験の合成の値**：`/Users/someone`・`/private/tmp/claude-999`・`/home/other`等。
+
+## 既存の記録の説明との関係
+
+次の既存の文は、元の出力を変えずに残したことを述べている。このPRで、その記録の中のaccount名・homeのpathを後から置き換え字にしたので、置き換え字（`<repo>`・`<home>`・`<user> <user>`・`<owner-git-author>`）は元の出力の一部ではない。元の文は変えていない。
+
+- `docs/evidence/1509-review-repetition/00_評価.md`の「元の…trace…を変更せず保持した」：`traces/`・`startup-failures/`の記録を置き換えた。
+- `docs/evidence/engineering-judgment/02_暗黙選択と参照読取り.md`の「JSONLのfixture絶対パスのみ`<FIXTURE>`に正規化している」：`routing/verification.jsonl`を置き換えた。
+- `docs/evidence/1622-1627-skill-workflows/README.md`の「JSONLはfixture絶対pathだけ正規化し」：`traces/tracker.jsonl`を置き換えた。
 
 ## 変更の前後の検証
 
