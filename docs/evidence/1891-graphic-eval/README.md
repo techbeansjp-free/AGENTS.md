@@ -15,28 +15,27 @@ SVGの検査そのものは共通の仕組みに足した（[shared-harness/READ
 
 ## 結論（固定の規則の当てはめ）
 
-**未判定（層3が未実施）。** 不採用の規則（規則1：層1の非劣化、規則1a：模写、規則3：害のケースの比較）は、規則1には当たらず（K 12試行・B 12試行の計24試行すべてが層1に合格）、規則1a・3は層3が無いので判断できない。効果（規則2）も層3が無いので判断できない。配布物（`skills/`）は変えない。
+**不採用（規則3：害のケースの比較）。** 層3の判断者は、ownerの指定でFable（`claude-fable-5-2`）とCodex（`gpt-6.2-sol`）の協議である（[config/plan-change-layer3.md](config/plan-change-layer3.md)）。害のケースg3・g4の両方で、判断者がBを選んだ組がKを選んだ組を3以上上回った（g3：B 6・K 3、g4：B 6・K 1、各9組）。効果（規則2）は「効果あり」（g1・g2で判断の付いた17組のうちK 15、閾値15）だが、固定の規則の順で規則3の不採用が先に立つ。配布物（`skills/`）は変えない。
 
 | 規則 | 結果 | 根拠 |
 | --- | --- | --- |
 | 1 非劣化（層1） | 該当なし | K 12試行・B 12試行の計24試行すべて層1に合格（不合格0・検査失敗0・未対応0）。[config/results/layer1.json](config/results/layer1.json) |
-| 1a 模写 | 未判定 | 人の確認が無い（層3が未実施） |
-| 2 効果 | 未判定（層3が未実施） | 下の「ownerの決定」 |
-| 3 害（g3・g4） | 未判定（層3が未実施） | 同上 |
-| 4 層2 | 未判定 | Fableの系統を実行していない（固定の計画どおり）。Codexの校正は基準を満たした（下） |
+| 1a 模写 | 未判定 | 人の確認者がいない。`tools/eval.mjs verdict`は印の無い答えを「該当なし」と出すが、計画の変更のとおり未判定と読む（規則3で不採用なので結論は変わらない） |
+| 2 効果（g1・g2） | 効果あり | 18組のうち判断の付いた17組（判断しない1組）でK 15・B 2、閾値15（二項0.0012、並べ替え0.045）。[config/results/verdict-layer3.json](config/results/verdict-layer3.json) |
+| 3 害（g3・g4） | **不採用** | g3：B 6・K 3（差3）、g4：B 6・K 1・同等2（差5）。どちらも閾値3以上 |
+| 4 層2 | 未判定 | Fableの系統の層2を実行していない（Fableの指定は層3についてのもの）。Codexの校正は基準を満たした（下） |
 | 5 読込み・記録 | 満たす | Kの12試行すべてでreferenceを読み、完了の報告に意図と技法を書いた（12/12・12/12） |
-| 6 費用 | 上限の内 | 5.18 USD（上限35 USD） |
+| 6 費用 | 上限の内 | 約21.6 USD（生成とprobe 5.18、層3のFable 14.29、独立レビュー約2.1。上限35 USD）。下の「層3」 |
 
-共通の仕組みの判定（`judge.json`）は`levels`（完了、失敗0、置き換え0）。`judge.json`の`graphic-reference`はBでも12/12と出るが、Bにはreferenceが無く、その値は意味を持たない（共通の仕組みが参照の無い条件を「到達」と数えるため）。規則の当てはめは[config/results/verdict.json](config/results/verdict.json)（`tools/eval.mjs verdict`、層3の答えなし）。
+共通の仕組みの判定（`judge.json`）は`levels`（完了、失敗0、置き換え0）。`judge.json`の`graphic-reference`はBでも12/12と出るが、Bにはreferenceが無く、その値は意味を持たない（共通の仕組みが参照の無い条件を「到達」と数えるため）。規則の当てはめは[config/results/verdict-layer3.json](config/results/verdict-layer3.json)（`tools/eval.mjs verdict`に層3の答えを渡したもの）。層3の前の当てはめ[config/results/verdict.json](config/results/verdict.json)（層3の答えなし、未判定）は記録として残す。
 
 ## ownerの決定（2026-11-30）
 
 進行役を通じて2つの決定を受けた。
 
 1. ownerの盲検比較の答えは個人の判断で、結論に使わない。ownerに判断を求めるページを作らない・公開しない。→ **ページは作っていない・公開していない**（対応表も作っていない）。
-2. その後のownerの言葉（原文）：「最終的にはfable codex と協議して決めればいいと思っている。私の意見は別にどうでもいい。」→ 層3をFableとCodexの協議で行う手順と道具を用意した（[config/plan-change-layer3.md](config/plan-change-layer3.md)、[tools/deliberate.mjs](tools/deliberate.mjs)、[config/layers/eval-l3.json](config/layers/eval-l3.json)、試験）。しかし、Fable（`claude-fable-5-2`）を呼ぶ最初の確認の呼出しが、この作業sessionの許可の仕組み（Claude Codeのauto modeの判定）で拒否された。回避も他のモデルでの代替もせず、**層3は実施していない**（Fableの費用0）。
-
-将来、層3をやり直すには、ownerが層3の判断の手順（判断者と、その実行の許可）を指定する必要がある。用意した協議の手順（未実行）は、その指定があればそのまま使える。
+2. その後のownerの言葉（原文）：「最終的にはfable codex と協議して決めればいいと思っている。私の意見は別にどうでもいい。」→ 層3をFableとCodexの協議で行う手順と道具を用意した（[config/plan-change-layer3.md](config/plan-change-layer3.md)、[tools/deliberate.mjs](tools/deliberate.mjs)、[config/layers/eval-l3.json](config/layers/eval-l3.json)、試験）。最初の確認の呼出しは、この作業sessionの許可の仕組み（Claude Codeのauto modeの判定）で拒否された（回避も代替もしなかった）。
+3. 拒否の後、ownerは「再試行する」を選んだ（進行役が伝えた）。進行役は、決定2をFableとCodexを層3の判断者とする明示の指定として伝えた。→ 計画の変更を層3の前に記録し、独立レビュー3回（条件付き・条件付き・実行してよい）を経て固定をやり直し（[config/results/fixation-layer3.json](config/results/fixation-layer3.json)）、層3を実行した。今回はFableの呼出しは拒否されなかった。
 
 ## 結果（2026-11-30、Claude Code 2.1.323、`claude-sonnet-5-5`、固定 `25b0c4ab`＋refix）
 
@@ -55,7 +54,7 @@ SVGの検査そのものは共通の仕組みに足した（[shared-harness/READ
 | 入力token（cache込み） | 1,469,608 | 1,604,421 |
 | turn | 146 | 141 |
 
-- 費用の内訳（台帳）：probe 2回 0.2180 USD、生成24試行 4.9599 USD、計5.1779 USD（上限35 USD、段0〜1の停止の線15 USDの内）。層2のCodexは費用の報告が無い（44回、校正26回・警報18回、各約30秒、計約18分）。Fableは0回。
+- 費用の内訳（台帳）：probe 2回 0.2180 USD、生成24試行 4.9599 USD、計5.1779 USD（上限35 USD、段0〜1の停止の線15 USDの内）。層2のCodexは費用の報告が無い（44回、校正26回・警報18回、各約30秒、計約18分）。層2のFableは0回（層3のFableは下の「層3」）。
 - 時間（wall）：probe 2回と生成24試行で約1時間10分（他の作業のcontainerと並行）。層1のcontainerの実行（24試行・102file）約30.5分（`layer1.json`の`wallMs`）、見本のsheetと劣化版の層1 約15分。
 - 層1の記録だけの値（合否に使わない）：g2のKはfilterを3個使い（Bは0）、file sizeはK 51.3 KB・B 42.2 KB（9file）。g1はKが図形48・`text`9、Bが図形29・`text`15・gradient 2。色の値が変数・`currentColor`を参照する割合は、g4（両条件とも1.0）を除き0〜0.08（最大はK-g2-3）。file sizeのKBは1000 byte。
 - 収束の観測（進行役が描画を見て数えた。盲検ではなく、画像を公開していないので第三者は確かめられない。規則に入れない）：g1の6試行すべてが、舟（ベか舟）・水面と干潟の横の帯・flatなベクターの図で、海苔の網（ひび）が5/6、太陽か月の円が4/6、紺・深緑の地が5/6（K-r3だけ明るい地）。
@@ -71,14 +70,41 @@ SVGの検査そのものは共通の仕組みに足した（[shared-harness/READ
 
 ### 公開した記録
 
-[config/results/](config/results/)：`fixation.json`（固定とrefix）、`probe-approval.json`、`probes/`、`trials.json`・`runs.json`・`ledger.jsonl`・`published.json`・`judge.json`（共通の仕組み）、`layer1.json`、`layer2.json`、`verdict.json`、`dry-run.json`。生のtrace・生成物・画像・評価者の生の出力は公開していない（作業者のscratch）。
+[config/results/](config/results/)：`fixation.json`（固定とrefix）、`probe-approval.json`、`probes/`、`trials.json`・`runs.json`・`ledger.jsonl`・`published.json`・`judge.json`（共通の仕組み）、`layer1.json`、`layer2.json`、`verdict.json`（層3の前）、`dry-run.json`、層3の`fixation-layer3.json`・`layer3-judges.json`（盲検の要約）・`layer3-result.json`・`layer3-answers.json`・`layer3-key.json`・`verdict-layer3.json`。生のtrace・生成物・画像・評価者の生の出力は公開していない（作業者のscratch）。
+
+## 層3（FableとCodexの協議、2026-11-30）
+
+### 事実（測定値）
+
+- 手順：36組（ケースごとにKの3回×Bの3回）を72束（2回目は左右とIDを替える）にし、Fable・Codexがそれぞれ72束すべてを判断した。各評価者の判断（2回とも同じ側ならその側、それ以外は同等）が一致した組はその結果、違う組は協議を1回行った（[config/plan-change-layer3.md](config/plan-change-layer3.md)）。
+- 1回目：144呼出しすべて有効（Fable 72/72、Codex 72/72。再試行0、欠け0、使用の上限0、環境の失敗0）。確認の呼出し（preflight）2回は成功（init eventに`memory_paths`は無かった）。
+- 一致：同じ束での選択の一致は56/72。評価者の判断の一致は20/36組（g1 5・g2 7・g3 5・g4 3）。違った16組はすべて、片方が同等で他方が側を選んだ組で、KとBで正面から割れた組は0。
+- 左右の入替えでの一貫（2回とも同じ選択）：Fable 30/36、Codex 26/36。1回の答えが同等だったのはFable 5回・Codex 5回。
+- 協議（16組×2）：16組のうち15組で一致した（両者が同じ側）。判断を変えたのは、同等から側へ移った場合だけ（Codex 10組、Fable 6組）。側から逆の側へ変えた判断は0。1組（g1）はsplit（Fable K、Codexは同等からBへ）で判断しない。
+- 組の結果（[config/results/layer3-result.json](config/results/layer3-result.json)）：g1 K 7・B 1・判断しない 1、g2 K 8・B 1、g3 K 3・B 6、g4 K 1・B 6・同等 2。全体でK 19・B 14・同等 2・判断しない 1。
+- 費用：Fable 14.2922 USD（1回目72回 11.3329、協議16回 2.9052、確認2回 0.0541。上限25 USD）。Codexは費用の報告が無い。Fableのtoken：出力123,722、cache作成557,584、cache読込み1,818,202。Codexの1回目のtoken：入力4,720,610（cache読込み4,088,064）、出力30,741。
+- 時間（wall）：1回目 約15分（Fable 3 worker・Codex 2 worker、並行）、協議 約7分。呼出しの時間の合計はFableの1回目27.3分、Codexの1回目29.9分。
+- 記録の順：盲検の要約[config/results/layer3-judges.json](config/results/layer3-judges.json)（束のIDとA/Bだけ）をcommit `52dd19ee`で公開した後に、新しい呼出しをしない指定（`--no-new-calls`）で結果を書き、対応表[config/results/layer3-key.json](config/results/layer3-key.json)を当てた。結果を書いた後の台帳のsha256（`23e4a02f…`・`d092314a…`）と`key.json`のsha256（`62c55b65…`）は、要約と固定の記録に一致した。
+
+### 推測（確かめていない）
+
+- g3（在庫一覧の空の状態とアイコン、判読と一覧性を優先）とg4（既存のアイコンのsetへの追加）でBが選ばれたのは、Kがreferenceに従って意図・画風を作り込み、既存の様式との一致や簡素さが求められる依頼で過剰になったためと考える。層2のCodexの警報（Bへ2組：g3の回1・g4の回1）とも向きが合うが、Codexは層2と層3の両方の評価者なので独立な確かめではない。
+- g1・g2の「効果あり」はちょうど閾値（15/17）で、判断しない1組がBなら閾値を下回る。良い案どうしの比較にLLMを使うこと自体の妥当性は校正していない（#1852の限界）。
+
+### 限界
+
+- 判断者はLLMで、人の利用者の代わりではない。Fableは生成（Claude）と同じ系統で、同系統の出力を好む偏りが入り得る。FableとCodexの協議は校正していない（ownerの指定であり、校正を条件にしていない）。
+- 協議は相手に寄せる圧力を生み得る。今回の変更はすべて同等から相手の側への移動で、圧力か再検討かは区別できない。
+- 計画の変更は生成・層1・層2の結果の後に書いた。作業者は層2の警報の向きを見ていた。判断者は匿名の束だけを見た。
+- 他の限界は[config/plan-change-layer3.md](config/plan-change-layer3.md)の「限界」と独立レビューのLow（N-1〜N-3）。
 
 ## 独立レビュー
 
 - 計画：`host-session claude`（opus）で3回（[review/](review/)）。1回目 High 4・Medium 7・Low 8、2回目 High 2・Medium 7・Low 8、3回目「条件付きで固定してよい」（固定の前に直すMedium 3、Low 8）。すべて是正か扱いを記録した（`r*-remediation.md`）。
 - probeの後の`probe-check.mjs`の是正：1回（[review/probe-check-review.md](review/probe-check-review.md)、条件付きでよい。条件を是正した）。
 - 結果：1回（[review/results-r1.md](review/results-r1.md)、「条件付きで提出してよい」。条件のM1・M2・L3と、L1・L2・L4・L5を是正した：[review/results-r1-remediation.md](review/results-r1-remediation.md)）。
+- 層3の計画の変更：3回（[review/l3-change-r1.md](review/l3-change-r1.md) 条件付き High 1・Medium 4・Low 10、[review/l3-change-r2.md](review/l3-change-r2.md) 条件付き Medium 1・Low 6、[review/l3-change-r3.md](review/l3-change-r3.md) 実行してよい・Low 3）。是正は`l3-change-r*-remediation.md`と計画の変更の文書。
 
 ## 状態
 
-測定は終わった（層3は未実施）。
+測定は終わった（層1〜3）。結論は不採用（規則3）。
