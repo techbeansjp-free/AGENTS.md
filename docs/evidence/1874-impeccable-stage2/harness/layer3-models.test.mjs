@@ -44,5 +44,6 @@ test('answers: first (D) and second (A) go to the owner-page side showing that s
   // per case r=1..8: second (r1,r5), same (r2,r6), split (r3,r7), first (r4,r8)
   assert.deepEqual([l3.perCase['ui02-exhibition'].D, l3.perCase['ui02-exhibition'].A, l3.perCase['ui02-exhibition'].same, l3.perCase['ui02-exhibition'].skip], [2, 2, 2, 2]);
   assert.throws(() => answers({items: {...items, [`L3:${CASES[0]}:D-r1~A-r1`]: {answer: null}}}, key), /no pair answer/);
-  assert.equal(answers({items: {...items, [`L3:${CASES[0]}:D-r1~A-r1`]: {answer: 'missing'}}}, key).answers.p01, '判断しない');
+  assert.equal(answers({items: {...items, [`L3:${CASES[0]}:D-r1~A-r1`]: {answer: 'missing', missingCause: 'exhausted'}}}, key).answers.p01, '判断しない');
+  assert.throws(() => answers({items: {...items, [`L3:${CASES[0]}:D-r1~A-r1`]: {answer: 'missing', missingCause: 'not-run'}}}, key), /incomplete/);
 });

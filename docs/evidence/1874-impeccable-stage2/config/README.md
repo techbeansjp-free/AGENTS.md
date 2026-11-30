@@ -175,6 +175,8 @@ node $P/layer3-models.mjs manifest --render-root $S/run/r --out $S/l3/manifest.j
 node $H/pair-judge.mjs prepare --manifest $S/l3/manifest.json --out $S/l3/pj --seed 18740030
 # 評価者ごと（Fable：--host claude --model claude-fable-5-2 --allow-fable --owner-designation <Issueのコメント7265006022のURL>、
 #   Claudeの起動だけCLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token)"。Codex：--host codex --model gpt-5.6-sol）
+# 試しの1組（Fable、第1回、同じdirectory）：... --round rep1 --judge fable ... --limit 1 --concurrency 1 --reserve-usd 2 --run
+#   その費用の2倍（最低0.5 USD）を以後の--reserve-usdにし、見込み（×72起動＋やり直し）が上限を超えるなら始めない
 node $H/pair-judge.mjs run --dir $S/l3/pj --round rep1 --judge <fable|codex> ... --cap-usd 14.5 --reserve-usd <予約> --asc $W/bin/asc-v05.mjs --name-prefix '1874 層3' --concurrency 4 --run
 node $H/pair-judge.mjs run ... --round rep2 ...
 node $H/pair-judge.mjs run ... --round deliberation --other <もう一方> ...

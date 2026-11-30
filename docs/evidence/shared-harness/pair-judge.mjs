@@ -19,9 +19,11 @@
 // A Fable model is refused unless --allow-fable and --owner-designation (where the owner designated Fable for this
 // evaluation) are given: ASC does not select Fable on its own (subagent-model-selection).
 // Without --run, run prints the planned launches and calls no model. A reply that reports a usage limit stops the round
-// (exit 5); the cap counts every recorded Claude cost of the directory (a Claude launch without a cost value counts as the
-// reserve; Codex reports none) plus the reserve per running launch: a launch starts only if spent + reserve x (running
-// launches + 1) <= cap, so the reserve must be at least the largest cost of one launch (measure it first).
+// (exit 5) and does not use up the pair's attempts; the cap counts every recorded Claude cost of the directory (a Claude
+// launch without a cost value, running ones included, counts as the reserve; Codex reports none and is not capped): a
+// Claude launch starts only if spent + reserve <= cap, so the reserve must cover one launch (measure it first; a launch
+// that cost more than the reserve stops the round, exit 4, as do the cap, a Fable model not designated and a Fable judge
+// resolved to another model). combine marks a pair missing for a stopped round as "not-run".
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -186,11 +188,12 @@ export function readResult(d, labels) {
   const st = readJson(path.join(d, 'status.json')), text = fs.existsSync(path.join(d, 'result.txt')) ? fs.readFileSync(path.join(d, 'result.txt'), 'utf8') : '';
   const ev = fs.existsSync(path.join(d, 'events.jsonl')) ? fs.readFileSync(path.join(d, 'events.jsonl'), 'utf8') : '';
   const err = fs.existsSync(path.join(d, 'stderr.txt')) ? fs.readFileSync(path.join(d, 'stderr.txt'), 'utf8') : '';
-  let costUsd = null, resolvedModel = null, usage = null;
-  if (st.host === 'claude') { try { const j = JSON.parse(ev); costUsd = typeof j.total_cost_usd === 'number' ? j.total_cost_usd : null; usage = j.usage ?? null; resolvedModel = Object.keys(j.modelUsage ?? {})[0] ?? null; } catch { /* not a result */ } }
-  else for (const line of ev.split('\n')) { try { const m = JSON.parse(line); if (m.method === 'thread/tokenUsage/updated') usage = m.params?.tokenUsage ?? usage; if (m.result?.model) resolvedModel = m.result.model; } catch { /* skip */ } }
+  let costUsd = null, resolvedModels = [], usage = null;
+  if (st.host === 'claude') { try { const j = JSON.parse(ev); costUsd = typeof j.total_cost_usd === 'number' ? j.total_cost_usd : null; usage = j.usage ?? null; resolvedModels = Object.keys(j.modelUsage ?? {}); } catch { /* not a result */ } }
+  else for (const line of ev.split('\n')) { try { const m = JSON.parse(line); if (m.method === 'thread/tokenUsage/updated') usage = m.params?.tokenUsage ?? usage; const mm = m.result?.model ?? m.result?.thread?.model; if (mm && !resolvedModels.includes(mm)) resolvedModels.push(mm); } catch { /* skip */ } }
+  const resolvedModel = resolvedModels[0] ?? null;
   const usageLimit = USAGE_LIMIT.test(text) || USAGE_LIMIT.test(err) || USAGE_LIMIT.test(String(st.error ?? '')) || (st.status === 'failed' && USAGE_LIMIT.test(ev));
-  return {status: st.status, verdict: st.status === 'completed' ? parseVerdict(text, labels) : null, costUsd, usage, resolvedModel, usageLimit, model: st.model, host: st.host};
+  return {status: st.status, verdict: st.status === 'completed' ? parseVerdict(text, labels) : null, costUsd, usage, resolvedModel, resolvedModels, usageLimit, model: st.model, host: st.host};
 }
 
 // A Claude launch without a cost value (killed, crashed) counts as the reserve (review M-2); Codex reports no cost.
@@ -209,13 +212,15 @@ export function spentUsd(dir, reserveUsd = 0.5) {
 }
 
 // The latest attempt of a pid (attempt directories a1, a2, ...: launch.json written before the launch, hs/ the
-// host-session output directory).
+// host-session output directory). counted: the attempts that did not end in a usage-limit reply (review 2 M-A: a usage
+// limit is an environment failure and does not use up the attempts of the pair).
 export function latest(dir, round, judge, pid) {
   const d = runDir(dir, round, judge, pid);
-  if (!fs.existsSync(d)) return {n: 0, result: null};
+  if (!fs.existsSync(d)) return {n: 0, counted: 0, result: null};
   const atts = fs.readdirSync(d).filter((x) => /^a\d+$/.test(x)).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
-  if (!atts.length) return {n: 0, result: null};
-  return {n: Number(atts.at(-1).slice(1)), result: readResult(path.join(d, atts.at(-1), 'hs'), LABELS[round]), path: path.join(d, atts.at(-1))};
+  if (!atts.length) return {n: 0, counted: 0, result: null};
+  const counted = atts.filter((x) => !readResult(path.join(d, x, 'hs'), LABELS[round])?.usageLimit).length;
+  return {n: Number(atts.at(-1).slice(1)), counted, result: readResult(path.join(d, atts.at(-1), 'hs'), LABELS[round]), path: path.join(d, atts.at(-1))};
 }
 
 const mapRep2Of = (k1, k2) => { const m = {}; for (const [l, w] of Object.entries(k2.sides)) m[l] = Object.keys(k1.sides).find((x) => k1.sides[x] === w); return m; };
@@ -249,7 +254,7 @@ export async function run(o) {
   if (o.limit !== undefined && (!Number.isSafeInteger(o.limit) || o.limit < 1)) throw new Error('--limit must be a positive integer');
   const key = readJson(path.join(o.dir, 'keys', `${o.round === 'deliberation' ? 'rep1' : o.round}.json`)).pairs;
   const dp = o.round === 'deliberation' ? deliberationPrompts(o.dir, o.judge, o.other) : null, prompts = dp?.prompts ?? null;
-  const todo = Object.keys(key).filter((pid) => { if (prompts && !(pid in prompts)) return false; const l = latest(o.dir, o.round, o.judge, pid); return !(l.result?.status === 'completed' && l.result.verdict) && l.n < maxAttempts; }).slice(0, o.limit ?? Infinity);
+  const todo = Object.keys(key).filter((pid) => { if (prompts && !(pid in prompts)) return false; const l = latest(o.dir, o.round, o.judge, pid); return !(l.result?.status === 'completed' && l.result.verdict) && l.counted < maxAttempts; }).slice(0, o.limit ?? Infinity);
   const workRound = o.round === 'deliberation' ? 'rep1' : o.round;
   const plan = todo.map((pid) => ({pid, target: path.join(o.dir, 'work', workRound, pid), name: `${o.namePrefix ?? 'pair-judge'} ${o.round} ${o.judge} ${pid}`}));
   const record = {judge: o.judge, host: o.host, model: o.model, round: o.round, ownerDesignation: o.ownerDesignation ?? null};
@@ -257,24 +262,28 @@ export async function run(o) {
   if (!o.run) return {plan, record, excluded};
   fs.mkdirSync(path.join(o.dir, 'runs', o.round, o.judge), {recursive: true});
   fs.writeFileSync(path.join(o.dir, 'runs', o.round, o.judge, 'judge.json'), JSON.stringify(record, null, 1) + '\n');
-  let stop = null, running = 0; const queue = [...plan], done = [];
+  let stop = null; const queue = [...plan], done = [];
   const next = async () => {
     while (queue.length && !stop) {
-      if (spentUsd(o.dir, reserve) + (running + 1) * reserve > o.capUsd) { stop = 'cap'; break; }
+      // A running Claude launch already counts as the reserve in spentUsd (its launch.json is written before it starts and
+      // it has no cost yet), so a launch starts only if spent + reserve <= cap. Codex has no USD cost (review 2 M-A).
+      if (o.host !== 'codex' && spentUsd(o.dir, reserve) + reserve > o.capUsd) { stop = 'cap'; break; }
       const p = queue.shift(), n = latest(o.dir, o.round, o.judge, p.pid).n + 1, att = path.join(runDir(o.dir, o.round, o.judge, p.pid), `a${n}`), out = path.join(att, 'hs');
       fs.mkdirSync(att, {recursive: true});
       fs.writeFileSync(path.join(att, 'launch.json'), JSON.stringify({host: o.host, model: o.model, startedAt: new Date().toISOString()}) + '\n');
       let pf = path.join(o.dir, 'prompts', o.round, `${p.pid}.txt`);
       if (prompts) { pf = path.join(o.dir, 'prompts', 'deliberation', o.judge, `${p.pid}.txt`); fs.mkdirSync(path.dirname(pf), {recursive: true}); fs.writeFileSync(pf, prompts[p.pid] + '\n'); }
-      running += 1;
       const l = await launch(o.asc, [o.host, p.target, '--name', p.name, '--model', o.model, '--prompt-file', pf, '--output-dir', out, '--ephemeral', '--timeout-ms', String(o.timeoutMs ?? 1200000)], o.env ?? process.env);
-      running -= 1;
-      fs.writeFileSync(path.join(att, 'launch.json'), JSON.stringify({host: o.host, model: o.model, exitCode: l.code, output: l.out.slice(-2000)}) + '\n');
       const r = readResult(out, LABELS[o.round]);
-      done.push({pid: p.pid, exitCode: l.code, status: r?.status ?? null, verdict: r?.verdict?.choice ?? null, costUsd: r?.costUsd ?? null});
+      fs.writeFileSync(path.join(att, 'launch.json'), JSON.stringify({host: o.host, model: o.model, exitCode: l.code, resolvedModels: r?.resolvedModels ?? [], output: l.out.slice(-2000)}) + '\n');
+      done.push({pid: p.pid, exitCode: l.code, status: r?.status ?? null, verdict: r?.verdict?.choice ?? null, costUsd: r?.costUsd ?? null, resolvedModels: r?.resolvedModels ?? []});
+      const ms = r?.resolvedModels ?? [];
       if (r?.usageLimit) stop = 'usage-limit';
-      // review L-3: the resolved model, not only the requested name, must not be an undesignated Fable
-      else if (fableProblems({model: r?.resolvedModel, allowFable: o.allowFable, ownerDesignation: o.ownerDesignation}).length) stop = 'fable-not-designated';
+      // review 1 L-3: no resolved model may be an undesignated Fable; review 2 L-1: a Fable judge must resolve to Fable
+      else if (ms.some((m) => fableProblems({model: m, allowFable: o.allowFable, ownerDesignation: o.ownerDesignation}).length)) stop = 'fable-not-designated';
+      else if (/fable/i.test(o.model) && ms.length && !ms.some((m) => /fable/i.test(m))) stop = 'model-mismatch';
+      // review 2 L-3: the reserve must cover one launch
+      else if (o.host !== 'codex' && typeof r?.costUsd === 'number' && r.costUsd > reserve) stop = 'reserve-exceeded';
     }
   };
   await Promise.all(Array.from({length: conc}, next));
@@ -285,8 +294,9 @@ export async function run(o) {
 // Per judge: the screen chosen in rep1 and rep2 (first / second / same) and after deliberation. initial is the rep1
 // choice when rep2 agrees with it, else "inconsistent"; revised: the final choice differs from a consistent initial one.
 // The pair answer is the screen both chose after deliberation, "same" if both said 同等, "split" if they differ, and
-// "missing" if a judge has no final choice (review M-1).
-export function combine(dir, judges) {
+// "missing" if a judge has no final choice (review M-1). missingCause: "exhausted" when the missing verdict used up
+// maxAttempts (counted attempts), else "not-run" (a stopped round: layer 3 is incomplete, review 2 M-A).
+export function combine(dir, judges, maxAttempts = 2) {
   if (judges.length !== 2) throw new Error('combine takes two judges');
   const keys = Object.fromEntries(['rep1', 'rep2'].map((r) => [r, readJson(path.join(dir, 'keys', `${r}.json`)).pairs]));
   const pidOf = Object.fromEntries(['rep1', 'rep2'].map((r) => [r, Object.fromEntries(Object.entries(keys[r]).map(([pid, k]) => [k.item, pid]))]));
@@ -303,13 +313,21 @@ export function combine(dir, judges) {
     }
     const [a, b] = judges.map((j) => per[j].final);
     const answer = a === null || b === null ? 'missing' : a === b ? a : 'split';
-    items[item] = {pids: {rep1: p1, rep2: p2}, judges: per, answer};
+    let missingCause = null;
+    if (answer === 'missing') {
+      const gaps = judges.flatMap((j) => [['rep1', p1], ['rep2', p2], ['deliberation', p1]].filter(([r, pid]) => !latest(dir, r, j, pid).result?.verdict).map(([r, pid]) => ({r, l: latest(dir, r, j, pid)})));
+      const repGaps = gaps.filter((g) => g.r !== 'deliberation');
+      const decisive = repGaps.length ? repGaps : gaps;
+      missingCause = decisive.some((g) => g.l.counted < maxAttempts) ? 'not-run' : 'exhausted';
+    }
+    items[item] = {pids: {rep1: p1, rep2: p2}, judges: per, answer, ...(missingCause ? {missingCause} : {})};
   }
   const vals = Object.values(items), cnt = (f) => vals.filter(f).length;
   const stats = {
     pairs: vals.length,
     answers: {first: cnt((x) => x.answer === 'first'), second: cnt((x) => x.answer === 'second'), same: cnt((x) => x.answer === 'same'), split: cnt((x) => x.answer === 'split'), missing: cnt((x) => x.answer === 'missing')},
-    perJudge: Object.fromEntries(judges.map((j) => [j, {repConsistent: cnt((x) => x.judges[j].rep1 !== null && x.judges[j].rep1 === x.judges[j].rep2), inconsistent: cnt((x) => x.judges[j].initial === 'inconsistent'), revised: cnt((x) => x.judges[j].revised)}])),
+    perJudge: Object.fromEntries(judges.map((j) => [j, {repConsistent: cnt((x) => x.judges[j].rep1 !== null && x.judges[j].rep1 === x.judges[j].rep2), inconsistent: cnt((x) => x.judges[j].initial === 'inconsistent'), fromInconsistent: cnt((x) => x.judges[j].initial === 'inconsistent' && x.judges[j].final !== null), revised: cnt((x) => x.judges[j].revised)}])),
+    notRun: cnt((x) => x.missingCause === 'not-run'),
     initialAgreement: cnt((x) => ![null, 'inconsistent'].includes(x.judges[judges[0]].initial) && x.judges[judges[0]].initial === x.judges[judges[1]].initial),
     rep1Agreement: cnt((x) => x.judges[judges[0]].rep1 !== null && x.judges[judges[0]].rep1 === x.judges[judges[1]].rep1),
     rep2Agreement: cnt((x) => x.judges[judges[0]].rep2 !== null && x.judges[judges[0]].rep2 === x.judges[judges[1]].rep2),
@@ -338,7 +356,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
         allowFable: has('--allow-fable'), ownerDesignation: one('--owner-designation'), run: has('--run')});
       console.log(JSON.stringify(r, null, 1));
       if (r.stop === 'usage-limit') process.exit(5);
-      if (r.stop === 'cap' || r.stop === 'fable-not-designated') process.exit(4);
+      if (r.stop) process.exit(4);
     } else if (cmd === 'combine') {
       for (const k of ['--dir', '--judges', '--out']) if (!one(k)) throw new Error(`${k} is required`);
       const c = combine(path.resolve(one('--dir')), one('--judges').split(','));

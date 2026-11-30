@@ -29,6 +29,8 @@ export function manifest(renderRoot, cfg = EVAL) {
 
 export function answers(combined, ownerKey, seed = EVAL.seeds.ownerPage) {
   const byItem = Object.fromEntries(Object.entries(ownerKey.pairs).map(([pid, k]) => [k.item, {pid, ...k}]));
+  const notRun = Object.entries(combined.items).filter(([, x]) => x.missingCause === 'not-run').map(([i]) => i);
+  if (notRun.length) throw new Error(`layer 3 is incomplete (a stopped round): ${notRun.join(', ')}`);
   const out = {};
   for (const [item, x] of Object.entries(combined.items)) {
     const k = byItem[item]; if (!k) throw new Error(`owner-key has no pair for ${item}`);

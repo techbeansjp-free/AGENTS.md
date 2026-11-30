@@ -145,13 +145,22 @@ test('combine: rep verdicts mapped through the keys; deliberation answers; same,
   assert.equal(c.items.X2.answer, 'split');
   assert.deepEqual(c.stats.answers, {first: 1, second: 0, same: 0, split: 1, missing: 0});
   assert.equal(c.stats.initialAgreement, 1, 'X2 (both same); X1 is first vs inconsistent'); assert.equal(c.stats.finalAgreement, 1);
-  assert.deepEqual(c.stats.perJudge.c, {repConsistent: 1, inconsistent: 1, revised: 1}, 'X2: same -> second is a revision');
+  assert.deepEqual(c.stats.perJudge.c, {repConsistent: 1, inconsistent: 1, fromInconsistent: 1, revised: 1}, 'X1 decided from a swing; X2: same -> second is a revision');
   assert.ok(Math.abs(spentUsd(out) - 0.6) < 1e-9, 'only Claude records carry a cost');
   record(out, 'rep1', 'z', X2[0], null, {status: 'failed', cost: null, text: "You've hit your weekly limit · resets Dec 2"});
   assert.equal(readResult(path.join(out, 'runs', 'rep1', 'z', X2[0], 'a1', 'hs'), LABELS.rep1).usageLimit, true);
   assert.ok(Math.abs(spentUsd(out, 0.25) - 0.85) < 1e-9, 'a Claude launch without a cost counts as the reserve');
   fs.rmSync(path.join(out, 'runs', 'deliberation', 'c', X1[0]), {recursive: true});
-  assert.equal(combine(out, ['f', 'c']).items.X1.answer, 'missing');
+  const m = combine(out, ['f', 'c']).items.X1;
+  assert.equal(m.answer, 'missing'); assert.equal(m.missingCause, 'not-run', 'no attempt: the round stopped, not a failed pair');
+  record(out, 'deliberation', 'c', X1[0], null, {host: 'codex', status: 'failed', text: ''});
+  fs.renameSync(path.join(out, 'runs', 'deliberation', 'c', X1[0], 'a1'), path.join(out, 'runs', 'deliberation', 'c', X1[0], 'a2'));
+  record(out, 'deliberation', 'c', X1[0], null, {host: 'codex', status: 'failed', text: ''});
+  assert.equal(combine(out, ['f', 'c']).items.X1.missingCause, 'exhausted');
+  // a launch recorded (launch.json) without a host-session status counts as the reserve
+  fs.mkdirSync(path.join(out, 'runs', 'rep2', 'y', 'p0', 'a1'), {recursive: true});
+  fs.writeFileSync(path.join(out, 'runs', 'rep2', 'y', 'p0', 'a1', 'launch.json'), JSON.stringify({host: 'claude'}));
+  assert.ok(Math.abs(spentUsd(out, 0.25) - 1.1) < 1e-9);
 });
 
 // A stand-in for ASC host-session that writes what the mode says (no model call).
@@ -163,6 +172,7 @@ fs.mkdirSync(out); fs.appendFileSync(path.join(path.dirname(${JSON.stringify(f)}
 const w = (n, x) => fs.writeFileSync(path.join(out, n), x);
 if (mode === 'limit') { w('status.json', JSON.stringify({host: 'claude', status: 'failed', error: 'Claude did not return a successful session result'})); w('events.jsonl', JSON.stringify({type: 'result', is_error: true, result: "You've hit your weekly limit · resets Dec 2 at 10am"})); }
 else if (mode === 'killed') { w('status.json', JSON.stringify({host: 'claude', status: 'failed', error: 'Host command timeout'})); w('events.jsonl', ''); }
+else if (mode === 'codex') { w('status.json', JSON.stringify({host: 'codex', status: 'completed'})); w('events.jsonl', ''); w('result.txt', '{"choice":"同等","reasons":"x"}'); }
 else if (mode === 'fable') { w('status.json', JSON.stringify({host: 'claude', status: 'completed'})); w('events.jsonl', JSON.stringify({type: 'result', total_cost_usd: 0.01, modelUsage: {'claude-fable-5-2': {}}})); w('result.txt', '{"choice":"同等","reasons":"x"}'); }
 else { w('status.json', JSON.stringify({host: 'claude', status: 'completed'})); w('events.jsonl', JSON.stringify({type: 'result', total_cost_usd: 0.3, modelUsage: {m: {}}})); w('result.txt', '{"choice":"A","reasons":"x"}'); }
 `);
@@ -181,6 +191,34 @@ test('run --run: the cap stops before a launch that could pass it; a usage-limit
     const {d, out} = fixture(t);
     const r = await go(out, d, 'limit', {capUsd: 5, concurrency: 1});
     assert.equal(r.stop, 'usage-limit'); assert.equal(launches(d), 1, 'no launch after the usage-limit reply');
+    await go(out, d, 'limit', {capUsd: 5, concurrency: 1});
+    const again = await go(out, d, 'ok', {capUsd: 5, concurrency: 1});
+    assert.equal(again.plan.length, 2, 'usage-limit replies do not use up the attempts');
+    assert.equal(again.stop, null); assert.equal(launches(d), 4);
+  }
+  {
+    const {d, out} = fixture(t);
+    assert.equal((await go(out, d, 'ok', {capUsd: 5, reserveUsd: 0.2})).stop, 'reserve-exceeded');
+    assert.equal(launches(d), 1);
+  }
+  {
+    const {d, out} = fixture(t);
+    const r = await go(out, d, 'ok', {capUsd: 5, model: 'claude-fable-5-2', allowFable: true, ownerDesignation: 'ref'});
+    assert.equal(r.stop, 'model-mismatch'); assert.deepEqual(r.done[0].resolvedModels, ['m']);
+  }
+  {
+    const {d, out} = fixture(t);
+    const r = await go(out, d, 'codex', {capUsd: 0.01, host: 'codex'});
+    assert.equal(r.stop, null); assert.equal(launches(d), 2, 'Codex is not held by the USD cap');
+  }
+  {
+    const {d, out} = fixture(t);
+    const k1 = JSON.parse(fs.readFileSync(path.join(out, 'keys', 'rep1.json'), 'utf8')).pairs, k2 = JSON.parse(fs.readFileSync(path.join(out, 'keys', 'rep2.json'), 'utf8')).pairs;
+    for (const j of ['f', 'c']) { for (const p of Object.keys(k1)) record(out, 'rep1', j, p, SAME); for (const p of Object.keys(k2)) record(out, 'rep2', j, p, SAME); }
+    const r = await go(out, d, 'ok', {capUsd: 5, round: 'deliberation', judge: 'f', other: 'c'});
+    assert.equal(r.stop, null); assert.equal(launches(d), 2);
+    for (const p of Object.keys(k1)) assert.match(fs.readFileSync(path.join(out, 'prompts', 'deliberation', 'f', `${p}.txt`), 'utf8'), /もう1人の評価者の第2回/);
+    assert.ok(fs.readFileSync(path.join(d, 'launches.txt'), 'utf8').includes(path.join('work', 'rep1')), 'the deliberation shows the rep1 screens');
   }
   {
     const {d, out} = fixture(t);
