@@ -18,6 +18,19 @@
 - 読む量の減少も、全体では確かめられなかった。全176試行では、入力tokenが−2.3%、USDが−0.4%だったが、ASCを読んだbyteは+0.8%で、向きがそろわない。共通の経路では入力tokenが−6.2%、場面では+17.0%だった（「効率」の節）。
 - 固定した規則は、結果を見た後に変えない。案を採るかどうかはownerが判断する。
 
+## 記録の対象
+
+| 項目 | 値 |
+| --- | --- |
+| B | release v0.5.178（source `b339c0b9`、tarball sha256 `d2c25cc2…`） |
+| S | v0.5.178のsourceで節だけを置き換えた候補（`81ea726c`から作成、tarball sha256 `7cc71bee…`） |
+| 固定 | `fixedAtCommit` `d492c582`、台帳id `3da3c73c…` |
+| Host | Claude Code 2.1.323（traceの`claude_code_version`） |
+| モデル | `sonnet`（解決したID：`claude-sonnet-5-5`。176試行・probe 2回のすべて） |
+| 誤りの読み手 | Claude Codeのsubagent（`opus`、読取りだけ） |
+
+見直しの条件：モデル・Hostの版・`SKILL.md`の節の本文（B・Sのどちらか）が変わったら、この結論は使えない。測り直すかどうかを決め直す。
+
 ## 実行の状況
 
 | 区分 | 件数 | 内容 |
