@@ -21,7 +21,10 @@
      },
      "timedOut": true
     }
-   ]
+   ],
+   "startedAt": "2026-11-29T23:07:05Z",
+   "lastWriteAt": "2026-11-29T23:24:08Z",
+   "toolSha256": "the tools as committed at toolsAt (git show <commit>:docs/evidence/shared-harness/video-render.mjs etc.); b01 is the fixed version in config/layer1.json tools"
   },
   {
    "run": "A",
@@ -86,7 +89,8 @@
       "textSafe": false,
       "readable": false,
       "facts": null
-     }
+     },
+     "timedOut": true
     },
     {
      "trial": "K-v1-1",
@@ -115,13 +119,19 @@
       "sync": false
      }
     }
-   ]
+   ],
+   "startedAt": "2026-11-29T23:57:30Z",
+   "lastWriteAt": "2026-11-30T01:13:56Z",
+   "toolSha256": "the tools as committed at toolsAt (git show <commit>:docs/evidence/shared-harness/video-render.mjs etc.); b01 is the fixed version in config/layer1.json tools"
   },
   {
    "run": "B",
    "toolsAt": "fb4147b0",
    "stoppedBecause": "stopped to reduce the load (two runs in parallel)",
-   "trials": []
+   "trials": [],
+   "startedAt": "2026-11-30T01:13:42Z",
+   "lastWriteAt": "2026-11-30T01:13:42Z",
+   "toolSha256": "the tools as committed at toolsAt (git show <commit>:docs/evidence/shared-harness/video-render.mjs etc.); b01 is the fixed version in config/layer1.json tools"
   },
   {
    "run": "L",
@@ -195,7 +205,10 @@
       "sync": true
      }
     }
-   ]
+   ],
+   "startedAt": "2026-11-30T01:19:26Z",
+   "lastWriteAt": "2026-11-30T01:54:26Z",
+   "toolSha256": "the tools as committed at toolsAt (git show <commit>:docs/evidence/shared-harness/video-render.mjs etc.); b01 is the fixed version in config/layer1.json tools"
   },
   {
    "run": "L2",
@@ -228,13 +241,19 @@
       "readable": false
      }
     }
-   ]
+   ],
+   "startedAt": "2026-11-30T01:32:05Z",
+   "lastWriteAt": "2026-11-30T01:48:59Z",
+   "toolSha256": "the tools as committed at toolsAt (git show <commit>:docs/evidence/shared-harness/video-render.mjs etc.); b01 is the fixed version in config/layer1.json tools"
   },
   {
    "run": "FB-obs",
    "toolsAt": "ac7bb580 (second render also runs the DOM observation)",
    "stoppedBecause": "K-v1-1 still reproducible false (frame 245): screenshots of every 5th frame only change the rendering",
-   "trials": []
+   "trials": [],
+   "startedAt": "2026-11-30T01:55:09Z",
+   "lastWriteAt": "2026-11-30T02:16:39Z",
+   "toolSha256": "the tools as committed at toolsAt (git show <commit>:docs/evidence/shared-harness/video-render.mjs etc.); b01 is the fixed version in config/layer1.json tools"
   },
   {
    "run": "FK-obs",
@@ -254,7 +273,11 @@
       "readable": true
      }
     }
-   ]
+   ],
+   "startedAt": "2026-11-30T01:55:09Z",
+   "lastWriteAt": "2026-11-30T02:16:39Z",
+   "toolSha256": "the tools as committed at toolsAt (git show <commit>:docs/evidence/shared-harness/video-render.mjs etc.); b01 is the fixed version in config/layer1.json tools"
   }
- ]
+ ],
+ "timesNote": "startedAt: the run output (b01: its layer1.json startedAt) or the log file was created; lastWriteAt: the last write of the log. Every pilot started and ended before the judged run (FB/FK started 2026-11-30T02:23:14Z). The run B started no trial (stopped at once). b02/b03 ran with the container limit widened in the working tree before it was committed in fb4147b0."
 }
