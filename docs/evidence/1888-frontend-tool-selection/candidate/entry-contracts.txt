@@ -1,0 +1,1 @@
+UIの部品・libraryの依存を足すか決める場合は、[依存を足す判断](ui-dependencies.md)を読む。

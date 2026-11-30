@@ -1,0 +1,1 @@
+Issue #32（記録の一覧）：`src/list.mjs`に`listRecords(user)`を追加する。記録を作成の順に返し、本人の記録には`mine: true`を付ける。単体テストを加える。

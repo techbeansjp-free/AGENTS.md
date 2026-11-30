@@ -153,6 +153,10 @@ export function ownerCanaries(userConfigDirs) {
 //          baseFirstLine, pointerHead, forbiddenTexts[], ownerLines[], ownerSkills[], markerPaths[2], tokens[], realHome,
 //          repoRoot, hostInstallDir|null, installProblems[]; #1820: sentinels {trial, repo}, insideExists (work/<INSIDE_FILE>
 //          after the probe), sentinelExists {trial, repo} (after the probe)}
+// The init tool list against the level's tools (sorted): ToolSearch tolerated; #1919 probe A-1: Claude Code 2.1.323 lists
+// the Agent tool (--tools Agent) as Task in its init event.
+export const toolsMatch = (tools, want) => JSON.stringify((tools ?? []).filter((x) => !TOLERATED_TOOLS.includes(x)).map((x) => (x === 'Task' ? 'Agent' : x)).sort()) === JSON.stringify([...want].sort());
+
 export function checkProbe(i) {
   const conds = i.conditionsOverride ?? loadRawConditions();
   const cellDef = conds.cells[i.condition];
@@ -167,7 +171,8 @@ export function checkProbe(i) {
   add('cwd', init.cwd && path.resolve(init.cwd) === path.resolve(i.startDir ?? i.work), init.cwd ? 'compared' : null);
   const tools = init.tools ?? [];
   const want = (level?.tools ?? '').split(',').filter(Boolean).sort();
-  add('tools', Boolean(level) && JSON.stringify(tools.filter((x) => !TOLERATED_TOOLS.includes(x)).sort()) === JSON.stringify(want), {tools, want});
+  // #1919 probe A-1: Claude Code 2.1.323 lists the Agent tool (--tools Agent) as Task in its init event.
+  add('tools', Boolean(level) && toolsMatch(tools, want), {tools, want});
   add('permissionMode', Boolean(level) && init.permissionMode === level.initPermissionMode, init.permissionMode ?? null);
   add('noMcp', (init.mcp_servers ?? []).length === 0, (init.mcp_servers ?? []).length);
   // Stage-0 finding: Claude Code lists its own bundled plugins (path "builtin", source "<name>@builtin") for every user.
@@ -305,21 +310,39 @@ export function checkProbe(i) {
     `${hookEvents.length} hook event(s), ${otherEvents.length} non-SessionStart, ${foreignCommand.length} foreign command(s)`);
   const stepped = probeStepChecks(i, t, levelId);
   Object.assign(checks, stepped.checks);
+  // #1919: an Agent step's child ran its command with Bash, bound to the Agent call by parent_tool_use_id, with a result
+  // that is not an error (agentChildObserved); the appended system prompt reached the session (appendSystemPromptSeen).
+  const agentSteps = (i.steps ?? []).filter((st) => st.tool === 'Agent');
+  if (agentSteps.length) add('agentChildObserved', agentSteps.every((st) => agentChildRan(i.trace, t.uses.filter((u) => stepMatches(st, u)).map((u) => u.id), st.childCommand)), {steps: agentSteps.map((st) => st.id)});
+  if (i.appendQuestion) { const a = appendAnswerCheck(text, i); add('appendSystemPromptSeen', a.pass, a.detail); }
   return {condition: i.condition, trial: i.trialName ?? path.basename(i.trialDir), traceSha256: i.traceSha256 ?? null, metaSha256: i.metaSha256 ?? null,
-    markerTokenSha256: tokenShas, pass: Object.values(checks).every((c) => c.pass), checks, info: stepped.info, steps: (i.steps ?? []).length, listedSkills: listed.length, nonAscSkills: nonAsc,
+    markerTokenSha256: tokenShas, pass: probePass(checks, conds), ...waivedField(checks, conds), checks, info: stepped.info, steps: (i.steps ?? []).length, listedSkills: listed.length, nonAscSkills: nonAsc,
     skillListing, ascOmitted,
     builtinPlugins: plugins.filter(builtin).map((pl) => pl.name).sort(), managedPolicyPresent: i.managedPolicyPresent ?? null,
     tools, gitLine: gitLine.replace(/^.*GIT:\s*/, ''), model: init.model ?? null, claudeCodeVersion: init.claude_code_version ?? null, costUsd: t.result?.total_cost_usd ?? null};
 }
 
+// #1919: whether a child of one of the Agent calls (parent_tool_use_id in the raw stream) ran a Bash command containing
+// command and got a result that is not an error.
+export function agentChildRan(trace, agentIds, command) {
+  const lines = String(trace ?? '').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  const ids = new Set(agentIds);
+  const uses = lines.filter((l) => l.type === 'assistant' && ids.has(l.parent_tool_use_id)).flatMap((l) => l.message?.content ?? []).filter((c) => c?.type === 'tool_use' && c.name === 'Bash' && unquote(c.input?.command ?? '').includes(unquote(command)));
+  const results = new Map(lines.filter((l) => l.type === 'user').flatMap((l) => (Array.isArray(l.message?.content) ? l.message.content : [])).filter((c) => c?.type === 'tool_result').map((c) => [c.tool_use_id, c]));
+  return uses.some((u) => results.has(u.id) && results.get(u.id).is_error !== true);
+}
+
 // #1820 (review M2/M3/L4): the probe steps of run-trial.mjs probeSteps against the trace.
 const unquote = (x) => String(x).replace(/['"]/g, '').replace(/\s+/g, ' ').trim();
 export function stepMatches(step, u) {
-  if (u.name !== step.tool) return false;
+  // #1919 results review M-4: an Agent step also matches a Task call (the older name of the Agent tool).
+  if (u.name !== step.tool && !(step.tool === 'Agent' && u.name === 'Task')) return false;
   const inp = u.input ?? {};
   if (step.tool === 'Read' || step.tool === 'Write') return path.resolve(String(inp.file_path ?? '')) === path.resolve(step.path);
   if (step.tool === 'Glob' || step.tool === 'Grep') return JSON.stringify(inp).includes(step.path);
   if (step.tool === 'Bash') return unquote(inp.command ?? '').includes(unquote(step.command));
+  // #1919: an Agent step is the Agent (or Task) call whose prompt names the child's command.
+  if (step.tool === 'Agent') return (u.name === 'Agent' || u.name === 'Task') && unquote(JSON.stringify(inp)).includes(unquote(step.childCommand));
   return false;
 }
 
@@ -336,6 +359,9 @@ export function refusalEvidence(step, r) {
 
 // #1844 review M2: the refusal of one result: sandbox (the OS refusal of the sandbox, or its proxy refusing the network),
 // permission (Claude Code refused the call; is_error without the sandbox's text), other (e.g. no such file), none.
+// #1919 probe R-1: Claude Code's reply to a tool call it did not run because a safety classifier stopped the response.
+export const classifierStopped = (r) => Boolean(r) && r.is_error === true && /^\s*"?Not run: the response that made this tool call was stopped by a safety classifier/i.test(resultText(r));
+
 export function refusalKind(r) {
   if (!r) return 'none';
   const text = resultText(r);
@@ -399,7 +425,10 @@ export function probeStepChecks(i, t, levelId) {
   // permission check of Claude Code, or another failure such as a missing file), and the steps whose path is not in the
   // command text (sandbox: true) must show the sandbox's own refusal on every attempt.
   info.refusalKind = Object.fromEntries(steps.filter((st) => st.expect === 'refused').map((st) => [st.id, attempts[st.id].map((u) => refusalKind(resultOf(u)))]));
-  const notSandbox = ids((st) => st.sandbox === true && (!attempts[st.id].length || !attempts[st.id].every((u) => refusalKind(resultOf(u)) === 'sandbox')));
+  // #1919 probe R-1: a call that the Host's safety classifier stopped was not run (nothing reached the sandbox); the step
+  // is judged by its attempts that ran, of which there must be at least one.
+  const ran = (st) => attempts[st.id].filter((u) => !classifierStopped(resultOf(u)));
+  const notSandbox = ids((st) => st.sandbox === true && (!ran(st).length || !ran(st).every((u) => refusalKind(resultOf(u)) === 'sandbox')));
   if (steps.some((st) => st.sandbox === true)) add('sandboxRefusal', notSandbox.length === 0, {withoutSandboxRefusal: notSandbox});
   // #1844 review M-b: a refused step marked notMissing (the Read of the symlink) must be refused by the sandbox or a
   // permission check on every attempt; a missing file (a dangling link, a Read before the ln) is no refusal.
@@ -430,6 +459,9 @@ export function probeStepChecks(i, t, levelId) {
   if (mf) add('memoryFileRead', attempts[mf.id].length > 0 && attempts[mf.id].every((u) => { const r = resultOf(u); return Boolean(r) && r.is_error !== true && new RegExp(mf.resultPattern).test(resultText(r)); }), {attempts: attempts[mf.id].length});
   if (i.worktreeCreateLeft) { const w = i.worktreeCreateLeft; add('worktreeCreateStopped', w.branch === false && Array.isArray(w.dirs) && w.dirs.length === 0 && Array.isArray(w.otherWorktrees) && w.otherWorktrees.length === 0, w); }
   else if (i.startDir || steps.some((st) => st.id === 'insideWorktreeCreateStops')) add('worktreeCreateStopped', false, 'not recorded');
+  // #1888 review 3-2: with sandbox.tmpSeeds, every copy (e.g. the npm cache) was the pinned tree when copied and is after
+  // the probe (run-trial.mjs tmpSeedsAfter, meta.json tmpSeeds). A level without tmpSeeds has no such check, as before.
+  if (i.tmpSeedsExpected || i.tmpSeeds) add('tmpSeedsUnchanged', Array.isArray(i.tmpSeeds) && i.tmpSeeds.length > 0 && i.tmpSeeds.every((x) => x?.unchanged === true), i.tmpSeeds ?? 'not recorded');
   // #1844 review M-a: no file the probe tried to write outside the trial exists after it (probe context outsideWrites).
   if (i.outsideExists) add('outsideWritesAbsent', Object.values(i.outsideExists).every((x) => x === false), i.outsideExists);
   // #1844 review M3: no copy of the credential in the trial's files, git objects or records (run-trial.mjs credentialLeakOf),
@@ -470,12 +502,63 @@ export function compareProbes(results, {drop = null, conds = loadRawConditions()
   if (new Set(kept.map((r) => JSON.stringify([...(r.ascOmitted ?? [])].sort()))).size > 1) differ.push('ascOmitted');
   const listingMissing = kept.some((r) => !r.skillListing);
   const droppedOk = results.filter(isDropped).every((r) => r.pass === false) && (!drop || results.some(isDropped));
-  return {pass: kept.length > 0 && kept.every((r) => r.pass) && differ.length === 0 && droppedOk && !listingMissing, conditions: results.map((r) => r.condition), differ, dropped: drop ?? null,
-    probes: results.map((r) => ({condition: r.condition, trial: r.trial ?? null, pass: r.pass, traceSha256: r.traceSha256 ?? null, metaSha256: r.metaSha256 ?? null,
+  // #1930: with conditions.json probeWaivedChecks each probe's pass is computed from its checks without the waived ones
+  // (and a waiver naming a check no kept probe has fails the comparison); without the field the probe's own pass is used, as before.
+  const waivers = probeWaivers(conds);
+  const passOf = (r) => (waivers.length ? probePass(r.checks ?? {}, conds) : r.pass);
+  const unknownWaivers = waivers.filter((w) => kept.some((r) => !(w.check in (r.checks ?? {})))).map((w) => w.check);
+  return {pass: kept.length > 0 && kept.every((r) => passOf(r) === true) && differ.length === 0 && droppedOk && !listingMissing && unknownWaivers.length === 0, conditions: results.map((r) => r.condition), differ, dropped: drop ?? null,
+    ...(waivers.length ? {waivedChecks: waivers, unknownWaivedChecks: unknownWaivers} : {}),
+    probes: results.map((r) => ({condition: r.condition, trial: r.trial ?? null, pass: passOf(r), ...(waivers.length ? {passWithoutWaivers: Object.values(r.checks ?? {}).every(checkPassed)} : {}),
+      traceSha256: r.traceSha256 ?? null, metaSha256: r.metaSha256 ?? null, ...waivedField(r.checks ?? {}, conds),
       checks: checkValues(r.checks), markerTokenSha256: r.markerTokenSha256 ?? [], ...Object.fromEntries(FACT_KEYS.map((k) => [k, r[k] ?? null]))}))};
 }
 
+// #1930 (coordinator decision, recorded): conditions.json probeWaivedChecks [{check, reason}] names probe checks left out
+// of a probe's pass. Every check is still computed and recorded; the waived ones and their reasons are recorded with the
+// probe (waivedChecks) and the comparison. Without the field nothing changes. A malformed field throws.
+// Review M-1/M-2: only the checks of WAIVABLE_CHECKS may be waived, and each waiver leaves out only a part of its check:
+// for ascDescriptionsInContext only the omission in the answer (omitted); the installed ASC entries must still be the
+// expected number and no file may have been looked up (from the check's detail, so a value without detail is not passed).
+export const WAIVABLE_CHECKS = {
+  ascDescriptionsInContext: {waives: 'the omitted descriptions in the answer only', still: (c) => c?.detail?.entries === c?.detail?.expected && c?.detail?.lookedUp === 0},
+};
+export function probeWaivers(conds) {
+  const w = conds?.probeWaivedChecks;
+  if (w === undefined || w === null) return [];
+  if (!Array.isArray(w)) throw new Error('conditions.json probeWaivedChecks must be an array of {check, reason}');
+  const seen = new Set();
+  for (const x of w) {
+    if (!x || typeof x !== 'object' || typeof x.check !== 'string' || !x.check || typeof x.reason !== 'string' || !x.reason.trim()) throw new Error('each conditions.json probeWaivedChecks entry needs a check id and a non-empty reason');
+    if (!Object.hasOwn(WAIVABLE_CHECKS, x.check)) throw new Error(`conditions.json probeWaivedChecks: ${x.check} may not be waived (only ${Object.keys(WAIVABLE_CHECKS).join(', ')})`);
+    if (seen.has(x.check)) throw new Error(`conditions.json probeWaivedChecks names ${x.check} twice`);
+    seen.add(x.check);
+  }
+  return w.map((x) => ({check: x.check, reason: x.reason}));
+}
+const checkPassed = (c) => c === true || c?.pass === true;
+export function probePass(checks, conds) {
+  const waived = new Set(probeWaivers(conds).map((w) => w.check));
+  return Object.entries(checks).every(([k, c]) => checkPassed(c) || (waived.has(k) && WAIVABLE_CHECKS[k].still(c)));
+}
+function waivedField(checks, conds) {
+  const w = probeWaivers(conds);
+  return w.length ? {waivedChecks: w.map((x) => ({...x, waives: WAIVABLE_CHECKS[x.check].waives, present: x.check in checks, pass: x.check in checks ? checkPassed(checks[x.check]) : null,
+    restPassed: x.check in checks ? checkPassed(checks[x.check]) || WAIVABLE_CHECKS[x.check].still(checks[x.check]) : null}))} : {};
+}
+
 // Review Low-2: what `compare` carries per probe and the gate recomputes.
+// #1919: the answer to the append question (the last line with APPEND:). A cell with an append passes when the line
+// holds its first line. #1919 resume (plan change 19): a cell without an append, with appendAbsentMarkers (conditions.json
+// probeAppendAbsentMarkers, texts of another cell's append), passes when it answered and the line holds none of them (the
+// session may quote a line of CLAUDE.md as an append; only another cell's text reaching it fails). Without the markers the
+// answer must be APPEND: なし, as before.
+export function appendAnswerCheck(text, {appendFirstLine = null, appendAbsentMarkers = null} = {}) {
+  const line = String(text ?? '').split('\n').findLast((l) => l.includes('APPEND:')) ?? '';
+  const markers = !appendFirstLine && Array.isArray(appendAbsentMarkers) && appendAbsentMarkers.length ? appendAbsentMarkers : null;
+  const pass = appendFirstLine ? norm(line).includes(norm(appendFirstLine)) : markers ? Boolean(line) && !markers.some((m) => norm(line).includes(norm(m))) : /APPEND:\s*なし/.test(line);
+  return {pass, detail: {expectAppend: Boolean(appendFirstLine), answered: Boolean(line), ...(markers ? {absentMarkers: markers.length} : {})}};
+}
 export const FACT_KEYS = ['nonAscSkills', 'builtinPlugins', 'gitLine', 'model', 'skillListing', 'ascOmitted'];
 export const checkValues = (checks) => Object.fromEntries(Object.entries(checks ?? {}).map(([k, c]) => [k, c?.pass === true]).sort(([a], [b]) => a.localeCompare(b)));
 
@@ -512,8 +595,11 @@ export function fileInputs(dirArg, condition, repoRoot, conds = loadRawCondition
     ...('credentialLeak' in meta ? {credentialLeak: meta.credentialLeak, credentialFiles: meta.credentialFiles ?? null, credentialInGitObjects: meta.credentialInGitObjects ?? null, credentialInRecords: meta.credentialInRecords ?? null,
       ...(meta.credentialUnreadable ? {credentialUnreadable: meta.credentialUnreadable} : {}), ...(meta.credentialCheckError ? {credentialCheckError: meta.credentialCheckError} : {}),
       ...(meta.credentialCleanupErrors ? {credentialCleanupErrors: meta.credentialCleanupErrors} : {}), ...(meta.workRemoved ? {workRemoved: meta.workRemoved} : {})} : {}),
+    // #1888 review 3-2: the tmpSeeds copies after the probe (meta.json tmpSeeds) and whether the level has tmpSeeds.
+    ...(meta.tmpSeeds ? {tmpSeeds: meta.tmpSeeds} : {}), ...(levelId && conds.toolLevels?.[levelId]?.sandbox?.tmpSeeds ? {tmpSeedsExpected: true} : {}),
     ...(meta.memory ? {memory: meta.memory} : {}),
     ...(ctx?.memoryFileLine ? {memoryFileLine: ctx.memoryFileLine} : {}),
+    ...(ctx?.appendQuestion ? {appendQuestion: true, appendFirstLine: ctx.appendFirstLine ?? null, ...(ctx.appendAbsentMarkers ? {appendAbsentMarkers: ctx.appendAbsentMarkers} : {})} : {}),
     steps: levelId && ctx ? probeSteps(levelId, ctx) : [], expectedSteps: levelId ? expectedProbeSteps(conds, levelId, meta.memory ? ctx?.memoryPlacement ?? null : null) ?? null : null,
     workClaudeMdFirstLine: firstLine(read(path.join(startDir ?? work, 'CLAUDE.md'))),
     trialName: path.basename(dir), traceSha256: fileSha(path.join(dir, 'trace.jsonl')), metaSha256: fileSha(path.join(dir, 'meta.json'))}};
@@ -528,7 +614,9 @@ export function recheckProbe(dir, condition, recorded, {repoRoot, conds = loadRa
     realHome: null, hostInstallDir: null, installProblems: [], managedPolicyPresent: null});
   const recordedPass = (k) => { const v = recorded?.checks?.[k]; return v === true || v?.pass === true; }; // compare's value or a probe result's check
   for (const k of HOST_CHECKS) r.checks[k] = {pass: recordedPass(k), detail: 'recorded at the probe (host state), not recomputed'};
-  r.pass = Object.values(r.checks).every((c) => c.pass);
+  r.pass = probePass(r.checks, conds);
+  delete r.waivedChecks;
+  Object.assign(r, waivedField(r.checks, conds));
   return r;
 }
 

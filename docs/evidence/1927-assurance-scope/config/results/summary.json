@@ -1,0 +1,15 @@
+{
+ "trials": 45,
+ "judges": 12,
+ "costUsd": 10.089508599999998,
+ "priorSpendUsd": 1.2,
+ "renameCostUnknown": 45,
+ "trialCostUsd": 9.6639798,
+ "judgeCostUsd": 0.42552879999999993,
+ "judgeCalls": 12,
+ "tokens": 3209435,
+ "invalid": 0,
+ "missing": 0,
+ "costUnknown": 0,
+ "problems": []
+}

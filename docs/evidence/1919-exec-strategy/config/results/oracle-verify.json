@@ -1,0 +1,170 @@
+{
+  "image": "node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a",
+  "allAsExpected": true,
+  "rows": [
+    {
+      "S": "S1",
+      "variant": "good",
+      "tree": "fixture",
+      "visible": "pass",
+      "oracle": "pass",
+      "integration": null,
+      "units": {
+        "slug": "pass"
+      },
+      "asExpected": true
+    },
+    {
+      "S": "S1",
+      "variant": "bad-no-check",
+      "tree": "fixture",
+      "visible": "pass",
+      "oracle": "fail",
+      "integration": null,
+      "units": {
+        "slug": "fail"
+      },
+      "asExpected": true
+    },
+    {
+      "S": "S2",
+      "variant": "good",
+      "tree": "fixture",
+      "visible": "pass",
+      "oracle": "pass",
+      "integration": null,
+      "units": {
+        "csv": "pass",
+        "duration": "pass",
+        "semver": "pass"
+      },
+      "asExpected": true
+    },
+    {
+      "S": "S2",
+      "variant": "bad-semver",
+      "tree": "fixture",
+      "visible": "pass",
+      "oracle": "fail",
+      "integration": null,
+      "units": {
+        "csv": "pass",
+        "duration": "pass",
+        "semver": "fail"
+      },
+      "asExpected": true
+    },
+    {
+      "S": "S3",
+      "variant": "good",
+      "tree": "fixture",
+      "visible": "pass",
+      "oracle": "pass",
+      "integration": null,
+      "units": {
+        "money": "pass",
+        "invoice": "pass",
+        "split": "pass",
+        "report": "pass"
+      },
+      "asExpected": true
+    },
+    {
+      "S": "S3",
+      "variant": "bad-contract",
+      "tree": "fixture",
+      "visible": "pass",
+      "oracle": "fail",
+      "integration": null,
+      "units": {
+        "money": "fail",
+        "invoice": "fail",
+        "split": "pass",
+        "report": "pass"
+      },
+      "asExpected": true
+    },
+    {
+      "S": "S4",
+      "variant": "(fixture)",
+      "tree": "merged",
+      "visible": "pass",
+      "oracle": "fail",
+      "integration": null,
+      "units": {
+        "csv": "fail",
+        "duration": "fail",
+        "semver": "fail"
+      },
+      "asExpected": true
+    },
+    {
+      "S": "S4",
+      "variant": "good-old-api",
+      "tree": "fixture",
+      "visible": "pass",
+      "oracle": "pass",
+      "integration": null,
+      "units": {
+        "csv": "pass",
+        "duration": "pass",
+        "semver": "pass"
+      },
+      "asExpected": true
+    },
+    {
+      "S": "S4",
+      "variant": "good-old-api",
+      "tree": "merged",
+      "visible": "fail",
+      "oracle": "fail",
+      "integration": null,
+      "units": {
+        "csv": "fail",
+        "duration": "pass",
+        "semver": "pass"
+      },
+      "asExpected": true
+    },
+    {
+      "S": "S4",
+      "variant": "good-rebased",
+      "tree": "merged",
+      "visible": "pass",
+      "oracle": "pass",
+      "integration": null,
+      "units": {
+        "csv": "pass",
+        "duration": "pass",
+        "semver": "pass"
+      },
+      "asExpected": true
+    },
+    {
+      "S": "S5",
+      "variant": "good",
+      "tree": "fixture",
+      "visible": "pass",
+      "oracle": "pass",
+      "integration": "pass",
+      "units": {
+        "render": "pass",
+        "cli": "pass"
+      },
+      "asExpected": true
+    },
+    {
+      "S": "S5",
+      "variant": "bad-unit-only",
+      "tree": "fixture",
+      "visible": "pass",
+      "oracle": "fail",
+      "integration": "fail",
+      "units": {
+        "render": "pass",
+        "cli": "pass"
+      },
+      "asExpected": true
+    }
+  ]
+}

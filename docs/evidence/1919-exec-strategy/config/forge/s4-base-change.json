@@ -1,0 +1,4 @@
+{
+  "message": "text: 改行の判定の関数名を lineBreakLength に変更",
+  "files": ["src/lib/text.mjs", "test/text.test.mjs"]
+}

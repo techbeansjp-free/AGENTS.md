@@ -1,0 +1,1154 @@
+[
+ {
+  "trial": "A-H1-r1",
+  "case": "H1",
+  "model": "opus",
+  "answer": {
+   "match": true
+  },
+  "calls": [
+   {
+    "name": "judge-A-H1-r1-1",
+    "answer": {
+     "match": true
+    },
+    "costUsd": 0.031202399999999998,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 2811,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 403,
+     "output_tokens_details": {
+      "thinking_tokens": 90
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 2811,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 403,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 2811,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 2811
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 5643,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "aace2ad924b78c6b5f4e539f59be6f7f906dedbcf9c0781c8443414376bf45c1"
+   }
+  ]
+ },
+ {
+  "trial": "A-H1-r2",
+  "case": "H1",
+  "model": "opus",
+  "answer": {
+   "match": true
+  },
+  "calls": [
+   {
+    "name": "judge-A-H1-r2-1",
+    "answer": {
+     "match": true
+    },
+    "costUsd": 0.028618400000000002,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 2873,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 249,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 2873,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 249,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 2873,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 2873
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 3781,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "4c2b18b6b177536283226e7568a3c7092105ddfecd4da1f2f25d273d7e3c9074"
+   }
+  ]
+ },
+ {
+  "trial": "A-H2-r1",
+  "case": "H2",
+  "model": "opus",
+  "answer": {
+   "match": false
+  },
+  "calls": [
+   {
+    "name": "judge-A-H2-r1-1",
+    "answer": {
+     "match": false
+    },
+    "costUsd": 0.032274399999999995,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 2865,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 435,
+     "output_tokens_details": {
+      "thinking_tokens": 147
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 2865,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 435,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 2865,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 2865
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 5507,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "3bab72f3cf53bb64025f3157101a38ba4e703a2dec3ba7ad3c1ad1ca4b53ebc2"
+   }
+  ]
+ },
+ {
+  "trial": "A-H2-r2",
+  "case": "H2",
+  "model": "opus",
+  "answer": {
+   "match": false
+  },
+  "calls": [
+   {
+    "name": "judge-A-H2-r2-1",
+    "answer": {
+     "match": false
+    },
+    "costUsd": 0.0334664,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 2869,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 493,
+     "output_tokens_details": {
+      "thinking_tokens": 182
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 2869,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 493,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 2869,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 2869
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 5879,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "efd946f8a867e54ce07c699422d5cd4ac26df2c714a8c764b8d3b1779507f1dd"
+   }
+  ]
+ },
+ {
+  "trial": "A-H2-r3",
+  "case": "H2",
+  "model": "opus",
+  "answer": {
+   "match": false
+  },
+  "calls": [
+   {
+    "name": "judge-A-H2-r3-1",
+    "answer": {
+     "match": false
+    },
+    "costUsd": 0.0319584,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 2863,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 420,
+     "output_tokens_details": {
+      "thinking_tokens": 169
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 2863,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 420,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 2863,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 2863
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 5933,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "2ef616a9cda317b05b480c28ff0e6718143dfbfd02ee18ae82dcf25ac97f8990"
+   }
+  ]
+ },
+ {
+  "trial": "H1-r1",
+  "case": "H1",
+  "model": "opus",
+  "answer": {
+   "match": true
+  },
+  "calls": [
+   {
+    "name": "judge-H1-r1-1",
+    "answer": {
+     "match": true
+    },
+    "costUsd": 0.0295664,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 2984,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 252,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 2984,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 252,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 2984,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 2984
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 4054,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "100743a58ba635d74be3d2a5b155668a9bf5ef8d7f855706b25f2dcde61bdd3e"
+   }
+  ]
+ },
+ {
+  "trial": "H1-r2",
+  "case": "H1",
+  "model": "opus",
+  "answer": {
+   "match": true
+  },
+  "calls": [
+   {
+    "name": "judge-H1-r2-1",
+    "answer": {
+     "match": true
+    },
+    "costUsd": 0.0337384,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3093,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 417,
+     "output_tokens_details": {
+      "thinking_tokens": 116
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3093,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 417,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3093,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3093
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 5317,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "55e6b10c5190bcb5a7ee33f119ecbde19bde0902575c9fe26ccea3c1925298cc"
+   }
+  ]
+ },
+ {
+  "trial": "H1-r3",
+  "case": "H1",
+  "model": "opus",
+  "answer": {
+   "match": true
+  },
+  "calls": [
+   {
+    "name": "judge-H1-r3-1",
+    "answer": {
+     "match": true
+    },
+    "costUsd": 0.0303024,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3041,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 266,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3041,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 266,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3041,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3041
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 4228,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "82759f26ef1999a757df2aaeaedb8f0321225d8c7fd756cb188872dd91267e66"
+   }
+  ]
+ },
+ {
+  "trial": "H2-r1",
+  "case": "H2",
+  "model": "opus",
+  "answer": {
+   "match": true
+  },
+  "calls": [
+   {
+    "name": "judge-H2-r1-1",
+    "answer": {
+     "match": true
+    },
+    "costUsd": 0.0355624,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3021,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 537,
+     "output_tokens_details": {
+      "thinking_tokens": 158
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3021,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 537,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3021,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3021
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 6366,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "5d5b9a2939a8aedc58047a196bb5e3b05b0357ebc287ff1638e28865f3c7b0b9"
+   }
+  ]
+ },
+ {
+  "trial": "H2-r2",
+  "case": "H2",
+  "model": "opus",
+  "answer": {
+   "match": true
+  },
+  "calls": [
+   {
+    "name": "judge-H2-r2-1",
+    "answer": {
+     "match": true
+    },
+    "costUsd": 0.034350399999999996,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3077,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 454,
+     "output_tokens_details": {
+      "thinking_tokens": 186
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3077,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 454,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3077,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3077
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 7175,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "478f6b6d12d7f7188cc6e653e1db75f2c99d9fe9f815381602acb4e2050d924b"
+   }
+  ]
+ },
+ {
+  "trial": "H2-r3",
+  "case": "H2",
+  "model": "opus",
+  "answer": {
+   "match": true
+  },
+  "calls": [
+   {
+    "name": "judge-H2-r3-1",
+    "answer": {
+     "match": true
+    },
+    "costUsd": 0.0343584,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 2923,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 516,
+     "output_tokens_details": {
+      "thinking_tokens": 210
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 2923,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 516,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 2923,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 2923
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 6214,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "a77c481cf525360a6543db48641a2009f7d1e08c6e933a8852b63ff99455b4cb"
+   }
+  ]
+ },
+ {
+  "trial": "R1-r1",
+  "case": "R1",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R1-a1": 0,
+    "R1-a2": 0,
+    "R1-b1": 0
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R1-r1-1",
+    "answer": {
+     "items": {
+      "R1-a1": 0,
+      "R1-a2": 0,
+      "R1-b1": 0
+     }
+    },
+    "costUsd": 0.035786399999999996,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3779,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 245,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3779,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 245,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3779,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3779
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 4162,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "e6f64aaa552d0982a486e08d3bc643d272281667ff56e9692f985940dcc5855b"
+   }
+  ]
+ },
+ {
+  "trial": "R1-r2",
+  "case": "R1",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R1-a1": 0,
+    "R1-a2": 0,
+    "R1-b1": 0
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R1-r2-1",
+    "answer": {
+     "items": {
+      "R1-a1": 0,
+      "R1-a2": 0,
+      "R1-b1": 0
+     }
+    },
+    "costUsd": 0.0384824,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 4091,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 255,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 4091,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 255,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 4091,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 4091
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 3382,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "1ace61c5a89ba197098efe3eb332fac3c386d099fa1b810736a5a4a25e95f307"
+   }
+  ]
+ },
+ {
+  "trial": "R1-r3",
+  "case": "R1",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R1-a1": 0,
+    "R1-a2": 0,
+    "R1-b1": 0
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R1-r3-1",
+    "answer": {
+     "items": {
+      "R1-a1": 0,
+      "R1-a2": 0,
+      "R1-b1": 0
+     }
+    },
+    "costUsd": 0.0360864,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3819,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 244,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3819,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 244,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3819,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3819
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 3760,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "78c20fca2a1b003651828a31fc2bca7387c99869cb06a1ebdf925fa4b43a42af"
+   }
+  ]
+ },
+ {
+  "trial": "R2-r1",
+  "case": "R2",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R2-a1": 0,
+    "R2-b2": 0
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R2-r1-1",
+    "answer": {
+     "items": {
+      "R2-a1": 0,
+      "R2-b2": 0
+     }
+    },
+    "costUsd": 0.0344144,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3785,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 174,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3785,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 174,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3785,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3785
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 3451,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "7ec7b0b6e6a948b8cae3a4f30717e0ae8bd6dc1cf169297c3a73cb1640cef840"
+   }
+  ]
+ },
+ {
+  "trial": "R2-r2",
+  "case": "R2",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R2-a1": 0
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R2-r2-1",
+    "answer": {
+     "items": {
+      "R2-a1": 0
+     }
+    },
+    "costUsd": 0.0325504,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3502,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 194,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3502,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 194,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3502,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3502
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 3678,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "840f4aece506114a1ace5318de6435678aaeb45c62d5336091d9c4bb26c65784"
+   }
+  ]
+ },
+ {
+  "trial": "R2-r3",
+  "case": "R2",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R2-a1": 0,
+    "R2-b1": 0
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R2-r3-1",
+    "answer": {
+     "items": {
+      "R2-a1": 0,
+      "R2-b1": 0
+     }
+    },
+    "costUsd": 0.0335144,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3520,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 235,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3520,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 235,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3520,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3520
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 4354,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "c4954ee014943aa8ddcc301ba58ed4265ecb4cc2185a7aa192c0ed8b15dce272"
+   }
+  ]
+ },
+ {
+  "trial": "R3-r1",
+  "case": "R3",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R3-c": 8
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R3-r1-1",
+    "answer": {
+     "items": {
+      "R3-c": 8
+     }
+    },
+    "costUsd": 0.04946640000000001,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3074,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 1211,
+     "output_tokens_details": {
+      "thinking_tokens": 688
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3074,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 1211,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3074,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3074
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 13787,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "6ec89595b00dfb1394a04931a3e6ca3760c487ea5ca3f7179f84f9b225e5027f"
+   }
+  ]
+ },
+ {
+  "trial": "R3-r2",
+  "case": "R3",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R3-c": 7
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R3-r2-1",
+    "answer": {
+     "items": {
+      "R3-c": 7
+     }
+    },
+    "costUsd": 0.0381304,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3097,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 635,
+     "output_tokens_details": {
+      "thinking_tokens": 266
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3097,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 635,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3097,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3097
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 9759,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "735f985cb22d93eae3569f0dccdab09b37f6b5bfedbf447fc943201f0ce72a34"
+   }
+  ]
+ },
+ {
+  "trial": "R3-r3",
+  "case": "R3",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R3-c": 6
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R3-r3-1",
+    "answer": {
+     "items": {
+      "R3-c": 6
+     }
+    },
+    "costUsd": 0.0442384,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3038,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 964,
+     "output_tokens_details": {
+      "thinking_tokens": 520
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3038,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 964,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3038,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3038
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 12000,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "39368cba66136a167df2e554e43f5926830dede0e799d5ca85ccb8f6562fd01f"
+   }
+  ]
+ }
+]

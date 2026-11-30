@@ -39,6 +39,8 @@ design/layout tokenの正本、semantic/component参照、テーマ、生成/更
 
 semantic要素、label、keyboard/focus、dialog/validation通知、contrast/reduced motion、長文/overflow/responsiveを部品と画面の双方で確認し、自動a11y検査だけで全適合としない。
 
+日本語の画面では、既存のdesign system・tokenに文字の規定が無い範囲で、次を決めて確かめる。書体の指定には、等幅（ID・数値・コード用）を含めて、使える日本語の書体を汎用名の前に入れ、仮名・漢字を他言語向けの代替の書体に任せない。本文・説明・注記の文字は14px以上（16pxを基準）にし、情報を詰めるために小さくしない。本文・説明・注記の1行は全角40字程度、多くても45字以内に`max-width`等で抑え、広い画面の幅いっぱいに文を流さない。
+
 ## 保存・グラフ・ベクトルが必要な場合
 
 transaction境界、正本/投影、tenantと識別子、更新/削除、outbox等の二重書込み回避、migration/seed/backup/restoreと再構築を先に決める。ツールは採用DBに合わせる。migrationファイル名の初期値は`yyyymmdd_hhmmss_<意味のある名前>`とし、timezone・同秒衝突・依存順序とrevision IDの役割を分ける。既存ファイルは勝手に改名しない。既存の別命名規約があれば互換性と移行を確認して決める。

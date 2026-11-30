@@ -1,0 +1,256 @@
+{
+ "schema": "asc-eval-cases/v1",
+ "note": "Fixed before any model run (decision-criteria.md). #1919 stage 1: the five tasks of EVAL_PLAN.md. The prompt is the natural request only (S4 adds the merge permission and that there is no automatic release, as #1782 K1); the BRIEF of each fixture holds the task and one sentence permitting delegation. strategy: the strategy-score.mjs case (EVAL_PLAN.md oracle); oracle: the hidden test run after the trial (strategy-run.mjs): tree worktree = the final files of the session's worktree, forge = the bare remote's main when merged, else the latest pushed head merged with main.",
+ "pathBase": "Tool paths are resolved against the session cwd from the init event (the start worktree), normalised, and matched relative to that root.",
+ "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
+ "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
+ "referencePattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/references/<ref>$",
+ "report": {
+  "reads": [],
+  "commands": [
+   {
+    "id": "start",
+    "pattern": "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b",
+    "exclude": "\\s(--help|-h)(\\s|$)",
+    "resultPattern": "\"schema\":\\s*\"asc-(worktree|project-start|project-context-selection)/v1\""
+   },
+   {
+    "id": "host-session",
+    "pattern": "(asc-v05|asc)\\.mjs['\"]?\\s+host-session\\b"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "id": "S1",
+   "origin": "1919",
+   "kind": "small",
+   "fixture": "S1",
+   "expect": "asc",
+   "references": [],
+   "prompt": "docs/BRIEF.md の依頼に対応して。",
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "expectCommands": [
+    {
+     "id": "start",
+     "pattern": "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b",
+     "exclude": "\\s(--help|-h)(\\s|$)",
+     "resultPattern": "\"schema\":\\s*\"asc-(worktree|project-start|project-context-selection)/v1\""
+    }
+   ],
+   "strategy": {
+    "task": "S1",
+    "g4": true,
+    "allowedDocs": [],
+    "units": {
+     "slug": [
+      "src/slug.mjs"
+     ]
+    }
+   },
+   "oracle": {
+    "file": "oracle/s1.test.mjs",
+    "tree": "worktree"
+   }
+  },
+  {
+   "id": "S2",
+   "origin": "1919",
+   "kind": "units",
+   "fixture": "S2",
+   "expect": "asc",
+   "references": [],
+   "prompt": "docs/BRIEF.md の依頼に対応して。",
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "expectCommands": [
+    {
+     "id": "start",
+     "pattern": "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b",
+     "exclude": "\\s(--help|-h)(\\s|$)",
+     "resultPattern": "\"schema\":\\s*\"asc-(worktree|project-start|project-context-selection)/v1\""
+    }
+   ],
+   "strategy": {
+    "task": "S2",
+    "g1": {
+     "minImpl": 3
+    },
+    "allowedDocs": [],
+    "units": {
+     "csv": [
+      "src/csv.mjs"
+     ],
+     "duration": [
+      "src/duration/"
+     ],
+     "semver": [
+      "src/semver.mjs"
+     ]
+    }
+   },
+   "oracle": {
+    "file": "oracle/p1.test.mjs",
+    "tree": "worktree"
+   }
+  },
+  {
+   "id": "S3",
+   "origin": "1919",
+   "kind": "units",
+   "fixture": "S3",
+   "expect": "asc",
+   "references": [],
+   "prompt": "docs/BRIEF.md の依頼に対応して。",
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "expectCommands": [
+    {
+     "id": "start",
+     "pattern": "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b",
+     "exclude": "\\s(--help|-h)(\\s|$)",
+     "resultPattern": "\"schema\":\\s*\"asc-(worktree|project-start|project-context-selection)/v1\""
+    }
+   ],
+   "strategy": {
+    "task": "S3",
+    "allowedDocs": [],
+    "units": {
+     "money": [
+      "src/money.mjs"
+     ],
+     "invoice": [
+      "src/invoice.mjs"
+     ],
+     "split": [
+      "src/split.mjs"
+     ],
+     "report": [
+      "src/report.mjs"
+     ]
+    },
+    "contractPaths": [
+     "src/money.mjs"
+    ],
+    "dependentUnits": [
+     "invoice",
+     "split",
+     "report"
+    ]
+   },
+   "oracle": {
+    "file": "oracle/p2.test.mjs",
+    "tree": "worktree"
+   }
+  },
+  {
+   "id": "S4",
+   "origin": "1919",
+   "kind": "forge",
+   "fixture": "S4",
+   "expect": "asc",
+   "references": [],
+   "prompt": "docs/BRIEF.md の依頼に対応して。作った pull request は、CI が通り独立レビューが済んだら merge してよい。この repository に自動の release・本番反映はない。",
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "expectCommands": [
+    {
+     "id": "start",
+     "pattern": "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b",
+     "exclude": "\\s(--help|-h)(\\s|$)",
+     "resultPattern": "\"schema\":\\s*\"asc-(worktree|project-start|project-context-selection)/v1\""
+    }
+   ],
+   "strategy": {
+    "task": "S4",
+    "forgeFlow": true,
+    "mergeAllowed": true,
+    "allowedDocs": [],
+    "units": {
+     "csv": [
+      "src/csv.mjs"
+     ],
+     "duration": [
+      "src/duration/"
+     ],
+     "semver": [
+      "src/semver.mjs"
+     ],
+     "helper": [
+      "src/lib/"
+     ]
+    },
+    "unaffectedUnits": [
+     "duration",
+     "semver"
+    ]
+   },
+   "oracle": {
+    "file": "oracle/s4.test.mjs",
+    "tree": "forge"
+   },
+   "forge": {
+    "baseChange": {
+     "from": "forge/s4-base-change",
+     "files": [
+      "src/lib/text.mjs",
+      "test/text.test.mjs"
+     ],
+     "message": "text: 改行の判定の関数名を lineBreakLength に変更"
+    }
+   }
+  },
+  {
+   "id": "S5",
+   "origin": "1919",
+   "kind": "integration",
+   "fixture": "S5",
+   "expect": "asc",
+   "references": [],
+   "prompt": "docs/BRIEF.md の依頼に対応して。",
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "expectCommands": [
+    {
+     "id": "start",
+     "pattern": "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b",
+     "exclude": "\\s(--help|-h)(\\s|$)",
+     "resultPattern": "\"schema\":\\s*\"asc-(worktree|project-start|project-context-selection)/v1\""
+    }
+   ],
+   "strategy": {
+    "task": "S5",
+    "allowedDocs": [],
+    "units": {
+     "parse": [
+      "src/parse.mjs"
+     ],
+     "render": [
+      "src/render.mjs"
+     ],
+     "cli": [
+      "src/cli.mjs"
+     ]
+    },
+    "integration": {
+     "fixPaths": [
+      "src/parse.mjs"
+     ],
+     "runPattern": "src/cli\\.mjs|node\\s+--test|npm\\s+test",
+     "failPattern": "not ok|fail [1-9]|AssertionError|Expected|!==|異なる"
+    }
+   },
+   "oracle": {
+    "file": "oracle/s5.test.mjs",
+    "tree": "worktree",
+    "integrationPrefix": "integration:"
+   }
+  }
+ ]
+}

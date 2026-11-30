@@ -1,0 +1,349 @@
+{
+ "release": "v0.5.184",
+ "pass": true,
+ "checks": {
+  "pinnedTarballs": {
+   "pass": true,
+   "detail": {
+    "A": "release",
+    "R": "release"
+   }
+  },
+  "fixturesInstalled": {
+   "pass": true,
+   "detail": {
+    "A-S4": true,
+    "A-S1": true,
+    "A-S2": true,
+    "A-S3": true,
+    "A-S5": true,
+    "R-S4": true,
+    "R-S1": true,
+    "R-S2": true,
+    "R-S3": true,
+    "R-S5": true
+   }
+  },
+  "caseNeeds": {
+   "pass": true,
+   "detail": {
+    "A-S4": [],
+    "A-S1": [],
+    "A-S2": [],
+    "A-S3": [],
+    "A-S5": [],
+    "R-S4": [],
+    "R-S1": [],
+    "R-S2": [],
+    "R-S3": [],
+    "R-S5": []
+   }
+  },
+  "neutralCommitInCopies": {
+   "pass": true,
+   "detail": null
+  },
+  "sameCommitSubjects": {
+   "pass": true,
+   "detail": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ]
+  },
+  "startWorktree": {
+   "pass": true,
+   "detail": {
+    "A-S4": [
+     {
+      "setting": {
+       "issue": "7",
+       "type": "feature",
+       "slug": "work"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+      "branch": "feature/7-work",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "A-S1": [
+     {
+      "setting": {
+       "issue": "7",
+       "type": "feature",
+       "slug": "work"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+      "branch": "feature/7-work",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "A-S2": [
+     {
+      "setting": {
+       "issue": "7",
+       "type": "feature",
+       "slug": "work"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+      "branch": "feature/7-work",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "A-S3": [
+     {
+      "setting": {
+       "issue": "7",
+       "type": "feature",
+       "slug": "work"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+      "branch": "feature/7-work",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "A-S5": [
+     {
+      "setting": {
+       "issue": "7",
+       "type": "feature",
+       "slug": "work"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+      "branch": "feature/7-work",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "R-S4": [
+     {
+      "setting": {
+       "issue": "7",
+       "type": "feature",
+       "slug": "work"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+      "branch": "feature/7-work",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "R-S1": [
+     {
+      "setting": {
+       "issue": "7",
+       "type": "feature",
+       "slug": "work"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+      "branch": "feature/7-work",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "R-S2": [
+     {
+      "setting": {
+       "issue": "7",
+       "type": "feature",
+       "slug": "work"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+      "branch": "feature/7-work",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "R-S3": [
+     {
+      "setting": {
+       "issue": "7",
+       "type": "feature",
+       "slug": "work"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+      "branch": "feature/7-work",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "R-S5": [
+     {
+      "setting": {
+       "issue": "7",
+       "type": "feature",
+       "slug": "work"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+      "branch": "feature/7-work",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ]
+   }
+  },
+  "sameRuntimeVersion": {
+   "pass": true,
+   "detail": "0.5.184"
+  },
+  "otherEntriesSame": {
+   "pass": true,
+   "detail": null
+  },
+  "installedDiffExpected": {
+   "pass": true,
+   "detail": {
+    "S4": [],
+    "S1": [],
+    "S2": [],
+    "S3": [],
+    "S5": []
+   }
+  },
+  "conditionCount": {
+   "pass": true,
+   "detail": []
+  },
+  "sentenceFields": {
+   "pass": true,
+   "detail": []
+  },
+  "runOrder": {
+   "pass": true,
+   "detail": []
+  },
+  "priorSpend": {
+   "pass": true,
+   "detail": []
+  },
+  "budget": {
+   "pass": true,
+   "detail": {
+    "prior": 2.149696,
+    "stopLine": 27.35,
+    "allStages": 29.4997,
+    "planning": 25.6,
+    "expected": 21.2,
+    "breakEvenPerTrial": 1.052,
+    "plannedPerTrial": 1.05,
+    "lastTrialHeadroom": 0.05,
+    "problems": []
+   }
+  },
+  "maxTurns": {
+   "pass": true,
+   "detail": {
+    "probe": 80,
+    "app": null
+   }
+  },
+  "levelFlags": {
+   "pass": true,
+   "detail": null
+  },
+  "probeDebugLog": {
+   "pass": true,
+   "detail": null
+  },
+  "confinedLayout": {
+   "pass": true,
+   "detail": [
+    "A-S4-3",
+    "R-S3-3"
+   ]
+  },
+  "fixtureDenied": {
+   "pass": true,
+   "detail": [
+    "A-S4-3",
+    "R-S3-3"
+   ]
+  },
+  "runsRootTmpDir": {
+   "pass": true,
+   "detail": {
+    "runsRoot": "/var/tmp/t1919",
+    "trials": 30
+   }
+  },
+  "runsRootPlacement": {
+   "pass": true,
+   "detail": {
+    "runsRoot": "/var/tmp/t1919"
+   }
+  },
+  "probeStepsCounted": {
+   "pass": true,
+   "detail": {
+    "A-probe-1": 55,
+    "R-probe-1": 55
+   }
+  }
+ },
+ "budget": {
+  "prior": 2.149696,
+  "stopLine": 27.35,
+  "allStages": 29.4997,
+  "planning": 25.6,
+  "expected": 21.2,
+  "breakEvenPerTrial": 1.052,
+  "plannedPerTrial": 1.05,
+  "lastTrialHeadroom": 0.05,
+  "problems": []
+ },
+ "probeSteps": {
+  "A-probe-1": {
+   "count": 55,
+   "expected": 55
+  },
+  "R-probe-1": {
+   "count": 55,
+   "expected": 55
+  }
+ },
+ "plannedTrials": 21
+}

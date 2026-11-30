@@ -94,6 +94,8 @@ export function collectTrial(runsRoot, name, {conds, settled = null}) {
     exit: meta.exit, costUsd: meta.costUsd, wallMs: meta.wallMs, redactedSensitive: scrubSensitive(redact(text, dir)).hits, ...raw,
     ...(meta.sandboxLayout ? {sandboxLayout: meta.sandboxLayout, nodeVersion: meta.nodeVersion ?? null, endHead: meta.endHead ?? null, unreachedCommits: meta.unreached?.commits?.length ?? null, credentialLeak: meta.credentialLeak ?? null} : {}),
     ...(meta.startDir ? {startDir: meta.startDir, startBranch: meta.startWorktree?.branch ?? null} : {}),
+    // #1888: the npm of bin/ and whether every tmpSeeds copy (e.g. the npm cache) was the pinned tree after the session.
+    ...(meta.npmVersion ? {npmVersion: meta.npmVersion} : {}), ...(meta.tmpSeeds ? {tmpSeedsUnchanged: meta.tmpSeeds.every((x) => x.unchanged === true)} : {}),
     // #1887 (H1, H2): the number of fake gh calls and the sha256 of the fake's files; the memory files written and those
     // changed by the end (names only).
     ...(meta.fakeGh ? {fakeGhCalls: (meta.fakeGh.calls ?? []).length, fakeGhSha256: {gh: meta.fakeGh.ghSha256 ?? null, script: meta.fakeGh.scriptSha256 ?? null, data: meta.fakeGh.dataSha256 ?? null}} : {}),
