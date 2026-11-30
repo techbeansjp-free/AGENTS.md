@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {roundChoice, verdictOf, finalOf, deliberationPrompt, run, round1, summary, usageLimitedText, fableEnv} from '../deliberate.mjs';
+import {roundChoice, verdictOf, finalOf, deliberationPrompt, run, round1, summary, usageLimitedText, fableEnv, errorText} from '../deliberate.mjs';
 
 const cfg = JSON.parse(fs.readFileSync(new URL('../../config/layers/eval-l3.json', import.meta.url), 'utf8'));
 
@@ -82,9 +82,17 @@ test('usage-limit texts and the Fable environment', () => {
   assert.ok(usageLimitedText("You've hit your usage limit"));
   assert.ok(usageLimitedText('Claude AI usage limit reached|1700000000'));
   assert.ok(!usageLimitedText('{"choice":"A","reason":"見出しが読みやすい"}'));
+  // review M-1: only the error parts are matched, not tool results (e.g. the base64 of a screenshot)
+  const tool = JSON.stringify({type: 'user', message: {content: [{type: 'tool_result', content: 'iVBORquotaXrate-limitAAA'}]}});
+  assert.ok(!usageLimitedText(errorText('fable', `${tool}\n${JSON.stringify({type: 'result', is_error: false, result: 'ok'})}`, '')));
+  assert.ok(usageLimitedText(errorText('fable', JSON.stringify({type: 'result', is_error: true, result: "You've hit your limit"}), '')));
+  assert.ok(usageLimitedText(errorText('codex', JSON.stringify({type: 'turn.failed', error: {message: 'usage limit'}}), '')));
+  assert.ok(!usageLimitedText(errorText('codex', JSON.stringify({type: 'item.completed', item: {type: 'agent_message', text: 'quota'}}), '')));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd1891-')), tf = path.join(dir, 'tok');
   fs.writeFileSync(tf, 'secret\n');
   const env = fableEnv({home: path.join(dir, 'h'), tokenFile: tf, maxOutputTokens: 4000});
+  assert.deepEqual(fs.readdirSync(env.HOME), ['.claude'], 'a new empty HOME per call');
+  assert.notEqual(fableEnv({home: path.join(dir, 'h'), tokenFile: tf, maxOutputTokens: 1}).HOME, env.HOME);
   assert.deepEqual(Object.keys(env).sort(), ['CLAUDE_CODE_MAX_OUTPUT_TOKENS', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CONFIG_DIR', 'HOME', 'PATH']);
   assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, 'secret');
   assert.throws(() => fableEnv({home: null, tokenFile: tf, maxOutputTokens: 1}), /--fable-home/);
@@ -103,6 +111,11 @@ test('round1: workers split the packets; a usage-limit reply leaves no status an
     const spawn = () => ({status: 1, stdout: '', stderr: "ERROR: You've hit your usage limit."});
     assert.throws(() => round1({cfg, packets, runs: runs2, evaluator: 'codex', spawn}), (e) => e.code === 5);
     assert.ok(!fs.existsSync(path.join(runs2, 'codex/round1/P/P0')), 'the usage-limited call has no record');
+    // review M-3: two calls in a row without an answer stop with code 6; the first stays as a missing answer
+    const runs3 = path.join(dir, 'runs3'), dead = () => ({status: 1, stdout: '', stderr: 'error: not logged in'});
+    assert.throws(() => round1({cfg, packets, runs: runs3, evaluator: 'codex', spawn: dead}), (e) => e.code === 6);
+    assert.ok(fs.existsSync(path.join(runs3, 'codex/round1/P/P0/status.json')));
+    assert.ok(!fs.existsSync(path.join(runs3, 'codex/round1/P/P1')));
   } finally { if (old === undefined) delete process.env.ASC1835_ALLOW_PAID; else process.env.ASC1835_ALLOW_PAID = old; }
   fs.rmSync(dir, {recursive: true, force: true});
 });
@@ -126,8 +139,12 @@ test('deliberation: a usage-limit reply stops with code 5 and no status; partial
     assert.equal(part.partial, true);
     assert.ok(!fs.existsSync(path.join(dir, 'o2/result.json')));
   } finally { if (old === undefined) delete process.env.ASC1835_ALLOW_PAID; else process.env.ASC1835_ALLOW_PAID = old; }
-  const s = summary({key, runs, out: path.join(dir, 'o2')});
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'o2/codex')), ['pa'], 'review H-1: the deliberation directory (the cwd) is the blind round-1 packet id');
+  const kf = path.join(dir, 'key.json'); fs.writeFileSync(kf, JSON.stringify(key));
+  const s = summary({keyFile: kf, runs, out: path.join(dir, 'o2')});
   assert.equal(s.packets.pa.fable.choice, 'A');
+  assert.equal(s.deliberation.pa.codex.choice, 'A');
+  assert.equal(s.ledgers.deliberation.calls, 1, 'the ledger of the deliberation is in the summary');
   assert.doesNotMatch(JSON.stringify(s), /K-r|B-r|g1\/|L3:/, 'no screen, item or condition in the blind summary');
   fs.rmSync(dir, {recursive: true, force: true});
 });

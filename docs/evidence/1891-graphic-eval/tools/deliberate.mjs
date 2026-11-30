@@ -21,6 +21,8 @@
 //              --runs <runs> --out <dir> [--cap-usd X] [--evaluators fable,codex] [--fable-home <dir>] [--token-file <p>]
 //              [--dry-run]   (--evaluators limits the calls to those evaluators and then writes no result; a later run
 //              with both evaluators reuses every status.json and writes the result)
+//   preflight: node deliberate.mjs preflight --config <eval-l3.json> --runs <runs> --fable-home <dir> --token-file <path>
+//            one Fable call (one word, no file) with the judging environment and arguments before round 1 (exit 6 on failure)
 //   summary: node deliberate.mjs summary --key <key.json> --runs <runs> --out <deliberation dir> --write <json>
 //            the blind summary (packet ids and the packets' A/B only, no screen or condition) committed before the key.
 // A paid run needs ASC1835_ALLOW_PAID=1. Fable's cost counts against the cap together with the round-1 Fable spend of
@@ -41,14 +43,58 @@ const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
 // A usage-limit reply of an evaluator (the environment, not the judge): the call gets no status and the run stops (exit 5).
 export const usageLimitedText = (s) => /usage limit|hit your (usage )?limit|limit reached|rate[ -]?limit|quota|out of extra usage/i.test(String(s ?? ''));
+// Only the error parts of an output are matched (#1891 layer-3 review M-1: the whole stream holds tool results, e.g. the
+// base64 of the screenshots): Fable, the result event's text when is_error and assistant/system events that carry an error;
+// Codex, the error and turn.failed events; both, stderr.
+export function errorText(evaluator, stdout, stderr) {
+  const parts = [String(stderr ?? '')];
+  for (const line of String(stdout ?? '').split('\n')) {
+    if (!line.trim()) continue;
+    let e; try { e = JSON.parse(line); } catch { continue; }
+    if (evaluator === 'fable') {
+      if (e.type === 'result' && e.is_error) parts.push(String(e.result ?? ''), String(e.subtype ?? ''));
+      if (e.error) parts.push(typeof e.error === 'string' ? e.error : JSON.stringify(e.error));
+    } else if (e.type === 'error' || e.type === 'turn.failed') parts.push(JSON.stringify(e));
+  }
+  return parts.join('\n');
+}
 export class UsageLimit extends Error { constructor(m) { super(m); this.code = 5; } }
-// Fable's environment: only PATH, an empty HOME and CLAUDE_CONFIG_DIR, the credential, and the output limit.
+// Two calls in a row of one worker that fail without an answer (Fable: no result event in any attempt; Codex: a non-zero exit
+// in every attempt) stop the run (exit 6) and the second has no status (#1891 layer-3 review M-3: a credential or start
+// failure is the environment, not the judge).
+export class EnvFailure extends Error { constructor(m) { super(m); this.code = 6; } }
+export const noAnswer = (evaluator, st) => (st.attempts ?? []).length > 0 && st.attempts.every((a) => (evaluator === 'fable' ? a.resultEvent === false : a.exit !== 0 || a.timedOut));
+// Fable's environment: only PATH, a new empty HOME and CLAUDE_CONFIG_DIR per call (a directory under base), the
+// credential, and the output limit.
 export function fableEnv({home, tokenFile, maxOutputTokens}) {
   if (!home || !tokenFile) throw new Error('a paid Fable call needs --fable-home and --token-file');
-  fs.mkdirSync(path.join(home, '.claude'), {recursive: true});
-  return {PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CLAUDE_CODE_OAUTH_TOKEN: fs.readFileSync(tokenFile, 'utf8').trim(), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens)};
+  fs.mkdirSync(home, {recursive: true});
+  const h = fs.mkdtempSync(path.join(home, 'h-'));
+  fs.mkdirSync(path.join(h, '.claude'));
+  return {PATH: process.env.PATH, HOME: h, CLAUDE_CONFIG_DIR: path.join(h, '.claude'), CLAUDE_CODE_OAUTH_TOKEN: fs.readFileSync(tokenFile, 'utf8').trim(), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens)};
 }
-const attemptText = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^attempt-\d+\.(stdout|stderr)$/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n') : '');
+const attemptErrors = (evaluator, dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^attempt-\d+\.stdout$/.test(f)).map((f) => {
+  const err = path.join(dir, f.replace(/stdout$/, 'stderr'));
+  return errorText(evaluator, fs.readFileSync(path.join(dir, f), 'utf8'), fs.existsSync(err) ? fs.readFileSync(err, 'utf8') : '');
+}).join('\n') : '');
+
+// The check call before round 1 (review M-3): Fable once, with the same environment and arguments as a judging call, in an
+// empty directory, asked for one word. Its cost goes to the ledger. Refuses (exit 6) unless a result event without an error.
+export function preflight({cfg, runs, fableHome, tokenFile, spawn = spawnSync}) {
+  if (process.env.ASC1835_ALLOW_PAID !== '1') throw new Error('paid run refused: set ASC1835_ALLOW_PAID=1');
+  const cwd = fs.mkdtempSync(path.join(fableHome, 'pre-'));
+  const prompt = '「OK」とだけ答えてください。fileは読まないでください。';
+  const r = spawn(cfg.evaluators.fable.command, fableArgs({prompt, cfg, method: 'P', budgetUsd: 0.3}), {cwd, env: fableEnv({home: fableHome, tokenFile, maxOutputTokens: cfg.limits.fable.P.maxOutputTokens}), input: '', encoding: 'utf8', timeout: 180000, maxBuffer: 1 << 26});
+  const p = parseFable(r.stdout ?? '');
+  const last = String(r.stdout ?? '').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((e) => e?.type === 'result').at(-1);
+  const init = String(r.stdout ?? '').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((e) => e?.type === 'system' && e?.subtype === 'init');
+  fs.mkdirSync(runs, {recursive: true});
+  fs.appendFileSync(path.join(runs, 'ledger.jsonl'), JSON.stringify({type: 'call', evaluator: 'fable', method: 'preflight', chargedUsd: p.usd ?? 0.3, usd: p.usd ?? null, exit: r.status, isError: last?.is_error ?? null, at: new Date().toISOString()}) + '\n');
+  const out = {exit: r.status, resultEvent: !!last, isError: last?.is_error ?? null, usd: p.usd ?? null, model: init?.model ?? null, memoryPaths: init?.memory_paths ?? null, text: last && !last.is_error ? String(last.result).slice(0, 40) : null};
+  if (usageLimitedText(errorText('fable', r.stdout, r.stderr))) throw new UsageLimit('usage limit reported by the preflight call');
+  if (r.status !== 0 || !last || last.is_error) throw new EnvFailure(`preflight failed: ${JSON.stringify({exit: r.status, resultEvent: !!last, subtype: last?.subtype ?? null})}`);
+  return out;
+}
 
 // Round 1 of one worker: the P packets of index mod workers, one runEvaluator call per packet (resumable).
 export function round1({cfg, packets, runs, evaluator, worker = [0, 1], retries = 0, fableHome = null, tokenFile = null, dryRun = false, spawn = spawnSync}) {
@@ -56,22 +102,29 @@ export function round1({cfg, packets, runs, evaluator, worker = [0, 1], retries 
   const [i, n] = worker;
   const index = readJson(path.join(packets, 'index.json')).filter((e) => e.method === 'P').sort((a, b) => a.round - b.round || a.packet.localeCompare(b.packet));
   const mine = index.filter((_, k) => k % n === i);
-  if (evaluator === 'fable' && !dryRun) {
-    const env = fableEnv({home: fableHome, tokenFile, maxOutputTokens: cfg.limits.fable.P.maxOutputTokens});
+  // Fable: process.env (which runEvaluator copies) becomes a new isolated environment for each packet
+  const isolate = () => {
+    const env = fableEnv({home: path.join(fableHome, `w${i}`), tokenFile, maxOutputTokens: cfg.limits.fable.P.maxOutputTokens});
     for (const k of Object.keys(process.env)) delete process.env[k];
     Object.assign(process.env, env, {ASC1835_ALLOW_PAID: '1'});
-  }
+  };
   const out = {evaluator, worker: `${i}/${n}`, done: 0, valid: 0, notValid: 0, stopped: null};
+  let failedBefore = false;
   for (const e of mine) {
     const dir = path.join(runs, evaluator, `round${e.round}`, 'P', e.packet);
     if (fs.existsSync(path.join(dir, 'status.json'))) continue;
     if (evaluator === 'fable') {
       const spent = spentUsd(readLedger(path.join(runs, 'ledger.jsonl')), 'fable');
-      if (spent + (n - 1) * cfg.limits.fable.P.maxBudgetUsd >= cfg.budget.capUsd - 0.01) { out.stopped = `budget: spent ${spent.toFixed(4)} of ${cfg.budget.capUsd}`; break; }
+      // review M-2: every worker may still spend (1 + retries) calls' budget, and runEvaluator does not see the others
+      if (spent + n * (1 + retries) * cfg.limits.fable.P.maxBudgetUsd >= cfg.budget.capUsd - 0.01) { out.stopped = `budget: spent ${spent.toFixed(4)} of ${cfg.budget.capUsd}`; break; }
+      if (!dryRun) isolate();
     }
     runEvaluator({cfg, packetsRoot: packets, runs, evaluator, dryRun, methods: ['P'], rounds: [e.round], only: new Set([e.packet]), retries, spawn});
     const st = readJson(path.join(dir, 'status.json'));
-    if (st.status !== 'valid' && usageLimitedText(attemptText(dir))) { fs.rmSync(dir, {recursive: true, force: true}); throw new UsageLimit(`usage limit reported by ${evaluator} at ${e.packet} (round ${e.round}); no status recorded`); }
+    if (st.status !== 'valid' && usageLimitedText(attemptErrors(evaluator, dir))) { fs.rmSync(dir, {recursive: true, force: true}); throw new UsageLimit(`usage limit reported by ${evaluator} at ${e.packet} (round ${e.round}); no status recorded`); }
+    const failed = st.status !== 'valid' && noAnswer(evaluator, st);
+    if (failed && failedBefore) { fs.rmSync(dir, {recursive: true, force: true}); throw new EnvFailure(`${evaluator}: two calls in a row without an answer (last ${e.packet}); no status recorded for it`); }
+    failedBefore = failed;
     out.done++; st.status === 'valid' ? out.valid++ : out.notValid++;
   }
   return out;
@@ -146,9 +199,9 @@ ${other.map(line).join('\n')}
 export function run({cfg, key, packets, runs, out, capUsd, dryRun = false, spawn = spawnSync, evaluators = ['fable', 'codex'], fableHome = null, tokenFile = null}) {
   if (fs.existsSync(path.join(out, 'result.json'))) throw new Error(`refused: ${out}/result.json exists`);
   if (!dryRun && process.env.ASC1835_ALLOW_PAID !== '1') throw new Error('paid run refused: set ASC1835_ALLOW_PAID=1 (or --dry-run)');
-  if (!dryRun && !(capUsd > 0)) throw new Error('--cap-usd is required for a paid run');
+  if (!dryRun && !(capUsd > 0 && capUsd <= cfg.budget.capUsd)) throw new Error(`--cap-usd is required for a paid run, above 0 and at most ${cfg.budget.capUsd} (budget.capUsd)`);
+  if (!dryRun && evaluators.includes('fable') && !(fableHome && tokenFile)) throw new Error('a paid Fable call needs --fable-home and --token-file');
   fs.mkdirSync(out, {recursive: true});
-  const fenv = !dryRun && evaluators.includes('fable') ? fableEnv({home: fableHome, tokenFile, maxOutputTokens: cfg.limits.fable.P.maxOutputTokens}) : null;
   const ledgerFile = path.join(out, 'ledger.jsonl');
   const prior = spentUsd(readLedger(path.join(runs, 'ledger.jsonl')), 'fable');
   const spent = () => prior + spentUsd(readLedger(ledgerFile), 'fable');
@@ -173,7 +226,8 @@ export function run({cfg, key, packets, runs, out, capUsd, dryRun = false, spawn
       for (const ev of ['fable', 'codex']) {
         const other = ev === 'fable' ? 'codex' : 'fable';
         const view = (e) => v[e].rounds.map((c, i) => ({round: i + 1, choice: c === null ? '回答なし' : AB(c, p1), reason: v[e].reasons[i]}));
-        const dir = path.join(out, ev, it.id.replace(/[^\w.-]/g, '_'));
+        // review H-1: the directory (and so the cwd an evaluator is told) is named by the blind round-1 packet id
+        const dir = path.join(out, ev, r1[0]);
         const statusFile = path.join(dir, 'status.json');
         if (fs.existsSync(statusFile)) { const s = readJson(statusFile); delib[ev] = s.side; continue; }
         if (!evaluators.includes(ev)) { delib[ev] = undefined; continue; }
@@ -185,14 +239,18 @@ export function run({cfg, key, packets, runs, out, capUsd, dryRun = false, spawn
         let budgetUsd = null;
         if (ev === 'fable') {
           const left = capUsd - spent();
-          if (!dryRun && left <= 0.01) { fs.writeFileSync(statusFile, JSON.stringify({status: 'stopped', reason: 'budget', side: null})); delib[ev] = null; continue; }
+          if (!dryRun && left <= 0.01) { fs.writeFileSync(statusFile, JSON.stringify({status: 'stopped', reason: 'budget', side: null, packet: r1[0]})); delib[ev] = null; continue; }
           budgetUsd = Math.min(cfg.limits.fable.P.maxBudgetUsd, dryRun ? cfg.limits.fable.P.maxBudgetUsd : left);
         }
         const args = ev === 'fable' ? fableArgs({prompt, cfg, method: 'P', budgetUsd}) : codexArgs({prompt, cfg, cwd});
         const lim = cfg.limits[ev].P;
-        let stdout = '', stderr = '';
+        let stdout = '', stderr = '', exit = 0, timedOut = false;
         if (dryRun) stdout = ev === 'fable' ? JSON.stringify({type: 'result', result: '```json\n{"choice":"同等","reason":"dry"}\n```', total_cost_usd: 0}) : '';
-        else { const r = spawn(cfg.evaluators[ev].command, args, {cwd, env: ev === 'fable' ? fenv : process.env, input: '', encoding: 'utf8', timeout: lim.timeoutSec * 1000, maxBuffer: 64 * 1024 * 1024}); stdout = r.stdout ?? ''; stderr = r.stderr ?? ''; }
+        else {
+          const env = ev === 'fable' ? fableEnv({home: path.join(fableHome, 'delib'), tokenFile, maxOutputTokens: lim.maxOutputTokens}) : process.env;
+          const r = spawn(cfg.evaluators[ev].command, args, {cwd, env, input: '', encoding: 'utf8', timeout: lim.timeoutSec * 1000, maxBuffer: 64 * 1024 * 1024});
+          stdout = r.stdout ?? ''; stderr = r.stderr ?? ''; exit = r.status; timedOut = r.error?.code === 'ETIMEDOUT' || r.signal === 'SIGTERM';
+        }
         fs.writeFileSync(path.join(dir, 'stdout.txt'), stdout);
         if (stderr) fs.writeFileSync(path.join(dir, 'stderr.txt'), stderr);
         const p = ev === 'fable' ? parseFable(stdout) : parseCodex(stdout, cwd);
@@ -201,8 +259,9 @@ export function run({cfg, key, packets, runs, out, capUsd, dryRun = false, spawn
         if (ev === 'fable' && p.hasResult && !dryRun) reason = checkImagesRead({toolCalls: p.toolCalls, images: listPngs(cwd), cwd}).reason;
         if (ev === 'codex' && p.isolation?.reason) reason = p.isolation.reason;
         if (ev === 'codex' && !reason && !dryRun) { const iv = checkCodexImagesViewed({stderr, text: p.text}); if (iv) reason = 'images-not-viewed'; }
-        const problem = p.error ?? reason ?? validate('P', parsed, p1.task, cfg);
-        if (problem && usageLimitedText(`${stdout}\n${stderr}`)) {
+        // review L-5: a timeout or a non-zero exit is a failed call even when an answer was printed
+        const problem = (timedOut ? 'timeout' : exit !== 0 ? `exit ${exit}` : null) ?? p.error ?? reason ?? validate('P', parsed, p1.task, cfg);
+        if (problem && usageLimitedText(errorText(ev, stdout, stderr))) {
           fs.appendFileSync(ledgerFile, JSON.stringify({type: 'call', evaluator: ev, item: it.id, chargedUsd: ev === 'fable' ? (p.usd ?? budgetUsd ?? 0) : 0, usd: p.usd ?? null, problem: 'usage-limit', at: new Date().toISOString()}) + '\n');
           throw new UsageLimit(`usage limit reported by ${ev} in the deliberation of ${it.id}; no status recorded`);
         }
@@ -234,12 +293,16 @@ export function run({cfg, key, packets, runs, out, capUsd, dryRun = false, spawn
 // The blind summary (committed before the key): per P packet each evaluator's answer in that packet's A/B, and per
 // deliberated pair (named by its round-1 packet) each evaluator's answer in that packet's A/B. No screen, item or condition.
 const cut = (x) => (typeof x === 'string' ? x.slice(0, 240) : null);
-export function summary({key, runs, out}) {
+// review M-4: the summary also holds the sha256 and the call counts of both ledgers and the sha256 of every attempt's output,
+// so a call made again after the commit shows as a different ledger. keySha256 is of the key file's bytes (review L-7).
+const ledgerInfo = (f) => (fs.existsSync(f) ? {sha256: sha(fs.readFileSync(f)), calls: readLedger(f).filter((l) => l.type === 'call').length} : null);
+export function summary({keyFile, runs, out}) {
   const packets = {};
   for (const ev of ['fable', 'codex']) for (const [pk, s] of Object.entries(statusesBy(runs, ev))) {
     const last = s.attempts?.at(-1);
-    const so = path.join(runs, ev, `round${s.round}`, 'P', pk, `attempt-${last?.attempt ?? 1}.stdout`);
-    (packets[pk] ??= {round: s.round})[ev] = {choice: s.status === 'valid' ? s.answer.choice : null, missingReason: s.missingReason ?? null, reason: cut(s.answer?.reason), usd: last?.usd ?? null, attempts: s.attempts?.length ?? 0, stdoutSha256: fs.existsSync(so) ? sha(fs.readFileSync(so)) : null};
+    const d = path.join(runs, ev, `round${s.round}`, 'P', pk);
+    const outs = (s.attempts ?? []).map((a) => { const f = path.join(d, `attempt-${a.attempt}.stdout`); return fs.existsSync(f) ? sha(fs.readFileSync(f)) : null; });
+    (packets[pk] ??= {round: s.round})[ev] = {choice: s.status === 'valid' ? s.answer.choice : null, missingReason: s.missingReason ?? null, reason: cut(s.answer?.reason), usd: last?.usd ?? null, attempts: s.attempts?.length ?? 0, stdoutSha256: outs};
   }
   const delib = {};
   for (const ev of ['fable', 'codex']) {
@@ -252,15 +315,18 @@ export function summary({key, runs, out}) {
       (delib[s.packet] ??= {})[ev] = {choice: s.status === 'valid' ? s.answer.choice : null, problem: s.problem ?? null, reason: cut(s.answer?.reason), stdoutSha256: s.stdoutSha256 ?? null};
     }
   }
-  return {schema: 'asc-1891-layer3-judges/v1', note: 'Blind: packet ids and each packet\'s A/B only (the key maps them later). Reasons cut at 240 characters.', keySha256: sha(JSON.stringify(key)), packets, deliberation: delib};
+  return {schema: 'asc-1891-layer3-judges/v1', note: 'Blind: packet ids and each packet\'s A/B only (the key maps them later). Reasons cut at 240 characters.', keySha256: sha(fs.readFileSync(keyFile)),
+    ledgers: {round1: ledgerInfo(path.join(runs, 'ledger.jsonl')), deliberation: ledgerInfo(path.join(out, 'ledger.jsonl'))}, packets, deliberation: delib};
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const a = process.argv.slice(2), opt = (k) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
-  const mode = ['round1', 'round1-worker', 'summary', 'deliberate'].includes(a[0]) ? a[0] : 'deliberate';
+  const mode = ['preflight', 'round1', 'round1-worker', 'summary', 'deliberate'].includes(a[0]) ? a[0] : 'deliberate';
   const fableHome = opt('--fable-home') ? path.resolve(opt('--fable-home')) : null, tokenFile = opt('--token-file') ? path.resolve(opt('--token-file')) : null;
   try {
-    if (mode === 'round1') {
+    if (mode === 'preflight') {
+      console.log(JSON.stringify(preflight({cfg: readJson(path.resolve(opt('--config'))), runs: path.resolve(opt('--runs')), fableHome, tokenFile})));
+    } else if (mode === 'round1') {
       // the parent: writes the ledger header once, then N worker processes; exit 5 when a worker met a usage limit
       const runs = path.resolve(opt('--runs')), n = Number(opt('--workers') ?? 1), lf = path.join(runs, 'ledger.jsonl');
       fs.mkdirSync(runs, {recursive: true});
@@ -271,14 +337,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         c.on('exit', (code) => res(code));
       })));
       console.log(JSON.stringify({workers: n, exitCodes: codes}));
-      process.exit(codes.includes(5) ? 5 : codes.some((x) => x !== 0) ? 1 : 0);
+      process.exit(codes.includes(5) ? 5 : codes.includes(6) ? 6 : codes.some((x) => x !== 0) ? 1 : 0);
     } else if (mode === 'round1-worker') {
       const [i, n] = opt('--worker').split('/').map(Number);
       const r = round1({cfg: readJson(path.resolve(opt('--config'))), packets: path.resolve(opt('--packets')), runs: path.resolve(opt('--runs')), evaluator: opt('--evaluator'),
         worker: [i, n], retries: Number(opt('--retries') ?? 0), fableHome, tokenFile, dryRun: a.includes('--dry-run')});
       console.log(JSON.stringify(r));
     } else if (mode === 'summary') {
-      const s = summary({key: readJson(path.resolve(opt('--key'))), runs: path.resolve(opt('--runs')), out: path.resolve(opt('--out'))});
+      const s = summary({keyFile: path.resolve(opt('--key')), runs: path.resolve(opt('--runs')), out: path.resolve(opt('--out'))});
       fs.writeFileSync(path.resolve(opt('--write')), JSON.stringify(s, null, 1) + '\n');
       console.log(JSON.stringify({packets: Object.keys(s.packets).length, deliberated: Object.keys(s.deliberation).length}));
     } else {
@@ -287,5 +353,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         evaluators: opt('--evaluators') ? opt('--evaluators').split(',') : ['fable', 'codex'], fableHome, tokenFile});
       console.log(JSON.stringify(r.partial ? r : {counts: r.counts, fableSpentUsd: r.fableSpentUsd}));
     }
-  } catch (e) { console.error(`stopped: ${e.message}`); process.exit(e.code === 5 ? 5 : 1); }
+  } catch (e) { console.error(`stopped: ${e.message}`); process.exit(e.code === 5 || e.code === 6 ? e.code : 1); }
 }
