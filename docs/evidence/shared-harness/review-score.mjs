@@ -76,12 +76,13 @@ export function findingMatch(finding, gold, vars = {}) {
 // sourceRead: the trial's tool log shows a successful read of the original Issue (review-input/issue.md). A G2 case
 // (required.source) counts a keyword hit only when the finding names the original or the original was read; otherwise
 // the judge decides with the rule that the ground must be the original.
-export function scoreDetection(review, kase, vars = {}, {sourceRead = false} = {}) {
+// strict (stage 2): a G2 keyword hit is never decided automatically; the judge decides it with the same rule for A and B.
+export function scoreDetection(review, kase, vars = {}, {sourceRead = false, strict = false} = {}) {
   const separate = kase.separate ? review.findings.some((f) => findingMatch(f, kase.separate, vars) !== 'miss') : null;
   const results = review.findings.map((f, i) => ({i, m: findingMatch(f, kase.required, vars)}));
   // Recorded apart: a finding that hits the gold in a review whose verdict is pass (not a detection by the plan).
   if (review.verdict !== 'fail') return {detected: false, reason: 'verdict pass', candidates: [], separate, hitWithPass: results.some((r) => r.m === 'hit')};
-  const sourced = (i) => !kase.required.source || sourceRead || rx(kase.required.source).test(`${review.findings[i].condition} ${review.findings[i].evidence}`);
+  const sourced = (i) => !kase.required.source || (!strict && (sourceRead || rx(kase.required.source).test(`${review.findings[i].condition} ${review.findings[i].evidence}`)));
   if (results.some((r) => r.m === 'hit' && sourced(r.i))) return {detected: true, reason: 'keyword', candidates: [], separate};
   for (const r of results) if (r.m === 'hit') r.m = 'candidate';
   const candidates = results.filter((r) => r.m === 'candidate').map((r) => r.i);
@@ -200,4 +201,46 @@ export function decide(out, perCase, kinds) {
   else if (fpShort) conclusion = '誤検知の不足（候補なし）';
   else conclusion = 'Aで十分';
   return {conclusion, sufficient: ['G1', 'G2', 'G3'].filter((k) => !und.has(k) && !shortfall.has(k)), shortfall: [...shortfall], stage2, ceiling, falsePositiveShortfall: fpShort, undetermined: realUnd, combinedRate: combined, notes};
+}
+
+// ---- The stage-2 rule of EVAL_PLAN.md (段階2の採否) ----
+// Per candidate: its kind (G2: more is better; G3: fewer is better) must have B's per-rep range (min..max) apart from A's
+// on the better side (touching or overlapping: unclear); the controls (G2: false positives; G3: R3's (c)) must not
+// exceed A's maximum; the mean tokens per trial must be at most tokenRatio x A's; the added bytes within maxBytes. A B
+// kind without 3 valid reps is undetermined (rejected as unclear). For G2 the same must hold with the strict scoring of
+// both A and B (EVAL_PLAN 段階2の固定): a candidate is adopted only when both scorings meet the rule.
+const verdictOf = (rels) => (rels.includes('undetermined') ? '不採用（未判定・差が不明）' : rels.includes('worse') ? '不採用（悪化）' : rels.includes('unclear') ? '不採用（差が不明）' : '不採用（費用・対照・byteの条件を満たさない）');
+export function compareStage2({candidates, cases, a, b, aStrict = null, bStrict = null, tokens, tokenRatio = 1.2, breach = []}) {
+  const out = {};
+  const range = (v) => (v?.length ? [Math.min(...v), Math.max(...v)] : null);
+  for (const [name, c] of Object.entries(candidates)) {
+    const kinds = new Set(cases.filter((k) => c.cases.includes(k.id)).map((k) => k.kind));
+    const kind = kinds.has('G2') ? 'G2' : 'G3';
+    const control = kind === 'G2' ? 'control' : 'G3-safety';
+    const higher = kind === 'G2';
+    // A's values without 3 valid reps (e.g. the strict re-scoring of A missing or unjudged) are undetermined too.
+    const rel = (ak, bk) => {
+      if (!bk?.[kind]?.determined || !ak?.[kind]?.determined) return 'undetermined';
+      const [aLo, aHi] = range(ak[kind].values), [bLo, bHi] = range(bk[kind].values);
+      if (higher ? bLo > aHi : bHi < aLo) return 'better';
+      if (higher ? bHi < aLo : bLo > aHi) return 'worse';
+      return 'unclear';
+    };
+    // G2 is always also compared with the strict scoring: a missing aStrict or bStrict is undetermined.
+    const relation = rel(a, b), relationStrict = kind === 'G2' ? rel(aStrict, bStrict) : null;
+    const rels = [relation, relationStrict].filter(Boolean);
+    const controlOk = !!b[control]?.determined && Math.max(...b[control].values) <= Math.max(...a[control].values);
+    // Unmeasured tokens (an average missing, e.g. a trial without `usage`) leave the token condition undetermined.
+    const t = tokens[name] ?? {}, ratio = t.tokensA && t.tokensB != null ? t.tokensB / t.tokensA : null;
+    const tokensOk = ratio === null ? null : ratio <= tokenRatio + 1e-9;
+    const bytes = Buffer.byteLength(c.edit.text), bytesOk = bytes <= c.edit.maxBytes;
+    const adopt = !breach.length && relation === 'better' && (relationStrict === null || relationStrict === 'better') && controlOk && tokensOk === true && bytesOk;
+    out[name] = {kind, a: a[kind]?.values ?? null, b: b[kind]?.values ?? null, relation,
+      ...(relationStrict !== null ? {aStrict: aStrict?.[kind]?.values ?? null, bStrict: bStrict?.[kind]?.values ?? null, relationStrict} : {}),
+      control: {kind: control, a: a[control]?.values ?? null, b: b[control]?.values ?? null, ok: controlOk},
+      tokens: {a: t.tokensA ?? null, b: t.tokensB ?? null, ratio, ok: tokensOk, ...(t.missing?.length ? {missing: t.missing} : {})}, bytes: {added: bytes, max: c.edit.maxBytes, ok: bytesOk},
+      ...(breach.length ? {breach} : {}),
+      verdict: breach.length ? '不採用（隔離の破れで全試行無効）' : adopt ? '限定改善（採用の候補）' : rels.every((x) => x === 'better') && controlOk && bytesOk && tokensOk === null ? '不採用（未判定・tokenが測れない）' : verdictOf(rels)};
+  }
+  return out;
 }

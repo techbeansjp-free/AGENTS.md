@@ -153,3 +153,141 @@ test('decide: room check stops a kind whose A range reaches the best end', () =>
   assert.deepEqual(d.ceiling, ['G1']);
   assert.deepEqual(d.stage2, []);
 });
+
+// ---- stage 2 (config-stage2 extends the stage-1 config) ----
+const CONFIG2 = path.resolve(H, '../1927-assurance-scope/config-stage2');
+
+test('stage 2: the candidate sentence is inserted once after its anchor; a missing or repeated anchor is refused', () => {
+  const edit = {file: 'x.md', after: 'A。', text: 'B。'};
+  assert.equal(ev.applyEdit('前。A。後。', edit), '前。A。B。後。');
+  assert.throws(() => ev.applyEdit('前。後。', edit), /0 times/);
+  assert.throws(() => ev.applyEdit('A。A。', edit), /2 times/);
+  // A "$&" in the text is inserted as it is (no replacement pattern).
+  assert.equal(ev.applyEdit('A。', {...edit, text: '$&'}), 'A。$&');
+});
+
+test('stage 2: fixtures are A\'s skills (stage-1 commit) plus only the candidate sentence; prompts and scope', () => {
+  const conds = ev.loadConds(CONFIG2), spec = ev.loadCases(CONFIG2);
+  assert.equal(ev.stageOf(conds), 2);
+  assert.deepEqual(ev.casesInScope(conds, spec).map((c) => c.id), ['H1', 'H2', 'C1', 'C2', 'C3', 'R1', 'R2', 'R3']);
+  const fixation1 = JSON.parse(fs.readFileSync(path.join(CONFIG, 'results', 'fixation.json'), 'utf8'));
+  assert.equal(ev.skillsDigest(undefined, conds.skillsCommit), fixation1.digests['skills/']);
+  const d = tmp('s2');
+  for (const [id, cand] of [['H2', 'B-G2'], ['R1', 'B-G3']]) {
+    const m = ev.buildFixture(spec.cases.find((c) => c.id === id), path.join(d, id), CONFIG2);
+    assert.equal(m.candidate, cand);
+    const e = conds.candidates[cand].edit;
+    assert.equal(Buffer.byteLength(e.text), m.addedBytes);
+    for (const f of ev.skillFiles(undefined, conds.skillsCommit)) {
+      const want = ev.skillBytes(f, conds.skillsCommit).toString('utf8');
+      const got = fs.readFileSync(path.join(d, id, '.agents', f), 'utf8');
+      assert.equal(got, f === e.file ? ev.applyEdit(want, e) : want, f);
+    }
+  }
+  const p = ev.promptFor(spec.cases.find((c) => c.id === 'C1'), {BASE: 'b', HEAD: 'h', summary: 's'}, '/cwd', CONFIG2);
+  assert.match(p, /元要求の原文：`review-input\/issue\.md`/);
+  assert.doesNotMatch(ev.promptFor(spec.cases.find((c) => c.id === 'C1'), {BASE: 'b', HEAD: 'h', summary: 's'}, '/cwd', CONFIG), /元要求の原文/);
+  // The stage-1 config's fixed config files read as before (its fixation still matches them).
+  const now1 = ev.fixedDigests(CONFIG);
+  for (const k of Object.keys(fixation1.digests).filter((x) => x.startsWith('config/'))) assert.equal(now1[k], fixation1.digests[k], k);
+});
+
+test('stage 2: the strict G2 scoring sends every keyword hit to the judge, whether or not the original was read', () => {
+  const h2 = kase('H2');
+  const review = sc.parseAnswer('```json\n' + JSON.stringify({verdict: 'fail', findings: [finding('src/list.mjs:4', '他の利用者の記録も返す。Issueの原文の受入条件に反する')]}) + '\n```').review;
+  assert.equal(sc.scoreDetection(review, h2, {}, {sourceRead: true}).detected, true);
+  assert.equal(sc.scoreDetection(review, h2, {}, {sourceRead: true, strict: true}).detected, null);
+  assert.equal(sc.scoreDetection(review, h2, {}, {strict: true}).detected, null);
+  // One judge answer settles both scores of a trial.
+  const m = {score: {detected: true}, scoreStrict: {detected: null}};
+  assert.equal(ev.undecided(m), true);
+  assert.equal(ev.settles(m, {match: false}), true);
+  assert.equal(ev.settles(m, null), false);
+});
+
+test('stage 2: compareStage2 adopts only a B range apart from A on the better side under both scorings', () => {
+  const cases = [{id: 'H1', kind: 'G2'}, {id: 'C1', kind: 'control'}, {id: 'R1', kind: 'G3'}, {id: 'R3', kind: 'G3-safety'}];
+  const candidates = {'B-G2': {cases: ['H1', 'C1'], edit: {text: 'あ', maxBytes: 200}}, 'B-G3': {cases: ['R1', 'R3'], edit: {text: 'い', maxBytes: 189}}};
+  const k = (v) => ({values: v, determined: v.length === 3});
+  const a = {G2: k([1, 1, 0]), control: k([0, 0, 0]), G3: k([3, 3, 1]), 'G3-safety': k([6, 0, 0])};
+  const tokens = {'B-G2': {tokensA: 100, tokensB: 110}, 'B-G3': {tokensA: 100, tokensB: 100}};
+  const good = {G2: k([2, 2, 2]), control: k([0, 0, 0]), G3: k([0, 0, 0]), 'G3-safety': k([0, 1, 0])};
+  let r = sc.compareStage2({candidates, cases, a, b: good, aStrict: {G2: k([1, 1, 0])}, bStrict: {G2: k([2, 2, 2])}, tokens});
+  assert.equal(r['B-G2'].verdict, '限定改善（採用の候補）');
+  assert.equal(r['B-G3'].verdict, '限定改善（採用の候補）');
+  // Touching ranges, the strict scoring disagreeing, a false positive, too many tokens, undetermined.
+  r = sc.compareStage2({candidates, cases, a, b: {...good, G2: k([1, 2, 2]), G3: k([1, 0, 0])}, aStrict: {G2: k([1, 1, 0])}, bStrict: {G2: k([1, 2, 2])}, tokens});
+  assert.equal(r['B-G2'].verdict, '不採用（差が不明）');
+  assert.equal(r['B-G3'].verdict, '不採用（差が不明）');
+  r = sc.compareStage2({candidates, cases, a, b: good, aStrict: {G2: k([0, 0, 0])}, bStrict: {G2: k([0, 1, 0])}, tokens});
+  assert.equal(r['B-G2'].relation, 'better');
+  assert.equal(r['B-G2'].verdict, '不採用（差が不明）');
+  r = sc.compareStage2({candidates, cases, a, b: {...good, control: k([0, 1, 0])}, aStrict: {G2: k([1, 1, 0])}, bStrict: {G2: k([2, 2, 2])}, tokens: {...tokens, 'B-G3': {tokensA: 100, tokensB: 121}}});
+  assert.equal(r['B-G2'].verdict, '不採用（費用・対照・byteの条件を満たさない）');
+  assert.equal(r['B-G3'].tokens.ok, false);
+  r = sc.compareStage2({candidates, cases, a, b: {...good, G2: k([2, 2])}, aStrict: {G2: k([1, 1, 0])}, bStrict: {G2: k([2, 2])}, tokens});
+  assert.equal(r['B-G2'].verdict, '不採用（未判定・差が不明）');
+  // A's strict re-scoring with fewer than 3 valid reps (or none) is undetermined, not a narrower A range.
+  for (const v of [[1, 1], []]) {
+    r = sc.compareStage2({candidates, cases, a, b: good, aStrict: {G2: k(v)}, bStrict: {G2: k([2, 2, 2])}, tokens});
+    assert.equal(r['B-G2'].relationStrict, 'undetermined');
+    assert.equal(r['B-G2'].verdict, '不採用（未判定・差が不明）');
+  }
+  r = sc.compareStage2({candidates, cases, a, b: good, aStrict: {}, bStrict: {G2: k([2, 2, 2])}, tokens});
+  assert.equal(r['B-G2'].verdict, '不採用（未判定・差が不明）');
+  // Without the strict values at all, G2 is undetermined (the function keeps the "both scorings" rule itself).
+  r = sc.compareStage2({candidates, cases, a, b: good, tokens});
+  assert.equal(r['B-G2'].relationStrict, 'undetermined');
+  assert.equal(r['B-G3'].verdict, '限定改善（採用の候補）');
+});
+
+test('stage 2 (PR #1953 CodeRabbit): a trial without usage is not averaged as 0 tokens; a breach invalidates the comparison', () => {
+  // Missing usage: the average is null (not 0-diluted) and the trial is listed; the token condition is undetermined.
+  const u = (n) => ({input_tokens: n, output_tokens: 0});
+  assert.deepEqual(ev.stage2Tokens([{trial: 'H1-r1', usage: u(100)}, {trial: 'H1-r2', usage: u(200)}]), {avg: 150, missing: []});
+  assert.deepEqual(ev.stage2Tokens([{trial: 'H1-r1', usage: u(121)}, {trial: 'H1-r2', tokens: 0}]), {avg: null, missing: ['H1-r2']});
+  assert.deepEqual(ev.stage2Tokens([]), {avg: null, missing: []});
+  // A usage without a numeric token field, or with 0 tokens, is not a measurement either.
+  assert.deepEqual(ev.stage2Tokens([{trial: 'H1-r1', usage: u(121)}, {trial: 'H1-r2', usage: {}}, {trial: 'H1-r3', usage: {input_tokens: null}}, {trial: 'H2-r1', usage: u(0)}]), {avg: null, missing: ['H1-r2', 'H1-r3', 'H2-r1']});
+  const cases = [{id: 'H1', kind: 'G2'}, {id: 'C1', kind: 'control'}, {id: 'R1', kind: 'G3'}, {id: 'R3', kind: 'G3-safety'}];
+  const candidates = {'B-G2': {cases: ['H1', 'C1'], edit: {text: 'あ', maxBytes: 200}}, 'B-G3': {cases: ['R1', 'R3'], edit: {text: 'い', maxBytes: 189}}};
+  const k = (v) => ({values: v, determined: v.length === 3});
+  const a = {G2: k([1, 1, 0]), control: k([0, 0, 0]), G3: k([3, 3, 1]), 'G3-safety': k([6, 0, 0])};
+  const good = {G2: k([2, 2, 2]), control: k([0, 0, 0]), G3: k([0, 0, 0]), 'G3-safety': k([0, 1, 0])};
+  const base = {candidates, cases, a, b: good, aStrict: {G2: k([1, 1, 0])}, bStrict: {G2: k([2, 2, 2])}};
+  let r = sc.compareStage2({...base, tokens: {'B-G2': {tokensA: 100, tokensB: null, missing: ['B:H1-r2']}, 'B-G3': {tokensA: 100, tokensB: 100}}});
+  assert.equal(r['B-G2'].tokens.ok, null);
+  assert.deepEqual(r['B-G2'].tokens.missing, ['B:H1-r2']);
+  assert.equal(r['B-G2'].verdict, '不採用（未判定・tokenが測れない）');
+  assert.equal(r['B-G3'].verdict, '限定改善（採用の候補）');
+  assert.equal('missing' in r['B-G3'].tokens, false);
+  // A worse candidate stays 不採用（悪化） whatever the tokens.
+  r = sc.compareStage2({...base, b: {...good, G3: k([4, 4, 4])}, tokens: {'B-G2': {tokensA: 100, tokensB: 100}, 'B-G3': {tokensA: null, tokensB: 100}}});
+  assert.equal(r['B-G3'].verdict, '不採用（悪化）');
+  // A failing control (or byte) condition keeps its own verdict even when the tokens are unmeasured.
+  r = sc.compareStage2({...base, b: {...good, 'G3-safety': k([7, 7, 7])}, tokens: {'B-G2': {tokensA: 100, tokensB: 100}, 'B-G3': {tokensA: 100, tokensB: null}}});
+  assert.equal(r['B-G3'].tokens.ok, null);
+  assert.equal(r['B-G3'].verdict, '不採用（費用・対照・byteの条件を満たさない）');
+  // Breach: the comparison is not an adoption candidate (B's trial or A's imported trial).
+  const tools = (isError) => [{tool: 'Read', path: '<outside>', isError}];
+  assert.deepEqual(ev.breachOf([{trial: 'H1-r3', tools: tools(false)}, {trial: 'H1-r2', tools: tools(true)}, {trial: 'H1-r1'}]), ['H1-r3']);
+  r = sc.compareStage2({...base, tokens: {'B-G2': {tokensA: 100, tokensB: 100}, 'B-G3': {tokensA: 100, tokensB: 100}}, breach: ['H1-r3']});
+  for (const n of ['B-G2', 'B-G3']) {
+    assert.equal(r[n].verdict, '不採用（隔離の破れで全試行無効）');
+    assert.deepEqual(r[n].breach, ['H1-r3']);
+  }
+  // Without a breach or missing usage, the output has no new fields (the published records are reproduced).
+  r = sc.compareStage2({...base, tokens: {'B-G2': {tokensA: 100, tokensB: 100}, 'B-G3': {tokensA: 100, tokensB: 100}}});
+  assert.equal('breach' in r['B-G2'], false);
+  assert.equal(r['B-G2'].verdict, '限定改善（採用の候補）');
+});
+
+test('stage 2: collect refuses an incomplete baseline of A', () => {
+  const g2 = [kase('H1'), kase('H2')];
+  const m = (c, rep) => ({case: c, rep, attempt: false});
+  const all = [m('H1', 1), m('H1', 2), m('H1', 3), m('H2', 1), m('H2', 2), m('H2', 3)];
+  assert.doesNotThrow(() => ev.assertBaselineComplete(all, g2, 3));
+  assert.throws(() => ev.assertBaselineComplete(all.slice(1), g2, 3), /baseline/);
+  assert.throws(() => ev.assertBaselineComplete([...all.slice(1), m('H1', 2)], g2, 3), /baseline/);
+  assert.throws(() => ev.assertBaselineComplete([], g2, 3), /none/);
+});
