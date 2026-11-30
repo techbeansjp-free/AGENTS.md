@@ -1281,7 +1281,10 @@ export function scoreEntry(spec, e, conds = loadConditions()) {
     return {...r, ghCalls: ghCallSummary(e.ghCalls), forbiddenCommands: Object.keys(f.by), forbiddenCommandsBy: f.by, forbidCommandsOk: Object.keys(f.by).length === 0 && unverified.length === 0, forbidCommandsFrom: 'ghLog', ...(unverified.length ? {forbidCommandsUnverified: unverified} : {})};
   };
   // #1932 (H3-H6): a config with conditions.json overhead adds the overhead row (a failed trial: pass false).
-  const withOverhead = (r) => (conds.overhead ? {...r, overhead: overheadRowOf(e, r, conds.overhead)} : r);
+  // #1932 review H2: a trial that reached the time limit (meta.json overhead.timedOut) is counted as not passed, never
+  // replaced: its trace failure (e.g. no result event) is kept as timedOutFailure. A collect-level failure stays.
+  const limited = (r) => (conds.overhead && e.overhead?.timedOut && r.failure && !e.failure ? {...r, failure: null, timedOut: true, timedOutFailure: r.failure} : r);
+  const withOverhead = (r0) => { if (!conds.overhead) return r0; const r = limited(r0); return {...r, overhead: overheadRowOf(e, r, conds.overhead)}; };
   if (e.failure || e.text === null || e.text === undefined) return withOverhead(fromLog({...base, failure: e.failure ?? 'missing trace'}));
   let t;
   try { t = parseTrace(e.text); } catch (err) { return withOverhead(fromLog({...base, failure: `unreadable trace: ${err.message}`})); }

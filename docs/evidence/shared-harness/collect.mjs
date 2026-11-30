@@ -104,8 +104,9 @@ export function collectTrial(runsRoot, name, {conds, settled = null}) {
     ...(meta.usageLimit ? {usageLimit: true} : {}),
     // #1932 (H3-H5): the summary of the overhead record (no refs, no session ids, no file names).
     ...(meta.overhead ? {overhead: {hiddenAllPass: meta.overhead.hiddenTests?.allPass ?? null, target: meta.overhead.hiddenTests?.target?.from ?? null, prCreated: meta.overhead.merge?.prCreated ?? null,
-      mergeReached: meta.overhead.merge?.mergeReached ?? null, sessionWallMs: meta.overhead.wallMs ?? null, mainCostUsd: meta.mainCostUsd ?? null, otherSessionsUsd: meta.overhead.sessions?.otherCostUsd ?? null,
-      otherSessions: meta.overhead.sessions?.others?.length ?? null, unpricedSessions: meta.overhead.sessions?.unpriced ?? null, ...(meta.overhead.error ? {error: true} : {})}} : {})};
+      mergeReached: meta.overhead.merge?.mergeReached ?? null, matchHead: meta.overhead.merge?.matchHead ?? null, mergeMethod: meta.overhead.merge?.method ?? null, sessionWallMs: meta.overhead.wallMs ?? null,
+      timedOut: Boolean(meta.overhead.timedOut), mainCostUsd: meta.mainCostUsd ?? null, mainCostFrom: meta.overhead.mainCostFrom ?? null, otherProcessesUsd: meta.overhead.claudeCalls?.costUsd ?? null,
+      otherProcesses: meta.overhead.claudeCalls?.calls?.length ?? null, costUnknown: meta.overhead.costUnknown ?? null, leftProcesses: meta.overhead.group ? meta.overhead.group.leftBefore : null, ...(meta.overhead.error ? {error: true} : {})}} : {})};
   // #1840 re-review High: the fixture's files before the trial (work/ at its HEAD), for the lines the markers leave out.
   // #1844 review L-c: a trial with Bash may have committed; its files before the trial are those of meta.json sampleHead.
   const head = headReader(work, meta.workFilesOptions && meta.sampleHead ? meta.sampleHead : 'HEAD');

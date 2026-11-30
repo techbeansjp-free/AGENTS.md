@@ -2699,7 +2699,9 @@ console.log(JSON.stringify({repo: dir, mode: 'worktree', branch, base: 'abc'}));
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
   assert.ok(src.indexOf('start = createStartWorktree(work, sw)') < src.indexOf('const reservation = ledgerOps.reserve(ledger, name, budget);'), 'before the reservation');
   assert.match(src, /projects: \{\[fs\.realpathSync\(cwd\)\]: \{hasTrustDialogAccepted: true\}\}/);
-  assert.match(src, /flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile, persist\}\)\], \{cwd, env,/);
+  // #1932 review M5: the session runs through runClaude, which passes the session cwd (grouped or not).
+  assert.match(src, /runClaude\(\['-p', prompt, \.\.\.flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile, persist\}\)\]/);
+  assert.match(src, /spawnGrouped\(claudeBin, args, \{cwd, env,[^\n]*\n\s*: spawnSync\(claudeBin, args, \{cwd, env,/);
   assert.match(src, /startDir: start\.startDir, startWorktree: \{branch: start\.branch/);
 });
 

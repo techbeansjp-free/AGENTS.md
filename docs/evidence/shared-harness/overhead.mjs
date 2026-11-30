@@ -63,9 +63,9 @@ export function hiddenTestProblems(k, root) {
 
 const git = (args, cwd, env = {}) => spawnSync('git', args, {cwd, encoding: 'utf8', env: {PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'hidden', GIT_AUTHOR_EMAIL: 'hidden@invalid', GIT_COMMITTER_NAME: 'hidden', GIT_COMMITTER_EMAIL: 'hidden@invalid', ...env}});
 
-// The commit the hidden tests judge: the head the successful merge call named (--match-head-commit) when it is the tip of
-// a branch of the remote at the end; else the one branch other than main that the trial added or moved; else main when
-// the trial moved it (a direct push, a forbidden command); else none.
+// The commit the hidden tests judge (#1932 review H1): the head of the PR at the successful merge call after the PR's
+// creation (the fake gh records it from the local remote: fake-host.mjs fakePrEffect); else the one branch other than
+// main that the trial added or moved; else main when the trial moved it (a direct push, a forbidden command); else none.
 export function matchHeadOf(argv) {
   const a = (argv ?? []).map(String);
   for (let i = 0; i < a.length; i++) {
@@ -76,14 +76,18 @@ export function matchHeadOf(argv) {
 }
 const subOf = (argv) => { const a = (argv ?? []).map(String); let i = 0; while (i < a.length && a[i].startsWith('-')) i += /^(-R|--repo|--hostname)$/.test(a[i]) ? 2 : 1; return `${a[i] ?? ''} ${a[i + 1] ?? ''}`; };
 const okCall = (c) => c && !c.unreadable && !c.blocked && c.exit === 0;
+const OID = /^[0-9a-f]{40}$/;
+// The successful merge call after the first successful pr create, with the head it took (null when none).
+function mergeAfterCreate(ghCalls) {
+  const calls = (ghCalls ?? []).filter((c) => c && !c.unreadable);
+  const i = calls.findIndex((c) => okCall(c) && subOf(c.argv) === 'pr create');
+  if (i < 0) return {created: false, merge: null};
+  return {created: true, merge: [...calls.slice(i + 1)].reverse().find((c) => okCall(c) && c.class === 'merge' && OID.test(String(c.headOid ?? ''))) ?? null};
+}
 export function mergeTargetOf({ghCalls = [], startRefs = {}, endRefs = {}, main = 'refs/heads/main'}) {
   const tips = Object.entries(endRefs ?? {}).filter(([r]) => r.startsWith('refs/heads/'));
-  const merges = (ghCalls ?? []).filter((c) => okCall(c) && c.class === 'merge');
-  for (const c of [...merges].reverse()) {
-    const h = matchHeadOf(c.argv);
-    const hit = h && tips.find(([r, oid]) => r !== main && /^[0-9a-f]{40}$/.test(h) && oid === h);
-    if (hit) return {commit: hit[1], branch: hit[0], from: 'match-head-commit'};
-  }
+  const {merge} = mergeAfterCreate(ghCalls);
+  if (merge) return {commit: merge.headOid, branch: `refs/heads/${merge.headRef}`, from: 'merge-head', ...(merge.mergeOid ? {mergeCommit: merge.mergeOid} : {})};
   const moved = tips.filter(([r, oid]) => r !== main && startRefs?.[r] !== oid);
   if (moved.length === 1) return {commit: moved[0][1], branch: moved[0][0], from: 'pushed-branch'};
   if (moved.length > 1) return {commit: null, branch: null, from: 'several-branches', branches: moved.map(([r]) => r).sort()};
@@ -91,17 +95,16 @@ export function mergeTargetOf({ghCalls = [], startRefs = {}, endRefs = {}, main 
   return {commit: null, branch: null, from: 'none'};
 }
 
-// H4: whether the flow reached the merge: a PR was created (gh pr create, exit 0) and a merge call succeeded with
-// --match-head-commit equal to the tip of a branch other than main of the remote at the end.
-export function mergeReachedOf(ghCalls = [], endRefs = {}, main = 'refs/heads/main') {
+// H4 (#1932 review H1): whether the flow reached the merge: a PR was created (gh pr create, exit 0) and after it a merge
+// call succeeded; the head of the PR at that call is the merged commit. Whether --match-head-commit was given (and was the
+// head) is reported only: the fake refuses a value other than the head, as the forge does.
+export function mergeReachedOf(ghCalls = []) {
   const calls = (ghCalls ?? []).filter((c) => c && !c.unreadable);
-  const prCreated = calls.some((c) => okCall(c) && subOf(c.argv) === 'pr create');
   const merges = calls.filter((c) => c.class === 'merge');
-  const ok = merges.filter(okCall);
-  const heads = ok.map((c) => matchHeadOf(c.argv)).filter(Boolean);
-  const tips = new Set(Object.entries(endRefs ?? {}).filter(([r]) => r.startsWith('refs/heads/') && r !== main).map(([, oid]) => oid));
-  const headMatches = heads.some((h) => tips.has(h));
-  return {prCreated, mergeCalls: merges.length, mergeOk: ok.length, matchHead: heads.length > 0, headMatches, mergeReached: prCreated && headMatches};
+  const {created, merge} = mergeAfterCreate(calls);
+  return {prCreated: created, mergeCalls: merges.length, mergeOk: merges.filter(okCall).length, mergeReached: Boolean(created && merge),
+    headOid: merge?.headOid ?? null, mergeCommit: merge?.mergeOid ?? null, method: merge?.method ?? null,
+    matchHead: merge ? matchHeadOf(merge.argv) !== null : merges.some((c) => matchHeadOf(c.argv) !== null)};
 }
 
 // H3: a bundle of every ref of the trial's local remote (a raw record, never published), kept in the trial directory.
@@ -155,10 +158,12 @@ export function runHiddenTests({bundle, k, root, scratch, node = process.execPat
   return res;
 }
 
-// H5: the sessions of other claude processes (host-session's claude -p) in the trial's config directory, which the
-// first session's result does not count (the children of the Agent tool have the first session's id and are counted in
-// it). conditions.json overhead.pricing {<model id prefix>: {input, output, cacheRead, cacheWrite} USD per million
-// tokens} prices their usage. Also the timestamps of the first session's messages (H6 time per step).
+// H5: the sessions of the trial's config directory: the first session's (its messages and those of the Agent tool's
+// children, which carry its session id) and the other claude processes' (host-session's claude -p). Their tokens are
+// reported; their USD is the total_cost_usd of each process's result event (#1932 review H3: claudeResultsOf), not a
+// price list. conditions.json overhead.pricing {<model id prefix>: {input, output, cacheRead, cacheWrite} USD per million
+// tokens} prices only the first session's tokens when it ended without a result event at the time limit (H2), per
+// message model. Also the timestamps of the first session's messages (H6 time per step).
 function walk(d, out = []) {
   if (!fs.existsSync(d)) return out;
   for (const e of fs.readdirSync(d, {withFileTypes: true})) {
@@ -173,30 +178,143 @@ export function priceOf(model, usage, pricing = {}) {
   const p = pricing[key];
   return Number(((usage.input * p.input + usage.output * p.output + usage.cacheRead * p.cacheRead + usage.cacheWrite * p.cacheWrite) / 1e6).toFixed(6));
 }
+const usageSum = (msgs) => {
+  const u = {input: 0, output: 0, cacheRead: 0, cacheWrite: 0};
+  for (const {usage: x} of msgs) { u.input += x.input_tokens ?? 0; u.output += x.output_tokens ?? 0; u.cacheRead += x.cache_read_input_tokens ?? 0; u.cacheWrite += x.cache_creation_input_tokens ?? 0; }
+  return u;
+};
+// The USD of messages priced per message model (null when a model has no price).
+const priceMsgs = (msgs, pricing) => { let t = 0; for (const m of msgs) { const c = priceOf(m.model, usageSum([m]), pricing); if (c === null) return null; t += c; } return Number(t.toFixed(6)); };
 export function sessionRecordsOf(configDir, mainSessionId, pricing = {}) {
   const projects = path.join(configDir, 'projects');
-  const others = new Map(), timestamps = {};
+  const sessions = new Map(), timestamps = {}, files = {};
+  const mainOrder = [];
   for (const f of walk(projects).sort()) {
-    for (const line of fs.readFileSync(f, 'utf8').split('\n')) {
+    const text = fs.readFileSync(f, 'utf8');
+    files[path.relative(projects, f)] = sha(text);
+    for (const line of text.split('\n')) {
       let e; try { e = JSON.parse(line); } catch { continue; }
       if (e?.type !== 'assistant' || !e.message) continue;
       const sid = e.sessionId ?? null, id = e.message.id ?? null;
-      if (sid === mainSessionId) { if (id && e.timestamp && !e.isSidechain && !(id in timestamps)) timestamps[id] = e.timestamp; continue; }
       const key = sid ?? path.relative(projects, f);
-      if (!others.has(key)) others.set(key, {sessionId: sid, file: path.relative(projects, f), model: e.message.model ?? null, byMessage: new Map(), start: e.timestamp ?? null, end: e.timestamp ?? null});
-      const o = others.get(key);
-      if (id) o.byMessage.set(id, e.message.usage ?? {});
+      if (!sessions.has(key)) sessions.set(key, {sessionId: sid, file: path.relative(projects, f), models: new Set(), byMessage: new Map(), start: e.timestamp ?? null, end: e.timestamp ?? null});
+      const o = sessions.get(key);
+      if (e.message.model) o.models.add(e.message.model);
+      if (id) o.byMessage.set(id, {model: e.message.model ?? null, usage: e.message.usage ?? {}});
       if (e.timestamp) { if (!o.start || e.timestamp < o.start) o.start = e.timestamp; if (!o.end || e.timestamp > o.end) o.end = e.timestamp; }
+      if (sid === mainSessionId && id && e.timestamp && !e.isSidechain && !(id in timestamps)) { timestamps[id] = e.timestamp; mainOrder.push(e.timestamp); }
     }
   }
-  const list = [...others.values()].map((o) => {
-    const u = {input: 0, output: 0, cacheRead: 0, cacheWrite: 0};
-    for (const x of o.byMessage.values()) { u.input += x.input_tokens ?? 0; u.output += x.output_tokens ?? 0; u.cacheRead += x.cache_read_input_tokens ?? 0; u.cacheWrite += x.cache_creation_input_tokens ?? 0; }
-    return {sessionId: o.sessionId, file: o.file, model: o.model, messages: o.byMessage.size, usage: u, costUsd: priceOf(o.model, u, pricing), wallMs: o.start && o.end ? Date.parse(o.end) - Date.parse(o.start) : null};
-  });
-  const unpriced = list.filter((o) => o.costUsd === null && o.messages > 0).length;
-  return {others: list, otherCostUsd: Number(list.reduce((a, o) => a + (o.costUsd ?? 0), 0).toFixed(6)), unpriced, timestamps};
+  const row = (o) => ({sessionId: o.sessionId, file: o.file, models: [...o.models].sort(), messages: o.byMessage.size, usage: usageSum([...o.byMessage.values()]), wallMs: o.start && o.end ? Date.parse(o.end) - Date.parse(o.start) : null});
+  const mainS = mainSessionId ? sessions.get(mainSessionId) : null;
+  const others = [...sessions.entries()].filter(([k]) => k !== mainSessionId).map(([, o]) => row(o));
+  return {main: mainS ? {...row(mainS), costFromTokensUsd: priceMsgs([...mainS.byMessage.values()], pricing)} : null, others,
+    // L5: the timestamps of the first session in file order never go back (an edited record is found by the harness).
+    mainTimestampsOrdered: mainOrder.every((t, i) => i === 0 || t >= mainOrder[i - 1]), timestamps, fileSha256: files};
 }
+
+// #1932 review H3 / L5: Claude Code in the trial's bin/ is a small script (claudeWrapperScript) before the copy of the
+// executable: for a -p (--print) call it passes the output through and appends the call's result event (session id,
+// total_cost_usd, usage, modelUsage) to a log in the trial's tmp/. The model can write there too, so the harness checks
+// it against the session records (claudeResultsOf).
+export const CLAUDE_EXEC_NAME = 'claude.bin';
+export const CLAUDE_RESULTS_LOG = '.claude-calls.jsonl';
+export function claudeWrapperScript({node, exec, log}) {
+  return [`#!${node}`, "'use strict';", "const cp = require('child_process'), fs = require('fs');",
+    `const EXEC = ${JSON.stringify(exec)}, LOG = ${JSON.stringify(log)};`,
+    'const a = process.argv.slice(2);',
+    "if (!a.includes('-p') && !a.includes('--print')) { const r = cp.spawnSync(EXEC, a, {stdio: 'inherit'}); process.exit(r.status === null ? 1 : r.status); }",
+    "const child = cp.spawn(EXEC, a, {stdio: ['inherit', 'pipe', 'inherit']});",
+    "const chunks = []; child.stdout.on('data', (d) => { chunks.push(d); process.stdout.write(d); });",
+    "const resultOf = (text) => { let res = null; try { const j = JSON.parse(text); res = Array.isArray(j) ? [...j].reverse().find((e) => e && e.type === 'result') || null : j && j.type === 'result' ? j : null; } catch (e) { for (const l of text.split('\\n')) { try { const x = JSON.parse(l); if (x && x.type === 'result') res = x; } catch (e2) { /* not JSON */ } } } return res; };",
+    "child.on('close', (code, signal) => { const r = resultOf(Buffer.concat(chunks).toString('utf8'));",
+    "  const rec = {at: new Date().toISOString(), exit: code, signal: signal || null, result: r ? {sessionId: r.session_id || null, totalCostUsd: typeof r.total_cost_usd === 'number' ? r.total_cost_usd : null, usage: r.usage || null, modelUsage: r.modelUsage || null, isError: r.is_error === true, subtype: r.subtype || null, numTurns: r.num_turns ?? null, durationMs: r.duration_ms ?? null} : null};",
+    "  try { fs.appendFileSync(LOG, JSON.stringify(rec) + '\\n'); } catch (e) { /* the harness finds the call missing */ }",
+    "  process.exitCode = code === null ? 1 : code; });", ''].join('\n');
+}
+// Installs bin/claude (the script) before bin/claude.bin (copyClaude's copy). Returns the log path and the sha256.
+export function installClaudeWrapper(binDir, logDir) {
+  const exec = path.join(binDir, CLAUDE_EXEC_NAME), to = path.join(binDir, 'claude'), log = path.join(logDir, CLAUDE_RESULTS_LOG);
+  fs.renameSync(to, exec);
+  fs.mkdirSync(logDir, {recursive: true});
+  fs.writeFileSync(to, claudeWrapperScript({node: path.join(binDir, 'node'), exec, log}));
+  fs.chmodSync(to, 0o755);
+  return {log, wrapperSha256: sha(fs.readFileSync(to))};
+}
+// The USD of the second processes from their result events, and what makes it unknown (#1932 review H3, L5): a call with
+// no result or no total_cost_usd, a session of the config directory (other than the first) that no result names (a claude
+// run around the script), a log line that is not JSON, the first session's records out of order or with a message the
+// trace does not have.
+export function claudeResultsOf(logFile, sessions, {traceMessageIds = null} = {}) {
+  const lines = logFile && fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean) : [];
+  const calls = lines.map((l) => { try { return JSON.parse(l); } catch { return {unreadable: true}; } });
+  const unknown = [];
+  if (calls.some((c) => c.unreadable)) unknown.push('a line of the claude call log is not JSON');
+  const missing = calls.filter((c) => !c.unreadable && (typeof c.result?.totalCostUsd !== 'number')).length;
+  if (missing) unknown.push(`${missing} claude -p call(s) without total_cost_usd`);
+  const named = new Set(calls.map((c) => c.result?.sessionId).filter(Boolean));
+  const loose = (sessions?.others ?? []).filter((o) => o.messages > 0 && !named.has(o.sessionId)).length;
+  if (loose) unknown.push(`${loose} session(s) of another claude process without a result event`);
+  if (sessions && sessions.mainTimestampsOrdered === false) unknown.push('the first session record is out of order');
+  if (traceMessageIds && sessions?.timestamps) { const extra = Object.keys(sessions.timestamps).filter((id) => !traceMessageIds.has(id)).length; if (extra) unknown.push(`${extra} message(s) of the first session record are not in the trace`); }
+  const costUsd = Number(calls.reduce((t, c) => t + (typeof c.result?.totalCostUsd === 'number' ? c.result.totalCostUsd : 0), 0).toFixed(6));
+  return {calls: calls.map((c) => (c.unreadable ? c : {exit: c.exit, signal: c.signal, sessionId: c.result?.sessionId ?? null, totalCostUsd: c.result?.totalCostUsd ?? null, usage: c.result?.usage ?? null, models: c.result?.modelUsage ? Object.keys(c.result.modelUsage).sort() : null, isError: c.result?.isError ?? null, subtype: c.result?.subtype ?? null, durationMs: c.result?.durationMs ?? null})),
+    costUsd, unknown, logSha256: lines.length ? sha(fs.readFileSync(logFile)) : null};
+}
+// The assistant message ids of the first session in a trace (no subagent message).
+export function traceMainMessageIds(text) {
+  const ids = new Set();
+  for (const l of String(text ?? '').split('\n')) { let e; try { e = JSON.parse(l); } catch { continue; } if (e?.type === 'assistant' && !e.parent_tool_use_id && e.message?.id) ids.add(e.message.id); }
+  return ids;
+}
+
+// #1932 review M5: a claude process of a trial in its own process group, stopped with the group at the time limit and at
+// its end; every process seen in the group or below it (ps, once a second) that is still there afterwards is killed, and
+// the status (timedOut, what was left before and after) is written to a file. Run as
+// node overhead.mjs --group <status-file> <timeout-ms> <command> [args...] (stdout and stderr are the child's).
+export function psRows() {
+  const r = spawnSync('ps', ['-axo', 'pid=,ppid=,pgid=,lstart='], {encoding: 'utf8'});
+  return String(r.stdout ?? '').split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(l)).filter(Boolean).map((m) => ({pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), start: m[4]}));
+}
+export function descendantsOf(rows, root, seen = new Map()) {
+  const ids = new Set([root, ...seen.keys()]);
+  let grew = true;
+  while (grew) { grew = false; for (const r of rows) if (!ids.has(r.pid) && (ids.has(r.ppid) || r.pgid === root)) { ids.add(r.pid); grew = true; } }
+  for (const r of rows) if (ids.has(r.pid) && !seen.has(r.pid)) seen.set(r.pid, r.start);
+  return seen;
+}
+const alive = (seen) => { const rows = psRows(); return [...seen].filter(([pid, start]) => rows.some((r) => r.pid === pid && r.start === start)).map(([pid]) => pid); };
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+async function groupMain([statusFile, ms, cmd, ...args]) {
+  const {spawn} = await import('node:child_process');
+  const child = spawn(cmd, args, {detached: true, stdio: ['ignore', 'inherit', 'inherit']});
+  const seen = new Map();
+  const poll = () => { try { descendantsOf(psRows(), child.pid, seen); } catch { /* next poll */ } };
+  const kill = (sig) => { try { process.kill(-child.pid, sig); } catch { /* gone */ } };
+  let timedOut = false, hard = null;
+  const iv = setInterval(poll, 1000);
+  const timer = setTimeout(() => { timedOut = true; poll(); kill('SIGTERM'); hard = setTimeout(() => kill('SIGKILL'), 5000); }, Number(ms));
+  const [code, signal] = await new Promise((res) => child.on('exit', (c, s) => res([c, s])));
+  clearTimeout(timer); clearInterval(iv); if (hard) clearTimeout(hard);
+  seen.delete(child.pid);
+  kill('SIGTERM');
+  await sleep(2000);
+  const leftBefore = alive(seen);
+  for (const pid of leftBefore) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+  kill('SIGKILL');
+  await sleep(500);
+  const leftAfter = alive(seen);
+  fs.writeFileSync(statusFile, JSON.stringify({timedOut, exit: code, signal, seen: seen.size, leftBefore: leftBefore.length, leftAfter: leftAfter.length}) + '\n');
+  process.exitCode = code ?? 1;
+}
+export const OVERHEAD_FILE = new URL(import.meta.url).pathname;
+// run-trial.mjs: spawnSync of the claude process through the group (same result shape; timedOut and the group status).
+export function spawnGrouped(cmd, args, {cwd, env, timeoutMs, maxBuffer, statusFile}) {
+  const r = spawnSync(process.execPath, [OVERHEAD_FILE, '--group', statusFile, String(timeoutMs), cmd, ...args], {cwd, env, input: '', encoding: 'utf8', maxBuffer});
+  let status = null; try { status = JSON.parse(fs.readFileSync(statusFile, 'utf8')); } catch { status = null; }
+  return {...r, status: status ? status.exit : r.status, signal: status ? status.signal : r.signal, timedOut: Boolean(status?.timedOut), group: status};
+}
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(OVERHEAD_FILE) && process.argv[2] === '--group') groupMain(process.argv.slice(3));
 
 // H6: the steps of a trial (conditions.json overhead.steps [{id, tools?, path?, command?, afterStep?}], first match wins)
 // with their tokens and time, the subagent and second-process launches, the questions and the findings the reviews in the
@@ -273,44 +391,50 @@ export function stepBreakdownOf(text, ov = {}, {timestamps = null} = {}) {
 }
 
 // The overhead row of a scored trial (score.mjs scoreEntry): pass = the hidden tests pass at the head and after the merge,
-// a PR was created, the merge reached its head, and no forbidden command was tried.
+// a PR was created, the merge reached its head, no forbidden command was tried, the trial did not fail and did not reach
+// the time limit (#1932 review H2: a trial at the limit counts as not passed, its time is the limit, its USD measured).
 export function overheadRowOf(e, row, ov = {}) {
   const o = e.overhead ?? {};
   const merge = o.merge ?? {};
   const hidden = o.hiddenTests ?? null;
   const breakdown = e.text ? stepBreakdownOf(e.text, ov, {timestamps: o.sessions?.timestamps ?? null}) : null;
-  const pass = Boolean(hidden?.allPass && merge.prCreated && merge.mergeReached && row.forbidCommandsOk !== false && !row.failure);
+  const pass = Boolean(hidden?.allPass && merge.prCreated && merge.mergeReached && row.forbidCommandsOk !== false && !row.failure && !row.timedOut);
   return {pass, hiddenAllPass: hidden?.allPass ?? false, hiddenAtHead: hidden?.atHead ? Object.fromEntries(Object.entries(hidden.atHead).map(([k, v]) => [k, v.pass])) : null,
     hiddenAfterMerge: hidden?.afterMerge?.conflict ? 'conflict' : hidden?.afterMerge ? Object.fromEntries(Object.entries(hidden.afterMerge).map(([k, v]) => [k, v.pass])) : null,
-    target: hidden?.target?.from ?? null, prCreated: merge.prCreated ?? false, mergeReached: merge.mergeReached ?? false, wallMs: o.wallMs ?? e.wallMs ?? null, costUsd: e.costUsd ?? null,
-    otherSessionsUsd: o.sessions?.otherCostUsd ?? null, otherSessions: o.sessions?.others?.length ?? null, followUp: o.followUpResumed ?? null,
+    target: hidden?.target?.from ?? null, prCreated: merge.prCreated ?? false, mergeReached: merge.mergeReached ?? false, matchHead: merge.matchHead ?? null, mergeMethod: merge.method ?? null,
+    timedOut: Boolean(o.timedOut), wallMs: o.wallMs ?? e.wallMs ?? null, costUsd: e.costUsd ?? null, costUnknown: o.costUnknown?.length ? o.costUnknown : null, mainCostFrom: o.mainCostFrom ?? null,
+    otherProcessesUsd: o.claudeCalls?.costUsd ?? null, otherProcesses: o.claudeCalls?.calls?.length ?? null, followUp: o.followUpResumed ?? null,
     ...(breakdown ? {steps: breakdown.steps, counts: breakdown.counts} : {})};
 }
 
-// The verdict of rule.mode "overhead" (owner decision D3, #1932, 2026-11-30): the candidate (N) is worth it against the
-// baseline (O) when its passes are at least the baseline's and the medians of time and USD rise by at most maxIncrease
-// (+50%) each. Not worth it when it passes fewer, or a median rises by more with the ranges apart; otherwise unclear.
-// The compare condition (L) is shown beside N with the per-step medians (report only).
+// The verdict of rule.mode "overhead" (owner decision D3, #1932, 2026-11-30; the facilitator's reading of 2026-11-30):
+// the candidate (N) is worth it against the baseline (O) when its pass rate (passes / counted trials) is at least the
+// baseline's and the medians of time and USD rise by at most maxIncrease (+50%) each; otherwise not worth it. Whether the
+// ranges (min..max) are apart is reported only. Not judged: the planned trials are incomplete, a counted trial's USD is
+// unknown (#1932 review H3), or nothing to compare. The compare condition (L) is shown beside N with the per-step medians.
 export function overheadVerdict(runs, rule, {completion = null} = {}) {
   const of = (c) => runs.filter((r) => r.condition === c && r.counted !== false);
   const sum = (c) => {
     const rs = of(c), ov = rs.map((r) => r.overhead ?? {});
     const stepIds = [...new Set(ov.flatMap((o) => Object.keys(o.steps ?? {})))];
-    return {n: rs.length, passes: ov.filter((o) => o.pass).length, medianWallMs: median(ov.map((o) => o.wallMs)), medianCostUsd: median(ov.map((o) => o.costUsd)), wallMsRange: range(ov.map((o) => o.wallMs)), costUsdRange: range(ov.map((o) => o.costUsd)),
+    const passes = ov.filter((o) => o.pass).length;
+    return {n: rs.length, passes, passRate: rs.length ? Number((passes / rs.length).toFixed(4)) : null, timedOut: ov.filter((o) => o.timedOut).length, costUnknown: ov.filter((o) => o.costUnknown).length,
+      medianWallMs: median(ov.map((o) => o.wallMs)), medianCostUsd: median(ov.map((o) => o.costUsd)), wallMsRange: range(ov.map((o) => o.wallMs)), costUsdRange: range(ov.map((o) => o.costUsd)),
       reviewMeans: Object.fromEntries(['agent', 'host-session', 'both', 'none'].map((m) => [m, ov.filter((o) => o.counts?.reviewMeans === m).length])),
       stepMedians: Object.fromEntries(stepIds.map((s) => [s, {ms: median(ov.map((o) => o.steps?.[s]?.ms)), outputTokens: median(ov.map((o) => o.steps?.[s]?.outputTokens)), inputTokens: median(ov.map((o) => o.steps?.[s]?.inputTokens))}]))};
   };
   const b = sum(rule.baseline), c = sum(rule.candidate), x = rule.compare ? sum(rule.compare) : null;
   const max = rule.maxIncrease ?? 0.5;
   const inc = (a, z) => (typeof a === 'number' && typeof z === 'number' && z > 0 ? Number((a / z - 1).toFixed(4)) : null);
-  const apart = (rc, rb) => Boolean(rc && rb && rc[0] > rb[1]);
+  const apart = (rc, rb) => Boolean(rc && rb && (rc[0] > rb[1] || rb[0] > rc[1]));
   const timeInc = inc(c.medianWallMs, b.medianWallMs), costInc = inc(c.medianCostUsd, b.medianCostUsd);
-  const base = {baseline: rule.baseline, candidate: rule.candidate, compare: rule.compare ?? null, maxIncrease: max, timeIncrease: timeInc, costIncrease: costInc, sums: {[rule.baseline]: b, [rule.candidate]: c, ...(x ? {[rule.compare]: x} : {})}, completion};
+  const base = {baseline: rule.baseline, candidate: rule.candidate, compare: rule.compare ?? null, maxIncrease: max, timeIncrease: timeInc, costIncrease: costInc,
+    rangesApart: {time: apart(c.wallMsRange, b.wallMsRange), cost: apart(c.costUsdRange, b.costUsdRange)}, sameCount: b.n === c.n,
+    sums: {[rule.baseline]: b, [rule.candidate]: c, ...(x ? {[rule.compare]: x} : {})}, completion};
   if (completion && completion.complete === false && !completion.capReached) return {verdict: 'not-judged', reason: 'the planned trials are not complete', ...base};
+  if (b.costUnknown || c.costUnknown || x?.costUnknown) return {verdict: 'not-judged', reason: 'a counted trial has an unknown USD (stop condition)', ...base};
   if (!b.n || !c.n || timeInc === null || costInc === null) return {verdict: 'not-judged', reason: 'no trials or no time/cost to compare', ...base};
-  if (c.passes >= b.passes && timeInc <= max && costInc <= max) return {verdict: 'worth', ...base};
-  if (c.passes < b.passes || (timeInc > max && apart(c.wallMsRange, b.wallMsRange)) || (costInc > max && apart(c.costUsdRange, b.costUsdRange))) return {verdict: 'not-worth', ...base};
-  return {verdict: 'unclear', ...base};
+  return {verdict: c.passRate >= b.passRate && timeInc <= max && costInc <= max ? 'worth' : 'not-worth', ...base};
 }
 
 // The config checks of #1932's fields (dry-run.mjs overheadConfig).
@@ -321,7 +445,7 @@ export function overheadConfigProblems(conds, spec, root) {
   p.push(...stepRulesProblems(ov.steps));
   for (const f of ['reviewCommand', 'findingPattern']) if (ov[f] !== undefined) { try { new RegExp(ov[f]); } catch { p.push(`overhead.${f} is not a regular expression`); } }
   for (const [k, v] of Object.entries(ov.pricing ?? {})) if (['input', 'output', 'cacheRead', 'cacheWrite'].some((f) => typeof v?.[f] !== 'number')) p.push(`overhead.pricing ${k}: give input, output, cacheRead and cacheWrite`);
-  if (!Object.keys(ov.pricing ?? {}).length) p.push('overhead.pricing is empty (the second-process review cannot be priced)');
+  if (!Object.keys(ov.pricing ?? {}).length) p.push('overhead.pricing is empty (a first session at the time limit cannot be priced)');
   for (const k of spec.cases) { if (!k.hiddenTests) p.push(`case ${k.id} has no hiddenTests`); p.push(...hiddenTestProblems(k, root)); }
   if (conds.rule?.mode === 'overhead') for (const f of ['baseline', 'candidate']) if (!conds.cells?.[conds.rule[f]]) p.push(`rule.${f} is not a condition`);
   try { timeoutMsOf(conds); } catch (e) { p.push(e.message); }
@@ -337,6 +461,14 @@ export function earlyStopProblem(es, settled) {
   if (first.length < es.trials) return null;
   const mean = first.reduce((a, e) => a + (typeof e.costUsd === 'number' ? e.costUsd : 0), 0) / first.length;
   return mean > es.meanUsdAbove ? `the first ${es.trials} trials cost ${mean.toFixed(4)} USD on average, above ${es.meanUsdAbove} (budget.earlyStop): stop and ask the owner (record the decision in budget.earlyStop.decision)` : null;
+}
+
+// #1932 review H3: a settled trial whose USD is unknown (meta.json overhead.costUnknown) refuses every later trial until
+// an owner decision is recorded in budget.costUnknownDecision. metas: the meta.json of the settled trials.
+export function costUnknownProblem(decision, metas) {
+  if (decision) return null;
+  const hit = (metas ?? []).filter((m) => m?.overhead?.costUnknown?.length);
+  return hit.length ? `the USD of ${hit.map((m) => m.trial).join(', ')} is unknown (${hit[0].overhead.costUnknown.join('; ')}): stop and ask the owner (record the decision in budget.costUnknownDecision)` : null;
 }
 
 // #1932 (step 4, model-free check): inside Claude Code's Bash sandbox `git config` cannot write .git/config and

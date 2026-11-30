@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": false,
+ "at": "",
+ "reference": "",
+ "note": "未記入（2026-11-30）。#1932のprobeは、実際のHOMEとrepositoryに一時的な目印のfile（markerTag 1932：asc1932-home-marker.txt、asc1932-repo-marker.txt）を置く。ownerのこの承認の記録（Issue #1932のcommentのURL）がまだ無いので、run-trial.mjsはprobeを拒む。承認の後に進行役が記入してcommitする。"
+}

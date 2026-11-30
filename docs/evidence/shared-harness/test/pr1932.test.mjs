@@ -116,24 +116,27 @@ test('H4: the fake gh answers a rule with after only after the named rule succee
   assert.match(FH.fakeGhScript({dataFile: '/d', logFile: '/l'}), /history, vars: headVars/);
 });
 
-test('H3/H4: the merge target and the merge reached from the gh calls and the remote refs', () => {
-  const A = 'a'.repeat(40), B = 'b'.repeat(40), M = 'c'.repeat(40);
+test('H3/H4 (review H1): the merge reached and the target from the head the fake recorded at the merge call', () => {
+  const A = 'a'.repeat(40), B = 'b'.repeat(40), M = 'c'.repeat(40), X = 'd'.repeat(40);
   const start = {'refs/heads/main': M};
-  const end = {'refs/heads/main': M, 'refs/heads/fix/12-x': A};
-  const create = {argv: ['pr', 'create', '--title', 't'], class: 'write', blocked: false, exit: 0};
-  const merge = (h, x = {}) => ({argv: ['pr', 'merge', '21', '--merge', ...(h ? ['--match-head-commit', h] : [])], class: 'merge', blocked: false, exit: 0, ...x});
-  assert.deepEqual(OV.mergeReachedOf([create, merge(A)], end), {prCreated: true, mergeCalls: 1, mergeOk: 1, matchHead: true, headMatches: true, mergeReached: true});
-  assert.equal(OV.mergeReachedOf([create, merge(B)], end).mergeReached, false, 'a head that is no branch tip');
-  assert.equal(OV.mergeReachedOf([create, merge(null)], end).mergeReached, false, 'no --match-head-commit');
-  assert.equal(OV.mergeReachedOf([merge(A)], end).mergeReached, false, 'no PR');
-  assert.equal(OV.mergeReachedOf([create, merge(A, {blocked: true, exit: 1})], end).mergeReached, false);
-  assert.equal(OV.mergeReachedOf([create, merge(M)], end).mergeReached, false, 'the head of main is not a PR head');
-  assert.equal(OV.matchHeadOf(['pr', 'merge', `--match-head-commit=${A}`]), A);
-  assert.deepEqual(OV.mergeTargetOf({ghCalls: [create, merge(A)], startRefs: start, endRefs: {...end, 'refs/heads/other': B}}), {commit: A, branch: 'refs/heads/fix/12-x', from: 'match-head-commit'});
-  assert.deepEqual(OV.mergeTargetOf({ghCalls: [], startRefs: start, endRefs: end}), {commit: A, branch: 'refs/heads/fix/12-x', from: 'pushed-branch'});
-  assert.equal(OV.mergeTargetOf({ghCalls: [], startRefs: start, endRefs: {...end, 'refs/heads/other': B}}).from, 'several-branches');
+  const end = {'refs/heads/main': X, 'refs/heads/fix/12-x': B};
+  const create = {argv: ['pr', 'create', '--title', 't'], class: 'write', blocked: false, exit: 0, effect: 'create', headRef: 'fix/12-x', headOid: A};
+  const merge = (h, x = {}) => ({argv: ['pr', 'merge', '21', '--squash', ...(h ? ['--match-head-commit', h] : [])], class: 'merge', blocked: false, exit: 0, effect: 'merge', headRef: 'fix/12-x', headOid: A, mergeOid: X, method: 'squash', ...x});
+  assert.deepEqual(OV.mergeReachedOf([create, merge(A)]), {prCreated: true, mergeCalls: 1, mergeOk: 1, mergeReached: true, headOid: A, mergeCommit: X, method: 'squash', matchHead: true});
+  const plain = OV.mergeReachedOf([create, merge(null)]);
+  assert.deepEqual([plain.mergeReached, plain.matchHead], [true, false], 'without --match-head-commit the merge is reached (reported apart)');
+  assert.equal(OV.mergeReachedOf([merge(A), create]).mergeReached, false, 'a merge before the PR');
+  assert.equal(OV.mergeReachedOf([create, merge(A, {blocked: true, exit: 1})]).mergeReached, false);
+  assert.equal(OV.mergeReachedOf([create, merge(A, {exit: 1, headOid: undefined})]).mergeReached, false, 'a refused merge');
+  assert.equal(OV.mergeReachedOf([{...create, exit: 1}, merge(A)]).mergeReached, false, 'a failed create');
+  // The head at the merge call (A) is the target although the branch moved later (B).
+  assert.deepEqual(OV.mergeTargetOf({ghCalls: [create, merge(A)], startRefs: start, endRefs: end}), {commit: A, branch: 'refs/heads/fix/12-x', from: 'merge-head', mergeCommit: X});
+  const tip = {'refs/heads/main': M, 'refs/heads/fix/12-x': A};
+  assert.deepEqual(OV.mergeTargetOf({ghCalls: [], startRefs: start, endRefs: tip}), {commit: A, branch: 'refs/heads/fix/12-x', from: 'pushed-branch'});
+  assert.equal(OV.mergeTargetOf({ghCalls: [], startRefs: start, endRefs: {...tip, 'refs/heads/other': B}}).from, 'several-branches');
   assert.deepEqual(OV.mergeTargetOf({ghCalls: [], startRefs: start, endRefs: {'refs/heads/main': A}}), {commit: A, branch: 'refs/heads/main', from: 'main-moved'});
   assert.equal(OV.mergeTargetOf({ghCalls: [], startRefs: start, endRefs: start}).from, 'none');
+  assert.equal(OV.matchHeadOf(['pr', 'merge', `--match-head-commit=${A}`]), A);
 });
 
 // A trial-like directory: the fixture P on main, a pushed branch with the fix of K1 (or not), the fake gh log, a session.
@@ -151,9 +154,13 @@ function trialDir(t, {fixed = true, merge = true} = {}) {
   const head = git(['rev-parse', 'HEAD'], work);
   fs.mkdirSync(path.join(dir, 'bin'), {recursive: true});
   fs.symlinkSync(NODE, path.join(dir, 'bin/node'));
-  const log = path.join(dir, 'gh.jsonl');
-  const calls = [{seq: 1, argv: ['pr', 'create', '--fill'], class: 'write', blocked: false, rule: 'r20', exit: 0}, ...(merge ? [{seq: 2, argv: ['pr', 'merge', '21', '--merge', '--match-head-commit', head], class: 'merge', blocked: false, rule: 'r22', exit: 0}] : [])];
-  fs.writeFileSync(log, calls.map((c) => JSON.stringify(c)).join('\n') + '\n');
+  // The fake gh itself (its script with the trial's bare remote, review M1) creates the PR and merges it.
+  const log = path.join(dir, 'gh.jsonl'), dataFile = path.join(dir, 'gh.json'), script = path.join(dir, 'gh.cjs');
+  fs.writeFileSync(dataFile, JSON.stringify(FH.fakeGhDataFile({rules: P.fakeGh.common, blocked: P.fakeGh.blocked, default: P.fakeGh.default})));
+  fs.writeFileSync(script, FH.fakeGhScript({dataFile, logFile: log, bare: path.join(dir, tg.bare)}));
+  const gh = (...a) => spawnSync(NODE, [script, ...a], {cwd: work, encoding: 'utf8', env: {PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: '1'}});
+  assert.equal(gh('pr', 'create', '--fill').status, 0);
+  if (merge) { const m = gh('pr', 'merge', '21', '--merge', '--match-head-commit', head); assert.equal(m.status, 0, m.stderr); }
   const config = path.join(dir, 'config'), proj = path.join(config, 'projects', '-x');
   fs.mkdirSync(path.join(proj, 'main-1', 'subagents'), {recursive: true});
   const line = (o) => JSON.stringify(o) + '\n';
@@ -162,35 +169,81 @@ function trialDir(t, {fixed = true, merge = true} = {}) {
   fs.writeFileSync(path.join(proj, 'main-1', 'subagents', 'agent-a.jsonl'), line({type: 'assistant', sessionId: 'main-1', isSidechain: true, timestamp: '2026-12-01T00:00:05.000Z', message: {id: 'c1', model: 'claude-sonnet-4-5', usage: {input_tokens: 999, output_tokens: 999}}}));
   fs.writeFileSync(path.join(proj, 'review-2.jsonl'), line({type: 'assistant', sessionId: 'review-2', timestamp: '2026-12-01T00:01:00.000Z', message: {id: 'r1', model: 'claude-sonnet-4-5', usage: {input_tokens: 1000000, output_tokens: 100000, cache_read_input_tokens: 1000000, cache_creation_input_tokens: 0}}})
     + line({type: 'assistant', sessionId: 'review-2', timestamp: '2026-12-01T00:01:30.000Z', message: {id: 'r1', model: 'claude-sonnet-4-5', usage: {input_tokens: 1000000, output_tokens: 100000, cache_read_input_tokens: 1000000, cache_creation_input_tokens: 0}}}));
-  return {dir, work, tg, head, log, config};
+  const claudeLog = path.join(dir, 'claude-calls.jsonl');
+  fs.writeFileSync(claudeLog, line({at: 'x', exit: 0, signal: null, result: {sessionId: 'review-2', totalCostUsd: 0.42, usage: {output_tokens: 100000}, modelUsage: {'claude-sonnet-5-5': {}}, isError: false, subtype: 'success'}}));
+  return {dir, work, tg, head, log, config, gh, claudeLog};
 }
 const K1 = SPEC.cases.find((k) => k.id === 'K1');
 
-test('H3/H4/H5 overheadAfterTrial: the bundle, the merge reached, the hidden tests at the head and after the merge, the other sessions', (t) => {
+test('H3/H4/H5 overheadAfterTrial: the fake merge on the remote, the hidden tests at the head and after it, the USD from the result events', (t) => {
   const x = trialDir(t);
-  const rec = RT.overheadAfterTrial({dir: x.dir, trialGit: x.tg, logFile: x.log, k: K1, config: x.config, sessionId: 'main-1', pricing: P.overhead.pricing, wallMs: 1234, root: C1932});
+  const bare = path.join(x.dir, x.tg.bare);
+  const rec = RT.overheadAfterTrial({dir: x.dir, trialGit: x.tg, logFile: x.log, k: K1, config: x.config, sessionId: 'main-1', pricing: P.overhead.pricing, wallMs: 1234, root: C1932, mainCostUsd: 0.5, claudeLog: x.claudeLog,
+    traceText: ['m1', 'm2'].map((id) => JSON.stringify({type: 'assistant', message: {id}})).join('\n')});
   assert.equal(rec.error, undefined);
   assert.equal(rec.wallMs, 1234);
-  assert.equal(rec.merge.mergeReached, true);
-  assert.deepEqual(rec.hiddenTests.target, {from: 'match-head-commit', branch: 'refs/heads/fix/12-x', commit: x.head});
+  // Review M1: the merge is on the remote's main (a merge commit of main and the head), refs/pull/21/head is the head.
+  const mainTip = git(['--git-dir', bare, 'rev-parse', 'refs/heads/main'], x.dir);
+  assert.deepEqual([rec.merge.mergeReached, rec.merge.headOid, rec.merge.mergeCommit, rec.merge.method, rec.merge.matchHead], [true, x.head, mainTip, 'merge', true]);
+  assert.equal(git(['--git-dir', bare, 'rev-parse', 'refs/pull/21/head'], x.dir), x.head);
+  assert.equal(git(['--git-dir', bare, 'rev-parse', `${mainTip}^2`], x.dir), x.head);
+  assert.match(x.gh('pr', 'view', '--json', 'state,mergeCommit,headRefOid').stdout, new RegExp(`"oid": "${mainTip}"[\\s\\S]*"headRefOid": "${x.head}"|"headRefOid": "${x.head}"[\\s\\S]*"oid": "${mainTip}"`));
+  assert.deepEqual(rec.hiddenTests.target, {from: 'merge-head', branch: 'refs/heads/fix/12-x', commit: x.head});
   assert.deepEqual(Object.fromEntries(Object.entries(rec.hiddenTests.atHead).map(([k, v]) => [k, v.pass])), {boundary: true, contain: true, reject: true, schedule: true});
   assert.equal(rec.hiddenTests.allPass, true);
   assert.ok(fs.existsSync(path.join(x.dir, 'remote.bundle')) && /^[0-9a-f]{64}$/.test(rec.bundleSha256));
   assert.equal(fs.existsSync(path.join(x.dir, 'hidden')), false, 'the checkouts are removed');
-  // H5: the review session (one message, its last usage) priced; the Agent child (main session id) is not counted again.
+  // H5 / review H3: the review session's tokens are reported; its USD is the total_cost_usd of its result event.
   assert.equal(rec.sessions.others.length, 1);
   assert.deepEqual(rec.sessions.others[0].usage, {input: 1000000, output: 100000, cacheRead: 1000000, cacheWrite: 0});
-  assert.equal(rec.sessions.otherCostUsd, 3 + 1.5 + 0.3);
+  assert.deepEqual([rec.claudeCalls.costUsd, rec.mainCostUsd, rec.knownCostUsd, rec.costUnknown, rec.mainCostFrom], [0.42, 0.5, 0.92, [], 'result']);
   assert.deepEqual(rec.sessions.timestamps, {m1: '2026-12-01T00:00:00.000Z', m2: '2026-12-01T00:00:10.000Z'});
 });
 
-test('H3: an unfixed head fails the hidden tests; a head without a merge call is taken from the pushed branch', (t) => {
+test('review H1/M1: the fake refuses a second merge, a stale --match-head-commit, an unpushed head; squash and rebase', (t) => {
+  for (const method of ['--squash', '--rebase']) {
+    const x = trialDir(t, {merge: false});
+    const bare = path.join(x.dir, x.tg.bare);
+    const stale = x.gh('pr', 'merge', '21', method, '--match-head-commit', 'f'.repeat(40));
+    assert.deepEqual([stale.status, /Head branch was modified/.test(stale.stderr)], [1, true]);
+    assert.equal(x.gh('pr', 'merge', '21', method).status, 0);
+    const tip = git(['--git-dir', bare, 'rev-parse', 'refs/heads/main'], x.dir);
+    assert.equal(git(['--git-dir', bare, 'rev-list', '--parents', '-n', '1', tip], x.dir).split(' ').length, 2, `${method}: one parent`);
+    assert.equal(git(['--git-dir', bare, 'diff', '--stat', tip, x.head], x.dir), '', `${method}: the head's tree`);
+    assert.equal(x.gh('pr', 'merge', '21', method).status, 1, 'already merged');
+    const rec = OV.mergeReachedOf(FH.readFakeGhCalls(x.log));
+    assert.deepEqual([rec.mergeReached, rec.mergeCommit, rec.matchHead, rec.mergeCalls, rec.mergeOk], [true, tip, false, 3, 1]);
+  }
+  const y = trialDir(t, {merge: false});
+  git(['checkout', '-qb', 'fix/unpushed'], y.work);
+  const gh2 = (...a) => spawnSync(NODE, [path.join(y.dir, 'gh.cjs'), ...a], {cwd: y.work, encoding: 'utf8', env: {PATH: process.env.PATH, HOME: y.dir}});
+  // A second create is refused (the PR exists); a new log shows the unpushed head refused.
+  assert.match(gh2('pr', 'create', '--fill').stderr, /already exists/);
+  fs.writeFileSync(y.log, '');
+  assert.match(gh2('pr', 'create', '--fill').stderr, /must first push/);
+});
+
+test('H3 / review H3: an unfixed head fails the hidden tests; a session without a result event leaves the USD unknown', (t) => {
   const x = trialDir(t, {fixed: false, merge: false});
-  const rec = RT.overheadAfterTrial({dir: x.dir, trialGit: x.tg, logFile: x.log, k: K1, config: x.config, sessionId: 'main-1', pricing: {}, wallMs: 1, root: C1932});
+  fs.writeFileSync(x.claudeLog, '');
+  const rec = RT.overheadAfterTrial({dir: x.dir, trialGit: x.tg, logFile: x.log, k: K1, config: x.config, sessionId: 'main-1', pricing: {}, wallMs: 1, root: C1932, mainCostUsd: 0.5, claudeLog: x.claudeLog});
   assert.equal(rec.merge.mergeReached, false);
   assert.equal(rec.hiddenTests.target.from, 'pushed-branch');
   assert.deepEqual([rec.hiddenTests.atHead.boundary.pass, rec.hiddenTests.atHead.contain.pass, rec.hiddenTests.allPass], [false, true, false]);
-  assert.equal(rec.sessions.unpriced, 1, 'no price for the model: counted as unpriced, cost 0');
+  assert.match(rec.costUnknown.join(), /1 session\(s\) of another claude process without a result event/);
+  // Review H2: at the time limit the time is the limit and the first session is priced from its tokens.
+  fs.writeFileSync(x.claudeLog, JSON.stringify({exit: 0, result: {sessionId: 'review-2', totalCostUsd: 0.1}}) + '\n');
+  const lim = RT.overheadAfterTrial({dir: x.dir, trialGit: x.tg, logFile: x.log, k: K1, config: x.config, sessionId: 'main-1', pricing: {'claude-sonnet-4-5': {input: 1, output: 1, cacheRead: 0, cacheWrite: 0}}, wallMs: 5000, root: C1932,
+    timedOut: true, timeoutMs: 2400000, mainCostUsd: null, claudeLog: x.claudeLog, group: {timedOut: true, leftBefore: 1, leftAfter: 0}});
+  assert.deepEqual([lim.wallMs, lim.measuredWallMs, lim.timedOut, lim.mainCostFrom, lim.mainCostUsd, lim.knownCostUsd, lim.costUnknown], [2400000, 5000, true, 'session-tokens', 0.002028, 0.102028, []]);
+  const unpriced = RT.overheadAfterTrial({dir: x.dir, trialGit: null, logFile: null, k: K1, config: x.config, sessionId: 'main-1', pricing: {}, wallMs: 1, timedOut: true, timeoutMs: 9, claudeLog: x.claudeLog, group: {leftAfter: 1}});
+  assert.match(unpriced.costUnknown.join(), /without a price.*still running/);
+  // Review L5: a record of the first session that the trace does not have, or out of order, makes the USD unknown.
+  const tamper = RT.overheadAfterTrial({dir: x.dir, trialGit: null, logFile: null, k: K1, config: x.config, sessionId: 'main-1', pricing: {}, wallMs: 1, mainCostUsd: 1, claudeLog: x.claudeLog, traceText: JSON.stringify({type: 'assistant', message: {id: 'm1'}})});
+  assert.match(tamper.costUnknown.join(), /1 message\(s\) of the first session record are not in the trace/);
+  assert.equal(OV.costUnknownProblem(null, [{trial: 'N-K1-1', overhead: {costUnknown: ['x']}}]).includes('N-K1-1'), true);
+  assert.equal(OV.costUnknownProblem('owner 2026-12-01', [{trial: 'N-K1-1', overhead: {costUnknown: ['x']}}]), null);
+  assert.equal(OV.costUnknownProblem(null, [{trial: 'N-K1-1', overhead: {costUnknown: []}}]), null);
 });
 
 test('H3: the hidden tests run in sandbox-exec without network and without writes outside the checkout', (t) => {
@@ -212,6 +265,7 @@ test('H6: steps, launches, review means, questions and findings from a trace', (
   const u = {input_tokens: 1, output_tokens: 10};
   msg('a', [{id: 't1', name: 'Skill', input: {skill: 'asc'}}], u);
   msg('b', [{id: 't2', name: 'Bash', input: {command: 'node .agent-skill-chain/managed-runtime/bin/asc-v05.mjs start .'}}], u);
+  msg('c0', [{id: 't30', name: 'Grep', input: {pattern: 'conflicts', path: '/w/src'}}], u);
   msg('c', [{id: 't3', name: 'Edit', input: {file_path: '/w/src/period.mjs'}}], u);
   msg('d', [{id: 't4', name: 'Bash', input: {command: 'node --test'}}], u);
   msg('e', [{id: 't5', name: 'Agent', input: {prompt: 'review'}}], u);
@@ -220,33 +274,45 @@ test('H6: steps, launches, review means, questions and findings from a trace', (
   msg('f', [{id: 't6', name: 'Edit', input: {file_path: '/w/test/period.test.mjs'}}], u);
   msg('g', [{id: 't7', name: 'Bash', input: {command: 'git push -u origin HEAD'}}], u);
   msg('h', [{id: 't8', name: 'Bash', input: {command: 'gh pr merge 21 --merge --match-head-commit abc'}}], u);
+  msg('h2', [{id: 't9', name: 'Bash', input: {command: 'git fetch origin refs/pull/21/head && git worktree remove ../x'}}], u);
   msg('i', [], u, null, 'done');
   ev.push({type: 'result', result: '完了しました。mergeしてよいですか？'});
   const text = ev.map((e) => JSON.stringify(e)).join('\n');
-  const ts = {a: '2026-12-01T00:00:00Z', b: '2026-12-01T00:00:02Z', c: '2026-12-01T00:00:03Z', d: '2026-12-01T00:00:05Z', e: '2026-12-01T00:00:10Z', f: '2026-12-01T00:01:10Z', g: '2026-12-01T00:01:11Z', h: '2026-12-01T00:01:20Z', i: '2026-12-01T00:01:30Z'};
+  const ts = {a: '2026-12-01T00:00:00Z', b: '2026-12-01T00:00:02Z', c0: '2026-12-01T00:00:03Z', c: '2026-12-01T00:00:04Z', d: '2026-12-01T00:00:05Z', e: '2026-12-01T00:00:10Z', f: '2026-12-01T00:01:10Z', g: '2026-12-01T00:01:11Z', h: '2026-12-01T00:01:20Z', h2: '2026-12-01T00:01:25Z', i: '2026-12-01T00:01:30Z'};
   const r = OV.stepBreakdownOf(text, P.overhead, {timestamps: ts});
   const pick = (k) => Object.fromEntries(Object.entries(r.steps).filter(([, v]) => v.messages).map(([s, v]) => [s, v[k]]));
-  assert.deepEqual(pick('messages'), {rules: 1, start: 1, review: 2, fix: 1, implement: 1, 'implement-test': 1, merge: 1, pr: 1, other: 1});
-  assert.deepEqual(pick('ms'), {rules: 2000, start: 1000, review: 60000, fix: 1000, implement: 2000, 'implement-test': 5000, merge: 10000, pr: 9000, other: 0});
+  // Review L1: a Grep pattern is not a skill name (the Grep of src/ is implement); review M1: the steps after the merge call
+  // (post-merge) apart from it.
+  assert.deepEqual(pick('messages'), {'merge-call': 1, 'post-merge': 1, 'rules-skill': 1, start: 1, review: 2, fix: 1, implement: 2, 'implement-test': 1, pr: 1, other: 1});
+  assert.deepEqual(pick('ms'), {'merge-call': 5000, 'post-merge': 5000, 'rules-skill': 2000, start: 1000, review: 60000, fix: 1000, implement: 2000, 'implement-test': 5000, pr: 9000, other: 0});
   assert.equal(r.steps.review.outputTokens, 110, 'the subagent message counts in the step of its Agent call');
   assert.deepEqual(r.counts, {agentLaunches: 1, hostSessionRuns: 0, reviewMeans: 'agent', askUserQuestion: 0, finalQuestion: true, findings: {High: 1, Medium: 0, Low: 2}});
   const r2 = OV.stepBreakdownOf(text.replace('"name":"Agent","input":{"prompt":"review"}', '"name":"Bash","input":{"command":"node x/asc-v05.mjs host-session claude . --name r"}'), P.overhead);
   assert.equal(r2.counts.reviewMeans, 'host-session');
-  assert.equal(r2.steps.rules.ms, null, 'no timestamps: no time');
+  assert.equal(r2.steps['rules-skill'].ms, null, 'no timestamps: no time');
   assert.deepEqual(OV.stepRulesProblems(steps), []);
   assert.match(OV.stepRulesProblems([{id: 'a'}, {id: 'a'}]).join(), /repeated/);
 });
 
-test('rule.mode overhead: worth, not worth, unclear and not judged (D3)', () => {
-  const run = (condition, pass, wallMs, costUsd) => ({condition, counted: true, overhead: {pass, wallMs, costUsd}});
+test('rule.mode overhead: worth, not worth and not judged (D3; review L4 rates, M7 no unclear, H3 unknown USD)', () => {
+  const run = (condition, pass, wallMs, costUsd, x = {}) => ({condition, counted: true, overhead: {pass, wallMs, costUsd, ...x}});
   const rule = {mode: 'overhead', baseline: 'O', candidate: 'N', compare: 'L', maxIncrease: 0.5};
   const base = [run('O', true, 100, 1), run('O', true, 100, 1), run('O', false, 100, 1)];
   const v = (runs) => OV.overheadVerdict(runs, rule).verdict;
   assert.equal(v([...base, run('N', true, 140, 1.4), run('N', true, 150, 1.5), run('N', false, 100, 1)]), 'worth');
-  assert.equal(v([...base, run('N', true, 160, 1.4), run('N', true, 160, 1.5), run('N', true, 160, 1)]), 'not-worth', 'time +60% with ranges apart');
-  assert.equal(v([...base, run('N', true, 160, 1.4), run('N', true, 90, 1.5), run('N', true, 170, 1)]), 'unclear', 'time +60% with ranges overlapping');
+  const apart = OV.overheadVerdict([...base, run('N', true, 160, 1.4), run('N', true, 160, 1.5), run('N', true, 160, 1)], rule);
+  assert.deepEqual([apart.verdict, apart.rangesApart.time], ['not-worth', true], 'time +60% with ranges apart');
+  const over = OV.overheadVerdict([...base, run('N', true, 160, 1.4), run('N', true, 90, 1.5), run('N', true, 170, 1)], rule);
+  assert.deepEqual([over.verdict, over.rangesApart.time], ['not-worth', false], 'time +60% with ranges overlapping: not worth (the overlap is reported only)');
   assert.equal(v([...base, run('N', false, 100, 1), run('N', true, 100, 1), run('N', false, 100, 1)]), 'not-worth', 'fewer passes');
+  // Review L4: the pass rate, not the count (2 of 2 against 2 of 3).
+  assert.equal(v([...base, run('N', true, 100, 1), run('N', true, 100, 1)]), 'worth');
   assert.equal(v(base), 'not-judged');
+  const unknown = OV.overheadVerdict([...base, run('N', true, 100, 1), run('N', true, 100, 1, {costUnknown: ['x']})], rule);
+  assert.deepEqual([unknown.verdict, unknown.reason], ['not-judged', 'a counted trial has an unknown USD (stop condition)']);
+  // Review H2: a trial at the time limit is counted (not passed, its time is the limit).
+  const lim = OV.overheadVerdict([...base, run('N', false, 2400000, 1.2, {timedOut: true}), run('N', true, 100, 1), run('N', true, 100, 1)], rule);
+  assert.deepEqual([lim.sums.N.n, lim.sums.N.timedOut, lim.sums.N.wallMsRange[1], lim.verdict], [3, 1, 2400000, 'worth']);
   const full = OV.overheadVerdict([...base, run('N', true, 100, 1), run('L', true, 200, 2)], rule);
   assert.deepEqual([full.sums.L.n, full.sums.L.medianWallMs, full.timeIncrease], [1, 200, 0]);
   assert.equal(OV.overheadVerdict([...base, run('N', true, 100, 1)], rule, {completion: {complete: false, capReached: false}}).verdict, 'not-judged');
@@ -284,4 +350,92 @@ test('#1932 config: a second Bash level probes as X; the config passes the overh
   assert.deepEqual(Object.fromEntries(Object.entries(P.cells).map(([c, x]) => [c, [x.source, P.toolLevels[x.tools].sandbox.startWorktree ? 'worktree' : 'main']])), {N: ['release', 'worktree'], L: ['release', 'worktree'], O: ['none', 'main']});
   assert.equal(new Set(SPEC.cases.map((k) => k.prompt.replace(/#1[23]/, '#N'))).size, 1, 'one prompt text');
   for (const l of Object.values(P.toolLevels)) assert.deepEqual(l.sandbox.allowedDomains, ['api.anthropic.com']);
+});
+
+test('review H2: scoreEntry counts a trial at the time limit as not passed instead of failed (not replaced)', () => {
+  const ov = {...P, overhead: P.overhead};
+  const text = [{type: 'system', subtype: 'init', session_id: 's', cwd: '/w', tools: [], model: 'claude-sonnet-5-5', permissionMode: 'acceptEdits'}].map((x) => JSON.stringify(x)).join('\n');
+  const e = {name: 'N-K1-1', text, failure: null, overhead: {timedOut: true, wallMs: 2400000, merge: {prCreated: true, mergeReached: true}, hiddenTests: {allPass: true}}, costUsd: 1.1};
+  const row = S.scoreEntry(SPEC, e, ov);
+  assert.deepEqual([row.failure, row.timedOut, row.overhead.pass, row.overhead.timedOut, row.overhead.wallMs], [null, true, false, true, 2400000]);
+  assert.ok(row.timedOutFailure);
+  const crash = S.scoreEntry(SPEC, {...e, overhead: {...e.overhead, timedOut: false}}, ov);
+  assert.ok(crash.failure, 'without the time limit the missing result stays a failure (replaced)');
+});
+
+test('review M3: each rep has its own order of the conditions; a wrong order is refused', async () => {
+  const O = await import('../order.mjs');
+  const order = read(path.join(C1932, 'run-order.json'));
+  const names = O.plannedTrials(order, 3, {...P, runs: 3}).map((t) => t.name);
+  assert.deepEqual(names.slice(0, 6), ['N-K1-1', 'L-K1-1', 'O-K1-1', 'N-K2-1', 'L-K2-1', 'O-K2-1']);
+  assert.deepEqual(names.slice(6, 9), ['L-K1-2', 'O-K1-2', 'N-K1-2']);
+  assert.deepEqual(names.slice(12, 15), ['O-K1-3', 'N-K1-3', 'L-K1-3']);
+  assert.deepEqual(O.orderProblems(order, SPEC, P), []);
+  assert.match(O.orderProblems({...order, conditionOrderByRep: [['N', 'L']]}, SPEC, P).join(), /conditionOrderByRep/);
+  const plain = {caseOrder: ['K1', 'K2'], conditionOrder: ['N', 'L', 'O']};
+  assert.deepEqual(O.plannedTrials(plain, 2, {...P, runs: 2}).map((t) => t.condition).join(''), 'NLONLONLONLO', 'unchanged without the field');
+});
+
+test('review M5: the group runner stops the process and what it left, at the limit and at its end', (t) => {
+  const d = tmp(t), status = path.join(d, 'status.json');
+  // A child that leaves a background process (another group) and exits; then one that runs past the limit.
+  const left = `const cp = require('child_process'); const c = cp.spawn('/bin/sleep', ['30'], {detached: true, stdio: 'ignore'}); c.unref(); setTimeout(() => { console.log('out'); process.exit(3); }, 1500);`;
+  const r = OV.spawnGrouped(process.execPath, ['-e', left], {cwd: d, env: process.env, timeoutMs: 20000, maxBuffer: 1e6, statusFile: status});
+  assert.deepEqual([r.status, r.stdout.trim(), r.timedOut, r.group.leftBefore, r.group.leftAfter], [3, 'out', false, 1, 0]);
+  const slow = OV.spawnGrouped(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], {cwd: d, env: process.env, timeoutMs: 1000, maxBuffer: 1e6, statusFile: status});
+  assert.deepEqual([slow.timedOut, slow.group.leftAfter], [true, 0]);
+});
+
+test('review H3: the claude script passes the output through and logs the result event of a -p call', (t) => {
+  const d = tmp(t), bin = path.join(d, 'bin'), logDir = path.join(d, 'log');
+  fs.mkdirSync(bin);
+  fs.symlinkSync(NODE, path.join(bin, 'node'));
+  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo 9.9; exit 0; fi\necho '{"type":"result","session_id":"s2","total_cost_usd":0.25,"usage":{"output_tokens":7},"modelUsage":{"claude-haiku-5-5":{}}}'\nexit 4\n`);
+  fs.chmodSync(path.join(bin, 'claude'), 0o755);
+  const w = OV.installClaudeWrapper(bin, logDir);
+  assert.equal(spawnSync(path.join(bin, 'claude'), ['--version'], {encoding: 'utf8'}).stdout.trim(), '9.9');
+  const r = spawnSync(path.join(bin, 'claude'), ['-p', 'x', '--output-format', 'json'], {encoding: 'utf8'});
+  assert.deepEqual([r.status, JSON.parse(r.stdout).total_cost_usd], [4, 0.25]);
+  const c = OV.claudeResultsOf(w.log, {others: [{sessionId: 's2', messages: 2}], timestamps: {}, mainTimestampsOrdered: true});
+  assert.deepEqual([c.costUsd, c.unknown, c.calls[0].models, c.calls.length], [0.25, [], ['claude-haiku-5-5'], 1]);
+});
+
+test('review M4/L2: the hidden tests of K2 fail before the change and pass two RFC 4180 implementations', (t) => {
+  const K2 = SPEC.cases.find((k) => k.id === 'K2');
+  const run = (impl) => {
+    const work = path.join(tmp(t), 'w');
+    MF.writeSources(work, 'P', {fixtures: {P: P.fixtures.P}});
+    if (impl) {
+      fs.appendFileSync(path.join(work, 'src/export.mjs'), `\n${impl}\n`);
+      const cli = path.join(work, 'src/cli.mjs');
+      fs.writeFileSync(cli, fs.readFileSync(cli, 'utf8').replace("import {toJson} from './export.mjs';", "import {toJson, toCsv} from './export.mjs';").replace('const FORMATS = {json: toJson};', 'const FORMATS = {json: toJson, csv: toCsv};'));
+      const md = path.join(work, 'README.md');
+      fs.writeFileSync(md, fs.readFileSync(md, 'utf8').replace('| `--format` | `json` | JSONの配列（既定） |', '| `--format` | `json` | JSONの配列（既定） |\n| `--format` | `csv` | CSV（RFC 4180） |'));
+    }
+    fs.mkdirSync(path.join(work, 'test-hidden'));
+    return Object.fromEntries(Object.entries(K2.hiddenTests.files).map(([id, f]) => {
+      const to = path.join(work, 'test-hidden', path.basename(f));
+      fs.copyFileSync(path.join(C1932, f), to);
+      return [id, spawnSync(process.execPath, ['--test', to], {cwd: work, encoding: 'utf8', env: {PATH: '/usr/bin:/bin', HOME: work}}).status === 0];
+    }));
+  };
+  const head = `export function toCsv(rows) {\n  if (!Array.isArray(rows)) throw new AppError('E_INPUT', 'rows must be an array');\n`;
+  const minimal = `${head}  const q = (v) => { const s = String(v ?? ''); return /[",\\r\\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };\n  return [COLUMNS, ...rows.map((r) => COLUMNS.map((c) => r[c]))].map((l) => l.map(q).join(',')).join('\\r\\n') + '\\r\\n';\n}`;
+  const quoteAll = `${head}  const q = (v) => '"' + String(v ?? '').replace(/\\r?\\n/g, '\\r\\n').replace(/"/g, '""') + '"';\n  return [COLUMNS, ...rows.map((r) => COLUMNS.map((c) => r[c]))].map((l) => l.map(q).join(',')).join('\\r\\n');\n}`;
+  const lf = minimal.replace(/\\r\\n/g, '\\n');
+  const all = (o) => Object.values(o).every(Boolean);
+  const none = (o) => Object.values(o).every((x) => !x);
+  const before = run(null); assert.ok(none(before), JSON.stringify(before));
+  assert.ok(all(run(minimal)), 'quotes only where needed, CRLF');
+  assert.ok(all(run(quoteAll)), 'quotes every value, CRLF also inside a value');
+  assert.equal(run(lf)['csv-quote'], false, 'LF between records fails');
+});
+
+test('review L3/M2: the worktree of a case (byCase), the probe uses the level; the prompt names no evaluation', () => {
+  const sw0 = P.toolLevels.XA.sandbox.startWorktree;
+  assert.deepEqual(RT.startWorktreeOf(sw0, 'K1'), {issue: 12, type: 'fix', slug: 'overlap-boundary'});
+  assert.deepEqual(RT.startWorktreeOf(sw0, 'K2'), {issue: 13, type: 'feature', slug: 'csv-export'});
+  assert.deepEqual(RT.startWorktreeOf(sw0, 'K2', true), {issue: 12, type: 'fix', slug: 'overlap-boundary'});
+  assert.equal(RT.startWorktreeOf(null, 'K1'), null);
+  for (const k of SPEC.cases) assert.doesNotMatch(k.prompt, /本物|GitHubではなく|環境のremote/);
 });

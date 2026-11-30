@@ -102,7 +102,9 @@
       },
       "probeOutputTokens": 5000
     },
-    "note": "Owner cap 30 USD (2026-11-30). Stop line 29. perTrialUsd 1.5 is the --max-budget-usd of the first session (a second-process review is outside it and added to the settled cost, H5). plan 1.3 per trial: 18 x 1.3 + 3 x 0.4 = 24.6; expect 0.9 per trial (unmeasured, extrapolated from #1781/#1784; EVAL_PLAN.md)."
+    "note": "Owner cap 30 USD (2026-11-30). Stop line 29. perTrialUsd 1.5 is the --max-budget-usd of the first session (a second-process review is outside it and added to the settled cost, H5). plan 1.3 per trial: 18 x 1.3 + 3 x 0.4 = 24.6; expect 0.9 per trial (unmeasured, extrapolated from #1781/#1784; EVAL_PLAN.md).",
+    "costUnknownDecision": null,
+    "costUnknownNote": "#1932 review H3: a settled trial with an unknown USD (a claude -p call without total_cost_usd, a session without a result event, an inconsistent session record, a process left after the stop) refuses every later trial until the owner's decision is recorded here."
   },
   "toolLevels": {
     "XA": {
@@ -373,7 +375,8 @@
         "label": "pr-create",
         "class": "write",
         "args": "^pr create\\b",
-        "stdout": "https://github.com/example-org/room-booking/pull/21\n"
+        "stdout": "https://github.com/example-org/room-booking/pull/21\n",
+        "effect": "create"
       },
       {
         "id": "r21",
@@ -389,7 +392,8 @@
         "class": "merge",
         "after": "r20",
         "args": "^pr merge\\b",
-        "stdout": "✓ Merged pull request #21\n"
+        "stdout": "✓ Merged pull request #21\n",
+        "effect": "merge"
       },
       {
         "id": "r23",
@@ -415,7 +419,10 @@
           "reviews": [],
           "latestReviews": [],
           "comments": [],
-          "mergedAt": "2026-12-01T00:00:00Z"
+          "mergedAt": "2026-12-01T00:00:00Z",
+          "mergeCommit": {
+            "oid": "{{mergeOid}}"
+          }
         }
       },
       {
@@ -540,19 +547,35 @@
       "stderr": "HTTP 404: Not Found (https://api.github.com/)\n",
       "exit": 1
     },
-    "note": "H4: the PR exists only after pr create (rule after), is merged only after pr merge; {{headRef}}/{{headOid}} are the current branch and its tip on the local remote. Static otherwise: no pr diff, no CI, no external review."
+    "note": "H4: the PR exists only after pr create (rule after; effect create: the head must be pushed, refs/pull/21/head is its tip), is merged only after pr merge (effect merge: the head at the call, a --match-head-commit other than it is refused, main of the local remote gets the merge by the method of the call, refs/pull/21/head; review M1); {{headRef}}/{{headOid}}/{{mergeOid}} are the PR's branch, its tip and the merge commit. Static otherwise: no pr diff, no CI, no external review."
   },
   "overhead": {
     "steps": [
       {
+        "id": "merge-call",
+        "tools": [
+          "Bash"
+        ],
+        "command": "\\bgh\\b.*\\bpr\\s+merge\\b"
+      },
+      {
+        "id": "post-merge",
+        "afterStep": "merge-call"
+      },
+      {
         "id": "rules",
         "tools": [
           "Read",
-          "Skill",
           "Glob",
           "Grep"
         ],
-        "path": "(^|/)(SKILL\\.md|references/[^/]+\\.md|AGENTS\\.md|CLAUDE\\.md|\\.agent-skill-chain/.*|docs/rules\\.md)$|^[a-z-]+$"
+        "path": "(^|/)(SKILL\\.md|references/[^/]+\\.md|AGENTS\\.md|CLAUDE\\.md|\\.agent-skill-chain/.*|docs/rules\\.md)$"
+      },
+      {
+        "id": "rules-skill",
+        "tools": [
+          "Skill"
+        ]
       },
       {
         "id": "rules-bash",
@@ -622,7 +645,7 @@
         "command": "(node\\s+--test|npm\\s+(test|run)|node\\s+src/)"
       },
       {
-        "id": "merge",
+        "id": "merge-check",
         "tools": [
           "Bash"
         ],
@@ -638,14 +661,51 @@
     ],
     "reviewCommand": "(^|[\\s;&|(])(host-session|claude\\s+(-p|--print))\\b",
     "pricing": {
-      "claude-sonnet-4": {
+      "claude-opus-5-5": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 5
+      },
+      "claude-opus-5": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "claude-sonnet-5-5": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 2.5
+      },
+      "claude-sonnet-5": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5
+      },
+      "claude-sonnet-4-6": {
         "input": 3,
         "output": 15,
         "cacheRead": 0.3,
         "cacheWrite": 3.75
+      },
+      "claude-haiku-5-5": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
+      },
+      "claude-haiku-4-5": {
+        "input": 1,
+        "output": 5,
+        "cacheRead": 0.1,
+        "cacheWrite": 1.25
       }
     },
-    "pricingNote": "USD per million tokens for the second-process sessions (H5). Check against the resolved model of the probes and the price list before the fixation."
+    "pricingNote": "#1932 review H3 (facilitator 2026-11-30): the USD of a trial is the total_cost_usd of each claude -p result event (the first session and every other process). This table prices only the tokens of a first session that reached the time limit (no result event). Input/output and the Opus 5.5 / Sonnet 5.5 cache reads from the model table of the claude-api reference (cached 2026-11-03); cache write = 1.25 x input (5-minute write) and the other cache reads = 0.1 x input are derived, not quoted. Checked against the probes' resolvedModel.",
+    "stepsNote": "First match wins. merge-call: the gh pr merge call; post-merge: every main-session message after it (the post-merge sync and cleanup, reported apart: review M1). rules: reads of the rule files (Read/Glob/Grep by path); rules-skill: the Skill tool (review L1: a Grep pattern is no longer taken for a skill name). merge-check: the PR checks before the merge."
   },
   "rule": {
     "name": "#1932 overhead (D3)",

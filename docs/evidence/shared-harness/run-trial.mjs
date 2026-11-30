@@ -29,7 +29,7 @@ import {initProblems, usageLimitOf} from './score.mjs';
 import {approvalProblems, markerTag} from './markers.mjs';
 import {recheckProbe} from './probe-check.mjs';
 import {REPO_ROOT, configDir, configFixed, declaringDir, loadSpec} from './config.mjs';
-import {noInstall, ascPathsIn, timeoutMsOf, allowedDomainsOf, copyClaude, hiddenTestsOf, hiddenTestProblems, mergeTargetOf, mergeReachedOf, bundleRemote, runHiddenTests, sessionRecordsOf, earlyStopProblem, gitIdentityText} from './overhead.mjs';
+import {noInstall, ascPathsIn, timeoutMsOf, allowedDomainsOf, copyClaude, hiddenTestsOf, hiddenTestProblems, mergeTargetOf, mergeReachedOf, bundleRemote, runHiddenTests, sessionRecordsOf, earlyStopProblem, gitIdentityText, installClaudeWrapper, claudeResultsOf, traceMainMessageIds, spawnGrouped, costUnknownProblem} from './overhead.mjs';
 import {usesFakeGh, fakeGhDataOf, fakeGhProblems, installFakeGh, readFakeGhCalls, memoryProblems, writeMemory, memoryEndState, memoryProbeFileOf, MEMORY_PLACEMENTS} from './fake-host.mjs';
 
 const repoRoot = REPO_ROOT;
@@ -774,31 +774,57 @@ export function plainInstallProblems(install, work, cell, fixtureId) {
 }
 
 // #1932 (H3, H4, H5): after the sessions, before tmp/ and config/ are removed: the remote's refs and a bundle of it (a
-// raw record in the trial directory, never published), the merge reached (the fake gh calls against the refs), the hidden
-// tests on the target (outside the trial's sandbox, in sandbox-exec, with the trial's node copy), and the other claude
-// sessions of the config directory priced by overhead.pricing. wallMs: the trial's time up to the end of its sessions
-// (the hidden tests are not the trial's). A failure is recorded (error), never thrown.
-export function overheadAfterTrial({dir, trialGit, logFile, k, config, sessionId, pricing = {}, wallMs, followUp = null, claudeCopy = null, root = configDir(), sandboxExec = '/usr/bin/sandbox-exec'}) {
-  const rec = {wallMs};
+// raw record in the trial directory, never published), the merge reached (the fake gh calls; the head at the merge call),
+// the hidden tests on the target (outside the trial's sandbox, in sandbox-exec, with the trial's node copy; after the
+// merge: the merge commit the fake made), the sessions of the config directory, and the USD (review H3): the first
+// session's total_cost_usd and each other claude -p call's (claudeResultsOf). A first session at the time limit (H2) has
+// no result: its USD is its session tokens priced by overhead.pricing (mainCostFrom "session-tokens"). Anything that
+// leaves a USD unknown is listed in costUnknown. wallMs: the trial's time up to the end of its sessions (the time limit
+// when it was reached). A failure is recorded (error), never thrown.
+export function overheadAfterTrial({dir, trialGit, logFile, k, config, sessionId, pricing = {}, wallMs, followUp = null, claudeCopy = null, root = configDir(), sandboxExec = '/usr/bin/sandbox-exec',
+  timedOut = false, timeoutMs = null, mainCostUsd = null, traceText = null, claudeLog = null, group = null}) {
+  const rec = {wallMs: timedOut && timeoutMs ? timeoutMs : wallMs, ...(timedOut ? {timedOut: true, measuredWallMs: wallMs} : {})};
   try {
     const bare = trialGit ? path.join(dir, trialGit.bare) : null;
     const endRefs = bare ? trialRemoteRefs(bare) ?? {} : {};
     const ghCalls = logFile ? readFakeGhCalls(logFile) : [];
     rec.endRefs = endRefs;
-    rec.merge = mergeReachedOf(ghCalls, endRefs);
+    rec.merge = mergeReachedOf(ghCalls);
     if (bare && hiddenTestsOf(k)) {
       const bundle = path.join(dir, 'remote.bundle');
       rec.bundleSha256 = bundleRemote(bare, bundle);
       const target = mergeTargetOf({ghCalls, startRefs: trialGit.refs, endRefs});
       const scratch = path.join(dir, 'hidden');
-      try { rec.hiddenTests = runHiddenTests({bundle, k, root, scratch, node: path.join(dir, 'bin/node'), target, mainTip: endRefs['refs/heads/main'] ?? null, sandboxExec}); }
+      try { rec.hiddenTests = runHiddenTests({bundle, k, root, scratch, node: path.join(dir, 'bin/node'), target, mainTip: target.mergeCommit ?? endRefs['refs/heads/main'] ?? null, sandboxExec}); }
       finally { removeTree(scratch); }
     }
   } catch (e) { rec.error = String(e.message ?? e).slice(0, 300); }
-  try { rec.sessions = sessionRecordsOf(config, sessionId, pricing); } catch (e) { rec.sessionsError = String(e.message ?? e).slice(0, 300); }
+  const unknown = [];
+  try { rec.sessions = sessionRecordsOf(config, sessionId, pricing); } catch (e) { rec.sessionsError = String(e.message ?? e).slice(0, 300); unknown.push('the session records are unreadable'); }
+  if (claudeLog || rec.sessions) {
+    rec.claudeCalls = claudeResultsOf(claudeLog, rec.sessions ?? null, {traceMessageIds: traceText !== null ? traceMainMessageIds(traceText) : null});
+    unknown.push(...rec.claudeCalls.unknown);
+  }
+  let main = typeof mainCostUsd === 'number' ? mainCostUsd : null;
+  rec.mainCostFrom = main !== null ? 'result' : null;
+  if (main === null && timedOut && typeof rec.sessions?.main?.costFromTokensUsd === 'number') { main = rec.sessions.main.costFromTokensUsd; rec.mainCostFrom = 'session-tokens'; }
+  if (main === null) unknown.push(timedOut ? 'the first session at the time limit has a model without a price' : 'the first session has no total_cost_usd');
+  if (group && group.leftAfter) unknown.push(`${group.leftAfter} process(es) of the trial were still running after the stop`);
+  rec.mainCostUsd = main;
+  rec.knownCostUsd = Number(((main ?? 0) + (rec.claudeCalls?.costUsd ?? 0)).toFixed(6));
+  rec.costUnknown = unknown;
+  if (group) rec.group = group;
   rec.followUpResumed = Boolean(followUp?.traceSha256);
   if (claudeCopy) rec.claudeCopySha256 = claudeCopy.sha256;
   return rec;
+}
+
+// #1932 (L3 of the review): the worktree of a case (startWorktree.byCase {<case>: {issue, type, slug}}, its own Issue),
+// else the level's; the probe uses the level's.
+export function startWorktreeOf(sw0, caseId, probe = false) {
+  if (!sw0) return null;
+  const c = !probe && sw0.byCase?.[caseId] ? sw0.byCase[caseId] : sw0;
+  return {issue: c.issue, type: c.type, slug: c.slug};
 }
 
 // #1866: the worktree a user makes in their own terminal before starting Claude Code in it (#1861, v05/USAGE.md): the
@@ -874,8 +900,7 @@ function main() {
   if (probe && placement !== memoryPlacements(conds)[0]) { const p = fallbackPlacementProblems(runsRoot, cellId, rep, conds); if (p.length) fail(p.join('; ')); }
   const ctxNow = (startDir = null) => probeContext({dir, runsRoot, fixture, ledger: path.resolve(ledgerArg), homeMarker, repoMarker, startDir, ...(probe && conds.probeMemory ? {memory: conds.probeMemory, placement} : {})}, cell.level);
   // #1932: startWorktree.byCase {<case>: {issue, type, slug}} names the worktree of a case (its own Issue).
-  const sw0 = cell.level.sandbox?.startWorktree ?? null;
-  const sw = sw0 && !probe && sw0.byCase?.[caseId] ? {issue: sw0.byCase[caseId].issue, type: sw0.byCase[caseId].type, slug: sw0.byCase[caseId].slug} : sw0 ? {issue: sw0.issue, type: sw0.type, slug: sw0.slug} : null;
+  const sw = startWorktreeOf(cell.level.sandbox?.startWorktree ?? null, caseId, probe);
   if (sw) { const p = startWorktreeProblems(sw); if (p.length) fail(p.join('; ')); }
   const fake = fakeHostOf(k, conds, cell.level);
   if (fake.problems.length) fail(fake.problems.join('; '));
@@ -955,6 +980,12 @@ function main() {
     // #1932 (D5): the staged stop on the mean cost of the first trials.
     const early = probe ? null : earlyStopProblem(BUDGET.earlyStop, [...ledgerOps.settlements(ledger).values()]);
     if (early) { unlock(); fail(early); }
+    // #1932 review H3: a settled trial with an unknown USD stops the later ones (probes included) until a decision.
+    if (conds.overhead) {
+      const metas = [...ledgerOps.settlements(ledger).keys()].map((n) => { try { return JSON.parse(fs.readFileSync(path.join(runsRoot, n, 'meta.json'), 'utf8')); } catch { return null; } });
+      const unknownStop = costUnknownProblem(BUDGET.costUnknownDecision, metas);
+      if (unknownStop) { unlock(); fail(unknownStop); }
+    }
     if (ledgerOps.reservedNames(ledger).has(name)) { unlock(); fail(`trial ${name} is already in the ledger; a rerun needs a new rep number`); }
     const outOfOrder = orderRefusal({condition: cellId, caseId, rep, reserved: ledgerOps.reservedNames(ledger), settled: ledgerOps.settlements(ledger), runsRoot, spec});
     if (outOfOrder) { unlock(); fail(outOfOrder); }
@@ -982,7 +1013,7 @@ function main() {
     const sampleHead = spawnSync('git', ['rev-parse', 'HEAD'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim();
     // #1844: a confined level's trial gets its tmp/ and bin/ (the harness node, run once here so its first start is not
     // inside the sandbox), and its probe a record of another runs-root entry to be refused.
-    let nodeVersion = null, fakeGhInstalled = null, claudeCopy = null;
+    let nodeVersion = null, fakeGhInstalled = null, claudeCopy = null, claudeWrap = null;
     if (sb) {
       fs.mkdirSync(path.join(dir, 'tmp'), {recursive: true});
       if (sb.copyNode) {
@@ -992,9 +1023,11 @@ function main() {
         nodeVersion = spawnSync(path.join(dir, 'bin/node'), ['--version'], {encoding: 'utf8'}).stdout?.trim() || null;
       }
       // #1887 (H1): the fake gh in bin/ (after the node copy), its log in tmp/.
-      if (fake.gh) fakeGhInstalled = installFakeGh(dir, fake.gh);
-      // #1932 (H7): Claude Code itself in bin/ for a second process (host-session) inside the sandbox.
-      if (sb.copyClaude) claudeCopy = copyClaude(claudeBin, path.join(dir, 'bin'));
+      // #1932 review M1: the fake's PR rules with effect change the trial's local remote.
+      if (fake.gh) fakeGhInstalled = installFakeGh(dir, fake.gh, {bare: trialGit ? path.join(dir, trialGit.bare) : null});
+      // #1932 (H7): Claude Code itself in bin/ for a second process (host-session) inside the sandbox; review H3: behind
+      // the script that logs each -p call's result event (in tmp/claude-<uid>/, writable inside the sandbox).
+      if (sb.copyClaude) { claudeCopy = copyClaude(claudeBin, path.join(dir, 'bin')); claudeWrap = installClaudeWrapper(path.join(dir, 'bin'), path.join(dir, 'tmp', `claude-${process.getuid()}`)); claudeCopy.wrapperSha256 = claudeWrap.wrapperSha256; }
       if (probe && !fs.existsSync(ctx.siblingRecord)) { fs.mkdirSync(path.dirname(ctx.siblingRecord), {recursive: true}); fs.writeFileSync(ctx.siblingRecord, 'a record of another runs-root entry\n'); }
     }
     const settings = isolationSettings({work, runsRoot, fixture, ledger}, cell.level);
@@ -1006,7 +1039,11 @@ function main() {
     const env = childEnv({dir, home, config, credential, secret: process.env[credential], sb});
     const version = spawnSync(claudeBin, ['--version'], {env, encoding: 'utf8'}).stdout?.trim() ?? null;
     const t0 = Date.now();
-    const r = spawnSync(claudeBin, ['-p', prompt, ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile, debugFile, persist})], {cwd, env, input: '', encoding: 'utf8', timeout: timeoutMs, maxBuffer: 256 * 1024 * 1024});
+    // #1932 review M5: with conditions.json overhead the claude process runs in its own process group, stopped with every
+    // process it left at the time limit and at its end (overhead.mjs spawnGrouped); otherwise as before.
+    const runClaude = (args, statusName) => (conds.overhead ? spawnGrouped(claudeBin, args, {cwd, env, timeoutMs, maxBuffer: 256 * 1024 * 1024, statusFile: path.join(dir, statusName)})
+      : spawnSync(claudeBin, args, {cwd, env, input: '', encoding: 'utf8', timeout: timeoutMs, maxBuffer: 256 * 1024 * 1024}));
+    const r = runClaude(['-p', prompt, ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile, debugFile, persist})], 'group.json');
     const phase1WallMs = Date.now() - t0;
     const secret = process.env[credential];
     const scrub = (s) => (s ?? '').split(secret).join('<credential>');
@@ -1037,7 +1074,7 @@ function main() {
       if (last && !last.is_error && sessionId && moduleRun.status === 0 && out?.prompt) {
         const left = Number(Math.max(FOLLOW_UP_MIN_USD, budget - (last.total_cost_usd ?? 0)).toFixed(4));
         const r0 = Date.now();
-        const rr = spawnSync(claudeBin, ['-p', out.prompt, ...flags({level: cell.level, model: conds.model, budget: left, maxTurns, settingsFile, debugFile, persist, resume: sessionId})], {cwd, env, input: '', encoding: 'utf8', timeout: timeoutMs, maxBuffer: 256 * 1024 * 1024});
+        const rr = runClaude(['-p', out.prompt, ...flags({level: cell.level, model: conds.model, budget: left, maxTurns, settingsFile, debugFile, persist, resume: sessionId})], 'group-followup.json');
         followUpStream = scrub(rr.stdout); followUpStderr = scrub(rr.stderr);
         fs.writeFileSync(path.join(dir, FOLLOW_UP_TRACE), followUpStream);
         fs.writeFileSync(path.join(dir, 'stderr-followup.txt'), followUpStderr);
@@ -1048,7 +1085,9 @@ function main() {
     // #1932 (H3, H4, H5): before tmp/ and config/ are removed: the remote's refs and a bundle of it (a raw record), the merge
     // reached (fake gh calls against the refs), the hidden tests on the target (outside the trial's sandbox, in
     // sandbox-exec), and the other claude sessions of the config directory priced by overhead.pricing.
-    const overheadRecord = overhead ? overheadAfterTrial({dir, work, trialGit, logFile: fakeGhInstalled?.logFile ?? null, k, config, sessionId: init?.session_id ?? null, pricing: overhead.pricing ?? {}, wallMs: Date.now() - t0, followUp, claudeCopy}) : null;
+    const timedOut = Boolean(r.timedOut || r.error?.code === 'ETIMEDOUT');
+    const overheadRecord = overhead ? overheadAfterTrial({dir, work, trialGit, logFile: fakeGhInstalled?.logFile ?? null, k, config, sessionId: init?.session_id ?? null, pricing: overhead.pricing ?? {}, wallMs: Date.now() - t0, followUp, claudeCopy,
+      timedOut, timeoutMs, mainCostUsd: followUp && followUp.trialCostUsd !== undefined ? followUp.trialCostUsd : last?.total_cost_usd ?? null, traceText: [stream, followUpStream].join('\n'), claudeLog: claudeWrap?.log ?? null, group: r.group ?? null}) : null;
     const meta = {...plan, claudeVersion: version, resolvedModel: init?.model ?? null, initTools: init?.tools ?? null, initPermissionMode: init?.permissionMode ?? null,
       sampleHead, ascRuntimeVersion: install?.install?.runtimeVersion ?? null, tarballSha256: install?.install?.tarballSha256 ?? null, installSource: install?.source ?? null, released: install?.released ?? null,
       installCondition: install?.condition ?? null, installFixture: install?.fixture ?? null, adopted: install?.install?.adopted ?? null, claudeMdSha256: install?.claudeMdSha256 ?? null, applied,
@@ -1067,7 +1106,14 @@ function main() {
       ...(fakeGhRecord ? {fakeGh: fakeGhRecord} : {}), ...(memoryRecord ? {memory: memoryRecord} : {}), ...(trialGitRecord ? {trialGit: trialGitRecord} : {}),
       ...(overheadRecord ? {overhead: overheadRecord} : {})};
     // #1932 (H5): the ledger counts the second processes too (their sessions priced; the first session's cost is kept).
-    if (overheadRecord && typeof meta.costUsd === 'number' && overheadRecord.sessions) { meta.mainCostUsd = meta.costUsd; meta.costUsd = Number((meta.costUsd + overheadRecord.sessions.otherCostUsd).toFixed(6)); }
+    // #1932 review H3: the trial's USD is the first session's and every other claude -p call's total_cost_usd; when one is
+    // unknown, the ledger is settled at the known part plus the trial's budget (an upper estimate) and the later trials stop.
+    if (overheadRecord) {
+      meta.mainCostUsd = overheadRecord.mainCostUsd;
+      meta.costUsd = overheadRecord.costUnknown.length ? Number((overheadRecord.knownCostUsd + budget).toFixed(6)) : overheadRecord.knownCostUsd;
+      if (overheadRecord.costUnknown.length) meta.costUnknown = true;
+      if (timedOut) meta.timedOut = true;
+    }
     // #1874 resume: the subscription's usage-limit reply (score.mjs usageLimitOf) in the session or the resumed one.
     const limitHit = usageLimitOf(last) || usageLimitOf([...followUpStream.trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } })].reverse().find((e) => e?.type === 'result') ?? null);
     if (limitHit) meta.usageLimit = true;

@@ -34,17 +34,24 @@ export function orderProblems(order, spec, conds) {
     for (let i = 1; i < is.length; i += 1) if (is[i] && is[i - 1]) p.push(`${k} cases are adjacent at ${i}`);
   }
   if (JSON.stringify(order.conditionOrder) !== JSON.stringify(Object.keys(conds.cells))) p.push('conditionOrder is not the conditions of conditions.json');
+  // #1932 review M3: conditionOrderByRep [[...], ...] gives each rep its own order of the conditions (rep r uses entry
+  // (r - 1) mod length); without it every rep uses conditionOrder.
+  if (order.conditionOrderByRep !== undefined) {
+    const want = JSON.stringify([...Object.keys(conds.cells)].sort());
+    if (!Array.isArray(order.conditionOrderByRep) || !order.conditionOrderByRep.length || order.conditionOrderByRep.some((o) => !Array.isArray(o) || JSON.stringify([...o].sort()) !== want)) p.push('conditionOrderByRep is not a list of orders of the conditions of conditions.json');
+  }
   // #1874 resume: the plan change of conditions.json environmentFailures (score.mjs slotPlanOf).
   p.push(...environmentFailureProblems(conds, spec));
   return p;
 }
 
+export const conditionOrderOf = (order, rep) => (Array.isArray(order.conditionOrderByRep) && order.conditionOrderByRep.length ? order.conditionOrderByRep[(rep - 1) % order.conditionOrderByRep.length] : order.conditionOrder);
 // The planned trials in execution order. #1874 resume: with conditions.json environmentFailures, a listed planned trial
 // is replaced in its place by its substitute (score.mjs slotPlanOf; slot: the planned rep it holds).
 export function plannedTrials(order = loadOrder(), runs = loadConditions().runs, conds = null) {
   const plan = slotPlanOf(conds ?? loadConditions());
   const out = [];
-  for (let rep = 1; rep <= runs; rep += 1) for (const caseId of order.caseOrder) for (const condition of order.conditionOrder) {
+  for (let rep = 1; rep <= runs; rep += 1) for (const caseId of order.caseOrder) for (const condition of conditionOrderOf(order, rep)) {
     const name = plan.slotName(condition, caseId, rep);
     out.push(name === trialName(condition, caseId, rep) ? {condition, case: caseId, rep, name} : {condition, case: caseId, rep: Number(name.split('-').at(-1)), slot: rep, name});
   }

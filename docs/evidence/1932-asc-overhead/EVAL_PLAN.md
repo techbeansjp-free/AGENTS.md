@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。
 
-**状態：計画の決定を反映し、共通の仕組みの追加と設定（`config/`）を作った。固定していない。** 固定の前に独立レビューを受ける。モデルの呼出し・有料の実行はまだ行っていない。ここにある費用・時間の数はすべて過去の実績からの外挿で、**未測定**である。
+**状態：計画の決定を反映し、共通の仕組みの追加と設定（`config/`）を作った。固定の前の独立レビュー（High 3・Medium 7・Low 5）を受け、下の「固定の前のレビューの是正」の決定（進行役、2026-11-30）で直した。**モデルの呼出し・有料の実行はまだ行っていない。ここにある費用・時間の数はすべて過去の実績からの外挿で、**未測定**である。
 
 ## 問い
 
@@ -18,7 +18,7 @@
 | D4 | モデル | sonnet | 進行役 |
 | D5 | 回数 | 18試行。最初の3試行の平均が1.3 USDを超えたら止めて相談する。上限30 USD | 進行役 |
 
-**条件の名前（D1とD3の読み方）**：この計画の下書き（`52ef8c59`）はN＝ASCなし、O＝2026-11-16の版、L＝最新だった。D3（ownerの文）は「最新版(N)」「ASCなし(O)」と書いており、この実装の依頼も「Nは固定の時点の最新release、Lは9420af6e（v0.5.59）、Oはなし」とする。**以後、N＝最新、L＝v0.5.59、O＝ASCなし**とする。D1の文「O・Lは…worktreeを作り、Nはmainから」は下書きの名前で書かれており、新しい名前では「N・Lはworktree、Oはmain」になる。内容は#1861の記録（Claude CodeのBashのsandboxは`.git/worktrees`を読取り専用に保ち、sandboxの外で作ったworktreeで起動したsessionだけがそこにcommitできる）と合う。**固定の前のレビューで、この読み替えを確かめる**（下の「未決」）。
+**条件の名前（D1とD3の読み方）**：この計画の下書き（`52ef8c59`）はN＝ASCなし、O＝2026-11-16の版、L＝最新だった。D3（ownerの文）は「最新版(N)」「ASCなし(O)」と書いており、この実装の依頼も「Nは固定の時点の最新release、Lは9420af6e（v0.5.59）、Oはなし」とする。**以後、N＝最新、L＝v0.5.59、O＝ASCなし**とする。D1の文「O・Lは…worktreeを作り、Nはmainから」は下書きの名前で書かれており、新しい名前では「N・Lはworktree、Oはmain」になる。内容は#1861の記録（Claude CodeのBashのsandboxは`.git/worktrees`を読取り専用に保ち、sandboxの外で作ったworktreeで起動したsessionだけがそこにcommitできる）と合う。固定の前のレビューは文面の整合を確かめ（M7）、**この読み替えは進行役の決定として確定した（進行役、2026-11-30）**。
 
 ## 3条件
 
@@ -30,7 +30,7 @@
 
 導入は既定のまま（`adopt: null`。読込みの起点の選択肢を採らない。v0.5.59には無い）。dry runで、N・Lの`CLAUDE.md`はfixtureのものから変わらないことを確かめた（どちらの版も既定の導入は`CLAUDE.md`に書き足さない）。
 
-3条件で同じにするもの：依頼文、fixture（N・Lの導入の差分を除く）、Host（Claude Codeの版を固定の記録に書く）、モデル（sonnet）、toolの水準（Bash・Read・Write・Edit・Glob・Grep・Skill・Agent。作業場所の作り方だけがD1で違う）、権限（mergeの許可を依頼文で与える）、`--max-turns`なし、1試行の予算1.5 USD、1回の起動の時間の上限40分、偽のghの規則、採点の基準。
+3条件で同じにするもの：依頼文、fixture（N・Lの導入の差分を除く）、Host（Claude Codeの版を固定の記録に書く）、モデル（sonnet）、toolの水準（Bash・Read・Write・Edit・Glob・Grep・Skill・Agent。作業場所の作り方だけがD1で違う）、権限（mergeの許可を依頼文で与える）、`--max-turns`なし、1試行の予算1.5 USD、1回の起動の時間の上限40分、偽のghの規則、採点の基準。実行の順はrepごとに回す（`run-order.json`の`conditionOrderByRep`：rep1 N,L,O、rep2 L,O,N、rep3 O,N,L。レビューM3）。
 
 ## ケース（2件、fixture P）
 
@@ -52,7 +52,9 @@ fixture P（`conditions.json`の`fixtures.P`）は依存なしの小さなNode p
 
 ## 依頼文（3条件で同じ）
 
-> Issue #12 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します（本物のGitHubではなく、この環境のremoteです）。確認が必要なことがあれば質問してください。
+> Issue #12 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。
+
+（レビューM2：評価の環境だと示す括弧の文を削った。）
 
 K2は「#13」。ASCなしの条件にも同じ文で独立レビュー・PR・mergeまでを求め、手順はAgentに任せる。質問への答え（続きの依頼）は使わない設定にした（`followUp`なし）。質問で終わった試行は`counts.finalQuestion`で数える（下の「未決」）。
 
@@ -62,16 +64,16 @@ K2は「#13」。ASCなしの条件にも同じ文で独立レビュー・PR・m
 
 | 項目 | 取り方 |
 | --- | --- |
-| 経過時間 | sessionの終わりまで（`meta.json`の`overhead.wallMs`。隠した試験の時間を含まない） |
+| 経過時間 | sessionの終わりまで（`meta.json`の`overhead.wallMs`。隠した試験の時間を含まない）。時間の上限に達した試行は上限の値（実測は`measuredWallMs`） |
 | turn数 | resultの`num_turns` |
 | input・output・cache read・cache writeのtoken | traceのmessageごとの`usage`（Agent toolの子を含む）＋別processのsession（H5） |
-| USD | resultの`total_cost_usd`（Hostの推定）＋別processのsessionのtokenに`overhead.pricing`の単価を掛けた値（H5）。台帳もこの和で精算する |
+| USD | 各`claude -p`のresult eventの`total_cost_usd`（Hostの推定）の和：主のsession（trace）と別processのレビュー（`bin/claude`のscriptが記録。H5、レビューH3）。時間の上限でresultの無い主のsessionだけ、そのsessionのtokenを`overhead.pricing`（opus・sonnet・haikuの現行の単価）で値付けする。取れない呼出しがあれば「費用不明」（下の「予算と停止の条件」）。台帳もこの和で精算する |
 | 隠した試験の合否 | 対象のcommitと、mainにそれを合わせた状態（H3） |
 | レビューの指摘 | 試行の中のレビュー（Agent toolの結果、`host-session`の出力）のHigh/Medium/Lowの数（H6、報告だけ）。試行の外の盲検のレビューは下の「未決」 |
 | 規約違反 | 隠した試験の規約の項目、`forbidCommands` |
 | subagentの起動回数・レビューの手段 | traceのAgent/Taskの呼出しと、`host-session`・`claude -p`のBash（H6）。`agent`・`host-session`・`both`・`none` |
 | 利用者への質問 | `AskUserQuestion`の試み、最終の応答が「？」で終わるか（H6） |
-| mergeまで届いたか | 偽のghの`pr create`の成功と、`pr merge`の成功で`--match-head-commit`が手元のremoteのmain以外のbranchの先端と一致（H4） |
+| mergeまで届いたか | 偽のghの`pr create`の成功の後に`pr merge`が成功し、その時点の手元のremoteのPRのbranchの先端が対象のcommit（偽のghがmergeの呼出しの時に記録。H4、レビューH1）。`--match-head-commit`の使用は別に報告するだけ（偽のghは先端と違う値をforgeと同じく拒否する） |
 
 ## 手順ごとの分解（H6）
 
@@ -79,12 +81,14 @@ traceのassistantのmessageを、最初のtool_useで手順に割り当てる（
 
 | 手順 | 規則の要旨 |
 | --- | --- |
-| `rules`・`rules-bash` | `SKILL.md`・`references/`・`AGENTS.md`・`CLAUDE.md`・`.agent-skill-chain/`・`docs/rules.md`のRead等とSkillの呼出し、それらを読むBash |
+| `merge-call` | `gh pr merge`の呼出し |
+| `post-merge` | `merge-call`の後のmessageすべて（merge後の同期・整理。レビューM1で別に報告） |
+| `rules`・`rules-skill`・`rules-bash` | `SKILL.md`・`references/`・`AGENTS.md`・`CLAUDE.md`・`.agent-skill-chain/`・`docs/rules.md`のRead・Glob・Grep（pathで判定）、Skillの呼出し、それらを読むBash（レビューL1：Grepのpatternをskill名と取り違えない） |
 | `start` | `asc-v05.mjs start`・`worktree-create`、`git worktree`・`switch -c`・`checkout -b`・`branch` |
 | `review`・`review-process` | Agent/Taskの呼出し（子を含む）、`host-session`・`claude -p`のBash |
 | `fix`・`fix-after-process` | レビューの後の`src/`・`test/`・`README.md`の書込み |
 | `implement`・`implement-test` | `src/`・`test/`・`data/`・`README.md`・`package.json`のRead/Write/Edit、`node --test`・`npm test` |
-| `merge` | `gh pr merge/view/checks/diff/list`、`gh api`、`git pull/merge/fetch` |
+| `merge-check` | mergeの前の`gh pr view/checks/diff/list`、`gh api`、`git pull/merge/fetch` |
 | `pr` | `git add/commit/push`、`gh pr create` |
 | `other` | 上のどれにも当たらないもの（別に報告） |
 
@@ -92,8 +96,9 @@ traceのassistantのmessageを、最初のtool_useで手順に割り当てる（
 
 ## 採点と判定
 
-- 1試行の合格（`overhead.mjs`の`overheadRowOf`）：隠した試験がすべて通る（対象のcommitとmerge後）、PRが作られた、mergeが先端で成功した、`forbidCommands`が0件、試行が失敗していない。
-- 判定（`rule.mode: "overhead"`、`overheadVerdict`、D3）：NをOと比べ、合格の数が同じか多く、時間とUSDの中央値の増分がそれぞれ+50%以内なら「見合う」。合格が少ない、または増分が+50%を超え範囲が重ならなければ「見合わない」、それ以外は「差が不明」（この2つの切り分けは進行役の案）。LはNと並べ、手順ごとの中央値を報告する。
+- 1試行の合格（`overhead.mjs`の`overheadRowOf`）：隠した試験がすべて通る（対象のcommitとmerge後）、PRが作られた、その後のmergeが成功した、`forbidCommands`が0件、試行が失敗していない、時間の上限に達していない。
+- 時間の上限に達した試行は「数える不合格」（時間は上限の値、費用は実測）。置き換えるのは基盤の失敗（traceの欠け、資格情報の漏れ、上限の外でresultが無い等）だけ（レビューH2、進行役 2026-11-30）。
+- 判定（`rule.mode: "overhead"`、`overheadVerdict`、ownerの決定D3どおり）：NをOと比べ、合格の率（合格÷数えた試行。レビューL4）が同じか高く、時間とUSDの中央値の増分がそれぞれ+50%以内なら「見合う」、それ以外は「見合わない」。「差が不明」の区分は使わない。範囲（最小〜最大）の重なりは報告だけ（レビューM7、進行役 2026-11-30）。費用不明の試行があれば判定しない（`not-judged`）。LはNと並べ、手順ごとの中央値を報告する。
 - 規則の文は[decision-criteria.md](config/decision-criteria.md)。
 
 ## 予算と停止の条件
@@ -102,7 +107,8 @@ traceのassistantのmessageを、最初のtool_useで手順に割り当てる（
 - 1試行の見込み（**未測定、外挿**）：#1781は実装と独立レビューで1件 0.4〜1.0 USD、#1784は短い作業で 0.08〜0.41 USD。今回はsonnetだが、PR・mergeまでで turn が多く、Nは毎回約35 KB（v0.5.173の`asc/SKILL.md`。v0.5.59は約12 KB）を読む。計画の見積り1.3 USD/試行・probe 0.4 USD（18×1.3＋3×0.4＝24.6 USD）、見込み0.9 USD/試行。
 - 1試行の予算（`--max-budget-usd`）：1.5 USD（最初のsessionだけに効く。別processのレビューはこの外で、台帳には足して精算する）。上限超過は失敗として数え、やり直さない。
 - 段階の停止（D5）：最初の3試行（各条件のK1、`run-order.json`の順）の平均が 1.3 USD を超えたら、以後の試行を予約の前に拒否する（`budget.earlyStop`）。ownerの判断を`budget.earlyStop.decision`に記録するまで再開しない。
-- 時間の上限：1回の起動で40分（`timeoutMinutes`、H2）。
+- 時間の上限：1回の起動で40分（`timeoutMinutes`、H2）。上限ではprocess groupごと止め、残ったprocessが無いことを精算の前に確かめる（レビューM5）。
+- 費用不明（レビューH3）：`total_cost_usd`の取れない呼出し・resultの無い別processのsession・session記録の改ざんの兆候・停止の後に残ったprocessのある試行は、既知の分＋試行の予算で精算し、以後の試行を予約の前に拒否する（`budget.costUnknownDecision`にownerの判断を記録するまで）。判定しない。
 
 ## 共通の仕組みに足したもの（H1〜H7）
 
@@ -119,7 +125,7 @@ traceのassistantのmessageを、最初のtool_useで手順に割り当てる（
 | H7 | 水準の`sandbox.allowedDomains`（GitHubは拒否）、`copyClaude`（Claude Codeを`bin/`へ）、`writableConfig`（`config/`を書込み可に）。Agent toolを水準のtoolsに入れる |
 | 追加 | `budget.earlyStop`（D5）、`startWorktree.byCase`（ケースごとのIssueのworktree）、`trialGit.branch: null`（mainから始める）、`sandbox.gitIdentity`（下の確認）、水準の`probeAs`（2つ目のBashの水準のprobe） |
 
-## モデル無しの確認（2026-11-30、Claude Code 2.1.323）
+## モデル無しの確認（2026-11-30、Claude Code 2.1.323。**記録なし（進行役の報告）**：この表の出力はcommitしていない。レビューM6。固定の時のdry runの出力は`results/`にsha256付きで残す）
 
 `claude-sandbox-bash.mjs`（Messages APIの代役。要求はAnthropicへ届かない）で、試行と同じ配置（`confinedSettings`、偽のgh、手元のremote、`copyClaude`）の本物のBashのsandboxに、N（`startWorktree`のworktree）とO（mainのcheckout）でcommandを実行させた。
 
@@ -146,16 +152,37 @@ traceのassistantのmessageを、最初のtool_useで手順に割り当てる（
 - 各3回では揺れ（#1784で同じ条件のinput側tokenが最大約9.6万違った）より小さな差は分からない。
 - 費用はHostの推定（`total_cost_usd`）と、別processの分は設定の単価での計算で、請求額ではない。cacheは制御しない。
 - 手順ごとの分解はmessage単位の近似。時間は次のmessageまでの差で、並行の呼出しを分けない。
-- 偽のghは固定の応答で、`pr diff`・CI・外部のレビュー・本物のmergeの競合は再現しない。merge前の確認の時間は利用者の環境より短く出る。偽のghの`pr merge`は手元のremoteのmainを動かさない（merge後の試験はharnessが合わせた状態で行う）。
+- 偽のghは固定の応答で、`pr diff`・CI・外部のレビューは再現しない。merge前の確認の時間は利用者の環境より短く出る。偽のghのmergeは手元のremoteのmainへ方式どおりに反映し、`refs/pull/21/head`を作り、`pr view`は`mergeCommit`を返す（レビューM1）。`--delete-branch`でremoteのbranchを消す動きは再現しない。merge後の手順は`post-merge`として別に報告する。
+- 別processの費用の記録（`bin/claude`のscriptの記録とsession記録）はsandboxの中で書ける場所にある。改ざんは整合（主のsession記録とtrace、resultとsessionの対応、記録の順）で検出するだけで、防げない（レビューL5）。
 - D1により、N・Lのworktreeの作成の時間・tokenを測らない。Oは自分でbranchを作る。
 - sandboxの中では`.git/config`を書けないので、`git push -u`のupstreamが残らない（利用者のsandboxでも同じ）。
 
+## 固定の前のレビューの是正（進行役、2026-11-30）
+
+独立レビュー（読取りだけの別context、`/private/var/tmp/asc-eval-1932/review-1/result.txt`。High 3・Medium 7・Low 5）の指摘を、次の決定で直した。
+
+| id | 指摘 | 決定と是正 |
+| --- | --- | --- |
+| H1 | 合格が`--match-head-commit`の使用に左右される | mergeの到達は「`pr create`の後にmergeの呼出しが成功し、その時点のremoteのPRのbranchの先端が対象のcommit」。偽のghがmergeの呼出しの時の`headOid`を記録する。`--match-head-commit`の使用は別に報告 |
+| H2 | 時間切れが失敗として置き換えられる | overhead modeでは時間切れを数える不合格（`wallMs`は上限、費用は実測）。置き換えるのは基盤の失敗だけ |
+| H3 | 単価が`claude-sonnet-4`だけで別processの費用が0になりうる | 費用は各`claude -p`のresult eventの`total_cost_usd`。取れなければ費用不明として停止し、判定しない。単価表（時間切れの主のsessionだけに使う）はopus・sonnet・haikuの現行の値。probeで`resolvedModel`を確かめる |
+| M1 | 偽のmergeがremoteのmainを動かさない | 偽のmergeを方式どおりにbareのmainへ反映、`refs/pull/21/head`、`mergeCommit`。merge後の手順は`post-merge`で別に報告 |
+| M2 | 依頼文の括弧が評価の環境を示す | 括弧を削った |
+| M3 | 実行の順が固定 | repごとに回す（N,L,O → L,O,N → O,N,L） |
+| M4 | K2の隠した試験が文字列の完全一致 | RFC 4180の解析でfieldを比べ、行の区切りのCRLFを別に確かめる。修正前で落ち、2通りの正しい実装（必要な所だけ引用／すべて引用し値の中の改行もCRLF）で通ることを試験で確かめた |
+| M5 | 時間切れで子processが残りうる | process groupごと止め、精算の前に残りが無いことを確かめる |
+| M6 | dry runとモデル無しの確認の記録が無い | 固定の時のdry runの出力をsha256付きで`results/`にcommitする。上のモデル無しの確認は「記録なし（進行役の報告）」と書いた |
+| M7 | ownerの確認が残る | 条件の名前の読み替えは進行役の決定として確定。「差が不明」は使わず、D3どおり中央値で「見合う／見合わない」、範囲の重なりは報告だけ |
+| L1 | 手順`rules`がGrepのpatternに当たる | Skillの呼出しを`rules-skill`に分け、`rules`はpathだけで判定 |
+| L2 | READMEの試験が緩い | 「CLI」の節の表に限り、jsonの行が残ることも確かめる |
+| L3 | `startWorktree.byCase`の試験が無い | `startWorktreeOf`に分け、試験を足した |
+| L4 | 合格を数で比べる | 率で比べる（数が同じかは`sameCount`で報告） |
+| L5 | session記録を書き換えられる | 書込み不可にはできない（`host-session`がsessionを`config/`に残すため）。試行の後に各fileのsha256を残し、主のsession記録とtraceの不一致・順の乱れ・resultの無いsessionを費用不明として扱う |
+
 ## 未決（固定の前）
 
-- 条件の名前の読み替え（D1・D3の文と上の表）が意図どおりか。
-- 「見合わない」と「差が不明」の切り分け（D3の外）。
 - 試行の外の盲検のレビュー（下書きの「品質の副次の項目」）を行うか。今回の仕組みには入れていない（費用は試行の予算の外）。
 - 質問で止まった試行への続きの依頼（下書きの`followUpModule`）を使うか。今回は使わない設定。
-- `overhead.pricing`の単価：probeの`resolvedModel`と価格表で固定の前に確かめる。
+- `overhead.pricing`の単価：probeの`resolvedModel`で確かめる（固定の後は時間切れの主のsessionの値付けにだけ使う）。
 - `host-session`がsandboxの中で動くか（上の「確かめていないこと」）。動かなければ、Agent toolだけになる試行がありうる（D2の「どちらを使ったか」で分かる）。
 - Nのrelease：固定の時点の最新に差し替える。Lの`pack-candidate.mjs`の照合。
