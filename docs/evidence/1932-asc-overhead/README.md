@@ -97,6 +97,8 @@ L-probe-1は、上の是正の後もSkillの説明の写しで1文字違った�
 
 ## 残る問題（計画の差分レビューのLow）
 
+ここでのL1〜L6は、固定の前の是正の差分レビュー（EVAL_PLAN.mdの「是正の差分レビュー」）の番号である。PR #1961のレビューのLowは、下の「その他の限界」にある。
+
 - **L1**：置き換えの順は`conditionOrder`のまま（repごとの順を使わない）。今回は置き換えを行っていない。
 - **L2**：`post-merge`は、失敗したmergeの呼出しの後からも数える。今回のmergeの呼出しはすべて成功したので影響は無い。
 - **L5**：時間切れと基盤の失敗が重なると、数える不合格になる。今回、時間切れは0。
@@ -112,7 +114,7 @@ L-probe-1は、上の是正の後もSkillの説明の写しで1文字違った�
 - 各条件6試行（ケースごと3）である。揺れより小さな差は分からない。
 - 費用はHostの推定（`total_cost_usd`）で、請求額ではない。
 - 偽のghはCI・外部のレビュー・`pr diff`を再現しない。
-- 共通の仕組みの試験（mainの統合とレビューの是正の後。`node --test --test-skip-pattern="real HOME is refused" test/*.test.mjs`）：350件中348件合格。
+- 共通の仕組みの試験（mainの統合とレビューの是正の後。`node --test --test-skip-pattern="real HOME is refused" test/*.test.mjs`）：350件中348件合格（skipした1件は350件に含まない）。
   - 統合の直後には、`test/harness.test.mjs`の#1888の2件も落ちていた。run-trialの本文を照合する期待で、統合で`runClaude`を通るようになったためである。試験を直し、合格した。
   - 不合格の2件は`test/forge.test.mjs`のもの：`/var/folders`の下でgitのobjectを写すときのEACCES。origin/mainのtreeでも同じく失敗するので、この環境の問題である。
 - skipした1件（`claude-sandbox-bash: a HOME or config directory at or under the real HOME is refused`）は、この環境で終わらない。この変更の前のHEAD（`a5170e78`）でも同じなので、この変更によるものではない。

@@ -498,8 +498,8 @@ Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token
   - ASCのrecordsの確認を持たない導入（v0.5.59）では、gitによるsandboxの停止を受け入れる（`ascHasRecordsCheck`・`gitWorktreeDirRefused`）。
   - ASCの無い条件では`ascStepsAbsent`を確かめ、ASCのSkillが無いことを求める。
   - 比較で、ASCのある条件と無い条件の間だけ導入のcommitの件名を除く（`INSTALL_SUBJECT`、`gitLineInstall`）。
-- 試行の後：`score.mjs`の`initProblems`も`Task`をAgentと読み替える。
-- mainの統合の後：`run-trial.mjs`は、`timeoutMinutes`（#1932）と`trialTimeoutMinutes`（#1888）の両方を持つ設定を拒む（PR #1961のレビューL3）。Agentを含まない水準の採点は変わらない。#1932の公式の判定は固定の仕組み（`3719062d`）で行い、直した採点は別に公開した（`1932-asc-overhead/README.md`）。
+- 試行の後：`score.mjs`の`initProblems`も`Task`をAgentと読み替える。Agentを含まない水準の採点は変わらない。#1932の公式の判定は固定の仕組み（`3719062d`）で行い、直した採点は別に公開した（`1932-asc-overhead/README.md`）。
+- mainの統合の後：`run-trial.mjs`は、`timeoutMinutes`（#1932）と`trialTimeoutMinutes`（#1888）の両方を持つ設定を拒む（PR #1961のレビューL3）。
 - この環境では`claude-sandbox-bash: a HOME or config directory at or under the real HOME is refused`の試験が終わらない（変更の前のHEADでも同じ）。
 
 ## #1919で加えたもの（2026-11-30）
