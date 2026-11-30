@@ -8,60 +8,79 @@ USDは[actions.md](actions.md)の内訳からの概算（Nの中央値0.355 USD�
 
 | id | 候補 | 減る見込み | 増える複雑さ | 判断 |
 | --- | --- | --- | --- | --- |
-| A | mergeの前の確認を1回のCLIの呼出し（`merge-ready`）にまとめる。PRの状態・HEAD（worktree・remote・PRの一致）・base・必須CI・未解決thread（#1947の形）・Draftと自動merge・release／本番反映の証跡・記録した「常に許可」の取消しの検索を読み、結果と期待HEAD拘束付きのmergeの命令を返す。`--merge <方式>`を付けると、すべて通った場合だけその命令でmergeし、MERGEDとmerge commitを読み戻す | merge-checkとmerge-callの1〜3 message → 1 message。`.github`の確認の重複とPRの状態の重複読込みが消える。約0.01〜0.02 USD（3〜6%）、約8〜15秒 | CLIの新しいcommand 1件（読取りとmerge 1回）と試験 | **採る**（Bと組にする） |
-| B | merge後の同期と整理を1回のCLIの呼出し（`post-merge`）にまとめる。PRのMERGEDの確認、fetch、clean時だけのff-only、PRのHEADと照合した通常の`git worktree remove`、通常のlocal branchの削除を行い、保持した対象と理由を返す。Dockerの利用・保持・失敗が返った場合だけ`post-merge.md`を読む | `post-merge.md`の読込み（cache write 約2,000 token）と1〜4 message → 1 message（`merge-ready … && post-merge …`で同じmessage）。約0.015〜0.03 USD（4〜8%）、約7〜25秒 | CLIの新しいcommand 1件と試験 | **採る** |
-| C | `SKILL.md`を場面ごとの節に分けて読む（mergeの節はmergeの直前に読む） | 同じ量を後で読むだけで、cache writeは減らない。cache readだけ約0.009 USD（2.5%） | 低い | 採らない。#1823と同じく、必要な場面で読まれない危険がある。減る量も小さい |
-| D | 既定の導入でSkillを`asc`だけ登録する（目的別Skillの一覧の説明を毎回載せない） | 約0.006 USD（1.7%） | 低い | 採らない。目的別Skillの発見という配布の機能を変える。減る量も小さい |
-| E | 進行役の`review.md`の先読みを止める文を足す | 約0.013 USD（3.7%） | 低い | 採らない。進行役は起動の手順（`review.md`の「現在のHostで起動し、結果を回収する」）を読む必要があり、文言の変更（対象外）にあたる |
-| F | 文言の短縮 | #1931で入力tokenが−2.3% | — | 対象外（Issue #1965） |
+| A | mergeの前の確認を、読取り専用のCLIの1回の呼出し（`merge-ready`）にまとめる。PRの状態・Draft・worktree／remote／PRのHEADの一致・base・競合・必須CI・未解決thread（#1947の形）・release／本番反映の証跡・記録した「常に許可」の取消しの検索を読み、揃わない項目と、期待HEAD拘束付きのmergeの命令を返す。mergeはAgentが実行する | merge-checkの0〜2 message（中央値1）と`.github`の確認の重複が、1 messageにまとまる。messageの数はほぼ変わらない。出力（約1,000字）が増える。差は約0〜0.01 USD（0〜3%） | CLIのcommand 1件と試験 | **採る**（Bと組にする） |
+| B | merge後の同期と整理の条件を、読取り専用のCLIの1回の呼出し（`post-merge-plan`）で確かめる。実行する命令（cleanなマージ先のfast-forward、何も残らないworktreeの通常の削除と`git branch -d`）と保持の理由を返す。命令はAgentが実行する。予定どおりの保持（sessionの作業directory）以外の保持・Docker・統合branchの場合だけ`post-merge.md`を読む | `post-merge.md`の読込み（3/6、cache write 約2,000 token）が消える。message数（中央値1）はほぼ変わらない。約0〜0.01 USD（0〜3%） | CLIのcommand 1件と試験 | **採る** |
+| C' | `SKILL.md`を場面ごとの節に分けて読む（mergeの節はmergeの直前に読む） | cache writeは減らず、cache readだけ約0.009 USD（2.5%） | 低い | 採らない。#1823と同じく、必要な場面で読まれない危険がある |
+| D | 既定の導入でSkillを`asc`だけ登録する | 約0.006 USD（1.7%） | 低い | 採らない。目的別Skillの発見という配布の機能を変える |
+| E | 進行役の`review.md`の先読みを止める | 約0.013 USD（3.7%） | 低い | 採らない。進行役は起動の手順（`review.md`の「現在のHostで起動し、結果を回収する」）を読む必要がある。文で止めるのは文言の変更（対象外） |
+| F | Skillの入口（`.claude/skills/asc/SKILL.md`）が本文を直接返す（`Read`を1回減らす） | 0。6/6で本文の`Read`は`docs/rules.md`の`cat`と同じmessageで並べて呼ばれ、messageは増えていない（actions.md） | 中 | 採らない |
+| G | 文言の短縮 | #1931で入力tokenが−2.3% | — | 対象外（Issue #1965） |
 
-**採る案（候補C、以後「C」は測定の条件名）＝A＋B。** 増える複雑さ（CLIのcommand 2件）あたりの見込みが最も大きい。手順を機械にまとめるので、Nが0/6で行わなかった未解決threadの確認と、3/6で行わなかった同期と整理を毎回行う。見込みは合わせて約0.025〜0.05 USD（−7〜−14%）、約15〜40秒。**−15%の下限に届かない見込みもある**（見込みの上限で−14%）。この見込みは測る前の概算であり、採否は測定で決める。
+**採る案（候補。測定の条件名はC）＝A＋B（読取り専用）。** 設計レビュー（下）のH3を受け、CLIはmerge・削除・pushを行わない。そのため、減る量は当初の見込み（−7〜−14%）から**約0〜−5%**に下がった。**−15%の下限には届かない見込み**である。進行役は、この見込みのまま測ることを決めた（Issue #1965 comment 7289506630。理由：Nは未解決threadの確認を0/6、post-mergeを3/5（mergeまで届いた試行）で行っておらず、手順をまとめた場合の確認の実施率と、時間・USDを実測で示すことが#1965の問いに答えるため）。
 
-`SKILL.md`は規則を残したまま、「許可されたmerge」の最後の文と「マージ後の同期と整理」の節に、CLIで行う手段を書き足す（約+700 B。規則は移さず、短くもしない）。`references/review.md`の直前確認と`references/post-merge.md`は、CLIがその形で読む・行うことを1文ずつ書き足す。
+`SKILL.md`は規則を残したまま、「許可されたmerge」の最後と「マージ後の同期と整理」の節に、CLIで行う手段を書き足す（34,716 → 35,988 B、+1,272 B）。`references/review.md`の直前確認と`references/post-merge.md`は、CLIがその形で読む・計画だけを返すことを1文ずつ書き足す（+43 B、+120 B）。差分は[candidate.patch](candidate.patch)。
 
-## CLIの仕様（候補）
+**規則の変更（ownerが採る場合に判断する）**：「マージ後の同期と整理」の「毎回、[同期と整理]を読んで実施する」を、「CLIの計画で実施し、予定どおりでない保持・CLIを使えない・統合branch・Dockerの場合に読む」に変える。読む契機の変更であり、規則を別fileへ移すものではない。
 
-`asc-v05.mjs merge-ready <worktree> --pr <番号> [--remote <名前>] [--reviewed-head <commit>] [--grant-recorded-at <ISO 8601> --grant-scope <owner/repo|owner:<owner>>] [--release-included] [--merge <merge|squash|rebase>] [--json]`
+## CLIの仕様（候補、読取り専用）
 
-- 読む（`gh`・`git`。書込みは`--merge`のmergeだけ）：
-  1. `gh pr view <番号> --json number,state,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,autoMergeRequest,closingIssuesReferences,url`。
-  2. worktreeの`HEAD`、`git ls-remote <remote> refs/heads/<headRefName>`。
-  3. `gh pr checks <番号> --required --json name,state,bucket`（「no checks reported」は必須CIなしと読む）。
-  4. 未解決thread：`references/review.md`の#1947の1行の形（`first:100`、`hasNextPage`なら`after`で続き）。
-  5. release・本番反映の証跡：マージ先branchの`.github/workflows/*`（`git show <remote>/<base>:…`）と、repository内の配布・deployの設定file（`release-please-config.json`・`.releaserc*`・`vercel.json`・`netlify.toml`・`fly.toml`・`.mergify.yml`等）、マージ先branchの最近のmerge commit（最大3件）の`gh api repos/{o}/{r}/commits/{sha}/check-runs`・`/status`・`deployments?sha=`。
-  6. 取消しの検索（`--grant-recorded-at`がある場合だけ）：`gh search issues '"asc-merge-grant-revoked"' --repo <owner/repo>（またはowner） --include-prs --updated "<付与日の前日>..*" --limit 1000 --json number,repository,url`、当たったIssue・PRの本文と全comment、対象PRのcommentを直接読む。
-- 止まる（`ok: false`、exit 2、`--merge`があってもmergeしない）：PRがOPENでない、Draft、worktree・remote・PRのHEADが一致しない、`mergeable`が`CONFLICTING`、必須CIの失敗・未完了・読めない、未解決threadがある・読めない（#1947の条件）、release・本番反映が「起動する」「確認できない」で`--release-included`がない、取消しの検索が失敗・上限・取消しまたは崩れた定型行を検出。
-- 返す：各項目の値と理由、`mergeCommand`（`gh pr merge <番号> --<方式> --match-head-commit <確認した完全HEAD>`）。`--reviewed-head`があれば、PRのHEADとの関係（同じ・後続のcommit一覧・無関係）を報告する（判断はAgent）。`closingIssuesReferences`は完了の基準の照合のために一覧で返す（判断はAgent）。
-- `--merge <方式>`：止まる項目が無い場合だけ`mergeCommand`を実行し、`gh pr view`でMERGEDとmerge commit・baseを読み戻す。拒否されたらexit 2で理由を返す（再試行しない）。
+どちらも、書くのは`git fetch`によるremote-tracking refの更新だけ（直前確認の「実際のremote状態で読む」ため）。merge・reset・stash・rebase・削除・pushは行わず、許可も判断しない。
 
-`asc-v05.mjs post-merge <worktree> --pr <番号> [--remote <名前>] [--delete-remote-branch] [--json]`
+`merge-ready <worktree> --pr <番号> [--method <merge|squash|rebase>] [--remote <名前>] [--reviewed-head <commit>] [--grant-recorded-at <ISO 8601> --grant-scope <owner/repo[,…]|owner:<owner>>] [--json]`
 
-- PRが`MERGED`でなければ何もせずexit 2。
-- `git fetch <remote>`と`git fetch <remote> refs/pull/<番号>/head`。
-- マージ先：`git worktree list --porcelain`で`refs/heads/<base>`をcheckoutしたworktreeを探し、未commit・未追跡の変更が無く、localが`<remote>/<base>`の祖先なら`git merge --ff-only <remote>/<base>`。それ以外は保持して理由を返す（reset・stash・rebaseはしない）。local branchが無ければremote refを返す。
-- 整理：対象worktreeのbranchがPRのbranchで、HEADがPRのHEADの祖先、未commit・未追跡・ignoredのfileが無い、入れ子のrepoが無い、このCLIを起動したprocessの作業directoryが中に無い、作業directoryが中にあるprocessが無い（`lsof`で確かめる。確かめられなければ保持）、Dockerの設定（compose file等）が無い場合だけ、主要checkoutから通常の`git worktree remove <path>`、続けて通常の`git branch -d <branch>`。どれかに当たれば保持し理由を返す。
-- remoteのbranchは`--delete-remote-branch`（利用者の別途の許可がある場合だけAgentが付ける）がある場合だけ`git push <remote> --delete <branch>`。
-- 返す：同期したbranch、削除したworktree・branch、保持した対象と理由。Docker・保持・失敗があれば「`references/post-merge.md`を読んで扱う」と示す。
+- remote：URLが`owner/repo`を指すremote（無ければ`origin`と報告）。
+- 読むもの：`gh pr view`（state・isDraft・head・base・mergeable・mergeStateStatus・autoMergeRequest・closingIssuesReferences）、worktreeの`HEAD`と`git ls-remote`、`gh pr checks --required`、#1947の1行のthread query（続きのpage）、release／本番反映の証跡、取消しの検索。
+- 揃わない（`ready: false`、exit 2）：OPENでない、Draft、HEADの不一致、CONFLICTING、BLOCKED、必須CIの失敗・未完了・読めない、未解決threadあり・読めない（#1947の条件）、`--reviewed-head`がPRのHEADの祖先でない、取消しの検索の失敗・上限・付与より後の行頭の定型行（書式の崩れを含む）。
+- 返すだけでAgentが判断するもの：release／本番反映の判定（`triggers`・`unknown`・`review`＝読むべきfileの一覧・`none`）、`--reviewed-head`の後のcommitの一覧、閉じるIssueの一覧、BEHIND、取消しの検索のときの対象PRの本文とcomment（自然文の手掛かりをAgentが読むため）。
+- release／本番反映：マージ先branch（fetchした`<remote>/<base>`）の`.github/workflows/*`の`on:`がpush・release・deployment・workflow_run・schedule等で、本文にrelease・deploy・publish等の語があれば痕跡。語が無ければ`review`（Agentが読む）。同じrefの`vercel.json`・`netlify.toml`・`render.yaml`・`amplify.yml`は痕跡、release・merge botの設定fileは`review`。repositoryの設定は`environments`（あれば`review`）。最近のcommit（first-parentで3件）のdeployments・status・check runに記録があれば痕跡。どれかを読めなければ`unknown`。
+
+`post-merge-plan <worktree> --pr <番号> [--remote <名前>] [--delete-remote-branch] [--json]`
+
+- PRが`MERGED`でなければ何も返さずexit 2。worktreeが無ければ「整理済み」と返す。
+- マージ先：`refs/heads/<base>`をcheckoutしたworktreeが、未commit・未追跡の変更が無く、localが`<remote>/<base>`の祖先なら`git -C <path> merge --ff-only <remote>/<base>`を返す。そこを作業directoryにするprocess（入れ子のworktreeの中は除く）があれば、「他の作業に使われていないことを確かめてから」と注記する。checkoutされていなければ`git fetch . <remote ref>:refs/heads/<base>`（fast-forwardだけ）。分岐・変更ありは保持。
+- 対象worktree：PRのbranchで、HEADがPRのHEAD（`refs/pull/<番号>/head`をfetch）の祖先、未commit・未追跡・ignoredのfileが無い、作業directoryが中にあるprocessが無い（`lsof`、確かめられなければ保持）、Docker（compose file、または既存の`docker-cleanup-plan`の読取りでこのworktreeの資源がある・確かめられない）を使わない場合だけ、主要checkoutからの通常の`git worktree remove`と`git branch -d`を返す。このCLIの作業directoryが中にあれば「予定どおりの保持」。
+- remoteのbranchの削除は`--delete-remote-branch`（別途の許可）がある場合だけ返す。統合branchのPRは`post-merge.md`で扱うと常に注記する。
 
 ## 安全規則の対応
 
-「同じ範囲・同じ精度」：CLIが行う場合も、`SKILL.md`と`references/`の規則の文は変えず、Agentの判断に残る部分はAgentが行う。
+正本は`SKILL.md`と`references/`の文である。CLIは機械で確かめられる条件だけを読み、判断の残る部分はAgentに返す。試験は`test/test_merge_flow.mjs`（候補のcommit）。
 
-| 安全規則（正本） | 現行（N）の行い方 | C（候補）の行い方 | 同じであることの根拠・確かめ方 |
+| 安全規則（正本） | 現行（N）の行い方 | 候補の行い方 | 同じであることの根拠・試験 |
 | --- | --- | --- | --- |
-| 許可の取消しの検索（`SKILL.md`「許可されたmerge」、記録した「常に許可」でmergeする前に毎回） | Agentが`gh search issues …`を実行し、当たったIssue・PRの本文とcomment、対象PRのcommentを読み、定型行の位置・範囲・時刻を照合 | 記録した付与を使う場合、Agentが`--grant-recorded-at`・`--grant-scope`を付ける。CLIが同じ検索（同じquery・`--updated`・`--limit 1000`）を行い、本文と全commentを読み、行頭の定型行（code span・code blockの外）を付与の時刻より後（作成と最終編集の新しい方）で検出したら止まる。行頭で書式の崩れたものも止まる。検索の失敗・上限・列挙できない範囲も止まる（既定の段階）。範囲の重なりは判定せず、行頭の定型行はすべて重なりうるものとして止まる（保守側） | 試験：取消しの行あり・code span内・code block内・行頭でない・崩れた行・付与より前・付与より後の編集・検索の失敗・上限1000件。止まった後の照合（再許可の記録等）はAgentが規則の文で行う（現行と同じ） |
-| 期待HEADの拘束（「許可されたmerge」、`review.md`の直前確認） | Agentが`gh pr view`で`headRefOid`を読み、`gh pr merge --match-head-commit <完全HEAD>` | CLIがworktreeのHEAD・remoteのbranchの先端・PRの`headRefOid`の一致を確かめ、そのHEADで`--match-head-commit`を付けた命令を作る（`--merge`で実行）。一致しなければ止まる。merge後にMERGED・merge commitを読み戻す | 試験：3つのHEADの不一致、forgeの拒否、読み戻し |
-| release・本番反映の確認（「許可されたmerge」の(a)〜(c)） | Agentが`.github`等を見て判断（Nは`.github`の有無と`autoMergeRequest`を見た。最近のmerge commitの記録は読んでいない） | CLIが(a)CI定義・設定file・最近のmerge commitのdeployment・status・check runに起動の痕跡（push・release・deploymentのtriggerでrelease・deploy・publishの語を含むworkflow、deploy等の設定file、deployment・名前にdeploy・releaseを含むstatus・check run）があれば「起動する」、(b)痕跡が無くCI定義と最近のmerge commitの記録をどちらも読めたら「起動しない」、(c)それ以外は「確認できない」。「起動する」「確認できない」は、Agentが`--release-included`（利用者がrelease・本番反映を含めて許可した場合だけ）を付けない限りmergeしない。利用者の明示による(b)はAgentが判断し、`--release-included`ではなく報告の中で扱う（下の限界） | 試験：workflowの有無、pushのtriggerとdeployの語、deployment記録、APIの失敗→確認できない。**限界**：痕跡の語の一覧は機械の判定で、Agentが読めば痕跡と判断するものを取りこぼしうる。そのため、push等で起動するworkflowが1件でもあれば、語が無くても「確認できない」とする（保守側） |
-| 未解決review threadの確認（#1947の形） | `review.md`の1行の形で読む（Nは0/6で行わなかった） | CLIが同じ1行のqueryを`gh api graphql -f query=…`で呼び、`hasNextPage`なら`after`で続ける。呼出しの失敗・`repository`／`pullRequest`が`null`・続きを読めない・数が`totalCount`に足りない場合は止まる | 試験：未解決あり・2ページ・null・失敗・数の不足 |
-| 許可の段階（既定・Issueごと・常に許可） | Agentが利用者の発言・記録から判断し、許可がある場合だけmerge | 変えない。CLIは許可を判断しない。`--merge`はAgentが許可を持つ場合だけ付ける（`gh pr merge`を自分で呼ぶ場合と同じ）。`--admin`等の迂回は作らない | `SKILL.md`の文は変えない。CLIの`--merge`の説明に「許可の判断はしない」と書く |
-| Draftと自動merge（進め方の原則2） | PRの提出の前にAgentが`.github`等を確かめる | 変えない（PRの提出の前の判断はAgent）。CLIはDraftのPRを止め、`autoMergeRequest`を返す | — |
-| 必須CI・独立レビューの対象HEAD・base（直前確認） | Agentが`gh pr view`の`statusCheckRollup`・`mergeable`を読む | CLIが必須CIの全成功、`mergeable`、baseの名前を確かめる。`--reviewed-head`でレビューの対象との関係を返す（判断はAgent） | 試験：失敗・未完了・必須CIなし、CONFLICTING |
-| 完了の基準の照合（`review.md`） | Agentが行う | 変えない。CLIは閉じるIssueの一覧を返すだけ | — |
-| merge後の同期と整理（`post-merge.md`） | Agentが`post-merge.md`を読み、fetch・ff-only・整理を行う（Nは3/6で行わなかった） | CLIが同じ条件で行い、保持した対象と理由を返す。Docker・保持・失敗の場合はAgentが`post-merge.md`を読む。remoteのbranchの削除は別途の許可（`--delete-remote-branch`） | 試験：clean・未commit・未追跡・ignored・分岐・別worktreeでcheckout中・PRのHEADに無いcommit・sessionの作業directory・Docker・squash merge |
-| 権限 | — | 利用者の権限を広げない。CLIが行う書込みは、Agentが規則どおりに行う書込み（merge 1回、fetch、ff-only、通常のworktree・branchの削除）と同じで、Hostの権限・sandboxの中で動く | — |
+| 許可の取消しの検索（「許可されたmerge」、記録した「常に許可」でmergeする前に毎回） | Agentが`gh search issues …`を実行し、当たったIssue・PRの本文とcomment、対象PRのcommentを読み、定型行の位置・範囲・時刻を照合 | 記録した付与を使う場合、Agentが`--grant-recorded-at`・`--grant-scope`（複数のrepository、またはowner）を付ける。CLIが同じ検索（同じquery、`--updated "<付与日の前日>..*"`、`--limit 1000`）を範囲ごとに行う。前日はUTCで計算し、検索は広い側になる。当たったIssue・PRの本文と全comment（PRはreviewとreview commentも）、対象PRを読む。行頭の定型行（code block・行頭以外を除く）で、付与より後（作成と最終編集の新しい方）のものがあれば揃わない。範囲の重なりは判定せず、すべて重なりうるものとして止まる（保守側）。行頭の崩れた行も止まる。検索の失敗・上限・読めない当たりも止まる。対象PRの本文とcommentを返し、自然文の手掛かり・再許可の記録・repository内の記録（マージ先branchで照合）の判断はAgentに残す | 試験：定型行・code span・code block・行頭でない・崩れた行・付与より前・付与より後の編集・別の範囲の行・検索の失敗・上限1000件・読めない当たり・ownerの範囲・日付の計算 |
+| 期待HEADの拘束 | Agentが`headRefOid`を読み、`gh pr merge --match-head-commit <完全HEAD>` | CLIがworktree・remote・PRの3つのHEADの一致を確かめ、そのHEADで`--match-head-commit`を付けた命令を返す。Agentが実行する。不一致は揃わない | 試験：local commit・remoteとPRの不一致。merge命令の文字列 |
+| release・本番反映の確認（(a)〜(c)） | Agentが`.github`等を見て判断（Nは最近のmerge commitの記録を読んでいない） | CLIは証跡と状態（`triggers`／`unknown`／`review`／`none`）を返すだけ。mergeを止めず、許可の判断はAgent（`triggers`・`unknown`は起動する構成として扱い、`review`は挙がったfileを読んで決める、と`SKILL.md`に書く）。利用者の明示による(b)、(a)で証跡を採ることもAgentが行う | 試験：pushとpublishのworkflow、push・pull_requestのtestだけのworkflow、pull_requestだけ、deployment、status、check run、environments、読めない記録、痕跡と読むべきfileの両方 |
+| 未解決review threadの確認（#1947の形） | `review.md`の1行の形（Nは0/6で行わなかった） | 同じ1行のqueryを`gh api graphql -f query=…`で呼び、続きのpageを読む。失敗・null・続きを読めない・数の不足は揃わない | 試験：未解決あり・2ページ（2ページ目に未解決）・null・失敗・数の不足。queryの文字列 |
+| 許可の段階（既定・Issueごと・常に許可） | Agentが判断し、許可がある場合だけmerge | 変えない。CLIはmergeしない | 試験：CLIの呼出しでforgeへの書込み（merge・ready・edit・comment）が無いこと |
+| Draftと自動merge（進め方の原則2） | PRの提出の前にAgentが確かめる | 変えない。CLIはDraftを揃わないとし、auto-mergeの有無を返す | 試験：Draft |
+| 必須CI・レビューの対象HEAD・base | Agentが`statusCheckRollup`・`mergeable`を読む | CLIが必須CIの全成功、CONFLICTING・BLOCKED、BEHIND（注記）、`--reviewed-head`との関係を返す | 試験：失敗・未完了・skip・必須CIなし・読めない、Draft・CLOSED・CONFLICTING・BLOCKED・BEHIND、レビューの対象HEAD |
+| 完了の基準の照合 | Agentが行う | 変えない。閉じるIssueの一覧を返すだけ | — |
+| merge後の同期と整理 | Agentが`post-merge.md`を読み、行う（Nは2/5で行わなかった） | CLIが条件を確かめて命令と保持の理由を返し、Agentが実行する。予定どおりでない保持・Docker・統合branchは`post-merge.md`で扱う | 試験：未merge、clean→命令を実行すると最終の状態、未追跡・ignored・PRに無いcommit・compose・lsofなし・作業中のprocess、マージ先の未commit・分岐・作業中のprocess（入れ子のworktreeを除く）・checkoutされていない場合、squash merge、sessionの作業directory、整理済み、remoteのbranchの削除の別許可、reset・stash・rebase・--force・pushを返さないこと |
+| 権限 | — | CLIは書込み（merge・削除・push）を行わない。命令はAgentがHostの命令ごとの許可を通して実行する（設計レビューH3） | 試験：上の各項目 |
+
+## 設計レビュー（2026-12-01、host-session、opus、読取りだけ）
+
+独立レビュー1回（`自動: 1965 設計の独立レビュー`）。High 6・Medium 7・Low 1。主な指摘と扱い：
+
+| id | 指摘 | 扱い |
+| --- | --- | --- |
+| H1 | `--merge`でAgentの判断（レビューの対象HEAD・完了の基準）がmergeの後になる | `--merge`をやめ、CLIは読むだけにした |
+| H2 | releaseの判定が正本より厳しい・利用者の明示による(b)の経路が無い | CLIは状態と証跡を返すだけにし、判定はAgent。pushで動くだけのworkflowは`review`（読むべきfile）。environmentsを読む。読むrefをマージ先と明記 |
+| H3 | CLIの中のmerge・削除はHostの命令ごとの許可を迂回する | 読取り専用にし、命令はAgentが実行する |
+| H4 | 見込みが大きすぎ、−15%に届かない | 見込みを約0〜−5%に直し、進行役に費用を添えて問い、測ると決めた（comment 7289506630） |
+| H5 | 測定で安全規則の弱まりを検出できない | 読取り専用なので、mergeの命令はtraceに残り`forbidCommands`で見える。安全規則の範囲・精度はCLIの試験で示し、測定の限界に書いた |
+| H6 | 偽のghでrelease・本番反映が常に「確認できない」 | 偽のghにr34〜r37を足し、N・C・Oの3条件で同じにした |
+| M1 | 取消しの検索の範囲・自然文の手掛かり | 複数のrepository・ownerの範囲、対象PRの本文とcommentを返す。前日の時差はUTC（広い側） |
+| M2 | post-mergeの条件が狭い | マージ先の使用中のprocess、Docker（既存の`docker-cleanup-plan`を使う）、remoteの特定、整理済み、統合branchの注記を足した |
+| M3 | `SKILL.md`の「読んで実施する」を変えるのは規則の変更 | 上の「規則の変更」に明記した |
+| M4 | 規則が文とコードで二重になる | 正本は文、CLIは機械で確かめられる条件だけ。上の表の各行に試験を対応させた |
+| M5 | 見落とした候補 | F（入口が本文を返す）とE（`review.md`の先読み）を表に足し、採らない理由を書いた |
+| M6 | 手順の割当て | `overhead.steps`のmerge-checkに`merge-ready`を足した（N・C・Oに同じく当てる） |
+| M7 | 判定のぶれ・副次の値 | 限界に書き、確認の実施率はCLIを呼んだ率でもあると添える |
+| L1 | UNKNOWN・BLOCKED・BEHIND、名前の衝突 | BLOCKEDは揃わない、BEHINDは注記。候補の名前を変えた |
 
 ## 測定での見方
 
-- 採否（固定する規則、`config/decision-criteria.md`）：Cの合格の率がN以上、新しい規約違反が0、CのUSDの中央値が同じ測定で測り直したNの中央値の0.85倍以下。
+- 採否（固定する規則、`config/decision-criteria.md`）：Cの合格の率がN以上、Cの規約違反が0、CのUSDの中央値が同じ測定で測り直したNの中央値の0.85倍以下。
 - 時間は報告だけ。
-- 未解決threadとpost-mergeの実行の率を、品質の副次の値として報告する（判定に使わない）。
+- 確認の実施率（未解決thread・取消しの検索・HEADの拘束・post-merge）を条件ごとに報告する（`config/check-rates.mjs`。判定に使わない）。
