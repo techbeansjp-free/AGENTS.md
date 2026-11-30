@@ -55,6 +55,15 @@
 | 準備の独立レビュー2回・結果の独立レビュー（上限の外） | 2.516＋1.013＋2.068＝5.60 USD（各`host-session`の`events.jsonl`の`total_cost_usd`。生の記録は公開していない） |
 | 全体（段階0〜2、上限56 USD） | 段階0 0.005＋段階1 約11.3＋段階2 5.593＝約16.9 USD |
 
+### 結果の後の道具の直し（PR #1953のCodeRabbitの指摘、2026-11-30）
+
+段階2の結果の公開の後に、共通の仕組みの`review-eval.mjs`・`review-score.mjs`の2つの穴を直した。判定の規則（EVAL_PLAN）は変えていない。固定の記録（`config-stage2/results/fixation.json`）のsha256（`review-eval.mjs` `c3f105bf…`・`review-score.mjs` `e1d3e3d1…`）は変えず、上の判定はその版のものである。直した後の版（`review-eval.mjs` `cd718d9b…`・`review-score.mjs` `b3bf37ad…`）はこの固定と一致しないので、この設定で`run`・`judge`をやり直すと拒否される（やり直す予定は無い）。
+
+- **欠けた`usage`**：段階2のtokenの平均は、`usage`の無い試行を0 tokenとして数えていた（Bの平均が小さくなり、1.2倍の条件を誤って通りうる）。直した後は、`usage`の無い試行があれば平均を出さず（`null`）、その試行を`tokens.missing`に残し、tokenの条件を未判定（`tokens.ok: null`）にする。他の条件がすべて満たされる候補は「不採用（未判定・tokenが測れない）」になる。
+- **隔離の破れ**：fixtureの外の読取りの成功は`aggregate.decision`だけを無効にし、`stage2.comparison`は採用の候補を返しえた。直した後は、Bの試行か取り込んだAのG2の試行に破れがあれば、各候補を「不採用（隔離の破れで全試行無効）」にし、`breach`に試行を残す。
+
+公開した記録による再導出（モデル・dockerなし）：直した版の`stage2Tokens`・`compareStage2`・`aggregate`を、公開した`config/results/`・`config-stage2/results/`の`scores.json`・`trials.json`に当てると、段階1の`aggregate`（判定「不足あり」）、段階2の`aggregate`、`stage2.comparison`（B-G2「限定改善（採用の候補）」、token比0.936。B-G3「不採用（費用・対照・byteの条件を満たさない）」、token比1.250）は、公開したものと値が一致した（`assert.deepEqual`）。公開した段階1の45試行・段階2の24試行は、どれも`usage`を持ち、Readでの外の読取り（`readPaths`の`<outside>`）と拒否された外の操作（`refusedOutside`）は0件である。Read以外の操作の外の成功は公開した記録に残らないが、当時の`collect`は破れがあれば段階2でも`aggregate.decision`を書く作りで、公開した段階2の`scores.json`には`aggregate.decision`が無く、段階1（AのG2の試行を含む）の`aggregate.decision`は「不足あり」で破れではない。手元の生の記録（台帳`5a60193f…`の`<out>`）は既に残っておらず、生の記録からの`collect`のやり直しは行っていない（欠測）。
+
 ### 推奨と判断者
 
 - **B-G2（owner）**：計画の規則で「限定改善（採用の候補）」。選択肢は次の2つで、推奨は(a)。

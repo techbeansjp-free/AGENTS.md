@@ -483,6 +483,17 @@ export function assertBaselineComplete(baseMetas, g2, reps) {
   if (JSON.stringify(want) !== JSON.stringify(got)) throw new Error(`baseline: A's G2 trials ${got.join(',') || 'none'} differ from ${want.join(',')} (run \`baseline\` before \`judge\`, in the same <out>)`);
 }
 
+// EVAL_PLAN stop rule: the trials with a successful tool call outside the fixture.
+export const breachOf = (ms) => ms.filter((m) => (m.tools ?? []).some((t) => t.path === '<outside>' && !t.isError)).map((m) => m.trial);
+
+// Stage 2: the average tokens of trials. A trial without `usage` is not counted as 0 tokens: the average is null
+// (the token condition is undetermined) and the trial is listed in `missing`.
+export function stage2Tokens(ts) {
+  const tokOf = (u) => (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+  const missing = ts.filter((t) => !t.usage).map((t) => t.trial);
+  return {avg: ts.length && !missing.length ? ts.reduce((s, t) => s + tokOf(t.usage), 0) / ts.length : null, missing};
+}
+
 export function collectAll(out, dir = configDir()) {
   const conds = loadConds(dir), spec = loadCases(dir);
   const trialsDir = path.join(out, 'trials'), jdir = path.join(out, 'judge');
@@ -508,23 +519,25 @@ export function collectAll(out, dir = configDir()) {
     const baseRows = countedRows(strictOf(baseMetas), g2, conds.reps).rows;
     const aRes = path.resolve(dir, conds.baseline.results);
     const aScores = readJson(path.join(aRes, 'scores.json')), aTrials = readJson(path.join(aRes, 'trials.json'));
-    const tokOf = (u) => u ? (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) : 0;
     const counted = (rs, ts) => rs.filter((r) => r.trial).map((r) => ts.find((t) => t.trial === r.trial)).filter(Boolean);
-    const avgTokens = (ts) => (ts.length ? ts.reduce((s2, t) => s2 + (t.tokens ?? tokOf(t.usage)), 0) / ts.length : null);
-    const perCandidate = Object.fromEntries(Object.entries(conds.candidates).map(([name, c]) => [name, {
-      tokensA: avgTokens(counted(aScores.rows.filter((r) => c.cases.includes(r.case)), aTrials)),
-      tokensB: avgTokens(counted(rows.filter((r) => c.cases.includes(r.case)), metas)),
-    }]));
+    const perCandidate = Object.fromEntries(Object.entries(conds.candidates).map(([name, c]) => {
+      const ta = stage2Tokens(counted(aScores.rows.filter((r) => c.cases.includes(r.case)), aTrials));
+      const tb = stage2Tokens(counted(rows.filter((r) => c.cases.includes(r.case)), metas));
+      const missing = [...ta.missing.map((t) => `A:${t}`), ...tb.missing.map((t) => `B:${t}`)];
+      return [name, {tokensA: ta.avg, tokensB: tb.avg, ...(missing.length ? {missing} : {})}];
+    }));
     stage2 = {
       strict: {rows: strictRows, aggregate: aggregate(strictRows, inScope, conds.reps)},
       baselineStrict: {rows: baseRows, aggregate: aggregate(baseRows, g2, conds.reps)},
     };
-    stage2.comparison = compareStage2({candidates: conds.candidates, cases: inScope, a: aScores.aggregate.kinds, b: agg.kinds, aStrict: stage2.baselineStrict.aggregate.kinds, bStrict: stage2.strict.aggregate.kinds, tokens: perCandidate, tokenRatio: conds.tokenRatio ?? 1.2});
+    // EVAL_PLAN stop rule: a breach (B's trials or A's imported G2 trials) makes the comparison invalid too.
+    const breachAll = [...breachOf(metas), ...breachOf(baseMetas).map((t) => `A-${t}`)];
+    stage2.comparison = compareStage2({candidates: conds.candidates, cases: inScope, a: aScores.aggregate.kinds, b: agg.kinds, aStrict: stage2.baselineStrict.aggregate.kinds, bStrict: stage2.strict.aggregate.kinds, tokens: perCandidate, tokenRatio: conds.tokenRatio ?? 1.2, breach: breachAll});
   }
   // The stage-1 rule does not apply to a stage-2 subset of the cases (stage2.comparison decides).
   if (stage === 2) delete agg.decision;
   // EVAL_PLAN stop rule: one successful read outside the fixture makes every trial invalid.
-  const breach = metas.filter((m) => (m.tools ?? []).some((t) => t.path === '<outside>' && !t.isError)).map((m) => m.trial);
+  const breach = breachOf(metas);
   if (breach.length) agg.decision = {conclusion: '隔離の破れで全試行無効', breach};
   const ledgerFile = path.join(out, 'ledger.jsonl');
   const judges = fs.existsSync(jdir) ? fs.readdirSync(jdir).filter((f) => f.endsWith('.json')).map((f) => readJson(path.join(jdir, f))) : [];

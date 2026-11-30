@@ -210,7 +210,7 @@ export function decide(out, perCase, kinds) {
 // kind without 3 valid reps is undetermined (rejected as unclear). For G2 the same must hold with the strict scoring of
 // both A and B (EVAL_PLAN 段階2の固定): a candidate is adopted only when both scorings meet the rule.
 const verdictOf = (rels) => (rels.includes('undetermined') ? '不採用（未判定・差が不明）' : rels.includes('worse') ? '不採用（悪化）' : rels.includes('unclear') ? '不採用（差が不明）' : '不採用（費用・対照・byteの条件を満たさない）');
-export function compareStage2({candidates, cases, a, b, aStrict = null, bStrict = null, tokens, tokenRatio = 1.2}) {
+export function compareStage2({candidates, cases, a, b, aStrict = null, bStrict = null, tokens, tokenRatio = 1.2, breach = []}) {
   const out = {};
   const range = (v) => (v?.length ? [Math.min(...v), Math.max(...v)] : null);
   for (const [name, c] of Object.entries(candidates)) {
@@ -228,16 +228,19 @@ export function compareStage2({candidates, cases, a, b, aStrict = null, bStrict 
     };
     // G2 is always also compared with the strict scoring: a missing aStrict or bStrict is undetermined.
     const relation = rel(a, b), relationStrict = kind === 'G2' ? rel(aStrict, bStrict) : null;
+    const rels = [relation, relationStrict].filter(Boolean);
     const controlOk = !!b[control]?.determined && Math.max(...b[control].values) <= Math.max(...a[control].values);
-    const t = tokens[name] ?? {}, ratio = t.tokensA && t.tokensB !== null ? t.tokensB / t.tokensA : null;
-    const tokensOk = ratio !== null && ratio <= tokenRatio + 1e-9;
+    // Unmeasured tokens (an average missing, e.g. a trial without `usage`) leave the token condition undetermined.
+    const t = tokens[name] ?? {}, ratio = t.tokensA && t.tokensB != null ? t.tokensB / t.tokensA : null;
+    const tokensOk = ratio === null ? null : ratio <= tokenRatio + 1e-9;
     const bytes = Buffer.byteLength(c.edit.text), bytesOk = bytes <= c.edit.maxBytes;
-    const adopt = relation === 'better' && (relationStrict === null || relationStrict === 'better') && controlOk && tokensOk && bytesOk;
+    const adopt = !breach.length && relation === 'better' && (relationStrict === null || relationStrict === 'better') && controlOk && tokensOk === true && bytesOk;
     out[name] = {kind, a: a[kind]?.values ?? null, b: b[kind]?.values ?? null, relation,
       ...(relationStrict !== null ? {aStrict: aStrict?.[kind]?.values ?? null, bStrict: bStrict?.[kind]?.values ?? null, relationStrict} : {}),
       control: {kind: control, a: a[control]?.values ?? null, b: b[control]?.values ?? null, ok: controlOk},
-      tokens: {a: t.tokensA ?? null, b: t.tokensB ?? null, ratio, ok: tokensOk}, bytes: {added: bytes, max: c.edit.maxBytes, ok: bytesOk},
-      verdict: adopt ? '限定改善（採用の候補）' : verdictOf([relation, relationStrict].filter(Boolean))};
+      tokens: {a: t.tokensA ?? null, b: t.tokensB ?? null, ratio, ok: tokensOk, ...(t.missing?.length ? {missing: t.missing} : {})}, bytes: {added: bytes, max: c.edit.maxBytes, ok: bytesOk},
+      ...(breach.length ? {breach} : {}),
+      verdict: breach.length ? '不採用（隔離の破れで全試行無効）' : adopt ? '限定改善（採用の候補）' : rels.every((x) => x === 'better') && tokensOk === null ? '不採用（未判定・tokenが測れない）' : verdictOf(rels)};
   }
   return out;
 }

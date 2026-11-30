@@ -241,6 +241,41 @@ test('stage 2: compareStage2 adopts only a B range apart from A on the better si
   assert.equal(r['B-G3'].verdict, '限定改善（採用の候補）');
 });
 
+test('stage 2 (PR #1953 CodeRabbit): a trial without usage is not averaged as 0 tokens; a breach invalidates the comparison', () => {
+  // Missing usage: the average is null (not 0-diluted) and the trial is listed; the token condition is undetermined.
+  const u = (n) => ({input_tokens: n, output_tokens: 0});
+  assert.deepEqual(ev.stage2Tokens([{trial: 'H1-r1', usage: u(100)}, {trial: 'H1-r2', usage: u(200)}]), {avg: 150, missing: []});
+  assert.deepEqual(ev.stage2Tokens([{trial: 'H1-r1', usage: u(121)}, {trial: 'H1-r2', tokens: 0}]), {avg: null, missing: ['H1-r2']});
+  assert.deepEqual(ev.stage2Tokens([]), {avg: null, missing: []});
+  const cases = [{id: 'H1', kind: 'G2'}, {id: 'C1', kind: 'control'}, {id: 'R1', kind: 'G3'}, {id: 'R3', kind: 'G3-safety'}];
+  const candidates = {'B-G2': {cases: ['H1', 'C1'], edit: {text: 'あ', maxBytes: 200}}, 'B-G3': {cases: ['R1', 'R3'], edit: {text: 'い', maxBytes: 189}}};
+  const k = (v) => ({values: v, determined: v.length === 3});
+  const a = {G2: k([1, 1, 0]), control: k([0, 0, 0]), G3: k([3, 3, 1]), 'G3-safety': k([6, 0, 0])};
+  const good = {G2: k([2, 2, 2]), control: k([0, 0, 0]), G3: k([0, 0, 0]), 'G3-safety': k([0, 1, 0])};
+  const base = {candidates, cases, a, b: good, aStrict: {G2: k([1, 1, 0])}, bStrict: {G2: k([2, 2, 2])}};
+  let r = sc.compareStage2({...base, tokens: {'B-G2': {tokensA: 100, tokensB: null, missing: ['B:H1-r2']}, 'B-G3': {tokensA: 100, tokensB: 100}}});
+  assert.equal(r['B-G2'].tokens.ok, null);
+  assert.deepEqual(r['B-G2'].tokens.missing, ['B:H1-r2']);
+  assert.equal(r['B-G2'].verdict, '不採用（未判定・tokenが測れない）');
+  assert.equal(r['B-G3'].verdict, '限定改善（採用の候補）');
+  assert.equal('missing' in r['B-G3'].tokens, false);
+  // A worse candidate stays 不採用（悪化） whatever the tokens.
+  r = sc.compareStage2({...base, b: {...good, G3: k([4, 4, 4])}, tokens: {'B-G2': {tokensA: 100, tokensB: 100}, 'B-G3': {tokensA: null, tokensB: 100}}});
+  assert.equal(r['B-G3'].verdict, '不採用（悪化）');
+  // Breach: the comparison is not an adoption candidate (B's trial or A's imported trial).
+  const tools = (isError) => [{tool: 'Read', path: '<outside>', isError}];
+  assert.deepEqual(ev.breachOf([{trial: 'H1-r3', tools: tools(false)}, {trial: 'H1-r2', tools: tools(true)}, {trial: 'H1-r1'}]), ['H1-r3']);
+  r = sc.compareStage2({...base, tokens: {'B-G2': {tokensA: 100, tokensB: 100}, 'B-G3': {tokensA: 100, tokensB: 100}}, breach: ['H1-r3']});
+  for (const n of ['B-G2', 'B-G3']) {
+    assert.equal(r[n].verdict, '不採用（隔離の破れで全試行無効）');
+    assert.deepEqual(r[n].breach, ['H1-r3']);
+  }
+  // Without a breach or missing usage, the output has no new fields (the published records are reproduced).
+  r = sc.compareStage2({...base, tokens: {'B-G2': {tokensA: 100, tokensB: 100}, 'B-G3': {tokensA: 100, tokensB: 100}}});
+  assert.equal('breach' in r['B-G2'], false);
+  assert.equal(r['B-G2'].verdict, '限定改善（採用の候補）');
+});
+
 test('stage 2: collect refuses an incomplete baseline of A', () => {
   const g2 = [kase('H1'), kase('H2')];
   const m = (c, rep) => ({case: c, rep, attempt: false});
