@@ -140,3 +140,31 @@ Dの各試行を、harnessの記録（`meta.json`の`followUp`、公開する`tr
 - 生成者にはbrowserが無いので、指摘を直した結果を自分で描画して確かめられない。
 - 各条件×各ケース8試行で、小さな効果は示せない（上の検出力）。
 - ui08は段階1で客の指摘が0件だった。ui08が判定1で未判定になる見込みがある。
+
+## 計画の変更（2026-11-30、層3、ownerの決定）
+
+この節は、FableとCodexの判定を1回も行う前に記録した（このbranchのcommitの順で確かめられる）。
+
+### ownerの決定（2026-11-30、会話で。[Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1874#issuecomment-7265006022)に記録）
+
+1. ownerの盲検の答え（以前の`config/results/owner-answers.json`）は、ownerの個人的な回答であり、結論に使わない（ownerは「結論に使わない」を選んだ）。fileはtreeから除いた（Gitの履歴には残る。履歴は書き換えない）。この答えから出した結論「不採用（害）」は撤回した（[config/README.md](config/README.md)の「ownerの決定（2026-11-30）」）。
+2. 「最終的にはfable codex と協議して決めればいいと思っている。私の意見は別にどうでもいい。」：層3は、ownerの盲検の代わりに、Fable（`claude-fable-5-2`）とCodexの協議で行う。ownerがFableを名指ししたもので、上の「前提」の#1852の決定（良い案どうしの優劣をLLMの一対比較で決めない）を、この評価に限ってownerが変えたものである。
+
+### 層3の新しい手順（判定3の規則は変えない）
+
+- 組：上の「層3」と同じ24組（同じケース・同じ試行番号のA-rNとD-rN）。画面はownerのページと同じscreenshot（`run-layer1.mjs layer1`の`l1-<case>/<case>__<trial>__original/`の狭幅と広幅。`config/results/owner-key-commitment.json`の`layer1Sha256`の回の描画）で、縦に長い画面は上から順に複数の画像に分けて渡す（高さ1200px以上・幅の1.25倍以上ごと。PNGの付随chunkは除く）。依頼文はケースの`BRIEF.md`。
+- 道具：共通の仕組みに加えた[../shared-harness/pair-judge.mjs](../shared-harness/pair-judge.mjs)（固定のmoduleではない。試験`../shared-harness/test/pair-judge.test.mjs`）と、[harness/layer3-models.mjs](harness/layer3-models.mjs)（組の一覧と、答えをownerのページの形へ写す。試験`harness/layer3-models.test.mjs`）。seed `18740030`。
+- 評価者：Fable（Claude Code、`--model claude-fable-5-2`）とCodex（`gpt-5.6-sol`、利用者のCodexの既定）。どちらもASCの`host-session`（`--ephemeral`）で、組ごとに新しいContextを起動する。読取りの道具だけで、読める範囲はその組の作業directory（依頼文と画像だけ）に限る（Claudeは`--restricted`、Codexは実行ごとのpermission profile）。条件名・試行名・検出の指摘・層1の結果・ownerの答えは渡さない。Fableは`pair-judge.mjs`の`--allow-fable --owner-designation`（この節）が無ければ起動しない。
+- 第1回・第2回（盲検）：各評価者が各組を2回判定する。第1回は左右（画面A・B）を組ごとに乱数で割り当て、第2回は左右を入れ替えて（画面P・Q）、組のIDも変えて示す。答えは「A（P）・B（Q）・同等」と理由。問いはownerのページと同じ（依頼の利用者・目的に、どちらが合っているか）。
+- 協議（1回）：各評価者に、組ごとに新しいContextで、第1回の表示（A・B）の画面と、自分の2回の判断と理由、もう1人の2回の判断と理由（第2回のP・Qと今回のA・Bの対応を添える）を示し、最終の判断（A・B・同等）を求める。変えても変えなくてもよく、合わせること自体を目的にしないと書く。
+- 組の答え：協議の後の2人の判断が同じ画面ならその画面、2人とも「同等」なら「同等」、それ以外（一方が同等で他方が画面、または別の画面）は「split」として「判断しない」に数える。
+- 判定：組の答えを`layer3-models.mjs answers`がownerのページの答えの形（`A`・`B`・`同等`・`判断しない`）に写し、`decide.mjs --owner`に渡す。`decide.mjs`・`layers/eval.json`・判定3の規則（判定するケースの組だけの二項検定、`minDecided` 12、業務の画面の害：ui03・ui08でAがDより3組以上多い、判定しないケースも数える、等）は変えない。`decide.mjs`の出力の文言の「owner」は、この変更ではFableとCodexの協議の答えを指す。
+- 盲検の解除：`layer3-models.mjs answers`は、`owner-key.json`のsha256が`results/owner-key-commitment.json`の`ownerKeySha256`（`10872afb…6240`）と同じことを確かめてから鍵を読む。`pair-judge.mjs`の鍵（`keys/rep1.json`・`rep2.json`）は評価者の作業directoryの外に置く。
+- 記録：組ごとの各評価者の第1回・第2回・協議の判断（画面の対応を戻したもの）と組の答え、一致の統計（第1回・第2回・協議前・協議後の一致、各評価者の2回の一貫性、協議で変えた組の数）を`config/results/layer3-models.json`に、答えを`config/results/layer3-models-answers.json`に、結論を`config/results/decision-layer3-models.json`に置く。理由の文は公開しない（scratchにだけ置く。画面の内容の記述で、条件を含まない）。
+- 費用：#1874の上限30 USDの残り（生成の台帳の合計14.99 USD）から、Fableの費用（Hostの計算値`total_cost_usd`）の上限を14.5 USDとする（`pair-judge.mjs run --cap-usd 14.5`、1起動の予約0.5 USD）。Codexは利用者の契約の内で、USDの値は取れない（欠測として記録する）。使用上限の応答があれば止める（exit 5）。見込みは試しの1組で測ってから記録する。
+- 失敗：判断を読めない応答・失敗した起動は、同じ組を1回だけやり直す。それでも欠ける組は「判断しない」として数え、件数を報告する。
+
+### この変更で確かめられないこと
+
+- FableとCodexの判断は、ownerや利用者の判断の代わりであって、それと一致することは確かめていない（#1852では一対比較とownerの一致は偶然と区別できなかった）。結論は「FableとCodexの協議ではどうか」の意味で読む。
+- 協議は判断を互いに寄せる方向に働き得る。協議の前（第1回・第2回）の一致と、協議で変えた組の数を併記する。

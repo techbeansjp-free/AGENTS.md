@@ -1,0 +1,148 @@
+// Synthetic tests of pair-judge.mjs. No model call (run is used without --run, results are written by the test).
+// Usage: node --test docs/evidence/shared-harness/test/pair-judge.test.mjs
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import {readPng, writePng, tiles, assignRounds, fableProblems, parseVerdict, prepare, run, combine, readResult, spentUsd, deliberationPrompts, LABELS, SAME} from '../pair-judge.mjs';
+
+const tmp = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-pair-judge-')); t.after(() => fs.rmSync(d, {recursive: true, force: true})); return d; };
+
+// An RGB PNG whose rows use filters 0..4 in turn (as a browser screenshot may), with a tEXt chunk.
+function png(width, height) {
+  const bpp = 3, stride = width * bpp, raw = Buffer.alloc(stride * height);
+  for (let i = 0; i < raw.length; i += 1) raw[i] = (i * 37 + (i >> 5)) & 0xff;
+  const rows = [];
+  for (let y = 0; y < height; y += 1) {
+    const ft = y % 5, row = raw.subarray(y * stride, (y + 1) * stride), up = y ? raw.subarray((y - 1) * stride, y * stride) : Buffer.alloc(stride), f = Buffer.alloc(stride + 1);
+    f[0] = ft;
+    for (let x = 0; x < stride; x += 1) {
+      const a = x >= bpp ? row[x - bpp] : 0, b = up[x], c = x >= bpp ? up[x - bpp] : 0;
+      const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c), pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      f[x + 1] = (row[x] - [0, a, b, (a + b) >> 1, pr][ft]) & 0xff;
+    }
+    rows.push(f);
+  }
+  // the IHDR of an encoded image, then a text chunk (dropped by tiles), the filtered rows and IEND (CRCs are not checked)
+  const ihdr = writePng({width, color: 2, bpp, raw, keep: []}, 0, height).subarray(0, 8 + 25);
+  const ch = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); return Buffer.concat([len, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)]); };
+  return {raw, buf: Buffer.concat([ihdr, ch('tEXt', Buffer.from('Comment\0secret')), ch('IDAT', zlib.deflateSync(Buffer.concat(rows))), ch('IEND', Buffer.alloc(0))])};
+}
+
+test('tiles: rows of every filter are decoded; tiles cover the screen top to bottom; ancillary chunks are dropped', () => {
+  const {raw, buf} = png(8, 23);
+  assert.ok(readPng(buf).raw.equals(raw));
+  const t = tiles(buf, 10);
+  assert.equal(t.tiles.length, 3);
+  assert.deepEqual(t.tiles.map((b) => readPng(b).height), [10, 10, 3]);
+  assert.ok(Buffer.concat(t.tiles.map((b) => readPng(b).raw)).equals(raw));
+  for (const b of t.tiles) assert.ok(!b.includes(Buffer.from('tEXt')) && !b.includes(Buffer.from('secret')));
+  assert.equal(tiles(png(40, 60).buf, 10).tiles.length, 2, 'a tile is at least 1.25 x width high');
+});
+
+const items = (n) => Array.from({length: n}, (_, i) => ({id: `I${i}`, case: i % 2 ? 'c1' : 'c2'}));
+
+test('assignRounds: rep2 shows every pair the other way round; ids and order differ by round; the seed fixes it', () => {
+  const r = assignRounds(items(24), 's');
+  const by = (k) => Object.fromEntries(Object.values(k).map((x) => [x.item, x.sides]));
+  const a = by(r.rep1), b = by(r.rep2);
+  for (const id of Object.keys(a)) { assert.equal(b[id].P, a[id].B); assert.equal(b[id].Q, a[id].A); assert.notEqual(a[id].A, a[id].B); }
+  const firsts = Object.values(a).filter((s) => s.A === 'first').length;
+  assert.ok(firsts > 4 && firsts < 20, 'rep1 sides are random');
+  assert.equal(Object.keys(r.rep1).filter((p) => p in r.rep2).length, 0);
+  assert.deepEqual(assignRounds(items(24), 's'), r);
+  assert.notDeepEqual(assignRounds(items(24), 't'), r);
+});
+
+test('fable: refused without --allow-fable and an owner designation; other models need neither', () => {
+  assert.equal(fableProblems({model: 'claude-fable-5-2'}).length, 2);
+  assert.equal(fableProblems({model: 'claude-fable-5-2', allowFable: true}).length, 1);
+  assert.equal(fableProblems({model: 'fable', ownerDesignation: 'x'}).length, 1);
+  assert.deepEqual(fableProblems({model: 'claude-fable-5-2', allowFable: true, ownerDesignation: 'issue comment'}), []);
+  assert.deepEqual(fableProblems({model: 'gpt-5.6-sol'}), []);
+});
+
+test('parseVerdict: the last JSON line with a known choice; other labels and malformed lines are not a verdict', () => {
+  assert.deepEqual(parseVerdict('見た。\n{"choice":"A","reasons":"r"}', ['A', 'B']), {choice: 'A', reasons: 'r'});
+  assert.deepEqual(parseVerdict(`{"choice":"${SAME}","reasons":"x"}\n`, ['P', 'Q']), {choice: SAME, reasons: 'x'});
+  assert.equal(parseVerdict('{"choice":"A","reasons":"r"}', ['P', 'Q']), null);
+  assert.equal(parseVerdict('{"choice":"A"}', ['A', 'B']), null);
+  assert.equal(parseVerdict('nothing', ['A', 'B']), null);
+});
+
+function fixture(t) {
+  const d = tmp(t), img = png(6, 9).buf;
+  for (const f of ['d1n', 'd1w', 'a1n', 'a1w', 'd2n', 'd2w', 'a2n', 'a2w']) fs.writeFileSync(path.join(d, `${f}.png`), img);
+  fs.writeFileSync(path.join(d, 'brief.md'), '# brief\n');
+  const side = (p) => [{label: '狭幅', png: `${p}n.png`}, {label: '広幅', png: `${p}w.png`}];
+  const manifest = {schema: 'asc-pair-judge-manifest/v1', question: 'Q?', briefs: {c: 'brief.md'},
+    items: [{id: 'X1', case: 'c', first: side('d1'), second: side('a1')}, {id: 'X2', case: 'c', first: side('d2'), second: null}]};
+  const out = path.join(d, 'pj');
+  prepare({manifest, out, seed: 'seed', tileHeight: 5, base: d});
+  return {d, out, manifest};
+}
+
+// A recorded launch as ASC host-session writes it.
+function record(dir, round, judge, pid, choice, {cost = 0.1, host = 'claude', status = 'completed', text} = {}) {
+  const o = path.join(dir, 'runs', round, judge, pid, 'a1'); fs.mkdirSync(o, {recursive: true});
+  fs.writeFileSync(path.join(o, 'status.json'), JSON.stringify({host, model: 'm', status}));
+  fs.writeFileSync(path.join(o, 'result.txt'), text ?? `ok\n{"choice":"${choice}","reasons":"${judge} ${round}"}\n`);
+  fs.writeFileSync(path.join(o, 'events.jsonl'), host === 'claude' ? JSON.stringify({type: 'result', total_cost_usd: cost, modelUsage: {'m-1': {}}}) : '');
+}
+
+test('prepare: per round a work directory with the brief and the tiles only; keys and prompts outside; a missing side is 画面なし', (t) => {
+  const {out} = fixture(t);
+  for (const round of ['rep1', 'rep2']) {
+    const key = JSON.parse(fs.readFileSync(path.join(out, 'keys', `${round}.json`), 'utf8')).pairs;
+    assert.equal(Object.keys(key).length, 2);
+    for (const [pid, k] of Object.entries(key)) {
+      const files = fs.readdirSync(path.join(out, 'work', round, pid)).sort();
+      assert.ok(files.includes('brief.md'));
+      assert.ok(files.every((f) => f === 'brief.md' || new RegExp(`^[${LABELS[round].join('')}]-w[12]-t\\d+\\.png$`).test(f)), files.join());
+      const prompt = fs.readFileSync(path.join(out, 'prompts', round, `${pid}.txt`), 'utf8');
+      assert.match(prompt, /Q\?/);
+      assert.doesNotMatch(prompt, /X1|X2|d1|a1|first|second/);
+      if (k.item === 'X2') assert.match(prompt, /画面なし/);
+    }
+  }
+  assert.equal(fs.readdirSync(path.join(out, 'work')).sort().join(), 'rep1,rep2');
+});
+
+test('run: a Fable model is refused without the designation; without --run only the plan; the deliberation needs both judges', async (t) => {
+  const {out} = fixture(t);
+  await assert.rejects(run({dir: out, round: 'rep1', judge: 'f', host: 'claude', model: 'claude-fable-5-2', capUsd: 1, asc: 'x'}), /allow-fable/);
+  const p = await run({dir: out, round: 'rep1', judge: 'f', host: 'claude', model: 'claude-fable-5-2', allowFable: true, ownerDesignation: 'ref', capUsd: 1, asc: 'x'});
+  assert.equal(p.plan.length, 2); assert.equal(p.done, undefined);
+  assert.ok(p.plan.every((x) => x.target.includes(path.join('work', 'rep1'))));
+  assert.throws(() => deliberationPrompts(out, 'f', 'c'), /lacks/);
+});
+
+test('combine: rep verdicts mapped through the keys; deliberation answers; same, split; usage limit and cost read from the records', (t) => {
+  const {out} = fixture(t);
+  const k1 = JSON.parse(fs.readFileSync(path.join(out, 'keys', 'rep1.json'), 'utf8')).pairs, k2 = JSON.parse(fs.readFileSync(path.join(out, 'keys', 'rep2.json'), 'utf8')).pairs;
+  const pid = (k, item) => Object.keys(k).find((p) => k[p].item === item);
+  const label = (k, p, which) => Object.keys(k[p].sides).find((l) => k[p].sides[l] === which);
+  const X1 = [pid(k1, 'X1'), pid(k2, 'X1')], X2 = [pid(k1, 'X2'), pid(k2, 'X2')];
+  // X1: f picks first twice, c picks second then same; after deliberation both pick first.
+  record(out, 'rep1', 'f', X1[0], label(k1, X1[0], 'first')); record(out, 'rep2', 'f', X1[1], label(k2, X1[1], 'first'));
+  record(out, 'rep1', 'c', X1[0], label(k1, X1[0], 'second'), {host: 'codex'}); record(out, 'rep2', 'c', X1[1], SAME, {host: 'codex'});
+  // X2: both same twice; after deliberation f same, c second -> split.
+  for (const j of ['f', 'c']) { record(out, 'rep1', j, X2[0], SAME, {host: j === 'c' ? 'codex' : 'claude'}); record(out, 'rep2', j, X2[1], SAME, {host: j === 'c' ? 'codex' : 'claude'}); }
+  const dp = deliberationPrompts(out, 'c', 'f');
+  assert.match(dp[X1[0]], /もう1人の評価者の第1回/);
+  assert.match(dp[X1[0]], new RegExp(`P＝今回の[AB]`));
+  record(out, 'deliberation', 'f', X1[0], label(k1, X1[0], 'first')); record(out, 'deliberation', 'c', X1[0], label(k1, X1[0], 'first'), {host: 'codex'});
+  record(out, 'deliberation', 'f', X2[0], SAME); record(out, 'deliberation', 'c', X2[0], label(k1, X2[0], 'second'), {host: 'codex'});
+  const c = combine(out, ['f', 'c']);
+  assert.deepEqual(c.items.X1.judges.f, {rep1: 'first', rep2: 'first', initial: 'first', final: 'first', revised: false});
+  assert.deepEqual(c.items.X1.judges.c, {rep1: 'second', rep2: 'same', initial: 'inconsistent', final: 'first', revised: true});
+  assert.equal(c.items.X1.answer, 'first');
+  assert.equal(c.items.X2.answer, 'split');
+  assert.deepEqual(c.stats.answers, {first: 1, second: 0, same: 0, split: 1});
+  assert.equal(c.stats.initialAgreement, 1); assert.equal(c.stats.finalAgreement, 1);
+  assert.ok(Math.abs(spentUsd(out) - 0.6) < 1e-9, 'only Claude records carry a cost');
+  record(out, 'rep1', 'z', X2[0], null, {status: 'failed', text: "You've hit your weekly limit · resets Dec 2"});
+  assert.equal(readResult(path.join(out, 'runs', 'rep1', 'z', X2[0], 'a1'), LABELS.rep1).usageLimit, true);
+});

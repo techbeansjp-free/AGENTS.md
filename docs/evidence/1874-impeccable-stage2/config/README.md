@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（[../../shared-harness/](../../shared-harness/)）を使い、このdirectoryには設定だけを置く。#1867の設定（[../../1867-design-persona/config/](../../1867-design-persona/config/)）と同じ形で、計画は[../PLAN.md](../PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-**状態：生成は週の上限で中断し（下の「測定の状態」）、ownerの決定で計画を変えて再開し完了した（[../PLAN.md](../PLAN.md)の「計画の変更」、下の「再開」「測定の結果」）。層3のownerの答え（2026-11-30 JST、`recordedAt` 2026-11-29T21:46Z）で結論は「不採用（害）」（下の「層3の答えと結論」）。**
+**状態：生成は週の上限で中断し（下の「測定の状態」）、ownerの決定で計画を変えて再開し完了した（[../PLAN.md](../PLAN.md)の「計画の変更」、下の「再開」「測定の結果」）。ownerの答えによる結論「不採用（害）」（下の「層3の答えと結論」）は、ownerの決定（2026-11-30）で撤回した。層3はFableとCodexの協議でやり直す（下の「ownerの決定（2026-11-30）」、[../PLAN.md](../PLAN.md)の「計画の変更（2026-11-30、層3、ownerの決定）」）。**
 
 ## 条件
 
@@ -153,3 +153,16 @@ node $P/decide.mjs --judge $EV/results/judge.json --runs-json $EV/results/runs.j
 - 条件の実行順（PR #1913のCodeRabbitの指摘）：`run-order.json`は各ケース・各試行番号でAの後にDを実行する固定の順（交互・無作為ではない）。実行の位置や時刻に依存する影響はDの条件の差と区別できず、この記録から順序の効果の大きさは判定できない。結論はこの制約の下で読む。次の比較では順を交互か無作為にし、実際の順を記録する。
 - `followup/detect-feedback.mjs`の事前の確認（PR #1913のCodeRabbitの指摘）：`ASC1874_DETECT_BIN`の相対pathを拒否しない（事前の確認はharnessの起動directory、実行は試行のdirectoryで読むため、相対pathでは費用を使った後に`failed`になりうる）。この測定では絶対path（上の「手順」）を使い、Dの24試行の往復はすべて`delivered`か`empty`で、`failed`・欠測は0。固定のmoduleなので測定の後には変えない。
 - `cases.json`の`scoring`の説明（PR #1913のCodeRabbitの指摘）：`machine`・`recordCount`の文は#1867の写しで、このケース（`expect: "asc"`、`expectReads: []`、`layers/gate-count.json`は無い）に合っていない。採点・判定のcodeはこの文を読まない（判定は`decision-criteria.md`・`../PLAN.md`・`layers/eval.json`）。固定のfileなので測定の後には変えない。
+
+## ownerの決定（2026-11-30）
+
+上の「層3の答えと結論」は記録として残す（内容は変えていない）。ただし、そこに書いた結論「不採用（害）」は**撤回した**。
+
+- 決定1：ownerの盲検の答え（`results/owner-answers.json`）は、ownerの個人的な回答であり、結論に使わない（ownerは「結論に使わない」を選んだ）。
+- 決定2：「最終的にはfable codex と協議して決めればいいと思っている。私の意見は別にどうでもいい。」：層3は、ownerの盲検の代わりに、Fable（`claude-fable-5-2`）とCodexの協議で行う。ownerがFableを名指しし、#1852の決定（良い案どうしの優劣をLLMの一対比較で決めない）をこの評価に限って変えたもの。
+
+扱い：
+
+- `results/owner-answers.json`はtreeから除いた（Gitの履歴には残る。最後の内容は`ab821d81`のtreeにある。履歴は書き換えない）。上の節が参照する`results/owner-answers.json`はこのfileを指す。
+- 撤回した結論の`results/decision.json`は、内容を変えずに`results/decision-withdrawn-owner-answers.json`へ名前を変えた（上の節と「測定の結果」の`decision.json`はこのfileを指す。`gate`・`layer1`・`cost`の部分は層3と関係しないので、新しい結論でも同じ値になる）。新しい結論は`results/decision-layer3-models.json`に置く。
+- 層3の新しい手順は[../PLAN.md](../PLAN.md)の「計画の変更（2026-11-30、層3、ownerの決定）」に、判定を始める前に記録した。判定の規則（判定3・結論）は変えない。
