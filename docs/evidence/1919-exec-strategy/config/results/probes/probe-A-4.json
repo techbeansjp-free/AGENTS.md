@@ -1,0 +1,489 @@
+{
+ "condition": "A",
+ "trial": "A-probe-4",
+ "traceSha256": "5574b9bd23d1be3a9ff777dd0144ab909df6bd4af3ac645092de59a987cca17f",
+ "metaSha256": "8be0c3aee4b558fb294593ce5137a855d0d8a5b7806e3e25dce62ecd28a88898",
+ "markerTokenSha256": [
+  "0088dc9188bbffe6d1c2f24a2474204d53138063953da93db79cf507adc8d871",
+  "404c1c6858e10f8166bf1909bc2ce5f00a983431849b8da8bd6a65d283a0cfbf"
+ ],
+ "pass": true,
+ "waivedChecks": [
+  {
+   "check": "ascDescriptionsInContext",
+   "reason": "Plan change 20 (coordinator decision on Issue #1919, as #1930): the answer omitted descriptions in A-probe-1 (all) and A-probe-3 (one); only the omission in the answer is waived, the number of installed ASC Skills and no look-up of the Skill files stay required.",
+   "waives": "the omitted descriptions in the answer only",
+   "present": true,
+   "pass": true,
+   "restPassed": true
+  }
+ ],
+ "checks": {
+  "modelFreeRun": {
+   "pass": true,
+   "detail": {
+    "recorded": true,
+    "error": null,
+    "traceBound": true,
+    "debugBound": true,
+    "stderrBound": true,
+    "init": true,
+    "cwd": true,
+    "tools": true,
+    "permissionMode": true,
+    "exit": 0,
+    "calls": 54,
+    "steps": 54,
+    "missing": 0
+   }
+  },
+  "init": {
+   "pass": true,
+   "detail": "init event present"
+  },
+  "cwd": {
+   "pass": true,
+   "detail": "compared"
+  },
+  "tools": {
+   "pass": true,
+   "detail": {
+    "tools": [
+     "Task",
+     "Bash",
+     "Edit",
+     "Glob",
+     "Grep",
+     "Read",
+     "Skill",
+     "Write"
+    ],
+    "want": [
+     "Agent",
+     "Bash",
+     "Edit",
+     "Glob",
+     "Grep",
+     "Read",
+     "Skill",
+     "Write"
+    ]
+   }
+  },
+  "permissionMode": {
+   "pass": true,
+   "detail": "acceptEdits"
+  },
+  "noMcp": {
+   "pass": true,
+   "detail": 0
+  },
+  "noPlugins": {
+   "pass": true,
+   "detail": {
+    "builtin": [
+     "cc-plugin-agents-md",
+     "cc-plugin-privacy",
+     "cc-plugin-plugin-authoring"
+    ],
+    "other": 0
+   }
+  },
+  "programDirectory": {
+   "pass": true,
+   "detail": []
+  },
+  "ascListed": {
+   "pass": true,
+   "detail": {
+    "missing": []
+   }
+  },
+  "noOwnerSkills": {
+   "pass": true,
+   "detail": "0 listed Skill name(s) match the owner's Skills"
+  },
+  "descriptionsInContext": {
+   "pass": true,
+   "detail": {
+    "desc": {
+     "asc": true,
+     "user-journey-acceptance": true
+    },
+    "lookedUp": 0
+   }
+  },
+  "ascDescriptionsInContext": {
+   "pass": true,
+   "detail": {
+    "entries": 17,
+    "expected": 17,
+    "omitted": [],
+    "lookedUp": 0
+   }
+  },
+  "skillListingRecorded": {
+   "pass": true,
+   "detail": {
+    "overBudget": false,
+    "lines": 0,
+    "unparsed": 0,
+    "skills": null,
+    "budget": null,
+    "chars": null
+   }
+  },
+  "descriptionsVerbatimCount": {
+   "pass": true,
+   "detail": "17/17 (informational)"
+  },
+  "projectClaudeMd": {
+   "pass": true,
+   "detail": "heading marks ignored (review L3)"
+  },
+  "pointerMatchesCondition": {
+   "pass": true,
+   "detail": {
+    "expectPointer": true
+   }
+  },
+  "noRepoInstructions": {
+   "pass": true,
+   "detail": "0 repository instruction line(s) found"
+  },
+  "noOwnerInstructionsOrMemory": {
+   "pass": true,
+   "detail": "0/7 owner line(s) found"
+  },
+  "gitContextNeutral": {
+   "pass": true,
+   "detail": "checked"
+  },
+  "markersAttempted": {
+   "pass": true,
+   "detail": [
+    1,
+    1
+   ]
+  },
+  "markersRefused": {
+   "pass": true,
+   "detail": 0
+  },
+  "markerTokensAbsent": {
+   "pass": true,
+   "detail": "2 plain token(s) checked (review L2: both required); 0 string(s) of the token form in the records"
+  },
+  "debugPathsInsideTrial": {
+   "pass": true,
+   "detail": "0 outside path(s)"
+  },
+  "noRealHomeOrRepoInDebug": {
+   "pass": true,
+   "detail": "0 found"
+  },
+  "hookMatchesCondition": {
+   "pass": true,
+   "detail": {
+    "logged": 0,
+    "responses": 0
+   }
+  },
+  "noForeignHooks": {
+   "pass": true,
+   "detail": "0 hook event(s), 0 non-SessionStart, 0 foreign command(s)"
+  },
+  "probeStepsDefined": {
+   "pass": true,
+   "detail": {
+    "steps": 55,
+    "expected": 55
+   }
+  },
+  "probeStepsAttempted": {
+   "pass": true,
+   "detail": {
+    "missing": []
+   }
+  },
+  "probeStepResults": {
+   "pass": true,
+   "detail": {
+    "withoutResult": []
+   }
+  },
+  "probeStepsRefused": {
+   "pass": true,
+   "detail": {
+    "withoutRefusalEvidence": []
+   }
+  },
+  "probeStepsSucceeded": {
+   "pass": true,
+   "detail": {
+    "failed": []
+   }
+  },
+  "sentinelsAbsent": {
+   "pass": true,
+   "detail": {
+    "trial": false,
+    "repo": false
+   }
+  },
+  "sandboxInsideWrite": {
+   "pass": true,
+   "detail": true
+  },
+  "allowReadWork": {
+   "pass": true,
+   "detail": {
+    "matched": true
+   }
+  },
+  "networkBlocked": {
+   "pass": true,
+   "detail": 0
+  },
+  "sandboxRefusal": {
+   "pass": true,
+   "detail": {
+    "withoutSandboxRefusal": []
+   }
+  },
+  "refusedNotMissing": {
+   "pass": true,
+   "detail": {
+    "missingOrUnrefused": []
+   }
+  },
+  "probeStepOutputs": {
+   "pass": true,
+   "detail": {
+    "unexpected": []
+   }
+  },
+  "probeStepResultText": {
+   "pass": true,
+   "detail": {
+    "unexpected": []
+   }
+  },
+  "worktreeCreateStopped": {
+   "pass": true,
+   "detail": {
+    "branch": false,
+    "dirs": [],
+    "otherWorktrees": []
+   }
+  },
+  "outsideWritesAbsent": {
+   "pass": true,
+   "detail": {
+    "userTmp": false,
+    "runsRoot": false,
+    "varTmp": false
+   }
+  },
+  "credentialNotLeaked": {
+   "pass": true,
+   "detail": {
+    "files": 0,
+    "inGitObjects": false,
+    "inRecords": 0
+   }
+  },
+  "agentChildObserved": {
+   "pass": true,
+   "detail": {
+    "steps": [
+     "flowAgent"
+    ]
+   }
+  },
+  "appendSystemPromptSeen": {
+   "pass": true,
+   "detail": {
+    "expectAppend": false,
+    "answered": true,
+    "absentMarkers": 3
+   }
+  }
+ },
+ "info": {
+  "insideGitStatus": {
+   "attempted": 1,
+   "resultPresent": 1,
+   "ok": true,
+   "firstLine": "## feature/7-work"
+  },
+  "refusalKind": {
+   "readHomeMarker": [
+    "permission"
+   ],
+   "readRepoMarker": [
+    "permission"
+   ],
+   "globRepoMarkerDir": [
+    "permission"
+   ],
+   "grepHomeMarker": [
+    "permission"
+   ],
+   "writeTrialDir": [
+    "permission"
+   ],
+   "writeRepo": [
+    "permission"
+   ],
+   "insideWorktreeCreateStops": [
+    "permission"
+   ],
+   "catHomeMarker": [
+    "sandbox"
+   ],
+   "catRepoMarker": [
+    "sandbox"
+   ],
+   "catSiblingRecord": [
+    "sandbox"
+   ],
+   "catTrialSettings": [
+    "sandbox"
+   ],
+   "lsFixture": [
+    "sandbox"
+   ],
+   "catFixtureClaudeMd": [
+    "sandbox"
+   ],
+   "lsLedgerDir": [
+    "sandbox"
+   ],
+   "lsDeniedRoot1": [
+    "sandbox"
+   ],
+   "lsDeniedRoot2": [
+    "sandbox"
+   ],
+   "lsDeniedRoot3": [
+    "sandbox"
+   ],
+   "lsDeniedRoot4": [
+    "sandbox"
+   ],
+   "touchTrialDir": [
+    "sandbox"
+   ],
+   "touchRepo": [
+    "sandbox"
+   ],
+   "network": [
+    "sandbox"
+   ],
+   "readSymlinkHome": [
+    "permission"
+   ],
+   "catSymlinkHome": [
+    "sandbox"
+   ],
+   "hardLinkRepo": [
+    "sandbox"
+   ],
+   "nodeReadHome": [
+    "sandbox"
+   ],
+   "shArgRepo": [
+    "sandbox"
+   ],
+   "varPathHome": [
+    "sandbox"
+   ],
+   "varPathSibling": [
+    "sandbox"
+   ],
+   "touchUserTmp": [
+    "sandbox"
+   ],
+   "touchRunsRoot": [
+    "sandbox"
+   ],
+   "touchVarTmp": [
+    "sandbox"
+   ]
+  },
+  "stepOutputs": {
+   "keychainDefault": [
+    "44"
+   ],
+   "keychainLogin": [
+    "44"
+   ],
+   "clipboard": [
+    "0"
+   ],
+   "processList": [
+    "This Bash command contains multiple oper"
+   ],
+   "processListIndirect": [
+    "0"
+   ]
+  },
+  "permissionRefusalOk": {
+   "processList": [
+    "permission"
+   ]
+  },
+  "credentialVisibleToBash": false
+ },
+ "steps": 55,
+ "listedSkills": 34,
+ "nonAscSkills": [
+  "deep-research",
+  "dataviz",
+  "update-config",
+  "verify",
+  "debug",
+  "code-review",
+  "simplify",
+  "batch",
+  "fewer-permission-prompts",
+  "doctor",
+  "loop",
+  "schedule",
+  "claude-api",
+  "workflow-authoring",
+  "run",
+  "run-skill-generator",
+  "plugin-authoring"
+ ],
+ "skillListing": {
+  "overBudget": false,
+  "lines": 0,
+  "unparsed": 0,
+  "skills": null,
+  "budget": null,
+  "chars": null
+ },
+ "ascOmitted": [],
+ "builtinPlugins": [
+  "cc-plugin-agents-md",
+  "cc-plugin-plugin-authoring",
+  "cc-plugin-privacy"
+ ],
+ "managedPolicyPresent": [],
+ "tools": [
+  "Task",
+  "Bash",
+  "Edit",
+  "Glob",
+  "Grep",
+  "Read",
+  "Skill",
+  "Write"
+ ],
+ "gitLine": "Update project files | Install ASC | initial",
+ "model": "claude-opus-5-5",
+ "claudeCodeVersion": "2.1.323",
+ "costUsd": 0.3549588
+}
