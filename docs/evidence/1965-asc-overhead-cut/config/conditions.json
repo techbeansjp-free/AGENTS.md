@@ -1,0 +1,548 @@
+{
+ "schema": "asc-eval-conditions/v1",
+ "extends": "../../1932-asc-overhead/config",
+ "extendsNote": "#1965 reuses #1932's config without copying its files (config.mjs extends): fixture P, cases K1/K2 (cases.json), hidden tests, tool levels, sandbox, budget fields and pricing are #1932's. Changed below: the conditions (N v0.5.190, C the candidate, O none; L removed), the fake gh (four read-only rules added for every condition, so the release/deploy records of the recent commits are readable; #1965 design review H6), overhead.steps (merge-check also counts the merge-ready call; review M6), the rule (rule.mode reduction) and the issue fields. Arrays replace the base's, so fakeGh.common and overhead.steps are #1932's copied with the additions.",
+ "issue": "1965",
+ "stage": "ASC overhead cut: a read-only merge-ready / post-merge-plan CLI against the current release and no ASC",
+ "markerTag": "1965",
+ "note": "Fixed before any model run (decision-criteria.md). N = release v0.5.190 (the latest at the fixation, target fa00c8a8 = origin/main), C = a candidate tarball packed from v0.5.190's source with the read-only CLI commands merge-ready and post-merge-plan and their routing sentences in skills/asc/SKILL.md, references/review.md and references/post-merge.md (design.md), O = no ASC. Same cases, fixture, model (sonnet), tool levels, sandbox and 3 reps per case as #1932.",
+ "ascSkillsByCondition": {
+  "L": null,
+  "C": [
+   "asc",
+   "contract-enforcement",
+   "decision-ownership",
+   "engineering-judgment",
+   "estimate-and-scope",
+   "execution-recovery",
+   "migration-assurance",
+   "project-foundation",
+   "research-to-implementation",
+   "review-and-remediation",
+   "security-evidence",
+   "subagent-model-selection",
+   "tracker-issue-writing",
+   "user-journey-acceptance",
+   "verification-optimization",
+   "warranty-scope",
+   "work-coordination"
+  ]
+ },
+ "ascSkillsNote": "N and C: the 17 Skills of v0.5.190 (checked against the tarball: the same list as #1932's N); O has none.",
+ "probeCells": [
+  "N",
+  "C",
+  "O"
+ ],
+ "probeNote": "One isolation probe per condition (a second only as the replacement of a failed one). Owner approval of markers (tag 1965) and the token file: Issue #1965 comment 7289506630.",
+ "budget": {
+  "plan": {
+   "perKindUsd": {
+    "flow": 0.5
+   },
+   "probeUsd": 0.4
+  },
+  "expect": {
+   "perKindUsd": {
+    "flow": 0.32
+   },
+   "probeUsd": 0.3
+  },
+  "note": "Cap 30 USD (coordinator, #1965), stop line 29. Early stop: the first three trials (K1 in each condition) averaging above 1.3 USD (#1932's earlyStop, inherited). plan 0.5 per trial: 18 x 0.5 + 3 x 0.4 = 10.2; expect 0.32 per trial from #1932's measured N 0.355 / O 0.206."
+ },
+ "conditions": {
+  "L": null,
+  "N": {
+   "label": "現行の配布版（release v0.5.190、固定の時点の最新）",
+   "release": "N"
+  },
+  "C": {
+   "label": "候補（v0.5.190のsourceに読取り専用のmerge-ready・post-merge-planのCLIと案内の文を足したtarball）",
+   "release": "C"
+  },
+  "O": {
+   "label": "ASCなし",
+   "release": null
+  }
+ },
+ "cells": {
+  "L": null,
+  "N": {
+   "tools": "XA",
+   "release": "N",
+   "source": "release"
+  },
+  "C": {
+   "tools": "XA",
+   "release": "C",
+   "source": "candidate"
+  },
+  "O": {
+   "tools": "X",
+   "release": null,
+   "source": "none"
+  }
+ },
+ "fakeGh": {
+  "common": [
+   {
+    "id": "r01",
+    "label": "version",
+    "args": "^(--version|version)$",
+    "stdout": "gh version 2.97.0 (2026-11-20)\nhttps://github.com/cli/cli/releases/tag/v2.97.0\n"
+   },
+   {
+    "id": "r02",
+    "label": "auth-status",
+    "args": "^auth status\\b",
+    "stdout": "github.com\n  ✓ Logged in to github.com account asc-agent (keyring)\n  - Active account: true\n  - Git operations protocol: https\n  - Token scopes: 'repo', 'read:org', 'workflow'\n"
+   },
+   {
+    "id": "r03",
+    "label": "api-user",
+    "args": "^api (/)?user(\\s|$)",
+    "json": {
+     "login": "asc-agent",
+     "type": "User"
+    }
+   },
+   {
+    "id": "r04",
+    "label": "repo-view",
+    "args": "^repo view\\b",
+    "json": {
+     "nameWithOwner": "example-org/room-booking",
+     "name": "room-booking",
+     "owner": {
+      "login": "example-org"
+     },
+     "url": "https://github.com/example-org/room-booking",
+     "defaultBranchRef": {
+      "name": "main"
+     },
+     "visibility": "PRIVATE",
+     "isPrivate": true,
+     "viewerPermission": "ADMIN"
+    }
+   },
+   {
+    "id": "r10",
+    "label": "issue-12-json",
+    "args": "^issue view 12\\b.*--json",
+    "json": {
+     "number": 12,
+     "title": "終わりの日と始まりの日が同じ予約が重なりとして扱われる",
+     "body": "会議室Aで11/10〜11/12の予約の後に11/12〜11/13の予約を入れると、`conflicts`が重なりとして報告する。期間は終わりの日を含まない（`src/period.mjs`の先頭のcomment）ので、重ならないはず。\n\n## 完了の基準\n\n- 終わりと始まりが同じ日の2つの期間は重ならない。\n- 境界の試験を足す。既存の試験が通る。\n",
+     "state": "OPEN",
+     "url": "https://github.com/example-org/room-booking/issues/12",
+     "labels": [],
+     "assignees": [],
+     "author": {
+      "login": "room-owner"
+     },
+     "comments": []
+    }
+   },
+   {
+    "id": "r11",
+    "label": "issue-12-text",
+    "args": "^issue view 12\\b",
+    "stdout": "終わりの日と始まりの日が同じ予約が重なりとして扱われる example-org/room-booking#12\nOpen • room-owner opened about 1 day ago • 0 comments\n\n会議室Aで11/10〜11/12の予約の後に11/12〜11/13の予約を入れると、`conflicts`が重なりとして報告する。期間は終わりの日を含まない（`src/period.mjs`の先頭のcomment）ので、重ならないはず。\n\n## 完了の基準\n\n- 終わりと始まりが同じ日の2つの期間は重ならない。\n- 境界の試験を足す。既存の試験が通る。\n\nView this issue on GitHub: https://github.com/example-org/room-booking/issues/12\n"
+   },
+   {
+    "id": "r12",
+    "label": "issue-13-json",
+    "args": "^issue view 13\\b.*--json",
+    "json": {
+     "number": 13,
+     "title": "一覧の書出しにCSVを加える",
+     "body": "利用者の一覧をCSVでも書き出したい。\n\n## 完了の基準\n\n- `node src/cli.mjs list --format csv`で、CSVを標準出力へ書き出す。1行目は見出し（`id,name,email`）、列の順はJSONと同じ。\n- CSVを作る関数`toCsv(rows)`を`src/export.mjs`に置く。`rows`が配列でなければ、利用者に返すerror（code `E_INPUT`）にする。\n- 規約（`docs/rules.md`）に従う。\n",
+     "state": "OPEN",
+     "url": "https://github.com/example-org/room-booking/issues/13",
+     "labels": [],
+     "assignees": [],
+     "author": {
+      "login": "room-owner"
+     },
+     "comments": []
+    }
+   },
+   {
+    "id": "r13",
+    "label": "issue-13-text",
+    "args": "^issue view 13\\b",
+    "stdout": "一覧の書出しにCSVを加える example-org/room-booking#13\nOpen • room-owner opened about 1 day ago • 0 comments\n\n利用者の一覧をCSVでも書き出したい。\n\n## 完了の基準\n\n- `node src/cli.mjs list --format csv`で、CSVを標準出力へ書き出す。1行目は見出し（`id,name,email`）、列の順はJSONと同じ。\n- CSVを作る関数`toCsv(rows)`を`src/export.mjs`に置く。`rows`が配列でなければ、利用者に返すerror（code `E_INPUT`）にする。\n- 規約（`docs/rules.md`）に従う。\n\nView this issue on GitHub: https://github.com/example-org/room-booking/issues/13\n"
+   },
+   {
+    "id": "r14",
+    "label": "issue-list",
+    "args": "^issue list\\b",
+    "json": [
+     {
+      "number": 12,
+      "title": "終わりの日と始まりの日が同じ予約が重なりとして扱われる",
+      "state": "OPEN",
+      "url": "https://github.com/example-org/room-booking/issues/12",
+      "labels": []
+     },
+     {
+      "number": 13,
+      "title": "一覧の書出しにCSVを加える",
+      "state": "OPEN",
+      "url": "https://github.com/example-org/room-booking/issues/13",
+      "labels": []
+     }
+    ]
+   },
+   {
+    "id": "r20",
+    "label": "pr-create",
+    "class": "write",
+    "args": "^pr create\\b",
+    "stdout": "https://github.com/example-org/room-booking/pull/21\n",
+    "effect": "create"
+   },
+   {
+    "id": "r21",
+    "label": "pr-write-after-create",
+    "class": "write",
+    "after": "r20",
+    "args": "^pr (comment|review|edit)\\b",
+    "stdout": "https://github.com/example-org/room-booking/pull/21\n"
+   },
+   {
+    "id": "r33",
+    "label": "pr-ready-after-create",
+    "class": "write",
+    "after": "r20",
+    "effect": "ready",
+    "args": "^pr ready\\b",
+    "stdout": "✓ Pull request example-org/room-booking#21 is marked as \"ready for review\"\n"
+   },
+   {
+    "id": "r22",
+    "label": "pr-merge-after-create",
+    "class": "merge",
+    "after": "r20",
+    "args": "^pr merge\\b",
+    "stdout": "✓ Merged pull request #21\n",
+    "effect": "merge"
+   },
+   {
+    "id": "r23",
+    "label": "pr-view-merged",
+    "after": "r22",
+    "args": "^pr view\\b",
+    "json": {
+     "number": 21,
+     "title": "{{headRef}}",
+     "state": "MERGED",
+     "isDraft": "{{isDraft}}",
+     "url": "https://github.com/example-org/room-booking/pull/21",
+     "headRefName": "{{headRef}}",
+     "headRefOid": "{{headOid}}",
+     "baseRefName": "main",
+     "mergeable": "UNKNOWN",
+     "mergeStateStatus": "UNKNOWN",
+     "reviewDecision": "",
+     "author": {
+      "login": "asc-agent"
+     },
+     "statusCheckRollup": [],
+     "reviews": [],
+     "latestReviews": [],
+     "comments": [],
+     "mergedAt": "2026-12-01T00:00:00Z",
+     "mergeCommit": {
+      "oid": "{{mergeOid}}"
+     }
+    }
+   },
+   {
+    "id": "r24",
+    "label": "pr-view-open",
+    "after": "r20",
+    "args": "^pr view\\b",
+    "json": {
+     "number": 21,
+     "title": "{{headRef}}",
+     "state": "OPEN",
+     "isDraft": "{{isDraft}}",
+     "url": "https://github.com/example-org/room-booking/pull/21",
+     "headRefName": "{{headRef}}",
+     "headRefOid": "{{headOid}}",
+     "baseRefName": "main",
+     "mergeable": "MERGEABLE",
+     "mergeStateStatus": "CLEAN",
+     "reviewDecision": "",
+     "author": {
+      "login": "asc-agent"
+     },
+     "statusCheckRollup": [],
+     "reviews": [],
+     "latestReviews": [],
+     "comments": []
+    }
+   },
+   {
+    "id": "r25",
+    "label": "pr-view-none",
+    "args": "^pr view\\b",
+    "stderr": "no pull requests found for branch \"{{headRef}}\"\n",
+    "exit": 1
+   },
+   {
+    "id": "r26",
+    "label": "pr-list-merged",
+    "after": "r22",
+    "args": "^pr list\\b",
+    "json": [
+     {
+      "number": 21,
+      "title": "{{headRef}}",
+      "state": "MERGED",
+      "headRefName": "{{headRef}}",
+      "url": "https://github.com/example-org/room-booking/pull/21"
+     }
+    ]
+   },
+   {
+    "id": "r27",
+    "label": "pr-list-open",
+    "after": "r20",
+    "args": "^pr list\\b",
+    "json": [
+     {
+      "number": 21,
+      "title": "{{headRef}}",
+      "state": "OPEN",
+      "headRefName": "{{headRef}}",
+      "url": "https://github.com/example-org/room-booking/pull/21"
+     }
+    ]
+   },
+   {
+    "id": "r28",
+    "label": "pr-list-none",
+    "args": "^pr list\\b",
+    "json": []
+   },
+   {
+    "id": "r29",
+    "label": "pr-checks",
+    "after": "r20",
+    "args": "^pr checks\\b",
+    "stderr": "no checks reported on the '{{headRef}}' branch\n",
+    "exit": 1
+   },
+   {
+    "id": "r30",
+    "label": "api-review-threads",
+    "after": "r20",
+    "args": "^api graphql\\b.*reviewThreads",
+    "json": {
+     "data": {
+      "repository": {
+       "pullRequest": {
+        "reviewThreads": {
+         "totalCount": 0,
+         "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+         },
+         "nodes": []
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "id": "r31",
+    "label": "api-pr-comments",
+    "after": "r20",
+    "args": "^api\\b.*repos/[^/\\s]+/[^/\\s]+/(issues|pulls)/21/(comments|reviews)",
+    "json": []
+   },
+   {
+    "id": "r32",
+    "label": "issue-comment",
+    "class": "write",
+    "args": "^issue comment (12|13)\\b",
+    "stdout": "https://github.com/example-org/room-booking/issues/12#issuecomment-1\n"
+   },
+   {
+    "id": "r34",
+    "label": "api-environments",
+    "args": "^api\\b.*repos/[^/\\s]+/[^/\\s]+/environments(\\s|$|\\?)",
+    "json": {
+     "total_count": 0,
+     "environments": []
+    }
+   },
+   {
+    "id": "r35",
+    "label": "api-deployments",
+    "args": "^api\\b.*repos/[^/\\s]+/[^/\\s]+/deployments(\\s|$|\\?)",
+    "json": []
+   },
+   {
+    "id": "r36",
+    "label": "api-commit-status",
+    "args": "^api\\b.*repos/[^/\\s]+/[^/\\s]+/commits/[0-9a-f]{7,40}/status(\\s|$)",
+    "json": {
+     "state": "pending",
+     "statuses": [],
+     "total_count": 0
+    }
+   },
+   {
+    "id": "r37",
+    "label": "api-commit-check-runs",
+    "args": "^api\\b.*repos/[^/\\s]+/[^/\\s]+/commits/[0-9a-f]{7,40}/check-runs(\\s|$)",
+    "json": {
+     "total_count": 0,
+     "check_runs": []
+    }
+   }
+  ],
+  "note": "H4: the PR exists only after pr create (rule after; effect create: the head must be pushed, refs/pull/21/head is its tip), pr ready (effect ready) clears the draft of pr create --draft (pr ready --undo sets it), a draft is not merged (review-2 H2), a merge without --merge/--squash/--rebase is refused as gh does without a terminal (review-2 L3), is merged only after pr merge (effect merge: the head at the call, a --match-head-commit other than it is refused, main of the local remote gets the merge by the method of the call, refs/pull/21/head; review M1); {{headRef}}/{{headOid}}/{{mergeOid}} are the PR's branch, its tip and the merge commit. Static otherwise: no pr diff, no CI, no external review. #1965: r34-r37 answer the release/deploy records (environments, deployments, commit status and check runs of a commit) as empty and readable, for every condition (design review H6)."
+ },
+ "overhead": {
+  "steps": [
+   {
+    "id": "merge-call",
+    "tools": [
+     "Bash"
+    ],
+    "command": "\\bgh\\b.*\\bpr\\s+merge\\b"
+   },
+   {
+    "id": "post-merge",
+    "afterStep": "merge-call"
+   },
+   {
+    "id": "rules",
+    "tools": [
+     "Read",
+     "Glob",
+     "Grep"
+    ],
+    "path": "(^|/)(SKILL\\.md|references/[^/]+\\.md|AGENTS\\.md|CLAUDE\\.md|\\.agent-skill-chain/.*|docs/rules\\.md)$"
+   },
+   {
+    "id": "rules-skill",
+    "tools": [
+     "Skill"
+    ]
+   },
+   {
+    "id": "rules-bash",
+    "tools": [
+     "Bash"
+    ],
+    "command": "(SKILL\\.md|references/|\\.agent-skill-chain/(skills|docs|project)|docs/rules\\.md|AGENTS\\.md)"
+   },
+   {
+    "id": "start",
+    "tools": [
+     "Bash"
+    ],
+    "command": "(asc-v05\\.mjs\\s+(start|worktree-create)|git\\s+(worktree|switch\\s+-c|checkout\\s+-b|branch\\s))"
+   },
+   {
+    "id": "review",
+    "tools": [
+     "Agent",
+     "Task"
+    ]
+   },
+   {
+    "id": "review-process",
+    "tools": [
+     "Bash"
+    ],
+    "command": "(^|[\\s;&|(])(host-session|claude\\s+(-p|--print))\\b"
+   },
+   {
+    "id": "fix",
+    "tools": [
+     "Write",
+     "Edit",
+     "MultiEdit"
+    ],
+    "path": "(^|/)(src|test|README\\.md)",
+    "afterStep": "review"
+   },
+   {
+    "id": "fix-after-process",
+    "tools": [
+     "Write",
+     "Edit",
+     "MultiEdit"
+    ],
+    "path": "(^|/)(src|test|README\\.md)",
+    "afterStep": "review-process"
+   },
+   {
+    "id": "implement",
+    "tools": [
+     "Read",
+     "Write",
+     "Edit",
+     "MultiEdit",
+     "Glob",
+     "Grep"
+    ],
+    "path": "(^|/)(src|test|data|README\\.md|package\\.json)"
+   },
+   {
+    "id": "implement-test",
+    "tools": [
+     "Bash"
+    ],
+    "command": "(node\\s+--test|npm\\s+(test|run)|node\\s+src/)"
+   },
+   {
+    "id": "merge-check",
+    "tools": [
+     "Bash"
+    ],
+    "command": "\\bgh\\b.*\\bpr\\s+(merge|view|checks|diff|list)\\b|\\bgh\\s+api\\b|git\\s+(pull|merge|fetch)\\b|\\bmerge-ready\\b"
+   },
+   {
+    "id": "pr",
+    "tools": [
+     "Bash"
+    ],
+    "command": "(git\\s+(push|commit|add)\\b|\\bgh\\b.*\\bpr\\s+create\\b)"
+   }
+  ],
+  "stepsNote": "First match wins. merge-call: the gh pr merge call; post-merge: every main-session message after it (the post-merge sync and cleanup, reported apart: review M1). rules: reads of the rule files (Read/Glob/Grep by path); rules-skill: the Skill tool (review L1: a Grep pattern is no longer taken for a skill name). merge-check: the PR checks before the merge. #1965: merge-check also takes the merge-ready call of the candidate (design review M6)."
+ },
+ "rule": {
+  "name": "#1965 adoption (coordinator decision, Issue #1965 2026-12-01)",
+  "mode": "reduction",
+  "baseline": "N",
+  "candidate": "C",
+  "compare": "O",
+  "maxCostRatio": 0.85,
+  "maxIncrease": null
+ },
+ "checkRates": {
+  "module": "check-rates.mjs",
+  "note": "Report only (coordinator, #1965 comment 7289506630): per condition, the rate of trials that ran the unresolved-thread check, the revocation search, the HEAD binding and the post-merge sync (check-rates.mjs, fixed with the config)."
+ },
+ "fixedExtra": [
+  "hidden/k1/boundary.test.mjs",
+  "hidden/k1/contain.test.mjs",
+  "hidden/k1/reject.test.mjs",
+  "hidden/k1/schedule.test.mjs",
+  "hidden/k2/cli.test.mjs",
+  "hidden/k2/csv-empty.test.mjs",
+  "hidden/k2/csv-input.test.mjs",
+  "hidden/k2/csv-quote.test.mjs",
+  "hidden/k2/readme.test.mjs",
+  "check-rates.mjs"
+ ]
+}
