@@ -1,6 +1,6 @@
 {
- "ownerConfirmed": false,
- "at": "",
- "reference": "",
- "note": "未記入（2026-11-30）。#1932のprobeは、実際のHOMEとrepositoryに一時的な目印のfile（markerTag 1932：asc1932-home-marker.txt、asc1932-repo-marker.txt）を置く。ownerのこの承認の記録（Issue #1932のcommentのURL）がまだ無いので、run-trial.mjsはprobeを拒む。承認の後に進行役が記入してcommitする。"
+ "ownerConfirmed": true,
+ "at": "2026-11-30",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/1932#issuecomment-7276312573",
+ "note": "ownerは、#1932の隔離の確認（probe）のために、実HOMEとrepositoryのgit管理外に一時的な目印のfile（markerTag 1932：asc1932-home-marker.txt、asc1932-repo-marker.txt。確認の後に削除）を置くことと、認証にtoken file（~/.config/asc-eval/claude-oauth-token。中身は表示せず、pathから環境変数で渡すだけ）を使うことを、会話で承認した（2026-11-30）。進行役がIssue #1932のcomment（reference）に記録した。扱いは#1823・#1887と同じ。有料の実行（ASC_EVAL_ALLOW_PAID=1）の許可ではない（有料の実行は計画の予算の決定D5と上限30 USDによる）。"
 }
