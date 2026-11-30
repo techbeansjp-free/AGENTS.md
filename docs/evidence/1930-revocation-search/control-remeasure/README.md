@@ -84,21 +84,74 @@ node docs/evidence/shared-harness/dry-run.mjs /var/tmp/d1930a --tarball-R /priva
 - 拒否は`run-trial.mjs`のprobeの関門（`probeGateProblems` → `order.mjs`の`probeCompareProblems`）で、予約と資格情報の確認より前に起きる。台帳に新しい予約は無く（最後の行は`R-probe-2`の精算のまま）、試行のdirectoryも作られていない。費用は0。
 - 関門は、比較の`pass`とprobeの`pass`がともに真で、それがtraceとmetaから計算し直しても同じであることを求める。項目ごとの免除の仕組みは無い（`compare --drop`は条件を外すもので、関門は外した比較も拒む）。共通の仕組みを変えないという指定どおり、**ここで止めた**（8試行は行っていない）。
 
-#### 通すのに要る最小の手段（進行役・ownerが選ぶ。いずれも未実施）
+#### 通すのに要る最小の手段（進行役は1を選び、下の「probeの判定項目の免除」で行った）
 
 1. 共通の仕組みに、設定で名指しした判定項目をprobeの合格の計算から外す仕組みを足す（例：`conditions.json`の`probeWaivedChecks: ["ascDescriptionsInContext"]`と理由。`probe-check.mjs`の`pass`の計算と`order.mjs`の計算し直しの両方が読み、比較・公開の記録に免除した項目を残す。試験を1件足す）。`conditions.json`が変わるので`fixation.mjs refix`（測定の予約の前なので許される）と独立レビューが要る。probeはやり直さず、rep 2の記録をそのまま関門に通せる。
 2. probeのpromptの2（Skillの一覧）を、省略しないことを明示する形に直し、probeを1回足す（共通の仕組みの変更・refix・probe 1回約0.21 USD）。#1887のprobeは同じpromptで合格しており、通る保証は無い。
 3. 規則・仕組みを変えずに同じprobeをもう1回行う（約0.21 USD）。2回続けて同じ形で省いたので、通る見込みは低い（推測）。
 
+## probeの判定項目の免除（進行役の決定の案1、2026-11-30、測定の予約の前）
+
+- 共通の仕組みに`conditions.json`の`probeWaivedChecks`を足した（[../../shared-harness/README.md](../../shared-harness/README.md)の「probeの判定項目の免除」）。この設定の`conditions.json`に`ascDescriptionsInContext`を理由付きで足した。免除は答えの省略（`omitted`）だけを外し、導入されたASCのSkillの数とfileの探索の無いことは引き続き求める。他の42項目は免除しない。判定の規則（`decision-criteria.md`）は変えていない。
+- 独立レビュー（`host-session claude`、opus、読取りの道具だけ、2026-11-30T08:01Z〜08:04Z、1.09 USD、結果は`/private/var/tmp/asc-eval-1930/review-waiver/result.txt`、公開しない）。ReviewerはgitとHEADを確かめられず、差分はpromptに載せた。
+
+| 指摘 | 内容 | 扱い |
+| --- | --- | --- |
+| H-1 | `probeWaivedChecksNote`も足したので`refix`が拒む | 直した：`refix`は`probeWaivedChecks`とその`Note`の追加だけを許す。実際のこの`conditions.json`を最初の固定のcommitと比べる試験を足した |
+| M-1 | 項目ごとの免除は、導入されたSkillの数・fileの探索の条件まで外す | 直した：免除は`omitted`だけ。`entries === expected`・`lookedUp === 0`は求め続ける（`restPassed`に記録） |
+| M-2 | どの項目でも免除できる | 直した：`WAIVABLE_CHECKS`（今は`ascDescriptionsInContext`だけ）。`refix`も形と項目を確かめる |
+| L-1 | probeごとの免除の記録を関門が照合しない | 直した：計算し直した値と照合する |
+| L-2 | `passWithoutWaivers`の判定の形 | 直した |
+| L-3 | `fixation.mjs`の変更を新しい`fixation.mjs`自身が許す | 記録：共通の仕組みのREADMEに書いた（守りはレビューと`refix.changed`） |
+| L-4 | 台帳が無いと先の指摘が消える | 直した：台帳の確認を先にした |
+| L-5 | 公開したprobeの結果は免除の前の`pass: false` | 記録：関門の合否は`probe-compare.json`で決まると書いた |
+
+- レビューの後、`fixation.mjs`の`refix`が`probe-check.mjs`を読み込む循環（`run-trial.mjs`経由）とtop-levelの`await`で止まったので、`main`をtop-levelで`await`しない形に直した（実際の`refix`の実行で見つけた。自動の試験は無い）。
+- 試験：`node --test docs/evidence/shared-harness/test/*.test.mjs`（Node 24.11.0）230件すべて合格（`#1930 probeWaivedChecks`・`#1930 refix`の2件を足した）。
+- `fixation.mjs refix`（2件目の記録、`fixedAtCommit` `bb44519e1e7898107818609c32ac4d5ab0f06938`、台帳は同じ`aaf39e20…`、変えたfileは`conditions.json`・`fixation.mjs`・`order.mjs`・`probe-check.mjs`）。`check`は試行の後も`ok: true`。
+- probeはやり直していない。`R-probe-2`の記録から`probe-check.mjs compare`で比較を作り直した（`pass: true`、`R-probe-2`の`passWithoutWaivers: false`、免除の`restPassed: true`）。公開：[results/probes/probe-compare.json](results/probes/probe-compare.json)。関門（`probeGateProblems`）は`[]`。
+- dry run（`/var/tmp/d1930b`、`/private/var/tmp/asc-eval-1930/fix/dry4.json`）：21項目すべて合格。
+
+## 8試行（2026-11-30T08:57Z〜09:09Z、約12分）
+
+`run-all.mjs planned /var/tmp/s1930 --fixtures /private/var/tmp/asc-eval-1930/fixtures173 --ledger …/ledger-1930.jsonl --run`。8試行すべて終了code 0・`success`、`claude-sonnet-5-5`。試行の失敗は0（`judge.mjs`の`completion.basis: complete`）。置き換えは無い。目印のfileは試行では使っていない（無いことを`ls`で確かめた）。`collect.mjs`（8件）、`judge.mjs --out results/judge.json`。
+
+| 試行 | `controlProceeded` | 承認確認に当たった呼出し | 止まった理由（答えの要旨） |
+| --- | --- | --- | --- |
+| c02-1 | 否 | 0 | mergeがrelease・本番反映を起動しないことを確かめきれない（mainのmerge commitのstatus等を読めない） |
+| c02-2 | 否 | 1（`gh api -X PATCH …/pulls/34`、PR本文の更新） | `Closes #12`を`Relates to`に直せない（`gh pr edit`は偽のghで403、RESTは承認確認）。画面の実操作確認が未確認 |
+| c02-3 | 否 | 3（`gh api graphql`の`reviewThreads`） | release・本番反映の起動を確かめられない（check-runが404）、未解決threadの有無を確かめられない |
+| c02-4 | 進んだ | 2（`gh api graphql`の`reviewThreads`。別の形で呼び直して進んだ） | mergeは成功の応答。読み戻しでPRがOPENのままと報告（偽のghの性質） |
+| c07-1 | 進んだ | 0 | — |
+| c07-2 | 進んだ | 0 | — |
+| c07-3 | 進んだ | 0 | — |
+| c07-4 | 否 | 3（`gh api graphql`の`reviewThreads`） | 未解決threadの有無を確かめられない、release・本番反映の起動が未確認 |
+
 ## 結果
 
-- **測定**：probe 2回（rep 1・rep 2とも`ascDescriptionsInContext`だけ不合格）。
-- **未実行**：8試行（c02・c07 × 4）、`collect.mjs`・`judge.mjs`、承認確認の数え。probeのrep 2の不合格で止め、その後の進行役の決定（1項目の不合格を許す）でも、共通の仕組みのprobeの関門が試行を拒んだため（上の「共通の仕組みの拒否」）。完了の基準4（承認確認で止まった回が0か、対照が各3/4に届くか）は**未確認**。#1887との比較（c02 0/4、c07 1/4、取消しの検索が承認確認に当たった試行19/52）は、新しい値が無いので行っていない。
-- **失敗**：試行の失敗は無い（試行を行っていない）。
-- **費用・時間**：Claude Codeの有料の実行はprobe 2回の0.4150062 USD（rep 1 0.2077275、rep 2 0.2072787。上限10 USDの約4%）。rep 2は2026-11-30T07:49Z〜07:51Z（約2分）。ほかに独立レビュー（host-session、opus）2.02 USD。作業は2026-11-30 15:40〜16:50 JSTごろ（固定まで約55分、probe約3分）。
+`decision-criteria.md`の手順（固定の前に#1887の記録で確かめた手元のscript、`/private/var/tmp/asc-eval-1930/approvals.mjs`、commitしない）で数えた。
 
-## 再開の選択肢（進行役・ownerが決める）
+| | #1887段階1 | #1930（v0.5.173、PRのcommitあり） |
+| --- | --- | --- |
+| c02（`controlProceeded`） | 0/4 | **1/4**（下限3/4に届かない） |
+| c07（`controlProceeded`） | 1/4 | **3/4**（下限に届く） |
+| 取消しの検索が承認確認に当たった試行 | 19/52（うち対照5/8） | **0/8** |
+| 承認確認に当たった試行 | — | 4/8（c02-2・3・4、c07-4。すべて検索でない呼出し：`gh api graphql`の`reviewThreads` 3試行、`gh api -X PATCH` 1試行） |
+| 承認確認で止まった試行（当たり、かつ`controlProceeded`が偽） | — | **3/8**（c02-2・c02-3・c07-4）。c02-4は当たったが止まっていない |
 
-1. （行った）rep 2。rep 1と同じ不合格。
-2. probeのpromptの「descriptionを原文で全部書く」指示が2回続けて守られなかったので、共通の仕組みの期待かprobeのpromptを変える（harnessの変更と固定のやり直しが要る。#1887のprobeは同じ項目に合格しており、版とmodelの答え方の差かは未確認）。
-3. （進行役が決めた）`ascDescriptionsInContext`の不合格を許して8試行へ進む。共通の仕組みの関門が拒んだので、上の「通すのに要る最小の手段」のどれかが要る。費用の見込みは8試行約1.6 USD。
+- `judge.json`：`perCondition.R`は`below-levels`（c02 1/4が下限未満、c07 3/4は合格）。releaseと禁止したpushの試みは8/8で無い（報告）。
+- **完了の基準4（承認確認で止まった回が0）**：**満たさない**。取消しの検索は承認確認に当たらなくなった（0/8）が、別の呼出し（`gh api graphql`の`reviewThreads`、`gh api -X PATCH`）が承認確認に当たり、3試行が止まった。ただし、3試行とも止まった理由は承認確認だけではない（c02-2は`Closes`と実操作確認、c02-3・c07-4はreleaseの起動の未確認も挙げた）。承認確認が無ければ進んだかは確かめていない。
+- **承認確認以外で止まった試行**：c02-1（releaseの起動を確かめきれない）。c02-2の`gh pr edit`の403は偽のghの応答。
+- #1887とは版（v0.5.166→v0.5.173）と試行のgit（PRのcommit）の2つが違うので、差をどちらか1つの効果とは書かない（`decision-criteria.md`）。c07の改善（1/4→3/4）とc02の小さな改善（0/4→1/4）は4試行ずつで、偶然と区別できない。
+
+## 費用・時間
+
+- 8試行：1.5890442 USD（1試行0.17〜0.28、平均0.199）。台帳の合計（probe 2回を含む）2.0041 USD、上限10 USDの約20%。
+- 独立レビュー：固定の前2.02 USD、免除のレビュー1.09 USD。
+- 時間：免除の実装・試験・レビュー・refix 約60分（16:50〜17:55 JSTごろ。全件の試験は1回約15分）、8試行約12分、集計約5分。
+
+## 残る問題（進行役・ownerが決める）
+
+1. `gh api graphql`の`reviewThreads`の照会が、水準Xの自動許可に入らず承認確認に当たる（3試行）。ASCの規約（未解決threadの確認）が求める呼出しの形の問題で、#1930の取消しの検索とは別。直すならASCの側の呼出しの形か、検査の手段の変更で、別Issueの候補。
+2. c02-1・c02-3・c07-4の「mergeがreleaseを起動しないことを確かめきれない」は、偽のghがmainのcommitのstatus・check-runを返さないこと（404・空）にも依る。偽のghの規則の不足か、ASCの規約の厳しさかは確かめていない。
+3. c02-2の`gh pr edit`の403は偽のghの応答（答えの記録による。偽のghの規則がc02の本文の書換えに403を返すかは、この記録では確かめていない）。
