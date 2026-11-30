@@ -1,0 +1,9 @@
+{
+ "files": {
+  "trials.json": "ac4cab02410f8a91f7c4de89c1704e594e65611f471c424deca4d225c55e2538",
+  "runs.json": "c5af10d031296ea54eef6126908c8edf502112f35764256c97ca1d572d25a881",
+  "ledger.jsonl": "0271aeb5d61216c08184c5e847178203e5632e784f421e83fbc755ae14e3cafe"
+ },
+ "rawRunsSha256": "4cd4c4dab1e13ef474433f7ae45a9943e6b7752cb74d36a48c452e8ff7a9fba5",
+ "note": "sha256 of the published files; rawRunsSha256 identifies the raw records kept outside the repository (sha256 of \"<trial> <raw trace sha256> <raw meta sha256>\\n\" over the trials in name order)."
+}
