@@ -55,5 +55,6 @@ test('a gap, a short stage and the cost cap', () => {
   assert.equal(stageBlockers([t(1)], usable).length, 1); // stage 1 stopped after one screen
   assert.equal(stageBlockers([1, 2, 3, 4].map((n) => t(n)), [scr('ui03-dashboard/F-r1', {C: 'n'})]).length, 1); // stage 2 stopped early
   assert.deepEqual(stageBlockers([t(1, 0.8), t(2, 0.8)], usable), []); // 1.6 + 1.5 > 3: a stop at the cost cap
-  assert.equal(stageBlockers([t(1, 2), t(2, 1.2), t(3, 0.1)], usable).length, 1); // over the cap
+  assert.equal(stageBlockers([t(1, 2), t(2, 1.2), t(3, 0.1)], usable).length, 3); // over the cap; F-r2 and F-r3 started after it
+  assert.deepEqual(stageBlockers([t(1, 2), t(2, 0.5)], usable).map((x) => x.slice(0, 4)), ['F-r2']); // a run started after the cap
 });

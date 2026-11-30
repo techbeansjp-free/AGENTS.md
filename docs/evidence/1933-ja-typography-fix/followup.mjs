@@ -75,6 +75,9 @@ export function stageBlockers(trials, screens) {
   if (ns.some((n, i) => n !== i + 1)) b.push(`follow-up trial numbers are not 1..${ns.length} without a gap (${ns.join(',')})`);
   const due = [1, 2, 3].some(usable) ? 3 : MAX_TRIALS;
   const spent = trials.reduce((s, t) => s + (t.meta?.costUsd ?? 0), 0);
+  // each run started only when the follow-up total before it + the per-run budget was within the cap
+  const byN = [...trials].sort((p, q) => p.n - q.n); let before = 0;
+  for (const t of byN) { if (before + BUDGET > CAP_USD) b.push(`F-r${t.n} started after the cost cap (${before.toFixed(3)} + ${BUDGET} > ${CAP_USD})`); before += t.meta?.costUsd ?? 0; }
   if (ns.length < due && !(spent + BUDGET > CAP_USD)) b.push(`${ns.length} follow-up trials (${due} due; not a stop at the cost cap)`);
   if (spent > CAP_USD) b.push(`follow-up cost ${spent.toFixed(3)} USD over the cap ${CAP_USD}`);
   return b;
@@ -130,7 +133,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     for (const f of failed.filter((x) => x.budget)) blockers.push(`${f.key}: stopped at the per-run budget (${f.meta.resultSubtype})`);
     if (failed.length >= 2) blockers.push(`${failed.length} failed follow-up generations (plan-followup.md 2)`);
     // generation conditions of every follow-up trial with a meta.json (plan-followup.md 2)
-    for (const t of trials.filter((x) => x.meta.schema)) {
+    // a failure that stopped before the init event (no initModel) is counted as a failure only (plan-followup.md 2)
+    for (const t of trials.filter((x) => x.meta.schema && (x.ok || x.meta.initModel != null))) {
       if (t.meta.initModel !== MODEL || t.meta.model !== MODEL) blockers.push(`${t.key}: model ${t.meta.model} / init ${t.meta.initModel}`);
       if (t.meta.budget !== BUDGET) blockers.push(`${t.key}: budget ${t.meta.budget}`);
       if (t.claudeVersion !== CLAUDE_VERSION) blockers.push(`${t.key}: Claude Code ${t.claudeVersion}`);
