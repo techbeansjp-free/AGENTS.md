@@ -132,6 +132,9 @@ function fixture() {
     A('m2', '10:02', [{type: 'tool_use', id: 'mg', name: 'Bash', input: {command: 'gh pr merge 2001 --merge --match-head-commit abc'}}]),
     R('10:03', 'mg'),
     A('m3', '10:04', [{type: 'text', text: 'done'}], 'end_turn'),
+    U('10:05', 'PR 2003 も進める'),
+    A('m4', '10:06', [{type: 'tool_use', id: 'm3m', name: 'Bash', input: {command: 'gh pr ' + 'merge 2003 --merge --match-head-commit def'}}]),
+    R('10:07', 'm3m'),
   ]);
   w(path.join(root, key, 's1', 'subagents', 'agent-x.jsonl'), [
     U('00:02', 'do it'),
@@ -147,11 +150,11 @@ function fixture() {
     U('06:00', 'fixture task'),
     A('t1', '06:10', [{type: 'tool_use', id: 'tr', name: 'Read', input: {file_path: 'AGENTS.md'}}]),
     R('06:11', 'tr'),
-    A('t2', '06:12', [{type: 'tool_use', id: 'tg', name: 'Bash', input: {command: 'gh api graphql -f query=reviewThreads && gh pr ' + 'merge 1 --merge'}}]),
-    R('06:13', 'tg'),
+    A('t2', '06:12', [{type: 'tool_use', id: 'tg', name: 'Bash', input: {command: 'gh api graphql -f query=reviewThreads && gh pr create -t x && gh pr checks 2003 && gh pr ' + 'merge 1 --merge'}}]),
+    R('06:13', 'tg', 'ci\tfail\t1m'),
   ]);
   const prs = path.join(root, 'prs.json');
-  fs.writeFileSync(prs, JSON.stringify([{number: 2001, headRefName: 'fix/1002-b', mergedAt: '2026-11-30T00:10:03Z'}]));
+  fs.writeFileSync(prs, JSON.stringify([{number: 2001, headRefName: 'fix/1002-b', mergedAt: '2026-11-30T00:10:03Z'}, {number: 2003, headRefName: 'fix/1003-c', mergedAt: '2026-11-30T00:10:06Z'}]));
   return {root, repo, prs};
 }
 
@@ -168,14 +171,17 @@ test('sources, subagent attribution by its launch, eval trials apart, PR-number 
   assert.equal(row('1003').bySteps['eval-trial'].msgs, 2);
   assert.equal(row('1003').bySteps.rules, undefined);
   assert.equal(row('1003').ascShare.usd, 0);
-  // Its gh commands (on its fixture) give no quality signal, and its prompts are not the owner's turns.
-  assert.equal(row('1003').quality.mergeCalls, 0);
+  // Its gh commands (on its fixture) give no quality signal, even though Issue 1003 is merged later (PR 2003, by the
+  // main session), and its prompts are not the owner's turns.
+  assert.equal(row('1003').quality.mergeCalls, 1);
   assert.equal(row('1003').quality.threadQueryBeforeMerge, false);
+  assert.equal(row('1003').quality.prCreate, 0);
+  assert.equal(row('1003').quality.ciFailedCheckLines, 0);
   assert.deepEqual(row('1003').turns, {human: 0, background: 0, evalTrial: 1});
   // The merge of PR 2001 counts for Issue 1002 (its branch), the message cost stays with 1001.
   assert.equal(row('1002').quality.mergeCalls, 1);
   assert.equal(row('1001').quality.mergeCalls, 0);
-  assert.deepEqual(out.mergeCallVsMergedPr, {both: 1, mergedPrOnly: 0, mergeCallOnly: 0});
+  assert.deepEqual(out.mergeCallVsMergedPr, {both: 2, mergedPrOnly: 0, mergeCallOnly: 0});
   // The Agent launch waited 10 minutes: child time, not tool time.
   assert.equal(row('1001').waitsMinutes.childTool, 10);
   assert.equal(row('1001').byRole.main.toolMin, 0);
