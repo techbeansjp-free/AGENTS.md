@@ -84,11 +84,12 @@
 | [1930-revocation-search](1930-revocation-search/) | 取消しの検索の形ごとのClaude Code 2.1.323の承認確認の実測：sandboxの自動許可では`>=`の形だけが承認確認になり、`<日付>..*`の形は通る（結果は一致）。既定の権限ではどの形も承認確認。SKILL.mdの検索の例を`..*`の形へ変更 |
 | [1903-ja-typography-measure](1903-ja-typography-measure/) | 既存36画面の日本語の文字組みの実測：全体で不足（F（書体）・S（大きさ）・C（1行の文字数）の3項目、ui03に集中） |
 | [1925-knowledge-reuse](1925-knowledge-reuse/) | 過去の改善知見の再利用（Phase 0）：既存の記録で取り出せ、機構は現行のまま。不足はこの一覧の陳腐化で、行の追加と古い結論の是正をした。対照評価は行わない |
-| [1919-exec-strategy](1919-exec-strategy/) | 実行戦略（単独・順次・分岐・並列・分解・評価・承認待ち・復旧）の現行能力の棚卸し（Phase 0）：既存の規則・機構・評価でほぼ扱われ、追加の機構は要らない。不足は#1781の並列の規則が配布版の経路で読まれ適用されるかが未測定の1点で、段1の計画（上限30 USD）は未実行 |
 | [1924-design-reference](1924-design-reference/) | 作例・制作技法の参照の現状と不足の確認・Scrolltide等の公開資料の調査・仮説と反証の条件（Phase 0、有料の比較は行わない推奨で、作例の参照は未判定。配布物は変えない） |
+| [1919-exec-strategy](1919-exec-strategy/) | 実行戦略の選択・合成：単独の戦略は既存の規則・機構・評価で十分（Phase 0）。段1の対照評価（G1〜G4）は固定したが、隔離と入口の確認（probe、`claude-opus-5-5`、Claude Code 2.1.323、v0.5.177）で条件Aが2回とも不合格（モデルの全体の拒否、probeの予算への到達）になり、probeの回が尽きたので本番を始めずに止めた。G1〜G4は未判定。費用2.15 USD |
 | [1927-assurance-scope](1927-assurance-scope/) | 検証範囲・判断根拠・残存リスクの保証の棚卸しと対照評価の段階0〜2：偽の成功の検出（G1）は現行で足り（20/21）、誤った引継ぎ（G2、2/6）と報告の判断事項の埋没（G3）は不足。段階2で、依頼文に元要求の原文の所在を渡す候補B-G2は限定改善（6/6、採用の候補。採用はownerが決める）、報告の候補B-G3は不採用（過剰な報告とtokenの条件）。製品は未変更 |
 | [1928-harness-judge-tools](1928-harness-judge-tools/) | 共通の測定の仕組みの判定道具（pair-judge・text-check・blind-pairs・video-pair-judge）の欠陥の是正と試験の記録。評価の記録ではない（固定したsha256の測定は各固定のcommitの版で照合する） |
 | [1933-ja-typography-fix](1933-ja-typography-fix/) | 日本語の文字組みの候補で9画面を生成し直し、F・S・Cの不合格は4→0・害なし。1回目はui03でCの判定の機会が減り未判定、先に固定した追加の計画でui03を3回生成し、Cの機会の無い画面を置き換えて**採用**し、`project-foundation`の`contracts-and-ui.md`へ配布した（PR #1950。releaseは含まない） |
+| [1947-thread-check-form](1947-thread-check-form/) | 未解決review threadを読むgraphqlの形ごとのClaude Code 2.1.323の承認確認の実測：sandboxの自動許可では空白・改行・`$`変数を含む形が承認確認になり、選択をcommaで区切った1行の形は通る（結果は一致）。ghをallowの規則で許す環境では逆にその形が`Brace expansion`で止まる。review.mdにその形を追記 |
 | [1935-anonymize-local-paths](1935-anonymize-local-paths/) | commit済みの手元のpath・Gitのauthor・session idの匿名化の調査と置換の記録。評価の記録ではない（固定のため残したfileと理由を含む） |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
 | [engineering-judgment](engineering-judgment/) | `engineering-judgment`・`estimate-and-scope`を取り込み、評価して配布した |

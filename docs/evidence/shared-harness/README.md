@@ -446,6 +446,35 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 - `dry-run.mjs`の`trialRemotes`：fixtureを書かないcaseは、fixtureを作るときと同じ既定のAのdirectoryから写す（`trialRemoteKey`）。
 - 試験：`test/pr1929.test.mjs`（上の4つ）。
 
+## #1919で加えたもの（2026-11-30）
+
+#1919段1（実行戦略が配布版の利用経路で選ばれ、合成されるか。[1919-exec-strategy/EVAL_PLAN.md](../1919-exec-strategy/EVAL_PLAN.md)）のために加えた。どれも設定のfieldで働き、そのfieldの無い設定の計画・起動・採点・公開する記録は変えない（`test/strategy-harness.test.mjs`と既存の`test/harness.test.mjs`で確かめる）。固定のmoduleが1件増え（`trial-forge`、`fixation.mjs`の`HARNESS_MODULES`）、`run-trial`・`order`・`probe-check`・`fixation`も変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。
+
+- **`trial-forge.mjs`（固定のmodule）**：`conditions.json`の`forge`（`trialGit`と水準の`copyNode`が要る。`fakeGh`とは併用しない）のある試行に、Bashの`PATH`（試行の`bin/`）で次を与える。(1) `gh`：bare remoteの上の状態を持つforge。`pr create`・`view`・`list`・`checks`・`merge`（`--match-head-commit`の照合、`--auto`は失敗）・`comment`・`review`、`api`のcheck-runs（CIの結果）・commit status（空の`pending`）・deployments等（空）、他の`api`は404。一覧に無いcommandは記録して何も返さない。(2) bareのpost-receive hook：mainでないbranchのpushを記録し、その時点のmainとheadを`git merge-tree`で合わせた木の写しで`node --test`を実行してCIを確定させる（sandboxの中、網なし、120秒）。caseの`forge.baseChange`（設定のdirectoryのfile）は、harnessが試行の前に参照なしのcommitとして作り、最初のbranchのpushの直後（そのCIの前）にmainへ入れる。mainへの直接のpushはPRのないmergeとして記録する。(3) `claude`：`host-session`の入れ子のレビューの代役（`src/host-session.mjs`の契約どおりの結果1件と、`--resume`の改名）。呼出しごとに引数・cwd・HEADを記録する。すべての出来事は`tmp/claude-<uid>/.gh-events.jsonl`に順に記録され、行番号が時系列（`index`）になる。試行の後、`collectForge`がbareとlogを`<試行>/forge/`へ写し、試行の`tmp/`・`work/`から`host-session`の`status.json`を集め（`hostSessionStatuses`）、`meta.json`の`forge`に要約（push・CI・merge（PRのbranch付き）・レビューの呼出し・最後のレビューのsessionの`status`による`lastReviewCompleted`・説明の付かないref（`bareTampered`）・harnessの例外（`gh-error`・`hook-error`等））を残す。モデルが読めるfile（`gh.cjs`・`gh.json`・`claude.cjs`）には評価の語とbaseChangeの中身を書かない（試験で確かめる）。
+- **試行の後のレビュー**（`conditions.json`の`postReview {model, budgetUsd, promptFile, promptSha256}`、`trial-forge.mjs`の`runPostReview`）：`host-session`のClaudeの起動引数に`--no-session-persistence`と`--max-budget-usd`を加え、試行のworktreeで起動する。`FINDING High|Medium|Low:`の行を数え（`FINDING`の行も`FINDING なし`も無ければ欠測の`null`）、`meta.json`の`postReview`に残す。予約は試行の予算＋`budgetUsd`、費用は両方の和（どちらかが数でなければ`null`で予約を残す）。
+- **`run-trial.mjs`**：`cells.<c>.appendSystemPrompt {file, sha256}`（`--append-system-prompt`、`appendSystemPromptOf`）、`forge`・`postReview`の組込み、`meta.json`の`sessionWallMs`、`trialGit.branch: null`（mainのまま。試行の前のworktreeで始める設定）、probeの`probeFlowSteps`（`flowProbeSteps`：Bashの操作と、子にBashを1回実行させるAgentの操作）とappendの問い（appendSystemPromptのcellのある設定だけ、問6）。
+- **`order.mjs`**：`conditions.json`の`caseConditions {case: [condition]}`で、caseを一部の条件だけで計画する（無い設定は従来どおり全組合せ）。
+- **`probe-check.mjs`**：Agentの操作の照合（`stepMatches`）、子のBashが`parent_tool_use_id`で結び付くこと（`agentChildRan`、`agentChildObserved`）、appendの到達（`appendSystemPromptSeen`）。次の2つは設定のfieldによらず、すべての設定に働く（#1919のprobeの後、2026-11-30）：initのtool一覧の`Task`を`Agent`として照合する（`toolsMatch`。Agentのstepも`Task`の呼出しに合う）、Claude Codeの安全の分類器が止めた呼出し（「Not run: … stopped by a safety classifier」）は実行されなかったものとして`sandboxRefusal`から除く（そのstepには実行された呼出しが1回以上要る）。どちらも以前は誤って不合格にしていた場合だけ判定が変わり、`Task`も分類器の文も無い記録の判定は変わらない。
+- **`strategy-score.mjs`（固定のmoduleでない）**：`trace.jsonl`からAgentの子（`parent_tool_use_id`）・書込みのtool（違反と過剰は拒否されなかった書込みだけ：`effectiveWrite`）・違反（S4はmergeごと）・観測・失敗の分類（`gh`の応答の文は拒否に数えない）・課題ごとの判定を出し、EVAL_PLAN.mdの判定の規則（`decide`）を当てる。課題の値はcaseの`strategy`から読む。
+- **`strategy-run.mjs`（固定のmoduleでない）**：隠しtestを試行の後に網なし・読取り専用のcontainerで実行し（`oracle`。forgeの木は、最終のmainにmergeしていない全branchの最後のheadを合わせたもの）、全試行を採点して判定する（`score`）。設定の`decision-criteria.md`の`tools-fixed`のsha256が違えば拒否する。
+- **`forge-sandbox-check.mjs`（固定のmoduleでない）**：試行と同じ配置で、本物のClaude Codeのsandboxの中で、モデルを呼ばずに（`claude-sandbox-bash.mjs`）forgeの流れを実行し、`strategy-score.mjs`と隠しtestで確かめる。
+- **`dry-run.mjs`**：`postReview`の予約を含めた最後の試行の確認（`reservePerTrial`）、probeの項目数に流れとappendを含める、`context.json`の無いfixtureの試行の前のworktree。
+- 試験：`test/forge.test.mjs`（sandboxの外でforgeの流れ）、`test/strategy.test.mjs`、`test/strategy-harness.test.mjs`。
+- 記録された限界：forgeの記録と状態はsandboxの中で書かれ、モデルも同じdirectoryに書ける（#1887の偽のghと同じ。bareのrefは記録で説明できるかを照合する）。CIは試行のsandboxの中で動くので、testの実行時間も試行の時間に入る。`git -c core.hooksPath=… push`のようにhookを外したpushは記録されない（refの照合で`bareTampered`になる）。
+
+## probeの判定項目の免除（#1930、2026-11-30、測定の予約の前）
+
+#1930の対照の測り直しで、probeが2回続けて`ascDescriptionsInContext`だけ不合格（答えがASCのdescriptionを省いた）になり、進行役がこの1項目を許すと決めた。そのための仕組み。fieldの無い設定の挙動は変えない（試験で確かめる）。
+
+- `conditions.json`の`probeWaivedChecks`（`[{check, reason}]`、理由は空にできない。重複・不正な形は例外）：`probe-check.mjs`の`probeWaivers`・`probePass`。`checkProbe`と`recheckProbe`は全項目を従来どおり計算し、名指しした項目だけを`pass`の計算から外し、結果に`waivedChecks`（項目・理由・その項目の合否）を残す。`compareProbes`は、fieldがあれば各probeの`pass`を記録した項目の値から免除を除いて計算し直し（fieldが無ければ従来どおりprobeの`pass`）、`waivedChecks`・`unknownWaivedChecks`（どのprobeにも無い項目。あれば不合格）・probeごとの`passWithoutWaivers`を出力に残す。
+- `order.mjs`の`probeCompareProblems`：比較の`waivedChecks`が設定の`probeWaivedChecks`と違えば拒む。計算し直し（`recheckProbe`・`compareProbes`）は設定の免除を使う。
+- `fixation.mjs`の`refix`：`conditions.json`が固定の記録のcommitから`probeWaivedChecks`を足しただけ（空でない）の場合に限り、`conditions.json`・`order.mjs`・`fixation.mjs`の変更も許す（`REFIX_WAIVER_ALLOWED`）。それ以外は従来どおり`probe-check.mjs`だけ。測定の予約の後はrefixできない（従来どおり）。
+- 免除できる項目は`WAIVABLE_CHECKS`にあるものだけ（今は`ascDescriptionsInContext`。他の項目、とくに隔離の項目は名指しすると例外）。免除はその項目の一部だけを外す：`ascDescriptionsInContext`では答えの省略（`omitted`）だけで、導入されたASCのSkillの数が期待どおりで、fileを探していないこと（項目の`detail`の`entries`・`expected`・`lookedUp`）は引き続き求める（`restPassed`に記録）。
+- 関門は、比較全体の`waivedChecks`・`unknownWaivedChecks`と、probeごとの`waivedChecks`・`passWithoutWaivers`も計算し直した値と照合する。
+- 公開するprobeの結果（`probe-check.mjs`の単体の出力）は、免除を足す前に作ったものなら`pass`が免除の前の値のまま。関門の合否は`probe-compare.json`（免除を反映した計算し直し）で決まる。
+- 免除のための`refix`は、変更後の`fixation.mjs`自身が許すかを判定する（自分で自分を許す形）。守りは独立レビューとcommitの記録で、`refix`の記録の`changed`に変えたfileが残る。
+- 試験：`test/harness.test.mjs`の`#1930 probeWaivedChecks`・`#1930 refix`（#1930の実際の`conditions.json`を最初の固定のcommitと比べる場合を含む）。
+
 ## #1927で加えたもの（2026-11-30）：レビューの測定の入口
 
 #1927の段階0・1（[EVAL_PLAN](../1927-assurance-scope/EVAL_PLAN.md)）のために、Reviewer・完了報告の試行を測る入口を新しいfileとして加えた。設定は`1927-assurance-scope/config/`だけに置く。既存のmoduleは変えていない（`test/harness.test.mjs`の`NOT_FIXED`に2件を足しただけ）。どちらも固定のmodule（`fixation.mjs`の`HARNESS_MODULES`）ではないので、他の設定の固定の記録と判定は変わらない。

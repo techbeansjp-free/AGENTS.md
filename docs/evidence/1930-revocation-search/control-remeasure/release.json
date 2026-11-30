@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here for that condition.",
+ "R": {
+  "kind": "release",
+  "tag": "v0.5.173",
+  "targetCommit": "932e25de611619f998fd95a4e6e645e9c70c1ea4",
+  "asset": "agent-skill-chain-0.5.173.tgz",
+  "assetSha256": "be9d9040776b1353c6e27fcf377e8dbb7c740bd18f00c78372dcbf9ccd0ab341",
+  "verified": "2026-11-30: gh release list names v0.5.173 Latest (released 2026-11-30T06:39:16Z; the tag is origin/main 932e25de, the merge of PR #1941); gh release download v0.5.173; shasum -a 256 -c SHA256SUMS OK; the asset digest of the release (sha256:be9d9040...) is the same sha256; source-commit.txt names 932e25de611619f998fd95a4e6e645e9c70c1ea4. The unpacked skills/asc/SKILL.md has the revocation search --updated \"<付与日の前日>..*\" (PR #1941).",
+  "note": "条件R＝固定の時点でmainの最新のtag（Latest）のGitHub Release。/private/var/tmp/asc-eval-1930/rel173/にSHA256SUMS・source-commit.txtとともに置く。"
+ }
+}

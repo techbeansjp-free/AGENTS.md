@@ -1,0 +1,15 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "Fixed before any model run. Reps outermost (1..3); within a rep the 5 tasks in caseOrder, and within a task the conditions A then R (conditions.json caseConditions: R only for S2 and S3). S2 and S3 (the A/R comparison) are not adjacent, S4 (the longest) is not first.",
+ "caseOrder": [
+  "S2",
+  "S1",
+  "S3",
+  "S5",
+  "S4"
+ ],
+ "conditionOrder": [
+  "A",
+  "R"
+ ]
+}
