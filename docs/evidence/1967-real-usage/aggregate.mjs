@@ -29,7 +29,22 @@ export const GH_MERGE = new RegExp(`${GH}pr\\s+merge\\b(?![^\\n;&|]*--help)`);
 // The text a shell would run as commands: the contents of quoted strings are blanked (CodeRabbit PR #1968), so a gh
 // call written inside a quoted argument is not a call. Keyword checks inside a quoted query (reviewThreads) use the
 // command as it is.
-export const unquote = (cmd) => String(cmd).replace(/'[^']*'/g, "''").replace(/"(?:\\.|[^"\\])*"/g, '""');
+// The quotes are read from left to right as a shell does (CodeRabbit PR #1968 follow-up: a ' inside "..." does not
+// open a single quote). A backslash escapes the next character outside single quotes. An unclosed quote blanks the
+// rest. Not a shell parser: bash -c '...', $(...) inside quotes and here-documents are not followed.
+export function unquote(cmd) {
+  const s = String(cmd);
+  let out = '', q = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q === "'") { if (c === "'") { q = null; out += c; } continue; }
+    if (q === '"') { if (c === '\\') { i++; continue; } if (c === '"') { q = null; out += c; } continue; }
+    if (c === '\\') { out += c + (s[i + 1] ?? ''); i++; continue; }
+    if (c === "'" || c === '"') { q = c; out += c; continue; }
+    out += c;
+  }
+  return out;
+}
 // The PR number of the first gh pr <op> call in a command (op: merge, checks, ...), from the unquoted text.
 const prNumOf = (cmd, op) => new RegExp(`${GH}pr\\s+${op}\\s+#?(\\d{3,5})\\b`).exec(unquote(cmd))?.[1] ?? null;
 const REVIEW_BASH = /(^|[\s;&|(])(host-session)\b|asc-v05\.mjs\s+host-session/;

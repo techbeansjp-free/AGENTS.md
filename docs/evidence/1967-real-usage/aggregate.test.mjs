@@ -109,6 +109,10 @@ test('fixture comparison: ASC step share of #1932 N and the N over O increment',
 test('merge detection: only a gh command, not a search for its text, its help or a quoted text', () => {
   assert.equal(stepOfUse(bash("printf '%s\\n' 'example; gh pr merge 2001 --merge'")), 'bash');
   assert.equal(stepOfUse(bash('echo "a; gh pr merge 1" && ls')), 'bash');
+  // A ' inside "..." does not open a single quote (CodeRabbit PR #1968 follow-up).
+  assert.equal(stepOfUse(bash(`printf '%s\\n' "it's fine" 'not a command; gh pr merge 2001 --merge'`)), 'bash');
+  assert.equal(stepOfUse(bash(`gh pr comment 1 --body "it's ok" && gh pr merge 12 --match-head-commit x && echo 'done'`)), 'merge');
+  assert.equal(stepOfUse(bash(`echo "a \\" ; gh pr merge 3" && ls`)), 'bash');
   assert.ok(GH_MERGE.test('cd /x && gh pr merge 9 --merge --match-head-commit a'));
   assert.ok(GH_MERGE.test('gh -R o/r pr merge 9'));
   assert.ok(!GH_MERGE.test("rg 'gh pr merge' skills/"));
