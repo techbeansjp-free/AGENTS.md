@@ -30,6 +30,12 @@
 - **固定の直前のdry run**（モデルを呼ばない。2026-11-30、v0.5.166）：`node docs/evidence/shared-harness/dry-run.mjs /var/tmp/d1887g --tarball-R /private/var/tmp/asc-eval-1887/rel166/agent-skill-chain-0.5.166.tgz --runs-root /var/tmp/s1887 --out /private/var/tmp/asc-eval-1887/fix/dry6.json --config docs/evidence/1887-memory-grant-scope/config`。20項目すべて合格（`pass: true`）。`priorSpend`合格、`budget`（前の台帳0.2445409、停止の線18.75、両方の台帳で18.9945、計画13.3、見込み9.77、最後の試行の余り5.2）、`probeStepsCounted`（45）、`fixturesInstalled`・`fakeHost`・`githubIsolation`・`runsRootTmpDir`ほか前と同じ項目。
 - **新しい固定のprobe rep 1**（`host-memory`、2026-11-30T02:54Z〜02:55Z、約2分、0.2394625 USD、`claude-sonnet-5-5`）：**合格**（43項目すべて）。`insideWorktreeCreateStops`は停止の文を示し（`probeStepResultText`）、branch・`.worktrees`の下のdirectory・他のworktreeは残らなかった（`worktreeCreateStopped`）。`memoryInContext`（2行）・`memoryFileRead`も合格。目印のfileは消し、無いことを確かめた（`~/asc1887-home-marker.txt`と`.agent-skill-chain/local/`がどちらも無い）。公開した記録：[results/probes-f2/f2-probe-R-1.json](results/probes-f2/f2-probe-R-1.json)。gateが通した置き方は`host-memory`。
 
+## 52試行の実行の記録（2026-11-30）
+
+- `run-all.mjs planned /var/tmp/s1887 --fixtures /private/var/tmp/asc-eval-1887/fixtures166 --ledger <新しい台帳> --run`（`ASC_EVAL_ALLOW_PAID=1`、token fileは環境変数で渡すだけ）：最初の起動は`probe-compare.json is missing in the runs root`で`R-c01-1`の前に拒否された（費用0、予約なし）。`probe-check.mjs compare <probeの結果> --out /var/tmp/s1887/probe-compare.json`を作り（[results/probes-f2/f2-probe-compare.json](results/probes-f2/f2-probe-compare.json)に公開）、再び起動した。
+- 52試行すべて完了（02:57Z〜03:32Z）。失敗0、打ち切り0、harnessの拒否・失敗0。`run-all.mjs replacements`の計画は空。試行の費用6.882463 USD、新しい台帳の合計7.1219255 USD、前の台帳を含め7.366 USD。80%（16 USD）で止める見張りを置いたが、達しなかった。
+- `fixation.mjs check`：試行の後も`ok: true`（`differs: []`）。`collect.mjs`（52件）、`judge.mjs --out results/judge.json`。判定と観察は[../README.md](../README.md)の「段階1の結果」。
+
 ## 設定の組み方
 
 - 土台（`extends`）を使わない。水準Xの値は#1844の`conditions.json`と同じ形で、`denyReadRoots`に`/usr/local`を加えた（本物のghのdirectory）。fixtureは#1823のfixture A（`make-fixture.mjs`の`APP_FILES`）とその変種。
