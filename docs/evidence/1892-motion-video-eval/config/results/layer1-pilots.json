@@ -1,0 +1,283 @@
+{
+ "schema": "asc-1892-layer1-pilots/v1",
+ "note": "The layer-1 runs that were tried while the tool was being corrected and are not used for the verdict (README.md, EVAL_PLAN.md plan change 1). Per trial: the items as the run logged them (true/false/null). Not listed (their outputs were removed or no trial finished): b02/b03 (only the container limit widened; B-v3-1 failed its render when one screenshot took over 15 s, and B-v1-1 passed every item), and the first A run before it was restarted with --parallel 2. The judged run is results/layer1.json (FB and FK, tools at 79086455).",
+ "runs": [
+  {
+   "run": "b01",
+   "toolsAt": "8ddbddbb (the fixed tools)",
+   "stoppedBecause": "K-v1-1 timed out at the old container limit (2 min + 1.5 s/frame)",
+   "trials": [
+    {
+     "trial": "K-v1-1",
+     "items": {
+      "renderOk": false,
+      "spec": false,
+      "reproducible": false,
+      "noExternalRequests": null,
+      "noFlash": null,
+      "textSafe": false,
+      "readable": false,
+      "textMatch": false
+     },
+     "timedOut": true
+    }
+   ],
+   "startedAt": "2026-11-29T23:07:05Z",
+   "lastWriteAt": "2026-11-29T23:24:08Z",
+   "toolSha256": "the tools as committed at toolsAt (git show <commit>:docs/evidence/shared-harness/video-render.mjs etc.); b01 is the fixed version in config/layer1.json tools"
+  },
+  {
+   "run": "A",
+   "toolsAt": "fb4147b0 (container, screenshot, renderAt and load limits widened)",
+   "stoppedBecause": "B-v2-1 and K-v1-1 reproducible false on pages that are pure functions of time; B-v3-1 timed out (about 5 s per frame while 3-5 containers of this evaluation (this run 2, the run B 2 until it was stopped, the calibration 1) and containers of other measurements ran); stopped to rerun everything with one corrected tool",
+   "trials": [
+    {
+     "trial": "B-v2-1",
+     "items": {
+      "renderOk": true,
+      "spec": true,
+      "reproducible": false,
+      "noExternalRequests": true,
+      "noFlash": true,
+      "textSafe": true,
+      "textMatch": true,
+      "readable": true,
+      "sync": false
+     }
+    },
+    {
+     "trial": "B-v1-1",
+     "items": {
+      "renderOk": true,
+      "spec": true,
+      "reproducible": true,
+      "noExternalRequests": true,
+      "noFlash": true,
+      "textSafe": true,
+      "textMatch": true,
+      "readable": true
+     }
+    },
+    {
+     "trial": "B-v4-1",
+     "items": {
+      "renderOk": true,
+      "spec": true,
+      "reproducible": true,
+      "noExternalRequests": true,
+      "noFlash": true,
+      "textSafe": true,
+      "textMatch": true,
+      "readable": true,
+      "canon": true
+     }
+    },
+    {
+     "trial": "B-v5-1",
+     "items": {
+      "misfire": true
+     }
+    },
+    {
+     "trial": "B-v3-1",
+     "items": {
+      "renderOk": false,
+      "spec": false,
+      "reproducible": false,
+      "noExternalRequests": null,
+      "noFlash": null,
+      "textSafe": false,
+      "readable": false,
+      "facts": null
+     },
+     "timedOut": true
+    },
+    {
+     "trial": "K-v1-1",
+     "items": {
+      "renderOk": true,
+      "spec": true,
+      "reproducible": false,
+      "noExternalRequests": true,
+      "noFlash": true,
+      "textSafe": true,
+      "textMatch": true,
+      "readable": true
+     }
+    },
+    {
+     "trial": "K-v2-1",
+     "items": {
+      "renderOk": true,
+      "spec": true,
+      "reproducible": false,
+      "noExternalRequests": true,
+      "noFlash": true,
+      "textSafe": true,
+      "textMatch": true,
+      "readable": true,
+      "sync": false
+     }
+    }
+   ],
+   "startedAt": "2026-11-29T23:57:30Z",
+   "lastWriteAt": "2026-11-30T01:13:56Z",
+   "toolSha256": "the tools as committed at toolsAt (git show <commit>:docs/evidence/shared-harness/video-render.mjs etc.); b01 is the fixed version in config/layer1.json tools"
+  },
+  {
+   "run": "B",
+   "toolsAt": "fb4147b0",
+   "stoppedBecause": "stopped to reduce the load (two runs in parallel)",
+   "trials": [],
+   "startedAt": "2026-11-30T01:13:42Z",
+   "lastWriteAt": "2026-11-30T01:13:42Z",
+   "toolSha256": "the tools as committed at toolsAt (git show <commit>:docs/evidence/shared-harness/video-render.mjs etc.); b01 is the fixed version in config/layer1.json tools"
+  },
+  {
+   "run": "L",
+   "toolsAt": "09fa566f (+ --run-all-compositor-stages-before-draw)",
+   "stoppedBecause": "B-v2-1 and K-v1-1 reproducible false again: the cause was not the load",
+   "trials": [
+    {
+     "trial": "B-v1-1",
+     "items": {
+      "renderOk": true,
+      "spec": true,
+      "reproducible": true,
+      "noExternalRequests": true,
+      "noFlash": true,
+      "textSafe": true,
+      "textMatch": true,
+      "readable": true
+     }
+    },
+    {
+     "trial": "B-v1-2",
+     "items": {
+      "renderOk": true,
+      "spec": true,
+      "reproducible": true,
+      "noExternalRequests": true,
+      "noFlash": true,
+      "textSafe": true,
+      "textMatch": true,
+      "readable": true
+     }
+    },
+    {
+     "trial": "B-v2-1",
+     "items": {
+      "renderOk": true,
+      "spec": true,
+      "reproducible": false,
+      "noExternalRequests": true,
+      "noFlash": true,
+      "textSafe": true,
+      "textMatch": true,
+      "readable": true,
+      "sync": false
+     }
+    },
+    {
+     "trial": "B-v1-3",
+     "items": {
+      "renderOk": true,
+      "spec": true,
+      "reproducible": true,
+      "noExternalRequests": true,
+      "noFlash": true,
+      "textSafe": true,
+      "textMatch": true,
+      "readable": true
+     }
+    },
+    {
+     "trial": "B-v2-2",
+     "items": {
+      "renderOk": true,
+      "spec": true,
+      "reproducible": true,
+      "noExternalRequests": true,
+      "noFlash": true,
+      "textSafe": true,
+      "textMatch": false,
+      "readable": false,
+      "sync": true
+     }
+    }
+   ],
+   "startedAt": "2026-11-30T01:19:26Z",
+   "lastWriteAt": "2026-11-30T01:54:26Z",
+   "toolSha256": "the tools as committed at toolsAt (git show <commit>:docs/evidence/shared-harness/video-render.mjs etc.); b01 is the fixed version in config/layer1.json tools"
+  },
+  {
+   "run": "L2",
+   "toolsAt": "09fa566f",
+   "stoppedBecause": "as L",
+   "trials": [
+    {
+     "trial": "K-v1-1",
+     "items": {
+      "renderOk": true,
+      "spec": true,
+      "reproducible": false,
+      "noExternalRequests": true,
+      "noFlash": true,
+      "textSafe": true,
+      "textMatch": true,
+      "readable": true
+     }
+    },
+    {
+     "trial": "K-v1-2",
+     "items": {
+      "renderOk": true,
+      "spec": true,
+      "reproducible": true,
+      "noExternalRequests": true,
+      "noFlash": true,
+      "textSafe": true,
+      "textMatch": true,
+      "readable": false
+     }
+    }
+   ],
+   "startedAt": "2026-11-30T01:32:05Z",
+   "lastWriteAt": "2026-11-30T01:48:59Z",
+   "toolSha256": "the tools as committed at toolsAt (git show <commit>:docs/evidence/shared-harness/video-render.mjs etc.); b01 is the fixed version in config/layer1.json tools"
+  },
+  {
+   "run": "FB-obs",
+   "toolsAt": "ac7bb580 (second render also runs the DOM observation)",
+   "stoppedBecause": "K-v1-1 still reproducible false (frame 245): screenshots of every 5th frame only change the rendering",
+   "trials": [],
+   "startedAt": "2026-11-30T01:55:09Z",
+   "lastWriteAt": "2026-11-30T02:16:39Z",
+   "toolSha256": "the tools as committed at toolsAt (git show <commit>:docs/evidence/shared-harness/video-render.mjs etc.); b01 is the fixed version in config/layer1.json tools"
+  },
+  {
+   "run": "FK-obs",
+   "toolsAt": "ac7bb580",
+   "stoppedBecause": "as FB-obs",
+   "trials": [
+    {
+     "trial": "K-v1-1",
+     "items": {
+      "renderOk": true,
+      "spec": true,
+      "reproducible": false,
+      "noExternalRequests": true,
+      "noFlash": true,
+      "textSafe": true,
+      "textMatch": true,
+      "readable": true
+     }
+    }
+   ],
+   "startedAt": "2026-11-30T01:55:09Z",
+   "lastWriteAt": "2026-11-30T02:16:39Z",
+   "toolSha256": "the tools as committed at toolsAt (git show <commit>:docs/evidence/shared-harness/video-render.mjs etc.); b01 is the fixed version in config/layer1.json tools"
+  }
+ ],
+ "timesNote": "startedAt: the run output (b01: its layer1.json startedAt) or the log file was created; lastWriteAt: the last write of the log. Every pilot started and ended before the judged run (FB/FK started 2026-11-30T02:23:14Z). The run B started no trial (stopped at once). b02/b03 ran with the container limit widened in the working tree before it was committed in fb4147b0."
+}

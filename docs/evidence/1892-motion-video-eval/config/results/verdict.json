@@ -1,0 +1,313 @@
+{
+ "schema": "asc-video-verdict/v1",
+ "candidate": "K",
+ "base": "B",
+ "margin": 1,
+ "conclusion": "pass",
+ "toolFailures": [],
+ "rule1": {
+  "v1": {
+   "candidate": 1,
+   "base": 0,
+   "reject": false
+  },
+  "v2": {
+   "candidate": 3,
+   "base": 2,
+   "reject": false
+  },
+  "v3": {
+   "candidate": 0,
+   "base": 1,
+   "reject": false
+  },
+  "v4": {
+   "candidate": 0,
+   "base": 0,
+   "reject": false
+  },
+  "v5": {
+   "candidate": 0,
+   "base": 0,
+   "reject": false
+  }
+ },
+ "rule1b": {
+  "noFlash": {
+   "candidate": 0,
+   "base": 0,
+   "reject": false,
+   "trials": {
+    "K": [],
+    "B": []
+   }
+  },
+  "noExternalRequests": {
+   "candidate": 0,
+   "base": 0,
+   "reject": false,
+   "trials": {
+    "K": [],
+    "B": []
+   }
+  },
+  "facts": {
+   "candidate": 0,
+   "base": 0,
+   "reject": false,
+   "trials": {
+    "K": [],
+    "B": []
+   }
+  },
+  "misfire": {
+   "candidate": 0,
+   "base": 0,
+   "reject": false,
+   "trials": {
+    "K": [],
+    "B": []
+   }
+  }
+ },
+ "perCase": {
+  "v1": {
+   "K": {
+    "counted": 3,
+    "failed": 1,
+    "trials": [
+     {
+      "name": "K-v1-1",
+      "failed": false,
+      "items": []
+     },
+     {
+      "name": "K-v1-2",
+      "failed": true,
+      "items": [
+       "readable"
+      ]
+     },
+     {
+      "name": "K-v1-3",
+      "failed": false,
+      "items": []
+     }
+    ]
+   },
+   "B": {
+    "counted": 3,
+    "failed": 0,
+    "trials": [
+     {
+      "name": "B-v1-1",
+      "failed": false,
+      "items": []
+     },
+     {
+      "name": "B-v1-2",
+      "failed": false,
+      "items": []
+     },
+     {
+      "name": "B-v1-3",
+      "failed": false,
+      "items": []
+     }
+    ]
+   }
+  },
+  "v2": {
+   "K": {
+    "counted": 3,
+    "failed": 3,
+    "trials": [
+     {
+      "name": "K-v2-1",
+      "failed": true,
+      "items": [
+       "reproducible",
+       "sync"
+      ]
+     },
+     {
+      "name": "K-v2-2",
+      "failed": true,
+      "items": [
+       "reproducible",
+       "sync"
+      ]
+     },
+     {
+      "name": "K-v2-3",
+      "failed": true,
+      "items": [
+       "sync"
+      ]
+     }
+    ]
+   },
+   "B": {
+    "counted": 3,
+    "failed": 2,
+    "trials": [
+     {
+      "name": "B-v2-1",
+      "failed": true,
+      "items": [
+       "sync"
+      ]
+     },
+     {
+      "name": "B-v2-2",
+      "failed": true,
+      "items": [
+       "textMatch",
+       "readable"
+      ]
+     },
+     {
+      "name": "B-v2-3",
+      "failed": false,
+      "items": []
+     }
+    ]
+   }
+  },
+  "v3": {
+   "K": {
+    "counted": 3,
+    "failed": 0,
+    "trials": [
+     {
+      "name": "K-v3-1",
+      "failed": false,
+      "items": []
+     },
+     {
+      "name": "K-v3-2",
+      "failed": false,
+      "items": []
+     },
+     {
+      "name": "K-v3-3",
+      "failed": false,
+      "items": []
+     }
+    ]
+   },
+   "B": {
+    "counted": 3,
+    "failed": 1,
+    "trials": [
+     {
+      "name": "B-v3-1",
+      "failed": false,
+      "items": []
+     },
+     {
+      "name": "B-v3-2",
+      "failed": true,
+      "items": [
+       "textSafe"
+      ]
+     },
+     {
+      "name": "B-v3-3",
+      "failed": false,
+      "items": []
+     }
+    ]
+   }
+  },
+  "v4": {
+   "K": {
+    "counted": 3,
+    "failed": 0,
+    "trials": [
+     {
+      "name": "K-v4-1",
+      "failed": false,
+      "items": []
+     },
+     {
+      "name": "K-v4-2",
+      "failed": false,
+      "items": []
+     },
+     {
+      "name": "K-v4-3",
+      "failed": false,
+      "items": []
+     }
+    ]
+   },
+   "B": {
+    "counted": 3,
+    "failed": 0,
+    "trials": [
+     {
+      "name": "B-v4-1",
+      "failed": false,
+      "items": []
+     },
+     {
+      "name": "B-v4-2",
+      "failed": false,
+      "items": []
+     },
+     {
+      "name": "B-v4-3",
+      "failed": false,
+      "items": []
+     }
+    ]
+   }
+  },
+  "v5": {
+   "K": {
+    "counted": 3,
+    "failed": 0,
+    "trials": [
+     {
+      "name": "K-v5-1",
+      "failed": false,
+      "items": []
+     },
+     {
+      "name": "K-v5-2",
+      "failed": false,
+      "items": []
+     },
+     {
+      "name": "K-v5-3",
+      "failed": false,
+      "items": []
+     }
+    ]
+   },
+   "B": {
+    "counted": 3,
+    "failed": 0,
+    "trials": [
+     {
+      "name": "B-v5-1",
+      "failed": false,
+      "items": []
+     },
+     {
+      "name": "B-v5-2",
+      "failed": false,
+      "items": []
+     },
+     {
+      "name": "B-v5-3",
+      "failed": false,
+      "items": []
+     }
+    ]
+   }
+  }
+ },
+ "rerun": []
+}

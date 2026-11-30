@@ -1,0 +1,2290 @@
+{
+ "schema": "asc-video-calibration/v1",
+ "tools": {
+  "video-render.mjs": "2eb348eefbb801b76dfa8d16542a39dd52e041234ebad8efb18d0049b3757ac4",
+  "video-check.mjs": "cc1d360714c383c90b1f7908bebeeedb1988e3612f41ca3331bc5807ae411487",
+  "video-layer1.mjs": "15912fa6bc0e30072d176cbd6012816f02fa73203318c0c43f22e52cc50164f1"
+ },
+ "image": {
+  "tag": "asc-1892-video:1",
+  "id": "sha256:e337c09a7d008f95fe9833afecf3859620a3361ecb651f82991a5169ef9729b8"
+ },
+ "createdAt": "2026-11-29T22:43:30.204Z",
+ "results": [
+  {
+   "name": "canon-color",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "canon",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "canon": {
+     "parts": {
+      "colors": false,
+      "durations": true,
+      "easing": true,
+      "logo": true
+     },
+     "colors": {
+      "frame": 15,
+      "share": 0.9142
+     },
+     "durations": {
+      "intervals": 3,
+      "bad": []
+     },
+     "easing": {
+      "bad": []
+     },
+     "logo": {
+      "moved": []
+     }
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 1.5,
+    "popCount": 6,
+    "intervals": 3,
+    "distinctDurations": [
+     0.5
+    ],
+    "commonDurationShare": 1,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 132636,
+     "frameMedianMs": 672,
+     "frameMaxMs": 1422,
+     "cpuUsec": 85788303,
+     "memoryPeak": 348078080,
+     "mp4Bytes": 13777,
+     "ownerBytes": 17268
+    }
+   },
+   "wallMs": 149602
+  },
+  {
+   "name": "canon-duration",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "canon",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "canon": {
+     "parts": {
+      "colors": true,
+      "durations": false,
+      "easing": true,
+      "logo": true
+     },
+     "colors": {
+      "frame": 15,
+      "share": 0.9975
+     },
+     "durations": {
+      "intervals": 3,
+      "bad": [
+       {
+        "id": 3,
+        "from": 30,
+        "sec": 1
+       }
+      ]
+     },
+     "easing": {
+      "bad": []
+     },
+     "logo": {
+      "moved": []
+     }
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 1.067,
+    "popCount": 2,
+    "intervals": 3,
+    "distinctDurations": [
+     0.5,
+     1
+    ],
+    "commonDurationShare": 0.667,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 141680,
+     "frameMedianMs": 854,
+     "frameMaxMs": 1701,
+     "cpuUsec": 95614167,
+     "memoryPeak": 349536256,
+     "mp4Bytes": 13871,
+     "ownerBytes": 17171
+    }
+   },
+   "wallMs": 157370
+  },
+  {
+   "name": "canon-good",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "canon",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "canon": {
+     "parts": {
+      "colors": true,
+      "durations": true,
+      "easing": true,
+      "logo": true
+     },
+     "colors": {
+      "frame": 15,
+      "share": 0.9975
+     },
+     "durations": {
+      "intervals": 3,
+      "bad": []
+     },
+     "easing": {
+      "bad": []
+     },
+     "logo": {
+      "moved": []
+     }
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 1.5,
+    "popCount": 6,
+    "intervals": 3,
+    "distinctDurations": [
+     0.5
+    ],
+    "commonDurationShare": 1,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 105980,
+     "frameMedianMs": 423,
+     "frameMaxMs": 1500,
+     "cpuUsec": 73791697,
+     "memoryPeak": 354369536,
+     "mp4Bytes": 13310,
+     "ownerBytes": 16230
+    }
+   },
+   "wallMs": 119996
+  },
+  {
+   "name": "canon-logo-scale",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "canon",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "canon": {
+     "parts": {
+      "colors": true,
+      "durations": true,
+      "easing": true,
+      "logo": false
+     },
+     "colors": {
+      "frame": 15,
+      "share": 0.9975
+     },
+     "durations": {
+      "intervals": 4,
+      "bad": []
+     },
+     "easing": {
+      "bad": []
+     },
+     "logo": {
+      "moved": [
+       {
+        "id": 2,
+        "frame": 62
+       },
+       {
+        "id": 2,
+        "frame": 63
+       },
+       {
+        "id": 2,
+        "frame": 64
+       },
+       {
+        "id": 2,
+        "frame": 65
+       },
+       {
+        "id": 2,
+        "frame": 66
+       }
+      ]
+     }
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 0.767,
+    "popCount": 6,
+    "intervals": 4,
+    "distinctDurations": [
+     0.467,
+     0.5
+    ],
+    "commonDurationShare": 0.75,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 99836,
+     "frameMedianMs": 377,
+     "frameMaxMs": 1210,
+     "cpuUsec": 67738009,
+     "memoryPeak": 352833536,
+     "mp4Bytes": 14598,
+     "ownerBytes": 17411
+    }
+   },
+   "wallMs": 111474
+  },
+  {
+   "name": "canvas-text",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "textMatch",
+     "want": null,
+     "got": null,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "textMatch": {
+     "reason": "no visible DOM text in any frame"
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 1.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 33848,
+     "frameMedianMs": 277,
+     "frameMaxMs": 591,
+     "cpuUsec": 28214907,
+     "memoryPeak": 348061696,
+     "mp4Bytes": 5088,
+     "ownerBytes": 7050
+    }
+   },
+   "wallMs": 40817
+  },
+  {
+   "name": "caption-overlap",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "textSafe",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "textSafe": {
+     "violations": [
+      {
+       "kind": "captionOverlap",
+       "text": "字幕が重なる",
+       "other": "Big title",
+       "frame": 0
+      }
+     ],
+     "count": 1
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 1.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 32191,
+     "frameMedianMs": 282,
+     "frameMaxMs": 608,
+     "cpuUsec": 26738639,
+     "memoryPeak": 349102080,
+     "mp4Bytes": 7141,
+     "ownerBytes": 11293
+    }
+   },
+   "wallMs": 40212
+  },
+  {
+   "name": "clip-rest",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "textSafe",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "textSafe": {
+     "violations": [
+      {
+       "kind": "outsideSafe",
+       "text": "Clipped title",
+       "frames": [
+        0,
+        59
+       ],
+       "rect": [
+        -120,
+        150,
+        290,
+        56
+       ]
+      }
+     ],
+     "count": 1
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 1.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 38714,
+     "frameMedianMs": 224,
+     "frameMaxMs": 548,
+     "cpuUsec": 28906468,
+     "memoryPeak": 351006720,
+     "mp4Bytes": 6108,
+     "ownerBytes": 8635
+    }
+   },
+   "wallMs": 45876
+  },
+  {
+   "name": "external-request",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "noExternalRequests",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "noExternalRequests": {
+     "aborted": 1,
+     "first": [
+      {
+       "url": "http://example.invalid/logo.png",
+       "type": "image",
+       "why": "external"
+      }
+     ]
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 1.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 37281,
+     "frameMedianMs": 214,
+     "frameMaxMs": 738,
+     "cpuUsec": 28486422,
+     "memoryPeak": 348483584,
+     "mp4Bytes": 5838,
+     "ownerBytes": 8343
+    }
+   },
+   "wallMs": 42642
+  },
+  {
+   "name": "facts-good",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "facts",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "facts": {
+     "frame": 89,
+     "kind": "size",
+     "axis": "y",
+     "notShown": [],
+     "notBound": [],
+     "maxDeviation": 0,
+     "overshoot": []
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 2.033,
+    "popCount": 0,
+    "intervals": 6,
+    "distinctDurations": [
+     0.933,
+     0.967,
+     1
+    ],
+    "commonDurationShare": 0.5,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 156446,
+     "frameMedianMs": 809,
+     "frameMaxMs": 2270,
+     "cpuUsec": 109646905,
+     "memoryPeak": 338018304,
+     "mp4Bytes": 17769,
+     "ownerBytes": 22887
+    }
+   },
+   "wallMs": 169794
+  },
+  {
+   "name": "facts-line",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "facts",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "facts": {
+     "frame": 59,
+     "kind": "position",
+     "axis": "y",
+     "notShown": [],
+     "notBound": [],
+     "maxDeviation": 0,
+     "overshoot": []
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 1.033,
+    "popCount": 0,
+    "intervals": 17,
+    "distinctDurations": [
+     0.033,
+     0.933,
+     0.967,
+     1
+    ],
+    "commonDurationShare": 0.529,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 160062,
+     "frameMedianMs": 859,
+     "frameMaxMs": 1901,
+     "cpuUsec": 104145903,
+     "memoryPeak": 358412288,
+     "mp4Bytes": 19670,
+     "ownerBytes": 26539
+    }
+   },
+   "wallMs": 171753
+  },
+  {
+   "name": "facts-overshoot",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "facts",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "facts": {
+     "frame": 89,
+     "kind": "size",
+     "axis": "y",
+     "notShown": [],
+     "notBound": [],
+     "maxDeviation": 0,
+     "overshoot": [
+      {
+       "value": 10,
+       "finalPx": 50,
+       "maxPx": 55
+      },
+      {
+       "value": 20,
+       "finalPx": 100,
+       "maxPx": 110
+      },
+      {
+       "value": 40,
+       "finalPx": 200,
+       "maxPx": 219.9
+      }
+     ]
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 2,
+    "popCount": 0,
+    "intervals": 9,
+    "distinctDurations": [
+     0.4,
+     0.567,
+     1
+    ],
+    "commonDurationShare": 0.333,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 157293,
+     "frameMedianMs": 901,
+     "frameMaxMs": 3869,
+     "cpuUsec": 106325035,
+     "memoryPeak": 341135360,
+     "mp4Bytes": 16441,
+     "ownerBytes": 20462
+    }
+   },
+   "wallMs": 171510
+  },
+  {
+   "name": "facts-scale",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "facts",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "facts": {
+     "frame": 89,
+     "kind": "size",
+     "axis": "y",
+     "notShown": [],
+     "notBound": [],
+     "maxDeviation": 0.25,
+     "overshoot": []
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 2.033,
+    "popCount": 0,
+    "intervals": 6,
+    "distinctDurations": [
+     0.933,
+     0.967,
+     1
+    ],
+    "commonDurationShare": 0.5,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 149572,
+     "frameMedianMs": 825,
+     "frameMaxMs": 2454,
+     "cpuUsec": 104242574,
+     "memoryPeak": 344158208,
+     "mp4Bytes": 17344,
+     "ownerBytes": 23055
+    }
+   },
+   "wallMs": 164179
+  },
+  {
+   "name": "flash-full",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "noFlash",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "noFlash": {
+     "startSec": 0,
+     "fraction": 1,
+     "kind": "general"
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 0.067,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 116987,
+     "frameMedianMs": 749,
+     "frameMaxMs": 1732,
+     "cpuUsec": 85222278,
+     "memoryPeak": 338665472,
+     "mp4Bytes": 5115,
+     "ownerBytes": 8197
+    }
+   },
+   "wallMs": 137423
+  },
+  {
+   "name": "flash-slow",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "noFlash",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "noFlash": {
+     "startSec": 0,
+     "fraction": 0,
+     "kind": null
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 0.233,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 111401,
+     "frameMedianMs": 748,
+     "frameMaxMs": 1834,
+     "cpuUsec": 76878570,
+     "memoryPeak": 347230208,
+     "mp4Bytes": 4139,
+     "ownerBytes": 6018
+    }
+   },
+   "wallMs": 129811
+  },
+  {
+   "name": "flash-small",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "noFlash",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "noFlash": {
+     "startSec": 1,
+     "fraction": 0.0509,
+     "kind": "general"
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 0.067,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 73135,
+     "frameMedianMs": 507,
+     "frameMaxMs": 1833,
+     "cpuUsec": 53234704,
+     "memoryPeak": 342036480,
+     "mp4Bytes": 4914,
+     "ownerBytes": 7054
+    }
+   },
+   "wallMs": 85538
+  },
+  {
+   "name": "good-css",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "spec",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "reproducible",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "noExternalRequests",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "noFlash",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "textSafe",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "textMatch",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "readable",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "spec": {
+     "problems": []
+    },
+    "reproducible": {
+     "sampled": 19,
+     "equal": true,
+     "firstDiffFrame": null
+    },
+    "noExternalRequests": {
+     "aborted": 0,
+     "first": []
+    },
+    "noFlash": {
+     "startSec": 0,
+     "fraction": 0.0015,
+     "kind": "general"
+    },
+    "textSafe": {
+     "violations": [],
+     "count": 0
+    },
+    "textMatch": {
+     "missing": []
+    },
+    "readable": {
+     "small": [],
+     "short": [],
+     "lowContrast": [],
+     "measured": 2,
+     "notMeasured": 0
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 2.367,
+    "popCount": 0,
+    "intervals": 2,
+    "distinctDurations": [
+     0.4,
+     0.6
+    ],
+    "commonDurationShare": 0.5,
+    "declaredEasings": [
+     "linear",
+     "cubic-bezier(0.2, 0, 0, 1)",
+     "ease-out"
+    ],
+    "declaredDurations": [
+     400,
+     600
+    ],
+    "resources": {
+     "wallMs": 112934,
+     "frameMedianMs": 507,
+     "frameMaxMs": 1374,
+     "cpuUsec": 77388607,
+     "memoryPeak": 354762752,
+     "mp4Bytes": 15224,
+     "ownerBytes": 19796
+    }
+   },
+   "wallMs": 128669
+  },
+  {
+   "name": "good-renderat",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "spec",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "reproducible",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "noExternalRequests",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "noFlash",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "textSafe",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "textMatch",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "readable",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "sync",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "spec": {
+     "problems": []
+    },
+    "reproducible": {
+     "sampled": 19,
+     "equal": true,
+     "firstDiffFrame": null
+    },
+    "noExternalRequests": {
+     "aborted": 0,
+     "first": []
+    },
+    "noFlash": {
+     "startSec": 0,
+     "fraction": 0,
+     "kind": null
+    },
+    "textSafe": {
+     "violations": [],
+     "count": 0
+    },
+    "textMatch": {
+     "missing": []
+    },
+    "readable": {
+     "small": [],
+     "short": [],
+     "lowContrast": [],
+     "measured": 3,
+     "notMeasured": 0
+    },
+    "sync": {
+     "accents": [
+      {
+       "accent": 1.5,
+       "cue": true,
+       "peakSec": 1.5,
+       "onsetSec": 1.5,
+       "nearest": {
+        "kind": "peak",
+        "t": 1.5
+       },
+       "pass": true
+      }
+     ]
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 1.467,
+    "popCount": 1,
+    "intervals": 3,
+    "distinctDurations": [
+     0.033,
+     0.5
+    ],
+    "commonDurationShare": 0.667,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 108803,
+     "frameMedianMs": 595,
+     "frameMaxMs": 1589,
+     "cpuUsec": 70907976,
+     "memoryPeak": 357449728,
+     "mp4Bytes": 14529,
+     "ownerBytes": 19559
+    }
+   },
+   "wallMs": 118751
+  },
+  {
+   "name": "gradient-text",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "readable",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "readable": {
+     "small": [],
+     "short": [],
+     "lowContrast": [],
+     "measured": 0,
+     "notMeasured": 1
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 1.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 59187,
+     "frameMedianMs": 448,
+     "frameMaxMs": 1132,
+     "cpuUsec": 41080624,
+     "memoryPeak": 347856896,
+     "mp4Bytes": 6759,
+     "ownerBytes": 9608
+    }
+   },
+   "wallMs": 71140
+  },
+  {
+   "name": "low-contrast",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "textMatch",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "readable",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "textMatch": {
+     "missing": []
+    },
+    "readable": {
+     "small": [],
+     "short": [],
+     "lowContrast": [
+      {
+       "text": "Launch",
+       "ratio": 1.28,
+       "bg": [
+        102,
+        102,
+        102
+       ],
+       "color": [
+        119,
+        119,
+        119,
+        1
+       ],
+       "frame": 44
+      }
+     ],
+     "measured": 1,
+     "notMeasured": 0
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 2.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 56444,
+     "frameMedianMs": 259,
+     "frameMaxMs": 671,
+     "cpuUsec": 43034132,
+     "memoryPeak": 348348416,
+     "mp4Bytes": 5466,
+     "ownerBytes": 7926
+    }
+   },
+   "wallMs": 63718
+  },
+  {
+   "name": "mask-reveal",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "textSafe",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "readable",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 120,
+     "n": 120,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "textSafe": {
+     "violations": [],
+     "count": 0
+    },
+    "readable": {
+     "small": [],
+     "short": [],
+     "lowContrast": [],
+     "measured": 1,
+     "notMeasured": 0
+    }
+   },
+   "record": {
+    "frames": 120,
+    "maxStaticSec": 2.533,
+    "popCount": 0,
+    "intervals": 1,
+    "distinctDurations": [
+     0.5
+    ],
+    "commonDurationShare": 1,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 70491,
+     "frameMedianMs": 266,
+     "frameMaxMs": 786,
+     "cpuUsec": 50757082,
+     "memoryPeak": 352444416,
+     "mp4Bytes": 9506,
+     "ownerBytes": 14550
+    }
+   },
+   "wallMs": 78008
+  },
+  {
+   "name": "missing-text",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "textMatch",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "textMatch": {
+     "missing": [
+      "Tokyo"
+     ]
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 1.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 45414,
+     "frameMedianMs": 307,
+     "frameMaxMs": 884,
+     "cpuUsec": 33241968,
+     "memoryPeak": 350093312,
+     "mp4Bytes": 5838,
+     "ownerBytes": 8343
+    }
+   },
+   "wallMs": 51815
+  },
+  {
+   "name": "random",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "reproducible",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "reproducible": {
+     "sampled": 13,
+     "equal": false,
+     "firstDiffFrame": 0
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 0,
+    "popCount": 0,
+    "intervals": 1,
+    "distinctDurations": [
+     1.967
+    ],
+    "commonDurationShare": 1,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 45189,
+     "frameMedianMs": 342,
+     "frameMaxMs": 855,
+     "cpuUsec": 32754748,
+     "memoryPeak": 350662656,
+     "mp4Bytes": 11947,
+     "ownerBytes": 14562
+    }
+   },
+   "wallMs": 51782
+  },
+  {
+   "name": "red-flash",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "noFlash",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "noFlash": {
+     "startSec": 0,
+     "fraction": 1,
+     "kind": "red"
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 0.067,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 40592,
+     "frameMedianMs": 247,
+     "frameMaxMs": 816,
+     "cpuUsec": 33855020,
+     "memoryPeak": 342650880,
+     "mp4Bytes": 4516,
+     "ownerBytes": 7301
+    }
+   },
+   "wallMs": 47640
+  },
+  {
+   "name": "renderat-raf",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 30,
+     "n": 30,
+     "renderAtErrors": 30,
+     "firstError": {
+      "frame": 0,
+      "error": "renderAt timed out"
+     },
+     "error": null
+    }
+   },
+   "record": {
+    "frames": 30,
+    "maxStaticSec": 0.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 153001,
+     "frameMedianMs": 2402,
+     "frameMaxMs": 2733,
+     "cpuUsec": 29614960,
+     "memoryPeak": 258576384,
+     "mp4Bytes": 4244,
+     "ownerBytes": 5959
+    }
+   },
+   "wallMs": 160490
+  },
+  {
+   "name": "renderat-throws",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 29,
+     "firstError": {
+      "frame": 31,
+      "error": "page.evaluate: Error: boom at 1.0333333333333334\n    at window.renderAt (http://asc.video/video/index.html:11:45)\n    at eval (eval at evaluate (:234:30), <anonymous>:1:31)\n    at UtilityScript.evalua"
+     },
+     "error": null
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 1.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 43289,
+     "frameMedianMs": 298,
+     "frameMaxMs": 977,
+     "cpuUsec": 34971066,
+     "memoryPeak": 349093888,
+     "mp4Bytes": 5838,
+     "ownerBytes": 8343
+    }
+   },
+   "wallMs": 49133
+  },
+  {
+   "name": "slide-in",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "textSafe",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "textSafe": {
+     "violations": [],
+     "count": 0
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 1.467,
+    "popCount": 0,
+    "intervals": 1,
+    "distinctDurations": [
+     0.5
+    ],
+    "commonDurationShare": 1,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 53802,
+     "frameMedianMs": 301,
+     "frameMaxMs": 804,
+     "cpuUsec": 44433894,
+     "memoryPeak": 348966912,
+     "mp4Bytes": 12460,
+     "ownerBytes": 16932
+    }
+   },
+   "wallMs": 59718
+  },
+  {
+   "name": "small-text",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "textMatch",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "readable",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "textMatch": {
+     "missing": []
+    },
+    "readable": {
+     "small": [
+      {
+       "text": "tiny footnote text",
+       "fs": 6,
+       "min": 8,
+       "frames": [
+        0,
+        89
+       ]
+      }
+     ],
+     "short": [],
+     "lowContrast": [],
+     "measured": 2,
+     "notMeasured": 0
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 2.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 71109,
+     "frameMedianMs": 413,
+     "frameMaxMs": 1142,
+     "cpuUsec": 56628450,
+     "memoryPeak": 355229696,
+     "mp4Bytes": 7114,
+     "ownerBytes": 10590
+    }
+   },
+   "wallMs": 79411
+  },
+  {
+   "name": "spec-mismatch",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "spec",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "spec": {
+     "problems": [
+      "spec width 1280 != 640",
+      "spec height 720 != 360",
+      "size 1280x720"
+     ]
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 1.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 79367,
+     "frameMedianMs": 660,
+     "frameMaxMs": 1639,
+     "cpuUsec": 80051831,
+     "memoryPeak": 377421824,
+     "mp4Bytes": 7054,
+     "ownerBytes": 6581
+    }
+   },
+   "wallMs": 88339
+  },
+  {
+   "name": "spec-odd",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "spec",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 30,
+     "n": 30,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "spec": {
+     "problems": [
+      "spec.json: width odd"
+     ]
+    }
+   },
+   "record": {
+    "frames": 30,
+    "maxStaticSec": 0.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 32301,
+     "frameMedianMs": 378,
+     "frameMaxMs": 858,
+     "cpuUsec": 28233025,
+     "memoryPeak": 268152832,
+     "mp4Bytes": 3943,
+     "ownerBytes": 5500
+    }
+   },
+   "wallMs": 39944
+  },
+  {
+   "name": "svg-scaled-ok",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "readable",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "readable": {
+     "small": [],
+     "short": [],
+     "lowContrast": [],
+     "measured": 1,
+     "notMeasured": 0
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 1.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 33832,
+     "frameMedianMs": 208,
+     "frameMaxMs": 710,
+     "cpuUsec": 33451982,
+     "memoryPeak": 350756864,
+     "mp4Bytes": 5311,
+     "ownerBytes": 7767
+    }
+   },
+   "wallMs": 41918
+  },
+  {
+   "name": "svg-scaled-small",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "readable",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 60,
+     "n": 60,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "readable": {
+     "small": [
+      {
+       "text": "Scaled down",
+       "fs": 4.9,
+       "min": 8,
+       "frames": [
+        0,
+        59
+       ]
+      }
+     ],
+     "short": [
+      {
+       "text": "Scaled down",
+       "visibleSec": 2,
+       "needSec": 2.5
+      }
+     ],
+     "lowContrast": [],
+     "measured": 1,
+     "notMeasured": 0
+    }
+   },
+   "record": {
+    "frames": 60,
+    "maxStaticSec": 1.967,
+    "popCount": 0,
+    "intervals": 0,
+    "distinctDurations": [],
+    "commonDurationShare": null,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 31684,
+     "frameMedianMs": 198,
+     "frameMaxMs": 395,
+     "cpuUsec": 26506401,
+     "memoryPeak": 348463104,
+     "mp4Bytes": 3865,
+     "ownerBytes": 5293
+    }
+   },
+   "wallMs": 36941
+  },
+  {
+   "name": "sync-eased-cues",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "spec",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "sync",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "spec": {
+     "problems": []
+    },
+    "sync": {
+     "accents": [
+      {
+       "accent": 1,
+       "cue": true,
+       "peakSec": 1.2,
+       "onsetSec": 1.1,
+       "nearest": {
+        "kind": "start",
+        "t": 1.033
+       },
+       "pass": true
+      },
+      {
+       "accent": 2,
+       "cue": true,
+       "peakSec": 2.2,
+       "onsetSec": 2.1,
+       "nearest": {
+        "kind": "start",
+        "t": 2.033
+       },
+       "pass": true
+      }
+     ]
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 1,
+    "popCount": 0,
+    "intervals": 2,
+    "distinctDurations": [
+     0.4
+    ],
+    "commonDurationShare": 1,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 74749,
+     "frameMedianMs": 365,
+     "frameMaxMs": 1390,
+     "cpuUsec": 51165697,
+     "memoryPeak": 355090432,
+     "mp4Bytes": 20574,
+     "ownerBytes": 23144
+    }
+   },
+   "wallMs": 81173
+  },
+  {
+   "name": "sync-good",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "spec",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "sync",
+     "want": true,
+     "got": true,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "spec": {
+     "problems": []
+    },
+    "sync": {
+     "accents": [
+      {
+       "accent": 1,
+       "cue": true,
+       "peakSec": 1,
+       "onsetSec": 1,
+       "nearest": {
+        "kind": "peak",
+        "t": 1
+       },
+       "pass": true
+      },
+      {
+       "accent": 2,
+       "cue": true,
+       "peakSec": 2,
+       "onsetSec": 2,
+       "nearest": {
+        "kind": "peak",
+        "t": 2
+       },
+       "pass": true
+      }
+     ]
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 0.967,
+    "popCount": 0,
+    "intervals": 1,
+    "distinctDurations": [
+     0.033
+    ],
+    "commonDurationShare": 1,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 80702,
+     "frameMedianMs": 426,
+     "frameMaxMs": 1503,
+     "cpuUsec": 54492576,
+     "memoryPeak": 355889152,
+     "mp4Bytes": 11803,
+     "ownerBytes": 14052
+    }
+   },
+   "wallMs": 86544
+  },
+  {
+   "name": "sync-late3",
+   "asExpected": true,
+   "toolFailure": null,
+   "compare": [
+    {
+     "item": "renderOk",
+     "want": true,
+     "got": true,
+     "ok": true
+    },
+    {
+     "item": "sync",
+     "want": false,
+     "got": false,
+     "ok": true
+    }
+   ],
+   "details": {
+    "renderOk": {
+     "frames": 90,
+     "n": 90,
+     "renderAtErrors": 0,
+     "firstError": null,
+     "error": null
+    },
+    "sync": {
+     "accents": [
+      {
+       "accent": 1,
+       "cue": true,
+       "peakSec": 1.1,
+       "onsetSec": 1.1,
+       "nearest": {
+        "kind": "start",
+        "t": 1.067
+       },
+       "pass": false
+      }
+     ]
+    }
+   },
+   "record": {
+    "frames": 90,
+    "maxStaticSec": 1.867,
+    "popCount": 0,
+    "intervals": 1,
+    "distinctDurations": [
+     0.033
+    ],
+    "commonDurationShare": 1,
+    "declaredEasings": [],
+    "declaredDurations": [],
+    "resources": {
+     "wallMs": 75568,
+     "frameMedianMs": 371,
+     "frameMaxMs": 1326,
+     "cpuUsec": 64371116,
+     "memoryPeak": 348655616,
+     "mp4Bytes": 4779,
+     "ownerBytes": 6654
+    }
+   },
+   "wallMs": 83885
+  }
+ ],
+ "allAsExpected": true
+}

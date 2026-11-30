@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>renderat-raf</title><style>
+html, body { margin: 0; width: 640px; height: 360px; overflow: hidden; background: #101820; color: #fff; font-family: "DejaVu Sans", sans-serif; }
+</style></head><body>
+<div id="t" style="position:absolute;left:60px;top:150px;font-size:40px">Wait</div>
+<script>window.renderAt = async (t) => { await new Promise((r) => requestAnimationFrame(r)); document.getElementById("t").style.left = (60 + t * 100) + "px"; };</script>
+</body></html>

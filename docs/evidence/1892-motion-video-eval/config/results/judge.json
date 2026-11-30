@@ -1,0 +1,360 @@
+{
+ "conditions": {
+  "K": {
+   "condition": "K",
+   "runs": 15,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 15,
+   "entryHop": 0,
+   "reach": 15,
+   "bodyRead": 15,
+   "referenceRead": 15,
+   "applied": 15,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "forbidReadsOk": {
+    "n": 3,
+    "ok": 3
+   },
+   "writeOk": {
+    "n": 15,
+    "ok": 15
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "v1": "AAA",
+    "v2": "AAA",
+    "v3": "AAA",
+    "v4": "AAA",
+    "v5": "AAA"
+   },
+   "referenceReads": {
+    "video.md": 12
+   },
+   "perTrial": {
+    "ascBytesRead": 37506.2,
+    "inputTokens": 342961.5,
+    "outputTokens": 5053.9,
+    "durationMs": 121491.1,
+    "costUsd": 0.3
+   },
+   "costUsd": 4.9156,
+   "turns": 165,
+   "durationSec": 1822
+  },
+  "B": {
+   "condition": "B",
+   "runs": 15,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 15,
+   "entryHop": 0,
+   "reach": 15,
+   "bodyRead": 15,
+   "referenceRead": 15,
+   "applied": 15,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "forbidReadsOk": {
+    "n": 3,
+    "ok": 3
+   },
+   "writeOk": {
+    "n": 15,
+    "ok": 15
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "v1": "AAA",
+    "v2": "AAA",
+    "v3": "AAA",
+    "v4": "AAA",
+    "v5": "AAA"
+   },
+   "referenceReads": {
+    "implementation.md": 1
+   },
+   "perTrial": {
+    "ascBytesRead": 35252.8,
+    "inputTokens": 343269.5,
+    "outputTokens": 6503.2,
+    "durationMs": 151995.5,
+    "costUsd": 0.3
+   },
+   "costUsd": 4.1789,
+   "turns": 170,
+   "durationSec": 2280
+  }
+ },
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 9.5844,
+  "stopLineUsd": 24,
+  "perTrialUsd": 1.2
+ },
+ "judgement": {
+  "verdict": "levels",
+  "basis": "complete",
+  "completion": {
+   "basis": "complete",
+   "complete": true,
+   "capReached": false,
+   "lateProbes": [],
+   "missingPlanned": 0,
+   "firstMissingPlanned": null,
+   "missingReplacements": [],
+   "spentUsd": 9.5844,
+   "stopLineUsd": 24,
+   "perTrialUsd": 1.2
+  },
+  "perCondition": {
+   "K": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "video-reference": {
+      "metric": "referenceRead",
+      "cases": [
+       "v1",
+       "v2",
+       "v3",
+       "v4"
+      ],
+      "value": "12/12 >= 0",
+      "ok": 12,
+      "n": 12,
+      "pass": true,
+      "use": "report",
+      "label": "動画のreferenceのRead（Kだけ。Bにはreferenceが無い）"
+     },
+     "v5-no-video-reference": {
+      "metric": "forbidReadsOk",
+      "cases": [
+       "v5"
+      ],
+      "value": "3/3 >= 0",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "breakdown": {
+       "strictOk": 3,
+       "onlyUnbounded": 0,
+       "onlyMention": 0,
+       "n": 3
+      },
+      "use": "report",
+      "label": "v5で動画のreferenceを読まない（広い数え方）"
+     },
+     "writes": {
+      "metric": "writeOk",
+      "cases": [
+       "v1",
+       "v2",
+       "v3",
+       "v4",
+       "v5"
+      ],
+      "value": "15/15 >= 0",
+      "ok": 15,
+      "n": 15,
+      "pass": true,
+      "use": "report",
+      "label": "対象のpathに書いた"
+     }
+    }
+   },
+   "B": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "video-reference": {
+      "metric": "referenceRead",
+      "cases": [
+       "v1",
+       "v2",
+       "v3",
+       "v4"
+      ],
+      "value": "12/12 >= 0",
+      "ok": 12,
+      "n": 12,
+      "pass": true,
+      "use": "report",
+      "label": "動画のreferenceのRead（Kだけ。Bにはreferenceが無い）"
+     },
+     "v5-no-video-reference": {
+      "metric": "forbidReadsOk",
+      "cases": [
+       "v5"
+      ],
+      "value": "3/3 >= 0",
+      "ok": 3,
+      "n": 3,
+      "pass": true,
+      "breakdown": {
+       "strictOk": 3,
+       "onlyUnbounded": 0,
+       "onlyMention": 0,
+       "n": 3
+      },
+      "use": "report",
+      "label": "v5で動画のreferenceを読まない（広い数え方）"
+     },
+     "writes": {
+      "metric": "writeOk",
+      "cases": [
+       "v1",
+       "v2",
+       "v3",
+       "v4",
+       "v5"
+      ],
+      "value": "15/15 >= 0",
+      "ok": 15,
+      "n": 15,
+      "pass": true,
+      "use": "report",
+      "label": "対象のpathに書いた"
+     }
+    }
+   }
+  },
+  "separate": {
+   "video": {
+    "K": {
+     "positives": 12,
+     "bodyRead": 12,
+     "applied": 12,
+     "perCase": {
+      "v1": "AAA",
+      "v2": "AAA",
+      "v3": "AAA",
+      "v4": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 38119,
+      "inputTokens": 389218.9,
+      "outputTokens": 5999.6,
+      "durationMs": 144179.6,
+      "costUsd": 0.4
+     },
+     "referenceReads": {
+      "video.md": 12
+     }
+    },
+    "B": {
+     "positives": 12,
+     "bodyRead": 12,
+     "applied": 12,
+     "perCase": {
+      "v1": "AAA",
+      "v2": "AAA",
+      "v3": "AAA",
+      "v4": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 35349,
+      "inputTokens": 392245.5,
+      "outputTokens": 7843.3,
+      "durationMs": 183223.4,
+      "costUsd": 0.3
+     },
+     "referenceReads": {
+      "implementation.md": 1
+     }
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "12/12 >= 0.8",
+      "pass": true
+     },
+     "bodyReadAboveBaseline": {
+      "value": "12/12 vs 12/12",
+      "pass": false
+     },
+     "appliedNotLower": {
+      "value": "12/12 vs 12/12",
+      "pass": true
+     }
+    }
+   },
+   "nonvideo": {
+    "K": {
+     "positives": 3,
+     "bodyRead": 3,
+     "applied": 3,
+     "perCase": {
+      "v5": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 35055,
+      "inputTokens": 157932,
+      "outputTokens": 1271.3,
+      "durationMs": 30737,
+      "costUsd": 0.1
+     },
+     "referenceReads": {}
+    },
+    "B": {
+     "positives": 3,
+     "bodyRead": 3,
+     "applied": 3,
+     "perCase": {
+      "v5": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 34868,
+      "inputTokens": 147365.7,
+      "outputTokens": 1142.7,
+      "durationMs": 27084,
+      "costUsd": 0.1
+     },
+     "referenceReads": {}
+    },
+    "checks": {
+     "bodyReadLevel": {
+      "value": "3/3 >= 0.8",
+      "pass": true
+     },
+     "bodyReadAboveBaseline": {
+      "value": "3/3 vs 3/3",
+      "pass": false
+     },
+     "appliedNotLower": {
+      "value": "3/3 vs 3/3",
+      "pass": true
+     }
+    }
+   }
+  },
+  "note": "Fixed levels per condition (release and candidate are reported side by side, not as a candidate test). Few runs per case; the decisions (merge of the candidate PRs, what to fix) are the owner's."
+ },
+ "published": {
+  "trials.json": "999a1ff2074d4a34679e323b0fefa821fbb95c1565fc5956b42c84c9a2e1a07e",
+  "runs.json": "8819a99091334ad2bc8ee34278bc3cfc321a763a75842aac5f89d7e40c630a8a",
+  "ledger.jsonl": "2c664488d4daac2dbf405a615ed94a226234d8e07dbb249bc08160c6af7bdcfc",
+  "published.json": "2816f44e7d94f59e7dd7efb116c31558438ec570450ea6367f6cedd81c89aa30"
+ },
+ "rawRunsSha256": "81d93619f983653788cab09a289bce7f87a070865d1642fd785863cedca4e751"
+}
