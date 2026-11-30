@@ -22,6 +22,7 @@ test('rule 2 threshold: the plan values (n 18, two full 3x3 cases -> k 15, perm 
   // fewer trials remain: the permutation tail decides (2 K x 3 B and 3 x 3: max 15)
   const small = rule2Threshold(15, [[2, 3], [3, 3]]);
   assert.ok(small.perm <= 0.05 && small.binom <= 0.05);
+  assert.equal(small.k, 13, 'the smallest k that meets both tails');
   assert.equal(rule2Threshold(2, [[1, 1], [1, 1]]).k, null, 'two pairs cannot reach 0.05');
   assert.equal(rule2Threshold(12, [[1, 1], [1, 1]]).perm, 0, 'a k beyond what the remaining trials allow cannot be reached');
 });

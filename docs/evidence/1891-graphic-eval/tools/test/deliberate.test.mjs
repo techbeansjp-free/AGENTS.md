@@ -144,7 +144,8 @@ test('deliberation: a usage-limit reply stops with code 5 and no status; partial
   try {
     const spawn = () => ({status: 1, stdout: '', stderr: "You've hit your usage limit"});
     assert.throws(() => run({cfg, key, packets, runs, out: path.join(dir, 'o1'), capUsd: 1, evaluators: ['codex'], spawn}), (e) => e.code === 5);
-    assert.ok(!fs.existsSync(path.join(dir, 'o1/codex', item.replace(/[^\w.-]/g, '_'), 'status.json')));
+    assert.ok(fs.existsSync(path.join(dir, 'o1/codex/pa/prompt.txt')), 'the usage-limited call was made');
+    assert.ok(!fs.existsSync(path.join(dir, 'o1/codex/pa/status.json')), 'and has no status');
     const ok = () => ({status: 0, stdout: JSON.stringify({type: 'item.completed', item: {type: 'agent_message', text: '```json\n{"choice":"A","reason":"y"}\n```'}}) + '\n', stderr: ''});
     const part = run({cfg, key, packets, runs, out: path.join(dir, 'o2'), capUsd: 1, evaluators: ['codex'], spawn: ok});
     assert.equal(part.partial, true);

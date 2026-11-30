@@ -107,6 +107,23 @@ SVGの検査そのものは共通の仕組みに足した（[shared-harness/READ
 - 層3の計画の変更：3回（[review/l3-change-r1.md](review/l3-change-r1.md) 条件付き High 1・Medium 4・Low 10、[review/l3-change-r2.md](review/l3-change-r2.md) 条件付き Medium 1・Low 6、[review/l3-change-r3.md](review/l3-change-r3.md) 実行してよい・Low 3）。是正は`l3-change-r*-remediation.md`と計画の変更の文書。
 - 層3の結果：1回（[review/l3-results-r1.md](review/l3-results-r1.md)、「条件付きで提出してよい」、Medium 2・Low 8。M-1（規則2の感度の記述の誤り）・M-2（不採用が協議の結果で成り立つことの書き漏れ）とL-1〜L-8をREADMEで是正した。数値・束のIDからの再計算・規則の当てはめは問題なしとされた）。
 
+## CodeRabbitの指摘（固定・測定済みのfile、2026-11-30）
+
+PR #1923のCodeRabbitのreview（19件）のうち、固定の記録（`results/fixation.json`・層1の`layer1-fixed`・`results/fixation-layer3.json`）で固定して測定に使ったfile、または使った手順の文書への指摘は、測定と結論の対応を保つため書き換えない。この測定への影響と残る限界を記録する（影響の確かめは作業者が記録で行った）。
+
+| file | 指摘 | この測定への影響 | 残る限界 |
+| --- | --- | --- | --- |
+| `shared-harness/svg-check.mjs` | 単色fillの文字が後の図形に隠れても`textContrast`が合格し得る／輪郭の不透明度をhaloの判定に入れない／stylesheetの要素限定tokenを照合しない | 確かめていない。層1は両条件とも24/24合格で規則1に当たらず、結論は規則3（層3）で決まるので結論は変わらない | 層1は、隠れた文字・半透明の輪郭・stylesheetの限定に対して偽の合格（または誤り）を出し得る |
+| `shared-harness/svg-render.mjs` | 再描画（`1-again`）の失敗を観測に残さない | 確かめていない（層1の検査失敗は0） | 再描画の決定性の確認で、道具の失敗と画像の不一致を区別できない |
+| `shared-harness/svg-degrade.mjs` | 置換しても変わらない文字列を劣化版として返し得る | 無し：作った文字の劣化版はg1だけで、元と異なる（「2027年」→「2227年」、層1で不合格）。g3・g4は文字が無く作らなかった | 他の設定で変化のない劣化版が出得る |
+| `tools/eval.mjs` | 欠落したSVGの代替のpathを採点し得る／校正用SVGの欠落の報告が遅い／narrowのsheetがscale 1の失敗でも除かれる／`status.json`の無い回を校正の欠落に数えない／共有moduleのimportとCLIの入口のpathの形 | 無し：層1の欠落0、校正のSVGはすべてあった、層2・層3の束で欠けた画面0、校正の呼出しは全回で`status.json`があった（再現性13/13）、作業のpathに`#`等は無く道具はすべて実行できた | 欠落・失敗・特殊な文字のpathがある将来の実行では、数え方が外れ得る |
+| `tools/deliberate.mjs` | CLIの入口の判定（`pathToFileURL`） | 無し：作業のpathに特殊な文字は無く、1回目・協議・要約はすべて実行できた（層3の固定のsha256を保つため変えない） | 空白・`#`等を含むpathでは入口が動かない |
+| `candidate/build.mjs` | repositoryの中の出力先を作成前に拒否しない | 無し：候補版はscratchに作った | 誤ってrepositoryの中を指定すると作成してしまう |
+| `config/README.md` | 一括実行の前に停止条件3の確認点が無い／総合判定の`--layer1`がscratchの集計でなく公開の写し | 無し：Kの12試行すべてでreferenceを読んだ（停止条件3に当たらない）。公開の`results/layer1.json`はscratchの集計とsha256が同じ（`66760cea…`） | 手順の文書としての不足（実行した手順の記録なので書き換えない） |
+| `tools/owner-artifact.mjs` | 前回の保存の読込みの前に保存できる | 無し：ownerの決定1でページを作らず、使っていない | 使う場合は直してから使う |
+
+固定していない試験と一覧は直した：`tools/test/deliberate.test.mjs`（使用の上限の呼出しが行われ、statusが残らないことを実際の出力先で確かめる）、`tools/test/eval.test.mjs`（縮小の閾値k＝13）、`docs/evidence/README.md`（一覧の結論）。
+
 ## 状態
 
 測定は終わった（層1〜3）。結論は不採用（規則3）。
