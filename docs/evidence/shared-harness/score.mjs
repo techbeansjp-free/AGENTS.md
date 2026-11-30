@@ -972,8 +972,11 @@ export function reportOf(report, rel, t) {
 export function initProblems(init, level) {
   if (!init) return ['no init event'];
   const p = [];
-  const want = level.tools.split(',').sort();
-  const have = [...(init.tools ?? [])].filter((x) => x !== 'ToolSearch').sort();
+  // #1932 (after the trials): Claude Code 2.1.323 lists the Agent tool given with --tools Agent as "Task" in the init
+  // event (as probe-check.mjs since the #1932 refix); a level without Agent is unchanged.
+  const toolName = (x) => (x === 'Task' ? 'Agent' : x);
+  const want = level.tools.split(',').map(toolName).sort();
+  const have = [...(init.tools ?? [])].filter((x) => x !== 'ToolSearch').map(toolName).sort();
   if (JSON.stringify(have) !== JSON.stringify(want)) p.push(`tools ${have.join(',')} != ${want.join(',')}`);
   if ((init.permissionMode ?? null) !== level.initPermissionMode) p.push(`permission mode ${init.permissionMode} != ${level.initPermissionMode}`);
   if ((init.mcp_servers ?? []).length) p.push('MCP servers present');

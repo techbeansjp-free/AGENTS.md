@@ -620,3 +620,16 @@ test('probe compare: with a cell without ASC the install commit subject is left 
   assert.equal(PC.INSTALL_SUBJECT, 'Install ASC');
   assert.match(fs.readFileSync(path.join(T, '../make-fixture.mjs'), 'utf8'), /'commit', '-q', '-m', 'Install ASC'/);
 });
+
+test('score initProblems (after the #1932 trials): the Agent tool listed as "Task" is the tool given as Agent; a missing or extra tool still differs', () => {
+  const level = {tools: 'Bash,Read,Write,Edit,Glob,Grep,Skill,Agent', initPermissionMode: 'acceptEdits'};
+  const init = (tools) => ({tools, permissionMode: 'acceptEdits', mcp_servers: []});
+  assert.deepEqual(S.initProblems(init(['Task', 'Bash', 'Edit', 'Glob', 'Grep', 'Read', 'Skill', 'Write']), level), []);
+  assert.deepEqual(S.initProblems(init(['Agent', 'Bash', 'Edit', 'Glob', 'Grep', 'Read', 'Skill', 'Write', 'ToolSearch']), level), []);
+  assert.equal(S.initProblems(init(['Task', 'Bash', 'Edit', 'Glob', 'Grep', 'Read', 'Skill']), level).length, 1);
+  assert.equal(S.initProblems(init(['Task', 'Bash', 'Edit', 'Glob', 'Grep', 'Read', 'Skill', 'Write', 'WebFetch']), level).length, 1);
+  // Unchanged: a level without Agent.
+  const w = {tools: 'Read,Write,Edit,Glob,Grep,Skill', initPermissionMode: 'acceptEdits'};
+  assert.deepEqual(S.initProblems(init(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill']), w), []);
+  assert.equal(S.initProblems(init(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'Task']), w).length, 1);
+});
