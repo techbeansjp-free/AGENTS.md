@@ -227,4 +227,12 @@ test('stage 2: compareStage2 adopts only a B range apart from A on the better si
   assert.equal(r['B-G3'].tokens.ok, false);
   r = sc.compareStage2({candidates, cases, a, b: {...good, G2: k([2, 2])}, aStrict: {G2: k([1, 1, 0])}, bStrict: {G2: k([2, 2])}, tokens});
   assert.equal(r['B-G2'].verdict, '不採用（未判定・差が不明）');
+  // A's strict re-scoring with fewer than 3 valid reps (or none) is undetermined, not a narrower A range.
+  for (const v of [[1, 1], []]) {
+    r = sc.compareStage2({candidates, cases, a, b: good, aStrict: {G2: k(v)}, bStrict: {G2: k([2, 2, 2])}, tokens});
+    assert.equal(r['B-G2'].relationStrict, 'undetermined');
+    assert.equal(r['B-G2'].verdict, '不採用（未判定・差が不明）');
+  }
+  r = sc.compareStage2({candidates, cases, a, b: good, aStrict: {}, bStrict: {G2: k([2, 2, 2])}, tokens});
+  assert.equal(r['B-G2'].verdict, '不採用（未判定・差が不明）');
 });

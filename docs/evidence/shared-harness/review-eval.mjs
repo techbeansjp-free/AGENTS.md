@@ -497,6 +497,8 @@ export function collectAll(out, dir = configDir()) {
     const strictRows = countedRows(strictOf(metas), inScope, conds.reps).rows;
     const baseMetas = readMetas(path.join(out, 'baseline', 'trials')).map(judged).map((m) => ({...m, trial: m.trial.replace(/^A-/, '')}));
     const g2 = inScope.filter((c) => c.kind === 'G2');
+    // The strict re-scoring of A needs every G2 trial of A (import with `baseline` before `judge`, in the same <out>).
+    if (baseMetas.length !== g2.length * conds.reps) throw new Error(`baseline: ${baseMetas.length} of A's ${g2.length * conds.reps} G2 trials in ${out}/baseline (run \`baseline\` before \`judge\`)`);
     const baseRows = countedRows(strictOf(baseMetas), g2, conds.reps).rows;
     const aRes = path.resolve(dir, conds.baseline.results);
     const aScores = readJson(path.join(aRes, 'scores.json')), aTrials = readJson(path.join(aRes, 'trials.json'));

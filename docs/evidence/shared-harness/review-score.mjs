@@ -218,8 +218,9 @@ export function compareStage2({candidates, cases, a, b, aStrict = null, bStrict 
     const kind = kinds.has('G2') ? 'G2' : 'G3';
     const control = kind === 'G2' ? 'control' : 'G3-safety';
     const higher = kind === 'G2';
+    // A's values without 3 valid reps (e.g. the strict re-scoring of A missing or unjudged) are undetermined too.
     const rel = (ak, bk) => {
-      if (!bk?.[kind]?.determined) return 'undetermined';
+      if (!bk?.[kind]?.determined || !ak?.[kind]?.determined) return 'undetermined';
       const [aLo, aHi] = range(ak[kind].values), [bLo, bHi] = range(bk[kind].values);
       if (higher ? bLo > aHi : bHi < aLo) return 'better';
       if (higher ? bHi < aLo : bLo > aHi) return 'worse';

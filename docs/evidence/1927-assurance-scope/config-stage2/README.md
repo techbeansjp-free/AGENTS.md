@@ -20,4 +20,4 @@ ASC_EVAL_ALLOW_PAID=1 node $H/review-eval.mjs judge --config $C --out <out> --to
 node $H/review-eval.mjs collect --config $C --out <out>
 ```
 
-`scores.json`の`stage2.comparison`が候補ごとの判定（`compareStage2`）である。段階1の規則（`aggregate.decision`）は、ケースの一部だけなので出さない。
+`baseline`は`run`の後・`judge`の前に、同じ`<out>`で行う（`collect`はAのG2の6試行がそろわなければ拒否する）。`scores.json`の`stage2.comparison`が候補ごとの判定（`compareStage2`）である。段階1の規則（`aggregate.decision`）は、ケースの一部だけなので出さない。
