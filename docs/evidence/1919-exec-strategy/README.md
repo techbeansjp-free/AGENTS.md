@@ -4,7 +4,7 @@
 
 ## 結論
 
-**単独の戦略は、既存の規則・機構・評価でほぼ扱われており、追加の機構は要らない。ただし1点、根拠のある不足がある。#1781で効果を確かめた並列の規則が、配布版の利用経路で実際に読まれて適用されるかは測られていない。** このため、限られた範囲の対照評価（段1、費用の上限30 USD）を[EVAL_PLAN.md](EVAL_PLAN.md)に固定した。今回は実行していない（有料の評価はownerの承認後）。
+**単独の戦略は、既存の規則・機構・評価でほぼ扱われており、追加の機構は要らない。ただし1点、根拠のある不足がある。#1781で効果を確かめた並列の規則が、配布版の利用経路で実際に読まれて適用されるかは測られていない。** このため、限られた範囲の対照評価（段1、費用の上限30 USD）の計画を[EVAL_PLAN.md](EVAL_PLAN.md)に書いた。今回は実行していない。有料の評価と計画の固定は、ownerの承認の後に行う。
 
 - 製品（Skill・reference・CLI）は変えていない。Pattern Registry・Selector・専用Agent・schedulerは作らない（ADR 0002・0005）。
 - 不足の要点（G1、下の「4. 不足」）：
@@ -50,7 +50,7 @@ ownerの手元のHost設定（このrepoの`.claude/settings.json`のdeny規則�
 
 | 戦略 | 適用・非適用の条件（正本） | 規則 | 機械強制 | 実測 | 未確認として残る範囲 |
 | --- | --- | --- | --- | --- | --- |
-| 単独実行 | 小変更は自分で行う。準備・待機・確認が本作業を上回るなら委譲しない（`skills/subagent-model-selection/SKILL.md:10`、`:27`の末文、`skills/asc/SKILL.md:30`の「分割の費用が上回る小変更は単独」）。工程ごとのAgent起動をしない（`skills/asc/SKILL.md:8`） | あり | なし | #1768：小さい課題（T1・T2）で委譲は「損」（`docs/evidence/1768-delegation-total-cost/README.md:5-11`）。#1781：Aは6回とも委譲しなかった（`docs/evidence/1781-orchestration-parallel/README.md:15`）。どちらも抜粋・代理の条件 | 配布版の利用経路で、単純な課題に計画書・評価の反復・余計なSkill読込みを足さないか。Skill読込みの過剰は#1820段2の該当しない依頼で測定済み。計画・反復の過剰は未測定 |
+| 単独実行 | 小変更は自分で行う。準備・待機・確認が本作業を上回るなら委譲しない（`skills/subagent-model-selection/SKILL.md:10`、`:27`の末文、`skills/asc/SKILL.md:30`の「分割の費用が上回る小変更は単独」）。工程ごとのAgent起動をしない（`skills/asc/SKILL.md:8`） | あり | なし | #1768：小さい課題（T1・T2）で委譲は「損」（`docs/evidence/1768-delegation-total-cost/README.md:5-11`）。#1781：Aは6回とも委譲しなかった（`docs/evidence/1781-orchestration-parallel/README.md:15`）。どちらも抜粋・代理の条件 | 配布版の利用経路で、単純な課題に計画書・評価の反復・余計なSkill読込みを足さないか。#1820段2が測ったのは、該当しない依頼でASCを読むことだけである。変更の依頼で関係のない目的別Skillを読む過剰と、計画・反復の過剰は未測定 |
 | 順次実行 | 結果に依存する操作は順序を守る（`skills/asc/references/implementation.md:12`）。共有契約や未完成の出力に依存する作業は順序を定める（`skills/work-coordination/SKILL.md:12`） | あり | （snapshotのみ）依存のDAGと循環の拒否（`src/goal-plan.mjs:21`、`:34`、`test/test_goal_plan.mjs:31`） | #1781 P2：A・A2・A3は共有契約の課題を自分で順に行い、全件oracleに合格（`docs/evidence/1781-orchestration-parallel/README.md:199-203`、`:219`） | 配布経路での適用（段1のS3）。P2のA・A2・A3は委譲しておらず、1人で順に実装したことだけを観測した。複数の担当にまたがる順序は未観測 |
 | 条件分岐 | 目的別Skillを依頼から選ぶ（`skills/README.md:3`）。追加Reviewerは不確実性が残る場合だけ（`skills/asc/references/review.md:10`）。外部の自動レビューがなければセルフレビューで代える（同`:44`）。merge botの有無でDraftを保つ（`skills/asc/SKILL.md:25`） | あり | なし | Skillの選択と読込み：#1814・#1817・#1820で測定（`docs/evidence/1820-write-tools-read/README.md:5`。読むかはフォルダで決まった） | Skill以外の分岐（追加Reviewerの要否等）の判断精度は未測定。結論を左右する欠陥は報告されていない |
 | 並列実行 | 3単位以上が互いに独立で、共有契約に依存せず、書込み先が分かれ、委譲が許可されている場合に、同時に起動する（`skills/subagent-model-selection/SKILL.md:27`）。並行を計画時に探す（`skills/asc/SKILL.md:30`、`skills/work-coordination/SKILL.md:12`） | あり | （snapshotのみ）並列度1〜4（`src/goal-run.mjs:46`）、書込みの重なりへの依存宣言の要求（`src/goal-plan.mjs:29-30`） | #1781：A3（段落を注入）でP1の3/3が並列、時間が短縮（`docs/evidence/1781-orchestration-parallel/README.md:19`）。段落なしのAは0/6（同`:15`） | **G1**：配布版の経路で、この段落が読まれ適用されるか |
@@ -112,7 +112,8 @@ ownerの手元のHost設定（このrepoの`.claude/settings.json`のdeny規則�
 ## 6. 採否（Phase 0の時点）
 
 - 単独の戦略（3.1の各行）は、既存の規則・機構・評価で十分である。追加の機構は作らない。責務を置く場所は、既存Skill（`work-coordination`、`subagent-model-selection`、`execution-recovery`、`review-and-remediation`）とHostの機能のままでよい。
-- G1〜G4は**未判定**である。不採用でも採用でもない。小さな対照評価で決められる。計画は[EVAL_PLAN.md](EVAL_PLAN.md)に固定した。
+- G1〜G4は**未判定**である。不採用でも採用でもない。小さな対照評価で決められる。計画は[EVAL_PLAN.md](EVAL_PLAN.md)に書いた。固定（`fixation.mjs`）は、ownerの承認とshared-harnessへの追加の後に行う。
+- 段1の測定は、プロジェクト規約`ASC-DOGFOOD-EVALUATION-RECORD-001`（`.agent-skill-chain/project/rules/evaluation-record.json`）に従い、`docs/evidence/shared-harness`と、このIssueの設定のdirectoryで行う。#1781・#1782のharnessはコピーしない。不足する機能（模擬の`gh`、Agentの子の観測、隠しoracleの実行）は、shared-harnessに設定のfieldとして加える。
 - 段1の結果が改善を示した場合の候補は、薄い規則の変更に限る。例は、`skills/asc/SKILL.md`の原則3から並列の条件へ1文で案内すること。新しいCLI・validatorは、段1で規則では防げない違反が観測されたときだけ検討する（ADR 0005の例外条件）。
 
 ## 7. ownerが決めること
