@@ -249,5 +249,10 @@ function main() {
 }
 
 // #1928: the launch check compares file URLs, so a path with a space or other escaped character still runs main().
-const isMain = (url, argv1 = process.argv[1]) => { try { return Boolean(argv1) && url === pathToFileURL(fs.realpathSync(argv1)).href; } catch { return false; } };
+const isMain = (url, argv1 = process.argv[1]) => {
+  // PR #1938 CodeRabbit: the path as given matches too (node --preserve-symlinks-main keeps the link path).
+  if (!argv1) return false;
+  if (url === pathToFileURL(path.resolve(argv1)).href) return true;
+  try { return url === pathToFileURL(fs.realpathSync(argv1)).href; } catch { return false; }
+};
 if (isMain(import.meta.url)) main();

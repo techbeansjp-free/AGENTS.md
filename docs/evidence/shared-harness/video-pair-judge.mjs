@@ -90,13 +90,14 @@ export function parseAnswer(text) {
 export const repsOk = (v) => typeof v === 'string' && /^[1-9][0-9]*$/.test(v);
 
 // #1928: problems of resuming --out (records of this evaluator, requested model and pairs file; no stage/pair/rep twice).
-export function resumeProblems(records, {evaluator, model, pairsSha256, cliVersion = null}) {
+export function resumeProblems(records, {evaluator, model, pairsSha256, cliVersion = null, reps = null}) {
   const p = [], seen = new Set();
   for (const r of records) {
     const at = `${r.stage} ${r.id} rep ${r.rep}`;
     if (r.evaluator !== evaluator) p.push(`${at}: evaluator ${r.evaluator}, not ${evaluator}`);
     if ((r.requestedModel ?? null) !== (model ?? null)) p.push(`${at}: requested model ${r.requestedModel ?? null}, not ${model ?? null}`);
     if (r.pairsSha256 !== pairsSha256) p.push(`${at}: pairsSha256 ${r.pairsSha256}, not the pairs file's ${pairsSha256}`);
+    if (reps != null && r.stage === 'judge' && r.plannedReps != null && r.plannedReps !== reps) p.push(`${at}: plannedReps ${r.plannedReps}, not --reps ${reps}`);
     if ((r.cliVersion ?? null) !== (cliVersion ?? null)) p.push(`${at}: cliVersion ${r.cliVersion ?? null}, not ${cliVersion ?? null}`);
     const k = `${r.stage}#${r.id}#${r.rep}`;
     if (seen.has(k)) p.push(`${at}: recorded twice`);
@@ -148,8 +149,16 @@ export const spentOf = (records) => records.reduce((a, r) => a + (r.costUsd ?? 0
 
 // An evaluator's position on a pair over its judge reps (in the pairs file's terms): the side both reps chose, "same"
 // when both said same, else "unsure" (the reps disagree, or a rep is missing).
+// PR #1938 CodeRabbit: records with plannedReps (the run's --reps) need exactly reps 1..plannedReps, once each, all with
+// the same plannedReps; otherwise the position is "unsure" (incomplete). Older records without it keep the rule above.
 export function positionOf(records, id) {
-  const cs = records.filter((r) => r.stage === 'judge' && r.id === id).map((r) => r.choice);
+  const rs = records.filter((r) => r.stage === 'judge' && r.id === id);
+  const planned = rs.find((r) => r.plannedReps != null)?.plannedReps;
+  if (planned != null) {
+    const reps = rs.map((r) => r.rep).sort((a, b) => a - b);
+    if (rs.some((r) => r.plannedReps !== planned) || reps.length !== planned || reps.some((r, i) => r !== i + 1)) return 'unsure';
+  }
+  const cs = rs.map((r) => r.choice);
   return cs.length >= 2 && cs.every((c) => c && c === cs[0]) ? cs[0] : 'unsure';
 }
 
@@ -184,7 +193,9 @@ function main() {
   fs.mkdirSync(work, {recursive: true});
   const done = readRecords(out);
   const cliVersion = evaluator === 'codex' ? codexVersion() : null;
-  const rp = resumeProblems(done, {evaluator, model, pairsSha256: pairsSha, cliVersion});
+  if (cmd === 'judge' && !repsOk(opt('--reps') ?? '2')) throw new Error('--reps is a positive integer');
+  const plannedReps = cmd === 'judge' ? Number(opt('--reps') ?? 2) : null;
+  const rp = resumeProblems(done, {evaluator, model, pairsSha256: pairsSha, cliVersion, reps: plannedReps});
   if (rp.length) throw new Error(`--out holds records of another run: ${rp.slice(0, 5).join('; ')}${rp.length > 5 ? ` (+${rp.length - 5})` : ''}`);
   const call = (prompt) => (evaluator === 'claude' ? callClaude({model, prompt, work, tokenFile: opt('--token-file')}) : callCodex({model, prompt, work}));
   const record = (r) => { fs.appendFileSync(out, JSON.stringify(r) + '\n'); done.push(r); console.error(`${r.stage} ${r.id} rep ${r.rep} ${evaluator}: ${r.choice}${r.error ? ' (' + r.error + ')' : ''}`); };
@@ -205,12 +216,17 @@ function main() {
     if (evaluator === 'claude' && prior + spentOf(done) >= cap) { console.error(`stopped: the cap ${cap} USD is reached`); process.exitCode = 3; return; }
     const prompt = buildPrompt(file.question, j.pair, j.rep, j.previous ?? null);
     const r = call(prompt), ans = parseAnswer(r.text);
-    record({stage: j.stage, id: j.pair.id, rep: j.rep, evaluator, model: r.model, rawChoice: r.isError ? null : ans.choice, choice: r.isError ? null : toFile(ans.choice, j.rep), reason: r.isError ? null : ans.reason,
+    record({stage: j.stage, id: j.pair.id, rep: j.rep, ...(j.stage === 'judge' ? {plannedReps} : {}), evaluator, model: r.model, rawChoice: r.isError ? null : ans.choice, choice: r.isError ? null : toFile(ans.choice, j.rep), reason: r.isError ? null : ans.reason,
       answerSha256: sha(r.text ?? ''), costUsd: r.costUsd, durationMs: r.durationMs, pairsSha256: pairsSha, requestedModel: model ?? null, ...(cliVersion ? {cliVersion} : {}), ...(RESTRICTED.test(model ?? '') ? {ownerDesignation: owner} : {}), ...(r.error ? {error: r.error} : {})});
     if (r.error && /usage limit|rate limit|limit reached/i.test(r.error)) { console.error('stopped: usage limit'); process.exitCode = 4; return; }
   }
 }
 
 // #1928: the launch check compares file URLs, so a path with a space or other escaped character still runs main().
-const isMain = (url, argv1 = process.argv[1]) => { try { return Boolean(argv1) && url === pathToFileURL(fs.realpathSync(argv1)).href; } catch { return false; } };
+const isMain = (url, argv1 = process.argv[1]) => {
+  // PR #1938 CodeRabbit: the path as given matches too (node --preserve-symlinks-main keeps the link path).
+  if (!argv1) return false;
+  if (url === pathToFileURL(path.resolve(argv1)).href) return true;
+  try { return url === pathToFileURL(fs.realpathSync(argv1)).href; } catch { return false; }
+};
 if (isMain(import.meta.url)) try { main(); } catch (e) { console.error(String(e.message ?? e)); process.exit(1); }

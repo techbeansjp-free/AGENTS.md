@@ -182,6 +182,7 @@ test('#1928 pair-judge: a resume refuses records of another pairs file, model, e
   const e = scrubbed('exit 1 /home/someone/x /w/abc/work/call-1 someone failed', {work: '/w/abc/work', home: '/home/someone', user: 'someone'});
   assert.equal(e, 'exit 1 <home>/x <work>/call-1 <user> failed');
   assert.equal(scrubbed(undefined), undefined);
+  assert.equal(scrubbed('someone-work', {home: '/home/someone', user: 'someone'}), '<user>-work', 'PR #1938 CodeRabbit: the work name is scrubbed too');
   withBin('resume', (d) => {
     stubClaude(path.join(d, 'bin'));
     const first = judgeRun(d, ['--evaluator', 'claude', '--model', 'opus', '--reps', '2', '--swap-even-reps']);
@@ -222,12 +223,22 @@ test('#1928 blind-pairs: own properties only, at most MAX_ITEMS items, --pairs a
     const r = spawnSync(process.execPath, [path.join(H, 'blind-pairs.mjs'), 'make', '--input', path.join(d, 'in.json'), '--seed', 's', '--pairs', path.join(d, 'x.json'), '--key', path.join(d, '.', 'x.json')], {encoding: 'utf8'});
     assert.equal(r.status, 3); assert.match(r.stderr, /same file/);
     assert.equal(fs.existsSync(path.join(d, 'x.json')), false);
-    // Review r1 M2: another letter case and a symlinked directory are the same file too.
+    // Review r1 M2: a symlinked directory is the same file; another letter case is the same file only where the file
+    // system is case-insensitive (PR #1938 CodeRabbit: a case-sensitive file system keeps them apart).
     fs.symlinkSync(d, path.join(d, 'link'));
-    for (const key of [path.join(d, 'X.JSON'), path.join(d, 'link', 'x.json')]) {
-      const s = spawnSync(process.execPath, [path.join(H, 'blind-pairs.mjs'), 'make', '--input', path.join(d, 'in.json'), '--seed', 's', '--pairs', path.join(d, 'x.json'), '--key', key], {encoding: 'utf8'});
-      assert.equal(s.status, 3, key); assert.match(s.stderr, /same file/);
-      assert.equal(fs.existsSync(path.join(d, 'x.json')), false);
+    const make = (p, k) => spawnSync(process.execPath, [path.join(H, 'blind-pairs.mjs'), 'make', '--input', path.join(d, 'in.json'), '--seed', 's', '--pairs', p, '--key', k], {encoding: 'utf8'});
+    const s1 = make(path.join(d, 'x.json'), path.join(d, 'link', 'x.json'));
+    assert.equal(s1.status, 3); assert.match(s1.stderr, /same file/);
+    assert.equal(fs.existsSync(path.join(d, 'x.json')), false);
+    fs.writeFileSync(path.join(d, 'probe'), ''); const insensitive = fs.existsSync(path.join(d, 'PROBE')); fs.rmSync(path.join(d, 'probe'));
+    const s2 = make(path.join(d, 'x.json'), path.join(d, 'X.JSON'));
+    if (insensitive) {
+      assert.equal(s2.status, 3, s2.stderr); assert.match(s2.stderr, /same file/);
+      assert.equal(fs.existsSync(path.join(d, 'x.json')), false, 'the pairs file is removed again');
+    } else {
+      assert.equal(s2.status, 0, s2.stderr);
+      assert.notEqual(fs.readFileSync(path.join(d, 'x.json'), 'utf8'), fs.readFileSync(path.join(d, 'X.JSON'), 'utf8'));
+      fs.rmSync(path.join(d, 'x.json')); fs.rmSync(path.join(d, 'X.JSON'));
     }
     const ok = spawnSync(process.execPath, [path.join(H, 'blind-pairs.mjs'), 'make', '--input', path.join(d, 'in.json'), '--seed', 's', '--pairs', path.join(d, 'p.json'), '--key', path.join(d, 'k.json')], {encoding: 'utf8'});
     assert.equal(ok.status, 0, ok.stderr);
@@ -251,6 +262,13 @@ test('#1928 launch check: a tool under a path with a space still runs its main',
     assert.equal(isMain(pathToFileURL(f).href, f), true);
     assert.equal(isMain(pathToFileURL(f).href, path.join(d, 'other.mjs')), false);
     assert.equal(isMain(pathToFileURL(f).href, undefined), false);
+    // PR #1938 CodeRabbit: node --preserve-symlinks-main keeps the link path as the module URL.
+    const link = path.join(d, 'link with space'); fs.symlinkSync(sp, link);
+    assert.equal(isMain(pathToFileURL(path.join(link, 'empty.mjs')).href, path.join(link, 'empty.mjs')), true);
+    for (const t of ['pair-judge.mjs', 'blind-pairs.mjs', 'text-check.mjs', 'video-pair-judge.mjs']) {
+      const r = spawnSync(process.execPath, ['--preserve-symlinks-main', path.join(link, t)], {encoding: 'utf8'});
+      assert.notEqual(r.status, 0, t); assert.ok((r.stderr ?? '').length > 0, t);
+    }
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
 
@@ -267,6 +285,14 @@ test('#1928 video-pair-judge: last-line answers, --reps, resume checks and a non
   assert.match(video.resumeProblems([rec({}), rec({})], base).join(), /twice/);
   assert.match(video.resumeProblems([rec({cliVersion: 'codex-cli 1'})], base).join(), /cliVersion/, 'review r2 L4');
   assert.deepEqual(video.resumeProblems([rec({cliVersion: 'codex-cli 1'})], {...base, cliVersion: 'codex-cli 1'}), []);
+  assert.match(video.resumeProblems([rec({plannedReps: 2})], {...base, reps: 3}).join(), /plannedReps/);
+  // PR #1938 CodeRabbit: with plannedReps the position needs every planned rep once.
+  const jr = (rep, choice, plannedReps) => ({stage: 'judge', id: 'P1', rep, choice, plannedReps});
+  assert.equal(video.positionOf([jr(1, 'A', 3), jr(2, 'A', 3)], 'P1'), 'unsure', 'a stopped run with 3 planned reps');
+  assert.equal(video.positionOf([jr(1, 'A', 3), jr(2, 'A', 3), jr(3, 'A', 3)], 'P1'), 'A');
+  assert.equal(video.positionOf([jr(1, 'A', 2), jr(1, 'A', 2)], 'P1'), 'unsure', 'a rep twice');
+  assert.equal(video.positionOf([jr(1, 'A', 2), jr(2, 'A', 3)], 'P1'), 'unsure', 'different plannedReps');
+  assert.equal(video.positionOf([jr(1, 'A'), jr(2, 'A')], 'P1'), 'A', 'older records without plannedReps');
   withBin('video', (d) => {
     const img = path.join(d, 'a.png'); fs.writeFileSync(img, 'png');
     const pairs = {schema: 'asc-media-pairs/v1', question: 'q', pairs: [{id: 'P1', brief: 'b', a: {images: [img]}, b: {images: [img]}}]};
@@ -284,6 +310,7 @@ test('#1928 video-pair-judge: last-line answers, --reps, resume checks and a non
     assert.equal(recs[0].choice, null); assert.match(recs[0].error, /exit 1/);
     assert.deepEqual([recs[0].rawChoice, recs[0].reason], [null, null], 'review r1 L1: a failed call shows no earlier judgement to the deliberation');
     assert.equal(recs[0].pairsSha256, sha(fs.readFileSync(path.join(d, 'pairs.json'))));
+    assert.equal(recs[0].plannedReps, 1);
     fs.writeFileSync(path.join(d, 'pairs.json'), JSON.stringify({...pairs, question: 'other'}));
     const again = run(['--reps', '1']);
     assert.notEqual(again.status, 0); assert.match(again.stderr, /another run/);

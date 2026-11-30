@@ -397,14 +397,14 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
   - 再開（`--out`に記録がある）は、評価者・モデル（Claudeは`--model`、Codexは`--codex-model`）・CodexのCLIの版（片方だけ分かる場合も違うとみなす）・予定の回（記録の`plannedReps`と`--reps`）・組のfileのsha256・左右の入替えの設定（各回の`swapped`）が違う記録、同じ組・回の重複を含む`--out`を拒否する（`resumeProblems`、終了code 3、何も呼ばない）。
   - 選択は答えの最後の空でない行だけから読み、その行が`{"choice":…}`の1つだけであること（前の行の選択や、同じ行の後ろの文は読まない）。
   - `--reps`（`run`・`score`）は正の整数だけ。
-  - 記録の`work`は`--work`のdirectoryの名前だけ（手元のpath・アカウント名・session idを記録に残さない。`--work`はrepositoryとHOMEの外に置くので、`--out`からの相対pathでも手元のpathが残る）。
+  - 記録の`work`は`--work`のdirectoryの名前だけで、アカウント名は`<user>`に置き換える（手元のpath・session idを記録に残さない。名前そのものは残るので、`--work`には他の個人の情報を含まない名前を使う。`--work`はrepositoryとHOMEの外に置くので、`--out`からの相対pathでも手元のpathが残る）。
   - `--out`のdirectoryが無ければ、呼出しの前に拒否する。
   - 記録の`error`（CLIのmessage・stderrの末尾）は、`--work`のpath・HOME・アカウント名を`<work>`・`<home>`・`<user>`に置き換えて残す（`scrubbed`）。それ以外の手元の情報が入らないとは保証しないので、記録を公開する前に確かめる。
   - 再開で照合しないもの：`--record-answer`と`--fable-designation`（答えの本文の無い記録は`1890-writing-eval/layer3/deliberate.mjs`が拒否する）。
 - `text-check.mjs`：`keepOriginalLines`のある事例で元のfileが無ければ、検査を省かず拒否する（`checkText`が例外。`batch`・`one`は止まる）。
-- `blind-pairs.mjs`：回答・対応表のidは自身のpropertyだけで引く（`Object.hasOwn`。`constructor`等の継承propertyを未知として扱う）。`--pairs`と`--key`が同じfileなら拒否する（symlinkのdirectoryを解いたpathを、大文字と小文字を区別せずに比べる）。2つのfileは排他の作成（`wx`）で書き、対応表が組のfileを上書きすることは無い。組は`MAX_ITEMS`（9,000件、idの数）までで、超えれば入力の問題として拒否する（idの選び直しが終わらない状態を防ぐ）。
-- 起動判定（`pair-judge.mjs`・`blind-pairs.mjs`・`text-check.mjs`・`video-pair-judge.mjs`）：`import.meta.url`を`pathToFileURL(fs.realpathSync(process.argv[1]))`と比べる（pathに空白等の符号化される字があっても`main`が動く）。
-- `video-pair-judge.mjs`：Claudeの終了codeが0以外なら選択をnull（無効の呼出しの`rawChoice`・`reason`もnullにし、協議に先の判断として見せない）、答えは最後の空でない行のJSONだけ、`--reps`は正の整数、記録に`pairsSha256`・`requestedModel`・Codexの`cliVersion`（`codex --version`）を残し、再開は評価者・指定のモデル・CodexのCLIの版・組のfileのsha256が違う記録と重複を拒否する。
+- `blind-pairs.mjs`：回答・対応表のidは自身のpropertyだけで引く（`Object.hasOwn`。`constructor`等の継承propertyを未知として扱う）。`--pairs`と`--key`が同じfileなら拒否する（symlinkのdirectoryを解いたpathで比べる。大文字と小文字だけが違うpathは、組のfileを排他の作成（`wx`）で書いた後に`--key`のpathが存在すれば同じfile（大文字と小文字を区別しないfile system）として、組のfileを消して拒否する。区別するfile systemでは別のfileとして書く）。対応表も`wx`で書き、組のfileを上書きすることは無い。組は`MAX_ITEMS`（9,000件、idの数）までで、超えれば入力の問題として拒否する（idの選び直しが終わらない状態を防ぐ）。
+- 起動判定（`pair-judge.mjs`・`blind-pairs.mjs`・`text-check.mjs`・`video-pair-judge.mjs`）：`import.meta.url`を`pathToFileURL(path.resolve(process.argv[1]))`か`pathToFileURL(fs.realpathSync(process.argv[1]))`と比べる（pathに空白等の符号化される字があっても、`--preserve-symlinks-main`でlinkのpathのまま起動しても`main`が動く）。
+- `video-pair-judge.mjs`：Claudeの終了codeが0以外なら選択をnull（無効の呼出しの`rawChoice`・`reason`もnullにし、協議に先の判断として見せない）、答えは最後の空でない行のJSONだけ、`--reps`は正の整数、記録に`pairsSha256`・`requestedModel`・Codexの`cliVersion`（`codex --version`）・判定の記録の`plannedReps`（`--reps`）を残し、組の立場（`positionOf`）は`plannedReps`のある記録では予定の回がそろったときだけ決める（欠け・重複・値の違いは`unsure`。`plannedReps`の無い旧形式の記録は従来どおり）。再開は評価者・指定のモデル・CodexのCLIの版・組のfileのsha256が違う記録と重複を拒否する。
 - 変えなかったもの：`screen-pair-judge.mjs`（#1874）は、選択を`status`が`completed`の試みからだけ読み、起動判定は既に`realpathSync`と`fileURLToPath`で比べる。答えの読み方（後ろから最初の正しいJSONの行）は#1874の測定の規則なので変えない。#1890の`decide.mjs`・`deliberate.mjs`・`build-calibration.mjs`（#1890の固定の表の道具、`1890-writing-eval/`の中）は変えず、汎用化もしていない（次にそれを使う評価がまだ無い。使う評価の計画で、その評価の要求から共通の道具にするかを決める）。
 
 固定した測定は固定した版を使う：これらの道具を使った測定は、自分の設定にsha256を固定している（#1890の`decision-criteria.md`の`tools-fixed`、`plan-change-layer3.md`の`tools-fixed-layer3`等）。この直しの後の道具は、そのsha256と一致しない。固定した測定の照合・再実行は、固定のcommitの版（`git show <commit>:<path>`）で行い、この直しの版で置き換えない。測定済みの記録の再現は、この直しの版でも変わらないことを確かめた（2026-11-30）：

@@ -24,7 +24,7 @@
 //   #1928: a resumed run refuses an --out whose records were made with another evaluator, model, Codex CLI version,
 //   pairs file (pairsSha256) or swap setting, or that holds a pair/rep twice (resumeProblems). A call whose process ended
 //   with a non-zero status has choice null (the record stays, as an invalid answer). `work` is the name of the --work
-//   directory only (no local path, account name or session id in the record). `plannedReps` is the run's --reps, which
+//   directory only, scrubbed (no local path; the account name becomes <user>; name --work without other personal data). `plannedReps` is the run's --reps, which
 //   score uses as the planned reps. --record-answer and --fable-designation are not compared on resume (deliberate.mjs
 //   refuses initial records without answers).
 //   The Codex CLI version must be the same as the records' (an unknown version against a known one is refused too).
@@ -280,7 +280,8 @@ function main() {
   const recModel = evaluator === 'claude' ? model : codexModel;
   const rp = resumeProblems(recordsOf(out), {evaluator, model: recModel, pairsSha256: pairsSha, swap, cliVersion, reps});
   if (rp.length) { console.error(`refused: --out holds records of another run: ${rp.slice(0, 5).join('; ')}${rp.length > 5 ? ` (+${rp.length - 5})` : ''}`); process.exit(3); }
-  const workName = path.basename(path.resolve(work));
+  // PR #1938 CodeRabbit: the name is scrubbed like the error text (an account name in it becomes <user>).
+  const workName = scrubbed(path.basename(path.resolve(work)), {work: null});
   if (!fs.existsSync(path.dirname(path.resolve(out)))) { console.error(`refused: the directory of --out does not exist`); process.exit(3); }
   for (let rep = 1; rep <= reps; rep++) {
     for (const pair of file.pairs) {
@@ -299,5 +300,10 @@ function main() {
 }
 
 // #1928: the launch check compares file URLs, so a path with a space or other escaped character still runs main().
-export const isMain = (url, argv1 = process.argv[1]) => { try { return Boolean(argv1) && url === pathToFileURL(fs.realpathSync(argv1)).href; } catch { return false; } };
+export const isMain = (url, argv1 = process.argv[1]) => {
+  // PR #1938 CodeRabbit: the path as given matches too (node --preserve-symlinks-main keeps the link path).
+  if (!argv1) return false;
+  if (url === pathToFileURL(path.resolve(argv1)).href) return true;
+  try { return url === pathToFileURL(fs.realpathSync(argv1)).href; } catch { return false; }
+};
 if (isMain(import.meta.url)) main();

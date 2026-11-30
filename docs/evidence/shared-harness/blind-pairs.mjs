@@ -77,18 +77,26 @@ function main() {
   const [mode, ...rest] = process.argv.slice(2);
   const opt = (k) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : null; };
   if (mode !== 'make' || !opt('--input') || !opt('--seed') || !opt('--pairs') || !opt('--key')) { console.error('usage: node blind-pairs.mjs make --input <json> --seed <text> --pairs <out> --key <out>'); process.exit(2); }
-  // #1928: the same file through a symlinked directory or another letter case (a case-insensitive file system) is
-  // refused too; both files are written exclusively (wx), so the key can never overwrite the pairs file.
+  // #1928: the same file through a symlinked directory is refused before writing. Another letter case is the same file
+  // only on a case-insensitive file system (PR #1938 CodeRabbit): that is found by the file system itself after the
+  // pairs file is written exclusively (wx) -- the key path then exists -- and the pairs file is removed again. The key
+  // is written exclusively too, so it can never overwrite the pairs file.
   const real = (f) => { try { return path.join(fs.realpathSync(path.dirname(path.resolve(f))), path.basename(f)); } catch { return path.resolve(f); } };
-  if (real(opt('--pairs')).toLowerCase() === real(opt('--key')).toLowerCase()) { console.error('refused: --pairs and --key are the same file'); process.exit(3); }
+  if (real(opt('--pairs')) === real(opt('--key'))) { console.error('refused: --pairs and --key are the same file'); process.exit(3); }
   for (const f of [opt('--pairs'), opt('--key')]) if (fs.existsSync(f)) { console.error(`refused: ${f} exists`); process.exit(3); }
   const {pairs, key} = makePairs(JSON.parse(fs.readFileSync(opt('--input'), 'utf8')), opt('--seed'));
   const keyText = JSON.stringify(key, null, 1) + '\n';
   fs.writeFileSync(opt('--pairs'), JSON.stringify(pairs, null, 1) + '\n', {flag: 'wx'});
+  if (fs.existsSync(opt('--key'))) { fs.rmSync(opt('--pairs')); console.error('refused: --pairs and --key are the same file'); process.exit(3); }
   fs.writeFileSync(opt('--key'), keyText, {flag: 'wx'});
   console.log(JSON.stringify({pairs: pairs.pairs.length, keySha256: sha(keyText), pairsSha256: sha(fs.readFileSync(opt('--pairs')))}));
 }
 
 // #1928: the launch check compares file URLs, so a path with a space or other escaped character still runs main().
-const isMain = (url, argv1 = process.argv[1]) => { try { return Boolean(argv1) && url === pathToFileURL(fs.realpathSync(argv1)).href; } catch { return false; } };
+const isMain = (url, argv1 = process.argv[1]) => {
+  // PR #1938 CodeRabbit: the path as given matches too (node --preserve-symlinks-main keeps the link path).
+  if (!argv1) return false;
+  if (url === pathToFileURL(path.resolve(argv1)).href) return true;
+  try { return url === pathToFileURL(fs.realpathSync(argv1)).href; } catch { return false; }
+};
 if (isMain(import.meta.url)) main();
