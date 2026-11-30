@@ -12,12 +12,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {CASES} from '../1835-design-eval-layers/harness/degrade.mjs';
+import {IMAGE_ID} from '../1835-design-eval-layers/harness/run-layer1.mjs';
 import {aggregate} from '../1903-ja-typography-measure/run.mjs';
 import {ITEMS, TARGET, CANDIDATE_SHA, judge, valueMissing, newPageFiles, treeHash, writePages, checkImage, before} from './measure-after.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const CASE = 'ui03-dashboard';
 export const MAX_TRIALS = 6;
+export const CAP_USD = 3; export const BUDGET = 1.5; export const MODEL = 'claude-sonnet-5-5'; export const CLAUDE_VERSION = '2.1.323';
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const opt = (k) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : null; };
 const first = () => JSON.parse(fs.readFileSync(path.join(HERE, 'results/comparison.json'), 'utf8'));
@@ -54,7 +56,10 @@ export function followTrials(runsF) {
     const meta = fs.existsSync(mp) ? JSON.parse(fs.readFileSync(mp, 'utf8')) : {exit: null, resultSubtype: 'no meta.json (stopped)'};
     const ok = meta.exit === 0 && meta.resultSubtype === 'success' && fs.existsSync(path.join(dir, t, 'fixture', CASES[CASE].html.split('__').join('/')));
     const budget = /budget/i.test(meta.resultSubtype ?? '') || (meta.costUsd != null && meta.budget != null && meta.costUsd >= meta.budget);
-    return {trial: t, n: Number(t.slice(3)), key: `${CASE}/F-r${t.slice(3)}`, ok, budget, meta};
+    // the Claude Code version from the init event of the trial's stream (meta.json does not record it)
+    const sp = path.join(dir, t, 'stream.jsonl');
+    const init = fs.existsSync(sp) ? fs.readFileSync(sp, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } }).find((e) => e.type === 'system' && e.subtype === 'init') : null;
+    return {trial: t, n: Number(t.slice(3)), key: `${CASE}/F-r${t.slice(3)}`, ok, budget, meta, claudeVersion: init?.claude_code_version ?? null};
   });
 }
 
@@ -64,14 +69,27 @@ export function stageBlockers(trials, screens) {
   const usable = (n) => screens.some((s) => s.key === `${CASE}/F-r${n}` && s.status.C !== 'missing');
   if (trials.some((t) => t.n > MAX_TRIALS)) b.push(`follow-up trials beyond F-r${MAX_TRIALS}`);
   if (trials.some((t) => t.n >= 4) && [1, 2, 3].some(usable)) b.push('stage 2 trials exist although stage 1 had a usable screen');
+  // the trials run 1, 2, ... without a gap, and stop at 3 (or 6 when stage 2 is due); an earlier stop only at the cost cap
+  // (the follow-up total so far + the per-run budget > the cap), reproduced from the recorded costs
+  const ns = trials.map((t) => t.n).sort((p, q) => p - q);
+  if (ns.some((n, i) => n !== i + 1)) b.push(`follow-up trial numbers are not 1..${ns.length} without a gap (${ns.join(',')})`);
+  const due = [1, 2, 3].some(usable) ? 3 : MAX_TRIALS;
+  const spent = trials.reduce((s, t) => s + (t.meta?.costUsd ?? 0), 0);
+  if (ns.length < due && !(spent + BUDGET > CAP_USD)) b.push(`${ns.length} follow-up trials (${due} due; not a stop at the cost cap)`);
+  if (spent > CAP_USD) b.push(`follow-up cost ${spent.toFixed(3)} USD over the cap ${CAP_USD}`);
   return b;
+}
+
+// plan-followup.md 5: the first run rebuilt from comparison.json must give its recorded judgement
+export function checkFirst(cmp) {
+  const j = judge(before(), firstScreens(cmp), {blockers: [], costHarm: cmp.harm.cost});
+  return ['table', 'improved', 'harm', 'measuredDecrease', 'blockers', 'conclusion'].filter((k) => JSON.stringify(j[k]) !== JSON.stringify(cmp[k]));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [mode, a1, a2] = process.argv.slice(2);
   if (mode === 'check-first') {
-    const cmp = first(); const j = judge(before(), firstScreens(cmp), {blockers: [], costHarm: cmp.harm.cost});
-    const bad = ['table', 'improved', 'harm', 'measuredDecrease', 'blockers', 'conclusion'].filter((k) => JSON.stringify(j[k]) !== JSON.stringify(cmp[k]));
+    const bad = checkFirst(first());
     console.log(bad.length ? `first-run check: differs in ${bad.join(', ')}` : 'first-run check: the rebuilt 9 screens give the recorded judgement');
     if (bad.length) process.exitCode = 1;
   } else if (mode === 'measure') {
@@ -81,6 +99,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     writePages(path.resolve(a2), list);
   } else if (mode === 'compare') {
     const rawPath = path.resolve(a1); const runsF = path.resolve(a2); const cmp = first();
+    const cmpSha = sha(fs.readFileSync(path.join(HERE, 'results/comparison.json')));
+    if (checkFirst(cmp).length) { console.error('refused: results/comparison.json does not rebuild to its recorded judgement'); process.exit(1); }
     const rawBytes = fs.readFileSync(rawPath); const res = aggregate(JSON.parse(rawBytes.toString('utf8')));
     const trials = followTrials(runsF); const okTrials = trials.filter((t) => t.ok);
     const pages = okTrials.map((t) => ({t, ...newPageFiles(runsF, CASE, t.trial)}));
@@ -88,6 +108,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const nowSha = Object.fromEntries(pages.flatMap((p) => [[`${p.t.key}/index.html`, sha(p.html)], ...Object.entries(p.extra).map(([n, b]) => [`${p.t.key}/${n}`, sha(b)])]));
     if (JSON.stringify(Object.entries(nowSha).sort()) !== JSON.stringify(Object.entries(pageSha).sort())) { console.error('refused: raw.json was not measured from these runs (page-sha256.json differs)'); process.exit(1); }
     const blockers = [];
+    // not the first run's runs given by mistake: no follow-up page equals a first-run page
+    const firstPages = new Set(Object.values(cmp.pageSha256));
+    if (Object.values(nowSha).some((h) => firstPages.has(h))) { console.error('refused: a follow-up page equals a first-run page (wrong runs root?)'); process.exit(1); }
+    const raw = JSON.parse(rawBytes);
+    if (raw.chromium !== cmp.chromium) blockers.push(`chromium ${raw.chromium} differs from the first run ${cmp.chromium}`);
     // the ASC copy: the same candidate and the same skills as the first run (plan-followup.md 2)
     const ascCopy = opt('--asc-copy');
     const copySkills = ascCopy ? treeHash(path.join(path.resolve(ascCopy), 'skills')) : null;
@@ -104,8 +129,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const failed = trials.filter((t) => !t.ok);
     for (const f of failed.filter((x) => x.budget)) blockers.push(`${f.key}: stopped at the per-run budget (${f.meta.resultSubtype})`);
     if (failed.length >= 2) blockers.push(`${failed.length} failed follow-up generations (plan-followup.md 2)`);
-    const models = [...new Set(trials.filter((t) => t.meta.initModel !== undefined || t.ok).map((t) => t.meta.initModel))];
-    if (models.some((m) => m !== 'claude-sonnet-5-5')) blockers.push(`follow-up generation model ${models.join(', ')}`);
+    // generation conditions of every follow-up trial with a meta.json (plan-followup.md 2)
+    for (const t of trials.filter((x) => x.meta.schema)) {
+      if (t.meta.initModel !== MODEL || t.meta.model !== MODEL) blockers.push(`${t.key}: model ${t.meta.model} / init ${t.meta.initModel}`);
+      if (t.meta.budget !== BUDGET) blockers.push(`${t.key}: budget ${t.meta.budget}`);
+      if (t.claudeVersion !== CLAUDE_VERSION) blockers.push(`${t.key}: Claude Code ${t.claudeVersion}`);
+    }
     // follow-up screens: the aggregate keys are <case>/F-r<n> (measure writes them so)
     const follow = res.screens.filter((s) => okTrials.some((t) => t.key === s.key));
     if (follow.length !== okTrials.length) blockers.push(`${follow.length} measured follow-up screens for ${okTrials.length} successful trials`);
@@ -125,16 +154,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const conclusion = j.conclusion === '採用' && biasBlocker.length ? '未判定' : j.conclusion;
     const followUsd = trials.reduce((s, t) => s + (t.meta.costUsd ?? 0), 0);
     for (const [k, v] of Object.entries(j.table)) console.log(k.padEnd(22), `before fail ${v.before.fail}/${v.before.measured}`, `after fail ${v.after.fail}/${v.after.measured} missing ${v.after.missing} (value ${v.after.valueMissing})`);
-    const summary = {excluded: comb.excluded, replacements: comb.replacements, followScreens: follow.map((s) => ({key: s.key, F: s.status.F, S: s.status.S, C: s.status.C, noCChance: noCChance(s)})),
+    const summary = {excluded: comb.excluded, replacements: comb.replacements, followScreens: follow.map((s) => ({key: s.key, F: s.status.F, S: s.status.S, C: s.status.C, noCChance: noCChance(s)})), noCChanceCount: follow.filter(noCChance).length,
       improved: j.improved, harm: j.harm, measuredDecrease: j.measuredDecrease, blockers: [...j.blockers, ...biasBlocker], allScreensTargetWorst: allWorst, conclusion,
       failed: failed.map((f) => ({key: f.key, exit: f.meta.exit, subtype: f.meta.resultSubtype})), ui03CostMedianUsd: ui03Median, followUsd};
     console.log(JSON.stringify(summary, null, 1));
     if (process.argv.includes('--write')) {
       const values = (s) => Object.fromEntries(ITEMS.concat(['W1', 'W2']).map((i) => [i, {status: s.status?.[i], wide: s.wide[i], narrow: s.narrow[i]}]));
-      const out = {schema: 'asc-1933-followup/v1', issue: 1933, plan: 'plan-followup.md', first: 'results/comparison.json', image: cmp.image, chromium: JSON.parse(rawBytes).chromium,
+      const out = {schema: 'asc-1933-followup/v1', issue: 1933, plan: 'plan-followup.md', first: 'results/comparison.json', firstSha256: cmpSha, image: IMAGE_ID, chromium: raw.chromium,
         rawSha256: sha(rawBytes), asc: {sourceCommit: cmp.asc.sourceCommit, copySkillsHash: copySkills, patchedContractsAndUiSha256: copyCand}, pageSha256: pageSha,
         pageFiles: pages.map((p) => ({key: p.t.key, newFiles: p.newFiles, missingRefs: p.missingRefs, notes: p.notes})),
-        generation: trials.map((t) => ({key: t.key, initModel: t.meta.initModel, exit: t.meta.exit, subtype: t.meta.resultSubtype, costUsd: t.meta.costUsd, wallMs: t.meta.wallMs, numTurns: t.meta.numTurns,
+        generation: trials.map((t) => ({key: t.key, claudeVersion: t.claudeVersion, initModel: t.meta.initModel, initTools: t.meta.initTools, exit: t.meta.exit, subtype: t.meta.resultSubtype, costUsd: t.meta.costUsd, wallMs: t.meta.wallMs, numTurns: t.meta.numTurns,
           outputTokens: t.meta.usage?.output_tokens ?? null, skillCalls: t.meta.skillCalls, skillFileReads: t.meta.skillFileReads})),
         cost: {ui03: {beforeMedianUsd: ui03Before, afterMedianUsd: ui03Median, runs: ui03Costs.length}, costHarm}, combinedScreens: comb.after.map((s) => s.key), ...summary, table: j.table,
         screens: follow.map((s) => ({key: s.key, case: s.case, status: s.status, missingReasons: s.missingReasons, oneWidth: s.oneWidth, values: values(s)}))};

@@ -41,8 +41,19 @@ test('the bias check counts value-missing and unselected fails', () => {
   assert.equal(allScreensTargetWorst([...first9, scr('ui03-dashboard/F-r1', {S: 'v'}), scr('ui03-dashboard/F-r2', {F: 'f'})]), 2);
 });
 test('stage 2 only when stage 1 has no usable screen; never beyond 6', () => {
-  const t = (n) => ({n});
-  assert.equal(stageBlockers([1, 2, 3, 4].map(t), [scr('ui03-dashboard/F-r2', {C: 'p'})]).length, 1);
-  assert.equal(stageBlockers([1, 2, 3, 4].map(t), [scr('ui03-dashboard/F-r1', {C: 'n'})]).length, 0);
-  assert.equal(stageBlockers([1, 2, 3, 4, 5, 6, 7].map(t), []).length, 1);
+  const t = (n, costUsd = 0.24) => ({n, meta: {costUsd}});
+  const usable = [scr('ui03-dashboard/F-r2', {C: 'p'})];
+  assert.deepEqual(stageBlockers([1, 2, 3].map((n) => t(n)), usable), []);
+  assert.equal(stageBlockers([1, 2, 3, 4].map((n) => t(n)), usable).length, 1);
+  assert.deepEqual(stageBlockers([1, 2, 3, 4, 5, 6].map((n) => t(n)), [scr('ui03-dashboard/F-r1', {C: 'n'})]), []);
+  assert.equal(stageBlockers([1, 2, 3, 4, 5, 6, 7].map((n) => t(n)), []).length, 1);
+});
+test('a gap, a short stage and the cost cap', () => {
+  const t = (n, costUsd = 0.24) => ({n, meta: {costUsd}});
+  const usable = [scr('ui03-dashboard/F-r1', {C: 'p'})];
+  assert.equal(stageBlockers([2, 3, 4].map((n) => t(n)), [scr('ui03-dashboard/F-r2', {C: 'p'})]).length, 2); // gap + stage 2 without need
+  assert.equal(stageBlockers([t(1)], usable).length, 1); // stage 1 stopped after one screen
+  assert.equal(stageBlockers([1, 2, 3, 4].map((n) => t(n)), [scr('ui03-dashboard/F-r1', {C: 'n'})]).length, 1); // stage 2 stopped early
+  assert.deepEqual(stageBlockers([t(1, 0.8), t(2, 0.8)], usable), []); // 1.6 + 1.5 > 3: a stop at the cost cap
+  assert.equal(stageBlockers([t(1, 2), t(2, 1.2), t(3, 0.1)], usable).length, 1); // over the cap
 });
