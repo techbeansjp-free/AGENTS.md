@@ -3835,7 +3835,7 @@ test('#1888 dry run sandboxSeeds and tmpSeedsDenied: the seed, env, npm and node
 test('#1888 run-trial: the tmpSeeds are checked before the reservation, copied after it and before the session, and digested after it', () => {
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
   const at = (s) => { const i = src.indexOf(s); assert.ok(i > 0, s); return i; };
-  const check = at('const ts = tmpSeedProblems(sb)'), reserve = at('ledgerOps.reserve(ledger, name, budget)'), copy = at('seeds = copyTmpSeeds(dir, sb)');
+  const check = at('const ts = tmpSeedProblems(sb)'), reserve = at('ledgerOps.reserve(ledger, name, reserveUsd)'), copy = at('seeds = copyTmpSeeds(dir, sb)');
   const settings = at('const settings = isolationSettings({work, runsRoot, fixture, ledger}, cell.level)'), session = at("spawnSync(claudeBin, ['-p', prompt,"), after = at('tmpSeeds: tmpSeedsAfter(dir, sb, seeds)');
   assert.ok(check < reserve, 'a cache that is not the pinned tree reserves nothing');
   assert.ok(reserve < copy && copy < settings && settings < session && session < after, 'the copy is new per trial, before the settings (which list the trial directory) and the session; the digest after it');
