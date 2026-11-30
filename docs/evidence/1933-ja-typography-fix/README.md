@@ -6,7 +6,7 @@
 
 ## 状態
 
-- 済み：測り直しの計画（[plan.md](plan.md)。初版`4f06af3d`を候補の前に固定し、生成の前の独立レビュー3回で直した）、判定の道具（[measure-after.mjs](measure-after.mjs)。#1903の`measure.mjs`・`run.mjs`を変えずに使う）、是正の候補（[candidate/](candidate/)。配布物には入れていない）、道具の確認（#1903の条件Aの9画面の測り直しが公開の値と一致）、候補を入れたASCでの9画面の生成（2026-11-30。ownerの承認は#1933に記録）、測り直し（[results/comparison.json](results/comparison.json)）。
+- 済み：測り直しの計画（[plan.md](plan.md)。初版`4f06af3d`を候補の前に固定し、生成の前の独立レビュー3回で直した）、判定の道具（[measure-after.mjs](measure-after.mjs)。#1903の`measure.mjs`・`run.mjs`を変えずに使う）、是正の候補（[candidate/](candidate/)。配布物には入れていない）、道具の確認（#1903の条件Aの9画面の測り直しが公開の値と一致）、候補を入れたASCでの9画面の生成（2026-11-30。ownerの承認は#1933に記録）、測り直し（[results/comparison.json](results/comparison.json)）、結果の記録への独立レビュー（承認、Low 2件を修正。[review/run-r1-result.md](review/run-r1-result.md)・[review/run-r1-fixes.md](review/run-r1-fixes.md)）。
 - 結論：**未判定**（下の「結果」）。計画は変えていない（plan.md 7に変更の追記なし）。
 - 配布物（`skills/`）は変えていない。
 
@@ -41,13 +41,14 @@ p＝合格、f＝不合格、m＝欠測（ui03 A-r2のCは判定の機会の無�
 
 - 改善：F・S・Cの不合格の合計 4 → 0（値の取れた画面だけ）、最悪の場合も0。改善の条件（1以下）を満たす。
 - 害1（case×8項目の不合格の増加）：なし。不合格はui02のH1の1件だけで、前と同じ1件（前はA-r2、後はA-r1）。
-- 害2（費用の中央値が#1804の1.5倍を超える）：なし。ui02 0.197 → 0.226、ui03 0.202 → 0.238、ui08 0.159 → 0.162 USD（1.15・1.18・1.02倍）。
+- 害2（費用の中央値が#1804の1.5倍を超える）：なし。ui02 0.197 → 0.226、ui03 0.202 → 0.238、ui08 0.159 → 0.162 USD（1.14・1.18・1.02倍）。
 - 値の取れた画面の減り（`measuredDecrease`）：ui03のC（3→2。未判定の理由）、ui02のK1・K2（3→2。自動の改行が10件未満。報告だけ）。ui03・ui08のK1・K2は前後とも機会なし（0/3）で、測られなかった。
 
 ### 機構の確認（記録だけ。結論に使わない）
 
 - ui02・ui03の6回は`contracts-and-ui.md`を読み、ui08の3回は読まなかった（#1804の条件Aはui03 3回・ui02 2回）。Skillの呼出しは9回とも0。
-- F・S・Cの不合格の減り（4件）は、すべてこのfileを読んだui03の試行で生じた。ui03の3回の`DESIGN-NOTES.md`は、等幅にも日本語の書体を入れたこと・補助も14px以上・注記を`max-width: 40em`等で抑えたことを書き、3回とも従った根拠として`contracts-and-ui.md`を挙げた。
+- F・S・Cの不合格の減り（4件）は、すべてこのfileを読んだui03の試行で生じた。
+- 実装者がscratchの生成物を読んだ観察（`DESIGN-NOTES.md`・HTMLは公開していないので、comparison.jsonでは確かめられない）：ui03の3回の`DESIGN-NOTES.md`は、等幅にも日本語の書体を入れたこと・補助も14px以上・注記を`max-width: 40em`等で抑えたことを書き、3回とも従った根拠として`contracts-and-ui.md`を挙げた。
 - ui03 A-r2でCの機会が無いのは、注記・説明の文に`max-width: 40em`を付け、2行以上になる本文が無かったためと見られる（実装者の解釈。測定は理由を区別しない）。
 
 ### 費用・時間
