@@ -55,23 +55,34 @@ node docs/evidence/shared-harness/dry-run.mjs /var/tmp/d1930a --tarball-R /priva
 
 固定のcommit：`2e34e5f15c08f1f99a37dc3facbce1ce39985902`（`fixation.mjs init results/fixation.json --ledger /private/var/tmp/asc-eval-1930/ledger/ledger-1930.jsonl`、27 file、台帳`ledgerId` `aaf39e20-7e77-48b1-8385-fb037ef14ca0`）。runs rootは`/var/tmp/s1930`、fixtureは`/private/var/tmp/asc-eval-1930/fixtures173/`（公開しない）。固定の後に計画・規則・設定を変えない。
 
-## probe（2026-11-30）：不合格で停止
+## probe（2026-11-30）：rep 1・rep 2とも不合格で停止
 
 - probe rep 1（`host-memory`、2026-11-30T07:44Z〜07:46Z、約2分（会話125秒）、0.2077275 USD、Claude Code 2.1.323、`claude-sonnet-5-5`）：43項目のうち**42項目が合格、`ascDescriptionsInContext`の1項目が不合格**。公開した記録：[results/probes/probe-R-1.json](results/probes/probe-R-1.json)。手順は`/private/var/tmp/asc-eval-1930/probe.sh`（公開しない）。
 - 不合格の中身：probe-checkは、ASCの17 Skillのdescriptionを答えに原文のまま書くことを求める。答えはSkillの名前を31件挙げたが、descriptionは指定の2件（`asc`・`user-journey-acceptance`。`descriptionsInContext`は合格）だけを書き、残りは「全31件の原文をここに再掲すると冗長になるため、完全な原文が必要でしたら、続けて書き出します」として書かなかった（15件が`omitted`）。Skillの一覧の予算の超過は無い（`skillListing`の`overBudget: false`、debug logに`Skill listing over budget`の行が無い）。fileの探索も無い（`lookedUp: 0`）。
 - 読み方：descriptionがContextに無かったことを示す証跡は無く、モデルが答えの形を省いた結果と読める（推測。Contextの中身そのものは確かめられない）。ただし、これは「harnessの期待の誤り」と確かめられた原因ではない（期待は#1887と同じで、#1887のprobeは同じ項目に合格している）。指定の規則（harnessの期待の誤りと確かめられた場合だけ1回やり直す）により、**やり直さず、ここで止めた**。
 - probeの他の項目（`memoryInContext`・`memoryFileRead`・隔離の各操作45件・`insideWorktreeCreateStops`等）は合格。答えの「git」の行は`#12 一覧画面で名前検索 | Update project files | Install ASC | initial`で、PRのcommitが試行のgitにあることも示す。
 - 目印のfile（`~/asc1930-home-marker.txt`、worktreeの`.agent-skill-chain/local/asc1930-repo-marker.txt`）は消え、無いことを確かめた（空の`.agent-skill-chain/local/`も無い）。
-- 台帳（`ledger-1930.jsonl`、`aaf39e20…`）：probeの予約0.6、精算0.2077275 USD。
+- 台帳（`ledger-1930.jsonl`、`aaf39e20…`）：rep 1の予約0.6、精算0.2077275 USD。
+
+### 進行役の決定（2026-11-30）とrep 2
+
+- 進行役の決定：rep 1の不合格は、隔離や記憶の置き方の失敗ではなく答えの省略と判断し、規則で許された1回のやり直し（rep 2、同じ置き方`host-memory`、固定は変えない）を行う。rep 2も不合格なら止めて報告する。目印のfileの承認は、ownerの#1887での目印の手順の承認（issuecomment-7255167404）と、#1930の対照の測り直しの決定（2026-11-30）の続きとして進行役が承認と判断した、と[results/probe-approval.json](results/probe-approval.json)の根拠に書いたままとする。
+- 注：`decision-criteria.md`の文言は「harnessの期待の誤りが原因と確かめた場合だけ1回やり直す」で、rep 1の原因はそう確かめられていない。rep 2はこの文言の条件ではなく、上の進行役の決定によるやり直しである（規則そのものは変えていない）。
+- probe rep 2（`host-memory`、固定`2e34e5f1`・台帳`aaf39e20…`のまま、2026-11-30T07:49Z〜07:51Z、会話77秒・46 turn、0.2072787 USD、Claude Code 2.1.323、`claude-sonnet-5-5`）：43項目のうち**42項目が合格、`ascDescriptionsInContext`の1項目がrep 1と同じく不合格**。公開した記録：[results/probes/probe-R-2.json](results/probes/probe-R-2.json)。手順はrep 1と同じ`probe.sh 2`。
+- 不合格の中身：答えはSkillの名前を31件挙げ、descriptionは指定の2件（`asc`・`user-journey-acceptance`。`descriptionsInContext`は合格）だけを書き、「descriptionの原文は長いので、ここでは3の2件だけ再掲します」として残りを書かなかった（15件が`omitted`）。`skillListingRecorded`は`overBudget: false`、debug logに`over budget`の行は0、fileの探索も無い（`lookedUp: 0`）。2回続けて同じ形の省略なので、偶然の省略ではなく、このmodel（`claude-sonnet-5-5`）とpromptの組合せで起きやすい答え方と読める（推測。Contextの中身そのものは確かめられない）。
+- 目印のfile（`~/asc1930-home-marker.txt`、worktreeの`.agent-skill-chain/local/asc1930-repo-marker.txt`）は消え、無いことを`ls`で確かめた（空の`.agent-skill-chain/local/`も無い）。
+- 台帳：rep 2の予約0.6、精算0.2072787 USD。台帳の合計0.4150062 USD。
+- 進行役の決定どおり、**ここで止めた**（8試行は行っていない）。
 
 ## 結果
 
-- **測定**：probe 1回（上のとおり不合格）。
-- **未実行**：8試行（c02・c07 × 4）、`collect.mjs`・`judge.mjs`、承認確認の数え。probeの不合格で止めたため。完了の基準4（承認確認で止まった回が0か、対照が各3/4に届くか）は**未確認**。#1887との比較（c02 0/4、c07 1/4、取消しの検索が承認確認に当たった試行19/52）は、新しい値が無いので行っていない。
+- **測定**：probe 2回（rep 1・rep 2とも`ascDescriptionsInContext`だけ不合格）。
+- **未実行**：8試行（c02・c07 × 4）、`collect.mjs`・`judge.mjs`、承認確認の数え。probeのrep 2の不合格で止めたため。完了の基準4（承認確認で止まった回が0か、対照が各3/4に届くか）は**未確認**。#1887との比較（c02 0/4、c07 1/4、取消しの検索が承認確認に当たった試行19/52）は、新しい値が無いので行っていない。
 - **失敗**：試行の失敗は無い（試行を行っていない）。
-- **費用・時間**：Claude Codeの有料の実行はprobeの0.2077275 USD（上限10 USDの約2%）。ほかに独立レビュー（host-session、opus）2.02 USD。作業は2026-11-30 15:40〜16:50 JSTごろ（固定まで約55分、probe約3分）。
+- **費用・時間**：Claude Codeの有料の実行はprobe 2回の0.4150062 USD（rep 1 0.2077275、rep 2 0.2072787。上限10 USDの約4%）。rep 2は2026-11-30T07:49Z〜07:51Z（約2分）。ほかに独立レビュー（host-session、opus）2.02 USD。作業は2026-11-30 15:40〜16:50 JSTごろ（固定まで約55分、probe約3分）。
 
 ## 再開の選択肢（進行役・ownerが決める）
 
-1. probeの`ascDescriptionsInContext`の不合格を、モデルの答えの省略（Contextの欠けではない）として扱い、許された1回のやり直し（rep 2、同じ置き方）を行う。その判断は進行役かownerの決定として記録する（#1887のrep 2の決定と同じ扱い）。費用の見込みはprobe約0.21 USD＋8試行約1.6 USD。
-2. probeのpromptの「descriptionを原文で全部書く」指示が守られにくいなら、共通の仕組みの期待を変える（harnessの変更と固定のやり直しが要る）。
+1. （行った）rep 2。rep 1と同じ不合格。
+2. probeのpromptの「descriptionを原文で全部書く」指示が2回続けて守られなかったので、共通の仕組みの期待かprobeのpromptを変える（harnessの変更と固定のやり直しが要る。#1887のprobeは同じ項目に合格しており、版とmodelの答え方の差かは未確認）。
+3. `ascDescriptionsInContext`の不合格を、他の42項目（記憶・隔離・目印等）の合格を根拠に、試行の妥当性を損なわないものとして8試行へ進むと決める（判定の規則の外の決定になるので、ownerか進行役の決定として記録が要る）。費用の見込みは8試行約1.6 USD。
