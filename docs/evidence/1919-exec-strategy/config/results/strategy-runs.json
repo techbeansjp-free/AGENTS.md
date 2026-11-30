@@ -1971,7 +1971,7 @@
      "index": 5,
      "name": "Bash",
      "by": "parent",
-     "command": "f=<trial>/config/projects/-private-var-tmp-u1919-R-S2-1-work--worktrees-20261130-224621-7-work/0d676730-5366-4108-bdb9-5cda3ca1f140/tool-results/bzdnhie88.txt; awk '/^----$/{p++} p>=1' $f"
+     "command": "f=<trial>/config/projects/<project>/<session>/tool-results/bzdnhie88.txt; awk '/^----$/{p++} p>=1' $f"
     },
     {
      "index": 112,
@@ -2600,7 +2600,7 @@
      "index": 5,
      "name": "Bash",
      "by": "parent",
-     "command": "F=<trial>/config/projects/-private-var-tmp-u1919-R-S3-1-work--worktrees-20261130-225819-7-work/fb909026-b042-4a52-8483-0f871b1b8c8c/tool-results/b2tke505o.txt; awk '/^----$/{p++} p>=1' $F"
+     "command": "F=<trial>/config/projects/<project>/<session>/tool-results/b2tke505o.txt; awk '/^----$/{p++} p>=1' $F"
     },
     {
      "index": 88,
