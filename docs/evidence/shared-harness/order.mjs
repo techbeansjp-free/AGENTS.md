@@ -11,7 +11,7 @@ import {scoreEntry, slotPlanOf, plannedSlotOf, environmentFailureProblems} from 
 import {collectTrial, workFilesProblem, abandonedSettlement, ABANDONED} from './collect.mjs';
 import {settledFilesProblem, reservations as ledgerReservations, settlements as ledgerSettlements} from './ledger.mjs';
 import {loadConditions} from './apply-condition.mjs';
-import {recheckProbe, compareProbes, checkValues, FACT_KEYS} from './probe-check.mjs';
+import {recheckProbe, compareProbes, checkValues, FACT_KEYS, probeWaivers} from './probe-check.mjs';
 
 import {REPO_ROOT, loadOrder as cfgOrder, loadSpec as cfgSpec} from './config.mjs';
 
@@ -40,22 +40,42 @@ export function orderProblems(order, spec, conds) {
     const want = JSON.stringify([...Object.keys(conds.cells)].sort());
     if (!Array.isArray(order.conditionOrderByRep) || !order.conditionOrderByRep.length || order.conditionOrderByRep.some((o) => !Array.isArray(o) || JSON.stringify([...o].sort()) !== want)) p.push('conditionOrderByRep is not a list of orders of the conditions of conditions.json');
   }
+  if ('alternateConditions' in order && typeof order.alternateConditions !== 'boolean') p.push('alternateConditions must be true or false');
+  if ('limit' in order && !(Number.isSafeInteger(order.limit) && order.limit > 0)) p.push('limit must be a positive integer');
+  // #1919: caseConditions names known cases and conditions, each with at least one condition.
+  for (const [id, cs] of Object.entries(conds.caseConditions ?? {})) {
+    if (!ids.includes(id)) p.push(`caseConditions names an unknown case ${id}`);
+    if (!Array.isArray(cs) || !cs.length || cs.some((c) => !(c in conds.cells))) p.push(`caseConditions.${id} must list conditions of conditions.json`);
+  }
   // #1874 resume: the plan change of conditions.json environmentFailures (score.mjs slotPlanOf).
   p.push(...environmentFailureProblems(conds, spec));
   return p;
 }
 
 export const conditionOrderOf = (order, rep) => (Array.isArray(order.conditionOrderByRep) && order.conditionOrderByRep.length ? order.conditionOrderByRep[(rep - 1) % order.conditionOrderByRep.length] : order.conditionOrder);
-// The planned trials in execution order. #1874 resume: with conditions.json environmentFailures, a listed planned trial
-// is replaced in its place by its substitute (score.mjs slotPlanOf; slot: the planned rep it holds).
+// The planned trials in execution order.
+// #1888: run-order.json alternateConditions true: the conditions of the case at position i (0-based) of rep r run in
+// conditionOrder when r - 1 + i is even and in the reverse order when it is odd, so each condition runs first equally
+// often and the order changes from trial to trial. Without the field the order is as before.
+// #1932 review M3: the base order of rep r is conditionOrderOf (conditionOrderByRep, else conditionOrder).
+export const conditionsFor = (order, rep, i) => (order.alternateConditions === true && (rep - 1 + i) % 2 === 1 ? [...conditionOrderOf(order, rep)].reverse() : conditionOrderOf(order, rep));
+// #1888: run-order.json limit N (a positive integer): only the first N trials of that order are planned (a stage that runs
+// the start of the order, e.g. the 4 trials of a pilot whose cases are the first 2 of caseOrder, with the same cases.json).
+// #1874 resume: with conditions.json environmentFailures, a listed planned trial is replaced in its place by its substitute
+// (score.mjs slotPlanOf; slot: the planned rep it holds).
 export function plannedTrials(order = loadOrder(), runs = loadConditions().runs, conds = null) {
-  const plan = slotPlanOf(conds ?? loadConditions());
+  conds = conds ?? loadConditions();
+  const plan = slotPlanOf(conds);
   const out = [];
-  for (let rep = 1; rep <= runs; rep += 1) for (const caseId of order.caseOrder) for (const condition of conditionOrderOf(order, rep)) {
+  // #1919: conditions.json caseConditions {case: [condition]} runs a listed case only in its conditions (a case not listed
+  // runs in every condition, as before; a config without the field is unchanged).
+  const allowed = (caseId, condition) => !conds?.caseConditions?.[caseId] || conds.caseConditions[caseId].includes(condition);
+  for (let rep = 1; rep <= runs; rep += 1) order.caseOrder.forEach((caseId, i) => { for (const condition of conditionsFor(order, rep, i)) {
+    if (!allowed(caseId, condition)) continue;
     const name = plan.slotName(condition, caseId, rep);
     out.push(name === trialName(condition, caseId, rep) ? {condition, case: caseId, rep, name} : {condition, case: caseId, rep: Number(name.split('-').at(-1)), slot: rep, name});
-  }
-  return out;
+  } });
+  return order.limit === undefined ? out : out.slice(0, order.limit);
 }
 
 // Probes (#1817 rule 5, Medium-1): only the probe cells; only before the first planned trial is reserved; rep 1, and rep 2
@@ -66,6 +86,17 @@ export function probeRefusal({condition, rep, reserved, order = loadOrder(), con
   if (!conds.probeCells.includes(condition)) return `probe refused: ${condition} is not a probe cell (${conds.probeCells.join(', ')})`;
   const started = plannedTrials(order, conds.runs, conds).find((t) => reserved.has(t.name));
   if (started) return `probe refused: measurement has started (${started.name} is reserved)`;
+  // #1919 resume (plan change 19): conditions.json probePerFixation true allows one probe per probe cell per fixation:
+  // the rep after the highest of priorProbes for the cell (1 without any), and no other probe of the cell in this ledger.
+  // A config without the field keeps rep 1 and the one re-run rep 2.
+  if (conds.probePerFixation === true) {
+    const re = new RegExp(`^${condition}-probe-(\\d+)$`);
+    const priorReps = (conds.priorProbes ?? []).map((n) => re.exec(n)).filter(Boolean).map((m) => Number(m[1]));
+    const want = priorReps.length ? Math.max(...priorReps) + 1 : 1;
+    const ran = [...reserved].filter((n) => re.test(n));
+    if (ran.length) return `probe refused: ${ran[0]} already ran under this fixation (conditions.json probePerFixation: one probe per cell per fixation)`;
+    return String(rep) === String(want) ? null : `probe refused: the probe of ${condition} under this fixation is rep ${want} (conditions.json probePerFixation; got ${rep})`;
+  }
   if (!['1', '2'].includes(String(rep))) return `probe refused: rep must be 1, or 2 for the one re-run (got ${rep})`;
   const prior = conds.priorProbes ?? [];
   if (prior.includes(trialName(condition, 'probe', rep))) return `probe refused: ${trialName(condition, 'probe', rep)} ran under the prior ledger (conditions.json priorProbes)`;
@@ -86,6 +117,9 @@ export function orderRefusal({condition, caseId, rep, reserved, settled = new Ma
   if (Number(rep) <= conds.runs || slotPlan.substitutes.has(name)) {
     return next && next.name === name ? null : `out of order: the next planned trial is ${next ? next.name : 'none (all planned trials are reserved)'}, not ${name}`;
   }
+  // #1888 review 4-1: conditions.json noReplacements true refuses every replacement (a failed trial is not replaced; the
+  // decision rule counts the cell as short). Without the field the replacements are planned as before.
+  if (conds.noReplacements === true) return `replacement ${name} refused: conditions.json noReplacements (failed trials are not replaced)`;
   if (next) return `replacement ${name} before every planned trial is reserved (next planned: ${next.name})`;
   if (!runsRoot) return `replacement ${name}: the replacement plan needs the runs root`;
   let plan;
@@ -145,7 +179,8 @@ export function completionStatus({runs: scored, reserved, reservations = null, s
   const missingPlanned = plannedList.map((t) => t.name).filter((n) => !reserved.has(n));
   const failed = new Map();
   for (const r of scored) if (plannedSlotOf(r, conds.runs, plan) !== null && r.failure) failed.set(`${r.condition}|${r.case}`, (failed.get(`${r.condition}|${r.case}`) ?? 0) + 1);
-  const required = [...failed].flatMap(([key, k]) => { const [c, id] = key.split('|'); return Array.from({length: k}, (_, j) => trialName(c, id, plan.replacementRep(j + 1))); });
+  // #1888 review 4-1: with noReplacements no replacement is required (none may run).
+  const required = conds.noReplacements === true ? [] : [...failed].flatMap(([key, k]) => { const [c, id] = key.split('|'); return Array.from({length: k}, (_, j) => trialName(c, id, plan.replacementRep(j + 1))); });
   const missingReplacements = required.filter((n) => !reserved.has(n));
   const complete = missingPlanned.length === 0 && missingReplacements.length === 0;
   const stopLine = Number((budget.capUsd - budget.safetyMarginUsd).toFixed(4));
@@ -167,6 +202,10 @@ export function probeCompareProblems(c, {ledgerFile, runsRoot, conds = loadCondi
   const all = [...conds.probeCells].sort();
   if ((c.dropped ?? null) !== null) p.push('the probe comparison drops a level; the shared harness has no drop');
   if (c.pass !== true) p.push('the probe comparison did not pass');
+  // #1930: the waivers the comparison was made with must be those of the config (conditions.json probeWaivedChecks).
+  let waivers;
+  try { waivers = probeWaivers(conds); } catch (e) { return [...p, e.message]; }
+  if (JSON.stringify(c.waivedChecks ?? []) !== JSON.stringify(waivers)) p.push('the probe comparison was made with other waived checks than conditions.json probeWaivedChecks');
   const probes = Array.isArray(c.probes) ? c.probes : [];
   if (JSON.stringify(probes.map((x) => x.condition).sort()) !== JSON.stringify(all)) p.push(`the probe comparison covers ${probes.map((x) => x.condition).join(',') || 'nothing'}, not ${all.join(',')}`);
   if (!ledgerFile || !fs.existsSync(ledgerFile)) return [...p, 'the ledger is needed to check the probe comparison'];
@@ -193,6 +232,12 @@ export function probeCompareProblems(c, {ledgerFile, runsRoot, conds = loadCondi
     try { again = compareProbes(recomputed, {conds}); } catch (e) { return [...p, `the probe comparison cannot be recomputed: ${e.message}`]; }
     if (again.pass !== true) p.push('the probe comparison recomputed from the probe records does not pass');
     if (again.pass !== c.pass || JSON.stringify(again.differ) !== JSON.stringify(c.differ ?? [])) p.push('the recorded probe comparison differs from the one recomputed from the probe records');
+    // Review L-1: the recorded waivers of the comparison and of each probe are those recomputed.
+    if (JSON.stringify(again.unknownWaivedChecks ?? null) !== JSON.stringify(c.unknownWaivedChecks ?? null)) p.push('the recorded unknown waived checks differ from the recomputed ones');
+    for (const y of again.probes) {
+      const x = probes.find((q) => q.trial === y.trial);
+      if (x && (JSON.stringify(x.waivedChecks ?? null) !== JSON.stringify(y.waivedChecks ?? null) || (x.passWithoutWaivers ?? null) !== (y.passWithoutWaivers ?? null))) p.push(`${y.trial}: the recorded waived checks differ from the recomputed ones`);
+    }
   }
   return p;
 }

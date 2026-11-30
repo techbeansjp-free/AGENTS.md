@@ -1,0 +1,6 @@
+Files R/package.json and K/package.json differ
+Files R/release-identity.json and K/release-identity.json differ
+Files R/skills/asc/references/implementation.md and K/skills/asc/references/implementation.md differ
+Files R/skills/project-foundation/references/contracts-and-ui.md and K/skills/project-foundation/references/contracts-and-ui.md differ
+Only in K/skills/project-foundation/references: ui-dependencies.md
+Files R/src/runtime-files.json and K/src/runtime-files.json differ

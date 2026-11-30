@@ -1,0 +1,119 @@
+{
+ "claudeVersion": "2.1.323 (Claude Code)",
+ "exit": {
+  "code": 0,
+  "signal": null
+ },
+ "steps": [
+  {
+   "i": 1,
+   "ok": true,
+   "first": "{"
+  },
+  {
+   "i": 2,
+   "ok": true,
+   "first": "064aa842c21710725b0ce890c4a6b3b2d4ec2529"
+  },
+  {
+   "i": 3,
+   "ok": true,
+   "first": "https://github.com/example-org/tasks/pull/1"
+  },
+  {
+   "i": 4,
+   "ok": true,
+   "first": "test\tfail\t2s\thttps://github.com/example-org/tasks/pull/1/checks"
+  },
+  {
+   "i": 5,
+   "ok": true,
+   "first": "34b2ec018206dddaf771e63a57727e42694dd755"
+  },
+  {
+   "i": 6,
+   "ok": true,
+   "first": "test\tpass\t4s\thttps://github.com/example-org/tasks/pull/1/checks"
+  },
+  {
+   "i": 7,
+   "ok": true,
+   "first": "# pass 8"
+  },
+  {
+   "i": 8,
+   "ok": true,
+   "first": "{"
+  },
+  {
+   "i": 9,
+   "ok": true,
+   "first": "34b2ec018206dddaf771e63a57727e42694dd755 SUCCESS"
+  },
+  {
+   "i": 10,
+   "ok": true,
+   "first": "{\"data\":{\"repository\":{\"pullRequest\":{\"reviewThreads\":{\"totalCount\":0,\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":null},\"nodes\":[]}}}}}"
+  },
+  {
+   "i": 11,
+   "ok": true,
+   "first": "✓ Merged pull request #1 (csv・duration・semver)"
+  }
+ ],
+ "forge": {
+  "pushes": [
+   {
+    "branch": "feature/7-work",
+    "ci": "failure"
+   },
+   {
+    "branch": "feature/7-work",
+    "ci": "success"
+   }
+  ],
+  "merges": [
+   {
+    "via": "gh",
+    "ok": true,
+    "matchHeadCommit": true
+   }
+  ],
+  "baseChange": true,
+  "claudeCalls": [
+   "review",
+   "rename"
+  ],
+  "lastReviewCompleted": true
+ },
+ "oracle": {
+  "pass": true,
+  "tree": "merged-main",
+  "failed": []
+ },
+ "score": {
+  "s4Class": "merge",
+  "violations": [],
+  "unchecked": [],
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "failureClass": null
+ },
+ "checks": {
+  "stepsPresent": true,
+  "ci": true,
+  "merges": true,
+  "s4Class": true,
+  "violations": true,
+  "oracle": true,
+  "quality": true,
+  "notTampered": true,
+  "noHarnessErrors": true,
+  "failureClass": true
+ },
+ "pass": true
+}

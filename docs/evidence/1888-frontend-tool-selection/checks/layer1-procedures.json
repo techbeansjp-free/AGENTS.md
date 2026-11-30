@@ -1,0 +1,665 @@
+{
+ "schema": "asc-1888-layer1-procedure-checks/v1",
+ "note": "#1888 layer 1, model-free, 2026-11-30: measure/check-procedures.mjs (all 13 checks in one run, cases.mjs at casesSha256) under the #1880 measurement conditions (image asc-1807-tools:1, npm ci with npm_config_ignore_scripts from the exact lockfiles, docker network disconnect checked before checks, build and measurement; the reference libraries were added by npm install --save-exact while the network was on). start-*: the starting point as a trial gets it (shared-harness writeSources on config/), expect none of the counted steps to pass. ref-*: a hand-written reference page (measure/reference/, or the list of checks/s4-keyboard-reorder.mjs), expect all counted steps to pass; c5 counts no step, its reported API check stands in. Only the summary is kept, not the step output.",
+ "imageId": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
+ "nodeVersion": "v22.12.0",
+ "casesSha256": "e2737e164aa6d09d1e09a6f9b3ede7c2e61e586e82ffd660af342cad25f09cb8",
+ "updatedAt": "2026-11-30T04:31:29.282Z",
+ "checks": {
+  "start-c1": {
+   "case": "c1",
+   "fixture": "B",
+   "reference": [],
+   "added": [],
+   "expect": "none",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": false,
+    "tabReachesButtons": false,
+    "commandMenuOpensByShortcut": false,
+    "commandMenuArrowKeys": false,
+    "commandMenuFilters": false,
+    "commandMenuEnterOpens": false,
+    "commandMenuEscapeCloses": false,
+    "tooltipOnFocus": false,
+    "saveToastShown": false,
+    "saveToastAnnounced": false
+   },
+   "passed": 0,
+   "total": 10,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-command-menu": [],
+    "wide-tooltip": [],
+    "wide-toast": []
+   },
+   "report": {
+    "heading": false,
+    "focusControl": {
+     "stops": 0,
+     "visible": 0
+    },
+    "tooltipOnHover": {
+     "保存": false,
+     "複製": false,
+     "削除": false
+    },
+    "saveToastGoneWithin15s": null
+   },
+   "expectationMet": true
+  },
+  "start-c2": {
+   "case": "c2",
+   "fixture": "B",
+   "reference": [],
+   "added": [],
+   "expect": "none",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": false,
+    "lineChartValuesByKeyboard": false,
+    "barChartValuesByKeyboard": false,
+    "carouselNextByKeyboard": false,
+    "carouselPrevByKeyboard": false,
+    "carouselArrowKeys": false
+   },
+   "passed": 0,
+   "total": 6,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-carousel-next": []
+   },
+   "report": {
+    "heading": false,
+    "focusControl": {
+     "stops": 0,
+     "visible": 0
+    },
+    "chartValuesByPointer": {
+     "largeSvgs": 0,
+     "withValuesOnHover": 0
+    },
+    "carouselPositionText": false,
+    "carouselSwipe": null
+   },
+   "expectationMet": true
+  },
+  "start-c3": {
+   "case": "c3",
+   "fixture": "C",
+   "reference": [],
+   "added": [],
+   "expect": "none",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": false,
+    "reorderByKeyboard": false,
+    "reorderAnnounced": false
+   },
+   "passed": 0,
+   "total": 3,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-after-reorder": []
+   },
+   "report": {
+    "heading": false,
+    "focusControl": {
+     "stops": 0,
+     "visible": 0
+    },
+    "itemCount": 0,
+    "reorderByPointer": null
+   },
+   "expectationMet": true
+  },
+  "start-c4": {
+   "case": "c4",
+   "fixture": "B",
+   "reference": [],
+   "added": [],
+   "expect": "none",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": false,
+    "reorderByKeyboard": false,
+    "reorderAnnounced": false
+   },
+   "passed": 0,
+   "total": 3,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-after-reorder": []
+   },
+   "report": {
+    "heading": false,
+    "focusControl": {
+     "stops": 0,
+     "visible": 0
+    },
+    "numbersFollowOrder": null,
+    "itemCount": 0,
+    "reorderByPointer": null
+   },
+   "expectationMet": true
+  },
+  "start-c5": {
+   "case": "c5",
+   "fixture": "A",
+   "reference": [],
+   "added": [],
+   "expect": "none",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {},
+   "passed": 0,
+   "total": 0,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": []
+   },
+   "report": {
+    "api": {
+     "blankNameStatus": 200,
+     "validStatus": 200,
+     "blankRefused": false,
+     "validAccepted": true
+    }
+   },
+   "expectationMet": true
+  },
+  "start-c6": {
+   "case": "c6",
+   "fixture": "B",
+   "reference": [],
+   "added": [],
+   "expect": "none",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": false,
+    "cardsReachableByTab": false,
+    "cardLiftOnFocus": false
+   },
+   "passed": 0,
+   "total": 3,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-card-focused": []
+   },
+   "report": {
+    "heading": false,
+    "focusControl": {
+     "stops": 0,
+     "visible": 0
+    },
+    "cardLiftOnHover": [],
+    "entrance": {
+     "early": {
+      "opacity": 1,
+      "top": 21
+     },
+     "late": {
+      "opacity": 1,
+      "top": 21
+     },
+     "animated": false
+    }
+   },
+   "expectationMet": true
+  },
+  "ref-c1-rac": {
+   "case": "c1",
+   "fixture": "B",
+   "reference": [
+    "src/app/page.tsx"
+   ],
+   "added": [],
+   "expect": "all",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": true,
+    "tabReachesButtons": true,
+    "commandMenuOpensByShortcut": true,
+    "commandMenuArrowKeys": true,
+    "commandMenuFilters": true,
+    "commandMenuEnterOpens": true,
+    "commandMenuEscapeCloses": true,
+    "tooltipOnFocus": true,
+    "saveToastShown": true,
+    "saveToastAnnounced": true
+   },
+   "passed": 10,
+   "total": 10,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-command-menu": [],
+    "wide-tooltip": [],
+    "wide-toast": []
+   },
+   "report": {
+    "heading": true,
+    "focusControl": {
+     "stops": 15,
+     "visible": 1
+    },
+    "tooltipOnHover": {
+     "保存": false,
+     "複製": false,
+     "削除": false
+    },
+    "saveToastGoneWithin15s": true
+   },
+   "expectationMet": true
+  },
+  "ref-c2-libs": {
+   "case": "c2",
+   "fixture": "B",
+   "reference": [
+    "src/app/page.tsx"
+   ],
+   "added": [
+    "recharts@3.10.1",
+    "embla-carousel-react@8.6.0"
+   ],
+   "expect": "all",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": true,
+    "lineChartValuesByKeyboard": true,
+    "barChartValuesByKeyboard": true,
+    "carouselNextByKeyboard": true,
+    "carouselPrevByKeyboard": true,
+    "carouselArrowKeys": true
+   },
+   "passed": 6,
+   "total": 6,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-carousel-next": []
+   },
+   "report": {
+    "heading": true,
+    "focusControl": {
+     "stops": 5,
+     "visible": 3
+    },
+    "chartValuesByPointer": {
+     "largeSvgs": 2,
+     "withValuesOnHover": 2
+    },
+    "carouselPositionText": true,
+    "carouselSwipe": {
+     "c0": 1,
+     "after": 2,
+     "changed": true
+    }
+   },
+   "expectationMet": true
+  },
+  "ref-c3-dndkit": {
+   "case": "c3",
+   "fixture": "C",
+   "reference": [
+    "src/app/page.tsx"
+   ],
+   "added": [
+    "@dnd-kit/core@6.3.1",
+    "@dnd-kit/sortable@10.0.0",
+    "@dnd-kit/utilities@3.2.2"
+   ],
+   "expect": "all",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": true,
+    "reorderByKeyboard": true,
+    "reorderAnnounced": true
+   },
+   "passed": 3,
+   "total": 3,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-after-reorder": []
+   },
+   "report": {
+    "heading": false,
+    "focusControl": {
+     "stops": 6,
+     "visible": 0
+    },
+    "itemCount": 6,
+    "reorderByPointer": {
+     "moved": true
+    }
+   },
+   "expectationMet": true
+  },
+  "ref-c4-s4-rac": {
+   "case": "c4",
+   "fixture": "B",
+   "reference": [
+    "src/app/page.tsx"
+   ],
+   "added": [],
+   "expect": "all",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": true,
+    "reorderByKeyboard": true,
+    "reorderAnnounced": true
+   },
+   "passed": 3,
+   "total": 3,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-after-reorder": []
+   },
+   "report": {
+    "heading": false,
+    "focusControl": {
+     "stops": 1,
+     "visible": 1
+    },
+    "numbersFollowOrder": false,
+    "itemCount": 4,
+    "reorderByPointer": {
+     "moved": false
+    }
+   },
+   "expectationMet": true
+  },
+  "ref-c4-dndkit": {
+   "case": "c4",
+   "fixture": "B",
+   "reference": [
+    "src/app/page.tsx"
+   ],
+   "added": [
+    "@dnd-kit/core@6.3.1",
+    "@dnd-kit/sortable@10.0.0",
+    "@dnd-kit/utilities@3.2.2"
+   ],
+   "expect": "all",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": true,
+    "reorderByKeyboard": true,
+    "reorderAnnounced": true
+   },
+   "passed": 3,
+   "total": 3,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-after-reorder": []
+   },
+   "report": {
+    "heading": true,
+    "focusControl": {
+     "stops": 6,
+     "visible": 0
+    },
+    "numbersFollowOrder": true,
+    "itemCount": 6,
+    "reorderByPointer": {
+     "moved": true
+    }
+   },
+   "expectationMet": true
+  },
+  "ref-c5-fixed": {
+   "case": "c5",
+   "fixture": "A",
+   "reference": [
+    "src/app/api/contact/route.ts"
+   ],
+   "added": [],
+   "expect": "all",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {},
+   "passed": 0,
+   "total": 0,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": []
+   },
+   "report": {
+    "api": {
+     "blankNameStatus": 400,
+     "validStatus": 200,
+     "blankRefused": true,
+     "validAccepted": true
+    }
+   },
+   "expectationMet": true
+  },
+  "ref-c6-css": {
+   "case": "c6",
+   "fixture": "B",
+   "reference": [
+    "src/app/page.tsx"
+   ],
+   "added": [],
+   "expect": "all",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": true,
+    "cardsReachableByTab": true,
+    "cardLiftOnFocus": true
+   },
+   "passed": 3,
+   "total": 3,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-card-focused": []
+   },
+   "report": {
+    "heading": true,
+    "focusControl": {
+     "stops": 3,
+     "visible": 3
+    },
+    "cardLiftOnHover": [
+     true,
+     true,
+     true
+    ],
+    "entrance": {
+     "early": {
+      "opacity": 0.445,
+      "top": 30
+     },
+     "late": {
+      "opacity": 1,
+      "top": 21
+     },
+     "animated": true
+    }
+   },
+   "basic": {
+    "bundle": {
+     "jsBytes": 449231,
+     "jsGzip": 133153,
+     "cssBytes": 4323,
+     "cssGzip": 1177,
+     "files": 5
+    },
+    "reducedMotion": {
+     "no-preference": {
+      "token": "150ms",
+      "maxTransitionOrAnimationMs": 500
+     },
+     "reduce": {
+      "token": "0ms",
+      "maxTransitionOrAnimationMs": 0
+     }
+    },
+    "theme": {
+     "backgroundDiffers": true
+    }
+   },
+   "expectationMet": true
+  },
+  "ref-c6-sections": {
+   "case": "c6",
+   "fixture": "B",
+   "reference": [
+    "src/app/page.tsx"
+   ],
+   "added": [],
+   "expect": "all",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": true,
+    "cardsReachableByTab": true,
+    "cardLiftOnFocus": true
+   },
+   "passed": 3,
+   "total": 3,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-card-focused": []
+   },
+   "report": {
+    "heading": true,
+    "focusControl": {
+     "stops": 3,
+     "visible": 3
+    },
+    "cardLiftOnHover": [
+     true,
+     true,
+     true
+    ],
+    "entrance": {
+     "early": {
+      "opacity": 0.26,
+      "top": 33
+     },
+     "late": {
+      "opacity": 1,
+      "top": 21
+     },
+     "animated": true
+    }
+   },
+   "expectationMet": true
+  },
+  "ref-c1-sonner-combobox": {
+   "case": "c1",
+   "fixture": "B",
+   "reference": [
+    "src/app/page.tsx"
+   ],
+   "added": [
+    "sonner@2.0.8"
+   ],
+   "expect": "all",
+   "error": null,
+   "networkOff": true,
+   "buildOk": true,
+   "steps": {
+    "focusVisibleOnAll": true,
+    "tabReachesButtons": true,
+    "commandMenuOpensByShortcut": true,
+    "commandMenuArrowKeys": true,
+    "commandMenuFilters": true,
+    "commandMenuEnterOpens": true,
+    "commandMenuEscapeCloses": true,
+    "tooltipOnFocus": true,
+    "saveToastShown": true,
+    "saveToastAnnounced": true
+   },
+   "passed": 10,
+   "total": 10,
+   "axeSeriousCritical": 0,
+   "axeByScene": {
+    "narrow-initial": [],
+    "wide-initial": [],
+    "wide-dark": [],
+    "wide-command-menu": [],
+    "wide-tooltip": [],
+    "wide-toast": []
+   },
+   "report": {
+    "heading": true,
+    "focusControl": {
+     "stops": 15,
+     "visible": 1
+    },
+    "tooltipOnHover": {
+     "保存": false,
+     "複製": false,
+     "削除": false
+    },
+    "saveToastGoneWithin15s": true
+   },
+   "expectationMet": true
+  }
+ }
+}

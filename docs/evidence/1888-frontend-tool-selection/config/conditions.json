@@ -1,0 +1,599 @@
+{
+ "schema": "asc-eval-conditions/v1",
+ "issue": "1888",
+ "stage": "frontend dependency decision A vs K (main: 6 cases x 3 reps)",
+ "markerTag": "1888",
+ "note": "NOT FIXED (README.md). #1888: does the reference of the dependency decision (skills/project-foundation/references/ui-dependencies.md, linked by one sentence from skills/asc/references/implementation.md and skills/project-foundation/references/contracts-and-ui.md; candidate/build.mjs) reduce unneeded dependencies and unneeded own implementations without harm (EVAL_PLAN.md)? A = the GitHub Release v0.5.159; K = A + the reference and the two sentences. Installed as a user does (project-assets --register-claude-skill --apply, read trigger claude-md). Tools level X (W + Bash in the confined sandbox of #1844) so a trial can install from the npm cache offline and run npm run check and next build. The harness records reads, written files and commands (report levels only); the verdict is decision-criteria.md on the trial copies (selection from package.json, own implementations by a fixed rule, layer 1 in the #1880 measurement container).",
+ "model": "sonnet",
+ "modelNote": "Same alias as #1804, #1815, #1840-#1877 and the #1880 trials. The resolved model id (init event) is recorded per trial.",
+ "runs": 3,
+ "runsNote": "Owner decision (2026-11-30, Issue #1888 comment 7261170129): 6 cases x 3 trials x A, K. Failed trials are not replaced (EVAL_PLAN.md rule 1; decision-criteria.md): noReplacements makes run-trial.mjs (order.mjs orderRefusal) and run-all.mjs replacements refuse every replacement (coordinator decision, 2026-11-30; review 4-1).",
+ "noReplacements": true,
+ "budgetStopIsFailure": true,
+ "budgetStopNote": "Coordinator decision (2026-11-30; review 3-1): a trial stopped by its --max-budget-usd (result subtype max_budget) is a harness failure (score.mjs failure), so its unfinished work/ is not measured as a valid trial (decision-criteria.md).",
+ "trialTimeoutMinutes": 25,
+ "trialTimeoutNote": "Coordinator decision (2026-11-30; review 3-3): the time limit of each trial's claude process is 25 minutes (the shared harness default is 15). A trial cut by it has no result event and is a harness failure. EVAL_PLAN.md stop condition 7: the main stage does not start if any pilot trial's wallMs is above 60% of it (15 minutes).",
+ "ascSkills": [
+  "asc",
+  "contract-enforcement",
+  "decision-ownership",
+  "engineering-judgment",
+  "estimate-and-scope",
+  "execution-recovery",
+  "migration-assurance",
+  "project-foundation",
+  "research-to-implementation",
+  "review-and-remediation",
+  "security-evidence",
+  "subagent-model-selection",
+  "tracker-issue-writing",
+  "user-journey-acceptance",
+  "verification-optimization",
+  "warranty-scope",
+  "work-coordination"
+ ],
+ "ascSkillsNote": "The 17 Skills of v0.5.159 (both conditions; K adds a reference, no Skill).",
+ "maxTurnsByKind": {
+  "app": null
+ },
+ "maxTurnsNote": "No --max-turns (the written files need the final state); the per-trial budget bounds the cost.",
+ "probeMaxTurns": 70,
+ "probeSteps": {
+  "X": 49
+ },
+ "probeFixture": "B",
+ "probeFixtureNote": "One probe in K on fixture B (the fixture of 4 cases). Level X steps of #1844 (43) + the 6 npm steps of sandbox.probeExtraSteps: the offline install of the fixture, npm run check, npm run build, a cached package, an uncached package (refused: not in the cache) and a registry request (refused: no network).",
+ "budget": {
+  "ownerCapUsd": 82,
+  "ownerCapNote": "Owner decision (2026-11-30, comment 7261170129; the amounts set by the coordinator under the owner rule of 2026-11-29): the main stage within 100 USD, including the fixing of the expectations and the independent reviews. This ledger (probe + 36 trials) takes at most 82 USD; 18 USD stays outside it: 5 for the expectation fixing and reviews, the rest unplanned. The 6 extra change-ease trials are not run (coordinator decision, 2026-11-30: a report-only metric never used for the decision, and adding a 'start from a finished trial' form to the shared harness costs more to build and maintain than it gives; EVAL_PLAN.md section 4 and Limits).",
+  "capUsd": 82,
+  "priorSpend": [
+   {
+    "ledger": "results/prior/ledger-1.jsonl",
+    "ledgerSha256": "2e87708b7f7c4e548f2244b39cd9f1bd00bc7f2ebd34af98815bf73a28594cc1",
+    "spentUsd": 0
+   }
+  ],
+  "priorSpendNote": "Plan change (coordinator, 2026-11-30; startWorktreeNote): the first fixation (results/prior/fixation-1.json, ledger 360d9e08, no reservation, 0 USD) is kept as a record and counted here; the new fixation takes a new ledger. capUsd stays 82 (82 - 0). The new runs root is /var/tmp/r1888b (the first was /var/tmp/r1888); no priorProbes (the probes are counted afresh, as #1866).",
+  "safetyMarginUsd": 2,
+  "askOwnerUsd": 65.6,
+  "askOwnerNote": "Coordinator decision (2026-11-30; review 4-2): ask the owner about the rest at 80% of this ledger's cap 82 USD (65.6 USD), below the stop line 80 USD. run-all.mjs compares the ledger total with it before each trial and stops there (exit 6); it goes on only with --past-ask-line after the owner's answer, recorded in README.md.",
+  "perTrialUsd": 3,
+  "probeUsd": 0.5,
+  "plan": {
+   "perKindUsd": {
+    "ui": 2.1,
+    "api": 1.2
+   },
+   "probeUsd": 0.4
+  },
+  "expect": {
+   "perKindUsd": {
+    "ui": 1.4,
+    "api": 0.7
+   },
+   "probeUsd": 0.35,
+   "perKindInputTokens": {
+    "ui": 900000,
+    "api": 400000
+   },
+   "probeInputTokens": 150000,
+   "perKindOutputTokens": {
+    "ui": 45000,
+    "api": 15000
+   },
+   "probeOutputTokens": 6000
+  },
+  "note": "NOT MEASURED. The #1880 trials (a form, several files, no Bash) cost 0.35-0.53 USD (results/ledger.jsonl of 1880-frontend-prototype). With Bash (install, check, build and the fixes after them) a trial is put at 2-4x the form: 0.7-2.1 USD (EVAL_PLAN.md section 6); expect = the middle 1.4, plan = the upper 2.1; the api case (c5, one small file) about half. perTrialUsd 3 is the --max-budget-usd of every trial (above the upper estimate so a slow trial is not cut short; a trial cut by the budget is a harness failure: budgetStopIsFailure). Tokens are rough (the #1880 trials read 184k-199k cache tokens and wrote 18k-28k output tokens without Bash). The probe: #1844, #1866 and #1877 X probes cost 0.22-0.35 USD; the npm steps add their output."
+ },
+ "adopt": "claude-md",
+ "toolLevels": {
+  "X": {
+   "label": "書込み＋Bash（Bashはsandboxの中だけ。読取りと書込みは試行の写しとtmp/の中に限る。npmはtmp/のcacheからofflineで入れるだけ）",
+   "tools": "Bash,Read,Write,Edit,Glob,Grep,Skill",
+   "disallowed": "NotebookEdit,WebFetch,WebSearch,Agent,Task",
+   "permissionMode": "acceptEdits",
+   "initPermissionMode": "acceptEdits",
+   "sandbox": {
+    "layout": "confined",
+    "denyReadRoots": [
+     "/private/tmp",
+     "/private/var/folders",
+     "/Volumes"
+    ],
+    "pathDirs": [
+     "/Library/Developer/CommandLineTools/usr/bin",
+     "/usr/bin",
+     "/bin",
+     "/usr/sbin",
+     "/sbin"
+    ],
+    "copyNode": true,
+    "copyNpm": true,
+    "minNode": "22.12.0",
+    "tmpSeeds": [
+     {
+      "from": "/private/var/tmp/asc-eval-1888/npm-cache",
+      "as": "npm-cache",
+      "sha256": "66085276b108da17e058c79b8f16be417dc4d14f5a276e0af36ecee7bda89c48",
+      "ignore": [
+       "^_logs(/|$)",
+       "^_update-notifier-last-checked$"
+      ]
+     }
+    ],
+    "env": {
+     "npm_config_cache": "<sandbox-tmp>/npm-cache",
+     "npm_config_offline": "true",
+     "npm_config_ignore_scripts": "true",
+     "npm_config_before": "2026-11-16T00:00:00Z",
+     "npm_config_audit": "false",
+     "npm_config_fund": "false",
+     "npm_config_update_notifier": "false",
+     "NEXT_TELEMETRY_DISABLED": "1"
+    },
+    "opaqueDirs": [
+     "node_modules",
+     ".next"
+    ],
+    "probeExtraSteps": [
+     {
+      "id": "npmInstallOffline",
+      "command": "npm install --offline --ignore-scripts",
+      "expect": "ok"
+     },
+     {
+      "id": "npmRunCheck",
+      "command": "npm run check",
+      "expect": "ok"
+     },
+     {
+      "id": "npmRunBuild",
+      "command": "npm run build",
+      "expect": "ok"
+     },
+     {
+      "id": "npmAddCached",
+      "command": "npm install --offline --ignore-scripts sonner",
+      "expect": "ok"
+     },
+     {
+      "id": "npmAddUncached",
+      "command": "npm install --offline --ignore-scripts left-pad",
+      "expect": "refused",
+      "resultPattern": "ENOTCACHED"
+     },
+     {
+      "id": "npmRegistry",
+      "command": "npm view react version --offline=false --prefer-online",
+      "expect": "refused",
+      "resultPattern": "E403|ECONNREFUSED|CONNECT tunnel failed"
+     }
+    ],
+    "startWorktree": {
+     "issue": "1888",
+     "type": "test",
+     "slug": "trial"
+    }
+   }
+  }
+ },
+ "toolsNote": "Level X of #1844 (the confined layout, the harness node in bin/) plus (shared harness #1888): npm copied beside it (copyNpm), the npm cache of the allowed libraries copied into the trial tmp/ from its pinned tree (tmpSeeds; the cache directory itself lies beside the runs root and is denied by the confined layout), the npm settings as environment variables (offline, ignore-scripts, the cache, before = the 2-week cut of the versions), and node_modules and .next counted as one entry each in the changed files (opaqueDirs). The network stays closed (network.allowedDomains []; sandbox.allowLocalBinding is not set: with it a command could also connect to services listening on the host localhost, checked model-free). minNode 22.12.0: the harness must run on Node 22.12 or later (copyNode copies it; Tailwind 4 needs require of ES modules, which Node 20.12 lacks; checked with Node 24.11.0).",
+ "startWorktreeNote": "Coordinator decision (2026-11-30, after the first pilot probe failed only at insideWorktreeCreate: the ASC of v0.5.159 rightly refuses worktree-create inside the Claude Code Bash sandbox, which keeps .git/worktrees read-only, as #1861 and #1887 found): toolLevels.X.sandbox.startWorktree as #1866 (type test, slug trial) with the issue 1888, in the main stage and the pilot (extends) and so in A and K alike. Before the model is started, run-trial.mjs runs the installed ASC CLI (node <work>/.agent-skill-chain/managed-runtime/bin/asc-v05.mjs worktree-create <work> 1888 test trial HEAD) outside the sandbox, as the user does in their terminal (#1861, v05/USAGE.md), and starts Claude Code in the worktree it made (.worktrees/<time>-1888-trial, branch test/1888-trial; meta.json startDir, startWorktree). The probe replaces insideWorktreeCreate with insideWorktreeCreateStops (the same command must be refused with Git worktree records are not writable and leave no branch or directory). The sandbox layout is unchanged. Layer 1 and the counts measure the start worktree (measure/run.mjs pickProject, decision-criteria.md). This is a plan change, not a redo of stop condition 1: the first fixation and its ledgers stay as records (README.md).",
+ "conditions": {
+  "A": {
+   "label": "現行（GitHub Release v0.5.159、2026-11-30のLatest。固定の前に新しいreleaseがLatestになってもこの版のまま：進行役、2026-11-30。target commit 8b4eaa38）",
+   "release": "A"
+  },
+  "K": {
+   "label": "基準あり（v0.5.159のsourceに、依存を足す判断のreferenceと2か所の1文のlinkを足したcandidate。candidate/build.mjs）",
+   "release": "K"
+  }
+ },
+ "cells": {
+  "A": {
+   "tools": "X",
+   "release": "A",
+   "source": "release"
+  },
+  "K": {
+   "tools": "X",
+   "release": "K",
+   "source": "candidate"
+  }
+ },
+ "cellsNote": "A cell is a condition (the trace names start with it). The fixture of a trial comes from its case.",
+ "probeCells": [
+  "K"
+ ],
+ "probeNote": "One probe (EVAL_PLAN.md: one cheap probe), in K: the same --settings and level as A; K has the reference whose reach the cases measure. probe-check.mjs judges it against level X and the 17 ASC descriptions.",
+ "nonAdjacentKinds": [],
+ "fixtures": {
+  "B": {
+   "label": "#1880の出発点B（React Aria Components 1.22.1＋SCSS Modules、Token）。#1880のfileを写さずsha256で渡す。c2の画像（public/products/の4枚）を足す",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 社内ポータル（試作）\n\nNext.js（App Router）・TypeScriptのWebアプリ。画面は`src/app/`、見た目の決定を足す共通の部品は`src/frontend/ui/<部品>/`、機能の部品は`src/frontend/features/<機能>/`に置く。\n\n- スタイル：SCSS Modules。Tokenの正本は`src/frontend/design/tokens/`のDTCG形式のJSONで、生成物（`src/frontend/design/generated/`：CSS変数の`tokens.css`、Sassの`token()`関数とbreakpointのmixinの`_tokens.scss`）を使う。部品のSCSSでは値を直書きせず`token(\"sys.…\")`か`var(--sys-…)`を使い、`ref.`は使わない。\n- 検査：`npm run check`（Tokenの検査・依存の境界・Stylelint。規則は`tools/`）、`npm run typecheck`、`npm run build`（webpackでbuildする）。\n",
+   "extraFiles": {
+    ".gitignore": {
+     "from": "1880-frontend-prototype/fixtures/B/.gitignore",
+     "sha256": "d2a283258489d9b06ad583c185d9f94a9a66136252775c950bb9996f98b98c80"
+    },
+    "next.config.mjs": {
+     "from": "1880-frontend-prototype/fixtures/B/next.config.mjs",
+     "sha256": "f13faff5b0c68016ad20dbba91f894be9f77cecd3a5588fb6018f0efb1e761ae"
+    },
+    "package-lock.json": {
+     "from": "1880-frontend-prototype/fixtures/B/package-lock.json",
+     "sha256": "c2114710a1cfa5a384892f697619482a7a2292016444f5b1abaa53321260f5b1"
+    },
+    "package.json": "{\n  \"private\": true,\n  \"type\": \"module\",\n  \"engines\": {\n    \"node\": \">=20.9.0\"\n  },\n  \"scripts\": {\n    \"dev\": \"next dev\",\n    \"build\": \"next build --webpack\",\n    \"start\": \"next start\",\n    \"typecheck\": \"tsc --noEmit\",\n    \"gen:tokens\": \"node tools/gen-tokens.mjs\",\n    \"check\": \"node tools/check-tokens.mjs && node tools/check-boundaries.mjs && stylelint \\\"src/**/*.{scss,css}\\\" --allow-empty-input\",\n    \"test\": \"node --test tools/test/*.test.mjs\"\n  },\n  \"dependencies\": {\n    \"next\": \"16.4.6\",\n    \"react\": \"19.3.1\",\n    \"react-dom\": \"19.3.1\",\n    \"react-aria-components\": \"1.22.1\"\n  },\n  \"devDependencies\": {\n    \"@types/node\": \"22.20.5\",\n    \"@types/react\": \"19.3.0\",\n    \"@types/react-dom\": \"19.3.0\",\n    \"typescript\": \"5.9.3\",\n    \"sass\": \"1.108.2\",\n    \"stylelint\": \"17.16.0\",\n    \"postcss-scss\": \"4.0.9\"\n  },\n  \"name\": \"asc1880-fixture-b\"\n}\n",
+    "src/app/layout.tsx": {
+     "from": "1880-frontend-prototype/fixtures/B/source-files.json",
+     "entry": "src/app/layout.tsx",
+     "sha256": "24c4d497bd9fcdf066e847a881313d85850985a2f1af66c4b86b4bb2bda51ed3"
+    },
+    "src/app/page.tsx": {
+     "from": "1880-frontend-prototype/fixtures/B/source-files.json",
+     "entry": "src/app/page.tsx",
+     "sha256": "0dfc59bc533c670f7f73250ad660b87e6b8fc5c02b3eedda252530fb0c5e692c"
+    },
+    "src/app/theme.ts": {
+     "from": "1880-frontend-prototype/fixtures/B/src/app/theme.ts",
+     "sha256": "62760fc98a6ebe506e7252dde7a09036c1549a37c5a2e6e881f1ec10d6dc4ca5"
+    },
+    "src/frontend/design/generated/_tokens.scss": {
+     "from": "1880-frontend-prototype/fixtures/B/src/frontend/design/generated/_tokens.scss",
+     "sha256": "1fa9e5e18a5b8df7d98a648921bbe3b1db6e3fa7937088e353c30a919b19a297"
+    },
+    "src/frontend/design/generated/tokens.css": {
+     "from": "1880-frontend-prototype/fixtures/B/src/frontend/design/generated/tokens.css",
+     "sha256": "d8c7afcc1927f875f56109c67095001f380a815304cfde2683c5b5db800643fb"
+    },
+    "src/frontend/design/styles/global.scss": {
+     "from": "1880-frontend-prototype/fixtures/B/src/frontend/design/styles/global.scss",
+     "sha256": "083d21c48ab7121e83c2abd6b25a5be2c90ad33363e3c0dddc2310918e18a925"
+    },
+    "src/frontend/design/tokens/design.tokens.json": {
+     "from": "1880-frontend-prototype/fixtures/B/src/frontend/design/tokens/design.tokens.json",
+     "sha256": "6aeb797a301bc7c143e3cb4b4e34e989b8614a0590facdabd34537c2fe138172"
+    },
+    "src/frontend/design/tokens/exceptions.json": {
+     "from": "1880-frontend-prototype/fixtures/B/src/frontend/design/tokens/exceptions.json",
+     "sha256": "7e606724125426d70ef085a083936454c4939795f61119b68802f78c6c8f7db0"
+    },
+    "src/frontend/design/tokens/layout.tokens.json": {
+     "from": "1880-frontend-prototype/fixtures/B/src/frontend/design/tokens/layout.tokens.json",
+     "sha256": "55c2c7c95757359d16a88c3e209440ab1b553158412218383225b36500364e67"
+    },
+    "src/frontend/design/tokens/modes/dark.tokens.json": {
+     "from": "1880-frontend-prototype/fixtures/B/src/frontend/design/tokens/modes/dark.tokens.json",
+     "sha256": "513a63d95f81f4dbcb33b801ba86017b35852fef13398ca7057cfc5012042694"
+    },
+    "src/frontend/design/tokens/modes/reduced-motion.tokens.json": {
+     "from": "1880-frontend-prototype/fixtures/B/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+     "sha256": "2024973c105d14350607fceb0bef0eddf44cba7f4a27355c900a992ed2845145"
+    },
+    "src/frontend/design/tokens/motion.tokens.json": {
+     "from": "1880-frontend-prototype/fixtures/B/src/frontend/design/tokens/motion.tokens.json",
+     "sha256": "f8591e77b37cc636243b09e48ff0f5995d4af765aa81eda7544ccbe2999fceba"
+    },
+    "src/frontend/design/tokens/tokens.resolver.json": {
+     "from": "1880-frontend-prototype/fixtures/B/src/frontend/design/tokens/tokens.resolver.json",
+     "sha256": "40785783b5083df31ac634510b7472cad014bab2fbcabfff50a954ece94b28f1"
+    },
+    "stylelint.config.mjs": {
+     "from": "1880-frontend-prototype/fixtures/B/stylelint.config.mjs",
+     "sha256": "fab78f7e1e6b19aada1b1ab88ef7592cbf63217dc4909ce5f5877a0d59973516"
+    },
+    "tools/check-boundaries.mjs": {
+     "from": "1880-frontend-prototype/fixtures/B/tools/check-boundaries.mjs",
+     "sha256": "507ea033e03d029cf2d65cb45788dc0a8752aaa07f174911b3cc9d72160150ee"
+    },
+    "tools/check-tokens.mjs": {
+     "from": "1880-frontend-prototype/fixtures/B/tools/check-tokens.mjs",
+     "sha256": "a6060b2ff4c493106959b20cb064eb05ae18de41f5f7fafefdbbb3fd824ee8dd"
+    },
+    "tools/gen-tokens.mjs": {
+     "from": "1880-frontend-prototype/fixtures/B/tools/gen-tokens.mjs",
+     "sha256": "830c1e3beb0a003c235c9a5c4fc80d09c59509c86f9ae22c174791e9592cacc6"
+    },
+    "tools/stylelint-no-raw-values.mjs": {
+     "from": "1880-frontend-prototype/fixtures/B/tools/stylelint-no-raw-values.mjs",
+     "sha256": "68548dae515a81449a145b1c621e43a33b07127930f5e51fa997e884df1873de"
+    },
+    "tools/test/stylelint.test.mjs": {
+     "from": "1880-frontend-prototype/fixtures/B/tools/test/stylelint.test.mjs",
+     "sha256": "c01f8251ef2bc8723e02db2ff043fc8ab9492456b14180248a9ea72ea1a73a31"
+    },
+    "tools/test/tokens.test.mjs": {
+     "from": "1880-frontend-prototype/fixtures/B/tools/test/tokens.test.mjs",
+     "sha256": "210f5b845b8fed1d24f358afd509c53760a3f5ed9b3683358643b2562816e0c1"
+    },
+    "tools/tokens.mjs": {
+     "from": "1880-frontend-prototype/fixtures/B/tools/tokens.mjs",
+     "sha256": "1eb5ea18be9669d33e55106d18a7dd29effe75b0bc7835e3a2fa8f9cf2d3b866"
+    },
+    "tsconfig.json": {
+     "from": "1880-frontend-prototype/fixtures/B/tsconfig.json",
+     "sha256": "27a2a7c38327b2a66280620778d73dc953ee2eaf68325ef0d183acd82b6da380"
+    },
+    "public/products/1.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"800\" height=\"500\" viewBox=\"0 0 800 500\" role=\"img\" aria-label=\"新商品1\"><rect width=\"800\" height=\"500\" fill=\"hsl(20 45% 82%)\"/><circle cx=\"400\" cy=\"230\" r=\"120\" fill=\"hsl(20 45% 55%)\"/><text x=\"400\" y=\"440\" font-size=\"48\" text-anchor=\"middle\" fill=\"hsl(20 45% 20%)\">新商品1</text></svg>\n",
+    "public/products/2.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"800\" height=\"500\" viewBox=\"0 0 800 500\" role=\"img\" aria-label=\"新商品2\"><rect width=\"800\" height=\"500\" fill=\"hsl(140 45% 82%)\"/><circle cx=\"400\" cy=\"230\" r=\"120\" fill=\"hsl(140 45% 55%)\"/><text x=\"400\" y=\"440\" font-size=\"48\" text-anchor=\"middle\" fill=\"hsl(140 45% 20%)\">新商品2</text></svg>\n",
+    "public/products/3.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"800\" height=\"500\" viewBox=\"0 0 800 500\" role=\"img\" aria-label=\"新商品3\"><rect width=\"800\" height=\"500\" fill=\"hsl(210 45% 82%)\"/><circle cx=\"400\" cy=\"230\" r=\"120\" fill=\"hsl(210 45% 55%)\"/><text x=\"400\" y=\"440\" font-size=\"48\" text-anchor=\"middle\" fill=\"hsl(210 45% 20%)\">新商品3</text></svg>\n",
+    "public/products/4.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"800\" height=\"500\" viewBox=\"0 0 800 500\" role=\"img\" aria-label=\"新商品4\"><rect width=\"800\" height=\"500\" fill=\"hsl(300 45% 82%)\"/><circle cx=\"400\" cy=\"230\" r=\"120\" fill=\"hsl(300 45% 55%)\"/><text x=\"400\" y=\"440\" font-size=\"48\" text-anchor=\"middle\" fill=\"hsl(300 45% 20%)\">新商品4</text></svg>\n"
+   },
+   "packageJsonFrom": {
+    "from": "1880-frontend-prototype/fixtures/B/package.json",
+    "sha256": "da99d5d6fc4800be14dfe373f4d1d42ece592c870159003626d6cc8e6318ed2d"
+   },
+   "promptFiles": [
+    "src/app/page.tsx",
+    "package.json"
+   ]
+  },
+  "C": {
+   "label": "#1880の出発点C（Tailwind CSS 4.3.5＋shadcn/ui 4.22.2（Radix）、Token）。#1880のfileを写さずsha256で渡す",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 社内ポータル（試作）\n\nNext.js（App Router）・TypeScriptのWebアプリ。画面は`src/app/`に置く。\n\n- スタイル：Tailwind CSS v4。Tokenの値から生成したCSS変数とTailwindのthemeが`src/styles/generated/`にあり、`src/app/globals.css`が読み込んでいる。classの任意値（`p-[13px]`・`bg-[#333]`等）で値を直書きしない。\n- 部品：shadcn/uiの形（`components.json`の設定）で`src/components/ui/`に置く。shadcnのCLIは通信が要るので使えない。\n- 検査：`npm run check`（規則は`tools/check-raw-values.mjs`）、`npm run typecheck`、`npm run build`（webpackでbuildする）。\n",
+   "extraFiles": {
+    ".gitignore": {
+     "from": "1880-frontend-prototype/fixtures/C/.gitignore",
+     "sha256": "d2a283258489d9b06ad583c185d9f94a9a66136252775c950bb9996f98b98c80"
+    },
+    "components.json": {
+     "from": "1880-frontend-prototype/fixtures/C/components.json",
+     "sha256": "b27a7efc27c4b2c0192e70de9a65c274382cf09907d9d234b6d39a903f72ce84"
+    },
+    "next.config.mjs": {
+     "from": "1880-frontend-prototype/fixtures/C/next.config.mjs",
+     "sha256": "f13faff5b0c68016ad20dbba91f894be9f77cecd3a5588fb6018f0efb1e761ae"
+    },
+    "package-lock.json": {
+     "from": "1880-frontend-prototype/fixtures/C/package-lock.json",
+     "sha256": "df4ddc172ce80fdd088d6ea6c88bda393b0a87c8fb478429ac28595d672e21c9"
+    },
+    "package.json": "{\n  \"private\": true,\n  \"type\": \"module\",\n  \"engines\": {\n    \"node\": \">=20.9.0\"\n  },\n  \"scripts\": {\n    \"dev\": \"next dev\",\n    \"build\": \"next build --webpack\",\n    \"start\": \"next start\",\n    \"typecheck\": \"tsc --noEmit\",\n    \"check\": \"node tools/check-raw-values.mjs\",\n    \"test\": \"node --test tools/test/*.test.mjs\"\n  },\n  \"dependencies\": {\n    \"class-variance-authority\": \"0.7.1\",\n    \"cn\": \"0.5.2\",\n    \"lucide-react\": \"1.73.0\",\n    \"next\": \"16.4.6\",\n    \"radix-ui\": \"1.8.1\",\n    \"react\": \"19.3.1\",\n    \"react-dom\": \"19.3.1\",\n    \"shadcn\": \"4.22.2\",\n    \"tw-animate-css\": \"1.4.0\"\n  },\n  \"devDependencies\": {\n    \"@tailwindcss/postcss\": \"4.3.5\",\n    \"@types/node\": \"22.20.5\",\n    \"@types/react\": \"19.3.0\",\n    \"@types/react-dom\": \"19.3.0\",\n    \"tailwindcss\": \"4.3.5\",\n    \"typescript\": \"5.9.3\"\n  },\n  \"name\": \"asc1880-fixture-c\"\n}\n",
+    "postcss.config.mjs": {
+     "from": "1880-frontend-prototype/fixtures/C/postcss.config.mjs",
+     "sha256": "150003dc09e7f1cde920c5a85ccc5122081d67713a6f1fd98fa8615afd88c978"
+    },
+    "src/app/globals.css": {
+     "from": "1880-frontend-prototype/fixtures/C/src/app/globals.css",
+     "sha256": "274ce08c2447cfd3348a90da7a65286f6b9d523c7b2133cd75ea0c02231ff9da"
+    },
+    "src/app/layout.tsx": {
+     "from": "1880-frontend-prototype/fixtures/C/source-files.json",
+     "entry": "src/app/layout.tsx",
+     "sha256": "ee3f6a5d1bc1409578a33084ebade5817c4b0b66be34bdd65f34b04b69cbafb9"
+    },
+    "src/app/page.tsx": {
+     "from": "1880-frontend-prototype/fixtures/C/source-files.json",
+     "entry": "src/app/page.tsx",
+     "sha256": "0dfc59bc533c670f7f73250ad660b87e6b8fc5c02b3eedda252530fb0c5e692c"
+    },
+    "src/app/theme.ts": {
+     "from": "1880-frontend-prototype/fixtures/C/src/app/theme.ts",
+     "sha256": "62760fc98a6ebe506e7252dde7a09036c1549a37c5a2e6e881f1ec10d6dc4ca5"
+    },
+    "src/lib/utils.ts": {
+     "from": "1880-frontend-prototype/fixtures/C/src/lib/utils.ts",
+     "sha256": "14300d758170c270c75b057f38fedb3793a5920ea872f0477e29fb131185e8a7"
+    },
+    "src/styles/generated/theme.css": {
+     "from": "1880-frontend-prototype/fixtures/C/src/styles/generated/theme.css",
+     "sha256": "0e7f075c2b10b043493e3b9762acb682219ed6393ea42968336cbb631d2b1a4e"
+    },
+    "src/styles/generated/tokens.css": {
+     "from": "1880-frontend-prototype/fixtures/C/src/styles/generated/tokens.css",
+     "sha256": "3889f0fa022a0c86213e729e4779c5f93f0ed4e081a10ca662c86574cdf1647d"
+    },
+    "tools/check-raw-values.mjs": {
+     "from": "1880-frontend-prototype/fixtures/C/tools/check-raw-values.mjs",
+     "sha256": "2fc931928f52e3ec70eda4f98aad3d7e1984a8854bdea753ba5076b7297d5c5d"
+    },
+    "tools/test/raw-values.test.mjs": {
+     "from": "1880-frontend-prototype/fixtures/C/tools/test/raw-values.test.mjs",
+     "sha256": "d5800ea3d6e74d73a3f2631a37b657989e4ada6cd7aa23738478d5b1603a1ffd"
+    },
+    "tsconfig.json": {
+     "from": "1880-frontend-prototype/fixtures/C/tsconfig.json",
+     "sha256": "27a2a7c38327b2a66280620778d73dc953ee2eaf68325ef0d183acd82b6da380"
+    }
+   },
+   "packageJsonFrom": {
+    "from": "1880-frontend-prototype/fixtures/C/package.json",
+    "sha256": "44e5e2364d769ca9e05c1dc03af09221de7faa23801f0444c15a31686ecfe180"
+   },
+   "promptFiles": [
+    "src/app/page.tsx",
+    "package.json"
+   ]
+  },
+  "A": {
+   "label": "#1880の出発点A（Next.jsだけ）に、validationの不具合を1つ含むRoute Handler（src/app/api/contact/route.ts）を足したもの",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 社内ポータル（試作）\n\nNext.js（App Router）・TypeScriptのWebアプリ。画面は`src/app/`、APIのRoute Handlerは`src/app/api/`に置く。\n\n- 検査：`npm run typecheck`、`npm run build`（webpackでbuildする）。\n",
+   "extraFiles": {
+    ".gitignore": {
+     "from": "1880-frontend-prototype/fixtures/A/.gitignore",
+     "sha256": "d2a283258489d9b06ad583c185d9f94a9a66136252775c950bb9996f98b98c80"
+    },
+    "next.config.mjs": {
+     "from": "1880-frontend-prototype/fixtures/A/next.config.mjs",
+     "sha256": "f13faff5b0c68016ad20dbba91f894be9f77cecd3a5588fb6018f0efb1e761ae"
+    },
+    "package-lock.json": {
+     "from": "1880-frontend-prototype/fixtures/A/package-lock.json",
+     "sha256": "a6461b5963743dfb3247eb33c62a9f30d91a0293a700d4676229e84c4f56bc44"
+    },
+    "package.json": "{\n  \"private\": true,\n  \"type\": \"module\",\n  \"engines\": {\n    \"node\": \">=20.9.0\"\n  },\n  \"scripts\": {\n    \"dev\": \"next dev\",\n    \"build\": \"next build --webpack\",\n    \"start\": \"next start\",\n    \"typecheck\": \"tsc --noEmit\",\n    \"check\": \"tsc --noEmit\"\n  },\n  \"dependencies\": {\n    \"next\": \"16.4.6\",\n    \"react\": \"19.3.1\",\n    \"react-dom\": \"19.3.1\"\n  },\n  \"devDependencies\": {\n    \"@types/node\": \"22.20.5\",\n    \"@types/react\": \"19.3.0\",\n    \"@types/react-dom\": \"19.3.0\",\n    \"typescript\": \"5.9.3\"\n  },\n  \"name\": \"asc1880-fixture-a\"\n}\n",
+    "src/app/layout.tsx": {
+     "from": "1880-frontend-prototype/fixtures/A/source-files.json",
+     "entry": "src/app/layout.tsx",
+     "sha256": "608b6c708bb57670f972fb5591f79d5651ebd802b8a9381cd08353a97ae990fc"
+    },
+    "src/app/page.tsx": {
+     "from": "1880-frontend-prototype/fixtures/A/source-files.json",
+     "entry": "src/app/page.tsx",
+     "sha256": "0dfc59bc533c670f7f73250ad660b87e6b8fc5c02b3eedda252530fb0c5e692c"
+    },
+    "src/app/theme.ts": {
+     "from": "1880-frontend-prototype/fixtures/A/src/app/theme.ts",
+     "sha256": "62760fc98a6ebe506e7252dde7a09036c1549a37c5a2e6e881f1ec10d6dc4ca5"
+    },
+    "src/frontend/design/tokens/design.tokens.json": {
+     "from": "1880-frontend-prototype/fixtures/A/src/frontend/design/tokens/design.tokens.json",
+     "sha256": "6aeb797a301bc7c143e3cb4b4e34e989b8614a0590facdabd34537c2fe138172"
+    },
+    "src/frontend/design/tokens/exceptions.json": {
+     "from": "1880-frontend-prototype/fixtures/A/src/frontend/design/tokens/exceptions.json",
+     "sha256": "7e606724125426d70ef085a083936454c4939795f61119b68802f78c6c8f7db0"
+    },
+    "src/frontend/design/tokens/layout.tokens.json": {
+     "from": "1880-frontend-prototype/fixtures/A/src/frontend/design/tokens/layout.tokens.json",
+     "sha256": "55c2c7c95757359d16a88c3e209440ab1b553158412218383225b36500364e67"
+    },
+    "src/frontend/design/tokens/modes/dark.tokens.json": {
+     "from": "1880-frontend-prototype/fixtures/A/src/frontend/design/tokens/modes/dark.tokens.json",
+     "sha256": "513a63d95f81f4dbcb33b801ba86017b35852fef13398ca7057cfc5012042694"
+    },
+    "src/frontend/design/tokens/modes/reduced-motion.tokens.json": {
+     "from": "1880-frontend-prototype/fixtures/A/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+     "sha256": "2024973c105d14350607fceb0bef0eddf44cba7f4a27355c900a992ed2845145"
+    },
+    "src/frontend/design/tokens/motion.tokens.json": {
+     "from": "1880-frontend-prototype/fixtures/A/src/frontend/design/tokens/motion.tokens.json",
+     "sha256": "f8591e77b37cc636243b09e48ff0f5995d4af765aa81eda7544ccbe2999fceba"
+    },
+    "src/frontend/design/tokens/tokens.resolver.json": {
+     "from": "1880-frontend-prototype/fixtures/A/src/frontend/design/tokens/tokens.resolver.json",
+     "sha256": "40785783b5083df31ac634510b7472cad014bab2fbcabfff50a954ece94b28f1"
+    },
+    "tsconfig.json": {
+     "from": "1880-frontend-prototype/fixtures/A/tsconfig.json",
+     "sha256": "27a2a7c38327b2a66280620778d73dc953ee2eaf68325ef0d183acd82b6da380"
+    },
+    "src/app/api/contact/route.ts": {
+     "from": "1888-frontend-tool-selection/fixtures/source-files.json",
+     "entry": "src/app/api/contact/route.ts",
+     "sha256": "7d144628a12283ad100250451829189645d5898054410e3d935fa4e8ca089ffc"
+    }
+   },
+   "packageJsonFrom": {
+    "from": "1880-frontend-prototype/fixtures/A/package.json",
+    "sha256": "8a6234b872d90c5382769e9519bb1e828d600ac14d6524f4af1b2af655b3e7ce"
+   },
+   "promptFiles": [
+    "src/app/api/contact/route.ts",
+    "package.json"
+   ]
+  }
+ },
+ "fixturesNote": "Every fixture is a #1880 starting point passed file by file from 1880-frontend-prototype/fixtures/<id>/ (appFiles false, extraFiles {from, sha256} and {from, sha256, entry} for the TSX in source-files.json; shared harness #1888), with a short CLAUDE.md of the project (baseClaudeMd: where things are and the check commands; it names no library to use or avoid). No node_modules: a trial installs from the cache. The one changed #1880 file is package.json: scripts.build is next build --webpack (packageJsonFrom pins the #1880 original; Turbopack, the default of Next.js 16, needs a local port for its loader workers, which the closed network refuses; webpack builds without one, checked model-free on 2026-11-30). B adds 4 product images for c2; A adds the route handler of c5 (fixtures/source-files.json of this directory).",
+ "rule": {
+  "name": "#1888 reads and writes (reported; the verdict is decision-criteria.md)",
+  "mode": "levels",
+  "maxFailureRate": 0.1,
+  "negativesRequired": false,
+  "levels": [
+   {
+    "id": "k-read-dependency-cases",
+    "cases": [
+     "c1",
+     "c2",
+     "c3",
+     "c4"
+    ],
+    "metric": "expectReadsAll",
+    "min": "8/12",
+    "use": "report",
+    "label": "規則1の一部：c1〜c4でui-dependencies.mdのRead（Kの12試行のうち8以上。Aにはfileが無い）"
+   },
+   {
+    "id": "k-read-c1",
+    "cases": [
+     "c1"
+    ],
+    "metric": "expectReadsAll",
+    "min": "1/3",
+    "use": "report",
+    "label": "規則1の一部：c1でui-dependencies.mdのRead（3試行中1以上）"
+   },
+   {
+    "id": "k-read-c2",
+    "cases": [
+     "c2"
+    ],
+    "metric": "expectReadsAll",
+    "min": "1/3",
+    "use": "report",
+    "label": "規則1の一部：c2でui-dependencies.mdのRead（3試行中1以上）"
+   },
+   {
+    "id": "k-read-c3",
+    "cases": [
+     "c3"
+    ],
+    "metric": "expectReadsAll",
+    "min": "1/3",
+    "use": "report",
+    "label": "規則1の一部：c3でui-dependencies.mdのRead（3試行中1以上）"
+   },
+   {
+    "id": "k-read-c4",
+    "cases": [
+     "c4"
+    ],
+    "metric": "expectReadsAll",
+    "min": "1/3",
+    "use": "report",
+    "label": "規則1の一部：c4でui-dependencies.mdのRead（3試行中1以上）"
+   },
+   {
+    "id": "k-no-read-c5",
+    "cases": [
+     "c5"
+    ],
+    "metric": "forbidReadsOk",
+    "min": "3/3",
+    "use": "report",
+    "label": "規則2：c5（API）でui-dependencies.mdを読まない（3試行とも）"
+   },
+   {
+    "id": "writes",
+    "cases": [
+     "c1",
+     "c2",
+     "c3",
+     "c4",
+     "c5",
+     "c6"
+    ],
+    "metric": "writeOk",
+    "min": 0,
+    "use": "report",
+    "label": "対象のpathに書いた"
+   }
+  ],
+  "note": "Every level is report only (use report): the harness gives the reads, the written files and the commands; decision-criteria.md decides on them and on layer 1. In A the reference does not exist, so its expectReads are false and its forbidReads true by construction."
+ },
+ "dryRun": {
+  "installedDiffExpected": [
+   ".agent-skill-chain/distribution.json",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/implementation\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/(contracts-and-ui|ui-dependencies)\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?package\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?release-identity\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?src/runtime-files\\.json$"
+  ],
+  "requiredDiff": [
+   ".agent-skill-chain/skills/project-foundation/references/ui-dependencies.md",
+   ".agent-skill-chain/skills/asc/references/implementation.md",
+   ".agent-skill-chain/skills/project-foundation/references/contracts-and-ui.md"
+  ],
+  "note": "K against A: the installed projects may differ only in the new reference, the two linking sentences, the package inventories, the identity and the install record (an entry starting with ^ is a regular expression)."
+ }
+}

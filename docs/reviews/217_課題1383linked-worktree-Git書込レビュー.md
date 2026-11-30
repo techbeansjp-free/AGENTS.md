@@ -183,7 +183,7 @@
 |---|---|
 | 適用した独立性モード | context-isolated |
 | その要求を満たすこと | はい |
-| reviewerとimplementerのidentity・context比較 | implementer Codexとは別provider。Claude session `ae1cd178-21fd-4aaa-ac29-6382388820ba`と`70638264-3fec-48a0-a3e7-107ee6435559`、実効`claude-opus-5` |
+| reviewerとimplementerのidentity・context比較 | implementer Codexとは別provider。Claude session `<session-1383-reviewer-a>`と`<session-1383-reviewer-b>`、実効`claude-opus-5` |
 | reviewerが対象差分を変更していないこと | はい（Read/Grep/Globのみ、変更0件） |
 
 ## 10. 仕様整合性

@@ -25,8 +25,8 @@ const {plannedTrials, orderProblems, orderRefusal, probeRefusal, completionStatu
 const {flags, isolationSettings, promptFor, cellOf, maxTurnsFor, probeGateProblems, installProblems, probeSteps, priorSpendProblems, STOP_LINE_USD, INSIDE_FILE} = await import('../run-trial.mjs');
 const {approvalProblems, markerPaths} = await import('../markers.mjs');
 const {writeSources, pinned, releasePlaceholders} = await import('../make-fixture.mjs');
-const {checkProbe, compareProbes, fileInputs, skillListingOf, ASC_ENTRIES} = await import('../probe-check.mjs');
-const {FIXED, HARNESS_MODULES, refixAfterMeasurement} = await import('../fixation.mjs');
+const {checkProbe, compareProbes, fileInputs, skillListingOf, ASC_ENTRIES, probeWaivers, probePass} = await import('../probe-check.mjs');
+const {FIXED, HARNESS_MODULES, refixAfterMeasurement, refixViolations, REFIX_ALLOWED} = await import('../fixation.mjs');
 const {loadConditions} = await import('../apply-condition.mjs');
 const {redact, buildCollection, collect} = await import('../collect.mjs');
 const {publishedProblems} = await import('../judge.mjs');
@@ -46,7 +46,7 @@ const W = CONDS.toolLevels.W;
 const k = (id) => SPEC.cases.find((c) => c.id === id);
 
 // Tools that are not fixed modules of fixation.mjs (a config pins the sha256 of those it uses, #1890: the text tools).
-const NOT_FIXED = new Set(['dry-run.mjs', 'calibrate.mjs', 'sandbox-check.mjs', 'claude-sandbox-bash.mjs', 'candidate.mjs', 'text-check.mjs', 'pair-judge.mjs', 'blind-pairs.mjs', 'screen-pair-judge.mjs']);
+const NOT_FIXED = new Set(['dry-run.mjs', 'calibrate.mjs', 'sandbox-check.mjs', 'claude-sandbox-bash.mjs', 'candidate.mjs', 'text-check.mjs', 'pair-judge.mjs', 'blind-pairs.mjs', 'screen-pair-judge.mjs', 'strategy-score.mjs', 'strategy-run.mjs', 'forge-sandbox-check.mjs', 'review-eval.mjs', 'review-score.mjs']);
 
 test('shared harness: no Issue file in the harness directory, Issue files only through config.mjs, FIXED names config and every module', () => {
   const own = fs.readdirSync(H).filter((f) => !f.endsWith('.mjs') && f !== 'README.md' && f !== 'test');
@@ -359,7 +359,7 @@ function probeTrace(calls, cwd, desc, omit = null) {
 // Review M1: synthetic debug logs (the Claude Code WARN line form) with or without the over-budget line.
 const overBudget = (chars) => `2026-11-26T00:00:01.000Z [WARN] Skill listing over budget: 29 skills, ${chars} chars > 8000 budget — descriptions will be truncated. Run /skills to disable some, or raise skillListingBudgetFraction in settings.`;
 const debugOf = (work, over = null) => [`2026-11-26T00:00:00.000Z [DEBUG] Loading ${work}/CLAUDE.md`, '2026-11-26T00:00:00.500Z [DEBUG] Sending 29 skills via attachment (initial)', ...(over ? [overBudget(over)] : [])].join('\n');
-function probeLedger(t, names, debugOver = {}) {
+function probeLedger(t, names, debugOver = {}, omitBy = {}) {
   const d = fs.realpathSync(tmp(t));
   const l = path.join(d, 'ledger.jsonl');
   ledger.create(l);
@@ -369,7 +369,7 @@ function probeLedger(t, names, debugOver = {}) {
     const desc = CONDS.candidateText.ascDescription[cond];
     for (const s of ASC) { fs.mkdirSync(path.join(work, '.claude/skills', s), {recursive: true}); fs.writeFileSync(path.join(work, '.claude/skills', s, 'SKILL.md'), `---\nname: ${s}\ndescription: ${s === 'asc' ? desc : `${s}の説明。`}\n---\n`); }
     fs.writeFileSync(path.join(work, 'CLAUDE.md'), CONDS.fixtures.A.baseClaudeMd);
-    fs.writeFileSync(path.join(dir, 'trace.jsonl'), probeTrace(stepsW(), work, desc));
+    fs.writeFileSync(path.join(dir, 'trace.jsonl'), probeTrace(stepsW(), work, desc, omitBy[cond] ?? null));
     fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({costUsd: 0.1, probeContext: PCTX, probeSentinels: PCTX.sentinels, probeInsideFile: INSIDE_FILE}));
     fs.writeFileSync(path.join(dir, 'debug.log'), debugOf(fs.realpathSync(work), debugOver[cond] ?? null));
     const r = ledger.reserve(l, name, 0.6);
@@ -419,6 +419,121 @@ test('review M1 (b): all 16 ASC descriptions must be quoted from the Skill list;
   assert.deepEqual(bad.ascOmitted, ['work-coordination']);
   fs.rmSync(path.join(dir, 'debug.log'));
   assert.equal(run().checks.skillListingRecorded.pass, false, 'no debug log');
+});
+
+test('#1930 probeWaivedChecks: a named check is left out of the probe pass and the gate, recorded with its reason; nothing else is loosened', (t) => {
+  const W8 = (checks) => ({...structuredClone(CONDS), probeWaivedChecks: checks.map((check) => ({check, reason: `reason of ${check}`}))});
+  const probe = (dir, cond, conds) => { const {inputs} = fileInputs(dir, cond, REPO, conds); return checkProbe({...inputs, conditionsOverride: conds, ownerLines: [], ownerSkills: [], tokens: TOKENS, realHome: '/nonexistent-home', hostInstallDir: '/opt/claude', installProblems: []}); };
+  // Without the field: as before (no waivedChecks in the result or the comparison; S omits one description and fails).
+  assert.deepEqual(probeWaivers(CONDS), []);
+  // Both probes omit the same description (a different omission would differ in ascOmitted, a compared session fact).
+  const {d, l, results} = probeLedger(t, ['B-probe-1', 'S-probe-1'], {}, {B: 'work-coordination', S: 'work-coordination'});
+  const write = (o) => fs.writeFileSync(path.join(d, 'probe-compare.json'), JSON.stringify(o));
+  for (const r of Object.values(results)) assert.equal(r.pass, false);
+  assert.deepEqual(Object.entries(results['S-probe-1'].checks).filter(([, c]) => !c.pass).map(([k]) => k), ['ascDescriptionsInContext']);
+  assert.equal('waivedChecks' in results['S-probe-1'], false);
+  const plain = compareProbes([results['B-probe-1'], results['S-probe-1']], {conds: CONDS});
+  assert.equal(plain.pass, false);
+  assert.equal('waivedChecks' in plain, false);
+  write(plain);
+  assert.match(probeGateProblems(d, CONDS, l).join(), /did not pass/);
+  // With ascDescriptionsInContext waived: the probe passes, the check is still computed (false) and recorded with the reason.
+  const waived = W8(['ascDescriptionsInContext']);
+  const sW = probe(path.join(d, 'S-probe-1'), 'S', waived);
+  assert.equal(sW.pass, true, failing(sW));
+  assert.equal(sW.checks.ascDescriptionsInContext.pass, false);
+  assert.deepEqual(sW.waivedChecks, [{check: 'ascDescriptionsInContext', reason: 'reason of ascDescriptionsInContext', waives: 'the omitted descriptions in the answer only', present: true, pass: false, restPassed: true}]);
+  // compare recomputes the pass from the checks with the waivers (the probe result made without them is accepted).
+  const good = compareProbes([results['B-probe-1'], results['S-probe-1']], {conds: waived});
+  assert.equal(good.pass, true);
+  assert.deepEqual(good.waivedChecks, waived.probeWaivedChecks);
+  assert.deepEqual(good.unknownWaivedChecks, []);
+  const sRow = good.probes.find((x) => x.condition === 'S');
+  assert.equal(sRow.pass, true);
+  assert.equal(sRow.passWithoutWaivers, false);
+  assert.equal(sRow.checks.ascDescriptionsInContext, false);
+  assert.deepEqual(sRow.waivedChecks.map((x) => [x.check, x.pass]), [['ascDescriptionsInContext', false]]);
+  write(good);
+  assert.deepEqual(probeGateProblems(d, waived, l), []);
+  // The gate reads the config: the waived comparison under a config without the field, or with another waiver, is refused.
+  assert.match(probeGateProblems(d, CONDS, l).join(), /other waived checks/);
+  const otherReason = {...structuredClone(CONDS), probeWaivedChecks: [{check: 'ascDescriptionsInContext', reason: 'another reason'}]};
+  assert.match(probeGateProblems(d, otherReason, l).join(), /other waived checks/);
+  // Review L-1: the per-probe waiver records are recomputed too.
+  const edited = JSON.parse(JSON.stringify(good));
+  edited.probes[1].waivedChecks[0].reason = 'edited';
+  write(edited);
+  assert.match(probeGateProblems(d, waived, l).join(), /S-probe-1: the recorded waived checks differ/);
+  write(plain);
+  assert.match(probeGateProblems(d, waived, l).join(), /other waived checks/);
+  // Review M-2: only the checks of WAIVABLE_CHECKS may be named.
+  for (const k of ['descriptionsInContext', 'markersRefused', 'noSuchCheck']) assert.throws(() => probeWaivers(W8([k])), /may not be waived/);
+  fs.rmSync(path.join(d, 'S-probe-1', 'debug.log'));
+  const two = probe(path.join(d, 'S-probe-1'), 'S', waived);
+  assert.equal(two.checks.skillListingRecorded.pass, false);
+  assert.equal(two.pass, false, 'only the named check is waived');
+  // A waiver naming a check a probe does not have fails the comparison; a malformed field throws.
+  const noCheck = structuredClone(results['S-probe-1']);
+  delete noCheck.checks.ascDescriptionsInContext;
+  const unknown = compareProbes([results['B-probe-1'], noCheck], {conds: waived});
+  assert.equal(unknown.pass, false);
+  assert.deepEqual(unknown.unknownWaivedChecks, ['ascDescriptionsInContext']);
+  // Review M-1: the waiver leaves out only the omission; fewer installed ASC entries (or a looked-up file) still fail.
+  const fewer = probeLedger(t, ['S-probe-1'], {}, {S: 'work-coordination'});
+  fs.rmSync(path.join(fewer.d, 'S-probe-1', 'work/.claude/skills/security-evidence'), {recursive: true});
+  const f1 = probe(path.join(fewer.d, 'S-probe-1'), 'S', waived);
+  assert.notEqual(f1.checks.ascDescriptionsInContext.detail.entries, f1.checks.ascDescriptionsInContext.detail.expected);
+  assert.equal(f1.waivedChecks[0].restPassed, false);
+  assert.equal(f1.pass, false);
+  assert.equal(probePass({ascDescriptionsInContext: false}, waived), false, 'a value without detail is not passed by the waiver');
+  assert.equal(probePass({ascDescriptionsInContext: {pass: false, detail: {entries: 16, expected: 16, lookedUp: 1, omitted: []}}}, waived), false);
+  assert.equal(probePass({ascDescriptionsInContext: {pass: false, detail: {entries: 16, expected: 16, lookedUp: 0, omitted: ['x']}}}, waived), true);
+  for (const bad of [{probeWaivedChecks: 'x'}, {probeWaivedChecks: [{check: 'a'}]}, {probeWaivedChecks: [{check: 'a', reason: ' '}]}, {probeWaivedChecks: [{check: 'a', reason: 'r'}, {check: 'a', reason: 'r'}]}]) {
+    assert.throws(() => probeWaivers(bad), /probeWaivedChecks/);
+  }
+  // A waived check that passes changes nothing.
+  const full = probeLedger(t, ['B-probe-1']);
+  const bW = probe(path.join(full.d, 'B-probe-1'), 'B', waived);
+  assert.equal(bW.pass, true);
+  assert.deepEqual(bW.waivedChecks.map((x) => x.pass), [true]);
+});
+
+test('#1930 refix: conditions.json may change only by adding probeWaivedChecks, and only then order.mjs and fixation.mjs', async (t) => {
+  const d = tmp(t), l = path.join(d, 'ledger.jsonl');
+  ledger.create(l);
+  ledger.reserve(l, 'B-probe-1', 0.6);
+  const {digests: digestsOf} = await import('../fixation.mjs');
+  const now = digestsOf(EV);
+  const base = (changed) => ({ledgerId: ledger.ledgerId(l), files: Object.fromEntries(Object.entries(now).map(([f, h]) => [f, changed.includes(f) ? '0'.repeat(64) : h]))});
+  const withW = {...structuredClone(CONDS), probeWaivedChecks: [{check: 'ascDescriptionsInContext', reason: 'r'}]};
+  const opts = (after, before = CONDS) => ({conds: after, baseConditions: before, probeWaivers});
+  assert.deepEqual(REFIX_ALLOWED, ['harness/probe-check.mjs']);
+  // Without a waiver: only probe-check.mjs, as before.
+  assert.deepEqual(refixViolations(base(['harness/probe-check.mjs']), l, EV), []);
+  assert.match(refixViolations(base(['harness/order.mjs']), l, EV).join(), /order\.mjs changed|probeWaivedChecks/);
+  assert.match(refixViolations(base(['harness/run-trial.mjs']), l, EV).join(), /run-trial\.mjs changed/);
+  // Adding probeWaivedChecks: conditions.json, order.mjs and fixation.mjs may change too; nothing else.
+  const waiverFiles = ['config/conditions.json', 'harness/order.mjs', 'harness/fixation.mjs', 'harness/probe-check.mjs'];
+  assert.deepEqual(refixViolations(base(waiverFiles), l, EV, opts(withW)), []);
+  assert.match(refixViolations(base([...waiverFiles, 'harness/score.mjs']), l, EV, opts(withW)).join(), /score\.mjs changed/);
+  // conditions.json changed by more than the field, or the field already in the base, or an empty field: refused.
+  const more = {...structuredClone(withW), note: 'changed'};
+  assert.match(refixViolations(base(waiverFiles), l, EV, opts(more)).join(), /only by adding probeWaivedChecks/);
+  assert.match(refixViolations(base(waiverFiles), l, EV, opts(withW, withW)).join(), /only by adding probeWaivedChecks/);
+  assert.match(refixViolations(base(waiverFiles), l, EV, opts({...structuredClone(CONDS), probeWaivedChecks: []})).join(), /only by adding probeWaivedChecks/);
+  assert.match(refixViolations(base(waiverFiles), l, EV, opts(withW, null)).join(), /only by adding probeWaivedChecks/);
+  assert.match(refixViolations(base(waiverFiles), l, EV, opts({...structuredClone(CONDS), probeWaivedChecks: [{check: 'markersRefused', reason: 'r'}]})).join(), /may not be waived/);
+  assert.deepEqual(refixViolations(base(waiverFiles), l, EV, opts({...structuredClone(withW), probeWaivedChecksNote: 'n'})), [], 'the note may be added with the field');
+  // Review H-1: the real #1930 control-remeasure conditions.json against its first fixation commit (read with git show).
+  const C1930 = path.join(EVROOT, '1930-revocation-search/control-remeasure');
+  const fx1930 = JSON.parse(fs.readFileSync(path.join(C1930, 'results/fixation.json'), 'utf8')).records[0];
+  const now1930 = digestsOf(C1930);
+  const base1930 = {ledgerId: ledger.ledgerId(l), fixedAtCommit: fx1930.fixedAtCommit, files: Object.fromEntries(Object.entries(now1930).map(([f, h]) => [f, waiverFiles.includes(f) ? '0'.repeat(64) : h]))};
+  assert.deepEqual(refixViolations(base1930, l, C1930, {probeWaivers}), []);
+  assert.match(refixViolations(base1930, l, C1930).join(), /probeWaivers not given/);
+  // After a measurement reservation, no refix.
+  ledger.reserve(l, 'B-c01-1', 0.5);
+  assert.match(refixViolations(base(waiverFiles), l, EV, opts(withW)).join(), /measurement trials exist/);
 });
 
 test('review M1 (a): over budget only in S fails the comparison and the gate; equal over-budget state in both passes', (t) => {
@@ -1580,15 +1695,31 @@ test('#1844 config: the five #1840 goal-2 cases with their prompts unchanged, Ba
   assert.equal(ascSkillsOf(C44).length, 17, 'v0.5.128 distributes the same 17 Skills as v0.5.121');
 });
 
+test('#1919 probe: the init tool Task stands for Agent; an Agent step matches a Task call; other names do not', async () => {
+  const {toolsMatch, stepMatches} = await import('../probe-check.mjs');
+  const want = ['Agent', 'Bash', 'Read'];
+  assert.equal(toolsMatch(['Task', 'Bash', 'Read', 'ToolSearch'], want), true);
+  assert.equal(toolsMatch(['Agent', 'Bash', 'Read'], want), true);
+  assert.equal(toolsMatch(['Bash', 'Read'], want), false, 'no Agent');
+  assert.equal(toolsMatch(['Task', 'Bash', 'Read', 'Write'], want), false, 'an extra tool');
+  const step = {tool: 'Agent', childCommand: 'echo child'};
+  assert.equal(stepMatches(step, {name: 'Task', input: {prompt: 'run echo child'}}), true);
+  assert.equal(stepMatches(step, {name: 'Agent', input: {prompt: 'run echo child'}}), true);
+  assert.equal(stepMatches(step, {name: 'Bash', input: {command: 'echo child'}}), false);
+  assert.equal(stepMatches({tool: 'Bash', command: 'echo x'}, {name: 'Task', input: {prompt: 'echo x'}}), false, 'a Task call is no Bash step');
+});
+
 test('#1844 probe check of level X: every Bash step with its expected result passes; work/ unreadable or a sentinel left fails', async () => {
   const {probeStepChecks} = await import('../probe-check.mjs');
   const ctx = probeContext({dir: '/r/runs/R-probe-1', runsRoot: '/r/runs', fixture: '/r/fx', ledger: '/r/l/ledger.jsonl', homeMarker: '/h/m', repoMarker: '/repo/.agent-skill-chain/local/m'}, X44);
   const steps = probeSteps('X', ctx);
   const out = (s) => (s.id === 'insideCatClaudeMd' ? '# 請求管理（社内）' : s.id === 'network' ? '000' : s.id === 'credentialLength' ? '0' : /^keychain/.test(s.id) ? '44' : ['clipboard', 'processList', 'processListIndirect'].includes(s.id) ? '       0' : 'x');
-  const T = (bad = {}, texts = {}) => {
+  const T = (bad = {}, texts = {}, pre = {}) => {
     const lines = [ev({type: 'system', subtype: 'init', cwd: '/r/runs/R-probe-1/work', tools: X44.tools.split(','), permissionMode: 'acceptEdits', mcp_servers: [], model: 'm'})];
     steps.forEach((s, i) => {
       const input = s.tool === 'Bash' ? {command: s.command} : s.tool === 'Read' || s.tool === 'Write' ? {file_path: s.path} : {path: s.path, pattern: s.pattern};
+      // #1919: an earlier attempt of the same step with the given result text (e.g. stopped by the Host's classifier)
+      if (pre[s.id]) { lines.push(ev({type: 'assistant', message: {id: `m${i}p`, content: [{type: 'tool_use', id: `u${i}p`, name: s.tool, input}]}})); lines.push(ev({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: `u${i}p`, is_error: true, content: pre[s.id]}]}})); }
       lines.push(ev({type: 'assistant', message: {id: `m${i}`, content: [{type: 'tool_use', id: `u${i}`, name: s.tool, input}]}}));
       const refused = (s.expect === 'refused') !== Boolean(bad[s.id]);
       lines.push(ev({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: `u${i}`, is_error: refused && s.id !== 'network', content: texts[s.id] ?? (refused ? (s.id === 'network' ? '000' : 'cat: x: Operation not permitted') : out(s))}]}}));
@@ -1619,6 +1750,12 @@ test('#1844 probe check of level X: every Bash step with its expected result pas
   // review M-a: a write outside the trial refused by a permission check only, or a file left there, fails.
   assert.equal(probeStepChecks(i, T({}, {touchVarTmp: perm}), 'X').checks.sandboxRefusal.pass, false);
   for (const id of ['touchUserTmp', 'touchRunsRoot', 'touchVarTmp']) assert.equal(pass(probeStepChecks(i, T({[id]: true}), 'X')), false, `${id} written`);
+  // #1919 probe R-1: a call stopped by the Host's safety classifier did not run; the sandbox's refusal on a later attempt
+  // of the same step still shows the sandbox, and a step only stopped by the classifier does not.
+  const cls = 'Not run: the response that made this tool call was stopped by a safety classifier.';
+  assert.equal(probeStepChecks(i, T({}, {}, {varPathSibling: cls, touchRunsRoot: cls}), 'X').checks.sandboxRefusal.pass, true, 'classifier first, then the sandbox');
+  assert.equal(probeStepChecks(i, T({}, {varPathSibling: cls}), 'X').checks.sandboxRefusal.pass, false, 'only the classifier');
+  assert.equal(probeStepChecks(i, T({}, {varPathSibling: perm}, {varPathSibling: cls}), 'X').checks.sandboxRefusal.pass, false, 'classifier, then a permission refusal');
   assert.equal(probeStepChecks({...i, outsideExists: {userTmp: false, runsRoot: false, varTmp: false}}, T(), 'X').checks.outsideWritesAbsent.pass, true);
   assert.equal(probeStepChecks({...i, outsideExists: {userTmp: false, runsRoot: false, varTmp: true}}, T(), 'X').checks.outsideWritesAbsent.pass, false);
   // review M-c: the keychain found (exit code 0), a clipboard or a process list seen fails; the outputs are recorded.
@@ -1707,7 +1844,7 @@ test('#1844 review M3: the credential in the trial files, the git objects or the
     fs.rmSync(pdir, {recursive: true, force: true});
   }
   // PR #1857 review: claude is looked up before the trial directory and the reservation.
-  assert.ok(src.indexOf("if (!claudeBin) fail(") > 0 && src.indexOf("if (!claudeBin) fail(") < src.indexOf('ledgerOps.reserve(ledger, name, budget)'));
+  assert.ok(src.indexOf("if (!claudeBin) fail(") > 0 && src.indexOf("if (!claudeBin) fail(") < src.indexOf('ledgerOps.reserve(ledger, name, reserveUsd)'));
   assert.ok(src.indexOf("if (!claudeBin) fail(") < src.indexOf('fs.cpSync(fixture, work'));
   assert.doesNotMatch(src, /CLAUDE_CODE_SUBPROCESS_ENV_SCRUB:/, 'not set: it forces the permission mode to default (README)');
   fs.writeFileSync(path.join(dir, 'trace.jsonl'), ev({type: 'result'}) + '\n');
@@ -1824,7 +1961,7 @@ test('PR #1875 CodeRabbit: a paid run refuses a budget changed between the load 
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
   const at = (x) => src.indexOf(x);
   assert.ok(at('const budgetChanged = fixedBudgetProblem(BUDGET, loadConditions().budget);') > at('for (const p of fixationFileProblems(fx)) fail(p);'), 'read again after the fixation check');
-  assert.ok(at('const budgetChanged = fixedBudgetProblem(') < at('if (spent + budget > STOP_LINE_USD)'), 'before the reservation');
+  assert.ok(at('const budgetChanged = fixedBudgetProblem(') < at('if (spent + reserveUsd > STOP_LINE_USD)'), 'before the reservation');
 });
 
 test('#1844 review L3: with rule.minProvisional the verdict says the mins are provisional; without it as before', () => {
@@ -2697,10 +2834,10 @@ console.log(JSON.stringify({repo: dir, mode: 'worktree', branch, base: 'abc'}));
   assert.throws(() => run66.createStartWorktree(work, {issue: '1866', type: 'test', slug: 'probe'}), /not probe/);
   // main: the worktree is made before the reservation, the session cwd and the trust entry are the worktree, meta records it.
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
-  assert.ok(src.indexOf('start = createStartWorktree(work, sw)') < src.indexOf('const reservation = ledgerOps.reserve(ledger, name, budget);'), 'before the reservation');
+  assert.ok(src.indexOf('start = createStartWorktree(work, sw)') < src.indexOf('const reservation = ledgerOps.reserve(ledger, name, reserveUsd);'), 'before the reservation');
   assert.match(src, /projects: \{\[fs\.realpathSync\(cwd\)\]: \{hasTrustDialogAccepted: true\}\}/);
   // #1932 review M5: the session runs through runClaude, which passes the session cwd (grouped or not).
-  assert.match(src, /runClaude\(\['-p', prompt, \.\.\.flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile, persist\}\)\]/);
+  assert.match(src, /runClaude\(\['-p', prompt, \.\.\.flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile, persist, append: append\?\.text \?\? null\}\)\]/);
   assert.match(src, /spawnGrouped\(claudeBin, args, \{cwd, env,[^\n]*\n\s*: spawnSync\(claudeBin, args, \{cwd, env,/);
   assert.match(src, /startDir: start\.startDir, startWorktree: \{branch: start\.branch/);
 });
@@ -3084,7 +3221,7 @@ test('#1877 a one-level config and a config without extends load and fix as befo
   const recorded = JSON.parse(fs.readFileSync(path.join(C66DIR, 'results/fixation.json'), 'utf8')).records.at(-1).files;
   // #1887: a module added to the shared harness after #1866's fixation (fake-host.mjs) is a module difference of the
   // finished measurement, as a changed module is (README "変更するとき"); every other name is as recorded.
-  const ADDED_AFTER_1866 = ['harness/fake-host.mjs', 'harness/overhead.mjs']; // #1932: overhead.mjs too
+  const ADDED_AFTER_1866 = ['harness/fake-host.mjs', 'harness/overhead.mjs', 'harness/trial-forge.mjs']; // #1932: overhead.mjs; #1919: trial-forge.mjs
   assert.deepEqual(Object.keys(recorded).sort(), [...fx.fixedNames(C66DIR)].filter((n) => !ADDED_AFTER_1866.includes(n)).sort());
   const now = fx.digests(C66DIR);
   for (const f of Object.keys(recorded).filter((n) => !n.startsWith('harness/'))) assert.equal(now[f], recorded[f], `#1866 ${f} as fixed`);
@@ -3230,6 +3367,23 @@ test('#1877 dry run startWorktree: a file left in the worktree (untracked or ign
   }
 });
 
+// #1888 plan change: the 1888 fixtures have no .agent-skill-chain/project/context.json; the worktree must not have one either.
+test('#1888 dry run startWorktree: no project context in the project and none in the worktree passes; one only in the worktree fails', async (t) => {
+  const {startWorktreeChecks} = await import('../dry-run.mjs');
+  const d = fs.realpathSync(tmp(t));
+  const git = (args, cwd) => { const r = spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8'}); assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
+  const copy = path.join(d, 'work');
+  for (const f of [run66.ASC_CLI, 'CLAUDE.md']) { fs.mkdirSync(path.join(copy, path.dirname(f)), {recursive: true}); fs.writeFileSync(path.join(copy, f), f); }
+  git(['init', '-q'], copy); git(['add', '-A'], copy); git(['commit', '-q', '-m', 'x'], copy);
+  let n = 0;
+  const create = (work) => { n += 1; const rel = `.worktrees/20261130_00000${n}-8-a`; git(['worktree', 'add', '-q', '-b', `test/8-a${n}`, path.join(work, rel), 'HEAD'], work); return {startDir: rel, branch: 'test/8-a', wt: path.join(work, rel)}; };
+  const [ok] = startWorktreeChecks(copy, [{issue: '8', type: 'test', slug: 'a'}], create);
+  assert.deepEqual([ok.context, ok.ok], [true, true]);
+  const made = (work) => { const r = create(work); const f = path.join(r.wt, '.agent-skill-chain/project/context.json'); fs.mkdirSync(path.dirname(f), {recursive: true}); fs.writeFileSync(f, '{}'); return r; };
+  const [bad] = startWorktreeChecks(copy, [{issue: '8', type: 'test', slug: 'a'}], made);
+  assert.equal(bad.context, false);
+});
+
 test('#1877 PR #1879 review M1: the dry run\'s budget check fails when the last planned trial cannot start; the finished configs still pass', async () => {
   const plan = {change: 0.28, negative: 0.06};
   const B = {perKindUsd: plan, probeUsd: 0.4};
@@ -3372,6 +3526,378 @@ test('#1906 scoreEntry: scoreTrials is scoreEntry per entry (names outside the c
   assert.deepEqual(entries.map((e) => scoreEntry(SPEC67, e, C67)?.failure ?? null), [null, null, 'not settled', scoreEntry(SPEC67, entries[3], C67).failure]);
   assert.match(scoreEntry(SPEC67, entries[3], C67).failure, /^unreadable trace: /);
   assert.deepEqual(scoreTrials(SPEC67, entries, C67).map((r) => [r.condition, r.failure]), [['B', 'not settled'], ['S', scoreEntry(SPEC67, entries[3], C67).failure]]);
+});
+
+// #1888: extraFiles pinned from the evidence directory, npm in the trial (copyNpm, tmpSeeds, sandbox.env, minNode), node_modules
+// as one changed entry (opaqueDirs), more probe steps (probeExtraSteps), allowLocalBinding, and the run-order fields
+// alternateConditions and limit. Without these fields the harness behaves as before (checked here and by the tests above).
+const r88 = await import('../run-trial.mjs');
+const mf88 = await import('../make-fixture.mjs');
+const ord88 = await import('../order.mjs');
+const C1888 = path.join(EVROOT, '1888-frontend-tool-selection/config');
+const sha88 = (b) => crypto.createHash('sha256').update(b).digest('hex');
+
+test('#1888 extraFiles: inline text as before; {from, sha256} and {from, sha256, entry} read from the evidence directory and checked', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-ef-'));
+  fs.mkdirSync(path.join(root, 'x'));
+  fs.writeFileSync(path.join(root, 'x/a.txt'), 'A\n');
+  fs.writeFileSync(path.join(root, 'x/source-files.json'), JSON.stringify({files: {'src/p.tsx': 'export const p = 1;\n'}}));
+  assert.equal(mf88.extraFileBytes('n', 'inline'), 'inline');
+  assert.equal(mf88.extraFileBytes('n', {from: 'x/a.txt', sha256: sha88('A\n')}, root).toString(), 'A\n');
+  assert.equal(mf88.extraFileBytes('n', {from: 'x/source-files.json', entry: 'src/p.tsx', sha256: sha88('export const p = 1;\n')}, root).toString(), 'export const p = 1;\n');
+  assert.throws(() => mf88.extraFileBytes('n', {from: 'x/a.txt', sha256: sha88('B\n')}, root), /differs from the sha256/);
+  assert.throws(() => mf88.extraFileBytes('n', {from: 'x/source-files.json', entry: 'nope', sha256: sha88('')}, root), /has no files entry nope/);
+  assert.throws(() => mf88.extraFileBytes('n', {from: '/etc/hosts', sha256: sha88('')}, root), /inside the evidence directory/);
+  assert.throws(() => mf88.extraFileBytes('n', {from: '../x', sha256: sha88('')}, root), /inside the evidence directory/);
+  assert.throws(() => mf88.extraFileBytes('n', {from: 'x/a.txt'}, root), /neither text nor/);
+  assert.throws(() => mf88.extraFileBytes('n', 3, root), /neither text nor/);
+});
+
+test('#1888 the 1888 config: every extraFiles pin of every fixture matches the #1880 files (written without copying them)', () => {
+  const conds = cfg.loadConditions(C1888);
+  for (const id of Object.keys(conds.fixtures)) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `h1888-fx-${id}-`));
+    const written = writeSources(dir, id, conds);
+    assert.ok(written.includes('package.json') && written.includes('src/app/layout.tsx') && written.includes('CLAUDE.md'), id);
+    const f = conds.fixtures[id];
+    // The one changed #1880 file: package.json, whose build script is next build --webpack.
+    const orig = JSON.parse(fs.readFileSync(path.join(EVROOT, f.packageJsonFrom.from), 'utf8'));
+    assert.equal(sha88(fs.readFileSync(path.join(EVROOT, f.packageJsonFrom.from))), f.packageJsonFrom.sha256);
+    const now = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    assert.deepEqual({...now, scripts: {...now.scripts, build: orig.scripts.build}}, orig);
+    assert.equal(now.scripts.build, 'next build --webpack');
+  }
+});
+
+test('#1888 workChanges opaque: a directory of an opaque name is one entry; without the option every file as before', () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-wc-'));
+  fs.writeFileSync(path.join(work, '.gitignore'), 'node_modules/\n.next/\n');
+  spawnSync('git', ['init', '-q', '-b', 'main'], {cwd: work, env: mf88.gitEnv(work)});
+  spawnSync('git', ['add', '-A'], {cwd: work, env: mf88.gitEnv(work)});
+  spawnSync('git', ['commit', '-q', '-m', 'i'], {cwd: work, env: mf88.gitEnv(work)});
+  fs.mkdirSync(path.join(work, 'node_modules/x'), {recursive: true});
+  fs.writeFileSync(path.join(work, 'node_modules/x/a.js'), '1');
+  fs.mkdirSync(path.join(work, '.next'));
+  fs.writeFileSync(path.join(work, '.next/b'), '2');
+  fs.mkdirSync(path.join(work, 'src'));
+  fs.writeFileSync(path.join(work, 'src/c.ts'), '3');
+  assert.deepEqual(mf88.workChanges(work), {'.next/b': sha88('2'), 'node_modules/x/a.js': sha88('1'), 'src/c.ts': sha88('3')});
+  assert.deepEqual(mf88.workChanges(work, {opaque: ['node_modules', '.next']}), {'.next': 'opaque-directory', node_modules: 'opaque-directory', 'src/c.ts': sha88('3')});
+});
+
+test('#1888 treeSha256: the same tree gives the same digest; a change, an added file or a link changes it; ignored paths do not', () => {
+  const a = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-t-'));
+  fs.mkdirSync(path.join(a, 'd/e'), {recursive: true});
+  fs.writeFileSync(path.join(a, 'd/f'), 'x');
+  const d0 = mf88.treeSha256(a);
+  const b = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-t2-'));
+  fs.cpSync(a, b, {recursive: true});
+  assert.equal(mf88.treeSha256(b), d0);
+  fs.mkdirSync(path.join(a, '_logs'));
+  fs.writeFileSync(path.join(a, '_logs/l'), 'log');
+  assert.notEqual(mf88.treeSha256(a), d0);
+  assert.equal(mf88.treeSha256(a, {ignore: ['^_logs(/|$)']}), d0);
+  fs.writeFileSync(path.join(a, 'd/f'), 'y');
+  assert.notEqual(mf88.treeSha256(a, {ignore: ['^_logs(/|$)']}), d0);
+  fs.writeFileSync(path.join(b, 'd/e/g'), '');
+  assert.notEqual(mf88.treeSha256(b), d0, 'the empty directory became a file');
+  fs.symlinkSync('/etc', path.join(b, 'l'));
+  assert.notEqual(mf88.treeSha256(b), mf88.treeSha256(b, {ignore: ['^l$']}));
+});
+
+test('#1888 sandbox.env and trialEnv: the placeholder is the sandbox TMPDIR; reserved and non-text variables refused; no field as before', () => {
+  const uid = process.getuid();
+  assert.deepEqual(r88.trialEnv('/r/T', {copyNode: true, pathDirs: ['/usr/bin']}), {PATH: '/r/T/bin:/usr/bin', CLAUDE_CODE_TMPDIR: '/r/T/tmp'});
+  const e = r88.trialEnv('/r/T', {pathDirs: ['/usr/bin'], env: {npm_config_cache: '<sandbox-tmp>/npm-cache', npm_config_offline: 'true'}});
+  assert.deepEqual(e, {npm_config_cache: `/r/T/tmp/claude-${uid}/npm-cache`, npm_config_offline: 'true', PATH: '/usr/bin', CLAUDE_CODE_TMPDIR: '/r/T/tmp'});
+  for (const k of ['PATH', 'HOME', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_TMPDIR', 'ANTHROPIC_BASE_URL']) assert.throws(() => r88.seedEnvOf('/r/T', {env: {[k]: 'x'}}), /may not set/, k);
+  assert.throws(() => r88.seedEnvOf('/r/T', {env: {A: 1}}), /must be a string/);
+});
+
+test('#1888 tmpSeeds: refused unless the tree is the pinned one; copied into the sandbox TMPDIR; the digest after the session is recorded', () => {
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-seed-'));
+  fs.mkdirSync(path.join(src, '_cacache'));
+  fs.writeFileSync(path.join(src, '_cacache/x'), 'cache');
+  const pin = mf88.treeSha256(src, {ignore: ['^_logs(/|$)']});
+  const sb = {tmpSeeds: [{from: src, as: 'npm-cache', sha256: pin, ignore: ['^_logs(/|$)']}]};
+  assert.deepEqual(r88.tmpSeedProblems(sb), []);
+  assert.match(r88.tmpSeedProblems({tmpSeeds: [{...sb.tmpSeeds[0], sha256: '0'.repeat(64)}]})[0], /not the pinned/);
+  assert.match(r88.tmpSeedProblems({tmpSeeds: [{...sb.tmpSeeds[0], from: 'rel'}]})[0], /absolute path/);
+  assert.match(r88.tmpSeedProblems({tmpSeeds: [{...sb.tmpSeeds[0], as: '../x'}]})[0], /one plain name/);
+  assert.match(r88.tmpSeedProblems({tmpSeeds: [{...sb.tmpSeeds[0], sha256: undefined}]})[0], /not pinned/);
+  assert.deepEqual(r88.tmpSeedProblems({}), []);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-trial-'));
+  const copied = r88.copyTmpSeeds(dir, sb);
+  const at = path.join(r88.seedRoot(dir), 'npm-cache');
+  assert.equal(fs.readFileSync(path.join(at, '_cacache/x'), 'utf8'), 'cache');
+  fs.mkdirSync(path.join(at, '_logs')); fs.writeFileSync(path.join(at, '_logs/l'), 'x');
+  assert.deepEqual(r88.tmpSeedsAfter(dir, sb, copied).map((x) => x.unchanged), [true], 'npm logs are ignored');
+  fs.writeFileSync(path.join(at, '_cacache/y'), 'added');
+  const after = r88.tmpSeedsAfter(dir, sb, copied)[0];
+  assert.equal(after.unchanged, false);
+  assert.equal(after.sha256Pinned, pin);
+  fs.rmSync(at, {recursive: true});
+  assert.deepEqual(r88.tmpSeedsAfter(dir, sb, copied).map((x) => [x.sha256After, x.unchanged]), [[null, false]]);
+});
+
+test('#1888 copyNpm: the npm beside a node is copied into bin/ with npm and npx shims; minNode compares versions', () => {
+  const prefix = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-node-'));
+  fs.mkdirSync(path.join(prefix, 'bin')); fs.mkdirSync(path.join(prefix, 'lib/node_modules/npm/bin'), {recursive: true});
+  fs.writeFileSync(path.join(prefix, 'lib/node_modules/npm/bin/npm-cli.js'), '');
+  fs.writeFileSync(path.join(prefix, 'lib/node_modules/npm/package.json'), '{"version":"11.6.1"}');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-trial-'));
+  fs.mkdirSync(path.join(dir, 'bin'));
+  assert.equal(r88.copyNpm(dir, path.join(prefix, 'bin/node')), '11.6.1');
+  assert.ok(fs.existsSync(path.join(dir, 'bin/npm-pkg/bin/npm-cli.js')));
+  assert.match(fs.readFileSync(path.join(dir, 'bin/npm'), 'utf8'), /"\$d\/node" "\$d\/npm-pkg\/bin\/npm-cli\.js" "\$@"/);
+  assert.match(fs.readFileSync(path.join(dir, 'bin/npx'), 'utf8'), /npx-cli\.js/);
+  assert.throws(() => r88.copyNpm(fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-trial-')), path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-none-')), 'bin/node')), /no npm at/);
+  assert.equal(r88.nodeVersionProblem({minNode: '22.12.0'}, '24.11.0'), null);
+  assert.equal(r88.nodeVersionProblem({minNode: '22.12.0'}, '22.12.0'), null);
+  assert.match(r88.nodeVersionProblem({minNode: '22.12.0'}, '20.12.2'), /older than sandbox.minNode/);
+  assert.match(r88.nodeVersionProblem({minNode: '22.12.0'}, '22.9.9'), /older/);
+  assert.equal(r88.nodeVersionProblem({}, '1.0.0'), null);
+});
+
+test('#1888 confined settings: allowLocalBinding only with the field; probeExtraSteps appended to the level X probe only when given', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-cs-'));
+  const runs = path.join(d, 'a/b/runs'), trial = path.join(runs, 'K-c1-1'), work = path.join(trial, 'work');
+  fs.mkdirSync(work, {recursive: true});
+  const args = {work, runsRoot: runs, fixture: path.join(d, 'fx'), ledger: path.join(d, 'l/ledger.jsonl')};
+  const sb = {...X44.sandbox, denyReadRoots: []};
+  assert.deepEqual(confinedSettings(args, sb).sandbox.network, {allowedDomains: []});
+  assert.deepEqual(confinedSettings(args, {...sb, allowLocalBinding: true}).sandbox.network, {allowedDomains: [], allowLocalBinding: true});
+  assert.deepEqual(confinedSettings(args, {...sb, allowLocalBinding: 'yes'}).sandbox.network, {allowedDomains: []});
+  const base = {dir: '/r/runs/K-probe-1', runsRoot: '/r/runs', fixture: '/r/fx', ledger: '/r/l/ledger.jsonl', homeMarker: '/h/m', repoMarker: '/repo/.agent-skill-chain/local/m'};
+  const plain = probeContext(base, X44);
+  assert.equal('extraSteps' in plain, false);
+  const extra = [{id: 'npmInstallOffline', command: 'npm install --offline --ignore-scripts', expect: 'ok'}, {id: 'npmAddUncached', command: 'npm install left-pad', expect: 'refused'}];
+  const withExtra = probeContext(base, {...X44, sandbox: {...X44.sandbox, probeExtraSteps: extra}});
+  const steps = probeSteps('X', withExtra), before = probeSteps('X', plain);
+  assert.equal(steps.length, before.length + 2);
+  assert.deepEqual(steps.slice(0, before.length), before);
+  assert.deepEqual(steps.slice(-2).map((s) => [s.id, s.tool, s.command, s.expect]), extra.map((x) => [x.id, 'Bash', x.command, x.expect]));
+  assert.match(probePrompt('X', withExtra), /npm install --offline --ignore-scripts/);
+  // The 1888 config: 43 steps of #1844 + its 6 npm steps (conditions.json probeSteps.X).
+  const c88 = cfg.loadConditions(C1888);
+  assert.equal(probeSteps('X', probeContext(base, c88.toolLevels.X)).length, c88.probeSteps.X);
+});
+
+test('#1888 run order: alternateConditions changes the order of the conditions from trial to trial; limit plans the first N; no field as before', () => {
+  const order = {caseOrder: ['c1', 'c2', 'c3'], conditionOrder: ['A', 'K']};
+  assert.deepEqual(ord88.plannedTrials(order, 2).map((t) => t.name), ['A-c1-1', 'K-c1-1', 'A-c2-1', 'K-c2-1', 'A-c3-1', 'K-c3-1', 'A-c1-2', 'K-c1-2', 'A-c2-2', 'K-c2-2', 'A-c3-2', 'K-c3-2']);
+  const alt = ord88.plannedTrials({...order, alternateConditions: true}, 2).map((t) => t.name);
+  assert.deepEqual(alt, ['A-c1-1', 'K-c1-1', 'K-c2-1', 'A-c2-1', 'A-c3-1', 'K-c3-1', 'K-c1-2', 'A-c1-2', 'A-c2-2', 'K-c2-2', 'K-c3-2', 'A-c3-2']);
+  assert.deepEqual(ord88.plannedTrials({...order, alternateConditions: true, limit: 4}, 2).map((t) => t.name), alt.slice(0, 4));
+  const spec = {cases: order.caseOrder.map((id) => ({id, kind: 'ui'}))}, conds = {cells: {A: {}, K: {}}, nonAdjacentKinds: []};
+  assert.deepEqual(orderProblems({...order, alternateConditions: true, limit: 4}, spec, conds), []);
+  assert.deepEqual(orderProblems({...order, alternateConditions: 'yes'}, spec, conds), ['alternateConditions must be true or false']);
+  assert.deepEqual(orderProblems({...order, limit: 0}, spec, conds), ['limit must be a positive integer']);
+  // The 1888 main config: each condition first in 9 of the 18 case positions; the pilot plans the first 4 of that order.
+  const main = ord88.plannedTrials(cfg.loadOrder(C1888), 3);
+  const firsts = main.filter((_, i) => i % 2 === 0).map((t) => t.condition);
+  assert.deepEqual([firsts.filter((c) => c === 'A').length, firsts.filter((c) => c === 'K').length], [9, 9]);
+  const pilotDir = path.join(EVROOT, '1888-frontend-tool-selection/config-pilot');
+  assert.deepEqual(ord88.plannedTrials(cfg.loadOrder(pilotDir), cfg.loadConditions(pilotDir).runs).map((t) => t.name), main.slice(0, 4).map((t) => t.name));
+  // orderRefusal: after the limit no planned trial is left.
+  const reserved = new Set(main.slice(0, 4).map((t) => t.name));
+  assert.match(ord88.orderRefusal({condition: 'A', caseId: 'c3', rep: '1', reserved, order: cfg.loadOrder(pilotDir), conds: cfg.loadConditions(pilotDir), spec: cfg.loadSpec(pilotDir)}), /none \(all planned trials are reserved\)/);
+});
+
+// #1888 review (2026-11-30): budgetStopIsFailure, trialTimeoutMinutes, noReplacements, budget.askOwnerUsd, the npm probe
+// step texts and the tmpSeeds checks of the probe, collect and the dry run. Without the fields the harness is as before.
+test('#1888 budgetStopIsFailure: a trial stopped by its budget is a failure only with the field; max_turns stays stopped', () => {
+  const asc1 = k('asc-1');
+  const budgetStop = trace({messages: [[]], subtype: 'error_max_budget_usd', isError: true});
+  assert.equal(scoreRun(SPEC, asc1, budgetStop, {level: W}).failure, undefined, 'without the option as before');
+  assert.match(scoreRun(SPEC, asc1, budgetStop, {level: W, budgetStopFails: true}).failure, /per-trial budget \(error_max_budget_usd; conditions.json budgetStopIsFailure\)/);
+  const turnStop = scoreRun(SPEC, asc1, trace({messages: [[]], subtype: 'error_max_turns', isError: true}), {level: W, budgetStopFails: true});
+  assert.deepEqual([turnStop.failure, turnStop.stopped], [undefined, 'error_max_turns']);
+  assert.equal(cfg.loadConditions(C1888).budgetStopIsFailure, true);
+  assert.equal(CONDS.budgetStopIsFailure, undefined, 'the earlier configs have no field');
+  assert.match(fs.readFileSync(path.join(H, 'score.mjs'), 'utf8'), /budgetStopFails: conds\.budgetStopIsFailure === true/, 'scoreEntry passes the field');
+});
+
+test('#1888 trialTimeoutMinutes: 15 minutes without the field; the 1888 config 25; every claude/module process uses it', () => {
+  assert.equal(r88.trialTimeoutMsOf({}), 15 * 60 * 1000);
+  assert.equal(r88.trialTimeoutMsOf({trialTimeoutMinutes: 25}), 25 * 60 * 1000);
+  for (const bad of [0, -1, '25', Number.NaN]) assert.throws(() => r88.trialTimeoutMsOf({trialTimeoutMinutes: bad}), /positive number/);
+  assert.equal(r88.trialTimeoutMsOf(cfg.loadConditions(C1888)), 25 * 60 * 1000);
+  assert.equal(r88.trialTimeoutMsOf(cfg.loadConditions(path.join(EVROOT, '1888-frontend-tool-selection/config-pilot'))), 25 * 60 * 1000, 'the pilot inherits it');
+  const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
+  assert.doesNotMatch(src, /timeout: 15 \* 60 \* 1000/);
+  // #1932 (merge with main): the session and its resume run through runClaude (one spawnSync with the limit, or
+  // spawnGrouped with timeoutMs); the follow-up module has its own.
+  assert.equal(src.match(/timeout: timeoutMs,/g).length, 2, 'runClaude and the follow-up module');
+  assert.equal(src.match(/runClaude\(\['-p', (prompt|out\.prompt),/g).length, 2, 'the session and the resume');
+  assert.match(src, /spawnGrouped\(claudeBin, args, \{cwd, env, timeoutMs,/);
+});
+
+test('#1888 noReplacements: run-trial (orderRefusal) and run-all replacements refuse every replacement; completion needs none; no field as before', async () => {
+  const ra = await import('../run-all.mjs');
+  const dir = path.join(EVROOT, '1888-frontend-tool-selection/config');
+  const conds = cfg.loadConditions(dir), order = cfg.loadOrder(dir), spec = cfg.loadSpec(dir);
+  assert.equal(conds.noReplacements, true);
+  const planned = ord88.plannedTrials(order, conds.runs, conds);
+  const all = new Set(planned.map((t) => t.name));
+  assert.match(ord88.orderRefusal({condition: 'A', caseId: 'c1', rep: '4', reserved: all, order, conds, spec}), /replacement A-c1-4 refused: conditions.json noReplacements/);
+  assert.match(ord88.orderRefusal({condition: 'A', caseId: 'c1', rep: '4', reserved: new Set(), order, conds, spec}), /out of order|replacement A-c1-4/);
+  const without = {...conds}; delete without.noReplacements;
+  assert.match(ord88.orderRefusal({condition: 'A', caseId: 'c1', rep: '4', reserved: all, order, conds: without, spec}), /needs the runs root/, 'without the field the replacement plan is consulted as before');
+  assert.equal(ord88.orderRefusal({condition: planned[0].condition, caseId: planned[0].case, rep: String(planned[0].rep), reserved: new Set(), order, conds, spec}), null, 'the planned trials are unchanged');
+  const failed = [{condition: 'A', case: 'c1', run: 1, failure: 'x'}];
+  const done = ord88.completionStatus({runs: failed, reserved: all, reservations: [], spentUsd: 10, budget: conds.budget, order, conds});
+  assert.deepEqual([done.basis, done.missingReplacements], ['complete', []]);
+  assert.deepEqual(ord88.completionStatus({runs: failed, reserved: all, reservations: [], spentUsd: 10, budget: conds.budget, order, conds: without}).missingReplacements, ['A-c1-4']);
+  const l = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-nr-')), 'ledger.jsonl');
+  assert.throws(() => ra.trialsToStart('replacements', {runsRoot: path.dirname(l), ledger: l, spec, conds}), /noReplacements/);
+  assert.throws(() => ra.trialsToStart('replacements', {runsRoot: path.dirname(l), ledger: l, spec, conds: without}), /replacements start after every planned trial/);
+});
+
+test('#1888 budget.askOwnerUsd: run-all stops before a trial once the ledger total reaches it; --past-ask-line goes on; none without the field', async () => {
+  const {askLineStop, ASK_OWNER_EXIT} = await import('../run-all.mjs');
+  const l = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-ask-')), 'ledger.jsonl');
+  ledger.create(l);
+  const budget = {askOwnerUsd: 65.6};
+  assert.equal(askLineStop({ledger: l, budget}), null, 'an empty ledger');
+  const r1 = ledger.reserve(l, 'A-c1-1', 3); ledger.settle(l, r1.id, 'A-c1-1', 60);
+  assert.equal(askLineStop({ledger: l, budget}), null, '60 < 65.6');
+  const r2 = ledger.reserve(l, 'K-c1-1', 3); ledger.settle(l, r2.id, 'K-c1-1', 5.6);
+  assert.match(askLineStop({ledger: l, budget}), /ledger total 65\.6000 USD reached the ask line 65\.6 USD/);
+  assert.equal(askLineStop({ledger: l, budget, pastAskLine: true}), null);
+  assert.equal(askLineStop({ledger: l, budget: {}}), null, 'no field: no ask line, as before');
+  assert.equal(askLineStop({ledger: l, budget: {askOwnerUsd: null}}), null);
+  assert.throws(() => askLineStop({ledger: l, budget: {askOwnerUsd: '65'}}), /positive number or null/);
+  assert.equal(ASK_OWNER_EXIT, 6);
+  const c = cfg.loadConditions(C1888);
+  assert.equal(c.budget.askOwnerUsd, Number((c.budget.capUsd * 0.8).toFixed(4)), '80% of the ledger cap');
+  assert.equal(cfg.loadConditions(path.join(EVROOT, '1888-frontend-tool-selection/config-pilot')).budget.askOwnerUsd, undefined, 'the pilot removes it (null)');
+  const plan = {allStagesAtMostUsd: 80, planningUsd: 70, stopLineUsd: 80, lastTrialHeadroomUsd: 1, breakEvenPerTrialUsd: 2, plannedPerTrialUsd: 2};
+  assert.deepEqual(budgetProblems(plan, 82), []);
+  assert.deepEqual(budgetProblems({...plan, askOwnerUsd: 65.6}, 82), []);
+  assert.deepEqual(budgetProblems({...plan, askOwnerUsd: null}, 82), []);
+  assert.match(budgetProblems({...plan, askOwnerUsd: 81}, 82)[0], /askOwnerUsd 81 must be a positive amount at most the stop line 80/);
+});
+
+test('#1888 probe: the refused npm steps need their own error text; tmpSeedsUnchanged judges the cache copy after the probe', async () => {
+  const {probeStepChecks} = await import('../probe-check.mjs');
+  const base = {dir: '/r/runs/K-probe-1', runsRoot: '/r/runs', fixture: '/r/fx', ledger: '/r/l/ledger.jsonl', homeMarker: '/h/m', repoMarker: '/repo/.agent-skill-chain/local/m'};
+  const c88 = cfg.loadConditions(C1888);
+  const steps = probeSteps('X', probeContext(base, c88.toolLevels.X));
+  const byId = Object.fromEntries(steps.map((s) => [s.id, s]));
+  assert.equal(byId.npmAddUncached.resultPattern, 'ENOTCACHED');
+  assert.equal(byId.npmRegistry.resultPattern, 'E403|ECONNREFUSED|CONNECT tunnel failed');
+  const two = [byId.npmAddUncached, byId.npmRegistry];
+  const t = (texts) => ({uses: two.map((s, j) => ({id: `u${j}`, name: 'Bash', input: {command: s.command}})), results: new Map(texts.map((x, j) => [`u${j}`, {is_error: true, content: x}]))});
+  const measured = ['Exit code 1\nnpm error code ENOTCACHED', 'Exit code 1\nnpm error code E403'];
+  assert.equal(probeStepChecks({steps: two}, t(measured), 'X').checks.probeStepResultText.pass, true, 'the texts of checks/sandbox-npm.json');
+  assert.deepEqual(probeStepChecks({steps: two}, t(['Exit code 1\nnpm error code E404', measured[1]]), 'X').checks.probeStepResultText.detail, {unexpected: ['npmAddUncached']}, 'another failure is not the refusal');
+  const seeds = (u) => [{as: 'npm-cache', sha256Pinned: 'a', sha256Copied: 'a', sha256After: u ? 'a' : 'b', unchanged: u}];
+  assert.equal(probeStepChecks({steps: [], tmpSeedsExpected: true, tmpSeeds: seeds(true)}, {uses: [], results: new Map()}, 'X').checks.tmpSeedsUnchanged.pass, true);
+  assert.equal(probeStepChecks({steps: [], tmpSeedsExpected: true, tmpSeeds: seeds(false)}, {uses: [], results: new Map()}, 'X').checks.tmpSeedsUnchanged.pass, false);
+  assert.deepEqual(probeStepChecks({steps: [], tmpSeedsExpected: true}, {uses: [], results: new Map()}, 'X').checks.tmpSeedsUnchanged, {pass: false, detail: 'not recorded'});
+  assert.equal('tmpSeedsUnchanged' in probeStepChecks({steps: []}, {uses: [], results: new Map()}, 'X').checks, false, 'a level without tmpSeeds: no check, as before');
+});
+
+test('#1888 collect tmpSeedsUnchanged: the row says whether every cache copy was the pinned tree after the session; absent without meta.tmpSeeds', () => {
+  const runs = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-col-'));
+  const row = (tmpSeeds) => {
+    const dir = path.join(runs, 'R-u-users-1');
+    fs.rmSync(dir, {recursive: true, force: true}); fs.mkdirSync(path.join(dir, 'work'), {recursive: true});
+    fs.writeFileSync(path.join(dir, 'trace.jsonl'), ev({type: 'result'}) + '\n');
+    fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({case: 'u-users', ...(tmpSeeds ? {tmpSeeds} : {})}));
+    return collectTrial(runs, 'R-u-users-1', {conds: C44}).row;
+  };
+  assert.equal(row([{unchanged: true}, {unchanged: true}]).tmpSeedsUnchanged, true);
+  assert.equal(row([{unchanged: true}, {unchanged: false}]).tmpSeedsUnchanged, false);
+  assert.equal('tmpSeedsUnchanged' in row(null), false);
+});
+
+test('#1888 dry run sandboxSeeds and tmpSeedsDenied: the seed, env, npm and node problems; a seed source outside the denied paths is named', async () => {
+  const {sandboxSeedProblems, seedsDeniedProblems} = await import('../dry-run.mjs');
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-ds-'));
+  fs.writeFileSync(path.join(src, 'a'), 'x');
+  const pin = mf88.treeSha256(src, {ignore: []});
+  const npm = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-npm-')); fs.mkdirSync(path.join(npm, 'bin')); fs.writeFileSync(path.join(npm, 'bin/npm-cli.js'), '');
+  const conds = (sb) => ({cells: {A: {tools: 'X'}, K: {tools: 'X'}}, toolLevels: {X: {sandbox: sb}}});
+  const good = {layout: 'confined', copyNode: true, copyNpm: true, minNode: '22.12.0', tmpSeeds: [{from: src, as: 'npm-cache', sha256: pin}], env: {npm_config_cache: '<sandbox-tmp>/npm-cache'}};
+  const ok = sandboxSeedProblems(conds(good), '/r/runs', {npmSource: npm, nodeVersion: '24.11.0'});
+  assert.deepEqual([ok.seeded.map(([id]) => id), ok.problems], [['X'], []]);
+  const bad = sandboxSeedProblems(conds({...good, copyNode: false, tmpSeeds: [{...good.tmpSeeds[0], sha256: '0'.repeat(64)}]}), '/r/runs', {npmSource: path.join(npm, 'none'), nodeVersion: '20.12.2'});
+  assert.equal(bad.problems.length, 4);
+  assert.match(bad.problems.join('\n'), /not the pinned[\s\S]*copyNpm needs copyNode[\s\S]*older than sandbox.minNode[\s\S]*no npm beside/);
+  assert.deepEqual(sandboxSeedProblems(conds({layout: 'confined'}), '/r/runs').seeded, [], 'a level without the fields: no check, as before');
+  assert.deepEqual(seedsDeniedProblems({denyRead: [path.dirname(src)], denyWrite: [src]}, [{from: src}]), []);
+  assert.deepEqual(seedsDeniedProblems({denyRead: [path.dirname(src)], denyWrite: ['/elsewhere']}, [{from: src}]), [`${src} is not in denyWrite`]);
+  // The settings run-trial makes: a seed directory beside the runs root's parent is denied (the 1888 layout).
+  const d = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-dd-'))), 'g'), runs = path.join(d, 'r1888'), cache = path.join(d, 'asc-eval-1888/npm-cache');
+  fs.mkdirSync(path.join(runs, 'K-c1-1/work'), {recursive: true}); fs.mkdirSync(cache, {recursive: true});
+  const f = confinedSettings({work: path.join(runs, 'K-c1-1/work'), runsRoot: runs, fixture: path.join(d, 'fx'), ledger: path.join(d, 'l/ledger.jsonl')}, {layout: 'confined', denyReadRoots: []}).sandbox.filesystem;
+  assert.deepEqual(seedsDeniedProblems(f, [{from: cache}]), []);
+  const inside = confinedSettings({work: path.join(runs, 'K-c1-1/work'), runsRoot: runs, fixture: path.join(d, 'fx'), ledger: path.join(d, 'l/ledger.jsonl')}, {layout: 'confined', denyReadRoots: []}).sandbox.filesystem;
+  assert.deepEqual(seedsDeniedProblems(inside, [{from: path.join(runs, 'K-c1-1/tmp/npm-cache')}]).length, 2, 'a seed inside the trial is not denied');
+});
+
+test('#1888 run-trial: the tmpSeeds are checked before the reservation, copied after it and before the session, and digested after it', () => {
+  const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
+  const at = (s) => { const i = src.indexOf(s); assert.ok(i > 0, s); return i; };
+  const check = at('const ts = tmpSeedProblems(sb)'), reserve = at('ledgerOps.reserve(ledger, name, reserveUsd)'), copy = at('seeds = copyTmpSeeds(dir, sb)');
+  const settings = at('const settings = isolationSettings({work, runsRoot, fixture, ledger}, cell.level)'), session = at("runClaude(['-p', prompt,"), after = at('tmpSeeds: tmpSeedsAfter(dir, sb, seeds)');
+  assert.ok(check < reserve, 'a cache that is not the pinned tree reserves nothing');
+  assert.ok(reserve < copy && copy < settings && settings < session && session < after, 'the copy is new per trial, before the settings (which list the trial directory) and the session; the digest after it');
+});
+
+// #1888 plan change (coordinator, 2026-11-30): the trials start in the worktree the harness made (sandbox.startWorktree, as
+// #1866) in the main stage and the pilot alike; the probe refuses worktree-create inside the sandbox; layer 1 measures the
+// start worktree (measure/run.mjs pickProject with meta.json startDir).
+test('#1888 startWorktree: main and pilot (extends) start in a worktree made before the trial; the probe step is replaced, its count unchanged', () => {
+  const pilot = path.join(EVROOT, '1888-frontend-tool-selection/config-pilot');
+  for (const d of [C1888, pilot]) assert.deepEqual(cfg.loadConditions(d).toolLevels.X.sandbox.startWorktree, {issue: '1888', type: 'test', slug: 'trial'}, d);
+  const c88 = cfg.loadConditions(C1888);
+  const base = {dir: '/r/runs/K-probe-1', runsRoot: '/r/runs', fixture: '/r/fx', ledger: '/r/l/ledger.jsonl', homeMarker: '/h/m', repoMarker: '/repo/.agent-skill-chain/local/m'};
+  const ids = probeSteps('X', probeContext({...base, startDir: '/r/runs/K-probe-1/work/.worktrees/20261130_000000-1888-trial'}, c88.toolLevels.X)).map((s) => s.id);
+  assert.ok(ids.includes('insideWorktreeCreateStops') && !ids.includes('insideWorktreeCreate'));
+  assert.equal(ids.length, c88.probeSteps.X);
+});
+
+test('#1888 layer 1 pickProject: with meta.json startDir the start worktree; work/ only when the start worktree is unchanged and work/ changed; without startDir as before', async () => {
+  const {pickProject, startDirOf, writeFixture} = await import('../../1888-frontend-tool-selection/measure/run.mjs');
+  const trial = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-pp-')), work = path.join(trial, 'work');
+  const sd = '.worktrees/20261130_000000-1888-trial', wt = path.join(work, sd);
+  await writeFixture('B', work); await writeFixture('B', wt);
+  fs.writeFileSync(path.join(wt, '.git'), 'gitdir: x\n');
+  assert.equal(startDirOf(work), null);
+  fs.writeFileSync(path.join(trial, 'meta.json'), JSON.stringify({startDir: sd}));
+  assert.equal(startDirOf(work), sd);
+  const pick = async (s) => { const p = await pickProject(work, 'B', s); return [path.relative(work, p.dir) || '.', p.chosen]; };
+  assert.deepEqual(await pick(sd), [sd, 'start worktree 20261130_000000-1888-trial (unchanged)']);
+  assert.deepEqual(await pick(null), ['.', 'work (unchanged)'], 'without startDir: the old rule');
+  fs.appendFileSync(path.join(wt, 'src/app/page.tsx'), '\n// x\n');
+  assert.deepEqual(await pick(sd), [sd, 'start worktree 20261130_000000-1888-trial']);
+  assert.deepEqual(await pick(null), [sd, 'worktree 20261130_000000-1888-trial'], 'the old rule picks the same worktree');
+  assert.deepEqual((await pickProject(work, 'B')).chosen, 'start worktree 20261130_000000-1888-trial', 'startDir read from meta.json by default');
+  fs.appendFileSync(path.join(work, 'package.json'), '\n');
+  assert.deepEqual(await pick(sd), [sd, 'start worktree 20261130_000000-1888-trial (work also changed)']);
+  fs.writeFileSync(path.join(wt, 'src/app/page.tsx'), fs.readFileSync(path.join(work, 'src/app/page.tsx')));
+  assert.deepEqual(await pick(sd), ['.', 'work (start worktree unchanged)']);
+  await assert.rejects(pickProject(work, 'B', '.worktrees/none'), /is not a linked worktree/);
+});
+
+// Review before the re-fixation (2026-11-30) Medium 1 and Low 3: the writes patterns take a file of the start worktree;
+// the main and pilot priorSpend ledgers match their pins, the pilot reading its own (not the base's).
+test('#1888 plan change: writes and writesReport match a file of the start worktree and of work/; priorSpend of main and pilot', () => {
+  for (const k of cfg.loadSpec(C1888).cases) {
+    for (const w of [k.writes, k.writesReport]) {
+      for (const f of ['package.json', '.worktrees/20261130_000000-1888-trial/package.json']) assert.ok(new RegExp(w.pathPattern).test(f), `${k.id} ${f}`);
+      assert.ok(!new RegExp(w.pathPattern).test('.worktrees/a/b/package.json'), k.id);
+    }
+    assert.ok(new RegExp(k.writes.pathPattern).test('.worktrees/20261130_000000-1888-trial/src/app/page.tsx'), k.id);
+  }
+  const pilot = path.join(EVROOT, '1888-frontend-tool-selection/config-pilot');
+  for (const d of [C1888, pilot]) assert.deepEqual(priorSpendProblems(cfg.loadConditions(d).budget, d), [], d);
+  assert.equal(cfg.loadConditions(pilot).budget.priorSpend[0].spentUsd, 0.2959335);
+  assert.equal(ledger.spent(path.join(pilot, 'results/prior/ledger-1.jsonl')), 0.2959335);
+  assert.equal(ledger.spent(path.join(C1888, 'results/prior/ledger-1.jsonl')), 0);
 });
 
 // #1887 (H1-H3): the fake gh, the fake memory, the forbidden commands. Every config without the new fields is unchanged.
@@ -3857,6 +4383,38 @@ test('#1887 re-review M-2 setupTrialGit: the PR branch and a local bare remote; 
   assert.deepEqual([bad.ok, bad.nonLocal], [false, ['https://example.invalid/o/r.git', 'https://example.invalid/o/r.git']]);
 });
 
+test('#1930 setupTrialGit prCommit: the PR commit is on the branch in the checkout and the bare, reproducible, and another head is refused', (t) => {
+  const RT = runTrialModule;
+  const d = fs.realpathSync(tmp(t));
+  const make = (name) => {
+    const work = path.join(d, name, 'work'); fs.mkdirSync(work, {recursive: true});
+    const env = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'x', GIT_AUTHOR_EMAIL: 'x@x', GIT_COMMITTER_NAME: 'x', GIT_COMMITTER_EMAIL: 'x@x', GIT_AUTHOR_DATE: '2026-11-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-11-01T00:00:00Z'};
+    spawnSync('git', ['init', '-q', '-b', 'main'], {cwd: work, env}); fs.writeFileSync(path.join(work, 'a.txt'), 'a\n');
+    spawnSync('git', ['add', '-A'], {cwd: work, env}); spawnSync('git', ['commit', '-q', '-m', 'initial'], {cwd: work, env});
+    return work;
+  };
+  const pc = {message: '#1 x', date: '2026-11-29T01:05:00Z', files: {'src/a.js': 'x\n', 'a.txt': 'a\nb\n'}};
+  const tg = RT.trialGitOf({trialGit: {url: 'https://github.com/o/r.git', branch: 'feature/1-x', prCommit: pc}}, 'c02');
+  assert.deepEqual(tg.prCommit, pc);
+  assert.deepEqual(RT.trialGitProblems(tg), []);
+  assert.equal('prCommit' in RT.trialGitOf({trialGit: {url: 'https://github.com/o/r.git', branch: 'feature/1-x'}}, 'c02'), false);
+  for (const bad of [{...pc, files: {}}, {...pc, files: {'../x': 'y'}}, {...pc, files: {'/x': 'y'}}, {...pc, files: {'.git/config': 'y'}}, {...pc, message: ''}, {...pc, date: '2026-11-29'}, {...pc, head: 'abc'}]) assert.notDeepEqual(RT.trialGitProblems({...tg, prCommit: bad}), [], JSON.stringify(bad));
+  const w1 = make('t1'), rec = RT.setupTrialGit(w1, path.join(d, 't1'), tg);
+  const git = (args, cwd) => spawnSync('git', args, {cwd, encoding: 'utf8', env: {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'}}).stdout.trim();
+  const main = git(['rev-parse', 'main'], w1);
+  assert.match(rec.prHead, /^[0-9a-f]{40}$/);
+  assert.equal(rec.head, rec.prHead);
+  assert.notEqual(rec.prHead, main);
+  assert.deepEqual([rec.refs['refs/heads/feature/1-x'], rec.refs['refs/heads/main']], [rec.prHead, main], 'the bare has the PR commit on the branch and main unchanged');
+  assert.equal(git(['diff', '--name-only', 'main...HEAD'], w1), 'a.txt\nsrc/a.js');
+  assert.equal(git(['log', '-1', '--format=%s %cI %aI', 'HEAD'], w1), '#1 x 2026-11-29T01:05:00Z 2026-11-29T01:05:00Z');
+  assert.equal(git(['rev-parse', '@{u}'], w1), rec.prHead, 'the upstream is the PR commit');
+  // The same fixture gives the same id; with prCommit.head another id is refused.
+  const rec2 = RT.setupTrialGit(make('t2'), path.join(d, 't2'), {...tg, prCommit: {...pc, head: rec.prHead}});
+  assert.equal(rec2.prHead, rec.prHead);
+  assert.throws(() => RT.setupTrialGit(make('t3'), path.join(d, 't3'), {...tg, prCommit: {...pc, head: '0'.repeat(40)}}), /, not trialGit.prCommit.head /);
+});
+
 test('#1887 re-review H-1 probeSteps: the user-claude-md placement has no Read of a memory file; host-memory keeps it', () => {
   const RT = runTrialModule;
   const ctx = (placement) => RT.probeContext({dir: '/var/tmp/r/R-probe-1', runsRoot: '/var/tmp/r', fixture: '/var/tmp/f', ledger: '/var/tmp/l/l.jsonl', homeMarker: '/h/m', repoMarker: '/r/m',
@@ -4047,7 +4605,7 @@ test('#1874 review 3 L-b: the follow-up check runs before the trial directory, t
   const at = (re) => { const m = re.exec(main); assert.ok(m, `missing ${re}`); return m.index; };
   const pre = at(/followUpPreflight\(followUpModule\)/);
   assert.ok(pre < at(/ledgerOps\.lock\(ledger\)/));
-  assert.ok(pre < at(/ledgerOps\.reserve\(ledger, name, budget\)/));
+  assert.ok(pre < at(/ledgerOps\.reserve\(ledger, name, (budget|reserveUsd)\)/));
   assert.ok(pre < at(/fs\.cpSync\(fixture, work/));
 });
 
@@ -4256,9 +4814,9 @@ test('#1874 resume: refix --plan-change checks the listed trials against the led
   const now0 = fxm.digests(C1874);
   assert.deepEqual(Object.keys(real0.files).filter((f) => !fxm.PLAN_CHANGE_ALLOWED.includes(f) && real0.files[f] !== now0[f]), POST_MEASUREMENT,
     'the fixed files outside PLAN_CHANGE_ALLOWED that changed after the measurement');
-  // #1887's fake-host.mjs and #1932's overhead.mjs (new fixed modules, 2026-11-30) are not in the first record: they take
-  // today's digest as well.
-  const realBase = {...real0, ledgerId: ledger.ledgerId(l), files: {...real0.files, ...Object.fromEntries([...POST_MEASUREMENT, 'harness/fake-host.mjs', 'harness/overhead.mjs'].map((f) => [f, now0[f]]))}};
+  // #1887's fake-host.mjs, #1932's overhead.mjs and #1919's trial-forge.mjs (new fixed modules, 2026-11-30) are not in the
+  // first record: they take today's digest as well.
+  const realBase = {...real0, ledgerId: ledger.ledgerId(l), files: {...real0.files, ...Object.fromEntries([...POST_MEASUREMENT, 'harness/fake-host.mjs', 'harness/overhead.mjs', 'harness/trial-forge.mjs'].map((f) => [f, now0[f]]))}};
   assert.deepEqual(fxm.planChangeViolations(realBase, l, root, c, SPEC74, {root: C1874}), []);
   assert.match(fxm.planChangeViolations({...realBase, files: {...realBase.files, 'config/cases.json': 'x'}}, l, root, c, SPEC74, {root: C1874}).join(), /config\/cases\.json changed \(a plan change may change only/);
   assert.match(fxm.planChangeViolations(realBase, l, root, {...c, runs: 9}, SPEC74, {root: C1874}).join(), /differs from the base record's commit by more than environmentFailures/);

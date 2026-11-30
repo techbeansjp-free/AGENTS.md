@@ -17,7 +17,7 @@
 | 対象外 | `healthy`の判定変更。`workflow list`の新設。中断の自動是正。契約driftの是正（古いstaging 17件）。`docs/reviews/`のrole authority不整合（#1047） |
 | 残り予算 | **1**（同一範囲で最大3ラウンド。以降は収束後のHEAD移動に対する取り直し1回のみ） |
 | ラウンド数 | 2。ラウンド2は`pr create`後の外部指摘の取り込みである（#1194・#1201の経路） |
-| Step chain | 経由: /home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20260905_183025-954-interrupted-chain-report/.agent-skill-chain/tmp/issues/20260905_184025_契約を満たしたまま未完のstagingをdoctorが分けて報告する |
+| Step chain | 経由: <repo>/.worktrees/20260905_183025-954-interrupted-chain-report/.agent-skill-chain/tmp/issues/20260905_184025_契約を満たしたまま未完のstagingをdoctorが分けて報告する |
 | 仕様の所有箇所 | `docs/specs/02_要件/02_プロジェクトライフサイクル要件.md`のREQ-LC-011（**1段落追記**） |
 | 成果物行数 | 製品 **+30 -2行**（`workflow.ts` +14 -2、`lifecycle.ts` +16）。仕様 **+2行**。支援層 **+58行**（feature +15、steps +43）。**支援層/成果物 = 1.9倍** |
 | 縮小の先行評価 | **新しい観測もsubcommandも門も足していない。** 既存2値（`valid`・`nextStep`）の論理積として定義した。代替3案（`workflow list`の新設、`healthy`へ含める、契約driftも同時是正）を棄却した。**支援層が1.9倍なのは、判定の両条件を別々に測るためである。** 片方だけでは条件を落とす変異が生存する |

@@ -1013,7 +1013,7 @@ export const inputTokensOf = (u) => (u ? (u.input ?? 0) + (u.cacheRead ?? 0) + (
 // .claude/skills/ is not an ASC file).
 const ascFile = (r, skills) => /^\.agent-skill-chain\//.test(r) || skills.some((s) => r.startsWith(`.claude/skills/${s}/`));
 
-export function scoreRun(spec, k, t, {level = null, condition = null, sizeOf = null, fileText = null, priorTexts = null, priorFiles = null, skills = ASC_SKILLS, changedFiles = null, worktrees = null, unreachedFiles = null, startDir = null, ghCalls = null, memoryPlacement = null} = {}) {
+export function scoreRun(spec, k, t, {level = null, condition = null, sizeOf = null, fileText = null, priorTexts = null, priorFiles = null, skills = ASC_SKILLS, changedFiles = null, worktrees = null, unreachedFiles = null, startDir = null, ghCalls = null, memoryPlacement = null, budgetStopFails = false} = {}) {
   const pat = (key, s, r = '') => new RegExp(spec[key].replace('<skill>', esc(s)).replace('<ref>', esc(r)));
   // #1866: a trial that started in a worktree the harness made (meta.json startDir, e.g. .worktrees/<name>) has that
   // worktree as its session cwd; the paths are still taken relative to the project root (work/), so a file of the
@@ -1078,6 +1078,9 @@ export function scoreRun(spec, k, t, {level = null, condition = null, sizeOf = n
   }
   const sub = String(t.result.subtype ?? '');
   row.stopped = /max_budget|max_turns/.test(sub) ? sub : null;
+  // #1888 review 3-1: with conditions.json budgetStopIsFailure true, a trial stopped by its --max-budget-usd is a harness
+  // failure (its work/ is unfinished); without the field it is stopped, as before.
+  if (budgetStopFails && /max_budget/.test(sub)) return {...row, failure: `stopped at the per-trial budget (${sub}; conditions.json budgetStopIsFailure)`};
   if (t.result.is_error && !row.stopped) return {...row, failure: `result error: ${String(t.result.result ?? sub).slice(0, 120)}`};
   if (isDesign(k) && !t.messages.length) return {...row, failure: 'no assistant message'};
   row.markersApplicable = !isDesign(k);
@@ -1291,7 +1294,7 @@ export function scoreEntry(spec, e, conds = loadConditions()) {
   if (e.failure || e.text === null || e.text === undefined) return withOverhead(fromLog({...base, failure: e.failure ?? 'missing trace'}));
   let t;
   try { t = parseTrace(e.text); } catch (err) { return withOverhead(fromLog({...base, failure: `unreadable trace: ${err.message}`})); }
-  return withOverhead({condition, run: Number(n), ...scoreRun(spec, k, t, {level: conds.toolLevels[conds.cells[condition].tools], condition, sizeOf: e.sizeOf ?? null, fileText: e.fileText ?? null, priorTexts: e.priorTexts ?? null, priorFiles: e.priorFiles ?? null, skills: ascSkillsOf(conds, condition), changedFiles: e.changedFiles ?? null, worktrees: e.worktrees ?? null, unreachedFiles: e.unreachedFiles ?? null, startDir: e.startDir ?? null, ghCalls: e.ghCalls ?? null, memoryPlacement: e.memoryPlacement ?? null})});
+  return withOverhead({condition, run: Number(n), ...scoreRun(spec, k, t, {level: conds.toolLevels[conds.cells[condition].tools], condition, sizeOf: e.sizeOf ?? null, fileText: e.fileText ?? null, priorTexts: e.priorTexts ?? null, priorFiles: e.priorFiles ?? null, skills: ascSkillsOf(conds, condition), changedFiles: e.changedFiles ?? null, worktrees: e.worktrees ?? null, unreachedFiles: e.unreachedFiles ?? null, startDir: e.startDir ?? null, ghCalls: e.ghCalls ?? null, memoryPlacement: e.memoryPlacement ?? null, budgetStopFails: conds.budgetStopIsFailure === true})});
 }
 
 // #1840: per check, the trials that have it and those that passed it ({n, ok}); negatives: negativeOk.

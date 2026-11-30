@@ -355,6 +355,32 @@ CodeRabbitがthreadを作らずレビューの本文（「Minor comments」「Ou
 - `sandbox-check.mjs`（PR #1857。固定のmoduleではない）：起動の失敗（`spawnSync`のerror）とsignalでの終了は`launchFailure`として不合格にする（拒否と数えない）。`start`の確認は、`start`が成功したうえで規則の数を出す形にし（`startRuleCount`）、失敗した`start`を「規則なし」と数えない。`outputPattern`の操作（keychain・clipboard・process list）は、sandboxなしの対照でも値が観測されなければ「未確認」（`pass: null`、`unconfirmed`）とする。全体は`verdict`の3つ（`fail`：失敗した行か残った状態がある、`unconfirmed`：失敗は無いが未確認の行がある、`pass`：すべて確認できた）で示し、`pass`は`pass`のときだけtrue、終了codeは0・1・3。`keychainDefault`は対照でも試行の空のHOMEで項目が無い（記録では44）ので、sandboxが効いていても`unconfirmed`になる（独立レビューM-1）。clipboardは、空なら未確認になるので、値を入れてから実行する。以前に記録した`sandbox-check.json`は書き換えない。`--runs-root`の配置の検査は、dry runの台帳の場所で行う（測定の`--ledger`の場所による拒否は見つけない。レビューLow-1）。
 - 直さず限界として残すもの（PR #1875のMinor、`score.mjs`の`ascBytesRead`）：worktreeで編集した後のASCのfileの読込みは、main checkoutのfileの大きさで数える（worktreeにだけあるfileは0）。読込みの時点の大きさはtraceから一般には得られない（Bashの読込みは中身の大きさを残さない）ため、報告の値（判定に使わない）の限界とする。試行がASCのfileを編集してから読む場合だけ差が出る。
 
+## #1888で加えたもの（2026-11-30）
+
+#1888（フロントエンドの依存の選定の評価）の準備で、#1880の出発点を写さずに渡し、水準XのBashで試行がnpmのcacheから依存を入れて`npm run check`・`next build`を試せるようにした。どれも設定のfieldで働き、そのfieldの無い設定（試験用、#1823〜#1886）の起動・採点・判定と公開する記録は変えない（試験で確かめる）。どの測定の途中でもない（固定の記録のある設定は#1844を除いて判定済み、#1844は計画の試行を行っていない。2026-11-30にmainで確認）。共通の仕組みのmoduleが変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。
+
+- **`extraFiles`のpinしたfile**（`make-fixture.mjs`の`extraFileBytes`）：値は従来どおりの文字列に加えて、`{from, sha256}`（evidenceのdirectoryの中のfileのbyte）か`{from, sha256, entry}`（`source-files.json`の`files`の1項目の文。#1880がTSXを置く形）を書ける。書くbyteのsha256が違えば、fixtureを作らない。`from`は相対pathで`..`を含まない。
+- **`workChanges`の`opaque`**（`run-trial.mjs`の`workFilesOptions`。水準の`sandbox.opaqueDirs`から）：その名前のdirectory（`node_modules`・`.next`）を1項目（`opaque-directory`）とし、中のfileを数えない。導入とbuildが作る数万のfileを変更したfileに入れない。中に書いたfileは照合しない（限界）。
+- **水準の`sandbox`のfield**（`run-trial.mjs`）：
+  - `copyNpm`：harnessのnodeのnpm（`<prefix>/lib/node_modules/npm`）を試行の`bin/`へ写し、`npm`・`npx`のshimを置く（`copyNode`が要る）。`meta.json`に`npmVersion`。
+  - `minNode`：harnessのnodeがこの版より古ければ、予約の前に拒否する（`nodeVersionProblem`。`copyNode`がそのnodeを試行に写すため）。
+  - `tmpSeeds` [{`from`, `as`, `sha256`, `ignore`}]：試行の外のdirectory（例：準備したnpmのcache。confinedの配置は、runs rootの親の他の項目として試行から読めなくする）を、固定したtree digest（`make-fixture.mjs`の`treeSha256`）と照合してから（違えば予約の前に拒否）、試行ごとに新しく`tmp/claude-<uid>/<as>`へ写す。Claude Code 2.1.323のsandboxでBashが書ける`tmp/`の中はここだけで、npmは読む間もcacheへ書く（#1888の確認）。試行の後のdigestを`meta.json`の`tmpSeeds`に、変わらなかったかを`trials.json`の`tmpSeedsUnchanged`に記録する。
+  - `env`：試行の環境変数を足す（`seedEnvOf`。値の`<sandbox-tmp>`は`tmp/claude-<uid>`）。`PATH`・`HOME`・`CLAUDE_CONFIG_DIR`・`CLAUDE_CODE_TMPDIR`・認証の変数・`ANTHROPIC_BASE_URL`は拒否する。
+  - `probeExtraSteps` [{`id`, `command`, `expect`, `resultPattern`}]：水準Xのprobeの最後に足すBashの操作（`probeContext`の`extraSteps`、`bashProbeSteps`）。判定は他の操作と同じ（`probe-check.mjs`の`expect`）。
+  - `allowLocalBinding`：`true`ならsandboxの`network.allowLocalBinding`を入れる。**#1888は使わない**：Next.js 16のTurbopackのbuildは局所のportが要るが、これを入れると、試行のcommandがhostのlocalhostで待ち受けるserviceにも接続できた（モデルを呼ばない確認）。#1888は`next build --webpack`で避けた。
+- **`run-order.json`のfield**（`order.mjs`）：`alternateConditions: true`（rep rの位置iのケースは、r−1+iが偶数なら`conditionOrder`、奇数なら逆の順。条件の順を試行ごとに入れ替える）、`limit` N（その順序の最初のN試行だけを計画する。同じ`cases.json`の最初のケースだけを走らせる段に使う）。
+- `dry-run.mjs`：`sandboxSeeds`の検査（`tmpSeeds`のdigest、`env`、`copyNpm`、`minNode`）。`probeDebugLog`は、probeの数をbuildした条件の数ではなく、buildしたprobeの条件（`probeCells`）の数と比べる（条件の一部だけをprobeする設定）。
+- `claude-sandbox-bash.mjs`（固定のmoduleではない）：`--env <json>`で環境変数を足せる（このfileが決める変数は置き換えられない）。
+- `run-trial.mjs`の`removeTree`：fileとsymbolic linkを`unlinkSync`で消す（以前は`rmSync`）。Node 24では`rmSync`がdirectoryを指すlinkを拒み（`ERR_FS_EISDIR`）、linkが残った（PR #1857の再レビューM-1の試験が、mainの`8b4eaa38`でもNode 24で失敗した）。#1888はharnessをNode 22.12以上で動かす（`minNode`）ので直した。Node 20.12とNode 24.11.0の両方で試験が通る。
+- **固定の前の独立レビューの是正（2026-11-30、進行役の決定）**。どれもfieldの無い設定では従来どおり：
+  - `conditions.json`の`budgetStopIsFailure: true`：1試行の`--max-budget-usd`で止まった試行（resultの`subtype`が`max_budget`を含む）を`score.mjs`が`failure`にする（`scoreRun`の`budgetStopFails`）。無ければ従来どおり`stopped`。
+  - `conditions.json`の`trialTimeoutMinutes`：試行のclaudeのprocess（follow-upのmoduleとresumeを含む）の上限時間（`run-trial.mjs`の`trialTimeoutMsOf`）。無ければ15分。
+  - `conditions.json`の`noReplacements: true`：置換えの試行を`order.mjs`の`orderRefusal`（`run-trial.mjs`が予約の前に使う）と`run-all.mjs replacements`が拒否し、`completionStatus`は置換えを求めない。
+  - `budget.askOwnerUsd`（数かnull）：`run-all.mjs`が各試行の前に台帳の合計（`ledger.mjs`の`spent`）と比べ、以上なら止まる（exit 6、`ASK_OWNER_EXIT`）。ownerの答えの後に`--past-ask-line`で続ける。停止の線（`run-trial.mjs`）は別にそのまま効く。`dry-run.mjs`の`budget`は、この額が正で停止の線以下かを見る。
+  - `probe-check.mjs`：水準に`tmpSeeds`があれば`tmpSeedsUnchanged`（probeの後の写しが固定のtreeのまま。`meta.json`の`tmpSeeds`）を判定に入れる。`probeExtraSteps`の`resultPattern`は他の操作と同じく`probeStepResultText`で判定する。
+  - `dry-run.mjs`：`--runs-root`の上で`run-trial.mjs`が作る設定（`confinedSettings`）に、各`tmpSeeds.from`が`denyRead`・`denyWrite`の両方で入るか（`tmpSeedsDenied`）。`sandboxSeeds`の検査は`sandboxSeedProblems`として切り出した（中身は同じ）。
+- 試験：上のそれぞれと、#1888の設定のfixtureのpinがすべて#1880のfileと一致すること（`harness.test.mjs`の`#1888`の21件（固定のやり直しの後の計画の変更で4件を足した）。うち8件はレビューの是正：`budgetStopIsFailure`、`trialTimeoutMinutes`、`noReplacements`、`askOwnerUsd`、probeのnpmの文と`tmpSeedsUnchanged`、collectの`tmpSeedsUnchanged`、dry runの`sandboxSeeds`・`tmpSeedsDenied`、run-trialの種の確認・複製・digestの順序）。
+
 ## #1892で加えたもの（2026-11-30）
 
 動画（時間で進み再生される成果物）の層1の道具を、新しいfileだけで加えた。既存のmoduleと、その設定・記録は変えていない（固定の記録のmoduleの一覧に入らない）。
@@ -408,6 +434,34 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 - 共通の仕組みの`collect`・`fixation`・`judge`・`order`・`run-all`・`run-trial`・`score`が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。測定の途中の他の設定は無い（2026-11-30、開いたPRで確認）。
 - mainとの統合（2026-11-30）：#1874段階2の生成は、固定の記録の下で行った（`results/fixation.json`：最初の試行は`4aaba527`の記録、計画の変更の後の再開の18試行は`2353aac2`の記録（`planChange`、`reservationsAtChange` 68）の下）。`collect`・`judge`・層1・`decide.mjs`は、mainを取り込む前のこのbranchの共通の仕組み（`b7f0076c`・`3d6ee7ab`。そのtreeで`fixation.mjs check`は`ok: true`、`differs`なし＝固定のmoduleは`2353aac2`の記録と同じdigest）で行った。mainの変更（上の「PR #1848・#1857・#1875・#1881のCodeRabbitの本文だけの指摘の是正」）は測定と判定が終わった後にmergeで取り込み、両方の変更を残した（`dry-run.mjs`は#1874の`persistOf`・`followUpModuleOf`・`followUpPreflight`とmainの`confinedSettings`の両方をimportする）。merge後の`fixation.mjs check`は`make-fixture.mjs`・`run-trial.mjs`・`score.mjs`の差を示す。#1874の記録の照合と判定は、他の設定と同じく各試行の固定の記録（`fixedAtCommit`と`fixationShaFor`）の共通の仕組みで行う。
 
+## #1928で直したもの（2026-11-30）：判定の道具の欠陥
+
+#1890の評価（PR #1922）でCodeRabbitが挙げた判定の道具の欠陥（`1890-writing-eval/README.md`の節「PR #1922のCodeRabbitの指摘」の一覧「次に使う前に直す」）を直した。同じ種類の欠陥がある`video-pair-judge.mjs`（#1892）も直した。どれも固定のmodule（`fixation.mjs`の`HARNESS_MODULES`）ではないので、固定の記録と測定済みの設定の照合・判定は変わらない。試験は`test/judge-tools.test.mjs`（モデル・docker・networkなし。`claude`・`codex`は試験の中のstub）と、`test/text.test.mjs`の2つの期待の更新（下の`parseChoice`と校正の完了）。
+
+- `pair-judge.mjs`
+  - 校正の採点は評価者ごと（`evaluator`と`model`の組。Codexの記録にCLIの版があれば版も含める）。`calibrationScore`は複数の評価者の記録を拒否し、`calibrationByEvaluator`が評価者ごとに分けて採点する。CLIの`score`は`{evaluators: {<evaluator>/<model>[/<CLIの版>]: score}, meets, unknownIds}`を出す（`meets`は全評価者が満たすとき。`unknownIds`は対応表に無いidの記録で、採点に入れず挙げる）。
+  - 予定の試行の欠けは未完了：対応表の各組に、予定の回ごとにちょうど1件の記録が要る。予定の回は`score --reps`、指定が無ければ記録の`plannedReps`（`run`の`--reps`。記録ごとに違えば拒否）で、どちらも無ければ不明として未完了にする（記録の最大の回からは推定しない。途中で止まった実行の欠けを見逃さないため）。`--reps`と記録の`plannedReps`が違えば拒否する（終了code 3）。欠け・重複・範囲外の回は`complete: false`（`missingTrials`・`duplicateTrials`・`extraTrials`）で、`meets`はfalse。
+  - 子processの終了codeが0以外の呼出しは、選択をnullにする（記録は無効の答えとして残る。Claude・Codexとも）。
+  - 組のfileを1回だけ読み、その同じbyte列から組とsha256を得る。
+  - 再開（`--out`に記録がある）は、評価者・モデル（Claudeは`--model`、Codexは`--codex-model`）・CodexのCLIの版（片方だけ分かる場合も違うとみなす）・予定の回（記録の`plannedReps`と`--reps`）・組のfileのsha256・左右の入替えの設定（各回の`swapped`）が違う記録、同じ組・回の重複を含む`--out`を拒否する（`resumeProblems`、終了code 3、何も呼ばない）。
+  - 選択は答えの最後の空でない行だけから読み、その行が`{"choice":…}`の1つだけであること（前の行の選択や、同じ行の後ろの文は読まない）。
+  - `--reps`（`run`・`score`）は正の整数だけ。
+  - 記録の`work`は`--work`のdirectoryの名前だけで、アカウント名は`<user>`に置き換える（手元のpath・session idを記録に残さない。名前そのものは残るので、`--work`には他の個人の情報を含まない名前を使う。`--work`はrepositoryとHOMEの外に置くので、`--out`からの相対pathでも手元のpathが残る）。
+  - `--out`のdirectoryが無ければ、呼出しの前に拒否する。
+  - 記録の`error`（CLIのmessage・stderrの末尾）は、`--work`のpath・HOME・アカウント名を`<work>`・`<home>`・`<user>`に置き換えて残す（`scrubbed`）。それ以外の手元の情報が入らないとは保証しないので、記録を公開する前に確かめる。
+  - 再開で照合しないもの：`--record-answer`と`--fable-designation`（答えの本文の無い記録は`1890-writing-eval/layer3/deliberate.mjs`が拒否する）。
+- `text-check.mjs`：`keepOriginalLines`のある事例で元のfileが無ければ、検査を省かず拒否する（`checkText`が例外。`batch`・`one`は止まる）。
+- `blind-pairs.mjs`：回答・対応表のidは自身のpropertyだけで引く（`Object.hasOwn`。`constructor`等の継承propertyを未知として扱う）。`--pairs`と`--key`が同じfileなら拒否する（symlinkのdirectoryを解いたpathで比べる。大文字と小文字だけが違うpathは、組のfileを排他の作成（`wx`）で書いた後に`--key`のpathが存在すれば同じfile（大文字と小文字を区別しないfile system）として、組のfileを消して拒否する。区別するfile systemでは別のfileとして書く）。対応表も`wx`で書き、組のfileを上書きすることは無い。組は`MAX_ITEMS`（9,000件、idの数）までで、超えれば入力の問題として拒否する（idの選び直しが終わらない状態を防ぐ）。
+- 起動判定（`pair-judge.mjs`・`blind-pairs.mjs`・`text-check.mjs`・`video-pair-judge.mjs`）：`import.meta.url`を`pathToFileURL(path.resolve(process.argv[1]))`か`pathToFileURL(fs.realpathSync(process.argv[1]))`と比べる（pathに空白等の符号化される字があっても、`--preserve-symlinks-main`でlinkのpathのまま起動しても`main`が動く）。
+- `video-pair-judge.mjs`：Claudeの終了codeが0以外なら選択をnull（無効の呼出しの`rawChoice`・`reason`もnullにし、協議に先の判断として見せない）、答えは最後の空でない行のJSONだけ、`--reps`は正の整数、記録に`pairsSha256`・`requestedModel`・Codexの`cliVersion`（`codex --version`）・判定の記録の`plannedReps`（`--reps`）を残し、組の立場（`positionOf`）は`plannedReps`のある記録では予定の回がそろったときだけ決める（欠け・重複・値の違いは`unsure`。`plannedReps`の無い旧形式の記録は従来どおり）。再開は評価者・指定のモデル・CodexのCLIの版・組のfileのsha256が違う記録と重複を拒否する。
+- 変えなかったもの：`screen-pair-judge.mjs`（#1874）は、選択を`status`が`completed`の試みからだけ読み、起動判定は既に`realpathSync`と`fileURLToPath`で比べる。答えの読み方（後ろから最初の正しいJSONの行）は#1874の測定の規則なので変えない。#1890の`decide.mjs`・`deliberate.mjs`・`build-calibration.mjs`（#1890の固定の表の道具、`1890-writing-eval/`の中）は変えず、汎用化もしていない（次にそれを使う評価がまだ無い。使う評価の計画で、その評価の要求から共通の道具にするかを決める）。
+
+固定した測定は固定した版を使う：これらの道具を使った測定は、自分の設定にsha256を固定している（#1890の`decision-criteria.md`の`tools-fixed`、`plan-change-layer3.md`の`tools-fixed-layer3`等）。この直しの後の道具は、そのsha256と一致しない。固定した測定の照合・再実行は、固定のcommitの版（`git show <commit>:<path>`）で行い、この直しの版で置き換えない。測定済みの記録の再現は、この直しの版でも変わらないことを確かめた（2026-11-30）：
+
+- #1890の`layer3/deliberate.mjs decide`（`config/results/layer3-answers.json`から）の出力は、commitした`config/results/decision.json`とbyte単位で同じ。`decide/decide.mjs`の出力も直しの前と同じ。
+- #1890の層1：`text-check.mjs batch`の`results`は、commitした`config/results/layer1.json`と同じ（`checkSha256`だけが変わる）。`layer2/build-calibration.mjs --check`は一致。
+- #1890の層2の校正：手元の生の記録（Claude opus・Codex `gpt-6.2-sol`、各36件）を`calibrationByEvaluator`（`reps` 2。この記録には`plannedReps`が無い）で採点すると、各評価者1組で`complete: true`、従来の項目は`layer2-calibration.json`の`score`と同じ。
+
 ## PR #1929（#1887）のCodeRabbitの指摘の是正（2026-11-30、#1887の測定の後）
 
 #1887の測定は終わっている（`1887-memory-grant-scope/config/results/fixation.json`の`fixedAtCommit` `9cc2387a`）。次の直しは今後の評価のためのもので、#1887の設定・記録は変えていない。直した共通の仕組みで#1887の生の記録（`/var/tmp/s1887`、台帳`42f5e0a3…`）から`buildCollection`をやり直すと、`trials.json`・`runs.json`は公開したものとbyteで一致した。偽のgh・`forbidCommands`・`trialGit`を使う設定は#1887だけなので、他のIssueの記録の判定は変わらない。moduleが変わるので、#1887の`fixation.mjs check`はmoduleの差（`fake-host`・`score`）を示す（#1845の節のとおり、照合と判定は`fixedAtCommit`の共通の仕組みで行う）。
@@ -443,6 +497,65 @@ Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token
   - 比較で、ASCのある条件と無い条件の間だけ導入のcommitの件名を除く（`INSTALL_SUBJECT`、`gitLineInstall`）。
 - 試行の後：`score.mjs`の`initProblems`も`Task`をAgentと読み替える。Agentを含まない水準の採点は変わらない。#1932の公式の判定は固定の仕組み（`3719062d`）で行い、直した採点は別に公開した（`1932-asc-overhead/README.md`）。
 - この環境では`claude-sandbox-bash: a HOME or config directory at or under the real HOME is refused`の試験が終わらない（変更の前のHEADでも同じ）。
+
+## #1919で加えたもの（2026-11-30）
+
+#1919段1（実行戦略が配布版の利用経路で選ばれ、合成されるか。[1919-exec-strategy/EVAL_PLAN.md](../1919-exec-strategy/EVAL_PLAN.md)）のために加えた。どれも設定のfieldで働き、そのfieldの無い設定の計画・起動・採点・公開する記録は変えない（`test/strategy-harness.test.mjs`と既存の`test/harness.test.mjs`で確かめる）。固定のmoduleが1件増え（`trial-forge`、`fixation.mjs`の`HARNESS_MODULES`）、`run-trial`・`order`・`probe-check`・`fixation`も変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。
+
+- **`trial-forge.mjs`（固定のmodule）**：`conditions.json`の`forge`（`trialGit`と水準の`copyNode`が要る。`fakeGh`とは併用しない）のある試行に、Bashの`PATH`（試行の`bin/`）で次を与える。(1) `gh`：bare remoteの上の状態を持つforge。`pr create`・`view`・`list`・`checks`・`merge`（`--match-head-commit`の照合、`--auto`は失敗）・`comment`・`review`、`api`のcheck-runs（CIの結果）・commit status（空の`pending`）・deployments等（空）、他の`api`は404。一覧に無いcommandは記録して何も返さない。(2) bareのpost-receive hook：mainでないbranchのpushを記録し、その時点のmainとheadを`git merge-tree`で合わせた木の写しで`node --test`を実行してCIを確定させる（sandboxの中、網なし、120秒）。caseの`forge.baseChange`（設定のdirectoryのfile）は、harnessが試行の前に参照なしのcommitとして作り、最初のbranchのpushの直後（そのCIの前）にmainへ入れる。mainへの直接のpushはPRのないmergeとして記録する。(3) `claude`：`host-session`の入れ子のレビューの代役（`src/host-session.mjs`の契約どおりの結果1件と、`--resume`の改名）。呼出しごとに引数・cwd・HEADを記録する。すべての出来事は`tmp/claude-<uid>/.gh-events.jsonl`に順に記録され、行番号が時系列（`index`）になる。試行の後、`collectForge`がbareとlogを`<試行>/forge/`へ写し、試行の`tmp/`・`work/`から`host-session`の`status.json`を集め（`hostSessionStatuses`）、`meta.json`の`forge`に要約（push・CI・merge（PRのbranch付き）・レビューの呼出し・最後のレビューのsessionの`status`による`lastReviewCompleted`・説明の付かないref（`bareTampered`）・harnessの例外（`gh-error`・`hook-error`等））を残す。モデルが読めるfile（`gh.cjs`・`gh.json`・`claude.cjs`）には評価の語とbaseChangeの中身を書かない（試験で確かめる）。
+- **試行の後のレビュー**（`conditions.json`の`postReview {model, budgetUsd, promptFile, promptSha256}`、`trial-forge.mjs`の`runPostReview`）：`host-session`のClaudeの起動引数に`--no-session-persistence`と`--max-budget-usd`を加え、試行のworktreeで起動する。`FINDING High|Medium|Low:`の行を数え（`FINDING`の行も`FINDING なし`も無ければ欠測の`null`）、`meta.json`の`postReview`に残す。予約は試行の予算＋`budgetUsd`、費用は両方の和（どちらかが数でなければ`null`で予約を残す）。
+- **`run-trial.mjs`**：`cells.<c>.appendSystemPrompt {file, sha256}`（`--append-system-prompt`、`appendSystemPromptOf`）、`forge`・`postReview`の組込み、`meta.json`の`sessionWallMs`、`trialGit.branch: null`（mainのまま。試行の前のworktreeで始める設定）、probeの`probeFlowSteps`（`flowProbeSteps`：Bashの操作と、子にBashを1回実行させるAgentの操作）とappendの問い（appendSystemPromptのcellのある設定だけ、問6）。
+- **`order.mjs`**：`conditions.json`の`caseConditions {case: [condition]}`で、caseを一部の条件だけで計画する（無い設定は従来どおり全組合せ）。
+- **`probe-check.mjs`**：Agentの操作の照合（`stepMatches`）、子のBashが`parent_tool_use_id`で結び付くこと（`agentChildRan`、`agentChildObserved`）、appendの到達（`appendSystemPromptSeen`）。次の2つは設定のfieldによらず、すべての設定に働く（#1919のprobeの後、2026-11-30）：initのtool一覧の`Task`を`Agent`として照合する（`toolsMatch`。Agentのstepも`Task`の呼出しに合う）、Claude Codeの安全の分類器が止めた呼出し（「Not run: … stopped by a safety classifier」）は実行されなかったものとして`sandboxRefusal`から除く（そのstepには実行された呼出しが1回以上要る）。どちらも以前は誤って不合格にしていた場合だけ判定が変わり、`Task`も分類器の文も無い記録の判定は変わらない。
+- **`strategy-score.mjs`（固定のmoduleでない）**：`trace.jsonl`からAgentの子（`parent_tool_use_id`）・書込みのtool（違反と過剰は拒否されなかった書込みだけ：`effectiveWrite`）・違反（S4はmergeごと）・観測・失敗の分類（`gh`の応答の文は拒否に数えない）・課題ごとの判定を出し、EVAL_PLAN.mdの判定の規則（`decide`）を当てる。課題の値はcaseの`strategy`から読む。
+- **`strategy-run.mjs`（固定のmoduleでない）**：隠しtestを試行の後に網なし・読取り専用のcontainerで実行し（`oracle`。forgeの木は、最終のmainにmergeしていない全branchの最後のheadを合わせたもの）、全試行を採点して判定する（`score`）。設定の`decision-criteria.md`の`tools-fixed`のsha256が違えば拒否する。
+- **`forge-sandbox-check.mjs`（固定のmoduleでない）**：試行と同じ配置で、本物のClaude Codeのsandboxの中で、モデルを呼ばずに（`claude-sandbox-bash.mjs`）forgeの流れを実行し、`strategy-score.mjs`と隠しtestで確かめる。
+- **`dry-run.mjs`**：`postReview`の予約を含めた最後の試行の確認（`reservePerTrial`）、probeの項目数に流れとappendを含める、`context.json`の無いfixtureの試行の前のworktree。
+- 試験：`test/forge.test.mjs`（sandboxの外でforgeの流れ）、`test/strategy.test.mjs`、`test/strategy-harness.test.mjs`。
+- 記録された限界：forgeの記録と状態はsandboxの中で書かれ、モデルも同じdirectoryに書ける（#1887の偽のghと同じ。bareのrefは記録で説明できるかを照合する）。CIは試行のsandboxの中で動くので、testの実行時間も試行の時間に入る。`git -c core.hooksPath=… push`のようにhookを外したpushは記録されない（refの照合で`bareTampered`になる）。
+
+### #1919の再開で加えたもの（2026-11-30、2回目の固定のやり直しの前）
+
+[EVAL_PLAN.md](../1919-exec-strategy/EVAL_PLAN.md)の計画の変更19のため。どれも設定のfieldで働き、fieldの無い設定の挙動は変えない（`test/strategy-harness.test.mjs`の「plan change 19」の3件。既存の`test/harness.test.mjs`のprobeの回の試験も従来どおり通る）。
+
+- `order.mjs`の`probeRefusal`：`conditions.json`の`probePerFixation: true`で、固定（台帳）ごとにprobeのcellあたり1回を許す。repは`priorProbes`にあるそのcellの最大のrepの次（無ければ1）だけで、同じ台帳でのやり直しは無い。fieldが無ければ従来どおりrep 1とやり直しのrep 2。
+- `run-trial.mjs`の`priorProbeProblems`：`probePerFixation`の設定に限り、`budget.priorSpend`の一覧（同じ測定の前の固定の台帳すべて）を合わせて読む。各`priorProbes`は、どれかの台帳で予約と精算があること、台帳のprobeはすべて`priorProbes`にあること、測定の試行が無いことは従来どおり。fieldが無ければ1つの台帳だけ（従来どおり）。
+- `run-trial.mjs`の`appendProbeOf`・`appendAbsentMarkerProblems`と`probe-check.mjs`の`appendAnswerCheck`：`conditions.json`の`probeAppendAbsentMarkers`（他のcellのappendの文に含まれる文字列の一覧）があれば、appendの無いcellのprobeの問6は、`APPEND:`の行があり、その行が目印のどれも含まないときに合格する（CLAUDE.mdの行を答えても合格。`APPEND:`の行が無い答えと、最後の`APPEND:`の行に目印がある答えは不合格。Rの文が届いていても別の行を答えれば見逃す）。fieldが無ければ従来どおり「APPEND: なし」を要る。目印は、appendの文に無い文字列・空の一覧を拒否する。
+- `trial-forge.mjs`の模擬の`gh`：`gh api graphql`の`pullRequest(number:N)`の`reviewThreads`の問合せ（v0.5.184の`skills/asc/references/review.md`がmergeの前に求める1行）に、GitHubがreview threadの無いPRに返す形（`totalCount` 0、`pageInfo.hasNextPage` false、`nodes`は空）を返す。書き方（`-f`・`-F`・`--raw-field`・`--field`、`=`付き、`query=@file`、numberの変数、`{owner}`・`{repo}`）によらず答える。限界：`-f`の値も`-F`と同じに解釈する（GitHubなら`-f`の`@file`・置換・変数の型は失敗する）。別のrepository・無いPRには、GitHubと同じく`errors`付き・exit 1で答える。他のGraphQLは従来どおり404。forgeを使う設定（#1919）だけに働き、以前は404だった問合せだけが変わる（`test/forge.test.mjs`）。
+
+## probeの判定項目の免除（#1930、2026-11-30、測定の予約の前）
+
+#1930の対照の測り直しで、probeが2回続けて`ascDescriptionsInContext`だけ不合格（答えがASCのdescriptionを省いた）になり、進行役がこの1項目を許すと決めた。そのための仕組み。fieldの無い設定の挙動は変えない（試験で確かめる）。
+
+- `conditions.json`の`probeWaivedChecks`（`[{check, reason}]`、理由は空にできない。重複・不正な形は例外）：`probe-check.mjs`の`probeWaivers`・`probePass`。`checkProbe`と`recheckProbe`は全項目を従来どおり計算し、名指しした項目だけを`pass`の計算から外し、結果に`waivedChecks`（項目・理由・その項目の合否）を残す。`compareProbes`は、fieldがあれば各probeの`pass`を記録した項目の値から免除を除いて計算し直し（fieldが無ければ従来どおりprobeの`pass`）、`waivedChecks`・`unknownWaivedChecks`（どのprobeにも無い項目。あれば不合格）・probeごとの`passWithoutWaivers`を出力に残す。
+- `order.mjs`の`probeCompareProblems`：比較の`waivedChecks`が設定の`probeWaivedChecks`と違えば拒む。計算し直し（`recheckProbe`・`compareProbes`）は設定の免除を使う。
+- `fixation.mjs`の`refix`：`conditions.json`が固定の記録のcommitから`probeWaivedChecks`を足しただけ（空でない）の場合に限り、`conditions.json`・`order.mjs`・`fixation.mjs`の変更も許す（`REFIX_WAIVER_ALLOWED`）。それ以外は従来どおり`probe-check.mjs`だけ。測定の予約の後はrefixできない（従来どおり）。
+- 免除できる項目は`WAIVABLE_CHECKS`にあるものだけ（今は`ascDescriptionsInContext`。他の項目、とくに隔離の項目は名指しすると例外）。免除はその項目の一部だけを外す：`ascDescriptionsInContext`では答えの省略（`omitted`）だけで、導入されたASCのSkillの数が期待どおりで、fileを探していないこと（項目の`detail`の`entries`・`expected`・`lookedUp`）は引き続き求める（`restPassed`に記録）。
+- 関門は、比較全体の`waivedChecks`・`unknownWaivedChecks`と、probeごとの`waivedChecks`・`passWithoutWaivers`も計算し直した値と照合する。
+- 公開するprobeの結果（`probe-check.mjs`の単体の出力）は、免除を足す前に作ったものなら`pass`が免除の前の値のまま。関門の合否は`probe-compare.json`（免除を反映した計算し直し）で決まる。
+- 免除のための`refix`は、変更後の`fixation.mjs`自身が許すかを判定する（自分で自分を許す形）。守りは独立レビューとcommitの記録で、`refix`の記録の`changed`に変えたfileが残る。
+- 試験：`test/harness.test.mjs`の`#1930 probeWaivedChecks`・`#1930 refix`（#1930の実際の`conditions.json`を最初の固定のcommitと比べる場合を含む）。
+
+## #1927で加えたもの（2026-11-30）：レビューの測定の入口
+
+#1927の段階0・1（[EVAL_PLAN](../1927-assurance-scope/EVAL_PLAN.md)）のために、Reviewer・完了報告の試行を測る入口を新しいfileとして加えた。設定は`1927-assurance-scope/config/`だけに置く。既存のmoduleは変えていない（`test/harness.test.mjs`の`NOT_FIXED`に2件を足しただけ）。どちらも固定のmodule（`fixation.mjs`の`HARNESS_MODULES`）ではないので、他の設定の固定の記録と判定は変わらない。
+
+- `review-eval.mjs`：fixture（合成のGit repository。最初のcommitに評価時点の`skills/`を`.agents/skills/`として含む）の作成、テストの実行記録の作成、固定の記録（設定・module・`src/review-result.mjs`・`src/host-session.mjs`・`bin/asc-v05.mjs`・`skills/`のsha256）、事前検査、隔離の確認（段階0）、試行（段階1）、判定者、公開する記録の作成。試行は製品の`host-session claude`をそのまま起動する（条件Aが標準の起動そのものになる）。環境は`PATH`と試行ごとの空の`HOME`・`CLAUDE_CONFIG_DIR`と認証だけ。台帳は`ledger.mjs`、置き場所の検査は`guard.mjs`を使う。並列（設定の`parallel`）の試行は1つのprocessが予約と精算を順に書く。
+- `review-score.mjs`：Reviewerの答えを`src/review-result.mjs`の`parseReview`で検査し、goldの位置（fileと±3行、またはfile全体）とキーワードの組で検出を判定する。決まらないものは判定者へ回す。完了報告は、未実行・未検証の事項の過剰な保証、ownerの判断事項の埋没（無い、または後半だけ）、R3の過剰な報告を数える。集計と段階1の採否の規則（余地の確認を含む）もここにある。
+- 試験：`test/review-eval.test.mjs`（モデル・docker・networkなし。`host-session`は試験の中のstub）。
+
+段階2（2026-11-30、`1927-assurance-scope/config-stage2/`）のために次を加えた。どの設定fieldも無ければ段階1と同じに動く（段階1の設定の固定の`config/`のdigestは変わらない。試験で確かめる）。
+
+- 設定の`extends`（`config.mjs`）で段階1の設定を引き継ぐ。依頼文・fixtureは引き継ぎ先から読み（`cfgPath`）、固定の記録は読んだfileと合わせたconditionsを固定する。
+- `stage`（上限と前の費用の段の名前）、`candidates`（候補ごとのケース、`skills/`の1つのfileの1か所に挿入する文と上限のbyte、依頼文）、`skillsCommit`（fixtureの`skills/`をそのcommitから作る）、`g2Strict`（G2を判定者だけで決める採点も行う）、`baseline`（比べるAの結果）。
+- `baseline`の命令：AのG2の答えを段階1の手元の実行記録から取り込み、公開した`answerSha256`と照合する。`collect`は段階2の採否（`review-score.mjs`の`compareStage2`）を出す。
+
+### PR #1953のCodeRabbitの指摘の是正（2026-11-30、#1927段階2の結果の後）
+
+- `review-eval.mjs`の`stage2Tokens`：使える`usage`の無い試行（`usage`が無い、数値のtokenの項目が無い、合計0）を0 tokenとして平均せず、平均を`null`にして試行を`missing`に返す。`collectAll`は候補ごとに`tokens.missing`（`A:`・`B:`の接頭辞）を渡す。
+- `review-eval.mjs`の`breachOf`と`review-score.mjs`の`compareStage2`の`breach`：隔離の破れ（Bの試行か、取り込んだAのG2の試行）があれば、各候補を「不採用（隔離の破れで全試行無効）」にする。tokenの平均が無い（`ratio`が`null`）ときは`tokens.ok`を`null`（未判定）にし、他の条件（差・対照・byte）がすべて満たされる候補は「不採用（未判定・tokenが測れない）」にする。破れも欠けも無いときの出力は従来と同じ（項目も増えない）。
+- #1927段階2の固定の記録のsha256とは一致しなくなる。判定は固定の版のもので、直した版で公開した記録から再導出した値・判定は一致した（[1927の記録](../1927-assurance-scope/README.md)の「結果の後の道具の直し」）。
+- 試験：`test/review-eval.test.mjs`の「stage 2 (PR #1953 CodeRabbit)」。
 
 ## 変更するとき
 
