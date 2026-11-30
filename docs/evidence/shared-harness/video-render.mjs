@@ -173,7 +173,10 @@ async function main() {
     const {fps, durationSec} = obs.used, N = obs.n = Math.round(durationSec * fps);
     // 2-4. render and observe
     stage = 'render';
-    browser = await chromium.launch({args: ['--disable-gpu', '--font-render-hinting=none']});
+    // --run-all-compositor-stages-before-draw: a screenshot waits until every tile is rastered. #1892: on a busy host the
+    // second render of pages that are pure functions of time differed from the first (K-v1-1, B-v2-1), which the same
+    // pages did not show on a quiet host (checked: every frame, every 5th frame, twice, all equal), a tool defect.
+    browser = await chromium.launch({args: ['--disable-gpu', '--font-render-hinting=none', '--run-all-compositor-stages-before-draw']});
     const rec = {aborted: [], missing: [], allowed: 0, console: [], pageErrors: []};
     const p = await openPage(browser, job, obs.used, rec);
     Object.assign(obs, {clock: p.clock, renderAt: p.hasRenderAt});

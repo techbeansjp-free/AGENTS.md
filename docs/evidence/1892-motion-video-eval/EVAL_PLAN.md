@@ -89,7 +89,7 @@ Phase 0の8節は、Kのv1〜v4の12試行で「referenceが読まれたか」�
 
 ### 1. 層1の道具の時間の上限（停止の条件6の道具の直し）
 
-生成と並行して層1を試しにかけたところ（試し：K-v1-1、B-v1-1・B-v3-1）、共用のhost（並行する他の測定のcontainerを含む）で描画が遅く（1 frameの中央値545 ms、最大2.9秒）、(a) containerの上限（2分＋1.5秒/frame）でK-v1-1が時間切れ、(b) B-v3-1は1枚のscreenshotが15秒を超えて「描画の失敗」になった。どちらも生成物ではなく道具の上限による。直したこと（`video-layer1.mjs`の`timeoutFor`：5分＋5秒/frame、`video-render.mjs`：screenshot 120秒、`renderAt` 10秒、読込み60秒）。判定の閾値と項目は変えていない。試しの結果は判定に使わず、両条件の全試行を直した道具で1回だけかける（`video-layer1.mjs run --allow-unfixed`。`config/layer1.json`の`tools`は固定の時のsha256のままで、実際に使った道具のsha256は結果の`layer1.json`の`tools`に記録される）。直した道具で校正34件をかけ直し、結果を記録する。
+生成と並行して層1を試しにかけたところ（試し：K-v1-1、B-v1-1・B-v3-1ほか）、共用のhost（並行する他の測定のcontainerを含む）で描画が遅く（1 frameの中央値545 ms、最大2.9秒）、(a) containerの上限（2分＋1.5秒/frame）でK-v1-1が時間切れ、(b) B-v3-1は1枚のscreenshotが15秒を超えて「描画の失敗」になった。どちらも生成物ではなく道具の上限による。直したこと（`video-layer1.mjs`の`timeoutFor`：5分＋5秒/frame、`video-render.mjs`：screenshot 120秒、`renderAt` 10秒、読込み60秒）。さらに、生成の後に試しを続けたところ（K-v1-1・B-v2-1。どちらも`renderAt`が時刻だけの関数で、乱数・時計・animationを使わない）、`reproducible`が不合格になった。同じページを他の負荷の無い時に、1回目と同じ手順で2回（全frame・5 frameおき）描くと、どのframeも一致した。負荷の高いhostで、画面の一部のtileが描き終わる前に撮られた（推測）ことによる道具の欠陥とみて、Chromiumに`--run-all-compositor-stages-before-draw`（撮る前にすべての段を終える）を足した。判定の閾値と項目は変えていない。試しの結果は判定に使わず、両条件の全試行を直した道具で1回だけかける（`video-layer1.mjs run --allow-unfixed`。`config/layer1.json`の`tools`は固定の時のsha256のままで、実際に使った道具のsha256は結果の`layer1.json`の`tools`に記録される）。直した道具で校正34件をかけ直し、結果を記録する。
 
 ### 2. 層3をownerの盲検比較から、FableとCodexの協議に替える（ownerの決定）
 
