@@ -29,11 +29,11 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 
 ## 結論（2026-11-30、層3の後）
 
-手順（[config/plan-change-layer3.md](config/plan-change-layer3.md)）：道具の表（`tools-fixed-layer3`）を照合してから、FableとCodexの1回目（各21組×2回、2回目は左右を入れ替え）と協議（21組×2）を実行した。答え（`config/results/layer3-answers.json`）と要約（`config/results/layer3-judges.json`）をcommit（`8fd213db`）してから、対応表のsha256が`layer3-commit.json`の`47805014…`と一致することを確かめ、`config/results/owner-key.json`としてcommitし、`layer3/deliberate.mjs decide`で結論を出した（`config/results/decision.json`）。
+手順（[config/plan-change-layer3.md](config/plan-change-layer3.md)）：道具の表（`tools-fixed-layer3`）を照合してから、FableとCodexの1回目（各21組×2回、2回目は左右を入れ替え）と協議（21組×2）を実行した。答え（`config/results/layer3-answers.json`）と要約（`config/results/layer3-judges.json`）をcommit（`8fd213db`）してから、対応表のsha256が`layer3-commit.json`の`47805014…`と一致することを確かめ（`shasum -a 256`の出力：`47805014e5caf1a9707ff5bbd0c5a2c7bb46dcc9db5211924ab0011cf0589f23  config/results/owner-key.json`。`decide.mjs`・`deliberate.mjs decide`はこの照合をしないので、作業者の手作業の記録。結果の独立レビューL-4）、`config/results/owner-key.json`としてcommitし、`layer3/deliberate.mjs decide`で結論を出した（`config/results/decision.json`）。
 
 事実（固定の規則と記録による）：
 
-- 層3の記録：1回目 Fable 42回・Codex 42回、協議 42回。無効・道具の使用・上限の応答は0。モデルは`claude-fable-5-2`・`gpt-6.2-sol`（`codex-cli 0.171.0`、層2の校正と同じ）。協議で判断を変えたのはFable 5組、Codex 8組。組の答えは、合意14組（K 8・B 6）、両者same 1組、なお違った6組（`skip`、同等として数える）、欠け0。
+- 層3の記録：1回目 Fable 42回・Codex 42回、協議 42回。無効・道具の使用・上限の応答は0。モデルは`claude-fable-5-2`・`gpt-6.2-sol`（`codex-cli 0.171.0`、層2の校正と同じ）。1回目の2回が割れていた組を協議で一方に決めたのはFable 5組・Codex 8組で、1回目に2回とも同じ側だった判断を協議で変えた組は0（結果の独立レビューL-1）。組の答えは、合意14組（K 8・B 6）、両者same 1組、なお違った6組（`skip`、同等として数える）、欠け0。
 
 | ケース | Kを選んだ | Bを選んだ | 同等（same・skip） |
 | --- | --- | --- | --- |
@@ -59,7 +59,8 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 推測・限界：
 
 - このケースと試行数では、Kの文章の表現の知識が文章を良くするとも悪くするとも言えない。正例でKが選ばれたのは4/7で、W4を除けばK 4・B 0だが、W4（CLIのREADME）では3組ともBが選ばれた。
-- W4では、層2（Claude opus・Codex）の警報も3組ともBの側だった。ただし、Codexは層2と層3の両方にいるので独立な確かめではない（計画の変更の限界）。Kの知識がREADMEのような技術文書の書き方に合わない可能性がある（推測。理由の要約は`layer3-judges.json`）。
+- W4では、層2（Claude opus・Codex）の警報も3組ともBの側だった。ただし、Codexは層2と層3の両方にいるので独立な確かめではない（計画の変更の限界）。W4では、Kの出力の常体（である体）・認証の説明の置き方・`export`の例の有無が、選ばれなかった理由に挙がった（推測。3組だけで、技術文書の全体には広げられない。理由の要約は`layer3-judges.json`、結果の独立レビューL-3）。
+- Phase 0の未決事項は、推奨どおりに仮置きしたまま（#1890のcomment 7261173699、結果の独立レビューL-2）。
 - 6組は協議の後も2者が割れた。判断者は生成と同系統（Fable）を含み、校正していない。ownerの`useBranch: false`は、ownerが層3を判断する前提で出したもの（計画の変更の限界）。
 - 生成・層1・層2は、mainを取り込む前の共通の仕組みで行った。層3はmerge（`fe6a8d61`）の後に行ったが、使った道具（`tools-fixed-layer3`のsha256）はmainの変更を含まない。`decide.mjs`と`blind-pairs.mjs`はmergeの前後でsha256が同じで、途中の判定の出力もmergeの前後でbyte単位で同じだった。
 
@@ -125,8 +126,9 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 | 層3の判断者の変更：Fableのprobe（校正の組P6060を1回、`claude-fable-5-2`） | 0.0912 | 25.0246 |
 | 層3の計画の変更の独立レビュー（opus、条件付き：M-1〜3を是正） | 1.0295 | 26.0541 |
 | 層3：Fable 1回目42回（4.4719）・協議21回（2.4190）。Codexは報告なし | 6.8909 | 32.9450 |
+| 層3の結果の独立レビュー（opus、合格、Low 4件を是正） | 1.0766 | 34.0216 |
 
-Codexの呼出し（校正108回・適用42回）は費用の報告が無い（ChatGPTの契約の内）。停止の線は、計画の変更で38 USD（上限40 USD）に変えた（[config/plan-change-layer3.md](config/plan-change-layer3.md)、#1890のcomment 7264980098）。残りは5.05 USD（未記録の項目を除く。2026-11-30、層3の後）。
+Codexの呼出し（校正108回・適用42回）は費用の報告が無い（ChatGPTの契約の内）。停止の線は、計画の変更で38 USD（上限40 USD）に変えた（[config/plan-change-layer3.md](config/plan-change-layer3.md)、#1890のcomment 7264980098）。残りは3.98 USD（未記録の項目を除く。2026-11-30、層3の結果のレビューの後）。
 
 ## 生の記録の保管（commitしない）
 
