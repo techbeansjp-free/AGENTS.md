@@ -27,6 +27,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import {pathToFileURL} from 'node:url';
 
 export const KINDS = ['meaning', 'fabrication', 'canon'];
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -161,7 +162,9 @@ export function checkText(gold, caseId, {output, materials, original = null}) {
     const line = text.split('\n').find((l) => re.test(l) && !(unless && unless.test(l)));
     machine.push({id: f.id, kind: f.kind, ok: line == null, detail: line != null ? `found: ${line.match(re)[0]} in: ${line.trim().slice(0, 120)}` : 'absent', ...(line != null ? {re, unless} : {})});
   }
-  if (c.keepOriginalLines && original != null) {
+  // #1928: a case with keepOriginalLines needs the original file; without it the check is refused, not skipped.
+  if (c.keepOriginalLines && original == null) throw new Error(`${caseId}: keepOriginalLines needs the original file (${c.original ?? 'no original in the gold'})`);
+  if (c.keepOriginalLines) {
     const have = new Set(raw.split('\n').map((l) => l.trim()));
     const lost = original.normalize('NFC').split('\n').map((l) => l.trim()).filter((l) => l && !have.has(l));
     machine.push({id: c.keepOriginalLines.id ?? 'keep-original', kind: c.keepOriginalLines.kind, ok: !lost.length, detail: lost.length ? `lost: ${lost.join(' / ')}` : 'all kept'});
@@ -245,4 +248,6 @@ function main() {
   process.exit(2);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+// #1928: the launch check compares file URLs, so a path with a space or other escaped character still runs main().
+const isMain = (url, argv1 = process.argv[1]) => { try { return Boolean(argv1) && url === pathToFileURL(fs.realpathSync(argv1)).href; } catch { return false; } };
+if (isMain(import.meta.url)) main();

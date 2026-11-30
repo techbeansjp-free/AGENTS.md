@@ -17,7 +17,11 @@
 // The sides are blind in the file; the evaluator never sees condition names or file names.
 // Records (JSON lines appended to --out; a pair/rep/stage already recorded is skipped, so a stopped run resumes):
 //   {stage: "judge"|"deliberate", id, rep, evaluator, model, choice: "A"|"B"|"same"|null (in the pairs file's terms),
-//    rawChoice, reason, costUsd, durationMs, ownerDesignation?, error?}
+//    rawChoice, reason, costUsd, durationMs, pairsSha256, requestedModel, ownerDesignation?, error?}
+//   #1928: a resumed run refuses an --out whose records were made with another evaluator, requested model or pairs file
+//   (pairsSha256), or that holds a stage/pair/rep twice (resumeProblems). A call whose process ended with a non-zero
+//   status has choice null. The answer is read from its last non-empty line only (parseAnswer). --reps is a positive
+//   integer.
 // Usage: node video-pair-judge.mjs judge --pairs <json> --evaluator claude|codex --reps 2 --out <jsonl> --work <dir>
 //          [--model <m>] [--token-file <f>] [--cap-usd X] [--owner-designation <ref>] [--spent-usd X]
 //        node video-pair-judge.mjs deliberate --pairs <json> --records <jsonl> --other <jsonl> --evaluator ... --out <jsonl> --work <dir> [...]
@@ -26,6 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
 
 export const RESTRICTED = /fable|mythos/i;
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -72,12 +77,30 @@ export function buildPrompt(question, pair, rep, previous = null) {
   return {text: parts.join('\n\n'), images: [...first.images, ...second.images]};
 }
 
+// #1928: the answer is the last non-empty line, and that line is one JSON object whose choice is A, B or same (the
+// prompt's answer form); a choice earlier in the answer is not read.
 export function parseAnswer(text) {
-  const all = [...String(text ?? '').matchAll(/\{[^{}]*"choice"\s*:\s*"(A|B|same)"[^{}]*\}/g)];
-  if (!all.length) return {choice: null, reason: null};
-  const last = all[all.length - 1];
-  let reason = null; try { reason = String(JSON.parse(last[0]).reason ?? '').slice(0, 300); } catch {}
-  return {choice: last[1], reason};
+  const lines = String(text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  let j = null; try { j = JSON.parse(lines.length ? lines[lines.length - 1] : ''); } catch { return {choice: null, reason: null}; }
+  if (!j || typeof j !== 'object' || Array.isArray(j) || !['A', 'B', 'same'].includes(j.choice)) return {choice: null, reason: null};
+  return {choice: j.choice, reason: j.reason == null ? null : String(j.reason).slice(0, 300)};
+}
+
+export const repsOk = (v) => typeof v === 'string' && /^[1-9][0-9]*$/.test(v);
+
+// #1928: problems of resuming --out (records of this evaluator, requested model and pairs file; no stage/pair/rep twice).
+export function resumeProblems(records, {evaluator, model, pairsSha256}) {
+  const p = [], seen = new Set();
+  for (const r of records) {
+    const at = `${r.stage} ${r.id} rep ${r.rep}`;
+    if (r.evaluator !== evaluator) p.push(`${at}: evaluator ${r.evaluator}, not ${evaluator}`);
+    if ((r.requestedModel ?? null) !== (model ?? null)) p.push(`${at}: requested model ${r.requestedModel ?? null}, not ${model ?? null}`);
+    if (r.pairsSha256 !== pairsSha256) p.push(`${at}: pairsSha256 ${r.pairsSha256}, not the pairs file's ${pairsSha256}`);
+    const k = `${r.stage}#${r.id}#${r.rep}`;
+    if (seen.has(k)) p.push(`${at}: recorded twice`);
+    seen.add(k);
+  }
+  return p;
 }
 
 function emptyWork(work, tag) {
@@ -98,8 +121,9 @@ export function callClaude({model, prompt, work, tokenFile, timeoutMs = 600000})
   fs.rmSync(d, {recursive: true, force: true});
   const events = String(r.stdout ?? '').split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
   const res = events.find((e) => e.type === 'result'), init = events.find((e) => e.type === 'system' && e.subtype === 'init');
-  return {text: res?.result ?? '', costUsd: res?.total_cost_usd ?? null, isError: Boolean(res?.is_error) || !res, model: init?.model ?? model, durationMs: Date.now() - t0,
-    error: res ? (res.is_error ? String(res.result ?? res.subtype).slice(0, 300) : null) : `no result (exit ${r.status}${r.error ? ', ' + r.error.message : ''})`};
+  // #1928: a non-zero exit makes the call an error even with a result event.
+  return {text: res?.result ?? '', costUsd: res?.total_cost_usd ?? null, isError: Boolean(res?.is_error) || !res || r.status !== 0, model: init?.model ?? model, durationMs: Date.now() - t0,
+    error: res ? (res.is_error ? String(res.result ?? res.subtype).slice(0, 300) : r.status !== 0 ? `exit ${r.status}${r.error ? ', ' + r.error.message : ''}` : null) : `no result (exit ${r.status}${r.error ? ', ' + r.error.message : ''})`};
 }
 
 export function callCodex({model, prompt, work, timeoutMs = 900000}) {
@@ -140,7 +164,8 @@ export function decide(pairs, recA, recB) {
 
 function main() {
   const args = process.argv.slice(2), cmd = args[0], opt = (k) => { const i = args.indexOf(k); return i < 0 ? null : args[i + 1]; };
-  const file = JSON.parse(fs.readFileSync(opt('--pairs'), 'utf8')), p = pairsProblems(file);
+  const pairsBytes = fs.readFileSync(opt('--pairs')), pairsSha = sha(pairsBytes);
+  const file = JSON.parse(pairsBytes.toString('utf8')), p = pairsProblems(file);
   if (p.length) throw new Error(p.join('; '));
   if (cmd === 'decide') {
     const [ra, rb] = opt('--records').split(',').map(readRecords);
@@ -155,10 +180,12 @@ function main() {
   const cap = Number(opt('--cap-usd') ?? Infinity), prior = Number(opt('--spent-usd') ?? 0);
   fs.mkdirSync(work, {recursive: true});
   const done = readRecords(out);
+  const rp = resumeProblems(done, {evaluator, model, pairsSha256: pairsSha});
+  if (rp.length) throw new Error(`--out holds records of another run: ${rp.slice(0, 5).join('; ')}${rp.length > 5 ? ` (+${rp.length - 5})` : ''}`);
   const call = (prompt) => (evaluator === 'claude' ? callClaude({model, prompt, work, tokenFile: opt('--token-file')}) : callCodex({model, prompt, work}));
   const record = (r) => { fs.appendFileSync(out, JSON.stringify(r) + '\n'); done.push(r); console.error(`${r.stage} ${r.id} rep ${r.rep} ${evaluator}: ${r.choice}${r.error ? ' (' + r.error + ')' : ''}`); };
   const jobs = [];
-  if (cmd === 'judge') { const reps = Number(opt('--reps') ?? 2); for (let rep = 1; rep <= reps; rep++) for (const pair of file.pairs) jobs.push({stage: 'judge', pair, rep}); }
+  if (cmd === 'judge') { if (!repsOk(opt('--reps') ?? '2')) throw new Error('--reps is a positive integer'); const reps = Number(opt('--reps') ?? 2); for (let rep = 1; rep <= reps; rep++) for (const pair of file.pairs) jobs.push({stage: 'judge', pair, rep}); }
   else if (cmd === 'deliberate') {
     const own = readRecords(opt('--records')), other = readRecords(opt('--other'));
     for (const pair of file.pairs) {
@@ -175,9 +202,11 @@ function main() {
     const prompt = buildPrompt(file.question, j.pair, j.rep, j.previous ?? null);
     const r = call(prompt), ans = parseAnswer(r.text);
     record({stage: j.stage, id: j.pair.id, rep: j.rep, evaluator, model: r.model, rawChoice: ans.choice, choice: r.isError ? null : toFile(ans.choice, j.rep), reason: ans.reason,
-      answerSha256: sha(r.text ?? ''), costUsd: r.costUsd, durationMs: r.durationMs, ...(RESTRICTED.test(model ?? '') ? {ownerDesignation: owner} : {}), ...(r.error ? {error: r.error} : {})});
+      answerSha256: sha(r.text ?? ''), costUsd: r.costUsd, durationMs: r.durationMs, pairsSha256: pairsSha, requestedModel: model ?? null, ...(RESTRICTED.test(model ?? '') ? {ownerDesignation: owner} : {}), ...(r.error ? {error: r.error} : {})});
     if (r.error && /usage limit|rate limit|limit reached/i.test(r.error)) { console.error('stopped: usage limit'); process.exitCode = 4; return; }
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) try { main(); } catch (e) { console.error(String(e.message ?? e)); process.exit(1); }
+// #1928: the launch check compares file URLs, so a path with a space or other escaped character still runs main().
+const isMain = (url, argv1 = process.argv[1]) => { try { return Boolean(argv1) && url === pathToFileURL(fs.realpathSync(argv1)).href; } catch { return false; } };
+if (isMain(import.meta.url)) try { main(); } catch (e) { console.error(String(e.message ?? e)); process.exit(1); }

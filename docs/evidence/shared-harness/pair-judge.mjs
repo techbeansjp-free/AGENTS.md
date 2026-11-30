@@ -20,17 +20,23 @@
 // Pairs file: {schema: "asc-pairs/v1", question, pairs: [{id, brief, materials?, a, b}]}. The sides are already blind in
 // the file (blind-pairs.mjs or the calibration builder decides them); the evaluator never sees condition names.
 // Records (one JSON line per call, appended to --out; a pair/rep already recorded is skipped, so a stopped run resumes):
-//   {id, rep, evaluator, model, choice: "A"|"B"|"same"|null, answerSha256, costUsd, durationMs, usage, error?}
+//   {id, rep, evaluator, model, choice: "A"|"B"|"same"|null, answerSha256, costUsd, durationMs, usage, work, error?}
+//   #1928: a resumed run refuses an --out whose records were made with another evaluator, model, Codex CLI version,
+//   pairs file (pairsSha256) or swap setting, or that holds a pair/rep twice (resumeProblems). A call whose process ended
+//   with a non-zero status has choice null (the record stays, as an invalid answer). `work` is the --work directory
+//   relative to the directory of --out (no absolute local path in the record).
 // Usage: node pair-judge.mjs run --pairs <json> --evaluator claude|codex --reps N --out <jsonl> --work <empty-dir>
 //          [--model opus] [--token-file <path>] [--cap-usd X] [--swap-even-reps] [--codex-model <m>]
 //          [--fable-designation <ref>] [--record-answer]   (--record-answer keeps the answer text in the record, for a
 //          later step that needs the reasons; such records are raw outputs and are not published)   (a paid run also needs
 //          ASC_EVAL_ALLOW_PAID=1; claude needs --token-file and --cap-usd)
-//        node pair-judge.mjs score --records <jsonl> --key <json> [--out <json>]   (calibration, see calibrationScore)
+//        node pair-judge.mjs score --records <jsonl> --key <json> [--reps N] [--out <json>]   (calibration per evaluator,
+//          see calibrationByEvaluator; --reps is the planned reps, otherwise the most reps of any record)
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
 import {placementProblems} from './guard.mjs';
 import {REPO_ROOT} from './config.mjs';
 
@@ -53,11 +59,17 @@ export function buildPrompt(question, pair) {
   return parts.join('\n\n');
 }
 
-// The last {"choice": ...} object of the answer; anything else is null (an invalid answer, kept as a missing judgement).
+// #1928: the choice is the last non-empty line of the answer, and that line is exactly one {"choice": ...} object (the
+// prompt's answer form); anything else is null (an invalid answer, kept as a missing judgement). A choice object earlier
+// in the answer, or one followed by other text on the last line, is not read.
 export function parseChoice(text) {
-  const all = [...String(text ?? '').matchAll(/\{\s*"choice"\s*:\s*"(A|B|same)"\s*\}/g)];
-  return all.length ? all[all.length - 1][1] : null;
+  const lines = String(text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const m = /^\{\s*"choice"\s*:\s*"(A|B|same)"\s*\}$/.exec(lines.length ? lines[lines.length - 1] : '');
+  return m ? m[1] : null;
 }
+
+// #1928: --reps (and score --reps) is a positive integer written in digits; anything else is refused.
+export const repsOk = (v) => typeof v === 'string' && /^[1-9][0-9]*$/.test(v);
 
 export function pairsProblems(file) {
   const p = [];
@@ -79,10 +91,28 @@ export function pairsProblems(file) {
 //   pairHit     degraded pairs where every rep chose the original (the share of such pairs)
 //   reproducibility  pairs (all kinds) whose reps all gave the same valid choice, over the pairs with >= 2 reps
 //   controlFalse     control records that chose a side (not "same"): reported, not part of the minimum
-//   meets       hitRate >= 2/3 and reproducibility >= 0.5
-export function calibrationScore(records, key) {
+//   meets       hitRate >= 2/3 and reproducibility >= 0.5, and the planned trials are complete
+// #1928: the records are of one evaluator (evaluator and model; calibrationByEvaluator splits a mixed set, and a mixed
+// set is refused here), and every pair of the key has exactly one record for each planned rep 1..reps (reps: given, or
+// the most reps of any record of the key). A missing, repeated or extra trial makes the score incomplete
+// (complete: false, listed in missingTrials, duplicateTrials, extraTrials) and meets false.
+export const evaluatorOf = (r) => `${r.evaluator ?? ''}/${r.model ?? ''}`;
+export function calibrationScore(records, key, {reps = null} = {}) {
+  const inKey = records.filter((r) => Object.hasOwn(key, r.id));
+  const evaluators = [...new Set(inKey.map(evaluatorOf))];
+  if (evaluators.length > 1) throw new Error(`records of more than one evaluator (${evaluators.join(', ')}): score each evaluator alone (calibrationByEvaluator)`);
+  const planned = reps ?? inKey.reduce((n, r) => Math.max(n, Number.isInteger(r.rep) ? r.rep : 0), 0);
+  const missingTrials = [], duplicateTrials = [], extraTrials = [];
+  for (const id of Object.keys(key)) {
+    for (let rep = 1; rep <= planned; rep++) {
+      const n = inKey.filter((r) => r.id === id && r.rep === rep).length;
+      if (n === 0) missingTrials.push(`${id}#${rep}`); else if (n > 1) duplicateTrials.push(`${id}#${rep}`);
+    }
+  }
+  for (const r of inKey) if (!(Number.isInteger(r.rep) && r.rep >= 1 && r.rep <= planned)) extraTrials.push(`${r.id}#${r.rep}`);
+  const complete = planned >= 1 && !missingTrials.length && !duplicateTrials.length && !extraTrials.length;
   const by = new Map();
-  for (const r of records) { if (!key[r.id]) continue; if (!by.has(r.id)) by.set(r.id, []); by.get(r.id).push(r); }
+  for (const r of inKey) { if (!by.has(r.id)) by.set(r.id, []); by.get(r.id).push(r); }
   let deg = 0, hit = 0, degPairs = 0, pairHits = 0, repPairs = 0, same = 0, ctl = 0, ctlFalse = 0, missing = 0;
   for (const [id, rs] of by) {
     const k = key[id];
@@ -98,7 +128,36 @@ export function calibrationScore(records, key) {
   }
   const hitRate = deg ? hit / deg : 0, reproducibility = repPairs ? same / repPairs : 0;
   return {degradedRecords: deg, hits: hit, hitRate: Number(hitRate.toFixed(4)), degradedPairs: degPairs, pairHits, reproducibility: Number(reproducibility.toFixed(4)),
-    controlRecords: ctl, controlFalse: ctlFalse, missing, meets: hitRate >= 2 / 3 && reproducibility >= 0.5};
+    controlRecords: ctl, controlFalse: ctlFalse, missing, meets: complete && hitRate >= 2 / 3 && reproducibility >= 0.5,
+    plannedReps: planned, complete, missingTrials, duplicateTrials, extraTrials};
+}
+
+// #1928: one score per evaluator (evaluator/model) of a records set; meets only when there is a score and every one meets.
+export function calibrationByEvaluator(records, key, opts = {}) {
+  const groups = new Map();
+  for (const r of records) { if (!Object.hasOwn(key, r.id)) continue; const g = evaluatorOf(r); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); }
+  const evaluators = Object.fromEntries([...groups].map(([g, rs]) => [g, calibrationScore(rs, key, opts)]));
+  const all = Object.values(evaluators);
+  return {evaluators, meets: all.length > 0 && all.every((s) => s.meets)};
+}
+
+// #1928: problems of resuming --out: every record must be of this evaluator, model (claude: --model; codex:
+// --codex-model or null), Codex CLI version (when both are known), pairs file (sha256) and swap setting (swapped as
+// presented would give for its rep), and no pair/rep may be recorded twice.
+export function resumeProblems(records, {evaluator, model, pairsSha256, swap, cliVersion = null}) {
+  const p = [], seen = new Set();
+  for (const r of records) {
+    const at = `${r.id} rep ${r.rep}`;
+    if (r.evaluator !== evaluator) p.push(`${at}: evaluator ${r.evaluator}, not ${evaluator}`);
+    if ((r.model ?? null) !== (model ?? null)) p.push(`${at}: model ${r.model ?? null}, not ${model ?? null}`);
+    if (r.pairsSha256 !== pairsSha256) p.push(`${at}: pairsSha256 ${r.pairsSha256}, not the pairs file's ${pairsSha256}`);
+    if (r.swapped !== Boolean(swap && r.rep % 2 === 0)) p.push(`${at}: swapped ${r.swapped} does not match ${swap ? '' : 'no '}--swap-even-reps`);
+    if (cliVersion && r.cliVersion && r.cliVersion !== cliVersion) p.push(`${at}: cliVersion ${r.cliVersion}, not ${cliVersion}`);
+    const k = `${r.id}#${r.rep}`;
+    if (seen.has(k)) p.push(`${at}: recorded twice`);
+    seen.add(k);
+  }
+  return p;
 }
 
 export function claudeCommand(model, {fableDesignation = null} = {}) {
@@ -139,7 +198,8 @@ export function callOnce({evaluator, model, prompt, work, tokenFile, codexModel 
       const r = spawnSync(cmd, args, {cwd, env, input: prompt, encoding: 'utf8', timeout: 600000, maxBuffer: 1 << 26});
       let j = null; try { j = JSON.parse(r.stdout); } catch { /* invalid */ }
       const text = j?.result ?? '';
-      return {choice: j?.is_error ? null : parseChoice(text), answerSha256: sha(text), ...(recordAnswer ? {answer: text} : {}), costUsd: j?.total_cost_usd ?? null, usage: j?.usage ?? null,
+      // #1928: a non-zero exit (or no JSON, or is_error) leaves no choice.
+      return {choice: r.status !== 0 || !j || j.is_error ? null : parseChoice(text), answerSha256: sha(text), ...(recordAnswer ? {answer: text} : {}), costUsd: j?.total_cost_usd ?? null, usage: j?.usage ?? null,
         durationMs: Date.now() - t0, resolvedModel: j?.modelUsage ? Object.keys(j.modelUsage) : null, error: r.status !== 0 || !j || j.is_error ? `exit ${r.status} ${String(j?.result ?? r.stderr).slice(0, 200)}` : undefined};
     }
     if (evaluator === 'codex') {
@@ -149,7 +209,7 @@ export function callOnce({evaluator, model, prompt, work, tokenFile, codexModel 
       const text = fs.existsSync(last) ? fs.readFileSync(last, 'utf8') : '';
       const m = /^model:\s*(\S+)/m.exec(`${r.stdout}\n${r.stderr}`);
       const toolItems = codexToolItems(r.stdout);
-      return {choice: toolItems.length ? null : parseChoice(text), answerSha256: sha(text), ...(recordAnswer ? {answer: text} : {}), eventsSha256: sha(r.stdout ?? ''), toolItems, costUsd: null, usage: null, durationMs: Date.now() - t0, resolvedModel: m ? [m[1]] : codexModel ? [codexModel] : null,
+      return {choice: r.status !== 0 || toolItems.length ? null : parseChoice(text), answerSha256: sha(text), ...(recordAnswer ? {answer: text} : {}), eventsSha256: sha(r.stdout ?? ''), toolItems, costUsd: null, usage: null, durationMs: Date.now() - t0, resolvedModel: m ? [m[1]] : codexModel ? [codexModel] : null,
         error: r.status !== 0 ? `exit ${r.status} ${String(r.stderr).slice(-200)}` : toolItems.length ? `tool used: ${toolItems.join(', ')}` : undefined};
     }
     throw new Error(`evaluator ${evaluator}`);
@@ -165,14 +225,18 @@ function main() {
   const [mode, ...rest] = process.argv.slice(2);
   const opt = (k) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : null; };
   if (mode === 'score') {
-    const s = calibrationScore(recordsOf(opt('--records')), JSON.parse(fs.readFileSync(opt('--key'), 'utf8')));
+    if (opt('--reps') != null && !repsOk(opt('--reps'))) { console.error('refused: --reps is a positive integer'); process.exit(3); }
+    const s = calibrationByEvaluator(recordsOf(opt('--records')), JSON.parse(fs.readFileSync(opt('--key'), 'utf8')), {reps: opt('--reps') != null ? Number(opt('--reps')) : null});
     if (opt('--out')) fs.writeFileSync(opt('--out'), JSON.stringify(s, null, 1) + '\n');
     console.log(JSON.stringify(s, null, 1));
     return;
   }
   if (mode !== 'run') { console.error('usage: see the header of pair-judge.mjs'); process.exit(2); }
   if (process.env.ASC_EVAL_ALLOW_PAID !== '1') { console.error('refused: set ASC_EVAL_ALLOW_PAID=1 for a paid run'); process.exit(3); }
-  const file = JSON.parse(fs.readFileSync(opt('--pairs'), 'utf8'));
+  if (!repsOk(opt('--reps') ?? '1')) { console.error('refused: --reps is a positive integer'); process.exit(3); }
+  // #1928: the pairs file is read once; the pairs and their sha256 come from the same bytes.
+  const pairsBytes = fs.readFileSync(opt('--pairs'));
+  const file = JSON.parse(pairsBytes.toString('utf8'));
   const pp = pairsProblems(file);
   if (pp.length) { console.error(`pairs refused: ${pp.join('; ')}`); process.exit(3); }
   const evaluator = opt('--evaluator'), model = opt('--model') ?? 'opus', reps = Number(opt('--reps') ?? 1), out = opt('--out'), work = opt('--work');
@@ -187,7 +251,11 @@ function main() {
   const fableDesignation = opt('--fable-designation'), recordAnswer = rest.includes('--record-answer');
   if (evaluator === 'claude') claudeCommand(model, {fableDesignation});
   if (!out || !work || !fs.existsSync(work) || fs.readdirSync(work).some((f) => !f.startsWith('call-'))) { console.error('refused: --out and an empty --work directory are required'); process.exit(3); }
-  const pairsSha = sha(fs.readFileSync(opt('--pairs')));
+  const pairsSha = sha(pairsBytes);
+  const recModel = evaluator === 'claude' ? model : codexModel;
+  const rp = resumeProblems(recordsOf(out), {evaluator, model: recModel, pairsSha256: pairsSha, swap, cliVersion});
+  if (rp.length) { console.error(`refused: --out holds records of another run: ${rp.slice(0, 5).join('; ')}${rp.length > 5 ? ` (+${rp.length - 5})` : ''}`); process.exit(3); }
+  const workRel = path.relative(path.dirname(path.resolve(out)), path.resolve(work)) || '.';
   for (let rep = 1; rep <= reps; rep++) {
     for (const pair of file.pairs) {
       const done = recordsOf(out);
@@ -197,11 +265,13 @@ function main() {
       const shown = presented(pair, rep, swap);
       const res = callOnce({evaluator, model, prompt: buildPrompt(file.question, shown), work, tokenFile: opt('--token-file'), codexModel, fableDesignation, recordAnswer});
       if (res.error && usageLimited(res.error)) { console.error(`stopped: the evaluator reported a usage limit (${pair.id} rep ${rep} not recorded; a resumed run calls it again)`); process.exit(5); }
-      const rec = {id: pair.id, rep, evaluator, model: evaluator === 'claude' ? model : codexModel, ...(cliVersion ? {cliVersion} : {}), ...(evaluator === 'claude' && isFable(model) ? {fableDesignation} : {}), pairsSha256: pairsSha, work: path.resolve(work), swapped: shown.swapped, at: new Date().toISOString(), ...res, rawChoice: res.choice, choice: unswap(res.choice, shown.swapped)};
+      const rec = {id: pair.id, rep, evaluator, model: recModel, ...(cliVersion ? {cliVersion} : {}), ...(evaluator === 'claude' && isFable(model) ? {fableDesignation} : {}), pairsSha256: pairsSha, work: workRel, swapped: shown.swapped, at: new Date().toISOString(), ...res, rawChoice: res.choice, choice: unswap(res.choice, shown.swapped)};
       fs.appendFileSync(out, JSON.stringify(rec) + '\n');
       console.log(`${pair.id} rep${rep} ${evaluator}: ${res.choice ?? 'invalid'}${res.costUsd != null ? ` ${res.costUsd.toFixed(4)} USD` : ''}${res.error ? ` ERROR ${res.error}` : ''}`);
     }
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+// #1928: the launch check compares file URLs, so a path with a space or other escaped character still runs main().
+export const isMain = (url, argv1 = process.argv[1]) => { try { return Boolean(argv1) && url === pathToFileURL(fs.realpathSync(argv1)).href; } catch { return false; } };
+if (isMain(import.meta.url)) main();

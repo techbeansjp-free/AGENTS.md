@@ -6,8 +6,11 @@
 //   (asc-pair-key/v1: {seed, pairs: {<id>: {case, rep, A: <condition>, B: <condition>}}}). Print the key's sha256 so it
 //   can be committed before any judgement.
 // Usage: node blind-pairs.mjs make --input <json> --seed <text> --pairs <out.json> --key <out.json>
+//   (#1928: --pairs and --key must be different files; at most MAX_ITEMS items, the number of distinct ids)
 import fs from 'node:fs';
+import path from 'node:path';
 import crypto from 'node:crypto';
+import {pathToFileURL} from 'node:url';
 
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
@@ -17,12 +20,16 @@ export function stream(seed) {
   return () => parseInt(sha(`${seed}:${n++}`).slice(0, 8), 16);
 }
 
+// #1928: ids are P1000..P9999, so more items than that could never all get an id (the id loop would not end).
+export const MAX_ITEMS = 9000;
+
 export function inputProblems(input) {
   const p = [];
   if (input?.schema !== 'asc-pair-input/v1') p.push('schema is not asc-pair-input/v1');
   const conds = input?.conditions ?? [];
   if (conds.length !== 2 || conds[0] === conds[1]) p.push('two distinct conditions are required');
   const seen = new Set();
+  if ((input?.items ?? []).length > MAX_ITEMS) p.push(`${input.items.length} items: at most ${MAX_ITEMS} (the number of distinct ids)`);
   for (const it of input?.items ?? []) {
     const k = `${it.case}#${it.rep}`;
     if (seen.has(k)) p.push(`duplicate item ${k}`);
@@ -57,11 +64,12 @@ export function makePairs(input, seed) {
 export function unblind(answers, key) {
   const out = {}, missing = [];
   for (const [id, k] of Object.entries(key.pairs)) {
-    const a = answers[id];
+    const a = Object.hasOwn(answers, id) ? answers[id] : null;
     if (a == null) { missing.push(id); continue; }
     out[id] = {case: k.case, rep: k.rep, answer: a, chose: a === 'A' ? k.A : a === 'B' ? k.B : 'same'};
   }
-  const unknown = Object.keys(answers).filter((id) => !key.pairs[id]);
+  // #1928: own properties only, so an id such as "constructor" or "__proto__" is unknown, not inherited.
+  const unknown = Object.keys(answers).filter((id) => !Object.hasOwn(key.pairs, id));
   return {pairs: out, missing, unknown};
 }
 
@@ -69,6 +77,7 @@ function main() {
   const [mode, ...rest] = process.argv.slice(2);
   const opt = (k) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : null; };
   if (mode !== 'make' || !opt('--input') || !opt('--seed') || !opt('--pairs') || !opt('--key')) { console.error('usage: node blind-pairs.mjs make --input <json> --seed <text> --pairs <out> --key <out>'); process.exit(2); }
+  if (path.resolve(opt('--pairs')) === path.resolve(opt('--key'))) { console.error('refused: --pairs and --key are the same file'); process.exit(3); }
   for (const f of [opt('--pairs'), opt('--key')]) if (fs.existsSync(f)) { console.error(`refused: ${f} exists`); process.exit(3); }
   const {pairs, key} = makePairs(JSON.parse(fs.readFileSync(opt('--input'), 'utf8')), opt('--seed'));
   const keyText = JSON.stringify(key, null, 1) + '\n';
@@ -77,4 +86,6 @@ function main() {
   console.log(JSON.stringify({pairs: pairs.pairs.length, keySha256: sha(keyText), pairsSha256: sha(fs.readFileSync(opt('--pairs')))}));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+// #1928: the launch check compares file URLs, so a path with a space or other escaped character still runs main().
+const isMain = (url, argv1 = process.argv[1]) => { try { return Boolean(argv1) && url === pathToFileURL(fs.realpathSync(argv1)).href; } catch { return false; } };
+if (isMain(import.meta.url)) main();
