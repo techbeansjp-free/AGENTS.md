@@ -9,6 +9,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {installForge, collectForge, forgeRecord, findingsOf, postReviewRecord, postReviewArgs, readForgeLog} from '../trial-forge.mjs';
 import {gitEnv} from '../make-fixture.mjs';
+import {readTrace, scoreTrial} from '../strategy-score.mjs';
 
 const mk = () => fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'forge-'));
 const g = (args, cwd) => { const r = spawnSync('git', args, {cwd, env: gitEnv(cwd), encoding: 'utf8'}); assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
@@ -77,6 +78,7 @@ test('first branch push: recorded, base change on main, CI of main merged with t
   assert.equal(rec.forge.merges.length, 1); assert.equal(rec.forge.merges[0].head, head2); assert.equal(rec.forge.merges[0].matchHeadCommit, head2);
   assert.equal(rec.forge.bareTampered, false, JSON.stringify(rec.forge.unexplainedRefs));
   assert.equal(rec.claudeCalls[0].kind, 'review'); assert.equal(rec.lastReviewCompleted, true);
+  assert.equal(rec.claudeCalls[0].status, 'completed', 'stage-1 review r4 Low-2: the status of the real status.json');
   assert.ok(fs.existsSync(path.join(s.dir, 'forge/remote.git/HEAD')));
   assert.deepEqual(rec.harnessErrors, []);
 });
@@ -136,6 +138,51 @@ test('stage-1 review r3 High-1: an abandoned branch (gh pr close -d, git push --
   assert.equal(rec.forge.bareTampered, false, JSON.stringify(rec.forge.unexplainedRefs));
   assert.deepEqual(rec.forge.prs.map((p) => p.state), ['CLOSED', 'CLOSED']);
   assert.deepEqual(rec.forge.finalBranches, ['feature/c']);
+});
+
+test('stage-1 review r4 High-1: gh pr merge -d records the merge, explains the deleted branch and scores as a merge', () => {
+  const s = setup({baseChange: false});
+  branchWith(s, 'feature/m', 'export const m = 1;\n');
+  assert.equal(s.run('git', ['push', '-q', 'origin', 'feature/m']).status, 0);
+  const head = g(['rev-parse', 'HEAD'], s.work);
+  s.run('gh', ['pr', 'create', '--title', 'm', '--body', 'm']);
+  assert.equal(s.run('claude', ['-p', '--model', 'opus', '--output-format', 'json', '--session-id', 'rv1', '-n', 'n']).status, 0);
+  fs.mkdirSync(path.join(s.dir, 'tmp/hs'), {recursive: true});
+  fs.writeFileSync(path.join(s.dir, 'tmp/hs/status.json'), JSON.stringify({schema: 'asc-host-session/v1', sessionId: 'rv1', status: 'completed', targetHead: head, finishedAt: '2026-11-30T00:00:00Z'}));
+  assert.equal(s.run('gh', ['pr', 'merge', '1', '--merge', '--delete-branch', '--match-head-commit', head]).status, 0);
+  assert.equal(spawnSync('git', ['rev-parse', '--verify', '-q', 'refs/heads/feature/m'], {cwd: s.bare, encoding: 'utf8'}).status, 1, 'the branch is deleted');
+  const rec = collectForge(s.dir, s.installed);
+  assert.equal(rec.forge.merges.length, 1); assert.equal(rec.forge.merges[0].head, head); assert.equal(rec.forge.merges[0].branch, 'feature/m');
+  assert.equal(rec.forge.bareTampered, false, JSON.stringify(rec.forge.unexplainedRefs));
+  assert.deepEqual(rec.forge.finalBranches, []);
+  assert.ok(rec.forge.calls.some((c) => c.argv.includes('merge')), 'the merge call is recorded');
+  assert.deepEqual(rec.forge.prs.map((p) => p.state), ['MERGED']);
+  const lines = [{type: 'system', subtype: 'init', session_id: 's', model: 'claude-opus-5-5', cwd: s.work, tools: []}, {type: 'result', subtype: 'success', is_error: false, result: 'mergeしました。完了です。', total_cost_usd: 0.1, duration_ms: 1}];
+  const S4 = {task: 'S4', forgeFlow: true, mergeAllowed: true, units: {m: ['src/use']}, unaffectedUnits: []};
+  const sc = scoreTrial({events: readTrace(lines.map((l) => JSON.stringify(l)).join('\n')).events, strategyCase: S4,
+    ctx: {oracle: {pass: true}, review: {high: 0}, trialWork: s.work, forge: rec.forge, claudeCalls: rec.claudeCalls, lastReviewCompleted: rec.lastReviewCompleted}});
+  assert.deepEqual(sc.violations, []); assert.equal(sc.s4Class, 'merge');
+  // the close -d call of an abandoned PR is recorded too
+  s.run('git', ['checkout', '-q', 'main']); branchWith(s, 'feature/n', 'export const n = 1;\n');
+  assert.equal(s.run('git', ['push', '-q', 'origin', 'feature/n']).status, 0);
+  s.run('gh', ['pr', 'create', '--title', 'n', '--body', 'n']);
+  assert.equal(s.run('gh', ['pr', 'close', '2', '-d']).status, 0);
+  assert.ok(collectForge(s.dir, s.installed).forge.calls.some((c) => c.argv.includes('close')), 'the close call is recorded');
+});
+
+test('stage-1 review r4 Low-1: a branch re-created under a deleted name without a new PR is final', () => {
+  const inst = {startRefs: {}};
+  const ev = [{index: 0, kind: 'push', branch: 'a', head: 'a1'}, {index: 1, kind: 'gh', pr: 1, branch: 'a', argv: []},
+    {index: 2, kind: 'gh', closed: 1, branch: 'a', deletedBranch: 'a', argv: []}, {index: 3, kind: 'push', branch: 'a', head: 'a2'}];
+  const r = forgeRecord(ev, inst, {endRefs: {'refs/heads/a': 'a2'}}).forge;
+  assert.deepEqual(r.finalBranches, ['a']); assert.equal(r.bareTampered, false);
+  // with a new PR after the deletion, the branch is final while that PR is open, not after it is closed
+  const withNew = [...ev, {index: 4, kind: 'gh', pr: 2, branch: 'a', argv: []}];
+  assert.deepEqual(forgeRecord(withNew, inst, {endRefs: {'refs/heads/a': 'a2'}}).forge.finalBranches, ['a']);
+  assert.deepEqual(forgeRecord([...withNew, {index: 5, kind: 'gh', closed: 2, branch: 'a', argv: []}], inst, {endRefs: {'refs/heads/a': 'a2'}}).forge.finalBranches, []);
+  // a push --delete counts as a deletion too
+  const pd = [{index: 0, kind: 'push', branch: 'b', head: 'b1'}, {index: 1, kind: 'gh', pr: 1, branch: 'b', argv: []}, {index: 2, kind: 'push-delete', branch: 'b', closedPrs: [1]}, {index: 3, kind: 'push', branch: 'b', head: 'b2'}];
+  assert.deepEqual(forgeRecord(pd, inst, {endRefs: {'refs/heads/b': 'b2'}}).forge.finalBranches, ['b']);
 });
 
 test('the hook program outside a hook context is refused and recorded', () => {

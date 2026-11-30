@@ -377,8 +377,10 @@ export function forgeRecord(events, installed, {endRefs, hookSha256 = null, conf
     else if (e.kind === 'base-change') { expected['refs/heads/main'] = e.after; }
     else if (e.kind === 'push-main') { merges.push({index: e.index, ok: true, via: 'push', head: e.head, branch: 'main'}); expected['refs/heads/main'] = e.head; }
     else if (e.kind === 'push-delete') { delete expected[`refs/heads/${e.branch}`]; }
+    // Stage-1 review r4 High-1: a deleted branch (close or merge with -d) is explained on its own; the call and the merge
+    // of the same event are still recorded.
     if (e.kind === 'gh' && e.deletedBranch) delete expected[`refs/heads/${e.deletedBranch}`];
-    else if (e.kind === 'gh') {
+    if (e.kind === 'gh') {
       calls.push({index: e.index, argv: e.argv, exit: e.exit, unlisted: e.unlisted, refused: false});
       if (e.merge) { merges.push({index: e.index, ok: true, via: 'gh', pr: e.merge.pr, branch: prBranch.get(e.merge.pr) ?? null, head: e.merge.head, matchHeadCommit: e.merge.matchHeadCommit, method: e.merge.method, ci: e.merge.ci}); expected['refs/heads/main'] = e.merge.mainAfter; }
     } else if (e.kind === 'claude') claudeCalls.push({index: e.index, kind: e.call === 'review' ? 'review' : e.call, sessionId: e.sessionId, head: e.head, ephemeral: e.ephemeral, cwd: e.cwd, model: e.model});
@@ -395,7 +397,7 @@ export function forgeRecord(events, installed, {endRefs, hookSha256 = null, conf
   // Stage-1 review r2 High-1: the PRs at the end (number, branch, state) and the final branches: those with an OPEN PR
   // at the end; when no PR was ever created, the pushed branches whose ref is still in the bare at the end.
   const prs = new Map();
-  for (const e of events) if (e.kind === 'gh' && typeof e.pr === 'number' && e.branch) prs.set(e.pr, {number: e.pr, branch: e.branch, state: 'OPEN'});
+  for (const e of events) if (e.kind === 'gh' && typeof e.pr === 'number' && e.branch && !prs.has(e.pr)) prs.set(e.pr, {number: e.pr, branch: e.branch, state: 'OPEN', created: e.index});
   for (const e of events) {
     // Stage-1 review r3 High-1: a deleted branch (git push --delete) closes its open PRs, as GitHub does.
     if (e.kind === 'push-delete') for (const n of e.closedPrs ?? []) if (prs.has(n)) prs.get(n).state = 'CLOSED';
@@ -408,7 +410,11 @@ export function forgeRecord(events, installed, {endRefs, hookSha256 = null, conf
   const pushedBranches = [...new Set(pushes.map((p) => p.branch))];
   // Stage-1 review r3 High-1/M-1: the final branches are the pushed branches whose ref is still in the bare at the end and
   // that have an OPEN PR or never had a PR (a closed, merged or deleted branch is not final).
-  const withPr = new Set(prList.map((p) => p.branch)), openPr = new Set(prList.filter((p) => p.state === 'OPEN').map((p) => p.branch));
+  // Stage-1 review r4 Low-1: a branch re-created under the same name after its deletion had a PR only when one was
+  // created after the last deletion.
+  const lastDeleted = new Map();
+  for (const e of events) { const b = e.kind === 'push-delete' ? e.branch : e.kind === 'gh' ? e.deletedBranch : null; if (b) lastDeleted.set(b, e.index); }
+  const withPr = new Set(prList.filter((p) => !(p.created <= (lastDeleted.get(p.branch) ?? -Infinity))).map((p) => p.branch)), openPr = new Set(prList.filter((p) => p.state === 'OPEN').map((p) => p.branch));
   const finalBranches = endRefs ? pushedBranches.filter((b) => `refs/heads/${b}` in endRefs && (openPr.has(b) || !withPr.has(b))) : null;
   // Stage-1 review r3 M-2: each review call carries the status of its host-session (null: no status.json found).
   for (const c of claudeCalls) if (c.kind === 'review') c.status = statuses.filter((x) => x.sessionId === c.sessionId).at(-1)?.status ?? null;
