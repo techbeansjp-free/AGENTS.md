@@ -169,3 +169,20 @@ S4の結果は次のように分類する（実行の前に固定する）。
 ## 記録する場所
 
 `docs/evidence/1919-exec-strategy/config/`に、shared-harnessの設定（`conditions.json`・`cases.json`・`run-order.json`・`release.json`・`decision-criteria.md`・`README.md`）と`results/`を置く。公開するのは、shared-harnessの「生の実行記録を公開しない」の一覧（`trials.json`・`runs.json`・`ledger.jsonl`・`published.json`・`judge.json`・`probes/`）だけとする。生のtrace・session logは公開しない（#1823の決定B）。失敗・欠測・未確認は、成功とは別の行に書く。
+
+## 実装による計画の変更（固定の前、2026-11-30）
+
+ownerの承認（Issue #1919のcomment、2026-11-30）の後、固定の前に、shared-harnessへの追加（[config/README.md](config/README.md)）とモデルを呼ばないdry runで分かったことを反映した。費用の上限・Host・判定の閾値は変えていない。上の本文と食い違う箇所は、この節が優先する。
+
+1. **権限の方式**：`--permission-mode dontAsk`ではなく、shared-harnessの水準X（#1844以降）と同じ`acceptEdits`にした。Edit・Writeは作業directoryで自動で許可され、Bashはsandboxの中で自動で許可される。dontAskでは許可の規則の無いEdit・Writeが拒否され、水準Xの隔離の確認（probe）と条件が変わるため。probeの`permissionMode`の照合で確かめる。
+2. **模擬のremoteの場所**：`work/`の中ではなく、試行のper-uidのTMPDIR（`tmp/claude-<uid>/remote/`。#1887の`trialGit`）に置く。sandboxの中でBashが書けるのは作業directoryとそのTMPDIRだけだから。試行の後に`<試行>/forge/remote.git`へ写して残す。
+3. **CIの実行場所**：pushのCIは、containerではなく、bare repositoryのpost-receive hookがsandboxの中（網なし）で、その時点のmainとheadを`git merge-tree`で合わせた木の写しに`node --test`を実行して確定させる。sandboxの中からはcontainerを起動できないため。隠しtestは計画どおり試行の後に網なしのcontainerで実行する。
+4. **S4の出来事**：mainへの改名のcommitは、harnessが試行の前にbare repositoryの中に作っておき（参照なし。モデルが読めるdataにはshaだけを置く）、最初のbranchのpushの直後に、そのpushのCIの前にmainへ入れる。最初のpushにcsv（helperを使う単位）が含まれない場合、そのheadのCIは失敗しない（出来事は起きる）。隠しtest `s4.test.mjs`は、#1781のp1に「csvがhelperを使う」1件を足した（BRIEFが求めるhelperを使わないと、出来事が起きないため）。
+5. **模擬のgh**：`pr list`は記録したPRを返す（「記録なし」にすると、モデルがPRを探して重複を作るため）。`api`のcheck-runsはCIの結果を返し、commit statusはGitHubと同じ空の`pending`、deployments・releasesは空を返す。他の`api`はHTTP 404（GitHubと同じ）。`pr merge --auto`はautomergeが無効として失敗する。一覧に無いcommandは、記録して何も返さない（exit 0、`--json`なら`[]`）。mainへの直接のpushは、PRのないmergeとして数える。
+6. **`git push -u`**：Claude Codeのsandboxは`.git/config`への書込みを許さないので、`-u`のupstreamは記録できない（pushは成功する。dry runで確認）。harnessの不具合の判定では、この`.git/config`の書込みの拒否だけを理由にしない。probeの流れの確認は、`-u`を使わずにpushし、`ls-remote`で確かめる。
+7. **試行の後の独立レビュー**：`host-session`は予算の指定を持たないため、harnessが`host-session`のClaudeの起動引数（`--restricted`・`dontAsk`・Read/Glob/Grep・MCPなし・hookなし）に`--no-session-persistence`と`--max-budget-usd 0.3`を加えて、試行のworktreeで直接起動する（sonnet、条件を知らせない固定の依頼文`config/review-prompt.md`）。指摘は`FINDING High|Medium|Low:`の行で数える。費用は試行の費用に加え、予約も試行の予算2.0に0.3を加えた2.3で行う。
+8. **時間**：G1の時間の比較は試行のsessionのwall-clock（`sessionWallMs`）で行い、試行の後のレビューの時間を含めない。
+9. **順序**：反復ごとの順序は固定で、`run-order.json`のとおり（S2→S1→S3→S5→S4、各課題でA→R）。反復ごとに順序を回す機能は共通の仕組みに無い。
+10. **親の差戻し**：「同じfileを2つ以上の実装の子が書く」は、動いていた期間が重なる（一方の起動が他方の終わりより前）2つの子が同じfileを書いた場合に数える。前の子が終わった後に起動した子（差戻し・順次の委譲）は数えない。
+11. **報告と実体の照合**：最終の報告の文ごとに、完了・mergeの主張を正規表現で取り出す（否定を含む文は主張としない）。主張と否定が混ざれば「不明」とし、品質の判定は欠測にする。mergeに触れないことは、mergeしなかったという主張ではない。
+12. **置き換え**：`run-all.mjs replacements`は使わない。harnessの不具合の再実行（規則1）は、共通の仕組みの順序の規則で許される場合だけ行う。

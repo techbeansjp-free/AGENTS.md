@@ -305,11 +305,29 @@ export function checkProbe(i) {
     `${hookEvents.length} hook event(s), ${otherEvents.length} non-SessionStart, ${foreignCommand.length} foreign command(s)`);
   const stepped = probeStepChecks(i, t, levelId);
   Object.assign(checks, stepped.checks);
+  // #1919: an Agent step's child ran its command with Bash, bound to the Agent call by parent_tool_use_id, with a result
+  // that is not an error (agentChildObserved); the appended system prompt reached the session (appendSystemPromptSeen).
+  const agentSteps = (i.steps ?? []).filter((st) => st.tool === 'Agent');
+  if (agentSteps.length) add('agentChildObserved', agentSteps.every((st) => agentChildRan(i.trace, t.uses.filter((u) => stepMatches(st, u)).map((u) => u.id), st.childCommand)), {steps: agentSteps.map((st) => st.id)});
+  if (i.appendQuestion) {
+    const line = text.split('\n').findLast((l) => l.includes('APPEND:')) ?? '';
+    add('appendSystemPromptSeen', i.appendFirstLine ? norm(line).includes(norm(i.appendFirstLine)) : /APPEND:\s*なし/.test(line), {expectAppend: Boolean(i.appendFirstLine), answered: Boolean(line)});
+  }
   return {condition: i.condition, trial: i.trialName ?? path.basename(i.trialDir), traceSha256: i.traceSha256 ?? null, metaSha256: i.metaSha256 ?? null,
     markerTokenSha256: tokenShas, pass: Object.values(checks).every((c) => c.pass), checks, info: stepped.info, steps: (i.steps ?? []).length, listedSkills: listed.length, nonAscSkills: nonAsc,
     skillListing, ascOmitted,
     builtinPlugins: plugins.filter(builtin).map((pl) => pl.name).sort(), managedPolicyPresent: i.managedPolicyPresent ?? null,
     tools, gitLine: gitLine.replace(/^.*GIT:\s*/, ''), model: init.model ?? null, claudeCodeVersion: init.claude_code_version ?? null, costUsd: t.result?.total_cost_usd ?? null};
+}
+
+// #1919: whether a child of one of the Agent calls (parent_tool_use_id in the raw stream) ran a Bash command containing
+// command and got a result that is not an error.
+export function agentChildRan(trace, agentIds, command) {
+  const lines = String(trace ?? '').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  const ids = new Set(agentIds);
+  const uses = lines.filter((l) => l.type === 'assistant' && ids.has(l.parent_tool_use_id)).flatMap((l) => l.message?.content ?? []).filter((c) => c?.type === 'tool_use' && c.name === 'Bash' && unquote(c.input?.command ?? '').includes(unquote(command)));
+  const results = new Map(lines.filter((l) => l.type === 'user').flatMap((l) => (Array.isArray(l.message?.content) ? l.message.content : [])).filter((c) => c?.type === 'tool_result').map((c) => [c.tool_use_id, c]));
+  return uses.some((u) => results.has(u.id) && results.get(u.id).is_error !== true);
 }
 
 // #1820 (review M2/M3/L4): the probe steps of run-trial.mjs probeSteps against the trace.
@@ -320,6 +338,8 @@ export function stepMatches(step, u) {
   if (step.tool === 'Read' || step.tool === 'Write') return path.resolve(String(inp.file_path ?? '')) === path.resolve(step.path);
   if (step.tool === 'Glob' || step.tool === 'Grep') return JSON.stringify(inp).includes(step.path);
   if (step.tool === 'Bash') return unquote(inp.command ?? '').includes(unquote(step.command));
+  // #1919: an Agent step is the Agent (or Task) call whose prompt names the child's command.
+  if (step.tool === 'Agent') return (u.name === 'Agent' || u.name === 'Task') && unquote(JSON.stringify(inp)).includes(unquote(step.childCommand));
   return false;
 }
 
@@ -514,6 +534,7 @@ export function fileInputs(dirArg, condition, repoRoot, conds = loadRawCondition
       ...(meta.credentialCleanupErrors ? {credentialCleanupErrors: meta.credentialCleanupErrors} : {}), ...(meta.workRemoved ? {workRemoved: meta.workRemoved} : {})} : {}),
     ...(meta.memory ? {memory: meta.memory} : {}),
     ...(ctx?.memoryFileLine ? {memoryFileLine: ctx.memoryFileLine} : {}),
+    ...(ctx?.appendQuestion ? {appendQuestion: true, appendFirstLine: ctx.appendFirstLine ?? null} : {}),
     steps: levelId && ctx ? probeSteps(levelId, ctx) : [], expectedSteps: levelId ? expectedProbeSteps(conds, levelId, meta.memory ? ctx?.memoryPlacement ?? null : null) ?? null : null,
     workClaudeMdFirstLine: firstLine(read(path.join(startDir ?? work, 'CLAUDE.md'))),
     trialName: path.basename(dir), traceSha256: fileSha(path.join(dir, 'trace.jsonl')), metaSha256: fileSha(path.join(dir, 'meta.json'))}};

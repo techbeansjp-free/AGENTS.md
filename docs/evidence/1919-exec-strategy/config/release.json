@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here.",
+ "R": {
+  "kind": "release",
+  "tag": "v0.5.172",
+  "targetCommit": "3e8962fa838179b5b7eb4c085d6637426010e1a9",
+  "asset": "agent-skill-chain-0.5.172.tgz",
+  "assetSha256": "b492155276a8868248341645ac29177f4618cf42f1da505e490bdfdea7fd2068",
+  "verified": "2026-11-30: gh release list names v0.5.172 Latest; gh release download v0.5.172; shasum -a 256 -c SHA256SUMS OK; source-commit.txt names 3e8962fa (origin/main at the time).",
+  "note": "条件A・Rとも、固定の時点でmainの最新のtag（Latest）のGitHub Releaseを使う。固定の前に新しいreleaseがLatestになれば、release.jsonを直してdry runをやり直す。"
+ }
+}

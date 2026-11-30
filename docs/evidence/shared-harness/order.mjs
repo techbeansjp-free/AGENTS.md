@@ -34,6 +34,11 @@ export function orderProblems(order, spec, conds) {
     for (let i = 1; i < is.length; i += 1) if (is[i] && is[i - 1]) p.push(`${k} cases are adjacent at ${i}`);
   }
   if (JSON.stringify(order.conditionOrder) !== JSON.stringify(Object.keys(conds.cells))) p.push('conditionOrder is not the conditions of conditions.json');
+  // #1919: caseConditions names known cases and conditions, each with at least one condition.
+  for (const [id, cs] of Object.entries(conds.caseConditions ?? {})) {
+    if (!ids.includes(id)) p.push(`caseConditions names an unknown case ${id}`);
+    if (!Array.isArray(cs) || !cs.length || cs.some((c) => !(c in conds.cells))) p.push(`caseConditions.${id} must list conditions of conditions.json`);
+  }
   // #1874 resume: the plan change of conditions.json environmentFailures (score.mjs slotPlanOf).
   p.push(...environmentFailureProblems(conds, spec));
   return p;
@@ -42,9 +47,14 @@ export function orderProblems(order, spec, conds) {
 // The planned trials in execution order. #1874 resume: with conditions.json environmentFailures, a listed planned trial
 // is replaced in its place by its substitute (score.mjs slotPlanOf; slot: the planned rep it holds).
 export function plannedTrials(order = loadOrder(), runs = loadConditions().runs, conds = null) {
-  const plan = slotPlanOf(conds ?? loadConditions());
+  conds = conds ?? loadConditions();
+  const plan = slotPlanOf(conds);
   const out = [];
+  // #1919: conditions.json caseConditions {case: [condition]} runs a listed case only in its conditions (a case not listed
+  // runs in every condition, as before; a config without the field is unchanged).
+  const allowed = (caseId, condition) => !conds?.caseConditions?.[caseId] || conds.caseConditions[caseId].includes(condition);
   for (let rep = 1; rep <= runs; rep += 1) for (const caseId of order.caseOrder) for (const condition of order.conditionOrder) {
+    if (!allowed(caseId, condition)) continue;
     const name = plan.slotName(condition, caseId, rep);
     out.push(name === trialName(condition, caseId, rep) ? {condition, case: caseId, rep, name} : {condition, case: caseId, rep: Number(name.split('-').at(-1)), slot: rep, name});
   }

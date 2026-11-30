@@ -91,8 +91,9 @@ export function trialPlan(conds = loadConditions(), spec = loadSpec()) {
     planningUsd: usd(plan), expectedUsd: usd(expect), stopLineUsd: STOP_LINE_USD, ownerCapUsd: BUDGET.ownerCapUsd, priorSpentUsd: priorSpentUsd(),
     expectedInputTokens: tokens(expect.perKindInputTokens, expect.probeInputTokens), expectedOutputTokens: tokens(expect.perKindOutputTokens, expect.probeOutputTokens),
     allStagesAtMostUsd: Number((priorSpentUsd() + STOP_LINE_USD).toFixed(4)),
-    breakEvenPerTrialUsd: Number(((STOP_LINE_USD - BUDGET.perTrialUsd - probes.length * plan.probeUsd) / (planned.length - 1)).toFixed(3)),
-    ...lastTrialPlan(byKind, plan, probes.length)};
+    // #1919: a trial with conditions.json postReview reserves its budget too (run-trial.mjs reserveUsd).
+    breakEvenPerTrialUsd: Number(((STOP_LINE_USD - reservePerTrial(conds) - probes.length * plan.probeUsd) / (planned.length - 1)).toFixed(3)),
+    ...lastTrialPlan(byKind, plan, probes.length, {stopLineUsd: STOP_LINE_USD, perTrialUsd: reservePerTrial(conds)})};
 }
 // #1877 (PR #1879 review M1): whether the last planned trial can start. run-trial.mjs starts a trial only when the ledger
 // total + its budget (perTrialUsd) is within the stop line, so the last trial needs the planned spend before it (the probes
@@ -114,6 +115,7 @@ export function measuredPlacementProblems(runsRoot, examples, conds, ledger) {
   }
   return out;
 }
+export const reservePerTrial = (conds) => Number((BUDGET.perTrialUsd + (conds.postReview?.budgetUsd ?? 0)).toFixed(4));
 export function lastTrialPlan(byKind, plan = BUDGET.plan, probes = 0, budget = {stopLineUsd: STOP_LINE_USD, perTrialUsd: BUDGET.perTrialUsd}) {
   const kinds = Object.keys(byKind), n = kinds.reduce((a, k) => a + byKind[k], 0);
   const trialsUsd = kinds.reduce((a, k) => a + byKind[k] * (plan.perKindUsd[k] ?? NaN), 0);
@@ -173,7 +175,7 @@ export function startWorktreeChecks(copy, sws, create = createStartWorktree) {
       const st = create(copy, sw), wt = path.join(copy, st.startDir);
       const head = (d) => spawnSync('git', ['rev-parse', 'HEAD'], {cwd: d, encoding: 'utf8'}).stdout.trim();
       const same = (f) => fs.existsSync(path.join(wt, f)) && fs.readFileSync(path.join(wt, f)).equals(fs.readFileSync(path.join(copy, f)));
-      const r = {setting: sw, startDir: st.startDir.replace(/\/\d{8}_\d{6}-/, '/<YYYYMMDD_HHMMSS>-'), branch: st.branch, sameHead: head(wt) === head(copy), cli: same(ASC_CLI), claudeMd: same('CLAUDE.md'), context: same('.agent-skill-chain/project/context.json')};
+      const r = {setting: sw, startDir: st.startDir.replace(/\/\d{8}_\d{6}-/, '/<YYYYMMDD_HHMMSS>-'), branch: st.branch, sameHead: head(wt) === head(copy), cli: same(ASC_CLI), claudeMd: same('CLAUDE.md'), context: fs.existsSync(path.join(copy, '.agent-skill-chain/project/context.json')) ? same('.agent-skill-chain/project/context.json') : !fs.existsSync(path.join(wt, '.agent-skill-chain/project/context.json'))};
       // #1877 (PR #1875 re-review L-2): the worktree holds nothing but the HEAD it was made at (a file worktree-create left
       // would count as one the trial wrote). clean: git status in the worktree is empty, untracked and ignored files included.
       const st2 = spawnSync('git', ['status', '--porcelain', '--ignored', '--untracked-files=all'], {cwd: wt, encoding: 'utf8'});
@@ -465,7 +467,8 @@ function main() {
   report.probeSteps = Object.fromEntries(plan.probes.filter((t) => built.includes(t.condition)).map((t) => {
     const cell = cellOf(t.condition, conds);
     const ctxOf = (placement) => probeContext({dir: path.join(runsRoot, t.name), runsRoot, fixture: dirs[`${t.condition}-${conds.probeFixture ?? 'A'}`], ledger, homeMarker: path.join(root, 'home-marker'), repoMarker: path.join(root, 'repo-marker'),
-      ...(conds.probeMemory ? {memory: conds.probeMemory, placement} : {})}, cell.level);
+      ...(conds.probeMemory ? {memory: conds.probeMemory, placement} : {}), ...(conds.probeFlowSteps ? {flow: conds.probeFlowSteps} : {}),
+      ...(Object.values(conds.cells).some((x) => x.appendSystemPrompt) ? {append: {firstLine: cell.appendSystemPrompt ? 'x' : null}} : {})}, cell.level);
     const steps = probeSteps(cell.tools, ctxOf(memoryPlacements(conds)[0]));
     // #1887: with a fallback memory placement, its probe has the same number of steps.
     // #1887 re-review H-1: user-claude-md has no Read of a memory file (conditions.json probeStepsByPlacement).

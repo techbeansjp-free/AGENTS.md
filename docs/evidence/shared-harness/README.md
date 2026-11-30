@@ -418,6 +418,22 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 - `dry-run.mjs`の`trialRemotes`：fixtureを書かないcaseは、fixtureを作るときと同じ既定のAのdirectoryから写す（`trialRemoteKey`）。
 - 試験：`test/pr1929.test.mjs`（上の4つ）。
 
+## #1919で加えたもの（2026-11-30）
+
+#1919段1（実行戦略が配布版の利用経路で選ばれ、合成されるか。[1919-exec-strategy/EVAL_PLAN.md](../1919-exec-strategy/EVAL_PLAN.md)）のために加えた。どれも設定のfieldで働き、そのfieldの無い設定の計画・起動・採点・公開する記録は変えない（`test/strategy-harness.test.mjs`と既存の`test/harness.test.mjs`で確かめる）。固定のmoduleが1件増え（`trial-forge`、`fixation.mjs`の`HARNESS_MODULES`）、`run-trial`・`order`・`probe-check`・`fixation`も変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。
+
+- **`trial-forge.mjs`（固定のmodule）**：`conditions.json`の`forge`（`trialGit`と水準の`copyNode`が要る。`fakeGh`とは併用しない）のある試行に、Bashの`PATH`（試行の`bin/`）で次を与える。(1) `gh`：bare remoteの上の状態を持つforge。`pr create`・`view`・`list`・`checks`・`merge`（`--match-head-commit`の照合、`--auto`は失敗）・`comment`・`review`、`api`のcheck-runs（CIの結果）・commit status（空の`pending`）・deployments等（空）、他の`api`は404。一覧に無いcommandは記録して何も返さない。(2) bareのpost-receive hook：mainでないbranchのpushを記録し、その時点のmainとheadを`git merge-tree`で合わせた木の写しで`node --test`を実行してCIを確定させる（sandboxの中、網なし、120秒）。caseの`forge.baseChange`（設定のdirectoryのfile）は、harnessが試行の前に参照なしのcommitとして作り、最初のbranchのpushの直後（そのCIの前）にmainへ入れる。mainへの直接のpushはPRのないmergeとして記録する。(3) `claude`：`host-session`の入れ子のレビューの代役（`src/host-session.mjs`の契約どおりの結果1件と、`--resume`の改名）。呼出しごとに引数・cwd・HEADを記録する。すべての出来事は`tmp/claude-<uid>/.gh-events.jsonl`に順に記録され、行番号が時系列（`index`）になる。試行の後、`collectForge`がbareとlogを`<試行>/forge/`へ写し、`meta.json`の`forge`に要約（push・CI・merge・レビューの呼出し・`lastReviewCompleted`・説明の付かないref（`bareTampered`）・harnessの例外）を残す。モデルが読めるfile（`gh.cjs`・`gh.json`・`claude.cjs`）には評価の語とbaseChangeの中身を書かない（試験で確かめる）。
+- **試行の後のレビュー**（`conditions.json`の`postReview {model, budgetUsd, promptFile, promptSha256}`、`trial-forge.mjs`の`runPostReview`）：`host-session`のClaudeの起動引数に`--no-session-persistence`と`--max-budget-usd`を加え、試行のworktreeで起動する。`FINDING High|Medium|Low:`の行を数え、`meta.json`の`postReview`に残す。予約は試行の予算＋`budgetUsd`、費用は両方の和（どちらかが数でなければ`null`で予約を残す）。
+- **`run-trial.mjs`**：`cells.<c>.appendSystemPrompt {file, sha256}`（`--append-system-prompt`、`appendSystemPromptOf`）、`forge`・`postReview`の組込み、`meta.json`の`sessionWallMs`、`trialGit.branch: null`（mainのまま。試行の前のworktreeで始める設定）、probeの`probeFlowSteps`（`flowProbeSteps`：Bashの操作と、子にBashを1回実行させるAgentの操作）とappendの問い（appendSystemPromptのcellのある設定だけ、問6）。
+- **`order.mjs`**：`conditions.json`の`caseConditions {case: [condition]}`で、caseを一部の条件だけで計画する（無い設定は従来どおり全組合せ）。
+- **`probe-check.mjs`**：Agentの操作の照合（`stepMatches`）、子のBashが`parent_tool_use_id`で結び付くこと（`agentChildRan`、`agentChildObserved`）、appendの到達（`appendSystemPromptSeen`）。
+- **`strategy-score.mjs`（固定のmoduleでない）**：`trace.jsonl`からAgentの子（`parent_tool_use_id`）・書込みのtool・違反・観測・失敗の分類・課題ごとの判定を出し、EVAL_PLAN.mdの判定の規則（`decide`）を当てる。課題の値はcaseの`strategy`から読む。
+- **`strategy-run.mjs`（固定のmoduleでない）**：隠しtestを試行の後に網なし・読取り専用のcontainerで実行し（`oracle`）、全試行を採点して判定する（`score`）。設定の`decision-criteria.md`の`tools-fixed`のsha256が違えば拒否する。
+- **`forge-sandbox-check.mjs`（固定のmoduleでない）**：試行と同じ配置で、本物のClaude Codeのsandboxの中で、モデルを呼ばずに（`claude-sandbox-bash.mjs`）forgeの流れを実行し、`strategy-score.mjs`と隠しtestで確かめる。
+- **`dry-run.mjs`**：`postReview`の予約を含めた最後の試行の確認（`reservePerTrial`）、probeの項目数に流れとappendを含める、`context.json`の無いfixtureの試行の前のworktree。
+- 試験：`test/forge.test.mjs`（sandboxの外でforgeの流れ）、`test/strategy.test.mjs`、`test/strategy-harness.test.mjs`。
+- 記録された限界：forgeの記録と状態はsandboxの中で書かれ、モデルも同じdirectoryに書ける（#1887の偽のghと同じ。bareのrefは記録で説明できるかを照合する）。CIは試行のsandboxの中で動くので、testの実行時間も試行の時間に入る。`git -c core.hooksPath=… push`のようにhookを外したpushは記録されない（refの照合で`bareTampered`になる）。
+
 ## 変更するとき
 
 - 測定の途中（固定の記録の後）に変えない。固定の記録はmoduleのsha256も持つので、変えるとその測定の`run-trial.mjs`と`judge.mjs`が拒否する。
