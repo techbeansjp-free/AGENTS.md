@@ -10,7 +10,7 @@
 - 1回目の結論：**未判定**（下の「結果」）。計画は変えていない（plan.md 7に変更の追記なし）。
 - 追加の測り直し（ui03、2026-11-30）：計画（[plan-followup.md](plan-followup.md)。初版`8c7706c7`、生成の前の独立レビュー2回で直し`31bc6aaa`で固定）、道具（[followup.mjs](followup.mjs)・[followup.test.mjs](followup.test.mjs)）、ui03の3回の生成、測り直し（[results/followup.json](results/followup.json)）。
 - 結論（1回目＋追加）：**採用**（下の「追加の測り直しの結果」）。
-- 配布：[candidate/contracts-and-ui.patch](candidate/contracts-and-ui.patch)をそのまま`skills/project-foundation/references/contracts-and-ui.md`へ当てた（PR #__PR__。当てた後のsha256 `dec4570a…`で候補と一致、7,774 byteから8,387 byte）。release（版の発行）は含まない。この記録の他の節は、評価の時点（配布の前）の状態を書いている。
+- 配布：[candidate/contracts-and-ui.patch](candidate/contracts-and-ui.patch)をそのまま`skills/project-foundation/references/contracts-and-ui.md`へ当てた（PR #__PR__。当てた後のsha256 `dec4570a…`で候補と一致、7,774 byteから8,387 byte）。release（版の発行）は含まない。この記録の他の箇所（この節の「配布物には入れていない」、[candidate/README.md](candidate/README.md)の「まだ配布物に入れていない」を含む）は、評価の時点（配布の前）の状態を書いている。
 
 ## 結果（2026-11-30）
 
