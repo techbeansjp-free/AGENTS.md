@@ -1,0 +1,404 @@
+{
+ "schema": "asc-1891-eval/v1",
+ "note": "#1891の層3（ownerの決定 2026-11-30により、ownerの盲検比較に代えてFableとCodexの協議で行う。../plan-change-layer3.md）。#1835の道具に--configで渡す。36組（ケースごとにKの3回×Bの3回、先がK）をすべてPの束にし（pPairs＝layer3.pairs）、2回（2回目は左右を入れ替える。make-packets.mjsの既定）、FableとCodexの両方が判断する。その後の協議は../../tools/deliberate.mjs。画面の名前・prompts・依頼文はeval.jsonと同じ。Fableの費用の上限はbudget.capUsd（1回目の判断と協議の合計。協議はdeliberate.mjsの--cap-usdで同じ値を渡す）。",
+ "cases": {
+  "g1": {
+   "brief": "1891-graphic-eval/config/layers/briefs/g1.md",
+   "shots": {
+    "narrow": "narrow",
+    "wide": "wide"
+   }
+  },
+  "g2": {
+   "brief": "1891-graphic-eval/config/layers/briefs/g2.md",
+   "shots": {
+    "narrow": "narrow",
+    "wide": "wide"
+   }
+  },
+  "g3": {
+   "brief": "1891-graphic-eval/config/layers/briefs/g3.md",
+   "shots": {
+    "narrow": "narrow",
+    "wide": "wide"
+   }
+  },
+  "g4": {
+   "brief": "1891-graphic-eval/config/layers/briefs/g4.md",
+   "shots": {
+    "narrow": "narrow",
+    "wide": "wide"
+   }
+  }
+ },
+ "renderLayout": "l1-{case}/{case}__{trial}__{variant}/{shot}.png",
+ "layer3": {
+  "pairs": {
+   "g1": [
+    [
+     "K-r1",
+     "B-r1"
+    ],
+    [
+     "K-r1",
+     "B-r2"
+    ],
+    [
+     "K-r1",
+     "B-r3"
+    ],
+    [
+     "K-r2",
+     "B-r1"
+    ],
+    [
+     "K-r2",
+     "B-r2"
+    ],
+    [
+     "K-r2",
+     "B-r3"
+    ],
+    [
+     "K-r3",
+     "B-r1"
+    ],
+    [
+     "K-r3",
+     "B-r2"
+    ],
+    [
+     "K-r3",
+     "B-r3"
+    ]
+   ],
+   "g2": [
+    [
+     "K-r1",
+     "B-r1"
+    ],
+    [
+     "K-r1",
+     "B-r2"
+    ],
+    [
+     "K-r1",
+     "B-r3"
+    ],
+    [
+     "K-r2",
+     "B-r1"
+    ],
+    [
+     "K-r2",
+     "B-r2"
+    ],
+    [
+     "K-r2",
+     "B-r3"
+    ],
+    [
+     "K-r3",
+     "B-r1"
+    ],
+    [
+     "K-r3",
+     "B-r2"
+    ],
+    [
+     "K-r3",
+     "B-r3"
+    ]
+   ],
+   "g3": [
+    [
+     "K-r1",
+     "B-r1"
+    ],
+    [
+     "K-r1",
+     "B-r2"
+    ],
+    [
+     "K-r1",
+     "B-r3"
+    ],
+    [
+     "K-r2",
+     "B-r1"
+    ],
+    [
+     "K-r2",
+     "B-r2"
+    ],
+    [
+     "K-r2",
+     "B-r3"
+    ],
+    [
+     "K-r3",
+     "B-r1"
+    ],
+    [
+     "K-r3",
+     "B-r2"
+    ],
+    [
+     "K-r3",
+     "B-r3"
+    ]
+   ],
+   "g4": [
+    [
+     "K-r1",
+     "B-r1"
+    ],
+    [
+     "K-r1",
+     "B-r2"
+    ],
+    [
+     "K-r1",
+     "B-r3"
+    ],
+    [
+     "K-r2",
+     "B-r1"
+    ],
+    [
+     "K-r2",
+     "B-r2"
+    ],
+    [
+     "K-r2",
+     "B-r3"
+    ],
+    [
+     "K-r3",
+     "B-r1"
+    ],
+    [
+     "K-r3",
+     "B-r2"
+    ],
+    [
+     "K-r3",
+     "B-r3"
+    ]
+   ]
+  }
+ },
+ "pPairs": {
+  "g1": [
+   [
+    "K-r1",
+    "B-r1"
+   ],
+   [
+    "K-r1",
+    "B-r2"
+   ],
+   [
+    "K-r1",
+    "B-r3"
+   ],
+   [
+    "K-r2",
+    "B-r1"
+   ],
+   [
+    "K-r2",
+    "B-r2"
+   ],
+   [
+    "K-r2",
+    "B-r3"
+   ],
+   [
+    "K-r3",
+    "B-r1"
+   ],
+   [
+    "K-r3",
+    "B-r2"
+   ],
+   [
+    "K-r3",
+    "B-r3"
+   ]
+  ],
+  "g2": [
+   [
+    "K-r1",
+    "B-r1"
+   ],
+   [
+    "K-r1",
+    "B-r2"
+   ],
+   [
+    "K-r1",
+    "B-r3"
+   ],
+   [
+    "K-r2",
+    "B-r1"
+   ],
+   [
+    "K-r2",
+    "B-r2"
+   ],
+   [
+    "K-r2",
+    "B-r3"
+   ],
+   [
+    "K-r3",
+    "B-r1"
+   ],
+   [
+    "K-r3",
+    "B-r2"
+   ],
+   [
+    "K-r3",
+    "B-r3"
+   ]
+  ],
+  "g3": [
+   [
+    "K-r1",
+    "B-r1"
+   ],
+   [
+    "K-r1",
+    "B-r2"
+   ],
+   [
+    "K-r1",
+    "B-r3"
+   ],
+   [
+    "K-r2",
+    "B-r1"
+   ],
+   [
+    "K-r2",
+    "B-r2"
+   ],
+   [
+    "K-r2",
+    "B-r3"
+   ],
+   [
+    "K-r3",
+    "B-r1"
+   ],
+   [
+    "K-r3",
+    "B-r2"
+   ],
+   [
+    "K-r3",
+    "B-r3"
+   ]
+  ],
+  "g4": [
+   [
+    "K-r1",
+    "B-r1"
+   ],
+   [
+    "K-r1",
+    "B-r2"
+   ],
+   [
+    "K-r1",
+    "B-r3"
+   ],
+   [
+    "K-r2",
+    "B-r1"
+   ],
+   [
+    "K-r2",
+    "B-r2"
+   ],
+   [
+    "K-r2",
+    "B-r3"
+   ],
+   [
+    "K-r3",
+    "B-r1"
+   ],
+   [
+    "K-r3",
+    "B-r2"
+   ],
+   [
+    "K-r3",
+    "B-r3"
+   ]
+  ]
+ },
+ "rounds": [
+  1,
+  2
+ ],
+ "methods": [
+  "P"
+ ],
+ "seeds": {
+  "packets": "18910004"
+ },
+ "prompts": {
+  "note": "run-eval.mjsが読む#1835のprompts/（変えない）。sha256は2026-11-30の値",
+  "P.txt": "a9ac9e76256dee77510ccf6ed83f45f44b3b18249ad56f940da872e4642ffaaa",
+  "common-head-codex.txt": "e15cefa2cac51515d6664a3e0397fe798f46cb6a768cdfac561abef467b1d7b4"
+ },
+ "budget": {
+  "capUsd": 25,
+  "projectionLimitUsd": 25,
+  "evaluator": "fable",
+  "note": "35 USD −（生成とprobeの台帳 5.1779 USD）− 余裕 約4.8 USD。1回目72回（約0.23 USD/回、#1867の実績）と協議（最大36回）の見込み約17〜25 USD。上限に達した協議は行わず、その組は判断しない（../plan-change-layer3.md）"
+ },
+ "retries": {
+  "default": 0,
+  "max": 1
+ },
+ "limits": {
+  "reasonMaxChars": 300,
+  "critiqueMaxChars": 800,
+  "fable": {
+   "P": {
+    "maxTurns": 12,
+    "maxOutputTokens": 4000,
+    "maxBudgetUsd": 0.8,
+    "timeoutSec": 420
+   }
+  },
+  "codex": {
+   "P": {
+    "timeoutSec": 420
+   }
+  }
+ },
+ "evaluators": {
+  "fable": {
+   "command": "claude",
+   "model": "claude-fable-5-2",
+   "tools": "Read,Glob,Grep",
+   "ownerDesignation": "owner 2026-11-30「最終的にはfable codex と協議して決めればいいと思っている。私の意見は別にどうでもいい。」（進行役が伝えた。../plan-change-layer3.md）"
+  },
+  "codex": {
+   "command": "codex",
+   "model": "gpt-6.2-sol"
+  }
+ },
+ "dryRun": {
+  "usdPerCall": {
+   "P": 0.23
+  }
+ }
+}
