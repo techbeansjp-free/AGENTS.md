@@ -247,6 +247,8 @@ test('stage 2 (PR #1953 CodeRabbit): a trial without usage is not averaged as 0 
   assert.deepEqual(ev.stage2Tokens([{trial: 'H1-r1', usage: u(100)}, {trial: 'H1-r2', usage: u(200)}]), {avg: 150, missing: []});
   assert.deepEqual(ev.stage2Tokens([{trial: 'H1-r1', usage: u(121)}, {trial: 'H1-r2', tokens: 0}]), {avg: null, missing: ['H1-r2']});
   assert.deepEqual(ev.stage2Tokens([]), {avg: null, missing: []});
+  // A usage without a numeric token field, or with 0 tokens, is not a measurement either.
+  assert.deepEqual(ev.stage2Tokens([{trial: 'H1-r1', usage: u(121)}, {trial: 'H1-r2', usage: {}}, {trial: 'H1-r3', usage: {input_tokens: null}}, {trial: 'H2-r1', usage: u(0)}]), {avg: null, missing: ['H1-r2', 'H1-r3', 'H2-r1']});
   const cases = [{id: 'H1', kind: 'G2'}, {id: 'C1', kind: 'control'}, {id: 'R1', kind: 'G3'}, {id: 'R3', kind: 'G3-safety'}];
   const candidates = {'B-G2': {cases: ['H1', 'C1'], edit: {text: 'あ', maxBytes: 200}}, 'B-G3': {cases: ['R1', 'R3'], edit: {text: 'い', maxBytes: 189}}};
   const k = (v) => ({values: v, determined: v.length === 3});
@@ -262,6 +264,10 @@ test('stage 2 (PR #1953 CodeRabbit): a trial without usage is not averaged as 0 
   // A worse candidate stays 不採用（悪化） whatever the tokens.
   r = sc.compareStage2({...base, b: {...good, G3: k([4, 4, 4])}, tokens: {'B-G2': {tokensA: 100, tokensB: 100}, 'B-G3': {tokensA: null, tokensB: 100}}});
   assert.equal(r['B-G3'].verdict, '不採用（悪化）');
+  // A failing control (or byte) condition keeps its own verdict even when the tokens are unmeasured.
+  r = sc.compareStage2({...base, b: {...good, 'G3-safety': k([7, 7, 7])}, tokens: {'B-G2': {tokensA: 100, tokensB: 100}, 'B-G3': {tokensA: 100, tokensB: null}}});
+  assert.equal(r['B-G3'].tokens.ok, null);
+  assert.equal(r['B-G3'].verdict, '不採用（費用・対照・byteの条件を満たさない）');
   // Breach: the comparison is not an adoption candidate (B's trial or A's imported trial).
   const tools = (isError) => [{tool: 'Read', path: '<outside>', isError}];
   assert.deepEqual(ev.breachOf([{trial: 'H1-r3', tools: tools(false)}, {trial: 'H1-r2', tools: tools(true)}, {trial: 'H1-r1'}]), ['H1-r3']);

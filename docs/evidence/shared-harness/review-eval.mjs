@@ -486,11 +486,12 @@ export function assertBaselineComplete(baseMetas, g2, reps) {
 // EVAL_PLAN stop rule: the trials with a successful tool call outside the fixture.
 export const breachOf = (ms) => ms.filter((m) => (m.tools ?? []).some((t) => t.path === '<outside>' && !t.isError)).map((m) => m.trial);
 
-// Stage 2: the average tokens of trials. A trial without `usage` is not counted as 0 tokens: the average is null
-// (the token condition is undetermined) and the trial is listed in `missing`.
+// Stage 2: the average tokens of trials. A trial without a usable `usage` (none, no numeric token field, or 0 tokens)
+// is not counted as 0 tokens: the average is null (the token condition is undetermined) and the trial is in `missing`.
 export function stage2Tokens(ts) {
-  const tokOf = (u) => (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
-  const missing = ts.filter((t) => !t.usage).map((t) => t.trial);
+  const fields = ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'];
+  const tokOf = (u) => (u && fields.some((f) => Number.isFinite(u[f])) ? fields.reduce((s, f) => s + (Number.isFinite(u[f]) ? u[f] : 0), 0) : 0);
+  const missing = ts.filter((t) => !(tokOf(t.usage) > 0)).map((t) => t.trial);
   return {avg: ts.length && !missing.length ? ts.reduce((s, t) => s + tokOf(t.usage), 0) / ts.length : null, missing};
 }
 

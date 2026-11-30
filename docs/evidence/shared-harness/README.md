@@ -491,8 +491,8 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 
 ### PR #1953のCodeRabbitの指摘の是正（2026-11-30、#1927段階2の結果の後）
 
-- `review-eval.mjs`の`stage2Tokens`：`usage`の無い試行を0 tokenとして平均せず、平均を`null`にして試行を`missing`に返す。`collectAll`は候補ごとに`tokens.missing`（`A:`・`B:`の接頭辞）を渡す。
-- `review-eval.mjs`の`breachOf`と`review-score.mjs`の`compareStage2`の`breach`：隔離の破れ（Bの試行か、取り込んだAのG2の試行）があれば、各候補を「不採用（隔離の破れで全試行無効）」にする。tokenの平均が無い（`ratio`が`null`）ときは`tokens.ok`を`null`（未判定）にし、他の条件がすべて満たされる候補は「不採用（未判定・tokenが測れない）」にする。破れも欠けも無いときの出力は従来と同じ（項目も増えない）。
+- `review-eval.mjs`の`stage2Tokens`：使える`usage`の無い試行（`usage`が無い、数値のtokenの項目が無い、合計0）を0 tokenとして平均せず、平均を`null`にして試行を`missing`に返す。`collectAll`は候補ごとに`tokens.missing`（`A:`・`B:`の接頭辞）を渡す。
+- `review-eval.mjs`の`breachOf`と`review-score.mjs`の`compareStage2`の`breach`：隔離の破れ（Bの試行か、取り込んだAのG2の試行）があれば、各候補を「不採用（隔離の破れで全試行無効）」にする。tokenの平均が無い（`ratio`が`null`）ときは`tokens.ok`を`null`（未判定）にし、他の条件（差・対照・byte）がすべて満たされる候補は「不採用（未判定・tokenが測れない）」にする。破れも欠けも無いときの出力は従来と同じ（項目も増えない）。
 - #1927段階2の固定の記録のsha256とは一致しなくなる。判定は固定の版のもので、直した版で公開した記録から再導出した値・判定は一致した（[1927の記録](../1927-assurance-scope/README.md)の「結果の後の道具の直し」）。
 - 試験：`test/review-eval.test.mjs`の「stage 2 (PR #1953 CodeRabbit)」。
 

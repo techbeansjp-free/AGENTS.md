@@ -57,12 +57,14 @@
 
 ### 結果の後の道具の直し（PR #1953のCodeRabbitの指摘、2026-11-30）
 
-段階2の結果の公開の後に、共通の仕組みの`review-eval.mjs`・`review-score.mjs`の2つの穴を直した。判定の規則（EVAL_PLAN）は変えていない。固定の記録（`config-stage2/results/fixation.json`）のsha256（`review-eval.mjs` `c3f105bf…`・`review-score.mjs` `e1d3e3d1…`）は変えず、上の判定はその版のものである。直した後の版（`review-eval.mjs` `cd718d9b…`・`review-score.mjs` `b3bf37ad…`）はこの固定と一致しないので、この設定で`run`・`judge`をやり直すと拒否される（やり直す予定は無い）。
+段階2の結果の公開の後に、共通の仕組みの`review-eval.mjs`・`review-score.mjs`の2つの穴を直した。判定の規則（EVAL_PLAN）は変えていない。固定の記録（`config-stage2/results/fixation.json`）のsha256（`review-eval.mjs` `c3f105bf…`・`review-score.mjs` `e1d3e3d1…`）は変えず、上の判定はその版のものである。直した後の版（`review-eval.mjs` `0e42b77d…`・`review-score.mjs` `72462884…`）はこの固定と一致しないので、この設定で`run`・`judge`をやり直すと拒否される（やり直す予定は無い）。
 
-- **欠けた`usage`**：段階2のtokenの平均は、`usage`の無い試行を0 tokenとして数えていた（Bの平均が小さくなり、1.2倍の条件を誤って通りうる）。直した後は、`usage`の無い試行があれば平均を出さず（`null`）、その試行を`tokens.missing`に残し、tokenの条件を未判定（`tokens.ok: null`）にする。他の条件がすべて満たされる候補は「不採用（未判定・tokenが測れない）」になる。
+- **欠けた`usage`**：段階2のtokenの平均は、`usage`の無い試行を0 tokenとして数えていた（Bの平均が小さくなり、1.2倍の条件を誤って通りうる）。直した後は、使える`usage`の無い試行（`usage`が無い、数値のtokenの項目が無い、合計0）があれば平均を出さず（`null`）、その試行を`tokens.missing`に残し、tokenの条件を未判定（`tokens.ok: null`）にする。他の条件（AとBの差・対照・byte）がすべて満たされる候補は「不採用（未判定・tokenが測れない）」になり、それ以外は従来の不採用の理由のままである。
 - **隔離の破れ**：fixtureの外の読取りの成功は`aggregate.decision`だけを無効にし、`stage2.comparison`は採用の候補を返しえた。直した後は、Bの試行か取り込んだAのG2の試行に破れがあれば、各候補を「不採用（隔離の破れで全試行無効）」にし、`breach`に試行を残す。
 
 公開した記録による再導出（モデル・dockerなし）：直した版の`stage2Tokens`・`compareStage2`・`aggregate`を、公開した`config/results/`・`config-stage2/results/`の`scores.json`・`trials.json`に当てると、段階1の`aggregate`（判定「不足あり」）、段階2の`aggregate`、`stage2.comparison`（B-G2「限定改善（採用の候補）」、token比0.936。B-G3「不採用（費用・対照・byteの条件を満たさない）」、token比1.250）は、公開したものと値が一致した（`assert.deepEqual`。[review/rescore-pr1953.mjs](review/rescore-pr1953.mjs)）。公開した段階1の45試行・段階2の24試行は、どれも`usage`を持ち、Readでの外の読取り（`readPaths`の`<outside>`）と拒否された外の操作（`refusedOutside`）は0件である。Read以外の操作の外の成功は公開した記録に残らないが、当時の`collect`は破れがあれば段階2でも`aggregate.decision`を書く作りで、公開した段階2の`scores.json`には`aggregate.decision`が無く、段階1（AのG2の試行を含む）の`aggregate.decision`は「不足あり」で破れではない。手元の生の記録（台帳`5a60193f…`の`<out>`）は既に残っておらず、生の記録からの`collect`のやり直しは行っていない（欠測）。
+
+この直しの独立レビュー（`host-session`、opus、1回、0.53 USD。[review12](review/review12.md)）はpassで、Low 3件のうち2件（「tokenが測れない」の判定が対照・byteの条件を見ていなかった、数値の無い・0の`usage`を測定とみなしていた）を直し、試験を加えた。残りの1件（`collectAll`の配線（`A:`・`B:`の接頭辞、Aの取り込んだ試行の破れの検査）を通しで確かめる試験が無い）は直していない：`collectAll`は段階1の手元の記録と判定者の記録を要し、通しの試験の用意がこの直しの規模を超えるため。配線は`stage2Tokens`・`breachOf`・`compareStage2`を呼ぶ数行で、レビューが読んで確かめた。
 
 ### 推奨と判断者
 

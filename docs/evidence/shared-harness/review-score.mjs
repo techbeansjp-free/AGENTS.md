@@ -240,7 +240,7 @@ export function compareStage2({candidates, cases, a, b, aStrict = null, bStrict 
       control: {kind: control, a: a[control]?.values ?? null, b: b[control]?.values ?? null, ok: controlOk},
       tokens: {a: t.tokensA ?? null, b: t.tokensB ?? null, ratio, ok: tokensOk, ...(t.missing?.length ? {missing: t.missing} : {})}, bytes: {added: bytes, max: c.edit.maxBytes, ok: bytesOk},
       ...(breach.length ? {breach} : {}),
-      verdict: breach.length ? '不採用（隔離の破れで全試行無効）' : adopt ? '限定改善（採用の候補）' : rels.every((x) => x === 'better') && tokensOk === null ? '不採用（未判定・tokenが測れない）' : verdictOf(rels)};
+      verdict: breach.length ? '不採用（隔離の破れで全試行無効）' : adopt ? '限定改善（採用の候補）' : rels.every((x) => x === 'better') && controlOk && bytesOk && tokensOk === null ? '不採用（未判定・tokenが測れない）' : verdictOf(rels)};
   }
   return out;
 }
