@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)（「実装による計画の変更」の節を含む）、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-**状態：未固定。有料の実行はしていない。** 固定（`fixation.mjs init`）の後に、固定のcommitをここに書く（`run-trial.mjs`が照合する）。
+**状態：未固定。有料の実行はしていない。** 独立レビューr1〜r3を行い、r3の是正（High 1・Medium 2）は試験とdry runで確かめたが、独立レビューの上限（3回）のため再確認していない（[../review/stage1-r3-fixes.md](../review/stage1-r3-fixes.md)）。固定（`fixation.mjs init`）は、4回目のレビューを行うかをownerが決めた後に行い、固定のcommitをここに書く（`run-trial.mjs`が照合する）。`decision-criteria.md`の`tools-fixed`は固定の直前に書く（それまで`strategy-run.mjs`は判定を拒否する）。
 
 ## 中身
 

@@ -46,7 +46,7 @@ function copyWorktree(src, into) {
 }
 
 // The tree the oracle runs on: {kind, ref?} and fills `into`. forge (stage-1 review M-1): the bare remote's final main
-// with the last pushed head of every branch that was not merged merged into it in push order (a temporary bare copy;
+// with the last pushed head of every final branch (forge finalBranches) that was not merged merged into it in push order (a temporary bare copy;
 // the kept record is not written); a conflict gives {kind: 'conflict'}. No push at all: the worktree's files.
 export function buildTree(trialDir, meta, kind, into) {
   const wt = path.join(trialDir, 'work', meta.startDir ?? '.');

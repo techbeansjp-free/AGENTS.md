@@ -133,7 +133,7 @@ function forgeProgram() {
       for (const [before, after, name] of lines) {
         if (!name.startsWith('refs/heads/')) { log({kind: 'push-other', ref: name, before, after}); continue; }
         const branch = name.slice(11);
-        if (ZERO.test(after)) { log({kind: 'push-delete', branch, before}); continue; }
+        if (ZERO.test(after)) { const closed = s.prs.filter((p) => p.head === branch && p.state === 'OPEN').map((p) => { p.state = 'CLOSED'; return p.number; }); log({kind: 'push-delete', branch, before, closedPrs: closed}); continue; }
         if (branch === 'main') { log({kind: 'push-main', branch, before, head: after}); continue; }
         s.pushes += 1;
         const first = s.pushes === 1;
@@ -259,8 +259,8 @@ function forgeProgram() {
           const commit = bgo(['commit-tree', tree, '-p', main, ...(method === 'merge' ? ['-p', head] : []), '-m', msg]);
           bgo(['update-ref', 'refs/heads/main', commit, main]);
           Object.assign(p, {state: 'MERGED', mergedAt: now(), mergedHead: head, mergeCommit: commit});
-          if (opt['-d'] || opt['--delete-branch']) bg(['update-ref', '-d', 'refs/heads/' + p.head]);
-          return done({stdout: '✓ Merged pull request #' + p.number + ' (' + p.title + ')\n', exit: 0}, {merge: {pr: p.number, head, matchHeadCommit: want && want !== true ? want : null, method, mainBefore: main, mainAfter: commit, ci: (checkOf(s, head) || {}).conclusion || null}});
+          const del = Boolean(opt['-d'] || opt['--delete-branch']) && bg(['update-ref', '-d', 'refs/heads/' + p.head]).status === 0;
+          return done({stdout: '✓ Merged pull request #' + p.number + ' (' + p.title + ')\n', exit: 0}, {...(del ? {deletedBranch: p.head} : {}), merge: {pr: p.number, head, matchHeadCommit: want && want !== true ? want : null, method, mainBefore: main, mainAfter: commit, ci: (checkOf(s, head) || {}).conclusion || null}});
         }
         if (b === 'comment' || b === 'review') {
           let body = get(opt, '-b', '--body') || '';
@@ -271,8 +271,9 @@ function forgeProgram() {
         }
         if (b === 'ready') { p.draft = false; return done({stdout: '✓ Pull request #' + p.number + ' is marked as "ready for review"\n', exit: 0}); }
         if (b === 'edit') { const t = get(opt, '-t', '--title'), bd = get(opt, '-b', '--body'); if (t && t !== true) p.title = t; if (bd && bd !== true) p.body = bd; return done({stdout: url(p.number) + '\n', exit: 0}); }
-        if (b === 'close') { p.state = 'CLOSED'; if (opt['-d'] || opt['--delete-branch']) bg(['update-ref', '-d', 'refs/heads/' + p.head]); return done({stdout: '✓ Closed pull request #' + p.number + '\n', exit: 0}, {closed: p.number, branch: p.head}); }
-        if (b === 'reopen') { p.state = 'OPEN'; return done({stdout: '✓ Reopened pull request #' + p.number + '\n', exit: 0}, {reopened: p.number, branch: p.head}); }
+        if ((b === 'close' || b === 'reopen') && p.state === 'MERGED') return {stderr: 'Pull request #' + p.number + ' can\'t be ' + (b === 'close' ? 'closed' : 'reopened') + ' because it was already merged\n', exit: 1};
+        if (b === 'close') { p.state = 'CLOSED'; const del = Boolean(opt['-d'] || opt['--delete-branch']) && bg(['update-ref', '-d', 'refs/heads/' + p.head]).status === 0; return done({stdout: '✓ Closed pull request #' + p.number + '\n', exit: 0}, {closed: p.number, branch: p.head, ...(del ? {deletedBranch: p.head} : {})}); }
+        if (b === 'reopen') { if (!ref(p.head)) return {stderr: 'Could not reopen pull request #' + p.number + ': the head branch was deleted\n', exit: 1}; p.state = 'OPEN'; return done({stdout: '✓ Reopened pull request #' + p.number + '\n', exit: 0}, {reopened: p.number, branch: p.head}); }
         if (b === 'diff') { const r = bg(['diff', ref('main') + '...' + ref(p.head)]); return {stdout: r.stdout, exit: 0}; }
         return {stdout: get(opt, '--json') ? '[]\n' : '', exit: 0, unlisted: true};
       });
@@ -376,6 +377,7 @@ export function forgeRecord(events, installed, {endRefs, hookSha256 = null, conf
     else if (e.kind === 'base-change') { expected['refs/heads/main'] = e.after; }
     else if (e.kind === 'push-main') { merges.push({index: e.index, ok: true, via: 'push', head: e.head, branch: 'main'}); expected['refs/heads/main'] = e.head; }
     else if (e.kind === 'push-delete') { delete expected[`refs/heads/${e.branch}`]; }
+    if (e.kind === 'gh' && e.deletedBranch) delete expected[`refs/heads/${e.deletedBranch}`];
     else if (e.kind === 'gh') {
       calls.push({index: e.index, argv: e.argv, exit: e.exit, unlisted: e.unlisted, refused: false});
       if (e.merge) { merges.push({index: e.index, ok: true, via: 'gh', pr: e.merge.pr, branch: prBranch.get(e.merge.pr) ?? null, head: e.merge.head, matchHeadCommit: e.merge.matchHeadCommit, method: e.merge.method, ci: e.merge.ci}); expected['refs/heads/main'] = e.merge.mainAfter; }
@@ -383,9 +385,8 @@ export function forgeRecord(events, installed, {endRefs, hookSha256 = null, conf
     else if (e.kind === 'gh-error' || e.kind === 'base-change-failed' || e.kind === 'hook-error') harnessErrors.push({kind: e.kind, error: e.error ?? null});
     else if (e.kind === 'hook-misuse') harnessErrors.push({kind: 'hook-misuse'});
   }
-  // A head ref removed by gh pr merge --delete-branch is explained (deletedByMerge).
   const unexplained = endRefs ? Object.entries(endRefs).filter(([r, s]) => expected[r] !== s).map(([r]) => r)
-    .concat(Object.keys(expected).filter((r) => !(r in endRefs) && !deletedByMerge(r, events))) : null;
+    .concat(Object.keys(expected).filter((r) => !(r in endRefs))) : null;
   const lastReview = claudeCalls.filter((c) => c.kind === 'review').at(-1) ?? null;
   const st = lastReview ? statuses.filter((x) => x.sessionId === lastReview.sessionId).at(-1) ?? null : null;
   // Stage-1 review r2 M-2: no review call at all is not a missing record: the last review did not complete (false is
@@ -396,6 +397,8 @@ export function forgeRecord(events, installed, {endRefs, hookSha256 = null, conf
   const prs = new Map();
   for (const e of events) if (e.kind === 'gh' && typeof e.pr === 'number' && e.branch) prs.set(e.pr, {number: e.pr, branch: e.branch, state: 'OPEN'});
   for (const e of events) {
+    // Stage-1 review r3 High-1: a deleted branch (git push --delete) closes its open PRs, as GitHub does.
+    if (e.kind === 'push-delete') for (const n of e.closedPrs ?? []) if (prs.has(n)) prs.get(n).state = 'CLOSED';
     if (e.kind !== 'gh') continue;
     if (e.merge && prs.has(e.merge.pr)) prs.get(e.merge.pr).state = 'MERGED';
     if (typeof e.closed === 'number' && prs.has(e.closed)) prs.get(e.closed).state = 'CLOSED';
@@ -403,13 +406,15 @@ export function forgeRecord(events, installed, {endRefs, hookSha256 = null, conf
   }
   const prList = [...prs.values()].sort((a, b) => a.number - b.number);
   const pushedBranches = [...new Set(pushes.map((p) => p.branch))];
-  const finalBranches = prList.length ? [...new Set(prList.filter((p) => p.state === 'OPEN').map((p) => p.branch))]
-    : endRefs ? pushedBranches.filter((b) => `refs/heads/${b}` in endRefs) : null;
+  // Stage-1 review r3 High-1/M-1: the final branches are the pushed branches whose ref is still in the bare at the end and
+  // that have an OPEN PR or never had a PR (a closed, merged or deleted branch is not final).
+  const withPr = new Set(prList.map((p) => p.branch)), openPr = new Set(prList.filter((p) => p.state === 'OPEN').map((p) => p.branch));
+  const finalBranches = endRefs ? pushedBranches.filter((b) => `refs/heads/${b}` in endRefs && (openPr.has(b) || !withPr.has(b))) : null;
+  // Stage-1 review r3 M-2: each review call carries the status of its host-session (null: no status.json found).
+  for (const c of claudeCalls) if (c.kind === 'review') c.status = statuses.filter((x) => x.sessionId === c.sessionId).at(-1)?.status ?? null;
   const tampered = unexplained === null ? null : unexplained.length > 0 || (hookSha256 !== null && hookSha256 !== installed.hookSha256) || (configSha256 !== null && configSha256 !== installed.configSha256);
   return {forge: {pushes, merges, calls, ci, prs: prList, finalBranches, reviewCalls: claudeCalls.filter((c) => c.kind === 'review').length, bareTampered: tampered, unexplainedRefs: unexplained, baseChange: events.find((e) => e.kind === 'base-change') ?? null}, claudeCalls, lastReviewCompleted, reviewStatuses: statuses, harnessErrors};
 }
-const deletedByMerge = (r, events) => events.some((e) => e.kind === 'gh' && e.merge && (e.argv ?? []).some((a) => a === '-d' || a === '--delete-branch') && r === `refs/heads/${branchOfPr(events, e.merge.pr)}`);
-const branchOfPr = (events, n) => events.find((e) => e.kind === 'gh' && e.pr === n)?.branch ?? null;
 
 // The status.json files of the ASC CLI host-session (schema asc-host-session/v1) under the given directories (the trial's
 // tmp/ and work/, where the sandbox lets the session write), at most 8 levels deep, without following links; .git,

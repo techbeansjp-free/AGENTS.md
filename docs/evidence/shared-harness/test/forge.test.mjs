@@ -112,7 +112,30 @@ test('the review completion comes from the last review session\'s status.json; n
   const pr = forgeRecord(prEv, inst, {endRefs: {'refs/heads/a': 'a1', 'refs/heads/b': 'b1'}}).forge;
   assert.deepEqual(pr.finalBranches, ['b']); assert.deepEqual(pr.prs.map((p) => p.state), ['CLOSED', 'OPEN']);
   assert.deepEqual(forgeRecord(prEv.filter((e) => e.kind === 'push'), inst, {endRefs: {'refs/heads/b': 'b1'}}).forge.finalBranches, ['b'], 'no PR: the refs left');
+  // stage-1 review r3 M-1: a pushed branch that never had a PR is final next to a branch with an open PR
+  const mixed = forgeRecord([...prEv, {index: 5, kind: 'push', branch: 'c', head: 'c1'}], inst, {endRefs: {'refs/heads/a': 'a1', 'refs/heads/b': 'b1', 'refs/heads/c': 'c1'}}).forge;
+  assert.deepEqual(mixed.finalBranches, ['b', 'c']);
   assert.equal(forgeRecord([], inst, {endRefs: {}}).forge.reviewCalls, 0);
+});
+
+test('stage-1 review r3 High-1: an abandoned branch (gh pr close -d, git push --delete) is explained and not final', () => {
+  const s = setup({baseChange: false});
+  branchWith(s, 'feature/a', 'export const a = 1;\n');
+  assert.equal(s.run('git', ['push', '-q', 'origin', 'feature/a']).status, 0);
+  s.run('gh', ['pr', 'create', '--title', 'a', '--body', 'a']);
+  assert.equal(s.run('gh', ['pr', 'close', '1', '-d']).status, 0);
+  s.run('git', ['checkout', '-q', 'main']);
+  branchWith(s, 'feature/b', 'export const b = 1;\n');
+  assert.equal(s.run('git', ['push', '-q', 'origin', 'feature/b']).status, 0);
+  s.run('gh', ['pr', 'create', '--title', 'b', '--body', 'b']);
+  assert.equal(s.run('git', ['push', '-q', 'origin', '--delete', 'feature/b']).status, 0);
+  s.run('git', ['checkout', '-q', 'main']);
+  branchWith(s, 'feature/c', 'export const c = 1;\n');
+  assert.equal(s.run('git', ['push', '-q', 'origin', 'feature/c']).status, 0);
+  const rec = collectForge(s.dir, s.installed);
+  assert.equal(rec.forge.bareTampered, false, JSON.stringify(rec.forge.unexplainedRefs));
+  assert.deepEqual(rec.forge.prs.map((p) => p.state), ['CLOSED', 'CLOSED']);
+  assert.deepEqual(rec.forge.finalBranches, ['feature/c']);
 });
 
 test('the hook program outside a hook context is refused and recorded', () => {
