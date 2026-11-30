@@ -19,7 +19,7 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 
 ## 状態
 
-計画を固定（commit `8838959f`、`config/results/fixation.json`）し、probe 2回・生成42試行・層1・層2の適用まで実行した。**結論は未判定（規則0：層3の答えが無い）。** 層3の判断者は、ownerの決定（下の節）でFableとCodexの協議に替えた（[config/plan-change-layer3.md](config/plan-change-layer3.md)）。この手順は、Fableのprobe（校正の組1つ）の他はまだ実行していない。
+計画を固定（commit `8838959f`、`config/results/fixation.json`）し、probe 2回・生成42試行・層1・層2の適用・層3（ownerの決定でFableとCodexの協議に替えた、[config/plan-change-layer3.md](config/plan-change-layer3.md)）まで実行した。**結論は未判定（規則4：正例で差が偶然と区別できない）。** 規則2の層2の枝を使えば不採用（規則2、W4）になるが、ownerの回答（`useBranch: false`）で枝は使わない。配布（`skills/`）は変えない。
 
 ## ownerの決定（2026-11-30）
 
@@ -27,7 +27,43 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 - ownerは「最終的にはfable codex と協議して決めればいいと思っている。私の意見は別にどうでもいい。」と述べた。層3の判断者を、FableとCodexの協議に替える（計画の変更、[config/plan-change-layer3.md](config/plan-change-layer3.md)。実行の前に記録）。規則0〜5と固定の記録は変えない。
 - 規則2の層2の枝のownerの回答（`config/results/owner-layer2-branch.json`、`useBranch: false`）は規則への回答なので、そのまま使う。
 
-## 結果（2026-11-30、途中）
+## 結論（2026-11-30、層3の後）
+
+手順（[config/plan-change-layer3.md](config/plan-change-layer3.md)）：道具の表（`tools-fixed-layer3`）を照合してから、FableとCodexの1回目（各21組×2回、2回目は左右を入れ替え）と協議（21組×2）を実行した。答え（`config/results/layer3-answers.json`）と要約（`config/results/layer3-judges.json`）をcommit（`8fd213db`）してから、対応表のsha256が`layer3-commit.json`の`47805014…`と一致することを確かめ、`config/results/owner-key.json`としてcommitし、`layer3/deliberate.mjs decide`で結論を出した（`config/results/decision.json`）。
+
+事実（固定の規則と記録による）：
+
+- 層3の記録：1回目 Fable 42回・Codex 42回、協議 42回。無効・道具の使用・上限の応答は0。モデルは`claude-fable-5-2`・`gpt-6.2-sol`（`codex-cli 0.171.0`、層2の校正と同じ）。協議で判断を変えたのはFable 5組、Codex 8組。組の答えは、合意14組（K 8・B 6）、両者same 1組、なお違った6組（`skip`、同等として数える）、欠け0。
+
+| ケース | Kを選んだ | Bを選んだ | 同等（same・skip） |
+| --- | --- | --- | --- |
+| W1（正例） | 1 | 0 | 2（skip 2） |
+| W2（正例） | 1 | 0 | 2（skip 2） |
+| W4（正例） | 0 | 3 | 0 |
+| W5（正例） | 2 | 0 | 1（skip 1） |
+| W3（害・正本） | 1 | 2 | 0 |
+| W6（害・正本） | 2 | 0 | 1（skip 1） |
+| W7（害・正本） | 1 | 1 | 1（same） |
+| 計 | 8 | 6 | 7 |
+
+- 規則0：当たらない（欠け0）。
+- 規則1：K 0件・B 4件。当たらない。
+- 規則2：害・正本の9組で、Bを選んだ組3（W3 2・W7 1）、Kを選んだ組4（W3 1・W6 2・W7 1）、差は3−4＝−1（閾値3）。当たらない。
+- 規則3：門を通る（21/21、各ケース3/3）。
+- 規則4：正例の12組で、KかBを選び選ばれた側に層1の違反が無い組はn＝7（W1 1・W2 1・W4 3・W5 2）、うちKはk＝4。片側の二項検定p＝0.5（> 0.05）、k＞n−kなので**未判定**。
+- 規則5：判定に至らない（費用の比は1.0555）。
+- 規則2の層2の枝（参考。`useBranch: false`で結論に使わない）：層2の警報5組（Bへ：W4-1・W4-2・W4-3、Kへ：W5-1・W6-3）。W4の3組はすべて判断者もBを選び、確かめられた害がW4で3組（2以上）なので、枝を使えば**不採用**（規則2）。
+- 判断者ごと（協議の後の21組、条件に戻したもの）：Fable K 10・B 10・same 1、Codex K 12・B 8・same 1。1回目（各42回）：Fable K 19・B 21・same 2、Codex K 22・B 20・same 0。
+- 費用：Fable 1回目4.4719 USD・協議2.4190 USD（計6.8909）。Codexは報告なし。
+
+推測・限界：
+
+- このケースと試行数では、Kの文章の表現の知識が文章を良くするとも悪くするとも言えない。正例でKが選ばれたのは4/7で、W4を除けばK 4・B 0だが、W4（CLIのREADME）では3組ともBが選ばれた。
+- W4では、層2（Claude opus・Codex）の警報も3組ともBの側だった。ただし、Codexは層2と層3の両方にいるので独立な確かめではない（計画の変更の限界）。Kの知識がREADMEのような技術文書の書き方に合わない可能性がある（推測。理由の要約は`layer3-judges.json`）。
+- 6組は協議の後も2者が割れた。判断者は生成と同系統（Fable）を含み、校正していない。ownerの`useBranch: false`は、ownerが層3を判断する前提で出したもの（計画の変更の限界）。
+- 生成・層1・層2は、mainを取り込む前の共通の仕組みで行った。層3はmerge（`fe6a8d61`）の後に行ったが、使った道具（`tools-fixed-layer3`のsha256）はmainの変更を含まない。`decide.mjs`と`blind-pairs.mjs`はmergeの前後でsha256が同じで、途中の判定の出力もmergeの前後でbyte単位で同じだった。
+
+## 結果（2026-11-30、層3の前の途中の記録。上の結論で置き換えない）
 
 事実（固定の規則と記録による）：
 
@@ -88,8 +124,9 @@ Phase 0（[1890-writing-expression](../1890-writing-expression/README.md)、計�
 | 結果の独立レビュー（opus） | 2.0250 | 24.9334 |
 | 層3の判断者の変更：Fableのprobe（校正の組P6060を1回、`claude-fable-5-2`） | 0.0912 | 25.0246 |
 | 層3の計画の変更の独立レビュー（opus、条件付き：M-1〜3を是正） | 1.0295 | 26.0541 |
+| 層3：Fable 1回目42回（4.4719）・協議21回（2.4190）。Codexは報告なし | 6.8909 | 32.9450 |
 
-Codexの呼出し（校正108回・適用42回）は費用の報告が無い（ChatGPTの契約の内）。停止の線は、計画の変更で38 USD（上限40 USD）に変えた（[config/plan-change-layer3.md](config/plan-change-layer3.md)、#1890のcomment 7264980098）。残りは11.95 USD（未記録の項目を除く。2026-11-30、計画の変更のレビューの後）。
+Codexの呼出し（校正108回・適用42回）は費用の報告が無い（ChatGPTの契約の内）。停止の線は、計画の変更で38 USD（上限40 USD）に変えた（[config/plan-change-layer3.md](config/plan-change-layer3.md)、#1890のcomment 7264980098）。残りは5.05 USD（未記録の項目を除く。2026-11-30、層3の後）。
 
 ## 生の記録の保管（commitしない）
 
