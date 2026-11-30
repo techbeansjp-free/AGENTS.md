@@ -115,7 +115,7 @@ v0.4の`workflow advance`等とは非互換です。旧設定や利用者の成�
 
 `src/`と`bin/`はv0.5 runtime、`test/`はv0.5のテストです。`npm test`（別名`npm run test:v05`）と`npm run quality`で検証します。旧Step専用runtime・テスト・Hook・Skill・ビルドスクリプトは現行treeから削除し、旧版の参照はGit履歴で行います。
 
-`scripts/check_project_quality.ts`・`check_source_quality.ts`と`quality-support/`はbase側CIの契約移行に必要な互換検査です。製品runtimeや配布物には含めません。必須CIはv0.5のLinux検証とbase validatorへ切替済みです。
+`scripts/check_project_quality.ts`・`check_source_quality.ts`と`quality-support/`はbase側CIの契約移行に必要な互換検査です。製品runtimeや配布物には含めません。必須CIは`scripts/release.mjs`が要求する9件（`linux`、Host protocol・worktreeの各3 OS、Mac native sandbox and dependencies、base validatorで品質自己緩和を拒否）と同一で、GitHub rulesetがmergeの条件として強制します。
 
 詳細な構成・保証境界は[v0.5利用案内](v05/README.md)を参照してください。
 
