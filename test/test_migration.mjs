@@ -1,7 +1,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {setTimeout} from 'node:timers';
 import {Controller} from '../src/controller.mjs';
-import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {prepareMigration,rollbackMigration,createWorktree,gitMetadataNotWritableMessage,gitWorktreesNotWritableMessage} from '../src/migration.mjs';
+import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {prepareMigration,rollbackMigration,createWorktree,unsupportedWorktreeEntryMessage,gitMetadataNotWritableMessage,gitWorktreesNotWritableMessage} from '../src/migration.mjs';
 function fixture(t,format='sha1'){
  const root=tempDir('asc-transition-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const source=path.join(root,'legacy');fs.mkdirSync(path.join(source,'.agent-skill-chain'),{recursive:true});
@@ -435,4 +435,47 @@ test('migration inventory batches tracked blobs and preserves unsupported path r
   assert.equal(commands.filter(a=>a[0]==='cat-file'&&a[1]==='--batch').length,1);
   assert.equal(commands.filter(a=>a[0]==='cat-file'&&['-s','blob'].includes(a[1])).length,0);
  }finally{Controller.prototype.gitOutput=original;}
+});
+
+// #1972: symlinks and submodules (gitlinks) are materialized as git checkout would; links that leave the worktree are refused.
+const withEntry=(f,mode,name,content)=>{const oid=mode==='160000'?content:execFileSync('git',['hash-object','-w','--stdin'],{cwd:f.source,input:content,encoding:'utf8'}).trim();f.git('update-index','--add','--cacheinfo',`${mode},${oid},${name}`);};
+const refusedBeforeCreation=(f,slug,pattern)=>{
+ assert.throws(()=>createWorktree(f.source,{issue:1972,type:'fix',slug}),pattern);
+ assert.equal(f.git('branch','--list',`fix/1972-${slug}`),'','a refused link leaves no branch');
+ assert(!fs.existsSync(path.join(f.source,'.worktrees'))||fs.readdirSync(path.join(f.source,'.worktrees')).length===0,'a refused link leaves no worktree');
+};
+test('worktree creation materializes in-tree symlinks and submodules and keeps regular files (#1972)',{skip:process.platform==='win32'},t=>{
+ const f=fixture(t),submodule=f.git('rev-parse','HEAD');
+ fs.mkdirSync(path.join(f.source,'docs/evidence/1932/config'),{recursive:true});fs.mkdirSync(path.join(f.source,'docs/evidence/1965/config'),{recursive:true});
+ fs.writeFileSync(path.join(f.source,'docs/evidence/1932/config/hidden'),'hidden');fs.writeFileSync(path.join(f.source,'run.sh'),'#!/bin/sh\n',{mode:0o755});
+ fs.symlinkSync('../../1932/config/hidden',path.join(f.source,'docs/evidence/1965/config/hidden'));
+ fs.symlinkSync('docs/evidence',path.join(f.source,'evidence'));fs.symlinkSync('evidence/1965/config/hidden',path.join(f.source,'chain'));
+ fs.symlinkSync('missing/target',path.join(f.source,'dangling'));fs.symlinkSync('.',path.join(f.source,'self'));
+ f.git('add','.');withEntry(f,'160000','vendor/lib',submodule);f.git('commit','-qm','links');
+ const created=JSON.parse(execFileSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'worktree-create',f.source,'1972','fix','links','HEAD'],{encoding:'utf8'}));
+ const at=name=>path.join(created.repo,name);
+ assert.equal(fs.readlinkSync(at('docs/evidence/1965/config/hidden')),'../../1932/config/hidden');assert.equal(fs.readFileSync(at('chain'),'utf8'),'hidden');
+ assert.equal(fs.readlinkSync(at('dangling')),'missing/target');assert(fs.lstatSync(at('self')).isSymbolicLink());
+ assert(fs.lstatSync(at('vendor/lib')).isDirectory());assert.deepEqual(fs.readdirSync(at('vendor/lib')),[]);
+ assert.equal(fs.statSync(at('run.sh')).mode&0o777,0o755);assert.equal(fs.readFileSync(at('AGENTS.md'),'utf8'),'Owner instructions');
+ assert.equal(execFileSync('git',['status','--porcelain'],{cwd:created.repo,encoding:'utf8'}),'');
+ assert.equal(execFileSync('git',['ls-files','-s','vendor/lib'],{cwd:created.repo,encoding:'utf8'}).split(' ')[0],'160000');
+});
+test('worktree creation refuses symlinks that leave the worktree before creating anything (#1972)',{skip:process.platform==='win32'},t=>{
+ const cases=[
+  ['outside',[['120000','docs/up','../../outside']],/Symlink "docs\/up" -> "\.\.\/\.\.\/outside" is refused: it resolves outside the worktree/],
+  ['absolute',[['120000','abs','/etc/passwd']],/Symlink "abs" -> "\/etc\/passwd" is refused: the target is an absolute path/],
+  ['via-link',[['120000','d/c','..'],['120000','a','d/c/..']],/Symlink "a" -> "d\/c\/\.\." is refused: it resolves outside the worktree/],
+  ['git-metadata',[['120000','hooks','.git/hooks']],/Symlink "hooks" -> "\.git\/hooks" is refused: it reaches Git metadata/],
+  ['loop',[['120000','x','y'],['120000','y','x']],/does not resolve within 40 links/],
+  ['case-alias',[['120000','L','sub'],['100644','l/x','data']],/Source path "l\/x" lies under symlink "L"/],
+ ];
+ for(const [slug,entries,pattern] of cases){const f=fixture(t);for(const [mode,name,content] of entries)withEntry(f,mode,name,content);f.git('commit','-qm',slug);
+  refusedBeforeCreation(f,slug,pattern);
+  assert.throws(()=>createWorktree(f.source,{issue:1972,type:'fix',slug}),/Nothing was created|Rename one of them/);}
+});
+test('refused entries name their path and the action to take (#1972)',t=>{
+ assert.match(unsupportedWorktreeEntryMessage('a b/c','100664','blob'),/^Unsupported source type at "a b\/c" \(mode 100664, blob\)\. .*symlinks \(120000\) and submodules \(160000, as an empty directory\)/);
+ const f=fixture(t);withEntry(f,'120000','link','AGENTS.md');f.git('commit','-qm','link');
+ assert.throws(()=>new Controller({repo:f.source,base:'HEAD',contract:{},implementer:'snapshot-test'}).blobs(f.git('rev-parse','HEAD')),/Unsupported source type at "link" \(mode 120000, blob\)\. Agent snapshots carry only regular files/);
 });

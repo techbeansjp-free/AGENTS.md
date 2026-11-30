@@ -98,7 +98,9 @@ export class Controller {
       const tab=entry.indexOf('\t'),name=entry.slice(tab+1);
       const fields=entry.slice(0,tab).trim().split(/ +/),[mode,kind,oid,sizeText]=fields;
       safeName(name);demand(!portableNames.has(name.toLowerCase()),'Case-aliased source');portableNames.add(name.toLowerCase());
-      demand(fields.length===4&&kind==='blob'&&['100644','100755'].includes(mode)&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid),'Unsupported source type');
+      demand(fields.length===4&&kind==='blob'&&['100644','100755'].includes(mode)&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid),
+        `Unsupported source type at ${JSON.stringify(name)} (mode ${mode}, ${kind}). Agent snapshots carry only regular files (100644, 100755); `+
+        'symlinks and submodules are refused here (#1972). Work in a dedicated worktree (start, worktree-create) instead, or replace the entry with a regular file in a commit.');
       const size=Number(sizeText);
       demand(/^\d+$/.test(sizeText)&&Number.isSafeInteger(size)&&size>=0,'Invalid source byte size');
       objects.push({name,mode,oid,size});
