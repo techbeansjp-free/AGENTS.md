@@ -147,6 +147,8 @@ function fixture() {
     U('06:00', 'fixture task'),
     A('t1', '06:10', [{type: 'tool_use', id: 'tr', name: 'Read', input: {file_path: 'AGENTS.md'}}]),
     R('06:11', 'tr'),
+    A('t2', '06:12', [{type: 'tool_use', id: 'tg', name: 'Bash', input: {command: 'gh api graphql -f query=reviewThreads && gh pr ' + 'merge 1 --merge'}}]),
+    R('06:13', 'tg'),
   ]);
   const prs = path.join(root, 'prs.json');
   fs.writeFileSync(prs, JSON.stringify([{number: 2001, headRefName: 'fix/1002-b', mergedAt: '2026-11-30T00:10:03Z'}]));
@@ -163,9 +165,13 @@ test('sources, subagent attribution by its launch, eval trials apart, PR-number 
   assert.equal(row('1001').byRole['subagent-work'].msgs, 1);
   assert.equal(row('1001').bySteps.implement.msgs, 1);
   // The eval trial read AGENTS.md, but its messages are eval-trial, not rules (not in the ASC share).
-  assert.equal(row('1003').bySteps['eval-trial'].msgs, 1);
+  assert.equal(row('1003').bySteps['eval-trial'].msgs, 2);
   assert.equal(row('1003').bySteps.rules, undefined);
   assert.equal(row('1003').ascShare.usd, 0);
+  // Its gh commands (on its fixture) give no quality signal, and its prompts are not the owner's turns.
+  assert.equal(row('1003').quality.mergeCalls, 0);
+  assert.equal(row('1003').quality.threadQueryBeforeMerge, false);
+  assert.deepEqual(row('1003').turns, {human: 0, background: 0, evalTrial: 1});
   // The merge of PR 2001 counts for Issue 1002 (its branch), the message cost stays with 1001.
   assert.equal(row('1002').quality.mergeCalls, 1);
   assert.equal(row('1001').quality.mergeCalls, 0);

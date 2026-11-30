@@ -180,7 +180,7 @@ const FINDING = /(?:^|[^A-Za-z])(High|Medium|Low)(?:[\s-]?(\d+))?(?=[^A-Za-z]|$)
 export const countFindings = (t) => { const seen = new Set(); const f = {High: 0, Medium: 0, Low: 0}; for (const x of String(t).matchAll(FINDING)) { const k = `${x[1]}-${x[2] ?? ''}`; if (!seen.has(k)) { seen.add(k); f[x[1]]++; } } return f; };
 
 function unitOf(units, id) {
-  if (!units.has(id)) units.set(id, {issue: id, first: null, last: null, byRole: {}, bySteps: {}, waits: {background: 0, human: 0, waitTool: 0, unexplained: 0, childTool: 0, askOwner: 0}, turns: {human: 0, background: 0}, quality: {reviewSessions: 0, reviewSubagents: 0, findings: {High: 0, Medium: 0, Low: 0}, prCreate: 0, prs: new Set(), ciFailedChecks: 0, ciReruns: 0, mergeCalls: 0, mergeWithMatchHead: 0, threadQueries: 0, revocationSearches: 0, threadQueryBeforeMerge: false, revocationBeforeMerge: false, worktreeRemoveAfterMerge: false, ffSyncAfterMerge: false, fixAfterReview: 0}, sessions: new Set()});
+  if (!units.has(id)) units.set(id, {issue: id, first: null, last: null, byRole: {}, bySteps: {}, waits: {background: 0, human: 0, waitTool: 0, unexplained: 0, childTool: 0, askOwner: 0}, turns: {human: 0, background: 0, evalTrial: 0}, quality: {reviewSessions: 0, reviewSubagents: 0, findings: {High: 0, Medium: 0, Low: 0}, prCreate: 0, prs: new Set(), ciFailedChecks: 0, ciReruns: 0, mergeCalls: 0, mergeWithMatchHead: 0, threadQueries: 0, revocationSearches: 0, threadQueryBeforeMerge: false, revocationBeforeMerge: false, worktreeRemoveAfterMerge: false, ffSyncAfterMerge: false, fixAfterReview: 0}, sessions: new Set()});
   return units.get(id);
 }
 const touch = (u, t) => { if (t === null) return; u.first = u.first === null ? t : Math.min(u.first, t); u.last = u.last === null ? t : Math.max(u.last, t); };
@@ -202,8 +202,12 @@ export function aggregateSession(s, {units, pricing, prMap, fixedIssue = null, s
     if (e.kind === 'prompt') {
       if (!fixedIssue && s.role === 'main') cur = issueOfText(e.text, prMap) ?? cur;
       const u = cur ? unitOf(units, cur) : unitOf(units, 'unassigned');
-      if (lastEnd !== null && e.t !== null) { const gap = Math.max(0, e.t - lastEnd); if (e.from === 'background') u.waits.background += gap; else u.waits.human += gap; }
-      if (e.from === 'human') u.turns.human++; else if (e.from === 'background') u.turns.background++;
+      // An eval trial's prompts are the harness's (claude -p), not the owner's: counted apart.
+      if (s.role === 'eval') u.turns.evalTrial++;
+      else {
+        if (lastEnd !== null && e.t !== null) { const gap = Math.max(0, e.t - lastEnd); if (e.from === 'background') u.waits.background += gap; else u.waits.human += gap; }
+        if (e.from === 'human') u.turns.human++; else if (e.from === 'background') u.turns.background++;
+      }
       prevT = e.t; lastEnd = null; continue;
     }
     if (e.kind === 'pr-link') { if (cur) unitOf(units, cur).quality.prs.add(e.pr); continue; }
@@ -248,7 +252,8 @@ export function aggregateSession(s, {units, pricing, prMap, fixedIssue = null, s
     if (onMessage) onMessage({role: s.role, issue: unit.issue, step, modelMs, usd, model: m.model});
     for (const u of m.uses) {
       const st = fixedStep ?? stepOfUse(u, state);
-      const cmd = u.name === 'Bash' ? String(u.input?.command ?? '') : '';
+      // An eval trial's commands act on its fixture (a fake GitHub), not on the Issue's PR: no quality signal from them.
+      const cmd = u.name === 'Bash' && s.role !== 'eval' ? String(u.input?.command ?? '') : '';
       // A merge or a check on a PR counts for the Issue of the PR's branch (prMap) over the session's Issue.
       const prIssue = prMap[GH_PR_NUM.exec(cmd)?.[1]] ?? null;
       const qu = prIssue ? unitOf(units, prIssue) : unit;
