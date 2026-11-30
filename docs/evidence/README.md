@@ -87,6 +87,7 @@
 | [1919-exec-strategy](1919-exec-strategy/) | 実行戦略（単独・順次・分岐・並列・分解・評価・承認待ち・復旧）の現行能力の棚卸し（Phase 0）：既存の規則・機構・評価でほぼ扱われ、追加の機構は要らない。不足は#1781の並列の規則が配布版の経路で読まれ適用されるかが未測定の1点で、段1の計画（上限30 USD）は未実行 |
 | [1924-design-reference](1924-design-reference/) | 作例・制作技法の参照の現状と不足の確認・Scrolltide等の公開資料の調査・仮説と反証の条件（Phase 0、有料の比較は行わない推奨で、作例の参照は未判定。配布物は変えない） |
 | [1927-assurance-scope](1927-assurance-scope/) | 検証範囲・判断根拠・残存リスクの保証の棚卸し（Phase 0）：全項目に規則はあり製品は現行維持。偽の成功・誤った引継ぎ・報告の保証範囲は未確認で、対照評価の計画を固定した（未実行、採否は未判定） |
+| [1933-ja-typography-fix](1933-ja-typography-fix/) | 日本語の文字組みの不足（F・S・C）を減らす候補と測り直しの計画（固定済み、有料の生成は未実行、採否は未判定） |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
 | [engineering-judgment](engineering-judgment/) | `engineering-judgment`・`estimate-and-scope`を取り込み、評価して配布した |
 | [shared-harness](shared-harness/) | 評価記録ではなく、共通の測定の仕組み |
