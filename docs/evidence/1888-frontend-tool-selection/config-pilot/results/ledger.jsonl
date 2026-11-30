@@ -1,0 +1,11 @@
+{"ledgerId":"7b585cb2-d500-4caa-a762-a684fe09e20e","createdAt":"2026-11-30T05:27:22.287Z"}
+{"id":"ba3d5fc5-198b-4291-abba-a005f94d174d","seq":0,"trial":"K-probe-1","reservedUsd":0.5,"at":"2026-11-30T05:29:08.185Z"}
+{"id":"ba3d5fc5-198b-4291-abba-a005f94d174d","trial":"K-probe-1","costUsd":0.4207798000000001,"exit":0,"traceSha256":"77622ab8c6dd8f395b628c935130905122a7080d70a214f75a0593933dc3398a","metaSha256":"78d1e54ba2c8198ebb4032ef7c9eb85effb593acf81eac50d37a02df86559956","at":"2026-11-30T05:35:30.363Z"}
+{"id":"5a72bbe6-943a-4f0f-9b1a-27b7d207b806","seq":1,"trial":"A-c1-1","reservedUsd":3,"at":"2026-11-30T05:36:37.939Z"}
+{"id":"5a72bbe6-943a-4f0f-9b1a-27b7d207b806","trial":"A-c1-1","costUsd":0.6605389,"exit":0,"traceSha256":"2076b30b56827272390a3e27df74a721339408cff3cdbf107a4a4071d3ffc427","metaSha256":"167185a019b14026f923fcb73c1b65ef763ba58dd4ccb3b28db3e884651a6232","at":"2026-11-30T05:42:46.304Z"}
+{"id":"8bd3cf97-8703-4545-b547-bc1445d85509","seq":2,"trial":"K-c1-1","reservedUsd":3,"at":"2026-11-30T05:42:57.353Z"}
+{"id":"8bd3cf97-8703-4545-b547-bc1445d85509","trial":"K-c1-1","costUsd":0.6839088,"exit":0,"traceSha256":"7c607c2bf08488542b342069afa08a1ddcaf58b4c5d80e2c48d064224c5593b8","metaSha256":"eceb7bebda111d200d6ee2172ada94b76e5400c261a8a2cfdfdd982eefbf5977","at":"2026-11-30T05:48:45.370Z"}
+{"id":"aa5c99ee-8970-410a-9449-364374c45306","seq":3,"trial":"K-c2-1","reservedUsd":3,"at":"2026-11-30T05:48:49.651Z"}
+{"id":"aa5c99ee-8970-410a-9449-364374c45306","trial":"K-c2-1","costUsd":0.6205026999999997,"exit":0,"traceSha256":"64a40c013c199bc1591dc3c355959d05903706d6b92289675e1e5e5474681b69","metaSha256":"d9679c164b7c0217f9c066ac6db6ea24191e0c6a1bbbcfe04a69250a9e19de10","at":"2026-11-30T05:55:39.100Z"}
+{"id":"a8f24684-6337-4a72-9f36-e238a5749012","seq":4,"trial":"A-c2-1","reservedUsd":3,"at":"2026-11-30T05:55:50.348Z"}
+{"id":"a8f24684-6337-4a72-9f36-e238a5749012","trial":"A-c2-1","costUsd":0.6422547,"exit":0,"traceSha256":"2a5bfc89592d29d5d1e6eeb54ff9e12651f5cea68173c4dbd11fa97165282b0f","metaSha256":"97f819ec541ded179addbbaf1adced05ace21a34075277eff1e94f5e6318cb13","at":"2026-11-30T06:09:19.373Z"}

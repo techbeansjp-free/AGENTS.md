@@ -23,7 +23,7 @@ import {applyCondition, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems, caseChecks} from './score.mjs';
 import {fakeGhDataOf, installFakeGh, readFakeGhCalls, githubEnvProblems, realGhOnPath, ghOnPath, githubDomainsOf, writeMemory, memoryDirOf, memoryProbeFileOf, FAKE_GH_LOG} from './fake-host.mjs';
 import {placementProblems} from './guard.mjs';
-import {flags, persistOf, followUpModuleOf, followUpPreflight, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, confinedSettings, fakeHostOf, childEnv, trialEnv, memoryPlacements, expectedProbeSteps, trialGitOf, setupTrialGit, trialGitIsolation} from './run-trial.mjs';
+import {flags, persistOf, followUpModuleOf, followUpPreflight, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, confinedSettings, fakeHostOf, childEnv, trialEnv, memoryPlacements, expectedProbeSteps, trialGitOf, setupTrialGit, trialGitIsolation, tmpSeedProblems, seedEnvOf, npmSourceOf, nodeVersionProblem} from './run-trial.mjs';
 import {plannedTrials, orderProblems, loadOrder, trialName} from './order.mjs';
 import {fixtureDir} from './run-all.mjs';
 import {description} from './probe-check.mjs';
@@ -89,12 +89,36 @@ export function trialPlan(conds = loadConditions(), spec = loadSpec()) {
   const tokens = (per, probe) => (per ? Math.round(total(per, probe ?? 0)) : null);
   return {probes, planned, plannedTrials: planned.length, byCondition: Object.fromEntries(Object.keys(conds.cells).map((c) => [c, count((t) => t.condition === c)])), byKind,
     planningUsd: usd(plan), expectedUsd: usd(expect), stopLineUsd: STOP_LINE_USD, ownerCapUsd: BUDGET.ownerCapUsd, priorSpentUsd: priorSpentUsd(),
+    ...(BUDGET.askOwnerUsd !== undefined ? {askOwnerUsd: BUDGET.askOwnerUsd} : {}),
     expectedInputTokens: tokens(expect.perKindInputTokens, expect.probeInputTokens), expectedOutputTokens: tokens(expect.perKindOutputTokens, expect.probeOutputTokens),
     allStagesAtMostUsd: Number((priorSpentUsd() + STOP_LINE_USD).toFixed(4)),
     // #1919: a trial with conditions.json postReview reserves its budget too (run-trial.mjs reserveUsd).
     breakEvenPerTrialUsd: Number(((STOP_LINE_USD - reservePerTrial(conds) - probes.length * plan.probeUsd) / (planned.length - 1)).toFixed(3)),
     ...lastTrialPlan(byKind, plan, probes.length, {stopLineUsd: STOP_LINE_USD, perTrialUsd: reservePerTrial(conds)})};
 }
+// #1888: the sandbox fields of the confined levels of the config's cells (the dry run's sandboxSeeds check): the levels
+// with tmpSeeds, env, copyNpm or minNode, and the problems (a tmpSeeds directory not its pinned tree, an env refused by
+// seedEnvOf, copyNpm without copyNode, the harness node below minNode, no npm beside the harness node).
+export function sandboxSeedProblems(conds, runsRoot, {npmSource = npmSourceOf(), nodeVersion = process.versions.node} = {}) {
+  const seeded = [...new Set(Object.values(conds.cells).map((c) => c.tools))].map((id) => [id, conds.toolLevels[id]?.sandbox]).filter(([, sb]) => sb && (sb.tmpSeeds || sb.env || sb.copyNpm || sb.minNode));
+  const problems = seeded.flatMap(([id, sb]) => {
+    const p = tmpSeedProblems(sb).map((x) => `${id}: ${x}`);
+    try { seedEnvOf(path.join(runsRoot, 'X'), sb); } catch (e) { p.push(`${id}: ${e.message}`); }
+    if (sb.copyNpm && !sb.copyNode) p.push(`${id}: copyNpm needs copyNode`);
+    const nv = nodeVersionProblem(sb, nodeVersion); if (nv) p.push(`${id}: ${nv}`);
+    if (sb.copyNpm && !fs.existsSync(path.join(npmSource, 'bin/npm-cli.js'))) p.push(`${id}: no npm beside the harness node (${npmSource})`);
+    return p;
+  });
+  return {seeded, problems};
+}
+
+// #1888 review 3-4: the tmpSeeds sources that the sandbox filesystem settings do not deny for reads or for writes.
+export function seedsDeniedProblems(filesystem, seeds) {
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const inside = (c, p) => { const r = path.relative(p, c); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+  return (seeds ?? []).flatMap((x) => ['denyRead', 'denyWrite'].filter((k) => !(filesystem?.[k] ?? []).some((d) => inside(real(x.from), d) || inside(path.resolve(x.from), d))).map((k) => `${x.from} is not in ${k}`));
+}
+
 // #1877 (PR #1879 review M1): whether the last planned trial can start. run-trial.mjs starts a trial only when the ledger
 // total + its budget (perTrialUsd) is within the stop line, so the last trial needs the planned spend before it (the probes
 // and the other trials; at worst the cheapest kind comes last) + perTrialUsd <= the stop line. Per trial this is
@@ -130,6 +154,9 @@ export function budgetProblems(plan, ownerCapUsd = BUDGET.ownerCapUsd) {
   const p = [];
   if (!(plan.allStagesAtMostUsd <= ownerCapUsd)) p.push(`all stages at most ${plan.allStagesAtMostUsd} exceed the owner cap ${ownerCapUsd}`);
   if (!(plan.planningUsd <= plan.stopLineUsd)) p.push(`the plan ${plan.planningUsd} exceeds the stop line ${plan.stopLineUsd}`);
+  // #1888 review 4-2: budget.askOwnerUsd (run-all.mjs stops when the ledger total reaches it), when given (null: none),
+  // is a positive amount at most the stop line.
+  if (plan.askOwnerUsd !== undefined && plan.askOwnerUsd !== null && !(typeof plan.askOwnerUsd === 'number' && plan.askOwnerUsd > 0 && plan.askOwnerUsd <= plan.stopLineUsd)) p.push(`budget.askOwnerUsd ${plan.askOwnerUsd} must be a positive amount at most the stop line ${plan.stopLineUsd}`);
   if (!(plan.lastTrialHeadroomUsd >= 0)) p.push(`the last trial cannot start: break-even ${plan.breakEvenPerTrialUsd} per trial < the planned ${plan.plannedPerTrialUsd} (headroom ${plan.lastTrialHeadroomUsd} USD)`);
   return p;
 }
@@ -438,7 +465,8 @@ function main() {
   // #1844: the flags of each trial's own level (every earlier config has only W).
   const levelOf = (l) => cellOf(l.condition, conds).level;
   add('levelFlags', report.launch.every((l) => l.argv.includes(`--tools ${levelOf(l).tools} `) && l.argv.includes(`--disallowedTools ${levelOf(l).disallowed} `) && l.argv.includes('--permission-mode acceptEdits') && l.argv.includes('--settings settings.json') && l.argv.includes(`--max-budget-usd ${l.kind === 'probe' ? BUDGET.probeUsd : BUDGET.perTrialUsd} `)));
-  add('probeDebugLog', report.launch.filter((l) => l.kind === 'probe').length === built.length && report.launch.every((l) => (l.kind === 'probe') === l.argv.includes('--debug-file debug.log')));
+  // #1888: one probe per built probe cell (a config may probe only some of its conditions, conditions.json probeCells).
+  add('probeDebugLog', report.launch.filter((l) => l.kind === 'probe').length === built.filter((c) => conds.probeCells.includes(c)).length && report.launch.every((l) => (l.kind === 'probe') === l.argv.includes('--debug-file debug.log')));
   const runsRoot = path.join(root, 'runs');
   const mine = plan.planned.filter((t) => built.includes(t.condition));
   const fxOf = (t) => fixtureDir(fixturesRoot, t.condition, spec.cases.find((k) => k.id === t.case).fixture ?? 'A');
@@ -462,7 +490,24 @@ function main() {
       const confinedTrials = examples.filter((t) => cellOf(t.condition, conds).level.sandbox);
       const placed = measuredPlacementProblems(path.resolve(measured), confinedTrials.map((t) => ({trial: t, fixture: fxOf(t)})), conds, ledger);
       add('runsRootPlacement', placed.length === 0, placed.length ? placed.slice(0, 3) : {runsRoot: measured});
+      // #1888 review 3-4: every sandbox.tmpSeeds source (e.g. the npm cache) is denied to the trial for reads and writes by
+      // the settings run-trial.mjs makes on the measured runs root (it is denied only as an entry around that root).
+      const seededTrials = confinedTrials.filter((t) => (cellOf(t.condition, conds).level.sandbox.tmpSeeds ?? []).length);
+      if (seededTrials.length) {
+        const open = seededTrials.flatMap((t) => {
+          let f;
+          try { f = confinedSettings({work: path.join(path.resolve(measured), t.name, 'work'), runsRoot: path.resolve(measured), fixture: fxOf(t), ledger}, cellOf(t.condition, conds).level.sandbox).sandbox.filesystem; } catch (e) { return [`${t.name}: ${e.message}`]; }
+          return seedsDeniedProblems(f, cellOf(t.condition, conds).level.sandbox.tmpSeeds).map((x) => `${t.name}: ${x}`);
+        });
+        add('tmpSeedsDenied', open.length === 0, open.length ? open.slice(0, 3) : {runsRoot: measured, seeds: [...new Set(seededTrials.flatMap((t) => cellOf(t.condition, conds).level.sandbox.tmpSeeds.map((x) => x.from)))]});
+      }
     }
+  }
+  // #1888: the sandbox fields of the confined levels: every tmpSeeds directory is its pinned tree, sandbox.env is
+  // accepted (run-trial.mjs seedEnvOf), and copyNpm has copyNode and an npm beside the harness node.
+  const {seeded, problems} = sandboxSeedProblems(conds, runsRoot);
+  if (seeded.length) {
+    add('sandboxSeeds', problems.length === 0, problems.length ? problems : Object.fromEntries(seeded.map(([id, sb]) => [id, {tmpSeeds: (sb.tmpSeeds ?? []).map((x) => x.as), env: Object.keys(sb.env ?? {}), copyNpm: !!sb.copyNpm, opaqueDirs: sb.opaqueDirs ?? [], minNode: sb.minNode ?? null, node: process.versions.node}])));
   }
   report.probeSteps = Object.fromEntries(plan.probes.filter((t) => built.includes(t.condition)).map((t) => {
     const cell = cellOf(t.condition, conds);

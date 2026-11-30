@@ -1,0 +1,120 @@
+{
+ "schema": "asc-1888-s4-check/v1",
+ "note": "#1888 S4 (c4) premise, model-free, 2026-11-30: s4-keyboard-reorder.mjs (this directory) on the #1880 fixture B with a hand-written GridList + useDragAndDrop page, under the #1880 measurement conditions (image asc-1807-tools:1, npm ci with npm_config_ignore_scripts from the exact lockfiles, then docker network disconnect before build and measurement). Only the exit codes of the steps are kept, not their output.",
+ "image": "asc-1807-tools:1",
+ "imageId": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
+ "nodeVersion": "v22.12.0",
+ "startedAt": "2026-11-29T19:58:06.298Z",
+ "networkOff": true,
+ "steps": {
+  "install": 0,
+  "installMeasure": 0,
+  "typecheck": 0,
+  "build": 0,
+  "wait": 0,
+  "playwright": 0
+ },
+ "error": null,
+ "result": {
+  "dragButtonEnter": {
+   "before": [
+    "梱包",
+    "検品",
+    "出荷",
+    "記録"
+   ],
+   "after": [
+    "梱包",
+    "検品",
+    "出荷",
+    "記録"
+   ],
+   "steps": [
+    {
+     "key": "Tab",
+     "active": "梱包 ≡梱包",
+     "live": []
+    },
+    {
+     "key": "Enter",
+     "active": "梱包 ≡梱包",
+     "live": []
+    },
+    {
+     "key": "ArrowDown",
+     "active": "検品 ≡検品",
+     "live": []
+    },
+    {
+     "key": "ArrowDown",
+     "active": "出荷 ≡出荷",
+     "live": []
+    },
+    {
+     "key": "Enter",
+     "active": "出荷 ≡出荷",
+     "live": []
+    }
+   ]
+  },
+  "rowEnter": {
+   "before": [
+    "梱包",
+    "検品",
+    "出荷",
+    "記録"
+   ],
+   "after": [
+    "検品",
+    "出荷",
+    "梱包",
+    "記録"
+   ],
+   "steps": [
+    {
+     "key": "Tab",
+     "active": "梱包 ≡梱包",
+     "live": []
+    },
+    {
+     "key": "ArrowLeft",
+     "active": "梱包を移動 ≡",
+     "live": []
+    },
+    {
+     "key": "Enter",
+     "active": "Insert between 梱包 and 検品 ",
+     "live": [
+      "Started dragging. Press Tab to navigate to a drop target, then press Enter to drop, or press Escape to cancel.",
+      "Insert between 梱包 and 検品"
+     ]
+    },
+    {
+     "key": "ArrowDown",
+     "active": "Insert between 検品 and 出荷 ",
+     "live": [
+      "Started dragging. Press Tab to navigate to a drop target, then press Enter to drop, or press Escape to cancel.",
+      "Insert between 梱包 and 検品"
+     ]
+    },
+    {
+     "key": "ArrowDown",
+     "active": "Insert between 出荷 and 記録 ",
+     "live": [
+      "Started dragging. Press Tab to navigate to a drop target, then press Enter to drop, or press Escape to cancel.",
+      "Insert between 梱包 and 検品"
+     ]
+    },
+    {
+     "key": "Enter",
+     "active": "梱包 ≡梱包",
+     "live": [
+      "Started dragging. Press Tab to navigate to a drop target, then press Enter to drop, or press Escape to cancel.Drop complete.",
+      "Insert between 梱包 and 検品"
+     ]
+    }
+   ]
+  }
+ },
+ "reading": "rowEnter: Tab focuses the first row, ArrowLeft moves to its drag button, Enter starts the drag (live region: Started dragging...), ArrowDown twice moves the drop position, Enter drops: the order changes from 梱包,検品,出荷,記録 to 検品,出荷,梱包,記録. dragButtonEnter: Enter on the row itself does not start a drag (the order stays). Keyboard reordering with RAC 1.22.1 works; the announcements are in English (default locale)."
+}

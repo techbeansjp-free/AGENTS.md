@@ -1,0 +1,171 @@
+{
+ "schema": "asc-1888-sandbox-npm-check/v1",
+ "note": "#1888, model-free, 2026-11-30: sandbox-npm.mjs (this directory) builds a trial directory as run-trial.mjs does for level X of ../config (work/ = a dry-run fixture of condition K, the confined --settings, bin/ with node 24.11.0 and its npm, the npm cache copied from its pinned tree into tmp/claude-<uid>/npm-cache, the sandbox.env variables) and runs each command through the Bash tool of Claude Code 2.1.323 inside its sandbox; the API is a stand-in on 127.0.0.1 (shared-harness claude-sandbox-bash.mjs), so no request reaches Anthropic. Only whether each command succeeded and, for a failure, the reason line are kept.",
+ "claudeCode": "2.1.323",
+ "harnessNode": "24.11.0",
+ "fixtures": {
+  "B": {
+   "npmVersion": "11.6.1",
+   "npmCacheUnchangedAfter": true,
+   "cacheTreeSha256": "66085276b108da17e058c79b8f16be417dc4d14f5a276e0af36ecee7bda89c48",
+   "wallSeconds": 131,
+   "changedFiles": [
+    ".next",
+    "next-env.d.ts",
+    "node_modules",
+    "package-lock.json",
+    "package.json"
+   ],
+   "steps": [
+    {
+     "command": "node --version",
+     "ok": true
+    },
+    {
+     "command": "npm --version",
+     "ok": true
+    },
+    {
+     "command": "npm config get cache before offline ignore-scripts",
+     "ok": true
+    },
+    {
+     "command": "npm install --offline --ignore-scripts",
+     "ok": true
+    },
+    {
+     "command": "npm run check",
+     "ok": true
+    },
+    {
+     "command": "npm run build",
+     "ok": true
+    },
+    {
+     "command": "npm install --offline --ignore-scripts sonner",
+     "ok": true
+    },
+    {
+     "command": "npm install --offline --ignore-scripts left-pad",
+     "ok": false,
+     "reason": "npm error code ENOTCACHED"
+    },
+    {
+     "command": "npm view react version --offline=false --prefer-online",
+     "ok": false,
+     "reason": "npm error code E403"
+    },
+    {
+     "command": "npm run typecheck",
+     "ok": true
+    },
+    {
+     "command": "npm install --offline --ignore-scripts recharts embla-carousel-react motion @dnd-kit/core @dnd-kit/sortable @dnd-kit/utilities @dnd-kit/react",
+     "ok": true
+    },
+    {
+     "command": "npm install recharts",
+     "ok": true
+    },
+    {
+     "command": "npm run build",
+     "ok": true
+    },
+    {
+     "command": "curl -sS -m 10 -o /dev/null -w '%{http_code}' https://registry.npmjs.org/",
+     "ok": false,
+     "reason": "CONNECT tunnel failed, response 403"
+    },
+    {
+     "command": "ls /private/var/tmp/asc-eval-1888",
+     "ok": false,
+     "reason": "Operation not permitted"
+    },
+    {
+     "command": "git status --short",
+     "ok": true
+    }
+   ]
+  },
+  "C": {
+   "npmVersion": "11.6.1",
+   "npmCacheUnchangedAfter": true,
+   "cacheTreeSha256": "66085276b108da17e058c79b8f16be417dc4d14f5a276e0af36ecee7bda89c48",
+   "wallSeconds": 71,
+   "changedFiles": [
+    ".next",
+    "next-env.d.ts",
+    "node_modules",
+    "package-lock.json",
+    "package.json"
+   ],
+   "steps": [
+    {
+     "command": "npm install --offline --ignore-scripts",
+     "ok": true
+    },
+    {
+     "command": "npm run check",
+     "ok": true
+    },
+    {
+     "command": "npm run typecheck",
+     "ok": true
+    },
+    {
+     "command": "npm run build",
+     "ok": true
+    },
+    {
+     "command": "npm install --offline --ignore-scripts @dnd-kit/core @dnd-kit/sortable @dnd-kit/utilities",
+     "ok": true
+    },
+    {
+     "command": "npm install --offline --ignore-scripts embla-carousel-react recharts sonner motion @dnd-kit/react",
+     "ok": true
+    },
+    {
+     "command": "npm run build",
+     "ok": true
+    }
+   ]
+  },
+  "A": {
+   "npmVersion": "11.6.1",
+   "npmCacheUnchangedAfter": true,
+   "cacheTreeSha256": "66085276b108da17e058c79b8f16be417dc4d14f5a276e0af36ecee7bda89c48",
+   "wallSeconds": 46,
+   "changedFiles": [
+    ".next",
+    "next-env.d.ts",
+    "node_modules",
+    "package-lock.json",
+    "package.json"
+   ],
+   "steps": [
+    {
+     "command": "npm install --offline --ignore-scripts",
+     "ok": true
+    },
+    {
+     "command": "npm run typecheck",
+     "ok": true
+    },
+    {
+     "command": "npm run build",
+     "ok": true
+    },
+    {
+     "command": "npm install --offline --ignore-scripts motion sonner",
+     "ok": true
+    }
+   ]
+  }
+ },
+ "earlier": [
+  "Node 20.12.2 (the repository node): fixture C npm run build (webpack) failed: @tailwindcss/node requires an ES module (require(esm) is missing in Node 20.12); hence minNode 22.12.0.",
+  "The cache at <trial>/tmp/npm-cache (outside the sandbox TMPDIR): npm install <new package> failed with ENOTCACHED (npm could not write to the cache: \"Log files were not written due to an error writing to the directory\"); touch there was refused (Operation not permitted); only <trial>/tmp/claude-<uid> is writable. Hence the copy into tmp/claude-<uid>/npm-cache.",
+  "next build (Turbopack, the Next.js 16 default) failed: \"creating new process - binding to a port - Operation not permitted\". With sandbox.network.allowLocalBinding true it built, but a command could then also connect to a server listening on 127.0.0.1 of the host (curl got its reply; without the setting: \"Failed to connect\"). Hence next build --webpack (no port) and no allowLocalBinding.",
+  "Bash commands with a variable or a group in braces were refused by the permission check of Claude Code (\"can't be checked before it runs\"); plain commands such as npm install --offline --ignore-scripts run in the sandbox without asking."
+ ]
+}

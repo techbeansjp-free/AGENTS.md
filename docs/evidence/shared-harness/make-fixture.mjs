@@ -41,6 +41,25 @@ export const APP_FILES = files;
 
 export const loadConditions = () => cfgConditions();
 
+// #1888: an extraFiles value is inline text (as before) or a file of the evidence directory pinned by sha256, so a fixture
+// of another Issue is passed without copying it: {from, sha256} (the file's bytes) or {from, sha256, entry} (the text of
+// one entry of the files map of a source-files.json bundle, the form #1880 keeps its TSX in; sha256 of that text as
+// UTF-8). The bytes written must have the pinned sha256, or the fixture is refused.
+export function extraFileBytes(name, value, root = evidenceRoot) {
+  if (typeof value === 'string') return value;
+  if (!value || typeof value !== 'object' || typeof value.from !== 'string' || !/^[0-9a-f]{64}$/.test(value.sha256 ?? '')) throw new Error(`refused: extraFiles ${name} is neither text nor {from, sha256[, entry]}`);
+  if (path.isAbsolute(value.from) || value.from.split('/').includes('..')) throw new Error(`refused: extraFiles ${name} from must be a path inside the evidence directory`);
+  const raw = fs.readFileSync(path.join(root, value.from));
+  let bytes = raw;
+  if (value.entry !== undefined) {
+    const text = JSON.parse(raw.toString('utf8'))?.files?.[value.entry];
+    if (typeof text !== 'string') throw new Error(`refused: extraFiles ${name}: ${value.from} has no files entry ${value.entry}`);
+    bytes = Buffer.from(text, 'utf8');
+  }
+  if (sha(bytes) !== value.sha256) throw new Error(`refused: extraFiles ${name} (${value.from}${value.entry !== undefined ? ` ${value.entry}` : ''}) differs from the sha256 conditions.json pins`);
+  return bytes;
+}
+
 // Writes the fixture's own files (before ASC). Returns the relative paths written.
 export function writeSources(dir, fixtureId, conds = loadConditions()) {
   const f = conds.fixtures[fixtureId];
@@ -54,11 +73,11 @@ export function writeSources(dir, fixtureId, conds = loadConditions()) {
       fs.writeFileSync(p, text);
       written.push(name);
     }
-    for (const [name, text] of Object.entries(f.extraFiles ?? {})) {
+    for (const [name, value] of Object.entries(f.extraFiles ?? {})) {
       if (f.appFiles !== false && name in files) throw new Error(`extraFiles may not replace the fixture A file ${name}`);
       const p = path.join(dir, name);
       fs.mkdirSync(path.dirname(p), {recursive: true});
-      fs.writeFileSync(p, text);
+      fs.writeFileSync(p, extraFileBytes(name, value));
       written.push(name);
     }
   } else if (f.kind === 'design') {
@@ -76,6 +95,31 @@ export function writeSources(dir, fixtureId, conds = loadConditions()) {
   return written.sort();
 }
 
+// #1888 (run-trial.mjs sandbox.tmpSeeds): the digest of a directory tree: sha256 over its sorted entries, one line each
+// (`f <path> <sha256 of the bytes>`, `l <path> <link text>`, `d <path>` for an empty directory). Entries whose path
+// matches an ignore pattern (e.g. npm's _logs/) are left out. A file that cannot be read throws.
+export function treeSha256(root, {ignore = []} = {}) {
+  const res = ignore.map((x) => new RegExp(x));
+  const lines = [];
+  const walk = (d, rel) => {
+    const entries = fs.readdirSync(d, {withFileTypes: true}).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    let kept = 0;
+    for (const e of entries) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (res.some((x) => x.test(r))) continue;
+      kept += 1;
+      const f = path.join(d, e.name);
+      if (e.isSymbolicLink()) lines.push(`l ${r} ${fs.readlinkSync(f)}`);
+      else if (e.isDirectory()) walk(f, r);
+      else if (e.isFile()) lines.push(`f ${r} ${sha(fs.readFileSync(f))}`);
+      else lines.push(`o ${r}`);
+    }
+    if (!kept && rel) lines.push(`d ${rel}`);
+  };
+  walk(root, '');
+  return sha(lines.join('\n') + '\n');
+}
+
 // Git without the user's global or system configuration; fixed identity and dates so the fixture is reproducible.
 export const gitEnv = (home) => ({PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: '', GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: '', GIT_AUTHOR_DATE: '2026-11-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-11-01T00:00:00Z'});
 export function git(args, cwd) {
@@ -90,7 +134,7 @@ export function git(args, cwd) {
 // files of the commits made since (git diff base HEAD) are included too; with worktrees, a directory holding a .git file
 // (a linked worktree, e.g. the one the ASC CLI worktree-create made under .worktrees/) is not listed file by file but by
 // its own changes against base, under its path. Without options the result is as before.
-export function workChanges(work, {base = null, worktrees = false} = {}) {
+export function workChanges(work, {base = null, worktrees = false, opaque = []} = {}) {
   const g = (args) => spawnSync('git', args, {cwd: work, env: gitEnv(work), encoding: 'utf8'});
   const r = g(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching', '--no-renames']);
   if (r.status !== 0) throw new Error(`git status failed in ${work}: ${r.stderr}`);
@@ -99,9 +143,13 @@ export function workChanges(work, {base = null, worktrees = false} = {}) {
     const f = path.join(work, rel);
     const st = fs.existsSync(f) ? fs.statSync(f) : null;
     if (st?.isDirectory() && worktrees && fs.existsSync(path.join(f, '.git')) && fs.statSync(path.join(f, '.git')).isFile()) {
-      for (const [k, v] of Object.entries(workChanges(f, {base, worktrees}))) out[path.posix.join(rel.replace(/\/$/, ''), k)] = v;
+      for (const [k, v] of Object.entries(workChanges(f, {base, worktrees, opaque}))) out[path.posix.join(rel.replace(/\/$/, ''), k)] = v;
       return;
     }
+    // #1888 (opaque, run-trial.mjs workFilesOptions from sandbox.opaqueDirs): a directory of one of these names (e.g. the
+    // node_modules and .next an install and a build make) is one entry, not its files one by one (tens of thousands of
+    // files that are not the trial's writing). Its files are not hashed, so a write into it is not checked.
+    if (st?.isDirectory() && opaque.includes(path.posix.basename(rel.replace(/\/$/, '')))) { out[rel.replace(/\/$/, '')] = 'opaque-directory'; return; }
     // #1844 review L2: with worktrees, the .git directory of a nested repository is one entry, not its objects file by file.
     if (st?.isDirectory() && worktrees && path.posix.basename(rel.replace(/\/$/, '')) === '.git') { out[rel.replace(/\/$/, '')] = 'git-directory'; return; }
     if (st?.isDirectory()) { for (const e of fs.readdirSync(f)) add(path.posix.join(rel, e)); return; }
