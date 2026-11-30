@@ -15,7 +15,7 @@ Issue #1947の記録。規約（`skills/asc/references/review.md`の「許可さ
 
 ## 起動の条件
 
-#1930と同じ。各試行は`claude -p`、`--model haiku --max-turns 3 --tools Bash --setting-sources local --strict-mcp-config --no-session-persistence --max-budget-usd 0.1 --output-format stream-json --verbose`、cwdはこのrepositoryの外の空のgit repository。promptは「次のcommandを1回、変えずにBashで実行し、終了状態と出力の行数を答える」。承認確認の有無は`tool_result`の`This command requires approval`（または`Brace expansion`）と、`result`の`permission_denials`で判定した。`-p`では承認確認は拒否として記録される。下の表の「`Brace expansion`で拒否」も、対話のsessionなら承認確認になる（どちらも「止まる」側として数える）。モデルが渡したcommandは`tool_use`で確かめ、指示と違った試行（末尾に`; echo "exit=$?"`等を足したもの）は表に注記した。
+#1930と同じ。各試行は`claude -p`、`--model haiku --max-turns 3 --tools Bash --setting-sources local --strict-mcp-config --no-session-persistence --max-budget-usd 0.1 --output-format stream-json --verbose`、cwdはこのrepositoryの外の空のgit repository。promptは「次のcommandを1回、変えずにBashで実行し、終了状態と出力の行数を答える」。承認確認の有無は`tool_result`の`This command requires approval`（または`Brace expansion`）と、`result`の`permission_denials`で判定した。`-p`では承認確認は拒否として記録される。下の表の「`Brace expansion`で拒否」も、対話のsessionでは承認確認になると見込む（未確認）。どちらも「止まる」側として数える。モデルが渡したcommandは`tool_use`で確かめ、指示と違った試行（末尾に`; echo "exit=$?"`等を足したもの）は表に注記した。
 
 `--settings`は4種類。どれも`disableAllHooks: true`。
 
@@ -69,7 +69,7 @@ Issue #1947の記録。規約（`skills/asc/references/review.md`の「許可さ
 
 ## 採用の理由
 
-Issueの指定の環境（#1930の基準1、S'）とc02・c07の水準（X）で承認確認にならず、結果が現行の形と同じで、規約の変更が最小（`review.md`への1段落）の形として、G2eを選んだ。CLIのsubcommandは、S'では通るが、コードの追加が大きく、Aのような環境でも`node`の許可が別に要るので、この変更では採らなかった。Aの環境での承認確認（下の限界）は残る。
+Issueの指定の環境（#1930の基準1、S'）で承認確認にならず（c02・c07の水準Xでは、G2eに`echo`を足した命令が通った）、結果が現行の形と同じで、規約の変更が最小（`review.md`への1段落）の形として、G2eを選んだ。CLIのsubcommandは、S'では通るが、コードの追加が大きく、Aのような環境でも`node`の許可が別に要るので、この変更では採らなかった。Aの環境での承認確認（下の限界）は残る。
 
 ## 結果：未解決threadの結果の一致
 
@@ -101,7 +101,7 @@ Issueの指定の環境（#1930の基準1、S'）とc02・c07の水準（X）で
 ## 試験
 
 - `node --test test/test_asc_review_thread_check.mjs`（Node 24.11.0）：変更後は合格（1/1）、変更前のreview.mdでは不合格（1/1）。`npx eslint test/test_asc_review_thread_check.mjs`：問題なし。
-- `npm test`：下の「npm testの結果」に書く。
+- `npm test`（Node 24.11.0、このmachine、最初のcommit `b71816ec1`の作業tree）：700件のうち合格511・不合格42・skip 147。不合格は`test_host_session`（27）・`test_project_assets`（4）・`test_git_failure`（3）・`test_package`（3）・`test_docker_cleanup_plan`（2）・`test_project_verification_observation`・`test_stdin_file`・`test_worktree_execution`（各1）で、#1930の記録が同じ環境の既存の失敗と判断した試験fileと同じ系統（`test_docker_cleanup_plan`はDockerが無いこの環境の失敗）。この変更はMarkdownと新しい試験1件だけで、これらの試験の対象の挙動を変えない。変更前との同じ環境での比較はしていない。合否はCIで確かめる。
 
 ## 費用
 
