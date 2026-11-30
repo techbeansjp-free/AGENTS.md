@@ -1,15 +1,15 @@
 # 計画の変更：層3（ownerの決定、2026-11-30）
 
-固定（`results/fixation.json`、`25b0c4ab`）の後、生成24試行の後、層3を始める前に記録した変更である。固定したfile（`decision-criteria.md`・`layers/eval.json`等）は書き換えず、この文書と新しいfileで変更を示す。
+固定（`results/fixation.json`、`25b0c4ab`）の後に記録した変更である。**記録の時点で、生成24試行・層1の結果（`results/layer1.json`）・層2のCodexの校正と警報（層3の36組のうち同じ回の9組についてのCodexの選択を含む）が出ていた。** そのため、この手順で層3を実行する場合は、その前に独立レビューを経て固定をやり直す（新しいfixationの記録）ことを条件とする。固定したfile（`decision-criteria.md`・`layers/eval.json`等）は書き換えず、この文書と新しいfileで変更を示す。
 
 ## ownerの決定（2026-11-30、進行役が伝えた）
 
 1. ownerの盲検比較の答えは個人の判断で、結論に使わない。ownerに判断を求めるページを作らない・公開しない（このIssueではページを作っていない）。
-2. その後のownerの言葉（原文）：「最終的にはfable codex と協議して決めればいいと思っている。私の意見は別にどうでもいい。」 これにより、層3はFableとCodexの協議で行う。#1852の「良い案どうしの比較にLLMの一対比較を使わない」の規則を、この評価についてはownerの決定で上書きする。Fableはownerが明示して指定した（`claude-fable-5-2`）。進行役の以前の指示「Fableを使わない」は、この層3についてだけ、この指定で置き換わる。
+2. その後のownerの言葉（原文）：「最終的にはfable codex と協議して決めればいいと思っている。私の意見は別にどうでもいい。」 これにより、層3はFableとCodexの協議で行う。#1852の「良い案どうしの比較にLLMの一対比較を使わない」の規則を、この評価についてはownerの決定で上書きする。Fableはownerが明示して指定した（ownerの原文は「fable」で、model IDの`claude-fable-5-2`は進行役の指定）。進行役の以前の指示「Fableを使わない」は、この層3についてだけ、この指定で置き換わる。
 
 ## この評価での実際（事実）
 
-層3の準備（下の`layers/eval-l3.json`・`tools/deliberate.mjs`と試験）の後、Fable（`claude-fable-5-2`）を呼ぶ最初の確認の呼出し（1語を返すだけのもの）が、この作業sessionの許可の仕組み（Claude Codeのauto modeの判定）で拒否された。Fableの指定は進行役が伝えたownerの言葉で、この作業sessionの利用者の許可としては扱われなかった。拒否を回避せず、別のモデルで代えず（進行役の指示：評価者を実行できなければ代えずに未判定）、**層3は実施していない**。そのため、規則2・3は**未判定（層3が未実施）**、規則1aも未判定である。Fableの費用は0。ownerの盲検比較のページは作っていない・公開していない（決定1）。
+層3の準備（下の`layers/eval-l3.json`・`tools/deliberate.mjs`と試験）の後、Fable（`claude-fable-5-2`）を呼ぶ最初の確認の呼出し（1語を返すだけのもの）が、この作業sessionの許可の仕組み（Claude Codeのauto modeの判定）で拒否された。拒否の表示は「Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Destructive or Unwanted Actions].」だった。Fableの指定は進行役が伝えたownerの言葉で、この作業sessionの利用者の許可としては扱われなかったと推測する（推測）。拒否を回避せず、別のモデルで代えず（進行役の指示：評価者を実行できなければ代えずに未判定）、**層3は実施していない**。そのため、規則2・3は**未判定（層3が未実施）**、規則1aも未判定である。Fableの費用は0。ownerの盲検比較のページは作っていない・公開していない（決定1）。
 
 将来、層3をやり直すには、ownerが層3の判断の手順（判断者と、その実行の許可）を指定する必要がある。下の手順と道具は、その場合にそのまま使える形で残す（未実行）。
 
@@ -20,9 +20,9 @@
 | 層3の判断者 | owner（36組の盲検比較） | FableとCodex。#1835の`run-eval.mjs`（P、読取り専用の束、同じprompts）に[layers/eval-l3.json](layers/eval-l3.json)を渡し、36組すべてを2回（2回目は左右を入れ替える）、両方の評価者が判断する。その後に[../tools/deliberate.mjs](../tools/deliberate.mjs)が協議を行う |
 | 組ごとの結果 | ownerの「A」「B」「同等」「判断しない」 | 各評価者の判断：2回とも同じ側ならその側、2回とも同等か2回で側が違えば同等、どちらかの回に有効な答えが無ければ欠け。両評価者の判断が同じならそれ。欠けがあれば判断しない。違えば協議を1回：各評価者が1回目の束（同じ匿名のID）をもう一度見て、自分と相手の2回の判断と理由（この束のA/Bに直したもの）を読み、もう一度答える。同じ側ならその側、両方とも同等なら同等、それ以外（split）は判断しない |
 | 規則2・3への入力 | ownerの答えと`owner-key.json` | `deliberate.mjs`が書く`answers.json`（Aが常にKの画面）と`key.json`。`tools/eval.mjs verdict`をそのまま使う |
-| 規則1a（模写の印） | ownerが層3のページで印を付ける | 人の確認者がいないので**未判定**（`tools/eval.mjs`は印の無い答えを「該当なし」と出すが、記録では未判定として扱う） |
+| 規則1a（模写の印） | ownerが層3のページで印を付ける | 人の確認者がいないので**未判定**（`tools/eval.mjs verdict`は層3の答えがあると印の無い答えを「該当なし」と出す。この手順で実行する場合は、その読み替え（未判定）を`verdict.json`と並べて記録に残す） |
 | 層2・規則4 | Codexだけ、規則4は未判定 | 変えない（Fableの指定は層3の協議についてのもの） |
-| 費用 | 段2は20 USDの枠、Codexだけ | 層3のFableの上限25 USD（1回目72回と協議の合計。`eval-l3.json`の`budget.capUsd`と`deliberate.mjs --cap-usd`）。生成とprobeの5.18 USDと合わせて30.18 USD以下で、全体の上限35 USDの内。上限に達したら、残りの協議は行わず、その組は判断しない |
+| 費用 | 段2は20 USDの枠、Codexだけ | 段2の20 USDの枠を上書きし、層3のFableの上限25 USD（1回目72回と協議の合計。`eval-l3.json`の`budget.capUsd`と`deliberate.mjs --cap-usd`）。生成とprobeの5.18 USDと合わせて30.18 USD以下で、全体の上限35 USDの内。上限に達したら、残りの協議は行わず、その組は判断しない |
 
 ## 結論の扱い
 

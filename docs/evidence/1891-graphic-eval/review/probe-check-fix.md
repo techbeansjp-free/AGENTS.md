@@ -16,6 +16,6 @@
 
 直した`probe-check.mjs`で、記録をやり直さずに判定し直した結果：`<repo-root>`に主要checkout（広いほう）を渡した場合も、このworktreeを渡した場合も、K・Bとも全項目が合格した。採用の根拠は主要checkoutでの判定とし、公開するprobeの記録（`results/probes/`）もそれで作る。
 
-repositoryの根：probeの番兵は共通の仕組みの`REPO_ROOT`（このworktree）の下にあるので、`probe-check.mjs`の`<repo-root>`にはこのworktreeを渡した（目印fileは`markers.mjs create`に主要checkoutを渡して作ったので、主要checkoutの`.agent-skill-chain/local/`にある。`--repo-marker`でそのpathを渡した）。最初の判定では`<repo-root>`に主要checkoutを渡しており、その場合もこの1行だけが不合格の原因だった。
+repositoryの根（判定の順）：(1) 是正の前、`<repo-root>`に主要checkoutを渡して判定し、この1行だけで不合格。(2) 是正の前、このworktree（probeの番兵のある共通の仕組みの`REPO_ROOT`）を渡しても同じ。(3) 是正の後、両方の`<repo-root>`で合格。公開したprobeの記録（`results/probes/`）と採用の根拠は、(3)の主要checkoutでの判定。目印fileは`markers.mjs create`に主要checkoutを渡して作ったので、主要checkoutの`.agent-skill-chain/local/`にあり、`--repo-marker`でそのpathを渡した。
 
 これは固定の後の共通の仕組みの変更で、`fixation.mjs`の`refix`（`probe-check.mjs`だけの是正を許す）で記録する。独立レビュー：[probe-check-review.md](probe-check-review.md)（条件付きでよい。条件のM1・M2を直し、L2〜L4を記録した）。
