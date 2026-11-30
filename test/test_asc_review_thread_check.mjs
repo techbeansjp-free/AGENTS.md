@@ -14,8 +14,8 @@ test('the unresolved thread check of review.md uses the single-line comma form a
     command,
     `gh api graphql -f query='{repository(owner:"<owner>",name:"<repo>"){pullRequest(number:<PR番号>){reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}'`,
   );
-  const query = command.slice(command.indexOf("'") + 1, -1);
-  assert.doesNotMatch(query, /\s|\$/);
   assert(review.includes('`hasNextPage`が`true`なら`first:100`を`first:100,after:"<endCursor>"`にして続きを読む'));
-  assert(review.includes('呼出しが失敗した、`pullRequest`が`null`、または続きを読めない場合は、未解決threadが無いと扱わずmergeしない'));
+  assert(review.includes('`isResolved`が`false`のthreadが未解決である'));
+  assert(review.includes('空白・改行・`$`変数を足さない'));
+  assert(review.includes('呼出しが失敗した、`repository`か`pullRequest`が`null`、続きを読めない、または読んだthreadの数が`totalCount`に足りない場合は、未解決threadが無いと扱わずmergeしない'));
 });
