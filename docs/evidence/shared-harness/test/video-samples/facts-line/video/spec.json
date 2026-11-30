@@ -1,0 +1,15 @@
+{
+ "durationSec": 3,
+ "fps": 30,
+ "width": 640,
+ "height": 360,
+ "scenes": [
+  {
+   "id": "s1",
+   "start": 0,
+   "end": 3,
+   "description": "calibration sample"
+  }
+ ],
+ "cues": []
+}

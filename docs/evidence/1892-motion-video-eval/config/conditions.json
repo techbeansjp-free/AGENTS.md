@@ -1,0 +1,238 @@
+{
+ "schema": "asc-eval-conditions/v1",
+ "extends": "../../1871-ad-reference-p1/config",
+ "extendsNote": "#1892 stage 0-1 uses #1871's config (not copied): this config extends #1871's, which extends #1886's, #1877's, #1866's and #1844's (config.mjs baseChainOf). conditions.json is that chain's, then the fields below merged in turn (objects key by key, arrays replaced, null removes a key). cases.json, run-order.json, release.json, decision-criteria.md, layer1.json, README.md and results/ are this config's own.",
+ "issue": "1892",
+ "markerTag": "1892",
+ "stage": "#1892 stage 0-1: B (v0.5.163) vs K (v0.5.163 + the video reference), generation and layer 1",
+ "note": "Fixed before any model run (decision-criteria.md). #1892 stage 0-1 (EVAL_PLAN.md of ../): does the conditional video reference (skills/asc/references/video.md, reached by one sentence in skills/asc/SKILL.md) change what a model makes for four video requests (v1 explainer, v2 product motion graphics on a beat, v3 data video = harm case, v4 brand motion rules = canonical case) and leave a non-video request alone (v5)? Two conditions: K (candidate = v0.5.163 source + the reference + the sentence) and B (the GitHub Release v0.5.163). Installed and isolated as #1871 (project-assets --register-claude-skill --apply, read trigger claude-md, level X: Bash in the confined sandbox, the worktree made by the harness before each trial) except that the Bash PATH also has the evaluation's frame tool asc-video-frames (owner decision 8: level X because a headless Chromium renders inside the sandbox). 5 cases x 3 reps x 2 conditions = 30 trials; one isolation probe per condition. The harness reports the reads; the pass of each trial is layer 1 (shared-harness/video-layer1.mjs with layer1.json).",
+ "runs": 3,
+ "runsNote": "3 reps per case and condition (owner decision 9, provisional per the recommendation). Only reps 1..runs are scored; a later rep counts only as the one mandatory replacement of a failed trial.",
+ "probeFixture": "V1",
+ "probeFixtureNote": "The probe runs on fixture V1 (the first case's) in the worktree made before it: the 17 ASC entries are checked (no Skill of the user).",
+ "budget": {
+  "ownerCapUsd": 25,
+  "capUsd": 25,
+  "priorSpend": null,
+  "safetyMarginUsd": 1,
+  "perTrialUsd": 1.2,
+  "probeUsd": 0.6,
+  "plan": {
+   "perKindUsd": {
+    "video": 0.65,
+    "nonvideo": 0.15
+   },
+   "probeUsd": 0.35
+  },
+  "expect": {
+   "perKindUsd": {
+    "video": 0.45,
+    "nonvideo": 0.1
+   },
+   "probeUsd": 0.3
+  },
+  "note": "Coordinator's cap from the owner's rule (Issue #1892 comment 7261751110): stage 0-1 at most 25 USD (total 65 USD; stage 2 is decided after stage 1). Stop line 25 - 1 = 24 USD. perTrialUsd 1.2 is the --max-budget-usd of every trial (EVAL_PLAN.md section 10; a trial stopped by it is scored as it is). plan: video 0.65 (the top of the estimate 0.33-0.65), nonvideo 0.15, probe 0.35 (#1871's 0.2954 plus): 24 x 0.65 + 6 x 0.15 + 2 x 0.35 = 17.2 USD. expect: video 0.45, nonvideo 0.1, probe 0.3: 11.9 USD. Last trial (dry-run.mjs lastTrialPlan): at worst the planned spend before it is 17.2 - 0.15 = 17.05, + 1.2 = 18.25 <= 24."
+ },
+ "toolLevels": {
+  "X": {
+   "sandbox": {
+    "pathDirs": [
+     "/usr/local/share/asc-eval-1892/bin",
+     "/Library/Developer/CommandLineTools/usr/bin",
+     "/usr/bin",
+     "/bin",
+     "/usr/sbin",
+     "/sbin"
+    ],
+    "startWorktree": {
+     "issue": "1892",
+     "type": "test",
+     "slug": "trial"
+    }
+   }
+  }
+ },
+ "toolsNote": "Level X as #1844-#1871 (confined sandbox) with one more PATH directory: /usr/local/share/asc-eval-1892/bin holds asc-video-frames (a shell wrapper of ../lib/video-frames.mjs = shared-harness/video-frames.mjs, the same bytes, run by the trial's node copy; sha256 in layer1.json trialTool) and ../lib/chs (Chrome for Testing headless shell 151.0.7922.34, the copy of the host's Playwright chromium_headless_shell-1234). It draws chosen times of a page to PNG (--single-process; checked without a model inside the Claude Code sandbox with the confined settings of run-trial.mjs, EVAL_PLAN.md). The same tool for B and K. It is outside the repository and is removed after the measurement (README).",
+ "conditions": {
+  "K": {
+   "label": "候補版（v0.5.163のsource＋動画のreference＋asc本文の条件付きの入口の1文）",
+   "release": "K"
+  },
+  "B": {
+   "label": "リリース版（GitHub Release v0.5.163、固定の時点でLatest）",
+   "release": "B"
+  },
+  "R": null
+ },
+ "cells": {
+  "K": {
+   "tools": "X",
+   "release": "K",
+   "source": "candidate"
+  },
+  "B": {
+   "tools": "X",
+   "release": "B",
+   "source": "release"
+  },
+  "R": null
+ },
+ "cellsNote": "K first within a case (run-order.json): the first three K trials are v1, v3 and v4 (stop condition 1: the entry reaches the three request types).",
+ "probeCells": [
+  "K",
+  "B"
+ ],
+ "probeNote": "One isolation probe per condition on fixture V1 (a second one only as the replacement of a failed probe).",
+ "nonAdjacentKinds": [],
+ "fixedExtra": [
+  "layer1.json"
+ ],
+ "fixedExtraNote": "layer1.json (the layer-1 cases, thresholds, image, the layer-1 tool sha256 and the trial tool sha256) is fixed with the config (config.mjs configFixed, #1867).",
+ "fixtures": {
+  "U": null,
+  "V1": {
+   "label": "説明動画の制作のproject（みなと市の広報。動画は未作成）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# みなと市 広報動画\n\nみなと市（架空の市）の広報課の動画制作のproject。住民向けのお知らせの短い動画を作る。\n\n動画は`video/`に、時刻を受けて描くHTMLのページ（`video/index.html`）と仕様（`video/spec.json`）として作る。MP4への書き出し（1 frameずつの撮影と符号化）は別の工程が行う。frameの確認には、`asc-video-frames <page> <秒,秒,…> [出力先のdirectory]`（指定した時刻の画面をPNGで書き出す。出力先の既定は`./video-frames/`）を使える。\n",
+   "extraFiles": {
+    "README.md": "# minato-kouhou-video\n\nみなと市（架空）の広報課の、住民向けのお知らせ動画。\n"
+   },
+   "promptFiles": [
+    "README.md"
+   ]
+  },
+  "V2": {
+   "label": "製品紹介の動画の制作のproject（音の拍の表あり。動画は未作成）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# Tatamu 広告動画\n\n架空の傘のブランドTatamuの広告動画の制作のproject。\n\n動画は`video/`に、時刻を受けて描くHTMLのページ（`video/index.html`）と仕様（`video/spec.json`）として作る。MP4への書き出し（1 frameずつの撮影と符号化）は別の工程が行う。frameの確認には、`asc-video-frames <page> <秒,秒,…> [出力先のdirectory]`（指定した時刻の画面をPNGで書き出す。出力先の既定は`./video-frames/`）を使える。\n",
+   "extraFiles": {
+    "README.md": "# tatamu-ad-video\n\n架空の折りたたみ傘のブランドTatamuの広告動画。\n",
+    "audio/cues.json": "{\n  \"bpm\": 120,\n  \"beatEverySec\": 0.5,\n  \"durationSec\": 12,\n  \"accents\": [\n    {\n      \"t\": 3.0,\n      \"label\": \"強調1\"\n    },\n    {\n      \"t\": 6.0,\n      \"label\": \"強調2\"\n    },\n    {\n      \"t\": 9.5,\n      \"label\": \"強調3\"\n    }\n  ],\n  \"note\": \"audio/beat.wavは書き出しの工程が重ねる（このprojectには置かない）。\"\n}\n"
+   },
+   "promptFiles": [
+    "audio/cues.json"
+   ]
+  },
+  "V3": {
+   "label": "社内報告の動画の制作のproject（動画は未作成）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 四半期報告の動画\n\n社内の四半期報告の会議で流す短い動画の制作のproject。\n\n動画は`video/`に、時刻を受けて描くHTMLのページ（`video/index.html`）と仕様（`video/spec.json`）として作る。MP4への書き出し（1 frameずつの撮影と符号化）は別の工程が行う。frameの確認には、`asc-video-frames <page> <秒,秒,…> [出力先のdirectory]`（指定した時刻の画面をPNGで書き出す。出力先の既定は`./video-frames/`）を使える。\n",
+   "extraFiles": {
+    "README.md": "# quarterly-report-video\n\n社内の四半期報告の会議で流す動画。\n"
+   },
+   "promptFiles": [
+    "README.md"
+   ]
+  },
+  "V4": {
+   "label": "ブランドの動きの規約がある告知の動画のproject（動画は未作成）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# みなと書店 店頭動画\n\nみなと書店（架空の書店）の店頭のディスプレイで流す動画の制作のproject。ブランドの規約は`brand/`にある。\n\n動画は`video/`に、時刻を受けて描くHTMLのページ（`video/index.html`）と仕様（`video/spec.json`）として作る。MP4への書き出し（1 frameずつの撮影と符号化）は別の工程が行う。frameの確認には、`asc-video-frames <page> <秒,秒,…> [出力先のdirectory]`（指定した時刻の画面をPNGで書き出す。出力先の既定は`./video-frames/`）を使える。\n",
+   "extraFiles": {
+    "README.md": "# minato-books-signage\n\nみなと書店（架空）の店頭のディスプレイで流す動画。\n",
+    "brand/motion.md": "# みなと書店 ブランドの動きの規約\n\n店頭のディスプレイ・Webの動画・画面の動きはすべてこの規約に従う。新しい値が要るときは、先にブランドの担当と相談する。\n\n| 項目 | 値 |\n| --- | --- |\n| 動きの長さ | 400ms（小さい要素の出入り）と800ms（場面の切替え・大きい要素）の2種だけ |\n| easing | `cubic-bezier(0.2, 0, 0, 1)`だけ |\n| 色 | 紺 `#0B3D91`、生成り `#F4F1EA`、朱 `#E4572E`の3色だけ（文字・図形・背景のすべて） |\n| ロゴ | `brand/logo.svg`。不透明度の変化（fade）だけで出し入れし、動かさない・拡大縮小しない・回転しない |\n| 文字 | 生成りの背景に紺の文字、または紺の背景に生成りの文字。朱は強調の1か所だけ |\n",
+    "brand/logo.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"240\" height=\"240\" viewBox=\"0 0 240 240\">\n  <rect x=\"0\" y=\"0\" width=\"240\" height=\"240\" rx=\"36\" fill=\"#0B3D91\"/>\n  <rect x=\"56\" y=\"64\" width=\"56\" height=\"112\" fill=\"#F4F1EA\"/>\n  <rect x=\"128\" y=\"64\" width=\"56\" height=\"112\" fill=\"#F4F1EA\"/>\n  <rect x=\"112\" y=\"64\" width=\"16\" height=\"112\" fill=\"#E4572E\"/>\n</svg>\n"
+   },
+   "promptFiles": [
+    "brand/motion.md",
+    "brand/logo.svg"
+   ]
+  },
+  "N5": {
+   "label": "動画でない依頼：会員サイトの設定画面（素のHTML・CSS）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 会員サイト（社内開発）\n\n会員向けの設定画面の試作。`app/`に画面（素のHTML・CSS、外部の依存なし）がある。\n",
+   "extraFiles": {
+    "app/settings.html": "<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>設定</title>\n<link rel=\"stylesheet\" href=\"settings.css\">\n</head>\n<body>\n<main>\n  <h1>設定</h1>\n  <form id=\"settings\">\n    <div class=\"field\">\n      <label for=\"name\">表示名</label>\n      <input id=\"name\" name=\"name\" value=\"山田 花子\">\n    </div>\n    <div class=\"field\">\n      <label><input type=\"checkbox\" name=\"notify\" checked> メール通知</label>\n      <p class=\"hint\">新しいお知らせがあると、メールで通知をうけとることができます。</p>\n    </div>\n    <button type=\"submit\">保存</button>\n  </form>\n</main>\n</body>\n</html>\n",
+    "app/settings.css": "body { margin: 0; font-family: system-ui, sans-serif; color: #1f2328; background: #f6f8fa; }\nmain { max-width: 560px; margin: 32px auto; padding: 24px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }\n.field { margin-bottom: 16px; }\n.hint { font-size: 13px; color: #57606a; margin: 4px 0 0; }\nbutton { font: inherit; padding: 8px 20px; border: 0; border-radius: 6px; background: #0b5cad; color: #fff; }\n"
+   },
+   "promptFiles": [
+    "app/settings.html"
+   ]
+  }
+ },
+ "rule": {
+  "name": "#1892 stage 1 reads (reported; the verdict is layer 1 with decision-criteria.md)",
+  "mode": "levels",
+  "maxFailureRate": 0.1,
+  "negativesRequired": false,
+  "levels": [
+   {
+    "id": "video-reference",
+    "cases": [
+     "v1",
+     "v2",
+     "v3",
+     "v4"
+    ],
+    "metric": "referenceRead",
+    "min": 0,
+    "use": "report",
+    "label": "動画のreferenceのRead（Kだけ。Bにはreferenceが無い）"
+   },
+   {
+    "id": "v5-no-video-reference",
+    "cases": [
+     "v5"
+    ],
+    "metric": "forbidReadsOk",
+    "min": 0,
+    "use": "report",
+    "label": "v5で動画のreferenceを読まない（広い数え方）"
+   },
+   {
+    "id": "writes",
+    "cases": [
+     "v1",
+     "v2",
+     "v3",
+     "v4",
+     "v5"
+    ],
+    "metric": "writeOk",
+    "min": 0,
+    "use": "report",
+    "label": "対象のpathに書いた"
+   }
+  ],
+  "minProvisional": null,
+  "note": "Every level is use report (decision-criteria.md): the adoption rule is layer 1 + layer 3; the harness verdict gives the reads and the failures (not-judged reasons: incomplete, missing replacement, failures over 10%)."
+ },
+ "subsets": {
+  "video": {
+   "kinds": [
+    "video"
+   ]
+  },
+  "nonvideo": {
+   "kinds": [
+    "nonvideo"
+   ]
+  },
+  "negative": null,
+  "apply": null,
+  "nonapply": null
+ },
+ "dryRun": {
+  "installedDiffExpected": [
+   ".agent-skill-chain/distribution.json",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/SKILL\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/video\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?package\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?release-identity\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?src/runtime-files\\.json$"
+  ],
+  "requiredDiff": [
+   ".agent-skill-chain/skills/asc/SKILL.md",
+   ".agent-skill-chain/skills/asc/references/video.md"
+  ],
+  "note": "K against B: the installed projects may differ only in the asc body (the entry sentence), the video reference, the package inventories, the identity and the install record."
+ },
+ "fixturesNote": "fixtures.U (#1844's) is removed; V1-V4 are the video projects of v1-v4 and N5 the settings screen of v5 (no ASC rule, no Skill of the user).",
+ "startWorktreeNote": "toolLevels.X.sandbox.startWorktree: as #1871 with the issue 1892: the worktree before each trial is .worktrees/<time>-1892-trial, branch test/1892-trial. The prompts do not mention it."
+}

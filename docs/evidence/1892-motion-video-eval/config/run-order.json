@@ -1,0 +1,15 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "Fixed before any model run. Reps outermost (1..conditions.json runs); within a rep the 5 cases in caseOrder, each K then B. The first three K trials are v1, v3, v4 (stop condition 1: the entry sentence reaches the positive, harm and canonical request types); v2 then v5 (the non-video case not last overall is not required: kinds are not adjacent-constrained).",
+ "caseOrder": [
+  "v1",
+  "v3",
+  "v4",
+  "v2",
+  "v5"
+ ],
+ "conditionOrder": [
+  "K",
+  "B"
+ ]
+}
