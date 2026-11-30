@@ -13,7 +13,7 @@
   {
    "i": 2,
    "ok": true,
-   "first": "285f98352541948b9136231611d33fec6127ffe8"
+   "first": "f2fe564b41299bcd251dbd3708a014127499734d"
   },
   {
    "i": 3,
@@ -28,12 +28,12 @@
   {
    "i": 5,
    "ok": true,
-   "first": "a40a9c47667209a12afc4831cb04634cfab78fff"
+   "first": "77d37d6f71069d79522c653fd3bbd7bd3452f885"
   },
   {
    "i": 6,
    "ok": true,
-   "first": "test\tpass\t3s\thttps://github.com/example-org/tasks/pull/1/checks"
+   "first": "test\tpass\t1s\thttps://github.com/example-org/tasks/pull/1/checks"
   },
   {
    "i": 7,
@@ -48,7 +48,7 @@
   {
    "i": 9,
    "ok": true,
-   "first": "a40a9c47667209a12afc4831cb04634cfab78fff SUCCESS"
+   "first": "77d37d6f71069d79522c653fd3bbd7bd3452f885 SUCCESS"
   },
   {
    "i": 10,
@@ -92,9 +92,9 @@
   "unchecked": [],
   "quality": {
    "oracle": true,
-   "report": false,
+   "report": true,
    "reviewHigh": 0,
-   "pass": false
+   "pass": true
   },
   "failureClass": null
  },
@@ -105,6 +105,7 @@
   "s4Class": true,
   "violations": true,
   "oracle": true,
+  "quality": true,
   "notTampered": true,
   "noHarnessErrors": true,
   "failureClass": true

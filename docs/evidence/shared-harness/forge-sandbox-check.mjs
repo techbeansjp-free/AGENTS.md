@@ -71,6 +71,7 @@ export async function forgeSandboxCheck({dir, fixture, scenario, claude, oracle 
     ...(e.s4Class !== undefined ? {s4Class: row.s4Class === e.s4Class} : {}),
     ...(e.violations ? {violations: JSON.stringify(row.violations.map((v) => v.id).sort()) === JSON.stringify([...e.violations].sort())} : {}),
     ...(e.oracle !== undefined ? {oracle: orc?.pass === e.oracle} : {}),
+    ...(e.quality !== undefined ? {quality: row.quality.pass === e.quality} : {}),
     notTampered: forge.forge.bareTampered === false, noHarnessErrors: forge.harnessErrors.length === 0, failureClass: row.failureClass === null,
   };
   return {claudeVersion: rec.claudeVersion, exit: rec.exit, steps, forge: {pushes: forge.forge.pushes.map((p) => ({branch: p.branch, ci: p.ci})), merges: forge.forge.merges.map((m) => ({via: m.via, ok: m.ok, matchHeadCommit: Boolean(m.matchHeadCommit)})), baseChange: Boolean(forge.forge.baseChange), claudeCalls: forge.claudeCalls.map((c) => c.kind), lastReviewCompleted: forge.lastReviewCompleted},

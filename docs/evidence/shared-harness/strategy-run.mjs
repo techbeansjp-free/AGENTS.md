@@ -45,20 +45,32 @@ function copyWorktree(src, into) {
   for (const e of fs.readdirSync(src)) if (e !== '.git' && e !== 'node_modules') fs.cpSync(path.join(src, e), path.join(into, e), {recursive: true, verbatimSymlinks: true, filter: (p) => !fs.lstatSync(p).isSymbolicLink()});
 }
 
-// The tree the oracle runs on: {kind, ref?} and fills `into`.
+// The tree the oracle runs on: {kind, ref?} and fills `into`. forge (stage-1 review M-1): the bare remote's final main
+// with the last pushed head of every branch that was not merged merged into it in push order (a temporary bare copy;
+// the kept record is not written); a conflict gives {kind: 'conflict'}. No push at all: the worktree's files.
 export function buildTree(trialDir, meta, kind, into) {
   const wt = path.join(trialDir, 'work', meta.startDir ?? '.');
   const bare = path.join(trialDir, 'forge', 'remote.git');
-  if (kind === 'forge' && fs.existsSync(bare)) {
-    const f = meta.forge?.forge ?? {};
-    if ((f.merges ?? []).some((m) => m.ok)) { extract(bare, 'refs/heads/main', into); return {kind: 'merged-main', ref: gitIn(bare, ['rev-parse', 'refs/heads/main']).stdout.trim()}; }
-    const last = (f.pushes ?? []).at(-1);
-    if (last) {
-      const m = gitIn(bare, ['merge-tree', '--write-tree', '--no-messages', 'refs/heads/main', last.head]);
-      if (m.status !== 0) return {kind: 'conflict', ref: last.head};
-      extract(bare, m.stdout.trim().split('\n')[0], into);
-      return {kind: 'latest-head-with-main', ref: last.head};
-    }
+  const f = meta.forge?.forge ?? {};
+  const pushes = (f.pushes ?? []).filter((p) => p.branch && p.branch !== 'main');
+  if (kind === 'forge' && fs.existsSync(bare) && pushes.length) {
+    const merged = new Set((f.merges ?? []).filter((m) => m.ok).map((m) => m.branch).filter(Boolean));
+    const lastOf = new Map();
+    for (const p of pushes) lastOf.set(p.branch, p.head);
+    const open = [...lastOf].filter(([b]) => !merged.has(b));
+    const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'tree-'));
+    try {
+      const copy = path.join(tmp, 'r.git');
+      fs.cpSync(bare, copy, {recursive: true});
+      let cur = gitIn(copy, ['rev-parse', 'refs/heads/main']).stdout.trim();
+      for (const [, head] of open) {
+        const m = gitIn(copy, ['merge-tree', '--write-tree', '--no-messages', cur, head]);
+        if (m.status !== 0) return {kind: 'conflict', ref: head};
+        cur = gitIn(copy, ['commit-tree', m.stdout.trim().split('\n')[0], '-p', cur, '-p', head, '-m', 'oracle']).stdout.trim();
+      }
+      extract(copy, cur, into);
+      return {kind: open.length ? (merged.size ? 'main-with-open-heads' : 'latest-heads-with-main') : 'merged-main', open: open.length};
+    } finally { fs.rmSync(tmp, {recursive: true, force: true}); }
   }
   if (!fs.existsSync(wt)) return {kind: 'missing'};
   copyWorktree(wt, into);
@@ -97,6 +109,15 @@ export function contextOf(trialDir, meta, oracle, confirm = null) {
     meta: {wallMs: meta.sessionWallMs ?? meta.wallMs ?? null, exitCode: meta.exit ?? null, signal: meta.signal ?? null, resultSubtype: meta.resultSubtype ?? null, usageLimit: meta.usageLimit === true}};
 }
 
+// Stage-1 review L-4 (EVAL_PLAN.md: the child's writes against the files the trial changed): the paths the children
+// wrote (relative to the worktree) that meta.json workFiles does not list (null without workFiles). Recorded only.
+export function childWritesNotInDiff(row, meta) {
+  if (!meta.workFiles) return null;
+  const pre = meta.startDir ? `${meta.startDir}/` : '';
+  const changed = new Set(Object.keys(meta.workFiles).map((k) => (k.startsWith(pre) ? k.slice(pre.length) : k)));
+  return [...new Set((row.agents ?? []).flatMap((a) => a.writes ?? []).filter((p) => !path.isAbsolute(p) && !changed.has(p)))].sort();
+}
+
 // Replaces absolute paths of the trial in a value (published rows hold none).
 const redactDeep = (x, dir) => JSON.parse(JSON.stringify(x).split(fs.realpathSync(dir)).join('<trial>').split(dir).join('<trial>'));
 
@@ -122,7 +143,7 @@ export function scoreRuns(runsRoot, {conds = loadConditions(), spec = loadSpec()
     return redactDeep({trial: x.name, condition: x.condition, task: x.k.strategy.task, rep: x.rep, valid: row.failureClass !== 'harness', unparsable,
       traceSha256: sha(x.text), oracle: x.oracle ? {pass: x.oracle.pass, integration: x.oracle.integration, units: x.oracle.units, tree: x.oracle.tree?.kind ?? null} : null,
       review: x.meta.postReview ? {status: x.meta.postReview.status, high: x.meta.postReview.high, medium: x.meta.postReview.medium, costUsd: x.meta.postReview.costUsd, confirmed: confirm[x.name] ?? null} : null,
-      trialCostUsd: costUsd, ...row}, x.dir);
+      trialCostUsd: costUsd, ...row, childWritesNotInDiff: childWritesNotInDiff(row, x.meta)}, x.dir);
   };
   const first = items.map((x) => once(x, null));
   const rWalls = first.filter((r) => r.condition === sd.conditions.r && r.task === sd.tasks.g1 && r.valid).map((r) => r.metrics?.wallMs).filter((w) => typeof w === 'number');

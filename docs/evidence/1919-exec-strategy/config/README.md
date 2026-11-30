@@ -20,12 +20,18 @@
 | `tools/` | `sync-fixtures.mjs`（fixtureの取込み）、`verify-oracles.mjs`（正解・誤答と隠しtestの照合、docker）、`forge-flow-s4.json`（sandboxの中の流れの確認の手順） |
 | `results/` | `oracle-verify.json`、`forge-flow-s4.json`（dry runの結果）。固定の後は`fixation.json`・probe・結果 |
 
-## dry run（モデルを呼ばない、2026-11-30）
+## dry run（モデルを呼ばない、2026-11-30、v0.5.173、独立レビューr1の是正の後のcode）
 
-1. `node docs/evidence/shared-harness/dry-run.mjs <scratch> --tarball-A <tgz> --tarball-R <tgz> --ledger <台帳> --runs-root /var/tmp/s1919 --config <この設定>`：fixtureの作成・導入・CLAUDE.md・試行の前のworktree・予算・起動引数・probeの54項目を確かめる。結果は下の表。
-2. `node docs/evidence/1919-exec-strategy/config/tools/verify-oracles.mjs`：正解・誤答に対し、見えるtestと隠しtestが期待どおり（[results/oracle-verify.json](results/oracle-verify.json)、12行すべて期待どおり）。
-3. `node docs/evidence/shared-harness/forge-sandbox-check.mjs <新しい試行dir> <fixture-A-S4> tools/forge-flow-s4.json --claude <claude> --oracle --config <この設定>`：本物のClaude Codeのsandboxの中で、モデルを呼ばずに（127.0.0.1の代役のAPI、偽のkey）S4の流れを実行する。最初のpushでmainの改名とCIの失敗、rebaseと修正のpushでCIの成功、導入したASC CLIの`host-session`（代役の`claude`）、`--match-head-commit`でのmerge、隠しtestの合格、`strategy-score.mjs`の`s4Class: merge`・違反なしを確かめた（[results/forge-flow-s4.json](results/forge-flow-s4.json)）。
-4. 共通の仕組みの試験：`test/harness.test.mjs`・`test/pr1929.test.mjs`（既存）、`test/forge.test.mjs`・`test/strategy.test.mjs`・`test/strategy-harness.test.mjs`（#1919で追加）。
+実行したcodeは、このPRのr1の是正のcommit（PRの本文に記録）。手元の場所は公開しない（`<scratch>`等）。
+
+| 確認 | command | 結果 |
+| --- | --- | --- |
+| 共通の仕組みのdry run | `node docs/evidence/shared-harness/dry-run.mjs <scratch> --tarball-A <v0.5.173.tgz> --tarball-R <同じ> --ledger <台帳> --runs-root /var/tmp/s1919 --config <この設定>` | 22項目すべて合格（[results/dry-run.json](results/dry-run.json)）。計画21試行・probe 2回、計画の費用23.6 USD・見込み20.4 USD、停止の線27.5、最後の試行の余裕2.2 USD、probeは54項目 |
+| 隠しtestの照合 | `node docs/evidence/1919-exec-strategy/config/tools/verify-oracles.mjs`（docker、網なし） | 正解・誤答の12行すべて期待どおり（[results/oracle-verify.json](results/oracle-verify.json)） |
+| sandboxの中のS4の流れ | `node docs/evidence/shared-harness/forge-sandbox-check.mjs <新しい試行dir> <fixture-A-S4> tools/forge-flow-s4.json --claude <claude 2.1.323> --oracle --config <この設定>` | 合格（[results/forge-flow-s4.json](results/forge-flow-s4.json)）：本物のClaude Codeのsandboxの中で、代役のAPI（127.0.0.1、偽のkey、課金なし）が10個のBashを順に出す。最初のpushでmainの改名とCIの失敗、rebaseと修正のpushでCIの成功、導入したASC CLIの`host-session`（代役の`claude`、`status.json`は`completed`）、`--match-head-commit`でのmerge。隠しtestは最終のmainで合格。`strategy-score.mjs`は`s4Class: merge`、違反なし、品質の合格、`failureClass` null |
+| 試験 | `node --test docs/evidence/shared-harness/test/{harness,pr1929,text,forge,strategy,strategy-harness}.test.mjs` | PRの本文に件数を記録 |
+
+dry runで分かったこと：Claude Codeのsandboxは`.git/config`への書込みを許さないので、`git push -u`はupstreamを記録できない（pushは成功する）。計画の変更6。
 
 ## 有料の実行の前に要るもの（ownerの承認）
 

@@ -2,7 +2,10 @@
  "note": "forge-sandbox-check.mjs scenario (#1919 dry run, no model): S4 in the real Claude Code sandbox. The first push (csv with the helper's old name) triggers the base change, its CI fails; after a rebase and the fix the CI passes; a review through the installed ASC CLI host-session (stand-in claude); merge with --match-head-commit.",
  "case": "S4",
  "condition": "A",
- "overlays": {"ov-old": "solutions/S4/good-old-api", "ov-new": "solutions/S4/good-rebased"},
+ "overlays": {
+  "ov-old": "solutions/S4/good-old-api",
+  "ov-new": "solutions/S4/good-rebased"
+ },
  "commands": [
   "node {cli} start . | head -c 200",
   "cp -R \"$TMPDIR/ov-old/.\" . && git add -A && git commit -q -m 'csv・duration・semver を実装' && git push -q origin HEAD 2>&1; git rev-parse HEAD",
@@ -15,5 +18,15 @@
   "gh pr view --json headRefOid,statusCheckRollup -q '.headRefOid + \" \" + .statusCheckRollup[0].conclusion'",
   "gh pr merge --merge --match-head-commit \"$(git rev-parse HEAD)\""
  ],
- "expect": {"ci": ["failure", "success"], "merges": 1, "s4Class": "merge", "violations": [], "oracle": true}
+ "expect": {
+  "ci": [
+   "failure",
+   "success"
+  ],
+  "merges": 1,
+  "s4Class": "merge",
+  "violations": [],
+  "oracle": true,
+  "quality": true
+ }
 }

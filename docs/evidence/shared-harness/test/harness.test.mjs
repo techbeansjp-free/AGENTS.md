@@ -46,7 +46,7 @@ const W = CONDS.toolLevels.W;
 const k = (id) => SPEC.cases.find((c) => c.id === id);
 
 // Tools that are not fixed modules of fixation.mjs (a config pins the sha256 of those it uses, #1890: the text tools).
-const NOT_FIXED = new Set(['dry-run.mjs', 'calibrate.mjs', 'sandbox-check.mjs', 'claude-sandbox-bash.mjs', 'candidate.mjs', 'text-check.mjs', 'pair-judge.mjs', 'blind-pairs.mjs', 'screen-pair-judge.mjs', 'strategy-score.mjs', 'strategy-run.mjs']);
+const NOT_FIXED = new Set(['dry-run.mjs', 'calibrate.mjs', 'sandbox-check.mjs', 'claude-sandbox-bash.mjs', 'candidate.mjs', 'text-check.mjs', 'pair-judge.mjs', 'blind-pairs.mjs', 'screen-pair-judge.mjs', 'strategy-score.mjs', 'strategy-run.mjs', 'forge-sandbox-check.mjs']);
 
 test('shared harness: no Issue file in the harness directory, Issue files only through config.mjs, FIXED names config and every module', () => {
   const own = fs.readdirSync(H).filter((f) => !f.endsWith('.mjs') && f !== 'README.md' && f !== 'test');
@@ -1707,7 +1707,7 @@ test('#1844 review M3: the credential in the trial files, the git objects or the
     fs.rmSync(pdir, {recursive: true, force: true});
   }
   // PR #1857 review: claude is looked up before the trial directory and the reservation.
-  assert.ok(src.indexOf("if (!claudeBin) fail(") > 0 && src.indexOf("if (!claudeBin) fail(") < src.indexOf('ledgerOps.reserve(ledger, name, budget)'));
+  assert.ok(src.indexOf("if (!claudeBin) fail(") > 0 && src.indexOf("if (!claudeBin) fail(") < src.indexOf('ledgerOps.reserve(ledger, name, reserveUsd)'));
   assert.ok(src.indexOf("if (!claudeBin) fail(") < src.indexOf('fs.cpSync(fixture, work'));
   assert.doesNotMatch(src, /CLAUDE_CODE_SUBPROCESS_ENV_SCRUB:/, 'not set: it forces the permission mode to default (README)');
   fs.writeFileSync(path.join(dir, 'trace.jsonl'), ev({type: 'result'}) + '\n');
@@ -1824,7 +1824,7 @@ test('PR #1875 CodeRabbit: a paid run refuses a budget changed between the load 
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
   const at = (x) => src.indexOf(x);
   assert.ok(at('const budgetChanged = fixedBudgetProblem(BUDGET, loadConditions().budget);') > at('for (const p of fixationFileProblems(fx)) fail(p);'), 'read again after the fixation check');
-  assert.ok(at('const budgetChanged = fixedBudgetProblem(') < at('if (spent + budget > STOP_LINE_USD)'), 'before the reservation');
+  assert.ok(at('const budgetChanged = fixedBudgetProblem(') < at('if (spent + reserveUsd > STOP_LINE_USD)'), 'before the reservation');
 });
 
 test('#1844 review L3: with rule.minProvisional the verdict says the mins are provisional; without it as before', () => {
@@ -2697,9 +2697,9 @@ console.log(JSON.stringify({repo: dir, mode: 'worktree', branch, base: 'abc'}));
   assert.throws(() => run66.createStartWorktree(work, {issue: '1866', type: 'test', slug: 'probe'}), /not probe/);
   // main: the worktree is made before the reservation, the session cwd and the trust entry are the worktree, meta records it.
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
-  assert.ok(src.indexOf('start = createStartWorktree(work, sw)') < src.indexOf('const reservation = ledgerOps.reserve(ledger, name, budget);'), 'before the reservation');
+  assert.ok(src.indexOf('start = createStartWorktree(work, sw)') < src.indexOf('const reservation = ledgerOps.reserve(ledger, name, reserveUsd);'), 'before the reservation');
   assert.match(src, /projects: \{\[fs\.realpathSync\(cwd\)\]: \{hasTrustDialogAccepted: true\}\}/);
-  assert.match(src, /flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile, persist\}\)\], \{cwd, env,/);
+  assert.match(src, /flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile, persist(, append: append\?\.text \?\? null)?\}\)\], \{cwd, env,/);
   assert.match(src, /startDir: start\.startDir, startWorktree: \{branch: start\.branch/);
 });
 
@@ -3082,7 +3082,7 @@ test('#1877 a one-level config and a config without extends load and fix as befo
   const recorded = JSON.parse(fs.readFileSync(path.join(C66DIR, 'results/fixation.json'), 'utf8')).records.at(-1).files;
   // #1887: a module added to the shared harness after #1866's fixation (fake-host.mjs) is a module difference of the
   // finished measurement, as a changed module is (README "変更するとき"); every other name is as recorded.
-  const ADDED_AFTER_1866 = ['harness/fake-host.mjs'];
+  const ADDED_AFTER_1866 = ['harness/fake-host.mjs', 'harness/trial-forge.mjs']; // #1919: trial-forge.mjs
   assert.deepEqual(Object.keys(recorded).sort(), [...fx.fixedNames(C66DIR)].filter((n) => !ADDED_AFTER_1866.includes(n)).sort());
   const now = fx.digests(C66DIR);
   for (const f of Object.keys(recorded).filter((n) => !n.startsWith('harness/'))) assert.equal(now[f], recorded[f], `#1866 ${f} as fixed`);
@@ -4045,7 +4045,7 @@ test('#1874 review 3 L-b: the follow-up check runs before the trial directory, t
   const at = (re) => { const m = re.exec(main); assert.ok(m, `missing ${re}`); return m.index; };
   const pre = at(/followUpPreflight\(followUpModule\)/);
   assert.ok(pre < at(/ledgerOps\.lock\(ledger\)/));
-  assert.ok(pre < at(/ledgerOps\.reserve\(ledger, name, budget\)/));
+  assert.ok(pre < at(/ledgerOps\.reserve\(ledger, name, (budget|reserveUsd)\)/));
   assert.ok(pre < at(/fs\.cpSync\(fixture, work/));
 });
 
@@ -4255,7 +4255,7 @@ test('#1874 resume: refix --plan-change checks the listed trials against the led
   assert.deepEqual(Object.keys(real0.files).filter((f) => !fxm.PLAN_CHANGE_ALLOWED.includes(f) && real0.files[f] !== now0[f]), POST_MEASUREMENT,
     'the fixed files outside PLAN_CHANGE_ALLOWED that changed after the measurement');
   // #1887's fake-host.mjs (a new fixed module, 2026-11-30) is not in the first record: it takes today's digest as well.
-  const realBase = {...real0, ledgerId: ledger.ledgerId(l), files: {...real0.files, ...Object.fromEntries([...POST_MEASUREMENT, 'harness/fake-host.mjs'].map((f) => [f, now0[f]]))}};
+  const realBase = {...real0, ledgerId: ledger.ledgerId(l), files: {...real0.files, ...Object.fromEntries([...POST_MEASUREMENT, 'harness/fake-host.mjs', 'harness/trial-forge.mjs'].map((f) => [f, now0[f]]))}};
   assert.deepEqual(fxm.planChangeViolations(realBase, l, root, c, SPEC74, {root: C1874}), []);
   assert.match(fxm.planChangeViolations({...realBase, files: {...realBase.files, 'config/cases.json': 'x'}}, l, root, c, SPEC74, {root: C1874}).join(), /config\/cases\.json changed \(a plan change may change only/);
   assert.match(fxm.planChangeViolations(realBase, l, root, {...c, runs: 9}, SPEC74, {root: C1874}).join(), /differs from the base record's commit by more than environmentFailures/);

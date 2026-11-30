@@ -1,0 +1,50 @@
+{
+ "release": "v0.5.173",
+ "pass": true,
+ "checks": {
+  "pinnedTarballs": true,
+  "fixturesInstalled": true,
+  "caseNeeds": true,
+  "neutralCommitInCopies": true,
+  "sameCommitSubjects": true,
+  "startWorktree": true,
+  "sameRuntimeVersion": true,
+  "otherEntriesSame": true,
+  "installedDiffExpected": true,
+  "conditionCount": true,
+  "sentenceFields": true,
+  "runOrder": true,
+  "priorSpend": true,
+  "budget": true,
+  "maxTurns": true,
+  "levelFlags": true,
+  "probeDebugLog": true,
+  "confinedLayout": true,
+  "fixtureDenied": true,
+  "runsRootTmpDir": true,
+  "runsRootPlacement": true,
+  "probeStepsCounted": true
+ },
+ "budget": {
+  "prior": 0,
+  "stopLine": 27.5,
+  "allStages": 27.5,
+  "planning": 23.6,
+  "expected": 20.4,
+  "breakEvenPerTrial": 1.16,
+  "plannedPerTrial": 1.05,
+  "lastTrialHeadroom": 2.2,
+  "problems": []
+ },
+ "probeSteps": {
+  "A-probe-1": {
+   "count": 54,
+   "expected": 54
+  },
+  "R-probe-1": {
+   "count": 54,
+   "expected": 54
+  }
+ },
+ "plannedTrials": 21
+}

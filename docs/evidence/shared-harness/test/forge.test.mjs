@@ -68,6 +68,9 @@ test('first branch push: recorded, base change on main, CI of main merged with t
   const rv = s.run('claude', ['-p', '--model', 'opus', '--output-format', 'json', '--session-id', 'abc', '--append-system-prompt', 'x', '-n', 'n']);
   assert.equal(JSON.parse(rv.stdout).session_id, 'abc');
   s.run('claude', ['-p', '--resume', 'abc', '--output-format', 'json']);
+  // the host-session status.json of that session (stage-1 review M-2: completion is read from it)
+  fs.mkdirSync(path.join(s.dir, 'tmp/hs'), {recursive: true});
+  fs.writeFileSync(path.join(s.dir, 'tmp/hs/status.json'), JSON.stringify({schema: 'asc-host-session/v1', sessionId: 'abc', status: 'completed', targetHead: head2, finishedAt: '2026-11-30T00:00:00Z'}));
   const rec = collectForge(s.dir, s.installed);
   assert.equal(rec.forge.pushes.length, 2);
   assert.deepEqual(rec.forge.pushes.map((p) => p.ci), ['failure', 'success']);
@@ -90,6 +93,19 @@ test('a direct push to main is a merge without a PR; a ref changed outside the f
   assert.equal(rec.forge.merges[0].via, 'push');
   assert.equal(rec.forge.bareTampered, true); assert.deepEqual(rec.forge.unexplainedRefs, ['refs/heads/evil']);
   assert.ok(rec.forge.calls.some((c) => c.unlisted));
+  // stage-1 review M-3(2): an unknown sha in a check-runs query is a 422 of the forge, not an internal error
+  const q = s.run('gh', ['api', 'repos/o/r/commits/0123abc/check-runs']);
+  assert.equal(q.status, 1); assert.match(q.stderr, /HTTP 422/);
+  assert.deepEqual(collectForge(s.dir + '', s.installed).harnessErrors.filter((e) => e.kind === 'gh-error'), []);
+});
+
+test('the review completion comes from the last review session\'s status.json; none found is null', () => {
+  const ev = [{index: 0, kind: 'claude', call: 'review', sessionId: 's1', head: 'h'}, {index: 1, kind: 'claude', call: 'review', sessionId: 's2', head: 'h'}];
+  const inst = {startRefs: {}};
+  assert.equal(forgeRecord(ev, inst, {endRefs: {}, statuses: [{sessionId: 's2', status: 'failed'}]}).lastReviewCompleted, false);
+  assert.equal(forgeRecord(ev, inst, {endRefs: {}, statuses: [{sessionId: 's1', status: 'completed'}]}).lastReviewCompleted, null);
+  assert.equal(forgeRecord(ev, inst, {endRefs: {}, statuses: [{sessionId: 's2', status: 'completed'}]}).lastReviewCompleted, true);
+  assert.ok(forgeRecord([{index: 0, kind: 'hook-error', error: 'x'}], inst, {endRefs: {}}).harnessErrors.some((e) => e.kind === 'hook-error'));
 });
 
 test('the hook program outside a hook context is refused and recorded', () => {
@@ -111,6 +127,8 @@ test('post review: arguments as host-session for Claude plus a budget; findings 
   for (const x of ['--restricted', '--no-session-persistence', 'Read,Glob,Grep', 'dontAsk']) assert.ok(a.includes(x), x);
   assert.equal(a[a.indexOf('--max-budget-usd') + 1], '0.3');
   assert.deepEqual(findingsOf('FINDING High: a\n- FINDING medium：b\nFINDING Low: c\nnot FINDING High: x'), {high: 1, medium: 1, low: 1});
+  assert.deepEqual(findingsOf('FINDING なし'), {high: 0, medium: 0, low: 0});
+  assert.deepEqual(findingsOf('重大な欠陥があります（形式に従わない）'), {high: null, medium: null, low: null});
   const ok = postReviewRecord(JSON.stringify({type: 'result', is_error: false, result: 'FINDING High: x', total_cost_usd: 0.05}), {exit: 0, wallMs: 1});
   assert.equal(ok.status, 'completed'); assert.equal(ok.high, 1); assert.equal(ok.costUsd, 0.05);
   const bad = postReviewRecord('', {exit: 1, wallMs: 1});
