@@ -12,7 +12,7 @@ function unlisted(dir){
  return fs.readdirSync(dir).filter(name=>name!=='README.md'&&!name.startsWith('.')&&!listed.has(name)).sort();
 }
 test('every entry under docs/evidence/ has a row in the evaluation index',()=>{
- assert.deepEqual(unlisted(evidence),[],'docs/evidence/README.md に行が無い項目');
+ const missing=unlisted(evidence);assert.deepEqual(missing,[],`docs/evidence/README.md に行が無い項目: ${missing.join(', ')}`);
 });
 test('an entry without a row, or linked only outside the table, is reported by name',t=>{
  const dir=tempDir('asc-evidence-index-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
