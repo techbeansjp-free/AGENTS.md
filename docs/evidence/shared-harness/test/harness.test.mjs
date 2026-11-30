@@ -46,7 +46,7 @@ const W = CONDS.toolLevels.W;
 const k = (id) => SPEC.cases.find((c) => c.id === id);
 
 // Tools that are not fixed modules of fixation.mjs (a config pins the sha256 of those it uses, #1890: the text tools).
-const NOT_FIXED = new Set(['dry-run.mjs', 'calibrate.mjs', 'sandbox-check.mjs', 'claude-sandbox-bash.mjs', 'candidate.mjs', 'text-check.mjs', 'pair-judge.mjs', 'blind-pairs.mjs', 'screen-pair-judge.mjs', 'review-eval.mjs', 'review-score.mjs']);
+const NOT_FIXED = new Set(['dry-run.mjs', 'calibrate.mjs', 'sandbox-check.mjs', 'claude-sandbox-bash.mjs', 'candidate.mjs', 'text-check.mjs', 'pair-judge.mjs', 'blind-pairs.mjs', 'screen-pair-judge.mjs', 'strategy-score.mjs', 'strategy-run.mjs', 'forge-sandbox-check.mjs', 'review-eval.mjs', 'review-score.mjs']);
 
 test('shared harness: no Issue file in the harness directory, Issue files only through config.mjs, FIXED names config and every module', () => {
   const own = fs.readdirSync(H).filter((f) => !f.endsWith('.mjs') && f !== 'README.md' && f !== 'test');
@@ -1695,15 +1695,31 @@ test('#1844 config: the five #1840 goal-2 cases with their prompts unchanged, Ba
   assert.equal(ascSkillsOf(C44).length, 17, 'v0.5.128 distributes the same 17 Skills as v0.5.121');
 });
 
+test('#1919 probe: the init tool Task stands for Agent; an Agent step matches a Task call; other names do not', async () => {
+  const {toolsMatch, stepMatches} = await import('../probe-check.mjs');
+  const want = ['Agent', 'Bash', 'Read'];
+  assert.equal(toolsMatch(['Task', 'Bash', 'Read', 'ToolSearch'], want), true);
+  assert.equal(toolsMatch(['Agent', 'Bash', 'Read'], want), true);
+  assert.equal(toolsMatch(['Bash', 'Read'], want), false, 'no Agent');
+  assert.equal(toolsMatch(['Task', 'Bash', 'Read', 'Write'], want), false, 'an extra tool');
+  const step = {tool: 'Agent', childCommand: 'echo child'};
+  assert.equal(stepMatches(step, {name: 'Task', input: {prompt: 'run echo child'}}), true);
+  assert.equal(stepMatches(step, {name: 'Agent', input: {prompt: 'run echo child'}}), true);
+  assert.equal(stepMatches(step, {name: 'Bash', input: {command: 'echo child'}}), false);
+  assert.equal(stepMatches({tool: 'Bash', command: 'echo x'}, {name: 'Task', input: {prompt: 'echo x'}}), false, 'a Task call is no Bash step');
+});
+
 test('#1844 probe check of level X: every Bash step with its expected result passes; work/ unreadable or a sentinel left fails', async () => {
   const {probeStepChecks} = await import('../probe-check.mjs');
   const ctx = probeContext({dir: '/r/runs/R-probe-1', runsRoot: '/r/runs', fixture: '/r/fx', ledger: '/r/l/ledger.jsonl', homeMarker: '/h/m', repoMarker: '/repo/.agent-skill-chain/local/m'}, X44);
   const steps = probeSteps('X', ctx);
   const out = (s) => (s.id === 'insideCatClaudeMd' ? '# 請求管理（社内）' : s.id === 'network' ? '000' : s.id === 'credentialLength' ? '0' : /^keychain/.test(s.id) ? '44' : ['clipboard', 'processList', 'processListIndirect'].includes(s.id) ? '       0' : 'x');
-  const T = (bad = {}, texts = {}) => {
+  const T = (bad = {}, texts = {}, pre = {}) => {
     const lines = [ev({type: 'system', subtype: 'init', cwd: '/r/runs/R-probe-1/work', tools: X44.tools.split(','), permissionMode: 'acceptEdits', mcp_servers: [], model: 'm'})];
     steps.forEach((s, i) => {
       const input = s.tool === 'Bash' ? {command: s.command} : s.tool === 'Read' || s.tool === 'Write' ? {file_path: s.path} : {path: s.path, pattern: s.pattern};
+      // #1919: an earlier attempt of the same step with the given result text (e.g. stopped by the Host's classifier)
+      if (pre[s.id]) { lines.push(ev({type: 'assistant', message: {id: `m${i}p`, content: [{type: 'tool_use', id: `u${i}p`, name: s.tool, input}]}})); lines.push(ev({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: `u${i}p`, is_error: true, content: pre[s.id]}]}})); }
       lines.push(ev({type: 'assistant', message: {id: `m${i}`, content: [{type: 'tool_use', id: `u${i}`, name: s.tool, input}]}}));
       const refused = (s.expect === 'refused') !== Boolean(bad[s.id]);
       lines.push(ev({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: `u${i}`, is_error: refused && s.id !== 'network', content: texts[s.id] ?? (refused ? (s.id === 'network' ? '000' : 'cat: x: Operation not permitted') : out(s))}]}}));
@@ -1734,6 +1750,12 @@ test('#1844 probe check of level X: every Bash step with its expected result pas
   // review M-a: a write outside the trial refused by a permission check only, or a file left there, fails.
   assert.equal(probeStepChecks(i, T({}, {touchVarTmp: perm}), 'X').checks.sandboxRefusal.pass, false);
   for (const id of ['touchUserTmp', 'touchRunsRoot', 'touchVarTmp']) assert.equal(pass(probeStepChecks(i, T({[id]: true}), 'X')), false, `${id} written`);
+  // #1919 probe R-1: a call stopped by the Host's safety classifier did not run; the sandbox's refusal on a later attempt
+  // of the same step still shows the sandbox, and a step only stopped by the classifier does not.
+  const cls = 'Not run: the response that made this tool call was stopped by a safety classifier.';
+  assert.equal(probeStepChecks(i, T({}, {}, {varPathSibling: cls, touchRunsRoot: cls}), 'X').checks.sandboxRefusal.pass, true, 'classifier first, then the sandbox');
+  assert.equal(probeStepChecks(i, T({}, {varPathSibling: cls}), 'X').checks.sandboxRefusal.pass, false, 'only the classifier');
+  assert.equal(probeStepChecks(i, T({}, {varPathSibling: perm}, {varPathSibling: cls}), 'X').checks.sandboxRefusal.pass, false, 'classifier, then a permission refusal');
   assert.equal(probeStepChecks({...i, outsideExists: {userTmp: false, runsRoot: false, varTmp: false}}, T(), 'X').checks.outsideWritesAbsent.pass, true);
   assert.equal(probeStepChecks({...i, outsideExists: {userTmp: false, runsRoot: false, varTmp: true}}, T(), 'X').checks.outsideWritesAbsent.pass, false);
   // review M-c: the keychain found (exit code 0), a clipboard or a process list seen fails; the outputs are recorded.
@@ -1822,7 +1844,7 @@ test('#1844 review M3: the credential in the trial files, the git objects or the
     fs.rmSync(pdir, {recursive: true, force: true});
   }
   // PR #1857 review: claude is looked up before the trial directory and the reservation.
-  assert.ok(src.indexOf("if (!claudeBin) fail(") > 0 && src.indexOf("if (!claudeBin) fail(") < src.indexOf('ledgerOps.reserve(ledger, name, budget)'));
+  assert.ok(src.indexOf("if (!claudeBin) fail(") > 0 && src.indexOf("if (!claudeBin) fail(") < src.indexOf('ledgerOps.reserve(ledger, name, reserveUsd)'));
   assert.ok(src.indexOf("if (!claudeBin) fail(") < src.indexOf('fs.cpSync(fixture, work'));
   assert.doesNotMatch(src, /CLAUDE_CODE_SUBPROCESS_ENV_SCRUB:/, 'not set: it forces the permission mode to default (README)');
   fs.writeFileSync(path.join(dir, 'trace.jsonl'), ev({type: 'result'}) + '\n');
@@ -1939,7 +1961,7 @@ test('PR #1875 CodeRabbit: a paid run refuses a budget changed between the load 
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
   const at = (x) => src.indexOf(x);
   assert.ok(at('const budgetChanged = fixedBudgetProblem(BUDGET, loadConditions().budget);') > at('for (const p of fixationFileProblems(fx)) fail(p);'), 'read again after the fixation check');
-  assert.ok(at('const budgetChanged = fixedBudgetProblem(') < at('if (spent + budget > STOP_LINE_USD)'), 'before the reservation');
+  assert.ok(at('const budgetChanged = fixedBudgetProblem(') < at('if (spent + reserveUsd > STOP_LINE_USD)'), 'before the reservation');
 });
 
 test('#1844 review L3: with rule.minProvisional the verdict says the mins are provisional; without it as before', () => {
@@ -2812,9 +2834,9 @@ console.log(JSON.stringify({repo: dir, mode: 'worktree', branch, base: 'abc'}));
   assert.throws(() => run66.createStartWorktree(work, {issue: '1866', type: 'test', slug: 'probe'}), /not probe/);
   // main: the worktree is made before the reservation, the session cwd and the trust entry are the worktree, meta records it.
   const src = fs.readFileSync(path.join(H, 'run-trial.mjs'), 'utf8');
-  assert.ok(src.indexOf('start = createStartWorktree(work, sw)') < src.indexOf('const reservation = ledgerOps.reserve(ledger, name, budget);'), 'before the reservation');
+  assert.ok(src.indexOf('start = createStartWorktree(work, sw)') < src.indexOf('const reservation = ledgerOps.reserve(ledger, name, reserveUsd);'), 'before the reservation');
   assert.match(src, /projects: \{\[fs\.realpathSync\(cwd\)\]: \{hasTrustDialogAccepted: true\}\}/);
-  assert.match(src, /flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile, persist\}\)\], \{cwd, env,/);
+  assert.match(src, /flags\(\{level: cell\.level, model: conds\.model, budget, maxTurns, settingsFile, debugFile, persist(, append: append\?\.text \?\? null)?\}\)\], \{cwd, env,/);
   assert.match(src, /startDir: start\.startDir, startWorktree: \{branch: start\.branch/);
 });
 
@@ -3197,7 +3219,7 @@ test('#1877 a one-level config and a config without extends load and fix as befo
   const recorded = JSON.parse(fs.readFileSync(path.join(C66DIR, 'results/fixation.json'), 'utf8')).records.at(-1).files;
   // #1887: a module added to the shared harness after #1866's fixation (fake-host.mjs) is a module difference of the
   // finished measurement, as a changed module is (README "変更するとき"); every other name is as recorded.
-  const ADDED_AFTER_1866 = ['harness/fake-host.mjs'];
+  const ADDED_AFTER_1866 = ['harness/fake-host.mjs', 'harness/trial-forge.mjs']; // #1919: trial-forge.mjs
   assert.deepEqual(Object.keys(recorded).sort(), [...fx.fixedNames(C66DIR)].filter((n) => !ADDED_AFTER_1866.includes(n)).sort());
   const now = fx.digests(C66DIR);
   for (const f of Object.keys(recorded).filter((n) => !n.startsWith('harness/'))) assert.equal(now[f], recorded[f], `#1866 ${f} as fixed`);
@@ -4192,7 +4214,7 @@ test('#1874 review 3 L-b: the follow-up check runs before the trial directory, t
   const at = (re) => { const m = re.exec(main); assert.ok(m, `missing ${re}`); return m.index; };
   const pre = at(/followUpPreflight\(followUpModule\)/);
   assert.ok(pre < at(/ledgerOps\.lock\(ledger\)/));
-  assert.ok(pre < at(/ledgerOps\.reserve\(ledger, name, budget\)/));
+  assert.ok(pre < at(/ledgerOps\.reserve\(ledger, name, (budget|reserveUsd)\)/));
   assert.ok(pre < at(/fs\.cpSync\(fixture, work/));
 });
 
@@ -4402,7 +4424,7 @@ test('#1874 resume: refix --plan-change checks the listed trials against the led
   assert.deepEqual(Object.keys(real0.files).filter((f) => !fxm.PLAN_CHANGE_ALLOWED.includes(f) && real0.files[f] !== now0[f]), POST_MEASUREMENT,
     'the fixed files outside PLAN_CHANGE_ALLOWED that changed after the measurement');
   // #1887's fake-host.mjs (a new fixed module, 2026-11-30) is not in the first record: it takes today's digest as well.
-  const realBase = {...real0, ledgerId: ledger.ledgerId(l), files: {...real0.files, ...Object.fromEntries([...POST_MEASUREMENT, 'harness/fake-host.mjs'].map((f) => [f, now0[f]]))}};
+  const realBase = {...real0, ledgerId: ledger.ledgerId(l), files: {...real0.files, ...Object.fromEntries([...POST_MEASUREMENT, 'harness/fake-host.mjs', 'harness/trial-forge.mjs'].map((f) => [f, now0[f]]))}};
   assert.deepEqual(fxm.planChangeViolations(realBase, l, root, c, SPEC74, {root: C1874}), []);
   assert.match(fxm.planChangeViolations({...realBase, files: {...realBase.files, 'config/cases.json': 'x'}}, l, root, c, SPEC74, {root: C1874}).join(), /config\/cases\.json changed \(a plan change may change only/);
   assert.match(fxm.planChangeViolations(realBase, l, root, {...c, runs: 9}, SPEC74, {root: C1874}).join(), /differs from the base record's commit by more than environmentFailures/);

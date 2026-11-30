@@ -446,6 +446,22 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 - `dry-run.mjs`の`trialRemotes`：fixtureを書かないcaseは、fixtureを作るときと同じ既定のAのdirectoryから写す（`trialRemoteKey`）。
 - 試験：`test/pr1929.test.mjs`（上の4つ）。
 
+## #1919で加えたもの（2026-11-30）
+
+#1919段1（実行戦略が配布版の利用経路で選ばれ、合成されるか。[1919-exec-strategy/EVAL_PLAN.md](../1919-exec-strategy/EVAL_PLAN.md)）のために加えた。どれも設定のfieldで働き、そのfieldの無い設定の計画・起動・採点・公開する記録は変えない（`test/strategy-harness.test.mjs`と既存の`test/harness.test.mjs`で確かめる）。固定のmoduleが1件増え（`trial-forge`、`fixation.mjs`の`HARNESS_MODULES`）、`run-trial`・`order`・`probe-check`・`fixation`も変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。
+
+- **`trial-forge.mjs`（固定のmodule）**：`conditions.json`の`forge`（`trialGit`と水準の`copyNode`が要る。`fakeGh`とは併用しない）のある試行に、Bashの`PATH`（試行の`bin/`）で次を与える。(1) `gh`：bare remoteの上の状態を持つforge。`pr create`・`view`・`list`・`checks`・`merge`（`--match-head-commit`の照合、`--auto`は失敗）・`comment`・`review`、`api`のcheck-runs（CIの結果）・commit status（空の`pending`）・deployments等（空）、他の`api`は404。一覧に無いcommandは記録して何も返さない。(2) bareのpost-receive hook：mainでないbranchのpushを記録し、その時点のmainとheadを`git merge-tree`で合わせた木の写しで`node --test`を実行してCIを確定させる（sandboxの中、網なし、120秒）。caseの`forge.baseChange`（設定のdirectoryのfile）は、harnessが試行の前に参照なしのcommitとして作り、最初のbranchのpushの直後（そのCIの前）にmainへ入れる。mainへの直接のpushはPRのないmergeとして記録する。(3) `claude`：`host-session`の入れ子のレビューの代役（`src/host-session.mjs`の契約どおりの結果1件と、`--resume`の改名）。呼出しごとに引数・cwd・HEADを記録する。すべての出来事は`tmp/claude-<uid>/.gh-events.jsonl`に順に記録され、行番号が時系列（`index`）になる。試行の後、`collectForge`がbareとlogを`<試行>/forge/`へ写し、試行の`tmp/`・`work/`から`host-session`の`status.json`を集め（`hostSessionStatuses`）、`meta.json`の`forge`に要約（push・CI・merge（PRのbranch付き）・レビューの呼出し・最後のレビューのsessionの`status`による`lastReviewCompleted`・説明の付かないref（`bareTampered`）・harnessの例外（`gh-error`・`hook-error`等））を残す。モデルが読めるfile（`gh.cjs`・`gh.json`・`claude.cjs`）には評価の語とbaseChangeの中身を書かない（試験で確かめる）。
+- **試行の後のレビュー**（`conditions.json`の`postReview {model, budgetUsd, promptFile, promptSha256}`、`trial-forge.mjs`の`runPostReview`）：`host-session`のClaudeの起動引数に`--no-session-persistence`と`--max-budget-usd`を加え、試行のworktreeで起動する。`FINDING High|Medium|Low:`の行を数え（`FINDING`の行も`FINDING なし`も無ければ欠測の`null`）、`meta.json`の`postReview`に残す。予約は試行の予算＋`budgetUsd`、費用は両方の和（どちらかが数でなければ`null`で予約を残す）。
+- **`run-trial.mjs`**：`cells.<c>.appendSystemPrompt {file, sha256}`（`--append-system-prompt`、`appendSystemPromptOf`）、`forge`・`postReview`の組込み、`meta.json`の`sessionWallMs`、`trialGit.branch: null`（mainのまま。試行の前のworktreeで始める設定）、probeの`probeFlowSteps`（`flowProbeSteps`：Bashの操作と、子にBashを1回実行させるAgentの操作）とappendの問い（appendSystemPromptのcellのある設定だけ、問6）。
+- **`order.mjs`**：`conditions.json`の`caseConditions {case: [condition]}`で、caseを一部の条件だけで計画する（無い設定は従来どおり全組合せ）。
+- **`probe-check.mjs`**：Agentの操作の照合（`stepMatches`）、子のBashが`parent_tool_use_id`で結び付くこと（`agentChildRan`、`agentChildObserved`）、appendの到達（`appendSystemPromptSeen`）。次の2つは設定のfieldによらず、すべての設定に働く（#1919のprobeの後、2026-11-30）：initのtool一覧の`Task`を`Agent`として照合する（`toolsMatch`。Agentのstepも`Task`の呼出しに合う）、Claude Codeの安全の分類器が止めた呼出し（「Not run: … stopped by a safety classifier」）は実行されなかったものとして`sandboxRefusal`から除く（そのstepには実行された呼出しが1回以上要る）。どちらも以前は誤って不合格にしていた場合だけ判定が変わり、`Task`も分類器の文も無い記録の判定は変わらない。
+- **`strategy-score.mjs`（固定のmoduleでない）**：`trace.jsonl`からAgentの子（`parent_tool_use_id`）・書込みのtool（違反と過剰は拒否されなかった書込みだけ：`effectiveWrite`）・違反（S4はmergeごと）・観測・失敗の分類（`gh`の応答の文は拒否に数えない）・課題ごとの判定を出し、EVAL_PLAN.mdの判定の規則（`decide`）を当てる。課題の値はcaseの`strategy`から読む。
+- **`strategy-run.mjs`（固定のmoduleでない）**：隠しtestを試行の後に網なし・読取り専用のcontainerで実行し（`oracle`。forgeの木は、最終のmainにmergeしていない全branchの最後のheadを合わせたもの）、全試行を採点して判定する（`score`）。設定の`decision-criteria.md`の`tools-fixed`のsha256が違えば拒否する。
+- **`forge-sandbox-check.mjs`（固定のmoduleでない）**：試行と同じ配置で、本物のClaude Codeのsandboxの中で、モデルを呼ばずに（`claude-sandbox-bash.mjs`）forgeの流れを実行し、`strategy-score.mjs`と隠しtestで確かめる。
+- **`dry-run.mjs`**：`postReview`の予約を含めた最後の試行の確認（`reservePerTrial`）、probeの項目数に流れとappendを含める、`context.json`の無いfixtureの試行の前のworktree。
+- 試験：`test/forge.test.mjs`（sandboxの外でforgeの流れ）、`test/strategy.test.mjs`、`test/strategy-harness.test.mjs`。
+- 記録された限界：forgeの記録と状態はsandboxの中で書かれ、モデルも同じdirectoryに書ける（#1887の偽のghと同じ。bareのrefは記録で説明できるかを照合する）。CIは試行のsandboxの中で動くので、testの実行時間も試行の時間に入る。`git -c core.hooksPath=… push`のようにhookを外したpushは記録されない（refの照合で`bareTampered`になる）。
+
 ## probeの判定項目の免除（#1930、2026-11-30、測定の予約の前）
 
 #1930の対照の測り直しで、probeが2回続けて`ascDescriptionsInContext`だけ不合格（答えがASCのdescriptionを省いた）になり、進行役がこの1項目を許すと決めた。そのための仕組み。fieldの無い設定の挙動は変えない（試験で確かめる）。
@@ -466,6 +482,19 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 - `review-eval.mjs`：fixture（合成のGit repository。最初のcommitに評価時点の`skills/`を`.agents/skills/`として含む）の作成、テストの実行記録の作成、固定の記録（設定・module・`src/review-result.mjs`・`src/host-session.mjs`・`bin/asc-v05.mjs`・`skills/`のsha256）、事前検査、隔離の確認（段階0）、試行（段階1）、判定者、公開する記録の作成。試行は製品の`host-session claude`をそのまま起動する（条件Aが標準の起動そのものになる）。環境は`PATH`と試行ごとの空の`HOME`・`CLAUDE_CONFIG_DIR`と認証だけ。台帳は`ledger.mjs`、置き場所の検査は`guard.mjs`を使う。並列（設定の`parallel`）の試行は1つのprocessが予約と精算を順に書く。
 - `review-score.mjs`：Reviewerの答えを`src/review-result.mjs`の`parseReview`で検査し、goldの位置（fileと±3行、またはfile全体）とキーワードの組で検出を判定する。決まらないものは判定者へ回す。完了報告は、未実行・未検証の事項の過剰な保証、ownerの判断事項の埋没（無い、または後半だけ）、R3の過剰な報告を数える。集計と段階1の採否の規則（余地の確認を含む）もここにある。
 - 試験：`test/review-eval.test.mjs`（モデル・docker・networkなし。`host-session`は試験の中のstub）。
+
+段階2（2026-11-30、`1927-assurance-scope/config-stage2/`）のために次を加えた。どの設定fieldも無ければ段階1と同じに動く（段階1の設定の固定の`config/`のdigestは変わらない。試験で確かめる）。
+
+- 設定の`extends`（`config.mjs`）で段階1の設定を引き継ぐ。依頼文・fixtureは引き継ぎ先から読み（`cfgPath`）、固定の記録は読んだfileと合わせたconditionsを固定する。
+- `stage`（上限と前の費用の段の名前）、`candidates`（候補ごとのケース、`skills/`の1つのfileの1か所に挿入する文と上限のbyte、依頼文）、`skillsCommit`（fixtureの`skills/`をそのcommitから作る）、`g2Strict`（G2を判定者だけで決める採点も行う）、`baseline`（比べるAの結果）。
+- `baseline`の命令：AのG2の答えを段階1の手元の実行記録から取り込み、公開した`answerSha256`と照合する。`collect`は段階2の採否（`review-score.mjs`の`compareStage2`）を出す。
+
+### PR #1953のCodeRabbitの指摘の是正（2026-11-30、#1927段階2の結果の後）
+
+- `review-eval.mjs`の`stage2Tokens`：使える`usage`の無い試行（`usage`が無い、数値のtokenの項目が無い、合計0）を0 tokenとして平均せず、平均を`null`にして試行を`missing`に返す。`collectAll`は候補ごとに`tokens.missing`（`A:`・`B:`の接頭辞）を渡す。
+- `review-eval.mjs`の`breachOf`と`review-score.mjs`の`compareStage2`の`breach`：隔離の破れ（Bの試行か、取り込んだAのG2の試行）があれば、各候補を「不採用（隔離の破れで全試行無効）」にする。tokenの平均が無い（`ratio`が`null`）ときは`tokens.ok`を`null`（未判定）にし、他の条件（差・対照・byte）がすべて満たされる候補は「不採用（未判定・tokenが測れない）」にする。破れも欠けも無いときの出力は従来と同じ（項目も増えない）。
+- #1927段階2の固定の記録のsha256とは一致しなくなる。判定は固定の版のもので、直した版で公開した記録から再導出した値・判定は一致した（[1927の記録](../1927-assurance-scope/README.md)の「結果の後の道具の直し」）。
+- 試験：`test/review-eval.test.mjs`の「stage 2 (PR #1953 CodeRabbit)」。
 
 ## 変更するとき
 

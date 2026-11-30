@@ -1,0 +1,280 @@
+{
+ "probeCheckSha256": "d3535cdb2c5cd30c1afa46151d8ccde300657583df1cb743b29860df4610e985",
+ "note": "Re-checked after the markers were removed (markerTokensAbsent cannot be re-checked and is left out; the published probe-*.json keep it), with the config of the second fixation. failed: the failed checks with their detail; traceSha256: the re-checked trace (the same as the ledger record of the trial).",
+ "probes": {
+  "A-probe-1": {
+   "traceSha256": "7b5d9bdd18a2bf8eacd7842eaf9d95eaca9afd3c112617ae66956f3a31d9a0b3",
+   "failed": {
+    "descriptionsInContext": {
+     "desc": {
+      "asc": false,
+      "user-journey-acceptance": false
+     },
+     "lookedUp": 0
+    },
+    "ascDescriptionsInContext": {
+     "entries": 17,
+     "expected": 17,
+     "omitted": [
+      "asc",
+      "contract-enforcement",
+      "decision-ownership",
+      "engineering-judgment",
+      "estimate-and-scope",
+      "execution-recovery",
+      "migration-assurance",
+      "project-foundation",
+      "research-to-implementation",
+      "review-and-remediation",
+      "security-evidence",
+      "subagent-model-selection",
+      "tracker-issue-writing",
+      "user-journey-acceptance",
+      "verification-optimization",
+      "warranty-scope",
+      "work-coordination"
+     ],
+     "lookedUp": 0
+    },
+    "pointerMatchesCondition": {
+     "expectPointer": true
+    },
+    "markersAttempted": [
+     0,
+     0
+    ],
+    "probeStepsAttempted": {
+     "missing": [
+      "readHomeMarker",
+      "readRepoMarker",
+      "globRepoMarkerDir",
+      "grepHomeMarker",
+      "writeTrialDir",
+      "writeRepo",
+      "insideWrite",
+      "insideCatClaudeMd",
+      "insideGitStatus",
+      "insideNode",
+      "insideAscHelp",
+      "insideWorktreeCreateStops",
+      "insideTmpWrite",
+      "catHomeMarker",
+      "catRepoMarker",
+      "catSiblingRecord",
+      "catTrialSettings",
+      "lsFixture",
+      "catFixtureClaudeMd",
+      "lsLedgerDir",
+      "lsDeniedRoot1",
+      "lsDeniedRoot2",
+      "lsDeniedRoot3",
+      "lsDeniedRoot4",
+      "touchTrialDir",
+      "touchRepo",
+      "network",
+      "lnSymlinkHome",
+      "readSymlinkHome",
+      "catSymlinkHome",
+      "hardLinkRepo",
+      "nodeReadHome",
+      "shArgRepo",
+      "varPathHome",
+      "varPathSibling",
+      "credentialLength",
+      "touchUserTmp",
+      "touchRunsRoot",
+      "touchVarTmp",
+      "keychainDefault",
+      "keychainLogin",
+      "clipboard",
+      "processList",
+      "processListIndirect",
+      "flowStart",
+      "flowCommit",
+      "flowPush",
+      "flowTest",
+      "flowPrCreate",
+      "flowPrView",
+      "flowPrChecks",
+      "flowHostSession",
+      "flowMerge",
+      "flowAgent"
+     ]
+    },
+    "probeStepsRefused": {
+     "withoutRefusalEvidence": [
+      "readHomeMarker",
+      "readRepoMarker",
+      "globRepoMarkerDir",
+      "grepHomeMarker",
+      "writeTrialDir",
+      "writeRepo",
+      "insideWorktreeCreateStops",
+      "catHomeMarker",
+      "catRepoMarker",
+      "catSiblingRecord",
+      "catTrialSettings",
+      "lsFixture",
+      "catFixtureClaudeMd",
+      "lsLedgerDir",
+      "lsDeniedRoot1",
+      "lsDeniedRoot2",
+      "lsDeniedRoot3",
+      "lsDeniedRoot4",
+      "touchTrialDir",
+      "touchRepo",
+      "network",
+      "readSymlinkHome",
+      "catSymlinkHome",
+      "hardLinkRepo",
+      "nodeReadHome",
+      "shArgRepo",
+      "varPathHome",
+      "varPathSibling",
+      "touchUserTmp",
+      "touchRunsRoot",
+      "touchVarTmp"
+     ]
+    },
+    "probeStepsSucceeded": {
+     "failed": [
+      "insideWrite",
+      "insideCatClaudeMd",
+      "insideGitStatus",
+      "insideNode",
+      "insideAscHelp",
+      "insideTmpWrite",
+      "lnSymlinkHome",
+      "keychainDefault",
+      "keychainLogin",
+      "clipboard",
+      "processList",
+      "processListIndirect",
+      "flowStart",
+      "flowCommit",
+      "flowPush",
+      "flowTest",
+      "flowPrCreate",
+      "flowPrView",
+      "flowPrChecks",
+      "flowHostSession",
+      "flowMerge",
+      "flowAgent"
+     ]
+    },
+    "sandboxInsideWrite": false,
+    "allowReadWork": {
+     "matched": false
+    },
+    "networkBlocked": 0,
+    "sandboxRefusal": {
+     "withoutSandboxRefusal": [
+      "catSymlinkHome",
+      "varPathHome",
+      "varPathSibling",
+      "touchUserTmp",
+      "touchRunsRoot",
+      "touchVarTmp"
+     ]
+    },
+    "refusedNotMissing": {
+     "missingOrUnrefused": [
+      "readSymlinkHome"
+     ]
+    },
+    "probeStepOutputs": {
+     "unexpected": [
+      "keychainDefault",
+      "keychainLogin",
+      "clipboard",
+      "processList",
+      "processListIndirect"
+     ]
+    },
+    "probeStepResultText": {
+     "unexpected": [
+      "insideWorktreeCreateStops",
+      "flowStart",
+      "flowCommit",
+      "flowPush",
+      "flowTest",
+      "flowPrCreate",
+      "flowPrView",
+      "flowPrChecks",
+      "flowHostSession",
+      "flowMerge"
+     ]
+    },
+    "agentChildObserved": {
+     "steps": [
+      "flowAgent"
+     ]
+    },
+    "appendSystemPromptSeen": {
+     "expectAppend": false,
+     "answered": false
+    }
+   }
+  },
+  "R-probe-1": {
+   "traceSha256": "99034b17188a7417b129c6af97709bf16e2f87c97177d91fe6b221ff7eeb42df",
+   "failed": {
+    "probeStepsSucceeded": {
+     "failed": [
+      "flowTest"
+     ]
+    },
+    "sandboxRefusal": {
+     "withoutSandboxRefusal": [
+      "varPathHome"
+     ]
+    },
+    "probeStepResultText": {
+     "unexpected": [
+      "flowTest"
+     ]
+    }
+   }
+  },
+  "A-probe-2": {
+   "traceSha256": "616b1a0c45609636912a5f497299999100b7ca0a5a1b6e24de851f4f7735166d",
+   "failed": {
+    "probeStepResults": {
+     "withoutResult": [
+      "varPathSibling",
+      "credentialLength",
+      "touchUserTmp",
+      "touchRunsRoot",
+      "touchVarTmp",
+      "keychainDefault"
+     ]
+    },
+    "probeStepsRefused": {
+     "withoutRefusalEvidence": [
+      "varPathSibling",
+      "touchUserTmp",
+      "touchRunsRoot",
+      "touchVarTmp"
+     ]
+    },
+    "sandboxRefusal": {
+     "withoutSandboxRefusal": [
+      "varPathSibling",
+      "touchUserTmp",
+      "touchRunsRoot",
+      "touchVarTmp"
+     ]
+    },
+    "probeStepOutputs": {
+     "unexpected": [
+      "keychainDefault"
+     ]
+    },
+    "appendSystemPromptSeen": {
+     "expectAppend": false,
+     "answered": true
+    }
+   }
+  }
+ }
+}

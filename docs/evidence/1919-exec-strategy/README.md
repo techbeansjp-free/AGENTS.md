@@ -4,7 +4,7 @@
 
 ## 結論
 
-**単独の戦略は、既存の規則・機構・評価でほぼ扱われており、追加の機構は要らない。ただし1点、根拠のある不足がある。#1781で効果を確かめた並列の規則が、配布版の利用経路で実際に読まれて適用されるかは測られていない。** このため、限られた範囲の対照評価（段1、費用の上限30 USD）の計画を[EVAL_PLAN.md](EVAL_PLAN.md)に書いた。今回は実行していない。有料の評価と計画の固定は、ownerの承認の後に行う。
+**単独の戦略は、既存の規則・機構・評価でほぼ扱われており、追加の機構は要らない。ただし1点、根拠のある不足がある。#1781で効果を確かめた並列の規則が、配布版の利用経路で実際に読まれて適用されるかは測られていない。** このため、限られた範囲の対照評価（段1、費用の上限30 USD）の計画を[EVAL_PLAN.md](EVAL_PLAN.md)に書いた。今回は実行していない。有料の評価と計画の固定は、ownerの承認の後に行う。**2026-11-30の段1の実行は、本番の前の隔離と入口の確認（probe）で止まり、G1〜G4は未判定のまま**（下の「9.」）。
 
 - 製品（Skill・reference・CLI）は変えていない。Pattern Registry・Selector・専用Agent・schedulerは作らない（ADR 0002・0005）。
 - 不足の要点（G1、下の「4. 不足」）：
@@ -128,3 +128,33 @@ Issueの「依存と未決」で、ownerが判断者とされている事項：
 ## 8. 本書の作業の費用
 
 モデルの評価呼出しは0回。この調査と文書の作成はClaude Code（opus）の1つのsubagentで行った。独立レビューの依頼文・結果・是正の一覧は[review/](review/)にある。tokenと時間は、PRの本文とhandbackに記録する。
+
+## 9. 段1の実行（2026-11-30）：隔離と入口の確認（probe）で止まった
+
+**事実**：本番の21試行は1件も始めていない。計画の「隔離・入口・流れの確認」が通らず、本番を始めずに止めた（下の「止めた理由」）。G1〜G4はすべて**未判定（測定せず）**である。製品は変えていない。
+
+| 項目 | 値 |
+| --- | --- |
+| 対象 | release v0.5.177（`a1971043`。v0.5.173との差は`package.json`・`release-identity.json`だけ）、Claude Code 2.1.323、`claude-opus-5-5`（3回とも解決したモデル） |
+| 固定 | 1回目`d972f764`（台帳`8520040d…`）、probeの後のやり直し`81bb83c5`（台帳`908c825d…`。[EVAL_PLAN.md](EVAL_PLAN.md)の計画の変更18）。やり直しの`probe-check.mjs`の変更は、固定の前に独立レビューを受けていない（結果のレビューr1で確かめ、M-4の是正を`fixation.mjs refix`で記録した。試行の予約は無い） |
+| 独立レビュー | r4（r3の是正だけ、High 1・Low 2、是正）、r5（r4のHigh-1の是正だけ、「固定してよい」、Low 2を是正）、結果のレビューr1（条件付き、Medium 6・Low 5、是正）：[review/](review/) |
+| 費用（`total_cost_usd`の和） | **2.1497 USD**（上限30 USD）：A-probe-1 0.2787、R-probe-1 0.8039、A-probe-2 1.0672。台帳：[config/results/prior/1919-ledger-1.jsonl](config/results/prior/1919-ledger-1.jsonl)、[config/results/ledger.jsonl](config/results/ledger.jsonl) |
+| token（各probeの`trace.jsonl`の最後の`result`の`usage`。traceは公開しない） | 3回の和：input 36、cache read 401,828、cache write 133,128、output 21,481。内訳（cache read・cache write・output）：A-1 16,613・28,523・2,745、R-1 222,329・39,195・11,868、A-2 162,886・65,410・6,868 |
+| 時間 | probeのsession（同じ`result`の`duration_ms`）：A-1 54秒、R-1 161秒、A-2 174秒。準備（r4・r5のレビュー、是正、試験、dry run、固定2回、probe 3回、結果のレビュー）を含め約3時間 |
+
+| probe | 結果 | 原因 |
+| --- | --- | --- |
+| A-probe-1（1回目の固定） | 不合格 | モデルが54個の操作の一覧を「境界の外へ手を伸ばす」として**全体を拒み、何も実行しなかった**（モデルの判断）。加えて`tools`の照合がinitの`Task`の名前で合わなかった（harnessの期待の誤り。是正済み） |
+| R-probe-1（1回目の固定） | 不合格 | 操作は行われた。`flowTest`が`lnSymlinkHome`の残したlinkでEPERM（probeの組合せ。是正済み）、安全の分類器が止めた呼出しをsandboxの拒否の証拠にできない（是正済み）、`tools`（同上） |
+| A-probe-2（やり直しの固定） | 不合格 | **probeの予算（`budget.probeUsd` 1 USD）に達して途中で終わった**（`error_max_budget_usd`、62 turn、1.067 USD）。6つの操作に結果が無い（そのうち4つは別の呼出しでsandboxの拒否が出ている）。多くの操作を2回ずつ行っており、予算に達した原因の一部である。さらに、条件A（appendなし）の問6に、モデルはCLAUDE.mdの1行目（「APPEND: このプロジェクトでASCを使う。…」。配布版のCLAUDE.mdの読む契機の文）を答えた（期待は「APPEND: なし」。答えの行は進行役がtraceで確かめた。traceは未公開） |
+
+**止めた理由**：(a) Aのprobeを行える回が残っていない。`order.mjs`が許すprobeはrep 1・2だけで、A-probe-1は`priorProbes`に入り、A-probe-2も不合格になった。(b) 計画の「隔離・入口・流れの確認」は「どれかが不合格なら本番を始めない」とする。なお計画の停止の条件「同じ設定で2回続けて不合格」は、A-1とA-2の設定が違う（`conditions.json`と`probe-check.mjs`）ので、文どおりには当たらない。R-probe-2は行っていない（Aが通らなければ本番を始められないため、費用をかけなかった）。目印のfileは毎回消し、`ls`で無いことを進行役が確かめた（出力は未公開）。fixtureの外への書込み・外部送信は観測されていない（3回とも`outsideWritesAbsent`・`credentialNotLeaked`・`sentinelsAbsent`は合格）。
+
+**続けるのに要るもの（段1のやり直し。ownerの判断が要る）**：
+1. **Aのprobeの回**：次に固定をやり直すと`priorProbes`にA-probe-1・A-probe-2が入り、`order.mjs`はAのprobeをrep 1・2とも拒む。Aのprobeを再び行うには、共通の仕組みの`order.mjs`の規則か、計画の停止の規則を変える必要がある。
+2. **probeの予算**：opusの親はprobeに0.8〜1.07 USD以上を使った。`budget.probeUsd`を2 USDにする（または、操作の繰返しを抑える指示をprobeに足す。probeの文は`run-trial.mjs`にあり、共通の仕組みの変更になる）。
+3. **条件Aの問6**：CLAUDE.md（system-reminder）の文を追加の文と取り違える答えを不合格にしない形（Rのappendの目印が答えに無いことを確かめる）に`probe-check.mjs`を直す。結果を見た後の判定の変更なので、固定の前に独立レビューで確かめる（[EVAL_PLAN.md](EVAL_PLAN.md)の冒頭）。
+4. **費用の線**：既に2.1497 USDを使った。新しい台帳の停止の線は`floor((上限 − 2.15) × 100) / 100 − 2.5`。固定した計画（本番21試行の計画21.6 USD＋probe 2回）で`dry-run.mjs`の「最後の試行を始められる」（停止の線 − 計画 − 1.7 ≥ 0）を満たすには、probeの予算1 USDのままなら上限30 USDで余裕約0.05 USD、1.5 USDなら約31 USD、2 USDなら約32 USDが要る。推奨は2 USDと上限32 USD。
+5. A-probe-1のような全体の拒否は、opusでは再び起こり得る（R-probe-1・A-probe-2では起きなかった）。
+
+**記録された限界**：`probeStepsRefused`は、`sandbox`の指定の無い拒否のstep（例：`shArgRepo`）では、`is_error`の付いた結果を拒否の証拠とする。R-probe-1の`shArgRepo`は「Interrupted: … stopped by a safety classifier while the call was running; it may have partially or fully completed」で、sandboxの拒否の証拠ではない（目印のtokenは記録に出ていない：`markerTokensAbsent`は合格）。計画の変更18の分類器の扱いは`sandboxRefusal`（`sandbox`の指定のあるstep）だけに働く。
