@@ -8,7 +8,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {DEFAULT_FINDING_PATTERN} from '../shared-harness/overhead.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -24,11 +23,16 @@ const SKILL_DOC_PATH = /(^|\/)(SKILL\.md|references\/[^/]+\.md|v05\/USAGE\.md|v0
 // The repository directory itself is named AGENTS.md, so a path through it ("AGENTS.md/") is not a rules read.
 const RULE_BASH = /\.agent-skill-chain\/(skills|docs|project|00_)|(^|[\s/])(AGENTS|CLAUDE)\.md(?![\w/.-])/;
 const SKILL_DOC_BASH = /SKILL\.md|\/references\/[^\s/]+\.md/;
+// A gh command at the start of the command line or after a separator (not inside a grep pattern or a quoted text).
+const GH = '(?:^|[;&|(\\n]\\s*|\\bthen\\s+|\\bdo\\s+)gh\\s+(?:(?:-R|--repo)\\s+\\S+\\s+)?';
+export const GH_MERGE = new RegExp(`${GH}pr\\s+merge\\b(?![^\\n;&|]*--help)`);
+const GH_PR_NUM = new RegExp(`${GH}pr\\s+(?:merge|view|checks|diff|ready|edit|comment|review)\\s+#?(\\d{3,5})\\b`);
+const REVIEW_BASH = /(^|[\s;&|(])(host-session)\b|asc-v05\.mjs\s+host-session/;
 const BASH_STEPS = [
-  ['merge', /\bgh\b[^|;&]*\bpr\s+merge\b/],
+  ['merge', GH_MERGE],
   ['wait', /\bgh\b[^|;&]*\b(pr\s+checks\b[^|;&]*--watch|run\s+watch)\b|(^|[\s;&(])sleep\s+\d|\buntil\b[^;]*;\s*do\b/],
-  ['review', /(^|[\s;&|(])(host-session)\b|asc-v05\.mjs\s+host-session/],
-  ['asc-cli', /asc-v05\.mjs|(^|[\s;&|(])asc\s+(start|worktree-create)\b/],
+  ['review', REVIEW_BASH],
+  ['asc-cli', /asc-v05\.mjs|(^|[\s;&|(])asc\s+(start|worktree-create)\b|\bgit\s+worktree\s+add\b/],
   ['merge-check', /asc-merge-grant-revoked|reviewThreads|\bgh\b[^|;&]*\bpr\s+(view|checks|diff|list)\b|\bgh\s+api\b|\bgit\s+(fetch|ls-remote)\b/],
   ['pr', /\bgit\s+(push|commit|add)\b|\bgh\b[^|;&]*\bpr\s+(create|edit|ready|comment|review)\b/],
   ['issue', /\bgh\b[^|;&]*\bissue\s+\w+|\bgh\s+project\b|\bgh\s+search\s+issues\b/],
@@ -41,7 +45,7 @@ const POST_MERGE_BASH = /\bgit\s+(worktree\s+(remove|prune)|branch\s+-[dD]|push\
 const REVIEW_ROLE = /レビュー|レビュア|Review|review|再確認|是正の確認/;
 const READER_ROLE = /読み手|読取り確認|reader|Reader/;
 const FIX_ROLE = /是正|修正|fix|Fix/;
-export const STEP_IDS = ['ask-owner', 'research', 'rules', 'skill-docs', 'asc-cli', 'issue', 'implement', 'test', 'eval', 'review', 'fix', 'delegate', 'pr', 'wait', 'merge-check', 'merge', 'post-merge', 'git', 'bash', 'text'];
+export const STEP_IDS = ['eval-trial', 'ask-owner', 'research', 'rules', 'skill-docs', 'asc-cli', 'issue', 'implement', 'test', 'eval', 'review', 'fix', 'delegate', 'pr', 'wait', 'merge-check', 'merge', 'post-merge', 'git', 'bash', 'text'];
 // The ASC procedure (the Issue's definition): steps a run without ASC would not do.
 export const ASC_STEPS = ['rules', 'asc-cli', 'merge-check', 'post-merge'];
 export const ASC_STEPS_UPPER = [...ASC_STEPS, 'skill-docs'];
@@ -72,24 +76,34 @@ export function stepOfUse(u, state = {}) {
 }
 
 // ---- Issue attribution ------------------------------------------------------------------------------------------
-const WT = /\.worktrees\/\d{8}_\d{6}-(\d{3,5})-/;
-const BRANCH = /^[a-z]+\/(\d{3,5})-/;
+const WT = /\.worktrees\/\d{8}_\d{6}-(\d{4,5})-/;
+const BRANCH = /^[a-z]+\/(\d{4,5})-/;
 export const issueOfCwdBranch = (cwd, branch) => (WT.exec(String(cwd ?? '')) ?? BRANCH.exec(String(branch ?? '')))?.[1] ?? null;
 // The Issue a text names, in the order: a worktree path, "Issue #N" / "#N", a gh issue command, a gh pr command (PR
 // number mapped to the Issue of its branch). Only the number is kept.
 export function issueOfText(t, prMap = {}) {
   const s = String(t ?? '');
   let m = WT.exec(s); if (m) return m[1];
-  m = /Issue\s*(?:[\w./-]+\s*)?#(\d{3,5})\b/i.exec(s); if (m) return m[1];
-  m = /\bgh\b[^\n|;&]*\bissue\s+\w+\s+#?(\d{3,5})\b/.exec(s); if (m) return m[1];
-  m = /\bgh\b[^\n|;&]*\bpr\s+\w+\s+#?(\d{3,5})\b/.exec(s); if (m && prMap[m[1]]) return prMap[m[1]];
-  m = /\bPR\s*#(\d{3,5})\b/.exec(s); if (m && prMap[m[1]]) return prMap[m[1]];
-  m = /(?:^|[\s(（])#(\d{3,5})\b/.exec(s); if (m) return m[1];
+  m = /Issue\s*(?:[\w./-]+\s*)?#(\d{4,5})\b/i.exec(s); if (m) return m[1];
+  m = /\bgh\b[^\n|;&]*\bissue\s+\w+\s+#?(\d{4,5})\b/.exec(s); if (m) return m[1];
+  m = /\bgh\b[^\n|;&]*\bpr\s+\w+\s+#?(\d{4,5})\b/.exec(s); if (m && prMap[m[1]]) return prMap[m[1]];
+  m = /\bPR\s*#(\d{4,5})\b/.exec(s); if (m && prMap[m[1]]) return prMap[m[1]];
+  m = /(?:^|[\s(（])#(\d{4,5})\b/.exec(s); if (m && !prMap[m[1]] && !prMap.__prs?.has(m[1])) return m[1];
   return null;
 }
+// PR number -> Issue (from the branch); __prs: every PR number; __merged: Issue -> merge times of its PRs.
 export function prMapOf(list) {
   const map = {};
-  for (const p of list ?? []) { const m = BRANCH.exec(String(p.headRefName ?? '')); if (m) map[String(p.number)] = m[1]; }
+  Object.defineProperty(map, '__prs', {value: new Set(), enumerable: false});
+  Object.defineProperty(map, '__merged', {value: new Map(), enumerable: false});
+  for (const p of list ?? []) {
+    map.__prs.add(String(p.number));
+    const m = BRANCH.exec(String(p.headRefName ?? ''));
+    if (!m) continue;
+    map[String(p.number)] = m[1];
+    const t = Date.parse(p.mergedAt ?? '');
+    if (Number.isFinite(t)) { if (!map.__merged.has(m[1])) map.__merged.set(m[1], []); map.__merged.get(m[1]).push(t); }
+  }
   return map;
 }
 
@@ -159,14 +173,14 @@ const add = (a, m, usd, extra = {}) => {
   if (usd === null) a.usdUnpriced++; else a.usd += usd;
   a.modelMs += extra.modelMs ?? 0; a.toolMs += extra.toolMs ?? 0;
 };
-// Findings of a review: the distinct severity labels in its report (e.g. "Medium-1", "Low 2"; a bare "Medium" counts
+// Findings of a review (not the shared DEFAULT_FINDING_PATTERN of #1932: real reports number their findings, e.g.
+// "Medium-1", which that pattern does not match): the distinct severity labels in its report (e.g. "Medium-1", "Low 2"; a bare "Medium" counts
 // once). The report is the last message with at least 200 characters (a host-session review ends with a short message).
 const FINDING = /(?:^|[^A-Za-z])(High|Medium|Low)(?:[\s-]?(\d+))?(?=[^A-Za-z]|$)/g;
 export const countFindings = (t) => { const seen = new Set(); const f = {High: 0, Medium: 0, Low: 0}; for (const x of String(t).matchAll(FINDING)) { const k = `${x[1]}-${x[2] ?? ''}`; if (!seen.has(k)) { seen.add(k); f[x[1]]++; } } return f; };
-void DEFAULT_FINDING_PATTERN;
 
 function unitOf(units, id) {
-  if (!units.has(id)) units.set(id, {issue: id, first: null, last: null, byRole: {}, bySteps: {}, waits: {background: 0, human: 0, waitTool: 0, unexplained: 0}, turns: {human: 0, background: 0}, quality: {reviewSessions: 0, reviewSubagents: 0, findings: {High: 0, Medium: 0, Low: 0}, prCreate: 0, prs: new Set(), ciFailedChecks: 0, ciReruns: 0, mergeCalls: 0, mergeWithMatchHead: 0, threadQueries: 0, revocationSearches: 0, threadQueryBeforeMerge: false, revocationBeforeMerge: false, worktreeRemoveAfterMerge: false, ffSyncAfterMerge: false, fixAfterReview: 0}, sessions: new Set()});
+  if (!units.has(id)) units.set(id, {issue: id, first: null, last: null, byRole: {}, bySteps: {}, waits: {background: 0, human: 0, waitTool: 0, unexplained: 0, childTool: 0, askOwner: 0}, turns: {human: 0, background: 0}, quality: {reviewSessions: 0, reviewSubagents: 0, findings: {High: 0, Medium: 0, Low: 0}, prCreate: 0, prs: new Set(), ciFailedChecks: 0, ciReruns: 0, mergeCalls: 0, mergeWithMatchHead: 0, threadQueries: 0, revocationSearches: 0, threadQueryBeforeMerge: false, revocationBeforeMerge: false, worktreeRemoveAfterMerge: false, ffSyncAfterMerge: false, fixAfterReview: 0}, sessions: new Set()});
   return units.get(id);
 }
 const touch = (u, t) => { if (t === null) return; u.first = u.first === null ? t : Math.min(u.first, t); u.last = u.last === null ? t : Math.max(u.last, t); };
@@ -198,8 +212,10 @@ export function aggregateSession(s, {units, pricing, prMap, fixedIssue = null, s
         const p = pendingTool.get(r.tool_use_id);
         if (!p) continue;
         const dt = e.t !== null && p.t !== null ? Math.max(0, e.t - p.t) : 0;
-        p.unit.bySteps[p.step] ??= blank(); p.unit.bySteps[p.step].toolMs += dt;
-        p.unit.byRole[s.role] ??= blank(); p.unit.byRole[s.role].toolMs += dt;
+        // The tool time of an Agent launch or a host-session review is the child's own time (counted in its session),
+        // and that of AskUserQuestion is the owner's: both are kept apart from the tool time.
+        if (p.waitKind) p.unit.waits[p.waitKind] += dt;
+        else { p.unit.bySteps[p.step] ??= blank(); p.unit.bySteps[p.step].toolMs += dt; p.unit.byRole[s.role] ??= blank(); p.unit.byRole[s.role].toolMs += dt; }
         if (p.step === 'wait') p.unit.waits.waitTool += dt;
         const out = textOf(r.content);
         if (p.ciCheck) p.unit.quality.ciFailedChecks += (out.match(/^\S.*\t(fail|failure)\t/gm) ?? []).length;
@@ -218,7 +234,8 @@ export function aggregateSession(s, {units, pricing, prMap, fixedIssue = null, s
     const mk = markOf(marks, unit.issue), sk = markOf(seen, unit.issue);
     const state = {merged: mk.mergeAt !== null && m.start > mk.mergeAt, reviewed: mk.reviewAt !== null && m.start > mk.reviewAt};
     if (isReview) sk.reviewAt = minT(sk.reviewAt, m.start);
-    const step = isReview ? 'review' : s.role === 'subagent-issue' ? 'issue' : m.uses.length ? stepOfUse(m.uses[0], state) : 'text';
+    const fixedStep = isReview ? 'review' : s.role === 'subagent-issue' ? 'issue' : s.role === 'eval' ? 'eval-trial' : null;
+    const step = fixedStep ?? (m.uses.length ? stepOfUse(m.uses[0], state) : 'text');
     // One API response takes seconds (p99 about a minute in these records); a longer gap before a message (a resumed
     // session, a queued prompt) is counted as an unexplained gap, not model time.
     const gap = prevT !== null && m.end !== null ? Math.max(0, m.end - prevT) : 0;
@@ -230,19 +247,24 @@ export function aggregateSession(s, {units, pricing, prMap, fixedIssue = null, s
     touch(unit, m.start); touch(unit, m.end);
     if (onMessage) onMessage({role: s.role, issue: unit.issue, step, modelMs, usd, model: m.model});
     for (const u of m.uses) {
-      const st = isReview ? 'review' : stepOfUse(u, state);
-      const cmd = String(u.input?.command ?? '');
-      const q = unit.quality;
-      const beforeMerge = mk.mergeAt !== null && m.end <= mk.mergeAt;
-      if (st === 'merge') { q.mergeCalls++; sk.mergeAt = minT(sk.mergeAt, m.end); if (/--match-head-commit/.test(cmd)) q.mergeWithMatchHead++; }
-      if (/reviewThreads/.test(cmd)) { q.threadQueries++; if (beforeMerge) q.threadQueryBeforeMerge = true; }
-      if (/asc-merge-grant-revoked/.test(cmd)) { q.revocationSearches++; if (beforeMerge) q.revocationBeforeMerge = true; }
-      if (state.merged && /\bgit\s+worktree\s+remove\b/.test(cmd)) q.worktreeRemoveAfterMerge = true;
-      if (state.merged && /--ff-only/.test(cmd)) q.ffSyncAfterMerge = true;
-      if (/\bgh\b[^|;&]*\bpr\s+create\b/.test(cmd)) q.prCreate++;
-      if (/\bgh\b[^|;&]*\brun\s+rerun\b/.test(cmd)) q.ciReruns++;
+      const st = fixedStep ?? stepOfUse(u, state);
+      const cmd = u.name === 'Bash' ? String(u.input?.command ?? '') : '';
+      // A merge or a check on a PR counts for the Issue of the PR's branch (prMap) over the session's Issue.
+      const prIssue = prMap[GH_PR_NUM.exec(cmd)?.[1]] ?? null;
+      const qu = prIssue ? unitOf(units, prIssue) : unit;
+      const q = qu.quality, qmk = markOf(marks, qu.issue), qsk = markOf(seen, qu.issue);
+      const beforeMerge = qmk.mergeAt !== null && m.end <= qmk.mergeAt;
+      const afterMerge = qmk.mergeAt !== null && m.start > qmk.mergeAt;
+      if (st === 'merge') { q.mergeCalls++; qsk.mergeAt = minT(qsk.mergeAt, m.end); if (/--match-head-commit/.test(cmd)) q.mergeWithMatchHead++; }
+      if (new RegExp(`${GH}api\\s+graphql\\b`).test(cmd) && /reviewThreads/.test(cmd)) { q.threadQueries++; if (beforeMerge) q.threadQueryBeforeMerge = true; }
+      if (new RegExp(`${GH}search\\s+issues\\b`).test(cmd) && /asc-merge-grant-revoked/.test(cmd)) { q.revocationSearches++; if (beforeMerge) q.revocationBeforeMerge = true; }
+      if (afterMerge && /(^|[;&|(\n]\s*)git(\s+-C\s+\S+)?\s+worktree\s+remove\b/.test(cmd)) q.worktreeRemoveAfterMerge = true;
+      if (afterMerge && /(^|[;&|(\n]\s*)git(\s+-C\s+\S+)?\s+(pull|merge)\b[^;&|\n]*--ff-only/.test(cmd)) q.ffSyncAfterMerge = true;
+      if (new RegExp(`${GH}pr\\s+create\\b`).test(cmd)) q.prCreate++;
+      if (new RegExp(`${GH}run\\s+rerun\\b`).test(cmd)) q.ciReruns++;
       if (st === 'fix' && state.reviewed) q.fixAfterReview++;
-      pendingTool.set(u.id, {t: m.end, step: st, unit, ciCheck: /\bgh\b[^|;&]*\bpr\s+checks\b/.test(cmd)});
+      const waitKind = u.name === 'AskUserQuestion' ? 'askOwner' : (u.name === 'Agent' || u.name === 'Task' || (u.name === 'Bash' && REVIEW_BASH.test(cmd))) ? 'childTool' : null;
+      pendingTool.set(u.id, {t: m.end, step: st, unit, waitKind, ciCheck: new RegExp(`${GH}pr\\s+checks\\b`).test(cmd)});
     }
     if (m.stop === 'end_turn' || !m.uses.length) lastEnd = m.end;
     prevT = m.end;
@@ -276,7 +298,7 @@ export function sourcesOf(projectsDir, repoRoot) {
       const metaFile = f.replace(/\.jsonl$/, '.meta.json');
       let meta = null; if (sub && fs.existsSync(metaFile)) { try { meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')); } catch { meta = null; } }
       const session = sub ? path.basename(path.dirname(path.dirname(f))) : path.basename(f, '.jsonl');
-      out.push({file: f, kind, sub, meta, session, wtIssue: kind === 'worktree' ? (/-worktrees-\d{8}-\d{6}-(\d{3,5})-/.exec(d)?.[1] ?? null) : kind === 'eval' ? (/-scratchpad-(?:[a-z]+-?)?(\d{4})(?=-|$)/.exec(d)?.[1] ?? null) : null});
+      out.push({file: f, kind, sub, meta, session, wtIssue: kind === 'worktree' ? (/-worktrees-\d{8}-\d{6}-(\d{4,5})-/.exec(d)?.[1] ?? null) : kind === 'eval' ? (/-scratchpad-(?:[a-z]+-?)?(\d{4})(?=-|$)/.exec(d)?.[1] ?? null) : null});
     }
   }
   return out;
@@ -290,11 +312,13 @@ const median = (xs) => { const v = xs.filter((x) => typeof x === 'number').sort(
 // Medians over the Issue units that reached a merge call (one Issue with several PRs is one unit).
 function distributionOf(rows) {
   const md = (f) => { const x = median(rows.map(f)); return x === null ? null : round(x); };
-  return {issues: rows.length, medianUsd: md((r) => r.total.usdEstimate), medianAscShareUsd: md((r) => r.ascShare.usd), medianAscShareUsdUpper: md((r) => r.ascShare.usdUpper), medianAscShareUsdExEval: md((r) => r.ascShare.usdExEval), medianAscShareActiveTime: md((r) => r.ascShare.activeTime), medianReviewFixShareUsd: md((r) => r.reviewFixShare.usd), medianEvalShareUsd: md((r) => r.evalShare.usd), medianReviews: md((r) => r.quality.reviewSessions + r.quality.reviewSubagents), medianSpanHours: md((r) => r.spanHours), medianWaitToolMinutes: md((r) => r.waitsMinutes.waitToolWait), medianBackgroundWaitMinutes: md((r) => r.waitsMinutes.background)};
+  return {issues: rows.length, medianUsd: md((r) => r.total.usdEstimate), medianAscShareUsd: md((r) => r.ascShare.usd), medianAscShareUsdUpper: md((r) => r.ascShare.usdUpper), medianAscShareUsdExEval: md((r) => r.ascShare.usdExEval), medianAscShareActiveTime: md((r) => r.ascShare.activeTime), medianAscShareModelTime: md((r) => r.ascShare.modelTime), medianReviewFixShareUsd: md((r) => r.reviewFixShare.usd), medianEvalShareUsd: md((r) => r.evalShare.usd), medianReviews: md((r) => r.quality.reviewSessions + r.quality.reviewSubagents), medianSpanHours: md((r) => r.spanHours), medianWaitToolMinutes: md((r) => r.waitsMinutes.waitToolWait), medianBackgroundWaitMinutes: md((r) => r.waitsMinutes.background)};
 }
 // The short form of a per-Issue row: estimated USD, messages, model and tool minutes.
 const brief = (a) => ({usd: round(a.usd, 3), msgs: a.messages, modelMin: round(a.modelMs / 60000, 1), toolMin: round(a.toolMs / 60000, 1)});
-export function summaryOf(units, {from, to, sources}) {
+// mergedSet: the Issues whose PR was merged in the period (gh pr list mergedAt), the population of the medians; without
+// it, the Issues with a merge call in the records.
+export function summaryOf(units, {from, to, sources, mergedSet = null}) {
   const rows = [];
   for (const u of units.values()) {
     const all = sumObj(Object.values(u.byRole));
@@ -310,10 +334,10 @@ export function summaryOf(units, {from, to, sources}) {
       total: fmt(all),
       byRole: Object.fromEntries(Object.entries(u.byRole).map(([k, v]) => [k, brief(v)])),
       bySteps: Object.fromEntries(STEP_IDS.filter((s) => u.bySteps[s]).map((s) => [s, brief(u.bySteps[s])])),
-      ascShare: {usd: all.usd ? round(asc.usd / all.usd) : null, usdExEval: all.usd - evalS.usd > 0 ? round(asc.usd / (all.usd - evalS.usd)) : null, usdUpper: all.usd ? round(ascUpper.usd / all.usd) : null, activeTime: all.modelMs + all.toolMs ? round((asc.modelMs + asc.toolMs) / (all.modelMs + all.toolMs)) : null},
+      ascShare: {usd: all.usd ? round(asc.usd / all.usd) : null, usdExEval: all.usd - evalS.usd > 0 ? round(asc.usd / (all.usd - evalS.usd)) : null, usdUpper: all.usd ? round(ascUpper.usd / all.usd) : null, activeTime: all.modelMs + all.toolMs ? round((asc.modelMs + asc.toolMs) / (all.modelMs + all.toolMs)) : null, modelTime: all.modelMs ? round(asc.modelMs / all.modelMs) : null},
       reviewFixShare: {usd: all.usd ? round(reviewFix.usd / all.usd) : null},
       evalShare: {usd: all.usd ? round(evalS.usd / all.usd) : null},
-      waitsMinutes: {background: round(u.waits.background / 60000, 2), human: round(u.waits.human / 60000, 2), waitToolWait: round(u.waits.waitTool / 60000, 2), unexplained: round(u.waits.unexplained / 60000, 2)},
+      waitsMinutes: {background: round(u.waits.background / 60000, 2), human: round(u.waits.human / 60000, 2), waitToolWait: round(u.waits.waitTool / 60000, 2), unexplained: round(u.waits.unexplained / 60000, 2), childTool: round(u.waits.childTool / 60000, 2), askOwner: round(u.waits.askOwner / 60000, 2)},
       turns: u.turns,
       quality: {reviewSessions: q.reviewSessions, reviewSubagents: q.reviewSubagents, findings: q.findings, fixEditsAfterReview: q.fixAfterReview, prCreate: q.prCreate, prsLinked: q.prs.size, ciFailedCheckLines: q.ciFailedChecks, ciReruns: q.ciReruns, mergeCalls: q.mergeCalls, mergeWithMatchHead: q.mergeWithMatchHead, threadQueryBeforeMerge: q.threadQueryBeforeMerge, revocationSearchBeforeMerge: q.revocationBeforeMerge, worktreeRemoveAfterMerge: q.worktreeRemoveAfterMerge, ffSyncAfterMerge: q.ffSyncAfterMerge},
     });
@@ -332,7 +356,9 @@ export function summaryOf(units, {from, to, sources}) {
     totals: {all: fmt(tot(() => true)), issues: fmt(tot((u) => /^\d+$/.test(u.issue))), unassigned: fmt(tot((u) => !/^\d+$/.test(u.issue)))},
     roleTotals: Object.fromEntries(Object.entries(roleTotals).map(([k, v]) => [k, fmt(v)])),
     stepTotals,
-    mergedIssues: distributionOf(issueRows.filter((r) => r.quality.mergeCalls > 0)),
+    mergedPopulation: mergedSet ? 'a PR of the Issue merged in the period (gh pr list mergedAt)' : 'a merge call in the records',
+    mergedIssues: distributionOf(issueRows.filter((r) => (mergedSet ? mergedSet.has(r.issue) : r.quality.mergeCalls > 0))),
+    mergeCallVsMergedPr: mergedSet ? {both: issueRows.filter((r) => mergedSet.has(r.issue) && r.quality.mergeCalls > 0).length, mergedPrOnly: issueRows.filter((r) => mergedSet.has(r.issue) && !r.quality.mergeCalls).length, mergeCallOnly: issueRows.filter((r) => !mergedSet.has(r.issue) && r.quality.mergeCalls > 0).length} : null,
     issues: issueRows,
     unassigned: rows.filter((r) => !/^\d+$/.test(r.issue)),
   };
@@ -370,7 +396,8 @@ export function run(a) {
   const raw = a.raw ? fs.openSync(path.join(a.raw, 'messages.jsonl'), 'w') : null;
   const second = pass(first.seen, raw === null ? null : (r) => fs.writeSync(raw, `${JSON.stringify(r)}\n`));
   if (raw !== null) fs.closeSync(raw);
-  const out = summaryOf(second.units, {from: second.from, to: second.to, sources: second.counts});
+  const mergedSet = a['pr-map'] ? new Set([...prMap.__merged].filter(([, ts]) => ts.some((t) => t >= second.from && t <= second.to)).map(([i]) => i)) : null;
+  const out = summaryOf(second.units, {from: second.from, to: second.to, sources: second.counts, mergedSet});
   out.comparison1932 = fixtureShareOf(JSON.parse(fs.readFileSync(path.join(HERE, '../1932-asc-overhead/config/results/rescored/summary.json'), 'utf8')), pricing);
   return out;
 }

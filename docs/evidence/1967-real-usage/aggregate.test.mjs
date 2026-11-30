@@ -1,7 +1,10 @@
 // #1967: tests of aggregate.mjs on synthetic records (no real transcript). Run: node --test docs/evidence/1967-real-usage/aggregate.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {stepOfUse, issueOfText, issueOfCwdBranch, prMapOf, readSession, usdOf, aggregateSession, summaryOf, countFindings, MAX_MODEL_MS, fixtureShareOf} from './aggregate.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {run, sourcesOf, projectKeyOf, GH_MERGE, stepOfUse, issueOfText, issueOfCwdBranch, prMapOf, readSession, usdOf, aggregateSession, summaryOf, countFindings, MAX_MODEL_MS, fixtureShareOf} from './aggregate.mjs';
 
 const bash = (command) => ({name: 'Bash', input: {command}});
 const pricing = {'claude-opus-5-5': {input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5}, 'claude-sonnet-5-5': {input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5}};
@@ -101,4 +104,76 @@ test('fixture comparison: ASC step share of #1932 N and the N over O increment',
   assert.equal(r.ascStepShareUsd, 0.25);
   assert.equal(r.ascStepShareTime, 0.25);
   assert.equal(r.incrementShareOfN, 0.5);
+});
+
+test('merge detection: only a gh command, not a search for its text or its help', () => {
+  assert.ok(GH_MERGE.test('cd /x && gh pr merge 9 --merge --match-head-commit a'));
+  assert.ok(GH_MERGE.test('gh -R o/r pr merge 9'));
+  assert.ok(!GH_MERGE.test("rg 'gh pr merge' skills/"));
+  assert.ok(!GH_MERGE.test('gh pr merge --help'));
+  assert.equal(stepOfUse(bash("grep -n 'gh pr merge' a.md")), 'bash');
+});
+
+// A synthetic projects directory: a main session on Issue 1001 that launches a subagent (no Issue in its prompt) and
+// merges PR 2001 of Issue 1002 with an Agent tool time; a host-session review of 1001; an eval trial of 1003.
+function fixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'asc1967-'));
+  const repo = '/r/AGENTS.md';
+  const key = projectKeyOf(repo);
+  const u = {input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 10, cache_creation_input_tokens: 0};
+  const A = (id, t, content, stop = 'tool_use') => ({type: 'assistant', cwd: repo, gitBranch: 'main', message: {id, model: 'claude-opus-5-5', usage: u, stop_reason: stop, content}, timestamp: `2026-11-30T00:${t}Z`});
+  const U = (t, content, origin = {kind: 'human'}) => ({type: 'user', cwd: repo, gitBranch: 'main', message: {content}, timestamp: `2026-11-30T00:${t}Z`, origin});
+  const R = (t, id, content = 'ok') => ({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: id, content}]}, timestamp: `2026-11-30T00:${t}Z`});
+  const w = (f, recs) => { fs.mkdirSync(path.dirname(f), {recursive: true}); fs.writeFileSync(f, recs.map((r) => JSON.stringify(r)).join('\n')); };
+  w(path.join(root, key, 's1.jsonl'), [
+    U('00:00', 'Issue #1001 を進める'),
+    A('m1', '00:01', [{type: 'tool_use', id: 'ag', name: 'Agent', input: {description: '実装', prompt: 'do it'}}]),
+    R('10:01', 'ag'),
+    A('m2', '10:02', [{type: 'tool_use', id: 'mg', name: 'Bash', input: {command: 'gh pr merge 2001 --merge --match-head-commit abc'}}]),
+    R('10:03', 'mg'),
+    A('m3', '10:04', [{type: 'text', text: 'done'}], 'end_turn'),
+  ]);
+  w(path.join(root, key, 's1', 'subagents', 'agent-x.jsonl'), [
+    U('00:02', 'do it'),
+    A('x1', '00:03', [{type: 'tool_use', id: 'e1', name: 'Edit', input: {file_path: 'src/a.ts'}}]),
+    R('00:04', 'e1'),
+  ]);
+  fs.writeFileSync(path.join(root, key, 's1', 'subagents', 'agent-x.meta.json'), JSON.stringify({description: '実装', agentType: 'general-purpose', toolUseId: 'ag', spawnDepth: 1}));
+  w(path.join(root, `${key}--worktrees-20261130-000000-1001-a`, 'r1.jsonl'), [
+    U('05:00', '独立レビューの依頼'),
+    A('r1', '05:30', [{type: 'text', text: `${'x'.repeat(200)} Medium-1: a. Low-1: b.`}], 'end_turn'),
+  ]);
+  w(path.join(root, `-private-tmp-c-${key}-u-scratchpad-issue-1003-runs-a`, 't1.jsonl'), [
+    U('06:00', 'fixture task'),
+    A('t1', '06:10', [{type: 'tool_use', id: 'tr', name: 'Read', input: {file_path: 'AGENTS.md'}}]),
+    R('06:11', 'tr'),
+  ]);
+  const prs = path.join(root, 'prs.json');
+  fs.writeFileSync(prs, JSON.stringify([{number: 2001, headRefName: 'fix/1002-b', mergedAt: '2026-11-30T00:10:03Z'}]));
+  return {root, repo, prs};
+}
+
+test('sources, subagent attribution by its launch, eval trials apart, PR-number quality and child tool time', () => {
+  const {root, repo, prs} = fixture();
+  const kinds = sourcesOf(root, repo).map((x) => `${x.kind}:${x.sub}:${x.wtIssue}`).sort();
+  assert.deepEqual(kinds, ['base:false:null', 'base:true:null', 'eval:false:1003', 'worktree:false:1001']);
+  const out = run({projects: root, repo, 'pr-map': prs});
+  const row = (i) => out.issues.find((r) => r.issue === i);
+  // The subagent had no Issue in its prompt: it goes to the Issue its parent was on (1001).
+  assert.equal(row('1001').byRole['subagent-work'].msgs, 1);
+  assert.equal(row('1001').bySteps.implement.msgs, 1);
+  // The eval trial read AGENTS.md, but its messages are eval-trial, not rules (not in the ASC share).
+  assert.equal(row('1003').bySteps['eval-trial'].msgs, 1);
+  assert.equal(row('1003').bySteps.rules, undefined);
+  assert.equal(row('1003').ascShare.usd, 0);
+  // The merge of PR 2001 counts for Issue 1002 (its branch), the message cost stays with 1001.
+  assert.equal(row('1002').quality.mergeCalls, 1);
+  assert.equal(row('1001').quality.mergeCalls, 0);
+  assert.deepEqual(out.mergeCallVsMergedPr, {both: 1, mergedPrOnly: 0, mergeCallOnly: 0});
+  // The Agent launch waited 10 minutes: child time, not tool time.
+  assert.equal(row('1001').waitsMinutes.childTool, 10);
+  assert.equal(row('1001').byRole.main.toolMin, 0);
+  assert.equal(row('1001').quality.reviewSessions, 1);
+  assert.deepEqual(row('1001').quality.findings, {High: 0, Medium: 1, Low: 1});
+  fs.rmSync(root, {recursive: true, force: true});
 });
