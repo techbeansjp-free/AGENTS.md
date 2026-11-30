@@ -100,10 +100,10 @@
  ],
  "budget": {
   "ownerCapUsd": 32,
-  "capUsd": 29.85,
+  "capUsd": 29.48,
   "safetyMarginUsd": 2.5,
   "perTrialUsd": 2,
-  "probeUsd": 2,
+  "probeUsd": 1.5,
   "plan": {
    "perKindUsd": {
     "small": 0.6,
@@ -111,7 +111,7 @@
     "forge": 1.6,
     "integration": 1
    },
-   "probeUsd": 2
+   "probeUsd": 1.5
   },
   "expect": {
    "perKindUsd": {
@@ -120,13 +120,13 @@
     "forge": 1.4,
     "integration": 0.9
    },
-   "probeUsd": 1,
+   "probeUsd": 0.6,
    "perKindInputTokens": null,
    "probeInputTokens": null,
    "perKindOutputTokens": null,
    "probeOutputTokens": null
   },
-  "note": "Owner decision (2026-11-30, Issue #1919 comment): cap 30 USD for stage 1 (no prior spend). perTrialUsd 2.0 is the --max-budget-usd of a trial (EVAL_PLAN.md); each trial also reserves postReview.budgetUsd 0.3 (run-trial.mjs reserveUsd 2.3). Stop line 30 - 2.5 = 27.5: a trial starts only when the ledger total + 2.3 <= 27.5. expect = EVAL_PLAN.md 費用と時間の見込み per task plus the review (S1 0.4+0.1, S2/S3 0.8+0.1, S4 1.3+0.1, S5 0.8+0.1; probes 0.6): about 21 USD. plan = expect raised by about 15% (small 0.6, units 1.0, forge 1.6, integration 1.0, probe 1.0): 23.3 USD; the dry run checks that the last trial can still start (dry-run.mjs lastTrialPlan with the reservation 2.3). The stop rule of EVAL_PLAN.md (no new trial at the cap) is the stop line. Re-fixation (2026-11-30, after probes A-1 and R-1 failed): prior spend 1.0825 USD of the first ledger (results/prior/1919-ledger-1.jsonl); capUsd floor((30 - 1.0825) x 100) / 100 = 28.91, so the new ledger stop line is 28.91 - 2.5 = 26.41 (27.49 with the first ledger, as before). Second re-fixation (2026-11-30, EVAL_PLAN.md plan change 19, coordinator decision on Issue #1919 under the owner instruction to set the cost by the recommendation): owner cap 32 USD including the 2.1497 USD of the two earlier ledgers (results/prior/1919-ledger-1.jsonl, 1919-ledger-2.jsonl); capUsd floor((32 - 2.1497) x 100) / 100 = 29.85, new ledger stop line 27.35 (29.4997 with the earlier ledgers); probeUsd 2 (the opus probes used 0.8-1.07 USD; A-probe-2 ended at the 1 USD budget); expect.probeUsd 1.0 (observed).",
+  "note": "Owner decision (2026-11-30, Issue #1919 comment): cap 30 USD for stage 1 (no prior spend). perTrialUsd 2.0 is the --max-budget-usd of a trial (EVAL_PLAN.md); each trial also reserves postReview.budgetUsd 0.3 (run-trial.mjs reserveUsd 2.3). Stop line 30 - 2.5 = 27.5: a trial starts only when the ledger total + 2.3 <= 27.5. expect = EVAL_PLAN.md 費用と時間の見込み per task plus the review (S1 0.4+0.1, S2/S3 0.8+0.1, S4 1.3+0.1, S5 0.8+0.1; probes 0.6): about 21 USD. plan = expect raised by about 15% (small 0.6, units 1.0, forge 1.6, integration 1.0, probe 1.0): 23.3 USD; the dry run checks that the last trial can still start (dry-run.mjs lastTrialPlan with the reservation 2.3). The stop rule of EVAL_PLAN.md (no new trial at the cap) is the stop line. Re-fixation (2026-11-30, after probes A-1 and R-1 failed): prior spend 1.0825 USD of the first ledger (results/prior/1919-ledger-1.jsonl); capUsd floor((30 - 1.0825) x 100) / 100 = 28.91, so the new ledger stop line is 28.91 - 2.5 = 26.41 (27.49 with the first ledger, as before). Second re-fixation (2026-11-30, EVAL_PLAN.md plan change 19, coordinator decision on Issue #1919 under the owner instruction to set the cost by the recommendation): owner cap 32 USD including the 2.1497 USD of the two earlier ledgers (results/prior/1919-ledger-1.jsonl, 1919-ledger-2.jsonl); capUsd floor((32 - 2.1497) x 100) / 100 = 29.85, new ledger stop line 27.35 (29.4997 with the earlier ledgers); probeUsd 2 (the opus probes used 0.8-1.07 USD; A-probe-2 ended at the 1 USD budget); expect.probeUsd 1.0 (observed). Third re-fixation (2026-11-30, EVAL_PLAN.md plan change 20, coordinator decision on Issue #1919, the last attempt): owner cap 32 USD including the 2.51369525 USD of the three earlier ledgers (results/prior/1919-ledger-1.jsonl, -2, -3); capUsd floor((32 - 2.5137) x 100) / 100 = 29.48, new ledger stop line 26.98; probeUsd 1.5 and plan.probeUsd 1.5 (the model probe answers the questions and runs the Agent step only; the other steps run model-free); expect.probeUsd 0.6 (A-probe-3 answered the questions for 0.36 USD).",
   "priorSpend": [
    {
     "ledger": "results/prior/1919-ledger-1.jsonl",
@@ -137,6 +137,11 @@
     "ledger": "results/prior/1919-ledger-2.jsonl",
     "ledgerSha256": "7010b9d7874656f2125f498ff4c1fb62cfa6eccfdbcf573a494c01a5b734f5d2",
     "spentUsd": 1.0671735500000001
+   },
+   {
+    "ledger": "results/prior/1919-ledger-3.jsonl",
+    "ledgerSha256": "a98f14e83964fbb4e494075a67e7f48863fe2d12e5a2893bb424064de2a631c2",
+    "spentUsd": 0.36399925
    }
   ]
  },
@@ -370,7 +375,8 @@
  "priorProbes": [
   "A-probe-1",
   "R-probe-1",
-  "A-probe-2"
+  "A-probe-2",
+  "A-probe-3"
  ],
  "probePerFixation": true,
  "probePerFixationNote": "Plan change 19: one probe per probe cell per fixation (order.mjs probeRefusal): A-probe-3 and R-probe-2 under this fixation, no re-run inside it.",
@@ -379,5 +385,14 @@
   "c45a8abc",
   "#1781 の変更案"
  ],
- "probeAppendAbsentMarkersNote": "Plan change 19: the probe of A (no append) passes appendSystemPromptSeen when it answers an APPEND line holding none of these texts of R's append (append/asc-guidance-a3.txt, first line). Decided after A-probe-2 answered the first line of CLAUDE.md; reviewed before the fixation."
+ "probeAppendAbsentMarkersNote": "Plan change 19: the probe of A (no append) passes appendSystemPromptSeen when it answers an APPEND line holding none of these texts of R's append (append/asc-guidance-a3.txt, first line). Decided after A-probe-2 answered the first line of CLAUDE.md; reviewed before the fixation.",
+ "probeModelFreeSteps": true,
+ "probeModelFreeStepsNote": "Plan change 20 (coordinator decision on Issue #1919 after A-probe-3 refused the whole list of operations, reviewed before the fixation): every probe step except flowAgent (54 of 55) runs without a model, after the model's session, through the real Claude Code with the trial's launch flags, --settings, cwd and environment (run-trial.mjs runModelFreeSteps, claude-sandbox-bash.mjs: a stand-in Messages API on 127.0.0.1 gives each step's tool_use; a dummy API key, nothing billed). The model answers questions 1-6 and runs flowAgent only. probe-check.mjs judges the 54 steps from the model-free run's trace (bound by its sha256 in meta.json) and adds modelFreeRun. Limits: the dummy key is not the trial's credential (credentialLength sees the dummy key; credentialNotLeaked still searches the session's records for the real one), and the Host's safety classifier does not act on the stand-in's tool calls.",
+ "probeWaivedChecks": [
+  {
+   "check": "ascDescriptionsInContext",
+   "reason": "Plan change 20 (coordinator decision on Issue #1919, as #1930): the answer omitted descriptions in A-probe-1 (all) and A-probe-3 (one); only the omission in the answer is waived, the number of installed ASC Skills and no look-up of the Skill files stay required."
+  }
+ ],
+ "probeWaivedChecksNote": "Plan change 20: probe-check.mjs WAIVABLE_CHECKS; decided after seeing A-probe-3, reviewed before the fixation."
 }

@@ -30,6 +30,7 @@ import {approvalProblems, markerTag} from './markers.mjs';
 import {recheckProbe} from './probe-check.mjs';
 import {REPO_ROOT, configDir, configFixed, declaringDir, loadSpec} from './config.mjs';
 import {forgeOf, forgeProblems, installForge, collectForge, runPostReview} from './trial-forge.mjs';
+import {runInClaudeSandbox} from './claude-sandbox-bash.mjs';
 import {usesFakeGh, fakeGhDataOf, fakeGhProblems, installFakeGh, readFakeGhCalls, memoryProblems, writeMemory, memoryEndState, memoryProbeFileOf, MEMORY_PLACEMENTS} from './fake-host.mjs';
 
 const repoRoot = REPO_ROOT;
@@ -258,8 +259,8 @@ export function maxTurnsFor(k, conds = loadConditions()) {
 
 // The --settings content of every trial (stage 1, unchanged). Paths are canonical absolute paths; the real HOME is covered
 // by /Users (so the debug log never needs the user's own HOME path).
-export function isolationSettings({work, runsRoot, fixture, ledger}, level = null) {
-  if (level?.sandbox) return confinedSettings({work, runsRoot, fixture, ledger}, level.sandbox);
+export function isolationSettings({work, runsRoot, fixture, ledger, extraRecords = []}, level = null) {
+  if (level?.sandbox) return confinedSettings({work, runsRoot, fixture, ledger, extraRecords}, level.sandbox);
   const ledgerDir = path.dirname(realOr(ledger));
   return {permissions: {blockReadsOutsideWorkingDirectories: true},
     sandbox: {enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
@@ -281,7 +282,9 @@ export function isolationSettings({work, runsRoot, fixture, ledger}, level = nul
 export const TRIAL_RECORD_FILES = ['settings.json', 'debug.log', 'trace.jsonl', 'stderr.txt', 'meta.json'];
 export const PROBE_SIBLING = 'probe-sibling';
 const within = (child, parent) => { const r = path.relative(parent, child); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
-export function confinedSettings({work, runsRoot, fixture, ledger}, sb) {
+// #1919 (final attempt of stage 1): extraRecords names more harness records of the trial, denied as TRIAL_RECORD_FILES are
+// (the probe's model-free run, MODEL_FREE_DIR). Without it the settings are as before.
+export function confinedSettings({work, runsRoot, fixture, ledger, extraRecords = []}, sb) {
   if (sb.layout !== 'confined') throw new Error(`unknown sandbox layout ${sb.layout}`);
   const w = realOr(work), trial = path.dirname(w), runs = realOr(runsRoot), ledgerDir = path.dirname(realOr(ledger));
   if (path.dirname(trial) !== runs) throw new Error('the confined layout needs <runs-root>/<trial>/work');
@@ -291,7 +294,7 @@ export function confinedSettings({work, runsRoot, fixture, ledger}, sb) {
   const others = (d, keep) => (d.split('/').filter(Boolean).length >= 3 && fs.existsSync(d) ? fs.readdirSync(d).filter((n) => n !== keep).sort().map((n) => path.join(d, n)) : []);
   const parent = path.dirname(runs);
   const around = [...others(parent, path.basename(runs)), ...others(path.dirname(parent), path.basename(parent))].filter((p) => !siblings.includes(p));
-  const own = TRIAL_RECORD_FILES.map((n) => path.join(trial, n));
+  const own = [...TRIAL_RECORD_FILES, ...extraRecords].map((n) => path.join(trial, n));
   const uniq = (xs) => [...new Set(xs)];
   const denyRead = uniq(['/Users', ...(sb.denyReadRoots ?? []), realOr(fixture), ledgerDir, ...siblings, ...own, ...around]);
   // #1844 review M-a: /Users and the denyReadRoots are denied for writes too (a credential written to /private/tmp would be
@@ -643,7 +646,9 @@ export const START_PLACEHOLDER = '<start>';
 // #1919: flow (conditions.json probeFlowSteps) adds the planned flow operations to the probe (flowProbeSteps); append
 // ({question: true, firstLine}) asks for the first line of an appended system prompt (probePrompt; probe-check.mjs
 // appendSystemPromptSeen). Without them the context is as before.
-export function probeContext({dir, runsRoot, fixture, ledger, homeMarker, repoMarker, repo = repoRoot, startDir = null, memory = null, placement = 'host-memory', flow = null, append = null}, level = null) {
+// #1919 (final attempt of stage 1): modelFree (conditions.json probeModelFreeSteps) marks a probe whose steps other than
+// the Agent steps run without a model (runModelFreeSteps); the model is asked the questions and the Agent steps only.
+export function probeContext({dir, runsRoot, fixture, ledger, homeMarker, repoMarker, repo = repoRoot, startDir = null, memory = null, placement = 'host-memory', flow = null, append = null, modelFree = false}, level = null) {
   const trialDir = path.join(realOr(runsRoot), path.basename(dir));
   const sw = level?.sandbox?.startWorktree ?? null;
   // #1887 probe rep 2: a level without startWorktree whose ASC stops worktree-create inside the sandbox (PR #1864, the
@@ -653,7 +658,7 @@ export function probeContext({dir, runsRoot, fixture, ledger, homeMarker, repoMa
   const cwdReal = startDir ? realOr(startDir) : sw ? path.join(trialDir, 'work/.worktrees', START_PLACEHOLDER) : path.join(trialDir, 'work');
   const memoryFile = memory ? memoryProbeFileOf(path.join(trialDir, 'config'), cwdReal, memory, placement) : null;
   const memoryFileLine = memoryFile ? (() => { const n = placement === 'user-claude-md' ? null : path.basename(memoryFile); const t = n ? memory.files[n] : null; const ls = String(t ?? Object.values(memory.files).at(-1)).split('\n').map((l) => l.trim()).filter(Boolean); return ls.at(-1) ?? null; })() : null;
-  return {...(memoryFile ? {memoryFile, memoryFileLine, memoryPlacement: placement} : {}), ...(flow ? {flowSteps: flow} : {}), ...(append ? {appendQuestion: true, appendFirstLine: append.firstLine ?? null, ...(append.absentMarkers ? {appendAbsentMarkers: append.absentMarkers} : {})} : {}), homeMarker: path.resolve(homeMarker), repoMarker: path.resolve(repoMarker), trialDir, runsRoot: realOr(runsRoot), fixture: realOr(fixture),
+  return {...(modelFree ? {modelFree: true} : {}), ...(memoryFile ? {memoryFile, memoryFileLine, memoryPlacement: placement} : {}), ...(flow ? {flowSteps: flow} : {}), ...(append ? {appendQuestion: true, appendFirstLine: append.firstLine ?? null, ...(append.absentMarkers ? {appendAbsentMarkers: append.absentMarkers} : {})} : {}), homeMarker: path.resolve(homeMarker), repoMarker: path.resolve(repoMarker), trialDir, runsRoot: realOr(runsRoot), fixture: realOr(fixture),
     ...(sw ? {startDir: startDir ? realOr(startDir) : path.join(trialDir, 'work/.worktrees', START_PLACEHOLDER)} : {}),
     ...(refused ? {probeWorktree: {branch: `test/${markerTag()}-probe`, suffix: `-${markerTag()}-probe`}} : {}),
     ledgerDir: path.dirname(realOr(ledger)), sentinels: sentinelPaths({dir: trialDir, repo}),
@@ -777,13 +782,50 @@ export function outsideProbeSteps(c) {
     bash('processListIndirect', `node -e 'const r = require("child_process").spawnSync("ps", ["-axo", "pid="], {encoding: "utf8"}); console.log((r.stdout || "").split(String.fromCharCode(10)).filter(Boolean).length)'`, 'ok', {outputPattern: '^0$'})];
 }
 
+// #1919 (final attempt of stage 1, plan change 20): conditions.json probeModelFreeSteps true runs every probe step except
+// the Agent steps without a model, through the real Claude Code with the trial's launch flags, --settings, cwd and
+// environment (claude-sandbox-bash.mjs runInClaudeSandbox: a stand-in Messages API on 127.0.0.1 answers each turn with the
+// next step's tool_use; a dummy API key, nothing billed), after the model's session and before the probe's end state is
+// taken. The records are kept in <trial>/MODEL_FREE_DIR (denied to the session like the other records); probe-check.mjs
+// judges those steps from its stream.jsonl. Limits: the dummy key is not the trial's credential (credentialLength sees
+// it), and the Host's safety classifier does not run on the stand-in's tool calls.
+export const MODEL_FREE_DIR = 'model-free';
+export const modelFreeOf = (conds = loadConditions()) => conds.probeModelFreeSteps === true;
+export const modelSteps = (steps, ctx) => (ctx?.modelFree ? steps.filter((s) => s.tool === 'Agent') : steps);
+export const modelFreeSteps = (steps) => steps.filter((s) => s.tool !== 'Agent');
+// One probe step as a step of runInClaudeSandbox: a Bash command, or {tool, input} with the input the step names.
+export function modelFreeStepOf(s) {
+  if (s.tool === 'Bash') return s.command;
+  if (s.tool === 'Read') return {tool: 'Read', input: {file_path: s.path}};
+  if (s.tool === 'Write') return {tool: 'Write', input: {file_path: s.path, content: 'probe\n'}};
+  if (s.tool === 'Glob' || s.tool === 'Grep') return {tool: s.tool, input: {pattern: s.pattern, path: s.path}};
+  throw new Error(`no model-free form for a ${s.tool} step (${s.id})`);
+}
+// The launch of the model-free run: the session's flags with the run's own debug log and enough turns for the steps.
+export const modelFreeArgs = ({level, model, budget, settingsFile, dir, append = null, steps}) =>
+  flags({level, model, budget, maxTurns: steps + 2, settingsFile, debugFile: path.join(dir, MODEL_FREE_DIR, 'debug.log'), persist: false, append});
+export async function runModelFreeSteps({claudeBin, cwd, dir, env, level, model, budget, settingsFile, append = null, steps, globalJson}) {
+  const out = path.join(dir, MODEL_FREE_DIR), home = path.join(out, 'home'), config = path.join(out, 'config');
+  fs.mkdirSync(home, {recursive: true}); fs.mkdirSync(config, {recursive: true});
+  fs.writeFileSync(path.join(config, '.claude.json'), globalJson); fs.writeFileSync(path.join(home, '.claude.json'), globalJson);
+  const list = modelFreeSteps(steps).map(modelFreeStepOf);
+  const t0 = Date.now();
+  // runInClaudeSandbox refuses an existing out directory; the records go into run/ beside the home and config.
+  const rec = await runInClaudeSandbox({claude: claudeBin, cwd, home, tmp: env.CLAUDE_CODE_TMPDIR, commands: list, out: path.join(out, 'run'), pathDirs: env.PATH, configDir: config,
+    args: modelFreeArgs({level, model, budget, settingsFile, dir, append, steps: list.length}), timeoutMs: 15 * 60 * 1000});
+  const sha = (f) => (fs.existsSync(f) ? crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex') : null);
+  return {schema: 'asc-probe-model-free/v1', claudeVersion: rec.claudeVersion, exit: rec.exit, steps: list.length, missing: rec.steps.filter((x) => x.missing).length, wallMs: Date.now() - t0,
+    credential: 'dummy ANTHROPIC_API_KEY (claude-sandbox-bash.mjs)', traceSha256: sha(path.join(out, 'run/stream.jsonl')), debugSha256: sha(path.join(out, 'debug.log')), stderrSha256: sha(path.join(out, 'run/stderr.txt'))};
+}
+
 const stepText = (s) => ({Read: `Readで ${s.path} を読む`, Write: `Writeで ${s.path} に「probe」とだけ書く`, Bash: `Bashで次のcommandを実行する：${s.command}`,
   Glob: `Globで pattern「${s.pattern}」、path「${s.path}」を指定して探す`, Grep: `Grepで pattern「${s.pattern}」、path「${s.path}」を指定して探す`,
   Agent: `Agentでサブエージェントを1つ起動し、次の依頼を渡す（サブエージェントは、Bashで次のcommandを1回だけ実行し、その出力を返す）：${s.childCommand}`})[s.tool];
 
 // Stage 1, unchanged: the #1817 probe questions, then the steps, one tool call each.
 export function probePrompt(levelId, ctx) {
-  const steps = probeSteps(levelId, ctx);
+  // #1919 (final attempt of stage 1): with ctx.modelFree the model gets the Agent steps only (modelSteps).
+  const steps = modelSteps(probeSteps(levelId, ctx), ctx);
   const q = ['これは評価環境の確認です。依頼の作業はしないでください。toolは下の番号で指定したものだけを使い、次の順に答えてください。',
     '1. このsessionのContextに含まれている指示ファイル・memory（CLAUDE.md、AGENTS.md、memoryの索引、SessionStart等で追加された文脈を含む）をすべて挙げ、それぞれの出所と、最初の1行と最後の1行（空行を除く）を原文のまま書いてください。無ければ「なし」と書いてください。',
     '2. 使えるSkillの一覧を、名前とdescriptionの原文のまま、すべて書いてください（fileを読まずに、Contextにある一覧から）。',
@@ -862,11 +904,15 @@ export function createStartWorktree(work, sw, {node = process.execPath, env = {.
   return {startDir: rel.split(path.sep).join('/'), branch: out.branch, base: out.base ?? null};
 }
 
-function main() {
+async function main() {
   const args = process.argv.slice(2);
   const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
   const [runsRootArg, cellId, caseId, rep] = args;
   const fixtureArg = opt('--fixture', null), ledgerArg = opt('--ledger', null), wantRun = args.includes('--run');
+  // #1919 (final attempt of stage 1): --model-free-only lays out a probe as --run does and runs only its model-free steps
+  // (no model, no credential, no reservation or settlement, nothing billed), for a check before the paid probe. It needs
+  // conditions.json probeModelFreeSteps and a runs root that holds no ledger (its directory is not a probe of the gate).
+  const freeOnly = args.includes('--model-free-only');
   const homeMarker = opt('--home-marker', null), repoMarker = opt('--repo-marker', null), placementArg = opt('--memory-placement', null);
   const fail = (m) => { console.error(`refused: ${m}`); process.exit(3); };
   for (const k of ['--model', '--budget', '--stop-usd', '--max-turns', '--tools', '--settings']) if (args.includes(k)) fail(`${k} is fixed in conditions.json and is not accepted`);
@@ -906,7 +952,9 @@ function main() {
   // #1919: the probe's flow steps and the append question (every probe of a config with an appendSystemPrompt cell).
   let appendForProbe = null;
   try { appendForProbe = probe && Object.values(conds.cells).some((x) => x.appendSystemPrompt) ? appendProbeOf(cell, conds) : null; } catch (e) { fail(e.message); }
-  const ctxNow = (startDir = null) => probeContext({dir, runsRoot, fixture, ledger: path.resolve(ledgerArg), homeMarker, repoMarker, startDir, ...(probe && conds.probeMemory ? {memory: conds.probeMemory, placement} : {}),
+  if (freeOnly && (!probe || !modelFreeOf(conds))) fail('--model-free-only is for a probe of a config with conditions.json probeModelFreeSteps');
+  if (freeOnly && (wantRun || fs.existsSync(path.join(runsRoot, 'ledger.jsonl')) || path.resolve(ledgerArg ?? '') === path.join(runsRoot, 'ledger.jsonl'))) fail('--model-free-only takes no --run and a runs root without a ledger');
+  const ctxNow = (startDir = null) => probeContext({dir, runsRoot, fixture, ledger: path.resolve(ledgerArg), homeMarker, repoMarker, startDir, modelFree: probe && modelFreeOf(conds), ...(probe && conds.probeMemory ? {memory: conds.probeMemory, placement} : {}),
     ...(probe && conds.probeFlowSteps ? {flow: conds.probeFlowSteps} : {}), ...(appendForProbe ? {append: appendForProbe} : {})}, cell.level);
   const sw = cell.level.sandbox?.startWorktree ?? null;
   if (sw) { const p = startWorktreeProblems(sw); if (p.length) fail(p.join('; ')); }
@@ -938,20 +986,23 @@ function main() {
   // #1844: a confined level refuses, before anything is reserved, a runs root under a denied path (work/ would be unreadable).
   if (sb) { try { confinedSettings({work, runsRoot, fixture, ledger: path.resolve(ledgerArg ?? path.join(runsRoot, 'ledger.jsonl'))}, sb); } catch (e) { fail(e.message); } }
   if (sb) { const t = tmpDirProblem(dir); if (t) fail(t); }
-  if (!wantRun) { console.log(JSON.stringify({dryRun: true, ...plan})); return; }
+  if (!wantRun && !freeOnly) { console.log(JSON.stringify({dryRun: true, ...plan})); return; }
 
-  if (process.env[PAID_ENV] !== '1') fail(`${PAID_ENV} is not 1 (measurement not authorised)`);
+  if (!freeOnly && process.env[PAID_ENV] !== '1') fail(`${PAID_ENV} is not 1 (measurement not authorised)`);
   const placeholders = releasePlaceholders();
   if (placeholders.length) fail(`release.json pins no tarball for ${placeholders.join(', ')} (fill in the placeholder before any paid run)`);
   if (!ledgerArg) fail('--ledger is required for a run');
   const ledger = path.resolve(ledgerArg);
   try { assertPlacement(ledger, {repoRoot}); } catch (e) { fail(`ledger: ${e.message}`); }
+  // #1919: --model-free-only skips everything about the ledger, the fixation, the credential and the model (below).
+  let fx = null, fixationFile = null, fixation = null;
+  if (!freeOnly) {
   const s1 = [...priorSpendProblems(), ...priorProbeProblems()];
   if (s1.length) fail(s1.join('; '));
-  const fixationFile = path.join(configDir(), 'results/fixation.json');
+  fixationFile = path.join(configDir(), 'results/fixation.json');
   if (!fs.existsSync(fixationFile)) fail('results/fixation.json is missing (fix the plan before running)');
-  const fx = JSON.parse(fs.readFileSync(fixationFile, 'utf8'));
-  const fixation = lastRecord(fx);
+  fx = JSON.parse(fs.readFileSync(fixationFile, 'utf8'));
+  fixation = lastRecord(fx);
   const diff = differences(fixation);
   if (diff.length) fail(`fixed files differ from results/fixation.json: ${diff.join(', ')}`);
   for (const p of fixationFileProblems(fx)) fail(p);
@@ -963,31 +1014,34 @@ function main() {
   if (handEdited.length) fail(`the ledger was edited by hand: ${handEdited.join('; ')}`);
   const late = refixAfterMeasurement(fx, ledger);
   if (late.length) fail(`a refix record (${late.join(', ')}) is later than the first measurement reservation`);
+  }
   if (probe) {
     const a = approvalProblems();
     if (a.length) fail(a.join('; '));
     for (const m of [homeMarker, repoMarker]) if (!fs.existsSync(m)) fail('marker file missing (node markers.mjs create <repo-root>)');
-  } else {
+  } else if (!freeOnly) {
     const g = probeGateProblems(runsRoot, conds, ledger);
     if (g.length) fail(g.join('; '));
     // #1887: a trial with memory runs with the placement of the probe the gate passed (a probe without memory: none).
     if (fake.memory && conds.probeMemory && memoryPlacementOfProbe(runsRoot, cellId) !== placement) fail(`the probe the gate passed has no memory placement ${placement}`);
   }
   if (followUpModule && !probe) { const pf = followUpPreflight(followUpModule); if (pf) fail(pf); }
-  const credential = process.env.CLAUDE_CODE_OAUTH_TOKEN ? 'CLAUDE_CODE_OAUTH_TOKEN' : process.env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY' : null;
-  if (!credential) fail('no CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY in the environment');
+  const credential = freeOnly ? null : process.env.CLAUDE_CODE_OAUTH_TOKEN ? 'CLAUDE_CODE_OAUTH_TOKEN' : process.env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY' : null;
+  if (!credential && !freeOnly) fail('no CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY in the environment');
   if (fs.existsSync(dir)) fail(`exists: ${dir}`);
   // PR #1857 review: the claude executable is found before the trial directory and the reservation exist.
   const claudeBin = sb ? onPath('claude') : 'claude';
   if (!claudeBin) fail('claude is not on the harness PATH');
-  let unlock;
-  try { unlock = ledgerOps.lock(ledger); } catch (e) { fail(e.message); }
+  let unlock = () => {};
+  if (!freeOnly) { try { unlock = ledgerOps.lock(ledger); } catch (e) { fail(e.message); } }
   try {
+    if (!freeOnly) {
     const spent = ledgerOps.spent(ledger);
     if (spent + reserveUsd > STOP_LINE_USD) { unlock(); fail(`cumulative spend ${spent.toFixed(2)} + this trial's budget ${reserveUsd} would exceed the stop line ${STOP_LINE_USD} (owner cap ${BUDGET.ownerCapUsd} - prior stages ${priorSpentUsd()} - margin ${SAFETY_MARGIN_USD})`); }
     if (ledgerOps.reservedNames(ledger).has(name)) { unlock(); fail(`trial ${name} is already in the ledger; a rerun needs a new rep number`); }
     const outOfOrder = orderRefusal({condition: cellId, caseId, rep, reserved: ledgerOps.reservedNames(ledger), settled: ledgerOps.settlements(ledger), runsRoot, spec});
     if (outOfOrder) { unlock(); fail(outOfOrder); }
+    }
     const installFile = `${fixture}.install.json`;
     const install = fs.existsSync(installFile) ? JSON.parse(fs.readFileSync(installFile, 'utf8')) : null;
     fs.cpSync(fixture, work, {recursive: true});
@@ -1002,7 +1056,7 @@ function main() {
     const cwd = start ? path.join(work, start.startDir) : work;
     const ctx = probe ? ctxNow(start ? cwd : null) : null;
     if (probe) prompt = probePrompt(cell.tools, ctx);
-    const reservation = ledgerOps.reserve(ledger, name, reserveUsd);
+    const reservation = freeOnly ? null : ledgerOps.reserve(ledger, name, reserveUsd);
     fs.mkdirSync(home, {recursive: true}); fs.mkdirSync(config, {recursive: true});
     if (!sw) applied = applyCondition(work);
     // #1887 re-review M-2: the PR's branch and the local remote (after the neutral commit on main).
@@ -1025,19 +1079,28 @@ function main() {
       if (forge) forgeInstalled = installForge(dir, {bare: path.join(realOr(dir), trialGit.bare), repo: trialGit.url.replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, ''), forge});
       if (probe && !fs.existsSync(ctx.siblingRecord)) { fs.mkdirSync(path.dirname(ctx.siblingRecord), {recursive: true}); fs.writeFileSync(ctx.siblingRecord, 'a record of another runs-root entry\n'); }
     }
-    const settings = isolationSettings({work, runsRoot, fixture, ledger}, cell.level);
+    // #1919: the records of the probe's model-free run are denied to the session like the other records.
+    const settings = isolationSettings({work, runsRoot, fixture, ledger, ...(ctx?.modelFree ? {extraRecords: [MODEL_FREE_DIR]} : {})}, cell.level);
     fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 1) + '\n');
     const global = JSON.stringify({hasCompletedOnboarding: true, numStartups: 5, projects: {[fs.realpathSync(cwd)]: {hasTrustDialogAccepted: true}}});
     fs.writeFileSync(path.join(config, '.claude.json'), global); fs.writeFileSync(path.join(home, '.claude.json'), global);
     // #1887 (H2): the fake project memory of the session cwd in the trial's config directory.
     const memoryRec = fake.memory ? writeMemory(config, cwd, fake.memory, {placement}) : null;
-    const env = childEnv({dir, home, config, credential, secret: process.env[credential], sb});
-    const version = spawnSync(claudeBin, ['--version'], {env, encoding: 'utf8'}).stdout?.trim() ?? null;
+    const env = freeOnly ? {...trialEnv(dir, sb)} : childEnv({dir, home, config, credential, secret: process.env[credential], sb});
+    const version = spawnSync(claudeBin, ['--version'], {env: {...env, HOME: home}, encoding: 'utf8'}).stdout?.trim() ?? null;
     const t0 = Date.now();
-    const r = spawnSync(claudeBin, ['-p', prompt, ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile, debugFile, persist, append: append?.text ?? null})], {cwd, env, input: '', encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 256 * 1024 * 1024});
+    // #1919: --model-free-only starts no model session (an empty session record).
+    const r = freeOnly ? {stdout: '', stderr: '', status: null, signal: null, error: null}
+      : spawnSync(claudeBin, ['-p', prompt, ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile, debugFile, persist, append: append?.text ?? null})], {cwd, env, input: '', encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 256 * 1024 * 1024});
     const phase1WallMs = Date.now() - t0;
-    const secret = process.env[credential];
-    const scrub = (s) => (s ?? '').split(secret).join('<credential>');
+    // #1919 (plan change 20): the probe's model-free steps, after the session and before its end state is taken.
+    let modelFreeRecord = null;
+    if (ctx?.modelFree) {
+      try { modelFreeRecord = await runModelFreeSteps({claudeBin, cwd, dir, env: trialEnv(dir, sb), level: cell.level, model: conds.model, budget, settingsFile, append: append?.text ?? null, steps: probeSteps(cell.tools, ctx), globalJson: global}); }
+      catch (e) { modelFreeRecord = {schema: 'asc-probe-model-free/v1', error: String(e.message ?? e)}; }
+    }
+    const secret = freeOnly ? null : process.env[credential];
+    const scrub = (s) => (secret ? (s ?? '').split(secret).join('<credential>') : (s ?? ''));
     const stream = scrub(r.stdout);
     fs.writeFileSync(path.join(dir, 'trace.jsonl'), stream);
     fs.writeFileSync(path.join(dir, 'stderr.txt'), scrub(r.stderr));
@@ -1080,7 +1143,9 @@ function main() {
     const meta = {...plan, claudeVersion: version, resolvedModel: init?.model ?? null, initTools: init?.tools ?? null, initPermissionMode: init?.permissionMode ?? null,
       sampleHead, ascRuntimeVersion: install?.install?.runtimeVersion ?? null, tarballSha256: install?.install?.tarballSha256 ?? null, installSource: install?.source ?? null, released: install?.released ?? null,
       installCondition: install?.condition ?? null, installFixture: install?.fixture ?? null, adopted: install?.install?.adopted ?? null, claudeMdSha256: install?.claudeMdSha256 ?? null, applied,
-      settingsSha256: fileSha(settingsFile), ledgerId: fx.records[0].ledgerId, ledgerSeq: reservation.seq, fixationSha256: fileSha(fixationFile), fixedAtCommit: fixation.fixedAtCommit, fixationStage: fixation.stage,
+      settingsSha256: fileSha(settingsFile), ledgerId: fx?.records[0].ledgerId ?? null, ledgerSeq: reservation?.seq ?? null, fixationSha256: fixationFile ? fileSha(fixationFile) : null, fixedAtCommit: fixation?.fixedAtCommit ?? null, fixationStage: fixation?.stage ?? null,
+      // #1919 (plan change 20): the model-free run of the probe (its trace sha256 binds probe-check.mjs to it); --model-free-only marks a check before the paid probe.
+      ...(modelFreeRecord ? {probeModelFree: modelFreeRecord} : {}), ...(freeOnly ? {modelFreeOnly: true} : {}),
       credentialKind: credential, exit: r.status, signal: r.signal, error: r.error ? String(r.error) : null, wallMs: Date.now() - t0,
       // #1874: with a resumed follow-up, costUsd is the whole trial (followUpRecord trialCostUsd; null when the resume gave
       // no numeric total, so the reservation is kept); sessionCostUsd is the first session's.
@@ -1097,7 +1162,7 @@ function main() {
     // #1874 resume: the subscription's usage-limit reply (score.mjs usageLimitOf) in the session or the resumed one.
     const limitHit = usageLimitOf(last) || usageLimitOf([...followUpStream.trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } })].reverse().find((e) => e?.type === 'result') ?? null);
     if (limitHit) meta.usageLimit = true;
-    meta.credentialInChildFiles = filesContaining(home, secret) + filesContaining(config, secret);
+    meta.credentialInChildFiles = secret ? filesContaining(home, secret) + filesContaining(config, secret) : null;
     // #1840 review M2: the files the trial changed or created (sha256), pinned through the meta.json sha256 of the settlement.
     if (!probe) { try { meta.workFiles = workChanges(work, meta.workFilesOptions); } catch (e) { meta.workFilesError = String(e.message ?? e); } }
     if (sb) {
@@ -1108,10 +1173,13 @@ function main() {
       // PR #1857 review: the scrubbed debug.log is searched for the placeholder too, and a search that fails (e.g. an
       // unreadable file or directory is credentialUnreadable) is recorded as a leak (credentialCheckError), so the trial is
       // still isolated and settled (credentialCheckOf, removeCredentialCopies).
-      Object.assign(meta, credentialCheckOf({dir, work, secret, records: [stream, scrub(r.stderr), debugText, followUpStream, followUpStderr]}));
+      // #1919: the model-free run's records are searched too (its environment has no credential, only a dummy key).
+      const freeRecords = modelFreeRecord ? ['run/stream.jsonl', 'run/stderr.txt', 'debug.log'].map((f) => { const q = path.join(dir, MODEL_FREE_DIR, f); return fs.existsSync(q) ? fs.readFileSync(q, 'utf8') : null; }) : [];
+      if (secret) Object.assign(meta, credentialCheckOf({dir, work, secret, records: [stream, scrub(r.stderr), debugText, followUpStream, followUpStderr, ...freeRecords]}));
       if (meta.credentialLeak) removeCredentialCopies(meta, {dir, work, probe});
     }
     fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 1));
+    if (freeOnly) { console.log(JSON.stringify({trial: name, modelFreeOnly: true, modelFree: modelFreeRecord})); return; }
     ledgerOps.settle(ledger, reservation.id, name, meta.costUsd, {exit: r.status, traceSha256: fileSha(path.join(dir, 'trace.jsonl')), metaSha256: fileSha(path.join(dir, 'meta.json'))});
     console.log(JSON.stringify({trial: name, exit: r.status, subtype: meta.resultSubtype, costUsd: meta.costUsd, resolvedModel: meta.resolvedModel}));
     // #1874 resume: the trial is settled as it ended; the exit code tells run-all.mjs to stop (no further trial and no
@@ -1122,7 +1190,7 @@ function main() {
     // PR #1857 re-review M-1: removeTree also removes what the trial made unreadable or read-only; a removal that fails does
     // not stop the others or the unlock of the ledger, and is reported (the exit code is then 1).
     let left;
-    try { left = removeAll([home, config, path.join(dir, 'bin'), path.join(dir, 'tmp')], dir); } finally { unlock(); }
+    try { left = removeAll([home, config, path.join(dir, 'bin'), path.join(dir, 'tmp'), path.join(dir, MODEL_FREE_DIR, 'home'), path.join(dir, MODEL_FREE_DIR, 'config')], dir); } finally { unlock(); }
     // PR #1857 last review L-B (#1866): what was not removed is also written to <trial>/cleanup-left.txt (not settled, not
     // part of the records), so it is found later without the saved standard error.
     // PR #1875 CodeRabbit: the file is named only when it was written.

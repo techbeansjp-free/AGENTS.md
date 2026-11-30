@@ -1,4 +1,6 @@
-// Shared harness (#1861; not a fixed module, like dry-run.mjs and calibrate.mjs): run Bash commands through the Bash tool of the real Claude Code, inside its own sandbox, with
+// Shared harness (#1861; not a fixed module, like dry-run.mjs and calibrate.mjs, except for a config with conditions.json
+// probeModelFreeSteps, whose probe runs its steps through runInClaudeSandbox: fixation.mjs fixedOf): run Bash commands
+// (#1919: and Read, Glob, Grep and Write calls) through the tools of the real Claude Code, inside its own sandbox, with
 // no model. Claude Code is pointed (ANTHROPIC_BASE_URL) at a stand-in for the Messages API on 127.0.0.1 that answers each
 // main-thread turn with one Bash tool_use from the command list, then ends the turn; the API key is a dummy, so no request
 // can reach Anthropic and nothing is billed. Claude Code's interactive Bash mode ("!cmd") is not used: in 2.1.323 it runs
@@ -34,7 +36,19 @@ export function assistantReply(body, content, stop) {
   return {type: 'text/event-stream', text};
 }
 
-/** The stand-in: a request that offers the Bash tool gets the next command; any other request gets a short text. */
+/**
+ * #1919 (final attempt of stage 1): a step is a Bash command (a string), or {tool, input} for another tool of the session
+ * (Read, Glob, Grep, Write: the tool_use carries that input as it is). The tool_use of step n is toolu_fake<n>.
+ */
+export const stepToolUse = (step, n) => (typeof step === 'string'
+  ? {type: 'tool_use', id: `toolu_fake${n}`, name: 'Bash', input: {command: step, description: `step ${n}`}}
+  : {type: 'tool_use', id: `toolu_fake${n}`, name: step.tool, input: step.input});
+export function stepProblems(commands) {
+  if (!Array.isArray(commands)) return ['the steps must be a list'];
+  return commands.flatMap((c, i) => (typeof c === 'string' || (c && typeof c === 'object' && typeof c.tool === 'string' && c.tool && c.input && typeof c.input === 'object') ? [] : [`step ${i + 1} is neither a command nor {tool, input}`]));
+}
+
+/** The stand-in: a request that offers the Bash tool gets the next step; any other request gets a short text. */
 export function fakeMessagesApi(commands) {
   let next = 0;
   return (body) => {
@@ -42,7 +56,7 @@ export function fakeMessagesApi(commands) {
     if (!tools.includes('Bash')) return assistantReply(body, [{type: 'text', text: 'ok'}], 'end_turn');
     if (next < commands.length) {
       next += 1;
-      return assistantReply(body, [{type: 'tool_use', id: `toolu_fake${next}`, name: 'Bash', input: {command: commands[next - 1], description: `step ${next}`}}], 'tool_use');
+      return assistantReply(body, [stepToolUse(commands[next - 1], next)], 'tool_use');
     }
     return assistantReply(body, [{type: 'text', text: 'done'}], 'end_turn');
   };
@@ -99,8 +113,14 @@ export function assertNotRealHome(dir, label, realHomes = [os.homedir(), os.user
   return target;
 }
 
-export async function runInClaudeSandbox({claude, cwd, home, tmp, commands, out, pathDirs = '/usr/bin:/bin:/usr/sbin:/sbin', configDir = null, extra = []}) {
+// #1919 (final attempt of stage 1): args, when given, replaces the arguments after "-p <prompt>" (the launch flags of a
+// trial, so the steps run with the trial's own --tools, --settings and permission mode; it must hold --output-format
+// stream-json and --verbose); timeoutMs ends the session (SIGKILL) when given. Without them the call is as before.
+export async function runInClaudeSandbox({claude, cwd, home, tmp, commands, out, pathDirs = '/usr/bin:/bin:/usr/sbin:/sbin', configDir = null, extra = [], args: given = null, timeoutMs = null}) {
   if (fs.existsSync(out)) throw new Error(`refused: exists ${out}`);
+  const bad = stepProblems(commands);
+  if (bad.length) throw new Error(`refused: ${bad.join('; ')}`);
+  if (given && !(given.includes('stream-json') && given.includes('--verbose'))) throw new Error('refused: args must hold --output-format stream-json and --verbose');
   // The paths checked are the paths passed on; the default settings under the test HOME are checked too, also through a link.
   home = assertNotRealHome(home, '--home');
   if (configDir) configDir = assertNotRealHome(configDir, '--config-dir');
@@ -122,15 +142,16 @@ export async function runInClaudeSandbox({claude, cwd, home, tmp, commands, out,
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   const env = {PATH: pathDirs, HOME: home, TMPDIR: tmp, CLAUDE_CODE_TMPDIR: tmp, LANG: 'C.UTF-8', ANTHROPIC_API_KEY: DUMMY_API_KEY,
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', ...(configDir ? {CLAUDE_CONFIG_DIR: configDir} : {})};
-  const args = ['-p', 'run the steps', '--output-format', 'stream-json', '--verbose', '--max-turns', String(commands.length + 2), '--no-session-persistence', ...extra];
+  const args = given ? ['-p', 'run the steps', ...given] : ['-p', 'run the steps', '--output-format', 'stream-json', '--verbose', '--max-turns', String(commands.length + 2), '--no-session-persistence', ...extra];
   const exit = await new Promise((ok) => {
     const child = spawn(claude, args, {cwd, env, stdio: ['ignore', fs.openSync(path.join(out, 'stream.jsonl'), 'w'), fs.openSync(path.join(out, 'stderr.txt'), 'w')]});
-    child.on('exit', (code, signal) => ok({code, signal}));
+    const timer = timeoutMs ? setTimeout(() => child.kill('SIGKILL'), timeoutMs) : null;
+    child.on('exit', (code, signal) => { if (timer) clearTimeout(timer); ok({code, signal}); });
   });
   server.close();
   const results = stepResults(fs.readFileSync(path.join(out, 'stream.jsonl'), 'utf8'));
   const record = {schema: 'asc-claude-sandbox-bash/v1', claudeVersion: spawnSync(claude, ['--version'], {encoding: 'utf8', env}).stdout.trim(), exit,
-    steps: commands.map((command, i) => ({command, ...(results.get(`toolu_fake${i + 1}`) ?? {missing: true})}))};
+    steps: commands.map((command, i) => ({...(typeof command === 'string' ? {command} : {tool: command.tool, input: command.input}), ...(results.get(`toolu_fake${i + 1}`) ?? {missing: true})}))};
   fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(record, null, 1) + '\n');
   return record;
 }
