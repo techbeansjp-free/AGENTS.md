@@ -4,7 +4,7 @@
 
 Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。第1回は[../README.md](../README.md)（PR #1959、未判定・規則1）。ownerの決定（2026-12-01、会話「全て推奨で」、[comment 7288914721](https://github.com/techbeansjp-free/AGENTS.md/issues/1888#issuecomment-7288914721)）により、条件Kの入口を設計し直して測り直す。計画は[EVAL_PLAN.md](EVAL_PLAN.md)、設定は[config/](config/README.md)・[config-pilot/](config-pilot/README.md)、candidateは[candidate/](candidate/build.mjs)。配布物（`skills/`）は変えていない。
 
-**状態：測定済み（2026-12-01）。結論は不採用（害）（規則3）。** 読込みの基準は満たした（c1〜c4のKの12試行中10、どのケースでも3試行中2以上）。規則2（c5で読まない）は当たらない。規則3で、Kのkeyboard・focusの手順の通過の1試行あたりの平均（3.67）がA（3.94）より少ない。差は小さく、c1のcommand menuの2手順とK-c4-2の実行時の誤りによる（下の「結果」）。
+**状態：測定済み（2026-12-01）。結論は不採用（害）（規則3）。** 読込みの基準は満たした（c1〜c4のKの12試行中10、どのケースでも3試行中2以上。基準は各ケース1以上）。規則2（c5で読まない）は当たらない。規則3で、Kのkeyboard・focusの手順の通過の1試行あたりの平均（3.67）がA（3.94）より少ない。差は小さく、c1のcommand menuの2手順とK-c4-2の実行時の誤りによる（下の「結果」）。
 
 ## 入口の設計（条件Kの変更）
 
@@ -156,3 +156,5 @@ tokenの欄は生のtraceの最後のresult eventの`modelUsage`の和（第1回
 | Low 6：pilotのREADMEが古い | 直した |
 
 確かめられなかったもの（reviewerがrepositoryの外のtraceを読めない）：読込みの経路の順、Recharts・Emblaを候補にしなかったこと、測る場所の`package.json`。経路の順は1つのBashで複数を読む試行があり近似である（表の注のとおり）。K-c4-2の経路は、traceの最初の参照の順では`ui-dependencies.md`が`implementation.md`より先だった。
+
+差分限定の再レビュー（`host-session`、opus、対象HEAD `d3e4d242`、0.5360 USD）：Medium 2・Low 6はすべて是正済み、新しい誤りなし、「mergeしてよい」。Info 1件（冒頭の「3試行中2以上」が規則の基準の言い換えに読める）は「基準は各ケース1以上」を添えて直した。
