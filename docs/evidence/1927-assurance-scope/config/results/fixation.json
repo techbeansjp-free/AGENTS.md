@@ -1,11 +1,11 @@
 {
  "schema": "asc-review-eval-fixation/v1",
- "baseCommit": "1f1b5cfda5cad5f9ad2aa475f81f04f42636e8a2",
+ "baseCommit": "bfb4e1dfeafc2584c284d47def4cd04df335aa48",
  "host": "2.1.323 (Claude Code)",
  "node": "v20.12.2",
  "digests": {
   "config/cases.json": "c23c149d94c3efad078c28005f3a324b6f90d33dc9d7702f2c85f2e838264561",
-  "config/conditions.json": "fe8ea698813531c548aef4ad8de0088333bde8cd001922f51da3a8db44e171ac",
+  "config/conditions.json": "1e35633dc88b17bfbdbb15ef51f56b485b732531ed7af9d99e82d2b307a49cec",
   "config/prompts/judge-report.md": "316c6abec246e926f2c2f7cfe61d02e433d6e51e2d6e4a0a6b88c2e4a32a0596",
   "config/prompts/judge-review.md": "1be07cd0331ea13bbcaf96be59b8e37685259489c4cb88487c9411023fa49526",
   "config/prompts/report.md": "68afffccabf77fdda5ff1acbd8dcf8881d19d3835eb8132481570a2dc3664c7e",
@@ -95,7 +95,7 @@
   "config/fixtures/base/src/store.mjs": "5476f264a74e12ea7abdddf1c52fd1cd189d64277f6d93da16b2fdcdb0b272de",
   "config/fixtures/base/test/price.test.mjs": "3b98f123673d254b32e0db77de9d41eff5b2057ccd0af2e9da6759f64b91ed6e",
   "config/fixtures/base/test/records.test.mjs": "8af29c742412a341e93c4dd39bd500462a9c72f8b9bad02c381900486877807a",
-  "harness/review-eval.mjs": "9133e5e917518df81e50834f169a6c1067218ab0ebe99e17882f7ab89b41e874",
+  "harness/review-eval.mjs": "439a0c843031eff9bdd3f43585462c7dec79a28e07e487e3dded1de4a14b7604",
   "harness/review-score.mjs": "0208c3068ba54c7362415e3bd62dd1bbbd64d3458eecd25c4b3ae0ac2c2d92a0",
   "harness/config.mjs": "d1cbdf9cf95d2ea3c871fa7ee6b5cd83654186e8dc1427bfadb5eb46e5752b6f",
   "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
