@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {roundChoice, verdictOf, finalOf, deliberationPrompt, run} from '../deliberate.mjs';
+import {roundChoice, verdictOf, finalOf, deliberationPrompt, run, round1, summary, usageLimitedText, fableEnv} from '../deliberate.mjs';
 
 const cfg = JSON.parse(fs.readFileSync(new URL('../../config/layers/eval-l3.json', import.meta.url), 'utf8'));
 
@@ -61,5 +61,73 @@ test('run (dry): agreed pairs, missing answers and a deliberation, written as an
   assert.equal(ans.answers['L3:g1:K-r1~B-r1'], 'A');
   assert.equal(k.pairs['L3:g1:K-r1~B-r1'].A, 'g1/K-r1/original');
   assert.equal(ans.answers['L3:g1:K-r1~B-r2'], '判断しない');
+  fs.rmSync(dir, {recursive: true, force: true});
+});
+
+// layer-3 refix: round-1 driver, usage-limit stop, Fable environment, blind summary
+const mkPackets = (dir, n) => {
+  const packets = path.join(dir, 'packets'), index = [];
+  for (let k = 0; k < n; k++) {
+    const pk = `P${k}`, pd = path.join(packets, 'round1', pk);
+    fs.mkdirSync(path.join(pd, 'shots'), {recursive: true});
+    fs.writeFileSync(path.join(pd, 'TASK.json'), JSON.stringify({method: 'P', A: 'x1', B: 'x2'}));
+    fs.writeFileSync(path.join(pd, 'BRIEF.md'), 'brief');
+    index.push({packet: pk, round: 1, method: 'P'});
+  }
+  fs.writeFileSync(path.join(packets, 'index.json'), JSON.stringify(index));
+  return packets;
+};
+
+test('usage-limit texts and the Fable environment', () => {
+  assert.ok(usageLimitedText("You've hit your usage limit"));
+  assert.ok(usageLimitedText('Claude AI usage limit reached|1700000000'));
+  assert.ok(!usageLimitedText('{"choice":"A","reason":"見出しが読みやすい"}'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd1891-')), tf = path.join(dir, 'tok');
+  fs.writeFileSync(tf, 'secret\n');
+  const env = fableEnv({home: path.join(dir, 'h'), tokenFile: tf, maxOutputTokens: 4000});
+  assert.deepEqual(Object.keys(env).sort(), ['CLAUDE_CODE_MAX_OUTPUT_TOKENS', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CONFIG_DIR', 'HOME', 'PATH']);
+  assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, 'secret');
+  assert.throws(() => fableEnv({home: null, tokenFile: tf, maxOutputTokens: 1}), /--fable-home/);
+  fs.rmSync(dir, {recursive: true, force: true});
+});
+
+test('round1: workers split the packets; a usage-limit reply leaves no status and stops with code 5', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd1891-'));
+  const packets = mkPackets(dir, 3), runs = path.join(dir, 'runs');
+  const r = round1({cfg, packets, runs, evaluator: 'fable', worker: [0, 2], dryRun: true});
+  assert.equal(r.done, 2, 'worker 0 of 2 takes packets 0 and 2');
+  assert.ok(!fs.existsSync(path.join(runs, 'fable/round1/P/P1')));
+  const runs2 = path.join(dir, 'runs2'), old = process.env.ASC1835_ALLOW_PAID;
+  process.env.ASC1835_ALLOW_PAID = '1';
+  try {
+    const spawn = () => ({status: 1, stdout: '', stderr: "ERROR: You've hit your usage limit."});
+    assert.throws(() => round1({cfg, packets, runs: runs2, evaluator: 'codex', spawn}), (e) => e.code === 5);
+    assert.ok(!fs.existsSync(path.join(runs2, 'codex/round1/P/P0')), 'the usage-limited call has no record');
+  } finally { if (old === undefined) delete process.env.ASC1835_ALLOW_PAID; else process.env.ASC1835_ALLOW_PAID = old; }
+  fs.rmSync(dir, {recursive: true, force: true});
+});
+
+test('deliberation: a usage-limit reply stops with code 5 and no status; partial evaluators write no result; the summary is blind', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd1891-'));
+  const packets = path.join(dir, 'packets'), runs = path.join(dir, 'runs'), item = 'L3:g1:K-r1~B-r1';
+  const key = {items: [{id: item, layer: 3, case: 'g1', first: 'g1/K-r1/original', second: 'g1/B-r1/original'}], packets: {}};
+  for (const [pk, round, aIsK, f, c] of [['pa', 1, true, 'A', 'B'], ['pb', 2, false, 'B', 'A']]) {
+    key.packets[pk] = {method: 'P', round, item, ids: {a: aIsK ? 'g1/K-r1/original' : 'g1/B-r1/original', b: aIsK ? 'g1/B-r1/original' : 'g1/K-r1/original'}, task: {method: 'P', A: 'a', B: 'b'}};
+    const pd = path.join(packets, `round${round}`, pk); fs.mkdirSync(path.join(pd, 'shots'), {recursive: true}); fs.writeFileSync(path.join(pd, 'TASK.json'), '{}');
+    for (const [ev, ch] of [['fable', f], ['codex', c]]) { const d = path.join(runs, ev, `round${round}`, 'P', pk); fs.mkdirSync(d, {recursive: true}); fs.writeFileSync(path.join(d, 'status.json'), JSON.stringify({packet: pk, round, status: 'valid', answer: {choice: ch, reason: 'x'}, attempts: [{attempt: 1}]})); }
+  }
+  const old = process.env.ASC1835_ALLOW_PAID; process.env.ASC1835_ALLOW_PAID = '1';
+  try {
+    const spawn = () => ({status: 1, stdout: '', stderr: "You've hit your usage limit"});
+    assert.throws(() => run({cfg, key, packets, runs, out: path.join(dir, 'o1'), capUsd: 1, evaluators: ['codex'], spawn}), (e) => e.code === 5);
+    assert.ok(!fs.existsSync(path.join(dir, 'o1/codex', item.replace(/[^\w.-]/g, '_'), 'status.json')));
+    const ok = () => ({status: 0, stdout: JSON.stringify({type: 'item.completed', item: {type: 'agent_message', text: '```json\n{"choice":"A","reason":"y"}\n```'}}) + '\n', stderr: ''});
+    const part = run({cfg, key, packets, runs, out: path.join(dir, 'o2'), capUsd: 1, evaluators: ['codex'], spawn: ok});
+    assert.equal(part.partial, true);
+    assert.ok(!fs.existsSync(path.join(dir, 'o2/result.json')));
+  } finally { if (old === undefined) delete process.env.ASC1835_ALLOW_PAID; else process.env.ASC1835_ALLOW_PAID = old; }
+  const s = summary({key, runs, out: path.join(dir, 'o2')});
+  assert.equal(s.packets.pa.fable.choice, 'A');
+  assert.doesNotMatch(JSON.stringify(s), /K-r|B-r|g1\/|L3:/, 'no screen, item or condition in the blind summary');
   fs.rmSync(dir, {recursive: true, force: true});
 });

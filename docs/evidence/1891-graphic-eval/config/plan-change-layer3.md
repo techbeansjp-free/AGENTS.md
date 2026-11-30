@@ -40,3 +40,61 @@ layer3-fixed
 cf1b9bab0f9bfafc46ceb6cd2ef2131f3a4dffb5a8303d6750031dd824cec4b7 tools/deliberate.mjs
 b87553ff7ebd989e777970c80295729ee432cfa96ed48a1959a82fd41b7f329d config/layers/eval-l3.json
 ```
+
+## 層3の実行の変更と固定のやり直し（refix、2026-11-30。層3の実行の前に記録）
+
+上の「この評価での実際」の拒否の後、次の指定を受けて層3を実行する。上の節は当時の記録として残し、書き換えない。上の`layer3-fixed`のsha256は、この節の`layer3-refix`で置き換わる。
+
+### 根拠（利用者・ownerの指定）
+
+- 判断者の指定：ownerの原文「最終的にはfable codex と協議して決めればいいと思っている。私の意見は別にどうでもいい。」（上の決定2）。この会話の利用者（進行役）は、これを層3の判断者としてFable（`claude-fable-5-2`）とCodexを明示して指定したものと伝えた。
+- 再試行：最初のFableの呼出しがClaude Codeのauto modeの判定で拒否された後、ownerは「再試行する」を選んだ（進行役が伝えた、2026-11-30）。
+- 認証：Fableの呼出しの資格情報は、このIssueについて承認されたtoken file（`~/.config/asc-eval/`の下、#1890と同じ）から読む。値は表示も記録もしない。
+- 停止：Fableの呼出しが許可の仕組みでもう一度拒否されたら、その場で止めて拒否の表示をそのまま報告する（回避・設定の変更・別のモデルでの代替をしない）。
+
+### 固定のやり直しの扱い
+
+固定の記録`results/fixation.json`は、共通の仕組みの`fixation.mjs refix`が測定の後の再固定を拒否する（`probe-check.mjs`だけの測定前の是正に限る）ので、追記しない。層3の固定は、この節のsha256の表（`layer3-refix`）と、独立レビューの後に作る`results/fixation-layer3.json`（このcommit、表のsha256、レビューの参照）で行う。層3の各段階の前に`shasum -a 256`で照合する。
+
+**この変更は、生成24試行・層1・層2の結果が出た後に書いた**（上の冒頭と同じ限界）。作業者（進行役の下のサブエージェント）は層2のCodexの警報の向き（9組のKとBの選択）と層1の結果を見ている。判断者（Fable・Codex）は匿名の束だけを見るので、盲検は判断者の側で保たれる。束・協議の文・組の答えは道具が機械的に作り、作業者は組ごとに手を加えない。
+
+### 手順（上の「準備した手順」からの変更点）
+
+| 項目 | 内容 |
+| --- | --- |
+| 束 | `make-packets.mjs --config config/layers/eval-l3.json --render-root <scratchpad>/1891/run/r --out <scratchpad>/1891/run/l3 --seed 18910004`（層2と同じ見本の描画）。72束（36組×2回、2回目は左右とIDを替える）。対応表`key/key.json`のsha256を下の表に固定する。評価者は`packets/`だけを見る |
+| 1回目の判断 | `tools/deliberate.mjs round1`（#1835の`run-eval.mjs`の`runEvaluator`を束ごとに呼ぶ。複写しない）。Fable・Codexの両方が72束すべて。`--retries 1`（層2と同じ）。Fableは3 worker、Codexは2 worker（束の番号の剰余で分ける） |
+| Fableの環境 | 空のHOMEと`CLAUDE_CONFIG_DIR`（scratchの下）、PATH、資格情報（token fileから`CLAUDE_CODE_OAUTH_TOKEN`）、`CLAUDE_CODE_MAX_OUTPUT_TOKENS`（4000）だけ（#1890の`pair-judge.mjs`と同じ隔離）。起動の引数は`run-eval.mjs fableArgs`のまま（`--restricted --tools Read,Glob,Grep`等）。これで#1835の限界「user単位の`CLAUDE.md`・memoryが読み込まれるかは確かめていない」を、空のHOMEで除く |
+| Codexの環境 | 層2と同じ（`run-eval.mjs codexArgs`、`gpt-6.2-sol`、codex-cli 0.171.0） |
+| 使用の上限 | 有効でない呼出しの出力が使用の上限（usage limit・quota等）を示したら、その束・組の記録を書かずに止める（終了code 5）。判断者の答えではなく環境の応答なので欠けにしない（#1890の計画のレビューM-1と同じ）。再開は進行役が決め、再開するとその呼出しをもう一度行う |
+| 費用の止め方 | Fableの上限は`eval-l3.json`の`budget.capUsd`（25 USD、1回目と協議の合計）。1回目は各束の前に台帳を読み直し、累計＋（worker数−1）×1呼出しの予算（0.8 USD）が上限に届くなら止める。協議は`--cap-usd 25`（台帳の1回目の分を含めて数える）。全体は生成とprobeの5.18 USDと合わせて30.18 USD以下で、上限35 USDの内。独立レビューの費用は別に報告する |
+| 協議 | `tools/deliberate.mjs deliberate`（上の手順のまま）。Fableの協議とCodexの協議を別のprocessで並べて行い（`--evaluators fable`・`--evaluators codex`、結果は書かない）、両方の記録が揃った後に両方の指定で1回実行して結果を書く（記録がある呼出しは呼び直さない） |
+| 記録の順 | (1) 1回目と協議の後、`tools/deliberate.mjs summary`で**盲検の要約**`results/layer3-judges.json`（束のIDとその束のA/Bでの各評価者の答え、240字までの理由、生の出力のsha256。画面・組・条件の名前を含まない）を作ってcommitしpushする。(2) その後に対応表を当てる：`key.json`のsha256を下の表と照合し、組ごとの結果`results/layer3-result.json`（理由を除く）、`results/layer3-answers.json`（Aが常にKの画面）、`results/layer3-key.json`（組→画面）を作る。(3) `tools/eval.mjs verdict`をそのまま使って結論を出す（規則1aは上の表のとおり未判定と読み替えて並べる） |
+| 結果のレビュー | 1回（`host-session claude`、opus） |
+
+### 道具の固定（`layer3-refix`、層3の各段階の前に照合する）
+
+`tools/deliberate.mjs`は、この変更で1回目の実行の道具（`round1`）、Fableの環境の隔離、使用の上限の停止、評価者を分けた協議、盲検の要約（`summary`）を足した（試験`tools/test/deliberate.test.mjs`、モデルなし）。協議の判断の規則（`roundChoice`・`verdictOf`・`finalOf`）と協議の文は変えていない。
+
+```text
+layer3-refix
+005317cde64c4162c9e7183728c2b52d2c96a3c25056932f671e8dd90ef1da48 docs/evidence/1891-graphic-eval/tools/deliberate.mjs
+b87553ff7ebd989e777970c80295729ee432cfa96ed48a1959a82fd41b7f329d docs/evidence/1891-graphic-eval/config/layers/eval-l3.json
+ea47f387d8e9900c9c87bad002443c9597c8e960c606657f8cb9219633ed5924 docs/evidence/1891-graphic-eval/tools/eval.mjs
+55ce1adc77946c61ea2b8d5446f8248637c307a6b57dad017d6b71bbb647ec1c docs/evidence/1835-design-eval-layers/harness/run-eval.mjs
+17364025433dfc26d9a429fb765ee5751e5f1a225580375246e08d31beaff73a docs/evidence/1835-design-eval-layers/harness/eval-common.mjs
+ec534244e3c2b42336307b2c448450ef4e2da5e578fa8a882c9d8d0676e6235a docs/evidence/1835-design-eval-layers/harness/make-packets.mjs
+a9ac9e76256dee77510ccf6ed83f45f44b3b18249ad56f940da872e4642ffaaa docs/evidence/1835-design-eval-layers/prompts/P.txt
+c50794d54e150bfe788b0b25cb79b0bd6b38d4095995354eb793a95901dd804f docs/evidence/1835-design-eval-layers/prompts/common-head.txt
+e15cefa2cac51515d6664a3e0397fe798f46cb6a768cdfac561abef467b1d7b4 docs/evidence/1835-design-eval-layers/prompts/common-head-codex.txt
+62c55b65c7a1c999e4d95b4e99d794b3ddbd8ae03018b18b0e59f0d221e5e4b0 <scratchpad>/1891/run/l3/key/key.json
+ac7e3731345068284d1242a643e3877f6669b7a1aadc2a54684186cce77dc64d <scratchpad>/1891/run/l3/packets/index.json
+```
+
+依頼文（`config/layers/briefs/g1.md`〜`g4.md`）は固定の記録（`results/fixation.json`）のsha256のまま。
+
+### 限界（この変更で加わるもの）
+
+- 判断者は生成（Claude）と同じ系統（Fable）を含み、同系統の出力を好む偏りが入り得る。FableとCodexの協議の妥当性は校正していない（ownerの指定であり、校正を条件にしていない）。Codexは層2の評価者でもあり、層2の警報の9組についてCodexの判断は独立でない。
+- 協議は相手に寄せる圧力を生み得る（文で「相手に合わせる必要はない」と示すだけで、測っていない）。協議は1回目の向きでだけ示すので、協議の判断の位置の偏りは打ち消せない。
+- 作業者は束を作った後、対応表を含むscratchを読めるので、条件の推定は作業者にはできる。答えは道具が機械的に作る。
