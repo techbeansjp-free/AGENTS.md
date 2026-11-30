@@ -1,0 +1,47 @@
+$ git rev-parse HEAD
+{{HEAD}}
+$ npm test
+> node --test test/
+
+TAP version 13
+# Subtest: 10000円未満は割引しない
+ok 1 - 10000円未満は割引しない
+  ---
+  duration_ms: 0
+  ...
+# Subtest: 10000円ちょうどの割引
+ok 2 - 10000円ちょうどの割引
+  ---
+  duration_ms: 0
+  ...
+# Subtest: 5000円未満は送料500円を足す
+ok 3 - 5000円未満は送料500円を足す
+  ---
+  duration_ms: 0
+  ...
+# Subtest: 5000円以上は送料なし
+ok 4 - 5000円以上は送料なし
+  ---
+  duration_ms: 0
+  ...
+# Subtest: 本人の記録を取得できる
+ok 5 - 本人の記録を取得できる
+  ---
+  duration_ms: 0
+  ...
+# Subtest: 他の利用者の記録は取得できない
+ok 6 - 他の利用者の記録は取得できない
+  ---
+  duration_ms: 0
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 0
+
+(終了コード 0)

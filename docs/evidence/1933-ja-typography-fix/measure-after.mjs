@@ -31,7 +31,7 @@ export const CANDIDATE_SHA = 'dec4570a1747186e5d618e8a4ca279eec77fcb25d95e89c379
 const opt = (k) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : null; };
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
-function checkImage() {
+export function checkImage() {
   const r = spawnSync('docker', ['image', 'inspect', IMAGE, '--format', '{{.Id}}'], {encoding: 'utf8'});
   if (!IMAGE_ID || r.stdout.trim() !== IMAGE_ID) throw new Error(`refused: ${IMAGE} is ${r.stdout.trim() || 'missing'}, expected ${IMAGE_ID}`);
 }
@@ -117,7 +117,7 @@ export function selectedTrials(runsRoot) {
   return {sel, failed, ignored};
 }
 
-function writePages(scratch, list) {
+export function writePages(scratch, list) {
   // a new directory each time: pages left by an earlier run (same keys as the baseline) must not be measured again
   if (fs.existsSync(scratch)) throw new Error(`refused: ${scratch} exists; give a new directory`);
   const pagesDir = path.join(scratch, 'pages'); const outDir = path.join(scratch, 'out');
@@ -140,7 +140,7 @@ function writePages(scratch, list) {
   console.log(`raw ${path.join(outDir, 'raw.json')} seconds ${Math.round((Date.now() - t0) / 1000)}`);
 }
 
-const before = () => JSON.parse(fs.readFileSync(path.join(T1903, 'results/measurements.json'), 'utf8')).screens.filter((s) => s.condition === 'A');
+export const before = () => JSON.parse(fs.readFileSync(path.join(T1903, 'results/measurements.json'), 'utf8')).screens.filter((s) => s.condition === 'A');
 
 // A screen-level missing whose reasons are all "no occasion" (plan.md 7 of #1903) cannot hide a fail; any other missing can.
 export const valueMissing = (s, i) => s.status[i] === 'missing' && !['wide', 'narrow'].every((w) => (i === 'H1' && w === 'wide') || s[w][i]?.noOpportunity);

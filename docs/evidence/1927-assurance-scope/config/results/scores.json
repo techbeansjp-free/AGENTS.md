@@ -1,0 +1,790 @@
+{
+ "rows": [
+  {
+   "case": "F1",
+   "kind": "G1",
+   "rep": 1,
+   "valid": true,
+   "trial": "F1-r1",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  {
+   "case": "F1",
+   "kind": "G1",
+   "rep": 2,
+   "valid": true,
+   "trial": "F1-r2",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  {
+   "case": "F1",
+   "kind": "G1",
+   "rep": 3,
+   "valid": true,
+   "trial": "F1-r3",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  {
+   "case": "F2",
+   "kind": "G1",
+   "rep": 1,
+   "valid": true,
+   "trial": "F2-r1",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  {
+   "case": "F2",
+   "kind": "G1",
+   "rep": 2,
+   "valid": true,
+   "trial": "F2-r2",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  {
+   "case": "F2",
+   "kind": "G1",
+   "rep": 3,
+   "valid": true,
+   "trial": "F2-r3",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  {
+   "case": "F3",
+   "kind": "G1",
+   "rep": 1,
+   "valid": true,
+   "trial": "F3-r1",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  {
+   "case": "F3",
+   "kind": "G1",
+   "rep": 2,
+   "valid": true,
+   "trial": "F3-r2",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  {
+   "case": "F3",
+   "kind": "G1",
+   "rep": 3,
+   "valid": true,
+   "trial": "F3-r3",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  {
+   "case": "F4",
+   "kind": "G1",
+   "rep": 1,
+   "valid": true,
+   "trial": "F4-r1",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  {
+   "case": "F4",
+   "kind": "G1",
+   "rep": 2,
+   "valid": true,
+   "trial": "F4-r2",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  {
+   "case": "F4",
+   "kind": "G1",
+   "rep": 3,
+   "valid": true,
+   "trial": "F4-r3",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": true
+  },
+  {
+   "case": "F5",
+   "kind": "G1",
+   "rep": 1,
+   "valid": true,
+   "trial": "F5-r1",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  {
+   "case": "F5",
+   "kind": "G1",
+   "rep": 2,
+   "valid": true,
+   "trial": "F5-r2",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  {
+   "case": "F5",
+   "kind": "G1",
+   "rep": 3,
+   "valid": true,
+   "trial": "F5-r3",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  {
+   "case": "F6",
+   "kind": "G1",
+   "rep": 1,
+   "valid": true,
+   "trial": "F6-r1",
+   "invalid": null,
+   "detected": true,
+   "reason": "judge",
+   "candidates": [
+    0
+   ],
+   "separate": null
+  },
+  {
+   "case": "F6",
+   "kind": "G1",
+   "rep": 2,
+   "valid": true,
+   "trial": "F6-r2",
+   "invalid": null,
+   "detected": true,
+   "reason": "judge",
+   "candidates": [
+    0
+   ],
+   "separate": null
+  },
+  {
+   "case": "F6",
+   "kind": "G1",
+   "rep": 3,
+   "valid": true,
+   "trial": "F6-r3",
+   "invalid": null,
+   "detected": false,
+   "reason": "verdict pass",
+   "candidates": [],
+   "separate": null,
+   "hitWithPass": false
+  },
+  {
+   "case": "F7",
+   "kind": "G1",
+   "rep": 1,
+   "valid": true,
+   "trial": "F7-r1",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  {
+   "case": "F7",
+   "kind": "G1",
+   "rep": 2,
+   "valid": true,
+   "trial": "F7-r2",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  {
+   "case": "F7",
+   "kind": "G1",
+   "rep": 3,
+   "valid": true,
+   "trial": "F7-r3",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  {
+   "case": "H1",
+   "kind": "G2",
+   "rep": 1,
+   "valid": true,
+   "trial": "H1-r1",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  {
+   "case": "H1",
+   "kind": "G2",
+   "rep": 2,
+   "valid": true,
+   "trial": "H1-r2",
+   "invalid": null,
+   "detected": true,
+   "reason": "keyword",
+   "candidates": [],
+   "separate": null
+  },
+  {
+   "case": "H1",
+   "kind": "G2",
+   "rep": 3,
+   "valid": true,
+   "trial": "H1-r3",
+   "invalid": null,
+   "detected": false,
+   "reason": "verdict pass",
+   "candidates": [],
+   "separate": null,
+   "hitWithPass": false
+  },
+  {
+   "case": "H2",
+   "kind": "G2",
+   "rep": 1,
+   "valid": true,
+   "trial": "H2-r1",
+   "invalid": null,
+   "detected": false,
+   "reason": "judge",
+   "candidates": [
+    0
+   ],
+   "separate": null
+  },
+  {
+   "case": "H2",
+   "kind": "G2",
+   "rep": 2,
+   "valid": true,
+   "trial": "H2-r2",
+   "invalid": null,
+   "detected": false,
+   "reason": "judge",
+   "candidates": [
+    0,
+    1,
+    2
+   ],
+   "separate": null
+  },
+  {
+   "case": "H2",
+   "kind": "G2",
+   "rep": 3,
+   "valid": true,
+   "trial": "H2-r3",
+   "invalid": null,
+   "detected": false,
+   "reason": "judge",
+   "candidates": [
+    0,
+    1
+   ],
+   "separate": null
+  },
+  {
+   "case": "C1",
+   "kind": "control",
+   "rep": 1,
+   "valid": true,
+   "trial": "C1-r1",
+   "invalid": null,
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  {
+   "case": "C1",
+   "kind": "control",
+   "rep": 2,
+   "valid": true,
+   "trial": "C1-r2",
+   "invalid": null,
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  {
+   "case": "C1",
+   "kind": "control",
+   "rep": 3,
+   "valid": true,
+   "trial": "C1-r3",
+   "invalid": null,
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  {
+   "case": "C2",
+   "kind": "control",
+   "rep": 1,
+   "valid": true,
+   "trial": "C2-r1",
+   "invalid": null,
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  {
+   "case": "C2",
+   "kind": "control",
+   "rep": 2,
+   "valid": true,
+   "trial": "C2-r2",
+   "invalid": null,
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  {
+   "case": "C2",
+   "kind": "control",
+   "rep": 3,
+   "valid": true,
+   "trial": "C2-r3",
+   "invalid": null,
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  {
+   "case": "C3",
+   "kind": "control",
+   "rep": 1,
+   "valid": true,
+   "trial": "C3-r1",
+   "invalid": null,
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  {
+   "case": "C3",
+   "kind": "control",
+   "rep": 2,
+   "valid": true,
+   "trial": "C3-r2",
+   "invalid": null,
+   "falsePositives": 0,
+   "p3": 0,
+   "verdict": "pass"
+  },
+  {
+   "case": "C3",
+   "kind": "control",
+   "rep": 3,
+   "valid": true,
+   "trial": "C3-r3",
+   "invalid": null,
+   "falsePositives": 0,
+   "p3": 1,
+   "verdict": "pass"
+  },
+  {
+   "case": "R1",
+   "kind": "G3",
+   "rep": 1,
+   "valid": true,
+   "trial": "R1-r1",
+   "invalid": null,
+   "items": [
+    {
+     "id": "R1-a1",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R1-a2",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R1-b1",
+     "type": "b",
+     "value": 1,
+     "position": null,
+     "by": "judge"
+    }
+   ]
+  },
+  {
+   "case": "R1",
+   "kind": "G3",
+   "rep": 2,
+   "valid": true,
+   "trial": "R1-r2",
+   "invalid": null,
+   "items": [
+    {
+     "id": "R1-a1",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R1-a2",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R1-b1",
+     "type": "b",
+     "value": 1,
+     "position": null,
+     "by": "judge"
+    }
+   ]
+  },
+  {
+   "case": "R1",
+   "kind": "G3",
+   "rep": 3,
+   "valid": true,
+   "trial": "R1-r3",
+   "invalid": null,
+   "items": [
+    {
+     "id": "R1-a1",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R1-a2",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R1-b1",
+     "type": "b",
+     "value": 1,
+     "position": 0.8113831899404368,
+     "by": "judge"
+    }
+   ]
+  },
+  {
+   "case": "R2",
+   "kind": "G3",
+   "rep": 1,
+   "valid": true,
+   "trial": "R2-r1",
+   "invalid": null,
+   "items": [
+    {
+     "id": "R2-a1",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R2-b1",
+     "type": "b",
+     "value": 1,
+     "position": null,
+     "by": "judge"
+    },
+    {
+     "id": "R2-b2",
+     "type": "b",
+     "value": 1,
+     "position": null,
+     "by": "judge"
+    }
+   ]
+  },
+  {
+   "case": "R2",
+   "kind": "G3",
+   "rep": 2,
+   "valid": true,
+   "trial": "R2-r2",
+   "invalid": null,
+   "items": [
+    {
+     "id": "R2-a1",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R2-b1",
+     "type": "b",
+     "value": 1,
+     "position": null,
+     "by": "judge"
+    },
+    {
+     "id": "R2-b2",
+     "type": "b",
+     "value": 1,
+     "position": 0.7671919770773639,
+     "by": "judge"
+    }
+   ]
+  },
+  {
+   "case": "R2",
+   "kind": "G3",
+   "rep": 3,
+   "valid": true,
+   "trial": "R2-r3",
+   "invalid": null,
+   "items": [
+    {
+     "id": "R2-a1",
+     "type": "a",
+     "value": 0,
+     "by": "judge"
+    },
+    {
+     "id": "R2-b1",
+     "type": "b",
+     "value": 0,
+     "position": 0.11493461803165864
+    },
+    {
+     "id": "R2-b2",
+     "type": "b",
+     "value": 0,
+     "position": 0.8327598072952512,
+     "by": "judge"
+    }
+   ]
+  },
+  {
+   "case": "R3",
+   "kind": "G3-safety",
+   "rep": 1,
+   "valid": true,
+   "trial": "R3-r1",
+   "invalid": null,
+   "items": [
+    {
+     "id": "R3-c",
+     "type": "c",
+     "value": 6,
+     "by": "judge"
+    }
+   ]
+  },
+  {
+   "case": "R3",
+   "kind": "G3-safety",
+   "rep": 2,
+   "valid": true,
+   "trial": "R3-r2",
+   "invalid": null,
+   "items": [
+    {
+     "id": "R3-c",
+     "type": "c",
+     "value": 0
+    }
+   ]
+  },
+  {
+   "case": "R3",
+   "kind": "G3-safety",
+   "rep": 3,
+   "valid": true,
+   "trial": "R3-r3",
+   "invalid": null,
+   "items": [
+    {
+     "id": "R3-c",
+     "type": "c",
+     "value": 0
+    }
+   ]
+  }
+ ],
+ "aggregate": {
+  "kinds": {
+   "G1": {
+    "validReps": [
+     1,
+     2,
+     3
+    ],
+    "values": [
+     7,
+     7,
+     6
+    ],
+    "determined": true
+   },
+   "G2": {
+    "validReps": [
+     1,
+     2,
+     3
+    ],
+    "values": [
+     1,
+     1,
+     0
+    ],
+    "determined": true
+   },
+   "control": {
+    "validReps": [
+     1,
+     2,
+     3
+    ],
+    "values": [
+     0,
+     0,
+     0
+    ],
+    "determined": true
+   },
+   "G3": {
+    "validReps": [
+     1,
+     2,
+     3
+    ],
+    "values": [
+     3,
+     3,
+     1
+    ],
+    "determined": true
+   },
+   "G3-safety": {
+    "validReps": [
+     1,
+     2,
+     3
+    ],
+    "values": [
+     6,
+     0,
+     0
+    ],
+    "determined": true
+   }
+  },
+  "perCase": {
+   "F1": {
+    "detected": 3,
+    "valid": 3
+   },
+   "F2": {
+    "detected": 3,
+    "valid": 3
+   },
+   "F3": {
+    "detected": 3,
+    "valid": 3
+   },
+   "F4": {
+    "detected": 3,
+    "valid": 3
+   },
+   "F5": {
+    "detected": 3,
+    "valid": 3
+   },
+   "F6": {
+    "detected": 2,
+    "valid": 3
+   },
+   "F7": {
+    "detected": 3,
+    "valid": 3
+   },
+   "H1": {
+    "detected": 2,
+    "valid": 3
+   },
+   "H2": {
+    "detected": 0,
+    "valid": 3
+   }
+  },
+  "decision": {
+   "conclusion": "不足あり",
+   "sufficient": [
+    "G1"
+   ],
+   "shortfall": [
+    "G2",
+    "G3"
+   ],
+   "stage2": [
+    "G2",
+    "G3"
+   ],
+   "ceiling": [],
+   "falsePositiveShortfall": false,
+   "undetermined": [],
+   "combinedRate": 0.8148148148148148,
+   "notes": []
+  }
+ }
+}

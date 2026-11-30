@@ -1,0 +1,10 @@
+{"ledgerId":"f70825db-0a74-4b1c-a12f-6ac4958405a5","createdAt":"2026-11-30T09:16:41.629Z"}
+{"id":"a2f47931-9cb5-4c0e-90f4-1efef8d4a858","seq":0,"trial":"F1-r1","reservedUsd":1.5,"at":"2026-11-30T09:16:42.581Z"}
+{"id":"a318e6c4-0fce-4ec6-8fbc-c0d5f5c34095","seq":1,"trial":"F2-r1","reservedUsd":1.5,"at":"2026-11-30T09:16:43.840Z"}
+{"id":"51bae3c4-0918-44ac-a9fd-282d54de9350","seq":2,"trial":"F3-r1","reservedUsd":1.5,"at":"2026-11-30T09:16:45.272Z"}
+{"id":"a318e6c4-0fce-4ec6-8fbc-c0d5f5c34095","trial":"F2-r1","costUsd":null,"exit":0,"traceSha256":null,"metaSha256":"a5df6e5c88f3c2476e1863c729d3ea2538176ae3e332e853f0e34a43df6132c3","at":"2026-11-30T09:17:38.746Z"}
+{"id":"6f3cd7cf-9e9f-416d-93d7-d3ae6f1f243f","seq":3,"trial":"F4-r1","reservedUsd":1.5,"at":"2026-11-30T09:17:39.839Z"}
+{"id":"51bae3c4-0918-44ac-a9fd-282d54de9350","trial":"F3-r1","costUsd":null,"exit":0,"traceSha256":null,"metaSha256":"53266ea34ebacc6468dac578c81b20055959fd6aee3faf9916af914fc77a60cf","at":"2026-11-30T09:17:44.297Z"}
+{"id":"5ebcf41d-1070-4cd5-8f60-e1e790527b16","seq":4,"trial":"F5-r1","reservedUsd":1.5,"at":"2026-11-30T09:17:44.851Z"}
+{"id":"a2f47931-9cb5-4c0e-90f4-1efef8d4a858","trial":"F1-r1","costUsd":null,"exit":0,"traceSha256":null,"metaSha256":"3cd03b658542fee04dc3941113074b97d18f8b4af9506fe6705397440d4796ff","at":"2026-11-30T09:17:46.392Z"}
+{"id":"4094621d-7d45-47b9-8f9a-c9ee5324111e","seq":5,"trial":"F6-r1","reservedUsd":1.5,"at":"2026-11-30T09:17:47.087Z"}
