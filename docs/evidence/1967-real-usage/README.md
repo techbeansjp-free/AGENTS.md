@@ -11,6 +11,15 @@
   - メッセージ（API応答）は合わせて31,910件。
 - 結果：[`summary.json`](summary.json)。集計の値、Issue番号、工程名だけを含む。
 - script：[`aggregate.mjs`](aggregate.mjs)、試験：[`aggregate.test.mjs`](aggregate.test.mjs)。
+- 対象の版：
+  - 記録のClaude Codeの版：2.1.323・2.1.330・2.1.331・2.1.332。
+  - モデルID：`claude-opus-5-5`・`claude-sonnet-5-5`・`claude-haiku-5-5`・`claude-fable-5-2`。
+  - ASCは、期間中にmainへ順に入った版（v0.5の連続release）で、単一の版ではない。
+  - 集計のscriptはbase `fa00c8a8`の上で作った。
+- 見直しの条件：
+  - ASCの手順（merge前の確認、規則の読込み、独立レビューの範囲）が変わったとき。
+  - Claude Codeの文脈の扱い（cache、compaction）やモデル・単価が変わったとき。
+  - このrepoの作業が評価・測定の中心から通常の開発に移ったとき。
 
 ## 結論
 
