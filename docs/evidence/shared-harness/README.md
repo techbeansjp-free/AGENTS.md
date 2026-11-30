@@ -379,7 +379,7 @@ CodeRabbitがthreadを作らずレビューの本文（「Minor comments」「Ou
   - `budget.askOwnerUsd`（数かnull）：`run-all.mjs`が各試行の前に台帳の合計（`ledger.mjs`の`spent`）と比べ、以上なら止まる（exit 6、`ASK_OWNER_EXIT`）。ownerの答えの後に`--past-ask-line`で続ける。停止の線（`run-trial.mjs`）は別にそのまま効く。`dry-run.mjs`の`budget`は、この額が正で停止の線以下かを見る。
   - `probe-check.mjs`：水準に`tmpSeeds`があれば`tmpSeedsUnchanged`（probeの後の写しが固定のtreeのまま。`meta.json`の`tmpSeeds`）を判定に入れる。`probeExtraSteps`の`resultPattern`は他の操作と同じく`probeStepResultText`で判定する。
   - `dry-run.mjs`：`--runs-root`の上で`run-trial.mjs`が作る設定（`confinedSettings`）に、各`tmpSeeds.from`が`denyRead`・`denyWrite`の両方で入るか（`tmpSeedsDenied`）。`sandboxSeeds`の検査は`sandboxSeedProblems`として切り出した（中身は同じ）。
-- 試験：上のそれぞれと、#1888の設定のfixtureのpinがすべて#1880のfileと一致すること（`harness.test.mjs`の`#1888`の17件。うち8件はレビューの是正：`budgetStopIsFailure`、`trialTimeoutMinutes`、`noReplacements`、`askOwnerUsd`、probeのnpmの文と`tmpSeedsUnchanged`、collectの`tmpSeedsUnchanged`、dry runの`sandboxSeeds`・`tmpSeedsDenied`、run-trialの種の確認・複製・digestの順序）。
+- 試験：上のそれぞれと、#1888の設定のfixtureのpinがすべて#1880のfileと一致すること（`harness.test.mjs`の`#1888`の21件（固定のやり直しの後の計画の変更で4件を足した）。うち8件はレビューの是正：`budgetStopIsFailure`、`trialTimeoutMinutes`、`noReplacements`、`askOwnerUsd`、probeのnpmの文と`tmpSeedsUnchanged`、collectの`tmpSeedsUnchanged`、dry runの`sandboxSeeds`・`tmpSeedsDenied`、run-trialの種の確認・複製・digestの順序）。
 
 ## #1892で加えたもの（2026-11-30）
 

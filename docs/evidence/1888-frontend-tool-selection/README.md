@@ -10,7 +10,7 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 
 ## 結論（Phase 0）
 
-- **採否は未判定。** 効果は評価（未実行）で決める。
+- **採否は未判定。** Phase 0の時点では評価が未実行だった。評価は2026-11-30に実行し、結果は規則1で未判定（下の「計画の変更・固定のやり直し・probe・pilot・本番」）。
 - **17の技術は4つの責務に分かれる**：デザインの知識（UI UX Pro Max）、制作（Penpot）、UIの基盤と実装のlibrary（Radix・shadcn/ui・Tailwind・Lucide・Motion・Magic UI・Floating UI・cmdk・Sonner・Embla・dnd kit・Recharts）、検証（Storybook・axe-core・Playwright）。3D・データグリッド・リッチテキスト・地図は17に含まれず、未判定（[catalog.md](catalog.md)）。
 - **RACの初期値の上では、Radix・Floating UI・cmdk・dnd kit（collectionの並べ替え）・Sonner（RACの不安定のAPIを受け入れる場合）と能力が重なり、足す理由が無いことが多い。** RACに無いのはスタイリング・icon・複雑な動き・カルーセル・グラフである。固定したshadcn/uiは下の層にReact Ariaを選べ（`bases.ts`）、React Aria版のcommandはcmdkを使わずRACで作られている。
 - **ASCが持つべきなのは技術の一覧ではなく、足すかの判断の基準（4項目）である。** 4項目のうち3つは既存の`engineering-judgment`・`foundation-decisions.md`・#1880の決定の具体化で、新しい規則は「既存に無い能力は、自前で作る前に保守されたlibraryを候補にする」だけである。推奨は、評価で効果が示された場合に、基準だけの小さいreferenceを`project-foundation/references/`に置き、通常の実装の経路（`skills/asc/references/implementation.md`）と基盤の経路（`contracts-and-ui.md`）から「依存を足すか決める場合だけ読む」の1文でlinkする案（案1b）。`contracts-and-ui.md`へ本文を直接足す案（1a）は、規約の整ったprojectの通常の変更では読まれず（`project-foundation`は未整備の場合だけ使う）、読まれる場面では非UIの作業でも読まれるので採らない。1bも2段の参照で、#1815では同じ形の文が読まれにくかったので、読込みを評価の中心の手順として測る。技術の表（案2）は1bで足りない場合だけ。新しいSkill・外部Skillの導入は採らない（[integration.md](integration.md)）。
@@ -54,7 +54,7 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 | --- | --- |
 | [catalog.md](catalog.md) | 能力別の分類とRACの重複、技術ごとの目的・適用・不適用・代替・制約・出典 |
 | [integration.md](integration.md) | 能力の所在の区別と既存Issueの境界、追加しない判断の基準、ASCと外部の責務、取込みの方式の比較（選択的な読込み・陳腐化）、Penpotの方式と権限の分離、LICENSE・NOTICE・供給網、反例による確認 |
-| [EVAL_PLAN.md](EVAL_PLAN.md) | 評価の計画（固定の案。条件・ケース・測るもの・採否の規則・予算・停止の条件。未固定・未実行）と実装の計画の概略 |
+| [EVAL_PLAN.md](EVAL_PLAN.md) | 評価の計画（固定の案。条件・ケース・測るもの・採否の規則・予算・停止の条件。固定済み・本番36試行を実行済み。結果は下の「本番」）と実装の計画の概略 |
 | [config/](config/README.md)・[config-pilot/](config-pilot/README.md) | shared-harnessに渡す設定（本番：probe＋36試行、pilot：probe＋4試行）。`decision-criteria.md`は5つの規則のまま |
 | [candidate/](candidate/) | 条件Kの差分（`ui-dependencies.md`、2つの1文）と、v0.5.159のsourceからcandidateのtarballを作る`build.mjs`。配布物（`skills/`）は変えていない |
 | [fixtures/source-files.json](fixtures/source-files.json) | ケースc5（S5）のRoute Handler（不具合1つ） |
@@ -155,7 +155,7 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 | K-c2-1 | 0.6205 | 377,153 | 読まない | なし（グラフ・カルーセルを自作） |
 | A-c2-1 | 0.6423 | 769,695 | — | なし（グラフ・カルーセルを自作） |
 
-停止の条件を手で当てた：**2**（Kで1回も読まれない）→当たらない（K-c1-1で読んだ）。**6**（Aが全回期待どおり）→当たらない（A-c2-1はlibraryを足さず自作し、c2の期待の外）。**7**（`wallMs`が15分超）→当たらない（最大12.8分）。全試行が起動したworktreeで作業し、`writes`の型（是正後）で書いたfileが数えられた。pilotの台帳の合計3.0280 USD（最初のprobe 0.2959を除くと2.7321）。
+停止の条件を手で当てた：**2**（Kで1回も読まれない）→当たらない（K-c1-1で読んだ）。**6**（Aが全回期待どおり）→当たらない（A-c2-1はlibraryを足さず自作し、c2の期待の外）。**7**（`wallMs`が15分超）→当たらない（最大12.8分）。全試行が起動したworktreeで作業し、`writes`の型（是正後）で書いたfileが数えられた。pilotの新しい台帳の合計3.0280 USD。最初のprobe 0.2959 USDは別の台帳（`config-pilot/results/prior/ledger-1.jsonl`）にあり、この3.0280に入っていない（含めると3.3239）。
 
 ### 本番（36試行、置換えなし）
 
@@ -192,13 +192,17 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 | A | 18 | 7.6582／0.4255 | 8,012,656／1,145,694 | 13,351,032 | 983,102 | 238,956 |
 | K | 18 | 7.8699／0.4372 | 8,466,471／981,523 | 13,456,551 | 988,761 | 256,803 |
 
-本番の1試行の平均は見込み（1.4 USD）の約3割だった。有料の実行の合計：本番の台帳15.8083 USD＋pilotの台帳3.0280 USD（最初のprobe 0.2959を含む）＋固定のやり直しの前の独立レビュー1.5422 USD（opus、4分18秒、cache読み1,535,682・出力19,715 token）＝20.3785 USD。実行担当のAgentのtoken数は記録していない（未測定）。
+tokenの欄の出典：repositoryの外の生のtraceの最後のresult eventの`modelUsage`（全modelの和）。committedの`config/results/runs.json`の`usage`（主modelだけ）から数えた値はAがcache読み12,105,453・cache作成905,213・出力224,725、Kが12,946,754・956,865・253,177で、上の表と一致しない（modelの範囲の違い。再現できるのは`runs.json`の値）。費用とwallMsは台帳・`trials.json`と手計算で一致する。
+
+本番の1試行の平均は見込み（1.4 USD）の約3割だった。有料の実行の合計：本番の台帳15.8083 USD＋pilotの新しい台帳3.0280 USD＋pilotの最初のprobe（`results/prior/ledger-1.jsonl`）0.2959 USD＋固定のやり直しの前の独立レビュー1.5422 USD（opus、4分18秒、cache読み1,535,682・出力19,715 token）＝20.6744 USD（独立レビューの報告では20.3785としていたが、最初のprobeの0.2959を落としていた。この本PRの独立レビューで見つかり直した）。この表の独立レビューは固定の前の1回だけで、この本PRの独立レビュー・PRのレビューの費用は入っていない。実行担当のAgentのtoken数は記録していない（未測定）。
 
 **未実行**：不要な自前の実装の判定（c2・c4。上の理由）、変更の容易さ（計画どおり行わない）、層3。pilotの試行の層1（採否に使わないため測っていない）。
 
+**読込みの内訳**（`runs.json`の`ascReferencesRead`）：Kの`implementation.md`を読んだ試行はc1 3/3・c3 1/3・c2 0/3・c4 0/3。c1・c3では入口には届いたが、そこから`ui-dependencies.md`へのlinkを追った試行はc1の2試行・c3の0試行で、c2・c4では入口に届いていない。入口に届かない失敗と、届いてもlinkを追わない失敗の2つがある。報告だけの`report.reads`は、起動したworktreeの下のpath（`.worktrees/<時刻>-1888-trial/…`）を型が数えないため、`ui-dependencies`以外は36試行すべてで`false`になり、使えない（固定の後で型は変えない。読込みは`expectReadsAll`・`ascReferencesRead`を見る）。
+
 **残る問題**：Kのreferenceは、依頼の段階で依存を決める場面（c2のグラフ・カルーセル、c3の並べ替え、c4のdrag）で読まれなかった。入口（`implementation.md`・`contracts-and-ui.md`の1文）から読みに行く経路が使われていない。読ませる入口の見直し（#1815の段階1と同じ形）は、次の計画で進行役・ownerが決める。
 
-## 残る未決（固定の前に決める）
+## 残る未決（固定の前に決めたもの。本番の後の状況は上の「本番」の末尾）
 
 | # | 事項 | 案 | 決める人 |
 | --- | --- | --- | --- |

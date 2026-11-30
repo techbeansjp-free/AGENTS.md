@@ -15,7 +15,7 @@
 | [run-order.json](run-order.json) | 実行の順序（条件の順を試行ごとに入れ替える） |
 | [release.json](release.json) | 条件ごとのtarballのsha256 |
 | [decision-criteria.md](decision-criteria.md) | 採否の規則（EVAL_PLAN.mdの5つの規則のまま）と数え方の手順 |
-| `results/` | `probe-approval.json`（ownerの承認の記録）、`fixation.json`（現行の固定）、`prior/`（最初の固定と台帳）。probe・結果は後で置く |
+| `results/` | `probe-approval.json`（ownerの承認の記録）、`fixation.json`（現行の固定）、`prior/`（最初の固定と台帳）。probe・本番の結果は`runs.json`・`trials.json`・`judge.json`・`layer1-summary.json`・`published.json`・`ledger.jsonl`（結果は[../README.md](../README.md)の「本番」） |
 
 ## 条件
 
