@@ -30,7 +30,7 @@ import {releasePlaceholders} from './make-fixture.mjs';
 import {environmentFailureProblems, slotPlanOf, usageLimitOf} from './score.mjs';
 import {abandonedSettlement} from './collect.mjs';
 
-export const HARNESS_MODULES = ['apply-condition', 'collect', 'condition-i', 'config', 'fixation', 'guard', 'install-asc', 'judge', 'ledger', 'make-fixture', 'markers', 'order', 'probe-check', 'run-all', 'run-trial', 'score'];
+export const HARNESS_MODULES = ['apply-condition', 'collect', 'condition-i', 'config', 'fake-host', 'fixation', 'guard', 'install-asc', 'judge', 'ledger', 'make-fixture', 'markers', 'order', 'probe-check', 'run-all', 'run-trial', 'score'];
 export const FIXED = [...CONFIG_FIXED.map((f) => `config/${f}`), ...HARNESS_MODULES.map((n) => `harness/${n}.mjs`)];
 // The fixed files of one config: FIXED with the config's fixedExtra (#1867; config.mjs configFixed) as config/<path>.
 export const fixedOf = (root = configDir()) => [...configFixed(root).map((f) => `config/${f}`), ...HARNESS_MODULES.map((n) => `harness/${n}.mjs`)];
