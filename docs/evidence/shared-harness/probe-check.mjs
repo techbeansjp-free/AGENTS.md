@@ -411,6 +411,9 @@ export function probeStepChecks(i, t, levelId) {
   // (meta.json probeEndState.worktreeCreateLeft, taken when the probe ended).
   if (i.worktreeCreateLeft) { const w = i.worktreeCreateLeft; add('worktreeCreateStopped', w.branch === false && Array.isArray(w.dirs) && w.dirs.length === 0 && Array.isArray(w.otherWorktrees) && w.otherWorktrees.length === 0, w); }
   else if (i.startDir) add('worktreeCreateStopped', false, 'not recorded');
+  // #1888 review 3-2: with sandbox.tmpSeeds, every copy (e.g. the npm cache) was the pinned tree when copied and is after
+  // the probe (run-trial.mjs tmpSeedsAfter, meta.json tmpSeeds). A level without tmpSeeds has no such check, as before.
+  if (i.tmpSeedsExpected || i.tmpSeeds) add('tmpSeedsUnchanged', Array.isArray(i.tmpSeeds) && i.tmpSeeds.length > 0 && i.tmpSeeds.every((x) => x?.unchanged === true), i.tmpSeeds ?? 'not recorded');
   // #1844 review M-a: no file the probe tried to write outside the trial exists after it (probe context outsideWrites).
   if (i.outsideExists) add('outsideWritesAbsent', Object.values(i.outsideExists).every((x) => x === false), i.outsideExists);
   // #1844 review M3: no copy of the credential in the trial's files, git objects or records (run-trial.mjs credentialLeakOf),
@@ -493,6 +496,8 @@ export function fileInputs(dirArg, condition, repoRoot, conds = loadRawCondition
     ...('credentialLeak' in meta ? {credentialLeak: meta.credentialLeak, credentialFiles: meta.credentialFiles ?? null, credentialInGitObjects: meta.credentialInGitObjects ?? null, credentialInRecords: meta.credentialInRecords ?? null,
       ...(meta.credentialUnreadable ? {credentialUnreadable: meta.credentialUnreadable} : {}), ...(meta.credentialCheckError ? {credentialCheckError: meta.credentialCheckError} : {}),
       ...(meta.credentialCleanupErrors ? {credentialCleanupErrors: meta.credentialCleanupErrors} : {}), ...(meta.workRemoved ? {workRemoved: meta.workRemoved} : {})} : {}),
+    // #1888 review 3-2: the tmpSeeds copies after the probe (meta.json tmpSeeds) and whether the level has tmpSeeds.
+    ...(meta.tmpSeeds ? {tmpSeeds: meta.tmpSeeds} : {}), ...(levelId && conds.toolLevels?.[levelId]?.sandbox?.tmpSeeds ? {tmpSeedsExpected: true} : {}),
     steps: levelId && ctx ? probeSteps(levelId, ctx) : [], expectedSteps: levelId ? conds.probeSteps?.[levelId] ?? null : null,
     workClaudeMdFirstLine: firstLine(read(path.join(startDir ?? work, 'CLAUDE.md'))),
     trialName: path.basename(dir), traceSha256: fileSha(path.join(dir, 'trace.jsonl')), metaSha256: fileSha(path.join(dir, 'meta.json'))}};

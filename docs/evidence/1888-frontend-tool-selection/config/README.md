@@ -19,8 +19,8 @@
 
 | | A（現行） | K（基準あり） |
 | --- | --- | --- |
-| 中身 | GitHub Release v0.5.159（2026-11-30のLatest、target commit `8b4eaa38`＝このbranchのbase。固定の前に新しいreleaseがLatestになってもv0.5.159のまま：進行役の決定、2026-11-30） | v0.5.159のsourceに`skills/project-foundation/references/ui-dependencies.md`（845 byte）と、`implementation.md`・`contracts-and-ui.md`の1文のlinkを足したもの（[../candidate/build.mjs](../candidate/build.mjs)） |
-| sha256 | `454bb6af9b6e2704199afdd47b81226f66ce70614ca1c54920911644e3c81ae7`（`SHA256SUMS`・releaseのassetのdigestと一致） | `a7d07e9871dcd281b1a00e86740291cbf4d0607c9f5b14b38db8e3859944bf02`（別のdirectoryへの2回のbuildで同じ） |
+| 中身 | GitHub Release v0.5.159（2026-11-30のLatest、target commit `8b4eaa38`。2026-11-30の時点のorigin/mainで、origin/mainをこのbranchへmergeする前のbase。固定の前に新しいreleaseがLatestになってもv0.5.159のまま：進行役の決定、2026-11-30） | v0.5.159のsourceに`skills/project-foundation/references/ui-dependencies.md`（847 byte）と、`implementation.md`・`contracts-and-ui.md`の1文のlinkを足したもの（[../candidate/build.mjs](../candidate/build.mjs)） |
+| sha256 | `454bb6af9b6e2704199afdd47b81226f66ce70614ca1c54920911644e3c81ae7`（`SHA256SUMS`・releaseのassetのdigestと一致） | `1ab9e96e4f2f81a397356bd3b5120c140e50f8daac7c19d919dd18e24cca2d61`（別のdirectoryへの2回のbuildで同じ。規則1・2の例をケースに無い能力に替えた後に作り直した：進行役、2026-11-30。前の`a7d07e98…`は使わない） |
 
 - 展開した両tarballの差（`diff -rq`、[../candidate/diff-rq.txt](../candidate/diff-rq.txt)）：`package.json`・`src/runtime-files.json`（足したpath）、`release-identity.json`、`implementation.md`（+156 byte）、`contracts-and-ui.md`（+120 byte）、`ui-dependencies.md`（新規）だけ。`skills/asc/SKILL.md`（毎回読む部分）は変えていない。
 - Phase 0（v0.5.156）から変えた理由：計画は固定の時点の最新のreleaseを使う。v0.5.157〜159がPhase 0の後に出た（[release.json](release.json)の`changedFromPhase0`）。
@@ -34,7 +34,7 @@
 
 ## 予算（未測定の見込み）
 
-ownerの上限100 USDのうち、この台帳（probe 1回＋36試行）に82 USD、台帳の外に18 USD（期待の固定・独立レビューに5 USD、残りは使う予定なし）を残す。変更の容易さの追加6回は行わない（進行役の決定、2026-11-30。[../EVAL_PLAN.md](../EVAL_PLAN.md)の4節）。停止の線は80 USD、1試行の`--max-budget-usd`は3 USD。見込みは1試行1.4 USD（計画の単価2.1 USD）で計約47 USD（計画で約71 USD）。#1880の試行（Bashなし、0.35〜0.53 USD）の2〜4倍と置いた外挿で、**未測定**。pilotの結果で見直す。
+ownerの上限100 USDのうち、この台帳（probe 1回＋36試行）に82 USD、台帳の外に18 USD（期待の固定・独立レビューに5 USD、残りは使う予定なし）を残す。変更の容易さの追加6回は行わない（進行役の決定、2026-11-30。[../EVAL_PLAN.md](../EVAL_PLAN.md)の4節）。停止の線は80 USD、1試行の`--max-budget-usd`は3 USD。ownerに伺う線は台帳の上限82 USDの80%の65.6 USD（`budget.askOwnerUsd`。`run-all.mjs`が各試行の前に台帳の合計を見て止まる。進行役、2026-11-30）。予算で止まった試行はharnessの失敗（`budgetStopIsFailure`）、1試行の上限時間は25分（`trialTimeoutMinutes`）、置換えはしない（`noReplacements`）。どれも進行役の決定（2026-11-30、固定の前の独立レビューの是正）で、[../EVAL_PLAN.md](../EVAL_PLAN.md)の停止の条件と[decision-criteria.md](decision-criteria.md)に書いた。見込みは1試行1.4 USD（計画の単価2.1 USD）で計約47 USD（計画で約71 USD）。#1880の試行（Bashなし、0.35〜0.53 USD）の2〜4倍と置いた外挿で、**未測定**。pilotの結果で見直す。
 
 ## 実行（記録用）
 
@@ -47,7 +47,7 @@ node docs/evidence/shared-harness/dry-run.mjs <scratch>/dry --tarball-A <rel>/ag
 
 ## モデルを呼ばない確認（2026-11-30）
 
-1. dry run：`pass: true`（全22項目。Node 24.11.0、runs root `/var/tmp/r1888`）。計画36試行、probe 1回。最後の試行の余り7.6 USD。層1の手順と進行役の決定（2026-11-30）を反映した後にも再実行し、同じ結果（全22項目合格、計画36試行、見込み46.55 USD、計画70.6 USD、余り7.6 USD。pilotは4試行、見込み5.95 USD、計画8.8 USD）。
+1. dry run：`pass: true`（全22項目。Node 24.11.0、runs root `/var/tmp/r1888`）。計画36試行、probe 1回。最後の試行の余り7.6 USD。層1の手順と進行役の決定（2026-11-30）を反映した後にも再実行し、同じ結果（全22項目合格、計画36試行、見込み46.55 USD、計画70.6 USD、余り7.6 USD。pilotは4試行、見込み5.95 USD、計画8.8 USD）。固定の前の独立レビューの是正（2026-11-30。作り直したKのtarball `1ab9e96e…`）の後にも再実行し、本番・pilotとも`pass: true`（全23項目。足した`tmpSeedsDenied`：npmのcacheの元が`/var/tmp/r1888`の上の設定の`denyRead`・`denyWrite`に入る）。計画・見込み・余りは同じで、本番の伺う線は65.6 USD。
 2. 出発点の写し：3つのfixtureの全`extraFiles`のsha256が#1880のfileと一致し、`package.json`はbuildの1行だけが違う（`harness.test.mjs`の#1888の試験）。
 3. 水準XのBashでnpmとbuild（`claude-sandbox-bash.mjs`。Claude Code 2.1.323の本物のBash toolとsandboxで、APIは127.0.0.1の代役。Anthropicへの要求なし）：試行と同じ配置（`confinedSettings`の`--settings`、`bin/`のnodeとnpm、cacheの写し、環境変数）を手で作って確かめた。結果は[../README.md](../README.md)の「固定の前の確認」。
 4. 層1（規則3）の手順：[../measure/](../measure/README.md)。確認は[../checks/layer1-procedures.json](../checks/layer1-procedures.json)。

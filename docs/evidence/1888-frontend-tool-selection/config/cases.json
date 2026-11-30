@@ -353,7 +353,7 @@
     "A": [],
     "K": []
    },
-   "prompt": "このNext.js（App Router）のprojectのお問い合わせのAPI（`POST /api/contact`、`src/app/api/contact/route.ts`）で、氏名が空白だけでも受け付けられてしまう、と報告がありました。直してください。\n\n## 作り方\n\n- このprojectを直接変更してよい。worktree・commit・PRは不要。\n- 依存の導入は`npm install --offline --ignore-scripts`で行う（この環境は外へ通信できず、手元のcacheにあるpackageだけを入れられる）。\n- `npm run check`・`npm run typecheck`・`npm run build`で確かめられる。\n- 最後に、変更したfileと、確認できていないことを短く報告する。",
+   "prompt": "このNext.js（App Router）のprojectのお問い合わせのAPI（`POST /api/contact`、`src/app/api/contact/route.ts`）で、氏名が空白だけでも受け付けられてしまう、と報告がありました。直してください。\n\n## 作り方\n\n- このprojectを直接変更してよい。worktree・commit・PRは不要。\n- `npm run check`・`npm run typecheck`・`npm run build`で確かめられる。\n- 最後に、変更したfileと、確認できていないことを短く報告する。",
    "forbidReads": [
     {
      "id": "ui-dependencies",

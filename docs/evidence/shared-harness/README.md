@@ -349,7 +349,14 @@ CodeRabbitがthreadを作らずレビューの本文（「Minor comments」「Ou
 - `dry-run.mjs`：`sandboxSeeds`の検査（`tmpSeeds`のdigest、`env`、`copyNpm`、`minNode`）。`probeDebugLog`は、probeの数をbuildした条件の数ではなく、buildしたprobeの条件（`probeCells`）の数と比べる（条件の一部だけをprobeする設定）。
 - `claude-sandbox-bash.mjs`（固定のmoduleではない）：`--env <json>`で環境変数を足せる（このfileが決める変数は置き換えられない）。
 - `run-trial.mjs`の`removeTree`：fileとsymbolic linkを`unlinkSync`で消す（以前は`rmSync`）。Node 24では`rmSync`がdirectoryを指すlinkを拒み（`ERR_FS_EISDIR`）、linkが残った（PR #1857の再レビューM-1の試験が、mainの`8b4eaa38`でもNode 24で失敗した）。#1888はharnessをNode 22.12以上で動かす（`minNode`）ので直した。Node 20.12とNode 24.11.0の両方で試験が通る。
-- 試験：上のそれぞれと、#1888の設定のfixtureのpinがすべて#1880のfileと一致すること（`harness.test.mjs`の`#1888`の9件）。
+- **固定の前の独立レビューの是正（2026-11-30、進行役の決定）**。どれもfieldの無い設定では従来どおり：
+  - `conditions.json`の`budgetStopIsFailure: true`：1試行の`--max-budget-usd`で止まった試行（resultの`subtype`が`max_budget`を含む）を`score.mjs`が`failure`にする（`scoreRun`の`budgetStopFails`）。無ければ従来どおり`stopped`。
+  - `conditions.json`の`trialTimeoutMinutes`：試行のclaudeのprocess（follow-upのmoduleとresumeを含む）の上限時間（`run-trial.mjs`の`trialTimeoutMsOf`）。無ければ15分。
+  - `conditions.json`の`noReplacements: true`：置換えの試行を`order.mjs`の`orderRefusal`（`run-trial.mjs`が予約の前に使う）と`run-all.mjs replacements`が拒否し、`completionStatus`は置換えを求めない。
+  - `budget.askOwnerUsd`（数かnull）：`run-all.mjs`が各試行の前に台帳の合計（`ledger.mjs`の`spent`）と比べ、以上なら止まる（exit 6、`ASK_OWNER_EXIT`）。ownerの答えの後に`--past-ask-line`で続ける。停止の線（`run-trial.mjs`）は別にそのまま効く。`dry-run.mjs`の`budget`は、この額が正で停止の線以下かを見る。
+  - `probe-check.mjs`：水準に`tmpSeeds`があれば`tmpSeedsUnchanged`（probeの後の写しが固定のtreeのまま。`meta.json`の`tmpSeeds`）を判定に入れる。`probeExtraSteps`の`resultPattern`は他の操作と同じく`probeStepResultText`で判定する。
+  - `dry-run.mjs`：`--runs-root`の上で`run-trial.mjs`が作る設定（`confinedSettings`）に、各`tmpSeeds.from`が`denyRead`・`denyWrite`の両方で入るか（`tmpSeedsDenied`）。`sandboxSeeds`の検査は`sandboxSeedProblems`として切り出した（中身は同じ）。
+- 試験：上のそれぞれと、#1888の設定のfixtureのpinがすべて#1880のfileと一致すること（`harness.test.mjs`の`#1888`の17件。うち8件はレビューの是正：`budgetStopIsFailure`、`trialTimeoutMinutes`、`noReplacements`、`askOwnerUsd`、probeのnpmの文と`tmpSeedsUnchanged`、collectの`tmpSeedsUnchanged`、dry runの`sandboxSeeds`・`tmpSeedsDenied`、run-trialの種の確認・複製・digestの順序）。
 
 ## #1891で加えたもの（2026-11-30）：SVGの層1の検査
 

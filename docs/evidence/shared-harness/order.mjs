@@ -88,6 +88,9 @@ export function orderRefusal({condition, caseId, rep, reserved, settled = new Ma
   if (Number(rep) <= conds.runs || slotPlan.substitutes.has(name)) {
     return next && next.name === name ? null : `out of order: the next planned trial is ${next ? next.name : 'none (all planned trials are reserved)'}, not ${name}`;
   }
+  // #1888 review 4-1: conditions.json noReplacements true refuses every replacement (a failed trial is not replaced; the
+  // decision rule counts the cell as short). Without the field the replacements are planned as before.
+  if (conds.noReplacements === true) return `replacement ${name} refused: conditions.json noReplacements (failed trials are not replaced)`;
   if (next) return `replacement ${name} before every planned trial is reserved (next planned: ${next.name})`;
   if (!runsRoot) return `replacement ${name}: the replacement plan needs the runs root`;
   let plan;
@@ -147,7 +150,8 @@ export function completionStatus({runs: scored, reserved, reservations = null, s
   const missingPlanned = plannedList.map((t) => t.name).filter((n) => !reserved.has(n));
   const failed = new Map();
   for (const r of scored) if (plannedSlotOf(r, conds.runs, plan) !== null && r.failure) failed.set(`${r.condition}|${r.case}`, (failed.get(`${r.condition}|${r.case}`) ?? 0) + 1);
-  const required = [...failed].flatMap(([key, k]) => { const [c, id] = key.split('|'); return Array.from({length: k}, (_, j) => trialName(c, id, plan.replacementRep(j + 1))); });
+  // #1888 review 4-1: with noReplacements no replacement is required (none may run).
+  const required = conds.noReplacements === true ? [] : [...failed].flatMap(([key, k]) => { const [c, id] = key.split('|'); return Array.from({length: k}, (_, j) => trialName(c, id, plan.replacementRep(j + 1))); });
   const missingReplacements = required.filter((n) => !reserved.has(n));
   const complete = missingPlanned.length === 0 && missingReplacements.length === 0;
   const stopLine = Number((budget.capUsd - budget.safetyMarginUsd).toFixed(4));

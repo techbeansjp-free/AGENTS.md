@@ -244,6 +244,15 @@ export function cellOf(cellId, conds = loadConditions()) {
 export const fixtureOf = (k, conds = loadConditions()) => (k.id === 'probe' ? conds.probeFixture ?? 'A' : k.fixture ?? 'A');
 export const promptFor = (k) => { if (!k.prompt) throw new Error(`case ${k.id} has no prompt`); return k.prompt; };
 // --max-turns of a trial: the probe probeMaxTurns; a case by the kind of its fixture (null = no --max-turns).
+// #1888 review 3-3: conditions.json trialTimeoutMinutes (a positive number) is the time limit of each claude process of
+// a trial (and of the follow-up module); without the field 15 minutes, as before.
+export const DEFAULT_TRIAL_TIMEOUT_MINUTES = 15;
+export function trialTimeoutMsOf(conds = loadConditions()) {
+  const m = conds.trialTimeoutMinutes ?? DEFAULT_TRIAL_TIMEOUT_MINUTES;
+  if (typeof m !== 'number' || !Number.isFinite(m) || m <= 0) throw new Error('conditions.json trialTimeoutMinutes must be a positive number');
+  return Math.round(m * 60 * 1000);
+}
+
 export function maxTurnsFor(k, conds = loadConditions()) {
   if (k.id === 'probe') return conds.probeMaxTurns;
   const kind = conds.fixtures[fixtureOf(k, conds)]?.kind;
@@ -745,6 +754,8 @@ function main() {
   const budget = probe ? BUDGET.probeUsd : BUDGET.perTrialUsd;
   let maxTurns;
   try { maxTurns = maxTurnsFor(k, conds); } catch (e) { fail(e.message); }
+  let timeoutMs;
+  try { timeoutMs = trialTimeoutMsOf(conds); } catch (e) { fail(e.message); }
   const sb = cell.level.sandbox ?? null;
   const persist = persistOf(conds);
   let followUpModule = null;
@@ -759,6 +770,7 @@ function main() {
   const plan = {trial: name, condition: cellId, tools: cell.tools, fixture: fixtureId, case: caseId, kind: probe ? 'probe' : k.kind, model: conds.model, budgetUsd: budget, maxTurns,
     cwd: sw ? `work/.worktrees/<YYYYMMDD_HHMMSS>-${sw.issue}-${sw.slug}` : 'work/', home: 'home/', configDir: 'config/', promptText: probe ? '<probe prompt>' : prompt,
     ...(probe ? {probeSteps: probeSteps(cell.tools, ctxNow()).length} : {}),
+    ...(conds.trialTimeoutMinutes !== undefined ? {timeoutMinutes: conds.trialTimeoutMinutes} : {}),
     command: ['claude', '-p', '<prompt>', ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile: 'settings.json', debugFile: debugFile && 'debug.log', persist})].join(' '),
     ...(followUpModule && !probe ? {followUp: path.relative(configDir(), followUpModule)} : {})};
   try { assertPlacement(work, {repoRoot}); } catch (e) { fail(e.message); }
@@ -859,7 +871,7 @@ function main() {
       DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...(sb ? trialEnv(dir, sb) : {})};
     const version = spawnSync(claudeBin, ['--version'], {env, encoding: 'utf8'}).stdout?.trim() ?? null;
     const t0 = Date.now();
-    const r = spawnSync(claudeBin, ['-p', prompt, ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile, debugFile, persist})], {cwd, env, input: '', encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 256 * 1024 * 1024});
+    const r = spawnSync(claudeBin, ['-p', prompt, ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile, debugFile, persist})], {cwd, env, input: '', encoding: 'utf8', timeout: timeoutMs, maxBuffer: 256 * 1024 * 1024});
     const phase1WallMs = Date.now() - t0;
     const secret = process.env[credential];
     const scrub = (s) => (s ?? '').split(secret).join('<credential>');
@@ -878,7 +890,7 @@ function main() {
     if (followUpModule && !probe) {
       const modEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', PAID_ENV].includes(k)));
       const m0 = Date.now();
-      const moduleRun = spawnSync(process.execPath, [followUpModule, work, caseId, dir], {cwd: dir, env: modEnv, input: '', encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 64 * 1024 * 1024});
+      const moduleRun = spawnSync(process.execPath, [followUpModule, work, caseId, dir], {cwd: dir, env: modEnv, input: '', encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024});
       const moduleWallMs = Date.now() - m0;
       let out = null; try { out = JSON.parse(moduleRun.stdout ?? ''); } catch { out = null; }
       let resumeRun = null;
@@ -886,7 +898,7 @@ function main() {
       if (last && !last.is_error && sessionId && moduleRun.status === 0 && out?.prompt) {
         const left = Number(Math.max(FOLLOW_UP_MIN_USD, budget - (last.total_cost_usd ?? 0)).toFixed(4));
         const r0 = Date.now();
-        const rr = spawnSync(claudeBin, ['-p', out.prompt, ...flags({level: cell.level, model: conds.model, budget: left, maxTurns, settingsFile, debugFile, persist, resume: sessionId})], {cwd, env, input: '', encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 256 * 1024 * 1024});
+        const rr = spawnSync(claudeBin, ['-p', out.prompt, ...flags({level: cell.level, model: conds.model, budget: left, maxTurns, settingsFile, debugFile, persist, resume: sessionId})], {cwd, env, input: '', encoding: 'utf8', timeout: timeoutMs, maxBuffer: 256 * 1024 * 1024});
         followUpStream = scrub(rr.stdout); followUpStderr = scrub(rr.stderr);
         fs.writeFileSync(path.join(dir, FOLLOW_UP_TRACE), followUpStream);
         fs.writeFileSync(path.join(dir, 'stderr-followup.txt'), followUpStderr);

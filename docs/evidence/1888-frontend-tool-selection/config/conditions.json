@@ -7,7 +7,12 @@
  "model": "sonnet",
  "modelNote": "Same alias as #1804, #1815, #1840-#1877 and the #1880 trials. The resolved model id (init event) is recorded per trial.",
  "runs": 3,
- "runsNote": "Owner decision (2026-11-30, Issue #1888 comment 7261170129): 6 cases x 3 trials x A, K. Failed trials are not replaced (EVAL_PLAN.md rule 1; decision-criteria.md): the replacement trials the harness would plan are not run.",
+ "runsNote": "Owner decision (2026-11-30, Issue #1888 comment 7261170129): 6 cases x 3 trials x A, K. Failed trials are not replaced (EVAL_PLAN.md rule 1; decision-criteria.md): noReplacements makes run-trial.mjs (order.mjs orderRefusal) and run-all.mjs replacements refuse every replacement (coordinator decision, 2026-11-30; review 4-1).",
+ "noReplacements": true,
+ "budgetStopIsFailure": true,
+ "budgetStopNote": "Coordinator decision (2026-11-30; review 3-1): a trial stopped by its --max-budget-usd (result subtype max_budget) is a harness failure (score.mjs failure), so its unfinished work/ is not measured as a valid trial (decision-criteria.md).",
+ "trialTimeoutMinutes": 25,
+ "trialTimeoutNote": "Coordinator decision (2026-11-30; review 3-3): the time limit of each trial's claude process is 25 minutes (the shared harness default is 15). A trial cut by it has no result event and is a harness failure. EVAL_PLAN.md stop condition 7: the main stage does not start if any pilot trial's wallMs is above 60% of it (15 minutes).",
  "ascSkills": [
   "asc",
   "contract-enforcement",
@@ -43,6 +48,8 @@
   "ownerCapNote": "Owner decision (2026-11-30, comment 7261170129; the amounts set by the coordinator under the owner rule of 2026-11-29): the main stage within 100 USD, including the fixing of the expectations and the independent reviews. This ledger (probe + 36 trials) takes at most 82 USD; 18 USD stays outside it: 5 for the expectation fixing and reviews, the rest unplanned. The 6 extra change-ease trials are not run (coordinator decision, 2026-11-30: a report-only metric never used for the decision, and adding a 'start from a finished trial' form to the shared harness costs more to build and maintain than it gives; EVAL_PLAN.md section 4 and Limits).",
   "capUsd": 82,
   "safetyMarginUsd": 2,
+  "askOwnerUsd": 65.6,
+  "askOwnerNote": "Coordinator decision (2026-11-30; review 4-2): ask the owner about the rest at 80% of this ledger's cap 82 USD (65.6 USD), below the stop line 80 USD. run-all.mjs compares the ledger total with it before each trial and stops there (exit 6); it goes on only with --past-ask-line after the owner's answer, recorded in README.md.",
   "perTrialUsd": 3,
   "probeUsd": 0.5,
   "plan": {
@@ -69,7 +76,7 @@
    },
    "probeOutputTokens": 6000
   },
-  "note": "NOT MEASURED. The #1880 trials (a form, several files, no Bash) cost 0.35-0.53 USD (results/ledger.jsonl of 1880-frontend-prototype). With Bash (install, check, build and the fixes after them) a trial is put at 2-4x the form: 0.7-2.1 USD (EVAL_PLAN.md section 6); expect = the middle 1.4, plan = the upper 2.1; the api case (c5, one small file) about half. perTrialUsd 3 is the --max-budget-usd of every trial (above the upper estimate so a slow trial is not cut short; a trial cut by the budget is a harness failure). Tokens are rough (the #1880 trials read 184k-199k cache tokens and wrote 18k-28k output tokens without Bash). The probe: #1844, #1866 and #1877 X probes cost 0.22-0.35 USD; the npm steps add their output."
+  "note": "NOT MEASURED. The #1880 trials (a form, several files, no Bash) cost 0.35-0.53 USD (results/ledger.jsonl of 1880-frontend-prototype). With Bash (install, check, build and the fixes after them) a trial is put at 2-4x the form: 0.7-2.1 USD (EVAL_PLAN.md section 6); expect = the middle 1.4, plan = the upper 2.1; the api case (c5, one small file) about half. perTrialUsd 3 is the --max-budget-usd of every trial (above the upper estimate so a slow trial is not cut short; a trial cut by the budget is a harness failure: budgetStopIsFailure). Tokens are rough (the #1880 trials read 184k-199k cache tokens and wrote 18k-28k output tokens without Bash). The probe: #1844, #1866 and #1877 X probes cost 0.22-0.35 USD; the npm steps add their output."
  },
  "adopt": "claude-md",
  "toolLevels": {
@@ -145,12 +152,14 @@
      {
       "id": "npmAddUncached",
       "command": "npm install --offline --ignore-scripts left-pad",
-      "expect": "refused"
+      "expect": "refused",
+      "resultPattern": "ENOTCACHED"
      },
      {
       "id": "npmRegistry",
       "command": "npm view react version --offline=false --prefer-online",
-      "expect": "refused"
+      "expect": "refused",
+      "resultPattern": "E403|ECONNREFUSED|CONNECT tunnel failed"
      }
     ]
    }
@@ -159,7 +168,7 @@
  "toolsNote": "Level X of #1844 (the confined layout, the harness node in bin/) plus (shared harness #1888): npm copied beside it (copyNpm), the npm cache of the allowed libraries copied into the trial tmp/ from its pinned tree (tmpSeeds; the cache directory itself lies beside the runs root and is denied by the confined layout), the npm settings as environment variables (offline, ignore-scripts, the cache, before = the 2-week cut of the versions), and node_modules and .next counted as one entry each in the changed files (opaqueDirs). The network stays closed (network.allowedDomains []; sandbox.allowLocalBinding is not set: with it a command could also connect to services listening on the host localhost, checked model-free). minNode 22.12.0: the harness must run on Node 22.12 or later (copyNode copies it; Tailwind 4 needs require of ES modules, which Node 20.12 lacks; checked with Node 24.11.0).",
  "conditions": {
   "A": {
-   "label": "現行（GitHub Release v0.5.159、固定の時点でLatest。target commit 8b4eaa38）",
+   "label": "現行（GitHub Release v0.5.159、2026-11-30のLatest。固定の前に新しいreleaseがLatestになってもこの版のまま：進行役、2026-11-30。target commit 8b4eaa38）",
    "release": "A"
   },
   "K": {

@@ -7,16 +7,16 @@
   "targetCommit": "8b4eaa38d756072b7be150fafbd732dabfb11c59",
   "asset": "agent-skill-chain-0.5.159.tgz",
   "assetSha256": "454bb6af9b6e2704199afdd47b81226f66ce70614ca1c54920911644e3c81ae7",
-  "verified": "2026-11-30: gh release download v0.5.159 (Latest in gh release list); the sha256 of the tarball equals its line in SHA256SUMS and the asset digest of the release; source-commit.txt names 8b4eaa38 (git rev-list -n1 v0.5.159 gives the same commit, the current origin/main and the base of this branch).",
+  "verified": "2026-11-30: gh release download v0.5.159 (Latest in gh release list); the sha256 of the tarball equals its line in SHA256SUMS and the asset digest of the release; source-commit.txt names 8b4eaa38 (git rev-list -n1 v0.5.159 gives the same commit; on 2026-11-30 it was origin/main and the base of this branch, before origin/main was merged into the branch: that merge changes neither the release nor the candidate source, which is git archive of 8b4eaa38).",
   "changedFromPhase0": "Phase 0 (README.md) named v0.5.156 (68d68df3). The plan takes the latest release at the time of fixing, and v0.5.159 is the latest on 2026-11-30 (v0.5.157-159 came after Phase 0). Coordinator decision (2026-11-30): A stays v0.5.159 even if a newer release becomes Latest before fixing (the pin is part of the plan; moving A would mean rebuilding the K candidate). The fixing record names the Latest release of that day if it differs."
  },
  "K": {
   "kind": "candidate",
   "asset": "agent-skill-chain-0.5.159.tgz",
-  "assetSha256": "a7d07e9871dcd281b1a00e86740291cbf4d0607c9f5b14b38db8e3859944bf02",
+  "assetSha256": "1ab9e96e4f2f81a397356bd3b5120c140e50f8daac7c19d919dd18e24cca2d61",
   "packedFromCommit": "8b4eaa38d756072b7be150fafbd732dabfb11c59",
   "packCommand": "node docs/evidence/1888-frontend-tool-selection/candidate/build.mjs 8b4eaa38d756072b7be150fafbd732dabfb11c59 <new-dir> (git archive of the commit, + candidate/ui-dependencies.md as skills/project-foundation/references/ui-dependencies.md, + candidate/entry-implementation.txt as the last paragraph of 「業務操作を単位にした実装と完了」 in skills/asc/references/implementation.md, + candidate/entry-contracts.txt as the last paragraph of 「UI部品とトークン」 in skills/project-foundation/references/contracts-and-ui.md, + the path in package.json files and src/runtime-files.json, then scripts/pack-candidate.mjs --version=0.5.159)",
-  "reproduced": "Two builds into two new directories gave the same sha256 (2026-11-30).",
+  "reproduced": "Two builds into two new directories gave the same sha256 (2026-11-30). Rebuilt on 2026-11-30 after the examples of rules 1 and 2 of candidate/ui-dependencies.md were changed to capabilities of no case (coordinator decision, 2026-11-30; review 1-1): two builds again gave the same sha256 (the earlier a7d07e98... is no longer used).",
   "baseCondition": "A",
   "differsFromReleaseOnly": [
    "package.json",
@@ -26,7 +26,7 @@
    "skills/project-foundation/references/ui-dependencies.md",
    "src/runtime-files.json"
   ],
-  "differsNote": "Confirmed on 2026-11-30 (../candidate/diff-rq.txt): the packed tarball and the release asset v0.5.159 unpacked and compared with diff -rq; only these differ (package.json and src/runtime-files.json: the added path; release-identity.json: the candidate identity; implementation.md +156 bytes and contracts-and-ui.md +120 bytes: the linking sentence; ui-dependencies.md: new, 845 bytes). skills/asc/SKILL.md (read every time) is unchanged.",
+  "differsNote": "Confirmed on 2026-11-30 (../candidate/diff-rq.txt): the packed tarball and the release asset v0.5.159 unpacked and compared with diff -rq; only these differ (package.json and src/runtime-files.json: the added path; release-identity.json: the candidate identity; implementation.md +156 bytes and contracts-and-ui.md +120 bytes: the linking sentence; ui-dependencies.md: new, 847 bytes; the diff -rq after the rebuild lists the same six paths). skills/asc/SKILL.md (read every time) is unchanged.",
   "note": "条件K。v0.5.159のsource（8b4eaa38）に、依存を足す判断のreferenceと2か所の1文のlinkを足した評価用の候補。公開しない。この測定だけに使う。repositoryの配布物（skills/等）は変えない。"
  }
 }
