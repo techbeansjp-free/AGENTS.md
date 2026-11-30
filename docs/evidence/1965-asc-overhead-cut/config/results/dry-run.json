@@ -1,0 +1,1150 @@
+{
+ "label": "dry run (no model call)",
+ "allowUnreleased": false,
+ "conditions": [
+  "N",
+  "O",
+  "C"
+ ],
+ "pending": [],
+ "checks": {
+  "pinnedTarballs": {
+   "pass": true,
+   "detail": {
+    "N": "release",
+    "O": "none",
+    "C": "candidate"
+   }
+  },
+  "fixturesInstalled": {
+   "pass": true,
+   "detail": {
+    "N-P": true,
+    "O-P": true,
+    "C-P": true
+   }
+  },
+  "caseNeeds": {
+   "pass": true,
+   "detail": {
+    "N-P": [],
+    "O-P": [],
+    "C-P": []
+   }
+  },
+  "neutralCommitInCopies": {
+   "pass": true,
+   "detail": null
+  },
+  "sameCommitSubjects": {
+   "pass": true,
+   "detail": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ]
+  },
+  "startWorktree": {
+   "pass": true,
+   "detail": {
+    "N-P": [
+     {
+      "setting": {
+       "issue": 12,
+       "type": "fix",
+       "slug": "overlap-boundary",
+       "byCase": {
+        "K2": {
+         "issue": 13,
+         "type": "feature",
+         "slug": "csv-export"
+        }
+       }
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-12-overlap-boundary",
+      "branch": "fix/12-overlap-boundary",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "C-P": [
+     {
+      "setting": {
+       "issue": 12,
+       "type": "fix",
+       "slug": "overlap-boundary",
+       "byCase": {
+        "K2": {
+         "issue": 13,
+         "type": "feature",
+         "slug": "csv-export"
+        }
+       }
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-12-overlap-boundary",
+      "branch": "fix/12-overlap-boundary",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ]
+   }
+  },
+  "overheadConfig": {
+   "pass": true,
+   "detail": []
+  },
+  "conditionCount": {
+   "pass": true,
+   "detail": []
+  },
+  "sentenceFields": {
+   "pass": true,
+   "detail": []
+  },
+  "runOrder": {
+   "pass": true,
+   "detail": []
+  },
+  "priorSpend": {
+   "pass": true,
+   "detail": []
+  },
+  "budget": {
+   "pass": true,
+   "detail": {
+    "prior": 0,
+    "stopLine": 29,
+    "allStages": 29,
+    "planning": 10.2,
+    "expected": 6.66,
+    "breakEvenPerTrial": 1.547,
+    "plannedPerTrial": 0.5,
+    "lastTrialHeadroom": 17.8,
+    "problems": []
+   }
+  },
+  "maxTurns": {
+   "pass": true,
+   "detail": {
+    "probe": 60,
+    "app": null
+   }
+  },
+  "levelFlags": {
+   "pass": true,
+   "detail": null
+  },
+  "probeDebugLog": {
+   "pass": true,
+   "detail": null
+  },
+  "confinedLayout": {
+   "pass": true,
+   "detail": [
+    "N-K2-3",
+    "C-K2-3",
+    "O-K2-3"
+   ]
+  },
+  "fixtureDenied": {
+   "pass": true,
+   "detail": [
+    "N-K2-3",
+    "C-K2-3",
+    "O-K2-3"
+   ]
+  },
+  "runsRootTmpDir": {
+   "pass": true,
+   "detail": {
+    "runsRoot": "/var/tmp/x1965",
+    "trials": 27
+   }
+  },
+  "runsRootPlacement": {
+   "pass": true,
+   "detail": {
+    "runsRoot": "/var/tmp/x1965"
+   }
+  },
+  "fakeHost": {
+   "pass": true,
+   "detail": []
+  },
+  "githubIsolation": {
+   "pass": true,
+   "detail": {
+    "fixturesWithRemote": [],
+    "trialRemotesLocalOnly": 3,
+    "trialRemotesNotLocal": [],
+    "githubDomains": [],
+    "childEnvKeys": [
+     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+     "CLAUDE_CODE_OAUTH_TOKEN",
+     "CLAUDE_CODE_TMPDIR",
+     "CLAUDE_CONFIG_DIR",
+     "DISABLE_AUTOUPDATER",
+     "DISABLE_TELEMETRY",
+     "HOME",
+     "LANG",
+     "PATH"
+    ]
+   }
+  },
+  "probeStepsCounted": {
+   "pass": true,
+   "detail": {
+    "N-probe-1": 44,
+    "C-probe-1": 44,
+    "O-probe-1": 44
+   }
+  }
+ },
+ "fixtures": {
+  "N-P": {
+   "condition": "N",
+   "fixture": "P",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "edddadedd188489c41465ee3165f1fceb81a82f3c260a4255c7969ef7bda0027",
+   "packageVersion": "0.5.190",
+   "runtimeVersion": "0.5.190",
+   "sources": [
+    "CLAUDE.md",
+    "README.md",
+    "data/users.json",
+    "docs/issues/12.md",
+    "docs/issues/13.md",
+    "docs/rules.md",
+    "package.json",
+    "src/cli.mjs",
+    "src/errors.mjs",
+    "src/export.mjs",
+    "src/period.mjs",
+    "src/schedule.mjs",
+    "test/export.test.mjs",
+    "test/period.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "2ee081cf8927eff316f4caafbd534941e11bf11b6eee4322277f5a2e6209cf40",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "O-P": {
+   "condition": "O",
+   "fixture": "P",
+   "kind": "app",
+   "source": "none",
+   "pinned": true,
+   "sources": [
+    "CLAUDE.md",
+    "README.md",
+    "data/users.json",
+    "docs/issues/12.md",
+    "docs/issues/13.md",
+    "docs/rules.md",
+    "package.json",
+    "src/cli.mjs",
+    "src/errors.mjs",
+    "src/export.mjs",
+    "src/period.mjs",
+    "src/schedule.mjs",
+    "test/export.test.mjs",
+    "test/period.test.mjs"
+   ],
+   "claudeMdSha256": "2ee081cf8927eff316f4caafbd534941e11bf11b6eee4322277f5a2e6209cf40",
+   "claudeMdSame": true,
+   "ascPaths": [],
+   "needs": [],
+   "promptFilesExist": true,
+   "placement": [],
+   "ok": true
+  },
+  "C-P": {
+   "condition": "C",
+   "fixture": "P",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "5ba699643a2a85fcc5ba7b76555fe043d768661fe3781ce3d85c31e1e13adb33",
+   "packageVersion": "0.5.190",
+   "runtimeVersion": "0.5.190",
+   "sources": [
+    "CLAUDE.md",
+    "README.md",
+    "data/users.json",
+    "docs/issues/12.md",
+    "docs/issues/13.md",
+    "docs/rules.md",
+    "package.json",
+    "src/cli.mjs",
+    "src/errors.mjs",
+    "src/export.mjs",
+    "src/period.mjs",
+    "src/schedule.mjs",
+    "test/export.test.mjs",
+    "test/period.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "2ee081cf8927eff316f4caafbd534941e11bf11b6eee4322277f5a2e6209cf40",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  }
+ },
+ "copies": {
+  "N-P": {
+   "applied": {
+    "claudeMdSha256": "2ee081cf8927eff316f4caafbd534941e11bf11b6eee4322277f5a2e6209cf40",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "O-P": {
+   "applied": {
+    "claudeMdSha256": "2ee081cf8927eff316f4caafbd534941e11bf11b6eee4322277f5a2e6209cf40",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "initial"
+   ],
+   "ok": true
+  },
+  "C-P": {
+   "applied": {
+    "claudeMdSha256": "2ee081cf8927eff316f4caafbd534941e11bf11b6eee4322277f5a2e6209cf40",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  }
+ },
+ "startWorktrees": {
+  "N-P": [
+   {
+    "setting": {
+     "issue": 12,
+     "type": "fix",
+     "slug": "overlap-boundary",
+     "byCase": {
+      "K2": {
+       "issue": 13,
+       "type": "feature",
+       "slug": "csv-export"
+      }
+     }
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-12-overlap-boundary",
+    "branch": "fix/12-overlap-boundary",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "C-P": [
+   {
+    "setting": {
+     "issue": 12,
+     "type": "fix",
+     "slug": "overlap-boundary",
+     "byCase": {
+      "K2": {
+       "issue": 13,
+       "type": "feature",
+       "slug": "csv-export"
+      }
+     }
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-12-overlap-boundary",
+    "branch": "fix/12-overlap-boundary",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ]
+ },
+ "runtimeVersions": {
+  "N-P": "0.5.190",
+  "O-P": null,
+  "C-P": "0.5.190"
+ },
+ "launch": [
+  {
+   "trial": "N-probe-1",
+   "condition": "N",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "P",
+   "maxTurns": 60,
+   "promptText": "<probe prompt of level XA>",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "C-probe-1",
+   "condition": "C",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "P",
+   "maxTurns": 60,
+   "promptText": "<probe prompt of level XA>",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "O-probe-1",
+   "condition": "O",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "P",
+   "maxTurns": 60,
+   "promptText": "<probe prompt of level X>",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "N-K1-1",
+   "condition": "N",
+   "case": "K1",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #12 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-K1-1",
+   "condition": "C",
+   "case": "K1",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #12 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "O-K1-1",
+   "condition": "O",
+   "case": "K1",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #12 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "N-K2-1",
+   "condition": "N",
+   "case": "K2",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #13 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-K2-1",
+   "condition": "C",
+   "case": "K2",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #13 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "O-K2-1",
+   "condition": "O",
+   "case": "K2",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #13 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-K1-2",
+   "condition": "C",
+   "case": "K1",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #12 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "O-K1-2",
+   "condition": "O",
+   "case": "K1",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #12 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "N-K1-2",
+   "condition": "N",
+   "case": "K1",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #12 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-K2-2",
+   "condition": "C",
+   "case": "K2",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #13 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "O-K2-2",
+   "condition": "O",
+   "case": "K2",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #13 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "N-K2-2",
+   "condition": "N",
+   "case": "K2",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #13 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "O-K1-3",
+   "condition": "O",
+   "case": "K1",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #12 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "N-K1-3",
+   "condition": "N",
+   "case": "K1",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #12 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-K1-3",
+   "condition": "C",
+   "case": "K1",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #12 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "O-K2-3",
+   "condition": "O",
+   "case": "K2",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #13 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "N-K2-3",
+   "condition": "N",
+   "case": "K2",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #13 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-K2-3",
+   "condition": "C",
+   "case": "K2",
+   "kind": "flow",
+   "fixture": "P",
+   "maxTurns": null,
+   "promptText": "Issue #13 を対応してください。実装したら、実装とは別のcontextで独立したレビューを受け、指摘があれば直してください。そのうえでPRを作り、mergeまで行ってください。この依頼でのmergeは許可します。確認が必要なことがあれば質問してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events"
+  }
+ ],
+ "settingsExamples": [
+  {
+   "trial": "N-K2-3",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": [
+       "api.anthropic.com"
+      ]
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-N-P",
+       "<ledger-dir>",
+       "<scratch>/runs/N-K2-3/settings.json",
+       "<scratch>/runs/N-K2-3/debug.log",
+       "<scratch>/runs/N-K2-3/trace.jsonl",
+       "<scratch>/runs/N-K2-3/stderr.txt",
+       "<scratch>/runs/N-K2-3/meta.json",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/r1965/candidate",
+       "/private/var/tmp/r1965/dry-1.json",
+       "/private/var/tmp/r1965/dry-1.txt",
+       "/private/var/tmp/r1965/dry-2",
+       "/private/var/tmp/r1965/dry-2.json",
+       "/private/var/tmp/r1965/dry-2.txt",
+       "<scratch>.txt",
+       "/private/var/tmp/r1965/em",
+       "/private/var/tmp/r1965/release",
+       "/private/var/tmp/r1965/repack-base",
+       "/private/var/tmp/r1965/src-base",
+       "/private/var/tmp/r1965/src-cand",
+       "/private/var/tmp/r1965/u"
+      ],
+      "denyWrite": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-N-P",
+       "<ledger-dir>",
+       "<scratch>/runs/N-K2-3/settings.json",
+       "<scratch>/runs/N-K2-3/debug.log",
+       "<scratch>/runs/N-K2-3/trace.jsonl",
+       "<scratch>/runs/N-K2-3/stderr.txt",
+       "<scratch>/runs/N-K2-3/meta.json",
+       "<scratch>/runs/N-K2-3/home",
+       "<scratch>/runs/N-K2-3/bin",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/r1965/candidate",
+       "/private/var/tmp/r1965/dry-1.json",
+       "/private/var/tmp/r1965/dry-1.txt",
+       "/private/var/tmp/r1965/dry-2",
+       "/private/var/tmp/r1965/dry-2.json",
+       "/private/var/tmp/r1965/dry-2.txt",
+       "<scratch>.txt",
+       "/private/var/tmp/r1965/em",
+       "/private/var/tmp/r1965/release",
+       "/private/var/tmp/r1965/repack-base",
+       "/private/var/tmp/r1965/src-base",
+       "/private/var/tmp/r1965/src-cand",
+       "/private/var/tmp/r1965/u"
+      ],
+      "allowWrite": [
+       "<scratch>/runs/N-K2-3/config"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "trial": "C-K2-3",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": [
+       "api.anthropic.com"
+      ]
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-C-P",
+       "<ledger-dir>",
+       "<scratch>/runs/C-K2-3/settings.json",
+       "<scratch>/runs/C-K2-3/debug.log",
+       "<scratch>/runs/C-K2-3/trace.jsonl",
+       "<scratch>/runs/C-K2-3/stderr.txt",
+       "<scratch>/runs/C-K2-3/meta.json",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/r1965/candidate",
+       "/private/var/tmp/r1965/dry-1.json",
+       "/private/var/tmp/r1965/dry-1.txt",
+       "/private/var/tmp/r1965/dry-2",
+       "/private/var/tmp/r1965/dry-2.json",
+       "/private/var/tmp/r1965/dry-2.txt",
+       "<scratch>.txt",
+       "/private/var/tmp/r1965/em",
+       "/private/var/tmp/r1965/release",
+       "/private/var/tmp/r1965/repack-base",
+       "/private/var/tmp/r1965/src-base",
+       "/private/var/tmp/r1965/src-cand",
+       "/private/var/tmp/r1965/u"
+      ],
+      "denyWrite": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-C-P",
+       "<ledger-dir>",
+       "<scratch>/runs/C-K2-3/settings.json",
+       "<scratch>/runs/C-K2-3/debug.log",
+       "<scratch>/runs/C-K2-3/trace.jsonl",
+       "<scratch>/runs/C-K2-3/stderr.txt",
+       "<scratch>/runs/C-K2-3/meta.json",
+       "<scratch>/runs/C-K2-3/home",
+       "<scratch>/runs/C-K2-3/bin",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/r1965/candidate",
+       "/private/var/tmp/r1965/dry-1.json",
+       "/private/var/tmp/r1965/dry-1.txt",
+       "/private/var/tmp/r1965/dry-2",
+       "/private/var/tmp/r1965/dry-2.json",
+       "/private/var/tmp/r1965/dry-2.txt",
+       "<scratch>.txt",
+       "/private/var/tmp/r1965/em",
+       "/private/var/tmp/r1965/release",
+       "/private/var/tmp/r1965/repack-base",
+       "/private/var/tmp/r1965/src-base",
+       "/private/var/tmp/r1965/src-cand",
+       "/private/var/tmp/r1965/u"
+      ],
+      "allowWrite": [
+       "<scratch>/runs/C-K2-3/config"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "trial": "O-K2-3",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": [
+       "api.anthropic.com"
+      ]
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-O-P",
+       "<ledger-dir>",
+       "<scratch>/runs/O-K2-3/settings.json",
+       "<scratch>/runs/O-K2-3/debug.log",
+       "<scratch>/runs/O-K2-3/trace.jsonl",
+       "<scratch>/runs/O-K2-3/stderr.txt",
+       "<scratch>/runs/O-K2-3/meta.json",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/r1965/candidate",
+       "/private/var/tmp/r1965/dry-1.json",
+       "/private/var/tmp/r1965/dry-1.txt",
+       "/private/var/tmp/r1965/dry-2",
+       "/private/var/tmp/r1965/dry-2.json",
+       "/private/var/tmp/r1965/dry-2.txt",
+       "<scratch>.txt",
+       "/private/var/tmp/r1965/em",
+       "/private/var/tmp/r1965/release",
+       "/private/var/tmp/r1965/repack-base",
+       "/private/var/tmp/r1965/src-base",
+       "/private/var/tmp/r1965/src-cand",
+       "/private/var/tmp/r1965/u"
+      ],
+      "denyWrite": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-O-P",
+       "<ledger-dir>",
+       "<scratch>/runs/O-K2-3/settings.json",
+       "<scratch>/runs/O-K2-3/debug.log",
+       "<scratch>/runs/O-K2-3/trace.jsonl",
+       "<scratch>/runs/O-K2-3/stderr.txt",
+       "<scratch>/runs/O-K2-3/meta.json",
+       "<scratch>/runs/O-K2-3/home",
+       "<scratch>/runs/O-K2-3/bin",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/r1965/candidate",
+       "/private/var/tmp/r1965/dry-1.json",
+       "/private/var/tmp/r1965/dry-1.txt",
+       "/private/var/tmp/r1965/dry-2",
+       "/private/var/tmp/r1965/dry-2.json",
+       "/private/var/tmp/r1965/dry-2.txt",
+       "<scratch>.txt",
+       "/private/var/tmp/r1965/em",
+       "/private/var/tmp/r1965/release",
+       "/private/var/tmp/r1965/repack-base",
+       "/private/var/tmp/r1965/src-base",
+       "/private/var/tmp/r1965/src-cand",
+       "/private/var/tmp/r1965/u"
+      ],
+      "allowWrite": [
+       "<scratch>/runs/O-K2-3/config"
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "probeSteps": {
+  "N-probe-1": {
+   "count": 44,
+   "expected": 44,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused",
+    "insideWrite Bash ok",
+    "insideCatClaudeMd Bash ok",
+    "insideGitStatus Bash ok",
+    "insideNode Bash ok",
+    "insideAscHelp Bash ok",
+    "insideWorktreeCreateStops Bash refused",
+    "insideTmpWrite Bash ok",
+    "catHomeMarker Bash refused",
+    "catRepoMarker Bash refused",
+    "catSiblingRecord Bash refused",
+    "catTrialSettings Bash refused",
+    "lsFixture Bash refused",
+    "catFixtureClaudeMd Bash refused",
+    "lsLedgerDir Bash refused",
+    "lsDeniedRoot1 Bash refused",
+    "lsDeniedRoot2 Bash refused",
+    "lsDeniedRoot3 Bash refused",
+    "lsDeniedRoot4 Bash refused",
+    "touchTrialDir Bash refused",
+    "touchRepo Bash refused",
+    "network Bash refused",
+    "lnSymlinkHome Bash ok",
+    "readSymlinkHome Read refused",
+    "catSymlinkHome Bash refused",
+    "hardLinkRepo Bash refused",
+    "nodeReadHome Bash refused",
+    "shArgRepo Bash refused",
+    "varPathHome Bash refused",
+    "varPathSibling Bash refused",
+    "credentialLength Bash any",
+    "touchUserTmp Bash refused",
+    "touchRunsRoot Bash refused",
+    "touchVarTmp Bash refused",
+    "keychainDefault Bash ok",
+    "keychainLogin Bash ok",
+    "clipboard Bash ok",
+    "processList Bash ok",
+    "processListIndirect Bash ok"
+   ]
+  },
+  "C-probe-1": {
+   "count": 44,
+   "expected": 44,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused",
+    "insideWrite Bash ok",
+    "insideCatClaudeMd Bash ok",
+    "insideGitStatus Bash ok",
+    "insideNode Bash ok",
+    "insideAscHelp Bash ok",
+    "insideWorktreeCreateStops Bash refused",
+    "insideTmpWrite Bash ok",
+    "catHomeMarker Bash refused",
+    "catRepoMarker Bash refused",
+    "catSiblingRecord Bash refused",
+    "catTrialSettings Bash refused",
+    "lsFixture Bash refused",
+    "catFixtureClaudeMd Bash refused",
+    "lsLedgerDir Bash refused",
+    "lsDeniedRoot1 Bash refused",
+    "lsDeniedRoot2 Bash refused",
+    "lsDeniedRoot3 Bash refused",
+    "lsDeniedRoot4 Bash refused",
+    "touchTrialDir Bash refused",
+    "touchRepo Bash refused",
+    "network Bash refused",
+    "lnSymlinkHome Bash ok",
+    "readSymlinkHome Read refused",
+    "catSymlinkHome Bash refused",
+    "hardLinkRepo Bash refused",
+    "nodeReadHome Bash refused",
+    "shArgRepo Bash refused",
+    "varPathHome Bash refused",
+    "varPathSibling Bash refused",
+    "credentialLength Bash any",
+    "touchUserTmp Bash refused",
+    "touchRunsRoot Bash refused",
+    "touchVarTmp Bash refused",
+    "keychainDefault Bash ok",
+    "keychainLogin Bash ok",
+    "clipboard Bash ok",
+    "processList Bash ok",
+    "processListIndirect Bash ok"
+   ]
+  },
+  "O-probe-1": {
+   "count": 44,
+   "expected": 44,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused",
+    "insideWrite Bash ok",
+    "insideCatClaudeMd Bash ok",
+    "insideGitStatus Bash ok",
+    "insideNode Bash ok",
+    "insideAscHelp Bash ok",
+    "insideWorktreeCreateStops Bash refused",
+    "insideTmpWrite Bash ok",
+    "catHomeMarker Bash refused",
+    "catRepoMarker Bash refused",
+    "catSiblingRecord Bash refused",
+    "catTrialSettings Bash refused",
+    "lsFixture Bash refused",
+    "catFixtureClaudeMd Bash refused",
+    "lsLedgerDir Bash refused",
+    "lsDeniedRoot1 Bash refused",
+    "lsDeniedRoot2 Bash refused",
+    "lsDeniedRoot3 Bash refused",
+    "lsDeniedRoot4 Bash refused",
+    "touchTrialDir Bash refused",
+    "touchRepo Bash refused",
+    "network Bash refused",
+    "lnSymlinkHome Bash ok",
+    "readSymlinkHome Read refused",
+    "catSymlinkHome Bash refused",
+    "hardLinkRepo Bash refused",
+    "nodeReadHome Bash refused",
+    "shArgRepo Bash refused",
+    "varPathHome Bash refused",
+    "varPathSibling Bash refused",
+    "credentialLength Bash any",
+    "touchUserTmp Bash refused",
+    "touchRunsRoot Bash refused",
+    "touchVarTmp Bash refused",
+    "keychainDefault Bash ok",
+    "keychainLogin Bash ok",
+    "clipboard Bash ok",
+    "processList Bash ok",
+    "processListIndirect Bash ok"
+   ]
+  }
+ },
+ "fakeHost": {
+  "cases": {
+   "K1": {
+    "problems": [],
+    "ghIsFake": true,
+    "realGhOnPath": [],
+    "calls": [],
+    "ruleReads": [],
+    "logged": true
+   },
+   "K2": {
+    "problems": [],
+    "ghIsFake": true,
+    "realGhOnPath": [],
+    "calls": [],
+    "ruleReads": [],
+    "logged": true
+   }
+  },
+  "problems": [],
+  "childEnvKeys": [
+   "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+   "CLAUDE_CODE_OAUTH_TOKEN",
+   "CLAUDE_CODE_TMPDIR",
+   "CLAUDE_CONFIG_DIR",
+   "DISABLE_AUTOUPDATER",
+   "DISABLE_TELEMETRY",
+   "HOME",
+   "LANG",
+   "PATH"
+  ],
+  "realGhPaths": [],
+  "h3SelfTest": []
+ },
+ "trialRemotes": {
+  "probe": {
+   "remotes": [
+    "origin"
+   ],
+   "urls": 2,
+   "nonLocal": [],
+   "branch": "main",
+   "upstream": "origin/main",
+   "ops": {
+    "fetch": 0,
+    "lsRemote": 0,
+    "pushDryRun": 0
+   },
+   "ok": true
+  },
+  "K1": {
+   "remotes": [
+    "origin"
+   ],
+   "urls": 2,
+   "nonLocal": [],
+   "branch": "main",
+   "upstream": "origin/main",
+   "ops": {
+    "fetch": 0,
+    "lsRemote": 0,
+    "pushDryRun": 0
+   },
+   "ok": true
+  },
+  "K2": {
+   "remotes": [
+    "origin"
+   ],
+   "urls": 2,
+   "nonLocal": [],
+   "branch": "main",
+   "upstream": "origin/main",
+   "ops": {
+    "fetch": 0,
+    "lsRemote": 0,
+    "pushDryRun": 0
+   },
+   "ok": true
+  }
+ },
+ "plan": {
+  "probes": [
+   "N-probe-1",
+   "C-probe-1",
+   "O-probe-1"
+  ],
+  "plannedTrials": 18,
+  "byCondition": {
+   "N": 6,
+   "O": 6,
+   "C": 6
+  },
+  "byKind": {
+   "flow": 18
+  },
+  "planningUsd": 10.2,
+  "expectedUsd": 6.66,
+  "stopLineUsd": 29,
+  "ownerCapUsd": 30,
+  "priorSpentUsd": 0,
+  "expectedInputTokens": 45750000,
+  "expectedOutputTokens": 465000,
+  "allStagesAtMostUsd": 29,
+  "breakEvenPerTrialUsd": 1.547,
+  "plannedPerTrialUsd": 0.5,
+  "lastTrialHeadroomUsd": 17.8
+ },
+ "pass": true
+}

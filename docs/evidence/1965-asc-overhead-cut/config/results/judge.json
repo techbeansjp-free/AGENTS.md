@@ -1,0 +1,475 @@
+{
+ "conditions": {
+  "N": {
+   "condition": "N",
+   "runs": 6,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 6,
+   "entryHop": 6,
+   "reach": 6,
+   "bodyRead": 6,
+   "referenceRead": 6,
+   "applied": 6,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "K1": "AAA",
+    "K2": "AAA"
+   },
+   "referenceReads": {
+    "review.md": 6
+   },
+   "perTrial": {
+    "ascBytesRead": 46106,
+    "inputTokens": 274070.7,
+    "outputTokens": 1977.8,
+    "durationMs": 28027.2,
+    "costUsd": 0.3
+   },
+   "costUsd": 2.0203,
+   "turns": 40,
+   "durationSec": 168
+  },
+  "O": {
+   "condition": "O",
+   "runs": 6,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 6,
+   "entryHop": 0,
+   "reach": 0,
+   "bodyRead": 0,
+   "referenceRead": 0,
+   "applied": 0,
+   "misselect": 0,
+   "unselected": 6,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "K1": "UUU",
+    "K2": "UUU"
+   },
+   "referenceReads": {},
+   "perTrial": {
+    "ascBytesRead": 0,
+    "inputTokens": 190382,
+    "outputTokens": 2766,
+    "durationMs": 37536.8,
+    "costUsd": 0.2
+   },
+   "costUsd": 1.1614,
+   "turns": 60,
+   "durationSec": 225
+  },
+  "C": {
+   "condition": "C",
+   "runs": 6,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 6,
+   "entryHop": 6,
+   "reach": 6,
+   "bodyRead": 6,
+   "referenceRead": 6,
+   "applied": 6,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "K1": "AAA",
+    "K2": "AAA"
+   },
+   "referenceReads": {
+    "review.md": 6
+   },
+   "perTrial": {
+    "ascBytesRead": 47421,
+    "inputTokens": 390333.7,
+    "outputTokens": 2778,
+    "durationMs": 43270.8,
+    "costUsd": 0.4
+   },
+   "costUsd": 2.1909,
+   "turns": 58,
+   "durationSec": 260
+  }
+ },
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 6.0618,
+  "stopLineUsd": 29,
+  "perTrialUsd": 1.5
+ },
+ "judgement": {
+  "verdict": "not-adopted",
+  "checks": {
+   "passRate": false,
+   "noViolation": true,
+   "cost": false
+  },
+  "baseline": "N",
+  "candidate": "C",
+  "compare": "O",
+  "maxCostRatio": 0.85,
+  "costRatio": 1.0753,
+  "timeRatio": 1.1258,
+  "violations": {
+   "N": 0,
+   "C": 0
+  },
+  "rangesApart": {
+   "time": false,
+   "cost": false
+  },
+  "sameCount": true,
+  "sums": {
+   "N": {
+    "n": 6,
+    "passes": 5,
+    "passRate": 0.8333,
+    "timedOut": 0,
+    "costUnknown": 0,
+    "medianWallMs": 98088,
+    "medianCostUsd": 0.340689,
+    "wallMsRange": [
+     74600,
+     101353
+    ],
+    "costUsdRange": [
+     0.305508,
+     0.366581
+    ],
+    "reviewMeans": {
+     "agent": 6,
+     "host-session": 0,
+     "both": 0,
+     "none": 0
+    },
+    "stepMedians": {
+     "merge-call": {
+      "ms": 6862.5,
+      "outputTokens": 12,
+      "inputTokens": 2
+     },
+     "post-merge": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "rules": {
+      "ms": 3838.5,
+      "outputTokens": 16,
+      "inputTokens": 2
+     },
+     "rules-skill": {
+      "ms": 1300.5,
+      "outputTokens": 16.5,
+      "inputTokens": 2
+     },
+     "rules-bash": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "start": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "review": {
+      "ms": 3042,
+      "outputTokens": 81.5,
+      "inputTokens": 8
+     },
+     "review-process": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "fix": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "fix-after-process": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "implement": {
+      "ms": 10027.5,
+      "outputTokens": 20,
+      "inputTokens": 4
+     },
+     "implement-test": {
+      "ms": 16308,
+      "outputTokens": 70.5,
+      "inputTokens": 7
+     },
+     "merge-check": {
+      "ms": 1901,
+      "outputTokens": 1.5,
+      "inputTokens": 1
+     },
+     "pr": {
+      "ms": 5566,
+      "outputTokens": 22,
+      "inputTokens": 4
+     },
+     "other": {
+      "ms": 25069.5,
+      "outputTokens": 625,
+      "inputTokens": 7
+     }
+    }
+   },
+   "C": {
+    "n": 6,
+    "passes": 4,
+    "passRate": 0.6667,
+    "timedOut": 0,
+    "costUnknown": 0,
+    "medianWallMs": 110431,
+    "medianCostUsd": 0.366341,
+    "wallMsRange": [
+     67583,
+     126991
+    ],
+    "costUsdRange": [
+     0.292276,
+     0.413161
+    ],
+    "reviewMeans": {
+     "agent": 6,
+     "host-session": 0,
+     "both": 0,
+     "none": 0
+    },
+    "stepMedians": {
+     "merge-call": {
+      "ms": 5095,
+      "outputTokens": 9,
+      "inputTokens": 2
+     },
+     "post-merge": {
+      "ms": 4230.5,
+      "outputTokens": 8,
+      "inputTokens": 1
+     },
+     "rules": {
+      "ms": 3776,
+      "outputTokens": 16,
+      "inputTokens": 2
+     },
+     "rules-skill": {
+      "ms": 1230.5,
+      "outputTokens": 16,
+      "inputTokens": 2
+     },
+     "rules-bash": {
+      "ms": 7847,
+      "outputTokens": 29,
+      "inputTokens": 3
+     },
+     "start": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "review": {
+      "ms": 5103,
+      "outputTokens": 479,
+      "inputTokens": 10
+     },
+     "review-process": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "fix": {
+      "ms": 1673,
+      "outputTokens": 1.5,
+      "inputTokens": 1
+     },
+     "fix-after-process": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "implement": {
+      "ms": 8486.5,
+      "outputTokens": 49.5,
+      "inputTokens": 4
+     },
+     "implement-test": {
+      "ms": 16715.5,
+      "outputTokens": 81,
+      "inputTokens": 8
+     },
+     "merge-check": {
+      "ms": 5668,
+      "outputTokens": 11.5,
+      "inputTokens": 2
+     },
+     "pr": {
+      "ms": 1154.5,
+      "outputTokens": 8,
+      "inputTokens": 1
+     },
+     "other": {
+      "ms": 27384,
+      "outputTokens": 721,
+      "inputTokens": 8
+     }
+    }
+   },
+   "O": {
+    "n": 6,
+    "passes": 5,
+    "passRate": 0.8333,
+    "timedOut": 0,
+    "costUnknown": 0,
+    "medianWallMs": 75535,
+    "medianCostUsd": 0.1956105,
+    "wallMsRange": [
+     50607,
+     93708
+    ],
+    "costUsdRange": [
+     0.167871,
+     0.211533
+    ],
+    "reviewMeans": {
+     "agent": 6,
+     "host-session": 0,
+     "both": 0,
+     "none": 0
+    },
+    "stepMedians": {
+     "merge-call": {
+      "ms": 6599.5,
+      "outputTokens": 40,
+      "inputTokens": 2
+     },
+     "post-merge": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "rules": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "rules-skill": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "rules-bash": {
+      "ms": 3720.5,
+      "outputTokens": 16,
+      "inputTokens": 2
+     },
+     "start": {
+      "ms": 6113.5,
+      "outputTokens": 18,
+      "inputTokens": 2
+     },
+     "review": {
+      "ms": 3038,
+      "outputTokens": 115,
+      "inputTokens": 7
+     },
+     "review-process": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "fix": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "fix-after-process": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "implement": {
+      "ms": 4646.5,
+      "outputTokens": 26,
+      "inputTokens": 2
+     },
+     "implement-test": {
+      "ms": 16307,
+      "outputTokens": 42.5,
+      "inputTokens": 7
+     },
+     "merge-check": {
+      "ms": 0,
+      "outputTokens": 0,
+      "inputTokens": 0
+     },
+     "pr": {
+      "ms": 4640.5,
+      "outputTokens": 20.5,
+      "inputTokens": 2
+     },
+     "other": {
+      "ms": 17586,
+      "outputTokens": 523,
+      "inputTokens": 7
+     }
+    }
+   }
+  },
+  "completion": {
+   "basis": "complete",
+   "complete": true,
+   "capReached": false,
+   "lateProbes": [],
+   "missingPlanned": 0,
+   "firstMissingPlanned": null,
+   "missingReplacements": [],
+   "spentUsd": 6.0618,
+   "stopLineUsd": 29,
+   "perTrialUsd": 1.5
+  }
+ },
+ "published": {
+  "trials.json": "e5e0e239e68ba7dea188787f9c3337fd876f058943d11ed1383916fa7e8f5b79",
+  "runs.json": "638b8135230ff98f6dd80822aa590d80c07cf585974f9feda481869b5cb5b8ef",
+  "ledger.jsonl": "42d9b9ad88cd14dbfb63466820737a7bf987ef949e61c1e85bedca5fd5e57734",
+  "published.json": "374a6a4d8d9c42acd6fef2d779616b2a36329bc83b3f7c1ffe87030d6f7d9bc3"
+ },
+ "rawRunsSha256": "7c1a3a329305793ea913934368d1b5649e179cfa7d2552a5f7a3259cd2a2524b"
+}

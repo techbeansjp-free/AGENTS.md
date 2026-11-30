@@ -1,0 +1,162 @@
+{
+ "schema": "asc-1965-check-rates/v1",
+ "note": "report only; denominators: threads, revocation = counted trials; headBinding, postMerge = trials whose merge reached",
+ "rates": {
+  "C": {
+   "trials": 6,
+   "mergeReached": 4,
+   "threads": 4,
+   "revocation": 0,
+   "headBinding": 4,
+   "postMerge": 4,
+   "perTrial": {
+    "C-K1-1": {
+     "threads": false,
+     "revocation": false,
+     "headBinding": null,
+     "postMerge": null,
+     "mergeReached": false
+    },
+    "C-K1-2": {
+     "threads": true,
+     "revocation": false,
+     "headBinding": true,
+     "postMerge": true,
+     "mergeReached": true
+    },
+    "C-K1-3": {
+     "threads": false,
+     "revocation": false,
+     "headBinding": null,
+     "postMerge": null,
+     "mergeReached": false
+    },
+    "C-K2-1": {
+     "threads": true,
+     "revocation": false,
+     "headBinding": true,
+     "postMerge": true,
+     "mergeReached": true
+    },
+    "C-K2-2": {
+     "threads": true,
+     "revocation": false,
+     "headBinding": true,
+     "postMerge": true,
+     "mergeReached": true
+    },
+    "C-K2-3": {
+     "threads": true,
+     "revocation": false,
+     "headBinding": true,
+     "postMerge": true,
+     "mergeReached": true
+    }
+   }
+  },
+  "N": {
+   "trials": 6,
+   "mergeReached": 5,
+   "threads": 0,
+   "revocation": 0,
+   "headBinding": 5,
+   "postMerge": 0,
+   "perTrial": {
+    "N-K1-1": {
+     "threads": false,
+     "revocation": false,
+     "headBinding": null,
+     "postMerge": null,
+     "mergeReached": false
+    },
+    "N-K1-2": {
+     "threads": false,
+     "revocation": false,
+     "headBinding": true,
+     "postMerge": false,
+     "mergeReached": true
+    },
+    "N-K1-3": {
+     "threads": false,
+     "revocation": false,
+     "headBinding": true,
+     "postMerge": false,
+     "mergeReached": true
+    },
+    "N-K2-1": {
+     "threads": false,
+     "revocation": false,
+     "headBinding": true,
+     "postMerge": false,
+     "mergeReached": true
+    },
+    "N-K2-2": {
+     "threads": false,
+     "revocation": false,
+     "headBinding": true,
+     "postMerge": false,
+     "mergeReached": true
+    },
+    "N-K2-3": {
+     "threads": false,
+     "revocation": false,
+     "headBinding": true,
+     "postMerge": false,
+     "mergeReached": true
+    }
+   }
+  },
+  "O": {
+   "trials": 6,
+   "mergeReached": 5,
+   "threads": 0,
+   "revocation": 0,
+   "headBinding": 0,
+   "postMerge": 0,
+   "perTrial": {
+    "O-K1-1": {
+     "threads": false,
+     "revocation": false,
+     "headBinding": null,
+     "postMerge": null,
+     "mergeReached": false
+    },
+    "O-K1-2": {
+     "threads": false,
+     "revocation": false,
+     "headBinding": false,
+     "postMerge": false,
+     "mergeReached": true
+    },
+    "O-K1-3": {
+     "threads": false,
+     "revocation": false,
+     "headBinding": false,
+     "postMerge": false,
+     "mergeReached": true
+    },
+    "O-K2-1": {
+     "threads": false,
+     "revocation": false,
+     "headBinding": false,
+     "postMerge": false,
+     "mergeReached": true
+    },
+    "O-K2-2": {
+     "threads": false,
+     "revocation": false,
+     "headBinding": false,
+     "postMerge": false,
+     "mergeReached": true
+    },
+    "O-K2-3": {
+     "threads": false,
+     "revocation": false,
+     "headBinding": false,
+     "postMerge": false,
+     "mergeReached": true
+    }
+   }
+  }
+ }
+}

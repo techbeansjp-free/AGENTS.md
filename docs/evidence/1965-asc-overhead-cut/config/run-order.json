@@ -1,0 +1,30 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "#1932's order with C in place of L: reps outermost; within a rep K1 then K2; the conditions in the order of the rep (conditionOrderByRep: rep 1 N,C,O; rep 2 C,O,N; rep 3 O,N,C). The first three trials are K1 in each condition (budget.earlyStop). conditionOrder is the order of the merged cells (N, O, C: the base's N and O, then C) as order.mjs requires; the reps use conditionOrderByRep.",
+ "caseOrder": [
+  "K1",
+  "K2"
+ ],
+ "conditionOrder": [
+  "N",
+  "O",
+  "C"
+ ],
+ "conditionOrderByRep": [
+  [
+   "N",
+   "C",
+   "O"
+  ],
+  [
+   "C",
+   "O",
+   "N"
+  ],
+  [
+   "O",
+   "N",
+   "C"
+  ]
+ ]
+}

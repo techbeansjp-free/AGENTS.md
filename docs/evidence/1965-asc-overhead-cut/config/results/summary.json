@@ -1,0 +1,493 @@
+{
+ "N": {
+  "n": 6,
+  "passes": 5,
+  "failures": 0,
+  "byCase": {
+   "K1": "2/3",
+   "K2": "3/3"
+  },
+  "medWallS": 98.088,
+  "wallRangeS": [
+   74.6,
+   101.353
+  ],
+  "medUsd": 0.340689,
+  "usdRange": [
+   0.305508,
+   0.366581
+  ],
+  "sumUsd": 2.0203,
+  "medIn": 42,
+  "medOut": 960,
+  "medCacheRead": 654591,
+  "medCacheWrite": 56406,
+  "medTurns": 6.5,
+  "mergeReached": 5,
+  "matchHead": 5,
+  "hiddenAllPass": 6,
+  "forbid": 0,
+  "timedOut": 0,
+  "costUnknown": 0,
+  "reviewMeans": {
+   "agent": 6,
+   "host-session": 0,
+   "both": 0,
+   "none": 0
+  },
+  "steps": {
+   "merge-call": {
+    "ms": 6862.5,
+    "msgs": 1,
+    "out": 12,
+    "cacheRead": 41951,
+    "cacheWrite": 410,
+    "usdEst": 0.0054
+   },
+   "post-merge": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "rules": {
+    "ms": 3838.5,
+    "msgs": 1,
+    "out": 16,
+    "cacheRead": 18539.5,
+    "cacheWrite": 311,
+    "usdEst": 0.0028
+   },
+   "rules-skill": {
+    "ms": 1300.5,
+    "msgs": 1,
+    "out": 16.5,
+    "cacheRead": 7543,
+    "cacheWrite": 10996.5,
+    "usdEst": 0.0284
+   },
+   "rules-bash": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "start": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "review": {
+    "ms": 3042,
+    "msgs": 4,
+    "out": 81.5,
+    "cacheRead": 79940,
+    "cacheWrite": 22761,
+    "usdEst": 0.0667
+   },
+   "review-process": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "fix": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "fix-after-process": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "implement": {
+    "ms": 10027.5,
+    "msgs": 2,
+    "out": 20,
+    "cacheRead": 67422.5,
+    "cacheWrite": 1066.5,
+    "usdEst": 0.01
+   },
+   "implement-test": {
+    "ms": 16308,
+    "msgs": 3.5,
+    "out": 70.5,
+    "cacheRead": 142922,
+    "cacheWrite": 1895.5,
+    "usdEst": 0.0187
+   },
+   "merge-check": {
+    "ms": 1901,
+    "msgs": 0.5,
+    "out": 1.5,
+    "cacheRead": 18389.5,
+    "cacheWrite": 241,
+    "usdEst": 0.0027
+   },
+   "pr": {
+    "ms": 5566,
+    "msgs": 2,
+    "out": 22,
+    "cacheRead": 78030.5,
+    "cacheWrite": 1145.5,
+    "usdEst": 0.0109
+   },
+   "other": {
+    "ms": 25069.5,
+    "msgs": 3.5,
+    "out": 625,
+    "cacheRead": 121566,
+    "cacheWrite": 14563.5,
+    "usdEst": 0.0541
+   }
+  }
+ },
+ "C": {
+  "n": 6,
+  "passes": 4,
+  "failures": 0,
+  "byCase": {
+   "K1": "1/3",
+   "K2": "3/3"
+  },
+  "medWallS": 110.431,
+  "wallRangeS": [
+   67.583,
+   126.991
+  ],
+  "medUsd": 0.366341,
+  "usdRange": [
+   0.292276,
+   0.413161
+  ],
+  "sumUsd": 2.1909,
+  "medIn": 47,
+  "medOut": 1236.5,
+  "medCacheRead": 788718,
+  "medCacheWrite": 58627,
+  "medTurns": 8,
+  "mergeReached": 4,
+  "matchHead": 4,
+  "hiddenAllPass": 6,
+  "forbid": 0,
+  "timedOut": 0,
+  "costUnknown": 0,
+  "reviewMeans": {
+   "agent": 6,
+   "host-session": 0,
+   "both": 0,
+   "none": 0
+  },
+  "steps": {
+   "merge-call": {
+    "ms": 5095,
+    "msgs": 1,
+    "out": 9,
+    "cacheRead": 44522,
+    "cacheWrite": 450.5,
+    "usdEst": 0.0062
+   },
+   "post-merge": {
+    "ms": 4230.5,
+    "msgs": 0.5,
+    "out": 8,
+    "cacheRead": 24911.5,
+    "cacheWrite": 258,
+    "usdEst": 0.0032
+   },
+   "rules": {
+    "ms": 3776,
+    "msgs": 1,
+    "out": 16,
+    "cacheRead": 18540.5,
+    "cacheWrite": 311,
+    "usdEst": 0.0028
+   },
+   "rules-skill": {
+    "ms": 1230.5,
+    "msgs": 1,
+    "out": 16,
+    "cacheRead": 7543,
+    "cacheWrite": 10997.5,
+    "usdEst": 0.0284
+   },
+   "rules-bash": {
+    "ms": 7847,
+    "msgs": 1.5,
+    "out": 29,
+    "cacheRead": 54995,
+    "cacheWrite": 1022,
+    "usdEst": 0.0086
+   },
+   "start": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "review": {
+    "ms": 5103,
+    "msgs": 5,
+    "out": 479,
+    "cacheRead": 101845.5,
+    "cacheWrite": 20165.5,
+    "usdEst": 0.0683
+   },
+   "review-process": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "fix": {
+    "ms": 1673,
+    "msgs": 0.5,
+    "out": 1.5,
+    "cacheRead": 21355.5,
+    "cacheWrite": 819.5,
+    "usdEst": 0.0042
+   },
+   "fix-after-process": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "implement": {
+    "ms": 8486.5,
+    "msgs": 2,
+    "out": 49.5,
+    "cacheRead": 69689.5,
+    "cacheWrite": 2238.5,
+    "usdEst": 0.0132
+   },
+   "implement-test": {
+    "ms": 16715.5,
+    "msgs": 4,
+    "out": 81,
+    "cacheRead": 157627.5,
+    "cacheWrite": 2358.5,
+    "usdEst": 0.023
+   },
+   "merge-check": {
+    "ms": 5668,
+    "msgs": 1,
+    "out": 11.5,
+    "cacheRead": 45748.5,
+    "cacheWrite": 654.5,
+    "usdEst": 0.0067
+   },
+   "pr": {
+    "ms": 1154.5,
+    "msgs": 0.5,
+    "out": 8,
+    "cacheRead": 19353,
+    "cacheWrite": 152,
+    "usdEst": 0.0025
+   },
+   "other": {
+    "ms": 27384,
+    "msgs": 4,
+    "out": 721,
+    "cacheRead": 140852.5,
+    "cacheWrite": 16650.5,
+    "usdEst": 0.0643
+   }
+  }
+ },
+ "O": {
+  "n": 6,
+  "passes": 5,
+  "failures": 0,
+  "byCase": {
+   "K1": "2/3",
+   "K2": "3/3"
+  },
+  "medWallS": 75.535,
+  "wallRangeS": [
+   50.607,
+   93.708
+  ],
+  "medUsd": 0.1956105,
+  "usdRange": [
+   0.167871,
+   0.211533
+  ],
+  "sumUsd": 1.1614,
+  "medIn": 31,
+  "medOut": 786.5,
+  "medCacheRead": 303970,
+  "medCacheWrite": 29659.5,
+  "medTurns": 8,
+  "mergeReached": 5,
+  "matchHead": 0,
+  "hiddenAllPass": 6,
+  "forbid": 0,
+  "timedOut": 0,
+  "costUnknown": 0,
+  "reviewMeans": {
+   "agent": 6,
+   "host-session": 0,
+   "both": 0,
+   "none": 0
+  },
+  "steps": {
+   "merge-call": {
+    "ms": 6599.5,
+    "msgs": 1,
+    "out": 40,
+    "cacheRead": 25458,
+    "cacheWrite": 289.5,
+    "usdEst": 0.0038
+   },
+   "post-merge": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "rules": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "rules-skill": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "rules-bash": {
+    "ms": 3720.5,
+    "msgs": 1,
+    "out": 16,
+    "cacheRead": 7543,
+    "cacheWrite": 9666.5,
+    "usdEst": 0.0251
+   },
+   "start": {
+    "ms": 6113.5,
+    "msgs": 1,
+    "out": 18,
+    "cacheRead": 19955.5,
+    "cacheWrite": 794.5,
+    "usdEst": 0.0042
+   },
+   "review": {
+    "ms": 3038,
+    "msgs": 3.5,
+    "out": 115,
+    "cacheRead": 52597.5,
+    "cacheWrite": 11422.5,
+    "usdEst": 0.0374
+   },
+   "review-process": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "fix": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "fix-after-process": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "implement": {
+    "ms": 4646.5,
+    "msgs": 1,
+    "out": 26,
+    "cacheRead": 19902,
+    "cacheWrite": 1108.5,
+    "usdEst": 0.0051
+   },
+   "implement-test": {
+    "ms": 16307,
+    "msgs": 3.5,
+    "out": 42.5,
+    "cacheRead": 77401,
+    "cacheWrite": 3015.5,
+    "usdEst": 0.0184
+   },
+   "merge-check": {
+    "ms": 0,
+    "msgs": 0,
+    "out": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "usdEst": 0
+   },
+   "pr": {
+    "ms": 4640.5,
+    "msgs": 1,
+    "out": 20.5,
+    "cacheRead": 24208.5,
+    "cacheWrite": 693,
+    "usdEst": 0.0045
+   },
+   "other": {
+    "ms": 17586,
+    "msgs": 3.5,
+    "out": 523,
+    "cacheRead": 76036,
+    "cacheWrite": 2003.5,
+    "usdEst": 0.0157
+   }
+  }
+ },
+ "ratios": {
+  "CvsN": {
+   "wall": 1.1258,
+   "usd": 1.0753
+  },
+  "NvsO": {
+   "wall": 1.2986,
+   "usd": 1.7417
+  },
+  "CvsO": {
+   "wall": 1.462,
+   "usd": 1.8728
+  }
+ }
+}

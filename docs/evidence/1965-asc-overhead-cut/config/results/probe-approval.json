@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-01",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/1965#issuecomment-7289506630",
+ "note": "ownerは、#1965の隔離の確認（probe）のために、実HOMEとrepositoryのgit管理外に一時的な目印のfile（markerTag 1965：asc1965-home-marker.txt、asc1965-repo-marker.txt。確認の後に削除）を置くことと、認証にtoken file（~/.config/asc-eval/claude-oauth-token。中身は表示せず、pathから環境変数で渡すだけ）を使うことを、会話で承認した（2026-12-01）。進行役がIssue #1965のcomment（reference）に記録した。扱いは#1932と同じ。有料の実行（ASC_EVAL_ALLOW_PAID=1）の許可ではない（有料の実行は進行役の決定と上限30 USDによる）。"
+}

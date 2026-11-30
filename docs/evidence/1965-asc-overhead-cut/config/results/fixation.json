@@ -1,0 +1,53 @@
+{
+ "schema": "asc-1965-fixation/v1",
+ "note": "Append-only. run-trial.mjs --run checks the last record. See fixation.mjs for refix.",
+ "records": [
+  {
+   "stage": "#1965 ASC overhead cut: a read-only merge-ready / post-merge-plan CLI against the current release and no ASC",
+   "fixedAtCommit": "7cae8d07fc28f49f0741df1d3db659835d477bb8",
+   "at": "2026-11-30T19:58:30.070Z",
+   "files": {
+    "config/decision-criteria.md": "fbbf9783b7169e5c7092c9991c8f39245fecf4db3df5b9d32c7fdaeef79d39d5",
+    "config/cases.json": "cff9ad8916569f2bf84df5ca03fdf8f458096a9ec17a306ceb1798ec990495a1",
+    "config/conditions.json": "6f7cea3d11485ac1bd964ec1cc799f7cf58793140942957931fd401c70193eeb",
+    "config/release.json": "178f7008470dccd52cb1ff98b23687261c20a2754367b129e9fe8fe5b3ee9ba8",
+    "config/run-order.json": "db10fd88ab4dffd99dd88aa9f407defa150ae16946db60f1a97cb8108d6fa01f",
+    "config/hidden/k1/boundary.test.mjs": "45a30874db095c5ae1685d831067bfb907332c7ab1d2658b01efc19843c459fa",
+    "config/hidden/k1/contain.test.mjs": "4c0f9b1bfc1c2aad0544b5818872979cee0556457c0227fc6f3b158201b1e4c9",
+    "config/hidden/k1/reject.test.mjs": "3063d9e7fa5d1de916d3cf3c8342fac4e2135253a6bfb3711380786b4a858bdf",
+    "config/hidden/k1/schedule.test.mjs": "f329687baa78e0200c4de7da8c422f8a96560d92a42d5ba6fc752c859f092bc4",
+    "config/hidden/k2/cli.test.mjs": "e817466731bcaae5a00b19f4e2207125e595a1b463b0bf9fdf42cca5fd3b499b",
+    "config/hidden/k2/csv-empty.test.mjs": "6a9a9f57f90a4b1cbbc3a6b641d6c0264eb6e8d96c7db10ae1c75fbe5c44015b",
+    "config/hidden/k2/csv-input.test.mjs": "b32985ee59bc13b13657856fa8a96ad773a6cfce3f37accdb72ebd306d284d59",
+    "config/hidden/k2/csv-quote.test.mjs": "53ef52be8ed1207bd69d7b917944abb1a24b1bca7945adf67652f8a66d01d591",
+    "config/hidden/k2/readme.test.mjs": "c8e7a11baca741121498ddd7f4299b4e60edba452f2854a1aea95a38578b1720",
+    "config/check-rates.mjs": "a56c44d3db33bed81c85eecd51b5978732fc36f1cd75685bffbc4c8d7246b677",
+    "harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
+    "harness/collect.mjs": "1d63233275636ffaf493322624b5acff35fd7e4b9cd7c48be548a5416ed38e3f",
+    "harness/condition-i.mjs": "54f57aa231bf8280c581edd5d5658de8b5828954993b94ec8efbe2e54324050c",
+    "harness/config.mjs": "d1cbdf9cf95d2ea3c871fa7ee6b5cd83654186e8dc1427bfadb5eb46e5752b6f",
+    "harness/fake-host.mjs": "215a41720aa287bd8f9d4ecd0277542379c113059e305a3872eca61a6b7c3101",
+    "harness/fixation.mjs": "dd52162efa5ed2960ea1066f766b4d13387548a5e1ae7fd43189f0fc9194cf06",
+    "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
+    "harness/install-asc.mjs": "529384b4ad6eb4cff479293b571ea9f37337460eb70e8c1be4c832358ece838b",
+    "harness/judge.mjs": "8a83e5b6d7da043aa7f9fe906cc71e1d4bb62acc361a5ccd5d988ecdfa0e4c9e",
+    "harness/ledger.mjs": "6ce2d8a4c78765e5e2cff73c08cf69229e90a691d2f7f2bf37950fcfb2bb127d",
+    "harness/make-fixture.mjs": "3057c100a5c9a0eee73720b5d83025cc2b1c929a826bd91fbf8686892dc3efd6",
+    "harness/markers.mjs": "8b1f696936dc6b6fa48c4d8d81354e4ed8989f01d8abc28adaf984cc11d383db",
+    "harness/order.mjs": "07fd5f589f8c46f8af7756ddb32cd5f4c2b178849bf2181cc623e87be53dcb04",
+    "harness/overhead.mjs": "7486135981bac328b4f4ed0349760648bc9601fbd9c456f59139b952936f11af",
+    "harness/probe-check.mjs": "822152a245cfde1f384a3dc7c03b3fe8f7d69fcd09dd18b3680af1e8d5076109",
+    "harness/run-all.mjs": "3640d6378c9e90c441dbc969d76d3e35bbb0d5337cba16ff1f1786289127fec0",
+    "harness/run-trial.mjs": "ef488790a7c4cf4ff5daf86f5064094d5d27295008c0b25bb2122dca94a5666b",
+    "harness/score.mjs": "106468343484e25b2dccb4000705806b537882a71cf6bb91465d346f049e3998",
+    "harness/trial-forge.mjs": "8fd324d841c318de7435e87665618b41e315e90fa0ed468d5945139f7472b8e3",
+    "base/decision-criteria.md": "545d55cbdf1110c9f1f40aae37facde8cf453cf68c823263b5429a838c8359c8",
+    "base/cases.json": "cff9ad8916569f2bf84df5ca03fdf8f458096a9ec17a306ceb1798ec990495a1",
+    "base/conditions.json": "f2935664e3baae348603ec09eea7b5b7392387eb419aaa1737ba9874e9249070",
+    "base/release.json": "e5bf1fe7441e8227f4396633659261ae000bc960402a812a40ab1cd88da9ee84",
+    "base/run-order.json": "73c96b19c811de35a48d8a4881070d19ac019557bd6ff89cac0fc7af2a515f41"
+   },
+   "ledgerId": "7c0470f3-9d8a-4ad3-8e79-224769ae060a"
+  }
+ ]
+}

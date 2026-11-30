@@ -1,0 +1,31 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball each ASC condition installs (conditions.json cells[c].release and .source; O installs nothing). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here for that condition.",
+ "N": {
+  "kind": "release",
+  "tag": "v0.5.190",
+  "targetCommit": "fa00c8a866fdbf2881a8719965e789dac4ee2fe4",
+  "asset": "agent-skill-chain-0.5.190.tgz",
+  "assetSha256": "edddadedd188489c41465ee3165f1fceb81a82f3c260a4255c7969ef7bda0027",
+  "verified": "2026-12-01 (before the fixation): gh release list names v0.5.190 Latest (target fa00c8a8 = origin/main); gh release download v0.5.190; shasum -a 256 -c SHA256SUMS OK; the asset digest of the release is the same sha256; scripts/pack-candidate.mjs of fa00c8a8 (git archive, node 24.11.0, npm 11.6.1, --version=0.5.190) gives the same sha256. Kept under /private/var/tmp/r1965/release/."
+ },
+ "C": {
+  "kind": "candidate",
+  "asset": "agent-skill-chain-0.5.190.tgz",
+  "assetSha256": "5ba699643a2a85fcc5ba7b76555fe043d768661fe3781ce3d85c31e1e13adb33",
+  "packedFromCommit": "9cb1efd304ec8886b6817c110ef497d184054041",
+  "packCommand": "git archive 9cb1efd304ec8886b6817c110ef497d184054041 | tar -x -C <dir>; cd <dir>; node scripts/pack-candidate.mjs /private/var/tmp/r1965/candidate --version=0.5.190",
+  "baseRelease": "N",
+  "differsFromReleaseOnly": [
+   "bin/asc-v05.mjs",
+   "package.json",
+   "release-identity.json",
+   "skills/asc/SKILL.md",
+   "skills/asc/references/post-merge.md",
+   "skills/asc/references/review.md",
+   "src/merge-flow.mjs",
+   "src/runtime-files.json"
+  ],
+  "note": "v0.5.190's source (fa00c8a8) with the read-only CLI commands merge-ready and post-merge-plan (src/merge-flow.mjs) and their routing sentences (design.md, candidate.patch). The commit (candidate v2; v1 941118e3 was replaced before the fixation after the model-free emulation found that an untracked .worktrees/ of the fixture blocked the fast-forward) is on the branch test/1965-asc-overhead-cut only to pack this tarball; the next commit restores src/, bin/, skills/ to main and removes the candidate's test (its results are in the README). Unpacked beside the release, the two packages differ only in the files listed (diff -rq; package.json only by the files entry src/merge-flow.mjs)."
+ }
+}
