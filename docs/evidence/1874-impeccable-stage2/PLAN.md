@@ -143,7 +143,7 @@ Dの各試行を、harnessの記録（`meta.json`の`followUp`、公開する`tr
 
 ## 計画の変更（2026-11-30、層3、ownerの決定）
 
-この節は、FableとCodexの判定を1回も行う前に記録した（このbranchのcommitの順で確かめられる）。
+この節は、FableとCodexの判定を1回も行う前に記録した（このbranchのcommitの順で確かめられる。末尾の小節「費用の上限の変更」だけは、Fableの試しの後に足した）。
 
 ### ownerの決定（2026-11-30、会話で。[Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1874#issuecomment-7265006022)に記録）
 
@@ -175,7 +175,8 @@ Dの各試行を、harnessの記録（`meta.json`の`followUp`、公開する`tr
 
 ### 費用の上限の変更（2026-11-30、Fableの試しの後）
 
-[Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1874#issuecomment-7265959329)：段階2の費用の上限を30 USDから50 USDへ上げた（coordinatorの決定、ownerの規則「推奨で費用を決めればいい」による）。手順は上の記録のまま変えない。
+[Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1874#issuecomment-7265959329)：段階2の費用の上限を30 USDから50 USDへ上げた（coordinatorの決定、ownerの規則「推奨で費用を決めればいい」による。この規則の出典はそのコメントの記述で、この記録の作成者は原文を確かめていない）。手順は上の記録のまま変えない。
+- 再開の条件（上の「費用」）の確認：Fableの見込み約30 USD（試しの1.2472 USDを含む）≤ 上限34.51 USD。
 
 - 層3のFableの上限：50 − 余裕0.5 − 生成の台帳14.99 ＝ **34.51 USD**（`pair-judge.mjs run --cap-usd 34.51`。試しの1.2472 USDを含む）。
 - 予約：試しの最大（ui02の0.6802 USD）の2倍 ＝ **1.4 USD**（`--reserve-usd 1.4`）。並列4。
