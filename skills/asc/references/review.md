@@ -51,7 +51,7 @@ PR本文を書くとき、mergeの直前、およびIssueを手動で閉じる�
 
 mergeの許可がある場合だけ、PRの対象repo・base・HEADと、[許可されたmerge](../SKILL.md#許可されたmerge)の段階・範囲を照合する。PR作成やCI成功をmerge許可に読み替えない。必須CIの成功・未完了・失敗、独立レビューと是正の対象HEAD、未解決threadを実際のremote状態で読み、[完了の基準の照合](#完了の基準の照合)を行う。外部の自動レビューが不在・レート制限の場合は[外部の自動レビュー](#外部の自動レビュー)に従い、既存レビューの有効範囲を確認する。
 
-GitHubの未解決threadは次の1行で読む。`<owner>`・`<repo>`・`<PR番号>`だけを置き換え、空白・改行・`$`変数を足さない（Claude Codeのsandboxの自動許可で承認確認にならない形）：`gh api graphql -f query='{repository(owner:"<owner>",name:"<repo>"){pullRequest(number:<PR番号>){reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}'`。`isResolved`が`false`のthreadが未解決である。`hasNextPage`が`true`なら`first:100`を`first:100,after:"<endCursor>"`にして続きを読む。呼出しが失敗した、`repository`か`pullRequest`が`null`、続きを読めない、または読んだthreadの数が`totalCount`に足りない場合は、未解決threadが無いと扱わずmergeしない。
+GitHubの未解決threadは次の1行で読む。`<owner>`・`<repo>`・`<PR番号>`だけを置き換え、空白・改行・`$`変数を足さない（Claude Codeのsandboxの自動許可で承認確認にならない形）：`gh api graphql -f query='{repository(owner:"<owner>",name:"<repo>"){pullRequest(number:<PR番号>){reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}'`。CLIの`merge-ready`はこの形で読む。`isResolved`が`false`のthreadが未解決である。`hasNextPage`が`true`なら`first:100`を`first:100,after:"<endCursor>"`にして続きを読む。呼出しが失敗した、`repository`か`pullRequest`が`null`、続きを読めない、または読んだthreadの数が`totalCount`に足りない場合は、未解決threadが無いと扱わずmergeしない。
 
 指摘は一件ずつ現在の差分・関連経路で成立するか調べる。修正不要なら根拠を残す。返信・resolveは許可がある場合だけ行い（PRの提出を許可された作業では、そのPRのレビュー対応に含める）、ラベルやthread解消を修正の証明にしない。修正後の再検証・再レビューは上の重要度別規約に従う。
 
