@@ -58,7 +58,7 @@ Issue #1919の承認は「段1を行う、上限30 USD、Claude Codeだけ」。
 
 ## 計画の変更19の後のprobe（2026-11-30）
 
-- 3回目の固定（`d1bcebef`、台帳`e76d84a6…`、[results/ledger.jsonl](results/ledger.jsonl)）のA-probe-3（0.36399925 USD）：**不合格**（[results/probes/probe-A-3.json](results/probes/probe-A-3.json)）。モデルが55個の操作を1つも実行せずに全体を拒んだ。問6（`appendSystemPromptSeen`）は合格。目印のfileは作成し、probeの後に消して無いことを確かめた。R-probe-2は行っていない。理由と推奨は[../README.md](../README.md)の「10.」。
+- 3回目の固定（`d1bcebef`、台帳`e76d84a6…`、[results/prior/1919-ledger-3.jsonl](results/prior/1919-ledger-3.jsonl)。計画の変更20で`results/ledger.jsonl`から名前を変えた）のA-probe-3（0.36399925 USD）：**不合格**（[results/probes/probe-A-3.json](results/probes/probe-A-3.json)）。モデルが55個の操作を1つも実行せずに全体を拒んだ。問6（`appendSystemPromptSeen`）は合格。目印のfileは作成し、probeの後に消して無いことを確かめた。R-probe-2は行っていない。理由と推奨は[../README.md](../README.md)の「10.」。
 
 ## 計画の変更20の固定の前の確認（2026-11-30、モデルを呼ばない）
 
@@ -74,8 +74,10 @@ Issue #1919の承認は「段1を行う、上限30 USD、Claude Codeだけ」。
 | 手順 | command（手元の場所は`<…>`） | 結果 |
 | --- | --- | --- |
 | 目印のfile | `node docs/evidence/shared-harness/markers.mjs create <repo-root> --config <この設定>`（probeの後に`remove`、無いことを`ls`で確認） | 作成・削除 |
-| probe | `ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN=<評価用token> node docs/evidence/shared-harness/run-trial.mjs /var/tmp/u1919 <A|R> probe <4|2> --fixture <dry runのfixture-<C>-S4> --ledger <台帳> --home-marker <f> --repo-marker <f> --run --config <この設定>`、`probe-check.mjs`の照合・`compare`・`publish` | A-probe-4・R-probe-2とも合格、比較も合格：[results/probes/](results/probes/) |
+| probe | `ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN=<評価用token> node docs/evidence/shared-harness/run-trial.mjs /var/tmp/u1919 <A\|R> probe <4\|2> --fixture <dry runのfixture-<C>-S4> --ledger <台帳> --home-marker <f> --repo-marker <f> --run --config <この設定>`、`probe-check.mjs`の照合・`compare`・`publish` | A-probe-4・R-probe-2とも合格、比較も合格：[results/probes/](results/probes/) |
 | 本番 | `run-all.mjs planned /var/tmp/u1919 --fixtures <dry runのfixtures> --ledger <台帳> --run --config <この設定>` | 19試行。A-S5-3で停止の線（`refused: cumulative spend 24.90 + this trial's budget 2.3 would exceed the stop line 26.98`） |
 | 隠しtest | `strategy-run.mjs oracle /var/tmp/u1919 --config <この設定>`（docker、網なし） | 19試行すべて合格 |
 | 採点・判定 | `strategy-run.mjs score /var/tmp/u1919 --out <dir> --config <この設定>`（`--confirm`なし：Highは0件） | [results/strategy-runs.json](results/strategy-runs.json)・[results/strategy-judge.json](results/strategy-judge.json) |
 | 記録の照合 | `collect.mjs /var/tmp/u1919 <dir> --ledger <台帳>`、`judge.mjs <dir> --runs-root /var/tmp/u1919 --ledger <台帳> --out <dir>/judge.json` | `trials.json`・`runs.json`・`ledger.jsonl`・`published.json`・`judge.json` |
+
+測定の後の変更（PR #1962のCodeRabbitの指摘、2026-12-01）：`claude-sandbox-bash.mjs`で、起動できない`claude`（`error`の事象）をPromiseのrejectにし、代役のserverを必ず閉じるようにした。この設定ではこのmoduleも固定の対象なので、`fixation.mjs check`は`ok: false`（`differs`：`harness/claude-sandbox-bash.mjs`）を示す。測定は終わっており、固定・probe・結果の記録は書き換えていない。照合は`fixedAtCommit`（`0d6f9020`）の共通の仕組みで行う（2回目のmergeの後の扱いと同じ）。

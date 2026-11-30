@@ -201,6 +201,8 @@ out({type: 'result', subtype: 'success'});
   const init = JSON.parse(fs.readFileSync(path.join(d, 'run/stream.jsonl'), 'utf8').split('\n')[0]);
   assert.deepEqual(init.args, ['-p', 'run the steps', '--output-format', 'stream-json', '--verbose', '--tools', 'Bash,Read'], 'args replace the default arguments');
   await assert.rejects(csb.runInClaudeSandbox({claude: fake, cwd: d, home, tmp: d, commands: [], out: path.join(d, 'run2'), args: ['--tools', 'Bash']}), /stream-json/);
+  // PR #1962 CodeRabbit: a claude that cannot be started rejects (instead of an uncaught 'error').
+  await assert.rejects(csb.runInClaudeSandbox({claude: path.join(d, 'no-such-claude'), cwd: d, home, tmp: d, commands: ['echo a'], out: path.join(d, 'run3')}), /ENOENT/);
 });
 
 test('plan change 20: the model gets the questions and the Agent step; the other 54 steps run model-free', () => {

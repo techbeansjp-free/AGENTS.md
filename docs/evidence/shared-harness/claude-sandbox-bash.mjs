@@ -143,12 +143,17 @@ export async function runInClaudeSandbox({claude, cwd, home, tmp, commands, out,
   const env = {PATH: pathDirs, HOME: home, TMPDIR: tmp, CLAUDE_CODE_TMPDIR: tmp, LANG: 'C.UTF-8', ANTHROPIC_API_KEY: DUMMY_API_KEY,
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', ...(configDir ? {CLAUDE_CONFIG_DIR: configDir} : {})};
   const args = given ? ['-p', 'run the steps', ...given] : ['-p', 'run the steps', '--output-format', 'stream-json', '--verbose', '--max-turns', String(commands.length + 2), '--no-session-persistence', ...extra];
-  const exit = await new Promise((ok) => {
-    const child = spawn(claude, args, {cwd, env, stdio: ['ignore', fs.openSync(path.join(out, 'stream.jsonl'), 'w'), fs.openSync(path.join(out, 'stderr.txt'), 'w')]});
-    const timer = timeoutMs ? setTimeout(() => child.kill('SIGKILL'), timeoutMs) : null;
-    child.on('exit', (code, signal) => { if (timer) clearTimeout(timer); ok({code, signal}); });
-  });
-  server.close();
+  // PR #1962 CodeRabbit: a claude that cannot be started (no such file, a missing interpreter) emits 'error', not
+  // 'exit'; it rejects the promise (the caller's try/catch and cleanup run) and the stand-in server is closed either way.
+  let exit;
+  try {
+    exit = await new Promise((ok, fail) => {
+      const child = spawn(claude, args, {cwd, env, stdio: ['ignore', fs.openSync(path.join(out, 'stream.jsonl'), 'w'), fs.openSync(path.join(out, 'stderr.txt'), 'w')]});
+      const timer = timeoutMs ? setTimeout(() => child.kill('SIGKILL'), timeoutMs) : null;
+      child.on('error', (error) => { if (timer) clearTimeout(timer); fail(error); });
+      child.on('exit', (code, signal) => { if (timer) clearTimeout(timer); ok({code, signal}); });
+    });
+  } finally { server.close(); }
   const results = stepResults(fs.readFileSync(path.join(out, 'stream.jsonl'), 'utf8'));
   const record = {schema: 'asc-claude-sandbox-bash/v1', claudeVersion: spawnSync(claude, ['--version'], {encoding: 'utf8', env}).stdout.trim(), exit,
     steps: commands.map((command, i) => ({...(typeof command === 'string' ? {command} : {tool: command.tool, input: command.input}), ...(results.get(`toolu_fake${i + 1}`) ?? {missing: true})}))};
