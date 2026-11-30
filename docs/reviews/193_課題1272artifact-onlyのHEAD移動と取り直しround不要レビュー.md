@@ -194,7 +194,7 @@ providerとmodel設定はproject choiceとrouting evidenceの観測値を用い�
 |---|---|
 | 適用した独立性モード | context-isolated（`merge.reviewIndependence`未宣言の既定） |
 | その要求を満たすこと | はい |
-| reviewerとimplementerのidentity・context比較 | implementerはClaude Code session（commit author `tatsuru`）、reviewerは`codex exec --sandbox read-only`の別process。同一GitHub actorだが別session/contextである |
+| reviewerとimplementerのidentity・context比較 | implementerはClaude Code session（commit author `<owner-git-author>`）、reviewerは`codex exec --sandbox read-only`の別process。同一GitHub actorだが別session/contextである |
 | reviewerが対象差分を変更していないこと | はい（read-only sandbox。review前後で`git status`に差分なし） |
 
 ## 10. 仕様整合性

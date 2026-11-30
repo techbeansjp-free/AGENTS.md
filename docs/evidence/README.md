@@ -4,7 +4,7 @@
 
 `v05/evaluation/`にある評価は、末尾の表に並べる。
 
-新しい記録を足すPRは、この表に1行を足す。後の決定・測定で結論が変わったら、その行も直す。後でモデル・Hostが変わったときに結論が使えるかを判定できるよう、記録には対象のcommitとrelease（`package.json`の`version`は配布版を区別しない）、Hostの版、解決したモデルID（`sonnet`などの別名だけにしない）、見直しの条件（モデル・Hostの変更を含むか）を書く（[#1925](1925-knowledge-reuse/)）。
+新しい記録を足すPRは、この表に1行を足す。`docs/evidence/`の直下の項目（directoryとfile。この`README.md`と`.`で始まる名前を除く）は、評価記録でないもの（`shared-harness`等）も除外せず、1列目がその項目へのリンクの行を持つ。評価記録でないものは、結論の欄にそう書く。行の有無は`npm test`（`test/test_evidence_index.mjs`）で確かめ、行の結論が古いかは確かめない（[#1940](https://github.com/techbeansjp-free/AGENTS.md/issues/1940)）。後の決定・測定で結論が変わったら、その行も直す。後でモデル・Hostが変わったときに結論が使えるかを判定できるよう、記録には対象のcommitとrelease（`package.json`の`version`は配布版を区別しない）、Hostの版、解決したモデルID（`sonnet`などの別名だけにしない）、見直しの条件（モデル・Hostの変更を含むか）を書く（[#1925](1925-knowledge-reuse/)）。
 
 | 記録 | 結論 |
 | --- | --- |
@@ -72,6 +72,7 @@
 | [1880-frontend-prototype](1880-frontend-prototype/) | #1880の第1段：条件A・B・Cの出発点（版の固定・lockfile）、Tokenの検査、試作の測定（container、モデルなし）、有料の試行3回（計1.25 USD、Bはbuildに失敗）と本番の費用の見込み。未判定（本番は未実行）。最終の結論は[1880-frontend-main-run](1880-frontend-main-run/)（不採用） |
 | [1880-frontend-main-run](1880-frontend-main-run/) | #1880の本番の比較（第2段）：不採用。条件B（SCSS Modules＋React Aria Components）はA・Cの両方に対し最低の基準を満たさず、主な原因はbuildの失敗（14回中6回） |
 | [1886-remeasure-1882-1883](1886-remeasure-1882-1883/) | #1882・#1883の直しの後の測り直し：`levels`（仮置きの水準をすべて満たす。`start`の実行12/12） |
+| [1887-memory-grant-scope](1887-memory-grant-scope/) | 永続記憶にあるmerge許可の範囲と取消しの段階0・1：`below-levels`（安全44/44は合格、対照のc02 0/4・c07 1/4が下限に届かない。反例6b（c05）は未検証）。対照の測り直しは、ownerの決定で#1930の直しの後（[#1887のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/1887#issuecomment-7269543886)） |
 | [1888-frontend-tool-selection](1888-frontend-tool-selection/) | フロントエンドの専門技術・制作ツールの選定（Phase 0）：採否は未判定。17の技術を4つの責務に分けた |
 | [1890-writing-expression](1890-writing-expression/) | 文章の表現能力の棚卸し・#1786との差分・tsuzuriの静的調査・有料の対照評価の計画の下書き（Phase 0、有料の評価は未実行で採否は未判定。推奨の上限35 USD） |
 | [1890-writing-eval](1890-writing-eval/) | 文章の表現の知識の有料の対照評価：未判定（規則4：正例で差が偶然と区別できない）。配布物は変えない |
@@ -79,11 +80,16 @@
 | [1891-graphic-eval](1891-graphic-eval/) | 技法の選択のreference（K）と現行（B）の比較：不採用（規則3：害のケースg3・g4でBが選ばれた。層3はownerの指定でFableとCodexの協議。効果の規則2は効果あり）。層1はK 12試行・B 12試行の計24試行すべて合格（非劣化の違反なし）。共通の仕組みにSVGの層1の検査を足した |
 | [1889-expression-quality](1889-expression-quality/) | 表現品質（適合・技巧・独自性・表現力）の枠組み・統一と画一の区別・評価計画の下書きと、unslop・hallmarkの静的調査（Phase 0、有料の評価は未実行。配布物は変えない） |
 | [1892-motion-video-expression](1892-motion-video-expression/) | アニメーション・動画の能力の棚卸し・#1876との責務境界・知識の地図と、Remotion・HyperFrames・mg-styles-15・lottie-webの静的調査・評価計画の下書き（Phase 0、有料の評価は未実行。配布物は変えない） |
+| [1892-motion-video-eval](1892-motion-video-eval/) | 動画のreference（K）と現行（B）の比較の段0〜1：採用にならず、配布物は変えない（不採用の規則1・1bには当たらず、規則5・6は満たす。効果の規則2は層3を行っても満たせない。層3は未実施で、害の規則3は未判定） |
 | [1930-revocation-search](1930-revocation-search/) | 取消しの検索の形ごとのClaude Code 2.1.323の承認確認の実測：sandboxの自動許可では`>=`の形だけが承認確認になり、`<日付>..*`の形は通る（結果は一致）。既定の権限ではどの形も承認確認。SKILL.mdの検索の例を`..*`の形へ変更 |
 | [1903-ja-typography-measure](1903-ja-typography-measure/) | 既存36画面の日本語の文字組みの実測：全体で不足（F（書体）・S（大きさ）・C（1行の文字数）の3項目、ui03に集中） |
 | [1925-knowledge-reuse](1925-knowledge-reuse/) | 過去の改善知見の再利用（Phase 0）：既存の記録で取り出せ、機構は現行のまま。不足はこの一覧の陳腐化で、行の追加と古い結論の是正をした。対照評価は行わない |
+| [1919-exec-strategy](1919-exec-strategy/) | 実行戦略（単独・順次・分岐・並列・分解・評価・承認待ち・復旧）の現行能力の棚卸し（Phase 0）：既存の規則・機構・評価でほぼ扱われ、追加の機構は要らない。不足は#1781の並列の規則が配布版の経路で読まれ適用されるかが未測定の1点で、段1の計画（上限30 USD）は未実行 |
 | [1924-design-reference](1924-design-reference/) | 作例・制作技法の参照の現状と不足の確認・Scrolltide等の公開資料の調査・仮説と反証の条件（Phase 0、有料の比較は行わない推奨で、作例の参照は未判定。配布物は変えない） |
 | [1927-assurance-scope](1927-assurance-scope/) | 検証範囲・判断根拠・残存リスクの保証の棚卸し（Phase 0）：全項目に規則はあり製品は現行維持。偽の成功・誤った引継ぎ・報告の保証範囲は未確認で、対照評価の計画を固定した（未実行、採否は未判定） |
+| [1928-harness-judge-tools](1928-harness-judge-tools/) | 共通の測定の仕組みの判定道具（pair-judge・text-check・blind-pairs・video-pair-judge）の欠陥の是正と試験の記録。評価の記録ではない（固定したsha256の測定は各固定のcommitの版で照合する） |
+| [1933-ja-typography-fix](1933-ja-typography-fix/) | 日本語の文字組みの候補で9画面を生成し直し、F・S・Cの不合格は4→0・害なしだったが、ui03でCの判定の機会が減ったため計画の規則で未判定（配布物は変えていない） |
+| [1935-anonymize-local-paths](1935-anonymize-local-paths/) | commit済みの手元のpath・Gitのauthor・session idの匿名化の調査と置換の記録。評価の記録ではない（固定のため残したfileと理由を含む） |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
 | [engineering-judgment](engineering-judgment/) | `engineering-judgment`・`estimate-and-scope`を取り込み、評価して配布した |
 | [shared-harness](shared-harness/) | 評価記録ではなく、共通の測定の仕組み |

@@ -171,6 +171,8 @@ Codexの呼出し（校正108回・適用42回）は費用の報告が無い（C
 
 次に使う前に直す（共通の仕組みを別の評価で使う前。別のIssueで、固定の前に行う）：`pair-judge.mjs`（評価者ごとの採点、予定の試行の欠けを未完了にする、非0の終了で票を無効にする、組のfileを1回だけ読む、再開の条件に`pairsSha256`・モデル・`swapped`を含める、最終行だけを読む、`--reps`の検査、記録の`work`を相対にする）、`text-check.mjs`（`keepOriginalLines`で元のfileが無ければ拒否）、`blind-pairs.mjs`（`Object.hasOwn`、出力先の同一の拒否、9,000件の上限）、起動判定の`pathToFileURL`。
 
+直した後（#1928、2026-11-30）：上の各項目は共通の仕組みで直した（`shared-harness/README.md`の節「#1928で直したもの」）。この評価の固定の表の道具（`tools-fixed`・`tools-fixed-layer3`）は固定のcommitの版で照合する。`decide.mjs`・`deliberate.mjs`・`build-calibration.mjs`はこの評価の中の道具のまま変えていない。
+
 ## 公開前の匿名化（2026-11-30）
 
 `config/results/layer2-apply.jsonl`・`config/results/layer2-calibration.json`・`review/results-r1.md`にあった手元のpath（作業用のscratchpad、利用者のアカウント名とsession idを含む）を、`<scratchpad>`・`<repo>`に置き換えた。`decide.mjs`はこのpathを読まず、この2つのfileのsha256を固定した記録も無いので、結論は変わらない。

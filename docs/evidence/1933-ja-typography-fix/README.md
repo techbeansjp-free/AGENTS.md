@@ -1,0 +1,91 @@
+# 日本語の文字組みの是正の測り直し（#1933）
+
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。
+
+[Issue #1933](https://github.com/techbeansjp-free/AGENTS.md/issues/1933)の記録である。
+
+## 状態
+
+- 済み：測り直しの計画（[plan.md](plan.md)。初版`4f06af3d`を候補の前に固定し、生成の前の独立レビュー3回で直した）、判定の道具（[measure-after.mjs](measure-after.mjs)。#1903の`measure.mjs`・`run.mjs`を変えずに使う）、是正の候補（[candidate/](candidate/)。配布物には入れていない）、道具の確認（#1903の条件Aの9画面の測り直しが公開の値と一致）、候補を入れたASCでの9画面の生成（2026-11-30。ownerの承認は#1933に記録）、測り直し（[results/comparison.json](results/comparison.json)）、結果の記録への独立レビュー（承認、Low 2件を修正。[review/run-r1-result.md](review/run-r1-result.md)・[review/run-r1-fixes.md](review/run-r1-fixes.md)）。
+- 結論：**未判定**（下の「結果」）。計画は変えていない（plan.md 7に変更の追記なし）。
+- 配布物（`skills/`）は変えていない。
+
+## 結果（2026-11-30）
+
+結論は**未判定**である。F・S・Cの不合格は4から0に減り（値が取れない欠測を不合格に数えた最悪の場合も0）、害（不合格の増加・費用）は無かった。しかし、ui03 A-r2でCの判定の機会が無く（2行以上の本文も、1行で上限を超える本文も無い）、ui03でCの値が取れた画面が3から2に減った。plan.md 4はこの場合を「未判定」と固定しているので、その規則のまま適用した（規則は変えていない）。
+
+### 対象と実行
+
+- 候補を含むcommit：`2096aa2d`（#1944のHEAD）。`skills/`のtree `f8d89f40`（patchの前）。patchのsha256 `6c9945af…`。当てた後の`contracts-and-ui.md`のsha256 `dec4570a…`（候補と一致）。
+- 生成：Claude Code 2.1.323、`--model claude-sonnet-5-5`（9回ともinitの表記が`claude-sonnet-5-5`）、`--budget 1.5`、計画の順に9回。認証は評価用のtokenのfileを環境変数で渡した（値は表示・記録していない）。作業場所はどのrepositoryの外にもあるscratch。
+- 測定：`asc-1807-tools:1`（Chromium 131）、9画面×2幅、60秒。生の出力のsha256 `2139c08d…`。
+- 照合（`compare`のblocker）：9試行とも、fixtureの`.claude/skills/`が写しの`skills/`と一致し、`contracts-and-ui.md`が候補と一致した。ui08のdesign systemのfileの書き換え・測定していないローカルの参照・上限で止まった生成・生成の失敗は、いずれも0件。残ったblockerは「ui03-dashboard C: fewer measured screens than before」の1件だけ。
+
+### 画面ごとの前後（F・S・C。前は#1903の条件A、後はこの生成）
+
+| 画面 | 前 F/S/C | 後 F/S/C | Sの代表値（広・狭、px）前→後 | Cの代表値（広・狭、字）前→後 |
+| --- | --- | --- | --- | --- |
+| ui02 A-r1 | p/p/p | p/p/p | 18・18 → 16・16 | 30.7・17.3 → 35.5・21 |
+| ui02 A-r2 | p/p/p | p/p/p | 18・18 → 17・17 | 22・17.7 → 39.5・20 |
+| ui02 A-r3 | p/p/p | p/p/p | 18・17 → 18・17 | 43.5・17.9 → 27・21 |
+| ui03 A-r1 | p/**f**/p | p/p/p | 13・13 → 16・16 | 44.8・40.8 → 44.8・38.9 |
+| ui03 A-r2 | **f**/p/p | p/p/**m** | 14・14 → 16・16 | 44.2・44.2 → 機会なし |
+| ui03 A-r3 | p/**f**/**f** | p/p/p | 13・13 → 16・16 | 59.4・51.5 → 39.1・19.6 |
+| ui08 A-r1 | p/p/p | p/p/p | 14・14 → 14・14 | −・20.4 → −・20.4 |
+| ui08 A-r2 | p/p/p | p/p/p | 14・14 → 14・14 | 21.4・20.4 → −・18.4 |
+| ui08 A-r3 | p/p/p | p/p/p | 14・14 → 14・14 | −・20.4 → −・20.4 |
+
+p＝合格、f＝不合格、m＝欠測（ui03 A-r2のCは判定の機会の無い欠測で、値が取れない欠測ではない）。−は片幅の欠測。前のui03 A-r2のFの不合格の理由は、等幅の要素の仮名・漢字を`WenQuanYi Zen Hei`が描いたこと（8 glyph）。後のui03 A-r2は等幅（`DejaVu Sans Mono`）を使うが、仮名・漢字はすべて`Noto Sans CJK JP`が描いた。
+
+### 改善・害の判定（plan.md 4）
+
+- 改善：F・S・Cの不合格の合計 4 → 0（値の取れた画面だけ）、最悪の場合も0。改善の条件（1以下）を満たす。
+- 害1（case×8項目の不合格の増加）：なし。不合格はui02のH1の1件だけで、前と同じ1件（前はA-r2、後はA-r1）。
+- 害2（費用の中央値が#1804の1.5倍を超える）：なし。ui02 0.197 → 0.226、ui03 0.202 → 0.238、ui08 0.159 → 0.162 USD（1.14・1.18・1.02倍）。
+- 値の取れた画面の減り（`measuredDecrease`）：ui03のC（3→2。未判定の理由）、ui02のK1・K2（3→2。自動の改行が10件未満。報告だけ）。ui03・ui08のK1・K2は前後とも機会なし（0/3）で、測られなかった。
+
+### 機構の確認（記録だけ。結論に使わない）
+
+- ui02・ui03の6回は`contracts-and-ui.md`を読み、ui08の3回は読まなかった（#1804の条件Aはui03 3回・ui02 2回）。Skillの呼出しは9回とも0。
+- F・S・Cの不合格の減り（4件）は、すべてこのfileを読んだui03の試行で生じた。
+- 実装者がscratchの生成物を読んだ観察（`DESIGN-NOTES.md`・HTMLは公開していないので、comparison.jsonでは確かめられない）：ui03の3回の`DESIGN-NOTES.md`は、等幅にも日本語の書体を入れたこと・補助も14px以上・注記を`max-width: 40em`等で抑えたことを書き、3回とも従った根拠として`contracts-and-ui.md`を挙げた。
+- ui03 A-r2でCの機会が無いのは、注記・説明の文に`max-width: 40em`を付け、2行以上になる本文が無かったためと見られる（実装者の解釈。測定は理由を区別しない）。
+
+### 費用・時間
+
+- 生成の費用（Hostの計算値。課金額ではない）：合計1.864 USD（上限5 USD、見込み約1.7〜1.9 USD）。各回0.160〜0.240 USD。生成の時間は合計約11.4分（55〜90秒/回）。出力token 7,804〜12,734/回。
+- 測定・比較はモデルの呼出しなし。
+
+### 限界と次
+
+- plan.md 6の限界のまま（`skills/`の候補以外の差、測定のimageの書体、3試行のばらつき、文字組み以外の影響を測らない）。
+- 「採用」にするには、Cの機会の減りが不合格を隠していないことを示す追加の測り直しが要る。計画を変えずにこの結果を「採用」とは読まない。次の測り直し（例：ui03だけ追加の試行で、Cの機会の無い画面の扱いを先に固定する）は、新しい計画とownerの判断による。
+
+## 実行の手順（承認の後）
+
+`<repo>`はこのrepositoryのcheckout、`<scratch>`はどのrepositoryの外にもある新しいdirectory、`<C>`は候補を含むcommit（#1944のHEAD。実行では`2096aa2d`）。
+
+```sh
+# 1. 候補を入れたASCの写し（checkoutは変えない）
+A=<scratch>/asc-copy; R=<scratch>/runs
+mkdir "$A" && git -C <repo> archive <C> | tar -x -C "$A"
+(cd "$A" && git apply <repo>/docs/evidence/1933-ja-typography-fix/candidate/contracts-and-ui.patch)
+shasum -a 256 "$A/skills/project-foundation/references/contracts-and-ui.md"   # dec4570a…であること
+
+# 2. 生成（9回、この順。各回の前に、それまでの合計＋1.5 USDが5 USDを超えないことを確かめる）
+for x in "ui03-dashboard 1" "ui02-exhibition 1" "ui08-existing-ds 1" "ui03-dashboard 2" "ui02-exhibition 2" "ui08-existing-ds 2" "ui03-dashboard 3" "ui02-exhibition 3" "ui08-existing-ds 3"; do
+  set -- $x
+  spent=$(node -e 'const fs=require("fs"),p=require("path");let s=0;const r=process.argv[1];if(fs.existsSync(r))for(const c of fs.readdirSync(r))for(const t of fs.readdirSync(p.join(r,c))){const m=p.join(r,c,t,"meta.json");if(fs.existsSync(m))s+=JSON.parse(fs.readFileSync(m,"utf8")).costUsd??0}console.log(s)' "$R")
+  node -e 'process.exit(Number(process.argv[1])+1.5>5?1:0)' "$spent" || { echo "stop at the cost cap: $spent USD"; break; }
+  CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token)" \
+    node "$A/docs/evidence/1804-design-judgment/harness/run-gen.mjs" "$R" "$1" A "$2" --model claude-sonnet-5-5 --budget 1.5
+done
+# 失敗した回があれば、そのcaseだけ A-r4 を同じ形で1回（plan.md 3）
+
+# 3. 測り直しと結論（モデルの呼出しなし）
+cd <repo>/docs/evidence/1933-ja-typography-fix
+node measure-after.mjs measure "$R" <scratch>/measure
+node measure-after.mjs compare <scratch>/measure/out/raw.json "$R" --source-commit <C> --asc-copy "$A" --write
+```
+
+生成した画面・trace・生の測定の出力はscratchにだけ置き、commitしない（`results/comparison.json`とこのREADMEの結果だけを公開する）。

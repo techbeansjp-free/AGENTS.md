@@ -17,7 +17,7 @@
 | 対象外 | merge側のdispatch claim。既に`reconciliation-required`へ入っている既存stagingの救済。`pr reconcile`相当の新設。claim消費後の再送禁止の緩和。`docs/reviews/`のrole authority不整合（#1047） |
 | 残り予算 | **1**（同一範囲で最大3ラウンド。以降は収束後のHEAD移動に対する取り直し1回のみ） |
 | ラウンド数 | 2。ラウンド2は`pr create`後の外部指摘の取り込みである（#1194・#1201の経路） |
-| Step chain | 経由: /home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20260905_153141-1157-claim-after-preflight/.agent-skill-chain/tmp/issues/20260905_155028_PR-createのdispatch-claimをprovider要求の直前へ移す |
+| Step chain | 経由: <repo>/.worktrees/20260905_153141-1157-claim-after-preflight/.agent-skill-chain/tmp/issues/20260905_155028_PR-createのdispatch-claimをprovider要求の直前へ移す |
 | 仕様の所有箇所 | `docs/specs/02_要件/01_ワークフロー要件.md`のREQ-WF-013（**1段落追記**） |
 | 成果物行数 | 製品 **+61 -27行**（`github.ts` +26 -3、`cli.ts` +35 -24）。仕様 **+3 -1行**。支援層 **+141 -3行**（feature +22、steps +119 -3）。**支援層/成果物 = 2.3倍** |
 | 縮小の先行評価 | **新しいstate field・error型・subcommandを1つも足していない。** claimを消費したかどうかの真偽値だけで送信前失敗と成否不明を分ける。代替4案のうち3案（事前検査の追加、phase付きerror型、`pr reconcile`の新設）を棄却した。**支援層が2.3倍なのは、adapter層だけでなくCLI経路の合成まで測るためである。** adapterだけを測ると、CLIがcallbackを渡さなくなる変異が生存する |

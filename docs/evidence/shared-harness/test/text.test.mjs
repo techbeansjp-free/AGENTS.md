@@ -101,7 +101,8 @@ test('pair-judge: prompt carries the brief, materials and both texts; the answer
   const p = buildPrompt('どちらが良いか', {id: 'P1', brief: '依頼', materials: '事実', a: '文A', b: '文B'});
   for (const s of ['依頼', '事実', '<<<A\n文A\nA>>>', '<<<B\n文B\nB>>>', '{"choice":"same"}']) assert.ok(p.includes(s), s);
   assert.equal(parseChoice('理由。\n{"choice":"B"}'), 'B');
-  assert.equal(parseChoice('{"choice":"A"} later {"choice": "same"}'), 'same');
+  assert.equal(parseChoice('{"choice":"A"}\n{"choice": "same"}\n'), 'same');
+  assert.equal(parseChoice('{"choice":"A"} later {"choice": "same"}'), null, '#1928: the last line must be exactly one choice object');
   assert.equal(parseChoice('Aが良い'), null);
   assert.equal(parseChoice(null), null);
 });
@@ -127,14 +128,17 @@ test('pair-judge: calibration score (hit rate, reproducibility, controls, missin
     {id: 'd2', rep: 1, choice: 'B'}, {id: 'd2', rep: 2, choice: null},
     {id: 'c1', rep: 1, choice: 'same'}, {id: 'c1', rep: 2, choice: 'A'}, {id: 'zz', rep: 1, choice: 'A'},
   ];
-  const s = calibrationScore(recs, key);
+  const s = calibrationScore(recs, key, {reps: 2});
   assert.equal(s.hitRate, 0.75);
   assert.equal(s.pairHits, 1);
   assert.equal(s.reproducibility, 0.3333);
   assert.equal(s.controlFalse, 1);
   assert.equal(s.missing, 1);
   assert.equal(s.meets, false);
-  assert.equal(calibrationScore(recs.slice(0, 2), key).meets, true);
+  // #1928: two records of one pair are not a complete calibration (the other pairs' planned trials are missing).
+  assert.equal(calibrationScore(recs.slice(0, 2), key, {reps: 2}).meets, false);
+  assert.equal(calibrationScore(recs.slice(0, 2), key, {reps: 2}).complete, false);
+  assert.equal(s.complete, true);
 });
 
 test('blind pairs: deterministic, every pair once, sides from the seed, no condition name in the pairs', () => {

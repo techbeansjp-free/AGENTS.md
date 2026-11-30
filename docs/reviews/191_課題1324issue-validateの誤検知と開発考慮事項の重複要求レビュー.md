@@ -18,7 +18,7 @@
 | 対象外 | routing入力契約（02→03・04）の参照受理（検証機構が無い。#1326の残件として起票済みの範囲）。04の開発考慮事項欄。未知方言の英語fallback。`03_実装計画.md` §5.1の言い換え以外のtemplate散文の見直し |
 | 残り予算 | 0（同一範囲で最大3ラウンド。ラウンド1で独立reviewerのHigh 2件・Medium 2件・Low 1件を受け、ラウンド2で是正差分を再reviewして収束した。ラウンド3は本artifactのcommitによるHEAD移動に対する取り直し。ラウンド4はPR #1327作成後に届いた外部reviewer（CodeRabbit）の指摘3件の取り込みで、収束後の取り直し1ラウンドの別枠を使った。通算4ラウンドで上限） |
 | ラウンド数 | 4（ラウンド3は本artifact 1 fileのcommitに対する取り直し、ラウンド4はPR作成後の外部指摘の取り込み） |
-| Step chain | 経由: /home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20260911_084727-1324-issue-validate-false-positives/.agent-skill-chain/tmp/issues/20260911_085201_issue-validateの誤検知と開発考慮事項の重複要求を除く |
+| Step chain | 経由: <repo>/.worktrees/20260911_084727-1324-issue-validate-false-positives/.agent-skill-chain/tmp/issues/20260911_085201_issue-validateの誤検知と開発考慮事項の重複要求を除く |
 | 仕様の所有箇所 | `docs/specs/02_要件/04_仕様・品質管理要件.md` REQ-SQ-009「範囲を限定した理由と証拠を必須にする」、`docs/specs/06_外部インターフェース/01_コマンド・GitHub契約.md` Issue検証コマンド「全mode・全stageでP-01〜P-07、開発考慮事項、未解決placeholder、Gherkin scenario IDを検証し」。着手時点で受理規則の粒度（何を「具体化されていない」とするか）と方言の扱いは規定されておらず、本PRで両節へ追記した |
 | 成果物行数 | 製品 +317 / −44行（`src/`3 file。うち`conformance.ts`のplaceholder集合導出・参照行・fence読み飛ばしが約150行、`issue.ts`の方言表とkeyword生成が約110行、`cli.ts`の注入が約20行）。test +548行（feature 18 scenario、steps）。配布template +8 / −1行。仕様 +9 / −3行。支援層（staging 00〜03と本artifact）は約900行 |
 | 縮小の先行評価 | 3案を先に評価した。(1) DC判定を一般placeholder集合`TEMPLATE_PARENTHETICAL_PLACEHOLDERS`へ揃える案は、DC templateの`（範囲を限定した理由）`等24 tokenが`TEMPLATE_PLACEHOLDER_TERM`の語を含まず集合に無いため偽陰性を生み不採用（fable諮問）。(2) cell完全一致で判定する案は「理由は（範囲を限定した理由）」が通るため不採用（codex諮問）。(3) 方言をCucumber libraryから読む案は保護対象`devDependencies`の変更を伴うため不採用。採用した固定表＋template由来集合＋参照行の組は、既存関数の引数追加と1関数の分割で収まり、新subcommand・新schemaを作らない |
@@ -200,7 +200,7 @@ providerとmodel設定はproject choiceとrouting evidenceの観測値を用い�
 |---|---|
 | 適用した独立性モード | context-isolated（`merge.reviewIndependence`未宣言の既定） |
 | その要求を満たすこと | はい |
-| reviewerとimplementerのidentity・context比較 | implementerはClaude Code session（H_implのcommit author `tatsuru`）、reviewerは`codex exec --sandbox read-only`の別process。同一GitHub actorだが別session/contextである |
+| reviewerとimplementerのidentity・context比較 | implementerはClaude Code session（H_implのcommit author `<owner-git-author>`）、reviewerは`codex exec --sandbox read-only`の別process。同一GitHub actorだが別session/contextである |
 | reviewerが対象差分を変更していないこと | はい（read-only sandboxで実行し、review前後で`git status`に差分なし） |
 
 ## 10. 仕様整合性
