@@ -47,7 +47,7 @@
 
 ### H2（High）対応表・組のfile・生の記録が、消えうる場所にしか無い
 - **根拠**：
-  - 層2の記録の`work`のpathは`/private/tmp/claude-502/…/7159e1f1-…/scratchpad/r1890/run/layer2/wc`。`<scratch>`は`r1890/run`（`config/README.md:29`）。
+  - 層2の記録の`work`のpathは`<scratchpad>/r1890/run/layer2/wc`。`<scratch>`は`r1890/run`（`config/README.md:29`）。
   - `layer3-commit.json:7`によれば、対応表は`r1890/run/layer3/`にある。
   - つまり`owner-key.json`の唯一の写しが、以前のsessionの`/private/tmp`の中にある。macOSの`/private/tmp`は、再起動や定期の掃除で消えうる。
   - 対応表を失うと、回答を条件に戻せない。規則0で永久に未判定となり、約23 USDの評価が無駄になる。
