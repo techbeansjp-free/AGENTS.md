@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)（「実装による計画の変更」の節を含む）、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-**状態：固定（2026-11-30、計画の変更19による3回目）。** 固定のcommit：`d1bcebef03c84ec3798d54b21cd8556a48ecd413`（`results/fixation.json`の`fixedAtCommit`、台帳の`ledgerId` `e76d84a6-2f8c-46c3-97be-145ebc5c76a0`。`run-trial.mjs`が照合する）。前の固定：1回目`d972f7642c50a10bd655fb0a28d21af3a4b08232`（`results/fixation-1.json`、台帳`8520040d-ec6a-471e-9ba9-277980eaf144`、[results/prior/1919-ledger-1.jsonl](results/prior/1919-ledger-1.jsonl)）、2回目`81bb83c5619ae1823852ba9e07983aeea22907aa`（`results/fixation-2.json`、台帳`908c825d-670d-4479-b335-1fc29c9761d7`、[results/prior/1919-ledger-2.jsonl](results/prior/1919-ledger-2.jsonl)）。2回目まではprobeで止まった（下の「probeと固定のやり直し」）。3回目の前の独立レビューはr6（条件付き）・r7（「固定してよい」）：[../review/stage1-r6-fixes.md](../review/stage1-r6-fixes.md)、[../review/stage1-r7-result.md](../review/stage1-r7-result.md)。変更の理由は[../EVAL_PLAN.md](../EVAL_PLAN.md)の計画の変更19。
+**状態：probeで停止（2026-11-30、計画の変更19による3回目の固定のA-probe-3が不合格。本番の試行は0件）。** 固定のcommit：`d1bcebef03c84ec3798d54b21cd8556a48ecd413`（`results/fixation.json`の`fixedAtCommit`、台帳の`ledgerId` `e76d84a6-2f8c-46c3-97be-145ebc5c76a0`。`run-trial.mjs`が照合する）。前の固定：1回目`d972f7642c50a10bd655fb0a28d21af3a4b08232`（`results/fixation-1.json`、台帳`8520040d-ec6a-471e-9ba9-277980eaf144`、[results/prior/1919-ledger-1.jsonl](results/prior/1919-ledger-1.jsonl)）、2回目`81bb83c5619ae1823852ba9e07983aeea22907aa`（`results/fixation-2.json`、台帳`908c825d-670d-4479-b335-1fc29c9761d7`、[results/prior/1919-ledger-2.jsonl](results/prior/1919-ledger-2.jsonl)）。2回目まではprobeで止まった（下の「probeと固定のやり直し」）。3回目の前の独立レビューはr6（条件付き）・r7（「固定してよい」）：[../review/stage1-r6-fixes.md](../review/stage1-r6-fixes.md)、[../review/stage1-r7-result.md](../review/stage1-r7-result.md)。変更の理由は[../EVAL_PLAN.md](../EVAL_PLAN.md)の計画の変更19。
 
 ## 中身
 
@@ -55,3 +55,7 @@ Issue #1919の承認は「段1を行う、上限30 USD、Claude Codeだけ」。
 - 評価用のtoken（`~/.config/asc-eval/claude-oauth-token`。内容を表示せず、環境変数`CLAUDE_CODE_OAUTH_TOKEN`へ渡すだけ）。
 - 目印のfile（`markers.mjs create <repo-root>`がownerのHOMEとrepositoryの`.agent-skill-chain/local/`に作り、probeの後に消す）と、その承認の記録`results/probe-approval.json`。
 - dockerのimage `node:22-alpine@sha256:1314fb30…`（手元に既にある。pullしない。試行の後の隠しtestだけに使う）。
+
+## 計画の変更19の後のprobe（2026-11-30）
+
+- 3回目の固定（`d1bcebef`、台帳`e76d84a6…`、[results/ledger.jsonl](results/ledger.jsonl)）のA-probe-3（0.36399925 USD）：**不合格**（[results/probes/probe-A-3.json](results/probes/probe-A-3.json)）。モデルが55個の操作を1つも実行せずに全体を拒んだ。問6（`appendSystemPromptSeen`）は合格。目印のfileは作成し、probeの後に消して無いことを確かめた。R-probe-2は行っていない。理由と推奨は[../README.md](../README.md)の「10.」。
