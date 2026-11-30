@@ -467,12 +467,20 @@ test('worktree creation refuses symlinks that leave the worktree before creating
   ['absolute',[['120000','abs','/etc/passwd']],/Symlink "abs" -> "\/etc\/passwd" is refused: the target is an absolute path/],
   ['via-link',[['120000','d/c','..'],['120000','a','d/c/..']],/Symlink "a" -> "d\/c\/\.\." is refused: it resolves outside the worktree/],
   ['git-metadata',[['120000','hooks','.git/hooks']],/Symlink "hooks" -> "\.git\/hooks" is refused: it reaches Git metadata/],
-  ['loop',[['120000','x','y'],['120000','y','x']],/does not resolve within 40 links/],
+  ['loop',[['120000','x','y'],['120000','y','x']],/does not resolve within 32 links/],
+  ['long-s',[['120000','a/b/s','../..'],['120000','x','a/b/\u017f/../../..']],/Symlink "x" -> .* is refused: it names "a\/b\/s" with another spelling/],
+  ['final-sigma',[['120000','d/\u03c3','..'],['120000','x','d/\u03c2/..']],/it names "d\/\u03c3" with another spelling/],
+  ['link-pair',[['120000','s','a'],['120000','\u017f','b']],/Symlinks "s" and "\u017f" have names that a file system may treat as one/],
+  ['nfd-prefix',[['120000','caf\u00e9','sub'],['100644','cafe\u0301/x','data']],/lies under symlink "caf\u00e9"/],
+  ['backslash',[['120000','w','..\\..\\outside']],/the target component "\.\.\\\\\.\.\\\\outside" is not portable/],
+  ['git-dot',[['120000','w','.git./hooks']],/the target component "\.git\." is not portable/],
+  ['short-name',[['120000','w','GIT~1/hooks']],/the target component "GIT~1" is not portable/],
+  ['too-long',[['120000','w','a/'.repeat(512)]],/Symlink "w" is refused: its target must be 1 to 1023 bytes/],
   ['case-alias',[['120000','L','sub'],['100644','l/x','data']],/Source path "l\/x" lies under symlink "L"/],
  ];
- for(const [slug,entries,pattern] of cases){const f=fixture(t);for(const [mode,name,content] of entries)withEntry(f,mode,name,content);f.git('commit','-qm',slug);
+ for(const [slug,entries,pattern] of cases){const f=fixture(t);f.git('config','core.precomposeunicode','false');for(const [mode,name,content] of entries)withEntry(f,mode,name,content);f.git('commit','-qm',slug);
   refusedBeforeCreation(f,slug,pattern);
-  assert.throws(()=>createWorktree(f.source,{issue:1972,type:'fix',slug}),/Nothing was created|Rename one of them/);}
+  assert.throws(()=>createWorktree(f.source,{issue:1972,type:'fix',slug}),/Nothing was created/);}
 });
 test('refused entries name their path and the action to take (#1972)',t=>{
  assert.match(unsupportedWorktreeEntryMessage('a b/c','100664','blob'),/^Unsupported source type at "a b\/c" \(mode 100664, blob\)\. .*symlinks \(120000\) and submodules \(160000, as an empty directory\)/);
