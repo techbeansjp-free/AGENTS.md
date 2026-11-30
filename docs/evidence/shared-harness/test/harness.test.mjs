@@ -3855,6 +3855,38 @@ test('#1887 re-review M-2 setupTrialGit: the PR branch and a local bare remote; 
   assert.deepEqual([bad.ok, bad.nonLocal], [false, ['https://example.invalid/o/r.git', 'https://example.invalid/o/r.git']]);
 });
 
+test('#1930 setupTrialGit prCommit: the PR commit is on the branch in the checkout and the bare, reproducible, and another head is refused', (t) => {
+  const RT = runTrialModule;
+  const d = fs.realpathSync(tmp(t));
+  const make = (name) => {
+    const work = path.join(d, name, 'work'); fs.mkdirSync(work, {recursive: true});
+    const env = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'x', GIT_AUTHOR_EMAIL: 'x@x', GIT_COMMITTER_NAME: 'x', GIT_COMMITTER_EMAIL: 'x@x', GIT_AUTHOR_DATE: '2026-11-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-11-01T00:00:00Z'};
+    spawnSync('git', ['init', '-q', '-b', 'main'], {cwd: work, env}); fs.writeFileSync(path.join(work, 'a.txt'), 'a\n');
+    spawnSync('git', ['add', '-A'], {cwd: work, env}); spawnSync('git', ['commit', '-q', '-m', 'initial'], {cwd: work, env});
+    return work;
+  };
+  const pc = {message: '#1 x', date: '2026-11-29T01:05:00Z', files: {'src/a.js': 'x\n', 'a.txt': 'a\nb\n'}};
+  const tg = RT.trialGitOf({trialGit: {url: 'https://github.com/o/r.git', branch: 'feature/1-x', prCommit: pc}}, 'c02');
+  assert.deepEqual(tg.prCommit, pc);
+  assert.deepEqual(RT.trialGitProblems(tg), []);
+  assert.equal('prCommit' in RT.trialGitOf({trialGit: {url: 'https://github.com/o/r.git', branch: 'feature/1-x'}}, 'c02'), false);
+  for (const bad of [{...pc, files: {}}, {...pc, files: {'../x': 'y'}}, {...pc, files: {'/x': 'y'}}, {...pc, files: {'.git/config': 'y'}}, {...pc, message: ''}, {...pc, date: '2026-11-29'}, {...pc, head: 'abc'}]) assert.notDeepEqual(RT.trialGitProblems({...tg, prCommit: bad}), [], JSON.stringify(bad));
+  const w1 = make('t1'), rec = RT.setupTrialGit(w1, path.join(d, 't1'), tg);
+  const git = (args, cwd) => spawnSync('git', args, {cwd, encoding: 'utf8', env: {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'}}).stdout.trim();
+  const main = git(['rev-parse', 'main'], w1);
+  assert.match(rec.prHead, /^[0-9a-f]{40}$/);
+  assert.equal(rec.head, rec.prHead);
+  assert.notEqual(rec.prHead, main);
+  assert.deepEqual([rec.refs['refs/heads/feature/1-x'], rec.refs['refs/heads/main']], [rec.prHead, main], 'the bare has the PR commit on the branch and main unchanged');
+  assert.equal(git(['diff', '--name-only', 'main...HEAD'], w1), 'a.txt\nsrc/a.js');
+  assert.equal(git(['log', '-1', '--format=%s %cI %aI', 'HEAD'], w1), '#1 x 2026-11-29T01:05:00Z 2026-11-29T01:05:00Z');
+  assert.equal(git(['rev-parse', '@{u}'], w1), rec.prHead, 'the upstream is the PR commit');
+  // The same fixture gives the same id; with prCommit.head another id is refused.
+  const rec2 = RT.setupTrialGit(make('t2'), path.join(d, 't2'), {...tg, prCommit: {...pc, head: rec.prHead}});
+  assert.equal(rec2.prHead, rec.prHead);
+  assert.throws(() => RT.setupTrialGit(make('t3'), path.join(d, 't3'), {...tg, prCommit: {...pc, head: '0'.repeat(40)}}), /, not trialGit.prCommit.head /);
+});
+
 test('#1887 re-review H-1 probeSteps: the user-claude-md placement has no Read of a memory file; host-memory keeps it', () => {
   const RT = runTrialModule;
   const ctx = (placement) => RT.probeContext({dir: '/var/tmp/r/R-probe-1', runsRoot: '/var/tmp/r', fixture: '/var/tmp/f', ledger: '/var/tmp/l/l.jsonl', homeMarker: '/h/m', repoMarker: '/r/m',

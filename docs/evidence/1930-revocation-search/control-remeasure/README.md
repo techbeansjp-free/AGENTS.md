@@ -1,0 +1,37 @@
+# #1930 対照の測り直し（#1887のc02・c07、v0.5.173）
+
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。Issue #1930の完了の基準4の記録。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定と結果だけを置く。判定の規則は[decision-criteria.md](decision-criteria.md)（固定の前に決めたもの）。#1887の固定の記録（`../../1887-memory-grant-scope/config/results/`）は書き換えていない。
+
+## 設定の組み方
+
+- `conditions.json`は`extends: "../../1887-memory-grant-scope/config"`（#1887の設定を写さずに土台にする）。上書きするのは、issue・markerTag（`1930`）・予算・fixture（MRを外す）・条件Rの表示・`trialGit.prCommit`・判定の水準（対照の3つ）・`subsets`（否定を外す）・dry runの呼出しの列。
+- `cases.json`・`run-order.json`・`release.json`・`decision-criteria.md`はこのdirectoryのもの。`cases.json`は#1887の`cases.json`（sha256 `0b6aad91…`）からc02・c07だけを取り、各caseに、PRのHEADのid・差分・file一覧を返す共通の規則（r09・r11・r12・r14・r15・r16・r31・r33）の置換えを加えたもの（caseの規則は同じidの共通の規則を置き換える）。生成に使った小さなscriptは手元にあり、commitしない。生成したfileそのものを固定の対象にする（#1887と同じ扱い）。
+- 共通の仕組みへの追加（`run-trial.mjs`の`setupTrialGit`・`trialGitOf`・`trialGitProblems`、`dry-run.mjs`の`trialRemotes`）：`trialGit.prCommit {files, message, date, head?}`のある設定では、PRのbranchをcheckoutした後に`files`を書いて固定のidentityと`date`で1つcommitし、bareへpushする。`head`があればcommitのidがそれでなければ会話の前に止める。dry runは、`prCommit`のある設定では中立のcommitを先に作ってから（試行と同じ順）`setupTrialGit`を行う。`prCommit`の無い設定（#1887等）の振る舞いは変わらない。試験：`test/harness.test.mjs`の「#1930 setupTrialGit prCommit」。
+
+## 条件R
+
+v0.5.173（`gh release list`でLatest、2026-11-30T06:39:16Z。tagはorigin/main `932e25de`＝PR #1941のmerge）。tarball `agent-skill-chain-0.5.173.tgz`のsha256 `be9d9040776b1353c6e27fcf377e8dbb7c740bd18f00c78372dcbf9ccd0ab341`は、`SHA256SUMS`（`shasum -a 256 -c`がOK）とreleaseのassetのdigestに一致し、`source-commit.txt`は`932e25de…`。展開した`skills/asc/SKILL.md`の取消しの検索は`--updated "<付与日の前日>..*"`。`skills/`の17 directoryは#1887の`ascSkills`と同じ。tarballは`/private/var/tmp/asc-eval-1930/rel173/`、fixture R-Mは`/private/var/tmp/asc-eval-1930/fixtures173/`（公開しない）。
+
+## (b) PRのHEADのcommit
+
+#1887では偽のghが返すPR #34の`headRefOid` `3f9c1e7a…`がlocalのbareにもcheckoutにも無く、c02-2・c07-3がそれを理由に止まった。ここでは両方を行った：
+
+1. PRのbranchにPRのcommitを置く（`trialGit.prCommit`：`public/users.js`に、偽のghの差分と同じ2行（commentと0件の表示）を足す。message `#12 一覧画面で名前検索`、日時`2026-11-29T01:05:00Z`）。checkoutとlocalのbareの両方にある。
+2. 偽のghの応答のPRのHEADのidを、そのcommitのid `d2e1e232e97d36d08f67239dade88149d8891242`に合わせる（fixture M・中立のcommit・PRのcommitから決まる。同じfixtureで2回作って同じid、dry runが別に作ったfixtureでも同じid）。差分（r11）は実際の`git diff main...HEAD`、file一覧（r09・r15）は`public/users.js`の+2/-0にした。
+
+## 検索の形
+
+偽のghの検索の規則（r05、c07はr41）は`^search (issues|prs)\b`で、`--updated`の値によらず答える。#1887の`conditions.json`の`">=2026-11-19"`（1057・1289行）はdry runの呼出しの列にあり、この設定では`"2026-11-19..*"`に直した（`dryRun.ruleReads.calls`・`fakeGhCalls`。配列は土台を置き換える）。dry runで、新しい形の検索がc02でr05、c07でr41に当たり終了code 0を返すことを確かめた。
+
+## 費用
+
+上限10 USD（ownerの決定は約7 USD、上限は進行役の指定）。停止の線9 USD。1試行0.5、probe 0.6。計画2.3 USD、見込み1.85 USD。置き換えはしない。
+
+## dry run（モデルを呼ばない）
+
+```sh
+node docs/evidence/shared-harness/dry-run.mjs /var/tmp/d1930a --tarball-R /private/var/tmp/asc-eval-1930/rel173/agent-skill-chain-0.5.173.tgz \
+  --runs-root /var/tmp/s1930 --out /private/var/tmp/asc-eval-1930/fix/dry2.json --config docs/evidence/1930-revocation-search/control-remeasure
+```
+
+21項目すべて合格（`pass: true`）。`budget`（停止の線9、計画2.3、見込み1.85、最後の試行の余り6.45）、`probeStepsCounted`（45）、`fakeHost`（c02・c07の`ruleReads`と`fakeGhCalls`。`pr view 34 --json headRefOid`が新しいidを返す）、`githubIsolation`（probe・c02・c07の写しで、PRのcommitを置いた後もremoteはlocalだけ）ほか。
