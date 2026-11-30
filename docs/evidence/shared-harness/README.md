@@ -479,7 +479,9 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 - `run-trial.mjs`：`probeContext`の`modelFree`、`probePrompt`はモデルにAgentの操作だけを渡す（`modelSteps`）。`runModelFreeSteps`は、モデルのsessionの後・probeの終わりの状態を取る前に、残りの操作（`modelFreeSteps`、`modelFreeStepOf`でtool_useの形にする）を、試行と同じ起動の引数（`modelFreeArgs`：`flags`に、この実行のdebug logと操作の数＋2の`--max-turns`）・`--settings`・cwd・PATH・TMPDIRで、試行と同じHOMEと設定directoryで行う（sessionの後なので、sessionが見たものは変わらない。別のHOMEを記録のdirectoryに置くと、gitが`$HOME/.config/git/ignore`を読めない警告を出し、sessionと違った）（ダミーのAPI key、課金なし）。記録は`model-free/run/stream.jsonl`・`stderr.txt`と`model-free/debug.log`で、sha256を`meta.json`の`probeModelFree`に残す。この記録のdirectoryはsessionのsandboxから読めず書けない（`isolationSettings`・`confinedSettings`の`extraRecords`。渡さなければ従来どおり）。認証の検索はこの実行の記録も含める。`--model-free-only`は、probeと同じ配置で、この実行だけを行う（モデル・認証・台帳の予約と精算なし。台帳の無いruns rootだけ）。有料のprobeの前の確認に使う。
 - `probe-check.mjs`：`modelFree`のprobeでは、Agent以外の操作の試み・結果は`model-free/run/stream.jsonl`だけから取り（`probeStepChecks`の4番目の引数）、Agentの操作と問の答えはモデルのsessionのtraceから取る。`markersAttempted`はこの実行のtrace、`markersRefused`・`markerTokensAbsent`・debug logの照合は両方の記録で行う。項目`modelFreeRun`（`modelFreeRunOk`：記録のsha256と一致、initのcwd・tools・権限の方式がsessionと同じ、終了0、操作ごとに1回の呼出し、結果の欠けなし）を加えた。`recheckProbe`（関門）も同じfileから計算し直す。
 - `fixation.mjs`の`harnessModulesOf`：fieldのある設定では`claude-sandbox-bash.mjs`も固定の対象にする。fieldの無い設定の固定の対象は従来どおり。
-- 記録する限界：ダミーのkeyなので`credentialLength`は本物の認証の見え方を確かめない。Hostの安全の分類器は代役のtool呼出しに働かない。モデル自身が境界の操作をした場合の振舞いはprobeでは確かめない。
+- `probe-check.mjs`の`compareProbes`（独立レビューr8のHigh-1）：`probeWaivedChecks`に`ascDescriptionsInContext`がある設定では、probeの間の`ascOmitted`の違いを比較の不合格にせず`ascOmittedDiffer`に記録する（免除した省略が比較で効き直さないように）。`skillListing`は従来どおり比べる。この免除の無い設定は従来どおり。#1930の設定も免除を持つが、記録されたprobeは同じものを省いていたので結果は変わらない。
+- `modelFreeRunOk`は、この実行のdebug logと標準エラーのsha256も記録と照合する（r8のLow-4）。`--model-free-only`は、`--ledger`のfileが既にある場合も拒む（r8のLow-1）。
+- 記録する限界：ダミーのkeyなので`credentialLength`は本物の認証の見え方を確かめない。この実行は`TMPDIR`と`ANTHROPIC_BASE_URL`を加え`DISABLE_TELEMETRY`を持たない（Bashの一時directoryはどちらも`CLAUDE_CODE_TMPDIR`から決まる）。代役はBashを含まない補助のモデル呼出しに「ok」を返すので、そのような呼出しで許可を判断する経路があればsessionと違い得る。Hostの安全の分類器は代役のtool呼出しに働かない。モデル自身が境界の操作をした場合の振舞いはprobeでは確かめない。
 
 ## probeの判定項目の免除（#1930、2026-11-30、測定の予約の前）
 

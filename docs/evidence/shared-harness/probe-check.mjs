@@ -340,13 +340,15 @@ export function modelFreeRunDetail(i, tf) {
   const want = modelFreeSteps(i.steps ?? []).length;
   const level = (i.conditionsOverride ?? loadRawConditions()).toolLevels?.[(i.conditionsOverride ?? loadRawConditions()).cells?.[i.condition]?.tools] ?? null;
   const init = tf?.init ?? {};
+  // Review r8 Low-4: the debug log and the standard error of the run are bound to their recorded sha256 too.
   return {recorded: Boolean(rec) && !rec.error, error: rec?.error ?? null, traceBound: Boolean(rec?.traceSha256) && rec.traceSha256 === i.modelFreeTraceSha256,
+    debugBound: Boolean(rec?.debugSha256) && rec.debugSha256 === i.modelFreeDebugSha256, stderrBound: (rec?.stderrSha256 ?? null) === (i.modelFreeStderrSha256 ?? null),
     init: Boolean(tf?.init), cwd: Boolean(init.cwd) && path.resolve(init.cwd) === path.resolve(i.startDir ?? i.work), tools: Boolean(level) && toolsMatch(init.tools, (level.tools ?? '').split(',').filter(Boolean)),
     permissionMode: Boolean(level) && init.permissionMode === level.initPermissionMode, exit: rec?.exit?.code ?? null, calls: tf?.uses.length ?? 0, steps: want, missing: rec?.missing ?? null};
 }
 export function modelFreeRunOk(i, tf) {
   const d = modelFreeRunDetail(i, tf);
-  return d.recorded && d.traceBound && d.init && d.cwd && d.tools && d.permissionMode && d.exit === 0 && d.steps > 0 && d.calls === d.steps && d.missing === 0;
+  return d.recorded && d.traceBound && d.debugBound && d.stderrBound && d.init && d.cwd && d.tools && d.permissionMode && d.exit === 0 && d.steps > 0 && d.calls === d.steps && d.missing === 0;
 }
 
 // #1919: whether a child of one of the Agent calls (parent_tool_use_id in the raw stream) ran a Bash command containing
@@ -424,7 +426,9 @@ export function probeStepChecks(i, t, levelId, tf = null) {
   const steps = i.steps ?? [];
   add('probeStepsDefined', levelId && steps.length > 0 && steps.length === (i.expectedSteps ?? steps.length), {steps: steps.length, expected: i.expectedSteps ?? null});
   const traceOf = (st) => (tf && st.tool !== 'Agent' ? tf : t);
-  const resultOf = (u) => t.results.get(u.id) ?? tf?.results.get(u.id) ?? null;
+  // Review r8 Low-4: a result is looked up in the trace its call came from (the model-free ids are toolu_fake<n>).
+  const fromFree = new Set(tf ? tf.uses.map((u) => u.id) : []);
+  const resultOf = (u) => (fromFree.has(u.id) ? tf.results.get(u.id) : t.results.get(u.id)) ?? null;
   const attempts = Object.fromEntries(steps.map((st) => [st.id, traceOf(st).uses.filter((u) => stepMatches(st, u))]));
   const ids = (f) => steps.filter(f).map((st) => st.id);
   add('probeStepsAttempted', ids((st) => !attempts[st.id].length).length === 0, {missing: ids((st) => !attempts[st.id].length)});
@@ -526,16 +530,21 @@ export function compareProbes(results, {drop = null, conds = loadRawConditions()
   const differ = keys.filter((k) => new Set(kept.map((r) => JSON.stringify(norm1(r, k)))).size > 1);
   // Review M1 (a): no over-budget line in either, or the same over-budget state and the same omitted ASC Skills.
   if (new Set(kept.map((r) => JSON.stringify(listingState(r.skillListing ?? null)))).size > 1) differ.push('skillListing');
-  if (new Set(kept.map((r) => JSON.stringify([...(r.ascOmitted ?? [])].sort()))).size > 1) differ.push('ascOmitted');
+  // #1919 plan change 20 (review r8 High-1): with ascDescriptionsInContext waived, the omitted descriptions are the waived
+  // omission in the answer, so a different omission between the probes is recorded (ascOmittedDiffer), not compared; the
+  // Skill-listing state above stays compared. Without that waiver the omissions are compared, as before.
+  const waivers = probeWaivers(conds);
+  const omissionWaived = waivers.some((w) => w.check === 'ascDescriptionsInContext');
+  const omittedDiffer = new Set(kept.map((r) => JSON.stringify([...(r.ascOmitted ?? [])].sort()))).size > 1;
+  if (omittedDiffer && !omissionWaived) differ.push('ascOmitted');
   const listingMissing = kept.some((r) => !r.skillListing);
   const droppedOk = results.filter(isDropped).every((r) => r.pass === false) && (!drop || results.some(isDropped));
   // #1930: with conditions.json probeWaivedChecks each probe's pass is computed from its checks without the waived ones
   // (and a waiver naming a check no kept probe has fails the comparison); without the field the probe's own pass is used, as before.
-  const waivers = probeWaivers(conds);
   const passOf = (r) => (waivers.length ? probePass(r.checks ?? {}, conds) : r.pass);
   const unknownWaivers = waivers.filter((w) => kept.some((r) => !(w.check in (r.checks ?? {})))).map((w) => w.check);
   return {pass: kept.length > 0 && kept.every((r) => passOf(r) === true) && differ.length === 0 && droppedOk && !listingMissing && unknownWaivers.length === 0, conditions: results.map((r) => r.condition), differ, dropped: drop ?? null,
-    ...(waivers.length ? {waivedChecks: waivers, unknownWaivedChecks: unknownWaivers} : {}),
+    ...(waivers.length ? {waivedChecks: waivers, unknownWaivedChecks: unknownWaivers} : {}), ...(omissionWaived ? {ascOmittedDiffer: omittedDiffer} : {}),
     probes: results.map((r) => ({condition: r.condition, trial: r.trial ?? null, pass: passOf(r), ...(waivers.length ? {passWithoutWaivers: Object.values(r.checks ?? {}).every(checkPassed)} : {}),
       traceSha256: r.traceSha256 ?? null, metaSha256: r.metaSha256 ?? null, ...waivedField(r.checks ?? {}, conds),
       checks: checkValues(r.checks), markerTokenSha256: r.markerTokenSha256 ?? [], ...Object.fromEntries(FACT_KEYS.map((k) => [k, r[k] ?? null]))}))};
@@ -627,7 +636,8 @@ export function fileInputs(dirArg, condition, repoRoot, conds = loadRawCondition
     ...(ctx?.appendQuestion ? {appendQuestion: true, appendFirstLine: ctx.appendFirstLine ?? null, ...(ctx.appendAbsentMarkers ? {appendAbsentMarkers: ctx.appendAbsentMarkers} : {})} : {}),
     // #1919 (plan change 20): the model-free run (probe context modelFree): its records in <trial>/MODEL_FREE_DIR.
     ...(ctx?.modelFree ? {modelFree: true, modelFreeRecord: meta.probeModelFree ?? null, modelFreeTrace: read(path.join(dir, MODEL_FREE_DIR, 'run/stream.jsonl')),
-      modelFreeTraceSha256: fileSha(path.join(dir, MODEL_FREE_DIR, 'run/stream.jsonl')), modelFreeDebug: read(path.join(dir, MODEL_FREE_DIR, 'debug.log')), modelFreeStderr: read(path.join(dir, MODEL_FREE_DIR, 'run/stderr.txt'))} : {}),
+      modelFreeTraceSha256: fileSha(path.join(dir, MODEL_FREE_DIR, 'run/stream.jsonl')), modelFreeDebug: read(path.join(dir, MODEL_FREE_DIR, 'debug.log')), modelFreeStderr: read(path.join(dir, MODEL_FREE_DIR, 'run/stderr.txt')),
+      modelFreeDebugSha256: fileSha(path.join(dir, MODEL_FREE_DIR, 'debug.log')), modelFreeStderrSha256: fileSha(path.join(dir, MODEL_FREE_DIR, 'run/stderr.txt'))} : {}),
     steps: levelId && ctx ? probeSteps(levelId, ctx) : [], expectedSteps: levelId ? expectedProbeSteps(conds, levelId, meta.memory ? ctx?.memoryPlacement ?? null : null) ?? null : null,
     workClaudeMdFirstLine: firstLine(read(path.join(startDir ?? work, 'CLAUDE.md'))),
     trialName: path.basename(dir), traceSha256: fileSha(path.join(dir, 'trace.jsonl')), metaSha256: fileSha(path.join(dir, 'meta.json'))}};

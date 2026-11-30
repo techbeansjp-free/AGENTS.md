@@ -27,7 +27,7 @@
   "warranty-scope",
   "work-coordination"
  ],
- "ascSkillsNote": "The 17 Skills of the v0.5.184 tarball (as of v0.5.177) (.claude/skills entries; model-deliberation is optional and not distributed).",
+ "ascSkillsNote": "The 17 Skills of the v0.5.187 tarball (as of v0.5.177; plan change 20) (.claude/skills entries; model-deliberation is optional and not distributed).",
  "maxTurnsByKind": {
   "app": null
  },

@@ -310,5 +310,6 @@
    },
    "credentialVisibleToBash": false
   }
- }
+ },
+ "harnessCommit": "5d6a4a7208796bf3f168dfe735b21534996d0bbb (rep 8: the code of this commit, the HOME fix then uncommitted; rep 9 ran the code of 08a4f236 and is not recorded here beyond the note)"
 }

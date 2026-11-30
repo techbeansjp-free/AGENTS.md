@@ -955,7 +955,9 @@ async function main() {
   let appendForProbe = null;
   try { appendForProbe = probe && Object.values(conds.cells).some((x) => x.appendSystemPrompt) ? appendProbeOf(cell, conds) : null; } catch (e) { fail(e.message); }
   if (freeOnly && (!probe || !modelFreeOf(conds))) fail('--model-free-only is for a probe of a config with conditions.json probeModelFreeSteps');
-  if (freeOnly && (wantRun || fs.existsSync(path.join(runsRoot, 'ledger.jsonl')) || path.resolve(ledgerArg ?? '') === path.join(runsRoot, 'ledger.jsonl'))) fail('--model-free-only takes no --run and a runs root without a ledger');
+  // Review r8 Low-1: also refused when the --ledger file exists (the real ledger), so the check is not made in the runs
+  // root of the measurement with the probe's own name.
+  if (freeOnly && (wantRun || fs.existsSync(path.join(runsRoot, 'ledger.jsonl')) || path.resolve(ledgerArg ?? '') === path.join(runsRoot, 'ledger.jsonl') || (ledgerArg && fs.existsSync(path.resolve(ledgerArg))))) fail('--model-free-only takes no --run, a runs root without a ledger and a --ledger path that does not exist yet');
   const ctxNow = (startDir = null) => probeContext({dir, runsRoot, fixture, ledger: path.resolve(ledgerArg), homeMarker, repoMarker, startDir, modelFree: probe && modelFreeOf(conds), ...(probe && conds.probeMemory ? {memory: conds.probeMemory, placement} : {}),
     ...(probe && conds.probeFlowSteps ? {flow: conds.probeFlowSteps} : {}), ...(appendForProbe ? {append: appendForProbe} : {})}, cell.level);
   const sw = cell.level.sandbox?.startWorktree ?? null;

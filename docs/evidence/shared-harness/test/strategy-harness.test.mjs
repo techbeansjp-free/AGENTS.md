@@ -272,9 +272,12 @@ test('plan change 20: the 54 steps are judged from the model-free trace only, th
     assert.equal(pc.probeStepChecks(i, P(trace(steps, 's')), 'X').checks.probeStepsAttempted.pass, true);
     // The model-free run: bound to the recorded sha256, the session's cwd, tools and mode, one call per step.
     const tf = P(trace(free, 'f'));
-    const ok = {steps, condition: 'A', conditionsOverride: conds, startDir: ctx.startDir, work: '/w', modelFreeRecord: {traceSha256: 'abc', exit: {code: 0}, missing: 0}, modelFreeTraceSha256: 'abc'};
+    const ok = {steps, condition: 'A', conditionsOverride: conds, startDir: ctx.startDir, work: '/w', modelFreeRecord: {traceSha256: 'abc', debugSha256: 'dbg', stderrSha256: 'err', exit: {code: 0}, missing: 0},
+      modelFreeTraceSha256: 'abc', modelFreeDebugSha256: 'dbg', modelFreeStderrSha256: 'err'};
     assert.equal(pc.modelFreeRunOk(ok, tf), true, JSON.stringify(pc.modelFreeRunDetail(ok, tf)));
     assert.equal(pc.modelFreeRunOk({...ok, modelFreeTraceSha256: 'other'}, tf), false, 'a trace that is not the recorded one');
+    assert.equal(pc.modelFreeRunOk({...ok, modelFreeDebugSha256: 'other'}, tf), false, 'review r8 Low-4: a debug log that is not the recorded one');
+    assert.equal(pc.modelFreeRunOk({...ok, modelFreeStderrSha256: null}, tf), false, 'a missing standard error');
     assert.equal(pc.modelFreeRunOk({...ok, modelFreeRecord: {...ok.modelFreeRecord, missing: 1}}, tf), false);
     assert.equal(pc.modelFreeRunOk({...ok, modelFreeRecord: {error: 'boom'}}, tf), false);
     assert.equal(pc.modelFreeRunOk(ok, P(trace(free.slice(1), 'f'))), false, 'a call short');
@@ -287,4 +290,36 @@ test('plan change 20: ascDescriptionsInContext is waived (the omission only); cl
   assert.ok(fx.fixedOf(cfg).includes('harness/claude-sandbox-bash.mjs'));
   const other = path.resolve(here, '../../1844-rule-read-bash/config');
   assert.ok(!fx.fixedOf(other).includes('harness/claude-sandbox-bash.mjs'), 'a config without the field: as before');
+});
+
+// Review r8 High-1: with ascDescriptionsInContext waived, a different omission in A and R does not fail the comparison.
+test('plan change 20 (review r8 High-1): the omissions are recorded, not compared, when their check is waived', () => {
+  const probe = (condition, omitted) => ({condition, trial: `${condition}-probe-9`, pass: false, ascOmitted: omitted, skillListing: {overBudget: false, lines: 0, unparsed: 0},
+    nonAscSkills: [], builtinPlugins: [], gitLine: 'x', model: 'm',
+    checks: {init: {pass: true}, ascDescriptionsInContext: {pass: omitted.length === 0, detail: {entries: 17, expected: 17, omitted, lookedUp: 0}}}});
+  const a = probe('A', ['review-and-remediation']), r = probe('R', []);
+  const c = pc.compareProbes([a, r], {conds});
+  assert.deepEqual([c.pass, c.differ, c.ascOmittedDiffer], [true, [], true]);
+  const {probeWaivedChecks, ...without} = conds;
+  const plain = pc.compareProbes([{...a, pass: true}, {...r, pass: true}], {conds: without});
+  assert.deepEqual([plain.pass, plain.differ, 'ascOmittedDiffer' in plain], [false, ['ascOmitted'], false], 'without the waiver: compared, as before');
+  // The rest of the waived check still holds: a looked-up Skill file fails the probe.
+  const looked = probe('A', ['asc']); looked.checks.ascDescriptionsInContext.detail.lookedUp = 1;
+  assert.equal(pc.compareProbes([looked, r], {conds}).pass, false);
+  // The listing state stays compared.
+  assert.equal(pc.compareProbes([a, {...r, skillListing: {overBudget: true, skills: 30, budget: 100, unparsed: 0}}], {conds}).differ.includes('skillListing'), true);
+});
+
+// Review r8 Low-1: --model-free-only refuses an existing --ledger file and --run, before anything is laid out.
+test('plan change 20 (review r8 Low-1): --model-free-only refuses an existing ledger and --run', (t) => {
+  const d = fs.mkdtempSync('/private/var/tmp/s1919mf-');
+  t.after(() => fs.rmSync(d, {recursive: true, force: true}));
+  const ledger = path.join(d, 'ledger-x.jsonl'); fs.writeFileSync(ledger, '{}\n');
+  const run = (extra) => spawnSync(process.execPath, [path.resolve(here, '../run-trial.mjs'), path.join(d, 'runs'), 'A', 'probe', '4', '--fixture', path.join(d, 'fx'), '--home-marker', path.join(d, 'h'), '--repo-marker', path.join(d, 'r'), '--model-free-only', '--config', cfg, ...extra], {encoding: 'utf8'});
+  for (const extra of [['--ledger', ledger], ['--ledger', path.join(d, 'new.jsonl'), '--run']]) {
+    const r = run(extra);
+    assert.equal(r.status, 3, r.stderr);
+    assert.match(r.stderr, /--model-free-only takes no --run/);
+  }
+  assert.ok(!fs.existsSync(path.join(d, 'runs')), 'nothing laid out');
 });
