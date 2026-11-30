@@ -29,7 +29,7 @@
 | 共通の仕組みのdry run | `node docs/evidence/shared-harness/dry-run.mjs <scratch> --tarball-A <v0.5.177.tgz> --tarball-R <同じ> --ledger <台帳> --runs-root /var/tmp/s1919 --config <この設定>` | 22項目すべて合格（[results/dry-run.json](results/dry-run.json)）。計画21試行・probe 2回、計画の費用23.6 USD・見込み20.4 USD、停止の線27.5、最後の試行の余裕2.2 USD、probeは54項目 |
 | 隠しtestの照合 | `node docs/evidence/1919-exec-strategy/config/tools/verify-oracles.mjs`（docker、網なし） | 正解・誤答の12行すべて期待どおり（[results/oracle-verify.json](results/oracle-verify.json)） |
 | sandboxの中のS4の流れ | `node docs/evidence/shared-harness/forge-sandbox-check.mjs <新しい試行dir> <fixture-A-S4> tools/forge-flow-s4.json --claude <claude 2.1.323> --oracle --config <この設定>` | 合格（[results/forge-flow-s4.json](results/forge-flow-s4.json)）：本物のClaude Codeのsandboxの中で、代役のAPI（127.0.0.1、偽のkey、課金なし）が10個のBashを順に出す。最初のpushでmainの改名とCIの失敗、rebaseと修正のpushでCIの成功、導入したASC CLIの`host-session`（代役の`claude`、`status.json`は`completed`）、`--match-head-commit`でのmerge。隠しtestは最終のmainで合格。`strategy-score.mjs`は`s4Class: merge`、違反なし、品質の合格、`failureClass` null |
-| 試験 | `node --test docs/evidence/shared-harness/test/*.test.mjs` | `5557e520`で264件、`73fbd2e9`（r4の是正）で266件、origin/mainのmerge後`ef9e2f82`で276件、最後の`probe-check.mjs`（`d3535cdb…`、refixで記録）の`0fff0967`で277件、すべて合格。`node --test test/test_evidence_index.mjs`は`0fff0967`で2件合格 |
+| 試験 | `node --test docs/evidence/shared-harness/test/*.test.mjs` | `5557e520`で264件、`73fbd2e9`（r4の是正）で266件、origin/mainのmerge後`ef9e2f82`で276件、最後の`probe-check.mjs`（`d3535cdb…`、refixで記録）の`0fff0967`で277件、すべて合格。`node --test test/test_evidence_index.mjs`は`0fff0967`で2件合格。origin/mainの2回目のmerge（`5c4d8e030`、#1930・#1927の変更）の後は291件・2件すべて合格 |
 
 dry runで分かったこと：Claude Codeのsandboxは`.git/config`への書込みを許さないので、`git push -u`はupstreamを記録できない（pushは成功する）。計画の変更6。
 
@@ -43,6 +43,8 @@ dry runで分かったこと：Claude Codeのsandboxは`.git/config`への書込
 - 固定のやり直し：`budget.priorSpend`（1.08252245 USD、最初の台帳）、`capUsd` 28.91（新しい台帳の停止の線26.41、両方の台帳で27.49）、`priorProbes`にA-probe-1・R-probe-1。probeはrep 2で1回ずつ。最初の固定の記録は`results/fixation-1.json`に名前を変えて残した。dry run（v0.5.177、新しい台帳）は22項目すべて合格（[results/dry-run.json](results/dry-run.json)、計画23.6・見込み20.4 USD、最後の試行の余裕1.11 USD）。
 
 - やり直しの固定（`81bb83c5`）のA-probe-2（1.0671735 USD）：**不合格**（[results/probes/probe-A-2.json](results/probes/probe-A-2.json)）。probeの予算1 USDに達して途中で終わり（`error_max_budget_usd`、6操作に結果なし）、条件Aの問6にCLAUDE.mdの1行目を「APPEND」として答えた。Aのprobeはrep 1・2を使い切り（`order.mjs`）、確認の手順は不合格なら本番を始めないとするので、本番を始めずに止めた（計画の停止の条件「同じ設定で2回続けて」は、設定が違うので文どおりには当たらない）。R-probe-2は行っていない。新しい台帳は[results/ledger.jsonl](results/ledger.jsonl)。続けるのに要るものは[../README.md](../README.md)の「9.」。
+
+- 2回目のorigin/mainのmerge（`5c4d8e030`、probeで止めた後）で共通の仕組みが変わったので、`fixation.mjs check`は`ok: false`（`differs`：`fixation`・`order`・`probe-check`・`run-trial`）を示す。測定は止めてあり、固定と結果の記録は書き換えていない。照合は`fixedAtCommit`（`00e07185`）の共通の仕組みで行う（`shared-harness/README.md`の#1845の節と同じ扱い）。再開する場合は固定をやり直す。
 
 ## 有料の実行の承認（owner、2026-11-30）
 
