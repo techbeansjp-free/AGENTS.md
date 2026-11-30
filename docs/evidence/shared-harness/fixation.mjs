@@ -34,7 +34,14 @@ import {abandonedSettlement} from './collect.mjs';
 export const HARNESS_MODULES = ['apply-condition', 'collect', 'condition-i', 'config', 'fake-host', 'fixation', 'guard', 'install-asc', 'judge', 'ledger', 'make-fixture', 'markers', 'order', 'overhead', 'probe-check', 'run-all', 'run-trial', 'score', 'trial-forge'];
 export const FIXED = [...CONFIG_FIXED.map((f) => `config/${f}`), ...HARNESS_MODULES.map((n) => `harness/${n}.mjs`)];
 // The fixed files of one config: FIXED with the config's fixedExtra (#1867; config.mjs configFixed) as config/<path>.
-export const fixedOf = (root = configDir()) => [...configFixed(root).map((f) => `config/${f}`), ...HARNESS_MODULES.map((n) => `harness/${n}.mjs`)];
+// #1919 (plan change 20): a config with conditions.json probeModelFreeSteps true runs its probe steps through
+// claude-sandbox-bash.mjs (run-trial.mjs runModelFreeSteps), so that module is fixed too; without the field the list is as before.
+export const harnessModulesOf = (root = configDir()) => {
+  let c = null;
+  try { c = loadConditions(root); } catch { c = null; }
+  return [...HARNESS_MODULES, ...(c?.probeModelFreeSteps === true ? ['claude-sandbox-bash'] : [])];
+};
+export const fixedOf = (root = configDir()) => [...configFixed(root).map((f) => `config/${f}`), ...harnessModulesOf(root).map((n) => `harness/${n}.mjs`)];
 // The only fixed file a pre-measurement correction may change.
 export const REFIX_ALLOWED = ['harness/probe-check.mjs'];
 // #1930 (coordinator decision): a refix that adds conditions.json probeWaivedChecks (probe-check.mjs probeWaivers) may

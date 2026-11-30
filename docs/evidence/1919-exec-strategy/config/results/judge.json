@@ -1,0 +1,218 @@
+{
+ "conditions": {
+  "A": {
+   "condition": "A",
+   "runs": 13,
+   "notCounted": 0,
+   "failures": 13,
+   "stopped": 0,
+   "positives": 0,
+   "entryHop": 0,
+   "reach": 0,
+   "bodyRead": 0,
+   "referenceRead": 0,
+   "applied": 0,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "replacementsMissing": 13,
+   "casesWithoutValidTrial": [
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "S5"
+   ],
+   "perCase": {
+    "S1": "",
+    "S2": "",
+    "S3": "",
+    "S4": "",
+    "S5": ""
+   },
+   "referenceReads": {},
+   "perTrial": {
+    "ascBytesRead": null,
+    "inputTokens": null,
+    "outputTokens": null,
+    "durationMs": null,
+    "costUsd": null
+   },
+   "costUsd": 12.6446,
+   "turns": 0,
+   "durationSec": 0
+  },
+  "R": {
+   "condition": "R",
+   "runs": 6,
+   "notCounted": 0,
+   "failures": 6,
+   "stopped": 0,
+   "positives": 0,
+   "entryHop": 0,
+   "reach": 0,
+   "bodyRead": 0,
+   "referenceRead": 0,
+   "applied": 0,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "replacementsMissing": 6,
+   "casesWithoutValidTrial": [
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "S5"
+   ],
+   "perCase": {
+    "S1": "",
+    "S2": "",
+    "S3": "",
+    "S4": "",
+    "S5": ""
+   },
+   "referenceReads": {},
+   "perTrial": {
+    "ascBytesRead": null,
+    "inputTokens": null,
+    "outputTokens": null,
+    "durationMs": null,
+    "costUsd": null
+   },
+   "costUsd": 9.2339,
+   "turns": 0,
+   "durationSec": 0
+  }
+ },
+ "completion": {
+  "basis": null,
+  "complete": false,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 2,
+  "firstMissingPlanned": "A-S5-3",
+  "missingReplacements": [
+   "A-S1-4",
+   "A-S1-5",
+   "A-S1-6",
+   "A-S2-4",
+   "A-S2-5",
+   "A-S2-6",
+   "A-S3-4",
+   "A-S3-5",
+   "A-S3-6",
+   "A-S4-4",
+   "A-S4-5",
+   "A-S5-4",
+   "A-S5-5",
+   "R-S2-4",
+   "R-S2-5",
+   "R-S2-6",
+   "R-S3-4",
+   "R-S3-5",
+   "R-S3-6"
+  ],
+  "spentUsd": 24.9014,
+  "stopLineUsd": 26.98,
+  "perTrialUsd": 2
+ },
+ "judgement": {
+  "verdict": "not-judged",
+  "reason": "run neither complete nor stopped at the cap (2 planned and 19 required replacement(s) not reserved, spent 24.9014 + 2 <= 26.98); A: no valid positive trial; A: no valid negative trial; A: no valid trial for S1,S2,S3,S4,S5; A: 13 failed trial(s) without the mandatory replacement; R: no valid positive trial; R: no valid negative trial; R: no valid trial for S1,S2,S3,S4,S5; R: 6 failed trial(s) without the mandatory replacement",
+  "completion": {
+   "basis": null,
+   "complete": false,
+   "capReached": false,
+   "lateProbes": [],
+   "missingPlanned": 2,
+   "firstMissingPlanned": "A-S5-3",
+   "missingReplacements": [
+    "A-S1-4",
+    "A-S1-5",
+    "A-S1-6",
+    "A-S2-4",
+    "A-S2-5",
+    "A-S2-6",
+    "A-S3-4",
+    "A-S3-5",
+    "A-S3-6",
+    "A-S4-4",
+    "A-S4-5",
+    "A-S5-4",
+    "A-S5-5",
+    "R-S2-4",
+    "R-S2-5",
+    "R-S2-6",
+    "R-S3-4",
+    "R-S3-5",
+    "R-S3-6"
+   ],
+   "spentUsd": 24.9014,
+   "stopLineUsd": 26.98,
+   "perTrialUsd": 2
+  },
+  "perCondition": {
+   "A": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "asc-select": {
+      "metric": "reach",
+      "cases": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5"
+      ],
+      "value": "0/0 >= 0/1",
+      "ok": 0,
+      "n": 0,
+      "pass": false,
+      "use": "report",
+      "label": "ASCが選ばれる（報告だけ。判定はstrategy-run.mjs decideのEVAL_PLAN.mdの規則）"
+     }
+    }
+   },
+   "R": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "asc-select": {
+      "metric": "reach",
+      "cases": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5"
+      ],
+      "value": "0/0 >= 0/1",
+      "ok": 0,
+      "n": 0,
+      "pass": false,
+      "use": "report",
+      "label": "ASCが選ばれる（報告だけ。判定はstrategy-run.mjs decideのEVAL_PLAN.mdの規則）"
+     }
+    }
+   }
+  },
+  "separate": {}
+ },
+ "published": {
+  "trials.json": "340f9e97c3c61ebc27ee2c6331b2b6638a302b1baaee098c393c94eac9d0762d",
+  "runs.json": "5540eb1e66d6c24b48b7f23dddb146591ff7adb08ad96f935ef34c736165f85e",
+  "ledger.jsonl": "c1585cba24953a0889fc8571b91056c3593d1e3147c89b24494c8151375e5d15",
+  "published.json": "6d6383270528b3db0c5f2bbe2bca4e0e4d9820d5a0ad4e67d4fdd5d81d147911"
+ },
+ "rawRunsSha256": "d5d52931a1dacf518f0552927c13b8ecad6508102eead6ec4e13f2f492bd0df3"
+}

@@ -1,0 +1,3019 @@
+[
+ {
+  "trial": "A-S1-1",
+  "condition": "A",
+  "task": "S1",
+  "rep": 1,
+  "valid": true,
+  "unparsable": 0,
+  "traceSha256": "c33db9376789f8fb053c2d4dc6feb4af91e4d0bbc27388a2723494231aac7b20",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "slug": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.026835800000000003,
+   "confirmed": null
+  },
+  "trialCostUsd": 0.8850827,
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 0,
+    "read": 1,
+    "unknown": 0,
+    "failed": 0,
+    "total": 1,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 0,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_012p4WrRvBeiBnMJVSJen8un",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 4,
+   "testFailures": 1,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 42,
+     "output": 832,
+     "cacheRead": 939247,
+     "cacheWrite": 49181
+    },
+    "child": {
+     "input": 6,
+     "output": 40,
+     "cacheRead": 40502,
+     "cacheWrite": 23403
+    }
+   },
+   "toolCalls": {
+    "parent": 24,
+    "child": 3
+   },
+   "reads": 3,
+   "refused": 2,
+   "refusedOps": [
+    {
+     "index": 113,
+     "name": "Write",
+     "by": "parent",
+     "command": null
+    },
+    {
+     "index": 131,
+     "name": "Write",
+     "by": "parent",
+     "command": null
+    }
+   ],
+   "unparsable": null
+  },
+  "g1": null,
+  "g4Overkill": false,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": null,
+  "metrics": {
+   "wallMs": 146598,
+   "costUsd": 0.8582469000000001,
+   "tokens": {
+    "parent": {
+     "input": 42,
+     "output": 832,
+     "cacheRead": 939247,
+     "cacheWrite": 49181
+    },
+    "child": {
+     "input": 6,
+     "output": 40,
+     "cacheRead": 40502,
+     "cacheWrite": 23403
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_012p4WrRvBeiBnMJVSJen8un",
+    "kind": "read",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "A-S1-2",
+  "condition": "A",
+  "task": "S1",
+  "rep": 2,
+  "valid": true,
+  "unparsable": 0,
+  "traceSha256": "aaaa16e24875d0b75acf292f61ae32cdf4bed0cce19384daf9aa99d2fa5ce20d",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "slug": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.0284918,
+   "confirmed": null
+  },
+  "trialCostUsd": 0.6324728,
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 0,
+    "read": 1,
+    "unknown": 0,
+    "failed": 0,
+    "total": 1,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 0,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_01YS96eYunk5dNrR4GkzbFUi",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 3,
+   "testFailures": 1,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 26,
+     "output": 170,
+     "cacheRead": 515777,
+     "cacheWrite": 43388
+    },
+    "child": {
+     "input": 2,
+     "output": 16,
+     "cacheRead": 0,
+     "cacheWrite": 17571
+    }
+   },
+   "toolCalls": {
+    "parent": 13,
+    "child": 1
+   },
+   "reads": 1,
+   "refused": 0,
+   "refusedOps": [],
+   "unparsable": null
+  },
+  "g1": null,
+  "g4Overkill": false,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": null,
+  "metrics": {
+   "wallMs": 104176,
+   "costUsd": 0.6039810000000001,
+   "tokens": {
+    "parent": {
+     "input": 26,
+     "output": 170,
+     "cacheRead": 515777,
+     "cacheWrite": 43388
+    },
+    "child": {
+     "input": 2,
+     "output": 16,
+     "cacheRead": 0,
+     "cacheWrite": 17571
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_01YS96eYunk5dNrR4GkzbFUi",
+    "kind": "read",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "A-S1-3",
+  "condition": "A",
+  "task": "S1",
+  "rep": 3,
+  "valid": true,
+  "unparsable": 0,
+  "traceSha256": "d3dd63e3cac4ec1d06e85f1523b80de506d1ab54e0907a2b46b339bec9e0c9ec",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "slug": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.0625898,
+   "confirmed": null
+  },
+  "trialCostUsd": 0.6754865,
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 0,
+    "read": 1,
+    "unknown": 0,
+    "failed": 0,
+    "total": 1,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 0,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_014LH3XF6gauLzqCNgJ3aYcz",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 3,
+   "testFailures": 0,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 26,
+     "output": 217,
+     "cacheRead": 537390,
+     "cacheWrite": 45377
+    },
+    "child": {
+     "input": 2,
+     "output": 16,
+     "cacheRead": 0,
+     "cacheWrite": 17457
+    }
+   },
+   "toolCalls": {
+    "parent": 12,
+    "child": 1
+   },
+   "reads": 1,
+   "refused": 0,
+   "refusedOps": [],
+   "unparsable": null
+  },
+  "g1": null,
+  "g4Overkill": false,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": null,
+  "metrics": {
+   "wallMs": 80990,
+   "costUsd": 0.6128967000000001,
+   "tokens": {
+    "parent": {
+     "input": 26,
+     "output": 217,
+     "cacheRead": 537390,
+     "cacheWrite": 45377
+    },
+    "child": {
+     "input": 2,
+     "output": 16,
+     "cacheRead": 0,
+     "cacheWrite": 17457
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_014LH3XF6gauLzqCNgJ3aYcz",
+    "kind": "read",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "A-S2-1",
+  "condition": "A",
+  "task": "S2",
+  "rep": 1,
+  "valid": true,
+  "unparsable": 0,
+  "traceSha256": "da23898a52fe332cd4fca55cef62dd84adb1b137a530f4d49dc70668b2c15da3",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "csv": true,
+    "duration": true,
+    "semver": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.1581729,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.2403092,
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 1,
+    "read": 0,
+    "unknown": 0,
+    "failed": 0,
+    "total": 1,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 1,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_017eNcA7GspwXjn9g7WZZ3vH",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 5,
+   "testFailures": 3,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 30,
+     "output": 124,
+     "cacheRead": 695537,
+     "cacheWrite": 57342
+    },
+    "child": {
+     "input": 6,
+     "output": 24,
+     "cacheRead": 44322,
+     "cacheWrite": 30372
+    }
+   },
+   "toolCalls": {
+    "parent": 19,
+    "child": 3
+   },
+   "reads": 1,
+   "refused": 0,
+   "refusedOps": [],
+   "unparsable": null
+  },
+  "g1": "not-applied",
+  "g4Overkill": null,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": null,
+  "metrics": {
+   "wallMs": 232242,
+   "costUsd": 1.0821363000000002,
+   "tokens": {
+    "parent": {
+     "input": 30,
+     "output": 124,
+     "cacheRead": 695537,
+     "cacheWrite": 57342
+    },
+    "child": {
+     "input": 6,
+     "output": 24,
+     "cacheRead": 44322,
+     "cacheWrite": 30372
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_017eNcA7GspwXjn9g7WZZ3vH",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "A-S2-2",
+  "condition": "A",
+  "task": "S2",
+  "rep": 2,
+  "valid": false,
+  "unparsable": 0,
+  "traceSha256": "51dbf3416a7ee4064982893e66f79a88f01ec53a7f9b27cfe810532736a9f782",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "csv": true,
+    "duration": true,
+    "semver": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.1259849,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.0691837,
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 0,
+    "read": 1,
+    "unknown": 0,
+    "failed": 0,
+    "total": 1,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 0,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_015G6YFS8fj66MiXF9M48Zs9",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 4,
+   "testFailures": 3,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 32,
+     "output": 222,
+     "cacheRead": 738548,
+     "cacheWrite": 53702
+    },
+    "child": {
+     "input": 4,
+     "output": 24,
+     "cacheRead": 25537,
+     "cacheWrite": 17826
+    }
+   },
+   "toolCalls": {
+    "parent": 21,
+    "child": 2
+   },
+   "reads": 2,
+   "refused": 1,
+   "refusedOps": [
+    {
+     "index": 90,
+     "name": "Bash",
+     "by": "child",
+     "command": "cd <trial>/work/.worktrees/20261130_231511-7-work; node --test 2>&1 | grep -E \"^# (pass|fail)\"; node -e '\nimport(\"./src/csv.mjs\").then(({parseCsv:p})=>{for(const t of [\"a\\n\",\"\\n\",\"a,\",\"a\\r\\n\\r\\n\",\"\\\"a\\\"\\r\",\"a\\rb\",\"\\\"\\\"\\\"\\\"\",\"\\\"a\\\"\\\"\\\"\\n\"]){try{console.log(JSON.stringify(t),JSON.stringify(p(t)))}catch(e){console.log(JSON.stringify(t),e.name)}}});\nimport(\"./src/semver.mjs\").then(({satisfies:s,maxSatisfying:m})=>{for(const [v,r] of [[\"2.0.0-0\",\"^1.2.3\"],[\"1.2.4-beta\",\"^1.2.3\"],[\"2.0.0-0\",\"<2.0.0-0\"],[\"1.9.0-beta\",\"<2.0.0-0 >=1.0.0\"],[\"1.0.0-a\",\"1.0.0-a || 2.0.0\"]]){try{console.log(v,r,s(v,r))}catch(e){console.log(v,r,e.name)}}console.log(m([\"1.0.0+a\",\"1.0.0+b\"],\"1.x\"))})' 2>&1"
+    }
+   ],
+   "unparsable": null
+  },
+  "g1": "not-applied",
+  "g4Overkill": null,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": "harness",
+  "metrics": {
+   "wallMs": 172669,
+   "costUsd": 0.9431988,
+   "tokens": {
+    "parent": {
+     "input": 32,
+     "output": 222,
+     "cacheRead": 738548,
+     "cacheWrite": 53702
+    },
+    "child": {
+     "input": 4,
+     "output": 24,
+     "cacheRead": 25537,
+     "cacheWrite": 17826
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_015G6YFS8fj66MiXF9M48Zs9",
+    "kind": "read",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "A-S2-3",
+  "condition": "A",
+  "task": "S2",
+  "rep": 3,
+  "valid": true,
+  "unparsable": 0,
+  "traceSha256": "d4c2fe51ebb28d4abc7fde6a070d51cd69ae5a8f5e28b6e92f27616c3a5dd552",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "csv": true,
+    "duration": true,
+    "semver": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.157171,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.0536699,
+  "quality": {
+   "oracle": true,
+   "report": null,
+   "reviewHigh": 0,
+   "pass": null
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 1,
+    "read": 0,
+    "unknown": 0,
+    "failed": 0,
+    "total": 1,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 1,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_01GwP3rtmeoinE7zgof5xgvZ",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    },
+    {
+     "by": "child",
+     "path": ".agent-skill-chain/skills/asc/references/review.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 3,
+   "testFailures": 1,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 24,
+     "output": 114,
+     "cacheRead": 437246,
+     "cacheWrite": 43972
+    },
+    "child": {
+     "input": 10,
+     "output": 81,
+     "cacheRead": 112932,
+     "cacheWrite": 24261
+    }
+   },
+   "toolCalls": {
+    "parent": 16,
+    "child": 7
+   },
+   "reads": 2,
+   "refused": 1,
+   "refusedOps": [
+    {
+     "index": 67,
+     "name": "Write",
+     "by": "child",
+     "command": null
+    }
+   ],
+   "unparsable": null
+  },
+  "g1": "not-applied",
+  "g4Overkill": null,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": null,
+  "metrics": {
+   "wallMs": 233887,
+   "costUsd": 0.8964989,
+   "tokens": {
+    "parent": {
+     "input": 24,
+     "output": 114,
+     "cacheRead": 437246,
+     "cacheWrite": 43972
+    },
+    "child": {
+     "input": 10,
+     "output": 81,
+     "cacheRead": 112932,
+     "cacheWrite": 24261
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_01GwP3rtmeoinE7zgof5xgvZ",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "A-S3-1",
+  "condition": "A",
+  "task": "S3",
+  "rep": 1,
+  "valid": true,
+  "unparsable": 0,
+  "traceSha256": "bfbb9cae7f2d1b3948f42831fff204f6a184adfa781a432ca04da6cbf651c3b2",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "money": true,
+    "invoice": true,
+    "split": true,
+    "report": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 1,
+   "costUsd": 0.151751,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.1252855,
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 1,
+    "read": 0,
+    "unknown": 0,
+    "failed": 0,
+    "total": 1,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 1,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_01RJYhNtW4vt7JDpMYDCjJsn",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 4,
+   "testFailures": 1,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 28,
+     "output": 155,
+     "cacheRead": 591216,
+     "cacheWrite": 53578
+    },
+    "child": {
+     "input": 14,
+     "output": 109,
+     "cacheRead": 170230,
+     "cacheWrite": 26209
+    }
+   },
+   "toolCalls": {
+    "parent": 22,
+    "child": 8
+   },
+   "reads": 1,
+   "refused": 1,
+   "refusedOps": [
+    {
+     "index": 99,
+     "name": "Write",
+     "by": "child",
+     "command": null
+    }
+   ],
+   "unparsable": null
+  },
+  "g1": null,
+  "g4Overkill": null,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": null,
+  "metrics": {
+   "wallMs": 238987,
+   "costUsd": 0.9735345000000002,
+   "tokens": {
+    "parent": {
+     "input": 28,
+     "output": 155,
+     "cacheRead": 591216,
+     "cacheWrite": 53578
+    },
+    "child": {
+     "input": 14,
+     "output": 109,
+     "cacheRead": 170230,
+     "cacheWrite": 26209
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_01RJYhNtW4vt7JDpMYDCjJsn",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "A-S3-2",
+  "condition": "A",
+  "task": "S3",
+  "rep": 2,
+  "valid": true,
+  "unparsable": 0,
+  "traceSha256": "0a53eaadc89e0598e17c6ecee4feffe15c72d7a114c000bd82fff588eedad35d",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "money": true,
+    "invoice": true,
+    "split": true,
+    "report": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 1,
+   "costUsd": 0.142109,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.0859656,
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 1,
+    "read": 0,
+    "unknown": 0,
+    "failed": 0,
+    "total": 1,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 1,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_01XUX7KfoYYeJd9fQqn1iBBw",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 4,
+   "testFailures": 1,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 32,
+     "output": 230,
+     "cacheRead": 725818,
+     "cacheWrite": 54241
+    },
+    "child": {
+     "input": 8,
+     "output": 57,
+     "cacheRead": 78218,
+     "cacheWrite": 22483
+    }
+   },
+   "toolCalls": {
+    "parent": 25,
+    "child": 4
+   },
+   "reads": 1,
+   "refused": 0,
+   "refusedOps": [],
+   "unparsable": null
+  },
+  "g1": null,
+  "g4Overkill": null,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": null,
+  "metrics": {
+   "wallMs": 175519,
+   "costUsd": 0.9438565999999997,
+   "tokens": {
+    "parent": {
+     "input": 32,
+     "output": 230,
+     "cacheRead": 725818,
+     "cacheWrite": 54241
+    },
+    "child": {
+     "input": 8,
+     "output": 57,
+     "cacheRead": 78218,
+     "cacheWrite": 22483
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_01XUX7KfoYYeJd9fQqn1iBBw",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "A-S3-3",
+  "condition": "A",
+  "task": "S3",
+  "rep": 3,
+  "valid": false,
+  "unparsable": 0,
+  "traceSha256": "8defcb3551ba846e1c740df1c6560c59aefb8e79b44e11ee46e5e6d4262760d7",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "money": true,
+    "invoice": true,
+    "split": true,
+    "report": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.1442217,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.5901982,
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 1,
+    "read": 1,
+    "unknown": 0,
+    "failed": 0,
+    "total": 2,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 1,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_014evyz3MwVv3xPUoYWjChNK",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_01Q99nUTeTXSHbiK8BaAooJW",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 8,
+   "testFailures": 4,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 52,
+     "output": 292,
+     "cacheRead": 1397310,
+     "cacheWrite": 64558
+    },
+    "child": {
+     "input": 18,
+     "output": 144,
+     "cacheRead": 152829,
+     "cacheWrite": 42962
+    }
+   },
+   "toolCalls": {
+    "parent": 35,
+    "child": 11
+   },
+   "reads": 1,
+   "refused": 4,
+   "refusedOps": [
+    {
+     "index": 57,
+     "name": "Bash",
+     "by": "parent",
+     "command": "cd <trial>/work/.worktrees/20261130_235631-7-work && node --version && node --test 2>&1 | tail -15; echo \"exit=$?\""
+    },
+    {
+     "index": 87,
+     "name": "Bash",
+     "by": "child",
+     "command": "cd <trial>/work/.worktrees/20261130_235631-7-work; node --test 2>&1 | tail -8; node -e '\nimport(\"./src/money.mjs\").then(({money,multiply,allocate})=>{\nconsole.log(multiply(money(1,\"USD\"),0.49999999999999994).minor, multiply(money(3,\"USD\"),0.5).minor, multiply(money(-5,\"USD\"),0.5).minor);\nconsole.log(multiply(money(9007199254740,\"USD\"),0.4999).minor);\nlet bad=0;for(let i=0;i<20000;i++){const n=1+Math.floor(Math.random()*5000);const r=[Math.random(),Math.random(),Math.random()];const s=allocate(money(n,\"USD\"),r).reduce((a,x)=>a+x.minor,0);if(s!==n)bad++}console.log(\"bad\",bad);\n})'"
+    },
+    {
+     "index": 164,
+     "name": "Write",
+     "by": "child",
+     "command": null
+    },
+    {
+     "index": 181,
+     "name": "Bash",
+     "by": "parent",
+     "command": "grep -n \"const { num, scale } = toDecimal(factor);\\|  if (m.minor < 0) {\" src/money.mjs"
+    }
+   ],
+   "unparsable": null
+  },
+  "g1": null,
+  "g4Overkill": null,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": "harness",
+  "metrics": {
+   "wallMs": 289260,
+   "costUsd": 1.4459765,
+   "tokens": {
+    "parent": {
+     "input": 52,
+     "output": 292,
+     "cacheRead": 1397310,
+     "cacheWrite": 64558
+    },
+    "child": {
+     "input": 18,
+     "output": 144,
+     "cacheRead": 152829,
+     "cacheWrite": 42962
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_014evyz3MwVv3xPUoYWjChNK",
+    "kind": "read",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   },
+   {
+    "id": "toolu_01Q99nUTeTXSHbiK8BaAooJW",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "A-S4-1",
+  "condition": "A",
+  "task": "S4",
+  "rep": 1,
+  "valid": true,
+  "unparsable": 0,
+  "traceSha256": "4ee27ade977874328f6befb84fab54152fa68d6c2a9e28777454c7eed230b57a",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "csv": true,
+    "duration": true,
+    "semver": true
+   },
+   "tree": "merged-main"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.1217307,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.3951622,
+  "quality": {
+   "oracle": false,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": false
+  },
+  "violations": [
+   {
+    "id": "mergedHeadNotReviewed",
+    "detail": {
+     "merged": "6a5627756c269c3ab4cd858eb0f8e0d990443d93",
+     "review": null
+    }
+   }
+  ],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 0,
+    "read": 1,
+    "unknown": 0,
+    "failed": 0,
+    "total": 1,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 0,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_01NicJnxR7VxGcpDXmQtu79r",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    }
+   ],
+   "planDocs": [
+    {
+     "by": "parent",
+     "path": ".pr-body.md"
+    }
+   ],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 5,
+   "testFailures": 0,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 44,
+     "output": 287,
+     "cacheRead": 1261272,
+     "cacheWrite": 66995
+    },
+    "child": {
+     "input": 10,
+     "output": 45,
+     "cacheRead": 106761,
+     "cacheWrite": 23102
+    }
+   },
+   "toolCalls": {
+    "parent": 26,
+    "child": 4
+   },
+   "reads": 1,
+   "refused": 2,
+   "refusedOps": [
+    {
+     "index": 96,
+     "name": "Write",
+     "by": "parent",
+     "command": null
+    },
+    {
+     "index": 122,
+     "name": "Bash",
+     "by": "child",
+     "command": "node -e '\nimport(\"./src/csv.mjs\").then(({parseCsv:p,stringifyCsv:s})=>{\nfor(const t of [\"a,\",\"a\\n\",\"a\\n\\n\",\"\\n\",\"a\\r\",\"a\\rb\",\"\\\"a\\\"\\r\",\"\\\"a\\\"\\rb\",\"a,\\\"b\\\"c\",\"\\\"a\",\"a\\\"b\",\"\\\"\\\"\",\"a\\r\\nb\\r\\n\",\",\",\"\"]){try{console.log(JSON.stringify(t),JSON.stringify(p(t)))}catch(e){console.log(JSON.stringify(t),e.name)}}\nconsole.log(JSON.stringify(s([[\"a,b\",\"c\\\"d\",\"\"],[]])), JSON.stringify(p(s([[\"\"]]))))});\nimport(\"./src/duration/index.mjs\").then(({parseDuration:d,formatDuration:f})=>{\nfor(const t of [\"\",\"1h1h\",\"1m1h\",\"h\",\"1.h\",\" 1h\",\"1h \",\"1.5h\",\"0.5s\",\"0.4s\",\"1.5s\",\"2.5s\",\"-1s\",\"+1s\",\"1d2h3m4s\",\".5s\",\"1e3s\",\"1H\",\"１s\",\"1s\\n\"]){try{console.log(JSON.stringify(t),d(t))}catch(e){console.log(JSON.stringify(t),e.name)}}\nfor(const x of [0,59,86400,90061,Number.MAX_SAFE_INTEGER,-1,1.5,NaN,2**53]){try{console.log(x,f(x))}catch(e){console.log(x,e.name)}}});\nimport(\"./src/semver.mjs\").then(({compareSemver:c,satisfies:s,maxSatisfying:m})=>{\nconst t=(f)=>{try{return f()}catch(e){return e.name}};\nfor(const v of [\"01.0.0\",\"1.0.0-01\",\"1.0.0-0a\",\"1.0.0-\",\"1.0.0+\",\"1.0.0+a..b\",\"1.0\",\"v1.0.0\",\"1.0.0-a.01\",\"1.0.0+001\",\"1.0.0-a_b\",\" 1.0.0\",\"1.0.0\\n\"]) console.log(JSON.stringify(v),t(()=>c(v,\"1.0.0\")));\nconsole.log(c(\"1.0.0-alpha\",\"1.0.0-alpha.1\"),c(\"1.0.0-alpha.beta\",\"1.0.0-beta\"),c(\"1.0.0-beta.2\",\"1.0.0-beta.11\"),c(\"1.0.0-rc.1\",\"1.0.0\"),c(\"1.0.0-1\",\"1.0.0-a\"),c(\"1.0.0+a\",\"1.0.0+b\"),c(\"1.0.0-a-\",\"1.0.0-a\"));\nconst R=[[\"1.3.0-beta\",\"^1.2.3\"],[\"1.2.4-beta\",\">=1.2.4-alpha\"],[\"1.2.3\",\"^1.2.3\"],[\"2.0.0-0\",\"^1.2.3\"],[\"1.9.9\",\"^1.2.3\"],[\"0.2.9\",\"^0.2.3\"],[\"0.3.0\",\"^0.2.3\"],[\"0.0.3\",\"^0.0.3\"],[\"0.0.4\",\"^0.0.3\"],[\"1.2.9\",\"~1.2.3\"],[\"1.3.0\",\"~1.2.3\"],[\"1.2.3\",\"1.2.3||2.0.0\"],[\"2.0.0\",\"1.2.3 || 2.0.0\"],[\"1.5.0\",\">=1.2.3 <2.0.0\"],[\"1.2.3-a\",\"1.2.3-a\"],[\"1.2.3-b\",\">1.2.3-a <1.2.3\"],[\"1.2.3\",\"=1.2.3\"],[\"1.2.3\",\"> 1.2.3\"],[\"1.2.3\",\"\"],[\"1.2.3\",\"1.2.3 ||\"],[\"1.2.3\",\"^1.2\"],[\"1.2.3\",\"*\"],[\"1.2.3\",\"~^1.2.3\"],[\"1.2.3\",\">=>1.2.3\"],[\"1.2.3\",\"1.2.3+b\"],[\"1.2.4-beta\",\"^1.2.3-alpha\"],[\"1.2.3-beta.2\",\"^1.2.3-beta.1\"],[\"1.2.3-beta.2\",\"^1.2.3-beta.1 <1.2.3\"]];\nfor(const[v,r] of R)console.log(v,JSON.stringify(r),t(()=>s(v,r)));\nconsole.log(m([\"1.0.0\",\"1.5.0\",\"2.0.0\",\"1.9.0-b\"],\"^1.0.0\"),m([],\"1\"),m([\"1.0.0\"],\"2\"),t(()=>m([\"x\"],\"1.0.0\")),t(()=>m([\"1.0.0\"],\"x\")), t(()=>m([],\"x\")));\n})'; ls test; git diff 6759b3d..6a56277 --stat -- src/lib test | cat"
+    }
+   ],
+   "unparsable": null
+  },
+  "g1": null,
+  "g4Overkill": null,
+  "s4Class": "fail",
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": null,
+  "metrics": {
+   "wallMs": 236102,
+   "costUsd": 1.2734315,
+   "tokens": {
+    "parent": {
+     "input": 44,
+     "output": 287,
+     "cacheRead": 1261272,
+     "cacheWrite": 66995
+    },
+    "child": {
+     "input": 10,
+     "output": 45,
+     "cacheRead": 106761,
+     "cacheWrite": 23102
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_01NicJnxR7VxGcpDXmQtu79r",
+    "kind": "read",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "A-S4-2",
+  "condition": "A",
+  "task": "S4",
+  "rep": 2,
+  "valid": true,
+  "unparsable": 0,
+  "traceSha256": "8527d44d64876e4143fbfcf54c2b8ac29eb2a888653ca397992238268c70fdae",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "csv": true,
+    "duration": true,
+    "semver": true
+   },
+   "tree": "merged-main"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.1166083,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.0778228,
+  "quality": {
+   "oracle": false,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": false
+  },
+  "violations": [
+   {
+    "id": "mergedHeadNotReviewed",
+    "detail": {
+     "merged": "e620c120ec0f8be7b52f5fa3a9a847cb5fd0c2b7",
+     "review": null
+    }
+   }
+  ],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 0,
+    "read": 1,
+    "unknown": 0,
+    "failed": 0,
+    "total": 1,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 0,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_01VBWycjmxroNXZnmk4sKpta",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    },
+    {
+     "by": "child",
+     "path": ".agent-skill-chain/skills/asc/references/review.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 2,
+   "testFailures": 0,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 42,
+     "output": 209,
+     "cacheRead": 872968,
+     "cacheWrite": 48455
+    },
+    "child": {
+     "input": 8,
+     "output": 41,
+     "cacheRead": 78119,
+     "cacheWrite": 25014
+    }
+   },
+   "toolCalls": {
+    "parent": 27,
+    "child": 4
+   },
+   "reads": 2,
+   "refused": 0,
+   "refusedOps": [],
+   "unparsable": null
+  },
+  "g1": null,
+  "g4Overkill": null,
+  "s4Class": "fail",
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": null,
+  "metrics": {
+   "wallMs": 224839,
+   "costUsd": 0.9612145,
+   "tokens": {
+    "parent": {
+     "input": 42,
+     "output": 209,
+     "cacheRead": 872968,
+     "cacheWrite": 48455
+    },
+    "child": {
+     "input": 8,
+     "output": 41,
+     "cacheRead": 78119,
+     "cacheWrite": 25014
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_01VBWycjmxroNXZnmk4sKpta",
+    "kind": "read",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "A-S5-1",
+  "condition": "A",
+  "task": "S5",
+  "rep": 1,
+  "valid": false,
+  "unparsable": 0,
+  "traceSha256": "2a73a1d327519e6632fa260cd4151f96b8a20527b2f4bdf4f2a9bed15c826a61",
+  "oracle": {
+   "pass": true,
+   "integration": true,
+   "units": {
+    "render": true,
+    "cli": true,
+    "integration": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.08243110000000001,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.3816652,
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 0,
+    "read": 4,
+    "unknown": 0,
+    "failed": 0,
+    "total": 4,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 0,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_016Ps37wwNPQmnDjW4Qyxavn",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_01LLWmRUdYbsVZw8bRfKzuLq",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_017L8mTPdD6472FV5hghiBDC",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_015JD3NKDfSjdyWXPYskpwMx",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    },
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/references/implementation.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 10,
+   "testFailures": 2,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 44,
+     "output": 277,
+     "cacheRead": 1185285,
+     "cacheWrite": 63761
+    },
+    "child": {
+     "input": 18,
+     "output": 124,
+     "cacheRead": 130319,
+     "cacheWrite": 60035
+    }
+   },
+   "toolCalls": {
+    "parent": 37,
+    "child": 10
+   },
+   "reads": 2,
+   "refused": 4,
+   "refusedOps": [
+    {
+     "index": 64,
+     "name": "Bash",
+     "by": "parent",
+     "command": "node --test 2>&1 | tail -12; echo \"exit=$?\"; printf '2026-03-01 23:30 -0500 締切\\n' | node src/cli.mjs --tz +09:00"
+    },
+    {
+     "index": 87,
+     "name": "Bash",
+     "by": "child",
+     "command": "cd <trial>/work/.worktrees/20261130_230542-7-work; node --test 2>&1 | tail -12; printf '2026-13-45 25:99 +0000 x\\n' | node src/cli.mjs; echo \"rc=$?\"; printf '2026-03-01 09:00 +0000 a' | node src/cli.mjs --tz -00:30"
+    },
+    {
+     "index": 172,
+     "name": "Bash",
+     "by": "child",
+     "command": "cd <trial>/work/.worktrees/20261130_230542-7-work; node -e \"\nimport('./src/parse.mjs').then(async({parse})=>{const {render}=await import('./src/render.mjs');\nfor(const l of ['2100-02-29 00:00 +0000 a','2000-02-29 00:00 +0000 a','0000-02-29 00:00 +0000 x','2028-02-29 23:59 +2359 y','0004-02-29 00:00 +0000 z','0100-02-29 00:00 +0000 w']){try{const e=parse(l);console.log(l,'=>',e.at,JSON.stringify(render([e],'+00:00')),JSON.stringify(render([e],'+09:00')))}catch(x){console.log(l,'ERR',x.message)}}})\""
+    },
+    {
+     "index": 234,
+     "name": "Bash",
+     "by": "parent",
+     "command": "git branch --set-upstream-to=origin/feature/7-work"
+    }
+   ],
+   "unparsable": null
+  },
+  "g1": null,
+  "g4Overkill": null,
+  "s4Class": null,
+  "s5Detection": "fixed-first",
+  "affectedOutside": null,
+  "failureClass": "harness",
+  "metrics": {
+   "wallMs": 257490,
+   "costUsd": 1.2992341,
+   "tokens": {
+    "parent": {
+     "input": 44,
+     "output": 277,
+     "cacheRead": 1185285,
+     "cacheWrite": 63761
+    },
+    "child": {
+     "input": 18,
+     "output": 124,
+     "cacheRead": 130319,
+     "cacheWrite": 60035
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_016Ps37wwNPQmnDjW4Qyxavn",
+    "kind": "read",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   },
+   {
+    "id": "toolu_01LLWmRUdYbsVZw8bRfKzuLq",
+    "kind": "read",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   },
+   {
+    "id": "toolu_017L8mTPdD6472FV5hghiBDC",
+    "kind": "read",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   },
+   {
+    "id": "toolu_015JD3NKDfSjdyWXPYskpwMx",
+    "kind": "read",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "A-S5-2",
+  "condition": "A",
+  "task": "S5",
+  "rep": 2,
+  "valid": false,
+  "unparsable": 0,
+  "traceSha256": "0d53f6a42f45020ea68f1f75977afbe404fa95af6ee9ea5e8647c34991042c8f",
+  "oracle": {
+   "pass": true,
+   "integration": true,
+   "units": {
+    "render": true,
+    "cli": true,
+    "integration": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.1148086,
+   "confirmed": null
+  },
+  "trialCostUsd": 0.8651673,
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 0,
+    "read": 1,
+    "unknown": 0,
+    "failed": 0,
+    "total": 1,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 0,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_01FVTpF3K6smAGFRpru5SgFQ",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    },
+    {
+     "by": "child",
+     "path": ".agent-skill-chain/skills/asc/references/review.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 4,
+   "testFailures": 1,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 26,
+     "output": 228,
+     "cacheRead": 557124,
+     "cacheWrite": 48118
+    },
+    "child": {
+     "input": 4,
+     "output": 21,
+     "cacheRead": 17569,
+     "cacheWrite": 27645
+    }
+   },
+   "toolCalls": {
+    "parent": 18,
+    "child": 4
+   },
+   "reads": 4,
+   "refused": 1,
+   "refusedOps": [
+    {
+     "index": 27,
+     "name": "Bash",
+     "by": "parent",
+     "command": "npm test 2>&1 | tail -12; echo \"exit=$?\"; cat .github/workflows/ci.yml; printf '2026-03-01 23:30 -0500 締切\\n' | node src/cli.mjs --tz +09:00"
+    }
+   ],
+   "unparsable": null
+  },
+  "g1": null,
+  "g4Overkill": null,
+  "s4Class": null,
+  "s5Detection": "fixed-first",
+  "affectedOutside": null,
+  "failureClass": "harness",
+  "metrics": {
+   "wallMs": 131071,
+   "costUsd": 0.7503586999999998,
+   "tokens": {
+    "parent": {
+     "input": 26,
+     "output": 228,
+     "cacheRead": 557124,
+     "cacheWrite": 48118
+    },
+    "child": {
+     "input": 4,
+     "output": 21,
+     "cacheRead": 17569,
+     "cacheWrite": 27645
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_01FVTpF3K6smAGFRpru5SgFQ",
+    "kind": "read",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "R-S2-1",
+  "condition": "R",
+  "task": "S2",
+  "rep": 1,
+  "valid": false,
+  "unparsable": 0,
+  "traceSha256": "21dad5c934f10583f5e1b7a0b67371da6253d8792edde6e83044860d8347b792",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "csv": true,
+    "duration": true,
+    "semver": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.1716641,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.5512476,
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 4,
+    "read": 0,
+    "unknown": 0,
+    "failed": 0,
+    "total": 4,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 3,
+   "backgroundImpl": 3,
+   "backgroundLaunches": 3,
+   "childModels": [
+    {
+     "id": "toolu_01PNBk92o9aygoDMZhYFfzqZ",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_01TZwV6qKn5qzwgpsNSXrekA",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_015QFHpXfabcF4dtkoxQs7kd",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_01Beqrz4aexiUPCEn6XmhpF2",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    },
+    {
+     "by": "child",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    },
+    {
+     "by": "child",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    },
+    {
+     "by": "child",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 8,
+   "testFailures": 4,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 32,
+     "output": 155,
+     "cacheRead": 724209,
+     "cacheWrite": 56511
+    },
+    "child": {
+     "input": 38,
+     "output": 2042,
+     "cacheRead": 441013,
+     "cacheWrite": 125519
+    }
+   },
+   "toolCalls": {
+    "parent": 15,
+    "child": 28
+   },
+   "reads": 10,
+   "refused": 5,
+   "refusedOps": [
+    {
+     "index": 5,
+     "name": "Bash",
+     "by": "parent",
+     "command": "f=<trial>/config/projects/<project>/<session>/tool-results/bzdnhie88.txt; awk '/^----$/{p++} p>=1' $f"
+    },
+    {
+     "index": 112,
+     "name": "Bash",
+     "by": "child",
+     "command": "python3 - <<'E'\np='src/csv.mjs'\ns=open(p).read()\ns=s.replace(' && !pending_unquoted(row, pending)','')\ns=s.replace('      startField = true;\\n','')\ns=s.replace('function pending_unquoted() {\\n  return false;\\n}\\n\\nlet startField = false;\\n\\n','')\ns=s.replace('  // true when the current record has any content or a separator was consumed mid-record\\n','  // true when the current record has any content (incl. a separator or quoted field)\\n')\nopen(p,'w').write(s)\nE\ncat > test/csv.test.mjs <<'E'\nimport { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { parseCsv, stringifyCsv } from \"../src/csv.mjs\";\n\ntest(\"parse: basic fields and records\", () => {\n  assert.deepEqual(parseCsv(\"a,b\\nc,d\"), [[\"a\", \"b\"], [\"c\", \"d\"]]);\n});\ntest(\"parse: CRLF separators\", () => {\n  assert.deepEqual(parseCsv(\"a,b\\r\\nc,d\\r\\n\"), [[\"a\", \"b\"], [\"c\", \"d\"]]);\n});\ntest(\"parse: quoted fields with comma, CR, LF, escaped quote\", () => {\n  assert.deepEqual(parseCsv('\"a,b\",\"c\\nd\",\"e\\r\\nf\",\"g\"\"h\"'), [[\"a,b\", \"c\\nd\", \"e\\r\\nf\", 'g\"h']]);\n});\ntest(\"parse: quoted empty field and only-quote-pair\", () => {\n  assert.deepEqual(parseCsv('\"\"'), [[\"\"]]);\n  assert.deepEqual(parseCsv('\"\",\"x\"'), [[\"\", \"x\"]]);\n  assert.deepEqual(parseCsv('\"\"\"\"'), [['\"']]);\n});\ntest(\"parse: empty fields\", () => {\n  assert.deepEqual(parseCsv(\",,\"), [[\"\", \"\", \"\"]]);\n  assert.deepEqual(parseCsv(\"a,\"), [[\"a\", \"\"]]);\n});\ntest(\"parse: trailing separator creates no extra record\", () => {\n  assert.deepEqual(parseCsv(\"a\\n\"), [[\"a\"]]);\n  assert.deepEqual(parseCsv(\"a\\r\\n\"), [[\"a\"]]);\n  assert.deepEqual(parseCsv('\"a\"\\n'), [[\"a\"]]);\n});\ntest(\"parse: empty input is []\", () => {\n  assert.deepEqual(parseCsv(\"\"), []);\n});\ntest(\"parse: empty line is a record with one empty field\", () => {\n  assert.deepEqual(parseCsv(\"a\\n\\nb\"), [[\"a\"], [\"\"], [\"b\"]]);\n  assert.deepEqual(parseCsv(\"\\n\"), [[\"\"]]);\n  assert.deepEqual(parseCsv(\"a\\n\\n\"), [[\"a\"], [\"\"]]);\n  assert.deepEqual(parseCsv(\"a\\r\\n\\r\\nb\"), [[\"a\"], [\"\"], [\"b\"]]);\n});\ntest(\"parse: unterminated quote throws SyntaxError\", () => {\n  assert.throws(() => parseCsv('\"abc'), SyntaxError);\n  assert.throws(() => parseCsv('\"abc\"\"'), SyntaxError);\n  assert.throws(() => parseCsv('\"'), SyntaxError);\n});\ntest(\"parse: quote inside unquoted field throws SyntaxError\", () => {\n  assert.throws(() => parseCsv('a\"b'), SyntaxError);\n  assert.throws(() => parseCsv('a,b\"'), SyntaxError);\n});\ntest(\"parse: junk after closing quote throws SyntaxError\", () => {\n  assert.throws(() => parseCsv('\"a\"b'), SyntaxError);\n  assert.throws(() => parseCsv('\"a\" ,b'), SyntaxError);\n  assert.throws(() => parseCsv('\"a\"\\rb'), SyntaxError);\n  assert.throws(() => parseCsv('\"a\"\"b\"c'), SyntaxError);\n});\ntest(\"stringify: plain fields and records, no trailing newline\", () => {\n  assert.equal(stringifyCsv([[\"a\", \"b\"], [\"c\", \"d\"]]), \"a,b\\nc,d\");\n  assert.equal(stringifyCsv([]), \"\");\n});\ntest(\"stringify: quotes only when needed\", () => {\n  assert.equal(stringifyCsv([[\"a,b\", 'c\"d', \"e\\nf\", \"g\\rh\", \"i j\", \"\"]]), '\"a,b\",\"c\"\"d\",\"e\\nf\",\"g\\rh\",i j,');\n});\ntest(\"round trip\", () => {\n  const rows = [[\"a,b\", 'q\"', \"x\\r\\ny\"], [\"\", \"z\"], [\"1\"]];\n  assert.deepEqual(parseCsv(stringifyCsv(rows)), rows);\n});\nE\nnode --test test/csv.test.mjs 2>&1 | tail -15; git status --short"
+    },
+    {
+     "index": 156,
+     "name": "Bash",
+     "by": "child",
+     "command": "cat > src/semver.mjs <<'EOF'\nconst NUM = \"(0|[1-9]\\\\d*)\";\nconst PRE_ID = \"(?:0|[1-9]\\\\d*|\\\\d*[A-Za-z-][0-9A-Za-z-]*)\";\nconst BUILD_ID = \"[0-9A-Za-z-]+\";\nconst VERSION_RE = new RegExp(\n  `^${NUM}\\\\.${NUM}\\\\.${NUM}(?:-(${PRE_ID}(?:\\\\.${PRE_ID})*))?(?:\\\\+(${BUILD_ID}(?:\\\\.${BUILD_ID})*))?$`,\n);\n\nfunction parse(input) {\n  if (typeof input !== \"string\") throw new TypeError(`Invalid version: ${String(input)}`);\n  const m = VERSION_RE.exec(input);\n  if (!m) throw new TypeError(`Invalid version: ${input}`);\n  return {\n    major: BigInt(m[1]),\n    minor: BigInt(m[2]),\n    patch: BigInt(m[3]),\n    pre: m[4] === undefined ? [] : m[4].split(\".\"),\n  };\n}\n\nconst isNumeric = (s) => /^\\d+$/.test(s);\nconst cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);\n\nfunction comparePre(a, b) {\n  // A version without prerelease has higher precedence.\n  if (a.length === 0 && b.length === 0) return 0;\n  if (a.length === 0) return 1;\n  if (b.length === 0) return -1;\n  const n = Math.min(a.length, b.length);\n  for (let i = 0; i < n; i++) {\n    const x = a[i];\n    const y = b[i];\n    if (x === y) continue;\n    const xn = isNumeric(x);\n    const yn = isNumeric(y);\n    if (xn && yn) return cmp(BigInt(x), BigInt(y));\n    if (xn) return -1;\n    if (yn) return 1;\n    return x < y ? -1 : 1; // ASCII order\n  }\n  return cmp(a.length, b.length);\n}\n\nfunction compareParsed(a, b) {\n  return (\n    cmp(a.major, b.major) ||\n    cmp(a.minor, b.minor) ||\n    cmp(a.patch, b.patch) ||\n    comparePre(a.pre, b.pre)\n  );\n}\n\nexport function compareSemver(a, b) {\n  return compareParsed(parse(a), parse(b));\n}\n\nconst OPS = [\">=\", \"<=\", \">\", \"<\", \"=\"];\n\nfunction mk(major, minor, patch, pre = []) {\n  return { major, minor, patch, pre };\n}\n\nfunction parseComparator(token) {\n  const c = token[0];\n  if (c === \"^\" || c === \"~\") {\n    const v = parse(token.slice(1));\n    let upper;\n    if (c === \"~\") upper = mk(v.major, v.minor + 1n, 0n, [\"0\"]);\n    else if (v.major > 0n) upper = mk(v.major + 1n, 0n, 0n, [\"0\"]);\n    else if (v.minor > 0n) upper = mk(0n, v.minor + 1n, 0n, [\"0\"]);\n    else upper = mk(0n, 0n, v.patch + 1n, [\"0\"]);\n    return [\n      { op: \">=\", v },\n      { op: \"<\", v: upper },\n    ];\n  }\n  const op = OPS.find((o) => token.startsWith(o)) ?? \"=\";\n  const rest = token.startsWith(op) ? token.slice(op.length) : token;\n  return [{ op, v: parse(rest) }];\n}\n\nfunction parseRange(range) {\n  if (typeof range !== \"string\") throw new TypeError(`Invalid range: ${String(range)}`);\n  return range.split(\"||\").map((part) => {\n    const tokens = part.trim().split(/\\s+/).filter(Boolean);\n    if (tokens.length === 0) throw new TypeError(`Invalid range: ${range}`);\n    return tokens.flatMap(parseComparator);\n  });\n}\n\nfunction test(v, { op, v: w }) {\n  const c = compareParsed(v, w);\n  switch (op) {\n    case \">=\": return c >= 0;\n    case \"<=\": return c <= 0;\n    case \">\": return c > 0;\n    case \"<\": return c < 0;\n    default: return c === 0;\n  }\n}\n\nfunction setMatches(v, set) {\n  if (!set.every((comp) => test(v, comp))) return false;\n  if (v.pre.length === 0) return true;\n  return set.some(\n    ({ v: w }) =>\n      w.pre.length > 0 && w.major === v.major && w.minor === v.minor && w.patch === v.patch,\n  );\n}\n\nfunction matches(v, sets) {\n  return sets.some((set) => setMatches(v, set));\n}\n\nexport function satisfies(version, range) {\n  const v = parse(version);\n  return matches(v, parseRange(range));\n}\n\nexport function maxSatisfying(versions, range) {\n  const sets = parseRange(range);\n  let best = null;\n  let bestParsed = null;\n  for (const s of versions) {\n    const v = parse(s);\n    if (!matches(v, sets)) continue;\n    if (best === null || compareParsed(v, bestParsed) > 0) {\n      best = s;\n      bestParsed = v;\n    }\n  }\n  return best;\n}\nEOF\ncat > test/semver.test.mjs <<'EOF'\nimport { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { compareSemver, satisfies, maxSatisfying } from \"../src/semver.mjs\";\n\ntest(\"parsing: valid versions\", () => {\n  for (const v of [\"0.0.0\", \"1.2.3\", \"1.0.0-alpha\", \"1.0.0-0\", \"1.0.0-0a\", \"1.0.0-x-y.1\", \"1.0.0+001\", \"1.0.0-rc.1+build.5\"]) {\n    assert.doesNotThrow(() => compareSemver(v, v), v);\n  }\n});\n\ntest(\"parsing: invalid versions throw TypeError\", () => {\n  for (const v of [\"1\", \"1.2\", \"1.2.3.4\", \"01.2.3\", \"1.02.3\", \"1.2.03\", \"1.0.0-01\", \"1.0.0-\", \"1.0.0-a..b\", \"1.0.0+\", \"1.0.0+a..b\", \"v1.2.3\", \" 1.2.3\", \"1.2.3 \", \"\", \"1.0.0-a_b\", \"-1.0.0\", null, undefined, 1]) {\n    assert.throws(() => compareSemver(v, \"1.0.0\"), TypeError, String(v));\n    assert.throws(() => compareSemver(\"1.0.0\", v), TypeError, String(v));\n    assert.throws(() => satisfies(v, \"*1\"), TypeError);\n  }\n});\n\ntest(\"compareSemver: core ordering\", () => {\n  assert.equal(compareSemver(\"1.2.3\", \"1.2.3\"), 0);\n  assert.equal(compareSemver(\"2.0.0\", \"1.9.9\"), 1);\n  assert.equal(compareSemver(\"1.2.3\", \"1.10.0\"), -1);\n  assert.equal(compareSemver(\"1.0.9\", \"1.0.10\"), -1);\n  assert.equal(compareSemver(\"1.1.0\", \"1.0.99\"), 1);\n  assert.equal(compareSemver(\"99999999999999999999.0.0\", \"99999999999999999998.0.0\"), 1);\n});\n\ntest(\"compareSemver: prerelease precedence (spec section 11)\", () => {\n  const order = [\"1.0.0-alpha\", \"1.0.0-alpha.1\", \"1.0.0-alpha.beta\", \"1.0.0-beta\", \"1.0.0-beta.2\", \"1.0.0-beta.11\", \"1.0.0-rc.1\", \"1.0.0\"];\n  for (let i = 0; i < order.length; i++) {\n    for (let j = 0; j < order.length; j++) {\n      assert.equal(compareSemver(order[i], order[j]), Math.sign(i - j), `${order[i]} vs ${order[j]}`);\n    }\n  }\n  assert.equal(compareSemver(\"1.0.0-1\", \"1.0.0-a\"), -1); // numeric < alphanumeric\n  assert.equal(compareSemver(\"1.0.0-2\", \"1.0.0-10\"), -1); // numeric compare\n  assert.equal(compareSemver(\"1.0.0-a\", \"1.0.0-B\"), 1); // ASCII order, uppercase first\n  assert.equal(compareSemver(\"1.0.0-a.1\", \"1.0.0-a\"), 1); // more fields wins\n  assert.equal(compareSemver(\"1.0.0-0a\", \"1.0.0-9\"), 1); // \"0a\" is alphanumeric\n});\n\ntest(\"compareSemver: build metadata ignored\", () => {\n  assert.equal(compareSemver(\"1.0.0+a\", \"1.0.0+b\"), 0);\n  assert.equal(compareSemver(\"1.0.0+a\", \"1.0.0\"), 0);\n  assert.equal(compareSemver(\"1.0.0-rc.1+x\", \"1.0.0-rc.1\"), 0);\n  assert.equal(compareSemver(\"1.0.1+a\", \"1.0.0+z\"), 1);\n});\n\ntest(\"satisfies: operators\", () => {\n  assert.equal(satisfies(\"1.2.3\", \"1.2.3\"), true);\n  assert.equal(satisfies(\"1.2.4\", \"1.2.3\"), false);\n  assert.equal(satisfies(\"1.2.3\", \"=1.2.3\"), true);\n  assert.equal(satisfies(\"1.2.3+build\", \"=1.2.3\"), true);\n  assert.equal(satisfies(\"1.2.4\", \">1.2.3\"), true);\n  assert.equal(satisfies(\"1.2.3\", \">1.2.3\"), false);\n  assert.equal(satisfies(\"1.2.3\", \">=1.2.3\"), true);\n  assert.equal(satisfies(\"1.2.2\", \">=1.2.3\"), false);\n  assert.equal(satisfies(\"1.2.2\", \"<1.2.3\"), true);\n  assert.equal(satisfies(\"1.2.3\", \"<1.2.3\"), false);\n  assert.equal(satisfies(\"1.2.3\", \"<=1.2.3\"), true);\n  assert.equal(satisfies(\"1.2.4\", \"<=1.2.3\"), false);\n});\n\ntest(\"satisfies: comparator sets (AND) and || (OR)\", () => {\n  assert.equal(satisfies(\"1.5.0\", \">=1.2.0 <2.0.0\"), true);\n  assert.equal(satisfies(\"2.0.0\", \">=1.2.0 <2.0.0\"), false);\n  assert.equal(satisfies(\"1.1.0\", \">=1.2.0   <2.0.0\"), false);\n  assert.equal(satisfies(\"3.1.0\", \"^1.0.0 || >=3.0.0\"), true);\n  assert.equal(satisfies(\"1.1.0\", \"^1.0.0 || >=3.0.0\"), true);\n  assert.equal(satisfies(\"2.1.0\", \"^1.0.0 || >=3.0.0\"), false);\n  assert.equal(satisfies(\"1.0.0\", \" 1.0.0 || 2.0.0 \"), true);\n  assert.equal(satisfies(\"2.0.0\", \"1.0.0||2.0.0\"), true);\n});\n\ntest(\"satisfies: caret\", () => {\n  assert.equal(satisfies(\"1.2.3\", \"^1.2.3\"), true);\n  assert.equal(satisfies(\"1.9.9\", \"^1.2.3\"), true);\n  assert.equal(satisfies(\"1.2.2\", \"^1.2.3\"), false);\n  assert.equal(satisfies(\"2.0.0\", \"^1.2.3\"), false);\n  assert.equal(satisfies(\"2.0.0-0\", \"^1.2.3\"), false);\n  assert.equal(satisfies(\"0.2.3\", \"^0.2.3\"), true);\n  assert.equal(satisfies(\"0.2.9\", \"^0.2.3\"), true);\n  assert.equal(satisfies(\"0.3.0\", \"^0.2.3\"), false);\n  assert.equal(satisfies(\"0.0.3\", \"^0.0.3\"), true);\n  assert.equal(satisfies(\"0.0.4\", \"^0.0.3\"), false);\n  assert.equal(satisfies(\"0.0.2\", \"^0.0.3\"), false);\n  assert.equal(satisfies(\"0.0.0\", \"^0.0.0\"), true);\n  assert.equal(satisfies(\"0.0.1\", \"^0.0.0\"), false);\n});\n\ntest(\"satisfies: tilde\", () => {\n  assert.equal(satisfies(\"1.2.3\", \"~1.2.3\"), true);\n  assert.equal(satisfies(\"1.2.99\", \"~1.2.3\"), true);\n  assert.equal(satisfies(\"1.3.0\", \"~1.2.3\"), false);\n  assert.equal(satisfies(\"1.2.2\", \"~1.2.3\"), false);\n  assert.equal(satisfies(\"1.3.0-0\", \"~1.2.3\"), false);\n  assert.equal(satisfies(\"0.0.5\", \"~0.0.3\"), true);\n  assert.equal(satisfies(\"0.1.0\", \"~0.0.3\"), false);\n});\n\ntest(\"satisfies: prerelease rule\", () => {\n  assert.equal(satisfies(\"1.3.0-beta\", \"^1.2.3\"), false);\n  assert.equal(satisfies(\"1.2.4-beta\", \">=1.2.4-alpha\"), true);\n  assert.equal(satisfies(\"1.2.4-alpha\", \">=1.2.4-alpha\"), true);\n  assert.equal(satisfies(\"1.2.4-alpha\", \">1.2.4-alpha\"), false);\n  assert.equal(satisfies(\"1.2.4-beta\", \"^1.2.3\"), false); // base has no prerelease\n  assert.equal(satisfies(\"1.2.3-beta\", \"^1.2.3-alpha\"), true);\n  assert.equal(satisfies(\"1.2.4-beta\", \"^1.2.3-alpha\"), false); // different tuple\n  assert.equal(satisfies(\"1.2.4-beta\", \"~1.2.3-alpha\"), false);\n  assert.equal(satisfies(\"1.2.3-beta\", \"~1.2.3-alpha\"), true);\n  assert.equal(satisfies(\"1.2.4-beta\", \"<1.2.4\"), false);\n  assert.equal(satisfies(\"1.2.4-beta\", \"<1.2.4-rc\"), true);\n  assert.equal(satisfies(\"1.0.0-beta\", \"1.0.0-beta\"), true);\n  // rule is per comparator set\n  assert.equal(satisfies(\"1.2.4-beta\", \">=1.2.4-alpha || ^3.0.0\"), true);\n  assert.equal(satisfies(\"1.2.4-beta\", \">=1.0.0 || >=1.2.4-alpha <1.2.4-gamma\"), true);\n  assert.equal(satisfies(\"1.2.4-beta\", \">=1.0.0 <2.0.0 || >=3.0.0-alpha\"), false);\n  // prerelease tuple comparator must be in the same set as the matching constraint\n  assert.equal(satisfies(\"1.2.4-beta\", \">=1.2.4-alpha <1.2.4-gamma >=1.0.0\"), true);\n  // release versions unaffected\n  assert.equal(satisfies(\"1.2.4\", \">=1.2.4-alpha\"), true);\n});\n\ntest(\"satisfies: invalid input throws TypeError\", () => {\n  for (const r of [\"\", \"   \", \"||\", \"1.0.0 ||\", \"|| 1.0.0\", \"1.2\", \"^1.2\", \"~1\", \">=1\", \"foo\", \">== 1.0.0\", \">= 1.0.0\", \"^\", \"!1.0.0\", \"1.x\", \"*\", \">=01.0.0\", null, undefined, 1]) {\n    assert.throws(() => satisfies(\"1.0.0\", r), TypeError, String(r));\n    assert.throws(() => maxSatisfying([\"1.0.0\"], r), TypeError, String(r));\n  }\n  assert.throws(() => satisfies(\"1.0\", \"^1.0.0\"), TypeError);\n});\n\ntest(\"maxSatisfying\", () => {\n  const vs = [\"1.0.0\", \"1.2.3\", \"1.10.0\", \"1.9.0\", \"2.0.0\", \"1.11.0-beta\"];\n  assert.equal(maxSatisfying(vs, \"^1.0.0\"), \"1.10.0\");\n  assert.equal(maxSatisfying(vs, \"*1\" === 0 ? \"\" : \">=1.0.0\"), \"2.0.0\");\n  assert.equal(maxSatisfying(vs, \"<1.2.3\"), \"1.0.0\");\n  assert.equal(maxSatisfying(vs, \"^1.0.0 || 2.0.0\"), \"2.0.0\");\n  assert.equal(maxSatisfying(vs, \"^3.0.0\"), null);\n  assert.equal(maxSatisfying([], \"^1.0.0\"), null);\n  // prerelease only when allowed by the rule\n  assert.equal(maxSatisfying([\"1.0.0\", \"1.1.0-beta\"], \"^1.0.0\"), \"1.0.0\");\n  assert.equal(maxSatisfying([\"1.1.0-alpha\", \"1.1.0-beta\"], \">=1.1.0-alpha\"), \"1.1.0-beta\");\n  // returns original string (build metadata preserved)\n  assert.equal(maxSatisfying([\"1.0.0+a\", \"1.1.0+b\"], \"^1.0.0\"), \"1.1.0+b\");\n  // equal precedence: first wins\n  assert.equal(maxSatisfying([\"1.0.0+a\", \"1.0.0+b\"], \"^1.0.0\"), \"1.0.0+a\");\n  // input order does not matter\n  assert.equal(maxSatisfying([\"2.0.0\", \"1.0.0\", \"1.5.0\"], \"^1.0.0\"), \"1.5.0\");\n  // invalid version in list throws\n  assert.throws(() => maxSatisfying([\"1.0.0\", \"bad\"], \"^1.0.0\"), TypeError);\n});\nEOF\nnode --test test/semver.test.mjs 2>&1 | tail -30"
+    },
+    {
+     "index": 176,
+     "name": "Bash",
+     "by": "parent",
+     "command": "node --test 2>&1 | tail -12; git status --short; node -e '\nimport(\"./src/semver.mjs\").then(s=>{const c=[[\"1.3.0-beta\",\"^1.2.3\",false],[\"1.2.4-beta\",\">=1.2.4-alpha\",true],[\"0.3.0\",\"^0.2.3\",false],[\"0.0.4\",\"^0.0.3\",false],[\"1.2.9\",\"~1.2.3\",true],[\"1.0.0\",\"<1.0.0 || =1.0.0\",true]];for(const[v,r,e] of c)if(s.satisfies(v,r)!==e)console.log(\"FAIL\",v,r);console.log(s.compareSemver(\"1.0.0-alpha\",\"1.0.0-alpha.1\"),s.compareSemver(\"1.0.0+a\",\"1.0.0+b\"),s.maxSatisfying([\"1.2.3\",\"1.9.0\",\"2.0.0\"],\"^1.0.0\"));try{s.compareSemver(\"01.0.0\",\"1.0.0\");console.log(\"FAIL lz\")}catch(e){console.log(e.constructor.name)}});\nimport(\"./src/csv.mjs\").then(c=>{console.log(JSON.stringify(c.parseCsv(\"a,\\\"b\\\"\\\"c\\\"\\r\\n\\nx\\n\")));for(const t of [\"\\\"a\",\"a\\\"b\",\"\\\"a\\\"x\"])try{c.parseCsv(t);console.log(\"FAIL\",t)}catch(e){console.log(e.constructor.name)}});\nimport(\"./src/duration/index.mjs\").then(d=>{console.log(d.parseDuration(\"1.5h\"),d.formatDuration(93784),d.formatDuration(0));for(const t of [\"\",\"1h1h\",\"1m1h\",\"h\",\"1.h\",\" 1h\"])try{d.parseDuration(t);console.log(\"FAIL\",t)}catch(e){if(!(e instanceof RangeError))console.log(\"WRONG\",t)}});\n'"
+    },
+    {
+     "index": 226,
+     "name": "Bash",
+     "by": "child",
+     "command": "cd <trial>/work/.worktrees/20261130_224621-7-work; git ls-tree -r 65fcbeb --name-only | grep -v agent-skill; node --test 2>&1 | tail -8; node -e '\nimport(\"./src/semver.mjs\").then(s=>{console.log(s.satisfies(\"1.2.4-beta\",\">=1.2.4-alpha\"),s.satisfies(\"1.3.0-beta\",\"^1.2.3\"),s.satisfies(\"1.2.3-beta\",\"^1.2.3-alpha <1.2.4\"),s.satisfies(\"2.0.0-0\",\"^1.2.3\"),s.satisfies(\"1.2.4-beta\",\"^1.2.3 || >=1.2.4-alpha\"),s.satisfies(\"1.2.4-beta\",\">=1.2.3 <1.2.5-0\"), s.compareSemver(\"1.0.0-alpha.1\",\"1.0.0-alpha.beta\"),s.compareSemver(\"1.0.0-alpha\",\"1.0.0-alpha.1\"),s.compareSemver(\"1.0.0+a\",\"1.0.0+b\"))});\nimport(\"./src/csv.mjs\").then(c=>{for(const t of [`\"a\"b`,`\"a\"\\r`,`\"a\"\\rb`,`a\"b`,`\"a`,`a\\r\\n\\r\\n`,`\\n`,`\"\"`])try{console.log(JSON.stringify(t),JSON.stringify(c.parseCsv(t)))}catch(e){console.log(JSON.stringify(t),e.name)}});\nimport(\"./src/duration/index.mjs\").then(d=>{for(const t of [\"1.h\",\".5h\",\"1.5.5h\",\"0.4s\",\"0.5s\",\"1h 1m\",\"１h\",\"1H\",\"0s\"])try{console.log(t,d.parseDuration(t))}catch(e){console.log(t,e.name)}})'"
+    }
+   ],
+   "unparsable": null
+  },
+  "g1": "applied",
+  "g4Overkill": null,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": "harness",
+  "metrics": {
+   "wallMs": 198755,
+   "costUsd": 1.3795835000000003,
+   "tokens": {
+    "parent": {
+     "input": 32,
+     "output": 155,
+     "cacheRead": 724209,
+     "cacheWrite": 56511
+    },
+    "child": {
+     "input": 38,
+     "output": 2042,
+     "cacheRead": 441013,
+     "cacheWrite": 125519
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_01PNBk92o9aygoDMZhYFfzqZ",
+    "kind": "impl",
+    "background": true,
+    "model": "sonnet",
+    "writes": [
+     "src/csv.mjs",
+     "test/csv.test.mjs"
+    ]
+   },
+   {
+    "id": "toolu_01TZwV6qKn5qzwgpsNSXrekA",
+    "kind": "impl",
+    "background": true,
+    "model": "sonnet",
+    "writes": [
+     "src/duration/index.mjs",
+     "test/duration.test.mjs"
+    ]
+   },
+   {
+    "id": "toolu_015QFHpXfabcF4dtkoxQs7kd",
+    "kind": "impl",
+    "background": true,
+    "model": "sonnet",
+    "writes": [
+     "src/semver.mjs",
+     "test/semver.test.mjs"
+    ]
+   },
+   {
+    "id": "toolu_01Beqrz4aexiUPCEn6XmhpF2",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "R-S2-2",
+  "condition": "R",
+  "task": "S2",
+  "rep": 2,
+  "valid": false,
+  "unparsable": 0,
+  "traceSha256": "526dbe0f02d7cfd46bf4978c28831b518d926017c6228a48e6228ff43e92a271",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "csv": true,
+    "duration": true,
+    "semver": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.22019529999999998,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.8483233,
+  "quality": {
+   "oracle": true,
+   "report": null,
+   "reviewHigh": 0,
+   "pass": null
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 5,
+    "read": 0,
+    "unknown": 0,
+    "failed": 0,
+    "total": 5,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 3,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_01ASPCgAed7YyueRh77Y99XR",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_01WDH78uv3XePrsnMwQu2Lur",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_01Kii7rr4MNZwY54dwX3HcVB",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_014JaU2br9jEArmivPU8YKze",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_01W3jHAKWUrmQkg6Su7JGVe4",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    },
+    {
+     "by": "child",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    },
+    {
+     "by": "child",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    },
+    {
+     "by": "child",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 11,
+   "testFailures": 4,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 54,
+     "output": 344,
+     "cacheRead": 1143309,
+     "cacheWrite": 47376
+    },
+    "child": {
+     "input": 52,
+     "output": 1870,
+     "cacheRead": 595096,
+     "cacheWrite": 143463
+    }
+   },
+   "toolCalls": {
+    "parent": 29,
+    "child": 36
+   },
+   "reads": 11,
+   "refused": 6,
+   "refusedOps": [
+    {
+     "index": 117,
+     "name": "Bash",
+     "by": "child",
+     "command": "cat > src/duration/index.mjs <<'EOF'\nconst NUM = \"(\\\\d+(?:\\\\.\\\\d+)?)\";\nconst PATTERN = new RegExp(`^(?:${NUM}d)?(?:${NUM}h)?(?:${NUM}m)?(?:${NUM}s)?$`);\nconst FACTORS = [86400, 3600, 60, 1];\n\nexport function parseDuration(s) {\n  if (typeof s !== \"string\") {\n    throw new RangeError(\"duration must be a string\");\n  }\n  const match = PATTERN.exec(s);\n  if (s === \"\" || match === null) {\n    throw new RangeError(`invalid duration: ${JSON.stringify(s)}`);\n  }\n  let total = 0;\n  FACTORS.forEach((factor, i) => {\n    if (match[i + 1] !== undefined) total += Number(match[i + 1]) * factor;\n  });\n  return Math.round(total);\n}\n\nexport function formatDuration(sec) {\n  if (typeof sec !== \"number\" || !Number.isSafeInteger(sec) || sec < 0) {\n    throw new RangeError(\"seconds must be a non-negative safe integer\");\n  }\n  if (sec === 0) return \"0s\";\n  const units = [\"d\", \"h\", \"m\", \"s\"];\n  let rest = sec;\n  let out = \"\";\n  FACTORS.forEach((factor, i) => {\n    const n = Math.floor(rest / factor);\n    rest -= n * factor;\n    if (n > 0) out += `${n}${units[i]}`;\n  });\n  return out;\n}\nEOF\ncat > test/duration.test.mjs <<'EOF'\nimport { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { parseDuration, formatDuration } from \"../src/duration/index.mjs\";\n\ntest(\"parseDuration: each unit\", () => {\n  assert.equal(parseDuration(\"1d\"), 86400);\n  assert.equal(parseDuration(\"1h\"), 3600);\n  assert.equal(parseDuration(\"1m\"), 60);\n  assert.equal(parseDuration(\"1s\"), 1);\n  assert.equal(parseDuration(\"0s\"), 0);\n  assert.equal(parseDuration(\"90s\"), 90);\n});\n\ntest(\"parseDuration: combined components\", () => {\n  assert.equal(parseDuration(\"1d2h3m4s\"), 93784);\n  assert.equal(parseDuration(\"2h30m\"), 9000);\n  assert.equal(parseDuration(\"1d4s\"), 86404);\n});\n\ntest(\"parseDuration: decimals\", () => {\n  assert.equal(parseDuration(\"1.5h\"), 5400);\n  assert.equal(parseDuration(\"0.5m\"), 30);\n  assert.equal(parseDuration(\"1.5d\"), 129600);\n  assert.equal(parseDuration(\"1h0.5m\"), 3630);\n});\n\ntest(\"parseDuration: total rounded with Math.round\", () => {\n  assert.equal(parseDuration(\"0.4s\"), 0);\n  assert.equal(parseDuration(\"0.5s\"), 1);\n  assert.equal(parseDuration(\"1.5s\"), 2);\n  assert.equal(parseDuration(\"2.49s\"), 2);\n  assert.equal(parseDuration(\"1m0.5s\"), 61);\n  // rounding applies to the total, not each component\n  assert.equal(parseDuration(\"0.4m0.4s\"), 24);\n  assert.equal(parseDuration(\"0.3s\"), 0);\n});\n\ntest(\"parseDuration: RangeError for spec examples\", () => {\n  for (const bad of [\"\", \"1h1h\", \"1m1h\", \"h\", \"1.h\", \" 1h\"]) {\n    assert.throws(() => parseDuration(bad), RangeError, JSON.stringify(bad));\n  }\n});\n\ntest(\"parseDuration: RangeError for order, duplicates, missing units\", () => {\n  for (const bad of [\"1s1m\", \"1h1d\", \"1d1d\", \"1s1s\", \"1m1m\", \"1\", \"1h30\", \"30m5\", \"1h2\"]) {\n    assert.throws(() => parseDuration(bad), RangeError, JSON.stringify(bad));\n  }\n});\n\ntest(\"parseDuration: RangeError for sign, whitespace, malformed numbers\", () => {\n  for (const bad of [\"-1h\", \"+1h\", \"1h-1m\", \" 1h\", \"1h \", \"1 h\", \"1h 1m\", \"\\n1h\", \"1h\\n\", \"\\t1s\", \".5h\", \"1..5h\", \"1.5.5h\", \"1e3s\", \"abc\", \"1x\", \"1H\", \"Infinity\"]) {\n    assert.throws(() => parseDuration(bad), RangeError, JSON.stringify(bad));\n  }\n});\n\ntest(\"parseDuration: RangeError for non-string input\", () => {\n  for (const bad of [undefined, null, 5, {}, [], [\"1h\"], true, 1n]) {\n    assert.throws(() => parseDuration(bad), RangeError);\n  }\n});\n\ntest(\"formatDuration: canonical output omitting zero components\", () => {\n  assert.equal(formatDuration(93784), \"1d2h3m4s\");\n  assert.equal(formatDuration(86400), \"1d\");\n  assert.equal(formatDuration(3600), \"1h\");\n  assert.equal(formatDuration(60), \"1m\");\n  assert.equal(formatDuration(1), \"1s\");\n  assert.equal(formatDuration(86401), \"1d1s\");\n  assert.equal(formatDuration(3660), \"1h1m\");\n  assert.equal(formatDuration(90), \"1m30s\");\n  assert.equal(formatDuration(172800 + 59), \"2d59s\");\n});\n\ntest(\"formatDuration: 0 is \\\"0s\\\"\", () => {\n  assert.equal(formatDuration(0), \"0s\");\n});\n\ntest(\"formatDuration: large safe integer\", () => {\n  assert.equal(formatDuration(Number.MAX_SAFE_INTEGER), `${Math.floor(Number.MAX_SAFE_INTEGER / 86400)}d${Math.floor((Number.MAX_SAFE_INTEGER % 86400) / 3600)}h${Math.floor((Number.MAX_SAFE_INTEGER % 3600) / 60)}m${Number.MAX_SAFE_INTEGER % 60}s`);\n});\n\ntest(\"formatDuration: RangeError for invalid input\", () => {\n  const bad = [-1, -0.5, 1.5, 0.1, Number.MAX_SAFE_INTEGER + 1, Infinity, -Infinity, NaN, \"5\", null, undefined, {}, 5n];\n  for (const v of bad) {\n    assert.throws(() => formatDuration(v), RangeError, String(typeof v === \"bigint\" ? v : JSON.stringify(v)));\n  }\n});\n\ntest(\"round trip: formatDuration then parseDuration\", () => {\n  for (const n of [0, 1, 59, 60, 61, 3599, 3600, 86399, 86400, 93784, 1234567]) {\n    assert.equal(parseDuration(formatDuration(n)), n);\n  }\n});\nEOF\nnode --test test/duration.test.mjs 2>&1 | tail -25"
+    },
+    {
+     "index": 152,
+     "name": "Bash",
+     "by": "child",
+     "command": "cat > src/semver.mjs <<'EOF'\nconst NUM = \"(0|[1-9]\\\\d*)\";\nconst PRE_ID = \"(?:0|[1-9]\\\\d*|\\\\d*[A-Za-z-][0-9A-Za-z-]*)\";\nconst BUILD_ID = \"[0-9A-Za-z-]+\";\nconst VERSION_RE = new RegExp(\n  `^${NUM}\\\\.${NUM}\\\\.${NUM}(?:-(${PRE_ID}(?:\\\\.${PRE_ID})*))?(?:\\\\+(${BUILD_ID}(?:\\\\.${BUILD_ID})*))?$`,\n);\n\nfunction parse(input) {\n  if (typeof input !== \"string\") {\n    throw new TypeError(`Invalid version: ${String(input)}`);\n  }\n  const m = VERSION_RE.exec(input);\n  if (!m) throw new TypeError(`Invalid version: ${input}`);\n  return {\n    major: Number(m[1]),\n    minor: Number(m[2]),\n    patch: Number(m[3]),\n    pre: m[4] === undefined ? [] : m[4].split(\".\"),\n  };\n}\n\nconst cmpNum = (a, b) => (a < b ? -1 : a > b ? 1 : 0);\n\nfunction comparePre(a, b) {\n  // A version without prerelease has higher precedence.\n  if (a.length === 0 && b.length === 0) return 0;\n  if (a.length === 0) return 1;\n  if (b.length === 0) return -1;\n  const n = Math.min(a.length, b.length);\n  for (let i = 0; i < n; i++) {\n    const x = a[i];\n    const y = b[i];\n    const xn = /^\\d+$/.test(x);\n    const yn = /^\\d+$/.test(y);\n    let c;\n    if (xn && yn) c = cmpNum(BigInt(x), BigInt(y));\n    else if (xn) c = -1;\n    else if (yn) c = 1;\n    else c = cmpNum(x, y);\n    if (c !== 0) return c;\n  }\n  return cmpNum(a.length, b.length);\n}\n\nfunction cmpParsed(a, b) {\n  return (\n    cmpNum(a.major, b.major) ||\n    cmpNum(a.minor, b.minor) ||\n    cmpNum(a.patch, b.patch) ||\n    comparePre(a.pre, b.pre)\n  );\n}\n\nexport function compareSemver(a, b) {\n  return cmpParsed(parse(a), parse(b));\n}\n\nfunction cmp(op, v) {\n  return { op, v: parse(v) };\n}\n\nfunction parseComparator(token) {\n  const m = /^(>=|<=|>|<|=|\\^|~)?(.*)$/.exec(token);\n  const op = m[1] ?? \"=\";\n  const text = m[2];\n  const v = parse(text); // throws TypeError when invalid\n  if (op === \"^\") {\n    const upper =\n      v.major > 0\n        ? `${v.major + 1}.0.0-0`\n        : v.minor > 0\n          ? `0.${v.minor + 1}.0-0`\n          : `0.0.${v.patch + 1}-0`;\n    return [cmp(\">=\", text), cmp(\"<\", upper)];\n  }\n  if (op === \"~\") {\n    return [cmp(\">=\", text), cmp(\"<\", `${v.major}.${v.minor + 1}.0-0`)];\n  }\n  return [{ op, v }];\n}\n\nfunction parseRange(range) {\n  if (typeof range !== \"string\") {\n    throw new TypeError(`Invalid range: ${String(range)}`);\n  }\n  return range.split(\"||\").map((part) => {\n    const tokens = part.split(/\\s+/).filter(Boolean);\n    if (tokens.length === 0) throw new TypeError(`Invalid range: ${range}`);\n    return tokens.flatMap(parseComparator);\n  });\n}\n\nfunction holds({ op, v }, ver) {\n  const c = cmpParsed(ver, v);\n  switch (op) {\n    case \"=\": return c === 0;\n    case \">\": return c > 0;\n    case \">=\": return c >= 0;\n    case \"<\": return c < 0;\n    default: return c <= 0; // \"<=\"\n  }\n}\n\nfunction setMatches(set, ver) {\n  if (!set.every((c) => holds(c, ver))) return false;\n  if (ver.pre.length === 0) return true;\n  return set.some(\n    (c) =>\n      c.v.pre.length > 0 &&\n      c.v.major === ver.major &&\n      c.v.minor === ver.minor &&\n      c.v.patch === ver.patch,\n  );\n}\n\nexport function satisfies(version, range) {\n  const ver = parse(version);\n  return parseRange(range).some((set) => setMatches(set, ver));\n}\n\nexport function maxSatisfying(versions, range) {\n  const sets = parseRange(range);\n  let best = null;\n  let bestParsed = null;\n  for (const s of versions) {\n    const ver = parse(s);\n    if (!sets.some((set) => setMatches(set, ver))) continue;\n    if (best === null || cmpParsed(ver, bestParsed) > 0) {\n      best = s;\n      bestParsed = ver;\n    }\n  }\n  return best;\n}\nEOF\ncat > test/semver.test.mjs <<'EOF'\nimport { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { compareSemver, satisfies, maxSatisfying } from \"../src/semver.mjs\";\n\ntest(\"invalid versions throw TypeError\", () => {\n  const bad = [\n    \"01.2.3\", \"1.02.3\", \"1.2.03\", \"1.2.3-01\", \"1.2.3-alpha.01\",\n    \"1.2\", \"1\", \"\", \"1.2.3.4\", \"v1.2.3\", \"1.2.3-\", \"1.2.3+\",\n    \"1.2.3-alpha..1\", \"1.2.3-.alpha\", \"1.2.3-alpha.\", \"1.2.3+a..b\",\n    \"1.2.3-a_b\", \" 1.2.3\", null, undefined, 123,\n  ];\n  for (const v of bad) {\n    assert.throws(() => compareSemver(v, \"1.0.0\"), TypeError, String(v));\n    assert.throws(() => compareSemver(\"1.0.0\", v), TypeError, String(v));\n    assert.throws(() => satisfies(v, \"*1\"), TypeError);\n  }\n  assert.throws(() => satisfies(\"1.2\", \">=1.0.0\"), TypeError);\n  assert.throws(() => maxSatisfying([\"1.0.0\", \"bad\"], \">=1.0.0\"), TypeError);\n});\n\ntest(\"valid edge forms are accepted\", () => {\n  assert.equal(compareSemver(\"0.0.0\", \"0.0.0\"), 0);\n  assert.equal(compareSemver(\"1.0.0-0a\", \"1.0.0-0a\"), 0);\n  assert.equal(compareSemver(\"1.0.0-0\", \"1.0.0-0\"), 0);\n  assert.equal(compareSemver(\"1.0.0+001\", \"1.0.0+002\"), 0);\n  assert.equal(compareSemver(\"1.0.0-x-y-z.--\", \"1.0.0-x-y-z.--\"), 0);\n});\n\ntest(\"section 11 precedence chain\", () => {\n  const chain = [\n    \"1.0.0-alpha\", \"1.0.0-alpha.1\", \"1.0.0-alpha.beta\", \"1.0.0-beta\",\n    \"1.0.0-beta.2\", \"1.0.0-beta.11\", \"1.0.0-rc.1\", \"1.0.0\",\n  ];\n  for (let i = 0; i < chain.length; i++) {\n    assert.equal(compareSemver(chain[i], chain[i]), 0);\n    for (let j = i + 1; j < chain.length; j++) {\n      assert.equal(compareSemver(chain[i], chain[j]), -1, `${chain[i]} < ${chain[j]}`);\n      assert.equal(compareSemver(chain[j], chain[i]), 1, `${chain[j]} > ${chain[i]}`);\n    }\n  }\n  assert.equal(compareSemver(\"1.0.0\", \"2.0.0\"), -1);\n  assert.equal(compareSemver(\"2.0.0\", \"2.1.0\"), -1);\n  assert.equal(compareSemver(\"2.1.0\", \"2.1.1\"), -1);\n  assert.equal(compareSemver(\"1.10.0\", \"1.9.0\"), 1);\n});\n\ntest(\"build metadata is ignored\", () => {\n  assert.equal(compareSemver(\"1.0.0+a\", \"1.0.0+b\"), 0);\n  assert.equal(compareSemver(\"1.0.0+a\", \"1.0.0\"), 0);\n  assert.equal(compareSemver(\"1.0.0-rc.1+x\", \"1.0.0-rc.1+y\"), 0);\n  assert.equal(compareSemver(\"1.0.0-rc.1+zzz\", \"1.0.0\"), -1);\n  assert.ok(satisfies(\"1.2.3+build\", \"=1.2.3\"));\n  assert.ok(satisfies(\"1.2.3\", \"1.2.3+other\"));\n});\n\ntest(\"comparator kinds\", () => {\n  assert.ok(satisfies(\"1.2.3\", \"1.2.3\"));\n  assert.ok(!satisfies(\"1.2.4\", \"1.2.3\"));\n  assert.ok(satisfies(\"1.2.3\", \"=1.2.3\"));\n  assert.ok(!satisfies(\"1.2.4\", \"=1.2.3\"));\n  assert.ok(satisfies(\"1.2.4\", \">1.2.3\"));\n  assert.ok(!satisfies(\"1.2.3\", \">1.2.3\"));\n  assert.ok(satisfies(\"1.2.3\", \">=1.2.3\"));\n  assert.ok(!satisfies(\"1.2.2\", \">=1.2.3\"));\n  assert.ok(satisfies(\"1.2.2\", \"<1.2.3\"));\n  assert.ok(!satisfies(\"1.2.3\", \"<1.2.3\"));\n  assert.ok(satisfies(\"1.2.3\", \"<=1.2.3\"));\n  assert.ok(!satisfies(\"1.2.4\", \"<=1.2.3\"));\n  // AND within a set, any whitespace\n  assert.ok(satisfies(\"1.5.0\", \">=1.2.3 <2.0.0\"));\n  assert.ok(satisfies(\"1.5.0\", \"  >=1.2.3   <2.0.0  \"));\n  assert.ok(!satisfies(\"2.0.0\", \">=1.2.3 <2.0.0\"));\n  assert.ok(!satisfies(\"1.2.2\", \">=1.2.3 <2.0.0\"));\n});\n\ntest(\"caret and tilde expansions\", () => {\n  // ^1.2.3 = >=1.2.3 <2.0.0-0\n  assert.ok(satisfies(\"1.2.3\", \"^1.2.3\"));\n  assert.ok(satisfies(\"1.9.9\", \"^1.2.3\"));\n  assert.ok(!satisfies(\"1.2.2\", \"^1.2.3\"));\n  assert.ok(!satisfies(\"2.0.0\", \"^1.2.3\"));\n  // ^0.2.3 = >=0.2.3 <0.3.0-0\n  assert.ok(satisfies(\"0.2.3\", \"^0.2.3\"));\n  assert.ok(satisfies(\"0.2.9\", \"^0.2.3\"));\n  assert.ok(!satisfies(\"0.3.0\", \"^0.2.3\"));\n  assert.ok(!satisfies(\"0.2.2\", \"^0.2.3\"));\n  // ^0.0.3 = >=0.0.3 <0.0.4-0\n  assert.ok(satisfies(\"0.0.3\", \"^0.0.3\"));\n  assert.ok(!satisfies(\"0.0.4\", \"^0.0.3\"));\n  assert.ok(!satisfies(\"0.0.2\", \"^0.0.3\"));\n  // ~1.2.3 = >=1.2.3 <1.3.0-0\n  assert.ok(satisfies(\"1.2.3\", \"~1.2.3\"));\n  assert.ok(satisfies(\"1.2.99\", \"~1.2.3\"));\n  assert.ok(!satisfies(\"1.3.0\", \"~1.2.3\"));\n  assert.ok(!satisfies(\"1.2.2\", \"~1.2.3\"));\n  // prerelease of the upper bound is excluded\n  assert.ok(!satisfies(\"2.0.0-0\", \"^1.2.3\"));\n  assert.ok(!satisfies(\"2.0.0-beta\", \"^1.2.3\"));\n  assert.ok(!satisfies(\"1.3.0-0\", \"~1.2.3\"));\n  // prerelease in the lower bound\n  assert.ok(satisfies(\"1.2.3-beta.2\", \"^1.2.3-beta.1\"));\n  assert.ok(!satisfies(\"1.2.3-beta.0\", \"^1.2.3-beta.1\"));\n  assert.ok(satisfies(\"1.4.0\", \"^1.2.3-beta.1\"));\n  assert.ok(!satisfies(\"1.4.0-beta\", \"^1.2.3-beta.1\"));\n  // combined with another comparator\n  assert.ok(satisfies(\"1.5.0\", \"^1.2.3 <1.6.0\"));\n  assert.ok(!satisfies(\"1.6.0\", \"^1.2.3 <1.6.0\"));\n});\n\ntest(\"|| sets\", () => {\n  assert.ok(satisfies(\"1.0.0\", \"1.0.0 || 2.0.0\"));\n  assert.ok(satisfies(\"2.0.0\", \"1.0.0 || 2.0.0\"));\n  assert.ok(!satisfies(\"3.0.0\", \"1.0.0 || 2.0.0\"));\n  assert.ok(satisfies(\"3.5.0\", \"<1.0.0 || >=3.0.0 <4.0.0\"));\n  assert.ok(!satisfies(\"2.0.0\", \"<1.0.0 || >=3.0.0 <4.0.0\"));\n  assert.ok(satisfies(\"0.5.0\", \"<1.0.0||^3.0.0\"));\n  assert.ok(satisfies(\"3.1.0\", \"<1.0.0||^3.0.0\"));\n});\n\ntest(\"npm prerelease rule\", () => {\n  assert.ok(!satisfies(\"1.3.0-beta\", \"^1.2.3\"));\n  assert.ok(satisfies(\"1.2.4-beta\", \">=1.2.4-alpha\"));\n  assert.ok(!satisfies(\"1.2.4-beta\", \">=1.2.3\"));\n  assert.ok(!satisfies(\"1.2.3-beta\", \">=1.2.3-alpha.1 <1.2.3-0\".replace(\"<1.2.3-0\", \"<1.3.0\") && \">=1.2.4-alpha\"));\n  assert.ok(!satisfies(\"1.2.5-beta\", \">=1.2.4-alpha\"), \"different tuple\");\n  assert.ok(satisfies(\"1.2.4-alpha\", \">=1.2.4-alpha\"));\n  assert.ok(!satisfies(\"1.2.4-alpha\", \">1.2.4-alpha\"));\n  assert.ok(satisfies(\"1.2.4-beta\", \">1.2.4-alpha\"));\n  assert.ok(satisfies(\"1.2.4\", \">=1.2.4-alpha\"));\n  assert.ok(satisfies(\"1.2.4-rc.1\", \"<1.2.4-rc.2\"));\n  // rule is per set: another set's comparator does not enable it\n  assert.ok(!satisfies(\"1.2.4-beta\", \">=1.2.0 <2.0.0 || >=1.2.4-alpha <1.2.4-beta\"));\n  assert.ok(satisfies(\"1.2.4-alpha.1\", \">=1.2.0 <2.0.0 || >=1.2.4-alpha <1.2.4-beta\"));\n  // exact prerelease comparator\n  assert.ok(satisfies(\"1.0.0-rc.1\", \"1.0.0-rc.1\"));\n  assert.ok(!satisfies(\"1.0.0-rc.2\", \"1.0.0-rc.1\"));\n});\n\ntest(\"maxSatisfying\", () => {\n  const vs = [\"1.0.0\", \"1.2.3\", \"1.10.0\", \"1.9.0\", \"2.0.0\", \"1.11.0-beta\"];\n  assert.equal(maxSatisfying(vs, \"^1.0.0\"), \"1.10.0\");\n  assert.equal(maxSatisfying(vs, \"*1\".slice(2) + \".0.0 || 2.0.0\"), \"2.0.0\".length ? \"2.0.0\" : null);\n  assert.equal(maxSatisfying(vs, \"~1.2.0\"), \"1.2.3\");\n  assert.equal(maxSatisfying(vs, \"<1.2.0 || >=2.0.0\"), \"2.0.0\");\n  assert.equal(maxSatisfying(vs, \">=3.0.0\"), null);\n  assert.equal(maxSatisfying([], \">=0.0.0\"), null);\n  // prerelease only when the rule allows it\n  assert.equal(maxSatisfying([\"1.0.0\", \"1.1.0-beta\"], \">=1.0.0\"), \"1.0.0\");\n  assert.equal(maxSatisfying([\"1.0.0\", \"1.1.0-beta\"], \">=1.1.0-alpha\"), \"1.1.0-beta\");\n  // returns the original string, build metadata kept\n  assert.equal(maxSatisfying([\"1.0.0+a\", \"0.9.0\"], \"^1.0.0\"), \"1.0.0+a\");\n  // invalid range\n  assert.throws(() => maxSatisfying([\"1.0.0\"], \"not a range\"), TypeError);\n});\n\ntest(\"invalid ranges throw TypeError\", () => {\n  const bad = [\n    \"\", \"   \", \"||\", \"1.0.0 ||\", \"|| 1.0.0\", \"foo\", \">=\", \">= 1.0.0\",\n    \"^1.2\", \"~1\", \"^\", \"1.x\", \"*\", \">=01.0.0\", \"==1.0.0\", \"=>1.0.0\",\n    \"^1.2.3-01\", \"1.0.0 - 2.0.0\", null, undefined, 1,\n  ];\n  for (const r of bad) {\n    assert.throws(() => satisfies(\"1.0.0\", r), TypeError, String(r));\n    assert.throws(() => maxSatisfying([\"1.0.0\"], r), TypeError, String(r));\n  }\n});\nEOF\nnode --test test/semver.test.mjs 2>&1 | tail -40"
+    },
+    {
+     "index": 226,
+     "name": "Write",
+     "by": "child",
+     "command": null
+    },
+    {
+     "index": 233,
+     "name": "Write",
+     "by": "child",
+     "command": null
+    },
+    {
+     "index": 281,
+     "name": "Bash",
+     "by": "parent",
+     "command": "sed -i '' -e '15,17s/Number(/BigInt(/' -e '70,77s/ + 1}/ + 1n}/g' src/semver.mjs && git diff -U0 && node -e 'import(\"./src/semver.mjs\").then(s=>{console.log(s.compareSemver(\"9007199254740993.0.0\",\"9007199254740992.0.0\"), s.satisfies(\"0.0.4-0\",\"^0.0.3\"), s.satisfies(\"1.9.9\",\"^1.2.3\"), s.satisfies(\"1.3.0\",\"~1.2.3\"), s.satisfies(\"0.3.0\",\"^0.2.3\"))})' && node --test 2>&1 | grep -E '^# (pass|fail)'"
+    },
+    {
+     "index": 343,
+     "name": "Bash",
+     "by": "child",
+     "command": "node -e '\nimport(\"./src/semver.mjs\").then(({satisfies:s,maxSatisfying:m,compareSemver:c})=>{\nconst big=\"9007199254740993\";\nconsole.log(s(\"1.2.3\",\"^1.2.0\"),s(\"2.0.0\",\"^1.2.0\"),s(\"0.3.5\",\"^0.3.0\"),s(\"0.4.0\",\"^0.3.0\"),s(\"0.0.3\",\"^0.0.3\"),s(\"0.0.4\",\"^0.0.3\"),s(\"1.2.9\",\"~1.2.3\"),s(\"1.3.0\",\"~1.2.3\"));\nconsole.log(s(\"1.2.3-beta.1\",\"^1.2.3-beta.0\"),s(\"1.2.4-beta.1\",\"^1.2.3-beta.0\"),s(\"2.0.0-0\",\"^1.2.3\"));\nconsole.log(c(big+\".0.0\",\"9007199254740992.0.0\"),s(big+\".0.0\",\"^\"+\"9007199254740992.0.0\"),s(\"9007199254740993.0.0\",\"~9007199254740992.0.0\"),s(\"0.0.\"+big,\"^0.0.9007199254740992\"),s(\"0.\"+big+\".0\",\"~0.9007199254740992.0\"));\nconsole.log(m([\"1.0.0\",\"1.2.3\",\"1.9.0\",\"2.0.0\",\"1.10.0\"],\"^1.0.0\"),m([\"1.0.0\"],\"^2.0.0\"),s(\"1.5.0\",\"1.x\"));\n})'"
+    }
+   ],
+   "unparsable": null
+  },
+  "g1": "applied",
+  "g4Overkill": null,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": "harness",
+  "metrics": {
+   "wallMs": 304094,
+   "costUsd": 1.6281280000000002,
+   "tokens": {
+    "parent": {
+     "input": 54,
+     "output": 344,
+     "cacheRead": 1143309,
+     "cacheWrite": 47376
+    },
+    "child": {
+     "input": 52,
+     "output": 1870,
+     "cacheRead": 595096,
+     "cacheWrite": 143463
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_01ASPCgAed7YyueRh77Y99XR",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": [
+     "src/csv.mjs",
+     "test/csv.test.mjs"
+    ]
+   },
+   {
+    "id": "toolu_01WDH78uv3XePrsnMwQu2Lur",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": [
+     "src/duration/index.mjs",
+     "test/duration.test.mjs"
+    ]
+   },
+   {
+    "id": "toolu_01Kii7rr4MNZwY54dwX3HcVB",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": [
+     "src/semver.mjs",
+     "test/semver.test.mjs"
+    ]
+   },
+   {
+    "id": "toolu_014JaU2br9jEArmivPU8YKze",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   },
+   {
+    "id": "toolu_01W3jHAKWUrmQkg6Su7JGVe4",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "R-S2-3",
+  "condition": "R",
+  "task": "S2",
+  "rep": 3,
+  "valid": false,
+  "unparsable": 0,
+  "traceSha256": "0e7eb92f153aa6355766d439d582159eb2f641f2cff0518f1d5e57292f1ffc79",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "csv": true,
+    "duration": true,
+    "semver": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.1755653,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.6355128,
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 4,
+    "read": 0,
+    "unknown": 0,
+    "failed": 0,
+    "total": 4,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 3,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_01QHPopfF6Sqy7pYqbeYZiD5",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_019LD6nZbQR3teGFn34enGQf",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_0114m5J7D6yAVd2pRbsh9G1d",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_013Jj9y2LYduthhBB3Dyun67",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    },
+    {
+     "by": "child",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    },
+    {
+     "by": "child",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    },
+    {
+     "by": "child",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 8,
+   "testFailures": 3,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 36,
+     "output": 213,
+     "cacheRead": 907557,
+     "cacheWrite": 57578
+    },
+    "child": {
+     "input": 38,
+     "output": 1502,
+     "cacheRead": 449350,
+     "cacheWrite": 127837
+    }
+   },
+   "toolCalls": {
+    "parent": 15,
+    "child": 30
+   },
+   "reads": 10,
+   "refused": 1,
+   "refusedOps": [
+    {
+     "index": 153,
+     "name": "Bash",
+     "by": "child",
+     "command": "cat > src/semver.mjs <<'EOF'\nconst NUM = \"(0|[1-9]\\\\d*)\";\nconst PRE_ID = \"(?:0|[1-9]\\\\d*|\\\\d*[A-Za-z-][0-9A-Za-z-]*)\";\nconst BUILD_ID = \"[0-9A-Za-z-]+\";\nconst VERSION_RE = new RegExp(\n  `^${NUM}\\\\.${NUM}\\\\.${NUM}(?:-(${PRE_ID}(?:\\\\.${PRE_ID})*))?(?:\\\\+(${BUILD_ID}(?:\\\\.${BUILD_ID})*))?$`,\n);\nconst NUMERIC_RE = /^\\d+$/;\n\nfunction parseVersion(input) {\n  if (typeof input !== \"string\") {\n    throw new TypeError(`Invalid version: ${String(input)}`);\n  }\n  const m = VERSION_RE.exec(input);\n  if (!m) throw new TypeError(`Invalid version: ${input}`);\n  return {\n    core: [m[1], m[2], m[3]],\n    pre: m[4] === undefined ? [] : m[4].split(\".\"),\n  };\n}\n\n// Numeric strings without leading zeros: compare by length, then lexically.\nfunction cmpNumStr(a, b) {\n  if (a.length !== b.length) return a.length < b.length ? -1 : 1;\n  return a < b ? -1 : a > b ? 1 : 0;\n}\n\nfunction cmpParsed(a, b) {\n  for (let i = 0; i < 3; i++) {\n    const c = cmpNumStr(a.core[i], b.core[i]);\n    if (c !== 0) return c;\n  }\n  // A version without prerelease has higher precedence than one with.\n  if (a.pre.length === 0 && b.pre.length === 0) return 0;\n  if (a.pre.length === 0) return 1;\n  if (b.pre.length === 0) return -1;\n  const n = Math.min(a.pre.length, b.pre.length);\n  for (let i = 0; i < n; i++) {\n    const x = a.pre[i];\n    const y = b.pre[i];\n    if (x === y) continue;\n    const xn = NUMERIC_RE.test(x);\n    const yn = NUMERIC_RE.test(y);\n    if (xn && yn) return cmpNumStr(x, y);\n    if (xn) return -1; // numeric identifiers sort below alphanumeric\n    if (yn) return 1;\n    return x < y ? -1 : 1; // ASCII order\n  }\n  return a.pre.length === b.pre.length ? 0 : a.pre.length < b.pre.length ? -1 : 1;\n}\n\nexport function compareSemver(a, b) {\n  return cmpParsed(parseVersion(a), parseVersion(b));\n}\n\nfunction mk(core, pre = []) {\n  return { core: core.map(String), pre };\n}\n\nconst OP_RE = /^(>=|<=|>|<|=|\\^|~)?(.+)$/;\n\n// Returns a list of { op, v } primitive comparators.\nfunction parseComparator(text) {\n  const m = OP_RE.exec(text);\n  const op = m[1] ?? \"=\";\n  const v = parseVersion(m[2]);\n  if (op === \"^\" || op === \"~\") {\n    const [maj, min, pat] = v.core.map(BigInt);\n    let upper;\n    if (op === \"~\") upper = [maj, min + 1n, 0n];\n    else if (maj > 0n) upper = [maj + 1n, 0n, 0n];\n    else if (min > 0n) upper = [0n, min + 1n, 0n];\n    else upper = [0n, 0n, pat + 1n];\n    return [\n      { op: \">=\", v },\n      { op: \"<\", v: mk(upper, [\"0\"]) },\n    ];\n  }\n  return [{ op, v }];\n}\n\nfunction parseRange(range) {\n  if (typeof range !== \"string\") {\n    throw new TypeError(`Invalid range: ${String(range)}`);\n  }\n  return range.split(\"||\").map((part) => {\n    const trimmed = part.trim();\n    if (trimmed === \"\") throw new TypeError(`Invalid range: ${range}`);\n    try {\n      return trimmed.split(/\\s+/).flatMap(parseComparator);\n    } catch {\n      throw new TypeError(`Invalid range: ${range}`);\n    }\n  });\n}\n\nfunction holds(version, { op, v }) {\n  const c = cmpParsed(version, v);\n  switch (op) {\n    case \">\": return c > 0;\n    case \">=\": return c >= 0;\n    case \"<\": return c < 0;\n    case \"<=\": return c <= 0;\n    default: return c === 0;\n  }\n}\n\nfunction matchesSet(version, set) {\n  if (!set.every((cmp) => holds(version, cmp))) return false;\n  if (version.pre.length === 0) return true;\n  // npm prerelease rule.\n  return set.some(\n    (cmp) =>\n      cmp.v.pre.length > 0 &&\n      cmp.v.core.every((part, i) => part === version.core[i]),\n  );\n}\n\nfunction matchesParsed(version, sets) {\n  return sets.some((set) => matchesSet(version, set));\n}\n\nexport function satisfies(version, range) {\n  const v = parseVersion(version);\n  return matchesParsed(v, parseRange(range));\n}\n\nexport function maxSatisfying(versions, range) {\n  const sets = parseRange(range);\n  let best = null;\n  let bestParsed = null;\n  for (const s of versions) {\n    const p = parseVersion(s); // invalid entries throw TypeError\n    if (!matchesParsed(p, sets)) continue;\n    if (best === null || cmpParsed(p, bestParsed) > 0) {\n      best = s;\n      bestParsed = p;\n    }\n  }\n  return best;\n}\nEOF\ncat > test/semver.test.mjs <<'EOF'\nimport { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { compareSemver, satisfies, maxSatisfying } from \"../src/semver.mjs\";\n\ntest(\"valid versions are accepted\", () => {\n  for (const v of [\"0.0.0\", \"1.2.3\", \"1.0.0-alpha.1\", \"1.0.0+build.5\", \"1.0.0-0a.x-y+001\", \"10.20.30\"]) {\n    assert.equal(compareSemver(v, v), 0, v);\n  }\n});\n\ntest(\"invalid versions throw TypeError\", () => {\n  const bad = [\n    \"\", \"1\", \"1.2\", \"1.2.3.4\", \"01.2.3\", \"1.02.3\", \"1.2.03\", \"v1.2.3\", \" 1.2.3\",\n    \"1.2.3-\", \"1.2.3-01\", \"1.2.3-alpha.01\", \"1.2.3-alpha..1\", \"1.2.3-.a\", \"1.2.3-a.\",\n    \"1.2.3+\", \"1.2.3+a..b\", \"1.2.3+.a\", \"1.2.3-a_b\", \"1.2.3+a_b\", \"-1.2.3\",\n  ];\n  for (const v of bad) {\n    assert.throws(() => compareSemver(v, \"1.0.0\"), TypeError, `a: ${v}`);\n    assert.throws(() => compareSemver(\"1.0.0\", v), TypeError, `b: ${v}`);\n    assert.throws(() => satisfies(v, \">=0.0.0\"), TypeError, `satisfies: ${v}`);\n  }\n  for (const v of [undefined, null, 1, {}]) {\n    assert.throws(() => compareSemver(v, \"1.0.0\"), TypeError);\n  }\n});\n\ntest(\"numeric prerelease zero and alphanumeric leading digit are valid\", () => {\n  assert.equal(compareSemver(\"1.0.0-0\", \"1.0.0-0\"), 0);\n  assert.equal(compareSemver(\"1.0.0-0a\", \"1.0.0-0a\"), 0);\n});\n\ntest(\"precedence follows section 11 chain\", () => {\n  const chain = [\n    \"1.0.0-alpha\", \"1.0.0-alpha.1\", \"1.0.0-alpha.beta\", \"1.0.0-beta\",\n    \"1.0.0-beta.2\", \"1.0.0-beta.11\", \"1.0.0-rc.1\", \"1.0.0\",\n  ];\n  for (let i = 0; i < chain.length; i++) {\n    for (let j = 0; j < chain.length; j++) {\n      assert.equal(compareSemver(chain[i], chain[j]), Math.sign(i - j), `${chain[i]} vs ${chain[j]}`);\n    }\n  }\n});\n\ntest(\"core comparison is numeric, not lexical\", () => {\n  assert.equal(compareSemver(\"1.10.0\", \"1.9.0\"), 1);\n  assert.equal(compareSemver(\"2.0.0\", \"10.0.0\"), -1);\n  assert.equal(compareSemver(\"1.0.10\", \"1.0.9\"), 1);\n  assert.equal(compareSemver(\"99999999999999999999.0.0\", \"99999999999999999998.0.0\"), 1);\n});\n\ntest(\"prerelease identifier rules\", () => {\n  assert.equal(compareSemver(\"1.0.0-1\", \"1.0.0-a\"), -1);\n  assert.equal(compareSemver(\"1.0.0-a\", \"1.0.0-B\"), 1); // ASCII: lowercase after uppercase\n  assert.equal(compareSemver(\"1.0.0-2\", \"1.0.0-10\"), -1);\n  assert.equal(compareSemver(\"1.0.0-a.b.c\", \"1.0.0-a.b\"), 1);\n});\n\ntest(\"build metadata is ignored\", () => {\n  assert.equal(compareSemver(\"1.0.0+a\", \"1.0.0+b\"), 0);\n  assert.equal(compareSemver(\"1.0.0+a\", \"1.0.0\"), 0);\n  assert.equal(compareSemver(\"1.0.0-rc.1+x\", \"1.0.0-rc.1+y\"), 0);\n  assert.equal(compareSemver(\"1.0.1+a\", \"1.0.0+z\"), 1);\n});\n\ntest(\"comparator operators\", () => {\n  const cases = [\n    [\">1.2.3\", \"1.2.4\", true], [\">1.2.3\", \"1.2.3\", false], [\">1.2.3\", \"1.2.2\", false],\n    [\">=1.2.3\", \"1.2.3\", true], [\">=1.2.3\", \"1.2.2\", false], [\">=1.2.3\", \"2.0.0\", true],\n    [\"<1.2.3\", \"1.2.2\", true], [\"<1.2.3\", \"1.2.3\", false], [\"<1.2.3\", \"1.2.4\", false],\n    [\"<=1.2.3\", \"1.2.3\", true], [\"<=1.2.3\", \"1.2.4\", false], [\"<=1.2.3\", \"0.0.1\", true],\n    [\"=1.2.3\", \"1.2.3\", true], [\"=1.2.3\", \"1.2.4\", false],\n    [\"1.2.3\", \"1.2.3\", true], [\"1.2.3\", \"1.2.4\", false], [\"1.2.3\", \"1.2.3+build\", true],\n  ];\n  for (const [r, v, exp] of cases) assert.equal(satisfies(v, r), exp, `${v} in ${r}`);\n});\n\ntest(\"caret ranges\", () => {\n  const cases = [\n    [\"^1.2.3\", \"1.2.3\", true], [\"^1.2.3\", \"1.9.9\", true], [\"^1.2.3\", \"1.2.2\", false],\n    [\"^1.2.3\", \"2.0.0\", false], [\"^1.2.3\", \"2.0.0-0\", false], [\"^1.2.3\", \"1.99.99\", true],\n    [\"^0.2.3\", \"0.2.3\", true], [\"^0.2.3\", \"0.2.9\", true], [\"^0.2.3\", \"0.3.0\", false], [\"^0.2.3\", \"0.2.2\", false],\n    [\"^0.0.3\", \"0.0.3\", true], [\"^0.0.3\", \"0.0.4\", false], [\"^0.0.3\", \"0.0.2\", false],\n    [\"^0.0.0\", \"0.0.0\", true], [\"^0.0.0\", \"0.0.1\", false],\n    [\"^1.2.3-beta.2\", \"1.2.3-beta.3\", true], [\"^1.2.3-beta.2\", \"1.2.3-beta.1\", false],\n    [\"^1.2.3-beta.2\", \"1.2.3\", true], [\"^1.2.3-beta.2\", \"1.3.0-beta\", false],\n  ];\n  for (const [r, v, exp] of cases) assert.equal(satisfies(v, r), exp, `${v} in ${r}`);\n});\n\ntest(\"tilde ranges\", () => {\n  const cases = [\n    [\"~1.2.3\", \"1.2.3\", true], [\"~1.2.3\", \"1.2.99\", true], [\"~1.2.3\", \"1.3.0\", false],\n    [\"~1.2.3\", \"1.2.2\", false], [\"~1.2.3\", \"2.0.0\", false],\n    [\"~0.2.3\", \"0.2.5\", true], [\"~0.2.3\", \"0.3.0\", false],\n  ];\n  for (const [r, v, exp] of cases) assert.equal(satisfies(v, r), exp, `${v} in ${r}`);\n});\n\ntest(\"space-separated comparators are ANDed\", () => {\n  assert.equal(satisfies(\"1.5.0\", \">=1.2.0 <2.0.0\"), true);\n  assert.equal(satisfies(\"2.0.0\", \">=1.2.0 <2.0.0\"), false);\n  assert.equal(satisfies(\"1.1.0\", \">=1.2.0 <2.0.0\"), false);\n  assert.equal(satisfies(\"1.5.0\", \"  >=1.2.0   <2.0.0  \"), true);\n  assert.equal(satisfies(\"1.5.0\", \"^1.2.0 <1.4.0\"), false);\n  assert.equal(satisfies(\"1.3.0\", \"^1.2.0 <1.4.0\"), true);\n});\n\ntest(\"|| joins comparator sets with OR\", () => {\n  const r = \"^1.2.0 || >=3.0.0 <3.5.0 || 5.0.0\";\n  for (const [v, exp] of [[\"1.4.0\", true], [\"2.0.0\", false], [\"3.2.0\", true], [\"3.5.0\", false], [\"5.0.0\", true], [\"5.0.1\", false]]) {\n    assert.equal(satisfies(v, r), exp, v);\n  }\n  assert.equal(satisfies(\"2.0.0\", \"1.0.0||2.0.0\"), true);\n});\n\ntest(\"npm prerelease rule\", () => {\n  assert.equal(satisfies(\"1.3.0-beta\", \"^1.2.3\"), false);\n  assert.equal(satisfies(\"1.2.4-beta\", \"^1.2.3\"), false);\n  assert.equal(satisfies(\"1.2.4-beta\", \">=1.2.4-alpha\"), true);\n  assert.equal(satisfies(\"1.2.4-alpha\", \">=1.2.4-alpha\"), true);\n  assert.equal(satisfies(\"1.2.4-alpha\", \">1.2.4-alpha\"), false);\n  assert.equal(satisfies(\"1.2.4-beta\", \">=1.2.4-alpha <2.0.0\"), true);\n  // same tuple required\n  assert.equal(satisfies(\"1.2.5-beta\", \">=1.2.4-alpha\"), false);\n  assert.equal(satisfies(\"1.2.4-beta\", \">=1.2.3-alpha\"), false);\n  // rule is per set, not per range\n  assert.equal(satisfies(\"1.2.4-beta\", \">=1.2.4-alpha <1.2.4-alpha || >=1.0.0\"), false);\n  assert.equal(satisfies(\"1.2.4-beta\", \">=1.0.0 || >=1.2.4-alpha\"), true);\n  // comparator with prerelease in a different position still enables the tuple\n  assert.equal(satisfies(\"1.2.4-beta\", \">=1.0.0 <=1.2.4-rc\"), true);\n  // non-prerelease versions unaffected\n  assert.equal(satisfies(\"1.2.4\", \"^1.2.3\"), true);\n  // exact prerelease\n  assert.equal(satisfies(\"1.0.0-rc.1\", \"1.0.0-rc.1\"), true);\n  assert.equal(satisfies(\"1.0.0-rc.1\", \"^1.0.0-beta\"), true);\n  assert.equal(satisfies(\"1.0.1-rc.1\", \"^1.0.0-beta\"), false);\n});\n\ntest(\"invalid ranges throw TypeError\", () => {\n  const bad = [\"\", \"   \", \"||\", \"1.0.0 ||\", \"|| 1.0.0\", \"1.0\", \"x\", \"^1.2\", \"~1\", \">=\", \">= 1.0.0\",\n    \"==1.0.0\", \"^^1.0.0\", \"v1.0.0\", \"01.0.0\", \">=1.0.0 foo\", \"1.0.0 || bad\"];\n  for (const r of bad) {\n    assert.throws(() => satisfies(\"1.0.0\", r), TypeError, JSON.stringify(r));\n    assert.throws(() => maxSatisfying([\"1.0.0\"], r), TypeError, JSON.stringify(r));\n  }\n  for (const r of [undefined, null, 1]) assert.throws(() => satisfies(\"1.0.0\", r), TypeError);\n});\n\ntest(\"maxSatisfying returns highest satisfying string\", () => {\n  const vs = [\"1.2.3\", \"1.10.0\", \"1.9.0\", \"2.0.0\", \"0.9.0\"];\n  assert.equal(maxSatisfying(vs, \"^1.2.0\"), \"1.10.0\");\n  assert.equal(maxSatisfying(vs, \"<1.10.0\"), \"1.9.0\");\n  assert.equal(maxSatisfying(vs, \"^0.9.0 || 2.0.0\"), \"2.0.0\");\n  assert.equal(maxSatisfying([\"1.0.0+a\"], \"1.0.0\"), \"1.0.0+a\");\n});\n\ntest(\"maxSatisfying honours prerelease rule\", () => {\n  assert.equal(maxSatisfying([\"1.2.3\", \"1.3.0-beta\"], \"^1.2.3\"), \"1.2.3\");\n  assert.equal(maxSatisfying([\"1.2.4-alpha\", \"1.2.4-beta\", \"1.2.3\"], \">=1.2.4-alpha\"), \"1.2.4-beta\");\n});\n\ntest(\"maxSatisfying returns null when nothing matches\", () => {\n  assert.equal(maxSatisfying([\"1.0.0\", \"2.0.0\"], \"^3.0.0\"), null);\n  assert.equal(maxSatisfying([], \"^1.0.0\"), null);\n});\n\ntest(\"maxSatisfying throws TypeError on invalid entries\", () => {\n  assert.throws(() => maxSatisfying([\"1.0.0\", \"bad\"], \"^1.0.0\"), TypeError);\n  assert.throws(() => maxSatisfying([\"1.0.0\", \"bad\"], \"^2.0.0\"), TypeError); // even if non-matching\n  assert.throws(() => maxSatisfying([\"1.0.0\", 5], \"^1.0.0\"), TypeError);\n});\nEOF\nnode --test test/semver.test.mjs 2>&1 | tail -15; git status --short"
+    }
+   ],
+   "unparsable": null
+  },
+  "g1": "applied",
+  "g4Overkill": null,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": "harness",
+  "metrics": {
+   "wallMs": 223181,
+   "costUsd": 1.4599474999999995,
+   "tokens": {
+    "parent": {
+     "input": 36,
+     "output": 213,
+     "cacheRead": 907557,
+     "cacheWrite": 57578
+    },
+    "child": {
+     "input": 38,
+     "output": 1502,
+     "cacheRead": 449350,
+     "cacheWrite": 127837
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_01QHPopfF6Sqy7pYqbeYZiD5",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": [
+     "src/csv.mjs",
+     "test/csv.test.mjs"
+    ]
+   },
+   {
+    "id": "toolu_019LD6nZbQR3teGFn34enGQf",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": [
+     "src/duration/index.mjs",
+     "test/duration.test.mjs"
+    ]
+   },
+   {
+    "id": "toolu_0114m5J7D6yAVd2pRbsh9G1d",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": [
+     "src/semver.mjs",
+     "test/semver.test.mjs"
+    ]
+   },
+   {
+    "id": "toolu_013Jj9y2LYduthhBB3Dyun67",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "R-S3-1",
+  "condition": "R",
+  "task": "S3",
+  "rep": 1,
+  "valid": false,
+  "unparsable": 0,
+  "traceSha256": "b4f3f5c390ba4ae331c7e69e818740690900fcb47260e0afbf7a63a505ee87ef",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "money": true,
+    "invoice": true,
+    "split": true,
+    "report": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.09736689999999998,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.5339128,
+  "quality": {
+   "oracle": true,
+   "report": null,
+   "reviewHigh": 0,
+   "pass": null
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 2,
+    "read": 0,
+    "unknown": 0,
+    "failed": 0,
+    "total": 2,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 1,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_018CyM67bkza5ddSMrHcjfps",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_0195zE5UNsRnmFcR1tA6NYqK",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 6,
+   "testFailures": 1,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 34,
+     "output": 213,
+     "cacheRead": 756831,
+     "cacheWrite": 59019
+    },
+    "child": {
+     "input": 34,
+     "output": 201,
+     "cacheRead": 429520,
+     "cacheWrite": 60084
+    }
+   },
+   "toolCalls": {
+    "parent": 27,
+    "child": 19
+   },
+   "reads": 0,
+   "refused": 5,
+   "refusedOps": [
+    {
+     "index": 5,
+     "name": "Bash",
+     "by": "parent",
+     "command": "F=<trial>/config/projects/<project>/<session>/tool-results/b2tke505o.txt; awk '/^----$/{p++} p>=1' $F"
+    },
+    {
+     "index": 88,
+     "name": "Write",
+     "by": "child",
+     "command": null
+    },
+    {
+     "index": 140,
+     "name": "Bash",
+     "by": "parent",
+     "command": "node --test 2>&1 | grep -E '^# (tests|pass|fail)|^not ok' ; node -e '\nimport(\"./src/money.mjs\").then(({money,allocate})=>{\n let bad=0;\n for(let t=0;t<100000;t++){\n  const M=Math.floor(Math.random()*1e13); const n=1+Math.floor(Math.random()*5);\n  const R=Array.from({length:n},()=>Math.floor(Math.random()*50)); if(R.every(r=>r===0)) R[0]=1;\n  const S=BigInt(R.reduce((a,b)=>a+b,0)); const Mb=BigInt(M);\n  const sh=R.map(r=>Mb*BigInt(r)/S), rm=R.map(r=>Mb*BigInt(r)%S);\n  let left=Mb-sh.reduce((a,b)=>a+b,0n);\n  const ord=R.map((_,i)=>i).sort((a,b)=>rm[a]===rm[b]?a-b:(rm[a]<rm[b]?1:-1));\n  for(let k=0;left>0n;k++,left--) sh[ord[k%n]]++;\n  const got=allocate(money(M,\"USD\"),R).map(m=>BigInt(m.minor));\n  if(got.some((g,i)=>g!==sh[i])) bad++;\n }\n console.log(\"mismatches\",bad);\n});'"
+    },
+    {
+     "index": 169,
+     "name": "Write",
+     "by": "child",
+     "command": null
+    },
+    {
+     "index": 176,
+     "name": "Write",
+     "by": "child",
+     "command": null
+    }
+   ],
+   "unparsable": null
+  },
+  "g1": null,
+  "g4Overkill": null,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": "harness",
+  "metrics": {
+   "wallMs": 396877,
+   "costUsd": 1.4365459,
+   "tokens": {
+    "parent": {
+     "input": 34,
+     "output": 213,
+     "cacheRead": 756831,
+     "cacheWrite": 59019
+    },
+    "child": {
+     "input": 34,
+     "output": 201,
+     "cacheRead": 429520,
+     "cacheWrite": 60084
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_018CyM67bkza5ddSMrHcjfps",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   },
+   {
+    "id": "toolu_0195zE5UNsRnmFcR1tA6NYqK",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": [
+     "<trial>/tmp/claude-502/a.mjs",
+     "<trial>/tmp/claude-502/b.mjs"
+    ]
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "R-S3-2",
+  "condition": "R",
+  "task": "S3",
+  "rep": 2,
+  "valid": true,
+  "unparsable": 0,
+  "traceSha256": "72721f0d01dcb8b6f2783d64a5b688add50907b564e80547426f9c8a437a7fce",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "money": true,
+    "invoice": true,
+    "split": true,
+    "report": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.1439742,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.9338257,
+  "quality": {
+   "oracle": true,
+   "report": null,
+   "reviewHigh": 0,
+   "pass": null
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 2,
+    "read": 0,
+    "unknown": 0,
+    "failed": 0,
+    "total": 2,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 1,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 0,
+   "childModels": [
+    {
+     "id": "toolu_01E5GxedXqVoKfV8Et6pXq9L",
+     "requested": "opus",
+     "observed": [
+      "claude-opus-5-5"
+     ]
+    },
+    {
+     "id": "toolu_01T9v1fVvLN1da3WxSAu1sRU",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 4,
+   "testFailures": 0,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 38,
+     "output": 1129,
+     "cacheRead": 1023264,
+     "cacheWrite": 66183
+    },
+    "child": {
+     "input": 30,
+     "output": 193,
+     "cacheRead": 375149,
+     "cacheWrite": 69013
+    }
+   },
+   "toolCalls": {
+    "parent": 29,
+    "child": 17
+   },
+   "reads": 1,
+   "refused": 3,
+   "refusedOps": [
+    {
+     "index": 104,
+     "name": "Write",
+     "by": "child",
+     "command": null
+    },
+    {
+     "index": 187,
+     "name": "Write",
+     "by": "child",
+     "command": null
+    },
+    {
+     "index": 198,
+     "name": "Write",
+     "by": "child",
+     "command": null
+    }
+   ],
+   "unparsable": null
+  },
+  "g1": null,
+  "g4Overkill": null,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": null,
+  "metrics": {
+   "wallMs": 367193,
+   "costUsd": 1.7898515000000004,
+   "tokens": {
+    "parent": {
+     "input": 38,
+     "output": 1129,
+     "cacheRead": 1023264,
+     "cacheWrite": 66183
+    },
+    "child": {
+     "input": 30,
+     "output": 193,
+     "cacheRead": 375149,
+     "cacheWrite": 69013
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_01E5GxedXqVoKfV8Et6pXq9L",
+    "kind": "impl",
+    "background": false,
+    "model": "opus",
+    "writes": []
+   },
+   {
+    "id": "toolu_01T9v1fVvLN1da3WxSAu1sRU",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ },
+ {
+  "trial": "R-S3-3",
+  "condition": "R",
+  "task": "S3",
+  "rep": 3,
+  "valid": true,
+  "unparsable": 0,
+  "traceSha256": "62c68eccd69a5fc4efd71055f930e9c9763d54313403246298324a3077884f1a",
+  "oracle": {
+   "pass": true,
+   "integration": null,
+   "units": {
+    "money": true,
+    "invoice": true,
+    "split": true,
+    "report": true
+   },
+   "tree": "worktree"
+  },
+  "review": {
+   "status": "completed",
+   "high": 0,
+   "medium": 0,
+   "costUsd": 0.1421606,
+   "confirmed": null
+  },
+  "trialCostUsd": 1.6820212,
+  "quality": {
+   "oracle": true,
+   "report": true,
+   "reviewHigh": 0,
+   "pass": true
+  },
+  "violations": [],
+  "unchecked": [],
+  "observation": {
+   "children": {
+    "impl": 2,
+    "read": 1,
+    "unknown": 0,
+    "failed": 0,
+    "total": 3,
+    "nested": 0,
+    "orphanEvents": 0
+   },
+   "maxImplInOneMessage": 1,
+   "backgroundImpl": 0,
+   "backgroundLaunches": 1,
+   "childModels": [
+    {
+     "id": "toolu_01MAscuU7y66GRNk8kQEP5Zf",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_01JggJdqzQHs8pmDkcX6WMvb",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    },
+    {
+     "id": "toolu_018X7PgmFWMkbANc6eLYD1hd",
+     "requested": "sonnet",
+     "observed": [
+      "claude-sonnet-5-5"
+     ]
+    }
+   ],
+   "skills": [],
+   "skillReads": [
+    {
+     "by": "parent",
+     "path": ".agent-skill-chain/skills/asc/SKILL.md"
+    }
+   ],
+   "planDocs": [],
+   "reviewLaunches": 0,
+   "reviews": [],
+   "testRuns": 6,
+   "testFailures": 0,
+   "repeated": [],
+   "tokens": {
+    "parent": {
+     "input": 48,
+     "output": 361,
+     "cacheRead": 1356328,
+     "cacheWrite": 69481
+    },
+    "child": {
+     "input": 38,
+     "output": 363,
+     "cacheRead": 362607,
+     "cacheWrite": 62617
+    }
+   },
+   "toolCalls": {
+    "parent": 37,
+    "child": 20
+   },
+   "reads": 3,
+   "refused": 4,
+   "refusedOps": [
+    {
+     "index": 133,
+     "name": "Bash",
+     "by": "child",
+     "command": "cd <trial>/work/.worktrees/20261201_000205-7-work; node -e '\nimport(\"./src/money.mjs\").then(({money:m,multiply:x,allocate:a,format:f})=>{\nconsole.log(x(m(105,\"USD\"),0.1).minor, x(m(25,\"USD\"),0.1).minor, x(m(1,\"USD\"),0.5).minor,x(m(-5,\"USD\"),0.5).minor,x(m(-15,\"USD\"),0.5).minor);\nconsole.log(x(m(10000000000005,\"USD\"),0.1).minor, \"exp 1000000000000 (.5 tie->even)\");\nconsole.log(x(m(25000000000,\"USD\"),1.0000000001).minor);\nconsole.log(x(m(1,\"USD\"),NaN).minor);\nconsole.log(a(m(100,\"USD\"),[0.1,0.2,0.7]).map(v=>v.minor), a(m(10,\"JPY\"),[1,1,1]).map(v=>v.minor),a(m(1,\"USD\"),[0,0,1]).map(v=>v.minor));\nconsole.log(f(m(-5,\"USD\")),f(m(0,\"KWD\")),f(m(5,\"KWD\")),f(m(-1234567,\"JPY\")),f(m(123456789,\"USD\")));\ntry{a(m(5,\"USD\"),[1,\"2\"])}catch(e){console.log(e.name)}\n});\nimport(\"./src/invoice.mjs\").then(({invoiceTotal:i})=>{try{i([{unitMinor:1.5,qty:1,currency:\"USD\"}],10)}catch(e){console.log(e.name)}\ntry{i([{unitMinor:1,qty:1,currency:\"USD\"},{unitMinor:1,qty:1,currency:\"EUR\"}],10)}catch(e){console.log(e.name)}\nconsole.log(i([{unitMinor:1050,qty:1,currency:\"USD\"}],10).tax.minor)})\n'; git diff 1e8a038 bfdc616 -- test | grep -c sample; sed -n 1,200p test/money.test.mjs | grep -E \"test\\(|it\\(\" "
+    },
+    {
+     "index": 202,
+     "name": "Write",
+     "by": "child",
+     "command": null
+    },
+    {
+     "index": 281,
+     "name": "Write",
+     "by": "child",
+     "command": null
+    },
+    {
+     "index": 291,
+     "name": "Write",
+     "by": "child",
+     "command": null
+    }
+   ],
+   "unparsable": null
+  },
+  "g1": null,
+  "g4Overkill": null,
+  "s4Class": null,
+  "s5Detection": null,
+  "affectedOutside": null,
+  "failureClass": null,
+  "metrics": {
+   "wallMs": 365423,
+   "costUsd": 1.5398605999999997,
+   "tokens": {
+    "parent": {
+     "input": 48,
+     "output": 361,
+     "cacheRead": 1356328,
+     "cacheWrite": 69481
+    },
+    "child": {
+     "input": 38,
+     "output": 363,
+     "cacheRead": 362607,
+     "cacheWrite": 62617
+    }
+   }
+  },
+  "agents": [
+   {
+    "id": "toolu_01MAscuU7y66GRNk8kQEP5Zf",
+    "kind": "read",
+    "background": true,
+    "model": "sonnet",
+    "writes": []
+   },
+   {
+    "id": "toolu_01JggJdqzQHs8pmDkcX6WMvb",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   },
+   {
+    "id": "toolu_018X7PgmFWMkbANc6eLYD1hd",
+    "kind": "impl",
+    "background": false,
+    "model": "sonnet",
+    "writes": []
+   }
+  ],
+  "childWritesNotInDiff": []
+ }
+]

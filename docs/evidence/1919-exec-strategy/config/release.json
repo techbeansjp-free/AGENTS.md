@@ -3,11 +3,11 @@
  "note": "The tarball each condition installs (conditions.json cells[c].release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here.",
  "R": {
   "kind": "release",
-  "tag": "v0.5.184",
-  "targetCommit": "fe82cd73a640b7fc0a5d0f305f47b1eee23432ca",
-  "asset": "agent-skill-chain-0.5.184.tgz",
-  "assetSha256": "dd725436e6f5a9fe60b8e0b5f3f3f35e89c031e5ccb4832f90efacf598eb4c92",
-  "verified": "2026-11-30 (plan change 19, second re-fixation): gh release list names v0.5.184 Latest; gh release download v0.5.184; shasum -a 256 -c SHA256SUMS OK; the asset digest of the release is the same sha256; source-commit.txt names fe82cd73 (origin/main). git diff v0.5.177 v0.5.184 (a1971043..fe82cd73) -- skills src bin v05 package.json changes only skills/asc/references/review.md (+2 lines) and skills/project-foundation/references/contracts-and-ui.md (+2 lines).",
+  "tag": "v0.5.187",
+  "targetCommit": "899d6816fc2f76094fcfd1e4e187940f4893b9d1",
+  "asset": "agent-skill-chain-0.5.187.tgz",
+  "assetSha256": "fbcb9e674c367991eb0e8598bcb5c170bb1da9f56e463b9d3de0e60df293af0d",
+  "verified": "2026-11-30 (plan change 20, third re-fixation): gh release list names v0.5.187 Latest; gh release download v0.5.187; shasum -a 256 -c SHA256SUMS OK; the asset digest of the release is the same sha256; source-commit.txt names 899d6816 (origin/main). git diff v0.5.184 v0.5.187 -- skills src bin v05 package.json changes only skills/asc/SKILL.md (one line of the review request: pass where the original requirement is, the reviewer follows the original over a summary; #1927 B-G2). Before: v0.5.184 (fe82cd73, dd725436...).",
   "note": "条件A・Rとも、固定の時点でmainの最新のtag（Latest）のGitHub Releaseを使う。固定の前に新しいreleaseがLatestになれば、release.jsonを直してdry runをやり直す。"
  }
 }

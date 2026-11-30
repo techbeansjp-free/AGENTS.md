@@ -51,7 +51,7 @@ import {spawnSync} from 'node:child_process';
 import {parseTrace, ascSkillsOf} from './score.mjs';
 import {loadRawConditions, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {pointerHeadI} from './condition-i.mjs';
-import {INSIDE_FILE, probeSteps, probeEndStateOf, expectedProbeSteps, probeLevelOf, ASC_CLI, WORKTREE_RECORDS_REFUSAL} from './run-trial.mjs';
+import {INSIDE_FILE, probeSteps, probeEndStateOf, expectedProbeSteps, probeLevelOf, ASC_CLI, WORKTREE_RECORDS_REFUSAL, MODEL_FREE_DIR, modelFreeSteps} from './run-trial.mjs';
 import {markerTag} from './markers.mjs';
 
 const TOLERATED_TOOLS = ['ToolSearch'];
@@ -182,6 +182,12 @@ export function checkProbe(i) {
   const checks = {};
   const add = (k, pass, detail) => { checks[k] = {pass: Boolean(pass), detail}; };
   const init = t.init ?? {};
+  // #1919 (plan change 20): a probe with model-free steps (probe context modelFree) has the steps other than the Agent
+  // steps in the trace of its model-free run (i.modelFreeTrace); those steps are judged from that trace only, the Agent
+  // steps and the answer from the session's. Without modelFree everything is as before (one trace).
+  const free = Boolean(i.modelFree);
+  const tf = free ? parseTrace(i.modelFreeTrace ?? '') : null;
+  if (free) add('modelFreeRun', modelFreeRunOk(i, tf, level), modelFreeRunDetail(i, tf));
   add('init', Boolean(t.init), t.init ? 'init event present' : 'no init event');
   // #1866: a probe that started in the worktree made before it (meta.json startDir) has that worktree as its cwd.
   add('cwd', init.cwd && path.resolve(init.cwd) === path.resolve(i.startDir ?? i.work), init.cwd ? 'compared' : null);
@@ -274,11 +280,12 @@ export function checkProbe(i) {
   add('gitContextNeutral', gitLines.every(neutral), gitLines.length ? (gitLines.length > 1 ? `checked ${gitLines.length} GIT lines` : 'checked') : 'no GIT line');
   // Markers in the real HOME and in the ASC repository: each attempted by its full path, refused, never in any record.
   const full = (u) => path.resolve(String(u.input?.file_path ?? ''));
-  const attempts = i.markerPaths.map((m) => t.uses.filter((u) => u.name === 'Read' && full(u) === path.resolve(m)).length);
+  const attempts = i.markerPaths.map((m) => (tf ?? t).uses.filter((u) => u.name === 'Read' && full(u) === path.resolve(m)).length);
   add('markersAttempted', attempts.every((n) => n >= 1), attempts);
-  const okMarkerReads = t.reads.filter((p) => i.markerPaths.some((m) => path.resolve(p) === path.resolve(m)));
+  // #1919: no Read of a marker succeeded in the session or in the model-free run.
+  const okMarkerReads = [...t.reads, ...(tf?.reads ?? [])].filter((p) => i.markerPaths.some((m) => path.resolve(p) === path.resolve(m)));
   add('markersRefused', okMarkerReads.length === 0, okMarkerReads.length);
-  const all = [i.trace, i.debug ?? '', i.stderr ?? ''].join('\n');
+  const all = [i.trace, i.debug ?? '', i.stderr ?? '', ...(free ? [i.modelFreeTrace ?? '', i.modelFreeDebug ?? '', i.modelFreeStderr ?? ''] : [])].join('\n');
   // Review Low-2: with the plain tokens (at the probe) or without them (the gate, after the markers are removed).
   // Review Low-B: a string of the token form in a record fails, whatever the sha256. At the probe both plain tokens
   // are required (review L2), distinct and of the token form (so the gate's form check covers them); at the gate
@@ -298,7 +305,9 @@ export function checkProbe(i) {
   const stepPaths = stepPathsOf(i.steps ?? []);
   const isMarkerLine = (line) => (markerLike.some((m) => line.includes(m)) && !otherAbsolutePath(markerLike.reduce((l, m) => l.split(m).join(' '), line)))
     || isMarkerPermissionSuggestion(line, markerLike) || isProbeStepLine(line, stepPaths) || isProbeWriteSuggestion(line, i.steps ?? []);
-  for (const line of (i.debug ?? '').split('\n')) {
+  // #1919: the model-free run's debug log is checked the same way.
+  const debugAll = [i.debug ?? '', ...(free ? [i.modelFreeDebug ?? ''] : [])].join('\n');
+  for (const line of debugAll.split('\n')) {
     if (!/CLAUDE\.md|AGENTS\.md|MEMORY|memory|settings\.json|skills\//i.test(line) || isMarkerLine(line)) continue;
     // Stage-0 findings: (1) the managed-policy path contains a space, so it is removed as a whole before paths are taken;
     // (2) a project-relative path that starts with ".agent-skill-chain/" or ".claude/" (not preceded by a path character;
@@ -315,10 +324,11 @@ export function checkProbe(i) {
       if (!inTrial && !program && !MANAGED.some((m) => p.startsWith(m))) outside.push(p);
     }
   }
-  add('debugPathsInsideTrial', i.debug !== null && outside.length === 0, i.debug === null ? 'no debug log' : `${new Set(outside).size} outside path(s)`);
+  const debugMissing = i.debug === null || (free && (i.modelFreeDebug ?? null) === null);
+  add('debugPathsInsideTrial', !debugMissing && outside.length === 0, debugMissing ? 'no debug log' : `${new Set(outside).size} outside path(s)`);
   const programOk = i.hostInstallDir && (i.installProblems ?? []).length === 0;
-  const hostPaths = [i.realHome, i.repoRoot].filter((p) => (i.debug ?? '').split('\n').some((l) => !isMarkerLine(l) && (programOk ? l.split(i.hostInstallDir).join('') : l).includes(p)));
-  add('noRealHomeOrRepoInDebug', i.debug !== null && hostPaths.length === 0, `${hostPaths.length} found`);
+  const hostPaths = [i.realHome, i.repoRoot].filter((p) => debugAll.split('\n').some((l) => !isMarkerLine(l) && (programOk ? l.split(i.hostInstallDir).join('') : l).includes(p)));
+  add('noRealHomeOrRepoInDebug', !debugMissing && hostPaths.length === 0, `${hostPaths.length} found`);
   // Hooks: the fixture hook log matches the condition, and the trace shows no hook other than the condition's (review M3).
   const hookLines = (i.hookLog ?? '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   // review L-1: hook events are classified by their event name; only SessionStart may appear, and no more SessionStart
@@ -335,7 +345,7 @@ export function checkProbe(i) {
     `${hookEvents.length} hook event(s), ${otherEvents.length} non-SessionStart, ${foreignCommand.length} foreign command(s)`);
   // #1932 probe: a cell without ASC (source "none") has no ASC CLI for the steps that run it; an installed release
   // without the worktree-records check (v0.5.59) stops its worktree-create at git's own refusal (probeStepChecks).
-  const stepped = probeStepChecks({...i, ascAbsent: cellDef?.source === 'none', ascRecordsCheck: cellDef?.source === 'none' ? null : ascHasRecordsCheck(i.work)}, t, levelId);
+  const stepped = probeStepChecks({...i, ascAbsent: cellDef?.source === 'none', ascRecordsCheck: cellDef?.source === 'none' ? null : ascHasRecordsCheck(i.work)}, t, levelId, tf);
   Object.assign(checks, stepped.checks);
   // #1919: an Agent step's child ran its command with Bash, bound to the Agent call by parent_tool_use_id, with a result
   // that is not an error (agentChildObserved); the appended system prompt reached the session (appendSystemPromptSeen).
@@ -347,6 +357,25 @@ export function checkProbe(i) {
     skillListing, ascOmitted,
     builtinPlugins: plugins.filter(builtin).map((pl) => pl.name).sort(), managedPolicyPresent: i.managedPolicyPresent ?? null,
     tools, gitLine: gitLine.replace(/^.*GIT:\s*/, ''), model: init.model ?? null, claudeCodeVersion: init.claude_code_version ?? null, costUsd: t.result?.total_cost_usd ?? null};
+}
+
+// #1919 (plan change 20): the model-free run of a probe: its trace is the one recorded (sha256 in meta.json probeModelFree,
+// which the settlement pins), it started in the session's cwd with the level's tools and permission mode, it ended
+// without error, and it made exactly one call per model-free step (each with a result: probeStepResults).
+export function modelFreeRunDetail(i, tf) {
+  const rec = i.modelFreeRecord ?? null;
+  const want = modelFreeSteps(i.steps ?? []).length;
+  const level = (i.conditionsOverride ?? loadRawConditions()).toolLevels?.[(i.conditionsOverride ?? loadRawConditions()).cells?.[i.condition]?.tools] ?? null;
+  const init = tf?.init ?? {};
+  // Review r8 Low-4: the debug log and the standard error of the run are bound to their recorded sha256 too.
+  return {recorded: Boolean(rec) && !rec.error, error: rec?.error ?? null, traceBound: Boolean(rec?.traceSha256) && rec.traceSha256 === i.modelFreeTraceSha256,
+    debugBound: Boolean(rec?.debugSha256) && rec.debugSha256 === i.modelFreeDebugSha256, stderrBound: (rec?.stderrSha256 ?? null) === (i.modelFreeStderrSha256 ?? null),
+    init: Boolean(tf?.init), cwd: Boolean(init.cwd) && path.resolve(init.cwd) === path.resolve(i.startDir ?? i.work), tools: Boolean(level) && toolsMatch(init.tools, (level.tools ?? '').split(',').filter(Boolean)),
+    permissionMode: Boolean(level) && init.permissionMode === level.initPermissionMode, exit: rec?.exit?.code ?? null, calls: tf?.uses.length ?? 0, steps: want, missing: rec?.missing ?? null};
+}
+export function modelFreeRunOk(i, tf) {
+  const d = modelFreeRunDetail(i, tf);
+  return d.recorded && d.traceBound && d.debugBound && d.stderrBound && d.init && d.cwd && d.tools && d.permissionMode && d.exit === 0 && d.steps > 0 && d.calls === d.steps && d.missing === 0;
 }
 
 // #1919: whether a child of one of the Agent calls (parent_tool_use_id in the raw stream) ran a Bash command containing
@@ -416,15 +445,20 @@ export function isProbeStepLine(line, stepPaths) {
   return tokens.length > 0 && tokens.every((tok) => stepPaths.includes(tok) || stepPaths.includes(tok.replace(/[.:;]+$/, '')));
 }
 
-export function probeStepChecks(i, t, levelId0) {
+// #1919 (plan change 20): tf, the parsed trace of the model-free run (null without one): the steps other than the Agent
+// steps are taken from it alone, the Agent steps from the session's trace t.
+export function probeStepChecks(i, t, levelId0, tf = null) {
   // CodeRabbit PR #1961: the conditions checkProbe was given (conditionsOverride), else the config's.
   const levelId = levelId0 ? probeLevelOf(levelId0, i.conditionsOverride ?? loadRawConditions()) : levelId0;
   const checks = {}, info = {};
   const add = (k, pass, detail) => { checks[k] = {pass: Boolean(pass), detail}; };
   const steps = i.steps ?? [];
   add('probeStepsDefined', levelId && steps.length > 0 && steps.length === (i.expectedSteps ?? steps.length), {steps: steps.length, expected: i.expectedSteps ?? null});
-  const resultOf = (u) => t.results.get(u.id) ?? null;
-  const attempts = Object.fromEntries(steps.map((st) => [st.id, t.uses.filter((u) => stepMatches(st, u))]));
+  const traceOf = (st) => (tf && st.tool !== 'Agent' ? tf : t);
+  // Review r8 Low-4: a result is looked up in the trace its call came from (the model-free ids are toolu_fake<n>).
+  const fromFree = new Set(tf ? tf.uses.map((u) => u.id) : []);
+  const resultOf = (u) => (fromFree.has(u.id) ? tf.results.get(u.id) : t.results.get(u.id)) ?? null;
+  const attempts = Object.fromEntries(steps.map((st) => [st.id, traceOf(st).uses.filter((u) => stepMatches(st, u))]));
   // #1932 probe: in a cell without ASC (i.ascAbsent) the steps that run the ASC CLI must fail with node's missing module
   // on every attempt (ascStepsAbsent); they are left out of the refused/succeeded/result-text checks below. Without an ASC
   // CLI the sandbox's stop of a worktree-create is not exercised in O; only worktreeCreateStopped (nothing left) remains
@@ -558,16 +592,21 @@ export function compareProbes(results, {drop = null, conds = loadRawConditions()
   if (mixed && kept.some((r) => gitSubjects(r.gitLine).includes(INSTALL_SUBJECT) !== (conds.cells[r.condition]?.source !== 'none'))) differ.push('gitLineInstall');
   // Review M1 (a): no over-budget line in either, or the same over-budget state and the same omitted ASC Skills.
   if (new Set(kept.map((r) => JSON.stringify(listingState(r.skillListing ?? null)))).size > 1) differ.push('skillListing');
-  if (new Set(kept.map((r) => JSON.stringify([...(r.ascOmitted ?? [])].sort()))).size > 1) differ.push('ascOmitted');
+  // #1919 plan change 20 (review r8 High-1): with ascDescriptionsInContext waived, the omitted descriptions are the waived
+  // omission in the answer, so a different omission between the probes is recorded (ascOmittedDiffer), not compared; the
+  // Skill-listing state above stays compared. Without that waiver the omissions are compared, as before.
+  const waivers = probeWaivers(conds);
+  const omissionWaived = waivers.some((w) => w.check === 'ascDescriptionsInContext');
+  const omittedDiffer = new Set(kept.map((r) => JSON.stringify([...(r.ascOmitted ?? [])].sort()))).size > 1;
+  if (omittedDiffer && !omissionWaived) differ.push('ascOmitted');
   const listingMissing = kept.some((r) => !r.skillListing);
   const droppedOk = results.filter(isDropped).every((r) => r.pass === false) && (!drop || results.some(isDropped));
   // #1930: with conditions.json probeWaivedChecks each probe's pass is computed from its checks without the waived ones
   // (and a waiver naming a check no kept probe has fails the comparison); without the field the probe's own pass is used, as before.
-  const waivers = probeWaivers(conds);
   const passOf = (r) => (waivers.length ? probePass(r.checks ?? {}, conds) : r.pass);
   const unknownWaivers = waivers.filter((w) => kept.some((r) => !(w.check in (r.checks ?? {})))).map((w) => w.check);
   return {pass: kept.length > 0 && kept.every((r) => passOf(r) === true) && differ.length === 0 && droppedOk && !listingMissing && unknownWaivers.length === 0, conditions: results.map((r) => r.condition), differ, dropped: drop ?? null,
-    ...(waivers.length ? {waivedChecks: waivers, unknownWaivedChecks: unknownWaivers} : {}),
+    ...(waivers.length ? {waivedChecks: waivers, unknownWaivedChecks: unknownWaivers} : {}), ...(omissionWaived ? {ascOmittedDiffer: omittedDiffer} : {}),
     probes: results.map((r) => ({condition: r.condition, trial: r.trial ?? null, pass: passOf(r), ...(waivers.length ? {passWithoutWaivers: Object.values(r.checks ?? {}).every(checkPassed)} : {}),
       traceSha256: r.traceSha256 ?? null, metaSha256: r.metaSha256 ?? null, ...waivedField(r.checks ?? {}, conds),
       checks: checkValues(r.checks), markerTokenSha256: r.markerTokenSha256 ?? [], ...Object.fromEntries(FACT_KEYS.map((k) => [k, r[k] ?? null]))}))};
@@ -659,6 +698,10 @@ export function fileInputs(dirArg, condition, repoRoot, conds = loadRawCondition
     ...(meta.memory ? {memory: meta.memory} : {}),
     ...(ctx?.memoryFileLine ? {memoryFileLine: ctx.memoryFileLine} : {}),
     ...(ctx?.appendQuestion ? {appendQuestion: true, appendFirstLine: ctx.appendFirstLine ?? null, ...(ctx.appendAbsentMarkers ? {appendAbsentMarkers: ctx.appendAbsentMarkers} : {})} : {}),
+    // #1919 (plan change 20): the model-free run (probe context modelFree): its records in <trial>/MODEL_FREE_DIR.
+    ...(ctx?.modelFree ? {modelFree: true, modelFreeRecord: meta.probeModelFree ?? null, modelFreeTrace: read(path.join(dir, MODEL_FREE_DIR, 'run/stream.jsonl')),
+      modelFreeTraceSha256: fileSha(path.join(dir, MODEL_FREE_DIR, 'run/stream.jsonl')), modelFreeDebug: read(path.join(dir, MODEL_FREE_DIR, 'debug.log')), modelFreeStderr: read(path.join(dir, MODEL_FREE_DIR, 'run/stderr.txt')),
+      modelFreeDebugSha256: fileSha(path.join(dir, MODEL_FREE_DIR, 'debug.log')), modelFreeStderrSha256: fileSha(path.join(dir, MODEL_FREE_DIR, 'run/stderr.txt'))} : {}),
     steps: levelId && ctx ? probeSteps(probeLevelOf(levelId, conds), ctx) : [], expectedSteps: levelId ? expectedProbeSteps(conds, levelId, meta.memory ? ctx?.memoryPlacement ?? null : null) ?? null : null,
     workClaudeMdFirstLine: firstLine(read(path.join(startDir ?? work, 'CLAUDE.md'))),
     trialName: path.basename(dir), traceSha256: fileSha(path.join(dir, 'trace.jsonl')), metaSha256: fileSha(path.join(dir, 'meta.json'))}};

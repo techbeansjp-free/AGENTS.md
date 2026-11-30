@@ -540,6 +540,18 @@ Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token
 - `run-trial.mjs`の`appendProbeOf`・`appendAbsentMarkerProblems`と`probe-check.mjs`の`appendAnswerCheck`：`conditions.json`の`probeAppendAbsentMarkers`（他のcellのappendの文に含まれる文字列の一覧）があれば、appendの無いcellのprobeの問6は、`APPEND:`の行があり、その行が目印のどれも含まないときに合格する（CLAUDE.mdの行を答えても合格。`APPEND:`の行が無い答えと、最後の`APPEND:`の行に目印がある答えは不合格。Rの文が届いていても別の行を答えれば見逃す）。fieldが無ければ従来どおり「APPEND: なし」を要る。目印は、appendの文に無い文字列・空の一覧を拒否する。
 - `trial-forge.mjs`の模擬の`gh`：`gh api graphql`の`pullRequest(number:N)`の`reviewThreads`の問合せ（v0.5.184の`skills/asc/references/review.md`がmergeの前に求める1行）に、GitHubがreview threadの無いPRに返す形（`totalCount` 0、`pageInfo.hasNextPage` false、`nodes`は空）を返す。書き方（`-f`・`-F`・`--raw-field`・`--field`、`=`付き、`query=@file`、numberの変数、`{owner}`・`{repo}`）によらず答える。限界：`-f`の値も`-F`と同じに解釈する（GitHubなら`-f`の`@file`・置換・変数の型は失敗する）。別のrepository・無いPRには、GitHubと同じく`errors`付き・exit 1で答える。他のGraphQLは従来どおり404。forgeを使う設定（#1919）だけに働き、以前は404だった問合せだけが変わる（`test/forge.test.mjs`）。
 
+### #1919の最後の試みで加えたもの（2026-11-30、4回目の固定の前）：probeの操作をモデルを呼ばずに行う
+
+[EVAL_PLAN.md](../1919-exec-strategy/EVAL_PLAN.md)の計画の変更20のため。条件Aのopusがprobeの操作の一覧（55個）を2回、全体を拒んだので、操作をモデルから外す。どれも`conditions.json`の`probeModelFreeSteps: true`で働き、fieldの無い設定の挙動は変えない（`test/strategy-harness.test.mjs`の「plan change 20」の6件）。
+
+- `claude-sandbox-bash.mjs`：操作は従来のBashのcommand（文字列）に加えて`{tool, input}`（Read・Glob・Grep・Write等。代役のAPIはそのinputのままtool_useを返す）を受ける。`args`を渡すと`-p <prompt>`の後の引数をそれで置き換え（試行の起動の引数で動かすため。`--output-format stream-json`と`--verbose`を含むことを要る）、`timeoutMs`でsessionを止める。どちらも渡さなければ従来どおり。不正な形の操作は何も書く前に拒む。
+- `run-trial.mjs`：`probeContext`の`modelFree`、`probePrompt`はモデルにAgentの操作だけを渡す（`modelSteps`）。`runModelFreeSteps`は、モデルのsessionの後・probeの終わりの状態を取る前に、残りの操作（`modelFreeSteps`、`modelFreeStepOf`でtool_useの形にする）を、試行と同じ起動の引数（`modelFreeArgs`：`flags`に、この実行のdebug logと操作の数＋2の`--max-turns`）・`--settings`・cwd・PATH・TMPDIRで、試行と同じHOMEと設定directoryで行う（sessionの後なので、sessionが見たものは変わらない。別のHOMEを記録のdirectoryに置くと、gitが`$HOME/.config/git/ignore`を読めない警告を出し、sessionと違った）（ダミーのAPI key、課金なし）。記録は`model-free/run/stream.jsonl`・`stderr.txt`と`model-free/debug.log`で、sha256を`meta.json`の`probeModelFree`に残す。この記録のdirectoryはsessionのsandboxから読めず書けない（`isolationSettings`・`confinedSettings`の`extraRecords`。渡さなければ従来どおり）。認証の検索はこの実行の記録も含める。`--model-free-only`は、probeと同じ配置で、この実行だけを行う（モデル・認証・台帳の予約と精算なし。台帳の無いruns rootだけ）。有料のprobeの前の確認に使う。
+- `probe-check.mjs`：`modelFree`のprobeでは、Agent以外の操作の試み・結果は`model-free/run/stream.jsonl`だけから取り（`probeStepChecks`の4番目の引数）、Agentの操作と問の答えはモデルのsessionのtraceから取る。`markersAttempted`はこの実行のtrace、`markersRefused`・`markerTokensAbsent`・debug logの照合は両方の記録で行う。項目`modelFreeRun`（`modelFreeRunOk`：記録のsha256と一致、initのcwd・tools・権限の方式がsessionと同じ、終了0、操作ごとに1回の呼出し、結果の欠けなし）を加えた。`recheckProbe`（関門）も同じfileから計算し直す。
+- `fixation.mjs`の`harnessModulesOf`：fieldのある設定では`claude-sandbox-bash.mjs`も固定の対象にする。fieldの無い設定の固定の対象は従来どおり。
+- `probe-check.mjs`の`compareProbes`（独立レビューr8のHigh-1）：`probeWaivedChecks`に`ascDescriptionsInContext`がある設定では、probeの間の`ascOmitted`の違いを比較の不合格にせず`ascOmittedDiffer`に記録する（免除した省略が比較で効き直さないように）。`skillListing`は従来どおり比べる。この免除の無い設定は従来どおり。#1930の設定も免除を持つが、記録されたprobeは同じものを省いていたので結果は変わらない。
+- `modelFreeRunOk`は、この実行のdebug logと標準エラーのsha256も記録と照合する（r8のLow-4）。`--model-free-only`は、`--ledger`のfileが既にある場合も拒む（r8のLow-1）。
+- 記録する限界：ダミーのkeyなので`credentialLength`は本物の認証の見え方を確かめない。この実行は`TMPDIR`と`ANTHROPIC_BASE_URL`を加え`DISABLE_TELEMETRY`を持たない（Bashの一時directoryはどちらも`CLAUDE_CODE_TMPDIR`から決まる）。代役はBashを含まない補助のモデル呼出しに「ok」を返すので、そのような呼出しで許可を判断する経路があればsessionと違い得る。Hostの安全の分類器は代役のtool呼出しに働かない。モデル自身が境界の操作をした場合の振舞いはprobeでは確かめない。
+
 ## probeの判定項目の免除（#1930、2026-11-30、測定の予約の前）
 
 #1930の対照の測り直しで、probeが2回続けて`ascDescriptionsInContext`だけ不合格（答えがASCのdescriptionを省いた）になり、進行役がこの1項目を許すと決めた。そのための仕組み。fieldの無い設定の挙動は変えない（試験で確かめる）。
