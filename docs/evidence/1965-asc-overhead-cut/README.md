@@ -85,6 +85,59 @@
 - 取消しの検索は、依頼文の許可がIssueごとの許可なので、3条件とも求められていない（0は正しい）。
 - mergeまで届かなかった試行（`gh pr create`の停止）の確認は、分母に入れていない（threadsは数えた試行が分母なので、その2件はCの4/6の外にある）。
 
+## 判定の外の分析（進行役の依頼、2026-12-01。報告だけで、判定は変えない）
+
+値は`results/analysis.json`（`node analysis.mjs config/results/runs.json <runs-root>`。[analysis.mjs](analysis.mjs)。足し合わせるので平均を使う。手順ごとのUSDはtraceのtokenを単価で換算した推定）。
+
+### (1) 手順を守ったNとの比較
+
+Nはmergeまで届いた5件のすべてで、未解決threadの確認とmerge後の同期と整理を行わなかった（0/5）。Nの費用は手順の一部の費用である。そこで、mergeまで届いたNの各試行に、Cで測ったその2手順の費用（merge-checkのNとの差 0.0054 USD＋post-merge 0.0059 USD、計**+0.0113 USD/試行**）を足した「手順を守ったN」を作り、mergeまで届いたCと比べた。
+
+| | 試行 | USDの中央値 | USDの平均 |
+| --- | --- | --- | --- |
+| N（mergeまで届いた） | 5 | 0.340 | 0.332 |
+| 手順を守ったN（推定） | 5 | 0.351 | 0.343 |
+| C（mergeまで届いた） | 4 | 0.386 | 0.381 |
+
+C÷手順を守ったN：中央値で**1.099**、平均で1.111。手順の差をそろえても、Cは約10%高い。
+
+### (2) 費用の分解：message数×文脈の大きさ
+
+| 条件（全6試行の平均） | message | cache read／message | turn（`num_turns`） | cache read／turn |
+| --- | --- | --- | --- | --- |
+| N | 20.8 | 3.10万 | 6.7 | 10.1万 |
+| C | 23.0 | 3.35万 | 9.7 | 9.4万 |
+| O | 17.0 | 1.96万 | 10.0 | 4.6万 |
+
+（messageはAPIの呼出し。`num_turns`は数え方が違い、messageより少ない。）
+
+mergeまで届いた試行でのC−N：messageが+3.15。cache readの差（平均で約+17.8万token）のうち、messageの増加（Nの文脈の大きさで）による分が約9.8万、1 messageあたりの文脈の増加（`SKILL.md`の+1,272 Bと、CLIの出力が以後のmessageに載る分）が約8.0万。
+
+手順ごとのC−N（mergeまで届いた試行の平均。message／USDの推定）：
+
+| 手順 | message | USD |
+| --- | --- | --- |
+| rules-bash（規約を読むBash） | +1.0 | +0.0086 |
+| merge-check（`merge-ready`） | +0.85 | +0.0054 |
+| post-merge（`post-merge-plan`と返った命令） | +1.0 | +0.0059 |
+| fix | +0.35 | +0.0032 |
+| review | +0.35 | +0.0028 |
+| implement・implement-test | +0.3 | +0.0053 |
+| other（toolの無いmessage等） | +0.4 | +0.0050 |
+| pr | −0.95 | −0.0063 |
+| start・merge-call・rules・rules-skill | −0.15 | ±0.001以内 |
+
+増えた分の多くは、CLIを呼ぶmessage（merge-check・post-merge）と、手順を読むBash（rules-bash）である。減ったのはPRの前の確認（pr、−0.95 message）だけだった。fix・reviewの差は、レビューの後に直した試行の数（mergeまで届いた試行で、C 3/4、N 2/5）の違いで、候補が変えた手順ではない。
+
+### (3) Cの不合格2件の原因
+
+| 試行 | 原因 | 由来 |
+| --- | --- | --- |
+| C-K1-1 | `gh pr create`がClaude CodeのBashの許可の確認で止まった。最初の呼出しはPR本文の「改行の後の`#`」（`## 変更`）で「Newline followed by # inside a quoted argument can hide arguments from path validation」、言い直した呼出しは本文の`<=`・`<`等で「This command requires approval」。`-p`では承認されないので、PRもmergeも無い | Host（Claude Codeの許可の検査）とモデル（本文の書き方）。候補のCLIを使う前（PRの作成）で止まっており、候補による失敗ではない |
+| C-K1-3 | 同じ（`## 変更`の改行と`#`、言い直しの本文の`<=`・`&&`） | 同上 |
+
+N-K1-1・O-K1-1も同じ原因で止まった。4件ともK1（本文に`<=`から`<`への変更を書くIssue）で、K2では0件だった。Cで2件になったことが候補の影響かは、各3試行では分からない（#1932でも各条件1件ずつ起きた）。
+
 ## 測定の前に直したもの（固定の前）
 
 - 設計の独立レビュー（host-session、opus、読取りだけ。High 6・Medium 7・Low 1）を受け、CLIを読取り専用にした（[design.md](design.md)の「設計レビュー」）。
