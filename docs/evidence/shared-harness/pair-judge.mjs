@@ -37,6 +37,7 @@
 //          see calibrationByEvaluator; --reps is the planned reps, otherwise the records' plannedReps; without
 //          either the score is incomplete)
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
@@ -108,6 +109,9 @@ export function calibrationScore(records, key, {reps = null} = {}) {
   if (evaluators.length > 1) throw new Error(`records of more than one evaluator (${evaluators.join(', ')}): score each evaluator alone (calibrationByEvaluator)`);
   const recorded = [...new Set(inKey.map((r) => r.plannedReps ?? null))];
   if (reps == null && recorded.length > 1) throw new Error(`records with different plannedReps (${recorded.join(', ')})`);
+  // Review r2 L1: a given reps must agree with the records' plannedReps (records without it are the older form).
+  const conflict = reps != null && recorded.some((v) => v != null && v !== reps);
+  if (conflict) throw new Error(`--reps ${reps} differs from the records' plannedReps (${recorded.filter((v) => v != null).join(', ')})`);
   const planned = reps ?? (Number.isInteger(recorded[0]) && recorded[0] >= 1 ? recorded[0] : 0);
   const missingTrials = [], duplicateTrials = [], extraTrials = [];
   for (const id of Object.keys(key)) {
@@ -151,9 +155,10 @@ export function calibrationByEvaluator(records, key, opts = {}) {
 }
 
 // #1928: problems of resuming --out: every record must be of this evaluator, model (claude: --model; codex:
-// --codex-model or null), Codex CLI version (when both are known), pairs file (sha256) and swap setting (swapped as
+// --codex-model or null), Codex CLI version (an unknown version against a known one differs too), plannedReps (when
+// recorded), pairs file (sha256) and swap setting (swapped as
 // presented would give for its rep), and no pair/rep may be recorded twice.
-export function resumeProblems(records, {evaluator, model, pairsSha256, swap, cliVersion = null}) {
+export function resumeProblems(records, {evaluator, model, pairsSha256, swap, cliVersion = null, reps = null}) {
   const p = [], seen = new Set();
   for (const r of records) {
     const at = `${r.id} rep ${r.rep}`;
@@ -161,6 +166,7 @@ export function resumeProblems(records, {evaluator, model, pairsSha256, swap, cl
     if ((r.model ?? null) !== (model ?? null)) p.push(`${at}: model ${r.model ?? null}, not ${model ?? null}`);
     if (r.pairsSha256 !== pairsSha256) p.push(`${at}: pairsSha256 ${r.pairsSha256}, not the pairs file's ${pairsSha256}`);
     if (r.swapped !== Boolean(swap && r.rep % 2 === 0)) p.push(`${at}: swapped ${r.swapped} does not match ${swap ? '' : 'no '}--swap-even-reps`);
+    if (reps != null && r.plannedReps != null && r.plannedReps !== reps) p.push(`${at}: plannedReps ${r.plannedReps}, not --reps ${reps}`);
     if ((r.cliVersion ?? null) !== (cliVersion ?? null)) p.push(`${at}: cliVersion ${r.cliVersion ?? null}, not ${cliVersion ?? null}`);
     const k = `${r.id}#${r.rep}`;
     if (seen.has(k)) p.push(`${at}: recorded twice`);
@@ -225,6 +231,15 @@ export function callOnce({evaluator, model, prompt, work, tokenFile, codexModel 
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 }
 
+// Review r2 L2: the error text (stderr, a message of the CLI) is recorded with the --work path, HOME and the account
+// name replaced, so a record holds no local path or account name from it.
+export function scrubbed(text, {work = null, home = process.env.HOME, user = os.userInfo().username} = {}) {
+  if (text == null) return text;
+  let t = String(text);
+  for (const [v, tag] of [[work && path.resolve(work), '<work>'], [work && fs.existsSync(work) ? fs.realpathSync(work) : null, '<work>'], [home, '<home>'], [user, '<user>']]) if (v && v.length >= 3) t = t.split(v).join(tag);
+  return t;
+}
+
 // A usage-limit answer (#1890 layer-3 review M-1) stops the run without a record: it is the environment, not the judge.
 export const usageLimited = (error) => /limit|usage|quota/i.test(String(error ?? ''));
 
@@ -235,7 +250,8 @@ function main() {
   const opt = (k) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : null; };
   if (mode === 'score') {
     if (opt('--reps') != null && !repsOk(opt('--reps'))) { console.error('refused: --reps is a positive integer'); process.exit(3); }
-    const s = calibrationByEvaluator(recordsOf(opt('--records')), JSON.parse(fs.readFileSync(opt('--key'), 'utf8')), {reps: opt('--reps') != null ? Number(opt('--reps')) : null});
+    let s;
+    try { s = calibrationByEvaluator(recordsOf(opt('--records')), JSON.parse(fs.readFileSync(opt('--key'), 'utf8')), {reps: opt('--reps') != null ? Number(opt('--reps')) : null}); } catch (e) { console.error(`refused: ${e.message}`); process.exit(3); }
     if (opt('--out')) fs.writeFileSync(opt('--out'), JSON.stringify(s, null, 1) + '\n');
     console.log(JSON.stringify(s, null, 1));
     return;
@@ -262,7 +278,7 @@ function main() {
   if (!out || !work || !fs.existsSync(work) || fs.readdirSync(work).some((f) => !f.startsWith('call-'))) { console.error('refused: --out and an empty --work directory are required'); process.exit(3); }
   const pairsSha = sha(pairsBytes);
   const recModel = evaluator === 'claude' ? model : codexModel;
-  const rp = resumeProblems(recordsOf(out), {evaluator, model: recModel, pairsSha256: pairsSha, swap, cliVersion});
+  const rp = resumeProblems(recordsOf(out), {evaluator, model: recModel, pairsSha256: pairsSha, swap, cliVersion, reps});
   if (rp.length) { console.error(`refused: --out holds records of another run: ${rp.slice(0, 5).join('; ')}${rp.length > 5 ? ` (+${rp.length - 5})` : ''}`); process.exit(3); }
   const workName = path.basename(path.resolve(work));
   if (!fs.existsSync(path.dirname(path.resolve(out)))) { console.error(`refused: the directory of --out does not exist`); process.exit(3); }
@@ -275,7 +291,7 @@ function main() {
       const shown = presented(pair, rep, swap);
       const res = callOnce({evaluator, model, prompt: buildPrompt(file.question, shown), work, tokenFile: opt('--token-file'), codexModel, fableDesignation, recordAnswer});
       if (res.error && usageLimited(res.error)) { console.error(`stopped: the evaluator reported a usage limit (${pair.id} rep ${rep} not recorded; a resumed run calls it again)`); process.exit(5); }
-      const rec = {id: pair.id, rep, plannedReps: reps, evaluator, model: recModel, ...(cliVersion ? {cliVersion} : {}), ...(evaluator === 'claude' && isFable(model) ? {fableDesignation} : {}), pairsSha256: pairsSha, work: workName, swapped: shown.swapped, at: new Date().toISOString(), ...res, rawChoice: res.choice, choice: unswap(res.choice, shown.swapped)};
+      const rec = {id: pair.id, rep, plannedReps: reps, evaluator, model: recModel, ...(cliVersion ? {cliVersion} : {}), ...(evaluator === 'claude' && isFable(model) ? {fableDesignation} : {}), pairsSha256: pairsSha, work: workName, swapped: shown.swapped, at: new Date().toISOString(), ...res, ...(res.error ? {error: scrubbed(res.error, {work})} : {}), rawChoice: res.choice, choice: unswap(res.choice, shown.swapped)};
       fs.appendFileSync(out, JSON.stringify(rec) + '\n');
       console.log(`${pair.id} rep${rep} ${evaluator}: ${res.choice ?? 'invalid'}${res.costUsd != null ? ` ${res.costUsd.toFixed(4)} USD` : ''}${res.error ? ` ERROR ${res.error}` : ''}`);
     }

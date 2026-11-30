@@ -391,19 +391,20 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 
 - `pair-judge.mjs`
   - 校正の採点は評価者ごと（`evaluator`と`model`の組。Codexの記録にCLIの版があれば版も含める）。`calibrationScore`は複数の評価者の記録を拒否し、`calibrationByEvaluator`が評価者ごとに分けて採点する。CLIの`score`は`{evaluators: {<evaluator>/<model>[/<CLIの版>]: score}, meets, unknownIds}`を出す（`meets`は全評価者が満たすとき。`unknownIds`は対応表に無いidの記録で、採点に入れず挙げる）。
-  - 予定の試行の欠けは未完了：対応表の各組に、予定の回ごとにちょうど1件の記録が要る。予定の回は`score --reps`、指定が無ければ記録の`plannedReps`（`run`の`--reps`。記録ごとに違えば拒否）で、どちらも無ければ不明として未完了にする（記録の最大の回からは推定しない。途中で止まった実行の欠けを見逃さないため）。欠け・重複・範囲外の回は`complete: false`（`missingTrials`・`duplicateTrials`・`extraTrials`）で、`meets`はfalse。
+  - 予定の試行の欠けは未完了：対応表の各組に、予定の回ごとにちょうど1件の記録が要る。予定の回は`score --reps`、指定が無ければ記録の`plannedReps`（`run`の`--reps`。記録ごとに違えば拒否）で、どちらも無ければ不明として未完了にする（記録の最大の回からは推定しない。途中で止まった実行の欠けを見逃さないため）。`--reps`と記録の`plannedReps`が違えば拒否する（終了code 3）。欠け・重複・範囲外の回は`complete: false`（`missingTrials`・`duplicateTrials`・`extraTrials`）で、`meets`はfalse。
   - 子processの終了codeが0以外の呼出しは、選択をnullにする（記録は無効の答えとして残る。Claude・Codexとも）。
   - 組のfileを1回だけ読み、その同じbyte列から組とsha256を得る。
-  - 再開（`--out`に記録がある）は、評価者・モデル（Claudeは`--model`、Codexは`--codex-model`）・CodexのCLIの版（片方だけ分かる場合も違うとみなす）・組のfileのsha256・左右の入替えの設定（各回の`swapped`）が違う記録、同じ組・回の重複を含む`--out`を拒否する（`resumeProblems`、終了code 3、何も呼ばない）。
+  - 再開（`--out`に記録がある）は、評価者・モデル（Claudeは`--model`、Codexは`--codex-model`）・CodexのCLIの版（片方だけ分かる場合も違うとみなす）・予定の回（記録の`plannedReps`と`--reps`）・組のfileのsha256・左右の入替えの設定（各回の`swapped`）が違う記録、同じ組・回の重複を含む`--out`を拒否する（`resumeProblems`、終了code 3、何も呼ばない）。
   - 選択は答えの最後の空でない行だけから読み、その行が`{"choice":…}`の1つだけであること（前の行の選択や、同じ行の後ろの文は読まない）。
   - `--reps`（`run`・`score`）は正の整数だけ。
   - 記録の`work`は`--work`のdirectoryの名前だけ（手元のpath・アカウント名・session idを記録に残さない。`--work`はrepositoryとHOMEの外に置くので、`--out`からの相対pathでも手元のpathが残る）。
   - `--out`のdirectoryが無ければ、呼出しの前に拒否する。
+  - 記録の`error`（CLIのmessage・stderrの末尾）は、`--work`のpath・HOME・アカウント名を`<work>`・`<home>`・`<user>`に置き換えて残す（`scrubbed`）。それ以外の手元の情報が入らないとは保証しないので、記録を公開する前に確かめる。
   - 再開で照合しないもの：`--record-answer`と`--fable-designation`（答えの本文の無い記録は`1890-writing-eval/layer3/deliberate.mjs`が拒否する）。
 - `text-check.mjs`：`keepOriginalLines`のある事例で元のfileが無ければ、検査を省かず拒否する（`checkText`が例外。`batch`・`one`は止まる）。
 - `blind-pairs.mjs`：回答・対応表のidは自身のpropertyだけで引く（`Object.hasOwn`。`constructor`等の継承propertyを未知として扱う）。`--pairs`と`--key`が同じfileなら拒否する（symlinkのdirectoryを解いたpathを、大文字と小文字を区別せずに比べる）。2つのfileは排他の作成（`wx`）で書き、対応表が組のfileを上書きすることは無い。組は`MAX_ITEMS`（9,000件、idの数）までで、超えれば入力の問題として拒否する（idの選び直しが終わらない状態を防ぐ）。
 - 起動判定（`pair-judge.mjs`・`blind-pairs.mjs`・`text-check.mjs`・`video-pair-judge.mjs`）：`import.meta.url`を`pathToFileURL(fs.realpathSync(process.argv[1]))`と比べる（pathに空白等の符号化される字があっても`main`が動く）。
-- `video-pair-judge.mjs`：Claudeの終了codeが0以外なら選択をnull（無効の呼出しの`rawChoice`・`reason`もnullにし、協議に先の判断として見せない）、答えは最後の空でない行のJSONだけ、`--reps`は正の整数、記録に`pairsSha256`と`requestedModel`を残し、再開は評価者・指定のモデル・組のfileのsha256が違う記録と重複を拒否する。
+- `video-pair-judge.mjs`：Claudeの終了codeが0以外なら選択をnull（無効の呼出しの`rawChoice`・`reason`もnullにし、協議に先の判断として見せない）、答えは最後の空でない行のJSONだけ、`--reps`は正の整数、記録に`pairsSha256`・`requestedModel`・Codexの`cliVersion`（`codex --version`）を残し、再開は評価者・指定のモデル・CodexのCLIの版・組のfileのsha256が違う記録と重複を拒否する。
 - 変えなかったもの：`screen-pair-judge.mjs`（#1874）は、選択を`status`が`completed`の試みからだけ読み、起動判定は既に`realpathSync`と`fileURLToPath`で比べる。答えの読み方（後ろから最初の正しいJSONの行）は#1874の測定の規則なので変えない。#1890の`decide.mjs`・`deliberate.mjs`・`build-calibration.mjs`（#1890の固定の表の道具、`1890-writing-eval/`の中）は変えず、汎用化もしていない（次にそれを使う評価がまだ無い。使う評価の計画で、その評価の要求から共通の道具にするかを決める）。
 
 固定した測定は固定した版を使う：これらの道具を使った測定は、自分の設定にsha256を固定している（#1890の`decision-criteria.md`の`tools-fixed`、`plan-change-layer3.md`の`tools-fixed-layer3`等）。この直しの後の道具は、そのsha256と一致しない。固定した測定の照合・再実行は、固定のcommitの版（`git show <commit>:<path>`）で行い、この直しの版で置き換えない。測定済みの記録の再現は、この直しの版でも変わらないことを確かめた（2026-11-30）：

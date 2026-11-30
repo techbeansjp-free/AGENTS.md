@@ -9,7 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {parseChoice, calibrationScore, calibrationByEvaluator, resumeProblems, repsOk, isMain} from '../pair-judge.mjs';
+import {parseChoice, calibrationScore, calibrationByEvaluator, resumeProblems, repsOk, isMain, scrubbed} from '../pair-judge.mjs';
 import {checkText} from '../text-check.mjs';
 import {makePairs, inputProblems, unblind, MAX_ITEMS} from '../blind-pairs.mjs';
 import * as video from '../video-pair-judge.mjs';
@@ -81,6 +81,9 @@ test('#1928 pair-judge: a missing, repeated or extra planned trial makes the cal
   assert.equal(calibrationScore(full.map((x) => ({...x, plannedReps: 2})), key).complete, true);
   assert.deepEqual([calibrationScore(full, key).complete, calibrationScore(full, key).meets], [false, false], 'planned reps unknown');
   assert.throws(() => calibrationScore([{...full[0], plannedReps: 2}, ...full.slice(1).map((x) => ({...x, plannedReps: 3}))], key), /different plannedReps/);
+  // Review r2 L1: a given --reps must agree with the records' plannedReps.
+  assert.throws(() => calibrationScore(stopped, key, {reps: 2}), /differs from the records' plannedReps/);
+  assert.equal(calibrationScore(full, key, {reps: 2}).complete, true, 'records without plannedReps (the older form) take --reps');
   const onlyOne = calibrationScore(full.slice(0, 2), key, {reps: 2});
   assert.deepEqual([onlyOne.meets, onlyOne.missingTrials], [false, ['d2#1', 'd2#2']], 'a pair of the key with no record is missing');
   assert.deepEqual(calibrationScore(full, key, {reps: 3}).missingTrials, ['d1#3', 'd2#3'], 'the planned reps, when given');
@@ -173,6 +176,12 @@ test('#1928 pair-judge: a resume refuses records of another pairs file, model, e
   assert.match(resumeProblems([rec({cliVersion: 'a'})], {...base, cliVersion: 'b'}).join(), /cliVersion/);
   assert.match(resumeProblems([rec({cliVersion: 'a'})], base).join(), /cliVersion/, 'review r1 L2: an unknown version against a known one');
   assert.match(resumeProblems([rec({})], {...base, cliVersion: 'b'}).join(), /cliVersion/);
+  assert.match(resumeProblems([rec({plannedReps: 2})], {...base, reps: 3}).join(), /plannedReps/, 'review r2 L1');
+  assert.deepEqual(resumeProblems([rec({plannedReps: 2})], {...base, reps: 2}), []);
+  // Review r2 L2: the error text loses the --work path, HOME and the account name.
+  const e = scrubbed('exit 1 /home/someone/x /w/abc/work/call-1 someone failed', {work: '/w/abc/work', home: '/home/someone', user: 'someone'});
+  assert.equal(e, 'exit 1 <home>/x <work>/call-1 <user> failed');
+  assert.equal(scrubbed(undefined), undefined);
   withBin('resume', (d) => {
     stubClaude(path.join(d, 'bin'));
     const first = judgeRun(d, ['--evaluator', 'claude', '--model', 'opus', '--reps', '2', '--swap-even-reps']);
@@ -256,6 +265,8 @@ test('#1928 video-pair-judge: last-line answers, --reps, resume checks and a non
   assert.match(video.resumeProblems([rec({pairsSha256: 's2'})], base).join(), /pairsSha256/);
   assert.match(video.resumeProblems([rec({requestedModel: 'haiku'})], base).join(), /model/);
   assert.match(video.resumeProblems([rec({}), rec({})], base).join(), /twice/);
+  assert.match(video.resumeProblems([rec({cliVersion: 'codex-cli 1'})], base).join(), /cliVersion/, 'review r2 L4');
+  assert.deepEqual(video.resumeProblems([rec({cliVersion: 'codex-cli 1'})], {...base, cliVersion: 'codex-cli 1'}), []);
   withBin('video', (d) => {
     const img = path.join(d, 'a.png'); fs.writeFileSync(img, 'png');
     const pairs = {schema: 'asc-media-pairs/v1', question: 'q', pairs: [{id: 'P1', brief: 'b', a: {images: [img]}, b: {images: [img]}}]};

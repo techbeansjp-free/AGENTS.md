@@ -17,9 +17,10 @@
 // The sides are blind in the file; the evaluator never sees condition names or file names.
 // Records (JSON lines appended to --out; a pair/rep/stage already recorded is skipped, so a stopped run resumes):
 //   {stage: "judge"|"deliberate", id, rep, evaluator, model, choice: "A"|"B"|"same"|null (in the pairs file's terms),
-//    rawChoice, reason, costUsd, durationMs, pairsSha256, requestedModel, ownerDesignation?, error?}
-//   #1928: a resumed run refuses an --out whose records were made with another evaluator, requested model or pairs file
-//   (pairsSha256), or that holds a stage/pair/rep twice (resumeProblems). A call whose process ended with a non-zero
+//    rawChoice, reason, costUsd, durationMs, pairsSha256, requestedModel, cliVersion?, ownerDesignation?, error?}
+//   (a failed call: choice, rawChoice and reason are null, so the deliberation never shows it as an earlier judgement)
+//   #1928: a resumed run refuses an --out whose records were made with another evaluator, requested model, Codex CLI
+//   version (cliVersion, `codex --version`) or pairs file (pairsSha256), or that holds a stage/pair/rep twice (resumeProblems). A call whose process ended with a non-zero
 //   status has choice null. The answer is read from its last non-empty line only (parseAnswer). --reps is a positive
 //   integer.
 // Usage: node video-pair-judge.mjs judge --pairs <json> --evaluator claude|codex --reps 2 --out <jsonl> --work <dir>
@@ -89,13 +90,14 @@ export function parseAnswer(text) {
 export const repsOk = (v) => typeof v === 'string' && /^[1-9][0-9]*$/.test(v);
 
 // #1928: problems of resuming --out (records of this evaluator, requested model and pairs file; no stage/pair/rep twice).
-export function resumeProblems(records, {evaluator, model, pairsSha256}) {
+export function resumeProblems(records, {evaluator, model, pairsSha256, cliVersion = null}) {
   const p = [], seen = new Set();
   for (const r of records) {
     const at = `${r.stage} ${r.id} rep ${r.rep}`;
     if (r.evaluator !== evaluator) p.push(`${at}: evaluator ${r.evaluator}, not ${evaluator}`);
     if ((r.requestedModel ?? null) !== (model ?? null)) p.push(`${at}: requested model ${r.requestedModel ?? null}, not ${model ?? null}`);
     if (r.pairsSha256 !== pairsSha256) p.push(`${at}: pairsSha256 ${r.pairsSha256}, not the pairs file's ${pairsSha256}`);
+    if ((r.cliVersion ?? null) !== (cliVersion ?? null)) p.push(`${at}: cliVersion ${r.cliVersion ?? null}, not ${cliVersion ?? null}`);
     const k = `${r.stage}#${r.id}#${r.rep}`;
     if (seen.has(k)) p.push(`${at}: recorded twice`);
     seen.add(k);
@@ -140,6 +142,7 @@ export function callCodex({model, prompt, work, timeoutMs = 900000}) {
     error: r.status !== 0 ? `exit ${r.status}${r.error ? ', ' + r.error.message : ''}` : toolItems.length ? `tool items: ${toolItems.join(',')}` : null};
 }
 
+export const codexVersion = () => { const r = spawnSync('codex', ['--version'], {encoding: 'utf8'}); return r.status === 0 ? r.stdout.trim() : null; };
 const readRecords = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 export const spentOf = (records) => records.reduce((a, r) => a + (r.costUsd ?? 0), 0);
 
@@ -180,7 +183,8 @@ function main() {
   const cap = Number(opt('--cap-usd') ?? Infinity), prior = Number(opt('--spent-usd') ?? 0);
   fs.mkdirSync(work, {recursive: true});
   const done = readRecords(out);
-  const rp = resumeProblems(done, {evaluator, model, pairsSha256: pairsSha});
+  const cliVersion = evaluator === 'codex' ? codexVersion() : null;
+  const rp = resumeProblems(done, {evaluator, model, pairsSha256: pairsSha, cliVersion});
   if (rp.length) throw new Error(`--out holds records of another run: ${rp.slice(0, 5).join('; ')}${rp.length > 5 ? ` (+${rp.length - 5})` : ''}`);
   const call = (prompt) => (evaluator === 'claude' ? callClaude({model, prompt, work, tokenFile: opt('--token-file')}) : callCodex({model, prompt, work}));
   const record = (r) => { fs.appendFileSync(out, JSON.stringify(r) + '\n'); done.push(r); console.error(`${r.stage} ${r.id} rep ${r.rep} ${evaluator}: ${r.choice}${r.error ? ' (' + r.error + ')' : ''}`); };
@@ -202,7 +206,7 @@ function main() {
     const prompt = buildPrompt(file.question, j.pair, j.rep, j.previous ?? null);
     const r = call(prompt), ans = parseAnswer(r.text);
     record({stage: j.stage, id: j.pair.id, rep: j.rep, evaluator, model: r.model, rawChoice: r.isError ? null : ans.choice, choice: r.isError ? null : toFile(ans.choice, j.rep), reason: r.isError ? null : ans.reason,
-      answerSha256: sha(r.text ?? ''), costUsd: r.costUsd, durationMs: r.durationMs, pairsSha256: pairsSha, requestedModel: model ?? null, ...(RESTRICTED.test(model ?? '') ? {ownerDesignation: owner} : {}), ...(r.error ? {error: r.error} : {})});
+      answerSha256: sha(r.text ?? ''), costUsd: r.costUsd, durationMs: r.durationMs, pairsSha256: pairsSha, requestedModel: model ?? null, ...(cliVersion ? {cliVersion} : {}), ...(RESTRICTED.test(model ?? '') ? {ownerDesignation: owner} : {}), ...(r.error ? {error: r.error} : {})});
     if (r.error && /usage limit|rate limit|limit reached/i.test(r.error)) { console.error('stopped: usage limit'); process.exitCode = 4; return; }
   }
 }
