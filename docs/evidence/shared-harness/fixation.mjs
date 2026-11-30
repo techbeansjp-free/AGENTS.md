@@ -4,7 +4,8 @@
 // (harness/<file>); both are hashed, so a change of the shared harness after the fixation is caught like a change of the
 // config. init takes a NEW ledger (created when absent, or an existing one without reservations) and records its id, and
 // is refused while release.json still holds a placeholder (make-fixture.mjs releasePlaceholders); refix is only a
-// pre-measurement correction of harness/probe-check.mjs after a probe; check compares with the last record.
+// pre-measurement correction of harness/probe-check.mjs after a probe (#1930: or the addition of conditions.json
+// probeWaivedChecks, REFIX_WAIVER_ALLOWED); check compares with the last record.
 // run-trial.mjs refuses a paid run when check fails, when results/fixation.json is not committed and clean, when the first
 // record's commit is not named in the config's README.md, or when a refix record is later than the first measurement
 // reservation. No model call.
@@ -36,6 +37,9 @@ export const FIXED = [...CONFIG_FIXED.map((f) => `config/${f}`), ...HARNESS_MODU
 export const fixedOf = (root = configDir()) => [...configFixed(root).map((f) => `config/${f}`), ...HARNESS_MODULES.map((n) => `harness/${n}.mjs`)];
 // The only fixed file a pre-measurement correction may change.
 export const REFIX_ALLOWED = ['harness/probe-check.mjs'];
+// #1930 (coordinator decision): a refix that adds conditions.json probeWaivedChecks (probe-check.mjs probeWaivers) may
+// also change these, and conditions.json only by that field (against its text at the base record's commit).
+export const REFIX_WAIVER_ALLOWED = ['config/conditions.json', 'harness/order.mjs', 'harness/fixation.mjs'];
 // #1874 resume (review M-1): the only fixed files a plan change may change: conditions.json (only its environmentFailures,
 // planChangeViolations) and the shared modules the change needs.
 export const PLAN_CHANGE_ALLOWED = ['config/conditions.json', ...['collect', 'fixation', 'judge', 'order', 'run-all', 'run-trial', 'score'].map((n) => `harness/${n}.mjs`)];
@@ -68,16 +72,35 @@ export function differences(record, root = configDir()) {
   return [...new Set([...fixedNames(root), ...Object.keys(record.files ?? {})])].filter((f) => record.files?.[f] !== now[f]);
 }
 
-export function refixViolations(base, ledgerFile, root = configDir()) {
+// probeWaivers: probe-check.mjs probeWaivers (passed in; importing probe-check.mjs here would load run-trial.mjs, which
+// reads the budget at import). Without it the waiver files are not allowed.
+export function refixViolations(base, ledgerFile, root = configDir(), {conds = undefined, baseConditions = undefined, probeWaivers = null} = {}) {
   const v = [];
   if (!ledgerFile || !fs.existsSync(ledgerFile)) return ['the ledger file does not exist'];
+  // #1930: the waiver files are allowed only when conditions.json differs from the base record's commit by adding
+  // probeWaivedChecks (valid: probe-check.mjs probeWaivers) and its note probeWaivedChecksNote, and nothing else
+  // (baseConditions null: the base text cannot be read, so they are not allowed).
+  const now = digests(root);
+  const changed = fixedNames(root).filter((f) => base.files?.[f] !== now[f]);
+  let waiverRefix = false;
+  if (changed.some((f) => REFIX_WAIVER_ALLOWED.includes(f))) {
+    let before = baseConditions, after = conds;
+    if (before === undefined) { try { before = JSON.parse(gitOut(['show', `${base.fixedAtCommit}:./conditions.json`], root)); } catch { before = null; } }
+    if (after === undefined) { try { after = JSON.parse(fs.readFileSync(fixedFile('config/conditions.json', root), 'utf8')); } catch { after = null; } }
+    const strip = (c) => { const x = structuredClone(c); delete x.probeWaivedChecks; delete x.probeWaivedChecksNote; return JSON.stringify(x); };
+    let valid = false;
+    if (after && !probeWaivers) v.push('the waivers cannot be checked (probeWaivers not given)');
+    else if (after) { try { valid = probeWaivers(after).length > 0; } catch (e) { v.push(e.message); } }
+    waiverRefix = Boolean(before && after) && before.probeWaivedChecks === undefined && before.probeWaivedChecksNote === undefined && valid && strip(before) === strip(after);
+    if (!waiverRefix) v.push('conditions.json may change at a refix only by adding probeWaivedChecks (against the base record\'s commit)');
+  }
   if (ledgerOps.ledgerId(ledgerFile) !== base.ledgerId) v.push('the ledger is not the one recorded at init');
   const res = ledgerOps.reservations(ledgerFile);
   if (!res.some((e) => ledgerOps.isProbe(e.trial))) v.push('the ledger has no probe reservation');
   const started = res.filter((e) => !ledgerOps.isProbe(e.trial)).map((e) => e.trial);
   if (started.length) v.push(`measurement trials exist in the ledger (${started.slice(0, 3).join(', ')})`);
-  const now = digests(root);
-  for (const f of fixedNames(root)) if (base.files[f] !== now[f] && !REFIX_ALLOWED.includes(f)) v.push(`${f} changed (refix may change only ${REFIX_ALLOWED.join(', ')})`);
+  const allowed = waiverRefix ? [...REFIX_ALLOWED, ...REFIX_WAIVER_ALLOWED] : REFIX_ALLOWED;
+  for (const f of fixedNames(root)) if (base.files[f] !== now[f] && !allowed.includes(f)) v.push(`${f} changed (refix may change only ${allowed.join(', ')})`);
   return v;
 }
 
@@ -169,7 +192,7 @@ export function refixAfterMeasurement(fx, ledgerFile) {
   return first ? fx.records.filter((r) => r.refix && r.at > first.at).map((r) => r.at) : [];
 }
 
-function main() {
+async function main() {
   const argv = process.argv.slice(2);
   const [action, file] = argv;
   const opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; };
@@ -212,8 +235,9 @@ function main() {
     const ledgerFile = opt('--ledger'), reason = opt('--reason'), review = opt('--review');
     if (!ledgerFile || !reason || !review) fail('refix needs --ledger, --reason and --review');
     const base = baseRecord(fx);
-    const v = refixViolations(base, path.resolve(ledgerFile), root);
-    if (v.length) fail(`${v.join('; ')}; refix is only a pre-measurement correction of probe-check.mjs`);
+    const {probeWaivers} = await import('./probe-check.mjs');
+    const v = refixViolations(base, path.resolve(ledgerFile), root, {probeWaivers});
+    if (v.length) fail(`${v.join('; ')}; refix is only a pre-measurement correction of probe-check.mjs (or the addition of probeWaivedChecks)`);
     fx.records.push(record(stageName, {ledgerId: base.ledgerId, refix: {reason, review, changed: differences(base, root)}}));
     save(fx);
     console.log(JSON.stringify({stage: `${stageName} (refix)`, records: fx.records.length}));
@@ -228,4 +252,5 @@ function main() {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+// Not awaited at the top level: refix imports probe-check.mjs, which imports this module through run-trial.mjs.
+if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error(e.message); process.exit(2); });

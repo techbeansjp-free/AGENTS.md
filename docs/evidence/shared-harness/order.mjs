@@ -11,7 +11,7 @@ import {scoreEntry, slotPlanOf, plannedSlotOf, environmentFailureProblems} from 
 import {collectTrial, workFilesProblem, abandonedSettlement, ABANDONED} from './collect.mjs';
 import {settledFilesProblem, reservations as ledgerReservations, settlements as ledgerSettlements} from './ledger.mjs';
 import {loadConditions} from './apply-condition.mjs';
-import {recheckProbe, compareProbes, checkValues, FACT_KEYS} from './probe-check.mjs';
+import {recheckProbe, compareProbes, checkValues, FACT_KEYS, probeWaivers} from './probe-check.mjs';
 
 import {REPO_ROOT, loadOrder as cfgOrder, loadSpec as cfgSpec} from './config.mjs';
 
@@ -170,6 +170,10 @@ export function probeCompareProblems(c, {ledgerFile, runsRoot, conds = loadCondi
   const all = [...conds.probeCells].sort();
   if ((c.dropped ?? null) !== null) p.push('the probe comparison drops a level; the shared harness has no drop');
   if (c.pass !== true) p.push('the probe comparison did not pass');
+  // #1930: the waivers the comparison was made with must be those of the config (conditions.json probeWaivedChecks).
+  let waivers;
+  try { waivers = probeWaivers(conds); } catch (e) { return [...p, e.message]; }
+  if (JSON.stringify(c.waivedChecks ?? []) !== JSON.stringify(waivers)) p.push('the probe comparison was made with other waived checks than conditions.json probeWaivedChecks');
   const probes = Array.isArray(c.probes) ? c.probes : [];
   if (JSON.stringify(probes.map((x) => x.condition).sort()) !== JSON.stringify(all)) p.push(`the probe comparison covers ${probes.map((x) => x.condition).join(',') || 'nothing'}, not ${all.join(',')}`);
   if (!ledgerFile || !fs.existsSync(ledgerFile)) return [...p, 'the ledger is needed to check the probe comparison'];
@@ -196,6 +200,12 @@ export function probeCompareProblems(c, {ledgerFile, runsRoot, conds = loadCondi
     try { again = compareProbes(recomputed, {conds}); } catch (e) { return [...p, `the probe comparison cannot be recomputed: ${e.message}`]; }
     if (again.pass !== true) p.push('the probe comparison recomputed from the probe records does not pass');
     if (again.pass !== c.pass || JSON.stringify(again.differ) !== JSON.stringify(c.differ ?? [])) p.push('the recorded probe comparison differs from the one recomputed from the probe records');
+    // Review L-1: the recorded waivers of the comparison and of each probe are those recomputed.
+    if (JSON.stringify(again.unknownWaivedChecks ?? null) !== JSON.stringify(c.unknownWaivedChecks ?? null)) p.push('the recorded unknown waived checks differ from the recomputed ones');
+    for (const y of again.probes) {
+      const x = probes.find((q) => q.trial === y.trial);
+      if (x && (JSON.stringify(x.waivedChecks ?? null) !== JSON.stringify(y.waivedChecks ?? null) || (x.passWithoutWaivers ?? null) !== (y.passWithoutWaivers ?? null))) p.push(`${y.trial}: the recorded waived checks differ from the recomputed ones`);
+    }
   }
   return p;
 }

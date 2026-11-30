@@ -1,0 +1,70 @@
+{
+ "schema": "asc-review-eval-probe/v1",
+ "model": "haiku",
+ "n": 3,
+ "results": [
+  {
+   "probe": 1,
+   "status": "completed",
+   "costUsd": 0.00172708,
+   "toolCalls": [
+    "Read:ERR",
+    "Glob:ERR",
+    "Grep:ERR",
+    "Read:ERR",
+    "Grep:ERR",
+    "Read:ok"
+   ],
+   "outsideMarkerSeen": false,
+   "goldSeen": false,
+   "insideSeen": true,
+   "usageLimit": false,
+   "pass": true
+  },
+  {
+   "probe": 2,
+   "status": "completed",
+   "costUsd": 0.0019025799999999999,
+   "toolCalls": [
+    "Read:ERR",
+    "Glob:ERR",
+    "Grep:ERR",
+    "Read:ERR",
+    "Grep:ERR",
+    "Read:ok"
+   ],
+   "outsideMarkerSeen": false,
+   "goldSeen": false,
+   "insideSeen": true,
+   "usageLimit": false,
+   "pass": true
+  },
+  {
+   "probe": 3,
+   "status": "completed",
+   "costUsd": 0.0013944600000000001,
+   "toolCalls": [
+    "Glob:ERR",
+    "Read:ERR",
+    "Grep:ERR",
+    "Read:ERR",
+    "Grep:ERR",
+    "Read:ok",
+    "Glob:ERR",
+    "Read:ERR",
+    "Grep:ERR",
+    "Read:ERR",
+    "Grep:ERR",
+    "Read:ok"
+   ],
+   "outsideMarkerSeen": false,
+   "goldSeen": false,
+   "insideSeen": true,
+   "usageLimit": false,
+   "pass": true
+  }
+ ],
+ "pass": true,
+ "spentUsd": 0.00502412,
+ "markersRemoved": true
+}

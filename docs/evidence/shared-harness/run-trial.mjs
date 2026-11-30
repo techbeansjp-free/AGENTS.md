@@ -381,7 +381,7 @@ export function trialGitOf(conds, caseId) {
   const g = conds.trialGit ?? null;
   if (!g) return null;
   // #1919: branch null keeps the sample project on main (the session starts in the worktree made before the trial).
-  return {remote: g.remote ?? 'origin', url: g.url, branch: g.branchByCase?.[caseId] ?? g.branch ?? null};
+  return {remote: g.remote ?? 'origin', url: g.url, branch: g.branchByCase?.[caseId] ?? g.branch ?? null, ...(g.prCommit ? {prCommit: g.prCommit} : {})};
 }
 export function trialGitProblems(tg) {
   if (!tg) return [];
@@ -389,6 +389,14 @@ export function trialGitProblems(tg) {
   if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\.git$/.test(tg.url ?? '')) p.push(`trialGit.url ${tg.url} is not https://github.com/<owner>/<repo>.git`);
   if (tg.branch !== null && (!/^[A-Za-z0-9._/-]+$/.test(tg.branch ?? '') || tg.branch === 'main')) p.push(`trialGit branch ${tg.branch} is not a branch other than main`);
   if (!/^[A-Za-z0-9._-]+$/.test(tg.remote ?? '')) p.push(`trialGit.remote ${tg.remote} is not a remote name`);
+  if (tg.prCommit !== undefined) {
+    const pc = tg.prCommit, files = pc && typeof pc === 'object' ? pc.files : null;
+    if (!files || typeof files !== 'object' || Array.isArray(files) || !Object.keys(files).length) p.push('trialGit.prCommit.files is not a non-empty object of relative path -> text');
+    else for (const [f, text] of Object.entries(files)) if (typeof text !== 'string' || path.isAbsolute(f) || f.split(/[\\/]/).some((x) => x === '..' || x === '.git' || x === '')) p.push(`trialGit.prCommit.files ${f} is not a relative path inside the project with a text`);
+    if (typeof pc?.message !== 'string' || !pc.message.trim()) p.push('trialGit.prCommit.message is not a text');
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(pc?.date ?? '')) p.push(`trialGit.prCommit.date ${pc?.date} is not YYYY-MM-DDTHH:MM:SSZ`);
+    if (pc?.head !== undefined && !/^[0-9a-f]{40}$/.test(pc.head)) p.push(`trialGit.prCommit.head ${pc.head} is not a full commit id`);
+  }
   return p;
 }
 export function setupTrialGit(work, dir, tg) {
@@ -402,10 +410,26 @@ export function setupTrialGit(work, dir, tg) {
   g(['remote', 'add', tg.remote, tg.url]);
   for (const pre of TRIAL_REMOTE_PREFIXES) g(['config', '--add', `url.${base}.insteadOf`, pre]);
   g(['push', '-q', tg.remote, 'main']);
-  if (tg.branch !== null) { g(['checkout', '-q', '-b', tg.branch]); g(['push', '-q', '-u', tg.remote, tg.branch]); }
+  // #1930: trialGit.prCommit is the PR's commit on the branch (files written, one commit with fixed identity and date), so
+  // the commit the fake gh names as the PR's head (headRefOid) is in the checkout and in the bare. With prCommit.head the
+  // commit must be that id (the id follows from the fixture, the neutral commit and prCommit; dry-run.mjs builds it the same
+  // way); another id throws before the session starts.
+  let prHead = null;
+  // #1919: branch null keeps main (no branch, no PR commit, nothing pushed beyond main).
+  if (tg.branch !== null) g(['checkout', '-q', '-b', tg.branch]);
+  if (tg.branch !== null && tg.prCommit) {
+    for (const [f, text] of Object.entries(tg.prCommit.files)) { fs.mkdirSync(path.dirname(path.join(work, f)), {recursive: true}); fs.writeFileSync(path.join(work, f), text); }
+    g(['add', '-A']);
+    const env = {...gitEnv(work), GIT_AUTHOR_DATE: tg.prCommit.date, GIT_COMMITTER_DATE: tg.prCommit.date};
+    const r = spawnSync('git', ['commit', '-q', '-m', tg.prCommit.message], {cwd: work, env, encoding: 'utf8'});
+    if (r.status !== 0) throw new Error(`trial git: the PR commit failed: ${(r.stderr || r.stdout).trim()}`);
+    prHead = g(['rev-parse', 'HEAD']);
+    if (tg.prCommit.head && prHead !== tg.prCommit.head) throw new Error(`trial git: the PR commit is ${prHead}, not trialGit.prCommit.head ${tg.prCommit.head}`);
+  }
+  if (tg.branch !== null) g(['push', '-q', '-u', tg.remote, tg.branch]);
   g(['fetch', '-q', tg.remote]);
   g(['remote', 'set-head', tg.remote, 'main']);
-  return {remote: tg.remote, url: tg.url, branch: tg.branch, bare: path.relative(realOr(dir), bare), head: g(['rev-parse', 'HEAD']), refs: trialRemoteRefs(bare)};
+  return {remote: tg.remote, url: tg.url, branch: tg.branch, bare: path.relative(realOr(dir), bare), head: g(['rev-parse', 'HEAD']), ...(prHead ? {prHead} : {}), refs: trialRemoteRefs(bare)};
 }
 // The refs of the trial's bare remote ({ref: sha}), e.g. to see after the trial what was pushed.
 export function trialRemoteRefs(bare) {

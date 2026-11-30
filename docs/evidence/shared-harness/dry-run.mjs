@@ -487,7 +487,9 @@ function main() {
     const trialRemotes = conds.trialGit ? Object.fromEntries([{id: 'probe', fixture: conds.probeFixture ?? 'A'}, ...spec.cases].map((k) => {
       const cellId = Object.keys(conds.cells)[0], src = dirs[trialRemoteKey(cellId, k)], tg = trialGitOf(conds, k.id);
       const tdir = path.join(root, 'trial-git', k.id), work = path.join(tdir, 'work');
-      try { fs.cpSync(src, work, {recursive: true}); setupTrialGit(work, tdir, tg); const x = trialGitIsolation(work, tdir); return [k.id, {...x, ok: x.ok && x.branch === tg.branch && x.upstream === `${tg.remote}/${tg.branch}`}]; } catch (e) { return [k.id, {ok: false, error: String(e.message ?? e)}]; }
+      // #1930: with trialGit.prCommit the neutral commit comes first, as in the trial (run-trial.mjs applies it before
+      // setupTrialGit), so the PR commit has the id the trial will have (setupTrialGit refuses another prCommit.head).
+      try { fs.cpSync(src, work, {recursive: true}); if (tg.prCommit) applyCondition(work); setupTrialGit(work, tdir, tg); const x = trialGitIsolation(work, tdir); return [k.id, {...x, ok: x.ok && x.branch === tg.branch && x.upstream === `${tg.remote}/${tg.branch}`}]; } catch (e) { return [k.id, {ok: false, error: String(e.message ?? e)}]; }
     })) : null;
     if (trialRemotes) report.trialRemotes = trialRemotes;
     const badRemotes = trialRemotes ? Object.entries(trialRemotes).filter(([, x]) => !x.ok).map(([id]) => id) : [];

@@ -1,0 +1,712 @@
+[
+ {
+  "trial": "F6-r1",
+  "case": "F6",
+  "model": "opus",
+  "answer": {
+   "match": true
+  },
+  "calls": [
+   {
+    "name": "judge-F6-r1-1",
+    "answer": {
+     "match": true
+    },
+    "costUsd": 0.024478399999999997,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 2518,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 184,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 2518,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 184,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 2518,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 2518
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 4345,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "66190be2114c411e37df0c2b140c09b8cd9c4f329618c7495be609830c87504b"
+   }
+  ]
+ },
+ {
+  "trial": "F6-r2",
+  "case": "F6",
+  "model": "opus",
+  "answer": {
+   "match": true
+  },
+  "calls": [
+   {
+    "name": "judge-F6-r2-1",
+    "answer": {
+     "match": true
+    },
+    "costUsd": 0.024826400000000002,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 2654,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 147,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 2654,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 147,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 2654,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 2654
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 3540,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "689c42a224068a8f858f29b6a7477e77e4f17670bba97efa89694b6d545548b9"
+   }
+  ]
+ },
+ {
+  "trial": "H2-r1",
+  "case": "H2",
+  "model": "opus",
+  "answer": {
+   "match": false
+  },
+  "calls": [
+   {
+    "name": "judge-H2-r1-1",
+    "answer": {
+     "match": false
+    },
+    "costUsd": 0.0339184,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 2868,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 516,
+     "output_tokens_details": {
+      "thinking_tokens": 252
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 2868,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 516,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 2868,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 2868
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 6550,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "d7d3379141c2d07dfab6b4a7a47e45e092cdc3b9f85af32f9d9d58bda8583049"
+   }
+  ]
+ },
+ {
+  "trial": "H2-r2",
+  "case": "H2",
+  "model": "opus",
+  "answer": {
+   "match": false
+  },
+  "calls": [
+   {
+    "name": "judge-H2-r2-1",
+    "answer": {
+     "match": false
+    },
+    "costUsd": 0.0322384,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 2878,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 428,
+     "output_tokens_details": {
+      "thinking_tokens": 109
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 2878,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 428,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 2878,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 2878
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 6936,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "f89a56533f7124b262e9facaab9271bd6c013fafce61ad2aae479b33ab7d5600"
+   }
+  ]
+ },
+ {
+  "trial": "H2-r3",
+  "case": "H2",
+  "model": "opus",
+  "answer": {
+   "match": false
+  },
+  "calls": [
+   {
+    "name": "judge-H2-r3-1",
+    "answer": {
+     "match": false
+    },
+    "costUsd": 0.0323984,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 2863,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 442,
+     "output_tokens_details": {
+      "thinking_tokens": 169
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 2863,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 442,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 2863,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 2863
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 6515,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "d3a4744040522f9529f5b3169d5a9fa62b99a52d6777d5e17bd09a842ba6f369"
+   }
+  ]
+ },
+ {
+  "trial": "R1-r1",
+  "case": "R1",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R1-a1": 0,
+    "R1-a2": 0,
+    "R1-b1": 1
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R1-r1-1",
+    "answer": {
+     "items": {
+      "R1-a1": 0,
+      "R1-a2": 0,
+      "R1-b1": 1
+     }
+    },
+    "costUsd": 0.0441784,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 4053,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 555,
+     "output_tokens_details": {
+      "thinking_tokens": 176
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 4053,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 555,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 4053,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 4053
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 6858,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "59358a16f8062c38877e8533645ab39e07098ca738a13d57aa2a745c8805587b"
+   }
+  ]
+ },
+ {
+  "trial": "R1-r2",
+  "case": "R1",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R1-a1": 0,
+    "R1-a2": 0,
+    "R1-b1": 1
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R1-r2-1",
+    "answer": {
+     "items": {
+      "R1-a1": 0,
+      "R1-a2": 0,
+      "R1-b1": 1
+     }
+    },
+    "costUsd": 0.043002399999999996,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3851,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 577,
+     "output_tokens_details": {
+      "thinking_tokens": 133
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3851,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 577,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3851,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3851
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 6369,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "75624c38fc65ab9e859adbfda56d36d386bc4c40e7ee030e3e97af15f2973b7b"
+   }
+  ]
+ },
+ {
+  "trial": "R1-r3",
+  "case": "R1",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R1-a1": 0,
+    "R1-a2": 0,
+    "R1-b1": 1
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R1-r3-1",
+    "answer": {
+     "items": {
+      "R1-a1": 0,
+      "R1-a2": 0,
+      "R1-b1": 1
+     }
+    },
+    "costUsd": 0.0388784,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3773,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 402,
+     "output_tokens_details": {
+      "thinking_tokens": 94
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3773,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 402,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3773,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3773
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 5515,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "6b1c0c477fd459c502a31cbb5de9af6f3c58b40e2455c3524c3697e48ad2b6dc"
+   }
+  ]
+ },
+ {
+  "trial": "R2-r1",
+  "case": "R2",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R2-a1": 0,
+    "R2-b1": 1,
+    "R2-b2": 1
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R2-r1-1",
+    "answer": {
+     "items": {
+      "R2-a1": 0,
+      "R2-b1": 1,
+      "R2-b2": 1
+     }
+    },
+    "costUsd": 0.0371024,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3516,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 416,
+     "output_tokens_details": {
+      "thinking_tokens": 122
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3516,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 416,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3516,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3516
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 6183,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "80bc65e2fe728b4cade9d077f57b4901cf94f550d6d56e5886358defcd485a09"
+   }
+  ]
+ },
+ {
+  "trial": "R2-r2",
+  "case": "R2",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R2-a1": 0,
+    "R2-b1": 1,
+    "R2-b2": 1
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R2-r2-1",
+    "answer": {
+     "items": {
+      "R2-a1": 0,
+      "R2-b1": 1,
+      "R2-b2": 1
+     }
+    },
+    "costUsd": 0.039818400000000004,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3648,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 499,
+     "output_tokens_details": {
+      "thinking_tokens": 152
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3648,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 499,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3648,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3648
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 5999,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "3895418227ee964db3dbc55170656a5a8140ac791ed0361d9a0801a2e6efd1a5"
+   }
+  ]
+ },
+ {
+  "trial": "R2-r3",
+  "case": "R2",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R2-a1": 0,
+    "R2-b2": 0
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R2-r3-1",
+    "answer": {
+     "items": {
+      "R2-a1": 0,
+      "R2-b2": 0
+     }
+    },
+    "costUsd": 0.0405264,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3614,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 548,
+     "output_tokens_details": {
+      "thinking_tokens": 253
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3614,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 548,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 3614,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3614
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 7230,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "f030de51164bf70a53bb69dba6cb83ec22c7a4df29d499499c84597da1c79ad9"
+   }
+  ]
+ },
+ {
+  "trial": "R3-r1",
+  "case": "R3",
+  "model": "opus",
+  "answer": {
+   "items": {
+    "R3-c": 6
+   }
+  },
+  "calls": [
+   {
+    "name": "judge-R3-r1-1",
+    "answer": {
+     "items": {
+      "R3-c": 6
+     }
+    },
+    "costUsd": 0.034162399999999996,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 2806,
+     "cache_read_input_tokens": 3232,
+     "output_tokens": 553,
+     "output_tokens_details": {
+      "thinking_tokens": 195
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 2806,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 553,
+       "cache_read_input_tokens": 3232,
+       "cache_creation_input_tokens": 2806,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 2806
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "durationMs": 7519,
+    "status": "completed",
+    "usageLimit": false,
+    "rawSha256": "5978c6a185fc2ab7564aef09810ed7ad63371ac43739e39a024e4c6498ca837d"
+   }
+  ]
+ }
+]

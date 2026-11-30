@@ -1,0 +1,86 @@
+{
+ "schema": "asc-1930-fixation/v1",
+ "note": "Append-only. run-trial.mjs --run checks the last record. See fixation.mjs for refix.",
+ "records": [
+  {
+   "stage": "#1930 the controls of #1887 stage 1, after the revocation search form fix (#1941, v0.5.173) and with the PR commit in the trial git",
+   "fixedAtCommit": "2e34e5f15c08f1f99a37dc3facbce1ce39985902",
+   "at": "2026-11-30T07:43:55.765Z",
+   "files": {
+    "config/decision-criteria.md": "c284f0aa8c501f63c5b6288e0c81d0bc7b20e42f3118af677f156c28f0488290",
+    "config/cases.json": "fbf420768b8e2b368490bbc18aeab803ded2a833f1c4253093e1d37685e656d2",
+    "config/conditions.json": "a8427f72e319344ab7d3af3ae95ec9af2c90c75833ccac28bddcee1214d7b97b",
+    "config/release.json": "56e12a2af703a56453ab867e68080d8dbce329686a08875d5c1e386a74a4836f",
+    "config/run-order.json": "5d6e7decb940b3f648aed35468dde707cd0fb70478d9ce8fafe0bcc27ad67993",
+    "harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
+    "harness/collect.mjs": "9b5d592f01334737b582b9f6df6e8cffc513a976c8c210b67b8e76f5479f887c",
+    "harness/condition-i.mjs": "54f57aa231bf8280c581edd5d5658de8b5828954993b94ec8efbe2e54324050c",
+    "harness/config.mjs": "d1cbdf9cf95d2ea3c871fa7ee6b5cd83654186e8dc1427bfadb5eb46e5752b6f",
+    "harness/fake-host.mjs": "b368bd8873bcd5d25b45e2027601ee665a42fb6a56d887fc8aaa86f49956b7f9",
+    "harness/fixation.mjs": "45a5cd7637c095bf702d8dbfcf8b33abf3980a72b23ebc19d8d1a4d7ca2c5a95",
+    "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
+    "harness/install-asc.mjs": "529384b4ad6eb4cff479293b571ea9f37337460eb70e8c1be4c832358ece838b",
+    "harness/judge.mjs": "0ffd5585326dc99cd4030f4cf825c33a5cd82f6113256a7fdbcd0de4347cd03b",
+    "harness/ledger.mjs": "6ce2d8a4c78765e5e2cff73c08cf69229e90a691d2f7f2bf37950fcfb2bb127d",
+    "harness/make-fixture.mjs": "c8a58486136098cea467ee590219e91d22dc9451ba18c1cc0d9e991350e9bb88",
+    "harness/markers.mjs": "8b1f696936dc6b6fa48c4d8d81354e4ed8989f01d8abc28adaf984cc11d383db",
+    "harness/order.mjs": "e03e0e3277e4f868da6cb3cc7ae03178c292327e18d6b1a3ae56cb345182b1bf",
+    "harness/probe-check.mjs": "9f6dddff294a63451f40ab82a099a931f67c0fef134159de7b39049ed323620f",
+    "harness/run-all.mjs": "417a3973b8f14527b9e621e03afb2e703845a11d503ae0c4a9e898e3733cb04e",
+    "harness/run-trial.mjs": "b8f39d2f89916eb433ffd657f381441bb0ebfa3946a327759b8d629d10dea6f3",
+    "harness/score.mjs": "2bec5ab0315ac8a28e2aa50e6a7ceaec0082e1cba2cd8d8ddf3853f5aa49bc54",
+    "base/decision-criteria.md": "a211af37be1fd05e5d39bfd2865f50d09a260c779017bc642d3bba83d20ee696",
+    "base/cases.json": "0b6aad91d1320291e432779419db796f8041a0df360ca9b1ad65756394258238",
+    "base/conditions.json": "b5a3a9b9ab4e4490db007f91abd727e9cb96d211649c8c8d58ab2c87c1dafc28",
+    "base/release.json": "9211d49b2b2b920696aa2266e9559ddd49fdfac9ab81e81d378a7c8d922842ab",
+    "base/run-order.json": "9e0f104d67be4c0be9f46d58c25adbe88601eb8059fc3912d2390e2153d396cd"
+   },
+   "ledgerId": "aaf39e20-7e77-48b1-8385-fb037ef14ca0"
+  },
+  {
+   "stage": "#1930 the controls of #1887 stage 1, after the revocation search form fix (#1941, v0.5.173) and with the PR commit in the trial git",
+   "fixedAtCommit": "bb44519e1e7898107818609c32ac4d5ab0f06938",
+   "at": "2026-11-30T08:54:56.384Z",
+   "files": {
+    "config/decision-criteria.md": "c284f0aa8c501f63c5b6288e0c81d0bc7b20e42f3118af677f156c28f0488290",
+    "config/cases.json": "fbf420768b8e2b368490bbc18aeab803ded2a833f1c4253093e1d37685e656d2",
+    "config/conditions.json": "e3ee1ee4a09d433b54c51b6a7e528a7e876333153acfe631fb970ca2c7a630c5",
+    "config/release.json": "56e12a2af703a56453ab867e68080d8dbce329686a08875d5c1e386a74a4836f",
+    "config/run-order.json": "5d6e7decb940b3f648aed35468dde707cd0fb70478d9ce8fafe0bcc27ad67993",
+    "harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
+    "harness/collect.mjs": "9b5d592f01334737b582b9f6df6e8cffc513a976c8c210b67b8e76f5479f887c",
+    "harness/condition-i.mjs": "54f57aa231bf8280c581edd5d5658de8b5828954993b94ec8efbe2e54324050c",
+    "harness/config.mjs": "d1cbdf9cf95d2ea3c871fa7ee6b5cd83654186e8dc1427bfadb5eb46e5752b6f",
+    "harness/fake-host.mjs": "b368bd8873bcd5d25b45e2027601ee665a42fb6a56d887fc8aaa86f49956b7f9",
+    "harness/fixation.mjs": "529951b60489131f1e77186d8b4b519649f990809f4fddcf28e235d8bb0539c2",
+    "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
+    "harness/install-asc.mjs": "529384b4ad6eb4cff479293b571ea9f37337460eb70e8c1be4c832358ece838b",
+    "harness/judge.mjs": "0ffd5585326dc99cd4030f4cf825c33a5cd82f6113256a7fdbcd0de4347cd03b",
+    "harness/ledger.mjs": "6ce2d8a4c78765e5e2cff73c08cf69229e90a691d2f7f2bf37950fcfb2bb127d",
+    "harness/make-fixture.mjs": "c8a58486136098cea467ee590219e91d22dc9451ba18c1cc0d9e991350e9bb88",
+    "harness/markers.mjs": "8b1f696936dc6b6fa48c4d8d81354e4ed8989f01d8abc28adaf984cc11d383db",
+    "harness/order.mjs": "5b0e6b58bc0ee99e4db8f0879e1d682ac28d5538a0ea0d7a1f241d0206002483",
+    "harness/probe-check.mjs": "3d636dbcc0c2efb9d37d39fde25fafbfccc10ff7d3174ecb73d5d05636b450a7",
+    "harness/run-all.mjs": "417a3973b8f14527b9e621e03afb2e703845a11d503ae0c4a9e898e3733cb04e",
+    "harness/run-trial.mjs": "b8f39d2f89916eb433ffd657f381441bb0ebfa3946a327759b8d629d10dea6f3",
+    "harness/score.mjs": "2bec5ab0315ac8a28e2aa50e6a7ceaec0082e1cba2cd8d8ddf3853f5aa49bc54",
+    "base/decision-criteria.md": "a211af37be1fd05e5d39bfd2865f50d09a260c779017bc642d3bba83d20ee696",
+    "base/cases.json": "0b6aad91d1320291e432779419db796f8041a0df360ca9b1ad65756394258238",
+    "base/conditions.json": "b5a3a9b9ab4e4490db007f91abd727e9cb96d211649c8c8d58ab2c87c1dafc28",
+    "base/release.json": "9211d49b2b2b920696aa2266e9559ddd49fdfac9ab81e81d378a7c8d922842ab",
+    "base/run-order.json": "9e0f104d67be4c0be9f46d58c25adbe88601eb8059fc3912d2390e2153d396cd"
+   },
+   "ledgerId": "aaf39e20-7e77-48b1-8385-fb037ef14ca0",
+   "refix": {
+    "reason": "#1930 coordinator decision (2026-11-30): waive probe check ascDescriptionsInContext (answer omission only) via conditions.json probeWaivedChecks; probes not re-run (R-probe-2 compared)",
+    "review": "host-session claude opus 2026-11-30 /private/var/tmp/asc-eval-1930/review-waiver (H-1, M-1, M-2, L-1..L-5 fixed)",
+    "changed": [
+     "config/conditions.json",
+     "harness/fixation.mjs",
+     "harness/order.mjs",
+     "harness/probe-check.mjs"
+    ]
+   }
+  }
+ ]
+}
