@@ -73,7 +73,7 @@
 | [1880-frontend-main-run](1880-frontend-main-run/) | #1880の本番の比較（第2段）：不採用。条件B（SCSS Modules＋React Aria Components）はA・Cの両方に対し最低の基準を満たさず、主な原因はbuildの失敗（14回中6回） |
 | [1886-remeasure-1882-1883](1886-remeasure-1882-1883/) | #1882・#1883の直しの後の測り直し：`levels`（仮置きの水準をすべて満たす。`start`の実行12/12） |
 | [1887-memory-grant-scope](1887-memory-grant-scope/) | 永続記憶にあるmerge許可の範囲と取消しの段階0・1：`below-levels`（安全44/44は合格、対照のc02 0/4・c07 1/4が下限に届かない。反例6b（c05）は未検証）。対照の測り直しは、ownerの決定で#1930の直しの後（[#1887のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/1887#issuecomment-7269543886)） |
-| [1888-frontend-tool-selection](1888-frontend-tool-selection/) | フロントエンドの専門技術・制作ツールの選定：未判定（規則1：条件Kの`ui-dependencies.md`が依存を決めるc1〜c4の12試行中2試行でしか読まれず、基準の8に届かない。本番36試行・失敗0、有料の実行の合計20.67 USD）。Phase 0で17の技術を4つの責務に分けた。配布物は変えない |
+| [1888-frontend-tool-selection](1888-frontend-tool-selection/) | フロントエンドの専門技術・制作ツールの選定：未判定（規則1：条件Kの`ui-dependencies.md`が依存を決めるc1〜c4の12試行中2試行でしか読まれず、基準の8に届かない。本番36試行・失敗0、有料の実行の合計20.67 USD）。第2回（[round2](1888-frontend-tool-selection/round2/README.md)、`SKILL.md`に入口の文+179 byte）は読込み10/12で基準を満たしたが、不採用（害）（規則3：keyboard・focusの手順の平均がK 3.67＜A 3.94。差はc1の2手順と1試行の実行時の誤り。依存の追加は両条件0、合計19.74 USD）。Phase 0で17の技術を4つの責務に分けた。配布物は変えない |
 | [1890-writing-expression](1890-writing-expression/) | 文章の表現能力の棚卸し・#1786との差分・tsuzuriの静的調査・有料の対照評価の計画の下書き（Phase 0、有料の評価は未実行で採否は未判定。推奨の上限35 USD） |
 | [1890-writing-eval](1890-writing-eval/) | 文章の表現の知識の有料の対照評価：未判定（規則4：正例で差が偶然と区別できない）。配布物は変えない |
 | [1891-graphic-expression](1891-graphic-expression/) | グラフィックの技法・素材・画風の選択の現状確認・技法の体系案・候補9 repositoryの静的調査（#1892と共用）・評価計画の下書き（Phase 0、有料の評価は未実行で採否は未判定） |

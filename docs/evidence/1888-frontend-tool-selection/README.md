@@ -1,5 +1,7 @@
 # フロントエンドの専門技術・制作ツールの選定（#1888、Phase 0）
 
+**第2回（2026-12-01）**：入口を設計し直した再測定は[round2/README.md](round2/README.md)。読込みは10/12で基準を満たし、結論は不採用（害）（規則3）。この文書は第1回までの記録である。
+
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommitに対する記録で、現行仕様の正本ではない。
 
 Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。ownerの決定（2026-11-29、Issueのcomment「進め方」）に従い、モデルの呼出し・有料の実行をしていない。公開repositoryをscratchへ`git clone`（hook無効、blobは必要な分だけ）して読んだだけで、取得したコード・script・Hookは実行していない。npmの導入もしていない。外部への送信は無い。第三者のコード・文書はこのdirectoryに含めない（要約・path・licenseの名前だけ）。
