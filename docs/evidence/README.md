@@ -50,9 +50,9 @@
 | [1832-spec-writing-rules](1832-spec-writing-rules/) | 仕様書の雛形の変更の前後の比較：経緯の文は変更前13・6件、変更後0件で、7つの事実はすべて残った（各2回。採否の規則なし） |
 | [1835-design-eval-layers](1835-design-eval-layers/) | デザイン評価の方式F（FLR）は不採用。S（SSR）はこの形（ペルソナ無し・画面ごとの講評1件）では不採用で、論文の形は未判定 |
 | [1840-user-environment](1840-user-environment/) | 利用者の環境での測定は、R・Cとも固定した水準の一部を満たさなかった（測定の仕組みの直しは#1845） |
-| [1843-spec-rule-path](1843-spec-rule-path/) | 仕様書の書き方の規則への経路の測定：B・Cとも`below-levels`（固定した水準の一部を満たさない） |
+| [1843-spec-rule-path](1843-spec-rule-path/) | 仕様書の書き方の規則への経路の測定：B・Cとも`below-levels`（固定した水準の一部を満たさない）。ownerの決定で、得たい結果は達成と判断して取り込んだ |
 | [1844-rule-read-bash](1844-rule-read-bash/) | Bashがある環境での固有ルールの読込み：未判定（隔離の確認に合格する環境を用意できず、試行なし）。ownerの判断で未判定として閉じた |
-| [1846-warranty-version](1846-warranty-version/) | 合意の版の書き方の測定：不合格（規則1。調査の前の無償の約束の目印が1件） |
+| [1846-warranty-version](1846-warranty-version/) | 合意の版の書き方の測定：不合格（規則1。調査の前の無償の約束の目印が1件）。ownerの決定で、得たい結果は達成と判断してSkillの変更を取り込んだ |
 | [1852-p-good-pairs](1852-p-good-pairs/) | 一対比較（P）を、良い案どうしの比較の補助に使わない（不採用、ownerの決定） |
 | [1861-sandbox-worktree-create](1861-sandbox-worktree-create/) | Claude Codeのsandboxの中で`worktree-create`が失敗することを再現し、作成の前に確かめて止める直しと、利用者のterminalで作る手順を`v05/USAGE.md`に書いた |
 | [1866-rule-read-worktree](1866-rule-read-worktree/) | 利用者が作ったworktreeでの固有ルールの読込み：`below-levels`（`start`の実行0/12） |
