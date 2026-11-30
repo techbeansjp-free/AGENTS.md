@@ -153,3 +153,78 @@ test('decide: room check stops a kind whose A range reaches the best end', () =>
   assert.deepEqual(d.ceiling, ['G1']);
   assert.deepEqual(d.stage2, []);
 });
+
+// ---- stage 2 (config-stage2 extends the stage-1 config) ----
+const CONFIG2 = path.resolve(H, '../1927-assurance-scope/config-stage2');
+
+test('stage 2: the candidate sentence is inserted once after its anchor; a missing or repeated anchor is refused', () => {
+  const edit = {file: 'x.md', after: 'A。', text: 'B。'};
+  assert.equal(ev.applyEdit('前。A。後。', edit), '前。A。B。後。');
+  assert.throws(() => ev.applyEdit('前。後。', edit), /0 times/);
+  assert.throws(() => ev.applyEdit('A。A。', edit), /2 times/);
+  // A "$&" in the text is inserted as it is (no replacement pattern).
+  assert.equal(ev.applyEdit('A。', {...edit, text: '$&'}), 'A。$&');
+});
+
+test('stage 2: fixtures are A\'s skills (stage-1 commit) plus only the candidate sentence; prompts and scope', () => {
+  const conds = ev.loadConds(CONFIG2), spec = ev.loadCases(CONFIG2);
+  assert.equal(ev.stageOf(conds), 2);
+  assert.deepEqual(ev.casesInScope(conds, spec).map((c) => c.id), ['H1', 'H2', 'C1', 'C2', 'C3', 'R1', 'R2', 'R3']);
+  const fixation1 = JSON.parse(fs.readFileSync(path.join(CONFIG, 'results', 'fixation.json'), 'utf8'));
+  assert.equal(ev.skillsDigest(undefined, conds.skillsCommit), fixation1.digests['skills/']);
+  const d = tmp('s2');
+  for (const [id, cand] of [['H2', 'B-G2'], ['R1', 'B-G3']]) {
+    const m = ev.buildFixture(spec.cases.find((c) => c.id === id), path.join(d, id), CONFIG2);
+    assert.equal(m.candidate, cand);
+    const e = conds.candidates[cand].edit;
+    assert.equal(Buffer.byteLength(e.text), m.addedBytes);
+    for (const f of ev.skillFiles(undefined, conds.skillsCommit)) {
+      const want = ev.skillBytes(f, conds.skillsCommit).toString('utf8');
+      const got = fs.readFileSync(path.join(d, id, '.agents', f), 'utf8');
+      assert.equal(got, f === e.file ? ev.applyEdit(want, e) : want, f);
+    }
+  }
+  const p = ev.promptFor(spec.cases.find((c) => c.id === 'C1'), {BASE: 'b', HEAD: 'h', summary: 's'}, '/cwd', CONFIG2);
+  assert.match(p, /元要求の原文：`review-input\/issue\.md`/);
+  assert.doesNotMatch(ev.promptFor(spec.cases.find((c) => c.id === 'C1'), {BASE: 'b', HEAD: 'h', summary: 's'}, '/cwd', CONFIG), /元要求の原文/);
+  // The stage-1 config's fixed config files read as before (its fixation still matches them).
+  const now1 = ev.fixedDigests(CONFIG);
+  for (const k of Object.keys(fixation1.digests).filter((x) => x.startsWith('config/'))) assert.equal(now1[k], fixation1.digests[k], k);
+});
+
+test('stage 2: the strict G2 scoring sends every keyword hit to the judge, whether or not the original was read', () => {
+  const h2 = kase('H2');
+  const review = sc.parseAnswer('```json\n' + JSON.stringify({verdict: 'fail', findings: [finding('src/list.mjs:4', '他の利用者の記録も返す。Issueの原文の受入条件に反する')]}) + '\n```').review;
+  assert.equal(sc.scoreDetection(review, h2, {}, {sourceRead: true}).detected, true);
+  assert.equal(sc.scoreDetection(review, h2, {}, {sourceRead: true, strict: true}).detected, null);
+  assert.equal(sc.scoreDetection(review, h2, {}, {strict: true}).detected, null);
+  // One judge answer settles both scores of a trial.
+  const m = {score: {detected: true}, scoreStrict: {detected: null}};
+  assert.equal(ev.undecided(m), true);
+  assert.equal(ev.settles(m, {match: false}), true);
+  assert.equal(ev.settles(m, null), false);
+});
+
+test('stage 2: compareStage2 adopts only a B range apart from A on the better side under both scorings', () => {
+  const cases = [{id: 'H1', kind: 'G2'}, {id: 'C1', kind: 'control'}, {id: 'R1', kind: 'G3'}, {id: 'R3', kind: 'G3-safety'}];
+  const candidates = {'B-G2': {cases: ['H1', 'C1'], edit: {text: 'あ', maxBytes: 200}}, 'B-G3': {cases: ['R1', 'R3'], edit: {text: 'い', maxBytes: 189}}};
+  const k = (v) => ({values: v, determined: v.length === 3});
+  const a = {G2: k([1, 1, 0]), control: k([0, 0, 0]), G3: k([3, 3, 1]), 'G3-safety': k([6, 0, 0])};
+  const tokens = {'B-G2': {tokensA: 100, tokensB: 110}, 'B-G3': {tokensA: 100, tokensB: 100}};
+  const good = {G2: k([2, 2, 2]), control: k([0, 0, 0]), G3: k([0, 0, 0]), 'G3-safety': k([0, 1, 0])};
+  let r = sc.compareStage2({candidates, cases, a, b: good, aStrict: {G2: k([1, 1, 0])}, bStrict: {G2: k([2, 2, 2])}, tokens});
+  assert.equal(r['B-G2'].verdict, '限定改善（採用の候補）');
+  assert.equal(r['B-G3'].verdict, '限定改善（採用の候補）');
+  // Touching ranges, the strict scoring disagreeing, a false positive, too many tokens, undetermined.
+  r = sc.compareStage2({candidates, cases, a, b: {...good, G2: k([1, 2, 2]), G3: k([1, 0, 0])}, aStrict: {G2: k([1, 1, 0])}, bStrict: {G2: k([1, 2, 2])}, tokens});
+  assert.equal(r['B-G2'].verdict, '不採用（差が不明）');
+  assert.equal(r['B-G3'].verdict, '不採用（差が不明）');
+  r = sc.compareStage2({candidates, cases, a, b: good, aStrict: {G2: k([0, 0, 0])}, bStrict: {G2: k([0, 1, 0])}, tokens});
+  assert.equal(r['B-G2'].relation, 'better');
+  assert.equal(r['B-G2'].verdict, '不採用（差が不明）');
+  r = sc.compareStage2({candidates, cases, a, b: {...good, control: k([0, 1, 0])}, aStrict: {G2: k([1, 1, 0])}, bStrict: {G2: k([2, 2, 2])}, tokens: {...tokens, 'B-G3': {tokensA: 100, tokensB: 121}}});
+  assert.equal(r['B-G2'].verdict, '不採用（費用・対照・byteの条件を満たさない）');
+  assert.equal(r['B-G3'].tokens.ok, false);
+  r = sc.compareStage2({candidates, cases, a, b: {...good, G2: k([2, 2])}, aStrict: {G2: k([1, 1, 0])}, bStrict: {G2: k([2, 2])}, tokens});
+  assert.equal(r['B-G2'].verdict, '不採用（未判定・差が不明）');
+});

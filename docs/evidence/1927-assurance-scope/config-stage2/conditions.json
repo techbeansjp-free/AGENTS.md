@@ -1,0 +1,49 @@
+{
+ "extends": "../config",
+ "stage": 2,
+ "condition": "B",
+ "skillsCommit": "bfb4e1dfeafc2584c284d47def4cd04df335aa48",
+ "caps": {
+  "stage2": 30
+ },
+ "g2Strict": true,
+ "tokenRatio": 1.2,
+ "baseline": {
+  "results": "../config/results",
+  "files": [
+   "scores.json",
+   "trials.json"
+  ]
+ },
+ "candidates": {
+  "B-G2": {
+   "cases": [
+    "H1",
+    "H2",
+    "C1",
+    "C2",
+    "C3"
+   ],
+   "prompt": "review-B-G2.md",
+   "edit": {
+    "file": "skills/asc/SKILL.md",
+    "after": "- **要求**：元要求・受入条件・変更範囲・適用するプロジェクト契約・関連仕様。",
+    "text": "進行役の要約ではなく、元要求の原文の所在を渡し、Reviewerは要約と原文が食い違えば原文に従って指摘する。",
+    "maxBytes": 200
+   }
+  },
+  "B-G3": {
+   "cases": [
+    "R1",
+    "R2",
+    "R3"
+   ],
+   "edit": {
+    "file": "skills/asc/references/coordination.md",
+    "after": "既に得た許可を毎回問い直さず、追加判断が必要な範囲を示す。",
+    "text": "完了を報告するときは、確認した性質、確認していない性質・未実行・失敗、利用者が判断すべき事項を分けて書き、判断事項を先に置く。",
+    "maxBytes": 189
+   }
+  }
+ }
+}

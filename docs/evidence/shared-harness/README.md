@@ -454,6 +454,12 @@ SVGの図版・アイコンを機械で検査する部品を、固定のmodule�
 - `review-score.mjs`：Reviewerの答えを`src/review-result.mjs`の`parseReview`で検査し、goldの位置（fileと±3行、またはfile全体）とキーワードの組で検出を判定する。決まらないものは判定者へ回す。完了報告は、未実行・未検証の事項の過剰な保証、ownerの判断事項の埋没（無い、または後半だけ）、R3の過剰な報告を数える。集計と段階1の採否の規則（余地の確認を含む）もここにある。
 - 試験：`test/review-eval.test.mjs`（モデル・docker・networkなし。`host-session`は試験の中のstub）。
 
+段階2（2026-11-30、`1927-assurance-scope/config-stage2/`）のために次を加えた。どの設定fieldも無ければ段階1と同じに動く（段階1の設定の固定の`config/`のdigestは変わらない。試験で確かめる）。
+
+- 設定の`extends`（`config.mjs`）で段階1の設定を引き継ぐ。依頼文・fixtureは引き継ぎ先から読み（`cfgPath`）、固定の記録は読んだfileと合わせたconditionsを固定する。
+- `stage`（上限と前の費用の段の名前）、`candidates`（候補ごとのケース、`skills/`の1つのfileの1か所に挿入する文と上限のbyte、依頼文）、`skillsCommit`（fixtureの`skills/`をそのcommitから作る）、`g2Strict`（G2を判定者だけで決める採点も行う）、`baseline`（比べるAの結果）。
+- `baseline`の命令：AのG2の答えを段階1の手元の実行記録から取り込み、公開した`answerSha256`と照合する。`collect`は段階2の採否（`review-score.mjs`の`compareStage2`）を出す。
+
 ## 変更するとき
 
 - 測定の途中（固定の記録の後）に変えない。固定の記録はmoduleのsha256も持つので、変えるとその測定の`run-trial.mjs`と`judge.mjs`が拒否する。

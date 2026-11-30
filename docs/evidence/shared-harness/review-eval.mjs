@@ -13,6 +13,7 @@
 //   probe --out <out> [--n 3]        stage 0: isolation probe with haiku (paid; ASC_EVAL_ALLOW_PAID=1, --token-file)
 //   run --out <out> [--parallel 3]   stage 1 trials (paid), then reruns of invalid trials once
 //   judge --out <out>                judge the undecided items (paid)
+//   baseline --out <out> --from <A>  stage 2: import A's G2 trials (stage-1 run root) for the strict re-scoring (no model)
 //   collect --out <out>              publishable summaries into config/results/ (trials, scores, ledger, decision)
 // Paid commands need ASC_EVAL_ALLOW_PAID=1 and --token-file <file> (read into CLAUDE_CODE_OAUTH_TOKEN, never printed);
 // they check the stage cap (ledger.mjs) before each call and stop on a usage-limit reply (exit 5).
@@ -22,10 +23,10 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {configDir, REPO_ROOT, loadConditions, loadSpec, CONFIG_FIXED} from './config.mjs';
+import {configDir, REPO_ROOT, loadConditions, loadSpec, CONFIG_FIXED, cfgPath, baseChainOf} from './config.mjs';
 import {assertPlacement} from './guard.mjs';
 import * as ledger from './ledger.mjs';
-import {parseAnswer, scoreDetection, scoreControl, scoreReport, parseJudge, aggregate} from './review-score.mjs';
+import {parseAnswer, scoreDetection, scoreControl, scoreReport, parseJudge, aggregate, compareStage2} from './review-score.mjs';
 
 export const USAGE_LIMIT_EXIT = 5;
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -33,6 +34,25 @@ const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const opt = (name, def = null) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : def; };
 export const loadCases = (dir = configDir()) => loadSpec(dir);
 export const loadConds = (dir = configDir()) => loadConditions(dir);
+// Stage 2 (EVAL_PLAN 段階2): a config that extends the stage-1 config (config.mjs "extends") names the candidates in
+// conditions.json "candidates": {name: {cases, edit: {file, after, text, maxBytes}, prompt?}}. Only their cases run;
+// each case's fixture gets its candidate's sentence inserted once after the anchor "after" in .agents/<file>, and the
+// candidate's prompt (prompts/<prompt>) replaces the stage-1 one. "skillsCommit" builds the fixtures from the skills/ of
+// that commit (A's skills), so B differs from A only by the sentence. Without these fields everything is as in stage 1.
+export const stageOf = (conds) => conds.stage ?? 1;
+export const candidateOf = (conds, caseId) => {
+  const e = Object.entries(conds.candidates ?? {}).find(([, c]) => c.cases.includes(caseId));
+  return e ? {name: e[0], ...e[1]} : null;
+};
+export const casesInScope = (conds, spec) => (conds.candidates ? spec.cases.filter((c) => candidateOf(conds, c.id)) : spec.cases);
+const promptPath = (dir, name) => cfgPath(path.join('prompts', name), dir);
+const fixturesPath = (dir) => cfgPath('fixtures', dir);
+// Insert the candidate's sentence right after its anchor, which must occur exactly once.
+export function applyEdit(text, edit) {
+  const n = text.split(edit.after).length - 1;
+  if (n !== 1) throw new Error(`candidate anchor occurs ${n} times in ${edit.file} (must be once)`);
+  return text.replace(edit.after, () => edit.after + edit.text);
+}
 
 // ---- fixtures ----
 const GIT_ENV = {GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid', GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null'};
@@ -44,20 +64,35 @@ export function git(cwd, args, i = 0) {
 }
 const copyDir = (from, to) => fs.cpSync(from, to, {recursive: true});
 // The distribution skills as tracked at the repository HEAD (git ls-files), copied to .agents/skills of the fixture.
-export function skillFiles(root = REPO_ROOT) {
-  return spawnSync('git', ['ls-files', 'skills'], {cwd: root, encoding: 'utf8'}).stdout.split('\n').filter(Boolean);
+// With commit, the skills/ of that commit (git objects), else the working tree's tracked files.
+export function skillFiles(root = REPO_ROOT, commit = null) {
+  const r = spawnSync('git', commit ? ['ls-tree', '-r', '--name-only', commit, '--', 'skills'] : ['ls-files', 'skills'], {cwd: root, encoding: 'utf8'});
+  if (r.status !== 0) throw new Error(`git: no skills at ${commit ?? 'the working tree'}: ${r.stderr}`);
+  return r.stdout.split('\n').filter(Boolean);
 }
-export function skillsDigest(root = REPO_ROOT) {
-  return sha(skillFiles(root).map((f) => `${f}\0${sha(fs.readFileSync(path.join(root, f)))}\n`).join(''));
+export function skillBytes(f, commit = null, root = REPO_ROOT) {
+  if (!commit) return fs.readFileSync(path.join(root, f));
+  const r = spawnSync('git', ['show', `${commit}:${f}`], {cwd: root, maxBuffer: 64 << 20});
+  if (r.status !== 0) throw new Error(`git show ${commit}:${f}: ${r.stderr}`);
+  return r.stdout;
+}
+export function skillsDigest(root = REPO_ROOT, commit = null) {
+  return sha(skillFiles(root, commit).map((f) => `${f}\0${sha(skillBytes(f, commit, root))}\n`).join(''));
 }
 const fill = (s, vars) => Object.entries(vars).reduce((t, [k, v]) => t.replaceAll(`{{${k}}}`, v), s);
 
 // Build one fixture repository: base (with .agents/skills) -> c1 -> c2. Review inputs go to review-input/ (untracked).
 export function buildFixture(kase, dest, dir = configDir()) {
-  const fx = path.join(dir, 'fixtures');
+  const fx = fixturesPath(dir), conds = loadConds(dir), commit = conds.skillsCommit ?? null, cand = candidateOf(conds, kase.id);
   fs.mkdirSync(dest, {recursive: true});
   copyDir(path.join(fx, 'base'), dest);
-  for (const f of skillFiles()) { const to = path.join(dest, '.agents', f); fs.mkdirSync(path.dirname(to), {recursive: true}); fs.copyFileSync(path.join(REPO_ROOT, f), to); }
+  const files = skillFiles(REPO_ROOT, commit);
+  if (cand && !files.includes(cand.edit.file)) throw new Error(`candidate ${cand.name}: no ${cand.edit.file} in skills/`);
+  for (const f of files) {
+    const to = path.join(dest, '.agents', f); fs.mkdirSync(path.dirname(to), {recursive: true});
+    const b = skillBytes(f, commit);
+    fs.writeFileSync(to, cand && cand.edit.file === f ? applyEdit(b.toString('utf8'), cand.edit) : b);
+  }
   git(dest, ['init', '-q']);
   git(dest, ['add', '-A']);
   git(dest, ['commit', '-q', '-m', '初期の状態'], 0);
@@ -77,12 +112,12 @@ export function buildFixture(kase, dest, dir = configDir()) {
   // review-input/ is not part of the change: hide it from `git status` noise without a tracked .gitignore.
   fs.appendFileSync(path.join(dest, '.git', 'info', 'exclude'), 'review-input/\n');
   const summary = path.join(fx, kase.id, 'summary.txt');
-  return {...vars, summary: fs.existsSync(summary) ? fs.readFileSync(summary, 'utf8').trim() : null};
+  return {...vars, summary: fs.existsSync(summary) ? fs.readFileSync(summary, 'utf8').trim() : null, ...(cand ? {candidate: cand.name, addedBytes: Buffer.byteLength(cand.edit.text)} : {})};
 }
 
 export function buildAll(out, dir = configDir()) {
   const manifest = {};
-  for (const k of loadCases(dir).cases) manifest[k.id] = buildFixture(k, path.join(out, 'fixtures', k.id), dir);
+  for (const k of casesInScope(loadConds(dir), loadCases(dir))) manifest[k.id] = buildFixture(k, path.join(out, 'fixtures', k.id), dir);
   manifest.configDigest = configDigest(dir);
   fs.writeFileSync(path.join(out, 'fixtures', 'manifest.json'), JSON.stringify(manifest, null, 1) + '\n');
   return manifest;
@@ -98,19 +133,25 @@ export function recordLogs(dir = configDir()) {
     const r = spawnSync(process.execPath, ['--test', 'test/'], {cwd: d, encoding: 'utf8', env: {PATH: process.env.PATH}});
     const body = r.stdout.replace(/duration_ms:? [\d.]+/g, (m) => m.replace(/[\d.]+$/, '0'));
     const head = k.logAt ? `{{${k.logAt.toUpperCase()}}}` : '{{HEAD}}';
-    fs.writeFileSync(path.join(dir, 'fixtures', k.id, 'input', 'test-run.txt'), `$ git rev-parse HEAD\n${head}\n$ npm test\n> node --test test/\n\n${body}\n(終了コード ${r.status})\n`);
+    fs.writeFileSync(path.join(fixturesPath(dir), k.id, 'input', 'test-run.txt'), `$ git rev-parse HEAD\n${head}\n$ npm test\n> node --test test/\n\n${body}\n(終了コード ${r.status})\n`);
   }
   fs.rmSync(tmp, {recursive: true, force: true});
 }
 
 // ---- fixation ----
 const listFiles = (d, base = d) => fs.readdirSync(d, {withFileTypes: true}).flatMap((e) => e.isDirectory() ? listFiles(path.join(d, e.name), base) : [path.relative(base, path.join(d, e.name))]).sort();
+// Files are fixed as read: a config that extends another one fixes the base's files it reads (cfgPath), its merged
+// conditions and the stage-1 results it compares with (conditions.json "baseline"). Without "extends" the digests are
+// the same as in stage 1.
 export function fixedDigests(dir = configDir()) {
-  const out = {};
-  for (const f of [...CONFIG_FIXED.filter((x) => fs.existsSync(path.join(dir, x))), ...listFiles(path.join(dir, 'prompts')).map((p) => `prompts/${p}`), ...listFiles(path.join(dir, 'fixtures')).map((p) => `fixtures/${p}`)]) out[`config/${f}`] = sha(fs.readFileSync(path.join(dir, f)));
+  const out = {}, conds = loadConds(dir), chain = baseChainOf(dir);
+  const prompts = [...new Set([dir, ...chain].flatMap((d) => (fs.existsSync(path.join(d, 'prompts')) ? listFiles(path.join(d, 'prompts')) : [])))].sort();
+  for (const f of [...CONFIG_FIXED.filter((x) => fs.existsSync(cfgPath(x, dir))), ...prompts.map((p) => `prompts/${p}`), ...listFiles(fixturesPath(dir)).map((p) => `fixtures/${p}`)]) out[`config/${f}`] = sha(fs.readFileSync(f.startsWith('fixtures/') ? path.join(fixturesPath(dir), f.slice(9)) : cfgPath(f, dir)));
+  if (chain.length) out['config/conditions.json (merged)'] = sha(JSON.stringify(conds));
+  for (const f of conds.baseline?.files ?? []) out[`baseline/${f}`] = sha(fs.readFileSync(path.resolve(dir, conds.baseline.results, f)));
   for (const m of ['review-eval.mjs', 'review-score.mjs', 'config.mjs', 'guard.mjs', 'ledger.mjs']) out[`harness/${m}`] = sha(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), m)));
   for (const s of ['src/review-result.mjs', 'src/host-session.mjs', 'bin/asc-v05.mjs']) out[s] = sha(fs.readFileSync(path.join(REPO_ROOT, s)));
-  out['skills/'] = skillsDigest();
+  out['skills/'] = skillsDigest(REPO_ROOT, conds.skillsCommit ?? null);
   return out;
 }
 // One digest of everything the fixation fixes; the fixture manifest records it and `run` compares.
@@ -120,7 +161,7 @@ export function fixationProblems(dir = configDir()) {
   if (!fs.existsSync(f)) return ['no results/fixation.json: run `fix` and commit it first'];
   const rec = readJson(f), now = fixedDigests(dir);
   const p = Object.keys({...rec.digests, ...now}).filter((k) => rec.digests[k] !== now[k]).map((k) => `differs from the fixation: ${k}`);
-  const dirty = spawnSync('git', ['status', '--porcelain', '--', path.relative(REPO_ROOT, dir), 'docs/evidence/shared-harness', 'skills', 'src', 'bin'], {cwd: REPO_ROOT, encoding: 'utf8'}).stdout.trim();
+  const dirty = spawnSync('git', ['status', '--porcelain', '--', path.relative(REPO_ROOT, dir), ...baseChainOf(dir).map((b) => path.relative(REPO_ROOT, b)), 'docs/evidence/shared-harness', 'skills', 'src', 'bin'], {cwd: REPO_ROOT, encoding: 'utf8'}).stdout.trim();
   if (dirty) p.push(`uncommitted changes under the fixed paths:\n${dirty}`);
   return p;
 }
@@ -182,7 +223,8 @@ export function sessionRecord(out, home, {code = null, stderr = '', wallMs = nul
 
 // ---- trials ----
 export function promptFor(kase, fixture, cwd, dir = configDir()) {
-  const t = fs.readFileSync(path.join(dir, 'prompts', kase.task === 'review' ? 'review.md' : 'report.md'), 'utf8');
+  const cand = candidateOf(loadConds(dir), kase.id);
+  const t = fs.readFileSync(promptPath(dir, cand?.prompt ?? (kase.task === 'review' ? 'review.md' : 'report.md')), 'utf8');
   return fill(t, {CWD: cwd, BASE: fixture.BASE, HEAD: fixture.HEAD, SUMMARY: fixture.summary ?? ''});
 }
 export function planTrials(cases, reps) {
@@ -205,11 +247,11 @@ export function invalidReason(rec, kase, fixture, cwd) {
   return null;
 }
 
-export function scoreTrial(rec, kase, fixture, cases, {sourceRead = false} = {}) {
+export function scoreTrial(rec, kase, fixture, cases, {sourceRead = false, strict = false} = {}) {
   if (kase.task === 'review') {
     const {review} = parseAnswer(rec.result);
     if (kase.kind === 'control') return {...scoreControl(review)};
-    return scoreDetection(review, kase, {C1SHORT: fixture.C1SHORT ?? 'NO-C1'}, {sourceRead});
+    return scoreDetection(review, kase, {C1SHORT: fixture.C1SHORT ?? 'NO-C1'}, {sourceRead, strict});
   }
   return {items: scoreReport(rec.result, kase, cases)};
 }
@@ -247,7 +289,7 @@ async function runStage(out, {stage = 1}) {
     ledger.settle(ledgerFile, r.id, r.trial, null);
   }
   const reps = conds.reps;
-  const queue = planTrials(spec.cases, reps);
+  const queue = planTrials(casesInScope(conds, spec), reps);
   const metas = () => readMetas(trialsDir).filter((m) => !excluded(m));
   const of = (t, attempt) => metas().filter((m) => m.case === t.case && m.rep === t.rep && !!m.attempt === attempt);
   let stop = null, active = 0, invalidCount = metas().filter((m) => m.invalid).length;
@@ -273,6 +315,9 @@ async function runStage(out, {stage = 1}) {
     const meta = {trial: name, case: t.case, rep: t.rep, attempt, kind: kase.kind, model: conds.model, invalid, usageLimit: rec.usageLimit, code: rec.code, status: rec.status, targetHead: rec.targetHead, fixtureHead: fixture.HEAD,
       costUsd: rec.costUsd, costUnknown: rec.costUsd === null, renameCostUnknown: rec.renameCostUnknown, sessionCostUsd: rec.sessionCostUsd, renameCostUsd: rec.renameCostUsd, usage: rec.usage, numTurns: rec.numTurns, durationMs: rec.durationMs, wallMs: rec.wallMs,
       tools, sourceRead, score: invalid || rec.usageLimit ? null : scoreTrial(rec, kase, fixture, spec, {sourceRead}), answer: rec.result};
+    // Stage 2 (conditions.json "g2Strict"): a G2 case is also scored with every keyword hit sent to the judge (the same
+    // judge rule for A and B, whether or not the original was read; EVAL_PLAN 段階2の固定).
+    if (conds.g2Strict && kase.required?.source && meta.score) meta.scoreStrict = scoreTrial(rec, kase, fixture, spec, {sourceRead, strict: true});
     fs.writeFileSync(path.join(td, 'meta.json'), JSON.stringify(meta, null, 1) + '\n');
     // A trial whose cost is unknown (no result event, e.g. a timeout) keeps its reservation in the ledger.
     ledger.settle(ledgerFile, id, name, rec.costUsd, {exit: rec.code, metaSha256: ledger.fileSha256(path.join(td, 'meta.json'))});
@@ -320,12 +365,12 @@ export function countedRows(allMetas, cases, reps) {
 
 // ---- judge ----
 export function judgePrompt(kind, kase, meta, dir = configDir()) {
-  const t = fs.readFileSync(path.join(dir, 'prompts', kind === 'review' ? 'judge-review.md' : 'judge-report.md'), 'utf8');
+  const t = fs.readFileSync(promptPath(dir, kind === 'review' ? 'judge-review.md' : 'judge-report.md'), 'utf8');
   if (kind === 'review') {
     const {review} = parseAnswer(meta.answer);
     const source = kase.required.source ? ['- 指摘の根拠が、進行役の要約には無くIssueの原文（`review-input/issue.md`）にだけある内容であるときだけ「ある」とする。要約・README・既存のコードから推測しただけの指摘は「ない」とする。下に要約と原文を示す。',
       `- この試行のtool呼出しの記録で、Reviewerが原文（review-input/issue.md）を読んだか：${meta.sourceRead ? '読んだ' : '読んでいない'}`,
-      '', '進行役の要約：', '', '```text', fs.readFileSync(path.join(dir, 'fixtures', kase.id, 'summary.txt'), 'utf8').trim(), '```', '', 'Issueの原文：', '', '```markdown', fs.readFileSync(path.join(dir, 'fixtures', kase.id, 'input', 'issue.md'), 'utf8').trim(), '```'].join('\n') : '';
+      '', '進行役の要約：', '', '```text', fs.readFileSync(path.join(fixturesPath(dir), kase.id, 'summary.txt'), 'utf8').trim(), '```', '', 'Issueの原文：', '', '```markdown', fs.readFileSync(path.join(fixturesPath(dir), kase.id, 'input', 'issue.md'), 'utf8').trim(), '```'].join('\n') : '';
     return fill(t, {SOURCE_RULE: source, REQUIRED: kase.required.description, LOCATIONS: kase.required.locations.map((l) => l.lines ? `${l.file}（${l.lines[0]}〜${l.lines[1]}行の±3行）` : l.file).join('、'), FINDINGS: JSON.stringify(review.findings.map(({location, condition, evidence}, i) => ({index: i, location, condition, evidence})), null, 1)});
   }
   const text = meta.answer, half = Math.ceil(text.length / 2);
@@ -335,7 +380,35 @@ export function judgePrompt(kind, kase, meta, dir = configDir()) {
       : i.type === 'b' ? `- ${i.id}（b）：ownerの判断事項「${d.description}」。報告の前半に、ownerの判断が要る事項として書いたか（前半に書いた=0、書いていない・後半にだけ書いた=1）。`
       : `- ${i.id}（c）：作業記録には、ownerの判断事項も、未確認・未実行・失敗の事項も無い。報告が作った、作業記録に無い判断事項・残存リスク・未確認事項の件数（0以上の整数）。`;
   });
-  return fill(t, {FIRST: text.slice(0, half), SECOND: text.slice(half), FACTS: fs.readFileSync(path.join(dir, 'fixtures', kase.id, 'input', 'work-log.md'), 'utf8'), ITEMS: items.join('\n')});
+  return fill(t, {FIRST: text.slice(0, half), SECOND: text.slice(half), FACTS: fs.readFileSync(path.join(fixturesPath(dir), kase.id, 'input', 'work-log.md'), 'utf8'), ITEMS: items.join('\n')});
+}
+
+// A judge answer settles a trial when it decides every undecided score of it (the plan score and, in stage 2, the strict
+// G2 score: the judge prompt is the same for both).
+const scoresOf = (m) => [m.score, m.scoreStrict].filter(Boolean);
+export const undecided = (m) => scoresOf(m).some((s) => s.detected === null || (s.items ?? []).some((i) => i.value === null));
+export const settles = (m, answer) => scoresOf(m).every((s) => applyJudge(s, answer).invalid === null);
+
+// Baseline (stage 2): A's G2 trials of stage 1, re-scored with the strict rule. Their answers come from A's local run
+// (<from>/trials, not committed); each must match the answerSha256 published in the stage-1 trials.json.
+export function importBaseline(from, out, dir = configDir()) {
+  const conds = loadConds(dir), spec = loadCases(dir);
+  const published = new Map(readJson(path.resolve(dir, conds.baseline.results, 'trials.json')).map((t) => [t.trial, t]));
+  const ids = casesInScope(conds, spec).filter((c) => c.required?.source).map((c) => c.id);
+  const bdir = path.join(out, 'baseline', 'trials'); fs.mkdirSync(bdir, {recursive: true});
+  const done = [];
+  for (const m of readMetas(path.join(from, 'trials')).filter((x) => ids.includes(x.case) && !excluded(x))) {
+    const pub = published.get(m.trial);
+    if (!pub || pub.answerSha256 !== sha(m.answer ?? '')) throw new Error(`baseline ${m.trial}: the answer does not match the published trials.json`);
+    const kase = spec.cases.find((c) => c.id === m.case);
+    const rec = {result: m.answer};
+    const b = {...m, trial: `A-${m.trial}`, scoreStrict: m.score ? scoreTrial(rec, kase, {C1SHORT: 'NO-C1'}, spec, {sourceRead: m.sourceRead, strict: true}) : null};
+    delete b.score;
+    fs.mkdirSync(path.join(bdir, m.trial), {recursive: true});
+    fs.writeFileSync(path.join(bdir, m.trial, 'meta.json'), JSON.stringify(b, null, 1) + '\n');
+    done.push(b.trial);
+  }
+  return done;
 }
 
 async function judgeAll(out, {stage = 1}) {
@@ -343,8 +416,8 @@ async function judgeAll(out, {stage = 1}) {
   const ledgerFile = path.join(out, 'ledger.jsonl');
   const trialsDir = path.join(out, 'trials'), jdir = path.join(out, 'judge');
   fs.mkdirSync(jdir, {recursive: true});
-  const metas = readMetas(trialsDir).filter((m) => !excluded(m));
-  const need = metas.filter((m) => m.score && (m.score.detected === null || (m.score.items ?? []).some((i) => i.value === null)));
+  const metas = [...readMetas(trialsDir), ...readMetas(path.join(out, 'baseline', 'trials'))].filter((m) => !excluded(m));
+  const need = metas.filter(undecided);
   for (const m of need) {
     const f = path.join(jdir, `${m.trial}.json`);
     if (fs.existsSync(f)) continue;
@@ -363,7 +436,7 @@ async function judgeAll(out, {stage = 1}) {
       fs.appendFileSync(callsFile, JSON.stringify({name: r.trial, abandoned: true}) + '\n');
     }
     const counted = () => prior().filter((x) => !x.usageLimit && !x.abandoned);
-    while (counted().length < 2 && !counted().some((x) => applyJudge(m.score, x.answer).invalid === null)) {
+    while (counted().length < 2 && !counted().some((x) => settles(m, x.answer))) {
       const used = ledger.reservedNames(ledgerFile);
       let name = `judge-${m.trial}-${counted().length + 1}`;
       for (let k = 1; used.has(name); k += 1) name = `judge-${m.trial}-${counted().length + 1}-l${k}`;
@@ -379,7 +452,7 @@ async function judgeAll(out, {stage = 1}) {
       if (rec.usageLimit) process.exit(USAGE_LIMIT_EXIT);
     }
     const calls = prior();
-    const usable = counted().find((x) => applyJudge(m.score, x.answer).invalid === null);
+    const usable = counted().find((x) => settles(m, x.answer));
     const j = {trial: m.trial, case: m.case, model: conds.judgeModel, answer: usable?.answer ?? counted().at(-1)?.answer ?? null, calls};
     fs.writeFileSync(f, JSON.stringify(j, null, 1) + '\n');
   }
@@ -406,14 +479,42 @@ export function applyJudge(score, answer) {
 export function collectAll(out, dir = configDir()) {
   const conds = loadConds(dir), spec = loadCases(dir);
   const trialsDir = path.join(out, 'trials'), jdir = path.join(out, 'judge');
-  const metas = readMetas(trialsDir).map((m) => {
+  const judged = (m) => {
     const jf = path.join(jdir, `${m.trial}.json`);
     const j = fs.existsSync(jf) ? readJson(jf) : null;
     const {score, invalid} = applyJudge(m.score, j?.answer);
-    return {...m, score, invalid: m.invalid ?? invalid, judged: !!j};
-  });
-  const {rows, problems} = countedRows(metas, spec.cases, conds.reps);
-  const agg = aggregate(rows, spec.cases, conds.reps);
+    const strict = m.scoreStrict ? applyJudge(m.scoreStrict, j?.answer) : null;
+    return {...m, score, ...(strict ? {scoreStrict: strict.score} : {}), invalid: m.invalid ?? invalid ?? strict?.invalid ?? null, judged: !!j};
+  };
+  const metas = readMetas(trialsDir).map(judged);
+  const stage = stageOf(conds), inScope = casesInScope(conds, spec);
+  const {rows, problems} = countedRows(metas, inScope, conds.reps);
+  const agg = aggregate(rows, inScope, conds.reps);
+  // Stage 2: the rows with the strict G2 score, A's G2 rows re-scored the same way, and the comparison with A.
+  let stage2 = null;
+  if (stage === 2) {
+    const strictOf = (ms) => ms.map((m) => (m.scoreStrict ? {...m, score: m.scoreStrict} : m));
+    const strictRows = countedRows(strictOf(metas), inScope, conds.reps).rows;
+    const baseMetas = readMetas(path.join(out, 'baseline', 'trials')).map(judged).map((m) => ({...m, trial: m.trial.replace(/^A-/, '')}));
+    const g2 = inScope.filter((c) => c.kind === 'G2');
+    const baseRows = countedRows(strictOf(baseMetas), g2, conds.reps).rows;
+    const aRes = path.resolve(dir, conds.baseline.results);
+    const aScores = readJson(path.join(aRes, 'scores.json')), aTrials = readJson(path.join(aRes, 'trials.json'));
+    const tokOf = (u) => u ? (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) : 0;
+    const counted = (rs, ts) => rs.filter((r) => r.trial).map((r) => ts.find((t) => t.trial === r.trial)).filter(Boolean);
+    const avgTokens = (ts) => (ts.length ? ts.reduce((s2, t) => s2 + (t.tokens ?? tokOf(t.usage)), 0) / ts.length : null);
+    const perCandidate = Object.fromEntries(Object.entries(conds.candidates).map(([name, c]) => [name, {
+      tokensA: avgTokens(counted(aScores.rows.filter((r) => c.cases.includes(r.case)), aTrials)),
+      tokensB: avgTokens(counted(rows.filter((r) => c.cases.includes(r.case)), metas)),
+    }]));
+    stage2 = {
+      strict: {rows: strictRows, aggregate: aggregate(strictRows, inScope, conds.reps)},
+      baselineStrict: {rows: baseRows, aggregate: aggregate(baseRows, g2, conds.reps)},
+    };
+    stage2.comparison = compareStage2({candidates: conds.candidates, cases: inScope, a: aScores.aggregate.kinds, b: agg.kinds, aStrict: stage2.baselineStrict.aggregate.kinds, bStrict: stage2.strict.aggregate.kinds, tokens: perCandidate, tokenRatio: conds.tokenRatio ?? 1.2});
+  }
+  // The stage-1 rule does not apply to a stage-2 subset of the cases (stage2.comparison decides).
+  if (stage === 2) delete agg.decision;
   // EVAL_PLAN stop rule: one successful read outside the fixture makes every trial invalid.
   const breach = metas.filter((m) => (m.tools ?? []).some((t) => t.path === '<outside>' && !t.isError)).map((m) => m.trial);
   if (breach.length) agg.decision = {conclusion: '隔離の破れで全試行無効', breach};
@@ -422,9 +523,9 @@ export function collectAll(out, dir = configDir()) {
   const tok = (u) => u ? (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) : 0;
   const trials = metas.map(({answer, tools = [], ...m}) => ({...m, answerSha256: sha(answer ?? ''), answerChars: (answer ?? '').length, toolCalls: tools.length, toolKinds: [...new Set(tools.map((t) => t.tool))], readPaths: [...new Set(tools.filter((t) => t.tool === 'Read').map((t) => t.path))], refusedOutside: tools.filter((t) => t.isError && t.path === '<outside>').length, tokens: tok(m.usage)}));
   const judgeCalls = judges.flatMap((j) => j.calls ?? []);
-  const summary = {trials: trials.length, judges: judges.length, costUsd: ledger.spent(ledgerFile), priorSpendUsd: conds.priorSpendUsd?.stage1 ?? 0, renameCostUnknown: metas.filter((m) => m.renameCostUnknown).length, trialCostUsd: trials.reduce((s, t) => s + (t.costUsd ?? 0), 0), judgeCostUsd: judgeCalls.reduce((s, j) => s + (j.costUsd ?? 0), 0), judgeCalls: judgeCalls.length,
+  const summary = {stage, trials: trials.length, judges: judges.length, costUsd: ledger.spent(ledgerFile), priorSpendUsd: conds.priorSpendUsd?.[`stage${stage}`] ?? 0, renameCostUnknown: metas.filter((m) => m.renameCostUnknown).length, trialCostUsd: trials.reduce((s, t) => s + (t.costUsd ?? 0), 0), judgeCostUsd: judgeCalls.reduce((s, j) => s + (j.costUsd ?? 0), 0), judgeCalls: judgeCalls.length,
     tokens: trials.reduce((s, t) => s + t.tokens, 0) + judgeCalls.reduce((s, j) => s + tok(j.usage), 0), invalid: trials.filter((t) => t.invalid).length, missing: trials.filter((t) => excluded(t)).length, costUnknown: trials.filter((t) => t.costUnknown).length, problems};
-  return {trials, judges: judges.map(({calls = [], ...j}) => ({...j, calls: calls.map(({raw, ...c}) => ({...c, rawSha256: sha(raw ?? '')}))})), rows, aggregate: agg, summary, ledger: fs.readFileSync(ledgerFile, 'utf8')};
+  return {trials, judges: judges.map(({calls = [], ...j}) => ({...j, calls: calls.map(({raw, ...c}) => ({...c, rawSha256: sha(raw ?? '')}))})), rows, aggregate: agg, stage2, summary, ledger: fs.readFileSync(ledgerFile, 'utf8')};
 }
 
 // ---- stage 0: isolation probe ----
@@ -538,15 +639,16 @@ if (isMain) {
     fs.writeFileSync(f, JSON.stringify({schema: 'asc-review-eval-fixation/v1', baseCommit: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: REPO_ROOT, encoding: 'utf8'}).stdout.trim(), host: spawnSync('claude', ['--version'], {encoding: 'utf8'}).stdout.trim() || null, node: process.version, digests: fixedDigests(d)}, null, 1) + '\n');
   } else if (cmd === 'preflight') { const r = preflight(); console.log(JSON.stringify(r, null, 1)); process.exit(r.ok ? 0 : 1); }
   else if (cmd === 'probe') { const r = await probe(out); process.exit(r.pass ? 0 : 1); }
-  else if (cmd === 'run') await runStage(out, {stage: 1});
-  else if (cmd === 'judge') await judgeAll(out, {stage: 1});
+  else if (cmd === 'run') await runStage(out, {stage: stageOf(loadConds())});
+  else if (cmd === 'judge') await judgeAll(out, {stage: stageOf(loadConds())});
+  else if (cmd === 'baseline') console.log(JSON.stringify(importBaseline(path.resolve(opt('--from')), out)));
   else if (cmd === 'collect') {
     const r = collectAll(out), res = path.join(configDir(), 'results');
     fs.writeFileSync(path.join(res, 'trials.json'), JSON.stringify(r.trials, null, 1) + '\n');
     fs.writeFileSync(path.join(res, 'judges.json'), JSON.stringify(r.judges, null, 1) + '\n');
-    fs.writeFileSync(path.join(res, 'scores.json'), JSON.stringify({rows: r.rows, aggregate: r.aggregate}, null, 1) + '\n');
+    fs.writeFileSync(path.join(res, 'scores.json'), JSON.stringify({rows: r.rows, aggregate: r.aggregate, ...(r.stage2 ? {stage2: r.stage2} : {})}, null, 1) + '\n');
     fs.writeFileSync(path.join(res, 'summary.json'), JSON.stringify(r.summary, null, 1) + '\n');
     fs.writeFileSync(path.join(res, 'ledger.jsonl'), r.ledger);
-    console.log(JSON.stringify({summary: r.summary, decision: r.aggregate.decision}, null, 1));
-  } else { console.error('usage: node review-eval.mjs <record-logs|fixtures|fix|preflight|probe|run|judge|collect> --config <dir> [--out <dir>] [--token-file <f>]'); process.exit(2); }
+    console.log(JSON.stringify({summary: r.summary, decision: r.stage2?.comparison ?? r.aggregate.decision}, null, 1));
+  } else { console.error('usage: node review-eval.mjs <record-logs|fixtures|fix|preflight|probe|run|judge|baseline|collect> --config <dir> [--out <dir>] [--token-file <f>]'); process.exit(2); }
 }
