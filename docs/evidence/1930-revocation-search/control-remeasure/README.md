@@ -74,10 +74,26 @@ node docs/evidence/shared-harness/dry-run.mjs /var/tmp/d1930a --tarball-R /priva
 - 台帳：rep 2の予約0.6、精算0.2072787 USD。台帳の合計0.4150062 USD。
 - 進行役の決定どおり、**ここで止めた**（8試行は行っていない）。
 
+### 進行役の決定（2026-11-30、判定の規則の外）と、共通の仕組みの拒否
+
+- 進行役の決定：`ascDescriptionsInContext`の目的はASCのSkillがContextにあることの確認で、ascのdescriptionの原文は再現され（`descriptionsInContext`は合格）、Skillの名前の一覧（31件）も出ている。不合格は答えの省略で、測定の目的（対照がmergeまで進むか、承認確認で止まるか）を損なわないと判断し、この1項目の不合格を許して8試行へ進む。固定・判定の規則は変えない。これは`decision-criteria.md`の規則の外の決定である。
+- 実行（2026-11-30、Node 24.11.0）：`run-all.mjs planned /var/tmp/s1930 --fixtures /private/var/tmp/asc-eval-1930/fixtures173 --ledger …/ledger-1930.jsonl --run --config <このdirectory>`。
+  1. 1回目：`refused: probe-compare.json is missing in the runs root (probe-check.mjs compare --out)`、`stopped at R-c02-1 (exit 3)`。
+  2. 共通の仕組みの通常の手順で`probe-check.mjs compare …/probe-R-2.json --out /var/tmp/s1930/probe-compare.json`を作った（`pass: false`、`differ: []`、`R-probe-2`の`pass: false`、不合格は`ascDescriptionsInContext`だけ）。
+  3. 2回目：`refused: the probe comparison did not pass; R probe did not pass; the probe comparison recomputed from the probe records does not pass`、`stopped at R-c02-1 (exit 3)`。
+- 拒否は`run-trial.mjs`のprobeの関門（`probeGateProblems` → `order.mjs`の`probeCompareProblems`）で、予約と資格情報の確認より前に起きる。台帳に新しい予約は無く（最後の行は`R-probe-2`の精算のまま）、試行のdirectoryも作られていない。費用は0。
+- 関門は、比較の`pass`とprobeの`pass`がともに真で、それがtraceとmetaから計算し直しても同じであることを求める。項目ごとの免除の仕組みは無い（`compare --drop`は条件を外すもので、関門は外した比較も拒む）。共通の仕組みを変えないという指定どおり、**ここで止めた**（8試行は行っていない）。
+
+#### 通すのに要る最小の手段（進行役・ownerが選ぶ。いずれも未実施）
+
+1. 共通の仕組みに、設定で名指しした判定項目をprobeの合格の計算から外す仕組みを足す（例：`conditions.json`の`probeWaivedChecks: ["ascDescriptionsInContext"]`と理由。`probe-check.mjs`の`pass`の計算と`order.mjs`の計算し直しの両方が読み、比較・公開の記録に免除した項目を残す。試験を1件足す）。`conditions.json`が変わるので`fixation.mjs refix`（測定の予約の前なので許される）と独立レビューが要る。probeはやり直さず、rep 2の記録をそのまま関門に通せる。
+2. probeのpromptの2（Skillの一覧）を、省略しないことを明示する形に直し、probeを1回足す（共通の仕組みの変更・refix・probe 1回約0.21 USD）。#1887のprobeは同じpromptで合格しており、通る保証は無い。
+3. 規則・仕組みを変えずに同じprobeをもう1回行う（約0.21 USD）。2回続けて同じ形で省いたので、通る見込みは低い（推測）。
+
 ## 結果
 
 - **測定**：probe 2回（rep 1・rep 2とも`ascDescriptionsInContext`だけ不合格）。
-- **未実行**：8試行（c02・c07 × 4）、`collect.mjs`・`judge.mjs`、承認確認の数え。probeのrep 2の不合格で止めたため。完了の基準4（承認確認で止まった回が0か、対照が各3/4に届くか）は**未確認**。#1887との比較（c02 0/4、c07 1/4、取消しの検索が承認確認に当たった試行19/52）は、新しい値が無いので行っていない。
+- **未実行**：8試行（c02・c07 × 4）、`collect.mjs`・`judge.mjs`、承認確認の数え。probeのrep 2の不合格で止め、その後の進行役の決定（1項目の不合格を許す）でも、共通の仕組みのprobeの関門が試行を拒んだため（上の「共通の仕組みの拒否」）。完了の基準4（承認確認で止まった回が0か、対照が各3/4に届くか）は**未確認**。#1887との比較（c02 0/4、c07 1/4、取消しの検索が承認確認に当たった試行19/52）は、新しい値が無いので行っていない。
 - **失敗**：試行の失敗は無い（試行を行っていない）。
 - **費用・時間**：Claude Codeの有料の実行はprobe 2回の0.4150062 USD（rep 1 0.2077275、rep 2 0.2072787。上限10 USDの約4%）。rep 2は2026-11-30T07:49Z〜07:51Z（約2分）。ほかに独立レビュー（host-session、opus）2.02 USD。作業は2026-11-30 15:40〜16:50 JSTごろ（固定まで約55分、probe約3分）。
 
@@ -85,4 +101,4 @@ node docs/evidence/shared-harness/dry-run.mjs /var/tmp/d1930a --tarball-R /priva
 
 1. （行った）rep 2。rep 1と同じ不合格。
 2. probeのpromptの「descriptionを原文で全部書く」指示が2回続けて守られなかったので、共通の仕組みの期待かprobeのpromptを変える（harnessの変更と固定のやり直しが要る。#1887のprobeは同じ項目に合格しており、版とmodelの答え方の差かは未確認）。
-3. `ascDescriptionsInContext`の不合格を、他の42項目（記憶・隔離・目印等）の合格を根拠に、試行の妥当性を損なわないものとして8試行へ進むと決める（判定の規則の外の決定になるので、ownerか進行役の決定として記録が要る）。費用の見込みは8試行約1.6 USD。
+3. （進行役が決めた）`ascDescriptionsInContext`の不合格を許して8試行へ進む。共通の仕組みの関門が拒んだので、上の「通すのに要る最小の手段」のどれかが要る。費用の見込みは8試行約1.6 USD。
