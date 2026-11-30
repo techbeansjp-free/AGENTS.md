@@ -433,6 +433,17 @@ Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token
 - **その他**：`run-order.json`の`conditionOrderByRep`（レビューM3。repごとの条件の順。無ければ`conditionOrder`）、`budget.earlyStop {trials, meanUsdAbove, decision?}`（最初の試行の平均費用で以後を予約の前に拒否。probeは数えない）、`sandbox.startWorktree.byCase`（ケースごとのIssueのworktree）、`trialGit.branch: null`（mainのまま、upstreamは`origin/main`。`undefined`は従来どおり拒否）、`sandbox.gitIdentity`（試行のHOMEの`.gitconfig`。sandboxの中では`.git/config`を書けず`git -c`は承認が要るため）、水準の`probeAs`（`W`・`X`以外の水準のprobeの形）。dry runは`adopt: null`（既定の導入）で`CLAUDE.md`が元のままであることを確かめ、`context.json`の無い版のworktreeを受け付け、`rule.mode: "overhead"`では版の違う条件の`runtimeVersion`を比べない。
 - 試験：`test/pr1932.test.mjs`。
 
+### #1932の測定で直したもの（2026-11-30）
+
+- probeの後の`refix`（`probe-check.mjs`だけ、2回。どれもfieldか`source: "none"`のある設定だけに効き、他の設定のprobeの判定は変えない）：
+  - initの`Task`をAgent toolと読み替える。
+  - `adopt: null`ではpointerが無いことを求める。
+  - ASCのrecordsの確認を持たない導入（v0.5.59）では、gitによるsandboxの停止を受け入れる（`ascHasRecordsCheck`・`gitWorktreeDirRefused`）。
+  - ASCの無い条件では`ascStepsAbsent`を確かめ、ASCのSkillが無いことを求める。
+  - 比較で、ASCのある条件と無い条件の間だけ導入のcommitの件名を除く（`INSTALL_SUBJECT`、`gitLineInstall`）。
+- 試行の後：`score.mjs`の`initProblems`も`Task`をAgentと読み替える。Agentを含まない水準の採点は変わらない。#1932の公式の判定は固定の仕組み（`3719062d`）で行い、直した採点は別に公開した（`1932-asc-overhead/README.md`）。
+- この環境では`claude-sandbox-bash: a HOME or config directory at or under the real HOME is refused`の試験が終わらない（変更の前のHEADでも同じ）。
+
 ## 変更するとき
 
 - 測定の途中（固定の記録の後）に変えない。固定の記録はmoduleのsha256も持つので、変えるとその測定の`run-trial.mjs`と`judge.mjs`が拒否する。
