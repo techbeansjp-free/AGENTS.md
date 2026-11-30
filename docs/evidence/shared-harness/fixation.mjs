@@ -252,4 +252,5 @@ async function main() {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await main();
+// Not awaited at the top level: refix imports probe-check.mjs, which imports this module through run-trial.mjs.
+if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error(e.message); process.exit(2); });
