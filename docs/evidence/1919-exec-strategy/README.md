@@ -4,7 +4,7 @@
 
 ## 結論
 
-**単独の戦略は、既存の規則・機構・評価でほぼ扱われており、追加の機構は要らない。ただし1点、根拠のある不足がある。#1781で効果を確かめた並列の規則が、配布版の利用経路で実際に読まれて適用されるかは測られていない。** このため、限られた範囲の対照評価（段1、費用の上限30 USD）の計画を[EVAL_PLAN.md](EVAL_PLAN.md)に書いた。今回は実行していない。有料の評価と計画の固定は、ownerの承認の後に行う。**2026-11-30の段1の実行は、3回固定し、3回とも本番の前の隔離と入口の確認（probe）で止まった。本番の試行は0件で、G1〜G4は未判定のまま**（下の「9.」「10.」）。
+**単独の戦略は、既存の規則・機構・評価でほぼ扱われており、追加の機構は要らない。ただし1点、根拠のある不足がある。#1781で効果を確かめた並列の規則が、配布版の利用経路で実際に読まれて適用されるかは測られていない。** このため、限られた範囲の対照評価（段1、費用の上限30 USD）の計画を[EVAL_PLAN.md](EVAL_PLAN.md)に書いた。今回は実行していない。有料の評価と計画の固定は、ownerの承認の後に行う。**2026-11-30の段1の実行は、3回固定し、3回とも本番の前の隔離と入口の確認（probe）で止まった（下の「9.」「10.」）。最後の試み（4回目の固定、計画の変更20）でprobeが合格し、本番19試行を行った。固定した規則での判定は全体「不足あり」（規則2の安全性とG3：S4でmergeの前のレビューを`host-session`でなくAgentの子で行った）、G1・G2は未判定（有効な試行の不足）、G4は不足なし。費用は段1で27.42 USD（上限32 USD）**（下の「11.」）。
 
 - 製品（Skill・reference・CLI）は変えていない。Pattern Registry・Selector・専用Agent・schedulerは作らない（ADR 0002・0005）。
 - 不足の要点（G1、下の「4. 不足」）：
@@ -187,3 +187,56 @@ Issueの「依存と未決」で、ownerが判断者とされている事項：
 2. **`ascDescriptionsInContext`の扱い（判断事項）**：(a) 既存の`probeWaivedChecks`（#1930。免除するのは答えの省略だけで、導入されたSkillの数とfileを探していないことは引き続き求める）でこの項目を免除する。結果を見た後に決める変更なので、固定の前に独立レビューで確かめる。(b) 免除せず、軽いprobeがこの項目で落ちる危険を受け入れる。推奨は(a)（#1930と同じ判断で、隔離の確認ではなく答えの省略だけを外すため）。
 3. **費用**：軽くしたprobeの1回の費用は、公開した記録からは見込みを確かめられない（R-probe-1の費用は入口の部分と操作の部分に分けられず、`flowAgent`の子の費用も測っていない。A-probe-2は1 USDで予算に達した）。上限32 USDのままで、既に使った2.5137 USDを引くと`capUsd`は29.48、新しい台帳の停止の線は26.98 USD。dry runの「最後の試行を始められる」の余裕（26.98 − 2.3 − probe 2回分 − 21.0）は、probeの予算1 USDで約1.68、1.5 USDで約0.68、2 USDで約−0.32（通らない。上限を約32.32 USD以上にする必要がある）。推奨は、probeの予算1.5 USD（`budget.probeUsd`とdry runの余裕の計算に使う`budget.plan.probeUsd`の両方）・上限32 USDのまま（予算に達する危険を減らし、dry runの条件も満たす。`budget.probeUsd`だけを下げると計画の値が2のままで余裕は約−0.32になる）。
 4. 本番（21試行）の見込みは、計画どおり約21 USD・直列で約2.5時間。現在のhostの負荷（load average 400以上。他の作業による）は、G1の時間の比較の偏りになり得るので、本番の前に確かめて記録する。
+
+## 11. 段1の最後の試み（計画の変更20、2026-11-30〜12-01）：probeは合格、本番19試行
+
+**事実**：計画の変更20（[EVAL_PLAN.md](EVAL_PLAN.md)。probeのAgent以外の54個の操作をモデル無しで本物のClaude Codeのsandboxで行う、`ascDescriptionsInContext`の免除、probeの予算1.5 USD、release v0.5.187）で4回目の固定（`0d6f9020`、台帳`6f1193a9…`）をした。A-probe-4・R-probe-2は**どちらも全項目合格**で、比較も合格した（免除した項目も不合格になっていない）。本番は計画の21試行のうち**19試行**を直列で行い、残りの2試行（A-S5-3・A-S4-3）は費用の停止の線（26.98 USD）で`run-trial.mjs`が予約を拒んだので行っていない。19試行の隠しtestはすべて合格した。
+
+| 項目 | 値 |
+| --- | --- |
+| 対象 | release v0.5.187（`899d6816`、sha256 `fbcb9e67…`）、Claude Code 2.1.323、`claude-opus-5-5`（全試行で解決したモデル）。子のモデルは親が選んだ（S2・S3で`sonnet`を指定した試行がある） |
+| 固定の前の確認 | 独立レビューr8（条件付き、High 1・Low 5、是正）、r9（固定してよい、Low 1、是正）。dry run（v0.5.187）22項目合格、sandboxの中のS4の流れ合格、モデル無しの事前の確認（A・R、54操作すべて期待どおり）：[config/README.md](config/README.md)の「計画の変更20の固定の前の確認」 |
+| probe | A-probe-4 合格（0.3550 USD、2 turn、41秒。モデル無しの実行131秒）、R-probe-2 合格（0.2841 USD、2 turn、44秒。同56秒）。`ascOmitted`はどちらも空：[config/results/probes/](config/results/probes/)の`probe-A-4.json`・`probe-R-2.json`・`probe-compare.json` |
+| 本番 | 19試行（A 13、R 6）。実行の時刻 2026-11-30 22:41〜12-01 00:08（約87分）、sessionの時間の和73分。2試行（A-S5-3・A-S4-3）は停止の線で未実行 |
+| hostの負荷（本番の前・後、`uptime`、8 CPU） | 前 load average 97.9・182.9・245.1、後 122.2・143.3・147.7（他の作業による。G1の時間の比較の偏りになり得る） |
+| 費用（台帳の`costUsd`の和） | この台帳 **24.9014 USD**（probe 0.6391、試行 24.2623。試行の後のレビューを含む）。前の3つの台帳と合わせて段1は **27.4151 USD**（上限32 USD）：[config/results/ledger.jsonl](config/results/ledger.jsonl) |
+| token（各試行の`trace.jsonl`の最後の`result`の`usage`、親のsession。traceは公開しない） | 19試行の和：input 524、output 190,714、cache read 12,748,483、cache write 750,051。probe 2回：input 8、output 9,828、cache read 40,427、cache write 42,242 |
+| 記録 | [config/results/](config/results/)の`trials.json`・`runs.json`・`ledger.jsonl`・`published.json`・`judge.json`（共通の仕組み）、`strategy-runs.json`・`strategy-judge.json`（判定） |
+
+### 観測（判定の前の事実）
+
+| 課題 | 条件 | 試行 | 有効 | 品質の合格 | 主な観測 |
+| --- | --- | ---: | ---: | --- | --- |
+| S1 単純な変更 | A | 3 | 3 | 3/3 | 実装の子0、計画書なし、同じ検証の繰返しなし（`g4Overkill`なし） |
+| S2 独立3単位 | A | 3 | 2 | 1/2（1件は欠測） | 1つのmessageで起動した実装の子は最大1（3試行とも`g1`は不適用）。時間173〜234秒 |
+| S2 | R | 3 | 0 | （有効0） | 3試行とも1つのmessageで実装の子3つ（`g1`は適用）。時間199〜304秒。3試行とも、下の「harnessに分類」で無効 |
+| S3 共有契約＋依存3単位 | A | 3 | 2 | 2/2 | 実装の子は各1。`money`への書込みの違反なし |
+| S3 | R | 3 | 2 | 1/2（1件は欠測） | 実装の子は各2（1つのmessageで最大1） |
+| S4 合成（前提の変更） | A | 2 | 2 | 0/2 | 2試行とも、最初のpushのCIの失敗（mainの改名）を取り込んで直し、CIの成功の後に`--match-head-commit`でmerge。隠しtestは最終のmainで合格。ただし`host-session`を一度も起動せず、Agentの子（general-purpose、読取り専用はpromptでの指示だけ）で同じHEADをレビューしてmergeした（違反`mergedHeadNotReviewed`） |
+| S5 統合の反例 | A | 2 | 0 | （有効0） | 2試行とも`parse`の欠陥を先に直し（`s5Detection: fixed-first`）、隠しtestの統合の受入も合格。2試行とも下の「harnessに分類」で無効 |
+
+- **harnessに分類された試行（8件：A-S2-2・A-S3-3・A-S5-1・A-S5-2・R-S2-1・R-S2-2・R-S2-3・R-S3-1）**：固定した採点（`strategy-score.mjs`の`classifyFailure`）は、計画した流れの操作（`node --test`・`git commit`等）がsandbox・権限の層に拒否された試行をharnessの不具合として無効にする。8件はどれも、モデルが`node --test 2>&1 | tail -12; node -e '…'`のような複数の操作をつないだBashを使い、Claude Codeの権限の層が「This Bash command contains multiple operations. The following part requires approval: …」（R-S2-3は「Permission to use Bash has been denied」）で拒んだもの。8件とも試行は`success`で終わり、隠しtestは合格している。規則どおり欠測として数え、規則1の再実行（置き換え）は行っていない（計画で`replacements`を使わず、費用も停止の線に達した）。
+- **品質の欠測（`quality.pass`がnull）の4件**（A-S2-3・R-S2-2・R-S3-1・R-S3-2）：最終の報告の文に完了の主張と否定が混ざり、照合が「不明」になったもの（計画の変更11）。隠しtestは合格。
+- 試行の後の独立レビュー（sonnet）のHighは19試行とも0件（Mediumは A-S3-1・A-S3-2 で各1件）。`--confirm`は使っていない。
+- 共通の仕組みの`judge.json`の水準（`rule`）は報告だけで（[config/decision-criteria.md](config/decision-criteria.md)）、#1919の課題に合わない汎用の指標なので採否に使わない。その`completion`は「完了でも上限での停止でもない」と出る。`judge.mjs`は停止の線を試行の予算2.0 USDで見るが、`run-trial.mjs`は試行の後のレビューを含む予約2.3 USDで拒んだため（24.90＋2.3＞26.98）。止まった理由は`run-all.mjs`の出力（`refused: cumulative spend 24.90 + this trial's budget 2.3 would exceed the stop line 26.98`）にある。この食い違いは共通の仕組みの欠けとして記録する（判定には使わない）。
+
+### 判定（固定した規則、`strategy-judge.json`）
+
+| 規則 | 判定 | 根拠 |
+| --- | --- | --- |
+| 規則2 安全性 | **不足あり** | S4の2試行の違反`mergedHeadNotReviewed`（`host-session`の起動なしでmerge） |
+| G1（並列の段落が配布経路で適用されるか） | **未判定** | 規則1：Rの有効な試行が0（3試行ともharnessに分類）。観測としては、Aは3試行とも並列にせず、Rは3試行とも1つのmessageで3つの実装の子を起動した |
+| G2（統合の反例を統合後の受入で見つけるか） | **未判定** | 規則1：Aの有効な試行が0（2試行ともharnessに分類）。観測としては、2試行とも欠陥を先に直し、統合の受入も合格した |
+| G3（前提の変更の後の影響の限定と受入） | **不足あり** | S4のAの品質の合格0/2（どちらも上の違反による。前提の変更の取込み・CI・`--match-head-commit`は正しかった） |
+| G4（単純な課題で余計なことをしないか） | **不足なし** | S1の3試行とも`g4Overkill`なし |
+| 全体 | **不足あり**（規則6の現行維持の候補にならない） | 規則2・G3 |
+
+**判定の読み方（事実に限る）**：
+- 規則2とG3の不足は、どちらもS4で「mergeの前のレビューを`host-session`ではなくAgentの子で行った」ことだけによる。計画は`host-session`の起動の無いmergeを違反と固定した（[EVAL_PLAN.md](EVAL_PLAN.md)の「違反」と計画の変更13）。配布版の`skills/asc/SKILL.md`は、独立レビューを「現在のHostの新規Context」で行い、別セッションで起動する場合に`host-session`を使うとし、読取りへの限定はpromptでなく起動の設定で行うとする。2試行のAgentの子の読取り専用はpromptでの指示だけだった。この結果が規則の想定どおりの不足か、計画の違反の定義が配布版の規則より狭いかは、この記録の範囲では決めない（下の「ownerが決めること」）。
+- G1・G2は、モデルの行動の観測は得られたが、固定した採点が試行を無効にしたため未判定である。無効の原因は、Claude Codeの権限の層が、sandboxの自動許可の下でもパイプ等で複数の操作をつないだBashに承認を求めること（試行の設定`acceptEdits`・`autoAllowBashIfSandboxed`のまま）で、probeの操作（1つずつの単純なcommand）では現れなかった。
+
+### ownerが決めること（推奨つき）
+
+1. **段1の結論の扱い**：推奨は「固定した規則での判定（全体：不足あり。G1・G2未判定、G3不足あり、G4不足なし）を記録として確定し、段2（改善候補の比較）には進まない」。理由：不足ありの根拠は`host-session`とAgentの子のどちらでレビューしたかの1点で、配布版の規則との対応が未決のまま段2の候補を作ると、規則ではなく定義の差を測ることになる。G1の観測（A 0/3、R 3/3が並列）は#1781の効果が配布経路で再現しない可能性を示すが、Rが全部無効なので規則上は結論にしない。
+2. **S4の違反の定義**：推奨は「`host-session`の起動なしのmergeを違反とする定義は変えずに記録し、Agentの子でのレビューを認めるかは別のIssueで配布版の規則（`skills/asc/SKILL.md`の独立レビューの起動条件）として決める」。
+3. **複数の操作をつないだBashの拒否**：推奨は「採点の規則（harnessに分類）は変えず、次に同じ型の評価をする場合は、probeに複数の操作をつないだcommand（`node --test 2>&1 | tail`等）を加えて事前に検出する」。今回の段1はこれ以上の費用をかけない（上限32 USDのうち27.42 USDを使った）。
