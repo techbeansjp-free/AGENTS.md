@@ -2,9 +2,9 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（`docs/evidence/shared-harness/`）を使い、このdirectoryには設定だけを置く。
 
-**状態：固定（2026-11-29）。** `results/fixation.json`で設定の5fileと共通の仕組みのmoduleを固定した。固定の後に計画・規則・設定を変えない。`results/probe-approval.json`には、ownerの承認（[Issue #1887のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/1887#issuecomment-7255167404)、2026-11-29）を記入した（再レビューL-2）。有料の実行（段階1：13 case×4回、Claude Code・sonnet、上限20 USD）はIssue #1887のcomment 7253406517でownerが決めた。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。
+**状態：固定（2026-11-30にやり直し。前の固定は2026-11-29）。** `results/fixation.json`で設定の5fileと共通の仕組みのmoduleを固定した。固定の後に計画・規則・設定を変えない。`results/probe-approval.json`には、ownerの承認（[Issue #1887のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/1887#issuecomment-7255167404)、2026-11-29）を記入した（再レビューL-2）。有料の実行（段階1：13 case×4回、Claude Code・sonnet、上限20 USD）はIssue #1887のcomment 7253406517でownerが決めた。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-最初の固定のcommit：`0640db9bc34fe1e0ccda8500d1098f1f707fd08d`（`results/fixation.json`の`fixedAtCommit`。固定の記録は22 file、台帳の`ledgerId` `4a2a412b-a5fc-4f8a-9109-0971c69ee05c`。`run-trial.mjs`が照合する）
+固定のcommit：`9cc2387a44a6fff8525602b36f392154eac33cf3`（`results/fixation.json`の`fixedAtCommit`、固定の記録は`308af5f9`、台帳の`ledgerId` `42f5e0a3-a039-4951-b43f-26aea61917c5`。`run-trial.mjs`が照合する）。前の固定：`0640db9bc34fe1e0ccda8500d1098f1f707fd08d`（`results/fixation-1.json`、台帳`4a2a412b-a5fc-4f8a-9109-0971c69ee05c`）
 
 ## 段階1の実行の記録（2026-11-29）
 
@@ -35,7 +35,8 @@
 - `run-all.mjs planned /var/tmp/s1887 --fixtures /private/var/tmp/asc-eval-1887/fixtures166 --ledger <新しい台帳> --run`（`ASC_EVAL_ALLOW_PAID=1`、token fileは環境変数で渡すだけ）：最初の起動は`probe-compare.json is missing in the runs root`で`R-c01-1`の前に拒否された（費用0、予約なし）。`probe-check.mjs compare <probeの結果> --out /var/tmp/s1887/probe-compare.json`を作り（[results/probes-f2/f2-probe-compare.json](results/probes-f2/f2-probe-compare.json)に公開）、再び起動した。
 - 52試行すべて完了（02:57Z〜03:32Z）。失敗0、打ち切り0、harnessの拒否・失敗0。`run-all.mjs replacements`の計画は空。試行の費用6.882463 USD、新しい台帳の合計7.1219255 USD、前の台帳を含め7.366 USD。80%（16 USD）で止める見張りを置いたが、達しなかった。
 - `fixation.mjs check`：試行の後も`ok: true`（`differs: []`）。`collect.mjs`（52件）、`judge.mjs --out results/judge.json`。判定と観察は[../README.md](../README.md)の「段階1の結果」。
-- 測定は`ff11ed17`の固定（`fixedAtCommit` 9cc2387a）で行い、origin/mainのmergeは測定の後（2026-11-30）。mergeで共通の仕組みが変わったので、merge後の`fixation.mjs check`は`ok: false`（`differs`は`collect`・`fixation`・`judge`・`make-fixture`・`order`・`probe-check`・`run-all`・`run-trial`・`score`）になる。これは測定の記録の誤りではなく、結果と固定の記録は書き換えていない。照合は`fixedAtCommit`の共通の仕組みで行う。
+- 測定は`fixedAtCommit` `9cc2387a`（固定の記録は`308af5f9`、結果の記録は`ff11ed17`）の下で行い、origin/mainのmergeは測定の後（2026-11-30）。mergeで共通の仕組みが変わったので、merge後の`fixation.mjs check`は`ok: false`（`differs`は`collect`・`fixation`・`judge`・`make-fixture`・`order`・`probe-check`・`run-all`・`run-trial`・`score`）になる。これは測定の記録の誤りではなく、結果と固定の記録は書き換えていない。照合は`fixedAtCommit`の共通の仕組みで行う。merge（`e6091975`）の後の検証（独立レビューM-2）：Node 24.11.0で`node --test docs/evidence/shared-harness/test/*.test.mjs`が201件すべて合格（mergeの直後は199合格・2不合格で、Node 24の`removeTree`と#1874の`POST_MEASUREMENT`に`fake-host.mjs`を加える修正で直した）。#1887の設定のdry runは`pass: true`（21項目）。
+- 限界（独立レビューL-5）：`setupTrialGit`はsandboxの外のharnessで`git push`し、宛先は`insteadOf`とglobal・systemの設定の無効化・URLの検査に頼る。pushの前に`git remote get-url --push --all`が試行のdirectoryの中かを確かめる検査は無い（本物のGitHubへの経路は見つかっていない）。
 
 ## 設定の組み方
 
