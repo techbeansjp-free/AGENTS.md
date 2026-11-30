@@ -19,7 +19,7 @@
 //            usage limit is removed (no status: the environment, not the judge) and the run stops with exit 5.
 //   deliberation: node deliberate.mjs [deliberate] --config <eval-l3.json> --key <make-packets key.json> --packets <dir>
 //              --runs <runs> --out <dir> [--cap-usd X] [--evaluators fable,codex] [--fable-home <dir>] [--token-file <p>]
-//              [--dry-run]   (--evaluators limits the calls to those evaluators and then writes no result; a later run
+//              [--no-new-calls] [--dry-run]   (--no-new-calls refuses any call: the run after the summary's commit; --evaluators limits the calls to those evaluators and then writes no result; a later run
 //              with both evaluators reuses every status.json and writes the result)
 //   preflight: node deliberate.mjs preflight --config <eval-l3.json> --runs <runs> --fable-home <dir> --token-file <path>
 //            one Fable call (one word, no file) with the judging environment and arguments before round 1 (exit 6 on failure)
@@ -59,11 +59,23 @@ export function errorText(evaluator, stdout, stderr) {
   return parts.join('\n');
 }
 export class UsageLimit extends Error { constructor(m) { super(m); this.code = 5; } }
-// Two calls in a row of one worker that fail without an answer (Fable: no result event in any attempt; Codex: a non-zero exit
-// in every attempt) stop the run (exit 6) and the second has no status (#1891 layer-3 review M-3: a credential or start
-// failure is the environment, not the judge).
+// An environment failure of one call (#1891 layer-3 reviews M-3 and M-a): Fable, no result event, or an error result other
+// than the judge's own stops (error_max_turns, error_max_budget_usd), or a timeout; Codex, a non-zero exit or a timeout.
+// Two calls in a row of one process with an environment failure in every attempt stop the run (exit 6) and both lose
+// their status (a credential, API or start failure is the environment, not the judge; a resumed run calls both again).
+// A single such call between answered calls stays as a missing answer.
 export class EnvFailure extends Error { constructor(m) { super(m); this.code = 6; } }
-export const noAnswer = (evaluator, st) => (st.attempts ?? []).length > 0 && st.attempts.every((a) => (evaluator === 'fable' ? a.resultEvent === false : a.exit !== 0 || a.timedOut));
+const JUDGE_STOPS = ['error_max_turns', 'error_max_budget_usd'];
+export function envFailed(evaluator, {stdout = '', exit = 0, timedOut = false}) {
+  if (timedOut) return true;
+  if (evaluator !== 'fable') return exit !== 0;
+  const res = String(stdout).split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((e) => e?.type === 'result').at(-1);
+  return !res || (res.is_error === true && !JUDGE_STOPS.includes(res.subtype));
+}
+const attemptsEnvFailed = (evaluator, dir, st) => (st.attempts ?? []).length > 0 && st.attempts.every((a) => {
+  const f = path.join(dir, `attempt-${a.attempt}.stdout`);
+  return envFailed(evaluator, {stdout: fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '', exit: a.exit, timedOut: a.timedOut});
+});
 // Fable's environment: only PATH, a new empty HOME and CLAUDE_CONFIG_DIR per call (a directory under base), the
 // credential, and the output limit.
 export function fableEnv({home, tokenFile, maxOutputTokens}) {
@@ -82,6 +94,8 @@ const attemptErrors = (evaluator, dir) => (fs.existsSync(dir) ? fs.readdirSync(d
 // empty directory, asked for one word. Its cost goes to the ledger. Refuses (exit 6) unless a result event without an error.
 export function preflight({cfg, runs, fableHome, tokenFile, spawn = spawnSync}) {
   if (process.env.ASC1835_ALLOW_PAID !== '1') throw new Error('paid run refused: set ASC1835_ALLOW_PAID=1');
+  if (!fableHome || !tokenFile) throw new Error('preflight needs --fable-home and --token-file');
+  fs.mkdirSync(fableHome, {recursive: true});
   const cwd = fs.mkdtempSync(path.join(fableHome, 'pre-'));
   const prompt = '「OK」とだけ答えてください。fileは読まないでください。';
   const r = spawn(cfg.evaluators.fable.command, fableArgs({prompt, cfg, method: 'P', budgetUsd: 0.3}), {cwd, env: fableEnv({home: fableHome, tokenFile, maxOutputTokens: cfg.limits.fable.P.maxOutputTokens}), input: '', encoding: 'utf8', timeout: 180000, maxBuffer: 1 << 26});
@@ -90,7 +104,11 @@ export function preflight({cfg, runs, fableHome, tokenFile, spawn = spawnSync}) 
   const init = String(r.stdout ?? '').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((e) => e?.type === 'system' && e?.subtype === 'init');
   fs.mkdirSync(runs, {recursive: true});
   fs.appendFileSync(path.join(runs, 'ledger.jsonl'), JSON.stringify({type: 'call', evaluator: 'fable', method: 'preflight', chargedUsd: p.usd ?? 0.3, usd: p.usd ?? null, exit: r.status, isError: last?.is_error ?? null, at: new Date().toISOString()}) + '\n');
-  const out = {exit: r.status, resultEvent: !!last, isError: last?.is_error ?? null, usd: p.usd ?? null, model: init?.model ?? null, memoryPaths: init?.memory_paths ?? null, text: last && !last.is_error ? String(last.result).slice(0, 40) : null};
+  const out = {at: new Date().toISOString(), exit: r.status, resultEvent: !!last, isError: last?.is_error ?? null, subtype: last?.subtype ?? null, usd: p.usd ?? null, model: init?.model ?? null,
+    initKeys: init ? Object.keys(init).sort() : null, memoryPaths: init?.memory_paths ?? null, text: last && !last.is_error ? String(last.result).slice(0, 40) : null};
+  // review L-b: the check is kept (the raw output in scratch; preflight.jsonl one line per check)
+  fs.writeFileSync(path.join(runs, `preflight-${Date.now()}.stdout`), r.stdout ?? '');
+  fs.appendFileSync(path.join(runs, 'preflight.jsonl'), JSON.stringify(out) + '\n');
   if (usageLimitedText(errorText('fable', r.stdout, r.stderr))) throw new UsageLimit('usage limit reported by the preflight call');
   if (r.status !== 0 || !last || last.is_error) throw new EnvFailure(`preflight failed: ${JSON.stringify({exit: r.status, resultEvent: !!last, subtype: last?.subtype ?? null})}`);
   return out;
@@ -109,7 +127,7 @@ export function round1({cfg, packets, runs, evaluator, worker = [0, 1], retries 
     Object.assign(process.env, env, {ASC1835_ALLOW_PAID: '1'});
   };
   const out = {evaluator, worker: `${i}/${n}`, done: 0, valid: 0, notValid: 0, stopped: null};
-  let failedBefore = false;
+  let failedBefore = null;
   for (const e of mine) {
     const dir = path.join(runs, evaluator, `round${e.round}`, 'P', e.packet);
     if (fs.existsSync(path.join(dir, 'status.json'))) continue;
@@ -122,9 +140,12 @@ export function round1({cfg, packets, runs, evaluator, worker = [0, 1], retries 
     runEvaluator({cfg, packetsRoot: packets, runs, evaluator, dryRun, methods: ['P'], rounds: [e.round], only: new Set([e.packet]), retries, spawn});
     const st = readJson(path.join(dir, 'status.json'));
     if (st.status !== 'valid' && usageLimitedText(attemptErrors(evaluator, dir))) { fs.rmSync(dir, {recursive: true, force: true}); throw new UsageLimit(`usage limit reported by ${evaluator} at ${e.packet} (round ${e.round}); no status recorded`); }
-    const failed = st.status !== 'valid' && noAnswer(evaluator, st);
-    if (failed && failedBefore) { fs.rmSync(dir, {recursive: true, force: true}); throw new EnvFailure(`${evaluator}: two calls in a row without an answer (last ${e.packet}); no status recorded for it`); }
-    failedBefore = failed;
+    const failed = st.status !== 'valid' && attemptsEnvFailed(evaluator, dir, st);
+    if (failed && failedBefore) {
+      for (const d of [failedBefore, dir]) fs.rmSync(d, {recursive: true, force: true});
+      throw new EnvFailure(`${evaluator}: two calls in a row failed in the environment (${path.basename(failedBefore)}, ${e.packet}); neither has a status`);
+    }
+    failedBefore = failed ? dir : null;
     out.done++; st.status === 'valid' ? out.valid++ : out.notValid++;
   }
   return out;
@@ -196,7 +217,7 @@ ${other.map(line).join('\n')}
 画像を見られなかった画面があれば、JSONの前にその旨とIDを書く。`;
 }
 
-export function run({cfg, key, packets, runs, out, capUsd, dryRun = false, spawn = spawnSync, evaluators = ['fable', 'codex'], fableHome = null, tokenFile = null}) {
+export function run({cfg, key, packets, runs, out, capUsd, dryRun = false, spawn = spawnSync, evaluators = ['fable', 'codex'], fableHome = null, tokenFile = null, noNewCalls = false}) {
   if (fs.existsSync(path.join(out, 'result.json'))) throw new Error(`refused: ${out}/result.json exists`);
   if (!dryRun && process.env.ASC1835_ALLOW_PAID !== '1') throw new Error('paid run refused: set ASC1835_ALLOW_PAID=1 (or --dry-run)');
   if (!dryRun && !(capUsd > 0 && capUsd <= cfg.budget.capUsd)) throw new Error(`--cap-usd is required for a paid run, above 0 and at most ${cfg.budget.capUsd} (budget.capUsd)`);
@@ -208,6 +229,7 @@ export function run({cfg, key, packets, runs, out, capUsd, dryRun = false, spawn
   const st = {fable: statusesBy(runs, 'fable'), codex: statusesBy(runs, 'codex')};
   const items = key.items.filter((i) => i.layer === 3 && !i.excluded);
   const rows = [];
+  const failedBefore = {fable: null, codex: null};
   for (const it of items) {
     const pk = Object.entries(key.packets).filter(([, p]) => p.method === 'P' && p.item === it.id).sort((a, b) => a[1].round - b[1].round);
     const r1 = pk.find(([, p]) => p.round === 1), r2 = pk.find(([, p]) => p.round === 2);
@@ -231,6 +253,8 @@ export function run({cfg, key, packets, runs, out, capUsd, dryRun = false, spawn
         const statusFile = path.join(dir, 'status.json');
         if (fs.existsSync(statusFile)) { const s = readJson(statusFile); delib[ev] = s.side; continue; }
         if (!evaluators.includes(ev)) { delib[ev] = undefined; continue; }
+        // review L-e: the run that writes the result after the summary's commit makes no new call
+        if (noNewCalls) throw new Error(`--no-new-calls: ${ev} has no deliberation record for ${r1[0]}`);
         const cwd = path.join(dir, 'work');
         fs.mkdirSync(cwd, {recursive: true});
         fs.cpSync(path.join(packets, `round${p1.round}`, r1[0]), cwd, {recursive: true});
@@ -269,6 +293,13 @@ export function run({cfg, key, packets, runs, out, capUsd, dryRun = false, spawn
         fs.appendFileSync(ledgerFile, JSON.stringify({type: 'call', evaluator: ev, item: it.id, chargedUsd: ev === 'fable' ? (p.usd ?? budgetUsd ?? 0) : 0, usd: p.usd ?? null, tokens: p.tokens ?? null, problem, at: new Date().toISOString()}) + '\n');
         fs.writeFileSync(statusFile, JSON.stringify({status: problem ? 'invalid' : 'valid', problem, side, answer: parsed ?? null, packet: r1[0], stdoutSha256: sha(stdout)}, null, 1));
         delib[ev] = side;
+        // review M-a: the same stop on two environment failures in a row as round 1
+        const failed = !dryRun && !!problem && envFailed(ev, {stdout, exit, timedOut});
+        if (failed && failedBefore[ev]) {
+          for (const f of [failedBefore[ev], statusFile]) fs.rmSync(f, {force: true});
+          throw new EnvFailure(`${ev}: two deliberation calls in a row failed in the environment; neither has a status`);
+        }
+        failedBefore[ev] = failed ? statusFile : null;
       }
       f = finalOf(v.fable.verdict, v.codex.verdict, delib);
     }
@@ -350,7 +381,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     } else {
       const r = run({cfg: readJson(path.resolve(opt('--config'))), key: readJson(path.resolve(opt('--key'))), packets: path.resolve(opt('--packets')), runs: path.resolve(opt('--runs')),
         out: path.resolve(opt('--out')), capUsd: opt('--cap-usd') ? Number(opt('--cap-usd')) : null, dryRun: a.includes('--dry-run'),
-        evaluators: opt('--evaluators') ? opt('--evaluators').split(',') : ['fable', 'codex'], fableHome, tokenFile});
+        evaluators: opt('--evaluators') ? opt('--evaluators').split(',') : ['fable', 'codex'], fableHome, tokenFile, noNewCalls: a.includes('--no-new-calls')});
       console.log(JSON.stringify(r.partial ? r : {counts: r.counts, fableSpentUsd: r.fableSpentUsd}));
     }
   } catch (e) { console.error(`stopped: ${e.message}`); process.exit(e.code === 5 || e.code === 6 ? e.code : 1); }

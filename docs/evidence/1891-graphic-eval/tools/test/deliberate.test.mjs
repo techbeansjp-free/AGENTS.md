@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {roundChoice, verdictOf, finalOf, deliberationPrompt, run, round1, summary, usageLimitedText, fableEnv, errorText} from '../deliberate.mjs';
+import {roundChoice, verdictOf, finalOf, deliberationPrompt, run, round1, summary, usageLimitedText, fableEnv, errorText, envFailed} from '../deliberate.mjs';
 
 const cfg = JSON.parse(fs.readFileSync(new URL('../../config/layers/eval-l3.json', import.meta.url), 'utf8'));
 
@@ -78,6 +78,17 @@ const mkPackets = (dir, n) => {
   return packets;
 };
 
+test('environment failures (review M-a)', () => {
+  const res = (o) => JSON.stringify({type: 'result', ...o});
+  assert.ok(envFailed('fable', {stdout: '', exit: 1}), 'no result event');
+  assert.ok(envFailed('fable', {stdout: res({is_error: true, subtype: 'success', result: 'API Error: 401'}), exit: 1}), 'an API error result');
+  assert.ok(!envFailed('fable', {stdout: res({is_error: true, subtype: 'error_max_turns'}), exit: 1}), "the judge's own stop is not the environment");
+  assert.ok(!envFailed('fable', {stdout: res({is_error: false, result: 'x'}), exit: 0}));
+  assert.ok(envFailed('fable', {stdout: res({is_error: false}), timedOut: true}));
+  assert.ok(envFailed('codex', {exit: 1}));
+  assert.ok(!envFailed('codex', {exit: 0}));
+});
+
 test('usage-limit texts and the Fable environment', () => {
   assert.ok(usageLimitedText("You've hit your usage limit"));
   assert.ok(usageLimitedText('Claude AI usage limit reached|1700000000'));
@@ -111,10 +122,10 @@ test('round1: workers split the packets; a usage-limit reply leaves no status an
     const spawn = () => ({status: 1, stdout: '', stderr: "ERROR: You've hit your usage limit."});
     assert.throws(() => round1({cfg, packets, runs: runs2, evaluator: 'codex', spawn}), (e) => e.code === 5);
     assert.ok(!fs.existsSync(path.join(runs2, 'codex/round1/P/P0')), 'the usage-limited call has no record');
-    // review M-3: two calls in a row without an answer stop with code 6; the first stays as a missing answer
+    // reviews M-3 and M-a: two calls in a row failing in the environment stop with code 6 and neither keeps a status
     const runs3 = path.join(dir, 'runs3'), dead = () => ({status: 1, stdout: '', stderr: 'error: not logged in'});
     assert.throws(() => round1({cfg, packets, runs: runs3, evaluator: 'codex', spawn: dead}), (e) => e.code === 6);
-    assert.ok(fs.existsSync(path.join(runs3, 'codex/round1/P/P0/status.json')));
+    assert.ok(!fs.existsSync(path.join(runs3, 'codex/round1/P/P0')));
     assert.ok(!fs.existsSync(path.join(runs3, 'codex/round1/P/P1')));
   } finally { if (old === undefined) delete process.env.ASC1835_ALLOW_PAID; else process.env.ASC1835_ALLOW_PAID = old; }
   fs.rmSync(dir, {recursive: true, force: true});
@@ -140,6 +151,9 @@ test('deliberation: a usage-limit reply stops with code 5 and no status; partial
     assert.ok(!fs.existsSync(path.join(dir, 'o2/result.json')));
   } finally { if (old === undefined) delete process.env.ASC1835_ALLOW_PAID; else process.env.ASC1835_ALLOW_PAID = old; }
   assert.deepEqual(fs.readdirSync(path.join(dir, 'o2/codex')), ['pa'], 'review H-1: the deliberation directory (the cwd) is the blind round-1 packet id');
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'o2/codex/pa/prompt.txt'), 'utf8'), /K-r|B-r|L3:|g[1-4]\//, 'review L-c: no pair or condition in the prompt');
+  // review L-e: --no-new-calls refuses a call that has no record (Fable here), and runs with every record present
+  assert.throws(() => run({cfg, key, packets, runs, out: path.join(dir, 'o2'), capUsd: 1, dryRun: true, noNewCalls: true}), /--no-new-calls/);
   const kf = path.join(dir, 'key.json'); fs.writeFileSync(kf, JSON.stringify(key));
   const s = summary({keyFile: kf, runs, out: path.join(dir, 'o2')});
   assert.equal(s.packets.pa.fable.choice, 'A');

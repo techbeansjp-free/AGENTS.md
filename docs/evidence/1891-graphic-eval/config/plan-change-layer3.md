@@ -63,15 +63,15 @@ b87553ff7ebd989e777970c80295729ee432cfa96ed48a1959a82fd41b7f329d config/layers/e
 | 項目 | 内容 |
 | --- | --- |
 | 束 | `make-packets.mjs --config config/layers/eval-l3.json --render-root <scratchpad>/1891/run/r --out <scratchpad>/1891/run/l3 --seed 18910004`（層2と同じ見本の描画）。72束（36組×2回、2回目は左右とIDを替える）。対応表`key/key.json`のsha256を下の表に固定する。評価者は`packets/`だけを見る |
-| 確認の呼出し | 1回目の前に`tools/deliberate.mjs preflight`：Fableを1回、判断と同じ環境・引数で、空のdirectoryで1語だけ答えさせる（費用は台帳に入る）。result eventが無い・誤りなら止める（終了code 6）。許可の仕組みで拒否されたら止めて報告する（上の「根拠」） |
+| 確認の呼出し | 1回目の前に`tools/deliberate.mjs preflight`：Fableを1回、判断と同じ環境・引数で、空のdirectoryで1語だけ答えさせる（費用は台帳に入る）。result eventが無い・誤りなら止める（終了code 6）。結果は`<runs>/preflight.jsonl`（init eventの`model`・`memory_paths`を含む）と生の出力に残す。協議の前にも1回行う。許可の仕組みで拒否されたら止めて報告する（上の「根拠」） |
 | 1回目の判断 | `tools/deliberate.mjs round1`（#1835の`run-eval.mjs`の`runEvaluator`を束ごとに呼ぶ。複写しない）。Fable・Codexの両方が72束すべて。`--retries 1`（層2と同じ）。Fableは3 worker、Codexは2 worker（束の番号の剰余で分ける） |
 | Fableの環境 | 呼出しごとに新しい空のHOMEと`CLAUDE_CONFIG_DIR`（scratchの下、workerごとのdirectoryの中）、PATH、資格情報（token fileから`CLAUDE_CODE_OAUTH_TOKEN`）、`CLAUDE_CODE_MAX_OUTPUT_TOKENS`（4000）だけ（#1890の`pair-judge.mjs`と同じ隔離）。起動の引数は`run-eval.mjs fableArgs`のまま（`--restricted --tools Read,Glob,Grep`等）。空のHOMEで#1835の限界「user単位の`CLAUDE.md`・memoryが読み込まれるかは確かめていない」を除くことを狙う（未確認。確認の呼出しのinit eventの`memory_paths`を記録する） |
 | Codexの環境 | 層2と同じ（`run-eval.mjs codexArgs`、`gpt-6.2-sol`、codex-cli 0.171.0） |
 | Fableの起動 | Claude Code 2.1.323の`claude`（`run-eval.mjs fableArgs`） |
-| 使用の上限 | 有効でない呼出しの出力の誤りの部分（Fableはresult eventが`is_error`のときの文と`error`、Codexは`error`・`turn.failed`のevent、両方ともstderr。道具の結果・画像は照合しない）が使用の上限（usage limit・quota等）を示したら、その束・組の記録を書かずに止める（終了code 5）。判断者の答えではなく環境の応答なので欠けにしない（#1890の計画のレビューM-1と同じ）。再開は進行役が決め、再開するとその呼出しをもう一度行う。また、1つのworkerで答えの無い失敗（Fableはどの試行にもresult eventが無い、Codexはどの試行もexitが0でない）が2回続いたら、2回目の記録を書かずに止める（終了code 6、認証・起動の失敗）。1回目は欠けとして残る |
-| 費用の止め方 | Fableの上限は`eval-l3.json`の`budget.capUsd`（25 USD、1回目と協議の合計）。1回目は各束の前に台帳を読み直し、累計＋worker数×（1＋retries）×1呼出しの予算（0.8 USD）が上限に届くなら止める（他のworkerの実行中の呼出しを含めても上限を超えない）。協議は`--cap-usd 25`（台帳の1回目の分を含めて数え、各呼出しの予算を残額で限る）。各呼出しは`--max-budget-usd`で限るが、CLIがその値をわずかに超え得る（確かめていない）ので、全体は生成とprobeの5.18 USDと合わせて約30.2 USDまで。独立レビュー（opus、1回約1 USD）もこの全体の上限35 USDの内として数え、残りが足りなければレビューの前に止めて報告する |
+| 使用の上限 | 有効でない呼出しの出力の誤りの部分（Fableはresult eventが`is_error`のときの文と`error`、Codexは`error`・`turn.failed`のevent、両方ともstderr。道具の結果・画像は照合しない）が使用の上限（usage limit・quota等）を示したら、その束・組の記録を書かずに止める（終了code 5）。判断者の答えではなく環境の応答なので欠けにしない（#1890の計画のレビューM-1と同じ）。再開は進行役が決め、再開するとその呼出しをもう一度行う。また、1つのprocess（1回目のworker、協議の評価者ごとのprocess）で環境の失敗（Fableはresult eventが無い、判断者の側の止まり方`error_max_turns`・`error_max_budget_usd`以外の誤りのresult、timeout。Codexはexitが0でない、timeout。すべての試行で）が2回続いたら、2回とも記録を書かずに止める（終了code 6、認証・API・起動の失敗）。続かない1回だけの環境の失敗は欠けとして残る。Codexは成功する呼出しの途中でも再接続の`error` eventを出し得るので、無効な答えの呼出しでそれが使用の上限の語を含むと止まり、再開で呼び直す（止まるだけで記録は欠けない） |
+| 費用の止め方 | Fableの上限は`eval-l3.json`の`budget.capUsd`（25 USD、1回目と協議の合計）。1回目は各束の前に台帳を読み直し、累計＋worker数×（1＋retries）×1呼出しの予算（0.8 USD）が上限に届くなら止める（他のworkerの実行中の呼出しを含めても上限を超えない）。3 worker・retries 1では累計約20.2 USDで1回目が止まる。見込みの0.23 USD/回なら72回で約16.6 USDで届かないが、平均が約0.28 USD/回を超えると途中で止まり、残りの束は欠け、その組は判断しないになる。協議は`--cap-usd 25`（台帳の1回目の分を含めて数え、各呼出しの予算を残額で限る）。各呼出しは`--max-budget-usd`で限るが、CLIがその値をわずかに超え得る（確かめていない）ので、全体は生成とprobeの5.18 USDと合わせて約30.2 USDまで。独立レビュー（opus、1回約1 USD）もこの全体の上限35 USDの内として数え、残りが足りなければレビューの前に止めて報告する |
 | 協議 | `tools/deliberate.mjs deliberate`（上の手順のまま）。Fableの協議とCodexの協議を別のprocessで並べて行う（`--evaluators fable`・`--evaluators codex`、結果は書かない）。協議のdirectory（評価者に示されるcwd）は1回目の束の匿名のIDで名付ける。各評価者の判断で、1回が同等・もう1回が側を選んだ場合は同等とする（`verdictOf`、2回で側が違う場合と同じ扱い） |
-| 記録の順 | (1) 1回目と協議（部分の実行）の後、`tools/deliberate.mjs summary`で**盲検の要約**`results/layer3-judges.json`（束のIDとその束のA/Bでの各評価者の答え、240字までの理由、全試行の生の出力のsha256、両方の台帳のsha256と呼出しの数、`key.json`のbytesのsha256。画面・組・条件の名前を含まない）を作ってcommitしpushする。(2) その後に両方の指定で`deliberate`を1回実行して結果を書き（記録がある呼出しは呼び直さない）、対応表を当てる：`key.json`のsha256を下の表と照合し、組ごとの結果`results/layer3-result.json`（理由を除く）、`results/layer3-answers.json`（Aが常にKの画面）、`results/layer3-key.json`（組→画面）を作る。(3) `tools/eval.mjs verdict`をそのまま使って結論を出す（規則1aは上の表のとおり未判定と読み替えて並べる） |
+| 記録の順 | (1) 1回目と協議（部分の実行）の後、`tools/deliberate.mjs summary`で**盲検の要約**`results/layer3-judges.json`（束のIDとその束のA/Bでの各評価者の答え、240字までの理由、全試行の生の出力のsha256、両方の台帳のsha256と呼出しの数、`key.json`のbytesのsha256。画面・組・条件の名前を含まない）を作ってcommitしpushする。(2) その後に両方の指定と`--no-new-calls`（記録の無い呼出しがあれば止める）で`deliberate`を1回実行して結果を書き、対応表を当てる：`key.json`のsha256を下の表と照合し、組ごとの結果`results/layer3-result.json`（理由を除く）、`results/layer3-answers.json`（Aが常にKの画面）、`results/layer3-key.json`（組→画面）を作る。(3) `tools/eval.mjs verdict`をそのまま使って結論を出す（規則1aは上の表のとおり未判定と読み替えて並べる） |
 | 結果のレビュー | 1回（`host-session claude`、opus） |
 
 ### 道具の固定（`layer3-refix`、層3の各段階の前に照合する）
@@ -80,7 +80,7 @@ b87553ff7ebd989e777970c80295729ee432cfa96ed48a1959a82fd41b7f329d config/layers/e
 
 ```text
 layer3-refix
-7ee457cfcd2d4ebc0eb60fa3f4fee6bb5c23c81c80c6afb93631a0c8a40a6ee0 docs/evidence/1891-graphic-eval/tools/deliberate.mjs
+079580db91ff2cd166991bacea4f877a2565a66ce0e5c13eb4429f33914f99b3 docs/evidence/1891-graphic-eval/tools/deliberate.mjs
 b87553ff7ebd989e777970c80295729ee432cfa96ed48a1959a82fd41b7f329d docs/evidence/1891-graphic-eval/config/layers/eval-l3.json
 ea47f387d8e9900c9c87bad002443c9597c8e960c606657f8cb9219633ed5924 docs/evidence/1891-graphic-eval/tools/eval.mjs
 55ce1adc77946c61ea2b8d5446f8248637c307a6b57dad017d6b71bbb647ec1c docs/evidence/1835-design-eval-layers/harness/run-eval.mjs
@@ -106,3 +106,4 @@ ac7e3731345068284d1242a643e3877f6669b7a1aadc2a54684186cce77dc64d <scratchpad>/18
 ### 独立レビュー（実行の前）
 
 - 1回目（`host-session claude`、opus、[../review/l3-change-r1.md](../review/l3-change-r1.md)）：条件付き（High 1・Medium 4・Low 10）。H-1（協議のcwdに組のID）、M-1（使用の上限の照合の範囲）、M-2（予算の止め方）、M-3（確認の呼出しと連続の失敗）、M-4（要約の効力と順）、L-1〜L-8を直した（[../review/l3-change-r1-remediation.md](../review/l3-change-r1-remediation.md)）。L-9（有料の経路の試験）は限界として上に記録した。L-10は問題なし。
+- 2回目（再レビュー、[../review/l3-change-r2.md](../review/l3-change-r2.md)）：条件付き（Medium 1・Low 6）。H-1・M-1・M-2・M-4は満たす。M-a（実行の途中・協議の中の認証・APIの失敗が欠けとして固定され得る）を直した：環境の失敗の判定を`is_error`・exit・timeoutに広げ、協議にも同じ停止を入れ、2回とも記録を書かない。L-a（preflightのdirectory）・L-b（preflightの記録）・L-c（promptの試験）・L-e（`--no-new-calls`）を直し、L-d・L-fは上の表に記録した（[../review/l3-change-r2-remediation.md](../review/l3-change-r2-remediation.md)）。
