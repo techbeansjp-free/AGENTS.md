@@ -1,7 +1,7 @@
 {
   "node": "v24.22.0",
-  "baseline": "/home/tatsuru/Projects/techbeansjp-free/AGENTS.md",
-  "candidate": "/home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20261103_135832-1642-host-skill-sync",
+  "baseline": "<repo>",
+  "candidate": "<repo>/.worktrees/20261103_135832-1642-host-skill-sync",
   "fixture": "Synthetic next version: execution-recovery renamed to recovery-next, verification-optimization description changed; no published release claim",
   "argv": [
     "bwrap",
@@ -30,7 +30,7 @@
     "--dir",
     "/tools",
     "--ro-bind",
-    "/home/tatsuru/.local/share/mise/installs/node/24.22.0/bin/node",
+    "<home>/.local/share/mise/installs/node/24.22.0/bin/node",
     "/tools/node",
     "--ro-bind",
     "/tmp/asc-1642-consumer/ownership-final-1/artifacts",
@@ -78,7 +78,7 @@
         "--pack-destination",
         "/tmp/asc-1642-consumer/ownership-final-1/artifacts"
       ],
-      "cwd": "/home/tatsuru/Projects/techbeansjp-free/AGENTS.md",
+      "cwd": "<repo>",
       "status": 0,
       "stderr": ""
     },
@@ -115,7 +115,7 @@
         "--pack-destination",
         "/tmp/asc-1642-consumer/ownership-final-1/artifacts"
       ],
-      "cwd": "/home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20261103_135832-1642-host-skill-sync",
+      "cwd": "<repo>/.worktrees/20261103_135832-1642-host-skill-sync",
       "status": 0,
       "stderr": ""
     },

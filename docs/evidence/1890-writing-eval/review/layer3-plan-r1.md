@@ -1,4 +1,4 @@
-<!-- host-session claude opus, session 3e22e3bb-d09b-40bb-a201-2c45d90900a4, target 3fa23bdb, 1.0295 USD. 是正は fc32e295 -->
+<!-- host-session claude opus, session <session-1890-layer3-plan-r1>, target 3fa23bdb, 1.0295 USD. 是正は fc32e295 -->
 
 # #1890 層3の判断者の変更（7256a192..3fa23bdb）の独立レビュー
 

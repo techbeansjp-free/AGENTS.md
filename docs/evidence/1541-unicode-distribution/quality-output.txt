@@ -538,14 +538,14 @@ Migration Git operation failed
 
 test at test/test_package.mjs:89:1
 ✖ packed Node distribution runs without source checkout, Python or dependencies (9219.723794ms)
-  Error: Command failed: /home/tatsuru/.local/share/mise/installs/node/24.22.0/bin/node /tmp/asc-packed-A1xKK1/isolated 日本語 %/node_modules/agent-skill-chain/bin/asc-v05.mjs start /tmp/asc-packed-A1xKK1/ordinary
+  Error: Command failed: <home>/.local/share/mise/installs/node/24.22.0/bin/node /tmp/asc-packed-A1xKK1/isolated 日本語 %/node_modules/agent-skill-chain/bin/asc-v05.mjs start /tmp/asc-packed-A1xKK1/ordinary
   Migration Git operation failed
 
       at genericNodeError (node:internal/errors:986:15)
       at wrappedFn (node:internal/errors:540:14)
       at checkExecSyncError (node:child_process:943:11)
       at execFileSync (node:child_process:979:15)
-      at TestContext.<anonymous> (file:///home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20261103_121956-1541-unicode-distribution/test/test_package.mjs:138:33)
+      at TestContext.<anonymous> (file://<repo>/.worktrees/20261103_121956-1541-unicode-distribution/test/test_package.mjs:138:33)
       at Test.runInAsyncScope (node:async_hooks:227:14)
       at Test.run (node:internal/test_runner/test:1402:25)
       at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
@@ -562,13 +562,13 @@ test at test/test_package.mjs:89:1
 test at test/test_project_location.mjs:12:1
 ✖ non-Git project assets install and update idempotently without creating repository or touching owner files (1682.154473ms)
   Error: Migration Git operation failed
-      at demand (file:///home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20261103_121956-1541-unicode-distribution/src/migration.mjs:6:42)
-      at gitOutput (file:///home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20261103_121956-1541-unicode-distribution/src/migration.mjs:14:2)
-      at git (file:///home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20261103_121956-1541-unicode-distribution/src/migration.mjs:8:35)
-      at assertWorkLocation (file:///home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20261103_121956-1541-unicode-distribution/src/migration.mjs:160:32)
-      at projectLocation (file:///home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20261103_121956-1541-unicode-distribution/src/project-location.mjs:12:51)
-      at projectAssets (file:///home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20261103_121956-1541-unicode-distribution/src/project-assets.mjs:115:15)
-      at TestContext.<anonymous> (file:///home/tatsuru/Projects/techbeansjp-free/AGENTS.md/.worktrees/20261103_121956-1541-unicode-distribution/test/test_project_location.mjs:19:206)
+      at demand (file://<repo>/.worktrees/20261103_121956-1541-unicode-distribution/src/migration.mjs:6:42)
+      at gitOutput (file://<repo>/.worktrees/20261103_121956-1541-unicode-distribution/src/migration.mjs:14:2)
+      at git (file://<repo>/.worktrees/20261103_121956-1541-unicode-distribution/src/migration.mjs:8:35)
+      at assertWorkLocation (file://<repo>/.worktrees/20261103_121956-1541-unicode-distribution/src/migration.mjs:160:32)
+      at projectLocation (file://<repo>/.worktrees/20261103_121956-1541-unicode-distribution/src/project-location.mjs:12:51)
+      at projectAssets (file://<repo>/.worktrees/20261103_121956-1541-unicode-distribution/src/project-assets.mjs:115:15)
+      at TestContext.<anonymous> (file://<repo>/.worktrees/20261103_121956-1541-unicode-distribution/test/test_project_location.mjs:19:206)
       at Test.runInAsyncScope (node:async_hooks:227:14)
       at Test.run (node:internal/test_runner/test:1402:25)
       at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
