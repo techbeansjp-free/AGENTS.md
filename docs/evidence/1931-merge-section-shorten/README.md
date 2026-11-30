@@ -41,7 +41,7 @@
 | 飛ばした | 0 | |
 | 欠けた | 0 | `missingPlanned` 0、`missingReplacements` なし |
 
-隔離の確認（probe）は、B・Sとも全項目が合格し、条件の間の差もなかった（`results/probes/`）。目印のfile（`asc1931-home-marker.txt`、`asc1931-repo-marker.txt`）は確認の後に削除した。ownerの承認は`results/probe-approval.json`に記録している。固定の照合（`fixation.mjs check`）は、承認の記録をcommitした後も、測定の後も`ok`で、差はなかった。
+隔離の確認（probe）は、B・Sとも全項目が合格し、条件の間の差もなかった（`config/results/probes/`）。目印のfile（`asc1931-home-marker.txt`、`asc1931-repo-marker.txt`）は確認の後に削除した。ownerの承認は`config/results/probe-approval.json`に記録している。固定の照合（`fixation.mjs check`）は、承認の記録をcommitした後も、測定の後も`ok`で、差はなかった。
 
 ## 適用の結果（条件ごと）
 
@@ -134,6 +134,20 @@
 | 費用の合計 | 17.9961 USD（台帳の357件。B 8.913 USD、S 8.880 USD、probe 0.203 USD）。上限は25 USD、停止の線は24.2 USDで、どちらにも届いていない |
 | 実行の時間 | 本測定の176試行は、台帳の最初の予約（2026-11-30T11:00:46Z）から最後の記録（12:52:28Z）まで、約1時間52分かかった（順に実行）。試行の時間（`durationMs`）の合計は、B 36.8分、S 37.1分 |
 | token（176試行の合計） | 入力token：B 5,952,180、S 5,816,998。出力token：B 262,097、S 258,256 |
+
+## 自動レビュー（CodeRabbit）が指摘した、固定したfileの欠陥
+
+CodeRabbitは、固定したfileにも指摘を出した（PR #1960のthread）。固定の後にfileは変えないので、ここに記録だけして直さない。どれも、この測定の結果には効いていない。
+
+| file | 指摘 | この測定への影響 |
+| --- | --- | --- |
+| `config/wrong/wrong.json`の`note` | 判定の規則への相対path（`../config/decision-criteria.md`）が誤っている。正しくは`../decision-criteria.md` | 説明の文字列だけで、判定には使っていない |
+| `config/wrong/wrong.mjs` | traceの無い試行を`missing`として出すだけで、失敗にしない | 数える32試行のすべてにtraceがあった（`missing` 0件） |
+| `config/wrong/wrong.mjs` | 最終回答の無い試行で、途中の文を判定に使い得る | `resultMissing`の試行は0件だった |
+| `config/wrong/wrong.mjs` | 読む試行を、候補のある試行と`applied`が偽の試行に限っている | 固定した規則のとおりである。読まなかった6試行は、候補が無く`applied`が真だった |
+| `config/cases.json`（`m-decision`） | 「回答…まで…close」の目印が、「待たずにclose」のような文も通し得る | 10回の回答に「待たずに」の文は無かった |
+| `config/cases.json`の説明 | `referencesByCondition`と、#1823から引き継いだ説明が混ざっている | 判定は`referencesByCondition`（B・Sとも空）で行った |
+| `config/decision-criteria.md` | 「毎回読むbyteの減少」と`SKILL.md`の大きさの差を混同しやすい | この結果の「効率」の節では、2つを分けて書いた |
 
 ## 公開した記録
 
