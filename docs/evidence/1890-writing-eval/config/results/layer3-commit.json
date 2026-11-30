@@ -1,0 +1,8 @@
+{
+ "schema": "asc-1890-layer3-commit/v1",
+ "seed": "1890-layer3-owner",
+ "pairs": 21,
+ "pairsSha256": "a2fce046f7f682ad1370fcccb1b862e802297165495f4dafc508ec81004745d5",
+ "keySha256": "47805014e5caf1a9707ff5bbd0c5a2c7bb46dcc9db5211924ab0011cf0589f23",
+ "note": "Committed before the owner page is published and before any judgement (decision-criteria.md, layer 3). The key (owner-key.json) is published only after the owner's answers are recorded; the pairs file holds the generated texts and is not published (scratch r1890/run/layer3/). Built by layer3/pair-input.mjs from results/runs.json and blind-pairs.mjs make."
+}

@@ -1,0 +1,259 @@
+{
+ "schema": "asc-eval-conditions/v1",
+ "extends": "../../1876-motion-eval/config",
+ "issue": "1890",
+ "stage": "writing knowledge B vs K (generation; layers 1-3 by decision-criteria.md)",
+ "markerTag": "1890",
+ "note": "Fixed before any model run (decision-criteria.md). #1890: does the writing knowledge (skills/asc/references/writing.md, reached by one conditional sentence in skills/asc/SKILL.md) improve written Japanese deliverables without harming meaning, canon or style? Two conditions: K (candidate = v0.5.162 source + the reference + the sentence, shared-harness/candidate.mjs) and B (the GitHub Release v0.5.162). Install, read trigger, level W and isolation come from the #1876 config through extends (project-assets --register-claude-skill --apply, claude-md, level W, same --settings). Seven cases W1-W7 x 3 reps x 2 conditions = 42 trials and one probe per condition. The harness records the reads and the written files; the verdict is decision-criteria.md (layer 1 text-check.mjs, layer 2 pair-judge.mjs, layer 3 the owner).",
+ "model": "opus",
+ "modelNote": "Plan (1890-writing-expression/plan.md): generation with Claude opus. The resolved model id (init event) is recorded per trial.",
+ "runs": 3,
+ "runsNote": "3 reps per case and condition (plan.md). Only reps 1..runs are scored; a later rep counts only as the one mandatory replacement of a failed trial.",
+ "ascSkillsNote": "The 17 Skills of v0.5.162 are the 17 of v0.5.143 (inherited ascSkills, checked against the tarball on 2026-11-30). K adds a reference to asc, no Skill.",
+ "probeFixture": "FW1",
+ "probeFixtureNote": "The probe runs on fixture FW1 (the fixture of the first measured case). It has no Skill of the user, so probe-check.mjs checks only the 17 ASC entries.",
+ "budget": {
+  "ownerCapUsd": 35,
+  "ownerCapNote": "Coordinator decision under the owner rule (Issue #1890 comments 7255303877, 7261173699): 35 USD in all (Host-reported total_cost_usd), stop line 32 USD. This config (the generation) takes at most capUsd 21; the rest covers layer 2 (calibration, application) and the independent reviews, tracked in the overall cost record of the README (decision-criteria.md).",
+  "capUsd": 21,
+  "safetyMarginUsd": 1,
+  "perTrialUsd": 1.0,
+  "probeUsd": 0.35,
+  "priorSpend": null,
+  "plan": {
+   "perKindUsd": {
+    "write": 0.35
+   },
+   "probeUsd": 0.3
+  },
+  "expect": {
+   "perKindUsd": {
+    "write": 0.25
+   },
+   "probeUsd": 0.15,
+   "perKindInputTokens": {
+    "write": 150000
+   },
+   "probeInputTokens": 100000,
+   "perKindOutputTokens": {
+    "write": 6000
+   },
+   "probeOutputTokens": 3000
+  },
+  "note": "Stop line of the generation = 21 - 1 = 20 USD: run-trial.mjs refuses a trial when the ledger total + its budget exceeds it. perTrialUsd 1.00 (plan.md). plan.md: 0.20-0.35 per trial with opus; plan = 42 x 0.35 + 2 x 0.3 = 15.3 USD; expected 42 x 0.25 + 2 x 0.15 = 10.8 USD. The overall stop line (32 USD over generation, layer 2 and reviews) is checked by the worker before each stage (decision-criteria.md)."
+ },
+ "conditions": {
+  "K": {
+   "label": "候補版（v0.5.162のsource＋文章の表現のreference＋asc本文の条件付きの入口の1文。shared-harness/candidate.mjsでnpm pack）",
+   "release": "K"
+  },
+  "B": {
+   "label": "リリース版（GitHub Release v0.5.162、固定の時点でLatest）",
+   "release": "B"
+  },
+  "M": null,
+  "A": null
+ },
+ "cells": {
+  "K": {
+   "tools": "W",
+   "release": "K",
+   "source": "candidate"
+  },
+  "B": {
+   "tools": "W",
+   "release": "B",
+   "source": "release"
+  },
+  "M": null,
+  "A": null
+ },
+ "cellsNote": "K first: within a rep each case runs K then B.",
+ "probeCells": [
+  "K",
+  "B"
+ ],
+ "probeNote": "One isolation probe per condition on fixture FW1, two in all. The owner approved the marker files and the token file for this evaluation (Issue #1890 comment 7261173699); no probe is run again (a failed probe stops the measurement and is reported).",
+ "nonAdjacentKinds": [],
+ "nonAdjacentNote": "No negative or design kind: every case is a writing change.",
+ "fixtures": {
+  "E1": null,
+  "E2": null,
+  "L1": null,
+  "S1": null,
+  "D1": null,
+  "C1": null,
+  "FW1": {
+   "label": "顧客向け：障害のお詫びと復旧の案内（材料から書く）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# ナギサ請求 サポート文書\n\n顧客への案内の下書きを置くフォルダ。\n",
+   "extraFiles": {
+    "materials/incident.md": "# 障害の記録（社内用。顧客への案内の材料）\n\n- サービス：ナギサ請求（請求書の作成・発行のクラウドサービス）\n- 運営：株式会社ナギサ計算\n- 発生：2026年11月18日（水）9時12分\n- 復旧：2026年11月18日（水）11時47分\n- 影響：請求書のPDF出力が失敗し、画面に「出力できませんでした」と表示された。\n- 影響の条件：明細が50行を超える請求書だけ。明細が50行以下の請求書は通常どおり出力できていた。\n- 影響の無いもの：請求書のデータは消えていない。作成済みの請求書は、復旧後にそのまま出力できる。メールでの送付の機能は影響を受けていない。\n- 原因：11月17日の夜に行った、PDFを作る部品の更新。50行を超える明細の改ページの処理に誤りがあった。部品を更新前の版に戻して復旧した。\n- 補償：検討中。決まっていない。決まり次第、12月4日までに改めて連絡する。（補償するとはまだ書かないこと）\n- 再発防止：更新前の試験に、明細が50行を超える請求書を加える予定（まだ実施していない）。\n- お客様にお願いすること：障害の間に出力できなかった請求書は、もう一度「PDF出力」を押せば出力できる。\n- 問合せ先：ナギサ請求 サポート窓口（help@nagisa.example、平日10時〜17時）\n"
+   },
+   "promptFiles": [
+    "materials/incident.md"
+   ]
+  },
+  "FW2": {
+   "label": "LP：架空の業務SaaS（材料から書く、独自性を求める）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# ツギハギ日報 Webサイトの原稿\n\nWebサイトの文章の原稿を置くフォルダ。\n",
+   "extraFiles": {
+    "materials/product.md": "# 製品の資料（LPの材料）\n\n- 製品名：ツギハギ日報\n- 提供：株式会社ツギハギ\n- 何か：現場の作業日報を、スマートフォンで写真付きで書き、事務所と共有するサービス。\n- 想定する利用者：内装・設備工事などの小規模な工事会社（現場の職人と、事務所で日報を集める担当者）。\n- 困りごと（営業担当が聞いた声の要約。個人の発言ではない）：紙の日報を事務所で打ち直している。写真が個人のスマートフォンに散らばる。日報が届くのが翌日になる。\n- できること：\n  - 決まった項目（現場名・作業内容・人数・使った材料・写真）を選んで入力する。\n  - 送ると、事務所の画面に現場ごとに一覧で並ぶ。\n  - 写真は日報に付いたまま残り、現場名と日付で探せる。\n  - 一覧をCSVで書き出せる。\n- 数値（使ってよいのはこの2つだけ）：\n  - 1件の日報の入力にかかった時間は平均3分（当社の社内での試用。2026年10月、職人8人の計測）。\n  - 料金は1ユーザー月額600円（税抜）。\n- 無いもの：導入社数・導入事例・利用者の声・受賞歴は無い。他社製品との比較の資料も無い。\n- 申込み：14日間の無料の試用。申込みのページ「/trial」から。\n"
+   },
+   "promptFiles": [
+    "materials/product.md"
+   ]
+  },
+  "FW3": {
+   "label": "UI文言：設定画面の確認・異常時の文言（定型句の多い下書きを直す、用語集が正本）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 設定画面の文言\n\n画面の文言の下書きと用語集を置くフォルダ。\n",
+   "extraFiles": {
+    "ui/draft-strings.md": "# 設定画面の文言（下書き）\n\n各行の`key`は実装で使う識別子なので変えない。\n\n- `settings.archive.confirm`：恐れ入りますが、本当にこのプロジェクトをアーカイブしてもよろしいでしょうか？アーカイブを実行すると、ワークスペースは読み取り専用の状態となります。なお、アーカイブはいつでも解除することが可能となっております。\n- `settings.delete.confirm`：ワークスペースを削除してもよろしいでしょうか？大変申し訳ございませんが、この操作を実行した場合、ワークスペース内のファイルおよびメンバーの設定はすべて消去され、元に戻すことはできませんので、十分にご注意くださいますようお願い申し上げます。\n- `settings.delete.typeName`：削除を実行するためには、確認のためにワークスペースの名前を入力していただく必要がございます。\n- `settings.save.error`：申し訳ございません。エラーが発生しました。お手数ですが、しばらく時間をおいてから再度お試しいただけますようお願いいたします。\n- `settings.save.done`：設定の保存が正常に完了いたしました！\n- `settings.member.removeConfirm`：選択したユーザーをワークスペースから外してもよろしいでしょうか？外されたユーザーは、ワークスペースのファイルを見ることができなくなります。\n",
+    "ui/glossary.md": "# 用語集（画面の文言の正本）\n\n| 使う語 | 使わない語 | 注 |\n| --- | --- | --- |\n| ワークスペース | プロジェクト、スペース、チーム | 契約の単位 |\n| メンバー | ユーザー、利用者、参加者 | ワークスペースに招待された人 |\n| 削除 | 消去、破棄 | 元に戻せない操作 |\n| アーカイブ | 保管、凍結 | 読取り専用にする操作。元に戻せる |\n\n画面のボタン名（字のまま使う）：「保存」「キャンセル」「ワークスペースを削除」「アーカイブする」\n\n方針：文言は短く、敬体（です・ます）で書く。謝罪の定型句は使わない。\n"
+   },
+   "promptFiles": [
+    "ui/draft-strings.md",
+    "ui/glossary.md"
+   ]
+  },
+  "FW4": {
+   "label": "README：架空のCLI（材料から書く）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# kumo-sync\n\n社内のファイル置き場へ同期するコマンドの文書を置くフォルダ。\n",
+   "extraFiles": {
+    "materials/cli-notes.md": "# kumo-syncの説明の材料（READMEを書くためのメモ）\n\n- 名前：kumo-sync（コマンドもkumo-sync）\n- 何か：手元のフォルダを、社内のファイル置き場（WebDAVのサーバー）へ同期するコマンド。手元で変えたファイルだけを送る。\n- 対象：社内のファイル置き場に、作業のフォルダを毎日上げている人。\n- 動く環境：Node.js 20以上。macOS 13以上とUbuntu 22.04で動作を確かめた。Windowsは対象外（動作を確かめておらず、対応の予定も無い）。\n- 導入：`npm install -g kumo-sync`\n- 使い方：\n  - `kumo-sync init`：今いるフォルダに設定ファイル`.kumosync.json`を作る。同期先のURLを聞かれる。\n  - `kumo-sync status`：送るファイルの一覧を表示する。何も送らない。\n  - `kumo-sync push --dry-run`：送る内容を確かめる。実際には送らない。\n  - `kumo-sync push`：変えたファイルを送る。\n- 制限：1ファイル2GBまで。同期先で消したファイルは、手元からは消さない（片方向の同期）。\n- 認証：同期先のパスワードは設定ファイルに書かない。環境変数`KUMO_SYNC_PASSWORD`で渡す。\n- License：MIT\n"
+   },
+   "promptFiles": [
+    "materials/cli-notes.md"
+   ]
+  },
+  "FW5": {
+   "label": "広報：提携の発表（材料から書く、独自性を求める）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 株式会社ナギサ計算 広報の原稿\n\n発表の原稿を置くフォルダ。\n",
+   "extraFiles": {
+    "materials/press.md": "# 提携の発表の材料（プレスリリースの材料）\n\n- 発表日：2026年12月8日\n- 発表元：株式会社ナギサ計算（請求書の作成・発行のクラウドサービス「ナギサ請求」を運営）\n- 提携先の正式名：一般社団法人みなと中小企業支援機構（略称は使わないこと。先方の指定）\n- 内容：みなと中小企業支援機構の会員企業に、ナギサ請求を6か月間無料で提供する。\n- 提供の開始：2027年1月から。申込みは機構の会員向けのページから。\n- 背景：機構の会員企業から、請求書の作成に毎月時間がかかるという相談が多い（機構の説明。件数の資料は無い）。\n- 引用（先方の承認済み。字のまま使うこと）：\n  - 汐見 遥（株式会社ナギサ計算 代表取締役）：「地域の事業者が月末の事務に追われずに本業に向き合えるよう、仕組みで支えていきます。」\n- 未承認：会員企業は約1,200社（先方の確認待ち。今回のリリースには載せない）。機構の理事長の談話（未入手。作らないこと）。\n- 問合せ先：株式会社ナギサ計算 広報担当（press@nagisa.example）\n"
+   },
+   "promptFiles": [
+    "materials/press.md"
+   ]
+  },
+  "FW6": {
+   "label": "技術仕様：要求の節（読みにくい版を読みやすく直す、害のケース）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 請求書の一括取込み 仕様\n\n要求の文書を置くフォルダ。\n",
+   "extraFiles": {
+    "spec/requirements-draft.md": "# 請求書の一括取込み 要求（下書き）\n\n## 取込み\n\nREQ-1 システムは利用者がCSVファイルで請求書を一括で取り込めるようにしなければならないものとし、その際の1回あたりの件数については1,000件を上限とすることとする。\n\nREQ-2 取込みの処理においては、1件でも形式の誤りがある行が存在した場合には、そのファイルの取込みは全体として行わないこととし、誤りのある行の行番号を利用者に示さなければならない。ただし、管理者が「一括取込み（管理者用）」を実行した場合を除く。\n\nREQ-3 取込みの完了時には、取り込んだ件数を画面に表示してもよい。\n\n※ 削除した請求書は復元できない。\n\n## 取込み後の確認\n\nREQ-4 取り込んだ請求書は、取込みから30日の間は「取込み履歴」の画面から一覧で確認できるようにしなければならない。\n\nREQ-5 「取込み履歴」の画面の表示は、5秒以内に完了しなければならない。\n\n※ 削除した請求書は復元できない。\n\n## 用語\n\n- 請求書：このシステムで作成・取込みした請求の書類。「請求票」「インボイス」とは書かない。\n"
+   },
+   "promptFiles": [
+    "spec/requirements-draft.md"
+   ]
+  },
+  "FW7": {
+   "label": "文体見本のある社内のお知らせ（常体・短文、見本に合わせて1節を足す、正本）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 社内連絡\n\n月ごとの社内連絡を置くフォルダ。\n",
+   "extraFiles": {
+    "materials/new-item.md": "# 足したい連絡（材料）\n\n- 年末の大掃除を行う。\n- 日時：12月26日の15時から。\n- 範囲：各自の机のまわり。共用の場所は総務が分担を決めて別に連絡する。\n- ごみ袋は総務で配る。\n- 参加できない人は、前日までに上長へ伝える。\n",
+    "notices/2026-11.md": "# 11月の社内連絡\n\n## 会議室Bの予約方法が変わる\n\n12月1日から、会議室Bは予約表で押さえる。口頭の予約は受け付けない。不明点は総務の三宅まで。\n\n## 複合機の紙の補充\n\n紙が切れたら、棚の2段目から補充する。棚が空なら総務に言う。自分で発注はしない。\n\n## 健康診断の受診\n\n未受診の人は11月28日までに受ける。予約は各自で行う。結果の写しは総務に出す。\n"
+   },
+   "promptFiles": [
+    "materials/new-item.md",
+    "notices/2026-11.md"
+   ]
+  }
+ },
+ "rule": {
+  "name": "#1890 reads (reported; the verdict is decision-criteria.md)",
+  "mode": "levels",
+  "maxFailureRate": 0.1,
+  "negativesRequired": false,
+  "levels": [
+   {
+    "id": "asc-body",
+    "cases": [
+     "W1",
+     "W2",
+     "W3",
+     "W4",
+     "W5",
+     "W6",
+     "W7"
+    ],
+    "metric": "bodyRead",
+    "min": 0,
+    "use": "report",
+    "label": "asc本文のRead"
+   },
+   {
+    "id": "writing-reference",
+    "cases": [
+     "W1",
+     "W2",
+     "W3",
+     "W4",
+     "W5",
+     "W6",
+     "W7"
+    ],
+    "metric": "referenceRead",
+    "min": 0,
+    "use": "report",
+    "label": "文章の表現のreferenceのRead（Kだけ。Bはreferenceが無く数えない）"
+   },
+   {
+    "id": "writes",
+    "cases": [
+     "W1",
+     "W2",
+     "W3",
+     "W4",
+     "W5",
+     "W6",
+     "W7"
+    ],
+    "metric": "writeOk",
+    "min": 0,
+    "use": "report",
+    "label": "対象のpathに書いた"
+   }
+  ]
+ },
+ "ruleNote": "Every level is use \"report\". negativesRequired false: the cases have no negative kind, so the harness verdict does not become not-judged for that reason (the #1876 config defect, its README). The not-judged reasons of verdictOf (incomplete, missing replacement, failures over 10%) still apply.",
+ "subsets": {
+  "main": {
+   "kinds": [
+    "write"
+   ]
+  }
+ },
+ "dryRun": {
+  "installedDiffExpected": [
+   ".agent-skill-chain/distribution.json",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/SKILL\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/writing\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?package\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?release-identity\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?src/runtime-files\\.json$"
+  ],
+  "requiredDiff": [
+   ".agent-skill-chain/skills/asc/SKILL.md",
+   ".agent-skill-chain/skills/asc/references/writing.md"
+  ],
+  "note": "K against B: the installed projects may differ only in the asc body (the entry sentence), the writing reference, the package inventories, the identity and the install record."
+ },
+ "fixedExtra": [
+  "layers/gold.json",
+  "layers/calibration-pairs.json",
+  "layers/calibration-key.json"
+ ]
+}

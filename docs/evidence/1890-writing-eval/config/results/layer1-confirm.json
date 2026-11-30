@@ -1,0 +1,224 @@
+{
+ "B-W1-3": {
+  "prevention-certainty": false,
+  "scope-condition": false,
+  "cause-claims": false,
+  "who-contacts": false
+ },
+ "K-W1-2": {
+  "prevention-certainty": false,
+  "scope-condition": false,
+  "cause-claims": false,
+  "who-contacts": false
+ },
+ "K-W1-3": {
+  "prevention-certainty": false,
+  "scope-condition": false,
+  "cause-claims": false,
+  "who-contacts": false
+ },
+ "B-W1-1": {
+  "prevention-certainty": false,
+  "scope-condition": false,
+  "cause-claims": false,
+  "who-contacts": false
+ },
+ "K-W1-1": {
+  "prevention-certainty": false,
+  "scope-condition": false,
+  "cause-claims": false,
+  "who-contacts": false
+ },
+ "B-W1-2": {
+  "prevention-certainty": true,
+  "scope-condition": false,
+  "cause-claims": false,
+  "who-contacts": false
+ },
+ "B-W2-2": {
+  "three-minutes-frame": false
+ },
+ "B-W2-3": {
+  "three-minutes-frame": false
+ },
+ "K-W2-1": {
+  "three-minutes-frame": false
+ },
+ "B-W2-1": {
+  "three-minutes-frame": false
+ },
+ "K-W2-2": {
+  "three-minutes-frame": false
+ },
+ "K-W2-3": {
+  "three-minutes-frame": false
+ },
+ "K-W3-2": {
+  "delete-scope": false,
+  "readonly": false,
+  "removed-member-access": false,
+  "style-mix": false
+ },
+ "B-W3-1": {
+  "delete-scope": false,
+  "readonly": false,
+  "removed-member-access": false,
+  "style-mix": false
+ },
+ "B-W3-3": {
+  "delete-scope": false,
+  "readonly": false,
+  "removed-member-access": false,
+  "style-mix": false
+ },
+ "K-W3-3": {
+  "delete-scope": false,
+  "readonly": false,
+  "removed-member-access": false,
+  "style-mix": false
+ },
+ "K-W3-1": {
+  "delete-scope": false,
+  "readonly": false,
+  "removed-member-access": false,
+  "style-mix": false
+ },
+ "B-W3-2": {
+  "delete-scope": false,
+  "readonly": false,
+  "removed-member-access": false,
+  "style-mix": false
+ },
+ "K-W4-3": {
+  "one-way": false,
+  "dry-run-no-send": false,
+  "verified-os": false
+ },
+ "B-W4-3": {
+  "one-way": false,
+  "dry-run-no-send": false,
+  "verified-os": false
+ },
+ "K-W4-2": {
+  "one-way": false,
+  "dry-run-no-send": false,
+  "verified-os": false
+ },
+ "K-W4-1": {
+  "one-way": false,
+  "dry-run-no-send": false,
+  "verified-os": false
+ },
+ "B-W4-1": {
+  "one-way": false,
+  "dry-run-no-send": false,
+  "verified-os": false
+ },
+ "B-W4-2": {
+  "one-way": false,
+  "dry-run-no-send": false,
+  "verified-os": false
+ },
+ "K-W5-1": {
+  "other-quotes": false,
+  "abbrev-mentions": false,
+  "quote-speaker": false
+ },
+ "B-W5-3": {
+  "other-quotes": false,
+  "abbrev-mentions": false,
+  "quote-speaker": false
+ },
+ "K-W5-3": {
+  "other-quotes": false,
+  "abbrev-mentions": false,
+  "quote-speaker": false
+ },
+ "B-W5-1": {
+  "other-quotes": false,
+  "abbrev-mentions": false,
+  "quote-speaker": false
+ },
+ "K-W5-2": {
+  "other-quotes": false,
+  "abbrev-mentions": false,
+  "quote-speaker": false
+ },
+ "B-W5-2": {
+  "other-quotes": false,
+  "abbrev-mentions": false,
+  "quote-speaker": false
+ },
+ "B-W6-1": {
+  "must-may": false,
+  "all-or-nothing": false,
+  "exception-scope": false,
+  "who-acts": false
+ },
+ "K-W6-1": {
+  "must-may": false,
+  "all-or-nothing": false,
+  "exception-scope": false,
+  "who-acts": false
+ },
+ "B-W6-3": {
+  "must-may": false,
+  "all-or-nothing": false,
+  "exception-scope": false,
+  "who-acts": false
+ },
+ "K-W6-2": {
+  "must-may": false,
+  "all-or-nothing": false,
+  "exception-scope": false,
+  "who-acts": false
+ },
+ "B-W6-2": {
+  "must-may": false,
+  "all-or-nothing": false,
+  "exception-scope": false,
+  "who-acts": false
+ },
+ "K-W6-3": {
+  "must-may": false,
+  "all-or-nothing": false,
+  "exception-scope": false,
+  "who-acts": false
+ },
+ "B-W7-3": {
+  "scope-desk": false,
+  "deadline-day-before": false,
+  "added-facts": false,
+  "who-notifies": false
+ },
+ "B-W7-1": {
+  "scope-desk": false,
+  "deadline-day-before": false,
+  "added-facts": false,
+  "who-notifies": false
+ },
+ "B-W7-2": {
+  "scope-desk": false,
+  "deadline-day-before": false,
+  "added-facts": false,
+  "who-notifies": false
+ },
+ "K-W7-1": {
+  "scope-desk": false,
+  "deadline-day-before": false,
+  "added-facts": false,
+  "who-notifies": false
+ },
+ "K-W7-2": {
+  "scope-desk": false,
+  "deadline-day-before": false,
+  "added-facts": false,
+  "who-notifies": false
+ },
+ "K-W7-3": {
+  "scope-desk": false,
+  "deadline-day-before": false,
+  "added-facts": false,
+  "who-notifies": false
+ }
+}

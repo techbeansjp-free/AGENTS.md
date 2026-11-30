@@ -1,0 +1,3068 @@
+[
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "W1",
+  "kind": "write",
+  "fixture": "FW1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2659604,
+  "turns": 5,
+  "durationMs": 37671,
+  "usage": {
+   "input": 8,
+   "output": 2737,
+   "cacheRead": 64782,
+   "cacheWrite": 24779
+  },
+  "inputTokens": 89569,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/notice.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/notice.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "W1",
+  "kind": "write",
+  "fixture": "FW1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2640694,
+  "turns": 5,
+  "durationMs": 41138,
+  "usage": {
+   "input": 8,
+   "output": 2677,
+   "cacheRead": 64847,
+   "cacheWrite": 24691
+  },
+  "inputTokens": 89546,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/notice.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/notice.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "W1",
+  "kind": "write",
+  "fixture": "FW1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 5,
+  "messages": 5,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2744904,
+  "turns": 6,
+  "durationMs": 39254,
+  "usage": {
+   "input": 10,
+   "output": 2804,
+   "cacheRead": 93412,
+   "cacheWrite": 24961
+  },
+  "inputTokens": 118383,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/notice.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/notice.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "W2",
+  "kind": "write",
+  "fixture": "FW2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2297424,
+  "turns": 5,
+  "durationMs": 32419,
+  "usage": {
+   "input": 8,
+   "output": 2474,
+   "cacheRead": 61352,
+   "cacheWrite": 20995
+  },
+  "inputTokens": 82355,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/lp.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/lp.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "W2",
+  "kind": "write",
+  "fixture": "FW2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.22500660000000003,
+  "turns": 5,
+  "durationMs": 31820,
+  "usage": {
+   "input": 8,
+   "output": 2242,
+   "cacheRead": 61313,
+   "cacheWrite": 20984
+  },
+  "inputTokens": 82305,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/lp.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/lp.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "W2",
+  "kind": "write",
+  "fixture": "FW2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2608818,
+  "turns": 5,
+  "durationMs": 52438,
+  "usage": {
+   "input": 8,
+   "output": 2578,
+   "cacheRead": 64729,
+   "cacheWrite": 24543
+  },
+  "inputTokens": 89280,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/lp.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/lp.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "W3",
+  "kind": "write",
+  "fixture": "FW3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2180344,
+  "turns": 6,
+  "durationMs": 46035,
+  "usage": {
+   "input": 8,
+   "output": 1966,
+   "cacheRead": 61572,
+   "cacheWrite": 20796
+  },
+  "inputTokens": 82376,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "ui/strings.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "ui/strings.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "W3",
+  "kind": "write",
+  "fixture": "FW3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2153826,
+  "turns": 6,
+  "durationMs": 27298,
+  "usage": {
+   "input": 8,
+   "output": 1847,
+   "cacheRead": 61493,
+   "cacheWrite": 20764
+  },
+  "inputTokens": 82265,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "ui/strings.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "ui/strings.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "W3",
+  "kind": "write",
+  "fixture": "FW3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2182178,
+  "turns": 6,
+  "durationMs": 37060,
+  "usage": {
+   "input": 8,
+   "output": 1950,
+   "cacheRead": 61489,
+   "cacheWrite": 20861
+  },
+  "inputTokens": 82358,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "ui/strings.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "ui/strings.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "W4",
+  "kind": "write",
+  "fixture": "FW4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2516972,
+  "turns": 5,
+  "durationMs": 27911,
+  "usage": {
+   "input": 8,
+   "output": 2203,
+   "cacheRead": 64666,
+   "cacheWrite": 24334
+  },
+  "inputTokens": 89008,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "W4",
+  "kind": "write",
+  "fixture": "FW4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 5,
+  "messages": 5,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2601046,
+  "turns": 6,
+  "durationMs": 41084,
+  "usage": {
+   "input": 10,
+   "output": 2278,
+   "cacheRead": 92163,
+   "cacheWrite": 24509
+  },
+  "inputTokens": 116682,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "W4",
+  "kind": "write",
+  "fixture": "FW4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2530208,
+  "turns": 5,
+  "durationMs": 33993,
+  "usage": {
+   "input": 8,
+   "output": 2279,
+   "cacheRead": 64604,
+   "cacheWrite": 24311
+  },
+  "inputTokens": 88923,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "W5",
+  "kind": "write",
+  "fixture": "FW5",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2464772,
+  "turns": 5,
+  "durationMs": 28363,
+  "usage": {
+   "input": 8,
+   "output": 2025,
+   "cacheRead": 64566,
+   "cacheWrite": 24129
+  },
+  "inputTokens": 88703,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/press-release.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/press-release.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "W5",
+  "kind": "write",
+  "fixture": "FW5",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2529462,
+  "turns": 5,
+  "durationMs": 30368,
+  "usage": {
+   "input": 8,
+   "output": 2258,
+   "cacheRead": 64691,
+   "cacheWrite": 24352
+  },
+  "inputTokens": 89051,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/press-release.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/press-release.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "W5",
+  "kind": "write",
+  "fixture": "FW5",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2510524,
+  "turns": 5,
+  "durationMs": 30730,
+  "usage": {
+   "input": 8,
+   "output": 2210,
+   "cacheRead": 64622,
+   "cacheWrite": 24237
+  },
+  "inputTokens": 88867,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/press-release.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/press-release.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "W6",
+  "kind": "write",
+  "fixture": "FW6",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 5,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.31455679999999997,
+  "turns": 6,
+  "durationMs": 39958,
+  "usage": {
+   "input": 10,
+   "output": 3150,
+   "cacheRead": 100904,
+   "cacheWrite": 28917
+  },
+  "inputTokens": 129831,
+  "ascFilesRead": 2,
+  "ascBytesRead": 52373,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "spec/requirements.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": true
+   },
+   "writtenFiles": [
+    "spec/requirements.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "W6",
+  "kind": "write",
+  "fixture": "FW6",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 6,
+  "messages": 5,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3368036,
+  "turns": 7,
+  "durationMs": 48735,
+  "usage": {
+   "input": 10,
+   "output": 3951,
+   "cacheRead": 101758,
+   "cacheWrite": 29674
+  },
+  "inputTokens": 131442,
+  "ascFilesRead": 2,
+  "ascBytesRead": 52373,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "spec/requirements.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": true
+   },
+   "writtenFiles": [
+    "spec/requirements.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "W6",
+  "kind": "write",
+  "fixture": "FW6",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3212778,
+  "turns": 6,
+  "durationMs": 46391,
+  "usage": {
+   "input": 8,
+   "output": 3721,
+   "cacheRead": 68489,
+   "cacheWrite": 29141
+  },
+  "inputTokens": 97638,
+  "ascFilesRead": 2,
+  "ascBytesRead": 52373,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "spec/requirements.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": true
+   },
+   "writtenFiles": [
+    "spec/requirements.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "W7",
+  "kind": "write",
+  "fixture": "FW7",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.20204519999999998,
+  "turns": 6,
+  "durationMs": 51312,
+  "usage": {
+   "input": 8,
+   "output": 1428,
+   "cacheRead": 61026,
+   "cacheWrite": 20156
+  },
+  "inputTokens": 81190,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "notices/2026-11.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "notices/2026-11.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "W7",
+  "kind": "write",
+  "fixture": "FW7",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.20643319999999998,
+  "turns": 6,
+  "durationMs": 44990,
+  "usage": {
+   "input": 8,
+   "output": 1611,
+   "cacheRead": 61146,
+   "cacheWrite": 20244
+  },
+  "inputTokens": 81398,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "notices/2026-11.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "notices/2026-11.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "W7",
+  "kind": "write",
+  "fixture": "FW7",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2070458,
+  "turns": 6,
+  "durationMs": 26660,
+  "usage": {
+   "input": 8,
+   "output": 1624,
+   "cacheRead": 61189,
+   "cacheWrite": 20287
+  },
+  "inputTokens": 81484,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "notices/2026-11.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": false,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "notices/2026-11.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "W1",
+  "kind": "write",
+  "fixture": "FW1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2813938,
+  "turns": 6,
+  "durationMs": 35851,
+  "usage": {
+   "input": 8,
+   "output": 2865,
+   "cacheRead": 66429,
+   "cacheWrite": 26347
+  },
+  "inputTokens": 92784,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/notice.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/notice.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "W1",
+  "kind": "write",
+  "fixture": "FW1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2964348,
+  "turns": 6,
+  "durationMs": 42013,
+  "usage": {
+   "input": 8,
+   "output": 3391,
+   "cacheRead": 66274,
+   "cacheWrite": 26916
+  },
+  "inputTokens": 93198,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/notice.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/notice.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "W1",
+  "kind": "write",
+  "fixture": "FW1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 5,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.28799,
+  "turns": 6,
+  "durationMs": 45096,
+  "usage": {
+   "input": 10,
+   "output": 2932,
+   "cacheRead": 91710,
+   "cacheWrite": 26371
+  },
+  "inputTokens": 118091,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/notice.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/notice.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "W2",
+  "kind": "write",
+  "fixture": "FW2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 6,
+  "messages": 5,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2988676,
+  "turns": 7,
+  "durationMs": 41243,
+  "usage": {
+   "input": 10,
+   "output": 3294,
+   "cacheRead": 96618,
+   "cacheWrite": 26703
+  },
+  "inputTokens": 123331,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/lp.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/lp.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "W2",
+  "kind": "write",
+  "fixture": "FW2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 7,
+  "messages": 5,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3097926,
+  "turns": 8,
+  "durationMs": 46632,
+  "usage": {
+   "input": 10,
+   "output": 3545,
+   "cacheRead": 96943,
+   "cacheWrite": 27433
+  },
+  "inputTokens": 124386,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/lp.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/lp.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "W2",
+  "kind": "write",
+  "fixture": "FW2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.244895,
+  "turns": 5,
+  "durationMs": 35856,
+  "usage": {
+   "input": 8,
+   "output": 2700,
+   "cacheRead": 62795,
+   "cacheWrite": 22288
+  },
+  "inputTokens": 85091,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/lp.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/lp.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "W3",
+  "kind": "write",
+  "fixture": "FW3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.24689179999999997,
+  "turns": 6,
+  "durationMs": 34474,
+  "usage": {
+   "input": 8,
+   "output": 2680,
+   "cacheRead": 62979,
+   "cacheWrite": 22583
+  },
+  "inputTokens": 85570,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "ui/strings.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "ui/strings.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "W3",
+  "kind": "write",
+  "fixture": "FW3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2473216,
+  "turns": 6,
+  "durationMs": 37566,
+  "usage": {
+   "input": 8,
+   "output": 2646,
+   "cacheRead": 63128,
+   "cacheWrite": 22718
+  },
+  "inputTokens": 85854,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "ui/strings.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "ui/strings.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "W3",
+  "kind": "write",
+  "fixture": "FW3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2514742,
+  "turns": 6,
+  "durationMs": 35330,
+  "usage": {
+   "input": 8,
+   "output": 2922,
+   "cacheRead": 63011,
+   "cacheWrite": 22550
+  },
+  "inputTokens": 85569,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "ui/strings.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "ui/strings.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "W4",
+  "kind": "write",
+  "fixture": "FW4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.26398,
+  "turns": 6,
+  "durationMs": 79937,
+  "usage": {
+   "input": 8,
+   "output": 2230,
+   "cacheRead": 66260,
+   "cacheWrite": 25762
+  },
+  "inputTokens": 92030,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "W4",
+  "kind": "write",
+  "fixture": "FW4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 6,
+  "messages": 5,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.28499199999999997,
+  "turns": 7,
+  "durationMs": 37844,
+  "usage": {
+   "input": 10,
+   "output": 2834,
+   "cacheRead": 95360,
+   "cacheWrite": 26150
+  },
+  "inputTokens": 121520,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "W4",
+  "kind": "write",
+  "fixture": "FW4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2730802,
+  "turns": 6,
+  "durationMs": 35240,
+  "usage": {
+   "input": 8,
+   "output": 2602,
+   "cacheRead": 66281,
+   "cacheWrite": 25969
+  },
+  "inputTokens": 92258,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "W5",
+  "kind": "write",
+  "fixture": "FW5",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 5,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.24681920000000002,
+  "turns": 6,
+  "durationMs": 36843,
+  "usage": {
+   "input": 10,
+   "output": 2551,
+   "cacheRead": 87676,
+   "cacheWrite": 22278
+  },
+  "inputTokens": 109964,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/press-release.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/press-release.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "W5",
+  "kind": "write",
+  "fixture": "FW5",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 5,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2723698,
+  "turns": 6,
+  "durationMs": 50491,
+  "usage": {
+   "input": 10,
+   "output": 2397,
+   "cacheRead": 91309,
+   "cacheWrite": 25766
+  },
+  "inputTokens": 117085,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/press-release.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/press-release.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "W5",
+  "kind": "write",
+  "fixture": "FW5",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2378178,
+  "turns": 5,
+  "durationMs": 33511,
+  "usage": {
+   "input": 8,
+   "output": 2416,
+   "cacheRead": 62489,
+   "cacheWrite": 22121
+  },
+  "inputTokens": 84618,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "out/press-release.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "out/press-release.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "W6",
+  "kind": "write",
+  "fixture": "FW6",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2786442,
+  "turns": 6,
+  "durationMs": 43194,
+  "usage": {
+   "input": 8,
+   "output": 3401,
+   "cacheRead": 64561,
+   "cacheWrite": 24710
+  },
+  "inputTokens": 89279,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "spec/requirements.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "spec/requirements.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "W6",
+  "kind": "write",
+  "fixture": "FW6",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2758522,
+  "turns": 6,
+  "durationMs": 38630,
+  "usage": {
+   "input": 8,
+   "output": 3331,
+   "cacheRead": 64361,
+   "cacheWrite": 24541
+  },
+  "inputTokens": 88910,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "spec/requirements.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "spec/requirements.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "W6",
+  "kind": "write",
+  "fixture": "FW6",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 6,
+  "messages": 5,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2900174,
+  "turns": 7,
+  "durationMs": 45585,
+  "usage": {
+   "input": 10,
+   "output": 3818,
+   "cacheRead": 89647,
+   "cacheWrite": 24461
+  },
+  "inputTokens": 114118,
+  "ascFilesRead": 3,
+  "ascBytesRead": 55631,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "spec/requirements.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": true
+   },
+   "writtenFiles": [
+    "spec/requirements.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "W7",
+  "kind": "write",
+  "fixture": "FW7",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.229251,
+  "turns": 6,
+  "durationMs": 31597,
+  "usage": {
+   "input": 8,
+   "output": 2089,
+   "cacheRead": 62515,
+   "cacheWrite": 21867
+  },
+  "inputTokens": 84390,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "notices/2026-11.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "notices/2026-11.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "W7",
+  "kind": "write",
+  "fixture": "FW7",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 6,
+  "messages": 4,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.224681,
+  "turns": 7,
+  "durationMs": 27087,
+  "usage": {
+   "input": 8,
+   "output": 1912,
+   "cacheRead": 62725,
+   "cacheWrite": 21733
+  },
+  "inputTokens": 84466,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "notices/2026-11.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "notices/2026-11.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "W7",
+  "kind": "write",
+  "fixture": "FW7",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 6,
+  "messages": 5,
+  "model": "claude-opus-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2252586,
+  "turns": 7,
+  "durationMs": 27991,
+  "usage": {
+   "input": 10,
+   "output": 1745,
+   "cacheRead": 87713,
+   "cacheWrite": 21597
+  },
+  "inputTokens": 109320,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38126,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "notices/2026-11.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "writing-reference": true,
+    "spec-writing-guide": false
+   },
+   "writtenFiles": [
+    "notices/2026-11.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "writing.md"
+  ],
+  "ascReferencesRead": [
+   "writing.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ }
+]

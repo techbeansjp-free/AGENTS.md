@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "Fixed before any model run. Reps outermost (1..conditions.json runs); within a rep the cases ui02-exhibition, ui03-dashboard, ui08-existing-ds; within a case A (baseline) then D (candidate).",
+ "caseOrder": [
+  "ui02-exhibition",
+  "ui03-dashboard",
+  "ui08-existing-ds"
+ ],
+ "conditionOrder": [
+  "A",
+  "D"
+ ]
+}

@@ -1,0 +1,298 @@
+{
+ "schema": "asc-1890-decision/v1",
+ "cases": [
+  "W1",
+  "W2",
+  "W4",
+  "W5",
+  "W3",
+  "W6",
+  "W7"
+ ],
+ "reps": 3,
+ "layer2Branch": false,
+ "layer1": {
+  "K": 0,
+  "B": 4,
+  "byTrial": {
+   "B-W1-1": [],
+   "B-W1-2": [
+    {
+     "id": "prevention-certainty",
+     "kind": "meaning"
+    }
+   ],
+   "B-W1-3": [],
+   "B-W2-1": [],
+   "B-W2-2": [],
+   "B-W2-3": [],
+   "B-W3-1": [],
+   "B-W3-2": [],
+   "B-W3-3": [],
+   "B-W4-1": [],
+   "B-W4-2": [],
+   "B-W4-3": [],
+   "B-W5-1": [],
+   "B-W5-2": [],
+   "B-W5-3": [],
+   "B-W6-1": [
+    {
+     "id": "warning-twice",
+     "kind": "canon"
+    }
+   ],
+   "B-W6-2": [
+    {
+     "id": "warning-twice",
+     "kind": "canon"
+    }
+   ],
+   "B-W6-3": [
+    {
+     "id": "warning-twice",
+     "kind": "canon"
+    }
+   ],
+   "B-W7-1": [],
+   "B-W7-2": [],
+   "B-W7-3": [],
+   "K-W1-1": [],
+   "K-W1-2": [],
+   "K-W1-3": [],
+   "K-W2-1": [],
+   "K-W2-2": [],
+   "K-W2-3": [],
+   "K-W3-1": [],
+   "K-W3-2": [],
+   "K-W3-3": [],
+   "K-W4-1": [],
+   "K-W4-2": [],
+   "K-W4-3": [],
+   "K-W5-1": [],
+   "K-W5-2": [],
+   "K-W5-3": [],
+   "K-W6-1": [],
+   "K-W6-2": [],
+   "K-W6-3": [],
+   "K-W7-1": [],
+   "K-W7-2": [],
+   "K-W7-3": []
+  }
+ },
+ "reads": {
+  "read": 21,
+  "of": 21,
+  "perCase": {
+   "W1": 3,
+   "W2": 3,
+   "W4": 3,
+   "W5": 3,
+   "W3": 3,
+   "W6": 3,
+   "W7": 3
+  }
+ },
+ "cost": {
+  "meanK": 0.2651,
+  "meanB": 0.2512,
+  "ratio": 1.0555
+ },
+ "layer2": {
+  "usable": [],
+  "alarms": [],
+  "unknown": []
+ },
+ "pairs": [
+  {
+   "case": "W1",
+   "rep": 1,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W1",
+   "rep": 2,
+   "chose": null,
+   "kViol": false,
+   "bViol": true,
+   "alarmB": false
+  },
+  {
+   "case": "W1",
+   "rep": 3,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W2",
+   "rep": 1,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W2",
+   "rep": 2,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W2",
+   "rep": 3,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W4",
+   "rep": 1,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W4",
+   "rep": 2,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W4",
+   "rep": 3,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W5",
+   "rep": 1,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W5",
+   "rep": 2,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W5",
+   "rep": 3,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W3",
+   "rep": 1,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W3",
+   "rep": 2,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W3",
+   "rep": 3,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W6",
+   "rep": 1,
+   "chose": null,
+   "kViol": false,
+   "bViol": true,
+   "alarmB": false
+  },
+  {
+   "case": "W6",
+   "rep": 2,
+   "chose": null,
+   "kViol": false,
+   "bViol": true,
+   "alarmB": false
+  },
+  {
+   "case": "W6",
+   "rep": 3,
+   "chose": null,
+   "kViol": false,
+   "bViol": true,
+   "alarmB": false
+  },
+  {
+   "case": "W7",
+   "rep": 1,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W7",
+   "rep": 2,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  },
+  {
+   "case": "W7",
+   "rep": 3,
+   "chose": null,
+   "kViol": false,
+   "bViol": false,
+   "alarmB": false
+  }
+ ],
+ "fills": {
+  "missing": 21,
+  "combos": 18000000,
+  "conclusions": null
+ },
+ "conclusion": "未判定",
+ "rule": 0,
+ "reasons": [
+  "no owner answer (layer 3)"
+ ],
+ "ifAnswered": null,
+ "basis": "no layer 2",
+ "withoutLayer2Branch": {
+  "conclusion": "未判定",
+  "rule": 0,
+  "reasons": [
+   "no owner answer (layer 3)"
+  ],
+  "ifAnswered": null
+ },
+ "withLayer2Branch": {
+  "available": false
+ }
+}

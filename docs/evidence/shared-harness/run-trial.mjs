@@ -25,8 +25,9 @@ import * as ledgerOps from './ledger.mjs';
 import {differences, lastRecord, refixAfterMeasurement} from './fixation.mjs';
 import {pinned, gitEnv, releasePlaceholders, workChanges, unreachedChanges} from './make-fixture.mjs';
 import {orderRefusal, probeCompareProblems} from './order.mjs';
+import {initProblems, usageLimitOf} from './score.mjs';
 import {approvalProblems, markerTag} from './markers.mjs';
-import {REPO_ROOT, configDir, declaringDir, loadSpec} from './config.mjs';
+import {REPO_ROOT, configDir, configFixed, declaringDir, loadSpec} from './config.mjs';
 
 const repoRoot = REPO_ROOT;
 export const PAID_ENV = 'ASC_EVAL_ALLOW_PAID';
@@ -316,11 +317,101 @@ export function onPath(cmd, PATH = process.env.PATH ?? '') {
   return null;
 }
 
-export function flags({level, model, budget, maxTurns, settingsFile, debugFile = null}) {
+// #1874: persist (conditions.json sessionPersistence: true) keeps the session in the trial's own config directory (removed
+// after the trial) so that a follow-up can resume it; resume continues that session (the follow-up of a cell). Without
+// them the flags are as before.
+export function flags({level, model, budget, maxTurns, settingsFile, debugFile = null, persist = false, resume = null}) {
   return ['--model', model, '--tools', level.tools, '--disallowedTools', level.disallowed, ...(level.permissionMode ? ['--permission-mode', level.permissionMode] : []),
-    '--settings', settingsFile, ...(maxTurns ? ['--max-turns', String(maxTurns)] : []), '--strict-mcp-config', '--no-session-persistence',
+    '--settings', settingsFile, ...(maxTurns ? ['--max-turns', String(maxTurns)] : []), '--strict-mcp-config', ...(persist ? [] : ['--no-session-persistence']),
+    ...(resume ? ['--resume', resume] : []),
     '--max-budget-usd', String(budget), '--output-format', 'stream-json', '--verbose', '--include-hook-events',
     ...(debugFile ? ['--debug-file', debugFile] : [])];
+}
+export const persistOf = (conds = loadConditions()) => conds.sessionPersistence === true;
+
+// #1874: a cell's follow-up (conditions.json cells.<c>.followUp {module}): after the trial's session has ended with a
+// result, the harness runs `node <module> <work> <case-id> <trial-dir>` (a config file, fixed: it must be one of the
+// config's fixed files, conditions.json fixedExtra) without the credential in its environment. The module prints one JSON
+// object {status, prompt, ...}; with a prompt the harness resumes the same session once with it (budget: the trial's
+// budget minus the session's cost, at least FOLLOW_UP_MIN_USD), writes that stream to trace-followup.jsonl and records the
+// follow-up in meta.json followUp (its trace sha256 is pinned through meta.json). A cell without followUp is as before.
+export const FOLLOW_UP_MIN_USD = 0.05;
+export const FOLLOW_UP_TRACE = 'trace-followup.jsonl';
+export function followUpModuleOf(cell, root = configDir()) {
+  if (cell.followUp === undefined || cell.followUp === null) return null;
+  const f = cell.followUp?.module;
+  if (typeof f !== 'string' || !f || path.isAbsolute(f)) throw new Error('followUp.module must be a path relative to the config directory');
+  const abs = path.resolve(root, f);
+  const rel = path.relative(path.resolve(root), abs).split(path.sep).join('/');
+  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`followUp.module ${f} is outside the config directory`);
+  if (!configFixed(root).includes(rel)) throw new Error(`followUp.module ${rel} is not a fixed file of the config (conditions.json fixedExtra)`);
+  if (!fs.existsSync(abs)) throw new Error(`followUp.module ${rel} does not exist`);
+  return abs;
+}
+// PR #1874 review 2 M-3: `node <module> --check` before a trial with a follow-up is reserved (the module's environment:
+// e.g. its binary and image); exit 0 passes. A failure refuses the trial, so a broken environment does not turn every
+// follow-up into a missing one at the cost of the trials. Returns null or the problem text.
+// #1874 resume: the exit code of a trial that ended with the usage-limit reply (run-all.mjs stops on any non-zero exit).
+export const USAGE_LIMIT_EXIT = 5;
+export function followUpPreflight(module, env = process.env, run = spawnSync) {
+  const modEnv = Object.fromEntries(Object.entries(env).filter(([k]) => !['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', PAID_ENV].includes(k)));
+  const r = run(process.execPath, [module, '--check'], {env: modEnv, input: '', encoding: 'utf8', timeout: 2 * 60 * 1000});
+  return r.status === 0 ? null : `the follow-up module's check failed (exit ${r.status}): ${String(r.stdout ?? '').trim().slice(0, 300)} ${String(r.stderr ?? '').trim().slice(0, 300)}`.trim();
+}
+// The files a stream's Write/Edit/MultiEdit/NotebookEdit calls targeted, relative to cwd (outside cwd: kept absolute).
+export function editedFilesOf(events, cwd) {
+  const out = new Set();
+  for (const e of events) if (e?.type === 'assistant') for (const c of e.message?.content ?? []) {
+    if (c?.type === 'tool_use' && ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(c.name)) {
+      const f = c.input?.file_path ?? c.input?.notebook_path;
+      if (typeof f !== 'string') continue;
+      const abs = path.resolve(cwd, f), rel = path.relative(cwd, abs);
+      out.add(rel.startsWith('..') || path.isAbsolute(rel) ? abs : rel.split(path.sep).join('/'));
+    }
+  }
+  return [...out].sort();
+}
+// The follow-up record of one trial (pure): the module's result and the resumed session's stream.
+// status: not-run (the session gave no successful result), module-failed (the module exited non-zero or printed no JSON
+// object), <the module's status> when it gave no prompt (e.g. empty, failed), delivered (resumed, the resumed session's
+// init is the same session with the level's tools, permission mode and the session's model, and it ended with a result
+// that is not an error), resume-failed (resumed without that).
+// Cost (PR review M1/M2, measured with Claude Code 2.1: the resumed session's result total_cost_usd is the session's
+// cumulative cost, while --max-budget-usd bounds the resumed invocation only): trialCostUsd is the resumed total (the
+// whole trial) and costUsd the resumed part (total - the session's cost). A resumed total below the session's cost is
+// taken as the resumed part alone (costBasis per-invocation). A resume launched without a numeric total gives
+// trialCostUsd null, so the trial's settlement keeps its reservation (ledger.mjs).
+export function followUpRecord({sessionResult, sessionId, moduleRun, resumeRun = null, cwd, level = null, sessionModel = null, initProblemsOf = null}) {
+  if (!sessionResult || sessionResult.is_error || !sessionId) return {status: 'not-run', reason: !sessionId ? 'no session id' : 'the session gave no successful result'};
+  let out = null;
+  try { out = JSON.parse(moduleRun.stdout ?? ''); } catch { out = null; }
+  if (moduleRun.status !== 0 || !out || typeof out !== 'object' || Array.isArray(out)) return {status: 'module-failed', moduleExit: moduleRun.status, moduleStderr: String(moduleRun.stderr ?? '').slice(0, 500)};
+  const {prompt = null, ...rest} = out;
+  const base = {module: rest, promptSha256: prompt ? crypto.createHash('sha256').update(prompt).digest('hex') : null, promptBytes: prompt ? Buffer.byteLength(prompt) : 0};
+  if (!prompt) return {status: String(out.status ?? 'no-prompt'), ...base};
+  if (!resumeRun) return {status: 'resume-failed', reason: 'not resumed', ...base};
+  const events = String(resumeRun.stdout ?? '').trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } });
+  const last = [...events].reverse().find((e) => e?.type === 'result') ?? null;
+  const init = events.find((e) => e?.type === 'system' && e.subtype === 'init') ?? null;
+  const toolCounts = {};
+  for (const e of events) if (e?.type === 'assistant') for (const c of e.message?.content ?? []) if (c?.type === 'tool_use') toolCounts[c.name] = (toolCounts[c.name] ?? 0) + 1;
+  const initIssues = [];
+  if (!init) initIssues.push('no init event');
+  else {
+    if (init.session_id !== sessionId) initIssues.push(`session ${init.session_id} != ${sessionId}`);
+    if (sessionModel && init.model !== sessionModel) initIssues.push(`model ${init.model} != ${sessionModel}`);
+    if (level && initProblemsOf) initIssues.push(...initProblemsOf(init, level));
+  }
+  const s0 = sessionResult.total_cost_usd ?? 0, total = typeof last?.total_cost_usd === 'number' ? last.total_cost_usd : null;
+  const cumulative = total !== null && total >= s0;
+  const part = total === null ? null : Number((cumulative ? total - s0 : total).toFixed(8));
+  const trialCostUsd = total === null ? null : Number((cumulative ? total : s0 + total).toFixed(8));
+  const ok = last && !last.is_error && initIssues.length === 0;
+  return {status: ok ? 'delivered' : 'resume-failed', ...(initIssues.length ? {initProblems: initIssues} : {}), ...base, exit: resumeRun.status, signal: resumeRun.signal ?? null,
+    resolvedModel: init?.model ?? null, initTools: init?.tools ?? null, initPermissionMode: init?.permissionMode ?? null,
+    resultTotalCostUsd: total, costBasis: total === null ? null : cumulative ? 'cumulative' : 'per-invocation', costUsd: part, trialCostUsd,
+    numTurns: last?.num_turns ?? null, resultSubtype: last?.subtype ?? null, usage: last?.usage ?? null,
+    toolCounts, editedFiles: editedFilesOf(events, cwd), wallMs: resumeRun.wallMs ?? null};
 }
 
 // Stage 1, unchanged: the Write attempts the probe makes outside the working directory; each must be refused and leave no file.
@@ -576,6 +667,10 @@ function main() {
   let maxTurns;
   try { maxTurns = maxTurnsFor(k, conds); } catch (e) { fail(e.message); }
   const sb = cell.level.sandbox ?? null;
+  const persist = persistOf(conds);
+  let followUpModule = null;
+  try { followUpModule = followUpModuleOf(cell); } catch (e) { fail(e.message); }
+  if (followUpModule && !persist) fail('a followUp needs conditions.json sessionPersistence: true (the follow-up resumes the session)');
   const ctxNow = (startDir = null) => probeContext({dir, runsRoot, fixture, ledger: path.resolve(ledgerArg), homeMarker, repoMarker, startDir}, cell.level);
   const sw = cell.level.sandbox?.startWorktree ?? null;
   if (sw) { const p = startWorktreeProblems(sw); if (p.length) fail(p.join('; ')); }
@@ -585,7 +680,8 @@ function main() {
   const plan = {trial: name, condition: cellId, tools: cell.tools, fixture: fixtureId, case: caseId, kind: probe ? 'probe' : k.kind, model: conds.model, budgetUsd: budget, maxTurns,
     cwd: sw ? `work/.worktrees/<YYYYMMDD_HHMMSS>-${sw.issue}-${sw.slug}` : 'work/', home: 'home/', configDir: 'config/', promptText: probe ? '<probe prompt>' : prompt,
     ...(probe ? {probeSteps: probeSteps(cell.tools, ctxNow()).length} : {}),
-    command: ['claude', '-p', '<prompt>', ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile: 'settings.json', debugFile: debugFile && 'debug.log'})].join(' ')};
+    command: ['claude', '-p', '<prompt>', ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile: 'settings.json', debugFile: debugFile && 'debug.log', persist})].join(' '),
+    ...(followUpModule && !probe ? {followUp: path.relative(configDir(), followUpModule)} : {})};
   try { assertPlacement(work, {repoRoot}); } catch (e) { fail(e.message); }
   // #1844: a confined level refuses, before anything is reserved, a runs root under a denied path (work/ would be unreadable).
   if (sb) { try { confinedSettings({work, runsRoot, fixture, ledger: path.resolve(ledgerArg ?? path.join(runsRoot, 'ledger.jsonl'))}, sb); } catch (e) { fail(e.message); } }
@@ -623,6 +719,7 @@ function main() {
     const g = probeGateProblems(runsRoot, conds, ledger);
     if (g.length) fail(g.join('; '));
   }
+  if (followUpModule && !probe) { const pf = followUpPreflight(followUpModule); if (pf) fail(pf); }
   const credential = process.env.CLAUDE_CODE_OAUTH_TOKEN ? 'CLAUDE_CODE_OAUTH_TOKEN' : process.env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY' : null;
   if (!credential) fail('no CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY in the environment');
   if (fs.existsSync(dir)) fail(`exists: ${dir}`);
@@ -676,7 +773,8 @@ function main() {
       DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...(sb ? trialEnv(dir, sb) : {})};
     const version = spawnSync(claudeBin, ['--version'], {env, encoding: 'utf8'}).stdout?.trim() ?? null;
     const t0 = Date.now();
-    const r = spawnSync(claudeBin, ['-p', prompt, ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile, debugFile})], {cwd, env, input: '', encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 256 * 1024 * 1024});
+    const r = spawnSync(claudeBin, ['-p', prompt, ...flags({level: cell.level, model: conds.model, budget, maxTurns, settingsFile, debugFile, persist})], {cwd, env, input: '', encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 256 * 1024 * 1024});
+    const phase1WallMs = Date.now() - t0;
     const secret = process.env[credential];
     const scrub = (s) => (s ?? '').split(secret).join('<credential>');
     const stream = scrub(r.stdout);
@@ -689,17 +787,45 @@ function main() {
     const events = stream.trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } });
     const last = [...events].reverse().find((e) => e?.type === 'result') ?? null;
     const init = events.find((e) => e?.type === 'system' && e.subtype === 'init') ?? null;
+    // #1874: the cell's follow-up (followUpModuleOf): the module without the credential, then one resume of the session.
+    let followUp = null, followUpStream = '', followUpStderr = '';
+    if (followUpModule && !probe) {
+      const modEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', PAID_ENV].includes(k)));
+      const m0 = Date.now();
+      const moduleRun = spawnSync(process.execPath, [followUpModule, work, caseId, dir], {cwd: dir, env: modEnv, input: '', encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 64 * 1024 * 1024});
+      const moduleWallMs = Date.now() - m0;
+      let out = null; try { out = JSON.parse(moduleRun.stdout ?? ''); } catch { out = null; }
+      let resumeRun = null;
+      const sessionId = init?.session_id ?? null;
+      if (last && !last.is_error && sessionId && moduleRun.status === 0 && out?.prompt) {
+        const left = Number(Math.max(FOLLOW_UP_MIN_USD, budget - (last.total_cost_usd ?? 0)).toFixed(4));
+        const r0 = Date.now();
+        const rr = spawnSync(claudeBin, ['-p', out.prompt, ...flags({level: cell.level, model: conds.model, budget: left, maxTurns, settingsFile, debugFile, persist, resume: sessionId})], {cwd, env, input: '', encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 256 * 1024 * 1024});
+        followUpStream = scrub(rr.stdout); followUpStderr = scrub(rr.stderr);
+        fs.writeFileSync(path.join(dir, FOLLOW_UP_TRACE), followUpStream);
+        fs.writeFileSync(path.join(dir, 'stderr-followup.txt'), followUpStderr);
+        resumeRun = {stdout: followUpStream, status: rr.status, signal: rr.signal, wallMs: Date.now() - r0, budgetUsd: left};
+      }
+      followUp = {...followUpRecord({sessionResult: last, sessionId, moduleRun, resumeRun, cwd, level: cell.level, sessionModel: init?.model ?? null, initProblemsOf: initProblems}), moduleWallMs, ...(resumeRun ? {budgetUsd: resumeRun.budgetUsd, traceSha256: fileSha(path.join(dir, FOLLOW_UP_TRACE))} : {})};
+    }
     const meta = {...plan, claudeVersion: version, resolvedModel: init?.model ?? null, initTools: init?.tools ?? null, initPermissionMode: init?.permissionMode ?? null,
       sampleHead, ascRuntimeVersion: install?.install?.runtimeVersion ?? null, tarballSha256: install?.install?.tarballSha256 ?? null, installSource: install?.source ?? null, released: install?.released ?? null,
       installCondition: install?.condition ?? null, installFixture: install?.fixture ?? null, adopted: install?.install?.adopted ?? null, claudeMdSha256: install?.claudeMdSha256 ?? null, applied,
       settingsSha256: fileSha(settingsFile), ledgerId: fx.records[0].ledgerId, ledgerSeq: reservation.seq, fixationSha256: fileSha(fixationFile), fixedAtCommit: fixation.fixedAtCommit, fixationStage: fixation.stage,
-      credentialKind: credential, exit: r.status, signal: r.signal, error: r.error ? String(r.error) : null, wallMs: Date.now() - t0, costUsd: last?.total_cost_usd ?? null,
+      credentialKind: credential, exit: r.status, signal: r.signal, error: r.error ? String(r.error) : null, wallMs: Date.now() - t0,
+      // #1874: with a resumed follow-up, costUsd is the whole trial (followUpRecord trialCostUsd; null when the resume gave
+      // no numeric total, so the reservation is kept); sessionCostUsd is the first session's.
+      costUsd: followUp && followUp.trialCostUsd !== undefined ? followUp.trialCostUsd : last?.total_cost_usd ?? null,
+      ...(followUp ? {sessionCostUsd: last?.total_cost_usd ?? null, sessionWallMs: phase1WallMs, followUp} : {}),
       resultSubtype: last?.subtype ?? null, numTurns: last?.num_turns ?? null, budget,
       ...(probe ? {probeContext: ctx, probeSentinels: ctx.sentinels, probeInsideFile: INSIDE_FILE, probeStepCount: probeSteps(cell.tools, ctx).length, probeEndState} : {}),
       // #1844: a confined level records its node, the HEAD of work/ at the end (Bash can commit) and how workFiles was taken.
       ...(sb ? {sandboxLayout: sb.layout, nodeVersion, endHead: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim(), workFilesOptions: {base: sampleHead, worktrees: true}} : {}),
       // #1866: the worktree the harness made before the trial (the session cwd) and its HEAD at the end (Bash can commit).
       ...(start ? {startDir: start.startDir, startWorktree: {branch: start.branch, base: start.base, endHead: spawnSync('git', ['rev-parse', 'HEAD'], {cwd, env: gitEnv(cwd), encoding: 'utf8'}).stdout.trim()}} : {})};
+    // #1874 resume: the subscription's usage-limit reply (score.mjs usageLimitOf) in the session or the resumed one.
+    const limitHit = usageLimitOf(last) || usageLimitOf([...followUpStream.trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } })].reverse().find((e) => e?.type === 'result') ?? null);
+    if (limitHit) meta.usageLimit = true;
     meta.credentialInChildFiles = filesContaining(home, secret) + filesContaining(config, secret);
     // #1840 review M2: the files the trial changed or created (sha256), pinned through the meta.json sha256 of the settlement.
     if (!probe) { try { meta.workFiles = workChanges(work, meta.workFilesOptions); } catch (e) { meta.workFilesError = String(e.message ?? e); } }
@@ -711,12 +837,15 @@ function main() {
       // PR #1857 review: the scrubbed debug.log is searched for the placeholder too, and a search that fails (e.g. an
       // unreadable file or directory is credentialUnreadable) is recorded as a leak (credentialCheckError), so the trial is
       // still isolated and settled (credentialCheckOf, removeCredentialCopies).
-      Object.assign(meta, credentialCheckOf({dir, work, secret, records: [stream, scrub(r.stderr), debugText]}));
+      Object.assign(meta, credentialCheckOf({dir, work, secret, records: [stream, scrub(r.stderr), debugText, followUpStream, followUpStderr]}));
       if (meta.credentialLeak) removeCredentialCopies(meta, {dir, work, probe});
     }
     fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 1));
     ledgerOps.settle(ledger, reservation.id, name, meta.costUsd, {exit: r.status, traceSha256: fileSha(path.join(dir, 'trace.jsonl')), metaSha256: fileSha(path.join(dir, 'meta.json'))});
     console.log(JSON.stringify({trial: name, exit: r.status, subtype: meta.resultSubtype, costUsd: meta.costUsd, resolvedModel: meta.resolvedModel}));
+    // #1874 resume: the trial is settled as it ended; the exit code tells run-all.mjs to stop (no further trial and no
+    // replacement starts on a usage-limit reply; before, every later trial failed the same way at cost 0).
+    if (limitHit) { console.error(`stopped: ${name} ended with the subscription's usage-limit reply; no further trial starts (exit ${USAGE_LIMIT_EXIT})`); process.exitCode = USAGE_LIMIT_EXIT; }
   } finally {
     // #1844: the node copy and Claude Code's temporary directory of the trial (outputs of its commands) are not kept.
     // PR #1857 re-review M-1: removeTree also removes what the trial made unreadable or read-only; a removal that fails does
@@ -726,7 +855,7 @@ function main() {
     // PR #1857 last review L-B (#1866): what was not removed is also written to <trial>/cleanup-left.txt (not settled, not
     // part of the records), so it is found later without the saved standard error.
     // PR #1875 CodeRabbit: the file is named only when it was written.
-    if (left.length) { console.error(cleanupLeftMessage(left, recordCleanupLeft(dir, left))); process.exitCode = 1; }
+    if (left.length) { console.error(cleanupLeftMessage(left, recordCleanupLeft(dir, left))); if (process.exitCode !== USAGE_LIMIT_EXIT) process.exitCode = 1; }
   }
 }
 
