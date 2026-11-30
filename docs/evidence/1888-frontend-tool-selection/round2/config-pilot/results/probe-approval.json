@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-01",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/1888#issuecomment-7288914721",
+ "note": "第2回は第1回と同じ手順（目印のfileをHOMEとrepositoryに一時的に置き、確認の後に消すprobe、認証のtoken file ~/.config/asc-eval/claude-oauth-token。中身は読まず、pathから環境変数で渡すだけ）をそのまま使う。その手順はownerが2026-11-30に#1888の評価について承認した（Issue #1888のcomment 7261173377、決定の記録はcomment 7261170129の6）。ownerは2026-12-01の会話（「全て推奨で」）で第2回の測定を決め、進行役がcomment 7288914721に記録した（第1回の承認をそのまま使うことを含む）。目印の名前はmarkerTag 1888（第1回と同じ。asc1888-home-marker.txt、asc1888-repo-marker.txt）。#1930の測り直しと同じく、先の承認を同じ手順の再測定に使う記録で、新しい承認を作るものではない。有料の実行（ASC_EVAL_ALLOW_PAID=1）の許可そのものではない（有料の実行と上限は2026-12-01の決定と../conditions.jsonのbudget）。"
+}

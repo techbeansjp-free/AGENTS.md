@@ -1,0 +1,43 @@
+{
+ "extends": "../config",
+ "stage": "round 2 pilot: probe + c1, c2 x A, K x 1 (cost and reads only; not used for the verdict)",
+ "runs": 1,
+ "note": "NOT FIXED. The pilot of round 2 (../EVAL_PLAN.md), as round 1 ../../config-pilot: the probe and the first 4 planned trials (run-order.json limit 4). Same cases, fixtures, level and conditions as ../config (extends, which extends ../../config). Its results give the cost and whether K reads the reference; they are not used for the verdict.",
+ "runsNote": "One rep; run-order.json limit 4 plans A-c1-1, K-c1-1, K-c2-1, A-c2-1.",
+ "budget": {
+  "ownerCapUsd": 6.5,
+  "ownerCapNote": "Executor decision under the owner rule of 2026-11-29 (round 2, owner decision 2026-12-01, comment 7288914721): round 1 pilot cost 3.45 USD (probe 0.42 + 4 trials 3.03). Cap 6.5 USD so that the 4th trial is not refused by the 2 USD reservation.",
+  "capUsd": 6.5,
+  "priorSpend": null,
+  "safetyMarginUsd": 0.5,
+  "askOwnerUsd": null,
+  "askOwnerNote": "No ask line in the pilot (the stop line 6.0 stops it).",
+  "perTrialUsd": 2,
+  "probeUsd": 0.5,
+  "plan": {
+   "perKindUsd": {
+    "ui": 0.8,
+    "api": 0.4
+   },
+   "probeUsd": 0.45
+  },
+  "expect": {
+   "perKindUsd": {
+    "ui": 0.65,
+    "api": 0.3
+   },
+   "probeUsd": 0.42,
+   "perKindInputTokens": {
+    "ui": 900000,
+    "api": 400000
+   },
+   "probeInputTokens": 1600000,
+   "perKindOutputTokens": {
+    "ui": 20000,
+    "api": 8000
+   },
+   "probeOutputTokens": 14000
+  },
+  "note": "MEASURED IN ROUND 1: pilot trials 0.62-0.68 USD, probe 0.42 USD. Expected about 3.0 USD, plan about 3.7 USD."
+ }
+}
