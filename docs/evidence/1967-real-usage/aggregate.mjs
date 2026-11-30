@@ -26,7 +26,12 @@ const SKILL_DOC_BASH = /SKILL\.md|\/references\/[^\s/]+\.md/;
 // A gh command at the start of the command line or after a separator (not inside a grep pattern or a quoted text).
 const GH = '(?:^|[;&|(\\n]\\s*|\\bthen\\s+|\\bdo\\s+)gh\\s+(?:(?:-R|--repo)\\s+\\S+\\s+)?';
 export const GH_MERGE = new RegExp(`${GH}pr\\s+merge\\b(?![^\\n;&|]*--help)`);
-const GH_PR_NUM = new RegExp(`${GH}pr\\s+(?:merge|view|checks|diff|ready|edit|comment|review)\\s+#?(\\d{3,5})\\b`);
+// The text a shell would run as commands: the contents of quoted strings are blanked (CodeRabbit PR #1968), so a gh
+// call written inside a quoted argument is not a call. Keyword checks inside a quoted query (reviewThreads) use the
+// command as it is.
+export const unquote = (cmd) => String(cmd).replace(/'[^']*'/g, "''").replace(/"(?:\\.|[^"\\])*"/g, '""');
+// The PR number of the first gh pr <op> call in a command (op: merge, checks, ...), from the unquoted text.
+const prNumOf = (cmd, op) => new RegExp(`${GH}pr\\s+${op}\\s+#?(\\d{3,5})\\b`).exec(unquote(cmd))?.[1] ?? null;
 const REVIEW_BASH = /(^|[\s;&|(])(host-session)\b|asc-v05\.mjs\s+host-session/;
 const BASH_STEPS = [
   ['merge', GH_MERGE],
@@ -57,7 +62,7 @@ export function stepOfUse(u, state = {}) {
   if (name === 'Skill') return 'rules';
   if (name === 'Bash') {
     const cmd = String(u.input?.command ?? '');
-    for (const [id, re] of BASH_STEPS) if (re.test(cmd)) return id === 'merge-check' && state.merged && POST_MERGE_BASH.test(cmd) ? 'post-merge' : id;
+    for (const [id, re] of BASH_STEPS) if (re.test(id === 'merge' ? unquote(cmd) : cmd)) return id === 'merge-check' && state.merged && POST_MERGE_BASH.test(cmd) ? 'post-merge' : id;
     if (state.merged && POST_MERGE_BASH.test(cmd)) return 'post-merge';
     if (/(^|[\s;&|(])git\s/.test(cmd)) return 'git';
     return 'bash';
@@ -222,7 +227,7 @@ export function aggregateSession(s, {units, pricing, prMap, fixedIssue = null, s
         else { p.unit.bySteps[p.step] ??= blank(); p.unit.bySteps[p.step].toolMs += dt; p.unit.byRole[s.role] ??= blank(); p.unit.byRole[s.role].toolMs += dt; }
         if (p.step === 'wait') p.unit.waits.waitTool += dt;
         const out = textOf(r.content);
-        if (p.ciCheck) p.unit.quality.ciFailedChecks += (out.match(/^\S.*\t(fail|failure)\t/gm) ?? []).length;
+        if (p.ciUnit) p.ciUnit.quality.ciFailedChecks += (out.match(/^\S.*\t(fail|failure)\t/gm) ?? []).length;
         pendingTool.delete(r.tool_use_id);
       }
       prevT = e.t; continue;
@@ -254,22 +259,25 @@ export function aggregateSession(s, {units, pricing, prMap, fixedIssue = null, s
       const st = fixedStep ?? stepOfUse(u, state);
       // An eval trial's commands act on its fixture (a fake GitHub), not on the Issue's PR: no quality signal from them.
       const cmd = u.name === 'Bash' && s.role !== 'eval' ? String(u.input?.command ?? '') : '';
-      // A merge or a check on a PR counts for the Issue of the PR's branch (prMap) over the session's Issue.
-      const prIssue = prMap[GH_PR_NUM.exec(cmd)?.[1]] ?? null;
-      const qu = prIssue ? unitOf(units, prIssue) : unit;
-      const q = qu.quality, qmk = markOf(marks, qu.issue), qsk = markOf(seen, qu.issue);
-      const beforeMerge = qmk.mergeAt !== null && m.end <= qmk.mergeAt;
-      const afterMerge = qmk.mergeAt !== null && m.start > qmk.mergeAt;
-      if (st === 'merge') { q.mergeCalls++; qsk.mergeAt = minT(qsk.mergeAt, m.end); if (/--match-head-commit/.test(cmd)) q.mergeWithMatchHead++; }
-      if (new RegExp(`${GH}api\\s+graphql\\b`).test(cmd) && /reviewThreads/.test(cmd)) { q.threadQueries++; if (beforeMerge) q.threadQueryBeforeMerge = true; }
-      if (new RegExp(`${GH}search\\s+issues\\b`).test(cmd) && /asc-merge-grant-revoked/.test(cmd)) { q.revocationSearches++; if (beforeMerge) q.revocationBeforeMerge = true; }
-      if (afterMerge && /(^|[;&|(\n]\s*)git(\s+-C\s+\S+)?\s+worktree\s+remove\b/.test(cmd)) q.worktreeRemoveAfterMerge = true;
-      if (afterMerge && /(^|[;&|(\n]\s*)git(\s+-C\s+\S+)?\s+(pull|merge)\b[^;&|\n]*--ff-only/.test(cmd)) q.ffSyncAfterMerge = true;
-      if (new RegExp(`${GH}pr\\s+create\\b`).test(cmd)) q.prCreate++;
-      if (new RegExp(`${GH}run\\s+rerun\\b`).test(cmd)) q.ciReruns++;
-      if (st === 'fix' && state.reviewed) q.fixAfterReview++;
+      const run = unquote(cmd);
+      // A merge, a check or a thread query on a PR counts for the Issue of that PR's branch (prMap) over the session's
+      // Issue; each signal takes the PR number of its own call (CodeRabbit PR #1968).
+      const target = (n) => (n && prMap[n] ? unitOf(units, prMap[n]) : unit);
+      const at = (qu) => { const qmk = markOf(marks, qu.issue); return {q: qu.quality, qsk: markOf(seen, qu.issue), before: qmk.mergeAt !== null && m.end <= qmk.mergeAt, after: qmk.mergeAt !== null && m.start > qmk.mergeAt}; };
+      if (st === 'merge') { const x = at(target(prNumOf(cmd, 'merge'))); x.q.mergeCalls++; x.qsk.mergeAt = minT(x.qsk.mergeAt, m.end); if (/--match-head-commit/.test(run)) x.q.mergeWithMatchHead++; }
+      if (new RegExp(`${GH}api\\s+graphql\\b`).test(run) && /reviewThreads/.test(cmd)) { const x = at(target(/pullRequest\(number:\s*(\d{3,5})\)/.exec(cmd)?.[1])); x.q.threadQueries++; if (x.before) x.q.threadQueryBeforeMerge = true; }
+      const own = at(unit), q = own.q;
+      if (new RegExp(`${GH}search\\s+issues\\b`).test(run) && /asc-merge-grant-revoked/.test(cmd)) { q.revocationSearches++; if (own.before) q.revocationBeforeMerge = true; }
+      if (own.after && /(^|[;&|(\n]\s*)git(\s+-C\s+\S+)?\s+worktree\s+remove\b/.test(run)) q.worktreeRemoveAfterMerge = true;
+      if (own.after && /(^|[;&|(\n]\s*)git(\s+-C\s+\S+)?\s+(pull|merge)\b[^;&|\n]*--ff-only/.test(run)) q.ffSyncAfterMerge = true;
+      if (new RegExp(`${GH}pr\\s+create\\b`).test(run)) q.prCreate++;
+      if (new RegExp(`${GH}run\\s+rerun\\b`).test(run)) q.ciReruns++;
+      // Only an edit counts as a fix edit (an Agent launched to fix is in the fix step but edits nothing itself).
+      if (st === 'fix' && state.reviewed && ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(u.name)) q.fixAfterReview++;
       const waitKind = u.name === 'AskUserQuestion' ? 'askOwner' : (u.name === 'Agent' || u.name === 'Task' || (u.name === 'Bash' && REVIEW_BASH.test(cmd))) ? 'childTool' : null;
-      pendingTool.set(u.id, {t: m.end, step: st, unit, waitKind, ciCheck: new RegExp(`${GH}pr\\s+checks\\b`).test(cmd)});
+      const checks = new RegExp(`${GH}pr\\s+checks\\b`).test(run);
+      // The time stays with the session's Issue; the CI failure lines go to the Issue of the checked PR.
+      pendingTool.set(u.id, {t: m.end, step: st, unit, waitKind, ciUnit: checks ? target(prNumOf(cmd, 'checks')) : null});
     }
     if (m.stop === 'end_turn' || !m.uses.length) lastEnd = m.end;
     prevT = m.end;

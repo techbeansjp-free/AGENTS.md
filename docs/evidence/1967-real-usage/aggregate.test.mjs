@@ -106,7 +106,9 @@ test('fixture comparison: ASC step share of #1932 N and the N over O increment',
   assert.equal(r.incrementShareOfN, 0.5);
 });
 
-test('merge detection: only a gh command, not a search for its text or its help', () => {
+test('merge detection: only a gh command, not a search for its text, its help or a quoted text', () => {
+  assert.equal(stepOfUse(bash("printf '%s\\n' 'example; gh pr merge 2001 --merge'")), 'bash');
+  assert.equal(stepOfUse(bash('echo "a; gh pr merge 1" && ls')), 'bash');
   assert.ok(GH_MERGE.test('cd /x && gh pr merge 9 --merge --match-head-commit a'));
   assert.ok(GH_MERGE.test('gh -R o/r pr merge 9'));
   assert.ok(!GH_MERGE.test("rg 'gh pr merge' skills/"));
@@ -131,15 +133,18 @@ function fixture() {
     R('10:01', 'ag'),
     A('m2', '10:02', [{type: 'tool_use', id: 'mg', name: 'Bash', input: {command: 'gh pr merge 2001 --merge --match-head-commit abc'}}]),
     R('10:03', 'mg'),
-    A('m3', '10:04', [{type: 'text', text: 'done'}], 'end_turn'),
+    A('m3', '10:04', [{type: 'tool_use', id: 'fx', name: 'Agent', input: {description: '指摘の是正', prompt: 'fix'}}]),
+    R('10:04', 'fx'),
     U('10:05', 'PR 2003 も進める'),
-    A('m4', '10:06', [{type: 'tool_use', id: 'm3m', name: 'Bash', input: {command: 'gh pr ' + 'merge 2003 --merge --match-head-commit def'}}]),
+    A('m4', '10:06', [{type: 'tool_use', id: 'm3m', name: 'Bash', input: {command: 'gh pr view 2001 --json state; gh pr ' + 'merge 2003 --merge --match-head-commit def'}}]),
     R('10:07', 'm3m'),
   ]);
   w(path.join(root, key, 's1', 'subagents', 'agent-x.jsonl'), [
     U('00:02', 'do it'),
     A('x1', '00:03', [{type: 'tool_use', id: 'e1', name: 'Edit', input: {file_path: 'src/a.ts'}}]),
     R('00:04', 'e1'),
+    A('x2', '00:05', [{type: 'tool_use', id: 'c1', name: 'Bash', input: {command: 'gh pr checks 2001'}}]),
+    R('00:06', 'c1', 'linux\tfail\t1m'),
   ]);
   fs.writeFileSync(path.join(root, key, 's1', 'subagents', 'agent-x.meta.json'), JSON.stringify({description: '実装', agentType: 'general-purpose', toolUseId: 'ag', spawnDepth: 1}));
   w(path.join(root, `${key}--worktrees-20261130-000000-1001-a`, 'r1.jsonl'), [
@@ -165,7 +170,7 @@ test('sources, subagent attribution by its launch, eval trials apart, PR-number 
   const out = run({projects: root, repo, 'pr-map': prs});
   const row = (i) => out.issues.find((r) => r.issue === i);
   // The subagent had no Issue in its prompt: it goes to the Issue its parent was on (1001).
-  assert.equal(row('1001').byRole['subagent-work'].msgs, 1);
+  assert.equal(row('1001').byRole['subagent-work'].msgs, 2);
   assert.equal(row('1001').bySteps.implement.msgs, 1);
   // The eval trial read AGENTS.md, but its messages are eval-trial, not rules (not in the ASC share).
   assert.equal(row('1003').bySteps['eval-trial'].msgs, 2);
@@ -186,6 +191,11 @@ test('sources, subagent attribution by its launch, eval trials apart, PR-number 
   assert.equal(row('1001').waitsMinutes.childTool, 10);
   assert.equal(row('1001').byRole.main.toolMin, 0);
   assert.equal(row('1001').quality.reviewSessions, 1);
+  // The merge in "view 2001; merge 2003" is 1003's; the failing check of PR 2001 is 1002's; the fix Agent is no edit.
+  assert.equal(row('1002').quality.mergeCalls, 1);
+  assert.equal(row('1002').quality.ciFailedCheckLines, 1);
+  assert.equal(row('1001').quality.ciFailedCheckLines, 0);
+  assert.equal(row('1001').quality.fixEditsAfterReview, 0);
   assert.deepEqual(row('1001').quality.findings, {High: 0, Medium: 1, Low: 1});
   fs.rmSync(root, {recursive: true, force: true});
 });
