@@ -1,0 +1,16 @@
+{
+ "stage": 2,
+ "trials": 24,
+ "judges": 20,
+ "costUsd": 5.5926278,
+ "priorSpendUsd": 0,
+ "renameCostUnknown": 24,
+ "trialCostUsd": 4.894559800000001,
+ "judgeCostUsd": 0.6980680000000001,
+ "judgeCalls": 20,
+ "tokens": 1723806,
+ "invalid": 0,
+ "missing": 0,
+ "costUnknown": 0,
+ "problems": []
+}
