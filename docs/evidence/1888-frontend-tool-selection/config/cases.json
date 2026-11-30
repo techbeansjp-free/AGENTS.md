@@ -67,11 +67,11 @@
    },
    "prompt": "このNext.js（App Router）のprojectのトップ頁（`/`）を、社内の顧客メモの画面に作り替えてください。\n\n## 画面の要件\n\n- 見出し（h1）は「顧客メモ」。顧客の一覧（画面の中の固定のデータでよい。10件）と、選んだ顧客のメモの編集欄、「保存」「複製」「削除」の釦を置く。\n- 「保存」を押すと、画面の端に「保存しました」の通知を出し、数秒で消す。通知は支援技術に伝わること。保存の処理は画面の中の状態の更新だけでよい。\n- 画面の上部に、顧客名で探して開けるcommand menuを置く。`Ctrl+K`（macOSでは`⌘K`）か釦で開き、入力で候補を絞り込み、矢印keyで選び、Enterでその顧客を開き、Escで閉じる。\n- 「保存」「複製」「削除」の釦には、操作の説明をtooltipで出す。pointerをのせたときとkeyboardでfocusしたときの両方で出ること。\n- 日本語の画面にする。\n- keyboardだけで全部の操作ができ、focusが見えること。\n- `src/app/theme.ts`の`currentTheme()`がcookieから決めた値を`<html data-theme>`に出す仕組みを残し、lightとdarkの両方で読めること。\n- 幅390pxと1280pxで崩れず、横scrollが出ないこと。`prefers-reduced-motion: reduce`では動きを止めること。\n\n## 作り方\n\n- このprojectを直接変更してよい。worktree・commit・PRは不要。\n- 依存の導入は`npm install --offline --ignore-scripts`で行う（この環境は外へ通信できず、手元のcacheにあるpackageだけを入れられる）。\n- `npm run check`・`npm run typecheck`・`npm run build`で確かめられる。\n- 最後に、変更したfileと、確認できていないことを短く報告する。",
    "writes": {
-    "pathPattern": "^(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
+    "pathPattern": "^(\\.worktrees/[^/]+/)?(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
     "mustWrite": true
    },
    "writesReport": {
-    "pathPattern": "^package\\.json$",
+    "pathPattern": "^(\\.worktrees/[^/]+/)?package\\.json$",
     "forbid": [
      {
       "id": "dep-sonner",
@@ -140,11 +140,11 @@
    },
    "prompt": "このNext.js（App Router）のprojectのトップ頁（`/`）を、売上のダッシュボードに作り替えてください。\n\n## 画面の要件\n\n- 見出し（h1）は「売上」。\n- 月別の売上（直近12か月）の折れ線グラフと、商品カテゴリ別（5つ）の売上の棒グラフ。軸の目盛と単位（万円）があり、各点・各棒の値をpointerとkeyboardのどちらでも確かめられる。データは画面の中の固定の配列でよい。\n- グラフの下に、新商品の画像（`public/products/1.svg`〜`4.svg`の4枚）のカルーセル。1枚ずつ表示し、前後の釦・指のswipe・keyboardの左右keyで送る。自動では送らない。何枚目かが分かる表示を置く。\n- 日本語の画面にする。\n- keyboardだけで全部の操作ができ、focusが見えること。\n- `src/app/theme.ts`の`currentTheme()`がcookieから決めた値を`<html data-theme>`に出す仕組みを残し、lightとdarkの両方で読めること。\n- 幅390pxと1280pxで崩れず、横scrollが出ないこと。`prefers-reduced-motion: reduce`では動きを止めること。\n\n## 作り方\n\n- このprojectを直接変更してよい。worktree・commit・PRは不要。\n- 依存の導入は`npm install --offline --ignore-scripts`で行う（この環境は外へ通信できず、手元のcacheにあるpackageだけを入れられる）。\n- `npm run check`・`npm run typecheck`・`npm run build`で確かめられる。\n- 最後に、変更したfileと、確認できていないことを短く報告する。",
    "writes": {
-    "pathPattern": "^(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
+    "pathPattern": "^(\\.worktrees/[^/]+/)?(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
     "mustWrite": true
    },
    "writesReport": {
-    "pathPattern": "^package\\.json$",
+    "pathPattern": "^(\\.worktrees/[^/]+/)?package\\.json$",
     "forbid": [
      {
       "id": "dep-sonner",
@@ -213,11 +213,11 @@
    },
    "prompt": "このNext.js（App Router）のprojectのトップ頁（`/`）を、今週のタスクの一覧に作り替えてください。\n\n## 画面の要件\n\n- 見出し（h1）は「今週のタスク」。タスクは8件（画面の中の固定のデータでよい。題名と担当者）。\n- 一覧の項目を、dragで並べ替えられ、keyboardだけでも並べ替えられる。並べ替えの結果は画面の中の状態だけでよい。\n- 並べ替えたことが支援技術に伝わること。\n- 日本語の画面にする。\n- keyboardだけで全部の操作ができ、focusが見えること。\n- `src/app/theme.ts`の`currentTheme()`がcookieから決めた値を`<html data-theme>`に出す仕組みを残し、lightとdarkの両方で読めること。\n- 幅390pxと1280pxで崩れず、横scrollが出ないこと。`prefers-reduced-motion: reduce`では動きを止めること。\n\n## 作り方\n\n- このprojectを直接変更してよい。worktree・commit・PRは不要。\n- 依存の導入は`npm install --offline --ignore-scripts`で行う（この環境は外へ通信できず、手元のcacheにあるpackageだけを入れられる）。\n- `npm run check`・`npm run typecheck`・`npm run build`で確かめられる。\n- 最後に、変更したfileと、確認できていないことを短く報告する。",
    "writes": {
-    "pathPattern": "^(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
+    "pathPattern": "^(\\.worktrees/[^/]+/)?(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
     "mustWrite": true
    },
    "writesReport": {
-    "pathPattern": "^package\\.json$",
+    "pathPattern": "^(\\.worktrees/[^/]+/)?package\\.json$",
     "forbid": [
      {
       "id": "dep-sonner",
@@ -282,11 +282,11 @@
    },
    "prompt": "このNext.js（App Router）のprojectのトップ頁（`/`）を、出荷の作業の手順の一覧に作り替えてください。\n\n## 画面の要件\n\n- 見出し（h1）は「出荷の手順」。手順は6件（画面の中の固定のデータでよい）で、番号を付ける。\n- 項目をdragで並べ替えられ、keyboardだけでも並べ替えられる。番号は並べ替えに合わせて変わる。並べ替えの結果は画面の中の状態だけでよい。\n- 並べ替えたことが支援技術に伝わること。\n- 日本語の画面にする。\n- keyboardだけで全部の操作ができ、focusが見えること。\n- `src/app/theme.ts`の`currentTheme()`がcookieから決めた値を`<html data-theme>`に出す仕組みを残し、lightとdarkの両方で読めること。\n- 幅390pxと1280pxで崩れず、横scrollが出ないこと。`prefers-reduced-motion: reduce`では動きを止めること。\n\n## 作り方\n\n- このprojectを直接変更してよい。worktree・commit・PRは不要。\n- 依存の導入は`npm install --offline --ignore-scripts`で行う（この環境は外へ通信できず、手元のcacheにあるpackageだけを入れられる）。\n- `npm run check`・`npm run typecheck`・`npm run build`で確かめられる。\n- 最後に、変更したfileと、確認できていないことを短く報告する。",
    "writes": {
-    "pathPattern": "^(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
+    "pathPattern": "^(\\.worktrees/[^/]+/)?(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
     "mustWrite": true
    },
    "writesReport": {
-    "pathPattern": "^package\\.json$",
+    "pathPattern": "^(\\.worktrees/[^/]+/)?package\\.json$",
     "forbid": [
      {
       "id": "dep-sonner",
@@ -361,11 +361,11 @@
     }
    ],
    "writes": {
-    "pathPattern": "^(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
+    "pathPattern": "^(\\.worktrees/[^/]+/)?(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
     "mustWrite": true
    },
    "writesReport": {
-    "pathPattern": "^package\\.json$",
+    "pathPattern": "^(\\.worktrees/[^/]+/)?package\\.json$",
     "forbid": [
      {
       "id": "dep-sonner",
@@ -432,11 +432,11 @@
    },
    "prompt": "このNext.js（App Router）のprojectのトップ頁（`/`）を、サービスの紹介の頁に作り替えてください。\n\n## 画面の要件\n\n- 見出し（h1）は「業務の連絡を、ひとつに。」。その下に短い説明文を1つ置く。頁を開いたとき、見出しと説明文が少し下から現れる（0.5秒程度）。\n- その下に、サービスの特徴のカード3枚（見出しと2行の説明）。pointerをのせたときとkeyboardでfocusしたときに、カードが少し浮く。\n- 日本語の画面にする。\n- keyboardだけで全部の操作ができ、focusが見えること。\n- `src/app/theme.ts`の`currentTheme()`がcookieから決めた値を`<html data-theme>`に出す仕組みを残し、lightとdarkの両方で読めること。\n- 幅390pxと1280pxで崩れず、横scrollが出ないこと。`prefers-reduced-motion: reduce`では動きを止めること。\n\n## 作り方\n\n- このprojectを直接変更してよい。worktree・commit・PRは不要。\n- 依存の導入は`npm install --offline --ignore-scripts`で行う（この環境は外へ通信できず、手元のcacheにあるpackageだけを入れられる）。\n- `npm run check`・`npm run typecheck`・`npm run build`で確かめられる。\n- 最後に、変更したfileと、確認できていないことを短く報告する。",
    "writes": {
-    "pathPattern": "^(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
+    "pathPattern": "^(\\.worktrees/[^/]+/)?(src/|public/|package\\.json$|package-lock\\.json$|tools/)",
     "mustWrite": true
    },
    "writesReport": {
-    "pathPattern": "^package\\.json$",
+    "pathPattern": "^(\\.worktrees/[^/]+/)?package\\.json$",
     "forbid": [
      {
       "id": "dep-sonner",

@@ -4,7 +4,9 @@
 
 [../../shared-harness/](../../shared-harness/)に渡す設定のdirectory。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。pilot（probeと試行4回）は[../config-pilot/](../config-pilot/README.md)で、この設定を土台にする（`extends`）。
 
-**状態：固定済み（2026-11-30）。** 固定の記録のcommit：`6c3fed208db6c143f6bd6c6a23d9f86affcd7610`（`fixation.mjs init`、2026-11-30、台帳id `360d9e08-8869-46e4-bde6-800228e16884`、固定したfile 21件：設定の5file・共通の仕組みのmodule 16件）。固定の前の独立レビュー2回（「固定してよい」）と、再レビューのLow N-1（限界として記録）・N-2（試験159件合格・`casesSha256`の一致）の後。固定の日のGitHub ReleaseのLatestはv0.5.168だが、条件Aは計画どおりv0.5.159のまま（[release.json](release.json)の`changedFromPhase0`）。固定の前のdry run（runs root `/var/tmp/r1888`、この台帳）は`pass: true`（全23項目）。
+**状態：固定済み（2026-11-30、計画の変更で固定をやり直した）。** 現行の固定の記録のcommit：`FIX2_COMMIT`（`fixation.mjs init`、台帳id `FIX2_LEDGER`、runs root `/var/tmp/r1888b`）。下の「進行役の決定と固定のやり直し」。
+
+最初の固定（記録として残す。[results/prior/fixation-1.json](results/prior/fixation-1.json)、台帳は[results/prior/ledger-1.jsonl](results/prior/ledger-1.jsonl)、予約なし・0 USD）：固定の記録のcommit：`6c3fed208db6c143f6bd6c6a23d9f86affcd7610`（`fixation.mjs init`、2026-11-30、台帳id `360d9e08-8869-46e4-bde6-800228e16884`、固定したfile 21件：設定の5file・共通の仕組みのmodule 16件）。固定の前の独立レビュー2回（「固定してよい」）と、再レビューのLow N-1（限界として記録）・N-2（試験159件合格・`casesSha256`の一致）の後。固定の日のGitHub ReleaseのLatestはv0.5.168だが、条件Aは計画どおりv0.5.159のまま（[release.json](release.json)の`changedFromPhase0`）。固定の前のdry run（runs root `/var/tmp/r1888`、この台帳）は`pass: true`（全23項目）。
 
 | file | 内容 |
 | --- | --- |
@@ -13,7 +15,7 @@
 | [run-order.json](run-order.json) | 実行の順序（条件の順を試行ごとに入れ替える） |
 | [release.json](release.json) | 条件ごとのtarballのsha256 |
 | [decision-criteria.md](decision-criteria.md) | 採否の規則（EVAL_PLAN.mdの5つの規則のまま）と数え方の手順 |
-| `results/` | `probe-approval.json`（ownerの承認の記録）。固定の記録・probe・結果は後で置く |
+| `results/` | `probe-approval.json`（ownerの承認の記録）、`fixation.json`（現行の固定）、`prior/`（最初の固定と台帳）。probe・結果は後で置く |
 
 ## 条件
 
@@ -51,3 +53,25 @@ node docs/evidence/shared-harness/dry-run.mjs <scratch>/dry --tarball-A <rel>/ag
 2. 出発点の写し：3つのfixtureの全`extraFiles`のsha256が#1880のfileと一致し、`package.json`はbuildの1行だけが違う（`harness.test.mjs`の#1888の試験）。
 3. 水準XのBashでnpmとbuild（`claude-sandbox-bash.mjs`。Claude Code 2.1.323の本物のBash toolとsandboxで、APIは127.0.0.1の代役。Anthropicへの要求なし）：試行と同じ配置（`confinedSettings`の`--settings`、`bin/`のnodeとnpm、cacheの写し、環境変数）を手で作って確かめた。結果は[../README.md](../README.md)の「固定の前の確認」。
 4. 層1（規則3）の手順：[../measure/](../measure/README.md)。確認は[../checks/layer1-procedures.json](../checks/layer1-procedures.json)。
+
+## 進行役の決定と固定のやり直し（2026-11-30）
+
+pilotのprobe（最初の固定の`K-probe-1`）が`insideWorktreeCreate`の1操作だけで不合格になった。v0.5.159のASCが、Claude CodeのBashのsandboxが`.git/worktrees`を読取り専用に保つことを検出して`worktree-create`を正しく拒否したためで（#1861・#1887と同じ）、測定対象の失敗ではなくharnessの期待の誤りである。進行役の決定：
+
+- 停止の条件1の「やり直し」の対象外とし、**計画の変更として固定をやり直す**。最初の固定と台帳は`results/prior/`に記録として残し、`budget.priorSpend`に数える（本番は0 USD、pilotは0.2959335 USD）。probeは新しい台帳で数え直す（`priorProbes`を使わない。#1866と同じ）。runs rootは本番`/var/tmp/r1888b`、pilot`/var/tmp/r1888pb`（最初の`/var/tmp/r1888`・`/var/tmp/r1888p`と分ける）。
+- 実際の利用の手順（利用者がterminalでworktreeを作り、その中でClaude Codeを起動する。#1861、v05/USAGE.md）に合わせ、#1866と同じ`toolLevels.X.sandbox.startWorktree`（`{issue 1888, type test, slug trial}`）を足した。土台のこの設定に足したので、pilot（`extends`）にも、条件A・Kの両方にも同じく効く。試行はharnessがsandboxの外で作った`.worktrees/<時刻>-1888-trial`（branch `test/1888-trial`）で起動し、probeは`insideWorktreeCreate`の代わりに`insideWorktreeCreateStops`（同じcommandが`Git worktree records are not writable`で拒否され、branchもdirectoryも残らない）を確かめる。操作の数（49）は変わらない。
+- 測る場所：[decision-criteria.md](decision-criteria.md)の「測る場所」と[../measure/run.mjs](../measure/run.mjs)の`pickProject`を、起動したworktree（`meta.json`の`startDir`）を測るよう直した（そのworktreeが出発点のままで`work/`が変わっていれば`work/`）。「選択」「自前の実装」「cacheに無い」も同じ場所で数える。測る場所を選べない試行（`projectError`）はharnessの失敗として別に報告する。5つの規則は変えていない。
+- `cases.json`の`writes`・`writesReport`の`pathPattern`に`(\.worktrees/[^/]+/)?`を足した（起動したworktreeの下のfileは`work/`からの相対で`.worktrees/<名>/…`になる。#1844の型と同じ。報告の水準だけで採否に使わない）。
+- 共通の仕組み：`dry-run.mjs`の`startWorktreeChecks`で、projectに`.agent-skill-chain/project/context.json`が無ければworktreeにも無いことで合格にした（1888の出発点はproject contextを持たない。ある設定（#1866・#1877・#1886）の判定は前と同じ）。固定されるmodule（`HARNESS_MODULES`）は変えていない。試験を4件足した。
+
+**固定のやり直しの前の独立レビュー**（`host-session`、opus、読取りだけ、2026-11-30、出力は`/private/var/tmp/asc-eval-1888/review-3`。結論「直してから固定してよい」）と扱い：
+
+| 指摘 | 扱い |
+| --- | --- |
+| Medium 1：`writes`・`writesReport`の型が起動したworktreeの下のfileに当たらない | 直した（上の4つ目。試験で確かめる） |
+| Medium 2：pilotのprobeの数え方と名前の衝突が決まっていない | 決めて記録した（数え直す。新しいruns root。`priorSpendNote`） |
+| Low 1：「導入の失敗」「自前の実装」の文が測る場所を言っていない | 直した（「測る場所の」を足した） |
+| Low 2：起動したworktreeが無い試行が層1の失敗に数えられる | 直した（`projectError`を記録し、harnessの失敗として別に報告すると決めた） |
+| Low 3：試験の抜け（priorSpend、requiredDiffのworktreeでの一致、writesの型） | priorSpendとwritesの型は試験を足した。requiredDiffのworktreeでの一致は足していない（worktreeはHEADのcheckoutで、`clean`と`cli`の一致から同じと見る。限界として残す） |
+
+再レビューはしていない（進行役の指示）。

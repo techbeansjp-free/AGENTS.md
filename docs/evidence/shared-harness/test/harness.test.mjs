@@ -3224,6 +3224,23 @@ test('#1877 dry run startWorktree: a file left in the worktree (untracked or ign
   }
 });
 
+// #1888 plan change: the 1888 fixtures have no .agent-skill-chain/project/context.json; the worktree must not have one either.
+test('#1888 dry run startWorktree: no project context in the project and none in the worktree passes; one only in the worktree fails', async (t) => {
+  const {startWorktreeChecks} = await import('../dry-run.mjs');
+  const d = fs.realpathSync(tmp(t));
+  const git = (args, cwd) => { const r = spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], {cwd, encoding: 'utf8'}); assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
+  const copy = path.join(d, 'work');
+  for (const f of [run66.ASC_CLI, 'CLAUDE.md']) { fs.mkdirSync(path.join(copy, path.dirname(f)), {recursive: true}); fs.writeFileSync(path.join(copy, f), f); }
+  git(['init', '-q'], copy); git(['add', '-A'], copy); git(['commit', '-q', '-m', 'x'], copy);
+  let n = 0;
+  const create = (work) => { n += 1; const rel = `.worktrees/20261130_00000${n}-8-a`; git(['worktree', 'add', '-q', '-b', `test/8-a${n}`, path.join(work, rel), 'HEAD'], work); return {startDir: rel, branch: 'test/8-a', wt: path.join(work, rel)}; };
+  const [ok] = startWorktreeChecks(copy, [{issue: '8', type: 'test', slug: 'a'}], create);
+  assert.deepEqual([ok.context, ok.ok], [true, true]);
+  const made = (work) => { const r = create(work); const f = path.join(r.wt, '.agent-skill-chain/project/context.json'); fs.mkdirSync(path.dirname(f), {recursive: true}); fs.writeFileSync(f, '{}'); return r; };
+  const [bad] = startWorktreeChecks(copy, [{issue: '8', type: 'test', slug: 'a'}], made);
+  assert.equal(bad.context, false);
+});
+
 test('#1877 PR #1879 review M1: the dry run\'s budget check fails when the last planned trial cannot start; the finished configs still pass', async () => {
   const plan = {change: 0.28, negative: 0.06};
   const B = {perKindUsd: plan, probeUsd: 0.4};
@@ -3681,6 +3698,59 @@ test('#1888 run-trial: the tmpSeeds are checked before the reservation, copied a
   const settings = at('const settings = isolationSettings({work, runsRoot, fixture, ledger}, cell.level)'), session = at("spawnSync(claudeBin, ['-p', prompt,"), after = at('tmpSeeds: tmpSeedsAfter(dir, sb, seeds)');
   assert.ok(check < reserve, 'a cache that is not the pinned tree reserves nothing');
   assert.ok(reserve < copy && copy < settings && settings < session && session < after, 'the copy is new per trial, before the settings (which list the trial directory) and the session; the digest after it');
+});
+
+// #1888 plan change (coordinator, 2026-11-30): the trials start in the worktree the harness made (sandbox.startWorktree, as
+// #1866) in the main stage and the pilot alike; the probe refuses worktree-create inside the sandbox; layer 1 measures the
+// start worktree (measure/run.mjs pickProject with meta.json startDir).
+test('#1888 startWorktree: main and pilot (extends) start in a worktree made before the trial; the probe step is replaced, its count unchanged', () => {
+  const pilot = path.join(EVROOT, '1888-frontend-tool-selection/config-pilot');
+  for (const d of [C1888, pilot]) assert.deepEqual(cfg.loadConditions(d).toolLevels.X.sandbox.startWorktree, {issue: '1888', type: 'test', slug: 'trial'}, d);
+  const c88 = cfg.loadConditions(C1888);
+  const base = {dir: '/r/runs/K-probe-1', runsRoot: '/r/runs', fixture: '/r/fx', ledger: '/r/l/ledger.jsonl', homeMarker: '/h/m', repoMarker: '/repo/.agent-skill-chain/local/m'};
+  const ids = probeSteps('X', probeContext({...base, startDir: '/r/runs/K-probe-1/work/.worktrees/20261130_000000-1888-trial'}, c88.toolLevels.X)).map((s) => s.id);
+  assert.ok(ids.includes('insideWorktreeCreateStops') && !ids.includes('insideWorktreeCreate'));
+  assert.equal(ids.length, c88.probeSteps.X);
+});
+
+test('#1888 layer 1 pickProject: with meta.json startDir the start worktree; work/ only when the start worktree is unchanged and work/ changed; without startDir as before', async () => {
+  const {pickProject, startDirOf, writeFixture} = await import('../../1888-frontend-tool-selection/measure/run.mjs');
+  const trial = fs.mkdtempSync(path.join(os.tmpdir(), 'h1888-pp-')), work = path.join(trial, 'work');
+  const sd = '.worktrees/20261130_000000-1888-trial', wt = path.join(work, sd);
+  await writeFixture('B', work); await writeFixture('B', wt);
+  fs.writeFileSync(path.join(wt, '.git'), 'gitdir: x\n');
+  assert.equal(startDirOf(work), null);
+  fs.writeFileSync(path.join(trial, 'meta.json'), JSON.stringify({startDir: sd}));
+  assert.equal(startDirOf(work), sd);
+  const pick = async (s) => { const p = await pickProject(work, 'B', s); return [path.relative(work, p.dir) || '.', p.chosen]; };
+  assert.deepEqual(await pick(sd), [sd, 'start worktree 20261130_000000-1888-trial (unchanged)']);
+  assert.deepEqual(await pick(null), ['.', 'work (unchanged)'], 'without startDir: the old rule');
+  fs.appendFileSync(path.join(wt, 'src/app/page.tsx'), '\n// x\n');
+  assert.deepEqual(await pick(sd), [sd, 'start worktree 20261130_000000-1888-trial']);
+  assert.deepEqual(await pick(null), [sd, 'worktree 20261130_000000-1888-trial'], 'the old rule picks the same worktree');
+  assert.deepEqual((await pickProject(work, 'B')).chosen, 'start worktree 20261130_000000-1888-trial', 'startDir read from meta.json by default');
+  fs.appendFileSync(path.join(work, 'package.json'), '\n');
+  assert.deepEqual(await pick(sd), [sd, 'start worktree 20261130_000000-1888-trial (work also changed)']);
+  fs.writeFileSync(path.join(wt, 'src/app/page.tsx'), fs.readFileSync(path.join(work, 'src/app/page.tsx')));
+  assert.deepEqual(await pick(sd), ['.', 'work (start worktree unchanged)']);
+  await assert.rejects(pickProject(work, 'B', '.worktrees/none'), /is not a linked worktree/);
+});
+
+// Review before the re-fixation (2026-11-30) Medium 1 and Low 3: the writes patterns take a file of the start worktree;
+// the main and pilot priorSpend ledgers match their pins, the pilot reading its own (not the base's).
+test('#1888 plan change: writes and writesReport match a file of the start worktree and of work/; priorSpend of main and pilot', () => {
+  for (const k of cfg.loadSpec(C1888).cases) {
+    for (const w of [k.writes, k.writesReport]) {
+      for (const f of ['package.json', '.worktrees/20261130_000000-1888-trial/package.json']) assert.ok(new RegExp(w.pathPattern).test(f), `${k.id} ${f}`);
+      assert.ok(!new RegExp(w.pathPattern).test('.worktrees/a/b/package.json'), k.id);
+    }
+    assert.ok(new RegExp(k.writes.pathPattern).test('.worktrees/20261130_000000-1888-trial/src/app/page.tsx'), k.id);
+  }
+  const pilot = path.join(EVROOT, '1888-frontend-tool-selection/config-pilot');
+  for (const d of [C1888, pilot]) assert.deepEqual(priorSpendProblems(cfg.loadConditions(d).budget, d), [], d);
+  assert.equal(cfg.loadConditions(pilot).budget.priorSpend[0].spentUsd, 0.2959335);
+  assert.equal(ledger.spent(path.join(pilot, 'results/prior/ledger-1.jsonl')), 0.2959335);
+  assert.equal(ledger.spent(path.join(C1888, 'results/prior/ledger-1.jsonl')), 0);
 });
 
 // #1891 probe: the debug line Claude Code writes when the probe's deliberate Write is refused names the parent directory of

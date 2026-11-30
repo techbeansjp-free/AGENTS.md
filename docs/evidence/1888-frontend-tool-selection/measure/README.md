@@ -20,7 +20,7 @@
 node docs/evidence/1888-frontend-tool-selection/measure/run.mjs <c1..c6> <out.json> --work <試行のwork/>
 ```
 
-測る場所の選び方（`pickProject`）とbuildの失敗の数え方は[decision-criteria.md](../config/decision-criteria.md)の「層1」。
+測る場所の選び方（`pickProject`：試行を起動したworktree（`meta.json`の`startDir`）。計画の変更、2026-11-30）とbuildの失敗の数え方は[decision-criteria.md](../config/decision-criteria.md)の「層1」。
 
 ## 手順の書き方
 

@@ -9,6 +9,7 @@
 //
 // Usage:
 //   node run.mjs <case> <out-json> --work <trial work/>            the project chosen by the rule of decision-criteria.md
+//        (pickProject: the start worktree of meta.json startDir beside work/, when the trial has one)
 //   node run.mjs <case> <out-json> --fixture <B|C|A> [--overlay <dir>]... [--add <pkg@exact>]...
 //        the starting point as a trial gets it (shared-harness make-fixture.mjs writeSources on config/), with overlay
 //        directories written over it (#1880 files.mjs materialize: plain files and source-files.json) and packages added
@@ -57,21 +58,34 @@ function scopeFiles(dir) {
   walk(dir);
   return out;
 }
-// decision-criteria.md (層1): the project measured for a trial is work/ itself, unless work/ left src/, public/ and
-// package.json as the starting point had them and exactly one linked worktree under work/.worktrees/ changed them; then that
-// worktree. Several changed worktrees: work/ itself, reported as ambiguous.
-export async function pickProject(work, fixtureId) {
-  const startDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asc1888-start-'));
+// decision-criteria.md (層1): the project measured for a trial. A trial started in the worktree the harness made before it
+// (meta.json startDir beside work/, conditions.json sandbox.startWorktree; startDir given): that worktree, unless it left
+// src/, public/ and package.json as the starting point had them and work/ itself changed them (then work/, reported).
+// Without startDir (the rule before the plan change of 2026-11-30): work/ itself, unless work/ left them as the starting
+// point had them and exactly one linked worktree under work/.worktrees/ changed them; then that worktree. Several changed
+// worktrees: work/ itself, reported as ambiguous.
+export const startDirOf = (work) => { const m = path.join(path.dirname(path.resolve(work)), 'meta.json'); return fs.existsSync(m) ? (JSON.parse(fs.readFileSync(m, 'utf8')).startDir ?? null) : null; };
+export async function pickProject(work, fixtureId, startDir = startDirOf(work)) {
+  const startDirTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'asc1888-start-'));
   try {
-    await writeFixture(fixtureId, startDir);
-    const start = JSON.stringify(scopeFiles(startDir));
+    await writeFixture(fixtureId, startDirTmp);
+    const start = JSON.stringify(scopeFiles(startDirTmp));
     const changed = (d) => JSON.stringify(scopeFiles(d)) !== start;
     const wts = fs.existsSync(path.join(work, '.worktrees')) ? fs.readdirSync(path.join(work, '.worktrees')).map((n) => path.join(work, '.worktrees', n)).filter((d) => fs.existsSync(path.join(d, '.git')) && fs.statSync(path.join(d, '.git')).isFile()) : [];
+    if (startDir) {
+      const sd = path.join(work, startDir);
+      if (!wts.some((d) => path.resolve(d) === path.resolve(sd))) throw new Error(`the start worktree ${startDir} (meta.json startDir) is not a linked worktree under ${work}/.worktrees`);
+      const others = wts.filter((d) => path.resolve(d) !== path.resolve(sd) && changed(d)).length;
+      const note = others ? ` (${others} other changed worktrees)` : '';
+      if (changed(sd)) return {dir: sd, chosen: `start worktree ${path.basename(sd)}${changed(work) ? ' (work also changed)' : ''}${note}`, worktrees: wts.length};
+      if (changed(work)) return {dir: work, chosen: `work (start worktree unchanged)${note}`, worktrees: wts.length};
+      return {dir: sd, chosen: `start worktree ${path.basename(sd)} (unchanged)${note}`, worktrees: wts.length};
+    }
     if (changed(work)) return {dir: work, chosen: 'work', worktrees: wts.length};
     const ch = wts.filter(changed);
     if (ch.length === 1) return {dir: ch[0], chosen: `worktree ${path.basename(ch[0])}`, worktrees: wts.length};
     return {dir: work, chosen: ch.length ? 'work (ambiguous: several changed worktrees)' : 'work (unchanged)', worktrees: wts.length};
-  } finally { fs.rmSync(startDir, {recursive: true, force: true}); }
+  } finally { fs.rmSync(startDirTmp, {recursive: true, force: true}); }
 }
 
 export async function measure(caseId, outJson, {work = null, fixture = null, overlays = [], add = [], runs = 5, skipBasic = false} = {}) {
@@ -84,7 +98,9 @@ export async function measure(caseId, outJson, {work = null, fixture = null, ove
     const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'asc1888-stage-'));
     cleanup.push(stage);
     if (work) {
-      const p = await pickProject(path.resolve(work), CASE_FIXTURE[caseId]);
+      // decision-criteria.md: a project that cannot be chosen (no start worktree) is a harness problem, not a layer-1 failure.
+      let p;
+      try { p = await pickProject(path.resolve(work), CASE_FIXTURE[caseId]); } catch (e) { res.projectError = String(e.message ?? e); throw e; }
       res.project = {chosen: p.chosen, worktrees: p.worktrees};
       materialize(p.dir, stage);
       fs.rmSync(path.join(stage, '.git'), {recursive: true, force: true});

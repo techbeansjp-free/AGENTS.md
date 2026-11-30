@@ -196,7 +196,9 @@ export function startWorktreeChecks(copy, sws, create = createStartWorktree) {
       const st = create(copy, sw), wt = path.join(copy, st.startDir);
       const head = (d) => spawnSync('git', ['rev-parse', 'HEAD'], {cwd: d, encoding: 'utf8'}).stdout.trim();
       const same = (f) => fs.existsSync(path.join(wt, f)) && fs.readFileSync(path.join(wt, f)).equals(fs.readFileSync(path.join(copy, f)));
-      const r = {setting: sw, startDir: st.startDir.replace(/\/\d{8}_\d{6}-/, '/<YYYYMMDD_HHMMSS>-'), branch: st.branch, sameHead: head(wt) === head(copy), cli: same(ASC_CLI), claudeMd: same('CLAUDE.md'), context: same('.agent-skill-chain/project/context.json')};
+      // #1888: a project without a project context (the 1888 fixtures register no rule) passes when the worktree has none either.
+      const sameOrBothAbsent = (f) => (!fs.existsSync(path.join(copy, f)) ? !fs.existsSync(path.join(wt, f)) : same(f));
+      const r = {setting: sw, startDir: st.startDir.replace(/\/\d{8}_\d{6}-/, '/<YYYYMMDD_HHMMSS>-'), branch: st.branch, sameHead: head(wt) === head(copy), cli: same(ASC_CLI), claudeMd: same('CLAUDE.md'), context: sameOrBothAbsent('.agent-skill-chain/project/context.json')};
       // #1877 (PR #1875 re-review L-2): the worktree holds nothing but the HEAD it was made at (a file worktree-create left
       // would count as one the trial wrote). clean: git status in the worktree is empty, untracked and ignored files included.
       const st2 = spawnSync('git', ['status', '--porcelain', '--ignored', '--untracked-files=all'], {cwd: wt, encoding: 'utf8'});
