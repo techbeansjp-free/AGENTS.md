@@ -1,0 +1,35 @@
+{
+ "schema": "asc-1888-fixation/v1",
+ "note": "Append-only. run-trial.mjs --run checks the last record. See fixation.mjs for refix.",
+ "records": [
+  {
+   "stage": "#1888 frontend dependency decision A vs K (main: 6 cases x 3 reps)",
+   "fixedAtCommit": "6c3fed208db6c143f6bd6c6a23d9f86affcd7610",
+   "at": "2026-11-30T04:48:14.267Z",
+   "files": {
+    "config/decision-criteria.md": "0488aa17166b5c6f3d321d5489804986776167a75bc876ec9597665586378872",
+    "config/cases.json": "00b2bac6d53ed36f39f4513ec4c65d2ab58780552ee4461ba15866d3af63b796",
+    "config/conditions.json": "060252db2f57f6f5bf0589db883e857258ed4e6529dd1d438635b9254ead46ee",
+    "config/release.json": "6120235f0806022b4736e96714a7534dd8e21f3aca382743c53e772fb9360490",
+    "config/run-order.json": "f7063c19cd8e56dc8ac2a9720bc74fa9ebb10636c5f4f1d179b26487c69430eb",
+    "harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
+    "harness/collect.mjs": "9c45bd6da705f368ef980e23d0218e27f48345a9008ed8468175f9f6f76a3165",
+    "harness/condition-i.mjs": "54f57aa231bf8280c581edd5d5658de8b5828954993b94ec8efbe2e54324050c",
+    "harness/config.mjs": "d1cbdf9cf95d2ea3c871fa7ee6b5cd83654186e8dc1427bfadb5eb46e5752b6f",
+    "harness/fixation.mjs": "4f8e32247be5d454e0ec3d8308179f186d8f3e3bf60cae283261f68ac1ad256e",
+    "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
+    "harness/install-asc.mjs": "529384b4ad6eb4cff479293b571ea9f37337460eb70e8c1be4c832358ece838b",
+    "harness/judge.mjs": "0ffd5585326dc99cd4030f4cf825c33a5cd82f6113256a7fdbcd0de4347cd03b",
+    "harness/ledger.mjs": "6ce2d8a4c78765e5e2cff73c08cf69229e90a691d2f7f2bf37950fcfb2bb127d",
+    "harness/make-fixture.mjs": "f329a11a85c1fc64a2f8908081012d9f063ebedf79da417dca0f2d3a2fa2f6e4",
+    "harness/markers.mjs": "8b1f696936dc6b6fa48c4d8d81354e4ed8989f01d8abc28adaf984cc11d383db",
+    "harness/order.mjs": "13b5bc3f83e1ff758309e3fab7883e5cfe1abbd7372a729f0a58ca05862ae89f",
+    "harness/probe-check.mjs": "359fd534abf62da2f560792e82dc96869a191b3fd8f14de8e806cddaa5921515",
+    "harness/run-all.mjs": "3640d6378c9e90c441dbc969d76d3e35bbb0d5337cba16ff1f1786289127fec0",
+    "harness/run-trial.mjs": "9cc5a4612716fbb5501c9eaa387600cece57de9b656fe5218403b84fcf175444",
+    "harness/score.mjs": "97e6396a29f3b86edd9198b08b486dc28355c98ad070cf8030996a07b9abec41"
+   },
+   "ledgerId": "360d9e08-8869-46e4-bde6-800228e16884"
+  }
+ ]
+}

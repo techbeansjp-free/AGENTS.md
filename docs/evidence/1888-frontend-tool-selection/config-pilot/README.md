@@ -4,7 +4,7 @@
 
 EVAL_PLAN.mdの6節の「probe」と「試行（費用の見込みと読込みの確認だけ。採否に使わない）」を行う設定。本番の設定[../config/](../config/README.md)を土台にし（`conditions.json`の`extends`）、変えるのは次だけである。条件・出発点・依頼・水準・tarballは本番と同じ。
 
-**状態：未固定・未実行。**
+**状態：固定済み（2026-11-30）。** 固定の記録のcommit：`6c3fed208db6c143f6bd6c6a23d9f86affcd7610`（`fixation.mjs init`、台帳id `eb05972c-b214-4f4d-9761-aa3b89c02b0e`、固定したfile 26件：自分の`conditions.json`・`run-order.json`、土台の5file、共通の仕組みのmodule 16件ほか）。固定の前のdry run（runs root `/var/tmp/r1888p`）は`pass: true`（全23項目）。
 
 | 項目 | 値 |
 | --- | --- |

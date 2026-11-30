@@ -4,7 +4,7 @@
 
 [../../shared-harness/](../../shared-harness/)に渡す設定のdirectory。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。pilot（probeと試行4回）は[../config-pilot/](../config-pilot/README.md)で、この設定を土台にする（`extends`）。
 
-**状態：未固定・未実行。** モデルの呼出し・probe・試行はしていない。固定の記録のcommit：（未記録。`fixation.mjs init`の後に書く）。
+**状態：固定済み（2026-11-30）。** 固定の記録のcommit：`6c3fed208db6c143f6bd6c6a23d9f86affcd7610`（`fixation.mjs init`、2026-11-30、台帳id `360d9e08-8869-46e4-bde6-800228e16884`、固定したfile 21件：設定の5file・共通の仕組みのmodule 16件）。固定の前の独立レビュー2回（「固定してよい」）と、再レビューのLow N-1（限界として記録）・N-2（試験159件合格・`casesSha256`の一致）の後。固定の日のGitHub ReleaseのLatestはv0.5.168だが、条件Aは計画どおりv0.5.159のまま（[release.json](release.json)の`changedFromPhase0`）。固定の前のdry run（runs root `/var/tmp/r1888`、この台帳）は`pass: true`（全23項目）。
 
 | file | 内容 |
 | --- | --- |
