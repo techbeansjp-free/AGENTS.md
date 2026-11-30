@@ -166,3 +166,22 @@ node $P/decide.mjs --judge $EV/results/judge.json --runs-json $EV/results/runs.j
 - `results/owner-answers.json`はtreeから除いた（Gitの履歴には残る。最後の内容は`ab821d81`のtreeにある。履歴は書き換えない）。上の節が参照する`results/owner-answers.json`はこのfileを指す。
 - 撤回した結論の`results/decision.json`は、内容を変えずに`results/decision-withdrawn-owner-answers.json`へ名前を変えた（上の節と「測定の結果」の`decision.json`はこのfileを指す。`gate`・`layer1`・`cost`の部分は層3と関係しないので、新しい結論でも同じ値になる）。新しい結論は`results/decision-layer3-models.json`に置く。
 - 層3の新しい手順は[../PLAN.md](../PLAN.md)の「計画の変更（2026-11-30、層3、ownerの決定）」に、判定を始める前に記録した。判定の規則（判定3・結論）は変えない。
+
+### 層3（FableとCodexの協議）の手順
+
+```text
+W=<worktree>; H=docs/evidence/shared-harness; P=docs/evidence/1874-impeccable-stage2/harness; S=<scratch>/s2-1874
+node $P/layer3-models.mjs manifest --render-root $S/run/r --out $S/l3/manifest.json
+node $H/pair-judge.mjs prepare --manifest $S/l3/manifest.json --out $S/l3/pj --seed 18740030
+# 評価者ごと（Fable：--host claude --model claude-fable-5-2 --allow-fable --owner-designation <Issueのコメント7265006022のURL>、
+#   Claudeの起動だけCLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token)"。Codex：--host codex --model gpt-5.6-sol）
+node $H/pair-judge.mjs run --dir $S/l3/pj --round rep1 --judge <fable|codex> ... --cap-usd 14.5 --reserve-usd <予約> --asc $W/bin/asc-v05.mjs --name-prefix '1874 層3' --concurrency 4 --run
+node $H/pair-judge.mjs run ... --round rep2 ...
+node $H/pair-judge.mjs run ... --round deliberation --other <もう一方> ...
+node $H/pair-judge.mjs combine --dir $S/l3/pj --judges fable,codex --out $S/l3/combined.json
+shasum -a 256 $S/run/owner/owner-key.json   # 10872afb…6240（layer3-models.mjs answersも照合する）
+node $P/layer3-models.mjs answers --combined $S/l3/combined.json --owner-key $S/run/owner/owner-key.json --out $EV/results/layer3-models-answers.json
+node $P/decide.mjs （上の「手順」の最後のcommandと同じ入力で、--owner $EV/results/layer3-models-answers.json --out $EV/results/decision-layer3-models.json）
+```
+
+- 評価者の作業directoryの名前（`$S/l3/pj/work/<回>/<組のID>`）はClaudeの追加の指示に入る。条件名・検出の道具の名前を含まない。

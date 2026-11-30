@@ -131,7 +131,7 @@ Dの各試行を、harnessの記録（`meta.json`の`followUp`、公開する`tr
 ## 記録するもの
 
 - 試行ごと：条件・ケース・model・費用（生成と再開）・token・turn・時間・Dの区分・指摘の件数（ルール別・エンジン別）・再開で編集したfile・`detect`の時間。
-- 公開：`config/results/`の`trials.json`・`runs.json`・`ledger.jsonl`・`published.json`・`judge.json`・`probes/`（共通の仕組み）と、`layer1.json`の要約、`owner-answers.json`、`decision.json`。
+- 公開：`config/results/`の`trials.json`・`runs.json`・`ledger.jsonl`・`published.json`・`judge.json`・`probes/`（共通の仕組み）と、`layer1.json`の要約、`owner-answers.json`、`decision.json`。（2026-11-30の変更：`owner-answers.json`はtreeから除き、`decision.json`は`decision-withdrawn-owner-answers.json`へ改名した。層3はFableとCodexの協議の`layer3-models.json`・`layer3-models-answers.json`・`decision-layer3-models.json`。下の「計画の変更（2026-11-30、層3、ownerの決定）」）
 - 公開しない（scratchだけ）：生のtrace・`detect`の出力・画面（`ASC-DOGFOOD-EVALUATION-RECORD-001`）。
 
 ## この評価で確かめられないこと
@@ -161,8 +161,9 @@ Dの各試行を、harnessの記録（`meta.json`の`followUp`、公開する`tr
 - 判定：組の答えを`layer3-models.mjs answers`がownerのページの答えの形（`A`・`B`・`同等`・`判断しない`）に写し、`decide.mjs --owner`に渡す。`decide.mjs`・`layers/eval.json`・判定3の規則（判定するケースの組だけの二項検定、`minDecided` 12、業務の画面の害：ui03・ui08でAがDより3組以上多い、判定しないケースも数える、等）は変えない。`decide.mjs`の出力の文言の「owner」は、この変更ではFableとCodexの協議の答えを指す。
 - 盲検の解除：`layer3-models.mjs answers`は、`owner-key.json`のsha256が`results/owner-key-commitment.json`の`ownerKeySha256`（`10872afb…6240`）と同じことを確かめてから鍵を読む。`pair-judge.mjs`の鍵（`keys/rep1.json`・`rep2.json`）は評価者の作業directoryの外に置く。
 - 記録：組ごとの各評価者の第1回・第2回・協議の判断（画面の対応を戻したもの）と組の答え、一致の統計（第1回・第2回・協議前・協議後の一致、各評価者の2回の一貫性、協議で変えた組の数）を`config/results/layer3-models.json`に、答えを`config/results/layer3-models-answers.json`に、結論を`config/results/decision-layer3-models.json`に置く。理由の文は公開しない（scratchにだけ置く。画面の内容の記述で、条件を含まない）。
-- 費用：#1874の上限30 USDの残り（生成の台帳の合計14.99 USD）から、Fableの費用（Hostの計算値`total_cost_usd`）の上限を14.5 USDとする（`pair-judge.mjs run --cap-usd 14.5`、1起動の予約0.5 USD）。Codexは利用者の契約の内で、USDの値は取れない（欠測として記録する）。使用上限の応答があれば止める（exit 5）。見込みは試しの1組で測ってから記録する。
-- 失敗：判断を読めない応答・失敗した起動は、同じ組を1回だけやり直す。それでも欠ける組は「判断しない」として数え、件数を報告する。
+- 費用：#1874の上限30 USDの残り（生成の台帳の合計14.99 USD）から、Fableの費用（Hostの計算値`total_cost_usd`）の上限を14.5 USDとする（`pair-judge.mjs run --cap-usd 14.5`）。起動は「記録済みの費用＋予約×（実行中＋1）≤ 上限」のときだけ始め、費用の値が取れなかったClaudeの起動（強制終了等）は予約の額を使ったものとして数え続ける（独立レビューM-2）。予約は、同じ記録のdirectoryで行う試しの1組（Fableの第1回の1起動、並列1）で測った費用の2倍（最低0.5 USD）とし、試しの費用も上限に数える。HostのCLIに1起動ごとの費用の上限は無いので、予約がその代わりである。Codexは利用者の契約の内で、USDの値は取れない（欠測として記録する）。使用上限の応答があれば止める（exit 5）。
+- 失敗：判断を読めない応答・失敗した起動は、同じ組を1回だけやり直す（`--max-attempts 2`で道具が強制する）。それでも第1回・第2回の判断が欠ける組は協議から外し、協議の後の判断が欠ける組とともに組の答えを「missing」とし、「判断しない」として数え、件数を報告する（独立レビューM-1）。
+- 統計の定義：各評価者の協議の前の判断は、第1回と第2回が同じ画面（または両方同等）ならその判断、違えば「揺れ」。協議の前の一致は、2人の協議の前の判断が「揺れ」でなく同じ組の数。「変えた」は、協議の前の判断が「揺れ」でなく、協議の後の判断がそれと違う組の数（「揺れ」から決めた組は別に数える）。
 
 ### この変更で確かめられないこと
 
