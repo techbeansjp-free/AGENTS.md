@@ -2,7 +2,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。測定の仕組みは共通のもの（[../../shared-harness/](../../shared-harness/)）を使い、このdirectoryには設定だけを置く。#1867の設定（[../../1867-design-persona/config/](../../1867-design-persona/config/)）と同じ形で、計画は[../PLAN.md](../PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-**状態：生成は週の上限で中断し（下の「測定の状態」）、ownerの決定で計画を変えて再開し完了した（[../PLAN.md](../PLAN.md)の「計画の変更」、下の「再開」「測定の結果」）。層3のownerの答え（2026-11-30 JST、`recordedAt` 2026-11-29T21:46Z）で結論は「不採用（害）」（下の「層3の答えと結論」）。**
+**状態：生成は週の上限で中断し（下の「測定の状態」）、ownerの決定で計画を変えて再開し完了した（[../PLAN.md](../PLAN.md)の「計画の変更」、下の「再開」「測定の結果」）。ownerの答えによる結論「不採用（害）」（下の「層3の答えと結論」）は、ownerの決定（2026-11-30）で撤回した。層3をFableとCodexの協議でやり直し、**新しい結論は「未判定（規模）」**（下の「層3（FableとCodexの協議）の結果と結論」）。**
 
 ## 条件
 
@@ -153,3 +153,79 @@ node $P/decide.mjs --judge $EV/results/judge.json --runs-json $EV/results/runs.j
 - 条件の実行順（PR #1913のCodeRabbitの指摘）：`run-order.json`は各ケース・各試行番号でAの後にDを実行する固定の順（交互・無作為ではない）。実行の位置や時刻に依存する影響はDの条件の差と区別できず、この記録から順序の効果の大きさは判定できない。結論はこの制約の下で読む。次の比較では順を交互か無作為にし、実際の順を記録する。
 - `followup/detect-feedback.mjs`の事前の確認（PR #1913のCodeRabbitの指摘）：`ASC1874_DETECT_BIN`の相対pathを拒否しない（事前の確認はharnessの起動directory、実行は試行のdirectoryで読むため、相対pathでは費用を使った後に`failed`になりうる）。この測定では絶対path（上の「手順」）を使い、Dの24試行の往復はすべて`delivered`か`empty`で、`failed`・欠測は0。固定のmoduleなので測定の後には変えない。
 - `cases.json`の`scoring`の説明（PR #1913のCodeRabbitの指摘）：`machine`・`recordCount`の文は#1867の写しで、このケース（`expect: "asc"`、`expectReads: []`、`layers/gate-count.json`は無い）に合っていない。採点・判定のcodeはこの文を読まない（判定は`decision-criteria.md`・`../PLAN.md`・`layers/eval.json`）。固定のfileなので測定の後には変えない。
+
+## ownerの決定（2026-11-30）
+
+上の「層3の答えと結論」は記録として残す（内容は変えていない）。ただし、そこに書いた結論「不採用（害）」は**撤回した**。
+
+- 決定1：ownerの盲検の答え（`results/owner-answers.json`）は、ownerの個人的な回答であり、結論に使わない（ownerは「結論に使わない」を選んだ）。
+- 決定2：「最終的にはfable codex と協議して決めればいいと思っている。私の意見は別にどうでもいい。」：層3は、ownerの盲検の代わりに、Fable（`claude-fable-5-2`）とCodexの協議で行う。ownerがFableを名指しし、#1852の決定（良い案どうしの優劣をLLMの一対比較で決めない）をこの評価に限って変えたもの。
+
+扱い：
+
+- `results/owner-answers.json`はtreeから除いた（Gitの履歴には残る。最後の内容は`ab821d81`のtreeにある。履歴は書き換えない）。上の節が参照する`results/owner-answers.json`はこのfileを指す。
+- 撤回した結論の`results/decision.json`は、内容を変えずに`results/decision-withdrawn-owner-answers.json`へ名前を変えた（上の節と「測定の結果」の`decision.json`はこのfileを指す。`gate`・`layer1`・`cost`の部分は層3と関係しないので、新しい結論でも同じ値になる）。新しい結論は`results/decision-layer3-models.json`に置く。
+- 層3の新しい手順は[../PLAN.md](../PLAN.md)の「計画の変更（2026-11-30、層3、ownerの決定）」に、判定を始める前に記録した。判定の規則（判定3・結論）は変えない。
+
+### 層3（FableとCodexの協議）の手順
+
+```text
+W=<worktree>; H=docs/evidence/shared-harness; P=docs/evidence/1874-impeccable-stage2/harness; S=<scratch>/s2-1874
+node $P/layer3-models.mjs manifest --render-root $S/run/r --out $S/l3/manifest.json
+node $H/screen-pair-judge.mjs prepare --manifest $S/l3/manifest.json --out $S/l3/pj --seed 18740030
+# 評価者ごと（Fable：--host claude --model claude-fable-5-2 --allow-fable --owner-designation <Issueのコメント7265006022のURL>、
+#   Claudeの起動だけCLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token)"。Codex：--host codex --model gpt-5.6-sol）
+# 試しの1組（Fable、第1回、同じdirectory）：... --round rep1 --judge fable ... --limit 1 --concurrency 1 --reserve-usd 2 --run
+#   その費用の2倍（最低0.5 USD）を以後の--reserve-usdにし、見込み（×72起動＋やり直し）が上限を超えるなら始めない
+node $H/screen-pair-judge.mjs run --dir $S/l3/pj --round rep1 --judge <fable|codex> ... --cap-usd 14.5 --reserve-usd <予約> --asc $W/bin/asc-v05.mjs --name-prefix '1874 層3' --concurrency 4 --run
+node $H/screen-pair-judge.mjs run ... --round rep2 ...
+node $H/screen-pair-judge.mjs run ... --round deliberation --other <もう一方> ...
+node $H/screen-pair-judge.mjs combine --dir $S/l3/pj --judges fable,codex --out $S/l3/combined.json
+shasum -a 256 $S/run/owner/owner-key.json   # 10872afb…6240（layer3-models.mjs answersも照合する）
+node $P/layer3-models.mjs answers --combined $S/l3/combined.json --owner-key $S/run/owner/owner-key.json --out $EV/results/layer3-models-answers.json
+node $P/decide.mjs （上の「手順」の最後のcommandと同じ入力で、--owner $EV/results/layer3-models-answers.json --out $EV/results/decision-layer3-models.json）
+```
+
+- 評価者の作業directoryの名前（`$S/l3/pj/work/<回>/<組のID>`）はClaudeの追加の指示に入る。条件名・検出の道具の名前を含まない。
+
+### 層3（FableとCodexの協議）の状態（2026-11-30、Fableは費用の見込みで停止）
+
+計画の変更の独立レビュー（第1回 条件付き、第2回 条件付き、第3回 合格。指摘と是正はPRの記録）の後に、試しの起動を行った。
+
+| 項目 | 結果（事実） |
+| --- | --- |
+| Fableの試し（第1回、並列1、3組） | ui08の1組 0.2519 USD（約27秒）、ui02の1組 0.6802 USD、ui03の1組 0.3151 USD（3組で約84秒）。合計1.2472 USD（Hostの計算値`total_cost_usd`、list価格）。解決したmodelは`claude-fable-5-2`（Claude Codeの補助の`claude-haiku-5-5`も記録される） |
+| Codexの試し（第1回、1組） | 完了、画像を開く操作8回、USDの値なし（契約の内） |
+| 見込み | Fableの1起動の平均（3ケースの平均）約0.42 USD × 第1回・第2回の48起動 ≈ 20 USD、協議の24起動（同じ画面を見直す）≈ 10 USD、計約30 USD。上限14.5 USD（試しの1.25 USDを含む）を超える |
+| 扱い | 計画（「費用」：見込みが上限を超えるなら始めない）に従い、Fableの残りの起動は始めない。Codexの第1回・第2回（USDの上限の外）だけを進める。ownerの判断（上限を上げるか、手順を縮めるか）を待つ（その後、coordinatorがownerの規則により上限を上げた。下の節） |
+
+| Codexの第1回・第2回（`gpt-5.6-sol`、並列4） | 2026-11-30 09:53〜10:08 JST（約16分）。48起動すべて完了し判断を読めた（やり直し0）。左右を入れ替えた2回で同じ画面（または両方同等）を選んだ組は18/24（両方同等は0）。条件ごとの集計は、Fableの判断と協議が済むまで計算しない（盲検の解除は最後） |
+| 未実行 | Fableの第1回（残り21組）・第2回（24組）、両者の協議（48起動）、`combine`・`answers`・`decide.mjs` |
+
+- 推測（事実ではない）：費用の大半は画像（ui02は1組16枚）とClaude Codeの起動ごとの既定のsystem promptの書込みで、協議でも画面を見直せば第1回と同じ程度かかる。
+
+### 層3（FableとCodexの協議）の結果と結論（2026-11-30）
+
+上の状態の節は、上限を上げる前の記録として残す。上限は、coordinatorの決定（ownerの規則「推奨で費用を決めればいい」による。[Issueのコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1874#issuecomment-7265959329)）で50 USDへ上がり、見込み約30 USD ≤ Fableの上限34.51 USDを確かめて（[../PLAN.md](../PLAN.md)の「費用の上限の変更」）、記録した手順を変えずに残りを行った。
+
+| 項目 | 結果（事実） |
+| --- | --- |
+| 実行 | Fable 第1回24（試し3を含む）・第2回24・協議24、Codex 第1回24・第2回24・協議24。計144起動すべて完了し判断を読めた（やり直し0、使用上限0、停止0）。2026-11-30 09:48〜10:28 JST |
+| Fableの費用（Hostの計算値） | 第1回 9.9780、第2回 9.9913、協議 9.2972、計 **29.2664 USD**（起動ごとの値の合計。回ごとの値は丸めた値で、和は29.2665。1起動の最大0.7229、予約1.4以内）。生成の台帳14.9858と合わせて約44.25 USD（上限50、停止の線49.5）。Codexは契約の内でUSDの値なし |
+| 各評価者の2回の一貫性 | Fable 20/24、Codex 18/24（左右を入れ替えた2回で同じ画面）。「同等」は両者とも0 |
+| 協議の前の一致 | 第1回 20/24、第2回 18/24、協議の前の判断（2回が一貫）の一致 15/24 |
+| 協議 | 協議の後は24/24で一致（split 0、同等 0）。2回が一貫していた判断を変えた組は両者とも0。一方だけが揺れていた8組は、8組とも一貫していた側の判断になった（Fableが揺れ3、Codexが揺れ5）。両者が揺れた1組（ui03）も一致した |
+| 盲検の解除 | `owner-key.json`のsha256 `10872afbaab1ece6b3a13512b765c1eb2346e8bc303772fef9d8aafa28b56240`（`results/owner-key-commitment.json`と一致、`layer3-models.mjs answers`が照合）の後に写した |
+| ケースごと（組の答え） | ui02：D 4・A 4。ui03：D 3・A 5。ui08：D 3・A 5。同等・判断しない0 |
+| 判定3（判定するケースui02だけ） | n＝8、Dの勝ち4、片側p 0.637（D・Aとも）。n＜12で検定は判定しない |
+| 業務の画面の害 | ui03：A − D ＝ 2、ui08：2（どちらも3未満で害なし） |
+| 層1・費用 | 非劣化、費用の比1.04（撤回した結論と同じ値。`gate`・`layer1`・`cost`は`decision-withdrawn-owner-answers.json`と一致） |
+| **結論** | `results/decision-layer3-models.json`：step 3「**未判定（規模）**」、理由「n=8 < 12」 |
+
+- 記録：組ごとの各評価者の判断（画面の対応を戻したもの）と統計は`results/layer3-models.json`、答えは`results/layer3-models-answers.json`。理由の文・promptはscratchにだけ置く。
+- 推測（事実ではない）：
+  - DがAより良いという兆しは無い（全24組でD 10・A 14、判定するui02は4対4）。二項検定は、判定できるのがui02の8組だけ（n＜12）なので、効果も害も判定できない。業務の画面の害の規則（nに関係なく当てる）は当てたが、ui03・ui08ともAが2組多いだけで当たらなかった。
+  - 事実として、協議の前に2人が一貫して別の画面を選んだ組は0で、協議で決まったのは、どちらか（または両方）の2回の判断が揺れていた9組だけである。揺れていた側は、8組とも一貫していた側の判断に合わせた。揺れは、位置（左右）による偏りでも起こり得る。
+  - FableとCodexの判断は、ownerや利用者の判断と一致するとは確かめていない（#1852では一対比較とownerの一致は偶然と区別できなかった）。
+
+- 道具の名前（2026-11-30、mainの取込み）：層3の判定を行ったときの道具の名前は`docs/evidence/shared-harness/pair-judge.mjs`（commit `62244aa5`まで）だった。mainに#1890の別の道具（文の一対比較）が同じ名前で入ったため、内容を変えずに`screen-pair-judge.mjs`（試験`test/screen-pair-judge.test.mjs`）へ名前を変えた。この節と[../PLAN.md](../PLAN.md)の名前は新しい名前に揃えた。
