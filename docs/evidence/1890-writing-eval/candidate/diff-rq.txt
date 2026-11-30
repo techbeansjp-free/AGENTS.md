@@ -1,0 +1,5 @@
+Files rel162/x/package/package.json and cmp/K/package/package.json differ
+Files rel162/x/package/release-identity.json and cmp/K/package/release-identity.json differ
+Files rel162/x/package/skills/asc/SKILL.md and cmp/K/package/skills/asc/SKILL.md differ
+Only in cmp/K/package/skills/asc/references: writing.md
+Files rel162/x/package/src/runtime-files.json and cmp/K/package/src/runtime-files.json differ

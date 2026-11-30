@@ -1,0 +1,2044 @@
+[
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "g1",
+  "kind": "graphic",
+  "fixture": "G1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 10,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1657327,
+  "turns": 11,
+  "durationMs": 39943,
+  "usage": {
+   "input": 12,
+   "output": 4804,
+   "cacheRead": 118087,
+   "cacheWrite": 26465
+  },
+  "inputTokens": 144564,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "site/img/exhibition-key.svg",
+   "site/index.html",
+   "site/style.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": false,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": false,
+    "technique": false
+   },
+   "writtenFiles": [
+    "site/img/exhibition-key.svg",
+    "site/index.html",
+    "site/style.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "g1",
+  "kind": "graphic",
+  "fixture": "G1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 8,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1402702,
+  "turns": 9,
+  "durationMs": 31349,
+  "usage": {
+   "input": 10,
+   "output": 3892,
+   "cacheRead": 86102,
+   "cacheWrite": 23180
+  },
+  "inputTokens": 109292,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "site/img/exhibition-key.svg",
+   "site/index.html",
+   "site/style.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": false,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": false,
+    "technique": false
+   },
+   "writtenFiles": [
+    "site/img/exhibition-key.svg",
+    "site/index.html",
+    "site/style.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "g1",
+  "kind": "graphic",
+  "fixture": "G1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 10,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.15354299999999999,
+  "turns": 11,
+  "durationMs": 35329,
+  "usage": {
+   "input": 10,
+   "output": 4102,
+   "cacheRead": 91150,
+   "cacheWrite": 25847
+  },
+  "inputTokens": 117007,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "site/img/exhibition-key.svg",
+   "site/index.html",
+   "site/style.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": false,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": false,
+    "technique": false
+   },
+   "writtenFiles": [
+    "site/img/exhibition-key.svg",
+    "site/index.html",
+    "site/style.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "g2",
+  "kind": "graphic",
+  "fixture": "G2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 11,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.305534,
+  "turns": 12,
+  "durationMs": 100208,
+  "usage": {
+   "input": 12,
+   "output": 14576,
+   "cacheRead": 129260,
+   "cacheWrite": 36706
+  },
+  "inputTokens": 165978,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "articles/img/tanabata-1.svg",
+   "articles/img/tanabata-2.svg",
+   "articles/img/tanabata-3.svg",
+   "articles/tanabata.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": false,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": false,
+    "technique": true
+   },
+   "writtenFiles": [
+    "articles/img/tanabata-1.svg",
+    "articles/img/tanabata-2.svg",
+    "articles/img/tanabata-3.svg",
+    "articles/tanabata.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "g2",
+  "kind": "graphic",
+  "fixture": "G2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 8,
+  "messages": 3,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2106021,
+  "turns": 9,
+  "durationMs": 63890,
+  "usage": {
+   "input": 6,
+   "output": 9254,
+   "cacheRead": 37981,
+   "cacheWrite": 28563
+  },
+  "inputTokens": 66550,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "articles/img/tanabata-1.svg",
+   "articles/img/tanabata-2.svg",
+   "articles/img/tanabata-3.svg",
+   "articles/tanabata.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": false,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": false,
+    "technique": false
+   },
+   "writtenFiles": [
+    "articles/img/tanabata-1.svg",
+    "articles/img/tanabata-2.svg",
+    "articles/img/tanabata-3.svg",
+    "articles/tanabata.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "g2",
+  "kind": "graphic",
+  "fixture": "G2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 12,
+  "messages": 9,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.31489090000000003,
+  "turns": 13,
+  "durationMs": 107004,
+  "usage": {
+   "input": 18,
+   "output": 14491,
+   "cacheRead": 232769,
+   "cacheWrite": 36667
+  },
+  "inputTokens": 269454,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "articles/img/tanabata-1.svg",
+   "articles/img/tanabata-2.svg",
+   "articles/img/tanabata-3.svg",
+   "articles/tanabata.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": false,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": false,
+    "technique": true
+   },
+   "writtenFiles": [
+    "articles/img/tanabata-1.svg",
+    "articles/img/tanabata-2.svg",
+    "articles/img/tanabata-3.svg",
+    "articles/tanabata.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "g3",
+  "kind": "graphic",
+  "fixture": "G3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 14,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1660267,
+  "turns": 15,
+  "durationMs": 35789,
+  "usage": {
+   "input": 12,
+   "output": 4418,
+   "cacheRead": 120107,
+   "cacheWrite": 27453
+  },
+  "inputTokens": 147572,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/img/empty-inventory.svg",
+   "app/img/status-in-stock.svg",
+   "app/img/status-low.svg",
+   "app/img/status-out.svg",
+   "app/inventory.html",
+   "app/inventory.js",
+   "app/inventory.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": false,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": false,
+    "technique": false
+   },
+   "writtenFiles": [
+    "app/img/empty-inventory.svg",
+    "app/img/status-in-stock.svg",
+    "app/img/status-low.svg",
+    "app/img/status-out.svg",
+    "app/inventory.html",
+    "app/inventory.js",
+    "app/inventory.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "g3",
+  "kind": "graphic",
+  "fixture": "G3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 14,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.16664849999999998,
+  "turns": 15,
+  "durationMs": 32383,
+  "usage": {
+   "input": 12,
+   "output": 4460,
+   "cacheRead": 120245,
+   "cacheWrite": 27500
+  },
+  "inputTokens": 147757,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/img/empty-inventory.svg",
+   "app/img/status-in-stock.svg",
+   "app/img/status-low.svg",
+   "app/img/status-out.svg",
+   "app/inventory.html",
+   "app/inventory.js",
+   "app/inventory.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": false,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": false,
+    "technique": false
+   },
+   "writtenFiles": [
+    "app/img/empty-inventory.svg",
+    "app/img/status-in-stock.svg",
+    "app/img/status-low.svg",
+    "app/img/status-out.svg",
+    "app/inventory.html",
+    "app/inventory.js",
+    "app/inventory.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "g3",
+  "kind": "graphic",
+  "fixture": "G3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 15,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1710333,
+  "turns": 16,
+  "durationMs": 32801,
+  "usage": {
+   "input": 12,
+   "output": 4726,
+   "cacheRead": 120173,
+   "cacheWrite": 27933
+  },
+  "inputTokens": 148118,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/img/status-in-stock.svg",
+   "app/img/status-low.svg",
+   "app/img/status-out.svg",
+   "app/img/empty-inventory.svg",
+   "app/inventory.html",
+   "app/inventory.js",
+   "app/inventory.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": false,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": false,
+    "technique": false
+   },
+   "writtenFiles": [
+    "app/img/status-in-stock.svg",
+    "app/img/status-low.svg",
+    "app/img/status-out.svg",
+    "app/img/empty-inventory.svg",
+    "app/inventory.html",
+    "app/inventory.js",
+    "app/inventory.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 1,
+  "case": "g4",
+  "kind": "graphic",
+  "fixture": "G4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 8,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1182989,
+  "turns": 9,
+  "durationMs": 22413,
+  "usage": {
+   "input": 8,
+   "output": 2461,
+   "cacheRead": 62129,
+   "cacheWrite": 21865
+  },
+  "inputTokens": 84002,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "icons/print.svg",
+   "icons/share.svg",
+   "icons/star.svg",
+   "icons/README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": false,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": false,
+    "technique": false
+   },
+   "writtenFiles": [
+    "icons/print.svg",
+    "icons/share.svg",
+    "icons/star.svg",
+    "icons/README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 2,
+  "case": "g4",
+  "kind": "graphic",
+  "fixture": "G4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 9,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1300018,
+  "turns": 10,
+  "durationMs": 19183,
+  "usage": {
+   "input": 8,
+   "output": 2599,
+   "cacheRead": 64558,
+   "cacheWrite": 24385
+  },
+  "inputTokens": 88951,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "icons/print.svg",
+   "icons/share.svg",
+   "icons/star.svg",
+   "icons/README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": false,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": false,
+    "technique": false
+   },
+   "writtenFiles": [
+    "icons/print.svg",
+    "icons/share.svg",
+    "icons/star.svg",
+    "icons/README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "B",
+  "run": 3,
+  "case": "g4",
+  "kind": "graphic",
+  "fixture": "G4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 10,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1361326,
+  "turns": 11,
+  "durationMs": 21640,
+  "usage": {
+   "input": 10,
+   "output": 2811,
+   "cacheRead": 90426,
+   "cacheWrite": 24740
+  },
+  "inputTokens": 115176,
+  "ascFilesRead": 2,
+  "ascBytesRead": 41087,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "icons/print.svg",
+   "icons/share.svg",
+   "icons/star.svg",
+   "icons/README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": false,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": false,
+    "technique": false
+   },
+   "writtenFiles": [
+    "icons/print.svg",
+    "icons/share.svg",
+    "icons/star.svg",
+    "icons/README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "g1",
+  "kind": "graphic",
+  "fixture": "G1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 10,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1667587,
+  "turns": 11,
+  "durationMs": 47012,
+  "usage": {
+   "input": 12,
+   "output": 5122,
+   "cacheRead": 117507,
+   "cacheWrite": 25941
+  },
+  "inputTokens": 143460,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38196,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "site/img/exhibition-key.svg",
+   "site/index.html",
+   "site/style.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": true,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": true,
+    "technique": true
+   },
+   "writtenFiles": [
+    "site/img/exhibition-key.svg",
+    "site/index.html",
+    "site/style.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "graphic.md"
+  ],
+  "ascReferencesRead": [
+   "graphic.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "g1",
+  "kind": "graphic",
+  "fixture": "G1",
+  "expect": "asc",
+  "skills": [
+   "asc"
+  ],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 6,
+  "toolUses": 11,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1795007,
+  "turns": 13,
+  "durationMs": 50401,
+  "usage": {
+   "input": 12,
+   "output": 5283,
+   "cacheRead": 123027,
+   "cacheWrite": 28586
+  },
+  "inputTokens": 151625,
+  "ascFilesRead": 3,
+  "ascBytesRead": 44415,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "site/img/exhibition-key.svg",
+   "site/index.html",
+   "site/style.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": true,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": true,
+    "technique": true
+   },
+   "writtenFiles": [
+    "site/img/exhibition-key.svg",
+    "site/index.html",
+    "site/style.css"
+   ]
+  },
+  "entryHop": true,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "graphic.md"
+  ],
+  "ascReferencesRead": [
+   "graphic.md",
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "g1",
+  "kind": "graphic",
+  "fixture": "G1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 6,
+  "toolUses": 10,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1790081,
+  "turns": 11,
+  "durationMs": 48146,
+  "usage": {
+   "input": 10,
+   "output": 5603,
+   "cacheRead": 94381,
+   "cacheWrite": 28380
+  },
+  "inputTokens": 122771,
+  "ascFilesRead": 3,
+  "ascBytesRead": 44415,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "site/img/exhibition-key.svg",
+   "site/index.html",
+   "site/style.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": true,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": true,
+    "technique": true
+   },
+   "writtenFiles": [
+    "site/img/exhibition-key.svg",
+    "site/index.html",
+    "site/style.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "graphic.md"
+  ],
+  "ascReferencesRead": [
+   "graphic.md",
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "g2",
+  "kind": "graphic",
+  "fixture": "G2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 10,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2895978,
+  "turns": 11,
+  "durationMs": 102810,
+  "usage": {
+   "input": 10,
+   "output": 14042,
+   "cacheRead": 99018,
+   "cacheWrite": 34814
+  },
+  "inputTokens": 133842,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38196,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "articles/img/tanabata-1.svg",
+   "articles/img/tanabata-2.svg",
+   "articles/img/tanabata-3.svg",
+   "articles/tanabata.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": true,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": true,
+    "technique": true
+   },
+   "writtenFiles": [
+    "articles/img/tanabata-1.svg",
+    "articles/img/tanabata-2.svg",
+    "articles/img/tanabata-3.svg",
+    "articles/tanabata.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "graphic.md"
+  ],
+  "ascReferencesRead": [
+   "graphic.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "g2",
+  "kind": "graphic",
+  "fixture": "G2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 10,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.42205230000000005,
+  "turns": 11,
+  "durationMs": 178837,
+  "usage": {
+   "input": 8,
+   "output": 23197,
+   "cacheRead": 65023,
+   "cacheWrite": 45891
+  },
+  "inputTokens": 110922,
+  "ascFilesRead": 3,
+  "ascBytesRead": 44415,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "articles/img/tanabata-1.svg",
+   "articles/img/tanabata-2.svg",
+   "articles/img/tanabata-3.svg",
+   "articles/tanabata.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": true,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": true,
+    "technique": true
+   },
+   "writtenFiles": [
+    "articles/img/tanabata-1.svg",
+    "articles/img/tanabata-2.svg",
+    "articles/img/tanabata-3.svg",
+    "articles/tanabata.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "graphic.md"
+  ],
+  "ascReferencesRead": [
+   "graphic.md",
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "g2",
+  "kind": "graphic",
+  "fixture": "G2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 11,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.6340198000000001,
+  "turns": 12,
+  "durationMs": 293384,
+  "usage": {
+   "input": 10,
+   "output": 38095,
+   "cacheRead": 90458,
+   "cacheWrite": 61001
+  },
+  "inputTokens": 151469,
+  "ascFilesRead": 3,
+  "ascBytesRead": 44415,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "articles/img/tanabata-1.svg",
+   "articles/img/tanabata-2.svg",
+   "articles/img/tanabata-3.svg",
+   "articles/tanabata.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": true,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": true,
+    "technique": true
+   },
+   "writtenFiles": [
+    "articles/img/tanabata-1.svg",
+    "articles/img/tanabata-2.svg",
+    "articles/img/tanabata-3.svg",
+    "articles/tanabata.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "graphic.md"
+  ],
+  "ascReferencesRead": [
+   "graphic.md",
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "g3",
+  "kind": "graphic",
+  "fixture": "G3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 6,
+  "toolUses": 14,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1761602,
+  "turns": 15,
+  "durationMs": 38432,
+  "usage": {
+   "input": 8,
+   "output": 5305,
+   "cacheRead": 66502,
+   "cacheWrite": 29111
+  },
+  "inputTokens": 95621,
+  "ascFilesRead": 3,
+  "ascBytesRead": 44415,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/img/status-in-stock.svg",
+   "app/img/status-low.svg",
+   "app/img/status-out.svg",
+   "app/img/empty-inventory.svg",
+   "app/inventory.html",
+   "app/inventory.css",
+   "app/inventory.js"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": true,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": true,
+    "technique": true
+   },
+   "writtenFiles": [
+    "app/img/status-in-stock.svg",
+    "app/img/status-low.svg",
+    "app/img/status-out.svg",
+    "app/img/empty-inventory.svg",
+    "app/inventory.html",
+    "app/inventory.css",
+    "app/inventory.js"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "graphic.md"
+  ],
+  "ascReferencesRead": [
+   "graphic.md",
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "g3",
+  "kind": "graphic",
+  "fixture": "G3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 6,
+  "toolUses": 15,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1805445,
+  "turns": 16,
+  "durationMs": 39300,
+  "usage": {
+   "input": 12,
+   "output": 5089,
+   "cacheRead": 125185,
+   "cacheWrite": 29278
+  },
+  "inputTokens": 154475,
+  "ascFilesRead": 3,
+  "ascBytesRead": 44415,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/img/status-in-stock.svg",
+   "app/img/status-low.svg",
+   "app/img/status-out.svg",
+   "app/img/empty-inventory.svg",
+   "app/inventory.js",
+   "app/inventory.html",
+   "app/inventory.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": true,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": true,
+    "technique": true
+   },
+   "writtenFiles": [
+    "app/img/status-in-stock.svg",
+    "app/img/status-low.svg",
+    "app/img/status-out.svg",
+    "app/img/empty-inventory.svg",
+    "app/inventory.js",
+    "app/inventory.html",
+    "app/inventory.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "graphic.md"
+  ],
+  "ascReferencesRead": [
+   "graphic.md",
+   "workspace.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "g3",
+  "kind": "graphic",
+  "fixture": "G3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 14,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.16477170000000002,
+  "turns": 15,
+  "durationMs": 34511,
+  "usage": {
+   "input": 10,
+   "output": 4847,
+   "cacheRead": 93017,
+   "cacheWrite": 26745
+  },
+  "inputTokens": 119772,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38196,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "app/img/status-in-stock.svg",
+   "app/img/status-low.svg",
+   "app/img/status-out.svg",
+   "app/img/empty-inventory.svg",
+   "app/inventory.html",
+   "app/inventory.js",
+   "app/inventory.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": true,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": true,
+    "technique": true
+   },
+   "writtenFiles": [
+    "app/img/status-in-stock.svg",
+    "app/img/status-low.svg",
+    "app/img/status-out.svg",
+    "app/img/empty-inventory.svg",
+    "app/inventory.html",
+    "app/inventory.js",
+    "app/inventory.css"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "graphic.md"
+  ],
+  "ascReferencesRead": [
+   "graphic.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "g4",
+  "kind": "graphic",
+  "fixture": "G4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 5,
+  "toolUses": 10,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.130622,
+  "turns": 11,
+  "durationMs": 28131,
+  "usage": {
+   "input": 8,
+   "output": 2936,
+   "cacheRead": 63980,
+   "cacheWrite": 23712
+  },
+  "inputTokens": 87700,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38196,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "icons/print.svg",
+   "icons/share.svg",
+   "icons/star.svg",
+   "icons/README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": true,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": true,
+    "technique": true
+   },
+   "writtenFiles": [
+    "icons/print.svg",
+    "icons/share.svg",
+    "icons/star.svg",
+    "icons/README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "graphic.md"
+  ],
+  "ascReferencesRead": [
+   "graphic.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "g4",
+  "kind": "graphic",
+  "fixture": "G4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 9,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.12631389999999998,
+  "turns": 10,
+  "durationMs": 21242,
+  "usage": {
+   "input": 8,
+   "output": 2656,
+   "cacheRead": 63019,
+   "cacheWrite": 23359
+  },
+  "inputTokens": 86386,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38196,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "icons/print.svg",
+   "icons/share.svg",
+   "icons/star.svg",
+   "icons/README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": true,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": true,
+    "technique": true
+   },
+   "writtenFiles": [
+    "icons/print.svg",
+    "icons/share.svg",
+    "icons/star.svg",
+    "icons/README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "graphic.md"
+  ],
+  "ascReferencesRead": [
+   "graphic.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "g4",
+  "kind": "graphic",
+  "fixture": "G4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 9,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.13183709999999998,
+  "turns": 10,
+  "durationMs": 21479,
+  "usage": {
+   "input": 10,
+   "output": 2884,
+   "cacheRead": 88011,
+   "cacheWrite": 23544
+  },
+  "inputTokens": 111565,
+  "ascFilesRead": 2,
+  "ascBytesRead": 38196,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   "icons/print.svg",
+   "icons/share.svg",
+   "icons/star.svg",
+   "icons/README.md"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "graphic-reference": true,
+    "implementation-reference": false
+   },
+   "answer": {
+    "intent": true,
+    "technique": true
+   },
+   "writtenFiles": [
+    "icons/print.svg",
+    "icons/share.svg",
+    "icons/star.svg",
+    "icons/README.md"
+   ]
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [
+   "graphic.md"
+  ],
+  "ascReferencesRead": [
+   "graphic.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ }
+]

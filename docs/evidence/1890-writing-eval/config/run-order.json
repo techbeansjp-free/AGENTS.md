@@ -1,0 +1,17 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "Fixed before any model run. Reps outermost (1..runs); within a rep the 7 cases in caseOrder, each K then B (plan.md: every rep runs every case and condition). The harness takes one caseOrder for every rep, so the plan per-rep shuffle is one shuffle drawn once (Python random.Random(1890).shuffle of W1..W7) and used in every rep (a deviation recorded in decision-criteria.md).",
+ "caseOrder": [
+  "W7",
+  "W6",
+  "W1",
+  "W3",
+  "W2",
+  "W5",
+  "W4"
+ ],
+ "conditionOrder": [
+  "K",
+  "B"
+ ]
+}

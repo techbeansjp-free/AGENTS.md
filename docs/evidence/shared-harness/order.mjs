@@ -7,8 +7,8 @@
 // nonAdjacentKinds (default negative and design).
 import fs from 'node:fs';
 import path from 'node:path';
-import {scoreEntry} from './score.mjs';
-import {collectTrial, workFilesProblem} from './collect.mjs';
+import {scoreEntry, slotPlanOf, plannedSlotOf, environmentFailureProblems} from './score.mjs';
+import {collectTrial, workFilesProblem, abandonedSettlement, ABANDONED} from './collect.mjs';
 import {settledFilesProblem, reservations as ledgerReservations, settlements as ledgerSettlements} from './ledger.mjs';
 import {loadConditions} from './apply-condition.mjs';
 import {recheckProbe, compareProbes, checkValues, FACT_KEYS} from './probe-check.mjs';
@@ -34,13 +34,20 @@ export function orderProblems(order, spec, conds) {
     for (let i = 1; i < is.length; i += 1) if (is[i] && is[i - 1]) p.push(`${k} cases are adjacent at ${i}`);
   }
   if (JSON.stringify(order.conditionOrder) !== JSON.stringify(Object.keys(conds.cells))) p.push('conditionOrder is not the conditions of conditions.json');
+  // #1874 resume: the plan change of conditions.json environmentFailures (score.mjs slotPlanOf).
+  p.push(...environmentFailureProblems(conds, spec));
   return p;
 }
 
-// The planned trials in execution order.
-export function plannedTrials(order = loadOrder(), runs = loadConditions().runs) {
+// The planned trials in execution order. #1874 resume: with conditions.json environmentFailures, a listed planned trial
+// is replaced in its place by its substitute (score.mjs slotPlanOf; slot: the planned rep it holds).
+export function plannedTrials(order = loadOrder(), runs = loadConditions().runs, conds = null) {
+  const plan = slotPlanOf(conds ?? loadConditions());
   const out = [];
-  for (let rep = 1; rep <= runs; rep += 1) for (const caseId of order.caseOrder) for (const condition of order.conditionOrder) out.push({condition, case: caseId, rep, name: trialName(condition, caseId, rep)});
+  for (let rep = 1; rep <= runs; rep += 1) for (const caseId of order.caseOrder) for (const condition of order.conditionOrder) {
+    const name = plan.slotName(condition, caseId, rep);
+    out.push(name === trialName(condition, caseId, rep) ? {condition, case: caseId, rep, name} : {condition, case: caseId, rep: Number(name.split('-').at(-1)), slot: rep, name});
+  }
   return out;
 }
 
@@ -50,7 +57,7 @@ export function plannedTrials(order = loadOrder(), runs = loadConditions().runs)
 // with a new ledger, run-trial.mjs priorProbeProblems); they count as reserved here, so the one re-run stays the only one.
 export function probeRefusal({condition, rep, reserved, order = loadOrder(), conds = loadConditions()}) {
   if (!conds.probeCells.includes(condition)) return `probe refused: ${condition} is not a probe cell (${conds.probeCells.join(', ')})`;
-  const started = plannedTrials(order, conds.runs).find((t) => reserved.has(t.name));
+  const started = plannedTrials(order, conds.runs, conds).find((t) => reserved.has(t.name));
   if (started) return `probe refused: measurement has started (${started.name} is reserved)`;
   if (!['1', '2'].includes(String(rep))) return `probe refused: rep must be 1, or 2 for the one re-run (got ${rep})`;
   const prior = conds.priorProbes ?? [];
@@ -63,10 +70,13 @@ export function probeRefusal({condition, rep, reserved, order = loadOrder(), con
 // run-trial: may this trial start now, given the names already reserved in the ledger?
 export function orderRefusal({condition, caseId, rep, reserved, settled = new Map(), runsRoot = null, spec = loadSpec(), order = loadOrder(), conds = loadConditions()}) {
   if (caseId === 'probe') return probeRefusal({condition, rep, reserved, order, conds});
-  const planned = plannedTrials(order, conds.runs);
+  const slotPlan = slotPlanOf(conds);
+  const planned = plannedTrials(order, conds.runs, conds);
   const next = planned.find((t) => !reserved.has(t.name));
   const name = trialName(condition, caseId, rep);
-  if (Number(rep) <= conds.runs) {
+  // #1874 resume: a listed environment failure is never run again; a substitute is a planned trial.
+  if (slotPlan.excluded.has(name)) return `${name} is an environment failure of conditions.json environmentFailures; it is not run again`;
+  if (Number(rep) <= conds.runs || slotPlan.substitutes.has(name)) {
     return next && next.name === name ? null : `out of order: the next planned trial is ${next ? next.name : 'none (all planned trials are reserved)'}, not ${name}`;
   }
   if (next) return `replacement ${name} before every planned trial is reserved (next planned: ${next.name})`;
@@ -86,6 +96,7 @@ export function orderRefusal({condition, caseId, rep, reserved, settled = new Ma
 // itself (a config the scorer cannot use) throws too, instead of being counted as a failed trial.
 export function trialFailure(dir, spec, settlement = null, conds = loadConditions()) {
   if (!settlement) return 'not settled';
+  if (abandonedSettlement(dir, settlement)) return ABANDONED;
   const tampered = settledFilesProblem(dir, settlement);
   if (tampered) throw new Error(tampered);
   const changed = workFilesProblem(dir);
@@ -98,19 +109,22 @@ export function trialFailure(dir, spec, settlement = null, conds = loadCondition
 }
 
 // The replacement trials still to run, in execution order: per case and condition, one per failed planned trial, reps
-// runs+1 .. runs+failures; only ledger reservations count as started (#1817 Low-B).
+// runs+1 .. runs+failures; only ledger reservations count as started (#1817 Low-B). #1874 resume: with
+// environmentFailures, the planned trials are those of plannedTrials (substitutes in the listed trials' slots) and the
+// replacements are reps replacementFromRep, +1, ...
 export function replacementPlan({runsRoot, spec = loadSpec(), order = loadOrder(), conds = loadConditions(), reserved, settled = new Map()}) {
+  const plan = slotPlanOf(conds);
   const out = [];
   for (const caseId of order.caseOrder) for (const condition of order.conditionOrder) {
     let failed = 0;
     for (let rep = 1; rep <= conds.runs; rep += 1) {
-      const name = trialName(condition, caseId, rep);
+      const name = plan.slotName(condition, caseId, rep);
       if (!reserved.has(name)) continue;
       if (trialFailure(path.join(runsRoot, name), spec, settled.get(name) ?? null, conds)) failed += 1;
     }
     for (let k = 1; k <= failed; k += 1) {
-      const name = trialName(condition, caseId, conds.runs + k);
-      if (!reserved.has(name)) out.push({condition, case: caseId, rep: conds.runs + k, name});
+      const name = trialName(condition, caseId, plan.replacementRep(k));
+      if (!reserved.has(name)) out.push({condition, case: caseId, rep: plan.replacementRep(k), name});
     }
   }
   return out;
@@ -119,11 +133,12 @@ export function replacementPlan({runsRoot, spec = loadSpec(), order = loadOrder(
 // #1817 review M-1: judged only when complete (every planned trial and required replacement reserved) or stopped at the
 // cap (stage-2 ledger total + perTrialUsd > capUsd - safetyMarginUsd) with no probe reserved after the first planned trial.
 export function completionStatus({runs: scored, reserved, reservations = null, spentUsd, budget, order = loadOrder(), conds = loadConditions()}) {
-  const plannedList = plannedTrials(order, conds.runs);
+  const plan = slotPlanOf(conds);
+  const plannedList = plannedTrials(order, conds.runs, conds);
   const missingPlanned = plannedList.map((t) => t.name).filter((n) => !reserved.has(n));
   const failed = new Map();
-  for (const r of scored) if (r.run <= conds.runs && r.failure) failed.set(`${r.condition}|${r.case}`, (failed.get(`${r.condition}|${r.case}`) ?? 0) + 1);
-  const required = [...failed].flatMap(([key, k]) => { const [c, id] = key.split('|'); return Array.from({length: k}, (_, j) => trialName(c, id, conds.runs + j + 1)); });
+  for (const r of scored) if (plannedSlotOf(r, conds.runs, plan) !== null && r.failure) failed.set(`${r.condition}|${r.case}`, (failed.get(`${r.condition}|${r.case}`) ?? 0) + 1);
+  const required = [...failed].flatMap(([key, k]) => { const [c, id] = key.split('|'); return Array.from({length: k}, (_, j) => trialName(c, id, plan.replacementRep(j + 1))); });
   const missingReplacements = required.filter((n) => !reserved.has(n));
   const complete = missingPlanned.length === 0 && missingReplacements.length === 0;
   const stopLine = Number((budget.capUsd - budget.safetyMarginUsd).toFixed(4));

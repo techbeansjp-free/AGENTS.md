@@ -1,0 +1,39 @@
+@use "../../design/generated/tokens" as t;
+@use "../../design/styles/field" as f;
+
+.root {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: t.token("sys.space.sm");
+  cursor: pointer;
+  &[data-focus-visible] .box {
+    @include f.focus-ring;
+  }
+  &[data-invalid] .box {
+    border-color: t.token("sys.color.danger");
+  }
+  &[data-selected] .box {
+    background: t.token("sys.color.primary");
+    border-color: t.token("sys.color.primary");
+    color: t.token("sys.color.on-primary");
+  }
+}
+.box {
+  display: inline-grid;
+  place-items: center;
+  inline-size: t.token("sys.space.lg");
+  block-size: t.token("sys.space.lg");
+  border: 1px solid t.token("comp.control.border-color");
+  border-radius: t.token("comp.control.radius");
+  transition: t.token("sys.motion.transition.state");
+  transition-property: background-color, border-color;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: t.token("sys.space.xs");
+}
+.error {
+  @include f.error-text;
+}

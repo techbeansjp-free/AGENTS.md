@@ -1,0 +1,32 @@
+{
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "gen:tokens": "node tools/gen-tokens.mjs",
+    "check": "node tools/check-tokens.mjs && node tools/check-boundaries.mjs && stylelint \"src/**/*.{scss,css}\" --allow-empty-input",
+    "test": "node --test tools/test/*.test.mjs"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-aria-components": "1.22.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.9.3",
+    "sass": "1.108.2",
+    "stylelint": "17.16.0",
+    "postcss-scss": "4.0.9"
+  },
+  "name": "asc1880-fixture-b"
+}

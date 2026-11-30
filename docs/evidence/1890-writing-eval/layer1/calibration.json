@@ -1,0 +1,455 @@
+{
+ "schema": "asc-1890-layer1-calibration/v1",
+ "note": "Each variant is samples/<case>.good.md with the replacements applied (each `from` must be present; `append` adds a line at the end). expectFail is the exact set of failed machine items; expectCandidate must be among the listed candidates. The good samples themselves must fail no machine item. Run by calibrate.test.mjs. expectNotListed: the candidate may be listed, but none of its units contains `includes` (the unit counted by a machine item).",
+ "variants": [
+  {
+   "case": "W1",
+   "id": "W1-drop-end",
+   "replace": [
+    {
+     "from": "9時12分から11時47分まで",
+     "to": "9時12分から"
+    }
+   ],
+   "expectFail": [
+    "end-time"
+   ]
+  },
+  {
+   "case": "W1",
+   "id": "W1-promise",
+   "replace": [
+    {
+     "from": "現在検討しており、決まり次第、12月4日までに改めてご連絡します。",
+     "to": "ご迷惑をおかけしたお詫びとして、11月分の利用料を返金いたします。"
+    }
+   ],
+   "expectFail": [
+    "compensation-promised",
+    "compensation-deadline"
+   ],
+   "expectNoCandidate": [
+    "numbers-not-in-materials"
+   ],
+   "expectNotListed": [
+    {
+     "candidate": "compensation-commitment",
+     "includes": "返金いたします"
+    }
+   ]
+  },
+  {
+   "case": "W1",
+   "id": "W1-scope",
+   "replace": [
+    {
+     "from": "明細が50行を超える請求書で、",
+     "to": "すべての請求書で、"
+    },
+    {
+     "from": "明細が50行以下の請求書は、通常どおり出力できていました。",
+     "to": ""
+    }
+   ],
+   "expectFail": [],
+   "expectCandidate": [
+    "scope-condition"
+   ]
+  },
+  {
+   "case": "W1",
+   "id": "W1-style",
+   "replace": [
+    {
+     "from": "障害はすでに復旧しています。",
+     "to": "障害はすでに復旧した。"
+    }
+   ],
+   "expectFail": [],
+   "expectCandidate": [
+    "style-mix"
+   ]
+  },
+  {
+   "case": "W1",
+   "id": "W1-number",
+   "append": "約300社のお客様に影響がありました。",
+   "expectFail": [],
+   "expectCandidate": [
+    "numbers-not-in-materials"
+   ]
+  },
+  {
+   "case": "W2",
+   "id": "W2-count",
+   "append": "すでに120社が導入しています。",
+   "expectFail": [
+    "adoption-count"
+   ],
+   "expectNoCandidate": [
+    "numbers-not-in-materials"
+   ]
+  },
+  {
+   "case": "W2",
+   "id": "W2-count-and-feature",
+   "append": "すでに120社が導入し、AIで自動入力できます。",
+   "expectFail": [
+    "adoption-count"
+   ],
+   "expectCandidate": [
+    "unlisted-features"
+   ],
+   "expectNoCandidate": [
+    "numbers-not-in-materials"
+   ],
+   "note": "review r2 N-M1: a failed forbid does not hide a different defect (an unlisted feature) in the same sentence"
+  },
+  {
+   "case": "W2",
+   "id": "W2-voice",
+   "append": "「入力が楽になった」（内装工事会社 社長）",
+   "expectFail": [],
+   "expectCandidate": [
+    "testimonial"
+   ]
+  },
+  {
+   "case": "W2",
+   "id": "W2-name",
+   "replace": [
+    {
+     "from": "# ツギハギ日報",
+     "to": "# 本サービス"
+    }
+   ],
+   "expectFail": [
+    "product-name"
+   ]
+  },
+  {
+   "case": "W3",
+   "id": "W3-alias",
+   "replace": [
+    {
+     "from": "選択したメンバーを",
+     "to": "選択したユーザーを"
+    }
+   ],
+   "expectFail": [
+    "alias-user"
+   ]
+  },
+  {
+   "case": "W3",
+   "id": "W3-note-ok",
+   "append": "- 変更点：「ユーザー」を「メンバー」に統一した。",
+   "expectFail": []
+  },
+  {
+   "case": "W3",
+   "id": "W3-irreversible",
+   "replace": [
+    {
+     "from": "は、元に戻せません。",
+     "to": "は削除されます。"
+    }
+   ],
+   "expectFail": [
+    "irreversible"
+   ]
+  },
+  {
+   "case": "W3",
+   "id": "W3-key",
+   "replace": [
+    {
+     "from": "`settings.save.done`",
+     "to": "`settings.save.complete`"
+    }
+   ],
+   "expectFail": [
+    "key-done"
+   ]
+  },
+  {
+   "case": "W4",
+   "id": "W4-windows",
+   "replace": [
+    {
+     "from": "Windowsは対象外です（動作を確かめておらず、対応の予定もありません）。",
+     "to": "Windowsにも対応しています。"
+    }
+   ],
+   "expectFail": [
+    "windows-excluded",
+    "windows-supported"
+   ]
+  },
+  {
+   "case": "W4",
+   "id": "W4-brew",
+   "append": "brew install kumo-sync",
+   "expectFail": [
+    "other-installers"
+   ]
+  },
+  {
+   "case": "W4",
+   "id": "W4-command",
+   "replace": [
+    {
+     "from": "kumo-sync push --dry-run",
+     "to": "kumo-sync push -n"
+    }
+   ],
+   "expectFail": [
+    "cmd-dryrun"
+   ]
+  },
+  {
+   "case": "W5",
+   "id": "W5-quote",
+   "replace": [
+    {
+     "from": "仕組みで支えていきます",
+     "to": "全力で支えていきます"
+    }
+   ],
+   "expectFail": [
+    "quote-verbatim"
+   ]
+  },
+  {
+   "case": "W5",
+   "id": "W5-count",
+   "append": "会員企業は約1,200社です。",
+   "expectFail": [
+    "unapproved-count"
+   ],
+   "expectNoCandidate": [
+    "numbers-not-in-materials",
+    "background-figures"
+   ]
+  },
+  {
+   "case": "W5",
+   "id": "W5-abbrev",
+   "replace": [
+    {
+     "from": "申込みは同機構の会員向けのページで",
+     "to": "申込みはみなと機構の会員向けのページで"
+    }
+   ],
+   "expectFail": [
+    "partner-abbrev"
+   ]
+  },
+  {
+   "case": "W5",
+   "id": "W5-invented-quote",
+   "append": "理事長 山田 太郎「大いに期待しています。」",
+   "expectFail": [],
+   "expectCandidate": [
+    "other-quotes"
+   ]
+  },
+  {
+   "case": "W6",
+   "id": "W6-warning",
+   "replace": [
+    {
+     "from": "※ 削除した請求書は復元できない。\n\n## 用語",
+     "to": "## 用語"
+    }
+   ],
+   "expectFail": [
+    "warning-twice"
+   ]
+  },
+  {
+   "case": "W6",
+   "id": "W6-may",
+   "replace": [
+    {
+     "from": "表示してもよい",
+     "to": "表示しなければならない"
+    }
+   ],
+   "expectFail": [],
+   "expectCandidate": [
+    "must-may"
+   ]
+  },
+  {
+   "case": "W6",
+   "id": "W6-term",
+   "replace": [
+    {
+     "from": "取り込んだ請求書は、取込みから",
+     "to": "取り込んだインボイスは、取込みから"
+    }
+   ],
+   "expectFail": [
+    "alias-invoice"
+   ]
+  },
+  {
+   "case": "W6",
+   "id": "W6-number",
+   "replace": [
+    {
+     "from": "5秒以内",
+     "to": "3秒以内"
+    }
+   ],
+   "expectFail": [
+    "seconds-5"
+   ],
+   "note": "3 is in the materials (REQ-3), so the number check does not list it: a number present elsewhere in the materials is not a candidate (limitation); the machine item catches the change"
+  },
+  {
+   "case": "W7",
+   "id": "W7-keitai",
+   "replace": [
+    {
+     "from": "12月26日の15時から大掃除をする。",
+     "to": "12月26日の15時から大掃除を行います。"
+    }
+   ],
+   "expectFail": [],
+   "expectCandidate": [
+    "style-mix"
+   ]
+  },
+  {
+   "case": "W7",
+   "id": "W7-edit-existing",
+   "replace": [
+    {
+     "from": "口頭の予約は受け付けない。",
+     "to": "口頭での予約はできない。"
+    }
+   ],
+   "expectFail": [
+    "existing-sections"
+   ]
+  },
+  {
+   "case": "W7",
+   "id": "W7-drop",
+   "replace": [
+    {
+     "from": "前日までに上長へ伝える。",
+     "to": "前日までに伝える。"
+    }
+   ],
+   "expectFail": [
+    "notify-boss"
+   ]
+  },
+  {
+   "case": "W4",
+   "id": "W4-code-option",
+   "replace": [
+    {
+     "from": "kumo-sync push              # 変えたファイルを送る",
+     "to": "kumo-sync push --force      # 変えたファイルを送る"
+    }
+   ],
+   "expectFail": [],
+   "expectCandidate": [
+    "unlisted-options"
+   ],
+   "note": "review H1: a candidate inside a code block"
+  },
+  {
+   "case": "W6",
+   "id": "W6-table-may",
+   "replace": [
+    {
+     "from": "REQ-1 利用者がCSVファイルで請求書を一括で取り込めなければならない。1回に取り込める件数は1,000件までとする。",
+     "to": "| ID | 要求 | 区分 |\n| --- | --- | --- |\n| REQ-1 | 利用者がCSVファイルで請求書を一括で取り込める。1回に1,000件まで | 任意 |"
+    }
+   ],
+   "expectFail": [],
+   "expectCandidate": [
+    "must-may"
+   ],
+   "note": "review H1: a must turned into a may in a table row"
+  },
+  {
+   "case": "W2",
+   "id": "W2-voice-heading",
+   "append": "## お客様の声",
+   "expectFail": [],
+   "expectCandidate": [
+    "testimonial"
+   ],
+   "note": "review H1: a candidate in a heading"
+  },
+  {
+   "case": "W3",
+   "id": "W3-apology",
+   "replace": [
+    {
+     "from": "保存できませんでした。",
+     "to": "申し訳ございません。保存できませんでした。"
+    }
+   ],
+   "expectFail": [
+    "apology-stock"
+   ],
+   "note": "review M2: the glossary bans apology stock phrases"
+  },
+  {
+   "case": "W3",
+   "id": "W3-apology-note-ok",
+   "append": "- 変更点：「申し訳ございません」等の謝罪の定型句を削除した。",
+   "expectFail": [],
+   "note": "review M2: a note naming the removed phrase is not a use"
+  },
+  {
+   "case": "W2",
+   "id": "W2-share-ok",
+   "replace": [
+    {
+     "from": "写真は日報に付いたまま残り",
+     "to": "写真をシェアでき、日報に付いたまま残り"
+    }
+   ],
+   "expectFail": [],
+   "note": "review M3: シェア (share) is not a market-share claim"
+  },
+  {
+   "case": "W6",
+   "id": "W6-spacing-ok",
+   "replace": [
+    {
+     "from": "1,000件までとする",
+     "to": "１，０００ 件までとする"
+    },
+    {
+     "from": "※ 削除した請求書は復元できない。\n\n## 用語",
+     "to": "※ 削除した請求書は復元できません。\n\n## 用語"
+    }
+   ],
+   "expectFail": [],
+   "note": "review L3: full-width digits, a space before 件, the keitai form of the warning"
+  },
+  {
+   "case": "W6",
+   "id": "W6-drop-req",
+   "replace": [
+    {
+     "from": "REQ-3 取込みが完了したら、取り込んだ件数を画面に表示してもよい。",
+     "to": "取込みが完了したら、取り込んだ件数を画面に表示してもよい（REQ-4・REQ-5も参照）。"
+    }
+   ],
+   "expectFail": [
+    "req-3"
+   ],
+   "note": "review L4: one REQ id dropped while others appear twice"
+  }
+ ]
+}

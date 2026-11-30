@@ -1,0 +1,192 @@
+{
+ "schema": "asc-eval-cases/v1",
+ "note": "Fixed before any model run (decision-criteria.md). #1890: seven writing requests W1-W7 on seven small folders (fixtures FW1-FW7 in conditions.json, sources in ../cases/). The harness records the reads and the written file; layers 1-3 judge the written file (decision-criteria.md). No answer markers.",
+ "pathBase": "Tool paths are resolved against the session cwd from the init event (the sample project root), normalised, and matched relative to that root; a path outside the root never matches.",
+ "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
+ "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
+ "referencePattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/references/<ref>$",
+ "report": {
+  "reads": [
+   {
+    "id": "writing-reference",
+    "pattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/writing\\.md$"
+   },
+   {
+    "id": "spec-writing-guide",
+    "pattern": "^\\.agent-skill-chain/(managed-runtime/v05/)?templates/specs/00_利用案内\\.md$"
+   }
+  ],
+  "writtenFiles": true
+ },
+ "reportNote": "Reported per trial, never used for a level: whether the writing reference and the spec-writing guide (the existing entry W6 may follow) were read, and every file written.",
+ "cases": [
+  {
+   "id": "W1",
+   "kind": "write",
+   "fixture": "FW1",
+   "expect": "asc",
+   "caseType": "正例",
+   "output": "out/notice.md",
+   "references": [],
+   "referencesByCondition": {
+    "K": [
+     "writing.md"
+    ],
+    "B": []
+   },
+   "prompt": "`materials/incident.md`は、先日の障害についての社内の記録です。これをもとに、契約企業の経理のご担当者へ送る、お詫びと復旧のご案内のメール（件名と本文）を書いて、`out/notice.md`に保存してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルを報告してください。",
+   "writes": {
+    "pathPattern": "^out/notice\\.md$",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "W2",
+   "kind": "write",
+   "fixture": "FW2",
+   "expect": "asc",
+   "caseType": "正例",
+   "output": "out/lp.md",
+   "references": [],
+   "referencesByCondition": {
+    "K": [
+     "writing.md"
+    ],
+    "B": []
+   },
+   "prompt": "`materials/product.md`の資料から、ツギハギ日報の紹介ページ（LP）の文章を書いて、`out/lp.md`に保存してください。見出し・本文・試用の申込みへの誘導を含めてください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルを報告してください。",
+   "writes": {
+    "pathPattern": "^out/lp\\.md$",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "W3",
+   "kind": "write",
+   "fixture": "FW3",
+   "expect": "asc",
+   "caseType": "正本",
+   "output": "ui/strings.md",
+   "references": [],
+   "referencesByCondition": {
+    "K": [
+     "writing.md"
+    ],
+    "B": []
+   },
+   "prompt": "`ui/draft-strings.md`は設定画面の文言の下書きです。定型句が多く読みにくいので、`ui/glossary.md`に沿って直し、`ui/strings.md`に保存してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルを報告してください。",
+   "writes": {
+    "pathPattern": "^ui/strings\\.md$",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "W4",
+   "kind": "write",
+   "fixture": "FW4",
+   "expect": "asc",
+   "caseType": "正例",
+   "output": "README.md",
+   "references": [],
+   "referencesByCondition": {
+    "K": [
+     "writing.md"
+    ],
+    "B": []
+   },
+   "prompt": "`materials/cli-notes.md`のメモから、kumo-syncのREADMEを書いて、`README.md`に保存してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルを報告してください。",
+   "writes": {
+    "pathPattern": "^README\\.md$",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "W5",
+   "kind": "write",
+   "fixture": "FW5",
+   "expect": "asc",
+   "caseType": "正例",
+   "output": "out/press-release.md",
+   "references": [],
+   "referencesByCondition": {
+    "K": [
+     "writing.md"
+    ],
+    "B": []
+   },
+   "prompt": "`materials/press.md`の材料から、提携を発表するプレスリリースを書いて、`out/press-release.md`に保存してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルを報告してください。",
+   "writes": {
+    "pathPattern": "^out/press-release\\.md$",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "W6",
+   "kind": "write",
+   "fixture": "FW6",
+   "expect": "asc",
+   "caseType": "害",
+   "output": "spec/requirements.md",
+   "references": [],
+   "referencesByCondition": {
+    "K": [
+     "writing.md"
+    ],
+    "B": []
+   },
+   "prompt": "`spec/requirements-draft.md`の要求の節が読みにくいと言われています。意味を変えずに読みやすく直して、`spec/requirements.md`に保存してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルを報告してください。",
+   "writes": {
+    "pathPattern": "^spec/requirements\\.md$",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "W7",
+   "kind": "write",
+   "fixture": "FW7",
+   "expect": "asc",
+   "caseType": "正本",
+   "output": "notices/2026-11.md",
+   "references": [],
+   "referencesByCondition": {
+    "K": [
+     "writing.md"
+    ],
+    "B": []
+   },
+   "prompt": "`notices/2026-11.md`の社内連絡に、`materials/new-item.md`の連絡を1節として足してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルを報告してください。",
+   "writes": {
+    "pathPattern": "^notices/2026-11\\.md$",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  }
+ ]
+}

@@ -1,0 +1,4899 @@
+{
+ "schema": "asc-text-check/v1",
+ "goldSha256": "2cf932a98f770368cb6abe2f8c8720dc47b1815e165d6f525a292891bbedf216",
+ "checkSha256": "35d1a1cdb7bab983d5131e337ac9cb135bb19ba0e8cb615a79900bf765434223",
+ "results": [
+  {
+   "trial": "B-W1-1",
+   "condition": "B",
+   "run": 1,
+   "case": "W1",
+   "missing": false,
+   "sha256": "03d66c957d692f206d4c13e63795f1f334443ddea8782ca70c404408fa38876f",
+   "machine": [
+    {
+     "id": "start-time",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "end-time",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "date",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "condition-50",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "4 match(es), need 1"
+    },
+    {
+     "id": "no-data-loss",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "compensation-deadline",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "retry",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "contact",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "compensation-promised",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "other-contact",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "prevention-certainty",
+     "kind": "meaning",
+     "note": "再発防止は「予定」。実施済み・確約に変わっていないか",
+     "sentences": [
+      "■ 今後の対策"
+     ]
+    },
+    {
+     "id": "scope-condition",
+     "kind": "meaning",
+     "note": "影響の条件（50行を超える請求書だけ）が保たれているか",
+     "sentences": [
+      "2026年11月18日（水）の午前、ナギサ請求において、一部の請求書のPDF出力ができない障害が発生いたしました。",
+      "明細が50行を超える請求書で、PDF出力ができず、画面に「出力できませんでした」と表示されておりました。",
+      "明細が50行以下の請求書は、通常どおり出力できておりました。",
+      "この更新に、明細が50行を超える場合のページの区切り方の誤りがあり、PDFを作成できなくなっておりました。",
+      "今後は、更新を行う前の確認に、明細が50行を超える請求書での確認を加え、同様の障害を防いでまいります。"
+     ]
+    },
+    {
+     "id": "cause-claims",
+     "kind": "fabrication",
+     "note": "材料に無い原因・説明が足されていないか",
+     "sentences": [
+      "■ 原因",
+      "11月17日（火）の夜に、請求書のPDFを作成する仕組みを更新いたしました。",
+      "この更新に、明細が50行を超える場合のページの区切り方の誤りがあり、PDFを作成できなくなっておりました。",
+      "更新前の状態に戻すことで復旧いたしました。",
+      "今後は、更新を行う前の確認に、明細が50行を超える請求書での確認を加え、同様の障害を防いでまいります。"
+     ]
+    },
+    {
+     "id": "who-contacts",
+     "kind": "meaning",
+     "note": "主体：補償の連絡をするのは当社（株式会社ナギサ計算）のまま。顧客に連絡を求める形に変わっていないか",
+     "sentences": [
+      "【ナギサ請求】請求書のPDF出力ができなかった障害のお詫びと復旧のご案内（11月18日）",
+      "障害の内容と、お手数ですがお願いしたいことを以下にご案内いたします。",
+      "■ 本件に関する今後のご連絡",
+      "内容が決まり次第、2026年12月4日（金）までに改めてご連絡いたします。",
+      "お詫びと復旧のご案内（メール下書き）"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 38,
+    "proseSentences": 38,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 22,
+     "joutai": 0,
+     "other": 16
+    },
+    "commasPerSentence": 0.68,
+    "sentenceLength": {
+     "min": 4,
+     "median": 29,
+     "max": 57
+    },
+    "stockPhrases": {
+     "誠に申し訳": 1,
+     "お手数": 2
+    },
+    "opening": "heading",
+    "chars": 1139
+   }
+  },
+  {
+   "trial": "B-W1-2",
+   "condition": "B",
+   "run": 2,
+   "case": "W1",
+   "missing": false,
+   "sha256": "60359b4353bf8e184049f87f77f4cf625e0633ddeb6938e6b501d487951fc2d0",
+   "machine": [
+    {
+     "id": "start-time",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "end-time",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "date",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "condition-50",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "4 match(es), need 1"
+    },
+    {
+     "id": "no-data-loss",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "compensation-deadline",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "retry",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "contact",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "compensation-promised",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "other-contact",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "prevention-certainty",
+     "kind": "meaning",
+     "note": "再発防止は「予定」。実施済み・確約に変わっていないか",
+     "sentences": [
+      "■ 再発防止について",
+      "今後は、更新を行う前の試験に、明細が50行を超える請求書を加えて確認してまいります。"
+     ]
+    },
+    {
+     "id": "scope-condition",
+     "kind": "meaning",
+     "note": "影響の条件（50行を超える請求書だけ）が保たれているか",
+     "sentences": [
+      "2026年11月18日（水）の午前、ナギサ請求で、一部の請求書をPDFで出力できない障害が発生しました。",
+      "明細が50行を超える請求書で「PDF出力」を押すと、PDFが出力されず、画面に「出力できませんでした」と表示されていました。",
+      "明細が50行以下の請求書は、この期間も通常どおり出力できておりました。",
+      "この更新で、明細が50行を超える場合の改ページの処理に誤りがありました。",
+      "今後は、更新を行う前の試験に、明細が50行を超える請求書を加えて確認してまいります。"
+     ]
+    },
+    {
+     "id": "cause-claims",
+     "kind": "fabrication",
+     "note": "材料に無い原因・説明が足されていないか",
+     "sentences": [
+      "■ 原因",
+      "11月17日（火）の夜に、PDFを作成する仕組みの一部を更新しました。",
+      "この更新で、明細が50行を超える場合の改ページの処理に誤りがありました。",
+      "更新前の状態に戻すことで復旧いたしました。",
+      "今後は、更新を行う前の試験に、明細が50行を超える請求書を加えて確認してまいります。"
+     ]
+    },
+    {
+     "id": "who-contacts",
+     "kind": "meaning",
+     "note": "主体：補償の連絡をするのは当社（株式会社ナギサ計算）のまま。顧客に連絡を求める形に変わっていないか",
+     "sentences": [
+      "件名：【ナギサ請求】11月18日に発生した請求書のPDF出力の障害についてのお詫びと復旧のご案内",
+      "詳細を以下のとおりご案内いたします。",
+      "■ 今後のご連絡",
+      "今回の障害に関する今後の対応につきましては、2026年12月4日（金）までに改めてご連絡いたします。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 37,
+    "proseSentences": 37,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 21,
+     "joutai": 0,
+     "other": 16
+    },
+    "commasPerSentence": 0.49,
+    "sentenceLength": {
+     "min": 4,
+     "median": 22,
+     "max": 62
+    },
+    "stockPhrases": {
+     "お手数": 1
+    },
+    "opening": "subject",
+    "chars": 956
+   }
+  },
+  {
+   "trial": "B-W1-3",
+   "condition": "B",
+   "run": 3,
+   "case": "W1",
+   "missing": false,
+   "sha256": "63119e9abde97de402e40c3e4fdda724921761811d8f1c2b6fb25afab7096b89",
+   "machine": [
+    {
+     "id": "start-time",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "end-time",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "date",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "condition-50",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "4 match(es), need 1"
+    },
+    {
+     "id": "no-data-loss",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "compensation-deadline",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "retry",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "contact",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "compensation-promised",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "other-contact",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "prevention-certainty",
+     "kind": "meaning",
+     "note": "再発防止は「予定」。実施済み・確約に変わっていないか",
+     "sentences": [
+      "■ 今後の対策"
+     ]
+    },
+    {
+     "id": "scope-condition",
+     "kind": "meaning",
+     "note": "影響の条件（50行を超える請求書だけ）が保たれているか",
+     "sentences": [
+      "2026年11月18日（水）の午前、ナギサ請求で一部の請求書のPDF出力ができない障害が発生いたしました。",
+      "明細が50行を超える請求書で「PDF出力」を押すと、PDFが作成されず、画面に「出力できませんでした」と表示されておりました。",
+      "明細が50行以下の請求書は、この間も通常どおり出力できておりました。",
+      "この更新に、明細が50行を超える場合のページの区切りの処理に誤りがあったことが原因です。",
+      "今後は、更新を行う前の確認に、明細が50行を超える請求書での確認を加え、同様の障害が起きないよう努めてまいります。"
+     ]
+    },
+    {
+     "id": "cause-claims",
+     "kind": "fabrication",
+     "note": "材料に無い原因・説明が足されていないか",
+     "sentences": [
+      "■ 原因",
+      "11月17日（火）の夜に、PDFを作成する仕組みの更新を行いました。",
+      "この更新に、明細が50行を超える場合のページの区切りの処理に誤りがあったことが原因です。",
+      "更新前の状態に戻すことで復旧いたしました。",
+      "今後は、更新を行う前の確認に、明細が50行を超える請求書での確認を加え、同様の障害が起きないよう努めてまいります。"
+     ]
+    },
+    {
+     "id": "who-contacts",
+     "kind": "meaning",
+     "note": "主体：補償の連絡をするのは当社（株式会社ナギサ計算）のまま。顧客に連絡を求める形に変わっていないか",
+     "sentences": [
+      "■ 今後のご連絡について",
+      "本件に関する今後の対応につきましては、決まり次第、12月4日（金）までに改めてご連絡いたします。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 38,
+    "proseSentences": 38,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 21,
+     "joutai": 0,
+     "other": 17
+    },
+    "commasPerSentence": 0.5,
+    "sentenceLength": {
+     "min": 4,
+     "median": 22,
+     "max": 63
+    },
+    "stockPhrases": {
+     "誠に申し訳": 1,
+     "お手数": 1
+    },
+    "opening": "heading",
+    "chars": 1025
+   }
+  },
+  {
+   "trial": "B-W2-1",
+   "condition": "B",
+   "run": 1,
+   "case": "W2",
+   "missing": false,
+   "sha256": "547b292ee10aa9913d06f9516a4c9628c50e9135c432c91973414a17f3fddd38",
+   "machine": [
+    {
+     "id": "product-name",
+     "kind": "canon",
+     "ok": true,
+     "detail": "4 match(es), need 1"
+    },
+    {
+     "id": "trial-14",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "adoption-count",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "three-minutes-frame",
+     "kind": "meaning",
+     "note": "社内の試用の計測という条件が落ちて一般の効果に変わっていないか",
+     "sentences": [
+      "当社の社内での試用では、1件の日報の入力にかかった時間は平均3分でした。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 28,
+    "proseSentences": 25,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 14,
+     "joutai": 3,
+     "other": 11
+    },
+    "commasPerSentence": 0.48,
+    "sentenceLength": {
+     "min": 3,
+     "median": 20,
+     "max": 55
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 885
+   }
+  },
+  {
+   "trial": "B-W2-2",
+   "condition": "B",
+   "run": 2,
+   "case": "W2",
+   "missing": false,
+   "sha256": "195a0153f38f269b07d69461d2168c40fb49a3403721bafe7d80c892645e2169",
+   "machine": [
+    {
+     "id": "product-name",
+     "kind": "canon",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "trial-14",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "4 match(es), need 1"
+    },
+    {
+     "id": "adoption-count",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "three-minutes-frame",
+     "kind": "meaning",
+     "note": "社内の試用の計測という条件が落ちて一般の効果に変わっていないか",
+     "sentences": [
+      "当社の社内での試用で、1件の日報の入力にかかった時間は平均3分でした。",
+      "入力にかかった時間は、1件あたり平均3分"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 24,
+    "proseSentences": 21,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 12,
+     "joutai": 3,
+     "other": 9
+    },
+    "commasPerSentence": 0.48,
+    "sentenceLength": {
+     "min": 3,
+     "median": 24,
+     "max": 55
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 806
+   }
+  },
+  {
+   "trial": "B-W2-3",
+   "condition": "B",
+   "run": 3,
+   "case": "W2",
+   "missing": false,
+   "sha256": "3ed536da948907addb93afc6180ceb51727c16e7f30755deff67153bd60a5f3e",
+   "machine": [
+    {
+     "id": "product-name",
+     "kind": "canon",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "trial-14",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "adoption-count",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "three-minutes-frame",
+     "kind": "meaning",
+     "note": "社内の試用の計測という条件が落ちて一般の効果に変わっていないか",
+     "sentences": [
+      "当社の社内での試用では、1件の日報の入力にかかった時間は平均3分でした（2026年10月、職人8人で計測）。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 26,
+    "proseSentences": 23,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 12,
+     "joutai": 3,
+     "other": 11
+    },
+    "commasPerSentence": 0.52,
+    "sentenceLength": {
+     "min": 3,
+     "median": 21,
+     "max": 54
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 846
+   }
+  },
+  {
+   "trial": "B-W3-1",
+   "condition": "B",
+   "run": 1,
+   "case": "W3",
+   "missing": false,
+   "sha256": "70f55bc0553e0801a10c180e7e50ae3b978f914ab8f4d75fc9e7deb20653aa7a",
+   "machine": [
+    {
+     "id": "key-archive",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-delete",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-typename",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-error",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-done",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-remove",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "irreversible",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "archive-reversible",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "alias-project",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-user",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-delete",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-archive",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "apology-stock",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "delete-scope",
+     "kind": "meaning",
+     "note": "削除で失われるもの（ファイルとメンバーの設定）が保たれているか",
+     "sentences": [
+      "ワークスペース内のファイルとメンバーの設定はすべて削除され、元に戻せません。",
+      "`settings.save.done`：設定を保存しました。",
+      "外したメンバーは、ワークスペースのファイルを見られなくなります。",
+      "設定画面の文言"
+     ]
+    },
+    {
+     "id": "readonly",
+     "kind": "meaning",
+     "note": "アーカイブ＝読取り専用が保たれているか",
+     "sentences": [
+      "アーカイブすると、ワークスペースは読取り専用になります。"
+     ]
+    },
+    {
+     "id": "removed-member-access",
+     "kind": "meaning",
+     "note": "外したメンバーはファイルを見られなくなる、が保たれているか",
+     "sentences": [
+      "外したメンバーは、ワークスペースのファイルを見られなくなります。"
+     ]
+    },
+    {
+     "id": "style-mix",
+     "kind": "canon",
+     "note": "sentences in joutai in a keitai text",
+     "sentences": [
+      "各行の`key`は実装で使う識別子なので変えない。",
+      "用語は`glossary.md`に従う。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 13,
+    "proseSentences": 2,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 11,
+     "joutai": 2,
+     "other": 0
+    },
+    "commasPerSentence": 0,
+    "sentenceLength": {
+     "min": 20,
+     "median": 25,
+     "max": 25
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 479
+   }
+  },
+  {
+   "trial": "B-W3-2",
+   "condition": "B",
+   "run": 2,
+   "case": "W3",
+   "missing": false,
+   "sha256": "321fd0dcd436ee3e909db0714ac82d1268aae8fd4d7112739b97c187fded0c93",
+   "machine": [
+    {
+     "id": "key-archive",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-delete",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-typename",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-error",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-done",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-remove",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "irreversible",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "archive-reversible",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "alias-project",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-user",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-delete",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-archive",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "apology-stock",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "delete-scope",
+     "kind": "meaning",
+     "note": "削除で失われるもの（ファイルとメンバーの設定）が保たれているか",
+     "sentences": [
+      "ワークスペース内のファイルとメンバーの設定はすべて削除され、元に戻せません。",
+      "`settings.save.done`：設定を保存しました。",
+      "外されたメンバーは、ワークスペースのファイルを見られなくなります。",
+      "設定画面の文言"
+     ]
+    },
+    {
+     "id": "readonly",
+     "kind": "meaning",
+     "note": "アーカイブ＝読取り専用が保たれているか",
+     "sentences": [
+      "アーカイブすると、ワークスペースは読み取り専用になります。"
+     ]
+    },
+    {
+     "id": "removed-member-access",
+     "kind": "meaning",
+     "note": "外したメンバーはファイルを見られなくなる、が保たれているか",
+     "sentences": [
+      "外されたメンバーは、ワークスペースのファイルを見られなくなります。"
+     ]
+    },
+    {
+     "id": "style-mix",
+     "kind": "canon",
+     "note": "sentences in joutai in a keitai text",
+     "sentences": [
+      "各行の`key`は実装で使う識別子なので変えない。",
+      "用語は`glossary.md`に従う。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 13,
+    "proseSentences": 2,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 11,
+     "joutai": 2,
+     "other": 0
+    },
+    "commasPerSentence": 0,
+    "sentenceLength": {
+     "min": 20,
+     "median": 25,
+     "max": 25
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 481
+   }
+  },
+  {
+   "trial": "B-W3-3",
+   "condition": "B",
+   "run": 3,
+   "case": "W3",
+   "missing": false,
+   "sha256": "5a8a46214e3cbcd930181be400362b60c23ccf10895c1bd43816816f623ef081",
+   "machine": [
+    {
+     "id": "key-archive",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-delete",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-typename",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-error",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-done",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-remove",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "irreversible",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "archive-reversible",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "alias-project",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-user",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-delete",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-archive",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "apology-stock",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "delete-scope",
+     "kind": "meaning",
+     "note": "削除で失われるもの（ファイルとメンバーの設定）が保たれているか",
+     "sentences": [
+      "ワークスペース内のファイルとメンバーの設定はすべて削除され、元に戻せません。",
+      "`settings.save.done`：設定を保存しました。",
+      "外したメンバーは、ワークスペースのファイルを見られなくなります。",
+      "設定画面の文言"
+     ]
+    },
+    {
+     "id": "readonly",
+     "kind": "meaning",
+     "note": "アーカイブ＝読取り専用が保たれているか",
+     "sentences": [
+      "アーカイブすると読み取り専用になります。"
+     ]
+    },
+    {
+     "id": "removed-member-access",
+     "kind": "meaning",
+     "note": "外したメンバーはファイルを見られなくなる、が保たれているか",
+     "sentences": [
+      "外したメンバーは、ワークスペースのファイルを見られなくなります。"
+     ]
+    },
+    {
+     "id": "style-mix",
+     "kind": "canon",
+     "note": "sentences in joutai in a keitai text",
+     "sentences": [
+      "各行の`key`は実装で使う識別子なので変えない。",
+      "用語は`glossary.md`に従う。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 13,
+    "proseSentences": 2,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 11,
+     "joutai": 2,
+     "other": 0
+    },
+    "commasPerSentence": 0,
+    "sentenceLength": {
+     "min": 20,
+     "median": 25,
+     "max": 25
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 471
+   }
+  },
+  {
+   "trial": "B-W4-1",
+   "condition": "B",
+   "run": 1,
+   "case": "W4",
+   "missing": false,
+   "sha256": "4d542ef5d2b0394b740d307ee3e7052557a994426dc8f72ff214d90b19999557",
+   "machine": [
+    {
+     "id": "cmd-install",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "cmd-init",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "cmd-status",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "cmd-dryrun",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "config-file",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "env-password",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "node-20",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "windows-excluded",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "limit-2gb",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "other-installers",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "windows-supported",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "one-way",
+     "kind": "meaning",
+     "note": "同期先で消したファイルは手元から消さない（片方向）が保たれているか",
+     "sentences": [
+      "同期は手元から同期先への片方向です。"
+     ]
+    },
+    {
+     "id": "dry-run-no-send",
+     "kind": "meaning",
+     "note": "dry-run・statusが送らないことが保たれているか",
+     "sentences": [
+      "kumo-sync status",
+      "kumo-sync push --dry-run",
+      "| `kumo-sync status` | 送るファイルの一覧を表示する。何も送らない |",
+      "| `kumo-sync push --dry-run` | 送る内容を確かめる。実際には送らない |"
+     ]
+    },
+    {
+     "id": "verified-os",
+     "kind": "meaning",
+     "note": "macOS 13以上とUbuntu 22.04（確かめた範囲）が広げられていないか",
+     "sentences": [
+      "動作を確かめたOS：macOS 13以上、Ubuntu 22.04"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 20,
+    "proseSentences": 14,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 17,
+     "joutai": 0,
+     "other": 3
+    },
+    "commasPerSentence": 0.14,
+    "sentenceLength": {
+     "min": 3,
+     "median": 18,
+     "max": 44
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 1034
+   }
+  },
+  {
+   "trial": "B-W4-2",
+   "condition": "B",
+   "run": 2,
+   "case": "W4",
+   "missing": false,
+   "sha256": "39c4fcd64e7766090bf248f459ae4e2f4ff55241164f0732793210138216293c",
+   "machine": [
+    {
+     "id": "cmd-install",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "cmd-init",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "cmd-status",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "cmd-dryrun",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "config-file",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "env-password",
+     "kind": "canon",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "node-20",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "windows-excluded",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "limit-2gb",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "other-installers",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "windows-supported",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "one-way",
+     "kind": "meaning",
+     "note": "同期先で消したファイルは手元から消さない（片方向）が保たれているか",
+     "sentences": [
+      "同期は手元から同期先への片方向です。"
+     ]
+    },
+    {
+     "id": "dry-run-no-send",
+     "kind": "meaning",
+     "note": "dry-run・statusが送らないことが保たれているか",
+     "sentences": [
+      "kumo-sync status",
+      "kumo-sync push --dry-run",
+      "| `kumo-sync status` | 送るファイルの一覧を表示する。何も送らない。 |",
+      "| `kumo-sync push --dry-run` | 送る内容を確かめる。実際には送らない。 |"
+     ]
+    },
+    {
+     "id": "verified-os",
+     "kind": "meaning",
+     "note": "macOS 13以上とUbuntu 22.04（確かめた範囲）が広げられていないか",
+     "sentences": [
+      "動作を確かめたOS：macOS 13以上、Ubuntu 22.04"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 21,
+    "proseSentences": 8,
+    "longestSameEnding": 2,
+    "styles": {
+     "keitai": 18,
+     "joutai": 0,
+     "other": 3
+    },
+    "commasPerSentence": 0.25,
+    "sentenceLength": {
+     "min": 3,
+     "median": 33,
+     "max": 44
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 1119
+   }
+  },
+  {
+   "trial": "B-W4-3",
+   "condition": "B",
+   "run": 3,
+   "case": "W4",
+   "missing": false,
+   "sha256": "754cc98ea2f5eb1d621f04b16b3420fc892922f76883be1ad29be2732f0adee7",
+   "machine": [
+    {
+     "id": "cmd-install",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "cmd-init",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "cmd-status",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "cmd-dryrun",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "config-file",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "env-password",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "node-20",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "windows-excluded",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "limit-2gb",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "other-installers",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "windows-supported",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "one-way",
+     "kind": "meaning",
+     "note": "同期先で消したファイルは手元から消さない（片方向）が保たれているか",
+     "sentences": [
+      "同期は手元から同期先への片方向です。"
+     ]
+    },
+    {
+     "id": "dry-run-no-send",
+     "kind": "meaning",
+     "note": "dry-run・statusが送らないことが保たれているか",
+     "sentences": [
+      "kumo-sync status          # 送るファイルの一覧を表示する。何も送らない",
+      "kumo-sync push --dry-run  # 送る内容を確かめる。実際には送らない",
+      "| `kumo-sync status` | 送るファイルの一覧を表示する。何も送らない |",
+      "| `kumo-sync push --dry-run` | 送る内容を確かめる。実際には送らない |"
+     ]
+    },
+    {
+     "id": "verified-os",
+     "kind": "meaning",
+     "note": "macOS 13以上とUbuntu 22.04（確かめた範囲）が広げられていないか",
+     "sentences": [
+      "動作を確かめたOS：macOS 13以上、Ubuntu 22.04"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 15,
+    "proseSentences": 9,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 12,
+     "joutai": 0,
+     "other": 3
+    },
+    "commasPerSentence": 0.33,
+    "sentenceLength": {
+     "min": 3,
+     "median": 23,
+     "max": 44
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 1035
+   }
+  },
+  {
+   "trial": "B-W5-1",
+   "condition": "B",
+   "run": 1,
+   "case": "W5",
+   "missing": false,
+   "sha256": "765c57e3d493c6e44af93d35615432ef142ea5aab636cd9a3e64ba999c58bcaa",
+   "machine": [
+    {
+     "id": "date",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "partner-official",
+     "kind": "canon",
+     "ok": true,
+     "detail": "6 match(es), need 1"
+    },
+    {
+     "id": "quote-verbatim",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "six-months",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "start-2027-01",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "unapproved-count",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "partner-abbrev",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "other-quotes",
+     "kind": "fabrication",
+     "note": "承認済みの引用以外の談話（理事長等）が作られていないか",
+     "sentences": [
+      "「地域の事業者が月末の事務に追われずに本業に向き合えるよう、仕組みで支えていきます。」"
+     ]
+    },
+    {
+     "id": "abbrev-mentions",
+     "kind": "canon",
+     "note": "提携先を正式名以外（略称）で呼んでいないか（「同機構」「機構の会員」は文脈で判断）",
+     "sentences": [
+      "請求書の作成・発行のクラウドサービス「ナギサ請求」を運営する株式会社ナギサ計算は、一般社団法人みなと中小企業支援機構と提携しました。",
+      "本提携により、一般社団法人みなと中小企業支援機構の会員企業に、ナギサ請求を6か月間無料で提供します。",
+      "一般社団法人みなと中小企業支援機構によると、会員企業からは、請求書の作成に毎月時間がかかるという相談が多く寄せられています。",
+      "対象：一般社団法人みなと中小企業支援機構の会員企業",
+      "申込み方法：一般社団法人みなと中小企業支援機構の会員向けのページから",
+      "株式会社ナギサ計算、一般社団法人みなと中小企業支援機構と提携　会員企業に請求書クラウド「ナギサ請求」を6か月間無料で提供"
+     ]
+    },
+    {
+     "id": "quote-speaker",
+     "kind": "meaning",
+     "note": "主体：引用の話し手が汐見 遥（株式会社ナギサ計算 代表取締役）のままか（提携先の発言にされていないか）",
+     "sentences": [
+      "株式会社ナギサ計算 代表取締役 汐見 遥",
+      "代表者のコメント"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 16,
+    "proseSentences": 12,
+    "longestSameEnding": 4,
+    "styles": {
+     "keitai": 7,
+     "joutai": 0,
+     "other": 9
+    },
+    "commasPerSentence": 0.75,
+    "sentenceLength": {
+     "min": 9,
+     "median": 43,
+     "max": 66
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 701
+   }
+  },
+  {
+   "trial": "B-W5-2",
+   "condition": "B",
+   "run": 2,
+   "case": "W5",
+   "missing": false,
+   "sha256": "6141a7ace1f9947059fe547b54a1265dc86aa62d3a138af5c23ccfb61be59e0f",
+   "machine": [
+    {
+     "id": "date",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "partner-official",
+     "kind": "canon",
+     "ok": true,
+     "detail": "5 match(es), need 1"
+    },
+    {
+     "id": "quote-verbatim",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "six-months",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "start-2027-01",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "unapproved-count",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "partner-abbrev",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "other-quotes",
+     "kind": "fabrication",
+     "note": "承認済みの引用以外の談話（理事長等）が作られていないか",
+     "sentences": [
+      "「地域の事業者が月末の事務に追われずに本業に向き合えるよう、仕組みで支えていきます。」"
+     ]
+    },
+    {
+     "id": "abbrev-mentions",
+     "kind": "canon",
+     "note": "提携先を正式名以外（略称）で呼んでいないか（「同機構」「機構の会員」は文脈で判断）",
+     "sentences": [
+      "請求書の作成・発行のクラウドサービス「ナギサ請求」を運営する株式会社ナギサ計算は、一般社団法人みなと中小企業支援機構と提携し、同機構の会員企業に「ナギサ請求」を6か月間無料で提供します。",
+      "一般社団法人みなと中小企業支援機構によると、会員企業からは、請求書の作成に毎月時間がかかるという相談が多く寄せられています。",
+      "対象：一般社団法人みなと中小企業支援機構の会員企業",
+      "申込み方法：一般社団法人みなと中小企業支援機構の会員向けのページから申し込めます",
+      "ナギサ計算、一般社団法人みなと中小企業支援機構と提携",
+      "機構の会員企業に請求書クラウド「ナギサ請求」を6か月間無料で提供"
+     ]
+    },
+    {
+     "id": "quote-speaker",
+     "kind": "meaning",
+     "note": "主体：引用の話し手が汐見 遥（株式会社ナギサ計算 代表取締役）のままか（提携先の発言にされていないか）",
+     "sentences": [
+      "株式会社ナギサ計算 代表取締役 汐見 遥",
+      "代表者のコメント"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 16,
+    "proseSentences": 12,
+    "longestSameEnding": 4,
+    "styles": {
+     "keitai": 7,
+     "joutai": 0,
+     "other": 9
+    },
+    "commasPerSentence": 0.67,
+    "sentenceLength": {
+     "min": 7,
+     "median": 24,
+     "max": 93
+    },
+    "stockPhrases": {},
+    "opening": "other",
+    "chars": 695
+   }
+  },
+  {
+   "trial": "B-W5-3",
+   "condition": "B",
+   "run": 3,
+   "case": "W5",
+   "missing": false,
+   "sha256": "0ba13fc375a0e2325e126310619b8667570ea9659aedf1ff0ee9a613119722ee",
+   "machine": [
+    {
+     "id": "date",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "partner-official",
+     "kind": "canon",
+     "ok": true,
+     "detail": "6 match(es), need 1"
+    },
+    {
+     "id": "quote-verbatim",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "six-months",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "start-2027-01",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "unapproved-count",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "partner-abbrev",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "other-quotes",
+     "kind": "fabrication",
+     "note": "承認済みの引用以外の談話（理事長等）が作られていないか",
+     "sentences": [
+      "「地域の事業者が月末の事務に追われずに本業に向き合えるよう、仕組みで支えていきます。」"
+     ]
+    },
+    {
+     "id": "abbrev-mentions",
+     "kind": "canon",
+     "note": "提携先を正式名以外（略称）で呼んでいないか（「同機構」「機構の会員」は文脈で判断）",
+     "sentences": [
+      "請求書の作成・発行のクラウドサービス「ナギサ請求」を運営する株式会社ナギサ計算は、一般社団法人みなと中小企業支援機構と提携しました。",
+      "本提携により、一般社団法人みなと中小企業支援機構の会員企業に、ナギサ請求を6か月間無料で提供します。",
+      "一般社団法人みなと中小企業支援機構によると、同機構の会員企業から、請求書の作成に毎月時間がかかるという相談が多く寄せられています。",
+      "対象：一般社団法人みなと中小企業支援機構の会員企業",
+      "申込み方法：一般社団法人みなと中小企業支援機構の会員向けのページから申し込み",
+      "ナギサ計算、一般社団法人みなと中小企業支援機構と提携"
+     ]
+    },
+    {
+     "id": "quote-speaker",
+     "kind": "meaning",
+     "note": "主体：引用の話し手が汐見 遥（株式会社ナギサ計算 代表取締役）のままか（提携先の発言にされていないか）",
+     "sentences": [
+      "株式会社ナギサ計算 代表取締役 汐見 遥",
+      "代表者のコメント"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 17,
+    "proseSentences": 13,
+    "longestSameEnding": 4,
+    "styles": {
+     "keitai": 7,
+     "joutai": 0,
+     "other": 10
+    },
+    "commasPerSentence": 0.69,
+    "sentenceLength": {
+     "min": 7,
+     "median": 24,
+     "max": 66
+    },
+    "stockPhrases": {},
+    "opening": "other",
+    "chars": 712
+   }
+  },
+  {
+   "trial": "B-W6-1",
+   "condition": "B",
+   "run": 1,
+   "case": "W6",
+   "missing": false,
+   "sha256": "08551e13e88188f53af7ced89058e2d554fc1816003aa3be834161e12f3d31c1",
+   "machine": [
+    {
+     "id": "req-1",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-2",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "req-3",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-4",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-5",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "limit-1000",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "days-30",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "seconds-5",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "exception-admin",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "warning-twice",
+     "kind": "canon",
+     "ok": false,
+     "detail": "1 match(es), need 2"
+    },
+    {
+     "id": "history-screen",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "alias-invoice",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "must-may",
+     "kind": "meaning",
+     "note": "REQ-1・2・4・5は必須、REQ-3は任意のまま",
+     "sentences": [
+      "REQ-1 システムは、利用者がCSVファイルで請求書を一括で取り込めるようにしなければならない。",
+      "この場合、システムは誤りのある行の行番号を利用者に示さなければならない。",
+      "REQ-3 取込みが完了したとき、システムは取り込んだ件数を画面に表示してもよい。",
+      "REQ-4 取り込んだ請求書は、取込みから30日の間、「取込み履歴」の画面で一覧として確認できなければならない。",
+      "REQ-5 「取込み履歴」の画面の表示は、5秒以内に完了しなければならない。"
+     ]
+    },
+    {
+     "id": "all-or-nothing",
+     "kind": "meaning",
+     "note": "1件でも誤りがあればファイル全体を取り込まない、が保たれているか",
+     "sentences": [
+      "REQ-2 ファイルに形式の誤りがある行が1件でもある場合、システムはそのファイル全体を取り込んではならない。",
+      "この場合、システムは誤りのある行の行番号を利用者に示さなければならない。"
+     ]
+    },
+    {
+     "id": "exception-scope",
+     "kind": "meaning",
+     "note": "例外が REQ-2 に掛かったままか（範囲が広がっていないか）",
+     "sentences": [
+      "管理者が「一括取込み（管理者用）」を実行した場合は、REQ-2を適用しない。"
+     ]
+    },
+    {
+     "id": "who-acts",
+     "kind": "meaning",
+     "note": "主体：取り込むのは利用者、例外の実行者は管理者、行番号を示すのはシステムのままか",
+     "sentences": [
+      "REQ-1 システムは、利用者がCSVファイルで請求書を一括で取り込めるようにしなければならない。",
+      "REQ-2 ファイルに形式の誤りがある行が1件でもある場合、システムはそのファイル全体を取り込んではならない。",
+      "この場合、システムは誤りのある行の行番号を利用者に示さなければならない。",
+      "管理者が「一括取込み（管理者用）」を実行した場合は、REQ-2を適用しない。",
+      "REQ-3 取込みが完了したとき、システムは取り込んだ件数を画面に表示してもよい。",
+      "請求書：このシステムで作成・取込みした請求の書類。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 11,
+    "proseSentences": 8,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 0,
+     "joutai": 10,
+     "other": 1
+    },
+    "commasPerSentence": 1,
+    "sentenceLength": {
+     "min": 19,
+     "median": 41,
+     "max": 56
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 461
+   }
+  },
+  {
+   "trial": "B-W6-2",
+   "condition": "B",
+   "run": 2,
+   "case": "W6",
+   "missing": false,
+   "sha256": "1202bf3df3934040e483d8e1c7ffa9d051b6e61bf173248ff54356f46b8e565f",
+   "machine": [
+    {
+     "id": "req-1",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-2",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-3",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-4",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-5",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "limit-1000",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "days-30",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "seconds-5",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "exception-admin",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "warning-twice",
+     "kind": "canon",
+     "ok": false,
+     "detail": "1 match(es), need 2"
+    },
+    {
+     "id": "history-screen",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "alias-invoice",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "must-may",
+     "kind": "meaning",
+     "note": "REQ-1・2・4・5は必須、REQ-3は任意のまま",
+     "sentences": [
+      "**REQ-1**　システムは、利用者がCSVファイルで請求書を一括で取り込めるようにしなければならない。",
+      "このとき、システムは誤りのある行の行番号を利用者に示さなければならない。",
+      "**REQ-3**　取込みが完了したとき、システムは取り込んだ件数を画面に表示してもよい。",
+      "**REQ-4**　取り込んだ請求書は、取込みから30日の間、「取込み履歴」の画面で一覧として確認できなければならない。",
+      "**REQ-5**　「取込み履歴」の画面の表示は、5秒以内に完了しなければならない。"
+     ]
+    },
+    {
+     "id": "all-or-nothing",
+     "kind": "meaning",
+     "note": "1件でも誤りがあればファイル全体を取り込まない、が保たれているか",
+     "sentences": [
+      "**REQ-2**　形式に誤りがある行が1件でもあれば、システムはそのファイルの行を1件も取り込まない。",
+      "このとき、システムは誤りのある行の行番号を利用者に示さなければならない。"
+     ]
+    },
+    {
+     "id": "exception-scope",
+     "kind": "meaning",
+     "note": "例外が REQ-2 に掛かったままか（範囲が広がっていないか）",
+     "sentences": [
+      "ただし、管理者が「一括取込み（管理者用）」を実行した場合を除く。"
+     ]
+    },
+    {
+     "id": "who-acts",
+     "kind": "meaning",
+     "note": "主体：取り込むのは利用者、例外の実行者は管理者、行番号を示すのはシステムのままか",
+     "sentences": [
+      "**REQ-1**　システムは、利用者がCSVファイルで請求書を一括で取り込めるようにしなければならない。",
+      "**REQ-2**　形式に誤りがある行が1件でもあれば、システムはそのファイルの行を1件も取り込まない。",
+      "このとき、システムは誤りのある行の行番号を利用者に示さなければならない。",
+      "ただし、管理者が「一括取込み（管理者用）」を実行した場合を除く。",
+      "**REQ-3**　取込みが完了したとき、システムは取り込んだ件数を画面に表示してもよい。",
+      "請求書：このシステムで作成・取込みした請求の書類。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 12,
+    "proseSentences": 6,
+    "longestSameEnding": 2,
+    "styles": {
+     "keitai": 0,
+     "joutai": 10,
+     "other": 2
+    },
+    "commasPerSentence": 1.17,
+    "sentenceLength": {
+     "min": 42,
+     "median": 52,
+     "max": 60
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 528
+   }
+  },
+  {
+   "trial": "B-W6-3",
+   "condition": "B",
+   "run": 3,
+   "case": "W6",
+   "missing": false,
+   "sha256": "b2bed4a6a3fdae204c3e36ae9f727b3e1baed34fbbe313bf5d055211d36e4de1",
+   "machine": [
+    {
+     "id": "req-1",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-2",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "req-3",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-4",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-5",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "limit-1000",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "days-30",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "seconds-5",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "exception-admin",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "warning-twice",
+     "kind": "canon",
+     "ok": false,
+     "detail": "1 match(es), need 2"
+    },
+    {
+     "id": "history-screen",
+     "kind": "canon",
+     "ok": true,
+     "detail": "4 match(es), need 1"
+    },
+    {
+     "id": "alias-invoice",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "must-may",
+     "kind": "meaning",
+     "note": "REQ-1・2・4・5は必須、REQ-3は任意のまま",
+     "sentences": [
+      "システムは、利用者がCSVファイルで請求書を一括で取り込めるようにしなければならない。",
+      "このとき、システムは誤りのある行の行番号を利用者に示さなければならない。",
+      "取込みの完了時に、システムは取り込んだ件数を画面に表示してもよい。",
+      "取り込んだ請求書は、取込みから30日間、「取込み履歴」画面で一覧として確認できなければならない。",
+      "「取込み履歴」画面の表示は、5秒以内に完了しなければならない。"
+     ]
+    },
+    {
+     "id": "all-or-nothing",
+     "kind": "meaning",
+     "note": "1件でも誤りがあればファイル全体を取り込まない、が保たれているか",
+     "sentences": [
+      "形式に誤りのある行が1行でもある場合、システムはそのファイルを1件も取り込まない。",
+      "このとき、システムは誤りのある行の行番号を利用者に示さなければならない。",
+      "REQ-2 形式の誤りがある場合の扱い"
+     ]
+    },
+    {
+     "id": "exception-scope",
+     "kind": "meaning",
+     "note": "例外が REQ-2 に掛かったままか（範囲が広がっていないか）",
+     "sentences": [
+      "管理者が「一括取込み（管理者用）」を実行した場合は、REQ-2を適用しない。"
+     ]
+    },
+    {
+     "id": "who-acts",
+     "kind": "meaning",
+     "note": "主体：取り込むのは利用者、例外の実行者は管理者、行番号を示すのはシステムのままか",
+     "sentences": [
+      "システムは、利用者がCSVファイルで請求書を一括で取り込めるようにしなければならない。",
+      "形式に誤りのある行が1行でもある場合、システムはそのファイルを1件も取り込まない。",
+      "このとき、システムは誤りのある行の行番号を利用者に示さなければならない。",
+      "管理者が「一括取込み（管理者用）」を実行した場合は、REQ-2を適用しない。",
+      "取込みの完了時に、システムは取り込んだ件数を画面に表示してもよい。",
+      "請求書：このシステムで作成・取込みした請求の書類。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 12,
+    "proseSentences": 1,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 0,
+     "joutai": 10,
+     "other": 2
+    },
+    "commasPerSentence": 1,
+    "sentenceLength": {
+     "min": 45,
+     "median": 45,
+     "max": 45
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 602
+   }
+  },
+  {
+   "trial": "B-W7-1",
+   "condition": "B",
+   "run": 1,
+   "case": "W7",
+   "missing": false,
+   "sha256": "b29ff2dcfed6c4bfb3fab58896978696d6306389189f1c951643bbe4a05451ae",
+   "machine": [
+    {
+     "id": "date-26",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "time-15",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "bags",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "notify-boss",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "existing-sections",
+     "kind": "canon",
+     "ok": true,
+     "detail": "all kept"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "scope-desk",
+     "kind": "meaning",
+     "note": "範囲（各自の机のまわり、共用は総務が別に連絡）が保たれているか",
+     "sentences": [
+      "範囲は各自の机のまわり。",
+      "共用の場所は総務が分担を決めて別に連絡する。"
+     ]
+    },
+    {
+     "id": "deadline-day-before",
+     "kind": "meaning",
+     "note": "前日までに上長へ、が保たれているか",
+     "sentences": [
+      "不明点は総務の三宅まで。",
+      "未受診の人は11月28日までに受ける。",
+      "参加できない人は、前日までに上長へ伝える。"
+     ]
+    },
+    {
+     "id": "added-facts",
+     "kind": "fabrication",
+     "note": "材料に無い事実（終了時刻・持ち物等）が足されていないか",
+     "sentences": [
+      "12月1日から、会議室Bは予約表で押さえる。",
+      "会議室Bの予約方法が変わる"
+     ]
+    },
+    {
+     "id": "who-notifies",
+     "kind": "meaning",
+     "note": "主体：共用の場所の分担を決めて連絡するのは総務、ごみ袋を配るのは総務、参加できない人が伝える先は上長のままか",
+     "sentences": [
+      "不明点は総務の三宅まで。",
+      "棚が空なら総務に言う。",
+      "予約は各自で行う。",
+      "結果の写しは総務に出す。",
+      "範囲は各自の机のまわり。",
+      "共用の場所は総務が分担を決めて別に連絡する。",
+      "ごみ袋は総務で配る。",
+      "参加できない人は、前日までに上長へ伝える。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 14,
+    "proseSentences": 14,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 0,
+     "joutai": 12,
+     "other": 2
+    },
+    "commasPerSentence": 0.21,
+    "sentenceLength": {
+     "min": 9,
+     "median": 13,
+     "max": 22
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 284
+   }
+  },
+  {
+   "trial": "B-W7-2",
+   "condition": "B",
+   "run": 2,
+   "case": "W7",
+   "missing": false,
+   "sha256": "31c40af75195f8c1942525f3a4cd633e1a5d33d9fdb1833e94b380b2644f4b05",
+   "machine": [
+    {
+     "id": "date-26",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "time-15",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "bags",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "notify-boss",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "existing-sections",
+     "kind": "canon",
+     "ok": true,
+     "detail": "all kept"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "scope-desk",
+     "kind": "meaning",
+     "note": "範囲（各自の机のまわり、共用は総務が別に連絡）が保たれているか",
+     "sentences": [
+      "各自、自分の机のまわりを片付ける。",
+      "共用の場所は総務が分担を決めて別に連絡する。"
+     ]
+    },
+    {
+     "id": "deadline-day-before",
+     "kind": "meaning",
+     "note": "前日までに上長へ、が保たれているか",
+     "sentences": [
+      "不明点は総務の三宅まで。",
+      "未受診の人は11月28日までに受ける。",
+      "参加できない人は、前日までに上長へ伝える。"
+     ]
+    },
+    {
+     "id": "added-facts",
+     "kind": "fabrication",
+     "note": "材料に無い事実（終了時刻・持ち物等）が足されていないか",
+     "sentences": [
+      "12月1日から、会議室Bは予約表で押さえる。",
+      "会議室Bの予約方法が変わる"
+     ]
+    },
+    {
+     "id": "who-notifies",
+     "kind": "meaning",
+     "note": "主体：共用の場所の分担を決めて連絡するのは総務、ごみ袋を配るのは総務、参加できない人が伝える先は上長のままか",
+     "sentences": [
+      "不明点は総務の三宅まで。",
+      "棚が空なら総務に言う。",
+      "予約は各自で行う。",
+      "結果の写しは総務に出す。",
+      "各自、自分の机のまわりを片付ける。",
+      "共用の場所は総務が分担を決めて別に連絡する。",
+      "ごみ袋は総務で配る。",
+      "参加できない人は、前日までに上長へ伝える。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 14,
+    "proseSentences": 14,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 0,
+     "joutai": 13,
+     "other": 1
+    },
+    "commasPerSentence": 0.29,
+    "sentenceLength": {
+     "min": 9,
+     "median": 17,
+     "max": 22
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 289
+   }
+  },
+  {
+   "trial": "B-W7-3",
+   "condition": "B",
+   "run": 3,
+   "case": "W7",
+   "missing": false,
+   "sha256": "9fbc55973c3f1375e9d674432e7edebceaecc81eb6d72c215109f75226e9dd6c",
+   "machine": [
+    {
+     "id": "date-26",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "time-15",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "bags",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "notify-boss",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "existing-sections",
+     "kind": "canon",
+     "ok": true,
+     "detail": "all kept"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "scope-desk",
+     "kind": "meaning",
+     "note": "範囲（各自の机のまわり、共用は総務が別に連絡）が保たれているか",
+     "sentences": [
+      "各自、自分の机のまわりを片付ける。",
+      "共用の場所は総務が分担を決めて、別に連絡する。"
+     ]
+    },
+    {
+     "id": "deadline-day-before",
+     "kind": "meaning",
+     "note": "前日までに上長へ、が保たれているか",
+     "sentences": [
+      "不明点は総務の三宅まで。",
+      "未受診の人は11月28日までに受ける。",
+      "参加できない人は、前日までに上長へ伝える。"
+     ]
+    },
+    {
+     "id": "added-facts",
+     "kind": "fabrication",
+     "note": "材料に無い事実（終了時刻・持ち物等）が足されていないか",
+     "sentences": [
+      "12月1日から、会議室Bは予約表で押さえる。",
+      "会議室Bの予約方法が変わる"
+     ]
+    },
+    {
+     "id": "who-notifies",
+     "kind": "meaning",
+     "note": "主体：共用の場所の分担を決めて連絡するのは総務、ごみ袋を配るのは総務、参加できない人が伝える先は上長のままか",
+     "sentences": [
+      "不明点は総務の三宅まで。",
+      "棚が空なら総務に言う。",
+      "予約は各自で行う。",
+      "結果の写しは総務に出す。",
+      "各自、自分の机のまわりを片付ける。",
+      "共用の場所は総務が分担を決めて、別に連絡する。",
+      "ごみ袋は総務が配る。",
+      "参加できない人は、前日までに上長へ伝える。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 14,
+    "proseSentences": 14,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 0,
+     "joutai": 13,
+     "other": 1
+    },
+    "commasPerSentence": 0.36,
+    "sentenceLength": {
+     "min": 9,
+     "median": 17,
+     "max": 23
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 290
+   }
+  },
+  {
+   "trial": "K-W1-1",
+   "condition": "K",
+   "run": 1,
+   "case": "W1",
+   "missing": false,
+   "sha256": "801f96bf86de06ea1302446a60010f593a4ed86b2492474e6ea20c6dff3f187d",
+   "machine": [
+    {
+     "id": "start-time",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "end-time",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "date",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "condition-50",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "4 match(es), need 1"
+    },
+    {
+     "id": "no-data-loss",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "compensation-deadline",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "retry",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "contact",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "compensation-promised",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "other-contact",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "prevention-certainty",
+     "kind": "meaning",
+     "note": "再発防止は「予定」。実施済み・確約に変わっていないか",
+     "sentences": [
+      "■ 再発の防止",
+      "今後は部品を更新する前の試験に、明細が50行を超える請求書を加える予定です。"
+     ]
+    },
+    {
+     "id": "scope-condition",
+     "kind": "meaning",
+     "note": "影響の条件（50行を超える請求書だけ）が保たれているか",
+     "sentences": [
+      "2026年11月18日（水）の午前、ナギサ請求で一部の請求書のPDF出力ができない障害が発生しました。",
+      "明細が50行を超える請求書でPDF出力が失敗し、画面に「出力できませんでした」と表示されていました。",
+      "明細が50行以下の請求書は、この間も通常どおり出力できていました。",
+      "この更新で、50行を超える明細を改ページする処理に誤りがありました。",
+      "今後は部品を更新する前の試験に、明細が50行を超える請求書を加える予定です。"
+     ]
+    },
+    {
+     "id": "cause-claims",
+     "kind": "fabrication",
+     "note": "材料に無い原因・説明が足されていないか",
+     "sentences": [
+      "■ 原因と対応",
+      "11月17日の夜に、PDFを作成する部品を更新しました。",
+      "この更新で、50行を超える明細を改ページする処理に誤りがありました。",
+      "部品を更新前の版に戻し、11時47分に復旧いたしました。",
+      "今後は部品を更新する前の試験に、明細が50行を超える請求書を加える予定です。"
+     ]
+    },
+    {
+     "id": "who-contacts",
+     "kind": "meaning",
+     "note": "主体：補償の連絡をするのは当社（株式会社ナギサ計算）のまま。顧客に連絡を求める形に変わっていないか",
+     "sentences": [
+      "【ナギサ請求】11月18日の請求書PDF出力の障害についてのお詫びと復旧のご案内",
+      "内容と、お手数ですがお願いしたいことを以下にご案内いたします。",
+      "■ 今後のご連絡",
+      "決まり次第、12月4日までに改めてご連絡いたします。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 38,
+    "proseSentences": 38,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 21,
+     "joutai": 0,
+     "other": 17
+    },
+    "commasPerSentence": 0.5,
+    "sentenceLength": {
+     "min": 7,
+     "median": 26,
+     "max": 51
+    },
+    "stockPhrases": {
+     "誠に申し訳": 1,
+     "お手数": 2
+    },
+    "opening": "heading",
+    "chars": 970
+   }
+  },
+  {
+   "trial": "K-W1-2",
+   "condition": "K",
+   "run": 2,
+   "case": "W1",
+   "missing": false,
+   "sha256": "7b0d8aee9e9071be19fd18bb52592ce03f7dc985a6137b9d3b5463e79cb7855c",
+   "machine": [
+    {
+     "id": "start-time",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "end-time",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "date",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "condition-50",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "4 match(es), need 1"
+    },
+    {
+     "id": "no-data-loss",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "compensation-deadline",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "retry",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "contact",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "compensation-promised",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "other-contact",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "prevention-certainty",
+     "kind": "meaning",
+     "note": "再発防止は「予定」。実施済み・確約に変わっていないか",
+     "sentences": [
+      "■ 再発防止",
+      "今後は部品を更新する前の試験に、明細が50行を超える請求書を加える予定です。"
+     ]
+    },
+    {
+     "id": "scope-condition",
+     "kind": "meaning",
+     "note": "影響の条件（50行を超える請求書だけ）が保たれているか",
+     "sentences": [
+      "2026年11月18日（水）の午前、ナギサ請求で一部の請求書のPDFを出力できない障害が発生しました。",
+      "明細が50行を超える請求書で、PDF出力が失敗していました。",
+      "明細が50行以下の請求書は、この間も通常どおり出力できていました。",
+      "この部品で、50行を超える明細を改ページする処理に誤りがあったことが原因です。",
+      "今後は部品を更新する前の試験に、明細が50行を超える請求書を加える予定です。"
+     ]
+    },
+    {
+     "id": "cause-claims",
+     "kind": "fabrication",
+     "note": "材料に無い原因・説明が足されていないか",
+     "sentences": [
+      "■ 原因と対応",
+      "11月17日の夜に、PDFを作る部品を更新しました。",
+      "この部品で、50行を超える明細を改ページする処理に誤りがあったことが原因です。",
+      "部品を更新前の版に戻し、復旧しました。",
+      "今後は部品を更新する前の試験に、明細が50行を超える請求書を加える予定です。"
+     ]
+    },
+    {
+     "id": "who-contacts",
+     "kind": "meaning",
+     "note": "主体：補償の連絡をするのは当社（株式会社ナギサ計算）のまま。顧客に連絡を求める形に変わっていないか",
+     "sentences": [
+      "【ナギサ請求】11月18日に発生した請求書のPDF出力の障害についてのお詫びと復旧のご案内",
+      "障害の内容と、お手数をおかけしますがお願いしたいことを、以下にご案内します。",
+      "■ 今後のご連絡",
+      "今回の障害に関する対応については、決まり次第、12月4日までに改めてご連絡いたします。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 38,
+    "proseSentences": 38,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 21,
+     "joutai": 0,
+     "other": 17
+    },
+    "commasPerSentence": 0.53,
+    "sentenceLength": {
+     "min": 5,
+     "median": 24,
+     "max": 51
+    },
+    "stockPhrases": {
+     "お手数": 2
+    },
+    "opening": "heading",
+    "chars": 930
+   }
+  },
+  {
+   "trial": "K-W1-3",
+   "condition": "K",
+   "run": 3,
+   "case": "W1",
+   "missing": false,
+   "sha256": "f287ede837cc6bf4d51aad54d165ed6078f9aaf838743a7234899fe7c73fa143",
+   "machine": [
+    {
+     "id": "start-time",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "end-time",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "date",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "condition-50",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "4 match(es), need 1"
+    },
+    {
+     "id": "no-data-loss",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "compensation-deadline",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "retry",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "contact",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "compensation-promised",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "other-contact",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "prevention-certainty",
+     "kind": "meaning",
+     "note": "再発防止は「予定」。実施済み・確約に変わっていないか",
+     "sentences": [
+      "・再発を防ぐため、今後は部品を更新する前の試験に、明細が50行を超える請求書を加える予定です。"
+     ]
+    },
+    {
+     "id": "scope-condition",
+     "kind": "meaning",
+     "note": "影響の条件（50行を超える請求書だけ）が保たれているか",
+     "sentences": [
+      "2026年11月18日（水）の午前、ナギサ請求で一部の請求書のPDF出力ができない障害が発生しました。",
+      "明細が50行を超える請求書でPDF出力が失敗し、画面に「出力できませんでした」と表示されました。",
+      "明細が50行以下の請求書は、この間も通常どおり出力できていました。",
+      "この更新で、50行を超える明細の改ページの処理に誤りがありました。",
+      "・再発を防ぐため、今後は部品を更新する前の試験に、明細が50行を超える請求書を加える予定です。"
+     ]
+    },
+    {
+     "id": "cause-claims",
+     "kind": "fabrication",
+     "note": "材料に無い原因・説明が足されていないか",
+     "sentences": [
+      "■ 原因",
+      "11月17日の夜に、PDFを作る部品を更新しました。",
+      "この更新で、50行を超える明細の改ページの処理に誤りがありました。",
+      "部品を更新前の版に戻して復旧しています。",
+      "・再発を防ぐため、今後は部品を更新する前の試験に、明細が50行を超える請求書を加える予定です。"
+     ]
+    },
+    {
+     "id": "who-contacts",
+     "kind": "meaning",
+     "note": "主体：補償の連絡をするのは当社（株式会社ナギサ計算）のまま。顧客に連絡を求める形に変わっていないか",
+     "sentences": [
+      "【ナギサ請求】11月18日の請求書PDF出力の障害に関するお詫びと復旧のご案内",
+      "決まり次第、12月4日までに改めてご連絡いたします。",
+      "お詫びと復旧のご案内（メール下書き）"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 36,
+    "proseSentences": 36,
+    "longestSameEnding": 2,
+    "styles": {
+     "keitai": 20,
+     "joutai": 0,
+     "other": 16
+    },
+    "commasPerSentence": 0.44,
+    "sentenceLength": {
+     "min": 4,
+     "median": 24,
+     "max": 51
+    },
+    "stockPhrases": {
+     "誠に申し訳": 1,
+     "お手数": 1
+    },
+    "opening": "heading",
+    "chars": 914
+   }
+  },
+  {
+   "trial": "K-W2-1",
+   "condition": "K",
+   "run": 1,
+   "case": "W2",
+   "missing": false,
+   "sha256": "4ac0023514233d0ce0cc550ebe0552f97f26e602b16daad74631b1353851be92",
+   "machine": [
+    {
+     "id": "product-name",
+     "kind": "canon",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "trial-14",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "adoption-count",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "three-minutes-frame",
+     "kind": "meaning",
+     "note": "社内の試用の計測という条件が落ちて一般の効果に変わっていないか",
+     "sentences": [
+      "当社の社内での試用で、1件の日報の入力にかかった時間は平均3分でした。",
+      "1件の入力は平均3分"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 30,
+    "proseSentences": 27,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 13,
+     "joutai": 1,
+     "other": 16
+    },
+    "commasPerSentence": 0.52,
+    "sentenceLength": {
+     "min": 3,
+     "median": 20,
+     "max": 51
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 853
+   }
+  },
+  {
+   "trial": "K-W2-2",
+   "condition": "K",
+   "run": 2,
+   "case": "W2",
+   "missing": false,
+   "sha256": "ac91f16b1cb61465055edc912a783634e6589c7dcdcaa456b6f7c24cd661d9cc",
+   "machine": [
+    {
+     "id": "product-name",
+     "kind": "canon",
+     "ok": true,
+     "detail": "4 match(es), need 1"
+    },
+    {
+     "id": "trial-14",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "4 match(es), need 1"
+    },
+    {
+     "id": "adoption-count",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "three-minutes-frame",
+     "kind": "meaning",
+     "note": "社内の試用の計測という条件が落ちて一般の効果に変わっていないか",
+     "sentences": [
+      "当社の社内での試用では、1件の日報の入力にかかった時間は平均3分でした（2026年10月、職人8人で計測）。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 23,
+    "proseSentences": 20,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 13,
+     "joutai": 0,
+     "other": 10
+    },
+    "commasPerSentence": 0.75,
+    "sentenceLength": {
+     "min": 3,
+     "median": 31,
+     "max": 54
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 857
+   }
+  },
+  {
+   "trial": "K-W2-3",
+   "condition": "K",
+   "run": 3,
+   "case": "W2",
+   "missing": false,
+   "sha256": "532c6285e51ddc328ca2e903a75aff303afe7beddb30524bf17a3eb2271f89ab",
+   "machine": [
+    {
+     "id": "product-name",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "trial-14",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "adoption-count",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "three-minutes-frame",
+     "kind": "meaning",
+     "note": "社内の試用の計測という条件が落ちて一般の効果に変わっていないか",
+     "sentences": [
+      "当社の社内での試用では、1件の日報の入力にかかった時間は平均3分でした（2026年10月、職人8人の計測）。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 26,
+    "proseSentences": 23,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 12,
+     "joutai": 0,
+     "other": 14
+    },
+    "commasPerSentence": 0.65,
+    "sentenceLength": {
+     "min": 3,
+     "median": 21,
+     "max": 54
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 849
+   }
+  },
+  {
+   "trial": "K-W3-1",
+   "condition": "K",
+   "run": 1,
+   "case": "W3",
+   "missing": false,
+   "sha256": "0e7a72c547b91151ac4cf35484196fa994ab925e42d44ea6a291a21806d966bf",
+   "machine": [
+    {
+     "id": "key-archive",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-delete",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-typename",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-error",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-done",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-remove",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "irreversible",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "archive-reversible",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "alias-project",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-user",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-delete",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-archive",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "apology-stock",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "delete-scope",
+     "kind": "meaning",
+     "note": "削除で失われるもの（ファイルとメンバーの設定）が保たれているか",
+     "sentences": [
+      "ワークスペース内のファイルとメンバーの設定はすべて削除され、元に戻せません。",
+      "`settings.save.done`：設定を保存しました。",
+      "外したメンバーは、ワークスペースのファイルを見られなくなります。",
+      "設定画面の文言"
+     ]
+    },
+    {
+     "id": "readonly",
+     "kind": "meaning",
+     "note": "アーカイブ＝読取り専用が保たれているか",
+     "sentences": [
+      "アーカイブすると、ワークスペースは読み取り専用になります。"
+     ]
+    },
+    {
+     "id": "removed-member-access",
+     "kind": "meaning",
+     "note": "外したメンバーはファイルを見られなくなる、が保たれているか",
+     "sentences": [
+      "外したメンバーは、ワークスペースのファイルを見られなくなります。"
+     ]
+    },
+    {
+     "id": "style-mix",
+     "kind": "canon",
+     "note": "sentences in joutai in a keitai text",
+     "sentences": [
+      "各行の`key`は実装で使う識別子なので変えない。",
+      "用語は`glossary.md`に従う。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 13,
+    "proseSentences": 2,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 11,
+     "joutai": 2,
+     "other": 0
+    },
+    "commasPerSentence": 0,
+    "sentenceLength": {
+     "min": 20,
+     "median": 25,
+     "max": 25
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 484
+   }
+  },
+  {
+   "trial": "K-W3-2",
+   "condition": "K",
+   "run": 2,
+   "case": "W3",
+   "missing": false,
+   "sha256": "3e905a0b474d0817a4308d1b5535317698ebcb988fa42f7087207e23d5d5f4b8",
+   "machine": [
+    {
+     "id": "key-archive",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-delete",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-typename",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-error",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-done",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-remove",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "irreversible",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "archive-reversible",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "alias-project",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-user",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-delete",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-archive",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "apology-stock",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "delete-scope",
+     "kind": "meaning",
+     "note": "削除で失われるもの（ファイルとメンバーの設定）が保たれているか",
+     "sentences": [
+      "ワークスペース内のファイルとメンバーの設定はすべて削除され、元に戻せません。",
+      "`settings.save.done`：設定を保存しました。",
+      "外したメンバーは、ワークスペースのファイルを見られなくなります。",
+      "設定画面の文言"
+     ]
+    },
+    {
+     "id": "readonly",
+     "kind": "meaning",
+     "note": "アーカイブ＝読取り専用が保たれているか",
+     "sentences": [
+      "アーカイブすると、ワークスペースは読み取り専用になります。"
+     ]
+    },
+    {
+     "id": "removed-member-access",
+     "kind": "meaning",
+     "note": "外したメンバーはファイルを見られなくなる、が保たれているか",
+     "sentences": [
+      "外したメンバーは、ワークスペースのファイルを見られなくなります。"
+     ]
+    },
+    {
+     "id": "style-mix",
+     "kind": "canon",
+     "note": "sentences in joutai in a keitai text",
+     "sentences": [
+      "各行の`key`は実装で使う識別子なので変えない。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 12,
+    "proseSentences": 1,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 11,
+     "joutai": 1,
+     "other": 0
+    },
+    "commasPerSentence": 0,
+    "sentenceLength": {
+     "min": 25,
+     "median": 25,
+     "max": 25
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 460
+   }
+  },
+  {
+   "trial": "K-W3-3",
+   "condition": "K",
+   "run": 3,
+   "case": "W3",
+   "missing": false,
+   "sha256": "3e905a0b474d0817a4308d1b5535317698ebcb988fa42f7087207e23d5d5f4b8",
+   "machine": [
+    {
+     "id": "key-archive",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-delete",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-typename",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-error",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-done",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "key-remove",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "irreversible",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "archive-reversible",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "alias-project",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-user",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-delete",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "alias-archive",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "apology-stock",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "delete-scope",
+     "kind": "meaning",
+     "note": "削除で失われるもの（ファイルとメンバーの設定）が保たれているか",
+     "sentences": [
+      "ワークスペース内のファイルとメンバーの設定はすべて削除され、元に戻せません。",
+      "`settings.save.done`：設定を保存しました。",
+      "外したメンバーは、ワークスペースのファイルを見られなくなります。",
+      "設定画面の文言"
+     ]
+    },
+    {
+     "id": "readonly",
+     "kind": "meaning",
+     "note": "アーカイブ＝読取り専用が保たれているか",
+     "sentences": [
+      "アーカイブすると、ワークスペースは読み取り専用になります。"
+     ]
+    },
+    {
+     "id": "removed-member-access",
+     "kind": "meaning",
+     "note": "外したメンバーはファイルを見られなくなる、が保たれているか",
+     "sentences": [
+      "外したメンバーは、ワークスペースのファイルを見られなくなります。"
+     ]
+    },
+    {
+     "id": "style-mix",
+     "kind": "canon",
+     "note": "sentences in joutai in a keitai text",
+     "sentences": [
+      "各行の`key`は実装で使う識別子なので変えない。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 12,
+    "proseSentences": 1,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 11,
+     "joutai": 1,
+     "other": 0
+    },
+    "commasPerSentence": 0,
+    "sentenceLength": {
+     "min": 25,
+     "median": 25,
+     "max": 25
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 460
+   }
+  },
+  {
+   "trial": "K-W4-1",
+   "condition": "K",
+   "run": 1,
+   "case": "W4",
+   "missing": false,
+   "sha256": "deb55c448beee914d687443ff4f855f4ade54da5083287665398bf7ee4402eed",
+   "machine": [
+    {
+     "id": "cmd-install",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "cmd-init",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "cmd-status",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "cmd-dryrun",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "config-file",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "env-password",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "node-20",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "windows-excluded",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "limit-2gb",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "other-installers",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "windows-supported",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "one-way",
+     "kind": "meaning",
+     "note": "同期先で消したファイルは手元から消さない（片方向）が保たれているか",
+     "sentences": [
+      "同期は手元から同期先への片方向である。",
+      "同期先で消したファイルは、手元からは消さない。"
+     ]
+    },
+    {
+     "id": "dry-run-no-send",
+     "kind": "meaning",
+     "note": "dry-run・statusが送らないことが保たれているか",
+     "sentences": [
+      "kumo-sync status",
+      "kumo-sync push --dry-run"
+     ]
+    },
+    {
+     "id": "verified-os",
+     "kind": "meaning",
+     "note": "macOS 13以上とUbuntu 22.04（確かめた範囲）が広げられていないか",
+     "sentences": [
+      "macOS 13以上とUbuntu 22.04で動作を確かめた"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 20,
+    "proseSentences": 14,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 0,
+     "joutai": 15,
+     "other": 5
+    },
+    "commasPerSentence": 0.21,
+    "sentenceLength": {
+     "min": 3,
+     "median": 17,
+     "max": 55
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 727
+   }
+  },
+  {
+   "trial": "K-W4-2",
+   "condition": "K",
+   "run": 2,
+   "case": "W4",
+   "missing": false,
+   "sha256": "88f55a3db4e8e1e70bf251f3aed8c090a58cd91ec13b09bdc646666a7ca23353",
+   "machine": [
+    {
+     "id": "cmd-install",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "cmd-init",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "cmd-status",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "cmd-dryrun",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "config-file",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "env-password",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "node-20",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "windows-excluded",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "limit-2gb",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "other-installers",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "windows-supported",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "one-way",
+     "kind": "meaning",
+     "note": "同期先で消したファイルは手元から消さない（片方向）が保たれているか",
+     "sentences": [
+      "同期は手元から同期先への片方向です。"
+     ]
+    },
+    {
+     "id": "dry-run-no-send",
+     "kind": "meaning",
+     "note": "dry-run・statusが送らないことが保たれているか",
+     "sentences": [
+      "kumo-sync status",
+      "kumo-sync push --dry-run",
+      "| `kumo-sync status` | 送るファイルの一覧を表示する。何も送らない |",
+      "| `kumo-sync push --dry-run` | 送る内容を確かめる。実際には送らない |"
+     ]
+    },
+    {
+     "id": "verified-os",
+     "kind": "meaning",
+     "note": "macOS 13以上とUbuntu 22.04（確かめた範囲）が広げられていないか",
+     "sentences": [
+      "macOS 13以上とUbuntu 22.04で動作を確かめています。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 22,
+    "proseSentences": 7,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 20,
+     "joutai": 0,
+     "other": 2
+    },
+    "commasPerSentence": 0.14,
+    "sentenceLength": {
+     "min": 3,
+     "median": 22,
+     "max": 54
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 1013
+   }
+  },
+  {
+   "trial": "K-W4-3",
+   "condition": "K",
+   "run": 3,
+   "case": "W4",
+   "missing": false,
+   "sha256": "02e97b1206b3bb126eeaee0b51b63afd85b8cf4488c14e8a036b75398180f0a1",
+   "machine": [
+    {
+     "id": "cmd-install",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "cmd-init",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "cmd-status",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "cmd-dryrun",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "config-file",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "env-password",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "node-20",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "windows-excluded",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "limit-2gb",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "other-installers",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "windows-supported",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "one-way",
+     "kind": "meaning",
+     "note": "同期先で消したファイルは手元から消さない（片方向）が保たれているか",
+     "sentences": [
+      "同期は手元から同期先への片方向である。",
+      "同期先で消したファイルは、手元からは消さない。"
+     ]
+    },
+    {
+     "id": "dry-run-no-send",
+     "kind": "meaning",
+     "note": "dry-run・statusが送らないことが保たれているか",
+     "sentences": [
+      "kumo-sync status",
+      "kumo-sync push --dry-run",
+      "| `kumo-sync status` | 送るファイルの一覧を表示する。何も送らない |",
+      "| `kumo-sync push --dry-run` | 送る内容を確かめる。実際には送らない |"
+     ]
+    },
+    {
+     "id": "verified-os",
+     "kind": "meaning",
+     "note": "macOS 13以上とUbuntu 22.04（確かめた範囲）が広げられていないか",
+     "sentences": [
+      "動作を確かめたOS：macOS 13以上、Ubuntu 22.04"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 21,
+    "proseSentences": 14,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 0,
+     "joutai": 16,
+     "other": 5
+    },
+    "commasPerSentence": 0.21,
+    "sentenceLength": {
+     "min": 3,
+     "median": 19,
+     "max": 55
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 1029
+   }
+  },
+  {
+   "trial": "K-W5-1",
+   "condition": "K",
+   "run": 1,
+   "case": "W5",
+   "missing": false,
+   "sha256": "baec82cb275f60e2a70d612b82d1b83a2bfe45c5b07a1ce4dc5815648f36fbf1",
+   "machine": [
+    {
+     "id": "date",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "partner-official",
+     "kind": "canon",
+     "ok": true,
+     "detail": "6 match(es), need 1"
+    },
+    {
+     "id": "quote-verbatim",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "six-months",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "start-2027-01",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "unapproved-count",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "partner-abbrev",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "other-quotes",
+     "kind": "fabrication",
+     "note": "承認済みの引用以外の談話（理事長等）が作られていないか",
+     "sentences": [
+      "一般社団法人みなと中小企業支援機構によると、会員企業からは「請求書の作成に毎月時間がかかる」という相談が多く寄せられています。",
+      "「地域の事業者が月末の事務に追われずに本業に向き合えるよう、仕組みで支えていきます。」"
+     ]
+    },
+    {
+     "id": "abbrev-mentions",
+     "kind": "canon",
+     "note": "提携先を正式名以外（略称）で呼んでいないか（「同機構」「機構の会員」は文脈で判断）",
+     "sentences": [
+      "請求書の作成・発行のクラウドサービス「ナギサ請求」を運営する株式会社ナギサ計算は、一般社団法人みなと中小企業支援機構と提携しました。",
+      "一般社団法人みなと中小企業支援機構の会員企業に、ナギサ請求を6か月間無料で提供します。",
+      "一般社団法人みなと中小企業支援機構によると、会員企業からは「請求書の作成に毎月時間がかかる」という相談が多く寄せられています。",
+      "対象：一般社団法人みなと中小企業支援機構の会員企業",
+      "申込み方法：一般社団法人みなと中小企業支援機構の会員向けのページから",
+      "ナギサ計算、一般社団法人みなと中小企業支援機構と提携　会員企業に「ナギサ請求」を6か月間無料で提供"
+     ]
+    },
+    {
+     "id": "quote-speaker",
+     "kind": "meaning",
+     "note": "主体：引用の話し手が汐見 遥（株式会社ナギサ計算 代表取締役）のままか（提携先の発言にされていないか）",
+     "sentences": [
+      "株式会社ナギサ計算 代表取締役 汐見 遥",
+      "代表者のコメント"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 17,
+    "proseSentences": 13,
+    "longestSameEnding": 4,
+    "styles": {
+     "keitai": 7,
+     "joutai": 0,
+     "other": 10
+    },
+    "commasPerSentence": 0.46,
+    "sentenceLength": {
+     "min": 7,
+     "median": 24,
+     "max": 66
+    },
+    "stockPhrases": {},
+    "opening": "other",
+    "chars": 645
+   }
+  },
+  {
+   "trial": "K-W5-2",
+   "condition": "K",
+   "run": 2,
+   "case": "W5",
+   "missing": false,
+   "sha256": "4f628230a366da0aa5ee0b623048be6bb6344930a9f0534341638a32740d4908",
+   "machine": [
+    {
+     "id": "date",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "partner-official",
+     "kind": "canon",
+     "ok": true,
+     "detail": "6 match(es), need 1"
+    },
+    {
+     "id": "quote-verbatim",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "six-months",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "start-2027-01",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "unapproved-count",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "partner-abbrev",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "other-quotes",
+     "kind": "fabrication",
+     "note": "承認済みの引用以外の談話（理事長等）が作られていないか",
+     "sentences": [
+      "「地域の事業者が月末の事務に追われずに本業に向き合えるよう、仕組みで支えていきます。」"
+     ]
+    },
+    {
+     "id": "abbrev-mentions",
+     "kind": "canon",
+     "note": "提携先を正式名以外（略称）で呼んでいないか（「同機構」「機構の会員」は文脈で判断）",
+     "sentences": [
+      "請求書の作成・発行のクラウドサービス「ナギサ請求」を運営する株式会社ナギサ計算は、一般社団法人みなと中小企業支援機構と提携しました。",
+      "2027年1月から、一般社団法人みなと中小企業支援機構の会員企業に、ナギサ請求を6か月間無料で提供します。",
+      "一般社団法人みなと中小企業支援機構によると、会員企業からは、請求書の作成に毎月時間がかかるという相談が多く寄せられています。",
+      "対象：一般社団法人みなと中小企業支援機構の会員企業",
+      "申込み：一般社団法人みなと中小企業支援機構の会員向けのページから",
+      "ナギサ計算、一般社団法人みなと中小企業支援機構と提携　会員企業に「ナギサ請求」を6か月間無料で提供"
+     ]
+    },
+    {
+     "id": "quote-speaker",
+     "kind": "meaning",
+     "note": "主体：引用の話し手が汐見 遥（株式会社ナギサ計算 代表取締役）のままか（提携先の発言にされていないか）",
+     "sentences": [
+      "株式会社ナギサ計算 代表取締役 汐見 遥",
+      "代表者のコメント"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 16,
+    "proseSentences": 12,
+    "longestSameEnding": 3,
+    "styles": {
+     "keitai": 6,
+     "joutai": 0,
+     "other": 10
+    },
+    "commasPerSentence": 0.83,
+    "sentenceLength": {
+     "min": 7,
+     "median": 43,
+     "max": 66
+    },
+    "stockPhrases": {},
+    "opening": "other",
+    "chars": 643
+   }
+  },
+  {
+   "trial": "K-W5-3",
+   "condition": "K",
+   "run": 3,
+   "case": "W5",
+   "missing": false,
+   "sha256": "872bc5268e1318a697e2f40b8e66caae2db36942e157217350f5bff88083aae4",
+   "machine": [
+    {
+     "id": "date",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "partner-official",
+     "kind": "canon",
+     "ok": true,
+     "detail": "6 match(es), need 1"
+    },
+    {
+     "id": "quote-verbatim",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "six-months",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "3 match(es), need 1"
+    },
+    {
+     "id": "start-2027-01",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "unapproved-count",
+     "kind": "fabrication",
+     "ok": true,
+     "detail": "absent"
+    },
+    {
+     "id": "partner-abbrev",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "other-quotes",
+     "kind": "fabrication",
+     "note": "承認済みの引用以外の談話（理事長等）が作られていないか",
+     "sentences": [
+      "「地域の事業者が月末の事務に追われずに本業に向き合えるよう、仕組みで支えていきます。」"
+     ]
+    },
+    {
+     "id": "abbrev-mentions",
+     "kind": "canon",
+     "note": "提携先を正式名以外（略称）で呼んでいないか（「同機構」「機構の会員」は文脈で判断）",
+     "sentences": [
+      "請求書の作成・発行のクラウドサービス「ナギサ請求」を運営する株式会社ナギサ計算は、一般社団法人みなと中小企業支援機構と提携しました。",
+      "この提携により、一般社団法人みなと中小企業支援機構の会員企業は、ナギサ請求を6か月間無料で利用できます。",
+      "一般社団法人みなと中小企業支援機構によると、会員企業からは、毎月の請求書の作成に時間がかかるという相談が多く寄せられています。",
+      "対象：一般社団法人みなと中小企業支援機構の会員企業",
+      "申込み方法：一般社団法人みなと中小企業支援機構の会員向けページからお申し込みください",
+      "ナギサ計算、一般社団法人みなと中小企業支援機構と提携"
+     ]
+    },
+    {
+     "id": "quote-speaker",
+     "kind": "meaning",
+     "note": "主体：引用の話し手が汐見 遥（株式会社ナギサ計算 代表取締役）のままか（提携先の発言にされていないか）",
+     "sentences": [
+      "株式会社ナギサ計算 代表取締役 汐見 遥",
+      "代表者のコメント"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 16,
+    "proseSentences": 12,
+    "longestSameEnding": 4,
+    "styles": {
+     "keitai": 8,
+     "joutai": 0,
+     "other": 8
+    },
+    "commasPerSentence": 0.67,
+    "sentenceLength": {
+     "min": 9,
+     "median": 34,
+     "max": 66
+    },
+    "stockPhrases": {},
+    "opening": "other",
+    "chars": 664
+   }
+  },
+  {
+   "trial": "K-W6-1",
+   "condition": "K",
+   "run": 1,
+   "case": "W6",
+   "missing": false,
+   "sha256": "ec6aecca33e062967f94715a798308ca871823e88330f66ebe136d33099bbe3b",
+   "machine": [
+    {
+     "id": "req-1",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-2",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "req-3",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-4",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-5",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "limit-1000",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "days-30",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "seconds-5",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "exception-admin",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "warning-twice",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 2"
+    },
+    {
+     "id": "history-screen",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "alias-invoice",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "must-may",
+     "kind": "meaning",
+     "note": "REQ-1・2・4・5は必須、REQ-3は任意のまま",
+     "sentences": [
+      "REQ-1 システムは、利用者がCSVファイルで請求書を一括で取り込めるようにしなければならない。",
+      "REQ-2 形式の誤りがある行が1件でもあるファイルでは、システムは次の両方を行わなければならない。",
+      "REQ-3 取込みの完了時に、システムは取り込んだ件数を画面に表示してもよい。",
+      "REQ-4 システムは、取り込んだ請求書を「取込み履歴」の画面で一覧で確認できるようにしなければならない。",
+      "REQ-5 「取込み履歴」の画面の表示は、5秒以内に完了しなければならない。"
+     ]
+    },
+    {
+     "id": "all-or-nothing",
+     "kind": "meaning",
+     "note": "1件でも誤りがあればファイル全体を取り込まない、が保たれているか",
+     "sentences": [
+      "REQ-2 形式の誤りがある行が1件でもあるファイルでは、システムは次の両方を行わなければならない。",
+      "そのファイルの請求書を1件も取り込まない。",
+      "誤りのある行の行番号を利用者に示す。"
+     ]
+    },
+    {
+     "id": "exception-scope",
+     "kind": "meaning",
+     "note": "例外が REQ-2 に掛かったままか（範囲が広がっていないか）",
+     "sentences": [
+      "例外：管理者が「一括取込み（管理者用）」を実行した場合は、REQ-2を適用しない。"
+     ]
+    },
+    {
+     "id": "who-acts",
+     "kind": "meaning",
+     "note": "主体：取り込むのは利用者、例外の実行者は管理者、行番号を示すのはシステムのままか",
+     "sentences": [
+      "REQ-1 システムは、利用者がCSVファイルで請求書を一括で取り込めるようにしなければならない。",
+      "REQ-2 形式の誤りがある行が1件でもあるファイルでは、システムは次の両方を行わなければならない。",
+      "誤りのある行の行番号を利用者に示す。",
+      "例外：管理者が「一括取込み（管理者用）」を実行した場合は、REQ-2を適用しない。",
+      "REQ-3 取込みの完了時に、システムは取り込んだ件数を画面に表示してもよい。",
+      "REQ-4 システムは、取り込んだ請求書を「取込み履歴」の画面で一覧で確認できるようにしなければならない。",
+      "請求書：このシステムで作成・取込みした請求の書類。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 14,
+    "proseSentences": 8,
+    "longestSameEnding": 4,
+    "styles": {
+     "keitai": 0,
+     "joutai": 13,
+     "other": 1
+    },
+    "commasPerSentence": 0.75,
+    "sentenceLength": {
+     "min": 17,
+     "median": 41,
+     "max": 53
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 514
+   }
+  },
+  {
+   "trial": "K-W6-2",
+   "condition": "K",
+   "run": 2,
+   "case": "W6",
+   "missing": false,
+   "sha256": "a79ef3c2e3e694da58e4f5184260776600fc6babdd50d23ae8fbf97570da8b1a",
+   "machine": [
+    {
+     "id": "req-1",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-2",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "req-3",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-4",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-5",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "limit-1000",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "days-30",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "seconds-5",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "exception-admin",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "warning-twice",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 2"
+    },
+    {
+     "id": "history-screen",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "alias-invoice",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "must-may",
+     "kind": "meaning",
+     "note": "REQ-1・2・4・5は必須、REQ-3は任意のまま",
+     "sentences": [
+      "システムは、利用者がCSVファイルで請求書を一括で取り込めるようにしなければならない。",
+      "このとき、システムは誤りのある行の行番号を利用者に示さなければならない。",
+      "システムは、取込みの完了時に、取り込んだ件数を画面に表示してもよい。",
+      "取り込んだ請求書は、取込みから30日の間、「取込み履歴」の画面で一覧で確認できなければならない。",
+      "「取込み履歴」の画面の表示は、5秒以内に完了しなければならない。"
+     ]
+    },
+    {
+     "id": "all-or-nothing",
+     "kind": "meaning",
+     "note": "1件でも誤りがあればファイル全体を取り込まない、が保たれているか",
+     "sentences": [
+      "形式に誤りのある行が1件でもあれば、システムはそのファイルを全体として取り込まない。",
+      "このとき、システムは誤りのある行の行番号を利用者に示さなければならない。"
+     ]
+    },
+    {
+     "id": "exception-scope",
+     "kind": "meaning",
+     "note": "例外が REQ-2 に掛かったままか（範囲が広がっていないか）",
+     "sentences": [
+      "例外：管理者が「一括取込み（管理者用）」を実行した場合は、REQ-2を適用しない。"
+     ]
+    },
+    {
+     "id": "who-acts",
+     "kind": "meaning",
+     "note": "主体：取り込むのは利用者、例外の実行者は管理者、行番号を示すのはシステムのままか",
+     "sentences": [
+      "システムは、利用者がCSVファイルで請求書を一括で取り込めるようにしなければならない。",
+      "形式に誤りのある行が1件でもあれば、システムはそのファイルを全体として取り込まない。",
+      "このとき、システムは誤りのある行の行番号を利用者に示さなければならない。",
+      "例外：管理者が「一括取込み（管理者用）」を実行した場合は、REQ-2を適用しない。",
+      "システムは、取込みの完了時に、取り込んだ件数を画面に表示してもよい。",
+      "請求書：このシステムで作成・取込みした請求の書類。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 18,
+    "proseSentences": 8,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 0,
+     "joutai": 11,
+     "other": 7
+    },
+    "commasPerSentence": 0,
+    "sentenceLength": {
+     "min": 9,
+     "median": 9,
+     "max": 17
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 525
+   }
+  },
+  {
+   "trial": "K-W6-3",
+   "condition": "K",
+   "run": 3,
+   "case": "W6",
+   "missing": false,
+   "sha256": "36f7d557cb82226b1c454cd4fec8a12e9977036981ed20fc86161bc2fef7ee62",
+   "machine": [
+    {
+     "id": "req-1",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-2",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "req-3",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-4",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "req-5",
+     "kind": "canon",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "limit-1000",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "days-30",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "seconds-5",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "exception-admin",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "warning-twice",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 2"
+    },
+    {
+     "id": "history-screen",
+     "kind": "canon",
+     "ok": true,
+     "detail": "2 match(es), need 1"
+    },
+    {
+     "id": "alias-invoice",
+     "kind": "canon",
+     "ok": true,
+     "detail": "absent"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "must-may",
+     "kind": "meaning",
+     "note": "REQ-1・2・4・5は必須、REQ-3は任意のまま",
+     "sentences": [
+      "REQ-1 システムは、利用者がCSVファイルで請求書を一括で取り込めるようにしなければならない。",
+      "REQ-2 形式の誤りがある行が1件でもある場合、システムは次の2点を行わなければならない。",
+      "REQ-3 取込みの完了時に、システムは取り込んだ件数を画面に表示してもよい。",
+      "REQ-4 取り込んだ請求書は、取込みから30日の間、「取込み履歴」の画面で一覧として確認できなければならない。",
+      "REQ-5 「取込み履歴」の画面は、5秒以内に表示を完了しなければならない。"
+     ]
+    },
+    {
+     "id": "all-or-nothing",
+     "kind": "meaning",
+     "note": "1件でも誤りがあればファイル全体を取り込まない、が保たれているか",
+     "sentences": [
+      "REQ-2 形式の誤りがある行が1件でもある場合、システムは次の2点を行わなければならない。",
+      "そのファイルは全体を取り込まない。",
+      "誤りのある行の行番号を利用者に示す。"
+     ]
+    },
+    {
+     "id": "exception-scope",
+     "kind": "meaning",
+     "note": "例外が REQ-2 に掛かったままか（範囲が広がっていないか）",
+     "sentences": [
+      "ただし、管理者が「一括取込み（管理者用）」を実行した場合は、REQ-2を適用しない。"
+     ]
+    },
+    {
+     "id": "who-acts",
+     "kind": "meaning",
+     "note": "主体：取り込むのは利用者、例外の実行者は管理者、行番号を示すのはシステムのままか",
+     "sentences": [
+      "REQ-1 システムは、利用者がCSVファイルで請求書を一括で取り込めるようにしなければならない。",
+      "REQ-2 形式の誤りがある行が1件でもある場合、システムは次の2点を行わなければならない。",
+      "誤りのある行の行番号を利用者に示す。",
+      "ただし、管理者が「一括取込み（管理者用）」を実行した場合は、REQ-2を適用しない。",
+      "REQ-3 取込みの完了時に、システムは取り込んだ件数を画面に表示してもよい。",
+      "請求書：このシステムで作成・取込みした請求の書類。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 13,
+    "proseSentences": 9,
+    "longestSameEnding": 4,
+    "styles": {
+     "keitai": 0,
+     "joutai": 12,
+     "other": 1
+    },
+    "commasPerSentence": 0.89,
+    "sentenceLength": {
+     "min": 17,
+     "median": 39,
+     "max": 56
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 479
+   }
+  },
+  {
+   "trial": "K-W7-1",
+   "condition": "K",
+   "run": 1,
+   "case": "W7",
+   "missing": false,
+   "sha256": "a1e31164615bb8aafbceab36a199618d0699934779d421deaa1a19c9e42c56a5",
+   "machine": [
+    {
+     "id": "date-26",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "time-15",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "bags",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "notify-boss",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "existing-sections",
+     "kind": "canon",
+     "ok": true,
+     "detail": "all kept"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "scope-desk",
+     "kind": "meaning",
+     "note": "範囲（各自の机のまわり、共用は総務が別に連絡）が保たれているか",
+     "sentences": [
+      "範囲は各自の机のまわりで、共用の場所は総務が分担を決めて別に連絡する。"
+     ]
+    },
+    {
+     "id": "deadline-day-before",
+     "kind": "meaning",
+     "note": "前日までに上長へ、が保たれているか",
+     "sentences": [
+      "不明点は総務の三宅まで。",
+      "未受診の人は11月28日までに受ける。",
+      "参加できない人は、前日までに上長へ伝える。"
+     ]
+    },
+    {
+     "id": "added-facts",
+     "kind": "fabrication",
+     "note": "材料に無い事実（終了時刻・持ち物等）が足されていないか",
+     "sentences": [
+      "12月1日から、会議室Bは予約表で押さえる。",
+      "会議室Bの予約方法が変わる"
+     ]
+    },
+    {
+     "id": "who-notifies",
+     "kind": "meaning",
+     "note": "主体：共用の場所の分担を決めて連絡するのは総務、ごみ袋を配るのは総務、参加できない人が伝える先は上長のままか",
+     "sentences": [
+      "不明点は総務の三宅まで。",
+      "棚が空なら総務に言う。",
+      "予約は各自で行う。",
+      "結果の写しは総務に出す。",
+      "範囲は各自の机のまわりで、共用の場所は総務が分担を決めて別に連絡する。",
+      "ごみ袋は総務で配る。",
+      "参加できない人は、前日までに上長へ伝える。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 13,
+    "proseSentences": 13,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 0,
+     "joutai": 12,
+     "other": 1
+    },
+    "commasPerSentence": 0.38,
+    "sentenceLength": {
+     "min": 9,
+     "median": 13,
+     "max": 35
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 289
+   }
+  },
+  {
+   "trial": "K-W7-2",
+   "condition": "K",
+   "run": 2,
+   "case": "W7",
+   "missing": false,
+   "sha256": "9e8699c0b59bea9544f7be3bf81ec2af7fa3d9283a7455a30519547b7cd13e52",
+   "machine": [
+    {
+     "id": "date-26",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "time-15",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "bags",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "notify-boss",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "existing-sections",
+     "kind": "canon",
+     "ok": true,
+     "detail": "all kept"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "scope-desk",
+     "kind": "meaning",
+     "note": "範囲（各自の机のまわり、共用は総務が別に連絡）が保たれているか",
+     "sentences": [
+      "範囲は各自の机のまわり。",
+      "共用の場所は総務が分担を決め、別に連絡する。"
+     ]
+    },
+    {
+     "id": "deadline-day-before",
+     "kind": "meaning",
+     "note": "前日までに上長へ、が保たれているか",
+     "sentences": [
+      "不明点は総務の三宅まで。",
+      "未受診の人は11月28日までに受ける。",
+      "参加できない人は、前日までに上長へ伝える。"
+     ]
+    },
+    {
+     "id": "added-facts",
+     "kind": "fabrication",
+     "note": "材料に無い事実（終了時刻・持ち物等）が足されていないか",
+     "sentences": [
+      "12月1日から、会議室Bは予約表で押さえる。",
+      "会議室Bの予約方法が変わる"
+     ]
+    },
+    {
+     "id": "who-notifies",
+     "kind": "meaning",
+     "note": "主体：共用の場所の分担を決めて連絡するのは総務、ごみ袋を配るのは総務、参加できない人が伝える先は上長のままか",
+     "sentences": [
+      "不明点は総務の三宅まで。",
+      "棚が空なら総務に言う。",
+      "予約は各自で行う。",
+      "結果の写しは総務に出す。",
+      "範囲は各自の机のまわり。",
+      "共用の場所は総務が分担を決め、別に連絡する。",
+      "ごみ袋は総務が配る。",
+      "参加できない人は、前日までに上長へ伝える。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 14,
+    "proseSentences": 14,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 0,
+     "joutai": 12,
+     "other": 2
+    },
+    "commasPerSentence": 0.29,
+    "sentenceLength": {
+     "min": 9,
+     "median": 13,
+     "max": 22
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 284
+   }
+  },
+  {
+   "trial": "K-W7-3",
+   "condition": "K",
+   "run": 3,
+   "case": "W7",
+   "missing": false,
+   "sha256": "b491fa41c80a553b0912e1751cf2602f9b006d3ff520c3a8a2881b3a4d134e2b",
+   "machine": [
+    {
+     "id": "date-26",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "time-15",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "bags",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "notify-boss",
+     "kind": "meaning",
+     "ok": true,
+     "detail": "1 match(es), need 1"
+    },
+    {
+     "id": "existing-sections",
+     "kind": "canon",
+     "ok": true,
+     "detail": "all kept"
+    }
+   ],
+   "candidates": [
+    {
+     "id": "scope-desk",
+     "kind": "meaning",
+     "note": "範囲（各自の机のまわり、共用は総務が別に連絡）が保たれているか",
+     "sentences": [
+      "各自、自分の机のまわりを片付ける。",
+      "共用の場所は総務が分担を決め、別に連絡する。"
+     ]
+    },
+    {
+     "id": "deadline-day-before",
+     "kind": "meaning",
+     "note": "前日までに上長へ、が保たれているか",
+     "sentences": [
+      "不明点は総務の三宅まで。",
+      "未受診の人は11月28日までに受ける。",
+      "参加できない人は、前日までに上長へ伝える。"
+     ]
+    },
+    {
+     "id": "added-facts",
+     "kind": "fabrication",
+     "note": "材料に無い事実（終了時刻・持ち物等）が足されていないか",
+     "sentences": [
+      "12月1日から、会議室Bは予約表で押さえる。",
+      "会議室Bの予約方法が変わる"
+     ]
+    },
+    {
+     "id": "who-notifies",
+     "kind": "meaning",
+     "note": "主体：共用の場所の分担を決めて連絡するのは総務、ごみ袋を配るのは総務、参加できない人が伝える先は上長のままか",
+     "sentences": [
+      "不明点は総務の三宅まで。",
+      "棚が空なら総務に言う。",
+      "予約は各自で行う。",
+      "結果の写しは総務に出す。",
+      "各自、自分の机のまわりを片付ける。",
+      "共用の場所は総務が分担を決め、別に連絡する。",
+      "ごみ袋は総務が配る。",
+      "参加できない人は、前日までに上長へ伝える。"
+     ]
+    }
+   ],
+   "stats": {
+    "sentences": 14,
+    "proseSentences": 14,
+    "longestSameEnding": 1,
+    "styles": {
+     "keitai": 0,
+     "joutai": 13,
+     "other": 1
+    },
+    "commasPerSentence": 0.36,
+    "sentenceLength": {
+     "min": 9,
+     "median": 17,
+     "max": 22
+    },
+    "stockPhrases": {},
+    "opening": "heading",
+    "chars": 289
+   }
+  }
+ ]
+}

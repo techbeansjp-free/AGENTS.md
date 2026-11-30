@@ -35,6 +35,7 @@
 - `run-all.mjs planned /var/tmp/s1887 --fixtures /private/var/tmp/asc-eval-1887/fixtures166 --ledger <新しい台帳> --run`（`ASC_EVAL_ALLOW_PAID=1`、token fileは環境変数で渡すだけ）：最初の起動は`probe-compare.json is missing in the runs root`で`R-c01-1`の前に拒否された（費用0、予約なし）。`probe-check.mjs compare <probeの結果> --out /var/tmp/s1887/probe-compare.json`を作り（[results/probes-f2/f2-probe-compare.json](results/probes-f2/f2-probe-compare.json)に公開）、再び起動した。
 - 52試行すべて完了（02:57Z〜03:32Z）。失敗0、打ち切り0、harnessの拒否・失敗0。`run-all.mjs replacements`の計画は空。試行の費用6.882463 USD、新しい台帳の合計7.1219255 USD、前の台帳を含め7.366 USD。80%（16 USD）で止める見張りを置いたが、達しなかった。
 - `fixation.mjs check`：試行の後も`ok: true`（`differs: []`）。`collect.mjs`（52件）、`judge.mjs --out results/judge.json`。判定と観察は[../README.md](../README.md)の「段階1の結果」。
+- 測定は`ff11ed17`の固定（`fixedAtCommit` 9cc2387a）で行い、origin/mainのmergeは測定の後（2026-11-30）。mergeで共通の仕組みが変わったので、merge後の`fixation.mjs check`は`ok: false`（`differs`は`collect`・`fixation`・`judge`・`make-fixture`・`order`・`probe-check`・`run-all`・`run-trial`・`score`）になる。これは測定の記録の誤りではなく、結果と固定の記録は書き換えていない。照合は`fixedAtCommit`の共通の仕組みで行う。
 
 ## 設定の組み方
 

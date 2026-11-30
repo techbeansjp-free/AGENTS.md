@@ -1,0 +1,86 @@
+{
+ "schema": "asc-1874-fixation/v1",
+ "note": "Append-only. run-trial.mjs --run checks the last record. See fixation.mjs for refix.",
+ "records": [
+  {
+   "stage": "#1874 impeccable stage 2: detect round (D) against the current ASC (A)",
+   "fixedAtCommit": "4aaba52743b633b7c68cb6712959ba62f00a1f7e",
+   "at": "2026-11-29T09:41:27.897Z",
+   "files": {
+    "config/decision-criteria.md": "0efee11c413b7f29177f3582c6d0e0204bd273f86ae76be241427c5db40ee77d",
+    "config/cases.json": "246cdcca98eb9bae194946b28da5900909784cd1443a01c10b6f9cf3040232ad",
+    "config/conditions.json": "ddb71c4629c3b948954db4aebbaaeb3dd9b40d9ce1c71ece6feb2b894fd248bf",
+    "config/release.json": "33fbe71f647b775398cc260e4f4e973bd042fc2ab01926b582c35d0ef0cc42e8",
+    "config/run-order.json": "996808e443731e78453e3b1f8624e1a01b4b0154ef29b42b7c57a05b3034f471",
+    "config/followup/detect-feedback.mjs": "8cc4aa5ae42f35842ad3d3085e8e59c2aa1967b9ca001f3bc231b18b6ccf6332",
+    "config/followup/prompt.md": "487b5bb6550b0582b19ea258cc9b42f20ffc6c10c573a69e86184fc175425ea4",
+    "config/layers/eval.json": "e76d2b8678585584af06459d6babb52749ecd16f18465baa85aa593cb629c751",
+    "harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
+    "harness/collect.mjs": "864d67d8e67395738be925220e56d50aa2adc11c8381a8c6d47a437a709d2a19",
+    "harness/condition-i.mjs": "54f57aa231bf8280c581edd5d5658de8b5828954993b94ec8efbe2e54324050c",
+    "harness/config.mjs": "d1cbdf9cf95d2ea3c871fa7ee6b5cd83654186e8dc1427bfadb5eb46e5752b6f",
+    "harness/fixation.mjs": "054420326e7998fdcb5e9cdc820969a111d268310103aaf48ef338b78bb162b0",
+    "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
+    "harness/install-asc.mjs": "529384b4ad6eb4cff479293b571ea9f37337460eb70e8c1be4c832358ece838b",
+    "harness/judge.mjs": "f4eb31c8f23e43083cb83d959c04191da6af84cb34e9304c4d84e30171094d69",
+    "harness/ledger.mjs": "6ce2d8a4c78765e5e2cff73c08cf69229e90a691d2f7f2bf37950fcfb2bb127d",
+    "harness/make-fixture.mjs": "cf8e9a4af50abede13417a0b148c153d562839d451911f9578f7c2f0ffb59a68",
+    "harness/markers.mjs": "8b1f696936dc6b6fa48c4d8d81354e4ed8989f01d8abc28adaf984cc11d383db",
+    "harness/order.mjs": "1322f8f40c631c0d2216e964b7ad824c8eadf28c8e984e8d075f86c030c541d5",
+    "harness/probe-check.mjs": "7a7c6f073d1365818b38eee15790775c3a6aff09332d87c044a9faa6122b3972",
+    "harness/run-all.mjs": "420b070e8959252e73f2238ea6e7de9d0844e5cca93f79a23d2d0239ed1177d5",
+    "harness/run-trial.mjs": "d2bcdc5199fd803635cc47c9f66f8b81cccc5989bf59ead0e60cfa1c14a23376",
+    "harness/score.mjs": "bb22a7e84ba35ba80d95b4cccab1a4d48a386c653968e2ab64187baff62b4d7d"
+   },
+   "ledgerId": "d768d90f-9568-4f99-98e7-c17f441c1126"
+  },
+  {
+   "stage": "#1874 impeccable stage 2: detect round (D) against the current ASC (A)",
+   "fixedAtCommit": "2353aac2a63efb539dff6116227f3d61b6aac0cc",
+   "at": "2026-11-29T19:58:56.752Z",
+   "files": {
+    "config/decision-criteria.md": "0efee11c413b7f29177f3582c6d0e0204bd273f86ae76be241427c5db40ee77d",
+    "config/cases.json": "246cdcca98eb9bae194946b28da5900909784cd1443a01c10b6f9cf3040232ad",
+    "config/conditions.json": "20d5de445a1c410afd9536577efe3f74ae554b572fc69feb20ba0d360befc2a4",
+    "config/release.json": "33fbe71f647b775398cc260e4f4e973bd042fc2ab01926b582c35d0ef0cc42e8",
+    "config/run-order.json": "996808e443731e78453e3b1f8624e1a01b4b0154ef29b42b7c57a05b3034f471",
+    "config/followup/detect-feedback.mjs": "8cc4aa5ae42f35842ad3d3085e8e59c2aa1967b9ca001f3bc231b18b6ccf6332",
+    "config/followup/prompt.md": "487b5bb6550b0582b19ea258cc9b42f20ffc6c10c573a69e86184fc175425ea4",
+    "config/layers/eval.json": "e76d2b8678585584af06459d6babb52749ecd16f18465baa85aa593cb629c751",
+    "harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
+    "harness/collect.mjs": "2edf394f60683d44b931b2c3e5bb8dd5a23f15f1950bdd1f5af39ecba91f742a",
+    "harness/condition-i.mjs": "54f57aa231bf8280c581edd5d5658de8b5828954993b94ec8efbe2e54324050c",
+    "harness/config.mjs": "d1cbdf9cf95d2ea3c871fa7ee6b5cd83654186e8dc1427bfadb5eb46e5752b6f",
+    "harness/fixation.mjs": "4f8e32247be5d454e0ec3d8308179f186d8f3e3bf60cae283261f68ac1ad256e",
+    "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
+    "harness/install-asc.mjs": "529384b4ad6eb4cff479293b571ea9f37337460eb70e8c1be4c832358ece838b",
+    "harness/judge.mjs": "0ffd5585326dc99cd4030f4cf825c33a5cd82f6113256a7fdbcd0de4347cd03b",
+    "harness/ledger.mjs": "6ce2d8a4c78765e5e2cff73c08cf69229e90a691d2f7f2bf37950fcfb2bb127d",
+    "harness/make-fixture.mjs": "cf8e9a4af50abede13417a0b148c153d562839d451911f9578f7c2f0ffb59a68",
+    "harness/markers.mjs": "8b1f696936dc6b6fa48c4d8d81354e4ed8989f01d8abc28adaf984cc11d383db",
+    "harness/order.mjs": "e03e0e3277e4f868da6cb3cc7ae03178c292327e18d6b1a3ae56cb345182b1bf",
+    "harness/probe-check.mjs": "7a7c6f073d1365818b38eee15790775c3a6aff09332d87c044a9faa6122b3972",
+    "harness/run-all.mjs": "417a3973b8f14527b9e621e03afb2e703845a11d503ae0c4a9e898e3733cb04e",
+    "harness/run-trial.mjs": "5d9883869d482810835f1490f6e0c1d6e99f20095a81d75f97866292b794d8d8",
+    "harness/score.mjs": "4c57fd766e5d3c47594465005d79a511113095dc971a8c3702961cc595be2497"
+   },
+   "ledgerId": "d768d90f-9568-4f99-98e7-c17f441c1126",
+   "planChange": {
+    "reason": "the subscription weekly usage limit ended 35 trials (D-ui02-exhibition-6 mid-generation, 34 at cost 0) and A-ui03-dashboard-1 was cut off without records; environmentFailures (36), substitutes from rep 13, replacements from rep 17; the harness stops on the usage-limit reply",
+    "review": "host-session claude opus 1874-resume-plan-r1 (session cf4504ad-3f1b-4503-a2db-487f3fa09d61, HEAD 40839f2b): conditional (M-1, L-1..L-4); M-1 and L-1..L-3 fixed in 2353aac2",
+    "decision": "owner 2026-11-30, Issue #1874 comment 2026-11-29T19:18:16Z (usage-limit failures are environment failures; the 17 remaining slots and the cut-off A-ui03-dashboard-1 under new rep numbers)",
+    "changed": [
+     "config/conditions.json",
+     "harness/collect.mjs",
+     "harness/fixation.mjs",
+     "harness/judge.mjs",
+     "harness/order.mjs",
+     "harness/run-all.mjs",
+     "harness/run-trial.mjs",
+     "harness/score.mjs"
+    ],
+    "reservationsAtChange": 68
+   }
+  }
+ ]
+}

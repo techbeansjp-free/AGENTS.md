@@ -1,0 +1,84 @@
+# フロントエンドの専門技術・制作ツールの選定（#1888、Phase 0）
+
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommitに対する記録で、現行仕様の正本ではない。
+
+Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。ownerの決定（2026-11-29、Issueのcomment「進め方」）に従い、モデルの呼出し・有料の実行をしていない。公開repositoryをscratchへ`git clone`（hook無効、blobは必要な分だけ）して読んだだけで、取得したコード・script・Hookは実行していない。npmの導入もしていない。外部への送信は無い。第三者のコード・文書はこのdirectoryに含めない（要約・path・licenseの名前だけ）。
+
+既存の結果を再調査していない：shadcn/ui・Tailwind・Radix・RACは[#1880](../1880-frontend-stack/README.md)・[試作](../1880-frontend-prototype/README.md)、Motionは[#1876](../1876-motion-design/README.md)、axe-core・Playwright・Stylelintは[#1874](../1874-impeccable-survey/README.md)・[段階1](../1874-impeccable-stage1/README.md)、構成案・出典の管理は[#1878](../1878-design-capability-map/README.md)を引用した。
+
+## 結論（Phase 0）
+
+- **採否は未判定。** 効果は評価（未実行）で決める。
+- **17の技術は4つの責務に分かれる**：デザインの知識（UI UX Pro Max）、制作（Penpot）、UIの基盤と実装のlibrary（Radix・shadcn/ui・Tailwind・Lucide・Motion・Magic UI・Floating UI・cmdk・Sonner・Embla・dnd kit・Recharts）、検証（Storybook・axe-core・Playwright）。3D・データグリッド・リッチテキスト・地図は17に含まれず、未判定（[catalog.md](catalog.md)）。
+- **RACの初期値の上では、Radix・Floating UI・cmdk・dnd kit（collectionの並べ替え）・Sonner（RACの不安定のAPIを受け入れる場合）と能力が重なり、足す理由が無いことが多い。** RACに無いのはスタイリング・icon・複雑な動き・カルーセル・グラフである。固定したshadcn/uiは下の層にReact Ariaを選べ（`bases.ts`）、React Aria版のcommandはcmdkを使わずRACで作られている。
+- **ASCが持つべきなのは技術の一覧ではなく、足すかの判断の基準（4項目）である。** 4項目のうち3つは既存の`engineering-judgment`・`foundation-decisions.md`・#1880の決定の具体化で、新しい規則は「既存に無い能力は、自前で作る前に保守されたlibraryを候補にする」だけである。推奨は、評価で効果が示された場合に、基準だけの小さいreferenceを`project-foundation/references/`に置き、通常の実装の経路（`skills/asc/references/implementation.md`）と基盤の経路（`contracts-and-ui.md`）から「依存を足すか決める場合だけ読む」の1文でlinkする案（案1b）。`contracts-and-ui.md`へ本文を直接足す案（1a）は、規約の整ったprojectの通常の変更では読まれず（`project-foundation`は未整備の場合だけ使う）、読まれる場面では非UIの作業でも読まれるので採らない。1bも2段の参照で、#1815では同じ形の文が読まれにくかったので、読込みを評価の中心の手順として測る。技術の表（案2）は1bで足りない場合だけ。新しいSkill・外部Skillの導入は採らない（[integration.md](integration.md)）。
+- **外部の道具の設定の多くは、そのままではASCの契約と衝突する**：版を固定しない`npx -y …@latest`（UI UX Pro Maxの`stack/`、Penpot MCP）、既定で有効のtelemetry（Storybook）、読み書きが1つのtool（`execute_code`）にまとまり、worktreeの外の絶対pathを読み書きできるMCP（Penpot local）、自分の技術を勧める外部Skill（shadcn/ui・Magic UI・Storybook）。
+- Penpotは、tokenのexport（DTCGのJSON）をrepositoryに置く方式を第一候補とし、MCP・APIは書込み・外部通信・実行の許可を別々に受ける場合だけとする。
+
+## 固定点
+
+| 対象 | 値 |
+| --- | --- |
+| ASC | `main` `68d68df369577c49c92175304ac7505fc243557d`（`git rev-list -n1 v0.5.156`が同じcommitを返し、`git merge-base --is-ancestor`で確認。`package.json` 0.5.0） |
+| Host | Claude Code 2.1.323（この作業の実行環境。評価の実行ではない） |
+| 取得日 | 2026-11-29 |
+
+| 技術 | repository | branch | commit | commitの日時 | license |
+| --- | --- | --- | --- | --- | --- |
+| UI UX Pro Max | nextlevelbuilder/ui-ux-pro-max-skill | main | `968fb3156775cd86f2b2be8652fa25971b9ecacd` | 2026-11-29 | MIT |
+| Penpot | penpot/penpot | develop | `1cbb532eff328cd96f581f5373c98e91b5f5edbf` | 2026-11-27 | MPL-2.0 |
+| shadcn/ui | shadcn-ui/ui | main | `0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4` | 2026-11-25 | MIT |
+| Radix UI | radix-ui/primitives | main | `eb3a2b7091293e27df8f9ba906632d8daa3d81a3` | 2026-10-14 | MIT |
+| Tailwind CSS | tailwindlabs/tailwindcss | main | `f95406ebb8d9c53d377e0ebb5467c318704c93cf` | 2026-11-25 | MIT |
+| Lucide | lucide-icons/lucide | main | `44bfe3f3ba0ec3667e1d282aa639e9f1c9bfb975` | 2026-11-28 | ISC（一部MIT） |
+| Motion | motiondivision/motion | main | `6390e6d2ddde40128258aaa0499587505f008f1e` | 2026-11-26 | MIT |
+| Magic UI | magicuidesign/magicui | main | `1278d872938a718a27fd026da314f3c0f48d85e6` | 2026-11-28 | MIT |
+| Floating UI | floating-ui/floating-ui | master | `c3042f1f37d96dfadff1d8894daa31e120d89ed4` | 2026-11-12 | MIT |
+| cmdk | dip/cmdk | main | `dd2250ed608443e8f32bafc5fa2d1d07a3746aa3` | 2025-10-28 | MIT |
+| Sonner | emilkowalski/sonner | main | `8e4662b39255120b62138312058f5d77c0139a5e` | 2026-08-10 | MIT |
+| Embla Carousel | davidjerleke/embla-carousel | master | `0423b61463dd6f095d7aca810a49bbf194d6c291` | 2026-10-12 | MIT |
+| dnd kit | clauderic/dnd-kit | main | `ccaf3d583903a5d0b68616310a24aec891ee0d69` | 2026-10-31 | MIT |
+| Recharts | recharts/recharts | main | `8372ceae72f8f7277d8278a9e6ff89a1e3bea81c` | 2026-11-29 | MIT |
+| Storybook | storybookjs/storybook | next | `01e7d8eedaa63e879f6fae366f95ddf659c7d2c1` | 2026-11-28 | MIT |
+| axe-core | dequelabs/axe-core | develop | `32d9bd503128d4b52d818ca89140c1debe5d70d5` | 2026-11-23 | MPL-2.0 |
+| Playwright | microsoft/playwright | main | `a804c193562095b0da20e5d4679fa87e4c8e5563` | 2026-11-27 | Apache-2.0 |
+| （比較）React Aria Components | adobe/react-spectrum | main | `aadf9e27c03df966bc8caa4ae1d8f06d894b2aa2` | 2026-11-25 | Apache-2.0 |
+
+既定のbranchのHEADで、release tagではない。#1880の試作で固定したnpmの版（RAC 1.22.1、Tailwind 4.3.5、shadcn 4.22.2等）とは別の記録である。
+
+## 成果物
+
+| file | 内容（Issueの完了の基準との対応） |
+| --- | --- |
+| [catalog.md](catalog.md) | 能力別の分類とRACの重複、技術ごとの目的・適用・不適用・代替・制約・出典 |
+| [integration.md](integration.md) | 能力の所在の区別と既存Issueの境界、追加しない判断の基準、ASCと外部の責務、取込みの方式の比較（選択的な読込み・陳腐化）、Penpotの方式と権限の分離、LICENSE・NOTICE・供給網、反例による確認 |
+| [EVAL_PLAN.md](EVAL_PLAN.md) | 評価の計画の下書き（条件・ケース・測るもの・採否の規則・予算・停止の条件。未固定・未実行）と実装の計画の概略 |
+
+## ownerが決める未決事項と推奨
+
+| # | 未決事項 | 推奨 | 理由 |
+| --- | --- | --- | --- |
+| 1 | 評価の対象の優先順位 | 「追加の依存を入れない判断」（S1・S3・S4）と「専門が要る場合の自前の実装」（S2）を先に。デザインの知識（UI UX Pro Max）・制作（Penpot）の評価は保留 | 前者はRACとの重複で不足の形が分かっている。後者は#1878・#1889と重なり、中心の機能を動かすには取得したコードの実行が要る |
+| 2 | 比較の条件・採否の規則 | [EVAL_PLAN.md](EVAL_PLAN.md)のA対K、6ケース×3試行、5の規則 | 既存で足りる場合・要る場合・非UIの両方を含み、読込みを中心の手順として確かめる |
+| 3 | 有料の評価の予算 | probe 1回（上限0.5 USD）と試行4回（上限10 USD）だけを先に許可し、本番（36回＋変更の容易さの6回、見込み29〜89 USD、期待の固定・レビューを含め上端94 USD）の上限は試行の結果を見て決める（案100 USD） | 1回の費用と読込みの有無が未測定（build・検査のtoolを足すので#1880の試行の2〜4倍と置いた）。読まれなければ本番は未判定にしかならない |
+| 4 | 外部通信・依存の導入の範囲 | 測定は#1880と同じ条件（container）。生成の試行の中の導入は、hostの上のsandbox（containerではない）で、[EVAL_PLAN.md](EVAL_PLAN.md)の「導入を許すlibrary」だけを事前のnpm cacheから`--offline --ignore-scripts`で入れる。#1880の許可とは別に決める。MCP（Penpot・shadcn・Playwright）・外部Skillの導入は許可しない | 評価の対象は選択で、MCPの能力ではない。MCPは書込み・外部通信・任意のコードの実行を伴う |
+| 5 | 知識の配置先 | 案1b（`project-foundation/references/`の基準だけの小さいfileと、`skills/asc/references/implementation.md`・`contracts-and-ui.md`からの1文のlink）。読まれない場合の次の案は`skills/asc/SKILL.md`に1文（150 byte程度、増えるbyteと上限を示す）。案2（技術の表）は1bで足りない場合だけ。新しいSkillは作らない | 毎回読む部分を増やさず、技術名を持たないので陳腐化しない。file単位で読込みを測れる。`project-foundation`は規約の整ったprojectでは使われないので、通常の実装の経路（`implementation.md`）にもlinkを置く |
+| 6 | 評価の実行の仕組み・tool・隔離 | shared-harnessに設定のdirectoryだけを置いて実行する。buildを試せるtoolの水準は、shared-harnessの水準X（Claude Codeのsandboxの中のBash）を使い、新しいcontainerの道具は作らない。依存は、候補のlibraryの固定の版を事前に入れたnpmのcacheから試行の中で`--offline`で導入し、試行の間は通信を止める（どちらも未確認で、probeで確かめる）。隔離は全条件で同じ | `evaluation-record.json`は測定をshared-harnessで行うことを求める。#1880では、toolにbuildが無いことと条件ごとの隔離の違いが結果を左右した。containerの道具は未実装で、作ると費用と保守が増える |
+| 7 | 実装・配布の可否 | 評価の結果の後に判断。配布は採用の場合だけ | Issueの完了の範囲は計画まで |
+
+既存Issue・ロードマップ・Projectの順序は変えていない。新しいIssueは起票していない。
+
+## 完了の基準との照合（Phase 0の範囲）
+
+| 状態 | 項目 |
+| --- | --- |
+| 記載した | ASC・17の技術の固定、能力別の分類、目的・適用・不適用・代替・制約、RACとの重複、追加しない判断の基準、責務の分離、能力の所在の区別、既存Issueとの境界、取込みの方式の比較、Penpotの方式と権限の分離、license・NOTICE、反例、評価の計画の下書き、実装の計画の概略、ownerの未決事項 |
+| 未達・未確認 | 既知の脆弱性（調べていない）、公式の文書サイトの内容（repositoryのfileだけ）、npmの公開版、第三者の素材の権利、無料の範囲の一部（Penpotのhosted版、Magic UIの有料版）、RACのkeyboardでのdragの動作 |
+| この段の外 | 評価の実行と採否（ownerの判断の後）、実装・配布 |
+
+## 限界
+
+- 静的に読んだのはREADME・`package.json`・LICENSE・一部のsourceのimportと一覧だけで、各libraryのa11y・性能の主張は確かめていない（catalogで「確認」としたのはfileの記載の有無まで）。RACの能力は`exports/`の名前からの読取りで、keyboardでのdrag等の動作は確かめていない。
+- npmの公開版、既知の脆弱性、bundleの大きさは調べていない。
+- 公式のWeb頁（各技術の文書サイト）は、既存の記録（#1880・#1876）で読んだもの以外は読んでいない。
+- モデルの標準の知識で足りるか（案0）は、評価のA条件でしか分からない。

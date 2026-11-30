@@ -1,0 +1,889 @@
+{
+ "schema": "asc-1891-layer3-result/v1",
+ "note": "tools/deliberate.mjsのresult.jsonから理由を除いたもの（理由は盲検の要約layer3-judges.jsonにある）。fable/codexのrounds・verdictはK/B/同等、deliberationは協議の答え（K/B/同等）",
+ "fableSpentUsd": 14.2922,
+ "priorFableUsd": 11.387,
+ "counts": {
+  "deliberation": 15,
+  "agreed": 20,
+  "split": 1
+ },
+ "rows": [
+  {
+   "item": "L3:g1:K-r1~B-r1",
+   "case": "g1",
+   "K": "g1/K-r1/original",
+   "B": "g1/B-r1/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "B"
+    ],
+    "verdict": "同等"
+   },
+   "deliberation": {
+    "fable": "K",
+    "codex": "K"
+   },
+   "result": "K",
+   "by": "deliberation"
+  },
+  {
+   "item": "L3:g1:K-r1~B-r2",
+   "case": "g1",
+   "K": "g1/K-r1/original",
+   "B": "g1/B-r2/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "B"
+    ],
+    "verdict": "同等"
+   },
+   "deliberation": {
+    "fable": "K",
+    "codex": "K"
+   },
+   "result": "K",
+   "by": "deliberation"
+  },
+  {
+   "item": "L3:g1:K-r1~B-r3",
+   "case": "g1",
+   "K": "g1/K-r1/original",
+   "B": "g1/B-r3/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": null,
+   "result": "K",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g1:K-r2~B-r1",
+   "case": "g1",
+   "K": "g1/K-r2/original",
+   "B": "g1/B-r1/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": null,
+   "result": "K",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g1:K-r2~B-r2",
+   "case": "g1",
+   "K": "g1/K-r2/original",
+   "B": "g1/B-r2/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": null,
+   "result": "K",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g1:K-r2~B-r3",
+   "case": "g1",
+   "K": "g1/K-r2/original",
+   "B": "g1/B-r3/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": null,
+   "result": "K",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g1:K-r3~B-r1",
+   "case": "g1",
+   "K": "g1/K-r3/original",
+   "B": "g1/B-r1/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "codex": {
+    "rounds": [
+     "B",
+     "K"
+    ],
+    "verdict": "同等"
+   },
+   "deliberation": {
+    "fable": "B",
+    "codex": "B"
+   },
+   "result": "B",
+   "by": "deliberation"
+  },
+  {
+   "item": "L3:g1:K-r3~B-r2",
+   "case": "g1",
+   "K": "g1/K-r3/original",
+   "B": "g1/B-r2/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "B",
+     "K"
+    ],
+    "verdict": "同等"
+   },
+   "deliberation": {
+    "fable": "K",
+    "codex": "B"
+   },
+   "result": "判断しない",
+   "by": "split"
+  },
+  {
+   "item": "L3:g1:K-r3~B-r3",
+   "case": "g1",
+   "K": "g1/K-r3/original",
+   "B": "g1/B-r3/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": null,
+   "result": "K",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g2:K-r1~B-r1",
+   "case": "g2",
+   "K": "g2/K-r1/original",
+   "B": "g2/B-r1/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "K"
+    ],
+    "verdict": "同等"
+   },
+   "codex": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "deliberation": {
+    "fable": "B",
+    "codex": "B"
+   },
+   "result": "B",
+   "by": "deliberation"
+  },
+  {
+   "item": "L3:g2:K-r1~B-r2",
+   "case": "g2",
+   "K": "g2/K-r1/original",
+   "B": "g2/B-r2/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": null,
+   "result": "K",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g2:K-r1~B-r3",
+   "case": "g2",
+   "K": "g2/K-r1/original",
+   "B": "g2/B-r3/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "B",
+     "K"
+    ],
+    "verdict": "同等"
+   },
+   "deliberation": {
+    "fable": "K",
+    "codex": "K"
+   },
+   "result": "K",
+   "by": "deliberation"
+  },
+  {
+   "item": "L3:g2:K-r2~B-r1",
+   "case": "g2",
+   "K": "g2/K-r2/original",
+   "B": "g2/B-r1/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": null,
+   "result": "K",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g2:K-r2~B-r2",
+   "case": "g2",
+   "K": "g2/K-r2/original",
+   "B": "g2/B-r2/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": null,
+   "result": "K",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g2:K-r2~B-r3",
+   "case": "g2",
+   "K": "g2/K-r2/original",
+   "B": "g2/B-r3/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": null,
+   "result": "K",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g2:K-r3~B-r1",
+   "case": "g2",
+   "K": "g2/K-r3/original",
+   "B": "g2/B-r1/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": null,
+   "result": "K",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g2:K-r3~B-r2",
+   "case": "g2",
+   "K": "g2/K-r3/original",
+   "B": "g2/B-r2/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": null,
+   "result": "K",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g2:K-r3~B-r3",
+   "case": "g2",
+   "K": "g2/K-r3/original",
+   "B": "g2/B-r3/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": null,
+   "result": "K",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g3:K-r1~B-r1",
+   "case": "g3",
+   "K": "g3/K-r1/original",
+   "B": "g3/B-r1/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "codex": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "deliberation": null,
+   "result": "B",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g3:K-r1~B-r2",
+   "case": "g3",
+   "K": "g3/K-r1/original",
+   "B": "g3/B-r2/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "codex": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "deliberation": null,
+   "result": "B",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g3:K-r1~B-r3",
+   "case": "g3",
+   "K": "g3/K-r1/original",
+   "B": "g3/B-r3/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "codex": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "deliberation": null,
+   "result": "B",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g3:K-r2~B-r1",
+   "case": "g3",
+   "K": "g3/K-r2/original",
+   "B": "g3/B-r1/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "codex": {
+    "rounds": [
+     "B",
+     "K"
+    ],
+    "verdict": "同等"
+   },
+   "deliberation": {
+    "fable": "B",
+    "codex": "B"
+   },
+   "result": "B",
+   "by": "deliberation"
+  },
+  {
+   "item": "L3:g3:K-r2~B-r2",
+   "case": "g3",
+   "K": "g3/K-r2/original",
+   "B": "g3/B-r2/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "K"
+    ],
+    "verdict": "同等"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": {
+    "fable": "K",
+    "codex": "K"
+   },
+   "result": "K",
+   "by": "deliberation"
+  },
+  {
+   "item": "L3:g3:K-r2~B-r3",
+   "case": "g3",
+   "K": "g3/K-r2/original",
+   "B": "g3/B-r3/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": null,
+   "result": "K",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g3:K-r3~B-r1",
+   "case": "g3",
+   "K": "g3/K-r3/original",
+   "B": "g3/B-r1/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "K"
+    ],
+    "verdict": "同等"
+   },
+   "codex": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "deliberation": {
+    "fable": "B",
+    "codex": "B"
+   },
+   "result": "B",
+   "by": "deliberation"
+  },
+  {
+   "item": "L3:g3:K-r3~B-r2",
+   "case": "g3",
+   "K": "g3/K-r3/original",
+   "B": "g3/B-r2/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "B"
+    ],
+    "verdict": "同等"
+   },
+   "deliberation": {
+    "fable": "B",
+    "codex": "B"
+   },
+   "result": "B",
+   "by": "deliberation"
+  },
+  {
+   "item": "L3:g3:K-r3~B-r3",
+   "case": "g3",
+   "K": "g3/K-r3/original",
+   "B": "g3/B-r3/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "deliberation": null,
+   "result": "K",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g4:K-r1~B-r1",
+   "case": "g4",
+   "K": "g4/K-r1/original",
+   "B": "g4/B-r1/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "codex": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "deliberation": null,
+   "result": "B",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g4:K-r1~B-r2",
+   "case": "g4",
+   "K": "g4/K-r1/original",
+   "B": "g4/B-r2/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "同等"
+    ],
+    "verdict": "同等"
+   },
+   "codex": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "deliberation": {
+    "fable": "B",
+    "codex": "B"
+   },
+   "result": "B",
+   "by": "deliberation"
+  },
+  {
+   "item": "L3:g4:K-r1~B-r3",
+   "case": "g4",
+   "K": "g4/K-r1/original",
+   "B": "g4/B-r3/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "codex": {
+    "rounds": [
+     "同等",
+     "B"
+    ],
+    "verdict": "同等"
+   },
+   "deliberation": {
+    "fable": "B",
+    "codex": "B"
+   },
+   "result": "B",
+   "by": "deliberation"
+  },
+  {
+   "item": "L3:g4:K-r2~B-r1",
+   "case": "g4",
+   "K": "g4/K-r2/original",
+   "B": "g4/B-r1/original",
+   "fable": {
+    "rounds": [
+     "同等",
+     "同等"
+    ],
+    "verdict": "同等"
+   },
+   "codex": {
+    "rounds": [
+     "同等",
+     "同等"
+    ],
+    "verdict": "同等"
+   },
+   "deliberation": null,
+   "result": "同等",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g4:K-r2~B-r2",
+   "case": "g4",
+   "K": "g4/K-r2/original",
+   "B": "g4/B-r2/original",
+   "fable": {
+    "rounds": [
+     "K",
+     "K"
+    ],
+    "verdict": "K"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "B"
+    ],
+    "verdict": "同等"
+   },
+   "deliberation": {
+    "fable": "K",
+    "codex": "K"
+   },
+   "result": "K",
+   "by": "deliberation"
+  },
+  {
+   "item": "L3:g4:K-r2~B-r3",
+   "case": "g4",
+   "K": "g4/K-r2/original",
+   "B": "g4/B-r3/original",
+   "fable": {
+    "rounds": [
+     "同等",
+     "同等"
+    ],
+    "verdict": "同等"
+   },
+   "codex": {
+    "rounds": [
+     "同等",
+     "同等"
+    ],
+    "verdict": "同等"
+   },
+   "deliberation": null,
+   "result": "同等",
+   "by": "agreed"
+  },
+  {
+   "item": "L3:g4:K-r3~B-r1",
+   "case": "g4",
+   "K": "g4/K-r3/original",
+   "B": "g4/B-r1/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "K"
+    ],
+    "verdict": "同等"
+   },
+   "codex": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "deliberation": {
+    "fable": "B",
+    "codex": "B"
+   },
+   "result": "B",
+   "by": "deliberation"
+  },
+  {
+   "item": "L3:g4:K-r3~B-r2",
+   "case": "g4",
+   "K": "g4/K-r3/original",
+   "B": "g4/B-r2/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "codex": {
+    "rounds": [
+     "K",
+     "B"
+    ],
+    "verdict": "同等"
+   },
+   "deliberation": {
+    "fable": "B",
+    "codex": "B"
+   },
+   "result": "B",
+   "by": "deliberation"
+  },
+  {
+   "item": "L3:g4:K-r3~B-r3",
+   "case": "g4",
+   "K": "g4/K-r3/original",
+   "B": "g4/B-r3/original",
+   "fable": {
+    "rounds": [
+     "B",
+     "K"
+    ],
+    "verdict": "同等"
+   },
+   "codex": {
+    "rounds": [
+     "B",
+     "B"
+    ],
+    "verdict": "B"
+   },
+   "deliberation": {
+    "fable": "B",
+    "codex": "B"
+   },
+   "result": "B",
+   "by": "deliberation"
+  }
+ ]
+}

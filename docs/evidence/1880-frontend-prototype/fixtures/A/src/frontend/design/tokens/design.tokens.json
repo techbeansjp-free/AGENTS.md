@@ -1,0 +1,374 @@
+{
+  "ref": {
+    "color": {
+      "$type": "color",
+      "white": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "hex": "#ffffff"
+        }
+      },
+      "gray": {
+        "50": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.9765,
+              0.9804,
+              0.9843
+            ],
+            "hex": "#f9fafb"
+          }
+        },
+        "100": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.9529,
+              0.9569,
+              0.9647
+            ],
+            "hex": "#f3f4f6"
+          }
+        },
+        "300": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.8196,
+              0.8353,
+              0.8588
+            ],
+            "hex": "#d1d5db"
+          }
+        },
+        "500": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.4196,
+              0.4471,
+              0.502
+            ],
+            "hex": "#6b7280"
+          }
+        },
+        "700": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.2157,
+              0.2549,
+              0.3176
+            ],
+            "hex": "#374151"
+          }
+        },
+        "800": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.1216,
+              0.1608,
+              0.2157
+            ],
+            "hex": "#1f2937"
+          }
+        },
+        "900": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.0667,
+              0.0941,
+              0.1529
+            ],
+            "hex": "#111827"
+          }
+        }
+      },
+      "blue": {
+        "300": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.5765,
+              0.7725,
+              0.9922
+            ],
+            "hex": "#93c5fd"
+          }
+        },
+        "600": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.1451,
+              0.3882,
+              0.9216
+            ],
+            "hex": "#2563eb"
+          }
+        },
+        "700": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.1137,
+              0.3059,
+              0.8471
+            ],
+            "hex": "#1d4ed8"
+          }
+        }
+      },
+      "red": {
+        "300": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.9882,
+              0.6471,
+              0.6471
+            ],
+            "hex": "#fca5a5"
+          }
+        },
+        "700": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.7255,
+              0.1098,
+              0.1098
+            ],
+            "hex": "#b91c1c"
+          }
+        }
+      },
+      "green": {
+        "300": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.5255,
+              0.9373,
+              0.6745
+            ],
+            "hex": "#86efac"
+          }
+        },
+        "700": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.0824,
+              0.502,
+              0.2392
+            ],
+            "hex": "#15803d"
+          }
+        }
+      }
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "sans": {
+          "$value": [
+            "system-ui",
+            "-apple-system",
+            "Hiragino Sans",
+            "Hiragino Kaku Gothic ProN",
+            "Noto Sans JP",
+            "Noto Sans CJK JP",
+            "Yu Gothic UI",
+            "Meiryo",
+            "sans-serif"
+          ]
+        }
+      },
+      "size": {
+        "$type": "dimension",
+        "14": {
+          "$value": {
+            "value": 0.875,
+            "unit": "rem"
+          }
+        },
+        "16": {
+          "$value": {
+            "value": 1,
+            "unit": "rem"
+          }
+        },
+        "20": {
+          "$value": {
+            "value": 1.25,
+            "unit": "rem"
+          }
+        },
+        "28": {
+          "$value": {
+            "value": 1.75,
+            "unit": "rem"
+          }
+        }
+      },
+      "weight": {
+        "$type": "fontWeight",
+        "400": {
+          "$value": 400
+        },
+        "700": {
+          "$value": 700
+        }
+      },
+      "line-height": {
+        "$type": "number",
+        "140": {
+          "$value": 1.4
+        },
+        "170": {
+          "$value": 1.7
+        }
+      }
+    },
+    "radius": {
+      "$type": "dimension",
+      "4": {
+        "$value": {
+          "value": 4,
+          "unit": "px"
+        }
+      },
+      "8": {
+        "$value": {
+          "value": 8,
+          "unit": "px"
+        }
+      }
+    },
+    "stroke": {
+      "$type": "dimension",
+      "2": {
+        "$value": {
+          "value": 2,
+          "unit": "px"
+        }
+      }
+    }
+  },
+  "sys": {
+    "color": {
+      "$type": "color",
+      "bg": {
+        "$value": "{ref.color.white}"
+      },
+      "surface": {
+        "$value": "{ref.color.gray.50}"
+      },
+      "text": {
+        "$value": "{ref.color.gray.900}"
+      },
+      "text-muted": {
+        "$value": "{ref.color.gray.700}"
+      },
+      "border": {
+        "$value": "{ref.color.gray.500}"
+      },
+      "primary": {
+        "$value": "{ref.color.blue.700}"
+      },
+      "on-primary": {
+        "$value": "{ref.color.white}"
+      },
+      "danger": {
+        "$value": "{ref.color.red.700}"
+      },
+      "success": {
+        "$value": "{ref.color.green.700}"
+      },
+      "focus-ring": {
+        "$value": "{ref.color.blue.600}"
+      }
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "body": {
+          "$value": "{ref.font.family.sans}"
+        }
+      },
+      "size": {
+        "$type": "dimension",
+        "sm": {
+          "$value": "{ref.font.size.14}"
+        },
+        "md": {
+          "$value": "{ref.font.size.16}"
+        },
+        "lg": {
+          "$value": "{ref.font.size.20}"
+        },
+        "xl": {
+          "$value": "{ref.font.size.28}"
+        }
+      },
+      "weight": {
+        "$type": "fontWeight",
+        "regular": {
+          "$value": "{ref.font.weight.400}"
+        },
+        "bold": {
+          "$value": "{ref.font.weight.700}"
+        }
+      },
+      "line-height": {
+        "$type": "number",
+        "body": {
+          "$value": "{ref.font.line-height.170}"
+        },
+        "heading": {
+          "$value": "{ref.font.line-height.140}"
+        }
+      }
+    },
+    "radius": {
+      "$type": "dimension",
+      "control": {
+        "$value": "{ref.radius.4}"
+      },
+      "card": {
+        "$value": "{ref.radius.8}"
+      }
+    },
+    "focus-ring": {
+      "$type": "dimension",
+      "width": {
+        "$value": "{ref.stroke.2}"
+      },
+      "offset": {
+        "$value": "{ref.stroke.2}"
+      }
+    }
+  },
+  "comp": {
+    "control": {
+      "border-color": {
+        "$type": "color",
+        "$value": "{sys.color.border}",
+        "$description": "TextField・Select・Checkboxで共有"
+      },
+      "radius": {
+        "$type": "dimension",
+        "$value": "{sys.radius.control}"
+      }
+    }
+  }
+}

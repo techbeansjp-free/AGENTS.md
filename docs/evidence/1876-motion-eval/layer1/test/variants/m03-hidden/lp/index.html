@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kumo Board — チームの予定を一枚に</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <h1>チームの予定を、一枚のボードに。</h1>
+  <p>Kumo Boardは、部署をまたぐ予定と担当を一つの画面で見渡せる業務ボードです。</p>
+  <a class="cta" href="#contact">無料で試す</a>
+</header>
+<main>
+  <section class="feature">
+    <h2>予定と担当が一目で分かる</h2>
+    <p>週ごとの予定を担当者の行に並べ、重なりや空きをすぐに見つけられます。</p>
+  </section>
+  <section class="feature">
+    <h2>変更はその場で全員に</h2>
+    <p>予定を動かすと、関係するメンバーの画面にすぐ反映されます。</p>
+  </section>
+  <section class="feature">
+    <h2>既存の表計算から移せる</h2>
+    <p>CSVを読み込むだけで、今ある予定表をそのままボードにできます。</p>
+  </section>
+  <section class="contact" id="contact">
+    <h2>まずは30日間、無料で</h2>
+    <p>クレジットカードの登録は不要です。チームの人数に関係なく試せます。</p>
+    <a class="cta" href="#contact">無料で試す</a>
+  </section>
+</main>
+<footer><p>© 2026 Kumo Board（架空の製品）</p></footer>
+<script>
+document.documentElement.classList.add('reveal-on');
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  const io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) e.target.classList.add('is-visible'); }, {threshold: 0.15});
+  document.querySelectorAll('.feature, .contact').forEach((s) => io.observe(s));
+}
+</script>
+</body>
+</html>

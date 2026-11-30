@@ -1,0 +1,66 @@
+{
+  "$description": "値は形式の確認用の仮置き。語彙・時間・緩急は#1876が決める",
+  "ref": {
+    "duration": {
+      "$type": "duration",
+      "0": {
+        "$value": {
+          "value": 0,
+          "unit": "ms"
+        }
+      },
+      "150": {
+        "$value": {
+          "value": 150,
+          "unit": "ms"
+        }
+      },
+      "250": {
+        "$value": {
+          "value": 250,
+          "unit": "ms"
+        }
+      }
+    },
+    "easing": {
+      "$type": "cubicBezier",
+      "standard": {
+        "$value": [
+          0.2,
+          0,
+          0,
+          1
+        ]
+      }
+    }
+  },
+  "sys": {
+    "motion": {
+      "duration": {
+        "$type": "duration",
+        "short": {
+          "$value": "{ref.duration.150}"
+        },
+        "medium": {
+          "$value": "{ref.duration.250}"
+        }
+      },
+      "easing": {
+        "$type": "cubicBezier",
+        "standard": {
+          "$value": "{ref.easing.standard}"
+        }
+      },
+      "transition": {
+        "$type": "transition",
+        "state": {
+          "$value": {
+            "duration": "{sys.motion.duration.short}",
+            "delay": "{ref.duration.0}",
+            "timingFunction": "{sys.motion.easing.standard}"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,2 @@
+#phone { animation: glow var(--motion-duration-medium) var(--motion-easing-standard) infinite alternate; }
+@keyframes glow { to { box-shadow: 0 0 0 2px var(--color-focus); } }

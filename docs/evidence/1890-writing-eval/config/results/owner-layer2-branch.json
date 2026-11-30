@@ -1,0 +1,5 @@
+{
+  "useBranch": false,
+  "answeredAt": "2026-11-29T22:45:41Z",
+  "reference": "ownerが会話の問い（AskUserQuestion）に「使わない(推奨)」と回答した。回答の時点で、層3の対応表は開いておらず、ownerの層3の回答もまだ無い。期限の読み方（「対応表を使うdecide.mjsの実行の前」）はownerに個別に確認していない。対応表もownerの回答も無いdecide.mjsの途中の実行は、この回答より前に行っている。"
+}

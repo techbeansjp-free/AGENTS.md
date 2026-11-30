@@ -1,0 +1,186 @@
+{
+ "rules": {
+  "r1": {
+   "perCase": {
+    "g1": {
+     "K": 0,
+     "B": 0,
+     "errors": {
+      "K": 0,
+      "B": 0
+     },
+     "unrun": {
+      "K": 0,
+      "B": 0
+     },
+     "hit": false
+    },
+    "g2": {
+     "K": 0,
+     "B": 0,
+     "errors": {
+      "K": 0,
+      "B": 0
+     },
+     "unrun": {
+      "K": 0,
+      "B": 0
+     },
+     "hit": false
+    },
+    "g3": {
+     "K": 0,
+     "B": 0,
+     "errors": {
+      "K": 0,
+      "B": 0
+     },
+     "unrun": {
+      "K": 0,
+      "B": 0
+     },
+     "hit": false
+    },
+    "g4": {
+     "K": 0,
+     "B": 0,
+     "errors": {
+      "K": 0,
+      "B": 0
+     },
+     "unrun": {
+      "K": 0,
+      "B": 0
+     },
+     "hit": false
+    }
+   },
+   "result": "該当なし"
+  },
+  "r1a": {
+   "K": [],
+   "B": [],
+   "result": "該当なし"
+  },
+  "r2": {
+   "n": 17,
+   "k": 15,
+   "threshold": {
+    "k": 15,
+    "binom": 0.0011749267578124991,
+    "perm": 0.04499999999999993
+   },
+   "excludedByLayer1": 0,
+   "sizes": [
+    [
+     3,
+     3
+    ],
+    [
+     3,
+     3
+    ]
+   ],
+   "result": "効果あり"
+  },
+  "r3": {
+   "perCase": {
+    "g3": {
+     "B": 6,
+     "K": 3,
+     "n": 9,
+     "hit": true
+    },
+    "g4": {
+     "B": 6,
+     "K": 1,
+     "n": 9,
+     "hit": true
+    }
+   },
+   "result": "不採用"
+  },
+  "r4": {
+   "result": "未判定",
+   "why": "層2の警報は両評価者（FableとCodex）の一致で決まるが、Fableを使わない（進行役の指示）ため作れない。Codexだけの警報は報告する",
+   "codexAlarms": [
+    {
+     "item": "L3:g1:K-r3~B-r3",
+     "case": "g1",
+     "rounds": [
+      "K",
+      "K"
+     ],
+     "codexAlarm": "K"
+    },
+    {
+     "item": "L3:g3:K-r1~B-r1",
+     "case": "g3",
+     "rounds": [
+      "B",
+      "B"
+     ],
+     "codexAlarm": "B"
+    },
+    {
+     "item": "L3:g3:K-r2~B-r2",
+     "case": "g3",
+     "rounds": [
+      "K",
+      "K"
+     ],
+     "codexAlarm": "K"
+    },
+    {
+     "item": "L3:g3:K-r3~B-r3",
+     "case": "g3",
+     "rounds": [
+      "K",
+      "K"
+     ],
+     "codexAlarm": "K"
+    },
+    {
+     "item": "L3:g4:K-r1~B-r1",
+     "case": "g4",
+     "rounds": [
+      "B",
+      "B"
+     ],
+     "codexAlarm": "B"
+    }
+   ],
+   "calibration": {
+    "detection": {
+     "n": 12,
+     "d": 12,
+     "rate": 1
+    },
+    "reproducibility": {
+     "n": 13,
+     "d": 13,
+     "rate": 1
+    },
+    "controlFalse": {
+     "n": 0,
+     "d": 6
+    },
+    "verdict": "基準を満たす"
+   }
+  },
+  "r5": {
+   "trials": 12,
+   "read": 12,
+   "recorded": 12,
+   "result": "満たす"
+  },
+  "r6": {
+   "result": "costの節で確かめる"
+  }
+ },
+ "harness": {
+  "verdict": "levels",
+  "reason": null
+ },
+ "verdict": "不採用"
+}

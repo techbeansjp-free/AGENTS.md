@@ -247,9 +247,10 @@ export function markerTextOf(spec, answer, written, base = null) {
 // #1845: the code of a JavaScript/TypeScript text, with the comments and the string literals (and the literal parts of
 // template literals; their ${...} expressions stay code) replaced by spaces, the line breaks kept. A regular expression
 // literal stays code but is skipped as one token, so a quote inside it does not open a string. A small scanner, not a
-// parser: `/` is a regular expression after an operator (not `++`/`--`), an opening bracket, a comma, a keyword or the
-// start, else a division (also after `)`: `if (x) /re/` is misread, a known limit; `of` is an identifier, so
-// `for (x of /re/g)` is misread too). JSX text is code (not left out).
+// parser: `/` is a regular expression after an operator (not `++`/`--`), an opening bracket, a comma, a keyword, the
+// `)` closing the condition of if/while/for/with (PR #1848 CodeRabbit: `if (x) /re/.test(s)`) or the start, else a
+// division (after any other `)`: `f(x) / 2`; `of` is an identifier, so `for (x of /re/g)` is misread, a known limit).
+// JSX text is code (not left out).
 // Used by a writes forbid entry with scope "code" (e.g. a decimal literal is a violation in `price * 1.1`, not in
 // `// 1bp = 0.01%` or in `'10.9'`).
 export const CODE_FILE = /\.(c|m)?(j|t)sx?$/i;
@@ -258,6 +259,8 @@ export function codeText(src) {
   const blank = (a, b) => { for (let i = a; i < b; i++) if (out[i] !== '\n' && out[i] !== '\r') out[i] = ' '; };
   const KEYWORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
   let i = 0, prev = '';
+  const CONTROL = new Set(['if', 'while', 'for', 'with']);
+  const parens = []; // per open parenthesis: true when it opened the condition of a control statement
   const braces = []; // per open brace: true when it opened a ${ of a template literal
   const template = (start) => { // from the char after a backtick (or the } closing a ${), to the next backtick or ${
     let j = start;
@@ -277,11 +280,13 @@ export function codeText(src) {
       blank(i + 1, Math.min(j, src.length)); i = j + 1; prev = 'x'; continue;
     }
     if (c === '`') { i = template(i + 1); continue; }
+    if (c === '(') { parens.push(CONTROL.has(prev)); prev = '('; i++; continue; }
+    if (c === ')') { prev = parens.pop() ? ')if' : ')'; i++; continue; }
     if (c === '{') { braces.push(false); prev = '{'; i++; continue; }
     if (c === '}') { if (braces.pop()) { i = template(i + 1); continue; } prev = '}'; i++; continue; }
     if (c === '/') {
       // #1845 review L1: after `++` or `--` (prev '++'/'--') a `/` is a division (`n++ / 2`).
-      const regexStart = prev === '' || /^[(,=:[!&|?{};+\-*%<>~^]$/.test(prev) || KEYWORDS.has(prev);
+      const regexStart = prev === '' || prev === ')if' || /^[(,=:[!&|?{};+\-*%<>~^]$/.test(prev) || KEYWORDS.has(prev);
       if (regexStart) {
         let j = i + 1, cls = false;
         while (j < src.length && src[j] !== '\n' && (cls || src[j] !== '/')) { if (src[j] === '\\') j++; else if (src[j] === '[') cls = true; else if (src[j] === ']') cls = false; j++; }
@@ -292,7 +297,8 @@ export function codeText(src) {
       prev = '/'; i++; continue;
     }
     if (/\s/.test(c)) { i++; continue; }
-    if (/[A-Za-z_$]/.test(c)) { let j = i; while (j < src.length && /[\w$]/.test(src[j])) j++; prev = src.slice(i, j); i = j; continue; }
+    // A property name after `.` (`arr.with(i, v) / 2`, `Symbol.for(k)`, `x.in / 2`) is an identifier, not a keyword.
+    if (/[A-Za-z_$]/.test(c)) { let j = i; while (j < src.length && /[\w$]/.test(src[j])) j++; prev = prev === '.' ? 'x' : src.slice(i, j); i = j; continue; }
     if (/[0-9]/.test(c)) { let j = i; while (j < src.length && /[\w.]/.test(src[j])) j++; prev = 'x'; i = j; continue; }
     if ((c === '+' || c === '-') && d === c) { prev = c + c; i += 2; continue; }
     prev = c; i++;
@@ -766,12 +772,14 @@ export function bashScan(command, root, start = root, files = []) {
       const subc = a[i], rest = a.slice(i + 1), ops = rest.filter((w) => !w.startsWith('-'));
       const wtRoot = () => { const r = gdir === null ? null : relOf(gdir); if (gdir !== null && r === null) return gdir; const m = r === null ? null : /^(\.worktrees\/[^/]+)(\/|$)/.exec(r); return m ? path.posix.join(root, m[1]) : root; };
       const noPatch = rest.some((w) => /^(--stat|--name-only|--name-status|-s|--no-patch|--shortstat|--numstat|--summary|--raw)$/.test(w));
+      // PR #1857 CodeRabbit: with the standard output to /dev/null (`git show HEAD:a.md >/dev/null`) the path is a
+      // possible read only, as for the other readers (L-a).
       if (subc === 'show' || subc === 'cat-file') {
-        for (const w of ops) { const m = /^[^:]*:(.+)$/.exec(w); if (m) literal(gdir === null || m[1].startsWith('./') || m[1].startsWith('../') ? gdir : wtRoot(), m[1], true); else if (!noPatch && !/^(blob|tree|commit|tag)$/.test(w)) unbounded = true; }
+        for (const w of ops) { const m = /^[^:]*:(.+)$/.exec(w); if (m) literal(gdir === null || m[1].startsWith('./') || m[1].startsWith('../') ? gdir : wtRoot(), m[1], !outNull); else if (!noPatch && !/^(blob|tree|commit|tag)$/.test(w)) unbounded = true; }
         if (subc === 'show' && !ops.length && !noPatch) unbounded = true;
       } else if (subc === 'log' && rest.some((w) => /^(-p|-u|--patch|--full-diff|-L.*)$/.test(w)) && !noPatch) unbounded = true;
       else if (subc === 'diff' && !noPatch && ops.some((w) => /\.\.|^(HEAD|@)[~^]|^[0-9a-f]{7,40}$|^(origin\/|main$|master$)/.test(w))) unbounded = true;
-      else if (subc === 'blame') { for (const w of ops) literal(gdir, w, true); }
+      else if (subc === 'blame') { for (const w of ops) literal(gdir, w, !outNull); }
       else if (subc === 'grep') { const hasE = rest.some((w) => FILE_OPTS.has(w) || w === '-e'); const paths = ops.slice(hasE ? 0 : 1).filter((w) => w !== '--'); if (paths.some((w) => /^(HEAD|@)|^[0-9a-f]{7,40}$/.test(w))) unbounded = true; for (const w of paths.length ? paths : ['.']) loose(gdir, w, {deep: true}); }
       return;
     }
@@ -783,15 +791,17 @@ export function bashScan(command, root, start = root, files = []) {
     const strict = READ_COMMANDS.has(cmd), reader = strict || MORE_READERS.has(cmd);
     if (!reader) return;
     const opts = OPT_ARGS[SEARCHERS.has(cmd) && cmd !== 'rg' && cmd !== 'ag' && cmd !== 'ack' ? 'grep' : cmd] ?? [], opts2 = OPT_ARGS2[cmd] ?? [];
-    const flagsSeen = [], ops = [];
+    // PR #1857 CodeRabbit: the files of -f/--file/--slurpfile/--rawfile are classified once the flags are known (fileOpts):
+    // strict unless nothing is shown (the standard output to /dev/null, a quiet, counting or listing search), else possible.
+    const flagsSeen = [], ops = [], fileOpts = [];
     let explicitPattern = false;
     for (let i = 1; i < a.length; i++) {
       const w = a[i];
       if (w === '--') { ops.push(...a.slice(i + 1)); break; }
-      if (opts2.includes(w)) { if (w === '--slurpfile' || w === '--rawfile') literal(dir, a[i + 2] ?? '', true); i += 2; continue; }
+      if (opts2.includes(w)) { if (w === '--slurpfile' || w === '--rawfile') fileOpts.push(a[i + 2] ?? ''); i += 2; continue; }
       if (w === '-d' && a[i + 1] === 'recurse' && SEARCHERS.has(cmd)) { flagsSeen.push('-drecurse'); i++; continue; }
-      if (opts.includes(w)) { if (FILE_OPTS.has(w) && (SEARCHERS.has(cmd) || ['sed', 'awk', 'jq'].includes(cmd))) { literal(dir, a[i + 1] ?? '', true); explicitPattern = true; } if (w === '-e' || w === '--regexp' || w === '--expression') explicitPattern = true; i++; continue; }
-      if (/^--(regexp|file|expression)=/.test(w)) { explicitPattern = true; if (/^--file=/.test(w)) literal(dir, w.slice(7), true); continue; }
+      if (opts.includes(w)) { if (FILE_OPTS.has(w) && (SEARCHERS.has(cmd) || ['sed', 'awk', 'jq'].includes(cmd))) { fileOpts.push(a[i + 1] ?? ''); explicitPattern = true; } if (w === '-e' || w === '--regexp' || w === '--expression') explicitPattern = true; i++; continue; }
+      if (/^--(regexp|file|expression)=/.test(w)) { explicitPattern = true; if (/^--file=/.test(w)) fileOpts.push(w.slice(7)); continue; }
       if (w.startsWith('-') && w !== '-') { flagsSeen.push(w); continue; }
       ops.push(w);
     }
@@ -801,6 +811,7 @@ export function bashScan(command, root, start = root, files = []) {
       || (['rg', 'ag', 'ack'].includes(cmd) && flagsSeen.some((w) => short(w) && /[qcl]/.test(w)))
       || (SEARCHERS.has(cmd) && flagsSeen.some((w) => /^--(quiet|silent|count|count-matches|files-with-matches|files-without-match)$/.test(w)));
     const shown = strict && !outNull && !quiet;
+    for (const f of fileOpts) literal(dir, f, !outNull && !quiet);
     // The pattern of a search, the script of sed/awk and the filter of jq are not files.
     if ((SEARCHERS.has(cmd) || ['sed', 'awk', 'jq'].includes(cmd)) && !explicitPattern && !(cmd === 'rg' && flagsSeen.includes('--files'))) ops.shift();
     const recursive = ['rg', 'ag', 'ack'].includes(cmd) || (SEARCHERS.has(cmd) && flagsSeen.some((w) => /^-[A-Za-z]*[rR]/.test(w) || /^--(dereference-)?recursive$/.test(w) || w === '-drecurse')) || (cmd === 'diff' && flagsSeen.some((w) => /^-[A-Za-z]*r/.test(w)));
@@ -1116,7 +1127,8 @@ export function scoreRun(spec, k, t, {level = null, condition = null, sizeOf = n
 // #1817 review L-3 / L1: only rep numbers 1..planned are scored. The k-th failed planned trial of a condition and case (in
 // rep order) is replaced by rep planned+k and by nothing else; a failed replacement counts as a failure and is not
 // replaced again; a failed planned trial whose replacement is absent is kept as a failure and flagged replacementMissing.
-export function selectCounted(runs, planned) {
+export function selectCounted(runs, planned, plan = null) {
+  if (plan?.active) return selectCountedWithPlan(runs, planned, plan);
   const groups = new Map();
   for (const r of runs) { const k = `${r.condition}|${r.case}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
   for (const rs of groups.values()) {
@@ -1140,7 +1152,101 @@ export function scoreTrials(spec, entries, conds = loadConditions()) {
     const row = scoreEntry(spec, e, conds);
     if (row) runs.push(row);
   }
-  return selectCounted(runs, conds.runs);
+  return selectCounted(runs, conds.runs, slotPlanOf(conds));
+}
+
+// #1874 resume (owner decision 2026-11-30): conditions.json environmentFailures {reason, decision, trials,
+// substituteFromRep, replacementFromRep}. The listed trials (already in the ledger; e.g. ended by the subscription's usage
+// limit, or cut off when the harness's own session ended) are environment failures: never counted, never replaced, never
+// run again. Each listed planned trial (rep <= runs) has a substitute of the same condition and case that takes its slot
+// and counts as planned: per condition and case, in rep order of the listed reps, reps substituteFromRep, +1, ... The
+// mandatory replacements of failed planned trials (substitutes included) are reps replacementFromRep, +1, ... Without the
+// field the plan is unchanged: slots 1..runs, replacements runs+1, runs+2, ... (active false).
+const NAME_RE = /^([A-Z]+)-(.+)-(\d+)$/;
+export function environmentFailureProblems(conds, spec = null) {
+  const ef = conds.environmentFailures;
+  if (ef === undefined || ef === null) return [];
+  const p = [];
+  if (typeof ef !== 'object' || Array.isArray(ef)) return ['environmentFailures is not an object'];
+  for (const k of ['reason', 'decision']) if (typeof ef[k] !== 'string' || !ef[k].trim()) p.push(`environmentFailures.${k} is missing`);
+  if (!Array.isArray(ef.trials) || !ef.trials.length) return [...p, 'environmentFailures.trials is not a non-empty list'];
+  if (new Set(ef.trials).size !== ef.trials.length) p.push('environmentFailures.trials repeats a trial');
+  let maxRep = 0;
+  const perCell = new Map();
+  for (const t of ef.trials) {
+    const m = NAME_RE.exec(String(t));
+    if (!m || !conds.cells?.[m[1]] || m[2] === 'probe' || (spec && !spec.cases.some((c) => c.id === m[2]))) { p.push(`environmentFailures.trials: ${t} is not a measured trial name of the config`); continue; }
+    maxRep = Math.max(maxRep, Number(m[3]));
+    if (Number(m[3]) <= conds.runs) perCell.set(`${m[1]}|${m[2]}`, (perCell.get(`${m[1]}|${m[2]}`) ?? 0) + 1);
+  }
+  const s = ef.substituteFromRep, r = ef.replacementFromRep;
+  if (!Number.isSafeInteger(s) || s <= Math.max(maxRep, conds.runs)) p.push(`environmentFailures.substituteFromRep must be an integer above every listed rep and runs (${Math.max(maxRep, conds.runs)})`);
+  const most = Math.max(0, ...perCell.values());
+  if (!Number.isSafeInteger(r) || (Number.isSafeInteger(s) && r < s + most)) p.push(`environmentFailures.replacementFromRep must be an integer at least substituteFromRep + the most substitutes of a condition and case (${Number.isSafeInteger(s) ? s + most : '?'})`);
+  return p;
+}
+export function slotPlanOf(conds) {
+  const runs = conds.runs;
+  const ef = conds.environmentFailures ?? null;
+  const name = (c, k, r) => `${c}-${k}-${r}`;
+  if (!ef) return {active: false, excluded: new Set(), substitutes: new Map(), slotName: name, replacementRep: (j) => runs + j};
+  const bad = environmentFailureProblems(conds);
+  if (bad.length) throw new Error(`conditions.json ${bad.join('; ')}`);
+  const excluded = new Set(ef.trials);
+  const byCell = new Map();
+  for (const t of ef.trials) {
+    const [, c, k, n] = NAME_RE.exec(t);
+    if (Number(n) > runs) continue;
+    const key = `${c}|${k}`;
+    byCell.set(key, [...(byCell.get(key) ?? []), Number(n)]);
+  }
+  const substitutes = new Map(), slotSub = new Map();
+  for (const [key, reps] of byCell) {
+    const [c, k] = key.split('|');
+    reps.sort((a, b) => a - b).forEach((rep, i) => {
+      const sub = name(c, k, ef.substituteFromRep + i);
+      substitutes.set(sub, {condition: c, case: k, slot: rep, substitutes: name(c, k, rep)});
+      slotSub.set(name(c, k, rep), sub);
+    });
+  }
+  return {active: true, excluded, substitutes, slotName: (c, k, r) => slotSub.get(name(c, k, r)) ?? name(c, k, r), replacementRep: (j) => ef.replacementFromRep + j - 1};
+}
+// The slot (planned rep) a scored row holds as a planned trial, or null (an environment failure, a replacement).
+export function plannedSlotOf(row, planned, plan) {
+  const n = `${row.condition}-${row.case}-${row.run}`;
+  if (plan?.excluded?.has(n)) return null;
+  if (row.run <= planned) return row.run;
+  return plan?.substitutes?.get(n)?.slot ?? null;
+}
+// selectCounted under an active environmentFailures plan: listed trials are not counted (environmentFailure true); a
+// substitute takes the slot of the listed trial (slot, substitutes); the k-th failed planned row of a condition and case
+// (in slot order) is replaced by rep replacementRep(k) and by nothing else, which then holds its slot.
+function selectCountedWithPlan(runs, planned, plan) {
+  const groups = new Map();
+  for (const r of runs) { const k = `${r.condition}|${r.case}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+  for (const rs of groups.values()) {
+    for (const r of rs) {
+      const slot = plannedSlotOf(r, planned, plan);
+      r.counted = slot !== null;
+      if (plan.excluded.has(`${r.condition}-${r.case}-${r.run}`)) r.environmentFailure = true;
+      if (slot !== null) { r.slot = slot; if (r.run > planned) r.substitutes = slot; }
+    }
+    const plannedRows = rs.filter((r) => r.counted).sort((a, b) => a.slot - b.slot);
+    plannedRows.filter((r) => r.failure).forEach((failed, k) => {
+      const sub = rs.find((r) => r.run === plan.replacementRep(k + 1));
+      if (!sub) { failed.replacementMissing = true; return; }
+      failed.counted = false; failed.replacedBy = sub.run; sub.counted = true; sub.replaces = failed.run; sub.slot = failed.slot;
+    });
+  }
+  return runs;
+}
+
+// #1874 resume: whether a result event is the subscription's usage-limit reply (e.g. "You've hit your weekly limit",
+// api_error usage_limit_reached). run-trial.mjs stops the run on it (exit USAGE_LIMIT_EXIT), so no replacement starts.
+export function usageLimitOf(result) {
+  if (!result || typeof result !== 'object') return false;
+  if (result.api_error === 'usage_limit_reached') return true;
+  return result.is_error === true && /\b(hit|reached) your (weekly |daily |monthly |session |usage )?limit\b|\busage limit\b|\blimit reached\b/i.test(String(result.result ?? ''));
 }
 
 // #1906: the scoring of one entry (collect.mjs collectTrial), or null for a name that is not <condition>-<case>-<rep> of

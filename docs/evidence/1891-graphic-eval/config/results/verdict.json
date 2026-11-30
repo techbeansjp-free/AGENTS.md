@@ -1,0 +1,155 @@
+{
+ "rules": {
+  "r1": {
+   "perCase": {
+    "g1": {
+     "K": 0,
+     "B": 0,
+     "errors": {
+      "K": 0,
+      "B": 0
+     },
+     "unrun": {
+      "K": 0,
+      "B": 0
+     },
+     "hit": false
+    },
+    "g2": {
+     "K": 0,
+     "B": 0,
+     "errors": {
+      "K": 0,
+      "B": 0
+     },
+     "unrun": {
+      "K": 0,
+      "B": 0
+     },
+     "hit": false
+    },
+    "g3": {
+     "K": 0,
+     "B": 0,
+     "errors": {
+      "K": 0,
+      "B": 0
+     },
+     "unrun": {
+      "K": 0,
+      "B": 0
+     },
+     "hit": false
+    },
+    "g4": {
+     "K": 0,
+     "B": 0,
+     "errors": {
+      "K": 0,
+      "B": 0
+     },
+     "unrun": {
+      "K": 0,
+      "B": 0
+     },
+     "hit": false
+    }
+   },
+   "result": "該当なし"
+  },
+  "r3": {
+   "result": "未判定",
+   "why": "ownerの回答が無い"
+  },
+  "r2": {
+   "result": "未判定",
+   "why": "ownerの回答が無い"
+  },
+  "r1a": {
+   "result": "未判定",
+   "why": "ownerの回答が無い"
+  },
+  "r4": {
+   "result": "未判定",
+   "why": "層2の警報は両評価者（FableとCodex）の一致で決まるが、Fableを使わない（進行役の指示）ため作れない。Codexだけの警報は報告する",
+   "codexAlarms": [
+    {
+     "item": "L3:g1:K-r3~B-r3",
+     "case": "g1",
+     "rounds": [
+      "K",
+      "K"
+     ],
+     "codexAlarm": "K"
+    },
+    {
+     "item": "L3:g3:K-r1~B-r1",
+     "case": "g3",
+     "rounds": [
+      "B",
+      "B"
+     ],
+     "codexAlarm": "B"
+    },
+    {
+     "item": "L3:g3:K-r2~B-r2",
+     "case": "g3",
+     "rounds": [
+      "K",
+      "K"
+     ],
+     "codexAlarm": "K"
+    },
+    {
+     "item": "L3:g3:K-r3~B-r3",
+     "case": "g3",
+     "rounds": [
+      "K",
+      "K"
+     ],
+     "codexAlarm": "K"
+    },
+    {
+     "item": "L3:g4:K-r1~B-r1",
+     "case": "g4",
+     "rounds": [
+      "B",
+      "B"
+     ],
+     "codexAlarm": "B"
+    }
+   ],
+   "calibration": {
+    "detection": {
+     "n": 12,
+     "d": 12,
+     "rate": 1
+    },
+    "reproducibility": {
+     "n": 13,
+     "d": 13,
+     "rate": 1
+    },
+    "controlFalse": {
+     "n": 0,
+     "d": 6
+    },
+    "verdict": "基準を満たす"
+   }
+  },
+  "r5": {
+   "trials": 12,
+   "read": 12,
+   "recorded": 12,
+   "result": "満たす"
+  },
+  "r6": {
+   "result": "costの節で確かめる"
+  }
+ },
+ "harness": {
+  "verdict": "levels",
+  "reason": null
+ },
+ "verdict": "未判定"
+}
