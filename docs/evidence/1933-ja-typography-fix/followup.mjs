@@ -76,8 +76,8 @@ export function stageBlockers(trials, screens) {
   const due = [1, 2, 3].some(usable) ? 3 : MAX_TRIALS;
   const spent = trials.reduce((s, t) => s + (t.meta?.costUsd ?? 0), 0);
   // each run started only when the follow-up total before it + the per-run budget was within the cap
-  const byN = [...trials].sort((p, q) => p.n - q.n); let before = 0;
-  for (const t of byN) { if (before + BUDGET > CAP_USD) b.push(`F-r${t.n} started after the cost cap (${before.toFixed(3)} + ${BUDGET} > ${CAP_USD})`); before += t.meta?.costUsd ?? 0; }
+  const byN = [...trials].sort((p, q) => p.n - q.n); let prior = 0;
+  for (const t of byN) { if (prior + BUDGET > CAP_USD) b.push(`F-r${t.n} started after the cost cap (${prior.toFixed(3)} + ${BUDGET} > ${CAP_USD})`); prior += t.meta?.costUsd ?? 0; }
   if (ns.length < due && !(spent + BUDGET > CAP_USD)) b.push(`${ns.length} follow-up trials (${due} due; not a stop at the cost cap)`);
   if (spent > CAP_USD) b.push(`follow-up cost ${spent.toFixed(3)} USD over the cap ${CAP_USD}`);
   return b;
