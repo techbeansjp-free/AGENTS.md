@@ -226,14 +226,15 @@ export function compareStage2({candidates, cases, a, b, aStrict = null, bStrict 
       if (higher ? bHi < aLo : bLo > aHi) return 'worse';
       return 'unclear';
     };
-    const relation = rel(a, b), relationStrict = kind === 'G2' && aStrict && bStrict ? rel(aStrict, bStrict) : null;
+    // G2 is always also compared with the strict scoring: a missing aStrict or bStrict is undetermined.
+    const relation = rel(a, b), relationStrict = kind === 'G2' ? rel(aStrict, bStrict) : null;
     const controlOk = !!b[control]?.determined && Math.max(...b[control].values) <= Math.max(...a[control].values);
     const t = tokens[name] ?? {}, ratio = t.tokensA && t.tokensB !== null ? t.tokensB / t.tokensA : null;
     const tokensOk = ratio !== null && ratio <= tokenRatio + 1e-9;
     const bytes = Buffer.byteLength(c.edit.text), bytesOk = bytes <= c.edit.maxBytes;
     const adopt = relation === 'better' && (relationStrict === null || relationStrict === 'better') && controlOk && tokensOk && bytesOk;
     out[name] = {kind, a: a[kind]?.values ?? null, b: b[kind]?.values ?? null, relation,
-      ...(relationStrict !== null ? {aStrict: aStrict[kind]?.values ?? null, bStrict: bStrict[kind]?.values ?? null, relationStrict} : {}),
+      ...(relationStrict !== null ? {aStrict: aStrict?.[kind]?.values ?? null, bStrict: bStrict?.[kind]?.values ?? null, relationStrict} : {}),
       control: {kind: control, a: a[control]?.values ?? null, b: b[control]?.values ?? null, ok: controlOk},
       tokens: {a: t.tokensA ?? null, b: t.tokensB ?? null, ratio, ok: tokensOk}, bytes: {added: bytes, max: c.edit.maxBytes, ok: bytesOk},
       verdict: adopt ? '限定改善（採用の候補）' : verdictOf([relation, relationStrict].filter(Boolean))};

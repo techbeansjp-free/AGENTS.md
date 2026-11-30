@@ -235,4 +235,18 @@ test('stage 2: compareStage2 adopts only a B range apart from A on the better si
   }
   r = sc.compareStage2({candidates, cases, a, b: good, aStrict: {}, bStrict: {G2: k([2, 2, 2])}, tokens});
   assert.equal(r['B-G2'].verdict, '不採用（未判定・差が不明）');
+  // Without the strict values at all, G2 is undetermined (the function keeps the "both scorings" rule itself).
+  r = sc.compareStage2({candidates, cases, a, b: good, tokens});
+  assert.equal(r['B-G2'].relationStrict, 'undetermined');
+  assert.equal(r['B-G3'].verdict, '限定改善（採用の候補）');
+});
+
+test('stage 2: collect refuses an incomplete baseline of A', () => {
+  const g2 = [kase('H1'), kase('H2')];
+  const m = (c, rep) => ({case: c, rep, attempt: false});
+  const all = [m('H1', 1), m('H1', 2), m('H1', 3), m('H2', 1), m('H2', 2), m('H2', 3)];
+  assert.doesNotThrow(() => ev.assertBaselineComplete(all, g2, 3));
+  assert.throws(() => ev.assertBaselineComplete(all.slice(1), g2, 3), /baseline/);
+  assert.throws(() => ev.assertBaselineComplete([...all.slice(1), m('H1', 2)], g2, 3), /baseline/);
+  assert.throws(() => ev.assertBaselineComplete([], g2, 3), /none/);
 });

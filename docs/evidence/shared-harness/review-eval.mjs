@@ -476,6 +476,13 @@ export function applyJudge(score, answer) {
   return {score, invalid: null};
 }
 
+// The strict re-scoring of A needs every G2 trial of A (import with `baseline` before `judge`, in the same <out>).
+export function assertBaselineComplete(baseMetas, g2, reps) {
+  const want = g2.flatMap((c) => Array.from({length: reps}, (_, i) => `${c.id}-r${i + 1}`)).sort();
+  const got = baseMetas.filter((m) => !m.attempt).map((m) => `${m.case}-r${m.rep}`).sort();
+  if (JSON.stringify(want) !== JSON.stringify(got)) throw new Error(`baseline: A's G2 trials ${got.join(',') || 'none'} differ from ${want.join(',')} (run \`baseline\` before \`judge\`, in the same <out>)`);
+}
+
 export function collectAll(out, dir = configDir()) {
   const conds = loadConds(dir), spec = loadCases(dir);
   const trialsDir = path.join(out, 'trials'), jdir = path.join(out, 'judge');
@@ -497,8 +504,7 @@ export function collectAll(out, dir = configDir()) {
     const strictRows = countedRows(strictOf(metas), inScope, conds.reps).rows;
     const baseMetas = readMetas(path.join(out, 'baseline', 'trials')).map(judged).map((m) => ({...m, trial: m.trial.replace(/^A-/, '')}));
     const g2 = inScope.filter((c) => c.kind === 'G2');
-    // The strict re-scoring of A needs every G2 trial of A (import with `baseline` before `judge`, in the same <out>).
-    if (baseMetas.length !== g2.length * conds.reps) throw new Error(`baseline: ${baseMetas.length} of A's ${g2.length * conds.reps} G2 trials in ${out}/baseline (run \`baseline\` before \`judge\`)`);
+    assertBaselineComplete(baseMetas, g2, conds.reps);
     const baseRows = countedRows(strictOf(baseMetas), g2, conds.reps).rows;
     const aRes = path.resolve(dir, conds.baseline.results);
     const aScores = readJson(path.join(aRes, 'scores.json')), aTrials = readJson(path.join(aRes, 'trials.json'));
