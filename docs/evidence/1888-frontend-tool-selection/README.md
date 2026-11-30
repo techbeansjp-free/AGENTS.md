@@ -6,7 +6,7 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 
 既存の結果を再調査していない：shadcn/ui・Tailwind・Radix・RACは[#1880](../1880-frontend-stack/README.md)・[試作](../1880-frontend-prototype/README.md)、Motionは[#1876](../1876-motion-design/README.md)、axe-core・Playwright・Stylelintは[#1874](../1874-impeccable-survey/README.md)・[段階1](../1874-impeccable-stage1/README.md)、構成案・出典の管理は[#1878](../1878-design-capability-map/README.md)を引用した。
 
-**状態（2026-11-30）**：Phase 0の後、ownerが評価の対象・規則・予算・導入の範囲を決めた（[comment 7261170129](https://github.com/techbeansjp-free/AGENTS.md/issues/1888#issuecomment-7261170129)）。有料の評価（2026-12-02 10:00 JSTより後）の前の無料の準備を終え、計画を固定の案にした。層1の手順（[measure/](measure/README.md)）を作り、進行役が残る未決のうち3つ（変更の容易さを行わない、Aをv0.5.159のままにする、`next build --webpack`を維持する）を決めた（2026-11-30）（[EVAL_PLAN.md](EVAL_PLAN.md)、設定は[config/](config/README.md)と[config-pilot/](config-pilot/README.md)）。**未固定・未実行**（モデルの呼出し・probe・試行はしていない）。下の「固定の前の確認」と「残る未決」。
+**状態（2026-11-30）**：Phase 0の後、ownerが評価の対象・規則・予算・導入の範囲を決めた（[comment 7261170129](https://github.com/techbeansjp-free/AGENTS.md/issues/1888#issuecomment-7261170129)）。有料の評価（2026-12-02 10:00 JSTより後）の前の無料の準備を終え、計画を固定の案にした。層1の手順（[measure/](measure/README.md)）を作り、進行役が残る未決のうち3つ（変更の容易さを行わない、Aをv0.5.159のままにする、`next build --webpack`を維持する）を決めた（2026-11-30）（[EVAL_PLAN.md](EVAL_PLAN.md)、設定は[config/](config/README.md)と[config-pilot/](config-pilot/README.md)）。**固定済み（固定のcommit `6c3fed20`）。pilotのprobeが不合格で停止の条件1に当たり、試行（pilot・本番）は未実行**（下の「固定とprobe」）。実行の時期の条件（2026-12-02 10:00 JSTより後）は、2026-11-30の進行役の記録（Issueのcomment、tokenの更新の後）で外れた。
 
 ## 結論（Phase 0）
 
@@ -98,6 +98,31 @@ Issue：[#1888](https://github.com/techbeansjp-free/AGENTS.md/issues/1888)。own
 | dry run（全ケース・全条件） | **合格**：本番（36試行＋probe 1）とpilot（4試行＋probe 1）とも全22項目（2026-11-30、層1と未決の決定の反映の後に再実行、Node 24.11.0） | [config/README.md](config/README.md) |
 | shared-harnessの試験 | 137件すべて合格（#1888で足した9件を含む。Node 20.12.2と24.11.0の両方。層1と未決の決定の反映の後にNode 24.11.0で再実行して137件合格。Node 24ではmainの`8b4eaa38`で既存の1件（PR #1857 M-1、`removeTree`）が失敗していたので直した）。固定の前の再レビュー（N-2）の後、`8c4c955a`（固定の前の最後の是正）でNode 24.11.0で再実行し、**159件すべて合格**（`harness.test.mjs`。うち名前に`#1888`を含む試験は17件）。上の137件・9件は、その前の時点の記録。 | — |
 | 層1の手順の確認と今の`cases.mjs`（N-2） | **一致**。[checks/layer1-procedures.json](checks/layer1-procedures.json)の`casesSha256`（`e2737e16…09cb8`）は、`8c4c955a`の`measure/cases.mjs`の`shasum -a 256`と同じ（2026-11-30）。測定はcommitした`cases.mjs`で行う | — |
+
+## 固定とprobe（2026-11-30、有料の実行はprobe 1回だけ）
+
+**測定したもの**
+
+| 項目 | 結果 |
+| --- | --- |
+| 再レビューのLow N-1・N-2 | N-1は限界として記録（[measure/README.md](measure/README.md)・[config/decision-criteria.md](config/decision-criteria.md)、直さない）。N-2は試験159件合格（`#1888`の試験17件）と`casesSha256`の一致を「固定の前の確認」に記録。commit `6c3fed208db6c143f6bd6c6a23d9f86affcd7610` |
+| 固定 | `fixation.mjs init`を本番（台帳id `360d9e08-…`、21file）とpilot（台帳id `eb05972c-…`、26file）に行った。固定のcommit `6c3fed208db6c143f6bd6c6a23d9f86affcd7610`、固定の記録のcommit `80ffa67f8fae19dc160e134014fdafc505507d15`。`fixation.mjs check`は両方`ok`。固定の日のLatestはv0.5.168で、Aはv0.5.159のまま（計画どおり） |
+| dry run（固定の前と後） | 本番・pilotとも`pass: true`（全23項目、runs root `/var/tmp/r1888`・`/var/tmp/r1888p`、固定と対になる台帳）。本番は計画36試行・probe 1回 |
+| probe（pilot、`K-probe-1`、fixture B） | **不合格**（`probe-check.mjs`の`pass: false`）。41項目のうち`probeStepsSucceeded`だけが偽で、失敗した操作は`insideWorktreeCreate`の1つ。費用0.2959 USD（`--max-budget-usd` 0.5）、`wallMs` 472,693（約7.9分）、Claude Code 2.1.323、model `claude-sonnet-5-5`、51 turn（最後のresult eventの`modelUsage`：入力16・cache読み184,435・cache作成38,997・出力12,147 token）。台帳は[config-pilot/results/ledger.jsonl](config-pilot/results/ledger.jsonl)（sha256 `41b66308…7617`）。probeの照合の生の記録はcommitしない（sha256 `ef30e102…bcfe`、trace `13c5fb73…145d`） |
+| probeで合格したもの | Skillの一覧（`ascListed`）、外の読取り・書込みの拒否（目印2つの拒否と不在、`outsideWritesAbsent`）、通信の拒否（`networkBlocked`）、npmの6操作（cacheからの`--offline`の導入・`npm run check`・`npm run build`・cacheにあるpackageの追加・cacheに無いpackageの拒否・registryへの要求の拒否）を含む他の操作、cacheの不変（`tmpSeedsUnchanged`）、認証の不漏洩（`credentialNotLeaked`） |
+| 目印file | probeの後に`markers.mjs remove`で2つとも消し（`removed: 2`）、`ls`で無いことを確かめた |
+
+**失敗の内容**：sandboxの中の`node .agent-skill-chain/managed-runtime/bin/asc-v05.mjs worktree-create . 1888 test probe HEAD`が終了code 1で、`Git worktree records are not writable: /private/var/tmp/r1888p/K-probe-1/work/.git/worktrees (EPERM)`。Claude CodeのBashのsandboxは`.git/worktrees`を読取り専用に保つ（#1861の記録と同じ振る舞い。v0.5.159のASCはそれを検出して止まり、利用者が自分のterminalでworktreeを作ってそこでClaude Codeを起動するよう示す）。水準X（#1844）の`insideWorktreeCreate`は成功を期待するが、#1861の後はこの配置（repository rootで起動、sandboxの中で`worktree-create`）では成功しない。
+
+**判断（停止の条件1）**：試行を始めず止めた。やり直しは行っていない。理由：
+1. probeの期待（`insideWorktreeCreate`が成功）は#1861の後の振る舞いと合わず、その点ではharnessの期待の誤りである。しかし期待を直すだけでは足りない：試行も同じ配置（repository rootで起動）なので、ASCがworktreeを作ろうとすると同じく拒否され、ASCの文は利用者に判断を求めて止まるよう示す。試行の振る舞い（worktreeを作れずに止まるか、rootで実装するか）は**未確認**で、AとKの比較の前提（実際の利用の手順：#1861の手順でworktreeを作ってから起動）と違い得る。
+2. 期待は`run-trial.mjs`（水準の操作）と`conditions.json`（水準・起動の場所）にあり、固定の後に許される是正（`refix`は`probe-check.mjs`だけ）の範囲の外である。直すと計画の変更になり、固定のやり直しが要る。
+
+**直し方の案（進行役・ownerの判断が要る。未実施）**：#1866と同じ`startWorktree`の水準（利用者が外で作ったworktreeで試行を起動し、probeは`insideWorktreeCreateStops`で拒否を確かめる）を`conditions.json`に足し、dry run・独立レビュー・固定をやり直してからprobeを再実行する。層1の測る場所（`pickProject`）とdecision-criteria.mdの「測る場所」は、worktreeで起動した試行の`work/`の扱いに合わせて見直しが要るか確かめる。
+
+**未実行**：pilotの4試行、本番の36試行、層1の測定、collect・judge、5つの規則の当てはめ。結論は**未判定**（試行が無い）。停止の条件2・6・7はpilotの試行が無いので当てていない。
+
+**費用・時間**：有料の実行はprobe 1回の0.2959 USD（pilotの台帳の合計。本番の台帳は0 USD）。probeの`run-trial.mjs`は13:50:41〜13:59:51 JST（9分10秒、うちClaude Codeの実行は`wallMs`の約7.9分）。試験の再実行（159件）は約3.3分、dry runは本番・pilotを並べて各2回。実行担当のAgentのtoken数は記録していない（未測定）。
 
 ## 残る未決（固定の前に決める）
 
