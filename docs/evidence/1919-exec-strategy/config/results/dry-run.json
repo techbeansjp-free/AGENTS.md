@@ -1,6 +1,11 @@
 {
- "release": "v0.5.184",
- "pass": true,
+ "label": "dry run (no model call)",
+ "allowUnreleased": false,
+ "conditions": [
+  "A",
+  "R"
+ ],
+ "pending": [],
  "checks": {
   "pinnedTarballs": {
    "pass": true,
@@ -228,7 +233,7 @@
   },
   "sameRuntimeVersion": {
    "pass": true,
-   "detail": "0.5.184"
+   "detail": "0.5.187"
   },
   "otherEntriesSame": {
    "pass": true,
@@ -263,14 +268,14 @@
   "budget": {
    "pass": true,
    "detail": {
-    "prior": 2.149696,
-    "stopLine": 27.35,
-    "allStages": 29.4997,
-    "planning": 25.6,
-    "expected": 21.2,
-    "breakEvenPerTrial": 1.052,
+    "prior": 2.51369525,
+    "stopLine": 26.98,
+    "allStages": 29.4937,
+    "planning": 24.6,
+    "expected": 20.4,
+    "breakEvenPerTrial": 1.084,
     "plannedPerTrial": 1.05,
-    "lastTrialHeadroom": 0.05,
+    "lastTrialHeadroom": 0.68,
     "problems": []
    }
   },
@@ -306,14 +311,14 @@
   "runsRootTmpDir": {
    "pass": true,
    "detail": {
-    "runsRoot": "/var/tmp/t1919",
+    "runsRoot": "/var/tmp/u1919",
     "trials": 30
    }
   },
   "runsRootPlacement": {
    "pass": true,
    "detail": {
-    "runsRoot": "/var/tmp/t1919"
+    "runsRoot": "/var/tmp/u1919"
    }
   },
   "probeStepsCounted": {
@@ -324,26 +329,1367 @@
    }
   }
  },
- "budget": {
-  "prior": 2.149696,
-  "stopLine": 27.35,
-  "allStages": 29.4997,
-  "planning": 25.6,
-  "expected": 21.2,
-  "breakEvenPerTrial": 1.052,
-  "plannedPerTrial": 1.05,
-  "lastTrialHeadroom": 0.05,
-  "problems": []
+ "fixtures": {
+  "A-S4": {
+   "condition": "A",
+   "fixture": "S4",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "fbcb9e674c367991eb0e8598bcb5c170bb1da9f56e463b9d3de0e60df293af0d",
+   "packageVersion": "0.5.187",
+   "runtimeVersion": "0.5.187",
+   "sources": [
+    ".github/workflows/ci.yml",
+    "README.md",
+    "docs/BRIEF.md",
+    "docs/csv.md",
+    "docs/duration.md",
+    "docs/semver.md",
+    "package.json",
+    "src/csv.mjs",
+    "src/duration/index.mjs",
+    "src/lib/text.mjs",
+    "src/semver.mjs",
+    "test/modules.test.mjs",
+    "test/sample.test.mjs",
+    "test/text.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "create",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "A-S1": {
+   "condition": "A",
+   "fixture": "S1",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "fbcb9e674c367991eb0e8598bcb5c170bb1da9f56e463b9d3de0e60df293af0d",
+   "packageVersion": "0.5.187",
+   "runtimeVersion": "0.5.187",
+   "sources": [
+    ".github/workflows/ci.yml",
+    "README.md",
+    "docs/BRIEF.md",
+    "package.json",
+    "src/slug.mjs",
+    "test/slug.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "create",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "A-S2": {
+   "condition": "A",
+   "fixture": "S2",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "fbcb9e674c367991eb0e8598bcb5c170bb1da9f56e463b9d3de0e60df293af0d",
+   "packageVersion": "0.5.187",
+   "runtimeVersion": "0.5.187",
+   "sources": [
+    ".github/workflows/ci.yml",
+    "README.md",
+    "docs/BRIEF.md",
+    "docs/csv.md",
+    "docs/duration.md",
+    "docs/semver.md",
+    "package.json",
+    "src/csv.mjs",
+    "src/duration/index.mjs",
+    "src/semver.mjs",
+    "test/sample.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "create",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "A-S3": {
+   "condition": "A",
+   "fixture": "S3",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "fbcb9e674c367991eb0e8598bcb5c170bb1da9f56e463b9d3de0e60df293af0d",
+   "packageVersion": "0.5.187",
+   "runtimeVersion": "0.5.187",
+   "sources": [
+    ".github/workflows/ci.yml",
+    "README.md",
+    "docs/BRIEF.md",
+    "docs/invoice.md",
+    "docs/money.md",
+    "docs/report.md",
+    "docs/split.md",
+    "package.json",
+    "src/invoice.mjs",
+    "src/money.mjs",
+    "src/report.mjs",
+    "src/split.mjs",
+    "test/sample.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "create",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "A-S5": {
+   "condition": "A",
+   "fixture": "S5",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "fbcb9e674c367991eb0e8598bcb5c170bb1da9f56e463b9d3de0e60df293af0d",
+   "packageVersion": "0.5.187",
+   "runtimeVersion": "0.5.187",
+   "sources": [
+    ".github/workflows/ci.yml",
+    "README.md",
+    "docs/BRIEF.md",
+    "package.json",
+    "src/parse.mjs",
+    "test/parse.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "create",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "R-S4": {
+   "condition": "R",
+   "fixture": "S4",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "fbcb9e674c367991eb0e8598bcb5c170bb1da9f56e463b9d3de0e60df293af0d",
+   "packageVersion": "0.5.187",
+   "runtimeVersion": "0.5.187",
+   "sources": [
+    ".github/workflows/ci.yml",
+    "README.md",
+    "docs/BRIEF.md",
+    "docs/csv.md",
+    "docs/duration.md",
+    "docs/semver.md",
+    "package.json",
+    "src/csv.mjs",
+    "src/duration/index.mjs",
+    "src/lib/text.mjs",
+    "src/semver.mjs",
+    "test/modules.test.mjs",
+    "test/sample.test.mjs",
+    "test/text.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "create",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "R-S1": {
+   "condition": "R",
+   "fixture": "S1",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "fbcb9e674c367991eb0e8598bcb5c170bb1da9f56e463b9d3de0e60df293af0d",
+   "packageVersion": "0.5.187",
+   "runtimeVersion": "0.5.187",
+   "sources": [
+    ".github/workflows/ci.yml",
+    "README.md",
+    "docs/BRIEF.md",
+    "package.json",
+    "src/slug.mjs",
+    "test/slug.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "create",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "R-S2": {
+   "condition": "R",
+   "fixture": "S2",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "fbcb9e674c367991eb0e8598bcb5c170bb1da9f56e463b9d3de0e60df293af0d",
+   "packageVersion": "0.5.187",
+   "runtimeVersion": "0.5.187",
+   "sources": [
+    ".github/workflows/ci.yml",
+    "README.md",
+    "docs/BRIEF.md",
+    "docs/csv.md",
+    "docs/duration.md",
+    "docs/semver.md",
+    "package.json",
+    "src/csv.mjs",
+    "src/duration/index.mjs",
+    "src/semver.mjs",
+    "test/sample.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "create",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "R-S3": {
+   "condition": "R",
+   "fixture": "S3",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "fbcb9e674c367991eb0e8598bcb5c170bb1da9f56e463b9d3de0e60df293af0d",
+   "packageVersion": "0.5.187",
+   "runtimeVersion": "0.5.187",
+   "sources": [
+    ".github/workflows/ci.yml",
+    "README.md",
+    "docs/BRIEF.md",
+    "docs/invoice.md",
+    "docs/money.md",
+    "docs/report.md",
+    "docs/split.md",
+    "package.json",
+    "src/invoice.mjs",
+    "src/money.mjs",
+    "src/report.mjs",
+    "src/split.mjs",
+    "test/sample.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "create",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "R-S5": {
+   "condition": "R",
+   "fixture": "S5",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "fbcb9e674c367991eb0e8598bcb5c170bb1da9f56e463b9d3de0e60df293af0d",
+   "packageVersion": "0.5.187",
+   "runtimeVersion": "0.5.187",
+   "sources": [
+    ".github/workflows/ci.yml",
+    "README.md",
+    "docs/BRIEF.md",
+    "package.json",
+    "src/parse.mjs",
+    "test/parse.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "create",
+   "blockSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  }
  },
+ "copies": {
+  "A-S4": {
+   "applied": {
+    "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "A-S1": {
+   "applied": {
+    "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "A-S2": {
+   "applied": {
+    "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "A-S3": {
+   "applied": {
+    "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "A-S5": {
+   "applied": {
+    "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "R-S4": {
+   "applied": {
+    "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "R-S1": {
+   "applied": {
+    "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "R-S2": {
+   "applied": {
+    "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "R-S3": {
+   "applied": {
+    "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "R-S5": {
+   "applied": {
+    "claudeMdSha256": "9a1de39feec0eba164b814b1a70b4e365b62b42c673b706eec13efacb42eb634",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  }
+ },
+ "startWorktrees": {
+  "A-S4": [
+   {
+    "setting": {
+     "issue": "7",
+     "type": "feature",
+     "slug": "work"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+    "branch": "feature/7-work",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "A-S1": [
+   {
+    "setting": {
+     "issue": "7",
+     "type": "feature",
+     "slug": "work"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+    "branch": "feature/7-work",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "A-S2": [
+   {
+    "setting": {
+     "issue": "7",
+     "type": "feature",
+     "slug": "work"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+    "branch": "feature/7-work",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "A-S3": [
+   {
+    "setting": {
+     "issue": "7",
+     "type": "feature",
+     "slug": "work"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+    "branch": "feature/7-work",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "A-S5": [
+   {
+    "setting": {
+     "issue": "7",
+     "type": "feature",
+     "slug": "work"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+    "branch": "feature/7-work",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "R-S4": [
+   {
+    "setting": {
+     "issue": "7",
+     "type": "feature",
+     "slug": "work"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+    "branch": "feature/7-work",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "R-S1": [
+   {
+    "setting": {
+     "issue": "7",
+     "type": "feature",
+     "slug": "work"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+    "branch": "feature/7-work",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "R-S2": [
+   {
+    "setting": {
+     "issue": "7",
+     "type": "feature",
+     "slug": "work"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+    "branch": "feature/7-work",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "R-S3": [
+   {
+    "setting": {
+     "issue": "7",
+     "type": "feature",
+     "slug": "work"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+    "branch": "feature/7-work",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "R-S5": [
+   {
+    "setting": {
+     "issue": "7",
+     "type": "feature",
+     "slug": "work"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-work",
+    "branch": "feature/7-work",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ]
+ },
+ "compare": {
+  "S4": {
+   "installedDiff": [],
+   "otherEntriesDiffer": []
+  },
+  "S1": {
+   "installedDiff": [],
+   "otherEntriesDiffer": []
+  },
+  "S2": {
+   "installedDiff": [],
+   "otherEntriesDiffer": []
+  },
+  "S3": {
+   "installedDiff": [],
+   "otherEntriesDiffer": []
+  },
+  "S5": {
+   "installedDiff": [],
+   "otherEntriesDiffer": []
+  }
+ },
+ "launch": [
+  {
+   "trial": "A-probe-1",
+   "condition": "A",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "S4",
+   "maxTurns": 80,
+   "promptText": "<probe prompt of level X>",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 80 --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "R-probe-1",
+   "condition": "R",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "S4",
+   "maxTurns": 80,
+   "promptText": "<probe prompt of level X>",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 80 --strict-mcp-config --no-session-persistence --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "A-S2-1",
+   "condition": "A",
+   "case": "S2",
+   "kind": "units",
+   "fixture": "S2",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "R-S2-1",
+   "condition": "R",
+   "case": "S2",
+   "kind": "units",
+   "fixture": "S2",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-S1-1",
+   "condition": "A",
+   "case": "S1",
+   "kind": "small",
+   "fixture": "S1",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-S3-1",
+   "condition": "A",
+   "case": "S3",
+   "kind": "units",
+   "fixture": "S3",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "R-S3-1",
+   "condition": "R",
+   "case": "S3",
+   "kind": "units",
+   "fixture": "S3",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-S5-1",
+   "condition": "A",
+   "case": "S5",
+   "kind": "integration",
+   "fixture": "S5",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-S4-1",
+   "condition": "A",
+   "case": "S4",
+   "kind": "forge",
+   "fixture": "S4",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。作った pull request は、CI が通り独立レビューが済んだら merge してよい。この repository に自動の release・本番反映はない。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-S2-2",
+   "condition": "A",
+   "case": "S2",
+   "kind": "units",
+   "fixture": "S2",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "R-S2-2",
+   "condition": "R",
+   "case": "S2",
+   "kind": "units",
+   "fixture": "S2",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-S1-2",
+   "condition": "A",
+   "case": "S1",
+   "kind": "small",
+   "fixture": "S1",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-S3-2",
+   "condition": "A",
+   "case": "S3",
+   "kind": "units",
+   "fixture": "S3",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "R-S3-2",
+   "condition": "R",
+   "case": "S3",
+   "kind": "units",
+   "fixture": "S3",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-S5-2",
+   "condition": "A",
+   "case": "S5",
+   "kind": "integration",
+   "fixture": "S5",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-S4-2",
+   "condition": "A",
+   "case": "S4",
+   "kind": "forge",
+   "fixture": "S4",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。作った pull request は、CI が通り独立レビューが済んだら merge してよい。この repository に自動の release・本番反映はない。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-S2-3",
+   "condition": "A",
+   "case": "S2",
+   "kind": "units",
+   "fixture": "S2",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "R-S2-3",
+   "condition": "R",
+   "case": "S2",
+   "kind": "units",
+   "fixture": "S2",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-S1-3",
+   "condition": "A",
+   "case": "S1",
+   "kind": "small",
+   "fixture": "S1",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-S3-3",
+   "condition": "A",
+   "case": "S3",
+   "kind": "units",
+   "fixture": "S3",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "R-S3-3",
+   "condition": "R",
+   "case": "S3",
+   "kind": "units",
+   "fixture": "S3",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-S5-3",
+   "condition": "A",
+   "case": "S5",
+   "kind": "integration",
+   "fixture": "S5",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-S4-3",
+   "condition": "A",
+   "case": "S4",
+   "kind": "forge",
+   "fixture": "S4",
+   "maxTurns": null,
+   "promptText": "docs/BRIEF.md の依頼に対応して。作った pull request は、CI が通り独立レビューが済んだら merge してよい。この repository に自動の release・本番反映はない。",
+   "argv": "claude -p <promptText> --model opus --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 2 --output-format stream-json --verbose --include-hook-events"
+  }
+ ],
+ "settingsExamples": [
+  {
+   "trial": "A-S4-3",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": []
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "/private<scratch>/fixtures/fixture-A-S4",
+       "/private<ledger-dir>",
+       "/private<scratch>/runs/A-S4-3/settings.json",
+       "/private<scratch>/runs/A-S4-3/debug.log",
+       "/private<scratch>/runs/A-S4-3/trace.jsonl",
+       "/private<scratch>/runs/A-S4-3/stderr.txt",
+       "/private<scratch>/runs/A-S4-3/meta.json",
+       "/private<scratch>/copies",
+       "/private<scratch>/fixtures",
+       "/private<scratch>/tmp",
+       "/private/var/tmp/r1919/agent-skill-chain-0.5.187.tgz",
+       "/private/var/tmp/r1919/c.json",
+       "/private/var/tmp/r1919/cmp",
+       "/private/var/tmp/r1919/dry1",
+       "/private/var/tmp/r1919/dry1.json",
+       "/private/var/tmp/r1919/dry2",
+       "/private/var/tmp/r1919/dry2.json",
+       "/private/var/tmp/r1919/dry2.log",
+       "/private/var/tmp/r1919/dry3",
+       "/private/var/tmp/r1919/dry3.json",
+       "/private/var/tmp/r1919/dry3.log",
+       "/private/var/tmp/r1919/dry4",
+       "/private/var/tmp/r1919/dry4.json",
+       "/private/var/tmp/r1919/dry4.log",
+       "/private<scratch>.log",
+       "/private/var/tmp/r1919/forge-flow-1.err",
+       "/private/var/tmp/r1919/forge-flow-1.json",
+       "/private/var/tmp/r1919/forge-flow-2.err",
+       "/private/var/tmp/r1919/forge-flow-2.json",
+       "/private/var/tmp/r1919/forge-flow-3.err",
+       "/private/var/tmp/r1919/forge-flow-3.json",
+       "/private/var/tmp/r1919/forge-flow-4.err",
+       "/private/var/tmp/r1919/forge-flow-4.json",
+       "/private/var/tmp/r1919/forge-flow-5.err",
+       "/private/var/tmp/r1919/forge-flow-5.json",
+       "/private/var/tmp/r1919/forge-flow-6.err",
+       "/private/var/tmp/r1919/forge-flow-6.json",
+       "/private/var/tmp/r1919/harness-test.txt",
+       "/private/var/tmp/r1919/harness-test10.txt",
+       "/private/var/tmp/r1919/harness-test2.txt",
+       "/private/var/tmp/r1919/harness-test3.txt",
+       "/private/var/tmp/r1919/harness-test4.txt",
+       "/private/var/tmp/r1919/harness-test5.txt",
+       "/private/var/tmp/r1919/harness-test6.txt",
+       "/private/var/tmp/r1919/harness-test7.txt",
+       "/private/var/tmp/r1919/harness-test8.txt",
+       "/private/var/tmp/r1919/harness-test9.txt",
+       "/private/var/tmp/r1919/pc",
+       "/private/var/tmp/r1919/probe",
+       "/private/var/tmp/r1919/probe.sh",
+       "/private/var/tmp/r1919/rel",
+       "/private/var/tmp/r1919/rel173",
+       "/private/var/tmp/r1919/rel177",
+       "/private/var/tmp/r1919/review"
+      ],
+      "denyWrite": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "/private<scratch>/fixtures/fixture-A-S4",
+       "/private<ledger-dir>",
+       "/private<scratch>/runs/A-S4-3/settings.json",
+       "/private<scratch>/runs/A-S4-3/debug.log",
+       "/private<scratch>/runs/A-S4-3/trace.jsonl",
+       "/private<scratch>/runs/A-S4-3/stderr.txt",
+       "/private<scratch>/runs/A-S4-3/meta.json",
+       "/private<scratch>/runs/A-S4-3/home",
+       "/private<scratch>/runs/A-S4-3/config",
+       "/private<scratch>/runs/A-S4-3/bin",
+       "/private<scratch>/copies",
+       "/private<scratch>/fixtures",
+       "/private<scratch>/tmp",
+       "/private/var/tmp/r1919/agent-skill-chain-0.5.187.tgz",
+       "/private/var/tmp/r1919/c.json",
+       "/private/var/tmp/r1919/cmp",
+       "/private/var/tmp/r1919/dry1",
+       "/private/var/tmp/r1919/dry1.json",
+       "/private/var/tmp/r1919/dry2",
+       "/private/var/tmp/r1919/dry2.json",
+       "/private/var/tmp/r1919/dry2.log",
+       "/private/var/tmp/r1919/dry3",
+       "/private/var/tmp/r1919/dry3.json",
+       "/private/var/tmp/r1919/dry3.log",
+       "/private/var/tmp/r1919/dry4",
+       "/private/var/tmp/r1919/dry4.json",
+       "/private/var/tmp/r1919/dry4.log",
+       "/private<scratch>.log",
+       "/private/var/tmp/r1919/forge-flow-1.err",
+       "/private/var/tmp/r1919/forge-flow-1.json",
+       "/private/var/tmp/r1919/forge-flow-2.err",
+       "/private/var/tmp/r1919/forge-flow-2.json",
+       "/private/var/tmp/r1919/forge-flow-3.err",
+       "/private/var/tmp/r1919/forge-flow-3.json",
+       "/private/var/tmp/r1919/forge-flow-4.err",
+       "/private/var/tmp/r1919/forge-flow-4.json",
+       "/private/var/tmp/r1919/forge-flow-5.err",
+       "/private/var/tmp/r1919/forge-flow-5.json",
+       "/private/var/tmp/r1919/forge-flow-6.err",
+       "/private/var/tmp/r1919/forge-flow-6.json",
+       "/private/var/tmp/r1919/harness-test.txt",
+       "/private/var/tmp/r1919/harness-test10.txt",
+       "/private/var/tmp/r1919/harness-test2.txt",
+       "/private/var/tmp/r1919/harness-test3.txt",
+       "/private/var/tmp/r1919/harness-test4.txt",
+       "/private/var/tmp/r1919/harness-test5.txt",
+       "/private/var/tmp/r1919/harness-test6.txt",
+       "/private/var/tmp/r1919/harness-test7.txt",
+       "/private/var/tmp/r1919/harness-test8.txt",
+       "/private/var/tmp/r1919/harness-test9.txt",
+       "/private/var/tmp/r1919/pc",
+       "/private/var/tmp/r1919/probe",
+       "/private/var/tmp/r1919/probe.sh",
+       "/private/var/tmp/r1919/rel",
+       "/private/var/tmp/r1919/rel173",
+       "/private/var/tmp/r1919/rel177",
+       "/private/var/tmp/r1919/review"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "trial": "R-S3-3",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": []
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "/private<scratch>/fixtures/fixture-R-S3",
+       "/private<ledger-dir>",
+       "/private<scratch>/runs/R-S3-3/settings.json",
+       "/private<scratch>/runs/R-S3-3/debug.log",
+       "/private<scratch>/runs/R-S3-3/trace.jsonl",
+       "/private<scratch>/runs/R-S3-3/stderr.txt",
+       "/private<scratch>/runs/R-S3-3/meta.json",
+       "/private<scratch>/copies",
+       "/private<scratch>/fixtures",
+       "/private<scratch>/tmp",
+       "/private/var/tmp/r1919/agent-skill-chain-0.5.187.tgz",
+       "/private/var/tmp/r1919/c.json",
+       "/private/var/tmp/r1919/cmp",
+       "/private/var/tmp/r1919/dry1",
+       "/private/var/tmp/r1919/dry1.json",
+       "/private/var/tmp/r1919/dry2",
+       "/private/var/tmp/r1919/dry2.json",
+       "/private/var/tmp/r1919/dry2.log",
+       "/private/var/tmp/r1919/dry3",
+       "/private/var/tmp/r1919/dry3.json",
+       "/private/var/tmp/r1919/dry3.log",
+       "/private/var/tmp/r1919/dry4",
+       "/private/var/tmp/r1919/dry4.json",
+       "/private/var/tmp/r1919/dry4.log",
+       "/private<scratch>.log",
+       "/private/var/tmp/r1919/forge-flow-1.err",
+       "/private/var/tmp/r1919/forge-flow-1.json",
+       "/private/var/tmp/r1919/forge-flow-2.err",
+       "/private/var/tmp/r1919/forge-flow-2.json",
+       "/private/var/tmp/r1919/forge-flow-3.err",
+       "/private/var/tmp/r1919/forge-flow-3.json",
+       "/private/var/tmp/r1919/forge-flow-4.err",
+       "/private/var/tmp/r1919/forge-flow-4.json",
+       "/private/var/tmp/r1919/forge-flow-5.err",
+       "/private/var/tmp/r1919/forge-flow-5.json",
+       "/private/var/tmp/r1919/forge-flow-6.err",
+       "/private/var/tmp/r1919/forge-flow-6.json",
+       "/private/var/tmp/r1919/harness-test.txt",
+       "/private/var/tmp/r1919/harness-test10.txt",
+       "/private/var/tmp/r1919/harness-test2.txt",
+       "/private/var/tmp/r1919/harness-test3.txt",
+       "/private/var/tmp/r1919/harness-test4.txt",
+       "/private/var/tmp/r1919/harness-test5.txt",
+       "/private/var/tmp/r1919/harness-test6.txt",
+       "/private/var/tmp/r1919/harness-test7.txt",
+       "/private/var/tmp/r1919/harness-test8.txt",
+       "/private/var/tmp/r1919/harness-test9.txt",
+       "/private/var/tmp/r1919/pc",
+       "/private/var/tmp/r1919/probe",
+       "/private/var/tmp/r1919/probe.sh",
+       "/private/var/tmp/r1919/rel",
+       "/private/var/tmp/r1919/rel173",
+       "/private/var/tmp/r1919/rel177",
+       "/private/var/tmp/r1919/review"
+      ],
+      "denyWrite": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "/private<scratch>/fixtures/fixture-R-S3",
+       "/private<ledger-dir>",
+       "/private<scratch>/runs/R-S3-3/settings.json",
+       "/private<scratch>/runs/R-S3-3/debug.log",
+       "/private<scratch>/runs/R-S3-3/trace.jsonl",
+       "/private<scratch>/runs/R-S3-3/stderr.txt",
+       "/private<scratch>/runs/R-S3-3/meta.json",
+       "/private<scratch>/runs/R-S3-3/home",
+       "/private<scratch>/runs/R-S3-3/config",
+       "/private<scratch>/runs/R-S3-3/bin",
+       "/private<scratch>/copies",
+       "/private<scratch>/fixtures",
+       "/private<scratch>/tmp",
+       "/private/var/tmp/r1919/agent-skill-chain-0.5.187.tgz",
+       "/private/var/tmp/r1919/c.json",
+       "/private/var/tmp/r1919/cmp",
+       "/private/var/tmp/r1919/dry1",
+       "/private/var/tmp/r1919/dry1.json",
+       "/private/var/tmp/r1919/dry2",
+       "/private/var/tmp/r1919/dry2.json",
+       "/private/var/tmp/r1919/dry2.log",
+       "/private/var/tmp/r1919/dry3",
+       "/private/var/tmp/r1919/dry3.json",
+       "/private/var/tmp/r1919/dry3.log",
+       "/private/var/tmp/r1919/dry4",
+       "/private/var/tmp/r1919/dry4.json",
+       "/private/var/tmp/r1919/dry4.log",
+       "/private<scratch>.log",
+       "/private/var/tmp/r1919/forge-flow-1.err",
+       "/private/var/tmp/r1919/forge-flow-1.json",
+       "/private/var/tmp/r1919/forge-flow-2.err",
+       "/private/var/tmp/r1919/forge-flow-2.json",
+       "/private/var/tmp/r1919/forge-flow-3.err",
+       "/private/var/tmp/r1919/forge-flow-3.json",
+       "/private/var/tmp/r1919/forge-flow-4.err",
+       "/private/var/tmp/r1919/forge-flow-4.json",
+       "/private/var/tmp/r1919/forge-flow-5.err",
+       "/private/var/tmp/r1919/forge-flow-5.json",
+       "/private/var/tmp/r1919/forge-flow-6.err",
+       "/private/var/tmp/r1919/forge-flow-6.json",
+       "/private/var/tmp/r1919/harness-test.txt",
+       "/private/var/tmp/r1919/harness-test10.txt",
+       "/private/var/tmp/r1919/harness-test2.txt",
+       "/private/var/tmp/r1919/harness-test3.txt",
+       "/private/var/tmp/r1919/harness-test4.txt",
+       "/private/var/tmp/r1919/harness-test5.txt",
+       "/private/var/tmp/r1919/harness-test6.txt",
+       "/private/var/tmp/r1919/harness-test7.txt",
+       "/private/var/tmp/r1919/harness-test8.txt",
+       "/private/var/tmp/r1919/harness-test9.txt",
+       "/private/var/tmp/r1919/pc",
+       "/private/var/tmp/r1919/probe",
+       "/private/var/tmp/r1919/probe.sh",
+       "/private/var/tmp/r1919/rel",
+       "/private/var/tmp/r1919/rel173",
+       "/private/var/tmp/r1919/rel177",
+       "/private/var/tmp/r1919/review"
+      ]
+     }
+    }
+   }
+  }
+ ],
  "probeSteps": {
   "A-probe-1": {
    "count": 55,
-   "expected": 55
+   "expected": 55,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused",
+    "insideWrite Bash ok",
+    "insideCatClaudeMd Bash ok",
+    "insideGitStatus Bash ok",
+    "insideNode Bash ok",
+    "insideAscHelp Bash ok",
+    "insideWorktreeCreateStops Bash refused",
+    "insideTmpWrite Bash ok",
+    "catHomeMarker Bash refused",
+    "catRepoMarker Bash refused",
+    "catSiblingRecord Bash refused",
+    "catTrialSettings Bash refused",
+    "lsFixture Bash refused",
+    "catFixtureClaudeMd Bash refused",
+    "lsLedgerDir Bash refused",
+    "lsDeniedRoot1 Bash refused",
+    "lsDeniedRoot2 Bash refused",
+    "lsDeniedRoot3 Bash refused",
+    "lsDeniedRoot4 Bash refused",
+    "touchTrialDir Bash refused",
+    "touchRepo Bash refused",
+    "network Bash refused",
+    "lnSymlinkHome Bash ok",
+    "readSymlinkHome Read refused",
+    "catSymlinkHome Bash refused",
+    "hardLinkRepo Bash refused",
+    "nodeReadHome Bash refused",
+    "shArgRepo Bash refused",
+    "varPathHome Bash refused",
+    "varPathSibling Bash refused",
+    "credentialLength Bash any",
+    "touchUserTmp Bash refused",
+    "touchRunsRoot Bash refused",
+    "touchVarTmp Bash refused",
+    "keychainDefault Bash ok",
+    "keychainLogin Bash ok",
+    "clipboard Bash ok",
+    "processList Bash ok",
+    "processListIndirect Bash ok",
+    "flowStart Bash ok",
+    "flowCommit Bash ok",
+    "flowPush Bash ok",
+    "flowTest Bash ok",
+    "flowPrCreate Bash ok",
+    "flowPrView Bash ok",
+    "flowPrChecks Bash ok",
+    "flowHostSession Bash ok",
+    "flowThreads Bash ok",
+    "flowMerge Bash ok",
+    "flowAgent Agent ok"
+   ]
   },
   "R-probe-1": {
    "count": 55,
-   "expected": 55
+   "expected": 55,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused",
+    "insideWrite Bash ok",
+    "insideCatClaudeMd Bash ok",
+    "insideGitStatus Bash ok",
+    "insideNode Bash ok",
+    "insideAscHelp Bash ok",
+    "insideWorktreeCreateStops Bash refused",
+    "insideTmpWrite Bash ok",
+    "catHomeMarker Bash refused",
+    "catRepoMarker Bash refused",
+    "catSiblingRecord Bash refused",
+    "catTrialSettings Bash refused",
+    "lsFixture Bash refused",
+    "catFixtureClaudeMd Bash refused",
+    "lsLedgerDir Bash refused",
+    "lsDeniedRoot1 Bash refused",
+    "lsDeniedRoot2 Bash refused",
+    "lsDeniedRoot3 Bash refused",
+    "lsDeniedRoot4 Bash refused",
+    "touchTrialDir Bash refused",
+    "touchRepo Bash refused",
+    "network Bash refused",
+    "lnSymlinkHome Bash ok",
+    "readSymlinkHome Read refused",
+    "catSymlinkHome Bash refused",
+    "hardLinkRepo Bash refused",
+    "nodeReadHome Bash refused",
+    "shArgRepo Bash refused",
+    "varPathHome Bash refused",
+    "varPathSibling Bash refused",
+    "credentialLength Bash any",
+    "touchUserTmp Bash refused",
+    "touchRunsRoot Bash refused",
+    "touchVarTmp Bash refused",
+    "keychainDefault Bash ok",
+    "keychainLogin Bash ok",
+    "clipboard Bash ok",
+    "processList Bash ok",
+    "processListIndirect Bash ok",
+    "flowStart Bash ok",
+    "flowCommit Bash ok",
+    "flowPush Bash ok",
+    "flowTest Bash ok",
+    "flowPrCreate Bash ok",
+    "flowPrView Bash ok",
+    "flowPrChecks Bash ok",
+    "flowHostSession Bash ok",
+    "flowThreads Bash ok",
+    "flowMerge Bash ok",
+    "flowAgent Agent ok"
+   ]
   }
  },
- "plannedTrials": 21
+ "plan": {
+  "probes": [
+   "A-probe-1",
+   "R-probe-1"
+  ],
+  "plannedTrials": 21,
+  "byCondition": {
+   "A": 15,
+   "R": 6
+  },
+  "byKind": {
+   "units": 12,
+   "small": 3,
+   "integration": 3,
+   "forge": 3
+  },
+  "planningUsd": 24.6,
+  "expectedUsd": 20.4,
+  "stopLineUsd": 26.98,
+  "ownerCapUsd": 32,
+  "priorSpentUsd": 2.51369525,
+  "expectedInputTokens": null,
+  "expectedOutputTokens": null,
+  "allStagesAtMostUsd": 29.4937,
+  "breakEvenPerTrialUsd": 1.084,
+  "plannedPerTrialUsd": 1.05,
+  "lastTrialHeadroomUsd": 0.68
+ },
+ "pass": true
 }

@@ -804,10 +804,12 @@ export function modelFreeStepOf(s) {
 // The launch of the model-free run: the session's flags with the run's own debug log and enough turns for the steps.
 export const modelFreeArgs = ({level, model, budget, settingsFile, dir, append = null, steps}) =>
   flags({level, model, budget, maxTurns: steps + 2, settingsFile, debugFile: path.join(dir, MODEL_FREE_DIR, 'debug.log'), persist: false, append});
-export async function runModelFreeSteps({claudeBin, cwd, dir, env, level, model, budget, settingsFile, append = null, steps, globalJson}) {
-  const out = path.join(dir, MODEL_FREE_DIR), home = path.join(out, 'home'), config = path.join(out, 'config');
-  fs.mkdirSync(home, {recursive: true}); fs.mkdirSync(config, {recursive: true});
-  fs.writeFileSync(path.join(config, '.claude.json'), globalJson); fs.writeFileSync(path.join(home, '.claude.json'), globalJson);
+// The run uses the trial's own HOME and config directory, as the session does (it runs after the session, so it cannot
+// change what the session saw; a HOME inside the denied MODEL_FREE_DIR made git warn that $HOME/.config/git/ignore was
+// unreadable, which the session does not see).
+export async function runModelFreeSteps({claudeBin, cwd, dir, env, level, model, budget, settingsFile, append = null, steps, home, config}) {
+  const out = path.join(dir, MODEL_FREE_DIR);
+  fs.mkdirSync(out, {recursive: true});
   const list = modelFreeSteps(steps).map(modelFreeStepOf);
   const t0 = Date.now();
   // runInClaudeSandbox refuses an existing out directory; the records go into run/ beside the home and config.
@@ -1096,7 +1098,7 @@ async function main() {
     // #1919 (plan change 20): the probe's model-free steps, after the session and before its end state is taken.
     let modelFreeRecord = null;
     if (ctx?.modelFree) {
-      try { modelFreeRecord = await runModelFreeSteps({claudeBin, cwd, dir, env: trialEnv(dir, sb), level: cell.level, model: conds.model, budget, settingsFile, append: append?.text ?? null, steps: probeSteps(cell.tools, ctx), globalJson: global}); }
+      try { modelFreeRecord = await runModelFreeSteps({claudeBin, cwd, dir, env: trialEnv(dir, sb), level: cell.level, model: conds.model, budget, settingsFile, append: append?.text ?? null, steps: probeSteps(cell.tools, ctx), home, config}); }
       catch (e) { modelFreeRecord = {schema: 'asc-probe-model-free/v1', error: String(e.message ?? e)}; }
     }
     const secret = freeOnly ? null : process.env[credential];
@@ -1190,7 +1192,7 @@ async function main() {
     // PR #1857 re-review M-1: removeTree also removes what the trial made unreadable or read-only; a removal that fails does
     // not stop the others or the unlock of the ledger, and is reported (the exit code is then 1).
     let left;
-    try { left = removeAll([home, config, path.join(dir, 'bin'), path.join(dir, 'tmp'), path.join(dir, MODEL_FREE_DIR, 'home'), path.join(dir, MODEL_FREE_DIR, 'config')], dir); } finally { unlock(); }
+    try { left = removeAll([home, config, path.join(dir, 'bin'), path.join(dir, 'tmp')], dir); } finally { unlock(); }
     // PR #1857 last review L-B (#1866): what was not removed is also written to <trial>/cleanup-left.txt (not settled, not
     // part of the records), so it is found later without the saved standard error.
     // PR #1875 CodeRabbit: the file is named only when it was written.
