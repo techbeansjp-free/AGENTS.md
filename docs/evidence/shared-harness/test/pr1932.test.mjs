@@ -633,3 +633,10 @@ test('score initProblems (after the #1932 trials): the Agent tool listed as "Tas
   assert.deepEqual(S.initProblems(init(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill']), w), []);
   assert.equal(S.initProblems(init(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'Task']), w).length, 1);
 });
+
+test('merge with main (PR #1961 review L3): a config with timeoutMinutes keeps it; one with both time limit fields is refused', () => {
+  const src = fs.readFileSync(path.join(T, '../run-trial.mjs'), 'utf8');
+  assert.match(src, /if \(conds\.timeoutMinutes !== undefined && conds\.trialTimeoutMinutes !== undefined\) fail\(/);
+  assert.match(src, /timeoutMs = conds\.timeoutMinutes !== undefined \? timeoutMsOf\(conds\) : trialTimeoutMsOf\(conds\);/);
+  assert.equal(P.trialTimeoutMinutes, undefined, 'the #1932 config sets only timeoutMinutes');
+});

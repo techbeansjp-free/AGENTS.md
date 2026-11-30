@@ -1065,6 +1065,8 @@ function main() {
   try { maxTurns = maxTurnsFor(k, conds); } catch (e) { fail(e.message); }
   let timeoutMs;
   // #1932 (H2): a config with timeoutMinutes keeps its limit (timeoutMsOf); otherwise trialTimeoutMinutes (#1919).
+  // Review (PR #1961) L3: both fields would record one limit and apply the other, so a config sets at most one.
+  if (conds.timeoutMinutes !== undefined && conds.trialTimeoutMinutes !== undefined) fail('conditions.json sets both timeoutMinutes and trialTimeoutMinutes; set one');
   try { timeoutMs = conds.timeoutMinutes !== undefined ? timeoutMsOf(conds) : trialTimeoutMsOf(conds); } catch (e) { fail(e.message); }
   const sb = cell.level.sandbox ?? null;
   const persist = persistOf(conds);

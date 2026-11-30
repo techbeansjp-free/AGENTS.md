@@ -1,5 +1,6 @@
 // Per-condition summary of a runs.json (#1932): passes, medians of time/USD/tokens, per-step medians. Analysis only.
-const rows = Object.values(require(process.argv[2]));
+import fs from 'node:fs';
+const rows = Object.values(JSON.parse(fs.readFileSync(process.argv[2], 'utf8')));
 const med = (a) => { const s = [...a].sort((x, y) => x - y); const n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : null; };
 const out = {};
 for (const c of ['N', 'L', 'O']) {

@@ -489,13 +489,17 @@ Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token
 
 ### #1932の測定で直したもの（2026-11-30）
 
-- probeの後の`refix`（`probe-check.mjs`だけ、2回。どれもfieldか`source: "none"`のある設定だけに効き、他の設定のprobeの判定は変えない）：
+- probeの後の`refix`（`probe-check.mjs`だけ、2回）。どれも、以前に誤って不合格にしていた場合だけ判定を変える：
+  - fieldか`source: "none"`で切り替わるもの：pointer、`ascStepsAbsent`、比較の導入のcommit。
+  - 導入の中身で決まるもの：gitの停止の受入れ。導入したASCがrecordsの確認を持たない場合だけ。
+  - すべての設定に働くもの：`Task`の読替え。mainでは#1919の`toolsMatch`と同じ。
   - initの`Task`をAgent toolと読み替える。
   - `adopt: null`ではpointerが無いことを求める。
   - ASCのrecordsの確認を持たない導入（v0.5.59）では、gitによるsandboxの停止を受け入れる（`ascHasRecordsCheck`・`gitWorktreeDirRefused`）。
   - ASCの無い条件では`ascStepsAbsent`を確かめ、ASCのSkillが無いことを求める。
   - 比較で、ASCのある条件と無い条件の間だけ導入のcommitの件名を除く（`INSTALL_SUBJECT`、`gitLineInstall`）。
-- 試行の後：`score.mjs`の`initProblems`も`Task`をAgentと読み替える。Agentを含まない水準の採点は変わらない。#1932の公式の判定は固定の仕組み（`3719062d`）で行い、直した採点は別に公開した（`1932-asc-overhead/README.md`）。
+- 試行の後：`score.mjs`の`initProblems`も`Task`をAgentと読み替える。
+- mainの統合の後：`run-trial.mjs`は、`timeoutMinutes`（#1932）と`trialTimeoutMinutes`（#1888）の両方を持つ設定を拒む（PR #1961のレビューL3）。Agentを含まない水準の採点は変わらない。#1932の公式の判定は固定の仕組み（`3719062d`）で行い、直した採点は別に公開した（`1932-asc-overhead/README.md`）。
 - この環境では`claude-sandbox-bash: a HOME or config directory at or under the real HOME is refused`の試験が終わらない（変更の前のHEADでも同じ）。
 
 ## #1919で加えたもの（2026-11-30）

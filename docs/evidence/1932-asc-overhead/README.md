@@ -10,9 +10,11 @@
 
 ## 状態
 
+この文書の`results/`は`config/results/`を指す。
+
 - 固定：`83de303d`。probeの後の`probe-check.mjs`の是正を2回、`refix`で記録した（`e8748cf6`、`3719062d`。`results/fixation.json`のrecords 3）。`fixation.mjs check`の結果は次のとおり。
   - 試行の時点：`ok: true`。
-  - 現在のbranch：`harness/score.mjs`の差を示す。試行の後に採点を直したため（下）。
+  - 現在のbranch：共通の仕組みのmoduleの差を示す。試行の後に採点を直し（`score.mjs`、下）、mainを統合した（`fixation`・`order`・`probe-check`・`run-trial`・`score`・`trial-forge`等）ためである。照合と判定は、`fixedAtCommit`（`3719062d`）の仕組みで行う（shared-harnessのREADMEの方針）。
 - probe：N・L・O各1回に加え、Lの置き換えを1回行った。最終的に3条件とも合格し、比較（`probe-compare.json`）も合格した（`results/probes/`）。
 - 18試行：すべて実行し、終了した（2026-11-30T12:24Z〜13:15Z頃。台帳の予約の時刻）。打ち切り・時間切れ・費用不明・harnessの拒否はいずれも0。最初の3試行の平均は0.28 USDで、段階の停止の線1.3 USDを下回った。
 - 費用：計**6.475 USD**（probe 4回 1.096、試行 5.379）。上限は30 USD。このほかに独立レビュー（sonnetの読取り専用のsubagent 3回）を使った。費用は台帳の外。
@@ -90,7 +92,7 @@ L-probe-1は、上の是正の後もSkillの説明の写しで1文字違った�
 試行の後に`score.mjs`を直した（`5735e573`、試験付き）。記録の扱いは次のとおり。
 
 - **公式**：固定した仕組み（`3719062d`のtree）で`collect.mjs`と`judge.mjs`を実行した。結果は`results/{trials,runs,ledger,published,judge}.json`、判定は`not-judged`。
-- **直した採点**：直した`score.mjs`で`collect.mjs`を実行した。`trials.json`・`ledger.jsonl`は公式とbyteで一致する。`runs.json`の違いは各試行の`failure`と、それに伴う採点の項目、`overhead.pass`だけである（`results/rescored/runs.json`、要約`results/rescored/summary.json`と、それを作った`summary.js`）。
+- **直した採点**：直した`score.mjs`で`collect.mjs`を実行した。`trials.json`・`ledger.jsonl`は公式とbyteで一致する。`runs.json`の違いは各試行の`failure`と、それに伴う採点の項目、`overhead.pass`だけである（`results/rescored/runs.json`、要約`results/rescored/summary.json`。`node config/results/rescored/summary.mjs <runs.jsonの絶対path>`で同じbyteを作れる）。
 - `judge.mjs`は固定の後のmoduleの差で拒むので、直した採点に`judge.mjs`の判定は無い。上のD3の「見合わない」は、D3の文の条件（合格の率・時間とUSDの中央値の増分）に直した採点の値を当てたもの。固定の仕組みの`judge.json`の`timeIncrease` 0.4346・`costIncrease` 0.7195と同じ値である。
 
 ## 残る問題（計画の差分レビューのLow）
@@ -102,10 +104,18 @@ L-probe-1は、上の是正の後もSkillの説明の写しで1文字違った�
 
 ## その他の限界
 
+- 仕組みの独立レビュー（PR #1961）のLow：
+  - `overhead`と`postReview`の併用や、`copyClaude`と`forge`の併用を拒んでいない。今の設定にこの組合せは無い。
+  - `ascHasRecordsCheck`は、モデルが書ける`work/`の中の導入のfileを読む。
+  - どちらも今回の判定には効かない。
+
 - 各条件6試行（ケースごと3）である。揺れより小さな差は分からない。
 - 費用はHostの推定（`total_cost_usd`）で、請求額ではない。
 - 偽のghはCI・外部のレビュー・`pr diff`を再現しない。
-- 共通の仕組みの試験は、`claude-sandbox-bash: a HOME or config directory at or under the real HOME is refused`の1件がこの環境で終わらない。この変更の前のHEAD（`a5170e78`）でも同じなので、この変更によるものではない。この1件を除いて実行し、全件合格した（PRの記録）。
+- 共通の仕組みの試験（mainの統合とレビューの是正の後。`node --test --test-skip-pattern="real HOME is refused" test/*.test.mjs`）：350件中348件合格。
+  - 統合の直後には、`test/harness.test.mjs`の#1888の2件も落ちていた。run-trialの本文を照合する期待で、統合で`runClaude`を通るようになったためである。試験を直し、合格した。
+  - 不合格の2件は`test/forge.test.mjs`のもの：`/var/folders`の下でgitのobjectを写すときのEACCES。origin/mainのtreeでも同じく失敗するので、この環境の問題である。
+- skipした1件（`claude-sandbox-bash: a HOME or config directory at or under the real HOME is refused`）は、この環境で終わらない。この変更の前のHEAD（`a5170e78`）でも同じなので、この変更によるものではない。
 
 ## ownerの判断を求める事項
 
