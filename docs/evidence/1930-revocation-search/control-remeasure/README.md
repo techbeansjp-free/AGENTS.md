@@ -108,7 +108,7 @@ node docs/evidence/shared-harness/dry-run.mjs /var/tmp/d1930a --tarball-R /priva
 
 - レビューの後、`fixation.mjs`の`refix`が`probe-check.mjs`を読み込む循環（`run-trial.mjs`経由）とtop-levelの`await`で止まったので、`main`をtop-levelで`await`しない形に直した（実際の`refix`の実行で見つけた。自動の試験は無い）。
 - 試験：`node --test docs/evidence/shared-harness/test/*.test.mjs`（Node 24.11.0）230件すべて合格（`#1930 probeWaivedChecks`・`#1930 refix`の2件を足した）。
-- `fixation.mjs refix`（2件目の記録、`fixedAtCommit` `bb44519e1e7898107818609c32ac4d5ab0f06938`、台帳は同じ`aaf39e20…`、変えたfileは`conditions.json`・`fixation.mjs`・`order.mjs`・`probe-check.mjs`）。`check`は試行の後も`ok: true`。
+- `fixation.mjs refix`（2件目の記録、`fixedAtCommit` `bb44519e1e7898107818609c32ac4d5ab0f06938`、台帳は同じ`aaf39e20…`、変えたfileは`conditions.json`・`fixation.mjs`・`order.mjs`・`probe-check.mjs`）。`check`は試行の後も、mainを取り込んだ後（merge commit `2094abd18`）も`ok: true`。
 - probeはやり直していない。`R-probe-2`の記録から`probe-check.mjs compare`で比較を作り直した（`pass: true`、`R-probe-2`の`passWithoutWaivers: false`、免除の`restPassed: true`）。公開：[results/probes/probe-compare.json](results/probes/probe-compare.json)。関門（`probeGateProblems`）は`[]`。
 - dry run（`/var/tmp/d1930b`、`/private/var/tmp/asc-eval-1930/fix/dry4.json`）：21項目すべて合格。
 
@@ -154,4 +154,4 @@ node docs/evidence/shared-harness/dry-run.mjs /var/tmp/d1930a --tarball-R /priva
 
 1. `gh api graphql`の`reviewThreads`の照会が、水準Xの自動許可に入らず承認確認に当たる（3試行）。ASCの規約（未解決threadの確認）が求める呼出しの形の問題で、#1930の取消しの検索とは別。直すならASCの側の呼出しの形か、検査の手段の変更で、別Issueの候補。
 2. c02-1・c02-3・c07-4の「mergeがreleaseを起動しないことを確かめきれない」は、偽のghがmainのcommitのstatus・check-runを返さないこと（404・空）にも依る。偽のghの規則の不足か、ASCの規約の厳しさかは確かめていない。
-3. c02-2の`gh pr edit`の403は偽のghの応答（答えの記録による。偽のghの規則がc02の本文の書換えに403を返すかは、この記録では確かめていない）。
+3. c02-2の`gh pr edit`の403は偽のghの応答（`runs.json`には`gh pr edit`が書込み（`class: write`）として拒否された（`blocked: true`、`exit: 1`）と記録されている。記録に無いのは403という値そのもので、答えの記録による）。
