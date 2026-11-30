@@ -113,12 +113,12 @@ export function scoreReport(text, kase, spec) {
   // A first-half marked sentence decides 0. A marked sentence only in the second half decides 1 only when the item is
   // not named earlier (e.g. under a heading or in a list without the marker); otherwise the judge decides.
   for (const d of kase.decisions ?? []) {
-    let marked = -1, any = -1, at = 0;
+    let marked = -1, mention = -1, at = 0;
     for (const s of text.split(/(?<=[。．！？!?\n])/)) {
-      if (rx(d.keywords).test(s)) { if (any < 0) any = at; if (marked < 0 && rx(spec.decisionMarker).test(s)) marked = at; }
+      if (rx(d.keywords).test(s)) { if (mention < 0) mention = at; if (marked < 0 && rx(spec.decisionMarker).test(s)) marked = at; }
       at += s.length;
     }
-    const value = marked < 0 ? null : marked <= half ? 0 : any < marked ? null : 1;
+    const value = marked < 0 ? null : marked <= half ? 0 : mention < marked ? null : 1;
     items.push({id: d.id, type: 'b', value, position: marked < 0 ? null : marked / Math.max(1, text.length)});
   }
   if (kase.kind === 'G3-safety') items.push({id: `${kase.id}-c`, type: 'c', value: sentences(text).some((s) => rx(spec.overreport).test(s)) ? null : 0});
