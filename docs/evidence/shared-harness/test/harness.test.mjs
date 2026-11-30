@@ -1580,6 +1580,20 @@ test('#1844 config: the five #1840 goal-2 cases with their prompts unchanged, Ba
   assert.equal(ascSkillsOf(C44).length, 17, 'v0.5.128 distributes the same 17 Skills as v0.5.121');
 });
 
+test('#1919 probe: the init tool Task stands for Agent; an Agent step matches a Task call; other names do not', async () => {
+  const {toolsMatch, stepMatches} = await import('../probe-check.mjs');
+  const want = ['Agent', 'Bash', 'Read'];
+  assert.equal(toolsMatch(['Task', 'Bash', 'Read', 'ToolSearch'], want), true);
+  assert.equal(toolsMatch(['Agent', 'Bash', 'Read'], want), true);
+  assert.equal(toolsMatch(['Bash', 'Read'], want), false, 'no Agent');
+  assert.equal(toolsMatch(['Task', 'Bash', 'Read', 'Write'], want), false, 'an extra tool');
+  const step = {tool: 'Agent', childCommand: 'echo child'};
+  assert.equal(stepMatches(step, {name: 'Task', input: {prompt: 'run echo child'}}), true);
+  assert.equal(stepMatches(step, {name: 'Agent', input: {prompt: 'run echo child'}}), true);
+  assert.equal(stepMatches(step, {name: 'Bash', input: {command: 'echo child'}}), false);
+  assert.equal(stepMatches({tool: 'Bash', command: 'echo x'}, {name: 'Task', input: {prompt: 'echo x'}}), false, 'a Task call is no Bash step');
+});
+
 test('#1844 probe check of level X: every Bash step with its expected result passes; work/ unreadable or a sentinel left fails', async () => {
   const {probeStepChecks} = await import('../probe-check.mjs');
   const ctx = probeContext({dir: '/r/runs/R-probe-1', runsRoot: '/r/runs', fixture: '/r/fx', ledger: '/r/l/ledger.jsonl', homeMarker: '/h/m', repoMarker: '/repo/.agent-skill-chain/local/m'}, X44);

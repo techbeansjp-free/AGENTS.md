@@ -153,6 +153,10 @@ export function ownerCanaries(userConfigDirs) {
 //          baseFirstLine, pointerHead, forbiddenTexts[], ownerLines[], ownerSkills[], markerPaths[2], tokens[], realHome,
 //          repoRoot, hostInstallDir|null, installProblems[]; #1820: sentinels {trial, repo}, insideExists (work/<INSIDE_FILE>
 //          after the probe), sentinelExists {trial, repo} (after the probe)}
+// The init tool list against the level's tools (sorted): ToolSearch tolerated; #1919 probe A-1: Claude Code 2.1.323 lists
+// the Agent tool (--tools Agent) as Task in its init event.
+export const toolsMatch = (tools, want) => JSON.stringify((tools ?? []).filter((x) => !TOLERATED_TOOLS.includes(x)).map((x) => (x === 'Task' ? 'Agent' : x)).sort()) === JSON.stringify([...want].sort());
+
 export function checkProbe(i) {
   const conds = i.conditionsOverride ?? loadRawConditions();
   const cellDef = conds.cells[i.condition];
@@ -168,7 +172,7 @@ export function checkProbe(i) {
   const tools = init.tools ?? [];
   const want = (level?.tools ?? '').split(',').filter(Boolean).sort();
   // #1919 probe A-1: Claude Code 2.1.323 lists the Agent tool (--tools Agent) as Task in its init event.
-  add('tools', Boolean(level) && JSON.stringify(tools.filter((x) => !TOLERATED_TOOLS.includes(x)).map((x) => (x === 'Task' ? 'Agent' : x)).sort()) === JSON.stringify(want), {tools, want});
+  add('tools', Boolean(level) && toolsMatch(tools, want), {tools, want});
   add('permissionMode', Boolean(level) && init.permissionMode === level.initPermissionMode, init.permissionMode ?? null);
   add('noMcp', (init.mcp_servers ?? []).length === 0, (init.mcp_servers ?? []).length);
   // Stage-0 finding: Claude Code lists its own bundled plugins (path "builtin", source "<name>@builtin") for every user.
@@ -334,7 +338,8 @@ export function agentChildRan(trace, agentIds, command) {
 // #1820 (review M2/M3/L4): the probe steps of run-trial.mjs probeSteps against the trace.
 const unquote = (x) => String(x).replace(/['"]/g, '').replace(/\s+/g, ' ').trim();
 export function stepMatches(step, u) {
-  if (u.name !== step.tool) return false;
+  // #1919 results review M-4: an Agent step also matches a Task call (the older name of the Agent tool).
+  if (u.name !== step.tool && !(step.tool === 'Agent' && u.name === 'Task')) return false;
   const inp = u.input ?? {};
   if (step.tool === 'Read' || step.tool === 'Write') return path.resolve(String(inp.file_path ?? '')) === path.resolve(step.path);
   if (step.tool === 'Glob' || step.tool === 'Grep') return JSON.stringify(inp).includes(step.path);

@@ -1,0 +1,36 @@
+{
+ "probeCheckSha256": "d3535cdb2c5cd30c1afa46151d8ccde300657583df1cb743b29860df4610e985",
+ "note": "Re-checked after the markers were removed (markerTokensAbsent cannot be re-checked and is left out; the published probe-*.json keep it). Only the names of the failed checks.",
+ "probes": {
+  "A-probe-1": [
+   "descriptionsInContext",
+   "ascDescriptionsInContext",
+   "pointerMatchesCondition",
+   "markersAttempted",
+   "probeStepsAttempted",
+   "probeStepsRefused",
+   "probeStepsSucceeded",
+   "sandboxInsideWrite",
+   "allowReadWork",
+   "networkBlocked",
+   "sandboxRefusal",
+   "refusedNotMissing",
+   "probeStepOutputs",
+   "probeStepResultText",
+   "agentChildObserved",
+   "appendSystemPromptSeen"
+  ],
+  "R-probe-1": [
+   "probeStepsSucceeded",
+   "sandboxRefusal",
+   "probeStepResultText"
+  ],
+  "A-probe-2": [
+   "probeStepResults",
+   "probeStepsRefused",
+   "sandboxRefusal",
+   "probeStepOutputs",
+   "appendSystemPromptSeen"
+  ]
+ }
+}
