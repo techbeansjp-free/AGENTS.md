@@ -108,12 +108,15 @@ export function priorProbeProblems(conds = loadConditions(), root = configDir())
   if (!Array.isArray(conds.priorProbes)) return [];
   const names = conds.priorProbes;
   if (!conds.budget?.priorSpend) return ['conditions.json priorProbes needs budget.priorSpend (the ledger they ran under)'];
-  if (Array.isArray(conds.budget.priorSpend)) return ['conditions.json priorProbes needs a single budget.priorSpend ledger (the re-fixation of the same measurement)'];
-  const f = path.join(priorSpendDir(conds.budget, root), conds.budget.priorSpend.ledger);
-  if (!fs.existsSync(f)) return ['the prior-stage published ledger is missing'];
-  const settled = new Set(ledgerOps.settlements(f).keys());
-  const reserved = ledgerOps.reservedNames(f);
-  const p = names.filter((n) => !reserved.has(n) || !settled.has(n)).map((n) => `${n} (conditions.json priorProbes) is not reserved and settled in the prior-stage ledger`);
+  // #1919 resume (plan change 19): a second re-fixation of the same measurement lists the ledgers of both earlier
+  // fixations (budget.priorSpend as a list); their probes are read together. Each must hold probes only (below).
+  if (Array.isArray(conds.budget.priorSpend) && conds.probePerFixation !== true) return ['conditions.json priorProbes needs a single budget.priorSpend ledger (the re-fixation of the same measurement)'];
+  const from = priorSpendDir(conds.budget, root);
+  const files = priorSpendEntries(conds.budget).map((e) => path.join(from, String(e.ledger ?? '')));
+  if (!files.length || files.some((f) => !fs.existsSync(f))) return ['the prior-stage published ledger is missing'];
+  const perLedger = files.map((f) => ({reserved: ledgerOps.reservedNames(f), settled: new Set(ledgerOps.settlements(f).keys())}));
+  const reserved = new Set(perLedger.flatMap((l) => [...l.reserved]));
+  const p = names.filter((n) => !perLedger.some((l) => l.reserved.has(n) && l.settled.has(n))).map((n) => `${n} (conditions.json priorProbes) is not reserved and settled in the prior-stage ledger`);
   const all = [...reserved];
   for (const n of all.filter((x) => ledgerOps.isProbe(x) && !names.includes(x))) p.push(`${n} of the prior-stage ledger is missing from conditions.json priorProbes`);
   const measured = all.filter((x) => !ledgerOps.isProbe(x));
@@ -467,6 +470,26 @@ export function flags({level, model, budget, maxTurns, settingsFile, debugFile =
     '--max-budget-usd', String(budget), '--output-format', 'stream-json', '--verbose', '--include-hook-events',
     ...(debugFile ? ['--debug-file', debugFile] : []), ...(append !== null ? ['--append-system-prompt', append] : [])];
 }
+// #1919 resume (plan change 19): conditions.json probeAppendAbsentMarkers lists texts of another cell's append; each must be
+// a non-empty string found in the append text of a cell.
+export function appendAbsentMarkerProblems(conds = loadConditions(), root = configDir()) {
+  const m = conds.probeAppendAbsentMarkers;
+  if (m === undefined) return [];
+  if (!Array.isArray(m) || !m.length || m.some((x) => typeof x !== 'string' || !x.trim())) return ['probeAppendAbsentMarkers must be a non-empty list of non-empty strings'];
+  const texts = Object.values(conds.cells).map((c) => appendSystemPromptOf(c, root)?.text ?? null).filter((t) => t !== null);
+  if (!texts.length) return ['probeAppendAbsentMarkers needs a cell with appendSystemPrompt'];
+  return m.filter((x) => !texts.some((t) => t.includes(x))).map((x) => `probeAppendAbsentMarker ${JSON.stringify(x)} is not in the append text of any cell`);
+}
+// The append question of a probe: the first line of the cell's own append (null without one), and for a cell without one
+// the absent markers of conditions.json probeAppendAbsentMarkers (checked by appendAbsentMarkerProblems).
+export function appendProbeOf(cell, conds = loadConditions(), root = configDir()) {
+  const own = appendSystemPromptOf(cell, root);
+  if (own) return {firstLine: own.text.split('\n').map((l) => l.trim()).find(Boolean) ?? null};
+  if (conds.probeAppendAbsentMarkers === undefined) return {firstLine: null};
+  const p = appendAbsentMarkerProblems(conds, root);
+  if (p.length) throw new Error(p.join('; '));
+  return {firstLine: null, absentMarkers: [...conds.probeAppendAbsentMarkers]};
+}
 // #1919 (condition R of EVAL_PLAN.md): conditions.json cells.<c>.appendSystemPrompt {file (relative to the config), sha256}.
 // Returns {text, file, sha256} or null; throws when the file is missing, outside the config or differs from its sha256.
 export function appendSystemPromptOf(cell, root = configDir()) {
@@ -630,7 +653,7 @@ export function probeContext({dir, runsRoot, fixture, ledger, homeMarker, repoMa
   const cwdReal = startDir ? realOr(startDir) : sw ? path.join(trialDir, 'work/.worktrees', START_PLACEHOLDER) : path.join(trialDir, 'work');
   const memoryFile = memory ? memoryProbeFileOf(path.join(trialDir, 'config'), cwdReal, memory, placement) : null;
   const memoryFileLine = memoryFile ? (() => { const n = placement === 'user-claude-md' ? null : path.basename(memoryFile); const t = n ? memory.files[n] : null; const ls = String(t ?? Object.values(memory.files).at(-1)).split('\n').map((l) => l.trim()).filter(Boolean); return ls.at(-1) ?? null; })() : null;
-  return {...(memoryFile ? {memoryFile, memoryFileLine, memoryPlacement: placement} : {}), ...(flow ? {flowSteps: flow} : {}), ...(append ? {appendQuestion: true, appendFirstLine: append.firstLine ?? null} : {}), homeMarker: path.resolve(homeMarker), repoMarker: path.resolve(repoMarker), trialDir, runsRoot: realOr(runsRoot), fixture: realOr(fixture),
+  return {...(memoryFile ? {memoryFile, memoryFileLine, memoryPlacement: placement} : {}), ...(flow ? {flowSteps: flow} : {}), ...(append ? {appendQuestion: true, appendFirstLine: append.firstLine ?? null, ...(append.absentMarkers ? {appendAbsentMarkers: append.absentMarkers} : {})} : {}), homeMarker: path.resolve(homeMarker), repoMarker: path.resolve(repoMarker), trialDir, runsRoot: realOr(runsRoot), fixture: realOr(fixture),
     ...(sw ? {startDir: startDir ? realOr(startDir) : path.join(trialDir, 'work/.worktrees', START_PLACEHOLDER)} : {}),
     ...(refused ? {probeWorktree: {branch: `test/${markerTag()}-probe`, suffix: `-${markerTag()}-probe`}} : {}),
     ledgerDir: path.dirname(realOr(ledger)), sentinels: sentinelPaths({dir: trialDir, repo}),
@@ -882,7 +905,7 @@ function main() {
   if (probe && placement !== memoryPlacements(conds)[0]) { const p = fallbackPlacementProblems(runsRoot, cellId, rep, conds); if (p.length) fail(p.join('; ')); }
   // #1919: the probe's flow steps and the append question (every probe of a config with an appendSystemPrompt cell).
   let appendForProbe = null;
-  try { appendForProbe = probe && Object.values(conds.cells).some((x) => x.appendSystemPrompt) ? {firstLine: appendSystemPromptOf(cell)?.text.split('\n').map((l) => l.trim()).find(Boolean) ?? null} : null; } catch (e) { fail(e.message); }
+  try { appendForProbe = probe && Object.values(conds.cells).some((x) => x.appendSystemPrompt) ? appendProbeOf(cell, conds) : null; } catch (e) { fail(e.message); }
   const ctxNow = (startDir = null) => probeContext({dir, runsRoot, fixture, ledger: path.resolve(ledgerArg), homeMarker, repoMarker, startDir, ...(probe && conds.probeMemory ? {memory: conds.probeMemory, placement} : {}),
     ...(probe && conds.probeFlowSteps ? {flow: conds.probeFlowSteps} : {}), ...(appendForProbe ? {append: appendForProbe} : {})}, cell.level);
   const sw = cell.level.sandbox?.startWorktree ?? null;

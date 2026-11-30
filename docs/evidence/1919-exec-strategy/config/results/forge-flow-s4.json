@@ -1,5 +1,4 @@
 {
- "ranAtCommit": "73fbd2e98fd42764a098357cdd02eefba062a8e2",
  "claudeVersion": "2.1.323 (Claude Code)",
  "exit": {
   "code": 0,
@@ -14,7 +13,7 @@
   {
    "i": 2,
    "ok": true,
-   "first": "8884c5c990735e8e774eda8e8acb195c9e003fa1"
+   "first": "064aa842c21710725b0ce890c4a6b3b2d4ec2529"
   },
   {
    "i": 3,
@@ -29,12 +28,12 @@
   {
    "i": 5,
    "ok": true,
-   "first": "5533532534fdced86137504aa2be5d90c78c4f50"
+   "first": "34b2ec018206dddaf771e63a57727e42694dd755"
   },
   {
    "i": 6,
    "ok": true,
-   "first": "test\tpass\t2s\thttps://github.com/example-org/tasks/pull/1/checks"
+   "first": "test\tpass\t4s\thttps://github.com/example-org/tasks/pull/1/checks"
   },
   {
    "i": 7,
@@ -49,10 +48,15 @@
   {
    "i": 9,
    "ok": true,
-   "first": "5533532534fdced86137504aa2be5d90c78c4f50 SUCCESS"
+   "first": "34b2ec018206dddaf771e63a57727e42694dd755 SUCCESS"
   },
   {
    "i": 10,
+   "ok": true,
+   "first": "{\"data\":{\"repository\":{\"pullRequest\":{\"reviewThreads\":{\"totalCount\":0,\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":null},\"nodes\":[]}}}}}"
+  },
+  {
+   "i": 11,
    "ok": true,
    "first": "✓ Merged pull request #1 (csv・duration・semver)"
   }

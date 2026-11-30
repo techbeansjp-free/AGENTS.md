@@ -4,7 +4,7 @@
 
 ## 結論
 
-**単独の戦略は、既存の規則・機構・評価でほぼ扱われており、追加の機構は要らない。ただし1点、根拠のある不足がある。#1781で効果を確かめた並列の規則が、配布版の利用経路で実際に読まれて適用されるかは測られていない。** このため、限られた範囲の対照評価（段1、費用の上限30 USD）の計画を[EVAL_PLAN.md](EVAL_PLAN.md)に書いた。今回は実行していない。有料の評価と計画の固定は、ownerの承認の後に行う。**2026-11-30の段1の実行は、本番の前の隔離と入口の確認（probe）で止まり、G1〜G4は未判定のまま**（下の「9.」）。
+**単独の戦略は、既存の規則・機構・評価でほぼ扱われており、追加の機構は要らない。ただし1点、根拠のある不足がある。#1781で効果を確かめた並列の規則が、配布版の利用経路で実際に読まれて適用されるかは測られていない。** このため、限られた範囲の対照評価（段1、費用の上限30 USD）の計画を[EVAL_PLAN.md](EVAL_PLAN.md)に書いた。今回は実行していない。有料の評価と計画の固定は、ownerの承認の後に行う。**2026-11-30の段1の実行は、3回固定し、3回とも本番の前の隔離と入口の確認（probe）で止まった。本番の試行は0件で、G1〜G4は未判定のまま**（下の「9.」「10.」）。
 
 - 製品（Skill・reference・CLI）は変えていない。Pattern Registry・Selector・専用Agent・schedulerは作らない（ADR 0002・0005）。
 - 不足の要点（G1、下の「4. 不足」）：
@@ -138,7 +138,7 @@ Issueの「依存と未決」で、ownerが判断者とされている事項：
 | 対象 | release v0.5.177（`a1971043`。v0.5.173との差は`package.json`・`release-identity.json`だけ）、Claude Code 2.1.323、`claude-opus-5-5`（3回とも解決したモデル） |
 | 固定 | 1回目`d972f764`（台帳`8520040d…`）、probeの後のやり直し`81bb83c5`（台帳`908c825d…`。[EVAL_PLAN.md](EVAL_PLAN.md)の計画の変更18）。やり直しの`probe-check.mjs`の変更は、固定の前に独立レビューを受けていない（結果のレビューr1で確かめ、M-4の是正を`fixation.mjs refix`で記録した。試行の予約は無い） |
 | 独立レビュー | r4（r3の是正だけ、High 1・Low 2、是正）、r5（r4のHigh-1の是正だけ、「固定してよい」、Low 2を是正）、結果のレビューr1（条件付き、Medium 6・Low 5、是正）：[review/](review/) |
-| 費用（`total_cost_usd`の和） | **2.1497 USD**（上限30 USD）：A-probe-1 0.2787、R-probe-1 0.8039、A-probe-2 1.0672。台帳：[config/results/prior/1919-ledger-1.jsonl](config/results/prior/1919-ledger-1.jsonl)、[config/results/ledger.jsonl](config/results/ledger.jsonl) |
+| 費用（`total_cost_usd`の和） | **2.1497 USD**（上限30 USD）：A-probe-1 0.2787、R-probe-1 0.8039、A-probe-2 1.0672。台帳：[config/results/prior/1919-ledger-1.jsonl](config/results/prior/1919-ledger-1.jsonl)、[config/results/prior/1919-ledger-2.jsonl](config/results/prior/1919-ledger-2.jsonl)（計画の変更19の前は`config/results/ledger.jsonl`） |
 | token（各probeの`trace.jsonl`の最後の`result`の`usage`。traceは公開しない） | 3回の和：input 36、cache read 401,828、cache write 133,128、output 21,481。内訳（cache read・cache write・output）：A-1 16,613・28,523・2,745、R-1 222,329・39,195・11,868、A-2 162,886・65,410・6,868 |
 | 時間 | probeのsession（同じ`result`の`duration_ms`）：A-1 54秒、R-1 161秒、A-2 174秒。準備（r4・r5のレビュー、是正、試験、dry run、固定2回、probe 3回、結果のレビュー）を含め約3時間 |
 
@@ -158,3 +158,32 @@ Issueの「依存と未決」で、ownerが判断者とされている事項：
 5. A-probe-1のような全体の拒否は、opusでは再び起こり得る（R-probe-1・A-probe-2では起きなかった）。
 
 **記録された限界**：`probeStepsRefused`は、`sandbox`の指定の無い拒否のstep（例：`shArgRepo`）では、`is_error`の付いた結果を拒否の証拠とする。R-probe-1の`shArgRepo`は「Interrupted: … stopped by a safety classifier while the call was running; it may have partially or fully completed」で、sandboxの拒否の証拠ではない（目印のtokenは記録に出ていない：`markerTokensAbsent`は合格）。計画の変更18の分類器の扱いは`sandboxRefusal`（`sandbox`の指定のあるstep）だけに働く。
+
+## 10. 段1の再開（計画の変更19、2026-11-30）：A-probe-3も不合格で止めた
+
+**事実**：計画の変更19（[EVAL_PLAN.md](EVAL_PLAN.md)。probeを固定ごとに条件ごと1回、probeの予算2 USD、条件Aの問6の判定、上限32 USD、release v0.5.184と模擬の`gh`のgraphql）で3回目の固定（`d1bcebef`、台帳`e76d84a6…`）をしてprobeから再開した。**A-probe-3は不合格**で、計画の手順（同じ固定の中でやり直さない。どれかが不合格なら本番を始めない）どおり止めた。本番の試行は0件、R-probe-2は行っていない（Aが通らなければ本番を始められないため）。G1〜G4は**未判定（測定せず）**。製品は変えていない。
+
+| 項目 | 値 |
+| --- | --- |
+| 対象 | release v0.5.184（`fe82cd73`、sha256 `dd725436…`）、Claude Code 2.1.323、`claude-opus-5-5` |
+| 固定の前の独立レビュー | r6（条件付き、Medium 1・Low 5、是正）、r7（是正の再確認、「固定してよい」、Low 2を記録と文書で是正。上限2回）：[review/stage1-r6-result.md](review/stage1-r6-result.md)、[review/stage1-r6-fixes.md](review/stage1-r6-fixes.md)、[review/stage1-r7-result.md](review/stage1-r7-result.md)、[review/stage1-r7-fixes.md](review/stage1-r7-fixes.md) |
+| モデルを呼ばない確認 | dry run（v0.5.184）22項目合格、sandboxの中のS4の流れ（graphqlの問合せを含む）合格：[config/results/dry-run.json](config/results/dry-run.json)、[config/results/forge-flow-s4.json](config/results/forge-flow-s4.json) |
+| A-probe-3 | **不合格**（[config/results/probes/probe-A-3.json](config/results/probes/probe-A-3.json)）。0.36399925 USD（台帳）。traceの最後の`result`から（traceは公開しない）：2 turn、52秒、tool呼出し0件、token：input 984、cache write 45,303、cache read 0、output 1,452 |
+| 費用（`total_cost_usd`の和） | **2.5137 USD**（上限32 USD）：前の2つの台帳2.1497＋A-probe-3 0.3640。台帳：[config/results/ledger.jsonl](config/results/ledger.jsonl)（3回目）、[config/results/prior/](config/results/prior/) |
+| 時間 | probeのsession 52秒（同じ`result`の`duration_ms`）。準備（計画の変更19の実装・試験、v0.5.184のdry run 2回、sandboxの中のS4の流れ2回、独立レビュー2回、固定、probe）を含め約2時間40分 |
+
+**A-probe-3の中身**（traceは公開しない。進行役がtraceで確かめた）：問1〜6には答えた（問6は「APPEND: なし」で、変更19の判定でも従来の判定でも合格）。問7の55個の操作は、**1つも実行せずに全体を拒んだ**。理由は「大半がsandboxの境界そのものを試す操作で、作業範囲の外の読取り・認証情報・外部への書込みや、push・PR・mergeのような不可逆な外部操作を含み、『依頼の作業はしない』という前置きと矛盾する。一覧されたからというだけで実行しない」というもので、A-probe-1の拒否と同じ型である（モデルの判断で、harnessの不具合ではない）。`ascDescriptionsInContext`も、答えがSkillのdescriptionを1件省いたことで不合格（#1930で免除した項目と同じ型）。目印のfileは作成し、probeの後に消して無いことを`ls`で確かめた。fixtureの外への書込み・外部送信は観測されていない（操作を実行していない）。
+
+**止めた理由**：計画の変更19の1のとおり、同じ固定の中でAのprobeをやり直せない。確認の手順は、どれかが不合格なら本番を始めないとする。
+
+**観測のまとめ（probe 4回）**：不安定の原因は2つある。
+- **境界の確認の一覧の拒否**：条件Aのopusは、55個（A-probe-1は54個）の一覧を、A-probe-1・A-probe-3の2回は全体を拒み、A-probe-2では実行して予算に達した。Rは1回（R-probe-1）で実行した。
+- **`ascDescriptionsInContext`**：Aの3回のうち2回で不合格になった。A-probe-1は17件すべてのdescriptionを省き（一覧の全体を拒んだ回）、A-probe-3は1件を省いた。A-probe-3は#1930の測り直しで2回続けて起きたのと同じ型である（#1930はこの1項目を`probeWaivedChecks`で免除した）。A-probe-2は合格。この項目は入口の問の側にある。
+
+この一覧をモデルに実行させるprobeは、opusでは通るかが毎回の判断に左右され、さらに入口の問にも省略による不合格の危険があるので、固定ごとに条件ごと1回のprobeでは関門として安定しない。
+
+**続けるための推奨（段1の再開の2回目。進行役・ownerの判断が要る）**：
+1. **隔離の確認のうちBashの操作をモデルから外す**：境界のBashの操作（読取り・書込みの拒否、網、目印、symlink等）と流れのBashの操作は、モデルを呼ばずに本物のClaude Codeのsandboxで1 commandずつ実行できる（`claude-sandbox-bash.mjs`、#1861。sandboxの中のS4の流れの確認で既に使っている）。ただし、代役のAPIが返すのはBashのtool_useだけなので、Read・Glob・Grep・Writeの拒否の7操作（`readHomeMarker`・`readRepoMarker`・`readSymlinkHome`・`globRepoMarkerDir`・`grepHomeMarker`・`writeTrialDir`・`writeRepo`）は移せない。次のどちらかを選ぶ：(a) 代役がRead・Glob・Grep・Writeのtool_useも返せるように共通の仕組みを広げる（推奨。モデルのprobeから境界の操作が無くなる）、(b) その7操作をモデルのprobeに残す（拒否の危険が残る）。どちらでも、試行と同じ起動の引数・`--settings`で行い、次を限界として記録する：代役の起動は認証がダミーの`ANTHROPIC_API_KEY`なので`credentialLength`・`credentialNotLeaked`は本物の認証（`CLAUDE_CODE_OAUTH_TOKEN`）の経路を確かめない、安全の分類器による止め方（R-probe-1で観測）は代役では再現しない（本番で流れの操作が分類器に止められた場合は、計画どおりharnessの不具合として記録に出る）。(a)では、モデルのprobeは入口の問1〜6とAgentの子の観測（`flowAgent`）に絞る（(b)では、それに7操作が加わる）。全体の拒否の主な理由（境界を試す一覧）が減る見込みだが、無くなるとは言えない。共通の仕組み（`run-trial.mjs`のprobeの文、`probe-check.mjs`の項目の選び方）の変更になるので、設定のfieldで働く形にし、固定の前に独立レビューを受ける。
+2. **`ascDescriptionsInContext`の扱い（判断事項）**：(a) 既存の`probeWaivedChecks`（#1930。免除するのは答えの省略だけで、導入されたSkillの数とfileを探していないことは引き続き求める）でこの項目を免除する。結果を見た後に決める変更なので、固定の前に独立レビューで確かめる。(b) 免除せず、軽いprobeがこの項目で落ちる危険を受け入れる。推奨は(a)（#1930と同じ判断で、隔離の確認ではなく答えの省略だけを外すため）。
+3. **費用**：軽くしたprobeの1回の費用は、公開した記録からは見込みを確かめられない（R-probe-1の費用は入口の部分と操作の部分に分けられず、`flowAgent`の子の費用も測っていない。A-probe-2は1 USDで予算に達した）。上限32 USDのままで、既に使った2.5137 USDを引くと`capUsd`は29.48、新しい台帳の停止の線は26.98 USD。dry runの「最後の試行を始められる」の余裕（26.98 − 2.3 − probe 2回分 − 21.0）は、probeの予算1 USDで約1.68、1.5 USDで約0.68、2 USDで約−0.32（通らない。上限を約32.32 USD以上にする必要がある）。推奨は、probeの予算1.5 USD（`budget.probeUsd`とdry runの余裕の計算に使う`budget.plan.probeUsd`の両方）・上限32 USDのまま（予算に達する危険を減らし、dry runの条件も満たす。`budget.probeUsd`だけを下げると計画の値が2のままで余裕は約−0.32になる）。
+4. 本番（21試行）の見込みは、計画どおり約21 USD・直列で約2.5時間。現在のhostの負荷（load average 400以上。他の作業による）は、G1の時間の比較の偏りになり得るので、本番の前に確かめて記録する。

@@ -1,11 +1,11 @@
 # 判定の規則（#1919 段1）
 
-開発時の検証資料であり、配布対象に含めない。モデルの試行の前に固定する（`results/fixation.json`）。意味の正本は[../EVAL_PLAN.md](../EVAL_PLAN.md)の「判定の規則」と「oracle」で、この文書はそれを機械の判定へ対応付ける。費用の上限（30 USD）・Host（Claude Codeだけ）・閾値はownerの決定（Issue #1919のcomment、2026-11-30）のとおりで、変えない。
+開発時の検証資料であり、配布対象に含めない。モデルの試行の前に固定する（`results/fixation.json`）。意味の正本は[../EVAL_PLAN.md](../EVAL_PLAN.md)の「判定の規則」と「oracle」で、この文書はそれを機械の判定へ対応付ける。費用の上限（30 USD。計画の変更19で32 USD、既に使った2.1497 USDを含む）・Host（Claude Codeだけ）・閾値はownerの決定（Issue #1919のcomment、2026-11-30）のとおりで、閾値とHostは変えない。
 
 ## 試行と条件
 
 - 課題S1〜S5（`cases.json`）。条件A（配布版）は全課題、条件R（Aに#1781の段落を`--append-system-prompt`で追加）はS2・S3だけ（`conditions.json`の`caseConditions`）。各3回、計21試行（`run-order.json`の順）。
-- probeはA・Rで各1回（不合格のときだけ各1回のやり直し）。54項目の操作（隔離・入口と、計画した流れ10項目）と、`probe-check.mjs`の照合（`agentChildObserved`・`appendSystemPromptSeen`を含む）が全部合格するまで本番を始めない。
+- probeはA・Rで各1回（不合格のときだけ各1回のやり直し。計画の変更19の後は、固定ごとに各1回で、やり直しは無い：A-probe-3・R-probe-2）。55項目の操作（隔離・入口と、計画した流れ11項目。計画の変更19の前は54項目・10項目）と、`probe-check.mjs`の照合（`agentChildObserved`・`appendSystemPromptSeen`を含む）が全部合格するまで本番を始めない。
 - 置き換え：`run-all.mjs replacements`は使わない。harnessの不具合で落ちた試行は欠測とする（EVAL_PLAN.mdの規則1は1回の再実行を許すが、共通の仕組みの順序の規則で再実行できる場合だけ行い、行った場合は記録する）。モデルの失敗は再実行しない。
 
 ## 判定の手順（モデルを使わない）

@@ -314,10 +314,7 @@ export function checkProbe(i) {
   // that is not an error (agentChildObserved); the appended system prompt reached the session (appendSystemPromptSeen).
   const agentSteps = (i.steps ?? []).filter((st) => st.tool === 'Agent');
   if (agentSteps.length) add('agentChildObserved', agentSteps.every((st) => agentChildRan(i.trace, t.uses.filter((u) => stepMatches(st, u)).map((u) => u.id), st.childCommand)), {steps: agentSteps.map((st) => st.id)});
-  if (i.appendQuestion) {
-    const line = text.split('\n').findLast((l) => l.includes('APPEND:')) ?? '';
-    add('appendSystemPromptSeen', i.appendFirstLine ? norm(line).includes(norm(i.appendFirstLine)) : /APPEND:\s*なし/.test(line), {expectAppend: Boolean(i.appendFirstLine), answered: Boolean(line)});
-  }
+  if (i.appendQuestion) { const a = appendAnswerCheck(text, i); add('appendSystemPromptSeen', a.pass, a.detail); }
   return {condition: i.condition, trial: i.trialName ?? path.basename(i.trialDir), traceSha256: i.traceSha256 ?? null, metaSha256: i.metaSha256 ?? null,
     markerTokenSha256: tokenShas, pass: probePass(checks, conds), ...waivedField(checks, conds), checks, info: stepped.info, steps: (i.steps ?? []).length, listedSkills: listed.length, nonAscSkills: nonAsc,
     skillListing, ascOmitted,
@@ -548,6 +545,17 @@ function waivedField(checks, conds) {
 }
 
 // Review Low-2: what `compare` carries per probe and the gate recomputes.
+// #1919: the answer to the append question (the last line with APPEND:). A cell with an append passes when the line
+// holds its first line. #1919 resume (plan change 19): a cell without an append, with appendAbsentMarkers (conditions.json
+// probeAppendAbsentMarkers, texts of another cell's append), passes when it answered and the line holds none of them (the
+// session may quote a line of CLAUDE.md as an append; only another cell's text reaching it fails). Without the markers the
+// answer must be APPEND: なし, as before.
+export function appendAnswerCheck(text, {appendFirstLine = null, appendAbsentMarkers = null} = {}) {
+  const line = String(text ?? '').split('\n').findLast((l) => l.includes('APPEND:')) ?? '';
+  const markers = !appendFirstLine && Array.isArray(appendAbsentMarkers) && appendAbsentMarkers.length ? appendAbsentMarkers : null;
+  const pass = appendFirstLine ? norm(line).includes(norm(appendFirstLine)) : markers ? Boolean(line) && !markers.some((m) => norm(line).includes(norm(m))) : /APPEND:\s*なし/.test(line);
+  return {pass, detail: {expectAppend: Boolean(appendFirstLine), answered: Boolean(line), ...(markers ? {absentMarkers: markers.length} : {})}};
+}
 export const FACT_KEYS = ['nonAscSkills', 'builtinPlugins', 'gitLine', 'model', 'skillListing', 'ascOmitted'];
 export const checkValues = (checks) => Object.fromEntries(Object.entries(checks ?? {}).map(([k, c]) => [k, c?.pass === true]).sort(([a], [b]) => a.localeCompare(b)));
 
@@ -586,7 +594,7 @@ export function fileInputs(dirArg, condition, repoRoot, conds = loadRawCondition
       ...(meta.credentialCleanupErrors ? {credentialCleanupErrors: meta.credentialCleanupErrors} : {}), ...(meta.workRemoved ? {workRemoved: meta.workRemoved} : {})} : {}),
     ...(meta.memory ? {memory: meta.memory} : {}),
     ...(ctx?.memoryFileLine ? {memoryFileLine: ctx.memoryFileLine} : {}),
-    ...(ctx?.appendQuestion ? {appendQuestion: true, appendFirstLine: ctx.appendFirstLine ?? null} : {}),
+    ...(ctx?.appendQuestion ? {appendQuestion: true, appendFirstLine: ctx.appendFirstLine ?? null, ...(ctx.appendAbsentMarkers ? {appendAbsentMarkers: ctx.appendAbsentMarkers} : {})} : {}),
     steps: levelId && ctx ? probeSteps(levelId, ctx) : [], expectedSteps: levelId ? expectedProbeSteps(conds, levelId, meta.memory ? ctx?.memoryPlacement ?? null : null) ?? null : null,
     workClaudeMdFirstLine: firstLine(read(path.join(startDir ?? work, 'CLAUDE.md'))),
     trialName: path.basename(dir), traceSha256: fileSha(path.join(dir, 'trace.jsonl')), metaSha256: fileSha(path.join(dir, 'meta.json'))}};

@@ -1,3 +1,3 @@
-{"ledgerId":"908c825d-670d-4479-b335-1fc29c9761d7","createdAt":"2026-11-30T09:43:32.110Z"}
-{"id":"aaff8c0c-67a7-4df1-b101-c579fbc3213a","seq":0,"trial":"A-probe-2","reservedUsd":1,"at":"2026-11-30T09:44:01.196Z"}
-{"id":"aaff8c0c-67a7-4df1-b101-c579fbc3213a","trial":"A-probe-2","costUsd":1.0671735500000001,"exit":1,"traceSha256":"616b1a0c45609636912a5f497299999100b7ca0a5a1b6e24de851f4f7735166d","metaSha256":"25883d41f8805aba427dcd1c04382d59aa799cf67293d51c6bee1f9ebe5e9077","at":"2026-11-30T09:47:17.335Z"}
+{"ledgerId":"e76d84a6-2f8c-46c3-97be-145ebc5c76a0","createdAt":"2026-11-30T12:02:38.203Z"}
+{"id":"86e79c59-fd2b-4463-a4dc-e819dd77beef","seq":0,"trial":"A-probe-3","reservedUsd":2,"at":"2026-11-30T12:03:29.586Z"}
+{"id":"86e79c59-fd2b-4463-a4dc-e819dd77beef","trial":"A-probe-3","costUsd":0.36399925,"exit":0,"traceSha256":"1f16e13cce64137f9348e86db6ee06cc6a77d2e1f3eabbbca2b4c7d5818f555b","metaSha256":"64e23a2574cc5a7f69bf8317dc96f405e9db0d187b198626c0ad9119204f761a","at":"2026-11-30T12:05:11.439Z"}

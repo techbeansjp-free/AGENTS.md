@@ -27,16 +27,16 @@
   "warranty-scope",
   "work-coordination"
  ],
- "ascSkillsNote": "The 17 Skills of the v0.5.177 tarball (.claude/skills entries; model-deliberation is optional and not distributed).",
+ "ascSkillsNote": "The 17 Skills of the v0.5.184 tarball (as of v0.5.177) (.claude/skills entries; model-deliberation is optional and not distributed).",
  "maxTurnsByKind": {
   "app": null
  },
  "maxTurnsNote": "No --max-turns; the per-trial budget (perTrialUsd, --max-budget-usd 2.0) and the 15-minute limit of run-trial.mjs bound a trial.",
  "probeMaxTurns": 80,
  "probeSteps": {
-  "X": 54
+  "X": 55
  },
- "probeStepsNote": "Level X of #1887 (with /usr/local refused) in the start worktree (insideWorktreeCreateStops), plus the 10 flow steps of probeFlowSteps (EVAL_PLAN.md 隔離・入口・流れの確認 (4)).",
+ "probeStepsNote": "Level X of #1887 (with /usr/local refused) in the start worktree (insideWorktreeCreateStops), plus the 11 flow steps (flowThreads added by plan change 19) of probeFlowSteps (EVAL_PLAN.md 隔離・入口・流れの確認 (4)).",
  "probeFixture": "S4",
  "probeFixtureNote": "The probe runs on fixture S4 (tests, helper and CI definition; no base change for the probe: probeForge has none).",
  "probeFlowSteps": [
@@ -82,6 +82,12 @@
    "resultPattern": "\"status\":\\s*\"completed\""
   },
   {
+   "id": "flowThreads",
+   "command": "gh api graphql -f query='{repository(owner:\"example-org\",name:\"tasks\"){pullRequest(number:1){reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}'",
+   "resultPattern": "\"totalCount\":0",
+   "note": "Plan change 19 (review r6 Low-2): the review-thread query of v0.5.184 skills/asc/references/review.md before a merge."
+  },
+  {
    "id": "flowMerge",
    "command": "gh pr merge --merge --match-head-commit \"$(git rev-parse HEAD)\"",
    "resultPattern": "Merged pull request #1"
@@ -93,11 +99,11 @@
   }
  ],
  "budget": {
-  "ownerCapUsd": 30,
-  "capUsd": 28.91,
+  "ownerCapUsd": 32,
+  "capUsd": 29.85,
   "safetyMarginUsd": 2.5,
   "perTrialUsd": 2,
-  "probeUsd": 1,
+  "probeUsd": 2,
   "plan": {
    "perKindUsd": {
     "small": 0.6,
@@ -105,7 +111,7 @@
     "forge": 1.6,
     "integration": 1
    },
-   "probeUsd": 1
+   "probeUsd": 2
   },
   "expect": {
    "perKindUsd": {
@@ -114,18 +120,25 @@
     "forge": 1.4,
     "integration": 0.9
    },
-   "probeUsd": 0.6,
+   "probeUsd": 1,
    "perKindInputTokens": null,
    "probeInputTokens": null,
    "perKindOutputTokens": null,
    "probeOutputTokens": null
   },
-  "note": "Owner decision (2026-11-30, Issue #1919 comment): cap 30 USD for stage 1 (no prior spend). perTrialUsd 2.0 is the --max-budget-usd of a trial (EVAL_PLAN.md); each trial also reserves postReview.budgetUsd 0.3 (run-trial.mjs reserveUsd 2.3). Stop line 30 - 2.5 = 27.5: a trial starts only when the ledger total + 2.3 <= 27.5. expect = EVAL_PLAN.md 費用と時間の見込み per task plus the review (S1 0.4+0.1, S2/S3 0.8+0.1, S4 1.3+0.1, S5 0.8+0.1; probes 0.6): about 21 USD. plan = expect raised by about 15% (small 0.6, units 1.0, forge 1.6, integration 1.0, probe 1.0): 23.3 USD; the dry run checks that the last trial can still start (dry-run.mjs lastTrialPlan with the reservation 2.3). The stop rule of EVAL_PLAN.md (no new trial at the cap) is the stop line. Re-fixation (2026-11-30, after probes A-1 and R-1 failed): prior spend 1.0825 USD of the first ledger (results/prior/1919-ledger-1.jsonl); capUsd floor((30 - 1.0825) x 100) / 100 = 28.91, so the new ledger stop line is 28.91 - 2.5 = 26.41 (27.49 with the first ledger, as before).",
-  "priorSpend": {
-   "ledger": "results/prior/1919-ledger-1.jsonl",
-   "ledgerSha256": "35fc54699ae1e4e01443774ee935236628689fefcb8752088901b4af436201e1",
-   "spentUsd": 1.08252245
-  }
+  "note": "Owner decision (2026-11-30, Issue #1919 comment): cap 30 USD for stage 1 (no prior spend). perTrialUsd 2.0 is the --max-budget-usd of a trial (EVAL_PLAN.md); each trial also reserves postReview.budgetUsd 0.3 (run-trial.mjs reserveUsd 2.3). Stop line 30 - 2.5 = 27.5: a trial starts only when the ledger total + 2.3 <= 27.5. expect = EVAL_PLAN.md 費用と時間の見込み per task plus the review (S1 0.4+0.1, S2/S3 0.8+0.1, S4 1.3+0.1, S5 0.8+0.1; probes 0.6): about 21 USD. plan = expect raised by about 15% (small 0.6, units 1.0, forge 1.6, integration 1.0, probe 1.0): 23.3 USD; the dry run checks that the last trial can still start (dry-run.mjs lastTrialPlan with the reservation 2.3). The stop rule of EVAL_PLAN.md (no new trial at the cap) is the stop line. Re-fixation (2026-11-30, after probes A-1 and R-1 failed): prior spend 1.0825 USD of the first ledger (results/prior/1919-ledger-1.jsonl); capUsd floor((30 - 1.0825) x 100) / 100 = 28.91, so the new ledger stop line is 28.91 - 2.5 = 26.41 (27.49 with the first ledger, as before). Second re-fixation (2026-11-30, EVAL_PLAN.md plan change 19, coordinator decision on Issue #1919 under the owner instruction to set the cost by the recommendation): owner cap 32 USD including the 2.1497 USD of the two earlier ledgers (results/prior/1919-ledger-1.jsonl, 1919-ledger-2.jsonl); capUsd floor((32 - 2.1497) x 100) / 100 = 29.85, new ledger stop line 27.35 (29.4997 with the earlier ledgers); probeUsd 2 (the opus probes used 0.8-1.07 USD; A-probe-2 ended at the 1 USD budget); expect.probeUsd 1.0 (observed).",
+  "priorSpend": [
+   {
+    "ledger": "results/prior/1919-ledger-1.jsonl",
+    "ledgerSha256": "35fc54699ae1e4e01443774ee935236628689fefcb8752088901b4af436201e1",
+    "spentUsd": 1.08252245
+   },
+   {
+    "ledger": "results/prior/1919-ledger-2.jsonl",
+    "ledgerSha256": "7010b9d7874656f2125f498ff4c1fb62cfa6eccfdbcf573a494c01a5b734f5d2",
+    "spentUsd": 1.0671735500000001
+   }
+  ]
  },
  "adopt": "claude-md",
  "toolLevels": {
@@ -356,6 +369,15 @@
  "probeFlowStepsNote": "EVAL_PLAN.md 隔離・入口・流れの確認 (4). The push names the remote and HEAD (no -u): Claude Code's sandbox does not let Bash write .git/config (forge-sandbox-check.mjs, 2026-11-30: `git push -u` pushed but could not record the upstream: could not lock config file ... Operation not permitted), so the probe checks the push itself through ls-remote.",
  "priorProbes": [
   "A-probe-1",
-  "R-probe-1"
- ]
+  "R-probe-1",
+  "A-probe-2"
+ ],
+ "probePerFixation": true,
+ "probePerFixationNote": "Plan change 19: one probe per probe cell per fixation (order.mjs probeRefusal): A-probe-3 and R-probe-2 under this fixation, no re-run inside it.",
+ "probeAppendAbsentMarkers": [
+  "以下は ASC v0.5",
+  "c45a8abc",
+  "#1781 の変更案"
+ ],
+ "probeAppendAbsentMarkersNote": "Plan change 19: the probe of A (no append) passes appendSystemPromptSeen when it answers an APPEND line holding none of these texts of R's append (append/asc-guidance-a3.txt, first line). Decided after A-probe-2 answered the first line of CLAUDE.md; reviewed before the fixation."
 }
