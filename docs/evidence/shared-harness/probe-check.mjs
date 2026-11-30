@@ -506,6 +506,8 @@ export function hookEventsOf(trace) {
 // The model may or may not prefix each subject with an abbreviated commit id; only the subjects are compared.
 export const gitSubjects = (line) => [...new Set(String(line ?? '').split('|').map((x) => x.trim().replace(/^[0-9a-f]{7,40}\s+/, '').trim()).filter(Boolean))].sort();
 
+export const INSTALL_SUBJECT = 'Install ASC';
+
 export function compareProbes(results, {drop = null, conds = loadRawConditions()} = {}) {
   // #1820: the probe cells differ in their tools level by design (each probe is checked against its level), so tools is
   // not compared; every other session fact must be the same.
@@ -515,8 +517,14 @@ export function compareProbes(results, {drop = null, conds = loadRawConditions()
   const isDropped = (r) => Boolean(drop) && conds.cells[r.condition]?.tools === drop;
   const kept = results.filter((r) => !isDropped(r));
   const keys = ['nonAscSkills', 'builtinPlugins', 'gitLine', 'model'];
-  const norm1 = (r, k) => (k === 'gitLine' ? gitSubjects(r[k]) : ['nonAscSkills', 'tools', 'builtinPlugins'].includes(k) ? [...(r[k] ?? [])].sort() : r[k]);
+  // #1932 probe compare: a cell without ASC (source "none") has no install commit (make-fixture.mjs "Install ASC"), so
+  // when the probes mix cells with and without ASC that one subject is left out of every gitLine; all others must match.
+  const mixed = kept.some((r) => conds.cells[r.condition]?.source === 'none') && kept.some((r) => conds.cells[r.condition]?.source !== 'none');
+  const subjects = (line) => gitSubjects(line).filter((x) => !(mixed && x === INSTALL_SUBJECT));
+  const norm1 = (r, k) => (k === 'gitLine' ? subjects(r[k]) : ['nonAscSkills', 'tools', 'builtinPlugins'].includes(k) ? [...(r[k] ?? [])].sort() : r[k]);
   const differ = keys.filter((k) => new Set(kept.map((r) => JSON.stringify(norm1(r, k)))).size > 1);
+  // Review Low 1: when mixed, a cell with ASC must name the install commit and a cell without ASC must not.
+  if (mixed && kept.some((r) => gitSubjects(r.gitLine).includes(INSTALL_SUBJECT) !== (conds.cells[r.condition]?.source !== 'none'))) differ.push('gitLineInstall');
   // Review M1 (a): no over-budget line in either, or the same over-budget state and the same omitted ASC Skills.
   if (new Set(kept.map((r) => JSON.stringify(listingState(r.skillListing ?? null)))).size > 1) differ.push('skillListing');
   if (new Set(kept.map((r) => JSON.stringify([...(r.ascOmitted ?? [])].sort()))).size > 1) differ.push('ascOmitted');

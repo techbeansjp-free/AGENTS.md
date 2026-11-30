@@ -604,3 +604,19 @@ test('probe: in a cell without ASC the steps that run the ASC CLI must fail with
     ownerLines: [], ownerSkills: [], markerPaths: ['/a', '/b'], tokens: ['t1', 't2'], realHome: '/h', repoRoot: '/r', hostInstallDir: null, installProblems: [], sentinels: {}, conditionsOverride: P}).checks;
   assert.deepEqual([n.ascListed.pass, n.descriptionsInContext.pass], [false, false]);
 });
+
+test('probe compare: with a cell without ASC the install commit subject is left out of gitLine; any other difference still differs', async () => {
+  const PC = await import('../probe-check.mjs');
+  const r = (condition, gitLine) => ({condition, pass: true, nonAscSkills: ['a'], builtinPlugins: [], gitLine, model: 'm', skillListing: {overBudget: false}, ascOmitted: [], checks: {}});
+  const ok = PC.compareProbes([r('N', 'Update project files | Install ASC | initial'), r('L', 'Update project files | Install ASC | initial'), r('O', 'Update project files | initial')], {conds: P});
+  assert.deepEqual([ok.pass, ok.differ], [true, []]);
+  assert.deepEqual(PC.compareProbes([r('N', 'Update project files | Install ASC | initial'), r('O', 'Other | initial')], {conds: P}).differ, ['gitLine']);
+  // Unchanged without a cell without ASC: the install subject is compared.
+  assert.deepEqual(PC.compareProbes([r('N', 'Update project files | Install ASC | initial'), r('L', 'Update project files | initial')], {conds: P}).differ, ['gitLine']);
+  assert.deepEqual(PC.compareProbes([r('N', 'abc1234 Update project files | def5678 Install ASC | 0123456 initial'), r('O', 'Update project files | initial')], {conds: P}).differ, [], 'commit ids are left out');
+  assert.deepEqual(PC.compareProbes([r('N', 'Update project files | initial'), r('O', 'Update project files | initial')], {conds: P}).differ, ['gitLineInstall'], 'an ASC cell without the install commit');
+  assert.deepEqual(PC.compareProbes([r('N', 'Update project files | Install ASC | initial'), r('O', 'Update project files | Install ASC | initial')], {conds: P}).differ, ['gitLineInstall'], 'O with an install commit');
+  assert.deepEqual(PC.compareProbes([r('O', 'Update project files | initial'), r('O', 'Update project files | Install ASC | initial')], {conds: P}).differ, ['gitLine'], 'O alone: compared as before');
+  assert.equal(PC.INSTALL_SUBJECT, 'Install ASC');
+  assert.match(fs.readFileSync(path.join(T, '../make-fixture.mjs'), 'utf8'), /'commit', '-q', '-m', 'Install ASC'/);
+});
