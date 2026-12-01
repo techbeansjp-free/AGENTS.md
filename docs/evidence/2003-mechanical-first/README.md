@@ -13,7 +13,7 @@ node docs/evidence/2003-mechanical-first/collect.mjs . --hook <repo-root>/.claud
 # --sentences を足すと、抽出した文の全文（file・行）も出す
 ```
 
-集めたもの（上のcommitで実行）：
+集めたもの（このPRの変更を含む作業treeで実行。実行したcommitは下の「件数の再現」）：
 
 | 材料 | 件数 | 内容 |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ node docs/evidence/2003-mechanical-first/collect.mjs . --hook <repo-root>/.claud
 | CIのjob | 7 | `.github/workflows/`の5 file |
 | test file | 79 | `test/test_*.mjs` |
 | hookの拒否の規則 | 5 | `.claude/hooks/asc-guard.mjs`（gitignore。このrepositoryの開発者の環境だけにあり、利用者には届かない） |
-| 判定を表す文の候補 | 691 | `skills/`の46 file・AGENTS.md・利用案内・`docs/PROJECT_MANAGEMENT.md`・`docs/development.md`・`docs/evidence/README.md`。内訳は`skills/asc`が188、目的別Skillが442、開発運用・入口が61 |
+| 判定を表す文の候補 | 692 | `skills/`の46 file・AGENTS.md・利用案内・`docs/PROJECT_MANAGEMENT.md`・`docs/development.md`・`docs/evidence/README.md`。内訳は`skills/asc`が188、目的別Skillが442、開発運用・入口が62 |
 
 文の候補は「照合・確かめ・判定・一致・失敗」等の語の一致で拾ったもので、判定の網羅や意味を確定しない。分類（下の表）だけを推論で行った。同じ判定を述べる複数の文は1つの判定にまとめた。目的別Skillの判定は、利用者のprojectについての判断（設計・見積・移行等）が中心なので、Skillごとにまとめ、機械で決められる部分だけを分けて挙げた。
 
@@ -52,10 +52,10 @@ node docs/evidence/2003-mechanical-first/collect.mjs . --hook <repo-root>/.claud
 | A12 | merge直前：独立レビューと是正の対象HEADがPRのHEADと一致するか | 同上 | 候補（K1） | `host-session`の記録のHEADとPRの`headRefOid`は観測できる |
 | A13 | merge直前：未解決threadが無いか（ページング・`totalCount`の照合） | 同上 | 候補（K1） | 定型の1行の`gh api graphql`をAgentが実行し、ページングと件数の照合を手で行っている（`test_asc_review_thread_check.mjs`は文の形だけを検査） |
 | A14 | merge直前：PRのbaseが実際のマージ先か | 同上、post-merge.md | 候補（K1） | `baseRefName`は観測できる |
-| A15 | merge直前：記録した「常に許可」の取消しの検索 | SKILL.md「許可されたmerge」 | 機械化済み（実行は手） | 定型行`asc-merge-grant-revoked`の`gh search`（`test_asc_revocation_search.mjs`が形を固定）。実行と結果の読取りはAgentが行うのでK1に含める |
+| A15 | merge直前：記録した「常に許可」の取消しの検索 | SKILL.md「許可されたmerge」 | 候補（K1） | 定型行`asc-merge-grant-revoked`の`gh search`の文字列は`test_asc_revocation_search.mjs`が固定するが、実行と結果の読取りはAgentが手で行う（A13と同じ形） |
 | A16 | 会話の中の許可・取消しの発言の照合、許可の段階と範囲 | SKILL.md「許可されたmerge」 | 推論が必要 | 入力が自然言語の発言。機械化を理由に許可の条件を弱めない（#2003の禁止） |
 | A17 | mergeの期待HEAD拘束・`--admin`の不使用 | review.md | 機械化済み | `gh pr merge --match-head-commit`、hookの拒否（開発者の環境だけ） |
-| A18 | 外部の自動レビュー（CodeRabbit等）の本文だけの指摘（outside-diff・nitpick）の有無 | review.md「外部の自動レビュー」 | 候補（K6） | 入力：PRのreview本文。出力：本文だけの指摘の一覧。失敗：読めなければ「無い」としない。指摘の成立の判断は推論のまま。効果：見落とし（このrepoで過去に発生、memory）の防止。外部の書式に依存して壊れやすい |
+| A18 | 外部の自動レビュー（CodeRabbit等）の本文だけの指摘（outside-diff・nitpick）の有無 | review.md「外部の自動レビュー」 | 候補（K6） | 入力：PRのreview本文。出力：本文だけの指摘の一覧。失敗：読めなければ「無い」としない。指摘の成立の判断は推論のまま。効果：見落としの防止（過去にmerge後の是正が要った例：[shared-harness](../shared-harness/README.md)の節「PR #1848・#1857・#1875・#1881のCodeRabbitの本文だけの指摘の是正」）。外部の書式に依存して壊れやすい |
 | A19 | merge後：PRのMERGED状態・merge commit・マージ先の読み戻し | review.md、post-merge.md | 候補（K1） | K1の`--after-merge`等で同じ入力を読む |
 | A20 | merge後：整理してよいworktreeか（HEADがmerge済みPRのHEADの祖先、未追跡・ignored・未push・入れ子のrepoの有無） | post-merge.md | 候補（K4） | 入力：repo・PR番号。出力：worktreeごとの削除候補と保持理由（`docker-cleanup-plan`と同じ型、読取りのみ）。失敗：読めない項目があれば保持。効果：毎回のmerge後の手作業の確認を置き換える。継続中のAgent・別Issueの利用は観測できないので推論のまま |
 | A21 | merge後：Docker資源の持ち主 | post-merge.md | 機械化済み | `docker-cleanup-plan` |
@@ -67,6 +67,9 @@ node docs/evidence/2003-mechanical-first/collect.mjs . --hook <repo-root>/.claud
 | A27 | 利用者に聞く事項か（結論を左右するか）・推奨案 | SKILL.md「進め方の原則」2 | 推論が必要 | 判断者・業務の意味の判断 |
 | A28 | 並行できる作業か・委譲するか・モデルの選択 | SKILL.md「進め方の原則」3、subagent-model-selection | 推論が必要 | 難度・リスク・費用の判断。Fable・Astraの禁止の解除は利用者の発言が入力 |
 | A29 | テストを足す・変えるときの4つの問い | implementation.md | 推論が必要 | 守る機能・重複の意味の判断 |
+| A30 | merge後：マージ先のlocal branchをfast-forwardで同期してよいか（clean・local固有commit・分岐・別worktreeでのcheckout） | post-merge.md | 候補（K4） | Gitの状態で観測できる。K4の一覧に同期の可否を加える。「他の作業に使用されていない」のうち観測できない利用は推論のまま |
+| A31 | commit済み変更の許可範囲と検証結果の対応付け | implementation.md「実装と検証の実行」 | 機械化済み | `worktree-verify`（任意） |
+| A32 | compose project名が既存のものと重ならないか | implementation.md「実装と検証の実行」 | 候補（K11） | 入力：予定の名前と`docker compose ls -a`。出力：重複の有無。失敗：一覧を読めなければ重複なしとしない。効果は小（Dockerを使う作業だけ） |
 
 ## 目的別Skill（利用者に届く）
 
@@ -85,47 +88,55 @@ node docs/evidence/2003-mechanical-first/collect.mjs . --hook <repo-root>/.claud
 | # | 判定 | 所在 | 分類 | 根拠・理由 |
 | --- | --- | --- | --- | --- |
 | D1 | Issueが`Ready`か`Backlog`か（開いている依存が無く、判断者待ちが無い）と並び順 | `docs/PROJECT_MANAGEMENT.md` | 候補（K2） | **観測1**。依存が本文の文章にしか無く、進行役が11件の本文を読んで推論で決めた。依存がGitHubの依存関係に登録されていれば、開いている依存の有無は観測できる。並び順の優先度は推論のまま |
-| D2 | closeしたIssueのStatusが`Done`か | 同上 | 候補（K2） | **観測2**。#1933がclose済みで`In progress`のまま。入力：Project #8の項目とIssueの状態。原因の調査はしない |
+| D2 | closeしたIssueのStatusが`Done`か（Projectの状態の更新後の読み戻しを含む） | 同上 | 候補（K2） | **観測2**。#1933がclose済みで`In progress`のまま。入力：Project #8の項目とIssueの状態。原因の調査はしない |
 | D3 | 依存の文章とGitHubの依存関係の登録が食い違うか | Issue本文、tracker-issue-writing | 候補（K2の付属） | 本文の「先に終わる必要のある課題」の`#N`と`blocked by`の差は文字列で拾えるが、依存かどうかの意味は推論。警告の一覧に限り、確定に使わない |
-| D4 | merge直前の確認（必須CI・レビューの対象HEAD・未解決thread・base・取消しの検索） | review.md、memory | 候補（K1） | **観測3**。A11〜A15と同じ。開発でも利用者でも同じCLIを使う |
+| D4 | merge直前の確認（必須CI・レビューの対象HEAD・未解決thread・base・取消しの検索） | review.md「許可されたmergeの直前」 | 候補（K1。A11〜A15と同じ判定なので件数に数えない） | **観測3**。開発でも利用者でも同じCLIを使う |
 | D5 | 評価・調査の冒頭の版の固定（main完全SHA・配布版・tarball digest・Hostの版）と関連Issueの状態 | 各評価のEVAL_PLAN・README | 候補（K3） | **観測4**。各担当が毎回集めている |
 | D6 | 評価の固定・判定・台帳 | `docs/evidence/shared-harness` | 機械化済み | `fixation.mjs`・`judge.mjs`・`ledger.mjs` |
 | D7 | 評価の結論（採否・未判定） | 評価記録、memory | 推論が必要 | 層3の判断（Fable・Codexの協議、owner） |
 | D8 | 評価記録の一覧に行があるか | `docs/evidence/README.md` | 機械化済み | `npm test`（`test_evidence_index.mjs`） |
-| D9 | `skills/asc/SKILL.md`の毎回読む部分のbyte数の前後と上限 | `ASC-DOGFOOD-EVALUATION-RECORD-001` | 候補（K5） | 規則はPRに前後のbyteを書き上限を決めるとするが、上限を検査するtestが無い（このPRで確かめた）。入力：SKILL.md。出力：byte数と上限の比較。上限の値はownerが決める |
+| D9 | `skills/asc/SKILL.md`の毎回読む部分のbyte数の前後と上限 | `ASC-DOGFOOD-EVALUATION-RECORD-001` | 候補（K5） | 規則はPRに前後のbyteを書き変更ごとの上限を決めるとするが、全体の上限を検査するtestが無い（このPRで確かめた）。入力：SKILL.md。出力：byte数と上限の比較。全体の上限の値はownerが決める |
 | D10 | PR本文の必須記録（配布物影響の節・byteの前後）の有無 | `ASC-DOGFOOD-DISTRIBUTION-IMPACT-001`等 | 候補（K10） | 節の有無は観測できるが、中身の正しさはレビュー。#1969と重なる可能性 |
 | D11 | 配布一覧・manifest・npm収録対象の一致、品質の契約の版 | `docs/development.md` | 機械化済み | `prepack`・`package:check`・`trusted-quality` |
 | D12 | releaseのtree一致・品質workflowの成功・添付物の照合 | `docs/development.md` | 機械化済み | `release.yml` |
-| D13 | 新しいworktreeの場所・`isolation:"worktree"`・`EnterWorktree`の不使用 | memory、AGENTS.md | 機械化済み | hookの拒否（開発者の環境だけ） |
-| D14 | ASCを毎セッション・毎サブエージェントで使う | memory | 機械化済み | SessionStart・SubagentStartのhook |
-| D15 | Projectの状態の更新後の読み戻し | `docs/PROJECT_MANAGEMENT.md` | 候補（K2） | D2と同じ入力で検出できる |
-| D16 | token・時間の記録 | memory | 候補外（重なり） | 観測はHostの記録で可能。開発基盤の計測として#1969・#1987で扱う |
+| D13 | 新しいworktreeの場所・`isolation:"worktree"`・`EnterWorktree`の不使用 | AGENTS.md、SKILL.md冒頭 | 機械化済み | `.claude/settings.json`のPreToolUseのhook（gitignore。開発者の環境だけ） |
+| D14 | ASCを毎セッション・毎サブエージェントで使う | AGENTS.md | 機械化済み | `.claude/settings.json`のSessionStart・SubagentStartのhook（gitignore。開発者の環境だけ） |
+| D16 | token・時間の記録 | #2003の目的、`ASC-DOGFOOD-EVALUATION-RECORD-001` | 候補外（重なり） | 観測はHostの記録で可能。開発基盤の計測として#1969・#1987で扱う |
 
 ## 件数
 
 | 分類 | 件数 | 判定 |
 | --- | --- | --- |
-| 機械化済み | 18 | A1〜A3、A6〜A8、A15、A17、A21、A25、A26、P1、D6、D8、D11〜D14 |
-| 機械化の候補 | 17 | A4、A11〜A14、A18〜A20、A24、D1〜D5、D9、D10、D15（候補としてはK1〜K10の10件にまとまる） |
+| 機械化済み | 18 | A1〜A3、A6〜A8、A17、A21、A25、A26、A31、P1、D6、D8、D11〜D14 |
+| 機械化の候補 | 18 | A4、A11〜A15、A18〜A20、A24、A30、A32、D1〜D3、D5、D9、D10 |
 | 推論が必要 | 16 | A5、A9、A10、A16、A22、A23、A27〜A29、P2〜P7、D7 |
 | 候補外（他Issueで扱う） | 1 | D16 |
 
-A15は形が機械化済みで実行の手作業がK1に入る。A10・A22・P5・P6は推論が本体で、観測できる部分だけを候補へ回した。
+D4（観測3）はA11〜A15と同じ判定なので件数に数えない。候補18件はK1〜K8・K10・K11の10件にまとまる。K9は「推論が必要」に分類したA22のうち観測できる部分である。A10・A22・P5・P6は推論が本体で、観測できる部分だけを候補へ回した。
 
-## 候補（K1〜K10）
+## 候補（K1〜K11）
 
 | 候補 | 判定 | 入口 | 入力 → 出力 | 失敗時 | 見込む効果（未測定） | 重なり |
 | --- | --- | --- | --- | --- | --- | --- |
 | K1 | merge直前・直後の確認をまとめる（A11〜A15、A19、A10の関連付けの有無） | 配布CLIのsubcommand（例`merge-check <PR> --head <完全HEAD>`） | PR・期待HEAD・レビューの記録 → 項目ごとの成功／不足／読めない | 1項目でも成功でなければ非0で終了し、読めない項目を「無い」としない | mergeごとの5〜6回の`gh`呼出しと手順の再読込み、ページング・件数・HEADの照合の誤りを減らす | なし（#1987の構造の最適化とは独立） |
 | K2 | Projectの状態の食い違いとReadyの候補（D1〜D3、D15） | 開発運用のscript（Projectはこのrepoの運用） | Project #8の項目・Issueの状態・依存関係 → close済みで`Done`でない、開いている依存があるのに`Ready`、依存の無い`Backlog`、本文と登録の差（警告） | API失敗・ページの欠落で非0 | 進行役が本文を読む整理の推論を置き換える | 並び順の優先度は推論のまま |
 | K3 | 評価・調査の冒頭の版の固定（D5） | `docs/evidence/shared-harness`のscript | 関連Issueの一覧 → main完全SHA・`version`・`npm pack`のsha256・Hostの版・各Issueの状態 | 取得できない項目は空でなく失敗 | 各評価の冒頭の収集を置き換える | 評価の仕組み（shared-harness）。#1969と重なる可能性は小 |
-| K4 | merge後の整理の候補（A20） | 配布CLIのsubcommand（`docker-cleanup-plan`と同じ読取りのみの型） | repo・PR → worktreeごとの削除候補と保持理由 | 読めない項目があれば保持 | merge後の確認の手作業を置き換える | なし |
+| K4 | merge後の同期と整理の候補（A20・A30） | 配布CLIのsubcommand（`docker-cleanup-plan`と同じ読取りのみの型） | repo・PR → worktreeごとの削除候補と保持理由 | 読めない項目があれば保持 | merge後の確認の手作業を置き換える | なし |
 | K5 | 毎回読む部分のbyte上限（D9） | `npm test` | SKILL.md → byte数と上限の比較 | 上限を超えたら失敗 | 毎回読む量の増加を機械で止める | #1987（構造の最適化）と関連 |
 | K6 | 外部の自動レビューの本文だけの指摘の抽出（A18） | K1の付属 | PRのreview本文 → 指摘の一覧 | 読めなければ「無い」としない | 見落としの防止 | 外部の書式に依存 |
 | K7 | `start`の期待値の照合（A4） | `start`のoption | 期待Issue・base → 一致／不一致 | 不一致で失敗 | 小 | なし |
 | K8 | ASCの更新のchecksum照合（A24） | 配布CLI | 版 → 一致／不一致 | 不一致・取得失敗で失敗 | 頻度が低く小 | なし |
-| K9 | Draftの解除がmergeを起動するかの観測できる部分（A22） | 配布CLI | repo・PR → auto-mergeの有無 | — | merge botの設定は推論のままで小 | なし |
+| K9 | Draftの解除がmergeを起動するかの観測できる部分（A22） | 配布CLI | repo・PR → auto-mergeの有無 | 読めなければ起動する構成として扱う（SKILL.mdの既存の扱い） | merge botの設定は推論のままで小 | なし |
 | K10 | PR本文の必須記録の有無（D10） | CI | PR本文 → 節の有無 | 節が無ければ失敗 | 記録漏れの防止。中身はレビュー | #1969 |
+| K11 | compose project名の重複（A32） | 配布CLI（`docker-cleanup-plan`の付属等） | 予定の名前 → 重複の有無 | 一覧を読めなければ重複なしとしない | 小 | なし |
+
+## 毎回読む部分の増加（完了の基準1）
+
+`skills/asc/SKILL.md`は34981 byteから35459 byteへ、478 byte増えた（「進め方の原則」の1に足した2文）。`ASC-DOGFOOD-EVALUATION-RECORD-001`の上限は、この変更について**500 byte**と決めた。理由：#2003の完了の基準1が求める3つの要素（観測できる判定は機械で決める、推論は機械で決められない部分に使う、失敗・設定欠落・空を成功とみなさない）を1〜2文で書く最小の長さで、例示（状態・依存・版・HEAD・CI結果・定型の照合）と推論を使う部分の例示を除くと要素の境界が読み手に伝わらないため。詳細（既存の判定を先に使う、意味的な判断と許可の条件を置き換え・弱めない、無いときの扱い）は条件付きで読む`references/implementation.md`の節「機械で決める判定」に置いた。`skills/asc/SKILL.md`全体の上限を検査するtestは無く、その上限の値はK5としてownerの判断に回す。
+
+## 件数の再現
+
+上の「集めたもの」の件数は、このPRの最終commitで`collect.mjs`を実行した値である（CLIのsubcommand 26、npm scripts 9、CIのjob 7、test file 79、hookの拒否の規則5、文の候補692）。文の候補の数は、対象の文書が変わると変わる（このPRで足した文も含む）。
 
 ## 限界
 

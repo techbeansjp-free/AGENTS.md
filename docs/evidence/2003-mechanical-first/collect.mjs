@@ -3,7 +3,7 @@
 // 使い方: node docs/evidence/2003-mechanical-first/collect.mjs [<repo-root>] [--hook <asc-guard.mjs>] [--sentences]
 // 文の抽出は動詞の文字列一致による候補の列挙であり、判定の網羅や意味の分類を確定しない。
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';
-const args=process.argv.slice(2),flag=n=>{const i=args.indexOf(n);return i<0?undefined:args.splice(i,2)[1];};
+const args=process.argv.slice(2),flag=n=>{const i=args.indexOf(n);if(i<0)return undefined;const v=args.splice(i,2)[1];if(!v||v.startsWith('--'))throw new Error(`${n} needs a value`);return v;};
 const hook=flag('--hook'),sentencesWanted=args.includes('--sentences'),root=path.resolve(args.find(a=>!a.startsWith('--'))??'.');
 const git=(...a)=>{const p=spawnSync('git',['-C',root,...a],{encoding:'utf8'});if(p.status!==0)throw new Error(`git ${a.join(' ')}: ${p.stderr}`);return p.stdout;};
 const verb=/(照合|確かめ|確認する|確認し|判定|検索|一致|食い違|有無|揃って|成功|失敗)/;
@@ -26,5 +26,7 @@ if(hook){const t=fs.readFileSync(hook,'utf8');hookRules=[...t.matchAll(/deny\('(
 const out={schema:'asc-2003-judgement-sources/v1',head:git('rev-parse','HEAD').trim(),commands,npmScripts:Object.keys(pkg.scripts),workflows,testFiles:tests.length,hookRules,
  sentenceCount:sentences.length,perFile};
 if(sentencesWanted)out.sentences=sentences;
-if(!commands.length||!sentences.length||!tests.length)throw new Error('empty source: refusing to report an empty inventory');
+const empty=[['commands',commands.length],['sentences',sentences.length],['testFiles',tests.length],['npmScripts',out.npmScripts.length],['workflows',workflows.length],
+ ...workflows.map(w=>[`jobs of ${w.file}`,w.jobs.length]),...(hook?[['hookRules',hookRules.length]]:[])].filter(([,n])=>!n).map(([k])=>k);
+if(empty.length)throw new Error(`empty source (${empty.join(', ')}): refusing to report an empty inventory`);
 console.log(JSON.stringify(out,null,1));
