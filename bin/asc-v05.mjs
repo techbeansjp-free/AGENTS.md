@@ -2,7 +2,6 @@
 import {saveJsonOutside,saveVerification} from '../src/verification-output.mjs';
 import {planDockerCleanup} from '../src/docker-cleanup-plan.mjs';
 import {resumeContext,hookDirectory,readHookInput} from '../src/resume-context.mjs';
-import {mergeGuardHook} from '../src/merge-guard.mjs';
 import {checkSpecs} from '../src/spec-check.mjs';
 import {startWorktree,verifyWorktree} from '../src/worktree-execution.mjs';
 import {projectAssets,uninstallProjectAssets} from '../src/project-assets.mjs';
@@ -50,7 +49,6 @@ try {
     'worktree-create':'worktree-create <repo-root> <issue> <type> <slug> <base>\n既存Git checkoutのrootを指定します（.worktrees自体ではありません）。その配下の.worktreesへ専用worktreeを作成します。type: feature|fix|refactor|test|docs|chore。baseは明示指定し、既存branch・作業場所は上書きしません。',
     'worktree-verify':'worktree-verify <worktree> <base> <owner-contract.json> [--output <external-result.json>]\n現在のHost権限で検証します。repo外のowner契約にintent・allowedPaths・commands（argv配列の配列）を指定します。検証失敗はexit 2。',
     'docker-cleanup-plan':'docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>]\nmerge後の整理で、そのworktreeのDocker資源の削除候補と保持理由を読取り専用で一覧します。削除・down・停止は行わず、出力は削除許可ではありません。--project省略時はdirectory名をcomposeの規則で正規化、--label省略時はasc.worktree=<worktreeの実path>。Dockerが使えなければexit 1。',
-    'merge-guard':'merge-guard --hook\nClaude CodeのPreToolUse・PostToolUse（matcher Bash）に登録する任意のhookです。PR mergeの命令（gh pr merge）が、--match-head-commitの値がPRの現在のHEADと一致し、未解決threadが0件の場合だけ通します。確かめられない書き方・確認の失敗は理由を示して止めます。mergeの後は、同期と整理の命令を文脈へ渡します（実行しません）。許可（allow）は返さず、Hostの権限設定を広げません。',
     'resume-context':'resume-context [<directory>] | resume-context --hook\ncompaction後・新しいContextの開始時に、repositoryのworktree・branch・HEAD・未commit件数を短い文で表示します（読取りのみ・ネットワークなし）。--hookはHostのSessionStart hookの入力JSONのcwdを使い、入力の読取りを含めて全体を約10秒で打ち切り、読取りに失敗しても終了コード0で一文を返します。',
     'spec-check':'spec-check <specs-directory> [--table <guide.md>]\n任意の検査です。品質保証範囲から参照するIDが置き場の表の正本に実在するかと、同じIDの行に同じ値が複数の文書で書かれていないかを読取り専用で調べます（仕様書は書き換えません）。表は既定で<specs-directory>/00_利用案内.md、文書は<specs-directory>/details/。検出があればexit 2。',
     uninstall:'uninstall <project-directory> [--apply]\n既定は撤去候補の表示のみ。--applyで正常な記録と配布時hashから所有を確認できた未編集資産・Host入口・管理記録を撤去します。競合があれば全体を停止し、利用者のfile・directory・設定・npm prefixは保持します。',
@@ -76,8 +74,6 @@ try {
       worktreeのDocker資源の削除候補と保持理由を読取り専用で一覧（削除しない・削除許可ではない）
   resume-context [<directory>] | resume-context --hook
       compaction後・新しいContextで、repositoryの現在地を短い文で表示（読取りのみ・SessionStart hook用）
-  merge-guard --hook
-      任意のClaude Code hook。merge前に期待HEADと未解決threadを確かめ、merge後の同期と整理の命令を文脈へ渡す（merge・削除はしない）
   spec-check <specs-directory> [--table <guide.md>]
       任意。仕様書の品質保証範囲の参照切れと同じ値の二重記載を読取り専用で検査（書き換えない）
 明示選択のsnapshot実行:
@@ -129,12 +125,6 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     const started=Date.now();
     try{const input=await readHookInput(process.stdin);console.log(resumeContext(hookDirectory(input),{deadline:Math.max(1000,10000-(Date.now()-started))}));}
     catch(error){console.log(`ASC: 現在地を読めなかった（${String(error?.message??error).slice(0,200)}）。git worktree listとIssue・PRで確かめてから続ける。`);}
-  } else if(command==='merge-guard'&&args.length===1&&args[0]==='--hook'){
-    // Fail closed: anything unexpected holds the command with a reason instead of letting an unchecked merge through.
-    let output;
-    try{output=mergeGuardHook(await readHookInput(process.stdin,{maxBytes:4*1024*1024}));}
-    catch(error){output={hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:`ASC merge-guard: the check failed (${String(error?.message??error).slice(0,200)}), so the command is held.`}};}
-    if(output)console.log(JSON.stringify(output));
   } else if(command==='resume-context'&&args.length<=1&&!args[0]?.startsWith('-')){
     console.log(resumeContext(path.resolve(args[0]??process.cwd())));
   } else if(command==='spec-check'&&(args.length===1||(args.length===3&&args[1]==='--table'))){
@@ -209,10 +199,10 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     if(!(command==='review'?result.status==='reviewed-candidate':['draft-ci-passed','proposed'].includes(result.status)))process.exitCode=2;
   } else if (command==='capabilities'   && args.length===0) {
     console.log(JSON.stringify({schema:'asc-v05-capabilities/v1',releaseReady:true,releaseTarget:'native-linux',publishAuthorized:false,
-      defaultExecution:'current-host-worktree',snapshotRequiresExplicitSelection:true,commands:['start','host-session','worktree-verify','docker-cleanup-plan','resume-context','merge-guard','spec-check','probe-native','project-assets','uninstall','worktree-create','assets-inspect','migration-inspect','migration-prepare','migration-stage','migration-rollback','approval-verify','plan','goal-plan','goal-propose','restart-goal','run-adaptive','run','review','run-goal','run-issues','capabilities'],
+      defaultExecution:'current-host-worktree',snapshotRequiresExplicitSelection:true,commands:['start','host-session','worktree-verify','docker-cleanup-plan','resume-context','spec-check','probe-native','project-assets','uninstall','worktree-create','assets-inspect','migration-inspect','migration-prepare','migration-stage','migration-rollback','approval-verify','plan','goal-plan','goal-propose','restart-goal','run-adaptive','run','review','run-goal','run-issues','capabilities'],
       execution:'current-host-worktree',executionBackends:['current-host-worktree','current-host-directory','owner-selected-host','linux-runner'],host:executionHost(),legacyFallback:false}));
   } else {
-    throw Error('Usage: asc-v05 uninstall <project-directory> [--apply] | --version | start <project-directory> | worktree-verify <worktree> <base> <owner-contract.json> [--output <external-result.json>] | worktree-create <repo-root> <issue> <type> <slug> <base> | docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>] | resume-context [<directory>] | resume-context --hook | merge-guard --hook | spec-check <specs-directory> [--table <guide.md>] | assets-inspect <owner-assets> | migration-inspect <root> | migration-prepare <source> <new-location> | migration-stage <source> <new-location> <external-owner-plan> | migration-rollback <location> | approval-verify < trusted-input.json | plan <root> <base> <external-owner-contract> | run --snapshot <external-owner-request.json> | review --snapshot <external-owner-request.json> | restart-goal --snapshot <external-owner-request.json> | run-adaptive --snapshot <external-owner-request.json> | goal-propose --snapshot <external-owner-request.json> | goal-plan <owner-plan.json> | run-goal --snapshot <external-owner-request.json> | run-issues --snapshot <external-owner-issue-request.json> | capabilities');
+    throw Error('Usage: asc-v05 uninstall <project-directory> [--apply] | --version | start <project-directory> | worktree-verify <worktree> <base> <owner-contract.json> [--output <external-result.json>] | worktree-create <repo-root> <issue> <type> <slug> <base> | docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>] | resume-context [<directory>] | resume-context --hook | spec-check <specs-directory> [--table <guide.md>] | assets-inspect <owner-assets> | migration-inspect <root> | migration-prepare <source> <new-location> | migration-stage <source> <new-location> <external-owner-plan> | migration-rollback <location> | approval-verify < trusted-input.json | plan <root> <base> <external-owner-contract> | run --snapshot <external-owner-request.json> | review --snapshot <external-owner-request.json> | restart-goal --snapshot <external-owner-request.json> | run-adaptive --snapshot <external-owner-request.json> | goal-propose --snapshot <external-owner-request.json> | goal-plan <owner-plan.json> | run-goal --snapshot <external-owner-request.json> | run-issues --snapshot <external-owner-issue-request.json> | capabilities');
   }
 } catch (e) {
   // Preserve existing controller observations without turning a failed run into success.
