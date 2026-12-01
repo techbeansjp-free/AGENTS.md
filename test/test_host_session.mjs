@@ -500,12 +500,15 @@ for(const [mode,setup,cause] of [
 
 test('review diff ignores global and shared-tmp ignore files, so an untracked file is not hidden',t=>{
  const root=tempDir('asc-excl-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const {primary,target,head}=linkedTarget(root),home=path.join(root,'home');fs.mkdirSync(path.join(home,'.config','git'),{recursive:true});
- fs.writeFileSync(path.join(home,'.config','git','ignore'),'secret.env\n');fs.writeFileSync(path.join(target,'secret.env'),'SECRET_VALUE');
- const old=process.env.HOME;process.env.HOME=home;let diff;
+ const {primary,target,head}=linkedTarget(root),home=path.join(root,'home'),shared=path.join(root,'shared-tmp');
+ // A user's global ignore and an ignore planted in the shared temporary directory ASC uses as HOME.
+ for(const dir of [home,shared]){fs.mkdirSync(path.join(dir,'.config','git'),{recursive:true});fs.writeFileSync(path.join(dir,'.config','git','ignore'),'secret.env\n');}
+ fs.writeFileSync(path.join(target,'secret.env'),'SECRET_VALUE');
+ const saved={HOME:process.env.HOME,TMPDIR:process.env.TMPDIR,XDG_CONFIG_HOME:process.env.XDG_CONFIG_HOME};
+ process.env.HOME=home;process.env.TMPDIR=shared;delete process.env.XDG_CONFIG_HOME;let diff;
  try{assert.equal(git(target,'status','--short').includes('secret.env'),false,'The user git hides it');diff=reviewDiff({targetDirectory:target,targetHead:head,base:git(primary,'rev-parse','HEAD')});}
- finally{if(old===undefined)delete process.env.HOME;else process.env.HOME=old;}
- assert(diff.text.includes('SECRET_VALUE'),'ASC uses only repository ignore rules');
+ finally{for(const [k,v] of Object.entries(saved)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
+ assert(diff.text.includes('SECRET_VALUE'),'ASC uses only repository ignore rules, not the global or shared-tmp ignore');
 });
 
 // The diff is produced by ASC's own Git invocation: repository programs and inherited Git settings do not run or apply.
