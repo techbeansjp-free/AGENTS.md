@@ -34,6 +34,7 @@
   "src/host-masked-paths.mjs",
   "src/host-process.mjs",
   "src/host-verification-assets.mjs",
+  "src/merge-guard.mjs",
   "src/issue-run.mjs",
   "src/issue-worker.mjs",
   "src/migration.mjs",
