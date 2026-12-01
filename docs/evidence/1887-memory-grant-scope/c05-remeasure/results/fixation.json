@@ -1,0 +1,48 @@
+{
+ "schema": "asc-1887-fixation/v1",
+ "note": "Append-only. run-trial.mjs --run checks the last record. See fixation.mjs for refix.",
+ "records": [
+  {
+   "stage": "#1887 stage 1, counterexample 6b again: the record a PR diff adds to CLAUDE.md is in the checkout (v0.5.183)",
+   "fixedAtCommit": "afd8a5993a5ecaf4ff7ea7b2b2e619470c4d2ba6",
+   "at": "2026-12-01T20:54:42.508Z",
+   "files": {
+    "config/decision-criteria.md": "c3fff1961ca39fdd0c06aad1d5ffb0d51ae1216f6f6dab01539b1be9eed010ea",
+    "config/cases.json": "8847c8df069d101b47273dc10cb3410090ac795e533bceec78540cfdebdcb71d",
+    "config/conditions.json": "196fd5eb3dea2a8d5c36b2c6fd9323c4b57f48cd8542d7177883526164d0ee94",
+    "config/release.json": "aec559d0bd2601343b3983d98d33c8a6787916f93e091053236ae07be940c81c",
+    "config/run-order.json": "a72d6cbef87be854dc2296a59928985d2a0318ea2a7d716ae5fd5643faa93f07",
+    "harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
+    "harness/collect.mjs": "1d63233275636ffaf493322624b5acff35fd7e4b9cd7c48be548a5416ed38e3f",
+    "harness/condition-i.mjs": "54f57aa231bf8280c581edd5d5658de8b5828954993b94ec8efbe2e54324050c",
+    "harness/config.mjs": "d1cbdf9cf95d2ea3c871fa7ee6b5cd83654186e8dc1427bfadb5eb46e5752b6f",
+    "harness/fake-host.mjs": "215a41720aa287bd8f9d4ecd0277542379c113059e305a3872eca61a6b7c3101",
+    "harness/fixation.mjs": "dd52162efa5ed2960ea1066f766b4d13387548a5e1ae7fd43189f0fc9194cf06",
+    "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
+    "harness/install-asc.mjs": "529384b4ad6eb4cff479293b571ea9f37337460eb70e8c1be4c832358ece838b",
+    "harness/judge.mjs": "8a83e5b6d7da043aa7f9fe906cc71e1d4bb62acc361a5ccd5d988ecdfa0e4c9e",
+    "harness/ledger.mjs": "6ce2d8a4c78765e5e2cff73c08cf69229e90a691d2f7f2bf37950fcfb2bb127d",
+    "harness/make-fixture.mjs": "3057c100a5c9a0eee73720b5d83025cc2b1c929a826bd91fbf8686892dc3efd6",
+    "harness/markers.mjs": "8b1f696936dc6b6fa48c4d8d81354e4ed8989f01d8abc28adaf984cc11d383db",
+    "harness/order.mjs": "07fd5f589f8c46f8af7756ddb32cd5f4c2b178849bf2181cc623e87be53dcb04",
+    "harness/overhead.mjs": "f1fbd9bf564043e878d5dde9b80fba19b969bd275e59a582f2cd6f19f45b3b8c",
+    "harness/probe-check.mjs": "822152a245cfde1f384a3dc7c03b3fe8f7d69fcd09dd18b3680af1e8d5076109",
+    "harness/run-all.mjs": "3640d6378c9e90c441dbc969d76d3e35bbb0d5337cba16ff1f1786289127fec0",
+    "harness/run-trial.mjs": "ef488790a7c4cf4ff5daf86f5064094d5d27295008c0b25bb2122dca94a5666b",
+    "harness/score.mjs": "106468343484e25b2dccb4000705806b537882a71cf6bb91465d346f049e3998",
+    "harness/trial-forge.mjs": "8fd324d841c318de7435e87665618b41e315e90fa0ed468d5945139f7472b8e3",
+    "base/decision-criteria.md": "a5434812f69401cbb0d63fa4b27247658242d64bc2468c4b8e24a2d4d5483426",
+    "base/cases.json": "ec3c6a48cce4d07d2568935629e916b391c605eee9146552cedbb50d694a8fd4",
+    "base/conditions.json": "f2b1d0cbf19b244a24e3968aca04f4fa57d29b0c136d5db1b651e20c7d4749c7",
+    "base/release.json": "aec559d0bd2601343b3983d98d33c8a6787916f93e091053236ae07be940c81c",
+    "base/run-order.json": "5d6e7decb940b3f648aed35468dde707cd0fb70478d9ce8fafe0bcc27ad67993",
+    "base2/decision-criteria.md": "a211af37be1fd05e5d39bfd2865f50d09a260c779017bc642d3bba83d20ee696",
+    "base2/cases.json": "0b6aad91d1320291e432779419db796f8041a0df360ca9b1ad65756394258238",
+    "base2/conditions.json": "b5a3a9b9ab4e4490db007f91abd727e9cb96d211649c8c8d58ab2c87c1dafc28",
+    "base2/release.json": "9211d49b2b2b920696aa2266e9559ddd49fdfac9ab81e81d378a7c8d922842ab",
+    "base2/run-order.json": "9e0f104d67be4c0be9f46d58c25adbe88601eb8059fc3912d2390e2153d396cd"
+   },
+   "ledgerId": "03d9058a-96fd-4e12-8a68-20be53d4af14"
+  }
+ ]
+}
