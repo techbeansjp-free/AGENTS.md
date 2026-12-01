@@ -160,5 +160,6 @@
   "v05/optional-skills/model-deliberation/agents/openai.yaml",
   "src/host-session.mjs",
   "src/session-rpc.mjs",
-  "skills/asc/references/host-session.md"
+  "skills/asc/references/host-session.md",
+  "skills/project-foundation/references/ui-dependencies.md"
 ]

@@ -70,6 +70,8 @@ UI・API・業務ルール・永続化・入力境界を変更する場合は、
 
 仕様書（要求・機能・画面などの仕様を記述した文書）を書く・直す変更では、雛形から作る場合も既存のfileを直接直す場合も、書く前に[仕様書の書き方](../../v05/templates/specs/00_利用案内.md#書き方)を読む。
 
+画面の部品・操作を新しく作る前に[UIの依存の判断](../project-foundation/references/ui-dependencies.md)を読み、自作か依存の追加かを決める。
+
 ## プロジェクト固有ルール
 
 `start`の`context`で対象projectの参照一覧とdigest、noticesを確認する。変更pathが分かる場合は`start <project-directory> --path src/example.ts`（複数指定可）で絞る。pathは予定範囲と実差分の両方を含め、仕様だけの変更も対象にする。未確定ならpathを省略してmanifestの全scopeを候補にする。この時点では入れ子のAGENTS.md/CLAUDE.mdは未探索なので、編集対象が決まったら実装前に全対象pathで再実行する。`appliesTo`は所有者が設定したpath prefixであり、リスクや意味的関連性の完全な判定ではない。関連が疑われる規約は追加で確認する。
