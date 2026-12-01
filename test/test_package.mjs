@@ -337,6 +337,9 @@ for(const version of [null,'0.5.0','0.5.1-rc.0'])test(`canonical ${version??'sou
  execFileSync(process.execPath,[npm,'install','--prefix',consumer,'--offline',...(version==='0.5.0'?[]:['--ignore-scripts']),'--no-audit','--no-fund',output.file],{stdio:'pipe'});
  const installed=path.join(consumer,'node_modules/agent-skill-chain'),pkg=JSON.parse(fs.readFileSync(path.join(installed,'package.json')));
  assert.equal(pkg.scripts,undefined);
+ // The distributed manifest carries no development-only fields and no ASC development records (#1984).
+ assert.equal(pkg.devDependencies,undefined);assert.equal(pkg.qualityContractVersion,undefined);
+ for(const name of ['v05/RELEASE_READINESS.json','v05/ARCHITECTURE_DECISION_0001.md','v05/ARCHITECTURE_DECISION_0002.md']){assert(!inventory.includes(name),name);assert(!fs.existsSync(path.join(installed,name)),name);}
  const skillRoot=path.join(installed,'skills/asc'),skill=fs.readFileSync(path.join(skillRoot,'SKILL.md'),'utf8');
  for(const match of skill.matchAll(/\]\(([^)]+)\)/g))assert(fs.existsSync(path.resolve(skillRoot,match[1].split('#')[0])),match[1]);
  assert.equal(path.resolve(skillRoot,'../../bin/asc-v05.mjs'),path.join(installed,'bin/asc-v05.mjs'));

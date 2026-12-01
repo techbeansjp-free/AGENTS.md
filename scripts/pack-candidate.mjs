@@ -26,7 +26,7 @@ try{
  if(!/^0\.5\.(?:0|[1-9][0-9]*)(?:-[a-z0-9.-]+)?$/.test(manifest.version))throw Error('Explicit v0.5 source version required');
  if(candidateVersion)manifest.version=candidateVersion;
  const transformedManifests={};
- delete manifest.scripts;
+ delete manifest.scripts;delete manifest.devDependencies;delete manifest.qualityContractVersion;
  manifest.files=[...Object.keys(transformedManifests),...Object.keys(sourceFiles).filter(p=>p!=='package.json'),'release-identity.json'];
  fs.writeFileSync(manifestPath,JSON.stringify(manifest,null,2)+'\n');
  fs.writeFileSync(path.join(temporary,'release-identity.json'),JSON.stringify({schema:'asc-candidate-identity/v2',status:'unapproved-candidate',sourceManifestSha256,sourceFiles,transformedManifests,distributionManifestSha256:hash(fs.readFileSync(manifestPath)),published:false},null,2)+'\n');

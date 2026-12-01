@@ -12,6 +12,6 @@ Contract digestには元Intent、受入条件、設計、リスク、検証コ�
 
 承認取得後、作業が進む前に再び期限切れとなった場合、同じ実行で署名要求を繰り返さず停止する。ownerは有効期間とIntent取得の遅延を確認し、原因を解消して新しい実行を開始する。承認条件は緩和せず、新しいscopeへの署名を取得する。この停止状態は他のIssueや次の実行には持ち越さない。
 
-過去のPython評価Controller（現行配布物には含まれない）ではhostが`SignedAuthority(nodeAbsolutePath, trustedKeys, envelope)`を渡す。`nodeAbsolutePath`はhostが選ぶ実行ファイルであり、候補のPATHから探索させない。汎用callbackは既存fixture用に残るが、それだけで実運用owner認証を実証したことにはならない。
+署名検証ではhostが`SignedAuthority(nodeAbsolutePath, trustedKeys, envelope)`を渡す。`nodeAbsolutePath`はhostが選ぶ実行ファイルであり、候補のPATHから探索させない。
 
-このadapterが証明するのは固定公開鍵の所持者による当該designの承認であり、実在人物の身元や業務上の権限ではない。鍵登録・失効・owner roleの管理はhost policyの責務。署名はmerge/release/network権限を付与しない。過去の受入試験の鍵はすべて使い捨てのdummy鍵であり、実利用者の正式承認ではない。
+このadapterが証明するのは固定公開鍵の所持者による当該designの承認であり、実在人物の身元や業務上の権限ではない。鍵登録・失効・owner roleの管理はhost policyの責務。署名はmerge/release/network権限を付与しない。

@@ -1,4 +1,4 @@
-# v0.5評価CLIの実行手順
+# v0.5の実行手順
 
 配布Skillには`asc`と、開発基盤・規約を整備・点検する[project-foundation](../skills/project-foundation/SKILL.md)があります。`project-foundation`はASCの工程から独立して使え、Codex用は`project-assets --register-skill --apply`、Claude Code用は`project-assets --register-claude-skill --apply`で全配布SkillのHost入口を配置できます。検証高速化・移行・実操作受入・監査・技術調査・実行復旧・規約検査・サブエージェントのモデル選択・作業調整・レビュー是正のSkillも選べます（[目的別一覧](../skills/README.md)）。
 
@@ -67,7 +67,7 @@ snapshot方式の `run` / `review` / `goal-propose` / `run-adaptive` / `run-goal
 CI観測は既定では時間上限を持たず、対象PR・commitに拘束されたCIの完了まで待つ。ownerが待機期限を必要とする場合だけ `delivery.ciTimeoutMilliseconds` に非負の整数（ミリ秒）を指定する。`null` または省略は無期限、`0` は一度だけ観測する。期限到達はCI失敗や合格とは別の観測終了である。OS・プロセス自体の終了や通信障害は別途起こり得る。
 
 
-以下は明示選択のLinux snapshot経路の条件。過去の要求からDraft PR/CIまでの実証は受入記録の対象commit・条件に限る。同梱のLinux Codex自動実行アダプターにはNode.js 20以上、Git、GitHub CLI、Codex CLI、bubblewrap、prlimit、稼働中のsystemd user managerとcgroup v2が必要（`browser-cgroup-v1`を選ぶ場合はsystemd 254以上）。これは全Host共通の必要条件ではない。Codex 0.153.4で検証した。macOS/Windowsのpackage・移行テストと、AgentのOS隔離対応は別である。
+以下は明示選択のLinux snapshot経路の条件。ここに挙げた環境・条件を超えた動作は保証範囲ではない。同梱のLinux Codex自動実行アダプターにはNode.js 20以上、Git、GitHub CLI、Codex CLI、bubblewrap、prlimit、稼働中のsystemd user managerとcgroup v2が必要（`browser-cgroup-v1`を選ぶ場合はsystemd 254以上）。これは全Host共通の必要条件ではない。Codex 0.153.4で検証した。macOS/Windowsのpackage・移行テストと、AgentのOS隔離対応は別である。
 
 `agent-skill-chain --help`（別名`asc-v05 --help`）で開始・再開・移行の入口と、この手順書の配布先を確認できます。引数なしも案内のみを表示し、Agent起動やGit変更は行いません。
 
@@ -91,12 +91,11 @@ pathはproject root相対、`appliesTo`はglobではなく完全一致またはd
 
 新しい設定の登録は任意。既存のproject directoryに索引設定がなければnoticeを返し、Hostが適用規約を確認する。旧project-policyは解釈・移行対象として提示し、旧版の設定エンジンを暗黙実行しない。親の統合directoryの共通規約はHostが別途確認する。専用worktreeに存在しない未追跡の共通設定を自動コピーしない。追加Agent・モデル通信・全repo走査は行わず、設定の参照と必要なfileのhash計算だけを行う。
 
-## 取り除いた機能：リポジトリの事実（#1727）
+## 旧版が作った共有ファイル
 
-v0.5.64〜v0.5.66で配布した`fact-record`・`fact-contradict`・`fact-list`と、`start`の`facts`は取り除いた。新しいAgentで効果を試験したところ、記録までたどり着く場面と、記録を使って失敗を減らす場面が確認できなかったためである（#1727）。申し送るべき環境・手順の事実は、AGENTS.mdやREADMEに書く。
+旧版が作成した、Gitの共通ディレクトリ（`git rev-parse --git-common-dir`）の`agent-skill-chain/repository-facts.json`は、現在のASCが読まないため不要で、手動で削除してよい。同じcloneのworktreeすべてで共有されているので、削除はそのすべてに反映される。commitされていないので、cloneの外には影響しない。申し送るべき環境・手順の事実は、AGENTS.mdやREADMEに書く。
 
-- 記録したファイル（Gitの共通ディレクトリ（`git rev-parse --git-common-dir`）の`agent-skill-chain/repository-facts.json`）は、ASCが読まなくなるだけで、自動では消さない。同じcloneのworktreeすべてで共有されているので、削除はそのすべてに反映される。commitされていないので、clone の外には影響しない。
-- 導入済みの`.agent-skill-chain/managed-runtime/src/repository-facts.mjs`は、通常の更新では残る（読み込まれない）。`uninstall`は既知の廃止ファイルとして扱い、未編集なら削除する。
+導入済みの`.agent-skill-chain/managed-runtime/src/repository-facts.mjs`は、通常の更新では残る（読み込まれない）。`uninstall`は既知の廃止ファイルとして扱い、未編集なら削除する。
 
 ## マージ後の後始末
 
@@ -112,11 +111,11 @@ v0.5.64〜v0.5.66で配布した`fact-record`・`fact-contradict`・`fact-list`�
 
 例: `git worktree add -b fix/123-login-message .worktrees/20261015_143000-123-login-message <base>`。専用作業先の絶対pathを`repo`に指定する。名前が衝突したら別slugを選び、既存branchの強制reset・worktree上書きを行わない。必要に応じてownerがmerge/rebaseでbase変更を取り込み、更新した要求で検証・reviewを再実行する。実装中のCLIは自動fetch・stash・reset・base更新を行わない。マージ後のHostによる同期・整理は下記の契約に従う。
 
-命名は作成時の標準であり、安全性の証拠ではない。既存worktreeの改名や時刻の鮮度を再開条件にしない。`asc-v05 worktree-create <repo-root> <issue> <type> <slug> <base>`で標準名の作業先を作成できる。`repo-root`は既存Git checkoutのrootを指定する。作成先の親`.worktrees`はCLIがその配下に用意するため、引数に`.worktrees`自体を渡さない。checkout filterやhookを実行せず、既存branch/pathは上書きしない。途中失敗した作業先は調査用に保持する。symlinkはsymlinkとして作り、submodule（gitlink）はgitのcheckoutと同じく空directoryにする（#1972）。symlinkは、tree内の他のsymlinkを順にたどって解決した先が作業先の中にある場合だけ作る。targetが絶対path、作業先の外へ出る、`.git`を通る、32回たどっても解決しない（循環）、1023 bytesを超える、移植できない要素（`\`・`:`・末尾の`.`や空白・予約されたdevice名・`~数字`）を含む、またはtreeのentryを大文字小文字・Unicode正規化だけが違う綴りで指すsymlinkは、branchも作業先も作る前に、そのpathとtargetを示して止まる。作成後にも、実際のfile systemでlinkを1つずつたどり直し、外へ出るものがあれば、またはsymlinkの作成が途中で失敗すれば、作ったsymlinkを消して止まる（作業先とbranchは調査用に残る。消せなかったsymlinkはmessageにpathを示す）。Windowsではsymlinkを含むtreeを作成前に拒否する。作業先の外を指すlinkを通した書込みは、作業先のGit差分に現れず提出の確認で見えないためである。symlinkの名前が、大文字小文字・Unicode正規化を同一視して他のentryの親directoryや他のsymlinkと重なる場合も止まる。symlinkは他のfile・directoryをすべて書いた後に作るため、作成中の書込みがlinkをたどることはない。これ以外の種類のentryは、pathとmodeを示して止まる。独自規約の作業先はownerが作成して`run`へ渡せる。実行時は名前ではなくGitの実体、変更範囲、ContractとEvidenceを検証する。独自規約や過去の名前だけを理由に正常な作業を一律拒否しない。
+命名は作成時の標準であり、安全性の証拠ではない。既存worktreeの改名や時刻の鮮度を再開条件にしない。`asc-v05 worktree-create <repo-root> <issue> <type> <slug> <base>`で標準名の作業先を作成できる。`repo-root`は既存Git checkoutのrootを指定する。作成先の親`.worktrees`はCLIがその配下に用意するため、引数に`.worktrees`自体を渡さない。checkout filterやhookを実行せず、既存branch/pathは上書きしない。途中失敗した作業先は調査用に保持する。symlinkはsymlinkとして作り、submodule（gitlink）はgitのcheckoutと同じく空directoryにする。symlinkは、tree内の他のsymlinkを順にたどって解決した先が作業先の中にある場合だけ作る。targetが絶対path、作業先の外へ出る、`.git`を通る、32回たどっても解決しない（循環）、1023 bytesを超える、移植できない要素（`\`・`:`・末尾の`.`や空白・予約されたdevice名・`~数字`）を含む、またはtreeのentryを大文字小文字・Unicode正規化だけが違う綴りで指すsymlinkは、branchも作業先も作る前に、そのpathとtargetを示して止まる。作成後にも、実際のfile systemでlinkを1つずつたどり直し、外へ出るものがあれば、またはsymlinkの作成が途中で失敗すれば、作ったsymlinkを消して止まる（作業先とbranchは調査用に残る。消せなかったsymlinkはmessageにpathを示す）。Windowsではsymlinkを含むtreeを作成前に拒否する。作業先の外を指すlinkを通した書込みは、作業先のGit差分に現れず提出の確認で見えないためである。symlinkの名前が、大文字小文字・Unicode正規化を同一視して他のentryの親directoryや他のsymlinkと重なる場合も止まる。symlinkは他のfile・directoryをすべて書いた後に作るため、作成中の書込みがlinkをたどることはない。これ以外の種類のentryは、pathとmodeを示して止まる。独自規約の作業先はownerが作成して`run`へ渡せる。実行時は名前ではなくGitの実体、変更範囲、ContractとEvidenceを検証する。独自規約や過去の名前だけを理由に正常な作業を一律拒否しない。
 
-### Codexのsandboxで作業場所を作る（#1730）
+### Codexのsandboxで作業場所を作る
 
-Codexを`workspace-write`のsandboxで起動すると、書込みを許した領域の中でも`.git`は読み取り専用になる。`worktree-create`は新しいbranchとworktreeの記録をGitの共通の管理領域（`git rev-parse --path-format=absolute --git-common-dir`の結果）に書くため、このままでは作成できない。`worktree-create`は、作成を始める前に、この領域の直下に確認用のファイルを作れるかを確かめる。作れなければ`Git metadata is not writable: <dir>`と対処を示し、終了コード1で止まる。このとき`.worktrees`もbranchも作らない。sandboxのほか、通常のファイル権限や読み取り専用のmountでも同じmessageになる。直下には書けるが、その下の`worktrees`だけを書けない場合は、次の節（#1861）の確認で同じく作成前に止まる。`refs`だけを書けない場合は、これらの確認を通り、Git自身のエラーで止まる。その場合は、作業先の`.worktrees`が残り得る。
+Codexを`workspace-write`のsandboxで起動すると、書込みを許した領域の中でも`.git`は読み取り専用になる。`worktree-create`は新しいbranchとworktreeの記録をGitの共通の管理領域（`git rev-parse --path-format=absolute --git-common-dir`の結果）に書くため、このままでは作成できない。`worktree-create`は、作成を始める前に、この領域の直下に確認用のファイルを作れるかを確かめる。作れなければ`Git metadata is not writable: <dir>`と対処を示し、終了コード1で止まる。このとき`.worktrees`もbranchも作らない。sandboxのほか、通常のファイル権限や読み取り専用のmountでも同じmessageになる。直下には書けるが、その下の`worktrees`だけを書けない場合は、次の節の確認で同じく作成前に止まる。`refs`だけを書けない場合は、これらの確認を通り、Git自身のエラーで止まる。その場合は、作業先の`.worktrees`が残り得る。
 
 Agentに作業場所の作成とcommitまで任せる場合は、Codexをrepository rootで起動し、この領域を`writable_roots`に加える。
 
@@ -129,11 +128,11 @@ codex -C <repo-root> --sandbox workspace-write -c 'sandbox_workspace_write.writa
 - 加えると、Agentはrefs・hooks・configに加えて、同じcloneのすべてのworktreeとbranchの管理情報も書き換えられる。並行して動く別の作業にも及ぶ。hooksとconfigは、後で利用者が実行するGitの操作にも影響する。信頼できる作業だけに使い、作業後に`.git/hooks`と`git config --local --list`を確認する。
 - Codexをworktreeの中で起動すると、そのworktree用の管理領域（`<git-common-dir>/worktrees/<name>`）が読み取り専用のままになり、共通の管理領域を加えてもcommitできなかった。repository rootで起動する。
 - 書込みを許さない場合、Agentは作業場所の作成もcommitもできない。それらは利用者がsandboxの外で行う。
-- 実測はmacOS・codex-cli 0.169.0の`codex sandbox`と`codex exec`で行った。LinuxとWindowsは実機がないため未確認である。ASCの同梱Codex Hostが起動するAgentの設定（#682）とは別の話である。
+- 実測はmacOS・codex-cli 0.169.0の`codex sandbox`と`codex exec`で行った。LinuxとWindowsは実機がないため未確認である。ASCの同梱Codex Hostが起動するAgentの設定とは別の話である。
 
-### Claude Codeのsandboxで作業場所を作る（#1861）
+### Claude Codeのsandboxで作業場所を作る
 
-Claude CodeのBashをsandboxの中で動かすと、`.git`の直下に新しいfileを作ることと`refs`への書込みはできるが、`config`と`<git-common-dir>/worktrees`には書けない。`git worktree add`は新しいworktreeの記録をここに作るため、sandboxの中では`worktree-create`は成功しない。`worktree-create`は、作成を始める前にこの場所へ確認用のdirectoryを作れるかを確かめる。作れなければ`Git worktree records are not writable: <dir>`と対処を示し、終了コード1で止まる。このとき`.worktrees`もbranchも作らない（この確認より前の版は、branchを作った後にGitのエラーで止まり、branchと空の`.worktrees`が残った）。
+Claude CodeのBashをsandboxの中で動かすと、`.git`の直下に新しいfileを作ることと`refs`への書込みはできるが、`config`と`<git-common-dir>/worktrees`には書けない。`git worktree add`は新しいworktreeの記録をここに作るため、sandboxの中では`worktree-create`は成功しない。`worktree-create`は、作成を始める前にこの場所へ確認用のdirectoryを作れるかを確かめる。作れなければ`Git worktree records are not writable: <dir>`と対処を示し、終了コード1で止まる。このとき`.worktrees`もbranchも作らない。
 
 Bashをsandboxの中で動かす場合の手順：
 
@@ -150,7 +149,7 @@ Bashをsandboxの中で動かす場合の手順：
 - `sandbox.filesystem.allowWrite`に`.git`や`.git/worktrees`を加えても、書込みは許されなかった（Claude Code自身の保護である）。
 - sandboxの外でコマンドを動かす設定（`excludedCommands`等）は案内しない。そのコマンドが実行するASCの本体を、sandboxの中のAgentが書き換えられるためである。
 - Agentは自分のsandboxや権限を広げない。上の手順の1は利用者が行う。
-- 実測はmacOS・Claude Code 2.1.323、試験用のHOMEで行った（モデルは呼ばず、Bash toolに1 commandずつ実行させた。`docs/evidence/1861-sandbox-worktree-create/README.md`）。LinuxとWindowsは未確認である。
+- 実測はmacOS・Claude Code 2.1.323、試験用のHOMEで行った。LinuxとWindowsは未確認である。
 
 移行や隔離実験の独立cloneを使う場合だけ、外部owner入力へ`"workspaceMode": "isolated-clone"`を明記する。未指定はworktree、未知値とrepo配下のサブディレクトリは拒否する。これはGit上の作業場所の確認であり、同時編集者がいないことの証明ではない。cloneの独立した準備はowner責務で、共有object storageの有無まではこの検査で判定しない。従来のclean状態・差分検査は継続する。内部APIを直接使うhost integrationは専用作業場所を自ら用意する。
 
@@ -198,7 +197,7 @@ Bashをsandboxの中で動かす場合の手順：
 
 runtime-binにはhostが信頼するNode実行file等を用意し、`asc-v05 assets-inspect <directory>` でdigestを取得する。共有libraryはLinux検証環境の/usr・/lib等を使う。依存物が必要なら同様に固定し、`dependencies`へ `{source,digest,target:"node_modules"}` 等を指定する。検証中のmountは読み取り専用。CLIはnpm/composer installやinstall hookを自動実行しない。
 
-許可pathは完全一致。変更数は最大500 tracked files。repo全体64MB・単一file12MB・10,000件というソース観測上限は撤廃した。worktreeと移行のファイル展開はGit blobをストリームで書き出す。runtime・依存物は各inventory最大50,000 entries・512MiB。大きなprojectを黙って切り捨てず停止する。これらの評価上限があるため、任意規模の既存projectに対応済みとはしない。
+許可pathは完全一致。変更数は最大500 tracked files。worktreeと移行のファイル展開はGit blobをストリームで書き出す。runtime・依存物は各inventory最大50,000 entries・512MiB。大きなprojectを黙って切り捨てず停止する。これらの上限があるため、任意規模の既存projectに対応済みとはしない。
 
 不明な業務判断は `unresolved` に残す。認可・移行・公開契約は `risks` に `authorization` / `data-migration` / `public-contract` を指定し、設計・固有検証・[署名承認](OWNER_APPROVAL.md)を用意する。低リスクの自己申告だけから承認を生成する機能はない。
 
@@ -214,14 +213,14 @@ runtime-binにはhostが信頼するNode実行file等を用意し、`asc-v05 ass
 
 作成するのはDraft PRのみ。PRのrepo・branch・base・HEAD・状態を確認し、そのPRに結び付いた必要CIを待つ。merge・releaseは実施しない。CIの成功は、指定oracleを超える品質やASC旧版との完全同等性の証明ではない。
 
-`asc-v05 migration-rollback <移行保存先>` は評価用の選択記録だけを旧版へ戻し、元repoと新しい候補変更を保持する。旧パッケージの再インストール、PATHの変更、設定の復元は実行しない。実際の切戻しは旧版の再導入・入口の再選択と、変更した場合だけ設定commitのrevertで行う（[移行手順](MIGRATION_PLAN.md#migration-recovery)）。旧版の承認を復元せず、必要な再検証を要求する。利用者のCLI/Skill/CI設定を本番切替する機能はまだ含まれない。
+`asc-v05 migration-rollback <移行保存先>` は移行の選択記録だけを旧版へ戻し、元repoと新しい候補変更を保持する。旧パッケージの再インストール、PATHの変更、設定の復元は実行しない。実際の切戻しは旧版の再導入・入口の再選択と、変更した場合だけ設定commitのrevertで行う（[移行手順](MIGRATION_PLAN.md#migration-recovery)）。旧版の承認を復元せず、必要な再検証を要求する。利用者のCLI/Skill/CI設定を本番切替する機能はまだ含まれない。
 
 
 ## Host対応の現在地
 
 `capabilities.host` はOS種別と実行候補かを返すが、隔離の証明ではない。通常Linuxでも各runの実検査を必須とする。WSLをLinuxと同一視しない。標準経路はOS名で拒否せず、現在のHostが提供する権限境界を使用する。snapshot経路の対応可否は選択したbackendの能力で決める。安全機能を省略するfallbackはない。
 
-中規模・大規模では2 Agentを上限としない。Work Unitの依存順実行・独立cloneでの並列実装・統合・全体レビューは評価CLIに実装されています。部分再計画や本番復旧を含む受入条件は `V05_COMPLEXITY_ACCEPTANCE.md`（評価リポジトリ）に記録し、単一fixtureでの成功を全条件の達成とは扱いません。
+中規模・大規模では2 Agentを上限としない。Work Unitの依存順実行・独立cloneでの並列実装・統合・全体レビューは実装されています。
 
 ### 文書変更の扱い（評価中）
 
@@ -280,13 +279,13 @@ owner requestの`budget`に`maxAgentCalls`と`maxElapsedSeconds`を指定でき�
 
 実装中に未確定のowner判断が判明した場合、workerは`{"status":"needs-owner","questions":["具体的な質問"]}`を返せる。Controllerは今回のworker出力をGitへ反映せず、`owner-work-required`と質問を返して停止する。snapshotは診断用に保持し、回答を新しいowner要求へ反映して再開する。repair前に存在した候補commitは保持するため、`candidateApplied:false`は今回出力の未反映のみを表す。質問やsnapshotは承認・検証Evidenceではない。通常の実装要約は引き続き承認として扱わない。
 
-Source observation has no fixed repository byte/file-count quota. Git contents are read in batches, with large blobs spooled through files. The current Controller still retains observed contents in memory; actual memory and disk capacity remain operational constraints. Symlinks, submodules, unsafe paths and case aliases remain refused in Agent snapshots; the error names the path and mode. `worktree-create` materializes symlinks that stay inside the worktree and submodules (as empty directories) instead (#1972). Host-pinned dependencies use the separate verification-assets contract. This does not yet establish arbitrary large-repository support.
+ソース観測には、リポジトリのbyte数・file数の固定上限はない。Gitの内容はまとめて読み、大きなblobはfile経由で扱う。ただし現在のControllerは観測した内容をメモリに保持するため、実際のメモリ・disk容量が運用上の制約になる。Agent snapshotでは、symlink・submodule・安全でないpath・大文字小文字だけが違う別名を引き続き拒否し、エラーにはpathとmodeを示す。`worktree-create`は、作業先の中にとどまるsymlinkとsubmodule（空directory）を作る。Hostが固定した依存物は別の検証資産の契約で扱う。任意規模の大きなrepositoryへの対応を保証するものではない。
 
-## 評価配布物の更新・差し戻し
+## 配布版の更新・差し戻し
 
 標準経路は冒頭の専用一時prefixから`project-assets`を実行し、プロジェクト内の同梱本体を更新する。snapshot ControllerのHostツール管理や任意の外部prefixを選ぶ場合も、候補worktree外に**ASC専用の新規directory**を版ごとに用意し、固定したlocal tarballを導入する。npmオプションは冒頭と同じものを使い、既存の共有prefixへinstall・uninstall・pruneしない。入口は`<asc-only-prefix>/node_modules/.bin/asc-v05`。NodeはHostが用意する。更新は新しい専用prefixを作り、差し戻しでは保持した旧tarballを別の新規専用prefixへ導入して明示的な参照先を切り替える。取得済みtarballとそのhashを保持する。全世界へのglobal installやcandidate側からの自己更新は行わない。
 
-`NODE_PACKAGE_UPGRADE_EVIDENCE.json`（非公開の評価記録。このrepository・配布物には含まれない）ではLinuxの同一prefixで2つのprivate alpha snapshotを往復し、配布37fileの一覧とbytes、npmのCLI入口、利用者file保持を確認した。公開registry、他OS、v0.4のpolicy/Skill/CI変換、実行中プロセスのhot upgradeは対象外。既存プロセス終了後に切り替え、新しい実行では現在のContractとEvidenceを再確認する。これによって旧版のレビューや承認が新しい変更に引き継がれるわけではない。
+公開registry、他OS、v0.4のpolicy/Skill/CI変換、実行中プロセスのhot upgradeは、この更新手順の対象外である。既存プロセス終了後に切り替え、新しい実行では現在のContractとEvidenceを再確認する。これによって旧版のレビューや承認が新しい変更に引き継がれるわけではない。
 
 ### Agentの寿命管理
 
@@ -302,8 +301,6 @@ Providerは呼出しごとの一時user serviceで起動し、Controller専有pi
 
 コマンドが0で終了しても、実行区間のOOM、メモリ上限到達、タスク上限拒否を検出したら不合格にする。各回の固有cgroupで記録するため、前の検証や別worktreeの拒否を引き継がない。終了時の子プロセス消滅、制限・identity、service停止とcgroup削除を確認できない場合も合格にしない。候補へcgroup管理・service manager socketは公開しない。管理者によるHost設定の一時変更まで防ぐ保証ではなく、Host管理者は信頼境界に含む。
 
-この追加経路は静的ブラウザ描画と資源超過反例を検証中であり、UI/API/DB全体の受入合格や対応OS拡大を意味しない。関連実検証は `ASC_TEST_CGROUP=1 npm test` で明示実行する。未指定時の該当skipは隔離合格と扱わない。
-
 既にownerが作成した候補の検証・独立レビューだけを実行するには、
 `asc-v05 review --snapshot /absolute/owner-request.json`を使用する。入力形式とworktree検査は`run`と共通。
 GitHubの要求を読み直す代わりに、候補外に置かれたowner要求の読込時点のContractを基準とする。
@@ -317,7 +314,7 @@ stderrのエラーと終了コード1は維持する。`status: blocked`は成�
 呼出し側は終了コードとstatusの両方を確認し、失敗した検証・Agent起動・観測usageを保存する。
 入力検査などController開始前の失敗では構造化診断がない場合もあり、欠測をゼロと扱わない。
 
-ASCが実行したGitの失敗は、`Git observation failed (exit status 128)`のように、操作の名前と失敗の種類（timeout、出力上限、起動失敗、signal、終了コード）だけを示す。Gitのstderrは、repository固有の設定値やremote URLを引用することがあり、エラー文はCLIを実行したAgentへ届くため、エラー文・イベント・`result.json`に含めない（#1734）。エラー文の操作名（例: `Delivery Git push failed`、`Base is not an ancestor of HEAD`）から該当するGitコマンドを特定し、Git自身のエラーは利用者が同じrepositoryで手元で実行して確かめる（例: `git rev-parse HEAD`、`git status`）。pushの失敗はそのまま再実行するとASCの外で送信されるため、`git push --dry-run`や`git ls-remote`で確かめる。
+ASCが実行したGitの失敗は、`Git observation failed (exit status 128)`のように、操作の名前と失敗の種類（timeout、出力上限、起動失敗、signal、終了コード）だけを示す。Gitのstderrは、repository固有の設定値やremote URLを引用することがあり、エラー文はCLIを実行したAgentへ届くため、エラー文・イベント・`result.json`に含めない。エラー文の操作名（例: `Delivery Git push failed`、`Base is not an ancestor of HEAD`）から該当するGitコマンドを特定し、Git自身のエラーは利用者が同じrepositoryで手元で実行して確かめる（例: `git rev-parse HEAD`、`git status`）。pushの失敗はそのまま再実行するとASCの外で送信されるため、`git push --dry-run`や`git ls-remote`で確かめる。
 
 Linux snapshot Controllerの検証コマンド出力には、通常経路はstdout/stderr合計、`browser-cgroup-v1`は各streamに1MiBのバッファ保護上限がある。超過時は`ASC_VERIFICATION_OUTPUT_LIMIT`で停止し、検証成功や修復対象のテスト失敗として扱わない。出力量を抑えて再実行する。これは実行時間などのowner指定予算とは別であり、現在のHostで実行する`worktree-verify`のコマンド出力にはこの上限を設けていない。
 
@@ -333,11 +330,11 @@ OwnerはContractの`verificationLimits`で検証の有限予算を指定でき�
 
 memoryBytesは検証unitごとの上限であり、Goal全体の合計上限ではない。並列検証では各unitの予算が同時に使用され得るため、ownerは並列数と合わせてHost容量に収まる値を指定する。セッション全体を予約・拒否する新しい共有状態は導入しない。
 
-### Existing tests that inspect Git
+### Gitを参照する既存テスト
 
-An owner may explicitly set `contract.verificationGit: "shallow-head"` when existing verification commands require `git ls-files`, `git show HEAD:...` or the exact target commit. The default exports source files without Git metadata. The selected mode is bound into the contract and must match across Goal units.
+既存の検証コマンドが`git ls-files`・`git show HEAD:...`・対象commitそのものを必要とする場合、ownerは`contract.verificationGit: "shallow-head"`を明示できる。既定ではGitメタデータを含めずにソースfileだけを書き出す。選んだ方式はcontractに結び付けられ、Goalの各Unitで一致している必要がある。
 
-This option reconstructs only the target commit, its trees/blobs and an index in a disposable directory. It does not copy the source Git directory, remotes, local/global configuration, hooks, credentials, branches or tags. The generated `.git` is read-only in verification. Exact commit identity preserves the commit's own author, message and signature metadata; those are not redacted. Parent history is unavailable (shallow, detached HEAD). Commands requiring historical comparisons, branch identity or index writes need a different explicit verification contract; this is not a full repository clone. Existing network/filesystem/process restrictions remain active.
+この方式は、対象commit・そのtree/blob・indexだけを使い捨てのdirectoryに再構成する。元のGit directory、remote、local/global設定、hook、認証情報、branch、tagはコピーしない。生成された`.git`は検証中は読み取り専用である。commit自身のauthor・message・署名のメタデータは、そのまま残り伏せられない。親の履歴はなく（shallow、detached HEAD）、履歴との比較・branchの識別・indexへの書込みを必要とするコマンドには別の明示的な検証contractが要る。完全なrepository cloneではない。既存のnetwork・filesystem・processの制限は引き続き有効である。
 
 ### Hostに残る生成物
 
@@ -409,12 +406,12 @@ node .agent-skill-chain/bin/asc.mjs spec-check docs/specs --table <表を置い�
 
 前回配布時の内容から変わっていない資産だけを更新する。記録にない既存ファイルは内容が配布版と同一でも採用しない。利用者が編集・削除した配布資産も、編集内容が次版と同一でも、競合を表示して一切適用しない（終了コード2）。強制上書きオプションはない。競合は利用者の編集内容を確認して解決し、再度差分を確認する。旧v0.4の同名ファイルも自動的にASC所有とみなさない。
 
-`project/`、利用者作成の仕様書、カスタム雛形、アプリコード、他worktree、Git indexは変更しない。新しい配布版からなくなった本体・本文・資料は自動削除せず`retained`に表示し、元の配布時hashを保持する。登録Hostの管理入口は例外で、配布からなくなり、配布時hashから未変更の場合だけ自動削除する。同居する利用者ファイルやディレクトリを再帰削除しない。入口の削除で空になったディレクトリはGitの適用で取り除かれる場合がある。`retained`の資産が不要なら実ファイルの差分を確認して別途削除する。適用はcommit・pushを行わない。Git管理下ではGit差分でレビューし、必要ならその変更だけを戻せる。非Gitでは実ファイルの変更内容を確認し、復元が必要な場合は利用者が保持したバックアップを使用する。
+`project/`、利用者作成の仕様書、カスタム雛形、アプリコード、他worktree、Git indexは変更しない。新しい配布版からなくなった本体・本文・資料は自動削除せず`retained`に表示し、元の配布時hashを保持する。例外は、登録Hostの管理入口と、配布から外したと配布パッケージが列挙する旧ファイルで、どちらも配布からなくなり、記録した配布時hashから未変更の場合だけ自動削除する（差分表示にも`action: "delete"`で出る。編集済みなら競合として停止し削除しない）。同居する利用者ファイルやディレクトリを再帰削除しない。入口の削除で空になったディレクトリはGitの適用で取り除かれる場合がある。`retained`の資産が不要なら実ファイルの差分を確認して別途削除する。適用はcommit・pushを行わない。Git管理下ではGit差分でレビューし、必要ならその変更だけを戻せる。非Gitでは実ファイルの変更内容を確認し、復元が必要な場合は利用者が保持したバックアップを使用する。
 
 通常の更新でも配布記録に登録したHostのSkill入口を同期する。未登録Host・AGENTS.md・Hook・権限設定は変更しない。Skillは相対参照とruntime.jsonの版を共有する。同梱本体も共有すれば別Host・clone・worktreeでのASC再導入やASC_CLI設定は不要。外部prefixを明示選択する場合だけ、版別prefixとASC_CLIを使用する。共有資産の再生成は不要。実行中のAgentや別の更新処理と同じ利用先で並行編集しない。中断・I/Oエラー時はworktreeを確認する。復元未完了のエラーでは更新前のバックアップから対象資産と記録を復元してから再度previewし、途中状態を成功と扱わない。競合を自動解消するresetは行わない。正常な別worktreeの変更だけで更新を拒否することはない。
 
 
-配布資産も前の候補へ戻す場合は、保持した旧tarballを新しい専用一時prefixへ導入してから、そのCLIで`project-assets <project-directory>`の差分を確認し、`--apply`する。利用者が編集した資産は差し戻し時も競合として停止する。本体・本文・資料のうち旧版にない資産は自動削除しない。このHost同期に対応したCLIなら、その版にない未編集の管理入口は差し戻しでも削除する。旧CLIの登録・削除挙動はその版のhelpと手順で確認する。CLIの再インストールだけでプロジェクト内の資産が戻ったとは扱わない。
+配布資産も前の候補へ戻す場合は、保持した旧tarballを新しい専用一時prefixへ導入してから、そのCLIで`project-assets <project-directory>`の差分を確認し、`--apply`する。利用者が編集した資産は差し戻し時も競合として停止する。本体・本文・資料のうち旧版にない資産は、旧版の配布から外したと列挙された旧ファイルを除き自動削除しない。このHost同期に対応したCLIなら、その版にない未編集の管理入口は差し戻しでも削除する。旧CLIの登録・削除挙動はその版のhelpと手順で確認する。CLIの再インストールだけでプロジェクト内の資産が戻ったとは扱わない。
 
 通常更新・版指定・切戻しの実行例。取得・照合済みの対象tarballを指定する。最初の`project-assets`は差分表示のみ、次の`--apply`が適用である。差分の確認だけを行う場合は`--apply`の行を省く。既存の登録Hostは記録から引き継ぐため、Hostを追加しない通常更新では登録オプションを再指定しない。
 
@@ -433,7 +430,7 @@ node .agent-skill-chain/bin/asc.mjs spec-check docs/specs --table <表を置い�
 )
 ```
 
-Linuxで2つの未公開v0.5候補を旧→新→旧とoffline導入し、配布資産の復元、固有ルール・作成済み仕様書・アプリの保持、編集済み資産での全体停止を確認した（`RELEASE_READINESS.json`の`projectAssetPackageRoundtrip`）。v0.4 runtimeへの復帰、実行中の更新、任意の設定変換を保証する試験ではない。
+v0.4 runtimeへの復帰、実行中の更新、任意の設定変換は保証しない。
 
 ### 配布資産を撤去する
 
@@ -452,7 +449,7 @@ node .agent-skill-chain/bin/asc.mjs uninstall "$PWD" --apply
 
 記録がなければ`recordPresent: false`とnoticeを返し、何も削除しない。これは孤立した旧資産まで消えたという意味ではない。同梱CLIがない状態で再確認する場合や旧CLIにuninstallがない場合は、取得・照合した新しいtarballを新規専用一時prefixへ導入し、そのCLIで対象projectの`uninstall`を実行する。再導入は通常の`project-assets`手順を使う。
 
-配布一覧から廃止された旧ファイルは、信頼済みpackageの`src/project-assets.mjs`の`retiredAssetPaths`に列挙された既知のpathだけを扱う。未知の旧資産が記録に残っていれば全体停止する。配布元は資産を廃止するreleaseで、そのexact pathをこの履歴へ追加し、利用者の固有pathは追加しない。利用者側で削除を通すために配布記録や実行packageの一覧を書き換えない。対応した信頼済み版を使用するか、保存済みの正常な配布物と照合して個別に復旧する。
+配布一覧から廃止された旧ファイルは、信頼済みpackageが既知として列挙したpathだけを扱う（通常の更新で自動削除されるのも、この列挙済みのpathだけ）。未知の旧資産が記録に残っていれば全体停止する。利用者側で削除を通すために配布記録や実行packageの一覧を書き換えない。対応した信頼済み版を使用するか、保存済みの正常な配布物と照合して個別に復旧する。
 
 検出できた削除・検証エラーでは、この処理が削除したファイルを元の内容・modeへ戻す。復元先が別の編集で変わっていれば上書きせず、復元できなかったpathをエラーへ示す。強制終了・I/O障害・同時編集すべてに対する原子性は保証しない。復元不完全の場合は残存状態を確認し、正常保存状態から対象pathだけを復元する。実行packageと正常な配布記録の信頼性が前提であり、整合するよう全面改変された状態の真正性を自動証明する機能ではない。
 
@@ -482,7 +479,7 @@ Codexではオプションを置き換える。両方指定して登録するこ
 
 `distribution.json`の`registeredHosts`にHost選択、`hostEntries`に管理入口、`files`に配布時hashを保存する。新旧どちらの記録でも、記録済みhashと既知の生成入口形式・本文の記録から所有を証明できる入口だけを管理する。パス名や`hostEntries`への列挙、任意の内容のhash一致だけでは、利用者ファイルを廃止入口として削除・更新しない。旧記録（`files`のみ）からも、この証明を満たす登録だけを引き継ぐ。入口も対応する本文も編集・欠落して所有を確認できない旧記録は競合として停止するため、更新前の正常な記録・資産を確認して復元する。ASCの管理記録にない旧入口は削除しない。保持した本体・本文の配布時hashは更新時も引き継ぐため、同名資産の再導入でも利用者編集を検出する。配布パッケージと更新前の正常な記録を所有判定の根拠として信頼する。生成形式の照合は真正性の暗号学的な証明ではなく、記録と正本が整合するよう丸ごと改変された場合まで保証しない。配置後はHostの新しいセッションでSkillの認識と参照先を確認する。ファイル配置・リンク整合性の試験は、実Hostによる自動発見や実モデルでの実行成功とは区別する。
 
-LinuxのCodex CLI 0.153.4では、通信を遮断した`app-server`の`skills/list`で、ASCの入口がrepoスコープの有効なSkillとして認識されることを確認した。同じHostプロセスから別の未登録worktreeを照会すると、そこにはASC Skillが現れない。これはローカル一覧取得の実測であり、IDE・Claudeでの認識や、モデルがSkillを選んで開発を完走することの実証ではない。対象commitと条件は`RELEASE_READINESS.json`の`projectSkillHostDiscovery`に記録する。
+LinuxのCodex CLI 0.153.4では、通信を遮断した`app-server`の`skills/list`で、ASCの入口がrepoスコープの有効なSkillとして認識されることを確認した。同じHostプロセスから別の未登録worktreeを照会すると、そこにはASC Skillが現れない。これはローカル一覧取得の実測であり、IDE・Claudeでの認識や、モデルがSkillを選んで開発を完走することの実証ではない。
 
 ## Mac・Windowsネイティブ対応の検証入口
 
@@ -500,10 +497,8 @@ Windowsでは`codex.exe`またはnpmパッケージの`bin/codex.js`を指定す
 
 `passed:true`はこの部品検査の成功だけを表す。Agentの子プロセス終了保証、検証用資産、Git検証、
 開発からDraft PRまでの実走を証明せず、`executionAuthorized:false`を返す。
-OS別の実行アダプターが完成するまで`run`の対応済み表示には使用しない。
 
-実装予定の残りは、ネイティブのAgent起動・終了管理、テスト隔離、依存資産とGitの取扱い、
-各実機での実装・独立レビュー・Draft PRの確認。公開済みAlphaやLinux受入記録をMac／Windows合格へ転用しない。
+Mac／Windows実機での、Agent起動・終了管理、テスト隔離、依存資産とGitの取扱い、開発からDraft PRまでの確認は未実施である。Linuxでの確認結果をMac／Windowsの保証へ転用しない。
 
 ## OS名で拒否しないHost実行経路
 
@@ -538,9 +533,7 @@ Host自身が操作権限、ネットワーク・秘密情報の境界、子プ�
 ASCは輸送のtimeout・出力量、要求応答の対応、対象commit・変更範囲、独立レビューと提出整合性を検証する。
 輸送プロセスの終了だけで全子孫の終了を保証したとは扱わない。
 
-Linuxでは代替Hostを用いたプロトコル試験で実Node検証と独立Contextの制御を確認。
-モデル・リモートPRはテスト用代替であり、Mac／Windows実機の開発完走や同等隔離の受入ではない。
-同梱の `bin/asc-codex-host.mjs` はCodex自身のsandboxへ委譲する。公開済みAlphaタグは変更していない。
+同梱の `bin/asc-codex-host.mjs` はCodex自身のsandboxへ委譲する。Mac／Windows実機での開発完走と同等の隔離は確認していない。
 
 
 ### 同梱Codex Hostの明示選択
@@ -559,12 +552,7 @@ VM・WSL2・systemdはこの経路の必須条件ではない。未対応sandbox
 この経路の終了管理はCodex Hostへ委譲し、ASC独自のcgroupによる子孫プロセス終了保証は提供しない。
 明示的なCPU・メモリ・ファイルサイズ制限とGit検証環境は未対応のため拒否する。依存資産はmountではなく、ownerがdigestで固定した `verificationAssets` を呼出し専用領域へコピーして提供する。元の資産は渡さず、コピーはsandbox内で読み取り専用にする。内部を指す依存物の相対symlinkは保持し、領域外リンク・追跡ソースの上書き・pinの変化は拒否する。`/runtime/` で始まる明示argvはコピー先のruntimeへ対応付ける。install hookや通信による依存追加は実行しない。
 時間上限は適用する。従来Linux backendは別経路として保持する。
-Mac/Windows実機でのモデルE2Eは、OS間のプロトコルCIやLinux診断だけでは合格と扱わない。
-
-### 0.5.0-alpha.1修正
-
-MacのNode起動に必要な `/System/Library/OpenSSL` の読取りを診断・Agent実行で共通化した。秘密情報や通信の許可は増やさない。repo容量の一律拒否を除去したが、Mac実機の再確認と大規模実案件の完走は別途必要。
-
+Mac/Windows実機でのモデルE2Eは未確認である。
 
 ## 明示予算だけを適用する
 
@@ -579,33 +567,27 @@ Agent時間・検証時間・CPU時間・生成ファイル容量・修正回数
 
 Host起動時にはControllerが解決した一時ディレクトリを `TMPDIR`・`TEMP`・`TMP` として渡す。開発者の環境全体や認証情報は引き継がない。macOSで `TMPDIR` を失って `/tmp` へ切り替わると、sandboxの暗黙の許可範囲と診断対象が重なり得るため、この経路でも単独診断と同じ一時領域を維持する。診断の不合格を無視しない。
 
-Codex sandboxはmacOSで`':root'='deny'`を指定しても`/tmp`と`/var/tmp`への書込みを許す。`TMPDIR`のないController（launchdや`env -i`からの起動など）は一時ファイルを`/tmp`に置くため、AgentがstdinのファイルやGitの出力を書き換え得る（#1695）。このため、Agent・検証・単独診断の共通設定で、macOSでは`/tmp`・`/private/tmp`・`/var/tmp`・`/private/var/tmp`を明示的に`deny`にする（#1701）。Agent専用の一時領域と作業領域は、より具体的な許可として引き続き書ける。Agentや検証のコマンドは、`/tmp`を直接使わず、渡された`TMPDIR`を使う。直接書くと失敗する。macOS（Codex 0.169.0）のsandbox内で、引数なしの`mktemp`と`mktemp -t`は、渡された`TMPDIR`ではなく利用者用の一時ディレクトリ（`/var/folders/…/T`）に作ろうとして`Operation not permitted`で失敗した（#1697より前の版でも同じ）。`mktemp "$TMPDIR/name.XXXXXX"`のように場所を指定する。
+Codex sandboxはmacOSで`':root'='deny'`を指定しても`/tmp`と`/var/tmp`への書込みを許す。`TMPDIR`のないController（launchdや`env -i`からの起動など）は一時ファイルを`/tmp`に置くため、AgentがstdinのファイルやGitの出力を書き換え得る。このため、Agent・検証・単独診断の共通設定で、macOSでは`/tmp`・`/private/tmp`・`/var/tmp`・`/private/var/tmp`を明示的に`deny`にする。Agent専用の一時領域と作業領域は、より具体的な許可として引き続き書ける。Agentや検証のコマンドは、`/tmp`を直接使わず、渡された`TMPDIR`を使う。直接書くと失敗する。macOS（Codex 0.169.0）のsandbox内で、引数なしの`mktemp`と`mktemp -t`は、渡された`TMPDIR`ではなく利用者用の一時ディレクトリ（`/var/folders/…/T`）に作ろうとして`Operation not permitted`で失敗した。`mktemp "$TMPDIR/name.XXXXXX"`のように場所を指定する。
 
-macOSでこの`deny`が効くのはCodex 0.156.0以降である。0.153.4・0.154.0・0.155.1は`deny`を無視して書込みを許すことを実測した（それより前の版は未確認）。古い版では下の診断が止めるため、無隔離では実行しないが、Agentは起動できない。Codexを0.156.0以降に更新する。Linux（Docker DesktopのDebian container、非root、seccompとAppArmorを外した状態、Codex 0.169.0）では、sandboxの`/tmp`・`/var/tmp`・`/dev/shm`がsandbox専用になり、Controllerのファイルには届かないことを実測した。本番の経路（`runServiceProcess`、つまり`systemd-run --user`）では、preflightで、logs・Controllerの一時ディレクトリ・`/tmp`・`/var/tmp`の見張り用ファイルに届かないことを確かめた（`/dev/shm`は調べていない）。こちらはsystemdをPID 1として動かす特権containerで、Debian・Codex 0.169.0を使い、`TMPDIR`が未設定・`/tmp/ctl`・`/var/tmp`の各場合を確かめた（#1709）。AppArmorでunprivileged user namespaceを制限するUbuntu 24.04などの実hostで同じになるかは未確認である（実hostを使えないため）。そのためLinuxには`deny`を足さない。Windowsは実機で未確認である。
+macOSでこの`deny`が効くのはCodex 0.156.0以降である。0.153.4・0.154.0・0.155.1は`deny`を無視して書込みを許す（それより前の版は未確認）。古い版では下の診断が止めるため、無隔離では実行しないが、Agentは起動できない。Codexを0.156.0以降に更新する。Linux（非rootのDebian container、Codex 0.169.0）では、sandboxの`/tmp`・`/var/tmp`・`/dev/shm`がsandbox専用になり、Controllerのファイルには届かない。本番の経路（`systemd-run --user`）でも、preflightで、logs・Controllerの一時ディレクトリ・`/tmp`・`/var/tmp`の見張り用ファイルに届かないことを確かめる（`/dev/shm`は調べない）。AppArmorでunprivileged user namespaceを制限するUbuntu 24.04などの実hostで同じになるかは未確認である。そのためLinuxには`deny`を足さない。Windowsは実機で未確認である。
 
-Agentの起動前の隔離診断は、logsに加えて、Controllerの一時ディレクトリと（Windows以外では）`/tmp`・`/var/tmp`に置いた見張り用ファイルを読めず、書き換えられないことを確かめる。重複を省くのは、正準pathが等しい場合だけである（`TMPDIR`が`/tmp`の下の別ディレクトリでも、`/tmp`自体を調べる）。どれかに届けば`Isolation not established`で停止する。Codexの版が変わって上の拒否が効かなくなっても、無隔離では実行しない。sandboxが見張り用ファイルに届いた場合、停止のmessageにその場所を示す。macOSで共有の一時領域に届いた場合は、Codex 0.156.0より前の版が拒否を無視することも示す。この停止は設定では回避できない。Codexの版を確かめ、0.156.0以降でも止まるなら、`preflight.json`の`targets`と結果を添えてIssueで報告する。見張り用ファイルを置けない場合（`/var/tmp`はあるが書けないcontainerなど）も、置けなかった場所を示して停止する。この場合は`preflight.json`を作る前に止まり、原因はCodexの版によらない。この検査は省略しない（#1709）。`/tmp`または`/var/tmp`があるのに書けない環境では、Controllerを実行する利用者が書ける共有一時領域（`chmod 1777`）にするか、その環境では作らない（存在しなければ調べない）。それでも止まる場合は、停止のmessageを添えて報告する。利用者が自分で用意したHostのsandboxは対象外である。
+Agentの起動前の隔離診断は、logsに加えて、Controllerの一時ディレクトリと（Windows以外では）`/tmp`・`/var/tmp`に置いた見張り用ファイルを読めず、書き換えられないことを確かめる。重複を省くのは、正準pathが等しい場合だけである（`TMPDIR`が`/tmp`の下の別ディレクトリでも、`/tmp`自体を調べる）。どれかに届けば`Isolation not established`で停止する。Codexの版が変わって上の拒否が効かなくなっても、無隔離では実行しない。sandboxが見張り用ファイルに届いた場合、停止のmessageにその場所を示す。macOSで共有の一時領域に届いた場合は、Codex 0.156.0より前の版が拒否を無視することも示す。この停止は設定では回避できない。Codexの版を確かめ、0.156.0以降でも止まるなら、`preflight.json`の`targets`と結果を添えて報告する。見張り用ファイルを置けない場合（`/var/tmp`はあるが書けないcontainerなど）も、置けなかった場所を示して停止する。この場合は`preflight.json`を作る前に止まり、原因はCodexの版によらない。この検査は省略しない。`/tmp`または`/var/tmp`があるのに書けない環境では、Controllerを実行する利用者が書ける共有一時領域（`chmod 1777`）にするか、その環境では作らない（存在しなければ調べない）。それでも止まる場合は、停止のmessageを添えて報告する。利用者が自分で用意したHostのsandboxは対象外である。
 
-sandbox内で切り離して起動されたプロセスの扱い（#1703）：
-- 同梱Codex Hostは、`codex sandbox`（Agentの診断と検証）と`codex exec`（Agent）を、Windows以外では新しいprocess groupの先頭として起動する。直接の子の終了・失敗・期限切れ・出力上限のどの場合も、そのgroupにSIGKILLを1回だけ送り、groupが空になったことを確かめてから結果を返す。送った後はsignal 0で確かめるだけで、同じgroupへsignalを送り直さない（groupの番号が再利用されても、無関係のプロセスに届かない）。終了中でまだ刈り取られていないmemberがいると、macOSはSIGKILLの送信にEPERMを返すことがある。この場合も失敗にせず、groupが空になるのを待つ。期限切れと出力上限の場合は、直接の子が終わる前にgroupごと止める。この後始末には、groupが空になるまで最大2秒と、出力を読み終えるまで最大1秒かかり得るため、設定したdeadlineは後始末込みの厳密な上限ではない。
-  - 空になったと確かめられない場合は、`ASC_HOST_CLEANUP_UNCONFIRMED`で失敗にする（元の失敗は`cause`に残す。元の失敗がなければ、SIGKILLの送信で起きたerrorを`cause`に入れる。送信のerrorは`signalError`にも残す）。同梱Hostはこの場合に異常終了するので、Controllerからは通常のHost実行の失敗に見え、provider容量の失敗には分類されない。
-  - 子が入力を読まずに終了し、入力の書込みがEPIPE（またはECONNRESET、WindowsではEOF）で失敗した場合は、子の終了コードで判断する。0以外なら`ASC_PROVIDER_EXIT`（書込みのerrorは`cause`）、0でも空でない入力が届かなかったなら`Host input failed`とする。空の入力は何も失わないので、成功のままとする。空でない入力でEPIPEが起きた後、子が入力を閉じたまま2秒以内に終了しなければ、`Host input failed`として止める（期限切れが先なら、期限切れのerrorの`cause`に書込みのerrorを残す）。2秒の時点で子が終了していれば、pipeがまだ閉じていなくても（Windowsではcloseで判断する）、その終了コードで判断する。空の入力では、この上限を使わず、書込みが失敗しなかった場合と同じように子の終了を待つ。それ以外の書込みの失敗は、これまでどおりすぐに`Host input failed`とする（#1725）。
-  - HostがSIGINT・SIGTERM・SIGHUPを受けた場合も、まだSIGKILLを送っていないgroupを先に止める。その後、同じsignalを自分へ送り直し、既定の動作で終わる。ただし、Hostが同じsignalに自分のlistener（`process.once`を含む）を持つ場合は送り直さない。この場合、終わるかどうかはHostのlistenerが決める（同梱しない場合のNodeの動作と同じ）。送り直すと同じsignalが2回届き、遅れて届いた分が、その後に始めた別の呼出しのgroupを止めてしまう（#1720）。判定のため、後始末のlistenerは常にHostのlistenerより先に動く。Hostが後から`prependListener`等で先頭に登録しても、signalが届く前に後始末のlistenerを先頭へ戻す。このため、`once`のlistenerや実行中に自分を外すlistenerも数えられる。戻すのは、Hostのlistenerが前にあるときだけで、1つのsignalにつき1 tickに1回までとする。戻す操作で起きた`newListener`・`removeListener`には、同じmoduleを複数読み込んだ場合のどのcopyも反応しないので、それらに反応してlistenerを足すHostでも、並べ替えが繰り返されることはない。ただし、その`removeListener`のlistenerの中でHostが先頭に足したlistenerは、後始末のlistenerより前に残る。そのlistenerが`once`なら数えられないため送り直しが起き、Hostの後始末の途中でも既定の動作で終わる。同梱Hostはsignalのlistenerを持たないので、この場合に当たらない。
+sandbox内で切り離して起動されたプロセスの扱い：
+- 同梱Codex Hostは、`codex sandbox`（Agentの診断と検証）と`codex exec`（Agent）を、Windows以外では新しいprocess groupの先頭として起動する。直接の子の終了・失敗・期限切れ・出力上限のどの場合も、そのgroupを止め、groupが空になったことを確かめてから結果を返す。空になったと確かめられない場合は、`ASC_HOST_CLEANUP_UNCONFIRMED`で失敗にする。この後始末に数秒かかり得るため、設定したdeadlineは後始末込みの厳密な上限ではない。
+- 子が入力を読まずに終了した場合は、子の終了コードで判断する。0以外なら`ASC_PROVIDER_EXIT`、0でも空でない入力が届かなかったなら`Host input failed`とする。
+- HostがSIGINT・SIGTERM・SIGHUPを受けた場合も、groupを先に止めてから終わる。
 - 実測（Codex 0.169.0、モデル呼出しなし、`codex sandbox`の中で起動したものが3秒後に作業領域へ書く）
-  - macOS：変更前は3種類とも生き残って書き込んだ。変更後は、shellのbackground job（`cmd &`）と`nohup`は止まり、書き込まなかった。`setsid`でgroupを出たもの（Nodeの`detached:true`など）は生き残り、書き込んだ。
-  - Linux（Debianのcontainer）：変更前から3種類とも、sandboxの終了とともに止まった。
-  - Windows：未確認（実機がないため）。Windowsではprocess groupを使わず、これまでどおり直接の子だけを止める。ただし期限切れと出力上限のときは、Windowsでも出力を最大1秒待ってから返す。
+  - macOS：shellのbackground job（`cmd &`）と`nohup`は止まり、書き込まない。`setsid`でgroupを出たもの（Nodeの`detached:true`など）は生き残り、書き込む。
+  - Linux（Debianのcontainer）：3種類とも、sandboxの終了とともに止まる。
+  - Windows：未確認（実機がないため）。Windowsではprocess groupを使わず、直接の子だけを止める。
 - 止められないもの
-  - `setsid`や`setpgid`でgroupを出たもの（daemon化、Nodeの`detached:true`、job controlを有効にしたshellのjob）。macOSでは、自分で終わるまでCPUとmemoryを使い続け得る。他のプロセスのenvはmacOSでは読めないため（実測）、印で探して止める方法は取れない。
-  - Host自身がSIGKILLや異常終了で止まった場合。後始末は動かない。Controllerは期限切れのとき、同期の検証ではHostへSIGKILLを送るので、後始末は動かない。非同期のAgentではSIGTERMを送るので、Hostは先にgroupを止めてから終わる。
-  - `codex exec`のtoolがgroupを出るかは未確認。モデルを呼ばないと測れないため。
+  - `setsid`や`setpgid`でgroupを出たもの（daemon化、Nodeの`detached:true`、job controlを有効にしたshellのjob）。macOSでは、自分で終わるまでCPUとmemoryを使い続け得る。
+  - Host自身がSIGKILLや異常終了で止まった場合。後始末は動かない。
+  - `codex exec`のtoolがgroupを出るかは未確認。
 - groupが空になったことは、「groupに残っていない」ことだけを示す。「子孫が残っていない」ことは示さない。
 - 残ったプロセスにも同じsandboxの制限がかかる。Controllerの一時ファイルには届かない（EPERMを実測）。書けるのは、そのAgentに許可された作業領域とAgent専用の一時領域だけである。通信できないのは設定（`network.enabled=false`）からの推論で、残ったプロセスでは実測していない。
-- Controllerは、Agentの終了後に作業領域を2段階で読む。
-  1. `checkOutput`：全ファイルを走査し、許可外のpathや、読取り専用ファイルの変更がないことを確かめる。
-  2. `commitCandidate`：許可されたpathだけを読み、commitする。
-  - どちらも`readSnapshotFile`で読み、symlinkとhardlinkを拒否する。Linux以外（macOSなど）では、読む前後で同一性（dev・ino・mode・size・mtime・ctime）が変わると止まる。
-  - `checkOutput`の後、`commitCandidate`が読むまでの間に許可されたpathへ書き込まれた内容は、そのままcandidateになる。その内容がそのまま検証とレビューの対象になるので、対象はずれない。同じ間に許可外のpathへ書き込まれても、commitには入らない。同じ間に許可されたpathがsymlink・hardlink・ディレクトリに替えられた場合は、`readSnapshotFile`が拒否し、candidateにならずに止まる（コードからの推論）。
-- 検証はcommitのsnapshotで、レビューはcommitから書き出した新しい領域で行う。修復と中断からの再開は、新しい作業領域で行う（中断時に保存した`checkpoint`の内容を使う）。このため、残ったプロセスが作業領域を書き換えても、検証とレビューには届かない。これは`runWorkflow`を通したtestで確かめている。なお、中断時のerrorが示す`interruptedCandidate.workspace`は、まだ書き込まれ得る作業領域なので、確かめるときは`checkpoint`を使う。
+- Controllerは、Agentの終了後に、許可外のpathや読取り専用ファイルの変更がないことを確かめ、許可されたpathだけをcommitする。symlinkとhardlinkは拒否する。検証はcommitのsnapshotで、レビューはcommitから書き出した新しい領域で行う。修復と中断からの再開も新しい作業領域で行う。このため、残ったプロセスが作業領域を書き換えても、検証とレビューには届かない。
 - Linuxの従来backendは、呼出しごとのcgroupで止める。
 
 Hostの検証起動・通信・応答形式の失敗はコードのテスト失敗とは区別し、`verification-unavailable` に理由とstderr末尾をローカル記録して停止する。実装を変えても直らない環境障害で修復Agentを繰り返し起動しない。診断には利用環境のpath等が含まれ得るため、外部共有時は必要な箇所を匿名化する。
@@ -722,7 +704,7 @@ Codexは、trustしていないprojectの設定と、`/hooks`でreviewしてtrus
 
 `/clear`（Claude Code）・`/new`（Codex）は、無関係な作業へ移る区切りで利用者に勧めるだけにする。量の確認は、Claude Codeの`/context`・status line、Codexの`/status`・status lineで行う。
 
-## merge前後の確認をhookで確実にする（任意・Claude Code、#1982）
+## merge前後の確認をhookで確実にする（任意・Claude Code）
 
 `merge-guard --hook`をClaude Codeの`PreToolUse`と`PostToolUse`（matcher `Bash`）に登録すると、merge前後の確認の一部を、モデルを呼ばずに機械で行う。モデルのturnは増えない。
 

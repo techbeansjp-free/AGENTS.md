@@ -6,7 +6,7 @@ ASCは、Goal・要求・リスク・プロジェクト契約・検証Evidence�
 
 v0.5系を正式版として提供します。[GitHub Release](https://github.com/techbeansjp-free/AGENTS.md/releases)の固定tarballを明示指定して導入してください。v0.4とは非互換のため、既存プロジェクトへの適用前に移行手順を確認してください。
 
-公開版は[GitHub ReleaseのLatest](https://github.com/techbeansjp-free/AGENTS.md/releases/latest)で確認し、使用するタグと添付tarballを選んでください。公開版と、ソースcheckoutの開発用基準版0.5.0は区別してください。release時にタグと配布パッケージの版を一致させます。実際に使用する版は配布物の`package.json`と`--version`で確認できます。`v05/RELEASE_READINESS.json`の未公開状態は記録内の`sourceCommit`時点の候補についての履歴であり、現在の公開状態ではありません。
+公開版は[GitHub ReleaseのLatest](https://github.com/techbeansjp-free/AGENTS.md/releases/latest)で確認し、使用するタグと添付tarballを選んでください。release時にタグと配布パッケージの版を一致させます。実際に使用する版は配布物の`package.json`と`--version`で確認できます。
 
 ## 利用入口
 
@@ -77,11 +77,11 @@ sequenceDiagram
   H-->>U: 同期・削除・保持した対象を報告
 ```
 
-独立レビューではReviewerが[変更のレビューと是正](skills/review-and-remediation/SKILL.md)を読みます。それ以外の目的別Skill（検証高速化・実操作受入など）は、依頼に該当する作業があるときだけこの流れの中で読みます（[目的別一覧](skills/README.md)）。mainへのmerge後の[自動リリース](#自動リリース)はこのリポジトリ自身の配布手順であり、利用者プロジェクトの流れには含みません。
+独立レビューではReviewerが[変更のレビューと是正](skills/review-and-remediation/SKILL.md)を読みます。それ以外の目的別Skill（検証高速化・実操作受入など）は、依頼に該当する作業があるときだけこの流れの中で読みます（[目的別一覧](skills/README.md)）。
 
 ## 利用者プロジェクトの配置と更新
 
-利用者側の入口は従来と同じ`.agent-skill-chain/`です。このリポジトリの`v05/`は開発・配布元の配置であり、利用者プロジェクトに`v05/`を作る必要はありません。
+利用者側の入口は従来と同じ`.agent-skill-chain/`です。利用者プロジェクトに`v05/`を作る必要はありません。
 
 ```text
 利用者プロジェクト/
@@ -109,24 +109,6 @@ ASCのプログラムも案内・Skill・雛形と一緒に更新します。更
 
 実装者とReviewerのContextを分離し、元要求・実差分・テスト・規約を検分します。標準経路では現在のHostが実テストとレビューを行い、Git提出時に対象commitとCIの一致を確認します。任意の`worktree-verify`は変更範囲と実検証結果をcommitへ対応付けます。明示選択のsnapshot経路ではControllerがこれらを制御します。文書やGherkin・DDD等は利用プロジェクトの契約と変更内容に応じて適用し、毎回の生成や専用Agent起動を強制しません。
 
-v0.4の`workflow advance`等とは非互換です。旧設定や利用者の成果を勝手に削除・変換しません。[移行・復旧手順](v05/MIGRATION_PLAN.md)と[対象commit付きの受入記録](v05/RELEASE_READINESS.json)を確認してください。通常配布入口の切り替えと、全移行経路・正式release手順の受入完了は別です。
-
-## 開発と検証
-
-`src/`と`bin/`はv0.5 runtime、`test/`はv0.5のテストです。`npm test`（別名`npm run test:v05`）と`npm run quality`で検証します。cloneや新しいworktreeでは、検証の前に`npm ci --ignore-scripts`で依存を導入します（CIと同じ手順。導入しないと`tsx`を使うテストが失敗します）。`worktree-create`は依存を自動で導入しません（依存の導入はlockfileとHostの権限に従い、CLIはnpm installを自動実行しないため。[v0.5利用手順](v05/USAGE.md#owner入力)）。旧Step専用runtime・テスト・Hook・Skill・ビルドスクリプトは現行treeから削除し、旧版の参照はGit履歴で行います。
-
-`scripts/check_project_quality.ts`・`check_source_quality.ts`と`quality-support/`はbase側CIの契約移行に必要な互換検査です。製品runtimeや配布物には含めません。必須CIは`scripts/release.mjs`が要求する9件（`linux`、Host protocol・worktreeの各3 OS、Mac native sandbox and dependencies、base validatorで品質自己緩和を拒否）と同一で、GitHub rulesetがmergeの条件として強制します。
+v0.4の`workflow advance`等とは非互換です。旧設定や利用者の成果を勝手に削除・変換しません。[移行・復旧手順](v05/MIGRATION_PLAN.md)を確認してください。
 
 詳細な構成・保証境界は[v0.5利用案内](v05/README.md)を参照してください。
-
-## 自動リリース
-
-v0.4系と同様、mainへのマージでRelease CIが起動し、既存の正式タグから`v0.5.1`、`v0.5.2`…とpatchを採番します。同じcommitの再実行は同じタグを使い、既存の公開物は上書きしません。続けてmainが更新された場合、追い越された実行は停止し、最新mainの実行が未公開変更をまとめて配布します。
-
-ソースのpackage.jsonは開発用の基点バージョンです。配布生成時に確定バージョンを埋め込み、**タグ・配布package.json・導入後の両CLIの`--version`を一致**させます。バージョン更新commitをbotが追加しないため、リリースの無限起動も発生しません。
-
-公開前に、同じrepositoryからmainへマージされたPRのHEADと公開対象のtree一致、指定された全品質workflowの成功を確認します。品質CIはPR HEADを明示取得し、Release側では同一内容の総合テストを繰り返さず、実際に配布するtgzのオフライン導入と版表示を確認します。既存タグの別commit、添付物の不一致、Latestの巻き戻しは拒否します。アップロード後のbyte列を再取得して照合してからDraftを公開します。
-
-手動の`workflow_dispatch`では`version`と`dry_run`（既定true）を指定できます。Alpha・Beta・RCはプレリリース扱いでLatestを変更しません。公開失敗時は同じ実行を再実行でき、途中のDraftと一致する添付物を再利用します。公開先はGitHub Releasesで、npm registryへは公開しません。
-
-候補だけをローカル生成する場合は`node scripts/pack-candidate.mjs /absolute/existing/output --version=0.5.N`を使います。この入口は配布inventory・manifest・npm収録対象の一致を検査し、未列挙ファイルがあれば候補を生成せず停止します。生成自体は公開許可ではありません。配布物の出自記録とruntimeの権限表示は、GitHub上の公開状態とは別です。

@@ -5,11 +5,11 @@ import path from 'node:path';
 
 // Reviewed distribution bytes, including the subsequently requested scope refinements.
 export const foundationHashes={
- 'SKILL.md':'6b2d643c8b0de24cee492a3294e783bee751a1bb9b69e090f116a57d7bbe88fb',
+ 'SKILL.md':'dd709f1094a3431df4ac274362fe02c5e9936ee15bcbefb98112457dc6fa251b',
  'references/foundation-decisions.md':'a191bf48e6ad0fd6c0e881e851767a51d92a31ec6a4c1106d936dbf8334ac301',
  'references/contracts-and-ui.md':'dec4570a1747186e5d618e8a4ca279eec77fcb25d95e89c379cfbf9293550d6b',
  'references/containers-and-worktrees.md':'039ca0ed4dc4ee741b5652b190706787ca07fcdb018206b2cb6fc3d915dd68d4',
- 'references/verification-and-security.md':'c06644aecd521e4ed68a7e43148bebd9d79262c11fc82320c28424b7a1388327',
+ 'references/verification-and-security.md':'f6a9801ea63918905053a901d2d855afa28e82a1eed380fdc728b39064d23d0e',
  'agents/openai.yaml':'e6f37911eb5101ba3b446133beadaa4ad5bf7afc452d7958afa61d53e7312ea1'
 };
 export function assertFoundation(root){
