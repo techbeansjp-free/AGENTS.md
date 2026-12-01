@@ -4,4 +4,4 @@
 
 ## 固定
 
-（固定の後に記入する）
+設定を置いたcommit **`afd8a5993a5ecaf4ff7ea7b2b2e619470c4d2ba6`** で`fixation.mjs init`（34 file、台帳`03d9058a-96fd-4e12-8a68-20be53d4af14`）。固定の前のdry run（`--runs-root /var/tmp/s1887c`）は2回：1回目はPRのcommitのid（`cdc2cf73…`）の確定と、土台から受け継いだ`dryRun.h3SelfTest`がc02・c07を指すことで不合格、直した2回目は全項目合格。
