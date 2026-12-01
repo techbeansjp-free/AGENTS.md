@@ -5,7 +5,9 @@ import fs from 'node:fs';
 
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion} from '../src/host-session.mjs';
+import {createHash} from 'node:crypto';
+import {REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
+import {reviewDiff,claudeMissingOptions,diagnoseFailure,sessionOptions,runHostSession,claudeReviewArguments,claudeRenameArguments,codexReviewProfileName,codexReviewProfileArguments,codexReviewReadablePaths,resolveExecutable,assertCodexVersion} from '../src/host-session.mjs';
 import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 
 /** The profile host-session must pass for a native fake Codex at `executable`. */
@@ -13,6 +15,10 @@ function expectedProfile(executable,targetDirectory,gitCommonDir,profile){
  return codexReviewProfileArguments({profile,targetDirectory,providerRoots:codexRuntimeRoots(executable),node:fs.realpathSync(process.execPath),readablePaths:codexReviewReadablePaths({gitCommonDir})});
 }
 
+/** Options of the fake Claude Code `--help`; the old version lacks --restricted. */
+function claudeHelp(mode){
+ return ['-n, --name <name>','--no-session-persistence','--tools <tools>','--permission-mode <mode>','--strict-mcp-config','--settings <file-or-json>','--session-id <uuid>','--append-system-prompt <prompt>',...(mode==='old-version'?[]:['--restricted'])].map(line=>'  '+line).join('\n');
+}
 function fixture(t,host,mode='success'){
  const root=tempDir('asc-session-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const executable=path.join(root,'host');
@@ -22,7 +28,10 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  const args=process.argv.slice(2);const value=k=>args[args.indexOf(k)+1];
  fs.appendFileSync(${JSON.stringify(path.join(root,'calls'))},JSON.stringify(args)+'\\n');
  fs.appendFileSync(${JSON.stringify(path.join(root,'cwd'))},process.cwd()+'\\n');
- process.stdin.resume();process.stdin.on('end',async()=>{
+ if(${JSON.stringify(mode)}==='unknown-option'){process.stderr.write("error: unknown option '--strict-mcp-config'\\n");process.exit(1);}
+ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',async()=>{
+ if(!args.includes('--resume'))fs.appendFileSync(${JSON.stringify(path.join(root,'input'))},input);
+ if(${JSON.stringify(mode)}==='not-logged-in'){console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:true,result:'Not logged in · Please run /login'}));process.exit(1);}
  if(args.includes('--resume')){if(${JSON.stringify(mode)}==='rename-mutate')await mutate();console.log('RENAME ONLY');process.exit(${mode==='rename-fail'?9:0});}
  console.log(JSON.stringify({type:'result',session_id:value('--session-id'),is_error:false,result:${JSON.stringify(mode==='empty'?'':'ORIGINAL REVIEW')}}));
  process.exit(${mode==='run-fail'?3:0});});
@@ -49,7 +58,7 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  send({method:'turn/completed',params:{threadId:'unrelated',turn:{id:'turn-other',status:'completed'}}});
  return send({method:'turn/completed',params:{threadId:'thread-owned',turn:{id:'turn-owned',status:${JSON.stringify(mode==='run-fail'?'failed':'completed')}}}});}
  });`;
- fs.writeFileSync(executable,`#!${process.execPath}\nimport fs from 'node:fs';\n${host==='codex'?"if(process.argv.includes('--version')){console.log('codex-cli 0.171.0');process.exit(0);}\n":''}${mutation}\nfs.appendFileSync(${JSON.stringify(path.join(root,'env'))},JSON.stringify({git:Object.keys(process.env).filter(k=>/^GIT_/i.test(k)),sentinel:process.env.ASC_TEST_SENTINEL})+'\\n');\n${body}`,{mode:0o700});
+ fs.writeFileSync(executable,`#!${process.execPath}\nimport fs from 'node:fs';\n${host==='codex'?"if(process.argv.includes('--version')){console.log('codex-cli 0.171.0');process.exit(0);}\n":`if(process.argv.includes('--help')){console.log(${JSON.stringify(claudeHelp(mode))});process.exit(0);}\n`}${mutation}\nfs.appendFileSync(${JSON.stringify(path.join(root,'env'))},JSON.stringify({git:Object.keys(process.env).filter(k=>/^GIT_/i.test(k)),sentinel:process.env.ASC_TEST_SENTINEL})+'\\n');\n${body}`,{mode:0o700});
  const promptFile=path.join(root,'request.txt');fs.writeFileSync(promptFile,'Review the specified worktree.');
  // #1977: only the timeout mode tests the deadline. Elsewhere the timeout only stops a hung fake, because macOS
  // spends up to seconds on the first run of a newly written executable and a short deadline killed healthy runs.
@@ -306,4 +315,107 @@ test('codex: the npm launcher runs under Node and its package becomes readable',
  const argv=JSON.parse(fs.readFileSync(path.join(root,'argv'),'utf8').trim());assert.equal(argv[0],'app-server');
  assert.deepEqual(argv.slice(1),expectedProfile(fs.realpathSync(launcher),result.targetDirectory,null,result.permissionProfile));
  assert(argv.join(' ').includes(JSON.stringify(fs.realpathSync(pkg))+'="read"'),'The package root, not only the launcher file, is readable');
+});
+
+// The diff is attached because a Reviewer limited to Read/Glob/Grep cannot run git; its hash binds what was reviewed.
+function changedTarget(root){
+ const linked=linkedTarget(root),{primary,target}=linked;
+ fs.writeFileSync(path.join(target,'marker.txt'),'UNCOMMITTED');fs.writeFileSync(path.join(target,'new file.txt'),'UNTRACKED');
+ fs.writeFileSync(path.join(target,'.gitignore'),'ignored.txt\n');fs.writeFileSync(path.join(target,'ignored.txt'),'IGNORED');
+ return {...linked,base:git(primary,'rev-parse','HEAD')};
+}
+for(const host of ['claude','codex'])test(`${host}: --diff-base attaches committed, uncommitted and untracked changes and records their hash`,async t=>{
+ const {root,options}=fixture(t,host);const {target,head,base}=changedTarget(root);Object.assign(options,{cwd:target,diffBase:base,diffPaths:[]});
+ const result=await runHostSession(options);assert.equal(result.status,'completed');
+ const patch=fs.readFileSync(path.join(options.outputDir,'diff.patch'),'utf8');
+ assert.deepEqual(result.diff,{base,baseCommit:base,mergeBase:base,head,paths:[],untrackedFiles:2,bytes:Buffer.byteLength(patch),sha256:createHash('sha256').update(patch).digest('hex'),file:'diff.patch'});
+ for(const line of ['+TARGET','+UNCOMMITTED','+UNTRACKED','new file.txt'])assert(patch.includes(line),line);
+ assert(!patch.includes('IGNORED'),'Ignored files are not part of the change');
+ const sent=host==='claude'?fs.readFileSync(path.join(root,'input'),'utf8'):fs.readFileSync(path.join(root,'calls'),'utf8').split('\n').filter(Boolean).map(JSON.parse).find(c=>c.method==='turn/start').params.input[0].text;
+ assert(sent.startsWith('Review the specified worktree.'));assert(sent.includes(patch)&&sent.includes(result.diff.sha256),'The Reviewer receives the exact recorded diff');
+ assert.equal(JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8')).diff.sha256,result.diff.sha256);
+});
+test('review diff stops over its limit instead of attaching a partial change, and --diff-path narrows it',async t=>{
+ const {root,options}=fixture(t,'claude');const {target,head,base}=changedTarget(root);
+ const whole=reviewDiff({targetDirectory:target,targetHead:head,base});
+ assert.throws(()=>reviewDiff({targetDirectory:target,targetHead:head,base,maxBytes:whole.record.bytes-1}),/over the .*-byte limit; review the change in parts with --diff-path/);
+ assert.throws(()=>reviewDiff({targetDirectory:target,targetHead:head,base,maxBytes:10}),/limit/,'Output larger than the buffer is refused too');
+ const part=reviewDiff({targetDirectory:target,targetHead:head,base,paths:['new file.txt']});
+ assert(part.text.includes('+UNTRACKED')&&!part.text.includes('TARGET'));assert.deepEqual(part.record.paths,['new file.txt']);
+ Object.assign(options,{cwd:target,diffBase:'no-such-base',diffPaths:[]});
+ await assert.rejects(runHostSession(options),/Cannot resolve diff-base/);assert.equal(fs.existsSync(options.outputDir),false,'Diff errors stop before any output');
+ assert.equal(fs.existsSync(path.join(root,'calls')),false);
+ Object.assign(options,{cwd:path.join(root,'result-parent'),diffBase:base});fs.mkdirSync(options.cwd);
+ await assert.rejects(runHostSession(options),/requires a Git target/);
+});
+test('host-session options: diff paths repeat, other options do not, and the subagent takes no launch option',()=>{
+ const common=['--name','n','--prompt-file','p','--output-dir','o'];
+ assert.deepEqual(sessionOptions(['claude','.','--model','m',...common,'--diff-base','main','--diff-path','a','--diff-path','b']).diffPaths,['a','b']);
+ assert.throws(()=>sessionOptions(['claude','.','--model','m',...common,'--diff-path','a']),/requires diff-base/);
+ for(const base of ['-x',' '])assert.throws(()=>sessionOptions(['claude','.','--model','m',...common,'--diff-base',base]),/diff-base/);
+ assert.throws(()=>sessionOptions(['claude','.','--model','m',...common,'--diff-base','a','--diff-base','b']),/duplicate/);
+ assert.equal(sessionOptions(['claude-subagent','.',...common]).executable,undefined);
+ for(const extra of [['--model','m'],['--executable','claude'],['--timeout-ms','1000'],['--ephemeral'],['--rename-model','m']])assert.throws(()=>sessionOptions(['claude-subagent','.',...common,...extra]),/claude-subagent|rename-model/);
+ assert.throws(()=>sessionOptions(['claude','.',...common]),/Missing host-session model/);
+});
+
+// The failure cause reaches status.json and the CLI output in a form the user can act on.
+test('claude: a Claude Code without --restricted stops before launching and says why',async t=>{
+ const {root,options}=fixture(t,'claude','old-version');const result=await runHostSession(options);
+ assert.equal(result.status,'failed');assert.match(result.error,/does not list --restricted in --help/);
+ assert.equal(result.failure.cause,'unsupported-version');assert.match(result.failure.action,/--restricted/);
+ assert.equal(fs.existsSync(path.join(root,'calls')),false,'Nothing is launched');
+ assert.deepEqual(claudeMissingOptions('  --restricted  --tools <t>\n --permission-mode <m> --strict-mcp-config --settings <f> --session-id <id> --append-system-prompt <p>\n -n, --name <n>',false),[]);
+ assert.deepEqual(claudeMissingOptions('--allowedTools --restricted-mode',true),['--restricted','--tools','--permission-mode','--strict-mcp-config','--settings','--session-id','--append-system-prompt','--no-session-persistence']);
+});
+for(const [mode,cause,source,excerpt] of [['not-logged-in','authentication','events.jsonl',/Not logged in/],['unknown-option','unsupported-version','stderr.txt',/unknown option '--strict-mcp-config'/]])test(`claude: ${cause} failure is reported from ${source}`,async t=>{
+ const {options}=fixture(t,'claude',mode);const result=await runHostSession(options);
+ assert.equal(result.status,'failed');assert.equal(result.error,'Claude exited 1');
+ assert.equal(result.failure.cause,cause);assert.equal(result.failure.source,source);assert.match(result.failure.excerpt,excerpt);
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(options.outputDir,'status.json'),'utf8')).failure,result.failure);
+ const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude',options.cwd,'--name','n','--model','m','--prompt-file',options.promptFile,'--output-dir',options.outputDir+'-cli','--executable',options.executable],{encoding:'utf8'});
+ assert.equal(cli.status,2);assert.equal(JSON.parse(cli.stdout).failure.cause,cause);assert.match(cli.stderr,new RegExp(cause));
+});
+test('failure excerpts drop credential-like text and unknown causes point to the private files',t=>{
+ const root=tempDir('asc-failure-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(root,'stderr.txt'),'warning\nInvalid API key sk-ant-api03-SECRETSECRET used with Bearer abc.def\n');
+ const failure=diagnoseFailure({error:'Claude exited 1',outputDir:root});
+ assert.equal(failure.cause,'authentication');assert(!/SECRET|abc\.def/.test(failure.excerpt),failure.excerpt);
+ const unknown=diagnoseFailure({error:'Claude exited 7',outputDir:path.join(root,'missing')});
+ assert.equal(unknown.cause,'unknown');assert.match(unknown.action,/stderr\.txt/);assert.equal(unknown.excerpt,undefined);
+});
+
+// The subagent route uses only the distributed definition; the CLI checks it and writes the request with the diff.
+function subagentFixture(t){
+ const {root,options}=fixture(t,'claude');const changed=changedTarget(root);
+ const opts={host:'claude-subagent',cwd:changed.target,name:options.name,promptFile:options.promptFile,outputDir:options.outputDir,diffBase:changed.base,diffPaths:[],ephemeral:false,timeout:900000};
+ const definition=dir=>path.join(dir,REVIEW_AGENT_PATH);
+ const install=(dir,bytes=reviewAgentBytes())=>{fs.mkdirSync(path.dirname(definition(dir)),{recursive:true});fs.writeFileSync(definition(dir),bytes);};
+ return {root,options:opts,...changed,definition,install};
+}
+test('claude-subagent: checks the distributed definition and prepares the request with the diff, launching nothing',async t=>{
+ const f=subagentFixture(t);f.install(f.primary);
+ const result=await runHostSession(f.options);
+ assert.equal(result.status,'prepared');assert.equal(result.naming,'parent-request-name');assert.equal(result.cwd,f.primary);
+ assert.deepEqual(result.agent,{name:'asc-independent-reviewer',sha256:createHash('sha256').update(reviewAgentBytes()).digest('hex'),checked:[f.definition(f.primary)]});
+ const request=fs.readFileSync(result.request,'utf8'),patch=fs.readFileSync(path.join(f.options.outputDir,'diff.patch'),'utf8');
+ assert(request.includes('not confined to targetDirectory')&&request.includes(JSON.stringify(f.target))&&request.includes(f.head));
+ assert(request.includes('Review the specified worktree.')&&request.includes(patch)&&request.includes(result.diff.sha256));
+ assert.equal(fs.existsSync(path.join(f.root,'calls')),false);
+ const cli=spawnSync(process.execPath,['bin/asc-v05.mjs','host-session','claude-subagent',f.target,'--name','n','--diff-base',f.base,'--prompt-file',f.options.promptFile,'--output-dir',f.options.outputDir+'-cli'],{encoding:'utf8'});
+ assert.equal(cli.status,0,cli.stderr);assert.equal(JSON.parse(cli.stdout).status,'prepared');
+});
+for(const mode of ['missing','edited','target-edited','symlink'])test(`claude-subagent: a ${mode} definition stops the route`,async t=>{
+ const f=subagentFixture(t);
+ if(mode!=='missing')f.install(f.primary);
+ if(mode==='edited')f.install(f.primary,reviewAgentBytes().toString().replace('tools: Read, Glob, Grep','tools: Read, Glob, Grep, Bash'));
+ if(mode==='target-edited')f.install(f.target,'---\nname: asc-independent-reviewer\n---\n');
+ if(mode==='symlink'){const real=path.join(f.root,'real.md');fs.writeFileSync(real,reviewAgentBytes());fs.unlinkSync(f.definition(f.primary));fs.symlinkSync(real,f.definition(f.primary));}
+ const result=await runHostSession(f.options);
+ assert.equal(result.status,'failed');assert.equal(result.failure.cause,'review-agent-definition');assert.equal(result.request,undefined);
+ assert.equal(fs.readFileSync(path.join(f.options.outputDir,'request.md'),'utf8'),'','No request is written for an unverified definition');
+});
+test('claude-subagent: a Git target needs the diff because the subagent cannot run git',async t=>{
+ const f=subagentFixture(t);f.install(f.primary);delete f.options.diffBase;
+ await assert.rejects(runHostSession(f.options),/requires --diff-base/);assert.equal(fs.existsSync(f.options.outputDir),false);
 });
