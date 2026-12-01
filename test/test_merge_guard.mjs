@@ -15,10 +15,12 @@ function fakeGh(t,scenario){
  fs.writeFileSync(path.join(dir,'fake-gh.mjs'),`import fs from 'node:fs';
 const dir=${JSON.stringify(dir)},args=process.argv.slice(2),s=JSON.parse(fs.readFileSync(dir+'/scenario.json','utf8'));
 fs.appendFileSync(dir+'/calls.log',JSON.stringify(args)+'\\n');
+if(s.sleep){const end=Date.now()+s.sleep;while(Date.now()<end);}
 if(s.fail){process.stderr.write('error connecting to api.github.com token=ghp_${'x'.repeat(30)}\\n');process.exit(1);}
-if(args[0]==='pr'&&args[1]==='view'){process.stdout.write(JSON.stringify({number:7,url:'https://github.com/o/r/pull/7',state:s.state??'OPEN',headRefOid:s.head??'${HEAD}',baseRefName:'main',headRefName:'feature/42-x'}));process.exit(0);}
+if(args[0]==='pr'&&args[1]==='view'){process.stdout.write(JSON.stringify({number:7,url:'https://github.com/o/r/pull/7',state:s.state??'OPEN',headRefOid:s.head??'${HEAD}',baseRefName:'main',headRefName:s.headRef??'feature/42-x',isCrossRepository:s.fork??false}));process.exit(0);}
 if(args[0]==='api'&&args[1]==='graphql'){const q=args.find(a=>a.startsWith('query='));const after=/after:"([^"]+)"/.exec(q)?.[1];const page=s.pages[after??'first'];
  if(!page){process.stderr.write('no page');process.exit(1);}
+ if(page==='null'){process.stdout.write(JSON.stringify({data:{repository:null}}));process.exit(0);}
  process.stdout.write(JSON.stringify({data:{repository:{pullRequest:{reviewThreads:page}}}}));process.exit(0);}
 process.stderr.write('unexpected '+args.join(' '));process.exit(1);
 `);
@@ -77,6 +79,9 @@ test('commands that are not a merge never call gh',t=>{
  const f=fakeGh(t,{fail:true});
  for(const command of ['git status','gh pr view 7 --json mergeable,mergedAt','grep -n "gh pr merge" skills/asc/SKILL.md',"rg 'pulls/7/merge' docs",'git merge --ff-only origin/main','gh pr merge 7 --disable-auto',"cat > body.md <<'EOF'\ngh pr merge 7 --admin\nEOF",'echo done # gh pr merge 7'])
   assert.equal(hook(f,pre(command,f.dir)),null,command);
+ // Text about merging passed to gh as a body (the usual heredoc form) is data, not a merge.
+ for(const command of ["gh pr create --title x --body \"$(cat <<'EOF'\nmerge後の同期を行う\ngh pr mergeの前に確かめる\nEOF\n)\"","gh pr comment 7 --body 'run gh pr merge later'","git commit -m 'docs: gh pr merge guard'"])
+  assert.equal(hook(f,pre(command,f.dir)),null,command);
  assert.equal(f.calls().length,0);
  assert.equal(hook(f,{hook_event_name:'PreToolUse',tool_name:'Read',tool_input:{file_path:'/x'}}),null);
 });
@@ -111,27 +116,46 @@ test('merge spellings whose target or flags cannot be checked are denied without
   'curl -X PUT -H "Authorization: token x" https://api.github.com/repos/o/r/pulls/7/merge':/GitHub API/,
   'gh alias set m "pr merge"':/alias/,
   'gh m 7':null,
+  [`gh pr merge 7 --merge --disable-auto=false --match-head-commit ${HEAD}`]:/Unknown flag/,
+  'gh pr merge 7 --merge --help=false':/Unknown flag/,
+  [`gh pr merge 7 -d --merge --match-head-commit ${HEAD}`]:/delete-branch/,
+  [`gh pr merge 7 --delete-branch --merge --match-head-commit ${HEAD}`]:/delete-branch/,
+  [`! X=1 ${MERGE}`]:/environment variables/,
+  'if GH_REPO=o/other gh pr merge 7 --merge; then :; fi':/environment variables|alone/,
+  'coproc gh pr merge 7 --merge':/through `coproc`/,
+  'noglob gh pr merge 7 --merge':/through `noglob`/,
+  "trap 'gh pr merge 7 --merge' EXIT":/through `trap`/,
+  'find . -maxdepth 0 -exec gh pr merge 7 --merge \\;':/through `find`/,
+  "echo 'gh pr merge 7 --merge' | sh":/through `sh`/,
+  "sh <<'EOF'\ngh pr merge 7 --merge\nEOF":/through `sh`/,
+  'eval g\\h pr merge 7 --merge':/through `eval`/,
+  "bash -c 'g\"\"h pr merge 7 --merge'":/through `bash`/,
+  'M=merge; gh pr $M 7 --merge':/expansion/,
+  'gh api graphql -f query=\'mutation{enqueuePullRequest(input:{pullRequestId:"PR_x"}){clientMutationId}}\'':/gh api/,
+  'gh api graphql -F query=@m.graphql':/from a file/,
+  'node -e "require(\'child_process\').execSync(\'gh pr merge 7\')"':/through `node`/,
  };
  for(const [command,expected] of Object.entries(cases)){
   const out=hook(f,pre(command,f.dir));
-  if(expected===null)assert.equal(out,null,command);else assert.match(denied(out),expected,command);
+  if(expected===null)assert.equal(out,null,command);else{assert.ok(out,command);assert.match(denied(out),expected,command);}
  }
  assert.equal(f.calls().length,0);
 });
 
 test('flag order, --repo, URLs and combined short flags are read the same way',()=>{
- for(const command of [`gh pr merge --merge --match-head-commit ${HEAD} 7`,`gh pr merge -R o/r 7 -m --match-head-commit=${HEAD.toUpperCase()}`,`gh --repo o/r pr merge 7 --match-head-commit ${HEAD} --merge`,`/opt/homebrew/bin/gh pr merge https://github.com/o/r/pull/7 --match-head-commit ${HEAD} -md`,`gh pr merge 7 --merge --match-head-commit ${HEAD} --subject "x; gh pr merge 8" 2>&1`]){
+ for(const command of [`gh pr merge --merge --match-head-commit ${HEAD} 7`,`gh pr merge -R o/r 7 -m --match-head-commit=${HEAD.toUpperCase()}`,`gh --repo o/r pr merge 7 --match-head-commit ${HEAD} --merge`,`/opt/homebrew/bin/gh pr merge https://github.com/o/r/pull/7 --match-head-commit ${HEAD} -m`,`gh pr merge 7 --merge --match-head-commit ${HEAD} --subject "x; gh pr merge 8" 2>&1`]){
   const c=classifyCommand(command);assert.equal(c.kind,'merge',`${command}: ${c.reason}`);assert.equal(c.sha,HEAD);
  }
  assert.deepEqual(splitCommands("a 'b c' \"d\\\"e\" f\\ g > out 2>&1; h").map(s=>s.words.map(w=>w.text)),[['a','b c','d"e','f g'],['h']]);
 });
 
 test('after a merge, the post-merge commands for this repository are added to the context and nothing is run',t=>{
- const f=fakeGh(t,{state:'MERGED',pages:clean});
  const root=fs.realpathSync(tempDir('asc-merge-guard-repo-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const main=path.join(root,'main'),git=(cwd,...a)=>execFileSync('git',['-C',cwd,...a],{encoding:'utf8',env:{...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'}});
  fs.mkdirSync(main);git(main,'init','-q','-b','main');git(main,'commit','-q','--allow-empty','-m','base');git(main,'remote','add','upstream','https://github.com/o/r.git');
  const work=path.join(main,'.worktrees','20261201_000000-42-x');git(main,'worktree','add','-q','-b','feature/42-x',work);
+ const local=git(work,'rev-parse','HEAD').trim();
+ const f=fakeGh(t,{state:'MERGED',head:local,pages:clean});
  const out=hook(f,{hook_event_name:'PostToolUse',tool_name:'Bash',tool_input:{command:MERGE},tool_response:{stdout:'merged'},cwd:work});
  const text=out.hookSpecificOutput.additionalContext;assert.equal(out.hookSpecificOutput.hookEventName,'PostToolUse');
  assert.match(text,/PR #7 \(feature\/42-x -> main\) is merged/);
@@ -141,8 +165,24 @@ test('after a merge, the post-merge commands for this repository are added to th
  assert.match(text,/inside that worktree/);assert.match(text,/does not run them/);
  assert.ok(fs.existsSync(work));assert.match(git(main,'branch','--list','feature/42-x'),/feature\/42-x/);
  assert.deepEqual(f.calls().map(c=>c.slice(0,2)),[['pr','view']]);
+ // A local branch with commits outside the PR head, or a fork's branch of the same name, is kept.
+ const ahead=fakeGh(t,{state:'MERGED',head:HEAD,pages:clean});
+ const keep=hook(ahead,{hook_event_name:'PostToolUse',tool_name:'Bash',tool_input:{command:MERGE},cwd:work}).hookSpecificOutput.additionalContext;
+ assert.match(keep,/Keep the worktree and branch/);assert.doesNotMatch(keep,/worktree remove|branch -d/);
+ const fork=fakeGh(t,{state:'MERGED',head:local,fork:true,pages:clean});
+ const other=hook(fork,{hook_event_name:'PostToolUse',tool_name:'Bash',tool_input:{command:MERGE},cwd:work}).hookSpecificOutput.additionalContext;
+ assert.match(other,/from another repository/);assert.doesNotMatch(other,/worktree remove|branch -d/);
  // Not merged (the merge failed) or not a merge: nothing is added.
  const g=fakeGh(t,{state:'OPEN',pages:clean});
  assert.equal(hook(g,{hook_event_name:'PostToolUse',tool_name:'Bash',tool_input:{command:MERGE},cwd:work}),null);
  assert.equal(hook(g,{hook_event_name:'PostToolUse',tool_name:'Bash',tool_input:{command:'git status'},cwd:work}),null);
+});
+
+test('a null repository, a bad cursor and a slow gh hold the merge',t=>{
+ const nul=fakeGh(t,{pages:{first:'null'}});
+ assert.match(denied(hook(nul,pre(MERGE,nul.dir))),/review threads could not be read/);
+ const cursor=fakeGh(t,{pages:{first:{totalCount:2,pageInfo:{hasNextPage:true,endCursor:'bad"cursor'},nodes:[{id:'T1',isResolved:true}]}}});
+ assert.match(denied(hook(cursor,pre(MERGE,cursor.dir))),/next page/);
+ const slow=fakeGh(t,{sleep:9000,pages:clean});
+ assert.match(denied(hook(slow,pre(MERGE,slow.dir))),/timed out/);
 });

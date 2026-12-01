@@ -13,12 +13,18 @@ import path from 'node:path';
  * security boundary: branch protection and the Host's permissions remain the boundary.
  */
 const GH_TIMEOUT=8000,DEADLINE=20000,MAX_PAGES=20,MAX_DETAIL=300;
-const SHELLS=new Set(['bash','sh','zsh','dash','ksh','fish','eval','source','.','ssh','xargs','parallel','watch','script','env','command','exec','builtin','sudo','doas','nohup','time','timeout','nice','stdbuf','caffeinate','unbuffer']);
+// Commands that run another command given as text or arguments. With one of these anywhere in a command that mentions
+// a merge (heredoc bodies and piped input included), the merge cannot be read from the text.
+const SHELLS=new Set(['bash','sh','zsh','dash','ksh','fish','csh','tcsh','eval','source','.','ssh','xargs','parallel','watch','script','env','command','exec','builtin','sudo','doas','nohup','time','timeout','nice','stdbuf','caffeinate','unbuffer','coproc','noglob','nocorrect','repeat','trap','find','fd','awk','perl','python','python3','ruby','node','deno','bun','osascript','make','npx','sg','su','chroot','flock','retry','entr','tmux','screen']);
+// Commands that only read, print or record text. A merge spelled in their arguments is data, not a merge.
+const TEXT_COMMANDS=new Set(['grep','egrep','fgrep','rg','ag','cat','echo','printf','head','tail','less','more','wc','sort','uniq','jq','sed','diff','ls','cd','pwd','test','[','true','false',':','git','touch','mkdir','tee','cut','tr','column','nl','basename','dirname','realpath','stat','file','date','sleep','which','type','read','export','local','declare','set','unset','return','exit','break','continue','shift','wait']);
 // gh's own top-level commands. Any other first word may be a user alias or extension that runs a merge.
 const GH_COMMANDS=new Set(['agent-task','alias','api','attestation','auth','browse','cache','co','codespace','completion','config','copilot','extension','gist','gpg-key','help','issue','label','org','pr','preview','project','release','repo','ruleset','run','search','secret','ssh-key','status','variable','workflow','accessibility','licenses']);
-const MERGE_API=/(^|\/)pulls\/[^/\s]+\/merge\b|(^|\/)repos\/[^/\s]+\/[^/\s]+\/merges\b|mergePullRequest|enablePullRequestAutoMerge|mergeBranch|\/merge-upstream\b/;
+const MERGE_API=/(^|\/)pulls\/[^/\s]+\/merge\b|(^|\/)repos\/[^/\s]+\/[^/\s]+\/merges\b|mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch|\/merge-upstream\b/;
+// A merge mentioned in text once quotes and backslashes are taken out (`g\h pr merge`, `g""h pr merge`).
+const mentionsMerge=(text)=>{const t=String(text).replace(/[\\'"]/g,'');return /\bgh\b[^\n;&|]*\bmerge\b/.test(t)||MERGE_API.test(t);};
 const MERGE_VALUE_FLAGS=new Set(['-R','--repo','--match-head-commit','-t','--subject','-b','--body','-F','--body-file','-A','--author-email']);
-const MERGE_BOOL_FLAGS=new Set(['-m','--merge','-s','--squash','-r','--rebase','-d','--delete-branch']);
+const MERGE_BOOL_FLAGS=new Set(['-m','--merge','-s','--squash','-r','--rebase']);
 const HTTP_CLIENTS=new Set(['curl','wget','http','https','xh','hub']);
 const KEYWORDS=new Set(['do','then','else','elif','if','while','until','!','{','}']);
 const NAME=/^[A-Za-z0-9_.-]{1,100}$/;
@@ -52,7 +58,8 @@ export function splitCommands(text){
    let depth=0,j=i+1;for(;j<text.length;j++){if(text[j]==='(')depth++;else if(text[j]===')'&&--depth===0)break;}
    dynamic=true;add(text.slice(i,j+1));raw+=text.slice(i,j+1);i=j+1;continue;
   }
-  if(c==='$'||c==='`'){dynamic=true;add(c);raw+=c;i++;continue;}
+  if(c==='`'){const j=text.indexOf('`',i+1),stop=j<0?text.length:j+1;dynamic=true;add(text.slice(i,stop));raw+=text.slice(i,stop);i=stop;continue;}
+  if(c==='$'){dynamic=true;add(c);raw+=c;i++;continue;}
   if(c==='#'&&word===null){while(i<text.length&&text[i]!=='\n')i++;continue;}
   if(c==='\n'){
    endSegment();i++;
@@ -92,26 +99,50 @@ function ghArgs(words){
  * Returns {kind:'none'} (not a merge), {kind:'deny', reason}, or {kind:'merge', pr, repo, sha} for a single plain
  * `gh pr merge` whose target and expected HEAD are literal.
  */
-export function classifyCommand(command){
- const segments=splitCommands(String(command??''));
- const merges=[];
+function substitutions(word){
+ // The commands inside $(...) and backquotes of one word; each is classified like a command of its own.
+ const out=[];let i=0;
+ while(i<word.length){
+  if(word[i]==='$'&&word[i+1]==='('){let depth=0,j=i+1;for(;j<word.length;j++){if(word[j]==='(')depth++;else if(word[j]===')'&&--depth===0)break;}out.push(word.slice(i+2,j));i=j+1;continue;}
+  if(word[i]==='`'){const j=word.indexOf('`',i+1);out.push(word.slice(i+1,j<0?word.length:j));i=j<0?word.length:j+1;continue;}
+  i++;
+ }
+ return out;
+}
+
+export function classifyCommand(command,depth=0){
+ // A substitution nested too deep to read is treated as a merge that cannot be checked.
+ if(depth>8)return {kind:'deny',reason:'The command nests substitutions too deeply to check.'};
+ const text=String(command??''),segments=splitCommands(text);
+ const merges=[],anyMerge=mentionsMerge(text);
  for(const s of segments){
+  // Assignments and shell keywords may alternate before the command (`! X=1 gh ...`, `if Y=2 gh ...`).
   const assignments=[];let k=0;
-  while(k<s.words.length&&/^[A-Za-z_][A-Za-z0-9_]*=/.test(s.words[k].text)){assignments.push(s.words[k]);k++;}
-  // Shell keywords before a command (`do gh pr merge ...` in a loop) do not change which command runs.
-  while(k<s.words.length&&!s.words[k].dynamic&&KEYWORDS.has(s.words[k].text))k++;
+  for(let moved=true;moved;){
+   moved=false;
+   while(k<s.words.length&&/^[A-Za-z_][A-Za-z0-9_]*=/.test(s.words[k].text)){assignments.push(s.words[k]);k++;moved=true;}
+   while(k<s.words.length&&!s.words[k].dynamic&&KEYWORDS.has(s.words[k].text)){k++;moved=true;}
+  }
   const rest=s.words.slice(k);if(!rest.length)continue;
-  const first=path.basename(rest[0].text),texts=rest.map(w=>w.text);
-  const mentionsMerge=/\bgh\b/.test(s.raw)&&/\bmerge\b/.test(s.raw)||MERGE_API.test(s.raw);
-  const isMerge=first==='gh'&&ghArgs(rest.slice(1)).join(' ')==='pr merge';
-  if(mentionsMerge&&!isMerge&&s.words.some(w=>w.dynamic&&/\$\(|`/.test(w.text)))return {kind:'deny',reason:'A merge inside a command substitution ($(...) or backquotes) cannot be checked. Run `gh pr merge` directly as its own Bash command.'};
-  if(rest[0].dynamic&&(mentionsMerge||/\bmerge\b/.test(s.raw)))return {kind:'deny',reason:'The command name is an expansion, so a merge in it cannot be checked. Write `gh pr merge` literally.'};
-  if(SHELLS.has(first)){if(mentionsMerge)return {kind:'deny',reason:`A merge run through \`${first}\` cannot be checked. Run \`gh pr merge <PR> --merge --match-head-commit <full HEAD>\` directly as its own Bash command.`};continue;}
-  if(first!=='gh'){if(HTTP_CLIENTS.has(first)&&texts.some(t=>MERGE_API.test(t)))return {kind:'deny',reason:'Merging through the GitHub API is not checked. Use `gh pr merge <PR> --merge --match-head-commit <full HEAD>`.'};continue;}
-  const [top,sub]=ghArgs(rest.slice(1));
-  if(top==='api'){if(texts.some(t=>MERGE_API.test(t)))return {kind:'deny',reason:'Merging (or reading the merge endpoint) through `gh api` is not checked. Use `gh pr merge <PR> --merge --match-head-commit <full HEAD>`; to see whether a PR is merged, use `gh pr view <PR> --json state,mergedAt`.'};continue;}
+  const first=path.basename(rest[0].text),texts=rest.map(w=>w.text),segMerge=mentionsMerge(s.raw);
+  if(s.words.some(w=>w.dynamic&&/\$\(|`/.test(w.text)&&mentionsMerge(w.text)&&substitutions(w.text).some(inner=>classifyCommand(inner,depth+1).kind!=='none')))return {kind:'deny',reason:'A merge inside a command substitution ($(...) or backquotes) cannot be checked. Run `gh pr merge` directly as its own Bash command.'};
+  if(rest[0].dynamic&&(segMerge||/\bmerge\b/.test(s.raw)))return {kind:'deny',reason:'The command name is an expansion, so a merge in it cannot be checked. Write `gh pr merge` literally.'};
+  if(SHELLS.has(first)){if(segMerge||anyMerge)return {kind:'deny',reason:`A merge run through \`${first}\` cannot be checked. Run \`gh pr merge <PR> --merge --match-head-commit <full HEAD>\` directly as its own Bash command.`};continue;}
+  if(first!=='gh'){
+   if(HTTP_CLIENTS.has(first)&&texts.some(t=>MERGE_API.test(t)))return {kind:'deny',reason:'Merging through the GitHub API is not checked. Use `gh pr merge <PR> --merge --match-head-commit <full HEAD>`.'};
+   if(segMerge&&!TEXT_COMMANDS.has(first))return {kind:'deny',reason:`\`${first}\` with a merge in its arguments cannot be checked. Run \`gh pr merge\` directly as its own Bash command.`};
+   continue;
+  }
+  const ghWords=rest.slice(1),[top,sub]=ghArgs(ghWords);
+  if(ghWords.some(w=>w.dynamic&&(w.text===top||w.text===sub)))return {kind:'deny',reason:'The gh command is written with an expansion ($VAR), so the check cannot tell whether it merges. Write it literally.'};
+  if(top==='api'){
+   if(texts.some(t=>MERGE_API.test(t)))return {kind:'deny',reason:'Merging (or reading the merge endpoint) through `gh api` is not checked. Use `gh pr merge <PR> --merge --match-head-commit <full HEAD>`; to see whether a PR is merged, use `gh pr view <PR> --json state,mergedAt`.'};
+   if(sub==='graphql'&&texts.some(t=>/^(query=)?@/.test(t)||t==='--input'))return {kind:'deny',reason:'A GraphQL request read from a file cannot be checked for a merge. Write the query inline.'};
+   continue;
+  }
   if(top===undefined||!GH_COMMANDS.has(top)||top==='alias'){if(/\bmerge\b/.test(s.raw))return {kind:'deny',reason:'A gh alias or extension that mentions merge cannot be checked. Use `gh pr merge` itself.'};continue;}
   if(top==='pr'&&sub==='merge')merges.push({segment:s,assignments,rest});
+  else if(assignments.length&&segMerge)return {kind:'deny',reason:'Do not put environment variables before a gh command that mentions merge.'};
  }
  if(!merges.length)return {kind:'none'};
  if(segments.length!==1||merges.length!==1)return {kind:'deny',reason:'Run `gh pr merge` alone as its own Bash command (no `&&`, `;`, `|`, subshell or other command), so the check applies to exactly that merge.'};
@@ -125,10 +156,11 @@ export function classifyCommand(command){
   if(w.startsWith('--')&&w.includes('=')){[w,value]=[w.slice(0,w.indexOf('=')),w.slice(w.indexOf('=')+1)];}
   if(w==='--admin')return {kind:'deny',reason:'Do not bypass branch protection with --admin. Resolve the blocking condition by normal means or report it.'};
   if(w==='--auto')return {kind:'deny',reason:'Auto-merge merges later, after this check. Merge when the required checks have passed, with `--match-head-commit <full HEAD>`.'};
-  if(w==='--disable-auto'||w==='--help'||w==='-h'){disableAuto=true;continue;}
+  if((w==='--disable-auto'||w==='--help'||w==='-h')&&value===undefined){disableAuto=true;continue;}
+  if(w==='-d'||w==='--delete-branch'||/^-[msr]*d[msrd]*$/.test(w))return {kind:'deny',reason:'Do not use -d/--delete-branch: it also deletes the remote branch, which needs its own permission. Merge without it, then clean up per skills/asc/references/post-merge.md.'};
   if(MERGE_VALUE_FLAGS.has(w)){if(value===undefined){value=words[++i];if(value===undefined)return {kind:'deny',reason:`${w} needs a value.`};}if(w==='-R'||w==='--repo')repo=value;if(w==='--match-head-commit')sha=value;continue;}
   if(MERGE_BOOL_FLAGS.has(w)&&value===undefined)continue;
-  if(/^-[msrd]{2,}$/.test(w))continue;
+  if(/^-[msr]{2,}$/.test(w)&&value===undefined)continue;
   if(w.startsWith('-'))return {kind:'deny',reason:`Unknown flag ${w} for gh pr merge; the check cannot tell what it does.`};
   positional.push(w);
  }
@@ -215,12 +247,14 @@ export function postMergeContext(input,{now=Date.now}={}){
  if(c.kind!=='merge')return null;
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:process.cwd();
  let v;
- try{v=viewPr(makeGh(cwd,now()+DEADLINE),c,'number,url,state,baseRefName,headRefName');}
+ try{v=viewPr(makeGh(cwd,now()+DEADLINE),c,'number,url,state,baseRefName,headRefName,headRefOid,isCrossRepository');}
  catch(error){return `ASC post-merge: the merge state could not be read (${redact(error?.message??error)}). Confirm it with \`gh pr view ${c.pr} --json state\`, then do the post-merge sync and cleanup in skills/asc/references/post-merge.md.`;}
  if(v.state!=='MERGED')return null;
- const base=String(v.baseRefName),head=String(v.headRefName);
- let remote='origin',baseWt=null,headWt=null,mainWt=null,listed=false,hasBranch=true;
+ const base=String(v.baseRefName),head=String(v.headRefName),prHead=String(v.headRefOid??'').toLowerCase();
+ let remote=null,baseWt=null,headWt=null,mainWt=null,listed=false,localHead=null,contained=false;
  const esc=(x)=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ // A branch of the same name from a fork, or a branch named like the base, is not this PR's work: leave it alone.
+ const own=v.isCrossRepository===false&&head!==base;
  try{
   const remotes=gitLines(cwd,['remote','-v']).split('\n').map(l=>l.split(/\s+/)).filter(p=>p.length>=2);
   const hit=remotes.find(([,url])=>new RegExp(`[/:]${esc(v.owner)}/${esc(v.name)}(\\.git)?$`,'i').test(url));if(hit)remote=hit[0];
@@ -228,20 +262,32 @@ export function postMergeContext(input,{now=Date.now}={}){
   for(const line of gitLines(cwd,['worktree','list','--porcelain']).split('\n')){
    if(line.startsWith('worktree ')){current=line.slice(9);mainWt??=current;}
    else if(line===`branch refs/heads/${base}`)baseWt=current;
-   else if(line===`branch refs/heads/${head}`)headWt=current;
+   else if(own&&line===`branch refs/heads/${head}`)headWt=current;
   }
   listed=true;
-  hasBranch=gitLines(cwd,['for-each-ref','--format=%(refname)',`refs/heads/${head}`]).trim()!=='';
+  if(own){
+   localHead=gitLines(cwd,['for-each-ref','--format=%(objectname)',`refs/heads/${head}`]).trim()||null;
+   // The local branch is this PR's work only if every commit on it is in the merged PR head.
+   if(localHead&&/^[0-9a-f]{40}$/.test(prHead))contained=localHead===prHead||spawnSync('git',['--no-optional-locks','-C',cwd,'merge-base','--is-ancestor',localHead,prHead],{timeout:5000,env:Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_')))}).status===0;
+  }
  }catch{/* listed as unknown below */}
+ const r=remote??'<remote of '+v.owner+'/'+v.name+'>';
  const lines=[`ASC post-merge: PR #${v.number} (${head} -> ${base}) is merged. Do the sync and cleanup now (skills/asc/references/post-merge.md); this hook does not run them. Keep anything the checks there say to keep.`];
- if(baseWt)lines.push(`1. Sync: if ${baseWt} is clean and not in use, \`git -C ${q(baseWt)} fetch ${q(remote)} ${q(base)}\` then \`git -C ${q(baseWt)} merge --ff-only ${q(`${remote}/${base}`)}\`.`);
- else lines.push(`1. Sync: no local worktree has ${base} checked out; \`git fetch ${q(remote)} ${q(base)}\` and report the remote ref (do not update unrelated branches).`);
- if(headWt){
-  const from=mainWt&&mainWt!==headWt?mainWt:baseWt&&baseWt!==headWt?baseWt:null;
-  lines.push(from?`2. Remove the worktree after checking it has no uncommitted, untracked or unpushed work and no running agent: \`git -C ${q(from)} worktree remove ${q(headWt)}\` (no --force).`:`2. Remove the worktree ${headWt} from another worktree with plain \`git worktree remove\` after the checks in post-merge.md.`);
-  if(input.cwd&&(input.cwd===headWt||input.cwd.startsWith(headWt+path.sep)))lines.push(`   The current directory is inside that worktree; leave it first.`);
- } else lines.push(listed?`2. No worktree has ${head} checked out; nothing to remove.`:`2. The worktrees could not be listed; find the one for ${head} with \`git worktree list\` and remove it per post-merge.md.`);
- if(hasBranch)lines.push(`3. Delete the local branch when its work is saved: \`git -C ${q(mainWt??baseWt??cwd)} branch -d ${q(head)}\` (not -D). Deleting the remote branch needs its own permission.`);
+ if(!remote)lines.push(`No local remote points at ${v.owner}/${v.name}; confirm the remote before the commands below.`);
+ if(baseWt)lines.push(`1. Sync: if ${baseWt} is clean and not in use, \`git -C ${q(baseWt)} fetch ${q(r)} ${q(base)}\` then \`git -C ${q(baseWt)} merge --ff-only ${q(`${r}/${base}`)}\`.`);
+ else lines.push(`1. Sync: no local worktree has ${base} checked out; \`git -C ${q(cwd)} fetch ${q(r)} ${q(base)}\` and report the remote ref (do not update unrelated branches).`);
+ if(!own)lines.push(`2-3. The PR head ${head} is from another repository or has the base's name, so a local ${head} is not this PR's work. Do not remove or delete it on this PR's account.`);
+ else if(!listed)lines.push(`2. The worktrees could not be listed; find the one for ${head} with \`git worktree list\` and check it per post-merge.md before removing it.`);
+ else if(localHead&&!contained)lines.push(`2-3. The local ${head} has commits that are not in the merged PR head ${prHead.slice(0,12)} (or that head is not fetched: \`git fetch ${q(r)} refs/pull/${v.number}/head\`). Keep the worktree and branch until that is checked (post-merge.md).`);
+ else{
+  if(headWt){
+   const from=mainWt&&mainWt!==headWt?mainWt:baseWt&&baseWt!==headWt?baseWt:null;
+   const checks='after checking it has no uncommitted, untracked, ignored or unpushed work, no running agent or process, and removing its Docker resources first if it used any (docker-cleanup-plan, post-merge.md)';
+   lines.push(from?`2. Remove the worktree ${checks}: \`git -C ${q(from)} worktree remove ${q(headWt)}\` (no --force).`:`2. Remove the worktree ${headWt} from another worktree with plain \`git worktree remove\`, ${checks}.`);
+   if(input.cwd&&(input.cwd===headWt||input.cwd.startsWith(headWt+path.sep)))lines.push(`   The current directory is inside that worktree; leave it first.`);
+  } else lines.push(`2. No worktree has ${head} checked out; nothing to remove.`);
+  if(localHead)lines.push(`3. Delete the local branch when its work is saved: \`git -C ${q(mainWt??baseWt??cwd)} branch -d ${q(head)}\` (not -D). Deleting the remote branch needs its own permission.`);
+ }
  return lines.join('\n');
 }
 

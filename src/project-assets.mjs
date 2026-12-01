@@ -15,8 +15,8 @@ const hostEntry=/^(\.agents|\.claude)\/skills\/([a-z0-9]+(?:-[a-z0-9]+)*)\/SKILL
 // the count grows with src/runtime-files.json (#1739), and what is left of the bound holds preimages of retained
 // canonical/runtime assets. Retired owned Host entries are removed. The bound rises by the 8 assets #1828 adds
 // (from 305, the v0.5.64-v0.5.66 value), keeping the 8-preimage reserve it had, so a record that also keeps the
-// retired src/repository-facts.mjs stays valid (#1727).
-const maxAssets=313;
+// retired src/repository-facts.mjs stays valid (#1727). #1982 adds src/merge-guard.mjs: 314.
+const maxAssets=314;
 const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.
 // src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.

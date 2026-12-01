@@ -734,12 +734,14 @@ Codexは、trustしていないprojectの設定と、`/hooks`でreviewしてtrus
   - `gh`・ネットワークの失敗、時間切れ（約20秒）、読み切れないpageで確かめられない。
   - 対象のPRや付けたflagを、命令の文字から確かめられない。例：
     - 他の命令とつないだmerge（`&&`・`;`・`|`・`cd`の後）。
-    - 環境変数・`env`・`bash -c`・`eval`を通したmerge。
-    - `$VAR`・`$(...)`で書いたPRやHEAD。
-    - `--admin`・`--auto`、知らないflag。
-    - `gh api`・`curl`でのmergeのAPI（`pulls/<N>/merge`・`mergePullRequest`等）。
+    - 環境変数を前に置いたmerge。
+    - 他の命令を実行する命令（`env`・`bash -c`・`eval`・`xargs`・`find -exec`・`trap`・`node`等）を通したmerge。命令のどこかにmergeの文字があり、`sh`等へ渡す命令も止める。
+    - 読むだけの命令（`grep`・`cat`・`echo`・`git`等）以外の命令の引数にmergeの文字があるもの。
+    - `$VAR`・`$(...)`で書いたPR・HEAD・ghの命令名、`$(...)`の中のmerge。
+    - `--admin`・`--auto`・`-d`（remote branchも消すため）、知らないflag。
+    - `gh api`・`curl`でのmergeのAPI（`pulls/<N>/merge`・`mergePullRequest`・`enqueuePullRequest`等）と、fileから読むGraphQL。
     - mergeを含む`gh alias`。
-- **merge後**：mergeされたことを`gh pr view`で確かめ、このrepositoryのworktreeとbranchに合わせた次の命令を、モデルへの文脈として渡す（[同期と整理](../skills/asc/references/post-merge.md)）。
+- **merge後**：mergeされたことを`gh pr view`で確かめ、このrepositoryのworktreeとbranchに合わせた次の命令を、モデルへの文脈として渡す（[同期と整理](../skills/asc/references/post-merge.md)）。worktreeとbranchの命令は、同じrepositoryのPRで、local branchのcommitがすべてmergeされたPRのHEADに含まれる場合だけ示す。forkのPRや、含まれないcommitがあれば保持を促す。
   - マージ先の`fetch`と`merge --ff-only`。
   - 通常の`git worktree remove`。
   - `git branch -d`。
@@ -770,6 +772,7 @@ printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"c
 - `git push`でマージ先へ直接書き込む操作は対象外である（branch protectionと権限設定で防ぐ）。
 - 取消しの定型行の検索は行わない。「常に許可」でのmergeかを、hookは知ることができないためである。
 - 必須CIの成功は確かめない。GitHubのbranch protectionが強制する。
+- hookが起動できない場合（ASCの版の不一致、merge-guardの無い古い`managed-runtime`、壊れた導入）は終了コード1になり、Claude Codeは命令を止めずに通す。登録の後とASCの更新の後に、上の確認の命令で止まることを確かめる。
 - hookを登録しない場合と、Claude Code以外のHostでは、文書の手順どおりに確かめる。
 
 ## 独立レビュー・相談の別セッション
