@@ -26,6 +26,7 @@ function runner(w,log=[]){
   log.push(args);
   const ok=data=>({status:0,stdout:JSON.stringify(data),stderr:''});
   if(w.fail?.(args))return {status:1,stdout:'',stderr:'HTTP 502'};
+  if(args[1]==='graphql'&&args[3].includes('reviews(first')){const nodes=w.reviews??[];return ok({data:{repository:{pullRequest:{reviews:{totalCount:nodes.length,pageInfo:{hasNextPage:false,endCursor:null},nodes}}}}});}
   if(args[1]==='graphql'){
    const after=/after:"(\d+)"/.exec(args[3])?.[1],start=after?Number(after):0;
    const nodes=w.threads.slice(start,start+w.threadPage),next=start+nodes.length<w.threads.length;
@@ -35,7 +36,8 @@ function runner(w,log=[]){
   const slice=list=>list.slice((page-1)*100,page*100);
   let m;
   if(route===`repos/${REPO}/rules/branches/main`)return ok(slice(w.rules));
-  if(route===`repos/${REPO}/branches/main`)return ok({protection:w.protection});
+  if(route===`repos/${REPO}/branches/main`)return ok(w.branch??{protection:w.protection});
+  if(route===`repos/${REPO}/branches/main/protection/required_status_checks`)return w.classicStrict===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({strict:w.classicStrict});
   if(/^repos\/o\/r\/commits\/(\w+)\/check-runs$/.test(route))return ok({total_count:w.runs.length,check_runs:slice(w.runs)});
   if(/^repos\/o\/r\/commits\/(\w+)\/status$/.test(route))return ok({total_count:w.statuses.length,statuses:slice(w.statuses)});
   if((m=/^repos\/o\/r\/commits\/(\w+)$/.exec(route)))return ok(w.commitInfo[m[1]]??{});
@@ -45,7 +47,7 @@ function runner(w,log=[]){
   if((m=/^repos\/(\w+\/\w+)\/issues\/(\d+)$/.exec(route)))return ok(w.issues[m[2]]);
   if((m=/^repos\/(\w+\/\w+)\/issues\/(\d+)\/comments$/.exec(route)))return ok(slice(w.comments[m[2]]??[]));
   if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)$/.test(route))return ok({review_comments:0});
-  if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)\/(comments|reviews)$/.test(route))return ok([]);
+  if(/^repos\/(\w+\/\w+)\/pulls\/(\d+)\/comments$/.test(route))return ok([]);
   return {status:1,stdout:'',stderr:`unknown route ${args[1]}`};
  };
 }
@@ -153,11 +155,17 @@ test('under a strict base the PR HEAD must contain the base; otherwise it is rep
  assert.equal(status(run(behind),'upToDate'),'fail');assert.equal(run(behind).passed,false);
  behind.rules[1].parameters.strict_required_status_checks_policy=false;
  assert.equal(status(run(behind),'upToDate'),'info');assert.equal(run(behind).passed,true);
- behind.rules[1].parameters.strict_required_status_checks_policy=false;behind.protection.required_status_checks.strict=true;
+ // Branch protection: the summary has no strict flag, so it is read from the protection endpoint; unreadable counts as strict.
+ Object.assign(behind.protection,{enabled:true,required_status_checks:{checks:[],contexts:['linux']}});
  assert.equal(status(run(behind),'upToDate'),'fail');
+ behind.classicStrict=false;assert.equal(status(run(behind),'upToDate'),'info');
+ const hidden=world();hidden.branch={protected:true};assert.equal(status(run(hidden),'requiredChecks'),'unreadable');
 });
 
 test('revocation lines count only at line start outside fenced code',()=>{
+ // A broken line at line start is a revocation clue (SKILL.md): list, heading, emphasis marks and spelling breaks.
+ for(const line of ['- asc-merge-grant-revoked scope=o/r','1. asc-merge-grant-revoked','**asc-merge-grant-revoked**','# asc-merge-grant-revoked','asc_merge_grant_revoked scope=o/r','asc-merge-grant-revoke at=x'])assert.equal(revocationLines(line).length,1,line);
+ assert.equal(revocationLines('text then asc-merge-grant-revoked').length,0);
  assert.deepEqual(revocationLines('x\nasc-merge-grant-revoked scope=o/r at=2026-12-01T00:00:00+09:00'),['asc-merge-grant-revoked scope=o/r at=2026-12-01T00:00:00+09:00']);
  assert.equal(revocationLines('> ASC-merge-grant-revoked broken').length,1);
  assert.equal(revocationLines('see `asc-merge-grant-revoked` here\n```\nasc-merge-grant-revoked scope=x\n```\n~~~~\nasc-merge-grant-revoked\n~~~~').length,0);
@@ -180,6 +188,18 @@ test('a recorded grant is checked against the search hits and the target PR, by 
  assert.equal(status(run(direct,{grantAt:GRANT,scopes}),'revocation'),'fail');
 });
 
+test('a revocation without a time, at the grant time or in a review edited after the grant counts',()=>{
+ const line='asc-merge-grant-revoked scope=o/r';const scopes=[{kind:'repo',value:REPO}];
+ const at=t=>{const w=world();w.issues[7].comments=1;w.comments[7]=[{id:2,body:line,created_at:t,updated_at:t}];return w;};
+ assert.equal(status(run(at(null),{grantAt:GRANT,scopes}),'revocation'),'fail');
+ assert.equal(status(run(at('2026-11-27T01:00:00Z'),{grantAt:GRANT,scopes}),'revocation'),'fail');
+ assert.equal(status(run(at('2026-11-27T00:59:59Z'),{grantAt:GRANT,scopes}),'revocation'),'pass');
+ const review=world();review.reviews=[{id:'r1',body:line,createdAt:'2026-11-20T00:00:00Z',submittedAt:'2026-11-20T00:00:00Z',updatedAt:'2026-11-29T00:00:00Z',lastEditedAt:'2026-11-29T00:00:00Z'}];
+ assert.equal(status(run(review,{grantAt:GRANT,scopes}),'revocation'),'fail');
+ review.reviews[0].updatedAt=review.reviews[0].lastEditedAt=null;
+ assert.equal(status(run(review,{grantAt:GRANT,scopes}),'revocation'),'pass');
+});
+
 test('a search at the limit, incomplete or failing is not read as no revocation',()=>{
  const scopes=[{kind:'owner',value:'o'}];
  const limit=world();limit.searchTotal=1000;assert.equal(status(run(limit,{grantAt:GRANT,scopes}),'revocation'),'unreadable');
@@ -196,7 +216,7 @@ test('closing keywords and linked Issues are listed, not judged',()=>{
  const result=run(w),closing=result.items.find(i=>i.name==='closing');
  assert.equal(result.passed,true);assert.equal(closing.status,'info');
  assert.deepEqual([closing.body,closing.commits.map(c=>c.ref),closing.linked],[['Fixes #3'],['closes o/r#5'],['o/r#3']]);
- assert.deepEqual(closingReferences('resolved: #8, fixed #9, prefix#1'),['resolved: #8','fixed #9']);
+ assert.deepEqual(closingReferences('resolved: #8, fixed #9, prefix#1, closes https://github.com/o/r/issues/10'),['resolved: #8','fixed #9','closes https://github.com/o/r/issues/10']);
 });
 
 test('after merge the state, merge commit, HEAD and base are read back',()=>{
@@ -210,7 +230,7 @@ test('after merge the state, merge commit, HEAD and base are read back',()=>{
 
 test('invalid input is rejected before any gh call',()=>{
  const log=[],r=runner(world(),log);
- for(const options of [{head:'abc'},{reviewed:undefined},{grantAt:GRANT},{scopes:[{kind:'repo',value:REPO}]},{grantAt:'2026-11-27',scopes:[{kind:'repo',value:REPO}]},{base:'a..b'},{afterMerge:true}])
+ for(const options of [{repo:'../..'},{repo:'o/..'},{head:'abc'},{reviewed:undefined},{grantAt:GRANT},{scopes:[{kind:'repo',value:REPO}]},{grantAt:'2026-11-27',scopes:[{kind:'repo',value:REPO}]},{base:'a..b'},{afterMerge:true}])
   assert.throws(()=>mergeCheck({...base,...options},{runner:r}));
  assert.equal(log.length,0);
  assert.throws(()=>readOnlyGh(r)(['pr','merge','7']));assert.throws(()=>readOnlyGh(r)(['api','-X','PUT','repos/o/r/pulls/7/merge']));

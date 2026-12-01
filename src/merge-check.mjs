@@ -8,7 +8,7 @@ import {spawnSync} from 'node:child_process';
  */
 export const REVOKED='asc-merge-grant-revoked';
 const PASSING_MERGE_STATES=new Set(['CLEAN','UNSTABLE','HAS_HOOKS']);
-const SHA=/^[0-9a-f]{40}$/,REPO=/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/,OWNER=/^[A-Za-z0-9-]+$/;
+const SHA=/^[0-9a-f]{40}$/,REPO=/^(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/,OWNER=/^[A-Za-z0-9-]+$/;
 
 export function defaultGhRunner(args){
  const p=spawnSync('gh',args,{encoding:'utf8',timeout:60000,maxBuffer:64*1024*1024});
@@ -32,21 +32,21 @@ export function readOnlyGh(runner=defaultGhRunner,counter={calls:0}){
  };
 }
 
-/** Lines that start (after blanks or quote marks) with the revocation phrase, outside fenced code blocks. */
+/** Lines that start (after blanks, quote, list, heading or emphasis marks) with the revocation phrase or a broken form of it, outside fenced code blocks. */
 export function revocationLines(text){
  const hits=[];let fence=null;
  for(const line of String(text??'').split(/\r?\n/)){
   const open=/^ {0,3}(`{3,}|~{3,})/.exec(line);
   if(fence){if(open&&open[1][0]===fence[0]&&open[1].length>=fence.length&&/^ {0,3}[`~]+\s*$/.test(line))fence=null;continue;}
   if(open){fence=open[1];continue;}
-  if(/^[\s>]*asc-merge-grant-revoked/i.test(line))hits.push(line.trim().slice(0,300));
+  if(/^[\s>*_#+\-\d.)[\]]*asc[-_ ]?merge[-_ ]?grant[-_ ]?revok/i.test(line))hits.push(line.trim().slice(0,300));
  }
  return hits;
 }
 
 /** Closing keywords GitHub reads in a PR body or commit message (close/fix/resolve and their forms). */
 export function closingReferences(text){
- return [...String(text??'').matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)/gi)].map(m=>m[0]);
+ return [...String(text??'').matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+|https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/issues\/\d+)/gi)].map(m=>m[0]);
 }
 
 function ghq(value){return JSON.stringify(String(value));}
@@ -76,8 +76,12 @@ function pages(gh,route,pick,total){
   const rows=pick(data);if(!Array.isArray(rows))throw Error(`${route.split('?')[0]} returned no list`);
   if(typeof total==='function')expected=total(data);
   out.push(...rows);
-  if(rows.length<100||(Number.isInteger(expected)&&out.length>=expected))break;
+  if(rows.length<100||(Number.isInteger(expected)&&out.length>=expected))return checkCount(out,expected,route,total);
  }
+ throw Error(`${route.split('?')[0]} has more than 50 pages`);
+}
+
+function checkCount(out,expected,route,total){
  if(typeof total==='function'&&!Number.isInteger(expected))throw Error(`${route.split('?')[0]} returned no count`);
  if(Number.isInteger(expected)&&out.length!==expected)throw Error(`read ${out.length} of ${expected} items from ${route.split('?')[0]}`);
  return out;
@@ -100,12 +104,18 @@ function baseRules(gh,repo,base,extra){
  const rules=pages(gh,`repos/${repo}/rules/branches/${encodeURIComponent(base)}`,d=>d).filter(r=>r.type==='required_status_checks');
  const fromRules=rules.flatMap(r=>r.parameters?.required_status_checks??[]).map(c=>({context:c.context,integrationId:c.integration_id??null,source:'ruleset'}));
  const branch=gh(['api',`repos/${repo}/branches/${encodeURIComponent(base)}`]);
+ if(branch.protected===true&&!branch.protection)throw Error(`${base} is protected but its protection could not be read`);
  const classic=branch.protection?.required_status_checks??{};
+ // The branch summary has no strict flag; read it from the protection endpoint and treat an unreadable one as strict.
+ let classicStrict=false;
+ if(branch.protection?.enabled===true&&((classic.contexts??[]).length||(classic.checks??[]).length)){
+  try{classicStrict=gh(['api',`repos/${repo}/branches/${encodeURIComponent(base)}/protection/required_status_checks`]).strict!==false;}catch{classicStrict=true;}
+ }
  const fromClassic=[...(classic.checks??[]).map(c=>({context:c.context,integrationId:c.app_id??null})),...(classic.contexts??[]).map(context=>({context,integrationId:null}))].map(c=>({...c,source:'branch-protection'}));
  const fromOption=extra.map(context=>({context,integrationId:null,source:'--require-check'}));
  const seen=new Set();
  const contexts=[...fromRules,...fromClassic,...fromOption].filter(c=>{const key=`${c.context}\0${c.integrationId}`;if(seen.has(key))return false;seen.add(key);return true;});
- return {contexts,strict:rules.some(r=>r.parameters?.strict_required_status_checks_policy===true)||classic.strict===true};
+ return {contexts,strict:rules.some(r=>r.parameters?.strict_required_status_checks_policy===true)||classicStrict};
 }
 
 function runIdOf(url){return /\/actions\/runs\/(\d+)/.exec(String(url??''))?.[1]??null;}
@@ -174,7 +184,7 @@ function checkReviewed(gh,repo,head,reviewed,base){
   if(unclean)return item('reviewedHead','fail',`${sha} is not a clean merge of ${base}: ${unclean}; review it`,{chain});
   chain.push({merge:sha,pr:parents[0],base:parents[1]});sha=parents[0];
  }
- return item('reviewedHead','pass',`the PR HEAD is the reviewed HEAD ${reviewed} plus ${chain.length} clean merge(s) of ${base}; required checks are read on the PR HEAD`,{chain});
+ return item('reviewedHead','pass',`the PR HEAD is the reviewed HEAD ${reviewed} plus ${chain.length} clean merge(s) of ${base}; required checks are read on the PR HEAD; the semantic consistency of the merged base is still the Agent's check (review.md)`,{chain});
 }
 
 function previousDay(iso){const d=new Date(iso);d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);}
@@ -187,7 +197,10 @@ function readThread(gh,repo,number){
  if(issue.pull_request){
   const pull=gh(['api',`repos/${repo}/pulls/${number}`]);
   for(const c of pages(gh,`repos/${repo}/pulls/${number}/comments`,d=>d,pull.review_comments))entries.push({where:`#${number} review comment ${c.id}`,text:c.body,at:[c.created_at,c.updated_at]});
-  for(const r of pages(gh,`repos/${repo}/pulls/${number}/reviews`,d=>d))entries.push({where:`#${number} review ${r.id}`,text:r.body,at:[r.submitted_at]});
+  // REST reviews carry no edit time; GraphQL gives updatedAt and lastEditedAt so an edit after the grant is seen.
+  const [owner,name]=repo.split('/');
+  const reviews=connection(gh,after=>`{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){reviews(first:100${after?`,after:${ghq(after)}`:''}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,body,createdAt,submittedAt,updatedAt,lastEditedAt}}}}}`,d=>d?.data?.repository?.pullRequest?.reviews);
+  for(const r of reviews)entries.push({where:`#${number} review ${r.id}`,text:r.body,at:[r.createdAt,r.submittedAt,r.updatedAt,r.lastEditedAt]});
  }
  return entries;
 }
@@ -213,8 +226,9 @@ function checkRevocation(gh,repo,pr,grantAt,scopes){
  for(const {repo:r,number} of targets.values()){
   for(const entry of readThread(gh,r,number)){
    const lines=revocationLines(entry.text);if(!lines.length)continue;
-   const at=Math.max(...entry.at.filter(Boolean).map(Date.parse));
-   if(!(at<=grant))hits.push({where:`${r} ${entry.where}`,at:Number.isFinite(at)?new Date(at).toISOString():null,lines});
+   // Unknown or equal times count as after the grant: when the order is unknown the revocation wins (SKILL.md).
+   const times=entry.at.filter(Boolean).map(Date.parse).filter(Number.isFinite),at=times.length?Math.max(...times):Number.NaN;
+   if(!(at<grant))hits.push({where:`${r} ${entry.where}`,at:Number.isFinite(at)?new Date(at).toISOString():null,lines});
   }
  }
  const read=[...targets.keys()];
@@ -270,7 +284,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   const open=prData.state==='OPEN'&&prData.isDraft===false;
   items.push(open?item('state','pass','PR is open and ready'):item('state','fail',`PR state is ${prData.state}${prData.isDraft?' (draft)':''}`));
   const ms=prData.mergeStateStatus;
-  const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --reviewed (clean merges of the base on it are accepted)']}:{};
+  const hint=ms==='BEHIND'?{next:[`gh pr update-branch ${pr} --repo ${repo}`,'update only the PR merged next, within the permitted scope; wait for the required checks on the new HEAD, then run merge-check again with the new --head and the same --reviewed (clean merges of the base on it are accepted)']}:{};
   items.push(PASSING_MERGE_STATES.has(ms)?item('mergeState','pass',`mergeStateStatus ${ms}`):item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
   items.push(attempt('reviewedHead',()=>checkReviewed(gh,repo,prData.headRefOid,reviewed,base)));
   let rules=null;
@@ -283,7 +297,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   }
   const unresolved=prData.threads.filter(t=>t.isResolved!==true);
   items.push(unresolved.length?item('threads','fail',`${unresolved.length} unresolved of ${prData.threads.length} review threads`,{unresolved:unresolved.map(t=>t.id)}):item('threads','pass',`0 unresolved of ${prData.threads.length} review threads`));
-  items.push(grantAt===null?item('revocation','not-applicable','no recorded "always" grant was given (--grant-at); the grant in this conversation is the Agent\'s check'):attempt('revocation',()=>checkRevocation(gh,repo,pr,grantAt,scopes)));
+  items.push(grantAt===null?item('revocation','not-applicable','--grant-at was not given. A recorded "always" grant needs --grant-at before every merge, even when it was given in this conversation (SKILL.md); an Issue-scoped grant in this conversation is the Agent\'s check'):attempt('revocation',()=>checkRevocation(gh,repo,pr,grantAt,scopes)));
   items.push(attempt('closing',()=>closingInfo(gh,repo,pr,prData)));
  }
  const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status));
