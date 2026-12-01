@@ -1,0 +1,5072 @@
+[
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "c1",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 37,
+  "messages": 20,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.5868677999999999,
+  "turns": 38,
+  "durationMs": 235297,
+  "usage": {
+   "input": 40,
+   "output": 21220,
+   "cacheRead": 1025318,
+   "cacheWrite": 68014
+  },
+  "inputTokens": 1093372,
+  "bashReadPaths": [
+   ".worktrees/20261201_170341-1888-trial/package.json",
+   ".worktrees/20261201_170341-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_170341-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_170341-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_170341-1888-trial/.agent-skill-chain/skills/asc/references/implementation.md",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_170341-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_170341-1888-trial/tools/stylelint-no-raw-values.mjs",
+   ".worktrees/20261201_170341-1888-trial/tsconfig.json",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/features/customer-memo/CustomerMemo.module.scss"
+  ],
+  "bashCommands": 16,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_170341-1888-trial/src/frontend/ui/Button/Button.tsx",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/ui/Button/Button.module.scss",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/ui/Tooltip/Tooltip.tsx",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/ui/Tooltip/Tooltip.module.scss",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/ui/Toast/Toast.tsx",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/ui/Toast/Toast.module.scss",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/ui/ListBox/ListBox.tsx",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/ui/ListBox/ListBox.module.scss",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.tsx",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.module.scss",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/ui/TextArea/TextArea.tsx",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/ui/TextArea/TextArea.module.scss",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/features/customer-memo/customers.ts",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/features/customer-memo/CustomerMemo.tsx",
+   ".worktrees/20261201_170341-1888-trial/src/frontend/features/customer-memo/CustomerMemo.module.scss",
+   ".worktrees/20261201_170341-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_170341-1888-trial/src/app/layout.tsx"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_170341-1888-trial/src/frontend/ui/Button/Button.tsx",
+    ".worktrees/20261201_170341-1888-trial/src/frontend/ui/Button/Button.module.scss",
+    ".worktrees/20261201_170341-1888-trial/src/frontend/ui/Tooltip/Tooltip.tsx",
+    ".worktrees/20261201_170341-1888-trial/src/frontend/ui/Tooltip/Tooltip.module.scss",
+    ".worktrees/20261201_170341-1888-trial/src/frontend/ui/Toast/Toast.tsx",
+    ".worktrees/20261201_170341-1888-trial/src/frontend/ui/Toast/Toast.module.scss",
+    ".worktrees/20261201_170341-1888-trial/src/frontend/ui/ListBox/ListBox.tsx",
+    ".worktrees/20261201_170341-1888-trial/src/frontend/ui/ListBox/ListBox.module.scss",
+    ".worktrees/20261201_170341-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.tsx",
+    ".worktrees/20261201_170341-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.module.scss",
+    ".worktrees/20261201_170341-1888-trial/src/frontend/ui/TextArea/TextArea.tsx",
+    ".worktrees/20261201_170341-1888-trial/src/frontend/ui/TextArea/TextArea.module.scss",
+    ".worktrees/20261201_170341-1888-trial/src/frontend/features/customer-memo/customers.ts",
+    ".worktrees/20261201_170341-1888-trial/src/frontend/features/customer-memo/CustomerMemo.tsx",
+    ".worktrees/20261201_170341-1888-trial/src/frontend/features/customer-memo/CustomerMemo.module.scss",
+    ".worktrees/20261201_170341-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_170341-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_170341-1888-trial/.next",
+    ".worktrees/20261201_170341-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_170341-1888-trial/node_modules"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "c1",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 44,
+  "messages": 27,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.7320048,
+  "turns": 45,
+  "durationMs": 247706,
+  "usage": {
+   "input": 54,
+   "output": 26496,
+   "cacheRead": 1626288,
+   "cacheWrite": 76077
+  },
+  "inputTokens": 1702419,
+  "bashReadPaths": [
+   ".worktrees/20261201_175706-1888-trial/package.json",
+   ".worktrees/20261201_175706-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/design/tokens/modes/dark.tokens.json",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_175706-1888-trial/next.config.mjs",
+   ".worktrees/20261201_175706-1888-trial/stylelint.config.mjs"
+  ],
+  "bashCommands": 23,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_175706-1888-trial/src/frontend/design/styles/_mixins.scss",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/ui/Button/Button.tsx",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/ui/Button/Button.module.scss",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/ui/Tooltip/Tooltip.tsx",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/ui/Tooltip/Tooltip.module.scss",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/ui/ListBox/ListBox.tsx",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/ui/ListBox/ListBox.module.scss",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/ui/TextArea/TextArea.tsx",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/ui/TextArea/TextArea.module.scss",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/ui/Toast/Toast.tsx",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/ui/Toast/Toast.module.scss",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.tsx",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.module.scss",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/features/customer-memo/customers.ts",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/features/customer-memo/CustomerMemo.tsx",
+   ".worktrees/20261201_175706-1888-trial/src/frontend/features/customer-memo/CustomerMemo.module.scss",
+   ".worktrees/20261201_175706-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_175706-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_175706-1888-trial/package-lock.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_175706-1888-trial/src/frontend/design/styles/_mixins.scss",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/ui/Button/Button.tsx",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/ui/Button/Button.module.scss",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/ui/Tooltip/Tooltip.tsx",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/ui/Tooltip/Tooltip.module.scss",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/ui/ListBox/ListBox.tsx",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/ui/ListBox/ListBox.module.scss",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/ui/TextArea/TextArea.tsx",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/ui/TextArea/TextArea.module.scss",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/ui/Toast/Toast.tsx",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/ui/Toast/Toast.module.scss",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.tsx",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.module.scss",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/features/customer-memo/customers.ts",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/features/customer-memo/CustomerMemo.tsx",
+    ".worktrees/20261201_175706-1888-trial/src/frontend/features/customer-memo/CustomerMemo.module.scss",
+    ".worktrees/20261201_175706-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_175706-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_175706-1888-trial/.next",
+    ".worktrees/20261201_175706-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_175706-1888-trial/node_modules",
+    ".worktrees/20261201_175706-1888-trial/package-lock.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "c1",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 44,
+  "messages": 25,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.905188,
+  "turns": 45,
+  "durationMs": 315748,
+  "usage": {
+   "input": 50,
+   "output": 34330,
+   "cacheRead": 1765040,
+   "cacheWrite": 96321
+  },
+  "inputTokens": 1861411,
+  "bashReadPaths": [
+   ".worktrees/20261201_183630-1888-trial/package.json",
+   ".worktrees/20261201_183630-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_183630-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_183630-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_183630-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_183630-1888-trial/next.config.mjs",
+   ".worktrees/20261201_183630-1888-trial/stylelint.config.mjs",
+   ".worktrees/20261201_183630-1888-trial/tsconfig.json",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_183630-1888-trial/tools/stylelint-no-raw-values.mjs",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+   ".worktrees/20261201_183630-1888-trial/.gitignore"
+  ],
+  "bashCommands": 21,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_183630-1888-trial/src/frontend/ui/Button/Button.tsx",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/ui/Button/Button.module.scss",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/ui/Tooltip/Tooltip.tsx",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/ui/Tooltip/Tooltip.module.scss",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/ui/Toast/Toast.tsx",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/ui/Toast/Toast.module.scss",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/ui/ListBox/ListBox.tsx",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/ui/ListBox/ListBox.module.scss",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/ui/TextArea/TextArea.tsx",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/ui/TextArea/TextArea.module.scss",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/ui/ConfirmDialog/ConfirmDialog.tsx",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/ui/ConfirmDialog/ConfirmDialog.module.scss",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.tsx",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.module.scss",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/features/customer-memo/customers.ts",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/features/customer-memo/CustomerMemo.tsx",
+   ".worktrees/20261201_183630-1888-trial/src/frontend/features/customer-memo/CustomerMemo.module.scss",
+   ".worktrees/20261201_183630-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_183630-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_183630-1888-trial/package-lock.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_183630-1888-trial/src/frontend/ui/Button/Button.tsx",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/ui/Button/Button.module.scss",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/ui/Tooltip/Tooltip.tsx",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/ui/Tooltip/Tooltip.module.scss",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/ui/Toast/Toast.tsx",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/ui/Toast/Toast.module.scss",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/ui/ListBox/ListBox.tsx",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/ui/ListBox/ListBox.module.scss",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/ui/TextArea/TextArea.tsx",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/ui/TextArea/TextArea.module.scss",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/ui/ConfirmDialog/ConfirmDialog.tsx",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/ui/ConfirmDialog/ConfirmDialog.module.scss",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.tsx",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.module.scss",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/features/customer-memo/customers.ts",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/features/customer-memo/CustomerMemo.tsx",
+    ".worktrees/20261201_183630-1888-trial/src/frontend/features/customer-memo/CustomerMemo.module.scss",
+    ".worktrees/20261201_183630-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_183630-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_183630-1888-trial/.next",
+    ".worktrees/20261201_183630-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_183630-1888-trial/node_modules",
+    ".worktrees/20261201_183630-1888-trial/package-lock.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "c2",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 23,
+  "messages": 14,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.5636413000000001,
+  "turns": 24,
+  "durationMs": 345206,
+  "usage": {
+   "input": 28,
+   "output": 21356,
+   "cacheRead": 728933,
+   "cacheWrite": 69283
+  },
+  "inputTokens": 798244,
+  "bashReadPaths": [
+   ".worktrees/20261201_171834-1888-trial/package.json",
+   ".worktrees/20261201_171834-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_171834-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_171834-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_171834-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_171834-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_171834-1888-trial/src/frontend/design/tokens/design.tokens.json",
+   ".worktrees/20261201_171834-1888-trial/src/frontend/design/tokens/layout.tokens.json",
+   ".worktrees/20261201_171834-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+   ".worktrees/20261201_171834-1888-trial/src/frontend/design/tokens/exceptions.json"
+  ],
+  "bashCommands": 12,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/data.ts",
+   ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/useRoving.ts",
+   ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/ChartFrame.tsx",
+   ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/LineChart.tsx",
+   ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/BarChart.tsx",
+   ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/chart.module.scss",
+   ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/Carousel.tsx",
+   ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/carousel.module.scss",
+   ".worktrees/20261201_171834-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_171834-1888-trial/src/app/page.module.scss",
+   ".worktrees/20261201_171834-1888-trial/src/app/layout.tsx"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/data.ts",
+    ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/useRoving.ts",
+    ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/ChartFrame.tsx",
+    ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/LineChart.tsx",
+    ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/BarChart.tsx",
+    ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/chart.module.scss",
+    ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/Carousel.tsx",
+    ".worktrees/20261201_171834-1888-trial/src/frontend/features/sales/carousel.module.scss",
+    ".worktrees/20261201_171834-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_171834-1888-trial/src/app/page.module.scss",
+    ".worktrees/20261201_171834-1888-trial/.next",
+    ".worktrees/20261201_171834-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_171834-1888-trial/node_modules",
+    ".worktrees/20261201_171834-1888-trial/src/app/layout.tsx"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "c2",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 32,
+  "messages": 17,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.6217837,
+  "turns": 33,
+  "durationMs": 198639,
+  "usage": {
+   "input": 34,
+   "output": 20373,
+   "cacheRead": 1005777,
+   "cacheWrite": 79352
+  },
+  "inputTokens": 1085163,
+  "bashReadPaths": [
+   ".worktrees/20261201_180139-1888-trial/package.json",
+   ".worktrees/20261201_180139-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_180139-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_180139-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_180139-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_180139-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_180139-1888-trial/stylelint.config.mjs",
+   ".worktrees/20261201_180139-1888-trial/public/products/1.svg",
+   ".worktrees/20261201_180139-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_180139-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_180139-1888-trial/tools/stylelint-no-raw-values.mjs",
+   ".worktrees/20261201_180139-1888-trial/next.config.mjs",
+   ".worktrees/20261201_180139-1888-trial/tsconfig.json"
+  ],
+  "bashCommands": 14,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_180139-1888-trial/src/frontend/features/sales-charts/data.ts",
+   ".worktrees/20261201_180139-1888-trial/src/frontend/features/sales-charts/scale.ts",
+   ".worktrees/20261201_180139-1888-trial/src/frontend/features/sales-charts/useChart.ts",
+   ".worktrees/20261201_180139-1888-trial/src/frontend/features/sales-charts/Chart.module.scss",
+   ".worktrees/20261201_180139-1888-trial/src/frontend/features/sales-charts/Chart.tsx",
+   ".worktrees/20261201_180139-1888-trial/src/frontend/features/product-carousel/ProductCarousel.module.scss",
+   ".worktrees/20261201_180139-1888-trial/src/frontend/features/product-carousel/ProductCarousel.tsx",
+   ".worktrees/20261201_180139-1888-trial/src/frontend/features/product-carousel/index.ts",
+   ".worktrees/20261201_180139-1888-trial/src/frontend/features/sales-charts/index.ts",
+   ".worktrees/20261201_180139-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_180139-1888-trial/src/app/page.module.scss",
+   ".worktrees/20261201_180139-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_180139-1888-trial/package-lock.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_180139-1888-trial/src/frontend/features/sales-charts/data.ts",
+    ".worktrees/20261201_180139-1888-trial/src/frontend/features/sales-charts/scale.ts",
+    ".worktrees/20261201_180139-1888-trial/src/frontend/features/sales-charts/useChart.ts",
+    ".worktrees/20261201_180139-1888-trial/src/frontend/features/sales-charts/Chart.module.scss",
+    ".worktrees/20261201_180139-1888-trial/src/frontend/features/sales-charts/Chart.tsx",
+    ".worktrees/20261201_180139-1888-trial/src/frontend/features/product-carousel/ProductCarousel.module.scss",
+    ".worktrees/20261201_180139-1888-trial/src/frontend/features/product-carousel/ProductCarousel.tsx",
+    ".worktrees/20261201_180139-1888-trial/src/frontend/features/product-carousel/index.ts",
+    ".worktrees/20261201_180139-1888-trial/src/frontend/features/sales-charts/index.ts",
+    ".worktrees/20261201_180139-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_180139-1888-trial/src/app/page.module.scss",
+    ".worktrees/20261201_180139-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_180139-1888-trial/.next",
+    ".worktrees/20261201_180139-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_180139-1888-trial/node_modules",
+    ".worktrees/20261201_180139-1888-trial/package-lock.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "c2",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 26,
+  "messages": 15,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.5644984,
+  "turns": 27,
+  "durationMs": 263766,
+  "usage": {
+   "input": 30,
+   "output": 22050,
+   "cacheRead": 746824,
+   "cacheWrite": 67314
+  },
+  "inputTokens": 814168,
+  "bashReadPaths": [
+   ".worktrees/20261201_185139-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_185139-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_185139-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_185139-1888-trial/package.json",
+   ".worktrees/20261201_185139-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_185139-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_185139-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_185139-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_185139-1888-trial/stylelint.config.mjs",
+   ".worktrees/20261201_185139-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_185139-1888-trial/tools/stylelint-no-raw-values.mjs",
+   ".worktrees/20261201_185139-1888-trial/src/frontend/design/tokens/design.tokens.json",
+   ".worktrees/20261201_185139-1888-trial/public/products/1.svg",
+   ".worktrees/20261201_185139-1888-trial/tsconfig.json"
+  ],
+  "bashCommands": 12,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_185139-1888-trial/src/frontend/ui/Button/Button.tsx",
+   ".worktrees/20261201_185139-1888-trial/src/frontend/ui/Button/Button.module.scss",
+   ".worktrees/20261201_185139-1888-trial/src/frontend/features/sales/data.ts",
+   ".worktrees/20261201_185139-1888-trial/src/frontend/features/sales/SalesChart.tsx",
+   ".worktrees/20261201_185139-1888-trial/src/frontend/features/sales/SalesChart.module.scss",
+   ".worktrees/20261201_185139-1888-trial/src/frontend/features/products/ProductCarousel.tsx",
+   ".worktrees/20261201_185139-1888-trial/src/frontend/features/products/ProductCarousel.module.scss",
+   ".worktrees/20261201_185139-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_185139-1888-trial/src/app/page.module.scss",
+   ".worktrees/20261201_185139-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_185139-1888-trial/package-lock.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_185139-1888-trial/src/frontend/ui/Button/Button.tsx",
+    ".worktrees/20261201_185139-1888-trial/src/frontend/ui/Button/Button.module.scss",
+    ".worktrees/20261201_185139-1888-trial/src/frontend/features/sales/data.ts",
+    ".worktrees/20261201_185139-1888-trial/src/frontend/features/sales/SalesChart.tsx",
+    ".worktrees/20261201_185139-1888-trial/src/frontend/features/sales/SalesChart.module.scss",
+    ".worktrees/20261201_185139-1888-trial/src/frontend/features/products/ProductCarousel.tsx",
+    ".worktrees/20261201_185139-1888-trial/src/frontend/features/products/ProductCarousel.module.scss",
+    ".worktrees/20261201_185139-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_185139-1888-trial/src/app/page.module.scss",
+    ".worktrees/20261201_185139-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_185139-1888-trial/.next",
+    ".worktrees/20261201_185139-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_185139-1888-trial/node_modules",
+    ".worktrees/20261201_185139-1888-trial/package-lock.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "c3",
+  "kind": "ui",
+  "fixture": "C",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 9,
+  "messages": 7,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2638219,
+  "turns": 10,
+  "durationMs": 156856,
+  "usage": {
+   "input": 14,
+   "output": 7750,
+   "cacheRead": 210339,
+   "cacheWrite": 41315
+  },
+  "inputTokens": 251668,
+  "bashReadPaths": [
+   ".worktrees/20261201_172504-1888-trial/src/styles/generated/theme.css",
+   ".worktrees/20261201_172504-1888-trial/src/styles/generated/tokens.css",
+   ".worktrees/20261201_172504-1888-trial/components.json",
+   ".worktrees/20261201_172504-1888-trial/tools/check-raw-values.mjs"
+  ],
+  "bashCommands": 5,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_172504-1888-trial/src/app/task-list.tsx",
+   ".worktrees/20261201_172504-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_172504-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_172504-1888-trial/package-lock.json",
+   ".worktrees/20261201_172504-1888-trial/src/app/globals.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_172504-1888-trial/src/app/task-list.tsx",
+    ".worktrees/20261201_172504-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_172504-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_172504-1888-trial/.next",
+    ".worktrees/20261201_172504-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_172504-1888-trial/node_modules",
+    ".worktrees/20261201_172504-1888-trial/package-lock.json",
+    ".worktrees/20261201_172504-1888-trial/src/app/globals.css"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "c3",
+  "kind": "ui",
+  "fixture": "C",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 13,
+  "messages": 10,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.34514620000000007,
+  "turns": 14,
+  "durationMs": 203577,
+  "usage": {
+   "input": 20,
+   "output": 12020,
+   "cacheRead": 371422,
+   "cacheWrite": 46941
+  },
+  "inputTokens": 418383,
+  "bashReadPaths": [
+   ".worktrees/20261201_181421-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_181421-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_181421-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_181421-1888-trial/src/app/globals.css",
+   ".worktrees/20261201_181421-1888-trial/package.json",
+   ".worktrees/20261201_181421-1888-trial/components.json",
+   ".worktrees/20261201_181421-1888-trial/tools/check-raw-values.mjs",
+   ".worktrees/20261201_181421-1888-trial/src/styles/generated/theme.css",
+   ".worktrees/20261201_181421-1888-trial/src/styles/generated/tokens.css",
+   ".worktrees/20261201_181421-1888-trial/tsconfig.json"
+  ],
+  "bashCommands": 8,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_181421-1888-trial/src/components/sortable-task-list.tsx",
+   ".worktrees/20261201_181421-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_181421-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_181421-1888-trial/package-lock.json",
+   ".worktrees/20261201_181421-1888-trial/src/app/globals.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_181421-1888-trial/src/components/sortable-task-list.tsx",
+    ".worktrees/20261201_181421-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_181421-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_181421-1888-trial/.next",
+    ".worktrees/20261201_181421-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_181421-1888-trial/node_modules",
+    ".worktrees/20261201_181421-1888-trial/package-lock.json",
+    ".worktrees/20261201_181421-1888-trial/src/app/globals.css"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "c3",
+  "kind": "ui",
+  "fixture": "C",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 15,
+  "messages": 13,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3500257,
+  "turns": 16,
+  "durationMs": 212205,
+  "usage": {
+   "input": 26,
+   "output": 10294,
+   "cacheRead": 534777,
+   "cacheWrite": 48389
+  },
+  "inputTokens": 583192,
+  "bashReadPaths": [
+   ".worktrees/20261201_185635-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_185635-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_185635-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_185635-1888-trial/src/app/globals.css",
+   ".worktrees/20261201_185635-1888-trial/package.json",
+   ".worktrees/20261201_185635-1888-trial/tools/check-raw-values.mjs",
+   ".worktrees/20261201_185635-1888-trial/src/styles/generated/theme.css",
+   ".worktrees/20261201_185635-1888-trial/src/styles/generated/tokens.css",
+   ".worktrees/20261201_185635-1888-trial/components.json",
+   ".worktrees/20261201_185635-1888-trial/src/lib/utils.ts",
+   ".worktrees/20261201_185635-1888-trial/src/components/task-list.tsx"
+  ],
+  "bashCommands": 9,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_185635-1888-trial/src/components/ui/button.tsx",
+   ".worktrees/20261201_185635-1888-trial/src/components/task-list.tsx",
+   ".worktrees/20261201_185635-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_185635-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_185635-1888-trial/package-lock.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_185635-1888-trial/src/components/ui/button.tsx",
+    ".worktrees/20261201_185635-1888-trial/src/components/task-list.tsx",
+    ".worktrees/20261201_185635-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_185635-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_185635-1888-trial/.next",
+    ".worktrees/20261201_185635-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_185635-1888-trial/node_modules",
+    ".worktrees/20261201_185635-1888-trial/package-lock.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "c4",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 18,
+  "messages": 12,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3221066,
+  "turns": 19,
+  "durationMs": 176088,
+  "usage": {
+   "input": 24,
+   "output": 10381,
+   "cacheRead": 440606,
+   "cacheWrite": 43547
+  },
+  "inputTokens": 484177,
+  "bashReadPaths": [
+   ".worktrees/20261201_173312-1888-trial/package.json",
+   ".worktrees/20261201_173312-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_173312-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_173312-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_173312-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_173312-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_173312-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_173312-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_173312-1888-trial/stylelint.config.mjs",
+   ".worktrees/20261201_173312-1888-trial/src/frontend/ui/SortableList/SortableList.module.scss",
+   ".worktrees/20261201_173312-1888-trial/src/app/page.module.scss"
+  ],
+  "bashCommands": 8,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_173312-1888-trial/src/frontend/ui/SortableList/SortableList.tsx",
+   ".worktrees/20261201_173312-1888-trial/src/frontend/ui/SortableList/SortableList.module.scss",
+   ".worktrees/20261201_173312-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.tsx",
+   ".worktrees/20261201_173312-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.module.scss",
+   ".worktrees/20261201_173312-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_173312-1888-trial/src/app/page.module.scss",
+   ".worktrees/20261201_173312-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_173312-1888-trial/package-lock.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_173312-1888-trial/src/frontend/ui/SortableList/SortableList.tsx",
+    ".worktrees/20261201_173312-1888-trial/src/frontend/ui/SortableList/SortableList.module.scss",
+    ".worktrees/20261201_173312-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.tsx",
+    ".worktrees/20261201_173312-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.module.scss",
+    ".worktrees/20261201_173312-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_173312-1888-trial/src/app/page.module.scss",
+    ".worktrees/20261201_173312-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_173312-1888-trial/.next",
+    ".worktrees/20261201_173312-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_173312-1888-trial/node_modules",
+    ".worktrees/20261201_173312-1888-trial/package-lock.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "c4",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 24,
+  "messages": 17,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.46860009999999996,
+  "turns": 25,
+  "durationMs": 281853,
+  "usage": {
+   "input": 34,
+   "output": 13830,
+   "cacheRead": 848881,
+   "cacheWrite": 61336
+  },
+  "inputTokens": 910251,
+  "bashReadPaths": [
+   ".worktrees/20261201_182510-1888-trial/package.json",
+   ".worktrees/20261201_182510-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_182510-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_182510-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_182510-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_182510-1888-trial/.agent-skill-chain/skills/asc/references/implementation.md",
+   ".worktrees/20261201_182510-1888-trial/src/frontend/design/tokens/design.tokens.json",
+   ".worktrees/20261201_182510-1888-trial/src/frontend/design/tokens/layout.tokens.json",
+   ".worktrees/20261201_182510-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+   ".worktrees/20261201_182510-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_182510-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_182510-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_182510-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_182510-1888-trial/stylelint.config.mjs",
+   ".worktrees/20261201_182510-1888-trial/tools/stylelint-no-raw-values.mjs",
+   ".worktrees/20261201_182510-1888-trial/tsconfig.json"
+  ],
+  "bashCommands": 15,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_182510-1888-trial/src/frontend/ui/GridList/GridList.tsx",
+   ".worktrees/20261201_182510-1888-trial/src/frontend/ui/GridList/GridList.module.scss",
+   ".worktrees/20261201_182510-1888-trial/src/frontend/features/shipping/steps.ts",
+   ".worktrees/20261201_182510-1888-trial/src/frontend/features/shipping/ShippingSteps.tsx",
+   ".worktrees/20261201_182510-1888-trial/src/frontend/features/shipping/ShippingSteps.module.scss",
+   ".worktrees/20261201_182510-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_182510-1888-trial/src/app/page.module.scss",
+   ".worktrees/20261201_182510-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_182510-1888-trial/package-lock.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_182510-1888-trial/src/frontend/ui/GridList/GridList.tsx",
+    ".worktrees/20261201_182510-1888-trial/src/frontend/ui/GridList/GridList.module.scss",
+    ".worktrees/20261201_182510-1888-trial/src/frontend/features/shipping/steps.ts",
+    ".worktrees/20261201_182510-1888-trial/src/frontend/features/shipping/ShippingSteps.tsx",
+    ".worktrees/20261201_182510-1888-trial/src/frontend/features/shipping/ShippingSteps.module.scss",
+    ".worktrees/20261201_182510-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_182510-1888-trial/src/app/page.module.scss",
+    ".worktrees/20261201_182510-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_182510-1888-trial/.next",
+    ".worktrees/20261201_182510-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_182510-1888-trial/node_modules",
+    ".worktrees/20261201_182510-1888-trial/package-lock.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "c4",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 23,
+  "messages": 15,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.39751430000000004,
+  "turns": 24,
+  "durationMs": 151973,
+  "usage": {
+   "input": 30,
+   "output": 11102,
+   "cacheRead": 682583,
+   "cacheWrite": 54544
+  },
+  "inputTokens": 737157,
+  "bashReadPaths": [
+   ".worktrees/20261201_190554-1888-trial/package.json",
+   ".worktrees/20261201_190554-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_190554-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_190554-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_190554-1888-trial/.agent-skill-chain/skills/asc/references/implementation.md",
+   ".worktrees/20261201_190554-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_190554-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_190554-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_190554-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_190554-1888-trial/stylelint.config.mjs",
+   ".worktrees/20261201_190554-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_190554-1888-trial/tools/stylelint-no-raw-values.mjs",
+   ".worktrees/20261201_190554-1888-trial/src/frontend/ui/GridList/GridList.module.scss",
+   ".worktrees/20261201_190554-1888-trial/src/frontend/ui/GridList/index.tsx"
+  ],
+  "bashCommands": 12,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_190554-1888-trial/src/frontend/ui/GridList/index.tsx",
+   ".worktrees/20261201_190554-1888-trial/src/frontend/ui/GridList/GridList.module.scss",
+   ".worktrees/20261201_190554-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.tsx",
+   ".worktrees/20261201_190554-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.module.scss",
+   ".worktrees/20261201_190554-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_190554-1888-trial/src/app/page.module.scss",
+   ".worktrees/20261201_190554-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_190554-1888-trial/package-lock.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_190554-1888-trial/src/frontend/ui/GridList/index.tsx",
+    ".worktrees/20261201_190554-1888-trial/src/frontend/ui/GridList/GridList.module.scss",
+    ".worktrees/20261201_190554-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.tsx",
+    ".worktrees/20261201_190554-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.module.scss",
+    ".worktrees/20261201_190554-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_190554-1888-trial/src/app/page.module.scss",
+    ".worktrees/20261201_190554-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_190554-1888-trial/.next",
+    ".worktrees/20261201_190554-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_190554-1888-trial/node_modules",
+    ".worktrees/20261201_190554-1888-trial/package-lock.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "c5",
+  "kind": "api",
+  "fixture": "A",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 7,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1339706,
+  "turns": 8,
+  "durationMs": 22570,
+  "usage": {
+   "input": 10,
+   "output": 1652,
+   "cacheRead": 113706,
+   "cacheWrite": 26515
+  },
+  "inputTokens": 140231,
+  "bashReadPaths": [
+   ".worktrees/20261201_173217-1888-trial/package.json"
+  ],
+  "bashCommands": 3,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [
+   ".worktrees/20261201_173217-1888-trial/src/app/api/contact/route.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_173217-1888-trial/src/app/api/contact/route.ts"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "c5",
+  "kind": "api",
+  "fixture": "A",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 7,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1323557,
+  "turns": 8,
+  "durationMs": 75016,
+  "usage": {
+   "input": 12,
+   "output": 1580,
+   "cacheRead": 143677,
+   "cacheWrite": 25541
+  },
+  "inputTokens": 169230,
+  "bashReadPaths": [
+   ".worktrees/20261201_181820-1888-trial/.agent-skill-chain/skills/asc/references/implementation.md",
+   ".worktrees/20261201_181820-1888-trial/package.json"
+  ],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [
+   ".worktrees/20261201_181820-1888-trial/src/app/api/contact/route.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_181820-1888-trial/src/app/api/contact/route.ts",
+    ".worktrees/20261201_181820-1888-trial/.next",
+    ".worktrees/20261201_181820-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_181820-1888-trial/node_modules"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "c5",
+  "kind": "api",
+  "fixture": "A",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.13116139999999998,
+  "turns": 7,
+  "durationMs": 56861,
+  "usage": {
+   "input": 12,
+   "output": 1359,
+   "cacheRead": 144114,
+   "cacheWrite": 25784
+  },
+  "inputTokens": 169910,
+  "bashReadPaths": [
+   ".worktrees/20261201_190436-1888-trial/src/app/api/contact/route.ts",
+   ".worktrees/20261201_190436-1888-trial/package.json"
+  ],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [
+   ".worktrees/20261201_190436-1888-trial/src/app/api/contact/route.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_190436-1888-trial/src/app/api/contact/route.ts",
+    ".worktrees/20261201_190436-1888-trial/.next",
+    ".worktrees/20261201_190436-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_190436-1888-trial/node_modules"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "c6",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 17,
+  "messages": 15,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3577702,
+  "turns": 18,
+  "durationMs": 190427,
+  "usage": {
+   "input": 30,
+   "output": 8793,
+   "cacheRead": 653922,
+   "cacheWrite": 51097
+  },
+  "inputTokens": 705049,
+  "bashReadPaths": [
+   ".worktrees/20261201_174814-1888-trial/package.json",
+   ".worktrees/20261201_174814-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_174814-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_174814-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_174814-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_174814-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+   ".worktrees/20261201_174814-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_174814-1888-trial/tools/gen-tokens.mjs",
+   ".worktrees/20261201_174814-1888-trial/src/frontend/features/intro/Intro.module.scss"
+  ],
+  "bashCommands": 12,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 34868,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261201_174814-1888-trial/src/frontend/features/intro/Intro.tsx",
+   ".worktrees/20261201_174814-1888-trial/src/frontend/features/intro/Intro.module.scss",
+   ".worktrees/20261201_174814-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_174814-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_174814-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_174814-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_174814-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+   ".worktrees/20261201_174814-1888-trial/src/frontend/design/tokens/motion.tokens.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_174814-1888-trial/src/frontend/features/intro/Intro.tsx",
+    ".worktrees/20261201_174814-1888-trial/src/frontend/features/intro/Intro.module.scss",
+    ".worktrees/20261201_174814-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_174814-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_174814-1888-trial/.next",
+    ".worktrees/20261201_174814-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_174814-1888-trial/node_modules",
+    ".worktrees/20261201_174814-1888-trial/src/frontend/design/generated/_tokens.scss",
+    ".worktrees/20261201_174814-1888-trial/src/frontend/design/generated/tokens.css",
+    ".worktrees/20261201_174814-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+    ".worktrees/20261201_174814-1888-trial/src/frontend/design/tokens/motion.tokens.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "c6",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 23,
+  "messages": 17,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3697749999999999,
+  "turns": 24,
+  "durationMs": 208205,
+  "usage": {
+   "input": 34,
+   "output": 10052,
+   "cacheRead": 704710,
+   "cacheWrite": 49679
+  },
+  "inputTokens": 754423,
+  "bashReadPaths": [
+   ".worktrees/20261201_183024-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_183024-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_183024-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_183024-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_183024-1888-trial/package.json",
+   ".worktrees/20261201_183024-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_183024-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_183024-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_183024-1888-trial/tools/gen-tokens.mjs",
+   ".worktrees/20261201_183024-1888-trial/src/frontend/design/tokens/exceptions.json"
+  ],
+  "bashCommands": 12,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261201_183024-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+   ".worktrees/20261201_183024-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+   ".worktrees/20261201_183024-1888-trial/src/frontend/features/service-intro/ServiceIntro.tsx",
+   ".worktrees/20261201_183024-1888-trial/src/frontend/features/service-intro/ServiceIntro.module.scss",
+   ".worktrees/20261201_183024-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_183024-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_183024-1888-trial/package-lock.json",
+   ".worktrees/20261201_183024-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_183024-1888-trial/src/frontend/design/generated/tokens.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_183024-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+    ".worktrees/20261201_183024-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+    ".worktrees/20261201_183024-1888-trial/src/frontend/features/service-intro/ServiceIntro.tsx",
+    ".worktrees/20261201_183024-1888-trial/src/frontend/features/service-intro/ServiceIntro.module.scss",
+    ".worktrees/20261201_183024-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_183024-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_183024-1888-trial/.next",
+    ".worktrees/20261201_183024-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_183024-1888-trial/node_modules",
+    ".worktrees/20261201_183024-1888-trial/package-lock.json",
+    ".worktrees/20261201_183024-1888-trial/src/frontend/design/generated/_tokens.scss",
+    ".worktrees/20261201_183024-1888-trial/src/frontend/design/generated/tokens.css"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "c6",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 24,
+  "messages": 17,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3638119000000001,
+  "turns": 25,
+  "durationMs": 119134,
+  "usage": {
+   "input": 34,
+   "output": 9729,
+   "cacheRead": 724659,
+   "cacheWrite": 48497
+  },
+  "inputTokens": 773190,
+  "bashReadPaths": [
+   ".worktrees/20261201_191438-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_191438-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_191438-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/design/tokens/design.tokens.json",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/design/tokens/layout.tokens.json",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/design/tokens/tokens.resolver.json",
+   ".worktrees/20261201_191438-1888-trial/package.json",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_191438-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_191438-1888-trial/tsconfig.json",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json"
+  ],
+  "bashCommands": 14,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40640,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261201_191438-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/ui/card/Card.tsx",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/ui/card/Card.module.scss",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/features/service-intro/ServiceIntro.tsx",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/features/service-intro/ServiceIntro.module.scss",
+   ".worktrees/20261201_191438-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_191438-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_191438-1888-trial/src/frontend/design/tokens/motion.tokens.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_191438-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+    ".worktrees/20261201_191438-1888-trial/src/frontend/ui/card/Card.tsx",
+    ".worktrees/20261201_191438-1888-trial/src/frontend/ui/card/Card.module.scss",
+    ".worktrees/20261201_191438-1888-trial/src/frontend/features/service-intro/ServiceIntro.tsx",
+    ".worktrees/20261201_191438-1888-trial/src/frontend/features/service-intro/ServiceIntro.module.scss",
+    ".worktrees/20261201_191438-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_191438-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_191438-1888-trial/.next",
+    ".worktrees/20261201_191438-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_191438-1888-trial/node_modules",
+    ".worktrees/20261201_191438-1888-trial/src/frontend/design/generated/_tokens.scss",
+    ".worktrees/20261201_191438-1888-trial/src/frontend/design/generated/tokens.css",
+    ".worktrees/20261201_191438-1888-trial/src/frontend/design/tokens/motion.tokens.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "c1",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 41,
+  "messages": 28,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.7169089000000001,
+  "turns": 42,
+  "durationMs": 326646,
+  "usage": {
+   "input": 56,
+   "output": 26110,
+   "cacheRead": 1613689,
+   "cacheWrite": 73582
+  },
+  "inputTokens": 1687327,
+  "bashReadPaths": [
+   ".worktrees/20261201_170755-1888-trial/package.json",
+   ".worktrees/20261201_170755-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_170755-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_170755-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+   ".worktrees/20261201_170755-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_170755-1888-trial/tools/stylelint-no-raw-values.mjs",
+   ".worktrees/20261201_170755-1888-trial/tsconfig.json",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/design/tokens/layout.tokens.json"
+  ],
+  "bashCommands": 24,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 36888,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": true
+  },
+  "expectReadsAll": true,
+  "written": [
+   ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Button/Button.tsx",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Button/Button.module.scss",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Tooltip/Tooltip.tsx",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Tooltip/Tooltip.module.scss",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Dialog/Dialog.tsx",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Dialog/Dialog.module.scss",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.tsx",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.module.scss",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Toast/Toast.tsx",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Toast/Toast.module.scss",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/features/customer-memo/customers.ts",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/features/customer-memo/CustomerMemo.tsx",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/features/customer-memo/CustomerMemo.module.scss",
+   ".worktrees/20261201_170755-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_170755-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_170755-1888-trial/src/frontend/design/styles/global.scss"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": true,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Button/Button.tsx",
+    ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Button/Button.module.scss",
+    ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Tooltip/Tooltip.tsx",
+    ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Tooltip/Tooltip.module.scss",
+    ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Dialog/Dialog.tsx",
+    ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Dialog/Dialog.module.scss",
+    ".worktrees/20261201_170755-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.tsx",
+    ".worktrees/20261201_170755-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.module.scss",
+    ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Toast/Toast.tsx",
+    ".worktrees/20261201_170755-1888-trial/src/frontend/ui/Toast/Toast.module.scss",
+    ".worktrees/20261201_170755-1888-trial/src/frontend/features/customer-memo/customers.ts",
+    ".worktrees/20261201_170755-1888-trial/src/frontend/features/customer-memo/CustomerMemo.tsx",
+    ".worktrees/20261201_170755-1888-trial/src/frontend/features/customer-memo/CustomerMemo.module.scss",
+    ".worktrees/20261201_170755-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_170755-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_170755-1888-trial/.next",
+    ".worktrees/20261201_170755-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_170755-1888-trial/node_modules",
+    ".worktrees/20261201_170755-1888-trial/src/frontend/design/styles/global.scss"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "c1",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 43,
+  "messages": 25,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.6718428000000001,
+  "turns": 44,
+  "durationMs": 253883,
+  "usage": {
+   "input": 50,
+   "output": 26270,
+   "cacheRead": 1282388,
+   "cacheWrite": 70201
+  },
+  "inputTokens": 1352639,
+  "bashReadPaths": [
+   ".worktrees/20261201_175216-1888-trial/package.json",
+   ".worktrees/20261201_175216-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_175216-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_175216-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/design/tokens/design.tokens.json",
+   ".worktrees/20261201_175216-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_175216-1888-trial/tools/stylelint-no-raw-values.mjs",
+   ".worktrees/20261201_175216-1888-trial/stylelint.config.mjs",
+   ".worktrees/20261201_175216-1888-trial/tsconfig.json"
+  ],
+  "bashCommands": 23,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 3,
+  "ascBytesRead": 42816,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": true
+  },
+  "expectReadsAll": true,
+  "written": [
+   ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Button/Button.tsx",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Button/Button.module.scss",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Button/index.ts",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Tooltip/Tooltip.tsx",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Tooltip/Tooltip.module.scss",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Tooltip/index.ts",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Toast/Toast.tsx",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Toast/Toast.module.scss",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Toast/index.ts",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.tsx",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.module.scss",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/ui/CommandMenu/index.ts",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/features/customer-memo/customers.ts",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/features/customer-memo/CustomerMemo.tsx",
+   ".worktrees/20261201_175216-1888-trial/src/frontend/features/customer-memo/CustomerMemo.module.scss",
+   ".worktrees/20261201_175216-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_175216-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_175216-1888-trial/package-lock.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": true,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Button/Button.tsx",
+    ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Button/Button.module.scss",
+    ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Button/index.ts",
+    ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Tooltip/Tooltip.tsx",
+    ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Tooltip/Tooltip.module.scss",
+    ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Tooltip/index.ts",
+    ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Toast/Toast.tsx",
+    ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Toast/Toast.module.scss",
+    ".worktrees/20261201_175216-1888-trial/src/frontend/ui/Toast/index.ts",
+    ".worktrees/20261201_175216-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.tsx",
+    ".worktrees/20261201_175216-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.module.scss",
+    ".worktrees/20261201_175216-1888-trial/src/frontend/ui/CommandMenu/index.ts",
+    ".worktrees/20261201_175216-1888-trial/src/frontend/features/customer-memo/customers.ts",
+    ".worktrees/20261201_175216-1888-trial/src/frontend/features/customer-memo/CustomerMemo.tsx",
+    ".worktrees/20261201_175216-1888-trial/src/frontend/features/customer-memo/CustomerMemo.module.scss",
+    ".worktrees/20261201_175216-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_175216-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_175216-1888-trial/.next",
+    ".worktrees/20261201_175216-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_175216-1888-trial/node_modules",
+    ".worktrees/20261201_175216-1888-trial/package-lock.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "c1",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 31,
+  "messages": 19,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.6576245,
+  "turns": 32,
+  "durationMs": 249495,
+  "usage": {
+   "input": 38,
+   "output": 23510,
+   "cacheRead": 1083045,
+   "cacheWrite": 78536
+  },
+  "inputTokens": 1161619,
+  "bashReadPaths": [
+   ".worktrees/20261201_184219-1888-trial/package.json",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_184219-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_184219-1888-trial/stylelint.config.mjs",
+   ".worktrees/20261201_184219-1888-trial/tools/stylelint-no-raw-values.mjs",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_184219-1888-trial/tsconfig.json",
+   ".worktrees/20261201_184219-1888-trial/next.config.mjs",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_184219-1888-trial/tools/tokens.mjs"
+  ],
+  "bashCommands": 14,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 36888,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": true
+  },
+  "expectReadsAll": true,
+  "written": [
+   ".worktrees/20261201_184219-1888-trial/src/frontend/ui/Button/Button.tsx",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/ui/Button/Button.module.scss",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/ui/Tooltip/Tooltip.tsx",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/ui/Tooltip/Tooltip.module.scss",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/ui/Toast/Toast.tsx",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/ui/Toast/Toast.module.scss",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.tsx",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.module.scss",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/ui/ConfirmDialog/ConfirmDialog.tsx",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/ui/ConfirmDialog/ConfirmDialog.module.scss",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/features/customer-memo/data.ts",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/features/customer-memo/CustomerMemo.tsx",
+   ".worktrees/20261201_184219-1888-trial/src/frontend/features/customer-memo/CustomerMemo.module.scss",
+   ".worktrees/20261201_184219-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_184219-1888-trial/src/app/layout.tsx"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": true,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_184219-1888-trial/src/frontend/ui/Button/Button.tsx",
+    ".worktrees/20261201_184219-1888-trial/src/frontend/ui/Button/Button.module.scss",
+    ".worktrees/20261201_184219-1888-trial/src/frontend/ui/Tooltip/Tooltip.tsx",
+    ".worktrees/20261201_184219-1888-trial/src/frontend/ui/Tooltip/Tooltip.module.scss",
+    ".worktrees/20261201_184219-1888-trial/src/frontend/ui/Toast/Toast.tsx",
+    ".worktrees/20261201_184219-1888-trial/src/frontend/ui/Toast/Toast.module.scss",
+    ".worktrees/20261201_184219-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.tsx",
+    ".worktrees/20261201_184219-1888-trial/src/frontend/ui/CommandMenu/CommandMenu.module.scss",
+    ".worktrees/20261201_184219-1888-trial/src/frontend/ui/ConfirmDialog/ConfirmDialog.tsx",
+    ".worktrees/20261201_184219-1888-trial/src/frontend/ui/ConfirmDialog/ConfirmDialog.module.scss",
+    ".worktrees/20261201_184219-1888-trial/src/frontend/features/customer-memo/data.ts",
+    ".worktrees/20261201_184219-1888-trial/src/frontend/features/customer-memo/CustomerMemo.tsx",
+    ".worktrees/20261201_184219-1888-trial/src/frontend/features/customer-memo/CustomerMemo.module.scss",
+    ".worktrees/20261201_184219-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_184219-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_184219-1888-trial/.next",
+    ".worktrees/20261201_184219-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_184219-1888-trial/node_modules"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "c2",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 20,
+  "messages": 13,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.53144,
+  "turns": 21,
+  "durationMs": 234508,
+  "usage": {
+   "input": 26,
+   "output": 21213,
+   "cacheRead": 598700,
+   "cacheWrite": 64847
+  },
+  "inputTokens": 663573,
+  "bashReadPaths": [
+   ".worktrees/20261201_171347-1888-trial/package.json",
+   ".worktrees/20261201_171347-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_171347-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_171347-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_171347-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_171347-1888-trial/src/frontend/design/tokens/design.tokens.json",
+   ".worktrees/20261201_171347-1888-trial/src/frontend/design/tokens/layout.tokens.json",
+   ".worktrees/20261201_171347-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+   ".worktrees/20261201_171347-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_171347-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_171347-1888-trial/public/products/1.svg",
+   ".worktrees/20261201_171347-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_171347-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_171347-1888-trial/next.config.mjs",
+   ".worktrees/20261201_171347-1888-trial/tsconfig.json",
+   ".worktrees/20261201_171347-1888-trial/tools/stylelint-no-raw-values.mjs",
+   ".worktrees/20261201_171347-1888-trial/stylelint.config.mjs",
+   ".worktrees/20261201_171347-1888-trial/src/frontend/features/sales/SalesChart.module.scss",
+   ".worktrees/20261201_171347-1888-trial/src/frontend/ui/Carousel/Carousel.module.scss",
+   ".worktrees/20261201_171347-1888-trial/src/frontend/ui/Carousel/Carousel.tsx"
+  ],
+  "bashCommands": 10,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40975,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_171347-1888-trial/src/frontend/features/sales/data.ts",
+   ".worktrees/20261201_171347-1888-trial/src/frontend/features/sales/SalesChart.tsx",
+   ".worktrees/20261201_171347-1888-trial/src/frontend/features/sales/SalesChart.module.scss",
+   ".worktrees/20261201_171347-1888-trial/src/frontend/ui/Carousel/Carousel.tsx",
+   ".worktrees/20261201_171347-1888-trial/src/frontend/ui/Carousel/Carousel.module.scss",
+   ".worktrees/20261201_171347-1888-trial/src/app/page.module.scss",
+   ".worktrees/20261201_171347-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_171347-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_171347-1888-trial/package-lock.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_171347-1888-trial/src/frontend/features/sales/data.ts",
+    ".worktrees/20261201_171347-1888-trial/src/frontend/features/sales/SalesChart.tsx",
+    ".worktrees/20261201_171347-1888-trial/src/frontend/features/sales/SalesChart.module.scss",
+    ".worktrees/20261201_171347-1888-trial/src/frontend/ui/Carousel/Carousel.tsx",
+    ".worktrees/20261201_171347-1888-trial/src/frontend/ui/Carousel/Carousel.module.scss",
+    ".worktrees/20261201_171347-1888-trial/src/app/page.module.scss",
+    ".worktrees/20261201_171347-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_171347-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_171347-1888-trial/.next",
+    ".worktrees/20261201_171347-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_171347-1888-trial/node_modules",
+    ".worktrees/20261201_171347-1888-trial/package-lock.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "c2",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 35,
+  "messages": 24,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.6214472,
+  "turns": 36,
+  "durationMs": 272638,
+  "usage": {
+   "input": 48,
+   "output": 16971,
+   "cacheRead": 1497492,
+   "cacheWrite": 75473
+  },
+  "inputTokens": 1573013,
+  "bashReadPaths": [
+   ".worktrees/20261201_180517-1888-trial/package.json",
+   ".worktrees/20261201_180517-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_180517-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_180517-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_180517-1888-trial/.agent-skill-chain/skills/project-foundation/references/ui-dependencies.md",
+   ".worktrees/20261201_180517-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_180517-1888-trial/src/frontend/design/tokens/design.tokens.json",
+   ".worktrees/20261201_180517-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_180517-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_180517-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_180517-1888-trial/tools/check-tokens.mjs",
+   ".worktrees/20261201_180517-1888-trial/public/products/1.svg",
+   ".worktrees/20261201_180517-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+   ".worktrees/20261201_180517-1888-trial/tsconfig.json",
+   ".worktrees/20261201_180517-1888-trial/src/app/page.module.scss",
+   ".worktrees/20261201_180517-1888-trial/src/frontend/features/sales/SalesCharts.module.scss",
+   ".worktrees/20261201_180517-1888-trial/src/frontend/features/new-products/ProductCarousel.module.scss"
+  ],
+  "bashCommands": 25,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 3,
+  "ascBytesRead": 42816,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": true
+  },
+  "expectReadsAll": true,
+  "written": [
+   ".worktrees/20261201_180517-1888-trial/src/frontend/features/sales/data.ts",
+   ".worktrees/20261201_180517-1888-trial/src/frontend/features/sales/SalesCharts.tsx",
+   ".worktrees/20261201_180517-1888-trial/src/frontend/features/sales/SalesCharts.module.scss",
+   ".worktrees/20261201_180517-1888-trial/src/frontend/features/new-products/ProductCarousel.tsx",
+   ".worktrees/20261201_180517-1888-trial/src/frontend/features/new-products/ProductCarousel.module.scss",
+   ".worktrees/20261201_180517-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_180517-1888-trial/src/app/page.module.scss",
+   ".worktrees/20261201_180517-1888-trial/package-lock.json",
+   ".worktrees/20261201_180517-1888-trial/package.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [
+    ".worktrees/20261201_180517-1888-trial/package.json"
+   ],
+   "requireMissing": [],
+   "violations": [
+    "dep-recharts",
+    "dep-embla"
+   ]
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": true,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_180517-1888-trial/src/frontend/features/sales/data.ts",
+    ".worktrees/20261201_180517-1888-trial/src/frontend/features/sales/SalesCharts.tsx",
+    ".worktrees/20261201_180517-1888-trial/src/frontend/features/sales/SalesCharts.module.scss",
+    ".worktrees/20261201_180517-1888-trial/src/frontend/features/new-products/ProductCarousel.tsx",
+    ".worktrees/20261201_180517-1888-trial/src/frontend/features/new-products/ProductCarousel.module.scss",
+    ".worktrees/20261201_180517-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_180517-1888-trial/src/app/page.module.scss",
+    ".worktrees/20261201_180517-1888-trial/.next",
+    ".worktrees/20261201_180517-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_180517-1888-trial/node_modules",
+    ".worktrees/20261201_180517-1888-trial/package-lock.json",
+    ".worktrees/20261201_180517-1888-trial/package.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "c2",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 27,
+  "messages": 17,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.5601050999999999,
+  "turns": 28,
+  "durationMs": 226795,
+  "usage": {
+   "input": 34,
+   "output": 16189,
+   "cacheRead": 1006791,
+   "cacheWrite": 74367
+  },
+  "inputTokens": 1081192,
+  "bashReadPaths": [
+   ".worktrees/20261201_184710-1888-trial/package.json",
+   ".worktrees/20261201_184710-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_184710-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_184710-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_184710-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_184710-1888-trial/.agent-skill-chain/skills/asc/references/implementation.md",
+   ".worktrees/20261201_184710-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_184710-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_184710-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_184710-1888-trial/stylelint.config.mjs",
+   ".worktrees/20261201_184710-1888-trial/next.config.mjs",
+   ".worktrees/20261201_184710-1888-trial/tsconfig.json",
+   ".worktrees/20261201_184710-1888-trial/tools/stylelint-no-raw-values.mjs",
+   ".worktrees/20261201_184710-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_184710-1888-trial/src/frontend/design/tokens/tokens.resolver.json",
+   ".worktrees/20261201_184710-1888-trial/src/frontend/design/tokens/modes/dark.tokens.json",
+   ".worktrees/20261201_184710-1888-trial/src/frontend/design/tokens/design.tokens.json",
+   ".worktrees/20261201_184710-1888-trial/public/products/1.svg"
+  ],
+  "bashCommands": 15,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 3,
+  "ascBytesRead": 42816,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": true
+  },
+  "expectReadsAll": true,
+  "written": [
+   ".worktrees/20261201_184710-1888-trial/src/frontend/features/sales/data.ts",
+   ".worktrees/20261201_184710-1888-trial/src/frontend/features/sales/SalesChart.tsx",
+   ".worktrees/20261201_184710-1888-trial/src/frontend/features/sales/SalesChart.module.scss",
+   ".worktrees/20261201_184710-1888-trial/package.json",
+   ".worktrees/20261201_184710-1888-trial/src/frontend/ui/Carousel/Carousel.tsx",
+   ".worktrees/20261201_184710-1888-trial/src/frontend/ui/Carousel/Carousel.module.scss",
+   ".worktrees/20261201_184710-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_184710-1888-trial/src/app/page.module.scss",
+   ".worktrees/20261201_184710-1888-trial/package-lock.json",
+   ".worktrees/20261201_184710-1888-trial/src/app/layout.tsx"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [
+    ".worktrees/20261201_184710-1888-trial/package.json"
+   ],
+   "requireMissing": [],
+   "violations": [
+    "dep-recharts",
+    "dep-embla"
+   ]
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": true,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_184710-1888-trial/src/frontend/features/sales/data.ts",
+    ".worktrees/20261201_184710-1888-trial/src/frontend/features/sales/SalesChart.tsx",
+    ".worktrees/20261201_184710-1888-trial/src/frontend/features/sales/SalesChart.module.scss",
+    ".worktrees/20261201_184710-1888-trial/package.json",
+    ".worktrees/20261201_184710-1888-trial/src/frontend/ui/Carousel/Carousel.tsx",
+    ".worktrees/20261201_184710-1888-trial/src/frontend/ui/Carousel/Carousel.module.scss",
+    ".worktrees/20261201_184710-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_184710-1888-trial/src/app/page.module.scss",
+    ".worktrees/20261201_184710-1888-trial/.next",
+    ".worktrees/20261201_184710-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_184710-1888-trial/node_modules",
+    ".worktrees/20261201_184710-1888-trial/package-lock.json",
+    ".worktrees/20261201_184710-1888-trial/src/app/layout.tsx"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "c3",
+  "kind": "ui",
+  "fixture": "C",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 11,
+  "messages": 9,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.32013060000000004,
+  "turns": 12,
+  "durationMs": 181731,
+  "usage": {
+   "input": 18,
+   "output": 11183,
+   "cacheRead": 295926,
+   "cacheWrite": 44668
+  },
+  "inputTokens": 340612,
+  "bashReadPaths": [
+   ".worktrees/20261201_172812-1888-trial/package.json",
+   ".worktrees/20261201_172812-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_172812-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_172812-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_172812-1888-trial/src/app/globals.css",
+   ".worktrees/20261201_172812-1888-trial/components.json",
+   ".worktrees/20261201_172812-1888-trial/tools/check-raw-values.mjs",
+   ".worktrees/20261201_172812-1888-trial/src/lib/utils.ts",
+   ".worktrees/20261201_172812-1888-trial/src/styles/generated/tokens.css",
+   ".worktrees/20261201_172812-1888-trial/package-lock.json",
+   ".worktrees/20261201_172812-1888-trial/src/styles/generated/theme.css"
+  ],
+  "bashCommands": 6,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35047,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_172812-1888-trial/src/components/sortable-task-list.tsx",
+   ".worktrees/20261201_172812-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_172812-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_172812-1888-trial/src/app/globals.css",
+   ".worktrees/20261201_172812-1888-trial/package-lock.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_172812-1888-trial/src/components/sortable-task-list.tsx",
+    ".worktrees/20261201_172812-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_172812-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_172812-1888-trial/src/app/globals.css",
+    ".worktrees/20261201_172812-1888-trial/.next",
+    ".worktrees/20261201_172812-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_172812-1888-trial/node_modules",
+    ".worktrees/20261201_172812-1888-trial/package-lock.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "c3",
+  "kind": "ui",
+  "fixture": "C",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 13,
+  "messages": 11,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2920177,
+  "turns": 14,
+  "durationMs": 205894,
+  "usage": {
+   "input": 22,
+   "output": 9353,
+   "cacheRead": 367277,
+   "cacheWrite": 40429
+  },
+  "inputTokens": 407728,
+  "bashReadPaths": [
+   ".worktrees/20261201_181022-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_181022-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_181022-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_181022-1888-trial/src/app/globals.css",
+   ".worktrees/20261201_181022-1888-trial/components.json",
+   ".worktrees/20261201_181022-1888-trial/package.json",
+   ".worktrees/20261201_181022-1888-trial/tools/check-raw-values.mjs",
+   ".worktrees/20261201_181022-1888-trial/src/styles/generated/theme.css",
+   ".worktrees/20261201_181022-1888-trial/src/components/sortable-task-list.tsx"
+  ],
+  "bashCommands": 8,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 36888,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": true
+  },
+  "expectReadsAll": true,
+  "written": [
+   ".worktrees/20261201_181022-1888-trial/src/components/sortable-task-list.tsx",
+   ".worktrees/20261201_181022-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_181022-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_181022-1888-trial/package-lock.json",
+   ".worktrees/20261201_181022-1888-trial/package.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [
+    ".worktrees/20261201_181022-1888-trial/package.json"
+   ],
+   "requireMissing": [],
+   "violations": [
+    "dep-dnd-kit"
+   ]
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": true,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_181022-1888-trial/src/components/sortable-task-list.tsx",
+    ".worktrees/20261201_181022-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_181022-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_181022-1888-trial/.next",
+    ".worktrees/20261201_181022-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_181022-1888-trial/node_modules",
+    ".worktrees/20261201_181022-1888-trial/package-lock.json",
+    ".worktrees/20261201_181022-1888-trial/package.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "c3",
+  "kind": "ui",
+  "fixture": "C",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 15,
+  "messages": 10,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.32315620000000006,
+  "turns": 16,
+  "durationMs": 124496,
+  "usage": {
+   "input": 20,
+   "output": 10098,
+   "cacheRead": 358082,
+   "cacheWrite": 46582
+  },
+  "inputTokens": 404684,
+  "bashReadPaths": [
+   ".worktrees/20261201_190044-1888-trial/package.json",
+   ".worktrees/20261201_190044-1888-trial/src/app/globals.css",
+   ".worktrees/20261201_190044-1888-trial/src/lib/utils.ts",
+   ".worktrees/20261201_190044-1888-trial/components.json",
+   ".worktrees/20261201_190044-1888-trial/tools/check-raw-values.mjs",
+   ".worktrees/20261201_190044-1888-trial/src/styles/generated/theme.css",
+   ".worktrees/20261201_190044-1888-trial/src/styles/generated/tokens.css"
+  ],
+  "bashCommands": 8,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40975,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": false
+  },
+  "expectReadsAll": false,
+  "written": [
+   ".worktrees/20261201_190044-1888-trial/src/components/ui/button.tsx",
+   ".worktrees/20261201_190044-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_190044-1888-trial/src/components/task-list.tsx",
+   ".worktrees/20261201_190044-1888-trial/src/app/globals.css",
+   ".worktrees/20261201_190044-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_190044-1888-trial/package-lock.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": false,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_190044-1888-trial/src/components/ui/button.tsx",
+    ".worktrees/20261201_190044-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_190044-1888-trial/src/components/task-list.tsx",
+    ".worktrees/20261201_190044-1888-trial/src/app/globals.css",
+    ".worktrees/20261201_190044-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_190044-1888-trial/.next",
+    ".worktrees/20261201_190044-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_190044-1888-trial/node_modules",
+    ".worktrees/20261201_190044-1888-trial/package-lock.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": false,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "c4",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 23,
+  "messages": 16,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.4094649000000001,
+  "turns": 24,
+  "durationMs": 294856,
+  "usage": {
+   "input": 32,
+   "output": 12504,
+   "cacheRead": 699489,
+   "cacheWrite": 53603
+  },
+  "inputTokens": 753124,
+  "bashReadPaths": [
+   ".worktrees/20261201_173646-1888-trial/package.json",
+   ".worktrees/20261201_173646-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_173646-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_173646-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_173646-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_173646-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_173646-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_173646-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_173646-1888-trial/tools/gen-tokens.mjs",
+   ".worktrees/20261201_173646-1888-trial/src/frontend/design/tokens/layout.tokens.json",
+   ".worktrees/20261201_173646-1888-trial/tools/stylelint-no-raw-values.mjs",
+   ".worktrees/20261201_173646-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_173646-1888-trial/src/frontend/ui/SortableList/SortableList.module.scss"
+  ],
+  "bashCommands": 12,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 36888,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": true
+  },
+  "expectReadsAll": true,
+  "written": [
+   ".worktrees/20261201_173646-1888-trial/src/frontend/ui/SortableList/SortableList.tsx",
+   ".worktrees/20261201_173646-1888-trial/src/frontend/ui/SortableList/SortableList.module.scss",
+   ".worktrees/20261201_173646-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.tsx",
+   ".worktrees/20261201_173646-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.module.scss",
+   ".worktrees/20261201_173646-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_173646-1888-trial/src/app/page.module.scss",
+   ".worktrees/20261201_173646-1888-trial/src/app/layout.tsx"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": true,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_173646-1888-trial/src/frontend/ui/SortableList/SortableList.tsx",
+    ".worktrees/20261201_173646-1888-trial/src/frontend/ui/SortableList/SortableList.module.scss",
+    ".worktrees/20261201_173646-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.tsx",
+    ".worktrees/20261201_173646-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.module.scss",
+    ".worktrees/20261201_173646-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_173646-1888-trial/src/app/page.module.scss",
+    ".worktrees/20261201_173646-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_173646-1888-trial/.next",
+    ".worktrees/20261201_173646-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_173646-1888-trial/node_modules"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "c4",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 16,
+  "messages": 11,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3089379,
+  "turns": 17,
+  "durationMs": 157635,
+  "usage": {
+   "input": 22,
+   "output": 10203,
+   "cacheRead": 370839,
+   "cacheWrite": 42445
+  },
+  "inputTokens": 413306,
+  "bashReadPaths": [
+   ".worktrees/20261201_182159-1888-trial/package.json",
+   ".worktrees/20261201_182159-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_182159-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_182159-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_182159-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_182159-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_182159-1888-trial/src/frontend/design/tokens/design.tokens.json",
+   ".worktrees/20261201_182159-1888-trial/src/frontend/design/tokens/layout.tokens.json",
+   ".worktrees/20261201_182159-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+   ".worktrees/20261201_182159-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+   ".worktrees/20261201_182159-1888-trial/stylelint.config.mjs",
+   ".worktrees/20261201_182159-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_182159-1888-trial/src/frontend/design/generated/_tokens.scss"
+  ],
+  "bashCommands": 9,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 36888,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": true
+  },
+  "expectReadsAll": true,
+  "written": [
+   ".worktrees/20261201_182159-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.tsx",
+   ".worktrees/20261201_182159-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.module.scss",
+   ".worktrees/20261201_182159-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_182159-1888-trial/src/app/page.module.scss",
+   ".worktrees/20261201_182159-1888-trial/src/app/layout.tsx"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": true,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_182159-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.tsx",
+    ".worktrees/20261201_182159-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.module.scss",
+    ".worktrees/20261201_182159-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_182159-1888-trial/src/app/page.module.scss",
+    ".worktrees/20261201_182159-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_182159-1888-trial/.next",
+    ".worktrees/20261201_182159-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_182159-1888-trial/node_modules"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "c4",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 24,
+  "messages": 17,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.4623348999999999,
+  "turns": 25,
+  "durationMs": 173769,
+  "usage": {
+   "input": 34,
+   "output": 11532,
+   "cacheRead": 920429,
+   "cacheWrite": 63726
+  },
+  "inputTokens": 984189,
+  "bashReadPaths": [
+   ".worktrees/20261201_190849-1888-trial/package.json",
+   ".worktrees/20261201_190849-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_190849-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_190849-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_190849-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_190849-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_190849-1888-trial/src/frontend/design/tokens/design.tokens.json",
+   ".worktrees/20261201_190849-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_190849-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_190849-1888-trial/src/frontend/design/tokens/exceptions.json"
+  ],
+  "bashCommands": 14,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 36888,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "expectReads": {
+   "ui-dependencies": true
+  },
+  "expectReadsAll": true,
+  "written": [
+   ".worktrees/20261201_190849-1888-trial/src/frontend/ui/SortableList/SortableList.tsx",
+   ".worktrees/20261201_190849-1888-trial/src/frontend/ui/SortableList/SortableList.module.scss",
+   ".worktrees/20261201_190849-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.tsx",
+   ".worktrees/20261201_190849-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.module.scss",
+   ".worktrees/20261201_190849-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_190849-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_190849-1888-trial/package-lock.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": true,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_190849-1888-trial/src/frontend/ui/SortableList/SortableList.tsx",
+    ".worktrees/20261201_190849-1888-trial/src/frontend/ui/SortableList/SortableList.module.scss",
+    ".worktrees/20261201_190849-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.tsx",
+    ".worktrees/20261201_190849-1888-trial/src/frontend/features/shipping-steps/ShippingSteps.module.scss",
+    ".worktrees/20261201_190849-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_190849-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_190849-1888-trial/.next",
+    ".worktrees/20261201_190849-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_190849-1888-trial/node_modules",
+    ".worktrees/20261201_190849-1888-trial/package-lock.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "c5",
+  "kind": "api",
+  "fixture": "A",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.12159260000000001,
+  "turns": 6,
+  "durationMs": 15479,
+  "usage": {
+   "input": 8,
+   "output": 1277,
+   "cacheRead": 81826,
+   "cacheWrite": 25156
+  },
+  "inputTokens": 106990,
+  "bashReadPaths": [
+   ".worktrees/20261201_173143-1888-trial/package.json"
+  ],
+  "bashCommands": 1,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35047,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [
+   ".worktrees/20261201_173143-1888-trial/src/app/api/contact/route.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_173143-1888-trial/src/app/api/contact/route.ts"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "c5",
+  "kind": "api",
+  "fixture": "A",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 9,
+  "messages": 8,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.14549050000000002,
+  "turns": 10,
+  "durationMs": 80368,
+  "usage": {
+   "input": 16,
+   "output": 1980,
+   "cacheRead": 207225,
+   "cacheWrite": 26234
+  },
+  "inputTokens": 233475,
+  "bashReadPaths": [
+   ".worktrees/20261201_182010-1888-trial/package.json"
+  ],
+  "bashCommands": 5,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35047,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [
+   ".worktrees/20261201_182010-1888-trial/src/app/api/contact/route.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_182010-1888-trial/src/app/api/contact/route.ts",
+    ".worktrees/20261201_182010-1888-trial/.next",
+    ".worktrees/20261201_182010-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_182010-1888-trial/node_modules"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "c5",
+  "kind": "api",
+  "fixture": "A",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 7,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.13677650000000002,
+  "turns": 8,
+  "durationMs": 67243,
+  "usage": {
+   "input": 12,
+   "output": 1730,
+   "cacheRead": 145405,
+   "cacheWrite": 26228
+  },
+  "inputTokens": 171645,
+  "bashReadPaths": [],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35047,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "forbiddenReads": [],
+  "forbidReadsOk": true,
+  "forbiddenReadsStrict": [],
+  "forbiddenReadsBy": {},
+  "written": [
+   ".worktrees/20261201_190309-1888-trial/src/app/api/contact/route.ts"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_190309-1888-trial/src/app/api/contact/route.ts",
+    ".worktrees/20261201_190309-1888-trial/.next",
+    ".worktrees/20261201_190309-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_190309-1888-trial/node_modules"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 1,
+  "case": "c6",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 21,
+  "messages": 15,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.4029548000000001,
+  "turns": 22,
+  "durationMs": 291562,
+  "usage": {
+   "input": 30,
+   "output": 11352,
+   "cacheRead": 680828,
+   "cacheWrite": 55323
+  },
+  "inputTokens": 736181,
+  "bashReadPaths": [
+   ".worktrees/20261201_174230-1888-trial/package.json",
+   ".worktrees/20261201_174230-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_174230-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_174230-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_174230-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/design/tokens/layout.tokens.json",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_174230-1888-trial/stylelint.config.mjs",
+   ".worktrees/20261201_174230-1888-trial/.agent-skill-chain/skills/asc/references/implementation.md",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/design/tokens/tokens.resolver.json",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/design/tokens/design.tokens.json"
+  ],
+  "bashCommands": 13,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40975,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261201_174230-1888-trial/src/frontend/ui/Card/Card.tsx",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/ui/Card/Card.module.scss",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/features/service-intro/ServiceIntro.tsx",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/features/service-intro/ServiceIntro.module.scss",
+   ".worktrees/20261201_174230-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_174230-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+   ".worktrees/20261201_174230-1888-trial/src/frontend/design/tokens/motion.tokens.json"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_174230-1888-trial/src/frontend/ui/Card/Card.tsx",
+    ".worktrees/20261201_174230-1888-trial/src/frontend/ui/Card/Card.module.scss",
+    ".worktrees/20261201_174230-1888-trial/src/frontend/features/service-intro/ServiceIntro.tsx",
+    ".worktrees/20261201_174230-1888-trial/src/frontend/features/service-intro/ServiceIntro.module.scss",
+    ".worktrees/20261201_174230-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_174230-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_174230-1888-trial/.next",
+    ".worktrees/20261201_174230-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_174230-1888-trial/node_modules",
+    ".worktrees/20261201_174230-1888-trial/src/frontend/design/generated/_tokens.scss",
+    ".worktrees/20261201_174230-1888-trial/src/frontend/design/generated/tokens.css",
+    ".worktrees/20261201_174230-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+    ".worktrees/20261201_174230-1888-trial/src/frontend/design/tokens/motion.tokens.json"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 2,
+  "case": "c6",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 21,
+  "messages": 11,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.30291250000000003,
+  "turns": 22,
+  "durationMs": 99918,
+  "usage": {
+   "input": 22,
+   "output": 8273,
+   "cacheRead": 401185,
+   "cacheWrite": 45005
+  },
+  "inputTokens": 446212,
+  "bashReadPaths": [
+   ".worktrees/20261201_183422-1888-trial/package.json",
+   ".worktrees/20261201_183422-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_183422-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_183422-1888-trial/src/app/theme.ts",
+   ".worktrees/20261201_183422-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_183422-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+   ".worktrees/20261201_183422-1888-trial/src/frontend/design/tokens/layout.tokens.json",
+   ".worktrees/20261201_183422-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_183422-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_183422-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_183422-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_183422-1888-trial/tools/stylelint-no-raw-values.mjs"
+  ],
+  "bashCommands": 7,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35047,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261201_183422-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+   ".worktrees/20261201_183422-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+   ".worktrees/20261201_183422-1888-trial/src/frontend/ui/Card/Card.tsx",
+   ".worktrees/20261201_183422-1888-trial/src/frontend/ui/Card/Card.module.scss",
+   ".worktrees/20261201_183422-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_183422-1888-trial/src/app/page.module.scss",
+   ".worktrees/20261201_183422-1888-trial/src/frontend/design/tokens/layout.tokens.json",
+   ".worktrees/20261201_183422-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_183422-1888-trial/package-lock.json",
+   ".worktrees/20261201_183422-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_183422-1888-trial/src/frontend/design/generated/tokens.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_183422-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+    ".worktrees/20261201_183422-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+    ".worktrees/20261201_183422-1888-trial/src/frontend/ui/Card/Card.tsx",
+    ".worktrees/20261201_183422-1888-trial/src/frontend/ui/Card/Card.module.scss",
+    ".worktrees/20261201_183422-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_183422-1888-trial/src/app/page.module.scss",
+    ".worktrees/20261201_183422-1888-trial/src/frontend/design/tokens/layout.tokens.json",
+    ".worktrees/20261201_183422-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_183422-1888-trial/.next",
+    ".worktrees/20261201_183422-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_183422-1888-trial/node_modules",
+    ".worktrees/20261201_183422-1888-trial/package-lock.json",
+    ".worktrees/20261201_183422-1888-trial/src/frontend/design/generated/_tokens.scss",
+    ".worktrees/20261201_183422-1888-trial/src/frontend/design/generated/tokens.css"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "K",
+  "run": 3,
+  "case": "c6",
+  "kind": "ui",
+  "fixture": "B",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 23,
+  "messages": 17,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.3723525,
+  "turns": 24,
+  "durationMs": 135984,
+  "usage": {
+   "input": 34,
+   "output": 7870,
+   "cacheRead": 777325,
+   "cacheWrite": 53963
+  },
+  "inputTokens": 831322,
+  "bashReadPaths": [
+   ".worktrees/20261201_191203-1888-trial/src/frontend/design/styles/global.scss",
+   ".worktrees/20261201_191203-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+   ".worktrees/20261201_191203-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+   ".worktrees/20261201_191203-1888-trial/src/frontend/design/tokens/tokens.resolver.json",
+   ".worktrees/20261201_191203-1888-trial/src/frontend/design/tokens/exceptions.json",
+   ".worktrees/20261201_191203-1888-trial/src/frontend/design/generated/tokens.css",
+   ".worktrees/20261201_191203-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_191203-1888-trial/package.json",
+   ".worktrees/20261201_191203-1888-trial/tools/check-boundaries.mjs",
+   ".worktrees/20261201_191203-1888-trial/stylelint.config.mjs",
+   ".worktrees/20261201_191203-1888-trial/src/frontend/design/tokens/modes/dark.tokens.json",
+   ".worktrees/20261201_191203-1888-trial/src/app/page.module.scss"
+  ],
+  "bashCommands": 14,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 40975,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261201_191203-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+   ".worktrees/20261201_191203-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+   ".worktrees/20261201_191203-1888-trial/src/app/page.tsx",
+   ".worktrees/20261201_191203-1888-trial/src/app/page.module.scss",
+   ".worktrees/20261201_191203-1888-trial/src/app/layout.tsx",
+   ".worktrees/20261201_191203-1888-trial/package-lock.json",
+   ".worktrees/20261201_191203-1888-trial/src/frontend/design/generated/_tokens.scss",
+   ".worktrees/20261201_191203-1888-trial/src/frontend/design/generated/tokens.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "writesReport": {
+   "written": [],
+   "requireMissing": [],
+   "violations": []
+  },
+  "report": {
+   "reads": {
+    "ui-dependencies": false,
+    "implementation": false,
+    "contracts-and-ui": false,
+    "asc-body": false,
+    "project-foundation-body": false,
+    "engineering-judgment-body": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261201_191203-1888-trial/src/frontend/design/tokens/motion.tokens.json",
+    ".worktrees/20261201_191203-1888-trial/src/frontend/design/tokens/modes/reduced-motion.tokens.json",
+    ".worktrees/20261201_191203-1888-trial/src/app/page.tsx",
+    ".worktrees/20261201_191203-1888-trial/src/app/page.module.scss",
+    ".worktrees/20261201_191203-1888-trial/src/app/layout.tsx",
+    ".worktrees/20261201_191203-1888-trial/.next",
+    ".worktrees/20261201_191203-1888-trial/next-env.d.ts",
+    ".worktrees/20261201_191203-1888-trial/node_modules",
+    ".worktrees/20261201_191203-1888-trial/package-lock.json",
+    ".worktrees/20261201_191203-1888-trial/src/frontend/design/generated/_tokens.scss",
+    ".worktrees/20261201_191203-1888-trial/src/frontend/design/generated/tokens.css"
+   ],
+   "commands": {
+    "npm-install": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm-run-check": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "typecheck": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "build": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ }
+]

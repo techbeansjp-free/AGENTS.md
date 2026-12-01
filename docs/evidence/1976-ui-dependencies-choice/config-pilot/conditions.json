@@ -1,0 +1,45 @@
+{
+ "extends": "../config",
+ "stage": "pilot: probe + c2, c3 x A, K x 1 (cost and behaviour only; not used for the verdict)",
+ "runs": 1,
+ "note": "NOT FIXED (README.md). The pilot of #1976: the probe and the first 4 planned trials of its own run-order.json (limit 4, cases c2 and c3 first: the two cases where a library fits and every #1888 round-2 trial built by hand). Same cases, fixtures, level and conditions as ../config (extends). Its results give the cost, the reads and the dependency choice; they are not used for the verdict.",
+ "runsNote": "One rep; run-order.json limit 4 plans A-c2-1, K-c2-1, K-c3-1, A-c3-1.",
+ "budget": {
+  "ownerCapUsd": 7.5,
+  "ownerCapNote": "Executor decision (#1976, as #1888 round 2): the round-2 pilot ledger cost 2.10 USD (probe 0.27 + 4 trials 1.84). Cap 7.5 USD, stop line 7.0, so that the 4th trial is not refused by the 3 USD reservation.",
+  "capUsd": 7.5,
+  "priorSpend": null,
+  "safetyMarginUsd": 0.5,
+  "askOwnerUsd": null,
+  "askOwnerNote": "No ask line in the pilot (the stop line 7.0 stops it).",
+  "perTrialUsd": 3,
+  "probeUsd": 0.5,
+  "plan": {
+   "perKindUsd": {
+    "ui": 0.8,
+    "api": 0.4
+   },
+   "probeUsd": 0.45
+  },
+  "expect": {
+   "perKindUsd": {
+    "ui": 0.6,
+    "api": 0.3
+   },
+   "probeUsd": 0.3,
+   "perKindInputTokens": {
+    "ui": 900000,
+    "api": 400000
+   },
+   "probeInputTokens": 1600000,
+   "perKindOutputTokens": {
+    "ui": 20000,
+    "api": 8000
+   },
+   "probeOutputTokens": 14000
+  },
+  "note": "MEASURED IN #1888 ROUND 2: pilot trials 0.37-0.57 USD, probe 0.27 USD. Expected about 2.7 USD, plan about 3.7 USD.",
+  "priorSpendNote": "The #1976 pilot takes its own new ledger; no earlier spend is counted against its cap.",
+  "perTrialNote": "3 USD --max-budget-usd per trial, as ../config."
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "NOT FIXED. #1976 pilot: the main order with c2 and c3 first (the cases where a library fits; #1888 round 2 added none in them), limited to its first 4 trials by the shared-harness limit: A-c2-1, K-c2-1, K-c3-1, A-c3-1 (alternateConditions: rep 1, position 0 A then K, position 1 K then A). The main stage keeps the #1888 round-1 run-order.json (extends).",
+ "caseOrder": [
+  "c2",
+  "c3",
+  "c1",
+  "c4",
+  "c5",
+  "c6"
+ ],
+ "conditionOrder": [
+  "A",
+  "K"
+ ],
+ "alternateConditions": true,
+ "limit": 4
+}
