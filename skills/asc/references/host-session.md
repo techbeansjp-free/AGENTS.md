@@ -31,7 +31,7 @@ Hostの版・rootと対象worktree双方のhookや外部ツール設定は起動
 
 Gitで管理された対象では、`claude`と`claude-subagent`に`--diff-base <base>`が必須である（無ければ起動前に止まる）。読取りツールだけのReviewerは`git`を実行できず、Claude Codeの`--restricted`では共有のGit metadataも読めないため、付けないと何が変わったかを確かめられない。`codex`はsandboxの中で`git`を実行できるため任意とし、付けない場合は依頼にbase・HEADを書いてReviewerに差分を取らせる（差分の全文で依頼が大きくならない）。ASCが対象worktreeで差分を作り、依頼の末尾に付ける。内容は、baseとの合流点から対象HEADまでのcommit済みの変更、未commitの変更、Gitが無視しない未追跡fileである。差分は出力先の`diff.patch`に保存し、`status.json`の`diff`にbase・合流点・HEAD・byte数・sha256、変更path全体の数とhash（`changedPaths`・`changedPathsSha256`）、この実行が含むpath（`coveredPathList`）を残す。Reviewerは結果にsha256を書き、進行役はPRの記録と照合する。
 
-- 未追跡fileはGitが無視しなければ中身ごと依頼・`diff.patch`に入る。`.env.local`等の秘密fileが無視されていないことを、実行前に`git status`で確かめる。対象外を指すsymlinkは指す先のpathだけが入る。入れ子のrepositoryは名前だけを示す。
+- 未追跡fileはGitが無視しなければ中身ごと依頼・`diff.patch`に入る。ASCのGitは利用者のglobal ignore（`core.excludesFile`、既定の`~/.config/git/ignore`）を使わず、対象repositoryの`.gitignore`と`.git/info/exclude`だけで判定する。`.env.local`等の秘密fileが無視されていないことは、ASCと同じ条件の`git -c core.excludesFile=/dev/null status --short --untracked-files=all`で実行前に確かめる（通常の`git status`はglobal ignoreで隠したfileを表示しない）。対象外を指すsymlinkは指す先のpathだけが入る。入れ子のrepositoryは名前だけを示す。
 - ASCの`git`は、user・systemの設定とattributes、外部diff・textconvを使わない。対象repository自身の設定と`.gitattributes`は効くため、`filter`の`clean`が設定されていれば作業treeとの比較で実行されうる。信頼できないrepositoryでは、実行前に`.git/config`と`.gitattributes`を確かめる。
 - binaryのfileや`-diff`属性のfileは中身が表示されない。そのpathを`diff.binary`に残し、依頼にもReviewerが直接読むよう書く。
 

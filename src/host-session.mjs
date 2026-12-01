@@ -53,7 +53,7 @@ export function sessionOptions(args){
 function git(cwd,args,{maxBuffer=1024*1024,codes=[0],timeout=10000}={}){
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^(?:GIT_|HOME$|XDG_CONFIG_HOME$)/i.test(key)));
  Object.assign(env,{HOME:os.tmpdir(),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE,GIT_ATTR_NOSYSTEM:'1',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',GIT_NO_REPLACE_OBJECTS:'1'});
- const result=spawnSync('git',['-c','core.fsmonitor=false','-c',`core.hooksPath=${GIT_NULL_DEVICE}`,'-c',`core.attributesFile=${GIT_NULL_DEVICE}`,...args],{cwd,env,encoding:'utf8',timeout,maxBuffer});
+ const result=spawnSync('git',['-c','core.fsmonitor=false','-c',`core.hooksPath=${GIT_NULL_DEVICE}`,'-c',`core.attributesFile=${GIT_NULL_DEVICE}`,'-c',`core.excludesFile=${GIT_NULL_DEVICE}`,...args],{cwd,env,encoding:'utf8',timeout,maxBuffer});
  if(result.error?.code==='ENOBUFS')throw Object.assign(Error('Git output exceeds the buffer'),{tooLarge:true});
  if(result.error||!codes.includes(result.status))throw Error('Git command failed');
  return result.stdout;
@@ -358,6 +358,8 @@ export function readSubagentRecord({file,agentId,requestFile,startedAt}){
  if(!messages.length||messages.some(record=>record.agentId!==agentId||record.isSidechain!==true))fail('does not belong to this agent');
  const first=messages[0],prompt=typeof first.message?.content==='string'?first.message.content:Array.isArray(first.message?.content)?first.message.content.filter(c=>c?.type==='text').map(c=>c.text).join('\n'):'';
  if(first.type!=='user'||!prompt.includes(requestFile))fail('was not asked to read this request.md');
+ const isToolResult=record=>Array.isArray(record.message?.content)&&record.message.content.length>0&&record.message.content.every(c=>c?.type==='tool_result');
+ if(messages.filter(record=>record.type==='user'&&!isToolResult(record)).length!==1)fail('received instructions after the request');
  if(!(Date.parse(first.timestamp)>=Date.parse(startedAt)))fail('started before the request was prepared');
  const cwds=[...new Set(messages.map(record=>record.cwd))];if(cwds.length!==1||typeof cwds[0]!=='string')fail('has no single session directory');
  const uses=messages.filter(record=>record.type==='assistant').flatMap(record=>Array.isArray(record.message?.content)?record.message.content.filter(c=>c?.type==='tool_use'):[]);
