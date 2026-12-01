@@ -34,7 +34,10 @@ ASCの独立Reviewerとして、依頼で示されたfile（request.md）を読�
 - 指摘・未確認事項と、判定対象（base・HEAD・差分のsha256）を返す。
 `);
 }
-const reviewAgentPreimages=()=>[hash(reviewAgentBytes())];
+// Hashes of every definition a release has distributed. A release that changes reviewAgentBytes adds the previous
+// hash here, or updates stop on an ownership conflict for every user of the earlier definition.
+export const REVIEW_AGENT_RELEASED_SHA256=['e5cc7e6fe3e263d64f5964fb60daaab1e96bcada35a84788f0474a7e3155d2e4'];
+export const reviewAgentPreimages=()=>[...new Set([...REVIEW_AGENT_RELEASED_SHA256,hash(reviewAgentBytes())])];
 const hostOwned=name=>hostEntry.test(name)||name===REVIEW_AGENT_PATH;
 const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.exec(name)[1]}:name===REVIEW_AGENT_PATH?{kind:'host-agent',host:'.claude'}:{kind:'asset'};
 // Seventeen registered Skills, two optional assets and the runtime files use 305 assets with warranty-scope (#1828);

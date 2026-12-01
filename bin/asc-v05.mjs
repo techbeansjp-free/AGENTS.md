@@ -44,7 +44,7 @@ try {
     args.shift();
   }
   const nativeHelp={
-    'host-session':'host-session <claude|codex|claude-subagent> <project-directory> --name <内容> --model <model> --prompt-file <file> --output-dir <new-directory> [--diff-base <base> [--diff-path <path>]...] [--executable <path>] [--rename-model <claude-model>] [--ephemeral] [--timeout-ms <ms>]\n指定directoryをレビュー対象とし、Claude Codeは対象から、CodexはGitではrepository rootから命名して起動、成功後に済へ改名します。結果は改名とは別に保存。--diff-baseでbaseとの合流点からの差分（未commit・未追跡を含む）を依頼に付け、diff.patchとsha256をstatus.jsonに残します（256KiB超は起動前に停止、--diff-pathで分割）。claude-subagentはHostを起動せず（--model等は不要）、配布したClaude Codeサブエージェント定義を照合してrequest.mdを書き、status preparedでexit 0。失敗はexit 2で、原因と対処をfailureに出します。',
+    'host-session':'host-session <claude|codex|claude-subagent> <project-directory> --name <内容> --model <model> --prompt-file <file> --output-dir <new-directory> [--diff-base <base> [--diff-path <path>]...] [--executable <path>] [--rename-model <claude-model>] [--ephemeral] [--timeout-ms <ms>]\n指定directoryをレビュー対象とし、Claude Codeは対象から、CodexはGitではrepository rootから命名して起動、成功後に済へ改名します。結果は改名とは別に保存。--diff-baseでbaseとの合流点からの差分（未commit・未追跡を含む）を依頼に付け、diff.patchとsha256をstatus.jsonに残します（256KiB超は起動前に停止、--diff-pathで分割）。claude・claude-subagentではGitの対象に--diff-baseが必須です。claude-subagentはHostを起動せず（--model等は不要）、親セッションの場所と配布したClaude Codeサブエージェント定義を照合してrequest.mdを書き、status preparedでexit 0。サブエージェントの終了後に host-session claude-subagent --complete <output-dir> --agent-id <id> で、Claude Codeのサブエージェントの記録から応答をresult.txtへ写し、HEADと差分を照合してcompletedかfailedを記録します。失敗はexit 2で、原因と対処をfailureに出します。',
     start:'start <project-directory> [--path <changed-path>]...\n作業場所・規約参照を確認します（非Gitも可、Agent起動なし）。',
     'worktree-create':'worktree-create <repo-root> <issue> <type> <slug> <base>\n既存Git checkoutのrootを指定します（.worktrees自体ではありません）。その配下の.worktreesへ専用worktreeを作成します。type: feature|fix|refactor|test|docs|chore。baseは明示指定し、既存branch・作業場所は上書きしません。',
     'worktree-verify':'worktree-verify <worktree> <base> <owner-contract.json> [--output <external-result.json>]\n現在のHost権限で検証します。repo外のowner契約にintent・allowedPaths・commands（argv配列の配列）を指定します。検証失敗はexit 2。',
@@ -68,6 +68,8 @@ try {
 
   host-session <claude|codex|claude-subagent> <project-directory> --name <内容> --model <model> --prompt-file <file> --output-dir <new-directory> [--diff-base <base>]
       独立レビュー・相談を命名して実行、結果保存後に完了名へ変更
+  host-session claude-subagent --complete <output-dir> --agent-id <id>
+      サブエージェントの記録から応答を写し、照合して完了を記録
   worktree-create <repo-root> <issue> <type> <slug> <base>
       専用worktreeを作成（既存branch・作業場所は上書きしない）
   docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>]
@@ -208,7 +210,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
   }
 } catch (e) {
   // Preserve existing controller observations without turning a failed run into success.
-  const diagnostic=e.goalDiagnostic??e.workflowDiagnostic;
+  const diagnostic=e.goalDiagnostic??e.workflowDiagnostic??e.hostSessionDiagnostic;
   if(diagnostic)console.log(JSON.stringify(diagnostic,null,2));
   console.error(e.message);process.exitCode=1;
 }

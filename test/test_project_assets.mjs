@@ -8,7 +8,7 @@ import fs from 'node:fs';
 
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
-import {projectAssets,uninstallProjectAssets,REVIEW_AGENT_PATH,reviewAgentBytes} from '../src/project-assets.mjs';
+import {projectAssets,uninstallProjectAssets,REVIEW_AGENT_PATH,reviewAgentBytes,reviewAgentPreimages} from '../src/project-assets.mjs';
 function fixture(t){
  const root=tempDir('asc-assets-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(repo);
@@ -330,6 +330,14 @@ test('Claude opt-in registers all distributed canonical Skills without copying H
   assert.equal(fs.existsSync(path.join(f.work,relative.replace('.claude/','.agents/'))),false);
  }
  const again=projectAssets(f.work,options);assert.deepEqual(again.changes,[]);assert.equal(again.recordChanged,false);
+});
+
+// Every definition a release distributed stays a preimage; otherwise an update stops on an ownership conflict for its users.
+test('a changed review agent definition keeps every released definition as an owned preimage',()=>{
+ const released=['e5cc7e6fe3e263d64f5964fb60daaab1e96bcada35a84788f0474a7e3155d2e4'];
+ const current=createHash('sha256').update(reviewAgentBytes()).digest('hex');
+ assert(released.includes(current),'The definition bytes changed: add the previous hash to REVIEW_AGENT_RELEASED_SHA256 in src/project-assets.mjs and the new one here');
+ for(const sha of released)assert(reviewAgentPreimages().includes(sha),`Released definition ${sha} must stay a preimage`);
 });
 
 // The review subagent definition limits tools at launch, so its exact distributed bytes are what is checked before use.

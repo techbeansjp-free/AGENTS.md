@@ -369,7 +369,7 @@ node .agent-skill-chain/bin/asc.mjs spec-check docs/specs --table <表を置い�
 <asc-only-prefix>/node_modules/.bin/agent-skill-chain project-assets <project-directory> --apply
 ```
 
-最初のコマンドは読取りのみで、作成・更新・管理済みHost入口の削除予定と競合をJSON表示する。`registeredHosts`が継続更新するHostを示し、`changes`の`kind: "host-entry"`と`host`で入口を本体資産（`kind: "asset"`）から区別する。廃止入口は`action: "delete"`、`afterSha256: null`となる。`--apply`を指定すると、現在の配布パッケージから次の資産を配置する。
+最初のコマンドは読取りのみで、作成・更新・管理済みHost入口の削除予定と競合をJSON表示する。`registeredHosts`が継続更新するHostを示し、`changes`の`kind: "host-entry"`と`host`で入口を、`kind: "host-agent"`でClaude Codeの独立レビュー用サブエージェント定義（`.claude/agents/asc-independent-reviewer.md`。Claude Codeを登録した利用先では、それを含まない版からの更新で新しく作られる）を、本体資産（`kind: "asset"`）から区別する。廃止入口は`action: "delete"`、`afterSha256: null`となる。`--apply`を指定すると、現在の配布パッケージから次の資産を配置する。
 
 ```text
 .agent-skill-chain/
