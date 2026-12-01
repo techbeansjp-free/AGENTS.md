@@ -1,11 +1,11 @@
-pack	12.808	  346516
-run1	install=5.122	project-assets=4.013	start=1.616	assets_bytes=2212KB
-run2	install=6.269	project-assets=4.279	start=1.693	assets_bytes=2212KB
-run3	install=6.438	project-assets=3.695	start=1.218	assets_bytes=2212KB
-run4	install=4.681	project-assets=3.512	start=1.508	assets_bytes=2212KB
-run5	install=5.769	project-assets=4.532	start=2.047	assets_bytes=2212KB
-repo-worktree-start	2.09
-repo-worktree-start	1.72
-repo-worktree-start	1.62
-repo-worktree-start	1.73
-repo-worktree-start	1.61
+pack	17.044	346516
+run1	install=7.425	project-assets=4.922(ok)	start=2.103(ok)	assets_bytes=2212KB
+run2	install=7.350	project-assets=5.450(ok)	start=1.457(ok)	assets_bytes=2212KB
+run3	install=6.117	project-assets=5.416(ok)	start=1.920(ok)	assets_bytes=2212KB
+run4	install=6.446	project-assets=4.251(ok)	start=1.530(ok)	assets_bytes=2212KB
+run5	install=10.054	project-assets=11.350(ok)	start=2.723(ok)	assets_bytes=2212KB
+repo-worktree-start--path	2.127(ok)
+repo-worktree-start--path	2.028(ok)
+repo-worktree-start--path	1.768(ok)
+repo-worktree-start--path	1.831(ok)
+repo-worktree-start--path	1.666(ok)

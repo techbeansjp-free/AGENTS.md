@@ -6,14 +6,14 @@
 
 ## Phase 0の結論
 
-1. **ASC自身の導入・起動は、遅い工程ではない（確認済み、1台）。** この機器で、tarballのofflineの導入が中央値約5.8秒、`project-assets --register-skill --apply`が約4.0秒、`start`が約1.6秒（各5回）。このrepoの実作業の記録（[#1967](../1967-real-usage/)）でも、`asc-v05.mjs`と`git worktree add`のtoolの時間は合計53分で、toolの時間の合計9,305分の0.6%。
-2. **ownerが遅いと感じた「開発側」の工程は特定できていない（未確認）。** 利用者のプロジェクト（Rust案件を含む）の依存導入・ビルド・テスト・CIの時間の記録は、このrepoに無い。この機器にはRustのtoolchainも無い。1のとおりASC自身の導入は約11秒なので、遅さは利用者のプロジェクト側（依存導入・ビルド）にある可能性が高い（推論）が、実測で確かめていない。
+1. **ASC自身の導入・起動は、遅い工程ではない（確認済み、1台）。** この機器で、tarballのofflineの導入が中央値約7.4秒、`project-assets --register-skill --apply`が約5.4秒、`start`が約1.9秒で、合計約15秒（各5回。別の作業が並行していた）。このrepoの実作業の記録（[#1967](../1967-real-usage/)）でも、`asc-v05.mjs`と`git worktree add`のtoolの時間は合計53分で、toolの時間の合計9,305分の0.6%。
+2. **ownerが遅いと感じた「開発側」の工程は特定できていない（未確認）。** 利用者のプロジェクト（Rust案件を含む）の依存導入・ビルド・テスト・CIの時間の記録は、このrepoに無い。この機器にはRustのtoolchainも無い。1のとおりASC自身の導入は約15秒なので、遅さは利用者のプロジェクト側（依存導入・ビルド）にある可能性が高い（推論）が、実測で確かめていない。
 3. **現行の能力は、言語に依らない部分を既に持つ（確認済み）。** 不足の候補は2つある（推論）が、効果は実証されていない。
    - 新規プロジェクトの先行決定の一覧に、開発時のfeedbackの時間（ビルド・テストの待ち）を扱う行が無い。`verification-optimization`は遅くなってから使う入口になっている。
    - Rust等の技術に固有の知識（sccacheとincrementalの制約、共有target-dirの既知の不具合、既定のリンカーの変化）が配布物に無い。
 4. **製品の変更は、この段では提案しない。** 上の候補を入れて利用者の待ちが減るかは測れていない。必要性を証明した場合だけ提案するという#1969の条件を満たさない。
 5. **追加の評価が必要。** 完了の基準の1（実際に遅い工程の特定）・8（cold/warm等の比較）は、測定なしには満たせない。まずモデルを使わないローカル測定（段1）を行い、有料のモデル試行（段2）は段1の結果で要否を決める計画を推奨する（[計画案](#追加評価の計画案)）。段1にはRustのtoolchain等の取得・導入（外部OSSの導入）が要るので、ownerの合意の後に行う（[ownerへの問い](#ownerへの問い)）。
-6. **#1732の決裁は変えない。** このrepoのCIの律速は`linux`のjob（中央値255秒）。macOSのrunnerの割当て待ち（最大705秒）と取消しは観測したが、ASCを開発する側の事情で、利用者の待ちとは別のもの。記録だけにする。
+6. **#1732の決裁は変えない。** このrepoのCIでは、jobの所要の中央値は`linux`が最長（255秒）だが、macOSのrunnerの割当て待ちが300秒を超えた回（最大705秒）は、runの完了をその待ちが決めていた。これらはASCを開発する側の事情で、利用者の待ちとは別のもの。記録だけにする。
 
 ## 対象と条件
 
@@ -23,7 +23,7 @@
 | 最新release | v0.5.209（2026-12-01T21:36:14Z）。`package.json`の`version`（0.5.0）は配布版を区別しない |
 | Host | Claude Code 2.1.323。記録を書いたモデルは`claude-opus-5-5`。測定にモデルは使っていない |
 | 機器 | macOS 26.7.3、Intel Core i7-1068NG7（8 thread）、メモリ32GB、Node v20.12.2、npm 10.5.0、Git 2.50.1。同じ機器で別の作業が並行していた（負荷は固定していない） |
-| 測定日時 | 2026-12-01T21:5xZ（UTC） |
+| 測定日時 | CIと上流の状態は2026-12-01T21:5xZ、ASCの導入・起動は2026-12-01T22:03Z（UTC） |
 | 見直しの条件 | ASCの導入経路・`project-assets`・`start`の実装が変わったとき、`.github/workflows/`の構成が変わったとき、`project-foundation`・`verification-optimization`の本文が変わったとき。モデル・Hostの変更は、この記録の測定（モデルを使わない）には影響しない |
 
 ## 方法
@@ -32,7 +32,7 @@
 
 | script | 集めたもの | 結果 |
 | --- | --- | --- |
-| [`probe/asc-setup-timing.sh`](probe/asc-setup-timing.sh) | `npm pack`のtarballをUSAGEの手順のとおり専用の一時prefixへofflineで導入し、Git未管理の一時fixtureへ`project-assets --register-skill --apply`、`start`を実行する壁時計 | [`probe/asc-setup-timing.tsv`](probe/asc-setup-timing.tsv)（末尾の5行は、このworktreeでの`start --path`） |
+| [`probe/asc-setup-timing.sh`](probe/asc-setup-timing.sh) | `npm pack`のtarballをUSAGEの手順のとおり専用の一時prefixへofflineで導入し、Git未管理の一時fixtureへ`project-assets --register-skill --apply`、`start`を実行する壁時計 | [`probe/asc-setup-timing.tsv`](probe/asc-setup-timing.tsv)（末尾の5行は、同じscriptで測った、このworktreeでの`start --path docs/evidence/README.md`） |
 | [`probe/ci-durations.sh`](probe/ci-durations.sh)・[`probe/summarize-ci.mjs`](probe/summarize-ci.mjs) | 直近60件のpull_requestのworkflow runの、jobごとの所要時間とrunnerの待ち（jobの作成から開始まで） | [`probe/ci-jobs.tsv`](probe/ci-jobs.tsv) |
 | [`probe/upstream-state.sh`](probe/upstream-state.sh) | #1969のcommentが参照した上流Issueの状態と、関係するツールの最新release | [`probe/upstream-state.tsv`](probe/upstream-state.tsv) |
 
@@ -44,12 +44,14 @@
 
 | 操作 | 5回の値（秒） | 中央値 |
 | --- | --- | ---: |
-| tarballのofflineの導入（専用の一時prefix） | 5.12・6.27・6.44・4.68・5.77 | 5.77 |
-| `project-assets --register-skill --apply`（Git未管理のfixture、配置は2,212KB） | 4.01・4.28・3.70・3.51・4.53 | 4.01 |
-| `start`（同じfixture） | 1.62・1.69・1.22・1.51・2.05 | 1.62 |
-| `start --path`（このrepoのworktree） | 2.09・1.72・1.62・1.73・1.61 | 1.72 |
+| tarballのofflineの導入（専用の一時prefix） | 7.43・7.35・6.12・6.45・10.05 | 7.35 |
+| `project-assets --register-skill --apply`（Git未管理のfixture、配置は2,212KB） | 4.92・5.45・5.42・4.25・11.35 | 5.42 |
+| `start`（同じfixture、配置された`.agent-skill-chain/bin/asc.mjs`） | 2.10・1.46・1.92・1.53・2.72 | 1.92 |
+| `start --path`（このrepoのworktree） | 2.13・2.03・1.77・1.83・1.67 | 1.83 |
 
-- `npm pack`（12.8秒）は配布する側の操作で、利用者はGitHub Releaseのtarballを使う。利用者の時間には入れない。
+- 全回とも成功した。5回目は全操作が遅く、並行していた別の作業の負荷とみられる（負荷は固定していない）。scriptを直す前の同じ日の測定（記録には残していない）では、合計は約11秒だった。
+
+- `npm pack`（17.0秒）は配布する側の操作で、利用者はGitHub Releaseのtarballを使う。利用者の時間には入れない。
 - tarballの取得（GitHub Releaseからのdownloadと`SHA256SUMS`の照合）は測っていない。
 - ASC本体は依存packageを持たない（`package.json`の`dependencies`は空）。ASCのためのビルドは無い。
 
@@ -63,13 +65,13 @@
 | test | 337 | 3.6% |
 | asc-cli（`asc-v05.mjs`・`git worktree add`） | 53 | 0.6% |
 
-- 待ちの大部分はCI・評価の待ちで、ASCの導入・起動ではない。待ちの減らし方（`sleep`の繰返しをやめる）は#1967で候補になっている。
+- waitはCI・評価の待ちを数え、ASCの導入・起動（asc-cli）とは別の工程に分類されている。CIの待ちと評価の待ちの内訳は、#1967でも区別できていない。待ちの減らし方（`sleep`の繰返しをやめる）は#1967で候補になっている。
 - このrepoはNode.jsの`.mjs`で、ビルドの工程が無い。このrepoの記録から、利用者のビルドの時間は分からない。
 - [#1932](../1932-asc-overhead/)の固定課題（偽のGitHub）は、CI・ビルドの待ちを再現しない（同記録の限界）。#1969の測定には、評価基盤（試行の台帳・採否の規則の固定）だけを再利用できる。
 
 ### このrepoのCI（ASCを開発する側。参考）
 
-直近60件のpull_requestのrun（2026-12-01T11:59Z〜21:46Z）。成功したjobだけ。
+直近60件のpull_requestのrun（2026-12-01T11:59Z〜21:46Z）。成功したjobだけ。runnerの待ちは`started_at`−`created_at`で、再実行（attempt 2）のrun 4件では負の値になる（11行）。この負の値も中央値に含めている。
 
 | workflow / job | 成功件数 | 所要の中央値（秒） | p90 | 最大 | runnerの待ちの中央値 | 待ちの最大 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -82,7 +84,8 @@
 | Current Host worktree execution / worktree (macos-latest) | 14 | 32 | 37 | 40 | 4 | 705 |
 | Current Host worktree execution / worktree (ubuntu-24.04) | 21 | 19 | 24 | 24 | 2 | 14 |
 
-- 成功以外のjobは30件で、すべて`cancelled`。うち22件がmacOSのjob。`ci.yml`・`worktree-execution.yml`は`cancel-in-progress: true`で、新しいpushによる取消しとrunnerの未割当てによる取消しは、この集計では区別していない。
+- jobの所要の中央値では`linux`が最長。ただしmacOSのjobの待ちが300秒を超えた回（worktree (macos-latest)で成功14件中5件、Mac native sandbox and dependenciesで10件中5件、Host protocol (macos-latest)で14件中4件）では、runの完了をmacOSのrunnerの待ちが決めていた（例：待ち705秒＋所要36秒。同じcommitのlinuxは待ち3秒＋所要247秒）。
+- 成功以外のjobは30件で、すべて`cancelled`。うち22件がmacOSのjob。`ci.yml`・`worktree-execution.yml`・`native-verification.yml`は`cancel-in-progress: true`で、新しいpushによる取消しとrunnerの未割当てによる取消しは、この集計では区別していない。
 - [#1732](https://github.com/techbeansjp-free/AGENTS.md/issues/1732)は、PRで全部を流す・pathでの振り分けをしない・linuxのshardをしない、と決めた（merge後の自動releaseが、merge したPRのheadで全checkの成功を求めるため）。上の値はこの決裁を変える根拠にしない。
 
 ### 現行の能力との照合
@@ -94,7 +97,7 @@
 | CIのテスト構成（仕事量の削減→分割→後段への移設）、費用・runner | 同reference「CIのテスト構成を設計する」、`github-actions-cost.md`、`github-actions-runners.md` | ある（#1732・#1762で入れた） |
 | runtime・依存・lockの版の固定、CIの再現性、共通の入口 | `project-foundation/references/foundation-decisions.md`「ツールと供給網」「共通コマンド」「CIと再現性」、`containers-and-worktrees.md` | ある |
 | provider固有機能をAdapter・設定へ閉じる（Cloud Run・VPS等への移植性） | `containers-and-worktrees.md`（HTTP/OpenAPI・OCI・S3互換等の境界、出口コスト） | ある（Fargate等を必須にしていない） |
-| 新規プロジェクトの設計時に、開発時のfeedbackの時間を先に考える | `foundation-decisions.md`の表に、ビルド・テストの待ちの行が無い。`verification-optimization`のdescriptionは「遅いとき・費用が増えるとき」 | 無い（候補） |
+| 新規プロジェクトの設計時に、開発時のfeedbackの時間を先に考える | `foundation-decisions.md`の表に、ビルド・テストの待ちの行が無い。`verification-optimization`のdescriptionは「CI・ローカル検証の遅さや費用を計測・改善するときに使う。」 | 無い（候補） |
 | Rust等の技術に固有の条件付きの知識（sccache・incremental・target-dir・リンカー） | `skills/`にcargo・sccache・moldの記述が無い（`grep -i`で0件）。`v05/`では評価用のscript（`v05/evaluation/repository-graph/phase0.mjs`）が`Cargo.toml`・`Cargo.lock`を扱うだけで、利用者への案内ではない | 無い（候補） |
 | 決定的な処理は機械で、AIは判断に | `start`等のCLIと#2003（open）。ビルドの対象選択・cacheの照合は、利用者の既存ツールに任せる | 現行の方針と一致 |
 
@@ -140,7 +143,7 @@ open Issueの検索で、cargo・sccacheに当たるのは#1969だけだった�
 
 - 利用者のプロジェクトで、どの工程（依存導入・型検査・codegen・link・test・CI・runnerの待ち）が律速か。
 - ownerが遅いと感じた具体的な案件・環境・時間。
-- 新規プロジェクトで、`project-foundation`を使った設計判断にビルドの速さが入っているか（このrepoの記録は、ASC自身の開発と固定課題だけ）。
+- 新規プロジェクトで、`project-foundation`を使った設計判断にビルドの速さが入っているか。このrepoの記録で新規の基盤選択を扱ったのはフロントエンドの評価（[1880-frontend-stack](../1880-frontend-stack/)・[1888-frontend-tool-selection](../1888-frontend-tool-selection/)）で、どちらもビルドの時間は扱っていない。
 - Rust・sccache・mold等の効果と正しさ（このrepo・この機器では測っていない）。上流の作者の測定値は、ASCの測定とみなさない。
 - tarballのdownloadの時間、Linux・Windowsでの導入・`start`の時間。
 - CIの`cancelled`のうち、runnerの未割当てによるものの件数。
@@ -166,8 +169,8 @@ open Issueの検索で、cargo・sccacheに当たるのは#1969だけだった�
 | 項目 | 推奨案 |
 | --- | --- |
 | 目的 | 利用者側の律速の特定と、候補が正しさを落とさずに待ちを減らすかの判定 |
-| 評価対象 | (a) ownerのRust案件1件（優先）、なければ (b) 公開OSSのRust案件2件（単一crateの小さいもの、数十crateのworkspace）を完全SHAで固定。反例として、非Rust（Node）の案件1件と、最適化の要らない小さいRust案件1件 |
-| 環境 | この機器（macOS・Intel・APFS）とLinux x86_64の1台。Rust stable（評価時に版を固定、現時点の最新は1.100.1）とsccache（現時点v0.20.1）を、checksumを照合して専用の`RUSTUP_HOME`・`CARGO_HOME`・prefixへ置く。利用者のglobal設定・lockfileは変えない |
+| 評価対象 | (a) ownerのRust案件1件（優先）、なければ (b) 公開OSSのRust案件2件（単一crateの小さいもの、数十crateのworkspace）を完全SHAで固定。反例として、最適化の要らない小さいRust案件1件（候補が利益を出さず、追加の資源だけを使うことを確かめる）。非Rustの案件で不要な読込み・導入が起きないかは、モデルの判断の問題なので段2で扱う |
+| 環境 | この機器（macOS・Intel・APFS）とLinux x86_64の1台。Linuxはownerが既に持つ機器（費用0）か、この機器の上の仮想環境とする。有料のcloudやCIのrunnerを新しく使う場合は、改めて費用を示して合意を得る。Rust stable（評価時に版を固定、現時点の最新は1.100.1）とsccache（現時点v0.20.1）を、checksumを照合して専用の`RUSTUP_HOME`・`CARGO_HOME`・prefixへ置く。利用者のglobal設定・lockfileは変えない |
 | 比較 | #1969のcommentの候補A（現行stable、worktreeごとのtarget）、B（stable標準の最適化）、C（worktreeごとのtarget＋sccache。incremental単独、sccache＋incrementalなし、`SCCACHE_ALLOW_INCREMENTAL=1`）、F（並行1・2・4 worktree）。D（リンカー）はlinkがwarm buildの20%以上の場合だけ。E（不安定機能）は段1に入れない |
 | 場面 | cold、warmの変更なし、関数の内部の変更、公開型の変更、依存の変更、別worktreeの初回、並行2・4 |
 | 反復 | 各条件・場面で5回、条件の順を交互にする |
@@ -178,7 +181,7 @@ open Issueの検索で、cargo・sccacheに当たるのは#1969だけだった�
 
 ### 段2：モデルの試行（段1で必要になった場合だけ）
 
-段1で採用候補があり、しかも現行のSkillの案内ではAgentがそれを選べないと分かった場合だけ、#1932の評価基盤で「現行のASC」と「条件付きreferenceを足したASC」を比べる。課題はRustの新規プロジェクトの基盤設計と、反例（非Rust、最適化の要らない案件）。反例で不要な導入が0件、追加のtokenが+5%以内であることを必須にする。計画（試行数・モデルID・予算の上限）は段1の後に別に示して合意を得る。現時点の目安は15 USD以内。
+段1で採用候補があり、しかも現行のSkillの案内ではAgentがそれを選べないと分かった場合だけ、#1932の評価基盤で「現行のASC」と「条件付きreferenceを足したASC」を比べる。課題はRustの新規プロジェクトの基盤設計と、反例（非Rust（Node等）の案件、最適化の要らない案件）。反例で不要な導入が0件、追加のtokenが+5%以内であることを必須にする。計画（試行数・モデルID・予算の上限）は段1の後に別に示して合意を得る。現時点の目安は15 USD以内。
 
 ベンダー固有（OCI・Cloud Run・VPS・ECS Fargate）の評価は、Goalにそれが必要な案件が出た場合だけとし、段1・段2には入れない。
 
@@ -187,9 +190,9 @@ open Issueの検索で、cargo・sccacheに当たるのは#1969だけだった�
 **#1969の追加評価（段1）を、次の推奨案で進めてよいか。**
 
 1. 遅いと感じた対象：推奨は、ownerがRust案件1件（repositoryの名前か、時間の分かる記録）を示すこと。示せない場合は公開OSSの固定commit 2件で代える。理由：利用者の実際の律速を測るのが#1969の最初の基準で、公開OSSは代わりにしかならない。
-2. 段1の実施と、Rust stable・sccacheを専用のdirectoryへ取得・導入すること（外部OSSの導入に当たる）：推奨は許可。環境はこの機器とLinux x86_64の1台。理由：モデルの費用を使わずに律速と正しさを測れ、利用者のglobal設定を変えない。
+2. 段1の実施と、Rust stable・sccacheを専用のdirectoryへ取得・導入すること（外部OSSの導入に当たる）：推奨は許可。環境はこの機器と、Linux x86_64の1台（ownerが既に持つ機器か、この機器の上の仮想環境。有料の環境は使わない）。理由：モデルの費用を使わずに律速と正しさを測れ、利用者のglobal設定を変えない。Linuxの機器を示せる場合は、その機器も教えてほしい。
 3. 採否の閾値：推奨は[段1の表](#段1モデルを使わないローカル測定)のとおり（誤合格0件、中央値30%以上の短縮でp90の悪化なし、2場面以上）。理由：単一の場面の大幅な短縮やcache hitの率だけで採用しないという#1969のcommentの規則を、数値にした。
-4. 段2（有料のモデル試行）：推奨は、段1で採用候補と案内の不足が両方確認された場合だけ、計画を別に示して合意を得ること（目安15 USD以内）。
+4. 段2（有料のモデル試行）：推奨は、段1で採用候補と案内の不足が両方確認された場合だけ、計画を別に示して合意を得ること（目安15 USD以内）。理由：段1で効く候補が無ければ、案内を足しても利用者の待ちは減らず、モデルの費用が無駄になる。
 
 回答があるまで段1は始めない（外部OSSの導入を伴うため）。仮置きで進める作業は無い。
 
