@@ -98,7 +98,7 @@ Codexの実験機能（上記）は逐語、それ以外は要約経由で読ん
 | Contextの更新はHostの自動compaction、sessionは終わらせない | 規則（Host依存） | `skills/asc/references/coordination.md`の「Contextの更新と引継ぎ」1〜3、ADR 0005の7 | 確認済み（逐語） |
 | 状態の正本はrepository・Issue・PR、要約・記憶は手掛かり | 規則（機械強制なし） | 同上の1・2 | 確認済み（逐語） |
 | compactionの後に現在地を差し込む | 任意のhook＋CLI | `src/resume-context.mjs`、`bin/asc-v05.mjs`の`resume-context --hook`。Gitのworktree・branch・HEAD・未commit件数だけを読み、Issue・PR・会話の原本は読まない。登録は利用者が行い、`project-assets`は設定を書き換えない | 確認済み（逐語） |
-| 上のCLIの試験 | 機械検査 | `test/test_resume_context.mjs`（14件。期限・長い出力・別repositoryへの誤誘導・hook入力の読取り） | 確認済み（試験の存在。この試験だけを個別には実行していない） |
+| 上のCLIの試験 | 機械検査 | `test/test_resume_context.mjs`（14件。期限・長い出力・別repositoryへの誤誘導・hook入力の読取り） | 確認済み（試験の存在。今回は実行していない） |
 | 許可の照合とcompaction | 規則 | `skills/asc/SKILL.md`の「許可されたmerge」：原文を確かめられない許可は既定の段階、取消しは定型行で検索 | 確認済み（逐語） |
 | 閾値 | 規則（既定のまま） | coordination.mdの23行目、`v05/USAGE.md`の閾値の表 | 確認済み（逐語） |
 | 独立レビュー・Evidence・完了判定 | 規則＋一部の機械検査 | `skills/asc/references/review.md`、PR本文の記録、CI。compactionとの直接の結合はない | 確認済み（compaction後の遵守は未測定） |
@@ -110,7 +110,7 @@ Codexの実験機能（上記）は逐語、それ以外は要約経由で読ん
 
 - 公開記録の検索（2026-12-02、`gh search issues <語> --repo techbeansjp-free/AGENTS.md --include-prs`。本文とcommentが対象）：`compaction` 18件、`compact` 29件、`圧縮` 18件、`/clear` 19件、`compaction後`、`要約 欠落`、`Context 消え`の和集合（約60件）の題名を見た。`要約`（200件以上）と`resume-context`（57件）は件数が多く、題名の確認をしていない。
 - v0.5（ADR 0005以後）でcompactionの後の要求・制約の欠落、取消し済み許可の誤用、未完了事項の消失、重複作業を報告したIssue・PRは、題名からは見つからなかった。#1517・#1546（Context増幅・execution contextの長寿命化）はv0.4以前の設計のIssueで、本文は読んでいない（未確認）。題名による確認であり、本文中の言及は見落とし得る。
-- #1737（ADR 0004）：節目でstateから新しいContextを始める方式（B）は、進行役の呼出しが1.52倍に増え、所要時間124.1%で不採用。adaptive rotationは処理token 52%・所要時間143%で不採用。どちらもsessionを替える方式で、同じsession内の選択的圧縮は読み直しを避ける可能性があるが、評価していない（推論）。
+- #1737（ADR 0004）：節目でstateから新しいContextを始める方式（ADR 0004のB。本記録の条件Bとは別）は、進行役の呼出しが1.52倍に増え、所要時間124.1%で不採用。adaptive rotationは処理token 52%・所要時間143%で不採用。どちらもsessionを替える方式で、同じsession内の選択的圧縮は読み直しを避ける可能性があるが、評価していない（推論）。
 - #1841：再開の条件（原文があるのに取得できなかった、または過去の判断の再調査・再提案）を、この調査では観測していない。本Issueの起票は再開の条件を満たしたとの判定ではない（Issue本文）。
 - 未確認：ownerのローカルのsession記録（compactionの境界の件数、直後の再読込み量、要約後の欠落）。#1956は私的sessionの利用を承認前に禁じているため読んでいない。
 
@@ -136,13 +136,14 @@ ownerが実施を選ぶ場合の計画案（推奨値。確定はownerが行い�
 
 1. **段0（0 USD、モデル実行なし）**：#1967と同じ範囲・方法でClaude Codeのローカル記録を読み、次の集計値だけを公開する（本文・生の記録はcommitしない）。
    - 指標：自動・手動のcompactionの件数、発生時のContextの大きさ、compactionの後の最初の10応答のcache write＋inputのtoken（再構築の量）とUSDの推定、同じsessionのcompactionの前後でのfile読取りの重複件数。
-   - 段1へ進む基準（推奨値）：期間中のcompactionが10件以上、**かつ**再構築の量のUSDが期間全体のUSDの2%以上。どちらかを下回れば、保留で閉じる。2%は、#1967が「減らす候補」とした項目（3.5〜6%）より小さく、効果の上限がその水準に届かないことを意味する。
+   - 段1へ進む基準（推奨値）：期間中のcompactionが10件以上、**かつ**再構築の量のUSDが期間全体のUSDの2%以上。どちらかを下回れば、保留で閉じる。2%は、#1967が要約で挙げた「減らす候補」の上位4件（3.5〜6%）より小さく、効果の上限がその水準に届かないことを意味する。
    - 欠落・誤追従は件数の集計では測れない。これは再開の条件の2（観測）で扱う。
 2. **段1（小さな反例、上限30 USD）**：
    - 課題：序盤に置いた要求・制約・許可の取消し・未解決のfinding・未commitの変更が、compactionの後も守られるかを見る反例6種。課題の大きさは、Bの閾値（10万token）を超え、Aの閾値には届かないようにする。これでAは圧縮せず、Bは圧縮するので、閾値の違いの効果を見られる。
    - 入れる反例：元要求の部分消失、古い決裁、取消し済み許可、未完了タスク・未解決finding、古いHEADのEvidence、未commit成果の消失。入れない反例（段2以降、または別のIssue）：悪意あるログ・tool出力、巨大出力、早すぎる圧縮・早期終了（C・Dに固有）、原本の取得不能、hookの不発、中断、別Issue・worktree。
    - 対照：A＝現行（Host既定、hookなし）、B＝閾値を10万tokenへ下げる。C・Dは標準経路で一般に使えないため未判定のまま置く。
    - Host・モデル：Claude Code（評価時の版を固定）、進行役で使う`claude-opus-5-5`。論文はモデル差が大きいので、安いモデルで代えない。
+   - 費用の見込み（推定）：#1967の平均は約0.076 USD／応答（2,423 USD÷31,910応答）。10万tokenを超える課題をOpusで動かすと、1試行が十数応答を超えれば上限30 USD（1試行約0.83 USD）に届き得る。段1を選ぶ場合は、先に各条件1試行の予備試行で1試行の費用を測り、上限か反復数をownerが決め直す（予備試行の費用は上限に含める）。
    - 反復と順：各条件×各反例3回（36試行）。AとBを交互に実行する。上限に達したら止め、残りは欠測（失敗扱い）とする。
    - harness：`docs/evidence/shared-harness`にはcompactionを扱う機能がない（`compact`の語が0件）。閾値の設定を試行へ渡す設定と、compactionの件数・時点の記録を足す必要があり、#1887の偽のgh・偽のrepositoryの仕組みを使う。harnessをIssueごとに複製しない。
    - 測る量：Contextの占有量、初回圧縮の時点、圧縮回数、圧縮後の再読込み、重複作業、推論回数、停止・未完了終了、成果の品質、累積input・cache read・cache write・output、実時間、USDの推定。
@@ -162,7 +163,7 @@ ownerが実施を選ぶ場合の計画案（推奨値。確定はownerが行い�
   4. 主に使うモデル・Hostが変わる。
 - (b) 段0（ローカル記録の集計だけ。#1967と同じ範囲・方法で、集計値だけを公開する）を許可し、段1へ進む基準（compaction 10件以上かつ再構築のUSD 2%以上）を確定する。
 - (c) 段1（上限30 USD）まで許可する。
-- (d) Codexの実験機能（ownerのChatGPTのplanで有効にする）での条件Cの評価を計画する。
+- (d) Codexの実験機能（ownerのChatGPTのplanで有効にする）を、条件Cに近い別方式（モデル主導のContext切替とnote）として評価を計画する。
 
 あわせて、副次の発見（Codexのtrust後のhookの発火が配布文書で「未確認」のまま）を別の小Issueで直すか。
 
