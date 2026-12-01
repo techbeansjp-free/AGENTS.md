@@ -4,7 +4,7 @@
 
 [../config/](../config/README.md)（本番）を土台にし（`extends`）、変えるのは次だけである。
 
-**状態：固定済み（2026-12-01）。** 固定の記録のcommit：`d580017ba98aa84ed5617bde7a8a6eaa0a532b67`（`fixation.mjs init`、台帳id `26cbd80b-8029-4e2a-9ab5-b3660473e2eb`）。
+**状態：固定済み・測定済み（2026-12-01。結果は[../README.md](../README.md)）。** 固定の記録のcommit：`d580017ba98aa84ed5617bde7a8a6eaa0a532b67`（`fixation.mjs init`、台帳id `26cbd80b-8029-4e2a-9ab5-b3660473e2eb`）。
 
 | 項目 | 値 |
 | --- | --- |

@@ -4,7 +4,7 @@
 
 [../../shared-harness/](../../shared-harness/)に渡す設定のdirectory。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。#1888第2回の本番の設定[../../1888-frontend-tool-selection/round2/config/](../../1888-frontend-tool-selection/round2/config/README.md)を土台にし（`conditions.json`の`extends`。その土台が第1回）、写さない。pilotは[../config-pilot/](../config-pilot/README.md)で、この設定を土台にする。
 
-**状態：固定済み（2026-12-01）。** 固定の記録のcommit：`d580017ba98aa84ed5617bde7a8a6eaa0a532b67`（`fixation.mjs init`、台帳id `1d870209-c037-4e19-8581-696ba1e3aeaf`）。固定の前の独立レビュー・再レビュー2回（[../README.md](../README.md)）の是正と、origin/main（#1997）のmergeの後。
+**状態：固定済み・測定済み（2026-12-01。結果は[../README.md](../README.md)）。** 固定の記録のcommit：`d580017ba98aa84ed5617bde7a8a6eaa0a532b67`（`fixation.mjs init`、台帳id `1d870209-c037-4e19-8581-696ba1e3aeaf`）。固定の前の独立レビュー・再レビュー2回（[../README.md](../README.md)）の是正と、origin/main（#1997）のmergeの後。
 
 | file | 内容 |
 | --- | --- |
