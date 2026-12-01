@@ -43,10 +43,18 @@ test('#1995 rescoreProblems: only a committed harness fix, the fixation ledger, 
   assert.match(RS.rescoreProblems({...ok, fx: null, diff: null}).join(' '), /no record/);
 });
 
+test('#1995 officialMatchProblems (review M-1): the same raw records and ledger as the official collection', () => {
+  const published = {rawRunsSha256: 'R', files: {'ledger.jsonl': 'L'}};
+  assert.deepEqual(RS.officialMatchProblems({published, rawRunsSha256: 'R', ledgerSha256: 'L'}), []);
+  assert.match(RS.officialMatchProblems({published, rawRunsSha256: 'R2', ledgerSha256: 'L'}).join(' '), /raw records/);
+  assert.match(RS.officialMatchProblems({published, rawRunsSha256: 'R', ledgerSha256: 'L2'}).join(' '), /ledger/);
+  assert.match(RS.officialMatchProblems({published: null, rawRunsSha256: 'R', ledgerSha256: 'L'}).join(' '), /published\.json is missing/);
+});
+
 test('#1995 rescoreRecord: both sha256 of each changed module and the official result', () => {
-  const r = RS.rescoreRecord({fx, diff: ['harness/score.mjs'], now: {'harness/score.mjs': 'new'}, head: 'bbb', reason: 'x', at: 't'});
+  const r = RS.rescoreRecord({fx, diff: ['harness/score.mjs'], now: {'harness/score.mjs': 'new'}, head: 'bbb', reason: 'x', rawRunsSha256: 'R', ledgerSha256: 'L', at: 't'});
   assert.deepEqual(r.modules, {'harness/score.mjs': {fixed: 'old', rescored: 'new'}});
-  assert.deepEqual(r.official, {results: 'results/', fixedAtCommit: 'aaa', ledgerId: 'L1'});
+  assert.deepEqual(r.official, {results: 'results/', fixedAtCommit: 'aaa', ledgerId: 'L1', rawRunsSha256: 'R', ledgerSha256: 'L'});
   assert.equal(r.rescoredAtCommit, 'bbb');
   assert.equal(RS.RESCORED, 'rescored');
 });

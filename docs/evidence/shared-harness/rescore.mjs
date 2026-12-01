@@ -5,10 +5,14 @@
 // fixation (fixed) and now (rescored). It never writes results/ itself, never edits fixation.json and does not bypass
 // fixation.mjs check: judge.mjs still refuses the changed modules, so the rescored results carry no judge.json. Refused
 // when rescored/ exists (written once), when a fixed file has uncommitted changes, when the ledger is not the fixation's,
-// when no harness module differs from the fixation, or when a config file differs (only harness modules may change).
+// when no harness module differs from the fixation, when a config file differs (only harness modules may change), or when
+// the raw records or the ledger are not the ones the official results were collected from (results/published.json
+// rawRunsSha256 and ledger.jsonl sha256; PR review M-1). It writes into a new temporary directory and renames it to
+// rescored/ only when everything is written, so a failure leaves no rescored/ (review L-2).
 // Whether the rescored result counts is the owner's decision (#1932). Not a fixed module (test/harness.test.mjs NOT_FIXED).
 // Usage: node rescore.mjs <runs-root> --ledger <file> --reason <text> --config <dir>
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import {configDir} from './config.mjs';
 import {differences, digests, lastRecord, uncommittedFixed, gitOut} from './fixation.mjs';
@@ -30,10 +34,19 @@ export function rescoreProblems({fx, diff, dirty, outExists, ledgerId, reason}) 
   return p;
 }
 
+// PR review M-1: the rescoring reads the same raw records and ledger as the official collection.
+export function officialMatchProblems({published, rawRunsSha256, ledgerSha256}) {
+  if (!published) return ['results/published.json is missing: the official collection cannot be matched'];
+  const p = [];
+  if (published.rawRunsSha256 !== rawRunsSha256) p.push(`the raw records (rawRunsSha256 ${rawRunsSha256}) are not the official ones (${published.rawRunsSha256})`);
+  if (published.files?.['ledger.jsonl'] !== ledgerSha256) p.push(`the ledger (sha256 ${ledgerSha256}) is not the official one (${published.files?.['ledger.jsonl']})`);
+  return p;
+}
+
 // rescore.json: the changed modules with both sha256 and where the official result is.
-export function rescoreRecord({fx, diff, now, head, reason, at = new Date().toISOString()}) {
+export function rescoreRecord({fx, diff, now, head, reason, rawRunsSha256 = null, ledgerSha256 = null, at = new Date().toISOString()}) {
   const fixed = lastRecord(fx);
-  return {schema: 'asc-rescore/v1', stage: fixed.stage, reason, at, official: {results: 'results/', fixedAtCommit: fixed.fixedAtCommit, ledgerId: fixed.ledgerId},
+  return {schema: 'asc-rescore/v1', stage: fixed.stage, reason, at, official: {results: 'results/', fixedAtCommit: fixed.fixedAtCommit, ledgerId: fixed.ledgerId, rawRunsSha256, ledgerSha256},
     rescoredAtCommit: head, modules: Object.fromEntries(diff.map((f) => [f, {fixed: fixed.files?.[f] ?? null, rescored: now[f] ?? null}])),
     note: 'Collected again from the stored raw records with the harness at rescoredAtCommit. The official results are unchanged; judge.mjs refuses the changed modules, so there is no judge.json here. Whether this result counts is the owner\'s decision (#1932).'};
 }
@@ -52,10 +65,22 @@ async function main() {
   const diff = fx?.records?.length ? differences(lastRecord(fx), root) : null;
   const p = rescoreProblems({fx, diff, dirty, outExists: fs.existsSync(out), ledgerId: ledgerOps.ledgerId(path.resolve(ledger)), reason});
   if (p.length) { console.error(`refused: ${p.join('; ')}`); process.exit(3); }
-  const {collect} = await import('./collect.mjs');
-  const n = collect(runsRoot, out, {ledger: path.resolve(ledger)});
-  const rec = rescoreRecord({fx, diff, now: digests(root), head, reason});
-  fs.writeFileSync(path.join(out, 'rescore.json'), JSON.stringify(rec, null, 1) + '\n');
+  const {collect, buildCollection} = await import('./collect.mjs');
+  const lf = path.resolve(ledger);
+  const {rawRunsSha256} = buildCollection(runsRoot, {ledger: lf});
+  const ledgerSha256 = crypto.createHash('sha256').update(fs.readFileSync(lf)).digest('hex');
+  const pubFile = path.join(results, 'published.json');
+  const m = officialMatchProblems({published: fs.existsSync(pubFile) ? JSON.parse(fs.readFileSync(pubFile, 'utf8')) : null, rawRunsSha256, ledgerSha256});
+  if (m.length) { console.error(`refused: ${m.join('; ')}`); process.exit(3); }
+  const tmp = fs.mkdtempSync(path.join(results, `.${RESCORED}-`));
+  let n;
+  try {
+    n = collect(runsRoot, tmp, {ledger: lf});
+    const rec = rescoreRecord({fx, diff, now: digests(root), head, reason, rawRunsSha256, ledgerSha256});
+    fs.writeFileSync(path.join(tmp, 'rescore.json'), JSON.stringify(rec, null, 1) + '\n');
+    fs.renameSync(tmp, out);
+  } catch (e) { fs.rmSync(tmp, {recursive: true, force: true}); throw e; }
+  const rec = JSON.parse(fs.readFileSync(path.join(out, 'rescore.json'), 'utf8'));
   console.log(JSON.stringify({collected: n, out: `results/${RESCORED}/`, modules: Object.keys(rec.modules)}));
 }
 
