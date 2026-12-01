@@ -8,8 +8,8 @@
 
 - 確認済み：現行の`worktree-create`は、worktreeごとにtracked fileの全量を新しい物理blockとして書く。物理量は通常の`git worktree add`と同じだった。分離したAPFSでは、このrepo（tracked 73.2 MiB）で1本あたり約88 MiB、合成（214 MiB）で約288 MiB。
 - 確認済み：APFSのclone（`cp -c`）で同じtracked fileを複製すると、物理量は、このrepoで1本あたり2.7 MiB（C-proxyの全手順。Aの約88 MiBに対し約−97%）だった。合成では、tracked fileの複製だけで6.0 MiB（同じ条件の通常の複製293,268 KiBに対し約−97.9%。indexとworktreeの管理領域を含まない）だった。ただし、これは候補の方式ではなく、上限を見る代理の測定である。対象commitのblobとの照合も、競合への対処もしていない。
-- 確認済み：CoWの代理（C-proxy）の作成時間は、通常の`git worktree add`（A2）より短くならなかった（中央値で、このrepo 5.7秒と5.3秒、合成38.3秒と27.7秒）。現行の`worktree-create`（A）との差は、3回・他の負荷で揺れる中では判定できない（中央値はCがAより短い：このrepo 5.7秒と7.7秒、合成38.3秒と46.3秒。範囲は重なる）。
-- 確認済み：Aは、A2より作成が遅く（中央値で、このrepo 7.7秒と5.3秒、合成46.3秒と27.7秒）、作成直後の最初の`git status`も遅かった（このrepoで1.9〜3.0秒と0.4〜0.5秒、合成で9.8〜37.4秒と0.5〜0.7秒）。`git status`が遅い原因は、CoWとは別で、`read-tree`で作るindexにfileのstat情報が無いことと考えられる（推論、下の「3.」）。
+- 確認済み（合成）・中央値の傾向（このrepo）：CoWの代理（C-proxy）の作成時間が、通常の`git worktree add`（A2）より短くなる結果は得られなかった（中央値で、このrepo 5.7秒と5.3秒、合成38.3秒と27.7秒。このrepoは範囲が重なる）。現行の`worktree-create`（A）との差は、3回・他の負荷で揺れる中では判定できない（中央値はCがAより短い：このrepo 5.7秒と7.7秒、合成38.3秒と46.3秒。範囲は重なる）。
+- 確認済み（合成）・中央値の傾向（このrepo）：Aは、A2より作成が遅く（中央値で、このrepo 7.7秒と5.3秒、合成46.3秒と27.7秒。このrepoは範囲が重なる）、作成直後の最初の`git status`も遅かった（このrepoで1.9〜3.0秒と0.4〜0.5秒、合成で9.8〜37.4秒と0.5〜0.7秒）。`git status`が遅い原因は、CoWとは別で、`read-tree`で作るindexにfileのstat情報が無いことと考えられる（推論、下の「3.」）。
 - 確認済み：このmachineの実際の消費は小さい。worktreeは4本で各84.6 MiB（`du -sk`で86,600 KiB）、どれにも`node_modules`は無い。`.git`は82.6 MiB。空きは約1.6 TB。依存の準備（`npm ci`、cacheあり）は11.4秒で95 MiB・4,916 fileだった。tracked fileとほぼ同じ規模である。
 - 推論：[#1611](https://github.com/techbeansjp-free/AGENTS.md/issues/1611)の利用者の観測（#1957本文の背景が引く、merge済みworktree十数個とignoredのbuild成果で数百GB、Docker image約100 GB。この作業では数値を再確認していない）の主因は、ignoredのbuild成果とDockerである。tracked fileではない。この2つは、既存のmerge後の整理（`skills/asc/references/post-merge.md`、`docker-cleanup-plan`）が扱う。tracked fileのCoWだけでは解消しない。
 - 未確認：利用者のrepoで、tracked checkoutが並行worktreeの物理消費の主因になる事例。閲覧を許可された利用者の記録が無く、確かめられなかった。Linux（btrfs・reflink有効XFS）、CoWの無いfilesystem、別volume、Windowsも測っていない。外部OSS（git-coworktree）は取得も実行もしていない。
@@ -57,7 +57,7 @@ CoWで物理量は大きく減るが、減る絶対量は、このrepoで1本あ
 - 各方式で、作成の時間、直後の`git status --porcelain`の時間（1回目と2回目）、`du -sk`、空き容量の差（作成の前後に`sync`して`statvfs`）を記録した。`git status`はどの試行もcleanだった。
 - 実行は2回に分けた。
   - 1回目：Data volumeの一時directory、各方式3回。順序は回ごとに逆にした。他のAgentが同時に動いていて、空き容量の差は±1 GB規模で揺れたので、物理量には使わない。時間はこの回の値を使う。
-  - 2回目：分離したAPFSのsparse image、各方式2回。物理量はこの回の値を使う。sparse imageは書込みが遅いので、時間には使わない。`synth`のC-proxyは、直前の削除の遅延回収で空き容量の差が負になった（−300 MB）。そのため、空き容量が10秒間1 MiB以内で安定するのを待つ測定を別に行った。
+  - 2回目：分離したAPFSのsparse image、各方式2回。物理量はこの回の値を使う。sparse imageは書込みが遅いので、時間には使わない。`synth`のC-proxyは、直前の削除の遅延回収で空き容量の差が負になった（−299,976 KiB）。そのため、空き容量が10秒間1 MiB以内で安定するのを待つ測定を別に行った。
 - 終了後、作ったclone・worktree・imageをすべて削除した。既存のworktreeとrepoには、`du`での読取り以外は触れていない。
 
 ### 時間（1回目、Data volume、秒）
@@ -98,7 +98,7 @@ CoWで物理量は大きく減るが、減る絶対量は、このrepoで1本あ
 ### 読み取れること
 
 - 確認済み：Aの物理量はA2と同じで、worktreeの間で共有は無い。並行数Nなら、tracked分はおよそN倍になる。
-- 確認済み：CoWの代理は、物理量を約97〜98%減らした。作成時間はA2より短くならず、Aとの差は判定できない。最初の`git status`は、Aと同じく遅かった。
+- 確認済み：CoWの代理は、物理量を約97〜98%減らした。作成時間がA2より短くなる結果は得られず（このrepoは中央値の傾向）、Aとの差は判定できない。最初の`git status`は、Aと同じく遅かった。
 - 推論：APFSの`clonefile`もfileごとにmetadataを作るので、file数が多いと時間がかかる。
 - 推論：Aの最初の`git status`が遅いのは、`read-tree`で作ったindexにstat情報が無く、Gitが全fileを読み直してhashするためである。A2はcheckoutの時にstat情報を書くので速い。最初の`git status`だけの差（AとA2）は、このrepoで1.4〜2.5秒、合成（20,020 file）で9.2〜36.8秒。作成時間の差（中央値で、このrepo 2.4秒、合成18.6秒）は、これとは別の原因（Nodeでのblobの書出し等、推論）である。
 - 推論：候補C（cloneしたfileを対象commitのblobと照合する）は、照合で全byteを読んでhashする。Aも全blobを読み出して書くが、Cは書かない。照合の時にindexのstat情報を書けば、最初の`git status`の遅さも同時に解消し得る。ただし、A2並みに速くなる根拠は無く、Aとの比較は未測定である。
@@ -144,7 +144,7 @@ GitHubのIssue検索（`reflink`、`coworktree`、`Copy-on-Write`、`clonefile`�
 - Gitが、CoWによるworktreeの作成を公式に提供した。
 - 現行の`worktree-create`の作成方式を、別の理由で作り直すことになった。
 
-この記録はモデルを使わない測定なので、モデル・Hostの変更は見直しの条件に含めない。Git・OS・filesystemの変更、`worktree-create`の作成方式の変更は含める。
+この記録の数値を見直す（再測定する）条件：モデルを使わない測定なので、モデル・Hostの変更は含めない。Git・OS・filesystemの変更と、`worktree-create`の作成方式の変更を含める。これらは再測定の条件であり、それだけでは上の評価の再開の条件にならない。
 
 ## 7. ownerへの問い
 
