@@ -9,18 +9,29 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。範
 ## 結論（Phase 0）
 
 1. **20候補はどれも採否を決めない。** 制作ツールとして実行して評価した候補は0件である（確認済み）。実機での評価は、C19の検出エンジン（#1874）とC20の`frontend-design`（#1804）の部分だけである。静的調査済みは6件（C01・C02（monorepoとして）・C04・C05・C11・C12）。版が過去の調査と同じなのはC11・C12・C20の3件だけである。12件（C03・C06〜C10・C13〜C18）は、ASCの記録に評価・調査の記録がない（C18はharnessの道具として使用のみ）。
-2. **既存の不採用・未判定は、どれも知識（reference）の追加（K）を現行（A/B）と比べた結果である。** 制作ツールを使える条件（T）を独立の要因にした実験は、記録に存在しない（確認済み。#1876・#1888・#1891・#1892・#1976はKの有無、#1880は構成の比較）。そのため、ツールの効果（T−A）を測っても、既存決裁の「同一条件の再評価」には当たらない（推論）。一方、Kだけの再評価（モーション・動画・グラフィック・デザイン検証）は、各Issueの再開条件が満たされていないので行わない（推論。下の照合表）。
-3. **Web3D・物理シミュレーション・技術や数学の可視化は、現行ASC（条件A）の能力が一度も測られていない**（確認済み。#1892は評価からWebGL・three.jsを外した。#1888はcatalogで3Dを「未調査」とした）。「既存ASCで十分な能力に新しい仕組みを足さない」（Issueの完了の基準）を判定するには、まずAの基線が要る。
+2. **既存の評価の条件は、主に知識（reference）の追加（K）と現行（A/B）の比較である。** 内訳は次のとおり（確認済み）。
+   - Kの有無の比較：#1876・#1888・#1891・#1892・#1976
+   - 構成の比較：#1880
+   - 検出の結果を返す条件（D）：#1874
+   - 依頼文で手順を指示し、閲覧の道具も使える条件（AP）：#1807
+
+   本Issueの候補（C01〜C20）を制作ツールとして使える条件（T）にした実験は、記録に無い。ただし、次の再開条件は「道具・環境を渡す」こと自体を条件にしている。
+   - #1880：生成側にbuild・検査の道具を渡す再測定（ownerの決定で、条件の記録にとどめた）
+   - #1804のArt Direction：閲覧とscreenshotを許す環境
+   - #1807：手順が動く条件
+
+   これらの領域（フロントエンドのbuild・検査、閲覧・screenshot）でのTは、各Issueの再開に当たり、ownerの判断が要る（推論）。それ以外の領域（Web3D・物理・映像の書出し・数理の可視化等）での本Issueの候補のTは、既存決裁の「同一条件の再評価」には当たらない見込みである（推論）。Kだけの再評価（モーション・動画・グラフィック・デザイン検証）は、各Issueの再開条件が満たされていないので推奨しない（推論。下の照合表）。
+3. **Web3D・物理シミュレーション・技術や数学の可視化は、現行ASC（条件A）の能力が一度も測られていない**（確認済み。#1892は評価からWebGL・three.jsを外した。#1888はcatalogで3Dを「未調査」とした。`docs/evidence`を候補名と「物理・WebGL・three.js・Manim・数理」の語で探した範囲で、これらを測った評価の記録は見つからなかった。`v05/evaluation/`は候補名でだけ探した）。「既存ASCで十分な能力に新しい仕組みを足さない」（Issueの完了の基準）を判定するには、まずAの基線が要る。
 4. **評価の必要性と可能性**（推論）。
    - 決定論的なoracleを作れて、GPUと外部通信が要らない領域は、評価できる見込みが高い。物理（解析解との比較）、映像の書出しの仕様（`ffprobe`）、seedを固定した2D生成がこれに当たる。
    - Web3Dは、手元の評価用container（Intel CPU、GPUなし）ではソフトウェア描画になり、時間と決定性が未知である。
-   - Blender MCPは評価環境を用意できない。Blenderは未導入で、任意のPythonの実行・GPL-3.0・既定のtelemetryがある。
+   - Blender MCPは評価環境を用意できない。Blenderは未導入で、任意のPythonの実行・GPL-3.0（今回の版）・既定のtelemetry（過去の版`3b8cb5d0`で確認。今回の版は未確認）がある。
    - Remotion系（C02・C16）は、組織の規模で有料のlicenseがかかる。
-   - HyperFrames（C01）は、既定のtelemetryに加え、Skillが利用記録の送信を指示する。
+   - HyperFrames（C01）は、既定のtelemetryに加え、Skillが利用記録の送信を指示する（過去の版`8b44c9d2`で確認。今回の版は未確認）。
    - 以上の権利と通信の制約は、ownerの判断なしには解けない。
 5. **費用の見込み**（推論。過去の実績からの外挿で、実測ではない）。
    - Issueの全計画（7領域×約6 fixture×A・K・T・KT×3試行の約500試行のPilot）は、生成だけで約150〜600 USDになる。本評価はその数倍になり得る。
-   - 推奨は、段階を分けて最初の有料の段を約30 USD以内に限ることである（下の「評価実験の必要性・評価可能性・費用の見込み」）。
+   - 推奨は、段階を分けて最初の有料の段を上限25 USD（停止の線22 USD）に限ることである（下の「評価実験の必要性・評価可能性・費用の見込み」）。
 6. **記録の食い違いを4件見つけた。** そのうち#1888（Issue本文は「未判定」だが、第2回は「不採用（害）」）と#1976（評価記録は「不採用（害）」だが、ownerの決定で採用済み）は、本Issueの前提に関わる（下の「食い違い」）。既存の記録は変更していない。
 7. 次の段の進め方は、Issue本文の未決事項（owner判断）に当たるので確定しない。推奨案付きの問いを1つにまとめた（末尾の「ownerへの問い」）。
 
@@ -31,7 +42,7 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。範
 | ASC | `main` `d05f53767c5f4face32912e514f630742c7ba856`。`git rev-list -n1 v0.5.209`が同じcommitを返す。最新release `v0.5.209`（2026-12-01T21:36:14Z、`gh release view`）。`package.json`のversionは配布版を区別しない（[#1925](../1925-knowledge-reuse/)） |
 | 毎回読む`skills/asc/SKILL.md` | 34,981 byte（変更なし） |
 | Host | Claude Code 2.1.323（この作業の実行環境。評価の実行ではない） |
-| モデル | この作業の担当Agentは`claude-opus-5-5`、既存Evidenceの読取りを分担したサブエージェントは`sonnet`（Explore、読取り専用）。評価の生成・採点には使っていない |
+| モデル | この作業の担当Agentは`claude-opus-5-5`、既存Evidenceの読取りを分担したサブエージェントは`sonnet`の指定（Explore、読取り専用。解決したモデルIDは未確認）。独立レビューは`opus`の指定（`host-session claude`。解決したモデルIDは未確認）。評価の生成・採点には使っていない |
 | 実行環境 | macOS 26.7.3、Intel Core i7-1068NG7（8 thread）、RAM 32 GiB、Node 20.12.2。PATHに`ffmpeg`・`ffprobe`・`blender`・`cargo`は無い。`/Applications`にGoogle Chromeがある。評価用imageとして`asc-1892-video:1`（`e337c09a7d00`、Ubuntuのffmpeg 6.1.1を含む。[#1892のEVAL_PLAN](../1892-motion-video-eval/EVAL_PLAN.md)）と`asc-1807-tools:1`（`03213dc6d4b2`）がlocalにある（`docker images`で確認。起動はしていない） |
 | 外部資料の取得 | 2026-12-01T21:49:07Z（UTC）に`gh api`で取得した。repositoryのmetadata、default branchのHEAD、最新release、rootのfile名、README・package.json・LICENSEの一部が対象（下の「方法」） |
 | 担当の作業時間 | 2026-12-02 06:42 JST開始（終了時刻はPRに記録） |
@@ -62,26 +73,26 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。範
 
 | Issue | 最終の結論（判断者・所在） | 失敗・未判定の原因の区分（記録の語） | 再開・見直しの条件（要旨） | 充足 |
 | --- | --- | --- | --- | --- |
-| #1766 | 不採用（実験なし）。`v05/evaluation/AUTORESEARCH_1766_ASSESSMENT.md`3・50〜58行 | 実験なし（必要性の根拠なし） | 同68〜73行：組比較で採否を下せない実例、決定論的oracleだけの評価の実在、Hostの公式機能 | 未充足 |
+| #1766 | 不採用（実験なし）。`v05/evaluation/AUTORESEARCH_1766_ASSESSMENT.md`3・50〜58行 | 実験なし（必要性の根拠なし） | 同68〜74行（条件は72〜74行）：組比較で採否を下せない実例、決定論的oracleだけの評価の実在、Hostの公式機能 | 未充足 |
 | #1785 | 不採用（規則）。[README](../1785-eval-preflight/README.md) 7行 | 評価器の欠陥（空・欠落の誤集計）、収集の失敗 | 同223〜229行：準備が再実行より安い、基盤不備の再発等 | 未充足（本Issueは評価器の事前検証を自ら計画する。標準工程化の再開ではない） |
 | #1804 | 5候補とも採用しない。ただし中心の手順は「判定していない」と訂正（[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1804#issuecomment-7147108117)） | 読込み不足、環境不足（閲覧・screenshotなし）、上限効果 | [README](../1804-design-judgment/README.md) 283〜292行：候補ごと（Motion Atlasは「状態変化の伝達に動きが必要な受入条件のケースが出たとき」） | 未充足 |
 | #1807 | そのままの形では採用しない（owner、2026-11-25） | 適用不足（Skill tool 0回）、環境制約 | [README](../1807-design-eval-browser/README.md) 135〜141行：ASCのSkillが読まれる状態、手順が動く条件等 | 未充足 |
 | #1815 | 効果なし（owner、2026-11-27） | 読込み不足（段階1・2）→段階3で効果なし | Issueのcomment：画面品質の問題の報告 | 未充足 |
 | #1835・#1852 | F不採用、Sはこの形で不採用、Pは良い案どうしに使わない（owner） | 評価器の揺れ、同点 | [#1835 README](../1835-design-eval-layers/README.md) 372〜378行：評価者のmodel・版・層1の道具が変わったら校正をやり直す等。#1852は記録なし | 本Issueが評価者を使う場合は校正のやり直しが要る（推論） |
 | #1874 | 未判定（規模）。旧「不採用（害）」はownerが撤回（PR #1926） | 規模不足（8組＜12） | 記録なし | 該当なし。Impeccableのengineは0.1.32→0.1.34に更新（C19） |
-| #1876 | 不採用（非劣化の失敗）（owner、2026-11-30、幅1） | 適用不足（m04で入口の文が届かない）、設定の欠陥（negativeの依頼なし） | [README](../1876-motion-eval/README.md) 84〜86行：①m04で入口の文が届くか確かめる、②negativeの依頼を設定に含める | 未充足 |
+| #1876 | 不採用（非劣化の失敗）（owner、2026-11-30、幅1） | 読込み不足（m04ではMの3試行ともreferenceを読まなかった。原因は入口の文の不到達と推測、[README](../1876-motion-eval/README.md) 41〜42行）、設定の欠陥（negativeの依頼なし） | [README](../1876-motion-eval/README.md) 84〜86行：①m04で入口の文が届くか確かめる、②negativeの依頼を設定に含める | 未充足 |
 | #1878 | 現行維持（案A）（[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1878#issuecomment-7266453953)） | 実証ではない（能力の地図） | 記録なし | 該当なし |
 | #1880 | 不採用（owner、2026-11-30） | ツール不足（生成側にbuild・検査の道具なし）でbuild失敗6/14 | [README](../1880-frontend-main-run/README.md) 84行：道具を渡した再測定を条件として記録 | 未充足。ただし「道具を渡す」はTの考え方と同じ型（推論） |
-| #1888 | 第1回は未判定（読込み2/12）。第2回は**不採用（害）**（規則3）。ownerが第2回で閉じた（[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1888#issuecomment-7295858475)） | 読込み不足（第1回）、小差の害（第2回） | 記録なし。依存の選び方は#1976へ | #1976で扱い済み |
+| #1888 | 第1回は未判定（読込み2/12）。第2回は**不採用（害）**（規則3）。第2回の結論は[round2](../1888-frontend-tool-selection/round2/README.md) 7行。ownerが第2回で閉じた（[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1888#issuecomment-7295858475)） | 読込み不足（第1回）、小差の害（第2回） | 記録なし。依存の選び方は#1976へ | #1976で扱い済み |
 | #1976 | 規則は不採用（害）。**ownerの決定で採用**（[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1976#issuecomment-7320635243)、commit `b00365ab12fb98e7a1721c6b33fba7190245488a`） | 依存の選択と無関係な1件のaxe違反 | 採用後に実利用で依存の追加が増えすぎていないか確かめる | — |
 | #1889 | 枠組みだけ。配布しない | — | 2領域以上で効果が示されたら置き場をownerが決める | 未充足（#1891不採用・#1892未達） |
 | #1891 | 不採用（害、規則3。層3はFableとCodexの協議） | 読込み12/12、害のケースg3・g4 | 記録なし | 該当なし |
 | #1892 | 採用にならない（効果の規則2を満たせない。害は未判定） | 適用不足（適用の証拠0/12）、評価器の限界（同期・再現）、Host権限（Fableの呼出しの拒否） | 記録なし（層3を行う場合はFableの明示許可、見込み4〜6 USD） | 該当なし |
 | #1924 | 有料の比較を見送り、作例の参照は未判定 | 未実施 | [README](../1924-design-reference/README.md) 144〜151行：probeで適用を確認、またはownerが資料を用意し、層3の判断者と盲検の数え方を固定 | 未充足 |
 | #1925 | 既存の記録で足りる。機構なし | — | 記録なし | — |
-| #1927 | G1は足りる。B-G2を採用 | — | 同364〜369行 | 本Issueに無関係 |
+| #1927 | G1は足りる。B-G2を採用 | — | [README](../1927-assurance-scope/README.md) 364〜369行 | 本Issueに無関係 |
 | #1928 | 判定道具の欠陥を是正（評価ではない） | 評価器の欠陥 | — | 是正済みの版を使う。固定した測定は固定commitの版で照合する |
-| #1932 | D3「見合わない」（直した採点、owner） | 評価器の欠陥（`Task`と`Agent`の名の違い） | 記録なし | 費用の見込みにだけ使う |
+| #1932 | D3「見合わない」（直した採点を使うことをownerが決定。[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1932#issuecomment-7288885517)。READMEは「ownerの受入れ待ち」のまま） | 評価器の欠陥（`Task`と`Agent`の名の違い） | 記録なし | 費用の見込みにだけ使う |
 
 ### 食い違い（既存の記録は変えていない）
 
@@ -127,17 +138,17 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。範
 
 | ID | 責務 | 過去の状態（所在・過去の版） | 版の変化 | 今回確認した主な事実 | 現時点の位置付け（推論）と再検討の条件 |
 | --- | --- | --- | --- | --- | --- |
-| C01 HyperFrames | 制作基盤＋Skill（HTML→動画） | 静的調査済み・導入しない（[#1892 candidates](../1892-motion-video-expression/candidates.md) 17・35〜44行、`8b44c9d2a3b8e90bdf7f2bac650f4fab14d124e7`） | あり（v0.10.6） | Apache-2.0。同梱のGSAPは別license（#1892）。`skills/`・`skills-manifest.json`がある | 評価保留（通信）。既定のtelemetryとSkillの利用記録の送信の指示（#1892で確認）が、新しい版で変わったかは未確認。変わっていれば、Tの候補として再検討する |
-| C02 Remotion Skills | Skill（Remotionの使い方） | 静的調査済み（monorepo `remotion-dev/remotion` `6a07b170703343c8707e57ed82f01c2244a3cf19`として。#1892 candidates 18・22〜31行）・導入しない | このrepositoryは別に未調査。`package.json`がmonorepoの`packages/skills`を示す（4.0.548） | rootにLICENSE fileが無い（`contents`で確認）。Skillに`remotion-license`があり、購入の案内を持つ。Remotion本体は独自のlicenseで、従業員4人以上の営利組織は有料（#1892） | 評価保留（権利）。Skill単体（K）の効果はRemotion本体（T）なしには測れない。Remotionの利用の可否はownerの権利判断が要る |
+| C01 HyperFrames | 制作基盤＋Skill（HTML→動画） | 静的調査済み・導入しない（[#1892 candidates](../1892-motion-video-expression/candidates.md) 17・35〜46行、導入しないは[#1892 README](../1892-motion-video-expression/README.md) 12行、`8b44c9d2a3b8e90bdf7f2bac650f4fab14d124e7`） | あり（v0.10.6） | Apache-2.0。同梱のGSAPは別license（#1892）。`skills/`・`skills-manifest.json`がある | 評価保留（通信）。既定のtelemetryとSkillの利用記録の送信の指示（#1892で確認）が、新しい版で変わったかは未確認。変わっていれば、Tの候補として再検討する |
+| C02 Remotion Skills | Skill（Remotionの使い方） | 静的調査済み（monorepo `remotion-dev/remotion` `6a07b170703343c8707e57ed82f01c2244a3cf19`として。#1892 candidates 18・22〜33行）・導入しない（#1892 README 12行） | このrepositoryは別に未調査。`package.json`がmonorepoの`packages/skills`を示す（4.0.548） | rootにLICENSE fileが無い（`contents`で確認）。Skillに`remotion-license`があり、購入の案内を持つ。Remotion本体は独自のlicenseで、従業員4人以上の営利組織は有料（#1892） | 評価保留（権利）。Skill単体（K）の効果はRemotion本体（T）なしには測れない。Remotionの利用の可否はownerの権利判断が要る |
 | C03 GSAP Skills | Skill（GSAPの使い方8件） | 未検討（GSAPはHyperFramesの同梱として言及だけ） | — | MIT（Skill）。READMEは「GSAPは100%無料」と書く。GSAP本体のlicense条項は未確認（#1892はGSAP Standard License、OSI外と記録） | 評価保留。UIモーションのTの候補になり得る。ただしモーション（#1876）は不採用で、Kの再評価は再開条件が未充足。T（GSAPの利用）だけを独立に測るかはowner判断 |
-| C04 Blender MCP | 制作（Blenderの操作） | 静的調査済み・導入しない（[#1891 candidates](../1891-graphic-expression/candidates.md) 25・115〜122行、`3b8cb5d047408a1cc0d5430deea6d2d85ec67073`） | あり | GPL-3.0（2.4.0以降）。`execute_blender_code`で任意のPythonを実行する。既定の匿名telemetry（#1891） | 評価対象外を推奨（現時点）。Blenderは未導入で、権限の分離ができない。再検討の条件：許可したBlender CLI（`--background`のscript）での代替を、ownerが環境として認めた場合 |
+| C04 Blender MCP | 制作（Blenderの操作） | 静的調査済み・導入しない（[#1891 candidates](../1891-graphic-expression/candidates.md) 25・115〜124行、導入しないは[#1891 README](../1891-graphic-expression/README.md) 12行、`3b8cb5d047408a1cc0d5430deea6d2d85ec67073`） | あり | GPL-3.0（2.4.0以降）。`execute_blender_code`で任意のPythonを実行する。既定の匿名telemetry（#1891） | 評価対象外を推奨（現時点）。Blenderは未導入で、権限の分離ができない。再検討の条件：許可したBlender CLI（`--background`のscript）での代替を、ownerが環境として認めた場合 |
 | C05 Three.js | 描画library（WebGL・WebGPU） | 静的調査済み（#1891 candidates 24・105行、`064d0510baa2df97aed6efbfb496c6c09e3ae131`）。#1892は評価から外した（headlessの描画時間が読めない） | あり（r187） | MIT。examplesの素材の一部は非商用（#1891） | 評価保留（環境）。Web3DのA基線とTの中心候補。条件：containerでのソフトウェア描画の時間と決定性を、モデルなしのprobeで確かめる |
 | C06 React Three Fiber | Three.jsのReact連携 | 未検討 | — | MIT。v9.8.2。v10はalpha | 評価保留。C05に依存する組合せの候補。C05のprobeの後 |
 | C07 Theatre.js | キーフレーム編集 | 未検討 | — | READMEは、coreがApache-2.0、studioがAGPL-3.0と書く。開発を一時privateへ移したとREADMEに記載がある。最後のcommitは2024-04-11 | 評価保留（権利・保守）。studioのAGPL-3.0と更新停止が先に判断を要する |
 | C08 Anime.js | DOM・SVGのアニメーション | 未検討 | 2026-12-01にv5.0.0 | MIT | 評価保留。UIモーションの候補だが、#1876の再開条件が未充足。v5は出たばかりで、破壊的変更は未確認 |
 | C09 Motion Canvas | 技術図解の動画 | 未検討 | — | MIT。最新releaseは2024-12-14、最後のcommitは2026-07-02 | 評価保留。数理・図解の可視化の候補（C10と比べる） |
 | C10 Manim | 数学の可視化 | 未検討 | — | MIT（`LICENSE`・`LICENSE.community`）。Python。実行に要る依存（Cairo・Pango・LaTeX等）は未確認 | 評価保留。可視化のA基線とTの候補。Pythonの依存の導入の許可が要る。#1964との境界は下の節 |
-| C11 Lottie | 再生library | 静的調査済み・導入しない（#1892 candidates 16・61〜66行、同じ`bede03d2`） | **なし** | 最後のcommitは2024-11-19。制作にはAfter Effectsが要る（#1892） | 既存の静的調査を再利用する（同じ版）。評価保留。制作の手段を持たないので、Tとしては評価できない（推論） |
+| C11 Lottie | 再生library | 静的調査済み・導入しない（#1892 candidates 16・61〜66行、導入しないは#1892 README 12行、同じ`bede03d2`） | **なし** | 最後のcommitは2024-11-19。制作にはAfter Effectsが要る（#1892） | 既存の静的調査を再利用する（同じ版）。評価保留。制作の手段を持たないので、Tとしては評価できない（推論） |
 | C12 Motion | UIのアニメーション | 静的調査済み（[#1888 README](../1888-frontend-tool-selection/README.md) 38行、catalog 96行、同じ`6390e6d2`）。#1888・#1976の評価で依存の候補として観測された | **なし** | MIT。rootに`skills-lock.json`がある（内容は未確認） | 既存の静的調査を再利用する。評価保留。モーションのTの候補。#1876の再開条件は未充足 |
 | C13 Matter.js | 2D物理 | 未検討 | — | MIT。tagは0.20.0 | 評価保留（優先の候補）。解析解のoracleを作れ、GPU・通信が要らない |
 | C14 Rapier | 2D・3D物理（Rust/WASM） | 未検討 | — | Apache-2.0。JSのbinding（`@dimforge/rapier2d`等）の版は未確認 | 評価保留（優先の候補）。C13と同じ。決定性の主張は未確認 |
@@ -145,10 +156,10 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。範
 | C16 Video Shotcraft | Skill（実画面の撮影→絵コンテ→Remotion→MP4） | 未検討 | — | Apache-2.0。READMEとSKILL.mdはRemotionでの制作を前提にし、Remotion独自のlicenseに触れている。任意の投稿機能は`UPLOAD_POST_API_KEY`を要する | 評価保留（権利・通信）。C02と同じRemotionの権利判断に依存する。実画面の撮影は利用者の画面の取得になる |
 | C17 p5.js | 生成的表現 | 未検討。C20の`algorithmic-art`はp5.jsを使うSkill（推論、本文は未読） | — | LGPL-2.1（`license.txt`） | 評価保留。seedを固定した描画の決定的なoracleを作りやすい。#1891の再開条件は未充足 |
 | C18 FFmpeg | 書出し・検査 | 未検討（候補として）。#1892の評価用imageに評価器として導入済み（承認済み） | — | NOASSERTION（`COPYING.*`にGPL・LGPLの各版。構成で変わる） | 評価器として既に使える（`ffprobe`）。制作のTとしての効果は、Issueのとおり評価器と分けて測る |
-| C19 Impeccable | 検証 | 静的調査と段階1・2を実施（#1874、`89dd7ea1627fa5a68fc528212293fa9e46ee8972`、engine 0.1.32）。未判定（規模） | あり（engine-v0.1.34、skill-v4.12.1） | Apache-2.0。NOTICEあり | #1874の決裁を維持し、本Issueで再評価しない（再開条件の記録なし）。評価器の候補にする場合は、版の差分の確認が先 |
+| C19 Impeccable | 検証 | 静的調査と段階1・2を実施（#1874、`89dd7ea1627fa5a68fc528212293fa9e46ee8972`、engine 0.1.32）。未判定（規模） | あり（engine-v0.1.34、skill-v4.12.1） | Apache-2.0。NOTICEあり | 評価保留。#1874の決裁を維持し、本Issueでの再評価は推奨しない（再開条件の記録なし。評価対象はownerの判断で、問いの1に含める）。評価器の候補にする場合は、版の差分の確認が先 |
 | C20 Anthropic Skills | Skill集 | `frontend-design`は#1804で実機評価済み・採用しない（同じ`e4bb5d96`）。#1666は別のcommit `b9e19e6f`で比較 | **なし** | rootにLICENSE fileは無い。READMEは「多くはApache 2.0」と書き、確かめた6件（`algorithmic-art`・`canvas-design`・`slack-gif-creator`・`frontend-design`・`web-artifacts-builder`・`theme-factory`）は各`LICENSE.txt`がApache License | `frontend-design`は既存の評価を再利用する。制作系の他のSkill（`algorithmic-art`・`canvas-design`・`slack-gif-creator`）は未検討で、評価保留。Skill別に分けて扱う |
 
-集計（確認済みの区分）：未検討12（C03・C06〜C10・C13〜C18）、静的調査済み6（C01・C02（monorepoとして）・C04・C05・C11・C12）、実機評価済み2（C19は検出エンジンだけ、C20は`frontend-design`だけ）。採用0、不採用0（候補そのものへの不採用の決定は無い。過去の「導入しない」はPhase 0の推奨で、評価の結論ではない）、未判定1（C19）。
+集計（確認済みの区分）：未検討12（C03・C06〜C10・C13〜C18）、静的調査済み6（C01・C02（monorepoとして）・C04・C05・C11・C12）、実機評価済み2（C19は検出エンジンだけ、C20は`frontend-design`だけ）。採用0、不採用1（C20の`frontend-design`だけ。#1804の評価の結論で、範囲は「標準配布にしない」。食い違い3のとおり中心の手順は判定していない）、未判定1（C19）。ほかの「導入しない」（C01・C02・C04・C05・C11）はPhase 0の推奨で、評価の結論ではない。
 
 ## 実行されなかった原因と、実行して効果がなかった原因の区別
 
@@ -158,12 +169,12 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。範
 | --- | --- | --- |
 | 候補を実行していない（制作ツールは静的調査だけ） | C01・C02・C04・C05・C11（#1891・#1892）、C12（#1888） | 効果が無いという証拠ではない。Tで初めて測る |
 | 評価の範囲外として除外 | WebGL・three.js・生成AI・TTS・外部の音楽（#1892）、3D・地図等（#1888 catalog） | A基線が無い。最初に測る対象 |
-| 知識の読込み不足 | #1804・#1815の段階1〜2、#1888の第1回 | 入口の文で解消した実績がある（#1888の第2回は10/12） |
-| 読込みはあるが適用なし | #1892（適用の証拠0/12）、#1876のm04 | 知識の追加だけでは効果が出ない例。T・KTで区別する |
+| 知識の読込み不足 | #1804・#1815の段階1〜2、#1888の第1回、#1876のm04（Mの3試行とも読まず） | 入口の文で解消した実績がある（#1888の第2回は10/12） |
+| 読込みはあるが適用なし | #1892（適用の証拠0/12） | 知識の追加だけでは効果が出ない例。T・KTで区別する |
 | 評価器の欠陥・限界 | #1785（誤集計）、#1892（同期・再現の検出の限界）、#1932（`Task`の誤採点）、#1928で是正 | Phase 1で反例fixtureにより先に検証する |
 | Hostの権限 | #1892（Fableの呼出しの拒否） | 層3を使う場合は事前に許可が要る |
 | 規模不足 | #1874（8組＜12） | 試行数を予算と一緒に固定する |
-| 害の検出（効果ありでも不採用） | #1891（g3・g4）、#1888の第2回、#1876のm04 | 非劣化のケース（M06・V06・G04・Q05・Q06）を必ず含める |
+| 害・非劣化の失敗（効果ありでも不採用） | #1891（g3・g4、害）、#1888の第2回（害）、#1876のm04（非劣化の失敗。原文はreferenceの内容の害ではない可能性が高いと推測） | 非劣化のケース（M06・V06・G04・Q05・Q06）を必ず含める |
 
 ## 評価実験の必要性・評価可能性・費用の見込み
 
@@ -171,7 +182,7 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。範
 
 - **必要性が高い**：Web3D（D）・物理（P）・数理可視化（S）。Aの能力が未測定で、「既存で十分」かどうかも言えない。まずAだけの基線で欠陥の有無を測る。欠陥が無ければ、K・Tを足す実験は不要になる。
 - **再開条件が満たされるまで不要**：UIモーション（M）・映像（V）・生成的グラフィックス（G）・デザイン検証（Q）のKの再評価（#1876・#1892・#1891・#1874・#1924の決裁）。
-- **Tとして新たに測る価値がある**：これらの領域のT（ツールを使える条件）。過去にツールを測っていないので、同一条件の再評価に当たらない。ただし権利・通信の判断が先に要る（C01・C02・C16・C07）。
+- **Tとして新たに測る価値がある**：これらの領域のT（ツールを使える条件）。本Issueの候補をツールとして測った記録は無い。ただし、道具・環境を渡すこと自体が既存の再開条件である領域（#1880・#1804・#1807。結論2）は、各Issueの再開としてownerの判断が要る。権利・通信の判断も先に要る（C01・C02・C16・C07）。
 - **評価器として扱う**：C18・C19は、制作の効果と分けて測る（Issueの方針）。
 
 ### 評価可能性（推論。確認済みの環境の事実に基づく）
@@ -196,14 +207,18 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。範
 | #1892（動画のK） | 約0.33 USD（15試行で4.91 USD） | [README](../1892-motion-video-eval/README.md) |
 | #1880（フロントエンドの本番） | 約0.39 USD（36回で13.94 USD） | [README](../1880-frontend-main-run/README.md) |
 | #1976 | 約0.42 USD（本番の台帳15.24 USD） | [README](../1976-ui-dependencies-choice/README.md) |
-| #1888 | 約0.57 USD（本番36試行で20.67 USD） | 一覧の行 |
+| #1888 | 約0.44 USD（本番の台帳15.8083 USD÷36試行。Kの平均0.4372、Aの平均0.4255。有料の実行の合計20.67 USDはpilot・probe・レビューを含む） | [README](../1888-frontend-tool-selection/README.md) 164・172・199行 |
 
-ツールを使い、描画・buildを繰り返すTの試行は、これより長くなる見込みである。そこで1試行0.3〜1.2 USDと置く。独立レビューは1回約2 USD（#1888の第2回は1.82 USD）、層3（FableとCodexの協議）は1評価4〜6 USD（#1892の見込み）である。
+ツールを使い、描画・buildを繰り返すTの試行は、これより長くなる見込みである。そこで1試行0.3〜1.2 USDと置く。Aだけの基線は、過去のAの範囲（0.14〜0.57 USD）に、Web3D等の描画の重さを見込んで1試行0.15〜0.7 USDと置く。独立レビューは1回約2 USD（#1888の第2回は1.82 USD）である。層3（FableとCodexの協議）は、組の数×1起動の費用で決まり、1評価で約4〜30 USDの幅がある。実績・見込みは次のとおり。
+
+- #1892の見込み：v3・v4の18組で4〜6 USD、36組なら8〜11 USD（[README](../1892-motion-video-eval/README.md) 67行）
+- #1891の実費：Fable 14.29 USD（[README](../1891-graphic-eval/README.md) 28・86行）
+- #1874の見込み：約30 USD（`1874-impeccable-stage2/config/README.md` 199行）
 
 | 段 | 内容 | 試行の数 | 見込みの費用 | 時間の見込み |
 | --- | --- | --- | --- | --- |
 | Phase 1 | 評価器の反例fixtureでの検証（モデルなし） | 0 | 0 USD（依存の導入とcontainerの実行の許可が要る） | 数時間 |
-| 推奨の最初の有料の段 | P・D・SでのAだけの基線（各領域3 fixture×3試行）＋probe | 約27＋probe 2〜3 | 約10〜35 USD（＋レビュー約2〜4 USD） | 約2〜4時間（#1976は36試行で約2.3時間） |
+| 推奨の最初の有料の段 | P・D・SでのAだけの基線（各領域3 fixture×3試行）＋probe | 約27＋probe 2〜3 | 約5〜20 USD（Aの単価。＋レビュー約2〜4 USD） | 約2〜4時間（#1976は36試行で約2.3時間） |
 | 1領域のA・K・T・KTのPilot | 1領域4 fixture×4条件×3試行 | 48 | 約15〜60 USD | 約3〜6時間 |
 | Issueの全計画のPilot | 7領域×約6 fixture×4条件×3試行 | 約500 | 約150〜600 USD＋層3 | 数日 |
 | 本評価 | 検出力0.8・Holm補正等による試行の数 | Pilotの分散で決まる | Pilotの数倍になり得る | — |
@@ -220,6 +235,15 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。範
 
 境界は記録だけにとどめ、本作業ではどちらの計画も変えていない。可視化の正確性のoracleを作る段では、#1964の成果と重複しないように照合する（推論）。
 
+## 見直しの条件
+
+次のどれかに当たれば、この棚卸し（版の表・位置付け・照合表・費用の見込み）を該当する範囲で更新する。結論は記載のcommit・取得日時に対するものである。
+
+- 候補の版・license・通信の既定が変わった。最初の有料の段の前には、版の表を取り直す。
+- Issue #1963の本文、または関連Issueの決裁・再開条件が変わった。
+- Host（Claude Code 2.1.323）・モデルが変わった。費用の見込みは過去のモデル・Hostでの単価なので、変わったら見直す。棚卸しの事実（版・license・記録の引用）はモデルに依らない。
+- 評価環境（container・GPUの有無・導入した道具）が変わった。評価可能性の表を見直す。
+
 ## 未確認
 
 - 候補のrepositoryは、README・package.json・LICENSEの一部だけを読んだ。ソースコード・依存の全体・lockfileは読んでいない。依存とlockfile、実行環境の要件、安全性（通信・権限）は、C01・C02・C04・C05・C11・C19（過去の調査の版）を除いて未確認である。
@@ -230,21 +254,21 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。範
 
 ## ownerへの問い
 
-**問い：Phase 1以降をどの範囲で進めるか。** Issue本文の未決事項の表の9項目に対応する。推奨案と理由は次のとおり。
+**問い：Phase 1以降をどの範囲で進めるか。** 1〜9はIssue本文の未決事項の表の9項目に対応し、10はIssue本文の記述の扱いである。推奨案と理由は次のとおり。
 
 1. **評価対象（候補・組合せ）**：推奨は、最初の段をP（C13・C14）・D（C05、組合せでC06）・S（C10・C09）でのA基線に限ることである。
    - 権利・通信の判断が先に要る候補（C01・C02・C07・C16）と、評価環境を用意できない候補（C04）は、評価保留のままにする。
+   - C19（Impeccable）は#1874の決裁を維持し、本Issueでは再評価しない。
    - M・V・G・QのKの再評価は、各再開条件が満たされるまで行わない。
    - 理由：Aが未測定の領域だけが、既存決裁に触れずに「既存で十分か」を判定できる。
 2. **fixture・主要評価指標・採否閾値**：推奨は、層1（決定論的なoracle）だけで最初の段を判定することである。閾値は次の段の前に評価担当が提案し、ownerが固定する。理由：層3には評価者の校正（#1835）が要り、費用も大きい。
 3. **試行数・統計解析**：推奨は、最初の段を各fixture3試行の記述統計に限り、有意性を主張しないことである。理由：Pilotだけでは改善を宣言しない（Issue本文）。
-4. **有料評価の費用上限**：推奨は、最初の段を35 USD以内（停止の線30 USD）、独立レビューを別に数えることである。
+4. **有料評価の費用上限**：推奨は、最初の段を上限25 USD・停止の線22 USD（見込みの上端20 USDの上）とし、独立レビューを別に数えることである。
 5. **外部ツールの実行・依存の導入**：推奨は、評価用container（`--network none`）の中で、版を固定したnpm（matter-js・rapier・three・@react-three/fiber）とpip（manim）を導入して実行する許可である。imageの作成時だけ通信する（#1892と同じ扱い）。配布物には入れない。
 6. **外部通信・素材の取得**：推奨は、imageの作成時の依存の取得だけを許可し、素材（画像・音楽・3Dモデル）は取得しないことである。fixtureは自作の幾何・数値だけにする。
 7. **Fable・Codex等の評価者**：推奨は、最初の段では使わないことである（層1だけ）。
 8. **過去の不採用判断の変更**：推奨は、変更しないことである。本Issueの計画は、既存の不採用を取り消さない範囲で組む。
 9. **ASCへの正式組込み**：推奨は、判断しないことである。最初の段の結果で欠陥が見つかった領域だけ、K・Tの計画を作り、改めて問う。
-
-あわせて、食い違い1（#1888）に合わせてIssue #1963の本文の表を直すかもowner判断である。推奨は、本文を変えず、このEvidenceを参照する1行のcommentを残すことである（未実施。commentの投稿も外部への書込みなので、許可を得てから行う）。
+10. **Issue本文の古い記述（食い違い1の#1888）**：推奨は、本文を変えず、このEvidenceを参照する1行のcommentを残すことである（未実施。commentの投稿も外部への書込みなので、許可を得てから行う）。
 
 回答を待つ間も、モデルを呼ばない作業は依存なしに進められる。候補の差分の静的な読取りと、fixture・oracleの設計の下書きがこれに当たる（containerでの実行は5の許可の後）。
