@@ -1,6 +1,6 @@
 ---
 name: asc
-description: Issue・タスクの開発の開始・再開、実装・修正・画面やfileの作成など変更を伴う依頼、PR提出、許可されたmergeで使う。
+description: Issue・タスクの開発の開始・再開、実装・修正・画面やfileの作成など変更を伴う依頼、PR提出、許可されたmerge、ASCの更新の依頼で使う。
 ---
 
 # ASCの実行入口
@@ -13,7 +13,7 @@ Goalと許可範囲に従い、Claude CodeではClaude Code、CodexではCodex�
 
 変更を伴う依頼（実装・修正。依頼の中身が`docs/`等のfileにある場合を含む）では、コードを詳しく読む前・変更する前に、この節に従って作業場所を決める（調査・レビュー・見積だけの依頼では作業場所を作らない）。標準入口は `start <project-directory>`。Git管理済みなら専用worktree、未管理なら通常フォルダーで開始する。`start`は作業場所と規約参照を返すだけでAgentを起動しない。対象repo・Issue・branch・baseを照合し、別Issueの未保存成果を保護する。新規worktree作成、Git未管理の作業、複数repoの統合親からの作業、既存worktreeの再開では、操作前に[作業場所の手順](references/workspace.md)を読む。Git初期化・commit・外部公開を暗黙に許可せず、未管理ファイルを勝手に追加・削除しない。
 
-新規worktreeの標準は`.worktrees/<YYYYMMDD_HHMMSS>-<Issue番号>-<slug>`、branchは`<type>/<Issue番号>-<slug>`。プロジェクト独自規約を優先し、標準作成は`worktree-create`を使う。既存名だけを理由に拒否・自動改名しない。作成済みworktreeで通常の実装を続けるだけなら作成手順の再読込みは不要だが、作成済みworktreeで起動した場合も実装の前にそのworktreeで`start <worktree>`を実行し、返った規約参照を読む。
+新規worktreeの標準は`.worktrees/<YYYYMMDD_HHMMSS>-<Issue番号>-<slug>`、branchは`<type>/<Issue番号>-<slug>`。プロジェクト独自規約を優先し、標準作成は`worktree-create`を使う（Issueの無いASCの更新は[作業場所の手順](references/workspace.md#asc配布版の更新を依頼されたとき)に従う）。既存名だけを理由に拒否・自動改名しない。作成済みworktreeで通常の実装を続けるだけなら作成手順の再読込みは不要だが、作成済みworktreeで起動した場合も実装の前にそのworktreeで`start <worktree>`を実行し、返った規約参照を読む。
 
 ## 進め方の原則
 

@@ -4,12 +4,14 @@
 
 新しいGit worktreeを作る前に、対象repoの命名規約・Issue番号・baseを確認する。プロジェクトが別規約を明示していなければ、directoryは`.worktrees/<YYYYMMDD_HHMMSS>-<Issue番号>-<slug>`、branchは`<type>/<Issue番号>-<slug>`とし、Issueとslugを一致させる。日付だけの名前やIssue番号の省略は標準ではない。時刻は作成環境のlocal time、slugは小文字英数字とハイフン、typeは`feature`・`fix`・`refactor`・`test`・`docs`・`chore`。標準作成は`worktree-create <repo-root> <issue> <type> <slug> <base>`を使う。`repo-root`は既存Git checkoutのrootであり、`.worktrees`自体ではない。返されたrepo・branch・baseを確認してから作業する。`Git metadata is not writable`で止まった場合は、Hostのsandbox、ファイル権限または読み取り専用のmountが、Gitの管理領域への書込みを許していない。sandboxの設定や権限を自分で広げず、messageの対処と権限の広がりを利用者に示して判断を求める（[Codexのsandbox](../../../v05/USAGE.md#codexのsandboxで作業場所を作る)）。`Git worktree records are not writable`で止まった場合も同じで、Claude CodeのBashのsandboxでは`.git/worktrees`が読み取り専用になる。利用者に、自分のterminalで`worktree-create`を実行し、作られたworktreeでClaude Codeを起動するよう求める（[Claude Codeのsandbox](../../../v05/USAGE.md#claude-codeのsandboxで作業場所を作る)）。通常のGitで作る場合も同じ規約を適用する。詳細は[作業場所の規約](../../../v05/USAGE.md)を参照する。
 
-既存worktreeを再開するときは、名前だけを理由に拒否・自動改名しない。複数Issueの作業はそれぞれのrepo・Issue・branch・baseを照合する。Issue番号がない場合はPR番号や日付を代用せず、プロジェクトのIssueなし作業規約を確認し、未定義なら命名に必要な情報だけ確認する。Git未管理の作業にIssue作成やGit導入を強制しない。
+既存worktreeを再開するときは、名前だけを理由に拒否・自動改名しない。複数Issueの作業はそれぞれのrepo・Issue・branch・baseを照合する。Issue番号がない場合はPR番号や日付を代用せず、プロジェクトのIssueなし作業規約を確認し、未定義なら命名に必要な情報だけ確認する（Issueの無いASCの更新は、下の更新の手順の名前を使い、確認しない）。Git未管理の作業にIssue作成やGit導入を強制しない。
 
 ASCの設置場所と作業対象は別に扱う。Git未管理の統合ディレクトリに複数repoがある場合、共通ルールと各repo固有ルールを確認し、対象ごとの許可範囲・作業場所・変更・検証結果を分離する。共通ルールから別repoへの変更許可を推定しない。repoをまたぐ変更は必要な統合テストも実施し、子repoを親の単一commitとして扱わない。未管理ファイルは勝手に追加・削除しない。
 
 
 ## ASC配布版の更新を依頼されたとき
+
+手順：(1)目的の版を決める。指定があればその版、無ければ公式のLatestとし、今の版（`.agent-skill-chain/runtime.json`）と比べる。同じなら更新せずに報告して終える。今より古い版へ下げる場合は利用者に確かめる。それ以外は目的の版を利用者に示し、確認を待たずに進める（変更の依頼は提出まで含む）。(2)その版のtarballとchecksumを取得して照合する。Git管理済みの利用先では専用worktreeで行う。更新に対応するIssueがあれば`worktree-create`を使う。無ければ`worktree-create`はIssue番号を要するので、利用者に聞かず`git worktree add -b chore/asc-<版> .worktrees/<YYYYMMDD_HHMMSS>-asc-<版> <base>`で作る。`<版>`はドットをハイフンにする（`0.5.12`→`0-5-12`）。`<base>`は利用先のマージ先branch。プロジェクト独自の命名規約があればそれに従う。sandboxで`.git/worktrees`に書けず失敗したら、このコマンドを利用者の端末で実行するよう示す。(3)新規の一時prefixへ導入する。(4)そのCLIで`project-assets <利用先>`の差分を確認する。(5)競合が無く許可の範囲なら`--apply`する。(6)版と入口を確かめる。具体的なコマンドは[利用手順](../../../v05/USAGE.md#プロジェクト内の配布資産を導入更新する)にある。以下は各段階の安全上の規則である。
 
 更新の正本は[利用手順](../../../v05/USAGE.md#プロジェクト内の配布資産を導入更新する)と[移行・復元](../../../v05/MIGRATION_PLAN.md)。独自のupdateコマンドを作らず、その版にあるCLIのhelpと配布物を確認する。
 
