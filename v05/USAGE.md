@@ -722,7 +722,7 @@ Codexは、trustしていないprojectの設定と、`/hooks`でreviewしてtrus
 
 `/clear`（Claude Code）・`/new`（Codex）は、無関係な作業へ移る区切りで利用者に勧めるだけにする。量の確認は、Claude Codeの`/context`・status line、Codexの`/status`・status lineで行う。
 
-merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件）は、hookではなくGitHub側で強制するのが確実で、Hostによらず止まらない。rulesetで必須CIと「Require conversation resolution before merging」を要求し、mergeでは`--match-head-commit`を使うことを勧める。
+merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件）は、hookではなくGitHub側で強制するのが確実で、Hostによらず迂回されない。rulesetで必須CIと「Require conversation resolution before merging」を要求し、mergeでは`gh pr merge --match-head-commit <SHA>`を使うことを勧める。v0.5.197の`merge-guard --hook`は撤去したため、登録済みなら利用者の`.claude/settings.json`から手で外す。
 
 ## 独立レビュー・相談の別セッション
 
