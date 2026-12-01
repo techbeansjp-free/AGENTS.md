@@ -590,3 +590,28 @@ Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token
 
 - 測定の途中（固定の記録の後）に変えない。固定の記録はmoduleのsha256も持つので、変えるとその測定の`run-trial.mjs`と`judge.mjs`が拒否する。
 - 変える場合は、試験を加え、測定中の設定が無いことを確かめる。Issue固有の値はmoduleに書かず、設定のfieldとして加える。
+
+### 測定の後に固定のmoduleの誤りが分かったとき（#1995）
+
+#1932では、固定した`score.mjs`がinitの`Task`をAgent toolと読まず、公式の判定が`not-judged`になった。測定の後に固定のmoduleの誤りが分かった場合は、次の手順で採点し直す。
+
+1. **公式の結果は記録のまま残す**：`results/`の`trials.json`・`runs.json`・`judge.json`等と`fixation.json`は、固定の仕組み（`fixedAtCommit`）で作ったものを変えない。
+2. **moduleはmainで直す**：通常のPRで、試験を付けて直す。上の「変更するとき」のとおり、測定の途中の設定が無いことを確かめる。
+3. **別のdirectoryへ採点し直す**：保存した生の記録（runs root）と、固定と対になる台帳から、直した仕組みで採点し直す。`node rescore.mjs <runs-root> --ledger <file> --reason <誤りと直したPR> --config <dir>`を使う。書く先は`results/rescored/`だけで、`rescore.json`に変わったmoduleごとの固定の時点と採点し直した時点のsha256、`rescoredAtCommit`、公式の`fixedAtCommit`・台帳を残す。次の場合は拒否する。
+   - `rescored/`が既にある（上書きしない）。
+   - 固定のfileに未commitの変更がある。
+   - 台帳が固定の記録の台帳でない。
+   - 固定の記録と比べて、共通の仕組みのmoduleに差が無い。
+   - 設定のfile（`config/`・`base*/`）に差がある。測定の後に固定の対象の名前が増えた場合（`CONFIG_FIXED`・`fixedExtra`）も差になるので拒否する（拒否する側に倒れる）。
+   - 生の記録と台帳が、公式の`collect`で使ったものでない（`results/published.json`の`rawRunsSha256`と`ledger.jsonl`のsha256）。照合した値は`rescore.json`の`official`に残す。
+
+   一時directoryに書き、すべて書けてから`rescored/`へ名前を変えるので、途中で失敗しても`rescored/`は残らない。
+4. **両方を報告する**：公式の判定と、採点し直した値を並べて書き、違いの原因（moduleと直したcommit）を示す。`judge.mjs`は固定の後のmoduleの差で拒否するので、採点し直した結果に`judge.json`は無い。判定の規則の文に値を当てた結果は、そのように明記する（#1932の`README.md`の「採点の誤り」）。
+5. **固定の記録を編集せず、照合を迂回しない**：`fixation.json`の書換え、`refix`の流用（`refix`は測定の予約の前の是正と#1930の免除、`--plan-change`はownerが決めた測定の途中の計画の変更だけで、測定の後の採点の誤りには使えない）、照合を外して`judge.mjs`の関数を呼ぶ場当たりのscriptは使わない。採点し直した`runs.json`から値を集計するだけのscript（#1932の`rescored/summary.mjs`）は使ってよく、その結果は判定ではなく値として報告する。
+6. **数えるかはownerが決める**：採点し直した結果を判定に数えるかは、ownerが決める（#1932の前例）。決まるまでは、公式の判定を結果とする。
+
+`rescore.mjs`は固定のmoduleではない（`test/harness.test.mjs`の`NOT_FIXED`）。試験は`test/pr1995.test.mjs`。
+
+## dry runで`rule.maxCostRatio`を確かめる（#1996）
+
+`rule.mode: "reduction"`（#1965）の設定では、`dry-run.mjs`が`reductionRule`の項目で`rule.maxCostRatio`を確かめる（数で、0より大きく1より小さい）。条件は`overhead.mjs`の`reductionRuleProblems`の1か所にあり、`reductionVerdict`（`judge.mjs`）も同じものを使う。それ以外の`rule.mode`の設定では項目を加えず、動きは変わらない。どの測定の途中でもない（2026-12-01にmainで確認：`rule.mode: "reduction"`の設定は#1965だけで判定済み。`judge.json`の無い固定の記録は、自分のharnessの写しを使う#1814・#1815・#1820、計画の試行を行わずに終わった#1844、#1888のpilot、`review-eval.mjs`で判定する#1927で、`overhead.mjs`を使わない。開いたPRは無い）。共通の仕組みの`overhead.mjs`が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。試験は`test/pr1995.test.mjs`。
