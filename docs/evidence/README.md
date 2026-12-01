@@ -99,7 +99,7 @@
 | [1935-anonymize-local-paths](1935-anonymize-local-paths/) | commit済みの手元のpath・Gitのauthor・session idの匿名化の調査と置換の記録。評価の記録ではない（固定のため残したfileと理由を含む） |
 | [1976-ui-dependencies-choice](1976-ui-dependencies-choice/) | UIの依存の判断file（`ui-dependencies.md`）の中身の改訂（847→1,841 byte）と#1888と同じ形の評価（A対K、本番36試行）：不採用（害）（規則3：axeの重大・深刻がK 1件・A 0件。依存を足していない1試行の作りの誤り）。読込み9/12。報告だけの観察では、依存を足したのはKだけ（3/18、A 0/18）。有料の実行の合計22.26 USD（レビューを含む）。配布物は変えない |
 | [1969-build-ci-phase0](1969-build-ci-phase0/) | 開発基盤・ビルド・CI/CDの最適化のPhase 0。ASC自身の導入・起動は約15秒（この機器、各5回の中央値の合計）で遅い工程ではなく、利用者側の律速は未測定。現行Skillは言語に依らない計測・cache・CI構成を既に持ち、不足の候補（設計時のfeedback時間の行、Rust等の技術固有の知識）は効果未実証で製品は変えない。モデルを使わないローカル測定（段1）の計画案とownerへの問いを記録。モデルの実行なし |
-| [1964-computable-design](1964-computable-design/) | 計算可能なデザイン品質のPhase 0（モデル・ブラウザーの実行なし）。現行ASCは値を決めて検査する契約を持つが、数理による算出と描画の幾何学的な測定は配布していない。ピル型ボタンの数式（中心・角丸と余白・最短距離・CSSの角丸の縮小・文字の縦の中心）を独立に導出し、Issueの数値を含め別経路の検算で51/51一致（`derive-check.mjs`）。知覚の改善・実際の描画との一致は未確認。次は評価器の反例検証（0 USD）を推奨し、採否はownerの判断 |
+| [1964-computable-design](1964-computable-design/) | 計算可能なデザイン品質のPhase 0（モデル・ブラウザーの実行なし）。現行ASCは値を決めて検査する契約を持つが、数理による算出と描画の幾何学的な測定は配布していない。ピル型ボタンの数式（中心・角丸と余白・最短距離・CSSの角丸の縮小・文字の縦の中心）を独立に導出し、`derive-check.mjs`の64件（式を再利用しない別経路24件、Issueの値11件等）が全て一致。知覚の改善・実際の描画との一致は未確認。次は評価器の反例検証（0 USD）を推奨し、採否はownerの判断 |
 | [2003-mechanical-first](2003-mechanical-first/) | Agentが行う判定の棚卸し（53件：機械化済み18・候補18・推論が必要16・他Issue1）と機械化の候補K1〜K11。候補の採否はowner未決、効果は未測定 |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
 | [engineering-judgment](engineering-judgment/) | `engineering-judgment`・`estimate-and-scope`を取り込み、評価して配布した |

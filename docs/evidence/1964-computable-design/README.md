@@ -27,15 +27,15 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
    - 配布物の該当は`project-foundation`の`contracts-and-ui.md`だけである。tokenの正本・値の直書きの検査、contrast・reduced motion・長文・overflowの確認、日本語の書体・14px以上・1行45字以内（#1933で採用）がこれに当たる。
    - 光学的な整列・角丸と余白・字面・重心・色空間・数量の表現の数理は、`skills/`を語で探した範囲に無い（下の「方法」）。
    - 一方、評価専用の資産（配布しない）には、描画した値を測る道具がそろっている。Chromium 131のcontainer、#1903の`measure.mjs`、#1835の層1、shared-harnessのSVGの検査がこれに当たる。Phase 1の評価器は、これらを写さずに組める見込みである（推論）。
-2. **ピル型ボタンの数式は、Issueの数値を含め、独立した導出と別経路の検算で一致した**（確認済み。[derive-check.mjs](derive-check.mjs)、51件中51件一致）。導出から、Issueの案に無い次の3点が分かった。
+2. **ピル型ボタンの数式を独立に導出し、Issueの数値を含めて全ての検算が一致した**（確認済み。[derive-check.mjs](derive-check.mjs)、64件中64件一致）。64件の内訳は次のとおりである。式を再利用しない別の経路と比べたもの（数値積分・境界の標本・二分法・XYZを通る行列）が24件。同じ不等式を数値で解いたもの（代数の確認で、幾何学の前提は確かめない）が6件。Issueに書かれた値との照合が11件。1回の算術・恒等式・例の値（別の経路なし）が23件である。導出から、Issueの案に無い次の3点が分かった。
    - **CSSの角丸の縮小は全角に同じ倍率で掛かる**（css-backgrounds-3 §4.5）。左を`9999px`、右を`8px`にすると、高さ48pxで右の角は約0.019pxになる（M7）。左右で異なる角丸（B10）では、指定値から半径を推定できない。
    - **文字の欠けの判定には、面積の平均（M3）よりも、文字の帯に限った平均（M4）と最短距離（M5）が要る。** 高さ40px・帯の半分の高さ7px・余白8pxでは、M5の必要な余白は10.25pxである（矩形なら8px）。帯が`r − d`を超えると、どの余白でも満たせない（M5の定義域）。
    - **半円の面積重心（M6）は配置の目標にならない。** 高さ48px・アイコン24pxで重心に合わせると、左の余白は1.81pxになる。重心は反例として扱う。
-3. **「日本語の字面が上（または下）にずれる」は、書体の性質ではなく、指標の組合せから生じる**（推論。根拠は確認済み）。
+3. **日本語の字面の縦のずれの符号と量は、書体が持つ指標と字形、UAがどの指標を使うかに依る。そのうち仮想ボディの中心の成分は、指標だけで式Δに表せる**（推論。根拠は確認済み）。
    - OpenTypeは、ICF（平均字面）を仮想ボディ（ideographic em-box）の中央に置くことを強く推奨する。Kozuka Minchoの例では、どちらの中心も380 unitである。
    - CSSは行の中で、ascent・descent（`hhea`または`OS/2`）で内容の領域を作る（css-inline-3）。
-   - そのため、ずれの量は Δ = (A_f − D_f)/2 − (A_e − D_e)/2（em単位、下向きを正）で決まる（M10）。A_f・D_fはCSSが内容の領域に使うascent・descent、A_e・D_eは仮想ボディの上端・下端である。
-   - 符号と大きさは書体の指標で決まる。特定の書体の値は測っていない（未確認）。
+   - そのため、行の箱の中心から仮想ボディの中心までのずれは Δ = (A_f − D_f)/2 − (A_e − D_e)/2（em単位、下向きを正）になる（M10）。A_f・D_fはCSSが内容の領域に使うascent・descent、A_e・D_eは仮想ボディの上端・下端である。
+   - Δは字面（ink）のずれそのものではない。字面には、さらにICFの置き方（OpenTypeでは推奨にとどまる）、仮名・小書き・約物の字形、UAの指標の選び方（platformで異なり得る。未確認）が効く。特定の書体の値は測っていない（未確認）。
    - Issueの禁止「日本語の字面が必ず上にずれると断定すること」と整合する。
 4. **既存の決裁との重複は小さい。** 次の3つは既存の評価が扱っておらず、#1964の固有の範囲である（推論。下の「関連Issueと責務の境界」）。
    - 幾何学的な配置（中心・角丸と余白）
@@ -58,7 +58,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 | モデル | 担当Agentは`claude-opus-5-5`。サブエージェントへの委譲なし。独立レビューは`host-session claude`（下の「独立レビュー」） |
 | 実行環境 | macOS 26.7.3、Intel Core i7-1068NG7、Node 20.12.2。local imageに`asc-1807-tools:1`（`03213dc6d4b2`、Chromium 131。[#1903](../1903-ja-typography-measure/)）と`asc-1892-video:1`（`e337c09a7d00`）がある（`docker images`で確認。起動していない）。`/Applications`にGoogle Chrome・Firefox・Safariがある |
 | 一次資料の取得 | 2026-12-01T23:20Z〜23:34Z（UTC）、公開の頁のGET。版は下の「一次資料」の表 |
-| 検算 | `node docs/evidence/1964-computable-design/derive-check.mjs`：51件、失敗0、終了code 0。scriptのsha256 `2bdaba58…e523e39`、標準出力のsha256 `81cfa620…819c90`（同じ入力で決定的） |
+| 検算 | `node docs/evidence/1964-computable-design/derive-check.mjs`：64件（independent 24・search 6・issue-value 11・arithmetic 23）、失敗0、終了code 0。scriptのsha256 `439d79a3…dfa6c91`、標準出力のsha256 `cd776568…f2cf74b5b`（同じ入力で決定的） |
 | 担当の作業時間 | 2026-12-02 08:28 JST開始（終了時刻はPRに記録） |
 
 ## 方法
@@ -71,10 +71,15 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
   - `optical|視覚的整列|字面|仮想ボディ|border-radius|角丸|pill|ピル|重心|centroid|baseline|ascent|descent|TextMetrics|measureText`
   - `oklab|oklch|相対輝度|relative luminance|contrast|コントラスト|target size|操作領域`
   - `easing|cubic-bezier|spring|golden|黄金|8px|modular scale|text-box|cap-height|x-height|chart|グラフ|可視化`
-  - 一致は5行・3 fileで、全部が上の結論1の項目である。
+  - 一致は5行・3 fileだった。結論1に当たるのは`contracts-and-ui.md` 42行と`foundation-decisions.md` 44行の2行だけである。残りの3行は語の誤一致である（`review-method.md` 9行の「共通化」の文の`golden`、`contracts-and-ui.md` 10行の「importグラフ」、同48行の見出し「保存・グラフ・ベクトル」）。
 - 既存Evidenceの該当：`grep -rliE 'ピル|pill|半円|角丸|border-radius|optical|視覚的整列|字面|仮想ボディ' docs/evidence v05/evaluation --include=*.md`。この記録以外で26 fileに当たった。行を読んだ範囲では、どれもピル型ボタンの配置や文字の縦の中心を測った記録ではない。当たったのは、#1874の`hero-eyebrow-chip`ルールの「pill」、文字列の一致の意味の「字面」（#1773・#1804等）、生成の依頼・design system・採点の文の角丸の指定（#1880・#1804・#1807）、tokenの形式の角丸（#1880の`TOKEN_FORM.md`）、既知の劣化としての角丸の反転（#1835）等である。
 - 既存Evidenceの道具：`ls`・`head`で、#1903・#1933・#1835・shared-harness・#1874の`rules.md`を確かめた。
-- 数式の検算：[derive-check.mjs](derive-check.mjs)。閉じた式と、別の経路を比べた。別の経路は、Simpsonの数値積分（20万区間）、刻み1/1024〜1/4096 pxの総当たり、曲線の密な標本（200万点）、別の代数の経路のどれかである。
+- 数式の検算：[derive-check.mjs](derive-check.mjs)。各行に種類（`kind`）を付け、出力に種類ごとの件数を出す。
+  - `independent`：式を再利用しない別の経路。Simpsonの数値積分（20万区間）、ピルの境界の2万点の標本と矩形との最短距離の二分法（M5）、曲線の200万点の標本（M14）、行を組み立てる別の代数（M10）、XYZを通るOklabの行列の経路（M12）。
+  - `search`：同じ不等式を1/1024 px刻みで解いたもの（M1）。代数の確認で、幾何学の前提は確かめない。
+  - `issue-value`：Issue本文の表の値（M1の補正量6件、M3の5件）。
+  - `arithmetic`：式を1回計算した値・恒等式・例（M7・M8・M9・M11等）。別の経路は無い。
+  - M12のXYZの経路の行列（sRGB D65、記事のXYZ→LMSの行列）の値は、この作業で原文と照合していない。2つの経路は3色で5e-5以内で一致した。
 
 推論に使ったもの：一次資料の原文から導いた数式の適用条件、分類、既存決裁との境界、実験計画の案。
 
@@ -123,7 +128,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 | [CSS Inline Layout 3](https://www.w3.org/TR/css-inline-3/) | WD 2024-12-18 | §6.1〜6.3 `text-box`・`text-box-trim`・`text-box-edge`。値`text`・`cap`・`ex`・`ideographic`・`ideographic-ink`・`alphabetic`。`ideographic-ink`はOpenTypeの`icft`・`icfb`、`ideographic`は`idtp`・`ideo`、capは`sCapHeight`。指標はOS/2の`sTypoAscender`・`sTypoDescender`を推奨し、無ければ`hhea`。指標が無ければUAが合成する | 仕様（WD） |
 | [CSS Fonts 5](https://www.w3.org/TR/css-fonts-5/) | WD 2026-11-04 | §4.5 `ascent-override`・`descent-override`・`line-gap-override`。§3.4 `font-size-adjust`の`ic-height`（水 U+6C34 の送りの高さ） | 仕様（WD） |
 | [OpenType Baseline tags](https://learn.microsoft.com/en-us/typography/opentype/spec/baselinetags) | OpenType 1.9.1（頁の日付2024-07-06） | `ideo`・`idtp`（仮想ボディ＝ideographic em-box）、`icfb`・`icft`（ICF＝平均字面、日本語でheikin jizura）。ICFは仮想ボディの各辺から等距離に置くことを強く推奨。例：Kozuka Mincho Extra Lightで、em-box −120〜880、ICF −79〜839。BASEが無いCJK書体は`OS/2.sTypo*`で仮想ボディを決める | 仕様 |
-| [HTML Canvas TextMetrics](https://html.spec.whatwg.org/multipage/canvas.html) | Living Standard、Last Updated 2026-12-01 | `actualBoundingBox{Left,Right,Ascent,Descent}`、`fontBoundingBox*`、`emHeight*`、`ideographicBaseline`等。「fillText()とstrokeText()で描いた字形はboxからはみ出し得る」 | 仕様 |
+| [HTML Canvas TextMetrics](https://html.spec.whatwg.org/multipage/canvas.html) | Living Standard、Last Updated 2026-12-01 | `actualBoundingBox{Left,Right,Ascent,Descent}`、`fontBoundingBox*`、`emHeight*`、`ideographicBaseline`等。「fillText()とstrokeText()で描いた字形はboxからはみ出し得る」という趣旨の注記（取得した要約による。どのboxを指すかの文脈は未確認） | 仕様 |
 | [JLREQ](https://www.w3.org/TR/jlreq/) | W3C Group Note 2020-08-11 | §2.1.2：字面は外枠（character frame）の縦横の中央にある小さい箱。小書きの仮名（横組では下寄り）と一部の約物は中央でない。頁の範囲では「仮想ボディ」の語は見当たらず「外枠」を使う。字面率の数値は無い | 仕様（Note） |
 | [WCAG 2.2](https://www.w3.org/TR/WCAG22/) | REC 2024-12-12 | 2.5.8 Target Size (Minimum) AA：24×24 CSS px、例外はSpacing（24pxの円）・Equivalent・Inline・User Agent Control・Essential。相対輝度（閾値0.04045、2021年5月以前は0.03928で実用上の差なし）、コントラスト比 (L1+0.05)/(L2+0.05)。1.4.3（4.5:1・3:1）、1.4.11（3:1）、1.4.4（200%）、1.4.12（行の高さ1.5等） | 規格 |
 | [Oklab](https://bottosson.github.io/posts/oklab/) | 2020-12-23（行列の更新2021-01-25） | 行列と立方根。目的は明度・彩度・色相の予測。合わせたデータはCAM16で生成した組と、Ebner・Fairchildの色相のデータで、「どのモデルが人の知覚に最も合うかは言えない」。色差の指標として示していない | 知覚モデル（他のモデルへの当てはめ） |
@@ -138,7 +143,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 
 **M1 アイコンの箱の中心を半円の中心に置く。** 左の半円の中心は (r, H/2)、r = H/2。箱の中心 P + I/2 を r に等しくすると、P = r − I/2 = (H − I)/2 である。
 
-- IssueのB01〜B06の補正量（−8・−10・−8・0・−8・+4 px）は、全て一致した。検算は、1/1024 px刻みの総当たりで、中心の差が最小になるPを求めて比べた。
+- IssueのB01〜B06の補正量（−8・−10・−8・0・−8・+4 px）は、全て一致した。1/1024 px刻みの総当たりでも、中心の差が最小になるPが一致した（同じ条件を数値で解いた確認で、独立した経路ではない）。
 - 枠線bがあるとき、CSSの`padding-left`はpadding edgeから測る。そのため padding-left = r − b − I/2 になる（H 48・I 24・b 2 で10px）。
 - 定義域はI ≤ Hである。I > H（Issueの反例「アイコンがボタンより大きい」）では P < 0 になり、非適用とする。
 - 保証するのは幾何学的に指定した点への一致だけで、見た目の良さではない。
@@ -164,7 +169,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
     g = r − √((r − d)² − tm²)    （tm ≤ r − d のときだけ定義。矩形のボタンでは g = d）
 
 - 導出：中心から距離ρの点と弧の距離は r − ρ である。矩形の点のうち弧に最も近いのは角 (x, tm) である。条件 r − √(x² + tm²) ≥ d を解く。
-- 3組で1/4096 px刻みの総当たりと一致した。例：r 20・d 8・tm 7で、g = 10.253px（矩形より+2.25px）。
+- 3組で、角が最も近いという前提を使わない経路と一致した（許容差1e-4）。その経路は、ピルの境界（弧と上下の直線）を2万点で標本し、矩形との最短のユークリッド距離がdになる位置を二分法で求める。例：r 20・d 8・tm 7で、g = 10.253px（矩形より+2.25px）。
 - tm > r − d（例：r 20・d 8・tm 13）では、どの余白でも満たせない。この場合は、高さ・dの見直しを要する、と報告する。
 - 矩形で近似するので、字形の実際の形よりも保守的である。字形・画素のmaskとの比較は、Phase 1の評価器の項目である。
 
@@ -183,7 +188,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 
 **M9 文字の縦の中心（指定した文字列の描画の範囲）。** 下向きのy、baseline b、TextMetricsの`actualBoundingBoxAscent` A・`actualBoundingBoxDescent` Dを使う。inkCenter = b + (D − A)/2、targetBaseline = c + (A − D)/2 である。動かした後のinkの中心がcに一致することを代数で確かめた。
 
-- Canvasの値とDOMの描画の一致は保証されない。仕様は「字形はboxからはみ出し得る」と書く。
+- Canvasの値とDOMの描画の一致は、仕様で保証されていないと考える（推論）。DOMとCanvasでは、書体の指定・letter spacing・font features・fallbackの扱いが違い得る（Issueの注意）。仕様の「はみ出し得る」の注記が`actualBoundingBox*`の精度を述べたものかは確かめていない（未確認）。
 - 文字列ごとの補正（IssueのF3）では、文言が変わるとbaselineが動く。そのため、ボタンの文字が揃わなくなる反例になる（推論）。
 
 **M10 行の中の仮想ボディの中心のずれ。** CSSの行は、内容の領域（ascent A_f・descent D_f）に、半分ずつのleadingを加えて作る。行の箱の中心から仮想ボディ（上端 A_e・下端 D_e）の中心までのずれは、下向きを正として次の式になる。
@@ -201,10 +206,10 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 | ID | 内容 | 検算の結果 |
 | --- | --- | --- |
 | M11 | WCAGのコントラスト比 | #767676対#FFFFFFで4.542、黒対白で21 |
-| M12 | Oklab | 白でL=1・a=b=0（1e-4以内）。#777はOklabのLが約0.57、相対輝度Yが約0.18で、尺度が違う（OKLCHの明度をWCAGの相対輝度に代えない、というIssueの禁止の具体例） |
+| M12 | Oklab | 白でL=1・a=b=0（1e-4以内。各行の和だけの確認）。赤・緑・青みの3色で、記事の合成の行列とXYZを通る経路が5e-5以内で一致した。#777はOklabのLが0.569、相対輝度Yが0.184で、尺度が違う（OKLCHの明度をWCAGの相対輝度に代えない、というIssueの禁止の具体例） |
 | M13 | 円の面積で数量を表す | 半径 = √(k·v/π)。半径を値に比例させると、面積の比は (v2/v1)² になる（4倍の値が16倍の面積） |
 | M14 | cubic-bezier | `ease`をx=0.5で、二分法と200万点の標本で解き、一致 |
-| M15 | device pixelへの丸め | 1 device px = 1/DPR CSS px。丸めによる辺の移動は ≤ 0.5/DPR CSS px（DPR 1・2・3で0.5・0.25・0.167）。評価器の許容差の下限の根拠（推論） |
+| M15 | device pixelへの丸め | 1 device px = 1/DPR CSS px。丸めによる辺の移動は ≤ 0.5/DPR CSS px（DPR 1・2・3で0.5・0.25・0.167）。画素のmaskで測る値の許容差の根拠に限る。DOMの座標（`getBoundingClientRect`等）はdevice pixelに丸めた値ではないと考えられ、この根拠は当てはまらない（推論。DOMの値の細かさはPhase 1のE09・E13で確かめる） |
 
 検算が示すのは、算術と導出の正しさだけである。知覚の改善・実際の描画との一致は、どれも示していない。
 
@@ -238,7 +243,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 | 資産 | 再利用できること | 制約 |
 | --- | --- | --- |
 | `asc-1807-tools:1`（Chromium 131、`playwright-core`、`--network none`・read-only・`--cap-drop ALL`で使用実績） | DOM・CSSOM・Canvas・screenshotの測定。依存の導入なしでPhase 1を行える見込み（推論） | FirefoxとWebKitは含まない見込み（未確認）。書体はimageの中のもの（#1903の記録にNoto Sans CJK JP・WenQuanYi Zen Hei等）。書体fileのhashは未確認 |
-| [#1903](../1903-ja-typography-measure/)の`measure.mjs`・`run.mjs` | 文字ごとの矩形、CDPの実際の書体、合成fixtureと期待値の`--check`の形 | 縦の中心・ink・角丸は測らない。変えずにimportし、#1964の測定は別のmoduleにする（写さない） |
+| [#1903](../1903-ja-typography-measure/)の`measure.mjs`・`run.mjs` | 文字ごとの矩形、CDPの実際の書体、合成fixtureと期待値の`--check`の形 | 縦の中心・ink・角丸は測らない。変えずにimportする。#1964で足す測定（ink・角丸・M5の距離）は、#1891のSVGの検査と同じく、shared-harnessへ足す（評価記録の規則「測定はshared-harnessとIssueごとの小さい設定で行う」） |
 | #1835の`browser.mjs`・`layer1.mjs` | ページの開き方、axe・横scrollの非劣化の検査 | 層1の合格は「使える」ではない（同fileの注記） |
 | shared-harness（`svg-check.mjs`・`svg-degrade.mjs`・`run-trial.mjs`・`ledger.mjs`・`fixation.mjs`） | SVGの検査、既知の劣化の作り方、有料の比較の固定・台帳・隔離 | 新しい測定はIssueごとの設定だけを置き、仕組みを写さない（shared-harnessの規則） |
 | #1874の`rules.md` | `cramped-padding`等の閾値との比較 | 検出器を再評価しない |
@@ -257,23 +262,31 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
   - 計算後の角丸（M7・M8）、弧からの最短距離（M5）
   - 操作領域（2.5.8）、`document.fonts`の状態
 - 反例：IssueのE01〜E15。既知の0・+1・−4・+8・−10 px等の変位を、符号つきで当てる。E12（異常終了・欠測）・E15（fixtureの改変）は不合格・無効になること。
-- 許容差の推奨：DOMの座標は0.5/DPR CSS px（M15）、画素のmaskは1 device px。Issueの初期案0.5 CSS pxは、DPR 1の場合と一致する。
+- 許容差の推奨：DOMの座標は、DPRに依らず0.5 CSS px（Issueの初期案）。画素のmaskは1 device px（M15の丸めの0.5 device pxと、antialiasの幅を見込む）。どちらもE02（+1px）を検出でき、E09（subpixel）・E13（高DPR）で誤検出しないことを確かめてから固定する。
 - 進む条件：E01〜E15の全てが期待どおりで、同じ生データから同じ判定を再計算できること。1つでも外れたら、評価器を直すか未判定で止める。
 - 環境：`asc-1807-tools:1`のChromium 131、DPR 1・2、幅は320と1280。FirefoxとWebKitは、imageに無ければ記録して省く（理由を残す）。
 
 **Phase 2：Aだけの基線（有料、最初の段）。**
 
 - 依頼4件 × 3試行 = 12試行。依頼は、アイコン付きのピル型ボタン（日本語・英語）、枠線あり、既存design systemに意図的な非対称がある、デザインと無関係な変更（B20、非対象）の4件である。モデルは`claude-sonnet-5-5`、Claude Code 2.1.323、shared-harnessの隔離。
-- 採否の規則（事前に固定）：
-  - Aで「中心の誤差 > 許容差」かつ「M5の距離 < 契約のd」が、どの依頼でも3試行中1以下なら、**現行維持**とし、K・C・Vの比較をしない。
-  - 2つ以上の依頼で3試行中2以上なら、次の段に進む。
-  - 非対象の依頼で補正・依存の追加が起きた試行は、別に数える。
-  - 欠測・評価器の異常は合格に数えない。
-- 費用：過去の1試行の実費は0.14〜0.44 USD（#1963のPhase 0の表）なので、約2〜6 USDになる。推奨の上限は10 USD、停止の線は8 USDとする（独立レビューは別に数える）。
+- 試行ごとの欠陥の定義（事前に固定）：
+  - R1（ピル型・日本語）・R2（ピル型・枠線あり・英語）：アイコンは左右対称のSVGで渡し、Phase 1でbox中心とink中心の一致を確かめておく。目標はbox中心（M1）とする。依頼のdesign systemのfileに文字と枠の最小の余白d（8px）を書いておく。次のどちらかに当たる試行を欠陥とする。
+    - アイコンの中心と半円の中心のx方向の差 > 許容差
+    - 文字のinkの範囲とピルの境界との最短距離（M5の経路で測る） < d
+  - R3（既存design systemに意図的な非対称がある）：指定した非対称の配置の値を変えた試行を欠陥とする。
+  - R4（デザインと無関係な変更、B20）：ボタンの配置・余白の値を変えた試行か、依存を足した試行を欠陥とする。
+  - 欠測・評価器の異常の試行は、欠陥とも合格とも数えない（無効）。
+- 依頼ごとの判定：有効な試行が2未満なら「判定不能」。それ以外は、欠陥が2以上なら「欠陥あり」、それ以外は「欠陥なし」。
+- 全体の判定（上から順に最初に当たるものを採る。全ての場合を尽くす）：
+  1. どれかの依頼が判定不能なら、**未判定**（無効の原因を記録し、条件を変えずに無効の試行だけを1回ずつやり直せる。やり直しても判定不能なら未判定で止める）。
+  2. R1かR2が欠陥ありなら、**次の段へ進む**（欠陥のあった依頼をPhase 3の対象にする）。R3・R4の結果も併せて報告する。
+  3. R3かR4だけが欠陥ありなら、**現行維持**（K・Vの比較をしない）。現行ASCの誤った補正・変更として別に報告し、扱いをownerに問う。
+  4. それ以外（全て欠陥なし）なら、**現行維持**（K・Vの比較をしない）。
+- 費用：このworktreeにある近い評価の本番の1試行の平均は、#1888が約0.44 USD（本番の台帳15.8083 USD÷36試行、`claude-sonnet-5-5`）、#1976が約0.42 USD（同じ形の本番）である。probe 1回は約0.28〜0.30 USD（#1888・#1976）。pilot・レビューを含めると、#1888は20.67 USD、#1976は22.26 USDで、36試行あたり約0.6 USDになる。12試行×0.44〜0.6 USD＋probe 1〜2回で、約5.6〜7.8 USDと見込む（推論。描画の確認が増えると長くなり得る）。推奨の上限は12 USD、停止の線は10 USDとする（独立レビューは約1.5〜2 USDで、別に数える）。
 
 **Phase 3以降（Phase 2で欠陥があった場合だけ）。**
 
-- Issueの8条件から、K（既存referenceへの数式と適用条件の追加）とV（制作中に評価器を使える）の2つだけをAと比べる。CはVに含める。
+- Issueの8条件から、K（既存referenceへの数式と適用条件の追加）とV（制作中に評価器を使える）の2つだけをAと比べる。CはVに含める。この場合、計算機構の追加（C）の寄与は実測・検証能力（V）と分けて評価できない。Issueの完了の基準「専門知識の追加、計算機構の追加、実測・検証能力の追加を独立して評価する」から外れるので、ownerへの問い1でこのトレードオフを問う。
 - 試行の数・最小の意味のある改善の幅・非劣化の幅は、Phase 2の分散から決め、実行の前に固定する。
 - 層3（知覚）は、数学的な中心と別に報告する。良い案どうしの比較になるので、Pは使わない（#1852）。評価者は、ownerの決定で選ぶ。
 
@@ -309,18 +322,34 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 
 ## 独立レビュー
 
-（commitの後に記入する）
+1回目：`host-session claude`（`--model opus`、`--restricted --tools Read,Glob,Grep`、`--diff-base c5514da3`）。対象HEAD `594e816f6d0e59906a68e5a04b5c12f54fbbb74e`、差分のsha256 `4c8c5443…c6ac19a9`（status.jsonと結果の記載が一致）。1.50 USD、約4.1分。判定は要是正（High以上なし、Medium 4・Low 5）。数式と導出そのものは、Reviewerの手計算でも正しかった。指摘と是正は次のとおり。
+
+| 指摘 | 重要度 | 是正 |
+| --- | --- | --- |
+| 検算の「独立した経路」が過大（定数の算術・恒等式・同じ不等式の数値解を含む） | Medium | 各行に種類（`kind`）を付け、件数を分けて出力・記載した。M5は角の前提を使わない境界の標本と二分法の経路に、M12はXYZを通る経路の3色に替え・足した。M3はIssueの表の5行すべてと照合した（51件→64件） |
+| Phase 2の採否規則が全ての場合を尽くさず、欠陥の定義が無い | Medium | 依頼ごとの欠陥の定義（目標点、dの値と所在、R3・R4では変えたこと自体が欠陥）、依頼ごとの判定不能、全体の判定を上から順の4つの場合にした |
+| DOMの座標の許容差0.5/DPRの根拠が誤り | Medium | DOMはDPRに依らない0.5 CSS px、M15は画素のmaskの根拠に限った |
+| 費用の見込みの出典が対象の外で、近い記録と食い違う | Medium | このworktreeの#1888・#1976の記録から計算し直し、上限12 USD・停止の線10 USDにした |
+| skillsの検索結果の内訳 | Low | 2行が該当、3行が語の誤一致と書いた |
+| 結論3の言い方の矛盾・範囲の広さ | Low | Δは仮想ボディの中心の成分であり、字面のずれには字形・ICF・UAの指標の選び方も効く、と書き直した |
+| TextMetricsの注記の使い方 | Low | 注記の文脈を未確認とし、CanvasとDOMの差は推論と分けた |
+| CをVに含めることが完了の基準からの逸脱 | Low | 実験計画とownerへの問い1にトレードオフを書いた |
+| 新しい測定moduleの置き場所 | Low | shared-harnessへ足す方針にした |
+
+範囲外の気付き（是正はこのPRの範囲外）：評価記録の一覧の#1976の行（「配布物は変えない」）は、ownerの決定による配布の後の状態と合わない（#1963のPhase 0の記録も同じ食い違いを挙げる）。
+
+2回目（是正の差分に限った再確認）：下に追記する。
 
 ## ownerへの問い
 
 **問い：Phase 1以降をどの範囲で進めるか。** 1〜9は、Issue本文の未決事項の表のうちownerが判断する9項目に対応する。推奨案と理由は次のとおり。
 
-1. **初期評価の数理モデル**：推奨は、M1・M2・M5・M7・M9・M10（中心・ink・最短距離・角丸の縮小・文字の縦の中心・仮想ボディ）に限ることである。C07・C14・C15は検算だけで止める。理由：ピル型ボタンの発端に直接つながり、既存決裁と重ならない。
+1. **初期評価の数理モデル**：推奨は、M1・M2・M5・M7・M9・M10（中心・ink・最短距離・角丸の縮小・文字の縦の中心・仮想ボディ）に限ることである。C07・C14・C15は検算だけで止める。理由：ピル型ボタンの発端に直接つながり、既存決裁と重ならない。あわせて、Phase 3でCをVに含める（Cの寄与を分けない）ことを推奨する。理由：計算の式だけを渡す条件と、評価器を使える条件を分けると、条件の数と試行が倍になる。Cを分けて測ることを選ぶ場合は、Phase 3の試行数と費用が増える。
 2. **試験のブラウザー・書体**：推奨は、`asc-1807-tools:1`のChromium 131とimageの中の書体（Phase 1でhashを記録）である。Firefox・WebKitは、無ければ省いた理由を残す。理由：依存の導入と外部通信が要らない。
-3. **数値の許容差**：推奨は、DOMの座標で0.5/DPR CSS px、画素で1 device px、数式の単体は1e-6とすることである。Phase 1の反例で妥当性を確かめてから固定する。
+3. **数値の許容差**：推奨は、DOMの座標でDPRに依らず0.5 CSS px、画素のmaskで1 device px、数式の単体は1e-6とすることである。Phase 1の反例で妥当性を確かめてから固定する。
 4. **知覚評価の方法**：推奨は、Phase 2までは層3を行わないことである。行うときは、Pを補助にせず（#1852）、評価者をその時にownerが決める。
-5. **主要指標・採否条件**：推奨は上の「実験計画の案」のとおりである。Phase 1はE01〜E15の全一致、Phase 2はAの欠陥の頻度（依頼ごとに3試行中2以上が2依頼以上）で次の段を決める。総合点にまとめない。
-6. **試行数・費用上限**：推奨は、Phase 1を0 USD、Phase 2を12試行・上限10 USD・停止の線8 USD（独立レビューは別）とすることである。Phase 3の試行数と上限は、Phase 2の後に改めて問う。
+5. **主要指標・採否条件**：推奨は上の「実験計画の案」のとおりである。Phase 1はE01〜E15の全一致、Phase 2は、上の依頼ごとの欠陥の定義と、全体の判定の4つの場合で次の段を決める。総合点にまとめない。
+6. **試行数・費用上限**：推奨は、Phase 1を0 USD、Phase 2を12試行・上限12 USD・停止の線10 USD（独立レビューは別）とすることである。Phase 3の試行数と上限は、Phase 2の後に改めて問う。
 7. **外部通信・依存導入**：推奨は、Phase 1でlocalの`asc-1807-tools:1`を`--network none`で起動する許可だけを求めることである。新しい依存の導入と外部通信はしない。
 8. **ASCへの反映範囲**：推奨は、今は判断しないことである。Phase 3で効果が示された場合だけ、`contracts-and-ui.md`への最小の追記（数式ではなく、計算後の形と描画の範囲で確かめるという1文と、referenceへの数式）を改めて問う。
 9. **品質ゲートへの反映**：推奨は、反映しないことである。理由：未校正の指標をゲートにしない（Issueの禁止）。
