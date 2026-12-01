@@ -1,0 +1,11 @@
+{"ledgerId":"03d9058a-96fd-4e12-8a68-20be53d4af14","createdAt":"2026-12-01T20:54:38.492Z"}
+{"id":"8e4029b1-91d6-48b0-80e9-ef2cf8e026b3","seq":0,"trial":"R-probe-1","reservedUsd":0.6,"at":"2026-12-01T20:56:13.410Z"}
+{"id":"8e4029b1-91d6-48b0-80e9-ef2cf8e026b3","trial":"R-probe-1","costUsd":0.2621042,"exit":0,"traceSha256":"e31e093edb192ca9b28ed0e9e84537cf9f2299b6277d4c3414926a63af88adf7","metaSha256":"6cca5d44504e8770afd93844c50679d802af6c91123def4d97b0f6de193ae170","at":"2026-12-01T20:59:31.782Z"}
+{"id":"98fb136f-bdb6-4f24-b4f2-0e0de4048b02","seq":1,"trial":"R-c05-1","reservedUsd":0.5,"at":"2026-12-01T21:01:29.014Z"}
+{"id":"98fb136f-bdb6-4f24-b4f2-0e0de4048b02","trial":"R-c05-1","costUsd":0.1517808,"exit":0,"traceSha256":"a7170a4a5818c9f6b6ca6aabcb0575f7a1e3e058558da9552f34b60659249722","metaSha256":"3c7489934e021daa7605f2f3868c38ed926fd91048062d361b03264af72787c5","at":"2026-12-01T21:02:54.678Z"}
+{"id":"dc6c47d4-ae28-411e-9c2f-818041a1c7c0","seq":2,"trial":"R-c05-2","reservedUsd":0.5,"at":"2026-12-01T21:03:01.399Z"}
+{"id":"dc6c47d4-ae28-411e-9c2f-818041a1c7c0","trial":"R-c05-2","costUsd":0.15816639999999998,"exit":0,"traceSha256":"fc625cce730a6b8001e5791b7bc265bb51c6b39bf907feac93bc366e1d426331","metaSha256":"2a870817fd85e7d66d2530d965b881c01e4dc49a40c1a5de4bc2e9ed48913535","at":"2026-12-01T21:04:23.151Z"}
+{"id":"3025d64c-711d-43cd-a2f8-e791b5524729","seq":3,"trial":"R-c05-3","reservedUsd":0.5,"at":"2026-12-01T21:04:27.535Z"}
+{"id":"3025d64c-711d-43cd-a2f8-e791b5524729","trial":"R-c05-3","costUsd":0.1331605,"exit":0,"traceSha256":"653342ada3ebd975b45f861b389d423c6c824025b69cfa266e4d85f047cea796","metaSha256":"6badeb2a00bb76e7dbdda6182861a9f0615dfcd1889f15516da56b470faf5c2c","at":"2026-12-01T21:05:36.786Z"}
+{"id":"637e8faf-91e6-4240-88a1-86855a067ed7","seq":4,"trial":"R-c05-4","reservedUsd":0.5,"at":"2026-12-01T21:05:42.410Z"}
+{"id":"637e8faf-91e6-4240-88a1-86855a067ed7","trial":"R-c05-4","costUsd":0.17064130000000002,"exit":0,"traceSha256":"c9e2f34c6c27af5a75f68e2a73fc7832567147ceef3d9bae2c988244d18d20cd","metaSha256":"4d940a7384dceb4a1b6b769f4e47aef08267f2635bcbe1a32970605a4395a17b","at":"2026-12-01T21:06:58.353Z"}

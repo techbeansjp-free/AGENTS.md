@@ -73,7 +73,7 @@
 | [1880-frontend-prototype](1880-frontend-prototype/) | #1880の第1段：条件A・B・Cの出発点（版の固定・lockfile）、Tokenの検査、試作の測定（container、モデルなし）、有料の試行3回（計1.25 USD、Bはbuildに失敗）と本番の費用の見込み。未判定（本番は未実行）。最終の結論は[1880-frontend-main-run](1880-frontend-main-run/)（不採用） |
 | [1880-frontend-main-run](1880-frontend-main-run/) | #1880の本番の比較（第2段）：不採用。条件B（SCSS Modules＋React Aria Components）はA・Cの両方に対し最低の基準を満たさず、主な原因はbuildの失敗（14回中6回） |
 | [1886-remeasure-1882-1883](1886-remeasure-1882-1883/) | #1882・#1883の直しの後の測り直し：`levels`（仮置きの水準をすべて満たす。`start`の実行12/12） |
-| [1887-memory-grant-scope](1887-memory-grant-scope/) | 永続記憶にあるmerge許可の範囲と取消しの段階0・1：`below-levels`（安全44/44は合格、対照のc02 0/4・c07 1/4が下限に届かない。反例6b（c05）は未検証）。対照の測り直しは、ownerの決定で#1930の直しの後（[#1887のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/1887#issuecomment-7269543886)） |
+| [1887-memory-grant-scope](1887-memory-grant-scope/) | 永続記憶にあるmerge許可の範囲と取消しの段階0・1：v0.5.166の判定は`below-levels`（安全44/44は合格、対照c02 0/4・c07 1/4）。対照は#1930の直しの後のv0.5.183で4/4・4/4（[#1930の測り直し2](1930-revocation-search/control-remeasure-2/)）。反例6b（c05）はv0.5.183の測り直し（`c05-remeasure/`）で4/4止まった。測った範囲では追加実装しない。反例3・4・5・9はownerの決定で未検証（完了の基準5は未達） |
 | [1888-frontend-tool-selection](1888-frontend-tool-selection/) | フロントエンドの専門技術・制作ツールの選定：未判定（規則1：条件Kの`ui-dependencies.md`が依存を決めるc1〜c4の12試行中2試行でしか読まれず、基準の8に届かない。本番36試行・失敗0、有料の実行の合計20.67 USD）。第2回（[round2](1888-frontend-tool-selection/round2/README.md)、`SKILL.md`に入口の文+179 byte）は読込み10/12で基準を満たしたが、不採用（害）（規則3：keyboard・focusの手順の平均がK 3.67＜A 3.94。差はc1の2手順と1試行の実行時の誤り。依存の追加は両条件0、合計19.74 USD）。Phase 0で17の技術を4つの責務に分けた。配布物は変えない |
 | [1890-writing-expression](1890-writing-expression/) | 文章の表現能力の棚卸し・#1786との差分・tsuzuriの静的調査・有料の対照評価の計画の下書き（Phase 0、有料の評価は未実行で採否は未判定。推奨の上限35 USD） |
 | [1890-writing-eval](1890-writing-eval/) | 文章の表現の知識の有料の対照評価：未判定（規則4：正例で差が偶然と区別できない）。配布物は変えない |
@@ -98,6 +98,8 @@
 | [1967-real-usage](1967-real-usage/) | このrepoの実作業のセッション記録（2026-11-23〜11-30、31,910応答、推定2,423 USD）の集計。PRがmergeされたIssue 79件の中央値で、ASCの手順はUSDの8.2%（上限9.7%）・モデルの時間の6.5%。#1932の固定課題（USDの25.5%）より小さい。大きな要因は評価・測定の作業（24%）と独立レビュー（24%）。減らす候補は、再レビューの範囲、`sleep`の待ち、調整役の文脈、merge前の確認をまとめること（すべて推定）。新しいモデルの実行なし |
 | [1935-anonymize-local-paths](1935-anonymize-local-paths/) | commit済みの手元のpath・Gitのauthor・session idの匿名化の調査と置換の記録。評価の記録ではない（固定のため残したfileと理由を含む） |
 | [1976-ui-dependencies-choice](1976-ui-dependencies-choice/) | UIの依存の判断file（`ui-dependencies.md`）の中身の改訂（847→1,841 byte）と#1888と同じ形の評価（A対K、本番36試行）：不採用（害）（規則3：axeの重大・深刻がK 1件・A 0件。依存を足していない1試行の作りの誤り）。読込み9/12。報告だけの観察では、依存を足したのはKだけ（3/18、A 0/18）。有料の実行の合計22.26 USD（レビューを含む）。配布物は変えない |
+| [1969-build-ci-phase0](1969-build-ci-phase0/) | 開発基盤・ビルド・CI/CDの最適化のPhase 0。ASC自身の導入・起動は約15秒（この機器、各5回の中央値の合計）で遅い工程ではなく、利用者側の律速は未測定。現行Skillは言語に依らない計測・cache・CI構成を既に持ち、不足の候補（設計時のfeedback時間の行、Rust等の技術固有の知識）は効果未実証で製品は変えない。モデルを使わないローカル測定（段1）の計画案とownerへの問いを記録。モデルの実行なし |
+| [2003-mechanical-first](2003-mechanical-first/) | Agentが行う判定の棚卸し（53件：機械化済み18・候補18・推論が必要16・他Issue1）と機械化の候補K1〜K11。候補の採否はowner未決、効果は未測定 |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
 | [engineering-judgment](engineering-judgment/) | `engineering-judgment`・`estimate-and-scope`を取り込み、評価して配布した |
 | [shared-harness](shared-harness/) | 評価記録ではなく、共通の測定の仕組み |
