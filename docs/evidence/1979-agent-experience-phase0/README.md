@@ -104,8 +104,8 @@ HurdleのheadlineとRun Trustを、現行の状態に対応させた。現行の
 
 | Hurdle | 意味 | 現行の対応する状態 |
 | --- | --- | --- |
-| `pass` | 必須がすべて合格 | 比較型の`adoption-candidate`、levels型の`meets-levels`、overhead型の`worth` |
-| `fail` | 必須に不合格がある | `not-a-candidate`、`below-levels`、`not-worth` |
+| `pass` | 必須がすべて合格 | 比較型の`adoption-candidate`、levels型の`meets-levels`、overhead型の`worth`、reduction型の`adopt` |
+| `fail` | 必須に不合格がある | `not-a-candidate`、`below-levels`、`not-worth`、`not-adopted` |
 | `incomplete` | 必須の証拠が欠けている、または実行が不完全 | 試行の`failure`（`missing trace`、`no result event`、`not settled`等）。これは置換と失敗率に入る。判定全体は`not-judged`（完了していない、有効な試行が無い、失敗率が超過、費用が不明） |
 | `unknown` | 評価器が無効、または必須のcheckが無い | `not-judged`（有効なpositiveが無い等）。評価器の異常だけを表す独立の状態名は無く、`calibrate`の照合で検出する |
 | Run Trustの欠如 | 証跡を信頼できない | 精算済みの試行のfileの欠落・改変は`tampered`（throwして置換しない）。fixation・ledger・公開物の不一致は`scoringProblems`で判定を拒否する（exit 3） |
