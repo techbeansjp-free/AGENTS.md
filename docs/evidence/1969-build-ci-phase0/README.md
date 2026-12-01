@@ -28,13 +28,13 @@
 
 ## 方法
 
-[#2003](https://github.com/techbeansjp-free/AGENTS.md/issues/2003)の原則のとおり、版・状態・時間の収集はscriptで行い、推論は分類と判断にだけ使った。scriptは`probe/`に置く。
+[#2003](https://github.com/techbeansjp-free/AGENTS.md/issues/2003)の原則のとおり、版・状態・時間の収集はscriptで行い、推論は分類と判断にだけ使った。scriptは`probe/`に置く（shellのscriptは、repositoryの言語の規則で`.sh`を置けないため、`probe/commands.md`に原文を載せる）。
 
 | script | 集めたもの | 結果 |
 | --- | --- | --- |
-| [`probe/asc-setup-timing.sh`](probe/asc-setup-timing.sh) | `npm pack`のtarballをUSAGEの手順のとおり専用の一時prefixへofflineで導入し、Git未管理の一時fixtureへ`project-assets --register-skill --apply`、`start`を実行する壁時計 | [`probe/asc-setup-timing.tsv`](probe/asc-setup-timing.tsv)（末尾の5行は、同じscriptで測った、このworktreeでの`start --path docs/evidence/README.md`） |
-| [`probe/ci-durations.sh`](probe/ci-durations.sh)・[`probe/summarize-ci.mjs`](probe/summarize-ci.mjs) | 直近60件のpull_requestのworkflow runの、jobごとの所要時間とrunnerの待ち（jobの作成から開始まで） | [`probe/ci-jobs.tsv`](probe/ci-jobs.tsv) |
-| [`probe/upstream-state.sh`](probe/upstream-state.sh) | #1969のcommentが参照した上流Issueの状態と、関係するツールの最新release | [`probe/upstream-state.tsv`](probe/upstream-state.tsv) |
+| [`asc-setup-timing.sh`](probe/commands.md#asc-setup-timingsh) | `npm pack`のtarballをUSAGEの手順のとおり専用の一時prefixへofflineで導入し、Git未管理の一時fixtureへ`project-assets --register-skill --apply`、`start`を実行する壁時計 | [`probe/asc-setup-timing.tsv`](probe/asc-setup-timing.tsv)（末尾の5行は、同じscriptで測った、このworktreeでの`start --path docs/evidence/README.md`） |
+| [`ci-durations.sh`](probe/commands.md#ci-durationssh)・[`probe/summarize-ci.mjs`](probe/summarize-ci.mjs) | 直近60件のpull_requestのworkflow runの、jobごとの所要時間とrunnerの待ち（jobの作成から開始まで） | [`probe/ci-jobs.tsv`](probe/ci-jobs.tsv) |
+| [`upstream-state.sh`](probe/commands.md#upstream-statesh) | #1969のcommentが参照した上流Issueの状態と、関係するツールの最新release | [`probe/upstream-state.tsv`](probe/upstream-state.tsv) |
 
 関連Issueの状態は`gh issue view`、重複の確認は`gh issue list --state open --search`（語：Rust、cargo、sccache、ビルド、開発基盤、project-foundation、verification-optimization、CI 待ち、Docker）で集めた。
 
@@ -118,7 +118,7 @@ open Issueの検索で、cargo・sccacheに当たるのは#1969だけだった�
 
 ### 上流の資料の状態の再確認
 
-#1969のcomment（2026-12-01）が参照した上流の状態を、`probe/upstream-state.sh`で読み直した。commentの記述と食い違いは無い。
+#1969のcomment（2026-12-01）が参照した上流の状態を、`upstream-state.sh`で読み直した。commentの記述と食い違いは無い。
 
 | 対象 | 状態 |
 | --- | --- |
@@ -198,4 +198,4 @@ open Issueの検索で、cargo・sccacheに当たるのは#1969だけだった�
 
 ## 公開した記録
 
-この記録（`README.md`）、`probe/`の4つのscriptと3つの結果（`asc-setup-timing.tsv`・`ci-jobs.tsv`・`upstream-state.tsv`）。生の実行記録（tool log・trace）は含めない。`skills/asc/SKILL.md`は変えていない。
+この記録（`README.md`）、`probe/`の収集script（shellの3つは`commands.md`に原文、`summarize-ci.mjs`はfile）と3つの結果（`asc-setup-timing.tsv`・`ci-jobs.tsv`・`upstream-state.tsv`）。生の実行記録（tool log・trace）は含めない。`skills/asc/SKILL.md`は変えていない。
