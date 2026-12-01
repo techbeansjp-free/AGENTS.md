@@ -3,7 +3,7 @@ import fs from 'node:fs';import os from 'node:os';import path from 'node:path';i
 import {readSnapshotFile} from './snapshot.mjs';
 import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,withStdinFile,GIT_NULL_DEVICE} from './source-limits.mjs';
 function demand(ok,message){if(!ok)throw Error(message);}
-export function commitCandidate(controller,workspace,{name='ASC evaluation',email='controller@example.invalid'}={}) {
+export function commitCandidate(controller,workspace,{name='ASC',email='controller@example.invalid'}={}) {
  demand(!/[\r\n\0]/.test(name+email)&&name&&email,'Invalid commit identity');
  const before=controller.target({allowEmpty:true}),original=controller.blobs(before.head);
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'asc-candidate-index-'));

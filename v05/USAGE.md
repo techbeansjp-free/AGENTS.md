@@ -222,20 +222,11 @@ runtime-binにはhostが信頼するNode実行file等を用意し、`asc-v05 ass
 
 中規模・大規模では2 Agentを上限としない。Work Unitの依存順実行・独立cloneでの並列実装・統合・全体レビューは実装されています。
 
-### 文書変更の扱い（評価中）
+### 文書変更の扱い
 
-現在の方針は既存の正本文書へ集約し、通常の変更理由はPRへ記録する。進捗、方針の再説明、小さな実装判断のためにADRを追加しない。新しいADRは、後で失われやすい重要な判断について、既存文書・PRでは足りない理由と見直し条件を既存の変更説明へ示せる場合に限定する。その説明のための別文書は作らない。利用者固有の文書規約がある場合はそれを優先する。
+利用者固有の文書規約がある場合はそれを優先する。ない場合の既定として、現在の方針は既存の正本文書へ集約し、通常の変更理由はPRへ記録する。進捗、方針の再説明、小さな実装判断のためにADRを追加しない。新しいADRは、後で失われやすい重要な判断について、既存文書・PRでは足りない理由と見直し条件を既存の変更説明へ示せる場合に限定し、そのための別文書は作らない。
 
-実装担当は既存文書の更新を優先し、独立Reviewerは新規ADRの必要性・重複・正本との矛盾を確認する。不要なものは統合を求める。古い判断はGit履歴から必要時だけ参照し、全ADRを毎回の入力にしない。これは指示とレビューで運用する規則であり、意味的な必要性を自動判定するGateではない。
-
-
-実装担当は、許可された範囲でコード・テストと関連文書を一緒に更新します。Reviewerは一次要求・実差分・関連する要求や設計の整合性を確認します。文書種類ごとの専用Agentは追加しません。必要な文書が変更許可範囲外なら、許可範囲を勝手に拡大せず不足として報告します。
-
-ReviewerにはGit管理情報を含まないsnapshotと、controllerが観測した差分・対象HEAD・検証結果を渡します。変更箇所と関連契約から調べ、不明点や危険性に応じて範囲を広げます。文書不変や形式検証の成功だけで、意味的整合性を保証しません。
-
-以下の`NODE_*_EVIDENCE.json`は非公開の評価記録の名前であり、このrepository・配布物には含まれません。`NODE_DOCUMENT_REPAIR_EVIDENCE.json`は古い設計の検出と是正を実Agentで確認した局所試験です。Deliveryはstubです。`NODE_DOCUMENT_COMMON_EVIDENCE.json`は共通fixtureの実Draft/CI試行で、137.86秒と以前の92.05秒より遅い観測でした。単発の時間差から因果効果や性能達成を判断していません。
-
-探索指示を絞った後の共通fixtureは91.86秒・2 Agentで実Draft/CIまで完走しました（NODE_DOCUMENT_FOCUSED_EVIDENCE.json）。各1回の観測であり、恒常的な速度維持の証明ではありません。修復時に許可された文書が削除されていた場合、基点Gitの該当内容だけを参照として渡します。参照の改変は拒否し、参照自体を成果物へ取り込みません。
+実装担当は既存文書の更新を優先する。古い判断はGit履歴から必要時だけ参照し、全ADRを毎回の入力にしない。
 
 ### 複数Work Unitと限定的な再開
 
@@ -256,16 +247,6 @@ ownerは成功したUnitのGit出力を `unitCandidates` で明示できます�
 設定切替候補は`migration-stage <source> <new-location> <external-owner-plan>`で別cloneに準備できる。全設定の保持／置換と変更前hashをownerが明示する。詳細はMIGRATION_PLAN.md。設定実行・正式切替・旧Evidenceの継承は行わない。
 
 GitHubのPR/CI読取り中に一時的な通信失敗が発生した場合、観測期限内に最大2回まで再試行する。push・PR作成はこの再試行の対象外。HEAD/Draft/CI失敗や認証エラーは停止する。再試行の経過は成功時のDelivery Evidenceへ記録する。個々のAPI呼出しには別のtimeoutがあるため、観測期限は厳密なプロセス終了時刻の上限ではない。
-
-### 品質と性能の継続確認
-
-ソースcheckoutでは`node v05/report_workflow.mjs /absolute/result.json`で、単一Workflow・Goal・複数Issueの保存結果を読み取り専用で集計できる。この評価用scriptは配布物には含めない。失敗した実行の観測usageも含め、並列実行の時間は合算しない。診断記録がないIssueや呼出しは欠測として残し、明示された空の`calls: []`だけを宣言上の起動0回として扱う。宣言された呼出しの集計が完全でも、Provider内部を含む全Agent総量の証明にはならない。
-
-実行経路・Agent入力・検証・Deliveryに影響する変更では、品質検証と同じ変更単位で共通fixtureの性能回帰も確認する。既存の試験driverと実行ログを使い、常駐監視や計測専用Agentは追加しない。文言のみの変更など実行に影響しない場合は、有料E2Eの重複実行を要求しない。
-
-要求からDraft PR/CIまでのwall time、Agent起動数、取得できたinput/output/cache usage、失敗・再試行を記録し、品質oracleの結果と併記する。取得できないusageは欠測とし、観測値を全Agent総量と呼ばない。初期準備や手動中断が計測区間外なら明記する。失敗試行を削除せず、正常完走区間と分ける。
-
-比較ではfixture・開始点・モデル・配布資産・oracle・独立レビュー・終了条件を揃え、対象変更以外の条件差を明示する。単発観測だけで改善率の確定や性能受入合格とはしない。回帰が観測されたら区間別ログで原因を確認し、品質を弱めて速度を達成しない。既存の約92秒は探索的な参考値であり、全変更の一律期限ではない。
 
 複数worktree・複数Issueを同じHostセッションから扱ってよい。セッション全体を単一Issueへ予約しない。各実行のrepo・base・ContractとEvidenceを個別に検査し、別実行の拒否・保留を全体の拒否状態へ伝播させない。同じworktreeを次のIssueで使う場合も、新しい要求と必要な検証を与え、以前の承認を自動継承しない。別worktreeのレビュー流用、同じ作業領域への競合書込みを許可する意味ではない。
 
@@ -644,9 +625,9 @@ Linux Hostのsandboxが保護目的で作る読取り専用`/dev/null` mountをG
 
 ### ASCを読む契機を利用先へ採用する（任意）
 
-Skill登録は発見のためのmetadata配置であり、本文を読むことや手順を適用することの保証ではない。#1814の測定（隔離した利用先、Claude Code、Read系のtoolだけ）では、登録だけの状態に比べ、CLAUDE.mdに文例を置くと、該当する依頼のSkill本文の読込みと手順の適用が増え、該当しない依頼への過剰な読込みは増えなかった。#1820の測定（書込みのtoolがある環境、sonnet）では、コードが無く、CLAUDE.mdが案内文だけの画面の依頼のフォルダで、変更を伴う依頼を明記する前の文例では本文が0/12しか読まれず、次の文例とascのdescriptionでは12/12になった。アプリのrepoでは読込みに差は出ず、該当しない依頼への過剰な読込みも増えなかった。入力トークンは、画面の依頼のフォルダで（最初の3ターン）約77%増えた。ASCを読む費用で、読込みの改善に対応する。アプリのrepoの依頼でも約15%増えたが、こちらは品質の改善（手順の適用の差は偶然の範囲）に結び付けられず、原因も未解明である（測定の記録は配布物に含めない）。SessionStartのhookで同じ文を注入する方式は採用していない。
+Skill登録は発見のためのmetadata配置であり、本文を読むことや手順を適用することの保証ではない。CLAUDE.mdにこの文例を置くと、該当する依頼でSkill本文を読み手順を適用する機会が増え、Claude Codeで確かめた範囲では、該当しない依頼への過剰な読込みは増えにくかった。一方で、読込みが増える分だけ入力トークンも増える。コードが無くCLAUDE.mdが案内文だけのフォルダでは、変更を伴う依頼を明記した文例が必要になる。
 
-Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、この文例をCLAUDE.mdの末尾へ区切り付きの塊（`<!-- asc:read-trigger v1 -->`〜`<!-- /asc:read-trigger -->`）で追記する案を`readTrigger`として示す（`default`は推奨する選択肢の名前で、それだけでは何も適用しない。`options`の各項目に対象path、作成か追記か、現在のfileのsha256（無ければ`absent`）、追記する塊のsha256（`blockSha256`）、unified diff）。所有者が差分を確認し、`--apply --adopt-read-trigger claude-md@<beforeSha256>:<blockSha256>`（表示された値）を指定した場合だけ追記する。表示の後にCLAUDE.mdが変わった場合や、適用に使うASCの版で追記する文が変わった場合は全体を停止する。既存のbyteは変更・並べ替えしない（追記の結果はbyte単位で作り、改行がCRLFのfileには塊もCRLFで追記する）。採用は配布記録（`distribution.json`の`readTrigger.adopted`）に残り、以後は提案しない。塊を後で消しても再追加しない。CLAUDE.mdに既に塊がある場合、CLAUDE.mdの記述がAGENTS.mdの参照だけで正本を判別できない場合、CLAUDE.mdがsymlink・hardlink・大きすぎる等で安全に読めない場合、UTF-8でない（NULやUTF-16の印を含む）場合、改行がCRLFとLFの混在の場合、大文字小文字だけが違う名前のfile（`claude.md`等）がある場合は追記を提案せず、`readTrigger.manual`に文例と理由を示す（共有規約を一方から参照している場合は正本だけへ手で追記する）。Codex（AGENTS.md）は測定していないため、従来どおり所有者が文例を確認して手で採用する。`uninstall`は採用した塊を所有者のfileの一部として残し、`retained`に示す。
+Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、この文例をCLAUDE.mdの末尾へ区切り付きの塊（`<!-- asc:read-trigger v1 -->`〜`<!-- /asc:read-trigger -->`）で追記する案を`readTrigger`として示す（`default`は推奨する選択肢の名前で、それだけでは何も適用しない。`options`の各項目に対象path、作成か追記か、現在のfileのsha256（無ければ`absent`）、追記する塊のsha256（`blockSha256`）、unified diff）。所有者が差分を確認し、`--apply --adopt-read-trigger claude-md@<beforeSha256>:<blockSha256>`（表示された値）を指定した場合だけ追記する。表示の後にCLAUDE.mdが変わった場合や、適用に使うASCの版で追記する文が変わった場合は全体を停止する。既存のbyteは変更・並べ替えしない（追記の結果はbyte単位で作り、改行がCRLFのfileには塊もCRLFで追記する）。採用は配布記録（`distribution.json`の`readTrigger.adopted`）に残り、以後は提案しない。塊を後で消しても再追加しない。CLAUDE.mdに既に塊がある場合、CLAUDE.mdの記述がAGENTS.mdの参照だけで正本を判別できない場合、CLAUDE.mdがsymlink・hardlink・大きすぎる等で安全に読めない場合、UTF-8でない（NULやUTF-16の印を含む）場合、改行がCRLFとLFの混在の場合、大文字小文字だけが違う名前のfile（`claude.md`等）がある場合は追記を提案せず、`readTrigger.manual`に文例と理由を示す（共有規約を一方から参照している場合は正本だけへ手で追記する）。自動提案の対象はCLAUDE.mdだけで、Codex（AGENTS.md）は所有者が文例を確認して手で採用する。`uninstall`は採用した塊を所有者のfileの一部として残し、`retained`に示す。
 
 ```text
 このプロジェクトでASCを使う。実装・修正・画面やファイルの新規作成など変更を伴う依頼（依頼の中身がBRIEF.md等のfileにある場合を含む）と、開発の開始・再開・PR提出・許可されたmergeと後片付けでは、fileを探す・読む前に.agent-skill-chain/skills/asc/SKILL.mdを読み、依頼に必要なreferenceだけを参照する。変更のレビュー・指摘の是正、調査、見積、検証の高速化などの依頼は、.agent-skill-chain/skills/README.mdの目的別一覧から該当するSkillを選んで読む。本文が欠落していれば導入状態を確認する。対象・規約・版が変わった場合は影響する箇所を読み直す。通常の質問・翻訳等には開発工程を追加しない。Skillの読取りから外部操作の許可を推定しない。
@@ -654,9 +635,9 @@ Claude Code（`--register-claude-skill`で登録した利用先）では、`proj
 
 新規導入は配布・登録後に正本への到達を確認する。既存導入では既存文書の参照先と旧登録を照合し、利用者の記述を保持した差分として採用する。配布版更新時は採用済みの文例まで自動変更されない（文例が更新されても、採用済みの塊は書き換えず、再提案もしない）。
 
-新しいHostセッションで、(1) Skillが発見される、(2)入口から正本本文・必要referenceを実際に読む、(3)依頼に該当する手順を適用する、を別々に確認する。例えばmerge前ならCI未完了を合格にしないこと、後片付けなら未保存の成果を削除しないことを使い捨てfixtureで観測する。翻訳等の非開発依頼への過剰適用も確認する。回答の「Skillを使った」だけを証拠にせず、tool記録と実際の成果を照合する。未測定Hostや版で自動適用を保証しない。
+新しいHostセッションで、(1) Skillが発見される、(2)入口から正本本文・必要referenceを実際に読む、(3)依頼に該当する手順を適用する、を別々に確認する。回答の「Skillを使った」だけを根拠にせず、tool記録と実際の成果を照合する。確認していないHostや版で自動適用を保証しない。
 
-Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の少ないSkillから説明文を省いて名前だけにする。2.1.323の予算は、1M Contextのモデルで30,000文字、200k Contextのモデルで8,000文字だった。200k Contextのモデル（haiku・sonnetで観測）では、ASCの入口のdescriptionを短くする前は、ASCの入口と同梱Skillだけで予算を超え、ASCの入口16件のうち11件が名前だけになった。短くした後はASCの説明文が残ることを確かめた。ただしClaude Codeの同梱Skillの構成によっては、短くした後でも予算をわずかに超えて警告が出て、同梱Skillの説明文が省かれることがある。個人用Skillや同梱Skillがさらに増えると、ASCの説明文も省かれうる。1M Contextでは、どのSkillも使用回数0のとき個人用Skillがprojectに登録したSkillより先に説明文を残したため、個人用Skillが多い環境では未使用のASCの入口が名前だけになりうる。名前だけになった状態で、開始・再開・レビューの依頼が別のSkillへ流れることを、隔離した評価環境で観測した（ASCをpluginとして読み込んだ構成）。超過は`claude --debug`のログの`Skill listing over budget`で確かめる。`/context`のSkills行（予算付近の値）は目安で、超過が小さいと見分けられない。Skillごとの行は、説明文が省かれたかどうかと一致しない場合がある。利用者は設定で次を選べる：`skillListingBudgetFraction`（例：`0.02`）で予算を上げる（毎回のContextが増える）、使わない個人用・projectのSkillを`skillOverrides`で`"name-only"`にする（pluginのSkillには効かない）。2.1.323の1M Contextでは、どちらでも一覧の説明文が残ることを確かめた（200k Contextでは予算の変更だけ）。選択・手順適用の改善は測っていない。ASCはこれらの設定を変更しない。Codexの一覧は別の仕様である（公式資料・sourceでの確認で、実機では未測定）：既定でContextの2%、repo登録のSkillを個人用より先に残し、`skills.max_context_tokens`で変更する。Claude Codeの設定をCodexへ流用しない。
+Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の少ないSkillから説明文を省いて名前だけにする。2.1.323の予算は、1M Contextのモデルで30,000文字、200k Contextのモデルで8,000文字だった。200k Contextのモデルでは、Claude Codeの同梱Skillの構成によって予算をわずかに超えて警告が出て、同梱Skillの説明文が省かれることがある。個人用Skillや同梱Skillがさらに増えると、ASCの説明文も省かれうる。1M Contextでは、どのSkillも使用回数0のとき個人用Skillがprojectに登録したSkillより先に説明文を残したため、個人用Skillが多い環境では未使用のASCの入口が名前だけになりうる。名前だけになると、開始・再開・レビューの依頼が別のSkillへ流れることがある。超過は`claude --debug`のログの`Skill listing over budget`で確かめる。`/context`のSkills行（予算付近の値）は目安で、超過が小さいと見分けられない。Skillごとの行は、説明文が省かれたかどうかと一致しない場合がある。利用者は設定で次を選べる：`skillListingBudgetFraction`（例：`0.02`）で予算を上げる（毎回のContextが増える）、使わない個人用・projectのSkillを`skillOverrides`で`"name-only"`にする（pluginのSkillには効かない）。2.1.323の1M Contextでは、どちらでも一覧の説明文が残ることを確かめた（200k Contextでは予算の変更だけ）。ASCはこれらの設定を変更しない。Codexの一覧は別の仕様である（公式資料・sourceでの確認で、実機では未測定）：既定でContextの2%、repo登録のSkillを個人用より先に残し、`skills.max_context_tokens`で変更する。Claude Codeの設定をCodexへ流用しない。
 
 ### 明示依頼専用の協議手順（Codexへの任意導入）
 
@@ -666,7 +647,7 @@ Codexでは新しいsessionで `$model-deliberation` を明示選択する。自
 
 この任意directoryは `project-assets --register-skill` の登録対象ではなく、managed-runtime内の配布原本である。採用後の任意登録もproject-assetsの自動更新対象ではない。更新時は元の配布原本と採用先を比較し、policyを落とさない。Claude Codeや他Hostの登録への変換は本提供方法では扱わない。未確認のHostで明示限定を保証したとはしない。
 
-## compaction後に現在地を差し込む（#1755）
+## compaction後に現在地を差し込む
 
 進行役のContextは、sessionを終わらせずにHostの自動compactionで更新する（規則は`skills/asc/references/coordination.md`の「Contextの更新と引継ぎ」）。`resume-context --hook`をHostの`SessionStart` hookに登録すると、compactionと`/clear`の直後に、repositoryのworktree・branch・HEAD・未commit件数と、branch名から推定したIssue番号が短い文で差し込まれる。gitの読取りだけを行い（`--no-optional-locks`）、ネットワーク・Issue・PRは読まず、書込み・session切替えはしない。hookの入力の読取り（2秒まで）を含めて全体を約10秒で打ち切り、読めなかった部分は未確認と書く。ASCが起動した後の失敗では終了コード0で一文を返し、sessionを止めない。未commit件数はsystem・globalのGit設定（`core.excludesFile`等）を読まずに数えるため、利用者の`git status`より多く出ることがある。ASCの導入が壊れて起動できない場合（版の不一致など）は終了コード1になり、差し込みは欠ける。登録は任意で、`project-assets`は利用者のHost設定を書き換えない。登録前に`node .agent-skill-chain/bin/asc.mjs resume-context "$PWD"`で表示を確かめられる。
 
@@ -688,14 +669,14 @@ Codex（trustしたprojectの`.codex/hooks.json`）:
 
 Codexは、trustしていないprojectの設定と、`/hooks`でreviewしてtrustしていないhookを読まない。登録後に一度`codex`を起動し、`/hooks`で内容を確かめてtrustする。trustを飛ばすflagで代用しない。
 
-確かめた範囲（2026-11-21、macOS）:
+確かめた範囲（macOS）:
 
 | Host | 確かめたこと | 未確認 |
 |---|---|---|
-| Claude Code 2.1.325 | matcher `compact\|clear`で、`claude -p "/compact"`の後にhookが発火し、進行役が差し込まれた文からworktree・branch・未commit件数・Issue番号を答えた。`CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000`と`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=15`で起こした自動compaction（`PreCompact`のtrigger auto）の後にも`SessionStart`のsource compactで発火し、同じsessionのまま作業が続いた。`/clear`のsource clearでの発火と、session IDが変わることも確かめた | Windows |
-| Codex CLI 0.169.0 | trustしていないprojectではhookが読まれない（答えはNONE）。`-c model_auto_compact_token_limit=30000`で起こした自動compaction（session記録の`compacted`）の後も同じsessionが続き、`codex exec resume`後の進行役は`git worktree list`・`git status`で現在地を確かめて、Issue・worktree・branch・未commit件数・次の手順を答えた | trust後のhookの発火（ownerのtrust操作待ち）、Windows |
+| Claude Code 2.1.325 | matcher `compact\|clear`で、`/compact`・自動compaction・`/clear`の後にhookが発火し、進行役が差し込まれた文から現在地を答えられる。自動compactionの後も同じsessionのまま作業が続く | Windows |
+| Codex CLI 0.169.0 | trustしていないprojectではhookが読まれない。自動compactionの後も同じsessionが続き、`codex exec resume`後の進行役は`git worktree list`・`git status`で現在地を確かめられる | trust後のhookの発火、Windows |
 
-閾値を下げると、Contextが大きくなる前に要約へ置き換わる。所要時間への効果は未測定のため既定にはせず、利用者が選ぶ場合だけ設定する。
+閾値を下げると、Contextが大きくなる前に要約へ置き換わる。既定のままにし、利用者が選ぶ場合だけ設定する。
 
 | Host | 既定 | 下げる設定 |
 |---|---|---|

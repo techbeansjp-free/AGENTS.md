@@ -71,7 +71,7 @@ export async function probeNativeSandbox(executable) {
   const observations={positive,negative,hostUnchanged,connections:{positive:positiveConnections,negative:connections-positiveConnections}};
   return {schema:'asc-native-probe/v1',platform:process.platform,modelCalls:0,seconds:(performance.now()-started)/1000,
    passed:probeVerdict(observations),observations,executionAuthorized:false,
-   scope:'Fixed dummy filesystem and loopback probe only; not Agent lifecycle or development E2E acceptance'};
+   scope:'Fixed dummy filesystem and loopback probe only; it does not show that Agent execution works end to end'};
  }finally{
   if(server.listening)await new Promise(resolve=>server.close(resolve));
   fs.rmSync(root,{recursive:true,force:true});

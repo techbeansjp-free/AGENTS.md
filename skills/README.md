@@ -25,14 +25,12 @@
 
 同じ作業に複数が必要な場合も、目的と成果を分けて既存の証拠を共有する。例えば移行では`migration-assurance`が保証の継承を扱い、実測した検証の律速を改善するときだけ`verification-optimization`を追加する。基盤全般のチェック項目を、専門Skillのたびに繰り返さない。
 
-`engineering-judgment`は設計案を選ぶ基準と自己反証を扱い、採用理由・見直し条件を示す。開発思想の全項目を毎回実行するチェックリストではなく、判断が未決の場面に限定する。個人用Skillが持つ会話の好み・本人への助言・個別契約の慣行を、そのままチーム共通の規則にするものではない。基盤の網羅点検は`project-foundation`、技術調査・実証から実装への接続は`research-to-implementation`、変更の独立レビューと是正管理は`review-and-remediation`が扱う。共通の権限・品質契約を追加定義せず、判断に必要なときだけ組み合わせる。
+`engineering-judgment`は設計案を選ぶ基準と自己反証を扱い、採用理由・見直し条件を示す。開発思想の全項目を毎回実行するチェックリストではなく、判断が未決の場面に限定する。基盤の網羅点検は`project-foundation`、技術調査・実証から実装への接続は`research-to-implementation`、変更の独立レビューと是正管理は`review-and-remediation`が扱う。共通の権限・品質契約を追加定義せず、判断に必要なときだけ組み合わせる。
 
 `decision-ownership`は、技術の設計案ではなく、依頼や記録に含まれる業務・優先度・受入の判断を誰が持つかを扱う。判断者・判断材料・仮置き案を出し、判断を代わりに確定しない。確認事項の回答と反映の追跡は`work-coordination`、見積と対応範囲は`estimate-and-scope`が扱う。
 
 `warranty-scope`は、顧客と合意する前に、保証する範囲と瑕疵対応の始まりと終わりの条件を揃える。合意の後に来た依頼をその合意と照らして判定し見積るのは`estimate-and-scope`、保証範囲に限らない未決事項と判断者の整理は`decision-ownership`、開発基盤の先行決定は`project-foundation`が扱う。`project-foundation`は、顧客に納品し合意が必要な案件でだけ`warranty-scope`へ分岐する。自動起動はしない。
 
-配布パッケージにはこの一覧と各Skillの全ファイルを含める。`project-assets --apply`でプロジェクトの`.agent-skill-chain/skills/`へ配置し、Codex用の`--register-skill`で`.agents/skills/`へ、Claude Code用の`--register-claude-skill`で`.claude/skills/`へ全配布Skillの薄い入口を配置する。両方指定できる。入口のdescriptionで選択され、入口の指示に従って共有本文と必要なreferencesを読む。隔離環境にも入口・本文・referencesを一緒に配置する。既存の同名fileや利用者編集は競合として保護する。配置はHostでの認識・実行の証明ではなく、外部操作の許可も与えない。
-
-Skillの採否は、配布の成立と実務上の効果を分けて判断する。ファイル一致・リンク・登録の検査は呼出しや判断品質の証明ではない。同じ課題で有無を比較し、不要な呼出し、成果の正しさ、手間・時間も確認する。実行失敗や欠測は不発火や合格へ変換しない。Skillの中心の手順が評価環境で実行されなかった、または確かめられない場合は、効果なし・不採用ではなく未判定とし、全条件に同じ制限をかけたことを公平の根拠にしない（正本は[技術調査から実装への接続](research-to-implementation/SKILL.md)）。個人版と配布版が同名なら、利用先の登録元と本文を照合してから評価し、異なる版の結果を混ぜない。
+`project-assets --apply`でプロジェクトの`.agent-skill-chain/skills/`へ配置し、Codex用の`--register-skill`で`.agents/skills/`へ、Claude Code用の`--register-claude-skill`で`.claude/skills/`へ全配布Skillの薄い入口を配置する。両方指定できる。入口のdescriptionで選択され、入口の指示に従って共有本文と必要なreferencesを読む。隔離環境にも入口・本文・referencesを一緒に配置する。既存の同名fileや利用者編集は競合として保護する。配置はHostでの認識・実行の証明ではなく、外部操作の許可も与えない。
 
 起票・課題分割を依頼された場合は[tracker起票](tracker-issue-writing/SKILL.md)で決まった本文形式、依頼者の言葉との照合と新しいcontextでの読み手確認、重複・受入・field・作成後照合を扱う。作業調整だけでtracker書込みを始めない。複数モデル協議は通常登録へ含めず、[任意の明示導入](../v05/USAGE.md)へ分離する。

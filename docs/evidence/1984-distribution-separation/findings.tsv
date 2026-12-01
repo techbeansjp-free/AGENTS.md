@@ -1,0 +1,269 @@
+file	line	区分	引用(80字以内)	理由	推奨処置	規則か説明か
+skills/asc/references/implementation.md	7	D5	専用Agentや毎回のシナリオ文書を追加せず、時間・取得できるtokens・手戻りを記録して品質と費用を一緒に評価する。	ASC開発の計測・評価作法(時間・tokens・手戻りの記録と費用評価)が利用者Agentの通常作業への指示として読める	削除（この一文のみ。直前までの入力境界の検証規則は残す）	規則
+skills/asc/references/implementation.md	7	G	専用Agentや毎回のシナリオ文書を追加せず	ASC製品設計上の「機能を足さない」方針。利用者Agentには余計な作業を避ける指示としても働く	要判断: 利用者向けの禁止として残すか、開発側設計メモへ移すか	規則
+skills/asc/references/coordination.md	13	D5	Agent数だけで効率を判定せず、引継ぎ・再読込み・是正も含む時間と取得可能なusageを扱う。	ASC自身の効率評価の作法。利用者のAgentに時間・usageの計測を課すように読める	削除（この文）	規則
+skills/asc/references/coordination.md	13	D5	未取得usageはゼロにせず、cache読取りを費用と同一視しない。	usage集計・費用評価の流儀で、ASC評価の記録作法。利用者の通常作業には不要	削除	規則
+skills/asc/references/coordination.md	17	D1	token数を見て新しいsessionへ切り替える方式は、所要時間が143%になり採用していない（#1737の評価）。	評価結果の数値とIssue番号。経緯であり利用者の判断に不要	経緯だけ削除（「CLIの進行役sessionを終わらせて新しいsessionに任せる方式は採らない。続きを動かす者がいなくなり作業が止まるため」の規則と理由は残す）	説明
+skills/asc/references/coordination.md	21	D1	[利用手順](../../../v05/USAGE.md#compaction後に現在地を差し込む1755)	リンクのanchor末尾に Issue番号1755が入っている(workspace.mdの1730/1861も同様)	言い換え: anchorを番号なしの見出しへ変え、USAGE.md側見出しも同時に直す	説明
+skills/asc/references/coordination.md	23	D1	閾値を下げると更新が早まるが、所要時間への効果は未測定であり、既定にはしない。	ASC側の未実測評価に言及。規則は「閾値は既定のまま」で足りる	経緯だけ削除（「Hostの自動compactionの閾値は既定のままにする」と利用者が選ぶ場合の設定の案内は残す）	説明
+skills/asc/references/coordination.md	29	D5	`host-session`の`events.jsonl`や`codex exec --json`のusageは記録に使い、累積のusageと現在のContex	usageを記録に使う作法はASC評価側のもの。利用者作業ではContext量に依存しない旨で足りる	削除（「量の数値には依存しない」まで残す）	規則
+skills/asc/references/coordination.md	39	G	新しい報告Agent・台帳は作らない。	ASC製品に機能を足さない旨。利用者には余計な作業を避ける指示として働く	要判断: 残す(利用者の過剰作業の抑止)か削除	規則
+skills/asc/references/post-merge.md	18	G	専用AgentやJournalは追加しない。このSkillはHostへの実行指示であり、CLIがmerge後に自動実行する機能ではない。	「Journal」はASC設計上の概念で利用者に未定義。後半は利用者に有用な説明	言い換え: 「専用AgentやJournalは追加しない」だけ削除し、後半は残す	説明
+skills/asc/SKILL.md	81	G	新しい専用Agentや規約確認文書は作らない。	ASC側の機能追加否定。利用者の過剰作業の抑止としては有用	要判断: 残す(利用者の過剰作業の抑止)か削除	規則
+skills/asc/SKILL.md	111	D4	Controllerの単一model指定は自動ルーティングではない。このSkillを追加したことを自動選択機能の実装済みと説明しない。	ASC製品の機能到達度に関する表明ルールで、開発側の説明規律。利用者の開発作業と無関係	削除（「Controllerの単一model指定は自動ルーティングではない」の事実だけ残すか判断）	規則
+skills/asc/SKILL.md	109	G	ASCではClaude CodeのFableとCodexのAstraは、ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する。	ownerのモデル利用方針。利用者の費用統制として有用だが、特定モデル名の方針が配布物に固定されている	要判断: 製品の既定として残すか、利用者設定にするか	規則
+skills/asc/SKILL.md	23	G	この協議は、明示依頼専用の複数モデル協議（`model-deliberation`）を起動する理由にならない。	model-deliberationは別Skillで、配布されない場合は利用者に未定義の語になる	要判断: model-deliberationが配布対象か確認し、非配布なら削除	規則
+skills/asc/SKILL.md	28	G	評価の本番実行など、やり直しの費用が大きい作業は、その費用を問いに添え	「評価の本番実行」はASC開発の評価作業を想起させる例示。規則(費用を問いに添える)自体は一般的	言い換え: 「評価の本番実行など」を「本番データ処理など」等の一般例へ	規則
+skills/asc/SKILL.md	12	G	PATH上の別版や旧`workflow advance`へ切り替えない。	旧版コマンドの変遷への言及。規則は有用だが旧名は利用者に不要の可能性	言い換え: 「旧`workflow advance`」を削る	規則
+skills/asc/SKILL.md	79	D1	旧project-policyや索引未設定のnoticeを無視せず、旧設定の参照先と現在適用すべき内容を確認する。旧設定を置いただけで旧CLIの強制機構が動くと	旧版からの移行経緯。旧版利用者がいなければ不要	要判断: 旧版からの移行利用者が実在するなら移行案内(USAGE/MIGRATION_PLAN)側へ移す	規則
+skills/asc/SKILL.md	61	G	現在のHostの権限境界を使用し、Controller固有の隔離や署名済みEvidenceを実施したとは記録しない。	Controller経路のASC製品の保証範囲の記述。利用者が通常経路で実施していない旨を記録する規則	要判断: Controller非使用の利用者には不要のため削除か言い換え	規則
+skills/asc/references/controller.md	1	G	# 任意Controller経路（ファイル全体）	owner選択時のみ読む任意経路。内容(run/run-goal等のCLI、移行、署名承認)はASC製品の機能説明で利用者機能でもあるが、D6的な内部設計(2 Agentや600秒を固定上限にしない等)を含む	要判断: 利用者向け機能として配布するか。残す場合は14行・12行の経緯文のみ削除	説明
+skills/asc/references/controller.md	14	D1	予算はowner入力に従い、2 Agentや600秒を固定上限として追加しない。	過去の固定上限(2 Agent/600秒)の撤去経緯がにじむ。規則は「予算はowner入力に従う」で足りる	経緯だけ削除（「2 Agentや600秒を固定上限として追加しない」を削る）	規則
+skills/asc/references/controller.md	12	D1	候補のソース、旧Evidence、Skill本文から承認を生成しない。	旧Evidenceは過去版の概念。承認を生成しない規則は残す	言い換え: 「旧Evidence、」を削る	規則
+skills/asc/references/host-session.md	7	D1	--name '1644 独立レビュー'	例示コマンドにIssue番号1644(ASC開発のIssue)が使われている(15行も同じ)	言い換え: '<Issue番号> 独立レビュー'	説明
+skills/asc/references/host-session.md	22	D3	共通の基盤（`src/codex-runtime.mjs`：`:root`の拒否、`:minimal`の読取り…	配布物に含まれない可能性のあるソースpathへの参照。利用者は読めない/読む必要がない	言い換え: ソースpathを除き、挙動(拒否・読取り範囲)だけ残す。または要判断: src/が配布されるか確認	説明
+skills/asc/references/host-session.md	21	G	（実測）／合成fixtureで…確定はしていない／実測したのはmacOSで…	実測結果の記述。利用者の判断に使う既知の制限・保証範囲として残してよいが、「実測」の語は経緯寄り(21,22行に複数)	要判断: 事実の表明として残す。Issue番号は付いていないため経緯部分は不要なら「確認済み/未確認」へ言い換え	説明
+skills/asc/references/host-session.md	44	D4	対応版と実検証の対象は提出Evidenceに残す。	ASC製品の受入記録様式に誘導。利用者の作業としては「PR等に残す」で足りる	言い換え: 「提出Evidence」を「PR等の記録」へ	規則
+skills/asc/references/review.md	37	G	本例の存在をClaude Codeでの実証済み保証としない。	製品の保証範囲の表明。利用者の判断に使うため残してよいが、ASC側の受入判定の言い回し	要判断: 残す(保証範囲)。言い換えるなら「この例の動作は未確認」	説明
+skills/asc/references/workspace.md	5	D1	[Codexのsandbox](../../../v05/USAGE.md#codexのsandboxで作業場所を作る1730) / (...#claude-c	リンクのanchor末尾にIssue番号1730・1861が入っている	言い換え: 番号なしの見出しへ変え、USAGE.md側見出しも同時に直す	説明
+skills/project-foundation/references/verification-and-security.md	28	G	自分のSBOM/検出を製品入力にするdogfoodingも、未完成の自己分析器だけを安全判定の正本にしない	dogfoodingはASC自身が自分の監査機能を自分に適用する開発側の事情に読める。ただし利用者が自作の分析器を使う場合の一般論としても成立する	要判断: 「自作の分析器・scannerだけを安全判定の正本にしない」へ言い換えdogfoodingの語を外すか、削除	規則
+skills/project-foundation/references/verification-and-security.md	50	G	probe外の別コマンドで測った結果は別実行として記録し、実行済みprobeを後から書き換えて結果を生んだように見せない。	ASCの評価・試行記録（probe）の作法の語彙。利用者の検証報告の誠実性としては一般論だが、probeという語はASC評価の用語	要判断: 「検証の実行記録を後から書き換えない」へ言い換え、probeの語を外す	規則
+skills/project-foundation/references/verification-and-security.md	52	D6	スキル更新だけなら、その構造/参照検査と適用判断の検証を報告し、アプリやCIを新たに検証したとは言わない。	Skill自体を更新する作業はASC開発者の作業。利用者のprojectの基盤整備には該当しない	削除	規則
+skills/project-foundation/SKILL.md	12	G	ASC等の実装作業で、変更するpathの構成・規約が未整備なために使う場合は	ASC利用下での適用範囲の規定。利用者がASCで作業する場面の記述なので利用者向けだが、「等」付きでASC固有の前提を置いている	要判断: 残してよい（利用者のASC利用時の範囲規定）。気になるなら「Issue等の実装作業で」に言い換え	規則
+skills/verification-optimization/references/github-actions-runners.md	5	D6	runnerを立てるworkflowやIaCのコードは配らない。案件側で実装し、検証する。	「配らない」は配布元の立場の発言。利用者には「このSkillはコードを含まない」という事実で足りる	言い換え: 「このSkillにはrunnerを立てるworkflowやIaCのコードは含まない。案件側で実装し、検証する。」	説明
+skills/verification-optimization/references/github-actions-cost.md	7	G	次は2026-11-21に公式文書で確かめた内容である。	確認日は利用者が情報の鮮度を判断する事実で、残す価値がある。ASCの評価経緯ではない（Issue番号等も付いていない）	要判断: 残す（報告のみ。runners.md L9も同じ）	説明
+skills/README.md	36	D2	Skillの採否は、配布の成立と実務上の効果を分けて判断する。	ASCがSkillを採用・製品化するかの判定基準。利用者の開発作業ではなく、Skill自体の採否を論じている。段落全体（個人版と配布版の照合、異なる版の結果を混ぜない、までを含む）がSkill評価の作法。	削除（段落ごと。利用者に要る「配置はHost認識の証明ではない」はL34に既にある）	規則
+skills/README.md	36	D5	同じ課題で有無を比較し、不要な呼出し、成果の正しさ、手間・時間も確認する。	Skillの効果を「有無比較」で測る指示。利用者のAgentが通常作業でSkillの有無比較や手間・時間計測をするように読める。実行失敗や欠測の扱い、「未判定」、「全条件に同じ制限」もASC評価環境の語彙。	削除（L36段落ごと）	規則
+skills/README.md	36	D3	（正本は[技術調査から実装への接続](research-to-implementation/SKILL.md)）	未判定規則の正本を研究Skillへ寄せる参照。Skill評価規則の相互参照であり、段落削除に伴い不要。	削除（段落ごと）	説明
+skills/README.md	28	D1	個人用Skillが持つ会話の好み・本人への助言・個別契約の慣行を、そのままチーム共通の規則にするものではない。	Skillが個人用Skillから作られた来歴の説明。利用者のAgentの動作を変えない。	経緯だけ削除（規則は残す）：この一文を削る	説明
+skills/README.md	34	D6	配布パッケージにはこの一覧と各Skillの全ファイルを含める。	配布元（ASC側）が何を同梱するかの記述。利用者は同梱物を決める側ではない。以降の登録コマンド・競合保護の説明は利用者向けなので残す。	言い換え: 「project-assets --applyで…配置する」から始め、同梱の宣言文は削る	説明
+skills/engineering-judgment/references/conditions-and-counterexamples.md	44	D5	過去と同じ単語が出た際に同じ結論を出すだけでは効果の証明にならない。	「効果の証明」とは、Skill（の規則）が効いたかを、条件を変えた対の例で検証するというSkill評価・テスト設計の作法。節見出し「判断の確かめ方」の文脈でも、利用者が設計判断をする際の規則ではなく、Skill作成者が反例テストを組む指針。「追加構成が本当に不要な場面と必要な場面を区別できるか確認する」も同様に、Skill自身の検証。利用者の技術調査の一般則ではない。	削除（第1・第2文。節「判断の確かめ方」ごと削る案）	規則
+skills/engineering-judgment/references/conditions-and-counterexamples.md	44	G	利用者からの修正は、その場の前提とともに狭く反映し、一度の指摘を全案件の禁止事項へ拡大しない。	利用者の訂正を狭く扱うという一般則としては妥当だが、「全案件の禁止事項」はSkillやメモリを更新する側（ASC/Skill保守者）の視点。利用者のAgentの設計判断には直接要らない。	要判断: 残すなら「修正はその場の前提とともに扱い、他の案件へ一般化しない」へ言い換え。不要なら節ごと削除	規則
+skills/engineering-judgment/references/conditions-and-counterexamples.md	3	G	特定案件での結論を、別の案件の禁止事項にしない。	表（5-23行）の行は元の個人案件の経験から作った「強すぎる一般化」の反例集で、行によっては案件固有（NAT・EC2・バッチ、並べ替えはドラッグだけ等）。各行は条件付き判断に直してあり利用者向けとして成立するので、規則は残す。案件固有の語が強い行（L14, L22）だけ要判断。	要判断: L14とL22は抽象化して残すか削除するか	説明
+skills/engineering-judgment/SKILL.md	8	D1	特定の個人の好みを再現せず、対象の要求に合う案を選ぶ。	Skillの来歴（個人用Skillの一般化）に由来する前提。後半の「要求に合う案を選ぶ」は規則として残す。	経緯だけ削除（規則は残す）：前半を削る	説明
+skills/engineering-judgment/SKILL.md	10	G	ASC CLI・特定Host・固定工程を前提にしない。	利用者向けにはASCを使わなくても使えるという境界の説明。事実の表明なので残してよいが、ASC自体への言及はSkillの独立性説明であり、不要なら「特定のCLI・Host・固定工程」へ一般化できる。	要判断: ASCの語を残すか一般化するか	説明
+skills/review-and-remediation/references/review-method.md	15	G	必要な確認をtoken・時間節約のために省略せず、同じ資料の再読取りや本文の複製を減らす。	「省略しない」は利用者向け規則として成立。ただしtoken・時間を意識する記述はASC開発のtokens first-class方針の混入の可能性。計測や記録は要求していないのでD5とはしない。	言い換え: 「必要な確認を省略せず、同じ資料の再読取りや本文の複製は減らす」（tokenへの言及を外す）	規則
+skills/review-and-remediation/references/review-method.md	11	G	文書・Skillでは指示を相互参照するだけで必要な手順へ到達できない状態を探し	Skill文書（ASC自身の成果物）をレビューする観点。利用者のレビュー対象に文書・Skillが入る場合もあるので一般則としても読める。判断が分かれる。	要判断: 「文書・Skill」を「手順書・設定文書」へ言い換えて残す案	規則
+skills/review-and-remediation/references/review-method.md	29	G	レビューのツール制限違反や必須観点の欠落が判明した場合	読取り専用で起動した独立レビューの違反を扱う節で、ASCの独立レビュー運用（起動引数・操作ログ・許可範囲）の語彙が強い。一般のレビューにも通用するが、ASCのhost-session運用に寄る。	要判断: 一般化して残すか、asc側Skill(references/review.md)へ移すか	規則
+skills/research-to-implementation/SKILL.md	24	G	実行されなかった、または確かめられない候補は「未判定」とし、「効果なし」「不採用」と分けて報告する。	文脈は「技術を調べて比較・実証する」小さな実験の終了条件。候補技術の中心機能を実験で動かせなかったなら不採用ではなく未判定とする、制限が中心機能を止めるなら公平な比較にならない、は利用者の技術調査にも通用する一般則（例：network遮断下でnetwork機能のライブラリを試験）。ただし「候補が価値を主張する」「自己申告ではなく操作の記録」「全条件に同じ制限（network・ツール・権限）」は、Agent/Skillを評価環境で比べるASC評価の作法から来た語彙で、README:36が正本としてここを指していることからも出所が分かる。規則の骨子は残してよい。	言い換え: 骨子（中心機能が動いていなければ未判定、制限が中心機能を止めるなら公平な比較としない、再評価条件を示す）は残し、「自己申告ではなく操作の記録」「候補が価値を主張する中心の手順」を「実行ログで確かめる」「調査対象の中心機能」へ、制限例を利用者の調査でも通る例に変える	規則
+skills/research-to-implementation/SKILL.md	32	G	privateな調査資料の名称・コード・固有値を公開repoへ移さず、必要な一般化だけを残す。	利用者が非公開資料から公開repoへ反映する場合の機密配慮としては一般則。ただしL24近傍と同様、非公開の作業履歴から公開Skillを作るASC開発の事情が出所の可能性。	要判断: 利用者の一般則として残す（「機密」と言い換え）か、開発側文書へ移すか	規則
+skills/research-to-implementation/references/decisions.md	19	D6	## 過去の作業履歴を根拠にする場合	節全体（19-23行）は、過去のAgent会話・作業履歴を根拠にSkillを作る手順（要約や同じ依頼の複製を独立した反復回数に数えない、公開対象の差分と配布物の両方を確認、commit messageへ残さない）。ASCの配布物を作る開発者の作法。利用者の技術調査の通常作業ではない。	開発側文書へ移す: 開発repoのSkill作成ガイド（docs配下）／配布物から節ごと削除	規則
+skills/research-to-implementation/references/decisions.md	21	G	実際の利用者入力、Agent報告、自動要約、tool出力を区別する。	履歴を根拠にする場合の証拠区分。利用者が自分の過去ログを調査根拠にする際にも通る一般則だが、節がD6のため一括判断。	要判断: 節ごと削除する場合は不要。残すなら「根拠の種類を区別する」としてL5-11の節へ統合	規則
+skills/research-to-implementation/references/decisions.md	23	D6	公開対象の差分と配布物の両方を確認し、秘密のpattern検査だけで情報分離を証明したとしない。	「配布物」の確認は配布元（ASC開発者）がやること。	削除（L19節ごと）	規則
+v05/optional-skills/model-deliberation/SKILL.md	8	G	Fable・Astraはその利用をユーザーが明示指定した場合だけ選ぶ。	特定モデル名の制限は、利用者の明示指定がない限り選ばないという方針で、利用者の選択権を守る規則として残せる。ただし固有モデル名はownerの運用方針（コスト・利用許可）に由来するとみられ、利用者の環境では存在しない可能性がある。subagent-model-selectionと整合させるべき。	要判断: 固有名を残すか「利用者が明示指定した高コスト・制限付きモデル」へ一般化するか	規則
+v05/optional-skills/model-deliberation/SKILL.md	16	G	協議の結論は独立レビュー、owner判断、mergeや外部操作の承認を代替しない。	「owner判断」はASC開発のowner概念。利用者の語彙では「責任者・決裁者の判断」。規則自体（協議は承認の代わりにならない）は残す。	言い換え: 「owner判断」を「責任者の判断」へ	規則
+skills/subagent-model-selection/SKILL.md	27	D1	#1781の評価（高能力の親と1段低費用の子、独立した3単位・各数十行のGoal）では、この構成が単独の実行より所要時間を短くし、費用は同程度だった。	Issue番号付きのASC自身の評価結果。利用者は#1781を参照できず、評価条件・結果は開発側の経緯。同段落の規則（3単位以上で低費用モデルを並列起動、2単位以下は自分で行う）は利用者の動作を決めるため残す。	経緯だけ削除（規則は残す）：この文と次の2文「子に親と同じモデルを使うと…差が出なかった」（評価結果の続き）を削る。	説明
+skills/subagent-model-selection/SKILL.md	27	G	子に親と同じモデルを使うと費用が増え、1つずつの委譲は時間が延び、共有契約に依存する単位を含むGoalでは差が出なかった。	上の評価の続きで「評価で観測した」形の結果。ただし「同モデルは費用増」「逐次委譲は遅い」は規則の一般的な理由としても読める。Goalという語も評価の用語。	要判断：評価結果として全削除するか、評価の語を外して「同じモデルを使うと費用が増え、1つずつの委譲は時間が延びる」だけ理由として残すか。数値・Goal・評価の語は削る案を推す。	説明
+skills/user-journey-acceptance/references/journeys.md	33	G	ASCを使う場合の所有・停止規約は既存の実装手順を参照し、このデモのために別の命名規則を作らない。	ASCを使う利用者向けの指示で、規則としては残せる。ただし「既存の実装手順」が配布物のどれを指すか不明確で、開発側文書を指している可能性がある。	要判断：参照先が配布済みの文書（例 skills/asc/references/）なら具体名を添えて残す。未配布の文書なら言い換えまたは削除。	規則
+v05/USAGE.md	1	G	# v0.5評価CLIの実行手順	題名が「評価CLI」で、利用者向け手順書なのに評価中の開発物に見える。285行の見出し「評価配布物の更新・差し戻し」、226行「（評価中）」も同じ語感	要判断: 「v0.5の実行手順」等へ言い換えるか。見出しアンカー(#標準の導入先…)への参照は維持	説明
+v05/USAGE.md	70	D4	過去の要求からDraft PR/CIまでの実証は受入記録の対象commit・条件に限る	ASC製品の受入記録への言及。利用者が判断に使う情報ではない（同文のNode/bubblewrap等の要件と「Codex 0.153.4で検証した」は利用者向けとして残す）	削除（この1文のみ）	説明
+v05/USAGE.md	94	D1	## 取り除いた機能：リポジトリの事実（#1727）	廃止機能の経緯の節。見出しにIssue番号。利用者の通常作業に不要。	節ごと削除。ただし旧版で作られた共有ファイルの扱い(98-99行)が利用者に必要なら、廃止ファイルの扱いとして1〜2文に言い換え: 要判断	説明
+v05/USAGE.md	96	D1	v0.5.64〜v0.5.66で配布したfact-record…を取り除いた。…試験したところ…（#1727）	版ごとの撤去の経緯と、ASC自身の効果試験の結果・Issue番号	削除（「申し送るべき環境・手順の事実はAGENTS.mdやREADMEに書く」だけ残すなら言い換え）	説明
+v05/USAGE.md	98	D1	記録したファイル（…repository-facts.json）は、ASCが読まなくなるだけで、自動では消さない	旧版利用者のための残存ファイルの扱い。経緯の節の一部	言い換え: 旧版で作ったrepository-facts.jsonは不要で、手動で削除してよい、の1文へ（版名・経緯なし）	説明
+v05/USAGE.md	115	D1	symlinkはsymlinkとして作り、submodule（gitlink）は…空directoryにする（#1972）	仕様の説明にIssue番号が付いている。規則・説明は利用者向けとして残す	経緯だけ削除（規則は残す）: 「（#1972）」を除く	説明
+v05/USAGE.md	117	D1	### Codexのsandboxで作業場所を作る（#1730）	見出しにIssue番号（アンカーが参照されている場合はリンクも要確認）	経緯だけ削除（規則は残す）: 見出しから「（#1730）」を除く	説明
+v05/USAGE.md	119	D1	直下には書けるが、その下の`worktrees`だけを書けない場合は、次の節（#1861）の確認で	本文中のIssue番号参照	経緯だけ削除（規則は残す）: 「（#1861）」を除く	説明
+v05/USAGE.md	132	D1	ASCの同梱Codex Hostが起動するAgentの設定（#682）とは別の話である	Issue番号。直前の「実測はmacOS・codex-cli 0.169.0…LinuxとWindowsは未確認」は利用者向け事実として残す	経緯だけ削除（規則は残す）: 「（#682）」を除く	説明
+v05/USAGE.md	134	D1	### Claude Codeのsandboxで作業場所を作る（#1861）	見出しにIssue番号	経緯だけ削除（規則は残す）: 見出しから「（#1861）」を除く	説明
+v05/USAGE.md	136	D1	（この確認より前の版は、branchを作った後にGitのエラーで止まり、branchと空の`.worktrees`が残った）	旧版の挙動の経緯。現行の利用者には不要	削除	説明
+v05/USAGE.md	153	D3	（…Bash toolに1 commandずつ実行させた。`docs/evidence/1861-sandbox-worktree-create/README.	開発repoにしかないdocs/evidenceへの参照と、ASC側の試験手法の説明。「macOS・Claude Code 2.1.323…LinuxとWindowsは未確認」は利用者向けとして残す	経緯だけ削除（規則は残す）: かっこ内（試験手法とevidence参照）を除く	説明
+v05/USAGE.md	201	D1	repo全体64MB・単一file12MB・10,000件というソース観測上限は撤廃した	撤廃の変遷。現在の上限(500 files等)だけ書けばよい	経緯だけ削除（規則は残す）: 該当文を除く	説明
+v05/USAGE.md	224	D3	部分再計画や本番復旧を含む受入条件は `V05_COMPLEXITY_ACCEPTANCE.md`（評価リポジトリ）に記録し	評価リポジトリ・ASCの受入条件の記録への誘導。単一fixtureでの成功の扱いもASC製品の合否の話	削除（「Work Unitの依存順実行…は実装されている」だけ残す）	説明
+v05/USAGE.md	226	G	### 文書変更の扱い（評価中）	見出しに「評価中」。228-230行はADRを追加する条件を実装担当/Reviewerへ指示している（次行参照）	要判断: 利用者向けの文書方針として残すか、開発側（ASC repoのドキュメント規約）へ移すか	説明
+v05/USAGE.md	228	D5	新しいADRは、後で失われやすい重要な判断について、既存文書・PRでは足りない理由と…	ASC repo自身のADR運用規則が、利用者のAgentの文書作成・レビューの動作を変えるように読める（230行「独立Reviewerは新規ADRの必要性…を確認する。不要なものは統合を求める」も同じ）。「利用者固有の文書規約がある場合はそれを優先する」の一文で緩和はされている	開発側文書へ移す: ASC repoのdocs規約/AGENTS.md。利用者向けに残すなら一般形の1文（利用者の文書規約を優先）へ言い換え	規則
+v05/USAGE.md	237	D3	以下の`NODE_*_EVIDENCE.json`は非公開の評価記録の名前であり、このrepository・配布物には含まれません	配布物に含まれない評価記録の名前を出して説明している。利用者には辿れない。239行の『NODE_DOCUMENT_FOCUSED_EVIDENCE.json』も同じ	削除（237-239行の第1〜2段落。239行の「修復時に許可された文書が削除されていた場合、基点Gitの該当内容だけを参照として渡す。参照の改変は拒否…」の仕様だけ残す）	説明
+v05/USAGE.md	237	D1	共通fixtureの実Draft/CI試行で、137.86秒と以前の92.05秒より遅い観測でした	ASC自身の評価結果・実測値と、時間比較の経緯	削除	説明
+v05/USAGE.md	239	D1	探索指示を絞った後の共通fixtureは91.86秒・2 Agentで実Draft/CIまで完走しました	ASC自身の評価・実測の数値	削除	説明
+v05/USAGE.md	261	D5	### 品質と性能の継続確認	節全体（263〜269行）がASC開発の評価作法。利用者のAgentには関係のない計測・記録を課すように読める	節ごと削除、または開発側文書へ移す: ASC repoの評価手順書	規則
+v05/USAGE.md	263	D3	ソースcheckoutでは`node v05/report_workflow.mjs /absolute/result.json`で…この評価用scriptは配	配布物に含まれないスクリプトと、ASC開発用の集計手順	削除（開発側文書へ移す）	規則
+v05/USAGE.md	265	D5	実行経路・Agent入力・検証・Deliveryに影響する変更では、…共通fixtureの性能回帰も確認する	ASC自身の性能回帰確認を『変更』一般に課している。利用者のAgentが自分の変更で共通fixtureの回帰確認を要求されると読める。最重要	開発側文書へ移す: ASC repoの変更検証規約（review/検証の規約）	規則
+v05/USAGE.md	267	D5	要求からDraft PR/CIまでのwall time、Agent起動数、…input/output/cache usage、失敗・再試行を記録し	tokens・時間の記録をAgentの作業に課す記述（ASC開発の計測作法）。最重要	開発側文書へ移す（削除）	規則
+v05/USAGE.md	269	D5	比較ではfixture・開始点・モデル・配布資産・oracle・独立レビュー…を揃え、…既存の約92秒は探索的な参考値	性能比較の方法とASC自身の測定値。利用者の作業ではない	開発側文書へ移す（削除）	規則
+v05/USAGE.md	283	G	Source observation has no fixed repository byte/file-count quota. Git contents a	英語のまま残った開発メモ的な段落。末尾に『(#1972)』、『does not yet establish arbitrary large-repository support』は製品の受入表現。261行以前の日本語と不整合。内容(ソース観測の上限・symlink拒否)は利用者向けの制限事項	言い換え: 日本語化して2文程度に縮め、Issue番号を除く（制限事項は残す）	説明
+v05/USAGE.md	289	D3	`NODE_PACKAGE_UPGRADE_EVIDENCE.json`（非公開の評価記録。このrepository・配布物には含まれない）では…確認した	配布物に含まれない評価記録の名前とASC自身の試験結果。「公開registry、他OS、…hot upgradeは対象外」「新しい実行では…再確認する」は利用者向けとして残す	経緯だけ削除（規則は残す）: 評価記録の参照と確認した内容を除き、対象外・再確認の規則を残す	説明
+v05/USAGE.md	305	D6	関連実検証は `ASC_TEST_CGROUP=1 npm test` で明示実行する。未指定時の該当skipは隔離合格と扱わない	ASC repo自身のtest実行手順（利用者側にはnpm testもASCのtestもない）。直前の「検証中であり…受入合格を意味しない」もASC製品の合否の話(D4)	削除（開発側文書へ移す）	説明
+v05/USAGE.md	320	D1	エラー文・イベント・`result.json`に含めない（#1734）	Issue番号。規則(Gitのstderrを出さない・確かめ方)は利用者向けに有用	経緯だけ削除（規則は残す）: 「（#1734）」を除く	説明
+v05/USAGE.md	336	G	### Existing tests that inspect Git	英語の見出し・段落（336〜340行）が残っている。内容はcontract.verificationGitという利用者向けオプションの説明で開発メモではないが、日本語の手順書と不整合	言い換え: 日本語化（内容は残す）	説明
+v05/USAGE.md	436	D4	Linuxで2つの未公開v0.5候補を旧→新→旧とoffline導入し…（`RELEASE_READINESS.json`の`projectAssetPacka	ASC自身の受入・release判定記録への誘導とその試験結果。「v0.4 runtimeへの復帰、実行中の更新、任意の設定変換を保証する試験ではない」は保証範囲として利用者向けに残せる	経緯だけ削除（規則は残す）: 試験結果と記録名を除き、保証しない範囲の一文だけ残す	説明
+v05/USAGE.md	455	D6	配布元は資産を廃止するreleaseで、そのexact pathをこの履歴へ追加し、利用者の固有pathは追加しない	配布元（ASC開発者）がreleaseで行う作業の指示と、src/project-assets.mjsの`retiredAssetPaths`(開発側のコード)への言及。利用者の動作ではない。前後の「未知の旧資産が記録に残っていれば全体停止」「利用者側で書き換えない」は利用者向けとして残す	削除（開発側文書へ移す: release手順）	規則
+v05/USAGE.md	485	D4	対象commitと条件は`RELEASE_READINESS.json`の`projectSkillHostDiscovery`に記録する	ASC自身のrelease判定記録への誘導。直前の「Codex CLI 0.153.4で…認識されることを確認した」は利用者が判断に使う事実として残す	経緯だけ削除（規則は残す）: 最後の1文を除く	説明
+v05/USAGE.md	487	G	## Mac・Windowsネイティブ対応の検証入口	probe-nativeの診断の説明（利用者向け可）と、ASC開発の実装予定・受入の話（503〜506行）が混在	要判断: 見出し配下を、対応環境の事実だけに縮める	説明
+v05/USAGE.md	503	D4	OS別の実行アダプターが完成するまで`run`の対応済み表示には使用しない。	ASC製品の完成度・対応済み表示の判定基準	削除	説明
+v05/USAGE.md	505	D4	実装予定の残りは、…各実機での実装・独立レビュー・Draft PRの確認。公開済みAlphaやLinux受入記録をMac／Windows合格へ転用しない	ASC開発のロードマップと受入記録の扱い。利用者に必要なのは「Mac/Windows実機では未確認」という制限だけ	言い換え: 「Mac/Windowsでの実機確認は未実施」の1文へ	説明
+v05/USAGE.md	541	D4	Linuxでは代替Hostを用いたプロトコル試験で…確認。…同梱の bin/asc-codex-host.mjs は…公開済みAlphaタグは変更していない	ASCのプロトコル試験結果と公開Alphaタグの扱い（release履歴）。「モデル・リモートPRはテスト用代替で…同等隔離の受入ではない」は受入表現	経緯だけ削除（規則は残す）: 試験結果・タグの文を除き、asc-codex-hostの説明だけ残す	説明
+v05/USAGE.md	562	D4	Mac/Windows実機でのモデルE2Eは、OS間のプロトコルCIやLinux診断だけでは合格と扱わない。	ASC製品の受入判定基準	削除（「Mac/Windows実機では未確認」の事実表現へ言い換え）	説明
+v05/USAGE.md	564	D1	### 0.5.0-alpha.1修正 / MacのNode起動に必要な `/System/Library/OpenSSL` の読取りを…共通化した	版ごとの修正履歴（見出しが版名）。現行の利用者に不要	削除	説明
+v05/USAGE.md	582	D1	（#1695）…（#1701）…（#1697より前の版でも同じ）	Issue番号と変遷。規則（tmpを直接使わずTMPDIR・mktempは場所指定）は利用者向けとして残す	経緯だけ削除（規則は残す）: 「#」参照と「前の版でも同じ」を除く	規則
+v05/USAGE.md	584	D1	…を確かめた。…の各場合を確かめた（#1709）。…実hostを使えないため	ASC自身の検証の経緯とIssue番号。Linuxの`deny`を足さない理由が検証履歴で書かれている。「macOSはCodex 0.156.0以降で効く」「Windows未確認」は利用者向け事実として残す	経緯だけ削除（規則は残す）: 検証環境・試験手順・Issue番号を縮め、版条件と未確認範囲を残す	説明
+v05/USAGE.md	586	D1	この検査は省略しない（#1709）。…`preflight.json`の`targets`と結果を添えてIssueで報告する	Issue番号。停止時の対処(0.156.0以降へ更新・chmod 1777)は利用者向けとして残す。『Issueで報告する』の報告先は利用者が使えるASCのIssueか不明	経緯だけ削除（規則は残す）: 「（#1709）」を除く。報告先は要判断	説明
+v05/USAGE.md	588	D1	sandbox内で切り離して起動されたプロセスの扱い（#1703）：	588〜609行はIssue番号(#1703/#1725/#1720)付きの実装経緯と内部設計（signalの送り直し、listenerの並べ替え、readSnapshotFile、commitCandidate、「コードからの推論」「runWorkflowを通したtestで確かめている」）を長く書く。利用者のAgentには不要	開発側文書へ移す: ASC repoの設計メモ。利用者向けには「切り離したプロセスは止められない場合がある(setsid等)」と未確認範囲だけ残す	説明
+v05/USAGE.md	591	D1	それ以外の書込みの失敗は、これまでどおりすぐに`Host input failed`とする（#1725）	Issue番号と実装詳細	開発側文書へ移す（588行の処置に含める）	説明
+v05/USAGE.md	592	D1	送り直すと同じsignalが2回届き、…（#1720）。判定のため、後始末のlistenerは常にHostのlistenerより先に動く	Issue番号とlistener順序などASC内部実装の詳細	開発側文書へ移す（588行の処置に含める）	説明
+v05/USAGE.md	593	D1	実測（Codex 0.169.0、モデル呼出しなし、`codex sandbox`の中で起動したものが3秒後に作業領域へ書く）	「変更前は…変更後は…」というASC自身の変更の前後比較。利用者に必要なのは現行の挙動（止まる/止まらない）と未確認だけ	経緯だけ削除（規則は残す）: 「変更前」を除き現行の挙動と対応環境の事実だけ残す	説明
+v05/USAGE.md	603	D6	Controllerは、Agentの終了後に作業領域を2段階で読む。1. `checkOutput`… 2. `commitCandidate`…	ASC内部関数名(`checkOutput`/`commitCandidate`/`readSnapshotFile`/`runWorkflow`)を使ったASCの実装説明。利用者のAgentの動作に関係しない	開発側文書へ移す（588行の処置に含める）	説明
+v05/USAGE.md	607	D6	許可されたpathがsymlink・hardlink・ディレクトリに替えられた場合は、`readSnapshotFile`が拒否し…（コードからの推論）	ソースコードを読んだ推論。開発者の調査メモ	開発側文書へ移す（削除）	説明
+v05/USAGE.md	608	D3	これは`runWorkflow`を通したtestで確かめている。…`interruptedCandidate.workspace`	ASC repoのtestへの言及と内部API名	開発側文書へ移す（削除）	説明
+v05/USAGE.md	663	G	### ASCを読む契機を利用先へ採用する（任意）	src/project-assets.mjs(159行)はこの見出し直後の最初の```text```ブロック(670行)だけを抽出して利用者のCLAUDE.mdへ提案する。抽出される文例そのもの(670行)には開発側の記述はない。ただし同じ節の665行(測定結果)が開発側で、抽出は壊れない形で分離できる。抽出の目印(見出し文字列と最初のtextブロック)を変えると提案が止まる点に注意	見出しとtextブロックの位置は維持したまま、665行などを削る。見出し文字列を変える場合はsrc/project-assets.mjsの正規表現とテストの同時変更が必要: 要判断	説明
+v05/USAGE.md	665	D1	#1814の測定（隔離した利用先、Claude Code…）では、…#1820の測定（書込みのtoolがある環境、sonnet）では…0/12…12/12	ASC自身の評価結果・実測値(0/12→12/12、入力トークン約77%・15%増)・Issue番号。節は利用者のCLAUDE.mdへ提案される節であり、重要度を上げる。『測定の記録は配布物に含めない』『SessionStartのhookで同じ文を注入する方式は採用していない』はD2(ASCの採否の判断)	経緯だけ削除（規則は残す）: 測定の段落は削除し、利用者に必要な「Skill登録は本文を読むことの保証ではない。文例をCLAUDE.mdに置くと読込みが増える傾向がある」程度に言い換え	説明
+v05/USAGE.md	667	G	Codex（AGENTS.md）は測定していないため、従来どおり所有者が文例を確認して手で採用する	ほぼ利用者向け(採用手順)。「測定していないため」は経緯の混入。distribution.jsonやsha256の説明はCLI仕様で利用者向け	経緯だけ削除（規則は残す）: 「測定していないため、」を「CLAUDE.mdだけ自動提案の対象で、」等へ言い換え	説明
+v05/USAGE.md	675	D5	新しいHostセッションで、(1) Skillが発見される、…を別々に確認する。…使い捨てfixtureで観測する。	導入者向けの確認手順の体裁だが、ASC自身の採用評価の作法（使い捨てfixtureでの観測、tool記録と成果の照合、過剰適用の確認）に見える。利用者のAgentの通常作業に課すものではないが、読み方次第で動作を変える	要判断: 利用者向けの導入確認として簡略化して残すか、開発側（ASCの評価手順）へ移すか	規則
+v05/USAGE.md	677	D1	200k Contextのモデル（haiku・sonnetで観測）では、ASCの入口のdescriptionを短くする前は、…16件のうち11件が名前だけになっ	ASCがdescriptionを短くした経緯と評価の実測。Claude Codeの予算・設定(skillListingBudgetFraction/skillOverrides)の説明は利用者向けとして残す。『名前だけになった状態で…別のSkillへ流れることを、隔離した評価環境で観測した』『選択・手順適用の改善は測っていない』も評価の記述	経緯だけ削除（規則は残す）: 短縮前後の件数・評価環境の観測を除き、予算超過の可能性と確認方法・設定を残す	説明
+v05/USAGE.md	687	D1	## compaction後に現在地を差し込む（#1755）	見出しにIssue番号	経緯だけ削除（規則は残す）: 見出しから「（#1755）」を除く	説明
+v05/USAGE.md	689	G	進行役のContextは、sessionを終わらせずにHostの自動compactionで更新する（規則は`skills/asc/references/coor	「進行役」はASC運用の語。利用者向けに有用だが、ASC repoのAgent運用規約(coordination.md)への誘導を含む。coordination.mdが配布されているなら問題なし	要判断: coordination.mdが配布されていることを確認（配布済みなら残す）	説明
+v05/USAGE.md	709	D1	確かめた範囲（2026-11-21、macOS）: / Claude Code 2.1.325 … trust後のhookの発火（ownerのtrust操作待ち	ASC自身の確認日・確認記録と、開発側の保留(ownerのtrust操作待ち)。表の「未確認: Windows」は利用者向けの制限として残す	経緯だけ削除（規則は残す）: 試験の手順(PreCompactのtrigger等)・日付・「ownerのtrust操作待ち」を除き、確認済み/未確認の対応表に縮める	説明
+v05/USAGE.md	716	D2	閾値を下げると…所要時間への効果は未測定のため既定にはせず、利用者が選ぶ場合だけ設定する	ASCが既定にするかどうかの採否の根拠(測定の有無)。利用者向けの助言は「閾値を下げる場合は表の設定を使う」だけでよい	経緯だけ削除（規則は残す）: 「所要時間への効果は未測定のため既定にはせず、」を除く	説明
+v05/GOAL_EXECUTION.md	1	G	# Goal execution — snapshot Controllerと評価履歴	ファイル全体が「snapshot Controller(明示選択の別経路)のAPI説明」約1/3と「ASC自身の評価・受入履歴」約2/3の混在。題名自体が評価履歴	要判断: APIリファレンス部(23-41,89-121,149-228,249-362,394-419,491-497,524前後の依存資産説明)だけ残し、評価履歴部を分離して開発側へ移す	説明
+v05/GOAL_EXECUTION.md	5	D4	## 開発・受入目標の記録（2026-10-17）	ASC v0.5自体の開発目標・受入条件(完了条件1-6)の記録。7行目も「現在の利用者への作業指示ではない」と自認	開発側文書へ移す: docs/evidence/ (受入目標記録)	説明
+v05/GOAL_EXECUTION.md	9	D4	ASC v0.5を、進行役と同じAI・Hostを標準として、…品質と、完走までの総時間・総Agent処理量の両方を受入対象にする。	ASC製品の受入対象の宣言	開発側文書へ移す	説明
+v05/GOAL_EXECUTION.md	17	D5	5. 完走までの総コストで判断する。同条件のfixture・モデル・oracleで、…総時間、…usage取得率、観測input/output/cache…を記	tokens・時間・usage・cache記録を求める文。7行目で免責があるが見出しは番号付き「完了条件」で、利用者のAgentが通常作業に課された記録義務と読み得る。ASC評価の作法	削除（開発側文書へ移す）	規則
+v05/GOAL_EXECUTION.md	18	D1	修正と実測・既知の未検証範囲をPR #1586にまとめる。	PR番号。開発の提出先	削除	説明
+v05/GOAL_EXECUTION.md	20	D1	これは既存の制限評価の目標を包含する更新であり、固定Step・専用Agent・新しいADRを増やす指示ではない。	ADR・評価計画への言及。ASC開発の経緯	削除	説明
+v05/GOAL_EXECUTION.md	43	D5	Real experiments must separately record package digest, exact HEAD, all observed	実験時にdigest・HEAD・全呼出し・時間・欠測usageを別記録せよという評価記録規則。利用者の通常作業に無関係	削除	規則
+v05/GOAL_EXECUTION.md	43	D6	Tests with Agent/provider doubles establish execution ordering and gate behavior	ASC自身のテストの保証範囲の説明	削除	説明
+v05/GOAL_EXECUTION.md	45	D3	## Real model evidence / Historical `NODE_*_EVIDENCE.json` names below identify 	未配布の私的評価記録(NODE_*_EVIDENCE.json)とRELEASE_READINESS.jsonの要約への誘導。47-51行は自ら「配布物にない」と述べる	削除（節ごと）	説明
+v05/GOAL_EXECUTION.md	53	D1	A matched local screen/API/SQLite comparison used direct/adaptive/adaptive/direc	ASC自身の対照評価の実測値とNODE_VERTICAL_SLICE_EVIDENCE.json(D3)への参照	削除	説明
+v05/GOAL_EXECUTION.md	55	D1	`NODE_GOAL_EVIDENCE.json` records a three-unit synthetic checkout…Draft PR66…307	評価の実測値・PR番号・未配布Evidence参照(D3)	削除	説明
+v05/GOAL_EXECUTION.md	57	D1	## Restart using old output as candidate data	見出しは仕様だが、63行目の「historical PoC driver node_goal_recovery_trial.mjs…not a command in this checkout」(D3)と65行目のNODE_GOAL_RECOVERY_EVIDENCE.json・PR67・289.340秒、67行目のNODE_SMALL_REGRESSION_EVIDENCE.json・91.443秒が評価履歴	63,65,67行の評価記述だけ削除（59-61,63前半の仕様は残す）	説明
+v05/GOAL_EXECUTION.md	65	D1	`NODE_GOAL_RECOVERY_EVIDENCE.json` records recovery…Draft PR67/CI in 289.340 sec	評価実測・PR番号・未配布Evidence	削除	説明
+v05/GOAL_EXECUTION.md	67	D1	two sequential small-change runs…91.443 and 90.478 seconds…(`NODE_SMALL_REGRESSI	評価実測と旧ASC比較	削除	説明
+v05/GOAL_EXECUTION.md	73	D1	The first HTTP trial exposed the shared-event-loop failure; NODE_SERVICE_FAILURE	評価で見つかった失敗の経緯とD3参照	経緯だけ削除（規則は残す）	説明
+v05/GOAL_EXECUTION.md	75	D6	A later-group failure is also covered by a regression…This test uses Agent/provi	ASCの回帰テストの説明(挙動の説明は残せるが「regression」「doubles」はテストの話)	経緯だけ削除（規則は残す）	説明
+v05/GOAL_EXECUTION.md	77	D1	## HTTP service failure and explicit recovery / `NODE_SERVICE_REVIEW_FAILURE_EVI	81行まで評価試行の記録(PR74,実測値,Evidence参照)。節全体が履歴	削除（節ごと）	説明
+v05/GOAL_EXECUTION.md	85	D3	The source-checkout command `node v05/report_workflow.mjs result.json` (not incl	配布物にない開発用集計コマンド。`allAgentTotalTokens`等ASC評価の計測の話	削除（Failed-call accountingの評価集計の記述）	説明
+v05/GOAL_EXECUTION.md	87	D4	## Multiple authorized Issues (evaluation)	節題が(evaluation)。93行「The current implementation still needs adversarial and live multi-Issue acceptance before release.」はASCのrelease受入の未了	93行の最終文を削除。見出しの(evaluation)も除く	説明
+v05/GOAL_EXECUTION.md	118	D1	One isolated real-Agent inventory trial proposed search and reservation slices i	評価試行の実測値と未配布Evidence(D3)。続く119-121行も評価結果	118-121行の評価結果を削除	説明
+v05/GOAL_EXECUTION.md	123	D1	The model-proposed checkout integration trial is recorded in `NODE_PROPOSED_GOAL	123-134行は失敗試行の経緯。133行 `node_proposed_goal_cli_trial.mjs`(D3, not shipped)	123-134行を削除	説明
+v05/GOAL_EXECUTION.md	136	D1	The corrected checkout trial reached real Draft PR91 and matching CI at `c79868a	PR91・commit・tokens・時間の実測	削除（136-145行）	説明
+v05/GOAL_EXECUTION.md	209	D1	no catalog entry says which files it exercises (#1733).	Issue番号。制限の事実は利用者に有用だが番号は不要	経緯だけ削除（規則は残す）: 「(#1733)」を除く	説明
+v05/GOAL_EXECUTION.md	230	D1	The first live packaged run-adaptive trial stopped safely after 152.214 seconds…	230-247行は試行結果・PR94・時間・tokens。236行は修復出力抜粋の仕様(利用者向け)が混ざる	230-235,240-247行を削除。236行「Verification failures now provide bounded untrusted output excerpts to repair」は仕様として残す	説明
+v05/GOAL_EXECUTION.md	296	D6	An owner-replanning integration regression changes the shared contract for unit 	ASC自身の回帰テストの内容	削除	説明
+v05/GOAL_EXECUTION.md	305	D6	Its Agent and GitHub responses are doubles; real-model dependent-Issue Draft/CI 	テスト範囲と未検証の記録(298-304のDependent Issues規則は残す)	削除	説明
+v05/GOAL_EXECUTION.md	307	D3	The historical PoC driver `evaluation/check-dependent-issues.mjs` (not shipped…)	未配布の試作driverと私的Evidenceと実測値	削除（307-315行）	説明
+v05/GOAL_EXECUTION.md	363	D1	The matched direct/adaptive trials above measure current execution costs. A loca	対照評価の実測。373行にNODE_VERTICAL_SLICE_EVIDENCE.json(D3)	削除（363-373行）。374-391行の候補保存仕様は残す	説明
+v05/GOAL_EXECUTION.md	420	D4	`RELEASE_READINESS.json` → `historicalComplexAcceptance.replanning` records rest	420-451行はASC受入記録(RELEASE_READINESS)の要約。382.871秒・633,389 tokens・f7082c8・「Broad release…gates remain unmet」(451)等	削除（420-451行）。394-418行の再計画仕様は残す	説明
+v05/GOAL_EXECUTION.md	454	D4	## Delegated four-domain trial	454-478行は5eabdba時点の評価試行。811.552秒・1,142,062 tokens・RELEASE_READINESS参照(469)・「Raw artifacts remain private」(470)	削除（節ごと）	説明
+v05/GOAL_EXECUTION.md	480	D2	## 既定制限の採用条件（2026-10-17） / 既定制限は…同条件比較で総時間・観測tokens・成功率・再試行の費用対効果が確認できた場合に限って採用す	ASCが既定制限(Agent期限等)を採否する基準。D2そのもの。483-488行も同種(alpha.1の調査、評価計画)	削除（480-489行）	説明
+v05/GOAL_EXECUTION.md	484	D4	RELEASE_READINESSの過去比較も既定制限あり／なしの比較ではなく、総tokens欠測があるため採用根拠として流用しない。	ASC評価記録の扱い	削除	説明
+v05/GOAL_EXECUTION.md	500	D1	### 2026-10-17 実モデル比較と採用判断 / 既定の個別Agent期限は採用しない。以下は各条件1回の探索試行	500-513行は実モデル比較の表(run→CI秒・tokens)・commit 73aa8682…・評価用公開合成repo adachi-tatsuru/asc-public-synthetic-eval-20261016(D3)・PR 22/25/26。D2の採否判断も含む	削除（500-513行）	説明
+v05/GOAL_EXECUTION.md	504	D3	公開合成repo `adachi-tatsuru/asc-public-synthetic-eval-20261016` のbase `c37e08e0…` /	評価リポジトリへの参照。実験用予算900秒・6起動(製品既定ではない)も開発側	削除	説明
+v05/GOAL_EXECUTION.md	515	D1	#### 成果引継ぎ / `d2eba990` の同じ合成fixtureで…Draft PR 24…107.865秒…3/3呼出しでinput151,197	519行まで評価試行。517行の「Workflow単体の失敗呼出しusageは欠測」等もASC計測	削除（515-517行）。519行の回帰確認も削除	説明
+v05/GOAL_EXECUTION.md	521	D2	採用するのは成果引継ぎ、内容循環の検出と独立再評価、…新たな制限の既定化には…追加Evidenceを必要とする。	ASCの既定制限採否の結論と今後の採用基準。「6分・25秒・5分などの既定時間制限は追加しない」も製品化判断	削除。利用者向けに必要なら「既定のAgent期限・全体時間制限は設けない」だけを言い換え	説明
+v05/GOAL_EXECUTION.md	493	D1	信頼されたHostが旧実行の終了を保証し、`ASC_AGENT_TIMEOUT` または `ASC_CONTEXT_EXHAUSTED` と識別した実装中断は…	規則そのものは利用者のsnapshot利用に関わるので残す。報告のみ（同節491-497は仕様で、評価経緯なし）	残す（変更なし）	説明
+v05/GOAL_EXECUTION.md	524	D6	### snapshot Host検証の依存資産と配布の区別 / ASC本体はv0.4ではコンパイル済みdist、v0.5では直接実行できるmjsを配布する。	526行のdist/mjsの違いは配布の経緯。528行の依存資産pinの仕様は利用者向けだが530-534行は開発の検証記録	526行は経緯だけ削除。528行の仕様は残す	説明
+v05/GOAL_EXECUTION.md	530	D1	Linux full検証268件成功・失敗0・skip0（119.558秒）。その後のruntime PATH指摘修正はlintと実Codex sandbox試	ASCのテスト結果・修正経緯(530,532,534行)	削除（530-534行）	説明
+v05/GOAL_EXECUTION.md	532	D1	Mac hosted runnerの実Codex sandbox試験は、初回7ccef9d3で…[run 38929076065](https://github	ASC開発のCI実行URL・commit hash	削除	説明
+v05/GOAL_EXECUTION.md	534	D6	既存必須ci.ymlは変更せず、追加Mac試験はnative-verification.ymlに分離している。	ASC repo自身のCI構成。レビュー指摘の是正経緯(534)も開発	削除	説明
+v05/MIGRATION_PLAN.md	1	G	# v0.4.xからv0.5への移行・復旧	全体は利用者向け(移行手順)で残す。3,19,35,89-108行だけが開発側	ファイル全体は利用者向け。下記行のみ処置	説明
+v05/MIGRATION_PLAN.md	3	D4	[受入記録](RELEASE_READINESS.json)の未公開状態は記録内のsourceCommit時点の候補を指し、現在の公開状態ではない。検証結果は各	ASC受入記録への誘導。v05/README.md:5,9およびREADME.md:9と同文反復	削除	説明
+v05/MIGRATION_PLAN.md	3	D6	ソースcheckoutのpackage.jsonにある0.5.0は開発用の基準版であり、配布版の番号はrelease時に設定する。	配布元(ソースcheckout)の版運用。利用者は配布物のpackage.json/--versionで足りる	削除	説明
+v05/MIGRATION_PLAN.md	19	D6	ソースcheckoutでは`node scripts/pack-candidate.mjs …`で未公開候補を作成できる。…`package.json`の`fi	配布一覧(src/runtime-files.json)の管理・pack-candidate・prepack検査・npm pack直接実行の注意はすべて配布元の手順。#1739はD1	削除（19行全体）。利用者向けに必要なら「配布物はReleaseのtarballを使う」のみ	説明
+v05/MIGRATION_PLAN.md	35	D3	この経路は`test/test_migration.mjs`の「migration of a clean linked worktree preserves a	ソースrepositoryのテスト名への参照(配布物にtest/なし)	「この経路は候補編集後のrollbackまで確認済み」と言い換えるか削除（後続の「旧進行記録を…変換しない」は残す）	説明
+v05/MIGRATION_PLAN.md	89	D6	## 現行checkoutで再現できる検証 / `npm run package:check`は実際の配布物をoffline導入し…node v05/evalu	89-98行は開発用の検証コマンド(driverは配布物に含まれない、98行で自認)	削除（89-98行）	説明
+v05/MIGRATION_PLAN.md	100	D1	過去の実モデル試行・実旧版導入資産の往復・失敗履歴は[受入記録](RELEASE_READINESS.json)に…整理前の詳細履歴はGit commit `f	経緯・受入記録(D4)・commit参照(D1)・PoC専用driver(D3)	削除	説明
+v05/MIGRATION_PLAN.md	102	D6	## 本体CI契約 / main側の契約はPR #1580・#1581でv0.5配布構成を受理する検査へ切替済み。必須checkは`linux`と…	102-108行はASC repoのCI契約。PR番号(D1)、scripts/release.mjs、scripts/quality-support/、base validator。108行「CI契約の切替自体は製品のmerge・release承認を意味しない」(D4)	削除（節ごと）	説明
+v05/README.md	1	G	# ASC v0.5.x — Goal・Contract・Evidence駆動の開発ハーネス	配布物の入口として利用者向け。ただし5,9,58,60-62,64-68,70-78行に開発側記述	ファイル全体は利用者向け。下記行のみ処置	説明
+v05/README.md	5	D4	[受入状態](RELEASE_READINESS.json)の`finalAcceptanceAudit`に対象commit、受入根拠、制限を記録しています。`	ASC受入記録への誘導とreleaseReady/host.releaseReady説明。公開版確認(Release Latest)の文は利用者向けに残す	受入記録・releaseReadyの文を削除。公開版確認の文と「公開版と開発用基準版0.5.0は異なる」は言い換え: 「使用版は配布物の--versionで確認」	説明
+v05/README.md	9	D1	標準worktree入口は0.5.0-alpha.3からの機能です。既公開alpha.2以前には含まれません。候補のversion更新だけでGitHub Rel	版ごとの変遷(alpha.3)と公開状態の経緯	削除	説明
+v05/README.md	58	G	WSL2・macOS等のAgent全体の隔離は別途受入中で、未成立の環境では停止します。	「受入中」はASC開発の状況だが、未成立環境で停止するという動作は利用者が判断に使う。58行の「現在Linuxで評価しています」も同様	要判断: 「受入中」「評価しています」を「未対応」「対応はLinuxのみ」へ言い換えて残す	説明
+v05/README.md	60	D4	## 受入範囲と制限 / …移行と復旧…には既存結果があり、…受入記録に明示しています。…外部比較製品との評価はowner判断で延期し…	ASC受入状況の記述。62行の「外部比較製品との評価は延期」はD2/D4。ただし「全利用環境の保証ではない」「小規模fixtureの結果を保証としない」は保証範囲の事実	D4部分を削除。保証範囲の事実(Linux隔離CIと合成fixtureは全環境保証ではない)だけ言い換えて残す	説明
+v05/README.md	64	D6	## ソースcheckoutでの開発 / `npm test`はNodeのGit・検証・レビュー・Goal・移行・配布テストです。Python試作と歴史的fix	64-68行は開発側(npm test、Python試作D3、旧検証リポジトリD3、評価Evidence)	削除（64-66行）	説明
+v05/README.md	68	D3	ソースrepositoryの`v05/ARCHITECTURE_DECISION_0005.md`にあります。過去の試行・失敗・実測値はソースrepositor	未配布ADR 0005とソースrepository Evidenceへの参照。同じ行のADR 0002へのリンクは配布物内	ADR 0005・Evidence参照を削除。ADR 0002リンクの扱いはADR節参照	説明
+v05/README.md	70	D1	## Linux限定だった初回受入の範囲 / 初回リリース判定はnative Linuxを対象としました。	72行まで初回release判定の経緯。「snapshot経路ではLinuxでも隔離成立を確認し失敗時に権限を緩めない」は利用者向け事実(58行と重複)	削除。必要な事実は58行へ統合	説明
+v05/README.md	74	D1	## v0.5.0の公開範囲 / Ownerの正式公開承認に基づくリリースです。	74-78行は0.5.0 releaseの経緯。78行「Alphaの測定結果は…昇格…v0.4に対する同条件の速度・総tokens削減、CodeRabbit同等性…は未証明です」はD2/D4。「各OSの合成CI成功を保証と同一視しない」「publishAuthorized:falseの意味」は利用者向け	経緯文(Ownerの承認、Alphaの測定結果、v0.4比較・CodeRabbit)を削除。「標準経路はLinux・macOS・Windowsで現在のHostを使う」と「publishAuthorized:falseは公開権限を付与しない」だけ残す	説明
+README.md	9	D4	`v05/RELEASE_READINESS.json`の未公開状態は記録内の`sourceCommit`時点の候補についての履歴であり、現在の公開状態ではあり	受入記録への誘導。「ソースcheckoutの開発用基準版0.5.0は区別」もD6	削除（公開版確認の案内は残す）	説明
+README.md	5	G	固定Step 0〜11を実行する旧runtimeは、新版の標準CLIと配布物には含めません。	v0.4からの変遷の説明だが、旧版利用者には非互換の告知として有用	要判断: 「v0.4とは非互換」(7行)に統合して Step 0〜11の言及を外す案	説明
+README.md	80	D6	mainへのmerge後の[自動リリース](#自動リリース)はこのリポジトリ自身の配布手順であり、利用者プロジェクトの流れには含みません。	開発repoの自動リリースへの言及(同行前半は利用者向け)	後半文と節リンクを削除	説明
+README.md	82	G	このリポジトリの`v05/`は開発・配布元の配置であり、利用者プロジェクトに`v05/`を作る必要はありません。	開発repoと配布物を区別する文。利用者側の配置説明(図)は残すが、この1文は開発側視点	言い換え: 「利用者側には.agent-skill-chain/v05/に資料が置かれる」へ	説明
+README.md	112	D4	[対象commit付きの受入記録](v05/RELEASE_READINESS.json)を確認してください。通常配布入口の切り替えと、全移行経路・正式rele	ASC受入記録への誘導と受入未完了の記述	「受入記録」リンクと最終文を削除（移行・復旧手順リンクは残す）	説明
+README.md	114	D6	## 開発と検証 / `src/`と`bin/`はv0.5 runtime、`test/`はv0.5のテストです。`npm test`…`npm ci --ig	114-120行はASC repo開発者向け。116行 npm test/npm run quality/npm ci --ignore-scripts/tsx。118行 scripts/check_project_quality.ts・quality-support・必須CI9件・GitHub ruleset	削除（節ごと）。開発者向けはCONTRIBUTING等の開発側文書へ移す	説明
+README.md	116	D6	cloneや新しいworktreeでは、検証の前に`npm ci --ignore-scripts`で依存を導入します（CIと同じ手順。導入しないと`tsx`を	利用者に求めるnpm ciではなくASC repoのテスト実行手順。利用者のAgentが自プロジェクトで実行する誤読の恐れ	開発側文書へ移す: CONTRIBUTING.md(新設)	規則
+README.md	118	D6	`scripts/check_project_quality.ts`・`check_source_quality.ts`と`quality-support/`は	ASC repoのCI・ruleset	開発側文書へ移す	説明
+README.md	122	D6	## 自動リリース / v0.4系と同様、mainへのマージでRelease CIが起動し、…patchを採番します。	122-132行は配布元がやること(release採番・workflow_dispatch・pack-candidate・Draft公開・Latest巻き戻し拒否等)。124,126行にv0.4系比較・botの経緯	削除（節ごと）。開発側文書へ移す	説明
+README.md	132	D6	候補だけをローカル生成する場合は`node scripts/pack-candidate.mjs /absolute/existing/output --ver	配布元の手順	削除	説明
+v05/ARCHITECTURE_DECISION_0001.md	1	D1	# ADR 0001: v0.5.0をIntent・Risk・Evidence中心の正式版として準備する	ファイル全体が開発の歴史(3行「歴史的な設計判断の記録…当時の状態であり現在の運用指示ではありません」)。配布内の参照元なし(ADR 0002と本書同士のみ)。規則は含まず、読む必要がない	ファイルごと配布から外す（src/runtime-files.json・package.json files・project-assetsから除外し、docs/へ移す）	説明
+v05/ARCHITECTURE_DECISION_0001.md	5	D1	状態: 方針承認済み、実装・受入未完了。ユーザーの「この方針で、v0.5.0をリリースできる状態にして」を根拠とする。	承認の経緯・受入状態	削除（ファイルごと）	説明
+v05/ARCHITECTURE_DECISION_0001.md	11	D1	PR #1577をDraftで凍結する。独立PoCの保証を検証し、v0.5.0候補へ育てる。	PR番号・PoCの経緯	削除（ファイルごと）	説明
+v05/ARCHITECTURE_DECISION_0001.md	26	D2	性能は同じfixture・モデル/effort・配布資産・権限・oracle・review責務・Draft作成・開始終了で比較する。…既存123秒と1,574秒	ASC評価の比較方法の規則。D5に近い評価の作法	削除（ファイルごと）	規則
+v05/ARCHITECTURE_DECISION_0001.md	28	D1	## Draft契約の整理 / 凍結de8fd6acの規範文書とCLI/adapterを確認した範囲では、全PRをDraftで作る製品契約は確認できない。	凍結commitの調査経緯	削除（ファイルごと）	説明
+v05/ARCHITECTURE_DECISION_0001.md	34	D4	## 未完了 / 現PoCは固定fixture用Python prototype。…既存テスト成功を正式版の完成と扱わない。	製品の受入未了の記録(34-48行)。48行 NODE_ENGINE_EVIDENCE.md(D3, 配布物なしと自認)	削除（ファイルごと）	説明
+v05/ARCHITECTURE_DECISION_0002.md	1	G	# ADR 0002: 必要な品質を最小の仕組みで保証する	配布内の参照元は v05/README.md:68 と ADR 0001 のみ(skills/・USAGE・REVIEW・READMEは参照しない)。他文書がこのADRを規則の正本として参照していない。ただし「Issueは原則Vertical Sliceで分割」(54行)は skills/・USAGE・READMEに同趣旨の記述がgrepで見つからず、配布物内でここにしか出ない。他は 4章表(30-34)・責務(9-14)が他文書(SKILL/USAGE)に同趣旨あり	要判断: 利用者のAgentが従う規則(責務9-14、原則表30-36、UX起点50-58)を skills/ や USAGE.md の本文へ規則として移し、ADR自体は配布から外す	説明
+v05/ARCHITECTURE_DECISION_0002.md	3	D1	> 設計原則と当時の実装評価を記録するADRです。…「現在」「未完了」「not-release-ready」は2026-10-15時点の評価	当時評価の注記。ADRという性質上の経緯	ファイルごと配布から外すなら不要	説明
+v05/ARCHITECTURE_DECISION_0002.md	5	D1	2026-10-15。状態: ユーザー承認済みの設計原則。…ADR 0001と矛盾する設計原則は本書を優先するが、未実装の簡素化を実施済みとは扱わない。	承認の経緯とADR間の優先順位	配布から外す	説明
+v05/ARCHITECTURE_DECISION_0002.md	38	D4	複数Issueの自動選択・予算管理・再計画は現時点で完成していない。	ASC製品の未完成の記録(原則本文の末尾)。同段落の「自走は明示されたGoal・権限・予算内…停止条件」は規則	最終文だけ削除	説明
+v05/ARCHITECTURE_DECISION_0002.md	40	D2	## 機構追加の設計レビュー / 新Gate・Agent・Journal・CLI・状態管理について、具体的失敗、反例/Evidence、…削除容易性を確認する。	ASC自身に機構を足す際の採否基準(42行で「ハーネス機構の設計時の原則」と自認)。D2そのもの	開発側文書へ移す（配布から外す）	規則
+v05/ARCHITECTURE_DECISION_0002.md	44	D4	## 当時の検証と不足（2026-10-15） / 移植元の評価資料`RULE_ABLATION_EVIDENCE.json`（この配布物には含まれない）…v0	44-48行はASC自身の機構除去試験(D1)・未配布Evidence(D3)・test_controller.mjs・not-release-ready(D4)	削除（配布から外す）	説明
+v05/ARCHITECTURE_DECISION_0002.md	50	G	## ユーザー体験と検証可能な業務価値を起点にする / Issueは原則として利用者が確認できるユースケース（Vertical Slice）で分割し	Goal・Issue設計の規則で、利用者のAgentの作業を変える。ASC設計原則だが、skills/にも見つからず配布物内の正本がここのみ。58行「今後の受入試験に含める」「現行のowner指定DAGが…保証するとは扱わない」(D4)は削除対象	要判断: 規則部(52-56行)を tracker-issue-writing 等のSkillへ移すか、規則として不要なら削除。58行は削除	規則
+v05/OWNER_APPROVAL.md	1	G	# Owner承認とsnapshotの設計署名	全体は利用者向け(snapshot利用者のowner承認仕様)。参照元: skills/asc/SKILL.md:26, USAGE.md:203, README.md:27で規則の正本	ファイル全体は利用者向け。15,17行のみ処置	説明
+v05/OWNER_APPROVAL.md	15	D3	過去のPython評価Controller（現行配布物には含まれない）ではhostが`SignedAuthority(nodeAbsolutePath, tru	配布物にないPython評価Controllerの説明。汎用callbackは「fixture用」とあり開発経緯	削除（`nodeAbsolutePath`はhostが選び候補のPATHから探索させない、の規則だけ現行実装の言葉で残す）	規則
+v05/OWNER_APPROVAL.md	17	D1	過去の受入試験の鍵はすべて使い捨てのdummy鍵であり、実利用者の正式承認ではない。	ASC受入試験の経緯。前半(身元・業務権限を証明しない、鍵管理はhost policyの責務)は利用者向け	最終文だけ削除	説明
+package.json	1	G	package.json 全体	配布物のpackage.jsonはscripts削除済みで配布(scripts/pack-candidate.mjs:29)。devDependencies/qualityContractVersionはそのまま残る(削除コードなし)。利用者のproject側のpackage.jsonではなくASC tarball内のもの	配布に必要: name,version,description,type,private,engines,bin,files,license,repository。開発用: scripts(配布時に削除済み),devDependencies,qualityContractVersion	説明
+package.json	134	D6	\"scripts\": { \"prepack\":…, \"build\":…, \"lint\":…, \"test\":…, \"quality\":…, \"verify:di	ASC repo開発用scripts。配布時は pack-candidate が `delete manifest.scripts` で除去済みのため配布物には出ない	配布側は対応済み。変更不要（開発側の記述として残す）	説明
+package.json	145	D6	\"devDependencies\": { \"@cucumber/cucumber\", \"@eslint/js\", \"@types/node\", \"eslint\"	開発用依存。配布tarballのpackage.jsonに残る(pack-candidate:20-30は scriptsのみ削除)。runtime本体は依存なしのmjsと推定(README: ASC本体のビルド不要)。利用者のAgentがnpm ci等を実行する誤読の恐れ	配布生成時に devDependencies も削除: pack-candidate.mjs で `delete manifest.devDependencies`	説明
+package.json	160	D6	\"qualityContractVersion\": 30	ASC repo自身の品質契約世代(test/test_quality_contract.mjsとbase validatorが参照する開発側field)。利用者projectには無関係	配布生成時に削除	説明
+package.json	3	G	\"version\": \"0.5.0\"	開発用基準版。配布時は pack-candidate が candidateVersion で置換するので配布物では正式版になる	変更不要（配布生成時に置換済み）	説明
+package.json	14	G	\"files\": [ … \"v05/ARCHITECTURE_DECISION_0001.md\", \"v05/ARCHITECTURE_DECISION_000	21-23行付近。ADR 0001/0002を配布対象に列挙(runtime-files.jsonと同期)。ADRを配布から外す場合はここも対象	ADR方針に連動して21-23行から該当を削除。	説明
+README.md	9	D4	v05/RELEASE_R…（受入記録への誘導）	利用者向けREADMEが開発側の受入記録JSONへ誘導。配布物か要確認(README.mdは配布一覧に有)	言い換え: 対応環境・保証範囲は USAGE.md に集約して案内し、JSONへの参照は削除	説明
+README.md	112	D4	[対象commit付きの受入記録](v05/RELEASE_READINESS.json)を確認してください	移行を行う利用者にASC自身の受入記録の確認を促す。通常配布入口の受入完了は別、とASC自身の合否に言及	経緯だけ削除（規則は残す）: MIGRATION_PLAN.mdのみ案内し受入記録への誘導を外す	規則
+v05/README.md	5	D4	…v05/RELEASE_R…（受入記録の参照）	配布物v05/README.mdがASCの受入記録へ誘導	経緯だけ削除（規則は残す）	説明
+v05/README.md	62	D4	その対象commit・適用範囲と現行実装の対応は受入記録に明示しています	ASC自身の受入状況の説明（外部比較製品との評価延期、既知欠陥の絶対評価実施等はD1/D2も含む）。利用者向けには「Linux隔離のCIと合成fixtureの実走は確認済み、全環境の保証ではない」だけ残せる	経緯だけ削除（規則は残す）: 保証範囲の事実のみ残し評価の経緯・延期判断を削る	説明
+v05/MIGRATION_PLAN.md	3	D4	RELEASE_READINESS/受入記録への言及	移行手順冒頭でASC受入記録を参照	経緯だけ削除（規則は残す）	説明
+v05/MIGRATION_PLAN.md	100	D4	過去の実モデル試行…は[受入記録](RELEASE_READINESS.json)に対象HEADと限界付きで残す	ASC自身の試行履歴の保管場所の説明。利用者の移行手順ではない	削除	説明
+v05/GOAL_EXECUTION.md	49	D4	The selected complex/replanning summaries in `RELEASE_READINESS.json`	設計根拠としてASC受入記録を引用	経緯だけ削除（規則は残す）	説明
+v05/GOAL_EXECUTION.md	420	D4	`RELEASE_READINESS.json` → `historicalComplexAcceptance.replanning`	ASC自身の過去評価の節を指す参照	削除	説明
+v05/GOAL_EXECUTION.md	440	D4	`RELEASE_READINESS.json`, at `f7082c8`, completed local verification/review	ASC自身のcommit単位の検証経緯	削除	説明
+v05/GOAL_EXECUTION.md	469	D4	`RELEASE_READINESS.json` → `historicalComplexAcceptance.multidomainAdaptive`	ASC自身の過去評価の節を指す参照	削除	説明
+v05/GOAL_EXECUTION.md	484	D4	RELEASE_READINESSの過去比較も既定制限あり／なしの比較ではなく…採用根拠として流用しない	ASC機能採否の根拠議論（D2とも重なる）。規則部分(個別Agent期限を既定化しない)の有無は別途要確認	要判断: 規則（既定化しない）が利用者向けなら根拠文だけ削る	説明
+v05/USAGE.md	70	D4	過去の要求からDraft PR/CIまでの実証は受入記録の対象commit・条件に限る	受入記録への間接言及（JSONパス無し）。『Codex 0.153.4で検証した』は利用者向け事実で残す	経緯だけ削除（規則は残す）: 『実証は限る』を『保証範囲ではない』に言い換え	説明
+v05/USAGE.md	436	D4	（`RELEASE_READINESS.json`の`projectAssetPackageRoundtrip`）	括弧の参照のみ。Linux往復導入の確認事実と非保証範囲は利用者向けに残す	経緯だけ削除（規則は残す）: 括弧参照を削る	説明
+v05/USAGE.md	485	D4	対象commitと条件は`RELEASE_READINESS.json`の`projectSkillHostDiscovery`に記録する	参照のみ削除。Codex CLI 0.153.4でskills/list確認・IDE/Claude未確認の事実は利用者向けに残す（事実はUSAGE本文にも既にある）	経緯だけ削除（規則は残す）	説明
+v05/USAGE.md	506	D4	公開済みAlphaやLinux受入記録をMac／Windows合格へ転用しない	『Linux受入記録』はASC自身の受入判断の言い回し。利用者向けには『Linuxの結果をMac/Windowsの保証としない』で足りる	言い換え: 「Linuxでの確認結果をMac／Windowsの保証へ転用しない」	説明
+v05/ARCHITECTURE_DECISION_0001.md	3	D4	[対象commit付きの受入記録](RELEASE_READINESS.json)	ADR自体が開発側資料(D3)。配布されているなら丸ごと外す対象	ファイルごと配布から外す	説明
+v05/ARCHITECTURE_DECISION_0001.md	48	D4	正式…（受入記録参照を含む設計経緯）	同上	ファイルごと配布から外す	説明
+package.json	18	D4	"v05/RELEASE_READINESS.json"（files配列）	npmパッケージfilesに受入記録を同梱している	ファイルごと配布から外す	説明
+src/runtime-files.json	5	D4	"v05/RELEASE_READINESS.json"	配布一覧（managed-runtime）へ登録され、利用者projectへ配置される	ファイルごと配布から外す	説明
+src/project-assets.mjs	133	D4	for(const name of ['USAGE.md',…,'RELEASE_READINESS.json'])	project-assetsが.agent-skill-chain/v05/へ追加複製する。コードはJSONを解析せず単にコピーするのみ（内容を読んで動作する箇所はsrc/bin全体で無し）	ファイルごと配布から外す（このリストからも除去）	説明
+.agent-skill-chain/docs/02_品質基準.md	9	D4	Linux隔離・実E2E・移行の過去の受入状況は[受入記録](../../v05/RELEASE_READINESS.json)で…	相対リンクが ../../v05/ を指し、利用者project側では.agent-skill-chain/v05/に在る場合のみ解決。配布一覧(runtime-files)外だが.agent-skill-chain直下はprojectに配置される要確認	削除	規則
+v05/templates/specs/00_利用案内.md	92	D1	旧Step・Seal・Journalは必要ない。	旧版(v0.4以前)の概念の撤去経緯。現行の利用者は旧概念を知らない	削除	説明
+v05/templates/specs/00_利用案内.md	86	D6	初回導入用のnode_modulesは、配置後の参照先ではない。自動生成・自動読込み…は行わない。	ASC配布方式の内部事情(node_modules・managed-runtime)。標準配布先の1文は利用者に有用	経緯だけ削除（規則は残す）: node_modules文を削り、配置先と『自動生成しない』のみ残す	説明
+v05/templates/specs/00_利用案内.md	90	G	変更が不要なことを伝えるだけの報告書は作らない。	ASC独立レビュー運用（対象外報告書を作らない）由来の作法に読める。一般的な『不要な文書を作らない』とも読めるため境界	要判断: 利用者の文書運用の規則として残すか	規則
+v05/templates/specs/00_利用案内.md	88	G	雛形を埋めたことは、承認・検証のEvidenceではない。	『Evidence』はASC品質契約の用語。利用者向けには『検証結果ではない』で足りる	言い換え: 『承認・検証の証拠ではない』	規則
+v05/templates/specs/details/10_セキュリティ/01_信頼境界・認証認可.md	21	G	PR自身が統制を緩和して自己承認することを認めない。	ASCの『自己承認禁止・統制の自己緩和禁止』契約の再掲。一般的な権限分離としては有用	要判断: 利用者の既定値として残すか	規則
+v05/templates/specs/details/10_セキュリティ/01_信頼境界・認証認可.md	22	G	merge、Issue close、branch削除、release、cleanupを別の権限と操作として扱う。	ASCのmerge/release/cleanup分離規約と同文。利用者project向けの一般論としては成立	要判断	規則
+v05/templates/specs/details/13_移行・廃止/01_互換・廃止.md	14	G	merge、Issue close、branch削除、release、cleanupを一括実行しない。	同上（ASC運用規約の混入の疑い。廃止手順の観点としては唐突）	言い換え: 廃止手順固有の観点に置換、または削除	規則
+v05/templates/specs/details/10_セキュリティ/02_脅威・対策・監査.md	21	G	パス走査、Unicode偽装、シンボリックリンク脱出 / リモート・リポジトリ・branchの誤認 / 権限昇格、自己承認、統制の自己緩和	ASC自身のsecurity review観点の転記に読める（リモート・branchの誤認、自己承認、統制の自己緩和）。一般の悪用観点としては成立	要判断: 後半2観点(誤認・自己緩和)を削るか	説明
+v05/templates/specs/details/14_開発・品質/03_安全・配布標準.md	13	D6	`memo/`、テスト、CI、開発スクリプト、worktree、秘密情報を配布物へ含めない。	`memo/`はASC repo固有のディレクトリ。worktreeもASC運用語。利用者の配布物規則としては『テスト・開発用ファイル・秘密情報』で足りる	言い換え: `memo/`とworktreeを除き一般表現にする	規則
+v05/templates/specs/details/14_開発・品質/03_安全・配布標準.md	9	G	パスは基準内へ正規化する。`..`、絶対パス、シンボリックリンク脱出は拒否する。	ASC自身の安全標準(src実装)の写し。一般のセキュア実装標準として利用者に有用なら残す	要判断: 利用者の技術スタックに依らず適用するか	規則
+v05/templates/specs/details/14_開発・品質/02_テスト標準.md	13	G	テストは実workspace、実remote、他worktreeを変更・削除しない。	ASC運用（worktree分離・テスト隔離）の規約。一般論としては有用	言い換え: 『他worktree』を『他の作業ツリー・実環境』などに	規則
+v05/templates/specs/details/14_開発・品質/02_テスト標準.md	10	G	SCN IDや専用bindingは、プロジェクトが求める場合だけ使う。	SCN IDはASC repo固有の規約。利用者には『テスト識別子』で十分。条件付きなので動作への影響は小さい	言い換え: SCN IDへの言及を削除	説明
+v05/templates/specs/details/02_要件/01_受け入れ条件.md	13	G	SCN IDは、プロジェクト規約が求める場合だけ使う。	同上。ASC固有ID形式への言及	言い換え: 削除	説明
+v05/templates/specs/details/15_要件追跡/00_追跡表.md	19	G	AC-... / SCN-...	SCN-はASC固有ID形式。追跡表の例列に埋込み（列見出しも『受け入れ条件・SCN』）	言い換え: 『AC-...』のみ	説明
+v05/templates/specs/details/15_要件追跡/00_追跡表.md	27	G	SCN IDは既存規約に従う。	同上	言い換え: 削除	説明
+v05/templates/specs/details/15_要件追跡/01_変更履歴.md	9	G	要件・SCN（見出し列）	同上	言い換え: 『要件・受け入れ条件』	説明
+v05/templates/specs/details/01_システム概要/01_業務・利用者フロー.md	32	G	業務規則・受け入れ例: {BR-...、SCN-...}	同上	言い換え: {BR-...、AC-...}	説明
+v05/templates/specs/details/18_レイアウト/00_レイアウトトークン.md	20	G	検証シナリオ列の例 SCN-...	同上	言い換え: {検証シナリオID}	説明
+src/controller.mjs	103	D1	symlinks and submodules are refused here (#1972). Work in a dedicated worktree	利用者のAgentへ出るエラー文（Controller.blobs、snapshot実行で発生）にIssue番号が入っている。規則（dedicated worktreeを使う）は利用者向けとして有効	経緯だけ削除（規則は残す）: 「(#1972)」を除く	説明
+src/project-assets.mjs	80	G	旧WorkflowやPATH上の別版へ推測で切り替えない	全Hostの入口wrapper(.agents/.claude/skills/asc/SKILL.md)へ毎回入る文。「旧Workflow」はASCの版の変遷(v0.4)を前提にした語で、v0.5から入った利用者には意味が通らない。「入口が欠落していれば導入状態を確認し、別版へ推測で切り替えない」は規則として有効	言い換え: 「PATH上の別版へ推測で切り替えない」（旧Workflowの語を除く）。ただしentryBytesは既存wrapperのhash照合（provenEntry）に使われるため、文言変更は配布物hash・既存利用先のownership判定へ影響する。要判断: 変更時の互換手当て	規則
+src/project-assets.mjs	133	D4	for(const name of ['USAGE.md','MIGRATION_PLAN.md','GOAL_EXECUTION.md','OWNER_APPROVAL.md','RELEASE_READINESS.json'])	RELEASE_READINESS.jsonをv05/へ利用者projectの.agent-skill-chain/v05/に配布している。内容はASC自身のlinux-release-ready-unpublished等の受入・release判定記録（sourceCommit、priorLinuxValidation）で利用者の開発に無関係	ファイルごと配布から外す: RELEASE_READINESS.json（runtime-files.jsonと本行のリストの両方）。OWNER_APPROVAL.mdは過去のPython評価Controller等の記述を含むため文書側の査定を別途行う	説明
+src/project-assets.mjs	142	G	00_利用案内.md生成文（実行手順/移行手順/Skill一覧/仕様書雛形へのlink）	全文を確認。Issue番号・経緯・開発repo資料への誘導は無し。links先はv05/MIGRATION_PLAN.mdを含む（旧版からの移行手順。利用者向けかは文書側の査定に依存）。本文自体は問題なし	要判断: MIGRATION_PLAN.mdを利用者向けに残すか（v0.4からの移行利用者の有無）。文言は変更不要	説明
+src/project-assets.mjs	140	G	このSkillはプロジェクトで共有できる。入口はruntime.jsonの版と一致するローカルパッケージ...	SKILL.mdへの置換文を確認。開発側の記述なし（利用者の動作説明）	変更不要（報告のみ）	規則
+src/restricted-agent.mjs	53	D6	Codex before 0.156.0 ignores the shared-temporary denial: check the Codex version, and report it if it is already 0.156.0 or later	隔離診断の失敗時にAgentへ出るhint。末尾の「report it if it is already ...or later」は誰へ報告するか不明で、ASC開発側への報告を促す文。前半（Codexの版の確認）は利用者の判断に使える事実	経緯だけ削除（規則は残す）: 「and report it if...」を除き、「Codex 0.156.0以降が必要。版を確認する」に	説明
+src/restricted-agent.mjs	58	D1	(#1695)/(#1701) shared /tmp sentinel doc comment	コード内コメント。Issue番号と評価結果の経緯	要判断: コメントを配布物から除くか	説明
+bin/asc-v05.mjs	201	D4	releaseReady:true,releaseTarget:'native-linux',publishAuthorized:false	capabilitiesコマンドのJSON（利用者のAgentが読む）に、ASC製品自身のrelease判定(releaseReady:true)とrelease対象が出る。同じJSONのhost項目(execution-host.mjs)はreleaseReady:falseで矛盾し、利用者にとって意味が無い	言い換え: releaseReady/releaseTarget/publishAuthorizedを削除、または「対応環境」を示す項目へ置換。要判断: capabilitiesの出力schema(asc-v05-capabilities/v1)の利用者側参照の有無	説明
+src/execution-host.mjs	10	D4	releaseReady:false};	executionHost()の返り値（capabilitiesのhost、assertExecutionHost）にreleaseReadyが入る。bin側のreleaseReady:trueと矛盾する、ASC開発側のrelease判定の名残	削除（executionHost()の返り値からreleaseReadyを除く）	説明
+src/migration.mjs	66	D4	legacyEvidenceImported:false,releaseReady:false,selection:'legacy'};	利用者の移行先に書かれるtransition.json（prepareMigration）にreleaseReady:falseが入る。ASC release判定の名残で利用者の移行に不要。migration-stage（143行）にも同じ語	削除（releaseReady項目。readManifestの検証は項目に依存しないため影響小）	説明
+src/migration.mjs	85	G	selection:'v05-evaluation'	transition.jsonのselection値。v0.5を「評価」として選ぶ語が利用者の移行記録に入る（migration-rollbackのhelpも「評価の選択記録のみを戻す」）。ASC開発の評価期の語彙で、利用者にとっては「v0.5へ移行した候補」	言い換え: 'v05-candidate'等。ただし既存のtransition.json値との互換が必要なため要判断	説明
+bin/asc-v05.mjs	104	G	migration-rollback <location>  評価の選択記録のみを戻す（再導入・設定復元はしない）	help文。「評価」はASC開発の評価期の語。利用者には「移行候補の選択記録」の意味	言い換え: 「移行先の選択記録のみを戻す（...）」	説明
+src/candidate.mjs	6	G	name='ASC evaluation',email='controller@example.invalid'	snapshot実行(run/run-goal等)でAgent出力をcommitする既定の作者名。利用者のproject履歴に「ASC evaluation」名のcommitが残る。評価期の命名	言い換え: 'ASC'等の既定名。要判断: 利用者がcommitIdentityを指定しない場合の既定値	説明
+src/native-probe.mjs	74	G	scope:'Fixed dummy filesystem and loopback probe only; not Agent lifecycle or development E2E acceptance'	probe-nativeのJSON出力。「development E2E acceptance」はASC開発の受入試験を指す語。利用者には「このprobeは...の保証ではない」という保証範囲の説明だけが必要	言い換え: 「...only; it does not show that Agent execution works end to end」	説明
+src/migration.mjs	1	G	/** Non-destructive evaluation transition. Legacy source and approvals stay untouched. */	コメント。evaluationの語がASC開発期の評価を指す。代表例	要判断: コメントを配布物から除くか	説明
+src/controller.mjs	2	G	/** Node evaluation engine. Host owns this object and all adapters; Agents never do. */	コメント。「evaluation engine」はASC評価期の名残。代表例	要判断: コメントを配布物から除くか	説明
+src/project-assets.mjs	14	D1	// Seventeen registered Skills, two optional assets ... 305 assets with warranty-scope (#1828); ... (#1739)	コメント。配布資産数の上限(maxAssets=313)の根拠にIssue番号、v0.5.64-v0.5.66の版履歴を書いている（14-19行）。代表例	要判断: コメントを配布物から除くか	説明
+src/project-assets.mjs	22	D1	// src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.	コメント。版ごとの撤去経緯。retiredAssetPaths(23行)の値自体は旧版からの更新に必要なコードで残す	経緯だけ削除（規則は残す）: コメントのみ	説明
+src/project-assets.mjs	151	D1	// Read trigger (#1814): the owner adopted the CLAUDE.md pointer as the standard.	コメント。採用経緯とIssue番号。代表例	要判断: コメントを配布物から除くか	説明
+src/codex-runtime.mjs	26	D1	(measured: 0.153.4 to 0.155.1 ignore it, #1701) ... CI pins this version.	コメント。Codex版ごとの実測とASC開発のCIが版を固定する記述（D6）。事実(0.156.0未満は不可)自体はMACOS_MIN_CODEX_VERSION等で利用者に有用	要判断: コメントを配布物から除くか	説明
+src/host-session.mjs	64	D1	(#1800, owner decision): no --add-dir, so the primary checkout ...	コメント。独立レビューのlaunch設計の経緯（owner決定）。代表例	要判断: コメントを配布物から除くか	説明
+src/source-limits.mjs	6	D6	They live here because a new runtime file needs a staged package inventory change (#1679, #1685).	コメント。ASC配布一覧(runtime-files.json)の管理手順の理由（配布元の作業）。33行目にも同旨	要判断: コメントを配布物から除くか	説明
+src/resume-context.mjs	7	D1	Read-only "where am I" text for a Host SessionStart hook ... (#1755).	コメント。表示文(HEADER/FOOTER・14-15行)自体は開発側の記述を含まない（参照先skills/asc/references/coordination.md「Contextの更新と引継ぎ」とSKILL.md「許可されたmerge」は配布され見出しも実在）。代表例	要判断: コメントを配布物から除くか（表示文は変更不要）	説明
+src/controller.mjs	264	D1	(#1733: whole-Goal checks for a too-narrow Unit selection)	コメント。代表例（workflow.mjs:59,242 / adaptive-run.mjs:78 / review-result.mjs:5 にも同じ#1733）	要判断: コメントを配布物から除くか	説明
+src/spec-check.mjs	5	D1	Opt-in, read-only check of a user's spec tree ... (#1830, table from #1827).	コメント。spec-checkのhelp/出力文自体(bin/asc-v05.mjs:53)は経緯なしで問題なし	要判断: コメントを配布物から除くか	説明
+src/migration.mjs+migration_inspect.mjs	-	G	migration-inspect/prepare/stage/rollback 一式（v0.4からの移行支援）	ファイル単位。v0.4（旧Workflow）の利用者を移行するための機能で、利用者側に旧版が無ければ不要。ASC開発の都合ではなく製品機能なので開発側とは断定できない。cloneSource/createWorktree/assertWorkLocation等はworktree-create・snapshot実行も使うためmigration.mjsは外せない	要判断: v0.4からの移行機能（migration-*コマンドとmigration_inspect.mjs、help「移行:」節）を配布に残すか	説明
