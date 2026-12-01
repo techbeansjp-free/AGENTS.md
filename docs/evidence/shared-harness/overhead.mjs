@@ -538,9 +538,17 @@ export function overheadVerdict(runs, rule, {completion = null} = {}) {
 // baseline's. Time is reported only. Not judged as in "overhead" (incomplete plan, an unknown USD, nothing to compare).
 // The compare condition (O) is shown beside them. Reads the same overhead rows as overheadVerdict.
 export const overheadLikeMode = (m) => m === 'overhead' || m === 'reduction';
+// #1996: the rule's own checks, shared by reductionVerdict (judge.mjs) and dry-run.mjs (reductionRule), so a wrong
+// maxCostRatio is found before a paid run. Only rule.mode reduction has them; any other rule gives none.
+export function reductionRuleProblems(rule) {
+  if (rule?.mode !== 'reduction') return [];
+  const ratio = rule.maxCostRatio;
+  return typeof ratio !== 'number' || !(ratio > 0 && ratio < 1) ? ['rule.maxCostRatio must be a number between 0 and 1 (rule.mode reduction)'] : [];
+}
 export function reductionVerdict(runs, rule, {completion = null} = {}) {
   const ratio = rule.maxCostRatio;
-  if (typeof ratio !== 'number' || !(ratio > 0 && ratio < 1)) throw new Error('rule.maxCostRatio must be a number between 0 and 1 (rule.mode reduction)');
+  const bad = reductionRuleProblems({...rule, mode: 'reduction'});
+  if (bad.length) throw new Error(bad[0]);
   const shown = overheadVerdict(runs, {...rule, maxIncrease: 0});
   const {sums} = shown;
   const of = (c) => runs.filter((r) => r.condition === c && r.counted !== false);

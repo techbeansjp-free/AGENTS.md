@@ -23,7 +23,7 @@ import {applyCondition, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems, caseChecks} from './score.mjs';
 import {fakeGhDataOf, installFakeGh, readFakeGhCalls, githubEnvProblems, realGhOnPath, ghOnPath, githubDomainsOf, writeMemory, memoryDirOf, memoryProbeFileOf, FAKE_GH_LOG} from './fake-host.mjs';
 import {placementProblems} from './guard.mjs';
-import {noInstall, ascPathsIn, overheadConfigProblems, overheadLikeMode} from './overhead.mjs';
+import {noInstall, ascPathsIn, overheadConfigProblems, overheadLikeMode, reductionRuleProblems} from './overhead.mjs';
 import {configDir} from './config.mjs';
 import {flags, persistOf, followUpModuleOf, followUpPreflight, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, confinedSettings, fakeHostOf, childEnv, trialEnv, memoryPlacements, expectedProbeSteps, trialGitOf, setupTrialGit, trialGitIsolation, tmpSeedProblems, seedEnvOf, npmSourceOf, nodeVersionProblem} from './run-trial.mjs';
 import {plannedTrials, orderProblems, loadOrder, trialName} from './order.mjs';
@@ -433,6 +433,8 @@ function main() {
   if (!overheadLikeMode(conds.rule?.mode)) add('sameRuntimeVersion', new Set(Object.values(report.fixtures).map((r) => r.runtimeVersion)).size === 1, report.fixtures[first].runtimeVersion);
   else report.runtimeVersions = Object.fromEntries(Object.entries(report.fixtures).map(([id, r]) => [id, r.runtimeVersion ?? null]));
   if (conds.overhead) add('overheadConfig', overheadConfigProblems(conds, spec, configDir()).length === 0, overheadConfigProblems(conds, spec, configDir()));
+  // #1996: rule.mode reduction checks maxCostRatio as judge.mjs does (overhead.mjs reductionRuleProblems); other modes add no check.
+  if (conds.rule?.mode === 'reduction') add('reductionRule', reductionRuleProblems(conds.rule).length === 0, reductionRuleProblems(conds.rule));
   const pair = comparedPairOf(built, plain);
   if (pair) {
     const [cb, cs] = pair;
