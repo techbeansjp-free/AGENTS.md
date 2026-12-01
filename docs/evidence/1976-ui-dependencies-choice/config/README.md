@@ -10,7 +10,7 @@
 | --- | --- |
 | [conditions.json](conditions.json) | 第2回から変えるもの：`issue`・`markerTag`（1976）・`stage`・`note`、条件Kの`label`、`budget`の注と見込み（新しい台帳、上限22 USD・停止の線21・伺う線18は第2回のまま） |
 | [release.json](release.json) | Aは#1888と同じ（v0.5.159）。Kは#1976のcandidate（[../candidate/build.mjs](../candidate/build.mjs)）のsha256 |
-| [decision-criteria.md](decision-criteria.md) | #1888の規則と数え方をそのまま使うことと、測れない試行の扱い（ownerの決定） |
+| [decision-criteria.md](decision-criteria.md) | #1888の規則と数え方をそのまま使うことと、測れない試行の扱い（ownerの決定）。冒頭の「固定の前（案）」は固定の時点の文のまま（固定したfileなので直さない） |
 | `results/` | `probe-approval.json`（ownerの承認、Issue #1976のcomment 7304111629）、`fixation.json`、`ledger.jsonl`（台帳の写し）、`collect.mjs`・`judge.mjs`の結果、層1の集計 |
 
 `cases.json`・`run-order.json`は持たず、土台（#1888第1回）のものを読む。`toolLevels.X.sandbox.startWorktree`（issue 1888：試行のworktreeは`<時刻>-1888-trial`、branch `test/1888-trial`）、`rule.name`の「#1888」、`budget.perTrialNote`等は、第2回と同じ起動の形にするため意図して継ぐ（固定の前の独立レビューLow 3）。dry runの`dryRun`（導入先の差）も第2回のものを継ぐ（Kと導入先で違うfileは第2回と同じ7件）。
