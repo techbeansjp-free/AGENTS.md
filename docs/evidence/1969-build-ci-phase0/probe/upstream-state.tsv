@@ -1,0 +1,9 @@
+rust-lang/cargo#17312	closed/duplicate	2026-08-05T16:10:27Z	Shared CARGO_BUILD_BUILD_DIR can make cargo think nothing needs to be built
+rust-lang/cargo#12516	open/null	2026-11-14T23:05:32Z	When sharing `CARGO_TARGET_DIR`, `cargo` does not distinguish between 2 path deps with the same name/version
+rust-lang/cargo#14053	open/null	2025-11-11T22:00:47Z	Sharing TARGET_DIR leads to spurious missing items
+rust-lang/cargo#17508	open/null	2026-09-24T13:56:41Z	`-Zfine-grain-locking`: concurrent builds deadlock when both compile the same units
+rust-lang/cargo#5931	open/null	2026-10-06T06:15:00Z	Per-user compiled artifact cache
+mozilla/sccache latest	v0.20.1	2026-11-24T17:07:53Z
+rust-lang/rust latest	1.100.1	2026-11-27T19:31:41Z
+rui314/mold latest	v3.0.0	2026-10-05T10:23:19Z
+cargo-chef latest	v0.1.78	2026-08-12T06:21:41Z
