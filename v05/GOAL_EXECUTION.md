@@ -36,11 +36,11 @@ Live default-provider units use separate trusted Node controller threads, so syn
 
 Custom host callback providers with real Agents currently require parallelism 1; they are never silently replaced with the GitHub adapter.
 
-When a later group fails, the first group remains in Git, Delivery is refused, and restarting the partially integrated root is refused. An explicit new clean-baseline run can import prior unit outputs and redo all three unit reviews plus the whole-Goal review. The old root is preserved. Internal unit, import and integration workspaces use separate namespaces, so legal unit IDs cannot collide with host workspace names.
+When a later group fails, the first group remains in Git, Delivery is refused, and restarting the partially integrated root is refused. An explicit new clean-baseline run can import prior unit outputs and redo every imported unit's review plus the whole-Goal review. The old root is preserved. Internal unit, import and integration workspaces use separate namespaces, so legal unit IDs cannot collide with host workspace names.
 
 ## Failed-call accounting
 
-Failed unit controllers carry their newly produced diagnostic result into the Goal result, including calls, usage or null and actual stage events. A failure remains a rejected unit; diagnostic records never count as approval or successful review. Whole-Goal workflow failures retain their diagnostics too.  Missing unit diagnostics in older files stay missing, not zero, and parallel unit durations are not added to Goal wall time. Provider-wide Agent enumeration remains uncertified, so `allAgentTotalTokens` remains null.
+Failed unit controllers carry their newly produced diagnostic result into the Goal result, including calls, usage or null and actual stage events. A failure remains a rejected unit; diagnostic records never count as approval or successful review. Whole-Goal workflow failures retain their diagnostics too. Usage that could not be obtained stays missing (null), not zero.
 
 ## Multiple authorized Issues
 
@@ -258,8 +258,7 @@ A failed direct execution preserves its candidate commit in the target worktree
 and diagnostic output; it does not reset the user's worktree. Delivery remains
 blocked. Use the explicit restart/replan path for a new attempt; candidate
 preservation is not permission to reuse old verification or review evidence.
-Usage is recorded under the combined workflow once. Boundary tests cover both
-contracts' checks, context reuse, private provider methods and shared-pin drift.
+Usage is recorded under the combined workflow once.
 
 Combined runs also record observed candidate commit/base and the original Unit
 contract digest after failure. Explicit restart may pass those bytes through the
