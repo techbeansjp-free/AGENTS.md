@@ -95,7 +95,7 @@ test('manifest cutover needs explicit decisions and never executes replacement s
  const plan={schema:'asc-v05-cutover/v1',sourceHead:inspection.head,files:inspection.configurationInventory.map(e=>({path:e.path,beforeSha256:e.sha256,action:'retain'}))};
  const pkg=plan.files.find(e=>e.path==='package.json');pkg.action='replace';pkg.content=JSON.stringify({scripts:{test:'exit 29'}});
  const result=stageMigration(f.source,f.destination,plan);
- assert.equal(result.needsFreshVerification,true);assert.equal(result.releaseReady,false);
+ assert.equal(result.needsFreshVerification,true);assert.equal(result.releaseReady,undefined);
  assert.equal(JSON.parse(fs.readFileSync(path.join(result.candidate,'package.json'))).scripts.test,'exit 29');
  assert.equal(JSON.parse(fs.readFileSync(path.join(f.source,'package.json'))).scripts.test,'exit 19');
  assert.equal(f.git('status','--porcelain'),'');

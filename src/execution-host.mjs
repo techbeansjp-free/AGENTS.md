@@ -6,8 +6,7 @@ export function executionHost({platform=process.platform,release=os.release(),en
   const kind=wsl?(/microsoft-standard|wsl2/i.test(release)?'wsl2':'wsl-unverified'):
     platform==='linux'?'linux':platform==='darwin'?'macos':platform==='win32'?'windows-native':'unsupported';
   return {kind,release,executionEligible:true,
-    reason:'OS identity is informational; execution requires a configured Host or available sandbox backend',
-    releaseReady:false};
+    reason:'OS identity is informational; execution requires a configured Host or available sandbox backend'};
 }
 export function assertExecutionHost() {
   const host=executionHost();

@@ -105,7 +105,7 @@ try {
   migration-inspect <root>                  旧設定と移行境界を確認
   migration-prepare <source> <new-location>  元repoを保持して移行先を準備
   migration-stage <source> <new-location> <external-owner-plan>
-  migration-rollback <location>  評価の選択記録のみを戻す（再導入・設定復元はしない）
+  migration-rollback <location>  移行先の選択記録のみを戻す（再導入・設定復元はしない）
 
 snapshot実行やworktree-verifyのowner入力ファイルは作業repoの外に置きます。Git管理済みrepoの通常実行は専用worktreeを使用します。
 必要環境・入力例・承認・検証資産の準備: ${fileURLToPath(new URL('../v05/USAGE.md',import.meta.url))}
@@ -208,7 +208,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     console.log(JSON.stringify(result,null,2));
     if(!(command==='review'?result.status==='reviewed-candidate':['draft-ci-passed','proposed'].includes(result.status)))process.exitCode=2;
   } else if (command==='capabilities'   && args.length===0) {
-    console.log(JSON.stringify({schema:'asc-v05-capabilities/v1',releaseReady:true,releaseTarget:'native-linux',publishAuthorized:false,
+    console.log(JSON.stringify({schema:'asc-v05-capabilities/v1',publishAuthorized:false,
       defaultExecution:'current-host-worktree',snapshotRequiresExplicitSelection:true,commands:['start','host-session','worktree-verify','docker-cleanup-plan','resume-context','merge-guard','spec-check','probe-native','project-assets','uninstall','worktree-create','assets-inspect','migration-inspect','migration-prepare','migration-stage','migration-rollback','approval-verify','plan','goal-plan','goal-propose','restart-goal','run-adaptive','run','review','run-goal','run-issues','capabilities'],
       execution:'current-host-worktree',executionBackends:['current-host-worktree','current-host-directory','owner-selected-host','linux-runner'],host:executionHost(),legacyFallback:false}));
   } else {

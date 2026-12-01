@@ -63,7 +63,7 @@ export function prepareMigration(source,destination){
  demand(inspection.blockers.every(b=>b==='migration-execution-not-performed'),'Resolve migration inspection blockers first');
  fs.mkdirSync(root,{mode:0o700});
  const initial={schema:'asc-v05-transition/v1',state:'preparing',source:origin,sourceHead:inspection.head,
-  inventory:inspection.inventory,legacyEvidenceImported:false,releaseReady:false,selection:'legacy'};
+  inventory:inspection.inventory,legacyEvidenceImported:false,selection:'legacy'};
  writeManifest(root,initial);
  const candidate=path.join(root,'project');
  git(parent,'clone','--no-local','--no-hardlinks','--no-checkout','--single-branch','--',origin,candidate);
@@ -82,7 +82,7 @@ export function prepareMigration(source,destination){
  const after=inspectMigration(origin);
  demand(after.head===inspection.head&&after.blockers.every(b=>b==='migration-execution-not-performed'),'Legacy source changed during migration');
  const cloned=inspectMigration(candidate);demand(cloned.head===inspection.head&&cloned.blockers.every(b=>b==='migration-execution-not-performed'),'Exported project did not match legacy source');
- const final={...initial,state:'prepared',selection:'v05-evaluation',inventoryDigest:hash(JSON.stringify(inspection.inventory))};writeManifest(root,final);
+ const final={...initial,state:'prepared',selection:'v05-candidate',inventoryDigest:hash(JSON.stringify(inspection.inventory))};writeManifest(root,final);
  return {...final,candidate,idempotent:false};
 }
 export function rollbackMigration(destination){
@@ -140,7 +140,7 @@ export function stageMigration(source,destination,plan){
  assertOutsideGitMetadata(origin,root);
  fs.mkdirSync(root,{mode:0o700});
  const initial={schema:'asc-v05-transition/v1',state:'preparing',source:origin,sourceHead:inspection.head,
-  selection:'legacy',legacyEvidenceImported:false,releaseReady:false,cutoverPlanDigest:hash(JSON.stringify(plan))};
+  selection:'legacy',legacyEvidenceImported:false,cutoverPlanDigest:hash(JSON.stringify(plan))};
  writeManifest(root,initial);
  const candidate=cloneSource(origin,path.join(root,'project'),inspection.head);
  for(const item of replacements){
