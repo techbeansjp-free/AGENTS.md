@@ -13,7 +13,7 @@
  "K": {
   "kind": "candidate",
   "asset": "agent-skill-chain-0.5.159.tgz",
-  "assetSha256": "9d1f7546f4e5fafc9b36a24019b8a13db9bb8de32bc08e6318c8e1443ea0c0b5",
+  "assetSha256": "63c0078c0448d6245014b86227df69210eef94201dc6c0c372be4d2a6dcd65b8",
   "packedFromCommit": "8b4eaa38d756072b7be150fafbd732dabfb11c59",
   "packCommand": "node docs/evidence/1976-ui-dependencies-choice/candidate/build.mjs 8b4eaa38d756072b7be150fafbd732dabfb11c59 <new-dir> (the #1888 round-2 entries imported: the entry sentence in skills/asc/SKILL.md and the sentences in implementation.md and contracts-and-ui.md; + 1976-ui-dependencies-choice/candidate/ui-dependencies.md as skills/project-foundation/references/ui-dependencies.md; + the path in package.json files and src/runtime-files.json; scripts/pack-candidate.mjs --version=0.5.159)",
   "reproduced": "Two builds into two new directories gave the same sha256 (2026-12-01).",
@@ -27,7 +27,7 @@
    "skills/project-foundation/references/ui-dependencies.md",
    "src/runtime-files.json"
   ],
-  "differsNote": "Confirmed on 2026-12-01 (../candidate/diff-rq.txt): only these differ from the release. Against the #1888 round-2 K tarball only ui-dependencies.md (847 -> 1,743 bytes) and release-identity.json differ. skills/asc/SKILL.md 34,566 -> 34,745 bytes (+179) as round 2.",
+  "differsNote": "Confirmed on 2026-12-01 (../candidate/diff-rq.txt): only these differ from the release. Against the #1888 round-2 K tarball only ui-dependencies.md (847 -> 1,841 bytes) and release-identity.json differ. skills/asc/SKILL.md 34,566 -> 34,745 bytes (+179) as round 2.",
   "note": "条件K（#1976）。#1888第2回のcandidateのui-dependencies.mdだけを改訂版に替えた評価用の候補。公開しない。この測定だけに使う。repositoryの配布物（skills/等）は変えない。"
  }
 }
