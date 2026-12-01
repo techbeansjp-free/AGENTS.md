@@ -98,7 +98,7 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。範
 
 #1874の`1874-impeccable-stage2/config/README.md`85行には旧結論「不採用（害）」が残る。ただし同159行が撤回を明記しているので、食い違いには数えない。
 
-1. **#1888**：Issue #1963の本文（「既存の検討結果」の表と「決まっていること」）は「未判定」と書くが、これは第1回（PR #1959）の結果である。第2回（PR #1974、[round2](../1888-frontend-tool-selection/round2/README.md) 5行）は「不採用（害）」で、ownerはそこで閉じた。
+1. **#1888**：Issue #1963の本文（「既存の検討結果」の表と「決まっていること」）は「未判定」と書くが、これは第1回（PR #1959）の結果である。第2回（PR #1974、[round2](../1888-frontend-tool-selection/round2/README.md) 7行）は「不採用（害）」で、ownerはそこで閉じた。
 2. **#1976**：[評価記録](../1976-ui-dependencies-choice/README.md) 7・150行と[一覧](../README.md)の行は「不採用（害）」のままである。一方、ownerの決定（2026-12-02）で配布物に採用され、`v0.5.209`に入っている（commit `b00365ab1`）。一覧の行の更新は#1976の側の作業である。
 3. **#1804**：Issue #1963の表は「不採用」と書く。しかしIssueのcommentは、中心の手順を「判定していない」と訂正している。「不採用」は「標準配布にしない」の範囲でだけ成り立つ。
 4. **#1878**：[README](../1878-design-capability-map/README.md)は「#1867採用なら案C」と書き、Issueの完了commentの「案A（現行維持）」と揃っていない。
@@ -209,7 +209,7 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。範
 | #1976 | 約0.42 USD（本番の台帳15.24 USD） | [README](../1976-ui-dependencies-choice/README.md) |
 | #1888 | 約0.44 USD（本番の台帳15.8083 USD÷36試行。Kの平均0.4372、Aの平均0.4255。有料の実行の合計20.67 USDはpilot・probe・レビューを含む） | [README](../1888-frontend-tool-selection/README.md) 164・172・199行 |
 
-ツールを使い、描画・buildを繰り返すTの試行は、これより長くなる見込みである。そこで1試行0.3〜1.2 USDと置く。Aだけの基線は、過去のAの範囲（0.14〜0.57 USD）に、Web3D等の描画の重さを見込んで1試行0.15〜0.7 USDと置く。独立レビューは1回約2 USD（#1888の第2回は1.82 USD）である。層3（FableとCodexの協議）は、組の数×1起動の費用で決まり、1評価で約4〜30 USDの幅がある。実績・見込みは次のとおり。
+ツールを使い、描画・buildを繰り返すTの試行は、これより長くなる見込みである。そこで1試行0.3〜1.2 USDと置く。Aだけの基線は、過去の1試行の範囲（0.14〜0.44 USD）に、Web3D等の描画の重さを見込んで1試行0.15〜0.7 USDと置く。独立レビューは1回約2 USD（#1888の第2回は1.82 USD）である。層3（FableとCodexの協議）は、組の数×1起動の費用で決まり、1評価で約4〜30 USDの幅がある。実績・見込みは次のとおり。
 
 - #1892の見込み：v3・v4の18組で4〜6 USD、36組なら8〜11 USD（[README](../1892-motion-video-eval/README.md) 67行）
 - #1891の実費：Fable 14.29 USD（[README](../1891-graphic-eval/README.md) 28・86行）
