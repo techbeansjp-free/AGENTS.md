@@ -51,7 +51,9 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  });`;
  fs.writeFileSync(executable,`#!${process.execPath}\nimport fs from 'node:fs';\n${host==='codex'?"if(process.argv.includes('--version')){console.log('codex-cli 0.171.0');process.exit(0);}\n":''}${mutation}\nfs.appendFileSync(${JSON.stringify(path.join(root,'env'))},JSON.stringify({git:Object.keys(process.env).filter(k=>/^GIT_/i.test(k)),sentinel:process.env.ASC_TEST_SENTINEL})+'\\n');\n${body}`,{mode:0o700});
  const promptFile=path.join(root,'request.txt');fs.writeFileSync(promptFile,'Review the specified worktree.');
- return {root,options:{host,cwd:root,model:'test-model',name:'1644 日本語 $literal',promptFile,outputDir:path.join(root,'result'),executable,ephemeral:false,timeout:2000}};
+ // #1977: only the timeout mode tests the deadline. Elsewhere the timeout only stops a hung fake, because macOS
+ // spends up to seconds on the first run of a newly written executable and a short deadline killed healthy runs.
+ return {root,options:{host,cwd:root,model:'test-model',name:'1644 日本語 $literal',promptFile,outputDir:path.join(root,'result'),executable,ephemeral:false,timeout:mode==='timeout'?2000:60000}};
 }
 
 for(const host of ['claude','codex']){
