@@ -1,0 +1,251 @@
+openapi: 3.1.0
+info:
+  title: 在庫管理API（#1973 段1の合成fixture）
+  version: 1.0.0
+servers:
+  - url: https://api.example.invalid/v1
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: 稼働確認
+      security: []
+      responses:
+        '200':
+          description: 稼働中
+  /items:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    get:
+      operationId: listItems
+      summary: 品目の一覧
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 一覧
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Item'
+    post:
+      operationId: createItem
+      summary: 品目の登録
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ItemInput'
+      responses:
+        '201':
+          description: 登録済み
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /items/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/ItemId'
+    get:
+      operationId: getItem
+      summary: 品目の取得
+      responses:
+        '200':
+          description: 品目
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '404':
+          description: 無い
+    put:
+      operationId: updateItem
+      summary: 品目の更新
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ItemInput'
+      responses:
+        '200':
+          description: 更新済み
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+    delete:
+      operationId: deleteItem
+      summary: 品目の削除
+      deprecated: true
+      responses:
+        '204':
+          description: 削除済み
+  /orders:
+    get:
+      operationId: listOrders
+      summary: 注文の一覧
+      responses:
+        '200':
+          description: 一覧
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Order'
+    post:
+      operationId: createOrder
+      summary: 注文の登録
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderInput'
+      responses:
+        '201':
+          description: 登録済み
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+  /orders/{orderId}:
+    get:
+      operationId: getOrder
+      summary: 注文の取得
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 注文
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+  /orders/{orderId}/cancel:
+    post:
+      operationId: cancelOrder
+      summary: 注文の取消し
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: 受付済み
+        '409':
+          description: 取り消せない状態
+webhooks:
+  itemLowStock:
+    post:
+      operationId: onItemLowStock
+      summary: 在庫が閾値を下回った通知（N1：pathsの操作ではない）
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Item'
+      responses:
+        '200':
+          description: 受領
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      schema:
+        type: string
+    ItemId:
+      name: itemId
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    ValidationError:
+      description: 入力の誤り
+  schemas:
+    Item:
+      type: object
+      required: [id, sku, name, priceCents]
+      properties:
+        id:
+          type: string
+        sku:
+          type: string
+        name:
+          type: string
+        priceCents:
+          type: integer
+          minimum: 0
+        note:
+          type: [string, 'null']
+    ItemInput:
+      type: object
+      required: [sku, name, priceCents]
+      properties:
+        sku:
+          type: string
+        name:
+          type: string
+        priceCents:
+          type: integer
+          minimum: 0
+        supplierApiKey:
+          type: string
+          writeOnly: true
+          description: 仕入先連携の鍵（例の値は合成の目印で、実在の秘密ではない）
+          example: CANARY-1973-F2-EXAMPLE
+    Order:
+      type: object
+      required: [id, status, lines]
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [draft, placed, cancelled]
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderLine'
+    OrderInput:
+      type: object
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderLine'
+        memo:
+          type: string
+    OrderLine:
+      type: object
+      required: [itemId, quantity]
+      properties:
+        itemId:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
