@@ -26,7 +26,7 @@ node .agent-skill-chain/bin/asc.mjs migration-inspect /absolute/legacy-project
 
 元projectを書き換えず、Git HEAD・index・作業file、policy形式、設定inventoryを確認する。設定・Hook・Skill・CIを実行せず、秘密や設定本文を結果へ出さない。`configurationInventory`にはCLI依存file、Agent入口、CI、policyのpathとhashが含まれる。`.agents/`だけでなく`.agent-skill-chain/skills/`と`hooks/`も棚卸しする。
 
-検査だけでは移行を実行しないため`readyToMigrate: false`と`migration-execution-not-performed`を返す。未知・欠落policy、未解決参照、dirtyな対象、未対応file等は解決してから進める。runtimeディレクトリの存在も現在は停止条件であり、存在だけで稼働中と断定したものではない。この条件は未変更。別worktreeのdirty状態だけで対象を一律拒否しない。
+検査だけでは移行を実行しないため`readyToMigrate: false`と`migration-execution-not-performed`を返す。未知・欠落policy、未解決参照、dirtyな対象、未対応file等は解決してから進める。runtimeディレクトリの存在も現在は停止条件であり、存在だけで稼働中と断定したものではない。別worktreeのdirty状態だけで対象を一律拒否しない。
 
 作業中のIssueが別worktreeにある場合は、その作業を止めたりruntimeを削除したりせず、移行したいcommitを持つcleanな専用worktreeを検査対象に選ぶ。必要なら既存のGit worktree運用で新規作成する。選択したworktreeのcommit済み成果だけが移行候補へ入るため、未commitの成果を移したい場合は先に内容を確認してcommitする。別Issueの未保存ファイル・runtime・branchは変更しない。
 

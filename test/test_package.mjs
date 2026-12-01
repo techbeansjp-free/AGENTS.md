@@ -402,3 +402,15 @@ test('repository root package installs only the v0.5 runtime through the canonic
  }
  const skill=path.join(installed,'skills/asc/SKILL.md');assert(fs.existsSync(skill));assert(fs.existsSync(path.resolve(path.dirname(skill),'../../bin/asc-v05.mjs')));
 });
+
+test('distributed text carries no development records, and an injected record is reported',async()=>{
+ const {findDevelopmentText,distributedText}=await import('../scripts/check-distribution-text.mjs');
+ assert.deepEqual(findDevelopmentText(distributedText('.')),[],'distributed documents, Skills and templates must not carry development history or records');
+ const injected=[
+  ['skills/x/SKILL.md','規則（#1781の評価）'],['v05/USAGE.md','詳細は受入記録を見る'],['v05/USAGE.md','NODE_PACKAGE_EVIDENCE.json'],
+  ['v05/README.md','[ADR](ARCHITECTURE_DECISION_0002.md)'],['v05/README.md','docs/evidence/README.md'],
+ ];
+ assert.equal(findDevelopmentText(injected).length,injected.length,'each injected record is reported');
+ // Ordinary text is not reported: anchors, colours and code are left alone.
+ assert.deepEqual(findDevelopmentText([['a.md','[手順](USAGE.md#配布資産を撤去する) 色 #000 と #1a2b3c、値 #12'],['src/a.mjs','// #1984']]),[]);
+});
