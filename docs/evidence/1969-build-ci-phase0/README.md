@@ -13,7 +13,7 @@
    - Rust等の技術に固有の知識（sccacheとincrementalの制約、共有target-dirの既知の不具合、既定のリンカーの変化）が配布物に無い。
 4. **製品の変更は、この段では提案しない。** 上の候補を入れて利用者の待ちが減るかは測れていない。必要性を証明した場合だけ提案するという#1969の条件を満たさない。
 5. **追加の評価が必要。** 完了の基準の1（実際に遅い工程の特定）・8（cold/warm等の比較）は、測定なしには満たせない。まずモデルを使わないローカル測定（段1）を行い、有料のモデル試行（段2）は段1の結果で要否を決める計画を推奨する（[計画案](#追加評価の計画案)）。段1にはRustのtoolchain等の取得・導入（外部OSSの導入）が要るので、ownerの合意の後に行う（[ownerへの問い](#ownerへの問い)）。
-6. **#1732の決裁は変えない。** このrepoのCIでは、jobの所要の中央値は`linux`が最長（255秒）だが、macOSのrunnerの割当て待ちが300秒を超えた回（最大705秒）は、PRのcheck全体の完了をその待ちが決めていた（再実行のrunを除く）。これらはASCを開発する側の事情で、利用者の待ちとは別のもの。記録だけにする。
+6. **#1732の決裁は変えない。** このrepoのCIでは、jobの所要の中央値は`linux`が最長（252.5秒）だが、macOSのrunnerの割当て待ちが300秒を超え、判定できた4つのcommitでは、PRのcheck全体の完了をその待ち（最大705秒）が決めていた。これらはASCを開発する側の事情で、利用者の待ちとは別のもの。記録だけにする。
 
 ## 対象と条件
 
@@ -71,20 +71,23 @@
 
 ### このrepoのCI（ASCを開発する側。参考）
 
-直近60件のpull_requestのrun（2026-12-01T11:59Z〜21:46Z）。成功したjobだけ。runnerの待ちは`started_at`−`created_at`で、再実行（attempt 2。`gh run view <id> --json attempt`で確認）のrun 4件では負の値になる（11行）。この負の値も中央値に含めている。
+直近60件のpull_requestのrun（2026-12-01T11:59Z〜21:46Z）。成功したjobだけ。中央値は、偶数件なら中央2値の平均。runnerの待ちは`started_at`−`created_at`で、再実行（attempt 2。`gh run view <id> --json attempt`で確認）のrun 4件では負の値になる（11行）。この負の値も中央値に含めている。
 
 | workflow / job | 成功件数 | 所要の中央値（秒） | p90 | 最大 | runnerの待ちの中央値 | 待ちの最大 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| v0.5 Linux品質検証 / linux | 14 | 255 | 281 | 285 | 2 | 24 |
-| Native verification assets / Mac native sandbox and dependencies | 10 | 93 | 101 | 125 | 303 | 604 |
+| v0.5 Linux品質検証 / linux | 14 | 252.5 | 281 | 285 | 2 | 24 |
+| Native verification assets / Mac native sandbox and dependencies | 10 | 92 | 101 | 125 | 162 | 604 |
 | Current Host worktree execution / worktree (windows-latest) | 20 | 73 | 81 | 87 | 2 | 15 |
 | v0.5 Linux品質検証 / Host protocol (windows-latest) | 17 | 68 | 75 | 79 | 2 | 14 |
-| v0.5 Linux品質検証 / Host protocol (macos-latest) | 14 | 38 | 48 | 48 | 7 | 604 |
+| v0.5 Linux品質検証 / Host protocol (macos-latest) | 14 | 37.5 | 48 | 48 | 5.5 | 604 |
 | v0.5 Linux品質検証 / Host protocol (ubuntu-24.04) | 19 | 34 | 41 | 43 | 2 | 14 |
-| Current Host worktree execution / worktree (macos-latest) | 14 | 32 | 37 | 40 | 4 | 705 |
+| Current Host worktree execution / worktree (macos-latest) | 14 | 31.5 | 37 | 40 | 4 | 705 |
 | Current Host worktree execution / worktree (ubuntu-24.04) | 21 | 19 | 24 | 24 | 2 | 14 |
 
-- jobの所要の中央値では`linux`が最長。ただしmacOSのjobの待ちが300秒を超えた回（worktree (macos-latest)で成功14件中5件、Mac native sandbox and dependenciesで10件中5件、Host protocol (macos-latest)で14件中4件）では、PRのcheck全体の完了をmacOSのrunnerの待ちが決めていた（再実行のrunでは試行をまたぐため判定しない。例：待ち705秒＋所要36秒。同じcommitのlinuxは待ち3秒＋所要247秒）。
+- jobの所要の中央値では`linux`が最長。macOSのjobの待ちが300秒を超えたのは14件（worktree (macos-latest)で成功14件中5件、Mac native sandbox and dependenciesで10件中5件、Host protocol (macos-latest)で14件中4件）で、8つのcommitにまたがる。
+  - 判定できた4つのcommit（c742d2572・6ce722335・07990d9a7・f6a1c9939）では、どれもmacOSのjobが最後に終わり、PRのcheck全体の完了をmacOSのrunnerの待ちが決めていた（例：待ち705秒＋所要36秒。同じcommitのlinuxは待ち3秒＋所要247秒）。
+  - 残りの4つのcommitは判定していない。macOSのjobかlinuxのjobが再実行のrunの中にある（778910c00・82a82db9e・f2023ba8e）か、同じcommitのlinuxのrunが60件の範囲に無い（876da4c23）。
+  - 比較は、同じcommitのworkflowが同時に作られたことを前提にしている（runの作成時刻は集めていない）。
 - 成功以外のjobは30件で、すべて`cancelled`。うち22件がmacOSのjob。`ci.yml`・`worktree-execution.yml`・`native-verification.yml`は`cancel-in-progress: true`で、新しいpushによる取消しとrunnerの未割当てによる取消しは、この集計では区別していない。
 - [#1732](https://github.com/techbeansjp-free/AGENTS.md/issues/1732)は、PRで全部を流す・pathでの振り分けをしない・linuxのshardをしない、と決めた（merge後の自動releaseが、merge したPRのheadで全checkの成功を求めるため）。上の値はこの決裁を変える根拠にしない。
 
@@ -134,7 +137,7 @@ open Issueの検索で、cargo・sccacheに当たるのは#1969だけだった�
 
 ## 推論
 
-- ownerの「ASCのセットアップ時に開発側が遅い」は、ASC本体の導入（約11秒）ではなく、ASCを入れた後の利用者のプロジェクトの依存導入・ビルド・テスト・CIを指す可能性が高い。
+- ownerの「ASCのセットアップ時に開発側が遅い」は、ASC本体の導入（約15秒）ではなく、ASCを入れた後の利用者のプロジェクトの依存導入・ビルド・テスト・CIを指す可能性が高い。
 - 並列のAgentが複数のworktreeで同じRust workspaceをビルドする場合、待ちはworktreeごとのcold buildの繰返しと、CPU・メモリ・I/Oの競合で増える。共有target-dirは上流に未解決の誤buildの報告があり、無条件には使えない。worktreeごとのtarget-dirとsccacheの組合せが、最初の比較対象になる（#1969のcommentの候補C）。
 - 不足の候補の2つは、`project-foundation`・`verification-optimization`の条件付きreferenceで扱える可能性がある。新しいSkill・Hook・daemonが要るという根拠は、今のところ無い。
 - このrepoのCIのmacOSの待ちは、利用者のCIにも起こり得る種類の待ちだが、`github-actions-runners.md`が既に扱う範囲。
@@ -170,7 +173,7 @@ open Issueの検索で、cargo・sccacheに当たるのは#1969だけだった�
 | --- | --- |
 | 目的 | 利用者側の律速の特定と、候補が正しさを落とさずに待ちを減らすかの判定 |
 | 評価対象 | (a) ownerのRust案件1件（優先）、なければ (b) 公開OSSのRust案件2件（単一crateの小さいもの、数十crateのworkspace）を完全SHAで固定。反例として、最適化の要らない小さいRust案件1件（候補が利益を出さず、追加の資源だけを使うことを確かめる）。非Rustの案件で不要な読込み・導入が起きないかは、モデルの判断の問題なので段2で扱う |
-| 環境 | この機器（macOS・Intel・APFS）とLinux x86_64の1台。Linuxはownerが既に持つ機器（費用0）か、この機器の上の仮想環境とする。有料のcloudやCIのrunnerを新しく使う場合は、改めて費用を示して合意を得る。Rust stable（評価時に版を固定、現時点の最新は1.100.1）とsccache（現時点v0.20.1）を、checksumを照合して専用の`RUSTUP_HOME`・`CARGO_HOME`・prefixへ置く。利用者のglobal設定・lockfileは変えない |
+| 環境 | この機器（macOS・Intel・APFS）とLinux x86_64の1台。Linuxはownerが既に持つ機器（費用0）か、この機器に既に導入済みの仮想化softwareの上の仮想環境とする（仮想化softwareやLinuxのimageを新しく取得・導入する場合は、それも外部OSSの導入として合意を得る）。有料のcloudやCIのrunnerを新しく使う場合は、改めて費用を示して合意を得る。Rust stable（評価時に版を固定、現時点の最新は1.100.1）とsccache（現時点v0.20.1）を、checksumを照合して専用の`RUSTUP_HOME`・`CARGO_HOME`・prefixへ置く。利用者のglobal設定・lockfileは変えない |
 | 比較 | #1969のcommentの候補A（現行stable、worktreeごとのtarget）、B（stable標準の最適化）、C（worktreeごとのtarget＋sccache。incremental単独、sccache＋incrementalなし、`SCCACHE_ALLOW_INCREMENTAL=1`）、F（並行1・2・4 worktree）。D（リンカー）はlinkがwarm buildの20%以上の場合だけ。E（不安定機能）は段1に入れない |
 | 場面 | cold、warmの変更なし、関数の内部の変更、公開型の変更、依存の変更、別worktreeの初回、並行2・4 |
 | 反復 | 各条件・場面で5回、条件の順を交互にする |
@@ -190,7 +193,7 @@ open Issueの検索で、cargo・sccacheに当たるのは#1969だけだった�
 **#1969の追加評価（段1）を、次の推奨案で進めてよいか。**
 
 1. 遅いと感じた対象：推奨は、ownerがRust案件1件（repositoryの名前か、時間の分かる記録）を示すこと。示せない場合は公開OSSの固定commit 2件で代える。理由：利用者の実際の律速を測るのが#1969の最初の基準で、公開OSSは代わりにしかならない。
-2. 段1の実施と、Rust stable・sccacheを専用のdirectoryへ取得・導入すること（外部OSSの導入に当たる）：推奨は許可。環境はこの機器と、Linux x86_64の1台（ownerが既に持つ機器か、この機器の上の仮想環境。有料の環境は使わない）。理由：モデルの費用を使わずに律速と正しさを測れ、利用者のglobal設定を変えない。Linuxの機器を示せる場合は、その機器も教えてほしい。
+2. 段1の実施と、Rust stable・sccacheを専用のdirectoryへ取得・導入すること（外部OSSの導入に当たる）：推奨は許可。環境はこの機器と、Linux x86_64の1台（ownerが既に持つ機器か、この機器に既に導入済みの仮想化softwareの上の仮想環境。仮想化softwareやLinuxのimageの新しい取得・導入が要る場合は、それも含めて許可を求める。有料の環境は使わない）。理由：モデルの費用を使わずに律速と正しさを測れ、利用者のglobal設定を変えない。Linuxの機器を示せる場合は、その機器も教えてほしい。
 3. 採否の閾値：推奨は[段1の表](#段1モデルを使わないローカル測定)のとおり（誤合格0件、中央値30%以上の短縮でp90の悪化なし、2場面以上）。理由：単一の場面の大幅な短縮やcache hitの率だけで採用しないという#1969のcommentの規則を、数値にした。
 4. 段2（有料のモデル試行）：推奨は、段1で採用候補と案内の不足が両方確認された場合だけ、計画を別に示して合意を得ること（目安15 USD以内）。理由：段1で効く候補が無ければ、案内を足しても利用者の待ちは減らず、モデルの費用が無駄になる。
 

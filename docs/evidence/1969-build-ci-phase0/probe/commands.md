@@ -4,6 +4,12 @@
 
 `asc-setup-timing.sh`の冒頭のcommentは、2つ目のloop（ASCのsource checkoutでの`start --path`）の書込み先を書いていない。その書込み先は確かめていない（未確認）。
 
+外部のレビュー（CodeRabbit）が挙げた、次の制約がある。scriptの原文は実行した内容のまま残し、ここに書く。
+
+- `asc-setup-timing.sh`は、出力directoryを絶対pathで渡す前提で書いている（今回の実行も絶対path）。相対pathでは、`cd "$d/project"`の後に導入したCLIのpathを解決できない。
+- `ci-durations.sh`は、`gh run list`・`gh api`の失敗をpipelineの終了状態で検出しない（`/bin/sh`ではpipelineの終了状態は末尾の`while`で決まる）。今回の結果は、`ci-jobs.tsv`のrun IDが60個そろっていること（`cut -f1 ci-jobs.tsv | sort -u | wc -l`）と、workflowごとのjob数がどのrunでも同じ（v0.5 Linux品質検証 4・Current Host worktree execution 3・Native verification assets 1）であることを、別に確かめた。
+- `summarize-ci.mjs`は、最初の版では中央値に偶数件の上側の値を使い、workflowとjobの区切りに表の列区切りの`|`を使っていた。中央2値の平均と`/`に直し、READMEの表は直した版の出力に置き換えた。
+
 ## asc-setup-timing.sh
 
 ```sh
