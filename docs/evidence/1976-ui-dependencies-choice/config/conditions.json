@@ -1,0 +1,32 @@
+{
+ "extends": "../../1888-frontend-tool-selection/round2/config",
+ "issue": "1976",
+ "markerTag": "1976",
+ "stage": "dependency choice: A vs K with the revised ui-dependencies.md (main: 6 cases x 3 reps)",
+ "note": "NOT FIXED (README.md). #1976 (owner instruction 2026-12-01): round 2 of #1888 (PR #1974) reached the reference ui-dependencies.md in 10 of 12 K trials of c1-c4, but no trial of 36 added a dependency. Only condition K changes: the round-2 candidate (the entry sentence in skills/asc/SKILL.md and the two linking sentences, unchanged) with the revised reference (../candidate/ui-dependencies.md, ../candidate/build.mjs; diagnosis in ../diagnosis.md). A (v0.5.159), the cases, fixtures, level X, run order, the 5 rules and the read threshold are those of #1888 (extends: round 2, which extends round 1). decision-criteria.md here adds only the owner rule for a trial that builds but cannot be measured. New ledger, new runs root, new fixtures.",
+ "conditions": {
+  "K": {
+   "label": "判断fileの改訂（#1888第2回のcandidate（v0.5.159＋SKILL.mdの入口の文＋2か所の1文のlink＋ui-dependencies.md）のui-dependencies.mdを改訂版に替えたもの。1976-ui-dependencies-choice/candidate/build.mjs）",
+   "release": "K"
+  }
+ },
+ "budget": {
+  "ownerCapNote": "Owner decision (#1976, 2026-12-01, conveyed by the coordinator): the main run at the scale of #1888 round 2, about 16-20 USD, and at most 22 USD. This ledger (probe + 36 trials) takes at most 22 USD so that the last trial is not refused by the per-trial reservation (run-trial.mjs refuses a trial when spent + perTrialUsd > the stop line 21). The ask line 18 bounds the actual spend.",
+  "priorSpendNote": "#1976 takes a new ledger; #1888's spend (round 1 15.81, round 2 15.81 USD) is reported, not counted against this cap.",
+  "askOwnerNote": "Executor decision (#1976, 2026-12-01): as #1888 round 2, ask the owner at 18 USD. run-all.mjs stops before a trial when the ledger total is at or above it; continue only with --past-ask-line after the owner answer, recorded in README.md.",
+  "plan": {
+   "perKindUsd": {
+    "ui": 0.5,
+    "api": 0.3
+   },
+   "probeUsd": 0.4
+  },
+  "expect": {
+   "perKindUsd": {
+    "ui": 0.48,
+    "api": 0.25
+   }
+  },
+  "note": "MEASURED IN #1888 ROUND 2 (../../1888-frontend-tool-selection/round2/README.md): the 36 trials cost 15.58 USD (A mean 0.4330, K mean 0.4325) and the probe 0.23. K may now install a library and rebuild, so expect ui 0.48 (a little above round 2); plan ui 0.5 as round 2 (plan about 17.2 USD), so the last trial can start under the stop line 21 with its 3 USD reservation (dry-run.mjs lastTrialPlan; ui 0.55 left -0.4 USD headroom). Expected ledger about 16.6 USD. A run above the plan is stopped by the ask line (18) or refused at the stop line 21 (run-trial.mjs)."
+ }
+}

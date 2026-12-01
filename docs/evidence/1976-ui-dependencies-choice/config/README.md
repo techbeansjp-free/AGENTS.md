@@ -1,0 +1,19 @@
+# #1976 本番の設定（共通の測定の仕組み）
+
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。
+
+[../../shared-harness/](../../shared-harness/)に渡す設定のdirectory。計画は[../EVAL_PLAN.md](../EVAL_PLAN.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。#1888第2回の本番の設定[../../1888-frontend-tool-selection/round2/config/](../../1888-frontend-tool-selection/round2/config/README.md)を土台にし（`conditions.json`の`extends`。その土台が第1回）、写さない。pilotは[../config-pilot/](../config-pilot/README.md)で、この設定を土台にする。
+
+**状態：固定の前。**
+
+| file | 内容 |
+| --- | --- |
+| [conditions.json](conditions.json) | 第2回から変えるもの：`issue`・`markerTag`（1976）・`stage`・`note`、条件Kの`label`、`budget`の注と見込み（新しい台帳、上限22 USD・停止の線21・伺う線18は第2回のまま） |
+| [release.json](release.json) | Aは#1888と同じ（v0.5.159）。Kは#1976のcandidate（[../candidate/build.mjs](../candidate/build.mjs)）のsha256 |
+| [decision-criteria.md](decision-criteria.md) | #1888の規則と数え方をそのまま使うことと、測れない試行の扱い（ownerの決定） |
+| `results/` | `probe-approval.json`（ownerの承認、Issue #1976のcomment 7304111629）、`fixation.json`、`ledger.jsonl`（台帳の写し）、`collect.mjs`・`judge.mjs`の結果、層1の集計 |
+
+`cases.json`・`run-order.json`は持たず、土台（#1888第1回）のものを読む。dry runの`dryRun`（導入先の差）も第2回のものを継ぐ（Kと導入先で違うfileは第2回と同じ7件）。
+
+- runs root：`/var/tmp/r1976`。台帳：`/var/tmp/asc-eval-1976/ledger/ledger-1976.jsonl`（固定の後に`results/ledger.jsonl`へ写す）。fixture：`/var/tmp/asc-eval-1976/fx-main/`。
+- 伺う線（18 USD）でownerに伺った場合は、答えを[../README.md](../README.md)に記録する。
