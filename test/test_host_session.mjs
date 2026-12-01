@@ -53,6 +53,7 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  const promptFile=path.join(root,'request.txt');fs.writeFileSync(promptFile,'Review the specified worktree.');
  // #1977: only the timeout mode tests the deadline. Elsewhere the timeout only stops a hung fake, because macOS
  // spends up to seconds on the first run of a newly written executable and a short deadline killed healthy runs.
+ // 60s matches the cap that host-session puts on each Codex RPC and on the Claude rename.
  return {root,options:{host,cwd:root,model:'test-model',name:'1644 日本語 $literal',promptFile,outputDir:path.join(root,'result'),executable,ephemeral:false,timeout:mode==='timeout'?2000:60000}};
 }
 
@@ -110,7 +111,7 @@ test('Codex unavailable naming stops before model turn',async t=>{
 });
 test('Codex timeout preserves partial response and fails',async t=>{
  const {options}=fixture(t,'codex','timeout');const result=await runHostSession(options);
- assert.equal(result.status,'failed');assert.match(result.error,/timeout/);
+ assert.equal(result.status,'failed');assert.match(result.error,/Codex turn timeout/);
  assert.equal(fs.readFileSync(path.join(options.outputDir,'result.txt'),'utf8'),'ORIGINAL REVIEW\n');
 });
 test('CLI validates input before launching and handles missing executable',async t=>{
