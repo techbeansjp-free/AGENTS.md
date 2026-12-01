@@ -722,6 +722,56 @@ Codexは、trustしていないprojectの設定と、`/hooks`でreviewしてtrus
 
 `/clear`（Claude Code）・`/new`（Codex）は、無関係な作業へ移る区切りで利用者に勧めるだけにする。量の確認は、Claude Codeの`/context`・status line、Codexの`/status`・status lineで行う。
 
+## merge前後の確認をhookで確実にする（任意・Claude Code、#1982）
+
+`merge-guard --hook`をClaude Codeの`PreToolUse`と`PostToolUse`（matcher `Bash`）に登録すると、merge前後の確認の一部を、モデルを呼ばずに機械で行う。モデルのturnは増えない。
+
+- **merge前**：Bashの命令が`gh pr merge`なら、次をすべて満たす場合だけ通す。
+  - `--match-head-commit`の値（40桁）が、PRの現在のHEADと一致する。
+  - 未解決threadが0件である（`skills/asc/references/review.md`の照会を、全pageについて行う）。
+- **止める場合**：次の場合は、理由を示して止める。
+  - 上の条件を満たさない。
+  - `gh`・ネットワークの失敗、時間切れ（約20秒）、読み切れないpageで確かめられない。
+  - 対象のPRや付けたflagを、命令の文字から確かめられない。例：
+    - 他の命令とつないだmerge（`&&`・`;`・`|`・`cd`の後）。
+    - 環境変数・`env`・`bash -c`・`eval`を通したmerge。
+    - `$VAR`・`$(...)`で書いたPRやHEAD。
+    - `--admin`・`--auto`、知らないflag。
+    - `gh api`・`curl`でのmergeのAPI（`pulls/<N>/merge`・`mergePullRequest`等）。
+    - mergeを含む`gh alias`。
+- **merge後**：mergeされたことを`gh pr view`で確かめ、このrepositoryのworktreeとbranchに合わせた次の命令を、モデルへの文脈として渡す（[同期と整理](../skills/asc/references/post-merge.md)）。
+  - マージ先の`fetch`と`merge --ff-only`。
+  - 通常の`git worktree remove`。
+  - `git branch -d`。
+- **しないこと**：
+  - merge・push・削除は実行しない。Hostのcommandごとの許可を迂回しないためである。
+  - 許可（allow）は返さない。止めない命令の扱いは、Hostの権限設定のまま変わらない。
+  - mergeでない命令では`gh`を呼ばない。
+  - `gh`のエラー文は、token形式の文字列を伏せて300文字までだけ示す。
+
+Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`）:
+
+```json
+{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" merge-guard --hook","timeout":30}]}],"PostToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" merge-guard --hook","timeout":30}]}]}}
+```
+
+既存の`hooks`がある場合は各配列へ追加し、他の設定を消さない。`timeout`は、hookの内部の打切り（約20秒）より長くする。Claude Codeは、時間切れや終了コード1のhookを止めずに命令を通すためである。登録は任意で、`project-assets`は利用者のHost設定を書き換えない。
+
+登録の前後に、命令を実行せずに確かめられる：
+
+```sh
+printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"gh pr merge 1 --merge"},"cwd":"'"$PWD"'"}' | node .agent-skill-chain/bin/asc.mjs merge-guard --hook
+```
+
+限界：
+
+- 守るのは日常の確認漏れで、安全の境界ではない。境界は、branch protectionとHostの権限設定のままである。
+- 前の命令で定義したshell関数・別名、`node -e`等のscriptの中のmerge、mergeを含まない名前の`gh` aliasは見分けられない。
+- `git push`でマージ先へ直接書き込む操作は対象外である（branch protectionと権限設定で防ぐ）。
+- 取消しの定型行の検索は行わない。「常に許可」でのmergeかを、hookは知ることができないためである。
+- 必須CIの成功は確かめない。GitHubのbranch protectionが強制する。
+- hookを登録しない場合と、Claude Code以外のHostでは、文書の手順どおりに確かめる。
+
 ## 独立レビュー・相談の別セッション
 
 `host-session <claude|codex> <project-directory> --name <内容> --model <model> --prompt-file <file> --output-dir <new-directory>`で指定した対象を読む新規セッションを起動します。Git worktreeの場合、レビュー対象は指定worktreeとそのHEADです。Claude Codeは読取りを起動先に閉じるため指定worktreeから起動し、Codexは一覧上のcwdをrepository rootにして読取りを名前付きprofileで対象に限ります。結果保存後に`自動: <内容>`から`済: 自動: <内容>`へ改名します。Claude CodeとCodexの両方に対応し、非永続は`--ephemeral`で明示します。改名失敗でも本体の結果を保持します。権限制限・復旧・未対応版の扱いは[別セッションの手順](../skills/asc/references/host-session.md)を参照してください。
