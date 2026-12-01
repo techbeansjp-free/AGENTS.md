@@ -4,7 +4,7 @@
 
 Issue：[#1976](https://github.com/techbeansjp-free/AGENTS.md/issues/1976)。前の評価：#1888の[第1回](../1888-frontend-tool-selection/README.md)（PR #1959）・[第2回](../1888-frontend-tool-selection/round2/README.md)（PR #1974）。配布物（`skills/`）は変えていない。採否はownerが結果を見て決める。
 
-**状態：固定の前。**
+**状態：固定済み（2026-12-01、固定の記録のcommit `d580017b`）。測定中。**
 
 | file | 内容（Issueの完了の基準との対応） |
 | --- | --- |
