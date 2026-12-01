@@ -1,7 +1,7 @@
 # 配布物の「開発側の記述」調査の基準
 
 ## 背景
-repository `/Users/adachi/Desktop/projects/techbeansjp-free/AGENTS.md` は ASC（agent-skill-chain）の開発repoであり、同時に配布元でもある。
+repository （このrepository） は ASC（agent-skill-chain）の開発repoであり、同時に配布元でもある。
 `src/runtime-files.json` に列挙されたファイルは、利用者の project の `.agent-skill-chain/managed-runtime/` へそのまま配置される（skills/ と v05 の一部文書は `.agent-skill-chain/` 直下にも複製される）。
 利用者の AI Agent は、これらの本文を「自分の開発での規則・手順」として読む。
 
