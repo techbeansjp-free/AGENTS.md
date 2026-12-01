@@ -498,6 +498,28 @@ for(const [mode,setup,cause] of [
  if(cause==='subagent-record')assert.equal(fs.existsSync(path.join(f.options.outputDir,'result.txt')),false,'No response is taken from an unverified record');
 });
 
+test('review diff of a subdirectory target is rooted at the repository top level',t=>{
+ const root=tempDir('asc-sub-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo');fs.mkdirSync(path.join(repo,'sub'),{recursive:true});fs.mkdirSync(path.join(repo,'other'));
+ git(repo,'init');fs.writeFileSync(path.join(repo,'sub','a.txt'),'A');fs.writeFileSync(path.join(repo,'other','b.txt'),'B');git(repo,'add','.');git(repo,'commit','-m','base');
+ const base=git(repo,'rev-parse','HEAD');fs.writeFileSync(path.join(repo,'other','b.txt'),'B2');git(repo,'commit','-am','later');const head=git(repo,'rev-parse','HEAD');
+ fs.writeFileSync(path.join(repo,'other','outside.txt'),'OUTSIDE_UNTRACKED');fs.writeFileSync(path.join(repo,'sub','inside.txt'),'INSIDE_UNTRACKED');
+ const targetDirectory=path.join(repo,'sub');
+ const whole=reviewDiff({targetDirectory,targetHead:head,base});
+ assert(whole.text.includes('OUTSIDE_UNTRACKED')&&whole.text.includes('INSIDE_UNTRACKED')&&whole.text.includes('+B2'),'Untracked files outside the subdirectory are in the diff, like the tracked change');
+ assert.deepEqual(whole.record.coveredPathList,['other/b.txt','other/outside.txt','sub/inside.txt']);
+ const part=reviewDiff({targetDirectory,targetHead:head,base,paths:['other/outside.txt']});
+ assert(part.text.includes('OUTSIDE_UNTRACKED')&&!part.text.includes('INSIDE_UNTRACKED'),'--diff-path is relative to the top level');
+ assert.deepEqual(part.record.coveredPathList,['other/outside.txt']);
+});
+test('review diff re-check uses the base commit resolved at preparation when the branch has moved',t=>{
+ const root=tempDir('asc-base-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const {primary,target,head}=linkedTarget(root);git(primary,'branch','moving');
+ const first=reviewDiff({targetDirectory:target,targetHead:head,base:'moving'});
+ git(primary,'branch','-f','moving',head);
+ assert.notEqual(reviewDiff({targetDirectory:target,targetHead:head,base:'moving'}).record.sha256,first.record.sha256,'Re-resolving the name gives another diff');
+ assert.equal(reviewDiff({targetDirectory:target,targetHead:head,base:'moving',baseCommit:first.record.baseCommit}).record.sha256,first.record.sha256);
+});
 test('review diff ignores global and shared-tmp ignore files, so an untracked file is not hidden',t=>{
  const root=tempDir('asc-excl-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const {primary,target,head}=linkedTarget(root),home=path.join(root,'home'),shared=path.join(root,'shared-tmp');

@@ -35,11 +35,11 @@ Gitで管理された対象では、`claude`と`claude-subagent`に`--diff-base 
 - ASCの`git`は、user・systemの設定とattributes、外部diff・textconvを使わない。対象repository自身の設定と`.gitattributes`は効くため、`filter`の`clean`が設定されていれば作業treeとの比較で実行されうる。信頼できないrepositoryでは、実行前に`.git/config`と`.gitattributes`を確かめる。
 - binaryのfileや`-diff`属性のfileは中身が表示されない。そのpathを`diff.binary`に残し、依頼にもReviewerが直接読むよう書く。
 
-差分が256KiBを超えると、何も付けずに起動前に止まる（一部だけの差分でレビューが通るのを防ぐ）。止まるときは全変更pathの一覧とそのhashを出力する。`--diff-path <path>`（繰り返し可）で範囲を分け、範囲ごとにレビューする。すべての範囲のレビューが揃うまで独立レビューは未完了とする。揃ったことは、各範囲の`changedPathsSha256`が同じで、`coveredPathList`を合わせると全変更pathになることで確かめ、PRに各範囲の結果とあわせて記録する。
+差分が256KiBを超えると、何も付けずに起動前に止まる（一部だけの差分でレビューが通るのを防ぐ）。止まるときは全変更pathの一覧とそのhashを出力する。`--diff-path <path>`（リポジトリのtop level相対。繰り返し可）で範囲を分け、範囲ごとにレビューする。すべての範囲のレビューが揃うまで独立レビューは未完了とする。揃ったことは、各範囲の`changedPathsSha256`が同じで、`coveredPathList`を合わせると全変更pathになることで確かめ、PRに各範囲の結果とあわせて記録する。
 
 ## Claude Codeのサブエージェントで行う
 
-`host-session claude`を起動できない場合に限る（[経路の選び方](review.md#独立レビューの経路を選ぶ)）。`project-assets --register-claude-skill`で登録した利用先には、独立レビュー用の定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）が配布される。使う直前に次を実行する。
+`host-session claude`の`status.json`の`failure.cause`が`unsupported-version`か`authentication`の場合に限る。それ以外の原因では使わない（[経路の選び方](review.md#独立レビューの経路を選ぶ)）。`project-assets --register-claude-skill`で登録した利用先には、独立レビュー用の定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）が配布される。使う直前に次を実行する。
 
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude-subagent /absolute/worktree \

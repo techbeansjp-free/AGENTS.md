@@ -87,16 +87,19 @@ function sessionLocation(directory){
  * under --restricted, cannot read the shared Git metadata. It holds the committed change since the merge base with
  * `base` (what a pull request shows), the uncommitted tracked change, and untracked files that are not ignored.
  * Over `maxBytes` nothing is attached and the run stops: a partial diff would let a review pass on what it never saw.
- * Every run records the whole set of changed paths (count and hash) and the paths it covers, so runs split with
+ * Paths are relative to the repository top level. Every run records the whole set of changed paths (count and hash) and the paths it covers, so runs split with
  * --diff-path can be shown to cover the whole change; the stop lists every changed path for that split.
  */
 export const REVIEW_DIFF_MAX_BYTES=256*1024;
 const pathSetHash=paths=>createHash('sha256').update(paths.join('\0')).digest('hex');
-export function reviewDiff({targetDirectory,targetHead,base,paths=[],maxBytes=REVIEW_DIFF_MAX_BYTES}){
- // Only diff output counts toward the limit; names and object IDs use a fixed buffer.
- const run=(args,options={})=>git(targetDirectory,args,{maxBuffer:16*1024*1024,timeout:60000,...options});
- let baseCommit,mergeBase;
- try{baseCommit=run(['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();}catch{throw Error(`Cannot resolve diff-base ${JSON.stringify(base)} in the target`);}
+export function reviewDiff({targetDirectory,targetHead,base,baseCommit:resolvedBase,paths=[],maxBytes=REVIEW_DIFF_MAX_BYTES}){
+ // Every command runs at the repository top level, so tracked, untracked and --diff-path names share one root even
+ // when the target is a subdirectory. Only diff output counts toward the limit; names and object IDs use a fixed buffer.
+ let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
+ const run=(args,options={})=>git(top,args,{maxBuffer:16*1024*1024,timeout:60000,...options});
+ let baseCommit=resolvedBase,mergeBase;
+ // A completion check passes the commit resolved at preparation, so a branch that moved does not change the diff.
+ if(!baseCommit)try{baseCommit=run(['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();}catch{throw Error(`Cannot resolve diff-base ${JSON.stringify(base)} in the target`);}
  try{mergeBase=run(['merge-base',baseCommit,targetHead]).trim();}catch{throw Error('diff-base and the target HEAD have no merge base');}
  const names=spec=>{
   const list=args=>run(args).split('\0').filter(Boolean);
@@ -392,7 +395,7 @@ async function completeSubagentReview({outputDir:given,agentId,configDirectory=c
   reviewAgentCheck({...roots,configDirectory});
   if(location.targetHead!==state.targetHead)throw Error('Target HEAD changed during session');
   if(state.diff){
-   const again=reviewDiff({targetDirectory:state.targetDirectory,targetHead:state.targetHead,base:state.diff.base,paths:state.diff.paths});
+   const again=reviewDiff({targetDirectory:state.targetDirectory,targetHead:state.targetHead,base:state.diff.base,baseCommit:state.diff.baseCommit,paths:state.diff.paths});
    if(again.record.sha256!==state.diff.sha256)throw Error('Review diff changed during session');
   }
   state.status='completed';
