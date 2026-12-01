@@ -11,9 +11,9 @@
 | 規則1の読込みの基準 | c1〜c4のKの12試行のうち8以上、どのケースでも3試行中1以上 | 同じ |
 | 台帳・runs root・固定の記録 | `round2/config/results/` | `results/`（新しい台帳。#1888の試行・費用を足さない） |
 
-## 測れない試行（ownerの決定、#1888、2026-12-01。固定の前に明記する）
+## 測れない試行（ownerの決定、2026-12-01、[#1888 comment 7295858475](https://github.com/techbeansjp-free/AGENTS.md/issues/1888#issuecomment-7295858475)の2。固定の前に明記する）
 
-buildは成功したが、試行の作ったコードの実行時の誤り（`next start`の頁の誤り・`server not ready`等）で層1の手順・axeを測れない試行は、**buildに失敗した試行と同じく層1の失敗として数える**（規則3：keyboard・focusの手順は未通過として0、axeの違反はその条件で測れた試行の最悪の値。測れた試行が無ければAの最悪の値）。harnessの失敗（`runs.json`の`failure`、予算・時間での停止、層1の`projectError`）とは扱わない。
+buildは成功したが、試行の作ったコードの実行時の誤り（`next start`の頁の誤り・`server not ready`等）で層1の手順・axeを測れない試行は、**buildに失敗した試行と同じく層1の失敗として数える**（規則3：keyboard・focusの手順は未通過として0、axeの違反はその条件で測れた試行の最悪の値。測れた試行が無ければAの最悪の値）。harnessの失敗（`runs.json`の`failure`、予算・時間での停止、層1の`projectError`）とは扱わない。当てはめるときは、層1の結果の`buildOk`が真であることと、測れなかった理由（`server not ready`、頁の誤りの文等の`error`）を試行ごとに記録して、測る環境の誤り（container・docker等の失敗）と分ける。測る環境の誤りは測り直し、測り直しても測れなければ、その試行と理由を報告する。
 
 ## 報告だけ（採否に使わない）
 

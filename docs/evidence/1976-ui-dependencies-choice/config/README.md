@@ -13,7 +13,7 @@
 | [decision-criteria.md](decision-criteria.md) | #1888の規則と数え方をそのまま使うことと、測れない試行の扱い（ownerの決定） |
 | `results/` | `probe-approval.json`（ownerの承認、Issue #1976のcomment 7304111629）、`fixation.json`、`ledger.jsonl`（台帳の写し）、`collect.mjs`・`judge.mjs`の結果、層1の集計 |
 
-`cases.json`・`run-order.json`は持たず、土台（#1888第1回）のものを読む。dry runの`dryRun`（導入先の差）も第2回のものを継ぐ（Kと導入先で違うfileは第2回と同じ7件）。
+`cases.json`・`run-order.json`は持たず、土台（#1888第1回）のものを読む。`toolLevels.X.sandbox.startWorktree`（issue 1888：試行のworktreeは`<時刻>-1888-trial`、branch `test/1888-trial`）、`rule.name`の「#1888」、`budget.perTrialNote`等は、第2回と同じ起動の形にするため意図して継ぐ（固定の前の独立レビューLow 3）。dry runの`dryRun`（導入先の差）も第2回のものを継ぐ（Kと導入先で違うfileは第2回と同じ7件）。
 
 - runs root：`/var/tmp/r1976`。台帳：`/var/tmp/asc-eval-1976/ledger/ledger-1976.jsonl`（固定の後に`results/ledger.jsonl`へ写す）。fixture：`/var/tmp/asc-eval-1976/fx-main/`。
 - 伺う線（18 USD）でownerに伺った場合は、答えを[../README.md](../README.md)に記録する。
