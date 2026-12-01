@@ -766,6 +766,29 @@
           "afterSha256": "624b60c58c9d8bfb6ff1886c2fd605d2adeb6ea4da576068201b6c6958ce93f4"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-DISTRIBUTION-SEPARATION-001",
+      "status": "staged",
+      "fromVersion": 30,
+      "toVersion": 31,
+      "owner": "repository maintainer (owner decision on Issue #1984, 2026-12-01: 推奨で進めて — remove ASC development records from the distribution)",
+      "rationale": "Issue #1984: 利用者に届く配布物からASC自身の受入記録（v05/RELEASE_READINESS.json）とADR 0001・0002を外す（適用は PR #1986）。package.json の変更は files から3行を削ることと qualityContractVersion 30→31 だけで、scripts・dependencies・devDependencies・engines・type・validator・権限境界は変更しない。src/runtime-files.json からも同じ3行を削る。",
+      "rollback": "適用前は有効化しない。適用後に戻す場合は次versionのproposalを先行登録して適用し、登録済みproposalの削除や品質保護の解除は行わない。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": "package.json",
+          "beforeSha256": "7d4f6b9aa0368aab3c4d8c94ee33d1a7f88ebc83755a3451b644ab5b5f50b9a9",
+          "afterSha256": "990ff1c7b07332b3283ba7adc58a9e13d62859568c1f575ab5654b3ec2dda079"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "624b60c58c9d8bfb6ff1886c2fd605d2adeb6ea4da576068201b6c6958ce93f4",
+          "afterSha256": "eb1e33e8a81b697b75855af6bfcdbcbf7cbbde9f94962ceaec1ed8af21f5a50f"
+        }
+      ]
     }
   ]
 }
