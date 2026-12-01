@@ -234,4 +234,9 @@ test('v05 records removed from the distribution are removed on update unless edi
  const stopped=projectAssets(edited.work,{...edited.options,apply:true});
  assert.deepEqual(stopped.conflicts,[names[3]],'an edited copy is a conflict and nothing is deleted');assert.equal(stopped.applied,false);
  for(const name of names)assert.equal(fs.existsSync(path.join(edited.work,name)),true,name);
+ // Moving the edited copy out of the project resolves the conflict: the update proceeds and drops it from the record.
+ fs.rmSync(path.join(edited.work,names[3]));
+ assert.equal(projectAssets(edited.work,{...edited.options,apply:true}).applied,true);
+ const after=JSON.parse(fs.readFileSync(path.join(edited.work,record),'utf8')).files;
+ for(const name of names){assert.equal(fs.existsSync(path.join(edited.work,name)),false,name);assert.equal(Object.hasOwn(after,name),false,name);}
 });
