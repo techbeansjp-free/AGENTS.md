@@ -35,9 +35,10 @@ const NAME=/^[A-Za-z0-9_.-]{1,100}$/;
  * an expansion ($VAR, $(...), backquotes, globs are not expanded here), so it cannot be read from the text.
  */
 export function splitCommands(text){
- const segments=[],bodies=[];let words=[],word=null,dynamic=false,raw='',i=0,dropNext=false;const heredocs=[];
- const endWord=()=>{if(word!==null){if(dropNext)dropNext=false;else words.push({text:word,dynamic});}word=null;dynamic=false;};
- const endSegment=()=>{endWord();if(words.length)segments.push({words,raw:raw.trim()});words=[];raw='';dropNext=false;};
+ const segments=[],bodies=[];let words=[],redirects=[],word=null,dynamic=false,raw='',i=0,dropNext=false;const heredocs=[];
+ // A redirection target is not an argument, but the shell still expands it: keep it apart for the substitution check.
+ const endWord=()=>{if(word!==null){if(dropNext){dropNext=false;redirects.push({text:word,dynamic});}else words.push({text:word,dynamic});}word=null;dynamic=false;};
+ const endSegment=()=>{endWord();if(words.length||redirects.length)segments.push({words,redirects,raw:raw.trim()});words=[];redirects=[];raw='';dropNext=false;};
  const add=(c)=>{word=(word??'')+c;};
  while(i<text.length){
   const c=text[i];
@@ -103,6 +104,10 @@ function ghArgs(words){
  * Returns {kind:'none'} (not a merge), {kind:'deny', reason}, or {kind:'merge', pr, repo, sha} for a single plain
  * `gh pr merge` whose target and expected HEAD are literal.
  */
+export function classifyCommand(command,depth=0){
+ return classify(command,depth);
+}
+
 function substitutions(word){
  // The commands inside $(...) and backquotes of one word; each is classified like a command of its own.
  const out=[];let i=0;
@@ -114,7 +119,7 @@ function substitutions(word){
  return out;
 }
 
-export function classifyCommand(command,depth=0){
+function classify(command,depth){
  // A substitution nested too deep to read is treated as a merge that cannot be checked.
  if(depth>8)return {kind:'deny',reason:'The command nests substitutions too deeply to check.'};
  const text=String(command??''),segments=splitCommands(text);
@@ -128,7 +133,7 @@ export function classifyCommand(command,depth=0){
    while(k<s.words.length&&/^[A-Za-z_][A-Za-z0-9_]*=/.test(s.words[k].text)){assignments.push(s.words[k]);k++;moved=true;}
    while(k<s.words.length&&!s.words[k].dynamic&&KEYWORDS.has(s.words[k].text)){k++;moved=true;}
   }
-  if(s.words.some(w=>w.dynamic&&/\$\(|`/.test(w.text)&&substitutions(w.text).some(inner=>classifyCommand(inner,depth+1).kind!=='none')))return {kind:'deny',reason:'A merge inside a command substitution ($(...) or backquotes) cannot be checked. Run `gh pr merge` directly as its own Bash command.'};
+  if([...s.words,...s.redirects].some(w=>w.dynamic&&/\$\(|`/.test(w.text)&&substitutions(w.text).some(inner=>classifyCommand(inner,depth+1).kind!=='none')))return {kind:'deny',reason:'A merge inside a command substitution ($(...) or backquotes) cannot be checked. Run `gh pr merge` directly as its own Bash command.'};
   const rest=s.words.slice(k);if(!rest.length)continue;
   const first=path.basename(rest[0].text),texts=rest.map(w=>w.text),segMerge=mentionsMerge(s.raw);
   if(rest[0].dynamic&&(segMerge||/\bmerge\b/.test(s.raw)))return {kind:'deny',reason:'The command name is an expansion, so a merge in it cannot be checked. Write `gh pr merge` literally.'};
@@ -142,7 +147,7 @@ export function classifyCommand(command,depth=0){
   if(ghWords.some(w=>w.dynamic&&(w.text===top||w.text===sub)))return {kind:'deny',reason:'The gh command is written with an expansion ($VAR), so the check cannot tell whether it merges. Write it literally.'};
   if(top==='api'){
    if(texts.some(t=>MERGE_API.test(t)))return {kind:'deny',reason:'Merging (or reading the merge endpoint) through `gh api` is not checked. Use `gh pr merge <PR> --merge --match-head-commit <full HEAD>`; to see whether a PR is merged, use `gh pr view <PR> --json state,mergedAt`.'};
-   if(sub==='graphql'&&(rest.some(w=>w.dynamic)||texts.some(t=>/(^|=)@/.test(t)||t.startsWith('--input'))))return {kind:'deny',reason:'A GraphQL request read from a file cannot be checked for a merge. Write the query inline.'};
+   if((sub==='graphql'||texts.includes('graphql'))&&(rest.some(w=>w.dynamic)||texts.some(t=>/(^|=)@/.test(t)||t.startsWith('--input'))))return {kind:'deny',reason:'A GraphQL request read from a file cannot be checked for a merge. Write the query inline.'};
    continue;
   }
   if(top===undefined||!GH_COMMANDS.has(top)||top==='alias'){if(/\bmerge\b/.test(s.raw))return {kind:'deny',reason:'A gh alias or extension that mentions merge cannot be checked. Use `gh pr merge` itself.'};continue;}
