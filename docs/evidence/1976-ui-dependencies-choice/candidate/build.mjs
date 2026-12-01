@@ -18,7 +18,8 @@ const repo = path.resolve(here, '../../../..');
 const referenceSource = path.join(here, 'ui-dependencies.md');
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// PR #1999 CodeRabbit: compare file paths, not a URL with a path (a checkout path with a space is %20 in the URL).
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const [commit, outArg, version = '--version=0.5.159'] = process.argv.slice(2);
   if (!commit || !outArg || !path.isAbsolute(outArg)) { console.error('usage: node build.mjs <source-commit> <new-absolute-out-dir> [--version=0.5.N]'); process.exit(2); }
   if (fs.existsSync(outArg)) throw new Error(`exists: ${outArg}`);

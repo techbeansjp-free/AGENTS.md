@@ -167,3 +167,11 @@ tokenの欄は生のtraceの最後のresult eventの`modelUsage`の和（#1888�
 差分に限った再レビュー（`host-session`、opus、読取りだけ、対象HEAD `8e8ae81d2f0b77b4ed7f512c216050670af5fdef`）：Medium 1・2、Low 2・3は直っている。時刻・額は台帳と一致。Low 1の残り（冒頭の要約の断定、L-a）を直した。是正を求めない記録2件（約2.3時間の丸め、条件が分かった時点に本番のA-c2-1が始まっていたこと）のうち後者を本文に添えた。Lowだけの是正なので再レビューはしていない。
 
 PRのレビューの費用：独立レビュー1.3985 USD（約3.3分）、再レビュー0.4687 USD（約1.2分）、計1.8672 USD（台帳の外）。
+
+## PR #1999のCodeRabbitの指摘（2026-12-01）
+
+| 指摘 | 扱い |
+| --- | --- |
+| Minor：`candidate/build.mjs`の直接実行の判定が`import.meta.url`（URL）と`process.argv[1]`（path）を比べるので、pathに空白があると本体を通らない | 直した（`fileURLToPath(import.meta.url) === path.resolve(process.argv[1])`）。直した`build.mjs`で作ったtarballのsha256は固定の`63c0078c…65b8`と同じ。importでは本体を通らないことも確かめた。`build.mjs`は固定の対象ではなく、測定の結果は変わらない |
+
+本文だけの指摘（Outside diff・Nitpick等）は無かった。後のcommitはCodeRabbitの上限（rate limit）でレビューされていない。代わりに上の独立レビューと再レビュー（host-session、opus）を記録する。
