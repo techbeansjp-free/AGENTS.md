@@ -1,0 +1,105 @@
+skills/asc/references/post-merge.md	18	G	対象外	pr2-skills/pr2-distの担当
+v05/GOAL_EXECUTION.md	1	G	直した	題名を「Goal execution — snapshot Controller」にし、評価履歴を docs/evidence/1984-distribution-separation/goal-execution-history.md へ移した
+v05/GOAL_EXECUTION.md	5	D4	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	9	D4	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	17	D5	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	18	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	20	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	43	D5	直した	挙動の仕様は残し、テスト・doubleの保証範囲の文を履歴へ移した
+v05/GOAL_EXECUTION.md	43	D6	直した	挙動の仕様は残し、テスト・doubleの保証範囲の文を履歴へ移した
+v05/GOAL_EXECUTION.md	45	D3	直した	評価履歴として配布外へ移し、RELEASE_READINESSへの誘導を除いた
+v05/GOAL_EXECUTION.md	53	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	55	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	57	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	65	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	67	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	73	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	75	D6	直した	挙動の仕様は残し、テスト・doubleの保証範囲の文を履歴へ移した
+v05/GOAL_EXECUTION.md	77	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	85	D3	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	87	D4	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	118	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	123	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	136	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	209	D1	直した	Issue番号を除き制限の事実は残した
+v05/GOAL_EXECUTION.md	230	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	296	D6	直した	挙動の仕様は残し、テスト・doubleの保証範囲の文を履歴へ移した
+v05/GOAL_EXECUTION.md	305	D6	直した	挙動の仕様は残し、テスト・doubleの保証範囲の文を履歴へ移した
+v05/GOAL_EXECUTION.md	307	D3	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	363	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	420	D4	直した	評価履歴として配布外へ移し、RELEASE_READINESSへの誘導を除いた
+v05/GOAL_EXECUTION.md	454	D4	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	480	D2	直した	評価・採否の経緯を履歴へ移し、既定の制限を設けない・全体予算は更新しないという利用者向けの事実だけ「既定制限の扱い」に残した
+v05/GOAL_EXECUTION.md	484	D4	直した	評価・採否の経緯を履歴へ移し、既定の制限を設けない・全体予算は更新しないという利用者向けの事実だけ「既定制限の扱い」に残した
+v05/GOAL_EXECUTION.md	500	D1	直した	評価・採否の経緯を履歴へ移し、既定の制限を設けない・全体予算は更新しないという利用者向けの事実だけ「既定制限の扱い」に残した
+v05/GOAL_EXECUTION.md	504	D3	直した	評価・採否の経緯を履歴へ移し、既定の制限を設けない・全体予算は更新しないという利用者向けの事実だけ「既定制限の扱い」に残した
+v05/GOAL_EXECUTION.md	515	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	521	D2	直した	評価・採否の経緯を履歴へ移し、既定の制限を設けない・全体予算は更新しないという利用者向けの事実だけ「既定制限の扱い」に残した
+v05/GOAL_EXECUTION.md	493	D1	残した	利用者のsnapshot利用の規則。そのまま残した
+v05/GOAL_EXECUTION.md	524	D6	直した	dist/mjsの経緯を除き、mjs配布でビルド不要の事実と依存資産の仕様は残した
+v05/GOAL_EXECUTION.md	530	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	532	D1	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/GOAL_EXECUTION.md	534	D6	直した	評価・受入・PR・実測の記述を配布外の履歴へ移した（仕様は残存）
+v05/MIGRATION_PLAN.md	1	G	残した	全体は利用者向けの移行手順
+v05/MIGRATION_PLAN.md	3	D4	直した	受入記録リンクを除去。開発用の検証・CI契約・pack-candidate手順はdocs/development.mdへ移した
+v05/MIGRATION_PLAN.md	3	D6	直した	受入記録リンクを除去。開発用の検証・CI契約・pack-candidate手順はdocs/development.mdへ移した
+v05/MIGRATION_PLAN.md	19	D6	直した	受入記録リンクを除去。開発用の検証・CI契約・pack-candidate手順はdocs/development.mdへ移した
+v05/MIGRATION_PLAN.md	35	D3	直した	受入記録リンクを除去。開発用の検証・CI契約・pack-candidate手順はdocs/development.mdへ移した
+v05/MIGRATION_PLAN.md	89	D6	直した	受入記録リンクを除去。開発用の検証・CI契約・pack-candidate手順はdocs/development.mdへ移した
+v05/MIGRATION_PLAN.md	100	D1	直した	受入記録リンクを除去。開発用の検証・CI契約・pack-candidate手順はdocs/development.mdへ移した
+v05/MIGRATION_PLAN.md	102	D6	直した	受入記録リンクを除去。開発用の検証・CI契約・pack-candidate手順はdocs/development.mdへ移した
+v05/README.md	1	G	残した	配布物の入口として利用者向け。開発側記述は個別行で処理
+v05/README.md	5	D4	直した	受入記録への誘導・版の経緯・開発節・受入の経緯を除き、保証範囲の事実だけ残した
+v05/README.md	9	D1	直した	受入記録への誘導・版の経緯・開発節・受入の経緯を除き、保証範囲の事実だけ残した
+v05/README.md	58	G	直した	「受入中」を「未成立で、成立しない環境では停止」に言い換え。動作の事実は残した
+v05/README.md	60	D4	直した	受入記録への誘導・版の経緯・開発節・受入の経緯を除き、保証範囲の事実だけ残した
+v05/README.md	64	D6	直した	受入記録への誘導・版の経緯・開発節・受入の経緯を除き、保証範囲の事実だけ残した
+v05/README.md	68	D3	直した	受入記録への誘導・版の経緯・開発節・受入の経緯を除き、保証範囲の事実だけ残した
+v05/README.md	70	D1	直した	受入記録への誘導・版の経緯・開発節・受入の経緯を除き、保証範囲の事実だけ残した
+v05/README.md	74	D1	直した	受入記録への誘導・版の経緯・開発節・受入の経緯を除き、保証範囲の事実だけ残した
+README.md	9	D4	直した	受入記録・開発用基準版・自動リリースへの言及を除いた
+README.md	5	G	残した	旧版利用者への非互換の告知として有用
+README.md	80	D6	直した	受入記録・開発用基準版・自動リリースへの言及を除いた
+README.md	82	G	直した	開発repo視点の1文を除き、プロジェクトに作る必要がない旨だけ残した
+README.md	112	D4	直した	受入記録・開発用基準版・自動リリースへの言及を除いた
+README.md	114	D6	直した	docs/development.md（配布外）へ移し、READMEには v0.5利用案内への短い案内だけ残した
+README.md	116	D6	直した	docs/development.md（配布外）へ移し、READMEには v0.5利用案内への短い案内だけ残した
+README.md	118	D6	直した	docs/development.md（配布外）へ移し、READMEには v0.5利用案内への短い案内だけ残した
+README.md	122	D6	直した	docs/development.md（配布外）へ移し、READMEには v0.5利用案内への短い案内だけ残した
+README.md	132	D6	直した	docs/development.md（配布外）へ移し、READMEには v0.5利用案内への短い案内だけ残した
+v05/ARCHITECTURE_DECISION_0001.md	1	D1	直した	ADR 0001/0002は配布から外れる（pr2-dist）。ファイルはrepoに残す。配布文書からのリンクは除去済み
+v05/ARCHITECTURE_DECISION_0001.md	5	D1	直した	ADR 0001/0002は配布から外れる（pr2-dist）。ファイルはrepoに残す。配布文書からのリンクは除去済み
+v05/ARCHITECTURE_DECISION_0001.md	11	D1	直した	ADR 0001/0002は配布から外れる（pr2-dist）。ファイルはrepoに残す。配布文書からのリンクは除去済み
+v05/ARCHITECTURE_DECISION_0001.md	26	D2	直した	ADR 0001/0002は配布から外れる（pr2-dist）。ファイルはrepoに残す。配布文書からのリンクは除去済み
+v05/ARCHITECTURE_DECISION_0001.md	28	D1	直した	ADR 0001/0002は配布から外れる（pr2-dist）。ファイルはrepoに残す。配布文書からのリンクは除去済み
+v05/ARCHITECTURE_DECISION_0001.md	34	D4	直した	ADR 0001/0002は配布から外れる（pr2-dist）。ファイルはrepoに残す。配布文書からのリンクは除去済み
+v05/ARCHITECTURE_DECISION_0002.md	1	G	直した	ADR 0001/0002は配布から外れる（pr2-dist）。ファイルはrepoに残す。配布文書からのリンクは除去済み
+v05/ARCHITECTURE_DECISION_0002.md	3	D1	直した	ADR 0001/0002は配布から外れる（pr2-dist）。ファイルはrepoに残す。配布文書からのリンクは除去済み
+v05/ARCHITECTURE_DECISION_0002.md	5	D1	直した	ADR 0001/0002は配布から外れる（pr2-dist）。ファイルはrepoに残す。配布文書からのリンクは除去済み
+v05/ARCHITECTURE_DECISION_0002.md	38	D4	直した	ADR 0001/0002は配布から外れる（pr2-dist）。ファイルはrepoに残す。配布文書からのリンクは除去済み
+v05/ARCHITECTURE_DECISION_0002.md	40	D2	直した	ADR 0001/0002は配布から外れる（pr2-dist）。ファイルはrepoに残す。配布文書からのリンクは除去済み
+v05/ARCHITECTURE_DECISION_0002.md	44	D4	直した	ADR 0001/0002は配布から外れる（pr2-dist）。ファイルはrepoに残す。配布文書からのリンクは除去済み
+v05/ARCHITECTURE_DECISION_0002.md	50	G	直した	利用者のAgentへの規則と判断。配布物内に他に無いため要点をskills/tracker-issue-writing/SKILL.mdの分割の段落へ移した。ADR自体は配布から外れる(pr2-dist)、58行の受入試験の記述は移さない
+v05/OWNER_APPROVAL.md	1	G	残した	利用者向けの規則の正本
+v05/OWNER_APPROVAL.md	15	D3	直した	過去のPython評価Controller・dummy鍵の記述を除き、hostが選ぶ実行ファイルの規則を残した
+v05/OWNER_APPROVAL.md	17	D1	直した	過去のPython評価Controller・dummy鍵の記述を除き、hostが選ぶ実行ファイルの規則を残した
+package.json	1	G	対象外	pr2-skills/pr2-distの担当
+package.json	134	D6	対象外	pr2-skills/pr2-distの担当
+package.json	145	D6	対象外	pr2-skills/pr2-distの担当
+package.json	160	D6	対象外	pr2-skills/pr2-distの担当
+package.json	3	G	対象外	pr2-skills/pr2-distの担当
+package.json	14	G	対象外	pr2-skills/pr2-distの担当
+README.md	9	D4	直した	受入記録・開発用基準版・自動リリースへの言及を除いた
+README.md	112	D4	直した	受入記録・開発用基準版・自動リリースへの言及を除いた
+v05/README.md	5	D4	直した	受入記録への誘導・版の経緯・開発節・受入の経緯を除き、保証範囲の事実だけ残した
+v05/README.md	62	D4	直した	受入記録への誘導・版の経緯・開発節・受入の経緯を除き、保証範囲の事実だけ残した
+v05/MIGRATION_PLAN.md	3	D4	直した	受入記録リンクを除去。開発用の検証・CI契約・pack-candidate手順はdocs/development.mdへ移した
+v05/MIGRATION_PLAN.md	100	D4	直した	受入記録リンクを除去。開発用の検証・CI契約・pack-candidate手順はdocs/development.mdへ移した
+v05/GOAL_EXECUTION.md	49	D4	直した	評価履歴として配布外へ移し、RELEASE_READINESSへの誘導を除いた
+v05/GOAL_EXECUTION.md	420	D4	直した	評価履歴として配布外へ移し、RELEASE_READINESSへの誘導を除いた
+v05/GOAL_EXECUTION.md	440	D4	直した	評価履歴として配布外へ移し、RELEASE_READINESSへの誘導を除いた
+v05/GOAL_EXECUTION.md	469	D4	直した	評価履歴として配布外へ移し、RELEASE_READINESSへの誘導を除いた
+v05/GOAL_EXECUTION.md	484	D4	直した	評価・採否の経緯を履歴へ移し、既定の制限を設けない・全体予算は更新しないという利用者向けの事実だけ「既定制限の扱い」に残した
+v05/ARCHITECTURE_DECISION_0001.md	3	D4	直した	ADR 0001/0002は配布から外れる（pr2-dist）。ファイルはrepoに残す。配布文書からのリンクは除去済み
+v05/ARCHITECTURE_DECISION_0001.md	48	D4	直した	ADR 0001/0002は配布から外れる（pr2-dist）。ファイルはrepoに残す。配布文書からのリンクは除去済み
+package.json	18	D4	対象外	pr2-skills/pr2-distの担当

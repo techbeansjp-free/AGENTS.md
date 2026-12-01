@@ -1,0 +1,56 @@
+skills/asc/references/post-merge.md	18	G	直した	「専用AgentやJournalは追加しない」を削除し後半の説明は残した
+skills/asc/SKILL.md	81	G	残した	利用者の過剰作業の抑止として有用
+skills/asc/SKILL.md	111	D4	直した	文ごと削除(ASC製品の機能到達度の表明)
+skills/asc/SKILL.md	109	G	残した	利用者の費用統制。model-deliberationと整合し、モデル名はHost固有の実在モデル
+skills/asc/SKILL.md	23	G	残した	model-deliberationはsrc/runtime-files.jsonで配布対象のため語は定義済み
+skills/asc/SKILL.md	28	G	直した	「評価の本番実行など」を「本番データの処理など」へ
+skills/asc/SKILL.md	12	G	直した	「旧`workflow advance`」を削除
+skills/asc/SKILL.md	79	D1	直した	旧project-policy・旧CLI強制機構の経緯を削り、noticeを無視せず参照先と適用内容を確認する規則を残した
+skills/asc/SKILL.md	61	G	残した	任意Controller経路(配布対象)を使わない利用者への記録規則で、保証範囲の表明として有用
+skills/asc/references/controller.md	1	G	残した	任意Controller経路は利用者機能として配布。経緯文だけ14・12行で除去
+skills/asc/references/controller.md	14	D1	直した	「予算はowner入力に従う。」だけ残し固定上限の経緯を削除
+skills/asc/references/controller.md	12	D1	直した	「旧Evidence、」を削除
+skills/asc/references/host-session.md	7	D1	直した	'<Issue番号> 独立レビュー'へ(15行も)
+skills/asc/references/host-session.md	22	D3	直した	src/codex-runtime.mjsのpathを除き、拒否・読取り範囲の挙動は残した
+skills/asc/references/host-session.md	21	G	残した	実測/未確認は利用者の判断に使う既知の制限。経緯でなく事実の表明
+skills/asc/references/host-session.md	44	D4	直した	「提出Evidence」を「PR等の記録」へ
+skills/asc/references/review.md	37	G	残した	保証範囲の表明として利用者の判断に使う
+skills/project-foundation/references/verification-and-security.md	28	G	直した	dogfoodingの語を外し「自作の分析器・scannerの結果を製品入力にする場合も、未完成のものだけを安全判定の正本にしない」へ
+skills/project-foundation/references/verification-and-security.md	50	G	直した	probeを「検証」へ言い換え
+skills/project-foundation/references/verification-and-security.md	52	D6	直した	スキル更新の文を削除
+skills/project-foundation/SKILL.md	12	G	直した	「ASC等」を「Issue等」へ
+skills/verification-optimization/references/github-actions-runners.md	5	D6	直した	「このSkillには…コードは含まない」へ
+skills/verification-optimization/references/github-actions-cost.md	7	G	残した	確認日は鮮度判断の事実(編集なし)
+skills/engineering-judgment/SKILL.md	8	D1	直した	「特定の個人の好みを再現せず、」を削除
+skills/engineering-judgment/SKILL.md	10	G	直した	「ASC CLI」を「特定のCLI」へ一般化
+skills/review-and-remediation/references/review-method.md	15	G	直した	token・時間節約への言及を除去
+skills/review-and-remediation/references/review-method.md	11	G	残した	文書・Skillの循環確認は利用者のレビューにも通る一般則
+skills/review-and-remediation/references/review-method.md	29	G	残した	レビュー制約違反の扱いは一般のレビューにも通用。今回は編集せず(要検討事項として報告)
+skills/research-to-implementation/SKILL.md	24	G	直した	「候補が価値を主張する」「自己申告ではなく操作の記録」を「調査対象の中心の手順・機能」「実行ログ」へ。骨子は維持
+skills/research-to-implementation/SKILL.md	32	G	残した	非公開資料の機密配慮は利用者にも通る一般則
+skills/research-to-implementation/references/decisions.md	19	D6	直した	節全体を削除(D6)
+skills/research-to-implementation/references/decisions.md	21	G	直した	節ごと削除
+skills/research-to-implementation/references/decisions.md	23	D6	直した	節ごと削除
+v05/optional-skills/model-deliberation/SKILL.md	8	G	残した	asc/SKILL.md L109と整合。Host固有の実在モデルで利用者の選択権を守る規則
+v05/optional-skills/model-deliberation/SKILL.md	16	G	直した	「owner判断」を「責任者の判断」へ
+skills/subagent-model-selection/SKILL.md	27	D1	直した	#1781評価の結果と続きの観測を削除。理由として「同じモデルを使うと費用が増え、1つずつの委譲は時間が延びる」だけ残した
+skills/subagent-model-selection/SKILL.md	27	G	直した	#1781評価の結果と続きの観測を削除。理由として「同じモデルを使うと費用が増え、1つずつの委譲は時間が延びる」だけ残した
+skills/user-journey-acceptance/references/journeys.md	33	G	直した	参照先を配布済みの[ASCの作業場所の手順](../../asc/references/workspace.md)へ具体化
+v05/templates/specs/00_利用案内.md	92	D1	直した	文を削除
+v05/templates/specs/00_利用案内.md	86	D6	直した	node_modules文と同梱本体の文を削り、標準配布先と自動生成しない旨を残した
+v05/templates/specs/00_利用案内.md	90	G	残した	不要な文書を作らない一般則
+v05/templates/specs/00_利用案内.md	88	G	直した	「Evidence」を「証拠」へ
+v05/templates/specs/details/10_セキュリティ/01_信頼境界・認証認可.md	21	G	残した	権限分離・自己承認禁止は一般則
+v05/templates/specs/details/10_セキュリティ/01_信頼境界・認証認可.md	22	G	残した	操作権限を分ける一般則
+v05/templates/specs/details/13_移行・廃止/01_互換・廃止.md	14	G	直した	廃止手順に唐突なため行ごと削除
+v05/templates/specs/details/10_セキュリティ/02_脅威・対策・監査.md	21	G	残した	リモート・branch誤認、自己承認、統制の自己緩和は一般の悪用観点
+v05/templates/specs/details/14_開発・品質/03_安全・配布標準.md	13	D6	直した	memo/とworktreeを除き「テスト、CI、開発用のスクリプト・メモ、秘密情報」へ
+v05/templates/specs/details/14_開発・品質/03_安全・配布標準.md	9	G	残した	安全な実装標準として技術スタックに依らず有用
+v05/templates/specs/details/14_開発・品質/02_テスト標準.md	13	G	直した	「他worktree」を「他の作業ツリー」へ
+v05/templates/specs/details/14_開発・品質/02_テスト標準.md	10	G	直した	「SCN ID」を「テスト識別子」へ
+v05/templates/specs/details/02_要件/01_受け入れ条件.md	13	G	直した	「SCN ID」を「シナリオID」へ(条件の意味は維持)
+v05/templates/specs/details/15_要件追跡/00_追跡表.md	19	G	直した	「AC-... / SCN-...」を「AC-...」へ。列見出しも「受け入れ条件」へ
+v05/templates/specs/details/15_要件追跡/00_追跡表.md	27	G	直した	「SCN ID」を「識別子」へ
+v05/templates/specs/details/15_要件追跡/01_変更履歴.md	9	G	直した	「要件・SCN」を「要件・受け入れ条件」へ
+v05/templates/specs/details/01_システム概要/01_業務・利用者フロー.md	32	G	直した	{BR-...、AC-...}へ
+v05/templates/specs/details/18_レイアウト/00_レイアウトトークン.md	20	G	直した	{検証シナリオID}へ

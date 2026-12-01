@@ -1,0 +1,44 @@
+skills/asc/references/post-merge.md	18	G	対象外	post-merge.mdは別担当の範囲（本担当はworkspace.mdのanchorのみ）
+v05/USAGE.md	1	G	直した	題名を「v0.5の実行手順」へ。285行見出しも「配布版の更新・差し戻し」へ（anchor参照は配布物・testに無いことを確認）。226行「（評価中）」は別PRの節のため触らない
+v05/USAGE.md	70	D4	直した	「実証は受入記録に限る」を「ここに挙げた環境・条件を超えた動作は保証範囲ではない」へ。Node等の要件とCodex 0.153.4は残す
+v05/USAGE.md	94	D1	直した	節を「旧版が作った共有ファイル」へ縮約
+v05/USAGE.md	96	D1	直した	撤去の経緯・試験結果・Issue番号を削除。環境の事実はAGENTS.md等へ書く、は残す
+v05/USAGE.md	98	D1	直した	repository-facts.jsonは不要で手動削除してよい、worktree共有の注意、uninstallの扱いを版名なしで残す
+v05/USAGE.md	115	D1	直した	（#1972）削除
+v05/USAGE.md	117	D1	直した	見出しの#1730削除（workspace.mdのanchorも同時修正）
+v05/USAGE.md	119	D1	直した	（#1861）削除
+v05/USAGE.md	132	D1	直した	（#682）削除
+v05/USAGE.md	134	D1	直した	見出しの#1861削除
+v05/USAGE.md	136	D1	直した	旧版の挙動のかっこ書きを削除
+v05/USAGE.md	153	D3	直した	試験手法とdocs/evidence参照を削除、macOS・Claude Code 2.1.323・Linux/Windows未確認は残す
+v05/USAGE.md	201	D1	直した	旧上限撤廃の文を削除、「評価上限」を「上限」へ
+v05/USAGE.md	224	D3	直した	評価CLI・V05_COMPLEXITY_ACCEPTANCE.mdへの誘導を削除、Work Unit実装の事実は残す
+v05/USAGE.md	283	G	直した	英語段落を日本語化して縮約、Issue番号と受入表現を除き制限事項は残す
+v05/USAGE.md	289	D3	直した	評価記録の参照と確認内容を削除、対象外・再確認の規則は残す
+v05/USAGE.md	305	D6	直した	段落ごと削除（開発側の記録はdocs/evidence/1984-distribution-separation/pr2-usage.md）
+v05/USAGE.md	320	D1	直した	（#1734）削除
+v05/USAGE.md	336	G	直した	見出し・段落を日本語化（内容は保持）
+v05/USAGE.md	436	D4	直した	試験結果と記録名を削除、保証しない範囲の1文のみ残す
+v05/USAGE.md	455	D6	直した	配布元のrelease手順の文を削除（pr2-usage.mdへ）、retiredAssetPaths/ソースpathの言及は「既知として列挙したpath」へ
+v05/USAGE.md	485	D4	直した	記録への誘導の最後の1文を削除
+v05/USAGE.md	487	G	直した	見出しは残し、実装予定・受入の文を「Mac／Windows実機での確認は未実施」の事実へ縮約（probe-nativeの説明は残す）
+v05/USAGE.md	503	D4	直した	削除
+v05/USAGE.md	505	D4	直した	Mac／Windows実機の確認は未実施、へ言い換え
+v05/USAGE.md	541	D4	直した	試験結果とAlphaタグの文を削除、asc-codex-hostの説明と「実機の開発完走・同等隔離は未確認」を残す
+v05/USAGE.md	562	D4	直した	「Mac/Windows実機でのモデルE2Eは未確認」へ
+v05/USAGE.md	564	D1	直した	節ごと削除
+v05/USAGE.md	582	D1	直した	#1695・#1701・「#1697より前の版でも同じ」を削除、規則は残す
+v05/USAGE.md	584	D1	直した	検証環境の詳細と#1709・内部関数名を縮め、版条件・未確認範囲を残す
+v05/USAGE.md	586	D1	直した	#1709削除。報告先の「Issueで」を外して「報告する」に（報告先は要判断、最終報告に記載）
+v05/USAGE.md	588	D1	直した	#1703節を、利用者に関わる挙動・実測・止められないもの・未確認に縮約。内部設計はpr2-usage.mdへ
+v05/USAGE.md	591	D1	直した	EPIPE時の判断は規則として1文に縮め、#1725と2秒の実装詳細は削除
+v05/USAGE.md	592	D1	直した	listener並べ替えの実装詳細と#1720を削除
+v05/USAGE.md	593	D1	直した	「変更前」を除き現行の挙動のみ
+v05/USAGE.md	603	D6	直した	内部関数名の2段階の説明を、許可pathだけcommitし検証はsnapshotで行う、という挙動の説明へ
+v05/USAGE.md	607	D6	直した	コードからの推論を削除（pr2-usage.mdへ）
+v05/USAGE.md	608	D3	直した	runWorkflowのtest言及とinterruptedCandidate.workspaceを削除
+v05/USAGE.md	70	D4	直した	（40行目: 上の70行目と同じ処置）
+v05/USAGE.md	436	D4	直した	（41行目: 括弧参照を削除）
+v05/USAGE.md	485	D4	直した	（42行目: 参照のみ削除）
+v05/USAGE.md	506	D4	直した	「Linuxでの確認結果をMac／Windowsの保証へ転用しない」へ
+skills/asc/references/workspace.md	5	D1	直した	linkのanchorから1730・1861を除去（USAGE側見出しと一致を確認）
