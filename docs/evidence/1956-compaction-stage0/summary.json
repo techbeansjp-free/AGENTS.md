@@ -1,0 +1,75 @@
+{
+ "schema": "asc-1956-compaction-stage0/v1",
+ "period": {
+  "from": "2026-11-23T01:07:27.025Z",
+  "to": "2026-12-01T22:44:13.048Z"
+ },
+ "sources": {
+  "review-host": 431,
+  "subagent-work": 444,
+  "subagent-review": 39,
+  "subagent-issue": 68,
+  "main": 10,
+  "eval": 301
+ },
+ "estimate": "USD is estimated from tokens and list prices (not a billed amount); the pricing and the scope are those of #1967 aggregate.mjs",
+ "totals": {
+  "messages": 35765,
+  "usdEstimate": 2697.5447,
+  "unpricedMessages": 48,
+  "inputAndCacheWriteUsdEstimate": 905.5743
+ },
+ "compactions": {
+  "count": 16,
+  "byTrigger": {
+   "auto": 15,
+   "manual": 1
+  },
+  "byRole": {
+   "main": 16
+  },
+  "preTokens": {
+   "min": 218440,
+   "median": 329093,
+   "max": 966977
+  },
+  "postTokens": {
+   "min": 12581,
+   "median": 15198,
+   "max": 21455
+  },
+  "rebuild": {
+   "window": 10,
+   "tokens": 892331,
+   "usdEstimate": 6.8971,
+   "shareOfTotalUsd": 0.0026,
+   "usdAllOfWindows": 10.8785,
+   "shortWindows": 0,
+   "unpricedResponses": 0
+  }
+ },
+ "criterion": {
+  "minCompactions": 10,
+  "minRebuildShareOfTotalUsd": 0.02,
+  "meets": false,
+  "decision": "保留として閉じる"
+ },
+ "rows": [
+  {"date":"2026-11-24","role":"main","trigger":"auto","version":"2.1.330","preTokens":468927,"postTokens":18339,"responses":10,"firstCacheWrite":40324,"tokens":61995,"usd":0.4959,"usdAllOfWindow":0.7884,"unpriced":0,"models":["claude-opus-5-5"]},
+  {"date":"2026-11-24","role":"main","trigger":"auto","version":"2.1.331","preTokens":306276,"postTokens":12581,"responses":10,"firstCacheWrite":26004,"tokens":50250,"usd":0.4019,"usdAllOfWindow":0.6625,"unpriced":0,"models":["claude-opus-5-5"]},
+  {"date":"2026-11-25","role":"main","trigger":"auto","version":"2.1.331","preTokens":665429,"postTokens":17645,"responses":10,"firstCacheWrite":32667,"tokens":45056,"usd":0.3604,"usdAllOfWindow":0.5858,"unpriced":0,"models":["claude-opus-5-5"]},
+  {"date":"2026-11-25","role":"main","trigger":"auto","version":"2.1.331","preTokens":238877,"postTokens":12943,"responses":10,"firstCacheWrite":23793,"tokens":37491,"usd":0.2998,"usdAllOfWindow":0.5466,"unpriced":0,"models":["claude-opus-5-5"]},
+  {"date":"2026-11-26","role":"main","trigger":"auto","version":"2.1.332","preTokens":846791,"postTokens":18865,"responses":10,"firstCacheWrite":41506,"tokens":60049,"usd":0.2402,"usdAllOfWindow":0.354,"unpriced":0,"models":["claude-sonnet-5-5"]},
+  {"date":"2026-11-27","role":"main","trigger":"manual","version":"2.1.332","preTokens":896259,"postTokens":15574,"responses":10,"firstCacheWrite":34465,"tokens":57424,"usd":0.4593,"usdAllOfWindow":0.6911,"unpriced":0,"models":["claude-opus-5-5"]},
+  {"date":"2026-11-27","role":"main","trigger":"auto","version":"2.1.332","preTokens":320655,"postTokens":13354,"responses":10,"firstCacheWrite":30860,"tokens":52719,"usd":0.4216,"usdAllOfWindow":0.6463,"unpriced":0,"models":["claude-opus-5-5"]},
+  {"date":"2026-11-27","role":"main","trigger":"auto","version":"2.1.332","preTokens":218440,"postTokens":13605,"responses":10,"firstCacheWrite":26145,"tokens":37947,"usd":0.3035,"usdAllOfWindow":0.5006,"unpriced":0,"models":["claude-opus-5-5"]},
+  {"date":"2026-11-28","role":"main","trigger":"auto","version":"2.1.332","preTokens":244551,"postTokens":14201,"responses":10,"firstCacheWrite":31345,"tokens":54174,"usd":0.4333,"usdAllOfWindow":0.7019,"unpriced":0,"models":["claude-opus-5-5"]},
+  {"date":"2026-11-28","role":"main","trigger":"auto","version":"2.1.332","preTokens":223988,"postTokens":13533,"responses":10,"firstCacheWrite":26730,"tokens":45077,"usd":0.3605,"usdAllOfWindow":0.6198,"unpriced":0,"models":["claude-opus-5-5"]},
+  {"date":"2026-11-29","role":"main","trigger":"auto","version":"2.1.332","preTokens":966977,"postTokens":14853,"responses":10,"firstCacheWrite":30080,"tokens":47090,"usd":0.3766,"usdAllOfWindow":0.6416,"unpriced":0,"models":["claude-opus-5-5"]},
+  {"date":"2026-11-29","role":"main","trigger":"auto","version":"2.1.332","preTokens":600326,"postTokens":13105,"responses":10,"firstCacheWrite":27341,"tokens":123864,"usd":0.9908,"usdAllOfWindow":1.3003,"unpriced":0,"models":["claude-opus-5-5"]},
+  {"date":"2026-11-30","role":"main","trigger":"auto","version":"2.1.332","preTokens":376219,"postTokens":21455,"responses":10,"firstCacheWrite":44825,"tokens":69851,"usd":0.5587,"usdAllOfWindow":0.9512,"unpriced":0,"models":["claude-opus-5-5"]},
+  {"date":"2026-11-30","role":"main","trigger":"auto","version":"2.1.332","preTokens":334497,"postTokens":15543,"responses":10,"firstCacheWrite":28296,"tokens":43501,"usd":0.3479,"usdAllOfWindow":0.5536,"unpriced":0,"models":["claude-opus-5-5"]},
+  {"date":"2026-11-30","role":"main","trigger":"auto","version":"2.1.332","preTokens":323689,"postTokens":16595,"responses":10,"firstCacheWrite":33038,"tokens":51634,"usd":0.413,"usdAllOfWindow":0.6182,"unpriced":0,"models":["claude-opus-5-5"]},
+  {"date":"2026-11-30","role":"main","trigger":"auto","version":"2.1.332","preTokens":219117,"postTokens":19053,"responses":10,"firstCacheWrite":39327,"tokens":54209,"usd":0.4336,"usdAllOfWindow":0.7165,"unpriced":0,"models":["claude-opus-5-5"]}
+ ]
+}
