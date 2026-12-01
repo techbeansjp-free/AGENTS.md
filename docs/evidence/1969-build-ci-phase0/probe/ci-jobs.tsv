@@ -1,0 +1,159 @@
+46752593695	Current Host worktree execution	75fb29bab	worktree (ubuntu-24.04)	success	14	2
+46752593695	Current Host worktree execution	75fb29bab	worktree (windows-latest)	success	76	2
+46752593695	Current Host worktree execution	75fb29bab	worktree (macos-latest)	success	28	4
+46752317624	Native verification assets	703036be2	Mac native sandbox and dependencies	cancelled	88	0
+46752317758	Current Host worktree execution	703036be2	worktree (macos-latest)	success	31	4
+46752317758	Current Host worktree execution	703036be2	worktree (windows-latest)	success	73	3
+46752317758	Current Host worktree execution	703036be2	worktree (ubuntu-24.04)	success	13	3
+46752317568	v0.5 Linux品質検証	703036be2	linux	cancelled	80	3
+46752317568	v0.5 Linux品質検証	703036be2	Host protocol (macos-latest)	success	36	7
+46752317568	v0.5 Linux品質検証	703036be2	Host protocol (ubuntu-24.04)	success	33	4
+46752317568	v0.5 Linux品質検証	703036be2	Host protocol (windows-latest)	cancelled	77	2
+46751597052	Native verification assets	358d3eaed	Mac native sandbox and dependencies	cancelled	237	0
+46751597166	Current Host worktree execution	358d3eaed	worktree (windows-latest)	success	57	1
+46751597166	Current Host worktree execution	358d3eaed	worktree (ubuntu-24.04)	success	18	2
+46751597166	Current Host worktree execution	358d3eaed	worktree (macos-latest)	cancelled	237	0
+46751596957	v0.5 Linux品質検証	358d3eaed	linux	cancelled	246	2
+46751596957	v0.5 Linux品質検証	358d3eaed	Host protocol (windows-latest)	success	68	2
+46751596957	v0.5 Linux品質検証	358d3eaed	Host protocol (macos-latest)	cancelled	237	0
+46751596957	v0.5 Linux品質検証	358d3eaed	Host protocol (ubuntu-24.04)	success	33	2
+46751207589	Current Host worktree execution	c742d2572	worktree (ubuntu-24.04)	success	24	3
+46751207589	Current Host worktree execution	c742d2572	worktree (windows-latest)	success	77	2
+46751207589	Current Host worktree execution	c742d2572	worktree (macos-latest)	success	28	3
+46751207747	v0.5 Linux品質検証	c742d2572	linux	success	236	2
+46751207747	v0.5 Linux品質検証	c742d2572	Host protocol (ubuntu-24.04)	success	43	3
+46751207747	v0.5 Linux品質検証	c742d2572	Host protocol (macos-latest)	success	33	329
+46751207747	v0.5 Linux品質検証	c742d2572	Host protocol (windows-latest)	success	63	2
+46751207469	Native verification assets	c742d2572	Mac native sandbox and dependencies	success	90	364
+46750856585	Current Host worktree execution	dd8ed6dfb	worktree (windows-latest)	success	72	1
+46750856585	Current Host worktree execution	dd8ed6dfb	worktree (ubuntu-24.04)	success	19	2
+46750856585	Current Host worktree execution	dd8ed6dfb	worktree (macos-latest)	cancelled	113	0
+46750856659	Native verification assets	dd8ed6dfb	Mac native sandbox and dependencies	cancelled	96	0
+46750856503	v0.5 Linux品質検証	dd8ed6dfb	linux	cancelled	127	2
+46750856503	v0.5 Linux品質検証	dd8ed6dfb	Host protocol (ubuntu-24.04)	success	38	3
+46750856503	v0.5 Linux品質検証	dd8ed6dfb	Host protocol (windows-latest)	success	72	3
+46750856503	v0.5 Linux品質検証	dd8ed6dfb	Host protocol (macos-latest)	cancelled	113	0
+46750793206	Native verification assets	876da4c23	Mac native sandbox and dependencies	success	101	324
+46750793235	Current Host worktree execution	876da4c23	worktree (ubuntu-24.04)	success	22	2
+46750793235	Current Host worktree execution	876da4c23	worktree (windows-latest)	success	65	2
+46750793235	Current Host worktree execution	876da4c23	worktree (macos-latest)	success	28	499
+46749809665	Current Host worktree execution	0afd829b7	worktree (macos-latest)	cancelled	340	0
+46749809665	Current Host worktree execution	0afd829b7	worktree (ubuntu-24.04)	success	15	3
+46749809665	Current Host worktree execution	0afd829b7	worktree (windows-latest)	success	59	2
+46749809340	Native verification assets	0afd829b7	Mac native sandbox and dependencies	cancelled	55	303
+46749809765	v0.5 Linux品質検証	0afd829b7	linux	success	285	11
+46749809765	v0.5 Linux品質検証	0afd829b7	Host protocol (ubuntu-24.04)	success	38	3
+46749809765	v0.5 Linux品質検証	0afd829b7	Host protocol (windows-latest)	success	66	2
+46749809765	v0.5 Linux品質検証	0afd829b7	Host protocol (macos-latest)	success	38	34
+46748026711	Current Host worktree execution	6ce722335	worktree (macos-latest)	success	27	604
+46748026711	Current Host worktree execution	6ce722335	worktree (windows-latest)	success	73	2
+46748026711	Current Host worktree execution	6ce722335	worktree (ubuntu-24.04)	success	19	2
+46748026839	v0.5 Linux品質検証	6ce722335	Host protocol (macos-latest)	success	47	55
+46748026839	v0.5 Linux品質検証	6ce722335	Host protocol (ubuntu-24.04)	success	39	2
+46748026839	v0.5 Linux品質検証	6ce722335	linux	success	279	2
+46748026839	v0.5 Linux品質検証	6ce722335	Host protocol (windows-latest)	success	50	2
+46748027104	Native verification assets	6ce722335	Mac native sandbox and dependencies	success	85	604
+46747532710	Native verification assets	d2b506d1b	Mac native sandbox and dependencies	cancelled	160	0
+46747532431	v0.5 Linux品質検証	d2b506d1b	linux	cancelled	174	2
+46747532431	v0.5 Linux品質検証	d2b506d1b	Host protocol (windows-latest)	success	59	3
+46747532431	v0.5 Linux品質検証	d2b506d1b	Host protocol (ubuntu-24.04)	success	34	2
+46747532431	v0.5 Linux品質検証	d2b506d1b	Host protocol (macos-latest)	success	37	3
+46747532683	Current Host worktree execution	d2b506d1b	worktree (ubuntu-24.04)	success	24	3
+46747532683	Current Host worktree execution	d2b506d1b	worktree (macos-latest)	cancelled	160	0
+46747532683	Current Host worktree execution	d2b506d1b	worktree (windows-latest)	success	73	2
+46747159025	Native verification assets	07990d9a7	Mac native sandbox and dependencies	success	93	21
+46747158822	v0.5 Linux品質検証	07990d9a7	Host protocol (macos-latest)	success	48	4
+46747158822	v0.5 Linux品質検証	07990d9a7	Host protocol (ubuntu-24.04)	success	32	2
+46747158822	v0.5 Linux品質検証	07990d9a7	Host protocol (windows-latest)	success	76	4
+46747158822	v0.5 Linux品質検証	07990d9a7	linux	success	247	3
+46747158843	Current Host worktree execution	07990d9a7	worktree (ubuntu-24.04)	success	22	2
+46747158843	Current Host worktree execution	07990d9a7	worktree (windows-latest)	success	75	2
+46747158843	Current Host worktree execution	07990d9a7	worktree (macos-latest)	success	36	705
+46746911792	Native verification assets	778910c00	Mac native sandbox and dependencies	success	94	4
+46746911783	Current Host worktree execution	778910c00	worktree (macos-latest)	success	35	2
+46746911783	Current Host worktree execution	778910c00	worktree (windows-latest)	success	60	-1036
+46746911783	Current Host worktree execution	778910c00	worktree (ubuntu-24.04)	success	16	-1041
+46746911610	v0.5 Linux品質検証	778910c00	Host protocol (macos-latest)	success	39	352
+46746911610	v0.5 Linux品質検証	778910c00	linux	success	241	-1022
+46746911610	v0.5 Linux品質検証	778910c00	Host protocol (windows-latest)	success	79	-1022
+46746911610	v0.5 Linux品質検証	778910c00	Host protocol (ubuntu-24.04)	success	41	-1031
+46746738742	Current Host worktree execution	e3a802da9	worktree (ubuntu-24.04)	success	18	2
+46746738742	Current Host worktree execution	e3a802da9	worktree (macos-latest)	success	35	3
+46746738742	Current Host worktree execution	e3a802da9	worktree (windows-latest)	cancelled	55	2
+46746738769	v0.5 Linux品質検証	e3a802da9	linux	cancelled	67	2
+46746738769	v0.5 Linux品質検証	e3a802da9	Host protocol (ubuntu-24.04)	success	32	2
+46746738769	v0.5 Linux品質検証	e3a802da9	Host protocol (windows-latest)	cancelled	55	2
+46746738769	v0.5 Linux品質検証	e3a802da9	Host protocol (macos-latest)	cancelled	54	0
+46746739088	Native verification assets	e3a802da9	Mac native sandbox and dependencies	cancelled	53	0
+46746509695	Native verification assets	2b5d27ac0	Mac native sandbox and dependencies	cancelled	333	0
+46746509645	Current Host worktree execution	2b5d27ac0	worktree (windows-latest)	success	60	1
+46746509645	Current Host worktree execution	2b5d27ac0	worktree (ubuntu-24.04)	success	12	2
+46746509645	Current Host worktree execution	2b5d27ac0	worktree (macos-latest)	success	30	3
+46746509681	v0.5 Linux品質検証	2b5d27ac0	linux	success	255	2
+46746509681	v0.5 Linux品質検証	2b5d27ac0	Host protocol (macos-latest)	success	48	3
+46746509681	v0.5 Linux品質検証	2b5d27ac0	Host protocol (ubuntu-24.04)	success	31	2
+46746509681	v0.5 Linux品質検証	2b5d27ac0	Host protocol (windows-latest)	success	67	2
+46746171434	Native verification assets	26c8cd67e	Mac native sandbox and dependencies	cancelled	320	0
+46746171433	Current Host worktree execution	26c8cd67e	worktree (macos-latest)	cancelled	319	0
+46746171433	Current Host worktree execution	26c8cd67e	worktree (ubuntu-24.04)	success	13	2
+46746171433	Current Host worktree execution	26c8cd67e	worktree (windows-latest)	success	76	2
+46746171614	v0.5 Linux品質検証	26c8cd67e	Host protocol (windows-latest)	success	75	2
+46746171614	v0.5 Linux品質検証	26c8cd67e	Host protocol (ubuntu-24.04)	success	36	3
+46746171614	v0.5 Linux品質検証	26c8cd67e	Host protocol (macos-latest)	success	41	3
+46746171614	v0.5 Linux品質検証	26c8cd67e	linux	success	243	2
+46745572004	v0.5 Linux品質検証	7100ae0fb	Host protocol (windows-latest)	success	70	3
+46745572004	v0.5 Linux品質検証	7100ae0fb	Host protocol (macos-latest)	success	40	3
+46745572004	v0.5 Linux品質検証	7100ae0fb	linux	success	270	2
+46745572004	v0.5 Linux品質検証	7100ae0fb	Host protocol (ubuntu-24.04)	success	43	2
+46745571989	Current Host worktree execution	7100ae0fb	worktree (macos-latest)	success	22	4
+46745571989	Current Host worktree execution	7100ae0fb	worktree (ubuntu-24.04)	success	15	1
+46745571989	Current Host worktree execution	7100ae0fb	worktree (windows-latest)	success	81	2
+46745571415	Native verification assets	7100ae0fb	Mac native sandbox and dependencies	cancelled	380	0
+46744421160	Current Host worktree execution	30f7c05f4	worktree (windows-latest)	success	57	2
+46744421160	Current Host worktree execution	30f7c05f4	worktree (macos-latest)	cancelled	570	0
+46744421160	Current Host worktree execution	30f7c05f4	worktree (ubuntu-24.04)	success	20	2
+46744421235	v0.5 Linux品質検証	30f7c05f4	linux	success	246	3
+46744421235	v0.5 Linux品質検証	30f7c05f4	Host protocol (windows-latest)	success	55	2
+46744421235	v0.5 Linux品質検証	30f7c05f4	Host protocol (macos-latest)	cancelled	570	0
+46744421235	v0.5 Linux品質検証	30f7c05f4	Host protocol (ubuntu-24.04)	success	34	2
+46744421148	Native verification assets	30f7c05f4	Mac native sandbox and dependencies	success	80	3
+46743578566	Current Host worktree execution	48f1d2479	worktree (windows-latest)	success	87	15
+46743578566	Current Host worktree execution	48f1d2479	worktree (macos-latest)	cancelled	648	0
+46743578566	Current Host worktree execution	48f1d2479	worktree (ubuntu-24.04)	success	15	14
+46743578469	Native verification assets	48f1d2479	Mac native sandbox and dependencies	cancelled	648	0
+46743578490	v0.5 Linux品質検証	48f1d2479	linux	success	281	24
+46743578490	v0.5 Linux品質検証	48f1d2479	Host protocol (macos-latest)	cancelled	648	0
+46743578490	v0.5 Linux品質検証	48f1d2479	Host protocol (windows-latest)	success	59	14
+46743578490	v0.5 Linux品質検証	48f1d2479	Host protocol (ubuntu-24.04)	success	34	14
+46724263335	Native verification assets	82a82db9e	Mac native sandbox and dependencies	success	93	303
+46724263194	v0.5 Linux品質検証	82a82db9e	Host protocol (macos-latest)	success	35	4
+46724263194	v0.5 Linux品質検証	82a82db9e	linux	success	235	-942
+46724263194	v0.5 Linux品質検証	82a82db9e	Host protocol (ubuntu-24.04)	success	35	-942
+46724263194	v0.5 Linux品質検証	82a82db9e	Host protocol (windows-latest)	success	64	-943
+46724263158	Current Host worktree execution	82a82db9e	worktree (ubuntu-24.04)	success	23	3
+46724263158	Current Host worktree execution	82a82db9e	worktree (windows-latest)	success	81	3
+46724263158	Current Host worktree execution	82a82db9e	worktree (macos-latest)	success	37	604
+46717345273	Current Host worktree execution	f2023ba8e	worktree (windows-latest)	success	72	2
+46717345273	Current Host worktree execution	f2023ba8e	worktree (ubuntu-24.04)	success	24	3
+46717345273	Current Host worktree execution	f2023ba8e	worktree (macos-latest)	success	35	603
+46717345395	v0.5 Linux品質検証	f2023ba8e	Host protocol (macos-latest)	success	37	604
+46717345395	v0.5 Linux品質検証	f2023ba8e	linux	success	250	-943
+46717345395	v0.5 Linux品質検証	f2023ba8e	Host protocol (ubuntu-24.04)	success	38	-943
+46717345395	v0.5 Linux品質検証	f2023ba8e	Host protocol (windows-latest)	success	72	-952
+46717345111	Native verification assets	f2023ba8e	Mac native sandbox and dependencies	success	91	3
+46715609026	Native verification assets	f6a1c9939	Mac native sandbox and dependencies	success	77	603
+46715608508	Current Host worktree execution	f6a1c9939	worktree (windows-latest)	success	84	2
+46715608508	Current Host worktree execution	f6a1c9939	worktree (ubuntu-24.04)	success	21	2
+46715608508	Current Host worktree execution	f6a1c9939	worktree (macos-latest)	success	32	3
+46715608809	v0.5 Linux品質検証	f6a1c9939	linux	success	255	2
+46715608809	v0.5 Linux品質検証	f6a1c9939	Host protocol (windows-latest)	success	71	2
+46715608809	v0.5 Linux品質検証	f6a1c9939	Host protocol (ubuntu-24.04)	success	33	2
+46715608809	v0.5 Linux品質検証	f6a1c9939	Host protocol (macos-latest)	success	37	302
+46641679754	Current Host worktree execution	93f8c727c	worktree (ubuntu-24.04)	success	19	2
+46641679754	Current Host worktree execution	93f8c727c	worktree (windows-latest)	success	71	2
+46641679754	Current Host worktree execution	93f8c727c	worktree (macos-latest)	success	40	4
+46641679746	Native verification assets	93f8c727c	Mac native sandbox and dependencies	success	125	5
+46641679760	v0.5 Linux品質検証	93f8c727c	Host protocol (macos-latest)	success	32	2
+46641679760	v0.5 Linux品質検証	93f8c727c	Host protocol (ubuntu-24.04)	success	32	2
+46641679760	v0.5 Linux品質検証	93f8c727c	Host protocol (windows-latest)	success	68	2
+46641679760	v0.5 Linux品質検証	93f8c727c	linux	success	281	2

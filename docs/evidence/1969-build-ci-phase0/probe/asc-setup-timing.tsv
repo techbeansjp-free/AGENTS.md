@@ -1,0 +1,11 @@
+pack	12.808	  346516
+run1	install=5.122	project-assets=4.013	start=1.616	assets_bytes=2212KB
+run2	install=6.269	project-assets=4.279	start=1.693	assets_bytes=2212KB
+run3	install=6.438	project-assets=3.695	start=1.218	assets_bytes=2212KB
+run4	install=4.681	project-assets=3.512	start=1.508	assets_bytes=2212KB
+run5	install=5.769	project-assets=4.532	start=2.047	assets_bytes=2212KB
+repo-worktree-start	2.09
+repo-worktree-start	1.72
+repo-worktree-start	1.62
+repo-worktree-start	1.73
+repo-worktree-start	1.61
