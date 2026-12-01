@@ -41,3 +41,9 @@ Issue：[#1976](https://github.com/techbeansjp-free/AGENTS.md/issues/1976)。前
 | Low L-4：cacheを探したK-c4-2・K-c4-3はdragを自作していない | 直した（「導入を試さなかった」に） |
 
 M-1の是正の後のcandidate：`ui-dependencies.md` 1,841 byte、tarballのsha256 `63c0078c…65b8`（2回のbuildで同じ）。releaseとの差は[candidate/diff-rq.txt](candidate/diff-rq.txt)の7件のまま。
+
+M-1の是正の差分に限った再レビュー（`host-session`、opus、読取りだけ、対象HEAD `048492c121cc7182a480d6a08d79532d2d07edf4`）：M-1・L-1〜L-4はすべて直っている。新しい誤りなし。結論「固定してよい」。是正を求めない記録3件：(1) `diagnosis.md`の表の引用で「ここでいう」が抜けている（直した）、(2) 改訂の1の「組合せ」が入る側・外す側の2つの意味で使われ、c1で`Ctrl+K`の処理を自分で書くことを2へ流す読み方の余地がある（固定の後は変えず、c1の`ENOTCACHED`を結果で報告する）、(3) c2で「自作が明らかに小さい場合」としての自作の道は残る（採否の論点、EVAL_PLANの限界）。
+
+レビューの費用：固定の前の独立レビュー1.6123 USD（約3.8分）、再レビュー0.6421 USD（約2.2分）、再レビュー2 0.6215 USD（約1.6分）、計2.8759 USD（台帳の外）。
+
+固定の前に、origin/main（`540bd728`以降。#1997：測定の後の採点のやり直しの手順`rescore.mjs`と、dry runでの`rule.maxCostRatio`の確認。固定のmoduleの`overhead.mjs`が変わる）をmergeし、そのtreeでdry runと固定を行う。
