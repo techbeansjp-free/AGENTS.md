@@ -2,7 +2,7 @@
 
 ASCは、目的と受入条件、許可された変更範囲、既存規約を入力として、必要な実装・検証・独立レビューを選択します。固定Step列や工程ごとのAgent起動は要求しません。小規模変更は実装と独立Reviewerを基本とし、複雑なGoalでは依存関係に従ってWork Unitを実行・統合します。
 
-**v0.5系の正式配布版です。標準は利用中のAI Hostでの開発です。Git管理済みrepoでは専用worktreeを使います。** 公開版は[GitHub ReleaseのLatest](https://github.com/techbeansjp-free/AGENTS.md/releases/latest)で確認し、使用するタグと添付tarballを選んでください。使用版は配布物の`package.json`と`--version`で確認してください。`capabilities.releaseReady`は製品のLinux受入を表し、現在のHostの隔離成立や公開承認ではありません。`host.releaseReady: false`はOS識別だけで個別環境の隔離を認定しないことを表し、snapshot経路のpreflightは引き続き必須です。
+**v0.5系の正式配布版です。標準は利用中のAI Hostでの開発です。Git管理済みrepoでは専用worktreeを使います。** 公開版は[GitHub ReleaseのLatest](https://github.com/techbeansjp-free/AGENTS.md/releases/latest)で確認し、使用するタグと添付tarballを選んでください。使用版は配布物の`package.json`と`--version`で確認してください。
 
 ## 導入と入口
 
@@ -53,7 +53,7 @@ snapshot実行の修正時は、その実行内の過去の失敗レビューを
 - テスト・規約・文書はプロジェクトの契約に応じて適用します。全変更に専用DDD層、Gherkin、設計書、ADRを生成させません。仕様変更に必要な文書更新はレビュー対象です。
 - 再開時に旧Evidenceを承認として読み戻しません。候補の内容を保持し、新しい条件で検証・レビューします。再開は無料の処理ではなく、再検証コストが発生します。
 
-以下はLinux snapshot backendの条件です。標準経路は現在のHostの権限・承認に従い、ASC独自sandboxやcgroupの保証を追加しません。実Agentと検証の隔離は現在Linuxで評価しています。Git、GitHub CLI、host固定のCodex CLI、bubblewrap、prlimit等が必要です。Agentの実行寿命管理にもsystemd user serviceとcgroup v2環境が必要です。追加の資源制限profileの有無とは別の実行条件です。対応条件の詳細は[実行手順](USAGE.md)に従ってください。OS名だけで安全性を認定せず、実行時preflightを行います。WSL2・macOS等のAgent全体の隔離は未成立で、成立しない環境では停止します。
+以下はLinux snapshot backendの条件です。標準経路は現在のHostの権限・承認に従い、ASC独自sandboxやcgroupの保証を追加しません。実Agentと検証の隔離はLinuxを対象にします。Git、GitHub CLI、host固定のCodex CLI、bubblewrap、prlimit等が必要です。Agentの実行寿命管理にもsystemd user serviceとcgroup v2環境が必要です。追加の資源制限profileの有無とは別の実行条件です。対応条件の詳細は[実行手順](USAGE.md)に従ってください。OS名だけで安全性を認定せず、実行時preflightを行います。WSL2・macOS等のAgent全体の隔離は未成立で、成立しない環境では停止します。
 
 ## 受入範囲と制限
 
@@ -61,7 +61,7 @@ snapshot実行の修正時は、その実行内の過去の失敗レビューを
 
 ## Linux snapshot backendの範囲
 
-native LinuxはLinux snapshot backendの対象です。標準worktree経路はOS名で拒否せず、利用中のHostとプロジェクトの対応範囲に従います。snapshot経路ではLinuxでも実行時のファイル・通信・子プロセスの隔離成立を確認し、失敗時に権限を緩めません。Ubuntu 24.04のCI構成を維持して互換性を検証します。
+native LinuxはLinux snapshot backendの対象です。標準worktree経路はOS名で拒否せず、利用中のHostとプロジェクトの対応範囲に従います。snapshot経路ではLinuxでも実行時のファイル・通信・子プロセスの隔離成立を確認し、失敗時に権限を緩めません。
 
 ## 対応環境
 

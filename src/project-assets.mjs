@@ -341,7 +341,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
    git(repo,[`--git-dir=${metadata}`,`--work-tree=${repo}`,'apply','--binary','--whitespace=nowarn','-p2','--',patch]);
   }
   for(const [name,bytes] of assets)demand(read(repo,name)?.equals(bytes),'Applied asset verification failed');
-  for(const change of changes)if(change.action==='delete')demand(read(repo,change.path)===null,'Retired Host entry verification failed');
+  for(const change of changes)if(change.action==='delete')demand(read(repo,change.path)===null,'Retired asset or Host entry verification failed');
   demand(read(repo,record)?.equals(nextRecord),'Applied distribution record verification failed');
   if(adoption)demand(read(repo,readTriggerPath)?.equals(adoption.after),'Applied read trigger verification failed');
   return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:readTriggerPath,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{})};

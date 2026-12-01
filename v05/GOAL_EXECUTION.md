@@ -20,9 +20,7 @@ Integration uses observed Git blobs, only from the declared write scope. The fin
 
 Authority commands are host programs, never candidate or Git metadata programs. Goal execution checks all effective unit commands before cloning, including future paths and aliases. Executable/file operands must be absolute paths; bare flags are permitted. Do not put inline script code, relative script paths, or candidate files in authority arguments. Approvals still require valid pinned signatures for the actual contract/base/run.
 
-`affectedUnits` in `src/goal-plan.mjs` computes changed units and their dependent closure. Its result is a revalidation plan, not reusable evidence. Current `run-goal` requires the clean starting HEAD; saved logs cannot serve as approval or completion authority. `restart-goal` preserves a partly integrated source and reconstructs a clean-baseline execution; the interrupted Goal restart and delegated replanning sections below describe candidate reuse and its limits. Broad recovery acceptance remains incomplete. No daemon, GraphDB or persistent cache is introduced.
-
-Synthetic internal modules do not prove deployed multi-service operation.
+`affectedUnits` in `src/goal-plan.mjs` computes changed units and their dependent closure. Its result is a revalidation plan, not reusable evidence. Current `run-goal` requires the clean starting HEAD; saved logs cannot serve as approval or completion authority. `restart-goal` preserves a partly integrated source and reconstructs a clean-baseline execution; the interrupted Goal restart and delegated replanning sections below describe candidate reuse and its limits. No daemon, GraphDB or persistent cache is introduced.
 
 ## Restart using old output as candidate data
 
@@ -139,7 +137,6 @@ sets these fields; do not write them by hand in a request or an edited
 `.restart-request.json`.
 `restart-goal` keeps the selection when reusing a proposal, passes the catalog
 to replanning, and records `unitVerification` and `adoption` in its result. Which files a selected script exercises is not checked
-
 by the Controller: no catalog entry says which files it exercises. The review of a Unit in
 `plannerSelectedUnits` receives `unitAssignment.unitChecks` stating that the checks are
 planner-selected, and also answers
@@ -215,6 +212,7 @@ If missing, only that Issue stops; independent siblings can finish. The owner ma
 integrate the verified upstream commit and explicitly update the downstream base,
 then invoke the Issue Goal again. This does not import old review/CI receipts:
 existing candidates get current verification and fresh review, while the missing
+downstream implementation runs normally.
 
 Final integration retains the parent's verification commands and adds distinct
 Unit test and risk-test commands (for a delegation without owner `unitChecks`,
@@ -261,6 +259,7 @@ and diagnostic output; it does not reset the user's worktree. Delivery remains
 blocked. Use the explicit restart/replan path for a new attempt; candidate
 preservation is not permission to reuse old verification or review evidence.
 Usage is recorded under the combined workflow once. Boundary tests cover both
+contracts' checks, context reuse, private provider methods and shared-pin drift.
 
 Combined runs also record observed candidate commit/base and the original Unit
 contract digest after failure. Explicit restart may pass those bytes through the
@@ -309,7 +308,7 @@ The advisory-plan hint is advisory only. It carries no approval, executable sett
 
 ## 既定制限の扱い
 
-目的は要求からDraft PR・CI完了まで自走継続し、品質を保った総費用を減らすこと。既定の個別Agent期限、全体時間・起動回数の制限は設けない。利用者が指定した全体予算は引継ぎで更新・超過しない。未取得usageは欠測として残す。
+要求からDraft PR・CI完了まで自走継続する。既定の個別Agent期限、全体時間・起動回数の制限は設けない。利用者が指定した全体予算は引継ぎで更新・超過しない。未取得usageは欠測として残す。
 
 ### 中断後の実行中引継ぎ
 
@@ -321,7 +320,7 @@ The advisory-plan hint is advisory only. It carries no approval, executable sett
 
 ### snapshot Host検証の依存資産
 
-ASC本体は直接実行できるmjsとして配布され、利用者にASC自身の開発依存やビルドを要求しない。同梱Codex Hostの不足は、利用先プロジェクトの検証で必要な依存資産を取り込めないことだった。
+ASC本体は直接実行できるmjsとして配布され、利用者にASC自身の開発依存やビルドを要求しない。利用先プロジェクトの検証で必要な依存資産は、次の方法で取り込む。
 
 ownerがdigestを指定したruntime・依存資産を検証呼出し専用領域へコピーし、sandbox内で読取り専用にする。指定runtimeは検証子プロセスのPATH先頭に置く。既存sourceの上書き、権限領域との重複、外向きsymlink、pin不一致を拒否する。trackedな`.codex`・`.agents`は検証データとして保持し、Codexの起動場所を候補の外へ分離する。Agent実装経路の設定注入拒否は維持する。
 

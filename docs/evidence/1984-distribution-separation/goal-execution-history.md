@@ -4,8 +4,6 @@ Issue #1984で配布物の`v05/GOAL_EXECUTION.md`から移した評価・受入�
 
 ## 開発・受入目標の記録（2026-10-17）
 
-## 開発・受入目標の記録（2026-10-17）
-
 この節は当時の目標・提出先・評価条件の記録であり、現在の利用者への作業指示や全項目の実証完了を意味しない。以下の現行API説明と、対象commitに限定された実験結果を区別する。
 
 ASC v0.5を、進行役と同じAI・Hostを標準として、実プロジェクトの要求から必要な設計・実装・依存関係を使うビルド／テスト・独立レビュー・Draft PR・CI確認まで、途中成果を失わず自走できる状態にする。Macで実際に利用できることを優先し、OS名だけの拒否やv0.4で可能だった通常開発の退行を解消する。品質と、完走までの総時間・総Agent処理量の両方を受入対象にする。
@@ -24,8 +22,6 @@ ASC v0.5を、進行役と同じAI・Hostを標準として、実プロジェク
 ## 試験の保証範囲と実験記録の規則（旧「Goal execution」冒頭）
 
 Tests with Agent/provider doubles establish execution ordering and gate behavior, not live model quality or real GitHub delivery. Real experiments must separately record package digest, exact HEAD, all observed calls, failures, wall time and missing usage. Synthetic internal modules do not prove deployed multi-service operation.
-
-## Real model evidence（NODE_*_EVIDENCE.jsonの要約）
 
 ## Real model evidence
 
@@ -56,8 +52,6 @@ The first HTTP trial exposed the shared-event-loop failure; NODE_SERVICE_FAILURE
 ## 後続group失敗の回帰試験
 
 This test uses Agent/provider doubles; it establishes the candidate-data recovery path, not real-model quality, automatic in-place resume, or production recovery acceptance.
-
-## HTTP service failure and explicit recovery
 
 ## HTTP service failure and explicit recovery
 
@@ -196,8 +190,6 @@ confirmed P0/P1. Broad release and all-Agent performance gates remain unmet.
 
 ## Delegated four-domain trial
 
-## Delegated four-domain trial
-
 At `5eabdba`, the existing adaptive runner chose four Work Units and their
 dependencies for the order fixture, rather than receiving fixed Unit definitions.
 Owner requirements, schema, allowed paths and executable verification remained
@@ -224,8 +216,6 @@ declared calls have usage, but provider-wide all-Agent usage remains unknown.
 
 ## 既定制限の採用条件（2026-10-17）
 
-## 既定制限の採用条件（2026-10-17）
-
 目的は要求からDraft PR・CI完了まで自走継続し、品質を保った総費用を減らすこと。個別Agentの短時間化だけを成功としない。既定制限は、終了後の成果引継ぎ・回復が成立し、同条件比較で総時間・観測tokens・成功率・再試行の費用対効果が確認できた場合に限って採用する。未取得usageは欠測として残す。利用者が指定した全体予算は更新・超過しない。
 
 当初調査したalpha.1のrun-adaptiveは分解と実行を組み合わせるが、例外を受けた自動再計画ループを持たなかった。restart-goalは候補を保存して再検証する入口であり、自動で呼ばれる保証ではない。従って個別Agent期限を既定化する根拠には不足する。RELEASE_READINESSの過去比較も既定制限あり／なしの比較ではなく、総tokens欠測があるため採用根拠として流用しない。
@@ -235,8 +225,6 @@ declared calls have usage, but provider-wide all-Agent usage remains unknown.
 この時点で計画した評価は、個別Agent終了・Context引継ぎ・循環からの再評価を含む共通fixtureについて、上限なしと候補制限ありを同じモデル・権限・テスト・レビュー・PR/CI条件で比較すること。新たな証拠が得られるまでは既定の全体時間・起動回数・個別Agent時間制限を追加しない。
 
 ## 2026-10-17 実モデル比較と採用判断
-
-### 2026-10-17 実モデル比較と採用判断
 
 既定の個別Agent期限は採用しない。以下は各条件1回の探索試行であり、6分期限はいずれのAgentでも作動しなかった。時間・tokensの差から制限の因果的効果や一般的な成功率は算出できない。金銭費用は未計測。長時間の実案件でも無制限に消費しないことを証明した結果ではない。
 
