@@ -18,6 +18,25 @@ ASCでは次の契約を維持する。
 - Lowやblockingでない指摘などレビューの残りは、同じPRで是正するか、是正しない根拠を同手順の記録先（既存のレビュー結果やPR）か、そのPRが閉じるIssueへ残す。新しいIssueは、そのPRで直せない実在の欠陥に限り、起票が許可されている場合に起票する。許可がなければ欠陥と根拠を報告に添える。残りの記録や後続作業の置き場のためだけに起票しない。
 - commitが許可されたGit作業ではLowの是正を1 commitにまとめる。Git未管理なら1変更単位にまとめ、Git導入を強制しない。
 
+## 独立レビューの経路を選ぶ
+
+次の順に、条件を満たす最初の経路を使う。Gitで管理された対象では、Claude Codeの経路（1の`claude`と2）は差分を`host-session`の`--diff-base`でASCに付けさせる（Reviewerは`git`を実行できず、共有のGit metadataも読めない）。Codexは`git`を実行できるため任意とする（[差分を付ける](host-session.md#差分を付ける)）。
+
+1. `host-session claude`・`host-session codex`（[命名と結果保存](host-session.md)）。起動の設定で、読取りツールと読取り範囲の両方を限る。
+2. Claude Codeで1の`host-session claude`を実行し、`status.json`の`failure.cause`が`unsupported-version`か`authentication`だった場合（Hostの版や認証が起動の条件を満たさず、その場で直せないもの）に限り、ASCが配布したサブエージェント`asc-independent-reviewer`（[命名と結果保存](host-session.md#claude-codeのサブエージェントで行う)）。定義の`tools: Read, Glob, Grep`により、Hostが書込み・Bash等を拒否する。読取り範囲は対象worktreeに限られず、親セッションの許可に従う。PRには、1の`failure.cause`、この経路を使ったこと、読取り範囲が限られないこと、完了処理の`agentId`と`status`を記録する。それ以外の原因（`unknown`・`timeout`・`target-changed`・`host-not-found`等）や、managed設定・managed hook・`--agents`が読取り専用を崩す疑いがある場合（2にも効く）は、2を使わずに3にする。プロジェクト契約が読取り範囲の限定を必須とする場合は使わない。Codexのサブエージェントは定義で読取り専用のsandboxを作れないため、この経路にしない。fork・general-purpose・Explore等、配布した定義以外のサブエージェントでも代えない。
+3. どちらも使えなければ、独立レビューは未完了のまま止め、mergeしない。`status.json`の`failure`（原因と対処）と、次の表の「利用者がすること」を、まとめて一度に利用者へ示す。`status.json`が作られる前に止まる失敗（`--diff-base`が不正、差分が上限を超える等）では`failure`が無いので、コマンドが示した診断をそのまま利用者へ伝える。差分が上限を超えた場合は、表の「差分が上限を超える」の行に従い、`--diff-path`で範囲を分ける（`failure.cause`では引けない）。環境を直して再実行するか、未完了のまま扱うかは利用者が決める。進行役の自己確認で代えず、別Hostへの切替えや権限の拡大で埋め合わせない。
+
+| 原因（`failure.cause`） | 利用者がすること |
+| --- | --- |
+| Hostが無い（`host-not-found`） | Hostを導入するか、`--executable`で実行fileを指定する |
+| Hostの版が古い（`unsupported-version`。Claude Codeの`--help`に`--restricted`が無い、macOSのCodexが古い等） | Hostを更新する。Claude Codeで更新できなければ2 |
+| 認証を設定fileの`apiKeyHelper`・`env`に頼っている（`authentication`） | ログイン（`/login`）か環境変数で認証する。直せなければClaude Codeは2 |
+| サブエージェントの定義が無い・配布と異なる・同名の別定義がある（`review-agent-definition`） | `project-assets <project-directory> --register-claude-skill --apply`で登録する。編集された定義は`project-assets`の差分表示で競合として現れるので、配布どおりに戻す。同名のuser定義等は除く。直した後は新しいセッションで使う |
+| サブエージェントの記録を照合できない（`subagent-record`） | 書き写した結果で代えない。`agentId`を確かめ、照合できなければ新しいサブエージェントでやり直す |
+| managed設定・managed hook・`--agents`が読取り範囲を広げる、または読取り専用を崩す | 管理者に確かめ、それらの無い環境で1を使う（2も同じ影響を受けるため使わない） |
+| 差分が上限を超える | `--diff-path`で範囲を分けて、範囲ごとにレビューする。すべての範囲のレビューが揃うまで未完了とする |
+| レビューにBash・テストの実行が要る | 実装担当の同じ対象での実行記録を照合する。照合できなければ許可された実行担当へ依頼する |
+
 ## 現在のHostで起動し、結果を回収する
 
 依頼にはこのファイルの所在と冒頭に挙げた項目を渡す。観点本文は複製しない。Hostの版・設定と実際の制限を確認してから、独立Contextを起動する。別Hostを必須にしない。

@@ -1,31 +1,62 @@
 /** Read-only, named Host sessions. Result artifacts are independent of display-name updates. */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import {randomUUID,randomBytes} from 'node:crypto';
+import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
 import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
+import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 
+/** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
+const HOSTS=['claude','codex','claude-subagent'];
 export function sessionOptions(args){
- const options={ephemeral:false,timeout:900000},seen=new Set();
- const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout'};
+ // `claude-subagent --complete <output-dir> --agent-id <id>` copies the subagent's own response after it finished.
+ if(args[0]==='claude-subagent'&&args[1]==='--complete'){
+  if(args.length!==5||args[3]!=='--agent-id'||!args[2]?.trim())throw Error('Usage: host-session claude-subagent --complete <output-dir> --agent-id <id>');
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(args[4]))throw Error('Invalid agent-id');
+  return {host:'claude-subagent',complete:true,outputDir:args[2],agentId:args[4]};
+ }
+ const options={ephemeral:false,timeout:900000,diffPaths:[]},seen=new Set();
+ const names={'--name':'name','--model':'model','--rename-model':'renameModel','--executable':'executable','--prompt-file':'promptFile','--output-dir':'outputDir','--timeout-ms':'timeout','--diff-base':'diffBase'};
  [options.host,options.cwd]=args;
  for(let i=2;i<args.length;i++){
   if(args[i]==='--ephemeral'&&!options.ephemeral){options.ephemeral=true;continue;}
+  if(args[i]==='--diff-path'&&args[i+1]!==undefined){options.diffPaths.push(args[++i]);continue;}
   const key=names[args[i]];
   if(!key||args[i+1]===undefined||seen.has(key))throw Error('Invalid or duplicate host-session option');
   seen.add(key);options[key]=args[++i];
  }
- if(!['claude','codex'].includes(options.host))throw Error('Host must be claude or codex');
- for(const key of ['cwd','name','model','promptFile','outputDir'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`);
+ if(!HOSTS.includes(options.host))throw Error('Host must be claude, codex or claude-subagent');
+ const subagent=options.host==='claude-subagent';
+ for(const key of ['cwd','name',...(subagent?[]:['model']),'promptFile','outputDir'])if(typeof options[key]!=='string'||!options[key].trim())throw Error(`Missing host-session ${key}`);
  if(/[\r\n\x00]/.test(options.name)||options.name.length>200)throw Error('Session name must be one line, at most 200 characters');
  options.timeout=Number(options.timeout);
  if(!Number.isSafeInteger(options.timeout)||options.timeout<100||options.timeout>86400000)throw Error('Invalid timeout-ms');
  if(options.renameModel!==undefined&&(options.host!=='claude'||!options.renameModel.trim()))throw Error('rename-model requires Claude and a model');
- options.executable??=options.host;
+ // The subagent is started by the parent Claude Code session, so options of a launched Host do not apply.
+ if(subagent&&(options.ephemeral||['executable','timeout','model'].some(key=>seen.has(key))))throw Error('claude-subagent takes no executable, model, timeout or ephemeral option; the parent session starts the subagent');
+ if(options.diffBase!==undefined&&(!options.diffBase.trim()||options.diffBase.startsWith('-')))throw Error('Invalid diff-base');
+ if(options.diffPaths.length&&options.diffBase===undefined)throw Error('diff-path requires diff-base');
+ if(options.diffPaths.some(item=>!item.trim()||/[\r\n\x00]/.test(item)))throw Error('Invalid diff-path');
+ if(!subagent)options.executable??=options.host;
  return options;
+}
+
+/**
+ * Git without inherited routing/config overrides, hooks, global or system attributes, or the user's home (as in
+ * project-assets). Repository-local configuration and .gitattributes still apply, so a clean filter of the target
+ * repository can run when the working tree is diffed.
+ */
+function git(cwd,args,{maxBuffer=1024*1024,codes=[0],timeout=10000}={}){
+ const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^(?:GIT_|HOME$|XDG_CONFIG_HOME$)/i.test(key)));
+ Object.assign(env,{HOME:os.tmpdir(),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE,GIT_ATTR_NOSYSTEM:'1',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',GIT_NO_REPLACE_OBJECTS:'1'});
+ const result=spawnSync('git',['-c','core.fsmonitor=false','-c',`core.hooksPath=${GIT_NULL_DEVICE}`,'-c',`core.attributesFile=${GIT_NULL_DEVICE}`,'-c',`core.excludesFile=${GIT_NULL_DEVICE}`,...args],{cwd,env,encoding:'utf8',timeout,maxBuffer});
+ if(result.error?.code==='ENOBUFS')throw Object.assign(Error('Git output exceeds the buffer'),{tooLarge:true});
+ if(result.error||!codes.includes(result.status))throw Error('Git command failed');
+ return result.stdout;
 }
 
 /** Resolve the primary checkout (Codex listing directory) separately from the exact checkout being reviewed. */
@@ -38,25 +69,117 @@ function sessionLocation(directory){
   if(path.dirname(current)===current)break;
  }
  if(!gitManaged)return {cwd:target,targetDirectory:target,targetHead:null,gitCommonDir:null};
- const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('GIT_')));
- Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE,GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',GIT_NO_REPLACE_OBJECTS:'1'});
- const git=(cwd,args)=>{
-  const result=spawnSync('git',['-c','core.fsmonitor=false','-c',`core.hooksPath=${GIT_NULL_DEVICE}`,...args],{cwd,env,encoding:'utf8',timeout:10000,maxBuffer:1024*1024});
-  if(result.error||result.status!==0)throw Error('Cannot resolve session repository; check the target and primary checkout');
-  return result.stdout;
- };
- const first=git(target,['worktree','list','--porcelain','-z']).split('\0\0')[0].split('\0');
+ const resolve=(cwd,args)=>{try{return git(cwd,args);}catch{throw Error('Cannot resolve session repository; check the target and primary checkout');}};
+ const first=resolve(target,['worktree','list','--porcelain','-z']).split('\0\0')[0].split('\0');
  if(!first[0]?.startsWith('worktree ')||first.includes('bare'))throw Error('A primary working checkout is required for session listing');
  const cwd=fs.realpathSync(first[0].slice('worktree '.length));
- const common=dir=>fs.realpathSync(gitPathOutput(git(dir,['rev-parse','--path-format=absolute','--git-common-dir'])));
+ const common=dir=>fs.realpathSync(gitPathOutput(resolve(dir,['rev-parse','--path-format=absolute','--git-common-dir'])));
  const gitCommonDir=common(target);
  if(common(cwd)!==gitCommonDir)throw Error('Session root and target must belong to the same repository');
- const readHead=()=>git(target,['rev-parse','--verify','HEAD']).trim();
+ const readHead=()=>resolve(target,['rev-parse','--verify','HEAD']).trim();
  const targetHead=readHead();
  if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(targetHead))throw Error('Invalid target HEAD');
  return {cwd,targetDirectory:target,targetHead,readHead,gitCommonDir};
 }
 
+/**
+ * The change under review, attached to the request because a Reviewer limited to Read/Glob/Grep cannot run git and,
+ * under --restricted, cannot read the shared Git metadata. It holds the committed change since the merge base with
+ * `base` (what a pull request shows), the uncommitted tracked change, and untracked files that are not ignored.
+ * Over `maxBytes` nothing is attached and the run stops: a partial diff would let a review pass on what it never saw.
+ * Paths are relative to the repository top level. Every run records the whole set of changed paths (count and hash) and the paths it covers, so runs split with
+ * --diff-path can be shown to cover the whole change; the stop lists every changed path for that split.
+ */
+export const REVIEW_DIFF_MAX_BYTES=256*1024;
+const pathSetHash=paths=>createHash('sha256').update(paths.join('\0')).digest('hex');
+export function reviewDiff({targetDirectory,targetHead,base,baseCommit:resolvedBase,paths=[],maxBytes=REVIEW_DIFF_MAX_BYTES}){
+ // Every command runs at the repository top level, so tracked, untracked and --diff-path names share one root even
+ // when the target is a subdirectory. Only diff output counts toward the limit; names and object IDs use a fixed buffer.
+ let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
+ const run=(args,options={})=>git(top,args,{maxBuffer:16*1024*1024,timeout:60000,...options});
+ let baseCommit=resolvedBase,mergeBase;
+ // A completion check passes the commit resolved at preparation, so a branch that moved does not change the diff.
+ if(!baseCommit)try{baseCommit=run(['rev-parse','--verify','--quiet',`${base}^{commit}`]).trim();}catch{throw Error(`Cannot resolve diff-base ${JSON.stringify(base)} in the target`);}
+ try{mergeBase=run(['merge-base',baseCommit,targetHead]).trim();}catch{throw Error('diff-base and the target HEAD have no merge base');}
+ const names=spec=>{
+  const list=args=>run(args).split('\0').filter(Boolean);
+  return [...new Set([...list(['diff','--name-only','--no-renames','-z',mergeBase,targetHead,...spec]),...list(['diff','--name-only','--no-renames','-z',targetHead,...spec]),...list(['ls-files','--others','--exclude-standard','-z',...spec])])].sort();
+ };
+ const changed=names(['--']),covered=paths.length?names(['--',...paths]):changed;
+ const scope={changedPaths:changed.length,changedPathsSha256:pathSetHash(changed)};
+ const tooLarge=size=>Object.assign(Error(`Review diff ${size} the ${maxBytes}-byte limit; review the change in parts with --diff-path <path> (repeatable); the review is complete only when the parts cover all ${changed.length} changed paths (sha256 ${scope.changedPathsSha256})`),{hostSessionDiagnostic:{...scope,changedPathList:changed,coveredPaths:covered.length}});
+ // The total is accumulated so a large change stops at the first output past the limit.
+ let used=0;
+ const diffRun=(args,options={})=>{
+  let out;try{out=run(args,{maxBuffer:maxBytes-used+1,...options});}catch(error){if(error.tooLarge)throw tooLarge('exceeds');throw error;}
+  used+=Buffer.byteLength(out);if(used>maxBytes)throw tooLarge('exceeds');return out;
+ };
+ const spec=['--',...paths],options=['--no-color','--no-ext-diff','--no-textconv'];
+ const committed=diffRun(['diff',...options,mergeBase,targetHead,...spec]);
+ const uncommitted=diffRun(['diff',...options,targetHead,...spec]);
+ const untracked=run(['ls-files','--others','--exclude-standard','-z',...spec]).split('\0').filter(Boolean);
+ // A nested repository is listed as `dir/` and cannot be diffed as a file; it is named instead.
+ const nested=untracked.filter(file=>file.endsWith('/'));
+ const added=untracked.filter(file=>!file.endsWith('/')).map(file=>diffRun(['diff',...options,'--no-index','--',GIT_NULL_DEVICE,file],{codes:[0,1]}));
+ const text=`### committed: git diff ${mergeBase} ${targetHead}\n${committed}### uncommitted: git diff ${targetHead}\n${uncommitted}### untracked: ${untracked.length} files\n${added.join('')}${nested.map(dir=>`### untracked nested repository, not diffed: ${dir}\n`).join('')}`;
+ const bytes=Buffer.byteLength(text);
+ if(bytes>maxBytes)throw tooLarge(`is ${bytes} bytes, over`);
+ // Binary files and files with a -diff attribute show no content; they are named so the Reviewer reads them.
+ const binary=[...text.matchAll(/^Binary files (.+) differ$/gm)].map(match=>match[1]);
+ return {text,record:{base,baseCommit,mergeBase,head:targetHead,paths,...scope,coveredPathList:covered,untrackedFiles:untracked.length,nestedRepositories:nested,binary,bytes,sha256:createHash('sha256').update(text).digest('hex'),file:'diff.patch'}};
+}
+/** The diff block appended to the request; the fence is longer than any backtick run in the diff. */
+export function reviewDiffSection({text,record}){
+ const fence='`'.repeat(Math.max(3,...(text.match(/`+/g)??[]).map(run=>run.length+1)));
+ return `\n\n## ASC review diff\nGenerated by ASC in targetDirectory: committed changes since the merge base ${record.mergeBase} with ${JSON.stringify(record.base)}, then uncommitted and untracked changes${record.paths.length?`, limited to ${JSON.stringify(record.paths)} (${record.coveredPathList.length} of ${record.changedPaths} changed paths; review only this part and say so)`:''}. sha256 ${record.sha256}, ${record.bytes} bytes. Review this change; the files in targetDirectory are its current state.${record.binary.length?` Content not shown for ${JSON.stringify(record.binary)}; read those files directly.`:''} Report the sha256 with your result.\n${fence}diff\n${text}${text.endsWith('\n')?'':'\n'}${fence}\n`;
+}
+
+/**
+ * The Claude Code subagent route is used only with the definition this ASC version distributes (tools Read, Glob, Grep).
+ * Claude Code takes project agents from the directory its session runs in; without a project definition there, a
+ * user definition of the same name (in the Claude configuration directory) is used. So the parent's project root must
+ * hold the distributed bytes; a copy elsewhere that a session may start from (primary checkout, target, directories
+ * between the parent's cwd and its root) must match when present; and no other file, project or user, may declare the
+ * same name. Bytes on disk are checked: a session keeps the definitions it loaded at start, so the route is used from
+ * a session started after registration or restore. Managed definitions and `--agents` cannot be seen from here.
+ */
+const AGENT_NAME_LINE=new RegExp(`^name:[ \\t]*["']?${REVIEW_AGENT_NAME}["']?[ \\t]*\\r?$`,'m');
+function sameNamedDefinitions(directory,except){
+ const found=[];let seen=0;
+ const walk=(dir,depth)=>{
+  let entries;try{entries=fs.readdirSync(dir,{withFileTypes:true});}catch(error){if(error.code==='ENOENT'||error.code==='ENOTDIR')return;throw error;}
+  for(const entry of entries){
+   if(++seen>2000)throw Error(`Review agent definition check stopped: too many files under ${directory}`);
+   const file=path.join(dir,entry.name);
+   if(entry.isDirectory()){if(depth<4)walk(file,depth+1);continue;}
+   if(!/\.md$/i.test(entry.name)||file===except)continue;
+   let head='';try{const fd=fs.openSync(file,'r');try{const buffer=Buffer.alloc(4096);head=buffer.toString('utf8',0,fs.readSync(fd,buffer,0,4096,0));}finally{fs.closeSync(fd);}}catch{/* unreadable or a dangling link: Claude Code cannot load it either */}
+   if(entry.name===`${REVIEW_AGENT_NAME}.md`||AGENT_NAME_LINE.test(head))found.push(file);
+  }
+ };
+ walk(directory,0);return found;
+}
+export function claudeConfigDirectory(){return process.env.CLAUDE_CONFIG_DIR||path.join(os.homedir(),'.claude');}
+/** The project root a Claude Code session in `directory` uses: the Git top level, or the directory itself. */
+export function claudeProjectRoot(directory){
+ const real=fs.realpathSync(directory);
+ try{return fs.realpathSync(gitPathOutput(git(real,['rev-parse','--show-toplevel'])));}catch{return real;}
+}
+export function reviewAgentCheck({required,optional=[],configDirectory=claudeConfigDirectory()}){
+ const expected=createHash('sha256').update(reviewAgentBytes()).digest('hex'),checked=[];
+ const roots=[...new Set(required)],extra=[...new Set(optional)].filter(root=>!roots.includes(root));
+ for(const root of [...roots,...extra]){
+  const file=path.join(root,REVIEW_AGENT_PATH);let stat;
+  try{stat=fs.lstatSync(file);}catch(error){if(error.code!=='ENOENT')throw error;if(roots.includes(root))throw Error(`Review agent definition is missing where the parent session runs: ${file}`,{cause:error});continue;}
+  if(!stat.isFile()||createHash('sha256').update(fs.readFileSync(file)).digest('hex')!==expected)throw Error(`Review agent definition differs from the one this ASC version distributes: ${file}`);
+  const others=sameNamedDefinitions(path.dirname(file),file);
+  if(others.length)throw Error(`Review agent definition name is also declared by ${JSON.stringify(others)}`);
+  checked.push(file);
+ }
+ const user=sameNamedDefinitions(path.join(configDirectory,'agents'),null);
+ if(user.length)throw Error(`Review agent definition of the same name exists in the user configuration: ${JSON.stringify(user)}; remove or rename it`);
+ return {name:REVIEW_AGENT_NAME,sha256:expected,parentRoots:roots,checked};
+}
 /**
  * Claude review launch. Read scope is enforced by launch settings, not prompt text:
  * --restricted ignores user/project/local settings (their allow rules and additionalDirectories)
@@ -162,28 +285,175 @@ function command(executable,args,{cwd,input,timeout,out,err}){
  });
 }
 
+/**
+ * Options the review launch passes, checked with `--help` (which calls no model) before launching: an older Claude Code
+ * without --restricted otherwise fails with only an exit code.
+ */
+export function claudeMissingOptions(helpText,ephemeral){
+ const required=['--restricted','--tools','--permission-mode','--strict-mcp-config','--settings','--session-id','--append-system-prompt',ephemeral?'--no-session-persistence':'--name'];
+ return required.filter(option=>!new RegExp(`(?:^|[\\s,])${option}(?![\\w-])`).test(helpText??''));
+}
+
+/**
+ * The cause of a failed run, in a form the user can act on. Only fixed text and the one matching diagnostic line are
+ * reported, with credential-like strings removed; the full Host output stays in the private result files. Lines come
+ * from the error, stderr and an error result of the Host (never a model's normal response), and the patterns name
+ * known messages rather than any word such as "timeout".
+ */
+const failureCauses=[
+ {cause:'host-not-found',pattern:/^spawn \S+ ENOENT$|Host executable not found|^Cannot run the Host: spawnSync \S+ ENOENT$/,action:'Hostの実行fileが見つからない。Hostを導入するか、--executableに実行fileの絶対pathを指定する。'},
+ {cause:'unsupported-version',pattern:/^error: unknown option '|^error: unrecognized (?:option|argument)|does not list .+ in --help|or later is required/,action:'Hostの版が必要な起動optionに対応していない。利用者がHostを更新する（Claude Codeは--helpに--restrictedが表示される版）。更新できなければ、独立レビューの経路の選び方に従う。'},
+ {cause:'authentication',pattern:/^Not logged in|Please run \/login|^Invalid API key|"type":"authentication_error"|^API Error: 401\b|OAuth token has expired/,action:'Hostの認証が無い。--restrictedはuser・project・localの設定fileを読まないため、そこにあるapiKeyHelperやenvの認証は使われない。利用者がログイン（/login）か環境変数で認証してから再実行する。'},
+ {cause:'review-agent-definition',pattern:/^Review agent definition/,action:'レビュー用サブエージェントの定義が親の動く場所に無いか、配布されたものと異なるか、同名の定義（userの定義を含む）が別にある。利用者がproject-assets --register-claude-skillで登録・復元し、同名の別定義を除いてから、新しいセッションで使う。'},
+ {cause:'subagent-record',pattern:/^Subagent record/,action:'サブエージェントの記録が見つからないか、依頼・定義・応答を照合できない。書き写した結果で完了にしない。親セッションのAgentツールが返したagentIdを確かめ、照合できなければ新しいサブエージェントでレビューをやり直す。'},
+ {cause:'permission-profile',pattern:/permission profile/,action:'Codexが読取り範囲を限るprofileを適用しなかった。読取りを広げて続行しない。利用者がCodexの版・設定を確かめる。'},
+ {cause:'target-changed',pattern:/^Target HEAD changed|^Review diff changed/,action:'レビュー中に対象のHEADか差分が変わった。結果を採用せず、確定したHEADでレビューをやり直す。'},
+ {cause:'timeout',pattern:/^Host command timeout$|^Codex turn timeout|\bETIMEDOUT\b/,action:'時間内に終わらなかった。--timeout-msを見直すか、差分を--diff-pathで分けて再実行する。'},
+];
+const redact=line=>line.replace(/\b(?:sk|key|token)-[\w-]{6,}|\bBearer\s+\S+|\b(?:password|passwd|pwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)\S+|\/\/[^/\s:@]+:[^/\s@]+@|[A-Za-z0-9+/_=-]{32,}/gi,'[redacted]').slice(0,200);
+function readTail(file,bytes=16384){
+ try{const fd=fs.openSync(file,'r');try{const size=fs.fstatSync(fd).size,length=Math.min(size,bytes),buffer=Buffer.alloc(length);fs.readSync(fd,buffer,0,length,size-length);return buffer.toString('utf8');}finally{fs.closeSync(fd);}}catch{return '';}
+}
+/** Claude's JSON result carries errors such as "Not logged in" in its result text; only an error result is used. */
+function errorResultLines(text){
+ try{const value=JSON.parse(text);if(value?.is_error===true&&typeof value.result==='string')return value.result.split('\n');}catch{/* JSON lines or partial output */}
+ return [];
+}
+export function diagnoseFailure({error,outputDir}){
+ const sources=[['error',[error??'']],['stderr.txt',readTail(path.join(outputDir,'stderr.txt')).split('\n')],['events.jsonl',errorResultLines(readTail(path.join(outputDir,'events.jsonl')))]];
+ for(const [source,lines] of sources)for(const rule of failureCauses){
+  const line=lines.find(item=>rule.pattern.test(item.trim()));
+  if(line!==undefined)return {cause:rule.cause,action:rule.action,source,...(source==='error'?{}:{excerpt:redact(line.trim())})};
+ }
+ return {cause:'unknown',action:'原因を特定できなかった。出力先のstderr.txtとevents.jsonlを確かめる（秘密情報を含みうるので、共有する前に確認する）。',source:null};
+}
+
+/**
+ * Completion of the subagent route. The response is copied from Claude Code's own record of the subagent
+ * (<config>/projects/<project>/<session>/subagents/agent-<id>.jsonl, with a .meta.json beside it), never from the
+ * parent's transcription. The record must be the distributed agent, started after this request was prepared, from the
+ * parent root that was checked, asked to read this request.md, have read it, have used only Read, Glob and Grep, and
+ * have finished. The target HEAD, the diff and the definitions are checked again.
+ */
+const SUBAGENT_TOOLS=new Set(['Read','Glob','Grep']);
+export function findSubagentRecord(agentId,configDirectory=claudeConfigDirectory()){
+ const projects=path.join(configDirectory,'projects'),found=[];
+ let dirs;try{dirs=fs.readdirSync(projects,{withFileTypes:true});}catch{return found;}
+ for(const project of dirs){
+  if(!project.isDirectory())continue;
+  let sessions;try{sessions=fs.readdirSync(path.join(projects,project.name),{withFileTypes:true});}catch{continue;}
+  for(const session of sessions){
+   if(!session.isDirectory())continue;
+   const file=path.join(projects,project.name,session.name,'subagents',`agent-${agentId}.jsonl`);
+   if(fs.existsSync(file))found.push(file);
+  }
+ }
+ return found;
+}
+export function readSubagentRecord({file,agentId,requestFile,startedAt}){
+ const fail=reason=>{throw Error(`Subagent record ${reason}: ${file}`);};
+ let meta;try{meta=JSON.parse(fs.readFileSync(file.replace(/\.jsonl$/,'.meta.json'),'utf8'));}catch{fail('has no readable meta.json');}
+ if(meta.agentType!==REVIEW_AGENT_NAME)fail(`is for agent type ${JSON.stringify(meta.agentType)}, not ${REVIEW_AGENT_NAME}`);
+ if(meta.finished!==true)fail('is not finished');
+ const bytes=fs.readFileSync(file),records=[];
+ for(const line of bytes.toString('utf8').split('\n')){if(!line.trim())continue;try{records.push(JSON.parse(line));}catch{fail('has an unreadable line');}}
+ const messages=records.filter(record=>record.type==='user'||record.type==='assistant');
+ if(!messages.length||messages.some(record=>record.agentId!==agentId||record.isSidechain!==true))fail('does not belong to this agent');
+ const first=messages[0],prompt=typeof first.message?.content==='string'?first.message.content:Array.isArray(first.message?.content)?first.message.content.filter(c=>c?.type==='text').map(c=>c.text).join('\n'):'';
+ if(first.type!=='user'||!prompt.includes(requestFile))fail('was not asked to read this request.md');
+ const isToolResult=record=>Array.isArray(record.message?.content)&&record.message.content.length>0&&record.message.content.every(c=>c?.type==='tool_result');
+ if(messages.filter(record=>record.type==='user'&&!isToolResult(record)).length!==1)fail('received instructions after the request');
+ if(!(Date.parse(first.timestamp)>=Date.parse(startedAt)))fail('started before the request was prepared');
+ const cwds=[...new Set(messages.map(record=>record.cwd))];if(cwds.length!==1||typeof cwds[0]!=='string')fail('has no single session directory');
+ const uses=messages.filter(record=>record.type==='assistant').flatMap(record=>Array.isArray(record.message?.content)?record.message.content.filter(c=>c?.type==='tool_use'):[]);
+ const other=[...new Set(uses.map(use=>use.name).filter(name=>!SUBAGENT_TOOLS.has(name)))];
+ if(other.length)fail(`used tools other than Read, Glob and Grep: ${other.join(', ')}`);
+ if(!uses.some(use=>use.name==='Read'&&use.input?.file_path===requestFile))fail('did not read this request.md');
+ const last=messages.at(-1);
+ if(last.type!=='assistant'||last.message?.stop_reason!=='end_turn')fail('has no final response');
+ const id=last.message.id,text=messages.filter(record=>record.type==='assistant'&&record.message?.id===id).flatMap(record=>record.message.content.filter(c=>c?.type==='text').map(c=>c.text)).join('\n');
+ if(!text.trim())fail('has an empty final response');
+ return {response:text,cwd:cwds[0],prompt,tools:[...new Set(uses.map(use=>use.name))],sha256:createHash('sha256').update(bytes).digest('hex'),model:last.message.model??null};
+}
+async function completeSubagentReview({outputDir:given,agentId,configDirectory=claudeConfigDirectory()}){
+ const outputDir=fs.realpathSync(given),statusFile=path.join(outputDir,'status.json');
+ const state=JSON.parse(fs.readFileSync(statusFile,'utf8'));
+ if(state.schema!=='asc-host-session/v1'||state.host!=='claude-subagent'||state.status!=='prepared'||state.outputDir!==outputDir)throw Error('Only a prepared claude-subagent output directory can be completed');
+ const save=()=>fs.writeFileSync(statusFile,JSON.stringify(state,null,2)+'\n',{mode:0o600});
+ state.status='running';state.agentId=agentId;save();
+ try{
+  const files=findSubagentRecord(agentId,configDirectory);
+  if(files.length!==1)throw Error(`Subagent record ${files.length?'is ambiguous':'is missing'} for agent ${agentId} under ${path.join(configDirectory,'projects')}`);
+  const run=readSubagentRecord({file:files[0],agentId,requestFile:state.request,startedAt:state.startedAt});
+  state.subagent={record:files[0],sha256:run.sha256,cwd:run.cwd,tools:run.tools,model:run.model,prompt:run.prompt};
+  // The session that ran the subagent must be one whose definitions were checked, and still are.
+  const location=sessionLocation(state.targetDirectory);
+  const roots=subagentRoots(fs.realpathSync(run.cwd),location);
+  if(!roots.required.every(root=>state.agent.parentRoots.includes(root)))throw Error(`Subagent record ran in ${run.cwd}, whose project root was not checked when the request was prepared`);
+  // From here the response is the subagent's own; later checks keep it but fail the run.
+  fs.writeFileSync(path.join(outputDir,'result.txt'),run.response+'\n',{flag:'wx',mode:0o600});
+  reviewAgentCheck({...roots,configDirectory});
+  if(location.targetHead!==state.targetHead)throw Error('Target HEAD changed during session');
+  if(state.diff){
+   const again=reviewDiff({targetDirectory:state.targetDirectory,targetHead:state.targetHead,base:state.diff.base,baseCommit:state.diff.baseCommit,paths:state.diff.paths});
+   if(again.record.sha256!==state.diff.sha256)throw Error('Review diff changed during session');
+  }
+  state.status='completed';
+ }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
+ state.completedAt=new Date().toISOString();save();
+ return state;
+}
+
+/** Roots whose definitions a parent session in `parentCwd` may load, for a target at `location`. */
+function subagentRoots(parentCwd,location){
+ const parentRoot=claudeProjectRoot(parentCwd),between=[];
+ for(let dir=parentCwd;dir!==parentRoot&&dir.startsWith(parentRoot+path.sep);dir=path.dirname(dir))between.push(dir);
+ return {required:[parentRoot],optional:[location.cwd,location.targetDirectory,...between]};
+}
+
 export async function runHostSession(options){
- const {host,model,ephemeral,timeout,executable}=options;
+ if(options.complete)return completeSubagentReview(options);
+ const {host,model,ephemeral,timeout,executable}=options,subagent=host==='claude-subagent';
  const location=sessionLocation(options.cwd),{targetDirectory,targetHead,readHead,gitCommonDir}=location;
  // Claude confines reads to its launch directory, so it starts (and is renamed) in the target; Codex limits reads by
- // its permission profile and keeps the primary checkout as the thread cwd for listing.
+ // its permission profile and keeps the primary checkout as the thread cwd for listing. A subagent runs in the
+ // parent's session, whose directory is normally the primary checkout.
  const cwd=host==='claude'?targetDirectory:location.cwd;
- const rootNote=cwd===targetDirectory?'The sessionRoot is the review target itself.':'The sessionRoot is only the launch/listing location.';
+ const rootNote=subagent?'This request is for the Claude Code subagent asc-independent-reviewer, started by the parent session. Its reads are not confined to targetDirectory: read only targetDirectory and the paths this request names.':cwd===targetDirectory?'The sessionRoot is the review target itself.':'The sessionRoot is only the launch/listing location.';
  const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. Use absolute paths (or git -C targetDirectory). Read the target's applicable AGENTS.md/CLAUDE.md and nested project rules before work. Verify the target HEAD when Git is available; report a mismatch instead of reviewing another checkout. Do not modify files or use external write tools.`;
  const prompt=fs.readFileSync(options.promptFile,'utf8');if(!prompt.trim())throw Error('Empty session prompt');
- const outputDir=path.resolve(options.outputDir);
- // A new private directory prevents overwriting another run, symlinks, or review results.
- fs.mkdirSync(outputDir,{mode:0o700});
- const files={};for(const name of ['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
+ // Claude's Reviewers cannot read the shared Git metadata (--restricted) or run git (subagent), so a Git target needs
+ // the diff; Codex can run git in its sandbox, so the diff is optional there. Diff errors stop before any output.
+ if(host!=='codex'&&targetHead&&options.diffBase===undefined)throw Error(`${host} requires --diff-base for a Git target`);
+ if(options.diffBase!==undefined&&!targetHead)throw Error('diff-base requires a Git target');
+ const diff=options.diffBase===undefined?null:reviewDiff({targetDirectory,targetHead,base:options.diffBase,paths:options.diffPaths??[]});
+ const request=prompt+(diff?reviewDiffSection(diff):'');
+ // A new private directory prevents overwriting another run, symlinks, or review results. Its real path is recorded
+ // because the subagent's record names the request by the path it was given.
+ fs.mkdirSync(path.resolve(options.outputDir),{mode:0o700});
+ const outputDir=fs.realpathSync(path.resolve(options.outputDir));
+ const files={};for(const name of subagent?['request.md']:['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
  const write=(name,data)=>fs.writeSync(files[name],data);
- const state={schema:'asc-host-session/v1',host,cwd,targetDirectory,targetHead,model,ephemeral,name:`自動: ${options.name}`,sessionId:null,status:'running',naming:ephemeral?'not-persisted':'pending',outputDir,startedAt:new Date().toISOString()};
+ const state={schema:'asc-host-session/v1',host,cwd,targetDirectory,targetHead,model:model??null,ephemeral,name:`自動: ${options.name}`,sessionId:null,status:'running',naming:subagent?'parent-request-name':ephemeral?'not-persisted':'pending',outputDir,startedAt:new Date().toISOString()};
+ if(diff){fs.writeFileSync(path.join(outputDir,diff.record.file),diff.text,{flag:'wx',mode:0o600});state.diff=diff.record;}
  const save=()=>fs.writeFileSync(path.join(outputDir,'status.json'),JSON.stringify(state,null,2)+'\n',{mode:0o600});
  save();let rpc;
  try{
-  if(host==='claude'){
+  if(subagent){
+   // Checked immediately before the parent starts the subagent: the definition must be the distributed one where the
+   // parent runs (this command's cwd, run from the parent session), and nowhere shadowed.
+   state.parentCwd=fs.realpathSync(options.parentCwd??process.cwd());
+   state.agent=reviewAgentCheck({...subagentRoots(state.parentCwd,location),configDirectory:options.configDirectory??claudeConfigDirectory()});
+   write('request.md',`${targetInstruction}\n\n${request}`);state.request=path.join(outputDir,'request.md');
+   if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');
+  }else if(host==='claude'){
+   const help=spawnSync(executable,['--help'],{cwd,encoding:'utf8',timeout:30000,env:hostEnvironment()});
+   if(help.error)throw Error(`Cannot run the Host: ${help.error.message}`);
+   const missing=claudeMissingOptions(`${help.stdout}\n${help.stderr}`,ephemeral);
+   if(missing.length)throw Error(`Claude Code does not list ${missing.join(', ')} in --help; a version with --restricted is required`);
    state.sessionId=randomUUID();save();
    const args=claudeReviewArguments({model,sessionId:state.sessionId,instruction:targetInstruction,ephemeral,name:state.name});
-   const result=await command(executable,args,{cwd,input:prompt,timeout,out:b=>write('events.jsonl',b),err:b=>write('stderr.txt',b)});
+   const result=await command(executable,args,{cwd,input:request,timeout,out:b=>write('events.jsonl',b),err:b=>write('stderr.txt',b)});
    state.process=result;
    if(result.error||result.code!==0)throw Error(result.error??`Claude exited ${result.code}`);
    const response=JSON.parse(fs.readFileSync(path.join(outputDir,'events.jsonl'),'utf8'));
@@ -216,7 +486,7 @@ export async function runHostSession(options){
    const active=response.activePermissionProfile;
    if(active?.id!==state.permissionProfile||active.extends!=null)throw Error('Codex did not apply the review permission profile');
    if(!ephemeral){await rpc.call('thread/name/set',{threadId:state.sessionId,name:state.name});state.naming='started';save();}
-   const started=await rpc.call('turn/start',{threadId:state.sessionId,input:[{type:'text',text:prompt}],approvalPolicy:'never',permissions:state.permissionProfile});
+   const started=await rpc.call('turn/start',{threadId:state.sessionId,input:[{type:'text',text:request}],approvalPolicy:'never',permissions:state.permissionProfile});
    const completed=await rpc.wait(message=>message.method==='turn/completed'&&message.params?.threadId===state.sessionId&&message.params?.turn?.id===started.turn.id);
    if(completed.params.turn.status!=='completed')throw Error(`Codex turn ${completed.params.turn.status}`);
    if(!fs.readFileSync(path.join(outputDir,'result.txt'),'utf8').trim())throw Error('Codex returned no response');
@@ -225,8 +495,8 @@ export async function runHostSession(options){
    if(!ephemeral){try{await rpc.call('thread/name/set',{threadId:state.sessionId,name:`済: ${state.name}`});state.naming='completed';}catch(error){state.naming='failed';state.renameError=error.message;}}
   }
   if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session (final check after naming)');
-  state.status='completed';
- }catch(error){state.status='failed';state.error=error.message;}
+  state.status=subagent?'prepared':'completed';
+ }catch(error){state.status='failed';state.error=error.message;state.failure=diagnoseFailure({error:error.message,outputDir});}
  finally{await rpc?.close();state.finishedAt=new Date().toISOString();save();for(const fd of Object.values(files))fs.closeSync(fd);}
  return state;
 }

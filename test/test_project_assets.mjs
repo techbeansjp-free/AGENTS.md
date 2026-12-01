@@ -8,7 +8,7 @@ import fs from 'node:fs';
 
 import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
-import {projectAssets} from '../src/project-assets.mjs';
+import {projectAssets,uninstallProjectAssets,REVIEW_AGENT_PATH,reviewAgentBytes,reviewAgentPreimages} from '../src/project-assets.mjs';
 function fixture(t){
  const root=tempDir('asc-assets-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(repo);
@@ -314,7 +314,7 @@ test('Claude opt-in registers all distributed canonical Skills without copying H
  const claude=registrations.map(name=>name.replace('.agents/','.claude/'));
  projectAssets(f.work,{packageRoot:f.pkg,apply:true});
  const preview=projectAssets(f.work,options);
- assert.deepEqual(preview.changes.map(c=>c.path).sort(),claude);assert.equal(preview.applied,false);
+ assert.deepEqual(preview.changes.map(c=>c.path).sort(),[...claude,REVIEW_AGENT_PATH].sort());assert.equal(preview.applied,false);
  assert.equal(projectAssets(f.work,{...options,apply:true}).applied,true);
  assert.equal(claude.length,17);
  for(const relative of claude){
@@ -330,6 +330,40 @@ test('Claude opt-in registers all distributed canonical Skills without copying H
   assert.equal(fs.existsSync(path.join(f.work,relative.replace('.claude/','.agents/'))),false);
  }
  const again=projectAssets(f.work,options);assert.deepEqual(again.changes,[]);assert.equal(again.recordChanged,false);
+});
+
+// Every definition a release distributed stays a preimage; otherwise an update stops on an ownership conflict for its users.
+test('a changed review agent definition keeps every released definition as an owned preimage',()=>{
+ const released=['e5cc7e6fe3e263d64f5964fb60daaab1e96bcada35a84788f0474a7e3155d2e4'];
+ const current=createHash('sha256').update(reviewAgentBytes()).digest('hex');
+ assert(released.includes(current),'The definition bytes changed: add the previous hash to REVIEW_AGENT_RELEASED_SHA256 in src/project-assets.mjs and the new one here');
+ for(const sha of released)assert(reviewAgentPreimages().includes(sha),`Released definition ${sha} must stay a preimage`);
+});
+
+// The review subagent definition limits tools at launch, so its exact distributed bytes are what is checked before use.
+test('the Claude review agent definition is distributed only with Claude registration and owned like a Host entry',t=>{
+ const f=fixture(t),options={packageRoot:f.pkg},file=path.join(f.work,REVIEW_AGENT_PATH),recordPath=path.join(f.work,'.agent-skill-chain/distribution.json');
+ const sha=bytes=>createHash('sha256').update(bytes).digest('hex'),definition=reviewAgentBytes().toString();
+ assert.deepEqual(definition.match(/^---\n([\s\S]*?)\n---/)[1].split('\n'),['name: asc-independent-reviewer',definition.match(/^description: .+$/m)[0],'tools: Read, Glob, Grep'],'Only identity and the read-only tools; no memory, mcpServers, hooks, permissionMode, isolation or skills');
+ f.write(REVIEW_AGENT_PATH,reviewAgentBytes());
+ let result=projectAssets(f.work,{...options,registerClaudeSkill:true,apply:true});assert.equal(result.applied,false);assert.deepEqual(result.conflicts,[REVIEW_AGENT_PATH],'An unrecorded same-named file is the owner\'s, even with identical bytes');
+ fs.unlinkSync(file);
+ assert.equal(projectAssets(f.work,{...options,registerSkill:true,apply:true}).applied,true);assert.equal(fs.existsSync(file),false,'Codex registration does not place it');
+ result=projectAssets(f.work,{...options,registerClaudeSkill:true,apply:true});assert.equal(result.applied,true);
+ assert.deepEqual(result.changes.filter(c=>c.kind==='host-agent'),[{path:REVIEW_AGENT_PATH,kind:'host-agent',host:'.claude',action:'create',beforeSha256:null,afterSha256:sha(reviewAgentBytes())}]);
+ assert.deepEqual(fs.readFileSync(file),reviewAgentBytes());
+ const recordBytes=fs.readFileSync(recordPath),record=JSON.parse(recordBytes);
+ assert.equal(record.files[REVIEW_AGENT_PATH],sha(reviewAgentBytes()));assert(!record.hostEntries.includes(REVIEW_AGENT_PATH),'hostEntries keeps only Skill entries, which earlier releases validate');
+ // An edit (here, adding Bash) is a conflict that blocks the whole update until the distributed bytes return.
+ fs.writeFileSync(file,definition.replace('tools: Read, Glob, Grep','tools: Read, Glob, Grep, Bash'));
+ assert.deepEqual(projectAssets(f.work,options).conflicts,[REVIEW_AGENT_PATH]);assert.equal(projectAssets(f.work,{...options,apply:true}).applied,false);
+ fs.writeFileSync(file,reviewAgentBytes());assert.deepEqual(projectAssets(f.work,options).conflicts,[]);
+ // A record cannot make other bytes the definition.
+ fs.writeFileSync(recordPath,JSON.stringify({...record,files:{...record.files,[REVIEW_AGENT_PATH]:'a'.repeat(64)}}));
+ assert(projectAssets(f.work,options).conflicts.includes(REVIEW_AGENT_PATH));assert(uninstallProjectAssets(f.work,options).conflicts.includes(REVIEW_AGENT_PATH));
+ fs.writeFileSync(recordPath,recordBytes);
+ const removed=uninstallProjectAssets(f.work,{...options,apply:true});assert.equal(removed.applied,true);
+ assert(removed.changes.some(c=>c.path===REVIEW_AGENT_PATH&&c.kind==='host-agent'));assert.equal(fs.existsSync(file),false);
 });
 
 test('registration refuses unsupported frontmatter instead of dropping invocation restrictions',t=>{

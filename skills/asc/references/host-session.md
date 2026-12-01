@@ -8,11 +8,11 @@
 
 ```sh
 node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
-  --name '<Issue番号> 独立レビュー' --model opus --rename-model haiku \
+  --name '<Issue番号> 独立レビュー' --model opus --rename-model haiku --diff-base <base> \
   --prompt-file /absolute/review-request.txt --output-dir /absolute/new-review-result
 
 node /absolute/package/bin/asc-v05.mjs host-session codex /absolute/worktree \
-  --name '<Issue番号> 独立レビュー' --model '<許可されたCodexモデル>' \
+  --name '<Issue番号> 独立レビュー' --model '<許可されたCodexモデル>' --diff-base <base> \
   --prompt-file /absolute/review-request.txt --output-dir /absolute/new-review-result
 ```
 
@@ -25,7 +25,42 @@ node /absolute/package/bin/asc-v05.mjs host-session codex /absolute/worktree \
 
 主要checkoutが消えている・bare構成で主要checkoutがない・Gitメタデータが壊れている場合は無名の別の場所へfallbackせず起動前に停止する。非Git判定のために壊れたGit状態を無視しない。
 
-Hostの版・rootと対象worktree双方のhookや外部ツール設定は起動前に確認する。必須制限を満たせない場合は未完了。表示名のためにsandboxや承認を解除しない。セッションのjsonl・index・DBを直接編集しない。Claudeのworktree別の保存場所を探したり、Codexの最新セッションを推測して改名したりせず、この実行のIDだけを使う。
+Hostの版・rootと対象worktree双方のhookや外部ツール設定は起動前に確認する。必須制限を満たせない場合は未完了。表示名のためにsandboxや承認を解除しない。セッションのjsonl・index・DBを直接編集しない。Claudeのworktree別の保存場所を探したり、Codexの最新セッションを推測して改名したりせず、この実行のIDだけを使う（サブエージェントの完了処理は、Agentツールが返したIDの記録だけを読む）。
+
+## 差分を付ける
+
+Gitで管理された対象では、`claude`と`claude-subagent`に`--diff-base <base>`が必須である（無ければ起動前に止まる）。読取りツールだけのReviewerは`git`を実行できず、Claude Codeの`--restricted`では共有のGit metadataも読めないため、付けないと何が変わったかを確かめられない。`codex`はsandboxの中で`git`を実行できるため任意とし、付けない場合は依頼にbase・HEADを書いてReviewerに差分を取らせる（差分の全文で依頼が大きくならない）。ASCが対象worktreeで差分を作り、依頼の末尾に付ける。内容は、baseとの合流点から対象HEADまでのcommit済みの変更、未commitの変更、Gitが無視しない未追跡fileである。差分は出力先の`diff.patch`に保存し、`status.json`の`diff`にbase・合流点・HEAD・byte数・sha256、変更path全体の数とhash（`changedPaths`・`changedPathsSha256`）、この実行が含むpath（`coveredPathList`）を残す。Reviewerは結果にsha256を書き、進行役はPRの記録と照合する。
+
+- 未追跡fileはGitが無視しなければ中身ごと依頼・`diff.patch`に入る。ASCのGitは利用者のglobal ignore（`core.excludesFile`、既定の`~/.config/git/ignore`）を使わず、対象repositoryの`.gitignore`と`.git/info/exclude`だけで判定する。`.env.local`等の秘密fileが無視されていないことは、ASCと同じ条件の`git -c core.excludesFile=/dev/null status --short --untracked-files=all`で実行前に確かめる（通常の`git status`はglobal ignoreで隠したfileを表示しない）。対象外を指すsymlinkは指す先のpathだけが入る。入れ子のrepositoryは名前だけを示す。
+- ASCの`git`は、user・systemの設定とattributes、外部diff・textconvを使わない。対象repository自身の設定と`.gitattributes`は効くため、`filter`の`clean`が設定されていれば作業treeとの比較で実行されうる。信頼できないrepositoryでは、実行前に`.git/config`と`.gitattributes`を確かめる。
+- binaryのfileや`-diff`属性のfileは中身が表示されない。そのpathを`diff.binary`に残し、依頼にもReviewerが直接読むよう書く。
+
+差分が256KiBを超えると、何も付けずに起動前に止まる（一部だけの差分でレビューが通るのを防ぐ）。止まるときは全変更pathの一覧とそのhashを出力する。`--diff-path <path>`（リポジトリのtop level相対。繰り返し可）で範囲を分け、範囲ごとにレビューする。すべての範囲のレビューが揃うまで独立レビューは未完了とする。揃ったことは、各範囲の`changedPathsSha256`が同じで、`coveredPathList`を合わせると全変更pathになることで確かめ、PRに各範囲の結果とあわせて記録する。
+
+## Claude Codeのサブエージェントで行う
+
+`host-session claude`の`status.json`の`failure.cause`が`unsupported-version`か`authentication`の場合に限る。それ以外の原因では使わない（[経路の選び方](review.md#独立レビューの経路を選ぶ)）。`project-assets --register-claude-skill`で登録した利用先には、独立レビュー用の定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）が配布される。使う直前に次を実行する。
+
+```sh
+node /absolute/package/bin/asc-v05.mjs host-session claude-subagent /absolute/worktree \
+  --name '<Issue番号> 独立レビュー' --diff-base <base> \
+  --prompt-file /absolute/review-request.txt --output-dir /absolute/new-review-result
+```
+
+このコマンドは親セッションと同じdirectory（親のBashのcwd）で実行する。CLIはそこから親のproject root（Gitのtop level）を求め、そこに配布どおりの定義があることを要求する。主要checkout・対象worktree・親のcwdからrootまでの間にある定義は、あれば配布どおりであることを確かめる。同じ名前（`name: asc-independent-reviewer`）を持つ別のfileがprojectの`.claude/agents/`やuserの定義（Claude Codeの設定directoryの`agents/`。既定は`~/.claude/agents/`）にあれば止まる。projectに定義が無い場所では同名のuser定義が使われ、user定義は`tools`を限らないこともあるためである。確かめた後、追加指示・依頼・差分をまとめた`request.md`を出力先に書き、`status: prepared`（終了コード0）を返す。条件を満たさなければ`failed`で止まり、サブエージェントを起動しない。Claude Codeはセッションの開始時に定義を読み込むため、定義を登録・復元した後は新しいセッションでこの経路を使う。
+
+続けて親がAgentツールで`subagent_type: asc-independent-reviewer`を指定し、依頼には`status.json`の`request`（`request.md`の絶対path）と、そのfileを読んで従うことだけを書く（本文を貼らない）。モデルは[モデル選択](../../subagent-model-selection/SKILL.md)に従いAgentツールで指定する。出力先は親セッションが読取りを許可している場所に置く（サブエージェントは親の許可に従って読む）。表示名は付けられないため、依頼名に`自動: `を使う。
+
+サブエージェントが終わったら、Agentツールが返した`agentId`で完了処理を行う。親は応答を書き写さない。
+
+```sh
+node /absolute/package/bin/asc-v05.mjs host-session claude-subagent --complete /absolute/new-review-result --agent-id <agentId>
+```
+
+CLIはClaude Codeが残すサブエージェントの記録（設定directoryの`projects/`の下の`subagents/agent-<agentId>.jsonl`）を読み、記録が`asc-independent-reviewer`のもので、準備の後に始まり、確かめたproject rootのセッションで動き、この`request.md`を読み、Read・Glob・Grepだけを使って終わっていることを照合する。照合できればその最後の応答を`result.txt`に写し、HEAD・差分のsha256・定義を確かめ直して`completed`を記録する。記録が見つからない・照合できない場合は`failed`（`subagent-record`）で、`result.txt`を作らない。HEADか差分が変わっていれば`failed`（`target-changed`）とする。`failed`の結果は採用しない。記録の読取りはこの照合のためだけに行い、記録を編集しない。
+
+- 読取りツールへの限定は、配布した定義の`tools`による。fork・別の定義・書き換えた定義で起動しない。同名の定義がmanaged設定や`--agents`にあるとそちらが優先されるが、CLIからは確かめられないため、そうした設定のある環境では使わない。
+- 読取り範囲は対象worktreeに限られず、親セッションの許可（permission mode・`additionalDirectories`等）に従う。user・project・managedのhookはサブエージェントでも動く。PRには、Claude Codeのサブエージェント（`asc-independent-reviewer`）で独立レビューしたこと、書込み・Bashは定義によりHostが拒否するが読取り範囲は対象worktreeに限られないこと、`status.json`の`agentId`・`status`・`agent.sha256`・`diff.sha256`を記録する。
 
 ## 記録が不要・命名機能が使えないとき
 
@@ -37,7 +72,7 @@ Codexの`exec`には命名用フラグを仮定しない。App Serverの命名AP
 
 `status.json`にHost、実際の起動先`cwd`、対象`targetDirectory`・`targetHead`、ID、指定モデル、時刻、処理状態と命名状態を保存する。`result.txt`が応答、`events.jsonl`がHostの元出力、`stderr.txt`が診断。Claudeの改名出力は別ファイルで保存する。これらは依頼や応答を含むことがあるため、公開前に秘密情報を確認する。
 
-応答は改名より先に保存する。改名だけ失敗しても`status: completed`と結果を保持し、`naming: failed`で報告する。終了コードは本体成功0、本体失敗2、引数・出力先等のエラー1。成功コードだけで改名成功やレビュー合格と判定せず、状態と本文を確認する。命名失敗時にレビューを再実行しない。保存したID・cwdを使って公式手段で改名を再試行できる。
+応答は改名より先に保存する。改名だけ失敗しても`status: completed`と結果を保持し、`naming: failed`で報告する。終了コードは本体成功0、本体失敗2、引数・出力先・差分等のエラー1。失敗時は`status.json`と標準出力の`failure`に原因（`cause`）・利用者がすること（`action`）・根拠のfileと該当行（秘密らしい文字列を除く）を出し、標準エラーにも1行で示す。Claude Codeは起動前に`--help`で必要なoption（`--restricted`等）の有無を確かめ、無ければモデルを呼ばずに止まる。原因ごとの扱いは[経路の選び方](review.md#独立レビューの経路を選ぶ)に従う。成功コードだけで改名成功やレビュー合格と判定せず、状態と本文を確認する。命名失敗時にレビューを再実行しない。保存したID・cwdを使って公式手段で改名を再試行できる。
 
 `--timeout-ms`は本体の待機上限（既定15分）。Codexの個別RPCとClaudeの改名は最大60秒。強制停止・プロセス障害で`running`が残ることがあり、未完了として元出力とHostの状態を確認する。親の終了から子孫プロセスの終了を推定せず、[復旧手順](../../execution-recovery/SKILL.md)に従う。
 
