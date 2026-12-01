@@ -51,7 +51,7 @@ test('the window is the first responses after a compaction, cut at the next one;
   assert.deepEqual(CRITERION, {minCompactions: 10, minRebuildShareOfTotalUsd: 0.02});
 });
 
-test('the criterion needs both 10 compactions and a 2% share', () => {
+test('10 compactions with a share of 2% or more meet the criterion', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1956-'));
   const recs = [];
   for (let k = 0; k < 10; k++) { recs.push(boundary(`b${k}`, k * 100, 900000)); recs.push(reply(`r${k}`, k * 100 + 1, usage(1e6))); }
@@ -60,4 +60,45 @@ test('the criterion needs both 10 compactions and a 2% share', () => {
   assert.ok(out.compactions.rebuild.shareOfTotalUsd >= 0.02);
   assert.equal(out.criterion.meets, true);
   assert.equal(out.criterion.decision, '段1へ進む');
+});
+
+test('10 compactions with a share under 2% do not meet the criterion; exactly 2% does', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1956-'));
+  // Each window: 200,000 cache write tokens x 5 per million = 1 USD; 10 windows = 10 USD. The other response:
+  // output tokens only (no rebuild), 24.5M x 20 per million = 490 USD (exactly 2%) or 25M = 500 USD (under 2%).
+  const make = (outTokens) => {
+    const recs = [reply('o', 0, {input_tokens: 0, output_tokens: outTokens, cache_read_input_tokens: 0, cache_creation_input_tokens: 0})];
+    for (let k = 0; k < 10; k++) { recs.push(boundary(`b${k}`, 10 + k * 100, 300000)); recs.push(reply(`r${k}`, 11 + k * 100, {input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 200000})); }
+    return aggregate([{file: write(dir, `s${outTokens}.jsonl`, recs), role: 'main'}], {pricing});
+  };
+  const under = make(25e6);
+  assert.equal(under.compactions.count, 10);
+  assert.ok(under.compactions.rebuild.shareOfTotalUsd < 0.02);
+  assert.equal(under.criterion.meets, false);
+  const exact = make(24.5e6);
+  assert.equal(exact.compactions.rebuild.shareOfTotalUsd, 0.02);
+  assert.equal(exact.criterion.meets, true);
+});
+
+test('a boundary in a session without a response is counted; a copy with more responses after it is kept', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1956-'));
+  const only = write(dir, 'a.jsonl', [boundary('b1', 2, 900000)]);
+  const full = write(dir, 'b.jsonl', [boundary('b1', 2, 900000), reply('x0', 3, usage(1000)), reply('x1', 4, usage(1000))]);
+  const alone = aggregate([{file: only, role: 'main'}], {pricing});
+  assert.equal(alone.compactions.count, 1);
+  assert.equal(alone.compactions.rebuild.shortWindows, 1);
+  assert.deepEqual(alone.sources, {});
+  const both = aggregate([{file: only, role: 'main'}, {file: full, role: 'main'}], {pricing});
+  assert.equal(both.compactions.count, 1);
+  assert.equal(both.rows[0].responses, 2);
+});
+
+test('an unpriced response in a window is counted apart and left out of the USD', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1956-'));
+  const recs = [boundary('b1', 2, 900000), reply('p0', 3, usage(1000)), {...reply('u0', 4, usage(1000)), message: {...reply('u0', 4, usage(1000)).message, model: 'claude-fable-5-2'}}];
+  const out = aggregate([{file: write(dir, 's.jsonl', recs), role: 'main'}], {pricing});
+  assert.equal(out.compactions.rebuild.unpricedResponses, 1);
+  assert.equal(out.totals.unpricedMessages, 1);
+  assert.equal(out.rows[0].tokens, 2020);
+  assert.equal(out.rows[0].usd, Number(rebuildUsdOf({model: 'claude-opus-5-5', usage: usage(1000)}, pricing).toFixed(4)));
 });

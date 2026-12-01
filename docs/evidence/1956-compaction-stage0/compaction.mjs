@@ -53,7 +53,7 @@ const stats = (xs) => { const v = xs.filter((x) => typeof x === 'number'); retur
 const countBy = (xs, f) => xs.reduce((o, x) => { const k = String(f(x)); o[k] = (o[k] ?? 0) + 1; return o; }, {});
 
 export function aggregate(files, {pricing, cutoff = null}) {
-  const seen = new Set(), rows = [];
+  const seen = new Map(), rows = [];
   let messages = 0, totalUsd = 0, unpricedMessages = 0, rebuildLikeUsd = 0, from = Infinity, to = -Infinity;
   const sources = {};
   for (const f of files) {
@@ -70,9 +70,12 @@ export function aggregate(files, {pricing, cutoff = null}) {
     }
     const bs = boundariesOf(text, cutoff);
     bs.forEach((b, i) => {
-      // A resumed or forked session may copy the same boundary record into another file: counted once.
-      if (b.uuid) { if (seen.has(b.uuid)) return; seen.add(b.uuid); }
-      rows.push({date: b.t === null ? null : new Date(b.t).toISOString().slice(0, 10), role: s.role, trigger: b.trigger, version: b.version, preTokens: b.preTokens, postTokens: b.postTokens, ...rebuildOf(b, bs[i + 1], s.msgs, pricing)});
+      const row = {date: b.t === null ? null : new Date(b.t).toISOString().slice(0, 10), role: s.role, trigger: b.trigger, version: b.version, preTokens: b.preTokens, postTokens: b.postTokens, ...rebuildOf(b, bs[i + 1], s.msgs, pricing)};
+      // A resumed or forked session may copy the same boundary record into another file: counted once, with the window
+      // of the copy that has more responses after it (not the first file read).
+      if (b.uuid && seen.has(b.uuid)) { const j = seen.get(b.uuid); if (row.responses > rows[j].responses) rows[j] = row; return; }
+      if (b.uuid) seen.set(b.uuid, rows.length);
+      rows.push(row);
     });
   }
   rows.sort((a, b) => String(a.date).localeCompare(String(b.date)) || (b.preTokens ?? 0) - (a.preTokens ?? 0));
@@ -104,7 +107,8 @@ export function run(a) {
   const repo = a.repo ?? path.dirname(spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {cwd: HERE, encoding: 'utf8'}).stdout.trim());
   const pricing = JSON.parse(fs.readFileSync(path.join(HERE, '../1932-asc-overhead/config/conditions.json'), 'utf8')).overhead.pricing;
   const cutoff = a.until ? Date.parse(a.until) : null;
-  // The roles of #1967 aggregate.mjs run(): eval (scratchpad), review-host (worktree), subagent, main.
+  // The same role rule as the "const role = ..." line of #1967 aggregate.mjs run() (eval: scratchpad, review-host:
+  // worktree, subagent, main; readSession refines subagent and review-host). Change both together.
   const files = sourcesOf(a.projects, repo).map((s) => ({...s, role: s.kind === 'eval' ? 'eval' : s.kind === 'worktree' ? 'review-host' : s.sub ? 'subagent' : 'main'}));
   return aggregate(files, {pricing, cutoff});
 }
