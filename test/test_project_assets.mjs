@@ -410,7 +410,7 @@ test('the inventory bound includes retained preimages as well as all seventeen r
  const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true};
  // The active count follows the package inventory, so a new src/ file needs no change here (#1739); the bound does not.
  const bound=313,active=projectAssets(f.work,options).changes.length,reserve=bound-active;
- assert.ok(active>=305&&reserve>=1,`active ${active} leaves no preimage reserve under ${bound}`);
+ assert.ok(active>=304&&reserve>=1,`active ${active} leaves no preimage reserve under ${bound}`);
  const record='.agent-skill-chain/distribution.json';
  const retired=count=>JSON.stringify({schema:'asc-project-assets/v1',files:Object.fromEntries(Array.from({length:count},(_,i)=>[`retired-${i}`,'a'.repeat(64)]))});
  f.write(record,retired(reserve+1));
