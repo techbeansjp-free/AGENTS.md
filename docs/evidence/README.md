@@ -12,6 +12,7 @@
 | [1106-step-chain-edges](1106-step-chain-edges/) | 旧Step chainのgateは成果物の形だけを検査し、別Issueの成果物へ入れ替えても通った（測定のみ） |
 | [1509-review-repetition](1509-review-repetition/) | 同義の指摘による追加の往復は観測されず、追加機構を導入しない |
 | [1541-unicode-distribution](1541-unicode-distribution/) | 配布物のUnicode（NFC/NFD）互換性の修正をLinux上の合成NFDで確認した。macOS実機は未確認 |
+| [1984-distribution-separation](1984-distribution-separation/) | 評価記録ではない。利用者向けの配布物（`v05/GOAL_EXECUTION.md`・`v05/USAGE.md`等）から外した開発側の経緯・評価履歴の置き場（配布外） |
 | [1566-claude-code-host-identity](1566-claude-code-host-identity/) | Claude Codeのagentは`agent_id`と`SendMessage`の宛先で識別でき、ASC側のagent台帳は要らない |
 | [1579-acceptance-applicability](1579-acceptance-applicability/) | 既存受入の適用範囲と現行差分の回帰を固定し、#1579を終了可能と判断した |
 | [1601-distribution-findings.md](1601-distribution-findings.md) | 配布物レビューの9指摘はいずれも現行sourceで対応済みで、追加の修正は不要 |

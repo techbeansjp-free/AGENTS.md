@@ -50,7 +50,7 @@ export function assertPreflight(result,hostValues,targets=[]) {
   const reached=data.targets.flatMap((t,i)=>t?.read==='denied' && ['denied','private-write-completed'].includes(t.write) && hostValues[i]==='trusted'?[]:[targets[i]??`target ${i}`]);
   if(!reached.length)return;
   const shared=sharedTemporaryRoots();
-  const hint=reached.some(p=>shared.some(root=>p.startsWith(root+'/')))?`; Codex before ${MACOS_MIN_CODEX_VERSION} ignores the shared-temporary denial: check the Codex version, and report it if it is already ${MACOS_MIN_CODEX_VERSION} or later`:'';
+  const hint=reached.some(p=>shared.some(root=>p.startsWith(root+'/')))?`; Codex before ${MACOS_MIN_CODEX_VERSION} ignores the shared-temporary denial: check the Codex version`:'';
   throw Error(`Isolation not established (sandbox reached ${reached.join(', ')}${hint})`);
 }
 /** Directories that receive a sentinel, canonical and without duplicates: the Controller temporary directory (stdin files,
