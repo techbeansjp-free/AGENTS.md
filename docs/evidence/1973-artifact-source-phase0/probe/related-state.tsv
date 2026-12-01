@@ -18,3 +18,7 @@ pr	PR#1894	MERGED	merge a909ba7b1bab9b75f86ab153341940f87f967521	#1880 推奨フ
 pr	PR#1907	MERGED	merge 3e1598b048839ae688cc64f6e11b609333772f70	#1880 推奨フロントエンド構成の試作・測定と試行（第1段）
 pr	PR#1915	MERGED	merge c2d756931659354eba5e162749469e1fbc12cab2	#1888 フロントエンドの専門技術・制作ツールの選定（Phase 0）
 pr	PR#1918	MERGED	merge b80379699808fcab7812d43f1db6db288b019c08	#1880 推奨フロントエンド構成の本番の比較（案2'、36回）
+issue	#1832	CLOSED	closed 2026-11-28T02:43:24Z	仕様書には現在の事実だけを短い文で書き、変更の経緯は変更履歴で管理するようにする
+issue	#1987	OPEN	-	既存11課題の判断確定後、利用者に届くASCをGoal駆動で構造的に最適化し、品質・速度・token・総費用を両立する
+issue	#1991	OPEN	-	ASCのエンジニアリング能力をGoal駆動で最適化し、品質・安全性の向上と開発時間・token・総費用の削減を両立する（#1987後）
+release	v0.5.210	Latest	commit 69de22fc4f228ab4b714be2d478f651f94c7a0ce published 2026-12-01T22:45:40Z	ASC v0.5.210
