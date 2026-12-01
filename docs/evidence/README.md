@@ -102,6 +102,7 @@
 | [2003-mechanical-first](2003-mechanical-first/) | Agentが行う判定の棚卸し（53件：機械化済み18・候補18・推論が必要16・他Issue1）と機械化の候補K1〜K11。候補の採否はowner未決、効果は未測定 |
 | [1979-agent-experience-phase0](1979-agent-experience-phase0/) | Hurdle（0.5.0、`acd0e7a`）と`shared-harness`の照合（main `af84df79`、v0.5.208。Phase 0）：Task・Check・Guard・Judge・Run Trust・Authority・改変検出に相当する機構は既存にあり、新しい有料評価とHurdleの導入は不要と推奨（ownerの受入れ待ち）。表示の不足1件（比較型の`verdictOf`が`not-judged`のとき本体の合否を出さない。過去の発生0件）は現行維持を推奨。CLIの誤操作・復旧は観測の手段が無く未確認。モデルの評価試行なし、0 USD |
 | [1963-production-capability](1963-production-capability/) | 制作能力（グラフィック・映像・Web3D・物理等）の再検証のPhase 0：20候補の版の固定・過去の調査との対応・関連Issueの決裁と再開条件の照合・評価の必要性と費用の見込み。採否は決めない（候補を制作ツールとして実行した評価は0件。Web3D・物理・数理可視化は現行ASCも未測定）。有料の実行なし。配布物は変えない |
+| [1973-artifact-source-phase0](1973-artifact-source-phase0/) | 開発成果物の正本・生成・同期のPhase 0。正本を決めて手編集を禁じ再生成差分をCIで見る原則は、API・イベント・設定のschemaとtokenについて配布物に既にある。仕様書の雛形50 fileのうち表の列の半分超を機械で得られるのは6、一部の列か図だけは20、どちらも無いのは24（推論）。画面の経路・遷移、DBのcatalog、IaCの抽出、CLI・CI・Composeからの投影、仕様書の欄と生成物の接続の案内が無い（候補）。ASCのCLIに生成器を足す根拠は無い。既存ツールの生成の正しさは未実行で、モデルを使わない段1をownerの合意（外部OSSの取得）の後に行う計画案。製品は変えていない |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
 | [engineering-judgment](engineering-judgment/) | `engineering-judgment`・`estimate-and-scope`を取り込み、評価して配布した |
 | [shared-harness](shared-harness/) | 評価記録ではなく、共通の測定の仕組み |
