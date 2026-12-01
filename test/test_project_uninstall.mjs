@@ -197,17 +197,46 @@ test('CLI exposes uninstall help and capabilities, defaults to preview and uses 
  f.write(record,'{');assert.equal(run('uninstall',f.work,'--apply').status,1);
 });
 
-test('the retired repository facts runtime file stays on update and is removed by uninstall unless edited (#1727)',t=>{
+test('the retired repository facts runtime file is removed on update unless edited, unrecorded or edited copies are kept (#1727)',t=>{
  // A project installed by v0.5.64-v0.5.66 records this file; the release catalog no longer distributes it.
  const name='.agent-skill-chain/managed-runtime/src/repository-facts.mjs',bytes='export const old=true;\n';
  const install=f=>{f.write(name,bytes);const m=f.manifest();m.files[name]=sha(Buffer.from(bytes));fs.writeFileSync(path.join(f.work,record),JSON.stringify(m));};
  const f=fixture(t);install(f);
  // The real retiredAssetPaths of this package is used: no override.
+ const preview=projectAssets(f.work,f.options);
+ assert.ok(preview.changes.some(c=>c.path===name&&c.action==='delete'),'the diff shows the planned deletion');assert.equal(fs.readFileSync(path.join(f.work,name),'utf8'),bytes,'the diff deletes nothing');
  assert.equal(projectAssets(f.work,{...f.options,apply:true}).applied,true);
- assert.equal(fs.readFileSync(path.join(f.work,name),'utf8'),bytes,'a normal update keeps the retired file');
- const plan=uninstallProjectAssets(f.work,f.options);
- assert.deepEqual(plan.conflicts,[]);assert.ok(plan.changes.some(c=>c.path===name&&c.action==='delete'),JSON.stringify(plan.changes.filter(c=>c.path===name)));
- assert.equal(uninstallProjectAssets(f.work,{...f.options,apply:true}).applied,true);assert.equal(fs.existsSync(path.join(f.work,name)),false);
+ assert.equal(fs.existsSync(path.join(f.work,name)),false,'a normal update removes the unedited retired file');
+ assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(path.join(f.work,record),'utf8')).files,name),false,'and drops it from the record');
  const edited=fixture(t);install(edited);fs.writeFileSync(path.join(edited.work,name),'export const old=false;\n');
- assert.ok(uninstallProjectAssets(edited.work,edited.options).conflicts.includes(name),'an edited retired file is a conflict');
+ const stopped=projectAssets(edited.work,{...edited.options,apply:true});
+ assert.ok(stopped.conflicts.includes(name),'an edited retired file is a conflict');assert.equal(stopped.applied,false);
+ assert.equal(fs.readFileSync(path.join(edited.work,name),'utf8'),'export const old=false;\n','an edited file is not deleted');
+ // Not recorded in distribution.json: untouched.
+ const unrecorded=fixture(t);unrecorded.write(name,bytes);
+ assert.equal(projectAssets(unrecorded.work,{...unrecorded.options,apply:true}).applied,true);
+ assert.equal(fs.readFileSync(path.join(unrecorded.work,name),'utf8'),bytes,'an unrecorded file is not touched');
+ // Uninstall still removes a recorded, unedited retired file.
+ const un=fixture(t);install(un);assert.ok(uninstallProjectAssets(un.work,un.options).changes.some(c=>c.path===name&&c.action==='delete'));
+ assert.ok(uninstallProjectAssets(edited.work,edited.options).conflicts.includes(name));
+});
+
+test('v05 records removed from the distribution are removed on update unless edited (#1984)',t=>{
+ // Projects installed before #1984 record these files; the release catalog no longer distributes them.
+ const names=['.agent-skill-chain/managed-runtime/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0001.md','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0002.md','.agent-skill-chain/v05/RELEASE_READINESS.json'],bytes='old\n';
+ const install=f=>{const m=f.manifest();for(const name of names){f.write(name,bytes);m.files[name]=sha(Buffer.from(bytes));}fs.writeFileSync(path.join(f.work,record),JSON.stringify(m));};
+ const f=fixture(t);install(f);
+ const preview=projectAssets(f.work,f.options);
+ for(const name of names)assert.ok(preview.changes.some(c=>c.path===name&&c.action==='delete'),'the diff shows the deletion of '+name);
+ assert.equal(projectAssets(f.work,{...f.options,apply:true}).applied,true);
+ for(const name of names)assert.equal(fs.existsSync(path.join(f.work,name)),false,'a normal update removes '+name);
+ const edited=fixture(t);install(edited);fs.writeFileSync(path.join(edited.work,names[3]),'owner edit\n');
+ const stopped=projectAssets(edited.work,{...edited.options,apply:true});
+ assert.deepEqual(stopped.conflicts,[names[3]],'an edited copy is a conflict and nothing is deleted');assert.equal(stopped.applied,false);
+ for(const name of names)assert.equal(fs.existsSync(path.join(edited.work,name)),true,name);
+ // Moving the edited copy out of the project resolves the conflict: the update proceeds and drops it from the record.
+ fs.rmSync(path.join(edited.work,names[3]));
+ assert.equal(projectAssets(edited.work,{...edited.options,apply:true}).applied,true);
+ const after=JSON.parse(fs.readFileSync(path.join(edited.work,record),'utf8')).files;
+ for(const name of names){assert.equal(fs.existsSync(path.join(edited.work,name)),false,name);assert.equal(Object.hasOwn(after,name),false,name);}
 });

@@ -27,6 +27,8 @@ HTTPならRFC 9457等を候補にし、採用した形式をframeworkのvalidati
 
 利用者の操作・状態遷移から、画面→契約→業務判断→保存/外部副作用→再表示を一つの受入として作る。loading/empty/success/validation/denied/conflict/error/retry/cancel、連打・戻る・再読込・入力保持も対象にする。既存規約に合うGherkinを先行させ、画面単体の成功で完了しない。
 
+画面を持つ機能は、既存画面・操作フロー・デザイン規約を確かめて受入条件を具体化し、仕様が不明な範囲だけwireframeで認識を合わせる。画面のないAPIは呼出し契約、batchは業務イベントと入出力、基盤・性能改善は運用シナリオを起点にする。既存成果物を再利用し、毎回のFigma・mockの生成を要求しない。
+
 業務不変条件、認可、計算・判断と永続化の正本はserver/domainへ置く。Frontendは表示と操作に必要な状態を担当し、サーバー状態を別storeへ二重管理しない。Webではserver cache用query library等を候補にし、URL・form・focus等の局所状態と区別する。クライアントvalidationはサーバー検証の代わりにしない。offline等でクライアントが正本を持つ要件なら同期・競合を明示する。
 
 通常開発と結合/E2Eは実API接続を持つ。HTTPモックは単体試験・障害再現・先行画面開発等、必要な境界へ限定し、同じschemaへ追従させる。backend同時開発だけを理由に単体の障害再現を捨てず、全試験をモックにも寄せない。productionのworker/endpointへ開発用モックを混入させない。

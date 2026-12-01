@@ -1,0 +1,11 @@
+skills/asc/references/post-merge.md	18	G	対象外(担当外: 文書)	pr2-distの範囲外。文書担当が扱う
+src/runtime-files.json	5	D4	直した	v05/RELEASE_READINESS.jsonを配布一覧から除去。ARCHITECTURE_DECISION_0001/0002も同様に除去(package.json filesも)。ファイルはrepoに残す
+src/project-assets.mjs	133	D4	直した	直下複製の配列からRELEASE_READINESS.jsonを除去。retiredAssetPathsへ managed-runtime配下3件と.agent-skill-chain/v05/RELEASE_READINESS.json の計4件を追加(uninstallで未編集なら削除、編集済みは競合)
+.agent-skill-chain/docs/02_品質基準.md	9	D4	対象外(配布外)	.agent-skill-chain/docs/02_品質基準.md は配布一覧に無い。判定表で対象外(配布外)
+src/project-assets.mjs	80	G	対象外(担当外)	hash影響のある文言変更は進行役判断。pr2-distでは変更せず
+src/project-assets.mjs	133	D4	直した	上の133行目と同じ(重複行)
+src/project-assets.mjs	142	G	対象外(担当外)	変更不要・MIGRATION_PLAN.mdの扱いは文書担当
+src/project-assets.mjs	140	G	残した	変更不要
+src/project-assets.mjs	14	D1	対象外	コードのコメントはIssueの対象外
+src/project-assets.mjs	22	D1	対象外	コードのコメントはIssueの対象外
+src/project-assets.mjs	151	D1	対象外	コードのコメントはIssueの対象外

@@ -1,6 +1,6 @@
 # v0.4.xからv0.5への移行・復旧
 
-v0.5は固定Step実行系の置換であり、旧`workflow advance`等とのCLI互換を提供しない。正式配布版は[GitHub ReleaseのLatest](https://github.com/techbeansjp-free/AGENTS.md/releases/latest)で確認し、使用するタグと添付tarballを選ぶ。ソースcheckoutのpackage.jsonにある0.5.0は開発用の基準版であり、配布版の番号はrelease時に設定する。[受入記録](RELEASE_READINESS.json)の未公開状態は記録内のsourceCommit時点の候補を指し、現在の公開状態ではない。検証結果は各記録の対象HEADと適用範囲を確認する。以下は現行CLIの手順であり、実施しただけで本番適合を証明するものではない。
+v0.5は固定Step実行系の置換であり、旧`workflow advance`等とのCLI互換を提供しない。正式配布版は[GitHub ReleaseのLatest](https://github.com/techbeansjp-free/AGENTS.md/releases/latest)で確認し、使用するタグと添付tarballを選ぶ。以下は現行CLIの手順であり、実施しただけで本番適合を証明するものではない。
 
 ## 引き継ぐものと廃止するもの
 
@@ -16,8 +16,6 @@ snapshot ControllerのHostツール管理や任意の外部prefixを選ぶ場合
 
 `agent-skill-chain`と`asc-v05`は同じ新版CLI。実行条件は[実行手順](USAGE.md)を参照する。通常開発は専用worktree、移行候補は独立cloneを明示的に使用できる。owner入力・実行ツール・依存物・認証情報は候補の外へ置く。
 
-ソースcheckoutでは`node scripts/pack-candidate.mjs /absolute/existing/output --version=0.5.0`で未公開候補を作成できる。インストール済みtarballには開発スクリプトを含めない。配布対象の正本は`src/runtime-files.json`。`package.json`の`files`は`src`をディレクトリで指定し（#1739）、それ以外は1ファイルずつ書く。`src`を一覧の`src/`の下のファイルに展開した宣言が一覧と一致することと、候補生成時のnpmの実収録一覧が一覧と一致することを照合する。`src/`へのファイル追加は一覧に1行足すだけで、品質契約のproposalは要らない。npmが暗黙に収録するREADME・COPYING・LICENSE系を含め、未列挙ファイルがあればコピー前に停止する。通常のソースcheckoutでの`npm pack`にもprepack検査があるが、`--ignore-scripts`等で無効にした直接packはこの保証の対象外で、一覧にない`src/`の下のファイルも収録される。共有する候補は上記の生成入口を使い、ignore設定だけを情報分離の根拠にしない。番号指定は公開承認ではなく、候補はprivateのまま。identityは内容hashであり、署名や独立した信頼の証明ではない。
-
 以下のコマンド例は、v0.5を導入済みのworktreeルートから実行する。検査対象は引数で明示する。
 
 ## 既存プロジェクトを調べる
@@ -32,7 +30,7 @@ node .agent-skill-chain/bin/asc.mjs migration-inspect /absolute/legacy-project
 
 作業中のIssueが別worktreeにある場合は、その作業を止めたりruntimeを削除したりせず、移行したいcommitを持つcleanな専用worktreeを検査対象に選ぶ。必要なら既存のGit worktree運用で新規作成する。選択したworktreeのcommit済み成果だけが移行候補へ入るため、未commitの成果を移したい場合は先に内容を確認してcommitする。別Issueの未保存ファイル・runtime・branchは変更しない。
 
-この経路は`test/test_migration.mjs`の「migration of a clean linked worktree preserves another Issue with dirty files and runtime」で、候補編集後のrollbackまで確認している。旧進行記録を新しい承認へ変換する経路ではない。移行先では現在の要求と変更に対して新しい検証・レビューを行う。
+旧進行記録を新しい承認へ変換する経路ではない。移行先では現在の要求と変更に対して新しい検証・レビューを行う。
 
 
 進行中の旧Issueは旧入口で完了するか、ownerが明示的に中断し、新しい要求として開始する。途中の承認を引き継がない。旧設定を新しい権限として自動採用しない。
@@ -85,24 +83,3 @@ node .agent-skill-chain/bin/asc.mjs migration-rollback /absolute/new-location
 このコマンドは選択記録をlegacyへ戻すだけ。旧CLIの再導入や設定復元、sourceのresetは行わない。未完成状態をrollback成功とせず、候補編集と元projectを保持する。旧承認を復活させない。
 
 実際の切戻しでは、正確な旧versionを再インストールするか保持した固定CLIを再選択する。設定変更がなければ設定復元は不要。変更した場合は設定commitだけを`git revert`し、後続のアプリ成果をresetしない。競合時は停止して解決するかabortする。旧版で必要な再検証を行う。旧実行系や旧Journalを新版に同梱する必要はない。
-
-## 現行checkoutで再現できる検証
-
-`npm run package:check`は実際の配布物をoffline導入し、flat/manifest両形式の合成設定往復を検証する。個別に実行する場合：
-
-```sh
-node v05/evaluation/configuration-roundtrip.mjs /absolute/installed/agent-skill-chain flat
-node v05/evaluation/configuration-roundtrip.mjs /absolute/installed/agent-skill-chain manifest
-```
-
-このdriverはソースcheckout用で、配布物には含まれない。配布CLIのprepare/stage/rollback、旧新Skill登録の追加・削除、規約・権限・他Hook保持、後続アプリ変更を残したrevert、競合停止・abort、元projectとdirtyな別worktree保持を確認する。HostのSkill自動発見・実際の旧CLI起動・任意設定の意味的変換・remote CIはこの試験の対象外。
-
-過去の実モデル試行・実旧版導入資産の往復・失敗履歴は[受入記録](RELEASE_READINESS.json)に対象HEADと限界付きで残す。PoC専用driverはこのcheckoutや配布物の実行手順ではない。整理前の詳細履歴はGit commit `fa8e3b85`の同文書で参照でき、現在のコマンドと混同しない。
-
-## 本体CI契約
-
-main側の契約はPR #1580・#1581でv0.5配布構成を受理する検査へ切替済み。切替時点の必須checkは`linux`と`base validatorで品質自己緩和を拒否`（現在は`scripts/release.mjs`の9件で、READMEの「開発と検証」を参照）。旧Step・Journal・Sealの監査記録を新製品のために作成する必要はない。
-
-`linux`は新版の実テスト・Lint・隔離・配布物を検査する。base validatorは候補側コードを実行せず、承認された品質設定との一致を確認する。この2件はどちらも対象commitの結果を確認し、旧版の検証件数や別commitの成功と混同しない。
-
-`scripts/quality-support/`等はこのrepositoryのbase検査用であり、利用者データ・rollback用・v0.5配布物ではない。CI契約の切替自体は製品のmerge・release承認を意味しない。

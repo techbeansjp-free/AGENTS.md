@@ -21,7 +21,7 @@ const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.
 // src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.
 // src/merge-guard.mjs was distributed by v0.5.197 and removed by #1988.
-const retiredAssetPaths=['.agent-skill-chain/managed-runtime/src/repository-facts.mjs','.agent-skill-chain/managed-runtime/src/merge-guard.mjs'];
+const retiredAssetPaths=['.agent-skill-chain/managed-runtime/src/repository-facts.mjs','.agent-skill-chain/managed-runtime/src/merge-guard.mjs','.agent-skill-chain/managed-runtime/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0001.md','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0002.md','.agent-skill-chain/v05/RELEASE_READINESS.json'];
 function demand(ok,message){if(!ok)throw Error(message);}
 function inspect(root,name){
  safeName(name);let cursor=root;
@@ -131,7 +131,7 @@ function catalog(packageRoot,hosts){
  }
   assets.set(prefix+'runtime.json',Buffer.from(JSON.stringify({schema:'asc-runtime/v1',version:pkg.version},null,2)+'\n'));
  assets.set(prefix+'bin/asc.mjs',read(packageRoot,'src/project-launcher.mjs'));
- for(const name of ['USAGE.md','MIGRATION_PLAN.md','GOAL_EXECUTION.md','OWNER_APPROVAL.md','RELEASE_READINESS.json']){
+ for(const name of ['USAGE.md','MIGRATION_PLAN.md','GOAL_EXECUTION.md','OWNER_APPROVAL.md']){
   const bytes=read(packageRoot,'v05/'+name);
   assets.set(prefix+'v05/'+name,name==='USAGE.md'?Buffer.from(bytes.toString().replaceAll('](templates/specs/','](../templates/specs/')):bytes);
  }
@@ -288,6 +288,14 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   if(actual!==previous[name]){conflicts.push(name);continue;}
   changes.push(change(name,'delete',actual,null));delete files[name];
  }
+ // Files listed as retired and recorded as distributed are removed on update only while unedited.
+ for(const name of Object.keys(previous)){
+  if(assets.has(name)||owned.has(name)||!retiredAssetPaths.includes(name))continue;
+  const currentFile=inspect(repo,name),actual=currentFile.bytes===null?null:hash(currentFile.bytes);before.set(name,currentFile);
+  if(actual===null){delete files[name];continue;}
+  if(actual!==previous[name]){conflicts.push(name);continue;}
+  changes.push(change(name,'delete',actual,null));delete files[name];
+ }
  demand(Object.keys(files).length<=maxAssets,'Invalid asset inventory');
  const retained=Object.keys(previous).filter(name=>!assets.has(name)&&Object.hasOwn(files,name));
  // Read trigger: proposed only for the Claude Code host; adopted only with the exact option and preimage from the plan.
@@ -334,7 +342,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
    git(repo,[`--git-dir=${metadata}`,`--work-tree=${repo}`,'apply','--binary','--whitespace=nowarn','-p2','--',patch]);
   }
   for(const [name,bytes] of assets)demand(read(repo,name)?.equals(bytes),'Applied asset verification failed');
-  for(const change of changes)if(change.action==='delete')demand(read(repo,change.path)===null,'Retired Host entry verification failed');
+  for(const change of changes)if(change.action==='delete')demand(read(repo,change.path)===null,'Retired asset or Host entry verification failed');
   demand(read(repo,record)?.equals(nextRecord),'Applied distribution record verification failed');
   if(adoption)demand(read(repo,readTriggerPath)?.equals(adoption.after),'Applied read trigger verification failed');
   return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:readTriggerPath,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{})};

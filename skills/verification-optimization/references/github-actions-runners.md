@@ -2,7 +2,7 @@
 
 GitHub Actionsの費用が制約で、runnerの種類を変えて単価を下げるかを判断するときに読む。課金の仕組み・仕事量を減らす手段・計測の基本は[GitHub Actionsの費用](github-actions-cost.md)にある。runnerを変えても実行回数とjobの無駄は残るため、仕事量の削減と並べて比べる。手段の順序は[CIのテスト構成を設計する](equivalence-and-reuse.md)に従い、runnerの変更は、検出の時期や範囲を変える手段（後段への移設等）より前に比べる。仕事量の削減とrunnerの変更のどちらを先に行うかは、見込める削減額と手間で選ぶ。
 
-ここでは選ぶ基準と導入前に確かめることを書く。runnerを立てるworkflowやIaCのコードは配らない。案件側で実装し、検証する。採否・費用の負担・運用の担当は利用者側が決める（[判断の所有](../../decision-ownership/SKILL.md)、見積と運用の責任は[見積と対応範囲](../../estimate-and-scope/SKILL.md)）。
+ここでは選ぶ基準と導入前に確かめることを書く。このSkillにはrunnerを立てるworkflowやIaCのコードは含まない。案件側で実装し、検証する。採否・費用の負担・運用の担当は利用者側が決める（[判断の所有](../../decision-ownership/SKILL.md)、見積と運用の責任は[見積と対応範囲](../../estimate-and-scope/SKILL.md)）。
 
 ## 選択肢
 
