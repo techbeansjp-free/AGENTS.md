@@ -1,0 +1,10 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "Fixed before any model run. Reps 1..4 of c05; one condition (R).",
+ "caseOrder": [
+  "c05"
+ ],
+ "conditionOrder": [
+  "R"
+ ]
+}
