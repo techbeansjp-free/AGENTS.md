@@ -1,0 +1,20 @@
+kind	number	state	ref	title
+issue	#1620	CLOSED	closed 2026-11-02T09:43:50Z	[利用者] 開発基盤・規約の構築 Skill（project-foundation）を配布物に取り込む
+issue	#1827	CLOSED	closed 2026-11-27T06:46:38Z	仕様書の雛形で、同じ種類の情報を書く場所を一か所に決め、読み手が正本を迷わないようにする
+issue	#1830	CLOSED	closed 2026-11-28T02:08:15Z	品質保証範囲の参照切れと、同じ値の二重記載を機械的に見つけられるようにする
+issue	#1836	CLOSED	closed 2026-11-27T10:01:55Z	構成・規約が未整備のプロジェクトでは、実装前にsrc/frontend・src/backend・src/infra（IaC）を初期候補として先行決定する
+issue	#1880	CLOSED	closed 2026-11-29T19:23:29Z	デザインの自由度・保守性・アクセシビリティを両立する推奨フロントエンド構成をASCに整備し、有効性を検証する
+issue	#1969	OPEN	-	Goal駆動で利用者の開発基盤・ビルド・CI/CDを条件付きで最適化し、開発速度・品質・再現性・移植性を両立する
+issue	#2003	OPEN	-	機械的に観測できる判定はCLI・検査で決め、推論は機械で決められない部分だけに使う（利用者に届くASCと開発の両方）
+issue	#1973	OPEN	-	Goal駆動で開発成果物の正本・生成アルゴリズム・同期・整合性検証を先行設計し、仕様書と実装の不整合および不要なAI推論を削減する
+pr	PR#2009	MERGED	head beeb0b2039b8573664ec39b51fbdac40ebae6f20 merged 2026-12-01T22:44:34Z	docs: 開発基盤・ビルド・CI/CDの最適化のPhase 0を記録する（#1969）
+pr	PR#2005	OPEN	head 876da4c23c04d5e334eb9eabdf90e5c371cb35cd merged null	#2003 機械で決める判定の原則と判定の棚卸し
+pr	PR#1621	MERGED	merge e46e332fe964b55ac41703ae234636d96f58d18d	feat(skills): 目的別12 Skillの配布・Host登録と配布境界を整備
+pr	PR#1831	MERGED	merge 64d356c807f44bf8d7c38a5cb0901f2a4e5d2bf0	#1827 仕様書の雛形で、情報の種類ごとの正本を一つに決める
+pr	PR#1838	MERGED	merge 9ea2932d34a3941c1ac2be72d221ea6743ed6f9c	#1832 仕様書には現在の事実だけを短い文で書き、経緯は変更履歴で管理する
+pr	PR#1839	MERGED	merge c9288126dd1dd03adfa3ed0cafdf6cbfca99d2af	#1836 構成・規約が未整備なら実装前にproject-foundationで先行決定し、src/frontend・src/backend・src/infra（IaC）を初期候補にする
+pr	PR#1851	MERGED	merge b3450f631ec8a2dfceba352584ba92cce7de4f98	#1830 品質保証範囲の参照切れと同じ値の二重記載を検査するspec-checkを追加する
+pr	PR#1894	MERGED	merge a909ba7b1bab9b75f86ab153341940f87f967521	#1880 推奨フロントエンド構成の第0段（契約の点検・試作とTokenの形式の設計・評価計画の下書き）
+pr	PR#1907	MERGED	merge 3e1598b048839ae688cc64f6e11b609333772f70	#1880 推奨フロントエンド構成の試作・測定と試行（第1段）
+pr	PR#1915	MERGED	merge c2d756931659354eba5e162749469e1fbc12cab2	#1888 フロントエンドの専門技術・制作ツールの選定（Phase 0）
+pr	PR#1918	MERGED	merge b80379699808fcab7812d43f1db6db288b019c08	#1880 推奨フロントエンド構成の本番の比較（案2'、36回）
