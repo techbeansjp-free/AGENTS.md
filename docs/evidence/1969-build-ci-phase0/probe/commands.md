@@ -2,6 +2,8 @@
 
 このrepositoryは実装言語をTypeScript・JavaScriptに集約しており、`.sh`のfileを置けない（`scripts/check_source_quality.ts`）。収集に使ったshell scriptを、実行したときの内容のまま次に載せる。使うときは各code blockを`.sh`のfileに保存して実行する。`summarize-ci.mjs`はfileのまま置く。
 
+`asc-setup-timing.sh`の冒頭のcommentは、2つ目のloop（ASCのsource checkoutでの`start --path`）の書込み先を書いていない。その書込み先は確かめていない（未確認）。
+
 ## asc-setup-timing.sh
 
 ```sh

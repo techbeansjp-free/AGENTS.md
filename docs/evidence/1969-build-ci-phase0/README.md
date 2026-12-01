@@ -13,7 +13,7 @@
    - Rust等の技術に固有の知識（sccacheとincrementalの制約、共有target-dirの既知の不具合、既定のリンカーの変化）が配布物に無い。
 4. **製品の変更は、この段では提案しない。** 上の候補を入れて利用者の待ちが減るかは測れていない。必要性を証明した場合だけ提案するという#1969の条件を満たさない。
 5. **追加の評価が必要。** 完了の基準の1（実際に遅い工程の特定）・8（cold/warm等の比較）は、測定なしには満たせない。まずモデルを使わないローカル測定（段1）を行い、有料のモデル試行（段2）は段1の結果で要否を決める計画を推奨する（[計画案](#追加評価の計画案)）。段1にはRustのtoolchain等の取得・導入（外部OSSの導入）が要るので、ownerの合意の後に行う（[ownerへの問い](#ownerへの問い)）。
-6. **#1732の決裁は変えない。** このrepoのCIでは、jobの所要の中央値は`linux`が最長（255秒）だが、macOSのrunnerの割当て待ちが300秒を超えた回（最大705秒）は、runの完了をその待ちが決めていた。これらはASCを開発する側の事情で、利用者の待ちとは別のもの。記録だけにする。
+6. **#1732の決裁は変えない。** このrepoのCIでは、jobの所要の中央値は`linux`が最長（255秒）だが、macOSのrunnerの割当て待ちが300秒を超えた回（最大705秒）は、PRのcheck全体の完了をその待ちが決めていた（再実行のrunを除く）。これらはASCを開発する側の事情で、利用者の待ちとは別のもの。記録だけにする。
 
 ## 対象と条件
 
@@ -49,7 +49,7 @@
 | `start`（同じfixture、配置された`.agent-skill-chain/bin/asc.mjs`） | 2.10・1.46・1.92・1.53・2.72 | 1.92 |
 | `start --path`（このrepoのworktree） | 2.13・2.03・1.77・1.83・1.67 | 1.83 |
 
-- 全回とも成功した。5回目は全操作が遅く、並行していた別の作業の負荷とみられる（負荷は固定していない）。scriptを直す前の同じ日の測定（記録には残していない）では、合計は約11秒だった。
+- 全回とも成功した。5回目は全操作が遅く、並行していた別の作業の負荷とみられる（負荷は固定していない）。scriptを直す前の同じ日の測定（commit `5abc0213a`の`probe/asc-setup-timing.tsv`。`start`が失敗したらもう一方の入口で再実行する条件で、全回成功）では、合計は約11秒だった。
 
 - `npm pack`（17.0秒）は配布する側の操作で、利用者はGitHub Releaseのtarballを使う。利用者の時間には入れない。
 - tarballの取得（GitHub Releaseからのdownloadと`SHA256SUMS`の照合）は測っていない。
@@ -71,7 +71,7 @@
 
 ### このrepoのCI（ASCを開発する側。参考）
 
-直近60件のpull_requestのrun（2026-12-01T11:59Z〜21:46Z）。成功したjobだけ。runnerの待ちは`started_at`−`created_at`で、再実行（attempt 2）のrun 4件では負の値になる（11行）。この負の値も中央値に含めている。
+直近60件のpull_requestのrun（2026-12-01T11:59Z〜21:46Z）。成功したjobだけ。runnerの待ちは`started_at`−`created_at`で、再実行（attempt 2。`gh run view <id> --json attempt`で確認）のrun 4件では負の値になる（11行）。この負の値も中央値に含めている。
 
 | workflow / job | 成功件数 | 所要の中央値（秒） | p90 | 最大 | runnerの待ちの中央値 | 待ちの最大 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -84,7 +84,7 @@
 | Current Host worktree execution / worktree (macos-latest) | 14 | 32 | 37 | 40 | 4 | 705 |
 | Current Host worktree execution / worktree (ubuntu-24.04) | 21 | 19 | 24 | 24 | 2 | 14 |
 
-- jobの所要の中央値では`linux`が最長。ただしmacOSのjobの待ちが300秒を超えた回（worktree (macos-latest)で成功14件中5件、Mac native sandbox and dependenciesで10件中5件、Host protocol (macos-latest)で14件中4件）では、runの完了をmacOSのrunnerの待ちが決めていた（例：待ち705秒＋所要36秒。同じcommitのlinuxは待ち3秒＋所要247秒）。
+- jobの所要の中央値では`linux`が最長。ただしmacOSのjobの待ちが300秒を超えた回（worktree (macos-latest)で成功14件中5件、Mac native sandbox and dependenciesで10件中5件、Host protocol (macos-latest)で14件中4件）では、PRのcheck全体の完了をmacOSのrunnerの待ちが決めていた（再実行のrunでは試行をまたぐため判定しない。例：待ち705秒＋所要36秒。同じcommitのlinuxは待ち3秒＋所要247秒）。
 - 成功以外のjobは30件で、すべて`cancelled`。うち22件がmacOSのjob。`ci.yml`・`worktree-execution.yml`・`native-verification.yml`は`cancel-in-progress: true`で、新しいpushによる取消しとrunnerの未割当てによる取消しは、この集計では区別していない。
 - [#1732](https://github.com/techbeansjp-free/AGENTS.md/issues/1732)は、PRで全部を流す・pathでの振り分けをしない・linuxのshardをしない、と決めた（merge後の自動releaseが、merge したPRのheadで全checkの成功を求めるため）。上の値はこの決裁を変える根拠にしない。
 
