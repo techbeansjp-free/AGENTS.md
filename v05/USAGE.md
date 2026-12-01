@@ -623,7 +623,7 @@ Linux Hostのsandboxが保護目的で作る読取り専用`/dev/null` mountをG
 
 ### ASCを読む契機を利用先へ採用する（任意）
 
-Skill登録は発見のためのmetadata配置であり、本文を読むことや手順を適用することの保証ではない。CLAUDE.mdにこの文例を置くと、該当する依頼でSkill本文を読み手順を適用する機会が増え。読む機会が増える分だけ入力トークンも増える。コードが無くCLAUDE.mdが案内文だけのフォルダでは、変更を伴う依頼を明記した文例が必要になる。
+Skill登録は発見のためのmetadata配置であり、本文を読むことや手順を適用することの保証ではない。CLAUDE.mdにこの文例を置くと、該当する依頼でSkill本文を読み手順を適用する機会が増える。一方で、読む機会が増える分だけ入力トークンも増える。コードが無くCLAUDE.mdが案内文だけのフォルダでは、変更を伴う依頼を明記した文例が必要になる。
 
 Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、この文例をCLAUDE.mdの末尾へ区切り付きの塊（`<!-- asc:read-trigger v1 -->`〜`<!-- /asc:read-trigger -->`）で追記する案を`readTrigger`として示す（`default`は推奨する選択肢の名前で、それだけでは何も適用しない。`options`の各項目に対象path、作成か追記か、現在のfileのsha256（無ければ`absent`）、追記する塊のsha256（`blockSha256`）、unified diff）。所有者が差分を確認し、`--apply --adopt-read-trigger claude-md@<beforeSha256>:<blockSha256>`（表示された値）を指定した場合だけ追記する。表示の後にCLAUDE.mdが変わった場合や、適用に使うASCの版で追記する文が変わった場合は全体を停止する。既存のbyteは変更・並べ替えしない（追記の結果はbyte単位で作り、改行がCRLFのfileには塊もCRLFで追記する）。採用は配布記録（`distribution.json`の`readTrigger.adopted`）に残り、以後は提案しない。塊を後で消しても再追加しない。CLAUDE.mdに既に塊がある場合、CLAUDE.mdの記述がAGENTS.mdの参照だけで正本を判別できない場合、CLAUDE.mdがsymlink・hardlink・大きすぎる等で安全に読めない場合、UTF-8でない（NULやUTF-16の印を含む）場合、改行がCRLFとLFの混在の場合、大文字小文字だけが違う名前のfile（`claude.md`等）がある場合は追記を提案せず、`readTrigger.manual`に文例と理由を示す（共有規約を一方から参照している場合は正本だけへ手で追記する）。自動提案の対象はCLAUDE.mdだけで、Codex（AGENTS.md）は所有者が文例を確認して手で採用する。`uninstall`は採用した塊を所有者のfileの一部として残し、`retained`に示す。
 

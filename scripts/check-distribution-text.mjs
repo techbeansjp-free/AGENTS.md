@@ -6,7 +6,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 export const developmentMarkers=[
- {name:'Issue or PR number',pattern:/(?<![\w&/])#[1-9]\d{2,4}(?![\w-])/u},
+ // A bare #NNNN needs four or five digits: three-digit values such as #333 are colours in design templates.
+ {name:'Issue or PR number',pattern:/(?<![\w&/]|\]\()#[1-9]\d{3,4}(?![\w-])|\b(?:PR|Issue|issue|pull request)\s*#?\d{2,5}\b|\/(?:issues|pull)\/\d+/u},
  {name:'acceptance record',pattern:/RELEASE_READINESS|受入記録/u},
  {name:'private evaluation record',pattern:/NODE_[A-Z_]*EVIDENCE|V05_COMPLEXITY_ACCEPTANCE|評価リポジトリ|IMPORT_PROVENANCE/u},
  {name:'repository-only path',pattern:/docs\/evidence|ARCHITECTURE_DECISION_\d{4}|trusted-quality-proposals|report_workflow\.mjs/u},

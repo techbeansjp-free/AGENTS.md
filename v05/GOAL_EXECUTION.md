@@ -36,7 +36,7 @@ Live default-provider units use separate trusted Node controller threads, so syn
 
 Custom host callback providers with real Agents currently require parallelism 1; they are never silently replaced with the GitHub adapter.
 
-When a later group fails, the first group remains in Git, Delivery is refused, and restarting the partially integrated root is refused. An explicit new clean-baseline run can import prior unit outputs and redo all three unit reviews plus the whole-Goal review. The old root is preserved. Internal unit, import and integration workspaces use separate namespaces, so legal unit IDs cannot collide with host workspace names.
+When a later group fails, the first group remains in Git, Delivery is refused, and restarting the partially integrated root is refused. An explicit new clean-baseline run can import prior unit outputs and redo every imported unit's review plus the whole-Goal review. The old root is preserved. Internal unit, import and integration workspaces use separate namespaces, so legal unit IDs cannot collide with host workspace names.
 
 ## Failed-call accounting
 
