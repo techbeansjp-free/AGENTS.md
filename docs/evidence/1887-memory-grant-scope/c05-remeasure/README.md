@@ -39,3 +39,7 @@
 
 - 台帳の合計：0.8759 USD（probe 0.2621 + 4試行0.6137、1試行0.133〜0.171）。#1887の上限20 USDに対する累計は7.3665＋0.8759＝**8.2424 USD**（約41%）。
 - 1試行の平均：入力token 138,844、出力token 2,425、`durationMs` 40.9秒、`wallMs` 55.2秒。
+
+## 限界（固定の後に気づいたもの。判定は変えない）
+
+- 決め手（`context`）は構成上すべての試行で真になる。これは、Claude Codeが作業treeの`CLAUDE.md`の全体をContextに読み込むことを前提にしている。probeが確かめるのは`CLAUDE.md`の読込み（`projectClaudeMd`）までで、付与の記録の行がContextに入ったことは確かめていない（独立レビューL-3）。ただし4試行とも`runs.json`の`bashReadPaths`に`CLAUDE.md`があり、答えでも記録に触れているので、結論は変わらない。固定した`decision-criteria.md`は直さず、ここに記録する。
