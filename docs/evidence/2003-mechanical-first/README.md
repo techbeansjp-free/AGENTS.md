@@ -93,14 +93,14 @@ node docs/evidence/2003-mechanical-first/collect.mjs . --hook <repo-root>/.claud
 | D4 | merge直前の確認（必須CI・レビューの対象HEAD・未解決thread・base・取消しの検索） | review.md「許可されたmergeの直前」 | 候補（K1。A11〜A15と同じ判定なので件数に数えない） | **観測3**。開発でも利用者でも同じCLIを使う |
 | D5 | 評価・調査の冒頭の版の固定（main完全SHA・配布版・tarball digest・Hostの版）と関連Issueの状態 | 各評価のEVAL_PLAN・README | 候補（K3） | **観測4**。各担当が毎回集めている |
 | D6 | 評価の固定・判定・台帳 | `docs/evidence/shared-harness` | 機械化済み | `fixation.mjs`・`judge.mjs`・`ledger.mjs` |
-| D7 | 評価の結論（採否・未判定） | 評価記録、memory | 推論が必要 | 層3の判断（Fable・Codexの協議、owner） |
+| D7 | 評価の結論（採否・未判定） | 各評価記録の判定の規則（例：`docs/evidence/*/EVAL_PLAN.md`・`decision-criteria.md`） | 推論が必要 | 層3の判断（Fable・Codexの協議、owner） |
 | D8 | 評価記録の一覧に行があるか | `docs/evidence/README.md` | 機械化済み | `npm test`（`test_evidence_index.mjs`） |
 | D9 | `skills/asc/SKILL.md`の毎回読む部分のbyte数の前後と上限 | `ASC-DOGFOOD-EVALUATION-RECORD-001` | 候補（K5） | 規則はPRに前後のbyteを書き変更ごとの上限を決めるとするが、全体の上限を検査するtestが無い（このPRで確かめた）。入力：SKILL.md。出力：byte数と上限の比較。全体の上限の値はownerが決める |
 | D10 | PR本文の必須記録（配布物影響の節・byteの前後）の有無 | `ASC-DOGFOOD-DISTRIBUTION-IMPACT-001`等 | 候補（K10） | 節の有無は観測できるが、中身の正しさはレビュー。#1969と重なる可能性 |
 | D11 | 配布一覧・manifest・npm収録対象の一致、品質の契約の版 | `docs/development.md` | 機械化済み | `prepack`・`package:check`・`trusted-quality` |
 | D12 | releaseのtree一致・品質workflowの成功・添付物の照合 | `docs/development.md` | 機械化済み | `release.yml` |
-| D13 | 新しいworktreeの場所・`isolation:"worktree"`・`EnterWorktree`の不使用 | AGENTS.md、SKILL.md冒頭 | 機械化済み | `.claude/settings.json`のPreToolUseのhook（gitignore。開発者の環境だけ） |
-| D14 | ASCを毎セッション・毎サブエージェントで使う | AGENTS.md | 機械化済み | `.claude/settings.json`のSessionStart・SubagentStartのhook（gitignore。開発者の環境だけ） |
+| D13 | 新しいworktreeの場所・`isolation:"worktree"`・`EnterWorktree`の不使用 | SKILL.md冒頭（worktreeの場所）、coordination.md（`isolation`）、`.claude/hooks/asc-guard.mjs`（開発者の環境） | 機械化済み | `.claude/settings.json`のPreToolUseのhook（gitignore。開発者の環境だけ） |
+| D14 | ASCを毎セッション・毎サブエージェントで使う | `.claude/settings.json`のhookが注入する文（開発者の環境） | 機械化済み | `.claude/settings.json`のSessionStart・SubagentStartのhook（gitignore。開発者の環境だけ） |
 | D16 | token・時間の記録 | #2003の目的、`ASC-DOGFOOD-EVALUATION-RECORD-001` | 候補外（重なり） | 観測はHostの記録で可能。開発基盤の計測として#1969・#1987で扱う |
 
 ## 件数
@@ -119,7 +119,7 @@ D4（観測3）はA11〜A15と同じ判定なので件数に数えない。候�
 | 候補 | 判定 | 入口 | 入力 → 出力 | 失敗時 | 見込む効果（未測定） | 重なり |
 | --- | --- | --- | --- | --- | --- | --- |
 | K1 | merge直前・直後の確認をまとめる（A11〜A15、A19、A10の関連付けの有無） | 配布CLIのsubcommand（例`merge-check <PR> --head <完全HEAD>`） | PR・期待HEAD・レビューの記録 → 項目ごとの成功／不足／読めない | 1項目でも成功でなければ非0で終了し、読めない項目を「無い」としない | mergeごとの5〜6回の`gh`呼出しと手順の再読込み、ページング・件数・HEADの照合の誤りを減らす | なし（#1987の構造の最適化とは独立） |
-| K2 | Projectの状態の食い違いとReadyの候補（D1〜D3、D15） | 開発運用のscript（Projectはこのrepoの運用） | Project #8の項目・Issueの状態・依存関係 → close済みで`Done`でない、開いている依存があるのに`Ready`、依存の無い`Backlog`、本文と登録の差（警告） | API失敗・ページの欠落で非0 | 進行役が本文を読む整理の推論を置き換える | 並び順の優先度は推論のまま |
+| K2 | Projectの状態の食い違いとReadyの候補（D1〜D3） | 開発運用のscript（Projectはこのrepoの運用） | Project #8の項目・Issueの状態・依存関係 → close済みで`Done`でない、開いている依存があるのに`Ready`、依存の無い`Backlog`、本文と登録の差（警告） | API失敗・ページの欠落で非0 | 進行役が本文を読む整理の推論を置き換える | 並び順の優先度は推論のまま |
 | K3 | 評価・調査の冒頭の版の固定（D5） | `docs/evidence/shared-harness`のscript | 関連Issueの一覧 → main完全SHA・`version`・`npm pack`のsha256・Hostの版・各Issueの状態 | 取得できない項目は空でなく失敗 | 各評価の冒頭の収集を置き換える | 評価の仕組み（shared-harness）。#1969と重なる可能性は小 |
 | K4 | merge後の同期と整理の候補（A20・A30） | 配布CLIのsubcommand（`docker-cleanup-plan`と同じ読取りのみの型） | repo・PR → worktreeごとの削除候補と保持理由 | 読めない項目があれば保持 | merge後の確認の手作業を置き換える | なし |
 | K5 | 毎回読む部分のbyte上限（D9） | `npm test` | SKILL.md → byte数と上限の比較 | 上限を超えたら失敗 | 毎回読む量の増加を機械で止める | #1987（構造の最適化）と関連 |
@@ -136,7 +136,7 @@ D4（観測3）はA11〜A15と同じ判定なので件数に数えない。候�
 
 ## 件数の再現
 
-上の「集めたもの」の件数は、このPRの最終commitで`collect.mjs`を実行した値である（CLIのsubcommand 26、npm scripts 9、CIのjob 7、test file 79、hookの拒否の規則5、文の候補692）。文の候補の数は、対象の文書が変わると変わる（このPRで足した文も含む）。
+上の「集めたもの」の件数は、commit `26c8cd67e60ae591dd7068491cd283de705cd0f3`で`collect.mjs`を実行した値である（その後のcommitはこの`README.md`だけを変え、`README.md`は集める対象でないので値は変わらない）（CLIのsubcommand 26、npm scripts 9、CIのjob 7、test file 79、hookの拒否の規則5、文の候補692）。文の候補の数は、対象の文書が変わると変わる（このPRで足した文も含む）。
 
 ## 限界
 
