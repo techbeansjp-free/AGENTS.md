@@ -237,6 +237,110 @@ function assertGitWorktreesWritable(common){
  }
 }
 
+// The smaller of the macOS and Linux limits, so a link the OS would refuse stops before anything is created.
+const SYMLINK_MODE='120000',GITLINK_MODE='160000',SYMLINK_HOPS=32,SYMLINK_TARGET_BYTES=1023;
+/**
+ * A deliberately broad folding: compatibility normalization, per-character case folding through both directions
+ * (so `ſ` meets `s` and `ς` meets `σ`) and no default-ignorable code points. It only finds candidates; a target that
+ * reaches an entry through folding but not by its exact spelling is refused, so the walk never depends on how a
+ * particular file system folds names.
+ */
+const foldCharacter=c=>{for(let i=0;i<8;i++){const next=c.toUpperCase().toLowerCase();if(next===c)return c;c=next;}return c;};
+const portableKey=name=>[...name.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu,'')].map(foldCharacter).join('').normalize('NFKC');
+
+/** Name a tree entry worktree-create still refuses and what the user can do (#1972). */
+export function unsupportedWorktreeEntryMessage(name,mode,kind){
+ return `Unsupported source type at ${JSON.stringify(name)} (mode ${mode}, ${kind}). worktree-create materializes regular files (100644, 100755), `+
+  'symlinks (120000) and submodules (160000, as an empty directory). Replace or remove this entry in a commit, or choose another base.';
+}
+
+/** Explain a symlink that worktree-create refuses (#1972). */
+export function refusedSymlinkMessage(name,target,reason){
+ return `Symlink ${JSON.stringify(name)} -> ${JSON.stringify(target)} is refused: ${reason}. `+
+  'worktree-create keeps a symlink only when it resolves inside the new worktree, because a write through a link that leaves it '+
+  'would change files the Git diff of the worktree does not show. Point the link at a path inside the repository with a relative, '+
+  'portable target (/-separated, spelled exactly as the tree spells it). See v05/USAGE.md.';
+}
+
+/** Read symlink targets from immutable blobs; targets are UTF-8 paths without NUL. */
+function symlinkTargets(reader,links){
+ if(links.length&&process.platform==='win32')throw Error(refusedSymlinkMessage(links[0].name,'',
+  'worktree-create does not create symlinks on Windows yet, where targets resolve with \\, drive letters and short names. Nothing was created; use WSL, or a checkout without symlinks'));
+ for(const {name,size} of links)demand(size>0&&size<=SYMLINK_TARGET_BYTES,`Symlink ${JSON.stringify(name)} is refused: its target must be 1 to ${SYMLINK_TARGET_BYTES} bytes, the limit of the file systems worktree-create supports. Nothing was created; shorten the target in a commit.`);
+ const read=reader.readBlobs(links);
+ return links.map(({name})=>{const bytes=read.get(name).bytes,target=bytes.toString('utf8');
+  demand(Buffer.from(target,'utf8').equals(bytes)&&!target.includes('\0'),refusedSymlinkMessage(name,target,'the target is not a UTF-8 path. Nothing was created'));
+  return {name,target};});
+}
+
+/**
+ * Refuse symlinks that leave the worktree, reach Git metadata, loop or depend on name folding, and paths that a link
+ * could alias (#1972). Resolution follows the links of the tree component by component, as the operating system
+ * would, so `..` after a link is applied to the link target, not to the link's own directory.
+ */
+export function assertSymlinksStayInside(names,targets){
+ const entryKeys=new Map(),linkByKey=new Map();
+ for(const name of names){const parts=name.split('/');for(let i=1;i<=parts.length;i++){const sub=parts.slice(0,i).join('/'),key=portableKey(sub);if(!entryKeys.has(key))entryKeys.set(key,new Set());entryKeys.get(key).add(sub);}}
+ for(const link of targets){const key=portableKey(link.name),other=linkByKey.get(key);
+  demand(!other,`Symlinks ${JSON.stringify(other?.name)} and ${JSON.stringify(link.name)} have names that a file system may treat as one (case or Unicode folding). Nothing was created; rename one of them in a commit.`);
+  linkByKey.set(key,link);}
+ for(const name of names){const parts=name.split('/');
+  for(let i=1;i<parts.length;i++){const link=linkByKey.get(portableKey(parts.slice(0,i).join('/')));
+   demand(!link,`Source path ${JSON.stringify(name)} lies under symlink ${JSON.stringify(link?.name)} once case and Unicode folding are applied. `+
+    'A file system that folds names would write it through the link. Nothing was created; rename one of them in a commit.');}}
+ for(const {name,target} of targets){let hops=0;
+  const refuse=reason=>refusedSymlinkMessage(name,target,`${reason}. Nothing was created`);
+  const walk=(from,text)=>{
+   demand(!text.startsWith('/'),refuse('the target is an absolute path'));
+   let parts=from;
+   for(const component of text.split('/')){
+    if(component===''||component==='.')continue;
+    if(component==='..'){demand(parts.length>0,refuse('it resolves outside the worktree'));parts=parts.slice(0,-1);continue;}
+    // The component rules of safeName: no \ or :, no trailing dot or space, no device names; plus 8.3 short names.
+    demand(!component.includes('\\')&&!component.includes(':')&&!/[. ]$/.test(component)&&!/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(component)&&!/~\d/.test(component),
+     refuse(`the target component ${JSON.stringify(component)} is not portable`));
+    demand(portableKey(component)!=='.git',refuse('it reaches Git metadata (.git)'));
+    const next=[...parts,component],spelled=next.join('/'),key=portableKey(spelled),known=entryKeys.get(key);
+    demand(known===undefined||known.has(spelled),refuse(`it names ${JSON.stringify([...known??[]][0])} with another spelling, which file systems resolve differently`));
+    const link=linkByKey.get(key);
+    if(!link){parts=next;continue;}
+    demand(++hops<=SYMLINK_HOPS,refuse(`it does not resolve within ${SYMLINK_HOPS} links (a loop)`));
+    parts=walk(link.name.split('/').slice(0,-1),link.target);
+   }
+   return parts;
+  };
+  walk(name.split('/').slice(0,-1),target);
+ }
+}
+
+/**
+ * After creation, resolve each link again with the file system itself: lstat decides which components are links,
+ * with the folding of the actual file system. Components that do not exist are applied lexically (#1972).
+ * The directory of each link is resolved the same way, so the check does not rely on the creation order. It guards the
+ * walk above for name mappings that walk cannot know, such as those of a network file system.
+ */
+export function assertCreatedLinksStayInside(root,targets){
+ const gitFile=fs.lstatSync(path.join(root,'.git'));
+ for(const {name,target} of targets){let hops=0;
+  const walk=(from,text)=>{
+   demand(!path.isAbsolute(text),refusedSymlinkMessage(name,target,'the target is an absolute path'));
+   let parts=from;
+   for(const component of text.split(/[\\/]/)){
+    if(component===''||component==='.')continue;
+    if(component==='..'){demand(parts.length>0,refusedSymlinkMessage(name,target,'it resolves outside the worktree on this file system'));parts=parts.slice(0,-1);continue;}
+    const file=path.join(root,...parts,component);let stat;
+    try{stat=fs.lstatSync(file);}catch(error){if(!['ENOENT','ENOTDIR'].includes(error?.code))throw error;parts=[...parts,component];continue;}
+    demand(!(parts.length===0&&stat.dev===gitFile.dev&&stat.ino===gitFile.ino),refusedSymlinkMessage(name,target,'it reaches Git metadata (.git) on this file system'));
+    if(!stat.isSymbolicLink()){parts=[...parts,component];continue;}
+    demand(++hops<=SYMLINK_HOPS,refusedSymlinkMessage(name,target,`it does not resolve within ${SYMLINK_HOPS} links (a loop)`));
+    parts=walk(path.relative(root,path.dirname(file)).split(path.sep).filter(Boolean),fs.readlinkSync(file));
+   }
+   return parts;
+  };
+  walk(walk([],name.split('/').slice(0,-1).join('/')),target);
+ }
+}
+
 /** Create, never repurpose, an owner-requested linked worktree. No checkout filters. */
 export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}){
  demand(Number.isSafeInteger(issue)&&issue>0,'Positive Issue number required');
@@ -251,11 +355,21 @@ export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}
  const refs=git(origin,'for-each-ref','--format=%(refname)',`refs/heads/${branch}`).toString().trim();demand(!refs,'Work branch already exists; choose a distinct slug');
  // Worktree materialization is not an Agent snapshot: validate metadata, then stream
  // immutable Git blobs to disk without source/token byte limits or checkout filters.
+ // Symlinks and submodules are materialized as git checkout would (#1972), within the limits below.
  const entries=git(origin,'ls-tree','-rlz','--full-tree',head).toString().split('\0').filter(Boolean),names=new Set();
- const blobs=entries.map(entry=>{const tab=entry.indexOf('\t'),name=entry.slice(tab+1),fields=entry.slice(0,tab).trim().split(/ +/),[mode,kind,oid,sizeText]=fields;safeName(name);
+ const blobs=[],links=[],gitlinks=[];
+ for(const entry of entries){const tab=entry.indexOf('\t'),name=entry.slice(tab+1),fields=entry.slice(0,tab).trim().split(/ +/),[mode,kind,oid,sizeText]=fields;safeName(name);
   demand(!names.has(name.toLowerCase()),'Case-aliased source');names.add(name.toLowerCase());
-  demand(fields.length===4&&kind==='blob'&&['100644','100755'].includes(mode)&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid),'Unsupported source type');
-  const size=Number(sizeText);demand(/^\d+$/.test(sizeText)&&Number.isSafeInteger(size)&&size>=0,'Invalid source byte size');return {name,mode,oid,size};});
+  demand(fields.length===4&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid),`Unsupported source type at ${JSON.stringify(name)}: malformed Git tree entry`);
+  if(mode===GITLINK_MODE&&kind==='commit'){gitlinks.push(name);continue;}
+  demand(kind==='blob'&&['100644','100755',SYMLINK_MODE].includes(mode),unsupportedWorktreeEntryMessage(name,mode,kind));
+  const size=Number(sizeText);demand(/^\d+$/.test(sizeText)&&Number.isSafeInteger(size)&&size>=0,'Invalid source byte size');
+  (mode===SYMLINK_MODE?links:blobs).push({name,mode,oid,size});}
+ const reader=Object.assign(Object.create(Controller.prototype),{repo:origin,
+  gitOutput(input,args,output='pipe'){return gitOutput(origin,args,output,input);}});
+ // Read and check every symlink target before the branch or worktree exists, so a refused link leaves nothing behind.
+ const targets=symlinkTargets(reader,links);
+ assertSymlinksStayInside([...blobs.map(b=>b.name),...links.map(l=>l.name),...gitlinks],targets);
  const now=new Date(),pad=x=>String(x).padStart(2,'0');
  const timestamp=`${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
  const parent=path.join(origin,'.worktrees');
@@ -267,14 +381,32 @@ export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}
  // An interrupted creation is retained for inspection, never silently deleted/reset.
  // Reuse validated batch framing for small blobs; stream large assets directly
  // to disk so the batch size never becomes a repository/file limit.
- const reader=Object.assign(Object.create(Controller.prototype),{repo:origin,
-  gitOutput(input,args,output='pipe'){return gitOutput(origin,args,output,input);}});
  reader.readBlobs(blobs.filter(blob=>blob.size<=SOURCE_BATCH_BYTES),(name,{mode,bytes})=>{
   const file=path.join(destination,name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,bytes,{flag:'wx',mode:mode==='100755'?0o755:0o644});
  });
  for(const {name,mode,oid,size} of blobs.filter(blob=>blob.size>SOURCE_BATCH_BYTES)){
   const file=path.join(destination,name);fs.mkdirSync(path.dirname(file),{recursive:true});const fd=fs.openSync(file,'wx',mode==='100755'?0o755:0o644);
   try{gitOutput(origin,['cat-file','blob',oid],fd);}finally{fs.closeSync(fd);}demand(fs.statSync(file).size===size,'Truncated worktree blob');
+ }
+ // A submodule is an empty directory, as git checkout leaves an uninitialized one.
+ for(const name of gitlinks)fs.mkdirSync(path.join(destination,name),{recursive:true});
+ // Symlinks come last, after every directory they need exists: no write or mkdir of this creation can then pass
+ // through a link, whatever case or Unicode aliasing the file system applies.
+ for(const {name} of targets)fs.mkdirSync(path.dirname(path.join(destination,name)),{recursive:true});
+ try{
+  for(const {name,target} of targets){
+   try{fs.symlinkSync(target,path.join(destination,name));}
+   catch(error){throw Object.assign(Error(`Create symlink ${JSON.stringify(name)} -> ${JSON.stringify(target)} in ${destination} (${error.code}).`),{cause:error});}
+  }
+  assertCreatedLinksStayInside(destination,targets);
+ }catch(error){
+  // Never leave a link that may escape, whichever step failed; the rest of the partly created worktree is kept for
+  // inspection. Only symbolic links are removed: under name folding a path may now denote a directory or file.
+  const left=[];
+  for(const {name} of targets){const file=path.join(destination,name);
+   try{if(fs.lstatSync(file).isSymbolicLink())fs.unlinkSync(file);}catch(cleanup){if(cleanup?.code!=='ENOENT')left.push(`${JSON.stringify(name)} (${cleanup?.code??cleanup})`);}}
+  const removal=left.length?` These symlinks could not be removed; delete them before using the worktree: ${left.join(', ')}.`:' The symlinks were removed again.';
+  throw Object.assign(Error(`${error.message}${removal} The partly created worktree ${destination} and branch ${branch} are kept for inspection.`),{cause:error});
  }
  git(destination,'read-tree',head);
  return {...assertWorkLocation(destination),branch,base:head,issue,slug};
