@@ -186,9 +186,9 @@ Bashをsandboxの中で動かす場合の手順：
     }
   },
   "delivery": {
-    "repository": "owner/private-dummy-repository",
+    "repository": "owner/repo",
     "issue": 1,
-    "branch": "evaluation-change",
+    "branch": "fix/123-example",
     "baseBranch": "main",
     "workflowPath": ".github/workflows/test.yml"
   }
@@ -219,8 +219,6 @@ runtime-binにはhostが信頼するNode実行file等を用意し、`asc-v05 ass
 ## Host対応の現在地
 
 `capabilities.host` はOS種別と実行候補かを返すが、隔離の証明ではない。通常Linuxでも各runの実検査を必須とする。WSLをLinuxと同一視しない。標準経路はOS名で拒否せず、現在のHostが提供する権限境界を使用する。snapshot経路の対応可否は選択したbackendの能力で決める。安全機能を省略するfallbackはない。
-
-中規模・大規模では2 Agentを上限としない。Work Unitの依存順実行・独立cloneでの並列実装・統合・全体レビューは実装されています。
 
 ### 文書変更の扱い
 
@@ -292,7 +290,7 @@ owner作成済みの`.agents`/`.codex`変更も対象にできるが、Reviewer�
 
 実行中の失敗では、Controllerが診断を生成できた場合、そのJSONをstdoutへ返す。
 stderrのエラーと終了コード1は維持する。`status: blocked`は成功ではない。
-呼出し側は終了コードとstatusの両方を確認し、失敗した検証・Agent起動・観測usageを保存する。
+呼出し側は終了コードとstatusの両方を確認する。診断JSONは必要なら保存できる。
 入力検査などController開始前の失敗では構造化診断がない場合もあり、欠測をゼロと扱わない。
 
 ASCが実行したGitの失敗は、`Git observation failed (exit status 128)`のように、操作の名前と失敗の種類（timeout、出力上限、起動失敗、signal、終了コード）だけを示す。Gitのstderrは、repository固有の設定値やremote URLを引用することがあり、エラー文はCLIを実行したAgentへ届くため、エラー文・イベント・`result.json`に含めない。エラー文の操作名（例: `Delivery Git push failed`、`Base is not an ancestor of HEAD`）から該当するGitコマンドを特定し、Git自身のエラーは利用者が同じrepositoryで手元で実行して確かめる（例: `git rev-parse HEAD`、`git status`）。pushの失敗はそのまま再実行するとASCの外で送信されるため、`git push --dry-run`や`git ls-remote`で確かめる。
@@ -608,7 +606,7 @@ reviews:
     - "!.agent-skill-chain/v05/**"
 ```
 
-これは標準配置の本体と配布資料だけを対象にした任意設定である。別の配置を使う場合は実際のpathへ合わせ、利用者所有の規約・アプリ・テストまで除外しない。登録Skillなども除外する場合は、その配置と所有者を確認して個別に指定する。配布元での検証・レビュー、更新時の版と導入元の確認は引き続き行う。ASCは利用側のCodeRabbit設定を自動変更しない。構文と適用条件は[CodeRabbit公式設定リファレンス](https://docs.coderabbit.ai/reference/configuration#reviews-path-filters)を参照する。
+これは標準配置の本体と配布資料だけを対象にした任意設定である。別の配置を使う場合は実際のpathへ合わせ、利用者所有の規約・アプリ・テストまで除外しない。登録Skillなども除外する場合は、その配置と所有者を確認して個別に指定する。除外した配布物も、更新時に版と導入元を確認する。ASCは利用側のCodeRabbit設定を自動変更しない。構文と適用条件は[CodeRabbit公式設定リファレンス](https://docs.coderabbit.ai/reference/configuration#reviews-path-filters)を参照する。
 
 ### Gitを使わない作業・複数repo
 
@@ -625,7 +623,7 @@ Linux Hostのsandboxが保護目的で作る読取り専用`/dev/null` mountをG
 
 ### ASCを読む契機を利用先へ採用する（任意）
 
-Skill登録は発見のためのmetadata配置であり、本文を読むことや手順を適用することの保証ではない。CLAUDE.mdにこの文例を置くと、該当する依頼でSkill本文を読み手順を適用する機会が増え、Claude Codeで確かめた範囲では、該当しない依頼への過剰な読込みは増えにくかった。一方で、読込みが増える分だけ入力トークンも増える。コードが無くCLAUDE.mdが案内文だけのフォルダでは、変更を伴う依頼を明記した文例が必要になる。
+Skill登録は発見のためのmetadata配置であり、本文を読むことや手順を適用することの保証ではない。CLAUDE.mdにこの文例を置くと、該当する依頼でSkill本文を読み手順を適用する機会が増える。一方で、読む機会が増える分だけ入力トークンも増える。コードが無くCLAUDE.mdが案内文だけのフォルダでは、変更を伴う依頼を明記した文例が必要になる。
 
 Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、この文例をCLAUDE.mdの末尾へ区切り付きの塊（`<!-- asc:read-trigger v1 -->`〜`<!-- /asc:read-trigger -->`）で追記する案を`readTrigger`として示す（`default`は推奨する選択肢の名前で、それだけでは何も適用しない。`options`の各項目に対象path、作成か追記か、現在のfileのsha256（無ければ`absent`）、追記する塊のsha256（`blockSha256`）、unified diff）。所有者が差分を確認し、`--apply --adopt-read-trigger claude-md@<beforeSha256>:<blockSha256>`（表示された値）を指定した場合だけ追記する。表示の後にCLAUDE.mdが変わった場合や、適用に使うASCの版で追記する文が変わった場合は全体を停止する。既存のbyteは変更・並べ替えしない（追記の結果はbyte単位で作り、改行がCRLFのfileには塊もCRLFで追記する）。採用は配布記録（`distribution.json`の`readTrigger.adopted`）に残り、以後は提案しない。塊を後で消しても再追加しない。CLAUDE.mdに既に塊がある場合、CLAUDE.mdの記述がAGENTS.mdの参照だけで正本を判別できない場合、CLAUDE.mdがsymlink・hardlink・大きすぎる等で安全に読めない場合、UTF-8でない（NULやUTF-16の印を含む）場合、改行がCRLFとLFの混在の場合、大文字小文字だけが違う名前のfile（`claude.md`等）がある場合は追記を提案せず、`readTrigger.manual`に文例と理由を示す（共有規約を一方から参照している場合は正本だけへ手で追記する）。自動提案の対象はCLAUDE.mdだけで、Codex（AGENTS.md）は所有者が文例を確認して手で採用する。`uninstall`は採用した塊を所有者のfileの一部として残し、`retained`に示す。
 
@@ -635,7 +633,7 @@ Claude Code（`--register-claude-skill`で登録した利用先）では、`proj
 
 新規導入は配布・登録後に正本への到達を確認する。既存導入では既存文書の参照先と旧登録を照合し、利用者の記述を保持した差分として採用する。配布版更新時は採用済みの文例まで自動変更されない（文例が更新されても、採用済みの塊は書き換えず、再提案もしない）。
 
-新しいHostセッションで、(1) Skillが発見される、(2)入口から正本本文・必要referenceを実際に読む、(3)依頼に該当する手順を適用する、を別々に確認する。回答の「Skillを使った」だけを根拠にせず、tool記録と実際の成果を照合する。確認していないHostや版で自動適用を保証しない。
+新しいHostセッションで、Skillが認識され、入口から本文と依頼に必要なreferenceが読まれ、その手順が適用されることを確かめる。確認していないHostや版で自動適用を保証しない。
 
 Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の少ないSkillから説明文を省いて名前だけにする。2.1.323の予算は、1M Contextのモデルで30,000文字、200k Contextのモデルで8,000文字だった。200k Contextのモデルでは、Claude Codeの同梱Skillの構成によって予算をわずかに超えて警告が出て、同梱Skillの説明文が省かれることがある。個人用Skillや同梱Skillがさらに増えると、ASCの説明文も省かれうる。1M Contextでは、どのSkillも使用回数0のとき個人用Skillがprojectに登録したSkillより先に説明文を残したため、個人用Skillが多い環境では未使用のASCの入口が名前だけになりうる。名前だけになると、開始・再開・レビューの依頼が別のSkillへ流れることがある。超過は`claude --debug`のログの`Skill listing over budget`で確かめる。`/context`のSkills行（予算付近の値）は目安で、超過が小さいと見分けられない。Skillごとの行は、説明文が省かれたかどうかと一致しない場合がある。利用者は設定で次を選べる：`skillListingBudgetFraction`（例：`0.02`）で予算を上げる（毎回のContextが増える）、使わない個人用・projectのSkillを`skillOverrides`で`"name-only"`にする（pluginのSkillには効かない）。2.1.323の1M Contextでは、どちらでも一覧の説明文が残ることを確かめた（200k Contextでは予算の変更だけ）。ASCはこれらの設定を変更しない。Codexの一覧は別の仕様である（公式資料・sourceでの確認で、実機では未測定）：既定でContextの2%、repo登録のSkillを個人用より先に残し、`skills.max_context_tokens`で変更する。Claude Codeの設定をCodexへ流用しない。
 
@@ -685,7 +683,7 @@ Codexは、trustしていないprojectの設定と、`/hooks`でreviewしてtrus
 
 `/clear`（Claude Code）・`/new`（Codex）は、無関係な作業へ移る区切りで利用者に勧めるだけにする。量の確認は、Claude Codeの`/context`・status line、Codexの`/status`・status lineで行う。
 
-merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件）は、hookではなくGitHub側で強制するのが確実で、Hostによらず迂回されない。rulesetで必須CIと「Require conversation resolution before merging」を要求し、mergeでは`gh pr merge --match-head-commit <SHA>`を使うことを勧める。v0.5.197の`merge-guard --hook`は撤去したため、登録済みなら利用者の`.claude/settings.json`から手で外す。
+merge前の確認（必須CIの成功、HEADの一致、未解決threadが0件）は、hookではなくGitHub側で強制するのが確実で、Hostによらず迂回されない。rulesetで必須CIと「Require conversation resolution before merging」を要求し、mergeでは`gh pr merge --match-head-commit <SHA>`を使うことを勧める。以前の版の`merge-guard --hook`は現在提供していないため、登録済みなら利用者の`.claude/settings.json`から手で外す。
 
 ## 独立レビュー・相談の別セッション
 

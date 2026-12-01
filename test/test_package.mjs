@@ -402,3 +402,28 @@ test('repository root package installs only the v0.5 runtime through the canonic
  }
  const skill=path.join(installed,'skills/asc/SKILL.md');assert(fs.existsSync(skill));assert(fs.existsSync(path.resolve(path.dirname(skill),'../../bin/asc-v05.mjs')));
 });
+
+test('distributed text carries no development records, and an injected record is reported',async()=>{
+ const {findDevelopmentText,distributedText}=await import('../scripts/check-distribution-text.mjs');
+ assert.deepEqual(findDevelopmentText(distributedText('.')),[],'distributed documents, Skills and templates must not carry development history or records');
+ // Each line must be reported for the expected reason.
+ const injected=[
+  ['規則（#1781の評価）','Issue or PR number'],['PR#1994で直した','Issue or PR number'],['Issue 1984 の結論','Issue or PR number'],
+  ['https://github.com/o/r/issues/1984','Issue or PR number'],['https://github.com/o/r/pull/1994/files','Issue or PR number'],
+  ['詳細は受入記録を見る','acceptance record'],['v05/RELEASE_READINESS.json','acceptance record'],
+  ['NODE_PACKAGE_EVIDENCE.json','private evaluation record'],['V05_COMPLEXITY_ACCEPTANCE.md','private evaluation record'],
+  ['評価リポジトリにある','private evaluation record'],['IMPORT_PROVENANCE.json','private evaluation record'],
+  ['docs/evidence/README.md','repository-only path'],['[ADR](ARCHITECTURE_DECISION_0002.md)','repository-only path'],
+  ['.github/trusted-quality-proposals.json','repository-only path'],['node v05/report_workflow.mjs','repository-only path'],
+ ];
+ for(const [text,marker] of injected)assert.deepEqual(findDevelopmentText([['x.md',text]]).map(f=>f.marker),[marker],text);
+ // Ordinary text is not reported: anchors to headings, colours and code are left alone.
+ assert.deepEqual(findDevelopmentText([['a.md','[手順](USAGE.md#配布資産を撤去する) [節](#123) 色 #000 #333 #1a2b3c、値 #12'],['src/a.mjs','// #1984']]),[]);
+});
+
+test('CLI output a user\'s Agent reads carries no development records',async()=>{
+ const {findDevelopmentText}=await import('../scripts/check-distribution-text.mjs');
+ const outputs=[['--help'],['capabilities']].map(args=>[args.join(' ')+'.txt',spawnSync(process.execPath,['bin/asc-v05.mjs',...args],{encoding:'utf8'}).stdout]);
+ for(const [name,text] of outputs)assert.ok(text.length>0,name);
+ assert.deepEqual(findDevelopmentText(outputs),[]);
+});

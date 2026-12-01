@@ -55,9 +55,9 @@ snapshot実行の修正時は、その実行内の過去の失敗レビューを
 
 以下はLinux snapshot backendの条件です。標準経路は現在のHostの権限・承認に従い、ASC独自sandboxやcgroupの保証を追加しません。実Agentと検証の隔離はLinuxを対象にします。Git、GitHub CLI、host固定のCodex CLI、bubblewrap、prlimit等が必要です。Agentの実行寿命管理にもsystemd user serviceとcgroup v2環境が必要です。追加の資源制限profileの有無とは別の実行条件です。対応条件の詳細は[実行手順](USAGE.md)に従ってください。OS名だけで安全性を認定せず、実行時preflightを行います。WSL2・macOS等のAgent全体の隔離は未成立で、成立しない環境では停止します。
 
-## 受入範囲と制限
+## 確認済みの範囲と制限
 
-標準CLIと配布対象はv0.5です。Linux隔離と合成fixtureの実走は確認済みですが、全利用環境の保証ではありません。小規模fixtureの完走時間やテスト件数を、すべての利用条件への保証として扱いません。現在の実行条件は[利用手順](USAGE.md)を参照してください。
+標準CLIと配布対象はv0.5です。Linux snapshot backendの隔離は合成fixtureでの実走のみ確認しており、全利用環境の保証ではありません。小規模fixtureの完走時間やテスト件数を、すべての利用条件への保証として扱いません。現在の実行条件は[利用手順](USAGE.md)を参照してください。
 
 ## Linux snapshot backendの範囲
 
@@ -67,4 +67,4 @@ native LinuxはLinux snapshot backendの対象です。標準worktree経路はOS
 
 標準worktree経路はLinux・macOS・Windows上の現在のAI Hostと既存の開発環境を使います。各OSの合成CI成功を、すべての実案件やHostの隔離保証と同一視しません。snapshot経路の環境要件と診断は維持します。
 
-v0.4に対する速度・総tokens削減、CodeRabbit同等性、任意規模での品質は保証しません。CLIの`publishAuthorized: false`は実行時の公開権限を付与しない意味であり、GitHub Releaseの存在とは別です。
+速度・tokens削減、特定のレビューサービスとの同等性、任意規模での品質は保証しません。CLIの`publishAuthorized: false`は実行時の公開権限を付与しない意味であり、GitHub Releaseの存在とは別です。
