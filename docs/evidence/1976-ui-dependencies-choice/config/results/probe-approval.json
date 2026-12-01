@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-01",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/1976#issuecomment-7304111629",
+ "note": "ownerの承認（2026-12-01、会話。進行役の問いに「承認する」と回答し、進行役がIssue #1976のcomment 7304111629に記録）：#1976の隔離の確認（probe）のために、実HOMEとrepositoryのgit管理外に一時的な目印のfile（markerTag 1976、確認の後に削除）を置くこと、および認証にtoken file（~/.config/asc-eval/claude-oauth-token、中身は表示せずpathから環境変数で渡すだけ）を使うことを承認する。扱いは#1932・#1965と同じ。probeはpilotと本番の設定で条件Kの1回ずつ（再実行は各1回まで、order.mjs）。有料の実行（ASC_EVAL_ALLOW_PAID=1）の許可そのものではない（有料の実行と上限はownerの着手の指示とconditions.jsonのbudget）。"
+}
