@@ -97,6 +97,7 @@
 | [1967-real-usage](1967-real-usage/) | このrepoの実作業のセッション記録（2026-11-23〜11-30、31,910応答、推定2,423 USD）の集計。PRがmergeされたIssue 79件の中央値で、ASCの手順はUSDの8.2%（上限9.7%）・モデルの時間の6.5%。#1932の固定課題（USDの25.5%）より小さい。大きな要因は評価・測定の作業（24%）と独立レビュー（24%）。減らす候補は、再レビューの範囲、`sleep`の待ち、調整役の文脈、merge前の確認をまとめること（すべて推定）。新しいモデルの実行なし |
 | [1935-anonymize-local-paths](1935-anonymize-local-paths/) | commit済みの手元のpath・Gitのauthor・session idの匿名化の調査と置換の記録。評価の記録ではない（固定のため残したfileと理由を含む） |
 | [1976-ui-dependencies-choice](1976-ui-dependencies-choice/) | UIの依存の判断file（`ui-dependencies.md`）の中身の改訂（847→1,841 byte）と#1888と同じ形の評価（A対K、本番36試行）：不採用（害）（規則3：axeの重大・深刻がK 1件・A 0件。依存を足していない1試行の作りの誤り）。読込み9/12。報告だけの観察では、依存を足したのはKだけ（3/18、A 0/18）。有料の実行の合計22.26 USD（レビューを含む）。配布物は変えない |
+| [1979-agent-experience-phase0](1979-agent-experience-phase0/) | Hurdle（0.5.0、`acd0e7a`）と`shared-harness`の照合（main `af84df79`、v0.5.208。Phase 0）：Task・Check・Guard・Judge・Run Trust・Authority・改変検出に相当する機構は既存にあり、新しい有料評価とHurdleの導入は不要と判断（ownerの受入れ待ち）。不足は1件で、`verdictOf`が`not-judged`のとき既知の違反の`checks`を出さないこと（合成データで確認）。モデルの実行なし、0 USD |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
 | [engineering-judgment](engineering-judgment/) | `engineering-judgment`・`estimate-and-scope`を取り込み、評価して配布した |
 | [shared-harness](shared-harness/) | 評価記録ではなく、共通の測定の仕組み |
