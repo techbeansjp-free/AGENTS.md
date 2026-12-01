@@ -126,7 +126,8 @@
     "skills/warranty-scope/references/check-items.md",
     "v05/optional-skills/model-deliberation/SKILL.md",
     "v05/optional-skills/model-deliberation/agents/openai.yaml",
-    "skills/asc/references/host-session.md"
+    "skills/asc/references/host-session.md",
+    "skills/project-foundation/references/ui-dependencies.md"
   ],
   "scripts": {
     "prepack": "node scripts/check-package-inventory.mjs",
@@ -154,5 +155,5 @@
     "type": "git",
     "url": "git+https://github.com/techbeansjp-free/AGENTS.md.git"
   },
-  "qualityContractVersion": 31
+  "qualityContractVersion": 32
 }
