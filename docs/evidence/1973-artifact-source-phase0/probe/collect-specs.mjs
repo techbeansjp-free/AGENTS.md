@@ -41,7 +41,7 @@ for(const file of files){
    return;
   }
   if(fence)return;
-  if(line.trim().startsWith('|')&&/^\|?\s*:?-{3,}/.test(lines[index+1]?.trim()??''))headers.push(cells(line).join('/'));
+  if(line.trim().startsWith('|')&&/^\|?\s*:?-{3,}/.test(lines[index+1]?.trim()??''))headers.push(cells(line).join(' | '));
   if(/生成|自動|generat/i.test(line))generation.push(index+1);
  });
  const prefixes=[...new Set([...text.matchAll(/\b([A-Z]{2,5})-(?:\d{3}|XXX|\.\.\.|\{)/g)].map(match=>match[1]))].sort();
