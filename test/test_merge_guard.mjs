@@ -80,7 +80,7 @@ test('commands that are not a merge never call gh',t=>{
  for(const command of ['git status','gh pr view 7 --json mergeable,mergedAt','grep -n "gh pr merge" skills/asc/SKILL.md',"rg 'pulls/7/merge' docs",'git merge --ff-only origin/main','gh pr merge 7 --disable-auto',"cat > body.md <<'EOF'\ngh pr merge 7 --admin\nEOF",'echo done # gh pr merge 7'])
   assert.equal(hook(f,pre(command,f.dir)),null,command);
  // Text about merging passed to gh as a body (the usual heredoc form) is data, not a merge.
- for(const command of ["gh pr create --title x --body \"$(cat <<'EOF'\nmerge後の同期を行う\ngh pr mergeの前に確かめる\nEOF\n)\"","gh pr comment 7 --body 'run gh pr merge later'","git commit -m 'docs: gh pr merge guard'"])
+ for(const command of ["gh pr create --title x --body \"$(cat <<'EOF'\nmerge後の同期を行う\ngh pr mergeの前に確かめる\nEOF\n)\"","gh pr comment 7 --body 'run gh pr merge later'","gh pr create --title t --body-file - <<'EOF'\n- `gh pr merge 7 --merge` first\nEOF","git commit -m 'docs: gh pr merge guard'"])
   assert.equal(hook(f,pre(command,f.dir)),null,command);
  assert.equal(f.calls().length,0);
  assert.equal(hook(f,{hook_event_name:'PreToolUse',tool_name:'Read',tool_input:{file_path:'/x'}}),null);
@@ -133,6 +133,13 @@ test('merge spellings whose target or flags cannot be checked are denied without
   'M=merge; gh pr $M 7 --merge':/expansion/,
   'gh api graphql -f query=\'mutation{enqueuePullRequest(input:{pullRequestId:"PR_x"}){clientMutationId}}\'':/gh api/,
   'gh api graphql -F query=@m.graphql':/from a file/,
+  'gh api graphql --input=m.json':/from a file/,
+  'gh api graphql -Fquery=@m.graphql':/from a file/,
+  'gh api graphql -f query="$(cat m.graphql)"':/from a file/,
+  'OUT=$(gh pr merge 7 --merge --admin)':/command substitution/,
+  'X=`gh pr merge 7 --merge`':/command substitution/,
+  'gh pr create --title t --body "$(cat <<EOF\n- `gh pr merge 7 --merge` first\nEOF\n)"':/command substitution/,
+  'gh pr create --title t --body-file - <<EOF\n- `gh pr merge 7 --merge` first\nEOF':/unquoted heredoc/,
   'node -e "require(\'child_process\').execSync(\'gh pr merge 7\')"':/through `node`/,
  };
  for(const [command,expected] of Object.entries(cases)){

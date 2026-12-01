@@ -759,7 +759,7 @@ Claude Code（`.claude/settings.json`、個人だけなら`.claude/settings.loca
 
 既存の`hooks`がある場合は各配列へ追加し、他の設定を消さない。`timeout`は、hookの内部の打切り（約20秒）より長くする。Claude Codeは、時間切れや終了コード1のhookを止めずに命令を通すためである。登録は任意で、`project-assets`は利用者のHost設定を書き換えない。
 
-登録の前後に、命令を実行せずに確かめられる：
+登録の前後に、命令を実行せずに確かめられる（登録した後は、Claude CodeのBashからではなく利用者の端末で実行する。Bashから実行すると、この命令自体が`node`を通したmergeとして止まる）：
 
 ```sh
 printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"gh pr merge 1 --merge"},"cwd":"'"$PWD"'"}' | node .agent-skill-chain/bin/asc.mjs merge-guard --hook
@@ -768,7 +768,7 @@ printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"c
 限界：
 
 - 守るのは日常の確認漏れで、安全の境界ではない。境界は、branch protectionとHostの権限設定のままである。
-- 前の命令で定義したshell関数・別名、`node -e`等のscriptの中のmerge、mergeを含まない名前の`gh` aliasは見分けられない。
+- 前の命令で定義したshell関数・別名、前の命令で書いたscriptの実行、`git`の別名（`git -c alias.x='!…'`）、mergeを含まない名前の`gh` aliasは見分けられない。
 - `git push`でマージ先へ直接書き込む操作は対象外である（branch protectionと権限設定で防ぐ）。
 - 取消しの定型行の検索は行わない。「常に許可」でのmergeかを、hookは知ることができないためである。
 - 必須CIの成功は確かめない。GitHubのbranch protectionが強制する。

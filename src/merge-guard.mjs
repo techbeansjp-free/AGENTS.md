@@ -35,7 +35,7 @@ const NAME=/^[A-Za-z0-9_.-]{1,100}$/;
  * an expansion ($VAR, $(...), backquotes, globs are not expanded here), so it cannot be read from the text.
  */
 export function splitCommands(text){
- const segments=[];let words=[],word=null,dynamic=false,raw='',i=0,dropNext=false;const heredocs=[];
+ const segments=[],bodies=[];let words=[],word=null,dynamic=false,raw='',i=0,dropNext=false;const heredocs=[];
  const endWord=()=>{if(word!==null){if(dropNext)dropNext=false;else words.push({text:word,dynamic});}word=null;dynamic=false;};
  const endSegment=()=>{endWord();if(words.length)segments.push({words,raw:raw.trim()});words=[];raw='';dropNext=false;};
  const add=(c)=>{word=(word??'')+c;};
@@ -65,14 +65,16 @@ export function splitCommands(text){
    endSegment();i++;
    // Skip each pending heredoc body up to its delimiter line.
    for(const h of heredocs.splice(0)){
-    while(i<text.length){const nl=text.indexOf('\n',i),line=text.slice(i,nl<0?text.length:nl);i=nl<0?text.length:nl+1;if((h.strip?line.replace(/^\t+/,''):line)===h.delimiter)break;}
+    const from=i;let to=text.length;
+    while(i<text.length){const nl=text.indexOf('\n',i),line=text.slice(i,nl<0?text.length:nl),at=i;i=nl<0?text.length:nl+1;if((h.strip?line.replace(/^\t+/,''):line)===h.delimiter){to=at;break;}}
+    if(h.expands)bodies.push(text.slice(from,to));
    }
    continue;
   }
   if(c==='<'&&text[i+1]==='<'&&text[i+2]!=='<'){
    endWord();let j=i+2;const strip=text[j]==='-';if(strip)j++;while(text[j]===' '||text[j]==='\t')j++;
    let k=j;while(k<text.length&&!/[\s;&|<>()]/.test(text[k]))k++;
-   heredocs.push({delimiter:text.slice(j,k).replace(/["'\\]/g,''),strip});raw+=text.slice(i,k);i=k;continue;
+   heredocs.push({delimiter:text.slice(j,k).replace(/["'\\]/g,''),strip,expands:!/["'\\]/.test(text.slice(j,k))});raw+=text.slice(i,k);i=k;continue;
   }
   if(c==='<'||c==='>'){
    if(word!==null&&/^\d+$/.test(word)&&!dynamic){word=null;}
@@ -84,6 +86,8 @@ export function splitCommands(text){
   add(c);raw+=c;i++;
  }
  endSegment();
+ // Bodies of unquoted heredocs: the shell runs the $(...) and backquotes in them.
+ segments.expandedHeredocs=bodies;
  return segments;
 }
 
@@ -115,6 +119,7 @@ export function classifyCommand(command,depth=0){
  if(depth>8)return {kind:'deny',reason:'The command nests substitutions too deeply to check.'};
  const text=String(command??''),segments=splitCommands(text);
  const merges=[],anyMerge=mentionsMerge(text);
+ if(segments.expandedHeredocs.some(body=>substitutions(body).some(inner=>classifyCommand(inner,depth+1).kind!=='none')))return {kind:'deny',reason:'A merge inside a command substitution in an unquoted heredoc cannot be checked. Quote the delimiter (<<\'EOF\') or run `gh pr merge` directly.'};
  for(const s of segments){
   // Assignments and shell keywords may alternate before the command (`! X=1 gh ...`, `if Y=2 gh ...`).
   const assignments=[];let k=0;
@@ -123,9 +128,9 @@ export function classifyCommand(command,depth=0){
    while(k<s.words.length&&/^[A-Za-z_][A-Za-z0-9_]*=/.test(s.words[k].text)){assignments.push(s.words[k]);k++;moved=true;}
    while(k<s.words.length&&!s.words[k].dynamic&&KEYWORDS.has(s.words[k].text)){k++;moved=true;}
   }
+  if(s.words.some(w=>w.dynamic&&/\$\(|`/.test(w.text)&&substitutions(w.text).some(inner=>classifyCommand(inner,depth+1).kind!=='none')))return {kind:'deny',reason:'A merge inside a command substitution ($(...) or backquotes) cannot be checked. Run `gh pr merge` directly as its own Bash command.'};
   const rest=s.words.slice(k);if(!rest.length)continue;
   const first=path.basename(rest[0].text),texts=rest.map(w=>w.text),segMerge=mentionsMerge(s.raw);
-  if(s.words.some(w=>w.dynamic&&/\$\(|`/.test(w.text)&&mentionsMerge(w.text)&&substitutions(w.text).some(inner=>classifyCommand(inner,depth+1).kind!=='none')))return {kind:'deny',reason:'A merge inside a command substitution ($(...) or backquotes) cannot be checked. Run `gh pr merge` directly as its own Bash command.'};
   if(rest[0].dynamic&&(segMerge||/\bmerge\b/.test(s.raw)))return {kind:'deny',reason:'The command name is an expansion, so a merge in it cannot be checked. Write `gh pr merge` literally.'};
   if(SHELLS.has(first)){if(segMerge||anyMerge)return {kind:'deny',reason:`A merge run through \`${first}\` cannot be checked. Run \`gh pr merge <PR> --merge --match-head-commit <full HEAD>\` directly as its own Bash command.`};continue;}
   if(first!=='gh'){
@@ -137,7 +142,7 @@ export function classifyCommand(command,depth=0){
   if(ghWords.some(w=>w.dynamic&&(w.text===top||w.text===sub)))return {kind:'deny',reason:'The gh command is written with an expansion ($VAR), so the check cannot tell whether it merges. Write it literally.'};
   if(top==='api'){
    if(texts.some(t=>MERGE_API.test(t)))return {kind:'deny',reason:'Merging (or reading the merge endpoint) through `gh api` is not checked. Use `gh pr merge <PR> --merge --match-head-commit <full HEAD>`; to see whether a PR is merged, use `gh pr view <PR> --json state,mergedAt`.'};
-   if(sub==='graphql'&&texts.some(t=>/^(query=)?@/.test(t)||t==='--input'))return {kind:'deny',reason:'A GraphQL request read from a file cannot be checked for a merge. Write the query inline.'};
+   if(sub==='graphql'&&(rest.some(w=>w.dynamic)||texts.some(t=>/(^|=)@/.test(t)||t.startsWith('--input'))))return {kind:'deny',reason:'A GraphQL request read from a file cannot be checked for a merge. Write the query inline.'};
    continue;
   }
   if(top===undefined||!GH_COMMANDS.has(top)||top==='alias'){if(/\bmerge\b/.test(s.raw))return {kind:'deny',reason:'A gh alias or extension that mentions merge cannot be checked. Use `gh pr merge` itself.'};continue;}
