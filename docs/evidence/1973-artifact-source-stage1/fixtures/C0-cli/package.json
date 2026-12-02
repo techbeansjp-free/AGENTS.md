@@ -1,0 +1,8 @@
+{
+  "name": "fixture-c0-cli",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "c0-count": "./bin/count.mjs"
+  }
+}
