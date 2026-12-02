@@ -13,6 +13,6 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。own
 
 ## 状態
 
-計画・設定・層1の道具を、モデルを呼ぶ前に固定した（固定のcommitは[config/README.md](config/README.md)）。層1の事前検証は18/18一致。dry runは合格。
+計画・設定・層1の道具を、モデルを呼ぶ前に固定した（計画のcommit `5a917971`、共通の仕組みの固定の記録は[config/results/fixation.json](config/results/fixation.json)、[config/README.md](config/README.md)）。層1の事前検証は18/18一致。dry runは合格。
 
 測定（probeと24試行）は未実施。共通の仕組みのprobeの目印のfile（実HOMEとrepositoryに置く乱数のfile）は、`config/results/probe-approval.json`にownerの承認の記録を要る。ownerの決定（comment 7328562538）に目印のfileを名指しする文が無いので、担当は記録を書かずに止めた（進行役への報告）。

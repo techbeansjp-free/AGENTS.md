@@ -14,7 +14,7 @@
 
 ## 固定
 
-固定の記録：未作成（このfileに`fixedAtCommit`を書く）。
+固定の記録：`fixedAtCommit` `5a9179716add5775c4752b1329f8be65792eeb29`（[results/fixation.json](results/fixation.json)、46 file、台帳id `79ed55f3-d6d7-41ec-873b-c3dea41b40a1`、2026-12-02T00:08:23Z）。層1の道具とimageは[layer1.json](layer1.json)（固定の対象）で固定し、固定した状態の事前検証は18/18一致（[results/calibration.json](results/calibration.json)）。
 
 ## 手順（固定から）
 
