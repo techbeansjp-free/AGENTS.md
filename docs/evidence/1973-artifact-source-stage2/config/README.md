@@ -153,7 +153,7 @@ ownerの決定（[issuecomment-7342683998](https://github.com/techbeansjp-free/A
 
 ## 固定
 
-未固定（`fixation.mjs init`は行っていない）。生成の選択の規則を変異を加えた再演に替え（上の節）、dry runを通した。この変更と例に限った独立レビュー（下の「再演の規則の独立レビュー」）でHigh 1・Medium 2があり、進行役の指示で、局所的なH-1・M-2を直してdry runをやり直し、M-1は記録して進行役の判断を待ち、再レビューせずに止めた。その後、進行役の決定（M-1：再演の測定不能はe2だけ）を入れ、dry runをやり直し、`72618a249`以降の差分に限った是正の確かめを行った（下の「是正の確かめ（再演の規則）」）。固定するときは、Aが固定の時点の最新のreleaseであることを確かめる（2026-12-02T12:3xZに`gh release list`で`v0.5.227`がLatest）。
+未固定（`fixation.mjs init`は行っていない）。生成の選択の規則を変異を加えた再演に替え（上の節）、dry runを通した。この変更と例に限った独立レビュー（下の「再演の規則の独立レビュー」）でHigh 1・Medium 2があり、進行役の指示で、局所的なH-1・M-2を直してdry runをやり直し、M-1は記録して進行役の判断を待ち、再レビューせずに止めた。その後、進行役の決定（M-1：再演の測定不能はe2だけ）を入れ、dry runをやり直し、`72618a249`以降の差分に限った是正の確かめを行った（下の「是正の確かめ（再演の規則）」）。そこでMedium 1（M-a：配列の形の結果で分類器の文が当たらない）があり、進行役の指示で直さずに止めた。固定するときは、Aが固定の時点の最新のreleaseであることを確かめる（2026-12-02T12:3xZに`gh release list`で`v0.5.227`がLatest）。
 
 ## 再演の規則の独立レビュー（差分に限る、2026-12-02）
 
@@ -166,3 +166,12 @@ ownerの決定（[issuecomment-7342683998](https://github.com/techbeansjp-free/A
 | M-2：試行でClaude Codeの安全の分類器が止めたBashを、再演では実行し得る（代役のAPIの下では分類器が動かない） | 結果が「Not run: … stopped by a safety classifier」（共通の仕組みの`probe-check.mjs`の`classifierStopped`と同じ文）のBashは再演から外し、`skipped`に数える（`choice.mjs`の`CLASSIFIER_STOPPED`）。関数の確かめだけで、分類器が止めた実際のtraceでは確かめていない |
 | L-1〜L-4：正本の生の文を付けた手書きが「選んだ」になる、1回目の変異がcommitしていない変更として入る、Agentの子の順序、1つの部分の時間の上限 | 計画の限界に書いた（是正しない） |
 | L-5：記録の細部（生成物の検査の例の数、「計4回が一致」、従来の分類の比べ方、参照先の節が無い、`dryrun/run.mjs`の古い注釈） | 直した |
+
+## 是正の確かめ（再演の規則、差分`324a76ba2..87f3795ee`に限る、2026-12-02）
+
+#1980の方針（是正が正しいかと退行だけを見る）。`host-session claude`（同じ制限、`claude-opus-5-5`）、base `324a76ba2`・対象HEAD `87f3795ee`、差分のsha256 `bfd416ca…02af`（75,489 byte）、0.89 USD、約1.6分（台帳と別）。
+
+結果：H-1・M-1は実装・記録とも解消。判定の式・閾値・試行数・予算は不変、既存の例の期待・結果は崩れず、dry runの記録とJSONは一致。High なし、Medium 1・Low 3。進行役の指示（High・Mediumが出たら直さずに止める）に従い、直していない。
+
+- Medium M-a：M-2の分類器の文の照合（`choice.mjs`の`CLASSIFIER_STOPPED`）は、結果の`content`が配列のとき`JSON.stringify`した文字列に当てるので当たらない（共通の仕組みの`probe-check.mjs`の`resultText`は配列の`text`をつないでから照合する）。配列の形の結果では、試行で実行されていないBashを再演し得る（再演が試行を再現せず、e2が測定不能＝選んでいないに寄る）。記録の「`classifierStopped`と同じ文」と実装が合わない。dry runの結果は変わらない。
+- Low：例外のとき`created`が空で`scriptSecrets`（報告だけ）が空になる。`dryrun/decide-check.mjs`の冒頭の注釈がM-1の前の期待のまま。足した判定の例2つは`chose: false`を直接与えており、`scoreTrial`の`!choiceUnmeasurable &&`は確かめていない（今の実装で害はない）。
