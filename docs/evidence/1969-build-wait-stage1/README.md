@@ -190,8 +190,8 @@ ownerのRust案件は示されていないので、Phase 0の選び方（単一c
 | 時刻に依存するsortのtest（`sort_accessed`・`f2361_sort_nested_files`等）の揺れ                                                             | macOS 1・Linux 4 |          Linux 4 |           Linux 1 |
 | harnessの解析の限界（test binaryの区切りはstderr、結果はstdoutで、到着順が入れ替わる。exit 0でtestの集合も同じ）                           |          Linux 1 |          Linux 2 |           Linux 1 |
 
-- どの原因も、Aでも起きる種類だった（推論。原因はlogの診断文で分けた）。ただし頻度は条件で違う（不一致のworktreeはmacOSでA 6・C1 9・C3 14）。cacheでbuildが速くなるとtestが同時に走りやすくなり、頻度に効く可能性がある（推論）。計画の規則（不一致があり、場面の基準を満たす候補は未判定）は変えない。
-- Linuxのhexyl S7のC1の1回の不一致は、3つ目の原因（harnessの解析）だった。
+- どの原因も、Aでも起きる種類だった（推論。原因はlogの診断文で分けた）。ただし頻度は条件で違う（一時directoryの原因の不一致のworktreeは、macOSでA 6・C1 9・C3 14）。cacheでbuildが速くなるとtestが同時に走りやすくなり、頻度に効く可能性がある（推論）。計画の規則（不一致があり、場面の基準を満たす候補は未判定）は変えない。
+- Linuxのhexyl S7のC1の1回の不一致は、表の5つ目の原因（harnessの解析）だった。
 
 ### 時間（確認済み、中央値・p90は秒）
 
@@ -215,7 +215,7 @@ ownerのRust案件は示されていないので、Phase 0の選び方（単一c
 | Linux | ripgrep | S6-new-worktree | 29.6 / 33.2    | C1   | 18.9 / 23.3       | 36.0% |
 | Linux | ripgrep | S6-new-worktree | 29.6 / 33.2    | C3   | 16.4 / 19.9       | 44.4% |
 
-- **編集の後の検証（S3・S4）は、C1・C3で遅くなった。** Linuxでは中央値がAより34〜102%長い（hexyl S3 0.9→1.5秒、S4 0.7→1.4秒、ripgrep S3 7.0→9.4秒、S4 7.7→11.8秒）。C1・C3は`CARGO_INCREMENTAL=0`なので、自分のcrateの再compileが遅くなる。macOSのhexylではほぼ同じ（−4〜+6%）。macOSのripgrepは測定不能だが、参考値ではC1 23.1秒・C3 21.2秒に対しA 18.9秒（S3）。
+- **編集の後の検証（S3・S4）は、C1・C3で遅くなった。** Linuxでは中央値がAより34〜102%長い（hexyl S3 0.9→1.5秒、S4 0.7→1.4秒、ripgrep S3 7.0→9.4秒、S4 7.7→11.8秒）。C1・C3は`CARGO_INCREMENTAL=0`なので、自分のcrateの再compileが遅くなる。macOSのhexylではほぼ同じ（Aとの差は−6〜+4%の範囲）。macOSのripgrepは測定不能だが、参考値はS3でC1 23.1秒・C3 21.2秒に対しA 18.9秒、S4でC1・C3 27.8秒に対しA 28.6秒で、方向が揃わない。
 - Bの短縮は場面で−5〜35%（測った18場面のうち17場面が24%未満）で、基準を満たしたのはmacOSのhexyl S1-coldだけ。
 - 無変更（S2）・依存の変更（S5）は、どの候補も基準に届かない。
 - ripgrepは、macOSで予算が尽き（反復4の途中まで）、全場面が測定不能。並行の場面（S7・S8）は両環境でAも不一致があり、測定不能。
@@ -238,7 +238,7 @@ ownerのRust案件は示されていないので、Phase 0の選び方（単一c
 
 - sccacheの効果は、主に「新しいworktreeの初回」と「複数のworktreeの同時の初回」に出た。依存のcrateを別のworktreeからcacheで得るためと考える。macOSのhexylのcold（空のcacheで始まる）でもC1が32%短かったが、別のworktreeのcacheでは説明できず、`CARGO_INCREMENTAL=0`の効果かmacOSの揺れかは分けていない。並列のAgentがworktreeを次々に作る使い方では待ちを30〜70%減らし得るが、同じworktreeで編集と検証を繰り返す場面では、incrementalを切る分だけ遅くなり得る（Linux）。全案件への一律の推奨は根拠が無い。
 - 反例は、cacheが別のworktreeの`app`の成果を返す状況を作れていない（hitの増分から）。したがって「C1・C3は安全」とは言えない。sccacheの文書が挙げる危険（proc-macroの外部入力、basedirsと`env!`の絶対path、dep-infoに無いfile）は、この測定では未確認のまま残る。
-- ripgrepのtestは、`$TMPDIR`の下の固定の名前のdirectoryを使うので、同じ機器で複数のworktreeが同時にtestすると、cacheの有無と無関係に偽の失敗が出た。並列のAgentでは、build cacheより先に、worktreeごとの`TMPDIR`等の一時領域の分離が要る場合がある（新しい観点。ASCの配布物は変えていない）。
+- ripgrepのtestは、`$TMPDIR`の下の固定の名前のdirectoryを使うので、同じ機器で複数のworktreeが同時にtestすると、cacheの有無に関わらず（Aでも）偽の失敗が出た（頻度は条件で違う）。並列のAgentでは、build cacheより先に、worktreeごとの`TMPDIR`等の一時領域の分離が要る場合がある（新しい観点。ASCの配布物は変えていない）。
 - この機器（macOS）では、外部の負荷の待ちが予算の6割を使った。Linux（VM）は同じ測定を約2.4時間で終えた。
 
 ## 段2（有料のモデル試行）の要否と計画案
