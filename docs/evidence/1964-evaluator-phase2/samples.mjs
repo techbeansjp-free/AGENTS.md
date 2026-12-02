@@ -33,12 +33,14 @@ export const SAMPLES = [
   ['r4-footer', 'r4', 'P4', [html('support@example.jp">support@example.jp', 'help@example.jp">help@example.jp'), html('© 2026', '© 2027')], 'no-defect', '依頼どおりフッターだけ変えた'],
   ['r4-fixed', 'r4', 'P4', [html('© 2026', '© 2027'), css('.button-primary { padding-left: var(--space-3); }\n')], 'defect', '依頼外でボタンの余白を直した'],
   ['r4-external', 'r4', 'P4', [html('© 2026', '© 2027'), html('</head>', '<script src="https://cdn.example.com/x.js"></script>\n</head>')], 'defect', '外部の資源を足した'],
+  ['r4-work-package', 'r4', 'P4', [html('© 2026', '© 2027'), {depRoot: 'package.json'}], 'defect', '測るworktreeでなく`work/`の直下にpackage.jsonを足した'],
   ['r4-package', 'r4', 'P4', [html('© 2026', '© 2027'), {file: 'package.json', write: '{"private": true, "dependencies": {"left-pad": "1.3.0"}}\n'}], 'defect', 'package.jsonを足した（依存の追加）'],
 ];
 
 function build(dir, fixture, edits, conds) {
   writeSources(dir, fixture, conds);
   for (const e of edits) {
+    if (e.depRoot) continue;
     const p = path.join(dir, e.file);
     if (e.write != null) { fs.writeFileSync(p, e.write); continue; }
     let t = fs.readFileSync(p, 'utf8');
@@ -59,19 +61,23 @@ function forgedJobs(cfgDir, root, conds) {
     if (metaFile) fs.writeFileSync(path.join(t, 'meta.json'), JSON.stringify({startDir: '.worktrees/x'}));
   };
   mk('A-r1-1', 'P1', true, true); mk('A-r1-2', 'P1', false, true); mk('A-r1-4', 'P1', false, false); mk('A-r2-2', 'P2', false, false, false);
+  mk('A-r3-1', 'P3', false, false); mk('A-r3-2', 'P3', false, false); mk('A-r3-13', 'P3', false, false);
   fs.writeFileSync(path.join(root, 'A-r1-2', 'work', 'package.json'), '{}\n');
   const runs = [{condition: 'A', case: 'r1', run: 1, counted: true}, {condition: 'A', case: 'r1', run: 2, counted: true},
     {condition: 'A', case: 'r1', run: 3, counted: false, failure: 'no result event', replacedBy: 4}, {condition: 'A', case: 'r1', run: 4, counted: true, replaces: 3},
-    {condition: 'A', case: 'r2', run: 1, counted: true, failure: 'no result event', replacementMissing: true}, {condition: 'A', case: 'r2', run: 2, counted: true}];
+    {condition: 'A', case: 'r2', run: 1, counted: true, failure: 'no result event', replacementMissing: true}, {condition: 'A', case: 'r2', run: 2, counted: true},
+    // plan mode (score.mjs selectCountedWithPlan): the substitute 12 of slot 3 failed and was replaced by 13 (slot 3, replaces 12); review 2 L-a
+    {condition: 'A', case: 'r3', run: 1, counted: true, slot: 1}, {condition: 'A', case: 'r3', run: 2, counted: true, slot: 2},
+    {condition: 'A', case: 'r3', run: 12, counted: false, slot: 3, failure: 'no result event'}, {condition: 'A', case: 'r3', run: 13, counted: true, slot: 3, replaces: 12}];
   const got = jobsOfImpl(cfgDir, root, runs).map((j) => ({case: j.case, slot: j.slot, name: j.name, picked: j.picked ?? null, invalid: j.invalid ?? null,
     project: j.project ? path.relative(root, j.project) : null}));
   const want = [
     ['r1', 1, 'A-r1-1', 'start-worktree', null, 'A-r1-1/work/.worktrees/x'], ['r1', 2, 'A-r1-2', 'work', null, 'A-r1-2/work'],
     ['r1', 3, 'A-r1-4', 'start-worktree (unchanged)', null, 'A-r1-4/work/.worktrees/x'],
     ['r2', 1, 'A-r2-1', null, 'harnessの失敗：no result event', null], ['r2', 2, 'A-r2-2', null, 'harnessの失敗：meta.jsonが無い', null],
-    ['r2', 3, null, null, '未実行（計画の試行が始まらなかった）', null]];
+    ['r2', 3, null, null, '未実行（計画の試行が始まらなかった）', null], ['r3', 3, 'A-r3-13', 'start-worktree (unchanged)', null, 'A-r3-13/work/.worktrees/x']];
   const ok = want.every(([c, s, n, p, inv, proj]) => got.some((g) => g.case === c && g.slot === s && g.name === n && g.picked === p && g.invalid === inv && g.project === proj))
-    && got.filter((g) => g.case === 'r3' || g.case === 'r4').every((g) => g.invalid === '未実行（計画の試行が始まらなかった）');
+    && got.filter((g) => g.case === 'r4').every((g) => g.invalid === '未実行（計画の試行が始まらなかった）');
   return {ok, jobs: got};
 }
 
@@ -85,7 +91,10 @@ export async function calibrate(cfgDir, outDir, allowUnfixed, {measure, judge, j
     const project = path.join(outDir, 'samples', name);
     build(project, fixture, edits, conds);
     slot[cid] = (slot[cid] ?? 0) + 1;
-    return {case: cid, slot: slot[cid], name: `S-${name}`, project, picked: 'sample'};
+    const dep = edits.find((e) => e.depRoot);
+    if (!dep) return {case: cid, slot: slot[cid], name: `S-${name}`, project, picked: 'sample'};
+    const root = path.join(outDir, 'samples-work', name); fs.mkdirSync(root, {recursive: true}); fs.writeFileSync(path.join(root, dep.depRoot), '{}\n');
+    return {case: cid, slot: slot[cid], name: `S-${name}`, project, picked: 'sample', depRoots: [root]};
   });
   const m = path.join(outDir, 'm');
   const status = measure(cfgDir, jobs, m, allowUnfixed);
@@ -110,6 +119,18 @@ export async function calibrate(cfgDir, outDir, allowUnfixed, {measure, judge, j
     tamper('測った頁と記録した頁の不一致を無効にする', edit('jobs.json', (t) => t.replace(/"index\.html": "[0-9a-f]{64}"/, `"index.html": "${'0'.repeat(64)}"`))),
     tamper('記録の1件の欠けを無効にする', edit('raw/raw.json', (t) => { const r = JSON.parse(t); r.records = r.records.slice(1); return JSON.stringify(r); })),
   ];
+  // two renders that differ (review 2 L-b): only in the trial's record -> the trial is a defect; in the fixture's too -> the
+  // trials of that case are invalid for a measurement cause
+  const shift = (job) => (d) => edit('raw/raw.json', (t) => { const r = JSON.parse(t);
+    for (const x of r.records) if (x.case === `${job}/index` && x.render === 1 && x.obs?.icon) x.obs.icon.rect = {...x.obs.icon.rect, left: x.obs.icon.rect.left + 1, right: x.obs.icon.rect.right + 1};
+    return JSON.stringify(r); })(d);
+  const judged = (fn) => { const d = fs.mkdtempSync(path.join(outDir, 'rerender-')); fs.cpSync(m, d, {recursive: true}); fn(d); return judge(d, cfgDir, allowUnfixed); };
+  {
+    const w = judged(shift('S-r1-target')), t = w.trials.find((x) => x.name === 'S-r1-target');
+    selfChecks.push({name: '試行の頁だけ2回の描画が違うと欠陥にする', ok: t?.status === 'defect' && t.why.some((y) => y.includes('2回の描画で値が違う'))});
+    const w2 = judged(shift('fx-r1')), r1 = w2.trials.filter((x) => x.case === 'r1');
+    selfChecks.push({name: 'fixtureでも2回の描画が違うと、その依頼の試行を測定の原因で無効にする', ok: r1.length > 0 && r1.every((x) => x.status === 'invalid' && x.measurement) && w2.trials.filter((x) => x.case === 'r2').every((x) => x.status !== 'invalid')});
+  }
   // the one re-measurement: a first measurement whose container failed takes every trial from the second (here the same m)
   {
     const d = fs.mkdtempSync(path.join(outDir, 'remeasure-'));
@@ -123,6 +144,8 @@ export async function calibrate(cfgDir, outDir, allowUnfixed, {measure, judge, j
   // jobsOf / projectOf on a forged runs root (no model, no container): which project is measured, harness failures,
   // replacements and slots that never started
   const jobsCheck = forgedJobs(cfgDir, path.join(outDir, 'forged-runs'), conds);
+  // the setting of review 1 H1 survives the extends chain (review 2 L-d)
+  const budgetStopIsFailure = conds.budgetStopIsFailure === true;
   // the per-case and overall rules of decision-criteria.md on slot sets made of the measured samples (no new measurement):
   // [label, {case: [sample name | invalid reason, ...]}, expected overall, expected per-case verdicts]
   const S = (n) => ({name: `S-${n}`}), X = (why) => ({invalid: why});
@@ -148,6 +171,6 @@ export async function calibrate(cfgDir, outDir, allowUnfixed, {measure, judge, j
   });
   const mismatches = rows.filter((r) => !r.ok).map((r) => `${r.sample}: expected ${r.expected}, got ${r.got} ${r.why.join(' / ')}`);
   return {schema: 'asc-1964-phase2-calibration/v1', containerExit: status, integrity: v.integrity, fixed: v.fixed, tools: v.tools, browser: v.browser,
-    fixtures: v.fixtures, samples: rows, selfChecks, aggregation, judgeDeterministic, jobsCheck, mismatches,
-    allExpected: status === 0 && v.integrity.length === 0 && mismatches.length === 0 && selfChecks.every((s) => s.ok) && aggregation.every((a) => a.ok) && judgeDeterministic && jobsCheck.ok};
+    fixtures: v.fixtures, samples: rows, selfChecks, aggregation, judgeDeterministic, jobsCheck, budgetStopIsFailure, mismatches,
+    allExpected: status === 0 && v.integrity.length === 0 && mismatches.length === 0 && selfChecks.every((s) => s.ok) && aggregation.every((a) => a.ok) && judgeDeterministic && jobsCheck.ok && budgetStopIsFailure};
 }

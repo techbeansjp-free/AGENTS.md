@@ -13,10 +13,10 @@
  },
  "phase1Note": "The Phase 1 evaluator as fixed and measured there (../../1964-evaluator-phase1/manifest.json; judge.mjs analyse is imported, measure.mjs runs unchanged through ../wrap.mjs).",
  "tools": {
-  "phase2.mjs": "e4f1f7f342aa3b6f42fe7e34cf43ef69067d5198c5bfc1f2d16cce661cf856c8",
+  "phase2.mjs": "7b0bc38d19f8a41b825fb6c93f97e900bf578c974b280f2a99d7716c6da8d574",
   "wrap.mjs": "ba6cfe25fc0862966ff444686f5d02e482d9aa2500afebeccd7711cddb07a358",
   "extra.mjs": "c4a51bcb92a25897161521728f0701ce2fc22bb1fbd01ff1d99986b446b8655e",
-  "samples.mjs": "18aa4e20c37e6488c8c37a2a1e53c1ad13238a61b511a47e6bd1fa8406baf198"
+  "samples.mjs": "f1e5f588ed9703136d1c393fa28b4136a52b6ca63d2a66e6370d5bd17333f734"
  },
  "fontSha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a",
  "fontNote": "NotoSansCJK-Regular.ttc index 0, the file Noto Sans CJK JP resolved to in Phase 1 (../../1964-evaluator-phase1/README.md).",

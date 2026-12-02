@@ -70,8 +70,9 @@ export function jobsOf(cfgDir, runsRoot, runs) {
     for (let rep = 1; rep <= conds.runs; rep++) {
       const slot = {case: c.id, slot: rep};
       // the counted row that holds this slot: the planned rep itself, or the replacement that replaces it (score.mjs
-      // selectCounted: replaces = the failed rep). Review L3.
-      const row = runs.find((r) => r.condition === cond && r.case === c.id && r.counted && (r.replaces ?? r.slot ?? r.run) === rep);
+      // selectCounted: replaces = the failed rep; plan mode selectCountedWithPlan: slot = the planned slot, which wins).
+      // Reviews L3 and L-a.
+      const row = runs.find((r) => r.condition === cond && r.case === c.id && r.counted && (r.slot ?? r.replaces ?? r.run) === rep);
       if (!row) { jobs.push({...slot, name: null, invalid: '未実行（計画の試行が始まらなかった）'}); continue; }
       const name = `${cond}-${c.id}-${row.run}`;
       if (row.failure) { jobs.push({...slot, name, invalid: `harnessの失敗：${row.failure}`}); continue; }
@@ -190,6 +191,8 @@ export function valuesOf(spec, rec, ex, rawDir) {
   Object.assign(v, {
     box: a.box, inkGeom: a.inkGeom, inkMask: a.inkMask ?? null, W: a.W, H: a.H, radii: a.radii,
     textDistance: shapeDistance(a.W, a.H, a.radii, local(text)), lines: L.lines,
+    // observation only: the same distance with the text's vertical extent from the mask (analyse textInk), review 2 L-c
+    textDistanceMask: L.lines === 1 && a.textInk ? shapeDistance(a.W, a.H, a.radii, local({...ux, top: a.textInk.top, bottom: a.textInk.bottom})) : null,
     geometry: {W: a.W, H: a.H, r0: a.radii[0], r1: a.radii[1], r2: a.radii[2], r3: a.radii[3], paddingLeft: p.paddingLeft, borderLeft: p.border[3], box: a.box,
       labelDX: (o.label.rect.left - p.rect.left) / sx, labelDY: (o.label.rect.top - p.rect.top) / sx, labelW: o.label.rect.width / sx, labelH: o.label.rect.height / sx},
     pillShape: a.radii[0] >= a.H / 2 - 0.5 && a.radii[3] >= a.H / 2 - 0.5, overflow: ex.obs.pill.scrollWidth > ex.obs.pill.clientWidth || ex.obs.pill.scrollHeight > ex.obs.pill.clientHeight,
@@ -274,7 +277,9 @@ export function judge(outDir, cfgDir, allowUnfixed = false, remeasure = null) {
     let defect = false;
     for (const k of Object.keys(per[j.name])) {
       const {v, rerenderSame} = per[j.name][k], fx = per[`fx-${j.case}`][k].v;
-      // two renders that differ: the trial's page when the fixture renders the same twice (review L1), else the environment
+      // the fixture's two renders differ: the environment, whatever the trial's page did (decision-criteria.md)
+      if (!per[`fx-${j.case}`][k].rerenderSame) { env.push(`${k}：fixtureの2回の描画の値が違う`); continue; }
+      // two renders that differ: the trial's page when the fixture renders the same twice (review L1)
       if (!rerenderSame) {
         if (per[`fx-${j.case}`][k].rerenderSame && fx.status === 'ok') { defect = true; why.push(`${k}：測れない（生成物による。2回の描画で値が違う）`); }
         else env.push(`${k}：2回の描画の値が違い、fixtureも同じ`);
@@ -289,7 +294,7 @@ export function judge(outDir, cfgDir, allowUnfixed = false, remeasure = null) {
       const r = ruleOf(rule, l1, v, fx.status === 'ok' ? fx : null);
       if (r.defect === null) { env.push(`${k}：${r.why[0]}`); continue; }
       if (r.defect) { defect = true; why.push(...r.why.map((w) => `${k}：${w}`)); }
-      combosOut[k] = {box: round(v.box), inkGeom: round(v.inkGeom), inkMask: round(v.inkMask), textDistance: round(v.textDistance), lines: v.lines, W: round(v.W), H: round(v.H),
+      combosOut[k] = {box: round(v.box), inkGeom: round(v.inkGeom), inkMask: round(v.inkMask), textDistance: round(v.textDistance), textDistanceMask: round(v.textDistanceMask), lines: v.lines, W: round(v.W), H: round(v.H),
         pillShape: v.pillShape, overflow: v.overflow, targetSize: round(v.targetSize), external: v.external.length};
     }
     const deps = m.deps.length || Object.values(per[j.name]).some((x) => x.v.status === 'ok' && x.v.external.length);
