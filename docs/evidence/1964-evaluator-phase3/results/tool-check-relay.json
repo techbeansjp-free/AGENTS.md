@@ -1,6 +1,12 @@
 {
  "schema": "asc-1964-phase3-tool-check/v1",
  "transport": "relay",
+ "relay": {
+  "relaySha256": "f2bf0bc3c240613c20e44f4f2180a426b53622c7d7458817937d44e17225a9da",
+  "pageSha256": "d795df65dcad59701318a1ea952930709fb1ff9c33e6ef2a8e7a7d68e6d059cf",
+  "trials": "^V-r[1-4]-",
+  "source": "the start line of the relay log of this check (in the ledger directory, not committed), 2026-12-02T19:35:59Z; the same sha256 as config/layer1.json phase3 (added after the results review L5 of #1964 Phase 3)"
+ },
  "allOk": true,
  "rows": [
   {

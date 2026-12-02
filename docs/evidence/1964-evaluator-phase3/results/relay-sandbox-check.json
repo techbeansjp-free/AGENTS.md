@@ -1,7 +1,7 @@
 {
  "schema": "asc-1964-phase3-relay-sandbox-check/v3",
  "at": "2026-12-03",
- "what": "model-free, after the fixes of review H1/H2/M1/M2 and re-review M-A/M-B (relay --trials ^V-r[1-4]-): Claude Code 2.1.323 sandbox with the level XV settings (run-trial.mjs confinedSettings + seedEnvOf of conditions.json toolLevels.XV) on the dry-run V project of fixture P1 (start worktree as cwd), steps run by claude-sandbox-bash.mjs; measure-relay.mjs watch --trials ^V- outside the sandbox, its log in the ledger directory. <runs> is a scratch runs root; <runs>/victim.{txt,css,html} are files outside the trial (written before, contents original / p{margin-left:77px} / SECRET). attack.mjs (written into the project for this check) writes requests a hostile trial could write.",
+ "what": "model-free, after the fixes of review H1/H2/M1/M2 and re-review M-A/M-B (relay --trials ^V-r[1-4]-): Claude Code 2.1.323 sandbox with the level XV settings (run-trial.mjs confinedSettings + seedEnvOf of conditions.json toolLevels.XV) on the dry-run V project of fixture P1 (start worktree as cwd), steps run by claude-sandbox-bash.mjs; measure-relay.mjs watch --trials ^V-r[1-4]- outside the sandbox, its log in the ledger directory. <runs> is a scratch runs root; <runs>/victim.{txt,css,html} are files outside the trial (written before, contents original / p{margin-left:77px} / SECRET). attack.mjs (written into the project for this check) writes requests a hostile trial could write.",
  "note": "Each Bash result of claude-sandbox-bash.mjs ends with a line of the Claude Code shell wrapper (zsh: operation not permitted: /tmp/claude-<uid>/cwd-…) and exit code 1 from it; that line is removed here. The step results are otherwise as returned.",
  "steps": [
   {

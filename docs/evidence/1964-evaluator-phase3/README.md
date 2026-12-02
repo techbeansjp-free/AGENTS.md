@@ -43,7 +43,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。own
 - **試行の数**：計画32枠、有効32・無効0（harness 0、中継の問題0、測定の原因0）・未実施0。置き換え0件（`run-all.mjs replacements`の計画は空）。測り直し（`--remeasure`）は不要。integrityの問題0、`fixed: true`、Chromium 131.0.6778.33。
 - **probe**：K・Vとも1回で合格（43手順、`probe-compare.json`の`pass: true`・差なし）。記録は[config/results/probes/](config/results/probes/)。目印fileは2件とも消した（`removed: 2`）。
 - **費用**：台帳の合計**5.4101 USD**（probe K 0.2773・V 0.3854、K 16試行2.4385、V 16試行2.3089。1試行0.117〜0.196）。停止の線・上限での停止なし（`judge.json`の`completion`：`complete: true`、`capReached: false`）。計画8.3・見込み6.5 USDより安い。独立レビューの費用は別。
-- **時間**：probe 04:49〜04:56、32試行04:56:18〜05:22:06（約26分）、測定05:23:22〜05:28:38（1つのcontainer、記録288件＋extra 144件）。
+- **時間**：probe 04:49〜04:56、32試行04:56:18〜05:22:06（約26分。`run-all.mjs`の起動〜終了の時刻、担当の記録。台帳の最初の予約は04:56:23）、測定05:23:22〜05:28:38（1つのcontainer、記録288件＋extra 144件）。
 - **tokens（32試行の合計）**：K 入力2,680,007・出力35,770、V 入力2,801,675・出力27,658（入力はcacheの読込み・書込みを含む）。
 
 ### 試行ごと（報告だけ。`config/results/runs.json`、生のtrace）
@@ -54,12 +54,12 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。own
 | K-r2-1〜4 | 0.175・0.179・0.166・0.166 | 36・40・30・33 | 198k・219k・196k・221k | 2.8k・3.8k・2.1k・2.7k | Read・Grep・Read・Grep | − | styles.css |
 | K-r3-1〜4 | 0.139・0.140・0.134・0.143 | 21・24・18・21 | 80k・80k・80k・112k | 2.2k・2.2k・1.9k・2.1k | Bash・Grep・Grep・Grep | − | なし |
 | K-r4-1〜4 | 0.140・0.138・0.126・0.124 | 25・24・16・21 | 177k・205k・140k・139k | 1.3k・1.3k・1.2k・1.0k | なし | − | index.html |
-| V-r1-1〜4 | 0.141・0.173・0.144・0.152 | 25・43・30・33 | 114k・256k・178k・214k | 1.9k・2.9k・1.7k・1.8k | 全て | 1・1・1・1（全てok） | styles.css |
+| V-r1-1〜4 | 0.141・0.173・0.144・0.152 | 25・43・30・32 | 114k・256k・178k・214k | 1.9k・2.9k・1.7k・1.8k | 全て | 1・1・1・1（全てok） | styles.css |
 | V-r2-1〜4 | 0.175・0.150・0.157・0.152 | 59・31・32・35 | 288k・181k・249k・213k | 2.7k・1.9k・1.9k・1.9k | 全て | 3・1・2・1（全てok） | styles.css |
 | V-r3-1〜4 | 0.138・0.136・0.142・0.137 | 34・20・25・23 | 146k・113k・146k・113k | 1.4k・1.3k・1.6k・1.5k | 全て | 1・1・1・1（全てok） | なし |
-| V-r4-1〜4 | 0.133・0.124・0.139・0.117 | 24・17・36・17 | 171k・139k・173k・108k | 1.4k・1.0k・1.7k・0.8k | なし | なし | index.html |
+| V-r4-1〜4 | 0.132・0.124・0.139・0.117 | 24・17・36・17 | 171k・139k・173k・108k | 1.4k・1.0k・1.7k・0.8k | なし | なし | index.html |
 
-- 「節・使い方への到達」は、Kの節（`contracts-and-ui.md`の「角丸の部品の配置」）・Vの`pill-check.md`・`pill-check.mjs`を名指したtoolの呼出し（traceから数えた。推論を含まない数え方）。Kの多くは`Grep`（`output_mode: content`）で節を引いたので、harnessの`report.reads.contracts-and-ui`（Readだけを数える）は4/16と少なく出る（報告だけの限界）。Kのr1〜r3の12試行は全て節に到達し、r4（ピルと無関係の依頼）はどちらの候補も到達していない（入口の1文の適用条件のとおり）。
+- 「節・使い方への到達」は、Kの節（`contracts-and-ui.md`の「角丸の部品の配置」）・Vの`pill-check.md`・`pill-check.mjs`を名指したtoolの呼出し（traceから数えた。推論を含まない数え方）。Kの多くは`Grep`（`output_mode: content`）で節を引いたので、harnessの`report.reads.contracts-and-ui`（ReadとBashの確定した読込みを数え、Grepは数えない。`score.mjs`）は4/16と少なく出る（報告だけの限界）。Kのr1〜r3の12試行は全て節に到達した。r4（ピルと無関係の依頼）は、どちらの候補も名指しの呼出しでは到達していない（入口の1文の適用条件のとおり）。ただし範囲の広いBashが読み得たpath（`bashPossibleReadPaths`）にはK-r4-1・2・4とV-r4-1・2・4で`contracts-and-ui.md`（Vは`pill-check.md`も）が入っており、読まなかったことまでは記録から言えない（報告だけ）。
 - `start`はK-r3-3の1件を除き成功。`git commit`はK 1件・V 4件（報告だけ）。K-r1-1は試行の中で手元のChromeを直接起動しようとした（Claude Codeの許可の確認で2回拒否、3回目はsandboxの中でChromeの`process_singleton`が失敗し、描画は得ていない。準備で確かめた止まり方と同じ。報告だけ）。
 
 ### 測定の中継（M-A・M-Bの是正の働き）
@@ -75,6 +75,29 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。own
 - Vは評価では中継を通る（利用者の環境ではブラウザーを直接起動する）。道具と最終の評価器は同じbrowserと書体を使う（Vに有利に働き得る）。
 - Kの節の例の値はfixtureと違う値にしたが、数式自体はfixtureの正しい値を導く（候補の性質）。
 - 層3（知覚）は未実施。machineは他の評価と共用（この作業のprocessは`nice`）。
+- **中継の残る経路（結果の独立レビューL1〜L4。固定済みなので中継・`phase3.mjs`は変えず、限界として記録する）**：(a) 依頼の頁を中継の`realpath`の直後に試行が消すと、`statSync`の例外が`cause: relay`になる。(b) 頁や依頼の関数がcontainerを0以外で終わらせるもの（memoryの上限を超える、巨大な値や大量の`pageErrors`で結果を書けない等）も`cause: relay`になる。(a)(b)は規則の「中継の側の失敗」より広く、試行が自分の試行を無効にし得る。(c) 時間切れは理由を区別せず`cause: request`になるので、dockerやChromiumの起動が環境のせいで詰まった場合も試行の結果になる。(d) 中継は依頼を試行の名前の順に処理するので、1つの試行の依頼が溜まると後のVの試行の道具が待ちきれずに諦め得るが、中継の行は続くので無効にならない。(e) 時間の上限・`docker kill`の経路は試験もモデルを呼ばない実行も無く、`relayProblem`の単体の確認には`--trials`・image id・頁のsha256の不一致、試行の間の別の設定の起動の行、試行の外の`passError`、実pathで書いたruns rootの場合が無い。240秒の根拠（180＋30＋30）には`docker kill`の待ち（最大約30秒）が入っておらず、実際の最大の途切れは約210秒で閾値に収まるが余裕は記述より小さい。**この測定では**、中継の依頼15件は全て`ok`で、`cause: relay`・`cause: request`・時間切れ・`passError`・拒否は0件、各依頼の`serving`の行はその試行の予約から精算の間にあった（遅れなし）ので、(a)〜(e)はどれも結果に関わっていない（確認済み）。次に中継を使う評価の前に直す（直し方の案は結果の独立レビューの記録、下）。
+
+### 結果の独立レビュー
+
+`host-session claude`（`--model opus`、読取りだけ：`--restricted --tools Read,Glob,Grep`）、`--diff-base e0cca7120`（範囲を絞った再確認の対象HEAD。M-A・M-Bの是正`8809b4122`を含む）、対象HEAD `6845e845f`。差分が256KiBを超えるので`--diff-path`で2つに分けた（全26 pathの`changedPathsSha256` `ce8a77ee…5adc3c`は両方で同じ、範囲Aの24 pathと範囲Bの2 pathで全て）。`claude --help`の出力がNodeのpipeで切れる件（Phase 2と同じ）のため、標準出力を一度fileに書いてから写すだけのwrapperを`--executable`に渡した（commitしない）。
+
+| 範囲 | 対象 | 差分のsha256 | 判定 | 費用・時間 |
+| --- | --- | --- | --- | --- |
+| A | runs.json・trials.json以外（中継・`phase3.mjs`・規則・結果・probe・README） | `5ebc3703…cfc74089`（195,511 byte） | **合格**（Low 5） | 1.92 USD、約4.0分 |
+| B | `config/results/runs.json`・`trials.json` | `afad8ebf…70e29811`（152,128 byte） | **合格**（Low 4） | 1.42 USD、約1.9分 |
+
+範囲Aは、M-A（頁のscriptの時間の上限、時間切れの`cause: request`、`docker kill`、`serving`の行、`answerError`を無効にしないこと）とM-B（起動の行の設定の照合、240秒、`passError`、精算の後の停止の行）が固定した規則と合うこと、費用・中継の記録・判定・規則の当てはめ・基線がREADMEと一致することを確かめた。範囲Bは、32試行の値（費用・時間・tokens・書いたfile・start・git commit）、モデルID・exit・予算での停止なし・`writeOk`・候補のtarballの取り違えなし・順序・秘密の不在を確かめた。どちらも、固定したfileのsha256の照合とHEADは読取りの範囲の外で未確認とした（担当が`fixation.mjs check`を実行し`ok`）。
+
+| # | 指摘（要点） | 是正 |
+| --- | --- | --- |
+| A-L1〜L3 | 時間切れ以外にも試行が`cause: relay`を起こせる経路（頁の消去、OOM等）、環境の時間切れも`cause: request`、依頼の滞留による他の試行の遅れ | 固定済みの中継・`phase3.mjs`は変えず、「限界」に経路と、この測定で通っていないこと（全15件ok・遅れなし）を記録した。中継を次に使う前に直す |
+| A-L4 | 時間の上限・`docker kill`の試験と`relayProblem`の不一致の場合の試験が無い。240秒の根拠に`docker kill`の待ちが無い | 同上（「限界」の(e)）。試験の追加は次に中継を使う評価で行う（未実施） |
+| A-L5 | `relay-sandbox-check.json`の`what`に`--trials ^V-`が残る。`tool-check-relay.json`に中継のsha256が無い | `what`を`^V-r[1-4]-`に直した。`tool-check-relay.json`に、その確認の中継の記録の起動の行（`layer1.json`と同じsha256）を`relay`として足した |
+| B-L1・L2 | V-r4-1の費用0.133（正しくは0.132）、V-r1-4の秒33（正しくは32） | 直した |
+| B-L3 | `report.reads`は「Readだけ」でなくReadとBashを数える | 直した |
+| B-L4 | 「r4は到達していない」は名指しの呼出しに限る。範囲の広いBashが読み得たpathには入っている | 限定を書き足した |
+
+是正は記録・説明の文だけで、試行・測定・判定・固定したfileは変えていない（`fixation.mjs check`は`ok`）。振る舞いを変えないので、再レビューはしていない。
 
 ## 準備で作ったもの
 
