@@ -1,6 +1,6 @@
 # 表と列
 
-このfileは生成物。手で編集しない。生成元：migrations/*.sqlを名前順に適用した隔離DBのcatalog（pragma）。
+このfileは生成物。手で編集しない。生成元：migrations/*.sqlを名前順に適用した隔離DB（drift検査では実DB）のcatalog（pragma）。
 
 行のデータは読まない。主キー順位の0は主キーでない。NOT NULLは宣言の有無（INTEGER PRIMARY KEYの暗黙の制約は含めない）。
 

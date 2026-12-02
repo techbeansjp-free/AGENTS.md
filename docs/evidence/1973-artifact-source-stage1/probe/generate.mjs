@@ -299,8 +299,8 @@ function catalog(database) {
     const text = run(SQLITE, ['-json', database, sql]).trim();
     return text ? JSON.parse(text) : [];
   };
-  const columns = query("SELECT m.name AS tbl, p.cid, p.name, p.type, p.\"notnull\" AS not_null, p.dflt_value, p.pk FROM sqlite_schema m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' ORDER BY m.name, p.cid");
-  const keys = query("SELECT m.name AS tbl, f.\"from\" AS col, f.\"table\" AS ref, f.\"to\" AS refcol, f.on_delete FROM sqlite_schema m JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' ORDER BY m.name, f.id, f.seq");
+  const columns = query("SELECT m.name AS tbl, p.cid, p.name, p.type, p.\"notnull\" AS not_null, p.dflt_value, p.pk FROM sqlite_schema m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY m.name, p.cid");
+  const keys = query("SELECT m.name AS tbl, f.\"from\" AS col, f.\"table\" AS ref, f.\"to\" AS refcol, f.on_delete FROM sqlite_schema m JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY m.name, f.id, f.seq");
   const views = query("SELECT name FROM sqlite_schema WHERE type = 'view' ORDER BY name");
   return { columns, keys, views };
 }
@@ -309,22 +309,21 @@ function generateSqlite(workdir, options) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'asc1973-sqlite-'));
   try {
     let database = options.database;
-    let source = 'migrations/*.sqlを名前順に適用した隔離DBのcatalog（pragma）';
+    // drift検査（実DBを読む）でも見出しを同じにし、表の中身だけを比べる
+    const source = 'migrations/*.sqlを名前順に適用した隔離DB（drift検査では実DB）のcatalog（pragma）';
     if (!database) {
       database = path.join(scratch, 'rebuilt.db');
       const migrations = fs.readdirSync(path.join(workdir, 'migrations')).filter((name) => name.endsWith('.sql')).sort(compare);
       for (const name of migrations) {
         execFileSync(SQLITE, ['-bail', database], { input: fs.readFileSync(path.join(workdir, 'migrations', name)), stdio: ['pipe', 'pipe', 'pipe'] });
       }
-    } else {
-      source = '既存のDBのcatalog（pragma）';
     }
     const { columns, keys, views } = catalog(database);
     const columnRows = columns.map((c) => [c.tbl, c.name, c.type, c.not_null ? 'はい' : 'いいえ', c.dflt_value ?? '', c.pk]);
     const keyRows = keys.map((k) => [k.tbl, k.col, k.ref, k.refcol ?? '', k.on_delete]);
     const tablesMd = `${header('表と列', source)}\n行のデータは読まない。主キー順位の0は主キーでない。NOT NULLは宣言の有無（INTEGER PRIMARY KEYの暗黙の制約は含めない）。\n\n## 列\n\n${table(['表', '列', '型', 'NOT NULL', '既定値', '主キー順位'], columnRows)}\n\n## 外部キー\n\n${table(['表', '列', '参照先の表', '参照先の列', 'ON DELETE'], keyRows)}\n\n## ビュー（表ではない）\n\n${table(['ビュー'], views.map((v) => [v.name]))}\n`;
     const tables = [...new Set(columns.map((c) => c.tbl))];
-    const entity = (name) => [`  ${name} {`, ...columns.filter((c) => c.tbl === name).map((c) => `    ${(c.type || 'ANY').replace(/[^A-Za-z0-9_]/g, '_')} ${c.name}${c.pk ? ' PK' : ''}${keys.some((k) => k.tbl === name && k.col === c.name) ? ' FK' : ''}`), '  }'];
+    const entity = (name) => [`  ${name} {`, ...columns.filter((c) => c.tbl === name).map((c) => `    ${(c.type || 'ANY').replace(/[^A-Za-z0-9_]/g, '_')} ${c.name}${[c.pk ? 'PK' : '', keys.some((k) => k.tbl === name && k.col === c.name) ? 'FK' : ''].filter(Boolean).join(', ').replace(/^(.)/, ' $1')}`), '  }'];
     const relations = keys.map((k) => `  ${k.tbl} }o--|| ${k.ref} : "${k.col}"`);
     const erMd = `${header('ER図', source)}\n\`\`\`mermaid\nerDiagram\n${[...tables.flatMap(entity), ...relations].join('\n')}\n\`\`\`\n`;
     return { files: { 'tables.md': tablesMd, 'er.md': erMd }, tool: {} };

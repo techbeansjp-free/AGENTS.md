@@ -1,6 +1,6 @@
 # ER図
 
-このfileは生成物。手で編集しない。生成元：migrations/*.sqlを名前順に適用した隔離DBのcatalog（pragma）。
+このfileは生成物。手で編集しない。生成元：migrations/*.sqlを名前順に適用した隔離DB（drift検査では実DB）のcatalog（pragma）。
 
 ```mermaid
 erDiagram
@@ -27,7 +27,7 @@ erDiagram
     TEXT updated_at
   }
   order_lines {
-    INTEGER order_id PK FK
+    INTEGER order_id PK, FK
     INTEGER line_no PK
     INTEGER item_id FK
     INTEGER quantity

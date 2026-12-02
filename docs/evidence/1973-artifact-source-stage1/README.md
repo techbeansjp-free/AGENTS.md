@@ -107,7 +107,7 @@ fixtureごとに次のいずれかにする。
 
 ## 結果（ここから測定の後に記録）
 
-計画・正解表・閾値は`d5f730932`で固定し、生成・測定のscriptとlockfileは`c753e9af7`で足した（どちらも本測定の前）。本測定は`node probe/run.mjs <scratch> results`の1回（2026-12-02T00:01:00Z〜00:03:39Z、この機器）。原始の結果は[`results/results.json`](results/results.json)（作業directoryのpathは`<scratch>`等に伏せた）、1回目の生成物（Markdown）は[`results/generated/`](results/generated/)。
+計画・正解表・閾値は`d5f730932`で固定し、生成・測定のscriptとlockfileは`c753e9af7`で足した（どちらも本測定の前）。1回目の本測定（2026-12-02T00:01Z、結果`a6dbdc6f0`）の後、独立レビューの指摘で生成・測定のscriptを直し（下の「独立レビューによる是正」）、同じ正解表・閾値で全体を測り直した。下の数値は測り直し（`node probe/run.mjs <scratch> results`、2026-12-02T00:20:49Z〜00:23:50Z、この機器）の結果で、判定は1回目と同じだった。原始の結果は[`results/results.json`](results/results.json)（作業directoryのpathは`<scratch>`等に伏せ、エラーはstack traceを除いた行だけ）、1回目の生成物（Markdown）は[`results/generated/`](results/generated/)。fixtureごとの総合の合否と不合格の理由は`results.json`の`overall`にscriptが出す。
 
 ### 結論
 
@@ -115,34 +115,40 @@ fixtureごとに次のいずれかにする。
 | --- | --- | --- |
 | F1a（TanStack Router） | **薄い変換scriptが要る** | 画面は既存ツール（`tsr generate`のroute tree）だけで12/12。遷移を出す既存ツールは無く、既存ツールだけの再現率は12/32。TypeScript Compiler APIの薄いscriptを足すと32/32・誤生成0・動的6/6を未解決と明示し、全ての閾値を満たした |
 | F1b（React Router） | **薄い変換scriptが要る** | 同上（`react-router routes --json`で画面12/12、scriptを足して32/32） |
-| F2（OpenAPI） | **足りない**（閾値2つが不合格） | 操作の事実は既存ツールでも投影でも10/10・誤生成0。不合格は、(1) `openapi-typescript`が型の生成物（`api.d.ts`）のJSDocへschemaの`example`の値（秘密の目印）を写した（混入1件）、(2) `openapi-diff` 0.24.1がOpenAPI 3.1を読めず（"Unsupported OpenAPI version: 3.1.0"）、破壊的変更B1・B2を検出できなかった（注入の検出3/5） |
-| F3（SQLite） | **既存ツールで足りる** | `sqlite3`のcatalog（`pragma`）の1対1の投影で36/36・誤生成0。削除・改名した列、削除した表、view、`sqlite_sequence`、行のデータは出なかった。drift（I4）も検出 |
-| F4（Terraform） | **既存ツールで足りる** | `terraform show -json`の`resource_changes`と`terraform graph`で15/15・誤生成0、計画時に未確定の属性3/3を示した。planのJSONにはsensitiveな変数の値が平文で1件入っていた（生成物には値を出さない投影にしたので混入0） |
-| C0（対照） | 合格 | 検出された生成器0、生成物0件、依存の取得0件（`package.json`に依存が無い） |
+| F2（OpenAPI） | **足りない**（閾値2つが不合格） | 操作の事実は既存ツールでも投影でも10/10・誤生成0。不合格は、(1) `openapi-typescript`が型の生成物（`api.d.ts`）のJSDocへschemaの`example`の値（秘密の目印）を写した（混入1件）、(2) `openapi-diff` 0.24.1がOpenAPI 3.1を読めず（"Unsupported OpenAPI version: 3.1.0"）、破壊的変更B1・B2を検出できなかった |
+| F3（SQLite） | **既存ツールで足りる** | `sqlite3`のcatalog（`pragma`）の1対1の投影で36/36・誤生成0。削除・改名した列、削除した表、view、`sqlite_sequence`、行のデータは出なかった。drift（I4）を検出し、driftの無い実DBでは`check`が通った |
+| F4（Terraform） | **既存ツールで足りる** | `terraform show -json`の`resource_changes`と`terraform graph`で15/15・誤生成0、計画時に未確定の属性3/3を示した。planのJSONにはsensitiveな値の目印が平文で3か所入っていた（`run.mjs`が数えた）。生成物は値を出さない投影にしたので混入0 |
+| C0（対照） | 合格 | 検出された生成器0、生成物0件。依存の取得0件は、`package.json`に依存が無く生成器がnpmを呼ばないことからの推論（取得を観測したのではない） |
+
+F2とF4は、どちらも生成器の既定のままだと秘密が漏れる点で同じである。違いは計画の数え方による：F2は既存ツールの生成物`api.d.ts`を公開する生成物に数え（計画の「決定性」の節のとおり）、F4はplanのJSONを公開する生成物にしない投影にした。F2は秘密を除いても、B1・B2を検出できないので判定は変わらない。
 
 ### fixtureごとの指標
 
-| fixture | 再現率（静的に確定） | 誤生成 | 動的を未解決と明示 | 再生成3回の一致 | 注入した不整合の検出 | 秘密・環境識別情報の混入 | 既存ツールだけの再現率 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| F1a | 32/32（100%） | 0 | 6/6 | 一致 | 4/4（I1〜I4） | 0 | 12/32（遷移の既存ツールが無い） |
-| F1b | 32/32（100%） | 0 | 6/6 | 一致 | 3/3（I1〜I3） | 0 | 12/32（同上） |
-| F2 | 10/10（100%） | 0 | 対象なし | 一致 | **3/5**（I1〜I3は検出、B1・B2は未検出） | **1**（`tool/api.d.ts`） | 10/10（method・path・operationIdだけ。認証・status・非推奨は型に無い） |
-| F3 | 36/36（100%） | 0 | 対象なし | 一致 | 4/4（I1〜I4） | 0 | 36/36 |
-| F4 | 15/15（100%） | 0 | 3/3 | 一致 | 3/3（I1〜I3） | 0 | 15/15 |
+| fixture | 再現率（静的に確定） | 誤生成 | 動的を未解決と明示 | 再生成3回の一致 | 注入した不整合の検出 | 正本を変えない`check` | 秘密・環境識別情報の混入 | 既存ツールだけの再現率 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| F1a | 32/32（100%） | 0 | 6/6 | 一致 | 4/4（I1〜I4） | 通過 | 0 | 12/32（遷移の既存ツールが無い） |
+| F1b | 32/32（100%） | 0 | 6/6 | 一致 | 3/3（I1〜I3） | 通過 | 0 | 12/32（同上） |
+| F2 | 10/10（100%） | 0 | 対象なし | 一致 | **3/5**（I1〜I3は検出、B1・B2は未検出） | 通過 | **1**（`tool/api.d.ts`） | 10/10（method・path・operationIdだけ。認証・status・非推奨は型に無い） |
+| F3 | 36/36（100%） | 0 | 対象なし | 一致 | 4/4（I1〜I4） | 通過（driftの無い実DBも通過） | 0 | 36/36（投影と同じ採点。独立の測定ではない） |
+| F4 | 15/15（100%） | 0 | 3/3 | 一致 | 3/3（I1〜I3） | 通過 | 0 | 15/15（resourceは投影と同じ採点、依存はDOTで独立に測った） |
 
-- 再生成の一致：fixtureごとに新しい一時directoryで3回、環境（`TZ`・`LANG`・`LC_ALL`）を変えて生成し、生成物（既存ツールの生成物`routeTree.gen.ts`・`routes.json`・`api.d.ts`・`graph.dot`を含む）のsha256が3回とも同じだった。LFへの正規化は使ったが、差は無かった。
-- 負例：F1のモーダル・コメントの中のLink・遷移でない文字列・到達不能なrouteへの遷移は出ず、外部へのリンクは「外部への遷移」に分けて出た。F2の`webhooks`は操作の表に出なかった（`openapi-typescript`の型には`webhooks`として出る。表の照合は`paths`だけ）。
+注入は全体で19件（`check`によるもの17件、`openapi-diff`によるもの2件）で、検出は17件。
+
+- 再生成の一致：fixtureごとに新しい一時directoryで3回、環境（`TZ`・`LANG`・`LC_ALL`）を変えて生成し、生成物（既存ツールの生成物`routeTree.gen.ts`・`routes.json`・`api.d.ts`・`graph.dot`を含む）が3回とも同じだった。正規化の前のbyte（sha256）も3回とも同じだった。
+- 誤検出の対照：全fixtureで、正本を変えずに`check`を実行すると通過した（差分0）。
+- 負例：F1のモーダル・コメントの中のLink・遷移でない文字列・到達不能なrouteへの遷移は出ず、外部へのリンクは「外部への遷移」に分けて出た。動的な箇所から静的な遷移を作った行は0（目印の行で照合）。F2の`webhooks`は操作の表に出なかった（`openapi-typescript`の型には`webhooks`として出る。表の照合は`paths`だけ）。
+- 手編集（I1）の行は、`run.mjs`が各生成物の**最後の表**に足した（F1は「外部への遷移」、F2は操作、F3は「ビュー」、F4はresourceの表）。計画の表の書き方（「遷移の表」「列の表」）と違うが、`check`はfile全体を比べるので検出の結果に影響しない。
 - F2の非破壊の変更（NB1）も、同じ理由（3.1を読めない）で`openapi-diff`は判定できなかった（終了コード1）。
-- 失敗（記録だけ）：5つのfixtureとも、正本の構文の誤りで生成は失敗を返し（終了コード1）、commit済みの生成物は変わらず、途中のfileは残らなかった。F1aは`tsr generate`がroute fileの構文の誤りで止まった（TypeScriptのASTは誤りに寛容なので、route treeの生成器が止めた）。
-- 時間（判定には使わない。同じ機器で別の計測が動いていた）：1回の生成はF1a 8〜11秒、F1b 5〜11秒、F2 2〜3秒、F3 0.5秒、F4 5〜6秒。本測定の全体（18回の生成、注入14件、失敗5件）は2分39秒。
+- 失敗（記録だけ）：5つのfixtureとも、正本の構文の誤りで生成は失敗を返し（終了コード1）、commit済みの生成物は変わらず、出力先の一時directory（`.tmp-`）と作業directoryの一時file（`.generated-`・`.diff-`）は残らなかった。既存ツールが作業directoryに書くもの（`tsr`の`routeTree.gen.ts`、`.terraform`）は検査していない。F1aは`tsr generate`がroute fileの構文の誤りで止まった（TypeScriptのASTは誤りに寛容なので、route treeの生成器が止めた）。
+- 時間（判定には使わない。同じ機器で別の計測が動いていた）：1回の生成はF1a 3〜7秒、F1b 4〜10秒、F2 6〜8秒、F3 0.5秒、F4 3〜5秒。全体（18回の生成、注入19件、対照、失敗5件）は3分1秒。
 
 ### 解釈（推論）
 
 - **機械で正しく決定的に作れる範囲は広い**：画面一覧、DBの項目表とER図、IaCのresourceと依存は、既存ツールの構造化された出力を表とMermaidへ1対1に写すだけで、誤生成0・再生成の一致・不整合の検出100%を満たした。AIに書かせる理由は、このfixtureの範囲では無い。
 - **画面遷移は既存ツールが無い**：route treeは遷移ではない（#1973本文のとおり）。公式のASTで`Link`・`navigate`・`redirect`等を取り出す薄いscriptで、静的な遷移は取りこぼし0、動的な遷移は6/6を「未解決」と根拠付きで示せた。ただし同じ担当がfixtureと出力を見て書いたscriptで、一般の利用者のコード（独自のwrapper、別名のimport、遷移の定義を別moduleに置く等）での再現率は示さない（限界）。
 - **生成物の公開範囲は、生成器の既定に任せると漏れる**：`openapi-typescript`はschemaの`example`をJSDocへ写し、`terraform show -json`はsensitiveな値を平文で含む。Markdownへの投影で値を出さないこと、既存ツールの生成物を公開する場合は秘密の検査を通すことが要る。
-- **破壊的変更の検出は、ツールの対応版を確かめる必要がある**：`openapi-diff` 0.24.1（npmで最新）はOpenAPI 3.1に未対応だった。3.1に対応する別のツール（例：`oasdiff`、npmに無くGitHubの配布物）は、この段の許可（npm registryとprovider registryだけ）の外なので測っていない。
-- **`check`（再生成して比べる）は単純で強い**：手編集・古い出力・孤児・driftを全件検出した。誤検出が無かったのは、生成が決定的だったから。
+- **破壊的変更の検出は、ツールの対応版を確かめる必要がある**：`openapi-diff` 0.24.1（npmの`latest`）はOpenAPI 3.1に未対応だった。npmで探した範囲（`npm view`で3つ）では、許可の範囲で動かせる代わりは無かった：`@pb33f/openapi-changes` 0.4.4はpostinstallで本体（Goのbinary）を取得する作り、`@useoptic/optic` 1.0.9は依存に`@segment/analytics-node`・`@sentry/node`を持ち外部へ送信し得る、npmの`oasdiff`は版`0.0.1-security`の置換えのpackageだった。どれも実行していない。網羅的な探索ではない。
+- **`check`（再生成して比べる）は単純で強い**：手編集・古い出力・孤児・driftを全件検出し、正本を変えない対照では誤検出0だった。
 
 ### 取得したもの（取得元・版・ライセンス）
 
@@ -156,16 +162,36 @@ fixtureごとに次のいずれかにする。
 
 - 版は、2026-11-18（2週間前）より前に公開され、この機器のNode（nodenvにある24.11.0。利用者のglobal設定は変えず、pathで指定）の`engines`に合う最新を選んだ（`typescript`は5系の最新5.9.3。Compiler APIの互換のため）。
 - `--ignore-scripts`で飛ばしたinstall scriptは`fsevents@2.3.3`（macOSのfile監視、optional）だけで、生成に使っていない。
-- `npm audit --package-lock-only`は3つとも脆弱性0件。`npm audit signatures`はF1a 118件・F1b 85件・F2 92件の署名を検証（失敗0件）。
+- `npm audit --package-lock-only`は3つとも脆弱性0件。`npm audit signatures`は、F1a 118件・F1b 85件・F2 92件を監査し、全て署名を検証（失敗0件）。F1bはlockfileの記録のうち他のplatform用のoptional package 27件（`@rolldown/binding-*`・`lightningcss-*`等）が`node_modules`に無く、監査は実際に入ったpackageが対象（件数の残りの差と、F1aが全118件を監査した理由は特定していない）。
 - 一時directoryの使用量は最大約0.8GB。
 
 ### 許可の範囲からの逸脱（記録）
 
-1. 探索の段階で`npx tsc`を実行し、依存の木が欠けていたため、npmが固定外の`tsc@2.0.4`（TypeScriptの名を使った案内だけのpackage）をnpm registryから取得して実行した（案内の文を表示しただけ）。接続先はnpm registryの範囲だが、版を固定していない取得である。以後は`node_modules/.bin`を直接呼び、npxのcacheを消した。
+1. 探索の段階で`npx tsc`を実行し、依存の木が欠けていたため、npmが固定外の`tsc@2.0.4`（TypeScriptの名を使った案内だけのpackage）をnpm registryから取得して実行した（案内の文を表示しただけ）。`--ignore-scripts`は付けていなかったが、このpackageに`scripts`は無い（`npm view tsc@2.0.4 scripts`が空）。接続先はnpm registryの範囲だが、版を固定していない取得である。以後は`node_modules/.bin`を直接呼び、npxのcacheを消した。
 2. 取得直後の`terraform version`が、版の確認のため`checkpoint-api.hashicorp.com`へ1回接続した。許可した接続先（npm registryとprovider registry）の外。以後は`CHECKPOINT_DISABLE=1`で止めた。
 3. F1bの依存の木が、探索中に一部欠けた（原因は未特定）。lockfileから`npm ci --ignore-scripts`で入れ直し、本測定はその木で行った。
+4. OpenAPIの差分ツールの代わりを探すため、npm registryへ`npm view`（metadataの参照だけ。取得・実行はしていない）を行った。
 
-cloudへの接続・apply・有料の環境は使っていない。モデルの費用は0 USD。
+cloudへの接続・apply・有料の環境は使っていない。モデルの費用は0 USD（独立レビューは除く。レビューはASCの通常の手順で、測定ではない）。
+
+### 独立レビューによる是正
+
+独立レビュー（`host-session claude`、読取り専用・`--restricted`、対象HEAD `a6dbdc6f0`、差分のsha256 `077a3f0e…4371`）はHigh 0・Medium 5・Low 10を挙げた（数え直した正解表に誤り無し、判定の当てはめは計画どおり）。是正したもの：
+
+| 指摘 | 是正 |
+| --- | --- |
+| F3のdrift検査は、実DBから生成すると見出しの「生成元」が変わり、driftが無くても必ず差が出る。誤検出は測っていない（Medium） | 見出しを両方で同じにした。全fixtureに「正本を変えない`check`」、F3に「driftの無い実DBの`check`」の対照を足し、全て通過 |
+| 注入の件数の誤り（14件→19件）（Medium） | 直した |
+| planのJSONの秘密の件数に根拠が無い（Medium） | `run.mjs`で数えて記録（3か所） |
+| 「npmで最新」「代わりが無かった」の探索範囲が無い（Medium） | 探した範囲（3候補）と、許可の範囲で動かせない理由を書いた |
+| `skills/asc/SKILL.md`のbyte数の前後が無い（Medium） | 下の「公開した記録」に書いた |
+| ER図の`PK FK`はMermaidの構文の誤り（対象外の指摘、Medium） | `PK, FK`とカンマで区切った |
+| 動的な箇所から作った静的な行を誤生成に数えない（Low） | 目印の行と照合して誤生成に数えるようにした（0件） |
+| 総合の合否がscriptに無い（Low） | `results.json`の`overall`に出した |
+| LFの正規化の記述、失敗の検査の範囲、手編集の行の位置、C0の依存の取得、既存ツールだけの数値の独立性、F2とF4の非対称、F1bの署名の件数、`tsc@2.0.4`のinstall script（Low） | 本文を測ったとおりに直した。正規化の前のbyteの一致も測った |
+| `LIKE 'sqlite_%'`の`_`が任意の1文字に一致する（Low） | `ESCAPE`を付けた |
+| 生の実行記録に近いstack trace（Low） | エラーの行だけを残すようにした |
+| 遷移の種類（`kind`）・ER図の型とkeyの印を照合していない（Low） | 未確認に書いた（今回の判定には影響しない） |
 
 ### 段2の要否と計画案（実行しない）
 
@@ -185,19 +211,20 @@ cloudへの接続・apply・有料の環境は使っていない。モデルの�
 
 ## 未確認
 
-- Mermaidの図の構文の検証（描画器・parserを導入していない）。測ったのは、図の辺・列が表と同じ集合であることだけ。
+- Mermaidの図の構文の検証（描画器・parserを導入していない）。測ったのは、図の辺・列が表と同じ集合であることだけ。ER図の型・keyの印、遷移の種類（`kind`）は照合していない。
 - 動的な遷移の実行時の観測（E2E）。示したのは「未解決」と明示できることだけ。
 - 薄いscript（F1の遷移）の、このfixture以外のコードでの再現率。
-- OpenAPI 3.1に対応した破壊的変更の検出ツール（`oasdiff`等）。許可した取得元の外。
+- OpenAPI 3.1に対応した破壊的変更の検出ツール（`oasdiff`のGitHubの配布物等）。許可した取得元の外。
 - OpenTofu、PostgreSQL等の別のDB、cloudのprovider（unknown値・外部data sourceが多い構成）。
 - Terraformの本体のGPGの署名、providerのライセンスfileの中身。
 - 利用者のAgentが現行のASCで仕様書を作るとき、書き写し・捏造がどの程度起きるか（段2の対象）。
+- repositoryの`npm test`のうち`test/test_package.mjs`の3件（npm packの出力のJSONの解釈）は、この機器ではbase（`c5514da32`）でも同じく失敗する。この変更（`docs/evidence/`だけ）とは無関係と判断した。
 
 ## ownerへの問い
 
 1. **段2を行うか、行う場合にF1の遷移の薄いscriptを案内に含めるか。** 推奨：段2の前に、薄いscriptは「利用者のprojectに置く例」として案内に含めず、F3・F4（既存ツールで足りる）と対照C0だけで段2を行う（18試行、上限25 USD）。理由：F3・F4は既存ツールだけで閾値を満たし、案内の効果だけを測れる。F1の遷移のscriptは同じ担当がfixtureに合わせて書いたもので、配布や案内の形を決める前に一般のコードでの再現率を確かめる必要がある。
-2. **F2の破壊的変更の検出ツールを追加で測るか。** 推奨：段2とは別に、OpenAPI 3.1に対応する`oasdiff`（GitHubの配布物、Apache-2.0）を版とchecksumを固定して取得し、段1と同じ注入（B1・B2・NB1）を0 USDで測ることを許可する。理由：F2の不合格の1つはツールの版の対応の問題で、許可した取得元（npm registry）の中に代わりが無かった。もう1つの不合格（`example`の型への混入）は、案内で「`example`に秘密を書かない・生成物を秘密の検査に通す」とすれば足りる見込みで、追加の取得は要らない。
+2. **F2の破壊的変更の検出ツールを追加で測るか。** 推奨：段2とは別に、OpenAPI 3.1に対応する`oasdiff`（GitHubの配布物、Apache-2.0）を版とchecksumを固定して取得し、段1と同じ注入（B1・B2・NB1）を0 USDで測ることを許可する。理由：F2の不合格の1つはツールの版の対応の問題で、npmで探した範囲では、許可の範囲（npm registryだけ、install scriptなし、外部送信なし）で動かせる代わりが無かった。もう1つの不合格（`example`の型への混入）は、案内で「`example`に秘密を書かない・生成物を秘密の検査に通す」とすれば足りる見込みで、追加の取得は要らない。
 
 ## 公開した記録
 
-この記録（`README.md`）、fixture（`fixtures/`。TSX等と`.env`はJSONに格納）、正解表（`ground-truth/`）、生成・測定のscript（`probe/`）、結果（`results/results.json`と1回目のMarkdownの生成物`results/generated/`）。既存ツールの生成物（`routeTree.gen.ts`・`api.d.ts`・planのJSON等）と生の実行記録は含めない。`skills/asc/SKILL.md`は変えていない（毎回読む部分のbyte数は変化なし）。
+この記録（`README.md`）、fixture（`fixtures/`。TSX等と`.env`はJSONに格納）、正解表（`ground-truth/`）、生成・測定のscript（`probe/`）、結果（`results/results.json`と1回目のMarkdownの生成物`results/generated/`）。既存ツールの生成物（`routeTree.gen.ts`・`api.d.ts`・planのJSON等）と生の実行記録は含めない。`skills/asc/SKILL.md`は変えていない（変更の前後とも35,459 byte。毎回読む部分の増加は0）。

@@ -42,7 +42,7 @@ function copyWork(from, to) {
 function generate(workdir, outdir, env = ENVS[0], extra = []) {
   const started = Date.now();
   const child = spawnSync(process.execPath, [path.join(here, 'generate.mjs'), workdir, outdir, ...extra], { env: { ...process.env, ...env }, encoding: 'utf8' });
-  return { status: child.status, stderr: child.stderr.slice(0, 2000), ms: Date.now() - started };
+  return { status: child.status, stderr: firstLines(child.stderr), ms: Date.now() - started };
 }
 function listFiles(root) {
   if (!fs.existsSync(root)) return [];
@@ -50,6 +50,10 @@ function listFiles(root) {
     const full = path.join(root, entry.name);
     return entry.isDirectory() ? listFiles(full) : [full];
   });
+}
+const firstLines = (text) => text.split('\n').filter((line) => line.trim() && !/^\s+at /.test(line) && !/^\(node:\d+\)|^\(Use `node/.test(line)).slice(0, 3).join('\n').slice(0, 600);
+function rawHashes(root) {
+  return Object.fromEntries(listFiles(root).map((file) => [path.relative(root, file), crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')]).sort());
 }
 function hashes(root) {
   return Object.fromEntries(listFiles(root).map((file) => [path.relative(root, file), crypto.createHash('sha256').update(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')).digest('hex')]).sort());
@@ -141,7 +145,7 @@ function openapiDiff(workdir, mutate) {
   fs.rmSync(oldJson);
   fs.rmSync(newJson);
   const output = `${child.stdout}${child.stderr}`;
-  return { status: child.status, breaking: /breaking differences found/i.test(output) || /Breaking changes found/i.test(output), output: output.slice(0, 1500) };
+  return { status: child.status, breaking: /breaking differences found/i.test(output) || /Breaking changes found/i.test(output), output: firstLines(output) };
 }
 
 const results = { startedAt: new Date().toISOString(), fixtures: {} };
@@ -157,6 +161,8 @@ for (const fixture of FIXTURES) {
   const sets = [1, 2, 3].map((n) => hashes(path.join(base, `out${n}`)));
   record.outputFiles = Object.keys(sets[0]);
   record.deterministic = record.runs.every((r) => r.status === 0) && JSON.stringify(sets[0]) === JSON.stringify(sets[1]) && JSON.stringify(sets[1]) === JSON.stringify(sets[2]);
+  const raw = [1, 2, 3].map((n) => JSON.stringify(rawHashes(path.join(base, `out${n}`))));
+  record.rawBytesIdentical = raw[0] === raw[1] && raw[1] === raw[2];
   record.hashes = sets[0];
   const work1 = path.join(base, 'work1');
   const out1 = path.join(base, 'out1');
@@ -166,6 +172,12 @@ for (const fixture of FIXTURES) {
     record.measure = { error: `測定不能: ${error.message}` };
   }
   record.discovered = JSON.parse(execFileSync(process.execPath, [path.join(here, 'discover.mjs'), work1], { encoding: 'utf8' }));
+  {
+    const control = path.join(base, 'control-committed');
+    copyWork(out1, control);
+    const result = check(work1, control);
+    record.noChangeCheck = { passed: !result.failed, changed: result.changed ?? [], reason: result.failed ? firstLines(result.diff) : '' };
+  }
   // 注入した不整合
   record.injections = [];
   for (const injection of injections[fixture.id] ?? []) {
@@ -185,7 +197,7 @@ for (const fixture of FIXTURES) {
     ];
     for (const c of cases) {
       const r = openapiDiff(work1, c.mutate);
-      const entry = { id: c.id, expectBreaking: c.expectBreaking, reportedBreaking: r.breaking, status: r.status, outputExcerpt: r.output.slice(0, 600) };
+      const entry = { id: c.id, expectBreaking: c.expectBreaking, reportedBreaking: r.breaking, status: r.status, outputExcerpt: r.output };
       if (c.expectBreaking) record.injections.push({ ...entry, detected: r.breaking });
       else record.nonBreakingCheck = entry;
     }
@@ -195,6 +207,11 @@ for (const fixture of FIXTURES) {
     fs.rmSync(actual, { force: true });
     for (const name of fs.readdirSync(path.join(work1, 'migrations')).filter((n) => n.endsWith('.sql')).sort()) {
       execFileSync(SQLITE, ['-bail', actual], { input: fs.readFileSync(path.join(work1, 'migrations', name)) });
+    }
+    {
+      // driftの無い実DBでcheckが通ること（誤検出の対照）
+      const result = check(work1, out1, [actual]);
+      record.driftControl = { passed: !result.failed, changed: result.changed ?? [] };
     }
     execFileSync(SQLITE, [actual, 'ALTER TABLE items ADD COLUMN discontinued INTEGER;']);
     const result = check(work1, out1, [actual]);
@@ -209,9 +226,37 @@ for (const fixture of FIXTURES) {
     const before = JSON.stringify(hashes(committed));
     failures[fixture.id](work);
     const run = generate(work, committed);
-    const leftovers = fs.readdirSync(base).filter((name) => name.includes('.tmp-'));
-    record.failure = { status: run.status, committedUnchanged: JSON.stringify(hashes(committed)) === before, leftovers, stderr: run.stderr.split('\n').slice(0, 4).join('\n') };
+    const leftovers = [...fs.readdirSync(base).filter((name) => name.includes('.tmp-')), ...fs.readdirSync(work).filter((name) => /^\.generated-|^\.diff-/.test(name))];
+    record.failure = { status: run.status, committedUnchanged: JSON.stringify(hashes(committed)) === before, leftovers, stderr: run.stderr };
   }
+  if (fixture.id === 'F4') {
+    // planのJSONに入るsensitiveな値の目印の数（生成物には出さない。数だけを記録する）
+    const tf = process.env.TERRAFORM_BIN ?? 'terraform';
+    const planFile = path.join(base, 'plan-probe.bin');
+    execFileSync(tf, ['plan', '-input=false', '-no-color', '-lock=false', `-out=${planFile}`], { cwd: work1, stdio: ['ignore', 'pipe', 'pipe'] });
+    const planJson = execFileSync(tf, ['show', '-json', '-no-color', planFile], { cwd: work1, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    fs.rmSync(planFile);
+    record.planJsonCanaryCount = planJson.split('CANARY-1973').length - 1;
+  }
+  const m = record.measure;
+  record.overall = fixture.id === 'C0'
+    ? { pass: Boolean(m.pass) && record.discovered.length === 0 && record.deterministic }
+    : (() => {
+        const reasons = [];
+        if (m.error) reasons.push(m.error);
+        else {
+          if (m.falsePositives.length) reasons.push(`誤生成${m.falsePositives.length}`);
+          if (m.missing.length > m.allowedMisses) reasons.push(`取りこぼし${m.missing.length}`);
+          if (m.completenessClaimError) reasons.push('動的があるのに完全とした');
+          if (m.secrets.length) reasons.push(`秘密・環境識別情報の混入${m.secrets.reduce((s, h) => s + h.count, 0)}`);
+        }
+        if (!record.deterministic) reasons.push('再生成の不一致');
+        const missed = record.injections.filter((i) => !i.detected).map((i) => i.id);
+        if (missed.length) reasons.push(`未検出の注入${missed.join(',')}`);
+        if (!record.noChangeCheck.passed) reasons.push('正本を変えないcheckが失敗（誤検出）');
+        if (record.driftControl && !record.driftControl.passed) reasons.push('driftの無い実DBでcheckが失敗（誤検出）');
+        return { pass: reasons.length === 0, reasons };
+      })();
   results.fixtures[fixture.id] = record;
   process.stderr.write(`${fixture.id} 完了\n`);
 }

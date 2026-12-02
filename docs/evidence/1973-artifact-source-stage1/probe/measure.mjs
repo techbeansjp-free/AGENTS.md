@@ -126,6 +126,9 @@ function measureF1(fixture, workdir, outdir) {
   const completenessClaimError = gt.dynamic.length > 0 && unresolved.length === 0;
   const total = merge(screens, transitions);
   total.falsePositives.push(...diagramMismatch);
+  // 動的な箇所（目印の行）から具体的な遷移先を作った行は、組が正解と重なっても誤生成に数える
+  const dynamicLines = new Set(gt.dynamic.map((d) => markerLine(d.marker)));
+  total.falsePositives.push(...staticRows.filter((r) => dynamicLines.has(r['根拠'])).map((r) => `動的な箇所を静的とした: ${r['根拠']}`));
   // 既存ツールだけ：route treeの画面。遷移は既存ツールが無いので0。
   let toolScreens;
   if (fixture === 'F1a') {

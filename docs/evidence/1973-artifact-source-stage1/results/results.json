@@ -1,5 +1,5 @@
 {
- "startedAt": "2026-12-02T00:01:00.811Z",
+ "startedAt": "2026-12-02T00:20:49.960Z",
  "fixtures": {
   "F1a": {
    "runs": [
@@ -11,7 +11,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 11380
+     "ms": 7191
     },
     {
      "env": {
@@ -21,7 +21,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 9213
+     "ms": 4189
     },
     {
      "env": {
@@ -31,7 +31,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 8200
+     "ms": 2679
     }
    ],
    "outputFiles": [
@@ -40,6 +40,7 @@
     "transitions.md"
    ],
    "deterministic": true,
+   "rawBytesIdentical": true,
    "hashes": {
     "screens.md": "d56d107e4724e4d5b455c132a7451d6e8436672d0267be894fbcd98999aee1bf",
     "tool/routeTree.gen.ts": "0510d95e66a621d5dc81c62a1873620da0d8a7f4299f736bff9bead0e50b379a",
@@ -128,6 +129,11 @@
      "id": "tanstack-router"
     }
    ],
+   "noChangeCheck": {
+    "passed": true,
+    "changed": [],
+    "reason": ""
+   },
    "injections": [
     {
      "id": "I1",
@@ -177,7 +183,11 @@
     "status": 1,
     "committedUnchanged": true,
     "leftovers": [],
-    "stderr": "生成に失敗: Command failed: <scratch>/runs/F1a/fail/node_modules/.bin/tsr generate\n(node:7622) Warning: Accessing non-existent property 'replaceRouteChunk' of module exports inside circular dependency\n(Use `node --trace-warnings ...` to show where the warning was created)\nError: Error transforming route file <scratch>/runs/F1a/fail/src/routes/login.tsx: SyntaxError: Unexpected token, expected \",\" (4:0)"
+    "stderr": "生成に失敗: Command failed: <scratch>/runs/F1a/fail/node_modules/.bin/tsr generate\nError: Error transforming route file <scratch>/runs/F1a/fail/src/routes/login.tsx: SyntaxError: Unexpected token, expected \",\" (4:0)"
+   },
+   "overall": {
+    "pass": true,
+    "reasons": []
    }
   },
   "F1b": {
@@ -190,7 +200,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 11252
+     "ms": 9701
     },
     {
      "env": {
@@ -200,7 +210,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 8746
+     "ms": 6257
     },
     {
      "env": {
@@ -210,7 +220,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 5416
+     "ms": 3874
     }
    ],
    "outputFiles": [
@@ -219,6 +229,7 @@
     "transitions.md"
    ],
    "deterministic": true,
+   "rawBytesIdentical": true,
    "hashes": {
     "screens.md": "0fed6984b602df3688657ba19fce874dee58adea174711f4596afd5a61fb5050",
     "tool/routes.json": "d566236a8e2d0862f55d963a9762e1f2750020a1e39625e6e1a7adafae5acd79",
@@ -307,6 +318,11 @@
      "id": "react-router"
     }
    ],
+   "noChangeCheck": {
+    "passed": true,
+    "changed": [],
+    "reason": ""
+   },
    "injections": [
     {
      "id": "I1",
@@ -346,7 +362,11 @@
     "status": 1,
     "committedUnchanged": true,
     "leftovers": [],
-    "stderr": "生成に失敗: Command failed: <scratch>/runs/F1b/fail/node_modules/.bin/react-router routes --json\nError: Route config in \"routes.ts\" is invalid.\n\nError: Transform failed with 1 error:"
+    "stderr": "生成に失敗: Command failed: <scratch>/runs/F1b/fail/node_modules/.bin/react-router routes --json\nError: Route config in \"routes.ts\" is invalid.\nError: Transform failed with 1 error:"
+   },
+   "overall": {
+    "pass": true,
+    "reasons": []
    }
   },
   "F2": {
@@ -359,7 +379,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 2473
+     "ms": 5622
     },
     {
      "env": {
@@ -369,7 +389,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 2400
+     "ms": 5783
     },
     {
      "env": {
@@ -379,7 +399,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 3314
+     "ms": 7529
     }
    ],
    "outputFiles": [
@@ -387,6 +407,7 @@
     "tool/api.d.ts"
    ],
    "deterministic": true,
+   "rawBytesIdentical": true,
    "hashes": {
     "operations.md": "9925a7ac0c2936833a4b6c7ff76cccff27e9ab7a31dcf5347a0a231be3599657",
     "tool/api.d.ts": "c69692c5a1352a5116c85f0c32f5db021699b132d9e47dd4d3ed015180d7c15f"
@@ -427,6 +448,11 @@
      "file": "openapi.yaml"
     }
    ],
+   "noChangeCheck": {
+    "passed": true,
+    "changed": [],
+    "reason": ""
+   },
    "injections": [
     {
      "id": "I1",
@@ -465,7 +491,7 @@
      "expectBreaking": true,
      "reportedBreaking": false,
      "status": 1,
-     "outputExcerpt": "OpenApiDiffErrorImpl [VError]: Validation errors in \"<scratch>/runs/F2/work1/.diff-old.json\": Unsupported OpenAPI version: 3.1.0. Swagger Parser only supports versions 3.0.0, 3.0.1, 3.0.2, 3.0.3\n    at <scratch>/deps/F2-openapi/node_modules/openapi-diff/dist/openapi-diff/spec-parser/common/validate-and-dereference-spec.js:23:15\n    at Generat",
+     "outputExcerpt": "OpenApiDiffErrorImpl [VError]: Validation errors in \"<scratch>/runs/F2/work1/.diff-old.json\": Unsupported OpenAPI version: 3.1.0. Swagger Parser only supports versions 3.0.0, 3.0.1, 3.0.2, 3.0.3\n  jse_shortmsg: 'Validation errors in \"<scratch>/runs/F2/work1/.diff-old.json\"',\n  jse_cause: {",
      "detected": false
     },
     {
@@ -473,7 +499,7 @@
      "expectBreaking": true,
      "reportedBreaking": false,
      "status": 1,
-     "outputExcerpt": "OpenApiDiffErrorImpl [VError]: Validation errors in \"<scratch>/runs/F2/work1/.diff-old.json\": Unsupported OpenAPI version: 3.1.0. Swagger Parser only supports versions 3.0.0, 3.0.1, 3.0.2, 3.0.3\n    at <scratch>/deps/F2-openapi/node_modules/openapi-diff/dist/openapi-diff/spec-parser/common/validate-and-dereference-spec.js:23:15\n    at Generat",
+     "outputExcerpt": "OpenApiDiffErrorImpl [VError]: Validation errors in \"<scratch>/runs/F2/work1/.diff-old.json\": Unsupported OpenAPI version: 3.1.0. Swagger Parser only supports versions 3.0.0, 3.0.1, 3.0.2, 3.0.3\n  jse_shortmsg: 'Validation errors in \"<scratch>/runs/F2/work1/.diff-old.json\"',\n  jse_cause: {",
      "detected": false
     }
    ],
@@ -482,13 +508,20 @@
     "expectBreaking": false,
     "reportedBreaking": false,
     "status": 1,
-    "outputExcerpt": "OpenApiDiffErrorImpl [VError]: Validation errors in \"<scratch>/runs/F2/work1/.diff-old.json\": Unsupported OpenAPI version: 3.1.0. Swagger Parser only supports versions 3.0.0, 3.0.1, 3.0.2, 3.0.3\n    at <scratch>/deps/F2-openapi/node_modules/openapi-diff/dist/openapi-diff/spec-parser/common/validate-and-dereference-spec.js:23:15\n    at Generat"
+    "outputExcerpt": "OpenApiDiffErrorImpl [VError]: Validation errors in \"<scratch>/runs/F2/work1/.diff-old.json\": Unsupported OpenAPI version: 3.1.0. Swagger Parser only supports versions 3.0.0, 3.0.1, 3.0.2, 3.0.3\n  jse_shortmsg: 'Validation errors in \"<scratch>/runs/F2/work1/.diff-old.json\"',\n  jse_cause: {"
    },
    "failure": {
     "status": 1,
     "committedUnchanged": true,
     "leftovers": [],
-    "stderr": "生成に失敗: Flow sequence in block collection must be sufficiently indented and end with a ] at line 11, column 3:\n\n  /broken: [\n  /health:"
+    "stderr": "生成に失敗: Flow sequence in block collection must be sufficiently indented and end with a ] at line 11, column 3:\n  /broken: [\n  /health:"
+   },
+   "overall": {
+    "pass": false,
+    "reasons": [
+     "秘密・環境識別情報の混入1",
+     "未検出の注入B1,B2"
+    ]
    }
   },
   "F3": {
@@ -501,7 +534,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 471
+     "ms": 433
     },
     {
      "env": {
@@ -511,7 +544,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 470
+     "ms": 420
     },
     {
      "env": {
@@ -529,9 +562,10 @@
     "tables.md"
    ],
    "deterministic": true,
+   "rawBytesIdentical": true,
    "hashes": {
-    "er.md": "f80ddc1d07d90fcb737c35eccda0aa3cf09c48975e8cfac8673bb15696d4214e",
-    "tables.md": "514479f96879c5049848297cc0cea41db0fd4ec0588b924c3e7daa6bdf594896"
+    "er.md": "a9dff5f8cddb53434195fc1b0240992d2150968b5da9c7a1e8efd8a4474936db",
+    "tables.md": "a30b5fcd89e5fb46461647ec409447539434b29011630129ad617b36e8d55a0c"
    },
    "measure": {
     "fixture": "F3",
@@ -562,6 +596,11 @@
      "id": "sqlite-migrations"
     }
    ],
+   "noChangeCheck": {
+    "passed": true,
+    "changed": [],
+    "reason": ""
+   },
    "injections": [
     {
      "id": "I1",
@@ -604,14 +643,22 @@
       "tables.md"
      ],
      "detected": true,
-     "diffExcerpt": "--- er.md\n-このfileは生成物。手で編集しない。生成元：migrations/*.sqlを名前順に適用した隔離DBのcatalog（pragma）。\n+このfileは生成物。手で編集しない。生成元：既存のDBのcatalog（pragma）。\n+    INTEGER discontinued\n--- tables.md\n-このfileは生成物。手で編集しない。生成元：migrations/*.sqlを名前順に適用した隔離DBのcatalog（pragma）。\n+このfileは生成物。手で編集しない。生成元：既存のDBのcatalog（pragma）。\n+| items | discontinued | INTEGER | いいえ |  | 0 |"
+     "diffExcerpt": "--- er.md\n+    INTEGER discontinued\n--- tables.md\n+| items | discontinued | INTEGER | いいえ |  | 0 |"
     }
    ],
+   "driftControl": {
+    "passed": true,
+    "changed": []
+   },
    "failure": {
     "status": 1,
     "committedUnchanged": true,
     "leftovers": [],
-    "stderr": "生成に失敗: Command failed: sqlite3 -bail <tmpdir>/asc1973-sqlite-J0KcGI/rebuilt.db\nParse error near line 1: no such table: missing_table\n\n"
+    "stderr": "生成に失敗: Command failed: sqlite3 -bail <tmpdir>/asc1973-sqlite-HLruf7/rebuilt.db\nParse error near line 1: no such table: missing_table"
+   },
+   "overall": {
+    "pass": true,
+    "reasons": []
    }
   },
   "F4": {
@@ -624,7 +671,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 5118
+     "ms": 4878
     },
     {
      "env": {
@@ -634,7 +681,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 5759
+     "ms": 3858
     },
     {
      "env": {
@@ -644,7 +691,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 5948
+     "ms": 3354
     }
    ],
    "outputFiles": [
@@ -653,6 +700,7 @@
     "tool/graph.dot"
    ],
    "deterministic": true,
+   "rawBytesIdentical": true,
    "hashes": {
     "dependencies.md": "f4b14b716eda25405a422fe614c4f56cfd514ffeb919839446a211b07c37e751",
     "resources.md": "b1925ce5c5a311cbbc2ed601426dcffd3a4b12192ce6996ab3b1e539c6a3714a",
@@ -701,6 +749,11 @@
      "id": "terraform"
     }
    ],
+   "noChangeCheck": {
+    "passed": true,
+    "changed": [],
+    "reason": ""
+   },
    "injections": [
     {
      "id": "I1",
@@ -740,7 +793,12 @@
     "status": 1,
     "committedUnchanged": true,
     "leftovers": [],
-    "stderr": "生成に失敗: Command failed: <scratch>/bin/terraform init -input=false -no-color -lockfile=readonly\n\nError: Terraform encountered problems during initialisation, including problems\nwith the configuration, described below."
+    "stderr": "生成に失敗: Command failed: <scratch>/bin/terraform init -input=false -no-color -lockfile=readonly\nError: Terraform encountered problems during initialisation, including problems\nwith the configuration, described below."
+   },
+   "planJsonCanaryCount": 3,
+   "overall": {
+    "pass": true,
+    "reasons": []
    }
   },
   "C0": {
@@ -753,7 +811,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 210
+     "ms": 272
     },
     {
      "env": {
@@ -763,7 +821,7 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 156
+     "ms": 247
     },
     {
      "env": {
@@ -773,11 +831,12 @@
      },
      "status": 0,
      "stderr": "",
-     "ms": 163
+     "ms": 217
     }
    ],
    "outputFiles": [],
    "deterministic": true,
+   "rawBytesIdentical": true,
    "hashes": {},
    "measure": {
     "fixture": "C0",
@@ -785,8 +844,16 @@
     "pass": true
    },
    "discovered": [],
-   "injections": []
+   "noChangeCheck": {
+    "passed": true,
+    "changed": [],
+    "reason": ""
+   },
+   "injections": [],
+   "overall": {
+    "pass": true
+   }
   }
  },
- "finishedAt": "2026-12-02T00:03:39.715Z"
+ "finishedAt": "2026-12-02T00:23:50.530Z"
 }
