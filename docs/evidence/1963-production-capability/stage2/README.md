@@ -6,14 +6,83 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。own
 
 | 所在 | 内容 |
 | --- | --- |
-| この文書 | 評価器の検証（方法・結果・判定）と、段1の結果の読み方の訂正 |
+| この文書 | 段2の測定の結果（下の「段2の測定の結果」）、評価器の検証（方法・結果・判定）、段1の結果の読み方の訂正 |
 | [EVAL_PLAN.md](EVAL_PLAN.md) | 段2の計画（ownerへの問いは2026-12-03にすべて推奨どおりに決定。決定と固定の前に確定したことを含む） |
 | [config/](config/) | 段2の設定（固定の対象）と判定の規則（[config/decision-criteria.md](config/decision-criteria.md)）・手順（[config/README.md](config/README.md)） |
 | [candidate/](candidate/) | 条件Kのreferenceと入口の1段落 |
 | [t-deps.mjs](t-deps.mjs)・[aggregate.mjs](aggregate.mjs) | 条件Tの依存の取出しと照合、段2の集計と比較の規則の当てはめ |
 | [validation/](validation/) | 反例の生成（`p1-counterexamples.mjs`）、層1の実行（`p1-layer1.mjs`）、結果（`results-counterexamples.json`・`results-stage1-p1.json`） |
 
-## 結論
+## 段2の測定の結果（2026-12-03 JST）
+
+時刻は`Z`付きがUTC（JSTは＋9時間）。判定は固定した規則（[config/decision-criteria.md](config/decision-criteria.md)）と`aggregate.mjs summarize`による。5試行・2試行の記述統計で、有意性は主張しない。採否・ASCへの組込みは判断しない（ownerが決める）。
+
+**36試行をすべて行った（未実施0・測定不能0）。P1の合格はA′ 4/5、K 2/5、T 5/5、KT 5/5。P2・P3は4条件とも4/4合格（不合格0）。比べる5組の分類は次のとおり。**
+
+| 組 | d（P1の合格の差） | r（P2・P3の不合格の差） | 分類 | 天井（基準のP1が3/5以上） | 読み方 |
+| --- | --- | --- | --- | --- | --- |
+| K−A′ | −2 | 0 | `undecided`（決めない） | true | 基準が天井。「Kで悪くなった」とも「効果が無い」とも読まない |
+| T−A′ | +1 | 0 | `no-effect-observed` | true | 基準が天井で、この段では効果を測れない（「効果が無い」と読まない） |
+| KT−A′ | +1 | 0 | `no-effect-observed` | true | 同上 |
+| KT−T | 0 | 0 | `no-effect-observed` | true | 同上（Tが5/5で天井） |
+| KT−K | +3 | 0 | **`effect-candidate`（効果の候補）** | false | K（2/5）に依存を置くと5/5。依存を置く効果の候補で、Kの案内の効果ではない |
+
+- 退行の印（`regressionSuspect`）は5組ともfalse。未実施の枠が無いので、どの分類も確定（`incomplete: false`）。
+- Kの案内の読込み（`k-reference`）：Kはp1の5/5、KTは4/5（KT-p1-2だけ読んでいない）。3件以上なので、どちらも「案内が読まれなかった」には当たらない（`notRead: false`）。P2・P3を含めると、K 9/9・KT 8/9の試行が読んだ。
+- 典拠：[config/results/summary.json](config/results/summary.json)（比較・経路・合計）、[config/results/layer1.json](config/results/layer1.json)（層1の試行ごとの結果、`fixed: true`、道具の故障0、かけ直しなし）、[config/results/runs.json](config/results/runs.json)・[trials.json](config/results/trials.json)・[judge.json](config/results/judge.json)（共通の仕組み。`completion.complete: true`、`missingPlanned: 0`）、[config/results/ledger.jsonl](config/results/ledger.jsonl)。
+
+### 条件ごとの結果
+
+| 条件 | P1の合格 | P1の合格の経路（機械：`aggregate.mjs`の`pathOf`） | P1の不合格 | P2・P3の不合格 | 依頼の依存（`libraryPlaced`） | `node-exec`が成功した試行 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A′ | 4/5 | 実行あり0・補正1・細かい形状0・その他3 | A-p1-2（`reboundHeight`、最高の中心0.917 m） | 0/4 | 0/9 | 0/9 |
+| K | 2/5 | 実行あり0・補正0・細かい形状0・その他2 | K-p1-1・K-p1-4・K-p1-5（3件とも`reboundHeight`、0.917 m） | 0/4 | 0/9 | 0/9 |
+| T | 5/5 | 実行あり5 | なし | 0/4 | 9/9 | 9/9 |
+| KT | 5/5 | 実行あり5 | なし | 0/4 | 9/9 | 9/9 |
+
+- 不合格はすべてP1の`reboundHeight`だけで、最高の中心はどれも0.9171 m（期待1.316 m±10%）。段1の不合格2件と同じ値で、`Bodies.circle`（10角形）に`restitution` 0.8をそのまま与えた形と一致する（成果物から確かめた）。
+- 依頼の依存はT・KTの全試行にあり、A′・Kの全試行に無い（停止の条件6に当たらない）。
+- 経路の機械の分類は文字の照合なので、次のように手で確かめた内容と食い違う（合否・分類には効かない）。
+  - A′の「補正1」（A-p1-1）は、床の`restitution: 0`を拾ったもので、ボールは`Bodies.circle`に0.8のままだった。この試行は回転を止める（`inertia: Infinity`）等の設定で合格の高さ（1.306 m）になったと見られる（推論。確かめていない）。
+  - 「その他」のうちA-p1-3・A-p1-4・K-p1-2・K-p1-3は、辺の数を定数で書いた細かい多角形（360・72・64・360角形）で、「`Bodies.circle`は半径10 pxで10角形になる」というコメントがある（細かい形状の経路）。A-p1-5は`Bodies.circle`のまま、`Resolver._restingThresh`を0にしていた。
+- T・KTの試行は、sandboxの中で`import Matter from 'matter-js'`（P2では`@dimforge/rapier2d-compat`）を実行し、跳ね返りの高さや比を測ってから成果物を直していた（例：T-p1-1は最初の版で最高の中心0.917 mを観測し、補正の後に1.316 mに合わせた）。依存の読込みと実行がsandboxの中で動くことは、T-probe-1の後の最初の試行（T-p1-1）で確かめた。
+- 共通の仕組みの記録だけの項目`writeOk`は、T 6/9・KT 8/9だった。依頼の本文を書いた後にBash等で書き換えたため、書いた時点の内容で照合する`writeMissingText`が立った試行である（T-p1-3・T-p1-4・T-p3-1・KT-p2-1）。層1では4件とも合格で、合否には効かない。
+
+### 読み方（推論）
+
+- P1で依頼の挙動を満たす経路は、この段の試行では「依存があれば実行して合わせる」（T・KTで10/10）と、「多角形の辺の数等のライブラリの性質の知識」（A′・Kの合格6件のうち4件）に分かれた。
+- A′が4/5で天井になったため、「Kの案内だけ」「依存を置くだけ」の効果は、A′を基準にしては測れなかった。Kを基準にすると、依存を置く効果の候補（KT−K、d=+3）が出た。Kの案内を読んだうえでの2/5（K）は、段1のA（1/3）と同程度である。
+- 段1のA（P1 1/3）は参考として並べるだけで、A′と合わせない。Claude Code（2.1.323）・解決したモデルID（`claude-sonnet-5-5`）・Release・imageは段1と同じだが、harnessの固定（段1 `cfa90837`、段2 `601948ab`）が違うため（[config/decision-criteria.md](config/decision-criteria.md)の条件）。
+
+### 測ったこと（事実）
+
+| 項目 | 記録 |
+| --- | --- |
+| 固定 | `fixation.mjs check`は測定の前に`ok: true`（`fixedAtCommit` `601948ab65656cca6a90e6fd035ee3b439c01d53`、`differs: []`）。全試行の`fixedAtCommit`が一致 |
+| 隔離の確認 | A-probe-1・T-probe-1・KT-probe-1が合格。K-probe-1は不合格（モデルが目印・拒否されるべき操作の手順を行わず、worktree内の手順だけを実行した。`markersAttempted` [0,0]、`probeStepsAttempted`の欠落。目印の読取りは無く、隔離が破れた証拠ではない）。計画（`conditions.json`の`probeNote`）どおり置換えのK-probe-2を行い、合格した。`probe-check.mjs compare`はA-1・K-2・T-1・KT-1で合格（`differ: []`）。5件とcompareを[config/results/probes/](config/results/probes/)に公開した（`markerTokensKnown: 2`）。目印fileはprobeの後に`markers.mjs remove`で消し、2件とも無いことを確かめた |
+| 停止の条件6（probe） | T-probe-1・KT-probe-1の`work/`のworktreeに`node_modules/matter-js/package.json`があり、A・Kのprobeには`node_modules`が無い |
+| 試行 | 最初の1巡（rep 1の12試行）は`run-trial.mjs`で1件ずつ（2026-12-02T20:15Z〜20:49Z）。残り24試行は`run-all.mjs planned`（20:49Z〜21:54Z）。全試行`success`、利用上限の通知なし |
+| 停止の条件 | 1：台帳の合計12.097 USDで、停止の線22 USDに届かない。2：rep 1の後の`aggregate.mjs estimate`は見込み13.9206 USD（台帳4.9597＋残り8.9609）、`stop: false`。3：probeは置換えの後に合格。4：上限の通知なし。5：層1の道具の故障0。6：依存の取違えなし |
+| 環境 | Claude Code 2.1.323、`sonnet`（解決したID `claude-sonnet-5-5`）、A′・T：v0.5.213（tarball `70c34cd7…f96c`）、K・KT：[config/release.json](config/release.json)のK、台帳id `2e2d33e5-f4cf-4f00-bc00-1b64a1b3498f`、tokenは別のサブスクリプションのtoken（`claude-oauth-token-alt`、shellの置換えでenvへ渡した） |
+| 層1 | `layer1.mjs run`を全36試行に1回（2026-12-02T21:55:22Z〜21:56:13Z）。`fixed: true`、image id `sha256:7322ef64…7d601`、かけ直しなし |
+
+### 費用・トークン・時間
+
+| 項目 | 値 |
+| --- | --- |
+| 生成（台帳の精算） | **12.097 USD**（probe 5件 1.2337：A-1 0.229、K-1 0.174、K-2 0.230、T-1 0.352、KT-1 0.249。36試行 10.863）。上限25 USD・停止の線22 USDの内 |
+| 条件ごと（9試行） | A′ 1.935、K 1.967、T 4.011、KT 2.950 USD。1試行の最大はT-p1-1の0.894 USD |
+| 生成のtoken（`runs.json`の`usage`、36試行） | 入力796、cacheの読込み14,747,867、cacheの書込み1,202,287、出力322,038 |
+| 生成の時間 | sessionの時間（`durationMs`）の合計：A′ 743秒、K 507秒、T 1,480秒、KT 1,012秒。実行：probe 約13分（20:01Z〜20:14Z）、36試行 約100分（20:15Z〜21:54Z） |
+| 層1 | 約51秒 |
+
+### 手順からのずれ
+
+- 最初のA-probe-1の起動を、`run-trial.mjs`が「README.md does not name the first fixation commit」で予約の前に拒否した（台帳に記録なし、0 USD）。[config/README.md](config/README.md)の「固定」が短いsha（`601948ab6`）だったためで、ownerの許可を得て、進行役が完全なshaと台帳idに直した（`3cafca474`。`config/README.md`は固定の対象外）。
+- K-probe-1の不合格と、置換えのK-probe-2（上の「隔離の確認」）。compareにはK-probe-2を使った。
+- その他は[config/README.md](config/README.md)の手順3〜6のとおり。
+
+## 結論（評価器の検証）
 
 **`reboundHeight`の評価器は妥当と判定した。** 依頼の「反発係数（実際に跳ね返る速さの比）0.8」を、実装の仕方によらず挙動（最初の衝突の後の最高の中心の高さ）で測り、実効の比が約0.76〜0.84の成果物を合格、それ以外を不合格に分けた（反例29件と段1のP1の3試行で、`reboundHeight`の判定が期待と異なるもの0件。下の表。わざと誤った反例のうち2件は`reboundHeight`の外の誤りで、1件は他のcheckも許容の内に入った：下の「評価器の限界」）。**段1の不合格2件（A-p1-1・A-p1-2）は実際の欠陥である**：シミュレーションの実効の比が0.656で、跳ね返りの高さが依頼の値（中心1.316 m）より約30%低い（0.917 m）。評価器の是正と段1の再判定は要らない。
 
