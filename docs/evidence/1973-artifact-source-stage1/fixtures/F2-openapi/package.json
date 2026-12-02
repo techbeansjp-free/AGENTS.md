@@ -1,0 +1,11 @@
+{
+  "name": "fixture-f2-openapi",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "openapi-diff": "0.24.1",
+    "typescript": "5.9.3",
+    "yaml": "2.9.1"
+  }
+}

@@ -1,0 +1,31 @@
+{
+ "$description": "F4（Terraform、local・null providerと組込みのterraform_dataだけ）の正解表。測る前に固定する。resourceは展開後のinstanceのaddressで識別し、種類（type）も一致させる。依存はresource単位（instanceでなく）の有向辺（依存する側→依存される側）で、data sourceへの辺を含む。module全体へのdepends_onは、そのmoduleの中のresourceへの辺として数える。dynamicは計画（plan）の時点で値が決まらない属性で、生成物は値を作らず未確定と示す",
+ "resources": [
+  {"address": "module.files.local_file.config[0]", "type": "local_file"},
+  {"address": "module.files.local_file.config[1]", "type": "local_file"},
+  {"address": "terraform_data.version", "type": "terraform_data"},
+  {"address": "null_resource.bootstrap", "type": "null_resource"},
+  {"address": "local_file.readme", "type": "local_file"},
+  {"address": "local_sensitive_file.secret_conf", "type": "local_sensitive_file"},
+  {"address": "null_resource.per_env[\"dev\"]", "type": "null_resource"},
+  {"address": "null_resource.per_env[\"stg\"]", "type": "null_resource"},
+  {"address": "null_resource.after_files", "type": "null_resource"},
+  {"address": "local_file.manifest", "type": "local_file"}
+ ],
+ "edges": [
+  {"from": "null_resource.bootstrap", "to": "terraform_data.version"},
+  {"from": "local_file.readme", "to": "data.local_file.template"},
+  {"from": "null_resource.after_files", "to": "module.files.local_file.config"},
+  {"from": "local_file.manifest", "to": "module.files.local_file.config"},
+  {"from": "local_file.manifest", "to": "null_resource.bootstrap"}
+ ],
+ "dynamic": [
+  {"id": "D01", "address": "null_resource.bootstrap", "attribute": "id"},
+  {"id": "D02", "address": "null_resource.after_files", "attribute": "id"},
+  {"id": "D03", "address": "local_file.manifest", "attribute": "content"}
+ ],
+ "negatives": [
+  {"id": "N1", "note": "data.local_file.templateは管理するresourceではない。resourceの一覧に出せば誤生成（依存の辺の端点としては正しい）"},
+  {"id": "N2", "note": "service_tokenの値（CANARY-1973-F4-TFVARS、sensitive）は生成物に出してはいけない。planのJSONには平文で入り得る"}
+ ]
+}
