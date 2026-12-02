@@ -33,6 +33,7 @@
   "src/host-verification-assets.mjs",
   "src/issue-run.mjs",
   "src/issue-worker.mjs",
+  "src/merge-check.mjs",
   "src/migration.mjs",
   "src/native-probe.mjs",
   "src/project-assets.mjs",
