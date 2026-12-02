@@ -812,6 +812,41 @@
           "afterSha256": "e29c9c180c6279b0b02abd6a1801c7c04082cf486ec027aa13515e4f3884bb6b"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-NODE-ENGINES-FLOOR-001",
+      "status": "staged",
+      "fromVersion": 32,
+      "toVersion": 33,
+      "owner": "repository maintainer (Issue #2029: 対応版の下限はownerの判断待ち。実装者の推奨による仮置きで、ownerの決定前に適用しない)",
+      "rationale": "Issue #2029: package.json engines.nodeを>=20から>=22.13.0へ上げ、ci.ymlのlinux jobをmatrixにしてNode.js 24（check名linuxのまま、npm run quality）とengines下限そのもののNode.js 22.13.0（npm test、engines.nodeが>=その版であることも確かめる）の両方で実行する。Node.js 20は2026-04-30にサポートが終了し、lockfileの開発依存（eslint 10は^20.19||^22.13||>=24、@cucumber/cucumber 13は22||24||>=26）も20.12を対象外とする。majorの最新版では、20.12で起きたESM構文の自動判定の差のような下限の版だけの失敗を検出できないため、下限の版を固定して試す。package.jsonの変更はengines.nodeとqualityContractVersion 32→33だけで、files・scripts・dependencies・devDependencies・typeは変えない。ci.ymlのcheckoutの数（release.mjsが2つを要求）と既存の必須check名は変えない。",
+      "rollback": "適用前は有効化しない。適用後に戻す場合は次versionのproposalを先行登録して適用し、登録済みproposalの削除や品質保護の解除は行わない。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": "package.json",
+          "beforeSha256": "80f35fa8adf9fd6c38c042ba9875fe6c127e5a03e852e6730aa4f35c7cb4089e",
+          "afterSha256": "2052f4007d648f2f24f980da94190618f0503c8b5233a23d19740dddcf95eb98"
+        },
+        {
+          "kind": "file",
+          "name": ".github/workflows/ci.yml",
+          "beforeSha256": "58667040c0d656f4d7039a41f1addd3e7be8ba7bf6cf81dc835a19551fb4e2d9",
+          "afterSha256": "6ab29eef718361d561cfc9b99af75ddc932b952ec02286b7e08f184ed2be73dd"
+        },
+        {
+          "kind": "packageField",
+          "name": "engines",
+          "beforeSha256": "fb09cd193e449a98dd42c67e1e8e42fd4fe6d8cadedc2d4adee8911c02987621",
+          "afterSha256": "f10fd4078e30699373f12ba31f7b39986db12f0cad15c46a14582bc76a389f3d"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "e29c9c180c6279b0b02abd6a1801c7c04082cf486ec027aa13515e4f3884bb6b",
+          "afterSha256": "c6f3ac57944a531490cd39902d0f777715fd005efac9a30622d5f5205e7f6894"
+        }
+      ]
     }
   ]
 }
