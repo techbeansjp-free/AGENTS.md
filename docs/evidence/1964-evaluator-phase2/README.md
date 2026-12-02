@@ -1,4 +1,4 @@
-<!-- evidence-summary: 計算可能なデザイン品質のPhase 2（A基線12試行）の準備で、モデルは呼んでいない（0 USD）。判定の規則・4依頼の頁・Phase 1の評価器を使う採点（位置はDOMの座標だけ、許容差0.5 CSS px）を作り、共通の仕組みのdry runは全項目の合格、採点の反例21件・自己検査8件・判定の集計4件は全て期待どおりだった。固定の前の独立レビューのHigh 1件・Low 8件と再レビューのLow 4件は是正し、Medium 2件（文字の余白の測り方、測れない試行に含めるもの）はownerが推奨どおりに決めた。試行の結果はまだ無い -->
+<!-- evidence-summary: 計算可能なデザイン品質のPhase 2（A基線12試行）の準備で、モデルは呼んでいない（0 USD）。判定の規則・4依頼の頁・Phase 1の評価器を使う採点（位置はDOMの座標だけ、許容差0.5 CSS px）を作り、共通の仕組みのdry runは全項目の合格、採点の反例21件・自己検査8件・判定の集計4件は全て期待どおりだった。固定の前の独立レビューのHigh 1件・Low 8件と再レビューのLow 4件は是正し、Medium 2件（文字の余白の測り方、測れない試行に含めるもの）はownerが推奨どおりに決め、3回目のレビューの合格の後に固定した（`21ba74c93`）。試行の結果はまだ無い -->
 # 計算可能なデザイン品質のPhase 2の準備：A基線の計画・設定・採点・dry run（#1964）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommit・imageに対する記録で、現行仕様の正本ではない。
@@ -12,7 +12,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 1. **計画を固定できる形にした**（確認済み）。判定の規則は[config/decision-criteria.md](config/decision-criteria.md)。A（v0.5.227）だけ、4依頼×3回＝12試行、上限12 USD・停止の線10 USD。r1・r2（ピル型の作成）はアイコンの位置と文字の余白（M1・M5）、r3は意図的な非対称の維持、r4は無関係な変更でボタンを変えないことを、Phase 1の評価器でDOMの座標だけから判定する。
 2. **共通の仕組みのdry runは全項目が合格した**（確認済み。[config/results/dry-run.json](config/results/dry-run.json)）。導入したtarballのsha256、fixtureの導入、依頼が名指すfileの中身、試行の前のworktree、水準Xのsandbox、費用の計画（計画6.95 USD・見込み5.25 USD、最後の試行の余裕2.25 USD）など20項目。
 3. **採点（[phase2.mjs](phase2.mjs)）は、作った反例の全てを期待どおりに判定した**（確認済み。[results/calibration.json](results/calibration.json)）。手で作った「試行」21件（目標どおり・±4px・+0.25px・余白8の欠け・枠線の誤り・意図的な非対称の維持と「修正」・無関係な変更・依存の追加・測れない頁・読み込むたびに変わる頁・viewportの外のボタン・`work/`の直下の依存等）、記録の改変・欠け・2回の描画の不一致の自己検査と測り直しの置換えの8件、依頼ごと・全体の判定の集計4件（4つの全体の判定を1つずつ）、偽のruns rootでの測る作業場所の選び方。同じ記録から2回判定した結果が同じだった（`judgeDeterministic`）。
-4. **固定はしていない**。固定の前の独立レビュー（要是正：High 1・Medium 2・Low 8）のHighとLowは是正し、是正の範囲の再レビューは合格（新しいLow 4件も是正）だった。Medium 2件は、ownerの決定「位置の判定はDOMの座標だけ」と#1888の規則の範囲に関わるのでownerに問い、2件とも推奨どおり（今の規則のまま）と決まった（[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1964#issuecomment-7341094845)。下の「ownerへの問いと決定」）。
+4. **固定した**（`21ba74c93e25fce68ca2e983ca5b8f75bd3be27c`、台帳id `7cf30f9f-46dc-4cd8-8aff-bbe2be545435`）。固定の前の独立レビュー（要是正：High 1・Medium 2・Low 8）のHighとLowは是正し、是正の範囲の再レビューは合格（新しいLow 4件も是正）だった。Medium 2件は、ownerの決定「位置の判定はDOMの座標だけ」と#1888の規則の範囲に関わるのでownerに問い、2件とも推奨どおり（今の規則のまま）と決まった（[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1964#issuecomment-7341094845)。下の「ownerへの問いと決定」）。
 
 ## 固定点
 
@@ -120,6 +120,8 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 | 規則の「（試行の頁に関わらず）」が常に無効とも読める | Low | 「その組合せは測定の原因とし、他の組合せの欠陥・r4の依存の追加は欠陥のまま」と書いた |
 
 ## 固定の状態
+
+**固定済み（2026-12-02）。** `node docs/evidence/shared-harness/fixation.mjs init config/results/fixation.json --ledger /private/var/tmp/asc-eval-1964/ledger/ledger-1964.jsonl --config config`で、commit `21ba74c93e25fce68ca2e983ca5b8f75bd3be27c`を固定した（設定と共通の仕組みの41 file、`layer1.json`経由で`phase2.mjs`等の道具とPhase 1の評価器、新しい台帳id `7cf30f9f-46dc-4cd8-8aff-bbe2be545435`）。`fixation.mjs check`は`ok`（差なし）。固定の直前に、v0.5.227がGitHubのLatestのままであることを確かめた（`gh release list`）。
 
 ownerの決定（下の「ownerへの問いと決定」）は今の規則どおりだったので、`decision-criteria.md`とREADMEに決定と出典を書いただけで、規則の中身・`phase2.mjs`等の道具・`conditions.json`・`cases.json`・`layer1.json`は変えていない。そのため`dry run（`config/results/dry-run.json`）はやり直していない（入力が同じ）。この反映と、再レビューの後のLow 4件の是正（`7306c94cf`）に限って3回目の独立レビューを受け、合格だった（下）。そのLow 1件の是正で`phase2.mjs`が変わったので、`calibrate`だけをやり直した（7回目）。
 

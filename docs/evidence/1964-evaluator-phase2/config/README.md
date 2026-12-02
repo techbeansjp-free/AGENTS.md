@@ -4,7 +4,7 @@
 
 [../../shared-harness/](../../shared-harness/)に渡す設定のdirectory。計画と経過は[../README.md](../README.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-**状態：固定の前（案）。ownerの決定（2026-12-02）を反映済み。** 固定の記録のcommitは、固定（`fixation.mjs init`）の後にここへ書く。
+**状態：固定済み・未測定（2026-12-02）。** 固定の記録のcommit：`21ba74c93e25fce68ca2e983ca5b8f75bd3be27c`（`fixation.mjs init`、台帳id `7cf30f9f-46dc-4cd8-8aff-bbe2be545435`、41 file。`fixation.mjs check`は`ok`）。ownerの決定（2026-12-02）を反映し、3回の独立レビュー（最後は合格）の後。`decision-criteria.md`の冒頭の「固定の前（案）」は固定の時点の文のまま（固定したfileなので直さない）。試行は評価用アカウントの上限が戻る2026-12-06 11:00 JST以降。
 
 ## 設定の組み方
 
