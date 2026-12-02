@@ -52,7 +52,7 @@ node scripts/project-state-check.mjs --issue 2003 --text # 対象Issueの状態�
 
 errorが1件でもあれば、本文の依存の節の参照を解決できなければ（`unresolved`。他のerrorとwarningも出す）、`--issue`の対象がProjectに無ければ、または応答が読めない・ページが欠ける・Status fieldの選択肢が欠ける・Issueが1件も無い場合は、終了値2で失敗する（読めないものを「食い違いなし」としない）。warningだけなら終了値0である。checkが読む依存はGitHubの依存関係（blocked by）だけなので、Issue間の依存は本文に加えてblocked byに登録する。
 
-checkはProject全体を見るため、自分の作業と無関係なIssueのerrorでも失敗する。更新の前からあったerrorと解決できない参照は、その是正が自分に許可されていなければ判断者へ報告し、自分の対象の更新を止める理由にしない。自分の対象の読み戻しは`target`で行い、`target`が更新どおりでない、または更新の後に自分の対象のerrorが増えた場合に停止する。`Ready`の並び順と、`Backlog`の作業の判断者・外部条件・再検証の待ちは、checkで決めず推論と判断者の判断のまま残す。
+checkはProject全体を見るため、自分の作業と無関係なIssueのerrorでも失敗する。自分の対象以外のIssueの、更新の前からあったerrorと解決できない参照（`unresolved`の`from`が対象以外のもの）は、その是正が自分に許可されていなければ判断者へ報告し、自分の対象の更新を止める理由にしない。自分の対象は`--issue`の`target`で判定し、`target`が更新どおりでない、`target.errors`・`target.unresolved`が1件でもある、または応答が読めない（`unreadable`）場合は停止する（更新の前からあったものも含む）。`Ready`の並び順と、`Backlog`の作業の判断者・外部条件・再検証の待ちは、checkで決めず推論と判断者の判断のまま残す。
 
 ## WBSとしての分解
 

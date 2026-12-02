@@ -102,8 +102,9 @@ export function referenceStates(gh,keys){
    let repoData;try{repoData=query(o,n,chunk);}catch{repoData=null;}
    if(repoData){for(const x of chunk)take(r,x,repoData[`n${x}`]);continue;}
    for(const x of chunk){
+    // Only "not found" is an unresolved reference; any other failure (gh missing, HTTP, rate limit) is unreadable.
     try{const one=query(o,n,[x]);if(!one)unresolved.push({ref:`${r}#${x}`,reason:`${r} cannot be read`});else take(r,x,one[`n${x}`]);}
-    catch(error){unresolved.push({ref:`${r}#${x}`,reason:error.message.slice(0,200)});}
+    catch(error){if(!/Could not resolve to/.test(error.message))throw error;unresolved.push({ref:`${r}#${x}`,reason:error.message.slice(0,200)});}
    }
   }
  }
@@ -131,9 +132,9 @@ export function projectStateCheck(options,{runner=defaultGhRunner,git}={}){
   if(!Array.isArray(options_))throw Error(`Project ${owner}/${project} has no single-select Status field`);
   const names=options_.map(o=>o.name),missing=STATUSES.filter(s=>!names.includes(s));
   if(missing.length)throw Error(`the Status field lacks ${missing.join(', ')} (docs/PROJECT_MANAGEMENT.md)`);
-  const issues=[],counts={items:items.length,archived:0,issues:0,other:0,byStatus:{}};
+  const archivedKeys=new Set(),issues=[],counts={items:items.length,archived:0,issues:0,other:0,byStatus:{}};
   for(const it of items){
-   if(it.isArchived){counts.archived++;continue;}
+   if(it.isArchived){counts.archived++;if(it.content?.repository?.nameWithOwner&&Number.isInteger(it.content.number))archivedKeys.add(`${it.content.repository.nameWithOwner}#${it.content.number}`);continue;}
    const c=it.content;
    if(!c||it.type==='REDACTED'||!c.__typename)throw Error(`item ${it.id} cannot be read (type ${it.type}); the token may lack access`);
    if(c.__typename!=='Issue'){counts.other++;continue;}
@@ -163,7 +164,10 @@ export function projectStateCheck(options,{runner=defaultGhRunner,git}={}){
    const written=bodyDependencies(i.body,i.repo);written.delete(i.key);
    i.written=written;i.registered=new Set(i.blockedBy.map(b=>`${b.repository.nameWithOwner}#${b.number}`));
   }
-  const {states,unresolved}=referenceStates(gh,issues.filter(i=>i.written).flatMap(i=>[...i.written].filter(k=>!i.registered.has(k))));
+  const resolved=referenceStates(gh,issues.filter(i=>i.written).flatMap(i=>[...i.written].filter(k=>!i.registered.has(k))));
+  const states=resolved.states;
+  // Each unresolved reference names the Issues whose dependency section wrote it.
+  const unresolved=resolved.unresolved.map(u=>({...u,from:issues.filter(i=>i.written?.has(u.ref)).map(i=>i.key)}));
   const errors=[],warnings=[];
   for(const i of issues){
    const openBlockers=i.blockedBy.filter(b=>b.state==='OPEN').map(b=>`${b.repository.nameWithOwner}#${b.number}`);
@@ -187,7 +191,9 @@ export function projectStateCheck(options,{runner=defaultGhRunner,git}={}){
   let target;
   if(issueRef){
    const t=issues.find(i=>i.key===issueRef);
-   target=t?{issue:t.key,found:true,state:t.state,status:t.status,blockedBy:t.blockedBy.map(b=>({issue:`${b.repository.nameWithOwner}#${b.number}`,state:b.state}))}:{issue:issueRef,found:false};
+   const mine=f=>f.issue===issueRef;
+   target=t?{issue:t.key,found:true,state:t.state,status:t.status,blockedBy:t.blockedBy.map(b=>({issue:`${b.repository.nameWithOwner}#${b.number}`,state:b.state})),
+    errors:errors.filter(mine),warnings:warnings.filter(mine),unresolved:unresolved.filter(u=>u.from.includes(issueRef))}:{issue:issueRef,found:false,archived:archivedKeys.has(issueRef)};
   }
   return {...base,passed:!errors.length&&!unresolved.length&&target?.found!==false,errors,warnings,unresolved,...(target?{target}:{}),counts,worktreesRead:inProgress.some(i=>i.repo===repo),ghCalls:counter.calls,
    authority:'Read only. Errors are observed contradictions; warnings and the order in Ready stay the coordinator\'s judgement (docs/PROJECT_MANAGEMENT.md).'};
@@ -199,8 +205,9 @@ export function projectStateCheck(options,{runner=defaultGhRunner,git}={}){
 export function render(result){
  if(result.unreadable)return `読めない入力があるため判定できない：${result.unreadable}`;
  const line=f=>`- [${f.level}] ${f.kind} ${f.issue} (${f.status??'Statusなし'}): ${f.detail}${f.notRegistered?.length?` 未登録=${f.notRegistered.join(',')}`:''}${f.notWritten?.length?` 本文に無い=${f.notWritten.join(',')}`:''}`;
- const target=result.target?[result.target.found?`対象 ${result.target.issue}: ${result.target.state}、Status ${result.target.status??'なし'}、blocked by ${result.target.blockedBy.map(b=>`${b.issue}(${b.state})`).join(',')||'なし'}`:`対象 ${result.target.issue}はProjectに無い`]:[];
- return [`Project ${result.owner}/${result.project}: Issue ${result.counts.issues}件（${Object.entries(result.counts.byStatus).map(([k,v])=>`${k} ${v}`).join('、')}）、error ${result.errors.length}件、warning ${result.warnings.length}件、解決できない参照 ${result.unresolved.length}件`,...target,...result.errors.map(line),...result.warnings.map(line),...result.unresolved.map(u=>`- [unresolved] ${u.ref}: ${u.reason}`)].join('\n');
+ const t=result.target;
+ const target=t?[t.found?`対象 ${t.issue}: ${t.state}、Status ${t.status??'なし'}、blocked by ${t.blockedBy.map(b=>`${b.issue}(${b.state})`).join(',')||'なし'}、対象のerror ${t.errors.length}件・warning ${t.warnings.length}件・解決できない参照 ${t.unresolved.length}件`:`対象 ${t.issue}はProjectに${t.archived?'あるがarchive済み':'無い'}`]:[];
+ return [`Project ${result.owner}/${result.project}: Issue ${result.counts.issues}件（${Object.entries(result.counts.byStatus).map(([k,v])=>`${k} ${v}`).join('、')}）、error ${result.errors.length}件、warning ${result.warnings.length}件、解決できない参照 ${result.unresolved.length}件`,...target,...result.errors.map(line),...result.warnings.map(line),...result.unresolved.map(u=>`- [unresolved] ${u.ref}（${u.from.join(',')}の本文）: ${u.reason}`)].join('\n');
 }
 
 export function parseArgs(argv){

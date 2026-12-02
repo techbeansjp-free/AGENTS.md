@@ -153,12 +153,22 @@ test('an unresolved reference fails the check but keeps the other findings, and 
  const result=run(w);
  assert.equal(result.passed,false);assert.equal(result.unreadable,undefined);
  assert.deepEqual(kinds(result.errors),['closedNotDone o/r#1']);
- assert.deepEqual(result.unresolved.map(u=>u.ref),['o/r#99']);
+ assert.deepEqual(result.unresolved.map(u=>[u.ref,u.from]),[['o/r#99',['o/r#2']]]);
  assert.deepEqual(kinds(result.warnings),['dependencyTextDiffers o/r#2']);// #30 resolved alone after the batch failed
  const v=world(),found=projectStateCheck({...OPTIONS,issue:'4'},{runner:runner(v),git:git(v)});
- assert.equal(found.passed,true);assert.deepEqual(found.target,{issue:'o/r#4',found:true,state:'OPEN',status:'Backlog',blockedBy:[{issue:'o/r#2',state:'OPEN'}]});
+ assert.equal(found.passed,true);assert.deepEqual(found.target,{issue:'o/r#4',found:true,state:'OPEN',status:'Backlog',blockedBy:[{issue:'o/r#2',state:'OPEN'}],errors:[],warnings:[],unresolved:[]});
  const missing=projectStateCheck({...OPTIONS,issue:'o/r#40'},{runner:runner(v),git:git(v)});
- assert.equal(missing.passed,false);assert.deepEqual(missing.target,{issue:'o/r#40',found:false});
+ assert.equal(missing.passed,false);assert.deepEqual(missing.target,{issue:'o/r#40',found:false,archived:false});
+ const a=world();a.items.push(issue(41,'CLOSED','Done',{archived:true}));
+ assert.deepEqual(projectStateCheck({...OPTIONS,issue:'41'},{runner:runner(a),git:git(a)}).target,{issue:'o/r#41',found:false,archived:true});
+ // The target's own findings are in target, even when they existed before an update: an update does not add one.
+ const own=projectStateCheck({...OPTIONS,issue:'2'},{runner:runner(w),git:git(w)});
+ assert.deepEqual(own.target.unresolved.map(u=>u.ref),['o/r#99']);assert.deepEqual(kinds(own.target.warnings),['dependencyTextDiffers o/r#2']);assert.deepEqual(own.target.errors,[]);
+ const b=world();b.items[1].blockedBy=[[4,'OPEN']];b.items[1].body=`${DEPS}#4`;
+ assert.deepEqual(kinds(projectStateCheck({...OPTIONS,issue:'2'},{runner:runner(b),git:git(b)}).target.errors),['activeButBlocked o/r#2']);
+ // A failure other than "not found" is unreadable, not an unresolved reference.
+ const c=world();c.items[1].body=`${DEPS}#30`;c.refs={30:'OPEN'};c.fail=args=>args[3].includes('issueOrPullRequest');
+ const failed=run(c);assert.equal(failed.passed,false);assert.match(failed.unreadable,/HTTP 502/);
  assert.match(render(found),/対象 o\/r#4: OPEN、Status Backlog、blocked by o\/r#2\(OPEN\)/);
  assert.throws(()=>projectStateCheck({...OPTIONS,issue:'#4'},{runner:()=>assert.fail('gh called')}),/--issue/);
 });
