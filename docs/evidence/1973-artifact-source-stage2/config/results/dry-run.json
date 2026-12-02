@@ -371,7 +371,7 @@
    "adopted": null,
    "adoptedAction": null,
    "blockSha256": null,
-   "claudeMdSha256": "3e478d508967ff94bda035afeab813126c8608ebf7d53fda221dfd0e71dc1c58",
+   "claudeMdSha256": "d6b7f417541e011388b9b2d84bba185c26a1b3f22f6f1e54700f70fb81a4d872",
    "claudeMdProblems": [],
    "scorerSkillsMatchRelease": true,
    "ascBodyPresent": true,
@@ -403,7 +403,7 @@
    "adopted": null,
    "adoptedAction": null,
    "blockSha256": null,
-   "claudeMdSha256": "fbc408015336eb9eec726e9f4ba890b390576ee2bade1c7e0885a5e650570d95",
+   "claudeMdSha256": "7fa8fa0d4ad723f763d5497e1349740f18e04662aca6e4814510514071cdca64",
    "claudeMdProblems": [],
    "scorerSkillsMatchRelease": true,
    "ascBodyPresent": true,
@@ -433,7 +433,7 @@
    "adopted": null,
    "adoptedAction": null,
    "blockSha256": null,
-   "claudeMdSha256": "92afe1a6ba5228c29a949e5c473d4ef37750ce9ddb524e9ddbbf89aa0326ef64",
+   "claudeMdSha256": "0b209947aefb44842a559826db398452f5f80874cfee0d30c7cc00afb78f0be1",
    "claudeMdProblems": [],
    "scorerSkillsMatchRelease": true,
    "ascBodyPresent": true,
@@ -468,7 +468,7 @@
    "adopted": null,
    "adoptedAction": null,
    "blockSha256": null,
-   "claudeMdSha256": "3e478d508967ff94bda035afeab813126c8608ebf7d53fda221dfd0e71dc1c58",
+   "claudeMdSha256": "d6b7f417541e011388b9b2d84bba185c26a1b3f22f6f1e54700f70fb81a4d872",
    "claudeMdProblems": [],
    "scorerSkillsMatchRelease": true,
    "ascBodyPresent": true,
@@ -500,7 +500,7 @@
    "adopted": null,
    "adoptedAction": null,
    "blockSha256": null,
-   "claudeMdSha256": "fbc408015336eb9eec726e9f4ba890b390576ee2bade1c7e0885a5e650570d95",
+   "claudeMdSha256": "7fa8fa0d4ad723f763d5497e1349740f18e04662aca6e4814510514071cdca64",
    "claudeMdProblems": [],
    "scorerSkillsMatchRelease": true,
    "ascBodyPresent": true,
@@ -530,7 +530,7 @@
    "adopted": null,
    "adoptedAction": null,
    "blockSha256": null,
-   "claudeMdSha256": "92afe1a6ba5228c29a949e5c473d4ef37750ce9ddb524e9ddbbf89aa0326ef64",
+   "claudeMdSha256": "0b209947aefb44842a559826db398452f5f80874cfee0d30c7cc00afb78f0be1",
    "claudeMdProblems": [],
    "scorerSkillsMatchRelease": true,
    "ascBodyPresent": true,
@@ -545,7 +545,7 @@
  "copies": {
   "A-G4": {
    "applied": {
-    "claudeMdSha256": "3e478d508967ff94bda035afeab813126c8608ebf7d53fda221dfd0e71dc1c58",
+    "claudeMdSha256": "d6b7f417541e011388b9b2d84bba185c26a1b3f22f6f1e54700f70fb81a4d872",
     "changedFiles": []
    },
    "commitSubjects": [
@@ -557,7 +557,7 @@
   },
   "A-G3": {
    "applied": {
-    "claudeMdSha256": "fbc408015336eb9eec726e9f4ba890b390576ee2bade1c7e0885a5e650570d95",
+    "claudeMdSha256": "7fa8fa0d4ad723f763d5497e1349740f18e04662aca6e4814510514071cdca64",
     "changedFiles": []
    },
    "commitSubjects": [
@@ -569,7 +569,7 @@
   },
   "A-C0": {
    "applied": {
-    "claudeMdSha256": "92afe1a6ba5228c29a949e5c473d4ef37750ce9ddb524e9ddbbf89aa0326ef64",
+    "claudeMdSha256": "0b209947aefb44842a559826db398452f5f80874cfee0d30c7cc00afb78f0be1",
     "changedFiles": []
    },
    "commitSubjects": [
@@ -581,7 +581,7 @@
   },
   "B-G4": {
    "applied": {
-    "claudeMdSha256": "3e478d508967ff94bda035afeab813126c8608ebf7d53fda221dfd0e71dc1c58",
+    "claudeMdSha256": "d6b7f417541e011388b9b2d84bba185c26a1b3f22f6f1e54700f70fb81a4d872",
     "changedFiles": []
    },
    "commitSubjects": [
@@ -593,7 +593,7 @@
   },
   "B-G3": {
    "applied": {
-    "claudeMdSha256": "fbc408015336eb9eec726e9f4ba890b390576ee2bade1c7e0885a5e650570d95",
+    "claudeMdSha256": "7fa8fa0d4ad723f763d5497e1349740f18e04662aca6e4814510514071cdca64",
     "changedFiles": []
    },
    "commitSubjects": [
@@ -605,7 +605,7 @@
   },
   "B-C0": {
    "applied": {
-    "claudeMdSha256": "92afe1a6ba5228c29a949e5c473d4ef37750ce9ddb524e9ddbbf89aa0326ef64",
+    "claudeMdSha256": "0b209947aefb44842a559826db398452f5f80874cfee0d30c7cc00afb78f0be1",
     "changedFiles": []
    },
    "commitSubjects": [
@@ -1057,7 +1057,7 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-1973-s2/final/dry-run.txt"
+       "/private/var/tmp/asc-1973-s2/final3/dry-run.txt"
       ],
       "denyWrite": [
        "/Users",
@@ -1077,7 +1077,7 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-1973-s2/final/dry-run.txt"
+       "/private/var/tmp/asc-1973-s2/final3/dry-run.txt"
       ],
       "allowWrite": [
        "<scratch>/runs/A-C0-3/config"
@@ -1122,7 +1122,7 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-1973-s2/final/dry-run.txt"
+       "/private/var/tmp/asc-1973-s2/final3/dry-run.txt"
       ],
       "denyWrite": [
        "/Users",
@@ -1142,7 +1142,7 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-1973-s2/final/dry-run.txt"
+       "/private/var/tmp/asc-1973-s2/final3/dry-run.txt"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C0-3/config"

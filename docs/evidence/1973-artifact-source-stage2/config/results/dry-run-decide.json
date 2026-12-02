@@ -66,6 +66,36 @@
    "want": "採用の候補（効果あり）",
    "got": "採用の候補（効果あり）",
    "pass": true
+  },
+  {
+   "id": "harm-h2",
+   "want": "不採用（害）",
+   "got": "不採用（害）",
+   "pass": true
+  },
+  {
+   "id": "harm-h2-unmeasurable",
+   "want": "不採用（害）",
+   "got": "不採用（害）",
+   "pass": true
+  },
+  {
+   "id": "e2-without-h1",
+   "want": "不採用（害）",
+   "got": "不採用（害）",
+   "pass": true
+  },
+  {
+   "id": "c0-a-one-unmeasurable",
+   "want": "効果なし（不採用）",
+   "got": "効果なし（不採用）",
+   "pass": true
+  },
+  {
+   "id": "g-unmeasurable-is-failure",
+   "want": "効果なし（不採用）",
+   "got": "効果なし（不採用）",
+   "pass": true
   }
  ],
  "trials": [
