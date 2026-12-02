@@ -33,6 +33,17 @@ for (const [id, H, I, base, want] of B) {
 }
 // M1 with a border b: the arc centre is r from the border-box edge, so padding-left = r - b - I/2
 check('arithmetic', 'M1 border H48 I24 b2', 24 - 2 - 12, 10);
+// Domain with a border is I <= H - 2b (the icon fits the inner height): padding-left = H/2 - b - I/2 >= 0 iff that holds.
+// I <= H alone is not enough: H48 I46 b2 gives -1 px (negative padding is invalid CSS) and 46 > the inner height 44.
+check('arithmetic', 'M1 border H48 I46 b2 outside I<=H-2b', 48 / 2 - 2 - 46 / 2, -1);
+check('arithmetic', 'M1 border H48 I44 b2 boundary I=H-2b', 48 / 2 - 2 - 44 / 2, 0);
+{ // search: over integer H, b, I with I <= H, padding-left >= 0 holds exactly when I <= H - 2b
+  let mismatch = 0;
+  for (let H = 1; H <= 96; H++) for (let b = 0; b <= 8; b++) for (let I = 0; I <= H; I++) {
+    if ((H / 2 - b - I / 2 >= 0) !== (I <= H - 2 * b)) mismatch++;
+  }
+  check('search', 'M1 border padding>=0 iff I<=H-2b', mismatch, 0);
+}
 
 // M2 ink centre: icon box 24, ink x in [4, 22] -> inkCenterX 13, P = r - 13 (1 px less than the box-centre P)
 check('arithmetic', 'M2 ink H48', 24 - (4 + 22) / 2, 11);
@@ -177,6 +188,20 @@ const ease = (x1, y1, x2, y2, x) => { let lo = 0, hi = 1; for (let i = 0; i < 10
 
 // M15 device pixel snapping: one device pixel is 1/DPR CSS px; rounding to device pixels moves an edge by <= 0.5/DPR.
 for (const dpr of [1, 2, 3]) check('arithmetic', `M15 DPR${dpr} half device px`, 0.5 / dpr, [0.5, 0.25, 1 / 6][dpr - 1]);
+// M15 tolerance window for a mask whose measured centre may be off by e CSS px (snapping only: e = 0.5/DPR).
+// A shift D (E02: 1 CSS px) is always detected iff D - e > t; a true offset s (E01/E11: 0) is never flagged iff s + e <= t.
+// So t must lie in [s + e, D - e). Width of that window, in CSS px: negative or zero means no tolerance works.
+const win = (dpr, D = 1, s = 0) => (D - 0.5 / dpr) - (s + 0.5 / dpr);
+check('arithmetic', 'M15 DPR1 window E02 vs 0 (none)', win(1), 0);
+check('arithmetic', 'M15 DPR2 window E02 vs 0', win(2), 0.5);
+check('arithmetic', 'M15 DPR3 window E02 vs 0', win(3), 2 / 3);
+// 1 device px at DPR1 (t = 1 CSS px): the E02 shift measured with e = 0.5 can be as low as 0.5 <= t, so E02 can pass
+rows.push({kind: 'arithmetic', id: 'M15 DPR1 t=1 device px misses E02', got: String(1 - 0.5 > 1), want: 'false', ok: !(1 - 0.5 > 1)});
+// at DPR2 and DPR3, t = 1 device px lies in [e, 1 - e)
+for (const dpr of [2, 3]) {
+  const t = 1 / dpr, e = 0.5 / dpr;
+  rows.push({kind: 'arithmetic', id: `M15 DPR${dpr} t=1 device px in window`, got: String(t >= e && t < 1 - e), want: 'true', ok: t >= e && t < 1 - e});
+}
 
 const failed = rows.filter((r) => !r.ok);
 const byKind = {};
