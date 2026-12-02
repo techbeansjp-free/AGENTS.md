@@ -1,0 +1,14 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "README 試行数 (fixed): reps outermost (1..3); within a rep G3, G4, C0; alternateConditions (shared harness #1888: A then B when rep - 1 + the case position is even, else B then A): rep 1 G3-A G3-B G4-B G4-A C0-A C0-B, rep 2 the reverse of each case, rep 3 as rep 1.",
+ "caseOrder": [
+  "G3",
+  "G4",
+  "C0"
+ ],
+ "conditionOrder": [
+  "A",
+  "B"
+ ],
+ "alternateConditions": true
+}

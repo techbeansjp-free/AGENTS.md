@@ -221,7 +221,9 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 ### 段2
 
-試行0、probe 0、モデルの費用0 USD。計画の「停止（段2）」のとおり、probeの目印fileのownerの承認が無いことと、評価用アカウントの週の上限（2026-12-06 11:00 JSTまで）のため、試行の手前で止めた。設定（`config/`）・候補のtarball・採点のscriptは未作成（再開の手順の3）。
+試行0、probe 0、モデルの費用0 USD。計画の「停止（段2）」のとおり、probeの目印fileのownerの承認が無いことと、評価用アカウントの週の上限（2026-12-06 11:00 JSTまで）のため、試行の手前で止めた。
+
+その後（2026-12-02）、probeの承認が記録され（`config/results/probe-approval.json`、進行役）、再開の手順の3.として、設定（[`config/`](config/README.md)）・候補のtarball（[`candidate/build.mjs`](candidate/build.mjs)、2回のbuildでsha256一致）・follow-upのmodule・採点のscript（`config/score/`）を作り、モデル無しのdry run（0 USD）を通した。実装の選択（水準XA、`bin/terraform`・`.terraform`の置き方、sandboxのUnix domain socket等）とdry runの結果は[`config/README.md`](config/README.md)に書いた。試行・probeは評価用アカウントの上限が戻る2026-12-06 11:00 JST以降。
 
 ## 独立レビューによる是正
 
@@ -245,7 +247,7 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 ## 未確認
 
-- 段2のすべて（試行・probe・設定のdry run）。
+- 段2の試行・probe（モデルを使う部分）。設定・候補・採点のscriptはモデル無しのdry runだけを通した（`config/README.md`）。
 - Bの案内の文（[`candidate/generated-docs.md`](candidate/generated-docs.md)）が、Agentに読まれ、生成を選ばせるか。
 - `x-sunset`付きの削除に対するoasdiffの判定と、規則の重さの設定でB1をERRにできるか（`deprecated`の無い操作の削除はB1'で測った）。
 - B1'以外の`deprecated`の無い削除の形（path全体の削除、webhookの削除等）。B1'は1件の注入である。

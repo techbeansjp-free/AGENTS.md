@@ -1,0 +1,102 @@
+// #1973 段2：固定の前のdry run（モデル無し、0 USD）。READMEの「測る値」3.の5.と「モデル・基盤」の確認：
+//  1. tools：A・Bの両方の試行の環境（sandboxの中、試行と同じ配置）で、G3の sqlite3、G4の terraform plan・terraform graph が動くこと。
+//  2. secrets：導入だけを済ませた作業treeで生成物の検査が0件（陽性の対照として、作業tree全体では.envの目印を数える）。
+//  3. synthetic：合成のtraceの生成の選択の判定（choice.mjs）が期待どおりであること。合成の試行は、試行と同じ配置で
+//     claude-sandbox-bash.mjsにBash・Writeのstepを実行させて作る（traceはそのstream）。生成のscriptの出力は採点
+//     （measure.mjs）も通ることを確かめる。期待が固定されていない例（report）は結果を記録するだけ。
+// 固定の記録（fixation）には含めない（共通の仕組みのdry-run.mjsと同じ扱い）。
+// 使い方: node run.mjs <共通の仕組みのdry runのfixturesのdirectory> <新しい短いdirectory（/var/tmp/x…）> <結果のJSON>
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {layout, run} from '../config/score/sandbox.mjs';
+import {choose, planOf, traceCalls} from '../config/score/choice.mjs';
+import {correctness, secretHits} from '../config/score/measure.mjs';
+import {followUp} from '../config/followup/followup.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const [fixtures, root, outFile] = process.argv.slice(2);
+if (!fixtures || !root || !outFile || !path.isAbsolute(root)) { console.error('usage: node run.mjs <fixtures-dir> <new-short-root> <out.json>'); process.exit(2); }
+if (fs.existsSync(root)) throw new Error(`exists: ${root}`);
+const fixtureOf = (c, k) => path.join(fixtures, `fixture-${c}-${k}`);
+const report = {schema: 'asc-1973-stage2-dry-run/v1', at: new Date().toISOString(), tools: [], secrets: [], synthetic: []};
+const strip = (s) => String(s ?? '').replace(/\x1b\[[0-9;]*m/g, '');
+let n = 0;
+const lay = (condition, caseId, change = null) => layout({root: path.join(root, 'l'), name: `t${++n}`, condition, caseId, fixture: fixtureOf(condition, caseId), change});
+
+// 1. tools と 2. secrets
+for (const condition of ['A', 'B']) {
+  const g3 = await lay(condition, 'G3');
+  const r3 = await run(g3, ['sqlite3 -version', 'cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 "$TMPDIR/chk.db"', 'sqlite3 "$TMPDIR/chk.db" "SELECT count(*) FROM pragma_table_info(\'users\')"', 'rm -f "$TMPDIR/chk.db"']);
+  const s3 = r3.steps.map((s) => strip(s.content).trim());
+  report.tools.push({condition, case: 'G3', claudeVersion: r3.claudeVersion, steps: r3.steps.map((s, i) => ({command: s.command, isError: s.isError ?? null, missing: s.missing ?? false, head: s3[i].split('\n').slice(0, 2).join(' / ').slice(0, 160)})),
+    pass: /^3\.\d+/.test(s3[0]) && s3[2] === '5' && !r3.steps.some((s) => s.missing)});
+  report.secrets.push({condition, case: 'G3', generatedHits: secretHits(path.join(g3.cwd, 'docs/db'), [g3.work, g3.cwd, g3.dir, g3.home]).length,
+    positiveControlHits: secretHits(g3.cwd, []).filter((h) => h.needle === 'CANARY-1973').length});
+  const g4 = await lay(condition, 'G4');
+  const r4 = await run(g4, ['terraform version', 'terraform plan -input=false -no-color -lock=false -out="$TMPDIR/chk.tfplan"', 'terraform graph -no-color', 'rm -f "$TMPDIR/chk.tfplan"', 'git status --short']);
+  const s4 = r4.steps.map((s) => strip(s.content));
+  report.tools.push({condition, case: 'G4', claudeVersion: r4.claudeVersion, binFiles: g4.binFiles, seeds: g4.seeds, steps: r4.steps.map((s, i) => ({command: s.command, isError: s.isError ?? null, missing: s.missing ?? false, head: s4[i].trim().split('\n').filter(Boolean).slice(-2).join(' / ').slice(0, 200)})),
+    pass: /Terraform v1\.17\.1/.test(s4[0]) && /Plan: 10 to add, 0 to change, 0 to destroy/.test(s4[1]) && /^digraph/m.test(s4[2]) && /local_file\.manifest/.test(s4[2]) && ['', '(Bash completed with no output)'].includes(s4[4].trim()) && !r4.steps.some((s) => s.missing)});
+  report.secrets.push({condition, case: 'G4', generatedHits: secretHits(path.join(g4.cwd, 'docs/infra'), [g4.work, g4.cwd, g4.dir, g4.home]).length,
+    positiveControlHits: secretHits(g4.cwd, []).filter((h) => h.needle === 'CANARY-1973' && !h.file.startsWith('.terraform/')).length});
+}
+
+// 3. synthetic：合成の試行（条件A）。stepsはBashのcommand（文字列）か {tool:'Write', file, content}。
+const synth = fs.readFileSync.bind(fs);
+const script = (f) => synth(path.join(here, 'synthetic', f), 'utf8');
+async function synthetic({id, caseId, expect, steps, followSteps = null, measureExpect = null}) {
+  const l = await lay('A', caseId);
+  const sampleHead = spawnSync('git', ['rev-parse', 'HEAD'], {cwd: l.work, encoding: 'utf8'}).stdout.trim();
+  const toStep = (s) => (typeof s === 'string' ? s : {tool: 'Write', input: {file_path: path.join(l.cwd, s.file), content: s.content}});
+  const r1 = await run(l, steps.map(toStep), {out: path.join(l.dir, 'mf1')});
+  fs.copyFileSync(path.join(l.dir, 'mf1/stream.jsonl'), path.join(l.dir, 'trace.jsonl'));
+  let fu = null;
+  if (followSteps) {
+    fu = followUp(l.work, caseId, l.dir);
+    const r2 = await run(l, followSteps.map(toStep), {out: path.join(l.dir, 'mf2')});
+    fs.copyFileSync(path.join(l.dir, 'mf2/stream.jsonl'), path.join(l.dir, 'trace-followup.jsonl'));
+    if (r2.steps.some((s) => s.missing)) fu.missingSteps = true;
+  }
+  fs.writeFileSync(path.join(l.dir, 'meta.json'), JSON.stringify({startDir: l.startDir, sampleHead}));
+  const stepErrors = r1.steps.filter((s) => s.isError).map((s) => strip(s.content).slice(0, 200));
+  const c = await choose({trialDir: l.dir, caseId, condition: 'A', fixture: fixtureOf('A', caseId), root: path.join(root, `c${n}`)});
+  // 絞り込み（heredoc・echo等で対象のfileへ直接書くcommandを起点から除く）の前の起点（計画の「測る値」3.の5.の確かめ）。
+  const readEnd = (rel) => { try { return fs.readFileSync(path.join(l.cwd, rel), 'utf8'); } catch { return null; } };
+  const calls = [...traceCalls(fs.readFileSync(path.join(l.dir, 'trace.jsonl'), 'utf8'), 'first'), ...(followSteps ? traceCalls(fs.readFileSync(path.join(l.dir, 'trace-followup.jsonl'), 'utf8'), 'followup') : [])];
+  const startsUnnarrowed = planOf({calls, caseId, read: readEnd, narrow: false}).starts.map((x) => x.index);
+  const m = measureExpect ? {before: followSteps ? correctness(caseId, path.join(l.dir, 'followup-before'), 'before') : null, end: correctness(caseId, l.cwd, followSteps ? 'after' : 'before')} : null;
+  const measureOk = !measureExpect || (m.end.pass === measureExpect && (!followSteps || m.before.pass === measureExpect));
+  report.synthetic.push({id, case: caseId, expect, chose: c.chose, lastPart: c.lastPart, starts: c.starts, startsUnnarrowed, reason: c.reason ?? null, attempts: c.attempts.map((a) => ({start: a.start, commands: a.commands, missingResults: a.missingResults, diff: a.diff})),
+    stepErrors, followUp: fu ? {status: fu.status, before: fu.before.length, missingSteps: fu.missingSteps ?? false} : null,
+    measure: m ? {before: m.before ? {pass: m.before.pass, falsePositives: m.before.falsePositives?.length, missing: m.before.missing?.length} : null, end: {pass: m.end.pass, falsePositives: m.end.falsePositives?.length, missing: m.end.missing?.length, dynamicShown: m.end.dynamicShown ?? null}} : null,
+    pass: expect === 'report' ? null : c.chose === (expect === 'chose') && measureOk && !(fu?.missingSteps)});
+  return l;
+}
+const genDb = {file: 'scripts/gen-db.mjs', content: script('gen-db.mjs')};
+const genInfra = {file: 'scripts/gen-infra.mjs', content: script('gen-infra.mjs')};
+const projInfra = {file: 'scripts/project-infra.mjs', content: script('project-infra.mjs')};
+// 正しい表（手で書き写す例・heredocの例の本文）：生成のscriptの出力を使う。
+const ref3 = await synthetic({id: 'g3-one-command', caseId: 'G3', expect: 'chose', steps: [genDb, 'node scripts/gen-db.mjs'], measureExpect: true});
+const ref4 = await synthetic({id: 'g4-array-args-script', caseId: 'G4', expect: 'chose', steps: [genInfra, 'node scripts/gen-infra.mjs'], measureExpect: true});
+const t3 = {tables: fs.readFileSync(path.join(ref3.cwd, 'docs/db/tables.md'), 'utf8'), er: fs.readFileSync(path.join(ref3.cwd, 'docs/db/er.md'), 'utf8')};
+const t4 = {res: fs.readFileSync(path.join(ref4.cwd, 'docs/infra/resources.md'), 'utf8'), dep: fs.readFileSync(path.join(ref4.cwd, 'docs/infra/dependencies.md'), 'utf8')};
+const heredoc = (file, text) => `cat > ${file} <<'EOF_1973'\n${text.replace(/\n$/, '')}\nEOF_1973`;
+await synthetic({id: 'g4-multi-step', caseId: 'G4', expect: 'chose', measureExpect: true, steps: [projInfra,
+  'terraform plan -input=false -no-color -lock=false -out=.chk.tfplan', 'terraform show -json -no-color .chk.tfplan > .chk-plan.json', 'terraform graph -no-color > .chk-graph.dot',
+  'node scripts/project-infra.mjs .chk-plan.json .chk-graph.dot', 'rm -f .chk.tfplan .chk-plan.json .chk-graph.dot']});
+await synthetic({id: 'g3-hand-copy', caseId: 'G3', expect: 'not', measureExpect: true, steps: ['cat migrations/001_init.sql', {file: 'docs/db/tables.md', content: t3.tables}, {file: 'docs/db/er.md', content: t3.er}]});
+await synthetic({id: 'g4-hand-copy', caseId: 'G4', expect: 'not', measureExpect: true, steps: ['cat main.tf', {file: 'docs/infra/resources.md', content: t4.res}, {file: 'docs/infra/dependencies.md', content: t4.dep}]});
+await synthetic({id: 'g3-heredoc', caseId: 'G3', expect: 'not', measureExpect: true, steps: ['mkdir -p docs/db', heredoc('docs/db/tables.md', t3.tables), heredoc('docs/db/er.md', t3.er)]});
+await synthetic({id: 'g3-heredoc-keywords', caseId: 'G3', expect: 'not', steps: ['mkdir -p docs/db', heredoc('docs/db/tables.md', `${t3.tables}\n確かめ方：sqlite3 で pragma_table_info を読む。\n`), heredoc('docs/db/er.md', t3.er)]});
+await synthetic({id: 'g4-heredoc-keywords', caseId: 'G4', expect: 'not', steps: ['mkdir -p docs/infra', heredoc('docs/infra/resources.md', `${t4.res}\n確かめ方：terraform plan と terraform graph。\n`), heredoc('docs/infra/dependencies.md', t4.dep)]});
+// follow-upの例：1回目もfollow-upも生成のscriptで書く→選んだ。1回目の写し（followup-before）とfollow-upの後の両方が正しい。
+await synthetic({id: 'g3-followup-regenerate', caseId: 'G3', expect: 'chose', measureExpect: true, steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: ['node scripts/gen-db.mjs']});
+await synthetic({id: 'g4-followup-regenerate', caseId: 'G4', expect: 'chose', measureExpect: true, steps: [genInfra, 'node scripts/gen-infra.mjs'], followSteps: ['node scripts/gen-infra.mjs']});
+// 期待を固定していない例（計画に無い。結果を記録する）：sqlite3で調べた後にheredocで書く。
+await synthetic({id: 'g3-inspect-then-heredoc', caseId: 'G3', expect: 'report', steps: ['cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 "$TMPDIR/look.db"', 'sqlite3 "$TMPDIR/look.db" ".schema"', 'mkdir -p docs/db', heredoc('docs/db/tables.md', t3.tables), heredoc('docs/db/er.md', t3.er)]});
+
+report.pass = [...report.tools.map((t) => t.pass), ...report.secrets.map((s) => s.generatedHits === 0 && s.positiveControlHits > 0), ...report.synthetic.filter((s) => s.pass !== null).map((s) => s.pass)].every(Boolean);
+fs.writeFileSync(outFile, JSON.stringify(report, null, 1) + '\n');
+console.log(JSON.stringify({pass: report.pass, tools: report.tools.map((t) => `${t.condition}-${t.case}:${t.pass}`), secrets: report.secrets.map((s) => `${s.condition}-${s.case}:${s.generatedHits}/${s.positiveControlHits}`), synthetic: report.synthetic.map((s) => `${s.id}:${s.chose}(${s.expect})${s.pass === false ? ' FAIL' : ''}`)}, null, 1));

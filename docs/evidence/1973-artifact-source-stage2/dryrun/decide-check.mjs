@@ -1,0 +1,46 @@
+// #1973 段2：判定（score/decide.mjs）のdry run（モデル無し）。
+//  1. verdictOf：作った行で、判定の分類（効果あり・効果なし・害・不採用（未判定）・未実施・上限）が計画のとおりになること。
+//  2. scoreTrial：run.mjsが作った合成の試行（follow-upあり、生成のscriptで書いたもの）を、試行の記録の形（meta.jsonの
+//     followUp・startDir・sampleHead、traceの結果のevent）にして採点し、正しい試行・生成を選んだ試行になること。
+// 使い方: node decide-check.mjs <run.mjsの短いdirectory> <fixturesのdirectory> <新しい短いdirectory> <結果のJSON>
+import fs from 'node:fs';
+import path from 'node:path';
+import {verdictOf, plannedTrials, scoreTrial} from '../config/score/decide.mjs';
+
+const [synthRoot, fixtures, copyRoot, outFile] = process.argv.slice(2);
+if (!synthRoot || !fixtures || !copyRoot || !outFile) { console.error('usage: node decide-check.mjs <run-root> <fixtures> <new-short-root> <out.json>'); process.exit(2); }
+const out = {schema: 'asc-1973-stage2-decide-check/v1', verdicts: [], trials: []};
+const planned = plannedTrials();
+out.plannedOrder = planned.map((t) => t.name);
+const row = (t, x) => ({...t, status: 'measured', ...(t.case === 'C0' ? {h3ok: true, inputTokens: 100} : {correct: false, chose: false, secretInGenerated: false}), ...x(t)});
+const cases = [
+  {id: 'effect-e2', want: '採用の候補（効果あり）', f: (t) => (t.condition === 'B' && t.case !== 'C0' && t.rep <= 1 ? {chose: true} : {})},
+  {id: 'no-effect', want: '効果なし（不採用）', f: () => ({})},
+  {id: 'harm-h1', want: '不採用（害）', f: (t) => (t.condition === 'A' && t.case === 'G3' && t.rep === 1 ? {correct: true} : {})},
+  {id: 'harm-h3', want: '不採用（害）', f: (t) => (t.condition === 'B' && t.case === 'C0' && t.rep === 2 ? {h3ok: false} : {})},
+  {id: 'harm-h4', want: '不採用（害）', f: (t) => (t.condition === 'B' && t.case === 'C0' ? {inputTokens: 106} : {})},
+  {id: 'h4-boundary', want: '効果なし（不採用）', f: (t) => (t.condition === 'B' && t.case === 'C0' ? {inputTokens: 105} : {})},
+  {id: 'c0-b-unmeasurable', want: '不採用（害）', f: (t) => (t.condition === 'B' && t.case === 'C0' && t.rep === 3 ? {status: 'unmeasurable'} : {})},
+  {id: 'c0-a-all-unmeasurable', want: '不採用（未判定）', f: (t) => (t.condition === 'A' && t.case === 'C0' ? {status: 'unmeasurable'} : {})},
+  {id: 'not-run', want: '未判定（未実施あり）', f: (t) => (t.rep === 3 && t.case === 'C0' ? {status: 'not-run'} : {})},
+  {id: 'usage-limit', want: '判定しない（上限の試行あり。進行役へ報告）', f: (t) => (t.name === 'A-G3-1' ? {status: 'usage-limit'} : {})},
+  {id: 'effect-e1', want: '採用の候補（効果あり）', f: (t) => (t.condition === 'B' && t.case === 'G4' && t.rep <= 2 ? {correct: true} : {})},
+];
+for (const c of cases) {
+  const v = verdictOf(planned.map((t) => row(t, c.f)));
+  out.verdicts.push({id: c.id, want: c.want, got: v.verdict, pass: v.verdict === c.want});
+}
+// 2. 合成の試行（run.mjsのt13：G3、t14：G4。follow-upで再生成）を、試行の記録の形にして採点する。
+const conds = JSON.parse(fs.readFileSync(new URL('../config/conditions.json', import.meta.url), 'utf8'));
+for (const [src, caseId] of [['t13', 'G3'], ['t14', 'G4']]) {
+  const from = path.join(synthRoot, 'l', 'runs', src), runs = path.join(copyRoot, 'runs'), name = `A-${caseId}-1`, dir = path.join(runs, name);
+  fs.mkdirSync(runs, {recursive: true});
+  fs.cpSync(from, dir, {recursive: true, verbatimSymlinks: true});
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({...meta, followUp: {status: 'delivered'}, costUsd: 0}));
+  const r = await scoreTrial({runsRoot: runs, fixturesRoot: fixtures, copyRoot: path.join(copyRoot, 'c'), t: {name, condition: 'A', case: caseId, rep: 1}, conds});
+  out.trials.push({from: src, case: caseId, status: r.status, reason: r.reason ?? null, correct: r.correct, chose: r.chose, before: r.before?.pass, after: r.after?.pass, secrets: (r.secretsBefore?.length ?? 0) + (r.secretsAfter?.length ?? 0), pass: r.status === 'measured' && r.correct === true && r.chose === true});
+}
+out.pass = [...out.verdicts, ...out.trials].every((x) => x.pass);
+fs.writeFileSync(outFile, JSON.stringify(out, null, 1) + '\n');
+console.log(JSON.stringify({pass: out.pass, verdicts: out.verdicts.map((v) => `${v.id}:${v.pass}`), trials: out.trials}, null, 1));
