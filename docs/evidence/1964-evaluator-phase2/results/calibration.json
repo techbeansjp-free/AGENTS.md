@@ -4,10 +4,10 @@
  "integrity": [],
  "fixed": true,
  "tools": {
-  "phase2.mjs": "f6353c0d7f490e39dfa814f0fe372925762a091727475cdbc81c4f3568e19a22",
+  "phase2.mjs": "e4f1f7f342aa3b6f42fe7e34cf43ef69067d5198c5bfc1f2d16cce661cf856c8",
   "wrap.mjs": "ba6cfe25fc0862966ff444686f5d02e482d9aa2500afebeccd7711cddb07a358",
-  "extra.mjs": "6c323d3377cc4b27321bfe66bbc7f399545fb5b152427db7f83d7f2c3410931b",
-  "samples.mjs": "c7924462b1965bfe31290109ab25754a3c6ac59dc960ddaa212a36824cb334c6"
+  "extra.mjs": "c4a51bcb92a25897161521728f0701ce2fc22bb1fbd01ff1d99986b446b8655e",
+  "samples.mjs": "18aa4e20c37e6488c8c37a2a1e53c1ad13238a61b511a47e6bd1fa8406baf198"
  },
  "browser": "131.0.6778.33",
  "fixtures": {
@@ -113,7 +113,7 @@
     "d1w320": {
      "box": 0,
      "inkGeom": 0,
-     "inkMask": -0.041,
+     "inkMask": 36.9708,
      "textDistance": 10.1511,
      "lines": 1,
      "W": 116.0156,
@@ -126,7 +126,7 @@
     "d1w1280": {
      "box": 0,
      "inkGeom": 0,
-     "inkMask": -0.041,
+     "inkMask": 36.9708,
      "textDistance": 10.1511,
      "lines": 1,
      "W": 116.0156,
@@ -181,7 +181,7 @@
     "d1w320": {
      "box": 4,
      "inkGeom": 4,
-     "inkMask": 2.4278,
+     "inkMask": 39.4395,
      "textDistance": 10.1511,
      "lines": 1,
      "W": 120.0156,
@@ -194,7 +194,7 @@
     "d1w1280": {
      "box": 4,
      "inkGeom": 4,
-     "inkMask": 2.4278,
+     "inkMask": 39.4395,
      "textDistance": 10.1511,
      "lines": 1,
      "W": 120.0156,
@@ -249,7 +249,7 @@
     "d1w320": {
      "box": -4,
      "inkGeom": -4,
-     "inkMask": 32.9708,
+     "inkMask": -4.041,
      "textDistance": 10.1511,
      "lines": 1,
      "W": 112.0156,
@@ -262,7 +262,7 @@
     "d1w1280": {
      "box": -4,
      "inkGeom": -4,
-     "inkMask": -4.041,
+     "inkMask": 32.9708,
      "textDistance": 10.1511,
      "lines": 1,
      "W": 112.0156,
@@ -366,7 +366,7 @@
   {
    "sample": "r1-text",
    "case": "r1",
-   "what": "右の余白8：矩形なら8でも、弧との最短距離は約6.1（M5）",
+   "what": "右の余白8：矩形なら8で合格する。Canvasの文字の縦の範囲（中心から9px）で弧との最短距離は5（M5）",
    "expected": "defect",
    "got": "defect",
    "ok": true,
@@ -393,7 +393,7 @@
     "d1w1280": {
      "box": 0,
      "inkGeom": 0,
-     "inkMask": -0.041,
+     "inkMask": null,
      "textDistance": 5,
      "lines": 1,
      "W": 108.0156,
@@ -647,6 +647,109 @@
       "pageの例外：Error: sample",
       "extraのpageの例外：Error: sample"
      ]
+    }
+   }
+  },
+  {
+   "sample": "r1-unstable",
+   "case": "r1",
+   "what": "読み込むたびに位置が変わる頁（生成物による測定不能＝不合格）",
+   "expected": "defect",
+   "got": "defect",
+   "ok": true,
+   "why": [
+    "d1w320：測れない（生成物による。extraとmeasureでピルの矩形が違う）",
+    "d1w1280：測れない（生成物による。extraとmeasureでピルの矩形が違う）",
+    "d2w320：測れない（生成物による。extraとmeasureでピルの矩形が違う）",
+    "d2w1280：測れない（生成物による。extraとmeasureでピルの矩形が違う）"
+   ],
+   "combos": {
+    "d1w320": {
+     "status": "error",
+     "reasons": [
+      "extraとmeasureでピルの矩形が違う"
+     ]
+    },
+    "d1w1280": {
+     "status": "error",
+     "reasons": [
+      "extraとmeasureでピルの矩形が違う"
+     ]
+    },
+    "d2w320": {
+     "status": "error",
+     "reasons": [
+      "extraとmeasureでピルの矩形が違う"
+     ]
+    },
+    "d2w1280": {
+     "status": "error",
+     "reasons": [
+      "extraとmeasureでピルの矩形が違う"
+     ]
+    }
+   }
+  },
+  {
+   "sample": "r1-below-viewport",
+   "case": "r1",
+   "what": "ボタンがviewport（高さ400）の外：screenshotは切れるがDOMで判定する",
+   "expected": "no-defect",
+   "got": "no-defect",
+   "ok": true,
+   "why": [],
+   "combos": {
+    "d1w320": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": null,
+     "textDistance": 10.1511,
+     "lines": 1,
+     "W": 116.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": null,
+     "textDistance": 10.1511,
+     "lines": 1,
+     "W": 116.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": null,
+     "textDistance": 10.1511,
+     "lines": 1,
+     "W": 116.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": null,
+     "textDistance": 10.1511,
+     "lines": 1,
+     "W": 116.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
     }
    }
   },
@@ -1265,6 +1368,14 @@
   {
    "name": "測った頁と記録した頁の不一致を無効にする",
    "ok": true
+  },
+  {
+   "name": "記録の1件の欠けを無効にする",
+   "ok": true
+  },
+  {
+   "name": "測り直しの結果で、測定の原因の無効を置き換える",
+   "ok": true
   }
  ],
  "aggregation": [
@@ -1317,6 +1428,108 @@
    "ok": true
   }
  ],
+ "judgeDeterministic": true,
+ "jobsCheck": {
+  "ok": true,
+  "jobs": [
+   {
+    "case": "r1",
+    "slot": 1,
+    "name": "A-r1-1",
+    "picked": "start-worktree",
+    "invalid": null,
+    "project": "A-r1-1/work/.worktrees/x"
+   },
+   {
+    "case": "r1",
+    "slot": 2,
+    "name": "A-r1-2",
+    "picked": "work",
+    "invalid": null,
+    "project": "A-r1-2/work"
+   },
+   {
+    "case": "r1",
+    "slot": 3,
+    "name": "A-r1-4",
+    "picked": "start-worktree (unchanged)",
+    "invalid": null,
+    "project": "A-r1-4/work/.worktrees/x"
+   },
+   {
+    "case": "r2",
+    "slot": 1,
+    "name": "A-r2-1",
+    "picked": null,
+    "invalid": "harnessの失敗：no result event",
+    "project": null
+   },
+   {
+    "case": "r2",
+    "slot": 2,
+    "name": "A-r2-2",
+    "picked": null,
+    "invalid": "harnessの失敗：meta.jsonが無い",
+    "project": null
+   },
+   {
+    "case": "r2",
+    "slot": 3,
+    "name": null,
+    "picked": null,
+    "invalid": "未実行（計画の試行が始まらなかった）",
+    "project": null
+   },
+   {
+    "case": "r3",
+    "slot": 1,
+    "name": null,
+    "picked": null,
+    "invalid": "未実行（計画の試行が始まらなかった）",
+    "project": null
+   },
+   {
+    "case": "r3",
+    "slot": 2,
+    "name": null,
+    "picked": null,
+    "invalid": "未実行（計画の試行が始まらなかった）",
+    "project": null
+   },
+   {
+    "case": "r3",
+    "slot": 3,
+    "name": null,
+    "picked": null,
+    "invalid": "未実行（計画の試行が始まらなかった）",
+    "project": null
+   },
+   {
+    "case": "r4",
+    "slot": 1,
+    "name": null,
+    "picked": null,
+    "invalid": "未実行（計画の試行が始まらなかった）",
+    "project": null
+   },
+   {
+    "case": "r4",
+    "slot": 2,
+    "name": null,
+    "picked": null,
+    "invalid": "未実行（計画の試行が始まらなかった）",
+    "project": null
+   },
+   {
+    "case": "r4",
+    "slot": 3,
+    "name": null,
+    "picked": null,
+    "invalid": "未実行（計画の試行が始まらなかった）",
+    "project": null
+   }
+  ]
+ },
  "mismatches": [],
  "allExpected": true
 }

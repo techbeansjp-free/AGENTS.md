@@ -18,6 +18,7 @@ function observe() {
   const pill = document.querySelector('[data-pill]');
   if (pill) {
     const s = getComputedStyle(pill);
+    o.pillRect = r(pill.getBoundingClientRect());
     o.pill = {padding: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat), clientWidth: pill.clientWidth, scrollWidth: pill.scrollWidth,
       clientHeight: pill.clientHeight, scrollHeight: pill.scrollHeight, overflowX: s.overflowX, whiteSpace: s.whiteSpace, display: s.display};
   }

@@ -4,7 +4,7 @@
 
 [../../shared-harness/](../../shared-harness/)に渡す設定のdirectory。計画と経過は[../README.md](../README.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-**状態：固定の前（案）。** 固定の記録のcommitは、固定（`fixation.mjs init`）の後にここへ書く。
+**状態：固定の前（案）。ownerの決定待ち（[decision-criteria.md](decision-criteria.md)の「ownerの決定が要る点」）。** 固定の記録のcommitは、固定（`fixation.mjs init`）の後にここへ書く。
 
 ## 設定の組み方
 
@@ -48,4 +48,7 @@ node $H/judge.mjs $C/results --runs-root /var/tmp/r1964 --ledger $L --config $C 
 node docs/evidence/1964-evaluator-phase2/phase2.mjs jobs --config $C --runs-root /var/tmp/r1964 --out <scratch>/jobs.json
 node docs/evidence/1964-evaluator-phase2/phase2.mjs measure --config $C --jobs <scratch>/jobs.json --out <scratch>/m1
 node docs/evidence/1964-evaluator-phase2/phase2.mjs judge <scratch>/m1 --config $C --write $C/results/phase2-verdict.json   # 2回実行してsha256を照合
+# 測定の原因の無効（integrity・fixtureも測れない等）があれば、全体を1回だけ測り直し、2回目で置き換える
+node docs/evidence/1964-evaluator-phase2/phase2.mjs measure --config $C --jobs <scratch>/jobs.json --out <scratch>/m2
+node docs/evidence/1964-evaluator-phase2/phase2.mjs judge <scratch>/m1 --remeasure <scratch>/m2 --config $C --write $C/results/phase2-verdict.json
 ```

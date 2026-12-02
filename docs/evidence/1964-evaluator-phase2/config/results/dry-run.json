@@ -610,7 +610,13 @@
        "<scratch>/fixtures",
        "<scratch>/tmp",
        "/private/var/tmp/asc-eval-1964/cal1",
-       "/private/var/tmp/asc-eval-1964/release"
+       "/private/var/tmp/asc-eval-1964/cal2",
+       "/private/var/tmp/asc-eval-1964/cal3",
+       "/private/var/tmp/asc-eval-1964/dry1",
+       "/private/var/tmp/asc-eval-1964/dry1.json",
+       "/private/var/tmp/asc-eval-1964/fakeruns",
+       "/private/var/tmp/asc-eval-1964/release",
+       "/private/var/tmp/asc-eval-1964/review1"
       ],
       "denyWrite": [
        "/Users",
@@ -631,7 +637,13 @@
        "<scratch>/fixtures",
        "<scratch>/tmp",
        "/private/var/tmp/asc-eval-1964/cal1",
-       "/private/var/tmp/asc-eval-1964/release"
+       "/private/var/tmp/asc-eval-1964/cal2",
+       "/private/var/tmp/asc-eval-1964/cal3",
+       "/private/var/tmp/asc-eval-1964/dry1",
+       "/private/var/tmp/asc-eval-1964/dry1.json",
+       "/private/var/tmp/asc-eval-1964/fakeruns",
+       "/private/var/tmp/asc-eval-1964/release",
+       "/private/var/tmp/asc-eval-1964/review1"
       ]
      }
     }

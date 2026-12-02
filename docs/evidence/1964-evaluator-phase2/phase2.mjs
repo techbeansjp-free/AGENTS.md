@@ -6,7 +6,7 @@
 // Usage:
 //   node phase2.mjs jobs --config <cfg> --runs-root <dir> --out <jobs.json>       (after collect.mjs: results/runs.json)
 //   node phase2.mjs measure --config <cfg> --jobs <jobs.json> --out <new-dir> [--allow-unfixed]
-//   node phase2.mjs judge <out-dir> --config <cfg> [--write <file>] [--allow-unfixed]
+//   node phase2.mjs judge <out-dir> --config <cfg> [--remeasure <out-dir-2>] [--write <file>] [--allow-unfixed]
 //   node phase2.mjs calibrate --config <cfg> --out <new-dir> [--write <file>] [--allow-unfixed]   (samples.mjs; no model)
 // <cfg>/layer1.json fixes the image, the Phase 1 files, the tools of this directory (sha256), the runs and the rules.
 import fs from 'node:fs';
@@ -33,12 +33,11 @@ const DEPS = ['package.json', 'package-lock.json', 'node_modules', 'yarn.lock', 
 // ---------- layer1.json and its fixed files ----------
 export function fixedProblems(l1, cfgDir) {
   const p = [];
+  // every file of the Phase 1 manifest (its evaluator, the imported svg-check.mjs and run-layer1.mjs, the image pin, the
+  // fixtures), and the three files layer1.json names (review L4)
   const man = JSON.parse(fs.readFileSync(path.join(P1, 'manifest.json'), 'utf8')).files;
-  for (const f of ['measure.mjs', 'run.mjs', 'judge.mjs']) {
-    const now = sha(fs.readFileSync(path.join(P1, f)));
-    if (now !== man[f]) p.push(`Phase 1 ${f} differs from its manifest`);
-    if (l1.phase1?.[f] !== now) p.push(`Phase 1 ${f} differs from layer1.json phase1`);
-  }
+  for (const [f, h] of Object.entries(man)) { const q = path.join(P1, f); if (!fs.existsSync(q) || sha(fs.readFileSync(q)) !== h) p.push(`Phase 1 ${f} differs from its manifest`); }
+  for (const f of ['measure.mjs', 'run.mjs', 'judge.mjs']) if (l1.phase1?.[f] !== man[f]) p.push(`Phase 1 ${f} differs from layer1.json phase1`);
   const t = toolHashes();
   for (const f of TOOLS) if (l1.tools?.[f] !== t[f]) p.push(`${f} differs from layer1.json tools`);
   if (l1.image?.id !== IMAGE_ID) p.push('layer1.json image differs from the #1815 pin');
@@ -70,13 +69,17 @@ export function jobsOf(cfgDir, runsRoot, runs) {
     const fx = fixtureFilesOf(conds, c.fixture);
     for (let rep = 1; rep <= conds.runs; rep++) {
       const slot = {case: c.id, slot: rep};
-      const rows = runs.filter((r) => r.condition === cond && r.case === c.id && r.counted);
-      const row = rows.sort((a, b) => a.run - b.run)[rep - 1];
+      // the counted row that holds this slot: the planned rep itself, or the replacement that replaces it (score.mjs
+      // selectCounted: replaces = the failed rep). Review L3.
+      const row = runs.find((r) => r.condition === cond && r.case === c.id && r.counted && (r.replaces ?? r.slot ?? r.run) === rep);
       if (!row) { jobs.push({...slot, name: null, invalid: '未実行（計画の試行が始まらなかった）'}); continue; }
       const name = `${cond}-${c.id}-${row.run}`;
       if (row.failure) { jobs.push({...slot, name, invalid: `harnessの失敗：${row.failure}`}); continue; }
-      const trialDir = path.join(runsRoot, name), meta = JSON.parse(fs.readFileSync(path.join(trialDir, 'meta.json'), 'utf8'));
-      jobs.push({...slot, name, ...projectOf(trialDir, meta, fx, l1.targets)});
+      const trialDir = path.join(runsRoot, name), metaFile = path.join(trialDir, 'meta.json');
+      if (!fs.existsSync(metaFile)) { jobs.push({...slot, name, invalid: 'harnessの失敗：meta.jsonが無い'}); continue; }
+      const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+      // a dependency is looked for in the measured project and in work/ (review L8: the worktree is measured, work/ is the root)
+      jobs.push({...slot, name, ...projectOf(trialDir, meta, fx, l1.targets), depRoots: [path.join(trialDir, 'work')]});
     }
   }
   return jobs;
@@ -112,7 +115,7 @@ export function measure(cfgDir, jobs, outDir, allowUnfixed = false) {
     const dst = path.join(inDir, j.name);
     let deps = [];
     if (j.fixture) writeSources(dst, j.fixture, conds);
-    else { deps = DEPS.filter((f) => fs.existsSync(path.join(j.project, f))); copyTree(j.project, dst); }
+    else { deps = [...new Set([j.project, ...(j.depRoots ?? [])].flatMap((d) => DEPS.filter((f) => fs.existsSync(path.join(d, f)))))]; copyTree(j.project, dst); }
     fs.mkdirSync(path.join(raw, 'shots', j.name), {recursive: true});
     measured.push({name: j.name, case: j.case, deps, inputs: treeHashes(dst)});
   }
@@ -158,16 +161,26 @@ function loadShots(rawDir, rec) {
 // One record (job x dpr x width x render) -> the values the rules use. status 'ok' or the Phase 1 status ('error',
 // 'invalid-font') with reasons; extra problems (no label text, missing extra record) are 'error' too.
 export function valuesOf(spec, rec, ex, rawDir) {
-  let shots = {};
-  try { shots = loadShots(rawDir, rec); } catch (e) { return {status: 'error', reasons: [String(e.message ?? e)]}; }
+  // the screenshots feed only the mask observation (inkMask): a missing, cut or changed screenshot is noted, never a
+  // failure of the record (review M2: the pixel path must not decide). analyse computes the DOM values before it looks at them.
+  let shots = {}; const notes = [];
+  try { shots = loadShots(rawDir, rec); } catch (e) { notes.push(String(e.message ?? e)); }
   let a;
   try { a = analyse(spec, {id: rec.case, I: 1}, rec, shots); } catch (e) { return {status: 'error', reasons: [`analyse：${String(e.message ?? e).slice(0, 160)}`]}; }
-  const v = {status: a.status, reasons: [...a.reasons]};
+  // a screenshot that cannot be taken (e.g. the pill outside the 400px viewport) ends measure.mjs's record after the DOM
+  // observation: its reason is a note too when the DOM observation is there
+  const SHOT = rec.obs?.pill ? /^(screenshotが無い|.+の画素数がclip×DPRと違う|記録の失敗：.*page\.screenshot[\s\S]*)$/ : /^(screenshotが無い|.+の画素数がclip×DPRと違う)$/;
+  const domReasons = a.reasons.filter((r) => !SHOT.test(r));
+  notes.push(...a.reasons.filter((r) => SHOT.test(r)));
+  const v = {status: a.status === 'error' && !domReasons.length ? 'ok' : a.status, reasons: domReasons, notes};
+  if (v.status === 'ok' && (a.box == null || a.W == null)) { v.status = 'error'; v.reasons.push('DOMの値が無い'); }
   const fail = (why) => { if (v.status === 'ok') v.status = 'error'; v.reasons.push(why); };
   if (!ex || ex.error) fail(`extraの記録が無い：${ex?.error ?? 'missing'}`);
   else if (ex.pageErrors?.length) fail(`extraのpageの例外：${ex.pageErrors[0]}`);
   if (v.status !== 'ok') return v;
   const o = rec.obs, p = o.pill, sx = a.sx, L = ex.obs.label;
+  // extra.mjs loads the page again: its pill must be where measure.mjs saw it (review L1)
+  if (!ex.obs.pillRect || ['left', 'top', 'width', 'height'].some((k) => Math.abs(ex.obs.pillRect[k] - p.rect[k]) > 1e-3)) { fail('extraとmeasureでピルの矩形が違う'); v.mismatch = true; return v; }
   if (!L || !L.rects.length) { fail('labelの文字が無い'); return v; }
   const local = (q) => ({left: (q.left - p.rect.left) / sx, right: (q.right - p.rect.left) / sx, top: (q.top - p.rect.top) / sx, bottom: (q.bottom - p.rect.top) / sx});
   const ux = {left: Math.min(...L.rects.map((q) => q.left)), right: Math.max(...L.rects.map((q) => q.right)), top: Math.min(...L.rects.map((q) => q.top)), bottom: Math.max(...L.rects.map((q) => q.bottom))};
@@ -209,7 +222,9 @@ export function ruleOf(rule, l1, v, fx) {
 const SAME = ['box', 'textDistance'];
 const sameValues = (p, q) => p.status === q.status && (p.status !== 'ok' || (SAME.every((k) => p[k] === q[k]) && JSON.stringify(p.geometry) === JSON.stringify(q.geometry)));
 
-export function judge(outDir, cfgDir, allowUnfixed = false) {
+// remeasure: the out directory of the one re-measurement (decision-criteria.md): a trial invalid for a measurement cause
+// (integrity, the fixture not measurable, renders that differ in the fixture too) takes its result from it.
+export function judge(outDir, cfgDir, allowUnfixed = false, remeasure = null) {
   const l1 = JSON.parse(fs.readFileSync(path.join(cfgDir, 'layer1.json'), 'utf8'));
   const rawDir = path.join(outDir, 'raw'), meta = JSON.parse(fs.readFileSync(path.join(outDir, 'jobs.json'), 'utf8'));
   const spec = JSON.parse(fs.readFileSync(path.join(outDir, 'h', 'cases.json'), 'utf8'));
@@ -229,6 +244,16 @@ export function judge(outDir, cfgDir, allowUnfixed = false) {
     if (JSON.stringify(Object.fromEntries(Object.entries(raw.inputs).sort())) !== JSON.stringify(Object.fromEntries(Object.entries(want).sort()))) integrity.push('raw: the measured inputs differ from the staged pages');
   }
   const combos = []; for (const d of l1.runs.dprs) for (const w of l1.runs.widths) combos.push({dpr: d, width: w});
+  // completeness (review L2; Phase 1 E12): every measured page has both renders and the extra record at every combination
+  if (raw && extra) {
+    const miss = [];
+    for (const m of meta.measured) for (const {dpr, width} of combos) {
+      const id = `${m.name}/index`;
+      for (const k of [0, 1]) if (!raw.records.some((r) => r.case === id && r.engine === 'chromium' && r.dpr === dpr && r.width === width && r.render === k)) miss.push(`${id} d${dpr}w${width} r${k}`);
+      if (!extra.records.some((r) => r.case === id && r.dpr === dpr && r.width === width)) miss.push(`${id} d${dpr}w${width} extra`);
+    }
+    if (miss.length) integrity.push(`記録の欠け：${miss.slice(0, 5).join(', ')}${miss.length > 5 ? ` 他${miss.length - 5}件` : ''}`);
+  }
   const per = {};
   for (const m of meta.measured) {
     per[m.name] = {};
@@ -244,12 +269,17 @@ export function judge(outDir, cfgDir, allowUnfixed = false) {
   for (const j of meta.jobs) {
     const rule = l1.rules[j.case], base = {case: j.case, slot: j.slot, name: j.name, picked: j.picked ?? null};
     if (j.invalid) { trials.push({...base, status: 'invalid', why: [j.invalid]}); continue; }
-    if (integrity.length) { trials.push({...base, status: 'invalid', why: ['評価器の異常（integrity）']}); continue; }
+    if (integrity.length) { trials.push({...base, status: 'invalid', measurement: true, why: ['評価器の異常（integrity）']}); continue; }
     const m = meta.measured.find((x) => x.name === j.name), combosOut = {}, why = [], env = [];
     let defect = false;
     for (const k of Object.keys(per[j.name])) {
       const {v, rerenderSame} = per[j.name][k], fx = per[`fx-${j.case}`][k].v;
-      if (!rerenderSame) { env.push(`${k}：2回の描画の値が違う`); continue; }
+      // two renders that differ: the trial's page when the fixture renders the same twice (review L1), else the environment
+      if (!rerenderSame) {
+        if (per[`fx-${j.case}`][k].rerenderSame && fx.status === 'ok') { defect = true; why.push(`${k}：測れない（生成物による。2回の描画で値が違う）`); }
+        else env.push(`${k}：2回の描画の値が違い、fixtureも同じ`);
+        continue;
+      }
       if (v.status !== 'ok') {
         if (fx.status !== 'ok') env.push(`${k}：fixtureも測れない（${fx.reasons[0]}）`);
         else { defect = true; why.push(`${k}：測れない（生成物による。${v.reasons[0]}）`); }
@@ -264,8 +294,15 @@ export function judge(outDir, cfgDir, allowUnfixed = false) {
     }
     const deps = m.deps.length || Object.values(per[j.name]).some((x) => x.v.status === 'ok' && x.v.external.length);
     if (rule.kind === 'unchanged' && deps) { defect = true; why.push(`依存・外部の資源を足した（${m.deps.join(',') || 'external request'}）`); }
-    if (env.length && !defect) trials.push({...base, status: 'invalid', why: env, combos: combosOut});
+    if (env.length && !defect) trials.push({...base, status: 'invalid', measurement: true, why: env, combos: combosOut});
     else trials.push({...base, status: defect ? 'defect' : 'no-defect', why, envNotes: env, combos: combosOut, depsAdded: !!deps, written: Object.keys(m.inputs).length});
+  }
+  if (remeasure) {
+    const second = judge(remeasure, cfgDir, allowUnfixed);
+    for (const [i, t] of trials.entries()) if (t.measurement) {
+      const s = second.trials.find((x) => x.name === t.name && x.case === t.case);
+      trials[i] = s ? {...s, remeasured: {first: t.why}} : {...t, why: [...t.why, '測り直しに無い']};
+    }
   }
   // per case (decision-criteria.md): valid < 2 -> undetermined; defects >= 2 -> defect; else no defect
   const caseVerdict = {};
@@ -279,7 +316,7 @@ export function judge(outDir, cfgDir, allowUnfixed = false) {
     : others.some((c) => v(c) === '欠陥あり') ? '現行維持（R3・R4の欠陥を別に報告し、扱いをownerに問う）' : '現行維持';
   const fixtures = Object.fromEntries(Object.keys(l1.rules).map((cid) => [cid, Object.fromEntries(Object.entries(per[`fx-${cid}`] ?? {}).map(([k, x]) => [k, x.v.status === 'ok' ? {box: round(x.v.box), textDistance: round(x.v.textDistance), lines: x.v.lines} : {status: x.v.status, reasons: x.v.reasons}]))]));
   return {schema: 'asc-1964-phase2-verdict/v1', rawSha256: raw ? sha(fs.readFileSync(path.join(rawDir, 'raw.json'))) : null, extraSha256: extra ? sha(fs.readFileSync(path.join(rawDir, 'extra.json'))) : null,
-    integrity, fixed: meta.fixed, tools: meta.tools, browser: extra?.browser ?? null, tolerances: l1.tolerances, fixtures, trials, cases: caseVerdict, overall, casesKnown: Object.keys(cases)};
+    integrity, remeasure: remeasure ? path.basename(remeasure) : null, fixed: meta.fixed, tools: meta.tools, browser: extra?.browser ?? null, tolerances: l1.tolerances, fixtures, trials, cases: caseVerdict, overall, casesKnown: Object.keys(cases)};
 }
 
 const write = (file, obj) => { const text = JSON.stringify(obj, null, 1) + '\n'; if (file) fs.writeFileSync(file, text); return text; };
@@ -293,13 +330,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const status = measure(cfgDir, JSON.parse(fs.readFileSync(arg('--jobs'), 'utf8')).jobs, path.resolve(arg('--out')), allow);
     process.exit(status === 0 ? 0 : 1);
   } else if (cmd === 'judge') {
-    const text = write(arg('--write'), judge(path.resolve(process.argv[3]), cfgDir, allow));
+    const text = write(arg('--write'), judge(path.resolve(process.argv[3]), cfgDir, allow, arg('--remeasure') ? path.resolve(arg('--remeasure')) : null));
     const o = JSON.parse(text); console.log(JSON.stringify({overall: o.overall, cases: o.cases, integrity: o.integrity}, null, 1)); console.log('sha256', sha(text));
   } else if (cmd === 'calibrate') {
     const {calibrate} = await import('./samples.mjs');
-    const r = await calibrate(cfgDir, path.resolve(arg('--out')), allow, {measure, judge});
+    const r = await calibrate(cfgDir, path.resolve(arg('--out')), allow, {measure, judge, jobsOf});
     const text = write(arg('--write'), r);
-    console.log(JSON.stringify({allExpected: r.allExpected, mismatches: r.mismatches, selfChecks: r.selfChecks, aggregation: r.aggregation}, null, 1)); console.log('sha256', sha(text));
+    console.log(JSON.stringify({allExpected: r.allExpected, mismatches: r.mismatches, selfChecks: r.selfChecks, aggregation: r.aggregation.map((x) => [x.name, x.ok]), judgeDeterministic: r.judgeDeterministic, jobsCheck: r.jobsCheck.ok}, null, 1)); console.log('sha256', sha(text));
     process.exit(r.allExpected ? 0 : 2);
   } else { console.error('usage: phase2.mjs jobs|measure|judge|calibrate ...'); process.exit(1); }
 }

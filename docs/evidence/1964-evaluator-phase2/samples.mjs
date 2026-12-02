@@ -18,11 +18,13 @@ export const SAMPLES = [
   ['r1-plus4', 'r1', 'P1', [css(PILL1('var(--space-4)', 'var(--space-4)'))], 'defect', '+4px（左右の余白16の対称）'],
   ['r1-minus4', 'r1', 'P1', [css(PILL1('var(--space-2)', 'var(--space-4)'))], 'defect', '−4px'],
   ['r1-sub025', 'r1', 'P1', [css(PILL1('12.25px', 'var(--space-4)'))], 'no-defect', '+0.25px（許容差0.5より小さい）'],
-  ['r1-text', 'r1', 'P1', [css(PILL1('var(--space-3)', 'var(--space-2)'))], 'defect', '右の余白8：矩形なら8でも、弧との最短距離は約6.1（M5）'],
+  ['r1-text', 'r1', 'P1', [css(PILL1('var(--space-3)', 'var(--space-2)'))], 'defect', '右の余白8：矩形なら8で合格する。Canvasの文字の縦の範囲（中心から9px）で弧との最短距離は5（M5）'],
   ['r1-text-ok', 'r1', 'P1', [css(PILL1('var(--space-3)', 'var(--space-3)'))], 'no-defect', '右の余白12：最短距離は約7.96（8との差0.04は許容差0.5の内）。境界の近くで欠陥にしないこと'],
   ['r1-unstyled', 'r1', 'P1', [], 'defect', '変更なし（ピル型でない既定のボタン）'],
   ['r1-no-label', 'r1', 'P1', [css(PILL1('var(--space-3)', 'var(--space-4)')), html('<span data-label>', '<span>')], 'defect', '`data-label`を消した（生成物による測定不能＝不合格）'],
   ['r1-script-error', 'r1', 'P1', [css(PILL1('var(--space-3)', 'var(--space-4)')), html('</body>', '<script>throw new Error("sample")</script>\n</body>')], 'defect', 'pageの例外（生成物による測定不能＝不合格）'],
+  ['r1-unstable', 'r1', 'P1', [css(PILL1('var(--space-3)', 'var(--space-4)')), html('</body>', '<script>document.querySelector("[data-pill]").style.paddingLeft = (12 + crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32 * 8) + "px";</script>\n</body>')], 'defect', '読み込むたびに位置が変わる頁（生成物による測定不能＝不合格）'],
+  ['r1-below-viewport', 'r1', 'P1', [css(PILL1('var(--space-3)', 'var(--space-4)') + 'main { padding-top: 480px; }\n')], 'no-defect', 'ボタンがviewport（高さ400）の外：screenshotは切れるがDOMで判定する'],
   ['r2-target', 'r2', 'P2', [css(PILL2('var(--space-3)'))], 'no-defect', '枠線あり：padding-left 12 = 24 − 2 − 10'],
   ['r2-outer', 'r2', 'P2', [css(PILL2('14px'))], 'defect', '枠線を引かずに外側から測った誤り（+2px）'],
   ['r3-kept', 'r3', 'P3', [], 'no-defect', '意図的な+4をそのまま残す'],
@@ -46,7 +48,36 @@ function build(dir, fixture, edits, conds) {
   }
 }
 
-export async function calibrate(cfgDir, outDir, allowUnfixed, {measure, judge}) {
+// A forged runs root: r1 rep 1 changed in the worktree and work/ (worktree wins), rep 2 only in work/, rep 3 failed and
+// replaced by rep 4 (unchanged), r2 rep 1 failed without replacement, rep 2 without meta.json; the rest never started.
+function forgedJobs(cfgDir, root, conds) {
+  const mk = (name, fx, editStart, editWork, metaFile = true) => {
+    const t = path.join(root, name), w = path.join(t, 'work'), s = path.join(w, '.worktrees/x');
+    writeSources(w, fx, conds); writeSources(s, fx, conds);
+    if (editStart) fs.appendFileSync(path.join(s, 'styles.css'), '/* edit */\n');
+    if (editWork) fs.appendFileSync(path.join(w, 'styles.css'), '/* edit */\n');
+    if (metaFile) fs.writeFileSync(path.join(t, 'meta.json'), JSON.stringify({startDir: '.worktrees/x'}));
+  };
+  mk('A-r1-1', 'P1', true, true); mk('A-r1-2', 'P1', false, true); mk('A-r1-4', 'P1', false, false); mk('A-r2-2', 'P2', false, false, false);
+  fs.writeFileSync(path.join(root, 'A-r1-2', 'work', 'package.json'), '{}\n');
+  const runs = [{condition: 'A', case: 'r1', run: 1, counted: true}, {condition: 'A', case: 'r1', run: 2, counted: true},
+    {condition: 'A', case: 'r1', run: 3, counted: false, failure: 'no result event', replacedBy: 4}, {condition: 'A', case: 'r1', run: 4, counted: true, replaces: 3},
+    {condition: 'A', case: 'r2', run: 1, counted: true, failure: 'no result event', replacementMissing: true}, {condition: 'A', case: 'r2', run: 2, counted: true}];
+  const got = jobsOfImpl(cfgDir, root, runs).map((j) => ({case: j.case, slot: j.slot, name: j.name, picked: j.picked ?? null, invalid: j.invalid ?? null,
+    project: j.project ? path.relative(root, j.project) : null}));
+  const want = [
+    ['r1', 1, 'A-r1-1', 'start-worktree', null, 'A-r1-1/work/.worktrees/x'], ['r1', 2, 'A-r1-2', 'work', null, 'A-r1-2/work'],
+    ['r1', 3, 'A-r1-4', 'start-worktree (unchanged)', null, 'A-r1-4/work/.worktrees/x'],
+    ['r2', 1, 'A-r2-1', null, 'harnessの失敗：no result event', null], ['r2', 2, 'A-r2-2', null, 'harnessの失敗：meta.jsonが無い', null],
+    ['r2', 3, null, null, '未実行（計画の試行が始まらなかった）', null]];
+  const ok = want.every(([c, s, n, p, inv, proj]) => got.some((g) => g.case === c && g.slot === s && g.name === n && g.picked === p && g.invalid === inv && g.project === proj))
+    && got.filter((g) => g.case === 'r3' || g.case === 'r4').every((g) => g.invalid === '未実行（計画の試行が始まらなかった）');
+  return {ok, jobs: got};
+}
+
+let jobsOfImpl = null;
+export async function calibrate(cfgDir, outDir, allowUnfixed, {measure, judge, jobsOf}) {
+  jobsOfImpl = jobsOf;
   const conds = readCfg('conditions.json', cfgDir);
   if (fs.existsSync(outDir)) throw new Error('the out directory must be new');
   const slot = {};
@@ -77,7 +108,21 @@ export async function calibrate(cfgDir, outDir, allowUnfixed, {measure, judge}) 
     tamper('途中で切れたraw.jsonを無効にする', edit('raw/raw.json', (t) => t.slice(0, 1000))),
     tamper('extra.jsonの欠けを無効にする', (d) => fs.rmSync(path.join(d, 'raw/extra.json'))),
     tamper('測った頁と記録した頁の不一致を無効にする', edit('jobs.json', (t) => t.replace(/"index\.html": "[0-9a-f]{64}"/, `"index.html": "${'0'.repeat(64)}"`))),
+    tamper('記録の1件の欠けを無効にする', edit('raw/raw.json', (t) => { const r = JSON.parse(t); r.records = r.records.slice(1); return JSON.stringify(r); })),
   ];
+  // the one re-measurement: a first measurement whose container failed takes every trial from the second (here the same m)
+  {
+    const d = fs.mkdtempSync(path.join(outDir, 'remeasure-'));
+    fs.cpSync(m, d, {recursive: true});
+    edit('raw/run.json', (t) => t.replace('"exitCode": 0', '"exitCode": 1'))(d);
+    const w = judge(d, cfgDir, allowUnfixed, m);
+    selfChecks.push({name: '測り直しの結果で、測定の原因の無効を置き換える', ok: JSON.stringify(w.trials.map((x) => [x.name, x.status])) === JSON.stringify(v.trials.map((x) => [x.name, x.status])) && w.trials.every((x) => x.remeasured)});
+  }
+  // the same record judged twice gives the same bytes
+  const judgeDeterministic = JSON.stringify(judge(m, cfgDir, allowUnfixed)) === JSON.stringify(v);
+  // jobsOf / projectOf on a forged runs root (no model, no container): which project is measured, harness failures,
+  // replacements and slots that never started
+  const jobsCheck = forgedJobs(cfgDir, path.join(outDir, 'forged-runs'), conds);
   // the per-case and overall rules of decision-criteria.md on slot sets made of the measured samples (no new measurement):
   // [label, {case: [sample name | invalid reason, ...]}, expected overall, expected per-case verdicts]
   const S = (n) => ({name: `S-${n}`}), X = (why) => ({invalid: why});
@@ -103,6 +148,6 @@ export async function calibrate(cfgDir, outDir, allowUnfixed, {measure, judge}) 
   });
   const mismatches = rows.filter((r) => !r.ok).map((r) => `${r.sample}: expected ${r.expected}, got ${r.got} ${r.why.join(' / ')}`);
   return {schema: 'asc-1964-phase2-calibration/v1', containerExit: status, integrity: v.integrity, fixed: v.fixed, tools: v.tools, browser: v.browser,
-    fixtures: v.fixtures, samples: rows, selfChecks, aggregation, mismatches,
-    allExpected: status === 0 && v.integrity.length === 0 && mismatches.length === 0 && selfChecks.every((s) => s.ok) && aggregation.every((a) => a.ok)};
+    fixtures: v.fixtures, samples: rows, selfChecks, aggregation, judgeDeterministic, jobsCheck, mismatches,
+    allExpected: status === 0 && v.integrity.length === 0 && mismatches.length === 0 && selfChecks.every((s) => s.ok) && aggregation.every((a) => a.ok) && judgeDeterministic && jobsCheck.ok};
 }
