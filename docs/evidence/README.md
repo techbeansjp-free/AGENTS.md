@@ -100,7 +100,7 @@
 | [1976-ui-dependencies-choice](1976-ui-dependencies-choice/) | UIの依存の判断file（`ui-dependencies.md`）の中身の改訂（847→1,841 byte）と#1888と同じ形の評価（A対K、本番36試行）：不採用（害）（規則3：axeの重大・深刻がK 1件・A 0件。依存を足していない1試行の作りの誤り）。読込み9/12。報告だけの観察では、依存を足したのはKだけ（3/18、A 0/18）。有料の実行の合計22.26 USD（レビューを含む）。配布物は変えない |
 | [1969-build-ci-phase0](1969-build-ci-phase0/) | 開発基盤・ビルド・CI/CDの最適化のPhase 0。ASC自身の導入・起動は約15秒（この機器、各5回の中央値の合計）で遅い工程ではなく、利用者側の律速は未測定。現行Skillは言語に依らない計測・cache・CI構成を既に持ち、不足の候補（設計時のfeedback時間の行、Rust等の技術固有の知識）は効果未実証で製品は変えない。モデルを使わないローカル測定（段1）の計画案とownerへの問いを記録。モデルの実行なし |
 | [2003-mechanical-first](2003-mechanical-first/) | Agentが行う判定の棚卸し（53件：機械化済み18・候補18・推論が必要16・他Issue1）と機械化の候補K1〜K11。候補の採否はowner未決、効果は未測定 |
-| [1963-production-capability](1963-production-capability/) | 制作能力（グラフィック・映像・Web3D・物理等）の再検証のPhase 0：20候補の版の固定・過去の調査との対応・関連Issueの決裁と再開条件の照合・評価の必要性と費用の見込み。採否は決めない（候補を制作ツールとして実行した評価は0件。Web3D・物理・数理可視化は現行ASCも未測定）。有料の実行なし。段1（`stage1/`）：P・D・SのA基線（現行ASC v0.5.213、8 fixture×3試行、層1だけ）の計画・設定・層1の道具をモデル実行の前に固定（事前検証25/25一致）。測定はownerへの問いの回答待ち。配布物は変えない |
+| [1963-production-capability](1963-production-capability/) | 制作能力（グラフィック・映像・Web3D・物理等）の再検証のPhase 0：20候補の版の固定・過去の調査との対応・関連Issueの決裁と再開条件の照合・評価の必要性と費用の見込み。採否は決めない（候補を制作ツールとして実行した評価は0件。Web3D・物理・数理可視化は現行ASCも未測定）。有料の実行なし。段1（`stage1/`）：P・D・SのA基線（現行ASC v0.5.213、8 fixture×3試行、層1だけ）の計画・設定・層1の道具をモデル実行の前に固定（事前検証25/25一致）。ownerの回答（24試行、C09なし）の後、probeが利用の上限の通知で止まり、24試行と層1は未実施（費用0 USD）。配布物は変えない |
 | [decision-ownership](decision-ownership/) | `decision-ownership`を取り込み、評価して配布した |
 | [engineering-judgment](engineering-judgment/) | `engineering-judgment`・`estimate-and-scope`を取り込み、評価して配布した |
 | [shared-harness](shared-harness/) | 評価記録ではなく、共通の測定の仕組み |
