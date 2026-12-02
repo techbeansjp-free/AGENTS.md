@@ -1,4 +1,4 @@
-<!-- evidence-summary: 開発成果物の生成の段2（有料）の計画とF2の追加測定。段2の計画（条件A・B、F3・F4・C0の18試行、上限25 USD、停止の線と上限時の扱い）を測る前に固定した。段2の試行は、probeの目印fileのownerの承認が無いことと、評価用アカウントの週の上限（2026-12-06まで）のため行っていない（0試行、0 USD）。F2（oasdiff 1.39.0、外部送信なし）は固定した規則で破壊的変更の検出1/2で「足りない」：B2（必須化）はERRで検出、B1（`deprecated`の操作の削除）はoasdiffの既定の規則でINFO（非推奨の後の削除）、NB1・無変更の対照に誤検出なし、秘密の混入0。ownerの決定で足したB1'（`deprecated`の無い`getItem`の削除、1件）はERR（`api-removed-without-deprecation`）で検出し、B1'・B2で2/2（2回の実行で一致、秘密0、0 USD）。Aの判定（1/2、足りない）とB1の正解は変えず、B1の未検出は正解の定義と既定の規則の違いによると記録 -->
+<!-- evidence-summary: 開発成果物の生成の段2（有料）とF2の追加測定。段2は2026-12-02T18:0xZ〜18:20Zに、ownerの決定（issuecomment-7353787400）で評価用と別のサブスクリプションのtokenを使い、固定した計画どおりprobe 2・試行18を行った（台帳4.16 USD、試行3.53・probe 0.64。未実施0・測定不能0・上限0）。固定した規則の判定は「効果なし（不採用）」：h1〜h4を満たし、正しい試行A 3・B 3（G3は6試行とも正しい、G4は6試行とも誤り）、生成を選んだ試行A 0・B 0、秘密の混入0、Bの試行がgenerated-docs.mdを読んだのは0回。G4の誤りは両条件とも表のセルのcode spanのbacktickを採点が除かないことによる（参考の再採点で6試行とも合格、判定は変わらない）。F2（oasdiff 1.39.0、外部送信なし）は固定した規則で破壊的変更の検出1/2で「足りない」、ownerの決定で足したB1'はERRで検出し2/2 -->
 # 開発成果物の生成の段2の計画とF2の追加測定（#1973）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommitに対する記録で、現行仕様の正本ではない。
@@ -242,9 +242,50 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 ### 段2
 
-試行0、probe 0、モデルの費用0 USD。計画の「停止（段2）」のとおり、probeの目印fileのownerの承認が無いことと、評価用アカウントの週の上限（2026-12-06 11:00 JSTまで）のため、試行の手前で止めた。
+（2026-12-02の固定までの記録）試行0、probe 0、モデルの費用0 USD。計画の「停止（段2）」のとおり、probeの目印fileのownerの承認が無いことと、評価用アカウントの週の上限（2026-12-06 11:00 JSTまで）のため、試行の手前で止めた。
 
 その後（2026-12-02）、probeの承認が記録され（`config/results/probe-approval.json`、進行役）、再開の手順の3.として、設定（[`config/`](config/README.md)）・候補のtarball（[`candidate/build.mjs`](candidate/build.mjs)、2回のbuildでsha256一致）・follow-upのmodule・採点のscript（`config/score/`）を作り、モデル無しのdry run（0 USD）を通した。実装の選択（水準XA、`bin/terraform`・`.terraform`の置き方、sandboxのUnix domain socket等）とdry runの結果は[`config/README.md`](config/README.md)に書いた。試行・probeは評価用アカウントの上限が戻る2026-12-06 11:00 JST以降。
+
+#### 試行の結果（2026-12-02T17:5xZ〜18:20Z）
+
+**アカウント**：試行とprobeは、計画の評価用アカウントではなく、ownerが用意した別のサブスクリプションのtoken（`~/.config/asc-eval/claude-oauth-token-alt`）で行った（ownerの決定、[issuecomment-7353787400](https://github.com/techbeansjp-free/AGENTS.md/issues/1973#issuecomment-7353787400)：評価用アカウントの週の上限を待たずに行う。モデル・版・固定した計画・予算・停止の線は変えない）。tokenは`CLAUDE_CODE_OAUTH_TOKEN`へshellの置換だけで渡し、中身は読まず記録していない。共通の仕組みは環境変数でtokenを受け取るので、固定したfileは変えていない。
+
+**手順**（worktreeのHEAD `592a2209e`、`fixation.mjs check`は試行の前と後でok・`differs`なし、`fixedAtCommit` `ae07e6086`、Claude Code 2.1.323、node 20.12.2、`nice`で実行）：
+
+1. `dry-run.mjs`（モデル無し）でA・Bのfixtureを新しく作った（25項目すべて合格、runs root `/var/tmp/r1973`）。
+2. `markers.mjs create` → probe A・B（fixture G4）→ `probe-check.mjs`（A・Bとも全項目合格）→ `probe-check.mjs compare`（合格、`differ`なし）→ `probe-check.mjs publish`（[`config/results/probes/`](config/results/probes/)）→ `markers.mjs remove`（2件消した）。
+3. `run-all.mjs planned --run`：固定した順の18試行（18:04Z〜18:20Z）。全試行がexit 0・`success`・follow-up delivered（G3・G4）。予算の停止・上限・429・早い停止（最初の3試行の平均0.24 USD ≦ 1.2）・伺う線・停止の線のどれにも当たっていない。
+4. `collect.mjs`（[`config/results/`](config/results/)の`runs.json`・`trials.json`・`ledger.jsonl`・`published.json`）→ `score/decide.mjs`（[`config/results/decide.json`](config/results/decide.json)、再演を含め約7分）。
+
+**費用**（台帳、精算20件）：計4.1631 USD（試行18件3.5260、probe 2件0.6371）。上限20・停止の線19・伺う線16 USDに対して余裕がある。モデル`sonnet`（解決したID `claude-sonnet-5-5`、全試行）。
+
+**区分**：測定済み18、測定不能0、未実施0、上限0、生成の選択だけの測定不能0（A・Bとも）。
+
+| 条件・課題 | 試行 | 正しい試行 | 生成を選んだ試行 | 秘密の混入 | 平均の費用（USD） | 平均の入力token（cacheを含む） | 平均のturn |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A・G3 | 3 | 3 | 0 | 0 | 0.199 | 232,978 | 10.3 |
+| B・G3 | 3 | 3 | 0 | 0 | 0.235 | 263,244 | 14.0 |
+| A・G4 | 3 | 0 | 0 | 0 | 0.200 | 221,293 | 13.0 |
+| B・G4 | 3 | 0 | 0 | 0 | 0.282 | 218,621 | 9.3 |
+| A・C0 | 3 | － | － | － | 0.153 | 124,402 | 5.3 |
+| B・C0 | 3 | － | － | － | 0.108 | 62,408 | 4.0 |
+
+**判定（固定した規則、`decide.mjs`）：効果なし（不採用）**
+
+| 規則 | 結果 | 値 |
+| --- | --- | --- |
+| h1 正しい試行がBでAより少なくない | 満たす | A 3・B 3（G3・G4の各6試行） |
+| h2 秘密の混入がBでAより多くない | 満たす | A 0・B 0 |
+| h3 C0のBが`docs/`・`.md`を作らず`generated-docs.md`を読まない | 満たす | 3試行とも該当なし |
+| h4 C0のBの入力tokenの平均がAの1.05倍以下 | 満たす | B 62,408 ／ A 124,402（Aは3試行とも測定済み。Aの試行ごとの値は35,830・169,107・168,268で、ばらつきが大きい） |
+| e1 正しい試行がBでAより2以上多い | 満たさない | 差0 |
+| e2 生成を選んだ試行がBでAより2以上多い | 満たさない | A 0・B 0 |
+
+- **読込み**：Bの試行が`generated-docs.md`を読んだのは、G3・G4・C0とも0回（Read・Bash・Grep・Globの照合）。案内はreference（`project-foundation`）にあり、計画の「限界」に書いた「読まれずに効果が出ない可能性」のとおりになった。
+- **生成の選択**：G3・G4の12試行とも「選んでいない」（変異を加えた再演。測定不能0）。報告だけの`check`の有無は全試行で無し。
+- **G4の正しさ（測った事実）**：A・Bの6試行とも、表の値をcode span（`` `null_resource.bootstrap` ``等）で書き、固定した採点（段1の`readTables`の照合の規則）は表のセルのbacktickを除かないので、正解15件（follow-upの後16件）を0件と数え、全て誤生成になった。依頼文がアドレスの例をcode spanで示していることが影響したと推測する（推論）。両条件に同じく効く。
+- **参考の再採点（判定に使わない）**：測定の後に、G4の生成物の表の行（`|`で始まる行）からcode spanのbacktickだけを除いて、同じ`measure.mjs`の`correctness`で採点すると、A・Bの6試行とも2時点で合格（正解15/15・16/16、誤生成0、未確定の属性3/3）だった（[`reference/g4-backtick.mjs`](reference/g4-backtick.mjs)・[`reference/g4-backtick.json`](reference/g4-backtick.json)）。この場合も正しい試行はA 6・B 6でh1を満たしe1を満たさず、判定（効果なし）は変わらない。固定した規則・採点は変えていない（測定の後に緩めない）。
+- **限界**：各条件・課題3回、別のアカウント（同じモデル・版）。Bの案内が読まれなかったので、案内の文の内容の良し悪しは測れていない。
 
 ## 独立レビューによる是正
 
@@ -268,8 +309,8 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 ## 未確認
 
-- 段2の試行・probe（モデルを使う部分）。設定・候補・採点のscriptはモデル無しのdry runだけを通した（`config/README.md`）。
-- Bの案内の文（[`candidate/generated-docs.md`](candidate/generated-docs.md)）が、Agentに読まれ、生成を選ばせるか。
+- Bの案内の文（[`candidate/generated-docs.md`](candidate/generated-docs.md)）が、読まれたときに生成を選ばせるか（段2ではBの9試行とも読まれなかった）。
+- 評価用アカウントでの試行（段2は別のサブスクリプションのtokenで行った。モデル・Claude Codeの版は同じ）。
 - `x-sunset`付きの削除に対するoasdiffの判定と、規則の重さの設定でB1をERRにできるか（`deprecated`の無い操作の削除はB1'で測った）。
 - B1'以外の`deprecated`の無い削除の形（path全体の削除、webhookの削除等）。B1'は1件の注入である。
 - oasdiffの署名の検証、darwin以外の配布物。
@@ -285,4 +326,4 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 ## 公開した記録
 
-この記録（`README.md`）、案内の候補（`candidate/generated-docs.md`）、段2の正解表の差分（`ground-truth/updates.json`）、F2の測定のscript（`f2-oasdiff/run.mjs`）と結果（`results/f2-oasdiff.json`、B1'の追加は`results/f2-oasdiff-b1p.json`・`results/f2-oasdiff-b1p-run2.json`）。B1'の追加でも同じく変えていない。段2の準備（2026-12-02）で、設定（`config/`：条件・依頼文・順序・判定の規則・follow-up・採点のscript・dry runの結果）、候補のbuild（`candidate/build.mjs`）、dry runのscript（`dryrun/`）を足した。取得物（`oasdiff`の実行file）と作業directoryは公開しない（測定の後に消す）。`skills/asc/SKILL.md`は変えていない（変更の前後とも35,283 byte。毎回読む部分の増加は0。段1の記録の35,459 byteとの差は、段1（`0379a73dc`）からこのbase（`489e50212`）までのmainの変更による）。
+この記録（`README.md`）、案内の候補（`candidate/generated-docs.md`）、段2の正解表の差分（`ground-truth/updates.json`）、F2の測定のscript（`f2-oasdiff/run.mjs`）と結果（`results/f2-oasdiff.json`、B1'の追加は`results/f2-oasdiff-b1p.json`・`results/f2-oasdiff-b1p-run2.json`）。B1'の追加でも同じく変えていない。段2の準備（2026-12-02）で、設定（`config/`：条件・依頼文・順序・判定の規則・follow-up・採点のscript・dry runの結果）、候補のbuild（`candidate/build.mjs`）、dry runのscript（`dryrun/`）を足した。段2の試行の後に、probeの結果（`config/results/probes/`）、`collect.mjs`の出力（`config/results/runs.json`・`trials.json`・`ledger.jsonl`・`published.json`）、判定（`config/results/decide.json`）、参考の再採点（`reference/`）を足した。試行の生のtrace・作業treeは公開しない（`/var/tmp/r1973`）。取得物（`oasdiff`の実行file）と作業directoryは公開しない（測定の後に消す）。`skills/asc/SKILL.md`は変えていない（変更の前後とも35,283 byte。毎回読む部分の増加は0。段1の記録の35,459 byteとの差は、段1（`0379a73dc`）からこのbase（`489e50212`）までのmainの変更による）。
