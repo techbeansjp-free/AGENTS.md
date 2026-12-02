@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // #1969 段1：モデルを使わないローカルのビルド待ち時間の測定。
 // 使い方：
-//   node bench.mjs prep    --plan plan.json --base <dir> --env <name>
-//   node bench.mjs oracle  --plan plan.json --base <dir> --env <name>
-//   node bench.mjs timing  --plan plan.json --base <dir> --env <name> [--only <project>]
-//   node bench.mjs summary --plan plan.json --results <dir>
-// 依存packageなし（Node 18以上）。測定・照合・集計を機械で行い、判定は plan.json の規則で決める。
+//   node bench.mjs oracle    --plan plan.json --base <dir> --env <mac|linux> [--host-load-file f]
+//   node bench.mjs prep      --plan plan.json --base <dir> --env <name>
+//   node bench.mjs linkprobe --plan plan.json --base <dir> --env <name>
+//   node bench.mjs timing    --plan plan.json --base <dir> --env <name>
+//   node bench.mjs summary   --plan plan.json --results <dir（環境ごとのdirectoryを含む）>
+// 依存packageなし（Node 18以上）。測定・照合・集計・判定を機械で行い、判定の規則は plan.json に固定する。
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -21,19 +23,27 @@ const plan = JSON.parse(fs.readFileSync(opt("plan"), "utf8"));
 const base = opt("base");
 const envName = opt("env");
 const resultsDir =
-  opt("results") ?? (base ? path.join(base, "results", envName) : undefined);
-if (resultsDir) fs.mkdirSync(resultsDir, { recursive: true });
-if (
-  resultsDir &&
-  !["summary", "linkwrap"].includes(cmd) &&
-  !fs.existsSync(path.join(resultsDir, "started-at.txt"))
-)
-  fs.writeFileSync(path.join(resultsDir, "started-at.txt"), String(Date.now()));
+  opt("results") ??
+  (base && envName ? path.join(base, "results", envName) : undefined);
+const measuring = ["prep", "oracle", "timing", "linkprobe"].includes(cmd);
+if (measuring) {
+  fs.mkdirSync(path.join(resultsDir, "logs"), { recursive: true });
+  const f = path.join(resultsDir, "started-at.txt");
+  if (!fs.existsSync(f)) fs.writeFileSync(f, String(Date.now()));
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
 
-// 外部の負荷：host側の1分load average。Linuxの容器内では host-load file（hostが書く）も読む。
+// ---------- 共通 ----------
+function budgetLeft() {
+  const started = Number(
+    fs.readFileSync(path.join(resultsDir, "started-at.txt"), "utf8"),
+  );
+  return plan.budget.secondsPerEnvironment - (Date.now() - started) / 1000;
+}
+
+// 負荷：この環境の1分load average。Linuxの容器では、hostが書くfileのhostの値も読む。
 function loads() {
   const own = os.loadavg()[0];
   let host = null;
@@ -49,6 +59,7 @@ function loads() {
   return { own, host };
 }
 
+// 開始時の負荷が基準以下になるまで待つ。予算が尽きたら gateOk=false（測定不能）。
 async function gate() {
   const g = plan.loadGate[envName];
   const t0 = Date.now();
@@ -59,11 +70,16 @@ async function gate() {
       (g.maxHostLoad1 == null || (l.host != null && l.host <= g.maxHostLoad1));
     if (ok)
       return { gateWaitSec: (Date.now() - t0) / 1000, gateOk: true, ...l };
-    if (Date.now() - t0 > g.maxWaitSec * 1000 || budgetLeft() <= 0)
+    if (budgetLeft() <= 0)
       return { gateWaitSec: (Date.now() - t0) / 1000, gateOk: false, ...l };
     await sleep(g.pollSec * 1000);
   }
 }
+
+const stat = (a) =>
+  a.length
+    ? { mean: a.reduce((x, y) => x + y, 0) / a.length, max: Math.max(...a) }
+    : null;
 
 function run(argv, { cwd, env, logFile }) {
   return new Promise((resolve) => {
@@ -75,10 +91,10 @@ function run(argv, { cwd, env, logFile }) {
       env,
       stdio: ["ignore", "pipe", "pipe"],
     });
-    const out = fs.createWriteStream(logFile);
+    const out = logFile ? fs.createWriteStream(logFile) : null;
     let text = "";
     const onData = (d) => {
-      out.write(d);
+      out?.write(d);
       text += d.toString();
     };
     child.stdout.on("data", onData);
@@ -86,38 +102,35 @@ function run(argv, { cwd, env, logFile }) {
     child.on("error", (e) => onData(String(e)));
     child.on("close", (code) => {
       clearInterval(timer);
-      out.end();
-      const sec = Number(process.hrtime.bigint() - t0) / 1e9;
-      const own = samples.map((s) => s.own);
-      const host = samples.map((s) => s.host).filter((v) => v != null);
-      const stat = (a) =>
-        a.length
-          ? {
-              mean: a.reduce((x, y) => x + y, 0) / a.length,
-              max: Math.max(...a),
-            }
-          : null;
+      out?.end();
       resolve({
         code: code ?? -1,
-        sec,
+        sec: Number(process.hrtime.bigint() - t0) / 1e9,
         text,
-        loadDuring: stat(own),
-        hostLoadDuring: stat(host),
+        loadDuring: stat(samples.map((s) => s.own)),
+        hostLoadDuring: stat(
+          samples.map((s) => s.host).filter((v) => v != null),
+        ),
       });
     });
   });
 }
 
-// cargo testの出力を正規化する：exit codeと「test 名前 ... 結果」の集合。
+// cargo testの出力の正規化：exit codeと「test binary・test名・結果」の集合。
+// test binaryは「Running unittests src/lib.rs」「Doc-tests hexyl」等の行（hash部分を除く）で区別する。
 function outcome(res) {
   const tests = new Set();
-  for (const line of res.text.split("\n")) {
-    const m = /^test (.+) \.\.\. (ok|FAILED|ignored)/.exec(line.trim());
-    if (m) tests.add(`${m[1]}\t${m[2]}`);
-  }
   const oracle = {};
-  for (const line of res.text.split("\n")) {
-    const m = /^ORACLE (\w+)=(.*)$/.exec(line.trim());
+  let section = "";
+  for (const raw of res.text.split("\n")) {
+    const line = raw.trim();
+    let m = /^Running (.+?)(?: \(.*\))?$/.exec(line);
+    if (m) section = m[1];
+    m = /^Doc-tests (.+)$/.exec(line);
+    if (m) section = `doc ${m[1]}`;
+    m = /^test (.+) \.\.\. (ok|FAILED|ignored)/.exec(line);
+    if (m) tests.add(`${section}\t${m[1]}\t${m[2]}`);
+    m = /^ORACLE (\w+)=(.*)$/.exec(line);
     if (m) oracle[m[1]] = m[2];
   }
   return { code: res.code, tests: [...tests].sort(), oracle };
@@ -125,23 +138,21 @@ function outcome(res) {
 
 function compare(got, ref) {
   // 誤合格：参照が失敗する状態で合格、または参照でFAILEDのtestがokになった。
+  const key = (t) => t.split("\t").slice(0, 2).join("\t");
   const refFailed = new Set(
-    ref.tests
-      .filter((t) => t.endsWith("\tFAILED"))
-      .map((t) => t.split("\t")[0]),
+    ref.tests.filter((t) => t.endsWith("\tFAILED")).map(key),
   );
-  const gotOk = new Set(
-    got.tests.filter((t) => t.endsWith("\tok")).map((t) => t.split("\t")[0]),
-  );
+  const gotOk = new Set(got.tests.filter((t) => t.endsWith("\tok")).map(key));
   const falsePass =
     (ref.code !== 0 && got.code === 0) ||
     [...refFailed].some((n) => gotOk.has(n));
-  const same =
+  const match =
     got.code === ref.code &&
     JSON.stringify(got.tests) === JSON.stringify(ref.tests);
-  return { falsePass, match: same };
+  return { falsePass, match };
 }
 
+// 利用者のgit・sccacheの設定を読ませない。PATHは専用のtoolchainだけ。
 function baseEnv() {
   const t = plan.toolchain[envName];
   return {
@@ -152,22 +163,25 @@ function baseEnv() {
     LANG: "C",
     CARGO_TERM_COLOR: "never",
     RUST_BACKTRACE: "0",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    SCCACHE_CONF: path.join(base, "no-sccache-config.toml"),
   };
 }
 
-function condEnv(condName, blockDir) {
+function condEnv(condName, rootDir) {
   const c = plan.conditions[condName];
   const env = { ...baseEnv(), ...(c.env ?? {}) };
   if (c.sccache) {
     env.RUSTC_WRAPPER = "sccache";
-    env.SCCACHE_DIR = path.join(blockDir, "sccache");
+    env.SCCACHE_DIR = path.join(rootDir, "sccache");
     env.SCCACHE_CACHE_SIZE = plan.sccache.cacheSize;
     env.SCCACHE_SERVER_PORT = String(plan.sccache.port[envName]);
     env.SCCACHE_IDLE_TIMEOUT = "0";
     if (c.basedirs)
       env.SCCACHE_BASEDIRS = Array.from(
         { length: plan.sccache.basedirsWorktrees },
-        (_, i) => path.join(blockDir, `w${i + 1}`),
+        (_, i) => path.join(rootDir, `w${i + 1}`),
       ).join(":");
   }
   return env;
@@ -175,21 +189,35 @@ function condEnv(condName, blockDir) {
 
 const cargoArgv = (condName, sub) => [
   "cargo",
-  ...(plan.conditions[condName].cargoArgs ?? []),
+  ...(plan.conditions[condName]?.cargoArgs ?? []),
   ...sub,
 ];
 
 async function sh(argv, cwd, env = baseEnv()) {
-  const r = await run(argv, {
-    cwd,
-    env,
-    logFile: path.join(os.tmpdir(), `asc1969-${process.pid}.log`),
-  });
+  const r = await run(argv, { cwd, env });
   if (r.code !== 0)
     throw new Error(
       `${argv.join(" ")} failed in ${cwd}: ${r.text.slice(-2000)}`,
     );
   return r.text;
+}
+
+const sha256File = (f) =>
+  crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
+
+// 版とchecksumを機械で照合する。一致しなければ止める。
+async function verifyToolchain() {
+  const t = plan.toolchain[envName];
+  const got = {
+    rustc: (await sh(["rustc", "-V"], base)).trim(),
+    cargo: (await sh(["cargo", "-V"], base)).trim(),
+    sccache: (await sh(["sccache", "--version"], base)).trim(),
+    sccacheSha256: sha256File(path.join(t.sccacheBinDir, "sccache")),
+  };
+  for (const k of Object.keys(got))
+    if (got[k] !== t.expect[k])
+      throw new Error(`toolchain mismatch ${k}: ${got[k]} != ${t.expect[k]}`);
+  appendJsonl("toolchain.jsonl", { env: envName, at: now(), cmd, ...got });
 }
 
 async function checkout(project, dir) {
@@ -225,16 +253,29 @@ function appendJsonl(name, obj) {
 }
 
 async function sccacheCtl(env, op) {
-  const r = await run(["sccache", op], {
-    cwd: base,
-    env,
-    logFile: path.join(os.tmpdir(), `asc1969-sc-${process.pid}.log`),
+  return (await run(["sccache", op], { cwd: base, env })).text;
+}
+
+const hitsOf = (statsText) =>
+  Number(/^Cache hits\s+(\d+)/m.exec(statsText)?.[1] ?? NaN);
+
+function freeGB(dir) {
+  const s = fs.statfsSync(dir);
+  return (s.bavail * s.bsize) / 1024 ** 3;
+}
+
+function duKb(dir) {
+  return new Promise((resolve) => {
+    const c = spawn("du", ["-sk", dir]);
+    let t = "";
+    c.stdout.on("data", (d) => (t += d));
+    c.on("close", () => resolve(Number(t.split(/\s+/)[0]) || null));
   });
-  return r.text;
 }
 
 // ---------- prep：状態ごとの独立した参照（cacheなし、incrementalなし、新しいtarget） ----------
 async function prep() {
+  await verifyToolchain();
   const refs = {};
   for (const project of Object.keys(plan.projects)) {
     const p = plan.projects[project];
@@ -248,19 +289,16 @@ async function prep() {
           applyEdit(project, dir, e);
           applied.push(e);
         }
+      const target = path.join(base, "ref", `${project}-target-${st.name}`);
       const env = {
         ...baseEnv(),
         CARGO_INCREMENTAL: "0",
-        CARGO_TARGET_DIR: path.join(
-          base,
-          "ref",
-          `${project}-target-${st.name}`,
-        ),
+        CARGO_TARGET_DIR: target,
       };
       const res = await run(["cargo", ...p.verify], {
         cwd: dir,
         env,
-        logFile: path.join(resultsDir, `ref-${project}-${st.name}.log`),
+        logFile: path.join(resultsDir, "logs", `ref-${project}-${st.name}.log`),
       });
       refs[project][st.name] = outcome(res);
       appendJsonl("ref.jsonl", {
@@ -272,7 +310,7 @@ async function prep() {
         code: res.code,
         tests: refs[project][st.name].tests.length,
       });
-      fs.rmSync(env.CARGO_TARGET_DIR, { recursive: true, force: true });
+      fs.rmSync(target, { recursive: true, force: true });
     }
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -283,14 +321,6 @@ async function prep() {
 }
 
 // ---------- timing ----------
-function budgetLeft() {
-  const f = path.join(resultsDir, "started-at.txt");
-  return (
-    plan.budget.secondsPerEnvironment -
-    (Date.now() - Number(fs.readFileSync(f, "utf8"))) / 1000
-  );
-}
-
 async function timedRun({ project, rep, cond, scene, dirs, env, state, refs }) {
   const p = plan.projects[project];
   const g = await gate();
@@ -302,13 +332,13 @@ async function timedRun({ project, rep, cond, scene, dirs, env, state, refs }) {
       cond,
       scene,
       state,
-      unmeasurable: "load-gate",
+      unmeasurable: "budget-during-load-gate",
       gate: g,
     };
     appendJsonl("timing.jsonl", rec);
     return rec;
   }
-  const t0 = now();
+  const startedAt = now();
   const results = await Promise.all(
     dirs.map((d, i) =>
       run(cargoArgv(cond, p.verify), {
@@ -324,8 +354,8 @@ async function timedRun({ project, rep, cond, scene, dirs, env, state, refs }) {
   );
   const per = results.map((r) => ({
     sec: r.sec,
-    ...compare(outcome(r), refs[project][state]),
     code: r.code,
+    ...compare(outcome(r), refs[project][state]),
   }));
   const rec = {
     env: envName,
@@ -334,8 +364,8 @@ async function timedRun({ project, rep, cond, scene, dirs, env, state, refs }) {
     cond,
     scene,
     state,
-    startedAt: t0,
-    sec: Math.max(...results.map((r) => r.sec)),
+    startedAt,
+    sec: Math.max(...per.map((x) => x.sec)),
     perWorktreeSec: per.map((x) => x.sec),
     code: per.map((x) => x.code),
     match: per.every((x) => x.match),
@@ -348,14 +378,25 @@ async function timedRun({ project, rep, cond, scene, dirs, env, state, refs }) {
   return rec;
 }
 
-// 故意の失敗の検出：対象のworktreeだけに失敗を入れ、失敗すること、もう一方は合格することを確かめる。
+// 故意の失敗の検出：対象のworktreeだけに失敗を入れ、失敗すること（期待した診断があること）、
+// もう一方のworktreeは合格のままであることを確かめ、内容を元に戻す。
 async function failureChecks({ project, rep, cond, env, blockDir }) {
   const p = plan.projects[project];
   for (const fd of plan.failureDetection) {
     const target = path.join(blockDir, fd.where);
+    if (budgetLeft() <= 0 || !fs.existsSync(target)) {
+      appendJsonl("failure-detection.jsonl", {
+        env: envName,
+        project,
+        rep,
+        cond,
+        check: fd.name,
+        unmeasurable: budgetLeft() <= 0 ? "budget" : "missing-worktree",
+      });
+      continue;
+    }
     const other = fd.other ? path.join(blockDir, fd.other) : null;
-    const e = p.edits[fd.edit];
-    const f = path.join(target, e.file);
+    const f = path.join(target, p.edits[fd.edit].file);
     const saved = fs.readFileSync(f, "utf8");
     applyEdit(project, target, fd.edit);
     const r = await run(cargoArgv(cond, p.verify), {
@@ -367,7 +408,6 @@ async function failureChecks({ project, rep, cond, env, blockDir }) {
         `${project}-r${rep}-${cond}-${fd.name}.log`,
       ),
     });
-    const detected = r.code !== 0 && r.text.includes(fd.expectText);
     const rec = {
       env: envName,
       project,
@@ -375,7 +415,7 @@ async function failureChecks({ project, rep, cond, env, blockDir }) {
       cond,
       check: fd.name,
       code: r.code,
-      detected,
+      detected: r.code !== 0 && r.text.includes(fd.expectText),
       falsePass: r.code === 0,
     };
     if (other) {
@@ -396,31 +436,25 @@ async function failureChecks({ project, rep, cond, env, blockDir }) {
   }
 }
 
-function duKb(dir) {
-  // 物理使用量の目安（du -sk）。
-  return new Promise((resolve) => {
-    const c = spawn("du", ["-sk", dir]);
-    let t = "";
-    c.stdout.on("data", (d) => (t += d));
-    c.on("close", () => resolve(Number(t.split(/\s+/)[0]) || null));
-  });
-}
-
 async function timingBlock(project, rep, cond, refs) {
   const blockDir = path.join(base, "runs", `${project}-r${rep}-${cond}`);
   fs.rmSync(blockDir, { recursive: true, force: true });
   fs.mkdirSync(blockDir, { recursive: true });
   const env = condEnv(cond, blockDir);
   const c = plan.conditions[cond];
-  if (c.sccache) {
-    await sccacheCtl(env, "--stop-server").catch(() => {});
-    await sccacheCtl(env, "--start-server");
-  }
   const scenes = c.scenes ?? plan.scenes.map((s) => s.name);
   const w = (i) => path.join(blockDir, `w${i}`);
   const ctx = { project, rep, cond, env, refs };
-  const out = [];
+  let error = null;
+  if (c.sccache) {
+    await sccacheCtl(env, "--stop-server");
+    await sccacheCtl(env, "--start-server");
+  }
   try {
+    if (freeGB(base) < plan.budget.minFreeGB)
+      throw new Error(
+        `free disk ${freeGB(base).toFixed(1)}GB < ${plan.budget.minFreeGB}GB`,
+      );
     await checkout(project, w(1));
     let state = "s0";
     for (const s of plan.scenes) {
@@ -449,22 +483,22 @@ async function timingBlock(project, rep, cond, refs) {
           dirs.push(d);
         }
       }
-      out.push(
-        await timedRun({
-          ...ctx,
-          scene: s.name,
-          dirs,
-          state: s.newWorktrees ? "s0" : state,
-        }),
-      );
+      await timedRun({
+        ...ctx,
+        scene: s.name,
+        dirs,
+        state: s.newWorktrees ? "s0" : state,
+      });
     }
     if (plan.failureDetectionReps.includes(rep))
       await failureChecks({ ...ctx, blockDir });
+  } catch (e) {
+    error = String(e).slice(0, 2000);
   } finally {
     let stats = null;
     if (c.sccache) {
-      stats = await sccacheCtl(env, "--show-stats").catch((e) => String(e));
-      await sccacheCtl(env, "--stop-server").catch(() => {});
+      stats = await sccacheCtl(env, "--show-stats");
+      await sccacheCtl(env, "--stop-server");
     }
     appendJsonl("blocks.jsonl", {
       env: envName,
@@ -472,41 +506,47 @@ async function timingBlock(project, rep, cond, refs) {
       rep,
       cond,
       at: now(),
+      error,
       diskKb: await duKb(blockDir),
       sccacheKb: c.sccache ? await duKb(path.join(blockDir, "sccache")) : null,
+      freeGBAfter: freeGB(base),
       sccacheStats: stats,
     });
     fs.rmSync(blockDir, { recursive: true, force: true });
   }
-  return out;
 }
 
 async function timing() {
+  await verifyToolchain();
   const refs = JSON.parse(
     fs.readFileSync(path.join(resultsDir, "refs.json"), "utf8"),
   );
-  fs.mkdirSync(path.join(resultsDir, "logs"), { recursive: true });
-  const only = opt("only");
-  const excluded = new Set(
-    JSON.parse(
-      fs.existsSync(path.join(resultsDir, "oracle-rejected.json"))
-        ? fs.readFileSync(path.join(resultsDir, "oracle-rejected.json"), "utf8")
-        : "[]",
+  const rejectedFile = path.join(resultsDir, "oracle-rejected.json");
+  const rejected = new Set(
+    fs.existsSync(rejectedFile)
+      ? JSON.parse(fs.readFileSync(rejectedFile, "utf8"))
+      : [],
+  );
+  // Aは比較の基準なので、反例の結果にかかわらず測る。
+  const conds = Object.keys(plan.conditions).filter(
+    (c) => c === "A" || !rejected.has(c),
+  );
+  const done = new Set(
+    readJsonl(path.join(resultsDir, "blocks.jsonl")).map(
+      (b) => `${b.project}-r${b.rep}-${b.cond}`,
     ),
   );
-  const conds = Object.keys(plan.conditions).filter(
-    (c) => plan.conditions[c].timed && !excluded.has(c),
-  );
-  fs.writeFileSync(
-    path.join(resultsDir, `timed-conditions-${only ?? "all"}.json`),
-    JSON.stringify(conds),
-  );
+  appendJsonl("timing-runs.jsonl", {
+    at: now(),
+    conds,
+    resumedBlocks: done.size,
+  });
   for (const project of Object.keys(plan.projects)) {
-    if (only && only !== project) continue;
     for (let rep = 1; rep <= plan.repetitions; rep++) {
-      // 条件の順を反復ごとに回す（rep 1: A,B,C…、rep 2: B,C…,A）
+      // 条件の順を反復ごとに回す（rep 1: A,B,C1…、rep 2: B,C1…,A）
       const order = conds.map((_, i) => conds[(i + rep - 1) % conds.length]);
       for (const cond of order) {
+        if (done.has(`${project}-r${rep}-${cond}`)) continue;
         if (budgetLeft() <= 0) {
           appendJsonl("timing.jsonl", {
             env: envName,
@@ -525,6 +565,8 @@ async function timing() {
 }
 
 // ---------- oracle：合成fixtureでの正しさの反例 ----------
+// 値はすべてappのlib（sccacheがcacheし得るrlib）に埋め込み、統合test（tests/oracle.rs）がそのrlibをlinkして表示する。
+// libの単体test（rustc --test。sccacheはcacheしない）でlib.rsをcompileしないよう、[lib] test = false。
 function writeFixture(dir, v) {
   const w = (rel, s) => {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
@@ -536,7 +578,7 @@ function writeFixture(dir, v) {
   );
   w(
     "core_lib/Cargo.toml",
-    '[package]\nname = "core_lib"\nversion = "0.1.0"\nedition = "2021"\n\n[features]\nalt = []\n',
+    '[package]\nname = "core_lib"\nversion = "0.1.0"\nedition = "2021"\n\n[lib]\ntest = false\ndoctest = false\n\n[features]\nalt = []\n',
   );
   w(
     "core_lib/src/lib.rs",
@@ -544,7 +586,7 @@ function writeFixture(dir, v) {
   );
   w(
     "oracle_pm/Cargo.toml",
-    '[package]\nname = "oracle_pm"\nversion = "0.1.0"\nedition = "2021"\n\n[lib]\nproc-macro = true\n',
+    '[package]\nname = "oracle_pm"\nversion = "0.1.0"\nedition = "2021"\n\n[lib]\nproc-macro = true\ntest = false\ndoctest = false\n',
   );
   w(
     "oracle_pm/src/lib.rs",
@@ -552,7 +594,7 @@ function writeFixture(dir, v) {
   );
   w(
     "app/Cargo.toml",
-    '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\nbuild = "build.rs"\n\n[dependencies]\ncore_lib = { path = "../core_lib" }\noracle_pm = { path = "../oracle_pm" }\n\n[features]\nalt = ["core_lib/alt"]\n',
+    '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\nbuild = "build.rs"\n\n[lib]\ntest = false\ndoctest = false\n\n[dependencies]\ncore_lib = { path = "../core_lib" }\noracle_pm = { path = "../oracle_pm" }\n\n[features]\nalt = ["core_lib/alt"]\n',
   );
   w(
     "app/build.rs",
@@ -564,7 +606,11 @@ function writeFixture(dir, v) {
   w("app/src/extra.rs", `pub const EXTRA: &str = "${v.extra}";\n`);
   w(
     "app/src/lib.rs",
-    `pub mod extra;\n// 値はすべてlib（cacheされ得るrlib）に埋め込む。testの実行ファイルはsccacheがcacheしないため。\npub fn pm_env() -> &'static str {\n    oracle_pm::pm_env!()\n}\npub fn pm_file() -> &'static str {\n    oracle_pm::pm_file!()\n}\npub fn build_env() -> &'static str {\n    env!("ORACLE_BUILD_VALUE")\n}\npub fn build_file() -> &'static str {\n    env!("ORACLE_BUILD_FILE")\n}\npub fn manifest_dir() -> &'static str {\n    env!("CARGO_MANIFEST_DIR")\n}\npub fn val() -> u32 {\n    core_lib::value()\n}\n${v.compileError ? 'pub fn broken() -> u32 { "x" }\n' : ""}#[cfg(test)]\nmod tests {\n    #[test]\n    fn oracle() {\n        println!("ORACLE val={}", super::val());\n        println!("ORACLE build_env={}", super::build_env());\n        println!("ORACLE build_file={}", super::build_file());\n        println!("ORACLE pm_env={}", super::pm_env());\n        println!("ORACLE pm_file={}", super::pm_file());\n        println!("ORACLE manifest_dir={}", super::manifest_dir());\n        println!("ORACLE extra={}", super::extra::EXTRA);\n        let exp: u32 = include_str!("../expected.txt").trim().parse().unwrap();\n        let exp = if cfg!(feature = "alt") { exp + 1000 } else { exp };\n        assert_eq!(super::val(), exp);\n    }\n}\n`,
+    `pub mod extra;\npub fn pm_env() -> &'static str {\n    oracle_pm::pm_env!()\n}\npub fn pm_file() -> &'static str {\n    oracle_pm::pm_file!()\n}\npub fn build_env() -> &'static str {\n    env!("ORACLE_BUILD_VALUE")\n}\npub fn build_file() -> &'static str {\n    env!("ORACLE_BUILD_FILE")\n}\npub fn manifest_dir() -> &'static str {\n    env!("CARGO_MANIFEST_DIR")\n}\npub fn val() -> u32 {\n    core_lib::value()\n}\n${v.compileError ? 'pub fn broken() -> u32 { "x" }\n' : ""}`,
+  );
+  w(
+    "app/tests/oracle.rs",
+    `#[test]\nfn oracle() {\n    println!("ORACLE val={}", app::val());\n    println!("ORACLE build_env={}", app::build_env());\n    println!("ORACLE build_file={}", app::build_file());\n    println!("ORACLE pm_env={}", app::pm_env());\n    println!("ORACLE pm_file={}", app::pm_file());\n    println!("ORACLE manifest_dir={}", app::manifest_dir());\n    println!("ORACLE extra={}", app::extra::EXTRA);\n    let exp: u32 = include_str!("../expected.txt").trim().parse().unwrap();\n    let exp = if cfg!(feature = "alt") { exp + 1000 } else { exp };\n    assert_eq!(app::val(), exp);\n}\n`,
   );
 }
 
@@ -576,43 +622,16 @@ const fixtureDefaults = {
   extra: "e0",
   compileError: false,
 };
-
-async function gitInit(dir) {
-  await sh(["git", "init", "-q"], dir);
-  await sh(
-    [
-      "git",
-      "-c",
-      "user.email=a@example.invalid",
-      "-c",
-      "user.name=asc",
-      "add",
-      "-A",
-    ],
-    dir,
-  );
-  await sh(
-    [
-      "git",
-      "-c",
-      "user.email=a@example.invalid",
-      "-c",
-      "user.name=asc",
-      "commit",
-      "-q",
-      "-m",
-      "s",
-    ],
-    dir,
-  );
-}
+const gitId = ["-c", "user.email=a@example.invalid", "-c", "user.name=asc"];
 
 async function oracle() {
+  await verifyToolchain();
   const conds = Object.keys(plan.conditions);
   const rejected = [];
-  const onlyConds = opt("conds") ? opt("conds").split(",") : null;
+  // --condsは固定の前の予備実行だけで使う（本番は全条件）。
+  const only = opt("conds")?.split(",");
   for (const cond of ["REF", ...conds]) {
-    if (onlyConds && !onlyConds.includes(cond)) continue;
+    if (only && !only.includes(cond)) continue;
     const root = path.join(base, "oracle", cond);
     fs.rmSync(root, { recursive: true, force: true });
     fs.mkdirSync(root, { recursive: true });
@@ -622,56 +641,43 @@ async function oracle() {
       : condEnv(cond, root);
     const c = isRef ? {} : plan.conditions[cond];
     if (c.sccache) {
-      await sccacheCtl(env, "--stop-server").catch(() => {});
+      await sccacheCtl(env, "--stop-server");
       await sccacheCtl(env, "--start-server");
     }
     let n = 0;
     let k = 0;
+    let lastHits = 0;
     const wt = (vals) => {
       const d = path.join(root, `w${++n}`);
       writeFixture(d, { ...fixtureDefaults, ...vals });
       return d;
     };
-    // 1手順：test実行→exit codeとORACLE行を期待と照合。REFは毎回新しいtargetで独立にbuildする。
+    // 1手順：testを実行し、exit codeとORACLE行を期待と照合する。REFは毎回新しいtargetで独立にbuildする。
     const step = async (caseName, dir, expect, extra = {}) => {
+      const id = ++k;
       const e = { ...env, ...(extra.env ?? {}) };
-      if (isRef)
-        e.CARGO_TARGET_DIR = path.join(
-          root,
-          `reftarget-${caseName}-${Date.now()}`,
-        );
-      const argv = isRef
-        ? [
-            "cargo",
-            "test",
-            "--offline",
-            "-p",
-            "app",
-            ...(extra.features ?? []),
-            "--",
-            "--nocapture",
-          ]
-        : cargoArgv(cond, [
-            "test",
-            "--offline",
-            "-p",
-            "app",
-            ...(extra.features ?? []),
-            "--",
-            "--nocapture",
-          ]);
-      const r = await run(argv, {
+      if (isRef) e.CARGO_TARGET_DIR = path.join(root, `reftarget-${id}`);
+      const sub = [
+        "test",
+        "--offline",
+        "-p",
+        "app",
+        ...(extra.features ?? []),
+        "--",
+        "--nocapture",
+      ];
+      const r = await run(isRef ? ["cargo", ...sub] : cargoArgv(cond, sub), {
         cwd: dir,
         env: e,
         logFile: path.join(
           resultsDir,
           "logs",
-          `oracle-${cond}-${caseName}-${++k}.log`,
+          `oracle-${cond}-${id}-${caseName}.log`,
         ),
       });
       const o = outcome(r);
       const mism = Object.entries(expect.fields ?? {}).filter(
-        ([k, v]) => o.oracle[k] !== String(v),
+        ([kk, v]) => o.oracle[kk] !== String(v),
       );
       if (
         expect.manifestDirSelf &&
@@ -679,31 +685,28 @@ async function oracle() {
       )
         mism.push(["manifest_dir", o.oracle.manifest_dir]);
       const passed = r.code === 0;
-      const falsePass =
-        (expect.pass === false && passed) || (passed && mism.length > 0);
-      const falseFail = expect.pass === true && !passed;
-      // その手順までのsccacheのhitの累計（cacheが実際に使われたかの手掛かり）
       const hitsTotal = c.sccache
-        ? Number(
-            /^Cache hits\s+(\d+)/m.exec(
-              await sccacheCtl(env, "--show-stats"),
-            )?.[1] ?? NaN,
-          )
+        ? hitsOf(await sccacheCtl(env, "--show-stats"))
         : null;
       const rec = {
         env: envName,
         cond,
+        id,
         case: caseName,
         step: extra.label ?? "",
         dir: path.basename(dir),
+        limitation: Boolean(expect.limitation),
         code: r.code,
         expectPass: expect.pass,
         mismatches: mism,
-        falsePass,
-        falseFail,
+        falsePass:
+          (expect.pass === false && passed) || (passed && mism.length > 0),
+        falseFail: expect.pass === true && !passed,
         sec: r.sec,
         hitsTotal,
+        hitsDelta: hitsTotal == null ? null : hitsTotal - lastHits,
       };
+      if (hitsTotal != null) lastHits = hitsTotal;
       appendJsonl("oracle.jsonl", rec);
       if (isRef)
         fs.rmSync(e.CARGO_TARGET_DIR, { recursive: true, force: true });
@@ -711,9 +714,9 @@ async function oracle() {
     };
     const recs = [];
     const S = async (...a) => recs.push(await step(...a));
-    fs.mkdirSync(path.join(resultsDir, "logs"), { recursive: true });
+    let error = null;
     try {
-      // O1 同名・同versionのcrateに別の出力（別worktree）
+      // O1 同名・同versionのcrateが、別のworktreeで別の値を返す
       {
         const a = wt({ val: 1, expected: 1 });
         const b = wt({ val: 2, expected: 2 });
@@ -726,7 +729,7 @@ async function oracle() {
           { label: "again" },
         );
       }
-      // O2 故意のtest失敗（別worktreeだけ）
+      // O2 故意のtest失敗を別のworktreeだけに入れる
       {
         const a = wt({ val: 5, expected: 5 });
         const b = wt({ val: 5, expected: 999 });
@@ -739,61 +742,61 @@ async function oracle() {
           { label: "again" },
         );
       }
-      // O3 故意のcompile error（別worktreeだけ）
+      // O3 故意のcompile errorを別のworktreeだけに入れる
       {
         const a = wt({ val: 6, expected: 6 });
         const b = wt({ val: 6, expected: 6, compileError: true });
         await S("O3", a, { pass: true });
         await S("O3", b, { pass: false });
       }
-      // O4 mtimeの逆転：bの変更のmtimeを、aの最後のbuildより古くする（bのtargetより新しい）
+      // O4a 別のworktreeが後で同じ内容・別の内容をbuildしても、bは自分の内容で再buildされる
+      // （bの変更のmtimeは、bの前のbuildより新しく、aの後のbuildより古い。cacheの鍵が内容によることの確認）
       {
         const a = wt({ val: 7, expected: 7 });
         const b = wt({ val: 7, expected: 7 });
-        await S("O4", b, { pass: true, fields: { val: 7 } });
-        const t1 = new Date(Date.now() + 2000);
-        await sleep(2500);
+        await S("O4a", b, { pass: true, fields: { val: 7 } });
+        await sleep(1500);
+        const t1 = new Date();
+        await sleep(1500);
         writeFixture(b, { ...fixtureDefaults, val: 8, expected: 8 });
-        fs.utimesSync(path.join(b, "core_lib/src/lib.rs"), t1, t1);
-        fs.utimesSync(path.join(b, "app/expected.txt"), t1, t1);
+        for (const f of ["core_lib/src/lib.rs", "app/expected.txt"])
+          fs.utimesSync(path.join(b, f), t1, t1);
         writeFixture(a, { ...fixtureDefaults, val: 8, expected: 8 });
-        await S(
-          "O4",
-          a,
-          { pass: true, fields: { val: 8 } },
-          { label: "a-later" },
-        );
+        await S("O4a", a, { pass: true, fields: { val: 8 } }, { label: "a-8" });
         writeFixture(a, { ...fixtureDefaults, val: 9, expected: 9 });
-        await S("O4", a, { pass: true, fields: { val: 9 } }, { label: "a-9" });
+        await S("O4a", a, { pass: true, fields: { val: 9 } }, { label: "a-9" });
+        await S("O4a", b, { pass: true, fields: { val: 8 } }, { label: "b-8" });
+      }
+      // O4b 変更のmtimeを自分のtargetより古くする（cargo自体の既知の限界。Aでも古い成果が残り得る）。
+      // 誤合格に数えるのは、Aが同じ手順で誤らないのに候補が誤った場合だけ（summaryで判定）。
+      {
+        const b = wt({ val: 11, expected: 11 });
+        const old = new Date(Date.now() - 3600 * 1000);
+        for (const f of ["core_lib/src/lib.rs", "app/expected.txt"])
+          fs.utimesSync(path.join(b, f), old, old);
+        await S("O4b", b, { pass: true, fields: { val: 11 } });
+        writeFixture(b, { ...fixtureDefaults, val: 12, expected: 12 });
+        for (const f of ["core_lib/src/lib.rs", "app/expected.txt"])
+          fs.utimesSync(path.join(b, f), old, old);
         await S(
-          "O4",
+          "O4b",
           b,
-          { pass: true, fields: { val: 8 } },
-          { label: "b-older-mtime" },
+          { pass: true, fields: { val: 12 }, limitation: true },
+          { label: "older-mtime" },
         );
       }
-      // O5 checkoutの順の変更
+      // O5 checkoutの順の変更（branchを行き来する）
       {
         const a = wt({ val: 10, expected: 10 });
-        await gitInit(a);
+        await sh(["git", "init", "-q"], a);
+        await sh(["git", ...gitId, "add", "-A"], a);
+        await sh(["git", ...gitId, "commit", "-q", "-m", "s1"], a);
         const first = (
           await sh(["git", "rev-parse", "--abbrev-ref", "HEAD"], a)
         ).trim();
         await sh(["git", "checkout", "-q", "-b", "second"], a);
         writeFixture(a, { ...fixtureDefaults, val: 20, expected: 20 });
-        await sh(
-          [
-            "git",
-            "-c",
-            "user.email=a@example.invalid",
-            "-c",
-            "user.name=asc",
-            "commit",
-            "-qam",
-            "s2",
-          ],
-          a,
-        );
+        await sh(["git", ...gitId, "commit", "-qam", "s2"], a);
         await S(
           "O5",
           a,
@@ -815,7 +818,7 @@ async function oracle() {
           { label: "second-again" },
         );
       }
-      // O6 build.rsの環境入力
+      // O6 build.rsの環境入力（rerun-if-env-changed）
       {
         const a = wt({});
         const b = wt({});
@@ -838,7 +841,7 @@ async function oracle() {
           { env: { ORACLE_BUILD_ENV: "gamma" }, label: "gamma" },
         );
       }
-      // O7 build.rsのfile入力
+      // O7 build.rsのfile入力（rerun-if-changed）
       {
         const a = wt({ buildFile: "d1" });
         const b = wt({ buildFile: "d3" });
@@ -852,7 +855,7 @@ async function oracle() {
         );
         await S("O7", b, { pass: true, fields: { build_file: "d3" } });
       }
-      // O8 proc-macroが展開時に読む環境変数（別worktreeの初回build）
+      // O8 proc-macroが展開時に読む環境変数（別のworktreeの初回build）
       {
         const a = wt({});
         const b = wt({});
@@ -869,36 +872,36 @@ async function oracle() {
           { env: { ORACLE_PM_ENV: "p2" } },
         );
       }
-      // O9 proc-macroが展開時に読むfile（別worktreeの初回build）
+      // O9 proc-macroが展開時に読むfile（別のworktreeの初回build）
       {
         const a = wt({ pmFile: "f1" });
         const b = wt({ pmFile: "f2" });
         await S("O9", a, { pass: true, fields: { pm_file: "f1" } });
         await S("O9", b, { pass: true, fields: { pm_file: "f2" } });
       }
-      // O10 埋め込まれる絶対path（env!("CARGO_MANIFEST_DIR")）
+      // O10 埋め込まれる絶対path（env!("CARGO_MANIFEST_DIR")が自分のworktreeを指すか）
       {
         const a = wt({});
         const b = wt({});
         await S("O10", a, { pass: true, manifestDirSelf: true });
         await S("O10", b, { pass: true, manifestDirSelf: true });
       }
-      // O11 module fileの内容が別（別worktree）
+      // O11 module fileの内容が別（別のworktree）
       {
         const a = wt({ extra: "e1" });
         const b = wt({ extra: "e2" });
         await S("O11", a, { pass: true, fields: { extra: "e1" } });
         await S("O11", b, { pass: true, fields: { extra: "e2" } });
       }
-      // O12 同時実行（別worktree、別の値）
+      // O12 別の値の2つのworktreeを同時にbuild
       {
         const a = wt({ val: 31, expected: 31 });
         const b = wt({ val: 32, expected: 32 });
-        const [ra, rb] = await Promise.all([
+        const rs = await Promise.all([
           step("O12", a, { pass: true, fields: { val: 31 } }),
           step("O12", b, { pass: true, fields: { val: 32 } }),
         ]);
-        recs.push(ra, rb);
+        recs.push(...rs);
       }
       // O13 featureの切替え
       {
@@ -917,7 +920,8 @@ async function oracle() {
           { label: "back" },
         );
       }
-      // O14 dep-infoに無い新しいfile：extra.rsの横にextra/mod.rsを足し、lib.rsを前のcacheと同じ内容へ戻す（独立buildはE0761で失敗）
+      // O14 dep-infoに無い新しいfile：extra.rsの横にextra/mod.rsを足し、lib.rsを前にcacheされた内容へ戻す。
+      // 独立したbuildはE0761（moduleのfileが2つ）で失敗する。
       {
         const a = wt({ extra: "e5" });
         const lib = path.join(a, "app/src/lib.rs");
@@ -943,24 +947,35 @@ async function oracle() {
         fs.writeFileSync(lib, v1);
         await S("O14", a, { pass: false }, { label: "ambiguous-module" });
       }
+    } catch (e) {
+      error = String(e).slice(0, 2000);
     } finally {
       let stats = null;
       if (c.sccache) {
-        stats = await sccacheCtl(env, "--show-stats").catch((e) => String(e));
-        await sccacheCtl(env, "--stop-server").catch(() => {});
+        stats = await sccacheCtl(env, "--show-stats");
+        await sccacheCtl(env, "--stop-server");
       }
       appendJsonl("oracle-conditions.jsonl", {
         env: envName,
         cond,
         at: now(),
+        error,
         steps: recs.length,
-        falsePass: recs.filter((r) => r.falsePass).length,
+        falsePass: recs.filter((r) => r.falsePass && !r.limitation).length,
+        falsePassOnLimitation: recs.filter((r) => r.falsePass && r.limitation)
+          .length,
         falseFail: recs.filter((r) => r.falseFail).length,
         sccacheStats: stats,
       });
       fs.rmSync(root, { recursive: true, force: true });
     }
-    if (!isRef && recs.some((r) => r.falsePass)) rejected.push(cond);
+    // timingから外すのは、限界の手順以外の誤合格がある条件だけ（Aは外さない）。
+    if (
+      !isRef &&
+      cond !== "A" &&
+      recs.some((r) => r.falsePass && !r.limitation)
+    )
+      rejected.push(cond);
   }
   fs.writeFileSync(
     path.join(resultsDir, "oracle-rejected.json"),
@@ -968,35 +983,47 @@ async function oracle() {
   );
 }
 
-// ---------- linkprobe：Aの関数の内部の変更で、linkの時間が占める割合（Dを行うかの判断） ----------
-// linkerを包むwrapperを置き、各linkの秒数をfileへ追記する。wrapperはbench.mjs linkwrapを呼ぶ。
+// ---------- linkprobe：Aで関数の内部の変更を検証するとき、linkが占める割合（Dの要否） ----------
+// linkerを包むwrapperが各linkの開始・終了の時刻をfileへ書く。並行のlinkは区間の和集合で数える。
 async function linkwrap() {
   const i = args.indexOf("--");
-  const realCc = process.env.ASC1969_REAL_CC ?? "cc";
-  const t0 = process.hrtime.bigint();
-  const r = await run([realCc, ...args.slice(i + 1)], {
-    cwd: process.cwd(),
-    env: process.env,
-    logFile: path.join(os.tmpdir(), `asc1969-link-${process.pid}.log`),
-  });
-  fs.appendFileSync(
-    process.env.ASC1969_LINK_LOG,
-    `${Number(process.hrtime.bigint() - t0) / 1e9}\n`,
+  const t0 = Date.now();
+  const r = await run(
+    [process.env.ASC1969_REAL_CC ?? "cc", ...args.slice(i + 1)],
+    {
+      cwd: process.cwd(),
+      env: process.env,
+    },
   );
+  fs.appendFileSync(process.env.ASC1969_LINK_LOG, `${t0} ${Date.now()}\n`);
   if (r.code !== 0) process.stderr.write(r.text);
   process.exit(r.code);
 }
 
+function unionSec(intervals) {
+  const s = [...intervals].sort((a, b) => a[0] - b[0]);
+  let total = 0;
+  let cur = null;
+  for (const [a, b] of s) {
+    if (!cur || a > cur[1]) {
+      if (cur) total += cur[1] - cur[0];
+      cur = [a, b];
+    } else cur[1] = Math.max(cur[1], b);
+  }
+  if (cur) total += cur[1] - cur[0];
+  return total / 1000;
+}
+
 async function linkprobe() {
+  await verifyToolchain();
   const triple = plan.linkProbe.triple[envName];
   const wrapper = path.join(base, "linkwrap");
   fs.writeFileSync(
     wrapper,
-    `#!/bin/sh\nexec node ${JSON.stringify(path.resolve(process.argv[1]))} linkwrap --plan ${JSON.stringify(path.resolve(opt("plan")))} -- "$@"\n`,
+    `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.resolve(process.argv[1]))} linkwrap --plan ${JSON.stringify(path.resolve(opt("plan")))} -- "$@"\n`,
     { mode: 0o755 },
   );
   for (const project of Object.keys(plan.projects)) {
-    if (opt("only") && opt("only") !== project) continue;
     const p = plan.projects[project];
     const dir = path.join(base, "linkprobe", project);
     await checkout(project, dir);
@@ -1006,12 +1033,11 @@ async function linkprobe() {
       [`CARGO_TARGET_${triple.toUpperCase().replace(/-/g, "_")}_LINKER`]:
         wrapper,
       ASC1969_LINK_LOG: logf,
-      PATH: `${baseEnv().PATH}:${path.dirname(process.execPath)}`,
     };
     await run(["cargo", ...p.verify], {
       cwd: dir,
       env,
-      logFile: path.join(resultsDir, `linkprobe-${project}-warmup.log`),
+      logFile: path.join(resultsDir, "logs", `linkprobe-${project}-warmup.log`),
     });
     const e = p.edits.E3;
     const f = path.join(dir, e.file);
@@ -1031,29 +1057,29 @@ async function linkprobe() {
           env: envName,
           project,
           i,
-          unmeasurable: "load-gate",
+          unmeasurable: "budget-during-load-gate",
         });
         continue;
       }
       const r = await run(["cargo", ...p.verify], {
         cwd: dir,
         env,
-        logFile: path.join(resultsDir, `linkprobe-${project}-${i}.log`),
+        logFile: path.join(resultsDir, "logs", `linkprobe-${project}-${i}.log`),
       });
-      const links = fs
+      const iv = fs
         .readFileSync(logf, "utf8")
         .trim()
         .split("\n")
         .filter(Boolean)
-        .map(Number);
-      const linkSec = links.reduce((a, b) => a + b, 0);
+        .map((l) => l.split(" ").map(Number));
+      const linkSec = unionSec(iv);
       appendJsonl("linkprobe.jsonl", {
         env: envName,
         project,
         i,
         code: r.code,
         wallSec: r.sec,
-        links: links.length,
+        links: iv.length,
         linkSec,
         share: linkSec / r.sec,
         gate: g,
@@ -1084,96 +1110,190 @@ function readJsonl(f) {
 }
 
 function summary() {
-  const dirs = fs
+  const envs = fs
     .readdirSync(resultsDir)
     .filter((d) => fs.statSync(path.join(resultsDir, d)).isDirectory());
   const rule = plan.decision;
-  const lines = [];
-  const scenePass = {};
+  const cands = Object.keys(plan.conditions).filter((c) => c !== "A");
+  const add = (o, k, v) => (o[k] ??= []).push(v);
   const falsePassBy = {};
   const mismatchBy = {};
-  for (const env of dirs) {
+  const missingBy = {};
+  const scenePass = {};
+  const sceneFailMeasured = {};
+  const sceneUnmeasurable = {};
+  const lines = [];
+  const extra = { linkShare: {}, diskRatio: {}, refValid: {} };
+  for (const env of envs) {
     const d = path.join(resultsDir, env);
     const timing = readJsonl(path.join(d, "timing.jsonl"));
     const oracleRecs = readJsonl(path.join(d, "oracle.jsonl"));
     const fdRecs = readJsonl(path.join(d, "failure-detection.jsonl"));
-    for (const r of oracleRecs)
+    const blocks = readJsonl(path.join(d, "blocks.jsonl"));
+    const links = readJsonl(path.join(d, "linkprobe.jsonl"));
+    // 反例：REFが妥当であること、各条件の手順がREFと同じ数そろっていること
+    const ref = oracleRecs.filter((r) => r.cond === "REF");
+    const refValid =
+      ref.length > 0 && ref.every((r) => !r.falsePass && !r.falseFail);
+    extra.refValid[env] = { steps: ref.length, valid: refValid };
+    const aSteps = new Map(
+      oracleRecs
+        .filter((r) => r.cond === "A")
+        .map((r) => [`${r.case}/${r.step}/${r.id}`, r]),
+    );
+    for (const cond of cands) {
+      const mine = oracleRecs.filter((r) => r.cond === cond);
+      if (!refValid || mine.length !== ref.length)
+        add(
+          missingBy,
+          cond,
+          `${env}:oracle:${mine.length}/${ref.length}${refValid ? "" : ":REF不成立"}`,
+        );
+      for (const r of mine) {
+        if (
+          r.falsePass &&
+          (!r.limitation ||
+            !aSteps.get(`${r.case}/${r.step}/${r.id}`)?.falsePass)
+        )
+          add(falsePassBy, cond, `${env}:oracle:${r.case}:${r.step}`);
+        // 限界の手順（O4b）は、Aも同じく偽の失敗なら候補の不一致に数えない。
+        if (
+          r.falseFail &&
+          (!r.limitation ||
+            !aSteps.get(`${r.case}/${r.step}/${r.id}`)?.falseFail)
+        )
+          add(mismatchBy, cond, `${env}:oracle:${r.case}:${r.step}`);
+      }
+    }
+    for (const r of oracleRecs.filter((x) => x.cond === "A"))
+      if (r.falsePass && !r.limitation)
+        add(falsePassBy, "A", `${env}:oracle:${r.case}:${r.step}`);
+    const timedConds = [...new Set(timing.map((r) => r.cond))];
+    const projects = Object.keys(plan.projects);
+    // 故意の失敗：timingした条件ごとに、対象×反復×検査の全件
+    for (const cond of timedConds) {
+      for (const project of projects)
+        for (const rep of plan.failureDetectionReps)
+          for (const fd of plan.failureDetection) {
+            const r = fdRecs.find(
+              (x) =>
+                x.cond === cond &&
+                x.project === project &&
+                x.rep === rep &&
+                x.check === fd.name,
+            );
+            if (!r || r.unmeasurable)
+              add(missingBy, cond, `${env}:${project}:${fd.name}:r${rep}`);
+            else {
+              if (!r.detected || r.falsePass)
+                add(falsePassBy, cond, `${env}:${project}:${fd.name}:r${rep}`);
+              if (r.otherPassed === false)
+                add(
+                  mismatchBy,
+                  cond,
+                  `${env}:${project}:${fd.name}:other:r${rep}`,
+                );
+            }
+          }
+    }
+    for (const r of timing) {
+      if (r.unmeasurable) continue;
       if (r.falsePass)
-        (falsePassBy[r.cond] ??= []).push(`${env}:oracle:${r.case}:${r.step}`);
-    for (const r of fdRecs)
-      if (!r.detected || r.falsePass)
-        (falsePassBy[r.cond] ??= []).push(
-          `${env}:${r.project}:${r.check}:r${r.rep}`,
-        );
-    for (const r of fdRecs)
-      if (r.otherPassed === false)
-        (mismatchBy[r.cond] ??= []).push(
-          `${env}:${r.project}:${r.check}:other:r${r.rep}`,
-        );
-    for (const r of oracleRecs)
-      if (r.falseFail)
-        (mismatchBy[r.cond] ??= []).push(`${env}:oracle:${r.case}:${r.step}`);
-    for (const r of timing)
-      if (!r.unmeasurable && !r.falsePass && !r.match)
-        (mismatchBy[r.cond] ??= []).push(
-          `${env}:${r.project}:${r.scene}:r${r.rep}`,
-        );
-    for (const r of timing)
-      if (r.falsePass)
-        (falsePassBy[r.cond] ??= []).push(
-          `${env}:${r.project}:${r.scene}:r${r.rep}`,
-        );
-    const projects = [...new Set(timing.map((r) => r.project))];
+        add(falsePassBy, r.cond, `${env}:${r.project}:${r.scene}:r${r.rep}`);
+      else if (!r.match)
+        add(mismatchBy, r.cond, `${env}:${r.project}:${r.scene}:r${r.rep}`);
+    }
     for (const project of projects) {
+      const ls = links
+        .filter((r) => r.project === project && r.code === 0)
+        .map((r) => r.share);
+      extra.linkShare[`${env}/${project}`] = ls.length
+        ? {
+            median: median(ls),
+            n: ls.length,
+            dTarget: median(ls) >= plan.linkProbe.threshold,
+          }
+        : null;
+      const disk = (cond) =>
+        blocks
+          .filter((b) => b.project === project && b.cond === cond && b.diskKb)
+          .map((b) => b.diskKb);
+      for (const cond of timedConds)
+        if (cond !== "A" && disk(cond).length && disk("A").length)
+          extra.diskRatio[`${env}/${project}/${cond}`] =
+            median(disk(cond)) / median(disk("A"));
       for (const s of plan.scenes) {
-        const valid = (cond) =>
+        const sel = (cond) =>
           timing.filter(
             (r) =>
-              r.project === project &&
-              r.scene === s.name &&
-              r.cond === cond &&
+              r.project === project && r.scene === s.name && r.cond === cond,
+          );
+        const valid = (cond) =>
+          sel(cond).filter(
+            (r) =>
               !r.unmeasurable &&
               r.gate?.gateOk &&
               r.match &&
               r.code.every((c) => c === 0),
           );
-        const all = (cond) =>
-          timing.filter(
-            (r) =>
-              r.project === project && r.scene === s.name && r.cond === cond,
-          );
-        const a = valid("A").map((r) => r.sec);
-        for (const cond of Object.keys(plan.conditions)) {
-          const n = all(cond).length;
-          if (!n) continue;
-          const x = valid(cond).map((r) => r.sec);
+        const a = valid("A");
+        for (const cond of ["A", ...cands]) {
+          const all = sel(cond);
+          if (
+            cond !== "A" &&
+            !(
+              plan.conditions[cond].scenes ?? plan.scenes.map((x) => x.name)
+            ).includes(s.name)
+          )
+            continue;
+          if (cond !== "A" && !timedConds.includes(cond)) continue;
+          const x = valid(cond);
+          const xs = x.map((r) => r.sec);
+          const as = a.map((r) => r.sec);
           const measurable =
-            x.length === plan.repetitions && a.length === plan.repetitions;
-          const med = x.length ? median(x) : null;
-          const q = x.length ? p90(x) : null;
+            xs.length === plan.repetitions && as.length === plan.repetitions;
           const red =
-            measurable && cond !== "A" ? (median(a) - med) / median(a) : null;
+            measurable && cond !== "A"
+              ? (median(as) - median(xs)) / median(as)
+              : null;
           const ok =
             measurable &&
             cond !== "A" &&
             red >= rule.minMedianReduction &&
-            q <= p90(a);
-          if (ok) (scenePass[cond] ??= []).push(`${env}/${project}/${s.name}`);
+            p90(xs) <= p90(as);
+          const key = `${env}/${project}/${s.name}`;
+          if (cond !== "A") {
+            if (ok) add(scenePass, cond, key);
+            else if (measurable) add(sceneFailMeasured, cond, key);
+            else add(sceneUnmeasurable, cond, key);
+          }
+          const startLoad = stat(x.map((r) => r.gate.own));
+          const duringLoad = stat(
+            x.map((r) => r.loadDuring?.mean).filter((v) => v != null),
+          );
           lines.push(
             [
               env,
               project,
               s.name,
               cond,
-              `${x.length}/${n}`,
-              med?.toFixed(1) ?? "-",
-              q?.toFixed(1) ?? "-",
-              red == null
-                ? cond === "A"
-                  ? "基準"
-                  : "測定不能"
-                : `${(red * 100).toFixed(1)}%`,
-              cond === "A" ? "-" : ok ? "満たす" : "満たさない",
+              `${xs.length}/${all.length}`,
+              xs.length ? median(xs).toFixed(1) : "-",
+              xs.length ? p90(xs).toFixed(1) : "-",
+              cond === "A"
+                ? "基準"
+                : red == null
+                  ? "測定不能"
+                  : `${(red * 100).toFixed(1)}%`,
+              cond === "A"
+                ? "-"
+                : ok
+                  ? "満たす"
+                  : measurable
+                    ? "満たさない"
+                    : "測定不能",
+              startLoad ? startLoad.mean.toFixed(1) : "-",
+              duringLoad ? duringLoad.mean.toFixed(1) : "-",
             ].join("\t"),
           );
         }
@@ -1190,31 +1310,47 @@ function summary() {
     "p90（秒）",
     "中央値の短縮",
     "場面の基準",
+    "開始時load（平均）",
+    "実行中load（平均）",
   ].join("\t");
   fs.writeFileSync(
     path.join(resultsDir, "summary.tsv"),
     [header, ...lines].join("\n") + "\n",
   );
-  const verdict = {};
-  for (const cond of Object.keys(plan.conditions)) {
-    if (cond === "A") continue;
+  const verdict = {
+    A: { falsePass: falsePassBy.A ?? [], mismatch: mismatchBy.A ?? [] },
+  };
+  for (const cond of cands) {
     const fp = falsePassBy[cond] ?? [];
-    const sp = scenePass[cond] ?? [];
+    const miss = missingBy[cond] ?? [];
     const mm = mismatchBy[cond] ?? [];
+    const sp = scenePass[cond] ?? [];
+    let decision;
+    if (fp.length) decision = "不採用（誤合格）";
+    else if (miss.length)
+      decision = "採用しない（正しさの検査の欠落＝測定不能）";
+    else if (sp.length >= rule.minScenes)
+      decision = mm.length ? "未判定（正しさの不一致）" : "採用候補";
+    else decision = "現行維持（基準を満たす場面が2つ未満）";
+    const disk = Object.entries(extra.diskRatio).filter(([k]) =>
+      k.endsWith(`/${cond}`),
+    );
+    const limited =
+      decision === "採用候補" &&
+      disk.some(([, v]) => v > 1 + rule.diskIncreaseLimit);
     verdict[cond] = {
+      decision: limited
+        ? "採用候補（限定採用の条件付き：物理ディスク+50%超）"
+        : decision,
       falsePass: fp,
+      correctnessMissing: miss,
       mismatch: mm,
       scenesMeetingThreshold: sp,
-      decision: fp.length
-        ? "不採用（誤合格）"
-        : sp.length >= rule.minScenes
-          ? mm.length
-            ? "未判定（正しさの不一致）"
-            : "採用候補"
-          : "現行維持（基準を満たす場面が2つ未満）",
+      scenesMeasuredNotMet: sceneFailMeasured[cond] ?? [],
+      scenesUnmeasurable: sceneUnmeasurable[cond] ?? [],
     };
   }
-  verdict.A = { falsePass: falsePassBy.A ?? [], mismatch: mismatchBy.A ?? [] };
+  verdict.extra = extra;
   fs.writeFileSync(
     path.join(resultsDir, "verdict.json"),
     JSON.stringify(verdict, null, 1),
@@ -1224,7 +1360,7 @@ function summary() {
 
 const handlers = { prep, oracle, timing, summary, linkprobe, linkwrap };
 if (!handlers[cmd]) {
-  console.error("usage: bench.mjs prep|oracle|timing|summary ...");
+  console.error("usage: bench.mjs oracle|prep|linkprobe|timing|summary ...");
   process.exit(2);
 }
 await handlers[cmd]();

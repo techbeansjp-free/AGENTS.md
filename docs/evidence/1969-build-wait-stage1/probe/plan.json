@@ -5,11 +5,23 @@
   "toolchain": {
     "mac": {
       "rustBin": "/private/var/tmp/asc-1969-s1/rust-mac/bin",
-      "sccacheBinDir": "/private/var/tmp/asc-1969-s1/bin"
+      "sccacheBinDir": "/private/var/tmp/asc-1969-s1/bin",
+      "expect": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "sccache": "sccache 0.20.1",
+        "sccacheSha256": "d942ec25212a2d98649396a2c20138b7adad223bb5a78a409207092c16c8844b"
+      }
     },
     "linux": {
       "rustBin": "/opt/asc/rust/bin",
-      "sccacheBinDir": "/opt/asc/bin"
+      "sccacheBinDir": "/opt/asc/bin",
+      "expect": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "sccache": "sccache 0.20.1",
+        "sccacheSha256": "95a676b5cc0370237c747e6200d0b671c36d812e1b5dd1fdca171ece9398ac74"
+      }
     }
   },
   "projects": {
@@ -214,25 +226,25 @@
   "repetitions": 5,
   "loadGate": {
     "mac": {
-      "maxLoad1": 16,
-      "pollSec": 15,
-      "maxWaitSec": 28800
+      "maxLoad1": 8,
+      "pollSec": 15
     },
     "linux": {
-      "maxLoad1": 8,
-      "maxHostLoad1": 16,
-      "pollSec": 15,
-      "maxWaitSec": 28800
+      "maxLoad1": 4,
+      "maxHostLoad1": 8,
+      "pollSec": 15
     }
   },
   "budget": {
     "secondsPerEnvironment": 28800,
-    "diskGB": 100
+    "diskGB": 100,
+    "minFreeGB": 8
   },
   "decision": {
     "minMedianReduction": 0.3,
     "minScenes": 2,
-    "p90": "nearest-rank（5回ではp90＝最大値）。候補のp90がAのp90以下なら悪化なし（許容幅なし）"
+    "p90": "nearest-rank（5回ではp90＝最大値）。候補のp90がAのp90以下なら悪化なし（許容幅なし）",
+    "diskIncreaseLimit": 0.5
   },
   "linkProbe": {
     "triple": {
@@ -242,5 +254,14 @@
     "repetitions": 3,
     "threshold": 0.2,
     "note": "Aで関数の内部の変更（E3）の検証にlinkが占める割合の中央値が0.20以上ならDの対象。Dに要る別のlinkerの取得は段1の許可（Rust stableとsccache）の外なので、対象になっても実施せず記録する"
+  },
+  "artifacts": {
+    "rust-1.100.1-x86_64-apple-darwin.tar.xz": "fcc73fde72f0b89120cf4a163cd0632da8c1b244a962af74c37ae7c330180de4",
+    "rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "cf0d1dc00dbccc0bc63ec0bdb3da8bafe3e969cb3fbfa36dc5e6205467a50fea",
+    "channel-rust-1.100.1.toml": "5b7037aed7436905b9c8ebc5af92554df9e045408a294a8f08f216ff7687d273",
+    "sccache-v0.20.1-x86_64-apple-darwin.tar.gz": "9e828824e52e12bd9c164859e893f0fb344cb3811faf7ea708f3c718d108c100",
+    "sccache-v0.20.1-x86_64-unknown-linux-musl.tar.gz": "c9f6c5a3ae84d9da0956b28c357a365827bda33f3383647fc0b67484c74a5ea9",
+    "debian:bookworm-slim": "sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e",
+    "linuxPackages": "nodejs 18.20.4+dfsg-1~deb12u3, git 1:2.39.5-0+deb12u3, gcc 4:12.2.0-3, libc6-dev 2.36-9+deb12u14（Debianのpackage。照合はaptの署名）"
   }
 }

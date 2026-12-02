@@ -5,19 +5,20 @@ shellのscriptはrepositoryの言語の規則で`.sh`を置けないため、原
 ## macOSのtoolchain
 
 ```sh
-mkdir -p $B/dl/rust-mac $B/dl/sccache-mac $B/rust-mac $B/bin $B/cargo-home
+mkdir -p $B/dl/rust-mac/x $B/dl/sccache-mac/x $B/rust-mac $B/bin $B/cargo-home $B/locks $B/src
+touch $B/.metadata_never_index
 cd $B/dl/rust-mac
 curl -fsSLO https://static.rust-lang.org/dist/rust-1.100.1-x86_64-apple-darwin.tar.xz
 curl -fsSL https://static.rust-lang.org/dist/rust-1.100.1-x86_64-apple-darwin.tar.xz.sha256
 curl -fsSL https://static.rust-lang.org/dist/channel-rust-1.100.1.toml -o channel.toml   # xz_hashと照合
-shasum -a 256 rust-1.100.1-x86_64-apple-darwin.tar.xz
+echo 'fcc73fde72f0b89120cf4a163cd0632da8c1b244a962af74c37ae7c330180de4  rust-1.100.1-x86_64-apple-darwin.tar.xz' | shasum -a 256 -c   # plan.jsonのartifacts
 tar -xJf rust-1.100.1-x86_64-apple-darwin.tar.xz -C x
 x/rust-1.100.1-x86_64-apple-darwin/install.sh --prefix=$B/rust-mac \
   --components=rustc,cargo,rust-std-x86_64-apple-darwin --disable-ldconfig
 cd $B/dl/sccache-mac
 curl -fsSLO https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-v0.20.1-x86_64-apple-darwin.tar.gz
 curl -fsSL https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-v0.20.1-x86_64-apple-darwin.tar.gz.sha256
-shasum -a 256 sccache-v0.20.1-x86_64-apple-darwin.tar.gz
+echo '9e828824e52e12bd9c164859e893f0fb344cb3811faf7ea708f3c718d108c100  sccache-v0.20.1-x86_64-apple-darwin.tar.gz' | shasum -a 256 -c
 tar -xzf sccache-v0.20.1-x86_64-apple-darwin.tar.gz -C x && cp x/*/sccache $B/bin/
 ```
 
@@ -44,9 +45,35 @@ node $P/bench.mjs timing    --plan $P/plan.json --base $B --env mac
 node $P/bench.mjs summary   --plan $P/plan.json --results $B/results
 ```
 
-Linuxは、Docker Desktopの`debian:bookworm-slim`（digestで固定）のcontainerの中で同じ手順を行う（Rustは`rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz`、sccacheは`x86_64-unknown-linux-musl`。Nodeとgit・gccはDebianのpackage）。containerの中では`--host-load-file`で、hostが10秒ごとに書く1分load averageも読む。
+## Linux（Docker DesktopのVM上のcontainer）
+
+hostで取得・照合したものをcontainerへ写す。依存のcrateはhostで取得した`CARGO_HOME`を写す（`--offline`で使う）。
 
 ```sh
-# host側：負荷を10秒ごとにfileへ書く
+mkdir -p $B/dl/rust-linux $B/dl/sccache-linux/x $B/hostload
+(cd $B/dl/rust-linux && curl -fsSLO https://static.rust-lang.org/dist/rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz \
+  && echo 'cf0d1dc00dbccc0bc63ec0bdb3da8bafe3e969cb3fbfa36dc5e6205467a50fea  rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz' | shasum -a 256 -c)
+(cd $B/dl/sccache-linux && curl -fsSLO https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-v0.20.1-x86_64-unknown-linux-musl.tar.gz \
+  && echo 'c9f6c5a3ae84d9da0956b28c357a365827bda33f3383647fc0b67484c74a5ea9  sccache-v0.20.1-x86_64-unknown-linux-musl.tar.gz' | shasum -a 256 -c \
+  && tar -xzf sccache-v0.20.1-x86_64-unknown-linux-musl.tar.gz -C x)
+C=asc-1969-s1-linux
+docker run -d --name $C -v $B/hostload:/hostload:ro \
+  debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e sleep infinity
+docker exec $C sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git gcc libc6-dev nodejs xz-utils ca-certificates && mkdir -p /opt/asc/bin /work/dl'
+docker cp $B/dl/rust-linux/rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz $C:/work/dl/
+docker cp $B/dl/sccache-linux/x/sccache-v0.20.1-x86_64-unknown-linux-musl/sccache $C:/opt/asc/bin/sccache
+docker exec -w /work/dl $C tar -xJf rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz
+docker exec -w /work/dl/rust-1.100.1-x86_64-unknown-linux-gnu $C ./install.sh --prefix=/opt/asc/rust \
+  --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu --disable-ldconfig
+for d in src locks cargo-home; do docker cp $B/$d $C:/work/$d; done
+docker exec $C chown -R root:root /work
+docker cp docs/evidence/1969-build-wait-stage1/probe $C:/work/probe
+# host側：負荷を10秒ごとにfileへ書く（測定の間だけ）
 while :; do printf '%s %s\n' "$(date +%s)" "$(sysctl -n vm.loadavg | awk '{print $2}')" > $B/hostload/load.txt.tmp && mv $B/hostload/load.txt.tmp $B/hostload/load.txt; sleep 10; done
+# containerの中
+docker exec $C node /work/probe/bench.mjs oracle --plan /work/probe/plan.json --base /work --env linux --host-load-file /hostload/load.txt
+# 以下 prep・linkprobe・timingも同じ形
+docker cp $C:/work/results/linux $B/results/linux
 ```
+
+後片付け：`docker rm -f $C`、`docker image rm debian:bookworm-slim`（この測定のために取得したもの）、`$B`を消す。
