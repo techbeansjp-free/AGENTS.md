@@ -2,6 +2,8 @@
 
 [共通の測定の仕組み](../../shared-harness/README.md)の設定。Phase 2の設定（[../../1964-evaluator-phase2/config](../../1964-evaluator-phase2/config)）を`extends`で土台にし、写さない（fixture P1〜P4・水準X・モデル・`budgetStopIsFailure`はPhase 2のもの）。判定の規則は[decision-criteria.md](decision-criteria.md)。
 
+**状態：固定済み（2026-12-03）。** 固定の記録のcommit：`3eb589b4a7e4333ea3f10a57710a0d59537f6498`（`fixation.mjs init`、台帳id `3904e5bc-4c5c-49e1-bb5d-62fce470218a`、46 file）。固定の直前に、v0.5.227がGitHubのLatestのままであることを確かめた（`gh release list`）。各fileの「NOT FIXED」の注記と`decision-criteria.md`の冒頭の「固定の前（案）」は固定の時点の文のまま（固定したfileなので直さない）。
+
 | file | 内容 |
 | --- | --- |
 | `conditions.json` | 条件K・V（Aは無し）、Vの水準`XV`（水準X＋`ASC_MEASURE_RELAY`）、4回、予算、probe（K・V） |
