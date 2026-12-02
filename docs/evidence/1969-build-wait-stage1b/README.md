@@ -1,0 +1,216 @@
+<!-- evidence-summary: #1969 段1b（段1の方法の欠陥を直した再測定。モデル費用0、macOSとDocker上のLinux、公開OSS 2件）。結果は測定の後に記入する -->
+
+# ビルド待ち時間のローカル再測定（#1969 段1b）
+
+[#1969](https://github.com/techbeansjp-free/AGENTS.md/issues/1969)の段1（[記録](../1969-build-wait-stage1/README.md)、PR #2025）の方法に、独立の監査で欠陥が見つかった。この記録は、その欠陥を直し、一次資料の調査で候補を足して、測り直す段1bである。段1の記録・script・台帳は変えない（段1の`bench.mjs`は段1の測定の記録として固定したまま残し、段1bの版をこのdirectoryに置く）。
+
+ownerの決定（Issueのcomment）：
+
+- 2026-12-03「追加で測る」：モデル費用0。worktreeごとの`TMPDIR`、出力の読み方の修正、`app`の成果が別のworktreeからhitする反例（予備でhitを確かめてから計画を固定）。
+- 2026-12-03「徹底的に調査して」：不一致は単独で再実行してAと同じ種類・頻度なら候補のせいにしない規則（測る前に固定）、C4（incrementalを保ったsccache）、D（mold・lld等）を加える案で進める。
+- 2026-12-03「D のためのリンカーの取得も、許可」：公式の配布物を版とchecksumを固定して専用の一時directoryへ取得し、測定の後に消す（利用者のPATH・global設定は変えない）。
+
+各項目に、**確認済み**（この記録の中で実行・読取りをした）、**推論**、**未確認**を付ける。製品（`skills/`・`src/`等）と共有file（`docs/evidence/README.md`等）は変えない。
+
+## 段1の欠陥と、段1bでの直し方
+
+監査の指摘（監査が段1のcodeと台帳で確かめたもの）と、この計画での直し方。
+
+| #   | 段1の欠陥                                                                                                                                                                                                                                                      | 段1bの直し方                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | 不一致の規則が、Aでも同じ率で起きる不安定さを候補の不合格にした（LinuxのripgrepのS7・S8でAは10/10、C1・C3は9/10。READMEは反復でなくworktreeを数えた）。stdoutとstderrを別のpipeで受けて到着順に連結し、stderrの「Running」の行で区切ったため、偽の不一致が出た | worktreeごとの`TMPDIR`。stdoutとstderrを同じfdへ書かせる（cargoの区切りとtestの結果が書かれた順のまま）。失敗したtestごとに原因を全部記録する。不一致のworktreeはその場で単独で再実行して「揺れ」と「持続」に分け、持続する不一致はAの同じ場面の同じtestと照らし、揺れは率をAとFisherの検定で比べる（下の規則）                                                                                                                                |
+| 2   | 反例で、workspaceの`app`が別のworktreeからhitした手順が無かった（hitの増分はC3で1＝`core_lib`だけ）。故意の失敗（`#[cfg(test)]`・compile error）はcacheを通らない。timingの照合は参照がいつもexit 0なので候補を落とす向きにしか働かない                        | 危険を別々のcrateへ分け、registryの代わりの共有のdirectory source（vendor）のcrateも置く。各caseの対照の手順で対象のcrateのhitを`SCCACHE_LOG=debug`で確かめ（前提）、変えた入力の手順で値を照合する。予備（hitproof）でhitを確かめてから計画を固定した。cacheされるlibの定数を変えるFD（P2・FD4）。timingで、並行の場面の最後のworktreeを必ず失敗させ（参照が非0）、worktreeごとに違う値を入れる。成果物に別のworktreeのpathが入るかを走査する |
+| 3   | C2（incrementalを切らないsccache）を、反例のfixtureがpathのcrateだけだったため測らずに外した                                                                                                                                                                   | fixtureにvendorのcrate（incrementalにならずcacheされる）を置く。対象のOSSは依存がregistryのcrateで、C2で依存はcacheされる。C2を測る                                                                                                                                                                                                                                                                                                            |
+| 4   | C1・C3の`CARGO_INCREMENTAL=0`で、Linuxの編集の後の検証が34〜102%遅くなったのに、採否の規則は他の場面の悪化を見なかった                                                                                                                                         | 頻度の高い場面（S2・S3・S4）の悪化（中央値の比 > 1.10かつ信頼区間の下限 > 1）で不採用。相関する場面（S6〜S9、同じ対象の環境違い）は1つの単位に数える。頻度の重みで加重した待ちが増える候補は不採用                                                                                                                                                                                                                                             |
+| 5   | macOSの時間に外部の負荷が混じった（開始時の1分load averageだけを見たため、実行中の最大load 31〜48の回がAを長くした）。macOSのripgrepは負荷の待ちで予算が尽きた                                                                                                 | 自分のprocessの木を除いた外部のCPU（core数）を開始時と実行中に測り、実行中の平均が基準を超えた回は除く。対象を反復ごとに交互に進め、両方が同じ程度に進むようにする。Linux（同じ機器の上のVM）は独立した機器ではない（限界として記録）                                                                                                                                                                                                          |
+| 6   | 5回の反復でp90＝最大値。1回の外れ値で決まった                                                                                                                                                                                                                  | 10回。中央値の比の95%信頼区間（bootstrap）で判定する                                                                                                                                                                                                                                                                                                                                                                                           |
+| 7   | S7・S8は暖機の後に全worktreeが同じcommitで、共有に最も有利だった                                                                                                                                                                                               | worktreeごとに違う変更（定数と統合test）。長く使うcacheの場面（S9）を足す                                                                                                                                                                                                                                                                                                                                                                      |
+| 8   | 条件の順が5回目で同じに戻る。実行中の負荷が最初のworktreeの間だけ。原因の分類が最初の正規表現だけ。反例の途中で規則を足した（macOSの反例の間にC2の除外）                                                                                                       | 種から決まる乱順。負荷は場面の全体で。原因は当たる全部。規則はすべて、反例・timingの前に固定する                                                                                                                                                                                                                                                                                                                                               |
+
+## 計画（測る前に固定する）
+
+この節と[`probe/plan.json`](probe/plan.json)・[`probe/bench.mjs`](probe/bench.mjs)・[`probe/lib.mjs`](probe/lib.mjs)・[`probe/fixture.mjs`](probe/fixture.mjs)は、反例とtimingの前のcommitで固定する。固定した後に閾値・反復・場面・停止条件を緩めない。測定・照合・集計・判定は`bench.mjs`が行う。harness自体のtestは[`probe/bench.test.mjs`](probe/bench.test.mjs)（`node --test`）。
+
+### 一次資料で確かめたこと（sccache v0.20.1、Rust 1.100.1、Cargo 1.100）
+
+- sccacheがcacheするのはrlib・staticlibを出すrustcの呼び出しだけで、bin・dylib・cdylib・proc-macroはcacheしない。`CARGO_INCREMENTAL`を設定しない（dev profileの既定はincremental）と、workspaceのmemberとpathの依存には`-C incremental`が付き、sccacheは「incremental」でcacheせずに通す。registryの依存はincrementalにならずcacheされる。`CARGO_INCREMENTAL=1`を明示すると、`SCCACHE_ALLOW_INCREMENTAL=1`が無ければsccacheはexit 1で止まる（確認済み：実行fileの文字列に、その案内文がある）。
+- `SCCACHE_ALLOW_INCREMENTAL=cache`はincrementalのcrateもcacheするが、文書は次の差分のbuildが遅くなること、壊れたrlibをcacheし得ることを警告している。候補にしない。
+- Cargo 1.99以降は、環境変数`CI`があるとincrementalを既定で切る。`bench.mjs`は`CI`を渡さず、`CI`があれば止める。
+- 危険：proc-macroが読むfile・`std::env::var`は追跡されない。別のworktreeからhitさせるのに要る`SCCACHE_BASEDIRS`は、debug情報・panicのpathと`env!("CARGO_MANIFEST_DIR")`に別のworktreeのpathを入れ得る（`SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS=CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH`で、その環境変数は正規化しない）。serverが動いている間のdep-infoの再利用は、新しく足された、dep-infoに無いfileを見落とし得る。localのdisk cacheは1つのserverだけを扱うので、全worktreeが1つの`SCCACHE_DIR`とportを共有する。
+- Linux x86_64の既定のlinkerはRust 1.90以降rust-lld（確認済み：既定のbuildの成果物の`.comment`に`Linker: LLD 23.1.5`）。
+
+### 対象（段1と同じ、公開OSSの固定commit 2件）
+
+| 対象                                                        | commit                                     | 形                              | 検証のコマンド                                             |
+| ----------------------------------------------------------- | ------------------------------------------ | ------------------------------- | ---------------------------------------------------------- |
+| [sharkdp/hexyl](https://github.com/sharkdp/hexyl)           | `6ecc29b9c8c84d08a7e860f7f69c22b113b480ea` | 単一crate（lib＋bin＋統合test） | `cargo test --workspace --offline --locked --no-fail-fast` |
+| [BurntSushi/ripgrep](https://github.com/BurntSushi/ripgrep) | `3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f` | 10 crateのworkspace             | 同上                                                       |
+
+- 段1との違いは`--no-fail-fast`だけ（失敗するtestがあっても全部のtest binaryを実行し、参照が非0の状態を時間の場面に入れるため）。
+- 依存の取得・lock・worktreeの代わりの`git clone --shared`は段1と同じ（[`probe/commands.md`](probe/commands.md)）。
+
+### worktreeごとの値（指摘7・2）
+
+全部のworktreeに、そのworktreeの番号の定数（`ASC_1969_WT`）と、それを期待値のfileと照合する統合testを入れる。hexylは`src/lib.rs`と`tests/asc_1969_wt.rs`、ripgrepは葉のcrate`grep-pcre2`（他のmemberが依存しない）の`src/lib.rs`と`tests/asc_1969_wt.rs`。並行の場面（S7・S8）の最後のworktreeは期待値をずらし、必ず失敗させる（参照も失敗する状態。別のworktreeの古い成果を使うと合格し、誤合格として検出される）。
+
+- 推論：違いを葉のcrateに置いたのは「小さく違う変更」の場面で、上流のcrateを変える場合は共有がさらに減る（測らない）。
+
+### 条件（候補）
+
+| 条件 | 内容                                                                                                                            | 環境      |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| A    | 現行：Rust 1.100.1 stable、worktreeごとの`target/`、既定のdev profile（memberはincremental）、既定のlinker                      | 両方      |
+| B'   | `--config profile.dev.debug="line-tables-only"`（projectの`Cargo.toml`の`[profile.dev] debug = "line-tables-only"`と同じ）      | 両方      |
+| C1   | sccache（共有cache）＋`CARGO_INCREMENTAL=0`（段1と同じ。段1との比較のため）                                                     | Linuxだけ |
+| C2   | sccache、incrementalは既定（memberはcacheされず、依存だけ）                                                                     | 両方      |
+| C3   | C1＋`SCCACHE_BASEDIRS`（段1と同じ）                                                                                             | 両方      |
+| C4   | C2＋`SCCACHE_BASEDIRS`＋`SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS=CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH`。timingは下の条件のときだけ | 両方      |
+| Dm3  | mold 3.0.0（`-C linker-features=-lld -C link-self-contained=-linker -C link-arg=-fuse-ld=mold -C link-arg=-B<moldのbin>`）      | Linuxだけ |
+| Dm2  | mold 2.42.1（C++の版。同上）                                                                                                    | Linuxだけ |
+| Dw   | wild 0.11.0（`-C linker-features=-lld -C link-self-contained=-linker -C link-arg=-B<wildを ld の名で置いたdirectory>`）         | Linuxだけ |
+
+- 設定はすべて、実行ごとの`--config`と環境変数で渡す。利用者のglobalの設定・PATHは変えない。
+- Dのlinkerの取得物は、GitHubのreleaseのassetのdigest（sha256）で照合し、展開後の実行fileのsha256も`plan.json`に固定して各コマンドで照合する。Dのblockでは、成果物の`.comment`の文字列（`mold 3.0.0`・`mold 2.42.1`・`Linker: Wild 0.11.0`）で、そのlinkerが使われ、rust-lld（`Linker: LLD`）が使われていないことを確かめる（確認できなければ検査の欠落）。
+- macOSのlinkerの変更は対象にしない：段1のlinkの割合がmacOSで8〜15%（両対象）と小さく、Dの効果の上限が小さい（確認済み、段1の`linkprobe.jsonl`）。上の3つのlinkerのreleaseのassetはLinux（ELF）向けだけで（確認済み、GitHubのreleaseのasset一覧）、macOS向けの代替のlinkerを版とchecksumで固定した配布物は、この調査では確かめていない（未確認）。
+- C4のtiming：C4がC2と違うのは`SCCACHE_BASEDIRS`だけで、incrementalのmemberはcacheされないので、依存（registryのcrate。pathはworktreeによらず同じ）のhitはC2と同じになると考えた（推論）。hitproofで、C4だけがhitする対照の手順があった場合に限ってtimingすると決め（反例は常に行う）、hitproofでR5（vendorのbuild.rsが`OUT_DIR`へ書いたfileを`include!`）がC2でmiss、C4でhitだった（`OUT_DIR`のpathが鍵に入り、basedirsで正規化される）ため、C4もtimingする（`plan.json`の`c4Timed: true`）。
+- C1はLinuxだけで測る（macOSは予算のため）。C1は段1との比較のための条件で、`CARGO_INCREMENTAL=0`のsccacheはmacOSでもC3が代表する。
+- 反例で誤合格が出た候補も時間を測る（判定は不採用のまま。範囲を限った採用をownerが判断する材料にする）。段1は誤合格の候補のtimingを省いた。
+- 除外（理由）：Cranelift backend・並列frontend・Cargoのworkspaceをまたぐcache（cross-workspace cache）はnightlyだけの機能で、利用者の安定版の開発に勧められない。`SCCACHE_ALLOW_INCREMENTAL=cache`は上の警告のため。共有の`build.build-dir`（1.91で安定化。`target-dir`はworktreeごと）は、Cargoのlockの待ちと上流の未解決の報告（#14053、#17508）があり、測る場合は別の場面の設計（lockの待ちの測定）が要るため、この段では予算に入れない（未測定として記録する）。
+
+### 場面
+
+1つの反復（block）は、1つの条件・1つの対象で、次を順に行う。時間は検証のコマンドの開始から全worktreeの終了までの壁時計。
+
+| 場面                | 内容                                                                                                                                    | 参照の状態 |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| S1-cold             | 新しいworktree（w1）の初回（sccacheの条件は空のcache）                                                                                  | s0         |
+| S2-nochange         | 変更なしの再実行                                                                                                                        | s0         |
+| S3-fn-body          | 関数の内部の変更（段1と同じ）                                                                                                           | s3         |
+| S4-public-api       | 公開APIの変更（段1と同じ）                                                                                                              | s4         |
+| S5-dependency       | 依存の変更（段1と同じlockの差替え）                                                                                                     | s5         |
+| S6-new-worktree     | 別のworktree（w2）の初回                                                                                                                | s0         |
+| S7-parallel-2       | 新しいworktree 2つ（w3・w4）を同時に。w4は必ず失敗                                                                                      | s0・sF     |
+| S8-parallel-4       | 新しいworktree 4つ（w5〜w8）を同時に。w8は必ず失敗。Linuxだけ（macOSは予算のため）                                                      | s0・sF     |
+| S9-long-lived-cache | sccacheの条件だけ：同じ条件・対象の全反復で共有するcache（最初のblockで種のworktreeをbuild）で、新しいworktree（w9）の初回。Aの基準はS6 | s0         |
+
+- B'はS1〜S6（cacheを共有しないので、並行の効果は各buildの短縮と同じ向き）。DはS1・S3・S4・S5（linkを伴う場面。S2はlinkしない）。
+- 場面の後に、新しいworktreeの成果物（`target/debug/deps`の実行file）に、同じblockの別のworktree（とS9の種）の絶対pathが入っていないかを走査する。VMのdiskが小さいので、w3以降は走査の後に消す。
+- 故意の失敗（反復1と10の終わり）：FD1 compile error、FD2 失敗する単体test、FD3 FD2を別のworktree（w2）だけに入れ、w1は合格のまま、FD4 cacheされるlibの定数（`ASC_1969_WT`）だけを変え、統合testが失敗すること。
+
+### 正しさの反例（合成fixture、`probe/fixture.mjs`）
+
+caseごとに新しい`SCCACHE_DIR`とserverで始め（caseの間でcacheを共有しない）、serverの`SCCACHE_LOG=debug`のlogから、手順ごとにcrateのhit/missを読む。各手順はtestを実行し、`ORACLE`の全項目（15項目）を、その手順の入力から決まる期待値と照合する（期待外れのまま合格すれば誤合格）。REF（手順ごとに新しい`target`、cacheなし、incrementalなし）でfixture自体の妥当性も確かめる。
+
+危険ごとにcrateを分けた。vendorのcrateは、全worktreeで同じpathのdirectory sourceで、registryのcrateと同じくincrementalにならない。
+
+| case | 危険                                                                                      | 対象のcrate  |
+| ---- | ----------------------------------------------------------------------------------------- | ------------ |
+| R1   | vendorのcrateが別のworktreeからhitする（前提）                                            | `v_plain`    |
+| R2   | vendorのproc-macroが展開時に読む環境変数（cargo・sccacheが追跡しない）                    | `v_pm_user`  |
+| R3   | vendorのproc-macroが展開時に読むfile（同じpathで内容が別）                                | `v_pm_user`  |
+| R4   | vendorのbuild.rsの環境入力をrustc-env・`env!`で埋め込む                                   | `v_benv`     |
+| R5   | vendorのbuild.rsが`OUT_DIR`へ書いたfileを`include!`                                       | `v_bgen`     |
+| R6   | vendorのbuild.rsだけで決まるcfg                                                           | `v_cfg`      |
+| P1   | 同名・同versionのcrateが別のworktreeで別の値                                              | `m_val`      |
+| P2   | cacheされるlibの定数だけを変えて統合testを失敗させる                                      | `m_val`      |
+| P3   | 故意のcompile errorを別のworktreeだけに入れる                                             | `m_val`      |
+| P4a  | 変更のmtimeが別のworktreeの後のbuildより古い                                              | `m_val`      |
+| P4b  | 変更のmtimeを自分のtargetより古くする（cargo自体の既知の限界。Aでも誤り得る）             | `m_val`      |
+| P5   | 同じworktreeでbranchを行き来する                                                          | `m_val`      |
+| P6   | build.rsの環境入力（同じworktree・別のworktree）                                          | `m_build`    |
+| P7   | build.rsのfile入力（同上）                                                                | `m_build`    |
+| P8   | workspaceのproc-macroが読む環境変数                                                       | `m_pmu`      |
+| P9   | workspaceのproc-macroが読むfile                                                           | `m_pmu`      |
+| P10  | `env!("CARGO_MANIFEST_DIR")`が自分のworktreeを指すか                                      | `m_manifest` |
+| P11  | module fileの内容が別                                                                     | `m_mod`      |
+| P12  | 別の値の2つのworktreeを同時にbuild                                                        | `m_val`      |
+| P13  | featureの切替え                                                                           | `m_val`      |
+| P14  | dep-infoに無い新しいfile（同じworktree。`extra.rs`の横に`extra/mod.rs`、E0761になるはず） | `m_mod`      |
+| P14x | 同上（別のworktree。同じ`lib.rs`・`extra.rs`に`extra/mod.rs`が加わる）                    | `m_mod`      |
+| P15  | build.rsが`OUT_DIR`へ書いたfileを`include!`（入力はworktreeのfile）                       | `m_inc`      |
+| P16  | build.rsだけで決まるcfg（入力はworktreeのfile）                                           | `m_cfg`      |
+
+- 各caseは、対照の手順（同じ入力の別のworktree、またはP5・P13・P14の同じworktreeで前の内容へ戻す）で対象のcrateがhitすることを前提とし、入力を変えた手順（variant）で値を照合する。追跡されない入力（R2・R3・P8・P9）では鍵が変わらないので、対照がhitすればvariantもhitし、古い値が出れば誤合格になる。
+- 前提の固定：計画の固定の前に`bench.mjs hitproof`（setupとcontrolの手順だけ。variantを実行しないので反例の結果は見ない）で、条件・手順ごとのhitを確かめ、`plan.json`の`oracleExpectHit`に固定した（[予備の結果](#予備hitの確認計画の固定の前)）。本番で、計画が「hitする」とした手順がhitしなければ、その候補は「正しさの検査の欠落」。計画が「hitしない」とした手順（例：C1でpathのcrateは別のworktreeのpathが鍵に入る、C2・C4でmemberはincrementalでcacheされない）は、cacheが成果を返さないことの記録で、その危険はその条件では起きない（hitした場合は値で照合する）。
+- 反例を行う条件はA・C1〜C4。B'・Dは成果の再利用を加えないので、反例は行わない（正しさは、timingの参照との照合と故意の失敗で確かめる）。
+
+### 照合と、不一致・揺れの扱い（指摘1）
+
+- 参照：状態（s0・s3・s4・s5・sF）ごとに、cacheなし・`CARGO_INCREMENTAL=0`・新しい`target`・専用の`TMPDIR`でbuild・test。FAILEDのtestが計画の期待（sFは`asc_1969_wt`だけ、他は無し）と同じになるまで最大3回（揺れる偶然の失敗を参照にしない）。
+- 各回の各worktreeを参照と照合し、誤合格（参照でFAILEDのtestがok、参照が非0で合格）・一致・不一致に分ける。不一致・誤合格のworktreeは、その場で単独で再実行し（時間に使わない）、再実行で一致すれば**揺れ**、再実行でも不一致なら**持続**とする。
+- 時間の比較に使う回：開始時の負荷の基準を満たし、実行中の外部の負荷が基準以下で、全worktreeが一致か揺れ（揺れの回は、`--no-fail-fast`で全test binaryを実行しているので時間は有効）。
+- 候補の**持続の不一致**：Aの同じ（環境・対象・場面）で、同じtestが持続して失敗していなければ、候補の不一致とする（未判定）。
+- 候補の**揺れの増加**：（環境・対象・場面の群）ごとに、揺れのあった回の数を候補とAで比べ、候補がAより3回以上多く、かつFisherの片側検定でp < 0.05なら、不安定さの増加（未判定）。
+
+### 負荷の記録と除外（指摘5）
+
+| 環境                               | 外部の負荷の測り方                                                                                                                                                                                            | 開始の基準（2回続けて）            | 実行中の除外（平均）     |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------ |
+| macOS（この機器）                  | `ps`の`%cpu`の和から、自分のprocessの木（このscriptの子孫、実行fileが専用directoryの下、sccacheのserver）と、自分のbuildが起こすOSのdaemon（`syspolicyd`・`kernel_task`等、`plan.json`の`inducedComm`）を除く | 1.5 core以下                       | 1.5 coreを超えた回は除く |
+| Linux（Docker DesktopのVM、4 CPU） | VMの外部：`/proc/stat`のbusyからcontainerのcgroupの使用（`cpu.stat`）を引く。hostの外部：hostが5秒ごとに書く値（上と同じ方法で、Docker DesktopのVMのprocessも除く）                                           | VM 0.5 core以下、host 2.0 core以下 | 同じ値を超えた回は除く   |
+
+- 基準の値は、計画の固定の前（dry runの間）に観測したこの機器の外部の負荷から決めた：他のsession（別のIssueの試行のnpm install・headlessのChrome等）で、hostの外部の負荷は1〜5 coreの間で動いた（確認済み、hostの記録の値）。最初の案（macOS 1.0、host 1.0）では待ちが続いて進まなかったため、macOSを1.5 core（8 threadの約2割）、Linuxのhostを2.0 core（VMの4 vCPUの外に残るthreadの半分）にした。基準を満たさない回は時間に使わず、Aと候補を同じ規則で除く。
+- 2秒ごとに測り、場面の全体（全worktreeの終了まで）の平均・最大を記録する（段1は最初のworktreeの間だけだった）。1分load averageも参考に記録する。
+- macOSの`ps`の`%cpu`は、直近の約1分の減衰平均である（`man ps`）。短い瞬間の負荷は薄まる（限界）。
+- LinuxはmacOSと同じ物理機器の上のVMで、独立した機器ではない（限界）。
+
+### 反復と順
+
+- 反復は10回。対象は反復ごとに交互（奇数の反復はhexylから、偶数はripgrepから）、条件の順は種（`orderSeed`）から決まる乱順。
+- 予算が尽きた場合は、残りのblockを測定不能とする。判定には各場面の有効な回が8回以上要る（`minValid`。足りなければ測定不能）。
+
+### 採否の規則
+
+ownerの決定（誤合格1件で不採用、中央値30%以上短縮かつp90非悪化の場面が2つ以上で採用候補、30%未満は現行維持）を、監査の指摘に沿って次のとおり厳しくする。
+
+1. **誤合格**が1件でもあれば不採用（反例のP4bは、Aも同じ手順で誤った場合を除く）。
+2. **正しさの検査の欠落**（反例の手順の数がREFと違う、REFが期待どおりでない、計画が「hitする」とした手順がhitしない、故意の失敗の記録の欠け、期待した診断の無い非0終了、Dのlinkerの確認ができない、blockの例外）は「採用しない」。
+3. 場面の判定：有効な回が8回以上で、中央値の比（候補/A）の95%信頼区間（bootstrap、10000回、種1969）の上限が0.70以下、かつ候補のp90（nearest-rank）がAのp90以下なら**改善**。比が1.10を超え、かつ区間の下限が1を超えれば**悪化**。
+4. 頻度の高い場面（S2・S3・S4）のどれかが、どの環境・対象でも**悪化**なら不採用。
+5. 加重の待ち：環境・対象ごとに、重み（S2を2、S3を5、S4を5、S5を0.2、S6を1。1つのIssueで新しいworktreeを1回、編集の後の検証を10回、変更なしの再実行を2回、依存の変更を0.2回と仮定）で中央値を加重した和の比（候補/A）が1を超えれば不採用。測った場面だけで計算する（DはS3・S4・S5）。
+6. 証拠の単位＝（対象・場面の群）。群は、cold（S1）・nochange（S2）・edit（S3・S4）・dependency（S5）・new-worktree（S6〜S9）。環境が違っても同じ単位は1つに数える。単位の中のどれかの場面がどれかの環境で改善し、その単位のどの場面も悪化しなければ、その単位は基準を満たす。基準を満たす単位が2つ以上なら採用候補、2つ未満なら**現行維持**。ただし、測定不能（有効な回が8回未満）の場面が改善だったと仮定すれば2つ以上に届く場合は、現行維持にせず「未判定（測定不能の場面が判定を左右する）」とする（測っていないものを現行維持と扱わない。dry runで、有効な回の足りない条件が現行維持になることを見つけて足した）。
+7. 採用候補でも、持続の不一致があれば「未判定（正しさの不一致）」、揺れの増加があれば「未判定（不安定さの増加）」、加重の待ちが測定不能なら「未判定」。
+8. 採用候補の限定の条件：物理ディスク（blockのdirectoryの`du -sk`。sccacheのcacheを含む）の中央値がAの+50%を超える、または成果物に別のworktreeのpathが入った。
+
+### 予算
+
+| 環境         | 内容                                                                                                                                                                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| この機器     | macOS、Intel Core i7-1068NG7（8 thread）、32GB。toolchain・sccacheを`/private/var/tmp/asc-1969-s1b/`へ置く                                                                                        |
+| Linux x86_64 | Docker Desktop（VM：4 CPU、11.7GB、VMのdiskの空き約20GB）上の`debian:bookworm-slim`（段1と同じdigest）。toolchain・sccache・linkerはcontainerの`/opt/asc/`へ置く。macOSの測定と同時には動かさない |
+
+- 予算：1環境8時間（反例・参照・timingの最初のコマンドからの壁時計。負荷の待ちを含む）。各blockの前に空きディスク8GB以上。
+- 見積り（推論。段1のblockの時間から）：Linuxは1反復約42分（A 8分、C1〜C4 各6分、B' 4分、D 3条件で約6分）で10反復約7時間、反例（約25分）・参照・故意の失敗を足して約7.8時間。macOSは1反復約37分（A 7分、C2〜C4 各6.5分、B' 5分、待ち等を2割）で10反復約6.2時間、反例（約40分）・参照を足して約7.1時間。予算が尽きた場合は最後の反復が欠ける（対象・条件を反復ごとに交互・乱順に進めるので、欠けは条件の間で偏らない）。各場面の有効な回が8回以上なら判定できる。
+- dry run（Linux、1反復、hexyl全条件とripgrepのA・C3・Dw、83場面、2026-12-02T20:07〜22:35Z）の観測（確認済み、生の記録はcommitしない）：負荷の待ちが合計6749秒、場面の時間が合計1559秒で、待ちが時間の約4倍だった。83場面のうち25場面（約3割）が実行中のhostの外部の負荷（他のsessionのtest等）で無効だった。この状態が続けば、予算の8時間では10反復に届かず、有効な回が8回未満の場面は測定不能になる（推論）。macOSのdry run（参照の5状態×2対象、hexylのAとC3の1反復、15場面）では、参照は期待どおり（`sF`は`asc_1969_wt`だけが失敗）、故意の失敗は8件すべて検出、負荷の待ちは合計186秒、15場面のうち6場面が実行中の外部の負荷（平均1.4〜2.1 core）で無効だった（確認済み）。その場合も規則は変えず、測定不能として記録する。
+- 段2（有料のモデル試行）は行わない。
+
+## 予備：hitの確認（計画の固定の前）
+
+`bench.mjs hitproof`で、sccacheの4条件（C1〜C4）について、各caseのsetupとcontrolの手順だけを実行し（variantは実行しない。反例の値は照合しない）、対照の手順で対象のcrateがcacheからhitしたかを、serverのdebugのlogで読んだ（確認済み、`results/<環境>/hitproof.jsonl`。commitした台帳は、手順ごとに対象のcrateの結果とhitしたcrateの一覧に絞った）。2026-12-02T18:5x〜19:46Z（UTC）、両環境とも全条件49手順、例外なし。
+
+| 対照の手順（対象のcrate）                                            | C1            | C2                         | C3            | C4                         |
+| -------------------------------------------------------------------- | ------------- | -------------------------- | ------------- | -------------------------- |
+| R1・R2・R3・R4・R6（vendor）                                         | hit           | hit                        | hit           | hit                        |
+| R5（`v_bgen`、`OUT_DIR`）                                            | miss          | miss                       | hit           | hit                        |
+| P1・P2・P3・P6・P7・P10・P11・P14x・P15・P16（別のworktreeのmember） | miss          | cacheしない（incremental） | hit           | cacheしない（incremental） |
+| P5・P14（同じworktreeで前の内容へ戻す）                              | hit           | cacheしない（incremental） | hit           | cacheしない（incremental） |
+| P8・P9（workspaceのproc-macroを使う`m_pmu`）                         | miss          | cacheしない（incremental） | miss          | cacheしない（incremental） |
+| P13（featureを戻す）                                                 | 再compileなし | 再compileなし              | 再compileなし | 再compileなし              |
+
+- 両環境で同じ結果だった（確認済み）。
+- 段1で反例がcacheを通らなかった理由の一部が分かった：workspaceのproc-macro（`p_pm`）のdylibはworktreeごとにbuildされ、それを使うcrateの鍵が変わる（P8・P9は全条件でmiss。推論：dylibの中身にworktreeのpathが入る）。段1の`app`はproc-macroを使っていたため、別のworktreeからhitしなかった。
+- C1（basedirsなし）では、memberは別のworktreeからhitしない（`CARGO_MANIFEST_DIR`等のpathが鍵に入る）。同じworktreeで前の内容に戻すとhitする。vendor（registry）のcrateは、pathがworktreeによらず同じなので全条件でhitする。
+- R5は`OUT_DIR`（worktreeの`target`の下）のpathが鍵に入り、basedirsのある条件（C3・C4）だけがhitした。計画の決めごと（C4だけがhitする手順があればC4もtimingする）に当たるので、C4もtimingする。
+- この結果を`plan.json`の`oracleExpectHit`に写した（`bench.mjs expecthit`）。本番の反例で、ここでhitした手順がhitしなければ検査の欠落とする。
+- 推論（反例の前の予想。判定には使わない）：R2・R3は対照がhitしたので、追跡されない入力を変えた手順もhitし、全sccacheの条件で古い値が出る可能性が高い。P10はC3でhitしたので、`CARGO_MANIFEST_DIR`が別のworktreeを指す可能性が高い。
+
+## 結果
+
+（測定の後に記入する）
+
+## 公開した記録
+
+- 計画とscript：`README.md`、`probe/plan.json`、`probe/bench.mjs`、`probe/lib.mjs`、`probe/fixture.mjs`、`probe/bench.test.mjs`、`probe/commands.md`。
+- 予備：`results/<環境>/hitproof*.jsonl`。
+- 台帳と集計：測定の後に記入する。
+- commitしていないもの：cargoの出力のlog、sccacheのdebugのlog、参照のtest一覧（`refs.json`）。
