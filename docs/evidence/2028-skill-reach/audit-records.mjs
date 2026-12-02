@@ -32,6 +32,14 @@ const IMPL = {
 };
 // Conditions without ASC (the control of the evaluation): left out of the stage rates (README「対象外の条件」).
 const NO_ASC = {'1784-skill-diet': ['A'], '1932-asc-overhead': ['O'], '1965-asc-overhead-cut': ['O']};
+// Negative cases that the record marks neither with kind nor with a neg- name (README of the evaluation).
+const NEGATIVE = {'1784-skill-diet': ['K5']};
+// The read trigger of each evaluation (README「配置と起動の条件」): resolved conditions.json adopt, or the record's own
+// description for the evaluations before the shared harness. Default: claude-md.
+const NO_TRIGGER = ['1783-skill-coexistence', '1784-skill-diet', '1801-small-context-descriptions', '1817-skill-application', '1932-asc-overhead', '1965-asc-overhead-cut', '1973-artifact-source-stage2'];
+const triggerOf = (ev, cond) => (ev === '1783-skill-coexistence' && cond === 'F' ? 'system-prompt' : NO_TRIGGER.includes(ev) ? 'none' : 'claude-md');
+// Evaluations without an ASC expectation (they measured another Skill); their asc calls are reported apart.
+const NO_EXPECT = ['1880-frontend-main-run'];
 const REPORT_IMPL_KEYS = ['implementation', 'implementation-reference'];
 
 const isAsc = (s) => s === 'asc' || String(s).endsWith(':asc');
@@ -73,8 +81,11 @@ function stage(r, ev) {
 }
 
 const files = execFileSync('git', ['ls-files', 'docs/evidence'], {cwd: root, encoding: 'utf8'}).split('\n').filter((f) => /(^|\/)runs\.json$/.test(f));
+// The records on main are read from the working tree; the source commit is the merge base with origin/main (the base of
+// the branch), so a re-run on the branch names the same commit as long as no record under docs/evidence/ changed.
+const mainCommit = execFileSync('git', ['merge-base', 'HEAD', 'origin/main'], {cwd: root, encoding: 'utf8'}).trim().slice(0, 9);
 const sources = [
-  ...files.map((f) => ({file: f, branch: 'main', commit: execFileSync('git', ['rev-parse', '--short', 'HEAD'], {cwd: root, encoding: 'utf8'}).trim(), text: () => fs.readFileSync(path.join(root, f), 'utf8')})),
+  ...files.map((f) => ({file: f, branch: 'main', commit: mainCommit, text: () => fs.readFileSync(path.join(root, f), 'utf8')})),
   ...EXTRA.map((e) => ({...e, text: () => execFileSync('git', ['show', `${e.commit}:${e.file}`], {cwd: root, encoding: 'utf8', maxBuffer: 1 << 28})})),
 ];
 const trials = [];
@@ -86,11 +97,11 @@ for (const s of sources) {
   if (!rows) { summary.push({eval: subOf(s.file), source: `${s.branch}@${s.commit}:${s.file}`, n: Object.keys(j).length, note: 'no per-trial rows with stage fields (keyed object)'}); continue; }
   const counted = rows.filter((r) => r.counted !== false && !r.failure && !(NO_ASC[ev] ?? []).includes(r.condition ?? r.cond));
   const out = counted.map((r) => ({eval: subOf(s.file), condition: r.condition ?? r.cond ?? null, case: r.case ?? r.caseId ?? null, run: r.run ?? r.rep ?? null,
-    expect: r.expect ?? null, kind: r.kind ?? (/^neg-/.test(String(r.case ?? '')) ? 'negative' : null), model: r.model ?? r.initModel ?? null, toolSearchInInit: Array.isArray(r.initTools) ? r.initTools.includes('ToolSearch') : null,
+    expect: r.expect ?? null, kind: r.kind ?? (/^neg-/.test(String(r.case ?? r.caseId ?? '')) || (NEGATIVE[ev] ?? []).includes(r.case ?? r.caseId) ? 'negative' : null), model: r.model ?? r.initModel ?? null, toolSearchInInit: Array.isArray(r.initTools) ? r.initTools.includes('ToolSearch') : null,
     skillInInit: Array.isArray(r.initTools) ? r.initTools.includes('Skill') : null, ...stage(r, ev)}));
   trials.push(...out.map((t) => ({...t, source: `${s.branch}@${s.commit}:${s.file}`})));
   const agg = (rs, k) => { const m = rs.filter((t) => t[k] !== null); return m.length ? {yes: m.filter((t) => t[k]).length, n: m.length} : '未測定'; };
-  const should = out.filter((t) => t.kind !== 'negative' && (t.expect === 'asc' || (t.expect === null && ev !== '1880-frontend-main-run')));
+  const should = out.filter((t) => t.kind !== 'negative' && (t.expect === 'asc' || (t.expect === null && !NO_EXPECT.includes(ev))));
   const other = out.filter((t) => t.kind === 'negative' || (t.expect !== null && t.expect !== 'asc'));
   summary.push({eval: subOf(s.file), source: `${s.branch}@${s.commit}:${s.file}`, n: rows.length, counted: counted.length,
     models: [...new Set(out.map((t) => t.model).filter(Boolean))], toolSearchInInit: agg(out, 'toolSearchInInit'),
@@ -102,5 +113,13 @@ for (const s of sources) {
 const v = (x) => (x === null || x === undefined ? '-' : x ? '1' : '0');
 fs.writeFileSync(path.join(here, 'records-trials.csv'), ['eval,condition,case,run,expect,a,b,b2,c,cImpl,d,d2',
   ...trials.map((t) => [t.eval, t.condition, t.case, t.run, t.expect ?? (t.kind === 'negative' ? 'negative' : ''), v(t.a), v(t.b), v(t.b2), v(t.c), v(t.cImpl), v(t.d), v(t.d2)].join(','))].join('\n') + '\n');
-fs.writeFileSync(path.join(here, 'records-summary.json'), JSON.stringify(summary, null, 1) + '\n');
+// Totals by read trigger over the trials that should use ASC (the README table「読む契機ごとの合計」).
+const byTrigger = {};
+for (const t of trials) {
+  const ev = t.eval.split('/')[0];
+  if (t.kind === 'negative' || NO_EXPECT.includes(ev) || !(t.expect === 'asc' || t.expect === null)) continue;
+  const g = (byTrigger[triggerOf(ev, t.condition)] ??= {});
+  for (const k of ['a', 'b2', 'c', 'cImpl', 'd', 'd2']) { if (t[k] === null) continue; g[k] ??= {yes: 0, n: 0}; g[k].n++; if (t[k]) g[k].yes++; }
+}
+fs.writeFileSync(path.join(here, 'records-summary.json'), JSON.stringify({byTrigger, evaluations: summary}, null, 1) + '\n');
 console.log(JSON.stringify(summary.map((x) => [x.eval, x.counted ?? x.n, x.expectAsc ? Object.fromEntries(Object.entries(x.expectAsc).map(([k, v]) => [k, typeof v === 'object' ? `${v.yes}/${v.n}` : v])) : x.note, x.expectOther ? `other n=${x.expectOther.n} a=${JSON.stringify(x.expectOther.a)}` : '', `TS=${JSON.stringify(x.toolSearchInInit)}`])));

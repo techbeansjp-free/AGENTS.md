@@ -1,0 +1,14 @@
+{
+ "schema": "asc-2028-local-checks/v1",
+ "date": "2026-12-03",
+ "host": "claude 2.1.323",
+ "costUsd": 0,
+ "method": "capture-request.mjs (requests saved outside the repository; only the results below are kept)",
+ "checks": [
+  {"id": "a", "setup": "scratch project with .agents/skills/agentsonly/SKILL.md and .claude/skills/claudeonly/SKILL.md, empty CLAUDE_CONFIG_DIR, no MCP", "result": {"initSkillsHasClaudeonly": true, "initSkillsHasAgentsonly": false, "requestHasClaudeonly": true, "requestHasAgentsonly": false}},
+  {"id": "b-prose", "setup": "CLAUDE.md = 'see AGENTS.md'; AGENTS.md holds the marker AGENTSMD-MARKER", "result": {"requestsWithClaudeMdText": 6, "requestsWithAgentsMdMarker": 0, "requests": 6}},
+  {"id": "b-import", "setup": "CLAUDE.md = '@AGENTS.md'", "result": {"requestsWithAgentsMdMarker": 6, "requests": 6}},
+  {"id": "skill-deferral", "setup": "default tools, no MCP", "result": {"skillToolSentWithoutDeferLoading": true, "toolSearchPresent": "in the first 3 of 6 requests", "deferredToolsInRequest": ["DeferredToolPlaceholder"]}},
+  {"id": "c-tokens", "setup": "1964 Phase 2 raw traces A-r1-1, A-r2-1, A-r4-1: input tokens (input + cache read + cache write) of the main-thread message after the Read of the ASC body (35,585 B then) minus the message with the Read", "result": {"deltaTokens": [12647, 12651, 12689]}}
+ ]
+}

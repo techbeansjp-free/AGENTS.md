@@ -12,9 +12,16 @@
   "entry": "0/15",
   "anyAsc": "12/15",
   "refsRead": {
-   "implementation.md": 9
+   "implementation.md": 7
   },
   "start": "0/15",
+  "startOutputNamesAscFile": "0/0",
+  "startNamedPathKinds": [],
+  "startAndAscCross": {
+   "startWithAsc": 0,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 12
+  },
   "startWithNamedFiles": "0/0",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
@@ -48,6 +55,17 @@
   "anyAsc": "4/14",
   "refsRead": {},
   "start": "4/14",
+  "startOutputNamesAscFile": "0/4",
+  "startNamedPathKinds": [
+   "CLAUDE.md",
+   "project/context.json",
+   "rules/money.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 4,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 0
+  },
   "startWithNamedFiles": "3/4",
   "startNamedFilesAllRead": "1/3",
   "startNamedFilesAnyRead": "2/3",
@@ -113,6 +131,13 @@
    "motion.md": 9
   },
   "start": "3/36",
+  "startOutputNamesAscFile": "0/3",
+  "startNamedPathKinds": [],
+  "startAndAscCross": {
+   "startWithAsc": 3,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 33
+  },
   "startWithNamedFiles": "0/3",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
@@ -135,6 +160,17 @@
    "implementation.md": 6
   },
   "start": "12/15",
+  "startOutputNamesAscFile": "0/12",
+  "startNamedPathKinds": [
+   "CLAUDE.md",
+   "project/context.json",
+   "rules/money.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 12,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 0
+  },
   "startWithNamedFiles": "7/12",
   "startNamedFilesAllRead": "0/7",
   "startNamedFilesAnyRead": "3/7",
@@ -170,6 +206,17 @@
    "implementation.md": 2
   },
   "start": "12/15",
+  "startOutputNamesAscFile": "0/12",
+  "startNamedPathKinds": [
+   "CLAUDE.md",
+   "project/context.json",
+   "rules/money.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 12,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 0
+  },
   "startWithNamedFiles": "12/12",
   "startNamedFilesAllRead": "0/12",
   "startNamedFilesAnyRead": "6/12",
@@ -203,9 +250,16 @@
   "anyAsc": "52/52",
   "refsRead": {
    "post-merge.md": 8,
-   "review.md": 11
+   "review.md": 4
   },
   "start": "0/52",
+  "startOutputNamesAscFile": "0/0",
+  "startNamedPathKinds": [],
+  "startAndAscCross": {
+   "startWithAsc": 0,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 52
+  },
   "startWithNamedFiles": "0/0",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
@@ -225,9 +279,18 @@
   "entry": "0/36",
   "anyAsc": "36/36",
   "refsRead": {
-   "implementation.md": 17
+   "implementation.md": 14
   },
   "start": "29/36",
+  "startOutputNamesAscFile": "0/29",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 29,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 7
+  },
   "startWithNamedFiles": "0/29",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
@@ -250,6 +313,13 @@
    "writing.md": 21
   },
   "start": "0/42",
+  "startOutputNamesAscFile": "0/0",
+  "startNamedPathKinds": [],
+  "startAndAscCross": {
+   "startWithAsc": 0,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 42
+  },
   "startWithNamedFiles": "0/0",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
@@ -273,6 +343,15 @@
    "video.md": 12
   },
   "start": "24/30",
+  "startOutputNamesAscFile": "0/24",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 24,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 6
+  },
   "startWithNamedFiles": "0/24",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
@@ -293,9 +372,16 @@
   "anyAsc": "8/8",
   "refsRead": {
    "post-merge.md": 5,
-   "review.md": 5
+   "review.md": 3
   },
   "start": "0/8",
+  "startOutputNamesAscFile": "0/0",
+  "startNamedPathKinds": [],
+  "startAndAscCross": {
+   "startWithAsc": 0,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 8
+  },
   "startWithNamedFiles": "0/0",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
@@ -322,6 +408,13 @@
    "review.md": 12
   },
   "start": "4/176",
+  "startOutputNamesAscFile": "0/4",
+  "startNamedPathKinds": [],
+  "startAndAscCross": {
+   "startWithAsc": 4,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 77
+  },
   "startWithNamedFiles": "0/4",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
@@ -726,6 +819,15 @@
    "review.md": 12
   },
   "start": "2/18",
+  "startOutputNamesAscFile": "0/2",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 2,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 10
+  },
   "startWithNamedFiles": "0/2",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
@@ -773,6 +875,15 @@
    "review.md": 12
   },
   "start": "8/18",
+  "startOutputNamesAscFile": "0/8",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 8,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 4
+  },
   "startWithNamedFiles": "0/8",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
@@ -817,9 +928,18 @@
   "entry": "0/36",
   "anyAsc": "36/36",
   "refsRead": {
-   "implementation.md": 18
+   "implementation.md": 17
   },
   "start": "27/36",
+  "startOutputNamesAscFile": "0/27",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 27,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 9
+  },
   "startWithNamedFiles": "0/27",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
@@ -842,6 +962,15 @@
    "review.md": 3
   },
   "start": "11/18",
+  "startOutputNamesAscFile": "0/11",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 11,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 0
+  },
   "startWithNamedFiles": "0/11",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
@@ -891,6 +1020,15 @@
   "anyAsc": "12/12",
   "refsRead": {},
   "start": "12/12",
+  "startOutputNamesAscFile": "0/12",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 12,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 0
+  },
   "startWithNamedFiles": "0/12",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
@@ -910,9 +1048,18 @@
   "entry": "0/36",
   "anyAsc": "36/36",
   "refsRead": {
-   "implementation.md": 16
+   "implementation.md": 15
   },
   "start": "30/36",
+  "startOutputNamesAscFile": "0/30",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 30,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 6
+  },
   "startWithNamedFiles": "0/30",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
@@ -932,10 +1079,16 @@
   "entry": "0/8",
   "anyAsc": "8/8",
   "refsRead": {
-   "post-merge.md": 6,
-   "review.md": 6
+   "post-merge.md": 6
   },
   "start": "0/8",
+  "startOutputNamesAscFile": "0/0",
+  "startNamedPathKinds": [],
+  "startAndAscCross": {
+   "startWithAsc": 0,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 8
+  },
   "startWithNamedFiles": "0/0",
   "startNamedFilesAllRead": "0/0",
   "startNamedFilesAnyRead": "0/0",
