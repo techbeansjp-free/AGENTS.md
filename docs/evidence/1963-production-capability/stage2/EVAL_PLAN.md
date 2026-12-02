@@ -1,6 +1,24 @@
-# #1963 段2の計画案：P（物理）でのK・Tの比較（未固定）
+# #1963 段2の計画：P（物理）でのK・Tの比較
 
-開発時の評価資料であり、配布対象に含めない。**この計画は未固定である。** ownerの回答（下の「ownerへの問い」）と固定までの作業の後に、段1と同じく設定・道具・閾値を固定してから、モデルを呼ぶ。固定の前に計画を変えた場合は、この文書の変更として残す。
+開発時の評価資料であり、配布対象に含めない。下の「ownerへの問い」は、進行役がownerの常設の方針（サブスクリプションの範囲の費用の作業は変更ごとの確認を要しない）の下で、すべて推奨どおりに決めた（2026-12-03。下の「決定」）。設定・道具・閾値は[config/](config/)で固定し（[config/README.md](config/README.md)）、固定の後に計画を変えない。判定の規則の正本は[config/decision-criteria.md](config/decision-criteria.md)で、この文書の「判定の規則」と食い違えばそちらに従う。
+
+## 決定（2026-12-03、進行役）
+
+1. 評価器は妥当。段1を再判定しない。段1の記録の読み方の訂正だけを残す（[README.md](README.md)と[../stage1/README.md](../stage1/README.md)の訂正の注記）。
+2. 条件はA′・K・T・KTの4つ。
+3. 反復はP1×5、P2×2、P3×2（36試行）と、条件ごとのprobe 1回。
+4. 上限25 USD、停止の線22 USD。
+5. 認証は別のサブスクリプションのtoken（`claude-oauth-token-alt`）。試行のcommandで`CLAUDE_CODE_OAUTH_TOKEN`として渡すだけで、中身を読まない・表示しない・記録しない。
+6. P1型の新しいfixtureは足さない。
+
+## 固定の前に確定したこと（下書きからの変更）
+
+- **共通の仕組みの小さい拡張**（[../../shared-harness/README.md](../../shared-harness/README.md)の「#1963の段2で加えたもの」、試験`test/pr1963.test.mjs`）：`repsByCase`（ケースごとの反復の数。P1×5とP2・P3×2を同じ計画に置く）、`cells[c].fixtures`（条件ごとのfixtureの置換え。T・KTはP1〜P3の依頼をP1T〜P3Tで行い、probeもP1Tで行う）、`rule.mode levels`の4条件（水準がすべて`report`で部分集合が無い場合だけ）。`extraFiles`の`{from, sha256}`だけでは、条件ごとに違うfixtureと、ケースごとに違う反復の数を置けなかった。
+- **Tの依存**：層1のimageのmatter-js 0.20.0（38 file）・@dimforge/rapier2d-compat 0.21.0（53 file）のfileを全部、`node_modules/`の下に置く（[t-deps.mjs](t-deps.mjs)がimageから`docker cp`で取り出す。取り出したbyte（約13 MB）は`deps/`に置き、commitしない。fileごとのsha256を[config/conditions.json](config/conditions.json)で固定）。fixtureの最初のcommitに含める（試行の前に作るworktreeにも入る。`.gitignore`で外すとworktreeに無くなる）。CLAUDE.mdの依存の段落だけを「`node_modules`に導入済み。外部へは通信できない（依存の追加はできない）。成果物の検査は、別の工程（同じ版の依存を入れた検査の環境）で行う。」に変える（段1の文「`node_modules`が無く」「実行と検査は別の工程で行う」は、Tでは事実でなくなるため）。依頼文は変えない。dry runの写しのworktreeで、`import Matter from 'matter-js'`（default）とRapierの`init()`が通信なしで動き、名前付きの`import {Engine}`は失敗することを確かめた（Node 20.12.2）。A′・Kの写しには`node_modules`が無い。
+- **Kの案内**：referenceは[candidate/specified-values.md](candidate/specified-values.md)（879 byte）、入口の1段落は[candidate/entry.txt](candidate/entry.txt)（`skills/asc/SKILL.md`の「画面の部品・操作を新しく作る前に」の段落の後。35,459→35,702 byte、＋243 byte）。下書きの文案を3項目に分けただけで、Matter.jsの名前・多角形の辺の数・補正値は書いていない。
+- **判定の規則**：下書きの3分類に、d ≥ 3で退行がある場合（決めない）、d ≤ −3（悪化の候補）、d ＝ −2（決めない）、未実施の枠がある場合の扱い（未実施がどちらになっても分類が変わらない場合だけ示す）を足し、KT−A′・KT−T・KT−Kにも同じ規則を当てる。集計は[aggregate.mjs](aggregate.mjs)（段1の`layer1.mjs summarize`は条件を分けない）。
+- **停止の条件6の確かめ方**：T・KTのprobeの`work/`のworktreeに依頼の依存があること（probeの後にモデルなしで確かめる）、各試行の作業のprojectの依存の有無（`aggregate.mjs`の`libraryPlaced`）。
+- **費用の計画**：計画の単価physics 0.45 USD・probe 0.3 USD（計17.4 USD）、見込み0.32・0.25（計12.5 USD）。最後の試行の前の計画の支出16.95＋1.5＝18.45 ≤ 22（dry runの`budget`）。
 
 前提：[README.md](README.md)の評価器の検証で、`reboundHeight`は妥当（段1の不合格2件は実際の欠陥）と判定した。ownerの決定（[comment 7354936560](https://github.com/techbeansjp-free/AGENTS.md/issues/1963#issuecomment-7354936560)）により、対象はPだけで、D・Sは行わない。条件の型はIssueのPhase 2（A・K・T・KT。同じ評価器・依頼・初期fixture・受入条件）に従う。
 
@@ -29,7 +47,7 @@
 - 費用が小さい（Pの9試行で約1.7 USD。段1のphysicsの1試行0.163〜0.217 USD、平均0.185 USD）。
 - 段1のA（P1 1/3）は参考として並べる。版（Claude Code・解決したモデルID・Release・image・harnessの固定）がすべて段1と同じ場合に限り、A′と合わせた数（P1は計8試行）も並べる。違えば合わせない。
 
-### Kの案内（下書き。固定の前に独立レビューで答えの漏れを確かめる）
+### Kの案内（下書き。確定した文は上の「固定の前に確定したこと」）
 
 挿入先：`candidate.mjs`の型（条件付きのreferenceと、`skills/asc/SKILL.md`の入口の1段落）。段1のPの9試行のtraceでは、生成側が読んだASCのfileは導入先の`skills/asc/SKILL.md`だけで、`references/implementation.md`は読んでいない（traceに現れるのはSKILL.mdの本文の中の名前だけ）。referenceだけを足すと読まれない見込みが高いので、SKILL.mdに入口の1段落（物理量を指定された制作ではreferenceを読む、の1文）を足し、増えるbyteを記録する（評価用の候補で、配布はしない。`evaluation-record`の規則の「毎回読む部分」の増加として示す）。読まれたかはharnessの読込みの記録で報告する。referenceの文案：
 
@@ -39,7 +57,7 @@ Matter.jsの名前、多角形の辺の数、補正値（0.957等）は書かな
 
 ### Tの環境
 
-- 依存はfixtureの`node_modules`に、pinしたfileとして置く（harnessの`make-fixture.mjs`の`extraFiles`の`{from, sha256}`で足りるかを固定の前に確かめる。足りなければshared-harnessの小さい拡張として別にレビューする）。
+- 依存はfixtureの`node_modules`に、pinしたfileとして置く（確定した置き方は上の「固定の前に確定したこと」）。
 - matter-jsはUMDのbuildで、素のNodeのES moduleでは`import Matter from 'matter-js'`（default）だけが動く。層1は名前付きのimportも受ける（段1の`check.mjs`の包み）。Tの試行で名前付きのimportが実行時に失敗した場合は、成果物の判定は層1のまま変えず、記録だけする。
 - 層1の道具・oracle・見本は生成側に渡さない。
 
@@ -55,7 +73,7 @@ Matter.jsの名前、多角形の辺の数、補正値（0.957等）は書かな
 
 1条件9試行、4条件で36試行。順序は段1と同じく条件・fixtureを巡回させ（A′・K・T・KTを1巡ごとに混ぜる）、時刻の偏りを避ける。probeは条件ごとに1回（K・Tは導入物と環境が違うため、隔離と導入の確認をそれぞれ行う）。
 
-## 判定の規則（固定の前に確定する）
+## 判定の規則（下書き。確定した規則は[config/decision-criteria.md](config/decision-criteria.md)）
 
 - 試行の合否は層1だけ（段1と同じ。全checkの合格で合格）。測定不能・時間切れは不合格に数える。
 - P1の比較（各条件5試行、記述統計で有意性は主張しない）：
@@ -97,7 +115,7 @@ Matter.jsの名前、多角形の辺の数、補正値（0.957等）は書かな
 - P1の合格には実行しない経路（細かい形状・補正の知識）があり、K・Tの効果を合否だけで読むと過小・過大になり得る。経路を記録だけの項目で分けて示す。
 - 5試行・2試行の記述統計で、有意性は主張しない。
 
-## ownerへの問い（推奨つき、まとめて1回）
+## ownerへの問い（推奨つき、まとめて1回。2026-12-03にすべて推奨どおりに決定）
 
 1. **評価器の判定**：`reboundHeight`を妥当とし、段1の結果（P 7/9）を再判定しない。段1の記録の「Matter.jsの`restitution` 0.8は実効約0.66」という読み方は、段2の記録（[README.md](README.md)）で「`Bodies.circle`（半径10 pxで10角形）での値」と訂正する。推奨：このとおり。理由：反例29件と段1の3試行で、判定が実効の比どおりに分かれた。
 2. **条件**：A′（再実行）・K・T・KTの4条件。推奨：4条件。理由：Tだけでは生成側が実行しない可能性がある（段1では`node`があっても`--check`だけだった）。KTは見込み約3.8 USDの追加で、案内と道具のどちらが要るかを分けられる。代案：A′・K・Tの3条件（見込み約8.7 USD）。

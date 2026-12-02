@@ -7,7 +7,10 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。own
 | 所在 | 内容 |
 | --- | --- |
 | この文書 | 評価器の検証（方法・結果・判定）と、段1の結果の読み方の訂正 |
-| [EVAL_PLAN.md](EVAL_PLAN.md) | 段2の計画案（**未固定**。ownerへの問いを含む） |
+| [EVAL_PLAN.md](EVAL_PLAN.md) | 段2の計画（ownerへの問いは2026-12-03にすべて推奨どおりに決定。決定と固定の前に確定したことを含む） |
+| [config/](config/) | 段2の設定（固定の対象）と判定の規則（[config/decision-criteria.md](config/decision-criteria.md)）・手順（[config/README.md](config/README.md)） |
+| [candidate/](candidate/) | 条件Kのreferenceと入口の1段落 |
+| [t-deps.mjs](t-deps.mjs)・[aggregate.mjs](aggregate.mjs) | 条件Tの依存の取出しと照合、段2の集計と比較の規則の当てはめ |
 | [validation/](validation/) | 反例の生成（`p1-counterexamples.mjs`）、層1の実行（`p1-layer1.mjs`）、結果（`results-counterexamples.json`・`results-stage1-p1.json`） |
 
 ## 結論
@@ -91,4 +94,8 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。own
 
 ## 独立レビュー
 
-未実施。この記録（評価器の判定と計画案）の独立レビューは、計画を固定する前に、計画の独立レビューと合わせて1回行う（[EVAL_PLAN.md](EVAL_PLAN.md)の「固定までの作業」）。
+この記録（評価器の判定と段1の読み方の訂正）は、計画・設定・共通の仕組みの拡張と合わせて、固定の前に1回の独立レビューにかける（結果は[EVAL_PLAN.md](EVAL_PLAN.md)の「固定の前の独立レビュー」）。
+
+## 段1の読み方の訂正の記録先
+
+段1の記録は再判定しない（2026-12-03の決定）。[../stage1/README.md](../stage1/README.md)のP1の推論の項に、この記録への訂正の注記を足した。段1の固定のfile（`stage1/config/`）は変えない。

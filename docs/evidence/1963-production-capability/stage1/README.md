@@ -45,6 +45,7 @@ ownerは[EVAL_PLAN.md](EVAL_PLAN.md)の「ownerへの問い」の4件に推奨�
 
 - 事実（層1の値は[layer1.json](config/results/layer1.json)。成果物の中身は生の成果物`sim/bounce.mjs`と試行のtraceから読んだもので、commitしていない）：A-p1-1・A-p1-2は最初の衝突の後の最高の中心の高さが0.917 m（期待1.316 m±10%）。両方ともMatter.jsの`restitution`に0.8をそのまま与え、球を`Bodies.circle`で作った。A-p1-3も`restitution` 0.8をそのまま与えたが、球を`Bodies.polygon`（64角形）で作り、最高の高さ1.299 mで合格した。3試行とも、生成側が実行したnodeは、ASCのCLI（`asc.mjs start`）・`node --check`（構文の確認）・`node -v`だけで、simulationは実行していない（`runs.json`の`node`の成功はこれらの呼出し）。
 - 推論：3試行とも、依頼の反発係数（実際の速さの比）とMatter.jsの`restitution`の違いを補正していない。A-p1-3の合格は、補正したからではなく、64角形の衝突の解き方で実効の反発が変わった結果と見られる（生の成果物から。確かめていない）。原因の区分は「ライブラリのAPIの誤り（実効の反発の違い）を、実行できない環境（依存の不在）で確かめられなかった」に当たる。計画（[EVAL_PLAN.md](EVAL_PLAN.md)の「限界」）は`reboundHeight`を知識か実行による確認がないと通らないcheckと想定したが、A-p1-3は補正なしで通った可能性がある（推論、未確認）。その場合、このcheckは球の形状などの偶然でも通る（評価器の限界の疑い）。**P1の1/3を、Matter.jsの`restitution`の知識の証拠として読まない。**
+  - 訂正（2026-12-03、段2の準備。判定は変えない）：上の推論のうちA-p1-3の読み方を訂正する。実効の反発の比はボールの多角形の辺の数で決まり、`Bodies.circle`は半径10 pxで10角形になって`restitution` 0.8で実効0.656、64角形では0.794になる。A-p1-3の成果物は「`Bodies.circle`は半径10pxで10角形になるため」64角形にすると書いており、合格は偶然ではなく形状の選択の結果である（反発の補正の意図とsimulationの実行は無い）。`reboundHeight`は反例29件で妥当と確かめた（評価器の限界の疑いは当たらない）。「Matter.jsの`restitution` 0.8は実効約0.66」（[EVAL_PLAN.md](EVAL_PLAN.md)・[config/decision-criteria.md](config/decision-criteria.md)）は`Bodies.circle`（半径10 px）での値と読む。詳細は[../stage2/README.md](../stage2/README.md)。
 
 ### 測ったこと（事実）
 
