@@ -33,7 +33,8 @@
  "workSeeds": {
   "G4": {
    "from": "/private/var/tmp/asc-1973-s2/tfinit/.terraform",
-   "as": ".terraform"
+   "as": ".terraform",
+   "treeSha256": "6905c1a155c024f4c9ce2f6676ca547fed64146845f172540b84c924b33e3a49"
   }
  },
  "env": {
@@ -52,5 +53,7 @@
    "matcher": "^apply_patch$",
    "command": "node \"$(git rev-parse --show-toplevel)/.agent-skill-chain/bin/asc.mjs\" edit-context --hook"
   }
- }
+ },
+ "workSeedsNote": "treeSha256: run-codex.mjs treeSha256 of the seed (sorted paths with the sha256 of each file or link target), checked before every copy.",
+ "hookLogNote": "The hook command appends to hook.log in the trial directory, outside the session sandbox; the smoke trial P-C0-1 of 2026-12-03 (not part of the measurement) showed the PreToolUse output written there."
 }

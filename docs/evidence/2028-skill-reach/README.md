@@ -250,7 +250,15 @@ ownerの決定（[issuecomment-7356308411](https://github.com/techbeansjp-free/A
 - 条件：A（固定の時点の最新release v0.5.227）、G（C3：candidate K3）、T（C2：candidate K0、導入時に`claude-md`の案を承認。CodexではAGENTS.mdの`agents-md`の案を承認）、H（C5：candidate K0、導入の後に利用者がUserPromptSubmit hookを登録）、P（C4：candidate K0、導入の後に利用者がPreToolUse hookを登録）。K0はC2・C4・C5・C7のコードを含みC3を含まない版、K3はC3も含む版（このbranchのcommitからpack）。
 - 依頼：当てはまる依頼は#1973段2のG3・G4・C0（依頼文・fixture・Terraformは段2と同じ。follow-upは行わない）。当てはまらない依頼は#1820のneg-1・neg-2（原文）と、neg-3の形（fileの説明、変更なし）をfixture C0のfileで（N1〜N3）。各3回。順序は回を外側に、条件を回ごとに回す（`run-order.json`）。
 - Host：Claude Code（`sonnet`、水準XA、共通の仕組み）と、Codex（`config/codex/run-codex.mjs`：共通の仕組みのdry runのfixtureを写し、Codex用の入口を`--register-skill --apply`で登録してcommitし、XAと同じくworktreeを作ってから`codex exec --json --ephemeral --ignore-user-config -m gpt-5.6-sol`（推論high、ownerの既定）`-s workspace-write`で実行）。
-- 段と結果：[`config/score/reach.mjs`](2028-skill-reach/config/score/reach.mjs)が両Hostの生の記録から、段a（Claude Codeだけ）・b・b2・d（`start`の実行）・cGuide（`start`の出力に`context.guidance`）・cRef（`implementation.md`の読込み）・hookの発火・誤発火（N1〜N3でa・b・dのどれか）・入力token・`start`の出力のbyteを数え、結果はG3・G4の1回目の正しさ（#1973段2bの採点の版2、commit `a6944d35b`のmoduleをsha256で固定してimport）とC0のh3（#1973段2）で数える。d2（`start`が示した規約fileの読込み）は、fixtureの規約fileがCLAUDE.mdだけなので対象が無い（測らない）。
+- 段と結果：[`config/score/reach.mjs`](2028-skill-reach/config/score/reach.mjs)が両Hostの生の記録から次を数える（定義は同fileの冒頭と[decision-criteria.md](2028-skill-reach/config/decision-criteria.md)）。
+  - 段：a（Hostの入口：Claude CodeのSkill `asc`か入口のfile、Codexの`.agents/skills/asc/SKILL.md`）・b（本文）・b2・d（`start`の実行）・cGuide（`start`の出力に`context.guidance`）・cHook・cRef（`implementation.md`の読込み）。段はtraceだけから数える。
+  - そのほか：hookの発火、編集の道具の使用、誤発火（N1〜N3でa・b・dのどれか）、入力token、`start`の出力のbyte。
+  - 結果：G3・G4の1回目の正しさ（#1973段2bの採点の版2、commit `a6944d35b`のmoduleをsha256で固定してimport）と、C0の正しさ（#1973段2のh3と、`bin/count.mjs`が`version`と`package.json`を参照する静的な確認）。
+  - d2（`start`が示した規約fileの読込み）は、fixtureの規約fileがCLAUDE.mdだけなので対象が無く、測らない。
+  - 試験：`config/score/reach.test.mjs`（作り物のtraceで段・判定の境界・Codexの引数・hookの設定とUSAGEの一致）。
+- 混ざる差の確認：Aのv0.5.227（`39d56dc38`）はK0・K3の基点`f47f40b23`の祖先で、その間に`skills/`・`src/`・`bin/`・`v05/`・`scripts/`・`package.json`の差は無い（`git diff --stat 39d56dc38 f47f40b23`が空）。AとK0・K3の差は候補のcommitだけである。
+- Codexの隔離：ログインを写さないため、試行は実際の`HOME`・`CODEX_HOME`で動く。ownerの個人のSkillと`~/.codex/AGENTS.md`が全条件で同じように見えうるので、`meta.json`にSkillの名前と`AGENTS.md`のsha256を記録する（中身は記録しない）。条件の間の差には効かないが、到達の絶対の率には効きうる。
+- Codexのhookの記録：hookの出力は試行のdirectoryの`hook.log`へ追記する。測定に含めない1試行（P-C0-1、2026-12-03）で記録できることを確かめた。この試行で、Codexは入口・本文を読み、`start`を実行し、PreToolUseのhookが`implementation.md`の節を1回渡した。入力tokenは約106万（うちcache 98万）、時間は約4分だった。
 - 判定の規則：[`config/decision-criteria.md`](2028-skill-reach/config/decision-criteria.md)。
 - 予算：Claude Codeの上限20 USD、停止の線17 USD（`capUsd` 18−余裕1）、1試行1.0 USD、probe 0.6。計画14.95 USD（5条件×3回×（G3・G4 0.25＋C0 0.2＋N1〜N3 0.06）＋probe 5×0.35。#1973段2の試行はfollow-upを含めて平均0.196 USD）、見込み約7 USD。Codexはサブスクリプションの中で、費用の上限なし（時間とtokenを記録する）。
 - 測れない試行は失敗、始まらなかった試行は未実施。利用上限に当たったら、1回だけ軽く確かめて止めて報告する。

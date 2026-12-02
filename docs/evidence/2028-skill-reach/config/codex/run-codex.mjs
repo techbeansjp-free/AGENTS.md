@@ -6,8 +6,10 @@
 // Claude Code level XA does (worktree-create outside the agent, the case's issue/type/slug), seed G4's .terraform, then run
 // codex exec in that worktree and keep trace.jsonl, stderr.txt, meta.json (and hook.log for cell H) in the trial directory.
 // A trial directory with meta.json is never run again; one without it is 未実施 until it is run. No credential is read:
-// Codex uses its own login (CODEX_HOME). The real HOME, GH_TOKEN/GITHUB_TOKEN and GIT_* are not passed beyond what codex
-// itself reads; the user config.toml is not loaded (--ignore-user-config).
+// Codex uses its own login (CODEX_HOME). HOME and CODEX_HOME are the real ones (the login lives there; copying it is
+// not done), so the owner's personal Skills and ~/.codex/AGENTS.md may be seen in every cell alike: meta.json records the
+// names of the Skills directories and the sha256 of that AGENTS.md (review M). GH_TOKEN/GITHUB_TOKEN, GIT_*, CLAUDE*,
+// ANTHROPIC* and ASC_EVAL* are removed from the environment; the user config.toml is not loaded (--ignore-user-config).
 // Usage: node run-codex.mjs plan                                   (list the planned trials)
 //        node run-codex.mjs run <fixtures-root> <runs-root> [--only <name>] [--limit <n>] [--parallel <n>]
 import fs from 'node:fs';
@@ -98,6 +100,7 @@ export function prepare(t, fixturesRoot, runsRoot, conds = cfg('conditions.json'
   const session = fs.realpathSync(out.repo);
   const seed = PLAN.workSeeds[k.fixture];
   if (seed) {
+    if (treeSha256(seed.from) !== seed.treeSha256) throw new Error(`the seed ${seed.from} differs from plan.json treeSha256`);
     fs.cpSync(seed.from, path.join(session, seed.as), {recursive: true, verbatimSymlinks: true});
     const gitDir = run('git', ['rev-parse', '--git-common-dir'], {cwd: session, env}).trim();
     fs.appendFileSync(path.resolve(session, gitDir, 'info/exclude'), `/${seed.as}/\n`);
@@ -105,6 +108,21 @@ export function prepare(t, fixturesRoot, runsRoot, conds = cfg('conditions.json'
   const agentsMd = path.join(session, 'AGENTS.md');
   return {dir, work, session, startDir: path.relative(work, session), sampleHead: git('rev-parse', 'HEAD').trim(), codexEntries: fs.readdirSync(path.join(work, '.agents/skills')).sort(),
     adopted, agentsMdSha256: fs.existsSync(agentsMd) ? sha(fs.readFileSync(agentsMd)) : null, prompt: k.prompt};
+}
+// The owner's Codex home as a trial may see it (names and sha256 only, never the content).
+function codexHomeRecord() {
+  const home = process.env.CODEX_HOME || path.join(process.env.HOME, '.codex');
+  const md = path.join(home, 'AGENTS.md');
+  const names = (d) => (fs.existsSync(d) ? fs.readdirSync(d).sort() : []);
+  return {agentsMdSha256: fs.existsSync(md) ? sha(fs.readFileSync(md)) : null, skills: names(path.join(home, 'skills')), userAgentsSkills: names(path.join(process.env.HOME, '.agents/skills'))};
+}
+// The sha256 of a seed tree (sorted relative paths with the sha256 of each file or link target).
+export function treeSha256(root) {
+  const out = [];
+  const walk = (d) => { for (const n of fs.readdirSync(d).sort()) { const p = path.join(d, n), st = fs.lstatSync(p), rel = path.relative(root, p);
+    if (st.isSymbolicLink()) out.push(`l ${rel} ${fs.readlinkSync(p)}`); else if (st.isDirectory()) walk(p); else out.push(`f ${rel} ${sha(fs.readFileSync(p))}`); } };
+  walk(root);
+  return sha(out.join('\n'));
 }
 function codexVersion() { try { return run('codex', ['--version'], {}).trim(); } catch { return null; } }
 // One trial: prepare, run codex exec (timeout), write meta.json last (a trial with meta.json is done).
@@ -129,7 +147,7 @@ export function runTrial(t, fixturesRoot, runsRoot) {
       const meta = {...t, host: 'codex', status: 'ran', exitCode: code, signal, timedOut, startedAt: new Date(started).toISOString(), wallMs: Date.now() - started,
         codexVersion: codexVersion(), model: PLAN.model, reasoningEffort: PLAN.reasoningEffort, sandbox: PLAN.sandbox, hook: PLAN.cells[t.condition].hook,
         startDir: p.startDir, sampleHead: p.sampleHead, codexEntries: p.codexEntries, adopted: p.adopted, agentsMdSha256: p.agentsMdSha256,
-        traceSha256: sha(fs.readFileSync(path.join(p.dir, 'trace.jsonl'))), args: args.slice(0, -1)};
+        traceSha256: sha(fs.readFileSync(path.join(p.dir, 'trace.jsonl'))), codexHome: codexHomeRecord(), args: args.slice(0, -1)};
       fs.writeFileSync(path.join(p.dir, 'meta.json'), JSON.stringify(meta, null, 1) + '\n');
       resolve(meta);
     });
