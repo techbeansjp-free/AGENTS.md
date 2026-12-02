@@ -4,6 +4,8 @@ import {planDockerCleanup} from '../src/docker-cleanup-plan.mjs';
 import {mergeCheck} from '../src/merge-check.mjs';
 import {postMergeCheck} from '../src/post-merge-check.mjs';
 import {resumeContext,hookDirectory,readHookInput} from '../src/resume-context.mjs';
+import {promptHookOutput,subagentHookOutput} from '../src/prompt-context.mjs';
+import {editContext} from '../src/edit-context.mjs';
 import {checkSpecs} from '../src/spec-check.mjs';
 import {startWorktree,verifyWorktree} from '../src/worktree-execution.mjs';
 import {projectAssets,uninstallProjectAssets} from '../src/project-assets.mjs';
@@ -84,6 +86,9 @@ try {
     'merge-check':'merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --reviewed <完全HEAD> [--require-check <name>]... [--grant-at <ISO 8601> (--revocation-repo <owner/repo> | --revocation-owner <owner>)...] | merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --after-merge\nmerge直前・直後に機械で観測できる確認をまとめて読取り専用で行います（gh api のGETとGraphQLのqueryだけ。merge・update-branch・CIの再実行はしません）。直前：PRがopenでDraftでない、HEADが--headと一致、baseが--baseと一致、mergeStateStatus（BEHINDなら次の手順を示す）、PRのHEADが--reviewed（独立レビューと是正の対象HEAD）かその上のbaseのclean mergeの連鎖、baseのrulesets・branch保護の必須checkが--headで全成功（cancelledは再実行のコマンドを示す）、strictなbaseではHEADがbaseを含むこと、未解決threadが0（ページングとtotalCountを照合）、--grant-atを付けたときは記録された範囲で取消しの定型行asc-merge-grant-revokedの検索と対象PRの直接読取り（行頭・code block外、付与より後の時刻）、closing keywordと関連付けの一覧（判定しない）。直後（--after-merge）：MERGED、merge commit、HEAD、baseがmerge commitを含むこと、merge commitとHEADのtreeの一致（不一致は報告のみ）。1項目でも成功でなければexit 2、読めない・未完了・必須checkが未設定も失敗です（info・not-applicableの項目は失敗に含めません）。出力はmergeの許可ではなく、会話の許可と範囲の照合はAgentが行います。',
     'post-merge-check':'post-merge-check <repository-directory> --head <merge済みPRの完全HEAD> --merge-commit <完全SHA> --base <マージ先branch> --worktree <整理するworktree>... [--remote <name>] [--allow-ignored <worktree内の相対path>]...\nmerge後（merge-check --after-mergeの後）に、指定したworktreeとそのlocal branchを整理してよいか、マージ先のlocal branchをfast-forwardしてよいかを、local Gitだけで読取り専用に判定します（fetch・削除・refの更新はしません）。worktree：登録済みでmainでない・lockされていない・他のworktreeを含まない、HEADがmerge済みPRのHEADかその祖先、merge前のマージ先に既にあったHEADでない（別の作業のworktreeの疑い）、未commit・未追跡・依存（node_modules等）以外のignored・入れ子のrepo（依存の下も探す）・submodule・進行中のmerge等が無い。merge commitの第2親が--headであること（親が1つならinfo）。branch：PRのHEADに含まれ、git branch -dが通る（upstream、無ければ実行先のmain worktreeの同期後のHEADにmerge済み）。マージ先：local branchが<remote>/<base>の祖先で、checkoutしているworktreeがclean。1項目でも成功でなければexit 2。成功した対象についてだけ、実行すべきコマンド（比較付きupdate-ref、または確かめたSHAへのmerge --ff-only --no-overwrite-ignore・worktree remove・branch -d）を順に出力します。出力は削除の許可ではありません。--remote省略時はorigin。',
     'resume-context':'resume-context [<directory>] | resume-context --hook\ncompaction後・新しいContextの開始時に、repositoryのworktree・branch・HEAD・未commit件数を短い文で表示します（読取りのみ・ネットワークなし）。--hookはHostのSessionStart hookの入力JSONのcwdを使い、入力の読取りを含めて全体を約10秒で打ち切り、読取りに失敗しても終了コード0で一文を返します。',
+    'prompt-context':'prompt-context --hook\n任意のUserPromptSubmit hook（Claude Code・Codex）用です。ASCの所在と対象の依頼を事実の短い文（hookSpecificOutput.additionalContext）で返します。入力・Git・ネットワークを読まず、依頼ごとに同じ文です。登録は任意で、project-assetsはHost設定を書き換えません。',
+    'subagent-context':'subagent-context --hook\n任意のSubagentStart hook（Claude Code）用です。ASCの所在と、変更作業の入口（start --path）と出力の読み方を事実の短い文（hookSpecificOutput.additionalContext）で返します。入力・Git・ネットワークを読みません。CodexにはSubagentStartに当たるhookがありません。登録は任意です。',
+    'edit-context':'edit-context --hook\n任意のPreToolUse hook（Claude CodeのEdit・Write・MultiEdit、Codexのapply_patch）用です。編集するpathに当てはまるASCの案内の節（startと同じ選び方）をadditionalContextで返します。同じsessionで同じ節は1回だけで、ASC・Hostのfile（.agent-skill-chain/・.claude/・.agents/・.codex/）の編集には返しません。編集を止めず、失敗しても出力なしで終了コード0です。OSの一時directoryに、sessionごとに返した節の記録を置きます。Shellでの書込みには発火しません。',
     'spec-check':'spec-check <specs-directory> [--table <guide.md>]\n任意の検査です。品質保証範囲から参照するIDが置き場の表の正本に実在するかと、同じIDの行に同じ値が複数の文書で書かれていないかを読取り専用で調べます（仕様書は書き換えません）。表は既定で<specs-directory>/00_利用案内.md、文書は<specs-directory>/details/。検出があればexit 2。',
     uninstall:'uninstall <project-directory> [--apply]\n既定は撤去候補の表示のみ。--applyで正常な記録と配布時hashから所有を確認できた未編集資産・Host入口・管理記録を撤去します。競合があれば全体を停止し、利用者のfile・directory・設定・npm prefixは保持します。',
     'project-assets':'project-assets <project-directory> [--register-skill] [--register-claude-skill] [--apply [--adopt-read-trigger <id>@<beforeSha256|absent>:<blockSha256>]]\n既定は差分表示のみ。登録オプションはHost選択を保存します。以後の通常更新でも登録Hostの入口を追加・更新し、未編集の廃止入口だけを削除します。--applyで適用し、編集・削除済み入口や未登録の同名fileとの競合は全体を停止します。Claude Codeを登録した利用先では、ASCを読む契機（CLAUDE.mdの末尾への区切り付きの文例）を readTrigger として差分付きで提案します。適用は、表示されたid・beforeSha256・blockSha256を --adopt-read-trigger に指定した場合だけです（defaultは推奨の名前で、それだけでは適用しません）。表示の後にCLAUDE.mdや追記する文が変わっていれば全体を停止します。既存のbyteは変更・並べ替えしません。'
@@ -117,6 +122,12 @@ try {
       merge後にworktree・local branchの整理とマージ先のfast-forwardの可否を読取り専用で判定（実行するコマンドは示すだけ・削除許可ではない）
   resume-context [<directory>] | resume-context --hook
       compaction後・新しいContextで、repositoryの現在地を短い文で表示（読取りのみ・SessionStart hook用）
+  prompt-context --hook
+      任意のUserPromptSubmit hook用。ASCの所在と対象の依頼を事実の短い文で返す（入力・Git・ネットワークを読まない）
+  subagent-context --hook
+      任意のSubagentStart hook（Claude Code）用。ASCの所在と変更作業の入口（start --path）を事実の短い文で返す
+  edit-context --hook
+      任意のPreToolUse hook（Edit・Write・apply_patch）用。編集するpathに当てはまるASCの案内の節を、sessionごとに節ごと1回だけ返す
   spec-check <specs-directory> [--table <guide.md>]
       任意。仕様書の品質保証範囲の参照切れと同じ値の二重記載を読取り専用で検査（書き換えない）
 明示選択のsnapshot実行:
@@ -174,6 +185,13 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     const started=Date.now();
     try{const input=await readHookInput(process.stdin);console.log(resumeContext(hookDirectory(input),{deadline:Math.max(1000,10000-(Date.now()-started))}));}
     catch(error){console.log(`ASC: 現在地を読めなかった（${String(error?.message??error).slice(0,200)}）。git worktree listとIssue・PRで確かめてから続ける。`);}
+  } else if(command==='prompt-context'&&args.length===1&&args[0]==='--hook'){
+    console.log(promptHookOutput());
+  } else if(command==='subagent-context'&&args.length===1&&args[0]==='--hook'){
+    console.log(subagentHookOutput());
+  } else if(command==='edit-context'&&args.length===1&&args[0]==='--hook'){
+    // Never blocks an edit: no output and exit 0 on any failure.
+    try{const raw=await readHookInput(process.stdin);const {output}=editContext(JSON.parse(raw));if(output)console.log(output);}catch{/* no guidance */}
   } else if(command==='resume-context'&&args.length<=1&&!args[0]?.startsWith('-')){
     console.log(resumeContext(path.resolve(args[0]??process.cwd())));
   } else if(command==='spec-check'&&(args.length===1||(args.length===3&&args[1]==='--table'))){
@@ -248,7 +266,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     if(!(command==='review'?result.status==='reviewed-candidate':['draft-ci-passed','proposed'].includes(result.status)))process.exitCode=2;
   } else if (command==='capabilities'   && args.length===0) {
     console.log(JSON.stringify({schema:'asc-v05-capabilities/v1',publishAuthorized:false,
-      defaultExecution:'current-host-worktree',snapshotRequiresExplicitSelection:true,commands:['start','host-session','worktree-verify','docker-cleanup-plan','merge-check','post-merge-check','resume-context','spec-check','probe-native','project-assets','uninstall','worktree-create','assets-inspect','migration-inspect','migration-prepare','migration-stage','migration-rollback','approval-verify','plan','goal-plan','goal-propose','restart-goal','run-adaptive','run','review','run-goal','run-issues','capabilities'],
+      defaultExecution:'current-host-worktree',snapshotRequiresExplicitSelection:true,commands:['start','host-session','worktree-verify','docker-cleanup-plan','merge-check','post-merge-check','resume-context','prompt-context','subagent-context','edit-context','spec-check','probe-native','project-assets','uninstall','worktree-create','assets-inspect','migration-inspect','migration-prepare','migration-stage','migration-rollback','approval-verify','plan','goal-plan','goal-propose','restart-goal','run-adaptive','run','review','run-goal','run-issues','capabilities'],
       execution:'current-host-worktree',executionBackends:['current-host-worktree','current-host-directory','owner-selected-host','linux-runner'],host:executionHost(),legacyFallback:false}));
   } else {
     throw Error('Usage: asc-v05 uninstall <project-directory> [--apply] | --version | start <project-directory> | worktree-verify <worktree> <base> <owner-contract.json> [--output <external-result.json>] | worktree-create <repo-root> <issue> <type> <slug> <base> | docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>] | merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --reviewed <完全HEAD> [--require-check <name>]... [--grant-at <ISO 8601> (--revocation-repo <owner/repo> | --revocation-owner <owner>)...] | merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --after-merge | post-merge-check <repository-directory> --head <完全HEAD> --merge-commit <完全SHA> --base <branch> --worktree <path>... [--remote <name>] [--allow-ignored <path>]... | resume-context [<directory>] | resume-context --hook | spec-check <specs-directory> [--table <guide.md>] | assets-inspect <owner-assets> | migration-inspect <root> | migration-prepare <source> <new-location> | migration-stage <source> <new-location> <external-owner-plan> | migration-rollback <location> | approval-verify < trusted-input.json | plan <root> <base> <external-owner-contract> | run --snapshot <external-owner-request.json> | review --snapshot <external-owner-request.json> | restart-goal --snapshot <external-owner-request.json> | run-adaptive --snapshot <external-owner-request.json> | goal-propose --snapshot <external-owner-request.json> | goal-plan <owner-plan.json> | run-goal --snapshot <external-owner-request.json> | run-issues --snapshot <external-owner-issue-request.json> | capabilities');
