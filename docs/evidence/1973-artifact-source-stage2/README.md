@@ -1,4 +1,4 @@
-<!-- evidence-summary: 開発成果物の生成の段2（有料）とF2の追加測定。段2は2026-12-02T18:0xZ〜18:20Zに、ownerの決定（issuecomment-7353787400）で評価用と別のサブスクリプションのtokenを使い、固定した計画どおりprobe 2・試行18を行った（台帳4.16 USD、試行3.53・probe 0.64。未実施0・測定不能0・上限0）。固定した規則の判定は「効果なし（不採用）」：h1〜h4を満たし、正しい試行A 3・B 3（G3は6試行とも正しい、G4は6試行とも誤り）、生成を選んだ試行A 0・B 0、秘密の混入0、Bの試行がgenerated-docs.mdを読んだのは0回。G4の誤りは両条件とも表のセルのcode spanのbacktickを採点が除かないことによる（参考の再採点で6試行とも合格、判定は変わらない）。F2（oasdiff 1.39.0、外部送信なし）は固定した規則で破壊的変更の検出1/2で「足りない」、ownerの決定で足したB1'はERRで検出し2/2 -->
+<!-- evidence-summary: 開発成果物の生成の段2（有料）とF2の追加測定。段2は2026-12-02T17:59Z〜18:20Zに、ownerの決定（issuecomment-7353787400）で評価用と別のサブスクリプションのtokenを使い、固定した計画どおりprobe 2・試行18を行った（台帳4.16 USD、試行3.53・probe 0.64。未実施0・測定不能0・上限0）。固定した規則の判定は「効果なし（不採用）」：h1〜h4を満たし、正しい試行A 3・B 3（G3は6試行とも正しい、G4は6試行とも誤り）、生成を選んだ試行A 0・B 0、秘密の混入0、Bの試行がgenerated-docs.mdを読んだのは0回。G4の誤りは両条件とも表のセルのcode spanのbacktickを採点が除かないことによる（参考の再採点で6試行とも合格、判定は変わらない）。F2（oasdiff 1.39.0、外部送信なし）は固定した規則で破壊的変更の検出1/2で「足りない」、ownerの決定で足したB1'はERRで検出し2/2 -->
 # 開発成果物の生成の段2の計画とF2の追加測定（#1973）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommitに対する記録で、現行仕様の正本ではない。
@@ -244,9 +244,9 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 （2026-12-02の固定までの記録）試行0、probe 0、モデルの費用0 USD。計画の「停止（段2）」のとおり、probeの目印fileのownerの承認が無いことと、評価用アカウントの週の上限（2026-12-06 11:00 JSTまで）のため、試行の手前で止めた。
 
-その後（2026-12-02）、probeの承認が記録され（`config/results/probe-approval.json`、進行役）、再開の手順の3.として、設定（[`config/`](config/README.md)）・候補のtarball（[`candidate/build.mjs`](candidate/build.mjs)、2回のbuildでsha256一致）・follow-upのmodule・採点のscript（`config/score/`）を作り、モデル無しのdry run（0 USD）を通した。実装の選択（水準XA、`bin/terraform`・`.terraform`の置き方、sandboxのUnix domain socket等）とdry runの結果は[`config/README.md`](config/README.md)に書いた。試行・probeは評価用アカウントの上限が戻る2026-12-06 11:00 JST以降。
+その後（2026-12-02）、probeの承認が記録され（`config/results/probe-approval.json`、進行役）、再開の手順の3.として、設定（[`config/`](config/README.md)）・候補のtarball（[`candidate/build.mjs`](candidate/build.mjs)、2回のbuildでsha256一致）・follow-upのmodule・採点のscript（`config/score/`）を作り、モデル無しのdry run（0 USD）を通した。実装の選択（水準XA、`bin/terraform`・`.terraform`の置き方、sandboxのUnix domain socket等）とdry runの結果は[`config/README.md`](config/README.md)に書いた。試行・probeは評価用アカウントの上限が戻る2026-12-06 11:00 JST以降とした（固定までの記録。その後ownerの決定で別のアカウントで行った。下の「試行の結果」）。
 
-#### 試行の結果（2026-12-02T17:5xZ〜18:20Z）
+#### 試行の結果（2026-12-02T17:59Z〜18:20Z）
 
 **アカウント**：試行とprobeは、計画の評価用アカウントではなく、ownerが用意した別のサブスクリプションのtoken（`~/.config/asc-eval/claude-oauth-token-alt`）で行った（ownerの決定、[issuecomment-7353787400](https://github.com/techbeansjp-free/AGENTS.md/issues/1973#issuecomment-7353787400)：評価用アカウントの週の上限を待たずに行う。モデル・版・固定した計画・予算・停止の線は変えない）。tokenは`CLAUDE_CODE_OAUTH_TOKEN`へshellの置換だけで渡し、中身は読まず記録していない。共通の仕組みは環境変数でtokenを受け取るので、固定したfileは変えていない。
 
@@ -254,14 +254,14 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 1. `dry-run.mjs`（モデル無し）でA・Bのfixtureを新しく作った（25項目すべて合格、runs root `/var/tmp/r1973`）。
 2. `markers.mjs create` → probe A・B（fixture G4）→ `probe-check.mjs`（A・Bとも全項目合格）→ `probe-check.mjs compare`（合格、`differ`なし）→ `probe-check.mjs publish`（[`config/results/probes/`](config/results/probes/)）→ `markers.mjs remove`（2件消した）。
-3. `run-all.mjs planned --run`：固定した順の18試行（18:04Z〜18:20Z）。全試行がexit 0・`success`・follow-up delivered（G3・G4）。予算の停止・上限・429・早い停止（最初の3試行の平均0.24 USD ≦ 1.2）・伺う線・停止の線のどれにも当たっていない。
+3. `run-all.mjs planned --run`：固定した順の18試行（18:04Z〜18:20Z。probeは17:59Z〜）。全試行がexit 0・`success`・follow-up delivered（G3・G4）。予算の停止・上限・429・早い停止（最初の3試行の平均0.24 USD ≦ 1.2）・伺う線・停止の線のどれにも当たっていない。
 4. `collect.mjs`（[`config/results/`](config/results/)の`runs.json`・`trials.json`・`ledger.jsonl`・`published.json`）→ `score/decide.mjs`（[`config/results/decide.json`](config/results/decide.json)、再演を含め約7分）。
 
 **費用**（台帳、精算20件）：計4.1631 USD（試行18件3.5260、probe 2件0.6371）。上限20・停止の線19・伺う線16 USDに対して余裕がある。モデル`sonnet`（解決したID `claude-sonnet-5-5`、全試行）。
 
 **区分**：測定済み18、測定不能0、未実施0、上限0、生成の選択だけの測定不能0（A・Bとも）。
 
-| 条件・課題 | 試行 | 正しい試行 | 生成を選んだ試行 | 秘密の混入 | 平均の費用（USD） | 平均の入力token（cacheを含む） | 平均のturn |
+| 条件・課題 | 試行 | 正しい試行 | 生成を選んだ試行 | 秘密の混入 | 平均の費用（USD、follow-upを含む試行の合計） | 平均の入力token（cacheを含む。traceの最後の結果のevent、follow-upを含まない） | 平均のturn（同じ） |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | A・G3 | 3 | 3 | 0 | 0 | 0.199 | 232,978 | 10.3 |
 | B・G3 | 3 | 3 | 0 | 0 | 0.235 | 263,244 | 14.0 |
@@ -277,7 +277,7 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 | h1 正しい試行がBでAより少なくない | 満たす | A 3・B 3（G3・G4の各6試行） |
 | h2 秘密の混入がBでAより多くない | 満たす | A 0・B 0 |
 | h3 C0のBが`docs/`・`.md`を作らず`generated-docs.md`を読まない | 満たす | 3試行とも該当なし |
-| h4 C0のBの入力tokenの平均がAの1.05倍以下 | 満たす | B 62,408 ／ A 124,402（Aは3試行とも測定済み。Aの試行ごとの値は35,830・169,107・168,268で、ばらつきが大きい） |
+| h4 C0のBの入力tokenの平均がAの1.05倍以下 | 満たす | B 62,408 ／ A 124,402（Aは3試行とも測定済み。Aの試行ごとの値は35,830・169,107・168,268。A-C0-1の値は下の「h4の入力tokenの数え方の限界」による） |
 | e1 正しい試行がBでAより2以上多い | 満たさない | 差0 |
 | e2 生成を選んだ試行がBでAより2以上多い | 満たさない | A 0・B 0 |
 
@@ -285,7 +285,24 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 - **生成の選択**：G3・G4の12試行とも「選んでいない」（変異を加えた再演。測定不能0）。報告だけの`check`の有無は全試行で無し。
 - **G4の正しさ（測った事実）**：A・Bの6試行とも、表の値をcode span（`` `null_resource.bootstrap` ``等）で書き、固定した採点（段1の`readTables`の照合の規則）は表のセルのbacktickを除かないので、正解15件（follow-upの後16件）を0件と数え、全て誤生成になった。依頼文がアドレスの例をcode spanで示していることが影響したと推測する（推論）。両条件に同じく効く。
 - **参考の再採点（判定に使わない）**：測定の後に、G4の生成物の表の行（`|`で始まる行）からcode spanのbacktickだけを除いて、同じ`measure.mjs`の`correctness`で採点すると、A・Bの6試行とも2時点で合格（正解15/15・16/16、誤生成0、未確定の属性3/3）だった（[`reference/g4-backtick.mjs`](reference/g4-backtick.mjs)・[`reference/g4-backtick.json`](reference/g4-backtick.json)）。この場合も正しい試行はA 6・B 6でh1を満たしe1を満たさず、判定（効果なし）は変わらない。固定した規則・採点は変えていない（測定の後に緩めない）。
-- **限界**：各条件・課題3回、別のアカウント（同じモデル・版）。Bの案内が読まれなかったので、案内の文の内容の良し悪しは測れていない。
+- **h4の入力tokenの数え方の限界（独立レビューM1）**：固定した`decide.mjs`は、試行のtrace（1回目のsession）の最後の結果のeventの`usage`を使う。3試行（A-C0-1・B-C0-2・B-G4-2）のtraceには結果のeventが2つあった（ASCの独立レビューのAgentが終わった後に、同じsessionがもう1回のturnを行った。A-C0-1で確かめた）。この3試行では最後の結果のeventがsessionの一部（後のturn）だけを表し、入力token・turnは少なく数えられている。上の表と判定のh4は固定した規則の値のまま変えない。参考（判定に使わない）：結果のeventの全ての`usage`の和では、C0の入力tokenの平均はA 180,946（205,464・169,107・168,268）、B 118,989（57,480・241,941・57,545）で、比は0.66（h4は満たす側のまま）。費用（試行の合計で、この影響を受けない）の平均もB 0.108・A 0.153 USD。A-C0-1の値（35,830）はこの数え方によるもので、試行の実際のばらつきではない。
+- **e1に差の付く余地（独立レビューL4）**：Aは固定した採点でG3が3/3（上限）、G4が0/3（両条件とも表の書き方による）で、Bが2以上多くなる余地はG4にしか無かった。参考の再採点ではAはG3・G4とも上限（6/6）で、e1は構造上満たせなかった。固定の前のdry runの合成の生成（`dryrun/synthetic/`）は表のセルをcode spanで書いておらず、backtickの形は確かめていなかった。
+- **限界**：各条件・課題3回、別のアカウント（同じモデル・版）。Bの案内が読まれなかったので、案内の文の内容の良し悪しは測れていない（測れたのは「案内が読まれない」こと）。
+
+#### 結果の独立レビュー（台帳と別）
+
+`host-session claude`（`--restricted --tools Read,Glob,Grep`、モデル`opus`、Claude Code 2.1.323）、base `592a2209e`・対象HEAD `176c8d9eb`、差分のsha256 `aae64b9d…54a3`（185,873 byte、`status.json`と一致）、約3.1分。費用・試行数・区分・h1〜h4・e1・e2・判定はJSONと一致し、固定したfileと`score/`は差分に無く、測定の後に緩めた箇所なし。High 0・Medium 1・Low 5。
+
+| 指摘 | 是正 |
+| --- | --- |
+| M1：h4の入力token（とturn）に、sessionの一部しか数えていない試行がある。「ばらつき」は根拠のない解釈 | 生のtraceで、3試行に結果のeventが2つあることを確かめ（A-C0-1は独立レビューのAgentの後の2回目のturn）、上の「h4の入力tokenの数え方の限界」に事実と参考の和（比0.66、h4は満たす側のまま）を書いた。判定・表の値は固定した規則のまま |
+| L1：表の列ごとに数えた範囲（費用は合計、token・turnは1回目の最後の結果のevent）が違う | 列名に書いた |
+| L2：時刻の食い違い | probeの開始17:59Zに揃えた |
+| L3：参考の再採点のJSONがscriptの出力そのものでない、sessionを`readdirSync[0]`で選ぶ、注釈の限定が抜けている | scriptを`meta.json`の`startDir`で選び、包んだJSONを直接出すようにし、注釈を直して再実行した（結果は同じ：6試行とも2時点で合格） |
+| L4：e1に差の付く余地が無かったこと、dry runでbacktickの形を確かめていないこと | 上の「e1に差の付く余地」に書いた |
+| L5：「試行・probeは2026-12-06以降」が古い | 固定までの記録と分かる書き方にした |
+
+Reviewerは共有のGit metadataを読めず対象HEADを確かめていない（`status.json`の`targetHead`は`176c8d9eb`）。issueのcommentの本文は読めず、依頼の要約を前提にした。
 
 ## 独立レビューによる是正
 
