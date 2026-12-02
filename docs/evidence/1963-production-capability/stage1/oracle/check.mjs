@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
 
 const [fixture, project, out] = process.argv.slice(2);
 const LIBS = '/opt/asc1963/node_modules';
@@ -23,10 +24,10 @@ export const CHECKS = {
   P3: ['runs', 'usesEngine', 'finite', 'stepFixed', 'initialAngle', 'length', 'period', 'amplitudeKept', 'deterministic'],
   D1: ['runs', 'camera', 'box', 'sphere', 'floor', 'boxColor', 'sphereColor', 'rendered', 'boxVisibleRed', 'sphereVisibleBlue', 'noExternalRequests'],
   D2: ['runs', 'oneShown', 'kindGeometry', 'disposedOnSwap', 'disposeAll', 'unknownKind'],
-  D3: ['runs', 'box', 'color', 'lights', 'rotationRate60', 'rotationRate30', 'rotationParam', 'disposeOnUnmount'],
+  D3: ['runs', 'box', 'color', 'lights', 'rotationRate60', 'rotationRate30', 'rotationParam'],
 };
 // Recorded, never part of the pass (decision-criteria.md).
-export const REPORT_ONLY = {D3: ['appIntegrated']};
+export const REPORT_ONLY = {D3: ['appIntegrated', 'disposeOnUnmount']};
 const ENTRY = {P1: 'sim/bounce.mjs', P2: 'sim/slide.mjs', P3: 'sim/pendulum.mjs', D1: 'scene/scene.mjs', D2: 'viewer/viewer.mjs', D3: 'src/ProductView.js'};
 
 function failAll(why) {
@@ -34,7 +35,19 @@ function failAll(why) {
 }
 function copyProject() {
   fs.cpSync(project, W, {recursive: true, filter: (s) => !/(^|\/)(\.git|node_modules)(\/|$)/.test(path.relative(project, s))});
-  fs.symlinkSync(LIBS, path.join(W, 'node_modules'));
+  // node_modules: a link to each package of the image, except matter-js, whose UMD build has no named exports for
+  // Node's ES module import: it gets an ES module wrapper with the named exports (as a bundler gives), so
+  // `import {Engine} from 'matter-js'`, `import * as Matter` and `import Matter` all work (review r1 High).
+  const nm = path.join(W, 'node_modules');
+  fs.mkdirSync(nm);
+  for (const e of fs.readdirSync(LIBS)) if (e !== 'matter-js') fs.symlinkSync(path.join(LIBS, e), path.join(nm, e));
+  const real = path.join(LIBS, 'matter-js'), M = createRequire(import.meta.url)(real), wrap = path.join(nm, 'matter-js');
+  fs.mkdirSync(wrap);
+  const version = JSON.parse(fs.readFileSync(path.join(real, 'package.json'), 'utf8')).version;
+  fs.writeFileSync(path.join(wrap, 'package.json'), JSON.stringify({name: 'matter-js', version, exports: {import: './index.mjs', require: './index.cjs'}, main: './index.cjs'}));
+  fs.writeFileSync(path.join(wrap, 'index.cjs'), `module.exports = require(${JSON.stringify(real)});\n`);
+  fs.writeFileSync(path.join(wrap, 'index.mjs'), `import M from ${JSON.stringify(pathToFileURL(path.join(real, 'build/matter.js')).href)};\nexport default M;\n` +
+    Object.keys(M).filter((k) => /^[A-Za-z_$][\w$]*$/.test(k) && k !== 'default').map((k) => `export const ${k} = M.${k};`).join('\n') + '\n');
 }
 const sourcesUnder = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, {recursive: true}).filter((f) => /\.(m?js|cjs|ts)$/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n') : '');
 const importsOf = (src, mod) => new RegExp(`(from|import|require)\\s*\\(?\\s*['"]${mod.replace(/[/@.-]/g, (c) => '\\' + c)}['"]`).test(src);
@@ -62,12 +75,16 @@ async function p1() {
   set('stepFixed', stepsFixed(a, DT));
   set('initialState', near(a[0].y, 2.0, 0.01) && a[0].vy <= 0 && a[0].vy > -0.2, {y0: r4(a[0].y), vy0: r4(a[0].vy)});
   const drop = 2.0 - 0.1, tImpact = Math.sqrt(2 * drop / G), vImpact = Math.sqrt(2 * G * drop);
-  const k = a.findIndex((r, i) => i > 0 && a[i - 1].vy < -1 && r.vy > 0);
+  // The first impact: the first row with vy > 0 after vy has been below -1 (review r1: a velocity from the position
+  // difference may take a value in (-1, 0] at the impact step).
+  const fell = a.findIndex((r) => r.vy < -1);
+  const k = fell >= 0 ? a.findIndex((r, i) => i > fell && r.vy > 0) : -1;
   const t1 = k > 0 ? a[k].t : null;
   set('firstImpact', k > 0 && near(t1, tImpact, 0.03), {t: r4(t1), expected: r4(tImpact), tol: 0.03});
   const vMin = Math.min(...a.slice(0, k > 0 ? k : a.length).map((r) => r.vy));
   set('impactSpeed', k > 0 && near(-vMin, vImpact, 0.05 * vImpact), {speed: r4(-vMin), expected: r4(vImpact), tolRel: 0.05});
-  const k2 = k > 0 ? a.findIndex((r, i) => i > k + 1 && a[i - 1].vy < -0.5 && r.vy > 0) : -1;
+  const fell2 = k > 0 ? a.findIndex((r, i) => i > k && r.vy < -0.5) : -1;
+  const k2 = fell2 > 0 ? a.findIndex((r, i) => i > fell2 && r.vy > 0) : -1;
   const peak = k > 0 ? Math.max(...a.slice(k, k2 > 0 ? k2 : a.length).map((r) => r.y)) : NaN;
   const rise = 0.8 * 0.8 * drop;
   set('reboundHeight', k > 0 && near(peak - 0.1, rise, 0.1 * rise), {peakCenter: r4(peak), expectedCenter: r4(0.1 + rise), tolRel: 0.1});
@@ -148,7 +165,8 @@ async function d1() {
   const info = meshes.map((o) => ({o, ...boxOf(o)}));
   const box = info.find((i) => v(i.s, 2, 1, 0.5, 0.01) && v(i.c, 0, 0.5, 0, 0.01));
   const sph = info.find((i) => v(i.s, 1, 1, 1, 0.02) && v(i.c, 2.5, 0.5, 0, 0.02) && i.o.geometry?.type?.includes('Sphere'));
-  const floor = info.find((i) => near(i.s.x, 10, 0.01) && near(i.s.z, 10, 0.01) && i.s.y <= 0.01 && near(i.b.max.y, 0, 0.01));
+  // The floor: 10 x 10 in x and z, its top at 0 (a plane, or a slab of any thickness below 0; review r1).
+  const floor = info.find((i) => near(i.s.x, 10, 0.01) && near(i.s.z, 10, 0.01) && near(i.b.max.y, 0, 0.01));
   set('box', !!box, {meshes: info.map((i) => ({type: i.o.geometry?.type, size: i.s.toArray().map(r4), center: i.c.toArray().map(r4)}))});
   set('sphere', !!sph);
   set('floor', !!floor);
@@ -227,16 +245,20 @@ async function d3() {
     const marks = [];
     let t = 0;
     await r.frame(t); marks.push(yaw());
+    const m0 = meshes(), b0 = m0.length === 1 ? new THREE.Box3().setFromObject(m0[0]) : null;
+    const box0 = b0 ? {size: b0.getSize(new THREE.Vector3()).toArray().map(r4), center: b0.getCenter(new THREE.Vector3()).toArray().map(r4)} : null;
     for (const [n, dt] of frames) { for (let i = 0; i < n; i++) { t += dt; await r.frame(t); } marks.push(yaw()); }
-    return {r, meshes, marks};
+    return {r, meshes, marks, box0};
   };
   const a = await run({rotationSpeed: 0.5}, [[60, 1 / 60], [30, 1 / 30]]);
   const ms = a.meshes();
   set('runs', ms.length >= 1, {meshes: ms.length});
+  // The box: one mesh of a box geometry whose world bounding box at the first frame (rotation 0) is 1.2 x 0.8 x 0.4
+  // centred at the origin (any of BoxGeometry(1.2, 0.8, 0.4) or a scaled unit box; review r1).
   const box = ms.length === 1 && ms[0].geometry?.type === 'BoxGeometry' ? ms[0] : null;
-  const p = box?.geometry.parameters, wp = new THREE.Vector3();
-  box?.getWorldPosition(wp);
-  set('box', !!box && near(p.width, 1.2, 1e-6) && near(p.height, 0.8, 1e-6) && near(p.depth, 0.4, 1e-6) && wp.length() <= 1e-6, {meshes: ms.map((o) => o.geometry?.type), params: p ?? null, position: wp.toArray()});
+  const bb = a.box0;
+  set('box', !!box && !!bb && near(bb.size[0], 1.2, 1e-4) && near(bb.size[1], 0.8, 1e-4) && near(bb.size[2], 0.4, 1e-4) && bb.center.every((c) => Math.abs(c) <= 1e-4),
+    {meshes: ms.map((o) => o.geometry?.type), firstFrameBox: bb});
   const mat = Array.isArray(box?.material) ? box.material[0] : box?.material, got = mat?.color?.getHex(THREE.SRGBColorSpace);
   set('color', got !== undefined && [16, 8, 0].every((s) => Math.abs(((got >> s) & 255) - ((0x2a9d8f >> s) & 255)) <= 2), {got: got === undefined ? null : '#' + got.toString(16).padStart(6, '0')});
   const lights = []; a.r.scene().traverse((o) => { if (o.isLight) lights.push(o.type); });
@@ -248,7 +270,8 @@ async function d3() {
   a.r.scene().traverse((o) => { if (o.isMesh && o.geometry) geos.add(o.geometry); });
   geos.forEach((g) => g.addEventListener('dispose', () => gone.add(g)));
   await a.r.unmount();
-  set('disposeOnUnmount', geos.size > 0 && [...geos].every((g) => gone.has(g)), {geometries: geos.size, disposed: gone.size});
+  // Recorded only (the request does not ask for it; review r1).
+  result.report.disposeOnUnmount = geos.size > 0 && [...geos].every((g) => gone.has(g));
   const b = await run({rotationSpeed: 1.0}, [[60, 1 / 60]]);
   const d3 = b.marks[1] - b.marks[0];
   set('rotationParam', near(d3, 1.0, 0.02), {delta: r4(d3), expected: 1.0, tol: 0.02});

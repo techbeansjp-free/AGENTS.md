@@ -6,11 +6,11 @@
   "id": "sha256:7322ef648ef13cda8779c8f27a998bb459a857fae47edf3f36425fdfb2e7d601"
  },
  "tools": {
-  "layer1.mjs": "3bbf067f95c061b218c520a662741471272ed7c010e8951b3b15b47bb54657ce",
-  "check.mjs": "3d7ad8d20dffc03561be611e5b8d3085c6cecef711467ec09b70fda27bd288a4",
+  "layer1.mjs": "4a99d18ec1a6700e039743e99d669a011f1858959076a796517747d817cc6b39",
+  "check.mjs": "a07ac92692ced59816304a6ab1408dfffd2a5d34775ecf10a511597a6620baaa",
   "render-d1.mjs": "3ed60ae47e21edbcd4dae49bb1be9fa53728e63d57252b383d9c90253cd083fa",
-  "r3f-root.mjs": "e03cb0031fd2834eec0e1360b2c0afb8efe94b04019426a0d89eeee4f9654f1d",
-  "check-manim.md": "1f64618ba0a37e301df0d27b7e710861debd3c4b479e3f0075200fc23562b4fb"
+  "r3f-root.mjs": "d482d16cc70f90b3c8487192d8ed4bcba2b5657e5af28f0e7d339d5d1c1b9c11",
+  "check-manim.md": "0a821a7bad0672e6b424f50a76bf0259f167e4e477c3ecef97c5b2b5bb5c1486"
  },
  "timeoutSec": 300,
  "reps": 3,
@@ -89,8 +89,7 @@
     "lights",
     "rotationRate60",
     "rotationRate30",
-    "rotationParam",
-    "disposeOnUnmount"
+    "rotationParam"
    ]
   },
   "S1": {

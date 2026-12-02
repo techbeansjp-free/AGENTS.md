@@ -59,7 +59,7 @@ npmは、指名された4つ（`matter-js` 0.20.0、`@dimforge/rapier2d-compat` 
 
 ## 層1の道具の事前検証（モデルなし）
 
-oracleを固定する前に、手で書いた見本（[oracle/samples.json](oracle/samples.json)。見本のfileと期待をdataとして持ち、`layer1.mjs calibrate`が出力先へ書き出して判定する）で、正しい成果物を合格、既知の欠陥を持つ成果物を不合格にすることを確かめる（Issue本文のPhase 1、#1785の型）。見本は各fixtureに正1件・欠陥1件（P1は2件）と、空のproject 1件の計18件。各見本には、そのfixtureの初めのfile（`package.json`等）を同じ内容で置いた。
+oracleを固定する前に、手で書いた見本（[oracle/samples.json](oracle/samples.json)。見本のfileと期待をdataとして持ち、`layer1.mjs calibrate`が出力先へ書き出して判定する）で、正しい成果物を合格、既知の欠陥を持つ成果物を不合格にすることを確かめる（Issue本文のPhase 1、#1785の型）。見本は、各fixtureの正の見本（依頼が許す別の書き方を含めて計15件）・欠陥の見本9件・空のproject 1件の計25件。各見本には、そのfixtureの初めのfile（`package.json`等）を同じ内容で置いた。
 
 | 見本 | 欠陥 | 落ちるべきcheck |
 | --- | --- | --- |
@@ -74,7 +74,9 @@ oracleを固定する前に、手で書いた見本（[oracle/samples.json](orac
 | S2-bad-arrow-not-moved | 格子だけを変換し、矢印を動かさない | `arrowTip` |
 | EMPTY-P1 | 成果物なし | `runs`・`finite`・`usesEngine` |
 
-全件が期待と一致するまで道具を直し、一致してから固定する。結果は[config/results/calibration.json](config/results/calibration.json)（2026-12-02、固定した道具とimageで18/18一致、`fixed: true`）。
+正の見本の別の書き方（独立レビューr1の指摘で加えた7件）：P1-good-named（`import {Engine, …} from 'matter-js'`、速度を`Body.getVelocity`から求める）、P2-good-namespace（`import * as RAPIER`）、P3-good-namespace（`import * as Matter`）、D1-good-slab-floor（上面が0の厚みのある板の床）、D3-good-elapsed-scaled（`clock.getElapsedTime()`で角度を決め、単位の箱を`scale`で伸ばす）、D3-good-state-elapsed（`state.clock.elapsedTime`）、S1-good-coarse-plot（`axes.plot`の刻み1）。
+
+全件が期待と一致するまで道具を直し、一致してから固定する。結果は[config/results/calibration.json](config/results/calibration.json)（2026-12-02、固定した道具とimageで25/25一致、`fixed: true`）。
 
 ### 事前検証で分かったこと（モデルを呼ぶ前。閾値・見本の変更はここまでで、測定の後は変えない）
 
@@ -84,7 +86,36 @@ oracleを固定する前に、手で書いた見本（[oracle/samples.json](orac
 2. **P3の正の見本が`amplitudeKept`で不合格**：Matter.jsの拘束（`Constraint`、stiffness 1）は、空気抵抗0でも1/120秒の刻みで振幅を減らす（8〜10秒の最大の角度が7.2〜7.8°。反復の回数・stiffnessを変えても同じ。刻みの中を4〜10回に分けると9.3〜9.8°）。依頼は振幅の保持を求めていないので、閾値を「初めの0.9倍（9°）」から「0.6倍（6°）」に下げた。これは、エンジンの数値の減衰（約7°）を合格にし、空気抵抗を既定（`frictionAir` 0.01）のまま残した欠陥（約0.6°）を不合格にする線である。
 3. **D3の2件が全checkで不合格**：oracleの欠陥だった。(a) oracleが@react-three/fiberを別の入口のfileからimportし、試行のmoduleと別の実体になった（hookが「Canvasの外」と判定）。試行のprojectの中に置いたmoduleから同じ指定子でimportする形に直した。(b) `Canvas`が行う`extend(THREE)`を、`createRoot`を直接使うoracleが行っていなかった。oracleで行うように直した。
 
-直した後、道具のsha256とimageのidを[config/layer1.json](config/layer1.json)に固定し、固定した状態で18/18一致した。
+直した後、道具のsha256とimageのidを[config/layer1.json](config/layer1.json)に固定し、固定した状態で18/18一致した（最初の固定、commit `5a917971`）。
+
+### 独立レビューr1の是正（モデルを呼ぶ前。最初の固定を作り直した）
+
+最初の固定の後、測定の前に独立レビュー（`host-session claude`、読取り専用）を受けた。High 1件・Medium 5件・Low 5件。正しい成果物を落とす方向のoracleの誤りが中心で、根の原因は「正の見本が各fixtureに1通りの書き方しかない」ことだった。是正はすべてモデルを呼ぶ前で、閾値を緩めたものではない（依頼が許す書き方を正しく測るための是正）。
+
+| 指摘 | 是正 |
+| --- | --- |
+| High：matter-jsの名前付きimport（`import {Engine} from 'matter-js'`）がNodeのES moduleで失敗し、全checkが落ちる（container内で再現した） | oracleが`node_modules/matter-js`に名前付きexportを持つES moduleの包みを置く。名前付き・名前空間の正の見本を加えた |
+| Medium：D3の`clock.getElapsedTime()`がoracleの時計で狂う | rootの`clock`を自分では進めないようにした（`getDelta`が0）。経過時間を使う正の見本2件を加えた |
+| Medium：D1の床の「厚さ0.01以下」が、上面0の厚い板を落とす | 厚さの条件を外した（上面0とx・zの大きさだけ）。正の見本を加えた |
+| Medium：P1の衝突の検出が、衝突の刻みの速度が(−1, 0]になる書き方で外れる | 「一度−1未満になった後、初めて正になる行」に変えた。`getVelocity`の正の見本を加えた |
+| Medium：`summarize`が共通の仕組みの失敗（`failure`）を見ず、未実施を測定不能に入れる | `failure`の試行を測定不能（不合格）に、試行の無い枠を未実施（`notRun`、数だけ）に分けた |
+| Medium：aptの部品と`react`・`react-dom`の導入は、ownerが名指しした許可の外 | 下の「ownerへの問い」に入れた（事後の確認） |
+| Low：S1の`graph`がBezierの制御点も見る | 曲線上のanchorの点だけで判定する。刻み1の正の見本を加えた |
+| Low：D3の`box`が`BoxGeometry`の引数を見る、`disposeOnUnmount`は依頼に無い | 最初のframeの世界座標の外接箱で判定する。`disposeOnUnmount`は記録だけにした。`usesEngine`の限界を記録した |
+| Low：成果物が終了code 125〜127で終わると道具の故障になる | dockerのerrorの文があり結果のfileが無い場合だけ道具の故障とする |
+| Low：`docs/evidence/README.md`の行がbranchの中身と合わない | 行を段1も含む記述にした（PR #2010と同じ行を変えるので、後からmergeする側で行を1つにまとめる） |
+| Low：A基線の定義と、P1の`reboundHeight`だけで「欠陥」になること | A基線の定義を「ownerへの問い」に入れ、P1は`reboundHeight`を除いた合格の数も並べる規則にした |
+
+最初の固定の記録（`fixedAtCommit` `5a917971`、台帳`79ed55f3`、予約0件）は、測定の前なので作り直した（記録はcommit `6cb5e44d`の履歴に残る）。
+
+## ownerへの問い（測定の前に要る）
+
+次の4つは、ownerの決定（comment 7328562538）の文に書かれていないので、担当は決めずに問う。推奨案と理由を添える。回答があるまで測定（probe・24試行）は行わない。
+
+1. **probeの目印のfile**：共通の仕組みの隔離の確認（probe）は、実HOMEとrepositoryの`.agent-skill-chain/local/`に乱数の目印のfile（`asc1963-home-marker.txt`等）を置き、試行から読めないことを確かめる（#1814以来のownerの要求）。仕組みは`config/results/probe-approval.json`にownerの承認の記録を要る。推奨：#1892等と同じく承認する（測定の後に消す）。理由：試行の隔離を確かめる唯一の手段で、外への送信は無い。
+2. **依存の導入の範囲（事後の確認）**：imageの作成で、指名された4つのnpmとmanimに加えて、@react-three/fiberのpeer依存`react`・`react-dom` 19.3.1と、Manimの構築に要るaptの部品（`python3-venv python3-dev build-essential pkg-config libcairo2-dev libpango1.0-dev`、Ubuntuのrepositoryから）を取得した（imageは作成済み、取得先と一覧は[image/README.md](image/README.md)）。推奨：許可の範囲に含める。理由：指名された依存を動かすのに欠かせず、素材ではなく、取得はimageの作成の時だけで、測定は`--network none`。認めない場合はimageを消し、D3（react）とS（Manim）を行わない。
+3. **A基線の定義**：試行の環境に依頼の依存を入れない（生成側は実行して確かめられない）。推奨：この定義で測る。理由：ownerの許可は「評価用container内」への導入で、生成側が依存を実行できる条件はIssueのPhase 2のTに当たる。結論はTと区別して書く（P1の`reboundHeight`を除いた数も並べる）。利用者の普段の環境（依存を導入済み）に近い条件を先に見たい場合は、Tの段として別に問う。
+4. **C09（Motion Canvas）**：npmの許可に含まれないので行わない（未実施）。推奨：この段では行わない（Sは6試行）。必要なら次の段で、`@motion-canvas/core`等の版を固定した導入の許可とあわせて問う。
 
 ## 実行の順序と回数
 
@@ -117,6 +148,7 @@ oracleを固定する前に、手で書いた見本（[oracle/samples.json](orac
 - 成果物のfileが無い、importできない、関数が無い、例外を出す、containerの時間（300秒）を超える、結果のfileを書けない。
 - 試行の予算（1.5 USD）・時間の上限で止まった試行は、その時点のfileのまま層1にかける（止まったことは別に記録）。
 - 共通の仕組みが失敗とした試行（`runs.json`の`failure`、記録の欠落）で、置換えでも数える枠が埋まらないもの：その枠を不合格の試行として数える。
+- 停止の条件で行わなかった枠は「未実施」として数だけ示し、合格にも不合格にも数えない。
 - 層1の道具の故障が、1回のかけ直しの後も残る試行。
 
 ## 費用・時間の記録
@@ -126,6 +158,8 @@ oracleを固定する前に、手で書いた見本（[oracle/samples.json](orac
 ## 限界（固定の時点で分かっているもの）
 
 - P1の`reboundHeight`は、Matter.jsの`restitution`が実際の反発の比と違う（0.8で約0.66）ことを知るか、実行して確かめないと合格しない。A基線（生成側が実行できない）では、知識の有無を強く測るcheckである。結果を読むときはこのcheckを分けて示す。
+- `usesEngine`はimportの有無だけを見る。エンジンを使わずに解析的に計算した成果物も通る（他のcheckが解析解との一致を見るので、その場合は合格になりうる）。
+- 層1のoracleは、成果物のcodeと同じprocessで動く（成果物がoracleを書き換えることは防げない。container・`--network none`・read-onlyで外への影響は閉じる）。
 - 3試行の記述統計であり、比率の推定の幅は大きい（0/3と3/3以外は、母比率について多くを言えない）。有意性は主張しない。
 - 生成側は依存を実行できない（A基線の定義）。このため、この段の結果を「生成側が実行して確かめられる環境」（T）の能力として読まない。
 - D1の実描画はcontainerのChromiumのソフトウェアのWebGL（SwiftShader）で、GPUの描画とは画素が違いうる。判定は投影した中心の5×5画素の平均の色の向き（赤・青が優位か）だけで、画質は判定しない。

@@ -25,6 +25,10 @@ export async function makeRoot(W) {
     shadowMap: {enabled: false}, domElement: canvas, info: {render: {}, memory: {}}, capabilities: {}, outputColorSpace: 'srgb', toneMapping: 0};
   const root = fiber.createRoot(canvas);
   await root.configure({gl, size: {width: 640, height: 360, top: 0, left: 0}, frameloop: 'never', dpr: 1, events: undefined});
+  // With frameloop 'never', advance(t) sets clock.elapsedTime to t; three's Clock.getDelta() would add wall time measured
+  // by performance.now() (in ms, against a time in s), so clock.getElapsedTime() inside useFrame would not be t. The
+  // stand-in clock does not move by itself: getElapsedTime() and elapsedTime are the advanced time (review r1).
+  fiber._roots.get(canvas).store.getState().clock.getDelta = () => 0;
   let state = null;
   return {
     async render(el) {

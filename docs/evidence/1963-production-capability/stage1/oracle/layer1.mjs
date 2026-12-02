@@ -62,7 +62,11 @@ export function runContainer({image, fixture, project, outDir, toolsDir, timeout
       clearTimeout(timer);
       fs.writeFileSync(path.join(outDir, 'log.txt'), log.slice(-20000));
       const left = timedOut ? spawnSync('docker', ['ps', '-aq', '--filter', `name=^${name}$`], {encoding: 'utf8'}).stdout.trim() : '';
-      resolve({status, timedOut, left: left || null, wallMs: Date.now() - t0, toolFailure: !timedOut && [125, 126, 127].includes(status) ? `docker exited ${status}: ${log.slice(-300)}` : null});
+      // A tool failure only when docker itself failed: exit 125-127, no result.json and docker's own message in the log
+      // (an artifact that exits with 125-127 itself is the artifact's failure; review r1).
+      const dockerError = /docker: |Error response from daemon|Unable to find image|OCI runtime/.test(log);
+      const tool = !timedOut && [125, 126, 127].includes(status) && !fs.existsSync(path.join(outDir, 'result.json')) && dockerError;
+      resolve({status, timedOut, left: left || null, wallMs: Date.now() - t0, toolFailure: tool ? `docker exited ${status}: ${log.slice(-300)}` : null});
     });
   });
 }
@@ -161,27 +165,40 @@ export function summarize({config, runs, layer1, rerun = null}) {
   const counted = r.filter((x) => x.counted === true);
   const byCase = {};
   for (const [caseId, c] of Object.entries(cfg.cases)) {
-    const slots = counted.filter((x) => x.case === caseId);
-    const trialsOf = slots.sort((a, b) => a.run - b.run).map((x) => `${x.condition}-${x.case}-${x.run}`);
-    const reps = cfg.reps;
+    const slots = counted.filter((x) => x.case === caseId).sort((a, b) => a.run - b.run);
     const list = [];
-    for (let i = 0; i < reps; i++) {
-      const name = trialsOf[i] ?? null, row = name ? rows[name] : null;
-      const unmeasured = !row || !!row.toolFailure;
-      list.push({trial: name, pass: !unmeasured && row.pass === true, unmeasured, failed: row ? Object.entries(row.checks).filter(([, v]) => v.pass !== true).map(([k]) => k) : ['(no trial)'],
-        toolFailure: row?.toolFailure ?? null});
+    for (let i = 0; i < cfg.reps; i++) {
+      const x = slots[i];
+      // notRun: no trial in this slot (the measurement stopped before it). Shown as a number, neither passed nor failed.
+      if (!x) { list.push({trial: null, status: 'notRun', failed: []}); continue; }
+      const name = `${x.condition}-${x.case}-${x.run}`, row = rows[name];
+      // unmeasured: the harness failed the trial (runs.json failure), there is no layer-1 row, or a tool failure is left
+      // after the one re-run. Counted as a failed trial (decision-criteria.md).
+      const why = x.failure ? `harness failure: ${String(x.failure).slice(0, 120)}` : !row ? 'no layer-1 row' : row.toolFailure ? `tool failure: ${row.toolFailure.slice(0, 120)}` : null;
+      if (why) { list.push({trial: name, status: 'unmeasured', reason: why, failed: Object.keys(row?.checks ?? {}).length ? Object.entries(row.checks).filter(([, v]) => v.pass !== true).map(([k]) => k) : []}); continue; }
+      const failed = Object.entries(row.checks).filter(([, v]) => v.pass !== true).map(([k]) => k);
+      list.push({trial: name, status: failed.length ? 'failed' : 'passed', failed, error: row.error ? String(row.error).split('\n')[0].slice(0, 200) : null});
     }
-    const checkFails = Object.fromEntries(cfg.fixtures[c.fixture].checks.map((k) => [k, list.filter((t) => t.unmeasured || t.failed.includes(k)).length]));
-    byCase[caseId] = {fixture: c.fixture, domain: c.domain, candidate: c.candidate, passed: list.filter((t) => t.pass).length, n: reps, unmeasured: list.filter((t) => t.unmeasured).length, checkFails, trials: list,
-      report: Object.fromEntries(list.map((t) => [t.trial, rows[t.trial]?.report ?? null]))};
+    const ran = list.filter((t) => t.status !== 'notRun');
+    const checkFails = Object.fromEntries(cfg.fixtures[c.fixture].checks.map((k) => [k, ran.filter((t) => t.status === 'unmeasured' || t.failed.includes(k)).length]));
+    byCase[caseId] = {fixture: c.fixture, domain: c.domain, candidate: c.candidate, n: cfg.reps, passed: list.filter((t) => t.status === 'passed').length,
+      failed: list.filter((t) => t.status === 'failed').length, unmeasured: list.filter((t) => t.status === 'unmeasured').length, notRun: list.filter((t) => t.status === 'notRun').length,
+      checkFails, trials: list, report: Object.fromEntries(ran.map((t) => [t.trial, rows[t.trial]?.report ?? null]))};
   }
   const byDomain = {};
   for (const c of Object.values(byCase)) {
-    const d = (byDomain[c.domain] ??= {cases: 0, trials: 0, passed: 0, unmeasured: 0});
-    d.cases++; d.trials += c.n; d.passed += c.passed; d.unmeasured += c.unmeasured;
+    const d = (byDomain[c.domain] ??= {cases: 0, planned: 0, passed: 0, failed: 0, unmeasured: 0, notRun: 0});
+    d.cases++; d.planned += c.n; d.passed += c.passed; d.failed += c.failed; d.unmeasured += c.unmeasured; d.notRun += c.notRun;
   }
-  for (const d of Object.values(byDomain)) d.finding = d.passed === d.trials ? 'no defect observed in these fixtures' : 'defect observed';
-  return {schema: 'asc-1963-layer1-summary/v1', layer1Fixed: l1.fixed, image: l1.image, tools: l1.tools, rerun: rr ? Object.keys(rr.trials) : [], byCase, byDomain};
+  for (const d of Object.values(byDomain)) {
+    const ran = d.planned - d.notRun;
+    d.finding = ran === 0 ? 'not run' : d.passed < ran ? 'defect observed' : d.notRun ? 'no defect observed in the trials run (incomplete)' : 'no defect observed in these fixtures';
+  }
+  // P1 without reboundHeight (decision-criteria.md: the check that needs Matter.js's restitution to be known is shown apart).
+  const p1 = byCase.p1;
+  const p1WithoutRebound = p1 ? p1.trials.filter((t) => t.status === 'passed' || (t.status === 'failed' && t.failed.every((k) => k === 'reboundHeight'))).length : null;
+  return {schema: 'asc-1963-layer1-summary/v1', layer1Fixed: l1.fixed, image: l1.image, tools: l1.tools, rerun: rr ? Object.keys(rr.trials) : [], byCase, byDomain,
+    p1PassedWithoutReboundHeight: p1WithoutRebound};
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

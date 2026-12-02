@@ -28,7 +28,7 @@ LEDGER=$ROOT/ledger/ledger-1963.jsonl
 TGZ=<scratch>/rel/agent-skill-chain-0.5.213.tgz   # gh release download v0.5.213、sha256 70c34cd7…f96c
 # 0. 評価用imageと層1の事前検証（モデルなし）
 # ../image/README.mdのcommandで作る（基のimageのidを照合。作ったimageのidがlayer1.jsonと同じこと）
-node $OR/layer1.mjs calibrate --config $EV --samples $OR/samples.json --out <scratch>/cal   # 18/18 agree、fixed=true
+node $OR/layer1.mjs calibrate --config $EV --samples $OR/samples.json --out <scratch>/cal   # 25/25 agree、fixed=true
 # 1. dry run（モデルなし）と固定
 node $H/dry-run.mjs $ROOT/dry --tarball-A $TGZ --runs-root $RUNS --out <scratch>/dry.json --config $EV
 node $H/fixation.mjs init $EV/results/fixation.json --ledger $LEDGER --config $EV

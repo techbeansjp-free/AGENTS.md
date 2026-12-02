@@ -13,6 +13,6 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。own
 
 ## 状態
 
-計画・設定・層1の道具を、モデルを呼ぶ前に固定した（計画のcommit `5a917971`、共通の仕組みの固定の記録は[config/results/fixation.json](config/results/fixation.json)、[config/README.md](config/README.md)）。層1の事前検証は18/18一致。dry runは合格。
+計画・設定・層1の道具を、モデルを呼ぶ前に固定した（固定のcommitと記録は[config/README.md](config/README.md)の「固定」）。層1の事前検証は25/25一致。dry runは合格。最初の固定（`5a917971`）の後の独立レビューr1（High 1・Medium 5・Low 5）を是正して固定を作り直した（[EVAL_PLAN.md](EVAL_PLAN.md)の「独立レビューr1の是正」）。
 
-測定（probeと24試行）は未実施。共通の仕組みのprobeの目印のfile（実HOMEとrepositoryに置く乱数のfile）は、`config/results/probe-approval.json`にownerの承認の記録を要る。ownerの決定（comment 7328562538）に目印のfileを名指しする文が無いので、担当は記録を書かずに止めた（進行役への報告）。
+測定（probeと24試行）は未実施で、モデルの費用は0 USD。[EVAL_PLAN.md](EVAL_PLAN.md)の「ownerへの問い」（probeの目印のfile、依存の導入の範囲の事後の確認、A基線の定義、C09）の回答を待つ。共通の仕組みのprobeは`config/results/probe-approval.json`にownerの承認の記録を要り、担当は記録を書いていない。

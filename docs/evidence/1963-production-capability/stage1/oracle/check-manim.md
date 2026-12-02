@@ -86,7 +86,7 @@ def main():
         best = None
         if ax is not None:
             for g in [m for m in fam if isinstance(m, ParametricFunction)]:
-                pts = g.points
+                pts = g.get_anchors()  # points on the curve, not the Bezier handles (review r1)
                 if not len(pts):
                     continue
                 cs = np.array([ax.p2c(p) for p in pts[::max(1, len(pts) // 200)]])
