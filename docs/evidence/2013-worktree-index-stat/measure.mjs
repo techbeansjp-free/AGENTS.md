@@ -42,7 +42,9 @@ if(command==='make-synth'){
   F:(repo,slug)=>JSON.parse(run(repo,process.execPath,[path.join(fixedAsc,'bin/asc-v05.mjs'),'worktree-create',repo,'2013','docs',slug,'HEAD']).stdout).repo,
   A2:(repo,slug)=>{const dest=path.join(repo,'.worktrees',`a2-${slug}`);run(repo,'git',['worktree','add','-q','-b',`docs/2013-${slug}`,dest,'HEAD']);return dest;},
  };
- const orders=[['A','A2','F'],['F','A','A2'],['A2','F','A']];
+ // MEASURE_METHODS=A,F で方式を絞る（#2013の追加の測定）。順序は全方式の回し方から、絞った方式だけを残す。
+ const only=process.env.MEASURE_METHODS?.split(',');
+ const orders=(only?.length===2?[[...only],[...only].reverse()]:[['A','A2','F'],['F','A','A2'],['A2','F','A']]).map(order=>order.filter(m=>!only||only.includes(m)));
  for(let r=0;r<runs;r++)for(const repo of repos)for(const method of orders[r%orders.length]){
   const waited=waitForLoad(maxLoad);execFileSync('sync');const load=os.loadavg()[0];
   const slug=`m${r}-${method.toLowerCase()}-${Date.now()}`;
