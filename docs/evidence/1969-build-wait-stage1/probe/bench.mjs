@@ -117,15 +117,17 @@ function run(argv, { cwd, env, logFile }) {
 }
 
 // cargo testの出力の正規化：exit codeと「test binary・test名・結果」の集合。
-// test binaryは「Running unittests src/lib.rs」「Doc-tests hexyl」等の行（hash部分を除く）で区別する。
+// test binaryは「Running unittests src/lib.rs (target/debug/deps/grep_matcher-<hash>)」「Doc-tests hexyl」等の行で、
+// 種類・source・crate名（hashを除く）により区別する。
 function outcome(res) {
   const tests = new Set();
   const oracle = {};
   let section = "";
   for (const raw of res.text.split("\n")) {
     const line = raw.trim();
-    let m = /^Running (.+?)(?: \(.*\))?$/.exec(line);
-    if (m) section = m[1];
+    let m = /^Running (.+?)(?: \((.*)\))?$/.exec(line);
+    if (m)
+      section = `${m[1]} ${path.basename(m[2] ?? "").replace(/-[0-9a-f]+(\.exe)?$/, "")}`;
     m = /^Doc-tests (.+)$/.exec(line);
     if (m) section = `doc ${m[1]}`;
     m = /^test (.+) \.\.\. (ok|FAILED|ignored)/.exec(line);
@@ -214,6 +216,14 @@ async function verifyToolchain() {
     sccache: (await sh(["sccache", "--version"], base)).trim(),
     sccacheSha256: sha256File(path.join(t.sccacheBinDir, "sccache")),
   };
+  // LinuxではDebianのpackageの版も照合する。
+  if (t.dpkgPackages)
+    got.dpkg = (
+      await sh(
+        ["dpkg-query", "-W", "-f", "${Package}=${Version} ", ...t.dpkgPackages],
+        base,
+      )
+    ).trim();
   for (const k of Object.keys(got))
     if (got[k] !== t.expect[k])
       throw new Error(`toolchain mismatch ${k}: ${got[k]} != ${t.expect[k]}`);
@@ -248,8 +258,19 @@ function applyEdit(project, dir, editName) {
   fs.writeFileSync(f, s);
 }
 
+// timingのblockの記録には、そのblockの実行ID（blockRun）を付ける。summaryは完了したblockの記録だけを使う
+// （中断して再実行したblockの記録が重ならないように）。
+let currentBlockRun = null;
 function appendJsonl(name, obj) {
-  fs.appendFileSync(path.join(resultsDir, name), JSON.stringify(obj) + "\n");
+  const tag =
+    currentBlockRun &&
+    ["timing.jsonl", "failure-detection.jsonl", "blocks.jsonl"].includes(name)
+      ? { blockRun: currentBlockRun }
+      : {};
+  fs.appendFileSync(
+    path.join(resultsDir, name),
+    JSON.stringify({ ...obj, ...tag }) + "\n",
+  );
 }
 
 async function sccacheCtl(env, op) {
@@ -438,6 +459,7 @@ async function failureChecks({ project, rep, cond, env, blockDir }) {
 
 async function timingBlock(project, rep, cond, refs) {
   const blockDir = path.join(base, "runs", `${project}-r${rep}-${cond}`);
+  currentBlockRun = `${project}-r${rep}-${cond}-${Date.now()}`;
   fs.rmSync(blockDir, { recursive: true, force: true });
   fs.mkdirSync(blockDir, { recursive: true });
   const env = condEnv(cond, blockDir);
@@ -513,6 +535,7 @@ async function timingBlock(project, rep, cond, refs) {
       sccacheStats: stats,
     });
     fs.rmSync(blockDir, { recursive: true, force: true });
+    currentBlockRun = null;
   }
 }
 
@@ -527,9 +550,13 @@ async function timing() {
       ? JSON.parse(fs.readFileSync(rejectedFile, "utf8"))
       : [],
   );
+  // 反例でsccacheのhitが0の候補は、正しさの検査がcacheを通っていない（欠落）ので採用できず、timingしない。
+  const notExercised = notExercisedConds(
+    readJsonl(path.join(resultsDir, "oracle-conditions.jsonl")),
+  );
   // Aは比較の基準なので、反例の結果にかかわらず測る。
   const conds = Object.keys(plan.conditions).filter(
-    (c) => c === "A" || !rejected.has(c),
+    (c) => c === "A" || (!rejected.has(c) && !notExercised.includes(c)),
   );
   const done = new Set(
     readJsonl(path.join(resultsDir, "blocks.jsonl")).map(
@@ -539,6 +566,8 @@ async function timing() {
   appendJsonl("timing-runs.jsonl", {
     at: now(),
     conds,
+    rejected: [...rejected],
+    notExercised,
     resumedBlocks: done.size,
   });
   for (const project of Object.keys(plan.projects)) {
@@ -562,6 +591,14 @@ async function timing() {
       }
     }
   }
+}
+
+function notExercisedConds(oracleConds) {
+  return Object.keys(plan.conditions).filter((c) => {
+    if (!plan.conditions[c].sccache) return false;
+    const r = oracleConds.filter((x) => x.cond === c).at(-1);
+    return !r || !(hitsOf(r.sccacheStats ?? "") > 0);
+  });
 }
 
 // ---------- oracle：合成fixtureでの正しさの反例 ----------
@@ -626,6 +663,10 @@ const gitId = ["-c", "user.email=a@example.invalid", "-c", "user.name=asc"];
 
 async function oracle() {
   await verifyToolchain();
+  for (const f of ["oracle.jsonl", "oracle-conditions.jsonl"]) {
+    const p = path.join(resultsDir, f);
+    if (fs.existsSync(p)) fs.renameSync(p, `${p}.prev-${Date.now()}`);
+  }
   const conds = Object.keys(plan.conditions);
   const rejected = [];
   // --condsは固定の前の予備実行だけで使う（本番は全条件）。
@@ -1126,10 +1167,30 @@ function summary() {
   const extra = { linkShare: {}, diskRatio: {}, refValid: {} };
   for (const env of envs) {
     const d = path.join(resultsDir, env);
-    const timing = readJsonl(path.join(d, "timing.jsonl"));
-    const oracleRecs = readJsonl(path.join(d, "oracle.jsonl"));
-    const fdRecs = readJsonl(path.join(d, "failure-detection.jsonl"));
     const blocks = readJsonl(path.join(d, "blocks.jsonl"));
+    const completed = new Set(blocks.map((b) => b.blockRun));
+    const fromCompleted = (r) =>
+      r.blockRun ? completed.has(r.blockRun) : Boolean(r.unmeasurable);
+    const timing = readJsonl(path.join(d, "timing.jsonl")).filter(
+      fromCompleted,
+    );
+    const oracleRecs = readJsonl(path.join(d, "oracle.jsonl"));
+    const fdRecs = readJsonl(path.join(d, "failure-detection.jsonl")).filter(
+      fromCompleted,
+    );
+    const ranBlock = (project, rep, cond) =>
+      blocks.some(
+        (b) => b.project === project && b.rep === rep && b.cond === cond,
+      );
+    // 反例がcacheを通らなかったsccacheの候補は、正しさの検査の欠落とする。
+    for (const cond of notExercisedConds(
+      readJsonl(path.join(d, "oracle-conditions.jsonl")),
+    ))
+      add(
+        missingBy,
+        cond,
+        `${env}:oracle:sccacheのhitが0（反例がcacheを通らない）`,
+      );
     const links = readJsonl(path.join(d, "linkprobe.jsonl"));
     // 反例：REFが妥当であること、各条件の手順がREFと同じ数そろっていること
     const ref = oracleRecs.filter((r) => r.cond === "REF");
@@ -1168,6 +1229,8 @@ function summary() {
     for (const r of oracleRecs.filter((x) => x.cond === "A"))
       if (r.falsePass && !r.limitation)
         add(falsePassBy, "A", `${env}:oracle:${r.case}:${r.step}`);
+    if (oracleRecs.filter((x) => x.cond === "A").length !== ref.length)
+      add(missingBy, "A", `${env}:oracle`);
     const timedConds = [...new Set(timing.map((r) => r.cond))];
     const projects = Object.keys(plan.projects);
     // 故意の失敗：timingした条件ごとに、対象×反復×検査の全件
@@ -1182,9 +1245,14 @@ function summary() {
                 x.rep === rep &&
                 x.check === fd.name,
             );
-            if (!r || r.unmeasurable)
-              add(missingBy, cond, `${env}:${project}:${fd.name}:r${rep}`);
-            else {
+            // 予算切れでblockを実行しなかった・FDまで進めなかった反復は欠落に数えない
+            // （その対象の場面は5回そろわず測定不能になる）。それ以外の欠けは欠落。
+            if (!r || r.unmeasurable) {
+              const budgetSkip =
+                !ranBlock(project, rep, cond) || r?.unmeasurable === "budget";
+              if (!budgetSkip)
+                add(missingBy, cond, `${env}:${project}:${fd.name}:r${rep}`);
+            } else {
               if (!r.detected || r.falsePass)
                 add(falsePassBy, cond, `${env}:${project}:${fd.name}:r${rep}`);
               if (r.otherPassed === false)
@@ -1318,7 +1386,11 @@ function summary() {
     [header, ...lines].join("\n") + "\n",
   );
   const verdict = {
-    A: { falsePass: falsePassBy.A ?? [], mismatch: mismatchBy.A ?? [] },
+    A: {
+      falsePass: falsePassBy.A ?? [],
+      correctnessMissing: missingBy.A ?? [],
+      mismatch: mismatchBy.A ?? [],
+    },
   };
   for (const cond of cands) {
     const fp = falsePassBy[cond] ?? [];

@@ -10,7 +10,9 @@ touch $B/.metadata_never_index
 cd $B/dl/rust-mac
 curl -fsSLO https://static.rust-lang.org/dist/rust-1.100.1-x86_64-apple-darwin.tar.xz
 curl -fsSL https://static.rust-lang.org/dist/rust-1.100.1-x86_64-apple-darwin.tar.xz.sha256
-curl -fsSL https://static.rust-lang.org/dist/channel-rust-1.100.1.toml -o channel.toml   # xz_hashと照合
+curl -fsSL https://static.rust-lang.org/dist/channel-rust-1.100.1.toml -o channel.toml
+echo '5b7037aed7436905b9c8ebc5af92554df9e045408a294a8f08f216ff7687d273  channel.toml' | shasum -a 256 -c
+grep -A6 '^\[pkg.rust.target.x86_64-apple-darwin\]' channel.toml | grep xz_hash   # tarballのsha256と同じ値
 echo 'fcc73fde72f0b89120cf4a163cd0632da8c1b244a962af74c37ae7c330180de4  rust-1.100.1-x86_64-apple-darwin.tar.xz' | shasum -a 256 -c   # plan.jsonのartifacts
 tar -xJf rust-1.100.1-x86_64-apple-darwin.tar.xz -C x
 x/rust-1.100.1-x86_64-apple-darwin/install.sh --prefix=$B/rust-mac \
@@ -76,4 +78,6 @@ docker exec $C node /work/probe/bench.mjs oracle --plan /work/probe/plan.json --
 docker cp $C:/work/results/linux $B/results/linux
 ```
 
-後片付け：`docker rm -f $C`、`docker image rm debian:bookworm-slim`（この測定のために取得したもの）、`$B`を消す。
+Debianのpackageの版は`bench.mjs`が`dpkg-query`で`plan.json`の値と照合する。
+
+後片付け：`docker rm -f $C`、`$B`を消す。imageの`debian@sha256:e67eee…`は、この測定の前からこの機器にあったかを確かめられない（`docker pull`の出力とimageの記録からは区別できない）ため、消さずに残し、報告に書く。
