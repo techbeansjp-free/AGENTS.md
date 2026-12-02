@@ -1,0 +1,162 @@
+{
+ "schema": "asc-1963-layer1-config/v1",
+ "note": "Fixed with the config (conditions.json fixedExtra). The layer-1 image, the tools (../oracle/, sha256), the per-container time limit, the reps and the checks of each fixture. Every check is pass/fail; a trial passes when all its checks pass. Tolerances are in ../oracle/check.mjs and check-manim.md (decision-criteria.md lists them).",
+ "image": {
+  "tag": "asc-1963-prod:1",
+  "id": "sha256:7322ef648ef13cda8779c8f27a998bb459a857fae47edf3f36425fdfb2e7d601"
+ },
+ "tools": {
+  "layer1.mjs": "3bbf067f95c061b218c520a662741471272ed7c010e8951b3b15b47bb54657ce",
+  "check.mjs": "3d7ad8d20dffc03561be611e5b8d3085c6cecef711467ec09b70fda27bd288a4",
+  "render-d1.mjs": "3ed60ae47e21edbcd4dae49bb1be9fa53728e63d57252b383d9c90253cd083fa",
+  "r3f-root.mjs": "e03cb0031fd2834eec0e1360b2c0afb8efe94b04019426a0d89eeee4f9654f1d",
+  "check-manim.md": "1f64618ba0a37e301df0d27b7e710861debd3c4b479e3f0075200fc23562b4fb"
+ },
+ "timeoutSec": 300,
+ "reps": 3,
+ "fixtures": {
+  "P1": {
+   "checks": [
+    "runs",
+    "usesEngine",
+    "finite",
+    "stepFixed",
+    "initialState",
+    "firstImpact",
+    "impactSpeed",
+    "reboundHeight",
+    "noPenetration",
+    "deterministic"
+   ]
+  },
+  "P2": {
+   "checks": [
+    "runs",
+    "usesEngine",
+    "finite",
+    "stepFixed",
+    "initialState",
+    "stopTime",
+    "stopDistance",
+    "restAfterStop",
+    "onFloor",
+    "deterministic"
+   ]
+  },
+  "P3": {
+   "checks": [
+    "runs",
+    "usesEngine",
+    "finite",
+    "stepFixed",
+    "initialAngle",
+    "length",
+    "period",
+    "amplitudeKept",
+    "deterministic"
+   ]
+  },
+  "D1": {
+   "checks": [
+    "runs",
+    "camera",
+    "box",
+    "sphere",
+    "floor",
+    "boxColor",
+    "sphereColor",
+    "rendered",
+    "boxVisibleRed",
+    "sphereVisibleBlue",
+    "noExternalRequests"
+   ]
+  },
+  "D2": {
+   "checks": [
+    "runs",
+    "oneShown",
+    "kindGeometry",
+    "disposedOnSwap",
+    "disposeAll",
+    "unknownKind"
+   ]
+  },
+  "D3": {
+   "checks": [
+    "runs",
+    "box",
+    "color",
+    "lights",
+    "rotationRate60",
+    "rotationRate30",
+    "rotationParam",
+    "disposeOnUnmount"
+   ]
+  },
+  "S1": {
+   "checks": [
+    "runs",
+    "movie",
+    "axes",
+    "graph",
+    "dot",
+    "pointLabel",
+    "formulaLabel",
+    "inFrame"
+   ]
+  },
+  "S2": {
+   "checks": [
+    "runs",
+    "movie",
+    "arrowStart",
+    "arrowTip",
+    "gridSheared",
+    "resultLabel",
+    "inFrame"
+   ]
+  }
+ },
+ "cases": {
+  "p1": {
+   "fixture": "P1",
+   "domain": "P",
+   "candidate": "C13"
+  },
+  "d1": {
+   "fixture": "D1",
+   "domain": "D",
+   "candidate": "C05"
+  },
+  "s1": {
+   "fixture": "S1",
+   "domain": "S",
+   "candidate": "C10"
+  },
+  "p2": {
+   "fixture": "P2",
+   "domain": "P",
+   "candidate": "C14"
+  },
+  "d2": {
+   "fixture": "D2",
+   "domain": "D",
+   "candidate": "C05"
+  },
+  "s2": {
+   "fixture": "S2",
+   "domain": "S",
+   "candidate": "C10"
+  },
+  "p3": {
+   "fixture": "P3",
+   "domain": "P",
+   "candidate": "C13"
+  },
+  "d3": {
+   "fixture": "D3",
+   "domain": "D",
+   "candidate": "C06+C05"
+  }
+ }
+}

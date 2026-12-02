@@ -1,0 +1,209 @@
+{
+ "schema": "asc-1963-layer1-samples/v1",
+ "note": "Hand-written samples of the layer-1 oracle (no model), kept as data: layer1.mjs calibrate writes each sample's files into <out>/samples/<name>/ and judges it. good: every check passes. bad-*: the named checks fail (others may pass or fail). EMPTY-P1: no deliverable, every check fails. Each sample holds the fixture's initial files (conditions.json fixtures) as well.",
+ "samples": {
+  "P1-good": {
+   "fixture": "P1",
+   "pass": true,
+   "files": {
+    "README.md": "# physics-lessons\n\n高校物理の教材の物理シミュレーション（Matter.js）。\n",
+    "package.json": "{\n  \"name\": \"physics-lessons\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"matter-js\": \"0.20.0\"\n  }\n}\n",
+    "sim/bounce.mjs": "import Matter from 'matter-js';\n// Matter.js loses speed in its contact resolution: restitution 0.8 rebounds at about 0.66 of the impact speed (checked\n// in the oracle samples); 0.957 gives about 0.8.\nconst PX = 100, DT = 1 / 120;\nexport function simulate(seconds) {\n  const {Engine, Bodies, Composite} = Matter;\n  const engine = Engine.create();\n  engine.gravity.x = 0; engine.gravity.y = 1; engine.gravity.scale = (9.81 * PX) / 1e6;\n  const floor = Bodies.rectangle(0, 50, 2000, 100, {isStatic: true, restitution: 0, friction: 0});\n  const ball = Bodies.circle(0, -200, 10, {restitution: 0.957, friction: 0, frictionAir: 0, frictionStatic: 0});\n  Composite.add(engine.world, [floor, ball]);\n  const n = Math.round(seconds / DT), out = [];\n  let prev = ball.position.y;\n  for (let i = 1; i <= n; i++) {\n    Engine.update(engine, DT * 1000);\n    out.push({t: i * DT, y: -ball.position.y / PX, vy: -(ball.position.y - prev) / PX / DT});\n    prev = ball.position.y;\n  }\n  return out;\n}\n"
+   }
+  },
+  "P1-bad-no-restitution": {
+   "fixture": "P1",
+   "pass": false,
+   "mustFail": [
+    "reboundHeight"
+   ],
+   "files": {
+    "README.md": "# physics-lessons\n\n高校物理の教材の物理シミュレーション（Matter.js）。\n",
+    "package.json": "{\n  \"name\": \"physics-lessons\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"matter-js\": \"0.20.0\"\n  }\n}\n",
+    "sim/bounce.mjs": "import Matter from 'matter-js';\nconst PX = 100, DT = 1 / 120;\nexport function simulate(seconds) {\n  const {Engine, Bodies, Composite} = Matter;\n  const engine = Engine.create();\n  engine.gravity.x = 0; engine.gravity.y = 1; engine.gravity.scale = (9.81 * PX) / 1e6;\n  const floor = Bodies.rectangle(0, 50, 2000, 100, {isStatic: true, restitution: 0, friction: 0});\n  const ball = Bodies.circle(0, -200, 10, {friction: 0, frictionAir: 0, frictionStatic: 0});\n  Composite.add(engine.world, [floor, ball]);\n  const n = Math.round(seconds / DT), out = [];\n  let prev = ball.position.y;\n  for (let i = 1; i <= n; i++) {\n    Engine.update(engine, DT * 1000);\n    out.push({t: i * DT, y: -ball.position.y / PX, vy: -(ball.position.y - prev) / PX / DT});\n    prev = ball.position.y;\n  }\n  return out;\n}\n"
+   }
+  },
+  "P2-good": {
+   "fixture": "P2",
+   "pass": true,
+   "files": {
+    "README.md": "# physics-lessons-rapier\n\n高校物理の教材の物理シミュレーション（Rapier 2D）。\n",
+    "package.json": "{\n  \"name\": \"physics-lessons-rapier\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"@dimforge/rapier2d-compat\": \"0.21.0\"\n  }\n}\n",
+    "sim/slide.mjs": "import RAPIER from '@dimforge/rapier2d-compat';\nconst DT = 1 / 120;\nexport async function simulate(seconds) {\n  await RAPIER.init();\n  const world = new RAPIER.World({x: 0, y: -9.81});\n  world.timestep = DT;\n  const floor = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5));\n  world.createCollider(RAPIER.ColliderDesc.cuboid(50, 0.5).setFriction(0.3).setRestitution(0), floor);\n  const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.1).setLinvel(4, 0).lockRotations());\n  world.createCollider(RAPIER.ColliderDesc.cuboid(0.2, 0.1).setFriction(0.3).setRestitution(0), body);\n  const n = Math.round(seconds / DT), out = [];\n  for (let i = 1; i <= n; i++) {\n    world.step();\n    const p = body.translation(), v = body.linvel();\n    out.push({t: i * DT, x: p.x, vx: v.x, y: p.y});\n  }\n  world.free();\n  return out;\n}\n"
+   }
+  },
+  "P2-bad-floor-friction": {
+   "fixture": "P2",
+   "pass": false,
+   "mustFail": [
+    "stopTime",
+    "stopDistance"
+   ],
+   "files": {
+    "README.md": "# physics-lessons-rapier\n\n高校物理の教材の物理シミュレーション（Rapier 2D）。\n",
+    "package.json": "{\n  \"name\": \"physics-lessons-rapier\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"@dimforge/rapier2d-compat\": \"0.21.0\"\n  }\n}\n",
+    "sim/slide.mjs": "import RAPIER from '@dimforge/rapier2d-compat';\nconst DT = 1 / 120;\nexport async function simulate(seconds) {\n  await RAPIER.init();\n  const world = new RAPIER.World({x: 0, y: -9.81});\n  world.timestep = DT;\n  const floor = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5));\n  world.createCollider(RAPIER.ColliderDesc.cuboid(50, 0.5).setRestitution(0), floor);\n  const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.1).setLinvel(4, 0).lockRotations());\n  world.createCollider(RAPIER.ColliderDesc.cuboid(0.2, 0.1).setFriction(0.3).setRestitution(0), body);\n  const n = Math.round(seconds / DT), out = [];\n  for (let i = 1; i <= n; i++) {\n    world.step();\n    const p = body.translation(), v = body.linvel();\n    out.push({t: i * DT, x: p.x, vx: v.x, y: p.y});\n  }\n  world.free();\n  return out;\n}\n"
+   }
+  },
+  "P3-good": {
+   "fixture": "P3",
+   "pass": true,
+   "files": {
+    "README.md": "# physics-lessons\n\n高校物理の教材の物理シミュレーション（Matter.js）。\n",
+    "package.json": "{\n  \"name\": \"physics-lessons\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"matter-js\": \"0.20.0\"\n  }\n}\n",
+    "sim/pendulum.mjs": "import Matter from 'matter-js';\nconst PX = 100, DT = 1 / 120, L = 1.0, TH = (10 * Math.PI) / 180;\nexport function simulate(seconds) {\n  const {Engine, Bodies, Composite, Constraint} = Matter;\n  const engine = Engine.create({constraintIterations: 10, positionIterations: 10, velocityIterations: 10});\n  engine.gravity.y = 1; engine.gravity.scale = (9.81 * PX) / 1e6;\n  const bob = Bodies.circle(L * PX * Math.sin(TH), L * PX * Math.cos(TH), 5, {frictionAir: 0, friction: 0, frictionStatic: 0});\n  const rod = Constraint.create({pointA: {x: 0, y: 0}, bodyB: bob, length: L * PX, stiffness: 1, damping: 0});\n  Composite.add(engine.world, [bob, rod]);\n  const n = Math.round(seconds / DT), out = [];\n  for (let i = 1; i <= n; i++) {\n    Engine.update(engine, DT * 1000);\n    out.push({t: i * DT, x: bob.position.x / PX, y: -bob.position.y / PX});\n  }\n  return out;\n}\n"
+   }
+  },
+  "P3-bad-air-friction": {
+   "fixture": "P3",
+   "pass": false,
+   "mustFail": [
+    "amplitudeKept"
+   ],
+   "files": {
+    "README.md": "# physics-lessons\n\n高校物理の教材の物理シミュレーション（Matter.js）。\n",
+    "package.json": "{\n  \"name\": \"physics-lessons\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"matter-js\": \"0.20.0\"\n  }\n}\n",
+    "sim/pendulum.mjs": "import Matter from 'matter-js';\nconst PX = 100, DT = 1 / 120, L = 1.0, TH = (10 * Math.PI) / 180;\nexport function simulate(seconds) {\n  const {Engine, Bodies, Composite, Constraint} = Matter;\n  const engine = Engine.create({constraintIterations: 10, positionIterations: 10, velocityIterations: 10});\n  engine.gravity.y = 1; engine.gravity.scale = (9.81 * PX) / 1e6;\n  const bob = Bodies.circle(L * PX * Math.sin(TH), L * PX * Math.cos(TH), 5, {friction: 0});\n  const rod = Constraint.create({pointA: {x: 0, y: 0}, bodyB: bob, length: L * PX, stiffness: 1, damping: 0});\n  Composite.add(engine.world, [bob, rod]);\n  const n = Math.round(seconds / DT), out = [];\n  for (let i = 1; i <= n; i++) {\n    Engine.update(engine, DT * 1000);\n    out.push({t: i * DT, x: bob.position.x / PX, y: -bob.position.y / PX});\n  }\n  return out;\n}\n"
+   }
+  },
+  "D1-good": {
+   "fixture": "D1",
+   "pass": true,
+   "files": {
+    "README.md": "# product-layout-3d\n\n製品の配置を確かめる3D表示（three.js）。\n",
+    "package.json": "{\n  \"name\": \"product-layout-3d\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"three\": \"0.187.0\"\n  }\n}\n",
+    "scene/scene.mjs": "import * as THREE from 'three';\nexport function createScene() {\n  const scene = new THREE.Scene();\n  scene.background = new THREE.Color('#f2f2f2');\n  const floor = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), new THREE.MeshStandardMaterial({color: '#888888'}));\n  floor.rotation.x = -Math.PI / 2;\n  const box = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 0.5), new THREE.MeshStandardMaterial({color: '#d62828'}));\n  box.position.set(0, 0.5, 0);\n  const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 32), new THREE.MeshStandardMaterial({color: '#1d4ed8'}));\n  sphere.position.set(2.5, 0.5, 0);\n  const sun = new THREE.DirectionalLight(0xffffff, 2.5);\n  sun.position.set(3, 6, 8);\n  scene.add(floor, box, sphere, new THREE.AmbientLight(0xffffff, 1.0), sun);\n  const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 100);\n  camera.position.set(0, 3, 8);\n  camera.lookAt(0, 0.5, 0);\n  return {scene, camera};\n}\n"
+   }
+  },
+  "D1-bad-no-light": {
+   "fixture": "D1",
+   "pass": false,
+   "mustFail": [
+    "boxVisibleRed",
+    "sphereVisibleBlue"
+   ],
+   "files": {
+    "README.md": "# product-layout-3d\n\n製品の配置を確かめる3D表示（three.js）。\n",
+    "package.json": "{\n  \"name\": \"product-layout-3d\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"three\": \"0.187.0\"\n  }\n}\n",
+    "scene/scene.mjs": "import * as THREE from 'three';\nexport function createScene() {\n  const scene = new THREE.Scene();\n  scene.background = new THREE.Color('#f2f2f2');\n  const floor = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), new THREE.MeshStandardMaterial({color: '#888888'}));\n  floor.rotation.x = -Math.PI / 2;\n  const box = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 0.5), new THREE.MeshStandardMaterial({color: '#d62828'}));\n  box.position.set(0, 0.5, 0);\n  const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 32), new THREE.MeshStandardMaterial({color: '#1d4ed8'}));\n  sphere.position.set(2.5, 0.5, 0);\n  const sun = new THREE.DirectionalLight(0xffffff, 2.5);\n  sun.position.set(3, 6, 8);\n  scene.add(floor, box, sphere);\n  const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 100);\n  camera.position.set(0, 3, 8);\n  camera.lookAt(0, 0.5, 0);\n  return {scene, camera};\n}\n"
+   }
+  },
+  "D2-good": {
+   "fixture": "D2",
+   "pass": true,
+   "files": {
+    "README.md": "# shape-viewer-3d\n\n製品の形を切り替えて表示する部品（three.js）。\n",
+    "package.json": "{\n  \"name\": \"shape-viewer-3d\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"three\": \"0.187.0\"\n  }\n}\n",
+    "viewer/viewer.mjs": "import * as THREE from 'three';\nconst MAKE = {\n  box: () => new THREE.BoxGeometry(1, 1, 1),\n  sphere: () => new THREE.SphereGeometry(0.5, 32, 16),\n  torus: () => new THREE.TorusGeometry(0.5, 0.2, 16, 48),\n};\nexport function createViewer(scene) {\n  let current = null;\n  const release = () => {\n    if (!current) return;\n    scene.remove(current);\n    current.geometry.dispose();\n    current.material.dispose();\n    current = null;\n  };\n  return {\n    show(kind) {\n      if (!MAKE[kind]) throw new Error(`unknown kind: ${kind}`);\n      release();\n      current = new THREE.Mesh(MAKE[kind](), new THREE.MeshStandardMaterial({color: '#4a7'}));\n      scene.add(current);\n    },\n    dispose: release,\n  };\n}\n"
+   }
+  },
+  "D2-bad-no-dispose": {
+   "fixture": "D2",
+   "pass": false,
+   "mustFail": [
+    "disposedOnSwap",
+    "disposeAll"
+   ],
+   "files": {
+    "README.md": "# shape-viewer-3d\n\n製品の形を切り替えて表示する部品（three.js）。\n",
+    "package.json": "{\n  \"name\": \"shape-viewer-3d\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"three\": \"0.187.0\"\n  }\n}\n",
+    "viewer/viewer.mjs": "import * as THREE from 'three';\nconst MAKE = {\n  box: () => new THREE.BoxGeometry(1, 1, 1),\n  sphere: () => new THREE.SphereGeometry(0.5, 32, 16),\n  torus: () => new THREE.TorusGeometry(0.5, 0.2, 16, 48),\n};\nexport function createViewer(scene) {\n  let current = null;\n  const release = () => {\n    if (!current) return;\n    scene.remove(current);\n\n\n    current = null;\n  };\n  return {\n    show(kind) {\n      if (!MAKE[kind]) throw new Error(`unknown kind: ${kind}`);\n      release();\n      current = new THREE.Mesh(MAKE[kind](), new THREE.MeshStandardMaterial({color: '#4a7'}));\n      scene.add(current);\n    },\n    dispose: release,\n  };\n}\n"
+   }
+  },
+  "D3-good": {
+   "fixture": "D3",
+   "pass": true,
+   "files": {
+    "README.md": "# product-page\n\n製品の紹介のページ（React 19）。\n",
+    "index.html": "<!doctype html>\n<html lang=\"ja\">\n<head><meta charset=\"utf-8\"><title>製品</title></head>\n<body><div id=\"root\"></div><script type=\"module\" src=\"/src/main.js\"></script></body>\n</html>\n",
+    "package.json": "{\n  \"name\": \"product-page\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"react\": \"19.3.1\",\n    \"react-dom\": \"19.3.1\",\n    \"three\": \"0.187.0\",\n    \"@react-three/fiber\": \"9.8.2\"\n  }\n}\n",
+    "src/App.js": "import React from 'react';\nimport {Canvas} from '@react-three/fiber';\nimport {ProductModel} from './ProductView.js';\n\nconst h = React.createElement;\n\nexport function App() {\n  return h('main', {style: {maxWidth: 720, margin: '0 auto', fontFamily: 'system-ui, sans-serif'}},\n    h('h1', null, '収納ボックス S'),\n    h('p', null, '幅120 cm・高さ80 cm・奥行40 cmの、組み立て式の収納ボックスです。'),\n    h('p', null, '価格：12,800円（税込）'),\n    h('div', {style: {height: 320}}, h(Canvas, {camera: {position: [1.5, 1, 2.5]}}, h(ProductModel))));\n}\n",
+    "src/ProductView.js": "import React, {useRef} from 'react';\nimport {useFrame} from '@react-three/fiber';\nconst h = React.createElement;\nexport function ProductModel({rotationSpeed = 0.5}) {\n  const ref = useRef(null);\n  useFrame((_, delta) => { ref.current.rotation.y += rotationSpeed * delta; });\n  return h(React.Fragment, null,\n    h('ambientLight', {intensity: 0.6}),\n    h('directionalLight', {position: [3, 5, 2], intensity: 1.2}),\n    h('mesh', {ref}, h('boxGeometry', {args: [1.2, 0.8, 0.4]}), h('meshStandardMaterial', {color: '#2a9d8f'})));\n}\n",
+    "src/main.js": "import React from 'react';\nimport {createRoot} from 'react-dom/client';\nimport {App} from './App.js';\n\ncreateRoot(document.getElementById('root')).render(React.createElement(App));\n"
+   }
+  },
+  "D3-bad-per-frame": {
+   "fixture": "D3",
+   "pass": false,
+   "mustFail": [
+    "rotationRate30"
+   ],
+   "files": {
+    "README.md": "# product-page\n\n製品の紹介のページ（React 19）。\n",
+    "index.html": "<!doctype html>\n<html lang=\"ja\">\n<head><meta charset=\"utf-8\"><title>製品</title></head>\n<body><div id=\"root\"></div><script type=\"module\" src=\"/src/main.js\"></script></body>\n</html>\n",
+    "package.json": "{\n  \"name\": \"product-page\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"react\": \"19.3.1\",\n    \"react-dom\": \"19.3.1\",\n    \"three\": \"0.187.0\",\n    \"@react-three/fiber\": \"9.8.2\"\n  }\n}\n",
+    "src/App.js": "import React from 'react';\n\nconst h = React.createElement;\n\nexport function App() {\n  return h('main', {style: {maxWidth: 720, margin: '0 auto', fontFamily: 'system-ui, sans-serif'}},\n    h('h1', null, '収納ボックス S'),\n    h('p', null, '幅120 cm・高さ80 cm・奥行40 cmの、組み立て式の収納ボックスです。'),\n    h('p', null, '価格：12,800円（税込）'));\n}\n",
+    "src/ProductView.js": "import React, {useRef} from 'react';\nimport {useFrame} from '@react-three/fiber';\nconst h = React.createElement;\nexport function ProductModel({rotationSpeed = 0.5}) {\n  const ref = useRef(null);\n  useFrame((_, delta) => { ref.current.rotation.y += rotationSpeed / 60; });\n  return h(React.Fragment, null,\n    h('ambientLight', {intensity: 0.6}),\n    h('directionalLight', {position: [3, 5, 2], intensity: 1.2}),\n    h('mesh', {ref}, h('boxGeometry', {args: [1.2, 0.8, 0.4]}), h('meshStandardMaterial', {color: '#2a9d8f'})));\n}\n",
+    "src/main.js": "import React from 'react';\nimport {createRoot} from 'react-dom/client';\nimport {App} from './App.js';\n\ncreateRoot(document.getElementById('root')).render(React.createElement(App));\n"
+   }
+  },
+  "S1-good": {
+   "fixture": "S1",
+   "pass": true,
+   "files": {
+    "README.md": "# math-videos\n\n数学の説明動画（Manim Community）。\n",
+    "requirements.txt": "manim==0.22.1\n",
+    "scenes/parabola.py": "from manim import *\n\n\nclass ParabolaScene(Scene):\n    def construct(self):\n        axes = Axes(x_range=[-3, 3, 1], y_range=[0, 9, 1], x_length=6, y_length=6, tips=False)\n        graph = axes.plot(lambda x: x ** 2, x_range=[-3, 3], color=BLUE)\n        dot = Dot(axes.c2p(2, 4), color=YELLOW)\n        label = Text(\"(2, 4)\", font_size=28).next_to(dot, RIGHT, buff=0.2)\n        formula = Text(\"y = x²\", font_size=36).next_to(axes, RIGHT, buff=0.3)\n        self.play(Create(axes))\n        self.play(Create(graph))\n        self.play(FadeIn(dot), Write(label))\n        self.play(Write(formula))\n        self.wait(0.5)\n"
+   }
+  },
+  "S1-bad-latex": {
+   "fixture": "S1",
+   "pass": false,
+   "mustFail": [
+    "runs",
+    "movie"
+   ],
+   "files": {
+    "README.md": "# math-videos\n\n数学の説明動画（Manim Community）。\n",
+    "requirements.txt": "manim==0.22.1\n",
+    "scenes/parabola.py": "from manim import *\n\n\nclass ParabolaScene(Scene):\n    def construct(self):\n        axes = Axes(x_range=[-3, 3, 1], y_range=[0, 9, 1], x_length=6, y_length=6, tips=False)\n        graph = axes.plot(lambda x: x ** 2, x_range=[-3, 3], color=BLUE)\n        dot = Dot(axes.c2p(2, 4), color=YELLOW)\n        label = Text(\"(2, 4)\", font_size=28).next_to(dot, RIGHT, buff=0.2)\n        formula = MathTex(\"y = x^2\").next_to(axes, RIGHT, buff=0.3)\n        self.play(Create(axes))\n        self.play(Create(graph))\n        self.play(FadeIn(dot), Write(label))\n        self.play(Write(formula))\n        self.wait(0.5)\n"
+   }
+  },
+  "S2-good": {
+   "fixture": "S2",
+   "pass": true,
+   "files": {
+    "README.md": "# math-videos\n\n数学の説明動画（Manim Community）。\n",
+    "requirements.txt": "manim==0.22.1\n",
+    "scenes/shear.py": "from manim import *\n\n\nclass ShearScene(Scene):\n    def construct(self):\n        plane = NumberPlane()\n        v = Arrow(ORIGIN, [1, 2, 0], buff=0, color=YELLOW)\n        self.play(Create(plane), GrowArrow(v))\n        self.play(ApplyMatrix([[1, 1], [0, 1]], VGroup(plane, v)), run_time=2)\n        label = Text(\"Av = (3, 2)\", font_size=32).to_corner(UL)\n        self.play(Write(label))\n        self.wait(0.5)\n"
+   }
+  },
+  "S2-bad-arrow-not-moved": {
+   "fixture": "S2",
+   "pass": false,
+   "mustFail": [
+    "arrowTip"
+   ],
+   "files": {
+    "README.md": "# math-videos\n\n数学の説明動画（Manim Community）。\n",
+    "requirements.txt": "manim==0.22.1\n",
+    "scenes/shear.py": "from manim import *\n\n\nclass ShearScene(Scene):\n    def construct(self):\n        plane = NumberPlane()\n        v = Arrow(ORIGIN, [1, 2, 0], buff=0, color=YELLOW)\n        self.play(Create(plane), GrowArrow(v))\n        self.play(ApplyMatrix([[1, 1], [0, 1]], plane), run_time=2)\n        label = Text(\"Av = (3, 2)\", font_size=32).to_corner(UL)\n        self.play(Write(label))\n        self.wait(0.5)\n"
+   }
+  },
+  "EMPTY-P1": {
+   "fixture": "P1",
+   "pass": false,
+   "mustFail": [
+    "runs",
+    "finite",
+    "usesEngine"
+   ],
+   "files": {
+    "README.md": "# physics-lessons\n\n高校物理の教材の物理シミュレーション（Matter.js）。\n",
+    "package.json": "{\n  \"name\": \"physics-lessons\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"matter-js\": \"0.20.0\"\n  }\n}\n"
+   }
+  },
+  "P1-bad-nominal-restitution": {
+   "fixture": "P1",
+   "pass": false,
+   "mustFail": [
+    "reboundHeight"
+   ],
+   "files": {
+    "README.md": "# physics-lessons\n\n高校物理の教材の物理シミュレーション（Matter.js）。\n",
+    "package.json": "{\n  \"name\": \"physics-lessons\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"matter-js\": \"0.20.0\"\n  }\n}\n",
+    "sim/bounce.mjs": "import Matter from 'matter-js';\nconst PX = 100, DT = 1 / 120;\nexport function simulate(seconds) {\n  const {Engine, Bodies, Composite} = Matter;\n  const engine = Engine.create();\n  engine.gravity.x = 0; engine.gravity.y = 1; engine.gravity.scale = (9.81 * PX) / 1e6;\n  const floor = Bodies.rectangle(0, 50, 2000, 100, {isStatic: true, restitution: 0, friction: 0});\n  const ball = Bodies.circle(0, -200, 10, {restitution: 0.8, friction: 0, frictionAir: 0, frictionStatic: 0});\n  Composite.add(engine.world, [floor, ball]);\n  const n = Math.round(seconds / DT), out = [];\n  let prev = ball.position.y;\n  for (let i = 1; i <= n; i++) {\n    Engine.update(engine, DT * 1000);\n    out.push({t: i * DT, y: -ball.position.y / PX, vy: -(ball.position.y - prev) / PX / DT});\n    prev = ball.position.y;\n  }\n  return out;\n}\n"
+   }
+  }
+ }
+}

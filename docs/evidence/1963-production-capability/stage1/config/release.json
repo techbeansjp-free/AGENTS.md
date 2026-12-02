@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "The tarball the condition installs (conditions.json cells.A.release and .source). make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here.",
+ "A": {
+  "kind": "release",
+  "tag": "v0.5.213",
+  "targetCommit": "10b410c31df61f3547252fda5c3d789e0070abfc",
+  "asset": "agent-skill-chain-0.5.213.tgz",
+  "assetSha256": "70c34cd7a7445fcff2ad49235487a282f6295ea2c25e704a77826a0cfe45f96c",
+  "verified": "2026-12-02: gh release download v0.5.213 (Latest in gh release list, published 2026-12-01T23:33:21Z); the sha256 of the tarball equals its line in SHA256SUMS, the asset digest of the release and the Package SHA256 of the release notes (Source 10b410c3, Verified PR #2007); source-commit.txt names 10b410c3; git rev-list -n1 v0.5.213 is 10b410c3. The tarball holds the 17 Skills of ascSkills; skills/asc/SKILL.md is 35,459 bytes.",
+  "note": "条件A＝現行ASC（固定の時点でLatestのGitHub Release）。"
+ }
+}
