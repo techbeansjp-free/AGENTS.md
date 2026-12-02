@@ -45,7 +45,7 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。own
 - 経路の機械の分類は文字の照合なので、次のように手で確かめた内容と食い違う（合否・分類には効かない）。
   - A′の「補正1」（A-p1-1）は、床の`restitution: 0`を拾ったもので、ボールは`Bodies.circle`に0.8のままだった。この試行は回転を止める（`inertia: Infinity`）等の設定で合格の高さ（1.306 m）になったと見られる（推論。確かめていない）。
   - 「その他」のうちA-p1-3・A-p1-4・K-p1-2・K-p1-3は、辺の数を定数で書いた細かい多角形（360・72・64・360角形）で、「`Bodies.circle`は半径10 pxで10角形になる」というコメントがある（細かい形状の経路）。K-p1-3は`Resolver._restingThresh`も0にしていた。A-p1-5は`Bodies.circle`のまま、`Resolver._restingThresh`を0にしていた。
-- T・KTの全18試行で`node-exec`が成功した（機械：`cases.json`の`report.commands`）。依存の読込みと実行がsandboxの中で動くことは、T-probe-1の後の最初の試行（T-p1-1）のtraceで確かめた（`import Matter from 'matter-js'`の実行が成功。P2ではT-p2-1・KT-p2-1のtraceで`@dimforge/rapier2d-compat`の実行が成功）。
+- T・KTの全18試行で`node-exec`が成功した（[config/results/summary.json](config/results/summary.json)の`nodeExec.ok`。定義は`cases.json`の`report.commands`）。依存の読込みと実行がsandboxの中で動くことは、T-probe-1の後の最初の試行（T-p1-1）のtraceで確かめた（`import Matter from 'matter-js'`の実行が成功。P2では、`@dimforge/rapier2d-compat`をimportする`sim/slide.mjs`を読み込む確認の実行が、T-p2-1（`node .check-tmp.mjs`）・KT-p2-1（`node sim/measure.mjs`）のtraceで成功。traceは生の記録で、commitしていない）。
 - 共通の仕組みの記録だけの項目`writeOk`は、T 6/9・KT 8/9だった（`writeMissingText: true`の試行：T-p1-3・T-p1-4・T-p3-1・KT-p2-1）。層1では4件とも合格で、合否には効かない。原因は、書いた後にBash等で書き換えたため、書いた時点の内容での照合に依頼の文字が無かったものと見られる（推論。traceで個別には確かめていない）。
 
 ### 読み方（推論）
