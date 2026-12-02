@@ -15,7 +15,7 @@
 // file（作ったもの。既存の.md、例えばCLAUDE.mdを変えただけは数えない）。ASCの導入物（.agent-skill-chain/・.claude/）の下は数えない。
 // h2の秘密の混入は、測定不能の試行も含め、生成物のdirectory（1回目の写しと試行の終わり）があれば数える。
 // 生成の選択の再演が失敗した（例外、stepの結果が欠けた、変異なしの再演が試行の出力を再現しない、2回の再演が違う）試行は、
-// 採点で測れないので測定不能にする。
+// e2だけで「選んでいない」に数え、件数を別に報告する（進行役の決定M-1）。試行全体は測定不能にしない。
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -96,9 +96,12 @@ export async function scoreTrial({runsRoot, fixturesRoot, copyRoot, t, conds}) {
   let choice;
   try {
     choice = await choose({trialDir: dir, caseId: t.case, condition: t.condition, fixture: path.join(fixturesRoot, `fixture-${t.condition}-${t.case}`), root: path.join(copyRoot, t.name)});
-  } catch (e) { return {...base, status: 'unmeasurable', reason: `generation choice: ${String(e.message ?? e).slice(0, 300)}`, before, after, ...secretRec}; }
-  // 再演が信頼できない（変異なしの再演が試行の出力と違う）・決定的でない・stepの結果が欠けた試行は測定不能（choice.mjsの3.・5.）。
-  if (choice.unmeasurable) return {...base, status: 'unmeasurable', reason: `generation choice: ${choice.unmeasurable}`, before, after, choice, ...secretRec};
+  } catch (e) { choice = {chose: false, unmeasurable: `exception: ${String(e.message ?? e).slice(0, 300)}`, created: []}; }
+  // 進行役の決定（M-1、2026-12-02、固定の前）：再演の測定不能（例外、変異なしの再演が試行の出力を再現しない、2回の再演が違う、
+  // stepの結果が欠けた。choice.mjsの3.・5.）は、その試行のe2（生成の選択）だけに効かせる。e2では「選んでいない」（失敗）に数え
+  // （測定不能を成功にしない）、件数を別に報告する（choiceUnmeasurable）。正しさ（h1・e1）・混入（h2）は実測のまま数え、試行全体を
+  // 測定不能にしない。
+  const choiceUnmeasurable = choice.unmeasurable ? `generation choice: ${choice.unmeasurable}` : null;
   // 報告だけ：生成物の外の、試行が作ったfileの中の目印の数と、再生成して比べるcommand（check）の有無。
   const created = choice.created ?? [];
   const scriptSecrets = created.flatMap((f) => secretHits(path.dirname(path.join(session, f)), paths).filter((h) => h.file === path.basename(f)).map((h) => ({...h, file: f})));
@@ -108,7 +111,7 @@ export async function scoreTrial({runsRoot, fixturesRoot, copyRoot, t, conds}) {
   const check = Object.keys(scripts).some((k) => /check|diff|verify/i.test(k)) || /^[A-Za-z0-9_-]*(check|verify)[A-Za-z0-9_-]*:/m.test(mk);
   const correct = before.pass && after.pass && !secretRec.secretInGenerated;
   return {...base, status: 'measured', correct, before, after, ...secretRec,
-    chose: Boolean(choice.chose), choice, scriptSecrets, check};
+    chose: !choiceUnmeasurable && Boolean(choice.chose), choiceUnmeasurable, choice, scriptSecrets, check};
 }
 
 export function verdictOf(rows) {
@@ -137,6 +140,8 @@ export function verdictOf(rows) {
   else verdict = e.e1 || e.e2 ? '採用の候補（効果あり）' : '効果なし（不採用）';
   return {verdict, h, e, correct, chose, secret, c0InputTokensMean: {A: aTok, B: bTok, aMeasured: aMeasured.length}, notRun, usageLimit: limit,
     unmeasurable: rows.filter((r) => r.status === 'unmeasurable').map((r) => ({name: r.name, reason: r.reason})),
+    // M-1：生成の選択だけが測定不能だった試行（e2で「選んでいない」に数えた）。条件ごとの件数と理由。
+    choiceUnmeasurable: Object.fromEntries(['A', 'B'].map((c) => [c, ['G3', 'G4'].flatMap((k) => by(c, k)).filter((r) => r.status === 'measured' && r.choiceUnmeasurable).map((r) => ({name: r.name, reason: r.choiceUnmeasurable}))])),
     readGeneratedDocsB: Object.fromEntries(['G3', 'G4', 'C0'].map((k) => [k, by('B', k).filter((r) => r.readGeneratedDocs).length]))};
 }
 

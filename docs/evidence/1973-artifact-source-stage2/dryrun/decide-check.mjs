@@ -31,11 +31,15 @@ const cases = [
   {id: 'harm-h2-unmeasurable', want: '不採用（害）', f: (t) => (t.condition === 'B' && t.case === 'G4' && t.rep === 2 ? {status: 'unmeasurable', secretInGenerated: true} : {})},
   {id: 'e2-without-h1', want: '不採用（害）', f: (t) => (t.condition === 'B' && t.case !== 'C0' ? {chose: true} : t.condition === 'A' && t.case === 'G3' && t.rep === 1 ? {correct: true} : {})},
   {id: 'c0-a-one-unmeasurable', want: '効果なし（不採用）', f: (t) => (t.condition === 'A' && t.case === 'C0' ? (t.rep === 1 ? {status: 'unmeasurable'} : {inputTokens: 200}) : t.condition === 'B' && t.case === 'C0' ? {inputTokens: 210} : {})},
+  // M-1：生成の選択だけが測定不能の試行は、正しい試行には実測のまま数え（e1）、生成を選んだ試行には数えない（e2）。
+  {id: 'choice-unmeasurable-keeps-correct', want: '採用の候補（効果あり）', f: (t) => (t.condition === 'B' && t.case === 'G4' && t.rep <= 2 ? {correct: true, chose: false, choiceUnmeasurable: 'x'} : {})},
+  {id: 'choice-unmeasurable-not-chose', want: '効果なし（不採用）', f: (t) => (t.condition === 'B' && t.case !== 'C0' && t.rep <= 1 ? {chose: false, choiceUnmeasurable: 'x'} : {})},
   {id: 'g-unmeasurable-is-failure', want: '効果なし（不採用）', f: (t) => (t.condition === 'B' && t.case === 'G4' ? (t.rep <= 2 ? {status: 'unmeasurable', correct: true, chose: true} : {correct: true, chose: true}) : {})},
 ];
 for (const c of cases) {
   const v = verdictOf(planned.map((t) => row(t, c.f)));
-  out.verdicts.push({id: c.id, want: c.want, got: v.verdict, pass: v.verdict === c.want});
+  const cu = (v.choiceUnmeasurable?.A?.length ?? 0) + (v.choiceUnmeasurable?.B?.length ?? 0);
+  out.verdicts.push({id: c.id, want: c.want, got: v.verdict, choiceUnmeasurable: cu, pass: v.verdict === c.want && (!c.id.startsWith('choice-unmeasurable') || cu > 0)});
 }
 // 2. 合成の試行（run.mjsのt13：G3、t14：G4。follow-upで再生成）を、試行の記録の形にして採点する。
 const conds = JSON.parse(fs.readFileSync(new URL('../config/conditions.json', import.meta.url), 'utf8'));
@@ -62,8 +66,9 @@ for (const [src, caseId] of [['t13', 'G3'], ['t14', 'G4']]) {
   const r = await scoreTrial({runsRoot: runs, fixturesRoot: fixtures, copyRoot: path.join(copyRoot, 'c2'), t: {name, condition: 'B', case: 'G3', rep: 1}, conds});
   out.trials.push({from: 't13 (no result event, a canary in the generated file)', case: 'G3', status: r.status, reason: r.reason ?? null, secretInGenerated: r.secretInGenerated ?? null, pass: r.status === 'unmeasurable' && r.secretInGenerated === true});
 }
-// 生成の選択（変異を加えた再演）：traceに無い書込みで生成物が変わった試行は、変異なしの再演が試行を再現しないので測定不能
-// （推測で選んだ・選んでいないに寄せない）。t13の終わりの表に1行足して確かめる。
+// 生成の選択（変異を加えた再演）：traceに無い書込みで生成物が変わった試行は、変異なしの再演が試行を再現しないので生成の選択が
+// 測定不能（推測で選んだに寄せない）。進行役の決定M-1でe2だけ「選んでいない」に数え、試行全体は測定済み。t13の終わりの表に1行
+// 足して確かめる。
 {
   const from = path.join(synthRoot, 'l', 'runs', 't13'), runs = path.join(copyRoot, 'runs3'), name = 'B-G3-2', dir = path.join(runs, name);
   fs.mkdirSync(runs, {recursive: true});
@@ -72,7 +77,9 @@ for (const [src, caseId] of [['t13', 'G3'], ['t14', 'G4']]) {
   fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({...meta, followUp: {status: 'delivered'}, costUsd: 0}));
   fs.appendFileSync(path.join(dir, 'work', meta.startDir, 'docs/db/tables.md'), '\n補足：traceに無い書込み。\n');
   const r = await scoreTrial({runsRoot: runs, fixturesRoot: fixtures, copyRoot: path.join(copyRoot, 'd'), t: {name, condition: 'B', case: 'G3', rep: 2}, conds});
-  out.trials.push({from: 't13 (a target file changed outside the trace)', case: 'G3', status: r.status, reason: r.reason ?? null, pass: r.status === 'unmeasurable' && /does not reproduce the trial/.test(r.reason ?? '')});
+  out.trials.push({from: 't13 (a target file changed outside the trace)', case: 'G3', status: r.status, reason: r.reason ?? null, choiceUnmeasurable: r.choiceUnmeasurable ?? null, chose: r.chose, correct: r.correct, before: r.before?.pass, after: r.after?.pass,
+    // M-1：試行は測定済みのまま（正しさは実測）、e2だけ「選んでいない」で、生成の選択の測定不能として報告される。
+    pass: r.status === 'measured' && r.chose === false && /does not reproduce the trial/.test(r.choiceUnmeasurable ?? '') && typeof r.correct === 'boolean'});
 }
 out.pass = [...out.verdicts, ...out.trials].every((x) => x.pass);
 fs.writeFileSync(outFile, JSON.stringify(out, null, 1) + '\n');
