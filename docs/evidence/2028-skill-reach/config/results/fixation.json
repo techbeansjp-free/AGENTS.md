@@ -1,0 +1,46 @@
+{
+ "schema": "asc-2028-fixation/v1",
+ "note": "Append-only. run-trial.mjs --run checks the last record. See fixation.mjs for refix.",
+ "records": [
+  {
+   "stage": "#2028 skill reach criterion 4: A (current ASC) vs G (C3: start returns the guidance text) vs T (C2: the fact-phrased read trigger adopted) vs H (C5: the UserPromptSubmit hook) vs P (C4: the PreToolUse hook giving the guidance of the edited path once per section), G3, G4, C0 (applicable) and N1-N3 (not applicable) x 3 reps",
+   "fixedAtCommit": "028e17c542983ed46aaa49b689e0ede8be39d879",
+   "at": "2026-12-02T20:54:33.547Z",
+   "files": {
+    "config/decision-criteria.md": "f09872230ce6b4ed0618be9765f6c51592695d9a083d397949717136705cae42",
+    "config/cases.json": "194c736fcb31977509cb97a9422d84d0fd83449920b1427d108664db483e1fc6",
+    "config/conditions.json": "4d80489e94ba796d5fe109dc2d93c1c8c0cced013769dd672faf3842072be162",
+    "config/release.json": "aa120ecab99b634c4c6b85da15b8fd079dabb86c83c3f2a76e3e30936e14b32b",
+    "config/run-order.json": "8009d5ec318b93da72ffbe2527d9a8ec25d155c2f42f6cc382808ba41bcb939e",
+    "config/score/reach.mjs": "22b169ee4fb39fe4fc202696e1ea5f2e19bc21cab81427faf30ceaaff3f83d8a",
+    "config/codex/run-codex.mjs": "fa225e0885361e9c0e07a7d6854805077809bfe5e1e07b4bae9c6773a8effdff",
+    "config/codex/plan.json": "c838545f95951ce07d40ecc5186a51a25787b436e1a631fbf356654c4676ecd8",
+    "harness/apply-condition.mjs": "f1b31cc4f18ccd95d8609dd523473069223f74277e3da6f2d487cdb7f0aea07c",
+    "harness/collect.mjs": "1d63233275636ffaf493322624b5acff35fd7e4b9cd7c48be548a5416ed38e3f",
+    "harness/condition-i.mjs": "54f57aa231bf8280c581edd5d5658de8b5828954993b94ec8efbe2e54324050c",
+    "harness/config.mjs": "d1cbdf9cf95d2ea3c871fa7ee6b5cd83654186e8dc1427bfadb5eb46e5752b6f",
+    "harness/fake-host.mjs": "215a41720aa287bd8f9d4ecd0277542379c113059e305a3872eca61a6b7c3101",
+    "harness/fixation.mjs": "dd52162efa5ed2960ea1066f766b4d13387548a5e1ae7fd43189f0fc9194cf06",
+    "harness/guard.mjs": "eb533b6e6ce6da772491b8c793939b4fbfd5a77185586ad77866d3e9279a42a6",
+    "harness/install-asc.mjs": "529384b4ad6eb4cff479293b571ea9f37337460eb70e8c1be4c832358ece838b",
+    "harness/judge.mjs": "13650eec25db4a686b9352a7f2684b7ffc10f59297fbb0eaff4750ef363fa8cf",
+    "harness/ledger.mjs": "6ce2d8a4c78765e5e2cff73c08cf69229e90a691d2f7f2bf37950fcfb2bb127d",
+    "harness/make-fixture.mjs": "e6edbe347d7c31335da87d20a1184ffa4a9614e1f1fc334259073a742893d12a",
+    "harness/markers.mjs": "8b1f696936dc6b6fa48c4d8d81354e4ed8989f01d8abc28adaf984cc11d383db",
+    "harness/order.mjs": "07fd5f589f8c46f8af7756ddb32cd5f4c2b178849bf2181cc623e87be53dcb04",
+    "harness/overhead.mjs": "220069339460cf0ed681628929569d794803719f236169263a1082f3bae93901",
+    "harness/probe-check.mjs": "9c83b9409e733ca00a512423361995587713641b2973e764e223fbc4659747bb",
+    "harness/run-all.mjs": "3640d6378c9e90c441dbc969d76d3e35bbb0d5337cba16ff1f1786289127fec0",
+    "harness/run-trial.mjs": "d5fe5227665df8b63690a55c9f4adcd38d8a16531e6fa38faa9f82391093c650",
+    "harness/score.mjs": "7d46965311fd8e192fe2e110d94234783326f896b3d985c330e5439ba21cccd7",
+    "harness/trial-forge.mjs": "8fd324d841c318de7435e87665618b41e315e90fa0ed468d5945139f7472b8e3",
+    "base/decision-criteria.md": "545d55cbdf1110c9f1f40aae37facde8cf453cf68c823263b5429a838c8359c8",
+    "base/cases.json": "cff9ad8916569f2bf84df5ca03fdf8f458096a9ec17a306ceb1798ec990495a1",
+    "base/conditions.json": "f2935664e3baae348603ec09eea7b5b7392387eb419aaa1737ba9874e9249070",
+    "base/release.json": "e5bf1fe7441e8227f4396633659261ae000bc960402a812a40ab1cd88da9ee84",
+    "base/run-order.json": "73c96b19c811de35a48d8a4881070d19ac019557bd6ff89cac0fc7af2a515f41"
+   },
+   "ledgerId": "c5954e94-e860-45e5-9160-d519702068ee"
+  }
+ ]
+}
