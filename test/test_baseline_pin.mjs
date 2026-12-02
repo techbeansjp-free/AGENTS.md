@@ -1,7 +1,7 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import crypto from 'node:crypto';import zlib from 'node:zlib';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {baselinePin,defaultCommand,parseArgs,parseSums,render,tarEntry} from '../docs/evidence/shared-harness/baseline-pin.mjs';
+import {baselinePin,defaultCommand,parseArgs,parseSums,render,repoOfUrl,tarEntry} from '../docs/evidence/shared-harness/baseline-pin.mjs';
 const script=fileURLToPath(new URL('../docs/evidence/shared-harness/baseline-pin.mjs',import.meta.url));
 // #2003 K3: the baseline pin against a real Git repository and a fake gh (API and release download) and Host CLI.
 // Each failing test changes one fact of a consistent world.
@@ -42,7 +42,7 @@ function deps(w,log=[]){
   log.push(args);const route=args[1];
   if(w.fail?.(route))return w.fail(route);
   if(route===`repos/${REPO}/branches/main`)return ok({commit:{sha:w.remoteBase}});
-  if(route===`repos/${REPO}/releases/latest`)return ok({tag_name:w.tag,published_at:'2026-12-01T00:00:00Z',draft:false,prerelease:false,
+  if(route===`repos/${REPO}/releases/latest`||route===`repos/${REPO}/releases/tags/${w.tag}`)return ok({tag_name:w.tag,published_at:'2026-12-01T00:00:00Z',draft:false,prerelease:false,
    assets:Object.entries(w.assets).map(([name,body])=>({name,size:body.length,digest:w.digest[name]??`sha256:${sha(body)}`}))});
   if(route===`repos/${REPO}/commits/refs/tags/${w.tag}`)return ok({sha:w.tagCommit});
   let m=/^repos\/o\/r\/issues\/(\d+)$/.exec(route);if(m)return w.issues[m[1]]?ok(w.issues[m[1]]):missing;
@@ -123,6 +123,19 @@ test('fails on a missing remote-tracking base and on a remote that is not on Git
  assert.equal(r.passed,false);assert.ok(r.failures.some(x=>x.item==='base'),reasons(r));assert.equal(r.base,null);
  ({r}=run((w,f)=>f.git('remote','set-url','origin','/srv/r.git')));
  assert.equal(r.passed,false);assert.match(r.failures[0].reason,/not a GitHub repository/);assert.equal(r.release,null);
+});
+
+test('a release named with --release is labelled as such, not as the latest',()=>{
+ const {r}=run(()=>{},{release:'v0.5.9'});
+ assert.equal(r.passed,true,reasons(r));assert.equal(r.release.latest,false);
+ assert.match(render(r),/\| 指定したrelease \| `v0.5.9`/);assert.doesNotMatch(render(r),/最新release/);
+ const {r:missing}=run((w)=>{w.fail=x=>x.includes('releases/tags/')?{status:1,stdout:'',stderr:'Not Found'}:null;},{release:'v0.5.9'});
+ assert.equal(missing.passed,false);assert.match(render(missing),/\| 指定したrelease \| （読めない） \|/);
+});
+
+test('the remote host must be exactly github.com',()=>{
+ for(const ok of ['https://github.com/o/r.git','https://github.com/o/r','https://x-access-token@github.com/o/r.git','git@github.com:o/r.git','ssh://git@github.com/o/r.git'])assert.equal(repoOfUrl(ok),'o/r',ok);
+ for(const bad of ['https://notgithub.com/o/r.git','git@notgithub.com:o/r.git','https://github.com.evil.test/o/r','https://evil.test/github.com/o/r','/srv/github.com/o/r.git','https://github.com/o/r/x'])assert.equal(repoOfUrl(bad),null,bad);
 });
 
 test('helpers: SHA256SUMS lines, tar entries and arguments',()=>{

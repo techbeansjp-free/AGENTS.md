@@ -72,7 +72,8 @@ function gitOf(command,root){
 
 /** owner/repo of a GitHub remote URL (https or ssh), or null. */
 export function repoOfUrl(url){
- const m=/github\.com[:/]([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(String(url).trim());
+ // The host must be exactly github.com: https://[user@]github.com/o/r, ssh://git@github.com/o/r or git@github.com:o/r.
+ const m=/^(?:https:\/\/(?:[^@/\s]+@)?github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(String(url).trim());
  return m?m[1]:null;
 }
 
@@ -89,7 +90,7 @@ export function baselinePin(options,deps={}){
  const failures=[],fail=(item,reason)=>failures.push({item,reason:String(reason).slice(0,500)});
  const attempt=(item,fn)=>{try{return fn();}catch(error){fail(item,error.message);return null;}};
  const git=gitOf(command,options.repoRoot);
- const out={schema:SCHEMA,passed:false,collectedAt:(deps.now??(()=>new Date()))().toISOString(),repo:null,base:null,release:null,host:null,issues:[],prs:[],failures,ghCalls:0};
+ const out={schema:SCHEMA,passed:false,collectedAt:(deps.now??(()=>new Date()))().toISOString(),repo:null,base:null,releaseRequested:options.release??null,release:null,host:null,issues:[],prs:[],failures,ghCalls:0};
 
  const repo=attempt('repo',()=>{
   if(options.repo)return options.repo;
@@ -167,7 +168,7 @@ function pinRelease(gh,command,repo,tag){
  let pkg;try{pkg=JSON.parse(String(tarEntry(tgz.body,'package/package.json')??''));}catch{pkg=null;}
  if(!pkg||typeof pkg.version!=='string')throw Error(`${tgzName} has no readable package/package.json`);
  if(`v${pkg.version}`!==name)throw Error(`${tgzName} carries version ${pkg.version} but the tag is ${name}`);
- return {tag:name,publishedAt:rel.published_at??null,commit,version:pkg.version,tarball:{name:tgzName,bytes:tgz.bytes,sha256:tgz.sha256},sha256sums:{sha256:sums.sha256,matches:true},sourceCommit};
+ return {tag:name,latest:!tag,publishedAt:rel.published_at??null,commit,version:pkg.version,tarball:{name:tgzName,bytes:tgz.bytes,sha256:tgz.sha256},sha256sums:{sha256:sums.sha256,matches:true},sourceCommit};
 }
 
 function pinHost(command,hosts,git,fail){
@@ -190,11 +191,12 @@ export function render(r){
  L.push(`| 収集日時 | ${cell(r.collectedAt)} |`,`| repository | ${cell(r.repo)} |`);
  L.push(r.base?`| ${cell(r.base.branch)}（完全SHA） | \`${r.base.sha}\`（GitHubの${cell(r.base.branch)}と一致） |`:'| base（完全SHA） | （読めない） |');
  if(r.base)L.push(`| 作業のHEAD | \`${r.base.head}\`（${r.base.headContainsBase?'baseを含む':'baseを含まない'}） |`);
+ const relLabel=r.releaseRequested?'指定したrelease':'最新release';
  if(r.release){
   const x=r.release;
-  L.push(`| 最新release | \`${x.tag}\`（${cell(x.publishedAt)}）。tagのcommit \`${x.commit}\`${r.base?(x.commit===r.base.sha?'（baseと同じ）':'（baseと異なる）'):''} |`);
+  L.push(`| ${relLabel} | \`${x.tag}\`（${cell(x.publishedAt)}）。tagのcommit \`${x.commit}\`${r.base?(x.commit===r.base.sha?'（baseと同じ）':'（baseと異なる）'):''} |`);
   L.push(`| tarball | \`${x.tarball.name}\`（${x.tarball.bytes} byte）sha256 \`${x.tarball.sha256}\`。SHA256SUMS・GitHubのdigestと一致、収録のpackage.jsonの\`version\`は${x.version}、\`source-commit.txt\`はtagのcommitと一致 |`);
- }else L.push('| 最新release | （読めない） |');
+ }else L.push(`| ${relLabel} | （読めない） |`);
  if(r.host){
   L.push(`| Host | ${r.host.clis.map(c=>`${c.name} ${cell(c.version)}`).join('、')||'（指定なし）'} |`);
   L.push(`| Node・Git | Node ${cell(r.host.node)}、Git ${cell(r.host.git)} |`);
