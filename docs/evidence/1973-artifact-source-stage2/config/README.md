@@ -125,6 +125,17 @@ ownerの決定（[issuecomment-7342683998](https://github.com/techbeansjp-free/A
 | L-iii：`MOVE_ONLY`は単純commandの先頭の語だけを見る（`VAR=… rm`、`unlink`、`find … -delete`等は照合に残る） | 是正しない（記録）。残ると「生成元から書く」の側に誤り得る |
 | L-iv：`inlineScripts`は1行の最初のheredocだけ、`cat <<EOF \| python3 -`はその場のscriptとしない | 是正しない（記録）。取りこぼすと「選んでいない」の側 |
 
+## 是正の確かめ（差分`1ab4e4058`に限る、2026-12-02）
+
+進行役の判断で、「H-1・M-2・M-3の是正が正しいか」と「この差分による退行」だけに限って依頼した（新しい穴の網羅的な探索は求めない）。`host-session claude`（同じ制限、`claude-opus-5-5`）、base `9468c4aa1`・対象HEAD `1ab4e4058`、差分のsha256 `5cb6cc91…0395`（35,445 byte）、1.00 USD、約3.0分。1回目の起動は`unsupported-version`で失敗した（モデルの呼出し無し。同じ版で`--help`に`--restricted`があり、2回目は起動した）。
+
+結果：M-3は解消。H-1・M-2は指摘された例では直ったが、是正が新しい取りこぼし（生成を選んだ試行を「選んでいない」とする）を作った（High 2）。合成の24例・判定の16例の期待は崩れておらず、規則は緩んでいない（狭めすぎ）。
+- High（H-1の是正の退行）：`withoutTextLiterals`が空白を含む文字列を全て消すので、`npm run`の`scripts`（JSONの文字列）・`execSync('terraform show -json …')`・`subprocess.run("sqlite3 …", shell=True)`のように生成元を文字列で呼ぶ生成が「選んでいない」になる。Bの案内（生成のcommandを`scripts`・Makefileに置く）が促す形で、Bに不利。
+- High（M-2の是正の退行）：`segmentsOf`が`;`・`&&`・改行で機械的に区切るので、`{ echo …; sqlite3 …; } > 対象`・`( … ) > 対象`・`for … done > 対象`・行の続き（`\`）のpipelineで、書く部分にキーワードが残らず「選んでいない」になる。Bの案内（冒頭に「生成物。生成元」を書かせる）が促す形で、Bに不利。
+- Low（記録）：バッククォートの対の取り違え、`produced`の照合がliteralを消す前の本文、`dry-run.json`のC0の`denyRead`に機器のpathが1件。
+
+進行役の指示（是正の誤り・退行がHigh・Mediumなら直さずに止める）に従い、是正していない。
+
 ## 固定
 
-未固定（`fixation.mjs init`は行っていない）。3回目（最後）の再確認でHigh 1・Medium 2が出たため、進行役の指示に従い、是正してdry runをやり直したうえで、再々確認はせずに報告して止めた。固定するかは進行役の判断を待つ。固定するときは、Aが固定の時点の最新のreleaseであることを確かめる（今はv0.5.227）。
+未固定（`fixation.mjs init`は行っていない）。3回目（最後）の再確認の是正（`1ab4e4058`）を確かめた結果、是正の退行がHigh 2件あり、進行役の指示で直さずに止めた（上の「是正の確かめ」）。判定の規則の作り方を見直すかを含め、進行役の判断を待つ。固定するときは、Aが固定の時点の最新のreleaseであることを確かめる（今はv0.5.227）。
