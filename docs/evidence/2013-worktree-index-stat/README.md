@@ -11,7 +11,9 @@
 
 - 推論の原因（#1957）：`read-tree`で作るindexにはstat情報が無い（ctime・mtimeが0）。最初の`git status`は全fileを読み直してhashし、indexを書き直す。通常の`git worktree add`はcheckoutの時にstat情報を書くので速い。
 - 修正は、その最初の`git status`が行う読み直しとhashを、作成の中で1回行うものである。違いは1点で、filter driverを動かさない。設定にある全driverの`clean`・`smudge`・`process`を空、`required`を`false`にして実行する（`GIT_CONFIG_COUNT`等の環境変数で渡すので、`=`や`.`を含むdriver名も1つのkeyのまま渡る）。書き出したfileはblobそのものなので、filterを通さずにhashすればblobと一致し、stat情報が書かれる。
-- 出力：`worktree-create`のJSONに`indexStat`を加えた（後方互換の追加）。書けたら`refreshed`、失敗したら`skipped`と`indexStatReason`（Gitの操作名と失敗の種類だけ。stderrは含めない）。`v05/USAGE.md`に説明を加えた。
+- 出力：`worktree-create`のJSONに`indexStat`を加えた（後方互換の追加）。書けたら`refreshed`、失敗したら`skipped`と`indexStatReason`（失敗したGitのcommand（`config`か`update-index`）と失敗の種類だけ。stderrは含めない）。`v05/USAGE.md`に説明を加えた。
+- 従来との違い（独立レビューのL2）：filterを通さずにhashするので、利用者の`clean` filterが冪等でない（blobを通すと内容が変わる）fileも、変更されるまでcleanと表示される。従来は最初の`git status`がmodifiedと示し得た。fileのbyteはどちらもblobと同じで、commit・差分の正しさは変わらない。LFSのような冪等なfilterでは差は出ない。
+- テストの重複（独立レビューのL3）：追加のfilterのテストは、既存の`does not execute source filters`（作成中のsmudge）と対象の段階が違う（refreshの中のclean・process・hook）ため、別に残す。CLIのテスト（`never repurposes branches`）の`indexStat`の検査は、出力JSONに項目が出ることを確かめる唯一の箇所なので残す。filterのテストはWindowsではshellのmarkerを使えずskipする。Windowsでの無効化はCIでも確かめていない（未確認）。
 - 確認済み（このmachine、Git 2.50.1（Apple Git-155）、テストの小さなrepository）：indexと同じ秒に書いたfileは、stat情報があっても次の`git diff-files`で内容を読み直された（「racily clean」の判定が秒の単位で働く）。このためテストは`git diff-files`ではなく`ls-files --debug`のstat情報とfileの`lstat`を比べる。
 - 推論・未確認：作成の最後の約1秒に書いたfileは、修正後も最初の`git status`で読み直される。通常の`git worktree add`（A2）でも同じなので、範囲の比較への影響は小さいと見込む。測定で確かめられれば「4. 結果」に書く。
 
@@ -89,11 +91,11 @@ node measure.mjs run "$T/result.jsonl" 5 8 "$T/asc-base" <この作業worktree> 
 
 ### 基準の判定
 
-- 基準1（原因）：**確認済み。** Aの最初の`git status`は、2回目より遅い（real 0.62〜0.74秒と0.09〜0.11秒、synth 1.69〜1.88秒と0.07〜0.08秒）。stat情報を書く点だけが違うFでは、最初の`git status`が2回目と同じ速さになった（real 0.11〜0.19秒、synth 0.08秒）。
+- 基準1（原因）：**確認済み。** Aの最初の`git status`は、2回目より遅い（real 0.62〜0.74秒と0.09〜0.11秒、synth 1.69〜1.88秒と0.07〜0.08秒）。stat情報を書く点だけが違うFでは、最初の`git status`が2回目と同じ速さになった（real 0.11〜0.19秒、synth 0.08秒）。計画の判定（「FがA2と同程度」）に加えて、2回目の`git status`とも比べた。FがA2より速い側に外れたため、A2とだけ比べると「同程度」と言えないからである（独立レビューのL4）。
 - 基準2の前半（最初の`git status`がA2と同程度）：**A2以下。ただし範囲は重ならない。** Fの範囲（real 0.11〜0.19秒、synth 0.08秒）は、A2の範囲（real 0.22〜0.43秒、synth 0.12〜0.27秒）より下にある。「範囲が重なる」の文言には当たらないが、Fの方が速い側に外れている。
   - 推論：A2が遅い理由は、checkoutの最後に書いたfileが、indexと同じ秒の「racily clean」として読み直されるためと考える。2回目はA2も0.09〜0.25秒だった。
 - 基準2の後半（作成＋最初の`git status`の中央値が、Aより長くならない）：
-  - synthは満たす（7.25秒と7.38秒）。
+  - synthは満たす（7.25秒と7.38秒）。ただし差（0.13秒）はrealと同じ大きさで、5回では区別できない（独立レビューのL4）。
   - **realは満たさない。** 0.13秒（約4%）長い（3.35秒と3.22秒）。範囲は重なる（Fは3.24〜3.69秒、Aは3.10〜3.75秒）。
   - 理由（確認済み）：Fは、最初の`git status`が行っていたhashを作成の中へ移したものである。作成が延びた分（中央値で、real +0.65秒、synth +1.67秒）は、Aの最初の`git status`の費用（real 0.65秒、synth 1.74秒）とほぼ同じだった。補助の確認でも、手段による費用の差は見られなかった。
   - このため、realの0.13秒の差は、移した費用と測定の揺れの範囲と考える（推論）。5回で区別できる差ではない。
@@ -103,3 +105,4 @@ node measure.mjs run "$T/result.jsonl" 5 8 "$T/asc-base" <この作業worktree> 
 - 基準2の後半は、realで中央値が0.13秒上回った。
 - 前半は、FがA2より速い側に範囲が外れた。
 - 修正を採るか、基準の文言をどう読むかは、進行役・ownerが判断する。
+- 判断が済むまで、PRは閉じるkeywordを付けずに`Relates to #2013`とする（独立レビューのM1）。

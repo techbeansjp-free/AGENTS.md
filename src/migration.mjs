@@ -352,9 +352,12 @@ export function assertCreatedLinksStayInside(root,targets){
  * command from the configuration runs; hooks and fsmonitor are already off in gitOutput. update-index only writes
  * the index, never a file of the worktree. The index of read-tree stays correct without the stat data, so a failure
  * (for example a timeout on a very large repository) leaves the worktree as before this step instead of failing it,
- * and is reported as indexStat "skipped" with the reason, which names the Git operation and how it failed only.
+ * and is reported as indexStat "skipped" with the reason: the Git command (config or update-index) and how it failed.
+ * Git's stderr is left out, as everywhere in gitOutput. A clean filter that would change a blob is not consulted, so
+ * such a file shows as clean until it changes (the blob bytes are on disk either way).
  */
 function refreshIndexStat(destination){
+ let step='config';
  try{
   const names=new Set();
   for(const key of git(destination,'config','--list','--name-only','-z').toString().split('\0')){
@@ -362,11 +365,11 @@ function refreshIndexStat(destination){
   }
   const config={};
   for(const name of names)Object.assign(config,{[`filter.${name}.clean`]:'',[`filter.${name}.smudge`]:'',[`filter.${name}.process`]:'',[`filter.${name}.required`]:'false'});
-  gitOutput(destination,['update-index','-q','--refresh'],'ignore',undefined,config);
+  step='update-index';gitOutput(destination,['update-index','-q','--refresh'],'ignore',undefined,config);
   return {indexStat:'refreshed'};
  }catch(error){
   // The first git status then hashes the files, as before #2013.
-  return {indexStat:'skipped',indexStatReason:`${error?.message??error}; the first git status reads every file once`};
+  return {indexStat:'skipped',indexStatReason:`git ${step}: ${error?.message??error}; the first git status reads every file once`};
  }
 }
 

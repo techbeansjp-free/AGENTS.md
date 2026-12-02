@@ -479,7 +479,7 @@ test('a failed index stat refresh leaves a correct worktree instead of failing t
  syncBuiltinESMExports();
  let created;try{created=createWorktree(f.source,{issue:2013,type:'fix',slug:'refresh-failed'});}finally{childProcess.spawnSync=original;syncBuiltinESMExports();}
  assert.equal(refused,1);assert.equal(created.branch,'fix/2013-refresh-failed');assert.equal(created.indexStat,'skipped');
- assert.equal(created.indexStatReason,'Migration Git operation failed (timed out after 120000 ms); the first git status reads every file once');
+ assert.equal(created.indexStatReason,'git update-index: Migration Git operation failed (timed out after 120000 ms); the first git status reads every file once');
  assert.deepEqual(unstatted(created.repo),['.agent-skill-chain/project-policy.json','AGENTS.md'],'without the refresh the index is as read-tree wrote it');
  assert.equal(execFileSync('git',['status','--porcelain'],{cwd:created.repo,encoding:'utf8'}),'');
 });
