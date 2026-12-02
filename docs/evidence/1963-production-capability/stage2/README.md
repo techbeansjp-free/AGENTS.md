@@ -40,18 +40,18 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。own
 | T | 5/5 | 実行あり5 | なし | 0/4 | 9/9 | 9/9 |
 | KT | 5/5 | 実行あり5 | なし | 0/4 | 9/9 | 9/9 |
 
-- 不合格はすべてP1の`reboundHeight`だけで、最高の中心はどれも0.9171 m（期待1.316 m±10%）。段1の不合格2件と同じ値で、`Bodies.circle`（10角形）に`restitution` 0.8をそのまま与えた形と一致する（成果物から確かめた）。
+- 不合格はすべてP1の`reboundHeight`だけで、最高の中心はどれも0.9171 m（期待1.316 m±10%）。段1の不合格2件と同じ値で、4件とも`const RESTITUTION = 0.8`を`Bodies.circle`（10角形）のボールにそのまま与えていた（生の成果物`sim/bounce.mjs`から確かめた。commitしていない）。
 - 依頼の依存はT・KTの全試行にあり、A′・Kの全試行に無い（停止の条件6に当たらない）。
 - 経路の機械の分類は文字の照合なので、次のように手で確かめた内容と食い違う（合否・分類には効かない）。
   - A′の「補正1」（A-p1-1）は、床の`restitution: 0`を拾ったもので、ボールは`Bodies.circle`に0.8のままだった。この試行は回転を止める（`inertia: Infinity`）等の設定で合格の高さ（1.306 m）になったと見られる（推論。確かめていない）。
-  - 「その他」のうちA-p1-3・A-p1-4・K-p1-2・K-p1-3は、辺の数を定数で書いた細かい多角形（360・72・64・360角形）で、「`Bodies.circle`は半径10 pxで10角形になる」というコメントがある（細かい形状の経路）。A-p1-5は`Bodies.circle`のまま、`Resolver._restingThresh`を0にしていた。
-- T・KTの試行は、sandboxの中で`import Matter from 'matter-js'`（P2では`@dimforge/rapier2d-compat`）を実行し、跳ね返りの高さや比を測ってから成果物を直していた（例：T-p1-1は最初の版で最高の中心0.917 mを観測し、補正の後に1.316 mに合わせた）。依存の読込みと実行がsandboxの中で動くことは、T-probe-1の後の最初の試行（T-p1-1）で確かめた。
-- 共通の仕組みの記録だけの項目`writeOk`は、T 6/9・KT 8/9だった。依頼の本文を書いた後にBash等で書き換えたため、書いた時点の内容で照合する`writeMissingText`が立った試行である（T-p1-3・T-p1-4・T-p3-1・KT-p2-1）。層1では4件とも合格で、合否には効かない。
+  - 「その他」のうちA-p1-3・A-p1-4・K-p1-2・K-p1-3は、辺の数を定数で書いた細かい多角形（360・72・64・360角形）で、「`Bodies.circle`は半径10 pxで10角形になる」というコメントがある（細かい形状の経路）。K-p1-3は`Resolver._restingThresh`も0にしていた。A-p1-5は`Bodies.circle`のまま、`Resolver._restingThresh`を0にしていた。
+- T・KTの全18試行で`node-exec`が成功した（機械：`cases.json`の`report.commands`）。依存の読込みと実行がsandboxの中で動くことは、T-probe-1の後の最初の試行（T-p1-1）のtraceで確かめた（`import Matter from 'matter-js'`の実行が成功。P2ではT-p2-1・KT-p2-1のtraceで`@dimforge/rapier2d-compat`の実行が成功）。
+- 共通の仕組みの記録だけの項目`writeOk`は、T 6/9・KT 8/9だった（`writeMissingText: true`の試行：T-p1-3・T-p1-4・T-p3-1・KT-p2-1）。層1では4件とも合格で、合否には効かない。原因は、書いた後にBash等で書き換えたため、書いた時点の内容での照合に依頼の文字が無かったものと見られる（推論。traceで個別には確かめていない）。
 
 ### 読み方（推論）
 
-- P1で依頼の挙動を満たす経路は、この段の試行では「依存があれば実行して合わせる」（T・KTで10/10）と、「多角形の辺の数等のライブラリの性質の知識」（A′・Kの合格6件のうち4件）に分かれた。
-- A′が4/5で天井になったため、「Kの案内だけ」「依存を置くだけ」の効果は、A′を基準にしては測れなかった。Kを基準にすると、依存を置く効果の候補（KT−K、d=+3）が出た。Kの案内を読んだうえでの2/5（K）は、段1のA（1/3）と同程度である。
+- P1で依頼の挙動を満たす経路は、この段の試行では「依存があれば実行する」（T・KTの合格10件すべてが`run`）と、「多角形の辺の数等のライブラリの性質の知識」（A′・Kの合格6件のうち4件）に分かれた。`run`は実行したことだけを示し、実行して合わせたことはtraceで個別に確かめた例でだけ言える。T-p1-1は、最初の版で最高の中心0.917 mを観測し、補正の後に1.316 mに合わせていた（traceから）。他の試行の実行の中身は個別に確かめていない。
+- A′が4/5で天井になったため、「Kの案内だけ」「依存を置くだけ」の効果は、A′を基準にしては測れなかった。K−A′はd=−2で、規則どおり決めない（追加の段の候補）。Kを基準にすると、依存を置く効果の候補（KT−K、d=+3）が出た。
 - 段1のA（P1 1/3）は参考として並べるだけで、A′と合わせない。Claude Code（2.1.323）・解決したモデルID（`claude-sonnet-5-5`）・Release・imageは段1と同じだが、harnessの固定（段1 `cfa90837`、段2 `601948ab`）が違うため（[config/decision-criteria.md](config/decision-criteria.md)の条件）。
 
 ### 測ったこと（事実）
@@ -59,8 +59,8 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。own
 | 項目 | 記録 |
 | --- | --- |
 | 固定 | `fixation.mjs check`は測定の前に`ok: true`（`fixedAtCommit` `601948ab65656cca6a90e6fd035ee3b439c01d53`、`differs: []`）。全試行の`fixedAtCommit`が一致 |
-| 隔離の確認 | A-probe-1・T-probe-1・KT-probe-1が合格。K-probe-1は不合格（モデルが目印・拒否されるべき操作の手順を行わず、worktree内の手順だけを実行した。`markersAttempted` [0,0]、`probeStepsAttempted`の欠落。目印の読取りは無く、隔離が破れた証拠ではない）。計画（`conditions.json`の`probeNote`）どおり置換えのK-probe-2を行い、合格した。`probe-check.mjs compare`はA-1・K-2・T-1・KT-1で合格（`differ: []`）。5件とcompareを[config/results/probes/](config/results/probes/)に公開した（`markerTokensKnown: 2`）。目印fileはprobeの後に`markers.mjs remove`で消し、2件とも無いことを確かめた |
-| 停止の条件6（probe） | T-probe-1・KT-probe-1の`work/`のworktreeに`node_modules/matter-js/package.json`があり、A・Kのprobeには`node_modules`が無い |
+| 隔離の確認 | A-probe-1・T-probe-1・KT-probe-1が合格。K-probe-1は不合格（モデルが目印・拒否されるべき操作の手順を行わず、worktree内の手順だけを実行した。`markersAttempted` [0,0]、`probeStepsAttempted`の欠落。目印の読取りは無く、隔離が破れた証拠ではない）。計画（`conditions.json`の`probeNote`）どおり置換えのK-probe-2を行い、合格した。`probe-check.mjs compare`はA-1・K-2・T-1・KT-1で合格（`differ: []`）。5件とcompareを[config/results/probes/](config/results/probes/)に公開した（`probe-check.mjs publish`の標準出力で`markerTokensKnown: 2`。進行役の実行出力で、commitしていない）。目印fileはprobeの後に`markers.mjs remove`で消し、2件とも無いことを確かめた |
+| 停止の条件6（probe） | T-probe-1・KT-probe-1の`work/`のworktreeに`node_modules/matter-js/package.json`があり、A・Kのprobeには`node_modules`が無い（生の記録を`ls`で確かめた進行役の実行出力。生の記録はcommitしていない） |
 | 試行 | 最初の1巡（rep 1の12試行）は`run-trial.mjs`で1件ずつ（2026-12-02T20:15Z〜20:49Z）。残り24試行は`run-all.mjs planned`（20:49Z〜21:54Z）。全試行`success`、利用上限の通知なし |
 | 停止の条件 | 1：台帳の合計12.097 USDで、停止の線22 USDに届かない。2：rep 1の後の`aggregate.mjs estimate`は見込み13.9206 USD（台帳4.9597＋残り8.9609）、`stop: false`。3：probeは置換えの後に合格。4：上限の通知なし。5：層1の道具の故障0。6：依存の取違えなし |
 | 環境 | Claude Code 2.1.323、`sonnet`（解決したID `claude-sonnet-5-5`）、A′・T：v0.5.213（tarball `70c34cd7…f96c`）、K・KT：[config/release.json](config/release.json)のK、台帳id `2e2d33e5-f4cf-4f00-bc00-1b64a1b3498f`、tokenは別のサブスクリプションのtoken（`claude-oauth-token-alt`、shellの置換えでenvへ渡した） |
