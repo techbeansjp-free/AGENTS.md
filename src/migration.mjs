@@ -351,7 +351,8 @@ export function assertCreatedLinksStayInside(root,targets){
  * configured driver is set to no command, so each file is hashed as written, which is the blob itself, and no
  * command from the configuration runs; hooks and fsmonitor are already off in gitOutput. update-index only writes
  * the index, never a file of the worktree. The index of read-tree stays correct without the stat data, so a failure
- * (for example a timeout on a very large repository) leaves the worktree as before this step instead of failing it.
+ * (for example a timeout on a very large repository) leaves the worktree as before this step instead of failing it,
+ * and is reported as indexStat "skipped" with the reason, which names the Git operation and how it failed only.
  */
 function refreshIndexStat(destination){
  try{
@@ -362,7 +363,11 @@ function refreshIndexStat(destination){
   const config={};
   for(const name of names)Object.assign(config,{[`filter.${name}.clean`]:'',[`filter.${name}.smudge`]:'',[`filter.${name}.process`]:'',[`filter.${name}.required`]:'false'});
   gitOutput(destination,['update-index','-q','--refresh'],'ignore',undefined,config);
- }catch{/* The first git status then hashes the files, as before #2013. */}
+  return {indexStat:'refreshed'};
+ }catch(error){
+  // The first git status then hashes the files, as before #2013.
+  return {indexStat:'skipped',indexStatReason:`${error?.message??error}; the first git status reads every file once`};
+ }
 }
 
 /** Create, never repurpose, an owner-requested linked worktree. No checkout filters. */
@@ -433,6 +438,6 @@ export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}
   throw Object.assign(Error(`${error.message}${removal} The partly created worktree ${destination} and branch ${branch} are kept for inspection.`),{cause:error});
  }
  git(destination,'read-tree',head);
- refreshIndexStat(destination);
- return {...assertWorkLocation(destination),branch,base:head,issue,slug};
+ const indexStat=refreshIndexStat(destination);
+ return {...assertWorkLocation(destination),branch,base:head,issue,slug,...indexStat};
 }

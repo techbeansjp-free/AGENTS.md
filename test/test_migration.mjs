@@ -130,7 +130,7 @@ test('normal work entry requires a linked worktree; independent clone is explici
 
 test('standard worktree creation preserves source edits and never repurposes branches',t=>{
  const f=fixture(t),head=f.git('rev-parse','HEAD');fs.writeFileSync(path.join(f.source,'AGENTS.md'),'owner edit');
- const created=JSON.parse(execFileSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'worktree-create',f.source,'42','fix','account-api',head],{encoding:'utf8'}));
+ const created=JSON.parse(execFileSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'worktree-create',f.source,'42','fix','account-api',head],{encoding:'utf8'})); assert.equal(created.indexStat,'refreshed');
  assert.equal(created.branch,'fix/42-account-api');assert.match(path.basename(created.repo),/^\d{8}_\d{6}-42-account-api$/);assert.equal(fs.readFileSync(path.join(f.source,'AGENTS.md'),'utf8'),'owner edit');assert.equal(fs.readFileSync(path.join(created.repo,'AGENTS.md'),'utf8'),'Owner instructions');
  assert.throws(()=>createWorktree(f.source,{issue:42,type:'fix',slug:'account-api',base:head}),/already exists/);
  assert.throws(()=>createWorktree(f.source,{issue:42,slug:'..',base:head}),/slug/);
@@ -457,7 +457,7 @@ test('worktree creation records index stat data for every written file (#2013)',
  fs.writeFileSync(path.join(f.source,'large.bin'),Buffer.alloc(12_000_001,5));fs.writeFileSync(path.join(f.source,'run.sh'),'#!/bin/sh\n');
  f.git('add','.');f.git('update-index','--chmod=+x','run.sh');f.git('commit','-qm','stat data');
  const created=createWorktree(f.source,{issue:2013,type:'fix',slug:'index-stat'});
- assert.deepEqual(unstatted(created.repo),[],'every entry carries the stat data of its file');
+ assert.deepEqual(unstatted(created.repo),[],'every entry carries the stat data of its file');assert.equal(created.indexStat,'refreshed');assert.equal(created.indexStatReason,undefined);
  assert.equal(execFileSync('git',['status','--porcelain'],{cwd:created.repo,encoding:'utf8'}),'');
  assert.equal(execFileSync('git',['rev-parse','HEAD'],{cwd:created.repo,encoding:'utf8'}).trim(),created.base);
 });
@@ -468,7 +468,7 @@ test('recording index stat data runs no filter driver or hook and keeps the blob
  for(const kind of ['clean','smudge','process'])f.git('config',`filter.trap.${kind}`,`touch '${marker(kind)}'; cat`);
  f.git('config','filter.trap.required','true');f.git('config','filter.a=b.c.clean',`touch '${marker('odd')}'; cat`);f.git('config','filter.a=b.c.required','true');
  const hook=path.join(f.source,'.git/hooks/post-index-change');fs.writeFileSync(hook,`#!/bin/sh\ntouch '${marker('hook')}'\n`,{mode:0o755});
- const created=createWorktree(f.source,{issue:2013,type:'fix',slug:'no-filter-stat'});
+ const created=createWorktree(f.source,{issue:2013,type:'fix',slug:'no-filter-stat'});assert.equal(created.indexStat,'refreshed');
  assert.deepEqual(fs.readdirSync(f.root).filter(name=>name.startsWith('ran-')),[],'no filter command or hook ran during creation');
  assert.deepEqual(unstatted(created.repo),[]);
  for(const name of ['AGENTS.md','odd.txt','.gitattributes'])assert.deepEqual(fs.readFileSync(path.join(created.repo,name)),execFileSync('git',['cat-file','blob',`HEAD:${name}`],{cwd:f.source}),name);
@@ -478,7 +478,8 @@ test('a failed index stat refresh leaves a correct worktree instead of failing t
  childProcess.spawnSync=(command,args,...rest)=>{if(command==='git'&&args.includes('update-index')){refused++;return {pid:0,output:[],stdout:Buffer.alloc(0),stderr:Buffer.alloc(0),status:null,signal:'SIGTERM',error:Object.assign(Error('timeout'),{code:'ETIMEDOUT'})};}return original(command,args,...rest);};
  syncBuiltinESMExports();
  let created;try{created=createWorktree(f.source,{issue:2013,type:'fix',slug:'refresh-failed'});}finally{childProcess.spawnSync=original;syncBuiltinESMExports();}
- assert.equal(refused,1);assert.equal(created.branch,'fix/2013-refresh-failed');
+ assert.equal(refused,1);assert.equal(created.branch,'fix/2013-refresh-failed');assert.equal(created.indexStat,'skipped');
+ assert.equal(created.indexStatReason,'Migration Git operation failed (timed out after 120000 ms); the first git status reads every file once');
  assert.deepEqual(unstatted(created.repo),['.agent-skill-chain/project-policy.json','AGENTS.md'],'without the refresh the index is as read-tree wrote it');
  assert.equal(execFileSync('git',['status','--porcelain'],{cwd:created.repo,encoding:'utf8'}),'');
 });

@@ -11,7 +11,9 @@
 
 - 推論の原因（#1957）：`read-tree`で作るindexにはstat情報が無い（ctime・mtimeが0）。最初の`git status`は全fileを読み直してhashし、indexを書き直す。通常の`git worktree add`はcheckoutの時にstat情報を書くので速い。
 - 修正は、その最初の`git status`が行う読み直しとhashを、作成の中で1回行うものである。違いは1点で、filter driverを動かさない。設定にある全driverの`clean`・`smudge`・`process`を空、`required`を`false`にして実行する（`GIT_CONFIG_COUNT`等の環境変数で渡すので、`=`や`.`を含むdriver名も1つのkeyのまま渡る）。書き出したfileはblobそのものなので、filterを通さずにhashすればblobと一致し、stat情報が書かれる。
-- 確認済み（このmachine、Git 2.50.1（Apple Git-155））：Apple Gitの「racily clean」の判定は秒の単位で働く。indexと同じ秒に書いたfileは、stat情報があっても次の`git status`で内容を読み直す（通常の`git worktree add`でも同じ）。テストは`git diff-files`ではなく`ls-files --debug`のstat情報とfileの`lstat`を比べる。
+- 出力：`worktree-create`のJSONに`indexStat`を加えた（後方互換の追加）。書けたら`refreshed`、失敗したら`skipped`と`indexStatReason`（Gitの操作名と失敗の種類だけ。stderrは含めない）。`v05/USAGE.md`に説明を加えた。
+- 確認済み（このmachine、Git 2.50.1（Apple Git-155）、テストの小さなrepository）：indexと同じ秒に書いたfileは、stat情報があっても次の`git diff-files`で内容を読み直された（「racily clean」の判定が秒の単位で働く）。このためテストは`git diff-files`ではなく`ls-files --debug`のstat情報とfileの`lstat`を比べる。
+- 推論・未確認：作成の最後の約1秒に書いたfileは、修正後も最初の`git status`で読み直される。通常の`git worktree add`（A2）でも同じなので、範囲の比較への影響は小さいと見込む。測定で確かめられれば「4. 結果」に書く。
 
 ## 2. 安全条件を変えていないこと
 
@@ -20,7 +22,7 @@
 | `ls-tree`の全entryの検査 | 変えていない。追加の処理は`read-tree`の後だけ | 既存の#1972・mode・名前の拒否のテスト |
 | 既存のbranch・pathを上書きしない | 変えていない。`update-index`はindexだけを書き、worktreeのfileを書かない | 既存の`never repurposes branches`、追加の「blobのbyteが変わらない」 |
 | checkoutのfilter・hookを動かさない | filter driverは全部無効にして実行。hook（`core.hooksPath`）とfsmonitorは従来どおり`gitOutput`で無効 | 追加の`runs no filter driver or hook`（`clean`・`smudge`・`process`・`=`を含むdriver名・`post-index-change` hook）、既存の`does not execute source filters` |
-| 途中失敗の作業先を残す | 変えていない。stat情報の書込みが失敗しても（例：大きなrepositoryでのtimeout）、`read-tree`のindexのまま作成は成功する（従来と同じ状態） | 追加の`a failed index stat refresh leaves a correct worktree` |
+| 途中失敗の作業先を残す | 変えていない。stat情報の書込みが失敗しても（例：大きなrepositoryでのtimeout）、`read-tree`のindexのまま作成は成功し（従来と同じ状態）、`indexStat: "skipped"`と理由を出す | 追加の`a failed index stat refresh leaves a correct worktree` |
 
 ## 3. 測定の計画（測定の前に固定）
 
