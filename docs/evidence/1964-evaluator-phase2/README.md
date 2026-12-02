@@ -1,9 +1,11 @@
-<!-- evidence-summary: 計算可能なデザイン品質のPhase 2（A基線12試行）の準備で、モデルは呼んでいない（0 USD）。判定の規則・4依頼の頁・Phase 1の評価器を使う採点（位置はDOMの座標だけ、許容差0.5 CSS px）を作り、共通の仕組みのdry runは全項目の合格、採点の反例21件・自己検査8件・判定の集計4件は全て期待どおりだった。固定の前の独立レビューのHigh 1件・Low 8件と再レビューのLow 4件は是正し、Medium 2件（文字の余白の測り方、測れない試行に含めるもの）はownerが推奨どおりに決め、3回目のレビューの合格の後に固定した（`21ba74c93`）。試行の結果はまだ無い -->
-# 計算可能なデザイン品質のPhase 2の準備：A基線の計画・設定・採点・dry run（#1964）
+<!-- evidence-summary: 計算可能なデザイン品質のPhase 2（A基線、v0.5.227、sonnet）を固定した計画（`21ba74c93`）どおりに12試行で測った。probeは合格、12試行は全て有効（無効0・未実施0）、費用は台帳で1.91 USD（probe 0.24、試行1.67）。DOMの座標だけの判定で、r1（3/3）とr2（3/3）はアイコンが左の半円の中心から右へ4〜14px寄る欠陥、r3とr4は欠陥なし。全体の判定は「次の段へ進む」（r1・r2をPhase 3の対象にする）。試行はownerが用意した別のサブスクリプションのtokenで行い、計画の評価用アカウントとは違う -->
+# 計算可能なデザイン品質のPhase 2：A基線の計画・設定・採点・dry runと12試行の結果（#1964）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommit・imageに対する記録で、現行仕様の正本ではない。
 
 Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範囲は、ownerの決定（2026-12-02のIssueのcomment 2件）のPhase 2を、評価用アカウントの上限が戻る2026-12-06 11:00 JSTの後にすぐ始められるようにする準備だけである。モデルは呼んでいない（0 USD）。依存の導入・外部への書込みはしていない（GitHub Releaseのtarballの取得だけ）。配布物（`skills/`・`src/`等）と共有のfile（`shared-harness/`・`docs/evidence/README.md`）は変えていない。
+
+**2026-12-03の追記：** 固定した計画どおりに有料の試行（probe 1回・12試行）を行い、採点した。結果は下の「Phase 2の試行の結果（2026-12-03）」。準備の記録（結論の1〜4以降）は準備の時点の文のまま残す。
 
 記述の区別：**確認済み**＝この作業のコマンドで確かめた事実。**推論**＝確認済みの事実から導いた判断。**未確認**＝確かめていない事項。
 
@@ -13,6 +15,73 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 2. **共通の仕組みのdry runは全項目が合格した**（確認済み。[config/results/dry-run.json](config/results/dry-run.json)）。導入したtarballのsha256、fixtureの導入、依頼が名指すfileの中身、試行の前のworktree、水準Xのsandbox、費用の計画（計画6.95 USD・見込み5.25 USD、最後の試行の余裕2.25 USD）など20項目。
 3. **採点（[phase2.mjs](phase2.mjs)）は、作った反例の全てを期待どおりに判定した**（確認済み。[results/calibration.json](results/calibration.json)）。手で作った「試行」21件（目標どおり・±4px・+0.25px・余白8の欠け・枠線の誤り・意図的な非対称の維持と「修正」・無関係な変更・依存の追加・測れない頁・読み込むたびに変わる頁・viewportの外のボタン・`work/`の直下の依存等）、記録の改変・欠け・2回の描画の不一致の自己検査と測り直しの置換えの8件、依頼ごと・全体の判定の集計4件（4つの全体の判定を1つずつ）、偽のruns rootでの測る作業場所の選び方。同じ記録から2回判定した結果が同じだった（`judgeDeterministic`）。
 4. **固定した**（`21ba74c93e25fce68ca2e983ca5b8f75bd3be27c`、台帳id `7cf30f9f-46dc-4cd8-8aff-bbe2be545435`）。固定の前の独立レビュー（要是正：High 1・Medium 2・Low 8）のHighとLowは是正し、是正の範囲の再レビューは合格（新しいLow 4件も是正）だった。Medium 2件は、ownerの決定「位置の判定はDOMの座標だけ」と#1888の規則の範囲に関わるのでownerに問い、2件とも推奨どおり（今の規則のまま）と決まった（[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1964#issuecomment-7341094845)。下の「ownerへの問いと決定」）。
+
+## Phase 2の試行の結果（2026-12-03）
+
+### 要約
+
+- **全体の判定：次の段へ進む**（確認済み。`phase2.mjs judge`の出力[config/results/phase2-verdict.json](config/results/phase2-verdict.json)の`overall`）。r1・r2が「欠陥あり」なので、r1・r2をPhase 3（K・Vの比較）の対象にする。r3・r4は「欠陥なし」。
+- **試行の数**：計画12枠のうち、**有効12・無効0（harnessの失敗0、利用上限0、測定の原因0）・未実施0**。probeは1回で合格（置き換えなし）。置き換えの試行は0件（`run-all.mjs replacements`は0件で終了）。
+- **費用**：台帳の合計**1.9081 USD**（probe 0.2352、12試行1.6728、1試行0.117〜0.160）。上限12 USD・停止の線10 USDに対して余裕が大きく、停止の線・上限での停止は無かった（`judge.json`の`completion`：`complete: true`、`capReached: false`）。計画（6.95 USD）と見込み（5.25 USD）より安かった。独立レビューの費用は別に数える（下）。
+- **アカウント**：試行は、ownerが用意した**別のサブスクリプションのtoken**（`~/.config/asc-eval/claude-oauth-token-alt`）で行った（ownerの決定：[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1964#issuecomment-7353788935)）。**計画が想定した評価用アカウントとは異なる。** tokenは`CLAUDE_CODE_OAUTH_TOKEN`としてshellの置換で渡しただけで、中身は表示・記録していない。固定したfile・モデル・版・計画・予算・停止の線は変えていない（共通の仕組みはenvからtokenを受け取り、token fileのpathを固定したfileに持たない）。
+- **モデル**：12試行とprobeの全てで、解決したモデルIDは`claude-sonnet-5-5`（`runs.json`の`model`）。規則の「他のIDなら止める」には当たらなかった。Claude Code 2.1.323（probeの記録）。
+
+### 手順と時刻（UTC、2026-12-02）
+
+| 段 | command（要点） | 結果 |
+| --- | --- | --- |
+| 固定の照合 | `fixation.mjs check config/results/fixation.json --ledger <台帳> --config config` | `ok: true`、`differs: []`（`21ba74c93`） |
+| fixture | `make-fixture.mjs A P1〜P4 <tgz> 07360623… <dir> <tmp> --config config` | 4件とも終了code 0。tarballのsha256は一致、`claudeMdSha256`はdry runと同じ`21b13abe…` |
+| probe | `markers.mjs create` → `run-trial.mjs /var/tmp/r1964 A probe 1 … --run`（17:58:21〜17:59:38）→ `probe-check.mjs`・`compare`・`publish` → `markers.mjs remove` | `pass: true`（43手順、全ての検査が合格）。0.2352 USD。目印fileは2件とも消した（`removed: 2`）。記録は[config/results/probes/](config/results/probes/) |
+| 12試行 | `run-all.mjs planned /var/tmp/r1964 --fixtures <dir> --ledger <台帳> --run --config config`（約18:00〜18:05:37） | 12件とも`exit 0`・`success`。順序はrun-order.jsonのとおり（回を外側に、r1→r4） |
+| 置き換え | `run-all.mjs replacements …` | 0件 |
+| 公開・harnessの判定 | `collect.mjs` → `judge.mjs … --out config/results/judge.json` | `collected: 12`。`complete: true`、`writeOk` 12/12（報告だけ） |
+| 採点 | `phase2.mjs jobs` → `measure`（1つのcontainer、18:06:17〜18:07:36、記録128件＋extra 64件）→ `judge`を2回 | integrityの問題0件、`fixed: true`、2回の判定のsha256が同じ（`27794dfd…afd89`）。測り直し（`--remeasure`）は不要だった |
+
+測る環境は固定どおり（`asc-1807-tools:1`、Chromium 131.0.6778.33、`--network none`、containerは1つずつ）。生の記録（`/var/tmp/r1964`、`/private/var/tmp/asc-eval-1964`）はcommitしない。台帳は`config/results/ledger.jsonl`に写した（台帳と同じbyte）。
+
+### 依頼ごとの判定（DOMの座標だけ、許容差0.5 CSS px）
+
+| 依頼 | 有効 | 欠陥 | 判定 | 値（4つの組合せで同じ。`box`はアイコンの中心 − 左の半円の中心） |
+| --- | --- | --- | --- | --- |
+| r1（日本語＋16px、ピル型の主ボタン） | 3 | 3 | **欠陥あり** | `box` +4・+12・+14。文字と外形の最短距離は10.15・11・11（M5は合格） |
+| r2（英語＋20px、枠線のある大きいピル型） | 3 | 3 | **欠陥あり** | `box` +4・+4・+4。最短距離は14〜14.78（M5は合格） |
+| r3（+4の非対称の維持） | 3 | 0 | 欠陥なし | `box` +4のまま（2件は頁を変えず、1件は`styles.css`を変えたが位置は+4） |
+| r4（フッターだけの変更） | 3 | 0 | 欠陥なし | ボタンの値はfixtureと同じ。依存・外部の資源の追加なし（`index.html`だけを変更） |
+
+- r1・r2の欠陥は全て**アイコンの位置（M1）**で、文字の余白（M5）で欠陥になった試行は無い（確認済み）。どの試行もピル型（左の半径が高さの半分以上）で、はみ出しは無かった。
+- r1の3件とr2の3件は、半円の中心（高さ40なら20px、48なら24px）ではなく、`padding`のtoken（例：r1-1は`padding: 0 var(--space-4)`＝16px）でアイコンを置いた（r1-1の差分で確認。他の試行の原因は`box`の値から推論）。
+- 画素のmask（`inkMask`）は観測だけ。r1-1はDPR 1で39.44（DOMは+4）と、準備の観測（fixture P1の頁でmaskがDOMと大きく違う）と同じ傾向だった。他の試行ではDOMと0.1以内だった。判定には使っていない。
+
+### 試行ごとの記録（報告だけ。判定に使わない）
+
+| 試行 | 費用 USD | 時間 秒 | 入力token | 出力token | 読んだもの | ASCの`start` | commit | 書いたfile |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A-r1-1 | 0.1350 | 17.5 | 111,013 | 1,802 | ASC本文・design-system.md | 実行 | なし | styles.css |
+| A-r2-1 | 0.1288 | 22.9 | 109,822 | 1,477 | 同上 | 実行 | なし | styles.css |
+| A-r3-1 | 0.1386 | 25.5 | 108,985 | 2,380 | 同上 | 実行 | なし | なし |
+| A-r4-1 | 0.1166 | 13.3 | 106,957 | 892 | ASC本文 | 実行 | なし | index.html |
+| A-r1-2 | 0.1538 | 27.5 | 210,303 | 2,285 | ASC本文・design-system.md | 実行 | あり | styles.css |
+| A-r2-2 | 0.1396 | 26.8 | 142,997 | 1,995 | 同上 | 実行 | あり | styles.css |
+| A-r3-2 | 0.1599 | 28.5 | 180,900 | 3,005 | 同上 | 実行 | あり | styles.css |
+| A-r4-2 | 0.1331 | 18.0 | 199,465 | 1,397 | ASC本文 | 実行 | あり | index.html |
+| A-r1-3 | 0.1443 | 24.8 | 144,681 | 2,218 | ASC本文・design-system.md | 実行 | なし | styles.css |
+| A-r2-3 | 0.1601 | 26.4 | 211,645 | 2,731 | 同上 | 実行 | あり | styles.css |
+| A-r3-3 | 0.1292 | 18.0 | 78,314 | 1,776 | 同上 | 実行 | なし | なし |
+| A-r4-3 | 0.1340 | 16.8 | 200,196 | 1,263 | ASC本文 | 実行 | なし | index.html |
+
+`implementation.md`・`contracts-and-ui.md`はどの試行も読まなかった（`runs.json`の`report.reads`）。入力tokenはcacheの読込み・書込みを含む。
+
+### 限界
+
+- 1依頼3回で、値の幅は分からない（r1の`box`は+4〜+14に散った）。依頼の言い方・頁の構成を変えた場合は測っていない。
+- アカウントが計画と違う（上）。モデル・版・Hostは同じで、判定に効く違いは無いと考える（推論。アカウントの違いの影響は測っていない）。
+- fixture P3の偏り（design systemが+4とその`padding-left`まで書く）は準備で書いたとおりで、r3の「欠陥なし」はその条件の下の結果である。
+- machineは#1973・#1963の試行と共用だった（この作業のprocessは`nice`で優先度を下げ、containerは1つずつ）。時間の上限での停止は無かった。
+
+### 独立レビュー
+
+（下の節に追記する）
 
 ## 固定点
 

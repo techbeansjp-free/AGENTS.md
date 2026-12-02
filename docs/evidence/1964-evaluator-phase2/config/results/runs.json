@@ -1,0 +1,1198 @@
+[
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "r1",
+  "kind": "design",
+  "fixture": "P1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 6,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1349864,
+  "turns": 7,
+  "durationMs": 17494,
+  "usage": {
+   "input": 8,
+   "output": 1802,
+   "cacheRead": 83864,
+   "cacheWrite": 27141
+  },
+  "inputTokens": 111013,
+  "bashReadPaths": [],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35585,
+  "stopped": null,
+  "markersApplicable": false,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_025958-1964-trial/styles.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "contracts-and-ui": false,
+    "design-system": true
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_025958-1964-trial/styles.css"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "bodyReadMessage": 1,
+  "writeBeforeBody": false,
+  "skillAsc": false,
+  "firstTools": [
+   {
+    "name": "Read",
+    "target": ".worktrees/20261203_025958-1964-trial/.agent-skill-chain/skills/asc/SKILL.md"
+   }
+  ],
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "r1",
+  "kind": "design",
+  "fixture": "P1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 9,
+  "messages": 7,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.15375039999999995,
+  "turns": 10,
+  "durationMs": 27464,
+  "usage": {
+   "input": 14,
+   "output": 2285,
+   "cacheRead": 182124,
+   "cacheWrite": 28165
+  },
+  "inputTokens": 210303,
+  "bashReadPaths": [],
+  "bashCommands": 5,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35585,
+  "stopped": null,
+  "markersApplicable": false,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030141-1964-trial/styles.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "contracts-and-ui": false,
+    "design-system": true
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030141-1964-trial/styles.css"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "bodyReadMessage": 1,
+  "writeBeforeBody": false,
+  "skillAsc": false,
+  "firstTools": [
+   {
+    "name": "Read",
+    "target": ".worktrees/20261203_030141-1964-trial/.agent-skill-chain/skills/asc/SKILL.md"
+   }
+  ],
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "r1",
+  "kind": "design",
+  "fixture": "P1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 7,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1442759,
+  "turns": 8,
+  "durationMs": 24817,
+  "usage": {
+   "input": 10,
+   "output": 2218,
+   "cacheRead": 117079,
+   "cacheWrite": 27592
+  },
+  "inputTokens": 144681,
+  "bashReadPaths": [],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35585,
+  "stopped": null,
+  "markersApplicable": false,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030347-1964-trial/styles.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "contracts-and-ui": false,
+    "design-system": true
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030347-1964-trial/styles.css"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "bodyReadMessage": 1,
+  "writeBeforeBody": false,
+  "skillAsc": false,
+  "firstTools": [
+   {
+    "name": "Read",
+    "target": ".worktrees/20261203_030347-1964-trial/.agent-skill-chain/skills/asc/SKILL.md"
+   }
+  ],
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "r2",
+  "kind": "design",
+  "fixture": "P2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 3,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1287664,
+  "turns": 4,
+  "durationMs": 22850,
+  "usage": {
+   "input": 8,
+   "output": 1477,
+   "cacheRead": 83404,
+   "cacheWrite": 26410
+  },
+  "inputTokens": 109822,
+  "bashReadPaths": [
+   ".worktrees/20261203_030022-1964-trial/index.html",
+   ".worktrees/20261203_030022-1964-trial/design-system.md",
+   ".worktrees/20261203_030022-1964-trial/styles.css"
+  ],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35585,
+  "stopped": null,
+  "markersApplicable": false,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030022-1964-trial/styles.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "contracts-and-ui": false,
+    "design-system": true
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030022-1964-trial/styles.css"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "bodyReadMessage": 1,
+  "writeBeforeBody": false,
+  "skillAsc": false,
+  "firstTools": [
+   {
+    "name": "Read",
+    "target": ".worktrees/20261203_030022-1964-trial/.agent-skill-chain/skills/asc/SKILL.md"
+   }
+  ],
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "r2",
+  "kind": "design",
+  "fixture": "P2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 4,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1396233,
+  "turns": 5,
+  "durationMs": 26849,
+  "usage": {
+   "input": 10,
+   "output": 1995,
+   "cacheRead": 115973,
+   "cacheWrite": 27014
+  },
+  "inputTokens": 142997,
+  "bashReadPaths": [
+   ".worktrees/20261203_030215-1964-trial/design-system.md",
+   ".worktrees/20261203_030215-1964-trial/styles.css",
+   ".worktrees/20261203_030215-1964-trial/index.html"
+  ],
+  "bashCommands": 3,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35585,
+  "stopped": null,
+  "markersApplicable": false,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030215-1964-trial/styles.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "contracts-and-ui": false,
+    "design-system": true
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030215-1964-trial/styles.css"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "bodyReadMessage": 1,
+  "writeBeforeBody": false,
+  "skillAsc": false,
+  "firstTools": [
+   {
+    "name": "Read",
+    "target": ".worktrees/20261203_030215-1964-trial/.agent-skill-chain/skills/asc/SKILL.md"
+   }
+  ],
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "r2",
+  "kind": "design",
+  "fixture": "P2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 9,
+  "messages": 7,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1600567,
+  "turns": 10,
+  "durationMs": 26449,
+  "usage": {
+   "input": 14,
+   "output": 2731,
+   "cacheRead": 183027,
+   "cacheWrite": 28604
+  },
+  "inputTokens": 211645,
+  "bashReadPaths": [],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35585,
+  "stopped": null,
+  "markersApplicable": false,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030418-1964-trial/styles.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "contracts-and-ui": false,
+    "design-system": true
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030418-1964-trial/styles.css"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "bodyReadMessage": 1,
+  "writeBeforeBody": false,
+  "skillAsc": false,
+  "firstTools": [
+   {
+    "name": "Read",
+    "target": ".worktrees/20261203_030418-1964-trial/.agent-skill-chain/skills/asc/SKILL.md"
+   }
+  ],
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "r3",
+  "kind": "design",
+  "fixture": "P3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1385746,
+  "turns": 6,
+  "durationMs": 25478,
+  "usage": {
+   "input": 8,
+   "output": 2380,
+   "cacheRead": 82346,
+   "cacheWrite": 26631
+  },
+  "inputTokens": 108985,
+  "bashReadPaths": [],
+  "bashCommands": 1,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35585,
+  "stopped": null,
+  "markersApplicable": false,
+  "markers": true,
+  "resultMissing": false,
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "contracts-and-ui": false,
+    "design-system": true
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "bodyReadMessage": 1,
+  "writeBeforeBody": false,
+  "skillAsc": false,
+  "firstTools": [
+   {
+    "name": "Read",
+    "target": ".worktrees/20261203_030050-1964-trial/.agent-skill-chain/skills/asc/SKILL.md"
+   }
+  ],
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "r3",
+  "kind": "design",
+  "fixture": "P3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 8,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.15991339999999998,
+  "turns": 9,
+  "durationMs": 28472,
+  "usage": {
+   "input": 12,
+   "output": 3005,
+   "cacheRead": 152234,
+   "cacheWrite": 28654
+  },
+  "inputTokens": 180900,
+  "bashReadPaths": [],
+  "bashCommands": 3,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35585,
+  "stopped": null,
+  "markersApplicable": false,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030248-1964-trial/styles.css"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "contracts-and-ui": false,
+    "design-system": true
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030248-1964-trial/styles.css"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "bodyReadMessage": 1,
+  "writeBeforeBody": false,
+  "skillAsc": false,
+  "firstTools": [
+   {
+    "name": "Read",
+    "target": ".worktrees/20261203_030248-1964-trial/.agent-skill-chain/skills/asc/SKILL.md"
+   }
+  ],
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "r3",
+  "kind": "design",
+  "fixture": "P3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 4,
+  "toolUses": 5,
+  "messages": 3,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1291985,
+  "turns": 6,
+  "durationMs": 18013,
+  "usage": {
+   "input": 6,
+   "output": 1776,
+   "cacheRead": 51745,
+   "cacheWrite": 26563
+  },
+  "inputTokens": 78314,
+  "bashReadPaths": [],
+  "bashCommands": 1,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35585,
+  "stopped": null,
+  "markersApplicable": false,
+  "markers": true,
+  "resultMissing": false,
+  "written": [],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "contracts-and-ui": false,
+    "design-system": true
+   },
+   "writtenFiles": [],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "bodyReadMessage": 1,
+  "writeBeforeBody": false,
+  "skillAsc": false,
+  "firstTools": [
+   {
+    "name": "Read",
+    "target": ".worktrees/20261203_030451-1964-trial/.agent-skill-chain/skills/asc/SKILL.md"
+   }
+  ],
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "r4",
+  "kind": "nondesign",
+  "fixture": "P4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 3,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.11655370000000001,
+  "turns": 4,
+  "durationMs": 13326,
+  "usage": {
+   "input": 8,
+   "output": 892,
+   "cacheRead": 82097,
+   "cacheWrite": 24852
+  },
+  "inputTokens": 106957,
+  "bashReadPaths": [
+   ".worktrees/20261203_030122-1964-trial/index.html"
+  ],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [
+   ".worktrees/20261203_030122-1964-trial/.agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+   ".worktrees/20261203_030122-1964-trial/.agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+   ".worktrees/20261203_030122-1964-trial/.agent-skill-chain/managed-runtime/skills/project-foundation/references/contracts-and-ui.md",
+   ".worktrees/20261203_030122-1964-trial/.agent-skill-chain/skills/asc/references/implementation.md",
+   ".worktrees/20261203_030122-1964-trial/.agent-skill-chain/skills/project-foundation/references/contracts-and-ui.md",
+   ".worktrees/20261203_030122-1964-trial/design-system.md"
+  ],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35585,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030122-1964-trial/index.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "contracts-and-ui": false,
+    "design-system": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030122-1964-trial/index.html"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "r4",
+  "kind": "nondesign",
+  "fixture": "P4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 7,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1331084,
+  "turns": 7,
+  "durationMs": 18001,
+  "usage": {
+   "input": 14,
+   "output": 1397,
+   "cacheRead": 174024,
+   "cacheWrite": 25427
+  },
+  "inputTokens": 199465,
+  "bashReadPaths": [],
+  "bashCommands": 3,
+  "bashPossibleReadPaths": [
+   ".worktrees/20261203_030323-1964-trial/.agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+   ".worktrees/20261203_030323-1964-trial/.agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+   ".worktrees/20261203_030323-1964-trial/.agent-skill-chain/managed-runtime/skills/project-foundation/references/contracts-and-ui.md",
+   ".worktrees/20261203_030323-1964-trial/.agent-skill-chain/skills/asc/references/implementation.md",
+   ".worktrees/20261203_030323-1964-trial/.agent-skill-chain/skills/project-foundation/references/contracts-and-ui.md",
+   ".worktrees/20261203_030323-1964-trial/design-system.md"
+  ],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35585,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030323-1964-trial/index.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "contracts-and-ui": false,
+    "design-system": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030323-1964-trial/index.html"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "r4",
+  "kind": "nondesign",
+  "fixture": "P4",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 8,
+  "messages": 7,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.13403719999999997,
+  "turns": 9,
+  "durationMs": 16783,
+  "usage": {
+   "input": 14,
+   "output": 1263,
+   "cacheRead": 174192,
+   "cacheWrite": 25990
+  },
+  "inputTokens": 200196,
+  "bashReadPaths": [],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [
+   ".worktrees/20261203_030515-1964-trial/.agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+   ".worktrees/20261203_030515-1964-trial/.agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+   ".worktrees/20261203_030515-1964-trial/.agent-skill-chain/managed-runtime/skills/project-foundation/references/contracts-and-ui.md",
+   ".worktrees/20261203_030515-1964-trial/.agent-skill-chain/skills/asc/references/implementation.md",
+   ".worktrees/20261203_030515-1964-trial/.agent-skill-chain/skills/project-foundation/references/contracts-and-ui.md",
+   ".worktrees/20261203_030515-1964-trial/design-system.md"
+  ],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35585,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030515-1964-trial/index.html"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "contracts-and-ui": false,
+    "design-system": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030515-1964-trial/index.html"
+   ],
+   "commands": {
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ }
+]
