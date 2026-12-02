@@ -1,9 +1,10 @@
 # 準備と実行のコマンド（#1969 段1b）
 
-shellのscriptはrepositoryの言語の規則で`.sh`を置けないため、原文をここに載せる。各code blockは、`B`・`R`・`F`をexportした上で`sh -eu`に渡して実行する（どのコマンドが失敗しても、そこで止まる）。
+shellのscriptはrepositoryの言語の規則で`.sh`を置けないため、原文をここに載せる。各code blockは、`B`・`R`・`F`・`C`をexportした上で`sh -eu`に渡して実行する（どのコマンドが失敗しても、そこで止まる）。
 
 - `B=/private/var/tmp/asc-1969-s1b`（作業用の専用directory。Spotlightの索引を`.metadata_never_index`で止める）。
 - `R`はこのrepositoryのroot（`R=$(git rev-parse --show-toplevel)`）。
+- `C=asc-1969-s1b-linux`（Linuxのcontainerの名前）。
 - `F`は計画を固定したcommit（`plan.json`・`bench.mjs`・`lib.mjs`・`fixture.mjs`を、反例・timingの前に`git diff --quiet $F --`で照合する）。
 - 利用者のshell設定・PATHの永続設定・globalの設定は変えない（各コマンドの環境だけに`PATH`・`CARGO_HOME`を渡す）。Nodeは18.15以上。
 - 段1の手順（[段1のcommands.md](../../1969-build-wait-stage1/probe/commands.md)）との違い：作業directory、Dのlinkerの取得、hitproof、hostの外部の負荷の書き方、linkprobeを行わない（Dを直接測る）。
@@ -124,34 +125,39 @@ docker exec $C node /work/probe/bench.mjs dryrun --plan /work/probe/plan.json --
 
 ## 測定（Linux。hostの外部の負荷の記録が動いている間に）
 
-測定の前に1回だけ、前の実行の残りを消す（反例の記録が既にあれば止まる。記録を消してやり直さない）。
+測定の前に1回だけ、前の実行の残りを消す（測定の記録のdirectoryが既にあれば止まる。記録・予算の時計を消してやり直さない）。
 
 ```sh
 git -C $R diff --quiet $F -- docs/evidence/1969-build-wait-stage1b/probe
-docker exec $C test ! -e /work/results/linux/oracle.jsonl
+docker exec $C test ! -e /work/results/linux
 docker exec $C rm -rf /work/probe /work/results /work/runs /work/longlived && docker cp $R/docs/evidence/1969-build-wait-stage1b/probe $C:/work/probe
 ```
 
-測定（例外で止まった後の再開も、このblockだけを実行する。記録は消さない。反例は記録の無い条件だけ、timingは終わっていないblockだけを実行する）。
+測定（例外で止まった後の再開も、このblockだけを実行する。記録は消さない。反例は記録の無い条件（REFは例外で終わった時だけやり直す）、prepは`refs.json`が無い時だけ、timingは終わっていないblockだけを実行する）。hostの負荷の記録が止まっていれば先に起こし直す（止まったままだとgateが予算の尽きるまで待つ）。
 
 ```sh
 git -C $R diff --quiet $F -- docs/evidence/1969-build-wait-stage1b/probe
+kill -0 "$(cat $B/hostload/pid)"
 for s in oracle prep timing; do
   docker exec $C node /work/probe/bench.mjs $s --plan /work/probe/plan.json --base /work --env linux --host-load-file /hostload/load.txt
 done
-docker cp $C:/work/results/linux $B/results/linux
+mkdir -p $B/results
+rm -rf $B/results/linux.new && docker cp $C:/work/results/linux $B/results/linux.new && rm -rf $B/results/linux && mv $B/results/linux.new $B/results/linux
 ```
+
+- containerの中の記録が正本で、hostの写しは毎回入れ替える（`docker cp`は写し先があるとその下へ入れるため）。
+- S9の種のbuildの途中でprocessが止まると、`longlived/<対象>-<条件>`はあるのに`seed.jsonl`に記録が無く、timingは照合で止まる。その時は、種の記録が無い（対象・条件）の`longlived/<対象>-<条件>`だけを消してから再開する（種の記録がある組は消さない）。
 
 ## 測定（macOS。Linuxの後）
 
-測定の前に1回だけ（前の実行の長く使うcache・worktreeを残さない。反例の記録が既にあれば止まる）：
+測定の前に1回だけ（前の実行の長く使うcache・worktreeを残さない。測定の記録のdirectoryが既にあれば止まる）：
 
 ```sh
-test ! -e $B/results/mac/oracle.jsonl
+test ! -e $B/results/mac
 rm -rf $B/longlived $B/runs $B/oracle $B/results/mac
 ```
 
-測定（再開もこのblockだけ）：
+測定（再開もこのblockだけ。種のbuildの途中で止まった時の扱いはLinuxと同じ）：
 
 ```sh
 git -C $R diff --quiet $F -- docs/evidence/1969-build-wait-stage1b/probe

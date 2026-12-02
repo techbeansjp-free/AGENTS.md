@@ -462,6 +462,15 @@ function applyWt(project, dir, id, fail) {
 // なるまで、最大plan.prepAttempts回まで繰り返す（揺れるtestの偶然の失敗を参照にしない）。
 async function prep() {
   await verifyToolchain();
+  // 再開では参照を作り直さない（測定の途中でrefs.jsonを上書きしない・予算を使わない）
+  if (fs.existsSync(path.join(resultsDir, "refs.json"))) {
+    appendJsonl("ref.jsonl", {
+      env: envName,
+      at: now(),
+      skipped: "refs.json exists",
+    });
+    return;
+  }
   const refs = {};
   for (const project of Object.keys(plan.projects)) {
     const p = plan.projects[project];
@@ -1014,6 +1023,8 @@ async function runCases(mode) {
     if (mode === "oracle" && oracleDone.has(cond)) continue;
     const isRef = cond === "REF";
     const c = isRef ? {} : condOf(cond);
+    // 実行の番号：再開で同じ条件の記録が重なった時に、どの回の記録かを分ける（REFは最後の完了した回だけで判定する）
+    const run = `${Date.now()}-${process.pid}`;
     const recs = [];
     let error = null;
     for (const cs of CASES) {
@@ -1089,6 +1100,7 @@ async function runCases(mode) {
         const rec = {
           env: envName,
           cond,
+          run,
           case: cs.id,
           id,
           step: s.label ?? "",
@@ -1185,6 +1197,7 @@ async function runCases(mode) {
       {
         env: envName,
         cond,
+        run,
         at: now(),
         error,
         steps: recs.length,
@@ -1305,7 +1318,13 @@ function summary() {
     const oracleRecs = readJsonl(path.join(d, "oracle.jsonl"));
     const oracleConds = readJsonl(path.join(d, "oracle-conditions.jsonl"));
     // --- 反例 ---
-    const ref = oracleRecs.filter((r) => r.cond === "REF");
+    // REFは例外で終わった時だけやり直すので、例外の無い最後の回の記録だけで判定する（前の回の失敗を残さない）
+    const refRun = oracleConds
+      .filter((x) => x.cond === "REF" && !x.error)
+      .at(-1)?.run;
+    const ref = oracleRecs.filter(
+      (r) => r.cond === "REF" && refRun != null && r.run === refRun,
+    );
     const refValid =
       ref.length > 0 &&
       ref.every((r) => !r.falsePass && !r.falseFail && !r.inconclusive);
@@ -1632,6 +1651,8 @@ function summary() {
               j.status = "測定不能";
               j.reason = "外部の負荷による除外の率がAと違う";
             }
+            if (seedBad(cond, s.name) && j.status === "測定不能")
+              j.reason = "長く使うcacheの種のbuildが0以外で終わった";
             j.aSec = a;
             j.cSec = xs;
             add(scenesBy, cond, { env, project, scene: s.name, ...j });

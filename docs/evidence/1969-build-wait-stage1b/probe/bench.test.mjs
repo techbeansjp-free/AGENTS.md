@@ -516,10 +516,14 @@ test("summary：合成の台帳から判定までを通す（揺れの回は有�
     jl("blocks.jsonl", blocks);
     jl("timing.jsonl", timing);
     jl("failure-detection.jsonl", fds);
-    const orc = [];
+    // REFの前の回が偽の失敗の後に例外で終わり、やり直した回が完了した（前の回の失敗でREF不成立にしない）
+    const orc = [
+      { cond: "REF", run: "r0", case: "R1", id: 2, falseFail: true },
+    ];
     for (const cond of ["REF", "A", "C1", "C2", "C3", "C4"])
       orc.push({
         cond,
+        run: "r1",
         case: "R1",
         id: 2,
         role: "control",
@@ -529,13 +533,14 @@ test("summary：合成の台帳から判定までを通す（揺れの回は有�
         falseFail: false,
       });
     jl("oracle.jsonl", orc);
-    jl(
-      "oracle-conditions.jsonl",
-      ["REF", "A", "C1", "C2", "C3", "C4"].map((cond) => ({
+    jl("oracle-conditions.jsonl", [
+      { cond: "REF", run: "r0", error: "R1: disk" },
+      ...["REF", "A", "C1", "C2", "C3", "C4"].map((cond) => ({
         cond,
+        run: "r1",
         error: null,
       })),
-    );
+    ]);
     const p2 = structuredClone(plan);
     p2.oracleExpectHit = {
       linux: { C2: { "R1#2": true }, C3: { "R1#2": true } },
@@ -560,6 +565,7 @@ test("summary：合成の台帳から判定までを通す（揺れの回は有�
     const v = JSON.parse(
       fs.readFileSync(path.join(dir, "verdict.json"), "utf8"),
     );
+    assert.deepEqual(v.extra.refValid.linux, { steps: 1, valid: true });
     assert.equal(v.C2.decision, "採用候補");
     assert.deepEqual(v.C2.meetingUnits.sort(), [
       "hexyl/new-worktree",
