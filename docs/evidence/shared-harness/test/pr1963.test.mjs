@@ -125,3 +125,8 @@ test('behaviour (review r1 L7): probe-check takes the base CLAUDE.md of the cond
   assert.equal(path.basename(ra.fixtureDir('/r', 'KT', rt.fixtureOf(p2, conds, 'KT'))), 'fixture-KT-P2T');
   assert.equal(path.basename(ra.fixtureDir('/r', 'K', rt.fixtureOf(p2, conds, 'K'))), 'fixture-K-P2');
 });
+
+test('review r2 L4: the fixed tools table of decision-criteria.md matches the files (aggregate.mjs fixedToolProblems)', async () => {
+  const agg = await import('../../1963-production-capability/stage2/aggregate.mjs');
+  assert.deepEqual(agg.fixedToolProblems(cfg), []);
+});

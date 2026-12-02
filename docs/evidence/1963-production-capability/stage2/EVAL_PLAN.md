@@ -137,3 +137,9 @@ Matter.jsの名前、多角形の辺の数、補正値（0.957等）は書かな
   - M3（停止の条件2を手順どおりに当てられない）：最初の1巡を`run-trial.mjs`で1件ずつ行い、`aggregate.mjs estimate`で見込みを出す手順と式にした。
   - L1（`run-order.json`のnoteが事実と違う）：noteを直した（rep 5はrep 1と同じ順で、Aが先頭2回・KTが最後2回）。L2（dry runでKの案内の有無の記録が無い）：dry runの写しで確かめて[config/README.md](config/README.md)に記録した。L3（`runs.json`の`fixture`がT・KTでもP1〜P3）・L5（記録だけの照合が粗い）・L6（referenceの例がfixtureの量と一致）：限界に書いた。L4：この節を作った。L7（呼出し元の試験が文字の照合だけ）：`probe-check`の`fileInputs`と`run-all`のdirectory名の振る舞いの試験を足した。L8（固定する道具の照合が無い）：`aggregate.mjs summarize`が`decision-criteria.md`の表のsha256と照合する。
   - 未確認として残るもの：水準Xのsandboxの中でT・KTの試行が`node_modules`を読み込んで実行できるか（モデルなしで確かめたのはsandboxの外のharnessのnodeだけ）。T・KTのprobeの後に依存の有無を確かめ、最初のT・KTの試行のtraceで実行の成否を見る。
+- r1の是正の再確認（r2、1回限り、2026-12-03、`host-session claude`、opus、読取りだけ、base `abc006650`→対象HEAD `5881e27c6`、差分sha256 `12495142…2c26`、34,273 byte）：r1の11件はすべて閉じた。High・Mediumは無く、是正で入った文の不足がLow 4件。
+  - L1（基準に未実施の枠があると`ceiling: true`が「d ≥ 3は起き得ない」と食い違う）：未実施を含む天井をtrue・false・null（決めない）に分けた。
+  - L2（`guidance.notRead`が未実施を区別しない）：未実施で3件に届き得るときは`null`（決めない）とした。
+  - L3（`estimate`の範囲）：必須の置換えを見込みに含めないこと（停止の条件1で抑える）と、`stop: null`でも止めてownerに伺うことを規則に書き、注記を直した。
+  - L4（固定する道具のsha256を固定の前に照合する経路が無い）：`pr1963.test.mjs`で`fixedToolProblems`が空であることを確かめる。
+  - 共通の仕組みの全試験での私の変更による2件の失敗（`conditionCountProblems`がlevelsの無い3条件を許した、#1874の試験の測定後に変わったmoduleの一覧に`harness/config.mjs`が無い）は、r2の対象の差分で直し、r2が妥当と見た。

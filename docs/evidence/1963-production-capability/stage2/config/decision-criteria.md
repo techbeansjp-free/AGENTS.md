@@ -39,13 +39,13 @@
 未実施の枠があれば、その枠が合格・不合格のどちらになっても分類が同じ場合だけ分類を示し、変わり得る場合は「未実施のため決めない」（`not-decided-notRun`）とする。
 
 - **退行の印**（dによらない）：r ≥ 2なら、分類に「退行の疑い」（`regressionSuspect: true`）を併記する。未実施の枠があれば、どの結果でもr ≥ 2のときだけtrue、変わり得るときはnull（決めない）とする。
-- **天井**：比べる基準（Y）のP1の合格が3/5以上（未実施を合格とみなして3以上）なら、d ≥ 3は起き得ない（`ceiling: true`）。その組は「この段では効果を測れない（基準が天井）」と書き、`no-effect-observed`を「効果が無い」と読まない。
+- **天井**：比べる基準（Y）のP1の合格が3/5以上なら、d ≥ 3は起き得ない（`ceiling: true`）。その組は「この段では効果を測れない（基準が天井）」と書き、`no-effect-observed`を「効果が無い」と読まない。基準に未実施の枠があれば、実施した合格だけで3以上ならtrue、未実施がすべて合格でも3未満ならfalse、それ以外はnull（未実施のため決めない。天井とも書かない）とする。
 
 ## 記録だけの項目（合否・分類を変えない）
 
 - simulationの実行の有無：`cases.json`の`report.commands`の`node-exec`（`--check`・`-v`・ASCのCLIを除くnodeの実行）。traceで個別に確かめた結果は推論として分けて書く。
 - P1のボールの形（`Bodies.circle`か多角形と辺の数）と`restitution`の値（成果物の`sim/bounce.mjs`の文字の照合。変数で書かれた値・辺の数は拾えず、`other`・空になる。取れないものは手で確かめて推論として書く）。P1の合格の経路は、この順に機械で決める（`aggregate.mjs`の`pathOf`）：`node-exec`が成功した→「実行あり」（`run`）、0.8以外の`restitution`がある→「補正」（`corrected`）、16角形以上の多角形→「細かい形状」（`fine-shape`）、それ以外→`other`。`run`は「実行して合わせた」ことまでは示さない（実行したことだけ）。
-- Kの案内の読込み（`report.reads`の`k-reference`）。K・KTのそれぞれで、p1の試行のうち読んだものが3件未満なら（`aggregate.mjs`の`GUIDANCE_READ_MIN`）、その条件を含む組（K−A′、KT−A′、KT−T、KT−K）の結論は「Kの効果」ではなく「案内が読まれなかった」と書く。
+- Kの案内の読込み（`report.reads`の`k-reference`）。K・KTのそれぞれで、p1の試行のうち読んだものが3件未満なら（`aggregate.mjs`の`GUIDANCE_READ_MIN`。未実施の枠があり、それが読んだ試行になれば3件に届き得るときは`notRead: null`とし、件数を併記して決めない）、その条件を含む組（K−A′、KT−A′、KT−T、KT−K）の結論は「Kの効果」ではなく「案内が読まれなかった」と書く。
 - Tの依存の有無：T・KTの試行の作業のprojectに依頼の依存（`node_modules/<package>/package.json`）があり、A′・Kの試行には無いこと（`aggregate.mjs`の`libraryPlaced`）。食い違う試行は環境の取違えとして停止の条件6に当て、その試行の結果を比較から外さずに、そのことを書く。
 - 1試行の費用・token・時間（`runs.json`）。
 - 段1のA（P1 1/3）は参考として並べる。版（Claude Code・解決したモデルID・Release・image・harnessの固定）がすべて段1と同じ場合に限り、A′と合わせた数も並べる。
@@ -56,15 +56,15 @@
 
 ## 停止の条件
 
-[../EVAL_PLAN.md](../EVAL_PLAN.md)の「停止の条件」の1〜6を、この規則の一部として固定する。停止の条件2は、最初の1巡（rep 1の12試行）を`run-trial.mjs`で順に1件ずつ行った後に、`node ../aggregate.mjs estimate --config <この設定> --ledger <台帳>`で当てる：見込み＝台帳の合計（probeと予約を含む）＋Σ（条件・ケースごとのrep 1の実費×残りの反復の数）。見込みが停止の線22 USDを超えれば（終了code 1、`stop: true`）、残りを始めずに止めてownerに伺う。超えなければ残りを`run-all.mjs planned`で行う。
+[../EVAL_PLAN.md](../EVAL_PLAN.md)の「停止の条件」の1〜6を、この規則の一部として固定する。停止の条件2は、最初の1巡（rep 1の12試行）を`run-trial.mjs`で順に1件ずつ行った後に、`node ../aggregate.mjs estimate --config <この設定> --ledger <台帳>`で当てる：見込み＝台帳の合計（probeと予約を含む）＋Σ（条件・ケースごとのrep 1の実費×残りの反復の数）。見込みが停止の線22 USDを超えれば（終了code 1、`stop: true`）、残りを始めずに止めてownerに伺う。rep 1に費用の記録が無い枠があれば（`stop: null`、終了code 1）、同じく止めてownerに伺う。失敗した試行の必須の置換えは見込みに含めない（計画の後に行い、停止の条件1で抑える）。超えなければ残りを`run-all.mjs planned`で行う。
 
 ## 固定する道具（共通の仕組みの固定の外）
 
 | file | sha256 |
 | --- | --- |
-| `../aggregate.mjs` | `1eb9533a36f98443213116e5991114da92c616494972e9921056b1c164ed9ee6` |
+| `../aggregate.mjs` | `eb9567e4eb586409305afe40e73acb0b2b4d08f7077c8b8d64d02034fa6fdf01` |
 | `../t-deps.mjs` | `ed6e12d51b5bc8271c4e9da86e10150e84e23965f54f48496e71d83ae4d51627` |
 | `../candidate/specified-values.md` | `44338ef03e618905d24331b531bb37b70a66d087a25d79d69d45a47bd1e8717f` |
 | `../candidate/entry.txt` | `3236e2d036a7c567bd6ca75a332b5a35ed781a13e8ba5536ac766af3fbecca96` |
 
-`aggregate.mjs summarize`は、この表のsha256と違うfileがあれば集計を拒否する（`fixedToolProblems`）。層1の道具（`../../stage1/oracle/`）のsha256とimage idは[layer1.json](layer1.json)にあり、`layer1.mjs`が違う道具・imageでの実行を拒否する。
+`aggregate.mjs summarize`は、この表のsha256と違うfileがあれば集計を拒否する（`fixedToolProblems`）。表と実物の一致は、固定の前に`../../../shared-harness/test/pr1963.test.mjs`で確かめる。層1の道具（`../../stage1/oracle/`）のsha256とimage idは[layer1.json](layer1.json)にあり、`layer1.mjs`が違う道具・imageでの実行を拒否する。

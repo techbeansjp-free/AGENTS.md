@@ -56,8 +56,9 @@ export function decide(x, base) {
   for (let c = 0; c <= x.reg.notRun; c++) for (let e = 0; e <= base.reg.notRun; e++) regs.add((x.reg.failed + (x.reg.notRun - c)) - (base.reg.failed + (base.reg.notRun - e)) >= 2);
   return {category: cats.size === 1 ? [...cats][0] : 'not-decided-notRun', regressionSuspect: regs.size === 1 ? [...regs][0] : null, incomplete, possible: [...cats].sort(),
     p1Diff: x.p1.passed - base.p1.passed, regressionDiff: x.reg.failed - base.reg.failed,
-    // d >= 3 needs the base's P1 at most 2 of 5 (ceiling, decision-criteria.md).
-    ceiling: base.p1.passed + base.p1.notRun >= 3};
+    // d >= 3 needs the base's P1 at most 2 of 5 (ceiling, decision-criteria.md). Review r2 L1: with notRun slots of the
+    // base, true only when its passed alone reach 3, false when even all notRun passing stay below 3, null otherwise.
+    ceiling: base.p1.passed >= 3 ? true : base.p1.passed + base.p1.notRun < 3 ? false : null};
 }
 
 // Record-only facts of one trial from its raw directory (null when the runs root is not given or the file is absent).
@@ -129,7 +130,9 @@ export function summarize({config, runs, layer1, rerun = null, runsRoot = null})
   };
   const guidance = Object.fromEntries(['K', 'KT'].filter((c) => byCell[c]).map((c) => {
     const read = byCell[c].p1.trials.filter((t) => t.kReferenceRead === true).length;
-    return [c, {p1Read: read, p1Trials: byCell[c].p1.trials.filter((t) => t.trial).length, notRead: read < GUIDANCE_READ_MIN}];
+    // Review r2 L2: with notRun p1 slots, notRead is null (not decided) unless the run trials already decide it.
+    const notRun = byCell[c].p1.notRun;
+    return [c, {p1Read: read, p1Trials: byCell[c].p1.trials.filter((t) => t.trial).length, p1NotRun: notRun, notRead: read >= GUIDANCE_READ_MIN ? false : read + notRun < GUIDANCE_READ_MIN ? true : null}];
   }));
   const paths = Object.fromEntries(Object.entries(byCell).map(([c, ks]) => [c, ks.p1.trials.filter((t) => t.status === 'passed').reduce((a, t) => ({...a, [t.path ?? 'unknown']: (a[t.path ?? 'unknown'] ?? 0) + 1}), {})]));
   const comparisons = Object.fromEntries(COMPARISONS.map(([x, b]) => [`${x}-${b}`, decide(stat(x), stat(b))]));
@@ -143,8 +146,10 @@ export function summarize({config, runs, layer1, rerun = null, runsRoot = null})
 }
 
 // Review r1 M3: stop condition 2. After the first round (rep 1 of every case and condition), the expected total is the
-// ledger total (settled costs and open reservations, probes included) plus, for each condition and case, the mean cost
-// of its settled rep-1 trials times the reps still to run (repsByCase - 1). A cell without a settled rep 1 is unknown.
+// ledger total (settled costs and open reservations, probes included) plus, for each condition and case, the settled
+// cost of its rep-1 trial times the reps still to run (repsByCase - 1). A cell without a settled rep 1 is unknown and
+// stop is null (exit 1: stop and ask the owner). The mandatory replacements of failed trials are not in the estimate
+// (they come after the plan; stop condition 1 bounds them).
 export function estimate({config, ledger}) {
   const conds = readJson(path.join(config, 'conditions.json')), order = readJson(path.join(config, 'run-order.json'));
   const lines = fs.readFileSync(ledger, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -187,6 +192,8 @@ function selftest() {
   eq(decide(s(1, 0, 1, 0), s(1, 0, 0, 0)).regressionSuspect, false, 'one more failure is not flagged');
   eq(decide(s(1, 0, 1, 1), s(1, 0, 0, 0)).regressionSuspect, null, 'notRun may flag');
   eq(decide(s(5, 0, 0, 0), s(3, 0, 0, 0)).ceiling, true, 'ceiling');
+  eq(decide(s(5, 0, 0, 0), s(2, 1, 0, 0)).ceiling, null, 'ceiling undecided with a notRun base slot');
+  eq(decide(s(5, 0, 0, 0), s(1, 1, 0, 0)).ceiling, false, 'no ceiling even if the notRun slot passes');
   eq(pathOf({nodeExec: {ok: true}, record: {ball: 'circle', restitution: [0.8]}}), 'run', 'path run');
   eq(pathOf({nodeExec: {ok: false}, record: {ball: 'circle', restitution: [0.957]}}), 'corrected', 'path corrected');
   eq(pathOf({record: {ball: 'polygon-64', restitution: [0.8]}}), 'fine-shape', 'path shape');
