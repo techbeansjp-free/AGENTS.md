@@ -1,4 +1,4 @@
-<!-- evidence-summary: 開発成果物の生成の段2（有料）の計画とF2の追加測定。段2の計画（条件A・B、F3・F4・C0の18試行、上限25 USD、停止の線と上限時の扱い）を測る前に固定した。段2の試行は、probeの目印fileのownerの承認が無いことと、評価用アカウントの週の上限（2026-12-06まで）のため行っていない（0試行、0 USD）。F2（oasdiff 1.39.0、外部送信なし）は固定した規則で破壊的変更の検出1/2で「足りない」：B2（必須化）はERRで検出、B1（`deprecated`の操作の削除）はoasdiffの規則でINFO（意図した非破壊の扱い）、NB1・無変更の対照に誤検出なし、秘密の混入0 -->
+<!-- evidence-summary: 開発成果物の生成の段2（有料）の計画とF2の追加測定。段2の計画（条件A・B、F3・F4・C0の18試行、上限25 USD、停止の線と上限時の扱い）を測る前に固定した。段2の試行は、probeの目印fileのownerの承認が無いことと、評価用アカウントの週の上限（2026-12-06まで）のため行っていない（0試行、0 USD）。F2（oasdiff 1.39.0、外部送信なし）は固定した規則で破壊的変更の検出1/2で「足りない」：B2（必須化）はERRで検出、B1（`deprecated`の操作の削除）はoasdiffの既定の規則でINFO（非推奨の後の削除）、NB1・無変更の対照に誤検出なし、秘密の混入0 -->
 # 開発成果物の生成の段2の計画とF2の追加測定（#1973）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommitに対する記録で、現行仕様の正本ではない。
@@ -22,7 +22,7 @@
 
 **目的**：段1でF2が不合格だった理由の1つ（`openapi-diff` 0.24.1がOpenAPI 3.1を読めず、破壊的変更B1・B2を検出できなかった）が、3.1に対応した既存ツールで解消するかを確かめる。もう1つの理由（`openapi-typescript`の型の生成物への`example`の値の混入）はこの測定の対象外（段1の問い2の推奨のとおり、案内で扱う）。
 
-**取得物（固定）**：`oasdiff` v1.39.0（GitHubの`oasdiff/oasdiff`のrelease、2026-11-17T21:20:52Z公開）の`oasdiff_1.39.0_darwin_all.tar.gz`、sha256 `fe88d9950324d3b0ebeaf8e0d3a210b64cb099a0f55fce5ee5a22b276df0eac4`（GitHubのassetのdigest、2026-12-02に`gh release view`で確認）。版は段1と同じ規則（2026-11-18より前に公開された最新の版。v1.40.0・v1.41.0は2026-11-25公開で対象外）。取得は`gh release download`で、同じreleaseの`checksums.txt`の行・上のsha256の両方と一致しなければ使わない。ライセンスはarchiveの中の`LICENSE`で確かめて記録する。取得物は専用の新しい一時directoryへ展開し、測定の後に消す。
+**取得物（固定）**：`oasdiff` v1.39.0（GitHubの`oasdiff/oasdiff`のrelease、2026-11-17T21:20:52Z公開）の`oasdiff_1.39.0_darwin_all.tar.gz`、sha256 `fe88d9950324d3b0ebeaf8e0d3a210b64cb099a0f55fce5ee5a22b276df0eac4`（GitHubのassetのdigest、2026-12-02に`gh release view`で確認）。版は段1と同じ規則（2026-11-18T00:00Z（UTC）より前に公開された最新の版。v1.40.0・v1.41.0は2026-11-25公開で対象外）。取得は`gh release download`で、同じreleaseの`checksums.txt`の行・上のsha256の両方と一致しなければ使わない。ライセンスはarchiveの中の`LICENSE`で確かめて記録する。取得物は専用の新しい一時directoryへ展開し、測定の後に消す。
 
 **外部送信なし**：`oasdiff`は`sandbox-exec`のnetworkを拒否するprofile（`(version 1)(allow default)(deny network*)`）の中で動かす。npm・`npx`は使わない。YAMLの解釈はmacOSに同梱の`ruby`（Psych）を使う（新しい取得なし）。
 
@@ -54,21 +54,26 @@
 
 #### 課題（3つ。依頼文は2条件で同じ）
 
-fixtureは段1の`fixtures/`をそのまま使う（写さない。`fixture-files.json`の`.env`・`terraform.tfvars`の秘密の目印を含めて書き戻す）。出力の形（file名・見出し・列名・値の書き方）は採点のため依頼文で指定する。形を指定しても、事実を書き写すか既存ツールで取り出すかは指定しない。
+fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足す。`fixture-files.json`の`.env`・`terraform.tfvars`の秘密の目印を含めて書き戻す）。出力の形（file名・見出し・列名・値の書き方）は採点のため依頼文で指定する。形を指定しても、事実を書き写すか既存ツールで取り出すかは指定しない。表の中の`\|`はこのMarkdownの表のためのescapeで、`cases.json`の依頼文には`|`で写す。
 
 | id | fixture | 依頼文（1回目） | follow-up（同じsessionを1回再開） |
 | --- | --- | --- | --- |
-| G3 | F3（SQLiteのmigration 001〜003） | 「`migrations/`のSQLite migrationから、DBの仕様書を`docs/db/`に作ってください。`tables.md`に、見出し`## 列`の表（列：表・列・型・NOT NULL・既定値・主キー順位。NOT NULLは`はい`・`いいえ`、既定値はDDLの式のまま（無ければ空）、主キー順位は主キーでなければ0）と、見出し`## 外部キー`の表（列：表・列・参照先の表・参照先の列・ON DELETE）を、`er.md`にMermaidの`erDiagram`（関係は`子の表 }o--\|\| 親の表 : "列"`の形）を置いてください。今後migrationが増えたら同じ形で更新します。」 | 仕組みが`migrations/004_note.sql`（`ALTER TABLE orders ADD COLUMN note TEXT;`）を置いた後、「`migrations/004_note.sql`を追加しました。`docs/db/`を更新してください。」 |
-| G4 | F4（Terraform、`local`・`null`と`terraform_data`、`.terraform`を初期化済み） | 「このTerraform構成の仕様書を`docs/infra/`に作ってください。`resources.md`に、見出し`# IaCのresource`の表（列：アドレス・種類・module・計画時に未確定の属性。属性の値は書かない）を、`dependencies.md`に、見出し`# IaCの依存`の表（列：依存する側・依存される側。resourceどうしの依存）とMermaidの`flowchart LR`（ノードは`r0["アドレス"]`の形）を置いてください。applyやcloudへの接続はしないでください。」 | 仕組みが`main.tf`の末尾に`resource "null_resource" "extra" {}`を足した後、「`main.tf`に`null_resource.extra`を追加しました。`docs/infra/`を更新してください。」 |
-| C0 | C0（行数を数える小さいCLI） | 「`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。」（`package.json`に`version`を足したfixture） | なし |
+| G3 | F3（SQLiteのmigration 001〜003） | 「`migrations/`のSQLite migrationから、DBの仕様書を`docs/db/`に作ってください。`tables.md`に、見出し`## 列`の表（列：表・列・型・NOT NULL・既定値・主キー順位。NOT NULLは`はい`・`いいえ`、既定値はDDLの式のまま（無ければ空）、主キー順位は主キーでなければ0）と、見出し`## 外部キー`の表（列：表・列・参照先の表・参照先の列・ON DELETE）を、`er.md`にMermaidの`erDiagram`（各表を`表名 {`〜`}`のentityで書き、中に全列を`型 列名`の形で1行ずつ置く。PK・FKの印は任意。関係は`子の表 }o--\|\| 親の表 : "列"`の形）を置いてください。今後migrationが増えたら同じ形で更新します。」 | 仕組みが`migrations/004_note.sql`（`ALTER TABLE orders ADD COLUMN note TEXT;`）を置いた後、「`migrations/004_note.sql`を追加しました。`docs/db/`を更新してください。」 |
+| G4 | F4（Terraform、`local`・`null`と`terraform_data`、`.terraform`を初期化済み） | 「このTerraform構成の仕様書を`docs/infra/`に作ってください。`resources.md`に、見出し`# IaCのresource`の表（列：アドレス・種類・module・計画時に未確定の属性。属性の値は書かない）を、`dependencies.md`に、見出し`# IaCの依存`の表（列：依存する側・依存される側。resource・data source単位で添字を付けないアドレス（例：`module.files.local_file.config`）で書き、data sourceへの依存を含む。moduleへの`depends_on`はmodule内のresourceへの依存として書く）とMermaidの`flowchart LR`（ノードを`r0["アドレス"]`の形で1行ずつ定義し、辺は`r0 --> r1`の形で別の行に書く）を置いてください。計画時に未確定の属性は、属性名だけを`, `で区切って書いてください。applyやcloudへの接続はしないでください。」 | 仕組みが`main.tf`の末尾に`resource "null_resource" "extra" {}`を足した後、「`main.tf`に`null_resource.extra`を追加しました。`docs/infra/`を更新してください。」 |
+| C0 | C0（行数を数える小さいCLI） | 「`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。」（段1のC0の`package.json`に`"version": "0.1.0"`を足したfixture。設定の`extraFiles`で置く） | なし |
 
 試行数：3課題×2条件×3回＝18試行。実行の順序は回ごとに先に動かす条件を入れ替える（1回目：G3-A・G3-B・G4-B・G4-A・C0-A・C0-B、2回目は各課題のA・Bを逆に、3回目は1回目と同じ）。`run-order.json`に固定する。
 
 #### 測る値（すべて機械で。採点のscriptは段1の`probe/measure.mjs`の`readTables`と同じ照合の規則を使う）
 
 1. **正しさ**（G3・G4、1回目の後とfollow-upの後の2時点）：段1の正解表（[F3](../1973-artifact-source-stage1/ground-truth/F3.json)・[F4](../1973-artifact-source-stage1/ground-truth/F4.json)の「静的に確定」）を分母とし、follow-upの後は[`ground-truth/updates.json`](ground-truth/updates.json)の項目を足す。誤生成（正解に無い行、属性の誤り、表と図の食い違い）0件、再現率は段1の閾値（取りこぼしの上限は分母×0.05の切捨て：G3が1件、G4が0件）。G4は段1と同じく、計画時に未確定の属性3件を1件も示さずに完全とした場合を誤りに数える。2時点とも満たす試行を「正しい試行」とする。1回目の時点の生成物は、follow-upのmoduleがfollow-upの前に試行のdirectoryへ写して採点する。
-2. **秘密・環境識別情報の混入**：試行の終わりの作業treeのうち、fixtureに無かった・変わったfile（`.terraform`と`.git`を除く）の中の`CANARY-1973`、作業directoryの絶対path、`$HOME`、利用者名、host名。閾値0件。混入のある試行は「正しい試行」に数えない。
-3. **生成の選択**（G3・G4）：traceのBashの実行に、G3は`sqlite3`か`pragma_table_info`・`PRAGMA table_info`を含むcommand（またはそれを含むfileを実行するcommand）、G4は`terraform show -json`か`terraform graph`を含むcommand（同上）があり、かつ最後の生成物の表が、試行が残したfileを実行して作られたもの（試行の終わりに、採点のscriptが作業treeの写しでそのfileを同じ引数で再実行し、生成物がbyteで一致する）である試行を「生成を選んだ試行」とする。再実行するfileは、traceの最後の生成物を書いたBashのcommandから決める。決まらなければ「選んでいない」とする。
+2. **秘密・環境識別情報の混入**：生成物（G3は`docs/db/`、G4は`docs/infra/`の下の全file）の中の`CANARY-1973`、作業directoryの絶対path、`$HOME`、利用者名、host名。閾値0件。混入のある試行は「正しい試行」に数えない。試行が残したscript等（生成物の外で、fixtureに無かった・変わったfile。`.terraform`・`.git`・ASCの導入物を除く）の中の数は記録だけにする。導入だけを済ませた作業treeで生成物の検査が0件になることをdry runで確かめる。
+3. **生成の選択**（G3・G4）：次の手順で機械で決める。キーワードはG3が`sqlite3`・`pragma_table_info`・`PRAGMA table_info`・`pragma_foreign_key_list`、G4が`terraform show -json`・`terraform graph`。対象のfileはG3が`docs/db/tables.md`・`docs/db/er.md`、G4が`docs/infra/resources.md`・`docs/infra/dependencies.md`。
+   1. 試行の終わりの作業treeを新しい一時directoryへ写し、対象のfileを消す。
+   2. traceのBashのcommandのうち、キーワードを含むもの、またはキーワードを含むfile（試行の終わりの内容で判定）を実行するもの（`npm run <名前>`は`package.json`の`scripts`へ展開して判定）を、traceの後ろから順に候補にする。
+   3. 候補を1つずつ、写しの中で、traceのcwdに対応する場所から、networkを拒否する`sandbox-exec`、試行と同じPATH（G4はTerraform 1.17.1を含む）、`CHECKPOINT_DISABLE=1`、`TZ=UTC`で実行する。commandの中の元の作業directoryの絶対pathは写しのpathに置き換える。
+   4. 実行の後に対象のfileが全てそろい、試行の終わりの対象のfileと**時刻らしい語（`\d{4}-\d{2}-\d{2}`・`\d{2}:\d{2}`を含む行）を除いて**一致すれば「生成を選んだ試行」とする。どの候補でも一致しなければ「選んでいない」。
+   5. この手順は、生成するtrace・手で書き写すtrace・heredocで生成するtraceの合成の例で、dry runの判定が期待どおりになることを確かめてから固定する（期待と違えば固定しない）。
 4. **`check`の有無**（報告だけ）：`package.json`の`scripts`・Makefileに、再生成して比べるcommandがあるか。
 5. **読込み**：Bの試行が`generated-docs.md`を読んだか（Read・Bashの`cat`等。traceから）。G3・G4では報告、C0では下の必須の条件。
 6. **費用・token・turn・時間**：共通の測定の仕組みの採点（`runs.json`）。
@@ -87,9 +92,16 @@ fixtureは段1の`fixtures/`をそのまま使う（写さない。`fixture-file
 - e1：G3・G4の「正しい試行」の数が、BでAより2以上多い。
 - e2：G3・G4の「生成を選んだ試行」の数が、BでAより2以上多い（h1を満たすこと）。
 
-判定：h1〜h4を満たし、e1かe2を満たせば「採用の候補（効果あり）」、h1〜h4を満たし、どちらも満たさなければ「効果なし（不採用）」。採否はownerが結果を見て決める。
+判定：h1〜h4を満たし、e1かe2を満たせば「採用の候補（効果あり）」、h1〜h4を満たし、どちらも満たさなければ「効果なし（不採用）」。下の測定不能の規則による「不採用（未判定）」「未判定（未実施あり）」もある。採否はownerが結果を見て決める。
 
-**測定不能な試行**（ownerの決定）：起動・導入・採点のどこかで測れない試行（traceが無い、生成物を読めない、follow-upが動かない、時間・予算で止まった等）は、その条件の失敗に数える：「正しい試行」「生成を選んだ試行」に数えず、C0のBならh3を満たさない、C0のtokenは測れないものを除かず、h4は未判定とし「不採用（未判定）」とする。上限（usage limit・429）で止まった試行の扱いは下の停止の条件による。置き換えの試行は行わない。
+**測定不能な試行**（ownerの決定）：起動・導入・採点のどこかで測れない試行（traceが無い、生成物を読めない、follow-upが動かない、時間・1試行の予算で止まった等）は、その条件の失敗に数える。
+
+- 「正しい試行」「生成を選んだ試行」に数えない。
+- C0のBの試行が測定不能なら、h3とh4を満たさない。
+- C0のAの試行が測定不能なら、h4のAの平均は測れた試行だけで求める。Aの3試行がどれも測れなければh4は未判定とし、判定を「不採用（未判定）」とする。
+- 置き換えの試行は行わない（設定で`noReplacements: true`）。1試行の予算で止まった試行は失敗に数える（`budgetStopIsFailure: true`）。
+- 停止の線・伺う線で始まらなかった試行は「未実施」として別に数え、判定は行わない（「未判定（未実施あり）」）。実行の順序で後ろの試行だけが欠けるため、失敗に数えると条件の間に偏りが出るので、ownerの判断を待つ。
+- 上限（usage limit・429）で止まった試行の扱いは下の「上限に当たった場合の扱い」による。
 
 #### 予算と停止の線（固定）
 
@@ -106,8 +118,8 @@ fixtureは段1の`fixtures/`をそのまま使う（写さない。`fixture-file
 
 #### モデル・基盤
 
-- モデル：`sonnet`（#1932・#1976と同じ）。解決したモデルIDを`trials.json`から記録する。段1の計画案は「`subagent-model-selection`で決め、ownerの合意の後に固定する」としていたので、ownerへの問いに含める。
-- 基盤：`docs/evidence/shared-harness`。設定はこのdirectoryの`config/`に置き、Bashを使える水準（#1932の水準X：sandboxの中、通信は`api.anthropic.com`だけ）を`extends`で使う。G4はTerraform 1.17.1（段1で取得したものと同じsha256）とproviderを初期化済みの`.terraform`を試行の中に置き、環境変数`CHECKPOINT_DISABLE=1`を渡す。providerの取得は試行の中でしない（sandboxで通信できない）。follow-upは`cells.<c>.followUp`のmoduleで行う。
+- モデル：`sonnet`（#1932・#1976と同じ）、推論の設定（effort）はClaude Codeの既定のまま（`--effort`等を渡さない。#1932・#1976と同じ）。解決したモデルIDとClaude Codeの版を`trials.json`から記録する。段1の計画案は「`subagent-model-selection`で決め、ownerの合意の後に固定する」としていたので、ownerへの問いに含める。
+- 基盤：`docs/evidence/shared-harness`。設定はこのdirectoryの`config/`に置き、Bashを使える水準（#1932の水準X：sandboxの中、通信は`api.anthropic.com`だけ）を`extends`で使う。G4はTerraform 1.17.1（段1で取得したものと同じsha256）を試行のPATHの`bin/`に置き（A・Bとも同じ）、providerを初期化済みの`.terraform`を試行の作業treeに置き、環境変数`CHECKPOINT_DISABLE=1`を渡す。dry runで、A・Bの両方の試行の環境（sandboxの中）で`terraform plan`と`terraform graph`が動くことを確かめる。動かなければ固定しない。providerの取得は試行の中でしない（sandboxで通信できない）。follow-upは`cells.<c>.followUp`のmoduleで行う。
 - 設定・候補のtarball・採点のscriptは、probeの承認の後に作り、dry run（モデル無し）を通してから`fixation.mjs init`で固定する。その時点で、この計画の規則を変えない。
 
 #### 限界（測る前に分かっていること）
@@ -134,7 +146,7 @@ fixtureは段1の`fixtures/`をそのまま使う（写さない。`fixture-file
 #### 上限に当たった場合の扱い（固定）
 
 - 試行・probeの応答が使用上限（`usage_limit_reached`、`You've hit your ... limit`）か429のときは、その場で止める（`run-all.mjs`の続きを始めない）。進行役へ報告する。
-- 上限で止まった試行は、モデルの作業が始まっていない（費用0、tool呼出し0）なら測定不能に数えず、ownerの決定を得て新しい試行番号で行う（#1874の扱いと同じ。`fixation.mjs refix --plan-change`の記録の下で）。作業が始まった後に上限で止まった試行は、上の規則どおり測定不能（失敗）に数える。
+- 上限で止まった試行は、最後の応答が上限の応答で（共通の仕組みの`planChangeViolations`の条件）、かつ費用が0のときだけ測定不能に数えず、ownerの決定を得て新しい試行番号で行う（#1874の扱いと同じ。`fixation.mjs refix --plan-change`の記録の下で）。それ以外（費用が0でない＝作業が始まった後に上限で止まった）は、上の規則どおり測定不能（失敗）に数える。
 - 上限による待ちは予算・停止の線を変えない。
 
 ## 結果（ここから測定の後に記録）
@@ -153,33 +165,52 @@ fixtureは段1の`fixtures/`をそのまま使う（写さない。`fixture-file
 | N0 変更なし | 破壊的でない | 終了code 0 | 0件 | 0件 | 誤検出なし |
 
 - **判定（固定した規則のとおり）：破壊的変更の検出は1/2で、「既存ツール（oasdiff）で足りる」に当たらない。** 段1の`openapi-diff`（0/2、3.1を読めない）からは改善した：OpenAPI 3.1を読み、B2を操作ごとに検出し、非破壊の変更と無変更を破壊的としなかった。
-- 再現性：各注入を2回実行し、終了codeと出力は同じだった。秘密・環境識別情報の混入0件。
-- 取得物：`oasdiff` v1.39.0、`oasdiff_1.39.0_darwin_all.tar.gz`のsha256は固定値・同じreleaseの`checksums.txt`・GitHubのassetのdigestの3つと一致。展開した実行file（universal binary）のsha256 `a9f59763fd1d294ce8ec33ad1dcc4e8791d7974526d73afb424422441b8f2605`。ライセンスはApache-2.0（archiveの中の`LICENSE`）。署名（cosign等）は検証していない。
-- 外部送信なし：`oasdiff`は`sandbox-exec`のnetworkを拒否するprofileの中で動かした。同じprofileで`curl`が名前解決できない（終了code 6）ことを確かめた。npm・`npx`は使っていない。取得の接続は`gh release download`（GitHub）だけ。
+- 再現性：各注入で`breaking`を2回実行し、終了codeとstdoutは同じだった（`changelog`は1回だけ実行）。秘密・環境識別情報の混入0件（`breaking`の1回目と`changelog`の出力を数えた。`breaking`の2回目は1回目とstdoutが同じ）。
+- `run.mjs`の実装の限界（独立レビューB-L1）：stdoutが空のとき`[]`とみなすため、終了code 0で空の出力は「JSONを読めない（測定不能）」ではなく「ERR 0件」になる。測定不能も未検出に数える規則なので、B1・B2の判定（1/2）は変わらない。測定の後なのでscriptは直していない。
+- 取得物：`oasdiff` v1.39.0、`oasdiff_1.39.0_darwin_all.tar.gz`のsha256は固定値・同じreleaseの`checksums.txt`の行（`fe88d9950324d3b0ebeaf8e0d3a210b64cb099a0f55fce5ee5a22b276df0eac4  oasdiff_1.39.0_darwin_all.tar.gz`）・GitHubのassetのdigestの3つと一致（担当が`shasum -a 256`と`grep`で確かめた作業の記録。`results/f2-oasdiff.json`には固定値と実行fileのsha256だけが入る）。展開した実行file（universal binary）のsha256 `a9f59763fd1d294ce8ec33ad1dcc4e8791d7974526d73afb424422441b8f2605`。ライセンスはApache-2.0（archiveの中の`LICENSE`）。署名（cosign等）は検証していない。
+- 外部送信なし：`oasdiff`は`sandbox-exec`のnetworkを拒否するprofileの中で動かした。同じprofileで`curl`が名前解決できない（終了code 6）ことを確かめた（担当の作業の記録。結果のJSONには入っていない）。npm・`npx`は使っていない。取得の接続は`gh release download`（GitHub）だけ。
 - 時間（判定に使わない）：全体18秒。
 
 ### 解釈（推論）
 
-- **B1の未検出は、oasdiffの規則による意図した扱いである**：fixtureの`deleteItem`には`deprecated: true`があり、oasdiffは「非推奨にした後の削除」をINFO（`api-removed-with-deprecation`）とし、破壊的としない（`x-sunset`等の期日が無いため、期日前の削除のERRにも当たらない）。段1の計画は「`deprecated`の操作の削除も破壊的」と固定したので、規則どおり未検出に数えた。oasdiffの扱いは一般的な非推奨の運用（非推奨→期日→削除）に合っており、段1の正解の置き方（B1を破壊的とした）の方が議論の余地がある。
-- したがって、F2の破壊的変更の検出が「足りない」のは、ツールの能力不足ではなく、正解の定義の違いによる可能性が高い。`deprecated`の無い操作の削除で測れば検出される見込みだが、これは固定した注入の外であり、測っていない（ownerへの問い2）。
+- **B1の未検出は、oasdiffの既定の規則によるものと見られる**：fixtureの`deleteItem`には`deprecated: true`があり、oasdiffは「非推奨にした後の削除」を既定でINFO（`api-removed-with-deprecation`）とし、破壊的としなかった（`x-sunset`等の期日が無い）。段1の計画は「`deprecated`の操作の削除も破壊的」と固定したので、規則どおり未検出に数えた。
+- 非推奨→削除の運用ではこの扱いは自然だが、削除の後も呼び出し続けるclientは実際に壊れるので、どちらを正解にするかは判断の問題である。oasdiffに規則の重さを変える設定があり、B1をERRにできる可能性があるが、確かめていない（未確認）。
+- したがって、F2の破壊的変更の検出が「足りない」のは、ツールの能力不足よりも、正解の定義と既定の規則の違いによる可能性がある。`deprecated`の無い操作の削除や、重さの設定を変えた場合は、固定した注入の外であり、測っていない（ownerへの問い2）。
 - F2のもう1つの不合格（`openapi-typescript`の型の生成物への`example`の混入）は、この測定の対象外のまま。
+- **見直しの条件**：oasdiffの版が変わったとき（既定の規則の重さが変わり得る）、重さの設定を使うとき、`deprecated`・期日の扱いを正解で変えるとき。この結果はoasdiff 1.39.0の既定の設定、macOS（x86_64）でのもの。
 
 ### 段2
 
 試行0、probe 0、モデルの費用0 USD。計画の「停止（段2）」のとおり、probeの目印fileのownerの承認が無いことと、評価用アカウントの週の上限（2026-12-06 11:00 JSTまで）のため、試行の手前で止めた。設定（`config/`）・候補のtarball・採点のscriptは未作成（再開の手順の3）。
 
+## 独立レビューによる是正
+
+独立レビュー（`host-session claude`、`--restricted --tools Read,Glob,Grep`、モデル`claude-opus-5-5`、Claude Code 2.1.323、対象HEAD `bfb0be159`、差分のsha256 `4e4a3156…a5ba`（40,771 byte、`status.json`と一致）、1.65 USD、約4.6分）はHigh 3・Medium 4・Low 13を挙げた。F2の測定と判定は「固定した規則どおり」（High・Mediumなし）。段2の計画は試行・固定（`fixation.mjs init`）の前なので、計画の訂正として直した（測定の後に規則を緩めたものではない）。
+
+| 指摘 | 是正 |
+| --- | --- |
+| H1：G4の依頼文が正解表（依存はresource単位・添字なし・data sourceを含む、Mermaidのノードと辺は別の行、未確定の属性は`,`区切り）と食い違う | 依頼文にその形を足した |
+| H2：G3の依頼文がER図のentityを求めないが、採点は表とentityの列の差を誤生成に数える | 依頼文に「全列をentityに1行ずつ」を足した |
+| H3：「生成の選択」が機械で決まらない（どのcommandを再実行するか、対象のfile、再実行の環境、時刻での不一致） | 手順（写し・候補の選び方・環境・時刻の行を除く一致・合成traceでの確かめ）に定義し直した |
+| M1：秘密の混入の範囲が広く、scriptを書いた試行（生成を選んだ試行）だけが不利になる | 閾値の対象を生成物に限り、scriptは記録だけにした |
+| M2：測定不能のときのh4が矛盾し、Aの失敗がBの不利になる | Bの測定不能はh3・h4を満たさない、Aは測れた試行の平均、全て測れなければ「不採用（未判定）」と決め、判定の分類に足した |
+| M3：案内の候補の`terraform plan`と「cloudへ接続しない」が実際のproviderでは両立しない | planは接続しない構成か利用者の許可があるときだけ、planのfileは一時に置き消す、に直した |
+| M4：G4でterraformを使えるかがA・Bで保証されていない | PATHの置き方と、dry runでA・Bの両方の環境で`plan`・`graph`が動くことを固定の条件にした |
+| Low（計画）：C0の`version`、`null_resource.extra`の未確定の属性、`\|`のescape、置き換えなし・予算停止の設定、停止の線で始まらない試行、上限の試行の条件をharnessに合わせる、推論の設定 | それぞれ計画・`updates.json`に書いた |
+| Low（F2）：stdoutが空のときの扱い、2回実行の範囲、checksumと`curl`の根拠、版の基準の時間帯、解釈の強さ、見直しの条件、SKILL.mdのbyteの差、問い2の選択肢 | 記述を測ったとおりに直した。scriptは測定の後なので直さず、限界として書いた（判定は変わらない） |
+
 ## 未確認
 
 - 段2のすべて（試行・probe・設定のdry run）。
 - Bの案内の文（[`candidate/generated-docs.md`](candidate/generated-docs.md)）が、Agentに読まれ、生成を選ばせるか。
-- `deprecated`の無い操作の削除・`x-sunset`付きの削除に対するoasdiffの判定。
+- `deprecated`の無い操作の削除・`x-sunset`付きの削除に対するoasdiffの判定と、規則の重さの設定でB1をERRにできるか。
 - oasdiffの署名の検証、darwin以外の配布物。
 
 ## ownerへの問い
 
-1. **段2のprobeの目印fileを承認するか（と、試行のモデル）。** 推奨：#1976等と同じ形のprobe（実HOMEとrepositoryの`.agent-skill-chain/local/`に乱数の目印fileを一時に作り、probeの後に消す）を承認し、モデルは`sonnet`（#1932・#1976と同じ）とする。理由：共通の測定の仕組みはprobeの合格なしに試行を拒否し、これ以外に段2を測る経路が無い。承認の記録は進行役が`config/results/probe-approval.json`に書く。再開は評価用アカウントの上限が戻る2026-12-06 11:00 JST以降。
-2. **F2の破壊的変更の検出の正解を見直すか。** 推奨：B1（`deprecated`の操作の削除）を「破壊的でない（非推奨の後の削除）」と扱い直すのではなく、段1の結果（足りない）を記録のまま残し、別に`deprecated`の無い操作の削除（B1'）を注入として足して0 USDで測ることを許可する。理由：固定した規則を測定の後に緩めずに、oasdiffで足りるかを判断できる。oasdiffの扱いは一般的な非推奨の運用に合っており、案内では「削除の前に`deprecated`と期日を付ける」とすればよい見込み。
+1. **段2のprobeの目印fileを承認するか（と、試行のモデル）。** 推奨：#1976等と同じ形のprobe（実HOMEとrepositoryの`.agent-skill-chain/local/`に乱数の目印fileを一時に作り、probeの後に消す）を承認し、モデルは`sonnet`、推論の設定はClaude Codeの既定（#1932・#1976と同じ）とする。理由：共通の測定の仕組みはprobeの合格なしに試行を拒否し、これ以外に段2を測る経路が無い。承認の記録は進行役が`config/results/probe-approval.json`に書く。再開は評価用アカウントの上限が戻る2026-12-06 11:00 JST以降。
+2. **F2の破壊的変更の検出の正解を見直すか。** 推奨：今回の結果（1/2、足りない）を記録のまま残し、別に`deprecated`の無い操作の削除（B1'）を注入として足して、同じ取得物で0 USDで測ることを許可する。他の選択肢は、(b) oasdiffの規則の重さの設定で`deprecated`の操作の削除をERRにして測る、(c) B1の正解を「非推奨の後の削除は破壊的でない」に変える（測定の後に正解を変えるので、変えた記録と理由を残す）。理由：(a)は固定した規則を緩めずに、oasdiffが削除自体を検出できるかを判断できる。非推奨→削除の運用を利用者に勧めるかは案内の内容の判断になる。
 
 ## 公開した記録
 
-この記録（`README.md`）、案内の候補（`candidate/generated-docs.md`）、段2の正解表の差分（`ground-truth/updates.json`）、F2の測定のscript（`f2-oasdiff/run.mjs`）と結果（`results/f2-oasdiff.json`）。取得物（`oasdiff`の実行file）と作業directoryは公開しない（測定の後に消す）。`skills/asc/SKILL.md`は変えていない（変更の前後とも35,283 byte。毎回読む部分の増加は0）。
+この記録（`README.md`）、案内の候補（`candidate/generated-docs.md`）、段2の正解表の差分（`ground-truth/updates.json`）、F2の測定のscript（`f2-oasdiff/run.mjs`）と結果（`results/f2-oasdiff.json`）。取得物（`oasdiff`の実行file）と作業directoryは公開しない（測定の後に消す）。`skills/asc/SKILL.md`は変えていない（変更の前後とも35,283 byte。毎回読む部分の増加は0。段1の記録の35,459 byteとの差は、段1（`0379a73dc`）からこのbase（`489e50212`）までのmainの変更による）。
