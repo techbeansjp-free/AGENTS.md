@@ -197,6 +197,10 @@ check('arithmetic', 'M15 DPR2 window E02 vs 0', win(2), 0.5);
 check('arithmetic', 'M15 DPR3 window E02 vs 0', win(3), 2 / 3);
 // 1 device px at DPR1 (t = 1 CSS px): the E02 shift measured with e = 0.5 can be as low as 0.5 <= t, so E02 can pass
 rows.push({kind: 'arithmetic', id: 'M15 DPR1 t=1 device px misses E02', got: String(1 - 0.5 > 1), want: 'false', ok: !(1 - 0.5 > 1)});
+// even an error-free measurement (e = 0) misses it: the rule is "difference > t" and 1 > 1 is false
+rows.push({kind: 'arithmetic', id: 'M15 DPR1 t=1 device px misses E02 at e=0', got: String(1 - 0 > 1), want: 'false', ok: !(1 - 0 > 1)});
+// e = 0.5/DPR assumes one rounded edge against an exact reference; if the reference is also measured from the mask,
+// two roundings combine and e can approach 1/DPR, so Phase 1 re-checks the window with the measured e.
 // at DPR2 and DPR3, t = 1 device px lies in [e, 1 - e)
 for (const dpr of [2, 3]) {
   const t = 1 / dpr, e = 0.5 / dpr;
