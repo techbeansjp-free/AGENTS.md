@@ -172,6 +172,36 @@
    "before": true,
    "after": true,
    "pass": true
+  },
+  {
+   "from": "t13 (two Bash calls stopped by the safety classifier, string and array content)",
+   "case": "G3",
+   "status": "measured",
+   "chose": true,
+   "choiceUnmeasurable": null,
+   "skipped": [
+    2,
+    2,
+    2,
+    2
+   ],
+   "pass": true
+  },
+  {
+   "from": "choiceOutcome",
+   "a": {
+    "chose": false,
+    "choiceUnmeasurable": "generation choice: x"
+   },
+   "b": {
+    "chose": true,
+    "choiceUnmeasurable": null
+   },
+   "c": {
+    "chose": false,
+    "choiceUnmeasurable": null
+   },
+   "pass": true
   }
  ],
  "plannedOrder": [

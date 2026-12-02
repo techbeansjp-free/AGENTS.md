@@ -34,7 +34,8 @@ export async function harnessModules() {
   const sb = await import(path.join(harness, 'claude-sandbox-bash.mjs'));
   const mf = await import(path.join(harness, 'make-fixture.mjs'));
   const cfg = await import(path.join(harness, 'config.mjs'));
-  return {rt, ac, sb, mf, cfg};
+  const pc = await import(path.join(harness, 'probe-check.mjs'));
+  return {rt, ac, sb, mf, cfg, pc};
 }
 
 // 試行と同じ最初の状態を作る：fixture（条件のtarballを導入済み）の写し、中立のcommit、試行の前のworktree、

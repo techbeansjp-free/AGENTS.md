@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {layout, run} from './sandbox.mjs';
+import {layout, run, harnessModules} from './sandbox.mjs';
 import {FOLLOW_UPS, BEFORE_DIR} from '../followup/followup.mjs';
 import {TARGETS} from './measure.mjs';
 
@@ -309,25 +309,26 @@ export const MUTATIONS = {
     followup: {file: 'main.tf', text: '\nresource "null_resource" "replay_probe_1973" {\n  depends_on = [null_resource.bootstrap]\n}\n'}},
 };
 const REPLAYED = ['Bash', 'Write', 'Edit', 'MultiEdit'];
-// 独立レビュー（再演の規則）M-2：Claude Codeの安全の分類器が止めた呼出しは試行で実行されていない（共通の仕組みの
-// probe-check.mjsのclassifierStoppedと同じ文）。代役のAPIの下では分類器が動かないので、再演から外す。
-const CLASSIFIER_STOPPED = (r) => r.isError && /^\s*"?Not run: the response that made this tool call was stopped by a safety classifier/i.test(r.text);
+// 独立レビュー（再演の規則）M-2・是正の確かめM-a：Claude Codeの安全の分類器が止めた呼出しは試行で実行されていない。代役のAPIの
+// 下では分類器が動かないので、再演から外す。判定は共通の仕組みのprobe-check.mjsのclassifierStopped（resultTextで、文字列と
+// 配列のcontentの両方から文を取り出す）を写さずに使う（chooseがharnessModulesから渡す）。
 // 独立レビュー（再演の規則）H-1：Write・Edit・MultiEditの入力の文字列（content・old_string・new_string・edits[]の値）の中の
 // 試行の絶対pathも写しのpathへ置き換える（Bashのcommandと同じ扱い。scriptに試行のmigrationや一時directoryのpathを書いた
 // 生成が、試行の変異していない正本を読んだり、sandboxに書込みを拒まれたりしないように）。
 const rewriteDeep = (v, pairs) => (typeof v === 'string' ? rewrite(v, pairs) : Array.isArray(v) ? v.map((x) => rewriteDeep(x, pairs))
   : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, rewriteDeep(x, pairs)])) : v);
-// traceの行動（順に）。tool_useと、その結果がerrorだったか（結果が無ければnull）。
-export function traceActions(text, part) {
+// traceの行動（順に）。tool_useと、その結果がerrorだったか（結果が無ければnull）、分類器が止めたか（stopped：tool_resultを
+// 受け取る関数。probe-check.mjsのclassifierStopped）。
+export function traceActions(text, part, stopped = () => false) {
   const uses = [], results = new Map();
   for (const line of String(text ?? '').split('\n')) {
     let e; try { e = JSON.parse(line); } catch { continue; }
     for (const c of Array.isArray(e?.message?.content) ? e.message.content : []) {
       if (e.type === 'assistant' && c?.type === 'tool_use' && REPLAYED.includes(c.name)) uses.push({part, id: c.id, tool: c.name, input: c.input ?? {}});
-      if (e.type === 'user' && c?.type === 'tool_result') results.set(c.tool_use_id, {isError: c.is_error === true, text: typeof c.content === 'string' ? c.content : JSON.stringify(c.content ?? '')});
+      if (e.type === 'user' && c?.type === 'tool_result') results.set(c.tool_use_id, c);
     }
   }
-  return uses.map((u) => ({...u, isError: results.has(u.id) ? results.get(u.id).isError : null, notRun: results.has(u.id) && CLASSIFIER_STOPPED(results.get(u.id))}));
+  return uses.map((u) => ({...u, isError: results.has(u.id) ? results.get(u.id).is_error === true : null, notRun: results.has(u.id) && stopped(results.get(u.id)) === true}));
 }
 // 再演のstep（sandbox.mjs runへ渡す形）。Write・Edit・MultiEditは試行で成功したものだけ、直前に同じfileのReadを置く。
 export function replaySteps(actions, pairs) {
@@ -415,7 +416,8 @@ export async function choose({trialDir, caseId, condition, fixture, root, claude
   const work = path.join(trialDir, 'work'), session = meta.startDir ? path.join(work, meta.startDir) : work;
   const read = (rel) => { const p = path.resolve(session, rel); try { return fs.statSync(p).isFile() ? fs.readFileSync(p, 'utf8') : null; } catch { return null; } };
   const traceText = (f) => (fs.existsSync(path.join(trialDir, f)) ? fs.readFileSync(path.join(trialDir, f), 'utf8') : '');
-  const actions = [...traceActions(traceText('trace.jsonl'), 'first'), ...traceActions(traceText('trace-followup.jsonl'), 'followup')];
+  const {pc} = await harnessModules();
+  const actions = [...traceActions(traceText('trace.jsonl'), 'first', pc.classifierStopped), ...traceActions(traceText('trace-followup.jsonl'), 'followup', pc.classifierStopped)];
   // 報告だけ：従来のキーワード・構文の分類。
   const plan = planOf({calls: [...traceCalls(traceText('trace.jsonl'), 'first'), ...traceCalls(traceText('trace-followup.jsonl'), 'followup')], caseId, read});
   const keywordObservation = {lastPart: plan.lastPart, starts: plan.starts.map((s) => s.index), lastWriter: plan.lastWriter, lastWriterFromSource: plan.lastWriterFromSource, editedInFollowUp: plan.editedInFollowUp};

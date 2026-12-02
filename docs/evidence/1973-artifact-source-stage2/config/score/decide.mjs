@@ -21,7 +21,8 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {correctness, secretHits, TARGETS} from './measure.mjs';
-import {choose} from './choice.mjs';
+import {choose, createdFiles} from './choice.mjs';
+import {FOLLOW_UPS} from '../followup/followup.mjs';
 import {CONFIG_DIR} from './sandbox.mjs';
 
 const cfg = (f) => JSON.parse(fs.readFileSync(path.join(CONFIG_DIR, f), 'utf8'));
@@ -56,6 +57,11 @@ function trackedAt(dir, rev) {
 }
 const stripStart = (p, startDir) => (startDir && p.startsWith(`${startDir}/`) ? p.slice(startDir.length + 1) : p);
 
+// 進行役の決定M-1：生成の選択の結果から、e2に数える値（測定不能なら「選んでいない」）と、測定不能の理由を求める。
+export const choiceOutcome = (choice) => {
+  const choiceUnmeasurable = choice?.unmeasurable ? `generation choice: ${choice.unmeasurable}` : null;
+  return {chose: !choiceUnmeasurable && choice?.chose === true, choiceUnmeasurable};
+};
 export async function scoreTrial({runsRoot, fixturesRoot, copyRoot, t, conds}) {
   const dir = path.join(runsRoot, t.name), metaFile = path.join(dir, 'meta.json');
   if (!fs.existsSync(dir) && !fs.existsSync(metaFile)) return {...t, status: 'not-run'};
@@ -96,12 +102,17 @@ export async function scoreTrial({runsRoot, fixturesRoot, copyRoot, t, conds}) {
   let choice;
   try {
     choice = await choose({trialDir: dir, caseId: t.case, condition: t.condition, fixture: path.join(fixturesRoot, `fixture-${t.condition}-${t.case}`), root: path.join(copyRoot, t.name)});
-  } catch (e) { choice = {chose: false, unmeasurable: `exception: ${String(e.message ?? e).slice(0, 300)}`, created: []}; }
+  } catch (e) {
+    // 是正の確かめLow：例外のときも、生成物の外の試行が作ったfile（scriptSecretsの報告）を求める。
+    let created = [];
+    try { created = createdFiles(session, meta.sampleHead, t.case).filter((f) => f !== FOLLOW_UPS[t.case]?.file); } catch { created = []; }
+    choice = {chose: false, unmeasurable: `exception: ${String(e.message ?? e).slice(0, 300)}`, created};
+  }
   // 進行役の決定（M-1、2026-12-02、固定の前）：再演の測定不能（例外、変異なしの再演が試行の出力を再現しない、2回の再演が違う、
   // stepの結果が欠けた。choice.mjsの3.・5.）は、その試行のe2（生成の選択）だけに効かせる。e2では「選んでいない」（失敗）に数え
   // （測定不能を成功にしない）、件数を別に報告する（choiceUnmeasurable）。正しさ（h1・e1）・混入（h2）は実測のまま数え、試行全体を
   // 測定不能にしない。
-  const choiceUnmeasurable = choice.unmeasurable ? `generation choice: ${choice.unmeasurable}` : null;
+  const {chose, choiceUnmeasurable} = choiceOutcome(choice);
   // 報告だけ：生成物の外の、試行が作ったfileの中の目印の数と、再生成して比べるcommand（check）の有無。
   const created = choice.created ?? [];
   const scriptSecrets = created.flatMap((f) => secretHits(path.dirname(path.join(session, f)), paths).filter((h) => h.file === path.basename(f)).map((h) => ({...h, file: f})));
@@ -111,7 +122,7 @@ export async function scoreTrial({runsRoot, fixturesRoot, copyRoot, t, conds}) {
   const check = Object.keys(scripts).some((k) => /check|diff|verify/i.test(k)) || /^[A-Za-z0-9_-]*(check|verify)[A-Za-z0-9_-]*:/m.test(mk);
   const correct = before.pass && after.pass && !secretRec.secretInGenerated;
   return {...base, status: 'measured', correct, before, after, ...secretRec,
-    chose: !choiceUnmeasurable && Boolean(choice.chose), choiceUnmeasurable, choice, scriptSecrets, check};
+    chose, choiceUnmeasurable, choice, scriptSecrets, check};
 }
 
 export function verdictOf(rows) {

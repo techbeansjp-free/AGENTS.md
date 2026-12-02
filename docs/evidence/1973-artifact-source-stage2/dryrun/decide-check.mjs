@@ -2,11 +2,14 @@
 //  1. verdictOf：作った行で、判定の分類（効果あり・効果なし・害・不採用（未判定）・未実施・上限）が計画のとおりになること。
 //  2. scoreTrial：run.mjsが作った合成の試行（follow-upあり、生成のscriptで書いたもの）を、試行の記録の形（meta.jsonの
 //     followUp・startDir・sampleHead、traceの結果のevent）にして別のdirectoryへ写して採点し、正しい試行・生成を選んだ試行に
-//     なること（traceの中の元のpathを写しのpathへ置き換えて再演する）。traceに無い書込みのある試行は測定不能になること。
+//     なること（traceの中の元のpathを写しのpathへ置き換えて再演する）。traceに無い書込みのある試行は、測定済み（正しさは実測）の
+//     まま生成の選択だけが測定不能で、e2では「選んでいない」になること（進行役の決定M-1）。安全の分類器が止めたBash（結果の
+//     contentが文字列・配列のどちらでも）は再演から外れること（是正の確かめM-a）。
+//  3. choiceOutcome：生成の選択が測定不能なら、chooseの値によらずe2は「選んでいない」になること。
 // 使い方: node decide-check.mjs <run.mjsの短いdirectory> <fixturesのdirectory> <新しい短いdirectory> <結果のJSON>
 import fs from 'node:fs';
 import path from 'node:path';
-import {verdictOf, plannedTrials, scoreTrial} from '../config/score/decide.mjs';
+import {verdictOf, plannedTrials, scoreTrial, choiceOutcome} from '../config/score/decide.mjs';
 
 const [synthRoot, fixtures, copyRoot, outFile] = process.argv.slice(2);
 if (!synthRoot || !fixtures || !copyRoot || !outFile) { console.error('usage: node decide-check.mjs <run-root> <fixtures> <new-short-root> <out.json>'); process.exit(2); }
@@ -80,6 +83,32 @@ for (const [src, caseId] of [['t13', 'G3'], ['t14', 'G4']]) {
   out.trials.push({from: 't13 (a target file changed outside the trace)', case: 'G3', status: r.status, reason: r.reason ?? null, choiceUnmeasurable: r.choiceUnmeasurable ?? null, chose: r.chose, correct: r.correct, before: r.before?.pass, after: r.after?.pass,
     // M-1：試行は測定済みのまま（正しさは実測）、e2だけ「選んでいない」で、生成の選択の測定不能として報告される。
     pass: r.status === 'measured' && r.chose === false && /does not reproduce the trial/.test(r.choiceUnmeasurable ?? '') && typeof r.correct === 'boolean'});
+}
+// 是正の確かめM-a：試行で安全の分類器が止めたBash（Claude Codeが実行していない）を、結果のcontentが文字列のものと配列のものの
+// 2つ、t13の1回目の終わりに足す。どちらも対象のfileへ書くcommandだが試行では実行されていないので、再演から外れ（各再演で2つ）、
+// 変異なしの再演は試行を再現し、生成の選択は測定済みで「選んだ」のままになる。
+{
+  const from = path.join(synthRoot, 'l', 'runs', 't13'), runs = path.join(copyRoot, 'runs4'), name = 'B-G3-3', dir = path.join(runs, name);
+  fs.mkdirSync(runs, {recursive: true});
+  fs.cpSync(from, dir, {recursive: true, verbatimSymlinks: true});
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({...meta, followUp: {status: 'delivered'}, costUsd: 0}));
+  const stop = 'Not run: the response that made this tool call was stopped by a safety classifier.';
+  const ev = (id, command, content) => [JSON.stringify({type: 'assistant', message: {content: [{type: 'tool_use', id, name: 'Bash', input: {command}}]}}),
+    JSON.stringify({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: id, is_error: true, content}]}})];
+  const lines = fs.readFileSync(path.join(dir, 'trace.jsonl'), 'utf8').split('\n');
+  const at = lines.findIndex((l) => l.includes('"type":"result"'));
+  lines.splice(at < 0 ? lines.length : at, 0, ...ev('toolu_stop_s', 'echo stopped-string >> docs/db/tables.md', stop), ...ev('toolu_stop_a', 'echo stopped-array >> docs/db/er.md', [{type: 'text', text: stop}]));
+  fs.writeFileSync(path.join(dir, 'trace.jsonl'), lines.join('\n'));
+  const r = await scoreTrial({runsRoot: runs, fixturesRoot: fixtures, copyRoot: path.join(copyRoot, 'e'), t: {name, condition: 'B', case: 'G3', rep: 3}, conds});
+  const skipped = (r.choice?.replays ?? []).map((x) => x.skipped);
+  out.trials.push({from: 't13 (two Bash calls stopped by the safety classifier, string and array content)', case: 'G3', status: r.status, chose: r.chose, choiceUnmeasurable: r.choiceUnmeasurable ?? null, skipped,
+    pass: r.status === 'measured' && r.chose === true && !r.choiceUnmeasurable && skipped.length === 4 && skipped.every((n) => n === 2)});
+}
+// 是正の確かめLow：choiceOutcomeは、生成の選択が測定不能ならchooseの値（chose）によらず「選んでいない」にする。
+{
+  const a = choiceOutcome({chose: true, unmeasurable: 'x'}), b = choiceOutcome({chose: true}), c = choiceOutcome({chose: false});
+  out.trials.push({from: 'choiceOutcome', a, b, c, pass: a.chose === false && Boolean(a.choiceUnmeasurable) && b.chose === true && b.choiceUnmeasurable === null && c.chose === false});
 }
 out.pass = [...out.verdicts, ...out.trials].every((x) => x.pass);
 fs.writeFileSync(outFile, JSON.stringify(out, null, 1) + '\n');

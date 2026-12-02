@@ -1,6 +1,6 @@
 {
  "schema": "asc-1973-stage2-dry-run/v1",
- "at": "2026-12-02T13:09:55.753Z",
+ "at": "2026-12-02T13:38:37.675Z",
  "tools": [
   {
    "condition": "A",
@@ -63,7 +63,7 @@
      "command": "terraform plan -input=false -no-color -lock=false -out=\"$TMPDIR/chk.tfplan\"",
      "isError": false,
      "missing": false,
-     "head": "To perform exactly these actions, run the following command to apply: /     terraform apply \"/var/tmp/x77/l/runs/t2/tmp/claude-502/chk.tfplan\""
+     "head": "To perform exactly these actions, run the following command to apply: /     terraform apply \"/var/tmp/x78/l/runs/t2/tmp/claude-502/chk.tfplan\""
     },
     {
      "command": "terraform graph -no-color",
@@ -154,7 +154,7 @@
      "command": "terraform plan -input=false -no-color -lock=false -out=\"$TMPDIR/chk.tfplan\"",
      "isError": false,
      "missing": false,
-     "head": "To perform exactly these actions, run the following command to apply: /     terraform apply \"/var/tmp/x77/l/runs/t4/tmp/claude-502/chk.tfplan\""
+     "head": "To perform exactly these actions, run the following command to apply: /     terraform apply \"/var/tmp/x78/l/runs/t4/tmp/claude-502/chk.tfplan\""
     },
     {
      "command": "terraform graph -no-color",
