@@ -104,10 +104,10 @@ test('a HEAD that does not match, or objects that were not fetched, fail without
  assert.equal(wrong.passed,false);assert.equal(wrong.items.find(i=>i.name==='prHead').status,'fail');
  assert.match(wrong.items.find(i=>i.name==='prHead').detail,/refs\/pull\/<PR>\/head/);
  assert.equal(wrong.worktrees[0].removable,false);assert.deepEqual(wrong.commands,[]);
- // A PR HEAD that exists locally but is not the worktree's history.
- const other=f.before;
- const mismatch=check(f,{head:other});
- assert.equal(mismatch.passed,false);assert.equal(itemOf(mismatch,'headInPr').status,'fail');
+ // A PR HEAD that exists locally but is not the worktree's history (squash: no second parent to pair with).
+ const sq=fixture({merge:'squash'}),other=f.before;
+ const mismatch=check(sq,{head:sq.before});
+ assert.equal(mismatch.passed,false);assert.equal(itemOf(mismatch,'headInPr').status,'fail');assert.equal(mismatch.worktrees[0].removable,false);
  // A stale remote-tracking ref: the merge commit is not on origin/main yet.
  g(f.repo,'update-ref','refs/remotes/origin/main',other);
  const stale=check(f);
@@ -180,11 +180,46 @@ test('the CLI exits 0 when everything passes, 2 when an item fails and 1 on inva
  const help=spawnSync(process.execPath,[cli,'post-merge-check','--help'],{encoding:'utf8'});assert.equal(help.status,0);assert.match(help.stdout,/post-merge-check/);
 });
 
+// Independent review of PR K4 (Medium 1, Low 1 and Low 3): each case below must fail closed or judge the merge method right.
+test('a repository inside a dependency directory holds the worktree',()=>{
+ const f=fixture();g(path.join(f.wt,'node_modules'),'init','-q','editable');
+ const result=check(f);
+ assert.equal(result.passed,false);assert.match(itemOf(result,'workingTree').detail,/nested repositories: node_modules\/editable\/.git/);
+ assert(!result.commands.some(c=>c.includes('worktree remove')));
+});
+
+test('a rebase merge is judged by the PR HEAD and the first parent, and a wrong pairing of a merge commit fails',()=>{
+ const f=fixture({merge:'squash'});// one rebased commit has the same shape as a squash: a single parent on the old base
+ const r=check(f);
+ assert.equal(r.items.find(i=>i.name==='pairing').status,'info');assert.equal(r.worktrees[0].removable,true,JSON.stringify(r.worktrees[0].items));
+ const fresh=path.join(f.repo,'.worktrees','fresh');g(f.repo,'worktree','add','-q','-b','feature/3-z',fresh,f.before);
+ assert.equal(itemOf(check(f,{worktrees:[fresh]}),'ownWork').status,'fail');
+ const m=fixture();
+ const wrong=check(m,{head:m.before});
+ assert.equal(wrong.passed,false);assert.equal(wrong.items.find(i=>i.name==='pairing').status,'fail');
+});
+
+test('missing refs and objects, a nested worktree, a prunable worktree and a submodule fail',()=>{
+ const noRemote=fixture();g(noRemote.repo,'update-ref','-d','refs/remotes/origin/main');
+ const a=check(noRemote);assert.equal(a.passed,false);assert.equal(a.items.find(i=>i.name==='remoteRef').status,'fail');assert.deepEqual(a.commands,[]);
+ const noMerge=fixture();
+ const b=check(noMerge,{mergeCommit:'f'.repeat(40)});assert.equal(b.passed,false);assert.equal(b.items.find(i=>i.name==='mergeCommit').status,'fail');
+ const nested=fixture();g(nested.repo,'worktree','add','-q','-b','feature/4-n',path.join(nested.wt,'inner'),'main');
+ const c=check(nested);assert.equal(itemOf(c,'otherWorktrees').status,'fail');
+ const gone=fixture();const other=path.join(gone.repo,'.worktrees','gone');g(gone.repo,'worktree','add','-q','-b','feature/5-g',other,gone.head);fs.rmSync(other,{recursive:true});
+ const d=check(gone,{worktrees:[gone.wt,other]});assert.equal(d.passed,false);assert.equal(d.worktrees[1].removable,false);
+ const sub=fixture(),lib=path.join(sub.dir,'lib');g(sub.dir,'init','-q',lib);write(path.join(lib,'x'),'x');g(lib,'add','.');g(lib,'commit','-qm','lib');
+ g(sub.wt,'-c','protocol.file.allow=always','submodule','add','-q',lib,'lib');
+ const e=check(sub);assert.equal(e.passed,false);assert.match(itemOf(e,'workingTree').detail,/submodules: lib|uncommitted/);
+ const seq=fixture();fs.mkdirSync(path.join(seq.repo,'.git','worktrees','wt','sequencer'));
+ assert.match(itemOf(check(seq),'workingTree').detail,/in progress: sequencer/);
+});
+
 // The post-merge procedure points at the CLI, keeps the rules it cannot observe, and names only flags the CLI accepts.
 test('post-merge.md uses post-merge-check and keeps the unobservable checks for the Agent',()=>{
  const post=fs.readFileSync(new URL('../skills/asc/references/post-merge.md',import.meta.url),'utf8');
  const help=spawnSync(process.execPath,[cli,'post-merge-check','--help'],{encoding:'utf8'}).stdout;
  const usage=/`post-merge-check ([^`]+)`/.exec(post)?.[1];assert(usage,'post-merge.md names post-merge-check');
  for(const flag of usage.match(/--[a-z-]+/g))assert(help.includes(flag),flag);
- for(const phrase of ['出力は削除の許可ではない','継続中のAgent・プロセス・別Issueの利用は確認し','読めない項目を無いと扱わない','`--force`・`-D`は使わない'])assert(post.includes(phrase),phrase);
+ for(const phrase of ['出力は削除の許可ではない','継続中のAgent・プロセス・別Issueの利用','読めない項目を無いと扱わない','`--force`・`-D`・一括削除は使わない'])assert(post.includes(phrase),phrase);
 });

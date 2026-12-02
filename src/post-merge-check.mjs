@@ -16,13 +16,14 @@ const READ_ONLY=new Set(['worktree list','status','rev-parse','merge-base','cat-
 // Directories that a package manager or tool recreates from tracked files: removed with the worktree, never retained.
 const DEPENDENCY=new Set(['node_modules','.venv','__pycache__','.pytest_cache','.mypy_cache','.ruff_cache','.tox']);
 const OS_METADATA=new Set(['.DS_Store','Thumbs.db']);
-const IN_PROGRESS=['MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD','rebase-merge','rebase-apply','BISECT_LOG'];
-const MAX_LISTED=20,MAX_WALK=20000;
+const IN_PROGRESS=['MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD','sequencer','rebase-merge','rebase-apply','BISECT_LOG'];
+// Entries read under ignored directories of one worktree while looking for nested repositories.
+const MAX_LISTED=20,MAX_WALK=500000;
 
 function cleanEnv(){
  // An inherited GIT_DIR/GIT_WORK_TREE would point every call at another repository (same as resume-context).
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('GIT_')));
- return {...env,GIT_CONFIG_NOSYSTEM:'1',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',GIT_OPTIONAL_LOCKS:'0'};
+ return {...env,GIT_CONFIG_NOSYSTEM:'1',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',GIT_NO_REPLACE_OBJECTS:'1',GIT_OPTIONAL_LOCKS:'0'};
 }
 
 export function defaultGitRunner(cwd,args){
@@ -83,33 +84,33 @@ function attempt(name,run){try{return run();}catch(error){return item(name,'unre
 const listed=list=>list.length>MAX_LISTED?[...list.slice(0,MAX_LISTED),`… ${list.length-MAX_LISTED} more`]:list;
 const real=p=>{try{return fs.realpathSync(p);}catch{return null;}};
 
-/** A nested repository (`.git` file or directory) under an ignored directory that is removed with the worktree. */
-function nestedRepository(directory){
- const stack=[directory];let seen=0;
+/**
+ * Nested repositories (`.git` file or directory) under ignored directories that are removed with the worktree,
+ * including dependency directories (for example `pip install -e git+…` keeps a repository under .venv/src).
+ * Symbolic links are not followed. Over `budget.left` entries the walk fails instead of reporting none.
+ */
+function nestedRepositories(directory,budget){
+ const stack=[directory],found=[];
  while(stack.length){
   const dir=stack.pop();
   for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
-   if(++seen>MAX_WALK)throw Error(`more than ${MAX_WALK} entries under ${directory}; check it by hand`);
+   if(--budget.left<0)throw Error(`more than ${MAX_WALK} entries under the ignored directories; check them for nested repositories by hand`);
    const p=path.join(dir,entry.name);
-   if(entry.name==='.git')return p;
+   if(entry.name==='.git'){found.push(p);continue;}
    if(entry.isDirectory()&&!entry.isSymbolicLink())stack.push(p);
   }
  }
- return null;
+ return found;
 }
 
 function classifyIgnored(worktree,entries,allowIgnored){
- const dependency=[],metadata=[],allowed=[],retained=[],nested=[];
+ const dependency=[],metadata=[],allowed=[],retained=[],nested=[],budget={left:MAX_WALK};
+ const scan=entry=>{if(entry.endsWith('/'))nested.push(...nestedRepositories(path.join(worktree,entry.replace(/\/$/,'')),budget).map(p=>path.relative(worktree,p)));};
  for(const entry of entries){
   const clean=entry.replace(/\/$/,''),name=path.posix.basename(clean);
-  if(entry.endsWith('/')&&DEPENDENCY.has(name)){dependency.push(entry);continue;}
+  if(entry.endsWith('/')&&DEPENDENCY.has(name)){dependency.push(entry);scan(entry);continue;}
   if(!entry.endsWith('/')&&OS_METADATA.has(name)){metadata.push(entry);continue;}
-  if(allowIgnored.some(a=>clean===a||clean.startsWith(`${a}/`))){
-   allowed.push(entry);
-   const abs=path.join(worktree,clean);
-   if(entry.endsWith('/')){const found=nestedRepository(abs);if(found)nested.push(path.relative(worktree,found));}
-   continue;
-  }
+  if(allowIgnored.some(a=>clean===a||clean.startsWith(`${a}/`))){allowed.push(entry);scan(entry);continue;}
   retained.push(entry);
  }
  return {dependency,metadata,allowed,retained,nested};
@@ -203,7 +204,7 @@ function checkBaseSync(ctx,targets){
  if(local===remoteSha)return {status:'pass',detail:`${base} is already at ${remoteRef} ${remoteSha}`,local,commands:[]};
  if(!isAncestor(git,main.path,local,remoteSha))return {status:'fail',detail:`${base} at ${local} ${isAncestor(git,main.path,remoteSha,local)?'has local commits that are not on':'has diverged from'} ${remoteRef} ${remoteSha}; keep it and report (no reset, stash or rebase)`,local,commands:[]};
  const holders=list.filter(w=>w.branch===base);
- if(!holders.length)return {status:'pass',detail:`${base} ${local} can be fast-forwarded to ${remoteSha}; it is not checked out in any worktree`,local,commands:[`git -C ${q(main.path)} update-ref refs/heads/${base} ${remoteSha} ${local}`]};
+ if(!holders.length)return {status:'pass',detail:`${base} ${local} can be fast-forwarded to ${remoteSha}; it is not checked out in any worktree`,local,commands:[`git -C ${q(main.path)} update-ref ${q(`refs/heads/${base}`)} ${remoteSha} ${local}`]};
  const holder=holders[0];
  if(targets.some(t=>t.path&&real(t.path)===real(holder.path)))return {status:'fail',detail:`${base} is checked out in a worktree named for removal (${holder.path})`,local,commands:[]};
  if(holder.locked||holder.prunable)return {status:'fail',detail:`${base} is checked out in ${holder.path}, which is ${holder.locked?'locked':'missing (prunable)'}`,local,commands:[]};
@@ -245,8 +246,11 @@ export function postMergeCheck(options,{runner=defaultGitRunner}={}){
   repoItems.push(attempt('mergeOnRemote',()=>isAncestor(git,main.path,mergeCommit,remoteSha)?item('mergeOnRemote','pass',`${remoteRef} contains the merge commit`):item('mergeOnRemote','fail',`${remoteRef} ${remoteSha} does not contain ${mergeCommit}; run git fetch ${remote} and check again`)));
   beforeMerge=revParse(git,main.path,`${mergeCommit}^1`);
   if(!beforeMerge)repoItems.push(item('beforeMerge','unreadable',`${mergeCommit} has no first parent`));
+  // A merge commit names the PR HEAD as a parent side; a squash or rebase merge leaves no link to check locally.
+  repoItems.push(attempt('pairing',()=>{const side=revParse(git,main.path,`${mergeCommit}^2`);
+   return side?(side===head?item('pairing','pass','the second parent of the merge commit is the PR HEAD'):item('pairing','fail',`the second parent of the merge commit ${mergeCommit} is ${side}, not ${head}; check that both come from the same merge-check --after-merge`)):item('pairing','info','single-parent merge (squash or rebase): that --head and --merge-commit belong to the same PR is taken from merge-check --after-merge');}));
  }
- const ready=repoItems.every(i=>i.status==='pass');
+ const ready=repoItems.every(i=>['pass','info'].includes(i.status));
  const ctx={git,list,main,head,beforeMerge,allowIgnored,base,remoteRef,remoteSha:typeof remoteSha==='string'?remoteSha:null};
  const targets=ready?worktrees.map(w=>checkWorktree(ctx,w)):worktrees.map(w=>({requested:w,items:[item('repository','fail','the repository items failed; nothing was judged')],removable:false,branchDeletable:false,commands:[]}));
  const seen=new Set();
@@ -261,7 +265,7 @@ export function postMergeCheck(options,{runner=defaultGitRunner}={}){
   commands:[...(baseSync.commands??[]),...targets.flatMap(t=>t.commands.filter(c=>c.includes(' worktree remove '))),...targets.flatMap(t=>t.commands.filter(c=>c.includes(' branch -d ')))],
   notices:['Read-only: nothing was fetched, removed or moved. The commands are not a deletion permission; run them only for the targets that passed, from the listed directories, without --force or -D.',
    'Fetch the remote and the PR HEAD before this check; it reads local refs only.',
-   'Whether an Agent, a process or another Issue still uses a worktree is not observable here; confirm it before removing.',
-   'Dependency directories (node_modules and the like) are removed with the worktree and are not scanned for nested repositories.',
+   'Whether an Agent, a process or another Issue still uses a worktree is not observable here; confirm it before removing. ownWork only catches a worktree whose HEAD was on the base before the merge: a worktree started from the PR HEAD (a stacked PR) or after a fast-forward merge is not caught.',
+   'Dependency directories (node_modules and the like) are removed with the worktree after they are scanned for nested repositories.',
    'Docker resources of a worktree are listed separately by docker-cleanup-plan; handle them before removing the worktree.']};
 }
