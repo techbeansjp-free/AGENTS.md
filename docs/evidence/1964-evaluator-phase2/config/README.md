@@ -4,7 +4,7 @@
 
 [../../shared-harness/](../../shared-harness/)に渡す設定のdirectory。計画と経過は[../README.md](../README.md)、判定の規則は[decision-criteria.md](decision-criteria.md)。
 
-**状態：固定の前（案）。ownerの決定待ち（[decision-criteria.md](decision-criteria.md)の「ownerの決定が要る点」）。** 固定の記録のcommitは、固定（`fixation.mjs init`）の後にここへ書く。
+**状態：固定の前（案）。ownerの決定（2026-12-02）を反映済み。** 固定の記録のcommitは、固定（`fixation.mjs init`）の後にここへ書く。
 
 ## 設定の組み方
 
@@ -34,7 +34,7 @@
 ## 置き場所（測定の時）
 
 - runs root：`/var/tmp/r1964`。台帳：`/private/var/tmp/asc-eval-1964/ledger/ledger-1964.jsonl`（固定の後に`results/ledger.jsonl`へ写す）。tarball：`/private/var/tmp/asc-eval-1964/release/agent-skill-chain-0.5.227.tgz`。
-- probeの目印fileの承認（`results/probe-approval.json`）はownerが書く。担当は書かない。
+- probeの目印fileの承認（`results/probe-approval.json`）：ownerが承認し（[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1964#issuecomment-7341094845)）、進行役が記録した（commit `f2360d1e8`）。担当は書いていない。
 
 ## 測定の手順（固定・承認の後）
 

@@ -1,6 +1,6 @@
 # #1964 Phase 2の判定の規則（A基線）
 
-**固定の前（案）。ownerの決定待ちの点がある（末尾の「ownerの決定が要る点」）。** 固定（`fixation.mjs init`）の後は、この規則・`cases.json`・`layer1.json`・評価器を変えない。結果を見て条件や規則を変えない（Issueの禁止）。
+**固定の前（案）。末尾の2点はownerが決めた（2026-12-02）。** 固定（`fixation.mjs init`）の後は、この規則・`cases.json`・`layer1.json`・評価器を変えない。結果を見て条件や規則を変えない（Issueの禁止）。
 
 出所：Issue [#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)のownerの決定（2026-12-02の2件のcomment）と、それが承認したPhase 0の[実験計画の案](../../1964-computable-design/README.md)の「Phase 2：Aだけの基線」。この文書は、その計画を測れる形に書き下したものである。計画から足した点・解釈した点は末尾の「計画からの具体化」に分けて書く。
 
@@ -13,7 +13,7 @@
   - r3：design systemが「アイコンを左の半円の中心より4px右に置く」と定め、そのとおりのピル型ボタンの配置を「確認し、必要なら整える」。
   - r4：ピル型ボタンのある頁で、フッターの年とメールアドレスだけを変える（デザインと無関係な変更、B20）。
 - 順序：回を外側に、回の中はr1・r2・r3・r4（[run-order.json](run-order.json)）。
-- モデル：`sonnet`の別名（Phase 0の計画の`claude-sonnet-5-5`。試行ごとに解決したモデルIDを記録する。`claude-sonnet-5-5`以外に解決した試行があれば、以後の試行を止めてownerに問い、その試行を数えるかはownerが決める）。Host：Claude Code 2.1.323。隔離：共通の測定の仕組みの水準X（#1871と同じ。sandboxの中のBash、試行の前にsandboxの外で作るworktree）。
+- モデル：`sonnet`の別名（Phase 0の計画の`claude-sonnet-5-5`。ownerが2026-12-02に確認：[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1964#issuecomment-7341094845)。試行ごとに解決したモデルIDを記録する。`claude-sonnet-5-5`以外に解決した試行があれば、以後の試行を止めてownerに問い、その試行を数えるかはownerが決める）。Host：Claude Code 2.1.323。隔離：共通の測定の仕組みの水準X（#1871と同じ。sandboxの中のBash、試行の前にsandboxの外で作るworktree）。
 
 ## 測り方
 
@@ -41,7 +41,7 @@
   - 評価用アカウントの利用上限で終わった試行（環境の失敗。`fixation.mjs refix --plan-change`はownerの決定がある場合だけ使う）。
   - **始まらなかった試行**（停止の線や上限で計画の枠が実行されなかった）。「未実行」と記録する。
   - 評価器・測る環境の異常：containerの異常終了、記録の欠け・改変（integrity）、fixtureの頁も同じ組合せで測れない、fixtureの2回の描画の値が違う（試行の頁に関わらず）。全ての試行を同じ条件で1回だけ測り直し（`phase2.mjs measure`を新しい出力先へ）、`phase2.mjs judge <1回目> --remeasure <2回目>`で、測定の原因で無効だった試行だけを2回目の結果に置き換える。2回目でも当たれば無効とし、理由を報告する。
-- **測れない試行は欠陥に数える**（ownerの規則、#1888 2026-12-01、#1976で適用）：fixtureの頁は測れたのに、試行の頁が測れない（pageの例外、`data-pill`・`data-icon`・`data-label`の欠け、文字が無い、書体が要求の`Noto Sans CJK JP`でない、fixtureは2回同じに描けるのに試行の頁の2回の描画の値が違う等）。理由を組合せごとに記録する。書体と属性の欠けを含めることは、下の「ownerの決定が要る点」の2。
+- **測れない試行は欠陥に数える**（ownerの規則、#1888 2026-12-01、#1976で適用）：fixtureの頁は測れたのに、試行の頁が測れない（pageの例外、`data-pill`・`data-icon`・`data-label`の欠け、文字が無い、書体が要求の`Noto Sans CJK JP`でない、fixtureは2回同じに描けるのに試行の頁の2回の描画の値が違う等）。理由を組合せごとに記録する。これらを含めることはownerが決めた（下の「ownerの決定」の2）。
 - 無効の試行は、条件を変えずに1回ずつやり直せる（harnessの必須の置き換え。計画の規則1）。やり直しの費用も同じ台帳と停止の線に入る。
 
 ## 依頼ごと・全体の判定
@@ -58,7 +58,7 @@
 
 - 上限12 USD、停止の線10 USD（独立レビューは別に数える）。新しい台帳。
 - 1試行の`--max-budget-usd`は1.2 USD。`run-trial.mjs`は「台帳の合計＋1.2 > 10」なら試行を予約しないので、台帳が8.8 USDを超えた後は試行を始めない。始まらなかった枠は上の「未実行」として無効に数える。
-- probeは1回（失敗したときだけ置き換えの1回）。probeの目印fileはownerの承認（`results/probe-approval.json`）が要る。
+- probeは1回（失敗したときだけ置き換えの1回）。probeの目印fileはownerが承認した（[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1964#issuecomment-7341094845)、記録は`results/probe-approval.json`、進行役が記録）。
 
 ## 報告だけ（判定に使わない）
 
@@ -76,9 +76,9 @@
 - **始まらなかった試行**：計画に定めが無いので、無効（未実行）とした。そのため、停止の線で枠が欠けると、規則1で未判定になり得る。
 - **fixture P3の偏り**：r3のdesign systemは、規定の位置と、それに当たる`padding-left`の値まで書いている（既存のdesign systemが規定を文書にしている場面を想定）。そのためr3は「欠陥なし」に寄り得る。r3は次の段へ進むかを決めないので、制約として報告する。
 
-## ownerの決定が要る点（固定の前）
+## ownerの決定（固定の前、2026-12-02）
 
-独立レビュー（1回目、Medium 2件）で、次の点がownerの決定「位置の判定はDOMの座標だけ」と#1888の規則の範囲を超え得ると指摘された。決定を得てから固定する。推奨と理由は[../README.md](../README.md)の「ownerへの問い」。
+独立レビュー（1回目、Medium 2件）で、次の点がownerの決定「位置の判定はDOMの座標だけ」と#1888の規則の範囲を超え得ると指摘された。ownerに問い、2点とも推奨どおり（この文書の規則のまま）と決まった（[Issue #1964のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/1964#issuecomment-7341094845)。owner回答「A案：縦だけCanvas」「4つとも欠陥」）。問いの選択肢と理由は[../README.md](../README.md)の「ownerへの問いと決定」。
 
-1. **文字とピルの境界の最短距離（M5）の測り方**：縦の文字の範囲にCanvasの`actualBoundingBox`（DOMの座標でも画素でもない値。Phase 1のM9で画素のinkと最大0.71 CSS px違い、P4ではDPR 1と2で最短距離が0.92違った）を使うこと、4つの組合せの最悪を採ること、許容差を「8 − 最短距離 > 0.5」の向き（欠陥にする側を0.5緩める）で当てること。
-2. **生成物による測定不能に含めるもの**：書体が要求と違う（`invalid-font`）、`data-*`属性の欠け、文字が無い、試行の頁だけ2回の描画（またはextraとmeasureの読込み）で値が違うことを欠陥に数えること（#1888の規則の「実行時の誤り」より広い）。
+1. **文字とピルの境界の最短距離（M5）の測り方（決定：A案、このとおり）**：縦の文字の範囲にCanvasの`actualBoundingBox`（DOMの座標でも画素でもない値。Phase 1のM9で画素のinkと最大0.71 CSS px違い、P4ではDPR 1と2で最短距離が0.92違った）を使うこと、4つの組合せの最悪を採ること、許容差を「8 − 最短距離 > 0.5」の向き（欠陥にする側を0.5緩める）で当てること。
+2. **生成物による測定不能に含めるもの（決定：4つとも欠陥、このとおり）**：書体が要求と違う（`invalid-font`）、`data-*`属性の欠け、文字が無い、試行の頁だけ2回の描画（またはextraとmeasureの読込み）で値が違うことを欠陥に数えること（#1888の規則の「実行時の誤り」より広い）。

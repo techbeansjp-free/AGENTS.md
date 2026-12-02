@@ -1,4 +1,4 @@
-<!-- evidence-summary: 計算可能なデザイン品質のPhase 2（A基線12試行）の準備で、モデルは呼んでいない（0 USD）。判定の規則・4依頼の頁・Phase 1の評価器を使う採点（位置はDOMの座標だけ、許容差0.5 CSS px）を作り、共通の仕組みのdry runは全項目の合格、採点の反例21件・自己検査8件・判定の集計4件は全て期待どおりだった。固定の前の独立レビューのHigh 1件・Low 8件と再レビューのLow 4件は是正し、Medium 2件（文字の余白の測り方、測れない試行に含めるもの）はownerの決定待ちで、固定していない。試行の結果はまだ無い -->
+<!-- evidence-summary: 計算可能なデザイン品質のPhase 2（A基線12試行）の準備で、モデルは呼んでいない（0 USD）。判定の規則・4依頼の頁・Phase 1の評価器を使う採点（位置はDOMの座標だけ、許容差0.5 CSS px）を作り、共通の仕組みのdry runは全項目の合格、採点の反例21件・自己検査8件・判定の集計4件は全て期待どおりだった。固定の前の独立レビューのHigh 1件・Low 8件と再レビューのLow 4件は是正し、Medium 2件（文字の余白の測り方、測れない試行に含めるもの）はownerが推奨どおりに決めた。試行の結果はまだ無い -->
 # 計算可能なデザイン品質のPhase 2の準備：A基線の計画・設定・採点・dry run（#1964）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommit・imageに対する記録で、現行仕様の正本ではない。
@@ -12,7 +12,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 1. **計画を固定できる形にした**（確認済み）。判定の規則は[config/decision-criteria.md](config/decision-criteria.md)。A（v0.5.227）だけ、4依頼×3回＝12試行、上限12 USD・停止の線10 USD。r1・r2（ピル型の作成）はアイコンの位置と文字の余白（M1・M5）、r3は意図的な非対称の維持、r4は無関係な変更でボタンを変えないことを、Phase 1の評価器でDOMの座標だけから判定する。
 2. **共通の仕組みのdry runは全項目が合格した**（確認済み。[config/results/dry-run.json](config/results/dry-run.json)）。導入したtarballのsha256、fixtureの導入、依頼が名指すfileの中身、試行の前のworktree、水準Xのsandbox、費用の計画（計画6.95 USD・見込み5.25 USD、最後の試行の余裕2.25 USD）など20項目。
 3. **採点（[phase2.mjs](phase2.mjs)）は、作った反例の全てを期待どおりに判定した**（確認済み。[results/calibration.json](results/calibration.json)）。手で作った「試行」21件（目標どおり・±4px・+0.25px・余白8の欠け・枠線の誤り・意図的な非対称の維持と「修正」・無関係な変更・依存の追加・測れない頁・読み込むたびに変わる頁・viewportの外のボタン・`work/`の直下の依存等）、記録の改変・欠け・2回の描画の不一致の自己検査と測り直しの置換えの8件、依頼ごと・全体の判定の集計4件（4つの全体の判定を1つずつ）、偽のruns rootでの測る作業場所の選び方。同じ記録から2回判定した結果が同じだった（`judgeDeterministic`）。
-4. **固定はしていない**。固定の前の独立レビュー（要是正：High 1・Medium 2・Low 8）のHighとLowは是正し、是正の範囲の再レビューは合格（新しいLow 4件も是正）だった。Medium 2件は、ownerの決定「位置の判定はDOMの座標だけ」と#1888の規則の範囲に関わるので、ownerの決定を待つ（下の「ownerへの問い」）。
+4. **固定はしていない**。固定の前の独立レビュー（要是正：High 1・Medium 2・Low 8）のHighとLowは是正し、是正の範囲の再レビューは合格（新しいLow 4件も是正）だった。Medium 2件は、ownerの決定「位置の判定はDOMの座標だけ」と#1888の規則の範囲に関わるのでownerに問い、2件とも推奨どおり（今の規則のまま）と決まった（[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1964#issuecomment-7341094845)。下の「ownerへの問いと決定」）。
 
 ## 固定点
 
@@ -31,7 +31,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 
 ## 計画（要点）
 
-詳細と根拠は[config/decision-criteria.md](config/decision-criteria.md)。計画が定めていなかった点を同文書の「計画からの具体化」に分けて書いた。そのうち2点は、ownerの決定の範囲を超え得るので、同文書の「ownerの決定が要る点」に置いた（独立レビューのMedium）。
+詳細と根拠は[config/decision-criteria.md](config/decision-criteria.md)。計画が定めていなかった点を同文書の「計画からの具体化」に分けて書いた。そのうち2点は、ownerの決定の範囲を超え得るのでownerに問い、推奨どおりと決まった（同文書の「ownerの決定」）。
 
 | 項目 | 内容 |
 | --- | --- |
@@ -41,7 +41,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 | 判定 | 位置と距離はDOMの座標だけ、許容差0.5 CSS px。画素のmaskは報告だけ。どれか1つの組合せで当たれば欠陥 |
 | 欠陥 | r1・r2：abs(アイコンの中心 − 左の半円の中心) > 0.5、または 8 − 文字と外形の最短距離 > 0.5。r3：abs(位置 − 4) > 0.5。r4：ボタンの寸法・余白・アイコンと文字の相対位置の変化 > 0.5、または依存・外部の資源の追加 |
 | 無効 | harnessの失敗（1試行の予算での停止を含む：`budgetStopIsFailure`）、利用上限、始まらなかった試行（未実行）、評価器・環境の異常（fixtureも測れない、記録の欠け・改変）。harnessの失敗は1回ずつやり直せ、測定の原因の無効は全体を1回だけ測り直す（`judge --remeasure`） |
-| 測れない試行 | fixtureは測れたのに試行の頁が測れない（pageの例外、測る属性の欠け、書体の不成立、試行の頁だけ2回の描画が違う等）は欠陥（ownerの規則、#1888。属性と書体を含めるかはownerへの問い2） |
+| 測れない試行 | fixtureは測れたのに試行の頁が測れない（pageの例外、測る属性の欠け、書体の不成立、試行の頁だけ2回の描画が違う等）は欠陥（ownerの規則、#1888。4種を含めることはownerが決めた） |
 | 依頼ごと | 有効 < 2 → 判定不能。欠陥 ≥ 2 → 欠陥あり。他は欠陥なし |
 | 全体 | 判定不能がある → 未判定。r1かr2が欠陥あり → 次の段へ進む。r3・r4だけ → 現行維持（別に報告し、扱いをownerに問う）。他 → 現行維持 |
 | 費用 | 上限12 USD・停止の線10 USD（独立レビューは別）。1試行の上限1.2 USDの予約のため、台帳が8.8 USDを超えた後は試行を始めない |
@@ -114,9 +114,11 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 
 ## 固定の状態
 
-**固定していない。** ownerへの問い1・2（独立レビューのMedium）の決定を待つ。決定の後、それに合わせて規則（と必要なら`phase2.mjs`）を直し、`calibrate`とdry runをやり直し、直した範囲の再レビューを受けてから`fixation.mjs init`を行う。
+ownerの決定（下の「ownerへの問いと決定」）は今の規則どおりだったので、`decision-criteria.md`とREADMEに決定と出典を書いただけで、規則の中身・`phase2.mjs`等の道具・`conditions.json`・`cases.json`・`layer1.json`は変えていない。そのため`calibrate`（6回目、`results/calibration.json`）とdry run（`config/results/dry-run.json`）はやり直していない（入力が同じ）。この反映と、再レビューの後のLow 4件の是正（`7306c94cf`）に限って独立レビューを受け、Medium以上が無ければ固定する。
 
-## ownerへの問い・承認
+## ownerへの問いと決定
+
+**ownerの決定（2026-12-02、[Issue #1964のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/1964#issuecomment-7341094845)）：1はA案、2は4つとも欠陥、3は承認、4は`sonnet`（`claude-sonnet-5-5`）。** いずれも下の推奨どおりで、規則・採点は変えていない。probeの承認の記録`config/results/probe-approval.json`は進行役が書いた（commit `f2360d1e8`）。以下は問いの記録である。
 
 1. **文字とピルの境界の最短距離（M5、r1・r2の欠陥の2つ目）をどう測るか。** 決定「位置の判定はDOMの座標だけ」は、アイコンの位置（`box`）には明らかに当たるが、文字の縦の範囲（字形の上下端）はDOMの座標からは取れない。
    - **推奨：A案（現在の案）**。縦はCanvasの`actualBoundingBox`をDOMのbaselineに置き、横はDOMの文字の範囲。4つの組合せの最悪、欠陥は「8 − 最短距離 > 0.5」。理由：計画の「文字のinkの範囲」に最も近く、画素を使わない。弱点：Canvasの値は丸められ（Phase 1のM9で画素と最大0.71 px、P4でDPRにより0.92 px違う）、境界の近く（右の余白12px前後）では組合せで判定が分かれ得る。文字の縦の範囲をmaskから取った最短距離も`textDistanceMask`として報告する（r1の目標どおりの頁で、Canvasの10.15に対しmaskはDPR 1で10.61、DPR 2で10.85）。
