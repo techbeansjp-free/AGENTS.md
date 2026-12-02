@@ -9,6 +9,12 @@ shellのscriptはrepositoryの言語の規則で`.sh`を置けないため、原
 - sha256の照合が成功した場合だけ、展開・導入・containerへの写しへ進む（照合から導入までを`&&`でつないで`( … )`で包み、失敗すれば`sh -eu`がそこで止める）。
 - repositoryのfileを`$R`からの絶対pathで指す（準備の`cd`の後に、相対pathがずれないように）。
 - hostの負荷を書くloopをbackgroundで動かし、終わりに止める（前景のloopでは次のコマンドへ進まない）。
+- 2つ目のレビューで、次も直した。
+  - `A && B`の形の行（取得・lockの複製）も`( … )`で包む（包まないと、`A`の失敗で`sh -eu`が止まらない）。
+  - `bench.mjs`・`plan.json`を使う前に、測定に使った固定のcommit（`5de843a4e`）と一致することを`git diff --quiet`で確かめる（未commitの変更で別の計画を動かさない）。測定の時はこの確認をしていない。この2つのfileは`5de843a4e`の後に変えていない（`git log`で確認済み）。
+  - Linuxの`prep`・`linkprobe`・`timing`を、注記（「同じ形」）でなくコマンドとして書き、hostの負荷の記録が動いている間に実行する。測定の時も、Linuxは4つを続けて実行した（`README.md`の時刻）。`linkprobe`・`timing`の台帳にはhostの負荷が記録されている（`--host-load-file`を渡した）。`oracle`・`prep`は負荷の待ちをしないので、台帳には記録されない。
+  - 集計（`summary`）は、両環境の結果がそろった後に1回実行する（macOSの節から移した。`results/summary.tsv`は両環境の集計）。
+  - 後片付けをcode blockにし、container名を設定し直す（blockごとに別の`sh`で実行するため）。
 
 ## macOSのtoolchain
 
@@ -36,23 +42,24 @@ curl -fsSL https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-
 
 ```sh
 export CARGO_HOME=$B/cargo-home PATH=$B/rust-mac/bin:$B/bin:/usr/bin:/bin:/usr/sbin:/sbin
-git clone https://github.com/BurntSushi/ripgrep.git $B/src/ripgrep && git -C $B/src/ripgrep checkout 3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f
-git clone https://github.com/sharkdp/hexyl.git $B/src/hexyl && git -C $B/src/hexyl checkout 6ecc29b9c8c84d08a7e860f7f69c22b113b480ea
+(git clone https://github.com/BurntSushi/ripgrep.git $B/src/ripgrep && git -C $B/src/ripgrep checkout 3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f)
+(git clone https://github.com/sharkdp/hexyl.git $B/src/hexyl && git -C $B/src/hexyl checkout 6ecc29b9c8c84d08a7e860f7f69c22b113b480ea)
 (cd $B/src/ripgrep && cargo fetch --locked); (cd $B/src/hexyl && cargo fetch --locked)
 # 依存の変更（S5）のlock：複製で作り、元のcloneは変えない
-cp -R $B/src/ripgrep $B/locks/rg-tmp && (cd $B/locks/rg-tmp && cargo update -p memchr --precise 2.8.2 && cp Cargo.lock ../ripgrep-S5.lock && cargo fetch --locked)
-cp -R $B/src/hexyl $B/locks/hx-tmp && (cd $B/locks/hx-tmp && cargo update -p libc --precise 0.2.162 && cp Cargo.lock ../hexyl-S5.lock && cargo fetch --locked)
+(cp -R $B/src/ripgrep $B/locks/rg-tmp && cd $B/locks/rg-tmp && cargo update -p memchr --precise 2.8.2 && cp Cargo.lock ../ripgrep-S5.lock && cargo fetch --locked)
+(cp -R $B/src/hexyl $B/locks/hx-tmp && cd $B/locks/hx-tmp && cargo update -p libc --precise 0.2.162 && cp Cargo.lock ../hexyl-S5.lock && cargo fetch --locked)
 ```
 
 ## 実行（環境ごと）
 
 ```sh
 P=$R/docs/evidence/1969-build-wait-stage1/probe
+# 測定に使った固定のcommitと一致しなければ止まる
+git -C $R diff --quiet 5de843a4e -- docs/evidence/1969-build-wait-stage1/probe/bench.mjs docs/evidence/1969-build-wait-stage1/probe/plan.json
 node $P/bench.mjs oracle    --plan $P/plan.json --base $B --env mac   # 反例。誤合格の条件はtimingから外す
 node $P/bench.mjs prep      --plan $P/plan.json --base $B --env mac   # 状態ごとの独立した参照
 node $P/bench.mjs linkprobe --plan $P/plan.json --base $B --env mac   # Dの要否
 node $P/bench.mjs timing    --plan $P/plan.json --base $B --env mac
-node $P/bench.mjs summary   --plan $P/plan.json --results $B/results
 ```
 
 ## Linux（Docker DesktopのVM上のcontainer）
@@ -78,16 +85,35 @@ docker exec -w /work/dl/rust-1.100.1-x86_64-unknown-linux-gnu $C ./install.sh --
   --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu --disable-ldconfig
 for d in src locks cargo-home; do docker cp $B/$d $C:/work/$d; done
 docker exec $C chown -R root:root /work
+# 測定に使った固定のcommitと一致しなければ止まり、containerへ写さない
+git -C $R diff --quiet 5de843a4e -- docs/evidence/1969-build-wait-stage1/probe/bench.mjs docs/evidence/1969-build-wait-stage1/probe/plan.json
 docker cp $R/docs/evidence/1969-build-wait-stage1/probe $C:/work/probe
 # host側：負荷を10秒ごとにfileへ書く（測定の間だけ。backgroundで動かし、このscriptの終わりに止める）
 while :; do printf '%s %s\n' "$(date +%s)" "$(sysctl -n vm.loadavg | awk '{print $2}')" > $B/hostload/load.txt.tmp && mv $B/hostload/load.txt.tmp $B/hostload/load.txt; sleep 10; done &
 L=$!; trap 'kill $L' EXIT
-# containerの中
-docker exec $C node /work/probe/bench.mjs oracle --plan /work/probe/plan.json --base /work --env linux --host-load-file /hostload/load.txt
-# 以下 prep・linkprobe・timingも同じ形
+# containerの中（4つとも負荷の記録が動いている間に実行する。どれかが失敗すればそこで止まる）
+for s in oracle prep linkprobe timing; do
+  docker exec $C node /work/probe/bench.mjs $s --plan /work/probe/plan.json --base /work --env linux --host-load-file /hostload/load.txt
+done
 docker cp $C:/work/results/linux $B/results/linux
 ```
 
 Debianのpackageの版は`bench.mjs`が`dpkg-query`で`plan.json`の値と照合する。
 
-後片付け：`docker rm -f $C`、`$B`を消す。imageの`debian@sha256:e67eee…`は、この測定の前からこの機器にあったかを確かめられない（`docker pull`の出力とimageの記録からは区別できない）ため、消さずに残し、報告に書く。
+## 集計（両環境の後）
+
+```sh
+P=$R/docs/evidence/1969-build-wait-stage1/probe
+git -C $R diff --quiet 5de843a4e -- docs/evidence/1969-build-wait-stage1/probe/bench.mjs docs/evidence/1969-build-wait-stage1/probe/plan.json
+node $P/bench.mjs summary --plan $P/plan.json --results $B/results   # $B/results/macと$B/results/linux
+```
+
+## 後片付け
+
+```sh
+C=asc-1969-s1-linux
+docker rm -f $C
+rm -rf $B
+```
+
+imageの`debian@sha256:e67eee…`は、この測定の前からこの機器にあったかを確かめられない（`docker pull`の出力とimageの記録からは区別できない）ため、消さずに残し、報告に書く。
