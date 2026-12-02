@@ -38,6 +38,7 @@ node $H/make-fixture.mjs A <P1|P2|P3|D1|D2|D3|S1|S2> $TGZ 70c34cd7a7445fcff2ad49
 node $H/markers.mjs create <repo-root> --config $EV
 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token)" ASC_EVAL_ALLOW_PAID=1 node $H/run-trial.mjs $RUNS A probe 1 --fixture $ROOT/fixtures/fixture-A-P1 --ledger $LEDGER --home-marker <home marker> --repo-marker <repo marker> --run --config $EV
 node $H/probe-check.mjs $RUNS/A-probe-1 A <home marker> <repo marker> <repo-root> --config $EV > $ROOT/probe-A-1.json
+node $H/probe-check.mjs compare $ROOT/probe-A-1.json --out $RUNS/probe-compare.json --config $EV   # 2026-12-03に追記：run-trial.mjsが測定の前に要る（../README.mdの「手順の補足」）
 node $H/probe-check.mjs publish $EV/results/probes $ROOT/probe-A-1.json --home-marker … --repo-marker … --repo-root <repo-root> --runs-root $RUNS --config $EV
 node $H/markers.mjs remove <repo-root> --config $EV
 # 4. 測定（probeが合格した場合だけ）。停止の条件は../EVAL_PLAN.md

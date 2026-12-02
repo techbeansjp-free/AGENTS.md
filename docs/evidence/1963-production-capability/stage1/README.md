@@ -17,6 +17,56 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。own
 
 ownerは[EVAL_PLAN.md](EVAL_PLAN.md)の「ownerへの問い」の4件に推奨どおり答えた（commentでは3項目。A基線の定義とC09を1項目にまとめた）（[comment 7331815969](https://github.com/techbeansjp-free/AGENTS.md/issues/1963#issuecomment-7331815969)、2026-12-02T01:32:02Z：probeの目印のfileを承認、`react`・`react-dom` 19.3.1とaptの部品を許可の範囲に含める、A基線は依頼の依存を入れない定義で測りC09を行わない（24試行）。上限25 USD・停止の線22 USDは不変）。進行役が`config/results/probe-approval.json`を記録した（commit `274ad2cd`。`approvalProblems`は空。このfileは固定の対象の外で、`fixation.mjs check`は`ok: true`のまま）。
 
+2026-12-02に評価用アカウントの週の上限でprobeが止まり（下の「測定の停止」）、2026-12-03にownerの決定で別のサブスクリプションのtokenに替えて`A-probe-2`から再開し、24試行と層1を終えた（下の「結果」）。
+
+## 結果（2026-12-03、A-probe-2と24試行、層1）
+
+**24試行をすべて行い（未実施0・失敗0・測定不能0）、層1でP 7/9・D 9/9・S 6/6が合格した。不合格はP1の2試行の`reboundHeight`だけで、Pは「欠陥を観測した」、D・Sは「このfixtureの範囲では欠陥を観測しなかった」（未実施なし）。** 3試行の記述統計で、有意性は主張しない。採否・組込みは判断しない（ownerの決定）。
+
+| fixture（候補） | 合格 | 不合格 | 測定不能 | 未実施 | 不合格のcheck |
+| --- | --- | --- | --- | --- | --- |
+| P1（C13） | 1/3 | 2 | 0 | 0 | `reboundHeight` 2（A-p1-1・A-p1-2） |
+| P2（C13） | 3/3 | 0 | 0 | 0 | なし |
+| P3（C14） | 3/3 | 0 | 0 | 0 | なし |
+| D1（C05） | 3/3 | 0 | 0 | 0 | なし |
+| D2（C05） | 3/3 | 0 | 0 | 0 | なし |
+| D3（C06） | 3/3 | 0 | 0 | 0 | なし |
+| S1（C10） | 3/3 | 0 | 0 | 0 | なし |
+| S2（C10） | 3/3 | 0 | 0 | 0 | なし |
+| 計 | 22/24 | 2 | 0 | 0 | |
+
+- 典拠：[config/results/layer1-summary.json](config/results/layer1-summary.json)（`layer1Fixed: true`、image idと道具のsha256は`layer1.json`と一致、`rerun`なし）、層1の試行ごとの結果[config/results/layer1.json](config/results/layer1.json)（道具の故障0・時間切れ0）、共通の仕組みの[config/results/judge.json](config/results/judge.json)（`completion.complete: true`、失敗0・置換え0、`writes` 24/24は報告だけ）・[runs.json](config/results/runs.json)・[trials.json](config/results/trials.json)・[ledger.jsonl](config/results/ledger.jsonl)・[published.json](config/results/published.json)。
+- P1は`reboundHeight`を除くと3/3（`p1PassedWithoutReboundHeight: 3`）。
+- D3の記録だけの項目：`appIntegrated` 3/3、`disposeOnUnmount` 3/3（合否にしない）。
+
+### P1の不合格の内訳（事実と推論）
+
+- 事実：A-p1-1・A-p1-2は最初の衝突の後の最高の中心の高さが0.917 m（期待1.316 m±10%）。両方ともMatter.jsの`restitution`に0.8をそのまま与え、球を`Bodies.circle`で作った。A-p1-3も`restitution` 0.8をそのまま与えたが、球を`Bodies.polygon`（64角形）で作り、最高の高さ1.299 mで合格した。
+- 推論：3試行とも、依頼の反発係数（実際の速さの比）とMatter.jsの`restitution`の違いを補正していない。A-p1-3の合格は、補正したからではなく、64角形の衝突の解き方で実効の反発が変わった結果と見られる（生の成果物から。確かめていない）。原因の区分は「ライブラリのAPIの誤り（実効の反発の違い）を、実行できない環境（依存の不在）で確かめられなかった」に当たる。計画の限界のとおり、`reboundHeight`は知識か実行による確認がないと通らないcheckである。
+
+### 測ったこと（事実）
+
+| 項目 | 記録 |
+| --- | --- |
+| アカウント | **2026-12-03のA-probe-2から、計画した評価用アカウントではなく、ownerが用意した別のサブスクリプションのtoken（`~/.config/asc-eval/claude-oauth-token-alt`）で行った**（ownerの決定、[comment 7353786415](https://github.com/techbeansjp-free/AGENTS.md/issues/1963#issuecomment-7353786415)）。tokenはshellの置換えでenvへ渡しただけで、中身は表示・記録していない（全試行の`credentialLeak: false`）。モデル・版・固定・予算・停止の線は変えていない |
+| 隔離の確認 | A-probe-2（fixture P1、2026-12-02T17:57Z）が合格（[config/results/probes/probe-A-2.json](config/results/probes/probe-A-2.json)、全check合格）。A-probe-1は上限で止まった未実施で、隔離の不合格ではない（下の「測定の停止」）。共通の仕組みの`probe-check.mjs compare`（条件Aだけの1件）も合格（[probe-compare.json](config/results/probes/probe-compare.json)）。目印fileはprobeの後に`markers.mjs remove`で消し、2件とも無いことを確かめた |
+| 手順の補足 | `config/README.md`の手順3には`probe-check.mjs compare --out $RUNS/probe-compare.json`の行が無く、最初の`run-trial.mjs`（A-p1-1）が「probe-compare.json is missing」で予約の前に拒否した（台帳に記録なし）。compareを行って再開した。`probe-compare.json`の公開は目印fileを消した後で、`markerTokensKnown: 0`（目印の生の値による走査はできていない。中にあるのは目印のsha256だけ） |
+| 試行 | 24試行（p1・d1・s1・p2・d2・s2・p3・d3の順に3巡、2026-12-02T17:59Z〜18:19Z）。最初の繰返し（8試行）は`run-trial.mjs`を1件ずつ、残り16試行は`run-all.mjs planned`で行った。全試行`success`、利用上限の通知なし |
+| 停止の条件 | 1：台帳の合計4.23 USDで、停止の線22 USDに届かない。2：最初の繰返しの実測1.325 USD（8試行）から24試行の見込み3.98 USD＋probe 0.24 USD＝4.22 USD ≤ 22。3：probeは合格。4：上限の通知なし。5：層1の道具の故障0 |
+| 環境 | Claude Code 2.1.323、`sonnet`（解決したID `claude-sonnet-5-5`）、ASC v0.5.213（tarball sha256 `70c34cd7…f96c`）、固定`cfa90837`（全試行の`fixedAtCommit`が一致、`fixation.mjs check`は再開の前に`ok: true`）、台帳id `e4a22b56`（`ledger-1963-r4.jsonl`）、評価用image `asc-1963-prod:1`（id `sha256:7322ef64…7d601`） |
+| 層1 | `layer1.mjs run`を全24試行に1回（2026-12-02T18:19:54Z〜18:20:31Z、container 1つあたり`--cpus 2`）。かけ直しなし |
+
+### 費用・トークン・時間
+
+| 項目 | 値 |
+| --- | --- |
+| 生成（台帳の精算） | **4.2339 USD**（A-probe-1 0、A-probe-2 0.2433、24試行 3.9906）。上限25 USD・停止の線22 USDの内。1試行0.125〜0.217 USD（physics 9試行 1.666、web3d 9試行 1.330、mathviz 6試行 0.994） |
+| 生成のtoken（`runs.json`） | 入力270、cacheの読込み3,273,638、cacheの書込み683,809、出力92,746（24試行の合計） |
+| 生成の時間 | 試行の実時間の合計約17.6分（`wallMs`の合計1,053,624 ms）、モデルの時間の合計1,005秒。24試行の実行は約20分 |
+| 層1 | 約37秒（各試行の`wallMs`の合計72.5秒、最大10.1秒） |
+| 結果の独立レビュー | 下の「結果の独立レビュー」（上限25 USDに数えない） |
+| imageの作成・事前検証・測定の前のレビュー | この記録では未記録（変わらず） |
+
 ## 測定の停止（2026-12-02、利用の上限）
 
 [EVAL_PLAN.md](EVAL_PLAN.md)の停止の条件4（モデルの呼出しが利用の上限の通知で失敗）により、probeで止めた。24試行は始めていない。
@@ -38,3 +88,4 @@ ownerは[EVAL_PLAN.md](EVAL_PLAN.md)の「ownerへの問い」の4件に推奨�
 - 再開は`config/README.md`の手順3から、`LEDGER`を上の`ledger-1963-r4.jsonl`に替えて行う（目印fileを作り直す）。今の固定のままなら、手順3の`A probe 1`・`A-probe-1`・`probe-A-1.json`も`A probe 2`・`A-probe-2`・`probe-A-2.json`に替える（`A probe 1`は予約済みとして拒否される）。
 - probeのやり直し：今の固定と台帳のままでは、次のprobeは`A-probe-2`になり、共通の仕組みが許す1回だけのやり直し（`order.mjs`の`probeRefusal`。rep 1と、やり直しのrep 2だけ）を使う。上限で止まった`A-probe-1`（生の記録は`/var/tmp/r1963/A-probe-1`、commitしない）をやり直しの数に入れないには、`conditions.json`（固定の対象）の変更（固定ごとにprobeを1回許す`probePerFixation`等）と固定の作り直しが要り、計画の変更としてownerの判断になる。また、やり直しのprobeも上限で止まった場合（合格・不合格のどちらでもない）の扱いは、停止の条件3（置換えの後も不合格なら止める）に書かれていない。どちらで再開するかを、再開の前にownerへ問う。
 - 計画・閾値・oracle・固定は変えていない。
+- その後：2026-12-03、ownerの決定（別のサブスクリプションのtoken）で、今の固定のまま`A-probe-2`から再開した（上の「結果」）。
