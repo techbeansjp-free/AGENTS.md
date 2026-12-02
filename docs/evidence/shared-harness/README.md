@@ -616,3 +616,11 @@ Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token
 ## dry runで`rule.maxCostRatio`を確かめる（#1996）
 
 `rule.mode: "reduction"`（#1965）の設定では、`dry-run.mjs`が`reductionRule`の項目で`rule.maxCostRatio`を確かめる（数で、0より大きく1より小さい）。条件は`overhead.mjs`の`reductionRuleProblems`の1か所にあり、`reductionVerdict`（`judge.mjs`）も同じものを使う。それ以外の`rule.mode`の設定では項目を加えず、動きは変わらない。どの測定の途中でもない（2026-12-01にmainで確認：`rule.mode: "reduction"`の設定は#1965だけで判定済み。`judge.json`の無い固定の記録は、自分のharnessの写しを使う#1814・#1815・#1820、計画の試行を行わずに終わった#1844、#1888のpilot、`review-eval.mjs`で判定する#1927で、`overhead.mjs`を使わない。開いたPRは無い）。共通の仕組みの`overhead.mjs`が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。試験は`test/pr1995.test.mjs`。
+
+## #1973で加えたもの（2026-12-02）
+
+#1973段2（開発成果物の生成。G4はTerraform）のため、試行の環境に固定した実行fileとdirectoryを置く3つのfieldを足した。どれも設定のfieldで働き、そのfieldの無い設定の起動・`--settings`・`meta.json`は変えない（`test/pr1973.test.mjs`）。`run-trial.mjs`が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。開いたPRは無い（2026-12-02に確認）。
+
+- `toolLevels.<id>.sandbox.binFiles` [{`from`, `as`, `sha256`}]：試行の外の実行file（例：Terraformの本体。confinedの配置はそのdirectoryを試行に読ませない）を、固定したsha256と照合して（予約の前）、試行の`bin/`へ`as`の名前（`node`・`claude`等の予約名を除く1語）、mode 755で写す。`copyNode`が要る（`bin/`がBashの`PATH`にあるのはそのときだけ）。`meta.json`の`binFiles`に名前とsha256を記録する。`bin/`は従来どおり試行の後に消す（`binFileProblems`・`copyBinFiles`）。
+- `fixtures.<id>.workSeeds` [{`from`, `as`, `sha256`, `ignore`, `gitExclude`}]：試行の外のdirectory（例：providerを初期化済みの`.terraform`。providerは実行fileでfixtureに入れられない）を、固定したtree digest（`treeSha256`、`ignore`を除く）と照合して（予約の前）、試行の前のworktreeを作った後、sessionの前に、sessionのcwd（worktree。無ければ`work/`）の`as`（相対path、`.git`の外）へ写す。commitしない。`gitExclude: true`は`/<as>/`をprojectの`.git/info/exclude`（worktreeと共有）に足す（利用者のignoreのfileにあたる）。`workChanges`はignoreしたfileも挙げるので、大きなdirectoryは水準の`opaqueDirs`に名前を入れる。`meta.json`の`workSeeds`に写した直後とsessionの後のdigestを記録する（`unchanged`がfalseなら試行が変えた。`workSeedProblems`・`copyWorkSeeds`・`workSeedsAfter`）。
+- `toolLevels.<id>.sandbox.unixSocketsInTmp: true`：`--settings`の`network.allowUnixSockets`を試行の`tmp/`（実path）だけにする。TerraformはproviderをGoのplugin（go-plugin）として起動し、`TMPDIR`にUnix domain socketを作る。これが無いと、sandboxの中で`listen unix …: bind: operation not permitted`になり、`terraform plan`・`graph`が動かない（Claude Code 2.1.323で確認。`allowLocalBinding`では開かない）。通信先・手元のportは開けない。
