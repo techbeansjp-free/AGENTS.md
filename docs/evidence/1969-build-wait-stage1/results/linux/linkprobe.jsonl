@@ -1,0 +1,6 @@
+{"env":"linux","project":"hexyl","i":1,"code":0,"wallSec":1.525408097,"links":5,"linkSec":0.347,"share":0.2274801088852487,"gate":{"gateWaitSec":30.045,"gateOk":true,"own":2.19,"host":7.2},"loadDuring":null}
+{"env":"linux","project":"hexyl","i":2,"code":0,"wallSec":1.124968254,"links":5,"linkSec":0.416,"share":0.3697882127080895,"gate":{"gateWaitSec":0.001,"gateOk":true,"own":2.1,"host":7.2},"loadDuring":null}
+{"env":"linux","project":"hexyl","i":3,"code":0,"wallSec":1.178653453,"links":5,"linkSec":0.366,"share":0.31052384317750775,"gate":{"gateWaitSec":0.001,"gateOk":true,"own":2.1,"host":7.2},"loadDuring":null}
+{"env":"linux","project":"ripgrep","i":1,"code":0,"wallSec":8.661418891,"links":9,"linkSec":1.004,"share":0.11591634264949904,"gate":{"gateWaitSec":0.001,"gateOk":true,"own":3.13,"host":6.54},"loadDuring":{"mean":3.0200000000000005,"max":3.13}}
+{"env":"linux","project":"ripgrep","i":2,"code":0,"wallSec":8.481604003,"links":9,"linkSec":0.994,"share":0.11719481358106505,"gate":{"gateWaitSec":0.002,"gateOk":true,"own":2.87,"host":6.24},"loadDuring":{"mean":2.8774999999999995,"max":2.88}}
+{"env":"linux","project":"ripgrep","i":3,"code":0,"wallSec":8.699348738,"links":9,"linkSec":0.991,"share":0.11391657350982727,"gate":{"gateWaitSec":0.001,"gateOk":true,"own":2.81,"host":6.24},"loadDuring":{"mean":2.9,"max":2.99}}
