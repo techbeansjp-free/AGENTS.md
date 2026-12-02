@@ -281,8 +281,8 @@ export function judge(outDir, cfgDir, allowUnfixed = false, remeasure = null) {
       if (!per[`fx-${j.case}`][k].rerenderSame) { env.push(`${k}：fixtureの2回の描画の値が違う`); continue; }
       // two renders that differ: the trial's page when the fixture renders the same twice (review L1)
       if (!rerenderSame) {
-        if (per[`fx-${j.case}`][k].rerenderSame && fx.status === 'ok') { defect = true; why.push(`${k}：測れない（生成物による。2回の描画で値が違う）`); }
-        else env.push(`${k}：2回の描画の値が違い、fixtureも同じ`);
+        if (fx.status === 'ok') { defect = true; why.push(`${k}：測れない（生成物による。2回の描画で値が違う）`); }
+        else env.push(`${k}：fixtureも測れない（${fx.reasons[0]}）`);
         continue;
       }
       if (v.status !== 'ok') {

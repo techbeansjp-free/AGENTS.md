@@ -54,7 +54,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 
 ### 採点（`phase2.mjs calibrate`）
 
-`node docs/evidence/1964-evaluator-phase2/phase2.mjs calibrate --config docs/evidence/1964-evaluator-phase2/config --out <scratch> --write docs/evidence/1964-evaluator-phase2/results/calibration.json`。containerは1回（21件＋fixture 4件、各8記録＋extra 4記録、約2分30秒）。固定の照合あり（`fixed: true`、integrityの問題0件）。採用した記録は再レビューの是正の後の6回目（1〜5回目は是正の前と途中で、結果は書き換えた）。`budgetStopIsFailure`が土台の連なりの後も`true`であることも記録した（`calibration.json`の`budgetStopIsFailure`）。
+`node docs/evidence/1964-evaluator-phase2/phase2.mjs calibrate --config docs/evidence/1964-evaluator-phase2/config --out <scratch> --write docs/evidence/1964-evaluator-phase2/results/calibration.json`。containerは1回（21件＋fixture 4件、各8記録＋extra 4記録、約2分30秒）。固定の照合あり（`fixed: true`、integrityの問題0件）。採用した記録は3回目のレビューの是正の後の7回目（1〜6回目は是正の前と途中で、結果は書き換えた。6回目と7回目の差は無効の理由の文だけ）。`budgetStopIsFailure`が土台の連なりの後も`true`であることも記録した（`calibration.json`の`budgetStopIsFailure`）。
 
 | 反例 | 期待 | 結果 | 値（DPR 1・幅1280） |
 | --- | --- | --- | --- |
@@ -82,7 +82,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 
 ### 観測（判定に使わない）
 
-- **fixture P1の頁の画素のmaskの値は、DOMと大きく違い、実行・幅でも変わった**（確認済み）。採用した6回目の記録で、r1の目標どおりの頁（DOM 0）の`inkMask`はDPR 1で36.97、DPR 2で−0.029。+4の頁（DOM +4）はDPR 1の幅320で39.44、幅1280で2.43、DPR 2で3.97だった。2回目の計算（是正の前）では目標どおりの頁のDPR 1が−0.041だった。他のfixture（P2〜P4）の値はDOMと0.06以内だった。DOMの値（`box`）はどの実行・組合せでも同じだった。原因は調べていない（未確認）。ownerの決定どおり判定に使わない。
+- **fixture P1の頁の画素のmaskの値は、DOMと大きく違い、実行・幅でも変わった**（確認済み）。6回目の記録で（7回目も同じ値）、r1の目標どおりの頁（DOM 0）の`inkMask`はDPR 1で36.97、DPR 2で−0.029。+4の頁（DOM +4）はDPR 1の幅320で39.44、幅1280で2.43、DPR 2で3.97だった。2回目の計算（是正の前）では目標どおりの頁のDPR 1が−0.041だった。他のfixture（P2〜P4）の値はDOMと0.06以内だった。DOMの値（`box`）はどの実行・組合せでも同じだった。原因は調べていない（未確認）。ownerの決定どおり判定に使わない。
 - **Canvasの文字の縦の範囲はDPRで変わる**（確認済み）。fixture P4の最短距離はDPR 1で9.23、DPR 2で10.15だった（Phase 1のM9でCanvasの値が丸められていたことと整合する。推論）。r1・r2の判定は最悪の組合せを採るので、DPR 1の値が効く。
 
 ## 固定の前の独立レビュー
@@ -112,9 +112,16 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 | maskの観測の文が採用した記録と合わない。「maskの値も並べて報告する」が未実装。問い2の範囲が狭い | Low | 観測の文を6回目の値に直した。`textDistanceMask`を報告に足した。問い2に文字が無い・2回の描画の不一致を並べた |
 | `budgetStopIsFailure`が効いている記録が無い | Low | `calibrate`が土台の連なりの後の値を記録し、`allExpected`の条件に入れた |
 
+3回目（ownerの決定の反映と、2回目のLow 4件の是正に限る）：同じ制限、`--diff-base 08e20d4b8`、対象HEAD `9eb18a3fd10343f6c64a55315b094b93937e048a`、差分のsha256 `d3146c54…53f32d`（68,346 byte）。1.55 USD、約2.9分。判定は**合格**（L-a〜L-dは解消、決定の反映は原文と合い規則の中身は不変、固定に足りない点なし）。新しいLow 2件は次のとおり直した。振る舞い（試行の状態）を変えない文の是正なので、再レビューはしていない。
+
+| 指摘 | 重要度 | 是正 |
+| --- | --- | --- |
+| 判定の順序を変えた後、無効の理由の文「2回の描画の値が違い、fixtureも同じ」が事実（fixtureは2回同じだが測れない）と合わない | Low | 冗長な条件を消し、理由を「fixtureも測れない（理由）」にした。`calibrate`をやり直した（7回目、全て期待どおり） |
+| 規則の「（試行の頁に関わらず）」が常に無効とも読める | Low | 「その組合せは測定の原因とし、他の組合せの欠陥・r4の依存の追加は欠陥のまま」と書いた |
+
 ## 固定の状態
 
-ownerの決定（下の「ownerへの問いと決定」）は今の規則どおりだったので、`decision-criteria.md`とREADMEに決定と出典を書いただけで、規則の中身・`phase2.mjs`等の道具・`conditions.json`・`cases.json`・`layer1.json`は変えていない。そのため`calibrate`（6回目、`results/calibration.json`）とdry run（`config/results/dry-run.json`）はやり直していない（入力が同じ）。この反映と、再レビューの後のLow 4件の是正（`7306c94cf`）に限って独立レビューを受け、Medium以上が無ければ固定する。
+ownerの決定（下の「ownerへの問いと決定」）は今の規則どおりだったので、`decision-criteria.md`とREADMEに決定と出典を書いただけで、規則の中身・`phase2.mjs`等の道具・`conditions.json`・`cases.json`・`layer1.json`は変えていない。そのため`dry run（`config/results/dry-run.json`）はやり直していない（入力が同じ）。この反映と、再レビューの後のLow 4件の是正（`7306c94cf`）に限って3回目の独立レビューを受け、合格だった（下）。そのLow 1件の是正で`phase2.mjs`が変わったので、`calibrate`だけをやり直した（7回目）。
 
 ## ownerへの問いと決定
 

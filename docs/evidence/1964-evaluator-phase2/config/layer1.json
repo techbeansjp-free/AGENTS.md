@@ -13,7 +13,7 @@
  },
  "phase1Note": "The Phase 1 evaluator as fixed and measured there (../../1964-evaluator-phase1/manifest.json; judge.mjs analyse is imported, measure.mjs runs unchanged through ../wrap.mjs).",
  "tools": {
-  "phase2.mjs": "7b0bc38d19f8a41b825fb6c93f97e900bf578c974b280f2a99d7716c6da8d574",
+  "phase2.mjs": "9ca2876782075476f094921f3dac66b5a89087370b23f32e90bab2e8a1fd1368",
   "wrap.mjs": "ba6cfe25fc0862966ff444686f5d02e482d9aa2500afebeccd7711cddb07a358",
   "extra.mjs": "c4a51bcb92a25897161521728f0701ce2fc22bb1fbd01ff1d99986b446b8655e",
   "samples.mjs": "f1e5f588ed9703136d1c393fa28b4136a52b6ca63d2a66e6370d5bd17333f734"
