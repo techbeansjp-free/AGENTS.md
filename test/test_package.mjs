@@ -10,6 +10,9 @@ import zlib from 'node:zlib';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {checkPackageInventory} from '../scripts/check-package-inventory.mjs';
+// npm 10.5 (Node.js 20.12) prints the lifecycle banner ("> agent-skill-chain@… prepack") to stdout even with --json; newer npm does not.
+// Silence it where the JSON is parsed, so the listing is read the same way on every supported Node.js (#2029). Failures still exit non-zero.
+const QUIET='--loglevel=silent';
 
 // package.json names the src directory; every other entry is one file (#1739). src/runtime-files.json is the inventory.
 const runtimeInventory=()=>JSON.parse(fs.readFileSync('src/runtime-files.json'));
@@ -72,7 +75,7 @@ test('root and canonical package generation exclude unlisted files in runtime di
  for(const name of unlisted){const target=path.join(source,name);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,'Synthetic unlisted package fixture\n');}
  const npm=process.env.npm_execpath||path.resolve(path.dirname(process.execPath),process.platform==='win32'?'node_modules/npm/bin/npm-cli.js':'../lib/node_modules/npm/bin/npm-cli.js');
  for(const flags of [[],['--ignore-scripts']]){
-  const listing=JSON.parse(execFileSync(process.execPath,[npm,'pack','--dry-run','--json',...flags],{cwd:source,encoding:'utf8'}))[0];
+  const listing=JSON.parse(execFileSync(process.execPath,[npm,'pack','--dry-run','--json',QUIET,...flags],{cwd:source,encoding:'utf8'}))[0];
   assert.deepEqual(listing.files.map(file=>file.path).sort(),[...runtimeInventory()].sort());
   for(const name of unlisted)assert(!listing.files.some(file=>file.path===name),name);
  }
@@ -126,7 +129,7 @@ test('guarded root and canonical packing reject npm implicit files before creati
  assert.deepEqual(fs.readdirSync(destination),[]);
  for(const name of implicit){const target=path.join(source,name);assert.deepEqual(fs.readFileSync(target),bytes);fs.unlinkSync(target);}
  // The same guarded source still packs normally after the unapproved inputs are removed.
- const clean=JSON.parse(execFileSync(process.execPath,[npm,'pack','--json','--pack-destination',destination],{cwd:source,encoding:'utf8'}))[0];
+ const clean=JSON.parse(execFileSync(process.execPath,[npm,'pack','--json',QUIET,'--pack-destination',destination],{cwd:source,encoding:'utf8'}))[0];
  assert.deepEqual(clean.files.map(file=>file.path).sort(),[...runtimeInventory()].sort());
  assert(fs.existsSync(path.join(destination,clean.filename)));
  // Declarations cannot authorize additional files without changing runtime inventory.
@@ -370,7 +373,7 @@ test('repository root package installs only the v0.5 runtime through the canonic
  const root=tempDir('asc-root-package-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const npm=process.env.npm_execpath||path.resolve(path.dirname(process.execPath),'../lib/node_modules/npm/bin/npm-cli.js');
  // Normal pack/install: lifecycle scripts must not build the legacy runtime.
- const packed=JSON.parse(execFileSync(process.execPath,[npm,'pack','--json','--pack-destination',root],{cwd:repository,encoding:'utf8'}))[0];
+ const packed=JSON.parse(execFileSync(process.execPath,[npm,'pack','--json',QUIET,'--pack-destination',root],{cwd:repository,encoding:'utf8'}))[0];
  assert(packed.files.every(f=>f.path==='package.json'||f.path==='README.md'||f.path==='LICENSE'||['v05/','src/','bin/','skills/'].some(prefix=>f.path.startsWith(prefix))||f.path==='migration_inspect.mjs'), 'legacy assets must not be distributed');
  assert(!packed.files.some(f=>/test_|\.agent-skill-chain\/|^dist\//.test(f.path)));
  const consumer=path.join(root,'consumer');fs.mkdirSync(consumer);

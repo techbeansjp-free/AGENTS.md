@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {writeNodeExecutable} from './helpers/node-executable.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -58,7 +59,7 @@ if(${JSON.stringify(mode)}!=='rename-mutate')await mutate();`;
  send({method:'turn/completed',params:{threadId:'unrelated',turn:{id:'turn-other',status:'completed'}}});
  return send({method:'turn/completed',params:{threadId:'thread-owned',turn:{id:'turn-owned',status:${JSON.stringify(mode==='run-fail'?'failed':'completed')}}}});}
  });`;
- fs.writeFileSync(executable,`#!${process.execPath}\nimport fs from 'node:fs';\n${host==='codex'?"if(process.argv.includes('--version')){console.log('codex-cli 0.171.0');process.exit(0);}\n":`if(process.argv.includes('--help')){console.log(${JSON.stringify(claudeHelp(mode))});process.exit(0);}\n`}${mutation}\nfs.appendFileSync(${JSON.stringify(path.join(root,'env'))},JSON.stringify({git:Object.keys(process.env).filter(k=>/^GIT_/i.test(k)),sentinel:process.env.ASC_TEST_SENTINEL})+'\\n');\n${body}`,{mode:0o700});
+ writeNodeExecutable(executable,`import fs from 'node:fs';\n${host==='codex'?"if(process.argv.includes('--version')){console.log('codex-cli 0.171.0');process.exit(0);}\n":`if(process.argv.includes('--help')){console.log(${JSON.stringify(claudeHelp(mode))});process.exit(0);}\n`}${mutation}\nfs.appendFileSync(${JSON.stringify(path.join(root,'env'))},JSON.stringify({git:Object.keys(process.env).filter(k=>/^GIT_/i.test(k)),sentinel:process.env.ASC_TEST_SENTINEL})+'\\n');\n${body}`,0o700);
  const promptFile=path.join(root,'request.txt');fs.writeFileSync(promptFile,'Review the specified worktree.');
  // #1977: only the timeout mode tests the deadline. Elsewhere the timeout only stops a hung fake, because macOS
  // spends up to seconds on the first run of a newly written executable and a short deadline killed healthy runs.
