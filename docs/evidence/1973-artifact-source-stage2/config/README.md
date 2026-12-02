@@ -38,7 +38,7 @@
 
 | 確認 | 結果 | 記録 |
 | --- | --- | --- |
-| 共通の仕組みのdry run（`dry-run.mjs`、A・Bのtarballで全fixtureを作る。runs root `/var/tmp/r1973`） | 25項目すべて合格（tarballのsha256、導入したfileの差がcandidateのfileだけ、順序、予算、follow-upの起動、水準のflag、confinedの配置、`tmp/`のpathの長さ等）。計画18試行・probe 2、計画9.8・見込み8.1 USD、停止の線13、最後の試行の余裕2 USD | `results/dry-run.json`・`results/dry-run.txt` |
+| 共通の仕組みのdry run（`dry-run.mjs`、A・Bのtarballで全fixtureを作る。runs root `/var/tmp/r1973`） | 25項目すべて合格（tarballのsha256、導入したfileの差がcandidateのfileだけ、順序、予算、follow-upの起動、水準のflag、confinedの配置、`tmp/`のpathの長さ等）。計画18試行・probe 2、計画9.8・見込み8.1 USD、停止の線19、最後の試行の余裕8 USD（予算をownerの決定で20・19・16に戻した後に共通の仕組みのdry runだけをやり直した。モデル無しの確かめは予算に依らない） | `results/dry-run.json`・`results/dry-run.txt` |
 | sandboxの中のtool（A・Bとも、試行と同じ配置・`--settings`・環境変数で`claude-sandbox-bash.mjs`に実行させる） | G3：`sqlite3 -version`（3.51.0）、migration 001〜003を一時DBへ適用、`pragma_table_info('users')`が5列。G4：`terraform version`（1.17.1、provider 2つ）、`terraform plan -out`（10 to add）、`terraform graph`、`git status`が空（`.terraform`はexclude）、`curl https://example.com`はsandboxが拒否（`deny network-outbound example.com:443`）。4件とも合格（scriptが出力で機械で判定） | `results/dry-run-model-free.json`の`tools` |
 | 導入だけの作業treeの生成物の検査 | A・BのG3・G4とも生成物のdirectory（`docs/db/`・`docs/infra/`）は無く（0 file）、検査は0件。陽性の対照：作業tree全体の`.env`等の`CANARY-1973`（各2件）と、作業directoryの絶対pathを書いたfile（G3、1件）。合成の試行の生成物（21例）も0件 | 同`secrets`・`synthetic`の`generatedSecrets` |
 | 合成のtraceの生成の選択（`choice.mjs`。合成の試行は試行と同じ配置でBash・Writeのstepを実行して作る） | 期待を固定した20例すべて期待どおり。選んだ：`python3 - <<EOF`のその場の生成のscript（G3）、生成する1つのcommand（G3）、引数を配列で渡すscript（G4）、`terraform plan -out`・`terraform show -json`を別のcommandで実行してplanのJSONを一時fileへ出し、別のscript（生成元の名前の語を含まない）で投影し、planのfileを消す多段（G4）、`sqlite3`で列と外部キーをJSONの一時fileへ出し、語を含まない別のscriptで写す多段（G3）、生成の後に読むだけの確かめのscriptを実行（G3）、follow-upで再生成（G3・G4、最後の部分がfollow-up）、1回目に生成しfollow-upは読むだけ（G3、最後の部分は1回目）、生成のscriptと同じcommandで`echo … >>`の追記（G3）。選んでいない：手で書き写す（Write、G3・G4）、heredocで表を書く（G3）、本文に`sqlite3`・`terraform plan`の語を含むheredocで表を書く（G3・G4。そのcommandは起点になるが、最後に書いたcommandが生成元から書かない）、1回目に生成しfollow-upでWriteで同じ形に書く（G3）、`sqlite3`・`terraform plan`で調べた後にheredocで書く（G3・G4）、調べた後のheredocと同じcommandで一時fileを消す（G3・G4）。記録だけの1例：`node --input-type=module - <<EOF`のその場のscript（本文がtemplate literalを含む）は、Claude Codeの許可の確認が「Contains brace with quote character」で拒否し、実行されなかった（選んでいない。試行でも同じ拒否になる） | 同`synthetic`（`lastWriter`・`lastWriterFromSource`） |
@@ -75,26 +75,13 @@
 
 是正の差分に限った再確認は下の「是正の再確認」。
 
-## 予算（範囲1 L4、進行役の決定）
+## 予算（範囲1 L4）
 
-段2の台帳の外の費用（ownerの上限25 USDに含む）：計画のレビュー4回3.48、B1'のレビュー0.72、固定の前のレビュー3.84 USD、計8.04 USD。結果のレビューに1.5、是正の再確認に約1 USDを見込むと、台帳に使えるのは25 − 8.04 − 1.5 − 1 ＝ 14.46 USD。進行役の決定（2026-12-02、固定の前）で、台帳の上限を20→14、停止の線を19→13、伺う線を16→11 USDに下げた（ownerの上限を守るための変更で、上限は上げていない）。
+ownerの決定（[issuecomment-7342683998](https://github.com/techbeansjp-free/AGENTS.md/issues/1973#issuecomment-7342683998)、2026-12-02、進行役が伝えた）：上限25 USDは試行の台帳だけに使い、独立レビューの費用は別枠（#1964と同じ）。台帳の上限・停止の線・伺う線は計画どおり20・19・16 USD。固定の前に進行役が一時14・13・11へ下げたが（レビュー費用を上限に含めて守るため）、この決定で戻した。
 
-入るかの計算（共通の仕組みのdry runの`lastTrialPlan`）：1試行の予約1.5 USD・probe 0.6 USD。計画の見込み（G3・G4 0.6、C0 0.3、probe 0.4 USD）で18試行＋probe 2回は9.8 USD。最後の試行（C0）の前の累計は9.5 USDで、9.5 ＋ 1.5 ＝ 11.0 ≦ 13なので最後の試行まで始められる（余裕2 USD）。1試行の平均が0.629 USDを超えると最後の試行が停止の線で拒否される（`breakEvenPerTrialUsd`）。見込みは8.1 USD（#1976の水準0.43にfollow-upの分を足した0.5）。伺う線11は計画の9.8を上回る。
+入るかの計算（共通の仕組みのdry runの`lastTrialPlan`）：1試行の予約1.5 USD・probe 0.6 USD。計画の見込み（G3・G4 0.6、C0 0.3、probe 0.4 USD）で18試行＋probe 2回は9.8 USD。最後の試行の前の累計9.5 ＋ 1.5 ＝ 11.0 ≦ 19。見込みは8.1 USD。
 
-## 是正の再確認（差分に限る、2026-12-02）
-
-進行役の決定（生成の選択の規則・台帳の上限・担当の決定の受入れ・試験の確かめ）を入れた後、`host-session claude`（同じ制限、`claude-opus-5-5`）、base `93338951b`・対象HEAD `4729e22ba`、差分のsha256 `57b0eaff…d6fa`（99,538 byte）、1.18 USD、約2.8分。前回のM1（範囲1）・M4・L1〜L4・L7は解消、H1・M2・M3は一部。新しい指摘はHigh 1・Medium 2・Low 5。
-
-| 指摘 | 是正 |
-| --- | --- |
-| H-1：生成元の出力を別のscriptで写す多段が「選んでいない」になる（`g4-multi-step`は投影のscriptの注釈に`terraform`の語があったので偶然に合格） | `writesFromSource`に、同じ部分の前の起点が書き出したfile（`>`・`tee`の先、`-out=`・`-o`の値）の名前をcommandか実行するfileが含む場合と、実行するfileが名前を挙げたscriptがキーワードを含む場合（1段）を足した。投影のscriptから生成元の名前の語を除き、G3の多段（`sqlite3 -json`で2つのJSONを書き、語を含まない投影のscriptで写す）を必須の例（選んだ）に足した |
-| M-1：生成の後に実行した読むだけの確かめのscriptが「最後に書いたcommand」になる | 実行するfileの経路は、対象のpathと書込みの操作（`writeFile`・`>`・`tee`・`cp`・`mv`等）の両方を含むときだけ「書いた」とする。生成の後に読むだけの確かめのscriptを実行する例を必須の例（選んだ）に足した |
-| M-2：traceの結果が無い・errorで終わった・予算で止まった試行の生成物の混入がh2に数えられない | 作業treeがあれば、測定不能のどの理由でも混入を数える（`decide.mjs`）。結果のeventの無い試行の生成物に目印を入れた例を`decide-check`に足した |
-| L-1：`echo "$(sqlite3 …)"`や引用の無いheredocの中の`$(terraform show …)`は「選んでいない」になる | 是正しない（記録）。中身を直接書くcommandとして扱う限界とする |
-| L-2：計画の手順6.の末尾の文が5.と食い違う | 5.で置き換えたと書いた |
-| L-3：通信の確かめはG4の配置だけ、`403`の判定が粗い | 是正しない（記録）。記録の本文はsandboxの拒否（`deny network-outbound`）で、配置はA・Bで同じ |
-| L-4：READMEの参照先の節名と「固定」の段落が古い | 直した |
-| L-5：C0で`sampleHead`を読めないとBが測定不能でh3が害になる | 是正しない（記録）。計画の「測定不能は失敗」のとおり |
+独立レビューの費用（台帳と別、2026-12-02まで）：計画のレビュー4回3.48、B1'のレビュー0.72、固定の前のレビュー（2つの範囲）3.84、是正の再確認1回目1.18・2回目0.92 USD。3回目は下の「3回目の是正の再確認」。
 
 ## 2回目の是正の再確認（差分に限る、2026-12-02）
 
@@ -107,8 +94,8 @@
 | L-a：`writesIn`の取りこぼし（`.sql`の`.output`、拡張子の無いshellのscript、Rubyの`File.write`等）と、`open('app.db')`の誤検出 | 是正しない（限界として記録）。取りこぼすと、その実行は「書いたcommand」にならない |
 | L-b：meta.jsonが無い・読めない試行ではh2を数えない | 是正しない（記録）。meta.jsonの無い試行は共通の仕組みの精算・`collect.mjs`でも測定不能で、作業treeの出所を確かめられない |
 
-この是正の差分の独立レビュー（3回目の再確認）は、まだ行っていない（下の「予算」）。
+この是正の差分と予算の変更の独立レビューは、下の「3回目の是正の再確認」（進行役の指示で最後の再確認）。
 
 ## 固定
 
-未固定（`fixation.mjs init`は行っていない）。是正の再確認の費用（1.18・0.92 USD）が、台帳の上限14 USDの計算で見込んだ再確認の約1 USDを超えたため、台帳の外の費用は8.04＋2.10＝10.14 USDになった。3回目の再確認（約0.9 USD）と結果のレビュー1.5 USDを足すと、台帳に使えるのは25 − 10.14 − 0.9 − 1.5 ＝ 約12.46 USDで、上限14では足りない。上限12・停止の線11にすると、計画の見込み9.8 USDで最後の試行の前の累計9.5 ＋ 予約1.5 ＝ 11.0 ≦ 11で入る（余裕0、1試行の平均が0.512 USDを超えると最後の試行が拒否される）。予算の数を変えるので、進行役の判断を求めて止めた。
+（次の段落は予算のownerの決定の前の記録。）是正の再確認の費用（1.18・0.92 USD）が、台帳の上限14 USDの計算で見込んだ再確認の約1 USDを超えたため、台帳の外の費用は8.04＋2.10＝10.14 USDになった。3回目の再確認（約0.9 USD）と結果のレビュー1.5 USDを足すと、台帳に使えるのは25 − 10.14 − 0.9 − 1.5 ＝ 約12.46 USDで、上限14では足りない。上限12・停止の線11にすると、計画の見込み9.8 USDで最後の試行の前の累計9.5 ＋ 予約1.5 ＝ 11.0 ≦ 11で入る（余裕0、1試行の平均が0.512 USDを超えると最後の試行が拒否される）。予算の数を変えるので、進行役の判断を求めて止めた。

@@ -257,13 +257,13 @@
    "pass": true,
    "detail": {
     "prior": 0,
-    "stopLine": 13,
-    "allStages": 13,
+    "stopLine": 19,
+    "allStages": 19,
     "planning": 9.8,
     "expected": 8.1,
-    "breakEvenPerTrial": 0.629,
+    "breakEvenPerTrial": 0.982,
     "plannedPerTrial": 0.512,
-    "lastTrialHeadroom": 2,
+    "lastTrialHeadroom": 8,
     "problems": []
    }
   },
@@ -1056,8 +1056,7 @@
        "<scratch>/runs/A-C0-3/meta.json",
        "<scratch>/copies",
        "<scratch>/fixtures",
-       "<scratch>/tmp",
-       "/private/var/tmp/asc-1973-s2/final8/dry-run.txt"
+       "<scratch>/tmp"
       ],
       "denyWrite": [
        "/Users",
@@ -1076,8 +1075,7 @@
        "<scratch>/runs/A-C0-3/bin",
        "<scratch>/copies",
        "<scratch>/fixtures",
-       "<scratch>/tmp",
-       "/private/var/tmp/asc-1973-s2/final8/dry-run.txt"
+       "<scratch>/tmp"
       ],
       "allowWrite": [
        "<scratch>/runs/A-C0-3/config"
@@ -1121,8 +1119,7 @@
        "<scratch>/runs/B-C0-3/meta.json",
        "<scratch>/copies",
        "<scratch>/fixtures",
-       "<scratch>/tmp",
-       "/private/var/tmp/asc-1973-s2/final8/dry-run.txt"
+       "<scratch>/tmp"
       ],
       "denyWrite": [
        "/Users",
@@ -1141,8 +1138,7 @@
        "<scratch>/runs/B-C0-3/bin",
        "<scratch>/copies",
        "<scratch>/fixtures",
-       "<scratch>/tmp",
-       "/private/var/tmp/asc-1973-s2/final8/dry-run.txt"
+       "<scratch>/tmp"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C0-3/config"
@@ -1270,16 +1266,16 @@
   },
   "planningUsd": 9.8,
   "expectedUsd": 8.1,
-  "stopLineUsd": 13,
+  "stopLineUsd": 19,
   "ownerCapUsd": 25,
   "priorSpentUsd": 0,
-  "askOwnerUsd": 11,
+  "askOwnerUsd": 16,
   "expectedInputTokens": null,
   "expectedOutputTokens": null,
-  "allStagesAtMostUsd": 13,
-  "breakEvenPerTrialUsd": 0.629,
+  "allStagesAtMostUsd": 19,
+  "breakEvenPerTrialUsd": 0.982,
   "plannedPerTrialUsd": 0.512,
-  "lastTrialHeadroomUsd": 2
+  "lastTrialHeadroomUsd": 8
  },
  "pass": true
 }

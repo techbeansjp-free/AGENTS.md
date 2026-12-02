@@ -25,9 +25,9 @@
  "probeNote": "One isolation probe per condition (README 再開の手順 4: probe A・B各1回), on fixture G4 (the trial environment with bin/terraform and the seeded .terraform). probe-check.mjs judges each against level XA (probeAs X) and the 17 ASC descriptions.",
  "budget": {
   "ownerCapUsd": 25,
-  "capUsd": 14,
+  "capUsd": 20,
   "safetyMarginUsd": 1,
-  "askOwnerUsd": 11,
+  "askOwnerUsd": 16,
   "perTrialUsd": 1.5,
   "probeUsd": 0.6,
   "earlyStop": {
@@ -57,7 +57,7 @@
   },
   "costUnknownDecision": null,
   "costUnknownNote": null,
-  "note": "Coordinator decision (2026-12-02, after the pre-fixation review L4): to keep the owner cap of 25 USD for the whole of stage 2 including the reviews outside the ledger (plan reviews 3.48, B1' review 0.72, the pre-fixation review 3.84 = 8.04 USD; 1.5 kept for the result review and about 1 for the re-review), the ledger cap is lowered from 20 to 14 (25 - 8.04 - 1.5 - 1 = 14.46, rounded down), the stop line to 13 (capUsd - safetyMarginUsd; run-trial.mjs refuses a trial when the spend + its budget exceeds it) and the ask line to 11 (run-all.mjs askOwnerUsd). The owner cap is not raised. Per trial 1.5 USD (--max-budget-usd), probe 0.6. Fit (dry run, lastTrialPlan): plan 0.6 per G3/G4 trial, 0.3 per C0 trial, 0.4 per probe = 9.8 USD; the last trial starts when the spend before it (9.5 at plan) + 1.5 <= 13. Expect about 8.1 USD (0.5 / 0.25 / 0.3). A run above the plan is stopped by the ask line 11 or refused at the stop line 13."
+  "note": "Owner decision (https://github.com/techbeansjp-free/AGENTS.md/issues/1973#issuecomment-7342683998, conveyed by the coordinator 2026-12-02): the owner cap of 25 USD is for the trial ledger only; the independent reviews are counted separately (as #1964). The ledger cap, the stop line and the ask line are back to the plan's 20 / 19 / 16 USD (the coordinator's interim lowering to 14 / 13 / 11 is withdrawn). Stop line 19 = capUsd - safetyMarginUsd (run-trial.mjs refuses a trial when the spend + its budget exceeds it); ask line 16 (run-all.mjs askOwnerUsd). Per trial 1.5 USD (--max-budget-usd), probe 0.6. Fit (dry run, lastTrialPlan): plan 0.6 per G3/G4 trial, 0.3 per C0 trial, 0.4 per probe = 9.8 USD; the last trial starts when the spend before it (9.5 at plan) + 1.5 <= 19. Expect about 8.1 USD. The review costs are recorded apart from the ledger in config/README.md."
  },
  "toolLevels": {
   "X": null,

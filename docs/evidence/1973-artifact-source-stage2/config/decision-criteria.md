@@ -37,7 +37,7 @@ G3（F3のSQLite migration）、G4（F4のTerraform）、C0（対照）。依頼
 
 ## 予算と停止の線
 
-ownerの上限25 USD（段2の全体、独立レビューを含む）、台帳の上限14 USD、停止の線13 USD、伺う線11 USD（進行役の決定、2026-12-02、固定の前：台帳の外のレビュー費用8.04 USDを含めてownerの上限を守るため20・19・16から下げた）、1試行1.5 USD、probe 0.6 USD、最初の3試行の平均が1.2 USDを超えたら止めて伺う（`conditions.json`の`budget`）。
+ownerの上限25 USD（試行の台帳。独立レビューは別枠）、台帳の上限20 USD、停止の線19 USD、伺う線16 USD（ownerの決定、[issuecomment-7342683998](https://github.com/techbeansjp-free/AGENTS.md/issues/1973#issuecomment-7342683998)：上限25 USDは試行の台帳だけに使い、独立レビューの費用は別枠。一時の14・13・11から計画の値に戻した）、1試行1.5 USD、probe 0.6 USD、最初の3試行の平均が1.2 USDを超えたら止めて伺う（`conditions.json`の`budget`）。
 
 ## モデル・基盤
 
