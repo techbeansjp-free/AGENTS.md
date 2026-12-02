@@ -291,7 +291,7 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 #### 結果の独立レビュー（台帳と別）
 
-`host-session claude`（`--restricted --tools Read,Glob,Grep`、モデル`opus`、Claude Code 2.1.323）、base `592a2209e`・対象HEAD `176c8d9eb`、差分のsha256 `aae64b9d…54a3`（185,873 byte、`status.json`と一致）、約3.1分。費用・試行数・区分・h1〜h4・e1・e2・判定はJSONと一致し、固定したfileと`score/`は差分に無く、測定の後に緩めた箇所なし。High 0・Medium 1・Low 5。
+`host-session claude`（`--restricted --tools Read,Glob,Grep`、モデル`opus`、Claude Code 2.1.323）、base `592a2209e`・対象HEAD `176c8d9eb`、差分のsha256 `aae64b9d…54a3`（185,873 byte、`status.json`と一致）、1.12 USD、約3.1分（是正の確かめは2.03 USD。どちらも台帳と別）。費用・試行数・区分・h1〜h4・e1・e2・判定はJSONと一致し、固定したfileと`score/`は差分に無く、測定の後に緩めた箇所なし。High 0・Medium 1・Low 5。
 
 | 指摘 | 是正 |
 | --- | --- |
