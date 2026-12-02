@@ -14,7 +14,7 @@
 
 ## 固定
 
-未固定（このfileは固定の記録のcommitを書いた後に更新する）。
+`fixation.mjs init`の記録（[results/fixation.json](results/fixation.json)）は`fixedAtCommit` `601948ab6`（51 file、台帳 `ledger-1963s2.jsonl`のid `2e2d33e5…`）、記録のcommitは`a10453918`（2026-12-03、モデルの試行の前）。固定の後のdry run（`dry3`、`601948ab6`の直前の`5881e27c6`の設定と同じ内容）は20項目すべて合格。
 
 ## 手順
 
