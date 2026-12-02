@@ -199,7 +199,7 @@ test('a rebase merge is judged by the PR HEAD and the first parent, and a wrong 
  assert.equal(wrong.passed,false);assert.equal(wrong.items.find(i=>i.name==='pairing').status,'fail');
 });
 
-test('missing refs and objects, a nested worktree, a prunable worktree and a submodule fail',()=>{
+test('missing refs and objects, a nested worktree, a removed worktree directory and a submodule fail',()=>{
  const noRemote=fixture();g(noRemote.repo,'update-ref','-d','refs/remotes/origin/main');
  const a=check(noRemote);assert.equal(a.passed,false);assert.equal(a.items.find(i=>i.name==='remoteRef').status,'fail');assert.deepEqual(a.commands,[]);
  const noMerge=fixture();
@@ -207,10 +207,10 @@ test('missing refs and objects, a nested worktree, a prunable worktree and a sub
  const nested=fixture();g(nested.repo,'worktree','add','-q','-b','feature/4-n',path.join(nested.wt,'inner'),'main');
  const c=check(nested);assert.equal(itemOf(c,'otherWorktrees').status,'fail');
  const gone=fixture();const other=path.join(gone.repo,'.worktrees','gone');g(gone.repo,'worktree','add','-q','-b','feature/5-g',other,gone.head);fs.rmSync(other,{recursive:true});
- const d=check(gone,{worktrees:[gone.wt,other]});assert.equal(d.passed,false);assert.equal(d.worktrees[1].removable,false);
+ const d=check(gone,{worktrees:[gone.wt,other]});assert.equal(d.passed,false);assert.equal(d.worktrees[1].removable,false);assert.match(itemOf(d,'registered',1).detail,/does not exist/);
  const sub=fixture(),lib=path.join(sub.dir,'lib');g(sub.dir,'init','-q',lib);write(path.join(lib,'x'),'x');g(lib,'add','.');g(lib,'commit','-qm','lib');
- g(sub.wt,'-c','protocol.file.allow=always','submodule','add','-q',lib,'lib');
- const e=check(sub);assert.equal(e.passed,false);assert.match(itemOf(e,'workingTree').detail,/submodules: lib|uncommitted/);
+ g(sub.wt,'-c','protocol.file.allow=always','submodule','add','-q',lib,'lib');g(sub.wt,'commit','-qm','add lib');
+ const e=check(sub);assert.equal(e.passed,false);assert.match(itemOf(e,'workingTree').detail,/^initialized submodules: lib$/);
  const seq=fixture();fs.mkdirSync(path.join(seq.repo,'.git','worktrees','wt','sequencer'));
  assert.match(itemOf(check(seq),'workingTree').detail,/in progress: sequencer/);
 });
@@ -221,5 +221,5 @@ test('post-merge.md uses post-merge-check and keeps the unobservable checks for 
  const help=spawnSync(process.execPath,[cli,'post-merge-check','--help'],{encoding:'utf8'}).stdout;
  const usage=/`post-merge-check ([^`]+)`/.exec(post)?.[1];assert(usage,'post-merge.md names post-merge-check');
  for(const flag of usage.match(/--[a-z-]+/g))assert(help.includes(flag),flag);
- for(const phrase of ['出力は削除の許可ではない','継続中のAgent・プロセス・別Issueの利用','読めない項目を無いと扱わない','`--force`・`-D`・一括削除は使わない'])assert(post.includes(phrase),phrase);
+ for(const phrase of ['出力は削除の許可ではない','継続中のAgent・プロセス・別Issueの利用。','は確認し、あれば保持する','読めない項目を無いと扱わない','`--force`・`-D`・一括削除は使わない'])assert(post.includes(phrase),phrase);
 });
