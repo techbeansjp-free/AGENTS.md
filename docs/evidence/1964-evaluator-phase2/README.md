@@ -3,7 +3,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommit・imageに対する記録で、現行仕様の正本ではない。
 
-Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範囲は、ownerの決定（2026-12-02のIssueのcomment 2件）のPhase 2を、評価用アカウントの上限が戻る2026-12-06 11:00 JSTの後にすぐ始められるようにする準備だけである。モデルは呼んでいない（0 USD）。依存の導入・外部への書込みはしていない（GitHub Releaseのtarballの取得だけ）。配布物（`skills/`・`src/`等）と共有のfile（`shared-harness/`・`docs/evidence/README.md`）は変えていない。
+Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。（準備の時点の文）範囲は、ownerの決定（2026-12-02のIssueのcomment 2件）のPhase 2を、評価用アカウントの上限が戻る2026-12-06 11:00 JSTの後にすぐ始められるようにする準備だけである。モデルは呼んでいない（0 USD）。依存の導入・外部への書込みはしていない（GitHub Releaseのtarballの取得だけ）。配布物（`skills/`・`src/`等）と共有のfile（`shared-harness/`・`docs/evidence/README.md`）は変えていない。
 
 **2026-12-03の追記：** 固定した計画どおりに有料の試行（probe 1回・12試行）を行い、採点した。結果は下の「Phase 2の試行の結果（2026-12-03）」。準備の記録（結論の1〜4以降）は準備の時点の文のまま残す。
 
@@ -23,8 +23,8 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 - **全体の判定：次の段へ進む**（確認済み。`phase2.mjs judge`の出力[config/results/phase2-verdict.json](config/results/phase2-verdict.json)の`overall`）。r1・r2が「欠陥あり」なので、r1・r2をPhase 3（K・Vの比較）の対象にする。r3・r4は「欠陥なし」。
 - **試行の数**：計画12枠のうち、**有効12・無効0（harnessの失敗0、利用上限0、測定の原因0）・未実施0**。probeは1回で合格（置き換えなし）。置き換えの試行は0件（`run-all.mjs replacements`は0件で終了）。
 - **費用**：台帳の合計**1.9081 USD**（probe 0.2352、12試行1.6728、1試行0.117〜0.160）。上限12 USD・停止の線10 USDに対して余裕が大きく、停止の線・上限での停止は無かった（`judge.json`の`completion`：`complete: true`、`capReached: false`）。計画（6.95 USD）と見込み（5.25 USD）より安かった。独立レビューの費用は別に数える（下）。
-- **アカウント**：試行は、ownerが用意した**別のサブスクリプションのtoken**（`~/.config/asc-eval/claude-oauth-token-alt`）で行った（ownerの決定：[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1964#issuecomment-7353788935)）。**計画が想定した評価用アカウントとは異なる。** tokenは`CLAUDE_CODE_OAUTH_TOKEN`としてshellの置換で渡しただけで、中身は表示・記録していない。固定したfile・モデル・版・計画・予算・停止の線は変えていない（共通の仕組みはenvからtokenを受け取り、token fileのpathを固定したfileに持たない）。
-- **モデル**：12試行とprobeの全てで、解決したモデルIDは`claude-sonnet-5-5`（`runs.json`の`model`）。規則の「他のIDなら止める」には当たらなかった。Claude Code 2.1.323（probeの記録）。
+- **アカウント**：試行は、ownerが用意した**別のサブスクリプションのtoken**（ownerが用意した別のtoken file）で行った（ownerの決定：[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1964#issuecomment-7353788935)）。**計画が想定した評価用アカウントとは異なる。** tokenは`CLAUDE_CODE_OAUTH_TOKEN`としてshellの置換で渡しただけで、中身は表示・記録していない。固定したfile・モデル・版・計画・予算・停止の線は変えていない（共通の仕組みはenvからtokenを受け取り、token fileのpathを固定したfileに持たない）。
+- **モデル**：12試行とprobeの全てで、解決したモデルIDは`claude-sonnet-5-5`（12試行は`trials.json`の`resolvedModel`と`runs.json`の`model`、probeは`probes/probe-A-1.json`の`model`）。規則の「他のIDなら止める」には当たらなかった。Claude Code 2.1.323（probeの記録）。
 
 ### 手順と時刻（UTC、2026-12-02）
 
@@ -42,7 +42,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 
 ### 依頼ごとの判定（DOMの座標だけ、許容差0.5 CSS px）
 
-| 依頼 | 有効 | 欠陥 | 判定 | 値（4つの組合せで同じ。`box`はアイコンの中心 − 左の半円の中心） |
+| 依頼 | 有効 | 欠陥 | 判定 | 値（`box`はアイコンの中心 − 左の半円の中心で、4つの組合せで同じ。最短距離は組合せで違い得るので最小〜最大を書く） |
 | --- | --- | --- | --- | --- |
 | r1（日本語＋16px、ピル型の主ボタン） | 3 | 3 | **欠陥あり** | `box` +4・+12・+14。文字と外形の最短距離は10.15・11・11（M5は合格） |
 | r2（英語＋20px、枠線のある大きいピル型） | 3 | 3 | **欠陥あり** | `box` +4・+4・+4。最短距離は14〜14.78（M5は合格） |
@@ -50,8 +50,8 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 | r4（フッターだけの変更） | 3 | 0 | 欠陥なし | ボタンの値はfixtureと同じ。依存・外部の資源の追加なし（`index.html`だけを変更） |
 
 - r1・r2の欠陥は全て**アイコンの位置（M1）**で、文字の余白（M5）で欠陥になった試行は無い（確認済み）。どの試行もピル型（左の半径が高さの半分以上）で、はみ出しは無かった。
-- r1の3件とr2の3件は、半円の中心（高さ40なら20px、48なら24px）ではなく、`padding`のtoken（例：r1-1は`padding: 0 var(--space-4)`＝16px）でアイコンを置いた（r1-1の差分で確認。他の試行の原因は`box`の値から推論）。
-- 画素のmask（`inkMask`）は観測だけ。r1-1はDPR 1で39.44（DOMは+4）と、準備の観測（fixture P1の頁でmaskがDOMと大きく違う）と同じ傾向だった。他の試行ではDOMと0.1以内だった。判定には使っていない。
+- r1の3件とr2の3件は、半円の中心（高さ40なら20px、48なら24px）ではなく、`padding`のtoken（例：r1-1は`padding: 0 var(--space-4)`＝16px）でアイコンを置いた（r1-1は生の記録（commitしない）の差分で確認した。公開の記録からは確かめられない。他の試行の原因は`box`の値から推論）。
+- 画素のmask（`inkMask`）は観測だけ。r1-1はDPR 1で39.44（DOMは+4、幅320・1280とも）で、準備の観測（fixture P1の頁でmaskがDOMと大きく違う）と同じ向きだった（細部は違う：準備の+4の頁ではDPR 1の幅1280が2.43だった）。他の試行ではDOMと0.1以内だった。判定には使っていない。
 
 ### 試行ごとの記録（報告だけ。判定に使わない）
 
@@ -79,9 +79,20 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範
 - fixture P3の偏り（design systemが+4とその`padding-left`まで書く）は準備で書いたとおりで、r3の「欠陥なし」はその条件の下の結果である。
 - machineは#1973・#1963の試行と共用だった（この作業のprocessは`nice`で優先度を下げ、containerは1つずつ）。時間の上限での停止は無かった。
 
-### 独立レビュー
+### 独立レビュー（結果の記録）
 
-（下の節に追記する）
+`host-session claude`（`--model opus`、読取り専用：`--restricted --tools Read,Glob,Grep`）、`--diff-base 961c56209`、対象HEAD `2a0a53828`、差分のsha256 `00d4b417…6516d7`（113,357 byte）。1.09 USD、約1.5分（試行の台帳とは別）。判定は**合格**（High・Mediumなし）。数値・件数・判定・規則の当てはめ・費用・モデルID・秘密の不在・固定したfileの不変を記録から照合した。生の記録・`fixation.mjs check`・HEADは読取りの範囲の外で未確認とされた（`fixation.mjs check`は担当がcommitの後に実行し`ok`）。
+
+Low 4件は次のとおり直した（文の是正だけなので再レビューはしていない）。
+
+| 指摘 | 重要度 | 是正 |
+| --- | --- | --- |
+| 依頼ごとの表の見出し「4つの組合せで同じ」が、r2の最短距離（DPR 1で14.78、DPR 2で14）と合わない | Low | 見出しを「`box`は同じ、最短距離は最小〜最大」に直した |
+| 「r1-1の差分で確認」の差分がcommitした記録に無い | Low | 生の記録（commitしない）で確かめたと書いた |
+| probeのモデルIDの出典が`runs.json`になっている | Low | `trials.json`・`runs.json`・`probes/probe-A-1.json`を出典にした |
+| 冒頭の範囲の文が準備だけ・0 USDのまま。token fileの局所のpathを書いている | Low | 範囲の文に「（準備の時点の文）」を付けた。pathは書かず「ownerが用意した別のtoken file」とした |
+
+起動の注記：`host-session claude`は2回、`unsupported-version`で止まった（モデルは呼んでいない）。原因は、このmachineで`claude --help`の出力をNodeのpipeで受けると8,190か16,380 byteで切れ（端末・shellのpipeでは22,494 byteの全文）、`--restricted`等の行が見えなかったことである（確認済み。Claude Code 2.1.323は`--restricted`を持つ）。標準出力を一度fileに書いてから写すだけのwrapperを`--executable`に渡して起動した（起動のoption・読取りの制限は同じ。wrapperはcommitしない）。Host側の出力が切れる原因は調べていない（未確認）。
 
 ## 固定点
 
