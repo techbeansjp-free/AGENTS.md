@@ -1,9 +1,9 @@
-<!-- evidence-summary: Agentが行う判定の棚卸し（53件：機械化済み18・候補18・推論が必要16・他Issue1）と機械化の候補K1〜K11。候補の採否はowner未決、効果は未測定 -->
+<!-- evidence-summary: Agentが行う判定の棚卸し（53件：機械化済み18・候補18・推論が必要16・他Issue1）と機械化の候補K1〜K11。採否はownerが決定済み（K1・K2・K4・K3とEを採用し実装、K5は#1987と調整、K6〜K11は今は不採用）。効果は各PRに測れた範囲で記録し、tokenと時間は未測定 -->
 # 判定の棚卸し：機械で決める判定と推論が必要な判定（#2003）
 
 対象：main `af84df7906b6cd749355cd2513f32f56d6fac217`（package `version`は変えていない）。2026-12-02。
 
-[#2003](https://github.com/techbeansjp-free/AGENTS.md/issues/2003)の完了の基準2の記録である。利用者に届くASC（`skills/`配下のSKILL.mdとreferences、配布されるCLI）と、このrepositoryの開発運用（AGENTS.md、hook、Project #8の運用、評価・調査・merge・後片付けの手順）で、Agentが行う判定を判定ごとに挙げ、「機械化済み」「機械化の候補」「推論が必要」に分ける。候補の採否と順序はownerが決める（完了の基準3）。この記録は候補を実装しない。
+[#2003](https://github.com/techbeansjp-free/AGENTS.md/issues/2003)の完了の基準2の記録である。利用者に届くASC（`skills/`配下のSKILL.mdとreferences、配布されるCLI）と、このrepositoryの開発運用（AGENTS.md、hook、Project #8の運用、評価・調査・merge・後片付けの手順）で、Agentが行う判定を判定ごとに挙げ、「機械化済み」「機械化の候補」「推論が必要」に分ける。候補の採否と順序はownerが決める（完了の基準3）。この記録は候補を実装しない。（棚卸しの時点の記述。採否とその後の実装は節「候補の採否（ownerの決定、2026-12-02）」）
 
 ## 集め方
 
