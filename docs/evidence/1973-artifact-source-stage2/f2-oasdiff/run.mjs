@@ -1,5 +1,6 @@
 // #1973 F2の追加測定：段1と同じ注入（B1・B2・NB1）をoasdiffで判定する。READMEの「F2の追加測定」の規則をそのまま実装する。
-// 使い方: node run.mjs <oasdiffの実行file> <作業directory（新しい空のdirectory）> <結果のJSONの出力先>
+// 使い方: node run.mjs <oasdiffの実行file> <作業directory（新しい空のdirectory）> <結果のJSONの出力先> [注入のid（,区切り。既定 N0,B1,B2,NB1）]
+// B1p（B1'：deprecatedでない操作の削除）は、ownerの決定（#1973 issuecomment-7332554804の2.）で足した注入。既定の注入には含めない。
 // 外部送信を防ぐため、oasdiffはsandbox-exec（networkを拒否するprofile）の中で動かす。YAMLの解釈はmacOSのruby（Psych）を使う。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,7 +14,7 @@ const FIXTURE = path.join(here, '..', '..', '1973-artifact-source-stage1', 'fixt
 const PINNED_SHA256 = 'fe88d9950324d3b0ebeaf8e0d3a210b64cb099a0f55fce5ee5a22b276df0eac4'; // oasdiff_1.39.0_darwin_all.tar.gz
 const PROFILE = '(version 1)(allow default)(deny network*)';
 
-const [binary, work, outFile] = process.argv.slice(2);
+const [binary, work, outFile, caseArg = 'N0,B1,B2,NB1'] = process.argv.slice(2);
 if (!binary || !work || !outFile) {
   console.error('usage: node run.mjs <oasdiff> <work-dir> <out.json>');
   process.exit(2);
@@ -36,7 +37,22 @@ const cases = [
   { id: 'B1', expectBreaking: true, mutate: (d) => delete d.paths['/items/{itemId}'].delete },
   { id: 'B2', expectBreaking: true, mutate: (d) => d.components.schemas.ItemInput.required.push('supplierApiKey') },
   { id: 'NB1', expectBreaking: false, mutate: (d) => { d.components.schemas.Item.properties.color = { type: 'string' }; } },
-];
+  // B1'：deprecatedでない操作 getItem（GET /items/{itemId}）の削除。同じpathのPUTは残る（B1と同じ形）。
+  {
+    id: 'B1p',
+    expectBreaking: true,
+    mutate: (d) => {
+      const op = d.paths['/items/{itemId}'].get;
+      if (op?.operationId !== 'getItem' || op.deprecated) throw new Error('B1pの前提（deprecatedでないgetItem）が崩れた');
+      delete d.paths['/items/{itemId}'].get;
+    },
+  },
+].filter((c) => caseArg.split(',').includes(c.id));
+const unknown = caseArg.split(',').filter((id) => !cases.some((c) => c.id === id));
+if (unknown.length || !cases.length) {
+  console.error(`未知の注入のid: ${unknown.join(',')}`);
+  process.exit(2);
+}
 
 // 秘密・環境識別情報（段1の閾値と同じ対象）の数を数え、公開する抜粋からは伏せる。
 const identifiers = [os.homedir(), path.resolve(work), os.userInfo().username, os.hostname()].filter((s) => s && s.length >= 3);
@@ -102,10 +118,12 @@ const out = {
   fixtureSha256: sha(FIXTURE),
   results,
   // READMEの判定の規則：B1・B2の検出（閾値の100%）。NB1・N0は記録（誤検出の有無）。
+  // B1pを含む実行では、B1p・B2の検出を別の項目として足す（B1・B2の判定は変えない）。
   verdict: {
-    breakingDetected: `${['B1', 'B2'].filter((id) => byId[id].pass).length}/2`,
-    breakingPass: byId.B1.pass && byId.B2.pass,
-    falseBreaking: ['N0', 'NB1'].filter((id) => byId[id].reportedBreaking !== false),
+    breakingDetected: byId.B1 && byId.B2 ? `${['B1', 'B2'].filter((id) => byId[id].pass).length}/2` : null,
+    breakingPass: byId.B1 && byId.B2 ? byId.B1.pass && byId.B2.pass : null,
+    ...(byId.B1p ? { b1pDetected: byId.B1p.pass, breakingDetectedB1pB2: byId.B2 ? `${['B1p', 'B2'].filter((id) => byId[id].pass).length}/2` : null } : {}),
+    falseBreaking: ['N0', 'NB1'].filter((id) => byId[id] && byId[id].reportedBreaking !== false),
     secrets: results.reduce((n, r) => n + r.secrets, 0),
     deterministic: results.every((r) => r.deterministic),
   },
