@@ -1,6 +1,134 @@
-<!-- evidence-summary: 計算可能なデザイン品質のPhase 1（モデルを使わない評価器の反例検証、0 USD）。計画・反例E01〜E15・期待値・許容差を固定した段階で、まだ計測していない -->
+<!-- evidence-summary: 計算可能なデザイン品質のPhase 1（モデルを使わない評価器の反例検証、0 USD）。DOMの経路（許容差0.5 CSS px）はE01〜E15を3つのbrowser・DPR 1と2で全て期待どおりに判定した。画素のmaskの経路は、DPR 1のE02（+1px）を許容差1 device pxで検出できず（事前の予測どおり）、Chromium DPR 2のE09（DOMで+0.25pxのsubpixel配置）を修正ありと判定したため、結果はnot-all-expected。原因は、描画がピルとアイコンを別々に整数pxへ寄せ、描画上の変位がDOMと最大約0.74px違うこと。maskの許容差とE09の真の値の定義はownerへの問い。M1・M2・M5・M7・M10は実際の描画と一致、M9はCanvasの予測がDPR 2で1 device pxを超えてずれた -->
 # 計算可能なデザイン品質のPhase 1：評価器の反例検証（#1964）
 
-開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommit・imageに対する記録で、現行仕様の正本ではない。
 
-計画は[plan.md](plan.md)に、計測の前に固定した。結果はこの後に記録する。
+Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。範囲はownerの決定（2026-12-02、Issueのcomment「推奨案で進める」）のPhase 1だけである。モデルは呼んでいない（0 USD）。依存の導入・外部通信はしていない。配布物（`skills/`・`src/`等）と共有のfile（`docs/evidence/README.md`・`shared-harness/`）は変えていない。
+
+記述の区別：**確認済み**＝この作業の計測・コマンドで確かめた事実。**推論**＝確認済みの事実から導いた判断。**未確認**＝確かめていない事項。
+
+## 結論
+
+1. **DOMの座標で判定する経路（`box`・`inkGeom`、許容差0.5 CSS px）は、E01〜E15の全ての反例を、Chromium・Firefox・WebKitのDPR 1と2で期待どおりに判定した**（確認済み。2回目の計測、912記録）。0・+1・−4・+8・+10・−10 pxの変位を符号つきで当て、枠線・transform（1.5倍）・意図的な非対称・色の変更で誤らず、書体の未読込み（E08）・異常なpage（E12）・改変（E15）を合格にしなかった。
+2. **画素のmaskで判定する経路（`inkMask`、許容差1 device px）は、2種類の反例で期待と違った。Phase 1の結果は計画の規則で`not-all-expected`である**（確認済み）。
+   - **DPR 1のE02（+1px）**：3つのbrowserとも「修正しない」と判定した（値0.926〜0.973 px ≤ 許容差1 px）。計画で事前に予測した失敗である（Phase 0のM15：1 > 1は成り立たない）。
+   - **ChromiumのDPR 2のE09**（`e09-sub025`：pageの位置24.37px、DOMの変位+0.25px）：maskは+0.987pxと測り「修正する」と判定した。
+3. **E09の原因は評価器の推定の誤差ではなく、描画とDOMの差である**（確認済みの値からの推論）。pageの位置が画素の途中にあると、3つのbrowserとも、ピルとアイコンを別々に画素へ寄せて描く。DOMで+0.25pxの`e09-sub025`は、描画では+1px（`e02-plus1`と同じ値）になった。Chromiumはこれが整数のCSS pxへの寄せで、DPR 2でも起きた。整数の位置のcase（E01）では、maskの誤差は最大0.074px（DPR 1）・0.029px（DPR 2）だった。つまり、計画の「真の値s＝作り方で決まるDOMの変位」は、画素の位置が整数でない場合の描画では成り立たない。
+4. **許容差**：DOMの0.5 CSS pxは反例で確かめられたので固定する。数式の1e-6も固定する（M1・M2・M5・M7で一致）。画素のmaskの1 device pxは、計画の固定の条件（DPR 2で 1 − e > t かつ 0.25 + e ≤ t）をどのbrowserも満たさず、DPR 1の候補の範囲 [0.25 + e, 1 − e) も空になった（下の「許容差」）。決定の値は変えず、**ownerへの問い**にする（末尾）。
+5. 数理モデル（E01〜E15とは別）：M1・M2・M5・M7・M10は、3つのbrowserの実際の描画で式どおりだった。M9は、文字を2px動かしたときのinkの移動は一致したが、Canvasの`actualBoundingBox`から予測した文字のinkの上下端は、DPR 2でChromium・WebKitの全てのcaseで1 device px（0.5 CSS px）を超えてずれた（最大0.71 CSS px）。M10では、3つのbrowserともNoto Sans CJK JPの内容の領域に`hhea`（`win`と同じ値）を使い、Δ = +0.055 em（16pxで0.88px下）だった。
+
+## 固定点
+
+| 対象 | 値 |
+| --- | --- |
+| ASC | base `main` `1450e8017399292a3431410d753ebd2a6d88c964`（PR #2018のmerge） |
+| 計画の固定 | `84453dc05eaa52770aff55fb3cbc2fa7750410d7`（[plan.md](plan.md)・`cases.json`・fixture 38件・評価器・`manifest.json`） |
+| 評価器の是正 | `f035e190fc0d49deb9d363222ef23824697ca903`（maskの基準を描画したピルの端にする。下の「1回目の計測と評価器の是正」） |
+| image | `asc-1807-tools:1`、`sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8`（#1815の`conditions.json`の固定値と`run.mjs`が照合）。Node v22.12.0、playwright-core（image内） |
+| browser | Chromium 131.0.6778.33、Firefox 132.0、WebKit 18.2（いずれもimage内。ownerの決定「無ければ省く」に対し、あったので3つとも測った） |
+| 書体 | 要求の書体`Noto Sans CJK JP`は`/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc`（index 0、sha256 `b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a`）に解決された。image内の`fc-list`の全70 fileのsha256は[results/fonts.sha256](results/fonts.sha256)（file自体のsha256 `820bc205…bfadd662`、1回目と2回目で同じ） |
+| 実行の制限 | `--network none`・`--read-only`・`--cap-drop ALL`・`no-new-privileges`・非root（`pwuser`）・memory 3g・cpus 2。fixtureと評価器はread-onlyでmount |
+| 計測 | 2回目：2026-12-02T02:38:53Z〜02:52:39Z（UTC）、container 829秒、912記録（3 browser × DPR 2 × 幅2 × 38 case × 描画2）。`raw.json`のsha256 `b5b561d6133041da047f873e48c7137583841e256823c71a9493903af4a26d01` |
+| 判定 | `node judge.mjs <raw-dir> --write`を2回実行し、[results/verdicts.json](results/verdicts.json)のsha256がともに`6cb792f5b0080c15d92e1f20ad2d55a64504e0466cc229b553addb226b7dfb21`（同じ生データから同じ判定）。確認の一覧（`checks.json`、sha256 `bbd29882…8c315aa9`）と生データ・screenshotはcommitしない（評価記録の規則） |
+| Host・モデル | Claude Code（担当Agentは`claude-opus-5-5`）。評価そのものにモデルを使っていない |
+
+## 方法
+
+[plan.md](plan.md)に、反例・期待値・許容差・判定規則を、計測の前に固定した（`84453dc05`）。要点は次のとおり。
+
+- fixture：[make-fixtures.mjs](make-fixtures.mjs)が作る手で設計したピル型ボタン38件（[fixtures/](fixtures/)、期待値は[cases.json](cases.json)）。真の変位sは、padding-left = M1の目標 + s の作り方で決まる。
+- 観測：[measure.mjs](measure.mjs)をcontainerで実行する（[run.mjs](run.mjs)）。DOMの矩形・計算後の角丸・`getBBox`・Canvasの`TextMetrics`・`document.fonts`・ChromiumのCDPの実際の書体と、要素を隠した4枚のscreenshot。
+- 判定：[judge.mjs](judge.mjs)。アイコンの中心を3つの経路（`box`：DOMの箱、`inkGeom`：`getBBox`のink、`inkMask`：screenshotの差の被覆率による画素より細かいinkの端）で出し、許容差で「修正する／しない」を判定し、期待と比べる。
+- 再利用（写していない）：PNGの復号は#1891の`shared-harness/svg-check.mjs`の`decodePng`、imageとその固定値は#1835の`run-layer1.mjs`の`IMAGE`・`IMAGE_ID`をimportした。containerの制限は#1835の層1・#1903と同じ。#1903の`measure.mjs`は文字の行の測定で、ピルの幾何を測らないので使わなかった。新しい測定は、shared-harnessへ足すと共通の試験（`harness.test.mjs`の固定moduleの一覧）と`README.md`を変えることになるため、このdirectoryに置いた。Phase 2で使う場合に移すかを決める（推論）。
+- 改変の検出（E15）：`manifest.json`に、評価器・fixture・期待値・計画と、再利用したfileのsha256を持つ。`judge.mjs`は照合が通らなければ`invalid`にする。
+
+## 1回目の計測と評価器の是正
+
+1回目（固定した評価器、`84453dc05`）の判定は[results/run1-verdicts.json](results/run1-verdicts.json)に残した（`raw.json`のsha256 `0b1ef441…291c7a`、2回判定してsha256 `8bb3a611…124e0`で一致）。
+
+- maskの経路は、アイコンのinkを画素で、弧の中心をDOMで測っていた。E09で、描画が画素へ寄せた分（最大0.5 px）を誤差として数え、全browserのDPR 2で`e09-sub025`を誤って「修正する」と判定した（E09は各44/48）。
+- 評価器の誤り（異なる座標系の混在）と判断し、弧の中心もscreenshotのピルの端（縦の中央の2行、被覆率で画素より細かく）から求めるように直した（`f035e190f`）。期待値・許容差・判定規則は変えていない。
+- 直すと、描画上の真の変位が見えるようになり、E09のmaskの値はむしろDOMから離れた（下の表）。この是正は判定を合格へ寄せるためのものではない。
+- 1回目には、WebKitのDPR 2・幅320の`e05-minus10`の1記録で`browserContext.newPage`が失敗した（`Target page, context or browser has been closed`）。計画どおり失敗に数えた（E05 WebKit 21/24、E11 143/143）。2回目では起きなかった。再試行の仕組みは足していない。
+- 計画（「評価器を直したら全件を測り直す」）どおり、全912記録を測り直した（2回目）。2回目の値は、上のWebKitの1記録を除き1回目と同じだった（1回目の生データを直した評価器で判定し直して確かめた）。
+
+## 結果：E01〜E15（2回目、確認の合格数／確認の数）
+
+| E | 反例 | Chromium | Firefox | WebKit | 判定 |
+| --- | --- | --- | --- | --- | --- |
+| E01 | 既知の0px | 168/168 | 168/168 | 168/168 | 期待どおり |
+| E02 | +1px | 20/24 | 20/24 | 20/24 | **否**：DPR 1の`inkMask`（各4件）。値0.926〜0.973で、許容差1 pxを超えない（事前の予測どおり） |
+| E03 | −4px | 24/24 | 24/24 | 24/24 | 期待どおり |
+| E04 | +8・+10px | 96/96 | 96/96 | 96/96 | 期待どおり |
+| E05 | −10px | 24/24 | 24/24 | 24/24 | 期待どおり（1回目のWebKitは1記録の失敗で21/24） |
+| E06 | 非対称SVG | 48/48 | 48/48 | 48/48 | 期待どおり（箱は0、inkは+2・−4を3経路で区別） |
+| E07 | 枠線・transform | 96/96 | 96/96 | 96/96 | 期待どおり（枠線の内側から測る誤り+2を検出、1.5倍のtransformでも局所の値） |
+| E08 | font fallback | 16/16 | 16/16 | 16/16 | 期待どおり（両caseとも`invalid-font`） |
+| E09 | subpixel | 44/48 | 48/48 | 48/48 | **否**（Chromium）：DPR 2の`e09-sub025`の`inkMask`（4件）。値+0.987で「修正する」 |
+| E10 | 意図的な非対称 | 48/48 | 48/48 | 48/48 | 期待どおり（宣言どおりは修正せず、外れの+4は修正） |
+| E11 | 同一の描画 | 144/144 | 144/144 | 144/144 | 期待どおり（2回の描画のscreenshot 4枚がbyteで同じ、値も同じ） |
+| E12 | 異常終了・欠測 | 19/19 | 19/19 | 19/19 | 期待どおり（2つの異常なpageが`error`、自己検査3件） |
+| E13 | 高DPR | 384/388 | 388/388 | 388/388 | **否**（Chromium）：E09の4件がDPR 2の判定として重ねて数えられる。DPR 2の他の判定は全て期待どおり |
+| E14 | 色・背景 | 96/96 | 96/96 | 96/96 | 期待どおり（黒地・gradient・低コントラスト。同じ色は`mask-error`で合格にしない） |
+| E15 | 評価器・fixtureの改変 | 5/5 | 5/5 | 5/5 | 期待どおり（自己検査5件。browserに依らないので同じ5件を各列に数える） |
+
+経路ごと：DOMの`box`・`inkGeom`は全case・全browser・両DPRで期待どおりだった。期待と違ったのは`inkMask`の上の8種類（browser・DPR・case）だけである。
+
+## 許容差
+
+`inkMask`の誤差（|値 − s|、CSS px）の最大：
+
+| browser | DPR | E01（整数の位置） | E09（subpixelの位置） | 計画のe（E01とE09の最大） |
+| --- | --- | --- | --- | --- |
+| Chromium | 1 | 0.074 | 0.676 | 0.676 |
+| Chromium | 2 | 0.029 | 0.737 | 0.737 |
+| Firefox | 1 | 0.058 | 0.723 | 0.723 |
+| Firefox | 2 | 0.029 | 0.487 | 0.487 |
+| WebKit | 1 | 0.074 | 0.676 | 0.676 |
+| WebKit | 2 | 0.029 | 0.487 | 0.487 |
+
+E09の値（`inkMask`、CSS px）：`e09-sub025`（DOM +0.25）はDPR 1で0.926・0.973・0.926、DPR 2で0.987・0.487・0.487（Chromium・Firefox・WebKit）。`e09-sub0`（DOM 0、位置24.5px）はDPR 1で−0.074・−0.027・−0.074、DPR 2で−0.013・+0.487・+0.487。
+
+- **DOM 0.5 CSS px**：E02（+1）を全て検出し、E09（+0.25）を全て修正しないと判定し、DPR 2でも同じだった。DOMの値の誤差は0（局所の値で+0.25・0・+1が正確に出た）。**固定する。**
+- **数式1e-6**：M1（Issueの目標6件と補正量6件）・M2・M5（DOM）・M7の半径が一致した。**固定する。**
+- **画素のmask 1 device px**：計画の固定の条件（1 − e > t かつ 0.25 + e ≤ t）は、DPR 2の全browserで成り立たない（t = 0.5に対し 0.25 + e = 0.74〜0.99）。DPR 1の候補の範囲 [0.25 + e, 1 − e) は全browserで空である（例：Chromium [0.926, 0.324)）。**固定しない。値も変えない。** 整数の位置（E01）だけでeを取ると、範囲はDPR 1で [0.324, 0.926)（Chromium・WebKit）・[0.308, 0.942)（Firefox）になる。ただし、これはsubpixelの位置を除いた計画外の取り方であり、採るかはownerが決める。
+
+## 結果：数理モデル（2回目）
+
+| model | 結果 | 値 |
+| --- | --- | --- |
+| M1 | 一致（各browser 144/144） | 目標paddingがIssueの値（8・10・12・16・16・12）と、補正量がIssueの表（−8・−10・−8・0・−8・+4）と1e-6で一致 |
+| M2 | 一致（16/16） | `getBBox`のinkからのpaddingが10（B07）・16（B08） |
+| M5 | 一致（48/48） | 最短距離9.5567・6.3229（DOMとmaskが同じ値）。距離 ≥ 8の判定は、余白12.25で可、8.25で欠け。矩形の余白 ≥ 8の単純な検査は両方を可とした（8.25 ≥ 8）。M5が要る反例を実際の描画で確かめた |
+| M7 | 一致（24/24） | 縮小後の半径24・0.019202。右上の角の画素の被覆率1（8pxの角ではない）。左の弧の各行の端と半径24の円の差は最大0.22 device px |
+| M9 | 一部不一致 | 文字を+2px動かしたinkの中心の移動は全て2.000（24/24）。Canvasの`actualBoundingBox`による上下端の予測とDOMのinkの差は、DPR 1ではChromium・Firefox 116/124、WebKit 124/124が1 device px以内だったが、DPR 2ではChromium 0/124・WebKit 0/124・Firefox 116/124（最大0.71 CSS px）。Canvasの値は整数に近い値で出た（推論：丸めた値を返す） |
+| M10 | 一致（各8/8） | 内容の領域はascent 1.16 em・descent 0.29 em（100pxで116px・29px）で、`hhea`（1160・288）と`OS/2` win（同じ値）に一致し、typo（880・120）ではない。仮想ボディは`BASE`の`hani`の`ideo` −120（`idtp`は無いので上端は`ideo` + 1 em = 880）。Δ = (1.16 − 0.29)/2 − (0.88 − 0.12)/2 = +0.055 em（16pxで0.88px下）。3つのbrowserで同じ |
+
+M10の値は、Phase 0が「仮の値」として使った組（1.16・0.288・0.88・0.12）とほぼ同じだった（Phase 0はどの書体からも読んでいないと記録）。Δが字面のずれそのものでないことは、Phase 0の記録のとおりである（字形・ICFは測っていない）。
+
+## 未確認
+
+- E09で見た描画の寄せ（ピルとアイコンが別々に寄る）の規則そのもの（どの要素の単位で、どちらへ丸めるか）は調べていない。値から推論しただけである。
+- DPR 3、幅768、200%の文字拡大、RTL、dark mode等、Issueの環境の候補のうち計画に入れなかった条件。
+- B11〜B15・B17・B18・B20のfixture（計画の範囲外）。
+- M5を実際の文字の字形（矩形の近似でない）に当てた場合。M9のCanvasの丸めの原因。
+- Firefox・WebKitでの実際の書体（CDPはChromiumだけ。2つのbrowserはCanvasの幅による書体の有無の判定だけ）。
+- Phase 2で生成物に当てたときの評価器の挙動（生成物はfixtureと違い、位置が整数とは限らない）。
+
+## 独立レビュー
+
+（この後に記録する）
+
+## 所要時間
+
+2026-12-02 11:04 JST開始。計測はcontainerで1回目916秒・2回目829秒。
+
+## ownerへの問い
+
+**問い：画素のmaskの許容差と、subpixelの位置での真の値の扱いをどうするか。** 決定の値（画素1 device px）は変えずに記録した。次の3案から選んでほしい。
+
+1. **推奨：位置の判定はDOMの座標（0.5 CSS px）だけで行い、画素のmaskは判定に使わず観測として報告する。** 理由：DOMの経路は全ての反例で期待どおりだった。maskは描画上の変位を測るが、描画はピルとアイコンを別々に画素へ寄せるので、subpixelの位置では作り方の値と最大約0.74px違う（E09）。その差は実装の値（CSS）では直せない（推論）。E06（box中心とink中心の区別）は`inkGeom`（`getBBox`）で判定できた。描画上の1pxのずれを見たい場合は、maskの値をDOMの値と並べて報告する。
+2. maskでも判定し、許容差をDPR 1で約0.5 CSS px（整数の位置のeで取った範囲 [0.32, 0.93) の中）、DPR 2で0.5 CSS pxのままとし、E09の真の値を「描画上の変位」と定義し直す（fixtureのsubpixelのcaseの期待を描画の値にする）。計画の期待値の変更になるので、ownerの決定が要る。
+3. DPR 1のE02だけをDOMの座標（0.5 CSS px）で判定し、他はmaskの1 device pxのまま（PR #2018で挙げた案）。ただし、ChromiumのDPR 2のE09（描画上+0.99px）は「修正する」と判定され続ける。
+
+どれを選んでも、Phase 2（Aだけの基線、有料）の欠陥の定義「アイコンの中心と半円の中心のx方向の差 > 許容差」が使う経路と許容差は、この回答で決まる。
