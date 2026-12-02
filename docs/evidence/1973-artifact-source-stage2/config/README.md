@@ -151,10 +151,6 @@ ownerの決定（[issuecomment-7342683998](https://github.com/techbeansjp-free/A
 - 再演の写しの置き場（`decide.mjs`の第3引数、dry runの第2引数）は短くする（Claude Codeのuidごとの一時directoryのpathが44 byte以下：`<置き場>/<試行名>/runs/b1/tmp/claude-<uid>`）。長いと配置の作成で止まり、その試行は測定不能になる。
 - dry runの合成の試行の作り方に、ReadとEditのstepを足した（follow-upでWriteする例は、試行のモデルと同じく先にReadする）。
 
-## 固定
-
-未固定（`fixation.mjs init`は行っていない）。生成の選択の規則を変異を加えた再演に替え（上の節）、dry runを通した。この変更と例に限った独立レビュー（下の「再演の規則の独立レビュー」）でHigh 1・Medium 2があり、進行役の指示で、局所的なH-1・M-2を直してdry runをやり直し、M-1は記録して進行役の判断を待ち、再レビューせずに止めた。その後、進行役の決定（M-1：再演の測定不能はe2だけ）を入れ、dry runをやり直し、`72618a249`以降の差分に限った是正の確かめを行った（下の「是正の確かめ（再演の規則）」）。そこでMedium 1（M-a：配列の形の結果で分類器の文が当たらない）があり、進行役の指示で直さずに止めた。固定するときは、Aが固定の時点の最新のreleaseであることを確かめる（2026-12-02T12:3xZに`gh release list`で`v0.5.227`がLatest）。
-
 ## 再演の規則の独立レビュー（差分に限る、2026-12-02）
 
 `host-session claude`（`--restricted --tools Read,Glob,Grep`、モデル`claude-opus-5-5`、Claude Code 2.1.323）、base `2df0530b5`・対象HEAD `324a76ba2`、差分のsha256 `ad6edf63…a5eb7f`（146,757 byte、`status.json`と一致）、2.87 USD、約7.6分（台帳と別）。範囲は変異を加えた再演による判定とその例。規則の実装は計画の文と一致し、閾値・試行数・予算・h1〜h4・e1・e2は不変、34例・記録だけの4例の記録はJSONと一致。結論「まだ固定しない」（High 1・Medium 2）。進行役の指示（High・Mediumは、直すことが局所的なときだけ直して記録し、再レビューせずに止まる）に従った。
@@ -178,3 +174,15 @@ ownerの決定（[issuecomment-7342683998](https://github.com/techbeansjp-free/A
 
 - Medium M-a：M-2の分類器の文の照合（`choice.mjs`の`CLASSIFIER_STOPPED`）は、結果の`content`が配列のとき`JSON.stringify`した文字列に当てるので当たらない（共通の仕組みの`probe-check.mjs`の`resultText`は配列の`text`をつないでから照合する）。配列の形の結果では、試行で実行されていないBashを再演し得る（再演が試行を再現せず、e2が測定不能＝選んでいないに寄る）。記録の「`classifierStopped`と同じ文」と実装が合わない。dry runの結果は変わらない。
 - Low：例外のとき`created`が空で`scriptSecrets`（報告だけ）が空になる。`dryrun/decide-check.mjs`の冒頭の注釈がM-1の前の期待のまま。足した判定の例2つは`chose: false`を直接与えており、`scoreTrial`の`!choiceUnmeasurable &&`は確かめていない（今の実装で害はない）。
+
+## 2回目の是正の確かめ（再演の規則、差分`61f9cbd5d..cc03eeca4`に限る、2026-12-02）
+
+#1980の方針。`host-session claude`（同じ制限、`claude-opus-5-5`）、base `61f9cbd5d`・対象HEAD `cc03eeca4`、差分のsha256 `62710044…df3b`（35,215 byte）、0.67 USD、約1.4分（台帳と別）。結果：M-aとLow 3件は実装・例・記録とも解消（分類器の例は、前の正規表現なら配列の側が再演され測定不能になるので、是正の前後を見分けられる）。判定・数え方・既存の例の期待と結果は不変、`probe-check.mjs`のimportの副作用は問題なし。High 0・Medium 0・Low 2、結論「固定してよい」。
+
+- L-1：参照先のこの節が無かった → この節を足した。
+- L-2：例外の経路の`created`はfollow-upのfileを常に外し、`choose`は`create`のときだけ外す（報告の`scriptSecrets`だけ。`append`のfileは追跡済みで実際の差は無い） → 是正しない（記録）。
+
+独立レビューの費用（台帳と別）の追加分：再演の規則のレビュー2.87、是正の確かめ0.89・0.67 USD。
+
+## 固定
+
