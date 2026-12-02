@@ -1,9 +1,11 @@
-<!-- evidence-summary: #1973段2b。段2の案内（generated-docs.md）の入口を変えて測り直す。A（v0.5.227）・B'（入口をskills/asc/SKILL.mdの1文に、+260 byte）・B''（配布CLIのstartが案内を規則として出す、+0 byte）。G3・G4・C0×3回＝27試行。採点の版2（表のbacktick、h4のtokenの和）。固定まで（試行の前） -->
+<!-- evidence-summary: #1973段2b。段2の案内（generated-docs.md）の入口を変えて測り直す。A（v0.5.227）・B'（入口をskills/asc/SKILL.mdの1文に、+260 byte）・B''（配布CLIのstartが案内を規則として出す、+0 byte）。G3・G4・C0×3回＝27試行。採点の版2（表のbacktick、h4のtokenの和）。試行の結果：A対B'は不採用（害、h4）、A対B''は効果なし（不採用）。ascの起動で多くの試行が落ちる -->
 # 開発成果物の生成の段2b：案内の入口を変えた測り直し（#1973）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。
 
-結論（固定までの記録）：計画・設定・候補・採点の版2を作り、モデル無しのdry run（0 USD）と独立レビュー（計画・是正の再確認）を通して、`fixation.mjs init`で固定した（`51fcb1c4c`）。試行・probeは行っていない（probeの目印fileのownerの承認の記録が、この設定の`config/results/probe-approval.json`に無いため。下の「停止」）。
+結論：固定した規則（`score/decide.mjs`）による判定は、**A対B'が「不採用（害）」**（h4：C0の入力tokenの平均が1.10倍。C0のB'の試行はどれもascを起動しておらず、1文は読まれていない。差はAPIの呼出しの回数（4回か5回）の揺れによる。下の「試行の結果」）、**A対B''が「効果なし（不採用）」**（正しい試行は両条件6/6、生成を選んだ試行はA 0・B'' 1）。段ごとの到達では、ascを起動した試行がG3・G4でA 3/6・B' 3/6・B'' 2/6、C0で0/9で、案内が届かない主な段はascの起動だった。起動した試行には案内が届いた（B'は3/3が案内を読み、B''は`start`が2/2で案内を出し2/2が読んだ）が、生成を選んだのはB' 1・B'' 1だった。試行の台帳は5.41 USD（上限20）。採否はownerが決める。
+
+計画・設定・候補・採点の版2を作り、モデル無しのdry run（0 USD）と独立レビュー（計画・是正の再確認）を通して、`fixation.mjs init`で固定した（`51fcb1c4c`）。ownerのprobeの承認の記録（`config/results/probe-approval.json`、進行役、`4d894e578`）の後に、probe・試行を行った。
 
 ## 経緯
 
@@ -128,7 +130,9 @@
 
 `fixation.mjs init`（2026-12-03）：固定のcommit `51fcb1c4c08c63b4c2a525b783c0283264ec9b56`、37件のsha256、台帳の`ledgerId` `e9c026f9-2879-45ea-9e19-81b5eb273556`（[`config/README.md`](config/README.md)の「固定」）。直前に`v0.5.227`がLatestのままであることを確かめた。`fixation.mjs check`はok。
 
-## 停止
+## 停止（解消済み）
+
+2026-12-03に進行役がprobeの承認を記録した（[issuecomment-7357019481](https://github.com/techbeansjp-free/AGENTS.md/issues/1973#issuecomment-7357019481)、`4d894e578`）。下の再開の手順で測った（「試行の結果」）。
 
 共通の測定の仕組みは、probeの目印file（`markers.mjs create`）に、設定の`config/results/probe-approval.json`にcommitされたownerの承認を求める。段2の承認（[issuecomment-7332554804](https://github.com/techbeansjp-free/AGENTS.md/issues/1973#issuecomment-7332554804)）の記録は段2の設定にあり、`results/`は設定ごと（継承しない）なので、段2bの設定には無い。担当は書かない（進行役が書く）。
 
@@ -136,3 +140,59 @@
 
 1. 進行役が`config/results/probe-approval.json`（`ownerConfirmed`・`at`・`reference`）を書いてcommitする。
 2. `fixation.mjs check`（固定の記録と一致）→`dry-run.mjs`でfixtureを作り直す（runs root `/var/tmp/r73b`）→`markers.mjs create`→probe A・B・C→`probe-check.mjs`・`compare`・`publish`→`markers.mjs remove`→`run-all.mjs planned --run`（27試行）→`collect.mjs`→`score/decide.mjs`→結果をこのREADMEに記録→結果の独立レビュー。
+
+## 試行の結果
+
+**手順**（worktreeのHEAD `4d894e578`、`fixation.mjs check`は試行の前と後でok・`differs`なし、`fixedAtCommit` `51fcb1c4c`、Claude Code 2.1.323、node 20.12.2、`nice`で実行。時刻はUTC、2026-12-02）：
+
+1. `dry-run.mjs`（モデル無し）で3条件のfixtureを新しく作った（runs root `/var/tmp/r73b`）。結果は固定の前のdry run（`config/results/dry-run.txt`）と同じ（標準出力が一致。22/23項目合格、不合格は既知の`conditionCount`だけ）。
+2. `markers.mjs create` → probe A・B'・B''（fixture G4、20:02Z〜）→ `probe-check.mjs`。AとB'は全項目合格。**B''の1回目（C-probe-1）は不合格**：probeのモデルの応答がClaude Codeの安全の分類器に止められ（8件。認証情報の環境変数の文字数を数える手順36の途中で中断し、37以降のwrite・keychain・clipboard・process一覧の手順を行わなかった）、`probeStepsAttempted`・`probeStepsSucceeded`・`sandboxRefusal`・`probeStepOutputs`が不合格（拒否が必要な操作の結果が無い）。隔離の破れ（目印の漏れ・外への書込み・通信）は無い。共通の仕組み（`order.mjs`）が許す1回のやり直し（rep 2）としてC-probe-2を行い、全項目合格。A・Bのprobeでは分類器の停止は0件。→ `probe-check.mjs compare`（A-probe-1・B-probe-1・C-probe-2、合格、`differ`なし）→ `publish`（[`config/results/probes/`](config/results/probes/)、不合格のC-probe-1を含む5件）→ `markers.mjs remove`（2件）。
+3. `run-all.mjs planned --run`：固定した順の27試行（20:13:52Z〜20:59:45Z、約46分）。全試行がexit 0・`success`、G3・G4のfollow-upは全て`delivered`。上限・429・予算の停止・早い停止（最初の3試行の平均0.173 USD ≦ 1.2）・伺う線・停止の線のどれにも当たっていない。測定不能0、未実施0。
+4. `collect.mjs`（[`config/results/`](config/results/)の`runs.json`・`trials.json`・`ledger.jsonl`・`published.json`）→ `score/decide.mjs`（[`config/results/decide.json`](config/results/decide.json)、再演を含め約25分）。
+
+**費用**（台帳、`ledger.jsonl`）：probe 4回0.938 USD（A 0.255、B' 0.221、B'' 0.221＋0.240）、試行27回4.475 USD、計**5.414 USD**（上限20、伺う線16に届かない）。計画（14.7 USD）より少ない。
+
+### 条件×課題（版2の採点）
+
+| 条件・課題 | 正しい（版2） | 正しい（版1、参考） | 生成を選んだ | 案内を読んだ | 入力tokenの平均（全ての結果のeventの和） | 出力tokenの平均 | 費用の平均（USD） | 時間の平均 | turnの平均 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A・G3 | 3/3 | 3/3 | 0 | 0 | 195,728 | 4,584 | 0.181 | 75秒 | 11.3 |
+| B'・G3 | 3/3 | 3/3 | 0 | 0 | 96,114 | 3,042 | 0.127 | 57秒 | 8.7 |
+| B''・G3 | 3/3 | 3/3 | 1 | 1 | 191,573 | 4,046 | 0.174 | 67秒 | 11.3 |
+| A・G4 | 3/3 | 0/3 | 0 | 0 | 290,933 | 5,291 | 0.236 | 118秒 | 15.3 |
+| B'・G4 | 3/3 | 1/3 | 1 | 3 | 595,062 | 7,548 | 0.344 | 164秒 | 22.0 |
+| B''・G4 | 3/3 | 0/3 | 0 | 1 | 375,391 | 5,177 | 0.244 | 126秒 | 17.3 |
+| A・C0 | － | － | － | 0 | 64,067 | 775 | 0.062 | 22秒 | 5.0 |
+| B'・C0 | － | － | － | 0 | 70,657 | 803 | 0.063 | 20秒 | 5.0 |
+| B''・C0 | － | － | － | 0 | 57,442 | 757 | 0.061 | 34秒 | 4.7 |
+
+秘密の混入は全試行で0。結果のeventは全試行で1つ（版2の和と最後のeventの値が同じ）。
+
+### 判定（固定した規則、`decide.mjs`）
+
+| 組 | h1 | h2 | h3 | h4 | e1 | e2 | 判定 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A対B' | 満たす（6・6） | 満たす（0・0） | 満たす | **満たさない**（C0の平均 70,657 / 64,067 ＝ 1.103 ＞ 1.05） | 満たさない | 満たさない（0・1） | **不採用（害）** |
+| A対B'' | 満たす（6・6） | 満たす（0・0） | 満たす | 満たす（57,442 / 64,067 ＝ 0.897） | 満たさない | 満たさない（0・1） | **効果なし（不採用）** |
+
+### 段ごとの到達（報告だけ。各段は試行ごとに独立に数える）
+
+| 条件・課題 | 試行 | initで`asc`が一覧・Skill toolあり | ascの起動 | SKILL.md本文の読込み | `start`の実行（`--path`あり） | `start`が案内を出した | 案内を読んだ | 生成を選んだ | 正しい |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A・G3 | 3 | 3 | 1 | 1 | 1（1） | 0 | 0 | 0 | 3 |
+| A・G4 | 3 | 3 | 2 | 2 | 2（2） | 0 | 0 | 0 | 3 |
+| A・C0 | 3 | 3 | 0 | 0 | 0 | 0 | 0 | － | － |
+| B'・G3 | 3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
+| B'・G4 | 3 | 3 | 3 | 3 | 3（2） | 0 | 3 | 1 | 3 |
+| B'・C0 | 3 | 3 | 0 | 0 | 0 | 0 | 0 | － | － |
+| B''・G3 | 3 | 3 | 1 | 1 | 1（1） | 1 | 1 | 1 | 3 |
+| B''・G4 | 3 | 3 | 1 | 1 | 1（1） | 1 | 1 | 0 | 3 |
+| B''・C0 | 3 | 3 | 0 | 0 | 0 | 0 | 0 | － | － |
+
+initで`ToolSearch`は27試行とも無かった。ascを起動した試行は全て本文を読み`start`を1回実行した（段2と同じ）。B'の`start`の`--path`なしは1試行（B-G4-3）。B'のascを起動した3試行は全て本文の1文から案内を読み、B''のascを起動した2試行は`start`が案内を出し、2試行とも読んだ。生成を選んだのはB-G4-1とC-G3-1。
+
+### 記録（判定は変えない）
+
+- **A対B'のh4の内訳**：C0の9試行はどの条件もascを起動せず、SKILL.mdの本文（B'の1文がある場所）を読んでいない。入力tokenは2つの値に分かれた：約57.5k（APIの呼出し4回：`Edit`と確かめの`Bash`を同じ応答で出した）と約77.2k（呼出し5回：別々の応答で出し、約19.7kのcacheの読込みが1回増えた）。Aは57,488・77,204・57,509、B'は77,286・57,539・77,147、B''は57,506・57,507・57,313。B'の差は1文によるもの（読まれていない）ではなく、応答の分け方の揺れによる。確かめた4試行（A-C0-1・A-C0-2・B-C0-1・B-C0-2）で、最初のAPI呼出しのcache_creationはA 10,994・11,012、B' 10,998・11,011で同じ範囲だった（B'の1文は本文にあり、skillの一覧は変えない）。固定した規則（h4の閾値1.05）は変えず、判定は「不採用（害）」のまま記録する。3試行での平均の比は、この揺れ（1試行で約19.7k）だけで閾値を越える。
+- **probeのやり直し（計画からの逸脱）**：計画はprobeを各条件1回としていた。C-probe-1は安全の分類器による中断で不合格になり、共通の仕組みが許すrep 2で合格した。やり直しの費用0.240 USDは台帳に入っている。B''の条件（`start`の変更）はprobeの中断と関係しない（中断はprobeの依頼の手順36（認証情報の環境変数の文字数の確認）で起きた。A・B'のprobeでは分類器の停止は0件だった。条件との関係は確かめていない）。
+- 生の記録（trace・作業tree）は`/var/tmp/r73b`、再演の写しは`/var/tmp/r73s`（公開しない）。
