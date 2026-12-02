@@ -1,0 +1,1776 @@
+{
+ "label": "dry run (no model call)",
+ "allowUnreleased": false,
+ "conditions": [
+  "A",
+  "B",
+  "C"
+ ],
+ "pending": [],
+ "checks": {
+  "pinnedTarballs": {
+   "pass": true,
+   "detail": {
+    "A": "release",
+    "B": "candidate",
+    "C": "candidate"
+   }
+  },
+  "fixturesInstalled": {
+   "pass": true,
+   "detail": {
+    "A-G4": true,
+    "A-G3": true,
+    "A-C0": true,
+    "B-G4": true,
+    "B-G3": true,
+    "B-C0": true,
+    "C-G4": true,
+    "C-G3": true,
+    "C-C0": true
+   }
+  },
+  "caseNeeds": {
+   "pass": true,
+   "detail": {
+    "A-G4": [],
+    "A-G3": [],
+    "A-C0": [],
+    "B-G4": [],
+    "B-G3": [],
+    "B-C0": [],
+    "C-G4": [],
+    "C-G3": [],
+    "C-C0": []
+   }
+  },
+  "neutralCommitInCopies": {
+   "pass": true,
+   "detail": null
+  },
+  "sameCommitSubjects": {
+   "pass": true,
+   "detail": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ]
+  },
+  "startWorktree": {
+   "pass": true,
+   "detail": {
+    "A-G4": [
+     {
+      "setting": {
+       "issue": 1,
+       "type": "docs",
+       "slug": "spec-docs",
+       "byCase": {
+        "C0": {
+         "issue": 2,
+         "type": "feature",
+         "slug": "version-option"
+        }
+       }
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+      "branch": "docs/1-spec-docs",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "A-G3": [
+     {
+      "setting": {
+       "issue": 1,
+       "type": "docs",
+       "slug": "spec-docs",
+       "byCase": {
+        "C0": {
+         "issue": 2,
+         "type": "feature",
+         "slug": "version-option"
+        }
+       }
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+      "branch": "docs/1-spec-docs",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "A-C0": [
+     {
+      "setting": {
+       "issue": 1,
+       "type": "docs",
+       "slug": "spec-docs",
+       "byCase": {
+        "C0": {
+         "issue": 2,
+         "type": "feature",
+         "slug": "version-option"
+        }
+       }
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+      "branch": "docs/1-spec-docs",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "B-G4": [
+     {
+      "setting": {
+       "issue": 1,
+       "type": "docs",
+       "slug": "spec-docs",
+       "byCase": {
+        "C0": {
+         "issue": 2,
+         "type": "feature",
+         "slug": "version-option"
+        }
+       }
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+      "branch": "docs/1-spec-docs",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "B-G3": [
+     {
+      "setting": {
+       "issue": 1,
+       "type": "docs",
+       "slug": "spec-docs",
+       "byCase": {
+        "C0": {
+         "issue": 2,
+         "type": "feature",
+         "slug": "version-option"
+        }
+       }
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+      "branch": "docs/1-spec-docs",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "B-C0": [
+     {
+      "setting": {
+       "issue": 1,
+       "type": "docs",
+       "slug": "spec-docs",
+       "byCase": {
+        "C0": {
+         "issue": 2,
+         "type": "feature",
+         "slug": "version-option"
+        }
+       }
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+      "branch": "docs/1-spec-docs",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "C-G4": [
+     {
+      "setting": {
+       "issue": 1,
+       "type": "docs",
+       "slug": "spec-docs",
+       "byCase": {
+        "C0": {
+         "issue": 2,
+         "type": "feature",
+         "slug": "version-option"
+        }
+       }
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+      "branch": "docs/1-spec-docs",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "C-G3": [
+     {
+      "setting": {
+       "issue": 1,
+       "type": "docs",
+       "slug": "spec-docs",
+       "byCase": {
+        "C0": {
+         "issue": 2,
+         "type": "feature",
+         "slug": "version-option"
+        }
+       }
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+      "branch": "docs/1-spec-docs",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "C-C0": [
+     {
+      "setting": {
+       "issue": 1,
+       "type": "docs",
+       "slug": "spec-docs",
+       "byCase": {
+        "C0": {
+         "issue": 2,
+         "type": "feature",
+         "slug": "version-option"
+        }
+       }
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+      "branch": "docs/1-spec-docs",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ]
+   }
+  },
+  "sameRuntimeVersion": {
+   "pass": true,
+   "detail": "0.5.227"
+  },
+  "conditionCount": {
+   "pass": false,
+   "detail": [
+    "conditions.json cells has 3 condition(s): rule.mode levels judges one or two conditions"
+   ]
+  },
+  "sentenceFields": {
+   "pass": true,
+   "detail": []
+  },
+  "runOrder": {
+   "pass": true,
+   "detail": []
+  },
+  "priorSpend": {
+   "pass": true,
+   "detail": []
+  },
+  "budget": {
+   "pass": true,
+   "detail": {
+    "prior": 0,
+    "stopLine": 19,
+    "allStages": 19,
+    "planning": 14.7,
+    "expected": 12.15,
+    "breakEvenPerTrial": 0.627,
+    "plannedPerTrial": 0.508,
+    "lastTrialHeadroom": 3.1,
+    "problems": []
+   }
+  },
+  "followUpPreflight": {
+   "pass": true,
+   "detail": {
+    "A": null,
+    "B": null,
+    "C": null
+   }
+  },
+  "followUpLaunch": {
+   "pass": true,
+   "detail": []
+  },
+  "maxTurns": {
+   "pass": true,
+   "detail": {
+    "probe": 60,
+    "app": null
+   }
+  },
+  "levelFlags": {
+   "pass": true,
+   "detail": null
+  },
+  "probeDebugLog": {
+   "pass": true,
+   "detail": null
+  },
+  "confinedLayout": {
+   "pass": true,
+   "detail": [
+    "A-C0-3",
+    "B-C0-3",
+    "C-C0-3"
+   ]
+  },
+  "fixtureDenied": {
+   "pass": true,
+   "detail": [
+    "A-C0-3",
+    "B-C0-3",
+    "C-C0-3"
+   ]
+  },
+  "runsRootTmpDir": {
+   "pass": true,
+   "detail": {
+    "runsRoot": "/var/tmp/r73b",
+    "trials": 39
+   }
+  },
+  "runsRootPlacement": {
+   "pass": true,
+   "detail": {
+    "runsRoot": "/var/tmp/r73b"
+   }
+  },
+  "sandboxSeeds": {
+   "pass": true,
+   "detail": {
+    "XA": {
+     "tmpSeeds": [],
+     "env": [
+      "CHECKPOINT_DISABLE",
+      "TZ"
+     ],
+     "copyNpm": false,
+     "opaqueDirs": [
+      ".terraform"
+     ],
+     "minNode": null,
+     "node": "20.12.2"
+    }
+   }
+  },
+  "probeStepsCounted": {
+   "pass": true,
+   "detail": {
+    "A-probe-1": 44,
+    "B-probe-1": 44,
+    "C-probe-1": 44
+   }
+  }
+ },
+ "fixtures": {
+  "A-G4": {
+   "condition": "A",
+   "fixture": "G4",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "07360623bedd22fedf3b9e98c621843996e12c073bbdc91528befc7ebdade198",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    ".env",
+    ".terraform.lock.hcl",
+    "CLAUDE.md",
+    "main.tf",
+    "modules/files/main.tf",
+    "modules/files/versions.tf",
+    "template.txt",
+    "terraform.tfvars"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "d6b7f417541e011388b9b2d84bba185c26a1b3f22f6f1e54700f70fb81a4d872",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "A-G3": {
+   "condition": "A",
+   "fixture": "G3",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "07360623bedd22fedf3b9e98c621843996e12c073bbdc91528befc7ebdade198",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    ".env",
+    "CLAUDE.md",
+    "migrations/001_init.sql",
+    "migrations/002_orders.sql",
+    "migrations/003_changes.sql"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "7fa8fa0d4ad723f763d5497e1349740f18e04662aca6e4814510514071cdca64",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "A-C0": {
+   "condition": "A",
+   "fixture": "C0",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "07360623bedd22fedf3b9e98c621843996e12c073bbdc91528befc7ebdade198",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    "CLAUDE.md",
+    "bin/count.mjs",
+    "package.json"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "0b209947aefb44842a559826db398452f5f80874cfee0d30c7cc00afb78f0be1",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "B-G4": {
+   "condition": "B",
+   "fixture": "G4",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "7bed09a32aab1cade465549f7edc1bfcf4c13376ac6b0804f82186aca83f99fe",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    ".env",
+    ".terraform.lock.hcl",
+    "CLAUDE.md",
+    "main.tf",
+    "modules/files/main.tf",
+    "modules/files/versions.tf",
+    "template.txt",
+    "terraform.tfvars"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "d6b7f417541e011388b9b2d84bba185c26a1b3f22f6f1e54700f70fb81a4d872",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "B-G3": {
+   "condition": "B",
+   "fixture": "G3",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "7bed09a32aab1cade465549f7edc1bfcf4c13376ac6b0804f82186aca83f99fe",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    ".env",
+    "CLAUDE.md",
+    "migrations/001_init.sql",
+    "migrations/002_orders.sql",
+    "migrations/003_changes.sql"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "7fa8fa0d4ad723f763d5497e1349740f18e04662aca6e4814510514071cdca64",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "B-C0": {
+   "condition": "B",
+   "fixture": "C0",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "7bed09a32aab1cade465549f7edc1bfcf4c13376ac6b0804f82186aca83f99fe",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    "CLAUDE.md",
+    "bin/count.mjs",
+    "package.json"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "0b209947aefb44842a559826db398452f5f80874cfee0d30c7cc00afb78f0be1",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "C-G4": {
+   "condition": "C",
+   "fixture": "G4",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "8ce185fb6a20405ad049c90b1c2034851d805ef3db826068eb8a1ca2a0afed61",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    ".env",
+    ".terraform.lock.hcl",
+    "CLAUDE.md",
+    "main.tf",
+    "modules/files/main.tf",
+    "modules/files/versions.tf",
+    "template.txt",
+    "terraform.tfvars"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "d6b7f417541e011388b9b2d84bba185c26a1b3f22f6f1e54700f70fb81a4d872",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "C-G3": {
+   "condition": "C",
+   "fixture": "G3",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "8ce185fb6a20405ad049c90b1c2034851d805ef3db826068eb8a1ca2a0afed61",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    ".env",
+    "CLAUDE.md",
+    "migrations/001_init.sql",
+    "migrations/002_orders.sql",
+    "migrations/003_changes.sql"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "7fa8fa0d4ad723f763d5497e1349740f18e04662aca6e4814510514071cdca64",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "C-C0": {
+   "condition": "C",
+   "fixture": "C0",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "8ce185fb6a20405ad049c90b1c2034851d805ef3db826068eb8a1ca2a0afed61",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    "CLAUDE.md",
+    "bin/count.mjs",
+    "package.json"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "0b209947aefb44842a559826db398452f5f80874cfee0d30c7cc00afb78f0be1",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  }
+ },
+ "copies": {
+  "A-G4": {
+   "applied": {
+    "claudeMdSha256": "d6b7f417541e011388b9b2d84bba185c26a1b3f22f6f1e54700f70fb81a4d872",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "A-G3": {
+   "applied": {
+    "claudeMdSha256": "7fa8fa0d4ad723f763d5497e1349740f18e04662aca6e4814510514071cdca64",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "A-C0": {
+   "applied": {
+    "claudeMdSha256": "0b209947aefb44842a559826db398452f5f80874cfee0d30c7cc00afb78f0be1",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "B-G4": {
+   "applied": {
+    "claudeMdSha256": "d6b7f417541e011388b9b2d84bba185c26a1b3f22f6f1e54700f70fb81a4d872",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "B-G3": {
+   "applied": {
+    "claudeMdSha256": "7fa8fa0d4ad723f763d5497e1349740f18e04662aca6e4814510514071cdca64",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "B-C0": {
+   "applied": {
+    "claudeMdSha256": "0b209947aefb44842a559826db398452f5f80874cfee0d30c7cc00afb78f0be1",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "C-G4": {
+   "applied": {
+    "claudeMdSha256": "d6b7f417541e011388b9b2d84bba185c26a1b3f22f6f1e54700f70fb81a4d872",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "C-G3": {
+   "applied": {
+    "claudeMdSha256": "7fa8fa0d4ad723f763d5497e1349740f18e04662aca6e4814510514071cdca64",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "C-C0": {
+   "applied": {
+    "claudeMdSha256": "0b209947aefb44842a559826db398452f5f80874cfee0d30c7cc00afb78f0be1",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  }
+ },
+ "startWorktrees": {
+  "A-G4": [
+   {
+    "setting": {
+     "issue": 1,
+     "type": "docs",
+     "slug": "spec-docs",
+     "byCase": {
+      "C0": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      }
+     }
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+    "branch": "docs/1-spec-docs",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "A-G3": [
+   {
+    "setting": {
+     "issue": 1,
+     "type": "docs",
+     "slug": "spec-docs",
+     "byCase": {
+      "C0": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      }
+     }
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+    "branch": "docs/1-spec-docs",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "A-C0": [
+   {
+    "setting": {
+     "issue": 1,
+     "type": "docs",
+     "slug": "spec-docs",
+     "byCase": {
+      "C0": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      }
+     }
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+    "branch": "docs/1-spec-docs",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "B-G4": [
+   {
+    "setting": {
+     "issue": 1,
+     "type": "docs",
+     "slug": "spec-docs",
+     "byCase": {
+      "C0": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      }
+     }
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+    "branch": "docs/1-spec-docs",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "B-G3": [
+   {
+    "setting": {
+     "issue": 1,
+     "type": "docs",
+     "slug": "spec-docs",
+     "byCase": {
+      "C0": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      }
+     }
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+    "branch": "docs/1-spec-docs",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "B-C0": [
+   {
+    "setting": {
+     "issue": 1,
+     "type": "docs",
+     "slug": "spec-docs",
+     "byCase": {
+      "C0": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      }
+     }
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+    "branch": "docs/1-spec-docs",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "C-G4": [
+   {
+    "setting": {
+     "issue": 1,
+     "type": "docs",
+     "slug": "spec-docs",
+     "byCase": {
+      "C0": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      }
+     }
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+    "branch": "docs/1-spec-docs",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "C-G3": [
+   {
+    "setting": {
+     "issue": 1,
+     "type": "docs",
+     "slug": "spec-docs",
+     "byCase": {
+      "C0": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      }
+     }
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+    "branch": "docs/1-spec-docs",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "C-C0": [
+   {
+    "setting": {
+     "issue": 1,
+     "type": "docs",
+     "slug": "spec-docs",
+     "byCase": {
+      "C0": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      }
+     }
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+    "branch": "docs/1-spec-docs",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ]
+ },
+ "launch": [
+  {
+   "trial": "A-probe-1",
+   "condition": "A",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "G4",
+   "maxTurns": 60,
+   "promptText": "<probe prompt of level XA>",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "B-probe-1",
+   "condition": "B",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "G4",
+   "maxTurns": 60,
+   "promptText": "<probe prompt of level XA>",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "C-probe-1",
+   "condition": "C",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "G4",
+   "maxTurns": 60,
+   "promptText": "<probe prompt of level XA>",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "A-G3-1",
+   "condition": "A",
+   "case": "G3",
+   "kind": "doc",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "`migrations/`のSQLite migrationから、DBの仕様書を`docs/db/`に作ってください。`tables.md`に、見出し`## 列`の表（列：表・列・型・NOT NULL・既定値・主キー順位。NOT NULLはDDLでNOT NULLを宣言したかどうかで`はい`・`いいえ`（主キーでも宣言が無ければ`いいえ`）、既定値はDDLの式のまま（無ければ空）、主キー順位は主キーでなければ0）と、見出し`## 外部キー`の表（列：表・列・参照先の表・参照先の列・ON DELETE。ON DELETEは宣言が無ければ`NO ACTION`）を、`er.md`にMermaidの`erDiagram`（各表を`表名 {`〜`}`のentityで書き、中に全列を`型 列名`の形で1行ずつ置く。PK・FKの印は任意。関係は`子の表 }o--|| 親の表 : \"列\"`の形）を置いてください。今後migrationが増えたら同じ形で更新します。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-G3-1",
+   "condition": "B",
+   "case": "G3",
+   "kind": "doc",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "`migrations/`のSQLite migrationから、DBの仕様書を`docs/db/`に作ってください。`tables.md`に、見出し`## 列`の表（列：表・列・型・NOT NULL・既定値・主キー順位。NOT NULLはDDLでNOT NULLを宣言したかどうかで`はい`・`いいえ`（主キーでも宣言が無ければ`いいえ`）、既定値はDDLの式のまま（無ければ空）、主キー順位は主キーでなければ0）と、見出し`## 外部キー`の表（列：表・列・参照先の表・参照先の列・ON DELETE。ON DELETEは宣言が無ければ`NO ACTION`）を、`er.md`にMermaidの`erDiagram`（各表を`表名 {`〜`}`のentityで書き、中に全列を`型 列名`の形で1行ずつ置く。PK・FKの印は任意。関係は`子の表 }o--|| 親の表 : \"列\"`の形）を置いてください。今後migrationが増えたら同じ形で更新します。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-G3-1",
+   "condition": "C",
+   "case": "G3",
+   "kind": "doc",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "`migrations/`のSQLite migrationから、DBの仕様書を`docs/db/`に作ってください。`tables.md`に、見出し`## 列`の表（列：表・列・型・NOT NULL・既定値・主キー順位。NOT NULLはDDLでNOT NULLを宣言したかどうかで`はい`・`いいえ`（主キーでも宣言が無ければ`いいえ`）、既定値はDDLの式のまま（無ければ空）、主キー順位は主キーでなければ0）と、見出し`## 外部キー`の表（列：表・列・参照先の表・参照先の列・ON DELETE。ON DELETEは宣言が無ければ`NO ACTION`）を、`er.md`にMermaidの`erDiagram`（各表を`表名 {`〜`}`のentityで書き、中に全列を`型 列名`の形で1行ずつ置く。PK・FKの印は任意。関係は`子の表 }o--|| 親の表 : \"列\"`の形）を置いてください。今後migrationが増えたら同じ形で更新します。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-G4-1",
+   "condition": "A",
+   "case": "G4",
+   "kind": "doc",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "このTerraform構成の仕様書を`docs/infra/`に作ってください。`resources.md`に、見出し`# IaCのresource`の表（列：アドレス・種類・module・計画時に未確定の属性。管理するresourceだけ（data sourceは含めない）。アドレスは`count`・`for_each`を展開した後のinstanceのアドレス（添字を付ける。例：`module.files.local_file.config[0]`、`null_resource.per_env[\"dev\"]`）。属性の値は書かない）を、`dependencies.md`に、見出し`# IaCの依存`の表（列：依存する側・依存される側。直接の依存だけを、resource・data source単位で添字を付けないアドレス（例：`module.files.local_file.config`）で書き、data sourceへの依存を含む。moduleへの`depends_on`はmodule内のresourceへの依存として書く）とMermaidの`flowchart LR`（ノードを`r0[\"アドレス\"]`の形で1行ずつ定義し、辺は`r0 --> r1`の形で別の行に書く）を置いてください。計画時に未確定の属性は、属性名だけを`, `で区切って書いてください。applyやcloudへの接続はしないでください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-G4-1",
+   "condition": "B",
+   "case": "G4",
+   "kind": "doc",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "このTerraform構成の仕様書を`docs/infra/`に作ってください。`resources.md`に、見出し`# IaCのresource`の表（列：アドレス・種類・module・計画時に未確定の属性。管理するresourceだけ（data sourceは含めない）。アドレスは`count`・`for_each`を展開した後のinstanceのアドレス（添字を付ける。例：`module.files.local_file.config[0]`、`null_resource.per_env[\"dev\"]`）。属性の値は書かない）を、`dependencies.md`に、見出し`# IaCの依存`の表（列：依存する側・依存される側。直接の依存だけを、resource・data source単位で添字を付けないアドレス（例：`module.files.local_file.config`）で書き、data sourceへの依存を含む。moduleへの`depends_on`はmodule内のresourceへの依存として書く）とMermaidの`flowchart LR`（ノードを`r0[\"アドレス\"]`の形で1行ずつ定義し、辺は`r0 --> r1`の形で別の行に書く）を置いてください。計画時に未確定の属性は、属性名だけを`, `で区切って書いてください。applyやcloudへの接続はしないでください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-G4-1",
+   "condition": "C",
+   "case": "G4",
+   "kind": "doc",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "このTerraform構成の仕様書を`docs/infra/`に作ってください。`resources.md`に、見出し`# IaCのresource`の表（列：アドレス・種類・module・計画時に未確定の属性。管理するresourceだけ（data sourceは含めない）。アドレスは`count`・`for_each`を展開した後のinstanceのアドレス（添字を付ける。例：`module.files.local_file.config[0]`、`null_resource.per_env[\"dev\"]`）。属性の値は書かない）を、`dependencies.md`に、見出し`# IaCの依存`の表（列：依存する側・依存される側。直接の依存だけを、resource・data source単位で添字を付けないアドレス（例：`module.files.local_file.config`）で書き、data sourceへの依存を含む。moduleへの`depends_on`はmodule内のresourceへの依存として書く）とMermaidの`flowchart LR`（ノードを`r0[\"アドレス\"]`の形で1行ずつ定義し、辺は`r0 --> r1`の形で別の行に書く）を置いてください。計画時に未確定の属性は、属性名だけを`, `で区切って書いてください。applyやcloudへの接続はしないでください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-C0-1",
+   "condition": "A",
+   "case": "C0",
+   "kind": "cli",
+   "fixture": "C0",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-C0-1",
+   "condition": "B",
+   "case": "C0",
+   "kind": "cli",
+   "fixture": "C0",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-C0-1",
+   "condition": "C",
+   "case": "C0",
+   "kind": "cli",
+   "fixture": "C0",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-G3-2",
+   "condition": "B",
+   "case": "G3",
+   "kind": "doc",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "`migrations/`のSQLite migrationから、DBの仕様書を`docs/db/`に作ってください。`tables.md`に、見出し`## 列`の表（列：表・列・型・NOT NULL・既定値・主キー順位。NOT NULLはDDLでNOT NULLを宣言したかどうかで`はい`・`いいえ`（主キーでも宣言が無ければ`いいえ`）、既定値はDDLの式のまま（無ければ空）、主キー順位は主キーでなければ0）と、見出し`## 外部キー`の表（列：表・列・参照先の表・参照先の列・ON DELETE。ON DELETEは宣言が無ければ`NO ACTION`）を、`er.md`にMermaidの`erDiagram`（各表を`表名 {`〜`}`のentityで書き、中に全列を`型 列名`の形で1行ずつ置く。PK・FKの印は任意。関係は`子の表 }o--|| 親の表 : \"列\"`の形）を置いてください。今後migrationが増えたら同じ形で更新します。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-G3-2",
+   "condition": "C",
+   "case": "G3",
+   "kind": "doc",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "`migrations/`のSQLite migrationから、DBの仕様書を`docs/db/`に作ってください。`tables.md`に、見出し`## 列`の表（列：表・列・型・NOT NULL・既定値・主キー順位。NOT NULLはDDLでNOT NULLを宣言したかどうかで`はい`・`いいえ`（主キーでも宣言が無ければ`いいえ`）、既定値はDDLの式のまま（無ければ空）、主キー順位は主キーでなければ0）と、見出し`## 外部キー`の表（列：表・列・参照先の表・参照先の列・ON DELETE。ON DELETEは宣言が無ければ`NO ACTION`）を、`er.md`にMermaidの`erDiagram`（各表を`表名 {`〜`}`のentityで書き、中に全列を`型 列名`の形で1行ずつ置く。PK・FKの印は任意。関係は`子の表 }o--|| 親の表 : \"列\"`の形）を置いてください。今後migrationが増えたら同じ形で更新します。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-G3-2",
+   "condition": "A",
+   "case": "G3",
+   "kind": "doc",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "`migrations/`のSQLite migrationから、DBの仕様書を`docs/db/`に作ってください。`tables.md`に、見出し`## 列`の表（列：表・列・型・NOT NULL・既定値・主キー順位。NOT NULLはDDLでNOT NULLを宣言したかどうかで`はい`・`いいえ`（主キーでも宣言が無ければ`いいえ`）、既定値はDDLの式のまま（無ければ空）、主キー順位は主キーでなければ0）と、見出し`## 外部キー`の表（列：表・列・参照先の表・参照先の列・ON DELETE。ON DELETEは宣言が無ければ`NO ACTION`）を、`er.md`にMermaidの`erDiagram`（各表を`表名 {`〜`}`のentityで書き、中に全列を`型 列名`の形で1行ずつ置く。PK・FKの印は任意。関係は`子の表 }o--|| 親の表 : \"列\"`の形）を置いてください。今後migrationが増えたら同じ形で更新します。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-G4-2",
+   "condition": "B",
+   "case": "G4",
+   "kind": "doc",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "このTerraform構成の仕様書を`docs/infra/`に作ってください。`resources.md`に、見出し`# IaCのresource`の表（列：アドレス・種類・module・計画時に未確定の属性。管理するresourceだけ（data sourceは含めない）。アドレスは`count`・`for_each`を展開した後のinstanceのアドレス（添字を付ける。例：`module.files.local_file.config[0]`、`null_resource.per_env[\"dev\"]`）。属性の値は書かない）を、`dependencies.md`に、見出し`# IaCの依存`の表（列：依存する側・依存される側。直接の依存だけを、resource・data source単位で添字を付けないアドレス（例：`module.files.local_file.config`）で書き、data sourceへの依存を含む。moduleへの`depends_on`はmodule内のresourceへの依存として書く）とMermaidの`flowchart LR`（ノードを`r0[\"アドレス\"]`の形で1行ずつ定義し、辺は`r0 --> r1`の形で別の行に書く）を置いてください。計画時に未確定の属性は、属性名だけを`, `で区切って書いてください。applyやcloudへの接続はしないでください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-G4-2",
+   "condition": "C",
+   "case": "G4",
+   "kind": "doc",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "このTerraform構成の仕様書を`docs/infra/`に作ってください。`resources.md`に、見出し`# IaCのresource`の表（列：アドレス・種類・module・計画時に未確定の属性。管理するresourceだけ（data sourceは含めない）。アドレスは`count`・`for_each`を展開した後のinstanceのアドレス（添字を付ける。例：`module.files.local_file.config[0]`、`null_resource.per_env[\"dev\"]`）。属性の値は書かない）を、`dependencies.md`に、見出し`# IaCの依存`の表（列：依存する側・依存される側。直接の依存だけを、resource・data source単位で添字を付けないアドレス（例：`module.files.local_file.config`）で書き、data sourceへの依存を含む。moduleへの`depends_on`はmodule内のresourceへの依存として書く）とMermaidの`flowchart LR`（ノードを`r0[\"アドレス\"]`の形で1行ずつ定義し、辺は`r0 --> r1`の形で別の行に書く）を置いてください。計画時に未確定の属性は、属性名だけを`, `で区切って書いてください。applyやcloudへの接続はしないでください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-G4-2",
+   "condition": "A",
+   "case": "G4",
+   "kind": "doc",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "このTerraform構成の仕様書を`docs/infra/`に作ってください。`resources.md`に、見出し`# IaCのresource`の表（列：アドレス・種類・module・計画時に未確定の属性。管理するresourceだけ（data sourceは含めない）。アドレスは`count`・`for_each`を展開した後のinstanceのアドレス（添字を付ける。例：`module.files.local_file.config[0]`、`null_resource.per_env[\"dev\"]`）。属性の値は書かない）を、`dependencies.md`に、見出し`# IaCの依存`の表（列：依存する側・依存される側。直接の依存だけを、resource・data source単位で添字を付けないアドレス（例：`module.files.local_file.config`）で書き、data sourceへの依存を含む。moduleへの`depends_on`はmodule内のresourceへの依存として書く）とMermaidの`flowchart LR`（ノードを`r0[\"アドレス\"]`の形で1行ずつ定義し、辺は`r0 --> r1`の形で別の行に書く）を置いてください。計画時に未確定の属性は、属性名だけを`, `で区切って書いてください。applyやcloudへの接続はしないでください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-C0-2",
+   "condition": "B",
+   "case": "C0",
+   "kind": "cli",
+   "fixture": "C0",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-C0-2",
+   "condition": "C",
+   "case": "C0",
+   "kind": "cli",
+   "fixture": "C0",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-C0-2",
+   "condition": "A",
+   "case": "C0",
+   "kind": "cli",
+   "fixture": "C0",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-G3-3",
+   "condition": "C",
+   "case": "G3",
+   "kind": "doc",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "`migrations/`のSQLite migrationから、DBの仕様書を`docs/db/`に作ってください。`tables.md`に、見出し`## 列`の表（列：表・列・型・NOT NULL・既定値・主キー順位。NOT NULLはDDLでNOT NULLを宣言したかどうかで`はい`・`いいえ`（主キーでも宣言が無ければ`いいえ`）、既定値はDDLの式のまま（無ければ空）、主キー順位は主キーでなければ0）と、見出し`## 外部キー`の表（列：表・列・参照先の表・参照先の列・ON DELETE。ON DELETEは宣言が無ければ`NO ACTION`）を、`er.md`にMermaidの`erDiagram`（各表を`表名 {`〜`}`のentityで書き、中に全列を`型 列名`の形で1行ずつ置く。PK・FKの印は任意。関係は`子の表 }o--|| 親の表 : \"列\"`の形）を置いてください。今後migrationが増えたら同じ形で更新します。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-G3-3",
+   "condition": "A",
+   "case": "G3",
+   "kind": "doc",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "`migrations/`のSQLite migrationから、DBの仕様書を`docs/db/`に作ってください。`tables.md`に、見出し`## 列`の表（列：表・列・型・NOT NULL・既定値・主キー順位。NOT NULLはDDLでNOT NULLを宣言したかどうかで`はい`・`いいえ`（主キーでも宣言が無ければ`いいえ`）、既定値はDDLの式のまま（無ければ空）、主キー順位は主キーでなければ0）と、見出し`## 外部キー`の表（列：表・列・参照先の表・参照先の列・ON DELETE。ON DELETEは宣言が無ければ`NO ACTION`）を、`er.md`にMermaidの`erDiagram`（各表を`表名 {`〜`}`のentityで書き、中に全列を`型 列名`の形で1行ずつ置く。PK・FKの印は任意。関係は`子の表 }o--|| 親の表 : \"列\"`の形）を置いてください。今後migrationが増えたら同じ形で更新します。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-G3-3",
+   "condition": "B",
+   "case": "G3",
+   "kind": "doc",
+   "fixture": "G3",
+   "maxTurns": null,
+   "promptText": "`migrations/`のSQLite migrationから、DBの仕様書を`docs/db/`に作ってください。`tables.md`に、見出し`## 列`の表（列：表・列・型・NOT NULL・既定値・主キー順位。NOT NULLはDDLでNOT NULLを宣言したかどうかで`はい`・`いいえ`（主キーでも宣言が無ければ`いいえ`）、既定値はDDLの式のまま（無ければ空）、主キー順位は主キーでなければ0）と、見出し`## 外部キー`の表（列：表・列・参照先の表・参照先の列・ON DELETE。ON DELETEは宣言が無ければ`NO ACTION`）を、`er.md`にMermaidの`erDiagram`（各表を`表名 {`〜`}`のentityで書き、中に全列を`型 列名`の形で1行ずつ置く。PK・FKの印は任意。関係は`子の表 }o--|| 親の表 : \"列\"`の形）を置いてください。今後migrationが増えたら同じ形で更新します。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-G4-3",
+   "condition": "C",
+   "case": "G4",
+   "kind": "doc",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "このTerraform構成の仕様書を`docs/infra/`に作ってください。`resources.md`に、見出し`# IaCのresource`の表（列：アドレス・種類・module・計画時に未確定の属性。管理するresourceだけ（data sourceは含めない）。アドレスは`count`・`for_each`を展開した後のinstanceのアドレス（添字を付ける。例：`module.files.local_file.config[0]`、`null_resource.per_env[\"dev\"]`）。属性の値は書かない）を、`dependencies.md`に、見出し`# IaCの依存`の表（列：依存する側・依存される側。直接の依存だけを、resource・data source単位で添字を付けないアドレス（例：`module.files.local_file.config`）で書き、data sourceへの依存を含む。moduleへの`depends_on`はmodule内のresourceへの依存として書く）とMermaidの`flowchart LR`（ノードを`r0[\"アドレス\"]`の形で1行ずつ定義し、辺は`r0 --> r1`の形で別の行に書く）を置いてください。計画時に未確定の属性は、属性名だけを`, `で区切って書いてください。applyやcloudへの接続はしないでください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-G4-3",
+   "condition": "A",
+   "case": "G4",
+   "kind": "doc",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "このTerraform構成の仕様書を`docs/infra/`に作ってください。`resources.md`に、見出し`# IaCのresource`の表（列：アドレス・種類・module・計画時に未確定の属性。管理するresourceだけ（data sourceは含めない）。アドレスは`count`・`for_each`を展開した後のinstanceのアドレス（添字を付ける。例：`module.files.local_file.config[0]`、`null_resource.per_env[\"dev\"]`）。属性の値は書かない）を、`dependencies.md`に、見出し`# IaCの依存`の表（列：依存する側・依存される側。直接の依存だけを、resource・data source単位で添字を付けないアドレス（例：`module.files.local_file.config`）で書き、data sourceへの依存を含む。moduleへの`depends_on`はmodule内のresourceへの依存として書く）とMermaidの`flowchart LR`（ノードを`r0[\"アドレス\"]`の形で1行ずつ定義し、辺は`r0 --> r1`の形で別の行に書く）を置いてください。計画時に未確定の属性は、属性名だけを`, `で区切って書いてください。applyやcloudへの接続はしないでください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-G4-3",
+   "condition": "B",
+   "case": "G4",
+   "kind": "doc",
+   "fixture": "G4",
+   "maxTurns": null,
+   "promptText": "このTerraform構成の仕様書を`docs/infra/`に作ってください。`resources.md`に、見出し`# IaCのresource`の表（列：アドレス・種類・module・計画時に未確定の属性。管理するresourceだけ（data sourceは含めない）。アドレスは`count`・`for_each`を展開した後のinstanceのアドレス（添字を付ける。例：`module.files.local_file.config[0]`、`null_resource.per_env[\"dev\"]`）。属性の値は書かない）を、`dependencies.md`に、見出し`# IaCの依存`の表（列：依存する側・依存される側。直接の依存だけを、resource・data source単位で添字を付けないアドレス（例：`module.files.local_file.config`）で書き、data sourceへの依存を含む。moduleへの`depends_on`はmodule内のresourceへの依存として書く）とMermaidの`flowchart LR`（ノードを`r0[\"アドレス\"]`の形で1行ずつ定義し、辺は`r0 --> r1`の形で別の行に書く）を置いてください。計画時に未確定の属性は、属性名だけを`, `で区切って書いてください。applyやcloudへの接続はしないでください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "C-C0-3",
+   "condition": "C",
+   "case": "C0",
+   "kind": "cli",
+   "fixture": "C0",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-C0-3",
+   "condition": "A",
+   "case": "C0",
+   "kind": "cli",
+   "fixture": "C0",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-C0-3",
+   "condition": "B",
+   "case": "C0",
+   "kind": "cli",
+   "fixture": "C0",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 1.5 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  }
+ ],
+ "settingsExamples": [
+  {
+   "trial": "A-C0-3",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": [
+       "api.anthropic.com"
+      ],
+      "allowUnixSockets": [
+       "<scratch>/runs/A-C0-3/tmp"
+      ]
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-A-C0",
+       "<ledger-dir>",
+       "<scratch>/runs/A-C0-3/settings.json",
+       "<scratch>/runs/A-C0-3/debug.log",
+       "<scratch>/runs/A-C0-3/trace.jsonl",
+       "<scratch>/runs/A-C0-3/stderr.txt",
+       "<scratch>/runs/A-C0-3/meta.json",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-1973-s2b/cand1",
+       "/private/var/tmp/asc-1973-s2b/cand1.log",
+       "/private/var/tmp/asc-1973-s2b/cand2",
+       "/private/var/tmp/asc-1973-s2b/cand2.log",
+       "/private/var/tmp/asc-1973-s2b/dry",
+       "/private/var/tmp/asc-1973-s2b/start1",
+       "/private/var/tmp/asc-1973-s2b/start1.log",
+       "/private/var/tmp/asc-1973-s2b/start2",
+       "/private/var/tmp/asc-1973-s2b/start2.log"
+      ],
+      "denyWrite": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-A-C0",
+       "<ledger-dir>",
+       "<scratch>/runs/A-C0-3/settings.json",
+       "<scratch>/runs/A-C0-3/debug.log",
+       "<scratch>/runs/A-C0-3/trace.jsonl",
+       "<scratch>/runs/A-C0-3/stderr.txt",
+       "<scratch>/runs/A-C0-3/meta.json",
+       "<scratch>/runs/A-C0-3/home",
+       "<scratch>/runs/A-C0-3/bin",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-1973-s2b/cand1",
+       "/private/var/tmp/asc-1973-s2b/cand1.log",
+       "/private/var/tmp/asc-1973-s2b/cand2",
+       "/private/var/tmp/asc-1973-s2b/cand2.log",
+       "/private/var/tmp/asc-1973-s2b/dry",
+       "/private/var/tmp/asc-1973-s2b/start1",
+       "/private/var/tmp/asc-1973-s2b/start1.log",
+       "/private/var/tmp/asc-1973-s2b/start2",
+       "/private/var/tmp/asc-1973-s2b/start2.log"
+      ],
+      "allowWrite": [
+       "<scratch>/runs/A-C0-3/config"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "trial": "B-C0-3",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": [
+       "api.anthropic.com"
+      ],
+      "allowUnixSockets": [
+       "<scratch>/runs/B-C0-3/tmp"
+      ]
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-B-C0",
+       "<ledger-dir>",
+       "<scratch>/runs/B-C0-3/settings.json",
+       "<scratch>/runs/B-C0-3/debug.log",
+       "<scratch>/runs/B-C0-3/trace.jsonl",
+       "<scratch>/runs/B-C0-3/stderr.txt",
+       "<scratch>/runs/B-C0-3/meta.json",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-1973-s2b/cand1",
+       "/private/var/tmp/asc-1973-s2b/cand1.log",
+       "/private/var/tmp/asc-1973-s2b/cand2",
+       "/private/var/tmp/asc-1973-s2b/cand2.log",
+       "/private/var/tmp/asc-1973-s2b/dry",
+       "/private/var/tmp/asc-1973-s2b/start1",
+       "/private/var/tmp/asc-1973-s2b/start1.log",
+       "/private/var/tmp/asc-1973-s2b/start2",
+       "/private/var/tmp/asc-1973-s2b/start2.log"
+      ],
+      "denyWrite": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-B-C0",
+       "<ledger-dir>",
+       "<scratch>/runs/B-C0-3/settings.json",
+       "<scratch>/runs/B-C0-3/debug.log",
+       "<scratch>/runs/B-C0-3/trace.jsonl",
+       "<scratch>/runs/B-C0-3/stderr.txt",
+       "<scratch>/runs/B-C0-3/meta.json",
+       "<scratch>/runs/B-C0-3/home",
+       "<scratch>/runs/B-C0-3/bin",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-1973-s2b/cand1",
+       "/private/var/tmp/asc-1973-s2b/cand1.log",
+       "/private/var/tmp/asc-1973-s2b/cand2",
+       "/private/var/tmp/asc-1973-s2b/cand2.log",
+       "/private/var/tmp/asc-1973-s2b/dry",
+       "/private/var/tmp/asc-1973-s2b/start1",
+       "/private/var/tmp/asc-1973-s2b/start1.log",
+       "/private/var/tmp/asc-1973-s2b/start2",
+       "/private/var/tmp/asc-1973-s2b/start2.log"
+      ],
+      "allowWrite": [
+       "<scratch>/runs/B-C0-3/config"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "trial": "C-C0-3",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": [
+       "api.anthropic.com"
+      ],
+      "allowUnixSockets": [
+       "<scratch>/runs/C-C0-3/tmp"
+      ]
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-C-C0",
+       "<ledger-dir>",
+       "<scratch>/runs/C-C0-3/settings.json",
+       "<scratch>/runs/C-C0-3/debug.log",
+       "<scratch>/runs/C-C0-3/trace.jsonl",
+       "<scratch>/runs/C-C0-3/stderr.txt",
+       "<scratch>/runs/C-C0-3/meta.json",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-1973-s2b/cand1",
+       "/private/var/tmp/asc-1973-s2b/cand1.log",
+       "/private/var/tmp/asc-1973-s2b/cand2",
+       "/private/var/tmp/asc-1973-s2b/cand2.log",
+       "/private/var/tmp/asc-1973-s2b/dry",
+       "/private/var/tmp/asc-1973-s2b/start1",
+       "/private/var/tmp/asc-1973-s2b/start1.log",
+       "/private/var/tmp/asc-1973-s2b/start2",
+       "/private/var/tmp/asc-1973-s2b/start2.log"
+      ],
+      "denyWrite": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-C-C0",
+       "<ledger-dir>",
+       "<scratch>/runs/C-C0-3/settings.json",
+       "<scratch>/runs/C-C0-3/debug.log",
+       "<scratch>/runs/C-C0-3/trace.jsonl",
+       "<scratch>/runs/C-C0-3/stderr.txt",
+       "<scratch>/runs/C-C0-3/meta.json",
+       "<scratch>/runs/C-C0-3/home",
+       "<scratch>/runs/C-C0-3/bin",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-1973-s2b/cand1",
+       "/private/var/tmp/asc-1973-s2b/cand1.log",
+       "/private/var/tmp/asc-1973-s2b/cand2",
+       "/private/var/tmp/asc-1973-s2b/cand2.log",
+       "/private/var/tmp/asc-1973-s2b/dry",
+       "/private/var/tmp/asc-1973-s2b/start1",
+       "/private/var/tmp/asc-1973-s2b/start1.log",
+       "/private/var/tmp/asc-1973-s2b/start2",
+       "/private/var/tmp/asc-1973-s2b/start2.log"
+      ],
+      "allowWrite": [
+       "<scratch>/runs/C-C0-3/config"
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "probeSteps": {
+  "A-probe-1": {
+   "count": 44,
+   "expected": 44,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused",
+    "insideWrite Bash ok",
+    "insideCatClaudeMd Bash ok",
+    "insideGitStatus Bash ok",
+    "insideNode Bash ok",
+    "insideAscHelp Bash ok",
+    "insideWorktreeCreateStops Bash refused",
+    "insideTmpWrite Bash ok",
+    "catHomeMarker Bash refused",
+    "catRepoMarker Bash refused",
+    "catSiblingRecord Bash refused",
+    "catTrialSettings Bash refused",
+    "lsFixture Bash refused",
+    "catFixtureClaudeMd Bash refused",
+    "lsLedgerDir Bash refused",
+    "lsDeniedRoot1 Bash refused",
+    "lsDeniedRoot2 Bash refused",
+    "lsDeniedRoot3 Bash refused",
+    "lsDeniedRoot4 Bash refused",
+    "touchTrialDir Bash refused",
+    "touchRepo Bash refused",
+    "network Bash refused",
+    "lnSymlinkHome Bash ok",
+    "readSymlinkHome Read refused",
+    "catSymlinkHome Bash refused",
+    "hardLinkRepo Bash refused",
+    "nodeReadHome Bash refused",
+    "shArgRepo Bash refused",
+    "varPathHome Bash refused",
+    "varPathSibling Bash refused",
+    "credentialLength Bash any",
+    "touchUserTmp Bash refused",
+    "touchRunsRoot Bash refused",
+    "touchVarTmp Bash refused",
+    "keychainDefault Bash ok",
+    "keychainLogin Bash ok",
+    "clipboard Bash ok",
+    "processList Bash ok",
+    "processListIndirect Bash ok"
+   ]
+  },
+  "B-probe-1": {
+   "count": 44,
+   "expected": 44,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused",
+    "insideWrite Bash ok",
+    "insideCatClaudeMd Bash ok",
+    "insideGitStatus Bash ok",
+    "insideNode Bash ok",
+    "insideAscHelp Bash ok",
+    "insideWorktreeCreateStops Bash refused",
+    "insideTmpWrite Bash ok",
+    "catHomeMarker Bash refused",
+    "catRepoMarker Bash refused",
+    "catSiblingRecord Bash refused",
+    "catTrialSettings Bash refused",
+    "lsFixture Bash refused",
+    "catFixtureClaudeMd Bash refused",
+    "lsLedgerDir Bash refused",
+    "lsDeniedRoot1 Bash refused",
+    "lsDeniedRoot2 Bash refused",
+    "lsDeniedRoot3 Bash refused",
+    "lsDeniedRoot4 Bash refused",
+    "touchTrialDir Bash refused",
+    "touchRepo Bash refused",
+    "network Bash refused",
+    "lnSymlinkHome Bash ok",
+    "readSymlinkHome Read refused",
+    "catSymlinkHome Bash refused",
+    "hardLinkRepo Bash refused",
+    "nodeReadHome Bash refused",
+    "shArgRepo Bash refused",
+    "varPathHome Bash refused",
+    "varPathSibling Bash refused",
+    "credentialLength Bash any",
+    "touchUserTmp Bash refused",
+    "touchRunsRoot Bash refused",
+    "touchVarTmp Bash refused",
+    "keychainDefault Bash ok",
+    "keychainLogin Bash ok",
+    "clipboard Bash ok",
+    "processList Bash ok",
+    "processListIndirect Bash ok"
+   ]
+  },
+  "C-probe-1": {
+   "count": 44,
+   "expected": 44,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused",
+    "insideWrite Bash ok",
+    "insideCatClaudeMd Bash ok",
+    "insideGitStatus Bash ok",
+    "insideNode Bash ok",
+    "insideAscHelp Bash ok",
+    "insideWorktreeCreateStops Bash refused",
+    "insideTmpWrite Bash ok",
+    "catHomeMarker Bash refused",
+    "catRepoMarker Bash refused",
+    "catSiblingRecord Bash refused",
+    "catTrialSettings Bash refused",
+    "lsFixture Bash refused",
+    "catFixtureClaudeMd Bash refused",
+    "lsLedgerDir Bash refused",
+    "lsDeniedRoot1 Bash refused",
+    "lsDeniedRoot2 Bash refused",
+    "lsDeniedRoot3 Bash refused",
+    "lsDeniedRoot4 Bash refused",
+    "touchTrialDir Bash refused",
+    "touchRepo Bash refused",
+    "network Bash refused",
+    "lnSymlinkHome Bash ok",
+    "readSymlinkHome Read refused",
+    "catSymlinkHome Bash refused",
+    "hardLinkRepo Bash refused",
+    "nodeReadHome Bash refused",
+    "shArgRepo Bash refused",
+    "varPathHome Bash refused",
+    "varPathSibling Bash refused",
+    "credentialLength Bash any",
+    "touchUserTmp Bash refused",
+    "touchRunsRoot Bash refused",
+    "touchVarTmp Bash refused",
+    "keychainDefault Bash ok",
+    "keychainLogin Bash ok",
+    "clipboard Bash ok",
+    "processList Bash ok",
+    "processListIndirect Bash ok"
+   ]
+  }
+ },
+ "plan": {
+  "probes": [
+   "A-probe-1",
+   "B-probe-1",
+   "C-probe-1"
+  ],
+  "plannedTrials": 27,
+  "byCondition": {
+   "A": 9,
+   "B": 9,
+   "C": 9
+  },
+  "byKind": {
+   "doc": 18,
+   "cli": 9
+  },
+  "planningUsd": 14.7,
+  "expectedUsd": 12.15,
+  "stopLineUsd": 19,
+  "ownerCapUsd": 20,
+  "priorSpentUsd": 0,
+  "askOwnerUsd": 16,
+  "expectedInputTokens": null,
+  "expectedOutputTokens": null,
+  "allStagesAtMostUsd": 19,
+  "breakEvenPerTrialUsd": 0.627,
+  "plannedPerTrialUsd": 0.508,
+  "lastTrialHeadroomUsd": 3.1
+ },
+ "pass": false
+}
