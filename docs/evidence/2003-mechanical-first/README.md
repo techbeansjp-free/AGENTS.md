@@ -131,6 +131,27 @@ D4（観測3）はA11〜A15と同じ判定なので件数に数えない。候�
 | K10 | PR本文の必須記録の有無（D10） | CI | PR本文 → 節の有無 | 節が無ければ失敗 | 記録漏れの防止。中身はレビュー | #1969 |
 | K11 | compose project名の重複（A32） | 配布CLI（`docker-cleanup-plan`の付属等） | 予定の名前 → 重複の有無 | 一覧を読めなければ重複なしとしない | 小 | なし |
 
+## 候補の採否（ownerの決定、2026-12-02）
+
+ownerは進行役の問い（候補ごとの推奨と順序）に「推奨どおり」と回答した（#2003のcomment）。採用した候補は各1 PRで実装し、mergeした。
+
+| 候補 | 採否 | 実装・扱い |
+| --- | --- | --- |
+| K1 | 採用 | PR #2015（`merge-check`） |
+| K2 | 採用 | PR #2019（`scripts/project-state-check.mjs`） |
+| K4 | 採用 | PR #2020（`post-merge-check`） |
+| K3 | 採用 | PR #2023（`docs/evidence/shared-harness/baseline-pin.mjs`） |
+| E（評価記録の一覧の共有fileをなくす） | 採用（並行PRのmerge運用の協議の結論、#2003のcomment） | PR #2017（各記録の1行目の結論、`scripts/evidence-index.mjs`） |
+| K5 | #1987と調整 | 毎回読む部分の全体の上限の値はownerが決める。#1987の構造の最適化で扱う |
+| K6 | 不採用（今は） | 外部の自動レビューの書式に依存して壊れやすい。再検討の条件：本文だけの指摘の見落としによるmerge後の是正が再び起きたとき |
+| K7 | 不採用（今は） | 効果が小さい。再検討の条件：別Issueのworktreeで`start`を実行した取違えが観測されたとき |
+| K8 | 不採用（今は） | ASCの更新の頻度が低い。再検討の条件：更新の取得物の照合漏れが観測されたとき |
+| K9 | 不採用（今は） | merge botの設定は推論のまま残り、機械で観測できる部分が小さい。再検討の条件：Draftの解除によるmergeの誤りが観測されたとき |
+| K10 | 不採用（今は） | #1969（開発基盤・CI）と重なる。再検討の条件：#1969でCIの検査を見直すとき |
+| K11 | 不採用（今は） | 効果が小さい。再検討の条件：compose project名の重複による資源の取違えが観測されたとき |
+
+効果は各PRに測れた範囲で記録した（gh呼出しの回数・手順の行数・共有fileの数等）。tokenと時間は未測定。
+
 ## K2の実装
 
 K2は`scripts/project-state-check.mjs`（開発運用のscript。npm配布の外）で実装した。判定の種類・errorとwarningの区別・使い方は[docs/PROJECT_MANAGEMENT.md「状態の照合」](../../PROJECT_MANAGEMENT.md#状態の照合)が正本である。上の表のK2の判定に、開いているIssueが`Done`（D2の逆向き）と、`In progress`で開いているPR・関連付けたbranch・worktreeの手掛かりが無いもの（warning）を加えた。依存の無い`Backlog`はwarning（`Ready`の候補）にとどめ、判断者等の待ちと並び順は推論のまま残す。
