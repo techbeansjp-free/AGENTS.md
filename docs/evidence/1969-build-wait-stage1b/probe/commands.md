@@ -86,15 +86,21 @@ docker exec $C chown -R root:root /work
 
 `ps`の`%cpu`の和から、Docker DesktopのVM・dockerのprocessと、自分の測定が起こすOSのdaemon・`kernel_task`（pid 0）を除いた値（core数）を5秒ごとに書く。
 
+中身を`$B/hostload/loop`（repositoryの外）へ書き出し、shellの終了と切り離して起こす（blockを渡したshellの終了で止まると、fileが古くなり、Linuxのgateが予算の尽きるまで待つ）。後片付けで止める。
+
 ```sh
+mkdir -p $B/hostload
+cat > $B/hostload/loop <<'LOOP'
+B=/private/var/tmp/asc-1969-s1b
 while :; do
   v=$(ps -A -o pid=,ppid=,%cpu=,comm= | awk '$1 != 0 && $0 !~ /Virtualization|com\.docker|Docker|docker|syspolicyd|amfid|XprotectService|trustd|taskgated|fseventsd|mds|mdworker|logd/ {s += $3} END {printf "%.3f", s / 100}')
   printf '%s %s\n' "$(date +%s)" "$v" > $B/hostload/load.txt.tmp && mv $B/hostload/load.txt.tmp $B/hostload/load.txt
   sleep 5
 done
+LOOP
+nohup sh $B/hostload/loop >/dev/null 2>&1 &
+echo $! > $B/hostload/pid
 ```
-
-このblockだけは`sh -eu`に渡さず、`nohup sh -c '…' >/dev/null 2>&1 &`のようにshellの終了と切り離して起こし、pidを`$B/hostload/pid`へ書く（blockを渡したshellの終了で止まると、fileが古くなり、Linuxのgateが予算の尽きるまで待つ）。後片付けで止める。
 
 ## 予備：hitの確認（計画の固定の前。反例の値は見ない）
 
@@ -118,9 +124,18 @@ docker exec $C node /work/probe/bench.mjs dryrun --plan /work/probe/plan.json --
 
 ## 測定（Linux。hostの外部の負荷の記録が動いている間に）
 
+測定の前に1回だけ、前の実行の残りを消す（反例の記録が既にあれば止まる。記録を消してやり直さない）。
+
 ```sh
 git -C $R diff --quiet $F -- docs/evidence/1969-build-wait-stage1b/probe
+docker exec $C test ! -e /work/results/linux/oracle.jsonl
 docker exec $C rm -rf /work/probe /work/results /work/runs /work/longlived && docker cp $R/docs/evidence/1969-build-wait-stage1b/probe $C:/work/probe
+```
+
+測定（例外で止まった後の再開も、このblockだけを実行する。記録は消さない。反例は記録の無い条件だけ、timingは終わっていないblockだけを実行する）。
+
+```sh
+git -C $R diff --quiet $F -- docs/evidence/1969-build-wait-stage1b/probe
 for s in oracle prep timing; do
   docker exec $C node /work/probe/bench.mjs $s --plan /work/probe/plan.json --base /work --env linux --host-load-file /hostload/load.txt
 done
@@ -129,9 +144,17 @@ docker cp $C:/work/results/linux $B/results/linux
 
 ## 測定（macOS。Linuxの後）
 
+測定の前に1回だけ（前の実行の長く使うcache・worktreeを残さない。反例の記録が既にあれば止まる）：
+
+```sh
+test ! -e $B/results/mac/oracle.jsonl
+rm -rf $B/longlived $B/runs $B/oracle $B/results/mac
+```
+
+測定（再開もこのblockだけ）：
+
 ```sh
 git -C $R diff --quiet $F -- docs/evidence/1969-build-wait-stage1b/probe
-rm -rf $B/longlived $B/runs $B/oracle $B/results/mac   # 前の実行の長く使うcache・worktreeを残さない
 P=$R/docs/evidence/1969-build-wait-stage1b/probe
 for s in oracle prep timing; do node $P/bench.mjs $s --plan $P/plan.json --base $B --env mac; done
 ```
@@ -147,7 +170,7 @@ node $P/bench.mjs summary --plan $P/plan.json --results $B/results
 台帳と集計を`README.md`の「公開した記録」のとおりrepositoryの`results/`へ写した後に実行する。
 
 ```sh
-kill $(cat $B/hostload/pid)
+kill "$(cat $B/hostload/pid)" || true
 docker rm -f asc-1969-s1b-linux
 rm -rf $B
 ```

@@ -956,11 +956,12 @@ async function timing() {
   for (const project of Object.keys(plan.projects))
     for (const cond of conds)
       if (
-        !seeded.has(`${project}-${cond}`) &&
-        fs.existsSync(path.join(base, longLivedRoot, `${project}-${cond}`))
+        condOf(cond).sccache &&
+        seeded.has(`${project}-${cond}`) !==
+          fs.existsSync(path.join(base, longLivedRoot, `${project}-${cond}`))
       )
         throw new Error(
-          `種の記録が無いのに${longLivedRoot}/${project}-${cond}が残っている。消してから測る`,
+          `種の記録と${longLivedRoot}/${project}-${cond}の有無が合わない。両方を消してから測る`,
         );
   appendJsonl("timing-runs.jsonl", {
     at: now(),
@@ -1199,10 +1200,17 @@ async function runCases(mode) {
 // 例外で止まった後の再開では、まだ記録の無い条件だけを実行する。
 async function oracle() {
   await verifyToolchain();
+  // REFは判定の対象でなく誤合格を隠す危険も無いので、例外で終わった時に限ってやり直す
+  const doneRecs = readJsonl(path.join(resultsDir, "oracle-conditions.jsonl"));
   oracleDone = new Set(
-    readJsonl(path.join(resultsDir, "oracle-conditions.jsonl")).map(
-      (r) => r.cond,
-    ),
+    doneRecs
+      .filter(
+        (r) =>
+          r.cond !== "REF" ||
+          !r.error ||
+          doneRecs.some((x) => x.cond === "REF" && !x.error),
+      )
+      .map((r) => r.cond),
   );
   await runCases("oracle");
 }
@@ -1240,6 +1248,7 @@ function summary() {
     linkerCheck: {},
     flakeRates: {},
     sccacheHits: {},
+    fdOtherFlaky: {},
   };
   for (const env of envs) {
     const d = path.join(resultsDir, env);
@@ -1300,8 +1309,10 @@ function summary() {
     const refValid =
       ref.length > 0 &&
       ref.every((r) => !r.falsePass && !r.falseFail && !r.inconclusive);
-    extra.refValid[env] = { steps: ref.length, valid: refValid };
     const stepKey = (r) => `${r.case}/${r.id}`;
+    // 再開で同じ手順の記録が重なり得るので、手順の数は（case・id）の重複を除いて数える。誤合格は全部の記録から数える。
+    const nSteps = (rs) => new Set(rs.map(stepKey)).size;
+    extra.refValid[env] = { steps: nSteps(ref), valid: refValid };
     const aSteps = new Map(
       oracleRecs.filter((r) => r.cond === "A").map((r) => [stepKey(r), r]),
     );
@@ -1311,11 +1322,11 @@ function summary() {
     )) {
       const mine = oracleRecs.filter((r) => r.cond === cond);
       const oc = oracleConds.filter((x) => x.cond === cond).at(-1);
-      if (!refValid || mine.length !== ref.length || oc?.error)
+      if (!refValid || nSteps(mine) !== nSteps(ref) || oc?.error)
         add(
           missingBy,
           cond,
-          `${env}:oracle:${mine.length}/${ref.length}${refValid ? "" : ":REF不成立"}${oc?.error ? ":error" : ""}`,
+          `${env}:oracle:${nSteps(mine)}/${nSteps(ref)}${refValid ? "" : ":REF不成立"}${oc?.error ? ":error" : ""}`,
         );
       for (const r of mine) {
         const a = aSteps.get(stepKey(r));
@@ -1376,6 +1387,10 @@ function summary() {
                 x.rep === rep &&
                 x.check === fd.name,
             );
+            if (r?.otherFlaky) {
+              const k = `${env}/${project}/${cond}`;
+              extra.fdOtherFlaky[k] = (extra.fdOtherFlaky[k] ?? 0) + 1;
+            }
             if (!r || r.unmeasurable) {
               const budgetSkip =
                 !ranBlock(project, rep, cond) || r?.unmeasurable === "budget";
@@ -1479,12 +1494,15 @@ function summary() {
           );
         if (x.status === "持続" && r.cond !== "A") {
           // 持続の不一致：Aでも同じ場面で同じtestが持続して失敗し、かつ持続の率がAより有意に高くない時だけ候補のせいにしない
-          const aKeys = persistentKeys("A", r.project, r.scene);
+          const aSc =
+            plan.scenes.find((x) => x.name === r.scene)?.baselineScene ??
+            r.scene;
+          const aKeys = persistentKeys("A", r.project, aSc);
           const mine = (x.rerun?.failures ?? []).map(
             (f) => `${f.section}\t${f.test}`,
           );
           const pc = persistentCount(r.cond, r.project, r.scene);
-          const pa = persistentCount("A", r.project, r.scene);
+          const pa = persistentCount("A", r.project, aSc);
           const higher =
             fisherGreater(pc.k, pc.n, pa.k, pa.n) < plan.decision.flakeAlpha;
           if (!mine.length || mine.some((k) => !aKeys.has(k)) || higher)
@@ -1558,10 +1576,18 @@ function summary() {
             (r) =>
               r.project === project && r.scene === scene && r.cond === cond,
           );
-        const valid = (cond, scene) =>
-          sel(cond, scene).filter(
-            (r) => !r.unmeasurable && r.gate?.gateOk && r.valid,
+        // 種のbuildが0以外で終わった（対象・条件）の長く使うcacheの場面は、時間に使わない
+        const seedBad = (cond, scene) =>
+          plan.scenes.find((x) => x.name === scene)?.longLived &&
+          readJsonl(path.join(d, "seed.jsonl")).some(
+            (x) => x.project === project && x.cond === cond && x.code !== 0,
           );
+        const valid = (cond, scene) =>
+          seedBad(cond, scene)
+            ? []
+            : sel(cond, scene).filter(
+                (r) => !r.unmeasurable && r.gate?.gateOk && r.valid,
+              );
         const aScene = s.baselineScene ?? s.name;
         const a = valid("A", aScene).map((r) => r.sec);
         for (const cond of ["A", ...cands]) {
@@ -1580,11 +1606,29 @@ function summary() {
                 ? rs.filter((r) => !r.extOk).length / rs.length
                 : 0;
             };
+            const exclN = (cn, sn) => {
+              const rs = sel(cn, sn).filter((r) => r.per);
+              return { k: rs.filter((r) => !r.extOk).length, n: rs.length };
+            };
+            const ec = exclN(cond, s.name);
+            const ea = exclN("A", aScene);
             const exclDiff = Math.abs(
               exclRate(cond, s.name) - exclRate("A", aScene),
             );
+            // 両側：どちら向きの偏りも見る。差が閾値を超え、かつFisherの検定で有意な時だけ。悪化は上書きしない。
+            const exclP =
+              2 *
+              Math.min(
+                fisherGreater(ec.k, ec.n, ea.k, ea.n),
+                fisherGreater(ea.k, ea.n, ec.k, ec.n),
+              );
             j.exclusionDiff = exclDiff;
-            if (exclDiff > rule.maxExclusionDiff) {
+            j.exclusionP = Math.min(1, exclP);
+            if (
+              exclDiff > rule.maxExclusionDiff &&
+              exclP < rule.flakeAlpha &&
+              j.status !== "悪化"
+            ) {
               j.status = "測定不能";
               j.reason = "外部の負荷による除外の率がAと違う";
             }
