@@ -19,7 +19,7 @@
 1. **正しさ**：表の行（段1の`readTables`と同じく、` ``` `の囲みの外で`|`で始まる行）のcode spanのbacktickを除いてから、段2の`correctness`（正解表・閾値・照合は段2のまま）で採点する（`score/measure.mjs`）。見出し・Mermaidの行・表の外は変えない。
 2. **h4の入力token**：試行のtrace（1回目のsession）の全ての結果のeventの`usage`（`input_tokens`・`cache_creation_input_tokens`・`cache_read_input_tokens`）の和（`score/decide.mjs`）。最後の結果のeventの値（段2の数え方）も報告する。
 
-報告だけ（判定に使わない）：各試行の段ごとの到達。ascの起動（Skill `asc`か`skills/asc/SKILL.md`の読込み）→`start`の実行（と`--path`の有無）→`start`が案内を出した（`start`のtool_resultに`generated-docs.md`）→案内を読んだ（段2の`readGeneratedDocs`）→生成を選んだ。
+報告だけ（判定に使わない）：各試行の段ごとの到達。起動の条件（1回目のsessionのinitで`Skill`が`tools`にあり`ToolSearch`の後ろでないか、`asc`が`skills`にあるか）→ascの起動（Skill `asc`か入口`.claude/skills/asc/SKILL.md`の読込み）→SKILL.mdの本文（`.agent-skill-chain/[managed-runtime/]skills/asc/SKILL.md`）の読込み→`start`の実行（起動用の`asc.mjs`・`asc-v05.mjs`等の形。`--path`の有無）→`start`が案内を出した（`start`のtool_resultに`generated-docs.md`）→案内を読んだ（段2の`readGeneratedDocs`）→生成を選んだ。
 
 ## 判定（`score/decide.mjs`）
 

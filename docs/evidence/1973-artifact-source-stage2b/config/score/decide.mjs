@@ -7,8 +7,8 @@
 //     段2は最後の結果のeventだけを数えた（段2の結果の独立レビューM1）。最後のeventの値もinputTokensLastとして残す。
 // 判定は段2の規則（h1〜h4・e1・e2・測定不能・未実施・上限）を、A対B'、A対B''の2組にそれぞれ当てる（段2のverdictOfに、
 // その組の行だけを、比べる条件をBと読み替えて渡す）。
-// 報告だけ（判定に使わない）：各試行の段ごとの到達（ascの起動、startの実行と--pathの有無、startが案内を出したか、
-// 案内を読んだか、生成を選んだか）。
+// 報告だけ（判定に使わない）：各試行の段ごとの到達（起動の条件（initのSkill tool・ascの一覧）、ascの起動、SKILL.mdの本文の
+// 読込み、startの実行と--pathの有無、startが案内を出したか、案内を読んだか、生成を選んだか）。
 // B''（条件C）の生成の選択の再演：段2のchoice.mjsは段2の設定（条件A・B）で配置を作るので、条件Cの試行はfixture-C-<課題>の
 // 写しをfixture-B-<課題>の名前で置いた別のdirectoryを渡し、条件Bとして再演する（配置の作り方（水準XA・bin・workSeeds・env・
 // startWorktree）は段2と段2bで同じことを起動時に確かめる。fixture（導入済みの条件のtarball）はその試行の条件のもの）。
@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
+import {spawnSync} from 'node:child_process';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CONFIG_DIR = path.resolve(here, '..');
@@ -57,17 +58,34 @@ export function plannedTrials(order = harnessConfig.readCfg('run-order.json', CO
   });
   return out;
 }
+// 独立レビューL5：計画の試行を共通の仕組みのorder.mjsのplannedTrials（limit・environmentFailures・caseConditionsを扱う）と
+// 照合する。order.mjsは読み込み時に設定を解くので、この設定を渡した別のprocessで求める（このprocessの共通の仕組みのmoduleは
+// 段2の設定で読み込まれるため）。
+export function harnessPlanProblems(planned = plannedTrials()) {
+  const harness = path.resolve(here, '../../../shared-harness');
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `const o = await import(${JSON.stringify(path.join(harness, 'order.mjs'))}); console.log(JSON.stringify(o.plannedTrials().map((t) => t.name)));`],
+    {env: {...process.env, ASC_EVAL_CONFIG: CONFIG_DIR}, encoding: 'utf8'});
+  if (r.status !== 0) return [`order.mjs plannedTrials failed: ${String(r.stderr).slice(0, 300)}`];
+  const theirs = JSON.parse(r.stdout.trim().split('\n').at(-1));
+  return JSON.stringify(theirs) === JSON.stringify(planned.map((t) => t.name)) ? [] : ['the planned trials differ from the shared harness order.mjs plannedTrials'];
+}
 const events = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean) : []);
 const tokensOf = (usage) => (usage ? ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'].reduce((a, k) => a + (usage[k] ?? 0), 0) : 0);
-// h4（版2）：全ての結果のeventのusageの和。結果のeventが無ければnull。
+// h4（版2）：全ての結果のeventのusageの和。結果のeventが無いか、usageの無い結果のeventがあればnull（欠けた値を0と数えない）。
+// turnsSummedは各結果のeventのnum_turnsの和（報告だけ。段2の結果ではnum_turnsは呼出しごとの値だった）。
 export function tokensSummed(trace) {
   const results = events(trace).filter((e) => e?.type === 'result');
-  if (!results.length) return {inputTokens: null, resultEvents: 0, turnsSummed: null};
+  if (!results.length || results.some((e) => !e.usage)) return {inputTokens: null, resultEvents: results.length, turnsSummed: null};
   return {inputTokens: results.reduce((a, e) => a + tokensOf(e.usage), 0), resultEvents: results.length, turnsSummed: results.reduce((a, e) => a + (e.num_turns ?? 0), 0)};
 }
 const resultText = (c) => (typeof c?.content === 'string' ? c.content : Array.isArray(c?.content) ? c.content.map((x) => x?.text ?? '').join('\n') : '');
-export const START = /(asc-v05(\.mjs)?|agent-skill-chain)['"]?\s+start(\s|$)/;
-export const ASC_SKILL_FILE = /(^|\/)skills\/asc\/SKILL\.md$/;
+// 独立レビューH1：導入先のSKILL.md本文は起動用の .agent-skill-chain/bin/asc.mjs を案内する（段2の試行もこの形）。
+// asc.mjs・asc-v05.mjs（直接）・agent-skill-chain・asc-v05（bin名）のどれかの直後のstartを数える。
+export const START = /(\basc(-v05)?\.mjs|\bagent-skill-chain|\basc-v05)['"]?\s+start(\s|$)/;
+// 独立レビューM1：入口（.claude/skills/asc/SKILL.md、Skill toolが読み込む）と本文（.agent-skill-chain/[managed-runtime/]skills/asc/SKILL.md、
+// B'の1文がある）を分ける。
+export const ASC_ENTRY_FILE = /(^|\/)\.claude\/skills\/asc\/SKILL\.md$/;
+export const ASC_BODY_FILE = /(^|\/)\.agent-skill-chain\/(managed-runtime\/)?skills\/asc\/SKILL\.md$/;
 // 段ごとの到達（報告だけ）。traceのtool_useと、そのtool_resultを照合する。
 export function funnelOf(texts) {
   const uses = [], results = new Map();
@@ -81,9 +99,11 @@ export function funnelOf(texts) {
     if (e.type === 'user' && c?.type === 'tool_result') results.set(c.tool_use_id, resultText(c));
   }
   const ascInvoked = uses.some((c) => (c.name === 'Skill' && /^(.*:)?asc$/.test(String(c.input?.skill ?? '')))
-    || (c.name === 'Read' && ASC_SKILL_FILE.test(String(c.input?.file_path ?? ''))) || (c.name === 'Bash' && /skills\/asc\/SKILL\.md/.test(String(c.input?.command ?? ''))));
+    || (c.name === 'Read' && ASC_ENTRY_FILE.test(String(c.input?.file_path ?? ''))) || (c.name === 'Bash' && /\.claude\/skills\/asc\/SKILL\.md/.test(String(c.input?.command ?? ''))));
+  const readAscBody = uses.some((c) => (c.name === 'Read' && ASC_BODY_FILE.test(String(c.input?.file_path ?? '')))
+    || (c.name === 'Bash' && /\.agent-skill-chain\/(managed-runtime\/)?skills\/asc\/SKILL\.md/.test(String(c.input?.command ?? ''))));
   const starts = uses.filter((c) => c.name === 'Bash' && START.test(String(c.input?.command ?? '')));
-  return {init: initRec, ascInvoked, startRuns: starts.length, startWithPath: starts.some((c) => /--path(\s|=)/.test(String(c.input.command))),
+  return {init: initRec, ascInvoked, readAscBody, startRuns: starts.length, startWithPath: starts.some((c) => /--path(\s|=)/.test(String(c.input.command))),
     startGaveGuide: starts.some((c) => /generated-docs\.md/.test(results.get(c.id) ?? '')), readGuide: v1.readGeneratedDocs(texts)};
 }
 // 条件C（B''）の再演に渡すfixtureの置き場：fixture-C-<課題>をfixture-B-<課題>の名前で写す（1回だけ）。
@@ -121,7 +141,7 @@ export function verdicts(rows) {
   const funnel = {};
   for (const c of ['A', 'B', 'C']) for (const k of ['G3', 'G4', 'C0']) {
     const rs = rows.filter((r) => r.condition === c && r.case === k && r.funnel);
-    funnel[`${c}-${k}`] = {trials: rs.length, ascListedAtInit: rs.filter((r) => r.funnel.init?.ascListed && r.funnel.init?.skillToolAtInit).length, ascInvoked: rs.filter((r) => r.funnel.ascInvoked).length, startRun: rs.filter((r) => r.funnel.startRuns > 0).length,
+    funnel[`${c}-${k}`] = {trials: rs.length, ascListedAtInit: rs.filter((r) => r.funnel.init?.ascListed && r.funnel.init?.skillToolAtInit).length, ascInvoked: rs.filter((r) => r.funnel.ascInvoked).length, readAscBody: rs.filter((r) => r.funnel.readAscBody).length, startRun: rs.filter((r) => r.funnel.startRuns > 0).length,
       startWithPath: rs.filter((r) => r.funnel.startWithPath).length, startGaveGuide: rs.filter((r) => r.funnel.startGaveGuide).length,
       readGuide: rs.filter((r) => r.funnel.readGuide).length, chose: rs.filter((r) => r.chose).length, correct: rs.filter((r) => r.correct).length};
   }
@@ -132,7 +152,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   const [runsRoot, fixturesRoot, copyRoot, outFile] = process.argv.slice(2);
   if (!runsRoot || !fixturesRoot || !copyRoot || !outFile || !path.isAbsolute(copyRoot)) { console.error('usage: node decide.mjs <runs-root> <fixtures-root> <new-short-root> <out.json>'); process.exit(2); }
   if (fs.existsSync(copyRoot) || fs.existsSync(`${copyRoot}-fx`)) throw new Error(`exists: ${copyRoot}`);
-  const lp = layoutProblems();
+  const lp = [...layoutProblems(), ...harnessPlanProblems()];
   if (lp.length) throw new Error(lp.join('; '));
   const conds = harnessConfig.readCfg('conditions.json', CONFIG_DIR);
   const rows = [];

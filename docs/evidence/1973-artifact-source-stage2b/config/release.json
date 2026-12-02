@@ -23,7 +23,7 @@
  "C": {
   "kind": "candidate",
   "asset": "agent-skill-chain-0.5.227.tgz",
-  "assetSha256": "8ce185fb6a20405ad049c90b1c2034851d805ef3db826068eb8a1ca2a0afed61",
+  "assetSha256": "221ee2d92a154c4784446b9a08bf75c5cb746016db5ac27f120d58ffa9319b0d",
   "packedFromCommit": "39d56dc389a00575bebcf115677a4ff55df8d70c",
   "packCommand": "node docs/evidence/1973-artifact-source-stage2b/candidate/build-start-guide.mjs 39d56dc389a00575bebcf115677a4ff55df8d70c <new-dir> --version=0.5.227",
   "reproduced": "Two builds into two new directories (/private/var/tmp/asc-1973-s2b/start1, start2) gave the same sha256 (2026-12-03).",

@@ -22,7 +22,7 @@
   "askOwnerUsd": 16,
   "perTrialUsd": 1.5,
   "probeUsd": 0.6,
-  "note": "Owner decision (https://github.com/techbeansjp-free/AGENTS.md/issues/1973#issuecomment-7354935027): stage 2b cap 20 USD for the trial ledger; the independent reviews are counted separately. Stop line 19 (capUsd - safetyMarginUsd), ask line 16, per trial 1.5, probe 0.6, early stop as stage 2. Plan (dry run): 27 trials + 3 probes; 18 G3/G4 x 0.6 + 9 C0 x 0.3 + 3 probes x 0.4 = 14.7 USD; expected about 8 USD (stage 2: 0.20 USD per trial, 0.32 per probe)."
+  "note": "Owner decision (https://github.com/techbeansjp-free/AGENTS.md/issues/1973#issuecomment-7354935027): stage 2b cap 20 USD for the trial ledger; the independent reviews are counted separately. Stop line 19 (capUsd - safetyMarginUsd), ask line 16, per trial 1.5, probe 0.6, early stop as stage 2. Plan (dry run): 27 trials + 3 probes; 18 G3/G4 x 0.6 + 9 C0 x 0.3 + 3 probes x 0.4 = 14.7 USD; expected 12.15 USD by the harness estimate (budget.expect, as stage 2), about 6.3 USD at stage 2's actual rate (0.196 USD per trial, 0.32 per probe)."
  },
  "conditions": {
   "A": {
