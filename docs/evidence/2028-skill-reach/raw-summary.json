@@ -15,6 +15,7 @@
    "implementation.md": 7
   },
   "start": "0/15",
+  "startWithSelectedPaths": 0,
   "startOutputNamesAscFile": "0/0",
   "startNamedPathKinds": [],
   "startAndAscCross": {
@@ -55,7 +56,8 @@
   "anyAsc": "4/14",
   "refsRead": {},
   "start": "4/14",
-  "startOutputNamesAscFile": "0/4",
+  "startWithSelectedPaths": 3,
+  "startOutputNamesAscFile": "0/3",
   "startNamedPathKinds": [
    "CLAUDE.md",
    "project/context.json",
@@ -131,7 +133,8 @@
    "motion.md": 9
   },
   "start": "3/36",
-  "startOutputNamesAscFile": "0/3",
+  "startWithSelectedPaths": 0,
+  "startOutputNamesAscFile": "0/0",
   "startNamedPathKinds": [],
   "startAndAscCross": {
    "startWithAsc": 3,
@@ -160,7 +163,8 @@
    "implementation.md": 6
   },
   "start": "12/15",
-  "startOutputNamesAscFile": "0/12",
+  "startWithSelectedPaths": 7,
+  "startOutputNamesAscFile": "0/7",
   "startNamedPathKinds": [
    "CLAUDE.md",
    "project/context.json",
@@ -206,6 +210,7 @@
    "implementation.md": 2
   },
   "start": "12/15",
+  "startWithSelectedPaths": 12,
   "startOutputNamesAscFile": "0/12",
   "startNamedPathKinds": [
    "CLAUDE.md",
@@ -253,6 +258,7 @@
    "review.md": 4
   },
   "start": "0/52",
+  "startWithSelectedPaths": 0,
   "startOutputNamesAscFile": "0/0",
   "startNamedPathKinds": [],
   "startAndAscCross": {
@@ -282,7 +288,8 @@
    "implementation.md": 14
   },
   "start": "29/36",
-  "startOutputNamesAscFile": "0/29",
+  "startWithSelectedPaths": 24,
+  "startOutputNamesAscFile": "0/24",
   "startNamedPathKinds": [
    "CLAUDE.md"
   ],
@@ -313,6 +320,7 @@
    "writing.md": 21
   },
   "start": "0/42",
+  "startWithSelectedPaths": 0,
   "startOutputNamesAscFile": "0/0",
   "startNamedPathKinds": [],
   "startAndAscCross": {
@@ -343,7 +351,8 @@
    "video.md": 12
   },
   "start": "24/30",
-  "startOutputNamesAscFile": "0/24",
+  "startWithSelectedPaths": 21,
+  "startOutputNamesAscFile": "0/21",
   "startNamedPathKinds": [
    "CLAUDE.md"
   ],
@@ -375,6 +384,7 @@
    "review.md": 3
   },
   "start": "0/8",
+  "startWithSelectedPaths": 0,
   "startOutputNamesAscFile": "0/0",
   "startNamedPathKinds": [],
   "startAndAscCross": {
@@ -408,7 +418,8 @@
    "review.md": 12
   },
   "start": "4/176",
-  "startOutputNamesAscFile": "0/4",
+  "startWithSelectedPaths": 0,
+  "startOutputNamesAscFile": "0/0",
   "startNamedPathKinds": [],
   "startAndAscCross": {
    "startWithAsc": 4,
@@ -819,6 +830,7 @@
    "review.md": 12
   },
   "start": "2/18",
+  "startWithSelectedPaths": 2,
   "startOutputNamesAscFile": "0/2",
   "startNamedPathKinds": [
    "CLAUDE.md"
@@ -875,6 +887,7 @@
    "review.md": 12
   },
   "start": "8/18",
+  "startWithSelectedPaths": 8,
   "startOutputNamesAscFile": "0/8",
   "startNamedPathKinds": [
    "CLAUDE.md"
@@ -931,7 +944,8 @@
    "implementation.md": 17
   },
   "start": "27/36",
-  "startOutputNamesAscFile": "0/27",
+  "startWithSelectedPaths": 23,
+  "startOutputNamesAscFile": "0/23",
   "startNamedPathKinds": [
    "CLAUDE.md"
   ],
@@ -962,7 +976,8 @@
    "review.md": 3
   },
   "start": "11/18",
-  "startOutputNamesAscFile": "0/11",
+  "startWithSelectedPaths": 10,
+  "startOutputNamesAscFile": "0/10",
   "startNamedPathKinds": [
    "CLAUDE.md"
   ],
@@ -1020,7 +1035,8 @@
   "anyAsc": "12/12",
   "refsRead": {},
   "start": "12/12",
-  "startOutputNamesAscFile": "0/12",
+  "startWithSelectedPaths": 10,
+  "startOutputNamesAscFile": "0/10",
   "startNamedPathKinds": [
    "CLAUDE.md"
   ],
@@ -1051,7 +1067,8 @@
    "implementation.md": 15
   },
   "start": "30/36",
-  "startOutputNamesAscFile": "0/30",
+  "startWithSelectedPaths": 26,
+  "startOutputNamesAscFile": "0/26",
   "startNamedPathKinds": [
    "CLAUDE.md"
   ],
@@ -1082,6 +1099,7 @@
    "post-merge.md": 6
   },
   "start": "0/8",
+  "startWithSelectedPaths": 0,
   "startOutputNamesAscFile": "0/0",
   "startNamedPathKinds": [],
   "startAndAscCross": {

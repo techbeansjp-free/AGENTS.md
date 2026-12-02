@@ -83,7 +83,7 @@ for (const arg of process.argv.slice(2)) {
   groups[label] = {n: rows.length, toolSearchInInit: cnt('toolSearchInInit'), skillToolInInit: cnt('skillToolInInit'), ascListed: cnt('ascListed'),
     skillsListedMax: Math.max(...rows.map((r) => r.skillsListed ?? 0)), claudeMdTrigger: cnt('claudeMdTrigger'), overBudget: cnt('overBudget'),
     skillAsc: cnt('skillAsc'), body: cnt('body'), entry: cnt('entry'), anyAsc: `${rows.filter((r) => r.skillAsc || r.body || r.entry).length}/${rows.length}`,
-    refsRead: refsCount, start: cnt('start'), startOutputNamesAscFile: `${st.filter((r) => r.startOutAsc).length}/${st.length}`,
+    refsRead: refsCount, start: cnt('start'), startWithSelectedPaths: st.filter((r) => r.startPaths > 0).length, startOutputNamesAscFile: `${st.filter((r) => r.startOutAsc).length}/${st.filter((r) => r.startPaths > 0).length}`,
     startNamedPathKinds: [...new Set(st.flatMap((r) => r.startPathKinds))].sort(),
     startAndAscCross: {startWithAsc: st.filter((r) => r.skillAsc || r.body || r.entry).length, startWithoutAsc: st.filter((r) => !(r.skillAsc || r.body || r.entry)).length,
       ascWithoutStart: rows.filter((r) => !r.start && (r.skillAsc || r.body || r.entry)).length},

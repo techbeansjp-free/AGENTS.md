@@ -12,9 +12,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 
 const root = path.resolve(process.argv[2] ?? '.');
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = path.dirname(fileURLToPath(import.meta.url));
 const EXTRA = [
   {branch: 'test/1973-artifact-source-stage2', commit: 'e50c1c8a9', file: 'docs/evidence/1973-artifact-source-stage2/config/results/runs.json'},
   {branch: 'test/1964-evaluator-phase2', commit: 'f3b61c54c', file: 'docs/evidence/1964-evaluator-phase2/config/results/runs.json'},
