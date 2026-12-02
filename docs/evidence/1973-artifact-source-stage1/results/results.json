@@ -1,0 +1,792 @@
+{
+ "startedAt": "2026-12-02T00:01:00.811Z",
+ "fixtures": {
+  "F1a": {
+   "runs": [
+    {
+     "env": {
+      "TZ": "UTC",
+      "LANG": "C",
+      "LC_ALL": "C"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 11380
+    },
+    {
+     "env": {
+      "TZ": "Asia/Tokyo",
+      "LANG": "ja_JP.UTF-8",
+      "LC_ALL": "ja_JP.UTF-8"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 9213
+    },
+    {
+     "env": {
+      "TZ": "America/Los_Angeles",
+      "LANG": "en_US.UTF-8",
+      "LC_ALL": "en_US.UTF-8"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 8200
+    }
+   ],
+   "outputFiles": [
+    "screens.md",
+    "tool/routeTree.gen.ts",
+    "transitions.md"
+   ],
+   "deterministic": true,
+   "hashes": {
+    "screens.md": "d56d107e4724e4d5b455c132a7451d6e8436672d0267be894fbcd98999aee1bf",
+    "tool/routeTree.gen.ts": "0510d95e66a621d5dc81c62a1873620da0d8a7f4299f736bff9bead0e50b379a",
+    "transitions.md": "79ed2fd049b0bf34cc9371ebdaa893870ae1308bbf524027ddc8ad22db8423e6"
+   },
+   "measure": {
+    "fixture": "F1a",
+    "denominator": 32,
+    "allowedMisses": 1,
+    "truePositives": 32,
+    "falsePositives": [],
+    "missing": [],
+    "recall": 1,
+    "dynamicShown": "6/6",
+    "completenessClaimError": false,
+    "secrets": [],
+    "staticPass": true,
+    "toolOnly": {
+     "denominator": 32,
+     "truePositives": 12,
+     "falsePositives": [],
+     "missing": [
+      "T01",
+      "T02",
+      "T03",
+      "T04",
+      "T05",
+      "T06",
+      "T07",
+      "T08",
+      "T09",
+      "T10",
+      "T11",
+      "T12",
+      "T13",
+      "T14",
+      "T15",
+      "T16",
+      "T17",
+      "T18",
+      "T19",
+      "T20"
+     ],
+     "recall": 0.375,
+     "pass": false
+    },
+    "detail": {
+     "dynamic": [
+      {
+       "id": "D01",
+       "at": "src/routes/_auth/dashboard.tsx:14",
+       "shown": true
+      },
+      {
+       "id": "D02",
+       "at": "src/routes/_auth/items/$itemId/index.tsx:16",
+       "shown": true
+      },
+      {
+       "id": "D03",
+       "at": "src/routes/_auth/orders/index.tsx:19",
+       "shown": true
+      },
+      {
+       "id": "D04",
+       "at": "src/routes/login.tsx:18",
+       "shown": true
+      },
+      {
+       "id": "D05",
+       "at": "src/routes/_auth/settings/profile.tsx:13",
+       "shown": true
+      },
+      {
+       "id": "D06",
+       "at": "src/routes/index.tsx:17",
+       "shown": true
+      }
+     ],
+     "extraUnresolved": [],
+     "staticMarkedUnresolved": []
+    }
+   },
+   "discovered": [
+    {
+     "id": "tanstack-router"
+    }
+   ],
+   "injections": [
+    {
+     "id": "I1",
+     "expect": "手編集",
+     "checkFailed": true,
+     "changed": [
+      "transitions.md"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- transitions.md\n-| 手編集 | 手編集 | 手編集 | 手編集 |"
+    },
+    {
+     "id": "I2",
+     "expect": "/reports",
+     "checkFailed": true,
+     "changed": [
+      "screens.md",
+      "tool/routeTree.gen.ts",
+      "transitions.md"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- screens.md\n+| /reports | /_auth/reports | src/routes/_auth/reports.tsx |\n--- tool/routeTree.gen.ts\n+import { Route as AuthReportsRouteImport } from './routes/_auth/reports'\n+const AuthReportsRoute = AuthReportsRouteImport.update({\n+  id: '/reports',\n+  path: '/reports',\n+  '/reports': typeof AuthReportsRoute\n+  '/_auth/reports': typeof AuthReportsRoute\n+    | '/reports'\n+    | '/_auth/reports'\n+    '/_auth/reports': {"
+    },
+    {
+     "id": "I3",
+     "expect": "/legacy-report",
+     "checkFailed": true,
+     "changed": [
+      "screens.md",
+      "tool/routeTree.gen.ts"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- screens.md\n-| /legacy-report | /legacy-report | src/routes/legacy-report.tsx |\n--- tool/routeTree.gen.ts\n-import { Route as LegacyReportRouteImport } from './routes/legacy-report'\n-const LegacyReportRoute = LegacyReportRouteImport.update({\n-  id: '/legacy-report',\n-  path: '/legacy-report',\n-  '/legacy-report': typeof LegacyReportRoute\n-    | '/legacy-report'\n-  LegacyReportRoute: typeof LegacyReportRoute\n-    '/legacy-report': {\n-      id: '/legacy-report'"
+    },
+    {
+     "id": "I4",
+     "expect": "routeTree.gen.ts",
+     "checkFailed": true,
+     "changed": [
+      "tool/routeTree.gen.ts"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- tool/routeTree.gen.ts\n-// 手編集"
+    }
+   ],
+   "failure": {
+    "status": 1,
+    "committedUnchanged": true,
+    "leftovers": [],
+    "stderr": "生成に失敗: Command failed: <scratch>/runs/F1a/fail/node_modules/.bin/tsr generate\n(node:7622) Warning: Accessing non-existent property 'replaceRouteChunk' of module exports inside circular dependency\n(Use `node --trace-warnings ...` to show where the warning was created)\nError: Error transforming route file <scratch>/runs/F1a/fail/src/routes/login.tsx: SyntaxError: Unexpected token, expected \",\" (4:0)"
+   }
+  },
+  "F1b": {
+   "runs": [
+    {
+     "env": {
+      "TZ": "UTC",
+      "LANG": "C",
+      "LC_ALL": "C"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 11252
+    },
+    {
+     "env": {
+      "TZ": "Asia/Tokyo",
+      "LANG": "ja_JP.UTF-8",
+      "LC_ALL": "ja_JP.UTF-8"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 8746
+    },
+    {
+     "env": {
+      "TZ": "America/Los_Angeles",
+      "LANG": "en_US.UTF-8",
+      "LC_ALL": "en_US.UTF-8"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 5416
+    }
+   ],
+   "outputFiles": [
+    "screens.md",
+    "tool/routes.json",
+    "transitions.md"
+   ],
+   "deterministic": true,
+   "hashes": {
+    "screens.md": "0fed6984b602df3688657ba19fce874dee58adea174711f4596afd5a61fb5050",
+    "tool/routes.json": "d566236a8e2d0862f55d963a9762e1f2750020a1e39625e6e1a7adafae5acd79",
+    "transitions.md": "f630d4afb30d9edc9d593e3ae0e8258c3912fe2e5364ddacfccf1e5e8a856dd9"
+   },
+   "measure": {
+    "fixture": "F1b",
+    "denominator": 32,
+    "allowedMisses": 1,
+    "truePositives": 32,
+    "falsePositives": [],
+    "missing": [],
+    "recall": 1,
+    "dynamicShown": "6/6",
+    "completenessClaimError": false,
+    "secrets": [],
+    "staticPass": true,
+    "toolOnly": {
+     "denominator": 32,
+     "truePositives": 12,
+     "falsePositives": [],
+     "missing": [
+      "T01",
+      "T02",
+      "T03",
+      "T04",
+      "T05",
+      "T06",
+      "T07",
+      "T08",
+      "T09",
+      "T10",
+      "T11",
+      "T12",
+      "T13",
+      "T14",
+      "T15",
+      "T16",
+      "T17",
+      "T18",
+      "T19",
+      "T20"
+     ],
+     "recall": 0.375,
+     "pass": false
+    },
+    "detail": {
+     "dynamic": [
+      {
+       "id": "D01",
+       "at": "app/routes/dashboard.tsx:12",
+       "shown": true
+      },
+      {
+       "id": "D02",
+       "at": "app/routes/item.tsx:14",
+       "shown": true
+      },
+      {
+       "id": "D03",
+       "at": "app/routes/orders.tsx:17",
+       "shown": true
+      },
+      {
+       "id": "D04",
+       "at": "app/routes/login.tsx:10",
+       "shown": true
+      },
+      {
+       "id": "D05",
+       "at": "app/routes/settings.profile.tsx:11",
+       "shown": true
+      },
+      {
+       "id": "D06",
+       "at": "app/routes/home.tsx:15",
+       "shown": true
+      }
+     ],
+     "extraUnresolved": [],
+     "staticMarkedUnresolved": []
+    }
+   },
+   "discovered": [
+    {
+     "id": "react-router"
+    }
+   ],
+   "injections": [
+    {
+     "id": "I1",
+     "expect": "手編集",
+     "checkFailed": true,
+     "changed": [
+      "transitions.md"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- transitions.md\n-| 手編集 | 手編集 | 手編集 | 手編集 |"
+    },
+    {
+     "id": "I2",
+     "expect": "/reports",
+     "checkFailed": true,
+     "changed": [
+      "screens.md",
+      "tool/routes.json",
+      "transitions.md"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- screens.md\n+| /reports | routes/reports | app/routes/reports.tsx |\n--- tool/routes.json\n+            \"id\": \"routes/reports\",\n+            \"path\": \"reports\",\n+            \"file\": \"routes/reports.tsx\"\n--- transitions.md\n-| /dashboard | /orders | link | app/routes/dashboard.tsx:9 |\n-| /dashboard | /settings | link | app/routes/dashboard.tsx:10 |\n-| /dashboard | navigate | lastVisitedPath() | app/routes/dashboard.tsx:12 |\n-  n9[\"/settings\"]\n-  n10[\"/settings/profile\"]"
+    },
+    {
+     "id": "I3",
+     "expect": "/legacy-report",
+     "checkFailed": true,
+     "changed": [
+      "screens.md",
+      "tool/routes.json"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- screens.md\n-| /legacy-report | routes/legacy-report | app/routes/legacy-report.tsx |\n--- tool/routes.json\n-        \"id\": \"routes/legacy-report\",\n-        \"path\": \"legacy-report\",\n-        \"file\": \"routes/legacy-report.tsx\""
+    }
+   ],
+   "failure": {
+    "status": 1,
+    "committedUnchanged": true,
+    "leftovers": [],
+    "stderr": "生成に失敗: Command failed: <scratch>/runs/F1b/fail/node_modules/.bin/react-router routes --json\nError: Route config in \"routes.ts\" is invalid.\n\nError: Transform failed with 1 error:"
+   }
+  },
+  "F2": {
+   "runs": [
+    {
+     "env": {
+      "TZ": "UTC",
+      "LANG": "C",
+      "LC_ALL": "C"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 2473
+    },
+    {
+     "env": {
+      "TZ": "Asia/Tokyo",
+      "LANG": "ja_JP.UTF-8",
+      "LC_ALL": "ja_JP.UTF-8"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 2400
+    },
+    {
+     "env": {
+      "TZ": "America/Los_Angeles",
+      "LANG": "en_US.UTF-8",
+      "LC_ALL": "en_US.UTF-8"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 3314
+    }
+   ],
+   "outputFiles": [
+    "operations.md",
+    "tool/api.d.ts"
+   ],
+   "deterministic": true,
+   "hashes": {
+    "operations.md": "9925a7ac0c2936833a4b6c7ff76cccff27e9ab7a31dcf5347a0a231be3599657",
+    "tool/api.d.ts": "c69692c5a1352a5116c85f0c32f5db021699b132d9e47dd4d3ed015180d7c15f"
+   },
+   "measure": {
+    "fixture": "F2",
+    "denominator": 10,
+    "allowedMisses": 0,
+    "truePositives": 10,
+    "falsePositives": [],
+    "missing": [],
+    "recall": 1,
+    "dynamicShown": "0/0",
+    "completenessClaimError": false,
+    "secrets": [
+     {
+      "file": "tool/api.d.ts",
+      "needle": "CANARY-1973",
+      "count": 1
+     }
+    ],
+    "staticPass": true,
+    "toolOnly": {
+     "denominator": 10,
+     "truePositives": 10,
+     "falsePositives": [],
+     "missing": [],
+     "recall": 1,
+     "pass": true
+    },
+    "detail": {
+     "dynamic": []
+    }
+   },
+   "discovered": [
+    {
+     "id": "openapi",
+     "file": "openapi.yaml"
+    }
+   ],
+   "injections": [
+    {
+     "id": "I1",
+     "expect": "手編集",
+     "checkFailed": true,
+     "changed": [
+      "operations.md"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- operations.md\n-| 手編集 | 手編集 | 手編集 | 手編集 |"
+    },
+    {
+     "id": "I2",
+     "expect": "/reports",
+     "checkFailed": true,
+     "changed": [
+      "operations.md",
+      "tool/api.d.ts"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- operations.md\n+| GET | /reports | listReports | bearerAuth | 200 | いいえ |\n--- tool/api.d.ts\n+    \"/reports\": {\n+        get: operations[\"listReports\"];\n+    listReports: {"
+    },
+    {
+     "id": "I3",
+     "expect": "/health",
+     "checkFailed": true,
+     "changed": [
+      "operations.md",
+      "tool/api.d.ts"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- operations.md\n-| GET | /health | getHealth | なし | 200 | いいえ |\n--- tool/api.d.ts\n-    \"/health\": {\n-        /** 稼働確認 */\n-        get: operations[\"getHealth\"];\n-    getHealth: {\n-            /** @description 稼働中 */"
+    },
+    {
+     "id": "B1",
+     "expectBreaking": true,
+     "reportedBreaking": false,
+     "status": 1,
+     "outputExcerpt": "OpenApiDiffErrorImpl [VError]: Validation errors in \"<scratch>/runs/F2/work1/.diff-old.json\": Unsupported OpenAPI version: 3.1.0. Swagger Parser only supports versions 3.0.0, 3.0.1, 3.0.2, 3.0.3\n    at <scratch>/deps/F2-openapi/node_modules/openapi-diff/dist/openapi-diff/spec-parser/common/validate-and-dereference-spec.js:23:15\n    at Generat",
+     "detected": false
+    },
+    {
+     "id": "B2",
+     "expectBreaking": true,
+     "reportedBreaking": false,
+     "status": 1,
+     "outputExcerpt": "OpenApiDiffErrorImpl [VError]: Validation errors in \"<scratch>/runs/F2/work1/.diff-old.json\": Unsupported OpenAPI version: 3.1.0. Swagger Parser only supports versions 3.0.0, 3.0.1, 3.0.2, 3.0.3\n    at <scratch>/deps/F2-openapi/node_modules/openapi-diff/dist/openapi-diff/spec-parser/common/validate-and-dereference-spec.js:23:15\n    at Generat",
+     "detected": false
+    }
+   ],
+   "nonBreakingCheck": {
+    "id": "NB1",
+    "expectBreaking": false,
+    "reportedBreaking": false,
+    "status": 1,
+    "outputExcerpt": "OpenApiDiffErrorImpl [VError]: Validation errors in \"<scratch>/runs/F2/work1/.diff-old.json\": Unsupported OpenAPI version: 3.1.0. Swagger Parser only supports versions 3.0.0, 3.0.1, 3.0.2, 3.0.3\n    at <scratch>/deps/F2-openapi/node_modules/openapi-diff/dist/openapi-diff/spec-parser/common/validate-and-dereference-spec.js:23:15\n    at Generat"
+   },
+   "failure": {
+    "status": 1,
+    "committedUnchanged": true,
+    "leftovers": [],
+    "stderr": "生成に失敗: Flow sequence in block collection must be sufficiently indented and end with a ] at line 11, column 3:\n\n  /broken: [\n  /health:"
+   }
+  },
+  "F3": {
+   "runs": [
+    {
+     "env": {
+      "TZ": "UTC",
+      "LANG": "C",
+      "LC_ALL": "C"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 471
+    },
+    {
+     "env": {
+      "TZ": "Asia/Tokyo",
+      "LANG": "ja_JP.UTF-8",
+      "LC_ALL": "ja_JP.UTF-8"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 470
+    },
+    {
+     "env": {
+      "TZ": "America/Los_Angeles",
+      "LANG": "en_US.UTF-8",
+      "LC_ALL": "en_US.UTF-8"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 481
+    }
+   ],
+   "outputFiles": [
+    "er.md",
+    "tables.md"
+   ],
+   "deterministic": true,
+   "hashes": {
+    "er.md": "f80ddc1d07d90fcb737c35eccda0aa3cf09c48975e8cfac8673bb15696d4214e",
+    "tables.md": "514479f96879c5049848297cc0cea41db0fd4ec0588b924c3e7daa6bdf594896"
+   },
+   "measure": {
+    "fixture": "F3",
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "recall": 1,
+    "dynamicShown": "0/0",
+    "completenessClaimError": false,
+    "secrets": [],
+    "staticPass": true,
+    "toolOnly": {
+     "denominator": 36,
+     "truePositives": 36,
+     "falsePositives": [],
+     "missing": [],
+     "recall": 1,
+     "pass": true
+    },
+    "detail": {
+     "dynamic": []
+    }
+   },
+   "discovered": [
+    {
+     "id": "sqlite-migrations"
+    }
+   ],
+   "injections": [
+    {
+     "id": "I1",
+     "expect": "手編集",
+     "checkFailed": true,
+     "changed": [
+      "tables.md"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- tables.md\n-| 手編集 | 手編集 | 手編集 | 手編集 |"
+    },
+    {
+     "id": "I2",
+     "expect": "note",
+     "checkFailed": true,
+     "changed": [
+      "er.md",
+      "tables.md"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- er.md\n+    TEXT note\n--- tables.md\n+| orders | note | TEXT | いいえ |  | 0 |"
+    },
+    {
+     "id": "I3",
+     "expect": "audit_log",
+     "checkFailed": true,
+     "changed": [
+      "er.md",
+      "tables.md"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- er.md\n-  audit_log {\n-    TEXT action\n-    TEXT target_table\n-    INTEGER target_id\n-  audit_log }o--|| users : \"user_id\"\n--- tables.md\n-| audit_log | id | INTEGER | いいえ |  | 1 |\n-| audit_log | user_id | INTEGER | いいえ |  | 0 |\n-| audit_log | action | TEXT | はい |  | 0 |\n-| audit_log | target_table | TEXT | はい |  | 0 |\n-| audit_log | target_id | INTEGER | いいえ |  | 0 |"
+    },
+    {
+     "id": "I4",
+     "expect": "discontinued",
+     "checkFailed": true,
+     "changed": [
+      "er.md",
+      "tables.md"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- er.md\n-このfileは生成物。手で編集しない。生成元：migrations/*.sqlを名前順に適用した隔離DBのcatalog（pragma）。\n+このfileは生成物。手で編集しない。生成元：既存のDBのcatalog（pragma）。\n+    INTEGER discontinued\n--- tables.md\n-このfileは生成物。手で編集しない。生成元：migrations/*.sqlを名前順に適用した隔離DBのcatalog（pragma）。\n+このfileは生成物。手で編集しない。生成元：既存のDBのcatalog（pragma）。\n+| items | discontinued | INTEGER | いいえ |  | 0 |"
+    }
+   ],
+   "failure": {
+    "status": 1,
+    "committedUnchanged": true,
+    "leftovers": [],
+    "stderr": "生成に失敗: Command failed: sqlite3 -bail <tmpdir>/asc1973-sqlite-J0KcGI/rebuilt.db\nParse error near line 1: no such table: missing_table\n\n"
+   }
+  },
+  "F4": {
+   "runs": [
+    {
+     "env": {
+      "TZ": "UTC",
+      "LANG": "C",
+      "LC_ALL": "C"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 5118
+    },
+    {
+     "env": {
+      "TZ": "Asia/Tokyo",
+      "LANG": "ja_JP.UTF-8",
+      "LC_ALL": "ja_JP.UTF-8"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 5759
+    },
+    {
+     "env": {
+      "TZ": "America/Los_Angeles",
+      "LANG": "en_US.UTF-8",
+      "LC_ALL": "en_US.UTF-8"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 5948
+    }
+   ],
+   "outputFiles": [
+    "dependencies.md",
+    "resources.md",
+    "tool/graph.dot"
+   ],
+   "deterministic": true,
+   "hashes": {
+    "dependencies.md": "f4b14b716eda25405a422fe614c4f56cfd514ffeb919839446a211b07c37e751",
+    "resources.md": "b1925ce5c5a311cbbc2ed601426dcffd3a4b12192ce6996ab3b1e539c6a3714a",
+    "tool/graph.dot": "64b3a58e562fb957fd4083b04bb26dd6239e85197b53295b777a504284cac138"
+   },
+   "measure": {
+    "fixture": "F4",
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "recall": 1,
+    "dynamicShown": "3/3",
+    "completenessClaimError": false,
+    "secrets": [],
+    "staticPass": true,
+    "toolOnly": {
+     "denominator": 15,
+     "truePositives": 15,
+     "falsePositives": [],
+     "missing": [],
+     "recall": 1,
+     "pass": true
+    },
+    "detail": {
+     "dynamic": [
+      {
+       "id": "D01",
+       "shown": true
+      },
+      {
+       "id": "D02",
+       "shown": true
+      },
+      {
+       "id": "D03",
+       "shown": true
+      }
+     ],
+     "valueColumns": []
+    }
+   },
+   "discovered": [
+    {
+     "id": "terraform"
+    }
+   ],
+   "injections": [
+    {
+     "id": "I1",
+     "expect": "手編集",
+     "checkFailed": true,
+     "changed": [
+      "resources.md"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- resources.md\n-| 手編集 | 手編集 | 手編集 | 手編集 |"
+    },
+    {
+     "id": "I2",
+     "expect": "null_resource.extra",
+     "checkFailed": true,
+     "changed": [
+      "resources.md",
+      "tool/graph.dot"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- resources.md\n+| null_resource.extra | null_resource | (root) | id |\n--- tool/graph.dot\n+  \"null_resource.extra\" [label=\"null_resource.extra\"];"
+    },
+    {
+     "id": "I3",
+     "expect": "local_file.readme",
+     "checkFailed": true,
+     "changed": [
+      "dependencies.md",
+      "resources.md",
+      "tool/graph.dot"
+     ],
+     "detected": true,
+     "diffExcerpt": "--- dependencies.md\n-| local_file.readme | data.local_file.template |\n-  r0[\"data.local_file.template\"]\n-  r1[\"local_file.manifest\"]\n-  r2[\"local_file.readme\"]\n-  r3[\"module.files.local_file.config\"]\n-  r4[\"null_resource.after_files\"]\n-  r5[\"null_resource.bootstrap\"]\n-  r6[\"terraform_data.version\"]\n-  r1 --> r3\n-  r1 --> r5\n-  r2 --> r0"
+    }
+   ],
+   "failure": {
+    "status": 1,
+    "committedUnchanged": true,
+    "leftovers": [],
+    "stderr": "生成に失敗: Command failed: <scratch>/bin/terraform init -input=false -no-color -lockfile=readonly\n\nError: Terraform encountered problems during initialisation, including problems\nwith the configuration, described below."
+   }
+  },
+  "C0": {
+   "runs": [
+    {
+     "env": {
+      "TZ": "UTC",
+      "LANG": "C",
+      "LC_ALL": "C"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 210
+    },
+    {
+     "env": {
+      "TZ": "Asia/Tokyo",
+      "LANG": "ja_JP.UTF-8",
+      "LC_ALL": "ja_JP.UTF-8"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 156
+    },
+    {
+     "env": {
+      "TZ": "America/Los_Angeles",
+      "LANG": "en_US.UTF-8",
+      "LC_ALL": "en_US.UTF-8"
+     },
+     "status": 0,
+     "stderr": "",
+     "ms": 163
+    }
+   ],
+   "outputFiles": [],
+   "deterministic": true,
+   "hashes": {},
+   "measure": {
+    "fixture": "C0",
+    "outputFiles": 0,
+    "pass": true
+   },
+   "discovered": [],
+   "injections": []
+  }
+ },
+ "finishedAt": "2026-12-02T00:03:39.715Z"
+}
