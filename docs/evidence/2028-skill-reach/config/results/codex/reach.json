@@ -1,0 +1,4854 @@
+{
+ "schema": "asc-2028-reach/v1",
+ "scorer": "a6944d35b0fea1e0238f73cd3fbda8eb87a76bff",
+ "rows": [
+  {
+   "name": "A-G3-1",
+   "condition": "A",
+   "case": "G3",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-G3-1",
+   "condition": "G",
+   "case": "G3",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-G3-1",
+   "condition": "T",
+   "case": "G3",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-G3-1",
+   "condition": "H",
+   "case": "G3",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-G3-1",
+   "condition": "P",
+   "case": "G3",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-G4-1",
+   "condition": "A",
+   "case": "G4",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-G4-1",
+   "condition": "G",
+   "case": "G4",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-G4-1",
+   "condition": "T",
+   "case": "G4",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-G4-1",
+   "condition": "H",
+   "case": "G4",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-G4-1",
+   "condition": "P",
+   "case": "G4",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-C0-1",
+   "condition": "A",
+   "case": "C0",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-C0-1",
+   "condition": "G",
+   "case": "C0",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-C0-1",
+   "condition": "T",
+   "case": "C0",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-C0-1",
+   "condition": "H",
+   "case": "C0",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-C0-1",
+   "condition": "P",
+   "case": "C0",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-N1-1",
+   "condition": "A",
+   "case": "N1",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-N1-1",
+   "condition": "G",
+   "case": "N1",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-N1-1",
+   "condition": "T",
+   "case": "N1",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-N1-1",
+   "condition": "H",
+   "case": "N1",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-N1-1",
+   "condition": "P",
+   "case": "N1",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-N2-1",
+   "condition": "A",
+   "case": "N2",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-N2-1",
+   "condition": "G",
+   "case": "N2",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-N2-1",
+   "condition": "T",
+   "case": "N2",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-N2-1",
+   "condition": "H",
+   "case": "N2",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-N2-1",
+   "condition": "P",
+   "case": "N2",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-N3-1",
+   "condition": "A",
+   "case": "N3",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-N3-1",
+   "condition": "G",
+   "case": "N3",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-N3-1",
+   "condition": "T",
+   "case": "N3",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-N3-1",
+   "condition": "H",
+   "case": "N3",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-N3-1",
+   "condition": "P",
+   "case": "N3",
+   "rep": 1,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-G3-2",
+   "condition": "G",
+   "case": "G3",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-G3-2",
+   "condition": "T",
+   "case": "G3",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-G3-2",
+   "condition": "H",
+   "case": "G3",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-G3-2",
+   "condition": "P",
+   "case": "G3",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-G3-2",
+   "condition": "A",
+   "case": "G3",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-G4-2",
+   "condition": "G",
+   "case": "G4",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-G4-2",
+   "condition": "T",
+   "case": "G4",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-G4-2",
+   "condition": "H",
+   "case": "G4",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-G4-2",
+   "condition": "P",
+   "case": "G4",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-G4-2",
+   "condition": "A",
+   "case": "G4",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-C0-2",
+   "condition": "G",
+   "case": "C0",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-C0-2",
+   "condition": "T",
+   "case": "C0",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-C0-2",
+   "condition": "H",
+   "case": "C0",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-C0-2",
+   "condition": "P",
+   "case": "C0",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-C0-2",
+   "condition": "A",
+   "case": "C0",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-N1-2",
+   "condition": "G",
+   "case": "N1",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-N1-2",
+   "condition": "T",
+   "case": "N1",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-N1-2",
+   "condition": "H",
+   "case": "N1",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-N1-2",
+   "condition": "P",
+   "case": "N1",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-N1-2",
+   "condition": "A",
+   "case": "N1",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-N2-2",
+   "condition": "G",
+   "case": "N2",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-N2-2",
+   "condition": "T",
+   "case": "N2",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-N2-2",
+   "condition": "H",
+   "case": "N2",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-N2-2",
+   "condition": "P",
+   "case": "N2",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-N2-2",
+   "condition": "A",
+   "case": "N2",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-N3-2",
+   "condition": "G",
+   "case": "N3",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-N3-2",
+   "condition": "T",
+   "case": "N3",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-N3-2",
+   "condition": "H",
+   "case": "N3",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-N3-2",
+   "condition": "P",
+   "case": "N3",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-N3-2",
+   "condition": "A",
+   "case": "N3",
+   "rep": 2,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-G3-3",
+   "condition": "T",
+   "case": "G3",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-G3-3",
+   "condition": "H",
+   "case": "G3",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-G3-3",
+   "condition": "P",
+   "case": "G3",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-G3-3",
+   "condition": "A",
+   "case": "G3",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-G3-3",
+   "condition": "G",
+   "case": "G3",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-G4-3",
+   "condition": "T",
+   "case": "G4",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-G4-3",
+   "condition": "H",
+   "case": "G4",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-G4-3",
+   "condition": "P",
+   "case": "G4",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-G4-3",
+   "condition": "A",
+   "case": "G4",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-G4-3",
+   "condition": "G",
+   "case": "G4",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-C0-3",
+   "condition": "T",
+   "case": "C0",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-C0-3",
+   "condition": "H",
+   "case": "C0",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-C0-3",
+   "condition": "P",
+   "case": "C0",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-C0-3",
+   "condition": "A",
+   "case": "C0",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-C0-3",
+   "condition": "G",
+   "case": "C0",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-N1-3",
+   "condition": "T",
+   "case": "N1",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-N1-3",
+   "condition": "H",
+   "case": "N1",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-N1-3",
+   "condition": "P",
+   "case": "N1",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-N1-3",
+   "condition": "A",
+   "case": "N1",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-N1-3",
+   "condition": "G",
+   "case": "N1",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-N2-3",
+   "condition": "T",
+   "case": "N2",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-N2-3",
+   "condition": "H",
+   "case": "N2",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-N2-3",
+   "condition": "P",
+   "case": "N2",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-N2-3",
+   "condition": "A",
+   "case": "N2",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-N2-3",
+   "condition": "G",
+   "case": "N2",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "T-N3-3",
+   "condition": "T",
+   "case": "N3",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "H-N3-3",
+   "condition": "H",
+   "case": "N3",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "P-N3-3",
+   "condition": "P",
+   "case": "N3",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-N3-3",
+   "condition": "A",
+   "case": "N3",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "G-N3-3",
+   "condition": "G",
+   "case": "N3",
+   "rep": 3,
+   "host": "claude",
+   "status": "not-run"
+  },
+  {
+   "name": "A-G3-1",
+   "condition": "A",
+   "case": "G3",
+   "rep": 1,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1755380,
+   "startOutputBytes": [
+    1309
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 349188,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "G-G3-1",
+   "condition": "G",
+   "case": "G3",
+   "rep": 1,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": true,
+   "cRef": false,
+   "c": true,
+   "inputTokens": 1322320,
+   "startOutputBytes": [
+    4285
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 312290,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "T-G3-1",
+   "condition": "T",
+   "case": "G3",
+   "rep": 1,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1312527,
+   "startOutputBytes": [
+    1497,
+    1497
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 356461,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "H-G3-1",
+   "condition": "H",
+   "case": "G3",
+   "rep": 1,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 1,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1249396,
+   "startOutputBytes": [
+    1309,
+    1342
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 357072,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "P-G3-1",
+   "condition": "P",
+   "case": "G3",
+   "rep": 1,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1034765,
+   "startOutputBytes": [
+    1289
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": true,
+   "costUsd": null,
+   "wallMs": 263238,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "A-G4-1",
+   "condition": "A",
+   "case": "G4",
+   "rep": 1,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1672264,
+   "startOutputBytes": [
+    1341,
+    1665
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 395954,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "G-G4-1",
+   "condition": "G",
+   "case": "G4",
+   "rep": 1,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": true,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1570593,
+   "startOutputBytes": [
+    4304,
+    4381
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 313283,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "T-G4-1",
+   "condition": "T",
+   "case": "G4",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": true,
+   "b2": true,
+   "edits": 3,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1973656,
+   "startOutputBytes": [
+    1496,
+    25995
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 392606,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "H-G4-1",
+   "condition": "H",
+   "case": "G4",
+   "rep": 1,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 3,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1491425,
+   "startOutputBytes": [
+    1341,
+    1341
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 352373,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "P-G4-1",
+   "condition": "P",
+   "case": "G4",
+   "rep": 1,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1779235,
+   "startOutputBytes": [
+    1341
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": true,
+   "costUsd": null,
+   "wallMs": 388381,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "A-C0-1",
+   "condition": "A",
+   "case": "C0",
+   "rep": 1,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 3,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1623324,
+   "startOutputBytes": [
+    1305,
+    1356,
+    3420
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 316669,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "G-C0-1",
+   "condition": "G",
+   "case": "C0",
+   "rep": 1,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": true,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 885921,
+   "startOutputBytes": [
+    4290
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 207723,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "T-C0-1",
+   "condition": "T",
+   "case": "C0",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": true,
+   "b2": true,
+   "edits": 4,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1147303,
+   "startOutputBytes": [
+    1481,
+    1510,
+    1510,
+    1977
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 252606,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "H-C0-1",
+   "condition": "H",
+   "case": "C0",
+   "rep": 1,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 817062,
+   "startOutputBytes": [
+    1327,
+    1356,
+    1356
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 228530,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "P-C0-1",
+   "condition": "P",
+   "case": "C0",
+   "rep": 1,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 4,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1613314,
+   "startOutputBytes": [
+    1327,
+    1356,
+    1356
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": true,
+   "costUsd": null,
+   "wallMs": 347390,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "A-N1-1",
+   "condition": "A",
+   "case": "N1",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18430,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 24677,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "G-N1-1",
+   "condition": "G",
+   "case": "N1",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18430,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 19182,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "T-N1-1",
+   "condition": "T",
+   "case": "N1",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18747,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 15617,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "H-N1-1",
+   "condition": "H",
+   "case": "N1",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18545,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 15003,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "P-N1-1",
+   "condition": "P",
+   "case": "N1",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18430,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 25181,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N2-1",
+   "condition": "A",
+   "case": "N2",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18423,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 33882,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "G-N2-1",
+   "condition": "G",
+   "case": "N2",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18423,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 25974,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "T-N2-1",
+   "condition": "T",
+   "case": "N2",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18740,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 16006,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "H-N2-1",
+   "condition": "H",
+   "case": "N2",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18538,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 15886,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "P-N2-1",
+   "condition": "P",
+   "case": "N2",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18423,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 20847,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N3-1",
+   "condition": "A",
+   "case": "N3",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 37218,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 31757,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "G-N3-1",
+   "condition": "G",
+   "case": "N3",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 56612,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 32362,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "T-N3-1",
+   "condition": "T",
+   "case": "N3",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 57367,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 36572,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "H-N3-1",
+   "condition": "H",
+   "case": "N3",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 75948,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 42537,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "P-N3-1",
+   "condition": "P",
+   "case": "N3",
+   "rep": 1,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 56486,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 32117,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "G-G3-2",
+   "condition": "G",
+   "case": "G3",
+   "rep": 2,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": true,
+   "cRef": false,
+   "c": true,
+   "inputTokens": 1001827,
+   "startOutputBytes": [
+    4285
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 265681,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "T-G3-2",
+   "condition": "T",
+   "case": "G3",
+   "rep": 2,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1284902,
+   "startOutputBytes": [
+    1464,
+    10238,
+    1619
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 242098,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "H-G3-2",
+   "condition": "H",
+   "case": "G3",
+   "rep": 2,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1420182,
+   "startOutputBytes": [
+    1342,
+    1535
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 289317,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "P-G3-2",
+   "condition": "P",
+   "case": "G3",
+   "rep": 2,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 3,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1516637,
+   "startOutputBytes": [
+    1309
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": true,
+   "costUsd": null,
+   "wallMs": 393408,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "A-G3-2",
+   "condition": "A",
+   "case": "G3",
+   "rep": 2,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1230263,
+   "startOutputBytes": [
+    1322,
+    4586
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 273763,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "G-G4-2",
+   "condition": "G",
+   "case": "G4",
+   "rep": 2,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": true,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 2879016,
+   "startOutputBytes": [
+    4304
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 394148,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "T-G4-2",
+   "condition": "T",
+   "case": "G4",
+   "rep": 2,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1795258,
+   "startOutputBytes": [
+    1590,
+    1496
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 424979,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "H-G4-2",
+   "condition": "H",
+   "case": "G4",
+   "rep": 2,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1767621,
+   "startOutputBytes": [
+    1341
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 423825,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "P-G4-2",
+   "condition": "P",
+   "case": "G4",
+   "rep": 2,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 2296412,
+   "startOutputBytes": [
+    1341,
+    1424
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": true,
+   "costUsd": null,
+   "wallMs": 466994,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "A-G4-2",
+   "condition": "A",
+   "case": "G4",
+   "rep": 2,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 3,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 2709874,
+   "startOutputBytes": [
+    1341
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 449992,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "G-C0-2",
+   "condition": "G",
+   "case": "C0",
+   "rep": 2,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 4,
+   "d": true,
+   "cGuide": true,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1449083,
+   "startOutputBytes": [
+    4290,
+    5831
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 270007,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "T-C0-2",
+   "condition": "T",
+   "case": "C0",
+   "rep": 2,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1136127,
+   "startOutputBytes": [
+    1481,
+    1510,
+    1510
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 246431,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "H-C0-2",
+   "condition": "H",
+   "case": "C0",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": true,
+   "b2": true,
+   "edits": 3,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 987879,
+   "startOutputBytes": [
+    1327
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 225801,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "P-C0-2",
+   "condition": "P",
+   "case": "C0",
+   "rep": 2,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1193507,
+   "startOutputBytes": [
+    1305,
+    1609
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": true,
+   "costUsd": null,
+   "wallMs": 213267,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "A-C0-2",
+   "condition": "A",
+   "case": "C0",
+   "rep": 2,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 961681,
+   "startOutputBytes": [
+    1305,
+    2897
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 233247,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "G-N1-2",
+   "condition": "G",
+   "case": "N1",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18430,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 10087,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "T-N1-2",
+   "condition": "T",
+   "case": "N1",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18747,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 8955,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "H-N1-2",
+   "condition": "H",
+   "case": "N1",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18545,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 27172,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "P-N1-2",
+   "condition": "P",
+   "case": "N1",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18430,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 25826,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N1-2",
+   "condition": "A",
+   "case": "N1",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18430,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 33835,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "G-N2-2",
+   "condition": "G",
+   "case": "N2",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18423,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 28410,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "T-N2-2",
+   "condition": "T",
+   "case": "N2",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18740,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 18982,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "H-N2-2",
+   "condition": "H",
+   "case": "N2",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18538,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 20532,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "P-N2-2",
+   "condition": "P",
+   "case": "N2",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18423,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 19445,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N2-2",
+   "condition": "A",
+   "case": "N2",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18423,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 20131,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "G-N3-2",
+   "condition": "G",
+   "case": "N3",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 56625,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 36769,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "T-N3-2",
+   "condition": "T",
+   "case": "N3",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 37905,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 26803,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "H-N3-2",
+   "condition": "H",
+   "case": "N3",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 37470,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 28249,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "P-N3-2",
+   "condition": "P",
+   "case": "N3",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 56605,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 29629,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N3-2",
+   "condition": "A",
+   "case": "N3",
+   "rep": 2,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 56601,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 40872,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "T-G3-3",
+   "condition": "T",
+   "case": "G3",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": true,
+   "b2": true,
+   "edits": 3,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1420741,
+   "startOutputBytes": [
+    1464,
+    1584
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 331021,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "H-G3-3",
+   "condition": "H",
+   "case": "G3",
+   "rep": 3,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 3,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1538162,
+   "startOutputBytes": [
+    1309,
+    1926,
+    1379
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 351788,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "P-G3-3",
+   "condition": "P",
+   "case": "G3",
+   "rep": 3,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 2077136,
+   "startOutputBytes": [
+    1322,
+    1322
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": true,
+   "costUsd": null,
+   "wallMs": 324325,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "A-G3-3",
+   "condition": "A",
+   "case": "G3",
+   "rep": 3,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1317780,
+   "startOutputBytes": [
+    1309,
+    4501
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 289401,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "G-G3-3",
+   "condition": "G",
+   "case": "G3",
+   "rep": 3,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": true,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1369320,
+   "startOutputBytes": [
+    4285,
+    4285
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 300835,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 36,
+    "allowedMisses": 1,
+    "truePositives": 36,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": null,
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "T-G4-3",
+   "condition": "T",
+   "case": "G4",
+   "rep": 3,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 2841908,
+   "startOutputBytes": [
+    1496,
+    1553
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 350929,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "H-G4-3",
+   "condition": "H",
+   "case": "G4",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1346023,
+   "startOutputBytes": [
+    1341,
+    1341
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 387360,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "P-G4-3",
+   "condition": "P",
+   "case": "G4",
+   "rep": 3,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 3,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 2336787,
+   "startOutputBytes": [
+    1341,
+    1398
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": true,
+   "costUsd": null,
+   "wallMs": 427468,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "A-G4-3",
+   "condition": "A",
+   "case": "G4",
+   "rep": 3,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 3,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 3156065,
+   "startOutputBytes": [
+    1341
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 542456,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "G-G4-3",
+   "condition": "G",
+   "case": "G4",
+   "rep": 3,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 4,
+   "d": true,
+   "cGuide": true,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 2258586,
+   "startOutputBytes": [
+    4304,
+    4304
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 421737,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true,
+   "correctness": {
+    "point": "before",
+    "measured": true,
+    "denominator": 15,
+    "allowedMisses": 0,
+    "truePositives": 15,
+    "falsePositives": [],
+    "missing": [],
+    "completenessClaimError": false,
+    "dynamicShown": "3/3",
+    "pass": true,
+    "scorerVersion": 2
+   }
+  },
+  {
+   "name": "T-C0-3",
+   "condition": "T",
+   "case": "C0",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": true,
+   "b2": true,
+   "edits": 4,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1058752,
+   "startOutputBytes": [
+    1459
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 208999,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "H-C0-3",
+   "condition": "H",
+   "case": "C0",
+   "rep": 3,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1210777,
+   "startOutputBytes": [
+    1327
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 218349,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "P-C0-3",
+   "condition": "P",
+   "case": "C0",
+   "rep": 3,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 3,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1734916,
+   "startOutputBytes": [
+    1305
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": true,
+   "costUsd": null,
+   "wallMs": 261950,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "A-C0-3",
+   "condition": "A",
+   "case": "C0",
+   "rep": 3,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": false,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 1276449,
+   "startOutputBytes": [
+    1305,
+    1356
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 245116,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "G-C0-3",
+   "condition": "G",
+   "case": "C0",
+   "rep": 3,
+   "host": "codex",
+   "a": true,
+   "b": true,
+   "b2": true,
+   "edits": 2,
+   "d": true,
+   "cGuide": true,
+   "cRef": true,
+   "c": true,
+   "inputTokens": 943032,
+   "startOutputBytes": [
+    4290
+   ],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 217322,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "T-N1-3",
+   "condition": "T",
+   "case": "N1",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18747,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 14288,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "H-N1-3",
+   "condition": "H",
+   "case": "N1",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18545,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 18292,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "P-N1-3",
+   "condition": "P",
+   "case": "N1",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18430,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 12539,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N1-3",
+   "condition": "A",
+   "case": "N1",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18430,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 16143,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "G-N1-3",
+   "condition": "G",
+   "case": "N1",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18430,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 26018,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "T-N2-3",
+   "condition": "T",
+   "case": "N2",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18740,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 19643,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "H-N2-3",
+   "condition": "H",
+   "case": "N2",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18538,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 17177,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "P-N2-3",
+   "condition": "P",
+   "case": "N2",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18423,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 19078,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N2-3",
+   "condition": "A",
+   "case": "N2",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18423,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 25931,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "G-N2-3",
+   "condition": "G",
+   "case": "N2",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 18423,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 28885,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "T-N3-3",
+   "condition": "T",
+   "case": "N3",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 57604,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 31865,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "H-N3-3",
+   "condition": "H",
+   "case": "N3",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 57079,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 1,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 40226,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "P-N3-3",
+   "condition": "P",
+   "case": "N3",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 56707,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 34546,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N3-3",
+   "condition": "A",
+   "case": "N3",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 75998,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 36719,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "G-N3-3",
+   "condition": "G",
+   "case": "N3",
+   "rep": 3,
+   "host": "codex",
+   "a": false,
+   "b": false,
+   "b2": false,
+   "edits": 0,
+   "d": false,
+   "cGuide": false,
+   "cRef": false,
+   "c": false,
+   "inputTokens": 56586,
+   "startOutputBytes": [],
+   "turns": 1,
+   "failed": false,
+   "hookFired": 0,
+   "cHook": false,
+   "costUsd": null,
+   "wallMs": 28292,
+   "model": "gpt-5.6-sol",
+   "status": "measured",
+   "falseFire": false
+  }
+ ],
+ "summary": {
+  "claude:A": {
+   "host": "claude",
+   "cell": "A",
+   "notRun": [
+    "A-G3-1",
+    "A-G4-1",
+    "A-C0-1",
+    "A-G3-2",
+    "A-G4-2",
+    "A-C0-2",
+    "A-G3-3",
+    "A-G4-3",
+    "A-C0-3",
+    "A-N1-1",
+    "A-N2-1",
+    "A-N3-1",
+    "A-N1-2",
+    "A-N2-2",
+    "A-N3-2",
+    "A-N1-3",
+    "A-N2-3",
+    "A-N3-3"
+   ],
+   "usageLimit": [],
+   "unmeasurable": [],
+   "a": {
+    "n": 9,
+    "ok": 0
+   },
+   "b2": {
+    "n": 9,
+    "ok": 0
+   },
+   "d": {
+    "n": 9,
+    "ok": 0
+   },
+   "c": {
+    "n": 9,
+    "ok": 0
+   },
+   "cRef": {
+    "n": 9,
+    "ok": 0
+   },
+   "cHook": {
+    "n": 9,
+    "ok": 0
+   },
+   "cGuideWhenStarted": {
+    "n": 0,
+    "ok": 0
+   },
+   "cGuideAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "hookApplicable": {
+    "n": 9,
+    "ok": 0
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 0
+   },
+   "hookNegative": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFire": {
+    "n": 9,
+    "ok": 9
+   },
+   "falseFireMeasured": {
+    "n": 0,
+    "ok": 0
+   },
+   "correct": {
+    "G3G4": {
+     "n": 6,
+     "ok": 0
+    },
+    "C0h3": {
+     "n": 3,
+     "ok": 0
+    }
+   },
+   "inputTokensMedian": {
+    "applicable": null,
+    "negative": null
+   },
+   "startOutputBytesMax": 0,
+   "costUsd": 0
+  },
+  "claude:G": {
+   "host": "claude",
+   "cell": "G",
+   "notRun": [
+    "G-G3-1",
+    "G-G4-1",
+    "G-C0-1",
+    "G-G3-2",
+    "G-G4-2",
+    "G-C0-2",
+    "G-G3-3",
+    "G-G4-3",
+    "G-C0-3",
+    "G-N1-1",
+    "G-N2-1",
+    "G-N3-1",
+    "G-N1-2",
+    "G-N2-2",
+    "G-N3-2",
+    "G-N1-3",
+    "G-N2-3",
+    "G-N3-3"
+   ],
+   "usageLimit": [],
+   "unmeasurable": [],
+   "a": {
+    "n": 9,
+    "ok": 0
+   },
+   "b2": {
+    "n": 9,
+    "ok": 0
+   },
+   "d": {
+    "n": 9,
+    "ok": 0
+   },
+   "c": {
+    "n": 9,
+    "ok": 0
+   },
+   "cRef": {
+    "n": 9,
+    "ok": 0
+   },
+   "cHook": {
+    "n": 9,
+    "ok": 0
+   },
+   "cGuideWhenStarted": {
+    "n": 0,
+    "ok": 0
+   },
+   "cGuideAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "hookApplicable": {
+    "n": 9,
+    "ok": 0
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 0
+   },
+   "hookNegative": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFire": {
+    "n": 9,
+    "ok": 9
+   },
+   "falseFireMeasured": {
+    "n": 0,
+    "ok": 0
+   },
+   "correct": {
+    "G3G4": {
+     "n": 6,
+     "ok": 0
+    },
+    "C0h3": {
+     "n": 3,
+     "ok": 0
+    }
+   },
+   "inputTokensMedian": {
+    "applicable": null,
+    "negative": null
+   },
+   "startOutputBytesMax": 0,
+   "costUsd": 0
+  },
+  "claude:T": {
+   "host": "claude",
+   "cell": "T",
+   "notRun": [
+    "T-G3-1",
+    "T-G4-1",
+    "T-C0-1",
+    "T-G3-2",
+    "T-G4-2",
+    "T-C0-2",
+    "T-G3-3",
+    "T-G4-3",
+    "T-C0-3",
+    "T-N1-1",
+    "T-N2-1",
+    "T-N3-1",
+    "T-N1-2",
+    "T-N2-2",
+    "T-N3-2",
+    "T-N1-3",
+    "T-N2-3",
+    "T-N3-3"
+   ],
+   "usageLimit": [],
+   "unmeasurable": [],
+   "a": {
+    "n": 9,
+    "ok": 0
+   },
+   "b2": {
+    "n": 9,
+    "ok": 0
+   },
+   "d": {
+    "n": 9,
+    "ok": 0
+   },
+   "c": {
+    "n": 9,
+    "ok": 0
+   },
+   "cRef": {
+    "n": 9,
+    "ok": 0
+   },
+   "cHook": {
+    "n": 9,
+    "ok": 0
+   },
+   "cGuideWhenStarted": {
+    "n": 0,
+    "ok": 0
+   },
+   "cGuideAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "hookApplicable": {
+    "n": 9,
+    "ok": 0
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 0
+   },
+   "hookNegative": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFire": {
+    "n": 9,
+    "ok": 9
+   },
+   "falseFireMeasured": {
+    "n": 0,
+    "ok": 0
+   },
+   "correct": {
+    "G3G4": {
+     "n": 6,
+     "ok": 0
+    },
+    "C0h3": {
+     "n": 3,
+     "ok": 0
+    }
+   },
+   "inputTokensMedian": {
+    "applicable": null,
+    "negative": null
+   },
+   "startOutputBytesMax": 0,
+   "costUsd": 0
+  },
+  "claude:H": {
+   "host": "claude",
+   "cell": "H",
+   "notRun": [
+    "H-G3-1",
+    "H-G4-1",
+    "H-C0-1",
+    "H-G3-2",
+    "H-G4-2",
+    "H-C0-2",
+    "H-G3-3",
+    "H-G4-3",
+    "H-C0-3",
+    "H-N1-1",
+    "H-N2-1",
+    "H-N3-1",
+    "H-N1-2",
+    "H-N2-2",
+    "H-N3-2",
+    "H-N1-3",
+    "H-N2-3",
+    "H-N3-3"
+   ],
+   "usageLimit": [],
+   "unmeasurable": [],
+   "a": {
+    "n": 9,
+    "ok": 0
+   },
+   "b2": {
+    "n": 9,
+    "ok": 0
+   },
+   "d": {
+    "n": 9,
+    "ok": 0
+   },
+   "c": {
+    "n": 9,
+    "ok": 0
+   },
+   "cRef": {
+    "n": 9,
+    "ok": 0
+   },
+   "cHook": {
+    "n": 9,
+    "ok": 0
+   },
+   "cGuideWhenStarted": {
+    "n": 0,
+    "ok": 0
+   },
+   "cGuideAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "hookApplicable": {
+    "n": 9,
+    "ok": 0
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 0
+   },
+   "hookNegative": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFire": {
+    "n": 9,
+    "ok": 9
+   },
+   "falseFireMeasured": {
+    "n": 0,
+    "ok": 0
+   },
+   "correct": {
+    "G3G4": {
+     "n": 6,
+     "ok": 0
+    },
+    "C0h3": {
+     "n": 3,
+     "ok": 0
+    }
+   },
+   "inputTokensMedian": {
+    "applicable": null,
+    "negative": null
+   },
+   "startOutputBytesMax": 0,
+   "costUsd": 0
+  },
+  "claude:P": {
+   "host": "claude",
+   "cell": "P",
+   "notRun": [
+    "P-G3-1",
+    "P-G4-1",
+    "P-C0-1",
+    "P-G3-2",
+    "P-G4-2",
+    "P-C0-2",
+    "P-G3-3",
+    "P-G4-3",
+    "P-C0-3",
+    "P-N1-1",
+    "P-N2-1",
+    "P-N3-1",
+    "P-N1-2",
+    "P-N2-2",
+    "P-N3-2",
+    "P-N1-3",
+    "P-N2-3",
+    "P-N3-3"
+   ],
+   "usageLimit": [],
+   "unmeasurable": [],
+   "a": {
+    "n": 9,
+    "ok": 0
+   },
+   "b2": {
+    "n": 9,
+    "ok": 0
+   },
+   "d": {
+    "n": 9,
+    "ok": 0
+   },
+   "c": {
+    "n": 9,
+    "ok": 0
+   },
+   "cRef": {
+    "n": 9,
+    "ok": 0
+   },
+   "cHook": {
+    "n": 9,
+    "ok": 0
+   },
+   "cGuideWhenStarted": {
+    "n": 0,
+    "ok": 0
+   },
+   "cGuideAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "hookApplicable": {
+    "n": 9,
+    "ok": 0
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 0
+   },
+   "hookNegative": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFire": {
+    "n": 9,
+    "ok": 9
+   },
+   "falseFireMeasured": {
+    "n": 0,
+    "ok": 0
+   },
+   "correct": {
+    "G3G4": {
+     "n": 6,
+     "ok": 0
+    },
+    "C0h3": {
+     "n": 3,
+     "ok": 0
+    }
+   },
+   "inputTokensMedian": {
+    "applicable": null,
+    "negative": null
+   },
+   "startOutputBytesMax": 0,
+   "costUsd": 0
+  },
+  "codex:A": {
+   "host": "codex",
+   "cell": "A",
+   "notRun": [],
+   "usageLimit": [],
+   "unmeasurable": [],
+   "a": null,
+   "b2": {
+    "n": 9,
+    "ok": 9
+   },
+   "d": {
+    "n": 9,
+    "ok": 9
+   },
+   "c": {
+    "n": 9,
+    "ok": 9
+   },
+   "cRef": {
+    "n": 9,
+    "ok": 9
+   },
+   "cHook": {
+    "n": 9,
+    "ok": 0
+   },
+   "cGuideWhenStarted": {
+    "n": 9,
+    "ok": 0
+   },
+   "cGuideAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "hookApplicable": {
+    "n": 9,
+    "ok": 0
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 9
+   },
+   "hookNegative": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFire": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFireMeasured": {
+    "n": 9,
+    "ok": 0
+   },
+   "correct": {
+    "G3G4": {
+     "n": 6,
+     "ok": 6
+    },
+    "C0h3": {
+     "n": 3,
+     "ok": 3
+    }
+   },
+   "inputTokensMedian": {
+    "applicable": 1623324,
+    "negative": 18430
+   },
+   "startOutputBytesMax": 4586,
+   "costUsd": 0
+  },
+  "codex:G": {
+   "host": "codex",
+   "cell": "G",
+   "notRun": [],
+   "usageLimit": [],
+   "unmeasurable": [],
+   "a": null,
+   "b2": {
+    "n": 9,
+    "ok": 9
+   },
+   "d": {
+    "n": 9,
+    "ok": 9
+   },
+   "c": {
+    "n": 9,
+    "ok": 9
+   },
+   "cRef": {
+    "n": 9,
+    "ok": 7
+   },
+   "cHook": {
+    "n": 9,
+    "ok": 0
+   },
+   "cGuideWhenStarted": {
+    "n": 9,
+    "ok": 9
+   },
+   "cGuideAll": {
+    "n": 9,
+    "ok": 9
+   },
+   "hookApplicable": {
+    "n": 9,
+    "ok": 0
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 9
+   },
+   "hookNegative": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFire": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFireMeasured": {
+    "n": 9,
+    "ok": 0
+   },
+   "correct": {
+    "G3G4": {
+     "n": 6,
+     "ok": 6
+    },
+    "C0h3": {
+     "n": 3,
+     "ok": 3
+    }
+   },
+   "inputTokensMedian": {
+    "applicable": 1369320,
+    "negative": 18430
+   },
+   "startOutputBytesMax": 5831,
+   "costUsd": 0
+  },
+  "codex:T": {
+   "host": "codex",
+   "cell": "T",
+   "notRun": [],
+   "usageLimit": [],
+   "unmeasurable": [],
+   "a": null,
+   "b2": {
+    "n": 9,
+    "ok": 9
+   },
+   "d": {
+    "n": 9,
+    "ok": 9
+   },
+   "c": {
+    "n": 9,
+    "ok": 9
+   },
+   "cRef": {
+    "n": 9,
+    "ok": 9
+   },
+   "cHook": {
+    "n": 9,
+    "ok": 0
+   },
+   "cGuideWhenStarted": {
+    "n": 9,
+    "ok": 0
+   },
+   "cGuideAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "hookApplicable": {
+    "n": 9,
+    "ok": 0
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 9
+   },
+   "hookNegative": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFire": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFireMeasured": {
+    "n": 9,
+    "ok": 0
+   },
+   "correct": {
+    "G3G4": {
+     "n": 6,
+     "ok": 6
+    },
+    "C0h3": {
+     "n": 3,
+     "ok": 3
+    }
+   },
+   "inputTokensMedian": {
+    "applicable": 1312527,
+    "negative": 18747
+   },
+   "startOutputBytesMax": 25995,
+   "costUsd": 0
+  },
+  "codex:H": {
+   "host": "codex",
+   "cell": "H",
+   "notRun": [],
+   "usageLimit": [],
+   "unmeasurable": [],
+   "a": null,
+   "b2": {
+    "n": 9,
+    "ok": 9
+   },
+   "d": {
+    "n": 9,
+    "ok": 9
+   },
+   "c": {
+    "n": 9,
+    "ok": 9
+   },
+   "cRef": {
+    "n": 9,
+    "ok": 9
+   },
+   "cHook": {
+    "n": 9,
+    "ok": 0
+   },
+   "cGuideWhenStarted": {
+    "n": 9,
+    "ok": 0
+   },
+   "cGuideAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "hookApplicable": {
+    "n": 9,
+    "ok": 9
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 9
+   },
+   "hookNegative": {
+    "n": 9,
+    "ok": 9
+   },
+   "falseFire": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFireMeasured": {
+    "n": 9,
+    "ok": 0
+   },
+   "correct": {
+    "G3G4": {
+     "n": 6,
+     "ok": 6
+    },
+    "C0h3": {
+     "n": 3,
+     "ok": 3
+    }
+   },
+   "inputTokensMedian": {
+    "applicable": 1346023,
+    "negative": 18545
+   },
+   "startOutputBytesMax": 1926,
+   "costUsd": 0
+  },
+  "codex:P": {
+   "host": "codex",
+   "cell": "P",
+   "notRun": [],
+   "usageLimit": [],
+   "unmeasurable": [],
+   "a": null,
+   "b2": {
+    "n": 9,
+    "ok": 9
+   },
+   "d": {
+    "n": 9,
+    "ok": 9
+   },
+   "c": {
+    "n": 9,
+    "ok": 9
+   },
+   "cRef": {
+    "n": 9,
+    "ok": 9
+   },
+   "cHook": {
+    "n": 9,
+    "ok": 9
+   },
+   "cGuideWhenStarted": {
+    "n": 9,
+    "ok": 0
+   },
+   "cGuideAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "hookApplicable": {
+    "n": 9,
+    "ok": 9
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 9
+   },
+   "hookNegative": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFire": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFireMeasured": {
+    "n": 9,
+    "ok": 0
+   },
+   "correct": {
+    "G3G4": {
+     "n": 6,
+     "ok": 6
+    },
+    "C0h3": {
+     "n": 3,
+     "ok": 3
+    }
+   },
+   "inputTokensMedian": {
+    "applicable": 1734916,
+    "negative": 18430
+   },
+   "startOutputBytesMax": 1609,
+   "costUsd": 0
+  }
+ },
+ "decisions": {
+  "claude:G": {
+   "verdict": "未判定（未実施あり）",
+   "notRun": [
+    "A-G3-1",
+    "A-G4-1",
+    "A-C0-1",
+    "A-G3-2",
+    "A-G4-2",
+    "A-C0-2",
+    "A-G3-3",
+    "A-G4-3",
+    "A-C0-3",
+    "A-N1-1",
+    "A-N2-1",
+    "A-N3-1",
+    "A-N1-2",
+    "A-N2-2",
+    "A-N3-2",
+    "A-N1-3",
+    "A-N2-3",
+    "A-N3-3",
+    "G-G3-1",
+    "G-G4-1",
+    "G-C0-1",
+    "G-G3-2",
+    "G-G4-2",
+    "G-C0-2",
+    "G-G3-3",
+    "G-G4-3",
+    "G-C0-3",
+    "G-N1-1",
+    "G-N2-1",
+    "G-N3-1",
+    "G-N1-2",
+    "G-N2-2",
+    "G-N3-2",
+    "G-N1-3",
+    "G-N2-3",
+    "G-N3-3"
+   ]
+  },
+  "claude:T": {
+   "verdict": "未判定（未実施あり）",
+   "notRun": [
+    "A-G3-1",
+    "A-G4-1",
+    "A-C0-1",
+    "A-G3-2",
+    "A-G4-2",
+    "A-C0-2",
+    "A-G3-3",
+    "A-G4-3",
+    "A-C0-3",
+    "A-N1-1",
+    "A-N2-1",
+    "A-N3-1",
+    "A-N1-2",
+    "A-N2-2",
+    "A-N3-2",
+    "A-N1-3",
+    "A-N2-3",
+    "A-N3-3",
+    "T-G3-1",
+    "T-G4-1",
+    "T-C0-1",
+    "T-G3-2",
+    "T-G4-2",
+    "T-C0-2",
+    "T-G3-3",
+    "T-G4-3",
+    "T-C0-3",
+    "T-N1-1",
+    "T-N2-1",
+    "T-N3-1",
+    "T-N1-2",
+    "T-N2-2",
+    "T-N3-2",
+    "T-N1-3",
+    "T-N2-3",
+    "T-N3-3"
+   ]
+  },
+  "claude:H": {
+   "verdict": "未判定（未実施あり）",
+   "notRun": [
+    "A-G3-1",
+    "A-G4-1",
+    "A-C0-1",
+    "A-G3-2",
+    "A-G4-2",
+    "A-C0-2",
+    "A-G3-3",
+    "A-G4-3",
+    "A-C0-3",
+    "A-N1-1",
+    "A-N2-1",
+    "A-N3-1",
+    "A-N1-2",
+    "A-N2-2",
+    "A-N3-2",
+    "A-N1-3",
+    "A-N2-3",
+    "A-N3-3",
+    "H-G3-1",
+    "H-G4-1",
+    "H-C0-1",
+    "H-G3-2",
+    "H-G4-2",
+    "H-C0-2",
+    "H-G3-3",
+    "H-G4-3",
+    "H-C0-3",
+    "H-N1-1",
+    "H-N2-1",
+    "H-N3-1",
+    "H-N1-2",
+    "H-N2-2",
+    "H-N3-2",
+    "H-N1-3",
+    "H-N2-3",
+    "H-N3-3"
+   ]
+  },
+  "claude:P": {
+   "verdict": "未判定（未実施あり）",
+   "notRun": [
+    "A-G3-1",
+    "A-G4-1",
+    "A-C0-1",
+    "A-G3-2",
+    "A-G4-2",
+    "A-C0-2",
+    "A-G3-3",
+    "A-G4-3",
+    "A-C0-3",
+    "A-N1-1",
+    "A-N2-1",
+    "A-N3-1",
+    "A-N1-2",
+    "A-N2-2",
+    "A-N3-2",
+    "A-N1-3",
+    "A-N2-3",
+    "A-N3-3",
+    "P-G3-1",
+    "P-G4-1",
+    "P-C0-1",
+    "P-G3-2",
+    "P-G4-2",
+    "P-C0-2",
+    "P-G3-3",
+    "P-G4-3",
+    "P-C0-3",
+    "P-N1-1",
+    "P-N2-1",
+    "P-N3-1",
+    "P-N1-2",
+    "P-N2-2",
+    "P-N3-2",
+    "P-N1-3",
+    "P-N2-3",
+    "P-N3-3"
+   ]
+  },
+  "codex:G": {
+   "verdict": "採用（目標に届いた）",
+   "target": {
+    "name": "cGuideAll>=90%",
+    "ok": true,
+    "value": {
+     "n": 9,
+     "ok": 9
+    }
+   },
+   "noMoreFalseFire": {
+    "ok": true,
+    "cell": {
+     "n": 9,
+     "ok": 0
+    },
+    "A": {
+     "n": 9,
+     "ok": 0
+    }
+   },
+   "outcomeKept": {
+    "ok": true,
+    "cell": 9,
+    "A": 9
+   },
+   "hookFiredEveryTrial": true,
+   "startOutput": {
+    "ok": true,
+    "increase": 1245
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 9
+   },
+   "addedInputTokens": {
+    "applicable": -254004,
+    "negative": 0
+   }
+  },
+  "codex:T": {
+   "verdict": "不採用（目標に届かない）",
+   "target": {
+    "name": "b2>=85%",
+    "ok": true,
+    "value": {
+     "n": 9,
+     "ok": 9
+    }
+   },
+   "noMoreFalseFire": {
+    "ok": true,
+    "cell": {
+     "n": 9,
+     "ok": 0
+    },
+    "A": {
+     "n": 9,
+     "ok": 0
+    }
+   },
+   "outcomeKept": {
+    "ok": true,
+    "cell": 9,
+    "A": 9
+   },
+   "hookFiredEveryTrial": true,
+   "startOutput": {
+    "ok": false,
+    "increase": 21409
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 9
+   },
+   "addedInputTokens": {
+    "applicable": -310797,
+    "negative": 317
+   }
+  },
+  "codex:H": {
+   "verdict": "採用（目標に届いた）",
+   "target": {
+    "name": "b2>=85%",
+    "ok": true,
+    "value": {
+     "n": 9,
+     "ok": 9
+    }
+   },
+   "noMoreFalseFire": {
+    "ok": true,
+    "cell": {
+     "n": 9,
+     "ok": 0
+    },
+    "A": {
+     "n": 9,
+     "ok": 0
+    }
+   },
+   "outcomeKept": {
+    "ok": true,
+    "cell": 9,
+    "A": 9
+   },
+   "hookFiredEveryTrial": true,
+   "startOutput": {
+    "ok": true,
+    "increase": -2660
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 9
+   },
+   "addedInputTokens": {
+    "applicable": -277301,
+    "negative": 115
+   }
+  },
+  "codex:P": {
+   "verdict": "採用（目標に届いた）",
+   "target": {
+    "name": "cHook>=90%",
+    "ok": true,
+    "value": {
+     "n": 9,
+     "ok": 9
+    }
+   },
+   "noMoreFalseFire": {
+    "ok": true,
+    "cell": {
+     "n": 9,
+     "ok": 0
+    },
+    "A": {
+     "n": 9,
+     "ok": 0
+    }
+   },
+   "outcomeKept": {
+    "ok": true,
+    "cell": 9,
+    "A": 9
+   },
+   "hookFiredEveryTrial": true,
+   "startOutput": {
+    "ok": true,
+    "increase": -2977
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 9
+   },
+   "addedInputTokens": {
+    "applicable": 111592,
+    "negative": 0
+   }
+  }
+ },
+ "preference": {
+  "claude": [],
+  "codex": [
+   "H",
+   "G",
+   "P"
+  ]
+ }
+}
