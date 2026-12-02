@@ -135,7 +135,7 @@ D4（観測3）はA11〜A15と同じ判定なので件数に数えない。候�
 
 K2は`scripts/project-state-check.mjs`（開発運用のscript。npm配布の外）で実装した。判定の種類・errorとwarningの区別・使い方は[docs/PROJECT_MANAGEMENT.md「状態の照合」](../../PROJECT_MANAGEMENT.md#状態の照合)が正本である。上の表のK2の判定に、開いているIssueが`Done`（D2の逆向き）と、`In progress`で開いているPR・関連付けたbranch・worktreeの手掛かりが無いもの（warning）を加えた。依存の無い`Backlog`はwarning（`Ready`の候補）にとどめ、判断者等の待ちと並び順は推論のまま残す。
 
-初回の実行（2026-12-02、main `489e50212`の上の作業tree）：Issue 302件（Done 292、In progress 4、Ready 3、Backlog 3）、error 0件、warning 6件。観測2の#1933は実行の時点で`Done`だった。warningは、`readyCandidate`が#1980、`dependencyTextDiffers`（本文の依存の節が挙げる開いたIssueがblocked byに無い）が#2003・#2013・#1973・#1964・#1991の5件。食い違いの是正はこの実装の範囲外とした。
+実repoでの実行（2026-12-02 11時台（JST）、main `489e50212`の上の作業tree、`--issue 2003 --text`）：Issue 302件（Done 292、In progress 3、Ready 3、Backlog 4）、error 0件、warning 7件、解決できない参照 0件、終了値0。観測2の#1933は実行の時点で`Done`だった。warningは、`readyCandidate`が#1963・#1980、`dependencyTextDiffers`（本文の依存の節が挙げる開いたIssueがblocked byに無い）が#2003・#2013・#1973・#1964・#1991の5件。食い違いの是正はこの実装の範囲外とした。
 
 ## 毎回読む部分の増加（完了の基準1）
 

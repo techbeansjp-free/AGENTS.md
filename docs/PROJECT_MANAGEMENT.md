@@ -2,7 +2,7 @@
 
 ## 管理の正本
 
-開発作業のWBS、状態、着手順序は[GitHub Project #8](https://github.com/orgs/techbeansjp-free/projects/8/views/1?system_template=kanban)を正本とする。Issue本文は各作業の目的、範囲、受け入れ条件、依存関係を所有し、Projectは作業全体の配置と順序を所有する。
+開発作業のWBS、状態、着手順序は[GitHub Project #8](https://github.com/orgs/techbeansjp-free/projects/8/views/1?system_template=kanban)を正本とする。Issue本文は各作業の目的、範囲、受け入れ条件、依存関係の理由と文脈を所有し、Projectは作業全体の配置と順序を所有する。Statusの判定に使う依存はGitHubの依存関係（blocked by）とする。
 
 この文書はProject #8の運用規則を所有する。Projectの可変なIssue一覧と順序は文書へ複製しない。
 
@@ -27,7 +27,7 @@
 
 実行可能な作業は`Ready`へ置き、列の最上位から1件ずつ着手する。着手時に対象を`In progress`へ移す。
 
-v0.5 CLIは旧`issue start`を提供しない。着手やStatusの更新の前に[状態の照合](#状態の照合)のcheckでProjectの食い違いを確かめ、GitHubのUIまたはGitHub CLI/APIで対象Issue・Project・現在のStatusを確認して、許可された範囲で更新する。更新後は対象のStatusを読み戻し、同じcheckで食い違いが無いことを確かめる。旧stagingや`--authorize=approved`を現行の承認手段として使わない。対象重複、観測不完全、read-back不一致では推測せず停止する。
+v0.5 CLIは旧`issue start`を提供しない。着手やStatusの更新の前に[状態の照合](#状態の照合)のcheckでProjectの食い違いを確かめ、GitHubのUIまたはGitHub CLI/APIで対象Issue・Project・現在のStatusを確認して、許可された範囲で更新する。更新後は同じcheckに`--issue <N>`を付け、出力の`target`で対象のStatusと依存を読み戻す。旧stagingや`--authorize=approved`を現行の承認手段として使わない。対象重複、観測不完全、read-back不一致では推測せず停止する。
 
 順序を変える場合は、作業へ着手する前にProject上の並びを変更する。会話、Issue番号、priorityラベル、ProjectのPriority fieldだけを根拠に下位のIssueを先取りしない。`Ready`が空なら、`Backlog`から推測で選ばず、再開条件またはownerの判断を待つ。
 
@@ -36,7 +36,8 @@ v0.5 CLIは旧`issue start`を提供しない。着手やStatusの更新の前�
 Projectの状態のうち機械で観測できる食い違いは、Issue本文を読んで推論で決めず、次の読取り専用のcheckで確かめる（[#2003](https://github.com/techbeansjp-free/AGENTS.md/issues/2003)のK2）。checkはStatus・並び・依存関係を変更しない。
 
 ```sh
-node scripts/project-state-check.mjs --text   # 既定：org techbeansjp-free、Project 8、このrepository。JSONは--textを外す
+node scripts/project-state-check.mjs --text              # 既定：org techbeansjp-free、Project 8、このrepository。JSONは--textを外す
+node scripts/project-state-check.mjs --issue 2003 --text # 対象Issueの状態・Status・blocked byも出す（更新後の読み戻し）
 ```
 
 | 種類 | 判定 | 扱い |
@@ -49,7 +50,9 @@ node scripts/project-state-check.mjs --text   # 既定：org techbeansjp-free、
 | `noStatus` | Statusが無い | warning |
 | `dependencyTextDiffers` | 本文の依存の節（見出しに「依存」を含む`##`の節）が挙げる開いたIssueがblocked byに無い、またはblocked byのIssueを節が挙げない | warning。依存かどうかはIssueで判断し、依存ならblocked byへ登録する |
 
-errorが1件でもあれば、または応答が読めない・ページが欠ける・Status fieldの選択肢が欠ける・Issueが1件も無い場合は、終了値2で失敗する（読めないものを「食い違いなし」としない）。warningだけなら終了値0である。checkが読む依存はGitHubの依存関係（blocked by）だけなので、Issue間の依存は本文に加えてblocked byに登録する。`Ready`の並び順と、`Backlog`の作業の判断者・外部条件・再検証の待ちは、checkで決めず推論と判断者の判断のまま残す。
+errorが1件でもあれば、本文の依存の節の参照を解決できなければ（`unresolved`。他のerrorとwarningも出す）、`--issue`の対象がProjectに無ければ、または応答が読めない・ページが欠ける・Status fieldの選択肢が欠ける・Issueが1件も無い場合は、終了値2で失敗する（読めないものを「食い違いなし」としない）。warningだけなら終了値0である。checkが読む依存はGitHubの依存関係（blocked by）だけなので、Issue間の依存は本文に加えてblocked byに登録する。
+
+checkはProject全体を見るため、自分の作業と無関係なIssueのerrorでも失敗する。更新の前からあったerrorと解決できない参照は、その是正が自分に許可されていなければ判断者へ報告し、自分の対象の更新を止める理由にしない。自分の対象の読み戻しは`target`で行い、`target`が更新どおりでない、または更新の後に自分の対象のerrorが増えた場合に停止する。`Ready`の並び順と、`Backlog`の作業の判断者・外部条件・再検証の待ちは、checkで決めず推論と判断者の判断のまま残す。
 
 ## WBSとしての分解
 
@@ -74,4 +77,4 @@ reviewが終わっただけでは`Done`にしない。受け入れ条件、検�
 
 PR作成、merge、Issue close、branch削除、release、publish、worktree cleanupは別の操作と権限として扱う。今回の作業が許可した操作から、後続操作の権限を推定しない。
 
-外部状態を更新するときは、対象organization、repository、Project、Issue、現在のStatusと並びを事前確認し、更新直後に読み戻す。Statusと依存の読み戻しには[状態の照合](#状態の照合)のcheckを使う。不一致や成否不明を成功扱いしない。
+外部状態を更新するときは、対象organization、repository、Project、Issue、現在のStatusと並びを事前確認し、更新直後に読み戻す。Statusと依存の読み戻しには[状態の照合](#状態の照合)のcheckの`--issue`を使う。不一致や成否不明を成功扱いしない。

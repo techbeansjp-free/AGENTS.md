@@ -8,7 +8,7 @@ const REPO='o/r',OPTIONS={owner:'o',project:8,repo:REPO,repoRoot:'/repo'};
 const DEPS='## 依存と未決\n\n';
 
 function issue(number,state,status,extra={}){
- return {number,state,status,body:extra.body??'## 目的\n\nx',blockedBy:extra.blockedBy??[],prs:extra.prs??[],branches:extra.branches??[],archived:extra.archived??false};
+ return {number,state,status,body:extra.body??'## 目的\n\nx',blockedBy:extra.blockedBy??[],prs:extra.prs??[],branches:extra.branches??[],archived:extra.archived??false,pullRequest:extra.pullRequest??false};
 }
 // A consistent project: done work is closed, Ready has no open blocker, In progress has a worktree, Backlog waits on an open Issue.
 function world(){
@@ -20,11 +20,12 @@ function world(){
 }
 function node(w,i){
  if(i.redacted)return {id:`I${i.number}`,isArchived:false,type:'REDACTED',fieldValueByName:null,content:null};
+ if(i.pullRequest)return {id:`P${i.number}`,isArchived:false,type:'PULL_REQUEST',fieldValueByName:null,content:{__typename:'PullRequest'}};
  const conn=(list,total=list.length)=>({totalCount:total,nodes:list});
  return {id:`I${i.number}`,isArchived:i.archived,type:'ISSUE',fieldValueByName:i.status===null?null:{__typename:'ProjectV2ItemFieldSingleSelectValue',name:i.status},
   content:{__typename:'Issue',number:i.number,title:`t${i.number}`,state:i.state,body:i.body,repository:{nameWithOwner:REPO},
-   blockedBy:conn(i.blockedBy.map(([n,s])=>({number:n,state:s,repository:{nameWithOwner:REPO}})),i.blockedTotal),
-   closedByPullRequestsReferences:conn(i.prs.map(n=>({number:n,state:'OPEN'}))),linkedBranches:conn(i.branches.map(name=>({ref:{name}})))}};
+   blockedBy:conn([...i.blockedBy.map(([n,s])=>({number:n,state:s,repository:{nameWithOwner:REPO}})),...(i.blockerNull?[null]:[])],i.blockedTotal),
+   closedByPullRequestsReferences:conn(i.prs.map(p=>typeof p==='number'?{number:p,state:'OPEN'}:p),i.prsTotal),linkedBranches:conn(i.branches.map(name=>({ref:{name}})),i.branchesTotal)}};
 }
 function runner(w,log=[]){
  return args=>{
@@ -40,11 +41,12 @@ function runner(w,log=[]){
    return ok({data:{organization:{projectV2:{title:'P',field:w.options?{__typename:'ProjectV2SingleSelectField',options:w.options.map(name=>({name}))}:null,
     items:{totalCount:w.total?w.total(start):w.items.length,pageInfo:{hasNextPage:w.hasNext?.(start)??next,endCursor:cursor},nodes:w.drop?.(start,nodes)??nodes}}}}});
   }
-  if(q.includes('pullRequests(states:OPEN'))return ok({data:{repository:{pullRequests:{totalCount:w.openPrs.length,pageInfo:{hasNextPage:false,endCursor:null},nodes:w.openPrs}}}});
+  if(q.includes('pullRequests(states:OPEN'))return ok({data:{repository:{pullRequests:{totalCount:w.openPrsTotal??w.openPrs.length,pageInfo:{hasNextPage:false,endCursor:null},nodes:w.openPrs}}}});
   if(q.includes('issueOrPullRequest')){
-   const repository={};
-   for(const m of q.matchAll(/n(\d+):issueOrPullRequest/g)){const r=w.refs[m[1]];repository[`n${m[1]}`]=r===undefined?null:r==='PR'?{__typename:'PullRequest'}:{__typename:'Issue',state:r};}
-   return ok({data:{repository}});
+   // Like GitHub: a missing number nulls its field and fails the whole query (gh exits 1).
+   const repo=/repository\(owner:"([^"]+)",name:"([^"]+)"\)/.exec(q).slice(1).join('/'),repository={};let missing=false;
+   for(const m of q.matchAll(/n(\d+):issueOrPullRequest/g)){const r=w.refs[repo===REPO?m[1]:`${repo}#${m[1]}`];if(r===undefined)missing=true;repository[`n${m[1]}`]=r===undefined?null:r==='PR'?{__typename:'PullRequest'}:{__typename:'Issue',state:r};}
+   return missing?{status:1,stdout:JSON.stringify({data:{repository}}),stderr:'Could not resolve to an issue or pull request'}:ok({data:{repository}});
   }
   return {status:1,stdout:'',stderr:`unknown query ${q.slice(0,80)}`};
  };
@@ -93,12 +95,15 @@ test('what needs judgement is a warning, not an error',()=>{
  w.items.push(issue(9,'OPEN','In progress',{branches:['feature/9-x']}));
  w.items.push(issue(10,'OPEN','In progress'));w.openPrs=[{number:21,headRefName:'fix/10-y'},{number:22,headRefName:'fix/100-z'}];
  w.items.push(issue(11,'OPEN',null));
- w.items.push(issue(12,'OPEN','Ready',{body:`${DEPS}- #30 が先\n- PR #31 で実装\n- \`#32\`\n\`\`\`\n#33\n\`\`\`\n- #34 (closed)\n## 背景\n#35`}));
- w.refs={30:'OPEN',34:'CLOSED'};
+ w.items.push(issue(12,'OPEN','Ready',{body:`${DEPS}- #30 が先\n- PR #31 で実装\n- \`#32\`\n\`\`\`js\n#33\n\`\`\`js\n#36\n\`\`\`\n- #34 (closed)\n- #37 (PRへの参照)\n- x/y#38\n## 背景\n#35`}));
+ w.items.push(issue(13,'OPEN','In progress',{prs:[{number:23,state:'MERGED'}]}));// a merged closing PR is no clue
+ w.items.push(issue(14,'OPEN','Done',{pullRequest:true}));// a pull request item is counted, not checked
+ w.refs={30:'OPEN',34:'CLOSED',37:'PR','x/y#38':'OPEN'};
  const result=run(w);
  assert.equal(result.passed,true,JSON.stringify(result.errors));
- assert.deepEqual(kinds(result.warnings),['readyCandidate o/r#6','inProgressWithoutTrace o/r#7','noStatus o/r#11','dependencyTextDiffers o/r#12']);
- assert.deepEqual(result.warnings[3].notRegistered,['o/r#30']);
+ assert.deepEqual(kinds(result.warnings),['readyCandidate o/r#6','inProgressWithoutTrace o/r#7','noStatus o/r#11','dependencyTextDiffers o/r#12','inProgressWithoutTrace o/r#13']);
+ assert.deepEqual(result.warnings[3].notRegistered,['o/r#30','x/y#38']);
+ assert.equal(result.counts.other,1);
  // A registered blocker the section does not name is also listed.
  const v=world();v.items[3].body='## 目的\n\nx';const r=run(v);
  assert.deepEqual(kinds(r.warnings),['dependencyTextDiffers o/r#4']);assert.deepEqual(r.warnings[0].notWritten,['o/r#2']);
@@ -116,7 +121,11 @@ test('an unreadable or incomplete input fails instead of reporting nothing',()=>
   ['no single-select Status field',w=>{w.options=null;}],
   ['no Issue item',w=>{w.items=[];}],
   ['no Issue item',w=>{w.items=[issue(1,'CLOSED','Done',{archived:true})];}],
-  ['written in a dependency section cannot be read',w=>{w.items[1].body=`${DEPS}#99`;}],
+  ['entry cannot be read',w=>{w.items[3].blockerNull=true;w.items[3].blockedTotal=2;}],
+  ['read 1 of 2 closing pull requests',w=>{w.items[2].prs=[20];w.items[2].prsTotal=2;}],
+  ['read 0 of 1 linked branches',w=>{w.items[2].branchesTotal=1;}],
+  ['Status Doing is not an option',w=>{w.items[1].status='Doing';}],
+  ['open pull requests of o/r: read 0 of 1',w=>{w.openPrsTotal=1;}],
   ['git worktree list failed',w=>{w.gitFails=true;}],
   ['HTTP 502',w=>{w.fail=args=>args[3].includes('pullRequests(states:OPEN');}]
  ];
@@ -133,14 +142,32 @@ test('a missing or inconsistent page fails',()=>{
   ['no new cursor',w=>{w.cursor=start=>start===0?'2':start===2?'2':null;}],
   ['no new cursor',w=>{w.cursor=()=>null;w.hasNext=start=>start===0;}],
   ['totalCount changed',w=>{w.total=start=>start===0?5:6;}],
-  ['no totalCount',w=>{w.total=()=>null;}]
+  ['no totalCount',w=>{w.total=()=>null;}],
+  ['read twice',w=>{w.drop=(start,nodes)=>start===2?[node(w,w.items[0]),nodes[1]]:nodes;}]// a reorder between pages
  ];
  for(const [want,change] of cases){const w=world();change(w);const result=run(w);assert.equal(result.passed,false,want);assert.match(result.unreadable??'',new RegExp(want),want);}
+});
+
+test('an unresolved reference fails the check but keeps the other findings, and --issue reads the target back',()=>{
+ const w=world();w.items[0].status='In progress';w.items[1].body=`${DEPS}#99、#30`;w.refs={30:'OPEN'};
+ const result=run(w);
+ assert.equal(result.passed,false);assert.equal(result.unreadable,undefined);
+ assert.deepEqual(kinds(result.errors),['closedNotDone o/r#1']);
+ assert.deepEqual(result.unresolved.map(u=>u.ref),['o/r#99']);
+ assert.deepEqual(kinds(result.warnings),['dependencyTextDiffers o/r#2']);// #30 resolved alone after the batch failed
+ const v=world(),found=projectStateCheck({...OPTIONS,issue:'4'},{runner:runner(v),git:git(v)});
+ assert.equal(found.passed,true);assert.deepEqual(found.target,{issue:'o/r#4',found:true,state:'OPEN',status:'Backlog',blockedBy:[{issue:'o/r#2',state:'OPEN'}]});
+ const missing=projectStateCheck({...OPTIONS,issue:'o/r#40'},{runner:runner(v),git:git(v)});
+ assert.equal(missing.passed,false);assert.deepEqual(missing.target,{issue:'o/r#40',found:false});
+ assert.match(render(found),/対象 o\/r#4: OPEN、Status Backlog、blocked by o\/r#2\(OPEN\)/);
+ assert.throws(()=>projectStateCheck({...OPTIONS,issue:'#4'},{runner:()=>assert.fail('gh called')}),/--issue/);
 });
 
 test('dependency references are read only from the dependency section, outside code',()=>{
  const refs=bodyDependencies('## 目的\n#1\n## 依存と未決\n- #2、a/b#3、https://github.com/c/d/issues/4\n- PR #5、`#6`\n### 未決\n#7\n```\n#8\n```\n## 背景\n#9','o/r');
  assert.deepEqual([...refs],['o/r#2','a/b#3','c/d#4','o/r#7']);
+ // A fence line with an info string does not close the block (the same rule as merge-check).
+ assert.deepEqual([...bodyDependencies('## 依存\n```\n#1\n```js\n#2\n```\n#3','o/r')],['o/r#3']);
  assert.deepEqual([...bodyDependencies(null,'o/r')],[]);
 });
 
