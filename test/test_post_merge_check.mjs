@@ -11,6 +11,14 @@ function g(cwd,...args){
  if(p.status!==0)throw Error(`git ${args.join(' ')}: ${p.stderr}`);
  return p.stdout.trim();
 }
+// POSIX shell words as the printed commands quote them: bare words, or '…' with '\'' for a quote (CodeRabbit on #2020:
+// a temporary directory with a space must still pass).
+const sh=v=>/^[A-Za-z0-9_./@:+-]+$/.test(v)?v:`'${v.replace(/'/g,`'\\''`)}'`;
+function words(command){
+ const out=[];let m;const re=/'((?:[^']|'\\'')*)'|(\S+)/g;
+ while((m=re.exec(command)))out.push(m[1]!==undefined?m[1].replace(/'\\''/g,"'"):m[2]);
+ return out;
+}
 function write(file,text){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);}
 
 /**
@@ -18,7 +26,7 @@ function write(file,text){fs.mkdirSync(path.dirname(file),{recursive:true});fs.w
  * `.worktrees/wt` on feature/1-x. `merge` is how the forge merged the PR: 'merge' or 'squash'.
  */
 function fixture({merge='merge',upstream=true}={}){
- const dir=tempDir('asc-post-merge-'),remote=path.join(dir,'remote.git'),repo=path.join(dir,'repo');
+ const dir=tempDir('asc post-merge '),remote=path.join(dir,'remote.git'),repo=path.join(dir,'repo');
  g(dir,'init','--bare','-q',remote);
  g(dir,'clone','-q',remote,repo);
  write(path.join(repo,'.gitignore'),'node_modules/\ntmp/\n.DS_Store\n');write(path.join(repo,'a.txt'),'a\n');
@@ -41,7 +49,8 @@ const check=(f,extra={},runner)=>postMergeCheck({...f.options,...extra},runner?{
 const itemOf=(result,name,index=0)=>result.worktrees[index].items.find(i=>i.name===name);
 // Everything the check could change: refs, worktrees, index files and the working trees' status.
 function snapshot(f){
- return [g(f.repo,'for-each-ref'),g(f.repo,'worktree','list','--porcelain'),g(f.repo,'status','--porcelain','--ignored'),g(f.wt,'status','--porcelain','--ignored'),
+ // --no-optional-locks: the snapshot's own git status must not refresh an index (Linux CI saw that as a change).
+ return [g(f.repo,'for-each-ref'),g(f.repo,'worktree','list','--porcelain'),g(f.repo,'--no-optional-locks','status','--porcelain','--ignored'),g(f.wt,'--no-optional-locks','status','--porcelain','--ignored'),
   fs.statSync(path.join(f.repo,'.git','index')).mtimeMs,fs.statSync(path.join(f.repo,'.git','worktrees','wt','index')).mtimeMs].join('\n');
 }
 
@@ -55,9 +64,10 @@ test('a merged, clean PR worktree passes with only read-only Git calls and print
  for(const args of log)assert(allowed.includes(args[0]==='worktree'?`worktree ${args[1]}`:args[0]),args.join(' '));
  assert.equal(result.deletionAuthorized,false);
  assert.deepEqual(itemOf(result,'workingTree').dependencies,['node_modules/']);
- assert.deepEqual(result.commands,[`git -C ${f.repo} merge --ff-only origin/main`,`git -C ${f.repo} worktree remove ${f.wt}`,`git -C ${f.repo} branch -d feature/1-x`]);
+ // The sync names the checked SHA and keeps ignored files the fast-forward would overwrite (CodeRabbit on #2020).
+ assert.deepEqual(result.commands,[`git -C ${sh(f.repo)} merge --ff-only --no-overwrite-ignore ${f.mergeCommit}`,`git -C ${sh(f.repo)} worktree remove ${sh(f.wt)}`,`git -C ${sh(f.repo)} branch -d feature/1-x`]);
  // The printed commands do what the check said, without --force.
- for(const c of result.commands){const [,cwd,...args]=c.split(' ').slice(1);g(cwd,...args);}
+ for(const c of result.commands){const [git,flag,cwd,...args]=words(c);assert.deepEqual([git,flag],['git','-C']);g(cwd,...args);}
  assert.equal(fs.existsSync(f.wt),false);
  assert.equal(g(f.repo,'rev-parse','main'),f.mergeCommit);
  assert.equal(g(f.repo,'branch','--list','feature/1-x'),'');
@@ -95,7 +105,7 @@ test('another work\'s worktree, the main worktree and an unknown path are never 
  assert.equal(itemOf(result,'registered',1).status,'fail');
  assert.equal(itemOf(result,'registered',2).status,'fail');
  assert.equal(result.worktrees[3].removable,true,'one failure does not hold the other targets');
- assert.deepEqual(result.commands.filter(c=>c.includes('worktree remove')),[`git -C ${f.repo} worktree remove ${f.wt}`]);
+ assert.deepEqual(result.commands.filter(c=>c.includes('worktree remove')),[`git -C ${sh(f.repo)} worktree remove ${sh(f.wt)}`]);
 });
 
 test('a HEAD that does not match, or objects that were not fetched, fail without judging the worktree',()=>{
@@ -138,7 +148,7 @@ test('the merge target is fast-forwarded only from a clean worktree and never ov
  const free=fixture();g(free.repo,'checkout','-q','--detach');
  const r=check(free);assert.equal(r.baseSync.status,'pass');
  const old=g(free.repo,'rev-parse','main');
- assert.equal(r.commands[0],`git -C ${free.repo} update-ref refs/heads/main ${free.mergeCommit} ${old}`);
+ assert.equal(r.commands[0],`git -C ${sh(free.repo)} update-ref refs/heads/main ${free.mergeCommit} ${old}`);
 });
 
 test('ignored paths: --allow-ignored accepts checked data but not a nested repository',()=>{
@@ -150,6 +160,20 @@ test('ignored paths: --allow-ignored accepts checked data but not a nested repos
  const nested=check(f,{allowIgnored:['tmp']});
  assert.equal(nested.passed,false);assert.match(itemOf(nested,'workingTree').detail,/nested repositories: tmp\/nested\/.git/);
  for(const bad of ['../x','/abs','tmp/','a/./b',''])assert.throws(()=>check(f,{allowIgnored:[bad]}),/--allow-ignored/);
+});
+
+test('without an upstream, branch -d is judged by the HEAD where it runs (CodeRabbit on #2020)',()=>{
+ // The main worktree is detached on the old base: update-ref moves main but not that HEAD, so branch -d would refuse.
+ const detached=fixture({upstream:false});g(detached.repo,'checkout','-q','--detach');
+ const a=check(detached);assert.equal(itemOf(a,'branchDelete').status,'fail');assert(!a.commands.some(c=>c.includes('branch -d')));
+ // The main worktree holds main, but the sync is held (a tracked change): branch -d would compare with the old HEAD.
+ const held=fixture({upstream:false});write(path.join(held.repo,'a.txt'),'edit\n');
+ const b=check(held);assert.equal(b.baseSync.status,'fail');assert.equal(itemOf(b,'branchDelete').status,'fail');assert(!b.commands.some(c=>c.includes('branch -d')));
+ // The sync passes: after it, branch -d in the main worktree succeeds.
+ const synced=fixture({upstream:false});
+ const c=check(synced);assert.equal(c.passed,true,JSON.stringify(c.worktrees[0].items));
+ for(const command of c.commands){const [,,cwd,...args]=words(command);g(cwd,...args);}
+ assert.equal(g(synced.repo,'branch','--list','feature/1-x'),'');
 });
 
 test('a squash merge keeps the local branch when git branch -d would refuse it',()=>{

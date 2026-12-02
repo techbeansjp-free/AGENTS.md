@@ -176,7 +176,7 @@ function checkWorktree(ctx,requested){
 
 /** `git branch -d` needs the branch merged into its upstream (or HEAD where it runs, without one); never suggest -D. */
 function branchDeletion(ctx,entry){
- const {git,list,main,head,remoteRef}=ctx;
+ const {git,list,main,head,base,remoteSha}=ctx;
  const elsewhere=list.filter(w=>w!==entry&&w.branch===entry.branch).map(w=>w.path);
  if(elsewhere.length)return item('branchDelete','fail',`${entry.branch} is also checked out in ${elsewhere.join(', ')}`);
  const ref=git(main.path,['for-each-ref','--format=%(objectname)%00%(upstream)',`refs/heads/${entry.branch}`]).stdout.trim().split('\0');
@@ -184,9 +184,12 @@ function branchDeletion(ctx,entry){
  const [tip,upstream]=ref;
  if(tip!==head&&!isAncestor(git,main.path,tip,head))return item('branchDelete','fail',`${entry.branch} at ${tip} has commits that are not in the merged PR HEAD`);
  const upstreamSha=upstream?revParse(git,main.path,upstream):null;
- const target=upstreamSha?upstream:remoteRef,targetSha=upstreamSha??revParse(git,main.path,remoteRef);
- if(!isAncestor(git,main.path,tip,targetSha))return item('branchDelete','fail',`${entry.branch} is saved in the PR HEAD but is not merged into ${target}, so git branch -d would refuse it (for example after a squash or rebase merge); keep the branch or decide on -D separately (not suggested here)`);
- return item('branchDelete','pass',`${entry.branch} is in the merged PR HEAD and merged into ${target}${upstreamSha?'':' (no upstream: run branch -d where HEAD is the synced merge target)'}`);
+ // Without an upstream, branch -d compares with HEAD where it runs: the main worktree, whose HEAD is the synced base
+ // only when it has the base checked out and the sync passes (checked after baseSync).
+ const afterSync=!upstreamSha&&main.branch===base;
+ const target=upstreamSha?upstream:afterSync?`${base} after the sync`:`the main worktree HEAD ${main.head}`,targetSha=upstreamSha??(afterSync?remoteSha:main.head);
+ if(!SHA.test(targetSha??'')||!isAncestor(git,main.path,tip,targetSha))return item('branchDelete','fail',`${entry.branch} is saved in the PR HEAD but is not merged into ${target}, so git branch -d would refuse it (for example after a squash or rebase merge); keep the branch or decide on -D separately (not suggested here)`);
+ return item('branchDelete','pass',`${entry.branch} is in the merged PR HEAD and merged into ${target}`,afterSync?{afterSync:true}:{});
 }
 
 function revParse(git,cwd,ref){
@@ -213,7 +216,7 @@ function checkBaseSync(ctx,targets){
  if(problems.length)return {status:'fail',detail:`${base} is checked out in ${holder.path}, which is not clean: ${problems.join('; ')}; keep it and report`,local,holder:holder.path,commands:[]};
  // Untracked files stay: merge --ff-only refuses by itself when the fast-forward would overwrite one.
  const untracked=s.untracked.length?`; untracked files there are kept (merge --ff-only stops if it would overwrite one): ${listed(s.untracked).join(', ')}`:'';
- return {status:'pass',detail:`${base} ${local} can be fast-forwarded to ${remoteSha} in ${holder.path} (no tracked change)${untracked}`,local,holder:holder.path,commands:[`git -C ${q(holder.path)} merge --ff-only ${q(remoteRef.replace(/^refs\/remotes\//,''))}`]};
+ return {status:'pass',detail:`${base} ${local} can be fast-forwarded to ${remoteSha} in ${holder.path} (no tracked change)${untracked}`,local,holder:holder.path,commands:[`git -C ${q(holder.path)} merge --ff-only --no-overwrite-ignore ${remoteSha}`]};
 }
 
 /**
@@ -256,6 +259,9 @@ export function postMergeCheck(options,{runner=defaultGitRunner}={}){
  const seen=new Set();
  for(const t of targets){if(t.path&&seen.has(t.path)){t.items.push(item('duplicate','fail','named more than once'));t.removable=false;t.commands=[];}if(t.path)seen.add(t.path);}
  const baseSync=ready?attempt('baseSync',()=>checkBaseSync(ctx,targets)):{status:'fail',detail:'the repository items failed; nothing was judged',commands:[]};
+ // A branch -d that relies on the synced main worktree HEAD is held when the sync is not done.
+ for(const t of targets){const b=t.items.find(i=>i.name==='branchDelete');
+  if(b?.afterSync&&baseSync.status!=='pass'){b.status='fail';b.detail=`${b.detail}; the merge target is not synced (${baseSync.detail}), so git branch -d would compare with the old HEAD`;t.branchDeletable=false;t.commands=t.commands.filter(c=>!c.includes(' branch -d '));}}
  const ok=s=>['pass','info','not-applicable'].includes(s);
  const passed=repoItems.every(i=>ok(i.status))&&targets.every(t=>t.items.every(i=>ok(i.status)))&&ok(baseSync.status);
  const others=list.filter(w=>w!==main&&!targets.some(t=>t.path===w.path)).length;
