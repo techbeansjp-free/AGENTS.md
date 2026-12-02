@@ -35,6 +35,6 @@ ownerは[EVAL_PLAN.md](EVAL_PLAN.md)の「ownerへの問い」の4件に推奨�
 再開の条件と残ること：
 
 - 利用の上限が戻る（通知の時刻は2026-12-06 11:00 JST）まで、同じ認証では試行を始められない。
-- 再開は`config/README.md`の手順3から、`LEDGER`を上の`ledger-1963-r4.jsonl`に替えて行う（目印fileを作り直す）。
-- probeのやり直し：今の固定と台帳のままでは、次のprobeは`A-probe-2`になり、共通の仕組みが許す1回だけのやり直し（`order.mjs`の`probeRefusal`。rep 1と、やり直しのrep 2だけ）を使う。上限で止まった`A-probe-1`（生の記録は`/var/tmp/r1963/A-probe-1`、commitしない）をやり直しの数に入れないには、`conditions.json`（固定の対象）の変更（`priorProbes`等）か固定の作り直しが要り、計画の変更としてownerの判断になる。また、やり直しのprobeも上限で止まった場合（合格・不合格のどちらでもない）の扱いは、停止の条件3（置換えの後も不合格なら止める）に書かれていない。どちらで再開するかを、再開の前にownerへ問う。
+- 再開は`config/README.md`の手順3から、`LEDGER`を上の`ledger-1963-r4.jsonl`に替えて行う（目印fileを作り直す）。今の固定のままなら、手順3の`A probe 1`・`A-probe-1`・`probe-A-1.json`も`A probe 2`・`A-probe-2`・`probe-A-2.json`に替える（`A probe 1`は予約済みとして拒否される）。
+- probeのやり直し：今の固定と台帳のままでは、次のprobeは`A-probe-2`になり、共通の仕組みが許す1回だけのやり直し（`order.mjs`の`probeRefusal`。rep 1と、やり直しのrep 2だけ）を使う。上限で止まった`A-probe-1`（生の記録は`/var/tmp/r1963/A-probe-1`、commitしない）をやり直しの数に入れないには、`conditions.json`（固定の対象）の変更（固定ごとにprobeを1回許す`probePerFixation`等）と固定の作り直しが要り、計画の変更としてownerの判断になる。また、やり直しのprobeも上限で止まった場合（合格・不合格のどちらでもない）の扱いは、停止の条件3（置換えの後も不合格なら止める）に書かれていない。どちらで再開するかを、再開の前にownerへ問う。
 - 計画・閾値・oracle・固定は変えていない。
