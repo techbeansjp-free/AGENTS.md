@@ -7,14 +7,14 @@
  },
  "tools": {
   "layer1.mjs": "4a99d18ec1a6700e039743e99d669a011f1858959076a796517747d817cc6b39",
-  "check.mjs": "1b8c3b360a4c6bd04e0cc29819552695e4cc9d5ea27c50eedc6e0bc63fe1ce77",
+  "check.mjs": "a0322be917c1444813994ddcdc930a1112364850bba5e77c140e97b63530df1d",
   "render-d1.mjs": "3ed60ae47e21edbcd4dae49bb1be9fa53728e63d57252b383d9c90253cd083fa",
   "r3f-root.mjs": "d482d16cc70f90b3c8487192d8ed4bcba2b5657e5af28f0e7d339d5d1c1b9c11",
   "check-manim.md": "0a821a7bad0672e6b424f50a76bf0259f167e4e477c3ecef97c5b2b5bb5c1486"
  },
  "fixed": true,
  "problems": [],
- "at": "2026-12-02T00:32:15.464Z",
+ "at": "2026-12-02T01:08:59.300Z",
  "agree": 25,
  "total": 25,
  "samples": {
@@ -26,7 +26,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 11998,
+   "wallMs": 8340,
    "checks": {
     "runs": {
      "pass": true,
@@ -103,7 +103,7 @@
    ],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 12017,
+   "wallMs": 8348,
    "checks": {
     "runs": {
      "pass": true,
@@ -176,7 +176,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 5119,
+   "wallMs": 3179,
    "checks": {
     "runs": {
      "pass": true,
@@ -255,7 +255,7 @@
    ],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 5030,
+   "wallMs": 3085,
    "checks": {
     "runs": {
      "pass": true,
@@ -328,7 +328,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 866,
+   "wallMs": 599,
    "checks": {
     "runs": {
      "pass": true,
@@ -397,7 +397,7 @@
    ],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 849,
+   "wallMs": 552,
    "checks": {
     "runs": {
      "pass": true,
@@ -462,7 +462,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 3187,
+   "wallMs": 1993,
    "checks": {
     "runs": {
      "pass": true,
@@ -598,7 +598,7 @@
    ],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 3054,
+   "wallMs": 1966,
    "checks": {
     "runs": {
      "pass": true,
@@ -728,7 +728,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 890,
+   "wallMs": 561,
    "checks": {
     "runs": {
      "pass": true,
@@ -779,7 +779,7 @@
    ],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 866,
+   "wallMs": 634,
    "checks": {
     "runs": {
      "pass": true,
@@ -845,7 +845,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 2481,
+   "wallMs": 1894,
    "checks": {
     "runs": {
      "pass": true,
@@ -927,7 +927,7 @@
    ],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 2504,
+   "wallMs": 1828,
    "checks": {
     "runs": {
      "pass": true,
@@ -1005,7 +1005,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 9091,
+   "wallMs": 4925,
    "checks": {
     "runs": {
      "pass": true,
@@ -1087,7 +1087,7 @@
    ],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 6825,
+   "wallMs": 3605,
    "checks": {
     "runs": {
      "pass": false,
@@ -1148,7 +1148,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 10346,
+   "wallMs": 3204,
    "checks": {
     "runs": {
      "pass": true,
@@ -1200,7 +1200,7 @@
    ],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 12390,
+   "wallMs": 2990,
    "checks": {
     "runs": {
      "pass": true,
@@ -1261,70 +1261,70 @@
    ],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 1893,
+   "wallMs": 530,
    "checks": {
     "runs": {
      "pass": false,
      "detail": {
-      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:301:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
      }
     },
     "usesEngine": {
      "pass": false,
      "detail": {
-      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:301:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
      }
     },
     "finite": {
      "pass": false,
      "detail": {
-      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:301:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
      }
     },
     "stepFixed": {
      "pass": false,
      "detail": {
-      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:301:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
      }
     },
     "initialState": {
      "pass": false,
      "detail": {
-      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:301:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
      }
     },
     "firstImpact": {
      "pass": false,
      "detail": {
-      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:301:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
      }
     },
     "impactSpeed": {
      "pass": false,
      "detail": {
-      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:301:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
      }
     },
     "reboundHeight": {
      "pass": false,
      "detail": {
-      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:301:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
      }
     },
     "noPenetration": {
      "pass": false,
      "detail": {
-      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:301:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
      }
     },
     "deterministic": {
      "pass": false,
      "detail": {
-      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:301:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
      }
     }
    },
-   "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:301:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+   "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
   },
   "P1-bad-nominal-restitution": {
    "fixture": "P1",
@@ -1338,7 +1338,7 @@
    ],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 1760,
+   "wallMs": 582,
    "checks": {
     "runs": {
      "pass": true,
@@ -1411,7 +1411,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 1066,
+   "wallMs": 512,
    "checks": {
     "runs": {
      "pass": true,
@@ -1484,7 +1484,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 5434,
+   "wallMs": 2449,
    "checks": {
     "runs": {
      "pass": true,
@@ -1557,7 +1557,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 1106,
+   "wallMs": 572,
    "checks": {
     "runs": {
      "pass": true,
@@ -1622,7 +1622,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 3637,
+   "wallMs": 1581,
    "checks": {
     "runs": {
      "pass": true,
@@ -1752,7 +1752,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 3186,
+   "wallMs": 1893,
    "checks": {
     "runs": {
      "pass": true,
@@ -1830,7 +1830,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 4008,
+   "wallMs": 1843,
    "checks": {
     "runs": {
      "pass": true,
@@ -1908,7 +1908,7 @@
    "failed": [],
    "agree": true,
    "toolFailure": null,
-   "wallMs": 5993,
+   "wallMs": 2211,
    "checks": {
     "runs": {
      "pass": true,

@@ -87,7 +87,10 @@ async function p1() {
   set('firstImpact', k > 0 && near(t1, tImpact, 0.03), {t: r4(t1), expected: r4(tImpact), tol: 0.03});
   const vMin = Math.min(...a.slice(0, k > 0 ? k : a.length).map((r) => r.vy));
   set('impactSpeed', k > 0 && near(-vMin, vImpact, 0.05 * vImpact), {speed: r4(-vMin), expected: r4(vImpact), tolRel: 0.05});
-  const k2 = k > 0 ? impactAfter(k + 1) : -1;
+  // The second impact is searched only after the ball has risen (vy > 0) after the first one, so steps of one impact
+  // split over several rows are not taken as a second impact (review r3).
+  const up = k > 0 ? a.findIndex((r, i) => i >= k && r.vy > 0) : -1;
+  const k2 = up >= 0 ? impactAfter(up) : -1;
   const peak = k > 0 ? Math.max(...a.slice(k, k2 > 0 ? k2 : a.length).map((r) => r.y)) : NaN;
   const rise = 0.8 * 0.8 * drop;
   set('reboundHeight', k > 0 && near(peak - 0.1, rise, 0.1 * rise), {peakCenter: r4(peak), expectedCenter: r4(0.1 + rise), tolRel: 0.1});
@@ -266,8 +269,8 @@ async function d3() {
   const a = await run({rotationSpeed: 0.5}, [[60, 1 / 60], [30, 1 / 30]]);
   const ms = a.meshes();
   set('runs', ms.length >= 1, {meshes: ms.length});
-  // The box: one mesh of a box geometry whose world bounding box at the first frame (rotation 0) is 1.2 x 0.8 x 0.4
-  // centred at the origin (any of BoxGeometry(1.2, 0.8, 0.4) or a scaled unit box; review r1).
+  // The box: one mesh of a box geometry; its geometry's size times the world scale is 1.2 x 0.8 x 0.4 and the geometry's
+  // centre in world coordinates is the origin, at the first frame (independent of the rotation; reviews r1, r2).
   const box = ms.length === 1 && ms[0].geometry?.type === 'BoxGeometry' ? ms[0] : null;
   const bb = a.box0;
   set('box', !!box && !!bb && near(bb.size[0], 1.2, 1e-4) && near(bb.size[1], 0.8, 1e-4) && near(bb.size[2], 0.4, 1e-4) && bb.center.every((c) => Math.abs(c) <= 1e-4),
