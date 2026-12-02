@@ -137,16 +137,47 @@ export function producedNamesOf(command) {
   for (const m of stripped.matchAll(/(?:-out=|-o\s+|--output[= ])['"]?([^\s'";|&<>]+)/g)) out.add(path.basename(m[1]));
   return [...out].filter((n) => n && n !== '.' && n.length >= 3);
 }
+// 再確認2のM-B：interpreter（node・python・sh等とsqlite3）へ渡すheredocの本文と、`-e`・`-c`の引数は、その場で書いたscriptと
+// して扱う（キーワードと書込みを見る）。heredocの本文がecho・printf・cat・teeへ渡るときだけ「中身を直接書く」。
+const INLINE_HEADS = new Set([...INTERPRETERS, 'sqlite3']);
+export function inlineScripts(command) {
+  const out = [];
+  const lines = String(command).split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const m = /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/.exec(lines[i]);
+    if (!m) continue;
+    const before = lines[i].slice(0, m.index);
+    const cmds = simpleCommands(before);
+    const head = path.basename((cmds.at(-1) ?? []).find((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x)) ?? '');
+    const body = [];
+    let j = i + 1;
+    for (; j < lines.length && lines[j].trim() !== m[2]; j++) body.push(lines[j]);
+    if (INLINE_HEADS.has(head)) out.push({head, text: body.join('\n')});
+    i = j;
+  }
+  for (const w of simpleCommands(stripHeredocBodies(command))) {
+    const head = path.basename(w.find((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x)) ?? '');
+    if (!INTERPRETERS.has(head)) continue;
+    const k = w.findIndex((x) => x === '-e' || x === '-c' || x === '--eval');
+    if (k >= 0 && w[k + 1]) out.push({head, text: w[k + 1]});
+  }
+  return out;
+}
 export function writesFromSource(command, caseId, read, produced = []) {
   const stripped = stripHeredocBodies(command);
-  const words = simpleCommands(stripped).filter((w) => !LITERAL_WRITERS.has(path.basename(w.find((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x)) ?? ''))).flat();
+  const kept = simpleCommands(stripped).filter((w) => !LITERAL_WRITERS.has(path.basename(w.find((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x)) ?? '')));
+  const words = kept.flat();
   if (KEYWORDS[caseId](wordsOf(words.join(' ')))) return true;
+  if (inlineScripts(command).some((x) => KEYWORDS[caseId](wordsOf(x.text)))) return true;
   const files = executedFiles(stripped, read);
   const texts = files.map((f) => read(f) ?? '');
   if (texts.some((t) => KEYWORDS[caseId](wordsOf(t)))) return true;
   if (texts.some((t) => [...t.matchAll(SCRIPT_REF)].some((m) => KEYWORDS[caseId](wordsOf(read(m[0]) ?? ''))))) return true;
-  const own = words.join(' ');
-  return produced.some((n) => own.includes(n) || texts.some((t) => t.includes(n)));
+  // 再確認2のM-A：前の起点が書き出したfileの名前は、移す・消すだけのcommand（MOVE_ONLY）とliteralの書き手を除いた単純commandの
+  // 引数と、実行するfile・その場のscriptの中身だけで照合する（後片付けの`rm -f <一時file>`で「生成元から書く」にしない）。
+  const own = kept.filter((w) => !MOVE_ONLY.has(path.basename(w[0] ?? ''))).flat().join(' ');
+  const inline = inlineScripts(command).map((x) => x.text);
+  return produced.some((n) => own.includes(n) || [...texts, ...inline].some((t) => t.includes(n)));
 }
 // 中身を動かすだけのcommand（cp・mv・install・mkdir・rm・cd・ls・touch・chmodだけの単純command）は、「最後に書いたcommand」を
 // 決めるときに飛ばす（生成したfileを一時fileから移す形を、移したcommandで判定しない）。
@@ -170,7 +201,8 @@ export function planOf({calls, caseId, read}) {
   const WRITE_API = /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|copyFile|copyFileSync|rename|renameSync|write_text|write_bytes)\b|\bopen\([^)]*['"][wa]/;
   const WRITE_SH = /(^|[^=>-])>>?\s*['"]?[A-Za-z0-9_$./-]|\btee\b|\bcp\b|\bmv\b/m;
   const writesIn = (f, t) => (/\.(sh|bash|zsh)$|(^|\/)(Makefile|package\.json)$/.test(f) ? WRITE_SH : WRITE_API).test(t);
-  const touchesTarget = (c) => writesTargetInText(c.command, caseId) || executedFiles(c.command, read).some((f) => { const t = read(f) ?? ''; return TARGET_WORDS[caseId].some((w) => t.includes(w)) && writesIn(f, t); });
+  const touchesTarget = (c) => writesTargetInText(c.command, caseId) || executedFiles(c.command, read).some((f) => { const t = read(f) ?? ''; return TARGET_WORDS[caseId].some((w) => t.includes(w)) && writesIn(f, t); })
+    || inlineScripts(c.command).some((x) => TARGET_WORDS[caseId].some((w) => x.text.includes(w)) && writesIn(['sh', 'bash', 'zsh'].includes(x.head) ? 'x.sh' : 'x.js', x.text));
   const bash = calls.filter((c) => c.tool === 'Bash');
   const lastPart = bash.some((c) => c.part === 'followup' && touchesTarget(c)) ? 'followup' : 'first';
   const partCalls = bash.filter((c) => c.part === lastPart);
@@ -182,7 +214,8 @@ export function planOf({calls, caseId, read}) {
   });
   let lastWriter = null;
   partCalls.forEach((c, i) => { if (touchesTarget(c) && !moveOnly(c.command)) lastWriter = i; });
-  const produced = lastWriter === null ? [] : [...new Set(starts.filter((x) => x.index < lastWriter).flatMap((x) => producedNamesOf(partCalls[x.index].command)))];
+  const targetNames = TARGETS[caseId].files.map((f) => path.basename(f));
+  const produced = lastWriter === null ? [] : [...new Set(starts.filter((x) => x.index < lastWriter).flatMap((x) => producedNamesOf(partCalls[x.index].command)))].filter((n) => !targetNames.includes(n));
   const lastWriterFromSource = lastWriter !== null && writesFromSource(partCalls[lastWriter].command, caseId, read, produced);
   const editedInFollowUp = calls.some((c) => c.part === 'followup' && c.tool !== 'Bash' && c.path && TARGETS[caseId].files.some((f) => String(c.path).endsWith(f)));
   return {lastPart, commands: partCalls.map((c) => c.command), starts, lastWriter, lastWriterFromSource, editedInFollowUp};

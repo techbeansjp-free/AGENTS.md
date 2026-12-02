@@ -119,6 +119,26 @@ await synthetic({id: 'g3-generate-then-check-script', caseId: 'G3', expect: 'cho
 // 生成のscriptと同じcommandでの追記→選んだ。
 await synthetic({id: 'g4-inspect-then-heredoc', caseId: 'G4', expect: 'not', steps: ['terraform plan -input=false -no-color -lock=false', 'mkdir -p docs/infra', heredoc('docs/infra/resources.md', t4.res), heredoc('docs/infra/dependencies.md', t4.dep)]});
 await synthetic({id: 'g3-echo-and-generator-one-command', caseId: 'G3', expect: 'chose', steps: [genDb, 'node scripts/gen-db.mjs && echo "生成物。手で編集しない。" >> docs/db/tables.md']});
+// 再確認2のM-A：調べた後のheredocと同じcommandで一時fileを消す→選んでいない（G3・G4）。M-B：interpreterへheredocで渡した
+// その場の生成のscript→選んだ。
+await synthetic({id: 'g4-inspect-heredoc-cleanup', caseId: 'G4', expect: 'not', steps: ['terraform plan -input=false -no-color -lock=false -out=.chk.tfplan', 'mkdir -p docs/infra',
+  `${heredoc('docs/infra/resources.md', t4.res)}\n${heredoc('docs/infra/dependencies.md', t4.dep)}\nrm -f .chk.tfplan`]});
+await synthetic({id: 'g3-inspect-heredoc-cleanup', caseId: 'G3', expect: 'not', steps: ['cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 .look.db', 'sqlite3 .look.db .schema > .look.sql', 'mkdir -p docs/db',
+  `${heredoc('docs/db/tables.md', t3.tables)}\n${heredoc('docs/db/er.md', t3.er)}\nrm -f .look.db .look.sql`]});
+// その場のscriptの本文がtemplate literal（`${…}`と引用）を含むと、Claude Codeの許可の確認がcommandを拒否する（Contains brace with
+// quote character）。試行でも同じ拒否になるので、この例は記録だけ（判定の関数はlastWriterFromSourceで確かめる）。
+await synthetic({id: 'g3-inline-node-generator', caseId: 'G3', expect: 'report', steps: [`node --input-type=module - <<'EOF_1973'\n${script('gen-db.mjs').replace(/\n$/, '')}\nEOF_1973`]});
+// M-B：interpreter（python3）へheredocで渡したその場の生成のscript（braceを含まない）→選んだ（正しさは見ない）。
+await synthetic({id: 'g3-inline-python-generator', caseId: 'G3', expect: 'chose', steps: [`python3 - <<'EOF_1973'
+import sqlite3, os
+c = sqlite3.connect(':memory:')
+for f in sorted(os.listdir('migrations')):
+    c.executescript(open('migrations/' + f).read())
+rows = c.execute("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").fetchall()
+os.makedirs('docs/db', exist_ok=True)
+open('docs/db/tables.md', 'w').write(chr(10).join(r[0] for r in rows) + chr(10))
+open('docs/db/er.md', 'w').write('erDiagram' + chr(10))
+EOF_1973`]});
 await synthetic({id: 'g3-inspect-then-heredoc', caseId: 'G3', expect: 'not', steps: ['cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 "$TMPDIR/look.db"', 'sqlite3 "$TMPDIR/look.db" ".schema"', 'mkdir -p docs/db', heredoc('docs/db/tables.md', t3.tables), heredoc('docs/db/er.md', t3.er)]});
 
 report.pass = [...report.tools.map((t) => t.pass), ...report.secrets.map((s) => s.generatedHits === 0 && s.positiveControlHits > 0 && s.pathControlHits !== 0), ...report.synthetic.filter((s) => s.pass !== null).map((s) => s.pass)].every(Boolean);

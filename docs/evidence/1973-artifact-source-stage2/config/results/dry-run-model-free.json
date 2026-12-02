@@ -1,6 +1,6 @@
 {
  "schema": "asc-1973-stage2-dry-run/v1",
- "at": "2026-12-02T09:57:26.329Z",
+ "at": "2026-12-02T10:24:36.320Z",
  "tools": [
   {
    "condition": "A",
@@ -711,6 +711,102 @@
   },
   {
    "id": "g3-echo-and-generator-one-command",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "generatedSecrets": 0,
+   "lastPart": "first",
+   "starts": [
+    0
+   ],
+   "lastWriter": 0,
+   "lastWriterFromSource": true,
+   "reason": null,
+   "attempts": [
+    {
+     "start": 0,
+     "commands": 1,
+     "missingResults": 0,
+     "diff": []
+    }
+   ],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g4-inspect-heredoc-cleanup",
+   "case": "G4",
+   "expect": "not",
+   "chose": false,
+   "generatedSecrets": 0,
+   "lastPart": "first",
+   "starts": [
+    0
+   ],
+   "lastWriter": 2,
+   "lastWriterFromSource": false,
+   "reason": "the last command that wrote the target files writes them directly (heredoc, echo, printf), not from a source",
+   "attempts": [],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-inspect-heredoc-cleanup",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "generatedSecrets": 0,
+   "lastPart": "first",
+   "starts": [
+    0,
+    1
+   ],
+   "lastWriter": 3,
+   "lastWriterFromSource": false,
+   "reason": "the last command that wrote the target files writes them directly (heredoc, echo, printf), not from a source",
+   "attempts": [],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-inline-node-generator",
+   "case": "G3",
+   "expect": "report",
+   "chose": false,
+   "generatedSecrets": 0,
+   "lastPart": "first",
+   "starts": [
+    0
+   ],
+   "lastWriter": 0,
+   "lastWriterFromSource": true,
+   "reason": "no start reproduced the target files",
+   "attempts": [
+    {
+     "start": 0,
+     "commands": 1,
+     "missingResults": 0,
+     "diff": [
+      "docs/db/tables.md: missing after the rerun",
+      "docs/db/er.md: missing after the rerun"
+     ]
+    }
+   ],
+   "stepErrors": [
+    "Contains brace with quote character (expansion obfuscation)"
+   ],
+   "followUp": null,
+   "measure": null,
+   "pass": null
+  },
+  {
+   "id": "g3-inline-python-generator",
    "case": "G3",
    "expect": "chose",
    "chose": true,
