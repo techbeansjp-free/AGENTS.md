@@ -30,6 +30,7 @@ export function integrity(manifest, files, raw, run) {
   const fx = Object.fromEntries(Object.entries(manifest.files).filter(([f]) => f.startsWith('fixtures/')).map(([f, h]) => [f.slice(9), h]));
   if (JSON.stringify(raw.inputs) !== JSON.stringify(fx)) bad.push('raw: the measured fixtures differ from the manifest');
   if (raw.casesSha256 !== manifest.files['cases.json']) bad.push('raw: the measured cases.json differs from the manifest');
+  for (const f of ['measure.mjs', 'run.mjs']) if (raw.evaluator?.[f] !== manifest.files[f]) bad.push(`raw: the ${f} that ran differs from the manifest`);
   if (!run || run.exitCode !== 0) bad.push(`run: container exit code ${run?.exitCode}`);
   return bad;
 }
@@ -216,9 +217,11 @@ export function judge(spec, raw, analysed) {
   const byCell = new Map();
   for (const x of recs) { const k = `${x.c.id}|${x.rec.engine}|${x.rec.dpr}|${x.rec.width}`; if (!byCell.has(k)) byCell.set(k, []); byCell.get(k).push(x); }
   for (const [k, xs] of [...byCell].sort()) {
-    if (!xs[0].rec.shots) continue;
+    // a case without a pill by design (no screenshots expected) has no re-render check; any other cell whose render
+    // lacks screenshots is a failed re-render check (review M-2: a failed render 0 was dropped before)
+    if (xs[0].c.expect === 'error' && xs.every((x) => !x.rec.shots) || xs[0].c.expect === 'metrics') continue;
     const [p, q] = xs; const [cid, engine, dpr, width] = k.split('|');
-    const same = q && Object.keys(p.rec.shots).every((n) => p.rec.shots[n].sha256 === q.rec.shots?.[n]?.sha256) &&
+    const same = q && p.rec.shots && q.rec.shots && Object.keys(p.rec.shots).every((n) => p.rec.shots[n].sha256 === q.rec.shots?.[n]?.sha256) &&
       ['box', 'inkGeom', 'inkMask'].every((n) => p.a[n] === q.a[n]);
     checks.push({case: cid, E: ['E11'], engine, dpr: Number(dpr), width: Number(width), kind: 'rerender', expected: 'identical', got: same ? 'identical' : 'different', ok: !!same});
   }
@@ -246,7 +249,7 @@ export function judge(spec, raw, analysed) {
     }
     if (a.textInk && c.M !== 'M5') { const t = T.maskDevicePx / rec.dpr / a.sx;
       const err = Math.max(Math.abs(a.textInk.top - a.textInk.canvasTop), Math.abs(a.textInk.bottom - a.textInk.canvasBottom)) / a.sx;
-      models.push({...base, M: 'M9', what: 'Canvas actualBoundingBox vs DOM ink (top/bottom)', value: round(err), expected: `<= ${round(t)}`, ok: err <= t}); }
+      models.push({...base, M: 'M9', what: 'Canvas actualBoundingBox vs mask ink (top/bottom)', value: round(err), expected: `<= ${round(t)}`, ok: err <= t}); }
     if (c.m9) { const pr = recs.find((x) => x.c.id === c.m9.pair && key(x.rec) === key(rec)); const t = T.maskDevicePx / rec.dpr;
       const dy = pr?.a.textInk && a.textInk ? a.textInk.center - pr.a.textInk.center : null;
       models.push({...base, M: 'M9', what: 'ink centre moves with the label (+2)', value: round(dy), expected: c.m9.dy, ok: dy != null && Math.abs(dy - c.m9.dy) <= t}); }
@@ -270,6 +273,38 @@ export function judge(spec, raw, analysed) {
 }
 
 // e: the largest |mask value - true offset| over E01 and E09 records (both renders = E11; DPR 2 = E13), per engine and DPR
+// the raw file as judge.mjs reads it: parsed and with the fields the rules need (a cut or foreign file stops here)
+export function readRaw(text) {
+  const raw = JSON.parse(text);
+  if (raw.schema !== 'asc-1964-phase1-raw/v1' || !Array.isArray(raw.records) || !raw.inputs || !raw.font || !raw.finishedAt) throw new Error('raw.json is incomplete');
+  return raw;
+}
+// supplementary values reported in README (not verdicts): mask error by case group, E09 values, model value ranges
+export function maskErrorByGroup(checks) {
+  const out = {};
+  for (const ch of checks) {
+    if (ch.kind !== 'inkMask' || ch.err == null) continue;
+    const g = ch.E.includes('E01') ? 'E01' : ch.E.includes('E09') ? 'E09' : 'other';
+    const k = `${g}|${ch.engine}|${ch.dpr}`; out[k] = round(Math.max(out[k] ?? 0, Math.abs(ch.err)));
+  }
+  return Object.fromEntries(Object.entries(out).sort());
+}
+export function e09Values(checks) {
+  const out = {};
+  for (const ch of checks) if (ch.E.includes('E09') && !ch.kind.includes('@')) {
+    const k = `${ch.case}|${ch.engine}|${ch.dpr}|${ch.kind}`; (out[k] ??= new Set()).add(ch.value);
+  }
+  return Object.fromEntries(Object.entries(out).sort().map(([k, v]) => [k, [...v].sort()]));
+}
+export function modelStats(models) {
+  const out = {};
+  for (const m of models) {
+    if (typeof m.value !== 'number') continue;
+    const k = `${m.M}|${m.what}|${m.engine}|${m.dpr}`; const s = (out[k] ??= {min: m.value, max: m.value, n: 0, ok: 0});
+    s.min = Math.min(s.min, m.value); s.max = Math.max(s.max, m.value); s.n++; if (m.ok) s.ok++;
+  }
+  return Object.fromEntries(Object.entries(out).sort());
+}
 export function maskError(checks) {
   const out = {};
   for (const ch of checks) {
@@ -300,7 +335,7 @@ function selfChecks(spec, manifest, files, raw, run) {
       t('測ったfixtureがmanifestと違うと無効にする', integrity(manifest, files, {...raw, inputs: {...raw.inputs, [fx.slice(9)]: '0'.repeat(64)}}, run).length > 0)],
     E12: [t('記録が1件欠けると不完全にする', completeness(spec, {...raw, records: raw.records.slice(1)}).length === 1),
       t('containerの異常終了を無効にする', integrity(manifest, files, raw, {...run, exitCode: 1}).length > 0),
-      t('途中で切れたraw.jsonを読めずに止まる', (() => { try { JSON.parse(JSON.stringify(raw).slice(0, 1000)); return false; } catch { return true; } })())],
+      t('途中で切れたraw.jsonを読めずに止まる', (() => { try { readRaw(JSON.stringify(raw).slice(0, 1000)); return false; } catch { return true; } })())],
   };
 }
 
@@ -314,7 +349,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const rawDir = path.resolve(args[0]);
   const spec = JSON.parse(fs.readFileSync(path.join(HERE, 'cases.json'), 'utf8'));
   const manifest = JSON.parse(fs.readFileSync(path.join(HERE, 'manifest.json'), 'utf8'));
-  const raw = JSON.parse(fs.readFileSync(path.join(rawDir, 'raw.json'), 'utf8'));
+  const raw = readRaw(fs.readFileSync(path.join(rawDir, 'raw.json'), 'utf8'));
   const run = JSON.parse(fs.readFileSync(path.join(rawDir, 'run.json'), 'utf8'));
   const files = readFixed();
   const bad = integrity(manifest, files, raw, run), missing = completeness(spec, raw);
@@ -330,7 +365,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     integrity: bad, missing, browsers: raw.browsers, node: raw.node, image: run.imageId, font: {file: raw.font.file, index: raw.font.index, sha256: raw.font.sha256, upem: raw.font.upem, hhea: raw.font.hhea, os2: raw.font.os2, baseHani: raw.font.base?.scripts?.hani ?? null},
     tolerances: spec.tolerances,
     phase1: bad.length || missing.length ? 'invalid' : Object.values(E).every((per) => Object.values(per).length && Object.values(per).every((s) => s.ok === s.n)) ? 'all-expected' : 'not-all-expected',
-    E: eAll, maskError: maskError(checks),
+    E: eAll, maskError: maskError(checks), maskErrorByGroup: maskErrorByGroup(checks), e09Values: e09Values(checks), modelStats: modelStats(models),
     failures: Object.fromEntries(Object.entries(E).map(([id, per]) => [id, Object.fromEntries(Object.entries(per).filter(([, s]) => s.failures.length).map(([en, s]) => [en, s.failures.slice(0, 40)]))])),
     models: M,
   };

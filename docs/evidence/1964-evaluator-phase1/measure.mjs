@@ -142,7 +142,9 @@ const shotDir = path.join(outDir, 'shots');
 fs.mkdirSync(shotDir, {recursive: true});
 const inputs = Object.fromEntries(fs.readdirSync(inDir).sort().map((f) => [f, sha(fs.readFileSync(path.join(inDir, f)))]));
 const raw = {schema: 'asc-1964-phase1-raw/v1', startedAt: new Date().toISOString(), node: process.version, inputs,
-  casesSha256: sha(fs.readFileSync(casesPath)), font: fontMetrics(fontFile, fontIndex), browsers: {}, records: []};
+  casesSha256: sha(fs.readFileSync(casesPath)),
+  // the evaluator that ran in the container (E15: judge.mjs compares these with manifest.json)
+  evaluator: Object.fromEntries(['measure.mjs', 'run.mjs'].map((f) => [f, sha(fs.readFileSync(path.join(path.dirname(casesPath), f)))])), font: fontMetrics(fontFile, fontIndex), browsers: {}, records: []};
 for (const engine of spec.runs.engines) {
   let browser;
   try { browser = await pw[engine].launch(); raw.browsers[engine] = browser.version(); }

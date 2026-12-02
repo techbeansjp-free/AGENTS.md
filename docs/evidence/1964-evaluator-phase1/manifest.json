@@ -3,9 +3,9 @@
  "files": {
   "cases.json": "ef20e5111ad6ecd7ab083b20ff099f5269b49ccd902f2458a6e1f0de356cd3cf",
   "make-fixtures.mjs": "57158c91433f09285ebfc35cb71dca2b01cf9f3197f49a7f744af6aa94f980bd",
-  "measure.mjs": "3ea3b2a538d860df1bcec2d69e5df50cb7e8f950ef54b93b39698cc252f794f0",
+  "measure.mjs": "1b3dc98ecc405a07b2a6b263bcd83d53c95bc68865ea7bb7d830f66e5c261243",
   "run.mjs": "072ac21c2a1fa7f01840309f3ac04a4837d6c12a9f3bba5364afe83c787f09de",
-  "judge.mjs": "a49dfd641409df429e8b1ad4a7680d10444f1ccb9804b64c81e5b173572eb7ed",
+  "judge.mjs": "83efb985b44ab6a60d063dbbed7a8fbc75d17d56f80519386809e207ec3bbbdb",
   "plan.md": "a2814390cdd40a0aca35132cab172f6fd991e09605d46eff50eaa49361e644de",
   "../shared-harness/svg-check.mjs": "808775d9179e94976581db96fe96ec67b05c82dc53b94303d7bcafdf1755ae2e",
   "../1835-design-eval-layers/harness/run-layer1.mjs": "68959e1ef0180726456e956ade70b230e9c0ad4d7e0239b05b4602d8eba5889c",
