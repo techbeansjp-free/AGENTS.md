@@ -308,6 +308,30 @@ export function judgeScene(aSec, cSec, rule, boot) {
 // scenes: [{env, project, scene, status, medianA, medianC}]（測定した場面）
 // 返す判定は、誤合格→不採用、検査の欠落→採用しない、頻度の高い場面の悪化→不採用、
 // 加重の待ちの悪化→不採用、正しさの不一致・不安定さの増加→未判定、単位が2つ以上→採用候補、他は現行維持。
+// 加重の待ちの比（候補/A）のbootstrapの区間の下限。場面ごとに回を独立に引き直す。
+export function weightedRatioLo(
+  parts,
+  { B = 10000, seed = 1969, level = 0.95 } = {},
+) {
+  if (!parts.length || parts.some((p) => !p.aSec?.length || !p.cSec?.length))
+    return null;
+  const rnd = mulberry32(seed);
+  const pick = (arr) =>
+    Array.from(arr, () => arr[Math.floor(rnd() * arr.length)]);
+  const rs = [];
+  for (let i = 0; i < B; i++) {
+    let a = 0;
+    let c = 0;
+    for (const p of parts) {
+      a += p.w * median(pick(p.aSec));
+      c += p.w * median(pick(p.cSec));
+    }
+    rs.push(c / a);
+  }
+  rs.sort((x, y) => x - y);
+  return rs[Math.floor(((1 - level) / 2) * B)];
+}
+
 export function decideCandidate({
   falsePass,
   missing,
@@ -317,6 +341,7 @@ export function decideCandidate({
   weights,
   groups,
   rule,
+  boot = { B: 10000, seed: 1969, level: 0.95 },
 }) {
   const groupOf = (s) =>
     Object.entries(groups).find(([, ss]) => ss.includes(s))?.[0] ?? s;
@@ -334,12 +359,21 @@ export function decideCandidate({
     else {
       weighted[k].a += w * x.medianA;
       weighted[k].c += w * x.medianC;
+      (weighted[k].parts ??= []).push({ w, aSec: x.aSec, cSec: x.cSec });
     }
   }
-  for (const v of Object.values(weighted))
+  for (const v of Object.values(weighted)) {
     v.ratio = v.unmeasurable.length ? null : v.c / v.a;
+    v.lo = weightedRatioLo(v.parts ?? [], boot);
+    delete v.parts;
+  }
+  // 加重の待ちの悪化：比の点推定が1を超え、かつbootstrapの区間の下限が1を超える（雑音の1.01で不採用にしない）。
+  // 回の記録が無い（testの合成値）時は点推定だけで見る。
   const weightedWorse = Object.entries(weighted).filter(
-    ([, v]) => v.ratio != null && v.ratio > rule.maxWeightedRatio,
+    ([, v]) =>
+      v.ratio != null &&
+      v.ratio > rule.maxWeightedRatio &&
+      (v.lo == null || v.lo > rule.weightedRegressLoMin),
   );
   const weightedUnknown = Object.entries(weighted).filter(
     ([, v]) => v.ratio == null,

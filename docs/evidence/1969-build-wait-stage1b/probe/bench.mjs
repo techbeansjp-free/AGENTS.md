@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // #1969 段1b：モデルを使わないローカルのビルド待ち時間の測定（段1の方法の欠陥を直した版）。
 // 段1の`../../1969-build-wait-stage1/probe/bench.mjs`は段1の測定の記録として固定したまま残し、
-// この版は段1bの計画（plan.json）で動く。段1との違いはREADME.mdの「harnessの修正」。
+// この版は段1bの計画（plan.json）で動く。段1との違いはREADME.mdの「段1の欠陥と、段1bでの直し方」。
 // 使い方：
 //   node bench.mjs hitproof --plan plan.json --base <dir> --env <mac|linux> [--host-load-file f]
 //   node bench.mjs oracle   --plan plan.json --base <dir> --env <name>
@@ -745,17 +745,25 @@ async function failureChecks(ctx, w) {
     };
     if (fd.other) {
       const other = w(fd.other.slice(1));
-      const r2 = await runLogged(cargoArgv(cond, p.verify), {
-        cwd: other,
-        env: ctx.env(wtTmp(blockDir, Number(fd.other.slice(1)))),
-        logFile: path.join(
-          resultsDir,
-          "logs",
-          `${project}-r${rep}-${cond}-${fd.name}-other.log`,
-        ),
-      });
+      const runOther = (k) =>
+        runLogged(cargoArgv(cond, p.verify), {
+          cwd: other,
+          env: ctx.env(wtTmp(blockDir, Number(fd.other.slice(1)))),
+          logFile: path.join(
+            resultsDir,
+            "logs",
+            `${project}-r${rep}-${cond}-${fd.name}-other${k}.log`,
+          ),
+        });
+      const r2 = await runOther("");
       rec.otherCode = r2.code;
-      rec.otherPassed = r2.code === 0;
+      // 失敗した時は単独でもう1回実行し、揺れ（2回目に成功）と持続（2回とも失敗）を分ける
+      if (r2.code !== 0) {
+        const r3 = await runOther("-rerun");
+        rec.otherRerunCode = r3.code;
+        rec.otherFlaky = r3.code === 0;
+      }
+      rec.otherPassed = r2.code === 0 || rec.otherFlaky === true;
     }
     appendJsonl("failure-detection.jsonl", rec);
     fs.writeFileSync(f, saved);
@@ -840,7 +848,7 @@ async function timingBlock(project, rep, cond, refs, seeded) {
     // S9：長く使うcache（同じ条件・対象の全反復で共有。最初のblockで別のworktreeから種を入れる）
     const s9 = plan.scenes.find((s) => s.longLived);
     if (s9 && scenes.includes(s9.name) && c.sccache) {
-      const ll = path.join(base, "longlived", `${project}-${cond}`);
+      const ll = path.join(base, longLivedRoot, `${project}-${cond}`);
       const seedDir = path.join(ll, "seed");
       await startServer(cond, {
         dir: path.join(ll, "sccache"),
@@ -923,6 +931,8 @@ function timedConds() {
   });
 }
 
+// dry runと本番で長く使うcacheを分ける（dry runの種が本番の反復1を有利にしない）
+const longLivedRoot = dry ? "longlived-dryrun" : "longlived";
 async function timing() {
   await verifyToolchain();
   const refs = JSON.parse(
@@ -942,6 +952,16 @@ async function timing() {
       (s) => `${s.project}-${s.cond}`,
     ),
   );
+  // 種の記録が無いのに長く使うcacheが残っていれば止める（前の実行のcacheでS9が有利になる）
+  for (const project of Object.keys(plan.projects))
+    for (const cond of conds)
+      if (
+        !seeded.has(`${project}-${cond}`) &&
+        fs.existsSync(path.join(base, longLivedRoot, `${project}-${cond}`))
+      )
+        throw new Error(
+          `種の記録が無いのに${longLivedRoot}/${project}-${cond}が残っている。消してから測る`,
+        );
   appendJsonl("timing-runs.jsonl", {
     at: now(),
     conds,
@@ -990,6 +1010,7 @@ async function runCases(mode) {
   const only = opt("conds")?.split(",");
   for (const cond of conds) {
     if (only && !only.includes(cond)) continue;
+    if (mode === "oracle" && oracleDone.has(cond)) continue;
     const isRef = cond === "REF";
     const c = isRef ? {} : condOf(cond);
     const recs = [];
@@ -1174,14 +1195,18 @@ async function runCases(mode) {
   }
 }
 
+// 反例は条件ごとに1回だけ。記録を退けて・消してやり直す経路を作らない（誤合格を記録から消さない）。
+// 例外で止まった後の再開では、まだ記録の無い条件だけを実行する。
 async function oracle() {
   await verifyToolchain();
-  for (const f of ["oracle.jsonl", "oracle-conditions.jsonl"]) {
-    const p = path.join(resultsDir, f);
-    if (fs.existsSync(p)) fs.renameSync(p, `${p}.prev-${Date.now()}`);
-  }
+  oracleDone = new Set(
+    readJsonl(path.join(resultsDir, "oracle-conditions.jsonl")).map(
+      (r) => r.cond,
+    ),
+  );
   await runCases("oracle");
 }
+let oracleDone = new Set();
 async function hitproof() {
   await verifyToolchain();
   await runCases("hitproof");
@@ -1243,6 +1268,31 @@ function summary() {
     const art = readJsonl(path.join(d, "artifacts.jsonl")).filter(
       fromCompleted,
     );
+    // 例外で終わったblockの誤合格・期待した診断の無い記録も数える（blockの再実行で消さない）
+    for (const r of readJsonl(path.join(d, "timing.jsonl")))
+      if (r.per && !fromCompleted(r))
+        for (const x of r.per)
+          if (x.status === "誤合格")
+            add(
+              falsePassBy,
+              r.cond,
+              `${env}:${r.project}:${r.scene}:r${r.rep}:w${x.w}:例外のblock`,
+            );
+    for (const r of readJsonl(path.join(d, "failure-detection.jsonl")))
+      if (!fromCompleted(r)) {
+        if (r.falsePass)
+          add(
+            falsePassBy,
+            r.cond,
+            `${env}:${r.project}:${r.check}:r${r.rep}:例外のblock`,
+          );
+        else if (r.inconclusive)
+          add(
+            missingBy,
+            r.cond,
+            `${env}:${r.project}:${r.check}:r${r.rep}:期待した診断なし:例外のblock`,
+          );
+      }
     const oracleRecs = readJsonl(path.join(d, "oracle.jsonl"));
     const oracleConds = readJsonl(path.join(d, "oracle-conditions.jsonl"));
     // --- 反例 ---
@@ -1351,7 +1401,18 @@ function summary() {
       if (Object.keys(a.foreign).length)
         add(leakBy, a.cond, `${env}:${a.project}:${a.scene}:r${a.rep}:w${a.w}`);
     // --- Dのlinkerの確認 ---
-    for (const b of blocks.filter((x) => condOf(x.cond)?.linker)) {
+    // S1が予算・gateで測られなかったblockは、linkerを見る機会が無いので確認の対象から外す
+    const s1Measured = (b) =>
+      timing.some(
+        (r) =>
+          r.blockRun === b.blockRun &&
+          r.scene === "S1-cold" &&
+          !r.unmeasurable &&
+          r.per,
+      );
+    for (const b of blocks.filter(
+      (x) => condOf(x.cond)?.linker && !x.error && s1Measured(x),
+    )) {
       const want = condOf(b.cond).linker;
       const ok = b.linkerSeen?.includes(want) && !b.linkerSeen.includes("lld");
       extra.linkerCheck[`${env}/${b.project}/${b.cond}/r${b.rep}`] =
@@ -1386,6 +1447,21 @@ function summary() {
               ),
           ),
       );
+    const persistentCount = (cond, project, scene) => {
+      const per = timing
+        .filter(
+          (r) =>
+            r.cond === cond &&
+            r.project === project &&
+            r.scene === scene &&
+            r.per,
+        )
+        .flatMap((r) => r.per);
+      return {
+        k: per.filter((x) => x.status === "持続").length,
+        n: per.length,
+      };
+    };
     for (const r of timing) {
       if (r.unmeasurable || !r.per) continue;
       for (const x of r.per) {
@@ -1395,13 +1471,23 @@ function summary() {
             r.cond,
             `${env}:${r.project}:${r.scene}:r${r.rep}:w${x.w}`,
           );
+        if (x.status === "持続" && r.cond === "A")
+          add(
+            persistentBy,
+            "A",
+            `${env}:${r.project}:${r.scene}:r${r.rep}:w${x.w}`,
+          );
         if (x.status === "持続" && r.cond !== "A") {
-          // 持続の不一致：Aでも同じ場面で同じtestが持続して失敗していれば、候補のせいにしない
+          // 持続の不一致：Aでも同じ場面で同じtestが持続して失敗し、かつ持続の率がAより有意に高くない時だけ候補のせいにしない
           const aKeys = persistentKeys("A", r.project, r.scene);
           const mine = (x.rerun?.failures ?? []).map(
             (f) => `${f.section}\t${f.test}`,
           );
-          if (!mine.length || mine.some((k) => !aKeys.has(k)))
+          const pc = persistentCount(r.cond, r.project, r.scene);
+          const pa = persistentCount("A", r.project, r.scene);
+          const higher =
+            fisherGreater(pc.k, pc.n, pa.k, pa.n) < plan.decision.flakeAlpha;
+          if (!mine.length || mine.some((k) => !aKeys.has(k)) || higher)
             add(
               persistentBy,
               r.cond,
@@ -1487,6 +1573,23 @@ function summary() {
           let j = null;
           if (cond !== "A") {
             j = judgeScene(a, xs, rule, plan.bootstrap);
+            // 外部の負荷で除いた回の率が、Aと候補で大きく違えば（自分の負荷の一部を外部と数える偏りの疑い）判定しない
+            const exclRate = (cn, sn) => {
+              const rs = sel(cn, sn).filter((r) => r.per);
+              return rs.length
+                ? rs.filter((r) => !r.extOk).length / rs.length
+                : 0;
+            };
+            const exclDiff = Math.abs(
+              exclRate(cond, s.name) - exclRate("A", aScene),
+            );
+            j.exclusionDiff = exclDiff;
+            if (exclDiff > rule.maxExclusionDiff) {
+              j.status = "測定不能";
+              j.reason = "外部の負荷による除外の率がAと違う";
+            }
+            j.aSec = a;
+            j.cSec = xs;
             add(scenesBy, cond, { env, project, scene: s.name, ...j });
           }
           lines.push(
@@ -1589,6 +1692,7 @@ function summary() {
       weights: plan.sessionWeights,
       groups: plan.sceneGroups,
       rule,
+      boot: plan.bootstrap,
     });
     const notTimed = !scenes.length;
     const limits = [];
@@ -1620,6 +1724,8 @@ function summary() {
         status: x.status,
         ratio: x.ratio,
         ci: x.lo == null ? null : [x.lo, x.hi],
+        reason: x.reason ?? null,
+        exclusionDiff: x.exclusionDiff,
       })),
     };
   }

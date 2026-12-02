@@ -91,9 +91,10 @@ while :; do
   v=$(ps -A -o pid=,ppid=,%cpu=,comm= | awk '$1 != 0 && $0 !~ /Virtualization|com\.docker|Docker|docker|syspolicyd|amfid|XprotectService|trustd|taskgated|fseventsd|mds|mdworker|logd/ {s += $3} END {printf "%.3f", s / 100}')
   printf '%s %s\n' "$(date +%s)" "$v" > $B/hostload/load.txt.tmp && mv $B/hostload/load.txt.tmp $B/hostload/load.txt
   sleep 5
-done &
-L=$!; trap 'kill $L' EXIT
+done
 ```
+
+このblockだけは`sh -eu`に渡さず、`nohup sh -c '…' >/dev/null 2>&1 &`のようにshellの終了と切り離して起こし、pidを`$B/hostload/pid`へ書く（blockを渡したshellの終了で止まると、fileが古くなり、Linuxのgateが予算の尽きるまで待つ）。後片付けで止める。
 
 ## 予備：hitの確認（計画の固定の前。反例の値は見ない）
 
@@ -130,6 +131,7 @@ docker cp $C:/work/results/linux $B/results/linux
 
 ```sh
 git -C $R diff --quiet $F -- docs/evidence/1969-build-wait-stage1b/probe
+rm -rf $B/longlived $B/runs $B/oracle $B/results/mac   # 前の実行の長く使うcache・worktreeを残さない
 P=$R/docs/evidence/1969-build-wait-stage1b/probe
 for s in oracle prep timing; do node $P/bench.mjs $s --plan $P/plan.json --base $B --env mac; done
 ```
@@ -145,6 +147,7 @@ node $P/bench.mjs summary --plan $P/plan.json --results $B/results
 台帳と集計を`README.md`の「公開した記録」のとおりrepositoryの`results/`へ写した後に実行する。
 
 ```sh
+kill $(cat $B/hostload/pid)
 docker rm -f asc-1969-s1b-linux
 rm -rf $B
 ```

@@ -737,7 +737,9 @@
     "minUnits": 2,
     "flakeMinExcess": 3,
     "flakeAlpha": 0.05,
-    "diskIncreaseLimit": 0.5
+    "diskIncreaseLimit": 0.5,
+    "maxExclusionDiff": 0.3,
+    "weightedRegressLoMin": 1
   },
   "artifacts": {
     "rust-1.100.1-x86_64-apple-darwin.tar.xz": "fcc73fde72f0b89120cf4a163cd0632da8c1b244a962af74c37ae7c330180de4",

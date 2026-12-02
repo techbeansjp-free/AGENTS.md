@@ -315,6 +315,26 @@ test("候補の判定：加重の待ち（頻度の重み）が増えれば不�
   assert.ok(d.weighted["linux/ripgrep"].ratio > 1);
 });
 
+test("候補の判定：加重の待ちの比が雑音で1をわずかに超えても、区間の下限が1以下なら不採用にしない", () => {
+  const noisy = (m, k) =>
+    Array.from({ length: 10 }, (_, i) => m + ((i * 7 + k) % 5) * 0.4 - 0.8);
+  const mk = (scene, status, a, c) => ({
+    ...sc("linux", "ripgrep", scene, status, a, c),
+    aSec: noisy(a, 1),
+    cSec: noisy(c, 3),
+  });
+  const scenes = [
+    sc("linux", "hexyl", "S6-new-worktree", "改善", 12, 4),
+    sc("linux", "hexyl", "S1-cold", "改善", 30, 15),
+    mk("S3-fn-body", "どちらでもない", 8, 8.1),
+    mk("S4-public-api", "どちらでもない", 9, 9.1),
+  ];
+  const d = decideCandidate({ ...base, scenes, boot: { B: 2000, seed: 1 } });
+  assert.ok(d.weighted["linux/ripgrep"].ratio > 1);
+  assert.ok(d.weighted["linux/ripgrep"].lo <= 1);
+  assert.equal(d.decision, "採用候補");
+});
+
 test("候補の判定：測定不能の場面が判定を左右する時は現行維持にしない", () => {
   const scenes = [
     sc("linux", "hexyl", "S6-new-worktree", "改善", 12, 4),
