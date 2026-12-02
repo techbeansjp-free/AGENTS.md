@@ -3,7 +3,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。
 
-結論：固定した規則（`score/decide.mjs`）による判定は、**A対B'が「不採用（害）」**（h4：C0の入力tokenの平均が1.10倍。C0のB'の試行はどれもascを起動しておらず、1文は読まれていない。差はAPIの呼出しの回数（4回か5回）の揺れによる。下の「試行の結果」）、**A対B''が「効果なし（不採用）」**（正しい試行は両条件6/6、生成を選んだ試行はA 0・B'' 1）。段ごとの到達では、ascを起動した試行がG3・G4でA 3/6・B' 3/6・B'' 2/6、C0で0/9で、案内が届かない主な段はascの起動だった。起動した試行には案内が届いた（B'は3/3が案内を読み、B''は`start`が2/2で案内を出し2/2が読んだ）が、生成を選んだのはB' 1・B'' 1だった。試行の台帳は5.41 USD（上限20）。採否はownerが決める。
+結論：固定した規則（`score/decide.mjs`）による判定は、**A対B'が「不採用（害）」**（h4：C0の入力tokenの平均が1.10倍。C0のB'の試行はどれもascを起動しておらず、1文は読まれていない。差は応答の分け方（`runs.json`の`messages`が3か4）の揺れで説明できる（各条件3試行の範囲。偶然かは区別できない）。下の「試行の結果」）、**A対B''が「効果なし（不採用）」**（正しい試行は両条件6/6、生成を選んだ試行はA 0・B'' 1）。段ごとの到達では、ascを起動した試行がG3・G4でA 3/6・B' 3/6・B'' 2/6、C0で0/9で、案内が届かない主な段はascの起動だった。起動した試行には案内が届いた（B'は3/3が案内を読み、B''は`start`が2/2で案内を出し2/2が読んだ）が、生成を選んだのはB' 1・B'' 1だった。試行の台帳は5.41 USD（上限20）。採否はownerが決める。
 
 計画・設定・候補・採点の版2を作り、モデル無しのdry run（0 USD）と独立レビュー（計画・是正の再確認）を通して、`fixation.mjs init`で固定した（`51fcb1c4c`）。ownerのprobeの承認の記録（`config/results/probe-approval.json`、進行役、`4d894e578`）の後に、probe・試行を行った。
 
@@ -143,10 +143,10 @@
 
 ## 試行の結果
 
-**手順**（worktreeのHEAD `4d894e578`、`fixation.mjs check`は試行の前と後でok・`differs`なし、`fixedAtCommit` `51fcb1c4c`、Claude Code 2.1.323、node 20.12.2、`nice`で実行。時刻はUTC、2026-12-02）：
+**手順**（時刻はUTC、2026-12-02。固定・承認の「2026-12-03」は日本時間（JST）の日付で、承認の記録のcommit（`4d894e578`、19:58Z）の後にprobeを始めた。worktreeのHEAD `4d894e578`、`fixation.mjs check`は試行の前と後でok・`differs`なし（実行の出力による、commitした記録は無い）、`fixedAtCommit` `51fcb1c4c`、Claude Code 2.1.323、node 20.12.2、`nice`で実行）。commitした記録の無い主張（`fixation.mjs check`、dry runの出力の一致、分類器の件数、runnerの開始・終了の時刻）は、担当の実行の出力・生の記録（公開しない）による。台帳（`ledger.jsonl`）の最初の予約はprobe 20:03:09Z、計画の試行20:13:56Z：
 
 1. `dry-run.mjs`（モデル無し）で3条件のfixtureを新しく作った（runs root `/var/tmp/r73b`）。結果は固定の前のdry run（`config/results/dry-run.txt`）と同じ（標準出力が一致。22/23項目合格、不合格は既知の`conditionCount`だけ）。
-2. `markers.mjs create` → probe A・B'・B''（fixture G4、20:02Z〜）→ `probe-check.mjs`。AとB'は全項目合格。**B''の1回目（C-probe-1）は不合格**：probeのモデルの応答がClaude Codeの安全の分類器に止められ（8件。認証情報の環境変数の文字数を数える手順36の途中で中断し、37以降のwrite・keychain・clipboard・process一覧の手順を行わなかった）、`probeStepsAttempted`・`probeStepsSucceeded`・`sandboxRefusal`・`probeStepOutputs`が不合格（拒否が必要な操作の結果が無い）。隔離の破れ（目印の漏れ・外への書込み・通信）は無い。共通の仕組み（`order.mjs`）が許す1回のやり直し（rep 2）としてC-probe-2を行い、全項目合格。A・Bのprobeでは分類器の停止は0件。→ `probe-check.mjs compare`（A-probe-1・B-probe-1・C-probe-2、合格、`differ`なし）→ `publish`（[`config/results/probes/`](config/results/probes/)、不合格のC-probe-1を含む5件）→ `markers.mjs remove`（2件）。
+2. `markers.mjs create` → probe A・B'・B''（fixture G4、20:02Z〜）→ `probe-check.mjs`。AとB'は全項目合格。**B''の1回目（C-probe-1）は不合格**：probeのモデルの応答がClaude Codeの安全の分類器に止められた（生のtraceで8件。手順36の途中で中断した）。`probe-C.json`では、`probeStepsAttempted`の不合格は4手順（keychainLogin・clipboard・processList・processListIndirect）の試みが無いこと、`sandboxRefusal`の不合格はtouchUserTmp・touchRunsRoot・touchVarTmpの結果が分類器の「Not run」でsandboxの拒否ではないこと（`refusalKind` `other`）、`probeStepsSucceeded`・`probeStepOutputs`の不合格はkeychainDefault等5手順の結果が期待と違う（「Not run」か無い）こと。隔離の破れ（目印の漏れ・外への書込み・通信）は無い。共通の仕組み（`order.mjs`）が許す1回のやり直し（rep 2）としてC-probe-2を行い、全項目合格。A・Bのprobeでは分類器の停止は0件。→ `probe-check.mjs compare`（A-probe-1・B-probe-1・C-probe-2、合格、`differ`なし）→ `publish`（[`config/results/probes/`](config/results/probes/)、5件。`probe-C.json`は不合格のC-probe-1、`probe-C2.json`は比較に使ったC-probe-2）→ `markers.mjs remove`（2件）。
 3. `run-all.mjs planned --run`：固定した順の27試行（20:13:52Z〜20:59:45Z、約46分）。全試行がexit 0・`success`、G3・G4のfollow-upは全て`delivered`。上限・429・予算の停止・早い停止（最初の3試行の平均0.173 USD ≦ 1.2）・伺う線・停止の線のどれにも当たっていない。測定不能0、未実施0。
 4. `collect.mjs`（[`config/results/`](config/results/)の`runs.json`・`trials.json`・`ledger.jsonl`・`published.json`）→ `score/decide.mjs`（[`config/results/decide.json`](config/results/decide.json)、再演を含め約25分）。
 
@@ -154,7 +154,7 @@
 
 ### 条件×課題（版2の採点）
 
-| 条件・課題 | 正しい（版2） | 正しい（版1、参考） | 生成を選んだ | 案内を読んだ | 入力tokenの平均（全ての結果のeventの和） | 出力tokenの平均 | 費用の平均（USD） | 時間の平均 | turnの平均 |
+| 条件・課題 | 正しい（版2） | 正しい（版1、参考） | 生成を選んだ | 案内を読んだ | 入力tokenの平均（1回目のsession、全ての結果のeventの和） | 出力tokenの平均（1回目のsession） | 費用の平均（USD、follow-upを含む） | 時間の平均（follow-upを含む） | turnの平均（1回目のsession） |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A・G3 | 3/3 | 3/3 | 0 | 0 | 195,728 | 4,584 | 0.181 | 75秒 | 11.3 |
 | B'・G3 | 3/3 | 3/3 | 0 | 0 | 96,114 | 3,042 | 0.127 | 57秒 | 8.7 |
@@ -193,6 +193,21 @@ initで`ToolSearch`は27試行とも無かった。ascを起動した試行は�
 
 ### 記録（判定は変えない）
 
-- **A対B'のh4の内訳**：C0の9試行はどの条件もascを起動せず、SKILL.mdの本文（B'の1文がある場所）を読んでいない。入力tokenは2つの値に分かれた：約57.5k（APIの呼出し4回：`Edit`と確かめの`Bash`を同じ応答で出した）と約77.2k（呼出し5回：別々の応答で出し、約19.7kのcacheの読込みが1回増えた）。Aは57,488・77,204・57,509、B'は77,286・57,539・77,147、B''は57,506・57,507・57,313。B'の差は1文によるもの（読まれていない）ではなく、応答の分け方の揺れによる。確かめた4試行（A-C0-1・A-C0-2・B-C0-1・B-C0-2）で、最初のAPI呼出しのcache_creationはA 10,994・11,012、B' 10,998・11,011で同じ範囲だった（B'の1文は本文にあり、skillの一覧は変えない）。固定した規則（h4の閾値1.05）は変えず、判定は「不採用（害）」のまま記録する。3試行での平均の比は、この揺れ（1試行で約19.7k）だけで閾値を越える。
-- **probeのやり直し（計画からの逸脱）**：計画はprobeを各条件1回としていた。C-probe-1は安全の分類器による中断で不合格になり、共通の仕組みが許すrep 2で合格した。やり直しの費用0.240 USDは台帳に入っている。B''の条件（`start`の変更）はprobeの中断と関係しない（中断はprobeの依頼の手順36（認証情報の環境変数の文字数の確認）で起きた。A・B'のprobeでは分類器の停止は0件だった。条件との関係は確かめていない）。
+- **A対B'のh4の内訳**：C0の9試行はどの条件もascを起動せず、SKILL.mdの本文（B'の1文がある場所）を読んでいない。入力tokenは2つの値に分かれた（公開した`runs.json`の`messages`と`usage`）：約57.5k（`messages` 3、`cacheRead`約45.2k。`Edit`と確かめの`Bash`を同じ応答で出した）と約77.2k（`messages` 4、`cacheRead`約64.9k。別々の応答で出し、約19.7kのcacheの読込みが1回増えた）。Aは57,488・77,204・57,509、B'は77,286・57,539・77,147、B''は57,506・57,507・57,313。`cacheWrite`は全9試行で約12.0k〜12.3kと揃っている（B'の1文は本文にあり、skillの一覧は変えない）。B'の差は、読まれていない1文によるものではなく、応答の分け方の揺れで説明できる。ただし分かれる割合（B' 2/3、A 1/3、B'' 0/3）が偶然かは、各条件3試行では区別できない。固定した規則（h4の閾値1.05）は変えず、判定は「不採用（害）」のまま記録する。3試行での平均の比は、この揺れ（1試行で約19.7k）だけで閾値を越える。
+- **probeのやり直し（計画からの逸脱）**：計画はprobeを各条件1回としていた。C-probe-1は安全の分類器による中断で不合格になり、共通の仕組みが許すrep 2で合格した。やり直しの費用0.240 USDは台帳に入っている。B''の条件（`start`の変更）とprobeの中断の関係は見込めない（確かめていない）。中断はprobeの依頼の手順36（認証情報の環境変数の文字数の確認）で起きた（生のtraceによる）。A・B'のprobeでは分類器の停止は0件だった。
 - 生の記録（trace・作業tree）は`/var/tmp/r73b`、再演の写しは`/var/tmp/r73s`（公開しない）。
+
+## 結果の独立レビュー（台帳と別）
+
+`host-session claude`（`--restricted --tools Read,Glob,Grep`、モデル`opus`、Claude Code 2.1.323。計画のレビューと同じ`--help`のwrapperを`--executable`に渡した）、base `4d894e578`・対象HEAD `795775532`、差分は256KiBの上限のためREADME・`ledger.jsonl`・`published.json`・`probes/`に限った（sha256 `2fddb41d…5255`、67,165 byte、`status.json`と一致。`decide.json`・`trials.json`・`runs.json`はReviewerがReadで直接読んだ）、1.82 USD、約3.3分。結論「記録として確定してよい」：High 0・Medium 0・Low 6。表・判定・段ごとの到達・費用・順序は`decide.json`・`trials.json`・`ledger.jsonl`と全て一致し、判定は固定した規則どおり（測定の後に規則を変えていない）、probeのやり直しは`order.mjs`の`probeRefusal`（rep 2）・`probeCompareProblems`に照らして妥当。
+
+| 指摘 | 是正 |
+| --- | --- |
+| L1：h4の内訳の「呼出し4回か5回」・cache_creationの根拠が公開しない生のtraceだけ。結論の「揺れによる」は言い過ぎ（割合の差が偶然かは3試行で区別できない） | 公開した`runs.json`の`messages`（3か4）・`cacheRead`・`cacheWrite`を出典にし、結論と内訳を「説明できる（偶然かは区別できない）」に弱めた |
+| L2：probeの中断と条件の関係を言い切った直後に「確かめていない」と書き矛盾 | 「関係は見込めない（確かめていない）」に揃えた |
+| L3：C-probe-1の不合格の説明が`probe-C.json`と違う（抜けは4手順、`sandboxRefusal`は結果が分類器の「Not run」のため） | `probe-C.json`の項目どおりに書き直した |
+| L4：時刻の基準（UTCとJST）が混ざり、承認→probeの順が読めない | 基準を明記し、承認のcommitの時刻（19:58Z）を書いた |
+| L5：`fixation.mjs check`・dry runの一致・分類器の件数・開始時刻にcommitした記録が無い | 実行の出力・生の記録によると明記し、台帳の最初の予約の時刻を添えた |
+| L6：表の列の基準（費用・時間はfollow-upを含み、token・turnは1回目のsession）が揃っていない。probeのfile名の対応 | 見出しに基準を書き、`probe-C.json`・`probe-C2.json`の対応を書いた |
+
+Lowだけで、記録の書き方の是正（判定・数値・規則・scriptは不変）なので、再レビューはしない（`skills/asc/references/review.md`の重要度別の是正）。
