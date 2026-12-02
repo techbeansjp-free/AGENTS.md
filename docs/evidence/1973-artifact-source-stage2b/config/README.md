@@ -22,4 +22,6 @@
 
 ## 固定
 
-（`fixation.mjs init`の後に、固定のcommitをここに書く）
+- 固定のcommit：`51fcb1c4c08c63b4c2a525b783c0283264ec9b56`（`results/fixation.json`の`fixedAtCommit`。設定の5file（`cases.json`は段2のもの）と`fixedExtra`の3file（`followup/followup.mjs`・`score/measure.mjs`・`score/decide.mjs`）、段2・#1932の設定の固定file、共通の仕組みのmodule、計37件のsha256）。台帳の`ledgerId` `e9c026f9-2879-45ea-9e19-81b5eb273556`、台帳は`/private/var/tmp/asc-1973-s2b/ledger/ledger-1973b.jsonl`（公開しない）。`run-trial.mjs`が照合する。
+- 2026-12-03、`fixation.mjs init`の直前に`gh release list`でAの`v0.5.227`がLatestであることを確かめた。直後の`fixation.mjs check`はok（`differs`なし）。
+- 段2の採点・follow-up（`score/decide.mjs`・`measure.mjs`・`choice.mjs`・`sandbox.mjs`・`followup/followup.mjs`）は、このdirectoryの`score/`・`followup/`がsha256で固定し、違えば止まる。

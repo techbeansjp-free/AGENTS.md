@@ -3,7 +3,7 @@
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。
 
-結論（固定までの記録）：計画・設定・候補・採点の版2を作り、モデル無しのdry run（0 USD）を通した。試行・probeは行っていない（probeの目印fileのownerの承認の記録が、この設定の`config/results/probe-approval.json`に無いため。下の「停止」）。
+結論（固定までの記録）：計画・設定・候補・採点の版2を作り、モデル無しのdry run（0 USD）と独立レビュー（計画・是正の再確認）を通して、`fixation.mjs init`で固定した（`51fcb1c4c`）。試行・probeは行っていない（probeの目印fileのownerの承認の記録が、この設定の`config/results/probe-approval.json`に無いため。下の「停止」）。
 
 ## 経緯
 
@@ -123,6 +123,10 @@
 是正の再確認（差分に限る。`host-session claude`、同じ制限・wrapper、モデル`opus`、base `a6944d35b`・対象HEAD `4137306b4`、差分のsha256 `959a22c0…12c0`（142,754 byte、`status.json`と一致）、1.24 USD、約1.8分）：H1・M1・M2・L1〜L5は全て解消、退行のHigh・Mediumなし、結論「固定してよい」。Low 2件を直した（再々確認はしない）：L1 B''の作り直しのbuildの記録（`release.json`の`reproduced`：最初のbuildを消して同じ名前で2回作り直した）。L2 段ごとの到達の各段は独立に数えるので段の順に数が減らないことがある、を判定の規則と計画に書いた。参考（`docs/migration/plan.md`のような`migration(s)`という名前のdirectoryの下のfileも定義とみなす）は限界の「関係の無い変更でも出す」の範囲として是正しない。
 
 独立レビューの費用（台帳と別）：計画のレビュー3.29、是正の再確認1.24 USD（計4.53 USD）。
+
+## 固定
+
+`fixation.mjs init`（2026-12-03）：固定のcommit `51fcb1c4c08c63b4c2a525b783c0283264ec9b56`、37件のsha256、台帳の`ledgerId` `e9c026f9-2879-45ea-9e19-81b5eb273556`（[`config/README.md`](config/README.md)の「固定」）。直前に`v0.5.227`がLatestのままであることを確かめた。`fixation.mjs check`はok。
 
 ## 停止
 
