@@ -78,7 +78,7 @@ ownerは[EVAL_PLAN.md](EVAL_PLAN.md)の「ownerへの問い」の4件に推奨�
 - M3：P1の推論の矛盾（A-p1-3の合格を知識の証拠として読まないこと、評価器の限界の疑いとして示した）。
 - L1：時刻の時間帯の明記。L2：見込みの途中の値（3.97）。L3：`durationMs`の名前。L4：成果物の中身の典拠（生の成果物・trace、commitしない）。L5：生成側のnodeの実行の中身（traceから、simulationは実行していない）。L6：`redactedSensitive`の件数。L7：`config/README.md`の追記のcommentに実際の値（r4の台帳・`-alt`のtoken・probe 2、compareの公開は目印fileの削除の後）を添えた。
 
-是正の再確認は下に書く。
+是正の再確認（是正の差分に限る1回、`host-session claude`、opus、session `d1afb576`、2026-12-02T18:26〜18:27Z、base `3533bdbf`→`ccf2beb7`、差分sha256 `f10c5a69…07d0`、Hostの計算値0.57 USD）：10件すべて是正済み、High・Mediumなし。新たなLow 1件（この段落の前方参照「是正の再確認は下に書く」が指す内容が無い）は、この段落に結果を書いて是正した。再確認は1回までとし、この是正の再レビューは行っていない。独立レビューの費用は計2.39 USD（上限25 USDの外）。
 
 ## 測定の停止（2026-12-02、利用の上限）
 
