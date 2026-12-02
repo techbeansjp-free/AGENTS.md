@@ -44,3 +44,23 @@ test('CLI: bad or empty input gives no output and exit 0 (the edit is never bloc
  }
  assert.notEqual(spawnSync(process.execPath,[cli,'edit-context'],{encoding:'utf8'}).status,0);
 });
+
+test('review fixes: ASC/Host files at any depth give nothing; a path outside cwd is shown by its name only; the state directory must be the user\'s own',t=>{
+ const dir=tempDir('asc-edit-context-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const opts={stateDir:path.join(dir,'state')};
+ assert.equal(editContext({session_id:'d',cwd:'/w',tool_input:{file_path:'/w/.worktrees/x/.agent-skill-chain/skills/asc/SKILL.md'}},opts).output,'');
+ const out=editContext({session_id:'o',cwd:'/w',tool_input:{file_path:'/Users/someone/private/notes.ts'}},opts).output;
+ assert(out&&!out.includes('/Users/someone'),'no absolute path outside cwd');assert(ctx(out).additionalContext.includes('notes.ts'));
+ const link=path.join(dir,'link');fs.mkdirSync(path.join(dir,'real'));fs.symlinkSync(path.join(dir,'real'),link);
+ assert.throws(()=>editContext({session_id:'l',cwd:'/w',tool_input:{file_path:'/w/bin/x.mjs'}},{stateDir:link}),/own directory/);
+});
+
+test('CLI: a valid input gives the section once (a temp TMPDIR), then nothing in the same session',t=>{
+ const dir=tempDir('asc-edit-context-cli-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const input=JSON.stringify({session_id:'cli',cwd:'/w',hook_event_name:'PreToolUse',tool_name:'Write',tool_input:{file_path:'/w/bin/count.mjs'}});
+ const env={...process.env,TMPDIR:dir};
+ const r=spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input,env});
+ assert.equal(r.status,0);assert.equal(ctx(r.stdout).hookEventName,'PreToolUse');assert.match(ctx(r.stdout).additionalContext,/^ASCの案内（skills\/asc\/references\/implementation\.md#/);
+ const again=spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input,env});
+ assert.equal(again.status,0);assert.equal(again.stdout,'');
+});

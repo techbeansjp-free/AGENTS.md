@@ -262,7 +262,16 @@ function readTriggerPlan(repo,packageRoot,adopted,hosts){
   else if(claude.str!=null&&onlyReferencesAgents(claude.str))claude={id:'claude-md',manual:{path:readTriggerPath,text:blockLf(text),reason:'CLAUDE.md only refers to AGENTS.md without importing it (@AGENTS.md); adopt the text by hand in the canonical file'}};
   targets.push(claude);
  }
- if(hosts.includes('.agents')||claude?.imported)targets.push(readTriggerTarget(repo,'agents-md',text,adopted));
+ if(hosts.includes('.agents')||claude?.imported){
+  let agents=readTriggerTarget(repo,'agents-md',text,adopted);
+  // CLAUDE.md that already holds the block (adopted or present) and imports AGENTS.md: a second block in AGENTS.md would
+  // be read twice by Claude Code, so it is shown for adoption by hand instead of proposed.
+  if(agents.option&&claude&&(claude.adopted||claude.present)){
+   let md=null;try{md=utf8Text(inspect(repo,readTriggerTargets['claude-md'].path).bytes??Buffer.alloc(0));}catch{md=null;}
+   if(md!==null&&importsAgents(md))agents={id:'agents-md',manual:{path:readTriggerTargets['agents-md'].path,text:blockLf(text),reason:'CLAUDE.md holds the read trigger and imports AGENTS.md; a block in AGENTS.md would be read twice by Claude Code, so move the block by hand if AGENTS.md should hold it'}};
+  }
+  targets.push(agents);
+ }
  const options=targets.filter(t=>t.option).map(t=>t.option);
  const result={default:options[0]?.id??(claude&&!claude.imported?readTriggerId:'agents-md'),options,adopted:[...adopted],
   targets:targets.map(({id,present,manual,adopted:done,imported,option})=>({id,path:readTriggerTargets[id].path,status:option?'proposed':done?'adopted':present?'present':imported?'imported':'manual',...(imported?{via:imported}:{}),...(manual?{reason:manual.reason}:{})}))};

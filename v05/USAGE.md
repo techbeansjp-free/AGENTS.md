@@ -673,7 +673,7 @@ Codex（trustしたprojectの`.codex/hooks.json`。trustの扱いは下の節と
 
 ## 編集するpathに当てはまる案内を編集の前に示す（任意）
 
-`edit-context --hook`は、HostのPreToolUse hook（Claude CodeのEdit・Write・MultiEdit、Codexの`apply_patch`）に登録すると、編集するpathに当てはまるASCの案内の節（`start --path`が返す節と同じ選び方）を、編集の直前に差し込む。同じsessionで同じ節は1回だけ示し、ASC・Hostのfile（`.agent-skill-chain/`・`.claude/`・`.agents/`・`.codex/`）の編集には示さない。編集を止めず、失敗しても何も出さずに終了コード0で終わる。OSの一時directoryに、sessionごとに示した節の記録を置く。Shellのcommandでの書込みには発火しない。
+`edit-context --hook`は、HostのPreToolUse hook（Claude CodeのEdit・Write・MultiEdit、Codexの`apply_patch`）に登録すると、編集するpathに当てはまるASCの案内の節（`start --path`が返す節と同じ選び方）を、編集の直前に差し込む。同じsessionで同じ節は1回だけ示し、ASC・Hostのfile（どの階層の`.agent-skill-chain/`・`.claude/`・`.agents/`・`.codex/`・`.git/`も）の編集には示さない。sessionの作業directoryの外のpathは、file名だけを示す。編集を止めず、失敗しても何も出さずに終了コード0で終わる。OSの一時directoryの利用者ごとのdirectoryに、sessionごとに示した節の記録を置く。Shellのcommandでの書込みには発火しない。
 
 Claude Code（`.claude/settings.json`）:
 

@@ -164,6 +164,17 @@ test('Codex registration gets the AGENTS.md proposal; approval appends it and re
  const plan2=uninstallProjectAssets(f.work,{packageRoot:f.pkg});assert.deepEqual(plan2.retained.map(x=>x.path),['AGENTS.md']);
 });
 
+test('CLAUDE.md that holds the block and imports AGENTS.md: AGENTS.md is not proposed a second block (#2028 review)',t=>{
+ const f=fixture(t);fs.writeFileSync(f.claude,'# Claude\nOwner rules.\n');
+ const p=projectAssets(f.work,opts(f)).readTrigger;
+ projectAssets(f.work,{...opts(f),apply:true,adoptReadTrigger:approve(p.options.find(o=>o.id==='claude-md'))});
+ fs.appendFileSync(f.claude,'@AGENTS.md\n');
+ const both=projectAssets(f.work,{...opts(f),registerSkill:true}).readTrigger;
+ assert.deepEqual(both.options,[]);
+ assert.deepEqual(both.targets.map(x=>[x.id,x.status]),[['claude-md','adopted'],['agents-md','manual']]);
+ assert.match(both.targets[1].reason,/read twice/);
+});
+
 test('a CLAUDE.md that imports AGENTS.md gets the block through AGENTS.md only, never twice (#2028 C2)',t=>{
  for(const line of ['@AGENTS.md','@./AGENTS.md','  @AGENTS.md  ']){
   const f=fixture(t);fs.writeFileSync(f.claude,`# Claude\n${line}\n`);
