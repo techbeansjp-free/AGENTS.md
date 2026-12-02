@@ -1,5 +1,6 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {setTimeout} from 'node:timers';
+import childProcess from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';
 import {Controller} from '../src/controller.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {prepareMigration,rollbackMigration,createWorktree,unsupportedWorktreeEntryMessage,assertCreatedLinksStayInside,gitMetadataNotWritableMessage,gitWorktreesNotWritableMessage} from '../src/migration.mjs';
 function fixture(t,format='sha1'){
@@ -435,6 +436,51 @@ test('migration inventory batches tracked blobs and preserves unsupported path r
   assert.equal(commands.filter(a=>a[0]==='cat-file'&&a[1]==='--batch').length,1);
   assert.equal(commands.filter(a=>a[0]==='cat-file'&&['-s','blob'].includes(a[1])).length,0);
  }finally{Controller.prototype.gitOutput=original;}
+});
+
+// #2013: the index carries stat data, so the first git status after creation does not hash every file again.
+// Entries whose index stat data does not match their file. Git's own diff-files cannot tell: it reads the content of
+// an entry written in the same second as the index (racily clean), so it is read from ls-files --debug instead.
+const unstatted=repo=>{
+ const entries=[];
+ for(const line of execFileSync('git',['-c','core.quotePath=false','ls-files','--debug'],{cwd:repo,encoding:'utf8'}).split('\n').filter(Boolean)){
+  if(!/^\s/.test(line)){entries.push({name:line});continue;}
+  const [label,value]=line.trim().split(/:\s+/);if(label==='mtime')entries.at(-1).mtime=value.split(':')[0];
+  if(label==='size')entries.at(-1).size=Number(value.split(/\s/)[0]);
+ }
+ return entries.filter(({name,mtime,size})=>{const stat=fs.lstatSync(path.join(repo,name));
+  return mtime!==String(Math.floor(stat.mtimeMs/1000))||size!==stat.size;}).map(entry=>entry.name).sort();
+};
+test('worktree creation records index stat data for every written file (#2013)',t=>{
+ const f=fixture(t);fs.mkdirSync(path.join(f.source,'nested'));
+ fs.writeFileSync(path.join(f.source,'nested/data.bin'),Buffer.from([0,13,10,255]));fs.writeFileSync(path.join(f.source,'empty'),'');
+ fs.writeFileSync(path.join(f.source,'large.bin'),Buffer.alloc(12_000_001,5));fs.writeFileSync(path.join(f.source,'run.sh'),'#!/bin/sh\n');
+ f.git('add','.');f.git('update-index','--chmod=+x','run.sh');f.git('commit','-qm','stat data');
+ const created=createWorktree(f.source,{issue:2013,type:'fix',slug:'index-stat'});
+ assert.deepEqual(unstatted(created.repo),[],'every entry carries the stat data of its file');
+ assert.equal(execFileSync('git',['status','--porcelain'],{cwd:created.repo,encoding:'utf8'}),'');
+ assert.equal(execFileSync('git',['rev-parse','HEAD'],{cwd:created.repo,encoding:'utf8'}).trim(),created.base);
+});
+test('recording index stat data runs no filter driver or hook and keeps the blob bytes (#2013)',{skip:process.platform==='win32'},t=>{
+ const f=fixture(t),marker=name=>path.join(f.root,`ran-${name}`);
+ fs.writeFileSync(path.join(f.source,'.gitattributes'),'* filter=trap\nodd.txt filter=a=b.c\n');fs.writeFileSync(path.join(f.source,'odd.txt'),'odd\r\n');
+ f.git('add','.');f.git('commit','-qm','filter declarations');
+ for(const kind of ['clean','smudge','process'])f.git('config',`filter.trap.${kind}`,`touch '${marker(kind)}'; cat`);
+ f.git('config','filter.trap.required','true');f.git('config','filter.a=b.c.clean',`touch '${marker('odd')}'; cat`);f.git('config','filter.a=b.c.required','true');
+ const hook=path.join(f.source,'.git/hooks/post-index-change');fs.writeFileSync(hook,`#!/bin/sh\ntouch '${marker('hook')}'\n`,{mode:0o755});
+ const created=createWorktree(f.source,{issue:2013,type:'fix',slug:'no-filter-stat'});
+ assert.deepEqual(fs.readdirSync(f.root).filter(name=>name.startsWith('ran-')),[],'no filter command or hook ran during creation');
+ assert.deepEqual(unstatted(created.repo),[]);
+ for(const name of ['AGENTS.md','odd.txt','.gitattributes'])assert.deepEqual(fs.readFileSync(path.join(created.repo,name)),execFileSync('git',['cat-file','blob',`HEAD:${name}`],{cwd:f.source}),name);
+});
+test('a failed index stat refresh leaves a correct worktree instead of failing the creation (#2013)',t=>{
+ const f=fixture(t),original=childProcess.spawnSync;let refused=0;
+ childProcess.spawnSync=(command,args,...rest)=>{if(command==='git'&&args.includes('update-index')){refused++;return {pid:0,output:[],stdout:Buffer.alloc(0),stderr:Buffer.alloc(0),status:null,signal:'SIGTERM',error:Object.assign(Error('timeout'),{code:'ETIMEDOUT'})};}return original(command,args,...rest);};
+ syncBuiltinESMExports();
+ let created;try{created=createWorktree(f.source,{issue:2013,type:'fix',slug:'refresh-failed'});}finally{childProcess.spawnSync=original;syncBuiltinESMExports();}
+ assert.equal(refused,1);assert.equal(created.branch,'fix/2013-refresh-failed');
+ assert.deepEqual(unstatted(created.repo),['.agent-skill-chain/project-policy.json','AGENTS.md'],'without the refresh the index is as read-tree wrote it');
+ assert.equal(execFileSync('git',['status','--porcelain'],{cwd:created.repo,encoding:'utf8'}),'');
 });
 
 // #1972: symlinks and submodules (gitlinks) are materialized as git checkout would; links that leave the worktree are refused.

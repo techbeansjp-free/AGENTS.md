@@ -11,10 +11,13 @@ function demand(ok,message){if(!ok)throw Error(message);}
 const contains=(a,b)=>{const r=path.relative(a,b);return !r || (!r.startsWith('..'+path.sep)&&r!=='..'&&!path.isAbsolute(r));};
 function git(root,...args){return gitOutput(root,args);}
 function gitPath(root,...args){return fs.realpathSync.native(gitPathOutput(git(root,...args)));}
-function gitOutput(root,args,output='pipe',input){
+function gitOutput(root,args,output='pipe',input,config={}){
+ // Config given through the environment, so that a key with any subsection (even one with '=') stays one key.
+ const entries=Object.entries(config),configEnv=entries.length?Object.fromEntries([['GIT_CONFIG_COUNT',String(entries.length)],
+  ...entries.flatMap(([key,value],i)=>[[`GIT_CONFIG_KEY_${i}`,key],[`GIT_CONFIG_VALUE_${i}`,value]])]):{};
  const p=withStdinFile(input,stdin=>spawnSync('git',['-c','core.fsmonitor=false','-c',`core.hooksPath=${GIT_NULL_DEVICE}`,'-c','uploadpack.packObjectsHook=',
  '-c','core.alternateRefsCommand=','-c','protocol.allow=never','-c','protocol.file.allow=always',...args],
- {cwd:root,stdio:[stdin,output,'pipe'],env:{PATH:process.env.PATH,HOME:os.tmpdir(),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE,GIT_NO_REPLACE_OBJECTS:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0'},timeout:MIGRATION_GIT_TIMEOUT_MILLISECONDS,maxBuffer:16*1024*1024}));
+ {cwd:root,stdio:[stdin,output,'pipe'],env:{PATH:process.env.PATH,HOME:os.tmpdir(),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE,GIT_NO_REPLACE_OBJECTS:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0',...configEnv},timeout:MIGRATION_GIT_TIMEOUT_MILLISECONDS,maxBuffer:16*1024*1024}));
  if(p.error||p.status!==0)throw Error(gitFailureMessage('Migration Git operation failed',p,MIGRATION_GIT_TIMEOUT_MILLISECONDS));return p.stdout;
 }
 // Linked worktrees keep administration outside their source directory. Resolve
@@ -341,6 +344,27 @@ export function assertCreatedLinksStayInside(root,targets){
  }
 }
 
+/**
+ * Record the stat data of the files just written in the index that read-tree left without it, so that the first
+ * `git status` compares stat data instead of reading and hashing every file again, as after git checkout (#2013).
+ * It is what that first `git status` would do, done once here, with one difference: no filter driver runs. Every
+ * configured driver is set to no command, so each file is hashed as written, which is the blob itself, and no
+ * command from the configuration runs; hooks and fsmonitor are already off in gitOutput. update-index only writes
+ * the index, never a file of the worktree. The index of read-tree stays correct without the stat data, so a failure
+ * (for example a timeout on a very large repository) leaves the worktree as before this step instead of failing it.
+ */
+function refreshIndexStat(destination){
+ try{
+  const names=new Set();
+  for(const key of git(destination,'config','--list','--name-only','-z').toString().split('\0')){
+   const match=/^filter\.(.+)\.[^.]+$/s.exec(key);if(match)names.add(match[1]);
+  }
+  const config={};
+  for(const name of names)Object.assign(config,{[`filter.${name}.clean`]:'',[`filter.${name}.smudge`]:'',[`filter.${name}.process`]:'',[`filter.${name}.required`]:'false'});
+  gitOutput(destination,['update-index','-q','--refresh'],'ignore',undefined,config);
+ }catch{/* The first git status then hashes the files, as before #2013. */}
+}
+
 /** Create, never repurpose, an owner-requested linked worktree. No checkout filters. */
 export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}){
  demand(Number.isSafeInteger(issue)&&issue>0,'Positive Issue number required');
@@ -409,5 +433,6 @@ export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}
   throw Object.assign(Error(`${error.message}${removal} The partly created worktree ${destination} and branch ${branch} are kept for inspection.`),{cause:error});
  }
  git(destination,'read-tree',head);
+ refreshIndexStat(destination);
  return {...assertWorkLocation(destination),branch,base:head,issue,slug};
 }
