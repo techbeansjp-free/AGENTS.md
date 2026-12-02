@@ -12,7 +12,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。own
 
 ## 状態
 
-**準備（固定の前）・停止中。** モデルの呼出しはしていない（0 USD）。固定の前の独立レビュー（要是正）を是正し、範囲を絞った再確認（1回）も要是正（Medium 2）だった。その2件と Low を是正したが、進行役の指示（Medium以上の再確認は1回まで、残れば止めて報告）により、固定・有料の試行の前で止めている。是正の独立レビューをもう1回行うかはownerが決める。判定の規則は[config/decision-criteria.md](config/decision-criteria.md)、設定は[config/](config/README.md)。
+**固定と試行（進行中）。** 固定の前の独立レビュー（要是正）を是正し、範囲を絞った再確認（1回）の要是正（Medium 2：M-A・M-B）とLowも是正した（`8809b4122`）。進行役の決定（2026-12-03）：(1) 固定の前の再確認はこれ以上行わず、試行の後の結果の独立レビューでM-A・M-Bの是正（中継の時間の上限の扱い、中継の設定の照合）を結果と併せて確かめる。(2) 害の閾値（r3・r4で欠陥1件以上＝害）は厳しいまま保ち、理由と誤判定の確率を規則に記録した。判定の規則は[config/decision-criteria.md](config/decision-criteria.md)、設定は[config/](config/README.md)。
 
 ## 計画（要点）
 
