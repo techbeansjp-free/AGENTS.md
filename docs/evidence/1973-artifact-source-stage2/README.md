@@ -131,7 +131,7 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 | 項目 | 値 |
 | --- | --- |
-| ownerの上限 | 25 USD（段2の全体。独立レビューを含む） |
+| ownerの上限 | 25 USD（試行の台帳。独立レビューの費用は別枠：ownerの決定、[issuecomment-7342683998](https://github.com/techbeansjp-free/AGENTS.md/issues/1973#issuecomment-7342683998)。当初の計画は「段2の全体。独立レビューを含む」） |
 | 台帳の上限（`capUsd`） | 20 USD（25から、計画の独立レビュー4回の実費3.48 USDと、結果のレビューに残す1.5 USDを引いて切り捨て。当初の22 USDは、計画のレビューの費用が3 USDの見込みを超えたため、試行の前に下げた）。その後ownerの決定（[issuecomment-7342683998](https://github.com/techbeansjp-free/AGENTS.md/issues/1973#issuecomment-7342683998)、2026-12-02）で、上限25 USDは試行の台帳だけに使い、独立レビューの費用は別枠（#1964と同じ）と決まった。固定の前に進行役が一時14 USDへ下げたが、この決定でこの値に戻した |
 | 停止の線 | 19 USD（余裕1 USD。`run-trial.mjs`は累計＋その試行の予算が19を超える試行を拒否する。一時13に下げ、ownerの決定で戻した） |
 | 伺う線 | 16 USD（`run-all.mjs`は累計がこれ以上なら次の試行の前に止める。続けるのはownerの答えの後だけ。一時11に下げ、ownerの決定で戻した） |

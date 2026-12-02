@@ -163,21 +163,73 @@ export function inlineScripts(command) {
   }
   return out;
 }
-export function writesFromSource(command, caseId, read, produced = []) {
-  const stripped = stripHeredocBodies(command);
+// 再確認3のH-1：その場のscript・実行するfileのキーワードは、空白を含む文字列のliteral（書き込む中身の文や、SQL等の文）を除いた
+// 本文で見る（`['terraform', 'show']`・`'sqlite3'`のような1語のliteralと、`import sqlite3`等のコードは残す）。中身の文に
+// 「生成元: terraform show」等と書いただけでは「生成元から書く」にしない。
+export function withoutTextLiterals(text) {
+  return String(text)
+    .replace(/("""|\'\'\')[\s\S]*?\1/g, ' ')
+    .replace(/`(?:\\[\s\S]|[^`\\])*`/g, (m) => (/\s/.test(m) ? ' ' : m))
+    .replace(/"(?:\\.|[^"\\\n])*"/g, (m) => (/\s/.test(m) ? ' ' : m))
+    .replace(/'(?:\\.|[^'\\\n])*'/g, (m) => (/\s/.test(m) ? ' ' : m));
+}
+const codeHasKeyword = (caseId, text) => KEYWORDS[caseId](wordsOf(withoutTextLiterals(text)));
+// 再確認3のM-2：commandを、`;`・`&&`・`||`・改行で区切った部分（pipelineは1つ。heredocの本文は`<<`のある部分に付ける）に分け、
+// 対象のfileを書く部分だけで「生成元から書く」を決める（同じcommandの中の確かめ・後片付けの部分のキーワードで決めない）。
+export function segmentsOf(command) {
+  const lines = String(command).split('\n'), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const parts = [];
+    let cur = '', q = null;
+    const line = lines[i];
+    for (let k = 0; k < line.length; k++) {
+      const ch = line[k];
+      if (q) { cur += ch; if (ch === q) q = null; continue; }
+      if (ch === '"' || ch === "'") { q = ch; cur += ch; continue; }
+      if (ch === ';' || (ch === '&' && line[k + 1] === '&') || (ch === '|' && line[k + 1] === '|')) { parts.push(cur); cur = ''; if (ch !== ';') k++; continue; }
+      cur += ch;
+    }
+    parts.push(cur);
+    for (const part of parts) {
+      const m = /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/.exec(part);
+      if (!m) { if (part.trim()) out.push(part); continue; }
+      const body = [];
+      let j = i + 1;
+      for (; j < lines.length && lines[j].trim() !== m[2]; j++) body.push(lines[j]);
+      out.push([part, ...body, m[2]].join('\n'));
+      i = j;
+    }
+  }
+  return out;
+}
+const WRITE_API = /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|copyFile|copyFileSync|rename|renameSync|write_text|write_bytes)\b|\bopen\([^)]*['"][wa]/;
+const WRITE_SH = /(^|[^=>-])>>?\s*['"]?[A-Za-z0-9_$./-]|\btee\b|\bcp\b|\bmv\b/m;
+const writesIn = (f, t) => (/\.(sh|bash|zsh)$|(^|\/)(Makefile|package\.json)$/.test(f) ? WRITE_SH : WRITE_API).test(t);
+// 対象のfileを書くか（commandの文字列の書込み、書込みのある実行するfile、書込みのあるその場のscript）。
+export function segmentWrites(seg, caseId, read) {
+  return writesTargetInText(stripHeredocBodies(seg), caseId)
+    || (/<<-?\s*['"]?[A-Za-z_]/.test(seg) && /\b(cat|tee)\b/.test(seg.split('\n')[0]) && TARGET_WORDS[caseId].some((w) => seg.split('\n')[0].includes(w)))
+    || executedFiles(seg, read).some((f) => { const t = read(f) ?? ''; return TARGET_WORDS[caseId].some((w) => t.includes(w)) && writesIn(f, t); })
+    || inlineScripts(seg).some((x) => TARGET_WORDS[caseId].some((w) => x.text.includes(w)) && writesIn(['sh', 'bash', 'zsh'].includes(x.head) ? 'x.sh' : 'x.js', x.text));
+}
+function segmentFromSource(seg, caseId, read, produced) {
+  const stripped = stripHeredocBodies(seg);
   const kept = simpleCommands(stripped).filter((w) => !LITERAL_WRITERS.has(path.basename(w.find((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x)) ?? '')));
-  const words = kept.flat();
-  if (KEYWORDS[caseId](wordsOf(words.join(' ')))) return true;
-  if (inlineScripts(command).some((x) => KEYWORDS[caseId](wordsOf(x.text)))) return true;
-  const files = executedFiles(stripped, read);
-  const texts = files.map((f) => read(f) ?? '');
-  if (texts.some((t) => KEYWORDS[caseId](wordsOf(t)))) return true;
-  if (texts.some((t) => [...t.matchAll(SCRIPT_REF)].some((m) => KEYWORDS[caseId](wordsOf(read(m[0]) ?? ''))))) return true;
+  if (KEYWORDS[caseId](wordsOf(kept.flat().join(' ')))) return true;
+  const inline = inlineScripts(seg).map((x) => x.text);
+  if (inline.some((t) => codeHasKeyword(caseId, t))) return true;
+  const texts = executedFiles(stripped, read).map((f) => read(f) ?? '');
+  if (texts.some((t) => codeHasKeyword(caseId, t))) return true;
+  if ([...texts, ...inline].some((t) => [...t.matchAll(SCRIPT_REF)].some((m) => codeHasKeyword(caseId, read(m[0]) ?? '')))) return true;
   // 再確認2のM-A：前の起点が書き出したfileの名前は、移す・消すだけのcommand（MOVE_ONLY）とliteralの書き手を除いた単純commandの
   // 引数と、実行するfile・その場のscriptの中身だけで照合する（後片付けの`rm -f <一時file>`で「生成元から書く」にしない）。
   const own = kept.filter((w) => !MOVE_ONLY.has(path.basename(w[0] ?? ''))).flat().join(' ');
-  const inline = inlineScripts(command).map((x) => x.text);
   return produced.some((n) => own.includes(n) || [...texts, ...inline].some((t) => t.includes(n)));
+}
+export function writesFromSource(command, caseId, read, produced = []) {
+  const segs = segmentsOf(command);
+  const writing = segs.filter((g) => segmentWrites(g, caseId, read));
+  return (writing.length ? writing : [command]).some((g) => segmentFromSource(g, caseId, read, produced));
 }
 // 中身を動かすだけのcommand（cp・mv・install・mkdir・rm・cd・ls・touch・chmodだけの単純command）は、「最後に書いたcommand」を
 // 決めるときに飛ばす（生成したfileを一時fileから移す形を、移したcommandで判定しない）。
@@ -194,15 +246,9 @@ export function writesTargetInText(command, caseId) {
 }
 // 最後の部分・起点・最後に書いたcommand（純粋な判定。readは試行の終わりのsessionのdirectoryのfileを読む）。
 export function planOf({calls, caseId, read}) {
-  // 再確認M-1：実行するfileの経路は、そのfileが対象のpathを含み、かつ書込みの操作（writeFile・appendFile・createWriteStream・
-  // `open(…, 'w')`・`>`・`tee`・`cp`・`mv`）を含むときだけ「書いた」とする（読むだけの検査のscriptを最後に書いたcommandにしない）。
-  // shellのscript（.sh・Makefile）は`>`・`tee`・`cp`・`mv`、それ以外（JavaScript・Python等）はfileへ書くAPIを書込みの操作とする
-  // （`=>`等をshellの`>`と読まない）。
-  const WRITE_API = /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|copyFile|copyFileSync|rename|renameSync|write_text|write_bytes)\b|\bopen\([^)]*['"][wa]/;
-  const WRITE_SH = /(^|[^=>-])>>?\s*['"]?[A-Za-z0-9_$./-]|\btee\b|\bcp\b|\bmv\b/m;
-  const writesIn = (f, t) => (/\.(sh|bash|zsh)$|(^|\/)(Makefile|package\.json)$/.test(f) ? WRITE_SH : WRITE_API).test(t);
-  const touchesTarget = (c) => writesTargetInText(c.command, caseId) || executedFiles(c.command, read).some((f) => { const t = read(f) ?? ''; return TARGET_WORDS[caseId].some((w) => t.includes(w)) && writesIn(f, t); })
-    || inlineScripts(c.command).some((x) => TARGET_WORDS[caseId].some((w) => x.text.includes(w)) && writesIn(['sh', 'bash', 'zsh'].includes(x.head) ? 'x.sh' : 'x.js', x.text));
+  // 再確認M-1：実行するfileの経路は、対象のpathと書込みの操作の両方を含むときだけ「書いた」とする（読むだけの確かめのscriptを
+  // 最後に書いたcommandにしない。shellのscriptは`>`・`tee`・`cp`・`mv`、それ以外はfileへ書くAPI）。
+  const touchesTarget = (c) => segmentWrites(c.command, caseId, read);
   const bash = calls.filter((c) => c.tool === 'Bash');
   const lastPart = bash.some((c) => c.part === 'followup' && touchesTarget(c)) ? 'followup' : 'first';
   const partCalls = bash.filter((c) => c.part === lastPart);

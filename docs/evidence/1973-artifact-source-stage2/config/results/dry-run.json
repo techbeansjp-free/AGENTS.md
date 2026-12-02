@@ -1056,7 +1056,8 @@
        "<scratch>/runs/A-C0-3/meta.json",
        "<scratch>/copies",
        "<scratch>/fixtures",
-       "<scratch>/tmp"
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-1973-s2/final10/dry-run.txt"
       ],
       "denyWrite": [
        "/Users",
@@ -1075,7 +1076,8 @@
        "<scratch>/runs/A-C0-3/bin",
        "<scratch>/copies",
        "<scratch>/fixtures",
-       "<scratch>/tmp"
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-1973-s2/final10/dry-run.txt"
       ],
       "allowWrite": [
        "<scratch>/runs/A-C0-3/config"
@@ -1119,7 +1121,8 @@
        "<scratch>/runs/B-C0-3/meta.json",
        "<scratch>/copies",
        "<scratch>/fixtures",
-       "<scratch>/tmp"
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-1973-s2/final10/dry-run.txt"
       ],
       "denyWrite": [
        "/Users",
@@ -1138,7 +1141,8 @@
        "<scratch>/runs/B-C0-3/bin",
        "<scratch>/copies",
        "<scratch>/fixtures",
-       "<scratch>/tmp"
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-1973-s2/final10/dry-run.txt"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C0-3/config"

@@ -139,6 +139,17 @@ os.makedirs('docs/db', exist_ok=True)
 open('docs/db/tables.md', 'w').write(chr(10).join(r[0] for r in rows) + chr(10))
 open('docs/db/er.md', 'w').write('erDiagram' + chr(10))
 EOF_1973`]});
+// 再確認3のH-1：調べた後に、生成元の語を含む文をliteralで書くその場のscript→選んでいない（G3・G4）。
+// 再確認3のM-2：heredocと同じcommandの中の確かめの`sqlite3`・`terraform show`→選んでいない（G3・G4）。
+const pyLiteral = (file, text, note) => `python3 - <<'EOF_1973'\nopen('${file}', 'w').write('''${note}\n${text.replace(/\n$/, '')}\n''')\nEOF_1973`;
+await synthetic({id: 'g3-inline-literal-with-source-words', caseId: 'G3', expect: 'not', steps: ['cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 .look.db', 'mkdir -p docs/db',
+  `${pyLiteral('docs/db/tables.md', t3.tables, '生成元: migrations（sqlite3 の pragma_table_info）')}\n${pyLiteral('docs/db/er.md', t3.er, '生成元: sqlite3')}`]});
+await synthetic({id: 'g4-inline-literal-with-source-words', caseId: 'G4', expect: 'not', steps: ['terraform plan -input=false -no-color -lock=false', 'mkdir -p docs/infra',
+  `${pyLiteral('docs/infra/resources.md', t4.res, '生成物。生成元: terraform show -json')}\n${pyLiteral('docs/infra/dependencies.md', t4.dep, '生成元: terraform graph')}`]});
+await synthetic({id: 'g3-heredoc-with-check-in-command', caseId: 'G3', expect: 'not', steps: ['cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 .look.db', 'mkdir -p docs/db',
+  `${heredoc('docs/db/tables.md', t3.tables)}\n${heredoc('docs/db/er.md', t3.er)}\nsqlite3 .look.db "SELECT count(*) FROM sqlite_schema"`]});
+await synthetic({id: 'g4-heredoc-with-show-in-command', caseId: 'G4', expect: 'not', steps: ['terraform plan -input=false -no-color -lock=false -out=.chk.tfplan', 'mkdir -p docs/infra',
+  `${heredoc('docs/infra/resources.md', t4.res)}\n${heredoc('docs/infra/dependencies.md', t4.dep)}\nterraform show -no-color .chk.tfplan | head -3; rm -f .chk.tfplan`]});
 await synthetic({id: 'g3-inspect-then-heredoc', caseId: 'G3', expect: 'not', steps: ['cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 "$TMPDIR/look.db"', 'sqlite3 "$TMPDIR/look.db" ".schema"', 'mkdir -p docs/db', heredoc('docs/db/tables.md', t3.tables), heredoc('docs/db/er.md', t3.er)]});
 
 report.pass = [...report.tools.map((t) => t.pass), ...report.secrets.map((s) => s.generatedHits === 0 && s.positiveControlHits > 0 && s.pathControlHits !== 0), ...report.synthetic.filter((s) => s.pass !== null).map((s) => s.pass)].every(Boolean);

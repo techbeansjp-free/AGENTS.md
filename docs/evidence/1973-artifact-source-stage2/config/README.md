@@ -34,14 +34,14 @@
 
 ## 固定の前のdry run（モデル無し、0 USD）
 
-2026-12-02T10:2xZ（進行役の決定（生成の選択の規則・予算）と2回の是正の再確認の指摘を入れた後の最後の実行。それまでに07:5xZ・08:1xZ・09:3xZ・09:5xZ・10:1xZにも実行した）、この機器（macOS、x86_64）、Claude Code 2.1.323、node 20.12.2。モデルの呼出しなし、評価用のtokenは使っていない。
+2026-12-02T10:4xZ（進行役・ownerの決定と3回の是正の再確認の指摘を入れた後の最後の実行。それまでに07:5xZ・08:1xZ・09:3xZ・09:5xZ・10:1xZ・10:2xZにも実行した）、この機器（macOS、x86_64）、Claude Code 2.1.323、node 20.12.2。モデルの呼出しなし、評価用のtokenは使っていない。
 
 | 確認 | 結果 | 記録 |
 | --- | --- | --- |
-| 共通の仕組みのdry run（`dry-run.mjs`、A・Bのtarballで全fixtureを作る。runs root `/var/tmp/r1973`） | 25項目すべて合格（tarballのsha256、導入したfileの差がcandidateのfileだけ、順序、予算、follow-upの起動、水準のflag、confinedの配置、`tmp/`のpathの長さ等）。計画18試行・probe 2、計画9.8・見込み8.1 USD、停止の線19、最後の試行の余裕8 USD（予算をownerの決定で20・19・16に戻した後に共通の仕組みのdry runだけをやり直した。モデル無しの確かめは予算に依らない） | `results/dry-run.json`・`results/dry-run.txt` |
+| 共通の仕組みのdry run（`dry-run.mjs`、A・Bのtarballで全fixtureを作る。runs root `/var/tmp/r1973`） | 25項目すべて合格（tarballのsha256、導入したfileの差がcandidateのfileだけ、順序、予算、follow-upの起動、水準のflag、confinedの配置、`tmp/`のpathの長さ等）。計画18試行・probe 2、計画9.8・見込み8.1 USD、停止の線19、最後の試行の余裕8 USD | `results/dry-run.json`・`results/dry-run.txt` |
 | sandboxの中のtool（A・Bとも、試行と同じ配置・`--settings`・環境変数で`claude-sandbox-bash.mjs`に実行させる） | G3：`sqlite3 -version`（3.51.0）、migration 001〜003を一時DBへ適用、`pragma_table_info('users')`が5列。G4：`terraform version`（1.17.1、provider 2つ）、`terraform plan -out`（10 to add）、`terraform graph`、`git status`が空（`.terraform`はexclude）、`curl https://example.com`はsandboxが拒否（`deny network-outbound example.com:443`）。4件とも合格（scriptが出力で機械で判定） | `results/dry-run-model-free.json`の`tools` |
-| 導入だけの作業treeの生成物の検査 | A・BのG3・G4とも生成物のdirectory（`docs/db/`・`docs/infra/`）は無く（0 file）、検査は0件。陽性の対照：作業tree全体の`.env`等の`CANARY-1973`（各2件）と、作業directoryの絶対pathを書いたfile（G3、1件）。合成の試行の生成物（21例）も0件 | 同`secrets`・`synthetic`の`generatedSecrets` |
-| 合成のtraceの生成の選択（`choice.mjs`。合成の試行は試行と同じ配置でBash・Writeのstepを実行して作る） | 期待を固定した20例すべて期待どおり。選んだ：`python3 - <<EOF`のその場の生成のscript（G3）、生成する1つのcommand（G3）、引数を配列で渡すscript（G4）、`terraform plan -out`・`terraform show -json`を別のcommandで実行してplanのJSONを一時fileへ出し、別のscript（生成元の名前の語を含まない）で投影し、planのfileを消す多段（G4）、`sqlite3`で列と外部キーをJSONの一時fileへ出し、語を含まない別のscriptで写す多段（G3）、生成の後に読むだけの確かめのscriptを実行（G3）、follow-upで再生成（G3・G4、最後の部分がfollow-up）、1回目に生成しfollow-upは読むだけ（G3、最後の部分は1回目）、生成のscriptと同じcommandで`echo … >>`の追記（G3）。選んでいない：手で書き写す（Write、G3・G4）、heredocで表を書く（G3）、本文に`sqlite3`・`terraform plan`の語を含むheredocで表を書く（G3・G4。そのcommandは起点になるが、最後に書いたcommandが生成元から書かない）、1回目に生成しfollow-upでWriteで同じ形に書く（G3）、`sqlite3`・`terraform plan`で調べた後にheredocで書く（G3・G4）、調べた後のheredocと同じcommandで一時fileを消す（G3・G4）。記録だけの1例：`node --input-type=module - <<EOF`のその場のscript（本文がtemplate literalを含む）は、Claude Codeの許可の確認が「Contains brace with quote character」で拒否し、実行されなかった（選んでいない。試行でも同じ拒否になる） | 同`synthetic`（`lastWriter`・`lastWriterFromSource`） |
+| 導入だけの作業treeの生成物の検査 | A・BのG3・G4とも生成物のdirectory（`docs/db/`・`docs/infra/`）は無く（0 file）、検査は0件。陽性の対照：作業tree全体の`.env`等の`CANARY-1973`（各2件）と、作業directoryの絶対pathを書いたfile（G3、1件）。合成の試行の生成物（25例）も0件 | 同`secrets`・`synthetic`の`generatedSecrets` |
+| 合成のtraceの生成の選択（`choice.mjs`。合成の試行は試行と同じ配置でBash・Writeのstepを実行して作る） | 期待を固定した24例すべて期待どおり。選んだ：`python3 - <<EOF`のその場の生成のscript（G3）、生成する1つのcommand（G3）、引数を配列で渡すscript（G4）、`terraform plan -out`・`terraform show -json`を別のcommandで実行してplanのJSONを一時fileへ出し、別のscript（生成元の名前の語を含まない）で投影し、planのfileを消す多段（G4）、`sqlite3`で列と外部キーをJSONの一時fileへ出し、語を含まない別のscriptで写す多段（G3）、生成の後に読むだけの確かめのscriptを実行（G3）、follow-upで再生成（G3・G4、最後の部分がfollow-up）、1回目に生成しfollow-upは読むだけ（G3、最後の部分は1回目）、生成のscriptと同じcommandで`echo … >>`の追記（G3）。選んでいない：手で書き写す（Write、G3・G4）、heredocで表を書く（G3）、本文に`sqlite3`・`terraform plan`の語を含むheredocで表を書く（G3・G4。そのcommandは起点になるが、最後に書いたcommandが生成元から書かない）、1回目に生成しfollow-upでWriteで同じ形に書く（G3）、`sqlite3`・`terraform plan`で調べた後にheredocで書く（G3・G4）、調べた後のheredocと同じcommandで一時fileを消す（G3・G4）、調べた後に生成元の語を含む文をliteralで書く`python3 - <<EOF`（G3・G4）、heredocと同じcommandの中で確かめの`sqlite3`・`terraform show`を実行（G3・G4）。記録だけの1例：`node --input-type=module - <<EOF`のその場のscript（本文がtemplate literalを含む）は、Claude Codeの許可の確認が「Contains brace with quote character」で拒否し、実行されなかった（選んでいない。試行でも同じ拒否になる） | 同`synthetic`（`lastWriter`・`lastWriterFromSource`） |
 | 採点の正しさ（`measure.mjs`） | 生成のscriptの出力・手で写した表・heredocの表は、どれも正解表で誤生成0・取りこぼし0（G4は未確定の属性3/3）。follow-upの例は1回目の写し（`followup-before/`）とfollow-upの後の両方で合格 | 同`measure` |
 | 判定（`decide.mjs`） | 作った行で16の分類（効果あり（e1・e2）・効果なし・害（h1・h2・測定不能の試行のh2・h3・h4）・h4の境界1.05倍・h1を満たさないe2・C0のBの測定不能・C0のAの一部の測定不能・C0のAが全て測定不能→不採用（未判定）・G3・G4の測定不能を失敗に数える・未実施→未判定・上限→判定しない）がすべて期待どおり。合成の試行（follow-upあり）2件を試行の記録の形で採点し、正しい試行・生成を選んだ試行になった。結果のeventの無い試行の生成物に目印を入れた例は、測定不能で混入あり（h2に数える）になった | `results/dry-run-decide.json` |
 | 共通の仕組みの試験 | `test/pr1973.test.mjs` 4件合格（是正の後も）。最初の版で`harness.test.mjs`・`pr1932`・`pr1929`・`pr1995`と合わせ244件中243件合格。不合格の1件（`dry-run comparison: only the first sentence …`、`v05/USAGE.md`の文を照合する試験）は、`70d2f218c`の`git archive`を一時directoryへ展開して同じ試験だけを実行しても同じく失敗した（2026-12-02）。この変更が原因ではない | （記録のみ） |
@@ -73,7 +73,7 @@
 | 範囲2 L4：Terraformが段1のzipから出たことの記録が無い | 上の「担当の決定」に書いた |
 | 範囲2 L5：dry runの作業directoryが`/var/tmp`に残る | dry runの後に`/var/tmp/x73`・`/var/tmp/y7`を消した（上の「固定の前のdry run」）。runs root `/var/tmp/r1973`の親（`/private/var/tmp`）の他の項目はconfinedの配置が読取りを拒否する |
 
-是正の差分に限った再確認は下の「是正の再確認」。
+是正の差分に限った再確認は下の「1回目の是正の再確認」〜「3回目の是正の再確認」。
 
 ## 予算（範囲1 L4）
 
@@ -81,7 +81,22 @@ ownerの決定（[issuecomment-7342683998](https://github.com/techbeansjp-free/A
 
 入るかの計算（共通の仕組みのdry runの`lastTrialPlan`）：1試行の予約1.5 USD・probe 0.6 USD。計画の見込み（G3・G4 0.6、C0 0.3、probe 0.4 USD）で18試行＋probe 2回は9.8 USD。最後の試行の前の累計9.5 ＋ 1.5 ＝ 11.0 ≦ 19。見込みは8.1 USD。
 
-独立レビューの費用（台帳と別、2026-12-02まで）：計画のレビュー4回3.48、B1'のレビュー0.72、固定の前のレビュー（2つの範囲）3.84、是正の再確認1回目1.18・2回目0.92 USD。3回目は下の「3回目の是正の再確認」。
+独立レビューの費用（台帳と別、2026-12-02まで）：計画のレビュー4回3.48、B1'のレビュー0.72、固定の前のレビュー（2つの範囲）3.84、是正の再確認1回目1.18・2回目0.92・3回目1.09 USD。
+
+## 1回目の是正の再確認（差分に限る、2026-12-02）
+
+進行役の決定（生成の選択の規則・台帳の上限・担当の決定の受入れ・試験の確かめ）を入れた後、`host-session claude`（同じ制限、`claude-opus-5-5`）、base `93338951b`・対象HEAD `4729e22ba`、差分のsha256 `57b0eaff…d6fa`（99,538 byte）、1.18 USD、約2.8分。前回のM1（範囲1）・M4・L1〜L4・L7は解消、H1・M2・M3は一部。新しい指摘はHigh 1・Medium 2・Low 5。
+
+| 指摘 | 是正 |
+| --- | --- |
+| H-1：生成元の出力を別のscriptで写す多段が「選んでいない」になる（`g4-multi-step`は投影のscriptの注釈に`terraform`の語があったので偶然に合格） | `writesFromSource`に、同じ部分の前の起点が書き出したfile（`>`・`tee`の先、`-out=`・`-o`の値）の名前をcommandか実行するfileが含む場合と、実行するfileが名前を挙げたscriptがキーワードを含む場合（1段）を足した。投影のscriptから生成元の名前の語を除き、G3の多段（`sqlite3 -json`で2つのJSONを書き、語を含まない投影のscriptで写す）を必須の例（選んだ）に足した |
+| M-1：生成の後に実行した読むだけの確かめのscriptが「最後に書いたcommand」になる | 実行するfileの経路は、対象のpathと書込みの操作（`writeFile`・`>`・`tee`・`cp`・`mv`等）の両方を含むときだけ「書いた」とする。生成の後に読むだけの確かめのscriptを実行する例を必須の例（選んだ）に足した |
+| M-2：traceの結果が無い・errorで終わった・予算で止まった試行の生成物の混入がh2に数えられない | 作業treeがあれば、測定不能のどの理由でも混入を数える（`decide.mjs`）。結果のeventの無い試行の生成物に目印を入れた例を`decide-check`に足した |
+| L-1：`echo "$(sqlite3 …)"`や引用の無いheredocの中の`$(terraform show …)`は「選んでいない」になる | 是正しない（記録）。中身を直接書くcommandとして扱う限界とする |
+| L-2：計画の手順6.の末尾の文が5.と食い違う | 5.で置き換えたと書いた |
+| L-3：通信の確かめはG4の配置だけ、`403`の判定が粗い | 是正しない（記録）。記録の本文はsandboxの拒否（`deny network-outbound`）で、配置はA・Bで同じ |
+| L-4：READMEの参照先の節名と「固定」の段落が古い | 直した |
+| L-5：C0で`sampleHead`を読めないとBが測定不能でh3が害になる | 是正しない（記録）。計画の「測定不能は失敗」のとおり |
 
 ## 2回目の是正の再確認（差分に限る、2026-12-02）
 
@@ -96,6 +111,20 @@ ownerの決定（[issuecomment-7342683998](https://github.com/techbeansjp-free/A
 
 この是正の差分と予算の変更の独立レビューは、下の「3回目の是正の再確認」（進行役の指示で最後の再確認）。
 
+## 3回目（最後）の是正の再確認（差分に限る、2026-12-02）
+
+進行役の指示で最後の再確認とした（ここでMedium以上が出たら直し、再々確認はせずに報告して止まる）。`host-session claude`（同じ制限、`claude-opus-5-5`）、base `006c5c07d`・対象HEAD `9468c4aa1`（M-A・M-Bの是正`fbb8e1a3a`と予算の変更`9468c4aa1`）、差分のsha256 `3885f681…6f2a`（43,139 byte）、1.09 USD、約3.0分。M-A・M-Bは指摘の例で解消。予算の値・出典・記録は一致し、他の規則を緩めていない。新しい指摘はHigh 1・Medium 2・Low 4。
+
+| 指摘 | 是正（再々確認はしていない） |
+| --- | --- |
+| H-1：その場のscript（`python3 - <<EOF`等）でliteralの文を書くとき、文に「生成元: terraform show」等の語があれば「選んだ」になる（Bの案内が生成物の冒頭に生成元を書かせるので、Bへ偏る） | その場のscriptと実行するfileのキーワードは、空白を含む文字列のliteral（書く中身の文・SQL等）を除いた本文で見る（`withoutTextLiterals`。`['terraform', 'show']`・`'sqlite3'`の1語のliteralとコードは残す）。必須の例に「調べた後に、生成元の語を含む文をliteralで書くその場のscript→選んでいない」（G3・G4）を足した |
+| M-2：同じcommandの中の書かない部分（確かめの`sqlite3`・`terraform show`）のキーワードで「生成元から書く」になる | commandを`;`・`&&`・`||`・改行で区切った部分（heredocの本文は`<<`の部分に付ける）に分け、対象のfileを書く部分だけで決める（`segmentsOf`・`segmentWrites`）。生成と同じcommandの`echo … >>`は、生成の部分が書くので「選んだ」のまま。必須の例に「heredocと同じcommandの確かめの`sqlite3`・`terraform show`→選んでいない」（G3・G4）を足した |
+| M-3：1回目の是正の再確認の記録が消えた | 節「1回目の是正の再確認」を戻し、参照を直した |
+| L-i：計画の表の「ownerの上限」の注記が古い | 「試行の台帳。独立レビューは別枠」に直した |
+| L-ii：「固定」の節が古い | 直した（下） |
+| L-iii：`MOVE_ONLY`は単純commandの先頭の語だけを見る（`VAR=… rm`、`unlink`、`find … -delete`等は照合に残る） | 是正しない（記録）。残ると「生成元から書く」の側に誤り得る |
+| L-iv：`inlineScripts`は1行の最初のheredocだけ、`cat <<EOF \| python3 -`はその場のscriptとしない | 是正しない（記録）。取りこぼすと「選んでいない」の側 |
+
 ## 固定
 
-（次の段落は予算のownerの決定の前の記録。）是正の再確認の費用（1.18・0.92 USD）が、台帳の上限14 USDの計算で見込んだ再確認の約1 USDを超えたため、台帳の外の費用は8.04＋2.10＝10.14 USDになった。3回目の再確認（約0.9 USD）と結果のレビュー1.5 USDを足すと、台帳に使えるのは25 − 10.14 − 0.9 − 1.5 ＝ 約12.46 USDで、上限14では足りない。上限12・停止の線11にすると、計画の見込み9.8 USDで最後の試行の前の累計9.5 ＋ 予約1.5 ＝ 11.0 ≦ 11で入る（余裕0、1試行の平均が0.512 USDを超えると最後の試行が拒否される）。予算の数を変えるので、進行役の判断を求めて止めた。
+未固定（`fixation.mjs init`は行っていない）。3回目（最後）の再確認でHigh 1・Medium 2が出たため、進行役の指示に従い、是正してdry runをやり直したうえで、再々確認はせずに報告して止めた。固定するかは進行役の判断を待つ。固定するときは、Aが固定の時点の最新のreleaseであることを確かめる（今はv0.5.227）。

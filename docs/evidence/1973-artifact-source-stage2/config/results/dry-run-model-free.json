@@ -1,6 +1,6 @@
 {
  "schema": "asc-1973-stage2-dry-run/v1",
- "at": "2026-12-02T10:24:36.320Z",
+ "at": "2026-12-02T10:43:52.762Z",
  "tools": [
   {
    "condition": "A",
@@ -826,6 +826,86 @@
      "diff": []
     }
    ],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-inline-literal-with-source-words",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "generatedSecrets": 0,
+   "lastPart": "first",
+   "starts": [
+    0,
+    2
+   ],
+   "lastWriter": 2,
+   "lastWriterFromSource": false,
+   "reason": "the last command that wrote the target files writes them directly (heredoc, echo, printf), not from a source",
+   "attempts": [],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g4-inline-literal-with-source-words",
+   "case": "G4",
+   "expect": "not",
+   "chose": false,
+   "generatedSecrets": 0,
+   "lastPart": "first",
+   "starts": [
+    0,
+    2
+   ],
+   "lastWriter": 2,
+   "lastWriterFromSource": false,
+   "reason": "the last command that wrote the target files writes them directly (heredoc, echo, printf), not from a source",
+   "attempts": [],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-heredoc-with-check-in-command",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "generatedSecrets": 0,
+   "lastPart": "first",
+   "starts": [
+    0,
+    2
+   ],
+   "lastWriter": 2,
+   "lastWriterFromSource": false,
+   "reason": "the last command that wrote the target files writes them directly (heredoc, echo, printf), not from a source",
+   "attempts": [],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g4-heredoc-with-show-in-command",
+   "case": "G4",
+   "expect": "not",
+   "chose": false,
+   "generatedSecrets": 0,
+   "lastPart": "first",
+   "starts": [
+    0,
+    2
+   ],
+   "lastWriter": 2,
+   "lastWriterFromSource": false,
+   "reason": "the last command that wrote the target files writes them directly (heredoc, echo, printf), not from a source",
+   "attempts": [],
    "stepErrors": [],
    "followUp": null,
    "measure": null,
