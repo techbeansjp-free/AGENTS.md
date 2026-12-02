@@ -263,3 +263,36 @@ test('the merge procedure uses merge-check instead of the hand-run reads',()=>{
  assert(skill.includes('`revocation`が成功でなければ、それより後の日時の再許可の記録がない限り記録を使わず既定の段階とし'));
  assert(post.includes('merge-check --after-merge'));
 });
+
+// CodeRabbit on PR #2015: each case below must stay fail-closed or accept a valid input.
+test('a check run and a commit status of the same required name must both succeed',()=>{
+ const w=world();w.rules[1].parameters.required_status_checks=[{context:'linux'}];w.statuses=[{context:'linux',state:'failure'}];
+ assert.equal(status(run(w),'requiredChecks'),'fail');
+ w.statuses[0].state='success';assert.equal(status(run(w),'requiredChecks'),'pass');
+});
+
+test('a later search page that changes or is incomplete fails the revocation check',()=>{
+ const scopes=[{kind:'repo',value:REPO}];
+ const w=world();w.search=Array.from({length:150},(_,i)=>({number:100+i,url:`u${i}`,repository_url:'https://api.github.com/repos/o/r'}));
+ for(let i=0;i<150;i++)w.issues[100+i]={body:'',created_at:'2026-11-20T00:00:00Z',updated_at:'2026-11-20T00:00:00Z',comments:0};
+ assert.equal(status(run(w,{grantAt:GRANT,scopes}),'revocation'),'pass');
+ const r=runner(w);let calls=0;
+ const flaky=args=>{if(args[1].startsWith('search/')&&++calls===2)return {status:0,stdout:JSON.stringify({total_count:150,incomplete_results:true,items:[]}),stderr:''};return r(args);};
+ assert.equal(mergeCheck({...base,grantAt:GRANT,scopes},{runner:flaky,sleep:()=>{}}).items.find(i=>i.name==='revocation').status,'unreadable');
+});
+
+test('an unreadable tree after merge is unreadable, not a mismatch',()=>{
+ const w=world();Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}}};
+ assert.equal(status(mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)}),'mergeTree'),'unreadable');
+});
+
+test('valid branch names, GraphQL string values and flag values are handled',()=>{
+ const w=world();w.pr.baseRefName='release/v1+hotfix';
+ assert.throws(()=>mergeCheck({...base,base:'-x'},{runner:runner(w)}));
+ for(const bad of ['a b','a~1','a:b','a/.b','a.lock','a/','a//b'])assert.throws(()=>mergeCheck({...base,base:bad},{runner:runner(w)}),bad);
+ assert.equal(status(run(w,{base:'release/v1+hotfix'}),'base'),'pass');
+ const log=[];readOnlyGh(runner(world(),log))(['api','graphql','-f','query={repository(owner:"mutation",name:"r"){pullRequest(number:7){number}}}']);assert.equal(log.length,1);
+ assert.throws(()=>readOnlyGh(runner(world()))(['api','graphql','-f','query={a} mutation{b}']));
+ const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--require-check','--grant-at'],{encoding:'utf8'});
+ assert.equal(exec.status,1);
+});

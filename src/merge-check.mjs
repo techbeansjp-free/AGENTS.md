@@ -19,7 +19,7 @@ export function defaultGhRunner(args){
 export function readOnlyGh(runner=defaultGhRunner,counter={calls:0}){
  return args=>{
   if(!Array.isArray(args)||!args.every(a=>typeof a==='string')||args[0]!=='api')throw Error('gh arguments must be an api call');
-  const graphql=args[1]==='graphql'&&args.length===4&&args[2]==='-f'&&/^query=\{/.test(args[3])&&!/\bmutation\b/.test(args[3]);
+  const graphql=args[1]==='graphql'&&args.length===4&&args[2]==='-f'&&/^query=\{/.test(args[3])&&!/\b(?:mutation|subscription)\b/.test(args[3].replace(/"(?:[^"\\]|\\.)*"/g,'""'));
   const get=args.length===2&&/^(?:repos|search)\//.test(args[1]);
   if(!graphql&&!get)throw Error(`gh call is not read-only: ${args.slice(0,3).join(' ')}`);
   counter.calls++;
@@ -55,14 +55,15 @@ function attempt(name,run){try{return run();}catch(error){return item(name,'unre
 
 /** Read every page of a GraphQL connection; a short read against totalCount is an error, not an empty result. */
 function connection(gh,build,select){
- const nodes=[];let after=null,total=null;
+ const nodes=[],seen=new Set();let after=null,total=null;
  for(let page=0;page<100;page++){
   const conn=select(gh(['api','graphql','-f',`query=${build(after)}`]));
   if(!conn)throw Error('repository or pull request is null');
   total=conn.totalCount;nodes.push(...conn.nodes);
   if(!conn.pageInfo.hasNextPage)break;
-  if(!conn.pageInfo.endCursor)throw Error('next page has no cursor');
-  after=conn.pageInfo.endCursor;
+  if(!conn.pageInfo.endCursor||seen.has(conn.pageInfo.endCursor))throw Error('next page has no new cursor');
+  after=conn.pageInfo.endCursor;seen.add(after);
+  if(page===99)throw Error('more than 100 pages');
  }
  if(!Number.isInteger(total)||nodes.length!==total)throw Error(`read ${nodes.length} of ${total} items`);
  return nodes;
@@ -128,13 +129,15 @@ function checkRequired(gh,repo,head,base,rules){
  const results=required.map(req=>{
   const candidates=runs.filter(r=>r.name===req.context&&(r.head_sha===undefined||r.head_sha===head)&&(req.integrationId===null||r.app?.id===req.integrationId)).sort((a,b)=>b.id-a.id);
   const run=candidates[0];
-  if(run){
-   const state=run.status!=='completed'?'pending':run.conclusion==='success'?'pass':run.conclusion==='cancelled'?'cancelled':'fail';
-   return {context:req.context,source:req.source,state,conclusion:run.conclusion??run.status,runId:runIdOf(run.details_url),url:run.details_url??null};
-  }
   const status=req.integrationId===null?statuses.find(s=>s.context===req.context):undefined;
-  if(status)return {context:req.context,source:req.source,state:status.state==='success'?'pass':status.state==='pending'?'pending':'fail',conclusion:status.state,runId:null,url:status.target_url??null};
-  return {context:req.context,source:req.source,state:'missing',conclusion:null,runId:null,url:null};
+  // A check run and a commit status of the same name must both succeed.
+  const found=[
+   ...(run?[{state:run.status!=='completed'?'pending':run.conclusion==='success'?'pass':run.conclusion==='cancelled'?'cancelled':'fail',conclusion:run.conclusion??run.status,runId:runIdOf(run.details_url),url:run.details_url??null}]:[]),
+   ...(status?[{state:status.state==='success'?'pass':status.state==='pending'?'pending':'fail',conclusion:status.state,runId:null,url:status.target_url??null}]:[])
+  ];
+  if(!found.length)return {context:req.context,source:req.source,state:'missing',conclusion:null,runId:null,url:null};
+  const rank=['fail','cancelled','pending','pass'],worst=found.sort((a,b)=>rank.indexOf(a.state)-rank.indexOf(b.state))[0];
+  return {context:req.context,source:req.source,...worst};
  });
  const notPassing=results.filter(r=>r.state!=='pass');
  const status=!notPassing.length?'pass':notPassing.some(r=>['fail','cancelled','missing'].includes(r.state))?'fail':'pending';
@@ -209,12 +212,18 @@ function checkRevocation(gh,repo,pr,grantAt,scopes){
  const since=previousDay(grantAt),grant=Date.parse(grantAt),targets=new Map([[`${repo}#${pr}`,{repo,number:pr}]]);
  for(const scope of scopes){
   const q=`"${REVOKED}" ${scope.kind==='repo'?`repo:${scope.value}`:`user:${scope.value}`} updated:>=${since}`;
-  const route=`search/issues?q=${encodeURIComponent(q)}`;
+  // Sorted by creation time, which does not change, so pages do not shift while they are read.
+  const route=`search/issues?q=${encodeURIComponent(q)}&sort=created&order=asc`;
   const first=gh(['api',`${route}&per_page=100&page=1`]);
   if(first.incomplete_results!==false)throw Error(`search for ${scope.kind} ${scope.value} returned incomplete results`);
   if(!Number.isInteger(first.total_count)||first.total_count>=1000)throw Error(`search for ${scope.kind} ${scope.value} reached the 1000-result limit or has no count`);
   const items=[...first.items];
-  for(let page=2;items.length<first.total_count&&page<=10;page++)items.push(...gh(['api',`${route}&per_page=100&page=${page}`]).items);
+  for(let page=2;items.length<first.total_count&&page<=10;page++){
+   const next=gh(['api',`${route}&per_page=100&page=${page}`]);
+   if(next.incomplete_results!==false||next.total_count!==first.total_count)throw Error(`search for ${scope.kind} ${scope.value} changed or was incomplete on page ${page}`);
+   items.push(...next.items);
+  }
+  if(new Set(items.map(i=>i.url??`${i.repository_url}#${i.number}`)).size!==items.length)throw Error(`search for ${scope.kind} ${scope.value} returned duplicates across pages`);
   if(items.length!==first.total_count)throw Error(`search for ${scope.kind} ${scope.value} read ${items.length} of ${first.total_count}`);
   for(const found of items){
    const r=/repos\/([^/]+\/[^/]+)$/.exec(found.repository_url??'')?.[1];
@@ -244,7 +253,7 @@ function closingInfo(gh,repo,number,pr){
  const refs=pr.closingIssuesReferences;
  if(!refs||refs.nodes.length!==refs.totalCount)throw Error('closingIssuesReferences could not be read in full');
  const linked=refs.nodes.map(n=>`${n.repository.nameWithOwner}#${n.number}`);
- return item('closing','info',body.length||messages.length||linked.length?'the PR closes Issues on merge; compare with the completion criteria (review.md「完了の基準の照合」)':'no closing keyword or linked Issue',{body,commits:messages,linked});
+ return item('closing','info',body.length||messages.length||linked.length?'closing keyword or linked Issue candidates were found; compare them with the completion criteria (review.md「完了の基準の照合」)':'no closing keyword or linked Issue',{body,commits:messages,linked});
 }
 
 /**
@@ -256,7 +265,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
  if(!Number.isSafeInteger(pr)||pr<=0)throw Error('Expected a PR number');
  if(!SHA.test(head??''))throw Error('--head must be a full 40-character commit SHA');
- if(typeof base!=='string'||!/^[A-Za-z0-9._/-]+$/.test(base)||base.includes('..'))throw Error('--base must be a branch name');
+ if(typeof base!=='string'||!/^[^\s~^:?*[\\\x00-\x1f\x7f-][^\s~^:?*[\\\x00-\x1f\x7f]*$/.test(base)||base.includes('..')||base.includes('@{')||/(?:^|\/)\.|\.lock(?:\/|$)|\/$|\.$|\/\//.test(base))throw Error('--base must be a branch name');
  if(afterMerge&&(reviewed||requireChecks.length||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
  if(!afterMerge&&!SHA.test(reviewed??''))throw Error('--reviewed must be the full SHA of the HEAD the independent review and remediation covered');
  if(grantAt!==null&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(grantAt)||!Number.isFinite(Date.parse(grantAt))))throw Error('--grant-at must be an ISO 8601 date-time with an offset');
@@ -278,6 +287,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
   const oid=prData.mergeCommit?.oid??null;
   items.push(prData.merged===true&&prData.state==='MERGED'&&oid?item('merged','pass',`merged at ${prData.mergedAt} as ${oid}`,{mergeCommit:oid}):item('merged','fail',`PR state is ${prData.state} (merged ${prData.merged})`));
   if(oid)items.push(attempt('mergeTree',()=>{const tree=sha=>gh(['api',`repos/${repo}/commits/${sha}`]).commit?.tree?.sha;const a=tree(oid),b=tree(head);
+   if(!a||!b)return item('mergeTree','unreadable',`the tree of ${a?head:oid} could not be read`);
    return a&&a===b?item('mergeTree','pass',`the merge commit tree is the PR HEAD tree ${a}`):item('mergeTree','info',`the merge commit tree ${a} differs from the PR HEAD tree ${b}; a result reused from the PR HEAD (for example a release) does not cover it`);}));
   if(oid)items.push(attempt('mergeCommitOnBase',()=>{const c=gh(['api',`repos/${repo}/compare/${oid}...${encodeURIComponent(base)}`]);return ['identical','ahead'].includes(c.status)?item('mergeCommitOnBase','pass',`${base} contains ${oid}`):item('mergeCommitOnBase','fail',`${base} does not contain ${oid} (${c.status})`);}));
  }else{
