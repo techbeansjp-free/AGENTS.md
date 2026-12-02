@@ -1,4 +1,4 @@
-<!-- evidence-summary: 開発成果物の生成の段2（有料）の計画とF2の追加測定。段2の計画（条件A・B、F3・F4・C0の18試行、上限25 USD、停止の線と上限時の扱い）を測る前に固定した。段2の試行は、probeの目印fileのownerの承認が無いことと、評価用アカウントの週の上限（2026-12-06まで）のため行っていない（0試行、0 USD）。F2の破壊的変更の検出は結果の節を参照 -->
+<!-- evidence-summary: 開発成果物の生成の段2（有料）の計画とF2の追加測定。段2の計画（条件A・B、F3・F4・C0の18試行、上限25 USD、停止の線と上限時の扱い）を測る前に固定した。段2の試行は、probeの目印fileのownerの承認が無いことと、評価用アカウントの週の上限（2026-12-06まで）のため行っていない（0試行、0 USD）。F2（oasdiff 1.39.0、外部送信なし）は固定した規則で破壊的変更の検出1/2で「足りない」：B2（必須化）はERRで検出、B1（`deprecated`の操作の削除）はoasdiffの規則でINFO（意図した非破壊の扱い）、NB1・無変更の対照に誤検出なし、秘密の混入0 -->
 # 開発成果物の生成の段2の計画とF2の追加測定（#1973）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommitに対する記録で、現行仕様の正本ではない。
@@ -136,3 +136,50 @@ fixtureは段1の`fixtures/`をそのまま使う（写さない。`fixture-file
 - 試行・probeの応答が使用上限（`usage_limit_reached`、`You've hit your ... limit`）か429のときは、その場で止める（`run-all.mjs`の続きを始めない）。進行役へ報告する。
 - 上限で止まった試行は、モデルの作業が始まっていない（費用0、tool呼出し0）なら測定不能に数えず、ownerの決定を得て新しい試行番号で行う（#1874の扱いと同じ。`fixation.mjs refix --plan-change`の記録の下で）。作業が始まった後に上限で止まった試行は、上の規則どおり測定不能（失敗）に数える。
 - 上限による待ちは予算・停止の線を変えない。
+
+## 結果（ここから測定の後に記録）
+
+計画は`873762ebd`で固定し、その後に取得・測定した。
+
+### F2の追加測定（oasdiff）
+
+2026-12-02T01:52:39Z、この機器（macOS、x86_64）。原始の結果は[`results/f2-oasdiff.json`](results/f2-oasdiff.json)（作業directoryのpath・秘密の目印は伏せる規則。今回は0件）。
+
+| 注入 | 期待 | `breaking --fail-on ERR` | ERRの変更 | `changelog`（参考） | 判定 |
+| --- | --- | --- | --- | --- | --- |
+| B1 `deleteItem`の削除 | 破壊的 | 終了code 0 | 0件 | `api-removed-with-deprecation`（INFO） | **未検出** |
+| B2 `supplierApiKey`を必須に | 破壊的 | 終了code 1 | 2件（`request-property-became-required`、`POST /items`・`PUT /items/{itemId}`） | 同じ2件 | 検出 |
+| NB1 任意の`color` | 破壊的でない | 終了code 0 | 0件 | `response-optional-property-added`（INFO）4件、`new-optional-request-property`（INFO、webhook）1件 | 誤検出なし |
+| N0 変更なし | 破壊的でない | 終了code 0 | 0件 | 0件 | 誤検出なし |
+
+- **判定（固定した規則のとおり）：破壊的変更の検出は1/2で、「既存ツール（oasdiff）で足りる」に当たらない。** 段1の`openapi-diff`（0/2、3.1を読めない）からは改善した：OpenAPI 3.1を読み、B2を操作ごとに検出し、非破壊の変更と無変更を破壊的としなかった。
+- 再現性：各注入を2回実行し、終了codeと出力は同じだった。秘密・環境識別情報の混入0件。
+- 取得物：`oasdiff` v1.39.0、`oasdiff_1.39.0_darwin_all.tar.gz`のsha256は固定値・同じreleaseの`checksums.txt`・GitHubのassetのdigestの3つと一致。展開した実行file（universal binary）のsha256 `a9f59763fd1d294ce8ec33ad1dcc4e8791d7974526d73afb424422441b8f2605`。ライセンスはApache-2.0（archiveの中の`LICENSE`）。署名（cosign等）は検証していない。
+- 外部送信なし：`oasdiff`は`sandbox-exec`のnetworkを拒否するprofileの中で動かした。同じprofileで`curl`が名前解決できない（終了code 6）ことを確かめた。npm・`npx`は使っていない。取得の接続は`gh release download`（GitHub）だけ。
+- 時間（判定に使わない）：全体18秒。
+
+### 解釈（推論）
+
+- **B1の未検出は、oasdiffの規則による意図した扱いである**：fixtureの`deleteItem`には`deprecated: true`があり、oasdiffは「非推奨にした後の削除」をINFO（`api-removed-with-deprecation`）とし、破壊的としない（`x-sunset`等の期日が無いため、期日前の削除のERRにも当たらない）。段1の計画は「`deprecated`の操作の削除も破壊的」と固定したので、規則どおり未検出に数えた。oasdiffの扱いは一般的な非推奨の運用（非推奨→期日→削除）に合っており、段1の正解の置き方（B1を破壊的とした）の方が議論の余地がある。
+- したがって、F2の破壊的変更の検出が「足りない」のは、ツールの能力不足ではなく、正解の定義の違いによる可能性が高い。`deprecated`の無い操作の削除で測れば検出される見込みだが、これは固定した注入の外であり、測っていない（ownerへの問い2）。
+- F2のもう1つの不合格（`openapi-typescript`の型の生成物への`example`の混入）は、この測定の対象外のまま。
+
+### 段2
+
+試行0、probe 0、モデルの費用0 USD。計画の「停止（段2）」のとおり、probeの目印fileのownerの承認が無いことと、評価用アカウントの週の上限（2026-12-06 11:00 JSTまで）のため、試行の手前で止めた。設定（`config/`）・候補のtarball・採点のscriptは未作成（再開の手順の3）。
+
+## 未確認
+
+- 段2のすべて（試行・probe・設定のdry run）。
+- Bの案内の文（[`candidate/generated-docs.md`](candidate/generated-docs.md)）が、Agentに読まれ、生成を選ばせるか。
+- `deprecated`の無い操作の削除・`x-sunset`付きの削除に対するoasdiffの判定。
+- oasdiffの署名の検証、darwin以外の配布物。
+
+## ownerへの問い
+
+1. **段2のprobeの目印fileを承認するか（と、試行のモデル）。** 推奨：#1976等と同じ形のprobe（実HOMEとrepositoryの`.agent-skill-chain/local/`に乱数の目印fileを一時に作り、probeの後に消す）を承認し、モデルは`sonnet`（#1932・#1976と同じ）とする。理由：共通の測定の仕組みはprobeの合格なしに試行を拒否し、これ以外に段2を測る経路が無い。承認の記録は進行役が`config/results/probe-approval.json`に書く。再開は評価用アカウントの上限が戻る2026-12-06 11:00 JST以降。
+2. **F2の破壊的変更の検出の正解を見直すか。** 推奨：B1（`deprecated`の操作の削除）を「破壊的でない（非推奨の後の削除）」と扱い直すのではなく、段1の結果（足りない）を記録のまま残し、別に`deprecated`の無い操作の削除（B1'）を注入として足して0 USDで測ることを許可する。理由：固定した規則を測定の後に緩めずに、oasdiffで足りるかを判断できる。oasdiffの扱いは一般的な非推奨の運用に合っており、案内では「削除の前に`deprecated`と期日を付ける」とすればよい見込み。
+
+## 公開した記録
+
+この記録（`README.md`）、案内の候補（`candidate/generated-docs.md`）、段2の正解表の差分（`ground-truth/updates.json`）、F2の測定のscript（`f2-oasdiff/run.mjs`）と結果（`results/f2-oasdiff.json`）。取得物（`oasdiff`の実行file）と作業directoryは公開しない（測定の後に消す）。`skills/asc/SKILL.md`は変えていない（変更の前後とも35,283 byte。毎回読む部分の増加は0）。
