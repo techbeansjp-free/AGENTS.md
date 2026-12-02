@@ -61,7 +61,7 @@
 1. **正しさ（G4のbacktickの是正）**：表の行（段1の`readTables`と同じく、` ``` `の囲みの外で`|`で始まる行）のcode spanのbacktickを除いてから、段2の`correctness`（正解表・閾値・照合の規則は段2のまま）で採点する。見出し・Mermaidの行・表の外は変えない。G3にも同じく当てる（片方の課題だけに当てない）。版1の結果も行ごとに残す（`v1Correct`）。
 2. **h4の入力token（段2の結果の独立レビューM1の是正）**：試行のtrace（1回目のsession）の全ての結果のeventの`usage`（input・cache_creation・cache_read）の和。最後のeventの値（段2の数え方）も`inputTokensLast`として残す。
 
-報告だけ（判定に使わない）：各試行の段ごとの到達（[`config/decision-criteria.md`](config/decision-criteria.md)）。起動の条件（initでSkill toolが使え、`asc`が一覧にある）→ascの起動（Skill `asc`か入口`.claude/skills/asc/SKILL.md`の読込み）→SKILL.mdの本文の読込み（B'の1文がある場所）→`start`の実行（`--path`の有無。起動用の`.agent-skill-chain/bin/asc.mjs`・`asc-v05.mjs`等の形を数える）→`start`が案内を出した→案内を読んだ→生成を選んだ→正しい試行。条件×課題ごとの数を表にする。
+報告だけ（判定に使わない）：各試行の段ごとの到達（[`config/decision-criteria.md`](config/decision-criteria.md)）。起動の条件（initでSkill toolが使え、`asc`が一覧にある）→ascの起動（Skill `asc`か入口`.claude/skills/asc/SKILL.md`の読込み）→SKILL.mdの本文の読込み（B'の1文がある場所）→`start`の実行（`--path`の有無。起動用の`.agent-skill-chain/bin/asc.mjs`・`asc-v05.mjs`等の形を数える）→`start`が案内を出した→案内を読んだ→生成を選んだ→正しい試行。条件×課題ごとの数を表にする。各段は試行ごとに独立に数える（前の段を満たした試行に限らない）ので、段の順に数が減らないことがある（是正の再確認Low 2）。
 
 生成の選択の再演（段2の`choice.mjs`）は段2の設定（条件A・B）で配置を作るので、B''（条件C）の試行は`fixture-C-<課題>`の写しを`fixture-B-<課題>`の名前で置いた別のdirectoryを渡して再演する。再演の配置に効く値（水準・fixture・モデル・`cases.json`）が段2と段2bで同じことを`decide.mjs`の起動時に確かめる（`layoutProblems`）。
 
@@ -97,7 +97,7 @@
 
 | 確認 | 結果 | 記録 |
 | --- | --- | --- |
-| 候補のbuild（2回ずつ、新しいdirectory） | B' `7bed09a3…99fe`、B'' `221ee2d9…b0d`（計画の独立レビューL1で定義のdirectoryを足した後。最初の版は`8ce185fb…ed61`）。どちらも2回のbuildで同じsha256 | `release.json` |
+| 候補のbuild（2回ずつ、新しいdirectory） | B' `7bed09a3…99fe`、B'' `221ee2d9…b0d`（計画の独立レビューL1で定義のdirectoryを足した後、最初のbuildを消して同じ名前のdirectoryへ2回作り直した。最初の版は`8ce185fb…ed61`）。どちらも2回のbuildで同じsha256 | `release.json` |
 | 展開したtarballの差（`diff -rq`） | A対B'：`skills/asc/SKILL.md`（+260 byte）、`generated-docs.md`の追加、`package.json`・`release-identity.json`・`src/runtime-files.json`だけ。A対B''：`src/worktree-execution.mjs`（`startWorktree`だけ）、`src/package-guides.mjs`と`generated-docs.md`の追加、同じ目録3つだけ。`skills/asc/SKILL.md`は同じ | `results/tarball-diff.txt` |
 | 共通の仕組みのdry run（`dry-run.mjs`、3条件のtarballで全fixtureを作る。runs root `/var/tmp/r73b`） | 23項目のうち22項目合格（段2の25項目のうち、2条件の比較の2項目（`otherEntriesSame`・`installedDiffExpected`）は3条件では行われない。代わりに上の`diff -rq`）。計画27試行・probe 3、計画14.7・見込み12.15 USD、停止の線19、最後の試行の余裕3.1 USD。不合格の1項目`conditionCount`（「rule.mode levelsは1つか2つの条件を判定する」）は、共通の仕組みの`judge.mjs`の判定（段2と同じく報告だけの水準）についての検査で、段2bの判定は`score/decide.mjs`が2組に分けて行う（`judge.mjs`は使わない）。共通の仕組みは変えない | `results/dry-run.json`・`results/dry-run.txt` |
 | `start`の出力（導入済みの各条件の写しで、導入先のSKILL.md本文が案内する起動用の`.agent-skill-chain/bin/asc.mjs`（段2の試行と同じ形）で`start`を、`--path`なし・生成物のpath・正本のfile・directory・関係の無いpath・`README.md`で実行。[`dryrun/start-check.mjs`](dryrun/start-check.mjs)） | 51通りすべて期待どおり：B''だけが、G3・G4で`--path`なし・生成物のpath（`docs/db`等）・正本（`migrations/004_note.sql`・`migrations`・`main.tf`）・`README.md`のとき案内を出し（`context.guides`と`notices`の両方。案内のfileが導入先に在る。最初に`generated-docs.md`が出る行は19〜21行目、出力は45〜48行）、関係の無いpath（`src/app.js`）とC0（4通り）では出さない。A・B'は出さない。`start`は作業treeを変えない。導入先のSKILL.md本文に入口の1文があるのはB'の3つの写しだけで（35,585→35,845 byte）、linkの先が在る | `results/start-check.json` |
@@ -119,6 +119,10 @@
 | L5：計画の試行を共通の仕組みと別に書き直している | 共通の仕組みの`order.mjs`の`plannedTrials`（この設定を渡した別のprocess）と一致することを`decide.mjs`の起動時に確かめる（`harnessPlanProblems`） |
 
 是正の後に、dry run（`dry-run.mjs`・start-check・tarballの差・段2の再採点）をやり直した（上の表は是正の後の値）。
+
+是正の再確認（差分に限る。`host-session claude`、同じ制限・wrapper、モデル`opus`、base `a6944d35b`・対象HEAD `4137306b4`、差分のsha256 `959a22c0…12c0`（142,754 byte、`status.json`と一致）、1.24 USD、約1.8分）：H1・M1・M2・L1〜L5は全て解消、退行のHigh・Mediumなし、結論「固定してよい」。Low 2件を直した（再々確認はしない）：L1 B''の作り直しのbuildの記録（`release.json`の`reproduced`：最初のbuildを消して同じ名前で2回作り直した）。L2 段ごとの到達の各段は独立に数えるので段の順に数が減らないことがある、を判定の規則と計画に書いた。参考（`docs/migration/plan.md`のような`migration(s)`という名前のdirectoryの下のfileも定義とみなす）は限界の「関係の無い変更でも出す」の範囲として是正しない。
+
+独立レビューの費用（台帳と別）：計画のレビュー3.29、是正の再確認1.24 USD（計4.53 USD）。
 
 ## 停止
 

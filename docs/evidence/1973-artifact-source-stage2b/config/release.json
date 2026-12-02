@@ -26,7 +26,7 @@
   "assetSha256": "221ee2d92a154c4784446b9a08bf75c5cb746016db5ac27f120d58ffa9319b0d",
   "packedFromCommit": "39d56dc389a00575bebcf115677a4ff55df8d70c",
   "packCommand": "node docs/evidence/1973-artifact-source-stage2b/candidate/build-start-guide.mjs 39d56dc389a00575bebcf115677a4ff55df8d70c <new-dir> --version=0.5.227",
-  "reproduced": "Two builds into two new directories (/private/var/tmp/asc-1973-s2b/start1, start2) gave the same sha256 (2026-12-03).",
+  "reproduced": "After the plan review L1 (2026-12-03) the first builds (/private/var/tmp/asc-1973-s2b/start1, start2; sha256 8ce185fb...) were removed and two new builds were made into the same directory names; both gave this sha256.",
   "baseCondition": "A",
   "skillAscBytes": {"before": 35283, "after": 35283, "added": 0},
   "note": "条件B''（#1973段2b）。評価用の候補。公開しない。この測定だけに使う。repositoryの配布物（src/・skills/等）は変えない。"
