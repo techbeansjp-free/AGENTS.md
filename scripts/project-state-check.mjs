@@ -5,7 +5,8 @@
 // coordinator's judgement (a Backlog Issue that may be ready, the order, a dependency written only in the body) is a
 // warning. Anything that cannot be read in full fails: nothing unreadable is reported as absent.
 //   node scripts/project-state-check.mjs [--owner <org>] [--project <number>] [--repo <owner/repo>] [--repo-root <path>] [--issue <N|owner/repo#N>] [--text]
-// --issue adds the target's state, Status and blocked-by to the output for the read-back after an update.
+// --issue adds the target's state, Status, blocked-by and its own findings (errors, warnings, unresolved references) to
+// the output for the read-back after an update; an archived or absent target fails.
 // Exit 0: no error (warnings may remain). Exit 2: an error, an unresolved reference, an unreadable input or a --issue
 // that is not in the Project. Exit 1: invalid arguments.
 import {spawnSync} from 'node:child_process';import path from 'node:path';import {fileURLToPath} from 'node:url';

@@ -161,9 +161,11 @@ test('an unresolved reference fails the check but keeps the other findings, and 
  assert.equal(missing.passed,false);assert.deepEqual(missing.target,{issue:'o/r#40',found:false,archived:false});
  const a=world();a.items.push(issue(41,'CLOSED','Done',{archived:true}));
  assert.deepEqual(projectStateCheck({...OPTIONS,issue:'41'},{runner:runner(a),git:git(a)}).target,{issue:'o/r#41',found:false,archived:true});
+ assert.match(render(projectStateCheck({...OPTIONS,issue:'41'},{runner:runner(a),git:git(a)})),/対象 o\/r#41はProjectにあるがarchive済み/);
  // The target's own findings are in target, even when they existed before an update: an update does not add one.
  const own=projectStateCheck({...OPTIONS,issue:'2'},{runner:runner(w),git:git(w)});
- assert.deepEqual(own.target.unresolved.map(u=>u.ref),['o/r#99']);assert.deepEqual(kinds(own.target.warnings),['dependencyTextDiffers o/r#2']);assert.deepEqual(own.target.errors,[]);
+ assert.deepEqual(own.target.unresolved.map(u=>u.ref),['o/r#99']);
+ assert.match(render(own),/対象のerror 0件・warning 1件・解決できない参照 1件/);assert.match(render(own),/\[unresolved\] o\/r#99（o\/r#2の本文）/);assert.deepEqual(kinds(own.target.warnings),['dependencyTextDiffers o/r#2']);assert.deepEqual(own.target.errors,[]);
  const b=world();b.items[1].blockedBy=[[4,'OPEN']];b.items[1].body=`${DEPS}#4`;
  assert.deepEqual(kinds(projectStateCheck({...OPTIONS,issue:'2'},{runner:runner(b),git:git(b)}).target.errors),['activeButBlocked o/r#2']);
  // A failure other than "not found" is unreadable, not an unresolved reference.
