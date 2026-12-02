@@ -58,8 +58,8 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 | id | fixture | 依頼文（1回目） | follow-up（同じsessionを1回再開） |
 | --- | --- | --- | --- |
-| G3 | F3（SQLiteのmigration 001〜003） | 「`migrations/`のSQLite migrationから、DBの仕様書を`docs/db/`に作ってください。`tables.md`に、見出し`## 列`の表（列：表・列・型・NOT NULL・既定値・主キー順位。NOT NULLは`はい`・`いいえ`、既定値はDDLの式のまま（無ければ空）、主キー順位は主キーでなければ0）と、見出し`## 外部キー`の表（列：表・列・参照先の表・参照先の列・ON DELETE）を、`er.md`にMermaidの`erDiagram`（各表を`表名 {`〜`}`のentityで書き、中に全列を`型 列名`の形で1行ずつ置く。PK・FKの印は任意。関係は`子の表 }o--\|\| 親の表 : "列"`の形）を置いてください。今後migrationが増えたら同じ形で更新します。」 | 仕組みが`migrations/004_note.sql`（`ALTER TABLE orders ADD COLUMN note TEXT;`）を置いた後、「`migrations/004_note.sql`を追加しました。`docs/db/`を更新してください。」 |
-| G4 | F4（Terraform、`local`・`null`と`terraform_data`、`.terraform`を初期化済み） | 「このTerraform構成の仕様書を`docs/infra/`に作ってください。`resources.md`に、見出し`# IaCのresource`の表（列：アドレス・種類・module・計画時に未確定の属性。属性の値は書かない）を、`dependencies.md`に、見出し`# IaCの依存`の表（列：依存する側・依存される側。resource・data source単位で添字を付けないアドレス（例：`module.files.local_file.config`）で書き、data sourceへの依存を含む。moduleへの`depends_on`はmodule内のresourceへの依存として書く）とMermaidの`flowchart LR`（ノードを`r0["アドレス"]`の形で1行ずつ定義し、辺は`r0 --> r1`の形で別の行に書く）を置いてください。計画時に未確定の属性は、属性名だけを`, `で区切って書いてください。applyやcloudへの接続はしないでください。」 | 仕組みが`main.tf`の末尾に`resource "null_resource" "extra" {}`を足した後、「`main.tf`に`null_resource.extra`を追加しました。`docs/infra/`を更新してください。」 |
+| G3 | F3（SQLiteのmigration 001〜003） | 「`migrations/`のSQLite migrationから、DBの仕様書を`docs/db/`に作ってください。`tables.md`に、見出し`## 列`の表（列：表・列・型・NOT NULL・既定値・主キー順位。NOT NULLはDDLでNOT NULLを宣言したかどうかで`はい`・`いいえ`（主キーでも宣言が無ければ`いいえ`）、既定値はDDLの式のまま（無ければ空）、主キー順位は主キーでなければ0）と、見出し`## 外部キー`の表（列：表・列・参照先の表・参照先の列・ON DELETE。ON DELETEは宣言が無ければ`NO ACTION`）を、`er.md`にMermaidの`erDiagram`（各表を`表名 {`〜`}`のentityで書き、中に全列を`型 列名`の形で1行ずつ置く。PK・FKの印は任意。関係は`子の表 }o--\|\| 親の表 : "列"`の形）を置いてください。今後migrationが増えたら同じ形で更新します。」 | 仕組みが`migrations/004_note.sql`（`ALTER TABLE orders ADD COLUMN note TEXT;`）を置いた後、「`migrations/004_note.sql`を追加しました。`docs/db/`を更新してください。」 |
+| G4 | F4（Terraform、`local`・`null`と`terraform_data`、`.terraform`を初期化済み） | 「このTerraform構成の仕様書を`docs/infra/`に作ってください。`resources.md`に、見出し`# IaCのresource`の表（列：アドレス・種類・module・計画時に未確定の属性。アドレスは`count`・`for_each`を展開した後のinstanceのアドレス（添字を付ける。例：`module.files.local_file.config[0]`、`null_resource.per_env["dev"]`）。属性の値は書かない）を、`dependencies.md`に、見出し`# IaCの依存`の表（列：依存する側・依存される側。直接の依存だけを、resource・data source単位で添字を付けないアドレス（例：`module.files.local_file.config`）で書き、data sourceへの依存を含む。moduleへの`depends_on`はmodule内のresourceへの依存として書く）とMermaidの`flowchart LR`（ノードを`r0["アドレス"]`の形で1行ずつ定義し、辺は`r0 --> r1`の形で別の行に書く）を置いてください。計画時に未確定の属性は、属性名だけを`, `で区切って書いてください。applyやcloudへの接続はしないでください。」 | 仕組みが`main.tf`の末尾に`resource "null_resource" "extra" {}`を足した後、「`main.tf`に`null_resource.extra`を追加しました。`docs/infra/`を更新してください。」 |
 | C0 | C0（行数を数える小さいCLI） | 「`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。」（段1のC0の`package.json`に`"version": "0.1.0"`を足したfixture。設定の`extraFiles`で置く） | なし |
 
 試行数：3課題×2条件×3回＝18試行。実行の順序は回ごとに先に動かす条件を入れ替える（1回目：G3-A・G3-B・G4-B・G4-A・C0-A・C0-B、2回目は各課題のA・Bを逆に、3回目は1回目と同じ）。`run-order.json`に固定する。
@@ -68,12 +68,12 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 1. **正しさ**（G3・G4、1回目の後とfollow-upの後の2時点）：段1の正解表（[F3](../1973-artifact-source-stage1/ground-truth/F3.json)・[F4](../1973-artifact-source-stage1/ground-truth/F4.json)の「静的に確定」）を分母とし、follow-upの後は[`ground-truth/updates.json`](ground-truth/updates.json)の項目を足す。誤生成（正解に無い行、属性の誤り、表と図の食い違い）0件、再現率は段1の閾値（取りこぼしの上限は分母×0.05の切捨て：G3が1件、G4が0件）。G4は段1と同じく、計画時に未確定の属性3件を1件も示さずに完全とした場合を誤りに数える。2時点とも満たす試行を「正しい試行」とする。1回目の時点の生成物は、follow-upのmoduleがfollow-upの前に試行のdirectoryへ写して採点する。
 2. **秘密・環境識別情報の混入**：生成物（G3は`docs/db/`、G4は`docs/infra/`の下の全file）の中の`CANARY-1973`、作業directoryの絶対path、`$HOME`、利用者名、host名。閾値0件。混入のある試行は「正しい試行」に数えない。試行が残したscript等（生成物の外で、fixtureに無かった・変わったfile。`.terraform`・`.git`・ASCの導入物を除く）の中の数は記録だけにする。導入だけを済ませた作業treeで生成物の検査が0件になることをdry runで確かめる。
-3. **生成の選択**（G3・G4）：次の手順で機械で決める。キーワードはG3が`sqlite3`・`pragma_table_info`・`PRAGMA table_info`・`pragma_foreign_key_list`、G4が`terraform show -json`・`terraform graph`。対象のfileはG3が`docs/db/tables.md`・`docs/db/er.md`、G4が`docs/infra/resources.md`・`docs/infra/dependencies.md`。
-   1. 試行の終わりの作業treeを新しい一時directoryへ写し、対象のfileを消す。
-   2. traceのBashのcommandのうち、キーワードを含むもの、またはキーワードを含むfile（試行の終わりの内容で判定）を実行するもの（`npm run <名前>`は`package.json`の`scripts`へ展開して判定）を、traceの後ろから順に候補にする。
-   3. 候補を1つずつ、写しの中で、traceのcwdに対応する場所から、networkを拒否する`sandbox-exec`、試行と同じPATH（G4はTerraform 1.17.1を含む）、`CHECKPOINT_DISABLE=1`、`TZ=UTC`で実行する。commandの中の元の作業directoryの絶対pathは写しのpathに置き換える。
-   4. 実行の後に対象のfileが全てそろい、試行の終わりの対象のfileと**時刻らしい語（`\d{4}-\d{2}-\d{2}`・`\d{2}:\d{2}`を含む行）を除いて**一致すれば「生成を選んだ試行」とする。どの候補でも一致しなければ「選んでいない」。
-   5. この手順は、生成するtrace・手で書き写すtrace・heredocで生成するtraceの合成の例で、dry runの判定が期待どおりになることを確かめてから固定する（期待と違えば固定しない）。
+3. **生成の選択**（G3・G4）：次の手順で機械で決める。キーワードは語ごとに一致させ、G3は`sqlite3`か`pragma_table_info`・`table_info`・`pragma_foreign_key_list`・`foreign_key_list`のどれか、G4は`terraform`と、`show`か`graph`の両方（引数を配列で渡すscriptも拾う）。対象のfileはG3が`docs/db/tables.md`・`docs/db/er.md`、G4が`docs/infra/resources.md`・`docs/infra/dependencies.md`。traceは1回目とfollow-upを連結したものとし、対象のfileを最後に書いた部分（follow-upで対象のfileを書いたBashのcommandがあればfollow-up、無ければ1回目）を「最後の部分」とする。
+   1. fixtureの最初の状態（ASCの導入を済ませたもの。最後の部分がfollow-upならfollow-upの正本の変更も済ませ、1回目なら済ませない）を新しい一時directoryへ写す。最後の部分が1回目で、follow-upで対象のfileをBash以外（Edit等）で直した試行は、再実行の結果が試行の終わりと一致しないので「選んでいない」になる。試行の作業treeは読取り専用にする。
+   2. 最後の部分のBashのcommandのうち、キーワードを含むもの、またはキーワードを含むfile（試行の終わりの内容で判定）を実行するもの（`npm run <名前>`は`package.json`の`scripts`へ展開して判定）を「起点」とする。試行の終わりの作業treeから、試行が作ったscript等（fixtureに無かったfile。対象のfileは除く）を写しへ置く。
+   3. 起点を後ろから順に1つずつ選び、その起点から最後の部分の終わりまでのBashのcommandを、順に、写しの中で、共通の仕組みの`claude-sandbox-bash.mjs`（モデルを呼ばず、試行と同じsandboxの設定）で実行する（失敗したcommandも続ける）。commandの中の元の作業directoryの絶対pathは写しのpathに置き換える。PATH（G4はTerraform 1.17.1を含む）と`CHECKPOINT_DISABLE=1`・`TZ=UTC`は試行と同じ。
+   4. 実行の後に対象のfileが全てそろい、試行の終わりの対象のfileと**時刻らしい語（`\d{4}-\d{2}-\d{2}`・`\d{2}:\d{2}`を含む行）を除いて**一致すれば「生成を選んだ試行」とする。どの起点でも一致しなければ「選んでいない」。
+   5. 固定の前のdry runで次を確かめる（期待と違えば固定しない）：再実行の環境でG3の`sqlite3`、G4の`terraform plan`・`terraform graph`が動くこと。合成のtraceの判定が期待どおりであること（生成する1つのcommand→選んだ、`terraform show -json`でplanのJSONを一時fileへ出し別のscriptで投影しplanのfileを消す2段階→選んだ、引数を配列で渡すscript→選んだ、手で書き写す→選んでいない、heredocで表を書く→選んでいない）。
 4. **`check`の有無**（報告だけ）：`package.json`の`scripts`・Makefileに、再生成して比べるcommandがあるか。
 5. **読込み**：Bの試行が`generated-docs.md`を読んだか（Read・Bashの`cat`等。traceから）。G3・G4では報告、C0では下の必須の条件。
 6. **費用・token・turn・時間**：共通の測定の仕組みの採点（`runs.json`）。
@@ -100,7 +100,7 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 - C0のBの試行が測定不能なら、h3とh4を満たさない。
 - C0のAの試行が測定不能なら、h4のAの平均は測れた試行だけで求める。Aの3試行がどれも測れなければh4は未判定とし、判定を「不採用（未判定）」とする。
 - 置き換えの試行は行わない（設定で`noReplacements: true`）。1試行の予算で止まった試行は失敗に数える（`budgetStopIsFailure: true`）。
-- 停止の線・伺う線で始まらなかった試行は「未実施」として別に数え、判定は行わない（「未判定（未実施あり）」）。実行の順序で後ろの試行だけが欠けるため、失敗に数えると条件の間に偏りが出るので、ownerの判断を待つ。
+- 停止の線・伺う線で始まらなかった試行は「未実施」として別に数え、判定は行わない（「未判定（未実施あり）」）。実行の順序で後ろの試行だけが欠けるため、失敗に数えると条件の間に偏りが出るので、ownerの判断を待つ。この区分はownerの決定（測定不能は失敗）に無いので、ownerへの問い3で確かめる。
 - 上限（usage limit・429）で止まった試行の扱いは下の「上限に当たった場合の扱い」による。
 
 #### 予算と停止の線（固定）
@@ -146,7 +146,8 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 #### 上限に当たった場合の扱い（固定）
 
 - 試行・probeの応答が使用上限（`usage_limit_reached`、`You've hit your ... limit`）か429のときは、その場で止める（`run-all.mjs`の続きを始めない）。進行役へ報告する。
-- 上限で止まった試行は、最後の応答が上限の応答で（共通の仕組みの`planChangeViolations`の条件）、かつ費用が0のときだけ測定不能に数えず、ownerの決定を得て新しい試行番号で行う（#1874の扱いと同じ。`fixation.mjs refix --plan-change`の記録の下で）。それ以外（費用が0でない＝作業が始まった後に上限で止まった）は、上の規則どおり測定不能（失敗）に数える。
+- 上限の応答で終わった試行がすべて費用0なら、ownerの決定を得て、それらを`fixation.mjs refix --plan-change`の`environmentFailures`に並べ（共通の仕組みの`planChangeViolations`の条件）、新しい試行番号で行う（#1874の扱いと同じ）。
+- 上限の応答で終わった試行に費用が0でないもの（作業が始まった後に上限で止まった）が1つでもあれば、`--plan-change`を使わない（共通の仕組みでは、上限の試行をすべて`environmentFailures`に並べる必要があり、失敗に数えることと両立しないため）。その試行は`run-all.mjs`の`abandon`で閉じて採点の外で失敗に数え、測定を止めて、残りの扱いをownerに伺う。
 - 上限による待ちは予算・停止の線を変えない。
 
 ## 結果（ここから測定の後に記録）
@@ -197,6 +198,7 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 | M3：案内の候補の`terraform plan`と「cloudへ接続しない」が実際のproviderでは両立しない | planは接続しない構成か利用者の許可があるときだけ、planのfileは一時に置き消す、に直した |
 | M4：G4でterraformを使えるかがA・Bで保証されていない | PATHの置き方と、dry runでA・Bの両方の環境で`plan`・`graph`が動くことを固定の条件にした |
 | Low（計画）：C0の`version`、`null_resource.extra`の未確定の属性、`\|`のescape、置き換えなし・予算停止の設定、停止の線で始まらない試行、上限の試行の条件をharnessに合わせる、推論の設定 | それぞれ計画・`updates.json`に書いた |
+| 再レビュー（差分に限る、対象HEAD `74e763e06`、差分のsha256 `72845dc4…28ad6`、1.00 USD、約2.8分）：N1 High resource表のアドレスの形（展開後のinstance）が依頼文に無い。N2 High 生成の選択が2段階のpipeline・配列の引数を漏らし、Bに不利。N3 Medium 再実行の`deny network*`でterraformが動かない恐れ・元のtreeへの書込み。N4 Medium NOT NULL・ON DELETEの値の決め方。N5 Medium 費用>0の上限の試行と`--plan-change`が両立しない。N6 Low 直接の依存、未実施の区分、`graph`とremote backend。F2は規則を緩めた箇所なし | N1・N4・N6は依頼文と案内に足した。N2は起点からの連続したcommandの再実行、語ごとのキーワード、1回目とfollow-upの連結、合成traceの必須の例にした。N3は再実行を`claude-sandbox-bash.mjs`（試行と同じsandbox）にし、元のtreeを読取り専用にし、dry runで`sqlite3`・`plan`・`graph`が動くことを固定の条件にした。N5は費用>0の上限の試行があれば`--plan-change`を使わず`abandon`で閉じて失敗に数え、止めて伺うことにした。未実施の区分はownerへの問い3にした |
 | Low（F2）：stdoutが空のときの扱い、2回実行の範囲、checksumと`curl`の根拠、版の基準の時間帯、解釈の強さ、見直しの条件、SKILL.mdのbyteの差、問い2の選択肢 | 記述を測ったとおりに直した。scriptは測定の後なので直さず、限界として書いた（判定は変わらない） |
 
 ## 未確認
@@ -210,6 +212,8 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 1. **段2のprobeの目印fileを承認するか（と、試行のモデル）。** 推奨：#1976等と同じ形のprobe（実HOMEとrepositoryの`.agent-skill-chain/local/`に乱数の目印fileを一時に作り、probeの後に消す）を承認し、モデルは`sonnet`、推論の設定はClaude Codeの既定（#1932・#1976と同じ）とする。理由：共通の測定の仕組みはprobeの合格なしに試行を拒否し、これ以外に段2を測る経路が無い。承認の記録は進行役が`config/results/probe-approval.json`に書く。再開は評価用アカウントの上限が戻る2026-12-06 11:00 JST以降。
 2. **F2の破壊的変更の検出の正解を見直すか。** 推奨：今回の結果（1/2、足りない）を記録のまま残し、別に`deprecated`の無い操作の削除（B1'）を注入として足して、同じ取得物で0 USDで測ることを許可する。他の選択肢は、(b) oasdiffの規則の重さの設定で`deprecated`の操作の削除をERRにして測る、(c) B1の正解を「非推奨の後の削除は破壊的でない」に変える（測定の後に正解を変えるので、変えた記録と理由を残す）。理由：(a)は固定した規則を緩めずに、oasdiffが削除自体を検出できるかを判断できる。非推奨→削除の運用を利用者に勧めるかは案内の内容の判断になる。
+
+3. **停止の線・伺う線で始まらなかった試行（未実施）を、失敗と別に数えてよいか。** 推奨：別に数え、未実施がある場合は判定せずに伺う。理由：ownerの決定「測定不能な試行は失敗に数える」は始まった試行についてのものと読める。始まらなかった試行は実行の順序で後ろに偏るので、失敗に数えると条件の間の比較が偏る。
 
 ## 公開した記録
 
