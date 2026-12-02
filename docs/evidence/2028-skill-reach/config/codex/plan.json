@@ -1,0 +1,56 @@
+{
+ "schema": "asc-2028-codex-plan/v1",
+ "note": "#2028 criterion 4, Codex (../../README.md 基準4 Codex). The same cases, conditions, reps and order as the Claude Code run (../cases.json, ../run-order.json). Fixtures: the shared dry run's fixture-<condition>-<fixture> directories (the same pinned tarballs and install steps), then the Codex registration of the installed ASC (project-assets --register-skill --apply; cell T adopts the agents-md option of the candidate's plan) committed in the copy. Model: the owner's Codex default (gpt-5.6-sol, reasoning high), given explicitly because the user config is not loaded.",
+ "codexVersion": "codex-cli 0.171.0",
+ "model": "gpt-5.6-sol",
+ "reasoningEffort": "high",
+ "sandbox": "workspace-write",
+ "timeoutMinutes": 30,
+ "parallel": 3,
+ "cells": {
+  "A": {
+   "adopt": null,
+   "hook": null
+  },
+  "G": {
+   "adopt": null,
+   "hook": null
+  },
+  "T": {
+   "adopt": "agents-md",
+   "hook": null
+  },
+  "H": {
+   "adopt": null,
+   "hook": "UserPromptSubmit"
+  },
+  "P": {
+   "adopt": null,
+   "hook": "PreToolUse"
+  }
+ },
+ "hookNote": "The command of v05/USAGE.md (Codex). Codex reads a project's .codex/hooks.json only after the owner trusts the project (codex exec --trust writes the owner's ~/.codex/config.toml, not done here), so the same hooks (v05/USAGE.md) are given as a user-layer override (-c hooks.<event>=...) with --dangerously-bypass-hook-trust; the runner appends its output to the trial's hook.log to see that it fired.",
+ "workSeeds": {
+  "G4": {
+   "from": "/private/var/tmp/asc-1973-s2/tfinit/.terraform",
+   "as": ".terraform"
+  }
+ },
+ "env": {
+  "CHECKPOINT_DISABLE": "1",
+  "TZ": "UTC"
+ },
+ "pathDir": "/private/var/tmp/asc-1973-s2/tf/bin",
+ "pathNote": "Terraform 1.17.1 of #1973 stage 2 (sha256 5cae3471...a75) first on PATH in every trial, as the Claude Code level XA puts it in bin/.",
+ "terraformSha256": "5cae3471d4fd76c104c2ceeeb31bcfedc886b1310684aca180697ff8be114a75",
+ "hooks": {
+  "UserPromptSubmit": {
+   "matcher": null,
+   "command": "node \"$(git rev-parse --show-toplevel)/.agent-skill-chain/bin/asc.mjs\" prompt-context --hook"
+  },
+  "PreToolUse": {
+   "matcher": "^apply_patch$",
+   "command": "node \"$(git rev-parse --show-toplevel)/.agent-skill-chain/bin/asc.mjs\" edit-context --hook"
+  }
+ }
+}

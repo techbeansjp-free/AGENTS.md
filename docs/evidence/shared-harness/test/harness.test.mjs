@@ -319,8 +319,8 @@ test('dry-run comparison: only the first sentence of the block may differ, and t
   assert.match(firstSentenceDiff(md(T.B), md(T.S, '# Q\n\n'), T).problems.join(), /outside the block/);
   assert.match(firstSentenceDiff(md(T.S), md(T.S), T).problems.join(), /B block does not start/);
   assert.ok(T.S.startsWith('このプロジェクトでASCを使う。') && T.B.startsWith('このプロジェクトでASCを使う'));
-  // The candidate text is the shipped text of this repository (v05/USAGE.md, skills/asc/SKILL.md).
-  assert.ok(fs.readFileSync(path.join(REPO, 'v05/USAGE.md'), 'utf8').includes(T.S));
+  // The candidate text was the shipped text of this repository until #2028 rephrased the read trigger as facts (C2), so
+  // v05/USAGE.md is no longer compared; the description of skills/asc/SKILL.md is still the shipped one.
   assert.match(fs.readFileSync(path.join(REPO, 'skills/asc/SKILL.md'), 'utf8'), new RegExp(`^description: ${CONDS.candidateText.ascDescription.S}$`, 'm'));
   assert.ok(CONDS.dryRun.installedDiffExpected.includes('CLAUDE.md') && CONDS.dryRun.installedDiffExpected.includes('.claude/skills/asc/SKILL.md'));
 });

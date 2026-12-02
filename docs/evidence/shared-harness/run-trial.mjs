@@ -29,7 +29,7 @@ import {initProblems, usageLimitOf} from './score.mjs';
 import {approvalProblems, markerTag} from './markers.mjs';
 import {recheckProbe} from './probe-check.mjs';
 import {REPO_ROOT, configDir, configFixed, declaringDir, loadSpec} from './config.mjs';
-import {noInstall, ascPathsIn, timeoutMsOf, allowedDomainsOf, copyClaude, hiddenTestsOf, hiddenTestProblems, mergeTargetOf, mergeReachedOf, bundleRemote, runHiddenTests, sessionRecordsOf, earlyStopProblem, gitIdentityText, installClaudeWrapper, claudeResultsOf, traceMainMessageIds, spawnGrouped, costUnknownProblem} from './overhead.mjs';
+import {noInstall, adoptOf, ascPathsIn, timeoutMsOf, allowedDomainsOf, copyClaude, hiddenTestsOf, hiddenTestProblems, mergeTargetOf, mergeReachedOf, bundleRemote, runHiddenTests, sessionRecordsOf, earlyStopProblem, gitIdentityText, installClaudeWrapper, claudeResultsOf, traceMainMessageIds, spawnGrouped, costUnknownProblem} from './overhead.mjs';
 import {forgeOf, forgeProblems, installForge, collectForge, runPostReview} from './trial-forge.mjs';
 import {runInClaudeSandbox} from './claude-sandbox-bash.mjs';
 import {usesFakeGh, fakeGhDataOf, fakeGhProblems, installFakeGh, readFakeGhCalls, memoryProblems, writeMemory, memoryEndState, memoryProbeFileOf, MEMORY_PLACEMENTS} from './fake-host.mjs';
@@ -971,7 +971,7 @@ export function installProblems(install, work, cell, fixtureId) {
   if (!fs.existsSync(rec) || fileSha(rec) !== install.install?.distributionSha256) p.push('distribution.json differs from the install record');
   const md = path.join(work, 'CLAUDE.md');
   if (!fs.existsSync(md) || fileSha(md) !== install.claudeMdSha256) p.push('CLAUDE.md differs from the install record');
-  if ((install.install?.adopted?.id ?? null) !== loadConditions().adopt) p.push('the read trigger was not adopted (claude-md)');
+  if ((install.install?.adopted?.id ?? null) !== adoptOf(loadConditions(), cell.id)) p.push(`the read trigger was not adopted as the condition sets (${adoptOf(loadConditions(), cell.id) ?? 'none'})`);
   return p;
 }
 

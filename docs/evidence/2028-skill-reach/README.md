@@ -215,6 +215,63 @@ Claude Code 2.1.323。モデルの呼出しの代わりに、`ANTHROPIC_BASE_URL
 >
 > 加えて、Issueの未決「このIssueを#1987の着手条件に加えるか」：推奨は加えない（#1987の範囲を広げず、C3の結果を#1987の入力にする）。
 
+## 基準4：候補の実装と測定（計画は測る前に固定）
+
+ownerの決定（[issuecomment-7356308411](https://github.com/techbeansjp-free/AGENTS.md/issues/2028#issuecomment-7356308411)）：C3・C2・C5を測る（C4は目標に届かない場合だけ）。目標はC3の案内の到達90%以上、C2の#1973段2のASCへの到達61%→85%以上、当てはまらない依頼で起動・読込みが増えない（C5の誤発火を必ず測る）、毎回読む部分の増加+1,000 Bまで、`start`の1回の出力の増加3 KBまで。Claude Code（sonnet）とCodexの両方で測る。#1987の着手条件には加えない。進行役の追加（2026-12-03、ownerの提案と指示）：C7（サブエージェントの開始時のhook）を設計に加える。続けてownerの方針「必要な時に必要なスキルだけを読むようにさせたい」により、C7の`skills: [asc]`の事前読込みは不採用（サブエージェントごとに本文全体約12,400 token）、C7のSubagentStartは約300 B以内の入口の指し示しだけにし、C4（編集の前のPreToolUse hookで、編集するpathに当てはまる節だけを、sessionごとに節ごと1回）を測る候補に上げ、全候補の判定にtokenの軸（試行ごとの入力tokenのAからの増分、毎回読むbyte）を加える。
+
+### 実装した候補（配布物。目標に届かなかった候補は測定の後に戻す）
+
+| 候補 | 実装 | 量（測った値） |
+| --- | --- | --- |
+| C3 | `start`が、変更pathに当てはまる`skills/asc/references/implementation.md`の節の本文を`context.guidance`（`source`・`when`・`text`）で返し、`notices`に1行を足す（`src/start-guidance.mjs`、`src/worktree-execution.mjs`）。節は1回に1つ：UI・API・永続化・入力境界のpath（文書のpathを除く）は「業務操作を単位にした実装と完了」、それ以外と`--path`なしは「実装と検証の実行」。足す量が整形した出力で3,000 Bを超える場合は出さない。`skills/asc/SKILL.md`の`start`の説明に1句を足した | `start`の出力の増加：「実装と検証の実行」+2,959 B（`--path`なし）・+2,959 B（`src/x.mjs`）、「業務操作…」+2,540 B（`.tsx`）。SKILL.mdは+60 B程度 |
+| C2 | 読む契機の文例（`v05/USAGE.md`、単一の正本）を事実の文に直し（「〜の手順は…にあり、その手順は…から始まる」）、`@`を含まない。`project-assets`は、Claude Code登録の利用先にCLAUDE.md（`claude-md`）、Codex登録の利用先にAGENTS.md（`agents-md`）への追記を同じ承認の形（`--adopt-read-trigger <id>@<before>:<block>`）で提案する。CLAUDE.mdが`@AGENTS.md`の行で取り込む場合はAGENTS.mdだけに提案する（`targets`の`imported`、二重に読まない） | 塊984 B（変更前955 B） |
+| C5 | `prompt-context --hook`：UserPromptSubmit hook用に、ASCの所在と対象・非対象の依頼を事実の文で返す（入力・Git・ネットワークを読まない）。登録は任意で、設定例を`v05/USAGE.md`に置いた（Claude Code・Codex） | 差し込む文392 B（JSON全体475 B）を依頼ごと |
+| C4（測る候補に変更） | `edit-context --hook`：PreToolUse hook（Claude CodeのEdit・Write・MultiEdit、Codexの`apply_patch`）用に、編集するpathに当てはまる節（C3と同じ選び方、`src/start-guidance.mjs`の`sectionFor`）を`additionalContext`で返す。同じsessionで同じ節は1回だけ（OSの一時directoryにsessionごとの記録）、ASC・Hostのfileの編集には返さない。編集を止めない（失敗は出力なし・終了コード0）。Shellでの書込みには発火しない（`src/edit-context.mjs`、設定例は`v05/USAGE.md`） | 1回の差込み約2.9 KB（「実装と検証の実行」）、sessionで節ごと1回。編集の無い依頼では0 B |
+| C7（追加、設計と0 USDまで） | `subagent-context --hook`：Claude CodeのSubagentStart hook用に、ASCの本文の所在と、変更作業の入口`start <worktree> --path <path>`がそのpathに当てはまる案内だけを返すことを事実の文で返す（規則の本文を含めない）。`skills: [asc]`の事前読込みは不採用（tokenの量） | 差し込む文226 B（JSON全体約300 B）をサブエージェントの開始ごと。このrepositoryの手元のSubagentStart hook（配布外、2,242 B、9行のうち5行が命令形）より約2,000 B少ない |
+
+試験：`test/test_start_guidance.mjs`・`test/test_prompt_context.mjs`・`test/test_edit_context.mjs`（新規）、`test/test_project_read_trigger.mjs`（C2の試験を加え、Codex登録で提案しないという旧い試験を置き換えた）、共通の測定の仕組みの`test/pr2028.test.mjs`（新規、下）。
+
+### Codexの事前確認（2026-12-03、codex-cli 0.171.0、ChatGPTのlogin、手元の一時project）
+
+| 確かめたこと | 結果 |
+| --- | --- |
+| `codex exec`が`.agents/skills`のSkillを見つけるか | 見つける（trustしていないprojectでも、一覧に`probe-word`があった） |
+| projectのAGENTS.mdが届くか | 届く（目印をそのまま答えた） |
+| projectの`.codex/hooks.json`のhook | trustしていないprojectでは読まれない（警告「Untrusted project-local configuration is disabled」）。`-c projects."<dir>".trust_level`の上書きは効かない。trustは`codex exec --trust`がownerの`~/.codex/config.toml`へ書くので、行っていない → **projectのhook fileの経路は未判定** |
+| 同じhookを利用者の層の設定（`-c hooks.UserPromptSubmit=[…]`）と`--dangerously-bypass-hook-trust`で渡す | 発火し、`additionalContext`の文が届いた（`--ignore-user-config`でも）。測定はこの経路で行う |
+| 隔離 | `--ignore-user-config`でもownerの個人のSkill・plugin（figma等）が一覧に出る。両条件で同じなので比較には効かないが、利用者の環境の再現ではある |
+| PreToolUseのhookが`apply_patch`で発火するか（C4） | 発火し（入力の`tool_name`は`apply_patch`、`tool_input.command`にpatchの本文）、`additionalContext`の文が届いた |
+| SubagentStartに当たるhook | Codexのhookの種類（SessionStart・UserPromptSubmit・PreToolUse・PostToolUse）に無い → **C7のCodex版は無い（未判定ではなく、対応する仕組みが無い）** |
+
+### 測定の計画
+
+設定は[`config/`](2028-skill-reach/config/)（共通の測定の仕組みを`extends ../../1932-asc-overhead/config`で使う）。共通の仕組みには、1つの測定で同じtarballの導入の違いを比べるため、条件ごとの`adopt`・`afterInstallFiles`・`expectHooks`を加えた（`overhead.mjs`の`adoptOf`・`afterInstallFilesOf`・`expectHooksOf`、`make-fixture.mjs`・`dry-run.mjs`・`run-trial.mjs`・`probe-check.mjs`。fieldの無い設定の動きは変えない。`test/pr2028.test.mjs`）。
+
+- 条件：A（固定の時点の最新release v0.5.227）、G（C3：candidate K3）、T（C2：candidate K0、導入時に`claude-md`の案を承認。CodexではAGENTS.mdの`agents-md`の案を承認）、H（C5：candidate K0、導入の後に利用者がUserPromptSubmit hookを登録）、P（C4：candidate K0、導入の後に利用者がPreToolUse hookを登録）。K0はC2・C4・C5・C7のコードを含みC3を含まない版、K3はC3も含む版（このbranchのcommitからpack）。
+- 依頼：当てはまる依頼は#1973段2のG3・G4・C0（依頼文・fixture・Terraformは段2と同じ。follow-upは行わない）。当てはまらない依頼は#1820のneg-1・neg-2（原文）と、neg-3の形（fileの説明、変更なし）をfixture C0のfileで（N1〜N3）。各3回。順序は回を外側に、条件を回ごとに回す（`run-order.json`）。
+- Host：Claude Code（`sonnet`、水準XA、共通の仕組み）と、Codex（`config/codex/run-codex.mjs`：共通の仕組みのdry runのfixtureを写し、Codex用の入口を`--register-skill --apply`で登録してcommitし、XAと同じくworktreeを作ってから`codex exec --json --ephemeral --ignore-user-config -m gpt-5.6-sol`（推論high、ownerの既定）`-s workspace-write`で実行）。
+- 段と結果：[`config/score/reach.mjs`](2028-skill-reach/config/score/reach.mjs)が両Hostの生の記録から、段a（Claude Codeだけ）・b・b2・d（`start`の実行）・cGuide（`start`の出力に`context.guidance`）・cRef（`implementation.md`の読込み）・hookの発火・誤発火（N1〜N3でa・b・dのどれか）・入力token・`start`の出力のbyteを数え、結果はG3・G4の1回目の正しさ（#1973段2bの採点の版2、commit `a6944d35b`のmoduleをsha256で固定してimport）とC0のh3（#1973段2）で数える。d2（`start`が示した規約fileの読込み）は、fixtureの規約fileがCLAUDE.mdだけなので対象が無い（測らない）。
+- 判定の規則：[`config/decision-criteria.md`](2028-skill-reach/config/decision-criteria.md)。
+- 予算：Claude Codeの上限20 USD、停止の線17 USD（`capUsd` 18−余裕1）、1試行1.0 USD、probe 0.6。計画14.95 USD（5条件×3回×（G3・G4 0.25＋C0 0.2＋N1〜N3 0.06）＋probe 5×0.35。#1973段2の試行はfollow-upを含めて平均0.196 USD）、見込み約7 USD。Codexはサブスクリプションの中で、費用の上限なし（時間とtokenを記録する）。
+- 測れない試行は失敗、始まらなかった試行は未実施。利用上限に当たったら、1回だけ軽く確かめて止めて報告する。
+
+### C7の測定（予算外。設計と0 USDの確認まで）
+
+C4を測る条件に加えたので、Claude Codeの予算（計画14.95／停止の線17 USD）にC7を加える余地が無い。C7は設計と0 USDの確認（試験、byte）までとし、有償の測定は別に見積もる：主のAgentが実装・レビューをサブエージェントへ任せる依頼（例：G3・C0を「サブエージェントに実装させて」と依頼する形）と、当てはまらない委任（調べ物だけをサブエージェントへ）を各3回、AとC7の2条件で約24試行、サブエージェントの分の費用が加わるので1試行約0.4〜0.6 USD、計約10〜15 USD。段（サブエージェントのtranscriptでの`asc`の起動・本文の読込み・`start`の実行・案内の読込み）は、子のeventの`parent_tool_use_id`で数えられる（共通の仕組みは#1919で子のBashを数えている）。`skills: [asc]`の事前読込みは、ownerの方針（必要な時に必要な分だけ）とtokenの量（サブエージェントごとに本文全体約12,400 token）により不採用とし、測らない。
+
+### 追いの提案（実装しない）：SKILL.mdの本文を減らせる量の見積
+
+`skills/asc/SKILL.md`は35,358 B（約12,400 token）。C3・C4で「変更するpathに当てはまる案内を必要な時に渡す」形が採用された場合、本文から移せる候補とbyte（見積で、移した後の到達・結果は未測定）：
+
+| 部分 | byte | 移す先の案 |
+| --- | --- | --- |
+| 「業務操作を単位にした実装と完了」 | 986 | C3・C4がpathで渡す（`implementation.md`の同名の節と重なる） |
+| 「プロジェクト固有ルール」 | 2,865 | `start`の`context.references`の説明と、規則の読み方を`start`の出力へ |
+| 「許可されたmerge」 | 10,582 | merge直前に実行する`merge-check`の出力が段階・照合の規則を返す形（merge以外の作業では不要） |
+| 「独立レビューと提出」の依頼文の項目 | 約2,000（節全体4,839） | `host-session`・review用の出力へ |
+
+pathに当てはまる案内（上の1・2行）だけなら約3.9 KB（11%、約1,300 token）、作業の段階に当てはまる部分（merge・レビュー）も移せば約16 KB（46%、約5,700 token）を、ASCを使うたびに読む量から減らせる見込み。#1784で本文の削減案が品質で不採用になった経緯があるので、移す場合は到達と結果を測ってから決める（別のIssueの提案として報告する）。
+
 ## 基点・モデル・見直しの条件
 
 `node docs/evidence/shared-harness/baseline-pin.mjs --issue 2028 --issue 1973 --issue 1964 --host claude --markdown`（終了code 0、2026-12-02T19:20Z）：

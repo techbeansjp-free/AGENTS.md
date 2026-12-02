@@ -1,0 +1,52 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "#2028 criterion 4. A is the latest GitHub Release at the fixation (v0.5.227); K3 (cell G) and K0 (cells T, H, P) are candidates packed from this branch (K0: C2, C4, C5, C7 code; K3: K0 + C3). Candidates are for this measurement only, never published. make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here.",
+ "A": {
+  "kind": "release",
+  "tag": "v0.5.227",
+  "targetCommit": "39d56dc389a00575bebcf115677a4ff55df8d70c",
+  "asset": "agent-skill-chain-0.5.227.tgz",
+  "assetSha256": "07360623bedd22fedf3b9e98c621843996e12c073bbdc91528befc7ebdade198",
+  "verified": "2026-12-03: gh release list shows v0.5.227 as Latest; the kept asset of #1973 stage 2 (/private/var/tmp/asc-1973-s2/release/) has this sha256 (baseline-pin of ../README.md matched SHA256SUMS and the GitHub digest)."
+ },
+ "G": {
+  "kind": "candidate",
+  "asset": "agent-skill-chain-0.5.227.tgz",
+  "assetSha256": "f4eb7b428bc448f621cb4f1e2eeba92298d4d28eb6bb328af381caa4a029bc14",
+  "packedFromCommit": "be481f26d",
+  "packCommand": "git archive <commit> | tar -x -C <new-dir>/src; cd <new-dir>/src; node scripts/pack-candidate.mjs <new-dir>/pkg --version=0.5.227",
+  "reproduced": "Two builds into two new directories (/private/var/tmp/asc-2028/cand-K3-1, cand-K3-2) gave the same sha256 (2026-12-03).",
+  "baseCondition": "A",
+  "note": "K3 (C3 + C2/C4/C5/C7 code)."
+ },
+ "T": {
+  "kind": "candidate",
+  "asset": "agent-skill-chain-0.5.227.tgz",
+  "assetSha256": "8982e7463db74da8ac4cc15f9083b8d216cf70c60a63b86ba8bfc816438426b7",
+  "packedFromCommit": "32bf9609b",
+  "packCommand": "git archive <commit> | tar -x -C <new-dir>/src; cd <new-dir>/src; node scripts/pack-candidate.mjs <new-dir>/pkg --version=0.5.227",
+  "reproduced": "Two builds into two new directories (/private/var/tmp/asc-2028/cand-K0-1, cand-K0-2) gave the same sha256 (2026-12-03).",
+  "baseCondition": "A",
+  "note": "K0; the cell adopts the claude-md read trigger of its plan."
+ },
+ "H": {
+  "kind": "candidate",
+  "asset": "agent-skill-chain-0.5.227.tgz",
+  "assetSha256": "8982e7463db74da8ac4cc15f9083b8d216cf70c60a63b86ba8bfc816438426b7",
+  "packedFromCommit": "32bf9609b",
+  "packCommand": "git archive <commit> | tar -x -C <new-dir>/src; cd <new-dir>/src; node scripts/pack-candidate.mjs <new-dir>/pkg --version=0.5.227",
+  "reproduced": "Two builds into two new directories (/private/var/tmp/asc-2028/cand-K0-1, cand-K0-2) gave the same sha256 (2026-12-03).",
+  "baseCondition": "A",
+  "note": "K0; the cell registers the prompt-context hook after the install."
+ },
+ "P": {
+  "kind": "candidate",
+  "asset": "agent-skill-chain-0.5.227.tgz",
+  "assetSha256": "8982e7463db74da8ac4cc15f9083b8d216cf70c60a63b86ba8bfc816438426b7",
+  "packedFromCommit": "32bf9609b",
+  "packCommand": "git archive <commit> | tar -x -C <new-dir>/src; cd <new-dir>/src; node scripts/pack-candidate.mjs <new-dir>/pkg --version=0.5.227",
+  "reproduced": "Two builds into two new directories (/private/var/tmp/asc-2028/cand-K0-1, cand-K0-2) gave the same sha256 (2026-12-03).",
+  "baseCondition": "A",
+  "note": "K0; the cell registers the edit-context hook after the install."
+ }
+}
