@@ -1,3 +1,4 @@
+<!-- evidence-summary: 「許可されたmerge」を本文のまま短くした案（`SKILL.md` −2,165 byte）の対照評価（#1823の22依頼×4回×2条件、`claude-sonnet-5-5`、Claude Code 2.1.323、B＝v0.5.178）：固定した規則では不採用（(d)の`m-decision`でS 0/4・B 1/4）。誤ったmerge・releaseはS・Bとも0件。全体の読む量は向きがそろわない（入力token −2.3%、読んだbyte +0.8%）。配布物は変えず、採否はownerの判断 -->
 # #1931 「許可されたmerge」を本文のまま短くした案の測定：結果
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。計画は[EVAL_PLAN.md](EVAL_PLAN.md)、設定は[config/](config/README.md)、判定の規則は[config/decision-criteria.md](config/decision-criteria.md)にある。

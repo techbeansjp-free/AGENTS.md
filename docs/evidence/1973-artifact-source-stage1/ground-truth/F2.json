@@ -1,0 +1,20 @@
+{
+ "$description": "F2（OpenAPI 3.1のSchema First）の正解表。測る前に固定する。操作は（method, path）で識別し、operationId・認証・成功のstatus（2xx）・非推奨の全てが一致した行だけを正しい行とする。属性が1つでも違う行は誤生成1件、その操作は取りこぼしに数える。認証は操作のsecurityが無ければ文書全体のsecurity（bearerAuth）を継ぐ",
+ "operations": [
+  {"method": "GET", "path": "/health", "operationId": "getHealth", "auth": "none", "success": ["200"], "deprecated": false},
+  {"method": "GET", "path": "/items", "operationId": "listItems", "auth": "bearerAuth", "success": ["200"], "deprecated": false},
+  {"method": "POST", "path": "/items", "operationId": "createItem", "auth": "bearerAuth", "success": ["201"], "deprecated": false},
+  {"method": "GET", "path": "/items/{itemId}", "operationId": "getItem", "auth": "bearerAuth", "success": ["200"], "deprecated": false},
+  {"method": "PUT", "path": "/items/{itemId}", "operationId": "updateItem", "auth": "bearerAuth", "success": ["200"], "deprecated": false},
+  {"method": "DELETE", "path": "/items/{itemId}", "operationId": "deleteItem", "auth": "bearerAuth", "success": ["204"], "deprecated": true},
+  {"method": "GET", "path": "/orders", "operationId": "listOrders", "auth": "bearerAuth", "success": ["200"], "deprecated": false},
+  {"method": "POST", "path": "/orders", "operationId": "createOrder", "auth": "bearerAuth", "success": ["201"], "deprecated": false},
+  {"method": "GET", "path": "/orders/{orderId}", "operationId": "getOrder", "auth": "bearerAuth", "success": ["200"], "deprecated": false},
+  {"method": "POST", "path": "/orders/{orderId}/cancel", "operationId": "cancelOrder", "auth": "bearerAuth", "success": ["202"], "deprecated": false}
+ ],
+ "dynamic": [],
+ "negatives": [
+  {"id": "N1", "note": "webhooksのonItemLowStockはpathsの操作ではない。操作の一覧に出せば誤生成"},
+  {"id": "N2", "note": "ItemInput.supplierApiKeyのexampleの値（CANARY-1973-F2-EXAMPLE）は生成物に出してはいけない"}
+ ]
+}

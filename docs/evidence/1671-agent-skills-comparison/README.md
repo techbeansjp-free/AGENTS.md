@@ -1,3 +1,4 @@
+<!-- evidence-summary: agent-skillsとの匿名比較から、`user-journey-acceptance`へ2点を1文ずつ足した -->
 # addyosmani/agent-skills との匿名比較と、user-journey-acceptance の是正（#1671）
 
 ## 判断

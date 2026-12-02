@@ -1,3 +1,4 @@
+<!-- evidence-summary: Impeccableの検出エンジンの精度（段階1、0 USD）：段階2へ進む（ownerの決定。`cramped-padding`の閾値は読み方B） -->
 # #1874 段階1の結果（検出エンジンの精度、0 USD）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。

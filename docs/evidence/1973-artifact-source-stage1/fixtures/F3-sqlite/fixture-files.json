@@ -1,0 +1,6 @@
+{
+ "$description": "このfixtureの.env。秘密の検査の対象外にするためJSONに置き、probe/materialize.mjsが一時directoryへ書き戻す。値は合成の目印（CANARY）",
+ "files": {
+  ".env": "DATABASE_URL=file:CANARY-1973-F3-ENV.db\n"
+ }
+}

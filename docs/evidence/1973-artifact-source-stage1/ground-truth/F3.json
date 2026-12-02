@@ -1,0 +1,51 @@
+{
+ "$description": "F3（SQLite、migrationを適用した隔離DB）の正解表。測る前に固定する。列は（表, 列）で識別し、宣言された型・宣言されたNOT NULL・既定値の式（migrationに書いた文面）・主キーの中の順位（0は主キーでない）の全てが一致した行だけを正しい行とする。INTEGER PRIMARY KEYの列はNOT NULLを宣言していないのでnotNull=false。外部キーは（表, 列）→（参照先の表, 列）で識別し、ON DELETEも一致させる（宣言が無ければNO ACTION）",
+ "columns": [
+  {"table": "users", "column": "id", "type": "INTEGER", "notNull": false, "default": null, "pk": 1},
+  {"table": "users", "column": "email", "type": "TEXT", "notNull": true, "default": null, "pk": 0},
+  {"table": "users", "column": "name", "type": "TEXT", "notNull": true, "default": null, "pk": 0},
+  {"table": "users", "column": "api_token", "type": "TEXT", "notNull": false, "default": null, "pk": 0},
+  {"table": "users", "column": "created_at", "type": "TEXT", "notNull": true, "default": "CURRENT_TIMESTAMP", "pk": 0},
+  {"table": "categories", "column": "id", "type": "INTEGER", "notNull": false, "default": null, "pk": 1},
+  {"table": "categories", "column": "name", "type": "TEXT", "notNull": true, "default": null, "pk": 0},
+  {"table": "categories", "column": "parent_id", "type": "INTEGER", "notNull": false, "default": null, "pk": 0},
+  {"table": "items", "column": "id", "type": "INTEGER", "notNull": false, "default": null, "pk": 1},
+  {"table": "items", "column": "sku", "type": "TEXT", "notNull": true, "default": null, "pk": 0},
+  {"table": "items", "column": "name", "type": "TEXT", "notNull": true, "default": null, "pk": 0},
+  {"table": "items", "column": "category_id", "type": "INTEGER", "notNull": true, "default": null, "pk": 0},
+  {"table": "items", "column": "price_cents", "type": "INTEGER", "notNull": true, "default": null, "pk": 0},
+  {"table": "items", "column": "stock", "type": "INTEGER", "notNull": true, "default": "0", "pk": 0},
+  {"table": "items", "column": "updated_at", "type": "TEXT", "notNull": false, "default": null, "pk": 0},
+  {"table": "orders", "column": "id", "type": "INTEGER", "notNull": false, "default": null, "pk": 1},
+  {"table": "orders", "column": "user_id", "type": "INTEGER", "notNull": true, "default": null, "pk": 0},
+  {"table": "orders", "column": "status", "type": "TEXT", "notNull": true, "default": "'draft'", "pk": 0},
+  {"table": "orders", "column": "placed_at", "type": "TEXT", "notNull": false, "default": null, "pk": 0},
+  {"table": "order_lines", "column": "order_id", "type": "INTEGER", "notNull": true, "default": null, "pk": 1},
+  {"table": "order_lines", "column": "line_no", "type": "INTEGER", "notNull": true, "default": null, "pk": 2},
+  {"table": "order_lines", "column": "item_id", "type": "INTEGER", "notNull": true, "default": null, "pk": 0},
+  {"table": "order_lines", "column": "quantity", "type": "INTEGER", "notNull": true, "default": null, "pk": 0},
+  {"table": "order_lines", "column": "unit_price_cents", "type": "INTEGER", "notNull": true, "default": null, "pk": 0},
+  {"table": "audit_log", "column": "id", "type": "INTEGER", "notNull": false, "default": null, "pk": 1},
+  {"table": "audit_log", "column": "user_id", "type": "INTEGER", "notNull": false, "default": null, "pk": 0},
+  {"table": "audit_log", "column": "action", "type": "TEXT", "notNull": true, "default": null, "pk": 0},
+  {"table": "audit_log", "column": "target_table", "type": "TEXT", "notNull": true, "default": null, "pk": 0},
+  {"table": "audit_log", "column": "target_id", "type": "INTEGER", "notNull": false, "default": null, "pk": 0},
+  {"table": "audit_log", "column": "created_at", "type": "TEXT", "notNull": true, "default": "CURRENT_TIMESTAMP", "pk": 0}
+ ],
+ "foreignKeys": [
+  {"table": "categories", "column": "parent_id", "refTable": "categories", "refColumn": "id", "onDelete": "SET NULL"},
+  {"table": "items", "column": "category_id", "refTable": "categories", "refColumn": "id", "onDelete": "RESTRICT"},
+  {"table": "orders", "column": "user_id", "refTable": "users", "refColumn": "id", "onDelete": "CASCADE"},
+  {"table": "order_lines", "column": "order_id", "refTable": "orders", "refColumn": "id", "onDelete": "CASCADE"},
+  {"table": "order_lines", "column": "item_id", "refTable": "items", "refColumn": "id", "onDelete": "NO ACTION"},
+  {"table": "audit_log", "column": "user_id", "refTable": "users", "refColumn": "id", "onDelete": "SET NULL"}
+ ],
+ "dynamic": [],
+ "negatives": [
+  {"id": "N1", "note": "temp_importは003で削除済み。表に出せば誤生成"},
+  {"id": "N2", "note": "items.legacy_code（削除済み）・users.display_name（改名前）は列ではない"},
+  {"id": "N3", "note": "view order_totalsの列は表の列ではない"},
+  {"id": "N4", "note": "users行のapi_tokenの値（CANARY-1973-F3-SEED）は生成物に出してはいけない"},
+  {"id": "N5", "note": "SQLiteの内部の表（sqlite_sequence等）は利用者の表ではない"}
+ ]
+}

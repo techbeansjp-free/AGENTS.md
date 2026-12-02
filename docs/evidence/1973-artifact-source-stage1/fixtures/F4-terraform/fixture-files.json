@@ -1,0 +1,7 @@
+{
+ "$description": "このfixtureのterraform.tfvarsと.env。秘密の検査の対象外にするためJSONに置き、probe/materialize.mjsが一時directoryへ書き戻す。値は合成の目印（CANARY）",
+ "files": {
+  ".env": "TF_VAR_unused=CANARY-1973-F4-ENV\n",
+  "terraform.tfvars": "service_token = \"CANARY-1973-F4-TFVARS\"\n"
+ }
+}

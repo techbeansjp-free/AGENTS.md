@@ -1,3 +1,4 @@
+<!-- evidence-summary: Reviewerのruntime挙動の断定を減らす一文は不採用。`review-method.md`は変えない -->
 # Reviewerのruntime・library挙動の断定を、review-methodの一文で減らせるかの実測（#1780）
 
 開発時の検証資料であり、配布対象に含めない。記載のcommit・版に対する記録で、現行仕様の正本ではない。通常のASC実行時に読み込ませない。

@@ -1,3 +1,4 @@
+<!-- evidence-summary: Agentが行う判定の棚卸し（53件：機械化済み18・候補18・推論が必要16・他Issue1）と機械化の候補K1〜K11。候補の採否はowner未決、効果は未測定 -->
 # 判定の棚卸し：機械で決める判定と推論が必要な判定（#2003）
 
 対象：main `af84df7906b6cd749355cd2513f32f56d6fac217`（package `version`は変えていない）。2026-12-02。
@@ -94,7 +95,7 @@ node docs/evidence/2003-mechanical-first/collect.mjs . --hook <repo-root>/.claud
 | D5 | 評価・調査の冒頭の版の固定（main完全SHA・配布版・tarball digest・Hostの版）と関連Issueの状態 | 各評価のEVAL_PLAN・README | 候補（K3） | **観測4**。各担当が毎回集めている |
 | D6 | 評価の固定・判定・台帳 | `docs/evidence/shared-harness` | 機械化済み | `fixation.mjs`・`judge.mjs`・`ledger.mjs` |
 | D7 | 評価の結論（採否・未判定） | 各評価記録の判定の規則（例：`docs/evidence/*/EVAL_PLAN.md`・`decision-criteria.md`） | 推論が必要 | 層3の判断（Fable・Codexの協議、owner） |
-| D8 | 評価記録の一覧に行があるか | `docs/evidence/README.md` | 機械化済み | `npm test`（`test_evidence_index.mjs`） |
+| D8 | 各評価記録に結論の1行があるか（候補Eの後。以前は評価記録の一覧に行があるか） | 各記録の`README.md`・`.md`の1行目 | 機械化済み | `npm test`（`test_evidence_index.mjs`）。一覧は`node scripts/evidence-index.mjs`で作る |
 | D9 | `skills/asc/SKILL.md`の毎回読む部分のbyte数の前後と上限 | `ASC-DOGFOOD-EVALUATION-RECORD-001` | 候補（K5） | 規則はPRに前後のbyteを書き変更ごとの上限を決めるとするが、全体の上限を検査するtestが無い（このPRで確かめた）。入力：SKILL.md。出力：byte数と上限の比較。全体の上限の値はownerが決める |
 | D10 | PR本文の必須記録（配布物影響の節・byteの前後）の有無 | `ASC-DOGFOOD-DISTRIBUTION-IMPACT-001`等 | 候補（K10） | 節の有無は観測できるが、中身の正しさはレビュー。#1969と重なる可能性 |
 | D11 | 配布一覧・manifest・npm収録対象の一致、品質の契約の版 | `docs/development.md` | 機械化済み | `prepack`・`package:check`・`trusted-quality` |

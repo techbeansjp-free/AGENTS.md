@@ -1,3 +1,4 @@
+<!-- evidence-summary: `host-session claude`のReviewerの読取り範囲を、起動引数`--restricted`で限定した -->
 # #1793 host-sessionのReviewerの読取り範囲を起動設定で限定する
 
 ## 結論

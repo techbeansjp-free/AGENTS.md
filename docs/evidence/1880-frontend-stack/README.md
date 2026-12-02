@@ -1,3 +1,4 @@
+<!-- evidence-summary: 推奨フロントエンド構成（SCSS Modules＋React Aria Components）の第0段：契約の点検・試作とTokenの形式の設計・評価計画の下書き。未判定（依存の実行の許可待ち）。最終の結論は[1880-frontend-main-run](1880-frontend-main-run/)（不採用） -->
 # 推奨フロントエンド構成の第0段（#1880）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。
