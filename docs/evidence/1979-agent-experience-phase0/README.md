@@ -1,3 +1,4 @@
+<!-- evidence-summary: Hurdle（0.5.0、`acd0e7a`）と`shared-harness`の照合（main `af84df79`、v0.5.208。Phase 0）：Task・Check・Guard・Judge・Run Trust・Authority・改変検出に相当する機構は既存にあり、新しい有料評価とHurdleの導入は不要と推奨（ownerの受入れ待ち）。表示の不足1件（比較型の`verdictOf`が`not-judged`のとき本体の合否を出さない。過去の発生0件）は現行維持を推奨。CLIの誤操作・復旧は観測の手段が無く未確認。モデルの評価試行なし、0 USD -->
 # Agent Experienceと評価の信頼性：既存の評価基盤とHurdleの照合（#1979、Phase 0）
 
 開発時の検証資料であり、配布対象に含めない。記載のcommit・版に対する記録で、現行仕様の正本ではない。

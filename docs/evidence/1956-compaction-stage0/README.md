@@ -1,3 +1,4 @@
+<!-- evidence-summary: #1956の段0：#1967と同じ範囲・方法でセッション記録（2026-11-23〜12-01、35,765応答、推定2,698 USD）のcompactionを集計。16件（自動15・手動1、すべてメインのセッション）、発生時の中央値32.9万token、直後の10応答の作り直し（input＋cache write）は6.90 USDで期間全体の0.26%。ownerが確定した基準（10件以上かつ2%以上）を下回り、保留として閉じる判定。欠落・誤った許可の使用は未測定。新しいモデルの実行なし -->
 # #1956 段0：実作業のセッション記録で見たcompactionの件数と作り直しの量
 
 [#1956](https://github.com/techbeansjp-free/AGENTS.md/issues/1956)のownerの決定（2026-12-02、Issueのcomment）に従い、[#1967](../1967-real-usage/)と同じ範囲・方法でClaude Codeのローカルのセッション記録を集計し、compactionの件数・発生時のContextの大きさ・直後にContextを作り直した量だけを出した。モデルの実行はしていない（0 USD）。Phase 0の調査と計画は[PR #2004](https://github.com/techbeansjp-free/AGENTS.md/pull/2004)にある（この記録の作成時点で未merge）。

@@ -1,3 +1,4 @@
+<!-- evidence-summary: 仕様書の書き方の規則への経路の測定：B・Cとも`below-levels`（固定した水準の一部を満たさない）。ownerの決定で、得たい結果は達成と判断して取り込んだ -->
 # 仕様書の書き方の規則への経路の測定（#1843）：結果
 
 開発時の検証資料であり、配布対象に含めない。設定と手順は[config/README.md](config/README.md)、判定の規則は[config/decision-criteria.md](config/decision-criteria.md)。

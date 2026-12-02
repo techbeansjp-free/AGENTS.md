@@ -1,3 +1,4 @@
+<!-- evidence-summary: 限定改善を採用し、`subagent-model-selection`に1段落を足した -->
 # 高能力モデルの統括と並列実行の評価（#1781）
 
 ## 結論

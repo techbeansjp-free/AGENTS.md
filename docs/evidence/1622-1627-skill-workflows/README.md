@@ -1,3 +1,4 @@
+<!-- evidence-summary: #1622〜#1627を現行と照合し、案内・referenceを追記し、任意Skill `tracker-issue-writing`を足した（#1627の協議Skillは任意の配置`v05/optional-skills`に分けた） -->
 # Issue 1622〜1627の現行照合と検証
 
 ## 判断

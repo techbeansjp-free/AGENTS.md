@@ -1,3 +1,4 @@
+<!-- evidence-summary: worktreeの容量と準備時間（Phase 0、モデル不要、v0.5.208、macOS・APFS）。現行の`worktree-create`の物理量は通常の`git worktree add`と同じ（このrepoで1本約88 MiB）。APFSのcloneの代理は物理量を約97〜98%減らしたが、作成時間は通常の`git worktree add`より短くならず、現行との差は判定できなかった。実害が確認できず、現行維持（保留）を推奨。作成直後の最初の`git status`が遅い件（CoWとは別）を記録。ownerの判断待ち -->
 # 並行開発のworktreeの容量と準備時間：現状の棚卸しと基礎測定（#1957 Phase 0）
 
 開発時の検証資料であり、配布対象に含めない。記載のcommit・版に対する記録で、現行仕様の正本ではない。通常のASC実行時に読み込ませない。

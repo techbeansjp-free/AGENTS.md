@@ -1,3 +1,4 @@
+<!-- evidence-summary: ASCが足す手順（merge前の確認・merge後の同期と整理）を読取り専用のCLI（`merge-ready`・`post-merge-plan`）にまとめた候補Cの測定。#1932のcaseで N（v0.5.190）・C・O 各6試行、sonnet。固定した規則で不採用：CのUSDはNの1.075倍（−15%に届かず逆に増加）、合格はC 4/6・N 5/6（差は`gh pr create`の停止）。未解決threadの確認はN 0/6 → C 4/6、merge後の同期はN 0/5 → C 4/4（報告だけ）。配布物は変えず、採否はownerの判断。費用6.06 USD -->
 # #1965 ASCが足す手順を軽くする候補の測定：結果
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。計画は[EVAL_PLAN.md](EVAL_PLAN.md)、手順の操作の特定（完了の基準1）は[actions.md](actions.md)、候補と安全規則の対応（完了の基準2）は[design.md](design.md)、候補の差分は[candidate.patch](candidate.patch)、設定と判定の規則は[config/](config/README.md)にある。

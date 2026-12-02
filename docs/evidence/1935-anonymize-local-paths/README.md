@@ -1,3 +1,4 @@
+<!-- evidence-summary: commit済みの手元のpath・Gitのauthor・session idの匿名化の調査と置換の記録。評価の記録ではない（固定のため残したfileと理由を含む） -->
 # commit済みの記録の伏字（#1935）
 
 開発時の記録であり、配布対象に含めない。通常のASC実行時に読み込ませない。
