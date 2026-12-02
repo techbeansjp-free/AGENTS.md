@@ -110,6 +110,8 @@ node $P/bench.mjs summary --plan $P/plan.json --results $B/results   # $B/result
 
 ## 後片付け
 
+`$B`を消すので、台帳と集計（`$B/results`）を`README.md`の「公開した記録」に挙げたとおりrepositoryの`results/`へ写した後に実行する（cargoのlogと`refs.json`は写さない）。
+
 ```sh
 C=asc-1969-s1-linux
 docker rm -f $C
