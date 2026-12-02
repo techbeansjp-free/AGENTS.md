@@ -76,6 +76,11 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。own
 | 生成の時間 | sessionの時間（`durationMs`）の合計：A′ 743秒、K 507秒、T 1,480秒、KT 1,012秒。実行：probe 約13分（20:01Z〜20:14Z）、36試行 約100分（20:15Z〜21:54Z） |
 | 層1 | 約51秒 |
 
+### 結果の独立レビュー
+
+- r1：`host-session claude`（opus、読取りだけ。改名はhaiku）。差分の範囲はbase `3cafca474`→`517374969`のうちREADME.md・summary.json・judge.json・probe-K-1.json・probe-compare.json（差分sha256 `4fb96022…3638`）で、他のresults/のfileはworktreeを直接読ませた（session `f3165816`、2026-12-02T21:59Z〜22:01Z、Hostの計算値1.49 USD、上限25 USDに数えない）。Highなし・Medium 1・Low 5。数・費用・token・時間・分類は公開した記録と一致した。是正：M1（T・KTの「実行して合わせた」を事実の節から推論の節へ移し、`run`は実行したことだけと書いた）、L1（段1のAとKを比べる文を消し、K−A′を先に書いた）、L2〜L5（K-p1-3の`_restingThresh`、`writeMissingText`の原因を推論と明記、進行役の実行出力の典拠、不合格4件の`RESTITUTION`の典拠）。
+- r2（範囲を限った再確認、1回）：base `517374969`→`a3b7c4cfa`（差分sha256 `45a132a6…3818`、session `ddcf6300`、0.36 USD）。r1の6件は直ったことを確認。Medium 1（T-p2-1のtraceの典拠）・Low 2（`node-exec`の典拠の場所、rapierの実行の書き方）を直した（T-p2-1のtraceは進行役が確かめた）。再確認はこの1回で止めた。
+
 ### 手順からのずれ
 
 - 最初のA-probe-1の起動を、`run-trial.mjs`が「README.md does not name the first fixation commit」で予約の前に拒否した（台帳に記録なし、0 USD）。[config/README.md](config/README.md)の「固定」が短いsha（`601948ab6`）だったためで、ownerの許可を得て、進行役が完全なshaと台帳idに直した（`3cafca474`。`config/README.md`は固定の対象外）。
