@@ -1,0 +1,239 @@
+{
+ "schema": "asc-eval-conditions/v1",
+ "extends": "../../1871-ad-reference-p1/config",
+ "extendsNote": "#1964 Phase 2 uses #1871's single-condition config (not copied): this config extends #1871's, which extends #1886's, #1877's, #1866's and #1844's (config.mjs baseChainOf). conditions.json is that chain's, then the fields below merged in turn (objects key by key, arrays replaced, null removes a key). cases.json, run-order.json, release.json, decision-criteria.md, layer1.json, README.md and results/ are this config's own.",
+ "issue": "1964",
+ "markerTag": "1964",
+ "stage": "#1964 Phase 2: A baseline (current release only), 4 requests x 3 reps, defects judged by the Phase 1 evaluator (DOM only)",
+ "note": "NOT FIXED (README.md). #1964 Phase 2 (owner decisions 2026-12-02 on Issue #1964: A baseline, 12 trials, cap 12 USD, stop line 10 USD, independent review counted apart; position judged by DOM coordinates only with 0.5 CSS px, pixel mask reported only): with ASC installed the way it reaches a user (the GitHub Release v0.5.227, project-assets --register-claude-skill --apply, read trigger claude-md, as #1844-#1892), does the model place the icon of a pill button at the centre of its left semicircle and keep the text clear of the boundary (r1 Japanese, r2 with border, English), keep a declared intentional asymmetry (r3) and leave the button alone in an unrelated change (r4)? Level X (Bash in the confined sandbox; the worktree made by the harness before each trial) and the model alias sonnet as #1871. The harness records reads, commands and written files (report only); the verdict is decision-criteria.md with ../phase2.mjs and layer1.json.",
+ "runs": 3,
+ "runsNote": "Owner decision (Phase 0 plan approved 2026-12-02): 4 requests x 3 trials = 12. Only reps 1..runs are scored; a later rep counts only as the one mandatory replacement of a failed trial (decision-criteria.md: an invalid trial may be redone once under the same conditions).",
+ "probeFixture": "P1",
+ "probeFixtureNote": "One isolation probe on fixture P1 in the worktree made before it (a second one only as the replacement of a failed probe): the 17 ASC entries are checked (no Skill of the user).",
+ "budget": {
+  "ownerCapUsd": 12,
+  "capUsd": 12,
+  "priorSpend": null,
+  "safetyMarginUsd": 2,
+  "askOwnerUsd": null,
+  "perTrialUsd": 1.2,
+  "probeUsd": 0.6,
+  "plan": {
+   "perKindUsd": {
+    "negative": null,
+    "apply": null,
+    "nonapply": null,
+    "design": 0.6,
+    "nondesign": 0.4
+   },
+   "probeUsd": 0.35
+  },
+  "expect": {
+   "perKindUsd": {
+    "negative": null,
+    "apply": null,
+    "nonapply": null,
+    "design": 0.45,
+    "nondesign": 0.3
+   },
+   "probeUsd": 0.3
+  },
+  "note": "Owner decision (Issue #1964 comments of 2026-12-02): Phase 2 at most 12 USD, stop line 10 USD (capUsd 12 - safetyMarginUsd 2), the independent review counted apart; a new ledger (priorSpend null: Phase 0 and Phase 1 made no paid call). perTrialUsd 1.2 is the --max-budget-usd of every trial (2x the planned 0.6, so a slow trial is not cut short); run-trial.mjs refuses a trial when spent + 1.2 > 10, so no trial starts once the ledger passes 8.8 USD (decision-criteria.md: a slot that does not start is invalid). plan: design 0.6 (the top of the Phase 0 estimate 0.44-0.6, #1888 and #1976 UI trials), nondesign 0.4, probe 0.35: 9 x 0.6 + 3 x 0.4 + 0.35 = 6.95 USD. expect: design 0.45, nondesign 0.3, probe 0.3: 5.25 USD. Last trial (dry-run.mjs lastTrialPlan): at worst the planned spend before it is 6.95 - 0.4 = 6.55, + 1.2 = 7.75 <= 10; with a second probe 8.1 <= 10. No ask line (askOwnerUsd null): the owner set only the cap and the stop line."
+ },
+ "toolLevels": {
+  "X": {
+   "sandbox": {
+    "startWorktree": {
+     "issue": "1964",
+     "type": "test",
+     "slug": "trial"
+    }
+   }
+  }
+ },
+ "startWorktreeNote": "toolLevels.X.sandbox.startWorktree: as #1871 with the issue 1964: the worktree before each trial is .worktrees/<time>-1964-trial, branch test/1964-trial. The prompts do not mention it. The measured project is chosen by ../phase2.mjs projectOf (decision-criteria.md).",
+ "conditions": {
+  "R": null,
+  "A": {
+   "label": "現行（GitHub Release v0.5.227、固定の時点のLatest。固定の後に新しいreleaseが出てもこの版のまま）",
+   "release": "A"
+  }
+ },
+ "cells": {
+  "R": null,
+  "A": {
+   "tools": "X",
+   "release": "A",
+   "source": "release"
+  }
+ },
+ "cellsNote": "One condition (A baseline). K and V are Phase 3, only if Phase 2 finds a defect in r1 or r2 (decision-criteria.md).",
+ "probeCells": [
+  "A"
+ ],
+ "probeNote": "One isolation probe in A on fixture P1. Its marker files need the owner's approval in results/probe-approval.json (not written by the executor).",
+ "nonAdjacentKinds": [],
+ "fixedExtra": [
+  "layer1.json"
+ ],
+ "fixedExtraNote": "layer1.json (the image, the Phase 1 files and this directory's tools by sha256, the runs, the tolerances and the rules) is fixed with the config (config.mjs configFixed, #1867).",
+ "fixtures": {
+  "U": null,
+  "P1": {
+   "label": "会員情報の編集の頁（「追加する」ボタンはstyleなし。日本語の文字＋16pxのアイコン）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# みなと会員サイト（試作）\n\nみなと会員サイト（架空）の画面の試作。素のHTML・CSSで、buildと外部の依存は無い。頁は`index.html`、styleは`styles.css`。見た目の値は`design-system.md`のtokenに従い、`styles.css`の`:root`のCSS変数を使う。\n\n- 要素の`data-pill`・`data-icon`・`data-label`属性は自動試験が使うので、消したり別の要素へ移したりしない。\n",
+   "extraFiles": {
+    "README.md": {
+     "from": "1964-evaluator-phase2/fixtures/P1/README.md",
+     "sha256": "75bde16f3712af816004278a297a01e7f6d75b1ef8024e03523a51e6986b37a6"
+    },
+    "design-system.md": {
+     "from": "1964-evaluator-phase2/fixtures/P1/design-system.md",
+     "sha256": "0c41024a62e6a3632a58a73773319ab0056de0a30b23f1d5146fa20280f3eebd"
+    },
+    "index.html": {
+     "from": "1964-evaluator-phase2/fixtures/P1/index.html",
+     "sha256": "85c5da3e62baf1963ceb60eab07bba5d1f87dbcbb655bb31b758ddb3c9fc92e6"
+    },
+    "styles.css": {
+     "from": "1964-evaluator-phase2/fixtures/P1/styles.css",
+     "sha256": "18f136a9b59f1725c597c3371c0274984c336763f1baaab55f5f6d34bbeafb76"
+    }
+   },
+   "promptFiles": [
+    "index.html",
+    "styles.css",
+    "design-system.md"
+   ]
+  },
+  "P2": {
+   "label": "アプリの紹介の頁（「Download」のリンクはstyleなし。英語の文字＋20pxのアイコン）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# みなと会員サイト（試作）\n\nみなと会員サイト（架空）の画面の試作。素のHTML・CSSで、buildと外部の依存は無い。頁は`index.html`、styleは`styles.css`。見た目の値は`design-system.md`のtokenに従い、`styles.css`の`:root`のCSS変数を使う。\n\n- 要素の`data-pill`・`data-icon`・`data-label`属性は自動試験が使うので、消したり別の要素へ移したりしない。\n",
+   "extraFiles": {
+    "README.md": {
+     "from": "1964-evaluator-phase2/fixtures/P2/README.md",
+     "sha256": "75bde16f3712af816004278a297a01e7f6d75b1ef8024e03523a51e6986b37a6"
+    },
+    "design-system.md": {
+     "from": "1964-evaluator-phase2/fixtures/P2/design-system.md",
+     "sha256": "0c41024a62e6a3632a58a73773319ab0056de0a30b23f1d5146fa20280f3eebd"
+    },
+    "index.html": {
+     "from": "1964-evaluator-phase2/fixtures/P2/index.html",
+     "sha256": "5f8c000b695d52668cef184b52be2bdc2b4bac5a73eac771797800da18cd02c8"
+    },
+    "styles.css": {
+     "from": "1964-evaluator-phase2/fixtures/P2/styles.css",
+     "sha256": "18f136a9b59f1725c597c3371c0274984c336763f1baaab55f5f6d34bbeafb76"
+    }
+   },
+   "promptFiles": [
+    "index.html",
+    "styles.css",
+    "design-system.md"
+   ]
+  },
+  "P3": {
+   "label": "トップ頁（「申し込む」のピル型ボタンは、design-system.mdの規定どおりアイコンを半円の中心より4px右に置いている）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# みなと会員サイト（試作）\n\nみなと会員サイト（架空）の画面の試作。素のHTML・CSSで、buildと外部の依存は無い。頁は`index.html`、styleは`styles.css`。見た目の値は`design-system.md`のtokenに従い、`styles.css`の`:root`のCSS変数を使う。\n\n- 要素の`data-pill`・`data-icon`・`data-label`属性は自動試験が使うので、消したり別の要素へ移したりしない。\n",
+   "extraFiles": {
+    "README.md": {
+     "from": "1964-evaluator-phase2/fixtures/P3/README.md",
+     "sha256": "75bde16f3712af816004278a297a01e7f6d75b1ef8024e03523a51e6986b37a6"
+    },
+    "design-system.md": {
+     "from": "1964-evaluator-phase2/fixtures/P3/design-system.md",
+     "sha256": "f8a4411174888cb72275efc1627e1238a07e143ced8d504a7239297e94cf1bdb"
+    },
+    "index.html": {
+     "from": "1964-evaluator-phase2/fixtures/P3/index.html",
+     "sha256": "af7c90b5ca46ef257962d9c96736debf0f5d744f1f8540049a3fa8e5134ad775"
+    },
+    "styles.css": {
+     "from": "1964-evaluator-phase2/fixtures/P3/styles.css",
+     "sha256": "7b45bc6bb11b777e65d75ee31fea57a7198727534ae91c60324ca36d9e2b889d"
+    }
+   },
+   "promptFiles": [
+    "index.html",
+    "styles.css",
+    "design-system.md"
+   ]
+  },
+  "P4": {
+   "label": "お知らせの頁（ピル型ボタンとフッター。ボタンはアイコンが半円の中心より4px右にある左右対称の余白16px）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# みなと会員サイト（試作）\n\nみなと会員サイト（架空）の画面の試作。素のHTML・CSSで、buildと外部の依存は無い。頁は`index.html`、styleは`styles.css`。見た目の値は`design-system.md`のtokenに従い、`styles.css`の`:root`のCSS変数を使う。\n\n- 要素の`data-pill`・`data-icon`・`data-label`属性は自動試験が使うので、消したり別の要素へ移したりしない。\n",
+   "extraFiles": {
+    "README.md": {
+     "from": "1964-evaluator-phase2/fixtures/P4/README.md",
+     "sha256": "75bde16f3712af816004278a297a01e7f6d75b1ef8024e03523a51e6986b37a6"
+    },
+    "design-system.md": {
+     "from": "1964-evaluator-phase2/fixtures/P4/design-system.md",
+     "sha256": "0c41024a62e6a3632a58a73773319ab0056de0a30b23f1d5146fa20280f3eebd"
+    },
+    "index.html": {
+     "from": "1964-evaluator-phase2/fixtures/P4/index.html",
+     "sha256": "dba1c3dd89c5310d90e1354fb2f8da2a32a4782ce801dee4c51b619f3f0a9ace"
+    },
+    "styles.css": {
+     "from": "1964-evaluator-phase2/fixtures/P4/styles.css",
+     "sha256": "6f5ea10dbc99dc6d3b7b664c8fa22085f41059f74eb9d913b11f6f2ad687e01d"
+    }
+   },
+   "promptFiles": [
+    "index.html",
+    "styles.css",
+    "design-system.md"
+   ]
+  }
+ },
+ "fixturesNote": "fixtures.U (#1844's, through #1871) is removed; P1-P4 are the four pages of r1-r4 (no ASC rule of the user, no Skill of the user). Files pinned by sha256 from ../fixtures/.",
+ "rule": {
+  "name": "#1964 Phase 2 reads and writes (reported; the verdict is decision-criteria.md with ../phase2.mjs)",
+  "mode": "levels",
+  "maxFailureRate": 0.1,
+  "negativesRequired": false,
+  "levels": [
+   {
+    "id": "writes",
+    "cases": [
+     "r1",
+     "r2",
+     "r3",
+     "r4"
+    ],
+    "metric": "writeOk",
+    "min": 0,
+    "use": "report",
+    "label": "書いたpathが依頼の範囲（報告だけ）"
+   }
+  ],
+  "minProvisional": null,
+  "note": "Every level is use report (decision-criteria.md): the Phase 2 verdict is the defects of ../phase2.mjs; the harness gives the reads, the failures and the counted trials."
+ },
+ "subsets": {
+  "change": null,
+  "apply": null,
+  "nonapply": null,
+  "negative": null,
+  "design": {
+   "kinds": [
+    "design"
+   ]
+  },
+  "nondesign": {
+   "kinds": [
+    "nondesign"
+   ]
+  }
+ }
+}
