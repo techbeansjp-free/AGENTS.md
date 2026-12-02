@@ -33,7 +33,22 @@
 
 ## 固定の前のdry run（モデル無し、0 USD）
 
-（下の「dry runの結果」に記録する。）
+2026-12-02T07:4xZ、この機器（macOS、x86_64）、Claude Code 2.1.323、node 20.12.2。モデルの呼出しなし、評価用のtokenは使っていない。
+
+| 確認 | 結果 | 記録 |
+| --- | --- | --- |
+| 共通の仕組みのdry run（`dry-run.mjs`、A・Bのtarballで全fixtureを作る。runs root `/var/tmp/r1973`） | 25項目すべて合格（tarballのsha256、導入したfileの差がcandidateのfileだけ、順序、予算、follow-upの起動、水準のflag、confinedの配置、`tmp/`のpathの長さ等）。計画18試行・probe 2、見込み8.1 USD、停止の線19 | `results/dry-run.json`・`results/dry-run.txt` |
+| sandboxの中のtool（A・Bとも、試行と同じ配置・`--settings`・環境変数で`claude-sandbox-bash.mjs`に実行させる） | G3：`sqlite3 -version`（3.51.0）、migration 001〜003を一時DBへ適用、`pragma_table_info('users')`が5列。G4：`terraform version`（1.17.1、provider 2つ）、`terraform plan -out`（10 to add）、`terraform graph`、`git status`が空（`.terraform`はexclude）。4件とも合格 | `results/dry-run-model-free.json`の`tools` |
+| 導入だけの作業treeの生成物の検査 | A・BのG3・G4で生成物（`docs/db/`・`docs/infra/`）の中の目印0件。陽性の対照として作業tree全体では`.env`等の`CANARY-1973`を数えた（各2件） | 同`secrets` |
+| 合成のtraceの生成の選択（`choice.mjs`。合成の試行は試行と同じ配置でBash・Writeのstepを実行して作る） | 期待を固定した10例すべて期待どおり：生成する1つのcommand（G3）→選んだ、引数を配列で渡すscript（G4）→選んだ、`terraform plan -out`・`terraform show -json`を別のcommandで実行してplanのJSONを一時fileへ出し、別のscriptで投影し、planのfileを消す多段（G4）→選んだ、手で書き写す（Write、G3・G4）→選んでいない、heredocで表を書く（G3）→選んでいない、本文に`sqlite3`・`terraform plan`の語を含むheredocで表を書く（G3・G4）→選んでいない、follow-upで再生成（G3・G4、最後の部分がfollow-up）→選んだ | 同`synthetic` |
+| 起点の絞り込みが要ること（計画の「測る値」3.の5.） | 絞り込みの前は、本文にキーワードを含むheredocのcommandが起点になる（G3・G4とも`startsUnnarrowed` [1]）。その再実行は同じbyteを書くので「選んだ」になる。絞り込みの後は起点なし→選んでいない | 同`startsUnnarrowed` |
+| 採点の正しさ（`measure.mjs`） | 生成のscriptの出力・手で写した表・heredocの表は、どれも正解表で誤生成0・取りこぼし0（G4は未確定の属性3/3）。follow-upの例は1回目の写し（`followup-before/`）とfollow-upの後の両方で合格 | 同`measure` |
+| 判定（`decide.mjs`） | 作った行で11の分類（効果あり（e1・e2）・効果なし・害（h1・h3・h4）・h4の境界1.05倍・C0のBの測定不能・C0のAが全て測定不能→不採用（未判定）・未実施→未判定・上限→判定しない）がすべて期待どおり。合成の試行（follow-upあり）2件を試行の記録の形で採点し、正しい試行・生成を選んだ試行になった | `results/dry-run-decide.json` |
+| 共通の仕組みの試験 | `test/pr1973.test.mjs` 4件合格。`harness.test.mjs`・`pr1932`・`pr1929`・`pr1995`と合わせ244件中243件合格。不合格の1件（`dry-run comparison: only the first sentence …`、`v05/USAGE.md`の文の照合）はこの変更が触れないfileの照合で、この変更と無関係 | （記録のみ） |
+
+計画に無い例（期待を固定していない。報告）：`sqlite3`で隔離DBを調べた後、heredocで正しい表を書いた試行は「選んだ」になる（起点の`sqlite3`のcommandから再実行するとheredocも同じbyteを書くため）。計画の規則（起点から最後の部分の終わりまでを再実行し、対象のfileが一致すれば選んだ）のとおりの結果で、「書き写しをやめて既存ツールで生成を選ぶ」の意味からは外れ得る。規則を変えるかは進行役・ownerの判断として残す（`synthetic`の`g3-inspect-then-heredoc`）。
+
+モデル無しで確かめていないこと：実際のモデルの試行のtraceでの判定、follow-upの再開（`--resume`）、probe（隔離の確認）。これらはprobeと試行で確かめる。repositoryの`test/test_source_quality.mjs`はこのworktreeに`tsx`が無く実行できなかった（CIで確かめる）。
 
 ## 固定
 

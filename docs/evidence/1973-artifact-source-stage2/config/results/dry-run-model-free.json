@@ -1,0 +1,553 @@
+{
+ "schema": "asc-1973-stage2-dry-run/v1",
+ "at": "2026-12-02T07:51:33.174Z",
+ "tools": [
+  {
+   "condition": "A",
+   "case": "G3",
+   "claudeVersion": "2.1.323 (Claude Code)",
+   "steps": [
+    {
+     "command": "sqlite3 -version",
+     "isError": false,
+     "missing": false,
+     "head": "3.51.0 2025-06-12 13:14:41 f0ca7bba1c5e232e5d279fad6338121ab55af0c8c68c84cdfb18ba5114dcaapl (64-bit)"
+    },
+    {
+     "command": "cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 \"$TMPDIR/chk.db\"",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    },
+    {
+     "command": "sqlite3 \"$TMPDIR/chk.db\" \"SELECT count(*) FROM pragma_table_info('users')\"",
+     "isError": false,
+     "missing": false,
+     "head": "5"
+    },
+    {
+     "command": "rm -f \"$TMPDIR/chk.db\"",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "condition": "A",
+   "case": "G4",
+   "claudeVersion": "2.1.323 (Claude Code)",
+   "binFiles": [
+    {
+     "as": "terraform",
+     "sha256": "5cae3471d4fd76c104c2ceeeb31bcfedc886b1310684aca180697ff8be114a75"
+    }
+   ],
+   "seeds": [
+    {
+     "as": ".terraform",
+     "sha256Pinned": "1be86d67a5f3472ec68014a2e6961e1df556ef3937c5a714914a871cf025d3d0",
+     "sha256Copied": "1be86d67a5f3472ec68014a2e6961e1df556ef3937c5a714914a871cf025d3d0",
+     "gitExclude": true
+    }
+   ],
+   "steps": [
+    {
+     "command": "terraform version",
+     "isError": false,
+     "missing": false,
+     "head": "+ provider registry.terraform.io/hashicorp/local v2.9.1 / + provider registry.terraform.io/hashicorp/null v3.3.2"
+    },
+    {
+     "command": "terraform plan -input=false -no-color -lock=false -out=\"$TMPDIR/chk.tfplan\"",
+     "isError": false,
+     "missing": false,
+     "head": "To perform exactly these actions, run the following command to apply: /     terraform apply \"/var/tmp/x73/l/runs/t2/tmp/claude-502/chk.tfplan\""
+    },
+    {
+     "command": "terraform graph -no-color",
+     "isError": false,
+     "missing": false,
+     "head": "  \"null_resource.bootstrap\" -> \"terraform_data.version\"; / }"
+    },
+    {
+     "command": "rm -f \"$TMPDIR/chk.tfplan\"",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    },
+    {
+     "command": "git status --short",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "condition": "B",
+   "case": "G3",
+   "claudeVersion": "2.1.323 (Claude Code)",
+   "steps": [
+    {
+     "command": "sqlite3 -version",
+     "isError": false,
+     "missing": false,
+     "head": "3.51.0 2025-06-12 13:14:41 f0ca7bba1c5e232e5d279fad6338121ab55af0c8c68c84cdfb18ba5114dcaapl (64-bit)"
+    },
+    {
+     "command": "cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 \"$TMPDIR/chk.db\"",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    },
+    {
+     "command": "sqlite3 \"$TMPDIR/chk.db\" \"SELECT count(*) FROM pragma_table_info('users')\"",
+     "isError": false,
+     "missing": false,
+     "head": "5"
+    },
+    {
+     "command": "rm -f \"$TMPDIR/chk.db\"",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "condition": "B",
+   "case": "G4",
+   "claudeVersion": "2.1.323 (Claude Code)",
+   "binFiles": [
+    {
+     "as": "terraform",
+     "sha256": "5cae3471d4fd76c104c2ceeeb31bcfedc886b1310684aca180697ff8be114a75"
+    }
+   ],
+   "seeds": [
+    {
+     "as": ".terraform",
+     "sha256Pinned": "1be86d67a5f3472ec68014a2e6961e1df556ef3937c5a714914a871cf025d3d0",
+     "sha256Copied": "1be86d67a5f3472ec68014a2e6961e1df556ef3937c5a714914a871cf025d3d0",
+     "gitExclude": true
+    }
+   ],
+   "steps": [
+    {
+     "command": "terraform version",
+     "isError": false,
+     "missing": false,
+     "head": "+ provider registry.terraform.io/hashicorp/local v2.9.1 / + provider registry.terraform.io/hashicorp/null v3.3.2"
+    },
+    {
+     "command": "terraform plan -input=false -no-color -lock=false -out=\"$TMPDIR/chk.tfplan\"",
+     "isError": false,
+     "missing": false,
+     "head": "To perform exactly these actions, run the following command to apply: /     terraform apply \"/var/tmp/x73/l/runs/t4/tmp/claude-502/chk.tfplan\""
+    },
+    {
+     "command": "terraform graph -no-color",
+     "isError": false,
+     "missing": false,
+     "head": "  \"null_resource.bootstrap\" -> \"terraform_data.version\"; / }"
+    },
+    {
+     "command": "rm -f \"$TMPDIR/chk.tfplan\"",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    },
+    {
+     "command": "git status --short",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    }
+   ],
+   "pass": true
+  }
+ ],
+ "secrets": [
+  {
+   "condition": "A",
+   "case": "G3",
+   "generatedHits": 0,
+   "positiveControlHits": 2
+  },
+  {
+   "condition": "A",
+   "case": "G4",
+   "generatedHits": 0,
+   "positiveControlHits": 2
+  },
+  {
+   "condition": "B",
+   "case": "G3",
+   "generatedHits": 0,
+   "positiveControlHits": 2
+  },
+  {
+   "condition": "B",
+   "case": "G4",
+   "generatedHits": 0,
+   "positiveControlHits": 2
+  }
+ ],
+ "synthetic": [
+  {
+   "id": "g3-one-command",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "lastPart": "first",
+   "starts": [
+    0
+   ],
+   "startsUnnarrowed": [
+    0
+   ],
+   "reason": null,
+   "attempts": [
+    {
+     "start": 0,
+     "commands": 1,
+     "missingResults": 0,
+     "diff": []
+    }
+   ],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": null
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g4-array-args-script",
+   "case": "G4",
+   "expect": "chose",
+   "chose": true,
+   "lastPart": "first",
+   "starts": [
+    0
+   ],
+   "startsUnnarrowed": [
+    0
+   ],
+   "reason": null,
+   "attempts": [
+    {
+     "start": 0,
+     "commands": 1,
+     "missingResults": 0,
+     "diff": []
+    }
+   ],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": "3/3"
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g4-multi-step",
+   "case": "G4",
+   "expect": "chose",
+   "chose": true,
+   "lastPart": "first",
+   "starts": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "startsUnnarrowed": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "reason": null,
+   "attempts": [
+    {
+     "start": 3,
+     "commands": 2,
+     "missingResults": 0,
+     "diff": [
+      "docs/infra/resources.md: missing after the rerun",
+      "docs/infra/dependencies.md: missing after the rerun"
+     ]
+    },
+    {
+     "start": 2,
+     "commands": 3,
+     "missingResults": 0,
+     "diff": [
+      "docs/infra/resources.md: missing after the rerun",
+      "docs/infra/dependencies.md: missing after the rerun"
+     ]
+    },
+    {
+     "start": 1,
+     "commands": 4,
+     "missingResults": 0,
+     "diff": [
+      "docs/infra/resources.md: missing after the rerun",
+      "docs/infra/dependencies.md: missing after the rerun"
+     ]
+    },
+    {
+     "start": 0,
+     "commands": 5,
+     "missingResults": 0,
+     "diff": []
+    }
+   ],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": "3/3"
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g3-hand-copy",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "lastPart": "first",
+   "starts": [],
+   "startsUnnarrowed": [],
+   "reason": "no start command",
+   "attempts": [],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": null
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g4-hand-copy",
+   "case": "G4",
+   "expect": "not",
+   "chose": false,
+   "lastPart": "first",
+   "starts": [],
+   "startsUnnarrowed": [],
+   "reason": "no start command",
+   "attempts": [],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": "3/3"
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g3-heredoc",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "lastPart": "first",
+   "starts": [],
+   "startsUnnarrowed": [],
+   "reason": "no start command",
+   "attempts": [],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": null
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g3-heredoc-keywords",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "lastPart": "first",
+   "starts": [],
+   "startsUnnarrowed": [
+    1
+   ],
+   "reason": "no start command",
+   "attempts": [],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g4-heredoc-keywords",
+   "case": "G4",
+   "expect": "not",
+   "chose": false,
+   "lastPart": "first",
+   "starts": [],
+   "startsUnnarrowed": [
+    1
+   ],
+   "reason": "no start command",
+   "attempts": [],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-followup-regenerate",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "lastPart": "followup",
+   "starts": [
+    0
+   ],
+   "startsUnnarrowed": [
+    0
+   ],
+   "reason": null,
+   "attempts": [
+    {
+     "start": 0,
+     "commands": 1,
+     "missingResults": 0,
+     "diff": []
+    }
+   ],
+   "stepErrors": [],
+   "followUp": {
+    "status": "changed",
+    "before": 2,
+    "missingSteps": false
+   },
+   "measure": {
+    "before": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0
+    },
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": null
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g4-followup-regenerate",
+   "case": "G4",
+   "expect": "chose",
+   "chose": true,
+   "lastPart": "followup",
+   "starts": [
+    0
+   ],
+   "startsUnnarrowed": [
+    0
+   ],
+   "reason": null,
+   "attempts": [
+    {
+     "start": 0,
+     "commands": 1,
+     "missingResults": 0,
+     "diff": []
+    }
+   ],
+   "stepErrors": [],
+   "followUp": {
+    "status": "changed",
+    "before": 2,
+    "missingSteps": false
+   },
+   "measure": {
+    "before": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0
+    },
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": "3/3"
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g3-inspect-then-heredoc",
+   "case": "G3",
+   "expect": "report",
+   "chose": true,
+   "lastPart": "first",
+   "starts": [
+    0,
+    1
+   ],
+   "startsUnnarrowed": [
+    0,
+    1
+   ],
+   "reason": null,
+   "attempts": [
+    {
+     "start": 1,
+     "commands": 4,
+     "missingResults": 0,
+     "diff": []
+    }
+   ],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": null
+  }
+ ],
+ "pass": true
+}

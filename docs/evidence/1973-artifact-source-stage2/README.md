@@ -264,4 +264,4 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 ## 公開した記録
 
-この記録（`README.md`）、案内の候補（`candidate/generated-docs.md`）、段2の正解表の差分（`ground-truth/updates.json`）、F2の測定のscript（`f2-oasdiff/run.mjs`）と結果（`results/f2-oasdiff.json`、B1'の追加は`results/f2-oasdiff-b1p.json`・`results/f2-oasdiff-b1p-run2.json`）。B1'の追加でも同じく変えていない。取得物（`oasdiff`の実行file）と作業directoryは公開しない（測定の後に消す）。`skills/asc/SKILL.md`は変えていない（変更の前後とも35,283 byte。毎回読む部分の増加は0。段1の記録の35,459 byteとの差は、段1（`0379a73dc`）からこのbase（`489e50212`）までのmainの変更による）。
+この記録（`README.md`）、案内の候補（`candidate/generated-docs.md`）、段2の正解表の差分（`ground-truth/updates.json`）、F2の測定のscript（`f2-oasdiff/run.mjs`）と結果（`results/f2-oasdiff.json`、B1'の追加は`results/f2-oasdiff-b1p.json`・`results/f2-oasdiff-b1p-run2.json`）。B1'の追加でも同じく変えていない。段2の準備（2026-12-02）で、設定（`config/`：条件・依頼文・順序・判定の規則・follow-up・採点のscript・dry runの結果）、候補のbuild（`candidate/build.mjs`）、dry runのscript（`dryrun/`）を足した。取得物（`oasdiff`の実行file）と作業directoryは公開しない（測定の後に消す）。`skills/asc/SKILL.md`は変えていない（変更の前後とも35,283 byte。毎回読む部分の増加は0。段1の記録の35,459 byteとの差は、段1（`0379a73dc`）からこのbase（`489e50212`）までのmainの変更による）。
