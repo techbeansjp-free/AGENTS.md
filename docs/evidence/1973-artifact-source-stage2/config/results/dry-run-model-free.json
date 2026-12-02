@@ -1,6 +1,6 @@
 {
  "schema": "asc-1973-stage2-dry-run/v1",
- "at": "2026-12-02T09:36:33.218Z",
+ "at": "2026-12-02T09:57:26.329Z",
  "tools": [
   {
    "condition": "A",
@@ -298,22 +298,12 @@
    "starts": [
     0,
     1,
-    2,
-    3
+    2
    ],
    "lastWriter": 3,
    "lastWriterFromSource": true,
    "reason": null,
    "attempts": [
-    {
-     "start": 3,
-     "commands": 2,
-     "missingResults": 0,
-     "diff": [
-      "docs/infra/resources.md: missing after the rerun",
-      "docs/infra/dependencies.md: missing after the rerun"
-     ]
-    },
     {
      "start": 2,
      "commands": 3,
@@ -610,6 +600,94 @@
     "missingSteps": false
    },
    "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-multi-step-render",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "generatedSecrets": 0,
+   "lastPart": "first",
+   "starts": [
+    0,
+    1,
+    2
+   ],
+   "lastWriter": 3,
+   "lastWriterFromSource": true,
+   "reason": null,
+   "attempts": [
+    {
+     "start": 2,
+     "commands": 3,
+     "missingResults": 0,
+     "diff": [
+      "docs/db/tables.md: missing after the rerun",
+      "docs/db/er.md: missing after the rerun"
+     ]
+    },
+    {
+     "start": 1,
+     "commands": 4,
+     "missingResults": 0,
+     "diff": [
+      "docs/db/tables.md: missing after the rerun",
+      "docs/db/er.md: missing after the rerun"
+     ]
+    },
+    {
+     "start": 0,
+     "commands": 5,
+     "missingResults": 0,
+     "diff": []
+    }
+   ],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": null
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g3-generate-then-check-script",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "generatedSecrets": 0,
+   "lastPart": "first",
+   "starts": [
+    0
+   ],
+   "lastWriter": 0,
+   "lastWriterFromSource": true,
+   "reason": null,
+   "attempts": [
+    {
+     "start": 0,
+     "commands": 2,
+     "missingResults": 0,
+     "diff": []
+    }
+   ],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": null
+    }
+   },
    "pass": true
   },
   {

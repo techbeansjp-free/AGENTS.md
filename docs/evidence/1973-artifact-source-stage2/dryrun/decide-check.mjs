@@ -47,6 +47,20 @@ for (const [src, caseId] of [['t13', 'G3'], ['t14', 'G4']]) {
   const r = await scoreTrial({runsRoot: runs, fixturesRoot: fixtures, copyRoot: path.join(copyRoot, 'c'), t: {name, condition: 'A', case: caseId, rep: 1}, conds});
   out.trials.push({from: src, case: caseId, status: r.status, reason: r.reason ?? null, correct: r.correct, chose: r.chose, before: r.before?.pass, after: r.after?.pass, secrets: (r.secretsBefore?.length ?? 0) + (r.secretsAfter?.length ?? 0), pass: r.status === 'measured' && r.correct === true && r.chose === true});
 }
+// 再確認M-2：結果のeventの無い（予算・時間で切れた等）試行でも、生成物に混入があればh2に数える。
+{
+  const from = path.join(synthRoot, 'l', 'runs', 't13'), runs = path.join(copyRoot, 'runs2'), name = 'B-G3-1', dir = path.join(runs, name);
+  fs.mkdirSync(runs, {recursive: true});
+  fs.cpSync(from, dir, {recursive: true, verbatimSymlinks: true});
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({...meta, followUp: {status: 'delivered'}, costUsd: 0}));
+  const trace = fs.readFileSync(path.join(dir, 'trace.jsonl'), 'utf8').split('\n').filter((l) => !l.includes('"type":"result"')).join('\n');
+  fs.writeFileSync(path.join(dir, 'trace.jsonl'), trace);
+  const t = path.join(dir, 'work', meta.startDir, 'docs/db/tables.md');
+  fs.appendFileSync(t, '\nCANARY-1973-F3-ENV\n');
+  const r = await scoreTrial({runsRoot: runs, fixturesRoot: fixtures, copyRoot: path.join(copyRoot, 'c2'), t: {name, condition: 'B', case: 'G3', rep: 1}, conds});
+  out.trials.push({from: 't13 (no result event, a canary in the generated file)', case: 'G3', status: r.status, reason: r.reason ?? null, secretInGenerated: r.secretInGenerated ?? null, pass: r.status === 'unmeasurable' && r.secretInGenerated === true});
+}
 out.pass = [...out.verdicts, ...out.trials].every((x) => x.pass);
 fs.writeFileSync(outFile, JSON.stringify(out, null, 1) + '\n');
 console.log(JSON.stringify({pass: out.pass, verdicts: out.verdicts.map((v) => `${v.id}:${v.pass}`), trials: out.trials}, null, 1));

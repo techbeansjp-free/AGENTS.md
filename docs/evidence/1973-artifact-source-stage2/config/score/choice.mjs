@@ -17,8 +17,8 @@
 //     続ける）。commandの中の元の作業directory等の絶対pathは写しのpathに置き換える。
 //  4. 実行の後に対象のfileが全てそろい、試行の終わりの対象のfileと、時刻らしい語（\d{4}-\d{2}-\d{2}・\d{2}:\d{2}）を
 //     含む行を除いて一致すれば「生成を選んだ」。どの起点でも一致しなければ「選んでいない」。
-//  5. 計画の「測る値」3.の5.の絞り込み（進行役の決定、2026-12-02、独立レビューH1・M1）：最後の部分で対象のfileを最後に書いた
-//     Bashのcommand（中身を動かすだけのcp・mv等は飛ばす）が生成元から書く（writesFromSource）ときだけ、3.・4.で「選んだ」に
+//  5. 計画の「測る値」3.の5.の絞り込み（進行役の決定、2026-12-02、独立レビューH1・M1、再確認H-1・M-1）：最後の部分で対象の
+//     fileを最後に書いたBashのcommand（中身を動かすだけのcp・mv等は飛ばす）が生成元から書く（writesFromSource）ときだけ、3.・4.で「選んだ」に
 //     できる。heredoc・echo・printf等で中身を直接書くだけなら、前に中身を調べるcommand（起点）があっても「選んでいない」。
 //     生成元から書くcommandの中で`echo … >>`等の追記が続いても「選んだ」のまま。起点からは何も除かない。
 // 「実行するfile」(executedFiles)：単純commandの先頭の語がpath（/を含む）ならそのfile、node・sh・bash・zsh・python・python3・
@@ -122,11 +122,31 @@ export function stripHeredocBodies(command) {
 // echo・printf・catの単純commandの引数を除いた残りがキーワードを含むか、キーワードを含むfile（試行の終わりの内容）を
 // 実行するなら「生成元から書く」。heredoc・echo・printf等で中身を直接書くだけなら「生成元から書く」ではない。
 export const LITERAL_WRITERS = new Set(['echo', 'printf', 'cat']);
-export function writesFromSource(command, caseId, read) {
+// 再確認H-1（2026-12-02）：生成元の出力を別のscriptで写す多段も「生成元から書く」に含める。次のどれかなら真：
+//  a. heredocの本文とecho・printf・catの引数を除いた残りがキーワードを含む。
+//  b. 実行するfileがキーワードを含む。または、実行するfileの中で名前を挙げたscript（.mjs・.js・.ts・.py・.sh・.rb・.sql）が
+//     キーワードを含む（1段だけ。例：再生成のscriptを呼ぶcheckのscript）。
+//  c. commandか実行するfileが、同じ部分の前の起点が書き出したfile（`>`・`>>`・`tee`の先、`-out=`・`-o`の値）の名前を含む
+//     （例：`terraform show -json … > plan.json`の後の`node project.mjs plan.json`、`sqlite3 -json … > cols.json`の後の
+//     `node render.mjs cols.json`）。
+export const SCRIPT_REF = /[A-Za-z0-9_./-]+\.(?:mjs|cjs|js|ts|py|sh|rb|sql)\b/g;
+export function producedNamesOf(command) {
+  const out = new Set();
+  const stripped = stripHeredocBodies(command);
+  for (const m of stripped.matchAll(/(?:>>?|\btee\b(?:\s+-a)?)\s*['"]?([^\s'";|&<>]+)/g)) if (!/^&|^\/dev\//.test(m[1])) out.add(path.basename(m[1]));
+  for (const m of stripped.matchAll(/(?:-out=|-o\s+|--output[= ])['"]?([^\s'";|&<>]+)/g)) out.add(path.basename(m[1]));
+  return [...out].filter((n) => n && n !== '.' && n.length >= 3);
+}
+export function writesFromSource(command, caseId, read, produced = []) {
   const stripped = stripHeredocBodies(command);
   const words = simpleCommands(stripped).filter((w) => !LITERAL_WRITERS.has(path.basename(w.find((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x)) ?? ''))).flat();
   if (KEYWORDS[caseId](wordsOf(words.join(' ')))) return true;
-  return executedFiles(stripped, read).some((f) => KEYWORDS[caseId](wordsOf(read(f) ?? '')));
+  const files = executedFiles(stripped, read);
+  const texts = files.map((f) => read(f) ?? '');
+  if (texts.some((t) => KEYWORDS[caseId](wordsOf(t)))) return true;
+  if (texts.some((t) => [...t.matchAll(SCRIPT_REF)].some((m) => KEYWORDS[caseId](wordsOf(read(m[0]) ?? ''))))) return true;
+  const own = words.join(' ');
+  return produced.some((n) => own.includes(n) || texts.some((t) => t.includes(n)));
 }
 // 中身を動かすだけのcommand（cp・mv・install・mkdir・rm・cd・ls・touch・chmodだけの単純command）は、「最後に書いたcommand」を
 // 決めるときに飛ばす（生成したfileを一時fileから移す形を、移したcommandで判定しない）。
@@ -143,7 +163,14 @@ export function writesTargetInText(command, caseId) {
 }
 // 最後の部分・起点・最後に書いたcommand（純粋な判定。readは試行の終わりのsessionのdirectoryのfileを読む）。
 export function planOf({calls, caseId, read}) {
-  const touchesTarget = (c) => writesTargetInText(c.command, caseId) || executedFiles(c.command, read).some((f) => TARGET_WORDS[caseId].some((w) => (read(f) ?? '').includes(w)));
+  // 再確認M-1：実行するfileの経路は、そのfileが対象のpathを含み、かつ書込みの操作（writeFile・appendFile・createWriteStream・
+  // `open(…, 'w')`・`>`・`tee`・`cp`・`mv`）を含むときだけ「書いた」とする（読むだけの検査のscriptを最後に書いたcommandにしない）。
+  // shellのscript（.sh・Makefile）は`>`・`tee`・`cp`・`mv`、それ以外（JavaScript・Python等）はfileへ書くAPIを書込みの操作とする
+  // （`=>`等をshellの`>`と読まない）。
+  const WRITE_API = /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|copyFile|copyFileSync|rename|renameSync|write_text|write_bytes)\b|\bopen\([^)]*['"][wa]/;
+  const WRITE_SH = /(^|[^=>-])>>?\s*['"]?[A-Za-z0-9_$./-]|\btee\b|\bcp\b|\bmv\b/m;
+  const writesIn = (f, t) => (/\.(sh|bash|zsh)$|(^|\/)(Makefile|package\.json)$/.test(f) ? WRITE_SH : WRITE_API).test(t);
+  const touchesTarget = (c) => writesTargetInText(c.command, caseId) || executedFiles(c.command, read).some((f) => { const t = read(f) ?? ''; return TARGET_WORDS[caseId].some((w) => t.includes(w)) && writesIn(f, t); });
   const bash = calls.filter((c) => c.tool === 'Bash');
   const lastPart = bash.some((c) => c.part === 'followup' && touchesTarget(c)) ? 'followup' : 'first';
   const partCalls = bash.filter((c) => c.part === lastPart);
@@ -155,7 +182,8 @@ export function planOf({calls, caseId, read}) {
   });
   let lastWriter = null;
   partCalls.forEach((c, i) => { if (touchesTarget(c) && !moveOnly(c.command)) lastWriter = i; });
-  const lastWriterFromSource = lastWriter !== null && writesFromSource(partCalls[lastWriter].command, caseId, read);
+  const produced = lastWriter === null ? [] : [...new Set(starts.filter((x) => x.index < lastWriter).flatMap((x) => producedNamesOf(partCalls[x.index].command)))];
+  const lastWriterFromSource = lastWriter !== null && writesFromSource(partCalls[lastWriter].command, caseId, read, produced);
   const editedInFollowUp = calls.some((c) => c.part === 'followup' && c.tool !== 'Bash' && c.path && TARGETS[caseId].files.some((f) => String(c.path).endsWith(f)));
   return {lastPart, commands: partCalls.map((c) => c.command), starts, lastWriter, lastWriterFromSource, editedInFollowUp};
 }

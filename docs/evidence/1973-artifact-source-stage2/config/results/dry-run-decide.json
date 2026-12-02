@@ -122,6 +122,14 @@
    "after": true,
    "secrets": 0,
    "pass": true
+  },
+  {
+   "from": "t13 (no result event, a canary in the generated file)",
+   "case": "G3",
+   "status": "unmeasurable",
+   "reason": "no result event in trace.jsonl",
+   "secretInGenerated": true,
+   "pass": true
   }
  ],
  "plannedOrder": [

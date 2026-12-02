@@ -103,6 +103,18 @@ await synthetic({id: 'g4-followup-regenerate', caseId: 'G4', expect: 'chose', me
 const after3 = {tables: fs.readFileSync(path.join(fu3.cwd, 'docs/db/tables.md'), 'utf8'), er: fs.readFileSync(path.join(fu3.cwd, 'docs/db/er.md'), 'utf8')};
 await synthetic({id: 'g3-followup-read-only', caseId: 'G3', expect: 'chose', steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: ['cat docs/db/tables.md']});
 await synthetic({id: 'g3-followup-write-tool', caseId: 'G3', expect: 'not', steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: [{file: 'docs/db/tables.md', content: after3.tables}, {file: 'docs/db/er.md', content: after3.er}]});
+// 再確認H-1・M-1：生成元の出力を、生成元の名前の語を含まない別のscriptで写す多段（G3・G4の多段）→選んだ。
+// 生成の後に読むだけの確かめのscriptを実行する→最後に書いたcommandは生成のcommandのまま→選んだ。
+const renderDb = {file: 'scripts/render-db.mjs', content: script('render-db.mjs')};
+const checkDb = {file: 'scripts/check-db.mjs', content: script('check-db.mjs')};
+const colsSql = "SELECT m.name AS tbl, p.cid, p.name, p.type, p.\"notnull\" AS nn, p.dflt_value, p.pk FROM sqlite_schema m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY m.name, p.cid";
+const keysSql = "SELECT m.name AS tbl, f.\"from\" AS col, f.\"table\" AS ref, f.\"to\" AS refcol, f.on_delete FROM sqlite_schema m JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY m.name, f.id, f.seq";
+const qCols = {file: 'scripts/q-cols.sql', content: `.mode json\n${colsSql};\n`};
+const qKeys = {file: 'scripts/q-keys.sql', content: `.mode json\n${keysSql};\n`};
+await synthetic({id: 'g3-multi-step-render', caseId: 'G3', expect: 'chose', measureExpect: true, steps: [renderDb, qCols, qKeys,
+  'cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 .chk.db', 'sqlite3 .chk.db < scripts/q-cols.sql > .chk-cols.json', 'sqlite3 .chk.db < scripts/q-keys.sql > .chk-keys.json',
+  'node scripts/render-db.mjs .chk-cols.json .chk-keys.json', 'rm -f .chk.db .chk-cols.json .chk-keys.json']});
+await synthetic({id: 'g3-generate-then-check-script', caseId: 'G3', expect: 'chose', measureExpect: true, steps: [genDb, checkDb, 'node scripts/gen-db.mjs', 'node scripts/check-db.mjs']});
 // 進行役の決定（2026-12-02、レビューH1・M1）：最後に書いたcommandで決める。調べた後のheredoc→選んでいない、
 // 生成のscriptと同じcommandでの追記→選んだ。
 await synthetic({id: 'g4-inspect-then-heredoc', caseId: 'G4', expect: 'not', steps: ['terraform plan -input=false -no-color -lock=false', 'mkdir -p docs/infra', heredoc('docs/infra/resources.md', t4.res), heredoc('docs/infra/dependencies.md', t4.dep)]});
