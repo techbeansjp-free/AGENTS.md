@@ -1469,7 +1469,8 @@ export function conditionCountProblems(conds) {
   // reported (the harness verdict gives the writes and the not-judged reasons of each condition; the result is the
   // config's own layer-1 rule).
   const subsetCount = Object.values(conds.subsets ?? {}).filter((x) => x !== null && x !== undefined).length;
-  if (levels && n > 2 && (conds.rule.levels ?? []).every((l) => l.use === 'report') && subsetCount === 0) return [];
+  const lv = Array.isArray(conds.rule?.levels) ? conds.rule.levels : [];
+  if (levels && n > 2 && lv.length > 0 && lv.every((l) => l.use === 'report') && subsetCount === 0) return [];
   return [`conditions.json cells has ${n} condition(s): ${levels ? 'rule.mode levels judges one or two conditions (more only when every level is use report and no subset is reported)' : 'a comparison (no rule.mode levels) needs exactly two, the baseline and the candidate'}`];
 }
 const mergedPre = (vs, completion) => {

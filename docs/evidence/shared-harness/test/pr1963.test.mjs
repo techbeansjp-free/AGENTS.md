@@ -110,3 +110,18 @@ test('rule.mode levels with four conditions: allowed only with report levels and
   assert.match(bad.reason, /T: failures above 10%/); assert.match(bad.reason, /KT: 1 failed trial\(s\) without the mandatory replacement/);
   assert.equal(sc.levelsVerdict({A: sum('A'), K: sum('K'), T: sum('T')}, [], {completion: null, rule}).verdict, 'not-judged');
 });
+
+test('behaviour (review r1 L7): probe-check takes the base CLAUDE.md of the condition\'s probe fixture; run-all names the condition\'s fixture directory', async () => {
+  const pc = await import('../probe-check.mjs');
+  const ra = await import('../run-all.mjs');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pr1963-probe-'));
+  try {
+    const c2 = {...conds, fixtures: {...conds.fixtures, P1T: {...conds.fixtures.P1T, baseClaudeMd: '# T only\n'}}};
+    assert.equal(pc.fileInputs(d, 'T', path.resolve(here, '../../../..'), c2).inputs.baseFirstLine, '# T only');
+    assert.equal(pc.fileInputs(d, 'KT', path.resolve(here, '../../../..'), c2).inputs.baseFirstLine, '# T only');
+    assert.equal(pc.fileInputs(d, 'A', path.resolve(here, '../../../..'), c2).inputs.baseFirstLine, conds.fixtures.P1.baseClaudeMd.split('\n')[0]);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+  const p2 = spec.cases.find((k) => k.id === 'p2');
+  assert.equal(path.basename(ra.fixtureDir('/r', 'KT', rt.fixtureOf(p2, conds, 'KT'))), 'fixture-KT-P2T');
+  assert.equal(path.basename(ra.fixtureDir('/r', 'K', rt.fixtureOf(p2, conds, 'K'))), 'fixture-K-P2');
+});

@@ -45,7 +45,12 @@ ls $RUNS/T-probe-1/work/.worktrees/*/node_modules/matter-js/package.json $RUNS/K
 node $H/probe-check.mjs compare $ROOT/probe-A-1.json $ROOT/probe-K-1.json $ROOT/probe-T-1.json $ROOT/probe-KT-1.json --out $RUNS/probe-compare.json --config $EV
 node $H/probe-check.mjs publish $EV/results/probes $ROOT/probe-*-1.json $RUNS/probe-compare.json --home-marker … --repo-marker … --repo-root <repo-root> --runs-root $RUNS --config $EV
 node $H/markers.mjs remove <repo-root> --config $EV
-# 4. 測定（probeが合格した場合だけ）。停止の条件は../EVAL_PLAN.md
+# 4. 測定（probeが合格した場合だけ）。停止の条件は../EVAL_PLAN.mdとdecision-criteria.md
+#    4a. 最初の1巡（rep 1の12試行：A-p1-1 K-p1-1 T-p1-1 KT-p1-1 A-p2-1 … KT-p3-1）を順に1件ずつ（run-trial.mjsが順序を照合する）
+CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" ASC_EVAL_ALLOW_PAID=1 node $H/run-trial.mjs $RUNS <C> <case> 1 --fixture $ROOT/fixtures/fixture-<C>-<F> --ledger $LEDGER --run --config $EV
+#    4b. 停止の条件2（終了code 1なら残りを始めずに止める）
+node $S2/aggregate.mjs estimate --config $EV --ledger $LEDGER
+#    4c. 残り（rep 2〜5）
 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" ASC_EVAL_ALLOW_PAID=1 node $H/run-all.mjs planned $RUNS --fixtures $ROOT/fixtures --ledger $LEDGER --run --config $EV
 # 5. 公開する記録と判定
 node $H/collect.mjs $RUNS $EV/results --ledger $LEDGER --config $EV
@@ -62,10 +67,11 @@ node $S2/aggregate.mjs summarize --config $EV --runs $EV/results/runs.json --lay
 
 20項目すべて合格（`dry2`）。fixture 12個（A・K：P1〜P3、T・KT：P1T〜P3T）、計画36試行とprobe 4、計画の費用17.4 USD、見込み12.52 USD、停止の線22 USD、最後の試行の余裕3.55 USD。最初のdry run（`dry`）は`conditionCount`の1項目だけが不合格だった（`rule.mode levels`は1・2条件だけ）ので、共通の仕組みの`conditionCountProblems`・`levelsVerdict`を4条件（水準がすべて`report`、部分集合なし）に広げ、`subsets.physics`を外した。
 
-dry runの写しのworktree（試行の前に作るものと同じ手順）で確かめたこと（モデルなし、harnessのNode 20.12.2、通信なし）：T・KTの写しには`node_modules/matter-js`（P1T・P3T）・`node_modules/@dimforge`（P2T）があり、A・Kの写しには`node_modules`が無い。P1Tのworktreeで`import Matter from 'matter-js'`が動き（`Bodies.circle(0, 0, 10)`の頂点10個）、名前付きの`import {Engine} from 'matter-js'`は`SyntaxError`で失敗する。P2Tのworktreeで`RAPIER.init()`と`new RAPIER.World`が動く（`version()` 0.21.0）。
+dry runの写しのworktree（試行の前に作るものと同じ手順）で確かめたこと（モデルなし、harnessのNode 20.12.2、通信なし）：T・KTの写しには`node_modules/matter-js`（P1T・P3T）・`node_modules/@dimforge`（P2T）があり、A・Kの写しには`node_modules`が無い。P1Tのworktreeで`import Matter from 'matter-js'`が動き（`Bodies.circle(0, 0, 10)`の頂点10個）、名前付きの`import {Engine} from 'matter-js'`は`SyntaxError`で失敗する。P2Tのworktreeで`RAPIER.init()`と`new RAPIER.World`が動く（`version()` 0.21.0）。Kの案内：K・KTの写しのworktreeには`.agent-skill-chain/skills/asc/references/specified-values.md`と、それを指す入口の段落（`.agent-skill-chain/managed-runtime/skills/asc/SKILL.md`）があり、A・Tの写しには無い（独立レビューr1のL2）。sandboxの中での依存の読込みは確かめていない（T・KTのprobeの後と最初の試行で見る）。
 
 ## 限界
 
 - 段1の設定のREADMEの「限界」はそのまま残る。
+- `runs.json`・`trials.json`の`fixture`は、T・KTの試行でもケースのfixture（P1〜P3）を示す（共通の仕組みの採点はケースの`fixture`を使う）。T・KTの試行が実際に使ったprojectはP1T〜P3Tである（導入の記録`installFixture`と`aggregate.mjs`の`libraryPlaced`）。
 - Tの依存は試行のprojectにあるが、層1は試行の`node_modules`を写さず、imageの依存で判定する（同じbyte）。
 - harnessのnode（試行の`bin/node`、`copyNode`）は層1のimageのNode（22.12.0）と版が違い得る。Tの試行で動いた成果物が層1で動かない場合は、成果物の判定は層1のまま変えず、記録する。
