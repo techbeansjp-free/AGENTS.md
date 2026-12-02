@@ -131,6 +131,12 @@ D4（観測3）はA11〜A15と同じ判定なので件数に数えない。候�
 | K10 | PR本文の必須記録の有無（D10） | CI | PR本文 → 節の有無 | 節が無ければ失敗 | 記録漏れの防止。中身はレビュー | #1969 |
 | K11 | compose project名の重複（A32） | 配布CLI（`docker-cleanup-plan`の付属等） | 予定の名前 → 重複の有無 | 一覧を読めなければ重複なしとしない | 小 | なし |
 
+## K2の実装
+
+K2は`scripts/project-state-check.mjs`（開発運用のscript。npm配布の外）で実装した。判定の種類・errorとwarningの区別・使い方は[docs/PROJECT_MANAGEMENT.md「状態の照合」](../../PROJECT_MANAGEMENT.md#状態の照合)が正本である。上の表のK2の判定に、開いているIssueが`Done`（D2の逆向き）と、`In progress`で開いているPR・関連付けたbranch・worktreeの手掛かりが無いもの（warning）を加えた。依存の無い`Backlog`はwarning（`Ready`の候補）にとどめ、判断者等の待ちと並び順は推論のまま残す。
+
+実repoでの実行（2026-12-02 11時台（JST）、main `489e50212`の上の作業tree、`--issue 2003 --text`）：Issue 302件（Done 292、In progress 3、Ready 3、Backlog 4）、error 0件、warning 7件、解決できない参照 0件、終了値0。観測2の#1933は実行の時点で`Done`だった。warningは、`readyCandidate`が#1963・#1980、`dependencyTextDiffers`（本文の依存の節が挙げる開いたIssueがblocked byに無い）が#2003・#2013・#1973・#1964・#1991の5件。食い違いの是正はこの実装の範囲外とした。
+
 ## 毎回読む部分の増加（完了の基準1）
 
 `skills/asc/SKILL.md`は34981 byteから35459 byteへ、478 byte増えた（「進め方の原則」の1に足した2文）。`ASC-DOGFOOD-EVALUATION-RECORD-001`の上限は、この変更について**500 byte**と決めた。理由：#2003の完了の基準1が求める3つの要素（観測できる判定は機械で決める、推論は機械で決められない部分に使う、失敗・設定欠落・空を成功とみなさない）を1〜2文で書く最小の長さで、例示（状態・依存・版・HEAD・CI結果・定型の照合）と推論を使う部分の例示を除くと要素の境界が読み手に伝わらないため。詳細（既存の判定を先に使う、意味的な判断と許可の条件を置き換え・弱めない、無いときの扱い）は条件付きで読む`references/implementation.md`の節「機械で決める判定」に置いた。`skills/asc/SKILL.md`全体の上限を検査するtestは無く、その上限の値はK5としてownerの判断に回す。
