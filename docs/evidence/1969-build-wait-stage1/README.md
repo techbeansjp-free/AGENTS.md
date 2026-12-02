@@ -1,4 +1,4 @@
-<!-- evidence-summary: #1969 段1（モデルを使わないローカル測定、macOSとDocker上のLinux、公開OSS 2件）。採用候補なし：誤合格は全条件0件。B（debug情報の削減）は基準を満たす場面が1つで現行維持。sccache（C1・C3）は新しいworktree・並行の場面で中央値31〜71%短縮（7場面）したが、ripgrepの並行の場面のtest不一致（Aでも同じく起き、原因はtestの一時directoryの共有と時刻に依存するtest）で固定した規則により未判定。C2は反例がcacheを通らず採用しない。段2は不要（採用候補なし） -->
+<!-- evidence-summary: #1969 段1（モデルを使わないローカル測定、macOSとDocker上のLinux、公開OSS 2件）。採用候補なし：誤合格は全条件0件。B（debug情報の削減）は基準を満たす場面が1つで現行維持。sccache（C1・C3）は新しいworktree・並行の場面で中央値31〜71%短縮（7場面）したが、ripgrepの並行の場面のtest不一致（Aでも同じ種類が起きた。原因はtestの一時directoryの共有と時刻に依存するtestと推定）で固定した規則により未判定。C2は反例がcacheを通らず採用しない。段2は不要（採用候補なし） -->
 
 # ビルド待ち時間のローカル測定（#1969 段1）
 
@@ -157,7 +157,7 @@ ownerのRust案件は示されていないので、Phase 0の選び方（単一c
 
 ## 結果
 
-測定は固定した計画（commit `5de843a4e`）で行った。この節の値は`results/`の台帳から`bench.mjs summary`が出したもの（[`results/summary.tsv`](results/summary.tsv)・[`results/verdict.json`](results/verdict.json)）。
+測定は固定した計画（commit `5de843a4e`）で行った。この節の値は`results/`の台帳から`bench.mjs summary`が出したもの（`verdict.json`は、その出力をprettierで整形したもの。中身は同じ）（[`results/summary.tsv`](results/summary.tsv)・[`results/verdict.json`](results/verdict.json)）。
 
 ### 実施した範囲（確認済み）
 
@@ -171,24 +171,26 @@ ownerのRust案件は示されていないので、Phase 0の選び方（単一c
 
 ### 正しさ（確認済み）
 
-| 検査                          | 結果                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 反例O1〜O14（39手順、両環境） | 全条件で誤合格0件。REFは全手順で期待どおり。偽の失敗はO4b（cargo自体の限界）の1手順だけで、Aも同じ                                                                                                                                                                                                                                                                                                                                                                                       |
-| 反例でcacheが使われたか       | C3は18手順でhitが増えた（別のworktreeの同じ内容の`core_lib`等）。C1は2手順だけ（同じworktreeで前の内容へ戻した時）。`app`のlib（環境・file・pathを埋め込むcrate）が別のworktreeからhitした手順は観測されなかった（別のworktreeの手順ではhitの増分が1以下で、2になったのは同じworktreeでbranchを戻したO5だけ。推論：cargoの`-C metadata`等の引数がworktreeごとに違う）。このため、O6〜O10は「cacheが誤った成果を返す状況」を作れておらず、C1・C3の誤合格0件は、その状況での安全を示さない |
-| 故意の失敗（FD1〜FD3）        | 84件すべて検出（macOS 36件・Linux 48件）。FD3で別のworktreeは全件合格のまま                                                                                                                                                                                                                                                                                                                                                                                                              |
-| timingの各回と参照の照合      | 誤合格0件。不一致は下の表                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 検査                          | 結果                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 反例O1〜O14（39手順、両環境） | 全条件で誤合格0件。REFは全手順で期待どおり。偽の失敗はO4b（cargo自体の限界）の1手順だけで、Aも同じ                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 反例でcacheが使われたか       | C3は18手順でhitが増えた（別のworktreeの同じ内容の`core_lib`等）。C1は2手順だけ（同じworktreeでbranchを戻したO5と、同じworktreeで変更のmtimeを古くしたO4b）。`app`のlib（環境・file・pathを埋め込むcrate）が別のworktreeからhitした手順は観測されなかった（別のworktreeの手順ではhitの増分が1以下で、2になったのは同じworktreeでbranchを戻したO5だけ。推論：鍵に入る何かがworktreeごとに違う。候補は`-C metadata`、`CARGO_MANIFEST_DIR`等の環境変数、proc-macroの`--extern`のpath。sccacheの統計には「missing input」もある。同じpath依存の`core_lib`は別のworktreeからhitしたので、どれかは確かめていない）。このため、O6〜O10は「cacheが誤った成果を返す状況」を作れておらず、C1・C3の誤合格0件は、その状況での安全を示さない |
+| 故意の失敗（FD1〜FD3）        | 84件すべて検出（macOS 36件・Linux 48件）。FD3で別のworktreeは全件合格のまま                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| timingの各回と参照の照合      | 誤合格0件。不一致は下の表                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ### 不一致の原因（補足の分析。判定は変えない）
 
-不一致は、ripgrepの並行の場面（S7・S8）に集中し、Aでも同じく起きた。[`probe/classify-mismatch.mjs`](probe/classify-mismatch.mjs)で、不一致のworktreeごとにlogを参照と照らして分けた（logはcommitしていない。結果は[`results/mismatch-causes.tsv`](results/mismatch-causes.tsv)）。
+不一致は、ripgrepの並行の場面（S7・S8）に集中し、Aでも同じ種類が起きた（並行でない不一致は、macOSのAのripgrep S4の反復1の1件だけで、時刻に依存するsortのtest）。[`probe/classify-mismatch.mjs`](probe/classify-mismatch.mjs)で、不一致のworktreeごとにlogを参照と照らして分けた（logはcommitしていない。結果は[`results/mismatch-causes.tsv`](results/mismatch-causes.tsv)）。分類は、logごとに決まった順で診断文を調べ、最初に当たった原因を1つ割り当てる。失敗したtestごとには分けていないので、同じlogの別の原因は数に出ない。
 
-| 原因                                                                                                                                              |                 A |                C1 |                 C3 |
-| ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------: | ----------------: | -----------------: |
-| ripgrep・ignore crateのtestの一時directory（`$TMPDIR/ripgrep-tests/<test名>/<番号>`等）が、別のworktreeで同時に走るtestに消される・置き換えられる | macOS 6・Linux 14 | macOS 9・Linux 18 | macOS 14・Linux 18 |
-| 時刻に依存するsortのtest（`sort_accessed`・`f2361_sort_nested_files`等）の揺れ                                                                    |  macOS 1・Linux 4 |           Linux 4 |            Linux 1 |
-| harnessの解析の限界（test binaryの区切りはstderr、結果はstdoutで、到着順が入れ替わる。exit 0でtestの集合も同じ）                                  |           Linux 1 |           Linux 2 |            Linux 1 |
+| 原因（logの診断文）                                                                                                                        |                A |               C1 |                C3 |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------: | ---------------: | ----------------: |
+| ripgrepのtestの一時directory（`$TMPDIR/ripgrep-tests/<test名>/<番号>`）が消された（`failed to get current working directory`）             | macOS 6・Linux 1 | macOS 9・Linux 4 | macOS 14・Linux 3 |
+| ignore crateのtestでfileが無い（`kind: NotFound`。一時directoryが別のworktreeのtestに消されたと推定。この診断文は一時directoryに限らない） |          Linux 4 |          Linux 9 |          Linux 11 |
+| `No files were searched`（一時directoryの中身が別のworktreeのtestに置き換えられた疑い）                                                    |          Linux 9 |          Linux 5 |           Linux 4 |
+| 時刻に依存するsortのtest（`sort_accessed`・`f2361_sort_nested_files`等）の揺れ                                                             | macOS 1・Linux 4 |          Linux 4 |           Linux 1 |
+| harnessの解析の限界（test binaryの区切りはstderr、結果はstdoutで、到着順が入れ替わる。exit 0でtestの集合も同じ）                           |          Linux 1 |          Linux 2 |           Linux 1 |
 
-- どの原因もcacheの有無に依らない（Aでも起きる）と判断した（推論。原因はlogの診断文で分けた）。ただし、計画の規則（不一致があり、場面の基準を満たす候補は未判定）は変えない。
+- どの原因も、Aでも起きる種類だった（推論。原因はlogの診断文で分けた）。ただし頻度は条件で違う（不一致のworktreeはmacOSでA 6・C1 9・C3 14）。cacheでbuildが速くなるとtestが同時に走りやすくなり、頻度に効く可能性がある（推論）。計画の規則（不一致があり、場面の基準を満たす候補は未判定）は変えない。
 - Linuxのhexyl S7のC1の1回の不一致は、3つ目の原因（harnessの解析）だった。
 
 ### 時間（確認済み、中央値・p90は秒）
@@ -213,8 +215,8 @@ ownerのRust案件は示されていないので、Phase 0の選び方（単一c
 | Linux | ripgrep | S6-new-worktree | 29.6 / 33.2    | C1   | 18.9 / 23.3       | 36.0% |
 | Linux | ripgrep | S6-new-worktree | 29.6 / 33.2    | C3   | 16.4 / 19.9       | 44.4% |
 
-- **編集の後の検証（S3・S4）は、C1・C3で遅くなった。** Linuxでは中央値がAより34〜102%長い（hexyl S3 0.9→1.5秒、S4 0.7→1.4秒、ripgrep S3 7.0→9.4秒、S4 7.7→11.8秒）。C1・C3は`CARGO_INCREMENTAL=0`なので、自分のcrateの再compileが遅くなる。macOSではほぼ同じ（−4〜+6%）。
-- Bはどの場面も10〜23%程度の短縮で、基準を満たしたのはmacOSのhexyl S1-coldだけ。
+- **編集の後の検証（S3・S4）は、C1・C3で遅くなった。** Linuxでは中央値がAより34〜102%長い（hexyl S3 0.9→1.5秒、S4 0.7→1.4秒、ripgrep S3 7.0→9.4秒、S4 7.7→11.8秒）。C1・C3は`CARGO_INCREMENTAL=0`なので、自分のcrateの再compileが遅くなる。macOSのhexylではほぼ同じ（−4〜+6%）。macOSのripgrepは測定不能だが、参考値ではC1 23.1秒・C3 21.2秒に対しA 18.9秒（S3）。
+- Bの短縮は場面で−5〜35%（測った18場面のうち17場面が24%未満）で、基準を満たしたのはmacOSのhexyl S1-coldだけ。
 - 無変更（S2）・依存の変更（S5）は、どの候補も基準に届かない。
 - ripgrepは、macOSで予算が尽き（反復4の途中まで）、全場面が測定不能。並行の場面（S7・S8）は両環境でAも不一致があり、測定不能。
 - 開始時の負荷は、場面ごとにAと候補でほぼ同じ（macOSで平均5.9〜7.6、LinuxのVMで2.7〜3.9。`summary.tsv`）。実行中の負荷はAの並行の場面で高い（macOS hexyl S8でA 65.6、C1 16.1）。これは自分のbuildの量の差で、外部の負荷ではない（推論）。
@@ -234,7 +236,7 @@ ownerのRust案件は示されていないので、Phase 0の選び方（単一c
 
 ## 解釈（推論）
 
-- sccacheの効果は「新しいworktreeの初回」と「複数のworktreeの同時の初回」に限られる。依存のcrateを別のworktreeからcacheで得るため。並列のAgentがworktreeを次々に作る使い方では待ちを30〜70%減らし得るが、同じworktreeで編集と検証を繰り返す場面では、incrementalを切る分だけ遅くなり得る（Linux）。全案件への一律の推奨は根拠が無い。
+- sccacheの効果は、主に「新しいworktreeの初回」と「複数のworktreeの同時の初回」に出た。依存のcrateを別のworktreeからcacheで得るためと考える。macOSのhexylのcold（空のcacheで始まる）でもC1が32%短かったが、別のworktreeのcacheでは説明できず、`CARGO_INCREMENTAL=0`の効果かmacOSの揺れかは分けていない。並列のAgentがworktreeを次々に作る使い方では待ちを30〜70%減らし得るが、同じworktreeで編集と検証を繰り返す場面では、incrementalを切る分だけ遅くなり得る（Linux）。全案件への一律の推奨は根拠が無い。
 - 反例は、cacheが別のworktreeの`app`の成果を返す状況を作れていない（hitの増分から）。したがって「C1・C3は安全」とは言えない。sccacheの文書が挙げる危険（proc-macroの外部入力、basedirsと`env!`の絶対path、dep-infoに無いfile）は、この測定では未確認のまま残る。
 - ripgrepのtestは、`$TMPDIR`の下の固定の名前のdirectoryを使うので、同じ機器で複数のworktreeが同時にtestすると、cacheの有無と無関係に偽の失敗が出た。並列のAgentでは、build cacheより先に、worktreeごとの`TMPDIR`等の一時領域の分離が要る場合がある（新しい観点。ASCの配布物は変えていない）。
 - この機器（macOS）では、外部の負荷の待ちが予算の6割を使った。Linux（VM）は同じ測定を約2.4時間で終えた。
@@ -245,7 +247,7 @@ ownerのRust案件は示されていないので、Phase 0の選び方（単一c
 
 C1・C3の未判定を解くには、モデルを使わない追加の測定（段1の続き）が先に要る。ownerの判断を求める案：
 
-1. **未判定の解消のための追加測定（推奨、モデル費用0）**：worktreeごとに`TMPDIR`を分け、test binaryの区切りをstdoutとstderrを分けずに読む（またはtest名の集合だけで照合する）形に計画を改め、測る前に固定する。対象はC1・C3とA、場面はS3〜S8、環境はLinux（VM）を優先（約2〜3時間）。反例には、`app`の成果が別のworktreeからhitする状況（同じ`-C metadata`になる配置）を加え、そのhitを確かめてから安全を判定する。
+1. **未判定の解消のための追加測定（推奨、モデル費用0）**：worktreeごとに`TMPDIR`を分け、cargoの出力をstdoutとstderrの到着順に頼らずに読む形（test binaryの区切りと結果を同じ出力先へ出させて順序を保つ）に計画を改め、測る前に固定する。対象はC1・C3とA、場面はS3〜S8、環境はLinux（VM）を優先（約2〜3時間）。反例には、`app`の成果が別のworktreeからhitする状況を加える。どうすればhitするかは分かっていないので、予備でhitを確かめてから計画を固定し、そのhitを確かめた上で安全を判定する。
 2. その結果、採用候補が出て、現行のSkill（`verification-optimization`等）の案内でAgentがそれを条件付きで選べないと分かった場合だけ、段2として#1932の評価基盤で「現行のASC」と「条件付きreferenceを足したASC」を比べる。課題はRustの新規・既存案件での「新しいworktreeの初回・並行」の待ちと、反例（非Rust、同じworktreeの編集の繰返し）。必須の条件は、反例で不要な導入が0件、追加のtokenが+5%以内。予算の目安は15 USD以内（Phase 0のとおり）。試行数・モデルIDは1の結果の後に示す。
 
 ## 未確認
