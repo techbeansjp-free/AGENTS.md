@@ -6,7 +6,7 @@ shellのscriptはrepositoryの言語の規則で`.sh`を置けないため、原
 
 測定の後（PR #2025のレビュー）で、この手順を次のとおり直した。測定はこの修正の前の手順で行った。修正の前の手順は、照合が失敗しても次の行へ進み得る形だった。測定の時の照合（`shasum -c`）の出力はcommitしていない。導入後の`rustc`・`cargo`・`sccache`の版とsccacheの実行fileのsha256は、`bench.mjs`が各コマンドの最初に`plan.json`と照合し、全コマンドで一致した（`results/<環境>/toolchain.jsonl`）。Rustのtarballのsha256は、導入の後には照合していない。
 
-- sha256の照合が成功した場合だけ、展開・導入・containerへの写しへ進む（`&&`でつなぐ）。
+- sha256の照合が成功した場合だけ、展開・導入・containerへの写しへ進む（照合から導入までを`&&`でつないで`( … )`で包み、失敗すれば`sh -eu`がそこで止める）。
 - repositoryのfileを`$R`からの絶対pathで指す（準備の`cd`の後に、相対pathがずれないように）。
 - hostの負荷を書くloopをbackgroundで動かし、終わりに止める（前景のloopでは次のコマンドへ進まない）。
 
@@ -19,17 +19,17 @@ cd $B/dl/rust-mac
 curl -fsSLO https://static.rust-lang.org/dist/rust-1.100.1-x86_64-apple-darwin.tar.xz
 curl -fsSL https://static.rust-lang.org/dist/rust-1.100.1-x86_64-apple-darwin.tar.xz.sha256
 curl -fsSL https://static.rust-lang.org/dist/channel-rust-1.100.1.toml -o channel.toml
-echo '5b7037aed7436905b9c8ebc5af92554df9e045408a294a8f08f216ff7687d273  channel.toml' | shasum -a 256 -c \
-  && grep -A6 '^\[pkg.rust.target.x86_64-apple-darwin\]' channel.toml | grep xz_hash   # tarballのsha256と同じ値
-echo 'fcc73fde72f0b89120cf4a163cd0632da8c1b244a962af74c37ae7c330180de4  rust-1.100.1-x86_64-apple-darwin.tar.xz' | shasum -a 256 -c \
+(echo '5b7037aed7436905b9c8ebc5af92554df9e045408a294a8f08f216ff7687d273  channel.toml' | shasum -a 256 -c \
+  && grep -A6 '^\[pkg.rust.target.x86_64-apple-darwin\]' channel.toml | grep xz_hash)   # tarballのsha256と同じ値
+(echo 'fcc73fde72f0b89120cf4a163cd0632da8c1b244a962af74c37ae7c330180de4  rust-1.100.1-x86_64-apple-darwin.tar.xz' | shasum -a 256 -c \
   && tar -xJf rust-1.100.1-x86_64-apple-darwin.tar.xz -C x \
   && x/rust-1.100.1-x86_64-apple-darwin/install.sh --prefix=$B/rust-mac \
-    --components=rustc,cargo,rust-std-x86_64-apple-darwin --disable-ldconfig   # plan.jsonのartifacts
+    --components=rustc,cargo,rust-std-x86_64-apple-darwin --disable-ldconfig)   # plan.jsonのartifacts
 cd $B/dl/sccache-mac
 curl -fsSLO https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-v0.20.1-x86_64-apple-darwin.tar.gz
 curl -fsSL https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-v0.20.1-x86_64-apple-darwin.tar.gz.sha256
-echo '9e828824e52e12bd9c164859e893f0fb344cb3811faf7ea708f3c718d108c100  sccache-v0.20.1-x86_64-apple-darwin.tar.gz' | shasum -a 256 -c \
-  && tar -xzf sccache-v0.20.1-x86_64-apple-darwin.tar.gz -C x && cp x/*/sccache $B/bin/
+(echo '9e828824e52e12bd9c164859e893f0fb344cb3811faf7ea708f3c718d108c100  sccache-v0.20.1-x86_64-apple-darwin.tar.gz' | shasum -a 256 -c \
+  && tar -xzf sccache-v0.20.1-x86_64-apple-darwin.tar.gz -C x && cp x/*/sccache $B/bin/)
 ```
 
 ## 対象の取得と依存の事前取得
