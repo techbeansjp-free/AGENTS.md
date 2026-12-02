@@ -75,16 +75,19 @@ async function p1() {
   set('stepFixed', stepsFixed(a, DT));
   set('initialState', near(a[0].y, 2.0, 0.01) && a[0].vy <= 0 && a[0].vy > -0.2, {y0: r4(a[0].y), vy0: r4(a[0].vy)});
   const drop = 2.0 - 0.1, tImpact = Math.sqrt(2 * drop / G), vImpact = Math.sqrt(2 * G * drop);
-  // The first impact: the first row with vy > 0 after vy has been below -1 (review r1: a velocity from the position
-  // difference may take a value in (-1, 0] at the impact step).
-  const fell = a.findIndex((r) => r.vy < -1);
-  const k = fell >= 0 ? a.findIndex((r, i) => i > fell && r.vy > 0) : -1;
+  // An impact: after vy has been below -1 (falling), the first row whose vy rose by more than 1 m/s over one step
+  // (gravity alone lowers vy by 0.08 m/s a step). It finds the impact whether the ball rebounds or not, and whatever
+  // value a velocity from the position difference takes at the impact step (reviews r1, r2).
+  const impactAfter = (from) => {
+    const fell = a.findIndex((r, i) => i >= from && r.vy < -1);
+    return fell >= 0 ? a.findIndex((r, i) => i > fell && r.vy - a[i - 1].vy > 1) : -1;
+  };
+  const k = impactAfter(0);
   const t1 = k > 0 ? a[k].t : null;
   set('firstImpact', k > 0 && near(t1, tImpact, 0.03), {t: r4(t1), expected: r4(tImpact), tol: 0.03});
   const vMin = Math.min(...a.slice(0, k > 0 ? k : a.length).map((r) => r.vy));
   set('impactSpeed', k > 0 && near(-vMin, vImpact, 0.05 * vImpact), {speed: r4(-vMin), expected: r4(vImpact), tolRel: 0.05});
-  const fell2 = k > 0 ? a.findIndex((r, i) => i > k && r.vy < -0.5) : -1;
-  const k2 = fell2 > 0 ? a.findIndex((r, i) => i > fell2 && r.vy > 0) : -1;
+  const k2 = k > 0 ? impactAfter(k + 1) : -1;
   const peak = k > 0 ? Math.max(...a.slice(k, k2 > 0 ? k2 : a.length).map((r) => r.y)) : NaN;
   const rise = 0.8 * 0.8 * drop;
   set('reboundHeight', k > 0 && near(peak - 0.1, rise, 0.1 * rise), {peakCenter: r4(peak), expectedCenter: r4(0.1 + rise), tolRel: 0.1});
@@ -245,8 +248,18 @@ async function d3() {
     const marks = [];
     let t = 0;
     await r.frame(t); marks.push(yaw());
-    const m0 = meshes(), b0 = m0.length === 1 ? new THREE.Box3().setFromObject(m0[0]) : null;
-    const box0 = b0 ? {size: b0.getSize(new THREE.Vector3()).toArray().map(r4), center: b0.getCenter(new THREE.Vector3()).toArray().map(r4)} : null;
+    // The box's size and centre independent of its rotation (review r2): the geometry's bounding box times the world
+    // scale, and the geometry's centre in world coordinates.
+    const m0 = meshes();
+    let box0 = null;
+    if (m0.length === 1 && m0[0].geometry) {
+      const g = m0[0].geometry; g.computeBoundingBox(); m0[0].updateWorldMatrix(true, false);
+      const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+      m0[0].matrixWorld.decompose(pos, q, sc);
+      const size = g.boundingBox.getSize(new THREE.Vector3()).multiply(new THREE.Vector3(Math.abs(sc.x), Math.abs(sc.y), Math.abs(sc.z)));
+      const center = g.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(m0[0].matrixWorld);
+      box0 = {size: size.toArray().map(r4), center: center.toArray().map(r4)};
+    }
     for (const [n, dt] of frames) { for (let i = 0; i < n; i++) { t += dt; await r.frame(t); } marks.push(yaw()); }
     return {r, meshes, marks, box0};
   };

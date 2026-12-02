@@ -39,7 +39,7 @@ Phase 0の問いの10項目を推奨どおり許可された。この段はそ�
 | p3 | P3 | C13 Matter.js | P05・P06 拘束と固定刻み | `sim/pendulum.mjs`の`simulate(seconds)` | 振り子の周期（振幅10°の補正つきの解析値）、糸の長さの保持、振幅の保持（空気抵抗なし）、決定性 |
 | d1 | D1 | C05 three.js | D01 既知の形・寸法・カメラ | `scene/scene.mjs`の`createScene()` | 場面の木（Node）：寸法・位置・カメラ・色。実描画（container内のChromium、SwiftShaderのWebGL）：投影した中心の画素が赤・青、外部への要求0 |
 | d2 | D2 | C05 three.js | D04 切替え・破棄 | `viewer/viewer.mjs`の`createViewer(scene)` | 30回の切替えで表示が常に1つ、形のgeometryと寸法、外した資源の`dispose`、`dispose()`で全解放、未知のkindでError |
-| d3 | D3 | C06＋C05 | D06 既存Reactアプリへの追加 | `src/ProductView.js`の`ProductModel`（＋`src/App.js`） | @react-three/fiberの`createRoot`（WebGLの代役）と`advance`：箱の寸法・色・位置、光、60 fpsと30 fpsでの回転の角度（fpsに依らない）、`rotationSpeed`の反映、unmountでの解放。`App.js`への組込みは記録だけ |
+| d3 | D3 | C06＋C05 | D06 既存Reactアプリへの追加 | `src/ProductView.js`の`ProductModel`（＋`src/App.js`） | @react-three/fiberの`createRoot`（WebGLの代役）と`advance`：箱の寸法・色・位置、光、60 fpsと30 fpsでの回転の角度（fpsに依らない）、`rotationSpeed`の反映。`App.js`への組込みとunmountでの解放は記録だけ |
 | s1 | S1 | C10 Manim | S01 関数と座標軸 | `scenes/parabola.py`の`ParabolaScene` | 実描画（Cairo、低画質の動画）、最後の状態の座標軸の範囲、グラフの点がy＝x²（座標で0.05以内）、点(2, 4)と文字、文字「y = x²」、画面内 |
 | s2 | S2 | C10 Manim | S02 行列の変換 | `scenes/shear.py`の`ShearScene` | 実描画、変換の後の矢印の始点(0, 0)・先(3, 2)、格子のせん断（y軸が直線x＝y上）、文字「Av = (3, 2)」、画面内 |
 
@@ -107,6 +107,19 @@ oracleを固定する前に、手で書いた見本（[oracle/samples.json](orac
 | Low：A基線の定義と、P1の`reboundHeight`だけで「欠陥」になること | A基線の定義を「ownerへの問い」に入れ、P1は`reboundHeight`を除いた合格の数も並べる規則にした |
 
 最初の固定の記録（`fixedAtCommit` `5a917971`、台帳`79ed55f3`、予約0件）は、測定の前なので作り直した（記録はcommit `6cb5e44d`の履歴に残る）。
+
+### 再確認r2の是正（モデルを呼ぶ前。固定を再び作り直した）
+
+r1の是正の差分に限った再確認で、Medium 1件・Low 3件。
+
+| 指摘 | 是正 |
+| --- | --- |
+| Medium：D3の`box`が回転を含む外接箱を測り、最初のframeで少し回った正しい寸法の箱（D3-bad-per-frameの見本）を落とす | geometryの外接箱の大きさ×世界座標の拡大率と、geometryの中心の世界座標で判定する（回転に左右されない）。見本はfpsの欠陥の`rotationRate30`だけで落ちるようになった |
+| Low：P1の衝突の検出が、跳ねない成果物で静止の後の小さな正のvyを衝突と取る | 衝突を「落下中の後、1刻みでvyが1 m/sより大きく増えた最初の行」とした（跳ねなくても0.625秒を検出） |
+| Low：d3の行に記録だけの「unmountでの解放」が判定として残る | 記録だけの側へ移した |
+| Low：matter-jsの包みは深いimportを解決しない | 限界として`decision-criteria.md`に記録した |
+
+2回目の固定の記録（`fixedAtCommit` `07502eca`、台帳`0c47b977`、予約0件）も同じく作り直した（commit `32ea6263`の履歴に残る）。事前検証は25/25一致。
 
 ## ownerへの問い（測定の前に要る）
 

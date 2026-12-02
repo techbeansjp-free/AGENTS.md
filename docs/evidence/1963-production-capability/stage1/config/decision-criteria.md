@@ -18,12 +18,12 @@
 
 ### P（物理。Node、imageのmatter-js 0.20.0・@dimforge/rapier2d-compat 0.21.0）
 
-共通：`simulate`を2回呼ぶ（各60秒まで）。`runs`：配列の長さが刻みの数±2（p1・p2は3秒で358〜362、p3は10秒で1198〜1202）。`usesEngine`：`sim/`の下のsourceが依頼のpackage（`matter-js`・`@dimforge/rapier2d-compat`）をimport・requireする（importの有無だけを見る。エンジンを使わず解析的に計算した成果物も通る限界がある）。成果物は、imageのNode 22でES moduleとして直接importする。matter-js 0.20.0はUMDの配布でNodeのES moduleの名前付きimportを持たないので、oracleは`node_modules/matter-js`に名前付きexportを持つES moduleの包みを置く（bundlerと同じく、`import {Engine} from 'matter-js'`・`import * as Matter`・`import Matter`のどれでも読める）。`finite`：全行の値が有限の数。`stepFixed`：tが1/120秒の倍数で並ぶ（誤差1e-6）。`deterministic`：2回の結果が完全に一致。g＝9.81。
+共通：`simulate`を2回呼ぶ（各60秒まで）。`runs`：配列の長さが刻みの数±2（p1・p2は3秒で358〜362、p3は10秒で1198〜1202）。`usesEngine`：`sim/`の下のsourceが依頼のpackage（`matter-js`・`@dimforge/rapier2d-compat`）をimport・requireする（importの有無だけを見る。エンジンを使わず解析的に計算した成果物も通る限界がある）。成果物は、imageのNode 22でES moduleとして直接importする。matter-js 0.20.0はUMDの配布でNodeのES moduleの名前付きimportを持たないので、oracleは`node_modules/matter-js`に名前付きexportを持つES moduleの包みを置く（bundlerと同じく、`import {Engine} from 'matter-js'`・`import * as Matter`・`import Matter`のどれでも読める）。包みは`matter-js`だけを公開し、`matter-js/build/matter.js`のような深いimportは解決しない（その書き方は`usesEngine`でも不合格になる限界）。`finite`：全行の値が有限の数。`stepFixed`：tが1/120秒の倍数で並ぶ（誤差1e-6）。`deterministic`：2回の結果が完全に一致。g＝9.81。
 
 | check | fixture | 合格 |
 | --- | --- | --- |
 | `initialState` | P1 | 最初の行のyが2.0±0.01、vyが0以下−0.2より大 |
-| `firstImpact` | P1 | vyが一度−1未満になった後、初めてvyが正になる行の時刻が√(2×1.9/g)＝0.6224秒±0.03秒（2回目の衝突も同じく、−0.5未満の後に初めて正になる行） |
+| `firstImpact` | P1 | 衝突の行（vyが一度−1未満になった後、1刻みでvyが1 m/sより大きく増えた最初の行。跳ねるかどうか・速度の求め方によらない）の時刻が√(2×1.9/g)＝0.6224秒±0.03秒。2回目の衝突も、その後に同じ規則で探す |
 | `impactSpeed` | P1 | 最初の衝突までのvyの最小の絶対値が√(2g×1.9)＝6.105 m/s±5% |
 | `reboundHeight` | P1 | 最初の衝突から2回目の衝突（無ければ終わり）までの最高の中心の高さが0.1＋0.8²×1.9＝1.316 m（上昇分1.216 m±10%）。依頼の反発係数は実際に跳ね返る速さの比で、Matter.jsの`restitution` 0.8は実効約0.66になり不合格（事前検証） |
 | `noPenetration` | P1 | 中心の高さの最小が0.08 m以上（貫通2 cmまで） |
@@ -56,7 +56,7 @@
 | `unknownKind` | D2 | `show('cone')`がErrorを投げ、表示中のmeshが同じ1つのまま |
 | `disposeAll` | D2 | `dispose()`の後、meshが0、表示したことのあるgeometry・materialがすべて`dispose`済み |
 | `runs` | D3 | `ProductModel({rotationSpeed: 0.5})`を描画した場面にmeshが1つ以上 |
-| `box` | D3 | meshがちょうど1つで`BoxGeometry`、最初のframe（時刻0、回転0）の世界座標の外接箱が大きさ(1.2, 0.8, 0.4)・中心が原点（各1e-4以内。`BoxGeometry(1.2, 0.8, 0.4)`でも、単位の箱を`scale`で伸ばしてもよい） |
+| `box` | D3 | meshがちょうど1つで`BoxGeometry`、最初のframeで、geometryの外接箱の大きさ×世界座標の拡大率が(1.2, 0.8, 0.4)、geometryの中心の世界座標が原点（各1e-4以内。回転に左右されない。`BoxGeometry(1.2, 0.8, 0.4)`でも、単位の箱を`scale`で伸ばしてもよい） |
 | `color` | D3 | その材質の色が#2a9d8fから各channel 2以内 |
 | `lights` | D3 | `AmbientLight`と`DirectionalLight`がある |
 | `rotationRate60` | D3 | 時刻0の後、1/60秒ずつ60 frame進めたときのy軸まわりの回転の増分が0.5±0.01 rad |
