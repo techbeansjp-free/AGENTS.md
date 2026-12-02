@@ -44,7 +44,7 @@ function deps(w,log=[]){
   if(route===`repos/${REPO}/branches/main`)return ok({commit:{sha:w.remoteBase}});
   if(route===`repos/${REPO}/releases/latest`)return ok({tag_name:w.tag,published_at:'2026-12-01T00:00:00Z',draft:false,prerelease:false,
    assets:Object.entries(w.assets).map(([name,body])=>({name,size:body.length,digest:w.digest[name]??`sha256:${sha(body)}`}))});
-  if(route===`repos/${REPO}/commits/${w.tag}`)return ok({sha:w.tagCommit});
+  if(route===`repos/${REPO}/commits/refs/tags/${w.tag}`)return ok({sha:w.tagCommit});
   let m=/^repos\/o\/r\/issues\/(\d+)$/.exec(route);if(m)return w.issues[m[1]]?ok(w.issues[m[1]]):missing;
   m=/^repos\/o\/r\/pulls\/(\d+)$/.exec(route);if(m)return w.pulls[m[1]]?ok(w.pulls[m[1]]):missing;
   return missing;
@@ -80,7 +80,9 @@ test('a consistent world passes with every field filled and only read-only gh ca
 
 for(const [label,change,item,pattern] of [
  ['a tarball that differs from SHA256SUMS',w=>{w.assets.SHA256SUMS=Buffer.from(`${'0'.repeat(64)}  agent-skill-chain-0.5.9.tgz\n`);},'release',/differs from SHA256SUMS/],
- ['a download that differs from the digest GitHub reports',w=>{w.download=n=>n.endsWith('.tgz')?Buffer.concat([w.assets[n],Buffer.from('x')]):null;},'release',/bytes but the release lists|differs from the digest/],
+ ['a download that differs from the digest GitHub reports (same size)',w=>{w.digest['agent-skill-chain-0.5.9.tgz']=`sha256:${'0'.repeat(64)}`;},'release',/differs from the digest GitHub reports/],
+ ['a download whose size differs from the release',w=>{w.download=n=>n.endsWith('.tgz')?Buffer.concat([w.assets[n],Buffer.from('x')]):null;},'release',/bytes but the release lists/],
+ ['a tag that could be read as an option',w=>{w.tag='--repo';},'release',/no usable tag/],
  ['an asset without a reported digest',w=>{w.digest['SHA256SUMS']='';},'release',/no sha256 digest for SHA256SUMS/],
  ['SHA256SUMS without the tarball line',w=>{w.assets.SHA256SUMS=Buffer.from(`${'1'.repeat(64)}  other.tgz\n`);},'release',/no line for agent-skill-chain/],
  ['a malformed SHA256SUMS',w=>{w.assets.SHA256SUMS=Buffer.from('not a sum\n');},'release',/malformed line/],
@@ -88,7 +90,7 @@ for(const [label,change,item,pattern] of [
  ['a tarball whose package.json version differs from the tag',w=>{w.assets['agent-skill-chain-0.5.9.tgz']=tgz({'package/package.json':'{"version":"0.5.8"}'});w.assets.SHA256SUMS=Buffer.from(`${sha(w.assets['agent-skill-chain-0.5.9.tgz'])}  agent-skill-chain-0.5.9.tgz\n`);},'release',/carries version 0.5.8/],
  ['a release without SHA256SUMS',w=>{delete w.assets.SHA256SUMS;},'release',/0 assets matching SHA256SUMS/],
  ['an unreadable release response',w=>{w.fail=r=>r.endsWith('releases/latest')?{status:0,stdout:'<html>',stderr:''}:null;},'release',/returned no JSON/],
- ['a failing gh API',w=>{w.fail=r=>r.includes('/commits/')?{status:1,stdout:'',stderr:'HTTP 502'}:null;},'release',/HTTP 502/],
+ ['a failing gh API',w=>{w.fail=r=>r.includes('/commits/')?{status:1,stdout:'',stderr:'HTTP 502\nretry later'}:null;},'release',/HTTP 502/],
  ['a local base behind GitHub',w=>{w.remoteBase='d'.repeat(40);},'base',/fetch origin and run again/],
  ['a missing Host CLI',w=>{delete w.hosts.claude;},'host claude',/ENOENT/],
  ['a Host CLI without a version',w=>{w.hosts.claude='unknown';},'host claude',/--version failed/],
@@ -110,6 +112,12 @@ test('fails on an Issue that does not exist and on a pull request passed as an I
  assert.match(render(r),/\| Issue \| #404 \| （読めない） \|/);
 });
 
+test('fails on an Issue number passed as a PR, and a multi-line reason stays one list item',()=>{
+ const {r}=run((w)=>{w.fail=x=>x.endsWith('pulls/2003')?{status:1,stdout:'',stderr:'gh: Not Found\n(HTTP 404)'}:null;},{issues:[],prs:[2003]});
+ assert.equal(r.passed,false);assert.deepEqual(r.failures.map(x=>x.item),['pr #2003']);
+ const md=render(r);assert.match(md,/- pr #2003：.*Not Found \(HTTP 404\)/);assert.doesNotMatch(md,/\n\(HTTP 404\)/);
+});
+
 test('fails on a missing remote-tracking base and on a remote that is not on GitHub',()=>{
  let {r}=run((w,f)=>f.git('update-ref','-d','refs/remotes/origin/main'));
  assert.equal(r.passed,false);assert.ok(r.failures.some(x=>x.item==='base'),reasons(r));assert.equal(r.base,null);
@@ -124,7 +132,10 @@ test('helpers: SHA256SUMS lines, tar entries and arguments',()=>{
  assert.equal(tarEntry(tgz({'package/a':'1'}),'package/package.json'),null);
  const o=parseArgs(['--issue','1,2','--issue','2','--pr','3','--host','codex','--markdown']);
  assert.deepEqual([o.issues,o.prs,o.hosts,o.markdown],[[1,2],[3],['codex'],true]);
- assert.deepEqual(parseArgs([]).hosts,['claude']);
- for(const bad of [['--issue','x'],['--issue','0'],['--repo','nope'],['--base','a..b'],['--host','a b'],['--zzz'],['--issue']])assert.throws(()=>parseArgs(bad),undefined,bad.join(' '));
+ assert.deepEqual(parseArgs(['--pr','1']).hosts,['claude']);
+ // An empty target: without --issue or --pr the baseline is not pinned (argument error, exit 1).
+ assert.throws(()=>parseArgs([]),/--issue or --pr/);assert.throws(()=>parseArgs(['--host','claude']),/--issue or --pr/);
+ const empty=spawnSync(process.execPath,[script],{encoding:'utf8'});assert.equal(empty.status,1);assert.match(empty.stderr,/--issue or --pr/);
+ for(const bad of [['--issue','x'],['--issue','0'],['--repo','nope'],['--base','a..b'],['--host','a b'],['--zzz'],['--issue'],['--issue','1','--release','-x']])assert.throws(()=>parseArgs(bad),undefined,bad.join(' '));
  const p=spawnSync(process.execPath,[script,'--issue','abc'],{encoding:'utf8'});assert.equal(p.status,1);assert.match(p.stderr,/issue numbers/);
 });

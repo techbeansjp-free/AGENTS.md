@@ -10,7 +10,8 @@
 //   - host: `<host> --version` for each --host (default claude), with node and git.
 //   - issues/prs: state (and for a PR merge commit and head) of each --issue / --pr; a number of the other kind fails.
 // GitHub is read through the read-only gh wrapper of src/merge-check.mjs (GET routes only) and `gh release download`
-// to stdout; nothing is written to disk or GitHub. Anything that cannot be read or does not match is a failure with its
+// to stdout; nothing is written to disk or GitHub (the download only counts in GitHub's download_count of the asset).
+// At least one --issue or --pr is required: the related Issues are part of the baseline. Anything that cannot be read or does not match is a failure with its
 // reason: no field is left empty and reported as passed. No model call.
 //   node docs/evidence/shared-harness/baseline-pin.mjs [--repo-root <path>] [--repo <owner/repo>] [--remote origin]
 //        [--base main] [--release <tag>] [--host <cli>]... [--issue <N>]... [--pr <N>]... [--markdown]
@@ -21,7 +22,7 @@ import {fileURLToPath} from 'node:url';
 import {defaultGhRunner,readOnlyGh} from '../../../src/merge-check.mjs';
 
 export const SCHEMA='asc-baseline-pin/v1';
-const REPO=/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/,SHA=/^[0-9a-f]{40}$/,NAME=/^[A-Za-z0-9._/-]+$/,HOST=/^[A-Za-z0-9._-]+$/;
+const REPO=/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/,TAG=/^[A-Za-z0-9][A-Za-z0-9._-]*$/,SHA=/^[0-9a-f]{40}$/,NAME=/^[A-Za-z0-9._/-]+$/,HOST=/^[A-Za-z0-9._-]+$/;
 const enc=encodeURIComponent;
 
 export function defaultCommand(cmd,args,options={}){
@@ -137,9 +138,9 @@ export function baselinePin(options,deps={}){
 function pinRelease(gh,command,repo,tag){
  const rel=gh(['api',tag?`repos/${repo}/releases/tags/${enc(tag)}`:`repos/${repo}/releases/latest`]);
  const name=rel?.tag_name;
- if(typeof name!=='string'||!name)throw Error('the release has no tag');
+ if(typeof name!=='string'||!TAG.test(name))throw Error(`the release has no usable tag: ${String(name).slice(0,80)}`);
  if(rel.draft||rel.prerelease)throw Error(`${name} is a draft or a prerelease`);
- const commit=gh(['api',`repos/${repo}/commits/${enc(name)}`])?.sha;
+ const commit=gh(['api',`repos/${repo}/commits/refs/tags/${name}`])?.sha;
  if(!SHA.test(String(commit)))throw Error(`the tag ${name} has no commit`);
  const assets=Array.isArray(rel.assets)?rel.assets:[];
  const find=pred=>{const hit=assets.filter(pred);if(hit.length!==1)throw Error(`${name} has ${hit.length} assets matching ${pred.label}`);return hit[0];};
@@ -208,7 +209,7 @@ export function render(r){
   }
  }
  L.push('',r.passed?'すべての項目を読み、照合が一致した。':`失敗 ${r.failures.length}件（この基点は固定できていない）：`);
- for(const f of r.failures)L.push(`- ${f.item}：${f.reason}`);
+ for(const f of r.failures)L.push(`- ${f.item}：${String(f.reason).replace(/\s*\r?\n\s*/g,' ')}`);
  return L.join('\n')+'\n';
 }
 
@@ -221,7 +222,7 @@ export function parseArgs(argv){
   else if(a==='--repo'){o.repo=next();if(!REPO.test(o.repo))throw Error(`--repo must be owner/repo: ${o.repo}`);}
   else if(a==='--remote'){o.remote=next();if(!HOST.test(o.remote))throw Error(`invalid --remote ${o.remote}`);}
   else if(a==='--base'){o.base=next();if(!NAME.test(o.base)||o.base.includes('..'))throw Error(`invalid --base ${o.base}`);}
-  else if(a==='--release'){o.release=next();if(!NAME.test(o.release))throw Error(`invalid --release ${o.release}`);}
+  else if(a==='--release'){o.release=next();if(!TAG.test(o.release))throw Error(`invalid --release ${o.release}`);}
   else if(a==='--host'){const h=next();if(!HOST.test(h))throw Error(`invalid --host ${h}`);o.hosts.push(h);}
   else if(a==='--issue')o.issues.push(...nums(next(),a));
   else if(a==='--pr')o.prs.push(...nums(next(),a));
@@ -229,6 +230,7 @@ export function parseArgs(argv){
   else if(a==='--help'||a==='-h')o.help=true;
   else throw Error(`unknown argument ${a}`);
  }
+ if(!o.help&&!o.issues.length&&!o.prs.length)throw Error('name the related Issues or PRs with --issue or --pr: a baseline without them is not pinned');
  if(!o.hosts.length)o.hosts=['claude'];
  o.hosts=[...new Set(o.hosts)];o.issues=[...new Set(o.issues)];o.prs=[...new Set(o.prs)];
  return o;
