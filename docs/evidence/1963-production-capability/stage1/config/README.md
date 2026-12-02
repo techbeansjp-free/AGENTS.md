@@ -14,7 +14,7 @@
 
 ## 固定
 
-固定の記録：`fixedAtCommit` `07502ecaca4b0929091eb9480ff5360db16d468c`（[results/fixation.json](results/fixation.json)、46 file、台帳id `0c47b977-ba8f-4aaa-8ef7-7a368c11664e`）。層1の道具とimageは[layer1.json](layer1.json)（固定の対象）で固定し、固定した状態の事前検証は25/25一致（[results/calibration.json](results/calibration.json)）。最初の固定（`fixedAtCommit` `5a9179716add5775c4752b1329f8be65792eeb29`、台帳`79ed55f3-d6d7-41ec-873b-c3dea41b40a1`、予約0件）は、測定の前の独立レビューr1の是正で作り直した（[../EVAL_PLAN.md](../EVAL_PLAN.md)の「独立レビューr1の是正」）。
+固定の記録：`fixedAtCommit` `8d3e1dcd3eedd36fe1d035d7081bc3af24832c59`（[results/fixation.json](results/fixation.json)、46 file、台帳id `e569880b-8181-4d7b-a60e-fc342fe545c8`）。層1の道具とimageは[layer1.json](layer1.json)（固定の対象）で固定し、固定した状態の事前検証は25/25一致（[results/calibration.json](results/calibration.json)）。最初の固定（`fixedAtCommit` `5a9179716add5775c4752b1329f8be65792eeb29`、台帳`79ed55f3-d6d7-41ec-873b-c3dea41b40a1`、予約0件）と2回目（`07502ecaca4b0929091eb9480ff5360db16d468c`、台帳`0c47b977-ba8f-4aaa-8ef7-7a368c11664e`、予約0件）は、測定の前の独立レビューr1・再確認r2の是正で作り直した（[../EVAL_PLAN.md](../EVAL_PLAN.md)の「独立レビューr1の是正」「再確認r2の是正」）。
 
 ## 手順（固定から）
 
