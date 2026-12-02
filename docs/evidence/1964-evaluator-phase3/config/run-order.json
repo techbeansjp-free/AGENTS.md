@@ -1,0 +1,15 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "NOT FIXED (README.md). Reps outermost (1..4); within a rep the 4 cases in caseOrder; within a case K and V alternate (alternateConditions: rep r, case position i: conditionOrder when r - 1 + i is even, else reversed), so each condition runs first equally often. If the stop line stops the run, every case has had the same number of reps started (decision-criteria.md).",
+ "caseOrder": [
+  "r1",
+  "r2",
+  "r3",
+  "r4"
+ ],
+ "conditionOrder": [
+  "K",
+  "V"
+ ],
+ "alternateConditions": true
+}

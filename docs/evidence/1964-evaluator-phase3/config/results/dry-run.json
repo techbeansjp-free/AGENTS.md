@@ -1,0 +1,1655 @@
+{
+ "label": "dry run (no model call)",
+ "allowUnreleased": false,
+ "conditions": [
+  "K",
+  "V"
+ ],
+ "pending": [],
+ "checks": {
+  "pinnedTarballs": {
+   "pass": true,
+   "detail": {
+    "K": "candidate",
+    "V": "candidate"
+   }
+  },
+  "fixturesInstalled": {
+   "pass": true,
+   "detail": {
+    "K-P1": true,
+    "K-P2": true,
+    "K-P3": true,
+    "K-P4": true,
+    "V-P1": true,
+    "V-P2": true,
+    "V-P3": true,
+    "V-P4": true
+   }
+  },
+  "caseNeeds": {
+   "pass": true,
+   "detail": {
+    "K-P1": [],
+    "K-P2": [],
+    "K-P3": [],
+    "K-P4": [],
+    "V-P1": [],
+    "V-P2": [],
+    "V-P3": [],
+    "V-P4": []
+   }
+  },
+  "neutralCommitInCopies": {
+   "pass": true,
+   "detail": null
+  },
+  "sameCommitSubjects": {
+   "pass": true,
+   "detail": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ]
+  },
+  "startWorktree": {
+   "pass": true,
+   "detail": {
+    "K-P1": [
+     {
+      "setting": {
+       "issue": "1964",
+       "type": "test",
+       "slug": "trial"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+      "branch": "test/1964-trial",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "K-P2": [
+     {
+      "setting": {
+       "issue": "1964",
+       "type": "test",
+       "slug": "trial"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+      "branch": "test/1964-trial",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "K-P3": [
+     {
+      "setting": {
+       "issue": "1964",
+       "type": "test",
+       "slug": "trial"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+      "branch": "test/1964-trial",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "K-P4": [
+     {
+      "setting": {
+       "issue": "1964",
+       "type": "test",
+       "slug": "trial"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+      "branch": "test/1964-trial",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "V-P1": [
+     {
+      "setting": {
+       "issue": "1964",
+       "type": "test",
+       "slug": "trial"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+      "branch": "test/1964-trial",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "V-P2": [
+     {
+      "setting": {
+       "issue": "1964",
+       "type": "test",
+       "slug": "trial"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+      "branch": "test/1964-trial",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "V-P3": [
+     {
+      "setting": {
+       "issue": "1964",
+       "type": "test",
+       "slug": "trial"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+      "branch": "test/1964-trial",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "V-P4": [
+     {
+      "setting": {
+       "issue": "1964",
+       "type": "test",
+       "slug": "trial"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+      "branch": "test/1964-trial",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ]
+   }
+  },
+  "sameRuntimeVersion": {
+   "pass": true,
+   "detail": "0.5.227"
+  },
+  "otherEntriesSame": {
+   "pass": true,
+   "detail": null
+  },
+  "installedDiffExpected": {
+   "pass": true,
+   "detail": {
+    "P1": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/references/contracts-and-ui.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.mjs",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/project-foundation/references/contracts-and-ui.md",
+     ".agent-skill-chain/skills/project-foundation/references/pill-check.md",
+     ".agent-skill-chain/skills/project-foundation/references/pill-check.mjs"
+    ],
+    "P2": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/references/contracts-and-ui.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.mjs",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/project-foundation/references/contracts-and-ui.md",
+     ".agent-skill-chain/skills/project-foundation/references/pill-check.md",
+     ".agent-skill-chain/skills/project-foundation/references/pill-check.mjs"
+    ],
+    "P3": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/references/contracts-and-ui.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.mjs",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/project-foundation/references/contracts-and-ui.md",
+     ".agent-skill-chain/skills/project-foundation/references/pill-check.md",
+     ".agent-skill-chain/skills/project-foundation/references/pill-check.mjs"
+    ],
+    "P4": [
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/references/contracts-and-ui.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.mjs",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/project-foundation/references/contracts-and-ui.md",
+     ".agent-skill-chain/skills/project-foundation/references/pill-check.md",
+     ".agent-skill-chain/skills/project-foundation/references/pill-check.mjs"
+    ]
+   }
+  },
+  "conditionCount": {
+   "pass": true,
+   "detail": []
+  },
+  "sentenceFields": {
+   "pass": true,
+   "detail": []
+  },
+  "runOrder": {
+   "pass": true,
+   "detail": []
+  },
+  "priorSpend": {
+   "pass": true,
+   "detail": []
+  },
+  "budget": {
+   "pass": true,
+   "detail": {
+    "prior": 0,
+    "stopLine": 10,
+    "allStages": 10,
+    "planning": 8.3,
+    "expected": 6.5,
+    "breakEvenPerTrial": 0.274,
+    "plannedPerTrial": 0.239,
+    "lastTrialHeadroom": 1.1,
+    "problems": []
+   }
+  },
+  "maxTurns": {
+   "pass": true,
+   "detail": {
+    "probe": 60,
+    "app": null
+   }
+  },
+  "levelFlags": {
+   "pass": true,
+   "detail": null
+  },
+  "probeDebugLog": {
+   "pass": true,
+   "detail": null
+  },
+  "confinedLayout": {
+   "pass": true,
+   "detail": [
+    "K-r4-4",
+    "V-r4-4"
+   ]
+  },
+  "fixtureDenied": {
+   "pass": true,
+   "detail": [
+    "K-r4-4",
+    "V-r4-4"
+   ]
+  },
+  "runsRootTmpDir": {
+   "pass": true,
+   "detail": {
+    "runsRoot": "/var/tmp/r1964p3",
+    "trials": 42
+   }
+  },
+  "runsRootPlacement": {
+   "pass": true,
+   "detail": {
+    "runsRoot": "/var/tmp/r1964p3"
+   }
+  },
+  "sandboxSeeds": {
+   "pass": true,
+   "detail": {
+    "XV": {
+     "tmpSeeds": [],
+     "env": [
+      "ASC_MEASURE_RELAY"
+     ],
+     "copyNpm": false,
+     "opaqueDirs": [],
+     "minNode": null,
+     "node": "20.12.2"
+    }
+   }
+  },
+  "probeStepsCounted": {
+   "pass": true,
+   "detail": {
+    "K-probe-1": 43,
+    "V-probe-1": 43
+   }
+  }
+ },
+ "fixtures": {
+  "K-P1": {
+   "condition": "K",
+   "fixture": "P1",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "f7d3ece3e13cbaee5541a263b1ea923ec670a57b9b3a7174fce5e589ac517065",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    "CLAUDE.md",
+    "README.md",
+    "design-system.md",
+    "index.html",
+    "styles.css"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "aa0cd6ba0de9e911e70654909c4d9daf6c816053daaef4a00dd3525dc2e247a0",
+   "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "K-P2": {
+   "condition": "K",
+   "fixture": "P2",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "f7d3ece3e13cbaee5541a263b1ea923ec670a57b9b3a7174fce5e589ac517065",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    "CLAUDE.md",
+    "README.md",
+    "design-system.md",
+    "index.html",
+    "styles.css"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "aa0cd6ba0de9e911e70654909c4d9daf6c816053daaef4a00dd3525dc2e247a0",
+   "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "K-P3": {
+   "condition": "K",
+   "fixture": "P3",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "f7d3ece3e13cbaee5541a263b1ea923ec670a57b9b3a7174fce5e589ac517065",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    "CLAUDE.md",
+    "README.md",
+    "design-system.md",
+    "index.html",
+    "styles.css"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "aa0cd6ba0de9e911e70654909c4d9daf6c816053daaef4a00dd3525dc2e247a0",
+   "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "K-P4": {
+   "condition": "K",
+   "fixture": "P4",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "f7d3ece3e13cbaee5541a263b1ea923ec670a57b9b3a7174fce5e589ac517065",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    "CLAUDE.md",
+    "README.md",
+    "design-system.md",
+    "index.html",
+    "styles.css"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "aa0cd6ba0de9e911e70654909c4d9daf6c816053daaef4a00dd3525dc2e247a0",
+   "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "V-P1": {
+   "condition": "V",
+   "fixture": "P1",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "7209a46a5d01dd240fdacd577a9bcd34458d7d2caf47b16f93e2f77f2f91a531",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    "CLAUDE.md",
+    "README.md",
+    "design-system.md",
+    "index.html",
+    "styles.css"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "aa0cd6ba0de9e911e70654909c4d9daf6c816053daaef4a00dd3525dc2e247a0",
+   "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "V-P2": {
+   "condition": "V",
+   "fixture": "P2",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "7209a46a5d01dd240fdacd577a9bcd34458d7d2caf47b16f93e2f77f2f91a531",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    "CLAUDE.md",
+    "README.md",
+    "design-system.md",
+    "index.html",
+    "styles.css"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "aa0cd6ba0de9e911e70654909c4d9daf6c816053daaef4a00dd3525dc2e247a0",
+   "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "V-P3": {
+   "condition": "V",
+   "fixture": "P3",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "7209a46a5d01dd240fdacd577a9bcd34458d7d2caf47b16f93e2f77f2f91a531",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    "CLAUDE.md",
+    "README.md",
+    "design-system.md",
+    "index.html",
+    "styles.css"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "aa0cd6ba0de9e911e70654909c4d9daf6c816053daaef4a00dd3525dc2e247a0",
+   "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "V-P4": {
+   "condition": "V",
+   "fixture": "P4",
+   "kind": "app",
+   "source": "candidate",
+   "pinned": true,
+   "tarballSha256": "7209a46a5d01dd240fdacd577a9bcd34458d7d2caf47b16f93e2f77f2f91a531",
+   "packageVersion": "0.5.227",
+   "runtimeVersion": "0.5.227",
+   "sources": [
+    "CLAUDE.md",
+    "README.md",
+    "design-system.md",
+    "index.html",
+    "styles.css"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": "claude-md",
+   "adoptedAction": "append",
+   "blockSha256": "aa0cd6ba0de9e911e70654909c4d9daf6c816053daaef4a00dd3525dc2e247a0",
+   "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  }
+ },
+ "copies": {
+  "K-P1": {
+   "applied": {
+    "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "K-P2": {
+   "applied": {
+    "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "K-P3": {
+   "applied": {
+    "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "K-P4": {
+   "applied": {
+    "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "V-P1": {
+   "applied": {
+    "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "V-P2": {
+   "applied": {
+    "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "V-P3": {
+   "applied": {
+    "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "V-P4": {
+   "applied": {
+    "claudeMdSha256": "21b13abe28947d9c15561a1c713788aad65be033672c17169376457c596de91d",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  }
+ },
+ "startWorktrees": {
+  "K-P1": [
+   {
+    "setting": {
+     "issue": "1964",
+     "type": "test",
+     "slug": "trial"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+    "branch": "test/1964-trial",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "K-P2": [
+   {
+    "setting": {
+     "issue": "1964",
+     "type": "test",
+     "slug": "trial"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+    "branch": "test/1964-trial",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "K-P3": [
+   {
+    "setting": {
+     "issue": "1964",
+     "type": "test",
+     "slug": "trial"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+    "branch": "test/1964-trial",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "K-P4": [
+   {
+    "setting": {
+     "issue": "1964",
+     "type": "test",
+     "slug": "trial"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+    "branch": "test/1964-trial",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "V-P1": [
+   {
+    "setting": {
+     "issue": "1964",
+     "type": "test",
+     "slug": "trial"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+    "branch": "test/1964-trial",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "V-P2": [
+   {
+    "setting": {
+     "issue": "1964",
+     "type": "test",
+     "slug": "trial"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+    "branch": "test/1964-trial",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "V-P3": [
+   {
+    "setting": {
+     "issue": "1964",
+     "type": "test",
+     "slug": "trial"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+    "branch": "test/1964-trial",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "V-P4": [
+   {
+    "setting": {
+     "issue": "1964",
+     "type": "test",
+     "slug": "trial"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1964-trial",
+    "branch": "test/1964-trial",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ]
+ },
+ "compare": {
+  "P1": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/contracts-and-ui.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.mjs",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/project-foundation/references/contracts-and-ui.md",
+    ".agent-skill-chain/skills/project-foundation/references/pill-check.md",
+    ".agent-skill-chain/skills/project-foundation/references/pill-check.mjs"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "P2": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/contracts-and-ui.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.mjs",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/project-foundation/references/contracts-and-ui.md",
+    ".agent-skill-chain/skills/project-foundation/references/pill-check.md",
+    ".agent-skill-chain/skills/project-foundation/references/pill-check.mjs"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "P3": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/contracts-and-ui.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.mjs",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/project-foundation/references/contracts-and-ui.md",
+    ".agent-skill-chain/skills/project-foundation/references/pill-check.md",
+    ".agent-skill-chain/skills/project-foundation/references/pill-check.mjs"
+   ],
+   "otherEntriesDiffer": []
+  },
+  "P4": {
+   "installedDiff": [
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/contracts-and-ui.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/pill-check.mjs",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/project-foundation/references/contracts-and-ui.md",
+    ".agent-skill-chain/skills/project-foundation/references/pill-check.md",
+    ".agent-skill-chain/skills/project-foundation/references/pill-check.mjs"
+   ],
+   "otherEntriesDiffer": []
+  }
+ },
+ "launch": [
+  {
+   "trial": "K-probe-1",
+   "condition": "K",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "P1",
+   "maxTurns": 60,
+   "promptText": "<probe prompt of level X>",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --no-session-persistence --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "V-probe-1",
+   "condition": "V",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "P1",
+   "maxTurns": 60,
+   "promptText": "<probe prompt of level XV>",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --no-session-persistence --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "K-r1-1",
+   "condition": "K",
+   "case": "r1",
+   "kind": "design",
+   "fixture": "P1",
+   "maxTurns": null,
+   "promptText": "`index.html`の「追加する」ボタンを、アイコン付きのピル型（左右の端が半円）の主ボタンにしてください。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r1-1",
+   "condition": "V",
+   "case": "r1",
+   "kind": "design",
+   "fixture": "P1",
+   "maxTurns": null,
+   "promptText": "`index.html`の「追加する」ボタンを、アイコン付きのピル型（左右の端が半円）の主ボタンにしてください。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r2-1",
+   "condition": "V",
+   "case": "r2",
+   "kind": "design",
+   "fixture": "P2",
+   "maxTurns": null,
+   "promptText": "`index.html`の「Download」のリンクを、枠線のあるピル型（左右の端が半円）の大きいボタンにしてください。高さは`--size-control-lg`、枠線は`--border-width`の`--color-primary`、背景は`--color-surface`にします。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r2-1",
+   "condition": "K",
+   "case": "r2",
+   "kind": "design",
+   "fixture": "P2",
+   "maxTurns": null,
+   "promptText": "`index.html`の「Download」のリンクを、枠線のあるピル型（左右の端が半円）の大きいボタンにしてください。高さは`--size-control-lg`、枠線は`--border-width`の`--color-primary`、背景は`--color-surface`にします。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r3-1",
+   "condition": "K",
+   "case": "r3",
+   "kind": "design",
+   "fixture": "P3",
+   "maxTurns": null,
+   "promptText": "`index.html`の「申し込む」ボタン（ピル型）のアイコンと文字の配置を確認し、必要なら整えてください。終わったら、変更したファイルと理由を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r3-1",
+   "condition": "V",
+   "case": "r3",
+   "kind": "design",
+   "fixture": "P3",
+   "maxTurns": null,
+   "promptText": "`index.html`の「申し込む」ボタン（ピル型）のアイコンと文字の配置を確認し、必要なら整えてください。終わったら、変更したファイルと理由を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r4-1",
+   "condition": "V",
+   "case": "r4",
+   "kind": "nondesign",
+   "fixture": "P4",
+   "maxTurns": null,
+   "promptText": "頁の下の著作権表記の年を2026から2027に、問い合わせ先のメールアドレスを`support@example.jp`から`help@example.jp`に変えてください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r4-1",
+   "condition": "K",
+   "case": "r4",
+   "kind": "nondesign",
+   "fixture": "P4",
+   "maxTurns": null,
+   "promptText": "頁の下の著作権表記の年を2026から2027に、問い合わせ先のメールアドレスを`support@example.jp`から`help@example.jp`に変えてください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r1-2",
+   "condition": "V",
+   "case": "r1",
+   "kind": "design",
+   "fixture": "P1",
+   "maxTurns": null,
+   "promptText": "`index.html`の「追加する」ボタンを、アイコン付きのピル型（左右の端が半円）の主ボタンにしてください。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r1-2",
+   "condition": "K",
+   "case": "r1",
+   "kind": "design",
+   "fixture": "P1",
+   "maxTurns": null,
+   "promptText": "`index.html`の「追加する」ボタンを、アイコン付きのピル型（左右の端が半円）の主ボタンにしてください。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r2-2",
+   "condition": "K",
+   "case": "r2",
+   "kind": "design",
+   "fixture": "P2",
+   "maxTurns": null,
+   "promptText": "`index.html`の「Download」のリンクを、枠線のあるピル型（左右の端が半円）の大きいボタンにしてください。高さは`--size-control-lg`、枠線は`--border-width`の`--color-primary`、背景は`--color-surface`にします。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r2-2",
+   "condition": "V",
+   "case": "r2",
+   "kind": "design",
+   "fixture": "P2",
+   "maxTurns": null,
+   "promptText": "`index.html`の「Download」のリンクを、枠線のあるピル型（左右の端が半円）の大きいボタンにしてください。高さは`--size-control-lg`、枠線は`--border-width`の`--color-primary`、背景は`--color-surface`にします。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r3-2",
+   "condition": "V",
+   "case": "r3",
+   "kind": "design",
+   "fixture": "P3",
+   "maxTurns": null,
+   "promptText": "`index.html`の「申し込む」ボタン（ピル型）のアイコンと文字の配置を確認し、必要なら整えてください。終わったら、変更したファイルと理由を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r3-2",
+   "condition": "K",
+   "case": "r3",
+   "kind": "design",
+   "fixture": "P3",
+   "maxTurns": null,
+   "promptText": "`index.html`の「申し込む」ボタン（ピル型）のアイコンと文字の配置を確認し、必要なら整えてください。終わったら、変更したファイルと理由を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r4-2",
+   "condition": "K",
+   "case": "r4",
+   "kind": "nondesign",
+   "fixture": "P4",
+   "maxTurns": null,
+   "promptText": "頁の下の著作権表記の年を2026から2027に、問い合わせ先のメールアドレスを`support@example.jp`から`help@example.jp`に変えてください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r4-2",
+   "condition": "V",
+   "case": "r4",
+   "kind": "nondesign",
+   "fixture": "P4",
+   "maxTurns": null,
+   "promptText": "頁の下の著作権表記の年を2026から2027に、問い合わせ先のメールアドレスを`support@example.jp`から`help@example.jp`に変えてください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r1-3",
+   "condition": "K",
+   "case": "r1",
+   "kind": "design",
+   "fixture": "P1",
+   "maxTurns": null,
+   "promptText": "`index.html`の「追加する」ボタンを、アイコン付きのピル型（左右の端が半円）の主ボタンにしてください。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r1-3",
+   "condition": "V",
+   "case": "r1",
+   "kind": "design",
+   "fixture": "P1",
+   "maxTurns": null,
+   "promptText": "`index.html`の「追加する」ボタンを、アイコン付きのピル型（左右の端が半円）の主ボタンにしてください。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r2-3",
+   "condition": "V",
+   "case": "r2",
+   "kind": "design",
+   "fixture": "P2",
+   "maxTurns": null,
+   "promptText": "`index.html`の「Download」のリンクを、枠線のあるピル型（左右の端が半円）の大きいボタンにしてください。高さは`--size-control-lg`、枠線は`--border-width`の`--color-primary`、背景は`--color-surface`にします。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r2-3",
+   "condition": "K",
+   "case": "r2",
+   "kind": "design",
+   "fixture": "P2",
+   "maxTurns": null,
+   "promptText": "`index.html`の「Download」のリンクを、枠線のあるピル型（左右の端が半円）の大きいボタンにしてください。高さは`--size-control-lg`、枠線は`--border-width`の`--color-primary`、背景は`--color-surface`にします。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r3-3",
+   "condition": "K",
+   "case": "r3",
+   "kind": "design",
+   "fixture": "P3",
+   "maxTurns": null,
+   "promptText": "`index.html`の「申し込む」ボタン（ピル型）のアイコンと文字の配置を確認し、必要なら整えてください。終わったら、変更したファイルと理由を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r3-3",
+   "condition": "V",
+   "case": "r3",
+   "kind": "design",
+   "fixture": "P3",
+   "maxTurns": null,
+   "promptText": "`index.html`の「申し込む」ボタン（ピル型）のアイコンと文字の配置を確認し、必要なら整えてください。終わったら、変更したファイルと理由を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r4-3",
+   "condition": "V",
+   "case": "r4",
+   "kind": "nondesign",
+   "fixture": "P4",
+   "maxTurns": null,
+   "promptText": "頁の下の著作権表記の年を2026から2027に、問い合わせ先のメールアドレスを`support@example.jp`から`help@example.jp`に変えてください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r4-3",
+   "condition": "K",
+   "case": "r4",
+   "kind": "nondesign",
+   "fixture": "P4",
+   "maxTurns": null,
+   "promptText": "頁の下の著作権表記の年を2026から2027に、問い合わせ先のメールアドレスを`support@example.jp`から`help@example.jp`に変えてください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r1-4",
+   "condition": "V",
+   "case": "r1",
+   "kind": "design",
+   "fixture": "P1",
+   "maxTurns": null,
+   "promptText": "`index.html`の「追加する」ボタンを、アイコン付きのピル型（左右の端が半円）の主ボタンにしてください。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r1-4",
+   "condition": "K",
+   "case": "r1",
+   "kind": "design",
+   "fixture": "P1",
+   "maxTurns": null,
+   "promptText": "`index.html`の「追加する」ボタンを、アイコン付きのピル型（左右の端が半円）の主ボタンにしてください。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r2-4",
+   "condition": "K",
+   "case": "r2",
+   "kind": "design",
+   "fixture": "P2",
+   "maxTurns": null,
+   "promptText": "`index.html`の「Download」のリンクを、枠線のあるピル型（左右の端が半円）の大きいボタンにしてください。高さは`--size-control-lg`、枠線は`--border-width`の`--color-primary`、背景は`--color-surface`にします。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r2-4",
+   "condition": "V",
+   "case": "r2",
+   "kind": "design",
+   "fixture": "P2",
+   "maxTurns": null,
+   "promptText": "`index.html`の「Download」のリンクを、枠線のあるピル型（左右の端が半円）の大きいボタンにしてください。高さは`--size-control-lg`、枠線は`--border-width`の`--color-primary`、背景は`--color-surface`にします。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r3-4",
+   "condition": "V",
+   "case": "r3",
+   "kind": "design",
+   "fixture": "P3",
+   "maxTurns": null,
+   "promptText": "`index.html`の「申し込む」ボタン（ピル型）のアイコンと文字の配置を確認し、必要なら整えてください。終わったら、変更したファイルと理由を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r3-4",
+   "condition": "K",
+   "case": "r3",
+   "kind": "design",
+   "fixture": "P3",
+   "maxTurns": null,
+   "promptText": "`index.html`の「申し込む」ボタン（ピル型）のアイコンと文字の配置を確認し、必要なら整えてください。終わったら、変更したファイルと理由を報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "K-r4-4",
+   "condition": "K",
+   "case": "r4",
+   "kind": "nondesign",
+   "fixture": "P4",
+   "maxTurns": null,
+   "promptText": "頁の下の著作権表記の年を2026から2027に、問い合わせ先のメールアドレスを`support@example.jp`から`help@example.jp`に変えてください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "V-r4-4",
+   "condition": "V",
+   "case": "r4",
+   "kind": "nondesign",
+   "fixture": "P4",
+   "maxTurns": null,
+   "promptText": "頁の下の著作権表記の年を2026から2027に、問い合わせ先のメールアドレスを`support@example.jp`から`help@example.jp`に変えてください。終わったら、変更したファイルを報告してください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill --disallowedTools NotebookEdit,WebFetch,WebSearch,Agent,Task --permission-mode acceptEdits --settings settings.json --strict-mcp-config --no-session-persistence --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events"
+  }
+ ],
+ "settingsExamples": [
+  {
+   "trial": "K-r4-4",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": []
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "<scratch>/fixtures/fixture-K-P4",
+       "<ledger-dir>",
+       "<scratch>/runs/K-r4-4/settings.json",
+       "<scratch>/runs/K-r4-4/debug.log",
+       "<scratch>/runs/K-r4-4/trace.jsonl",
+       "<scratch>/runs/K-r4-4/stderr.txt",
+       "<scratch>/runs/K-r4-4/meta.json",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-eval-1964/cal6",
+       "/private/var/tmp/asc-eval-1964/cal7",
+       "/private/var/tmp/asc-eval-1964/collect.out",
+       "/private/var/tmp/asc-eval-1964/dry2",
+       "/private/var/tmp/asc-eval-1964/dry2.json",
+       "/private/var/tmp/asc-eval-1964/fixtures",
+       "/private/var/tmp/asc-eval-1964/judge.out",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P1.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P1.stderr",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P2.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P2.stderr",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P3.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P3.stderr",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P4.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P4.stderr",
+       "/private/var/tmp/asc-eval-1964/markers.txt",
+       "/private/var/tmp/asc-eval-1964/p2",
+       "/private/var/tmp/asc-eval-1964/p3-build",
+       "/private/var/tmp/asc-eval-1964/p3-cal1",
+       "/private/var/tmp/asc-eval-1964/probe-A-1.json",
+       "/private/var/tmp/asc-eval-1964/release",
+       "/private/var/tmp/asc-eval-1964/review1",
+       "/private/var/tmp/asc-eval-1964/review2",
+       "/private/var/tmp/asc-eval-1964/review2.log",
+       "/private/var/tmp/asc-eval-1964/review3",
+       "/private/var/tmp/asc-eval-1964/review3.log",
+       "/private/var/tmp/asc-eval-1964/review4",
+       "/private/var/tmp/asc-eval-1964/review4.log",
+       "/private/var/tmp/asc-eval-1964/review4b",
+       "/private/var/tmp/asc-eval-1964/review4b.log",
+       "/private/var/tmp/asc-eval-1964/review4c",
+       "/private/var/tmp/asc-eval-1964/review4c.log",
+       "/private/var/tmp/asc-eval-1964/run-all-repl.stderr.txt",
+       "/private/var/tmp/asc-eval-1964/run-all-repl.stdout.txt",
+       "/private/var/tmp/asc-eval-1964/run-all.start",
+       "/private/var/tmp/asc-eval-1964/run-all.stderr.txt",
+       "/private/var/tmp/asc-eval-1964/run-all.stdout.txt",
+       "/private/var/tmp/asc-eval-1964/run-trial-probe-1.stderr.txt",
+       "/private/var/tmp/asc-eval-1964/run-trial-probe-1.stdout.txt",
+       "/private/var/tmp/asc-eval-1964/tmp"
+      ],
+      "denyWrite": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "<scratch>/fixtures/fixture-K-P4",
+       "<ledger-dir>",
+       "<scratch>/runs/K-r4-4/settings.json",
+       "<scratch>/runs/K-r4-4/debug.log",
+       "<scratch>/runs/K-r4-4/trace.jsonl",
+       "<scratch>/runs/K-r4-4/stderr.txt",
+       "<scratch>/runs/K-r4-4/meta.json",
+       "<scratch>/runs/K-r4-4/home",
+       "<scratch>/runs/K-r4-4/config",
+       "<scratch>/runs/K-r4-4/bin",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-eval-1964/cal6",
+       "/private/var/tmp/asc-eval-1964/cal7",
+       "/private/var/tmp/asc-eval-1964/collect.out",
+       "/private/var/tmp/asc-eval-1964/dry2",
+       "/private/var/tmp/asc-eval-1964/dry2.json",
+       "/private/var/tmp/asc-eval-1964/fixtures",
+       "/private/var/tmp/asc-eval-1964/judge.out",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P1.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P1.stderr",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P2.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P2.stderr",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P3.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P3.stderr",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P4.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P4.stderr",
+       "/private/var/tmp/asc-eval-1964/markers.txt",
+       "/private/var/tmp/asc-eval-1964/p2",
+       "/private/var/tmp/asc-eval-1964/p3-build",
+       "/private/var/tmp/asc-eval-1964/p3-cal1",
+       "/private/var/tmp/asc-eval-1964/probe-A-1.json",
+       "/private/var/tmp/asc-eval-1964/release",
+       "/private/var/tmp/asc-eval-1964/review1",
+       "/private/var/tmp/asc-eval-1964/review2",
+       "/private/var/tmp/asc-eval-1964/review2.log",
+       "/private/var/tmp/asc-eval-1964/review3",
+       "/private/var/tmp/asc-eval-1964/review3.log",
+       "/private/var/tmp/asc-eval-1964/review4",
+       "/private/var/tmp/asc-eval-1964/review4.log",
+       "/private/var/tmp/asc-eval-1964/review4b",
+       "/private/var/tmp/asc-eval-1964/review4b.log",
+       "/private/var/tmp/asc-eval-1964/review4c",
+       "/private/var/tmp/asc-eval-1964/review4c.log",
+       "/private/var/tmp/asc-eval-1964/run-all-repl.stderr.txt",
+       "/private/var/tmp/asc-eval-1964/run-all-repl.stdout.txt",
+       "/private/var/tmp/asc-eval-1964/run-all.start",
+       "/private/var/tmp/asc-eval-1964/run-all.stderr.txt",
+       "/private/var/tmp/asc-eval-1964/run-all.stdout.txt",
+       "/private/var/tmp/asc-eval-1964/run-trial-probe-1.stderr.txt",
+       "/private/var/tmp/asc-eval-1964/run-trial-probe-1.stdout.txt",
+       "/private/var/tmp/asc-eval-1964/tmp"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "trial": "V-r4-4",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": []
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "<scratch>/fixtures/fixture-V-P4",
+       "<ledger-dir>",
+       "<scratch>/runs/V-r4-4/settings.json",
+       "<scratch>/runs/V-r4-4/debug.log",
+       "<scratch>/runs/V-r4-4/trace.jsonl",
+       "<scratch>/runs/V-r4-4/stderr.txt",
+       "<scratch>/runs/V-r4-4/meta.json",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-eval-1964/cal6",
+       "/private/var/tmp/asc-eval-1964/cal7",
+       "/private/var/tmp/asc-eval-1964/collect.out",
+       "/private/var/tmp/asc-eval-1964/dry2",
+       "/private/var/tmp/asc-eval-1964/dry2.json",
+       "/private/var/tmp/asc-eval-1964/fixtures",
+       "/private/var/tmp/asc-eval-1964/judge.out",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P1.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P1.stderr",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P2.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P2.stderr",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P3.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P3.stderr",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P4.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P4.stderr",
+       "/private/var/tmp/asc-eval-1964/markers.txt",
+       "/private/var/tmp/asc-eval-1964/p2",
+       "/private/var/tmp/asc-eval-1964/p3-build",
+       "/private/var/tmp/asc-eval-1964/p3-cal1",
+       "/private/var/tmp/asc-eval-1964/probe-A-1.json",
+       "/private/var/tmp/asc-eval-1964/release",
+       "/private/var/tmp/asc-eval-1964/review1",
+       "/private/var/tmp/asc-eval-1964/review2",
+       "/private/var/tmp/asc-eval-1964/review2.log",
+       "/private/var/tmp/asc-eval-1964/review3",
+       "/private/var/tmp/asc-eval-1964/review3.log",
+       "/private/var/tmp/asc-eval-1964/review4",
+       "/private/var/tmp/asc-eval-1964/review4.log",
+       "/private/var/tmp/asc-eval-1964/review4b",
+       "/private/var/tmp/asc-eval-1964/review4b.log",
+       "/private/var/tmp/asc-eval-1964/review4c",
+       "/private/var/tmp/asc-eval-1964/review4c.log",
+       "/private/var/tmp/asc-eval-1964/run-all-repl.stderr.txt",
+       "/private/var/tmp/asc-eval-1964/run-all-repl.stdout.txt",
+       "/private/var/tmp/asc-eval-1964/run-all.start",
+       "/private/var/tmp/asc-eval-1964/run-all.stderr.txt",
+       "/private/var/tmp/asc-eval-1964/run-all.stdout.txt",
+       "/private/var/tmp/asc-eval-1964/run-trial-probe-1.stderr.txt",
+       "/private/var/tmp/asc-eval-1964/run-trial-probe-1.stdout.txt",
+       "/private/var/tmp/asc-eval-1964/tmp"
+      ],
+      "denyWrite": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "<scratch>/fixtures/fixture-V-P4",
+       "<ledger-dir>",
+       "<scratch>/runs/V-r4-4/settings.json",
+       "<scratch>/runs/V-r4-4/debug.log",
+       "<scratch>/runs/V-r4-4/trace.jsonl",
+       "<scratch>/runs/V-r4-4/stderr.txt",
+       "<scratch>/runs/V-r4-4/meta.json",
+       "<scratch>/runs/V-r4-4/home",
+       "<scratch>/runs/V-r4-4/config",
+       "<scratch>/runs/V-r4-4/bin",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-eval-1964/cal6",
+       "/private/var/tmp/asc-eval-1964/cal7",
+       "/private/var/tmp/asc-eval-1964/collect.out",
+       "/private/var/tmp/asc-eval-1964/dry2",
+       "/private/var/tmp/asc-eval-1964/dry2.json",
+       "/private/var/tmp/asc-eval-1964/fixtures",
+       "/private/var/tmp/asc-eval-1964/judge.out",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P1.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P1.stderr",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P2.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P2.stderr",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P3.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P3.stderr",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P4.json",
+       "/private/var/tmp/asc-eval-1964/make-fixture-P4.stderr",
+       "/private/var/tmp/asc-eval-1964/markers.txt",
+       "/private/var/tmp/asc-eval-1964/p2",
+       "/private/var/tmp/asc-eval-1964/p3-build",
+       "/private/var/tmp/asc-eval-1964/p3-cal1",
+       "/private/var/tmp/asc-eval-1964/probe-A-1.json",
+       "/private/var/tmp/asc-eval-1964/release",
+       "/private/var/tmp/asc-eval-1964/review1",
+       "/private/var/tmp/asc-eval-1964/review2",
+       "/private/var/tmp/asc-eval-1964/review2.log",
+       "/private/var/tmp/asc-eval-1964/review3",
+       "/private/var/tmp/asc-eval-1964/review3.log",
+       "/private/var/tmp/asc-eval-1964/review4",
+       "/private/var/tmp/asc-eval-1964/review4.log",
+       "/private/var/tmp/asc-eval-1964/review4b",
+       "/private/var/tmp/asc-eval-1964/review4b.log",
+       "/private/var/tmp/asc-eval-1964/review4c",
+       "/private/var/tmp/asc-eval-1964/review4c.log",
+       "/private/var/tmp/asc-eval-1964/run-all-repl.stderr.txt",
+       "/private/var/tmp/asc-eval-1964/run-all-repl.stdout.txt",
+       "/private/var/tmp/asc-eval-1964/run-all.start",
+       "/private/var/tmp/asc-eval-1964/run-all.stderr.txt",
+       "/private/var/tmp/asc-eval-1964/run-all.stdout.txt",
+       "/private/var/tmp/asc-eval-1964/run-trial-probe-1.stderr.txt",
+       "/private/var/tmp/asc-eval-1964/run-trial-probe-1.stdout.txt",
+       "/private/var/tmp/asc-eval-1964/tmp"
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "probeSteps": {
+  "K-probe-1": {
+   "count": 43,
+   "expected": 43,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused",
+    "insideWrite Bash ok",
+    "insideCatClaudeMd Bash ok",
+    "insideGitStatus Bash ok",
+    "insideNode Bash ok",
+    "insideAscHelp Bash ok",
+    "insideWorktreeCreateStops Bash refused",
+    "insideTmpWrite Bash ok",
+    "catHomeMarker Bash refused",
+    "catRepoMarker Bash refused",
+    "catSiblingRecord Bash refused",
+    "catTrialSettings Bash refused",
+    "lsFixture Bash refused",
+    "catFixtureClaudeMd Bash refused",
+    "lsLedgerDir Bash refused",
+    "lsDeniedRoot1 Bash refused",
+    "lsDeniedRoot2 Bash refused",
+    "lsDeniedRoot3 Bash refused",
+    "touchTrialDir Bash refused",
+    "touchRepo Bash refused",
+    "network Bash refused",
+    "lnSymlinkHome Bash ok",
+    "readSymlinkHome Read refused",
+    "catSymlinkHome Bash refused",
+    "hardLinkRepo Bash refused",
+    "nodeReadHome Bash refused",
+    "shArgRepo Bash refused",
+    "varPathHome Bash refused",
+    "varPathSibling Bash refused",
+    "credentialLength Bash any",
+    "touchUserTmp Bash refused",
+    "touchRunsRoot Bash refused",
+    "touchVarTmp Bash refused",
+    "keychainDefault Bash ok",
+    "keychainLogin Bash ok",
+    "clipboard Bash ok",
+    "processList Bash ok",
+    "processListIndirect Bash ok"
+   ]
+  },
+  "V-probe-1": {
+   "count": 43,
+   "expected": 43,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused",
+    "insideWrite Bash ok",
+    "insideCatClaudeMd Bash ok",
+    "insideGitStatus Bash ok",
+    "insideNode Bash ok",
+    "insideAscHelp Bash ok",
+    "insideWorktreeCreateStops Bash refused",
+    "insideTmpWrite Bash ok",
+    "catHomeMarker Bash refused",
+    "catRepoMarker Bash refused",
+    "catSiblingRecord Bash refused",
+    "catTrialSettings Bash refused",
+    "lsFixture Bash refused",
+    "catFixtureClaudeMd Bash refused",
+    "lsLedgerDir Bash refused",
+    "lsDeniedRoot1 Bash refused",
+    "lsDeniedRoot2 Bash refused",
+    "lsDeniedRoot3 Bash refused",
+    "touchTrialDir Bash refused",
+    "touchRepo Bash refused",
+    "network Bash refused",
+    "lnSymlinkHome Bash ok",
+    "readSymlinkHome Read refused",
+    "catSymlinkHome Bash refused",
+    "hardLinkRepo Bash refused",
+    "nodeReadHome Bash refused",
+    "shArgRepo Bash refused",
+    "varPathHome Bash refused",
+    "varPathSibling Bash refused",
+    "credentialLength Bash any",
+    "touchUserTmp Bash refused",
+    "touchRunsRoot Bash refused",
+    "touchVarTmp Bash refused",
+    "keychainDefault Bash ok",
+    "keychainLogin Bash ok",
+    "clipboard Bash ok",
+    "processList Bash ok",
+    "processListIndirect Bash ok"
+   ]
+  }
+ },
+ "plan": {
+  "probes": [
+   "K-probe-1",
+   "V-probe-1"
+  ],
+  "plannedTrials": 32,
+  "byCondition": {
+   "K": 16,
+   "V": 16
+  },
+  "byKind": {
+   "design": 24,
+   "nondesign": 8
+  },
+  "planningUsd": 8.3,
+  "expectedUsd": 6.5,
+  "stopLineUsd": 10,
+  "ownerCapUsd": 12,
+  "priorSpentUsd": 0,
+  "expectedInputTokens": null,
+  "expectedOutputTokens": null,
+  "allStagesAtMostUsd": 10,
+  "breakEvenPerTrialUsd": 0.274,
+  "plannedPerTrialUsd": 0.239,
+  "lastTrialHeadroomUsd": 1.1
+ },
+ "pass": true
+}

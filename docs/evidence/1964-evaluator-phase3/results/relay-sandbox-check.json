@@ -1,0 +1,44 @@
+{
+ "schema": "asc-1964-phase3-relay-sandbox-check/v1",
+ "at": "2026-12-03",
+ "what": "model-free: Claude Code 2.1.323 sandbox with the level XV settings (run-trial.mjs confinedSettings + seedEnvOf of conditions.json toolLevels.XV) on the dry-run V project of fixture P1 (start worktree as cwd), steps run by claude-sandbox-bash.mjs; measure-relay.mjs watch outside the sandbox",
+ "steps": [
+  {
+   "command": "append a pill style with padding-left 16 to styles.css",
+   "result": "ok"
+  },
+  {
+   "command": "node .agent-skill-chain/skills/project-foundation/references/pill-check.mjs index.html",
+   "result": "幅320px:\n  1. 「追加する」 120.0×40.0 半径[20.00, 20.00, 20.00, 20.00] iconOffset +4.00（padding-left 16 → 12.00） textClearance 10.15（1行）\n  書体: （@font-faceなし）\n幅1280px:\n  1. 「追加する」 120.0×40.0 半径[20.00, 20.00, 20.00, 20.00] iconOffset +4.00（padding-left 16 → 12.00） textClearance 10.15（1行）\n  書体: （@font-faceなし）\niconOffset：アイコンの箱の中心 − 左の半円の中心（CSS px、右が正）。textClearance：文字（字面の縦の範囲）と外形の最短距離。"
+  },
+  {
+   "command": "pill-check.mjs on /etc/hosts.html (outside work/)",
+   "result": "file not found: /etc/hosts.html\nexit=2"
+  }
+ ],
+ "relayLog": [
+  {
+   "at": "2026-12-02T19:03:07.269Z",
+   "start": true,
+   "image": "asc-1807-tools:1",
+   "imageId": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
+   "relaySha256": "33f53b95d7389782828c50ff8ba9aba806a1755d7c5aa5073d110c2819ee90ce",
+   "pageSha256": "a5f439d87af481151e216790629140586de39ac9f2e33928d9e95998c36ca28f"
+  },
+  {
+   "at": "2026-12-02T19:03:18.242Z",
+   "trial": "V-r1-1",
+   "id": "5e7fc3b14abd6de2",
+   "ok": true,
+   "error": null,
+   "seconds": 3.756,
+   "viewports": 2,
+   "staged": {
+    "files": 302,
+    "bytes": 1777158
+   },
+   "exit": 0,
+   "pageSha256": "85c5da3e62baf1963ceb60eab07bba5d1f87dbcbb655bb31b758ddb3c9fc92e6"
+  }
+ ]
+}

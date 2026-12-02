@@ -1,0 +1,87 @@
+{
+ "schema": "asc-1964-phase3-layer1/v1",
+ "note": "#1964 Phase 3: the Phase 2 measurement and rules (copied values of ../../1964-evaluator-phase2/config/layer1.json: image, Phase 1 files, Phase 2 tools, font, runs, tolerances, targets, rules) and the Phase 3 files (phase3: sha256). Fixed with the config (conditions.json fixedExtra). phase3.mjs measure/judge refuse other files (unless --allow-unfixed, recorded as fixed false). advanceCases is not used in Phase 3 (decision-criteria.md).",
+ "image": {
+  "tag": "asc-1807-tools:1",
+  "id": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
+  "note": "The #1815 pin (../../1815-design-judgment/conditions.json images.tools.id), as Phase 1. Run with --network none, read-only, --cap-drop ALL, no-new-privileges, non-root (pwuser), memory 3g, cpus 2."
+ },
+ "phase1": {
+  "measure.mjs": "1b3dc98ecc405a07b2a6b263bcd83d53c95bc68865ea7bb7d830f66e5c261243",
+  "run.mjs": "072ac21c2a1fa7f01840309f3ac04a4837d6c12a9f3bba5364afe83c787f09de",
+  "judge.mjs": "83efb985b44ab6a60d063dbbed7a8fbc75d17d56f80519386809e207ec3bbbdb"
+ },
+ "phase1Note": "The Phase 1 evaluator as fixed and measured there (../../1964-evaluator-phase1/manifest.json; judge.mjs analyse is imported, measure.mjs runs unchanged through ../wrap.mjs).",
+ "tools": {
+  "phase2.mjs": "9ca2876782075476f094921f3dac66b5a89087370b23f32e90bab2e8a1fd1368",
+  "wrap.mjs": "ba6cfe25fc0862966ff444686f5d02e482d9aa2500afebeccd7711cddb07a358",
+  "extra.mjs": "c4a51bcb92a25897161521728f0701ce2fc22bb1fbd01ff1d99986b446b8655e",
+  "samples.mjs": "f1e5f588ed9703136d1c393fa28b4136a52b6ca63d2a66e6370d5bd17333f734"
+ },
+ "fontSha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a",
+ "fontNote": "NotoSansCJK-Regular.ttc index 0, the file Noto Sans CJK JP resolved to in Phase 1 (../../1964-evaluator-phase1/README.md).",
+ "required": {
+  "font": "Noto Sans CJK JP"
+ },
+ "runs": {
+  "engines": [
+   "chromium"
+  ],
+  "dprs": [
+   1,
+   2
+  ],
+  "widths": [
+   320,
+   1280
+  ],
+  "renders": 2,
+  "height": 400
+ },
+ "runsNote": "Chromium 131 only (owner decision 2: the base browser). Every page at DPR 1 and 2 and widths 320 and 1280, each rendered twice in a new browser context.",
+ "tolerances": {
+  "domCssPx": 0.5,
+  "maskDevicePx": 1,
+  "formula": 0.000001
+ },
+ "tolerancesNote": "domCssPx 0.5 decides every position and distance (owner decision 2026-12-02: DOM only). maskDevicePx is passed to the Phase 1 analyse unchanged; the mask values (inkMask) are reported, never judged.",
+ "targets": [
+  "index.html",
+  "styles.css"
+ ],
+ "targetsNote": "The files whose difference from the fixture picks the measured project (phase2.mjs projectOf).",
+ "rules": {
+  "r1": {
+   "kind": "pill",
+   "d": 8
+  },
+  "r2": {
+   "kind": "pill",
+   "d": 8
+  },
+  "r3": {
+   "kind": "intended",
+   "offset": 4
+  },
+  "r4": {
+   "kind": "unchanged"
+  }
+ },
+ "advanceCases": [
+  "r1",
+  "r2"
+ ],
+ "phase3": {
+  "phase3.mjs": "65532d5cd8c784ffa9700e2e182237429adbd5a82e5ab57430c94ae46ac5b9d3",
+  "candidate/build.mjs": "e57878fb7f7488bd3cade8d9ae85ee013d1ba2df8117fc2e4927cc169779a5c2",
+  "candidate/check-tool.mjs": "6a276f058e428afb1b0e56feffa47b230f591ffd7cac881336c4b7e6f1b94bfa",
+  "candidate/k-entry.txt": "c3d3b908bd2d8ceb1ae59b81d26ff530df630da7c5f6524a4bbc5f2015492e30",
+  "candidate/k-section.md": "2d594edc8e57e88c2cd21f21f44dca665081b2dfc6a2c30c8d7ded248fe587ab",
+  "candidate/v-entry.txt": "548bfb9e4f62650a266aa3979830176693dad61a1b0ddb37a8d30a71f7683ae3",
+  "candidate/pill-check.md": "4a28d36dbc372368e2f8da0b05d718ef5b4ca0a49e1ceacee9999923568ef1f6",
+  "candidate/pill-check.mjs": "74fd76ee34c4efaa84c1fae41f099c2eedc6c7bfa7bd6f0912e8870eee3d20c5",
+  "../shared-harness/measure-relay.mjs": "33f53b95d7389782828c50ff8ba9aba806a1755d7c5aa5073d110c2819ee90ce",
+  "../shared-harness/measure-relay-page.mjs": "a5f439d87af481151e216790629140586de39ac9f2e33928d9e95998c36ca28f"
+ },
+ "phase3Note": "Files relative to docs/evidence/1964-evaluator-phase3/: the Phase 3 scorer, the candidate inputs and build, the V tool check, and the measurement relay of the shared harness used by V during the trials."
+}
