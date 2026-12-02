@@ -1,3 +1,4 @@
+<!-- evidence-summary: 公式Skillとの匿名比較で見つかったASCの弱点2つを、1文ずつ直した -->
 # 公式Skillとの匿名比較と、ASC Skillの是正（#1666）
 
 ## 判断

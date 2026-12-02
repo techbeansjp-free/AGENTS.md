@@ -1,3 +1,4 @@
+<!-- evidence-summary: 未解決review threadを読むgraphqlの形ごとのClaude Code 2.1.323の承認確認の実測：sandboxの自動許可では空白・改行・`$`変数を含む形が承認確認になり、選択をcommaで区切った1行の形は通る（結果は一致）。ghをallowの規則で許す環境では逆にその形が`Brace expansion`で止まる。review.mdにその形を追記 -->
 # #1947 未解決review threadの確認の形と、Claude Codeの承認確認
 
 Issue #1947の記録。規約（`skills/asc/references/review.md`の「許可されたmergeの直前」）がmergeの前に求める未解決のreview threadの確認について、呼出しの形ごとに、実際のClaude Codeが承認確認を出すかを測り、承認確認を出さず結果が同じ形を規約に書いた。測り方は#1930（[../1930-revocation-search/README.md](../1930-revocation-search/README.md)）と同じ。生のlog（stream-jsonのtrace）は`/private/var/tmp/asc-eval-1947/`に置き、commitしていない。

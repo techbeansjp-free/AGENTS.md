@@ -1,3 +1,4 @@
+<!-- evidence-summary: 既存受入の適用範囲と現行差分の回帰を固定し、#1579を終了可能と判断した -->
 # #1579 既存受入の範囲と現行差分への適用
 
 2026-11-03。評価対象はmain `60d68920d3f925ede528993c44bd4bd67fc795e6`。本変更は既存Evidenceの記述と評価runnerの出力文言を是正し、製品runtimeを変更しない。sourceの照合結果は[source-applicability.json](source-applicability.json)、今回の実行結果は[verification.json](verification.json)に分ける。

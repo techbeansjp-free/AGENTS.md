@@ -1,3 +1,4 @@
+<!-- evidence-summary: 委譲の総費用の評価で改善を示せず不採用。`subagent-model-selection`は変えない -->
 # 委譲の総費用と品質の評価：Phase 1 の結果と採否（#1768）
 
 ## 結論

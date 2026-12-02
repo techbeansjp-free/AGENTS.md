@@ -1,3 +1,4 @@
+<!-- evidence-summary: 開発成果物の生成の段1（モデルを使わない既存ツールの測定、0 USD）。計画・正解表・閾値を測る前に固定。DB（SQLiteのcatalog）とIaC（Terraformのplan・graph）は既存ツールだけで誤生成0・再現率100%・再生成一致・不整合の検出100%。画面は既存ツールで足りるが遷移は既存ツールが無く、公式ASTの薄いscriptで閾値を満たした。OpenAPIは型の生成物へのexampleの混入と、破壊的変更の検出ツールの3.1未対応で不合格。段2の計画案とownerへの問いを記録 -->
 # 開発成果物の生成の段1（#1973）
 
 [#1973](https://github.com/techbeansjp-free/AGENTS.md/issues/1973)の段1（モデルを使わない、既存ツールによる生成・同期のローカル測定）の記録。計画はPhase 0（[PR #2011](https://github.com/techbeansjp-free/AGENTS.md/pull/2011)の`docs/evidence/1973-artifact-source-phase0/README.md`「追加評価の計画案」）と、ownerの決定（#1973のcomment、2026-12-02「推奨案で段1を許可」）に従う。製品（`skills/`・`src/`・`v05/templates/`等）は変えない。段2（有料のモデル試行）は行わない。

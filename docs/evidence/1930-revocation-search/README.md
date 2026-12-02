@@ -1,3 +1,4 @@
+<!-- evidence-summary: 取消しの検索の形ごとのClaude Code 2.1.323の承認確認の実測：sandboxの自動許可では`>=`の形だけが承認確認になり、`<日付>..*`の形は通る（結果は一致）。既定の権限ではどの形も承認確認。SKILL.mdの検索の例を`..*`の形へ変更 -->
 # #1930 取消しの検索の形と、Claude Codeの承認確認
 
 Issue #1930の記録。規約（`skills/asc/SKILL.md`の「許可されたmerge」）が、記録がある「常に許可」でmergeする前に求める取消しの定型行の検索について、検索のcommandの形ごとに、実際のClaude Codeが承認確認を出すかを測り、承認確認を出さず結果が同じ形へ規約を変えた。生のlog（stream-jsonのtrace）は`/private/var/tmp/asc-eval-1930/`に置き、commitしていない。

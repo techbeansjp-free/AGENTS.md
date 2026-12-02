@@ -1,3 +1,4 @@
+<!-- evidence-summary: 公理的設計のreferenceが読まれるか：`below-levels`。適用の依頼でreferenceを読んだ試行は0/6 -->
 # 公理的設計のreferenceが読まれるか（#1871の計画P1）：結果
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。

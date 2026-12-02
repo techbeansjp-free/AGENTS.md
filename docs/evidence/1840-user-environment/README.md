@@ -1,3 +1,4 @@
+<!-- evidence-summary: 利用者の環境での測定は、R・Cとも固定した水準の一部を満たさなかった（測定の仕組みの直しは#1845） -->
 # 利用者の環境での測定（#1840）：結果
 
 開発時の検証資料であり、配布対象に含めない。設定と手順は[config/README.md](config/README.md)、判定の規則は[config/decision-criteria.md](config/decision-criteria.md)。

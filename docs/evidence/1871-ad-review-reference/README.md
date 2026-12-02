@@ -1,3 +1,4 @@
+<!-- evidence-summary: 公理的設計の分析を`review-and-remediation`の条件付きreferenceとして配布物に足した（モデルによる発火・判断は未確認。発火は後に[1871-ad-reference-p1](1871-ad-reference-p1/)で測った） -->
 # 公理的設計の分析を`review-and-remediation`の条件付きreferenceにする（#1871）
 
 開発時の記録であり、配布対象に含めない。記載のcommitに対する記録で、現行仕様の正本ではない。モデルを使った評価は行っていない（有料の実行は下の計画をownerが承認してから）。

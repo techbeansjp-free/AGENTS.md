@@ -1,3 +1,4 @@
+<!-- evidence-summary: Bashがある環境での固有ルールの読込み：未判定（隔離の確認に合格する環境を用意できず、試行なし）。ownerの判断で未判定として閉じた -->
 # Bashがある環境での固有ルールの読込み（#1844）：結果
 
 開発時の検証資料であり、配布対象に含めない。設定と手順は[config/README.md](config/README.md)、判定の規則は[config/decision-criteria.md](config/decision-criteria.md)。
