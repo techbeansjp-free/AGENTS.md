@@ -91,6 +91,26 @@ function loadShots(rawDir, rec) {
   }
   return o;
 }
+// left edge of the painted pill (CSS px, viewport) from the "pill" and "none" screenshots, on the two device rows
+// around the vertical centre (where the left arc is vertical). The pill's colour c is read 1.5 CSS px inside the DOM
+// left edge (inside a 2px border, past a paint snap of up to 0.5 px and one antialiased column), so solid, gradient
+// and bordered pills are handled alike. null if no edge is found.
+export function pillLeftMask(rec, P, N, sx) {
+  const d = rec.dpr, p = rec.obs.pill.rect, cy = ((p.top + p.bottom) / 2 - rec.clip.y) * d;
+  const sample = Math.floor((p.left + 1.5 * sx - rec.clip.x) * d);
+  const edges = [Math.round(cy) - 1, Math.round(cy)].map((y) => {
+    const c = [0, 1, 2].map((k) => P.data[(y * P.width + sample) * 4 + k]);
+    for (let x = 0; x <= sample; x++) {
+      const i = (y * P.width + x) * 4; let best = -1, k = 0;
+      for (let ch = 0; ch < 3; ch++) { const dd = Math.abs(c[ch] - N.data[i + ch]); if (dd > best) { best = dd; k = ch; } }
+      if (best < 16) { if (P.data[i + k] !== N.data[i + k]) return null; continue; }
+      const a = Math.min(1, Math.max(0, (P.data[i + k] - N.data[i + k]) / (c[k] - N.data[i + k])));
+      if (a >= 0.02) return x + 1 - a;
+    }
+    return null;
+  });
+  return edges.some((e) => e == null) ? null : rec.clip.x + (edges[0] + edges[1]) / 2 / d;
+}
 const maskExtentCss = (rec, img, cov) => { const e = extent(cov); if (!e) return null; const d = rec.dpr;
   return {left: rec.clip.x + e.left / d, right: rec.clip.x + e.right / d, top: rec.clip.y + e.top / d, bottom: rec.clip.y + e.bottom / d}; };
 
@@ -133,7 +153,11 @@ export function analyse(spec, c, rec, shots) {
     const cov = coverage(shots.icon, shots.pill, rgb(o.icon.fill));
     a.iconMask = {any: cov.any, undetermined: cov.undetermined};
     const e = cov.any && cov.undetermined === 0 ? maskExtentCss(rec, shots.icon, cov) : null;
-    if (e) a.inkMask = (((e.left + e.right) / 2) - arcX) / sx; else a.maskStatus = 'mask-error';
+    // the reference is the painted arc (Phase 1 run 1: engines paint the pill and the icon snapped to device pixels,
+    // so a DOM reference against painted ink showed up to 0.5 CSS px of error at subpixel page positions, E09)
+    const left = pillLeftMask(rec, shots.pill, shots.none, sx);
+    a.pillLeftMask = left;
+    if (e && left != null) a.inkMask = (((e.left + e.right) / 2) - (left + radii[0] * sx)) / sx; else a.maskStatus = 'mask-error';
   }
   if (o.label) {
     const cov = coverage(shots.text, shots.pill, rgb(o.label.color));
