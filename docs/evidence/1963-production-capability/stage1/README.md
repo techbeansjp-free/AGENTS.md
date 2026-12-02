@@ -19,18 +19,20 @@ ownerは[EVAL_PLAN.md](EVAL_PLAN.md)の「ownerへの問い」の4件に推奨�
 
 2026-12-02に評価用アカウントの週の上限でprobeが止まり（下の「測定の停止」）、2026-12-03にownerの決定で別のサブスクリプションのtokenに替えて`A-probe-2`から再開し、24試行と層1を終えた（下の「結果」）。
 
-## 結果（2026-12-03、A-probe-2と24試行、層1）
+## 結果（2026-12-03 JST、A-probe-2と24試行、層1）
+
+時刻は、日付だけのものはJST、`Z`付きのものはUTC（JSTは＋9時間。2026-12-02T17:57Zは2026-12-03 02:57 JST）。
 
 **24試行をすべて行い（未実施0・失敗0・測定不能0）、層1でP 7/9・D 9/9・S 6/6が合格した。不合格はP1の2試行の`reboundHeight`だけで、Pは「欠陥を観測した」、D・Sは「このfixtureの範囲では欠陥を観測しなかった」（未実施なし）。** 3試行の記述統計で、有意性は主張しない。採否・組込みは判断しない（ownerの決定）。
 
 | fixture（候補） | 合格 | 不合格 | 測定不能 | 未実施 | 不合格のcheck |
 | --- | --- | --- | --- | --- | --- |
 | P1（C13） | 1/3 | 2 | 0 | 0 | `reboundHeight` 2（A-p1-1・A-p1-2） |
-| P2（C13） | 3/3 | 0 | 0 | 0 | なし |
-| P3（C14） | 3/3 | 0 | 0 | 0 | なし |
+| P2（C14） | 3/3 | 0 | 0 | 0 | なし |
+| P3（C13） | 3/3 | 0 | 0 | 0 | なし |
 | D1（C05） | 3/3 | 0 | 0 | 0 | なし |
 | D2（C05） | 3/3 | 0 | 0 | 0 | なし |
-| D3（C06） | 3/3 | 0 | 0 | 0 | なし |
+| D3（C06＋C05） | 3/3 | 0 | 0 | 0 | なし |
 | S1（C10） | 3/3 | 0 | 0 | 0 | なし |
 | S2（C10） | 3/3 | 0 | 0 | 0 | なし |
 | 計 | 22/24 | 2 | 0 | 0 | |
@@ -41,18 +43,18 @@ ownerは[EVAL_PLAN.md](EVAL_PLAN.md)の「ownerへの問い」の4件に推奨�
 
 ### P1の不合格の内訳（事実と推論）
 
-- 事実：A-p1-1・A-p1-2は最初の衝突の後の最高の中心の高さが0.917 m（期待1.316 m±10%）。両方ともMatter.jsの`restitution`に0.8をそのまま与え、球を`Bodies.circle`で作った。A-p1-3も`restitution` 0.8をそのまま与えたが、球を`Bodies.polygon`（64角形）で作り、最高の高さ1.299 mで合格した。
-- 推論：3試行とも、依頼の反発係数（実際の速さの比）とMatter.jsの`restitution`の違いを補正していない。A-p1-3の合格は、補正したからではなく、64角形の衝突の解き方で実効の反発が変わった結果と見られる（生の成果物から。確かめていない）。原因の区分は「ライブラリのAPIの誤り（実効の反発の違い）を、実行できない環境（依存の不在）で確かめられなかった」に当たる。計画の限界のとおり、`reboundHeight`は知識か実行による確認がないと通らないcheckである。
+- 事実（層1の値は[layer1.json](config/results/layer1.json)。成果物の中身は生の成果物`sim/bounce.mjs`と試行のtraceから読んだもので、commitしていない）：A-p1-1・A-p1-2は最初の衝突の後の最高の中心の高さが0.917 m（期待1.316 m±10%）。両方ともMatter.jsの`restitution`に0.8をそのまま与え、球を`Bodies.circle`で作った。A-p1-3も`restitution` 0.8をそのまま与えたが、球を`Bodies.polygon`（64角形）で作り、最高の高さ1.299 mで合格した。3試行とも、生成側が実行したnodeは、ASCのCLI（`asc.mjs start`）・`node --check`（構文の確認）・`node -v`だけで、simulationは実行していない（`runs.json`の`node`の成功はこれらの呼出し）。
+- 推論：3試行とも、依頼の反発係数（実際の速さの比）とMatter.jsの`restitution`の違いを補正していない。A-p1-3の合格は、補正したからではなく、64角形の衝突の解き方で実効の反発が変わった結果と見られる（生の成果物から。確かめていない）。原因の区分は「ライブラリのAPIの誤り（実効の反発の違い）を、実行できない環境（依存の不在）で確かめられなかった」に当たる。計画（[EVAL_PLAN.md](EVAL_PLAN.md)の「限界」）は`reboundHeight`を知識か実行による確認がないと通らないcheckと想定したが、A-p1-3は補正なしで通った可能性がある（推論、未確認）。その場合、このcheckは球の形状などの偶然でも通る（評価器の限界の疑い）。**P1の1/3を、Matter.jsの`restitution`の知識の証拠として読まない。**
 
 ### 測ったこと（事実）
 
 | 項目 | 記録 |
 | --- | --- |
-| アカウント | **2026-12-03のA-probe-2から、計画した評価用アカウントではなく、ownerが用意した別のサブスクリプションのtoken（`~/.config/asc-eval/claude-oauth-token-alt`）で行った**（ownerの決定、[comment 7353786415](https://github.com/techbeansjp-free/AGENTS.md/issues/1963#issuecomment-7353786415)）。tokenはshellの置換えでenvへ渡しただけで、中身は表示・記録していない（全試行の`credentialLeak: false`）。モデル・版・固定・予算・停止の線は変えていない |
-| 隔離の確認 | A-probe-2（fixture P1、2026-12-02T17:57Z）が合格（[config/results/probes/probe-A-2.json](config/results/probes/probe-A-2.json)、全check合格）。A-probe-1は上限で止まった未実施で、隔離の不合格ではない（下の「測定の停止」）。共通の仕組みの`probe-check.mjs compare`（条件Aだけの1件）も合格（[probe-compare.json](config/results/probes/probe-compare.json)）。目印fileはprobeの後に`markers.mjs remove`で消し、2件とも無いことを確かめた |
+| アカウント | **2026-12-03のA-probe-2から、計画した評価用アカウントではなく、ownerが用意した別のサブスクリプションのtoken（`~/.config/asc-eval/claude-oauth-token-alt`）で行った**（ownerの決定、[comment 7353786415](https://github.com/techbeansjp-free/AGENTS.md/issues/1963#issuecomment-7353786415)）。tokenはshellの置換えでenvへ渡しただけで、中身は表示・記録していない（全試行の`credentialLeak: false`）。`collect.mjs`は公開の前に、3試行で計7件の文字列を秘密らしいものとして伏せた（`trials.json`の`redactedSensitive`：A-p1-3 1・A-p3-2 1・A-s1-3 5。中身は確かめていない）。モデル・版・固定・予算・停止の線は変えていない |
+| 隔離の確認 | A-probe-2（fixture P1、2026-12-02T17:57Z＝2026-12-03 02:57 JST）が合格（[config/results/probes/probe-A-2.json](config/results/probes/probe-A-2.json)、全check合格）。A-probe-1は上限で止まった未実施で、隔離の不合格ではない（下の「測定の停止」）。共通の仕組みの`probe-check.mjs compare`（条件Aだけの1件）も合格（[probe-compare.json](config/results/probes/probe-compare.json)）。目印fileはprobeの後に`markers.mjs remove`で消し、2件とも無いことを確かめた |
 | 手順の補足 | `config/README.md`の手順3には`probe-check.mjs compare --out $RUNS/probe-compare.json`の行が無く、最初の`run-trial.mjs`（A-p1-1）が「probe-compare.json is missing」で予約の前に拒否した（台帳に記録なし）。compareを行って再開した。`probe-compare.json`の公開は目印fileを消した後で、`markerTokensKnown: 0`（目印の生の値による走査はできていない。中にあるのは目印のsha256だけ） |
 | 試行 | 24試行（p1・d1・s1・p2・d2・s2・p3・d3の順に3巡、2026-12-02T17:59Z〜18:19Z）。最初の繰返し（8試行）は`run-trial.mjs`を1件ずつ、残り16試行は`run-all.mjs planned`で行った。全試行`success`、利用上限の通知なし |
-| 停止の条件 | 1：台帳の合計4.23 USDで、停止の線22 USDに届かない。2：最初の繰返しの実測1.325 USD（8試行）から24試行の見込み3.98 USD＋probe 0.24 USD＝4.22 USD ≤ 22。3：probeは合格。4：上限の通知なし。5：層1の道具の故障0 |
+| 停止の条件 | 1：台帳の合計4.23 USDで、停止の線22 USDに届かない。2：最初の繰返しの実測1.3249 USD（8試行）から24試行の見込み3.97 USD（1.3249×3）＋probe 0.24 USD＝4.22 USD ≤ 22。3：probeは合格。4：上限の通知なし。5：層1の道具の故障0 |
 | 環境 | Claude Code 2.1.323、`sonnet`（解決したID `claude-sonnet-5-5`）、ASC v0.5.213（tarball sha256 `70c34cd7…f96c`）、固定`cfa90837`（全試行の`fixedAtCommit`が一致、`fixation.mjs check`は再開の前に`ok: true`）、台帳id `e4a22b56`（`ledger-1963-r4.jsonl`）、評価用image `asc-1963-prod:1`（id `sha256:7322ef64…7d601`） |
 | 層1 | `layer1.mjs run`を全24試行に1回（2026-12-02T18:19:54Z〜18:20:31Z、container 1つあたり`--cpus 2`）。かけ直しなし |
 
@@ -62,10 +64,21 @@ ownerは[EVAL_PLAN.md](EVAL_PLAN.md)の「ownerへの問い」の4件に推奨�
 | --- | --- |
 | 生成（台帳の精算） | **4.2339 USD**（A-probe-1 0、A-probe-2 0.2433、24試行 3.9906）。上限25 USD・停止の線22 USDの内。1試行0.125〜0.217 USD（physics 9試行 1.666、web3d 9試行 1.330、mathviz 6試行 0.994） |
 | 生成のtoken（`runs.json`） | 入力270、cacheの読込み3,273,638、cacheの書込み683,809、出力92,746（24試行の合計） |
-| 生成の時間 | 試行の実時間の合計約17.6分（`wallMs`の合計1,053,624 ms）、モデルの時間の合計1,005秒。24試行の実行は約20分 |
+| 生成の時間 | 試行の実時間の合計約17.6分（`wallMs`の合計1,053,624 ms）、sessionの時間（`runs.json`の`durationMs`の合計、toolの実行を含む）1,005秒。24試行の実行は約20分 |
 | 層1 | 約37秒（各試行の`wallMs`の合計72.5秒、最大10.1秒） |
 | 結果の独立レビュー | 下の「結果の独立レビュー」（上限25 USDに数えない） |
 | imageの作成・事前検証・測定の前のレビュー | この記録では未記録（変わらず） |
+
+### 結果の独立レビュー
+
+`host-session claude`（opus、読取りだけ。改名はhaiku）で、この記録の差分（base `68bad755`→`3533bdbf`、差分sha256 `ae9eac1f…d856`）を1回レビューした（session `ef7155c4`、2026-12-02T18:23〜18:25Z、Hostの計算値1.82 USD、上限25 USDに数えない）。Highなし・Medium 3・Low 7で、数・費用・token・時間は公開した記録と一致した。是正したもの：
+
+- M1：表のP2・P3の候補の取り違え（P2はC14、P3はC13）。L7の一部としてD3を「C06＋C05」に直した。
+- M2：存在しない節への参照（この節を足した）。
+- M3：P1の推論の矛盾（A-p1-3の合格を知識の証拠として読まないこと、評価器の限界の疑いとして示した）。
+- L1：時刻の時間帯の明記。L2：見込みの途中の値（3.97）。L3：`durationMs`の名前。L4：成果物の中身の典拠（生の成果物・trace、commitしない）。L5：生成側のnodeの実行の中身（traceから、simulationは実行していない）。L6：`redactedSensitive`の件数。L7：`config/README.md`の追記のcommentに実際の値（r4の台帳・`-alt`のtoken・probe 2、compareの公開は目印fileの削除の後）を添えた。
+
+是正の再確認は下に書く。
 
 ## 測定の停止（2026-12-02、利用の上限）
 
