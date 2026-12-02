@@ -634,6 +634,12 @@ Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token
 条件V（制作中にAgentが描画を測れる）のために、`measure-relay.mjs`（host側）と`measure-relay-page.mjs`（container側）を足した。ownerの決定（#1964、2026-12-03「A案：測定を外で中継」）による。水準Xのsandboxの中ではChromeを起動できず（ProcessSingletonのsocketの拒否。`1964-evaluator-phase3/README.md`）、sandboxを広げない。
 
 - 試行の中の道具は、sandboxのTMPDIRの下のdirectory（水準の`sandbox.env`で渡す。例：`ASC_MEASURE_RELAY=<sandbox-tmp>/asc-relay`）に依頼のfile（`<id>.req.json`）を書き、結果のfile（`<id>.res.json`）を待つ。
-- `node measure-relay.mjs watch --runs-root <dir> --log <runs rootの外のjsonl> --image <tag> --image-id <sha256>`を、試行の間sandboxの外で動かす。依頼の頁は試行の`work/`の中のhtmlに限り（実pathで照合、linkで外へ出られない）、その頁のdirectory（`.git`・`node_modules`・linkを除く通常のfile、3000件・50MBまで）を写して、設定が名指すimage（idで照合）で`--network none`・read-only・`--cap-drop ALL`・非rootで描画し、依頼の関数を評価した結果を依頼の隣に書く。記録（試行・依頼のid・頁のsha256・秒・終了code）は`--log`に残す。
+- `node measure-relay.mjs watch --runs-root <dir> --log <runs rootの外のjsonl> --image <tag> --image-id <sha256> --trials <応える試行の名前の正規表現>`を、試行の間sandboxの外で動かす。設定が名指すimage（idで照合）で`--network none`・read-only・`--cap-drop ALL`・非rootで描画し、依頼の関数を評価した結果を依頼の隣に書く。
+- 読む・書く範囲（Phase 3の固定の前の独立レビューH1・H2で直した）：
+  - 依頼は`O_NOFOLLOW`で開いたdescriptorから1回だけ読み（通常のfile、256KiBまで）、検査したものをそのまま使う。
+  - hostの上で試行のfileを写さない。試行の`work/`（実path。その上の試行のdirectoryはsandboxから書けない）をcontainerへ読取り専用でmountし、頁は`work/`からの相対pathで渡す。`work/`の中のlinkはcontainerの中で解かれ（imageと頁のscriptと`work/`しか無い）、hostのfileに届かない。頁は実pathで`work/`の中のhtmlに限る。
+  - 書くのは結果だけ。乱数の名前の一時fileを`O_CREAT|O_EXCL|O_NOFOLLOW`で新しく作り（上書きもlinkの追従もしない）、`<id>.res.json`へrenameする。前後で、runs rootから依頼のdirectoryまでの全てが実のdirectory（linkでない）であることを確かめる。試行のfileをrenameも削除もしない。
+  - `--trials`に当たらない試行（Vでない試行）の依頼は応えず、拒否として記録する（M1）。
+  - 依頼ごとに例外を捕まえ、中継の側の失敗は`cause: relay`、拒んだ依頼は`cause: request`として答え、記録する（M2）。記録には30秒ごとの生存の行（`alive`）を書くので、試行の間に中継が動いていたかを判定で確かめられる。結果は1MiBまで、1試行の依頼は200件まで。
 - 試行の権限は変わらない（水準Xのsettingsのまま。環境変数が1つ増えるだけ）。
 - 固定のmoduleではない（`test/harness.test.mjs`の`NOT_FIXED`）。使う設定がsha256を固定する（#1964 Phase 3は`layer1.json`の`phase3`）。既存のmoduleは変えていないので、他の設定の照合・判定は変わらない。試験は`test/measure-relay.test.mjs`（dockerなし、containerの実行はstub）。

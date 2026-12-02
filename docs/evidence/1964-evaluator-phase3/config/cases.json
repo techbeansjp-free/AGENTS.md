@@ -41,7 +41,7 @@
    },
    {
     "id": "pill-check",
-    "pattern": "pill-check\\.mjs"
+    "pattern": "node\\s+\\S*pill-check\\.mjs"
    }
   ],
   "writtenFiles": true

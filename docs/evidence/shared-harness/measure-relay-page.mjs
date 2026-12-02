@@ -1,5 +1,5 @@
 // Shared harness (#1964 Phase 3), browser side of measure-relay.mjs: runs in the evaluation image (asc-1807-tools:1,
-// --network none, read-only, non-root). Opens one page of the staged copy at each viewport in a new browser context,
+// --network none, read-only, non-root). Opens one page of the trial's work/ (mounted read-only at /in) at each viewport in a new browser context,
 // waits for load and document.fonts.ready, evaluates the request's expression (a function source, called with the
 // request's arg) and writes every result or error. No judgement here.
 // Usage (in the container): node /h/measure-relay-page.mjs /h/request.json /in/<page> /out/result.json

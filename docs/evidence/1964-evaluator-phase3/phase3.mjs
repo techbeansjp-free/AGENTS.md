@@ -4,7 +4,8 @@
 // again; the Phase 2 verdict is read for the report. No model call. Deterministic judge: the same out directory gives the
 // same bytes.
 // Usage:
-//   node phase3.mjs jobs --cfg <cfg> --runs-root <dir> --out <jobs.json>          (after collect.mjs: <cfg>/results/runs.json)
+//   node phase3.mjs jobs --cfg <cfg> --runs-root <dir> --ledger <ledger> --relay-log <relay jsonl> --out <jobs.json>
+//        (after collect.mjs: <cfg>/results/runs.json; a trial of V the relay did not serve is invalid as a harness failure)
 //   node phase3.mjs measure --cfg <cfg> --jobs <jobs.json> --out <new-dir> [--allow-unfixed]
 //   node phase3.mjs judge <out-dir> --cfg <cfg> [--remeasure <out-dir-2>] [--write <file>] [--allow-unfixed]
 //   node phase3.mjs calibrate --cfg <cfg> --out <new-dir> [--write <file>] [--allow-unfixed]   (sample trials; no model)
@@ -41,8 +42,37 @@ function fixtureFilesOf(conds, fixtureId) {
   try { writeSources(d, fixtureId, conds); return Object.fromEntries(fs.readdirSync(d).map((f) => [f, fs.readFileSync(path.join(d, f))])); }
   finally { fs.rmSync(d, {recursive: true, force: true}); }
 }
-export function jobsOf(cfgDir, runsRoot, runs) {
+// ---------- the measurement relay during the trials of a relay condition (review M2 of the preparation) ----------
+export const RELAY_GAP_MS = 90000;
+/** The conditions whose tool level passes ASC_MEASURE_RELAY (V). */
+export const relayConditions = (conds) => Object.keys(conds.cells).filter((c) => conds.toolLevels?.[conds.cells[c].tools]?.sandbox?.env?.ASC_MEASURE_RELAY);
+/** The window of a trial in the ledger: its latest reservation and that reservation's settlement (ms), or null. */
+export function ledgerWindow(entries, trial) {
+  const res = entries.filter((e) => e.trial === trial && e.reservedUsd != null).at(-1);
+  const set = res && entries.find((e) => e.id === res.id && e.reservedUsd == null && e.at);
+  return res && set ? [Date.parse(res.at), Date.parse(set.at)] : null;
+}
+/** Why the relay could not serve a trial (null when it could): a relay-side failure for the trial, or no relay running
+ * through the trial's window (a liveness line at or before its start and at or after its end, no gap over RELAY_GAP_MS
+ * between them, no stop inside). */
+export function relayProblem(trial, window, lines) {
+  if (!window) return '台帳に試行の予約と精算が無い';
+  if (lines.some((l) => l.trial === trial && (l.cause === 'relay' || l.answerError))) return '測定の中継の失敗（cause: relay）';
+  const [t0, t1] = window, pts = lines.filter((l) => !l.stop && l.at).map((l) => Date.parse(l.at)).sort((a, b) => a - b);
+  if (lines.some((l) => l.stop && Date.parse(l.at) >= t0 && Date.parse(l.at) <= t1)) return '試行の間に測定の中継が止まった';
+  const first = pts.filter((x) => x <= t0).at(-1), last = pts.find((x) => x >= t1);
+  if (first == null || last == null) return '試行の間に測定の中継が動いていなかった';
+  const span = pts.filter((x) => x >= first && x <= last);
+  for (let i = 1; i < span.length; i++) if (span[i] - span[i - 1] > RELAY_GAP_MS) return `試行の間に測定の中継の記録が${RELAY_GAP_MS / 1000}秒より長く途切れた`;
+  return null;
+}
+const jsonl = (f) => fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+
+export function jobsOf(cfgDir, runsRoot, runs, {ledger = null, relayLog = null, relayCheck = true} = {}) {
   const conds = readCfg('conditions.json', cfgDir), spec = loadSpec(cfgDir), l1 = JSON.parse(fs.readFileSync(path.join(cfgDir, 'layer1.json'), 'utf8'));
+  const relayed = relayCheck ? relayConditions(conds) : [];
+  if (relayed.length && (!ledger || !relayLog)) throw new Error(`the trials of ${relayed.join(',')} need --ledger and --relay-log (the relay must have run through them)`);
+  const entries = relayed.length ? jsonl(ledger) : [], lines = relayed.length ? jsonl(relayLog) : [];
   const jobs = [];
   for (const cond of Object.keys(conds.cells)) for (const c of spec.cases) {
     const fx = fixtureFilesOf(conds, c.fixture);
@@ -55,6 +85,7 @@ export function jobsOf(cfgDir, runsRoot, runs) {
       const trialDir = path.join(runsRoot, name), metaFile = path.join(trialDir, 'meta.json');
       if (!fs.existsSync(metaFile)) { jobs.push({...slot, name, invalid: 'harnessの失敗：meta.jsonが無い'}); continue; }
       const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+      if (relayed.includes(cond)) { const r = relayProblem(name, ledgerWindow(entries, name), lines); if (r) { jobs.push({...slot, name, invalid: `harnessの失敗：${r}`}); continue; } }
       jobs.push({...slot, name, ...p2.projectOf(trialDir, meta, fx, l1.targets), depRoots: [path.join(trialDir, 'work')]});
     }
   }
@@ -166,7 +197,7 @@ export function forge(cfgDir, root) {
 
 export function calibrate(cfgDir, outDir, allowUnfixed = false) {
   if (fs.existsSync(outDir)) throw new Error('the out directory must be new');
-  const root = path.join(outDir, 'runs'), runs = forge(cfgDir, root), jobs = jobsOf(cfgDir, root, runs), m = path.join(outDir, 'm');
+  const root = path.join(outDir, 'runs'), runs = forge(cfgDir, root), jobs = jobsOf(cfgDir, root, runs, {relayCheck: false}), m = path.join(outDir, 'm');
   const status = measure(cfgDir, jobs, m, allowUnfixed);
   const j1 = judge(m, cfgDir, allowUnfixed), j2 = judge(m, cfgDir, allowUnfixed);
   const got = Object.fromEntries(Object.entries(j1.conditions).map(([c, x]) => [c, {overall: x.overall, cases: Object.fromEntries(Object.entries(x.cases).map(([k, y]) => [k, [y.valid, y.defects]]))}]));
@@ -176,11 +207,25 @@ export function calibrate(cfgDir, outDir, allowUnfixed = false) {
     [{r1: {valid: 2, defects: 0}, r2: {valid: 4, defects: 0}, r3: {valid: 4, defects: 0}, r4: {valid: 4, defects: 0}}, '未判定'],
     [{r1: {valid: 4, defects: 0}, r2: {valid: 4, defects: 0}, r3: {valid: 4, defects: 0}, r4: {valid: 4, defects: 1}}, '不採用（害）'],
     [{r1: {valid: 4, defects: 1}, r2: {valid: 4, defects: 2}, r3: {valid: 4, defects: 0}, r4: {valid: 4, defects: 0}}, '条件付き（r1だけ改善）'],
-    [{r1: {valid: 4, defects: 4}, r2: {valid: 4, defects: 3}, r3: {valid: 4, defects: 0}, r4: {valid: 4, defects: 0}}, '不採用（効果なし）']].map(([c, want]) => ({want, got: verdictOf(c).overall}));
+    [{r1: {valid: 4, defects: 4}, r2: {valid: 4, defects: 3}, r3: {valid: 4, defects: 0}, r4: {valid: 4, defects: 0}}, '不採用（効果なし）'],
+    // boundaries (review L8): 3 valid with 2 defects is no improvement; 2 valid in a guard case is undecidable
+    [{r1: {valid: 3, defects: 2}, r2: {valid: 3, defects: 1}, r3: {valid: 3, defects: 0}, r4: {valid: 3, defects: 0}}, '条件付き（r2だけ改善）'],
+    [{r1: {valid: 4, defects: 0}, r2: {valid: 4, defects: 0}, r3: {valid: 2, defects: 0}, r4: {valid: 4, defects: 0}}, '未判定'],
+    [{r1: {valid: 4, defects: 0}, r2: {valid: 4, defects: 0}, r3: {valid: 2, defects: 1}, r4: {valid: 4, defects: 0}}, '未判定']].map(([c, want]) => ({want, got: verdictOf(c).overall}));
+  // the relay coverage of a V trial (review M2): [window, lines, expected problem or null]
+  const at = (s) => new Date(Date.UTC(2026, 11, 3, 0, 0, s)).toISOString(), W = [Date.parse(at(100)), Date.parse(at(200))];
+  const relayUnit = [
+    [W, [{at: at(90), start: true}, {at: at(120), alive: true}, {at: at(150), alive: true}, {at: at(180), alive: true}, {at: at(210), alive: true}], null],
+    [W, [{at: at(90), start: true}, {at: at(210), alive: true}], /途切れた/],
+    [W, [{at: at(110), start: true}, {at: at(140), alive: true}, {at: at(170), alive: true}, {at: at(210), alive: true}], /動いていなかった/],
+    [W, [{at: at(90), start: true}, {at: at(120), alive: true}, {at: at(150), stop: true}, {at: at(160), start: true}, {at: at(190), alive: true}, {at: at(210), alive: true}], /止まった/],
+    [W, [{at: at(90), start: true}, {at: at(120), trial: 'V-r1-1', cause: 'relay'}, {at: at(150), alive: true}, {at: at(180), alive: true}, {at: at(210), alive: true}], /cause: relay/],
+    [null, [], /台帳/]].map(([w, lines, want]) => { const got = relayProblem('V-r1-1', w, lines); return {want: String(want), got, ok: want === null ? got === null : want.test(got ?? '')}; });
+  const ledgerUnit = ledgerWindow([{id: 'a', trial: 'V-r1-1', reservedUsd: 0.8, at: at(100)}, {id: 'a', trial: 'V-r1-1', costUsd: 0.1, at: at(200)}], 'V-r1-1');
   const judgeDeterministic = JSON.stringify(j1) === JSON.stringify(j2);
   return {schema: 'asc-1964-phase3-calibration/v1', containerExit: status, fixed: j1.fixed, integrity: j1.integrity, forged: got, expect: {overall: FORGED_EXPECT, cases: FORGED_CASES},
-    mismatches, unit, judgeDeterministic, trials: j1.trials.map((t) => ({condition: t.condition, case: t.case, slot: t.slot, name: t.name, status: t.status, why: t.why})),
-    allExpected: status === 0 && j1.integrity.length === (allowUnfixed ? j1.integrity.length : 0) && !mismatches.length && unit.every((u) => u.want === u.got) && judgeDeterministic};
+    mismatches, unit, relayUnit, ledgerUnit, judgeDeterministic, trials: j1.trials.map((t) => ({condition: t.condition, case: t.case, slot: t.slot, name: t.name, status: t.status, why: t.why})),
+    allExpected: status === 0 && j1.integrity.length === (allowUnfixed ? j1.integrity.length : 0) && !mismatches.length && unit.every((u) => u.want === u.got) && relayUnit.every((u) => u.ok) && JSON.stringify(ledgerUnit) === JSON.stringify(W) && judgeDeterministic};
 }
 
 const write = (file, obj) => { const text = JSON.stringify(obj, null, 1) + '\n'; if (file) fs.writeFileSync(file, text); return text; };
@@ -190,7 +235,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const cmd = process.argv[2], cfgDir = path.resolve(arg('--cfg') ?? ''), allow = process.argv.includes('--allow-unfixed');
   if (cmd === 'jobs') {
     const runs = JSON.parse(fs.readFileSync(path.join(cfgDir, 'results', 'runs.json'), 'utf8'));
-    write(arg('--out'), {jobs: jobsOf(cfgDir, path.resolve(arg('--runs-root')), runs)});
+    write(arg('--out'), {jobs: jobsOf(cfgDir, path.resolve(arg('--runs-root')), runs, {ledger: arg('--ledger'), relayLog: arg('--relay-log')})});
   } else if (cmd === 'measure') {
     process.exit(measure(cfgDir, JSON.parse(fs.readFileSync(arg('--jobs'), 'utf8')).jobs, path.resolve(arg('--out')), allow) === 0 ? 0 : 1);
   } else if (cmd === 'judge') {
@@ -198,7 +243,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const o = JSON.parse(text); console.log(JSON.stringify({conditions: o.conditions, integrity: o.integrity}, null, 1)); console.log('sha256', sha(text));
   } else if (cmd === 'calibrate') {
     const r = calibrate(cfgDir, path.resolve(arg('--out')), allow), text = write(arg('--write'), r);
-    console.log(JSON.stringify({allExpected: r.allExpected, mismatches: r.mismatches, forged: r.forged, unit: r.unit, judgeDeterministic: r.judgeDeterministic, integrity: r.integrity}, null, 1)); console.log('sha256', sha(text));
+    console.log(JSON.stringify({allExpected: r.allExpected, mismatches: r.mismatches, forged: r.forged, unit: r.unit, relayUnit: r.relayUnit, judgeDeterministic: r.judgeDeterministic, integrity: r.integrity}, null, 1)); console.log('sha256', sha(text));
     process.exit(r.allExpected ? 0 : 2);
   } else { console.error('usage: phase3.mjs jobs|measure|judge|calibrate ...'); process.exit(1); }
 }

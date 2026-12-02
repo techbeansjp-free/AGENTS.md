@@ -39,12 +39,34 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。own
 
 ## 準備の確認（0 USD）
 
-- **候補**（確認済み）：`candidate/build.mjs K|V 39d56dc3 <dir>`を2回ずつ実行し、同じsha256になった（K `f7d3ece3…517065`、V `7209a46a…1a531`）。v0.5.227のtarballとの差は、Kが`skills/asc/SKILL.md`・`contracts-and-ui.md`・`release-identity.json`、Vが`skills/asc/SKILL.md`・`pill-check.md`・`pill-check.mjs`・`package.json`・`src/runtime-files.json`・`release-identity.json`だけ（`diff -rq`）。毎回読む`skills/asc/SKILL.md`は35,283→35,510 byte（K）、35,503 byte（V）。
+- **候補**（確認済み）：`candidate/build.mjs K|V 39d56dc3 <dir>`を2回ずつ実行し、同じsha256になった（K `506ff73e…fb7df2`、V `7209a46a…1a531`。Kは独立レビューM3でKの節の例の値を変えて作り直した。前のKは`f7d3ece3…517065`）。v0.5.227のtarballとの差は、Kが`skills/asc/SKILL.md`・`contracts-and-ui.md`・`release-identity.json`、Vが`skills/asc/SKILL.md`・`pill-check.md`・`pill-check.mjs`・`package.json`・`src/runtime-files.json`・`release-identity.json`だけ（`diff -rq`）。毎回読む`skills/asc/SKILL.md`は35,283→35,510 byte（K）、35,503 byte（V）。
 - **dry run**（確認済み、[config/results/dry-run.json](config/results/dry-run.json)）：23項目すべて合格。計画32試行（design 24・nondesign 8）、probe 2、計画8.3 USD・見込み6.5 USD、最後の試行の余裕1.1 USD。KとVの導入した頁の差は、入口の1文・Kの節・Vの道具と使い方・目録・識別・導入の記録だけ（`installedDiffExpected`）。
-- **採点の校正**（確認済み、[results/calibration.json](results/calibration.json)）：Phase 2の手作りの頁でK・Vの偽の32枠（失敗1件・未実施1件を含む）を作り、1つのcontainerで測って判定した。K「採用候補」・V「不採用（害）」と依頼ごとの有効・欠陥の数が期待どおり、判定の5つの場合の単体の確認も全て期待どおり、同じ記録の2回の判定が同じだった。
-- **Vの道具と最終の評価器の一致**（確認済み、[results/tool-check-relay.json](results/tool-check-relay.json)）：中継を通して、Phase 2の手作りの頁9件で、`iconOffset`が最終の評価器の`box`と0.05 px以内、`textClearance`が期待の範囲（目標の頁で10.15、右の余白8の頁で5）。手元のChrome 158で直接起動した場合も`iconOffset`は一致したが、書体が違う（Noto Sans CJK JPが無い）ので`textClearance`は11.6だった（記録しない観測）。
-- **sandboxの中からの中継**（確認済み、[results/relay-sandbox-check.json](results/relay-sandbox-check.json)）：Claude Code 2.1.323の本物のsandbox（水準XVのsettings、モデルなし）で、dry runのVの頁（fixture P1）の作業場所から`node .agent-skill-chain/skills/project-foundation/references/pill-check.mjs index.html`を実行し、中継を通して結果を得た（padding-left 16の頁で`iconOffset +4.00`、`textClearance 10.15`）。`work/`の外の頁は道具が見つけられなかった。
-- **試験**：`node --test docs/evidence/shared-harness/test/measure-relay.test.mjs`（6件合格）。`test/harness.test.mjs`は`NOT_FIXED`に2件を足しただけで、この変更の前から失敗する1件（15「dry-run comparison: only the first sentence…」、base `f3b61c54c`でも失敗）を除き合格。
+- **採点の校正**（確認済み、[results/calibration.json](results/calibration.json)）：Phase 2の手作りの頁でK・Vの偽の32枠（失敗1件・未実施1件を含む）を作り、1つのcontainerで測って判定した。K「採用候補」・V「不採用（害）」と依頼ごとの有効・欠陥の数が期待どおり、判定の8つの場合（境界の3つを含む）と中継の稼働の6つの場合の単体の確認も全て期待どおり、同じ記録の2回の判定が同じだった（レビューの是正の後に再実行）。
+- **Vの道具と最終の評価器の一致**（確認済み、[results/tool-check-relay.json](results/tool-check-relay.json)）：中継（是正の後の版）を通して、Phase 2の手作りの頁9件で、`iconOffset`が最終の評価器の`box`と0.05 px以内、`textClearance`が期待の範囲（目標の頁で10.15、右の余白8の頁で5）。手元のChrome 158で直接起動した場合も`iconOffset`は一致したが、書体が違う（Noto Sans CJK JPが無い）ので`textClearance`は11.6だった（記録しない観測）。
+- **sandboxの中からの中継**（確認済み、[results/relay-sandbox-check.json](results/relay-sandbox-check.json)、是正の後）：Claude Code 2.1.323の本物のsandbox（水準XVのsettings、モデルなし）で、dry runのVの頁（fixture P1）の作業場所から`node .agent-skill-chain/skills/project-foundation/references/pill-check.mjs index.html`を実行し、中継を通して結果を得た（padding-left 16の頁で`iconOffset +4.00`、`textClearance 10.15`）。同じsandboxから、敵対的な試行が書き得る依頼を書いた：`work/`の外の頁、`work/`の外を指すlinkの頁は中継が拒んだ（`cause: request`）。`work/`の中のlinkのstylesheet（外のfileを指す）は、containerの中で解かれ外のfileに届かなかった（`margin-left`は外のfileの77pxでなく0px）。結果のpathに外のfileへのlinkを置いた依頼は応えられず、外のfileは元のまま。試行は自分の`work/`を移せなかった（`Operation not permitted`）。
+- **試験**：`node --test docs/evidence/shared-harness/test/measure-relay.test.mjs`（是正の後10件合格：linkの依頼、結果のpathのlink、依頼のdirectoryの入れ替え、linkの`work/`、Vでない試行の拒否、中継の失敗の`cause`を含む）。`npm test`（repositoryの`test/test_*.mjs`）は616件合格・54件失敗で、失敗はこのworktreeに`node_modules`が無いこと（`tsx`等が見つからない）とHostのsession・Gitの環境の試験で、この変更（`docs/evidence/`の下だけ）と関わらない（推論。`tsx`の欠如は確認済み）。`test/harness.test.mjs`は`NOT_FIXED`に2件を足しただけで、この変更の前から失敗する1件（15「dry-run comparison: only the first sentence…」、base `f3b61c54c`でも失敗）を除き合格。
+
+## 固定の前の独立レビュー
+
+`host-session claude`（opus、読取りだけ、base `f3b61c54c`、HEAD `8d0453a28`、差分のsha256 `d5a16d5f…c335e`）。判定は**要是正**（High 2、Medium 4、Low 9）。数式・A基線の値・予算・順序・水準XとXVの同一性・校正の期待・`phase3.mjs`とPhase 2のjudgeの対応は問題なしとされた。
+
+| # | 重要度 | 指摘（要点） | 是正 |
+| --- | --- | --- | --- |
+| H1 | High | 中継が結果の一時fileをlinkを辿って書くので、試行が置いたlinkで利用者のfileを書き換え得る | 乱数の名前の一時fileを`O_CREAT\|O_EXCL\|O_NOFOLLOW`で作りrename。前後でruns rootから依頼のdirectoryまでがlinkでないことを照合。依頼のrenameをやめた。試験とsandboxでの確認を足した |
+| H2 | High | 依頼の2回の読込み・頁のpathの解き直し・頁のdirectoryの写しにTOCTOUがあり、linkの入れ替えで外のfileを読み得る | 依頼は`O_NOFOLLOW`のdescriptorから1回だけ読む。hostで写すのをやめ、試行の`work/`（実path。試行は移せないことを確認）を読取り専用でmountし、linkはcontainerの中で解く |
+| M1 | Medium | 中継が全ての試行に応える | `--trials`（必須、Phase 3は`^V-`）に当たらない試行の依頼は応えず拒否として記録 |
+| M2 | Medium | 中継の例外で停止し、その後のVの試行が道具を使えないまま有効に数えられる | 依頼ごとに例外を捕まえ`cause: relay`で答える。30秒ごとの生存の行を記録し、`phase3.mjs jobs`が台帳の予約〜精算の間の稼働を照合、応えられなかったVの試行をharnessの原因の無効にする（規則に追記） |
+| M3 | Medium | Kの節の例の値がfixtureの値と同じ | 例をH 36・I 18・枠線1px・token 12px・d 6・tm 6（g≈7.61）に変え、Kを作り直した（`506ff73e…`） |
+| M4 | Medium | 閾値の根拠（Phase 2の分散）と、害の判定の保守性、同時でない基線の限界が規則に無い | 二項分布での誤判定・検出の確率、害の閾値を意図して保守的にしたこと、同時でない比較の限界を規則に記録 |
+| L1 | Low | 未判定のとき害の兆候が出ない | 規則に「r3・r4の欠陥の数は並べて報告」と追記（出力の`conditions.<X>.cases`に既にある） |
+| L2 | Low | `measure`がPhase 3のfileの固定を`jobs.json`に残さない | 未是正（`judge`が照合し、固定の違いは全試行を無効にする。記録の形は変えない） |
+| L3 | Low | Phase 3のfileだけによる無効が測り直しの対象にならない | 規則に意図として追記 |
+| L4 | Low | 手順の中継のcommandに`--image`が無い | `config/README.md`に追記 |
+| L5 | Low | 依頼の大きさの検査と読込みの間、結果の大きさ・依頼の数に上限なし | descriptorから上限まで読む。結果1MiB・1試行200件の上限 |
+| L6 | Low | 中継の記録の置き場所 | 台帳と同じdirectory（試行から読取りを拒否される）に決めた |
+| L7 | Low | `work/`の外の頁の拒否をsandboxから直接確かめていない | sandboxから依頼を直接書いて確かめた（上） |
+| L8 | Low | 校正に境界の場合が無い | 単体の確認に境界3件と中継の稼働6件を足した。置き換え・`--remeasure`の経路は未確認（Phase 2の採点の経路で、Phase 2で使われていない） |
+| L9 | Low | 道具の実行の照合が`cat`等にも当たる | `node\s+\S*pill-check\.mjs`に変えた（報告だけ） |
 
 ## 条件Vの実行の確認（計画の時点、model-free）
 
