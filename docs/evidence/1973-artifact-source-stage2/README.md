@@ -1,4 +1,4 @@
-<!-- evidence-summary: 開発成果物の生成の段2（有料）の計画とF2の追加測定。段2の計画（条件A・B、F3・F4・C0の18試行、上限25 USD、停止の線と上限時の扱い）を測る前に固定した。段2の試行は、probeの目印fileのownerの承認が無いことと、評価用アカウントの週の上限（2026-12-06まで）のため行っていない（0試行、0 USD）。F2（oasdiff 1.39.0、外部送信なし）は固定した規則で破壊的変更の検出1/2で「足りない」：B2（必須化）はERRで検出、B1（`deprecated`の操作の削除）はoasdiffの既定の規則でINFO（非推奨の後の削除）、NB1・無変更の対照に誤検出なし、秘密の混入0。ownerの決定で足したB1'（`deprecated`の無い`getItem`の削除）はERR（`api-removed-without-deprecation`）で検出し、B1'・B2で2/2（2回の実行で一致、秘密0、0 USD）。Aの判定（1/2、足りない）とB1の正解は変えず、B1の未検出は正解の定義と既定の規則の違いによると記録 -->
+<!-- evidence-summary: 開発成果物の生成の段2（有料）の計画とF2の追加測定。段2の計画（条件A・B、F3・F4・C0の18試行、上限25 USD、停止の線と上限時の扱い）を測る前に固定した。段2の試行は、probeの目印fileのownerの承認が無いことと、評価用アカウントの週の上限（2026-12-06まで）のため行っていない（0試行、0 USD）。F2（oasdiff 1.39.0、外部送信なし）は固定した規則で破壊的変更の検出1/2で「足りない」：B2（必須化）はERRで検出、B1（`deprecated`の操作の削除）はoasdiffの既定の規則でINFO（非推奨の後の削除）、NB1・無変更の対照に誤検出なし、秘密の混入0。ownerの決定で足したB1'（`deprecated`の無い`getItem`の削除、1件）はERR（`api-removed-without-deprecation`）で検出し、B1'・B2で2/2（2回の実行で一致、秘密0、0 USD）。Aの判定（1/2、足りない）とB1の正解は変えず、B1の未検出は正解の定義と既定の規則の違いによると記録 -->
 # 開発成果物の生成の段2の計画とF2の追加測定（#1973）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommitに対する記録で、現行仕様の正本ではない。
@@ -203,18 +203,19 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 | --- | --- | --- | --- | --- | --- |
 | B1' `getItem`の削除（`deprecated`なし） | 破壊的 | 終了code 1 | 1件（`api-removed-without-deprecation`、`GET /items/{itemId}`） | 同じ1件 | 検出 |
 
-- **追加の判定（固定した扱いの2.）：B1'・B2で2/2。`deprecated`の無い操作の削除と必須化は、oasdiff 1.39.0の既定の規則で破壊的と検出できる。**
-- **Aの判定は変えない（固定した扱いの1.・3.）**：B1・B2で1/2、「既存ツール（oasdiff）で足りる」に当たらない。B1の正解（破壊的）も変えていない。追加の判定が2/2なので、Aの未検出（B1）の原因は、正解の定義（非推奨の後の削除を破壊的とするか）とoasdiffの既定の規則（`api-removed-with-deprecation`はINFO）の違いに限られる、と記録する。B1の正解の見直し（問い2の(c)）・重さの設定（(b)）はownerの判断として残す。
+- **追加の判定（固定した扱いの2.）：B1'・B2で2/2。`deprecated`の無い操作の削除（測ったのはこの1件、`getItem`）と必須化は、oasdiff 1.39.0の既定の規則で破壊的と検出できた。**
+- **Aの判定は変えない（固定した扱いの1.・3.）**：B1・B2で1/2、「既存ツール（oasdiff）で足りる」に当たらない。B1の正解（破壊的）も変えていない。追加の判定が2/2なので、Aの未検出（B1）の原因は、正解の定義（非推奨の後の削除を破壊的とするか）とoasdiffの既定の規則（`api-removed-with-deprecation`はINFO）の違いによると見られる、と記録する（根拠：B1はINFOの`api-removed-with-deprecation`、B1'はERRの`api-removed-without-deprecation`で、規則のidが`deprecated`の有無で分かれている）。B1の正解の見直し（問い2の(c)）・重さの設定（(b)）はownerの判断として残す。
 - 成立の条件（固定した扱いの4.）：2回の実行で`at`を除く結果のJSONは一致した。2回の実行のN0・B1・B2・NB1の`results`は、Aの`results/f2-oasdiff.json`の各要素と一致した（`JSON.stringify`での比較）。各回の中の`breaking`の2回も終了codeとstdoutが同じ（`deterministic: true`）。秘密・環境識別情報の混入0件（両回。結果のfileにも作業directoryのpath・利用者名・host名は無い）。誤検出（N0・NB1）なし。
 - 取得物：Aと同じ`oasdiff_1.39.0_darwin_all.tar.gz`を`gh release download`で新しい一時directoryへ取得し、sha256が固定値・同じreleaseの`checksums.txt`の行・GitHubのassetのdigest（`gh release view`、公開2026-11-17T21:20:52Z）の3つと一致した（担当の作業の記録）。展開した実行fileのsha256はAと同じ`a9f59763…2605`（結果のJSONに入る）。ライセンスはApache-2.0（archiveの中の`LICENSE`）。取得物と作業directoryは測定の後に消した。
 - 外部送信なし：Aと同じprofileの`sandbox-exec`で実行し、同じprofileで`curl`が名前解決できない（終了code 6）ことを確かめた（担当の作業の記録）。npm・`npx`は使っていない。取得の接続は`gh`（GitHub）だけ。費用0 USD（モデルの試行なし）。
+- B1との比べ方の訂正（独立レビューL1）：計画の「`deprecated`の有無だけが違う」は言い過ぎで、操作の種類（B1は`DELETE`で204だけ、B1'は`GET`で200のItemと404）と残る操作（B1ではGET・PUT、B1'ではPUT・DELETE）も違う。計画の文は固定したまま残し、ここで訂正する（判定は変わらない）。
 - 時間（判定に使わない）：1回の実行は約6秒。
 
 ### 解釈（推論）
 
 - **B1の未検出は、oasdiffの既定の規則によるものと見られる**：fixtureの`deleteItem`には`deprecated: true`があり、oasdiffは「非推奨にした後の削除」を既定でINFO（`api-removed-with-deprecation`）とし、破壊的としなかった（`x-sunset`等の期日が無い）。段1の計画は「`deprecated`の操作の削除も破壊的」と固定したので、規則どおり未検出に数えた。
 - 非推奨→削除の運用ではこの扱いは自然だが、削除の後も呼び出し続けるclientは実際に壊れるので、どちらを正解にするかは判断の問題である。oasdiffに規則の重さを変える設定があり、B1をERRにできる可能性があるが、確かめていない（未確認）。
-- したがって、F2の破壊的変更の検出が「足りない」のは、ツールの能力不足よりも、正解の定義と既定の規則の違いによる可能性がある。`deprecated`の無い操作の削除や、重さの設定を変えた場合は、固定した注入の外であり、測っていない（ownerへの問い2）。→ ownerの決定の2.で`deprecated`の無い操作の削除（B1'）を足して測った（上の「F2の追加測定：B1'」。2/2）。重さの設定を変えた場合は測っていない。
+- したがって、F2の破壊的変更の検出が「足りない」のは、ツールの能力不足よりも、正解の定義と既定の規則の違いによる可能性がある。`deprecated`の無い操作の削除や、重さの設定を変えた場合は、固定した注入の外であり、この時点では測っていなかった（ownerへの問い2）。その後、ownerの決定の2.で`deprecated`の無い操作の削除（B1'）を足して測った（上の「F2の追加測定：B1'」。2/2）。重さの設定を変えた場合は測っていない。
 - F2のもう1つの不合格（`openapi-typescript`の型の生成物への`example`の混入）は、この測定の対象外のまま。
 - **見直しの条件**：oasdiffの版が変わったとき（既定の規則の重さが変わり得る）、重さの設定を使うとき、`deprecated`・期日の扱いを正解で変えるとき。この結果はoasdiff 1.39.0の既定の設定、macOS（x86_64）でのもの。
 
@@ -251,6 +252,8 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 ## ownerへの問い
 
+この節の問いは、ownerの決定（2026-12-02、issuecomment-7332554804）で3件とも推奨どおり回答済み。この記録に反映したのは問い2（B1'の追加）だけで、問い1（probeの承認・`sonnet`）・問い3（未実施を別に数える）の計画・設定への反映は、進行役が段2の再開の手順で行う。
+
 1. **段2のprobeの目印fileを承認するか（と、試行のモデル）。** 推奨：#1976等と同じ形のprobe（実HOMEとrepositoryの`.agent-skill-chain/local/`に乱数の目印fileを一時に作り、probeの後に消す）を承認し、モデルは`sonnet`、推論の設定はClaude Codeの既定（#1932・#1976と同じ）とする。理由：共通の測定の仕組みはprobeの合格なしに試行を拒否し、これ以外に段2を測る経路が無い。承認の記録は進行役が`config/results/probe-approval.json`に書く。再開は評価用アカウントの上限が戻る2026-12-06 11:00 JST以降。
 2. **F2の破壊的変更の検出の正解を見直すか。**（回答済み：ownerの決定の2.「記録を残しB1'を足す」。結果は上の「F2の追加測定：B1'」。B1の正解の見直し（(c)）・重さの設定（(b)）は未決のまま） 推奨：今回の結果（1/2、足りない）を記録のまま残し、別に`deprecated`の無い操作の削除（B1'）を注入として足して、同じ取得物で0 USDで測ることを許可する。他の選択肢は、(b) oasdiffの規則の重さの設定で`deprecated`の操作の削除をERRにして測る、(c) B1の正解を「非推奨の後の削除は破壊的でない」に変える（測定の後に正解を変えるので、変えた記録と理由を残す）。理由：(a)は固定した規則を緩めずに、oasdiffが削除自体を検出できるかを判断できる。非推奨→削除の運用を利用者に勧めるかは案内の内容の判断になる。
 
@@ -258,4 +261,4 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 ## 公開した記録
 
-この記録（`README.md`）、案内の候補（`candidate/generated-docs.md`）、段2の正解表の差分（`ground-truth/updates.json`）、F2の測定のscript（`f2-oasdiff/run.mjs`）と結果（`results/f2-oasdiff.json`、B1'の追加は`results/f2-oasdiff-b1p.json`・`results/f2-oasdiff-b1p-run2.json`）。B1'の追加の後も`skills/asc/SKILL.md`は変えていない（35,283 byte、毎回読む部分の増加0）。取得物（`oasdiff`の実行file）と作業directoryは公開しない（測定の後に消す）。`skills/asc/SKILL.md`は変えていない（変更の前後とも35,283 byte。毎回読む部分の増加は0。段1の記録の35,459 byteとの差は、段1（`0379a73dc`）からこのbase（`489e50212`）までのmainの変更による）。
+この記録（`README.md`）、案内の候補（`candidate/generated-docs.md`）、段2の正解表の差分（`ground-truth/updates.json`）、F2の測定のscript（`f2-oasdiff/run.mjs`）と結果（`results/f2-oasdiff.json`、B1'の追加は`results/f2-oasdiff-b1p.json`・`results/f2-oasdiff-b1p-run2.json`）。B1'の追加でも同じく変えていない。取得物（`oasdiff`の実行file）と作業directoryは公開しない（測定の後に消す）。`skills/asc/SKILL.md`は変えていない（変更の前後とも35,283 byte。毎回読む部分の増加は0。段1の記録の35,459 byteとの差は、段1（`0379a73dc`）からこのbase（`489e50212`）までのmainの変更による）。

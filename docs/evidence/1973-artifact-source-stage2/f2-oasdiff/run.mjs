@@ -16,7 +16,7 @@ const PROFILE = '(version 1)(allow default)(deny network*)';
 
 const [binary, work, outFile, caseArg = 'N0,B1,B2,NB1'] = process.argv.slice(2);
 if (!binary || !work || !outFile) {
-  console.error('usage: node run.mjs <oasdiff> <work-dir> <out.json>');
+  console.error('usage: node run.mjs <oasdiff> <work-dir> <out.json> [case-ids（既定 N0,B1,B2,NB1）]');
   process.exit(2);
 }
 fs.mkdirSync(work, { recursive: true });
