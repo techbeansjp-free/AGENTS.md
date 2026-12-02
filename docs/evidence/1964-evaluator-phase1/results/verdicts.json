@@ -1,7 +1,7 @@
 {
  "schema": "asc-1964-phase1-verdicts/v1",
- "rawSha256": "b5b561d6133041da047f873e48c7137583841e256823c71a9493903af4a26d01",
- "checksSha256": "bbd29882c1fec9e22917373cbb355d709877289481da787dd4fd3d168c315aa9",
+ "rawSha256": "aa67d6cc61dfea687a5eca3fb8750d4aa8eeacb52858adf129852a1e9f0a68ef",
+ "checksSha256": "72a733c5b4d3f839c725bb2eab2f56c19a10ffbbf0c90f9a9f880c8d8172b6d1",
  "integrity": [],
  "missing": [],
  "browsers": {
@@ -152,6 +152,498 @@
   "webkit|2": {
    "e": 0.486607,
    "dpr1CandidateT": null
+  }
+ },
+ "maskErrorByGroup": {
+  "E01|chromium|1": 0.073661,
+  "E01|chromium|2": 0.029018,
+  "E01|firefox|1": 0.058036,
+  "E01|firefox|2": 0.029018,
+  "E01|webkit|1": 0.073661,
+  "E01|webkit|2": 0.029018,
+  "E09|chromium|1": 0.676339,
+  "E09|chromium|2": 0.736607,
+  "E09|firefox|1": 0.723214,
+  "E09|firefox|2": 0.486607,
+  "E09|webkit|1": 0.676339,
+  "E09|webkit|2": 0.486607,
+  "other|chromium|1": 0.075893,
+  "other|chromium|2": 0.029018,
+  "other|firefox|1": 0.058824,
+  "other|firefox|2": 0.029018,
+  "other|webkit|1": 0.075893,
+  "other|webkit|2": 0.029018
+ },
+ "e09Values": {
+  "e09-sub025|chromium|1|box": [
+   0.25
+  ],
+  "e09-sub025|chromium|1|inkGeom": [
+   0.25
+  ],
+  "e09-sub025|chromium|1|inkMask": [
+   0.926339
+  ],
+  "e09-sub025|chromium|2|box": [
+   0.25
+  ],
+  "e09-sub025|chromium|2|inkGeom": [
+   0.25
+  ],
+  "e09-sub025|chromium|2|inkMask": [
+   0.986607
+  ],
+  "e09-sub025|firefox|1|box": [
+   0.25
+  ],
+  "e09-sub025|firefox|1|inkGeom": [
+   0.25
+  ],
+  "e09-sub025|firefox|1|inkMask": [
+   0.973214
+  ],
+  "e09-sub025|firefox|2|box": [
+   0.25
+  ],
+  "e09-sub025|firefox|2|inkGeom": [
+   0.25
+  ],
+  "e09-sub025|firefox|2|inkMask": [
+   0.486607
+  ],
+  "e09-sub025|webkit|1|box": [
+   0.25
+  ],
+  "e09-sub025|webkit|1|inkGeom": [
+   0.25
+  ],
+  "e09-sub025|webkit|1|inkMask": [
+   0.926339
+  ],
+  "e09-sub025|webkit|2|box": [
+   0.25
+  ],
+  "e09-sub025|webkit|2|inkGeom": [
+   0.25
+  ],
+  "e09-sub025|webkit|2|inkMask": [
+   0.486607
+  ],
+  "e09-sub0|chromium|1|box": [
+   0
+  ],
+  "e09-sub0|chromium|1|inkGeom": [
+   0
+  ],
+  "e09-sub0|chromium|1|inkMask": [
+   -0.073661
+  ],
+  "e09-sub0|chromium|2|box": [
+   0
+  ],
+  "e09-sub0|chromium|2|inkGeom": [
+   0
+  ],
+  "e09-sub0|chromium|2|inkMask": [
+   -0.013393
+  ],
+  "e09-sub0|firefox|1|box": [
+   0
+  ],
+  "e09-sub0|firefox|1|inkGeom": [
+   0
+  ],
+  "e09-sub0|firefox|1|inkMask": [
+   -0.026786
+  ],
+  "e09-sub0|firefox|2|box": [
+   0
+  ],
+  "e09-sub0|firefox|2|inkGeom": [
+   0
+  ],
+  "e09-sub0|firefox|2|inkMask": [
+   0.486607
+  ],
+  "e09-sub0|webkit|1|box": [
+   0
+  ],
+  "e09-sub0|webkit|1|inkGeom": [
+   0
+  ],
+  "e09-sub0|webkit|1|inkMask": [
+   -0.073661
+  ],
+  "e09-sub0|webkit|2|box": [
+   0
+  ],
+  "e09-sub0|webkit|2|inkGeom": [
+   0
+  ],
+  "e09-sub0|webkit|2|inkMask": [
+   0.486607
+  ]
+ },
+ "modelStats": {
+  "M1|correction vs Issue|chromium|1": {
+   "min": -10,
+   "max": 4,
+   "n": 24,
+   "ok": 24
+  },
+  "M1|correction vs Issue|chromium|2": {
+   "min": -10,
+   "max": 4,
+   "n": 24,
+   "ok": 24
+  },
+  "M1|correction vs Issue|firefox|1": {
+   "min": -10,
+   "max": 4,
+   "n": 24,
+   "ok": 24
+  },
+  "M1|correction vs Issue|firefox|2": {
+   "min": -10,
+   "max": 4,
+   "n": 24,
+   "ok": 24
+  },
+  "M1|correction vs Issue|webkit|1": {
+   "min": -10,
+   "max": 4,
+   "n": 24,
+   "ok": 24
+  },
+  "M1|correction vs Issue|webkit|2": {
+   "min": -10,
+   "max": 4,
+   "n": 24,
+   "ok": 24
+  },
+  "M1|target padding vs Issue|chromium|1": {
+   "min": 8,
+   "max": 16,
+   "n": 48,
+   "ok": 48
+  },
+  "M1|target padding vs Issue|chromium|2": {
+   "min": 8,
+   "max": 16,
+   "n": 48,
+   "ok": 48
+  },
+  "M1|target padding vs Issue|firefox|1": {
+   "min": 8,
+   "max": 16,
+   "n": 48,
+   "ok": 48
+  },
+  "M1|target padding vs Issue|firefox|2": {
+   "min": 8,
+   "max": 16,
+   "n": 48,
+   "ok": 48
+  },
+  "M1|target padding vs Issue|webkit|1": {
+   "min": 8,
+   "max": 16,
+   "n": 48,
+   "ok": 48
+  },
+  "M1|target padding vs Issue|webkit|2": {
+   "min": 8,
+   "max": 16,
+   "n": 48,
+   "ok": 48
+  },
+  "M2|padding for the ink centre (getBBox)|chromium|1": {
+   "min": 10.000000000000004,
+   "max": 16.000000000000004,
+   "n": 8,
+   "ok": 8
+  },
+  "M2|padding for the ink centre (getBBox)|chromium|2": {
+   "min": 10.000000000000004,
+   "max": 16.000000000000004,
+   "n": 8,
+   "ok": 8
+  },
+  "M2|padding for the ink centre (getBBox)|firefox|1": {
+   "min": 10.000000000000004,
+   "max": 16.000000000000004,
+   "n": 8,
+   "ok": 8
+  },
+  "M2|padding for the ink centre (getBBox)|firefox|2": {
+   "min": 10.000000000000004,
+   "max": 16.000000000000004,
+   "n": 8,
+   "ok": 8
+  },
+  "M2|padding for the ink centre (getBBox)|webkit|1": {
+   "min": 10.000000000000004,
+   "max": 16.000000000000004,
+   "n": 8,
+   "ok": 8
+  },
+  "M2|padding for the ink centre (getBBox)|webkit|2": {
+   "min": 10.000000000000004,
+   "max": 16.000000000000004,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|distance (DOM)|chromium|1": {
+   "min": 6.322920633410069,
+   "max": 9.556700712897289,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|distance (DOM)|chromium|2": {
+   "min": 6.322920633410069,
+   "max": 9.556700712897289,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|distance (DOM)|firefox|1": {
+   "min": 6.322920633410069,
+   "max": 9.556700712897289,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|distance (DOM)|firefox|2": {
+   "min": 6.322920633410069,
+   "max": 9.556700712897289,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|distance (DOM)|webkit|1": {
+   "min": 6.322920633410069,
+   "max": 9.556700712897289,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|distance (DOM)|webkit|2": {
+   "min": 6.322920633410069,
+   "max": 9.556700712897289,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|distance (mask)|chromium|1": {
+   "min": 6.322920633410069,
+   "max": 9.556700712897289,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|distance (mask)|chromium|2": {
+   "min": 6.322920633410069,
+   "max": 9.556700712897289,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|distance (mask)|firefox|1": {
+   "min": 6.322920633410069,
+   "max": 9.556700712897289,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|distance (mask)|firefox|2": {
+   "min": 6.322920633410069,
+   "max": 9.556700712897289,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|distance (mask)|webkit|1": {
+   "min": 6.322920633410069,
+   "max": 9.556700712897289,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|distance (mask)|webkit|2": {
+   "min": 6.322920633410069,
+   "max": 9.556700712897289,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|rectangle gap >= d (the naive check)|chromium|1": {
+   "min": 8.25,
+   "max": 12.25,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|rectangle gap >= d (the naive check)|chromium|2": {
+   "min": 8.25,
+   "max": 12.25,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|rectangle gap >= d (the naive check)|firefox|1": {
+   "min": 8.25,
+   "max": 12.25,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|rectangle gap >= d (the naive check)|firefox|2": {
+   "min": 8.25,
+   "max": 12.25,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|rectangle gap >= d (the naive check)|webkit|1": {
+   "min": 8.25,
+   "max": 12.25,
+   "n": 8,
+   "ok": 8
+  },
+  "M5|rectangle gap >= d (the naive check)|webkit|2": {
+   "min": 8.25,
+   "max": 12.25,
+   "n": 8,
+   "ok": 8
+  },
+  "M7|left arc rows vs circle r=24 (device px)|chromium|1": {
+   "min": 0.215,
+   "max": 0.215,
+   "n": 4,
+   "ok": 4
+  },
+  "M7|left arc rows vs circle r=24 (device px)|chromium|2": {
+   "min": 0.198,
+   "max": 0.198,
+   "n": 4,
+   "ok": 4
+  },
+  "M7|left arc rows vs circle r=24 (device px)|firefox|1": {
+   "min": 0.219,
+   "max": 0.219,
+   "n": 4,
+   "ok": 4
+  },
+  "M7|left arc rows vs circle r=24 (device px)|firefox|2": {
+   "min": 0.154,
+   "max": 0.154,
+   "n": 4,
+   "ok": 4
+  },
+  "M7|left arc rows vs circle r=24 (device px)|webkit|1": {
+   "min": 0.215,
+   "max": 0.215,
+   "n": 4,
+   "ok": 4
+  },
+  "M7|left arc rows vs circle r=24 (device px)|webkit|2": {
+   "min": 0.198,
+   "max": 0.198,
+   "n": 4,
+   "ok": 4
+  },
+  "M7|top-right corner pixel covered (square corner, not 8px)|chromium|1": {
+   "min": 1,
+   "max": 1,
+   "n": 4,
+   "ok": 4
+  },
+  "M7|top-right corner pixel covered (square corner, not 8px)|chromium|2": {
+   "min": 1,
+   "max": 1,
+   "n": 4,
+   "ok": 4
+  },
+  "M7|top-right corner pixel covered (square corner, not 8px)|firefox|1": {
+   "min": 1,
+   "max": 1,
+   "n": 4,
+   "ok": 4
+  },
+  "M7|top-right corner pixel covered (square corner, not 8px)|firefox|2": {
+   "min": 1,
+   "max": 1,
+   "n": 4,
+   "ok": 4
+  },
+  "M7|top-right corner pixel covered (square corner, not 8px)|webkit|1": {
+   "min": 1,
+   "max": 1,
+   "n": 4,
+   "ok": 4
+  },
+  "M7|top-right corner pixel covered (square corner, not 8px)|webkit|2": {
+   "min": 1,
+   "max": 1,
+   "n": 4,
+   "ok": 4
+  },
+  "M9|Canvas actualBoundingBox vs mask ink (top/bottom)|chromium|1": {
+   "min": 0.375,
+   "max": 0.770833,
+   "n": 124,
+   "ok": 116
+  },
+  "M9|Canvas actualBoundingBox vs mask ink (top/bottom)|chromium|2": {
+   "min": 0.6875,
+   "max": 0.708333,
+   "n": 124,
+   "ok": 0
+  },
+  "M9|Canvas actualBoundingBox vs mask ink (top/bottom)|firefox|1": {
+   "min": 0.443137,
+   "max": 0.848214,
+   "n": 124,
+   "ok": 116
+  },
+  "M9|Canvas actualBoundingBox vs mask ink (top/bottom)|firefox|2": {
+   "min": 0.439732,
+   "max": 0.577381,
+   "n": 124,
+   "ok": 116
+  },
+  "M9|Canvas actualBoundingBox vs mask ink (top/bottom)|webkit|1": {
+   "min": 0.227451,
+   "max": 0.654762,
+   "n": 124,
+   "ok": 124
+  },
+  "M9|Canvas actualBoundingBox vs mask ink (top/bottom)|webkit|2": {
+   "min": 0.613725,
+   "max": 0.690476,
+   "n": 124,
+   "ok": 0
+  },
+  "M9|ink centre moves with the label (+2)|chromium|1": {
+   "min": 2,
+   "max": 2,
+   "n": 4,
+   "ok": 4
+  },
+  "M9|ink centre moves with the label (+2)|chromium|2": {
+   "min": 2,
+   "max": 2,
+   "n": 4,
+   "ok": 4
+  },
+  "M9|ink centre moves with the label (+2)|firefox|1": {
+   "min": 2,
+   "max": 2,
+   "n": 4,
+   "ok": 4
+  },
+  "M9|ink centre moves with the label (+2)|firefox|2": {
+   "min": 2,
+   "max": 2,
+   "n": 4,
+   "ok": 4
+  },
+  "M9|ink centre moves with the label (+2)|webkit|1": {
+   "min": 2,
+   "max": 2,
+   "n": 4,
+   "ok": 4
+  },
+  "M9|ink centre moves with the label (+2)|webkit|2": {
+   "min": 2,
+   "max": 2,
+   "n": 4,
+   "ok": 4
   }
  },
  "failures": {
@@ -593,7 +1085,7 @@
      "width": 320,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.770833,
      "expected": "<= 0.666667",
      "ok": false
@@ -605,7 +1097,7 @@
      "width": 320,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.770833,
      "expected": "<= 0.666667",
      "ok": false
@@ -617,7 +1109,7 @@
      "width": 320,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.770833,
      "expected": "<= 0.666667",
      "ok": false
@@ -629,7 +1121,7 @@
      "width": 320,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.770833,
      "expected": "<= 0.666667",
      "ok": false
@@ -641,7 +1133,7 @@
      "width": 1280,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.770833,
      "expected": "<= 0.666667",
      "ok": false
@@ -653,7 +1145,7 @@
      "width": 1280,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.770833,
      "expected": "<= 0.666667",
      "ok": false
@@ -665,7 +1157,7 @@
      "width": 1280,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.770833,
      "expected": "<= 0.666667",
      "ok": false
@@ -677,7 +1169,7 @@
      "width": 1280,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.770833,
      "expected": "<= 0.666667",
      "ok": false
@@ -689,7 +1181,7 @@
      "width": 320,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.6875,
      "expected": "<= 0.5",
      "ok": false
@@ -701,7 +1193,7 @@
      "width": 320,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.6875,
      "expected": "<= 0.5",
      "ok": false
@@ -713,7 +1205,7 @@
      "width": 320,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.6875,
      "expected": "<= 0.5",
      "ok": false
@@ -725,7 +1217,7 @@
      "width": 320,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.6875,
      "expected": "<= 0.5",
      "ok": false
@@ -738,7 +1230,7 @@
     "width": 320,
     "render": 0,
     "M": "M9",
-    "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+    "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
     "value": 0.53125,
     "expected": "<= 1",
     "ok": true
@@ -833,7 +1325,7 @@
      "width": 320,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.848214,
      "expected": "<= 0.666667",
      "ok": false
@@ -845,7 +1337,7 @@
      "width": 320,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.848214,
      "expected": "<= 0.666667",
      "ok": false
@@ -857,7 +1349,7 @@
      "width": 320,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.848214,
      "expected": "<= 0.666667",
      "ok": false
@@ -869,7 +1361,7 @@
      "width": 320,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.848214,
      "expected": "<= 0.666667",
      "ok": false
@@ -881,7 +1373,7 @@
      "width": 1280,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.848214,
      "expected": "<= 0.666667",
      "ok": false
@@ -893,7 +1385,7 @@
      "width": 1280,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.848214,
      "expected": "<= 0.666667",
      "ok": false
@@ -905,7 +1397,7 @@
      "width": 1280,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.848214,
      "expected": "<= 0.666667",
      "ok": false
@@ -917,7 +1409,7 @@
      "width": 1280,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.848214,
      "expected": "<= 0.666667",
      "ok": false
@@ -929,7 +1421,7 @@
      "width": 320,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.577381,
      "expected": "<= 0.333333",
      "ok": false
@@ -941,7 +1433,7 @@
      "width": 320,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.577381,
      "expected": "<= 0.333333",
      "ok": false
@@ -953,7 +1445,7 @@
      "width": 320,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.577381,
      "expected": "<= 0.333333",
      "ok": false
@@ -965,7 +1457,7 @@
      "width": 320,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.577381,
      "expected": "<= 0.333333",
      "ok": false
@@ -978,7 +1470,7 @@
     "width": 320,
     "render": 0,
     "M": "M9",
-    "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+    "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
     "value": 0.446429,
     "expected": "<= 1",
     "ok": true
@@ -1073,7 +1565,7 @@
      "width": 320,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.613839,
      "expected": "<= 0.5",
      "ok": false
@@ -1085,7 +1577,7 @@
      "width": 320,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.613839,
      "expected": "<= 0.5",
      "ok": false
@@ -1097,7 +1589,7 @@
      "width": 320,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.613839,
      "expected": "<= 0.5",
      "ok": false
@@ -1109,7 +1601,7 @@
      "width": 320,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.613839,
      "expected": "<= 0.5",
      "ok": false
@@ -1121,7 +1613,7 @@
      "width": 320,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.613839,
      "expected": "<= 0.5",
      "ok": false
@@ -1133,7 +1625,7 @@
      "width": 320,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.613839,
      "expected": "<= 0.5",
      "ok": false
@@ -1145,7 +1637,7 @@
      "width": 320,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.613839,
      "expected": "<= 0.5",
      "ok": false
@@ -1157,7 +1649,7 @@
      "width": 320,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.613839,
      "expected": "<= 0.5",
      "ok": false
@@ -1169,7 +1661,7 @@
      "width": 320,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.613839,
      "expected": "<= 0.5",
      "ok": false
@@ -1181,7 +1673,7 @@
      "width": 320,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.613839,
      "expected": "<= 0.5",
      "ok": false
@@ -1193,7 +1685,7 @@
      "width": 320,
      "render": 0,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.613839,
      "expected": "<= 0.5",
      "ok": false
@@ -1205,7 +1697,7 @@
      "width": 320,
      "render": 1,
      "M": "M9",
-     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
      "value": 0.613839,
      "expected": "<= 0.5",
      "ok": false
@@ -1218,7 +1710,7 @@
     "width": 320,
     "render": 0,
     "M": "M9",
-    "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+    "what": "Canvas actualBoundingBox vs mask ink (top/bottom)",
     "value": 0.227679,
     "expected": "<= 1",
     "ok": true
