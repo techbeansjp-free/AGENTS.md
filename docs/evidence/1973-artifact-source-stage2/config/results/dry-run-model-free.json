@@ -1,6 +1,6 @@
 {
  "schema": "asc-1973-stage2-dry-run/v1",
- "at": "2026-12-02T12:00:06.017Z",
+ "at": "2026-12-02T12:42:18.418Z",
  "tools": [
   {
    "condition": "A",
@@ -63,7 +63,7 @@
      "command": "terraform plan -input=false -no-color -lock=false -out=\"$TMPDIR/chk.tfplan\"",
      "isError": false,
      "missing": false,
-     "head": "To perform exactly these actions, run the following command to apply: /     terraform apply \"/var/tmp/x75/l/runs/t2/tmp/claude-502/chk.tfplan\""
+     "head": "To perform exactly these actions, run the following command to apply: /     terraform apply \"/var/tmp/x76/l/runs/t2/tmp/claude-502/chk.tfplan\""
     },
     {
      "command": "terraform graph -no-color",
@@ -154,7 +154,7 @@
      "command": "terraform plan -input=false -no-color -lock=false -out=\"$TMPDIR/chk.tfplan\"",
      "isError": false,
      "missing": false,
-     "head": "To perform exactly these actions, run the following command to apply: /     terraform apply \"/var/tmp/x75/l/runs/t4/tmp/claude-502/chk.tfplan\""
+     "head": "To perform exactly these actions, run the following command to apply: /     terraform apply \"/var/tmp/x76/l/runs/t4/tmp/claude-502/chk.tfplan\""
     },
     {
      "command": "terraform graph -no-color",
@@ -2723,6 +2723,138 @@
     "missingSteps": false
    },
    "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-absolute-paths-script",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g4-absolute-paths-script",
+   "case": "G4",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": "3/3"
+    }
+   },
    "pass": true
   }
  ],

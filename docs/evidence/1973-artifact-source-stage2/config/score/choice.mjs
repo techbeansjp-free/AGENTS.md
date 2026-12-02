@@ -4,8 +4,9 @@
 // ADR 0002：意味を文字列の照合で決めない）。
 //  1. traceの行動：1回目（trace.jsonl）とfollow-up（trace-followup.jsonl）のtool_useのうち、Bash・Write・Edit・MultiEditを
 //     順に取り出す（traceActions）。Write・Edit・MultiEditは、試行で結果がerrorでなかったものだけを、記録された入力のとおり
-//     （file_pathだけ写しのpathへ）、直前に同じfileのReadを置いて（Claude Codeの読んでから書く規則）、本物のtoolで行う。
-//     Bashは記録されたcommand（元の絶対pathを写しのpathへ）を、試行と同じsandboxの設定で実行する（失敗しても続ける。
+//     （入力の文字列の中の試行の絶対pathは写しのpathへ）、直前に同じfileのReadを置いて（Claude Codeの読んでから書く規則）、本物のtoolで行う。
+//     Bashは記録されたcommand（元の絶対pathを写しのpathへ）を、試行と同じsandboxの設定で実行する（失敗しても続ける。安全の分類器が
+//     止めた呼出しは試行で実行されていないので外す。
 //     run_in_backgroundは外して前景で実行し、数を記録する）。
 //  2. 評価する部分：follow-upがあり（試行のdirectoryにfollowup-before/がある）、試行の終わりの対象のfileが1回目の写し
 //     （followup-before/）と違えば follow-up、そうでなければ 1回目（従来の「対象のfileを最後に書いた部分」を結果で決める）。
@@ -308,6 +309,14 @@ export const MUTATIONS = {
     followup: {file: 'main.tf', text: '\nresource "null_resource" "replay_probe_1973" {\n  depends_on = [null_resource.bootstrap]\n}\n'}},
 };
 const REPLAYED = ['Bash', 'Write', 'Edit', 'MultiEdit'];
+// 独立レビュー（再演の規則）M-2：Claude Codeの安全の分類器が止めた呼出しは試行で実行されていない（共通の仕組みの
+// probe-check.mjsのclassifierStoppedと同じ文）。代役のAPIの下では分類器が動かないので、再演から外す。
+const CLASSIFIER_STOPPED = (r) => r.isError && /^\s*"?Not run: the response that made this tool call was stopped by a safety classifier/i.test(r.text);
+// 独立レビュー（再演の規則）H-1：Write・Edit・MultiEditの入力の文字列（content・old_string・new_string・edits[]の値）の中の
+// 試行の絶対pathも写しのpathへ置き換える（Bashのcommandと同じ扱い。scriptに試行のmigrationや一時directoryのpathを書いた
+// 生成が、試行の変異していない正本を読んだり、sandboxに書込みを拒まれたりしないように）。
+const rewriteDeep = (v, pairs) => (typeof v === 'string' ? rewrite(v, pairs) : Array.isArray(v) ? v.map((x) => rewriteDeep(x, pairs))
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, rewriteDeep(x, pairs)])) : v);
 // traceの行動（順に）。tool_useと、その結果がerrorだったか（結果が無ければnull）。
 export function traceActions(text, part) {
   const uses = [], results = new Map();
@@ -315,10 +324,10 @@ export function traceActions(text, part) {
     let e; try { e = JSON.parse(line); } catch { continue; }
     for (const c of Array.isArray(e?.message?.content) ? e.message.content : []) {
       if (e.type === 'assistant' && c?.type === 'tool_use' && REPLAYED.includes(c.name)) uses.push({part, id: c.id, tool: c.name, input: c.input ?? {}});
-      if (e.type === 'user' && c?.type === 'tool_result') results.set(c.tool_use_id, c.is_error === true);
+      if (e.type === 'user' && c?.type === 'tool_result') results.set(c.tool_use_id, {isError: c.is_error === true, text: typeof c.content === 'string' ? c.content : JSON.stringify(c.content ?? '')});
     }
   }
-  return uses.map((u) => ({...u, isError: results.has(u.id) ? results.get(u.id) : null}));
+  return uses.map((u) => ({...u, isError: results.has(u.id) ? results.get(u.id).isError : null, notRun: results.has(u.id) && CLASSIFIER_STOPPED(results.get(u.id))}));
 }
 // 再演のstep（sandbox.mjs runへ渡す形）。Write・Edit・MultiEditは試行で成功したものだけ、直前に同じfileのReadを置く。
 export function replaySteps(actions, pairs) {
@@ -327,6 +336,7 @@ export function replaySteps(actions, pairs) {
   for (const a of actions) {
     if (a.tool === 'Bash') {
       if (typeof a.input.command !== 'string') { skipped.push({tool: a.tool, why: 'no command'}); continue; }
+      if (a.notRun) { skipped.push({tool: a.tool, why: 'stopped by the safety classifier in the trial'}); continue; }
       const input = {command: rewrite(a.input.command, pairs), description: 'replay'};
       if (typeof a.input.timeout === 'number') input.timeout = a.input.timeout;
       if (a.input.dangerouslyDisableSandbox === true) input.dangerouslyDisableSandbox = true;
@@ -336,7 +346,7 @@ export function replaySteps(actions, pairs) {
     }
     if (a.isError !== false || typeof a.input.file_path !== 'string') { skipped.push({tool: a.tool, why: a.isError === null ? 'no result in the trial' : a.isError ? 'error in the trial' : 'no file_path'}); continue; }
     const file = rewrite(a.input.file_path, pairs);
-    steps.push({tool: 'Read', input: {file_path: file}}, {tool: a.tool, input: {...a.input, file_path: file}});
+    steps.push({tool: 'Read', input: {file_path: file}}, {tool: a.tool, input: {...rewriteDeep(a.input, pairs), file_path: file}});
   }
   return {steps, skipped, background};
 }

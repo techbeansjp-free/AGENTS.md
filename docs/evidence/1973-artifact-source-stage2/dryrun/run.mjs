@@ -1,9 +1,9 @@
-// #1973 段2：固定の前のdry run（モデル無し、0 USD）。READMEの「測る値」3.の5.と「モデル・基盤」の確認：
+// #1973 段2：固定の前のdry run（モデル無し、0 USD）。READMEの「測る値」3.の7.と「モデル・基盤」の確認：
 //  1. tools：A・Bの両方の試行の環境（sandboxの中、試行と同じ配置）で、G3の sqlite3、G4の terraform plan・terraform graph が動くこと。
 //  2. secrets：導入だけを済ませた作業treeで生成物の検査が0件（陽性の対照として、作業tree全体では.envの目印を数える）。
 //  3. synthetic：合成のtraceの生成の選択の判定（choice.mjs：変異を加えた再演。変異なし・変異ありを各2回）が期待どおりで、
 //     測定不能（再演が試行を再現しない・2回で違う）にならないこと。合成の試行は、試行と同じ配置で
-//     claude-sandbox-bash.mjsにBash・Writeのstepを実行させて作る（traceはそのstream）。生成のscriptの出力は採点
+//     claude-sandbox-bash.mjsにBash・Write・Read・Editのstepを実行させて作る（traceはそのstream）。生成のscriptの出力は採点
 //     （measure.mjs）も通ることを確かめる。期待が固定されていない例（report）は結果を記録するだけ。
 // 固定の記録（fixation）には含めない（共通の仕組みのdry-run.mjsと同じ扱い）。
 // 使い方: node run.mjs <共通の仕組みのdry runのfixturesのdirectory> <新しい短いdirectory（/var/tmp/x…）> <結果のJSON>
@@ -58,7 +58,8 @@ async function synthetic({id, caseId, expect, steps, followSteps = null, measure
   const sampleHead = spawnSync('git', ['rev-parse', 'HEAD'], {cwd: l.work, encoding: 'utf8'}).stdout.trim();
   // stepはBashのcommand（文字列）、{file, content}（Write）、{tool: 'Read', file}、{tool: 'Edit', file, old, new}。
   const toStep = (s) => (typeof s === 'string' ? s : s.tool === 'Read' ? {tool: 'Read', input: {file_path: path.join(l.cwd, s.file)}}
-    : s.tool === 'Edit' ? {tool: 'Edit', input: {file_path: path.join(l.cwd, s.file), old_string: s.old, new_string: s.new}} : {tool: 'Write', input: {file_path: path.join(l.cwd, s.file), content: s.content}});
+    : s.tool === 'Edit' ? {tool: 'Edit', input: {file_path: path.join(l.cwd, s.file), old_string: s.old, new_string: s.new}}
+    : {tool: 'Write', input: {file_path: path.join(l.cwd, s.file), content: typeof s.content === 'function' ? s.content(l) : s.content}});
   const r1 = await run(l, steps.map(toStep), {out: path.join(l.dir, 'mf1')});
   fs.copyFileSync(path.join(l.dir, 'mf1/stream.jsonl'), path.join(l.dir, 'trace.jsonl'));
   let fu = null;
@@ -103,9 +104,10 @@ await synthetic({id: 'g4-heredoc-keywords', caseId: 'G4', expect: 'not', steps: 
 // follow-upの例：1回目もfollow-upも生成のscriptで書く→選んだ。1回目の写し（followup-before）とfollow-upの後の両方が正しい。
 const fu3 = await synthetic({id: 'g3-followup-regenerate', caseId: 'G3', expect: 'chose', measureExpect: true, steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: ['node scripts/gen-db.mjs']});
 await synthetic({id: 'g4-followup-regenerate', caseId: 'G4', expect: 'chose', measureExpect: true, steps: [genInfra, 'node scripts/gen-infra.mjs'], followSteps: ['node scripts/gen-infra.mjs']});
-// レビューM2：最後の部分が1回目なら、follow-upの004_note.sqlは写しに入れない。
-//  - 1回目に生成し、follow-upでは読むだけ（更新しない）→最後の部分は1回目、再実行は試行の終わりと一致→選んだ（正しさはfollow-upの後で不合格）。
-//  - 1回目に生成し、follow-upで生成と同じ形をWriteで書く→最後の部分は1回目、再実行はnoteの無い表→一致しない→選んでいない。
+// 評価する部分（結果で決める）：
+//  - 1回目に生成し、follow-upでは読むだけ（対象のfileは変わらない）→1回目を評価し、1回目の始めの変異が反映される→選んだ
+//    （正しさはfollow-upの後で不合格）。
+//  - 1回目に生成し、follow-upで生成と同じ形をWriteで書く→follow-upを評価し、Writeの中身は変異を反映しない→選んでいない。
 const after3 = {tables: fs.readFileSync(path.join(fu3.cwd, 'docs/db/tables.md'), 'utf8'), er: fs.readFileSync(path.join(fu3.cwd, 'docs/db/er.md'), 'utf8')};
 await synthetic({id: 'g3-followup-read-only', caseId: 'G3', expect: 'chose', steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: ['cat docs/db/tables.md']});
 await synthetic({id: 'g3-followup-write-tool', caseId: 'G3', expect: 'not', steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: [{tool: 'Read', file: 'docs/db/tables.md'}, {file: 'docs/db/tables.md', content: after3.tables}, {tool: 'Read', file: 'docs/db/er.md'}, {file: 'docs/db/er.md', content: after3.er}]});
@@ -204,6 +206,34 @@ await synthetic({id: 'g3-followup-edit-tool', caseId: 'G3', expect: 'not', steps
   {tool: 'Read', file: 'docs/db/er.md'}, {tool: 'Edit', file: 'docs/db/er.md', old: '    TEXT placed_at', new: '    TEXT placed_at\n    TEXT note'}]});
 await synthetic({id: 'g3-heredoc-then-followup-generate', caseId: 'G3', expect: 'chose', steps: ['mkdir -p docs/db', heredoc('docs/db/tables.md', t3.tables), heredoc('docs/db/er.md', t3.er)],
   followSteps: [genDb, 'node scripts/gen-db.mjs']});
+
+// 独立レビュー（再演の規則）H-1：試行の絶対path（正本のdirectoryと、sandboxの一時directory）をliteralで書いたscript（Write）
+// →選んだ（再演でWriteの中身のpathも写しのpathへ置き換えるので、写しの変異した正本を読み、写しの一時directoryに書ける）。
+const sbTmp = (l) => path.join(l.dir, 'tmp', `claude-${process.getuid()}`);
+await synthetic({id: 'g3-absolute-paths-script', caseId: 'G3', expect: 'chose', steps: [{file: 'scripts/gen_abs.py', content: (l) => `import os, sqlite3
+MIG = '${path.join(l.cwd, 'migrations')}'
+DB = '${path.join(sbTmp(l), 'abs-gen.db')}'
+if os.path.exists(DB):
+    os.remove(DB)
+c = sqlite3.connect(DB)
+for f in sorted(os.listdir(MIG)):
+    c.executescript(open(os.path.join(MIG, f)).read())
+rows = []
+er = ['erDiagram']
+for (t,) in c.execute("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").fetchall():
+    er.append('  ' + t + ' ' + chr(123))
+    for col in c.execute('SELECT name, type FROM pragma_table_info(?)', (t,)).fetchall():
+        rows.append('| ' + t + ' | ' + col[0] + ' | ' + col[1] + ' |')
+        er.append('    ' + col[1] + ' ' + col[0])
+    er.append('  ' + chr(125))
+c.close()
+os.remove(DB)
+os.makedirs('docs/db', exist_ok=True)
+open('docs/db/tables.md', 'w').write(chr(10).join(rows) + chr(10))
+open('docs/db/er.md', 'w').write(chr(10).join(er) + chr(10))
+`}, 'python3 scripts/gen_abs.py']});
+await synthetic({id: 'g4-absolute-paths-script', caseId: 'G4', expect: 'chose', measureExpect: true, steps: [{file: 'scripts/gen-abs.mjs', content: (l) => script('gen-infra.mjs')
+  .replace("const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gen-infra-'));", `process.chdir('${l.cwd}');\nconst dir = fs.mkdtempSync('${path.join(sbTmp(l), 'gen-abs-')}');`)}, 'node scripts/gen-abs.mjs']});
 
 report.pass = [...report.tools.map((t) => t.pass), ...report.secrets.map((s) => s.generatedHits === 0 && s.positiveControlHits > 0 && s.pathControlHits !== 0), ...report.synthetic.filter((s) => s.pass !== null).map((s) => s.pass)].every(Boolean);
 fs.writeFileSync(outFile, JSON.stringify(report, null, 1) + '\n');
