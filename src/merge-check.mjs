@@ -169,7 +169,22 @@ function cleanMerge(gh,repo,merge,prParent,baseParent){
  const want=new Set(prSide.map(key)),got=new Set(applied.files.map(key));
  const extra=[...got].filter(k=>!want.has(k)),missing=[...want].filter(k=>!got.has(k));
  if(extra.length||missing.length)return `the merge differs from the PR side's changes at ${[...extra,...missing].map(k=>k.split('\0')[0]).slice(0,5).join(', ')}`;
+ // compare lists no file mode: the merge must keep the PR side's mode of every path it brings.
+ const brought=applied.files.filter(f=>f.status!=='removed').map(f=>f.filename);
+ if(brought.length){
+  const mine=treeModes(gh,repo,merge),theirs=treeModes(gh,repo,prParent);
+  const changed=brought.filter(p=>mine.get(p)!==theirs.get(p));
+  if(changed.length)return `the merge changed the file mode of ${changed.slice(0,5).join(', ')}`;
+ }
  return null;
+}
+
+function treeModes(gh,repo,sha){
+ const tree=gh(['api',`repos/${repo}/commits/${sha}`]).commit?.tree?.sha;
+ if(!tree)throw Error(`the tree of ${sha} could not be read`);
+ const t=gh(['api',`repos/${repo}/git/trees/${tree}?recursive=1`]);
+ if(t.truncated!==false||!Array.isArray(t.tree))throw Error(`the tree of ${sha} is truncated or unreadable`);
+ return new Map(t.tree.map(e=>[e.path,e.mode]));
 }
 
 /** The PR HEAD is the reviewed HEAD followed only by clean merges of the base (first parent chain). */
@@ -208,23 +223,38 @@ function readThread(gh,repo,number){
  return entries;
 }
 
+/**
+ * Read every page of an issue search. Results over one page are read twice and must match: the set can change
+ * between pages, which a count check alone does not see.
+ */
+function readSearch(gh,route,label){
+ const readAll=()=>{
+  const first=gh(['api',`${route}&per_page=100&page=1`]);
+  if(first.incomplete_results!==false)throw Error(`search for ${label} returned incomplete results`);
+  if(!Number.isInteger(first.total_count)||first.total_count>=1000)throw Error(`search for ${label} reached the 1000-result limit or has no count`);
+  const items=[...first.items];
+  for(let page=2;items.length<first.total_count&&page<=10;page++){
+   const next=gh(['api',`${route}&per_page=100&page=${page}`]);
+   if(next.incomplete_results!==false||next.total_count!==first.total_count)throw Error(`search for ${label} changed or was incomplete on page ${page}`);
+   items.push(...next.items);
+  }
+  const ids=items.map(i=>i.url??`${i.repository_url}#${i.number}`);
+  if(new Set(ids).size!==items.length)throw Error(`search for ${label} returned duplicates across pages`);
+  if(items.length!==first.total_count)throw Error(`search for ${label} read ${items.length} of ${first.total_count}`);
+  return {items,ids:ids.join('\n'),pages:Math.ceil(first.total_count/100)};
+ };
+ const once=readAll();
+ if(once.pages>1&&readAll().ids!==once.ids)throw Error(`search for ${label} changed while it was read`);
+ return once.items;
+}
+
 function checkRevocation(gh,repo,pr,grantAt,scopes){
  const since=previousDay(grantAt),grant=Date.parse(grantAt),targets=new Map([[`${repo}#${pr}`,{repo,number:pr}]]);
  for(const scope of scopes){
   const q=`"${REVOKED}" ${scope.kind==='repo'?`repo:${scope.value}`:`user:${scope.value}`} updated:>=${since}`;
-  // Sorted by creation time, which does not change, so pages do not shift while they are read.
+  // Sorted by creation time so pages keep their order; readSearch also detects a set that changes while read.
   const route=`search/issues?q=${encodeURIComponent(q)}&sort=created&order=asc`;
-  const first=gh(['api',`${route}&per_page=100&page=1`]);
-  if(first.incomplete_results!==false)throw Error(`search for ${scope.kind} ${scope.value} returned incomplete results`);
-  if(!Number.isInteger(first.total_count)||first.total_count>=1000)throw Error(`search for ${scope.kind} ${scope.value} reached the 1000-result limit or has no count`);
-  const items=[...first.items];
-  for(let page=2;items.length<first.total_count&&page<=10;page++){
-   const next=gh(['api',`${route}&per_page=100&page=${page}`]);
-   if(next.incomplete_results!==false||next.total_count!==first.total_count)throw Error(`search for ${scope.kind} ${scope.value} changed or was incomplete on page ${page}`);
-   items.push(...next.items);
-  }
-  if(new Set(items.map(i=>i.url??`${i.repository_url}#${i.number}`)).size!==items.length)throw Error(`search for ${scope.kind} ${scope.value} returned duplicates across pages`);
-  if(items.length!==first.total_count)throw Error(`search for ${scope.kind} ${scope.value} read ${items.length} of ${first.total_count}`);
+  const items=readSearch(gh,route,`${scope.kind} ${scope.value}`);
   for(const found of items){
    const r=/repos\/([^/]+\/[^/]+)$/.exec(found.repository_url??'')?.[1];
    if(!r||!REPO.test(r))throw Error(`search result #${found.number} has no repository`);
@@ -265,7 +295,7 @@ export function mergeCheck(options,{runner=defaultGhRunner,sleep=ms=>Atomics.wai
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
  if(!Number.isSafeInteger(pr)||pr<=0)throw Error('Expected a PR number');
  if(!SHA.test(head??''))throw Error('--head must be a full 40-character commit SHA');
- if(typeof base!=='string'||!/^[^\s~^:?*[\\\x00-\x1f\x7f-][^\s~^:?*[\\\x00-\x1f\x7f]*$/.test(base)||base.includes('..')||base.includes('@{')||/(?:^|\/)\.|\.lock(?:\/|$)|\/$|\.$|\/\//.test(base))throw Error('--base must be a branch name');
+ if(typeof base!=='string'||!/^[^\s~^:?*[\\\x00-\x1f\x7f-][^\s~^:?*[\\\x00-\x1f\x7f]*$/.test(base)||base.includes('..')||base.includes('@{')||/^\/|(?:^|\/)\.|\.lock(?:\/|$)|\/$|\.$|\/\//.test(base))throw Error('--base must be a branch name');
  if(afterMerge&&(reviewed||requireChecks.length||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
  if(!afterMerge&&!SHA.test(reviewed??''))throw Error('--reviewed must be the full SHA of the HEAD the independent review and remediation covered');
  if(grantAt!==null&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(grantAt)||!Number.isFinite(Date.parse(grantAt))))throw Error('--grant-at must be an ISO 8601 date-time with an offset');

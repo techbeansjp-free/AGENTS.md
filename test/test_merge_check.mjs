@@ -43,6 +43,7 @@ function runner(w,log=[]){
   if((m=/^repos\/o\/r\/commits\/(\w+)$/.exec(route)))return ok(w.commitInfo[m[1]]??{});
   if((m=/^repos\/o\/r\/compare\/(.+)$/.exec(route))){const c=w.compare[decodeURIComponent(m[1])]??'diverged';return ok(typeof c==='string'?{status:c,files:[]}:c);}
   if(route===`repos/${REPO}/pulls/7/commits`)return ok(slice(w.commits));
+  if((m=/^repos\/o\/r\/git\/trees\/(\w+)$/.exec(route)))return ok(w.trees?.[m[1]]??{truncated:false,tree:[]});
   if(route==='search/issues'){const items=w.search;return ok({total_count:w.searchTotal??items.length,incomplete_results:w.incomplete??false,items:slice(items)});}
   if((m=/^repos\/(\w+\/\w+)\/issues\/(\d+)$/.exec(route)))return ok(w.issues[m[2]]);
   if((m=/^repos\/(\w+\/\w+)\/issues\/(\d+)\/comments$/.exec(route)))return ok(slice(w.comments[m[2]]??[]));
@@ -122,7 +123,7 @@ test('the reviewed HEAD accepts only a chain of clean merges of the base on it',
  const M1='e'.repeat(40),B1='f'.repeat(40),file=(filename,sha,status='modified')=>({filename,sha,status});
  const make=(change=()=>{})=>{
   const w=world();
-  w.commitInfo[HEAD]={parents:[{sha:M1},{sha:MAIN}]};w.commitInfo[M1]={parents:[{sha:REVIEWED},{sha:B1}]};
+  w.commitInfo[HEAD]={parents:[{sha:M1},{sha:MAIN}],commit:{tree:{sha:'th'}}};w.commitInfo[M1]={parents:[{sha:REVIEWED},{sha:B1}],commit:{tree:{sha:'tm'}}};w.commitInfo[REVIEWED]={commit:{tree:{sha:'tr'}}};
   Object.assign(w.compare,{
    [`${MAIN}...main`]:'identical',[`${B1}...main`]:'ahead',
    [`${MAIN}...${M1}`]:{status:'diverged',files:[file('src/a.mjs','1'),file('docs/new.md','2','added')]},
@@ -145,7 +146,9 @@ test('the reviewed HEAD accepts only a chain of clean merges of the base on it',
   w=>{w.compare[`${MAIN}...${HEAD}`].files[0].sha='8';},                             // the merge edited the PR change
   w=>{w.compare[`${MAIN}...${HEAD}`].files.pop();},                                  // the merge dropped a PR change
   w=>{w.compare[`${MAIN}...${HEAD}`].merge_base_commit={sha:B1};},                   // the base parent is not an ancestor
-  w=>{w.compare[`${B1}...${REVIEWED}`].files=Array.from({length:300},(_,i)=>file(`f${i}`,'1'));} // the file list is truncated
+  w=>{w.compare[`${B1}...${REVIEWED}`].files=Array.from({length:300},(_,i)=>file(`f${i}`,'1'));}, // the file list is truncated
+  w=>{w.trees={th:{truncated:false,tree:[{path:'src/a.mjs',mode:'100755'}]},tm:{truncated:false,tree:[{path:'src/a.mjs',mode:'100644'}]}};}, // the merge changed a mode
+  w=>{w.trees={th:{truncated:true,tree:[]}};}                                         // the tree is truncated
  ];
  for(const [n,change] of cases.entries()){const r=check(make(change));assert.notEqual(r.status,'pass',`case ${n}: ${r.detail}`);}
 });
@@ -273,12 +276,16 @@ test('a check run and a commit status of the same required name must both succee
 
 test('a later search page that changes or is incomplete fails the revocation check',()=>{
  const scopes=[{kind:'repo',value:REPO}];
- const w=world();w.search=Array.from({length:150},(_,i)=>({number:100+i,url:`u${i}`,repository_url:'https://api.github.com/repos/o/r'}));
- for(let i=0;i<150;i++)w.issues[100+i]={body:'',created_at:'2026-11-20T00:00:00Z',updated_at:'2026-11-20T00:00:00Z',comments:0};
- assert.equal(status(run(w,{grantAt:GRANT,scopes}),'revocation'),'pass');
- const r=runner(w);let calls=0;
- const flaky=args=>{if(args[1].startsWith('search/')&&++calls===2)return {status:0,stdout:JSON.stringify({total_count:150,incomplete_results:true,items:[]}),stderr:''};return r(args);};
- assert.equal(mergeCheck({...base,grantAt:GRANT,scopes},{runner:flaky,sleep:()=>{}}).items.find(i=>i.name==='revocation').status,'unreadable');
+ const make=()=>{const w=world();w.search=Array.from({length:150},(_,i)=>({number:100+i,url:`u${i}`,repository_url:'https://api.github.com/repos/o/r'}));
+  for(let i=0;i<150;i++)w.issues[100+i]={body:'',created_at:'2026-11-20T00:00:00Z',updated_at:'2026-11-20T00:00:00Z',comments:0};return w;};
+ assert.equal(status(run(make(),{grantAt:GRANT,scopes}),'revocation'),'pass');
+ // Page 2 carries the full remaining items, so only the incomplete flag, the changed count or the changed set can fail it.
+ const page2=(change)=>{const w=make(),r=runner(w);let calls=0;
+  return args=>{const out=r(args);if(!args[1].startsWith('search/'))return out;calls++;const data=JSON.parse(out.stdout);change(data,calls);return {...out,stdout:JSON.stringify(data)};};};
+ const check=runner=>mergeCheck({...base,grantAt:GRANT,scopes},{runner,sleep:()=>{}}).items.find(i=>i.name==='revocation').status;
+ assert.equal(check(page2((d,n)=>{if(n===2)d.incomplete_results=true;})),'unreadable');
+ assert.equal(check(page2((d,n)=>{if(n===2)d.total_count=151;})),'unreadable');
+ assert.equal(check(page2((d,n)=>{if(n===4)d.items[0]={...d.items[0],url:'other'};})),'unreadable');
 });
 
 test('an unreadable tree after merge is unreadable, not a mismatch',()=>{
@@ -289,7 +296,7 @@ test('an unreadable tree after merge is unreadable, not a mismatch',()=>{
 test('valid branch names, GraphQL string values and flag values are handled',()=>{
  const w=world();w.pr.baseRefName='release/v1+hotfix';
  assert.throws(()=>mergeCheck({...base,base:'-x'},{runner:runner(w)}));
- for(const bad of ['a b','a~1','a:b','a/.b','a.lock','a/','a//b'])assert.throws(()=>mergeCheck({...base,base:bad},{runner:runner(w)}),bad);
+ for(const bad of ['a b','a~1','a:b','a/.b','a.lock','a/','a//b','/foo'])assert.throws(()=>mergeCheck({...base,base:bad},{runner:runner(w)}),bad);
  assert.equal(status(run(w,{base:'release/v1+hotfix'}),'base'),'pass');
  const log=[];readOnlyGh(runner(world(),log))(['api','graphql','-f','query={repository(owner:"mutation",name:"r"){pullRequest(number:7){number}}}']);assert.equal(log.length,1);
  assert.throws(()=>readOnlyGh(runner(world()))(['api','graphql','-f','query={a} mutation{b}']));

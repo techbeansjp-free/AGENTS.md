@@ -96,7 +96,7 @@ try {
       worktreeのDocker資源の削除候補と保持理由を読取り専用で一覧（削除しない・削除許可ではない）
   merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --reviewed <完全HEAD> [--require-check <name>]... [--grant-at <ISO 8601> (--revocation-repo <owner/repo> | --revocation-owner <owner>)...]
   merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --after-merge
-      merge直前・直後の機械で観測できる確認を読取り専用でまとめる（1項目でも成功でなければexit 2。mergeの許可ではない）
+      merge直前・直後の機械で観測できる確認を読取り専用でまとめる（info・not-applicable以外の1項目でも成功でなければexit 2。mergeの許可ではない）
   resume-context [<directory>] | resume-context --hook
       compaction後・新しいContextで、repositoryの現在地を短い文で表示（読取りのみ・SessionStart hook用）
   spec-check <specs-directory> [--table <guide.md>]
