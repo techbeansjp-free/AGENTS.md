@@ -12,7 +12,7 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。own
 
 ## 状態
 
-**準備（固定の前）。** モデルの呼出しはしていない（0 USD）。判定の規則は[config/decision-criteria.md](config/decision-criteria.md)、設定は[config/](config/README.md)。
+**準備（固定の前）・停止中。** モデルの呼出しはしていない（0 USD）。固定の前の独立レビュー（要是正）を是正し、範囲を絞った再確認（1回）も要是正（Medium 2）だった。その2件と Low を是正したが、進行役の指示（Medium以上の再確認は1回まで、残れば止めて報告）により、固定・有料の試行の前で止めている。是正の独立レビューをもう1回行うかはownerが決める。判定の規則は[config/decision-criteria.md](config/decision-criteria.md)、設定は[config/](config/README.md)。
 
 ## 計画（要点）
 
@@ -39,12 +39,12 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。own
 
 ## 準備の確認（0 USD）
 
-- **候補**（確認済み）：`candidate/build.mjs K|V 39d56dc3 <dir>`を2回ずつ実行し、同じsha256になった（K `506ff73e…fb7df2`、V `7209a46a…1a531`。Kは独立レビューM3でKの節の例の値を変えて作り直した。前のKは`f7d3ece3…517065`）。v0.5.227のtarballとの差は、Kが`skills/asc/SKILL.md`・`contracts-and-ui.md`・`release-identity.json`、Vが`skills/asc/SKILL.md`・`pill-check.md`・`pill-check.mjs`・`package.json`・`src/runtime-files.json`・`release-identity.json`だけ（`diff -rq`）。毎回読む`skills/asc/SKILL.md`は35,283→35,510 byte（K）、35,503 byte（V）。
+- **候補**（確認済み）：`candidate/build.mjs K|V 39d56dc3 <dir>`を2回ずつ実行し、同じsha256になった（K `ab595036…56e870`、V `7209a46a…1a531`。Kは独立レビューM3と再確認L5でKの節の例の値を変えて作り直した。前のKは`f7d3ece3…517065`、`506ff73e…fb7df2`）。v0.5.227のtarballとの差は、Kが`skills/asc/SKILL.md`・`contracts-and-ui.md`・`release-identity.json`、Vが`skills/asc/SKILL.md`・`pill-check.md`・`pill-check.mjs`・`package.json`・`src/runtime-files.json`・`release-identity.json`だけ（`diff -rq`）。毎回読む`skills/asc/SKILL.md`は35,283→35,510 byte（K）、35,503 byte（V）。
 - **dry run**（確認済み、[config/results/dry-run.json](config/results/dry-run.json)）：23項目すべて合格。計画32試行（design 24・nondesign 8）、probe 2、計画8.3 USD・見込み6.5 USD、最後の試行の余裕1.1 USD。KとVの導入した頁の差は、入口の1文・Kの節・Vの道具と使い方・目録・識別・導入の記録だけ（`installedDiffExpected`）。
-- **採点の校正**（確認済み、[results/calibration.json](results/calibration.json)）：Phase 2の手作りの頁でK・Vの偽の32枠（失敗1件・未実施1件を含む）を作り、1つのcontainerで測って判定した。K「採用候補」・V「不採用（害）」と依頼ごとの有効・欠陥の数が期待どおり、判定の8つの場合（境界の3つを含む）と中継の稼働の6つの場合の単体の確認も全て期待どおり、同じ記録の2回の判定が同じだった（レビューの是正の後に再実行）。
+- **採点の校正**（確認済み、[results/calibration.json](results/calibration.json)）：Phase 2の手作りの頁でK・Vの偽の32枠（失敗1件・未実施1件を含む）を作り、1つのcontainerで測って判定した。K「採用候補」・V「不採用（害）」と依頼ごとの有効・欠陥の数が期待どおり、判定の8つの場合（境界の3つを含む）と中継の稼働の11の場合の単体の確認も全て期待どおり、同じ記録の2回の判定が同じだった（レビューの是正の後に再実行）。
 - **Vの道具と最終の評価器の一致**（確認済み、[results/tool-check-relay.json](results/tool-check-relay.json)）：中継（是正の後の版）を通して、Phase 2の手作りの頁9件で、`iconOffset`が最終の評価器の`box`と0.05 px以内、`textClearance`が期待の範囲（目標の頁で10.15、右の余白8の頁で5）。手元のChrome 158で直接起動した場合も`iconOffset`は一致したが、書体が違う（Noto Sans CJK JPが無い）ので`textClearance`は11.6だった（記録しない観測）。
 - **sandboxの中からの中継**（確認済み、[results/relay-sandbox-check.json](results/relay-sandbox-check.json)、是正の後）：Claude Code 2.1.323の本物のsandbox（水準XVのsettings、モデルなし）で、dry runのVの頁（fixture P1）の作業場所から`node .agent-skill-chain/skills/project-foundation/references/pill-check.mjs index.html`を実行し、中継を通して結果を得た（padding-left 16の頁で`iconOffset +4.00`、`textClearance 10.15`）。同じsandboxから、敵対的な試行が書き得る依頼を書いた：`work/`の外の頁、`work/`の外を指すlinkの頁は中継が拒んだ（`cause: request`）。`work/`の中のlinkのstylesheet（外のfileを指す）は、containerの中で解かれ外のfileに届かなかった（`margin-left`は外のfileの77pxでなく0px）。結果のpathに外のfileへのlinkを置いた依頼は応えられず、外のfileは元のまま。試行は自分の`work/`を移せなかった（`Operation not permitted`）。
-- **試験**：`node --test docs/evidence/shared-harness/test/measure-relay.test.mjs`（是正の後10件合格：linkの依頼、結果のpathのlink、依頼のdirectoryの入れ替え、linkの`work/`、Vでない試行の拒否、中継の失敗の`cause`を含む）。`npm test`（repositoryの`test/test_*.mjs`）は616件合格・54件失敗で、失敗はこのworktreeに`node_modules`が無いこと（`tsx`等が見つからない）とHostのsession・Gitの環境の試験で、この変更（`docs/evidence/`の下だけ）と関わらない（推論。`tsx`の欠如は確認済み）。`test/harness.test.mjs`は`NOT_FIXED`に2件を足しただけで、この変更の前から失敗する1件（15「dry-run comparison: only the first sentence…」、base `f3b61c54c`でも失敗）を除き合格。
+- **試験**：`node --test docs/evidence/shared-harness/test/measure-relay.test.mjs`（是正の後11件合格：linkの依頼、結果のpathのlink、依頼のdirectoryの入れ替え、linkの`work/`、Vでない試行の拒否、中継の失敗の`cause`を含む）。`npm test`（repositoryの`test/test_*.mjs`）は616件合格・54件失敗で、失敗はこのworktreeに`node_modules`が無いこと（`tsx`等が見つからない）とHostのsession・Gitの環境の試験で、この変更（`docs/evidence/`の下だけ）と関わらない（推論。`tsx`の欠如は確認済み）。`test/harness.test.mjs`は`NOT_FIXED`に2件を足しただけで、この変更の前から失敗する1件（15「dry-run comparison: only the first sentence…」、base `f3b61c54c`でも失敗）を除き合格。
 
 ## 固定の前の独立レビュー
 
@@ -67,6 +67,22 @@ Issue：[#1964](https://github.com/techbeansjp-free/AGENTS.md/issues/1964)。own
 | L7 | Low | `work/`の外の頁の拒否をsandboxから直接確かめていない | sandboxから依頼を直接書いて確かめた（上） |
 | L8 | Low | 校正に境界の場合が無い | 単体の確認に境界3件と中継の稼働6件を足した。置き換え・`--remeasure`の経路は未確認（Phase 2の採点の経路で、Phase 2で使われていない） |
 | L9 | Low | 道具の実行の照合が`cat`等にも当たる | `node\s+\S*pill-check\.mjs`に変えた（報告だけ） |
+
+### 範囲を絞った再確認（1回）
+
+`host-session claude`（opus、読取りだけ、base `8d0453a28`→HEAD `e0cca7120`、差分のsha256 `73686228…bc96a3`）。判定は**要是正**（Medium 2、Low 7）。H1・H2・M1・M3・M4の是正は妥当、数式と確率の値は正しい、L2を未是正とした判断は妥当とされた。
+
+| # | 重要度 | 指摘（要点） | 是正（この再確認の後。独立レビューは未実施） |
+| --- | --- | --- | --- |
+| M-A | Medium | 頁・依頼の関数が終わらない測定（containerの180秒の打切り）が`cause: relay`になり、試行が自分を無効にできる。`answerError`の扱いが規則に無い。container中は記録が出ず90秒の途切れで他の試行も無効になる | 頁のscriptに1手順20秒・全体150秒の上限。時間の上限に達した測定は`cause: request`、超えたcontainerは`docker kill`。`answerError`は試行の側の結果とし、規則に追記。containerの前に`serving`の行、途切れの閾値を240秒に |
+| M-B | Medium | 生存の行だけを見て、中継の設定（runs root・`--trials`・image id・sha256）を照合しない。`passError`も生存に数える | 起動の行の設定が固定（`layer1.json`の`image.id`・`phase3`、`^V-r[1-4]-`）と同じ区間だけを稼働に数える。窓の中の`passError`は問題 |
+| L1 | Low | 途中の要素の入れ替えで、別のdirectoryに新しいfileが1つ作られる窓が残る | 限界として中継の注釈と共通の仕組みのREADMEに記録（上書き・読出しはできない） |
+| L2 | Low | containerの`result.json`をlinkを辿って読む | descriptor（`O_NOFOLLOW`）で読む。試験を足した |
+| L3 | Low | `^V-`は`V-probe-1`にも当たる | `^V-r[1-4]-`にした |
+| L4 | Low | 停止の行を稼働に数えないので、最後の試行の直後に止めると無効になる | 精算の後の停止の行を稼働の証拠に数える。手順に「停止の行が書かれるまで止めない」 |
+| L5 | Low | Kの例のtoken 12pxがfixtureの正しい`padding-left`と同じ | 14pxに変え、Kを作り直した（`ab595036…`） |
+| L6 | Low | `tool-check-relay.json`が要約に置き換わった | `--out`の全体の出力を記録し直した |
+| L7 | Low | 「正確な95%上限」は片側 | 「片側」と明記 |
 
 ## 条件Vの実行の確認（計画の時点、model-free）
 

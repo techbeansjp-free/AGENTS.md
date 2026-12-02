@@ -163,3 +163,19 @@ test('watch refuses a relative runs root, a log inside the runs root, no --trial
   request(dir, {page: path.join(work, 'site/index.html')});
   assert.throws(() => serve(pending(root)[0]), /container run/);
 });
+
+test('re-review M-A/L2: a measurement killed at the time limit is cause request; a result.json that is a link is not read', () => {
+  const {root, work, dir, log} = layout();
+  request(dir, {id: 'aslow', page: path.join(work, 'site/index.html')});
+  request(dir, {id: 'blnk', page: path.join(work, 'site/index.html')});
+  const secret = path.join(root, 'secret.json'); fs.writeFileSync(secret, JSON.stringify({browser: 'leak', results: [{value: 'SECRET'}]}));
+  const lines = processOnce(root, log, {uid, trials: V, onServe: () => {}, run: (a) => {
+    if (a === undefined) return {status: 1};
+    if (fs.readdirSync(dir).some((n) => n === 'aslow.res.json')) { fs.symlinkSync(secret, path.join(a.out, 'result.json')); return {status: 0}; }
+    return {status: null, signal: 'SIGTERM', error: {code: 'ETIMEDOUT'}};
+  }});
+  const r = (id) => JSON.parse(fs.readFileSync(path.join(dir, `${id}.res.json`), 'utf8'));
+  assert.equal(r('aslow').cause, 'request'); assert.match(r('aslow').error, /did not finish/);
+  assert.equal(r('blnk').ok, false); assert.ok(!JSON.stringify(r('blnk')).includes('SECRET'));
+  assert.equal(lines.length, 2);
+});

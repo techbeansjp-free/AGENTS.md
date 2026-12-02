@@ -72,16 +72,16 @@
   "r2"
  ],
  "phase3": {
-  "phase3.mjs": "742803a6364589c695297b7cd968a7d0c6f5f6ec12c2cbfb19476e4ce3352144",
+  "phase3.mjs": "3d1813cebf058122dcbc917bfb24ceac0e39d389144aae2ea803f772834af9f9",
   "candidate/build.mjs": "e57878fb7f7488bd3cade8d9ae85ee013d1ba2df8117fc2e4927cc169779a5c2",
   "candidate/check-tool.mjs": "6a276f058e428afb1b0e56feffa47b230f591ffd7cac881336c4b7e6f1b94bfa",
   "candidate/k-entry.txt": "c3d3b908bd2d8ceb1ae59b81d26ff530df630da7c5f6524a4bbc5f2015492e30",
-  "candidate/k-section.md": "a16172340b9145a80bb17386bdbfe6cb82a993517e842debbaa7a5a9d39904ba",
+  "candidate/k-section.md": "a4bfe352b638910f9f287a19a5b54977c39607886f3205653ea66a1e0769ba85",
   "candidate/v-entry.txt": "548bfb9e4f62650a266aa3979830176693dad61a1b0ddb37a8d30a71f7683ae3",
   "candidate/pill-check.md": "4a28d36dbc372368e2f8da0b05d718ef5b4ca0a49e1ceacee9999923568ef1f6",
   "candidate/pill-check.mjs": "74fd76ee34c4efaa84c1fae41f099c2eedc6c7bfa7bd6f0912e8870eee3d20c5",
-  "../shared-harness/measure-relay.mjs": "aa55f364ca7e0810f7d9b2b650c33f560e045eb7e43672f6ee934613684e8c5c",
-  "../shared-harness/measure-relay-page.mjs": "8c2d2776a1aec8f831c141395179dbcd3558debafe9b53b260a1df9a51473d00"
+  "../shared-harness/measure-relay.mjs": "f2bf0bc3c240613c20e44f4f2180a426b53622c7d7458817937d44e17225a9da",
+  "../shared-harness/measure-relay-page.mjs": "d795df65dcad59701318a1ea952930709fb1ff9c33e6ef2a8e7a7d68e6d059cf"
  },
  "phase3Note": "Files relative to docs/evidence/1964-evaluator-phase3/: the Phase 3 scorer, the candidate inputs and build, the V tool check, and the measurement relay of the shared harness used by V during the trials."
 }

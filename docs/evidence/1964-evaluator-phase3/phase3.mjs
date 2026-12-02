@@ -43,7 +43,10 @@ function fixtureFilesOf(conds, fixtureId) {
   finally { fs.rmSync(d, {recursive: true, force: true}); }
 }
 // ---------- the measurement relay during the trials of a relay condition (review M2 of the preparation) ----------
-export const RELAY_GAP_MS = 90000;
+// The relay answers the trials of V only (config/README.md step 5); its start line must carry this pattern.
+export const RELAY_TRIALS = '^V-r[1-4]-';
+// A gap longer than the container limit (180 s, during which the relay writes nothing) + the heartbeat (30 s) + 30 s.
+export const RELAY_GAP_MS = 240000;
 /** The conditions whose tool level passes ASC_MEASURE_RELAY (V). */
 export const relayConditions = (conds) => Object.keys(conds.cells).filter((c) => conds.toolLevels?.[conds.cells[c].tools]?.sandbox?.env?.ASC_MEASURE_RELAY);
 /** The window of a trial in the ledger: its latest reservation and that reservation's settlement (ms), or null. */
@@ -52,17 +55,40 @@ export function ledgerWindow(entries, trial) {
   const set = res && entries.find((e) => e.id === res.id && e.reservedUsd == null && e.at);
   return res && set ? [Date.parse(res.at), Date.parse(set.at)] : null;
 }
-/** Why the relay could not serve a trial (null when it could): a relay-side failure for the trial, or no relay running
- * through the trial's window (a liveness line at or before its start and at or after its end, no gap over RELAY_GAP_MS
- * between them, no stop inside). */
-export function relayProblem(trial, window, lines) {
+/** The relay setting a start line must carry (re-review M-B): the runs root (any of its spellings), the trials pattern,
+ * the image id and the sha256 of the relay and its page script pinned in layer1.json. */
+export function relayExpect(l1, runsRoot) {
+  const roots = [runsRoot]; try { roots.push(fs.realpathSync(runsRoot)); } catch {}
+  return {runsRoots: roots, trials: RELAY_TRIALS, imageId: l1.image?.id, relaySha256: l1.phase3?.['../shared-harness/measure-relay.mjs'], pageSha256: l1.phase3?.['../shared-harness/measure-relay-page.mjs']};
+}
+const startMatches = (l, x) => x.runsRoots.includes(l.runsRoot) && l.trials === x.trials && l.imageId === x.imageId && l.relaySha256 === x.relaySha256 && l.pageSha256 === x.pageSha256;
+/** Why the relay could not serve a trial (null when it could). The lines are taken in the order of the log; only the
+ * lines after a start line with the expected setting (relayExpect) count as the relay running, until a stop line or a
+ * start line with another setting. Problems: a relay-side failure for the trial (cause relay); a failed pass of the
+ * relay or a stop inside the window; no running relay at or before the start and at or after the end of the window
+ * (the stop line after the end counts); a gap over RELAY_GAP_MS. A request the relay refused, a measurement the trial
+ * did not let finish (cause request) and a failed answer after the trial swapped its directory (answerError) are the
+ * trial's doing and no problem here (decision-criteria.md). */
+export function relayProblem(trial, window, lines, expect) {
   if (!window) return '台帳に試行の予約と精算が無い';
-  if (lines.some((l) => l.trial === trial && (l.cause === 'relay' || l.answerError))) return '測定の中継の失敗（cause: relay）';
-  const [t0, t1] = window, pts = lines.filter((l) => !l.stop && l.at).map((l) => Date.parse(l.at)).sort((a, b) => a - b);
-  if (lines.some((l) => l.stop && Date.parse(l.at) >= t0 && Date.parse(l.at) <= t1)) return '試行の間に測定の中継が止まった';
-  const first = pts.filter((x) => x <= t0).at(-1), last = pts.find((x) => x >= t1);
-  if (first == null || last == null) return '試行の間に測定の中継が動いていなかった';
-  const span = pts.filter((x) => x >= first && x <= last);
+  if (lines.some((l) => l.trial === trial && l.cause === 'relay')) return '測定の中継の失敗（cause: relay）';
+  const [t0, t1] = window, pts = [];
+  let running = false;
+  for (const l of lines) {
+    const at = Date.parse(l.at ?? '');
+    if (!Number.isFinite(at)) continue;
+    if (l.start) running = !!expect && startMatches(l, expect);
+    if (!running) continue;
+    if (l.passError) { if (at >= t0 && at <= t1) return '試行の間に測定の中継の処理が失敗した'; continue; }
+    pts.push(at);
+    if (l.stop) { if (at >= t0 && at < t1) return '試行の間に測定の中継が止まった'; running = false; pts.push(NaN); }
+  }
+  // NaN marks the end of a running stretch; the window must lie inside one stretch
+  const stretches = [[]];
+  for (const x of pts) { if (Number.isNaN(x)) stretches.push([]); else stretches.at(-1).push(x); }
+  const s = stretches.find((xs) => xs.some((x) => x <= t0) && xs.some((x) => x >= t1));
+  if (!s) return '試行の間に、固定の設定の測定の中継が動いていなかった';
+  const first = s.filter((x) => x <= t0).at(-1), last = s.find((x) => x >= t1), span = s.filter((x) => x >= first && x <= last).sort((a, b) => a - b);
   for (let i = 1; i < span.length; i++) if (span[i] - span[i - 1] > RELAY_GAP_MS) return `試行の間に測定の中継の記録が${RELAY_GAP_MS / 1000}秒より長く途切れた`;
   return null;
 }
@@ -72,7 +98,7 @@ export function jobsOf(cfgDir, runsRoot, runs, {ledger = null, relayLog = null, 
   const conds = readCfg('conditions.json', cfgDir), spec = loadSpec(cfgDir), l1 = JSON.parse(fs.readFileSync(path.join(cfgDir, 'layer1.json'), 'utf8'));
   const relayed = relayCheck ? relayConditions(conds) : [];
   if (relayed.length && (!ledger || !relayLog)) throw new Error(`the trials of ${relayed.join(',')} need --ledger and --relay-log (the relay must have run through them)`);
-  const entries = relayed.length ? jsonl(ledger) : [], lines = relayed.length ? jsonl(relayLog) : [];
+  const entries = relayed.length ? jsonl(ledger) : [], lines = relayed.length ? jsonl(relayLog) : [], expect = relayExpect(l1, runsRoot);
   const jobs = [];
   for (const cond of Object.keys(conds.cells)) for (const c of spec.cases) {
     const fx = fixtureFilesOf(conds, c.fixture);
@@ -85,7 +111,7 @@ export function jobsOf(cfgDir, runsRoot, runs, {ledger = null, relayLog = null, 
       const trialDir = path.join(runsRoot, name), metaFile = path.join(trialDir, 'meta.json');
       if (!fs.existsSync(metaFile)) { jobs.push({...slot, name, invalid: 'harnessの失敗：meta.jsonが無い'}); continue; }
       const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
-      if (relayed.includes(cond)) { const r = relayProblem(name, ledgerWindow(entries, name), lines); if (r) { jobs.push({...slot, name, invalid: `harnessの失敗：${r}`}); continue; } }
+      if (relayed.includes(cond)) { const r = relayProblem(name, ledgerWindow(entries, name), lines, expect); if (r) { jobs.push({...slot, name, invalid: `harnessの失敗：${r}`}); continue; } }
       jobs.push({...slot, name, ...p2.projectOf(trialDir, meta, fx, l1.targets), depRoots: [path.join(trialDir, 'work')]});
     }
   }
@@ -213,15 +239,23 @@ export function calibrate(cfgDir, outDir, allowUnfixed = false) {
     [{r1: {valid: 4, defects: 0}, r2: {valid: 4, defects: 0}, r3: {valid: 2, defects: 0}, r4: {valid: 4, defects: 0}}, '未判定'],
     [{r1: {valid: 4, defects: 0}, r2: {valid: 4, defects: 0}, r3: {valid: 2, defects: 1}, r4: {valid: 4, defects: 0}}, '未判定']].map(([c, want]) => ({want, got: verdictOf(c).overall}));
   // the relay coverage of a V trial (review M2): [window, lines, expected problem or null]
-  const at = (s) => new Date(Date.UTC(2026, 11, 3, 0, 0, s)).toISOString(), W = [Date.parse(at(100)), Date.parse(at(200))];
+  const at = (s) => new Date(Date.UTC(2026, 11, 3, 0, 0, s)).toISOString(), W = [Date.parse(at(100)), Date.parse(at(400))];
+  const X = {runsRoots: ['/r'], trials: RELAY_TRIALS, imageId: 'sha256:i', relaySha256: 'a', pageSha256: 'b'};
+  const start = (s, over = {}) => ({at: at(s), start: true, runsRoot: '/r', trials: RELAY_TRIALS, imageId: 'sha256:i', relaySha256: 'a', pageSha256: 'b', ...over});
+  const alive = (...ss) => ss.map((s) => ({at: at(s), alive: true}));
   const relayUnit = [
-    [W, [{at: at(90), start: true}, {at: at(120), alive: true}, {at: at(150), alive: true}, {at: at(180), alive: true}, {at: at(210), alive: true}], null],
-    [W, [{at: at(90), start: true}, {at: at(210), alive: true}], /途切れた/],
-    [W, [{at: at(110), start: true}, {at: at(140), alive: true}, {at: at(170), alive: true}, {at: at(210), alive: true}], /動いていなかった/],
-    [W, [{at: at(90), start: true}, {at: at(120), alive: true}, {at: at(150), stop: true}, {at: at(160), start: true}, {at: at(190), alive: true}, {at: at(210), alive: true}], /止まった/],
-    [W, [{at: at(90), start: true}, {at: at(120), trial: 'V-r1-1', cause: 'relay'}, {at: at(150), alive: true}, {at: at(180), alive: true}, {at: at(210), alive: true}], /cause: relay/],
-    [null, [], /台帳/]].map(([w, lines, want]) => { const got = relayProblem('V-r1-1', w, lines); return {want: String(want), got, ok: want === null ? got === null : want.test(got ?? '')}; });
-  const ledgerUnit = ledgerWindow([{id: 'a', trial: 'V-r1-1', reservedUsd: 0.8, at: at(100)}, {id: 'a', trial: 'V-r1-1', costUsd: 0.1, at: at(200)}], 'V-r1-1');
+    [W, [start(90), ...alive(120, 150, 180, 210, 240, 270, 300, 330, 360, 390, 420)], null],
+    [W, [start(90), {at: at(95), serving: true, trial: 'V-r1-1'}, {at: at(275), trial: 'V-r1-1', cause: 'request'}, ...alive(276, 306, 336, 366, 396), {at: at(405), stop: true}], null],
+    [W, [start(90), ...alive(120), {at: at(370), trial: 'V-r2-1'}, ...alive(410)], /途切れた/],
+    [W, [start(110), ...alive(140, 170, 200, 230, 260, 290, 320, 350, 380, 410)], /動いていなかった/],
+    [W, [start(90, {runsRoot: '/other'}), ...alive(120, 150, 180, 210, 240, 270, 300, 330, 360, 390, 420)], /動いていなかった/],
+    [W, [start(90, {relaySha256: 'z'}), ...alive(120, 150, 180, 210, 240, 270, 300, 330, 360, 390, 420)], /動いていなかった/],
+    [W, [start(90), ...alive(120, 150), {at: at(160), stop: true}, start(170), ...alive(200, 230, 260, 290, 320, 350, 380, 410)], /止まった/],
+    [W, [start(90), ...alive(120), {at: at(150), passError: 'x'}, ...alive(180, 210, 240, 270, 300, 330, 360, 390, 420)], /処理が失敗/],
+    [W, [start(90), ...alive(120), {at: at(150), trial: 'V-r1-1', cause: 'relay'}, ...alive(180, 210, 240, 270, 300, 330, 360, 390, 420)], /cause: relay/],
+    [W, [start(90), ...alive(120), {at: at(150), trial: 'V-r1-1', cause: 'request', answerError: 'unsafe'}, ...alive(180, 210, 240, 270, 300, 330, 360, 390, 420)], null],
+    [null, [], /台帳/]].map(([w, lines, want]) => { const got = relayProblem('V-r1-1', w, lines, X); return {want: String(want), got, ok: want === null ? got === null : want.test(got ?? '')}; });
+  const ledgerUnit = ledgerWindow([{id: 'a', trial: 'V-r1-1', reservedUsd: 0.8, at: at(100)}, {id: 'a', trial: 'V-r1-1', costUsd: 0.1, at: at(400)}], 'V-r1-1');
   const judgeDeterministic = JSON.stringify(j1) === JSON.stringify(j2);
   return {schema: 'asc-1964-phase3-calibration/v1', containerExit: status, fixed: j1.fixed, integrity: j1.integrity, forged: got, expect: {overall: FORGED_EXPECT, cases: FORGED_CASES},
     mismatches, unit, relayUnit, ledgerUnit, judgeDeterministic, trials: j1.trials.map((t) => ({condition: t.condition, case: t.case, slot: t.slot, name: t.name, status: t.status, why: t.why})),

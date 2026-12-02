@@ -13,7 +13,7 @@
  "K": {
   "kind": "candidate",
   "asset": "agent-skill-chain-0.5.227.tgz",
-  "assetSha256": "506ff73ee175ec014cbc9daff553cd8229b8bb8e72c78553e4c520ff42fb7df2",
+  "assetSha256": "ab5950364f8eb1f4874e49e253f9b1a263c7157071e6b0aadaa9ad692e56e870",
   "packedFromCommit": "39d56dc389a00575bebcf115677a4ff55df8d70c",
   "packCommand": "node docs/evidence/1964-evaluator-phase3/candidate/build.mjs K 39d56dc389a00575bebcf115677a4ff55df8d70c <new-dir> (--version=0.5.227)",
   "reproduced": "Two builds into two new directories gave the same sha256 (2026-12-03).",

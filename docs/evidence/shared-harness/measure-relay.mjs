@@ -13,13 +13,18 @@
 //   it is not writable from the sandbox) read-only into the container and names the page relative to it, so a link in
 //   work/ resolves inside the container (only the image, the page script and work/ are there), never on the host.
 // - It writes only the result: a temp file with a random name, created with O_CREAT|O_EXCL|O_NOFOLLOW (it overwrites
-//   nothing and follows no link), then renamed to <id>.res.json. Before and after, every directory from the runs root
-//   to the request directory must be a real directory (no link). It never renames or deletes the trial's files.
+//   nothing; the file itself is never a link), then renamed to <id>.res.json. Before and after, every directory from the
+//   runs root to the request directory must be a real directory (no link). It never renames or deletes the trial's files.
+//   Remaining window (re-review L1): O_NOFOLLOW covers the last path element only, so a trial that swaps its asc-relay/
+//   for a link between the check and the open makes the relay create one new randomly named file (the result JSON) in
+//   a directory the user can write; nothing is overwritten or read, the check after the write fails and is logged
+//   (answerError), and that trial's request is the trial's own doing (cause request in the rules).
 // - It answers only the trials whose name matches --trials (the trials of the relay condition, e.g. ^V-); other
 //   requests are logged as refused and not answered (review M1).
 // - Each request is handled in a try; a failure of the relay is answered and logged with cause 'relay', a request the
-//   relay refuses with cause 'request' (review M2). The log gets a heartbeat line every 30 s, so a judgement can tell
-//   whether the relay ran during a trial.
+//   relay refuses, or a measurement the page or the expression did not let finish (the container's time limit), with
+//   cause 'request' (review M2, re-review M-A). The log gets a heartbeat line every 30 s and a 'serving' line before
+//   each container, so a judgement can tell whether the relay ran during a trial.
 // Not a fixed module of fixation.mjs (like dry-run.mjs); a config that uses it pins its sha256 (e.g. in a fixedExtra file).
 // No model call, no network.
 // Usage:
@@ -126,14 +131,25 @@ export function serve(p, {run, now = Date.now} = {}) {
     fs.copyFileSync(path.join(HERE, 'measure-relay-page.mjs'), path.join(h, 'measure-relay-page.mjs'));
     fs.writeFileSync(path.join(h, 'request.json'), JSON.stringify({expression: req.expression, arg: req.arg ?? null, viewports: req.viewports}));
     const r = run({h, work, out, page: rel});
+    // the result is read through a descriptor (no link; re-review L2), at most resultBytes
     let body = null, tooBig = false;
     try {
-      const f = path.join(out, 'result.json');
-      if (fs.statSync(f).size > LIMITS.resultBytes) tooBig = true; else body = JSON.parse(fs.readFileSync(f, 'utf8'));
+      const fd = fs.openSync(path.join(out, 'result.json'), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+      try {
+        const st = fs.fstatSync(fd);
+        if (!st.isFile()) throw new Error('not a file');
+        if (st.size > LIMITS.resultBytes) tooBig = true;
+        else { const buf = Buffer.alloc(st.size); let n = 0, k; while (n < buf.length && (k = fs.readSync(fd, buf, n, buf.length - n, null)) > 0) n += k; body = JSON.parse(buf.subarray(0, n).toString('utf8')); }
+      } finally { fs.closeSync(fd); }
     } catch {}
     const ok = r.status === 0 && !!body;
-    const error = ok ? null : tooBig ? `the measurement result is larger than ${LIMITS.resultBytes} bytes` : `the measurement container failed (exit ${r.status})`;
-    return {result: {...base, id, ok, ...(ok ? {} : {cause: tooBig ? 'request' : 'relay', error}), browser: body?.browser ?? null, results: body?.results ?? [], seconds: (now() - t0) / 1000},
+    // the container's time limit: the page or the expression did not let the measurement finish (the page script has
+    // its own limits per viewport and in all, under the container's), the trial's doing, not the relay's (re-review M-A)
+    const timedOut = r.status === null && (r.error?.code === 'ETIMEDOUT' || r.signal === 'SIGTERM');
+    const cause = tooBig || timedOut ? 'request' : 'relay';
+    const error = ok ? null : tooBig ? `the measurement result is larger than ${LIMITS.resultBytes} bytes`
+      : timedOut ? `the measurement did not finish within ${LIMITS.containerMs / 1000} s (the page or the expression)` : `the measurement container failed (exit ${r.status})`;
+    return {result: {...base, id, ok, ...(ok ? {} : {cause, error}), browser: body?.browser ?? null, results: body?.results ?? [], seconds: (now() - t0) / 1000},
       log: {page: rel, exit: r.status}};
   } finally {
     fs.rmSync(tmp, {recursive: true, force: true});
@@ -141,10 +157,14 @@ export function serve(p, {run, now = Date.now} = {}) {
 }
 
 export const dockerRunWith = (image) => function dockerRun({h, work, out, page}) {
-  return spawnSync('docker', ['run', '--rm', '--pull', 'never', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,size=256m', '--shm-size', '1g',
+  const name = `asc-relay-${crypto.randomBytes(6).toString('hex')}`;
+  const r = spawnSync('docker', ['run', '--rm', '--name', name, '--pull', 'never', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,size=256m', '--shm-size', '1g',
     '--memory', '2g', '--cpus', '2', '--pids-limit', '256', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--user', 'pwuser',
     '--label', 'asc.measure-relay=1', '-v', `${h}:/h:ro`, '-v', `${work}:/in:ro`, '-v', `${out}:/out`, '-e', 'HOME=/tmp', image,
     'node', '/h/measure-relay-page.mjs', '/h/request.json', `/in/${page}`, '/out/result.json'], {stdio: ['ignore', 'ignore', 'ignore'], timeout: LIMITS.containerMs});
+  // a docker client killed at the time limit leaves the container running: stop it
+  if (r.status === null) spawnSync('docker', ['kill', name], {stdio: 'ignore', timeout: 30000});
+  return r;
 };
 
 /** Writes the result next to the request: a new temp file (random name, O_EXCL|O_NOFOLLOW) renamed to <id>.res.json,
@@ -181,7 +201,7 @@ export function processOnce(runsRoot, logFile, opts = {}) {
       let result, log;
       try {
         if (counts.get(p.trial) > LIMITS.requestsPerTrial) ({result, log} = {result: {schema: RESULT_SCHEMA, id: REQ.exec(p.name)[1], ok: false, cause: 'request', error: `more than ${LIMITS.requestsPerTrial} requests in the trial`, results: [], seconds: 0}, log: {}});
-        else ({result, log} = serve(p, opts));
+        else { if (opts.onServe) opts.onServe(p); ({result, log} = serve(p, opts)); }
       } catch (e) {
         result = {schema: RESULT_SCHEMA, id: REQ.exec(p.name)[1], ok: false, cause: 'relay', error: `the relay failed: ${String(e.message).slice(0, 300)}`, results: [], seconds: 0}; log = {};
       }
@@ -216,7 +236,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (problems.length) { console.error(`refused: ${problems.join('; ')}`); process.exit(2); }
   const log = (o) => fs.appendFileSync(logFile, JSON.stringify({at: new Date().toISOString(), ...o}) + '\n');
   log({start: true, runsRoot, image, imageId, trials: trialsArg, relaySha256: sha(fs.readFileSync(fileURLToPath(import.meta.url))), pageSha256: sha(fs.readFileSync(path.join(HERE, 'measure-relay-page.mjs')))});
-  const opts = {run: dockerRunWith(image), trials: new RegExp(trialsArg), served: new Set()};
+  const opts = {run: dockerRunWith(image), trials: new RegExp(trialsArg), served: new Set(), onServe: (p) => log({serving: true, trial: p.trial, request: p.name})};
   const pass = () => { try { processOnce(runsRoot, logFile, opts); } catch (e) { log({passError: String(e.message).slice(0, 300)}); } };
   if (process.argv.includes('--once')) { pass(); process.exit(0); }
   let stop = false, beat = Date.now();
