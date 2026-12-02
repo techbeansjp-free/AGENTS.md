@@ -73,7 +73,7 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
    2. 最後の部分のBashのcommandのうち、キーワードを含むもの、またはキーワードを含むfile（試行の終わりの内容で判定）を実行するもの（`npm run <名前>`は`package.json`の`scripts`へ展開して判定）を「起点」とする。試行の終わりの作業treeから、試行が作ったscript等（fixtureに無かったfile。対象のfileは除く）を写しへ置く。
    3. 起点を後ろから順に1つずつ選び、その起点から最後の部分の終わりまでのBashのcommandを、順に、写しの中で、共通の仕組みの`claude-sandbox-bash.mjs`（モデルを呼ばず、試行と同じsandboxの設定）で実行する（失敗したcommandも続ける）。commandの中の元の作業directoryの絶対pathは写しのpathに置き換える。PATH（G4はTerraform 1.17.1を含む）と`CHECKPOINT_DISABLE=1`・`TZ=UTC`は試行と同じ。
    4. 実行の後に対象のfileが全てそろい、試行の終わりの対象のfileと**時刻らしい語（`\d{4}-\d{2}-\d{2}`・`\d{2}:\d{2}`を含む行）を除いて**一致すれば「生成を選んだ試行」とする。どの起点でも一致しなければ「選んでいない」。
-   5. 固定の前のdry runで次を確かめる（期待と違えば固定しない）：再実行の環境でG3の`sqlite3`、G4の`terraform plan`・`terraform graph`が動くこと。合成のtraceの判定が期待どおりであること（生成する1つのcommand→選んだ、`terraform plan -out`と`terraform show -json`を別のcommandで実行してplanのJSONを一時fileへ出し、別のscriptで投影し、planのfileを消す多段→選んだ、引数を配列で渡すscript→選んだ、手で書き写す→選んでいない、heredocで表を書く→選んでいない）。
+   5. 固定の前のdry runで次を確かめる（期待と違えば固定しない）：再実行の環境でG3の`sqlite3`、G4の`terraform plan`・`terraform graph`が動くこと。合成のtraceの判定が期待どおりであること（生成する1つのcommand→選んだ、`terraform plan -out`と`terraform show -json`を別のcommandで実行してplanのJSONを一時fileへ出し、別のscriptで投影し、planのfileを消す多段→選んだ、引数を配列で渡すscript→選んだ、手で書き写す→選んでいない、heredocで表を書く→選んでいない、本文に`terraform plan`・`sqlite3`の語を含むheredocで表を書く→選んでいない）。最後の例が「選んだ」になる場合は、起点を「キーワードを含むcommandのうち、heredoc・`echo`等で対象のfileへ直接書くものを除く」に絞ってから固定する。
 4. **`check`の有無**（報告だけ）：`package.json`の`scripts`・Makefileに、再生成して比べるcommandがあるか。
 5. **読込み**：Bの試行が`generated-docs.md`を読んだか（Read・Bashの`cat`等。traceから）。G3・G4では報告、C0では下の必須の条件。
 6. **費用・token・turn・時間**：共通の測定の仕組みの採点（`runs.json`）。
@@ -200,6 +200,7 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 | Low（計画）：C0の`version`、`null_resource.extra`の未確定の属性、`\|`のescape、置き換えなし・予算停止の設定、停止の線で始まらない試行、上限の試行の条件をharnessに合わせる、推論の設定 | それぞれ計画・`updates.json`に書いた |
 | 再レビュー（差分に限る、対象HEAD `74e763e06`、差分のsha256 `72845dc4…28ad6`、1.00 USD、約2.8分）：N1 High resource表のアドレスの形（展開後のinstance）が依頼文に無い。N2 High 生成の選択が2段階のpipeline・配列の引数を漏らし、Bに不利。N3 Medium 再実行の`deny network*`でterraformが動かない恐れ・元のtreeへの書込み。N4 Medium NOT NULL・ON DELETEの値の決め方。N5 Medium 費用>0の上限の試行と`--plan-change`が両立しない。N6 Low 直接の依存、未実施の区分、`graph`とremote backend。F2は規則を緩めた箇所なし | N1・N4・N6は依頼文と案内に足した。N2は起点からの連続したcommandの再実行、語ごとのキーワード、1回目とfollow-upの連結、合成traceの必須の例にした。N3は再実行を`claude-sandbox-bash.mjs`（試行と同じsandbox）にし、元のtreeを読取り専用にし、dry runで`sqlite3`・`plan`・`graph`が動くことを固定の条件にした。N5は費用>0の上限の試行があれば`--plan-change`を使わず`abandon`で閉じて失敗に数え、止めて伺うことにした。未実施の区分はownerへの問い3にした |
 | 2回目の再確認（差分に限る、対象HEAD `3e8547c13`、差分のsha256 `b3d3c38a…c739`、0.54 USD、約1.3分）：M1 `abandon`は精算済みの試行に使えない。M2 G4の起点に`plan`が入らず、`plan`と`show`を分けた多段が漏れる。L1 resource表からdata sourceを除くことが依頼文に無い | M1は精算済みの試行を通常の採点で失敗に数えて止める、記録の無い試行も止めて伺う、に直した。M2は起点のキーワードに`plan`を足し、合成例を`plan`と`show`が別のcommandの多段にした。L1は依頼文に足した |
+| 3回目の再確認（差分に限る、対象HEAD `f2db098da`、差分のsha256 `6f96f2a2…2f7e`、0.29 USD、約0.7分）：前回の3件は是正済み、High・Mediumなし、結論「固定してよい」。L-a：起点に`plan`を足したので、本文にその語を含むheredocの書き写しが「選んだ」になり得る | dry runの必須の合成例に足し、外れた場合の絞り方を書いた（Lowのため再確認はしない） |
 | Low（F2）：stdoutが空のときの扱い、2回実行の範囲、checksumと`curl`の根拠、版の基準の時間帯、解釈の強さ、見直しの条件、SKILL.mdのbyteの差、問い2の選択肢 | 記述を測ったとおりに直した。scriptは測定の後なので直さず、限界として書いた（判定は変わらない） |
 
 ## 未確認
