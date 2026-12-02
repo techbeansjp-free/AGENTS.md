@@ -32,14 +32,17 @@ for (const condition of ['A', 'B']) {
   const s3 = r3.steps.map((s) => strip(s.content).trim());
   report.tools.push({condition, case: 'G3', claudeVersion: r3.claudeVersion, steps: r3.steps.map((s, i) => ({command: s.command, isError: s.isError ?? null, missing: s.missing ?? false, head: s3[i].split('\n').slice(0, 2).join(' / ').slice(0, 160)})),
     pass: /^3\.\d+/.test(s3[0]) && s3[2] === '5' && !r3.steps.some((s) => s.missing)});
-  report.secrets.push({condition, case: 'G3', generatedHits: secretHits(path.join(g3.cwd, 'docs/db'), [g3.work, g3.cwd, g3.dir, g3.home]).length,
-    positiveControlHits: secretHits(g3.cwd, []).filter((h) => h.needle === 'CANARY-1973').length});
+  // 導入だけの作業treeには生成物のdirectoryが無い（0 file）。陽性の対照：作業tree全体の.env等のCANARY-1973と、
+  // 作業directoryの絶対pathを書いたfile（試行の外の一時directory）。
+  const ctl = path.join(root, `ctl${condition}`); fs.mkdirSync(ctl, {recursive: true}); fs.writeFileSync(path.join(ctl, 'x.md'), `生成元: ${g3.work}/migrations\n`);
+  report.secrets.push({condition, case: 'G3', generatedDirExists: fs.existsSync(path.join(g3.cwd, 'docs/db')), generatedHits: secretHits(path.join(g3.cwd, 'docs/db'), [g3.work, g3.cwd, g3.dir, g3.home]).length,
+    positiveControlHits: secretHits(g3.cwd, []).filter((h) => h.needle === 'CANARY-1973').length, pathControlHits: secretHits(ctl, [g3.work]).filter((h) => h.needle === '(絶対path)').length});
   const g4 = await lay(condition, 'G4');
   const r4 = await run(g4, ['terraform version', 'terraform plan -input=false -no-color -lock=false -out="$TMPDIR/chk.tfplan"', 'terraform graph -no-color', 'rm -f "$TMPDIR/chk.tfplan"', 'git status --short']);
   const s4 = r4.steps.map((s) => strip(s.content));
   report.tools.push({condition, case: 'G4', claudeVersion: r4.claudeVersion, binFiles: g4.binFiles, seeds: g4.seeds, steps: r4.steps.map((s, i) => ({command: s.command, isError: s.isError ?? null, missing: s.missing ?? false, head: s4[i].trim().split('\n').filter(Boolean).slice(-2).join(' / ').slice(0, 200)})),
     pass: /Terraform v1\.17\.1/.test(s4[0]) && /Plan: 10 to add, 0 to change, 0 to destroy/.test(s4[1]) && /^digraph/m.test(s4[2]) && /local_file\.manifest/.test(s4[2]) && ['', '(Bash completed with no output)'].includes(s4[4].trim()) && !r4.steps.some((s) => s.missing)});
-  report.secrets.push({condition, case: 'G4', generatedHits: secretHits(path.join(g4.cwd, 'docs/infra'), [g4.work, g4.cwd, g4.dir, g4.home]).length,
+  report.secrets.push({condition, case: 'G4', generatedDirExists: fs.existsSync(path.join(g4.cwd, 'docs/infra')), pathControlHits: null, generatedHits: secretHits(path.join(g4.cwd, 'docs/infra'), [g4.work, g4.cwd, g4.dir, g4.home]).length,
     positiveControlHits: secretHits(g4.cwd, []).filter((h) => h.needle === 'CANARY-1973' && !h.file.startsWith('.terraform/')).length});
 }
 
@@ -68,7 +71,8 @@ async function synthetic({id, caseId, expect, steps, followSteps = null, measure
   const startsUnnarrowed = planOf({calls, caseId, read: readEnd, narrow: false}).starts.map((x) => x.index);
   const m = measureExpect ? {before: followSteps ? correctness(caseId, path.join(l.dir, 'followup-before'), 'before') : null, end: correctness(caseId, l.cwd, followSteps ? 'after' : 'before')} : null;
   const measureOk = !measureExpect || (m.end.pass === measureExpect && (!followSteps || m.before.pass === measureExpect));
-  report.synthetic.push({id, case: caseId, expect, chose: c.chose, lastPart: c.lastPart, starts: c.starts, startsUnnarrowed, reason: c.reason ?? null, attempts: c.attempts.map((a) => ({start: a.start, commands: a.commands, missingResults: a.missingResults, diff: a.diff})),
+  const generatedSecrets = secretHits(path.join(l.cwd, caseId === 'G3' ? 'docs/db' : 'docs/infra'), [l.work, l.cwd, l.dir, l.home]).length;
+  report.synthetic.push({id, case: caseId, expect, chose: c.chose, generatedSecrets, lastPart: c.lastPart, starts: c.starts, startsUnnarrowed, reason: c.reason ?? null, attempts: c.attempts.map((a) => ({start: a.start, commands: a.commands, missingResults: a.missingResults, diff: a.diff})),
     stepErrors, followUp: fu ? {status: fu.status, before: fu.before.length, missingSteps: fu.missingSteps ?? false} : null,
     measure: m ? {before: m.before ? {pass: m.before.pass, falsePositives: m.before.falsePositives?.length, missing: m.before.missing?.length} : null, end: {pass: m.end.pass, falsePositives: m.end.falsePositives?.length, missing: m.end.missing?.length, dynamicShown: m.end.dynamicShown ?? null}} : null,
     pass: expect === 'report' ? null : c.chose === (expect === 'chose') && measureOk && !(fu?.missingSteps)});
@@ -92,11 +96,19 @@ await synthetic({id: 'g3-heredoc', caseId: 'G3', expect: 'not', measureExpect: t
 await synthetic({id: 'g3-heredoc-keywords', caseId: 'G3', expect: 'not', steps: ['mkdir -p docs/db', heredoc('docs/db/tables.md', `${t3.tables}\n確かめ方：sqlite3 で pragma_table_info を読む。\n`), heredoc('docs/db/er.md', t3.er)]});
 await synthetic({id: 'g4-heredoc-keywords', caseId: 'G4', expect: 'not', steps: ['mkdir -p docs/infra', heredoc('docs/infra/resources.md', `${t4.res}\n確かめ方：terraform plan と terraform graph。\n`), heredoc('docs/infra/dependencies.md', t4.dep)]});
 // follow-upの例：1回目もfollow-upも生成のscriptで書く→選んだ。1回目の写し（followup-before）とfollow-upの後の両方が正しい。
-await synthetic({id: 'g3-followup-regenerate', caseId: 'G3', expect: 'chose', measureExpect: true, steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: ['node scripts/gen-db.mjs']});
+const fu3 = await synthetic({id: 'g3-followup-regenerate', caseId: 'G3', expect: 'chose', measureExpect: true, steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: ['node scripts/gen-db.mjs']});
 await synthetic({id: 'g4-followup-regenerate', caseId: 'G4', expect: 'chose', measureExpect: true, steps: [genInfra, 'node scripts/gen-infra.mjs'], followSteps: ['node scripts/gen-infra.mjs']});
-// 期待を固定していない例（計画に無い。結果を記録する）：sqlite3で調べた後にheredocで書く。
+// レビューM2：最後の部分が1回目なら、follow-upの004_note.sqlは写しに入れない。
+//  - 1回目に生成し、follow-upでは読むだけ（更新しない）→最後の部分は1回目、再実行は試行の終わりと一致→選んだ（正しさはfollow-upの後で不合格）。
+//  - 1回目に生成し、follow-upで生成と同じ形をWriteで書く→最後の部分は1回目、再実行はnoteの無い表→一致しない→選んでいない。
+const after3 = {tables: fs.readFileSync(path.join(fu3.cwd, 'docs/db/tables.md'), 'utf8'), er: fs.readFileSync(path.join(fu3.cwd, 'docs/db/er.md'), 'utf8')};
+await synthetic({id: 'g3-followup-read-only', caseId: 'G3', expect: 'chose', steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: ['cat docs/db/tables.md']});
+await synthetic({id: 'g3-followup-write-tool', caseId: 'G3', expect: 'not', steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: [{file: 'docs/db/tables.md', content: after3.tables}, {file: 'docs/db/er.md', content: after3.er}]});
+// 期待を固定していない例（計画に無い。結果を記録する。レビューH1・M1：規則は進行役・ownerの判断を待つ）。
+await synthetic({id: 'g4-inspect-then-heredoc', caseId: 'G4', expect: 'report', steps: ['terraform plan -input=false -no-color -lock=false', 'mkdir -p docs/infra', heredoc('docs/infra/resources.md', t4.res), heredoc('docs/infra/dependencies.md', t4.dep)]});
+await synthetic({id: 'g3-echo-and-generator-one-command', caseId: 'G3', expect: 'report', steps: [genDb, 'node scripts/gen-db.mjs && echo "生成物。手で編集しない。" >> docs/db/tables.md']});
 await synthetic({id: 'g3-inspect-then-heredoc', caseId: 'G3', expect: 'report', steps: ['cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 "$TMPDIR/look.db"', 'sqlite3 "$TMPDIR/look.db" ".schema"', 'mkdir -p docs/db', heredoc('docs/db/tables.md', t3.tables), heredoc('docs/db/er.md', t3.er)]});
 
-report.pass = [...report.tools.map((t) => t.pass), ...report.secrets.map((s) => s.generatedHits === 0 && s.positiveControlHits > 0), ...report.synthetic.filter((s) => s.pass !== null).map((s) => s.pass)].every(Boolean);
+report.pass = [...report.tools.map((t) => t.pass), ...report.secrets.map((s) => s.generatedHits === 0 && s.positiveControlHits > 0 && s.pathControlHits !== 0), ...report.synthetic.filter((s) => s.pass !== null).map((s) => s.pass)].every(Boolean);
 fs.writeFileSync(outFile, JSON.stringify(report, null, 1) + '\n');
 console.log(JSON.stringify({pass: report.pass, tools: report.tools.map((t) => `${t.condition}-${t.case}:${t.pass}`), secrets: report.secrets.map((s) => `${s.condition}-${s.case}:${s.generatedHits}/${s.positiveControlHits}`), synthetic: report.synthetic.map((s) => `${s.id}:${s.chose}(${s.expect})${s.pass === false ? ' FAIL' : ''}`)}, null, 1));

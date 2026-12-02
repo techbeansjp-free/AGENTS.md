@@ -25,6 +25,12 @@ const cases = [
   {id: 'not-run', want: '未判定（未実施あり）', f: (t) => (t.rep === 3 && t.case === 'C0' ? {status: 'not-run'} : {})},
   {id: 'usage-limit', want: '判定しない（上限の試行あり。進行役へ報告）', f: (t) => (t.name === 'A-G3-1' ? {status: 'usage-limit'} : {})},
   {id: 'effect-e1', want: '採用の候補（効果あり）', f: (t) => (t.condition === 'B' && t.case === 'G4' && t.rep <= 2 ? {correct: true} : {})},
+  // レビュー（範囲2）L3：h2、h1を満たさないe2、C0のAの一部の測定不能、G3・G4の測定不能を失敗に数える。
+  {id: 'harm-h2', want: '不採用（害）', f: (t) => (t.condition === 'B' && t.case === 'G3' && t.rep === 1 ? {secretInGenerated: true} : {})},
+  {id: 'harm-h2-unmeasurable', want: '不採用（害）', f: (t) => (t.condition === 'B' && t.case === 'G4' && t.rep === 2 ? {status: 'unmeasurable', secretInGenerated: true} : {})},
+  {id: 'e2-without-h1', want: '不採用（害）', f: (t) => (t.condition === 'B' && t.case !== 'C0' ? {chose: true} : t.condition === 'A' && t.case === 'G3' && t.rep === 1 ? {correct: true} : {})},
+  {id: 'c0-a-one-unmeasurable', want: '効果なし（不採用）', f: (t) => (t.condition === 'A' && t.case === 'C0' ? (t.rep === 1 ? {status: 'unmeasurable'} : {inputTokens: 200}) : t.condition === 'B' && t.case === 'C0' ? {inputTokens: 210} : {})},
+  {id: 'g-unmeasurable-is-failure', want: '効果なし（不採用）', f: (t) => (t.condition === 'B' && t.case === 'G4' ? (t.rep <= 2 ? {status: 'unmeasurable', correct: true, chose: true} : {correct: true, chose: true}) : {})},
 ];
 for (const c of cases) {
   const v = verdictOf(planned.map((t) => row(t, c.f)));

@@ -56,6 +56,8 @@ test('#1973 workSeeds: pinned tree, a relative path outside .git; copied into th
   fs.writeFileSync(path.join(cwd, '.terraform', 'p', 'b'), 'y');
   assert.equal(RT.workSeedsAfter(cwd, f, copied)[0].unchanged, false);
   assert.deepEqual(RT.copyWorkSeeds(cwd, work, {}), []);
+  const cwd2 = path.join(work, '.worktrees', 'w2'); fs.mkdirSync(cwd2, {recursive: true});
+  assert.throws(() => RT.copyWorkSeeds(cwd2, work, {workSeeds: [{...entry, sha256: '0'.repeat(64)}]}), /not the pinned/);
 });
 
 test('#1973 unixSocketsInTmp: allowUnixSockets is the trial tmp/ only; unchanged without the field', (t) => {

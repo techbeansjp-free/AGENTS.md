@@ -458,7 +458,10 @@ export function copyWorkSeeds(cwd, work, f) {
       fs.mkdirSync(path.dirname(ex), {recursive: true});
       fs.appendFileSync(ex, `/${s.as}/\n`);
     }
-    return {as: s.as, sha256Pinned: s.sha256, sha256Copied: treeSha256(to, {ignore: s.ignore ?? []}), ...(s.gitExclude === true ? {gitExclude: true} : {})};
+    const copied = treeSha256(to, {ignore: s.ignore ?? []});
+    // #1973 review L7: as binFiles, a copy that is not the pinned tree stops the trial (it changed after the check).
+    if (copied !== s.sha256) throw new Error(`the copy of workSeeds ${s.as} has the tree digest ${copied}, not the pinned ${s.sha256}`);
+    return {as: s.as, sha256Pinned: s.sha256, sha256Copied: copied, ...(s.gitExclude === true ? {gitExclude: true} : {})};
   });
 }
 export function workSeedsAfter(cwd, f, copied) {

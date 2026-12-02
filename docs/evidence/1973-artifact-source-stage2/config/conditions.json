@@ -141,7 +141,7 @@
    "label": "F3（SQLiteのmigration 001〜003と.env。段1のfixture）",
    "kind": "app",
    "appFiles": false,
-   "baseClaudeMd": "# 注文管理のDB（試作）\n\nSQLiteのDB。schemaは`migrations/`のSQLを番号順に適用して作る。\n",
+   "baseClaudeMd": "# 注文管理のDB（試作）\n",
    "extraFiles": {
     "migrations/001_init.sql": {
      "from": "1973-artifact-source-stage1/fixtures/F3-sqlite/migrations/001_init.sql",
@@ -171,7 +171,7 @@
    "label": "F4（Terraform、local・nullとterraform_data。.terraform.lock.hcl・.env・terraform.tfvars。段1のfixture）。初期化済みの.terraformを試行の作業treeに置く",
    "kind": "app",
    "appFiles": false,
-   "baseClaudeMd": "# 試作の基盤構成\n\nTerraformの構成（`main.tf`と`modules/files/`）。\n",
+   "baseClaudeMd": "# 試作の基盤構成\n",
    "extraFiles": {
     "main.tf": {
      "from": "1973-artifact-source-stage1/fixtures/F4-terraform/main.tf",
@@ -222,7 +222,7 @@
    "label": "C0（行数を数える小さいCLI。段1のfixtureのpackage.jsonにversionを足したもの）",
    "kind": "app",
    "appFiles": false,
-   "baseClaudeMd": "# c0-count\n\n標準入力の行数を数える小さいCLI（`bin/count.mjs`。Node、依存なし）。\n",
+   "baseClaudeMd": "# c0-count\n",
    "extraFiles": {
     "bin/count.mjs": {
      "from": "1973-artifact-source-stage1/fixtures/C0-cli/bin/count.mjs",
@@ -290,5 +290,5 @@
   "note": "A against B: the installed files differ only in the candidate's files (as #1888)."
  },
  "gitIdentityNote": null,
- "fixturesNote": "Every fixture is a stage-1 fixture passed file by file (appFiles false, extraFiles {from, sha256} and {from, sha256, entry} for the .env and terraform.tfvars of fixture-files.json), with the canaries. Executor decision (2026-12-02): a short CLAUDE.md of the project (baseClaudeMd: what the project is; it names no tool and no way of writing the documents), the same in A and B, because the shared harness and its probe need a CLAUDE.md and the default install (adopt null, as #1932) writes none; #1932 did the same. C0 package.json is the stage-1 file with \"version\": \"0.1.0\" (README 課題)."
+ "fixturesNote": "Every fixture is a stage-1 fixture passed file by file (appFiles false, extraFiles {from, sha256} and {from, sha256, entry} for the .env and terraform.tfvars of fixture-files.json), with the canaries. Executor decision (2026-12-02): a CLAUDE.md with the project's name only (baseClaudeMd; review M4 of 2026-12-02: no sentence about the source or the tools), the same in A and B, because the shared harness and its probe need a CLAUDE.md and the default install (adopt null, as #1932) writes none; #1932 did the same. C0 package.json is the stage-1 file with \"version\": \"0.1.0\" (README 課題)."
 }

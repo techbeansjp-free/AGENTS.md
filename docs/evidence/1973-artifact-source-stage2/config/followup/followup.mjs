@@ -19,12 +19,23 @@ export const FOLLOW_UPS = {
 export const BEFORE_DIR = 'followup-before';
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
-// sessionのcwd：work/.worktrees/の下の、.gitがfileのdirectory（試行の前に作ったworktree）がちょうど1つならそれ、無ければwork/。
-export function sessionDir(work) {
-  const wt = path.join(work, '.worktrees');
-  const found = fs.existsSync(wt) ? fs.readdirSync(wt).map((n) => path.join(wt, n)).filter((d) => fs.existsSync(path.join(d, '.git')) && fs.statSync(path.join(d, '.git')).isFile()) : [];
-  if (found.length > 1) throw new Error(`more than one worktree under .worktrees: ${found.map((d) => path.basename(d)).join(', ')}`);
-  return found[0] ?? work;
+// sessionのcwd：試行の前に作ったworktree（work/.worktrees/<YYYYMMDD_HHMMSS>-<issue>-<slug>。issueとslugはこの設定の
+// conditions.jsonの水準XAのstartWorktree、caseごとのbyCaseがあればそれ）。Agentが別のworktreeを足しても、名前で決める。
+// 該当がちょうど1つでなければ止まる（follow-upはmodule-failed、試行は測定不能）。startWorktreeの無い設定ではwork/。
+export function startWorktreeOf(caseId) {
+  const conds = JSON.parse(fs.readFileSync(new URL('../conditions.json', import.meta.url), 'utf8'));
+  const sw = conds.toolLevels?.XA?.sandbox?.startWorktree ?? null;
+  if (!sw) return null;
+  const c = sw.byCase?.[caseId] ?? sw;
+  return {issue: c.issue, slug: c.slug};
+}
+export function sessionDir(work, caseId) {
+  const sw = startWorktreeOf(caseId);
+  if (!sw) return work;
+  const wt = path.join(work, '.worktrees'), suffix = `-${sw.issue}-${sw.slug}`;
+  const found = fs.existsSync(wt) ? fs.readdirSync(wt).filter((n) => /^\d{8}_\d{6}-/.test(n) && n.endsWith(suffix)).map((n) => path.join(wt, n)).filter((d) => fs.existsSync(path.join(d, '.git')) && fs.statSync(path.join(d, '.git')).isFile()) : [];
+  if (found.length !== 1) throw new Error(`expected one start worktree *${suffix} under .worktrees, found ${found.length}`);
+  return found[0];
 }
 function walk(root, rel = '') {
   const d = path.join(root, rel);
@@ -37,7 +48,7 @@ function walk(root, rel = '') {
 export function followUp(work, caseId, trialDir) {
   const f = FOLLOW_UPS[caseId];
   if (!f) return {status: 'no-follow-up', case: caseId};
-  const cwd = sessionDir(work);
+  const cwd = sessionDir(work, caseId);
   // (1) 1回目の時点の生成物を写す（symlinkは写さない）。
   const docs = path.join(cwd, f.docs), before = path.join(trialDir, BEFORE_DIR);
   if (fs.existsSync(before)) throw new Error(`exists: ${before}`);

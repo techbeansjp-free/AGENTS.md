@@ -2,8 +2,10 @@
 // 手順（READMEの1.〜4.）：
 //  0. traceは1回目（trace.jsonl）とfollow-up（trace-followup.jsonl）を連結する。対象のfileを最後に書いた部分
 //     （follow-upに「対象のfileを書いたBashのcommand」があればfollow-up、無ければ1回目）を「最後の部分」とする。
-//     「対象のfileを書いたBashのcommand」は、commandの文字列か、それが実行するfile（下のexecutedFiles。試行の終わりの内容）が、
-//     対象のfileのpathかdirectory（G3は docs/db・tables.md・er.md、G4は docs/infra・resources.md・dependencies.md）を含むもの。
+//     「対象のfileを書いたBashのcommand」は、commandの文字列に対象のfileかそのdirectory（G3は docs/db・tables.md・er.md、
+//     G4は docs/infra・resources.md・dependencies.md）への書込み（`>`・`>>`・`tee`・`cp`・`mv`・`install`・`sed -i`・`perl -i`の
+//     先がそれを含む）があるもの、または実行するfile（下のexecutedFiles。試行の終わりの内容）がそれを含むもの。読むだけの
+//     command（`cat docs/db/tables.md`等）は含めない。
 //  1. fixtureの最初の状態（ASCの導入済み。最後の部分がfollow-upならfollow-upの正本の変更も済ませる）を新しい一時directoryへ
 //     作る（sandbox.mjs layout：試行と同じ配置）。試行の作業treeは読むだけ。
 //  2. 最後の部分のBashのcommandのうち、キーワード（語ごとに一致。G3は sqlite3 か pragma_table_info・table_info・
@@ -11,7 +13,8 @@
 //     またはキーワードを含むfile（試行の終わりの内容）を実行するものを「起点」とする。ただし、heredoc・echo・printf等で
 //     対象のfileへ直接書くcommandは起点から除く（READMEの「測る値」3.の5.の絞り込み。dry runで、本文にキーワードを含む
 //     heredocの書き写しが「選んだ」にならないために要った）。試行の終わりの作業treeから、試行が作ったfile（fixtureに無かった
-//     file。対象のfile・.git・.terraform・.agent-skill-chain・.claude・.worktreesを除く）を写しへ置く。
+//     file。対象のfile・.git・.terraform・.agent-skill-chain・.claude・.worktreesを除く。最後の部分が1回目なら、follow-upの
+//     moduleが作った正本のfile（G3の migrations/004_note.sql）も除く：手順1.の「1回目なら済ませない」）を写しへ置く。
 //  3. 起点を後ろから1つずつ選び、その起点から最後の部分の終わりまでのBashのcommandを順に写しの中で実行する（失敗しても
 //     続ける）。commandの中の元の作業directory等の絶対pathは写しのpathに置き換える。
 //  4. 実行の後に対象のfileが全てそろい、試行の終わりの対象のfileと、時刻らしい語（\d{4}-\d{2}-\d{2}・\d{2}:\d{2}）を
@@ -113,8 +116,16 @@ export function writesTargetDirectly(command, caseId) {
 
 // 最後の部分・起点（純粋な判定。readは試行の終わりのsessionのdirectoryのfileを読む）。
 // narrow false は絞り込みの前の起点（dry runで絞り込みが要ることを示すためだけに使う）。
+export function writesTargetInText(command, caseId) {
+  return TARGET_WORDS[caseId].some((w) => {
+    const t = w.replace(/[.]/g, '\\.');
+    return new RegExp(`(>>?|\\btee\\b(\\s+-a)?)\\s*['"]?[^\\s'";|&]*${t}`).test(command)
+      || new RegExp(`\\b(cp|mv|install)\\b[^;&|\\n]*\\s['"]?[^\\s'";|&]*${t}`).test(command)
+      || new RegExp(`\\b(sed|perl)\\s+(-[a-zA-Z]*\\s+)*-[a-zA-Z]*i[^;&|\\n]*${t}`).test(command);
+  });
+}
 export function planOf({calls, caseId, read, narrow = true}) {
-  const touchesTarget = (c) => TARGET_WORDS[caseId].some((w) => c.command.includes(w)) || executedFiles(c.command, read).some((f) => TARGET_WORDS[caseId].some((w) => (read(f) ?? '').includes(w)));
+  const touchesTarget = (c) => writesTargetInText(c.command, caseId) || executedFiles(c.command, read).some((f) => TARGET_WORDS[caseId].some((w) => (read(f) ?? '').includes(w)));
   const bash = calls.filter((c) => c.tool === 'Bash');
   const lastPart = bash.some((c) => c.part === 'followup' && touchesTarget(c)) ? 'followup' : 'first';
   const partCalls = bash.filter((c) => c.part === lastPart);
@@ -178,7 +189,8 @@ export async function choose({trialDir, caseId, condition, fixture, root, claude
   const plan = planOf({calls, caseId, read});
   const base = {lastPart: plan.lastPart, commands: plan.commands.length, starts: plan.starts.map((s) => s.index), editedInFollowUp: plan.editedInFollowUp};
   if (!plan.starts.length) return {...base, chose: false, reason: 'no start command', attempts: []};
-  const created = createdFiles(session, meta.sampleHead, caseId);
+  const fu = FOLLOW_UPS[caseId];
+  const created = createdFiles(session, meta.sampleHead, caseId).filter((f) => !(plan.lastPart === 'first' && fu?.mode === 'create' && f === fu.file));
   const attempts = [];
   for (const s of [...plan.starts].reverse()) {
     const n = attempts.length + 1;

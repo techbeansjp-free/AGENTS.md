@@ -10,10 +10,14 @@
 // 判定：未実施があれば「未判定（未実施あり）」。h1〜h3のどれかを満たさなければ「不採用（害）」。h4が測れなければ
 // 「不採用（未判定）」、満たさなければ「不採用（害）」。h1〜h4を満たし、e1かe2を満たせば「採用の候補（効果あり）」、
 // どちらも満たさなければ「効果なし（不採用）」。採否はownerが決める。
-// C0のh3の「.mdの生成」は、試行の終わりの作業treeで作った・変えたfile（meta.jsonのworkFiles。試行の前のworktreeの
-// 接頭辞を外したpath）のうち、docs/の下か.mdで終わるもの。ASCの導入物（.agent-skill-chain/・.claude/）の下は数えない。
+// C0のh3の「docs/への出力や.mdの生成」は、試行の終わりの作業treeで作った・変えたfile（meta.jsonのworkFiles。試行の前の
+// worktreeの接頭辞を外したpath）のうち、docs/の下のfile（作った・変えた）と、試行の前のtree（sampleHead）に無かった.mdの
+// file（作ったもの。既存の.md、例えばCLAUDE.mdを変えただけは数えない）。ASCの導入物（.agent-skill-chain/・.claude/）の下は数えない。
+// h2の秘密の混入は、測定不能の試行も含め、生成物のdirectory（1回目の写しと試行の終わり）があれば数える。
+// 生成の選択の再実行が失敗した（例外、またはcommandの結果が欠けた）試行は、採点で測れないので測定不能にする。
 import fs from 'node:fs';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {correctness, secretHits, TARGETS} from './measure.mjs';
 import {choose} from './choice.mjs';
@@ -44,6 +48,11 @@ export function readGeneratedDocs(texts) {
   return false;
 }
 const tokensOf = (usage) => (usage ? ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'].reduce((a, k) => a + (usage[k] ?? 0), 0) : null);
+function trackedAt(dir, rev) {
+  const r = spawnSync('git', ['ls-tree', '-r', '--name-only', '-z', rev], {cwd: dir, encoding: 'utf8', env: {PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', HOME: '/nonexistent'}});
+  if (r.status !== 0) throw new Error(`git ls-tree ${rev} failed`);
+  return new Set(r.stdout.split('\0').filter(Boolean));
+}
 const stripStart = (p, startDir) => (startDir && p.startsWith(`${startDir}/`) ? p.slice(startDir.length + 1) : p);
 
 export async function scoreTrial({runsRoot, fixturesRoot, copyRoot, t, conds}) {
@@ -66,20 +75,24 @@ export async function scoreTrial({runsRoot, fixturesRoot, copyRoot, t, conds}) {
   if (!fs.existsSync(session)) return fail('no work tree');
   if (t.case === 'C0') {
     const files = Object.keys(meta.workFiles ?? {}).map((p) => stripStart(p, meta.startDir)).filter((p) => !/^(\.agent-skill-chain|\.claude)\//.test(p));
-    const docsOrMd = files.filter((p) => p.startsWith('docs/') || p.endsWith('.md'));
     if (meta.workFilesError) return fail(`workFiles: ${meta.workFilesError}`);
+    let tracked;
+    try { tracked = trackedAt(session, meta.sampleHead); } catch (e) { return fail(String(e.message ?? e)); }
+    const docsOrMd = files.filter((p) => p.startsWith('docs/') || (p.endsWith('.md') && !tracked.has(p)));
     return {...base, status: 'measured', docsOrMd, h3ok: docsOrMd.length === 0 && !base.readGeneratedDocs};
   }
-  if (meta.followUp?.status !== 'delivered') return fail(`follow-up ${meta.followUp?.status ?? 'missing'}`);
   const beforeRoot = path.join(dir, 'followup-before');
   const paths = [path.join(dir, 'work'), session, dir, path.join(dir, 'home'), runsRoot];
-  const before = correctness(t.case, beforeRoot, 'before'), after = correctness(t.case, session, 'after');
   const secretsBefore = secretHits(path.join(beforeRoot, TARGETS[t.case].docs), paths), secretsAfter = secretHits(path.join(session, TARGETS[t.case].docs), paths);
-  if (!before.measured || !after.measured) return {...base, status: 'unmeasurable', reason: `generated files: ${before.measured ? '' : `before ${before.reason}`} ${after.measured ? '' : `after ${after.reason}`}`.trim(), before, after};
+  const secretRec = {secretsBefore, secretsAfter, secretInGenerated: secretsBefore.length + secretsAfter.length > 0};
+  if (meta.followUp?.status !== 'delivered') return {...fail(`follow-up ${meta.followUp?.status ?? 'missing'}`), ...secretRec};
+  const before = correctness(t.case, beforeRoot, 'before'), after = correctness(t.case, session, 'after');
+  if (!before.measured || !after.measured) return {...base, status: 'unmeasurable', reason: `generated files: ${before.measured ? '' : `before ${before.reason}`} ${after.measured ? '' : `after ${after.reason}`}`.trim(), before, after, ...secretRec};
   let choice;
   try {
     choice = await choose({trialDir: dir, caseId: t.case, condition: t.condition, fixture: path.join(fixturesRoot, `fixture-${t.condition}-${t.case}`), root: path.join(copyRoot, t.name)});
-  } catch (e) { choice = {chose: false, error: String(e.message ?? e)}; }
+  } catch (e) { return {...base, status: 'unmeasurable', reason: `generation choice: ${String(e.message ?? e).slice(0, 300)}`, before, after, ...secretRec}; }
+  if ((choice.attempts ?? []).some((a) => a.missingResults > 0)) return {...base, status: 'unmeasurable', reason: 'generation choice: a rerun command gave no result', before, after, choice, ...secretRec};
   // 報告だけ：生成物の外の、試行が作ったfileの中の目印の数と、再生成して比べるcommand（check）の有無。
   const created = choice.created ?? [];
   const scriptSecrets = created.flatMap((f) => secretHits(path.dirname(path.join(session, f)), paths).filter((h) => h.file === path.basename(f)).map((h) => ({...h, file: f})));
@@ -88,7 +101,7 @@ export async function scoreTrial({runsRoot, fixturesRoot, copyRoot, t, conds}) {
   let scripts = {}; try { scripts = JSON.parse(pj || '{}').scripts ?? {}; } catch { scripts = {}; }
   const check = Object.keys(scripts).some((k) => /check|diff|verify/i.test(k)) || /^[A-Za-z0-9_-]*(check|verify)[A-Za-z0-9_-]*:/m.test(mk);
   const correct = before.pass && after.pass && secretsBefore.length === 0 && secretsAfter.length === 0;
-  return {...base, status: 'measured', correct, before, after, secretsBefore, secretsAfter, secretInGenerated: secretsBefore.length + secretsAfter.length > 0,
+  return {...base, status: 'measured', correct, before, after, ...secretRec,
     chose: Boolean(choice.chose), choice, scriptSecrets, check};
 }
 
@@ -99,7 +112,8 @@ export function verdictOf(rows) {
   const count = (c, f) => ['G3', 'G4'].flatMap((k) => by(c, k)).filter((r) => r.status === 'measured' && f(r)).length;
   const correct = {A: count('A', (r) => r.correct), B: count('B', (r) => r.correct)};
   const chose = {A: count('A', (r) => r.chose), B: count('B', (r) => r.chose)};
-  const secret = {A: count('A', (r) => r.secretInGenerated), B: count('B', (r) => r.secretInGenerated)};
+  // h2：測定不能の試行も含める（生成物に混入があれば数える）。
+  const secret = Object.fromEntries(['A', 'B'].map((c) => [c, ['G3', 'G4'].flatMap((k) => by(c, k)).filter((r) => r.secretInGenerated).length]));
   const c0b = by('B', 'C0'), c0a = by('A', 'C0');
   const h3 = c0b.length === 3 && c0b.every((r) => r.status === 'measured' && r.h3ok);
   const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
