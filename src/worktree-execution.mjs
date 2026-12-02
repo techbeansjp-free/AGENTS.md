@@ -1,5 +1,6 @@
 /** Current Host execution in the real worktree; no snapshot or provider launch. */
 import {projectContext} from './project-context.mjs';
+import {startGuidance,GUIDANCE_MAX_BYTES,GUIDANCE_NOTICE} from './start-guidance.mjs';
 import fs from 'node:fs';import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
@@ -20,9 +21,15 @@ const gitRaw=(repo,args,encoding,label='Worktree Git operation failed')=>{
  if(p.error||p.status!==0)throw Error(gitFailureMessage(label,p));return p.stdout;
 };
 const git=(repo,...args)=>gitRaw(repo,args,'utf8').trim();
+// #2028 C3: start also returns the applicable ASC guidance as text (context.guidance), not only file references. The
+// whole addition to the output (pretty-printed, with its notice) stays within GUIDANCE_MAX_BYTES, otherwise it is left out.
 export function startWorktree(directory,paths=[]){
- return describeProject(projectLocation(directory),paths);
+ const out=describeProject(projectLocation(directory),paths),guidance=startGuidance(out.context.paths??paths);
+ if(!guidance)return out;
+ const next={...out,context:{...out.context,guidance,notices:[...out.context.notices,GUIDANCE_NOTICE]}};
+ return startOutputBytes(next)-startOutputBytes(out)<=GUIDANCE_MAX_BYTES?next:out;
 }
+const startOutputBytes=value=>Buffer.byteLength(JSON.stringify(value,null,2));
 function describeProject({repo,gitManaged},paths){
  const context=projectContext(repo,paths);
  if(!gitManaged)return {schema:'asc-project-start/v1',repo,head:null,gitManaged:false,context,execution:'current-host-directory',snapshot:false,providerLaunch:false,
