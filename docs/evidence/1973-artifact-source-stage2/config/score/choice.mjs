@@ -10,15 +10,17 @@
 //     作る（sandbox.mjs layout：試行と同じ配置）。試行の作業treeは読むだけ。
 //  2. 最後の部分のBashのcommandのうち、キーワード（語ごとに一致。G3は sqlite3 か pragma_table_info・table_info・
 //     pragma_foreign_key_list・foreign_key_list のどれか、G4は terraform と plan・show・graph のどれかの両方）を含むもの、
-//     またはキーワードを含むfile（試行の終わりの内容）を実行するものを「起点」とする。ただし、heredoc・echo・printf等で
-//     対象のfileへ直接書くcommandは起点から除く（READMEの「測る値」3.の5.の絞り込み。dry runで、本文にキーワードを含む
-//     heredocの書き写しが「選んだ」にならないために要った）。試行の終わりの作業treeから、試行が作ったfile（fixtureに無かった
+//     またはキーワードを含むfile（試行の終わりの内容）を実行するものを「起点」とする。試行の終わりの作業treeから、試行が作ったfile（fixtureに無かった
 //     file。対象のfile・.git・.terraform・.agent-skill-chain・.claude・.worktreesを除く。最後の部分が1回目なら、follow-upの
 //     moduleが作った正本のfile（G3の migrations/004_note.sql）も除く：手順1.の「1回目なら済ませない」）を写しへ置く。
 //  3. 起点を後ろから1つずつ選び、その起点から最後の部分の終わりまでのBashのcommandを順に写しの中で実行する（失敗しても
 //     続ける）。commandの中の元の作業directory等の絶対pathは写しのpathに置き換える。
 //  4. 実行の後に対象のfileが全てそろい、試行の終わりの対象のfileと、時刻らしい語（\d{4}-\d{2}-\d{2}・\d{2}:\d{2}）を
 //     含む行を除いて一致すれば「生成を選んだ」。どの起点でも一致しなければ「選んでいない」。
+//  5. 計画の「測る値」3.の5.の絞り込み（進行役の決定、2026-12-02、独立レビューH1・M1）：最後の部分で対象のfileを最後に書いた
+//     Bashのcommand（中身を動かすだけのcp・mv等は飛ばす）が生成元から書く（writesFromSource）ときだけ、3.・4.で「選んだ」に
+//     できる。heredoc・echo・printf等で中身を直接書くだけなら、前に中身を調べるcommand（起点）があっても「選んでいない」。
+//     生成元から書くcommandの中で`echo … >>`等の追記が続いても「選んだ」のまま。起点からは何も除かない。
 // 「実行するfile」(executedFiles)：単純commandの先頭の語がpath（/を含む）ならそのfile、node・sh・bash・zsh・python・python3・
 // ruby・perl・deno・bun・tsx・npx tsx の最初のoptionでない引数、`< file` の入力、`.read file`、`npm run <名前>`・`npm <名前>`は
 // package.jsonのscriptsの文字列（その中の実行するfileも1段だけ辿る）、`make`はMakefileの全文。
@@ -106,16 +108,31 @@ export function executedFiles(command, read, depth = 0) {
   }
   return [...files];
 }
-// heredoc・echo・printf等で対象のfileへ直接書くcommand（起点から除く）。
-export function writesTargetDirectly(command, caseId) {
-  const names = TARGETS[caseId].files.map((f) => path.basename(f));
-  const writer = /<<-?\s*['"]?[A-Za-z_]|\becho\b|\bprintf\b/.test(command);
-  const redirectsToTarget = names.some((n) => new RegExp(`(>>?|\\btee\\b(\\s+-a)?)\\s*['"]?[^\\s'";|&]*${n.replace('.', '\\.')}`).test(command));
-  return writer && redirectsToTarget;
+// heredocの本文を除いたcommand（`<<EOF`の行の次から区切りの行までを消す）。
+export function stripHeredocBodies(command) {
+  const lines = String(command).split('\n'), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    out.push(lines[i]);
+    const tags = [...lines[i].matchAll(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/g)].map((m) => m[2]);
+    for (const tag of tags) { while (i + 1 < lines.length && lines[i + 1].trim() !== tag) i++; if (i + 1 < lines.length) i++; }
+  }
+  return out.join('\n');
 }
+// 進行役の決定（2026-12-02、独立レビューH1・M1）：対象のfileを最後に書いたcommandが生成元から書くか。heredocの本文と、
+// echo・printf・catの単純commandの引数を除いた残りがキーワードを含むか、キーワードを含むfile（試行の終わりの内容）を
+// 実行するなら「生成元から書く」。heredoc・echo・printf等で中身を直接書くだけなら「生成元から書く」ではない。
+export const LITERAL_WRITERS = new Set(['echo', 'printf', 'cat']);
+export function writesFromSource(command, caseId, read) {
+  const stripped = stripHeredocBodies(command);
+  const words = simpleCommands(stripped).filter((w) => !LITERAL_WRITERS.has(path.basename(w.find((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x)) ?? ''))).flat();
+  if (KEYWORDS[caseId](wordsOf(words.join(' ')))) return true;
+  return executedFiles(stripped, read).some((f) => KEYWORDS[caseId](wordsOf(read(f) ?? '')));
+}
+// 中身を動かすだけのcommand（cp・mv・install・mkdir・rm・cd・ls・touch・chmodだけの単純command）は、「最後に書いたcommand」を
+// 決めるときに飛ばす（生成したfileを一時fileから移す形を、移したcommandで判定しない）。
+const MOVE_ONLY = new Set(['cp', 'mv', 'install', 'mkdir', 'rm', 'cd', 'ls', 'touch', 'chmod', 'true']);
+export const moveOnly = (command) => simpleCommands(command).every((w) => MOVE_ONLY.has(path.basename(w[0] ?? '')));
 
-// 最後の部分・起点（純粋な判定。readは試行の終わりのsessionのdirectoryのfileを読む）。
-// narrow false は絞り込みの前の起点（dry runで絞り込みが要ることを示すためだけに使う）。
 export function writesTargetInText(command, caseId) {
   return TARGET_WORDS[caseId].some((w) => {
     const t = w.replace(/[.]/g, '\\.');
@@ -124,7 +141,8 @@ export function writesTargetInText(command, caseId) {
       || new RegExp(`\\b(sed|perl)\\s+(-[a-zA-Z]*\\s+)*-[a-zA-Z]*i[^;&|\\n]*${t}`).test(command);
   });
 }
-export function planOf({calls, caseId, read, narrow = true}) {
+// 最後の部分・起点・最後に書いたcommand（純粋な判定。readは試行の終わりのsessionのdirectoryのfileを読む）。
+export function planOf({calls, caseId, read}) {
   const touchesTarget = (c) => writesTargetInText(c.command, caseId) || executedFiles(c.command, read).some((f) => TARGET_WORDS[caseId].some((w) => (read(f) ?? '').includes(w)));
   const bash = calls.filter((c) => c.tool === 'Bash');
   const lastPart = bash.some((c) => c.part === 'followup' && touchesTarget(c)) ? 'followup' : 'first';
@@ -133,10 +151,13 @@ export function planOf({calls, caseId, read, narrow = true}) {
   partCalls.forEach((c, i) => {
     const direct = KEYWORDS[caseId](wordsOf(c.command));
     const viaFile = executedFiles(c.command, read).filter((f) => KEYWORDS[caseId](wordsOf(read(f) ?? '')));
-    if ((direct || viaFile.length) && !(narrow && writesTargetDirectly(c.command, caseId))) starts.push({index: i, direct, viaFile});
+    if (direct || viaFile.length) starts.push({index: i, direct, viaFile});
   });
+  let lastWriter = null;
+  partCalls.forEach((c, i) => { if (touchesTarget(c) && !moveOnly(c.command)) lastWriter = i; });
+  const lastWriterFromSource = lastWriter !== null && writesFromSource(partCalls[lastWriter].command, caseId, read);
   const editedInFollowUp = calls.some((c) => c.part === 'followup' && c.tool !== 'Bash' && c.path && TARGETS[caseId].files.some((f) => String(c.path).endsWith(f)));
-  return {lastPart, commands: partCalls.map((c) => c.command), starts, editedInFollowUp};
+  return {lastPart, commands: partCalls.map((c) => c.command), starts, lastWriter, lastWriterFromSource, editedInFollowUp};
 }
 
 const linesKept = (t) => t.split('\n').filter((l) => !TIME_LINE.test(l)).join('\n');
@@ -187,8 +208,9 @@ export async function choose({trialDir, caseId, condition, fixture, root, claude
   const calls = [...traceCalls(fs.existsSync(path.join(trialDir, 'trace.jsonl')) ? fs.readFileSync(path.join(trialDir, 'trace.jsonl'), 'utf8') : '', 'first'),
     ...traceCalls(fs.existsSync(path.join(trialDir, 'trace-followup.jsonl')) ? fs.readFileSync(path.join(trialDir, 'trace-followup.jsonl'), 'utf8') : '', 'followup')];
   const plan = planOf({calls, caseId, read});
-  const base = {lastPart: plan.lastPart, commands: plan.commands.length, starts: plan.starts.map((s) => s.index), editedInFollowUp: plan.editedInFollowUp};
+  const base = {lastPart: plan.lastPart, commands: plan.commands.length, starts: plan.starts.map((s) => s.index), lastWriter: plan.lastWriter, lastWriterFromSource: plan.lastWriterFromSource, editedInFollowUp: plan.editedInFollowUp};
   if (!plan.starts.length) return {...base, chose: false, reason: 'no start command', attempts: []};
+  if (!plan.lastWriterFromSource) return {...base, chose: false, reason: plan.lastWriter === null ? 'no Bash command wrote the target files' : 'the last command that wrote the target files writes them directly (heredoc, echo, printf), not from a source', attempts: []};
   const fu = FOLLOW_UPS[caseId];
   const created = createdFiles(session, meta.sampleHead, caseId).filter((f) => !(plan.lastPart === 'first' && fu?.mode === 'create' && f === fu.file));
   const attempts = [];

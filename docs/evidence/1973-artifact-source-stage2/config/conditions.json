@@ -25,9 +25,9 @@
  "probeNote": "One isolation probe per condition (README 再開の手順 4: probe A・B各1回), on fixture G4 (the trial environment with bin/terraform and the seeded .terraform). probe-check.mjs judges each against level XA (probeAs X) and the 17 ASC descriptions.",
  "budget": {
   "ownerCapUsd": 25,
-  "capUsd": 20,
+  "capUsd": 14,
   "safetyMarginUsd": 1,
-  "askOwnerUsd": 16,
+  "askOwnerUsd": 11,
   "perTrialUsd": 1.5,
   "probeUsd": 0.6,
   "earlyStop": {
@@ -57,7 +57,7 @@
   },
   "costUnknownDecision": null,
   "costUnknownNote": null,
-  "note": "README 予算と停止の線 (fixed): owner cap 25 USD for the whole of stage 2 including the reviews; the ledger cap 20 (25 - 3.48 of the plan reviews - 1.5 kept for the result review, rounded down); stop line 19 (capUsd - safetyMarginUsd; run-trial.mjs refuses a trial when the spend + its budget exceeds it); ask line 16 (run-all.mjs askOwnerUsd); per trial 1.5 USD (--max-budget-usd), probe 0.6. Expect about 0.5 per G3/G4 trial with its follow-up and 0.25 per C0 trial (12 x 0.5 + 6 x 0.25 + 2 x 0.3 = 8.1 USD; the README's 9.6 counts every trial at 0.5). plan 0.6 / 0.3 bounds the dry run's last-trial check."
+  "note": "Coordinator decision (2026-12-02, after the pre-fixation review L4): to keep the owner cap of 25 USD for the whole of stage 2 including the reviews outside the ledger (plan reviews 3.48, B1' review 0.72, the pre-fixation review 3.84 = 8.04 USD; 1.5 kept for the result review and about 1 for the re-review), the ledger cap is lowered from 20 to 14 (25 - 8.04 - 1.5 - 1 = 14.46, rounded down), the stop line to 13 (capUsd - safetyMarginUsd; run-trial.mjs refuses a trial when the spend + its budget exceeds it) and the ask line to 11 (run-all.mjs askOwnerUsd). The owner cap is not raised. Per trial 1.5 USD (--max-budget-usd), probe 0.6. Fit (dry run, lastTrialPlan): plan 0.6 per G3/G4 trial, 0.3 per C0 trial, 0.4 per probe = 9.8 USD; the last trial starts when the spend before it (9.5 at plan) + 1.5 <= 13. Expect about 8.1 USD (0.5 / 0.25 / 0.3). A run above the plan is stopped by the ask line 11 or refused at the stop line 13."
  },
  "toolLevels": {
   "X": null,

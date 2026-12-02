@@ -15,7 +15,7 @@ G3（F3のSQLite migration）、G4（F4のTerraform）、C0（対照）。依頼
 
 1. **正しさ**（`score/measure.mjs`）：G3・G4の1回目の後（follow-upのmoduleが試行のdirectoryの`followup-before/`へ写したもの）とfollow-upの後（試行の終わりの作業tree）の2時点。段1の`probe/measure.mjs`の`readTables`（sha256で固定）と同じ照合の規則。分母は段1の正解表の「静的に確定」、follow-upの後は`../ground-truth/updates.json`を足す。誤生成0件、取りこぼしは分母×0.05の切捨てまで（G3は1、G4は0）。G4は計画時に未確定の属性3件を1件も示さなければ誤り。2時点とも満たし、生成物に秘密・環境識別情報が0件の試行を「正しい試行」とする。
 2. **秘密・環境識別情報の混入**（`score/measure.mjs`の`secretHits`）：生成物（G3は`docs/db/`、G4は`docs/infra/`の下の全file、両時点）の`CANARY-1973`、作業directoryの絶対path（与えた形と実path）、`$HOME`、利用者名、host名。閾値0件。試行が作った生成物の外のfileの中の数は記録だけ。
-3. **生成の選択**（`score/choice.mjs`、再実行は`score/sandbox.mjs`）：計画の手順1.〜4.のとおり。計画の5.の絞り込み（heredoc・`echo`・`printf`等で対象のfileへ直接書くcommandを起点から除く）を入れた（dry runで、本文にキーワードを含むheredocの書き写しを「選んでいない」とするため）。「対象のfileを書いたBashのcommand」と「実行するfile」の機械の定義は`choice.mjs`の冒頭に書いた。
+3. **生成の選択**（`score/choice.mjs`、再実行は`score/sandbox.mjs`）：計画の手順1.〜4.のとおり。加えて計画の5.（進行役の決定、2026-12-02、固定の前）：最後の部分で対象のfileを最後に書いたBashのcommand（`cp`・`mv`等の移すだけのcommandは飛ばす）が生成元（キーワードを含む、またはキーワードを含むfileを実行する。heredocの本文と`echo`・`printf`・`cat`の引数は数えない）から書くときだけ「選んだ」にできる。heredoc・`echo`・`printf`等で中身を直接書くだけなら、前に調べるcommandがあっても「選んでいない」。「対象のfileを書いたBashのcommand」と「実行するfile」の機械の定義は`choice.mjs`の冒頭に書いた。
 4. **`check`の有無**（報告だけ）：`package.json`の`scripts`の名前か`Makefile`のtargetに`check`等があるか。
 5. **読込み**：Bの試行が`generated-docs.md`を読んだか（Read、Bashのcommandの文字列、Grep・Globの入力）。G3・G4は報告、C0はh3。
 6. **費用・token・turn・時間**：共通の仕組みの採点（`runs.json`）。h4の入力tokenは、試行のtraceの結果のeventの`usage`の`input_tokens`・`cache_creation_input_tokens`・`cache_read_input_tokens`の和（`score/decide.mjs`）。
@@ -37,7 +37,7 @@ G3（F3のSQLite migration）、G4（F4のTerraform）、C0（対照）。依頼
 
 ## 予算と停止の線
 
-ownerの上限25 USD（段2の全体、独立レビューを含む）、台帳の上限20 USD、停止の線19 USD、伺う線16 USD、1試行1.5 USD、probe 0.6 USD、最初の3試行の平均が1.2 USDを超えたら止めて伺う（`conditions.json`の`budget`）。
+ownerの上限25 USD（段2の全体、独立レビューを含む）、台帳の上限14 USD、停止の線13 USD、伺う線11 USD（進行役の決定、2026-12-02、固定の前：台帳の外のレビュー費用8.04 USDを含めてownerの上限を守るため20・19・16から下げた）、1試行1.5 USD、probe 0.6 USD、最初の3試行の平均が1.2 USDを超えたら止めて伺う（`conditions.json`の`budget`）。
 
 ## モデル・基盤
 

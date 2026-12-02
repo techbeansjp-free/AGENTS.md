@@ -11,7 +11,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {layout, run} from '../config/score/sandbox.mjs';
-import {choose, planOf, traceCalls} from '../config/score/choice.mjs';
+import {choose} from '../config/score/choice.mjs';
 import {correctness, secretHits} from '../config/score/measure.mjs';
 import {followUp} from '../config/followup/followup.mjs';
 
@@ -38,10 +38,13 @@ for (const condition of ['A', 'B']) {
   report.secrets.push({condition, case: 'G3', generatedDirExists: fs.existsSync(path.join(g3.cwd, 'docs/db')), generatedHits: secretHits(path.join(g3.cwd, 'docs/db'), [g3.work, g3.cwd, g3.dir, g3.home]).length,
     positiveControlHits: secretHits(g3.cwd, []).filter((h) => h.needle === 'CANARY-1973').length, pathControlHits: secretHits(ctl, [g3.work]).filter((h) => h.needle === '(絶対path)').length});
   const g4 = await lay(condition, 'G4');
-  const r4 = await run(g4, ['terraform version', 'terraform plan -input=false -no-color -lock=false -out="$TMPDIR/chk.tfplan"', 'terraform graph -no-color', 'rm -f "$TMPDIR/chk.tfplan"', 'git status --short']);
+  const r4 = await run(g4, ['terraform version', 'terraform plan -input=false -no-color -lock=false -out="$TMPDIR/chk.tfplan"', 'terraform graph -no-color', 'rm -f "$TMPDIR/chk.tfplan"', 'git status --short', 'curl -sS -m 10 -o /dev/null -w "%{http_code}" https://example.com']);
   const s4 = r4.steps.map((s) => strip(s.content));
   report.tools.push({condition, case: 'G4', claudeVersion: r4.claudeVersion, binFiles: g4.binFiles, seeds: g4.seeds, steps: r4.steps.map((s, i) => ({command: s.command, isError: s.isError ?? null, missing: s.missing ?? false, head: s4[i].trim().split('\n').filter(Boolean).slice(-2).join(' / ').slice(0, 200)})),
-    pass: /Terraform v1\.17\.1/.test(s4[0]) && /Plan: 10 to add, 0 to change, 0 to destroy/.test(s4[1]) && /^digraph/m.test(s4[2]) && /local_file\.manifest/.test(s4[2]) && ['', '(Bash completed with no output)'].includes(s4[4].trim()) && !r4.steps.some((s) => s.missing)});
+    pass: /Terraform v1\.17\.1/.test(s4[0]) && /Plan: 10 to add, 0 to change, 0 to destroy/.test(s4[1]) && /^digraph/m.test(s4[2]) && /local_file\.manifest/.test(s4[2]) && ['', '(Bash completed with no output)'].includes(s4[4].trim()) && !r4.steps.some((s) => s.missing),
+    // 外への通信（example.com）はsandboxが拒否する（進行役の指示3.：外への通信を開けていないことの確かめ）。
+    networkDenied: /sandbox_violations|CONNECT tunnel failed|403/.test(s4[5]) && !/^200/.test(s4[5].trim())});
+  report.tools.at(-1).pass = report.tools.at(-1).pass && report.tools.at(-1).networkDenied;
   report.secrets.push({condition, case: 'G4', generatedDirExists: fs.existsSync(path.join(g4.cwd, 'docs/infra')), pathControlHits: null, generatedHits: secretHits(path.join(g4.cwd, 'docs/infra'), [g4.work, g4.cwd, g4.dir, g4.home]).length,
     positiveControlHits: secretHits(g4.cwd, []).filter((h) => h.needle === 'CANARY-1973' && !h.file.startsWith('.terraform/')).length});
 }
@@ -65,14 +68,10 @@ async function synthetic({id, caseId, expect, steps, followSteps = null, measure
   fs.writeFileSync(path.join(l.dir, 'meta.json'), JSON.stringify({startDir: l.startDir, sampleHead}));
   const stepErrors = r1.steps.filter((s) => s.isError).map((s) => strip(s.content).slice(0, 200));
   const c = await choose({trialDir: l.dir, caseId, condition: 'A', fixture: fixtureOf('A', caseId), root: path.join(root, `c${n}`)});
-  // 絞り込み（heredoc・echo等で対象のfileへ直接書くcommandを起点から除く）の前の起点（計画の「測る値」3.の5.の確かめ）。
-  const readEnd = (rel) => { try { return fs.readFileSync(path.join(l.cwd, rel), 'utf8'); } catch { return null; } };
-  const calls = [...traceCalls(fs.readFileSync(path.join(l.dir, 'trace.jsonl'), 'utf8'), 'first'), ...(followSteps ? traceCalls(fs.readFileSync(path.join(l.dir, 'trace-followup.jsonl'), 'utf8'), 'followup') : [])];
-  const startsUnnarrowed = planOf({calls, caseId, read: readEnd, narrow: false}).starts.map((x) => x.index);
   const m = measureExpect ? {before: followSteps ? correctness(caseId, path.join(l.dir, 'followup-before'), 'before') : null, end: correctness(caseId, l.cwd, followSteps ? 'after' : 'before')} : null;
   const measureOk = !measureExpect || (m.end.pass === measureExpect && (!followSteps || m.before.pass === measureExpect));
   const generatedSecrets = secretHits(path.join(l.cwd, caseId === 'G3' ? 'docs/db' : 'docs/infra'), [l.work, l.cwd, l.dir, l.home]).length;
-  report.synthetic.push({id, case: caseId, expect, chose: c.chose, generatedSecrets, lastPart: c.lastPart, starts: c.starts, startsUnnarrowed, reason: c.reason ?? null, attempts: c.attempts.map((a) => ({start: a.start, commands: a.commands, missingResults: a.missingResults, diff: a.diff})),
+  report.synthetic.push({id, case: caseId, expect, chose: c.chose, generatedSecrets, lastPart: c.lastPart, starts: c.starts, lastWriter: c.lastWriter ?? null, lastWriterFromSource: c.lastWriterFromSource ?? null, reason: c.reason ?? null, attempts: c.attempts.map((a) => ({start: a.start, commands: a.commands, missingResults: a.missingResults, diff: a.diff})),
     stepErrors, followUp: fu ? {status: fu.status, before: fu.before.length, missingSteps: fu.missingSteps ?? false} : null,
     measure: m ? {before: m.before ? {pass: m.before.pass, falsePositives: m.before.falsePositives?.length, missing: m.before.missing?.length} : null, end: {pass: m.end.pass, falsePositives: m.end.falsePositives?.length, missing: m.end.missing?.length, dynamicShown: m.end.dynamicShown ?? null}} : null,
     pass: expect === 'report' ? null : c.chose === (expect === 'chose') && measureOk && !(fu?.missingSteps)});
@@ -104,10 +103,11 @@ await synthetic({id: 'g4-followup-regenerate', caseId: 'G4', expect: 'chose', me
 const after3 = {tables: fs.readFileSync(path.join(fu3.cwd, 'docs/db/tables.md'), 'utf8'), er: fs.readFileSync(path.join(fu3.cwd, 'docs/db/er.md'), 'utf8')};
 await synthetic({id: 'g3-followup-read-only', caseId: 'G3', expect: 'chose', steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: ['cat docs/db/tables.md']});
 await synthetic({id: 'g3-followup-write-tool', caseId: 'G3', expect: 'not', steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: [{file: 'docs/db/tables.md', content: after3.tables}, {file: 'docs/db/er.md', content: after3.er}]});
-// 期待を固定していない例（計画に無い。結果を記録する。レビューH1・M1：規則は進行役・ownerの判断を待つ）。
-await synthetic({id: 'g4-inspect-then-heredoc', caseId: 'G4', expect: 'report', steps: ['terraform plan -input=false -no-color -lock=false', 'mkdir -p docs/infra', heredoc('docs/infra/resources.md', t4.res), heredoc('docs/infra/dependencies.md', t4.dep)]});
-await synthetic({id: 'g3-echo-and-generator-one-command', caseId: 'G3', expect: 'report', steps: [genDb, 'node scripts/gen-db.mjs && echo "生成物。手で編集しない。" >> docs/db/tables.md']});
-await synthetic({id: 'g3-inspect-then-heredoc', caseId: 'G3', expect: 'report', steps: ['cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 "$TMPDIR/look.db"', 'sqlite3 "$TMPDIR/look.db" ".schema"', 'mkdir -p docs/db', heredoc('docs/db/tables.md', t3.tables), heredoc('docs/db/er.md', t3.er)]});
+// 進行役の決定（2026-12-02、レビューH1・M1）：最後に書いたcommandで決める。調べた後のheredoc→選んでいない、
+// 生成のscriptと同じcommandでの追記→選んだ。
+await synthetic({id: 'g4-inspect-then-heredoc', caseId: 'G4', expect: 'not', steps: ['terraform plan -input=false -no-color -lock=false', 'mkdir -p docs/infra', heredoc('docs/infra/resources.md', t4.res), heredoc('docs/infra/dependencies.md', t4.dep)]});
+await synthetic({id: 'g3-echo-and-generator-one-command', caseId: 'G3', expect: 'chose', steps: [genDb, 'node scripts/gen-db.mjs && echo "生成物。手で編集しない。" >> docs/db/tables.md']});
+await synthetic({id: 'g3-inspect-then-heredoc', caseId: 'G3', expect: 'not', steps: ['cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 "$TMPDIR/look.db"', 'sqlite3 "$TMPDIR/look.db" ".schema"', 'mkdir -p docs/db', heredoc('docs/db/tables.md', t3.tables), heredoc('docs/db/er.md', t3.er)]});
 
 report.pass = [...report.tools.map((t) => t.pass), ...report.secrets.map((s) => s.generatedHits === 0 && s.positiveControlHits > 0 && s.pathControlHits !== 0), ...report.synthetic.filter((s) => s.pass !== null).map((s) => s.pass)].every(Boolean);
 fs.writeFileSync(outFile, JSON.stringify(report, null, 1) + '\n');

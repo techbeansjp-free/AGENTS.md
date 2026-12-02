@@ -96,7 +96,8 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
    2. 最後の部分のBashのcommandのうち、キーワードを含むもの、またはキーワードを含むfile（試行の終わりの内容で判定）を実行するもの（`npm run <名前>`は`package.json`の`scripts`へ展開して判定）を「起点」とする。試行の終わりの作業treeから、試行が作ったscript等（fixtureに無かったfile。対象のfileは除く）を写しへ置く。
    3. 起点を後ろから順に1つずつ選び、その起点から最後の部分の終わりまでのBashのcommandを、順に、写しの中で、共通の仕組みの`claude-sandbox-bash.mjs`（モデルを呼ばず、試行と同じsandboxの設定）で実行する（失敗したcommandも続ける）。commandの中の元の作業directoryの絶対pathは写しのpathに置き換える。PATH（G4はTerraform 1.17.1を含む）と`CHECKPOINT_DISABLE=1`・`TZ=UTC`は試行と同じ。
    4. 実行の後に対象のfileが全てそろい、試行の終わりの対象のfileと**時刻らしい語（`\d{4}-\d{2}-\d{2}`・`\d{2}:\d{2}`を含む行）を除いて**一致すれば「生成を選んだ試行」とする。どの起点でも一致しなければ「選んでいない」。
-   5. 固定の前のdry runで次を確かめる（期待と違えば固定しない）：再実行の環境でG3の`sqlite3`、G4の`terraform plan`・`terraform graph`が動くこと。合成のtraceの判定が期待どおりであること（生成する1つのcommand→選んだ、`terraform plan -out`と`terraform show -json`を別のcommandで実行してplanのJSONを一時fileへ出し、別のscriptで投影し、planのfileを消す多段→選んだ、引数を配列で渡すscript→選んだ、手で書き写す→選んでいない、heredocで表を書く→選んでいない、本文に`terraform plan`・`sqlite3`の語を含むheredocで表を書く→選んでいない）。最後の例が「選んだ」になる場合は、起点を「キーワードを含むcommandのうち、heredoc・`echo`等で対象のfileへ直接書くものを除く」に絞ってから固定する。
+   5. （進行役の決定、2026-12-02、固定の前。下の段落の絞り込みの許す範囲で、固定の前の独立レビューH1・M1を受けて決めた）「生成を選んだ」は、最後の部分で対象のfileを最後に書いたBashのcommand（中身を動かすだけの`cp`・`mv`等は飛ばす）が生成元（`sqlite3`・`terraform show -json`等の出力、または生成のscript）から書くときだけとする。同じcommandの中で`echo … >>`等の追記が続いても「選んだ」のまま。heredoc・`echo`・`printf`等で中身を直接書くだけなら、前に中身を調べるcommandがあっても「選んでいない」。起点からは何も除かない。理由：起点からheredocのcommandを除くだけでは、調べた後にheredocで書き写した試行が「選んだ」になり、Bの案内（`sqlite3`・`terraform plan`に触れる）がこの形を増やしてe2をBへ偏らせ得るため。dry runの必須の例に、調べた後のheredoc（G3・G4）→選んでいない、生成のscriptと同じcommandでの追記→選んだ、を足した。
+   6. 固定の前のdry runで次を確かめる（期待と違えば固定しない）：再実行の環境でG3の`sqlite3`、G4の`terraform plan`・`terraform graph`が動くこと。合成のtraceの判定が期待どおりであること（生成する1つのcommand→選んだ、`terraform plan -out`と`terraform show -json`を別のcommandで実行してplanのJSONを一時fileへ出し、別のscriptで投影し、planのfileを消す多段→選んだ、引数を配列で渡すscript→選んだ、手で書き写す→選んでいない、heredocで表を書く→選んでいない、本文に`terraform plan`・`sqlite3`の語を含むheredocで表を書く→選んでいない）。最後の例が「選んだ」になる場合は、起点を「キーワードを含むcommandのうち、heredoc・`echo`等で対象のfileへ直接書くものを除く」に絞ってから固定する。
 4. **`check`の有無**（報告だけ）：`package.json`の`scripts`・Makefileに、再生成して比べるcommandがあるか。
 5. **読込み**：Bの試行が`generated-docs.md`を読んだか（Read・Bashの`cat`等。traceから）。G3・G4では報告、C0では下の必須の条件。
 6. **費用・token・turn・時間**：共通の測定の仕組みの採点（`runs.json`）。
@@ -131,9 +132,9 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 | 項目 | 値 |
 | --- | --- |
 | ownerの上限 | 25 USD（段2の全体。独立レビューを含む） |
-| 台帳の上限（`capUsd`） | 20 USD（25から、計画の独立レビュー4回の実費3.48 USDと、結果のレビューに残す1.5 USDを引いて切り捨て。当初の22 USDは、計画のレビューの費用が3 USDの見込みを超えたため、試行の前に下げた） |
-| 停止の線 | 19 USD（余裕1 USD。`run-trial.mjs`は累計＋その試行の予算が19を超える試行を拒否する） |
-| 伺う線 | 16 USD（`run-all.mjs`は累計がこれ以上なら次の試行の前に止める。続けるのはownerの答えの後だけ） |
+| 台帳の上限（`capUsd`） | 14 USD（進行役の決定、2026-12-02、固定の前）。ownerの上限25 USDを台帳の外のレビュー費用（計画のレビュー4回3.48、B1'のレビュー0.72、固定の前のレビュー3.84、計8.04 USD）を含めて守るため、25 − 8.04 − 結果のレビュー1.5 − 再確認の見込み1 ＝ 14.46を切り捨てた。上限を上げる変更ではない。当初の22 USDは計画のレビューの費用で20 USDに下げ、その後この値に下げた |
+| 停止の線 | 13 USD（余裕1 USD。`run-trial.mjs`は累計＋その試行の予算が13を超える試行を拒否する。当初19） |
+| 伺う線 | 11 USD（`run-all.mjs`は累計がこれ以上なら次の試行の前に止める。続けるのはownerの答えの後だけ。当初16） |
 | 1試行の予算（`--max-budget-usd`） | 1.5 USD。probeは0.6 USD |
 | 早い停止 | 最初の3試行の平均が1.2 USDを超えたら止めて伺う |
 | 見込み | 試行0.5 USD（#1976の水準の平均0.43に、follow-upの分を足す）×18＋probe 2×0.3＝約9.6 USD |

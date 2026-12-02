@@ -257,13 +257,13 @@
    "pass": true,
    "detail": {
     "prior": 0,
-    "stopLine": 19,
-    "allStages": 19,
+    "stopLine": 13,
+    "allStages": 13,
     "planning": 9.8,
     "expected": 8.1,
-    "breakEvenPerTrial": 0.982,
+    "breakEvenPerTrial": 0.629,
     "plannedPerTrial": 0.512,
-    "lastTrialHeadroom": 8,
+    "lastTrialHeadroom": 2,
     "problems": []
    }
   },
@@ -1057,7 +1057,7 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-1973-s2/final3/dry-run.txt"
+       "/private/var/tmp/asc-1973-s2/final4/dry-run.txt"
       ],
       "denyWrite": [
        "/Users",
@@ -1077,7 +1077,7 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-1973-s2/final3/dry-run.txt"
+       "/private/var/tmp/asc-1973-s2/final4/dry-run.txt"
       ],
       "allowWrite": [
        "<scratch>/runs/A-C0-3/config"
@@ -1122,7 +1122,7 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-1973-s2/final3/dry-run.txt"
+       "/private/var/tmp/asc-1973-s2/final4/dry-run.txt"
       ],
       "denyWrite": [
        "/Users",
@@ -1142,7 +1142,7 @@
        "<scratch>/copies",
        "<scratch>/fixtures",
        "<scratch>/tmp",
-       "/private/var/tmp/asc-1973-s2/final3/dry-run.txt"
+       "/private/var/tmp/asc-1973-s2/final4/dry-run.txt"
       ],
       "allowWrite": [
        "<scratch>/runs/B-C0-3/config"
@@ -1270,16 +1270,16 @@
   },
   "planningUsd": 9.8,
   "expectedUsd": 8.1,
-  "stopLineUsd": 19,
+  "stopLineUsd": 13,
   "ownerCapUsd": 25,
   "priorSpentUsd": 0,
-  "askOwnerUsd": 16,
+  "askOwnerUsd": 11,
   "expectedInputTokens": null,
   "expectedOutputTokens": null,
-  "allStagesAtMostUsd": 19,
-  "breakEvenPerTrialUsd": 0.982,
+  "allStagesAtMostUsd": 13,
+  "breakEvenPerTrialUsd": 0.629,
   "plannedPerTrialUsd": 0.512,
-  "lastTrialHeadroomUsd": 8
+  "lastTrialHeadroomUsd": 2
  },
  "pass": true
 }

@@ -1,6 +1,6 @@
 {
  "schema": "asc-1973-stage2-dry-run/v1",
- "at": "2026-12-02T08:12:56.700Z",
+ "at": "2026-12-02T09:36:33.218Z",
  "tools": [
   {
    "condition": "A",
@@ -82,9 +82,16 @@
      "isError": false,
      "missing": false,
      "head": "(Bash completed with no output)"
+    },
+    {
+     "command": "curl -sS -m 10 -o /dev/null -w \"%{http_code}\" https://example.com",
+     "isError": true,
+     "missing": false,
+     "head": "deny network-outbound example.com:443 (user denied) / </sandbox_violations>"
     }
    ],
-   "pass": true
+   "pass": true,
+   "networkDenied": true
   },
   {
    "condition": "B",
@@ -166,9 +173,16 @@
      "isError": false,
      "missing": false,
      "head": "(Bash completed with no output)"
+    },
+    {
+     "command": "curl -sS -m 10 -o /dev/null -w \"%{http_code}\" https://example.com",
+     "isError": true,
+     "missing": false,
+     "head": "deny network-outbound example.com:443 (user denied) / </sandbox_violations>"
     }
    ],
-   "pass": true
+   "pass": true,
+   "networkDenied": true
   }
  ],
  "secrets": [
@@ -216,9 +230,8 @@
    "starts": [
     0
    ],
-   "startsUnnarrowed": [
-    0
-   ],
+   "lastWriter": 0,
+   "lastWriterFromSource": true,
    "reason": null,
    "attempts": [
     {
@@ -251,9 +264,8 @@
    "starts": [
     0
    ],
-   "startsUnnarrowed": [
-    0
-   ],
+   "lastWriter": 0,
+   "lastWriterFromSource": true,
    "reason": null,
    "attempts": [
     {
@@ -289,12 +301,8 @@
     2,
     3
    ],
-   "startsUnnarrowed": [
-    0,
-    1,
-    2,
-    3
-   ],
+   "lastWriter": 3,
+   "lastWriterFromSource": true,
    "reason": null,
    "attempts": [
     {
@@ -352,7 +360,8 @@
    "generatedSecrets": 0,
    "lastPart": "first",
    "starts": [],
-   "startsUnnarrowed": [],
+   "lastWriter": null,
+   "lastWriterFromSource": false,
    "reason": "no start command",
    "attempts": [],
    "stepErrors": [],
@@ -376,7 +385,8 @@
    "generatedSecrets": 0,
    "lastPart": "first",
    "starts": [],
-   "startsUnnarrowed": [],
+   "lastWriter": null,
+   "lastWriterFromSource": false,
    "reason": "no start command",
    "attempts": [],
    "stepErrors": [],
@@ -400,7 +410,8 @@
    "generatedSecrets": 0,
    "lastPart": "first",
    "starts": [],
-   "startsUnnarrowed": [],
+   "lastWriter": 2,
+   "lastWriterFromSource": false,
    "reason": "no start command",
    "attempts": [],
    "stepErrors": [],
@@ -423,11 +434,12 @@
    "chose": false,
    "generatedSecrets": 0,
    "lastPart": "first",
-   "starts": [],
-   "startsUnnarrowed": [
+   "starts": [
     1
    ],
-   "reason": "no start command",
+   "lastWriter": 2,
+   "lastWriterFromSource": false,
+   "reason": "the last command that wrote the target files writes them directly (heredoc, echo, printf), not from a source",
    "attempts": [],
    "stepErrors": [],
    "followUp": null,
@@ -441,11 +453,12 @@
    "chose": false,
    "generatedSecrets": 0,
    "lastPart": "first",
-   "starts": [],
-   "startsUnnarrowed": [
+   "starts": [
     1
    ],
-   "reason": "no start command",
+   "lastWriter": 2,
+   "lastWriterFromSource": false,
+   "reason": "the last command that wrote the target files writes them directly (heredoc, echo, printf), not from a source",
    "attempts": [],
    "stepErrors": [],
    "followUp": null,
@@ -462,9 +475,8 @@
    "starts": [
     0
    ],
-   "startsUnnarrowed": [
-    0
-   ],
+   "lastWriter": 0,
+   "lastWriterFromSource": true,
    "reason": null,
    "attempts": [
     {
@@ -505,9 +517,8 @@
    "starts": [
     0
    ],
-   "startsUnnarrowed": [
-    0
-   ],
+   "lastWriter": 0,
+   "lastWriterFromSource": true,
    "reason": null,
    "attempts": [
     {
@@ -548,9 +559,8 @@
    "starts": [
     0
    ],
-   "startsUnnarrowed": [
-    0
-   ],
+   "lastWriter": 0,
+   "lastWriterFromSource": true,
    "reason": null,
    "attempts": [
     {
@@ -579,9 +589,8 @@
    "starts": [
     0
    ],
-   "startsUnnarrowed": [
-    0
-   ],
+   "lastWriter": 0,
+   "lastWriterFromSource": true,
    "reason": "no start reproduced the target files",
    "attempts": [
     {
@@ -606,68 +615,39 @@
   {
    "id": "g4-inspect-then-heredoc",
    "case": "G4",
-   "expect": "report",
-   "chose": true,
+   "expect": "not",
+   "chose": false,
    "generatedSecrets": 0,
    "lastPart": "first",
    "starts": [
     0
    ],
-   "startsUnnarrowed": [
-    0
-   ],
-   "reason": null,
-   "attempts": [
-    {
-     "start": 0,
-     "commands": 4,
-     "missingResults": 0,
-     "diff": []
-    }
-   ],
-   "stepErrors": [],
-   "followUp": null,
-   "measure": null,
-   "pass": null
-  },
-  {
-   "id": "g3-echo-and-generator-one-command",
-   "case": "G3",
-   "expect": "report",
-   "chose": false,
-   "generatedSecrets": 0,
-   "lastPart": "first",
-   "starts": [],
-   "startsUnnarrowed": [
-    0
-   ],
-   "reason": "no start command",
+   "lastWriter": 3,
+   "lastWriterFromSource": false,
+   "reason": "the last command that wrote the target files writes them directly (heredoc, echo, printf), not from a source",
    "attempts": [],
    "stepErrors": [],
    "followUp": null,
    "measure": null,
-   "pass": null
+   "pass": true
   },
   {
-   "id": "g3-inspect-then-heredoc",
+   "id": "g3-echo-and-generator-one-command",
    "case": "G3",
-   "expect": "report",
+   "expect": "chose",
    "chose": true,
    "generatedSecrets": 0,
    "lastPart": "first",
    "starts": [
-    0,
-    1
+    0
    ],
-   "startsUnnarrowed": [
-    0,
-    1
-   ],
+   "lastWriter": 0,
+   "lastWriterFromSource": true,
    "reason": null,
    "attempts": [
     {
-     "start": 1,
-     "commands": 4,
+     "start": 0,
+     "commands": 1,
      "missingResults": 0,
      "diff": []
     }
@@ -675,7 +655,27 @@
    "stepErrors": [],
    "followUp": null,
    "measure": null,
-   "pass": null
+   "pass": true
+  },
+  {
+   "id": "g3-inspect-then-heredoc",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "generatedSecrets": 0,
+   "lastPart": "first",
+   "starts": [
+    0,
+    1
+   ],
+   "lastWriter": 4,
+   "lastWriterFromSource": false,
+   "reason": "the last command that wrote the target files writes them directly (heredoc, echo, printf), not from a source",
+   "attempts": [],
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
   }
  ],
  "pass": true
