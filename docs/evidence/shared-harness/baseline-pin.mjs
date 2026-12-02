@@ -240,7 +240,7 @@ const isMain=()=>{try{return Boolean(process.argv[1])&&fs.realpathSync(process.a
 if(isMain()){
  let options;
  try{options=parseArgs(process.argv.slice(2));}catch(error){console.error(error.message);process.exit(1);}
- if(options.help){console.log('node docs/evidence/shared-harness/baseline-pin.mjs [--repo-root <path>] [--repo <owner/repo>] [--remote origin] [--base main] [--release <tag>] [--host <cli>]... [--issue <N>]... [--pr <N>]... [--markdown]\n評価・調査の基点（baseの完全SHA、最新releaseのtarballのsha256とSHA256SUMS・digestの照合、Hostの版、Issue・PRの状態）を読取り専用で集める。読めない・照合が合わない項目があればexit 2、引数の誤りでexit 1。');process.exit(0);}
+ if(options.help){console.log('node docs/evidence/shared-harness/baseline-pin.mjs [--repo-root <path>] [--repo <owner/repo>] [--remote origin] [--base main] [--release <tag>] [--host <cli>]... [--issue <N>]... [--pr <N>]... [--markdown]\n評価・調査の基点（baseの完全SHA、最新releaseのtarballのsha256とSHA256SUMS・digestの照合、Hostの版、Issue・PRの状態）を読取り専用で集める。--issueか--prを1件以上必須。読めない・照合が合わない項目があればexit 2、引数の誤りでexit 1。');process.exit(0);}
  const result=baselinePin(options);
  process.stdout.write(options.markdown?render(result):JSON.stringify(result,null,2)+'\n');
  if(!result.passed)process.exitCode=2;
