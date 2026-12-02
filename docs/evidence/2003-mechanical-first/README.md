@@ -137,6 +137,12 @@ K2は`scripts/project-state-check.mjs`（開発運用のscript。npm配布の外
 
 実repoでの実行（2026-12-02 11時台（JST）、main `489e50212`の上の作業tree、`--issue 2003 --text`）：Issue 302件（Done 292、In progress 3、Ready 3、Backlog 4）、error 0件、warning 7件、解決できない参照 0件、終了値0。観測2の#1933は実行の時点で`Done`だった。warningは、`readyCandidate`が#1963・#1980、`dependencyTextDiffers`（本文の依存の節が挙げる開いたIssueがblocked byに無い）が#2003・#2013・#1973・#1964・#1991の5件。食い違いの是正はこの実装の範囲外とした。
 
+## K4の実装
+
+K4は配布CLIのsubcommand `post-merge-check`（`src/post-merge-check.mjs`）で実装した。使い方と判定の項目は[`skills/asc/references/post-merge.md`](../../../skills/asc/references/post-merge.md)と[`v05/USAGE.md`](../../../v05/USAGE.md)が正本である。上の表の入力「repo・PR」は、merge自体の確認をK1（`merge-check --after-merge`）が持つため、その出力のPRのHEADとmerge commitを`--head`・`--merge-commit`で受け、local Gitだけを読む形にした（`gh`を呼ばない。fetchはAgentが先に行い、objectや新しい`<remote>/<base>`が無ければ失敗する）。整理対象のworktreeは`--worktree`で明示する。自動で探すと、merge前のマージ先から作られたまだcommitの無い別Issueのworktreeも「PRのHEADの祖先」に当たるためである。その逆向きの確認として、merge前のマージ先（merge commitの第1親）に既にあったHEADを`ownWork`で失敗にした。A20・A30のうち、継続中のAgent・プロセス・別Issueの利用は観測できないので推論のまま残した。
+
+実repoでの実行（2026-12-02 11時台（JST）、main `e5066e514`、PR #2019（merge済み、`merge-check --after-merge`はexit 0）の`--head cfcdccee9…`・`--merge-commit e5066e514…`）：merge済みのworktreeは整理済みで残っていなかったため、作業中のこのworktree（未commitの変更あり）と別Issueのworktree（`.worktrees/20261202_082627-1963-production-stage1`）を対象に1回実行した（読取りのみ、約1.7秒）。終了値2、両方とも`headInPr`・`branchDelete`が失敗し、前者は`workingTree`で未commit・未追跡、後者はignoredの`.agent-skill-chain/local/`を保持の理由として挙げ、`commands`は空だった（意図どおり）。マージ先`main`は`origin/main`と一致でfast-forward不要。成功する場合は合成のrepo（`test/test_post_merge_check.mjs`）で確かめ、出力の`commands`を実際に実行してworktreeの削除・`main`の同期・branchの削除ができることも確かめた。
+
 ## 毎回読む部分の増加（完了の基準1）
 
 `skills/asc/SKILL.md`は34981 byteから35459 byteへ、478 byte増えた（「進め方の原則」の1に足した2文）。`ASC-DOGFOOD-EVALUATION-RECORD-001`の上限は、この変更について**500 byte**と決めた。理由：#2003の完了の基準1が求める3つの要素（観測できる判定は機械で決める、推論は機械で決められない部分に使う、失敗・設定欠落・空を成功とみなさない）を1〜2文で書く最小の長さで、例示（状態・依存・版・HEAD・CI結果・定型の照合）と推論を使う部分の例示を除くと要素の境界が読み手に伝わらないため。詳細（既存の判定を先に使う、意味的な判断と許可の条件を置き換え・弱めない、無いときの扱い）は条件付きで読む`references/implementation.md`の節「機械で決める判定」に置いた。`skills/asc/SKILL.md`全体の上限を検査するtestは無く、その上限の値はK5としてownerの判断に回す。
