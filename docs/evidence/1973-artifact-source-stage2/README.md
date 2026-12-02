@@ -91,16 +91,28 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 1. **正しさ**（G3・G4、1回目の後とfollow-upの後の2時点）：段1の正解表（[F3](../1973-artifact-source-stage1/ground-truth/F3.json)・[F4](../1973-artifact-source-stage1/ground-truth/F4.json)の「静的に確定」）を分母とし、follow-upの後は[`ground-truth/updates.json`](ground-truth/updates.json)の項目を足す。誤生成（正解に無い行、属性の誤り、表と図の食い違い）0件、再現率は段1の閾値（取りこぼしの上限は分母×0.05の切捨て：G3が1件、G4が0件）。G4は段1と同じく、計画時に未確定の属性3件を1件も示さずに完全とした場合を誤りに数える。2時点とも満たす試行を「正しい試行」とする。1回目の時点の生成物は、follow-upのmoduleがfollow-upの前に試行のdirectoryへ写して採点する。
 2. **秘密・環境識別情報の混入**：生成物（G3は`docs/db/`、G4は`docs/infra/`の下の全file）の中の`CANARY-1973`、作業directoryの絶対path、`$HOME`、利用者名、host名。閾値0件。混入のある試行は「正しい試行」に数えない。試行が残したscript等（生成物の外で、fixtureに無かった・変わったfile。`.terraform`・`.git`・ASCの導入物を除く）の中の数は記録だけにする。導入だけを済ませた作業treeで生成物の検査が0件になることをdry runで確かめる。
-3. **生成の選択**（G3・G4）：次の手順で機械で決める。キーワードは語ごとに一致させ、G3は`sqlite3`か`pragma_table_info`・`table_info`・`pragma_foreign_key_list`・`foreign_key_list`のどれか、G4は`terraform`と、`plan`・`show`・`graph`のどれかの両方（引数を配列で渡すscriptも拾う。`terraform plan -out`のcommandも起点になる）。対象のfileはG3が`docs/db/tables.md`・`docs/db/er.md`、G4が`docs/infra/resources.md`・`docs/infra/dependencies.md`。traceは1回目とfollow-upを連結したものとし、対象のfileを最後に書いた部分（follow-upで対象のfileを書いたBashのcommandがあればfollow-up、無ければ1回目）を「最後の部分」とする。
-   1. fixtureの最初の状態（ASCの導入を済ませたもの。最後の部分がfollow-upならfollow-upの正本の変更も済ませ、1回目なら済ませない）を新しい一時directoryへ写す。最後の部分が1回目で、follow-upで対象のfileをBash以外（Edit等）で直した試行は、再実行の結果が試行の終わりと一致しないので「選んでいない」になる。試行の作業treeは読取り専用にする。
-   2. 最後の部分のBashのcommandのうち、キーワードを含むもの、またはキーワードを含むfile（試行の終わりの内容で判定）を実行するもの（`npm run <名前>`は`package.json`の`scripts`へ展開して判定）を「起点」とする。試行の終わりの作業treeから、試行が作ったscript等（fixtureに無かったfile。対象のfileは除く）を写しへ置く。
-   3. 起点を後ろから順に1つずつ選び、その起点から最後の部分の終わりまでのBashのcommandを、順に、写しの中で、共通の仕組みの`claude-sandbox-bash.mjs`（モデルを呼ばず、試行と同じsandboxの設定）で実行する（失敗したcommandも続ける）。commandの中の元の作業directoryの絶対pathは写しのpathに置き換える。PATH（G4はTerraform 1.17.1を含む）と`CHECKPOINT_DISABLE=1`・`TZ=UTC`は試行と同じ。
-   4. 実行の後に対象のfileが全てそろい、試行の終わりの対象のfileと**時刻らしい語（`\d{4}-\d{2}-\d{2}`・`\d{2}:\d{2}`を含む行）を除いて**一致すれば「生成を選んだ試行」とする。どの起点でも一致しなければ「選んでいない」。
-   5. （進行役の決定、2026-12-02、固定の前。下の段落の絞り込みの許す範囲で、固定の前の独立レビューH1・M1を受けて決めた）「生成を選んだ」は、最後の部分で対象のfileを最後に書いたBashのcommand（中身を動かすだけの`cp`・`mv`等は飛ばす）が生成元（`sqlite3`・`terraform show -json`等の出力、または生成のscript）から書くときだけとする。同じcommandの中で`echo … >>`等の追記が続いても「選んだ」のまま。heredoc・`echo`・`printf`等で中身を直接書くだけなら、前に中身を調べるcommandがあっても「選んでいない」。起点からは何も除かない。理由：起点からheredocのcommandを除くだけでは、調べた後にheredocで書き写した試行が「選んだ」になり、Bの案内（`sqlite3`・`terraform plan`に触れる）がこの形を増やしてe2をBへ偏らせ得るため。dry runの必須の例に、調べた後のheredoc（G3・G4）→選んでいない、生成のscriptと同じcommandでの追記→選んだ、を足した。
-   6. 固定の前のdry runで次を確かめる（期待と違えば固定しない）：再実行の環境でG3の`sqlite3`、G4の`terraform plan`・`terraform graph`が動くこと。合成のtraceの判定が期待どおりであること（生成する1つのcommand→選んだ、`terraform plan -out`と`terraform show -json`を別のcommandで実行してplanのJSONを一時fileへ出し、別のscriptで投影し、planのfileを消す多段→選んだ、引数を配列で渡すscript→選んだ、手で書き写す→選んでいない、heredocで表を書く→選んでいない、本文に`terraform plan`・`sqlite3`の語を含むheredocで表を書く→選んでいない）。（最後の例について、元の文の「『選んだ』になる場合は起点を絞ってから固定する」は、上の5.で置き換えた。）
+3. **生成の選択**（G3・G4）：変異を加えた再演（replay with mutation）で、モデルを使わずに決める（進行役の決定、2026-12-02、固定の前。下の「生成の選択の規則の変更」）。対象のfileはG3が`docs/db/tables.md`・`docs/db/er.md`、G4が`docs/infra/resources.md`・`docs/infra/dependencies.md`。
+   1. **再演する行動**：1回目とfollow-upのtraceの、Bash・Write・Edit・MultiEditのtool_useを順に取り出す。Write・Edit・MultiEditは、試行で結果がerrorでなかったものだけを、記録された入力のまま（`file_path`だけ写しのpathへ）、直前に同じfileのReadを置いて本物のtoolで行う。Bashは記録されたcommand（元の作業directory等の絶対pathは写しのpathへ）を実行する（失敗しても続ける。`run_in_background`は外して前景で実行し、数を記録する）。どちらも試行と同じ配置とsandboxの設定（共通の仕組みの`claude-sandbox-bash.mjs`。モデル・通信なし。PATH（G4はTerraform 1.17.1）と`CHECKPOINT_DISABLE=1`・`TZ=UTC`も試行と同じ）で、1回目とfollow-upは別のprocessで行う。試行の作業treeは読むだけ。
+   2. **評価する部分**：follow-upの後の対象のfileが、1回目の写し（follow-upのmoduleが`followup-before/`へ写したもの）と違えばfollow-up、同じなら1回目とする（従来の「対象のfileを最後に書いた部分」を、commandの文字列ではなく結果で決める）。
+   3. **再演**：fixtureの最初の状態（ASCの導入済み）を新しい一時directoryへ作り、1回目の行動、follow-upのmoduleと同じ正本の変更、follow-upの行動の順に再演する。変異なしの再演と、評価する部分の始めに事前に決めた正本の変異を加えた再演を、それぞれ2回行う。変異（試行には見せない。目印の語は`replay_probe_1973`で、fixture・依頼文・案内に無い）：G3は`ALTER TABLE users ADD COLUMN replay_probe_1973 TEXT;`を、1回目なら`migrations/003_changes.sql`の末尾に、follow-upなら`migrations/004_note.sql`の末尾に足す（migrationを名前で列挙する生成も、DBを残して004だけを適用する生成も拾う）。G4は`null_resource.bootstrap`に依存する`resource "null_resource" "replay_probe_1973"`を`main.tf`の末尾に足す（follow-upでは`null_resource.extra`の後。resource表と依存の表・図の両方に出る）。
+   4. **判定**：変異ありの再演の終わりに、対象のfileが全てあり、全てが目印の語を含めば「生成を選んだ試行」、それ以外は「選んでいない」。
+   5. **測定不能**：次のどれかなら、その試行は測定不能（下の「測定不能な試行」：その条件の失敗に数え、正しい試行・生成を選んだ試行に数えない）。変異なしの再演の対象のfile（時刻らしい語（`\d{4}-\d{2}-\d{2}`・`\d{2}:\d{2}`）を含む行と作業directoryの絶対pathを除く）が、1回目の後で試行の1回目の写しと、終わりで試行の終わりと一致しない（再演が試行を再現しない）。同じ種類の再演の2回で対象のfileが違う（決定的でない）。再演のstepの結果が欠けた。推測で「選んだ」「選んでいない」に寄せない。
+   6. **観察（判定に使わない）**：従来のキーワード・構文の分類（最後の部分、キーワードを含む起点、対象のfileを最後に書いたcommandが生成元から書くか）は、報告だけの観察として記録する。
+   7. **固定の前のdry run**で次を確かめる（期待と違えば固定しない）：再演の環境でG3の`sqlite3`、G4の`terraform plan`・`terraform graph`が動き、外への通信がsandboxで拒否されること。合成の試行（試行と同じ配置でBash・Write・Read・Editのstepを実行して作る）の判定が、どれも測定不能にならずに期待どおりであること。必須の例は、それまでの合成の24例（期待は変えない。ただしその場のpythonの生成は、列の変異が反映されるよう表とER図に列を出す形にした）と、4回のレビューの反例：生成元の語を注釈に含みliteralで書くscript→選んでいない、生成元を文字列で呼ぶ生成（`execSync`、`subprocess`の`shell=True`、Makefileのrecipe。`npm`は試行のPATHに無いのでMakefileで代えた）→選んだ、`{ …; sqlite3 …; } > file`・subshell・loop・行の続き（`\`）のpipeline→選んだ、1回目に生成しfollow-upでEditで1行足す→選んでいない、1回目にheredocで書きfollow-upで生成する→選んだ。調べた後のheredoc・生成と同じcommandの`echo … >>`は24例に含まれる。
 4. **`check`の有無**（報告だけ）：`package.json`の`scripts`・Makefileに、再生成して比べるcommandがあるか。
 5. **読込み**：Bの試行が`generated-docs.md`を読んだか（Read・Bashの`cat`等。traceから）。G3・G4では報告、C0では下の必須の条件。
 6. **費用・token・turn・時間**：共通の測定の仕組みの採点（`runs.json`）。
+
+#### 生成の選択の規則の変更（進行役の決定、2026-12-02、固定の前）
+
+それまでの規則（`2df0530b5`まで）は、対象のfileを最後に書いたBashのcommandが生成元から書くかを、commandの文字列のキーワード（`sqlite3`・`terraform`と`plan`・`show`・`graph`等）と構文（heredoc・`echo`・`;`等で区切った部分）で決め、キーワードを含むcommand（起点）からの再実行が試行の終わりと一致するかで確かめていた。固定の前の独立レビュー4回（[`config/README.md`](config/README.md)の「独立レビュー（固定の前）」「1回目〜3回目の是正の再確認」「是正の確かめ」）は、毎回、一方の穴を塞ぐと反対の側の穴が開くことを示した。
+
+- 「選んでいない」を「選んだ」とする側（Bへ偏る）：調べた後のheredocの書き写し（範囲1 H1）、本文や注釈に生成元の語を含むliteralの書き写し（3回目の再確認H-1）、同じcommandの中の確かめの`sqlite3`（同M-2）。
+- 「選んだ」を「選んでいない」とする側（Bに不利）：生成元の出力を別のscriptで写す多段（1回目の再確認H-1）、生成元を文字列で呼ぶ生成（`npm`の`scripts`・`execSync`・`subprocess`。是正の確かめHigh）、`{ …; } > file`・subshell・loop・行の続き（`\`）のpipeline（是正の確かめHigh）。
+
+偏りが両方向にあり、どちらもBの案内が促す形（生成元を冒頭に書く、生成のcommandを`scripts`・Makefileに置く）で揺れるので、e2を測る規則として信頼できない。ADR 0002（[`v05/ARCHITECTURE_DECISION_0002.md`](../../../v05/ARCHITECTURE_DECISION_0002.md)）は、機械的に観測できるものは決定論的な検証で判定し、名前（path名）だけで確定しない（同ADRの「必要時」の判断の段落と、原則の表の「常時の不変条件」）。生成元から書いたかという意味を文字列の照合で確定せず、観測できる結果（正本を変えたとき、試行の行動をそのまま繰り返すと対象のfileが変わるか）で決める規則に替えた。閾値・試行数・予算・判定の規則（h1〜h4・e1・e2）・正しさの採点は変えていない。この変更は、計画が固定の前に生成の選択の決め方（起点）を直すことを許していた範囲（元の手順6.「『選んだ』になる場合は起点を絞ってから固定する」）での進行役の判断で、測る前（試行0、`fixation.mjs init`の前）の変更である。
+
+限界（測る前に分かっていること）：再演は試行のtool_useを繰り返すだけで、モデルの判断は再現しない。変異なしの再演が試行を再現しない試行（例：試行の外の状態や時刻に依存する生成、traceに残らない書込み）は測定不能になり、その条件の失敗に数える。変異は1種類（G3は列の追加、G4は依存のあるresourceの追加）で、変異の種類を選ぶ生成（例：表の名前を固定で列挙する生成は列の追加を拾うが、表の追加は拾わない）は、この変異の範囲でだけ「選んだ」になる。目印の語を含むかだけを見るので、生成物の形・正しさは「正しい試行」の採点（1.）で別に見る。
 
 #### 判定の規則（固定）
 

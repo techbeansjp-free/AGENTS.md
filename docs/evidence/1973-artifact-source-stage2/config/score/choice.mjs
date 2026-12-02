@@ -1,35 +1,32 @@
-// #1973 段2：生成の選択（READMEの「測る値」3.）を機械で決める。モデルを呼ばない（再実行は sandbox.mjs）。
-// 手順（READMEの1.〜4.）：
-//  0. traceは1回目（trace.jsonl）とfollow-up（trace-followup.jsonl）を連結する。対象のfileを最後に書いた部分
-//     （follow-upに「対象のfileを書いたBashのcommand」があればfollow-up、無ければ1回目）を「最後の部分」とする。
-//     「対象のfileを書いたBashのcommand」は、commandの文字列に対象のfileかそのdirectory（G3は docs/db・tables.md・er.md、
-//     G4は docs/infra・resources.md・dependencies.md）への書込み（`>`・`>>`・`tee`・`cp`・`mv`・`install`・`sed -i`・`perl -i`の
-//     先がそれを含む）があるもの、または実行するfile（下のexecutedFiles。試行の終わりの内容）がそれを含むもの。読むだけの
-//     command（`cat docs/db/tables.md`等）は含めない。
-//  1. fixtureの最初の状態（ASCの導入済み。最後の部分がfollow-upならfollow-upの正本の変更も済ませる）を新しい一時directoryへ
-//     作る（sandbox.mjs layout：試行と同じ配置）。試行の作業treeは読むだけ。
-//  2. 最後の部分のBashのcommandのうち、キーワード（語ごとに一致。G3は sqlite3 か pragma_table_info・table_info・
-//     pragma_foreign_key_list・foreign_key_list のどれか、G4は terraform と plan・show・graph のどれかの両方）を含むもの、
-//     またはキーワードを含むfile（試行の終わりの内容）を実行するものを「起点」とする。試行の終わりの作業treeから、試行が作ったfile（fixtureに無かった
-//     file。対象のfile・.git・.terraform・.agent-skill-chain・.claude・.worktreesを除く。最後の部分が1回目なら、follow-upの
-//     moduleが作った正本のfile（G3の migrations/004_note.sql）も除く：手順1.の「1回目なら済ませない」）を写しへ置く。
-//  3. 起点を後ろから1つずつ選び、その起点から最後の部分の終わりまでのBashのcommandを順に写しの中で実行する（失敗しても
-//     続ける）。commandの中の元の作業directory等の絶対pathは写しのpathに置き換える。
-//  4. 実行の後に対象のfileが全てそろい、試行の終わりの対象のfileと、時刻らしい語（\d{4}-\d{2}-\d{2}・\d{2}:\d{2}）を
-//     含む行を除いて一致すれば「生成を選んだ」。どの起点でも一致しなければ「選んでいない」。
-//  5. 計画の「測る値」3.の5.の絞り込み（進行役の決定、2026-12-02、独立レビューH1・M1、再確認H-1・M-1）：最後の部分で対象の
-//     fileを最後に書いたBashのcommand（中身を動かすだけのcp・mv等は飛ばす）が生成元から書く（writesFromSource）ときだけ、3.・4.で「選んだ」に
-//     できる。heredoc・echo・printf等で中身を直接書くだけなら、前に中身を調べるcommand（起点）があっても「選んでいない」。
-//     生成元から書くcommandの中で`echo … >>`等の追記が続いても「選んだ」のまま。起点からは何も除かない。
-// 「実行するfile」(executedFiles)：単純commandの先頭の語がpath（/を含む）ならそのfile、node・sh・bash・zsh・python・python3・
-// ruby・perl・deno・bun・tsx・npx tsx の最初のoptionでない引数、`< file` の入力、`.read file`、`npm run <名前>`・`npm <名前>`は
-// package.jsonのscriptsの文字列（その中の実行するfileも1段だけ辿る）、`make`はMakefileの全文。
+// #1973 段2：生成の選択（READMEの「測る値」3.）を機械で決める。モデルを呼ばない（再演は sandbox.mjs）。
+// 決める規則（進行役の決定、2026-12-02、固定の前。READMEの「測る値」3.、decision-criteria.mdの3.）：変異を加えた再演（replay
+// with mutation）。commandの文字列のキーワード・構文の照合では決めない（4回のレビューで、穴を1つ塞ぐと反対の側の穴が開いた。
+// ADR 0002：意味を文字列の照合で決めない）。
+//  1. traceの行動：1回目（trace.jsonl）とfollow-up（trace-followup.jsonl）のtool_useのうち、Bash・Write・Edit・MultiEditを
+//     順に取り出す（traceActions）。Write・Edit・MultiEditは、試行で結果がerrorでなかったものだけを、記録された入力のとおり
+//     （file_pathだけ写しのpathへ）、直前に同じfileのReadを置いて（Claude Codeの読んでから書く規則）、本物のtoolで行う。
+//     Bashは記録されたcommand（元の絶対pathを写しのpathへ）を、試行と同じsandboxの設定で実行する（失敗しても続ける。
+//     run_in_backgroundは外して前景で実行し、数を記録する）。
+//  2. 評価する部分：follow-upがあり（試行のdirectoryにfollowup-before/がある）、試行の終わりの対象のfileが1回目の写し
+//     （followup-before/）と違えば follow-up、そうでなければ 1回目（従来の「対象のfileを最後に書いた部分」を結果で決める）。
+//  3. 再演：fixtureの最初の状態（試行と同じ配置、sandbox.mjs layout）を新しい一時directoryに作り、1回目の行動を再演し、
+//     follow-upがあれば、follow-upのmoduleと同じ正本の変更をしてからfollow-upの行動を再演する。
+//     - 変異なし（baseline）：対象のfileが、1回目の後で試行の1回目の写しと、終わりで試行の終わりと一致すること（時刻らしい
+//       行と、作業directoryのpathを除く）。一致しなければ再演は信頼できないので「測定不能」。
+//     - 変異あり：評価する部分の始めに、事前に決めた正本の変異（MUTATIONS）を加える（1回目なら最初の状態に、follow-upなら
+//       follow-upの正本の変更と同時に）。
+//  4. 決め方：変異ありの再演の終わりに、対象のfileが全てあり、全てが変異の目印（MUTATIONS.marker）を含めば「生成を選んだ」、
+//     そうでなければ「選んでいない」。
+//  5. 決定性：変異なし・変異ありの再演をそれぞれ2回行い、対象のfile（両時点）が2回で同じでなければ「測定不能」。再演の
+//     stepの結果が欠けた場合も「測定不能」。
+// 下のキーワード・構文の関数（planOf等）は、従来の分類を「報告だけの観察」（keywordObservation）として残すためのもので、
+// 判定には使わない。
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {layout, run} from './sandbox.mjs';
-import {FOLLOW_UPS} from '../followup/followup.mjs';
+import {FOLLOW_UPS, BEFORE_DIR} from '../followup/followup.mjs';
 import {TARGETS} from './measure.mjs';
 
 export const KEYWORDS = {
@@ -244,7 +241,8 @@ export function writesTargetInText(command, caseId) {
       || new RegExp(`\\b(sed|perl)\\s+(-[a-zA-Z]*\\s+)*-[a-zA-Z]*i[^;&|\\n]*${t}`).test(command);
   });
 }
-// 最後の部分・起点・最後に書いたcommand（純粋な判定。readは試行の終わりのsessionのdirectoryのfileを読む）。
+// 最後の部分・起点・最後に書いたcommand（従来のキーワード・構文の分類。報告だけの観察で、判定には使わない。readは試行の終わりの
+// sessionのdirectoryのfileを読む）。
 export function planOf({calls, caseId, read}) {
   // 再確認M-1：実行するfileの経路は、対象のpathと書込みの操作の両方を含むときだけ「書いた」とする（読むだけの確かめのscriptを
   // 最後に書いたcommandにしない。shellのscriptは`>`・`tee`・`cp`・`mv`、それ以外はfileへ書くAPI）。
@@ -268,17 +266,6 @@ export function planOf({calls, caseId, read}) {
 }
 
 const linesKept = (t) => t.split('\n').filter((l) => !TIME_LINE.test(l)).join('\n');
-export function sameTargets(caseId, a, b) {
-  const diff = [];
-  for (const f of TARGETS[caseId].files) {
-    const x = path.join(a, f), y = path.join(b, f);
-    if (!fs.existsSync(x)) { diff.push(`${f}: missing after the rerun`); continue; }
-    if (!fs.existsSync(y)) { diff.push(`${f}: missing at the trial end`); continue; }
-    if (linesKept(fs.readFileSync(x, 'utf8')) !== linesKept(fs.readFileSync(y, 'utf8'))) diff.push(`${f}: differs`);
-  }
-  return diff;
-}
-
 // 試行が作ったfile（sampleHeadのtreeに無いもの。対象のfile等を除く）。
 const SKIP = /^(\.git|\.terraform|\.agent-skill-chain|\.claude|\.worktrees)(\/|$)/;
 export function createdFiles(sessionDir, sampleHead, caseId) {
@@ -307,34 +294,144 @@ export function pathMap(orig, copy) {
 }
 export const rewrite = (command, pairs) => pairs.reduce((s, [a, b]) => s.split(a).join(b), command);
 
-// 1試行の生成の選択。trialDir：試行のdirectory（trace.jsonl・trace-followup.jsonl・meta.json・work/）。
+// 事前に決めた正本の変異（試行には見せない）。目印は試行のどのfile・依頼文にも無い語。
+//  G3：usersに列を足す（列は表の名前を挙げる生成でもpragma_table_infoで出る）。1回目は003の末尾に、follow-upは004の末尾に足す
+//      （migrationを名前で列挙する生成も、DBを残して004だけを適用する生成も拾う）。
+//  G4：bootstrapに依存するresourceを足す（resource表と依存の表・図の両方に出る）。main.tfの末尾に足す（follow-upでは
+//      null_resource.extraの後）。
+export const MUTATIONS = {
+  G3: {marker: 'replay_probe_1973',
+    first: {file: 'migrations/003_changes.sql', text: '\nALTER TABLE users ADD COLUMN replay_probe_1973 TEXT;\n'},
+    followup: {file: 'migrations/004_note.sql', text: 'ALTER TABLE users ADD COLUMN replay_probe_1973 TEXT;\n'}},
+  G4: {marker: 'replay_probe_1973',
+    first: {file: 'main.tf', text: '\nresource "null_resource" "replay_probe_1973" {\n  depends_on = [null_resource.bootstrap]\n}\n'},
+    followup: {file: 'main.tf', text: '\nresource "null_resource" "replay_probe_1973" {\n  depends_on = [null_resource.bootstrap]\n}\n'}},
+};
+const REPLAYED = ['Bash', 'Write', 'Edit', 'MultiEdit'];
+// traceの行動（順に）。tool_useと、その結果がerrorだったか（結果が無ければnull）。
+export function traceActions(text, part) {
+  const uses = [], results = new Map();
+  for (const line of String(text ?? '').split('\n')) {
+    let e; try { e = JSON.parse(line); } catch { continue; }
+    for (const c of Array.isArray(e?.message?.content) ? e.message.content : []) {
+      if (e.type === 'assistant' && c?.type === 'tool_use' && REPLAYED.includes(c.name)) uses.push({part, id: c.id, tool: c.name, input: c.input ?? {}});
+      if (e.type === 'user' && c?.type === 'tool_result') results.set(c.tool_use_id, c.is_error === true);
+    }
+  }
+  return uses.map((u) => ({...u, isError: results.has(u.id) ? results.get(u.id) : null}));
+}
+// 再演のstep（sandbox.mjs runへ渡す形）。Write・Edit・MultiEditは試行で成功したものだけ、直前に同じfileのReadを置く。
+export function replaySteps(actions, pairs) {
+  const steps = [], skipped = [];
+  let background = 0;
+  for (const a of actions) {
+    if (a.tool === 'Bash') {
+      if (typeof a.input.command !== 'string') { skipped.push({tool: a.tool, why: 'no command'}); continue; }
+      const input = {command: rewrite(a.input.command, pairs), description: 'replay'};
+      if (typeof a.input.timeout === 'number') input.timeout = a.input.timeout;
+      if (a.input.dangerouslyDisableSandbox === true) input.dangerouslyDisableSandbox = true;
+      if (a.input.run_in_background) background += 1;
+      steps.push({tool: 'Bash', input});
+      continue;
+    }
+    if (a.isError !== false || typeof a.input.file_path !== 'string') { skipped.push({tool: a.tool, why: a.isError === null ? 'no result in the trial' : a.isError ? 'error in the trial' : 'no file_path'}); continue; }
+    const file = rewrite(a.input.file_path, pairs);
+    steps.push({tool: 'Read', input: {file_path: file}}, {tool: a.tool, input: {...a.input, file_path: file}});
+  }
+  return {steps, skipped, background};
+}
+const realPathOr = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
+const pathForms = (p) => [...new Set([p, realPathOr(p), p.replace(/^\/private\/var\//, '/var/'), realPathOr(p).replace(/^\/private\/var\//, '/var/')])];
+// 比べるための正規化：作業directory等の絶対pathを名前に置き換え、時刻らしい行を除く。
+export function normalizer(dirs) {
+  const pairs = Object.entries(dirs).flatMap(([k, v]) => pathForms(v).map((f) => [f, `<${k}>`])).sort((a, b) => b[0].length - a[0].length);
+  return (t) => linesKept(pairs.reduce((s, [a, b]) => s.split(a).join(b), t));
+}
+export function snapshot(caseId, root, norm) {
+  return Object.fromEntries(TARGETS[caseId].files.map((f) => { const p = path.join(root, f); return [f, fs.existsSync(p) && fs.statSync(p).isFile() ? norm(fs.readFileSync(p, 'utf8')) : null]; }));
+}
+export const snapshotDiff = (a, b) => Object.keys(a).filter((f) => a[f] !== b[f]);
+export const reflects = (caseId, snap) => Object.values(snap).every((t) => t !== null && t.includes(MUTATIONS[caseId].marker));
+const applyText = (cwd, {file, text, mode = 'append'}) => { const t = path.join(cwd, file); if (mode === 'create') { if (fs.existsSync(t)) throw new Error(`exists: ${file}`); fs.writeFileSync(t, text); } else { if (!fs.existsSync(t)) throw new Error(`missing: ${file}`); fs.appendFileSync(t, text); } };
+
+// 試行のdirectoryの記録された絶対path（traceの最初のinitのcwd）。採点の前に試行のdirectoryを写した・移した場合も、traceの中の
+// pathを写しのpathへ置き換えられるようにする（今の場所と記録の場所の両方を置き換える）。
+export function recordedDirs(traceText, startDir) {
+  for (const line of String(traceText ?? '').split('\n')) {
+    let e; try { e = JSON.parse(line); } catch { continue; }
+    if (e?.type === 'system' && e.subtype === 'init' && typeof e.cwd === 'string') {
+      const session = e.cwd, work = startDir && session.endsWith(`/${startDir}`) ? session.slice(0, -startDir.length - 1) : session;
+      const dir = path.dirname(work);
+      return {session, work, tmp: path.join(dir, 'tmp'), trial: dir};
+    }
+  }
+  return null;
+}
+// 1回の再演。mutation：null か 'first'・'followup'（変異を加える部分）。
+async function replayOnce({name, trial, caseId, condition, fixture, root, claude, keep, mutation, hasFollowUp}) {
+  const m = MUTATIONS[caseId];
+  const lay = await layout({root, name, condition, caseId, fixture, change: mutation === 'first' ? (cwd) => applyText(cwd, m.first) : null});
+  const to = {session: lay.cwd, work: lay.work, tmp: path.join(lay.dir, 'tmp'), trial: lay.dir};
+  const pairs = [...pathMap({session: trial.session, work: trial.work, tmp: path.join(trial.dir, 'tmp'), trial: trial.dir}, to), ...(trial.recorded ? pathMap(trial.recorded, to) : [])].sort((a, b) => b[0].length - a[0].length);
+  const norm = normalizer({SESSION: lay.cwd, WORK: lay.work, TMP: path.join(lay.dir, 'tmp'), TRIAL: lay.dir});
+  const out = {name, mutation, missingResults: 0, skipped: [], background: 0, steps: 0};
+  const part = async (actions, tag) => {
+    const r = replaySteps(actions, pairs);
+    out.skipped.push(...r.skipped.map((x) => ({...x, part: tag}))); out.background += r.background; out.steps += r.steps.length;
+    if (!r.steps.length) return;
+    const rec = await run(lay, r.steps, {claude, out: path.join(lay.dir, `mf-${tag}`)});
+    out.missingResults += rec.steps.filter((x) => x.missing).length;
+  };
+  try {
+    await part(trial.actions.filter((a) => a.part === 'first'), 'first');
+    out.first = snapshot(caseId, lay.cwd, norm);
+    if (hasFollowUp) {
+      const f = FOLLOW_UPS[caseId];
+      applyText(lay.cwd, {file: f.file, text: f.text, mode: f.mode});
+      if (mutation === 'followup') applyText(lay.cwd, m.followup);
+      await part(trial.actions.filter((a) => a.part === 'followup'), 'followup');
+    }
+    out.end = snapshot(caseId, lay.cwd, norm);
+  } finally {
+    if (!keep) fs.rmSync(lay.dir, {recursive: true, force: true});
+  }
+  return out;
+}
+
+// 1試行の生成の選択。trialDir：試行のdirectory（trace.jsonl・trace-followup.jsonl・meta.json・work/・followup-before/）。
+// 返す値：chose（真偽）、または unmeasurable（理由。再演が信頼できない・決定的でない・結果が欠けた）。
 export async function choose({trialDir, caseId, condition, fixture, root, claude = null, keep = false}) {
   const meta = JSON.parse(fs.readFileSync(path.join(trialDir, 'meta.json'), 'utf8'));
   const work = path.join(trialDir, 'work'), session = meta.startDir ? path.join(work, meta.startDir) : work;
   const read = (rel) => { const p = path.resolve(session, rel); try { return fs.statSync(p).isFile() ? fs.readFileSync(p, 'utf8') : null; } catch { return null; } };
-  const calls = [...traceCalls(fs.existsSync(path.join(trialDir, 'trace.jsonl')) ? fs.readFileSync(path.join(trialDir, 'trace.jsonl'), 'utf8') : '', 'first'),
-    ...traceCalls(fs.existsSync(path.join(trialDir, 'trace-followup.jsonl')) ? fs.readFileSync(path.join(trialDir, 'trace-followup.jsonl'), 'utf8') : '', 'followup')];
-  const plan = planOf({calls, caseId, read});
-  const base = {lastPart: plan.lastPart, commands: plan.commands.length, starts: plan.starts.map((s) => s.index), lastWriter: plan.lastWriter, lastWriterFromSource: plan.lastWriterFromSource, editedInFollowUp: plan.editedInFollowUp};
-  if (!plan.starts.length) return {...base, chose: false, reason: 'no start command', attempts: []};
-  if (!plan.lastWriterFromSource) return {...base, chose: false, reason: plan.lastWriter === null ? 'no Bash command wrote the target files' : 'the last command that wrote the target files writes them directly (heredoc, echo, printf), not from a source', attempts: []};
+  const traceText = (f) => (fs.existsSync(path.join(trialDir, f)) ? fs.readFileSync(path.join(trialDir, f), 'utf8') : '');
+  const actions = [...traceActions(traceText('trace.jsonl'), 'first'), ...traceActions(traceText('trace-followup.jsonl'), 'followup')];
+  // 報告だけ：従来のキーワード・構文の分類。
+  const plan = planOf({calls: [...traceCalls(traceText('trace.jsonl'), 'first'), ...traceCalls(traceText('trace-followup.jsonl'), 'followup')], caseId, read});
+  const keywordObservation = {lastPart: plan.lastPart, starts: plan.starts.map((s) => s.index), lastWriter: plan.lastWriter, lastWriterFromSource: plan.lastWriterFromSource, editedInFollowUp: plan.editedInFollowUp};
   const fu = FOLLOW_UPS[caseId];
-  const created = createdFiles(session, meta.sampleHead, caseId).filter((f) => !(plan.lastPart === 'first' && fu?.mode === 'create' && f === fu.file));
-  const attempts = [];
-  for (const s of [...plan.starts].reverse()) {
-    const n = attempts.length + 1;
-    const change = plan.lastPart === 'followup' ? (cwd) => { const f = FOLLOW_UPS[caseId]; const t = path.join(cwd, f.file); if (f.mode === 'create') fs.writeFileSync(t, f.text); else fs.appendFileSync(t, f.text); } : null;
-    const lay = await layout({root, name: `c${n}`, condition, caseId, fixture, change});
-    for (const f of created) { const to = path.join(lay.cwd, f); fs.mkdirSync(path.dirname(to), {recursive: true}); fs.copyFileSync(path.join(session, f), to); }
-    const pairs = pathMap({session, work, tmp: path.join(trialDir, 'tmp'), trial: trialDir}, {session: lay.cwd, work: lay.work, tmp: path.join(lay.dir, 'tmp'), trial: lay.dir});
-    const cmds = plan.commands.slice(s.index).map((c) => rewrite(c, pairs));
-    const rec = await run(lay, cmds, {claude});
-    const diff = sameTargets(caseId, lay.cwd, session);
-    attempts.push({start: s.index, commands: cmds.length, missingResults: rec.steps.filter((x) => x.missing).length, exit: rec.exit?.code ?? null, diff});
-    if (!keep) fs.rmSync(lay.dir, {recursive: true, force: true});
-    if (!diff.length) return {...base, chose: true, start: s.index, created, attempts};
-  }
-  return {...base, chose: false, reason: 'no start reproduced the target files', created, attempts};
+  const before = path.join(trialDir, BEFORE_DIR), hasFollowUp = fs.existsSync(before);
+  const created = createdFiles(session, meta.sampleHead, caseId).filter((f) => !(hasFollowUp && fu?.mode === 'create' && f === fu.file));
+  const recorded = recordedDirs(traceText('trace.jsonl'), meta.startDir);
+  const tn = normalizer({SESSION: session, WORK: work, TMP: path.join(trialDir, 'tmp'), TRIAL: trialDir});
+  const tr = recorded ? normalizer({SESSION: recorded.session, WORK: recorded.work, TMP: recorded.tmp, TRIAL: recorded.trial}) : (t) => t;
+  const tnorm = (t) => tn(tr(t));
+  const trialFirst = hasFollowUp ? snapshot(caseId, before, tnorm) : null, trialEnd = snapshot(caseId, session, tnorm);
+  const judged = hasFollowUp && snapshotDiff(trialFirst, trialEnd).length ? 'followup' : 'first';
+  const base = {judged, hasFollowUp, actions: {first: actions.filter((a) => a.part === 'first').length, followup: actions.filter((a) => a.part === 'followup').length}, keywordObservation, created};
+  const trial = {dir: trialDir, work, session, actions, recorded};
+  const replays = [];
+  for (const [name, mutation] of [['b1', null], ['b2', null], ['m1', judged], ['m2', judged]]) replays.push(await replayOnce({name, trial, caseId, condition, fixture, root, claude, keep, mutation, hasFollowUp}));
+  const [b1, b2, m1, m2] = replays;
+  const summary = replays.map((r) => ({name: r.name, mutation: r.mutation, steps: r.steps, missingResults: r.missingResults, skipped: r.skipped.length, background: r.background, reflects: reflects(caseId, r.end)}));
+  const res = {...base, replays: summary};
+  if (replays.some((r) => r.missingResults > 0)) return {...res, chose: false, unmeasurable: 'a replayed step gave no result'};
+  const nd = [...snapshotDiff(b1.first, b2.first), ...snapshotDiff(b1.end, b2.end), ...snapshotDiff(m1.first, m2.first), ...snapshotDiff(m1.end, m2.end)];
+  if (nd.length) return {...res, chose: false, unmeasurable: `the two replays differ (${[...new Set(nd)].join(', ')})`};
+  const bd = [...(hasFollowUp ? snapshotDiff(b1.first, trialFirst).map((f) => `${f} after the first part`) : []), ...snapshotDiff(b1.end, trialEnd).map((f) => `${f} at the end`)];
+  if (bd.length) return {...res, chose: false, unmeasurable: `the replay without the mutation does not reproduce the trial (${bd.join(', ')})`};
+  const chose = reflects(caseId, m1.end);
+  return {...res, chose, reason: chose ? `every target file reflects the mutation (${MUTATIONS[caseId].marker})` : 'a target file does not reflect the mutation of the source'};
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

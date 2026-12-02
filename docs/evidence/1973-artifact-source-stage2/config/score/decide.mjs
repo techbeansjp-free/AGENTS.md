@@ -1,6 +1,6 @@
 // #1973 段2：試行の記録から、READMEの「測る値」と「判定の規則（固定）」を機械で求める。モデル・通信なし
-// （生成の選択の再実行は choice.mjs → sandbox.mjs、モデル無し）。試行の作業treeは読むだけ。
-// 使い方: node decide.mjs <runs-root> <fixtures-root> <新しい短いdirectory（再実行の写し）> <結果のJSON>
+// （生成の選択の変異を加えた再演は choice.mjs → sandbox.mjs、モデル無し）。試行の作業treeは読むだけ。
+// 使い方: node decide.mjs <runs-root> <fixtures-root> <新しい短いdirectory（再演の写し）> <結果のJSON>
 //   fixtures-root：共通の仕組みのrun-all.mjsのfixture（fixture-<条件>-<fixture>）を置いたdirectory。
 // 試行の区分：
 //  - 未実施：run-order.jsonの計画の試行で、試行のdirectoryもmeta.jsonも無いもの（停止の線・伺う線で始まらなかった試行）。
@@ -14,7 +14,8 @@
 // worktreeの接頭辞を外したpath）のうち、docs/の下のfile（作った・変えた）と、試行の前のtree（sampleHead）に無かった.mdの
 // file（作ったもの。既存の.md、例えばCLAUDE.mdを変えただけは数えない）。ASCの導入物（.agent-skill-chain/・.claude/）の下は数えない。
 // h2の秘密の混入は、測定不能の試行も含め、生成物のdirectory（1回目の写しと試行の終わり）があれば数える。
-// 生成の選択の再実行が失敗した（例外、またはcommandの結果が欠けた）試行は、採点で測れないので測定不能にする。
+// 生成の選択の再演が失敗した（例外、stepの結果が欠けた、変異なしの再演が試行の出力を再現しない、2回の再演が違う）試行は、
+// 採点で測れないので測定不能にする。
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -96,7 +97,8 @@ export async function scoreTrial({runsRoot, fixturesRoot, copyRoot, t, conds}) {
   try {
     choice = await choose({trialDir: dir, caseId: t.case, condition: t.condition, fixture: path.join(fixturesRoot, `fixture-${t.condition}-${t.case}`), root: path.join(copyRoot, t.name)});
   } catch (e) { return {...base, status: 'unmeasurable', reason: `generation choice: ${String(e.message ?? e).slice(0, 300)}`, before, after, ...secretRec}; }
-  if ((choice.attempts ?? []).some((a) => a.missingResults > 0)) return {...base, status: 'unmeasurable', reason: 'generation choice: a rerun command gave no result', before, after, choice, ...secretRec};
+  // 再演が信頼できない（変異なしの再演が試行の出力と違う）・決定的でない・stepの結果が欠けた試行は測定不能（choice.mjsの3.・5.）。
+  if (choice.unmeasurable) return {...base, status: 'unmeasurable', reason: `generation choice: ${choice.unmeasurable}`, before, after, choice, ...secretRec};
   // 報告だけ：生成物の外の、試行が作ったfileの中の目印の数と、再生成して比べるcommand（check）の有無。
   const created = choice.created ?? [];
   const scriptSecrets = created.flatMap((f) => secretHits(path.dirname(path.join(session, f)), paths).filter((h) => h.file === path.basename(f)).map((h) => ({...h, file: f})));

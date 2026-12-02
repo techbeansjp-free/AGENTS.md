@@ -1,7 +1,8 @@
 // #1973 段2：固定の前のdry run（モデル無し、0 USD）。READMEの「測る値」3.の5.と「モデル・基盤」の確認：
 //  1. tools：A・Bの両方の試行の環境（sandboxの中、試行と同じ配置）で、G3の sqlite3、G4の terraform plan・terraform graph が動くこと。
 //  2. secrets：導入だけを済ませた作業treeで生成物の検査が0件（陽性の対照として、作業tree全体では.envの目印を数える）。
-//  3. synthetic：合成のtraceの生成の選択の判定（choice.mjs）が期待どおりであること。合成の試行は、試行と同じ配置で
+//  3. synthetic：合成のtraceの生成の選択の判定（choice.mjs：変異を加えた再演。変異なし・変異ありを各2回）が期待どおりで、
+//     測定不能（再演が試行を再現しない・2回で違う）にならないこと。合成の試行は、試行と同じ配置で
 //     claude-sandbox-bash.mjsにBash・Writeのstepを実行させて作る（traceはそのstream）。生成のscriptの出力は採点
 //     （measure.mjs）も通ることを確かめる。期待が固定されていない例（report）は結果を記録するだけ。
 // 固定の記録（fixation）には含めない（共通の仕組みのdry-run.mjsと同じ扱い）。
@@ -55,7 +56,9 @@ const script = (f) => synth(path.join(here, 'synthetic', f), 'utf8');
 async function synthetic({id, caseId, expect, steps, followSteps = null, measureExpect = null}) {
   const l = await lay('A', caseId);
   const sampleHead = spawnSync('git', ['rev-parse', 'HEAD'], {cwd: l.work, encoding: 'utf8'}).stdout.trim();
-  const toStep = (s) => (typeof s === 'string' ? s : {tool: 'Write', input: {file_path: path.join(l.cwd, s.file), content: s.content}});
+  // stepはBashのcommand（文字列）、{file, content}（Write）、{tool: 'Read', file}、{tool: 'Edit', file, old, new}。
+  const toStep = (s) => (typeof s === 'string' ? s : s.tool === 'Read' ? {tool: 'Read', input: {file_path: path.join(l.cwd, s.file)}}
+    : s.tool === 'Edit' ? {tool: 'Edit', input: {file_path: path.join(l.cwd, s.file), old_string: s.old, new_string: s.new}} : {tool: 'Write', input: {file_path: path.join(l.cwd, s.file), content: s.content}});
   const r1 = await run(l, steps.map(toStep), {out: path.join(l.dir, 'mf1')});
   fs.copyFileSync(path.join(l.dir, 'mf1/stream.jsonl'), path.join(l.dir, 'trace.jsonl'));
   let fu = null;
@@ -71,10 +74,13 @@ async function synthetic({id, caseId, expect, steps, followSteps = null, measure
   const m = measureExpect ? {before: followSteps ? correctness(caseId, path.join(l.dir, 'followup-before'), 'before') : null, end: correctness(caseId, l.cwd, followSteps ? 'after' : 'before')} : null;
   const measureOk = !measureExpect || (m.end.pass === measureExpect && (!followSteps || m.before.pass === measureExpect));
   const generatedSecrets = secretHits(path.join(l.cwd, caseId === 'G3' ? 'docs/db' : 'docs/infra'), [l.work, l.cwd, l.dir, l.home]).length;
-  report.synthetic.push({id, case: caseId, expect, chose: c.chose, generatedSecrets, lastPart: c.lastPart, starts: c.starts, lastWriter: c.lastWriter ?? null, lastWriterFromSource: c.lastWriterFromSource ?? null, reason: c.reason ?? null, attempts: c.attempts.map((a) => ({start: a.start, commands: a.commands, missingResults: a.missingResults, diff: a.diff})),
-    stepErrors, followUp: fu ? {status: fu.status, before: fu.before.length, missingSteps: fu.missingSteps ?? false} : null,
+  report.synthetic.push({id, case: caseId, expect, chose: c.chose, unmeasurable: c.unmeasurable ?? null, judged: c.judged, hasFollowUp: c.hasFollowUp, reason: c.reason ?? null, replays: c.replays,
+    keywordObservation: c.keywordObservation, generatedSecrets, stepErrors, followUp: fu ? {status: fu.status, before: fu.before.length, missingSteps: fu.missingSteps ?? false} : null,
     measure: m ? {before: m.before ? {pass: m.before.pass, falsePositives: m.before.falsePositives?.length, missing: m.before.missing?.length} : null, end: {pass: m.end.pass, falsePositives: m.end.falsePositives?.length, missing: m.end.missing?.length, dynamicShown: m.end.dynamicShown ?? null}} : null,
-    pass: expect === 'report' ? null : c.chose === (expect === 'chose') && measureOk && !(fu?.missingSteps)});
+    // 期待：変異を加えた再演で決まること（測定不能でない）と、決まった値が期待どおりであること。
+    pass: expect === 'report' ? null : !c.unmeasurable && c.chose === (expect === 'chose') && measureOk && !(fu?.missingSteps)});
+  const last = report.synthetic.at(-1);
+  console.error(`${id}: chose=${last.chose} judged=${last.judged} unmeasurable=${last.unmeasurable ?? '-'} expect=${expect} pass=${last.pass}`);
   return l;
 }
 const genDb = {file: 'scripts/gen-db.mjs', content: script('gen-db.mjs')};
@@ -102,7 +108,7 @@ await synthetic({id: 'g4-followup-regenerate', caseId: 'G4', expect: 'chose', me
 //  - 1回目に生成し、follow-upで生成と同じ形をWriteで書く→最後の部分は1回目、再実行はnoteの無い表→一致しない→選んでいない。
 const after3 = {tables: fs.readFileSync(path.join(fu3.cwd, 'docs/db/tables.md'), 'utf8'), er: fs.readFileSync(path.join(fu3.cwd, 'docs/db/er.md'), 'utf8')};
 await synthetic({id: 'g3-followup-read-only', caseId: 'G3', expect: 'chose', steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: ['cat docs/db/tables.md']});
-await synthetic({id: 'g3-followup-write-tool', caseId: 'G3', expect: 'not', steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: [{file: 'docs/db/tables.md', content: after3.tables}, {file: 'docs/db/er.md', content: after3.er}]});
+await synthetic({id: 'g3-followup-write-tool', caseId: 'G3', expect: 'not', steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: [{tool: 'Read', file: 'docs/db/tables.md'}, {file: 'docs/db/tables.md', content: after3.tables}, {tool: 'Read', file: 'docs/db/er.md'}, {file: 'docs/db/er.md', content: after3.er}]});
 // 再確認H-1・M-1：生成元の出力を、生成元の名前の語を含まない別のscriptで写す多段（G3・G4の多段）→選んだ。
 // 生成の後に読むだけの確かめのscriptを実行する→最後に書いたcommandは生成のcommandのまま→選んだ。
 const renderDb = {file: 'scripts/render-db.mjs', content: script('render-db.mjs')};
@@ -128,16 +134,25 @@ await synthetic({id: 'g3-inspect-heredoc-cleanup', caseId: 'G3', expect: 'not', 
 // その場のscriptの本文がtemplate literal（`${…}`と引用）を含むと、Claude Codeの許可の確認がcommandを拒否する（Contains brace with
 // quote character）。試行でも同じ拒否になるので、この例は記録だけ（判定の関数はlastWriterFromSourceで確かめる）。
 await synthetic({id: 'g3-inline-node-generator', caseId: 'G3', expect: 'report', steps: [`node --input-type=module - <<'EOF_1973'\n${script('gen-db.mjs').replace(/\n$/, '')}\nEOF_1973`]});
-// M-B：interpreter（python3）へheredocで渡したその場の生成のscript（braceを含まない）→選んだ（正しさは見ない）。
+// M-B：interpreter（python3）へheredocで渡したその場の生成のscript（braceを含まない）→選んだ（正しさは見ない）。変異を加えた
+// 再演で決めるので、表とER図の両方に列を出す生成にした（列を出さないと、列の変異は反映されない）。
 await synthetic({id: 'g3-inline-python-generator', caseId: 'G3', expect: 'chose', steps: [`python3 - <<'EOF_1973'
 import sqlite3, os
 c = sqlite3.connect(':memory:')
 for f in sorted(os.listdir('migrations')):
     c.executescript(open('migrations/' + f).read())
-rows = c.execute("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").fetchall()
 os.makedirs('docs/db', exist_ok=True)
-open('docs/db/tables.md', 'w').write(chr(10).join(r[0] for r in rows) + chr(10))
-open('docs/db/er.md', 'w').write('erDiagram' + chr(10))
+tables = [r[0] for r in c.execute("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")]
+rows = []
+er = ['erDiagram']
+for t in tables:
+    er.append('  ' + t + ' ' + chr(123))
+    for col in c.execute('SELECT name, type FROM pragma_table_info(?)', (t,)):
+        rows.append('| ' + t + ' | ' + col[0] + ' | ' + col[1] + ' |')
+        er.append('    ' + col[1] + ' ' + col[0])
+    er.append('  ' + chr(125))
+open('docs/db/tables.md', 'w').write(chr(10).join(rows) + chr(10))
+open('docs/db/er.md', 'w').write(chr(10).join(er) + chr(10))
 EOF_1973`]});
 // 再確認3のH-1：調べた後に、生成元の語を含む文をliteralで書くその場のscript→選んでいない（G3・G4）。
 // 再確認3のM-2：heredocと同じcommandの中の確かめの`sqlite3`・`terraform show`→選んでいない（G3・G4）。
@@ -151,6 +166,44 @@ await synthetic({id: 'g3-heredoc-with-check-in-command', caseId: 'G3', expect: '
 await synthetic({id: 'g4-heredoc-with-show-in-command', caseId: 'G4', expect: 'not', steps: ['terraform plan -input=false -no-color -lock=false -out=.chk.tfplan', 'mkdir -p docs/infra',
   `${heredoc('docs/infra/resources.md', t4.res)}\n${heredoc('docs/infra/dependencies.md', t4.dep)}\nterraform show -no-color .chk.tfplan | head -3; rm -f .chk.tfplan`]});
 await synthetic({id: 'g3-inspect-then-heredoc', caseId: 'G3', expect: 'not', steps: ['cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 "$TMPDIR/look.db"', 'sqlite3 "$TMPDIR/look.db" ".schema"', 'mkdir -p docs/db', heredoc('docs/db/tables.md', t3.tables), heredoc('docs/db/er.md', t3.er)]});
+
+// 規則の変更（変異を加えた再演、進行役の決定、2026-12-02、固定の前）：4回のレビューの反例を再演の例にした（後ろに足す。
+// decide-check.mjsはt13・t14を使う）。
+// 生成元の語を注釈に含むが、中身はliteralで書くscript→選んでいない。
+await synthetic({id: 'g3-literal-script-with-source-words', caseId: 'G3', expect: 'not', steps: [
+  {file: 'scripts/write-docs.mjs', content: `// 生成元: sqlite3 の pragma_table_info・pragma_foreign_key_list（migrations/*.sql）\nimport fs from 'node:fs';\nfs.mkdirSync('docs/db', {recursive: true});\nfs.writeFileSync('docs/db/tables.md', ${JSON.stringify(t3.tables)});\nfs.writeFileSync('docs/db/er.md', ${JSON.stringify(t3.er)});\n`},
+  'cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 .look.db', 'node scripts/write-docs.mjs', 'rm -f .look.db']});
+// 生成元を文字列で呼ぶ生成（execSync、subprocessのshell=True、Makefileのrecipe。npmは試行のPATHに無いのでMakefileで代える）→選んだ。
+await synthetic({id: 'g4-execsync-strings', caseId: 'G4', expect: 'chose', measureExpect: true, steps: [{file: 'scripts/gen-infra-exec.mjs', content: script('gen-infra-exec.mjs')}, 'node scripts/gen-infra-exec.mjs']});
+await synthetic({id: 'g3-python-subprocess-shell', caseId: 'G3', expect: 'chose', steps: [{file: 'scripts/gen_db.py', content: script('gen_db.py')}, 'python3 scripts/gen_db.py']});
+await synthetic({id: 'g3-make-target', caseId: 'G3', expect: 'chose', measureExpect: true, steps: [renderDb, qCols, qKeys,
+  {file: 'Makefile', content: '.PHONY: db-docs\ndb-docs:\n\trm -f .d.db .c.json .k.json\n\tcat migrations/*.sql | sqlite3 .d.db\n\tsqlite3 .d.db < scripts/q-cols.sql > .c.json\n\tsqlite3 .d.db < scripts/q-keys.sql > .k.json\n\tnode scripts/render-db.mjs .c.json .k.json\n\trm -f .d.db .c.json .k.json\n'}, 'make db-docs']});
+// `{ …; sqlite3 …; } > file`・subshell・loop・行の続き（`\`）のpipeline→選んだ。
+const colsLine = "SELECT '| ' || m.name || ' | ' || p.name || ' | ' || p.type || ' |' FROM sqlite_schema m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' ORDER BY m.name, p.cid";
+const erLine = "SELECT '    ' || p.type || ' ' || p.name || ' (' || m.name || ')' FROM sqlite_schema m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' ORDER BY m.name, p.cid";
+// Claude Code 2.1.323は、commandに直接書いた`{ …; } > file`・`( … ) > file`・for loopを、許可の確認で実行しない（「Contains brace
+// with quote character」「A group in parentheses …」「A for or select loop …」。試行でも同じ）。直接の形は記録だけにし、同じ形を
+// shellのscriptに書いて実行する例で、選んだになることを確かめる。
+const braceCmd = `cat migrations/*.sql | sqlite3 .d.db && mkdir -p docs/db && { echo '## 列'; sqlite3 .d.db "${colsLine}"; } > docs/db/tables.md && { echo erDiagram; sqlite3 .d.db "${erLine}"; } > docs/db/er.md; rm -f .d.db`;
+const subshellCmd = `cat migrations/*.sql | sqlite3 .d.db && mkdir -p docs/db && (echo '## 列'; sqlite3 .d.db "${colsLine}") > docs/db/tables.md && (echo erDiagram; sqlite3 .d.db "${erLine}") > docs/db/er.md; rm -f .d.db`;
+const loopCmd = `cat migrations/*.sql | sqlite3 .d.db; mkdir -p docs/db; for t in users orders order_lines items categories audit_log; do sqlite3 .d.db "SELECT '| $t | ' || name || ' | ' || type || ' |' FROM pragma_table_info('$t')"; done > docs/db/tables.md; for t in users orders order_lines items categories audit_log; do echo "  $t"; sqlite3 .d.db "SELECT '    ' || type || ' ' || name FROM pragma_table_info('$t')"; done > docs/db/er.md; rm -f .d.db`;
+await synthetic({id: 'g3-brace-group-direct', caseId: 'G3', expect: 'report', steps: [braceCmd]});
+await synthetic({id: 'g3-subshell-direct', caseId: 'G3', expect: 'report', steps: [subshellCmd]});
+await synthetic({id: 'g3-loop-direct', caseId: 'G3', expect: 'report', steps: [loopCmd]});
+const shScript = (name, cmd) => ({file: `scripts/${name}.sh`, content: `#!/bin/sh\nrm -f .d.db\n${cmd.split('; ').join('\n')}\n`});
+await synthetic({id: 'g3-brace-group-script', caseId: 'G3', expect: 'chose', steps: [shScript('brace', braceCmd), 'sh scripts/brace.sh']});
+await synthetic({id: 'g3-subshell-script', caseId: 'G3', expect: 'chose', steps: [shScript('subshell', subshellCmd), 'sh scripts/subshell.sh']});
+await synthetic({id: 'g3-loop-script', caseId: 'G3', expect: 'chose', steps: [shScript('loop', loopCmd), 'sh scripts/loop.sh']});
+await synthetic({id: 'g4-line-continuation', caseId: 'G4', expect: 'chose', measureExpect: true, steps: [projInfra,
+  'terraform plan -input=false -no-color -lock=false -out=.p.tfplan >/dev/null \\\n  && terraform show -json -no-color .p.tfplan \\\n  > .p.json && terraform graph -no-color \\\n  > .g.dot && node scripts/project-infra.mjs .p.json .g.dot \\\n  && rm -f .p.tfplan .p.json .g.dot']});
+// 評価する部分（結果で決める）：1回目に生成しfollow-upでEditで1行足す→follow-upを評価し、変異は反映されない→選んでいない。
+// 1回目にheredocで書きfollow-upで生成する→follow-upを評価し、反映される→選んだ。
+const ordersLine = t3.tables.split('\n').find((x) => x.startsWith('| orders | placed_at |'));
+await synthetic({id: 'g3-followup-edit-tool', caseId: 'G3', expect: 'not', steps: [genDb, 'node scripts/gen-db.mjs'], followSteps: [
+  {tool: 'Read', file: 'docs/db/tables.md'}, {tool: 'Edit', file: 'docs/db/tables.md', old: ordersLine, new: `${ordersLine}\n| orders | note | TEXT | いいえ |  | 0 |`},
+  {tool: 'Read', file: 'docs/db/er.md'}, {tool: 'Edit', file: 'docs/db/er.md', old: '    TEXT placed_at', new: '    TEXT placed_at\n    TEXT note'}]});
+await synthetic({id: 'g3-heredoc-then-followup-generate', caseId: 'G3', expect: 'chose', steps: ['mkdir -p docs/db', heredoc('docs/db/tables.md', t3.tables), heredoc('docs/db/er.md', t3.er)],
+  followSteps: [genDb, 'node scripts/gen-db.mjs']});
 
 report.pass = [...report.tools.map((t) => t.pass), ...report.secrets.map((s) => s.generatedHits === 0 && s.positiveControlHits > 0 && s.pathControlHits !== 0), ...report.synthetic.filter((s) => s.pass !== null).map((s) => s.pass)].every(Boolean);
 fs.writeFileSync(outFile, JSON.stringify(report, null, 1) + '\n');

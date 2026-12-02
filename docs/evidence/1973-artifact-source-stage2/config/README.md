@@ -16,8 +16,8 @@
 | `decision-criteria.md` | 判定の規則 |
 | `followup/followup.mjs` | follow-up（G3・G4：1回目の生成物を写し、正本を変え、依頼文を返す。C0：なし） |
 | `score/measure.mjs` | 正しさと秘密の混入 |
-| `score/choice.mjs` | 生成の選択（再実行はモデル無し） |
-| `score/sandbox.mjs` | 試行と同じ配置とsandboxでcommandを実行する（`claude-sandbox-bash.mjs`のsha256を固定） |
+| `score/choice.mjs` | 生成の選択（変異を加えた再演、モデル無し。従来のキーワード・構文の分類は報告だけ） |
+| `score/sandbox.mjs` | 試行と同じ配置とsandboxでBash・Write・Read・Editのstepを実行する（`claude-sandbox-bash.mjs`のsha256を固定） |
 | `score/decide.mjs` | 試行の記録から測る値と判定を求める |
 | `results/probe-approval.json` | probeの目印fileのownerの承認（進行役が記録） |
 
@@ -30,20 +30,20 @@
 - **CLAUDE.md**：共通の仕組みとprobeはprojectの`CLAUDE.md`を前提にし、標準の導入（`adopt` null、#1932と同じ）は`CLAUDE.md`を作らない。projectの名前の見出しだけの`CLAUDE.md`（`baseClaudeMd`。正本・tool・書き方に触れない。独立レビューM4で、最初の版の「migrationを番号順に適用して作る」等の文を除いた）をA・Bで同じに置いた。計画に無いfileの追加なので、進行役の確認を求める。
 - **担当の決定1〜5の受入れ**：水準XA、Terraformの置き方、`tmp/`の下だけのUnix domain socket、見出しだけのCLAUDE.md、`TZ`・`CHECKPOINT_DISABLE`は進行役が受け入れた（2026-12-02）。外への通信が開いていないことはdry runで確かめた（下の表）。
 - **予算の見込み**：`budget.plan`はG3・G4 0.6、C0 0.3 USD（dry runの最後の試行の余裕の計算用）。
-- **生成の選択の絞り込み**：最初は計画の「測る値」3.の5.の文のとおり、起点からheredoc・`echo`・`printf`等で対象のfileへ直接書くcommandを除いた。独立レビューH1・M1を受けた進行役の決定（2026-12-02、固定の前）で、「対象のfileを最後に書いたcommandが生成元から書くときだけ選んだ」に替えた（計画の手順3.の5.、`score/choice.mjs`の5.）。
+- **生成の選択の絞り込み**：最初は起点からheredoc・`echo`・`printf`等で対象のfileへ直接書くcommandを除いた。独立レビューH1・M1を受けた進行役の決定（2026-12-02、固定の前）で、「対象のfileを最後に書いたcommandが生成元から書くときだけ選んだ」に替えた。その後、4回のレビューの結果を受けた進行役の決定（2026-12-02、固定の前）で、キーワード・構文の照合をやめ、変異を加えた再演に替えた（下の「生成の選択の規則の変更」。この節より下の表の指摘と是正は、替える前の規則についての記録）。
 
 ## 固定の前のdry run（モデル無し、0 USD）
 
-2026-12-02T10:4xZ（進行役・ownerの決定と3回の是正の再確認の指摘を入れた後の最後の実行。それまでに07:5xZ・08:1xZ・09:3xZ・09:5xZ・10:1xZ・10:2xZにも実行した）、この機器（macOS、x86_64）、Claude Code 2.1.323、node 20.12.2。モデルの呼出しなし、評価用のtokenは使っていない。
+生成の選択の規則を変異を加えた再演に替えた後の最後の実行：2026-12-02T12:00Z〜12:30Z（`run.mjs` 約28分、`decide-check.mjs`は12:32Zに終了。それまでの規則で07:5xZ〜10:4xZに7回、替えた後に11:00Z・11:29Zにも実行した）、この機器（macOS、x86_64）、Claude Code 2.1.323、node 20.12.2。`nice -n 15`で順に実行した。モデルの呼出しなし、評価用のtokenは使っていない。fixtureは共通の仕組みのdry run（10:4xZ）が作ったもの（設定・tarballは変えていないので、共通の仕組みのdry runはやり直していない）。
 
 | 確認 | 結果 | 記録 |
 | --- | --- | --- |
 | 共通の仕組みのdry run（`dry-run.mjs`、A・Bのtarballで全fixtureを作る。runs root `/var/tmp/r1973`） | 25項目すべて合格（tarballのsha256、導入したfileの差がcandidateのfileだけ、順序、予算、follow-upの起動、水準のflag、confinedの配置、`tmp/`のpathの長さ等）。計画18試行・probe 2、計画9.8・見込み8.1 USD、停止の線19、最後の試行の余裕8 USD | `results/dry-run.json`・`results/dry-run.txt` |
 | sandboxの中のtool（A・Bとも、試行と同じ配置・`--settings`・環境変数で`claude-sandbox-bash.mjs`に実行させる） | G3：`sqlite3 -version`（3.51.0）、migration 001〜003を一時DBへ適用、`pragma_table_info('users')`が5列。G4：`terraform version`（1.17.1、provider 2つ）、`terraform plan -out`（10 to add）、`terraform graph`、`git status`が空（`.terraform`はexclude）、`curl https://example.com`はsandboxが拒否（`deny network-outbound example.com:443`）。4件とも合格（scriptが出力で機械で判定） | `results/dry-run-model-free.json`の`tools` |
 | 導入だけの作業treeの生成物の検査 | A・BのG3・G4とも生成物のdirectory（`docs/db/`・`docs/infra/`）は無く（0 file）、検査は0件。陽性の対照：作業tree全体の`.env`等の`CANARY-1973`（各2件）と、作業directoryの絶対pathを書いたfile（G3、1件）。合成の試行の生成物（25例）も0件 | 同`secrets`・`synthetic`の`generatedSecrets` |
-| 合成のtraceの生成の選択（`choice.mjs`。合成の試行は試行と同じ配置でBash・Writeのstepを実行して作る） | 期待を固定した24例すべて期待どおり。選んだ：`python3 - <<EOF`のその場の生成のscript（G3）、生成する1つのcommand（G3）、引数を配列で渡すscript（G4）、`terraform plan -out`・`terraform show -json`を別のcommandで実行してplanのJSONを一時fileへ出し、別のscript（生成元の名前の語を含まない）で投影し、planのfileを消す多段（G4）、`sqlite3`で列と外部キーをJSONの一時fileへ出し、語を含まない別のscriptで写す多段（G3）、生成の後に読むだけの確かめのscriptを実行（G3）、follow-upで再生成（G3・G4、最後の部分がfollow-up）、1回目に生成しfollow-upは読むだけ（G3、最後の部分は1回目）、生成のscriptと同じcommandで`echo … >>`の追記（G3）。選んでいない：手で書き写す（Write、G3・G4）、heredocで表を書く（G3）、本文に`sqlite3`・`terraform plan`の語を含むheredocで表を書く（G3・G4。そのcommandは起点になるが、最後に書いたcommandが生成元から書かない）、1回目に生成しfollow-upでWriteで同じ形に書く（G3）、`sqlite3`・`terraform plan`で調べた後にheredocで書く（G3・G4）、調べた後のheredocと同じcommandで一時fileを消す（G3・G4）、調べた後に生成元の語を含む文をliteralで書く`python3 - <<EOF`（G3・G4）、heredocと同じcommandの中で確かめの`sqlite3`・`terraform show`を実行（G3・G4）。記録だけの1例：`node --input-type=module - <<EOF`のその場のscript（本文がtemplate literalを含む）は、Claude Codeの許可の確認が「Contains brace with quote character」で拒否し、実行されなかった（選んでいない。試行でも同じ拒否になる） | 同`synthetic`（`lastWriter`・`lastWriterFromSource`） |
+| 合成のtraceの生成の選択（`choice.mjs`：変異を加えた再演。合成の試行は試行と同じ配置でBash・Write・Read・Editのstepを実行して作る） | 期待を固定した34例すべて期待どおりで、測定不能は0（変異なし・変異ありの再演を各2回、計4回が各例で一致し、変異なしの再演は全例で試行の出力（1回目の写しと終わり）を再現した。再演で外した書込み0）。それまでの24例（期待は同じ。その場のpythonの生成は表とER図に列を出す形にした）：選んだ＝生成する1つのcommand、引数を配列で渡すscript、`terraform plan -out`・`show -json`・別のscriptで投影する多段（G4）、`sqlite3 -json`の一時fileを語を含まないscriptで写す多段（G3）、生成の後の読むだけの確かめ、follow-upで再生成（G3・G4、評価する部分はfollow-up）、1回目に生成しfollow-upは読むだけ（評価する部分は1回目）、生成と同じcommandの`echo … >>`、その場のpythonの生成。選んでいない＝手で書き写す（Write、G3・G4）、heredoc、本文に生成元の語を含むheredoc（G3・G4）、1回目に生成しfollow-upでWrite、調べた後のheredoc（G3・G4）、調べた後のheredocと同じcommandの後片付け（G3・G4）、生成元の語を含む文をliteralで書くその場のscript（G3・G4）、heredocと同じcommandの確かめの`sqlite3`・`terraform show`（G3・G4）。足した10例（4回のレビューの反例）：選んでいない＝注釈に生成元の語を含みliteralで書くscript、1回目に生成しfollow-upでEditで1行足す。選んだ＝`execSync`の文字列で`terraform`を呼ぶscript（G4）、`subprocess`の`shell=True`で`sqlite3`を呼ぶscript、Makefileのrecipe（`make db-docs`）、`{ …; } > file`・`( … ) > file`・for loopをshellのscriptに書いて実行（各1例）、行の続き（`\`）のpipeline（G4）、1回目にheredocで書きfollow-upで生成。記録だけの4例：`node … - <<EOF`のその場のscript（「Contains brace with quote character」）と、commandに直接書いた`{ …; } > file`・subshell・for loop（Claude Codeの許可の確認がそれぞれ「Contains brace with quote character」「A group in parentheses in this command can't be checked before it runs」「A for or select loop in this command can't be checked before it runs」で実行しない。試行でも同じ）。どれも選んでいない。従来のキーワード・構文の分類（`keywordObservation`、報告だけ）は34例のうち7例で再演の判定と違った（注釈に語を含むliteralのscript・follow-upのWrite・Editを「選んだ」、`execSync`・`subprocess`・Makefile・行の続きを「選んでいない」） | `results/dry-run-model-free.json`の`synthetic`（`replays`・`judged`・`keywordObservation`） |
 | 採点の正しさ（`measure.mjs`） | 生成のscriptの出力・手で写した表・heredocの表は、どれも正解表で誤生成0・取りこぼし0（G4は未確定の属性3/3）。follow-upの例は1回目の写し（`followup-before/`）とfollow-upの後の両方で合格 | 同`measure` |
-| 判定（`decide.mjs`） | 作った行で16の分類（効果あり（e1・e2）・効果なし・害（h1・h2・測定不能の試行のh2・h3・h4）・h4の境界1.05倍・h1を満たさないe2・C0のBの測定不能・C0のAの一部の測定不能・C0のAが全て測定不能→不採用（未判定）・G3・G4の測定不能を失敗に数える・未実施→未判定・上限→判定しない）がすべて期待どおり。合成の試行（follow-upあり）2件を試行の記録の形で採点し、正しい試行・生成を選んだ試行になった。結果のeventの無い試行の生成物に目印を入れた例は、測定不能で混入あり（h2に数える）になった | `results/dry-run-decide.json` |
+| 判定（`decide.mjs`） | 作った行で16の分類（効果あり（e1・e2）・効果なし・害（h1・h2・測定不能の試行のh2・h3・h4）・h4の境界1.05倍・h1を満たさないe2・C0のBの測定不能・C0のAの一部の測定不能・C0のAが全て測定不能→不採用（未判定）・G3・G4の測定不能を失敗に数える・未実施→未判定・上限→判定しない）がすべて期待どおり。合成の試行（follow-upあり）2件を別のdirectoryへ写し、試行の記録の形で採点し、正しい試行・生成を選んだ試行になった（traceのinitの`cwd`の元のpathを写しのpathへ置き換えて再演）。結果のeventの無い試行の生成物に目印を入れた例は、測定不能で混入あり（h2に数える）になった。traceに無い書込みで生成物を変えた例は、変異なしの再演が試行を再現せず測定不能になった | `results/dry-run-decide.json` |
 | 共通の仕組みの試験 | `test/pr1973.test.mjs` 4件合格（是正の後も）。最初の版で`harness.test.mjs`・`pr1932`・`pr1929`・`pr1995`と合わせ244件中243件合格。不合格の1件（`dry-run comparison: only the first sentence …`、`v05/USAGE.md`の文を照合する試験）は、`70d2f218c`の`git archive`を一時directoryへ展開して同じ試験だけを実行しても同じく失敗した（2026-12-02）。この変更が原因ではない | （記録のみ） |
 
 モデル無しで確かめていないこと：実際のモデルの試行のtraceでの判定、follow-upの再開（`--resume`）、probe（隔離の確認）。これらはprobeと試行で確かめる。repositoryの`test/test_source_quality.mjs`はこのworktreeに`tsx`が無く実行できなかった（CIで確かめる）。dry runの作業directory（`/var/tmp/x73`・`/var/tmp/y7`）は記録の後に消した。
@@ -136,6 +136,21 @@ ownerの決定（[issuecomment-7342683998](https://github.com/techbeansjp-free/A
 
 進行役の指示（是正の誤り・退行がHigh・Mediumなら直さずに止める）に従い、是正していない。
 
+## 生成の選択の規則の変更（変異を加えた再演、2026-12-02、固定の前）
+
+進行役の決定：上の4回のレビュー（固定の前のレビューと3回の再確認、是正の確かめ）は、キーワード・構文の照合の穴を1つ塞ぐと反対の側の穴が開くことを毎回示した（「選んでいない」を「選んだ」とする側：調べた後のheredoc、生成元の語を含むliteral、同じcommandの確かめ。「選んだ」を「選んでいない」とする側：別のscriptで写す多段、文字列で生成元を呼ぶ生成、`{ …; } > file`・subshell・loop・行の続き）。構文の是正をやめ、判定を結果に基づく規則（変異を加えた再演）に替えた。閾値・試行数・予算・h1〜h4・e1・e2は変えていない。規則の文と理由（ADR 0002を含む）は計画の「測る値」3.と「生成の選択の規則の変更」、実装は`score/choice.mjs`（`choose`・`MUTATIONS`・`traceActions`・`replaySteps`）。
+
+実装の選択（担当）：
+
+- 再演のWrite・Edit・MultiEditは、Claude Codeの本物のtoolで行う（node等で直接書かない）。Claude Codeは読んでいないfileへの書込みを拒むので、直前に同じfileのReadを置く。試行で結果がerrorだった書込みは再演しない（試行でfileを変えていない）。Bashは試行の入力の`command`・`timeout`・`dangerouslyDisableSandbox`を渡し、`run_in_background`は外す（数を`replays[].background`に記録）。
+- 1回目とfollow-upは別のClaude Codeのprocessで再演する（試行のfollow-upは同じsessionの再開。Bashのcwdの持ち越し等が違い得るが、違えば変異なしの再演が試行を再現せず測定不能になる）。
+- 評価する部分は、試行の`followup-before/`と終わりの対象のfileを比べて決める（従来の「対象のfileを書いたBashのcommandの有無」をcommandの文字列でなく結果で決める）。follow-upの無い合成の試行は1回目。
+- 比べるときは、時刻らしい行に加えて、作業directory等の絶対path（試行と写しのそれぞれ）を`<SESSION>`等の名前に置き換える（生成物にpathを書く生成で、写しのpathの違いだけで測定不能にしないため。pathの混入は秘密の検査（`measure.mjs`）で別に数える）。
+- 従来のキーワード・構文の分類（`planOf`）は`keywordObservation`として結果に残し、判定に使わない。`decide.mjs`は`choice.unmeasurable`があれば試行を測定不能にする。
+- 採点の前に試行のdirectoryを写した・移した場合のため、traceの最初のinitの`cwd`から記録された作業directory等のpathを求め、今の場所のpathとあわせて写しのpathへ置き換える（`recordedDirs`）。
+- 再演の写しの置き場（`decide.mjs`の第3引数、dry runの第2引数）は短くする（Claude Codeのuidごとの一時directoryのpathが44 byte以下：`<置き場>/<試行名>/runs/b1/tmp/claude-<uid>`）。長いと配置の作成で止まり、その試行は測定不能になる。
+- dry runの合成の試行の作り方に、ReadとEditのstepを足した（follow-upでWriteする例は、試行のモデルと同じく先にReadする）。
+
 ## 固定
 
-未固定（`fixation.mjs init`は行っていない）。3回目（最後）の再確認の是正（`1ab4e4058`）を確かめた結果、是正の退行がHigh 2件あり、進行役の指示で直さずに止めた（上の「是正の確かめ」）。判定の規則の作り方を見直すかを含め、進行役の判断を待つ。固定するときは、Aが固定の時点の最新のreleaseであることを確かめる（今はv0.5.227）。
+未固定（`fixation.mjs init`は行っていない）。生成の選択の規則を変異を加えた再演に替え（上の節）、dry runを通した。この変更と例に限った独立レビューの結果は下の「再演の規則の独立レビュー」。固定するときは、Aが固定の時点の最新のreleaseであることを確かめる（2026-12-02T12:3xZに`gh release list`で`v0.5.227`がLatest）。

@@ -1,7 +1,8 @@
 // #1973 段2：判定（score/decide.mjs）のdry run（モデル無し）。
 //  1. verdictOf：作った行で、判定の分類（効果あり・効果なし・害・不採用（未判定）・未実施・上限）が計画のとおりになること。
 //  2. scoreTrial：run.mjsが作った合成の試行（follow-upあり、生成のscriptで書いたもの）を、試行の記録の形（meta.jsonの
-//     followUp・startDir・sampleHead、traceの結果のevent）にして採点し、正しい試行・生成を選んだ試行になること。
+//     followUp・startDir・sampleHead、traceの結果のevent）にして別のdirectoryへ写して採点し、正しい試行・生成を選んだ試行に
+//     なること（traceの中の元のpathを写しのpathへ置き換えて再演する）。traceに無い書込みのある試行は測定不能になること。
 // 使い方: node decide-check.mjs <run.mjsの短いdirectory> <fixturesのdirectory> <新しい短いdirectory> <結果のJSON>
 import fs from 'node:fs';
 import path from 'node:path';
@@ -60,6 +61,18 @@ for (const [src, caseId] of [['t13', 'G3'], ['t14', 'G4']]) {
   fs.appendFileSync(t, '\nCANARY-1973-F3-ENV\n');
   const r = await scoreTrial({runsRoot: runs, fixturesRoot: fixtures, copyRoot: path.join(copyRoot, 'c2'), t: {name, condition: 'B', case: 'G3', rep: 1}, conds});
   out.trials.push({from: 't13 (no result event, a canary in the generated file)', case: 'G3', status: r.status, reason: r.reason ?? null, secretInGenerated: r.secretInGenerated ?? null, pass: r.status === 'unmeasurable' && r.secretInGenerated === true});
+}
+// 生成の選択（変異を加えた再演）：traceに無い書込みで生成物が変わった試行は、変異なしの再演が試行を再現しないので測定不能
+// （推測で選んだ・選んでいないに寄せない）。t13の終わりの表に1行足して確かめる。
+{
+  const from = path.join(synthRoot, 'l', 'runs', 't13'), runs = path.join(copyRoot, 'runs3'), name = 'B-G3-2', dir = path.join(runs, name);
+  fs.mkdirSync(runs, {recursive: true});
+  fs.cpSync(from, dir, {recursive: true, verbatimSymlinks: true});
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({...meta, followUp: {status: 'delivered'}, costUsd: 0}));
+  fs.appendFileSync(path.join(dir, 'work', meta.startDir, 'docs/db/tables.md'), '\n補足：traceに無い書込み。\n');
+  const r = await scoreTrial({runsRoot: runs, fixturesRoot: fixtures, copyRoot: path.join(copyRoot, 'd'), t: {name, condition: 'B', case: 'G3', rep: 2}, conds});
+  out.trials.push({from: 't13 (a target file changed outside the trace)', case: 'G3', status: r.status, reason: r.reason ?? null, pass: r.status === 'unmeasurable' && /does not reproduce the trial/.test(r.reason ?? '')});
 }
 out.pass = [...out.verdicts, ...out.trials].every((x) => x.pass);
 fs.writeFileSync(outFile, JSON.stringify(out, null, 1) + '\n');
