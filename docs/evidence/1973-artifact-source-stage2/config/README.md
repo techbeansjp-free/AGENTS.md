@@ -186,3 +186,6 @@ ownerの決定（[issuecomment-7342683998](https://github.com/techbeansjp-free/A
 
 ## 固定
 
+- 固定のcommit：`ae07e60868f312870a5eca700fdf4bd00f106f27`（`results/fixation.json`の`fixedAtCommit`。設定の5fileと`fixedExtra`（follow-upのmoduleと採点の4script）と共通の仕組みのmodule、計34件のsha256。台帳の`ledgerId` `90649adc-2d5d-4164-b9f2-4b5dfebd224d`、台帳は`/private/var/tmp/asc-1973-s2/ledger/ledger-1973.jsonl`（公開しない））。`run-trial.mjs`が照合する。2026-12-02、`fixation.mjs init`の直前に`gh release list`でAの`v0.5.227`がLatestであることを確かめた。
+- 固定の前のdry run（モデル無し）は上の「固定の前のdry run」。固定の後の`fixation.mjs check`は下の記録のcommitで行う。
+- 試行・probeはまだ行っていない（評価用アカウントの上限が戻る2026-12-06 11:00 JST以降。計画の「再開の手順」4.）。
