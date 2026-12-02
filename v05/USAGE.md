@@ -681,7 +681,7 @@ Codexは、trustしていないprojectの設定と、`/hooks`でreviewしてtrus
 |---|---|---|
 | Claude Code 2.1.325 | matcher `compact\|clear`で、`/compact`・自動compaction・`/clear`の後にhookが発火し、進行役が差し込まれた文から現在地を答えられる。自動compactionの後も同じsessionのまま作業が続く | Windows |
 | Codex CLI 0.169.0 | trustしていないprojectではhookが読まれない。自動compactionの後も同じsessionが続き、`codex exec resume`後の進行役は`git worktree list`・`git status`で現在地を確かめられる | trust後のhookの発火、Windows |
-| Codex CLI 0.171.0 | ownerがtrustした`SessionStart` hookが、試験用のfixture projectで`codex exec --ephemeral -s read-only`の起動時に発火し（出力に`hook: SessionStart`・`hook: SessionStart Completed`）、差し込まれた文をAgentが答えた（[#1755の記録](https://github.com/techbeansjp-free/AGENTS.md/issues/1755#issuecomment-7049771787)） | compaction・`/clear`の後の発火（上の設定例のmatcherで発火する場面。確かめたのは起動時の発火だけ）、対話モード、Windows・Linux |
+| Codex CLI 0.171.0 | ownerがtrustした`SessionStart` hookが、試験用のfixture projectで`codex exec --ephemeral -s read-only`の起動時に発火し（出力に`hook: SessionStart`・`hook: SessionStart Completed`）、差し込まれた文をAgentが答えた（2026-11-21の確認） | compaction・`/clear`の後の発火（上の設定例のmatcherで発火する場面。確かめたのは起動時の発火だけ）、対話モード、Windows・Linux |
 
 閾値を下げると、Contextが大きくなる前に要約へ置き換わる。既定のままにし、利用者が選ぶ場合だけ設定する。
 
