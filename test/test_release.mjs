@@ -145,3 +145,10 @@ test('automatic numbering respects the source floor without replacing an existin
  refs.push({ref:'refs/tags/v0.5.5',object:{type:'commit',sha}});
  assert.equal(await nextVersion({api,repo,sha}),'0.5.5');
 });
+test('release requires every ci.yml linux check, including the engines lower bound (#2029)',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const ci=await readFile(new URL('../.github/workflows/ci.yml',import.meta.url),'utf8');
+ const linux=[...ci.matchAll(/^\s+- check: (.+)$/gm)].map(m=>m[1].trim());
+ assert.deepEqual(linux,['linux','linux (engines floor)']);
+ for(const name of linux)assert.ok(checks.includes(name),`release.mjs does not require ${name}`);
+});

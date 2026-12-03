@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-export const checks=['linux',...['ubuntu-24.04','macos-latest','windows-latest'].map(os=>`Host protocol (${os})`),...['ubuntu-24.04','macos-latest','windows-latest'].map(os=>`worktree (${os})`),'Mac native sandbox and dependencies','base validatorで品質自己緩和を拒否'];
+export const checks=['linux','linux (engines floor)',...['ubuntu-24.04','macos-latest','windows-latest'].map(os=>`Host protocol (${os})`),...['ubuntu-24.04','macos-latest','windows-latest'].map(os=>`worktree (${os})`),'Mac native sandbox and dependencies','base validatorで品質自己緩和を拒否'];
 const demand=(ok,message)=>{if(!ok)throw Error(message);};
 export const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 export function releaseVersion(version){
