@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {writeNodeExecutable} from './helpers/node-executable.mjs';
 import {kindOfStdin} from './helpers/stdin-kind.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -21,7 +22,7 @@ function repository(t){
 // Record what each Git child gets as stdin, then run the real Git with the same stdin.
 function withRecordingGit(root,run){
  const tools=path.join(root,'tools'),log=path.join(root,'git-stdin.jsonl'),realGit=execFileSync('which',['git'],{encoding:'utf8'}).trim(),originalPath=process.env.PATH;fs.mkdirSync(tools);
- fs.writeFileSync(path.join(tools,'git'),`#!${process.execPath}\nimport fs from 'node:fs';import {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2);${kindOfStdin}\nfs.appendFileSync(${JSON.stringify(log)},JSON.stringify({args,kind})+'\\n');\nconst r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`,{mode:0o755});
+ writeNodeExecutable(path.join(tools,'git'),`import fs from 'node:fs';import {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2);${kindOfStdin}\nfs.appendFileSync(${JSON.stringify(log)},JSON.stringify({args,kind})+'\\n');\nconst r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`,0o755);
  process.env.PATH=tools+path.delimiter+originalPath;
  try{run();}finally{process.env.PATH=originalPath;}
  return fs.readFileSync(log,'utf8').trim().split('\n').map(line=>JSON.parse(line));

@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {writeNodeExecutable} from './helpers/node-executable.mjs';
 import {additionalSkills,registrations,skillFiles,assertAdditionalSkills,assertAdditionalEntries} from './helpers/distributed-skills.mjs';
 import {foundationHashes,assertFoundation,assertFoundationEntry} from './helpers/foundation-skill.mjs';
 import {createHash} from 'node:crypto';
@@ -664,8 +665,8 @@ test('failed partial or complete apply restores deleted, added, updated entries 
   if(mode==='partial')assert.equal(typeof postimage,'string');
   const injection=mode==='partial'?`fs.unlinkSync(${JSON.stringify(deleted)});fs.mkdirSync(${JSON.stringify(path.dirname(created))},{recursive:true});fs.writeFileSync(${JSON.stringify(created)},${JSON.stringify(postimage)});`:
    `const r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});if(r.status!==0)process.exit(r.status??1);`+(mode==='owner-edit'?`fs.mkdirSync(${JSON.stringify(path.dirname(deleted))},{recursive:true});fs.writeFileSync(${JSON.stringify(deleted)},'Owner during failed apply');`:'');
-  const script=`#!${process.execPath}\nimport fs from 'node:fs';import {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2);if(args.includes('apply')){${injection}process.exit(1);}const r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`;
-  fs.writeFileSync(path.join(tools,'git'),script,{mode:0o755});
+  const script=`import fs from 'node:fs';import {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2);if(args.includes('apply')){${injection}process.exit(1);}const r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`;
+  writeNodeExecutable(path.join(tools,'git'),script,0o755);
   try{process.env.PATH=tools+path.delimiter+originalPath;assert.throws(()=>projectAssets(f.work,{...options,apply:true}),mode==='owner-edit'?/rollback incomplete for .agents\/skills\/execution-recovery\/SKILL.md/:/Asset Git operation failed/);}finally{process.env.PATH=originalPath;}
   if(mode==='owner-edit'){
    assert.equal(fs.readFileSync(deleted,'utf8'),'Owner during failed apply');saved.delete('.agents/skills/execution-recovery/SKILL.md');
@@ -682,7 +683,7 @@ test('Git failures name the exit status or signal and keep the worktree check',t
   const f=fixture(t),tools=path.join(f.root,`tools-${reason.split(' ').pop()}-${toolRuns++}`),originalPath=process.env.PATH;fs.mkdirSync(tools);
   // Fail only the asset metadata init, which only the asset Git helper runs, and pass every other call to the real Git.
   const realGit=execFileSync('which',['git'],{encoding:'utf8'}).trim();
-  fs.writeFileSync(path.join(tools,'git'),`#!${process.execPath}\nimport {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2);if(args.includes('--bare')){${body}}const r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`,{mode:0o755});
+  writeNodeExecutable(path.join(tools,'git'),`import {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2);if(args.includes('--bare')){${body}}const r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`,0o755);
   try{process.env.PATH=tools+path.delimiter+originalPath;assert.throws(()=>projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,apply:true}),{message:`Asset Git operation failed (${reason}); inspect worktree before retry`});}finally{process.env.PATH=originalPath;}
   assert.equal(fs.existsSync(path.join(f.work,'.agent-skill-chain/distribution.json')),false);
  }
@@ -715,7 +716,7 @@ test('a failed asset patch preparation names the exit status',t=>{
  const f=fixture(t),tools=path.join(f.root,'tools-no-index'),originalPath=process.env.PATH;fs.mkdirSync(tools);
  // Fail only git diff --no-index, which only the patch preparation runs; exit status 1 means a difference and is accepted.
  const realGit=execFileSync('which',['git'],{encoding:'utf8'}).trim();
- fs.writeFileSync(path.join(tools,'git'),`#!${process.execPath}\nimport {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2);if(args.includes('--no-index')){process.stderr.write('fatal: patch preparation refused\\n');process.exit(2);}const r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`,{mode:0o755});
+ writeNodeExecutable(path.join(tools,'git'),`import {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2);if(args.includes('--no-index')){process.stderr.write('fatal: patch preparation refused\\n');process.exit(2);}const r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`,0o755);
  try{process.env.PATH=tools+path.delimiter+originalPath;assert.throws(()=>projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,apply:true}),{message:'Cannot prepare asset patch (exit status 2)'});}finally{process.env.PATH=originalPath;}
  assert.equal(fs.existsSync(path.join(f.work,'.agent-skill-chain/distribution.json')),false);
 });
@@ -724,7 +725,7 @@ test('asset Git children read the patch from a private file instead of a stdin p
  // A large spawnSync input can stall on a loaded macOS and leave Git blocked in read() (#1669).
  const f=fixture(t),tools=path.join(f.root,'tools-observe'),log=path.join(f.root,'git-calls.jsonl'),originalPath=process.env.PATH;fs.mkdirSync(tools);
  const realGit=execFileSync('which',['git'],{encoding:'utf8'}).trim();
- fs.writeFileSync(path.join(tools,'git'),`#!${process.execPath}\nimport fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2),stdin=fs.fstatSync(0),patch=args.includes('apply')&&args.at(-1)!=='-'?args.at(-1):null;\nfs.appendFileSync(${JSON.stringify(log)},JSON.stringify({args,stdinStream:stdin.isFIFO()||stdin.isSocket(),patchMode:patch&&fs.statSync(patch).mode&0o777,patchDirMode:patch&&fs.statSync(path.dirname(patch)).mode&0o777})+'\\n');\nconst r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`,{mode:0o755});
+ writeNodeExecutable(path.join(tools,'git'),`import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2),stdin=fs.fstatSync(0),patch=args.includes('apply')&&args.at(-1)!=='-'?args.at(-1):null;\nfs.appendFileSync(${JSON.stringify(log)},JSON.stringify({args,stdinStream:stdin.isFIFO()||stdin.isSocket(),patchMode:patch&&fs.statSync(patch).mode&0o777,patchDirMode:patch&&fs.statSync(path.dirname(patch)).mode&0o777})+'\\n');\nconst r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`,0o755);
  try{process.env.PATH=tools+path.delimiter+originalPath;assert.equal(projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,apply:true}).applied,true);}finally{process.env.PATH=originalPath;}
  const calls=fs.readFileSync(log,'utf8').trim().split('\n').map(line=>JSON.parse(line));
  const asset=calls.filter(call=>call.args.includes('apply')||call.args.includes('--bare')||call.args.includes('--no-index'));

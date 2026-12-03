@@ -1,6 +1,7 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';
 import {worktreeFixture as fixture} from './helpers/worktree-fixture.mjs';
+import {writeNodeExecutable} from './helpers/node-executable.mjs';
 import {startWorktree,verifyWorktree} from '../src/worktree-execution.mjs';
 test('standard worktree verifies actual project with large pnpm-shaped dependencies without inventory or copies',t=>{
  const f=fixture(t),store=path.join(f.work,'node_modules/.pnpm/pkg/node_modules/pkg'),frontend=path.join(f.work,'src/frontend/node_modules');fs.mkdirSync(store,{recursive:true});fs.mkdirSync(frontend,{recursive:true});
@@ -111,7 +112,7 @@ test('a worktree Git failure names its kind and never shows Git stderr, in the m
  // Fail only the worktree execution call (its argv starts with core.hooksPath), and pass every other call to the real Git.
  const failing=(name,subcommand)=>{
   const tools=path.join(f.root,name);fs.mkdirSync(tools);
-  fs.writeFileSync(path.join(tools,'git'),`#!${process.execPath}\nimport {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2);if(String(args[1]).startsWith('core.hooksPath=')&&args.includes(${JSON.stringify(subcommand)})){process.stderr.write("fatal: bad numeric config value 'first\\nerror: SYNTHETIC_SECRET' for 'core.compression'\\n");process.exit(128);}const r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`,{mode:0o755});
+  writeNodeExecutable(path.join(tools,'git'),`import {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2);if(String(args[1]).startsWith('core.hooksPath=')&&args.includes(${JSON.stringify(subcommand)})){process.stderr.write("fatal: bad numeric config value 'first\\nerror: SYNTHETIC_SECRET' for 'core.compression'\\n");process.exit(128);}const r=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});process.exit(r.status??1);\n`,0o755);
   return tools+path.delimiter+originalPath;
  };
  const start=failing('tools-start','rev-parse'),verify=failing('tools-verify','ls-files');
