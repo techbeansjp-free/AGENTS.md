@@ -326,9 +326,11 @@ test('candidate text: the shipped text at the commit the candidate tarball was p
   // release.json pins the pack commit; later wording changes of v05/USAGE.md / skills/asc/SKILL.md must not break this check (#2037).
   const commit = JSON.parse(read('release.json', S2)).S.packedFromCommit;
   assert.match(commit, /^[0-9a-f]{40}$/);
-  const show = (f) => { try { return execFileSync('git', ['show', `${commit}:${f}`], {cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}); } catch { return null; } };
+  const git = (...args) => execFileSync('git', args, {cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']});
+  let have = true; try { git('cat-file', '-e', `${commit}^{commit}`); } catch { have = false; }
+  if (!have) { t.skip(`commit ${commit} is not available (shallow clone)`); return; }
+  const show = (f) => git('show', `${commit}:${f}`); // a failure here is a test failure, not a skip
   const usage = show('v05/USAGE.md');
-  if (usage === null) { t.skip(`commit ${commit} is not available (shallow clone)`); return; }
   assert.ok(usage.includes(CONDS.candidateText.readTriggerFirstSentence.S));
   assert.match(show('skills/asc/SKILL.md'), new RegExp(`^description: ${CONDS.candidateText.ascDescription.S}$`, 'm'));
 });
