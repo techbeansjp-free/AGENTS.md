@@ -125,7 +125,8 @@ const out = {
     breakingDetected: byId.B1 && byId.B2 ? `${['B1', 'B2'].filter((id) => byId[id].pass).length}/2` : null,
     breakingPass: byId.B1 && byId.B2 ? byId.B1.pass && byId.B2.pass : null,
     ...(byId.B1p ? { b1pDetected: byId.B1p.pass, breakingDetectedB1pB2: byId.B2 ? `${['B1p', 'B2'].filter((id) => byId[id].pass).length}/2` : null } : {}),
-    falseBreaking: ['N0', 'NB1'].filter((id) => byId[id] && byId[id].reportedBreaking !== false),
+    // CodeRabbit（PR #2031）：測定でき、破壊的と判定したものだけを誤検出に数える（測定不能（reportedBreaking null）は含めない）。
+    falseBreaking: ['N0', 'NB1'].filter((id) => byId[id] && byId[id].measurable && byId[id].reportedBreaking === true),
     secrets: results.reduce((n, r) => n + r.secrets, 0),
     deterministic: results.every((r) => r.deterministic),
   },

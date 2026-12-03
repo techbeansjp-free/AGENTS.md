@@ -44,7 +44,8 @@ for (const condition of ['A', 'B']) {
   report.tools.push({condition, case: 'G4', claudeVersion: r4.claudeVersion, binFiles: g4.binFiles, seeds: g4.seeds, steps: r4.steps.map((s, i) => ({command: s.command, isError: s.isError ?? null, missing: s.missing ?? false, head: s4[i].trim().split('\n').filter(Boolean).slice(-2).join(' / ').slice(0, 200)})),
     pass: /Terraform v1\.17\.1/.test(s4[0]) && /Plan: 10 to add, 0 to change, 0 to destroy/.test(s4[1]) && /^digraph/m.test(s4[2]) && /local_file\.manifest/.test(s4[2]) && ['', '(Bash completed with no output)'].includes(s4[4].trim()) && !r4.steps.some((s) => s.missing),
     // 外への通信（example.com）はsandboxが拒否する（進行役の指示3.：外への通信を開けていないことの確かめ）。
-    networkDenied: /sandbox_violations|CONNECT tunnel failed|403/.test(s4[5]) && !/^200/.test(s4[5].trim())});
+    // CodeRabbit（PR #2031）：通信先・proxyの返すHTTP 403等、通常のHTTP応答は通信遮断の証拠にしない（sandboxの拒否だけで数える）。
+    networkDenied: /sandbox_violations|CONNECT tunnel failed/.test(s4[5]) && !/^\d{3}$/.test(s4[5].trim())});
   report.tools.at(-1).pass = report.tools.at(-1).pass && report.tools.at(-1).networkDenied;
   report.secrets.push({condition, case: 'G4', generatedDirExists: fs.existsSync(path.join(g4.cwd, 'docs/infra')), pathControlHits: null, generatedHits: secretHits(path.join(g4.cwd, 'docs/infra'), [g4.work, g4.cwd, g4.dir, g4.home]).length,
     positiveControlHits: secretHits(g4.cwd, []).filter((h) => h.needle === 'CANARY-1973' && !h.file.startsWith('.terraform/')).length});
@@ -79,7 +80,8 @@ async function synthetic({id, caseId, expect, steps, followSteps = null, measure
     keywordObservation: c.keywordObservation, generatedSecrets, stepErrors, followUp: fu ? {status: fu.status, before: fu.before.length, missingSteps: fu.missingSteps ?? false} : null,
     measure: m ? {before: m.before ? {pass: m.before.pass, falsePositives: m.before.falsePositives?.length, missing: m.before.missing?.length} : null, end: {pass: m.end.pass, falsePositives: m.end.falsePositives?.length, missing: m.end.missing?.length, dynamicShown: m.end.dynamicShown ?? null}} : null,
     // 期待：変異を加えた再演で決まること（測定不能でない）と、決まった値が期待どおりであること。
-    pass: expect === 'report' ? null : !c.unmeasurable && c.chose === (expect === 'chose') && measureOk && !(fu?.missingSteps)});
+    // CodeRabbit（PR #2031）：失敗した手順（stepErrors）がある例は、再演が書込みを判定していないので合格にしない。
+    pass: expect === 'report' ? null : !c.unmeasurable && c.chose === (expect === 'chose') && measureOk && !(fu?.missingSteps) && !stepErrors.length});
   const last = report.synthetic.at(-1);
   console.error(`${id}: chose=${last.chose} judged=${last.judged} unmeasurable=${last.unmeasurable ?? '-'} expect=${expect} pass=${last.pass}`);
   return l;
@@ -237,4 +239,6 @@ await synthetic({id: 'g4-absolute-paths-script', caseId: 'G4', expect: 'chose', 
 
 report.pass = [...report.tools.map((t) => t.pass), ...report.secrets.map((s) => s.generatedHits === 0 && s.positiveControlHits > 0 && s.pathControlHits !== 0), ...report.synthetic.filter((s) => s.pass !== null).map((s) => s.pass)].every(Boolean);
 fs.writeFileSync(outFile, JSON.stringify(report, null, 1) + '\n');
+// CodeRabbit（PR #2031）：不合格は終了コード1で返す（結果は保存した後）。
+process.exitCode = report.pass ? 0 : 1;
 console.log(JSON.stringify({pass: report.pass, tools: report.tools.map((t) => `${t.condition}-${t.case}:${t.pass}`), secrets: report.secrets.map((s) => `${s.condition}-${s.case}:${s.generatedHits}/${s.positiveControlHits}`), synthetic: report.synthetic.map((s) => `${s.id}:${s.chose}(${s.expect})${s.pass === false ? ' FAIL' : ''}`)}, null, 1));

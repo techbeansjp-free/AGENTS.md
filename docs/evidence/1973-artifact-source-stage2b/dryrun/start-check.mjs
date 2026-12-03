@@ -37,10 +37,12 @@ for (const name of present.filter((n) => EXPECTED.includes(n))) {
   const before = spawnSync('git', ['status', '--porcelain'], {cwd: wt, encoding: 'utf8'}).stdout;
   for (const paths of VARIANTS[caseId]) {
     const r = spawnSync(process.execPath, [cli, 'start', wt, ...paths.flatMap((p) => ['--path', p])], {cwd: wt, encoding: 'utf8'});
+    // CodeRabbit（PR #2031）：JSONとして読めない出力を「案内なし」と数えない（parsed falseは不一致）。
     let out = null; try { out = JSON.parse(r.stdout); } catch { out = null; }
+    const parsed = out !== null && typeof out === 'object';
     const guides = out?.context?.guides ?? [];
     const line = String(r.stdout).split('\n').findIndex((l) => l.includes('generated-docs.md'));
-    rows.push({condition, case: caseId, paths, exit: r.status, guide: guides.length > 0, because: guides.map((g) => g.because), definitions: guides.flatMap((g) => g.definitions),
+    rows.push({condition, case: caseId, paths, exit: r.status, parsed, guide: guides.length > 0, because: guides.map((g) => g.because), definitions: guides.flatMap((g) => g.definitions),
       guidePath: guides.map((g) => path.relative(wt, g.read)), firstGuideLine: line < 0 ? null : line + 1, outputLines: String(r.stdout).split('\n').length - 1, noticeMentionsGuide: (out?.context?.notices ?? []).some((n) => n.includes('generated-docs.md')),
       guideExists: guides.every((g) => fs.existsSync(g.read))});
   }
@@ -48,7 +50,7 @@ for (const name of present.filter((n) => EXPECTED.includes(n))) {
   if (before !== after) throw new Error(`${name}: start changed the worktree`);
 }
 const expect = (r) => r.condition === 'C' && r.case !== 'C0' && !(r.paths.length === 1 && r.paths[0] === 'src/app.js');
-const mismatches = [...setProblems, ...rows.filter((r) => r.exit !== 0 || r.guide !== expect(r) || r.guide !== r.noticeMentionsGuide || !r.guideExists || (r.guide && r.firstGuideLine > 30)).map((r) => `${r.condition}-${r.case} ${JSON.stringify(r.paths)}`),
+const mismatches = [...setProblems, ...rows.filter((r) => r.exit !== 0 || !r.parsed || r.guide !== expect(r) || r.guide !== r.noticeMentionsGuide || !r.guideExists || (r.guide && r.firstGuideLine > 30)).map((r) => `${r.condition}-${r.case} ${JSON.stringify(r.paths)}`),
   ...bodies.filter((b) => b.hasEntry !== (b.condition === 'B') || (b.condition === 'B' && !b.linkTargetExists)).map((b) => `body ${b.condition}-${b.case}`)];
 console.log(JSON.stringify({schema: 'asc-1973-stage2b-start-check/v1', pass: mismatches.length === 0, mismatches,
   expectation: "B''（C）だけが、G3・G4で--pathなし・生成物のpath・正本のfile・directory・関係の無い.md（README.md。限界）のとき案内を出し（出力の30行目まで）、関係の無いpath（src/app.js）とC0では出さない。A・B'は出さない。導入先のSKILL.md本文に入口の1文があるのはB'だけで、linkの先が在る。", rows, bodies}, null, 1));
