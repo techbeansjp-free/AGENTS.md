@@ -1,4 +1,4 @@
-<!-- evidence-summary: 制作能力（グラフィック・映像・Web3D・物理等）の再検証。Phase 0：20候補の版の固定・過去の調査との対応・関連Issueの決裁と再開条件の照合・評価の必要性と費用の見込み（有料の実行なし。候補を制作ツールとして実行した評価はPhase 0の時点で0件）。段1（`stage1/`）：P・D・SのA基線（v0.5.213、sonnet、8 fixture×3試行、層1だけ）の24試行を全て行い、層1の合格はP 7/9・D 9/9・S 6/6（不合格はP1の`reboundHeight` 2試行だけ）、台帳4.2339 USD。段2（`stage2/`、ownerの決定でPに絞る）：`reboundHeight`の評価器を反例29件と段1の3試行で妥当と判定し、PでA′・K・T・KTを36試行で比べた（P1の合格はA′ 4/5・K 2/5・T 5/5・KT 5/5、P2・P3は全条件4/4）。効果の候補はKT−K（依存を置く効果で、Kの案内の効果ではない）だけで、他の組は基準が天井で効果を測れず、K−A′は決めない。台帳12.097 USD。ownerの決定（[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1963#issuecomment-7361521774)）でKは採らず、ASCは変えない（知見「依存があれば実行して確かめる」だけを記録）。Issueを閉じる記録（ownerの決定 [comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1963#issuecomment-7364106865)）：追加の検証はせず、A′・K・T・KTの成果物の安全性・性能・アクセシビリティ・保守性は未確認として閉じる。配布物は変えない -->
+<!-- evidence-summary: 制作能力（グラフィック・映像・Web3D・物理等）の再検証。Phase 0：20候補の版の固定・過去の調査との対応・関連Issueの決裁と再開条件の照合・評価の必要性と費用の見込み（有料の実行なし。候補を制作ツールとして実行した評価はPhase 0の時点で0件）。段1（`stage1/`）：P・D・SのA基線（v0.5.213、sonnet、8 fixture×3試行、層1だけ）の24試行を全て行い、層1の合格はP 7/9・D 9/9・S 6/6（不合格はP1の`reboundHeight` 2試行だけ）、台帳4.2339 USD。段2（`stage2/`、ownerの決定でPに絞る）：`reboundHeight`の評価器を反例29件と段1の3試行で妥当と判定し、PでA′・K・T・KTを36試行で比べた（P1の合格はA′ 4/5・K 2/5・T 5/5・KT 5/5、P2・P3は全条件4/4）。効果の候補はKT−K（依存を置く効果で、Kの案内の効果ではない）だけで、他の組は基準が天井で効果を測れず、K−A′は決めない。台帳12.097 USD。ownerの決定（[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1963#issuecomment-7361521774)）でKは採らず、ASCは変えない（知見「依存があれば実行して確かめる」だけを記録）。Issueを閉じる記録（ownerの決定 [comment](https://github.com/techbeansjp-free/AGENTS.md/issues/1963#issuecomment-7364106865)）：採用した候補は0（台帳の他の候補の位置付けは変えない）。追加の検証はせず、A′・K・T・KTの成果物の安全性・性能・アクセシビリティ・保守性は未確認として閉じる。配布物は変えない -->
 # 制作能力の再検証のPhase 0：現行ASC・既存Evidence・20候補の棚卸し（#1963）
 
 開発時の調査資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommit・取得日時に対する記録で、現行仕様の正本ではない。
@@ -288,10 +288,10 @@ ownerの決定：[comment 7364106865](https://github.com/techbeansjp-free/AGENTS
 
 | 区分 | 内容 | 所在 |
 | --- | --- | --- |
-| 満たした | P・D・Sの成果物の層1による機能・事実性、候補の採否、実装計画（ASCを変えない） | 層1：[stage1/README.md](stage1/README.md)・[stage2/README.md](stage2/README.md)。採否：[stage2/README.md](stage2/README.md)の「ownerの決定（段2の結果を受けて、2026-12-03）」（Kは採らない）と、この文書の「全20候補の台帳」 |
+| 満たした | P・D・Sの成果物の層1による機能・事実性、候補の採否、実装計画（ASCを変えない） | 層1：[stage1/README.md](stage1/README.md)・[stage2/README.md](stage2/README.md)。採否：採用した候補は0（決定の理由の1つ目）。段2で比べたKは採らない（[stage2/README.md](stage2/README.md)の「ownerの決定（段2の結果を受けて、2026-12-03）」） |
 | 変更が無いことで成り立つ | 配布ASCの非劣化 | 配布物（`skills/`・`src/`等）を変えていない |
 | 未確認 | A′・K・T・KTの成果物について、安全性・性能・アクセシビリティ・保守性は測っていない | ― |
 
-「対象外」の区分は置かない（決定のとおり）。
+「対象外」の区分は置かない（決定のとおり）。この文書の「全20候補の台帳」の各候補の位置付け（評価保留等）と再検討の条件は変えず、Phase 0の時点の整理のまま、再開のときの入力として残す（台帳は採否を決めていない）。
 
 再開の条件（決定の原文）：この領域の候補を配布ASCへ採ろうとするときに、必要な非劣化の検証を新しく定める。あわせて、段2の決定（[comment 7361521774](https://github.com/techbeansjp-free/AGENTS.md/issues/1963#issuecomment-7361521774)）のとおり、基準のA′が天井で差が見えない問題は、より難しい課題が必要になったときに改めて検討する。上の「見直しの条件」も引き続き適用する。
