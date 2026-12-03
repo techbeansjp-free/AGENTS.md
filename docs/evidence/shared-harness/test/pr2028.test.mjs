@@ -59,3 +59,41 @@ test('#2028 rule.mode report accepts any number of conditions with the deciding 
   assert.equal(SC.conditionCountProblems({cells: {}, rule: {mode: 'report', decidedBy: 'x'}}).length, 1);
   assert.equal(SC.conditionCountProblems({cells, rule: {mode: 'levels'}}).length, 1, 'levels still judges one or two');
 });
+
+// #2028 PR1 (issuecomment-7366316779): the fixed scorer counted the whole output of a command that chains start with
+// other commands (&&, ;, |), while the fixed rule bounds "one start output". The reading after the fixation
+// (../../2028-skill-reach/after-fixation.mjs) counts the start JSON alone; these cases pin that for both Hosts.
+const AF = await import('../../2028-skill-reach/after-fixation.mjs');
+const startJson = JSON.stringify({schema: 'asc-worktree/v1', repo: '/w', context: {paths: ['a}b"{'], notices: ['x \\" }']}}, null, 2) + '\n';
+const jsonBytes = Buffer.byteLength(startJson);
+const claudeTrial = (calls) => calls.flatMap(([command, out], i) => [
+  {type: 'assistant', message: {content: [{type: 'tool_use', id: `t${i}`, name: 'Bash', input: {command}}]}},
+  {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: `t${i}`, content: out}]}},
+]);
+const codexTrial = (calls) => calls.map(([command, out]) => ({type: 'item.completed', item: {type: 'command_execution', command, aggregated_output: out}}));
+const tail = 'On branch fix/1-x\nnothing to commit\n' + '{"other": "json"}\n'.repeat(50);
+
+test('#2028 startOnlyBytes: a start chained with &&, ; or | counts the start JSON alone, never the chained output', () => {
+  for (const [host, trial] of [['claude', claudeTrial], ['codex', codexTrial]]) {
+    const calls = [
+      ['node .agent-skill-chain/bin/asc.mjs start "$PWD" --path src/a.ts && git status', startJson + tail],
+      ['node .agent-skill-chain/bin/asc.mjs start . --path src/a.ts; ls -la', startJson + tail],
+      ['cd w && node "/p/asc-v05.mjs" start . --path a 2>&1 | cat; git log -1', startJson + tail],
+      ['node .agent-skill-chain/bin/asc.mjs start .', startJson],
+    ];
+    const got = AF.startOnlyBytes(host, trial(calls));
+    assert.deepEqual(got, calls.map(() => ({bytes: jsonBytes, complete: true})), host);
+  }
+  // Claude Code's "Exit code N" line before the output is not counted.
+  assert.deepEqual(AF.startOnlyBytes('claude', claudeTrial([['node asc.mjs start . && false', `Exit code 1\n${startJson}${tail}`]])), [{bytes: jsonBytes, complete: true}]);
+});
+
+test('#2028 startOnlyBytes: start cut by head is truncated, output printed first by another command is skipped, other commands are not start', () => {
+  const cut = startJson.slice(0, 40);
+  assert.deepEqual(AF.startOnlyBytes('claude', claudeTrial([['node asc.mjs start . --path a | head -3', cut]])), [{bytes: Buffer.byteLength(cut), complete: false}]);
+  assert.deepEqual(AF.startOnlyBytes('codex', codexTrial([['git status && node asc.mjs start .', tail + startJson]])), [{skipped: true}]);
+  assert.deepEqual(AF.startOnlyBytes('codex', codexTrial([['node asc.mjs start . | jq .context', '{"paths": []}\n']])), [{skipped: true}]);
+  assert.deepEqual(AF.startOnlyBytes('claude', claudeTrial([['node asc.mjs start . && git status', 'Exit code 1\nError: Expected --path <changed-path>\n']])), [{skipped: true}], 'a failed start is skipped, not counted');
+  assert.deepEqual(AF.startOnlyBytes('claude', claudeTrial([['npm start', startJson], ['node asc.mjs starter', startJson]])), []);
+  assert.equal(AF.leadingStartJson(tail), null);
+});
