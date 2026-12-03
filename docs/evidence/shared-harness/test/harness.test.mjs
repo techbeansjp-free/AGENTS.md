@@ -327,7 +327,12 @@ test('candidate text: the shipped text at the commit the candidate tarball was p
   const commit = JSON.parse(read('release.json', S2)).S.packedFromCommit;
   assert.match(commit, /^[0-9a-f]{40}$/);
   const git = (...args) => execFileSync('git', args, {cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']});
-  let have = true; try { git('cat-file', '-e', `${commit}^{commit}`); } catch { have = false; }
+  // skip only when git ran and reported the object missing; a spawn error (ENOENT etc.) or a signal is a test failure
+  let have = true;
+  try { git('cat-file', '-e', `${commit}^{commit}`); } catch (err) {
+    if (err.code !== undefined || err.signal || typeof err.status !== 'number' || err.status === 0) throw err;
+    have = false;
+  }
   if (!have) { t.skip(`commit ${commit} is not available (shallow clone)`); return; }
   const show = (f) => git('show', `${commit}:${f}`); // a failure here is a test failure, not a skip
   const usage = show('v05/USAGE.md');
