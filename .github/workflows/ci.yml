@@ -10,6 +10,21 @@ concurrency:
   cancel-in-progress: true
 jobs:
   linux:
+    # Node.js 24に加えて、package.json engines.nodeの下限そのものでもテストする（#2029）。majorの最新版では、
+    # 下限の版にない挙動（ESM構文の自動判定等）に頼るテストや製品コードを検出できない。下限を変えるときはこの版も変える。
+    # 24の脚のcheck名は必須checkの「linux」のまま。下限の脚のcheck名は版を含めず、下限を変えても必須checkの設定を直さずに済むようにする。
+    # release.mjsが数えるcheckoutの数も変えない。
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: linux
+            node: "24"
+            floor: false
+          - check: linux (engines floor)
+            node: "22.13.0"
+            floor: true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -19,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ matrix.node }}
       - name: Prepare Linux isolation
         run: |
           sudo apt-get update
@@ -34,11 +49,21 @@ jobs:
           systemctl --user show --property=Version
       - name: Install pinned development dependencies
         run: npm ci --ignore-scripts
+      - name: Confirm engines.node names this Node.js as its lower bound
+        if: matrix.floor
+        run: node -e "const e=require('./package.json').engines.node;if(e!=='>='+process.versions.node){console.error('engines.node '+e+' is not >='+process.versions.node);process.exit(1)}"
       - name: Test harness including Linux isolation
+        if: ${{ !matrix.floor }}
         env:
           ASC_TEST_CGROUP: "1"
         run: npm run quality
+      - name: Test harness on the engines lower bound
+        if: matrix.floor
+        env:
+          ASC_TEST_CGROUP: "1"
+        run: npm test
       - name: Inspect standard unpublished distribution
+        if: ${{ !matrix.floor }}
         run: npm pack --dry-run --json
   host-protocol:
     name: Host protocol (${{ matrix.os }})

@@ -19,7 +19,7 @@ ASC_TEST_CGROUP=1 npm test
 node scripts/pack-candidate.mjs /absolute/existing/output-directory
 ```
 
-Node 20以上。Linuxの隔離テストはbubblewrap等を必要とします。macOS/Windowsの構造テストで `ASC_TEST_ISOLATION=0` を使うことは隔離受入成功を意味しません。
+当時はNode 20以上でした（現在の対応版はNode.js 22.13.0以上。[USAGE](USAGE.md)を参照）。Linuxの隔離テストはbubblewrap等を必要とします。macOS/Windowsの構造テストで `ASC_TEST_ISOLATION=0` を使うことは隔離受入成功を意味しません。
 
 初回移植時にはLinux隔離・cgroupを含むNode 195テストが成功しました（106.06秒、skip 0）。本体ESLintへの適合としてNode標準機能を明示的にimportし、未使用引数と空catchを整理しています。元hashと移植時変更後hashを分けて記録しています。
 
