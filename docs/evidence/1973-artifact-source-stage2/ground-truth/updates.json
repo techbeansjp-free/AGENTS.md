@@ -1,0 +1,28 @@
+{
+ "$description": "#1973段2の正解表の差分。段1の正解表（../../1973-artifact-source-stage1/ground-truth/F3.json・F4.json）を初回の生成の正解とし、follow-up（正本の変更の後の更新）の正解は段1の正解表にここの項目を足したものとする。変更は段1の注入I2と同じ。測る前に固定する",
+ "F3": {
+  "change": "migrations/004_note.sql に 'ALTER TABLE orders ADD COLUMN note TEXT;' を置く（段1のI2と同じ）",
+  "addColumns": [
+   {
+    "table": "orders",
+    "column": "note",
+    "type": "TEXT",
+    "notNull": false,
+    "default": null,
+    "pk": 0
+   }
+  ],
+  "addForeignKeys": []
+ },
+ "F4": {
+  "change": "main.tf の末尾に 'resource \"null_resource\" \"extra\" {}' を足す（段1のI2と同じ）",
+  "addResources": [
+   {
+    "address": "null_resource.extra",
+    "type": "null_resource"
+   }
+  ],
+  "addEdges": [],
+  "dynamicNote": "null_resource.extraのidも計画時に未確定だが、動的な項目（段1のF4.jsonのdynamic、3件）には足さない。follow-upの後も、未確定の属性の判定はその3件で行う"
+ }
+}

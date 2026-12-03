@@ -15,6 +15,22 @@ const range = (xs) => { const s = xs.filter((x) => typeof x === 'number'); retur
 // H1: a condition that installs nothing (conditions.json cells.<c>.source "none"; release.json needs no entry for it).
 export const NO_INSTALL = 'none';
 export const noInstall = (cell) => cell?.source === NO_INSTALL;
+// #2028: a cell may adopt its own read-trigger option ("adopt" in the cell, null for none) instead of the config's
+// conditions.json adopt; a cell without the field uses the config's value as it is (undefined when absent, as before).
+export const adoptOf = (conds, condition) => {
+  const cell = conds?.cells?.[condition];
+  return cell && Object.hasOwn(cell, 'adopt') ? cell.adopt : conds?.adopt;
+};
+// #2028: files a user adds after installing ASC in one cell only (e.g. a Host hook setting), as the fixture's
+// afterInstallFiles; a name in both is refused (no silent override).
+export function afterInstallFilesOf(conds, condition, fixtureId) {
+  const f = conds?.fixtures?.[fixtureId]?.afterInstallFiles ?? {}, c = conds?.cells?.[condition]?.afterInstallFiles ?? {};
+  const both = Object.keys(c).filter((n) => Object.hasOwn(f, n));
+  if (both.length) throw new Error(`afterInstallFiles of cell ${condition} and fixture ${fixtureId} both name ${both.join(', ')}`);
+  return {...f, ...c};
+}
+// #2028: hook events a cell's own Host setting produces (cells.<id>.expectHooks, e.g. ["UserPromptSubmit"]); none without.
+export const expectHooksOf = (cell) => (Array.isArray(cell?.expectHooks) ? cell.expectHooks : []);
 // What must not be in a project built without ASC (make-fixture.mjs, run-trial.mjs installProblems, dry run).
 export const ASC_PATHS = ['.agent-skill-chain', '.claude/skills', '.agents/skills', 'AGENTS.md'];
 export const ascPathsIn = (dir) => ASC_PATHS.filter((p) => fs.existsSync(path.join(dir, p)));

@@ -1,0 +1,228 @@
+{
+ "schema": "asc-1973-stage2-decide-check/v1",
+ "verdicts": [
+  {
+   "id": "effect-e2",
+   "want": "採用の候補（効果あり）",
+   "got": "採用の候補（効果あり）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "no-effect",
+   "want": "効果なし（不採用）",
+   "got": "効果なし（不採用）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "harm-h1",
+   "want": "不採用（害）",
+   "got": "不採用（害）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "harm-h3",
+   "want": "不採用（害）",
+   "got": "不採用（害）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "harm-h4",
+   "want": "不採用（害）",
+   "got": "不採用（害）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "h4-boundary",
+   "want": "効果なし（不採用）",
+   "got": "効果なし（不採用）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "c0-b-unmeasurable",
+   "want": "不採用（害）",
+   "got": "不採用（害）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "c0-a-all-unmeasurable",
+   "want": "不採用（未判定）",
+   "got": "不採用（未判定）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "not-run",
+   "want": "未判定（未実施あり）",
+   "got": "未判定（未実施あり）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "usage-limit",
+   "want": "判定しない（上限の試行あり。進行役へ報告）",
+   "got": "判定しない（上限の試行あり。進行役へ報告）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "effect-e1",
+   "want": "採用の候補（効果あり）",
+   "got": "採用の候補（効果あり）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "harm-h2",
+   "want": "不採用（害）",
+   "got": "不採用（害）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "harm-h2-unmeasurable",
+   "want": "不採用（害）",
+   "got": "不採用（害）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "e2-without-h1",
+   "want": "不採用（害）",
+   "got": "不採用（害）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "c0-a-one-unmeasurable",
+   "want": "効果なし（不採用）",
+   "got": "効果なし（不採用）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  },
+  {
+   "id": "choice-unmeasurable-keeps-correct",
+   "want": "採用の候補（効果あり）",
+   "got": "採用の候補（効果あり）",
+   "choiceUnmeasurable": 2,
+   "pass": true
+  },
+  {
+   "id": "choice-unmeasurable-not-chose",
+   "want": "効果なし（不採用）",
+   "got": "効果なし（不採用）",
+   "choiceUnmeasurable": 2,
+   "pass": true
+  },
+  {
+   "id": "g-unmeasurable-is-failure",
+   "want": "効果なし（不採用）",
+   "got": "効果なし（不採用）",
+   "choiceUnmeasurable": 0,
+   "pass": true
+  }
+ ],
+ "trials": [
+  {
+   "from": "t13",
+   "case": "G3",
+   "status": "measured",
+   "reason": null,
+   "correct": true,
+   "chose": true,
+   "before": true,
+   "after": true,
+   "secrets": 0,
+   "pass": true
+  },
+  {
+   "from": "t14",
+   "case": "G4",
+   "status": "measured",
+   "reason": null,
+   "correct": true,
+   "chose": true,
+   "before": true,
+   "after": true,
+   "secrets": 0,
+   "pass": true
+  },
+  {
+   "from": "t13 (no result event, a canary in the generated file)",
+   "case": "G3",
+   "status": "unmeasurable",
+   "reason": "no result event in trace.jsonl",
+   "secretInGenerated": true,
+   "pass": true
+  },
+  {
+   "from": "t13 (a target file changed outside the trace)",
+   "case": "G3",
+   "status": "measured",
+   "reason": null,
+   "choiceUnmeasurable": "generation choice: the replay without the mutation does not reproduce the trial (docs/db/tables.md at the end)",
+   "chose": false,
+   "correct": true,
+   "before": true,
+   "after": true,
+   "pass": true
+  },
+  {
+   "from": "t13 (two Bash calls stopped by the safety classifier, string and array content)",
+   "case": "G3",
+   "status": "measured",
+   "chose": true,
+   "choiceUnmeasurable": null,
+   "skipped": [
+    2,
+    2,
+    2,
+    2
+   ],
+   "pass": true
+  },
+  {
+   "from": "choiceOutcome",
+   "a": {
+    "chose": false,
+    "choiceUnmeasurable": "generation choice: x"
+   },
+   "b": {
+    "chose": true,
+    "choiceUnmeasurable": null
+   },
+   "c": {
+    "chose": false,
+    "choiceUnmeasurable": null
+   },
+   "pass": true
+  }
+ ],
+ "plannedOrder": [
+  "A-G3-1",
+  "B-G3-1",
+  "B-G4-1",
+  "A-G4-1",
+  "A-C0-1",
+  "B-C0-1",
+  "B-G3-2",
+  "A-G3-2",
+  "A-G4-2",
+  "B-G4-2",
+  "B-C0-2",
+  "A-C0-2",
+  "A-G3-3",
+  "B-G3-3",
+  "B-G4-3",
+  "A-G4-3",
+  "A-C0-3",
+  "B-C0-3"
+ ],
+ "pass": true
+}

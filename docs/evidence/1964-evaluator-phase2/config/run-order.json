@@ -1,0 +1,13 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "NOT FIXED (README.md). Reps outermost (1..conditions.json runs); within a rep the 4 cases in caseOrder; one condition (A). If the stop line stops the run, every case has had the same number of reps started (decision-criteria.md).",
+ "caseOrder": [
+  "r1",
+  "r2",
+  "r3",
+  "r4"
+ ],
+ "conditionOrder": [
+  "A"
+ ]
+}

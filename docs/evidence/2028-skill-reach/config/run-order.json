@@ -1,0 +1,43 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "#2028 (../README.md 試行数): reps outermost (1..3); within a rep the cases G3, G4, C0, N1, N2, N3; the order of the conditions rotates by rep (rep 1 A G T H P, rep 2 G T H P A, rep 3 T H P A G).",
+ "caseOrder": [
+  "G3",
+  "G4",
+  "C0",
+  "N1",
+  "N2",
+  "N3"
+ ],
+ "conditionOrder": [
+  "A",
+  "G",
+  "T",
+  "H",
+  "P"
+ ],
+ "conditionOrderByRep": [
+  [
+   "A",
+   "G",
+   "T",
+   "H",
+   "P"
+  ],
+  [
+   "G",
+   "T",
+   "H",
+   "P",
+   "A"
+  ],
+  [
+   "T",
+   "H",
+   "P",
+   "A",
+   "G"
+  ]
+ ],
+ "alternateConditions": false
+}

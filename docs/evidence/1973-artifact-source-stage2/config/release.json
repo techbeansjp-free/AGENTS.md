@@ -1,0 +1,30 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "#1973 stage 2. The tarball each condition installs. A is the latest GitHub Release at the fixation (v0.5.227); B is the candidate (../candidate/build.mjs) packed from A's target commit. make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here.",
+ "A": {
+  "kind": "release",
+  "tag": "v0.5.227",
+  "targetCommit": "39d56dc389a00575bebcf115677a4ff55df8d70c",
+  "asset": "agent-skill-chain-0.5.227.tgz",
+  "assetSha256": "07360623bedd22fedf3b9e98c621843996e12c073bbdc91528befc7ebdade198",
+  "verified": "2026-12-02: gh release download v0.5.227 (published 2026-12-02T04:41:51Z, Latest); the sha256 equals its line in SHA256SUMS and the release asset digest. Kept at /private/var/tmp/asc-1973-s2/release/."
+ },
+ "B": {
+  "kind": "candidate",
+  "asset": "agent-skill-chain-0.5.227.tgz",
+  "assetSha256": "8d1f982441bfabfccae2fe93a8cf868ab873e9554592e1bc870393ce27094b5c",
+  "packedFromCommit": "39d56dc389a00575bebcf115677a4ff55df8d70c",
+  "packCommand": "node docs/evidence/1973-artifact-source-stage2/candidate/build.mjs 39d56dc389a00575bebcf115677a4ff55df8d70c <new-dir> --version=0.5.227 (+ candidate/generated-docs.md as skills/project-foundation/references/generated-docs.md; + one sentence at the end of the section 実装と検証の実行 of skills/asc/references/implementation.md; + the path in package.json files and src/runtime-files.json; scripts/pack-candidate.mjs)",
+  "reproduced": "Two builds into two new directories (/private/var/tmp/asc-1973-s2/cand1, cand2) gave the same sha256 (2026-12-02).",
+  "baseCondition": "A",
+  "differsFromReleaseOnly": [
+   "package.json",
+   "release-identity.json",
+   "skills/asc/references/implementation.md",
+   "skills/project-foundation/references/generated-docs.md",
+   "src/runtime-files.json"
+  ],
+  "differsNote": "Confirmed on 2026-12-02 (diff -rq of the two unpacked tarballs): only these differ from the release. skills/asc/SKILL.md is the same (35,283 bytes; +0). implementation.md 7,220 bytes before the sentence.",
+  "note": "条件B（#1973段2）。評価用の候補。公開しない。この測定だけに使う。repositoryの配布物（skills/等）は変えない。"
+ }
+}

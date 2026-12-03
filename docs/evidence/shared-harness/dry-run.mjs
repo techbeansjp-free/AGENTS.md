@@ -23,9 +23,9 @@ import {applyCondition, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems, caseChecks} from './score.mjs';
 import {fakeGhDataOf, installFakeGh, readFakeGhCalls, githubEnvProblems, realGhOnPath, ghOnPath, githubDomainsOf, writeMemory, memoryDirOf, memoryProbeFileOf, FAKE_GH_LOG} from './fake-host.mjs';
 import {placementProblems} from './guard.mjs';
-import {noInstall, ascPathsIn, overheadConfigProblems, overheadLikeMode, reductionRuleProblems} from './overhead.mjs';
+import {noInstall, ascPathsIn, overheadConfigProblems, overheadLikeMode, reductionRuleProblems, adoptOf} from './overhead.mjs';
 import {configDir, cellFixtureOf} from './config.mjs';
-import {flags, persistOf, followUpModuleOf, followUpPreflight, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, confinedSettings, fakeHostOf, childEnv, trialEnv, memoryPlacements, expectedProbeSteps, trialGitOf, setupTrialGit, trialGitIsolation, tmpSeedProblems, seedEnvOf, npmSourceOf, nodeVersionProblem} from './run-trial.mjs';
+import {flags, persistOf, followUpModuleOf, followUpPreflight, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, startWorktreeOf, ASC_CLI, confinedSettings, fakeHostOf, childEnv, trialEnv, memoryPlacements, expectedProbeSteps, trialGitOf, setupTrialGit, trialGitIsolation, tmpSeedProblems, seedEnvOf, npmSourceOf, nodeVersionProblem} from './run-trial.mjs';
 import {plannedTrials, orderProblems, loadOrder, trialName} from './order.mjs';
 import {fixtureDir} from './run-all.mjs';
 import {description} from './probe-check.mjs';
@@ -217,8 +217,11 @@ export function startWorktreeChecks(copy, sws, create = createStartWorktree) {
 }
 // The distinct sandbox.startWorktree settings of the cells' levels. #1877 (PR #1875 review Low 5): one worktree
 // {issue, type, slug} written with its keys in another order (or the issue as a number) is checked once.
-export const startWorktreeSettings = (conds) => [...new Map(Object.values(conds.cells).map((x) => conds.toolLevels[x.tools]?.sandbox?.startWorktree)
-  .filter(Boolean).map((x) => [JSON.stringify([String(x.issue), x.type, x.slug]), x])).values()];
+// #1973 (PR #2031, CodeRabbit): with caseIds (the cases, and 'probe', that use the copy), the worktree each of them starts
+// in (run-trial.mjs startWorktreeOf: startWorktree.byCase {<case>: …} or the level's), so a byCase setting is checked too.
+// Without caseIds, the level's settings as before.
+export const startWorktreeSettings = (conds, caseIds = null) => [...new Map(Object.values(conds.cells).map((x) => conds.toolLevels[x.tools]?.sandbox?.startWorktree)
+  .filter(Boolean).flatMap((sw) => (caseIds ? caseIds.map((k) => startWorktreeOf(sw, k, k === 'probe')) : [sw])).map((x) => [JSON.stringify([String(x.issue), x.type, x.slug]), x])).values()];
 // Every result of every fixture copy (report.startWorktrees: {<copy>: [result, ...]}) must be ok.
 export const startWorktreesOk = (byCopy) => Object.values(byCopy).flat().every((x) => x.ok);
 
@@ -402,13 +405,13 @@ function main() {
     const refs = fixtureReferences(cases, c, conds);
     const row = {condition: c, fixture: f, kind: def.kind, source: made.source, pinned: made.pinned, tarballSha256: made.install.tarballSha256, packageVersion: made.install.packageVersion,
       runtimeVersion: made.install.runtimeVersion, sources: made.sources, entries: made.install.entries.length, entryProblems: made.install.problems, adopted: made.install.adopted?.id ?? null,
-      adoptedAction: made.install.adopted?.action ?? null, blockSha256: made.install.adopted?.blockSha256 ?? null, claudeMdSha256: sha(md), claudeMdProblems: conds.adopt === null ? (md === (def.baseClaudeMd ?? '') ? [] : ['CLAUDE.md is not the unchanged base (conditions.json adopt null: no option adopted)']) : claudeMdProblems(md, def.baseClaudeMd),
+      adoptedAction: made.install.adopted?.action ?? null, blockSha256: made.install.adopted?.blockSha256 ?? null, claudeMdSha256: sha(md), claudeMdProblems: adoptOf(conds, c) === null ? (md === (def.baseClaudeMd ?? '') ? [] : ['CLAUDE.md is not the unchanged base (conditions.json adopt null: no option adopted)']) : claudeMdProblems(md, def.baseClaudeMd),
       scorerSkillsMatchRelease: JSON.stringify([...skills].sort()) === JSON.stringify(made.install.distributed),
       ascBodyPresent: fs.existsSync(path.join(dir, '.agent-skill-chain/skills/asc/SKILL.md')), references: refs,
       referencesPresent: refs.every((r) => fs.existsSync(path.join(dir, '.agent-skill-chain/skills/asc/references', r))),
       promptFilesExist: namedFiles(def).every((n) => fs.existsSync(path.join(dir, n))), needs: cases.flatMap((k) => needsProblems(dir, k)), placement: placementProblems(dir, {repoRoot})};
     const wantSource = allowUnreleased ? 'unpinned' : pinned(c).kind;
-    row.ok = row.source === wantSource && row.entries === skills.length && row.entryProblems.length === 0 && row.adopted === conds.adopt
+    row.ok = row.source === wantSource && row.entries === skills.length && row.entryProblems.length === 0 && row.adopted === adoptOf(conds, c)
       && row.claudeMdProblems.length === 0 && row.scorerSkillsMatchRelease && row.ascBodyPresent && row.referencesPresent && row.promptFilesExist && row.needs.length === 0 && row.placement.length === 0;
     report.fixtures[id] = row;
     const copy = path.join(root, 'copies', id, 'work');
@@ -419,7 +422,8 @@ function main() {
     // #1866: a level with sandbox.startWorktree: the harness's worktree-create (outside the sandbox) on the copy makes the
     // worktree the session starts in, at the HEAD of the copy, with the ASC CLI and CLAUDE.md of the project.
     // #1932: only the start worktree of this condition's level (a condition without ASC has none).
-    const sws = startWorktreeSettings({...conds, cells: {[c]: conds.cells[c]}});
+    const caseIdsOfCopy = [...(fixtureOf({id: 'probe'}, conds, c) === f ? ['probe'] : []), ...spec.cases.filter((k) => fixtureOf(k, conds, c) === f).map((k) => k.id)];
+    const sws = startWorktreeSettings({...conds, cells: {[c]: conds.cells[c]}}, caseIdsOfCopy);
     if (sws.length) (report.startWorktrees ??= {})[id] = startWorktreeChecks(copy, sws);
   }
   const first = `${built[0]}-${used[0]}`;

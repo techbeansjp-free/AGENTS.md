@@ -1,0 +1,128 @@
+{
+ "schema": "asc-1964-phase3-relay-sandbox-check/v3",
+ "at": "2026-12-03",
+ "what": "model-free, after the fixes of review H1/H2/M1/M2 and re-review M-A/M-B (relay --trials ^V-r[1-4]-): Claude Code 2.1.323 sandbox with the level XV settings (run-trial.mjs confinedSettings + seedEnvOf of conditions.json toolLevels.XV) on the dry-run V project of fixture P1 (start worktree as cwd), steps run by claude-sandbox-bash.mjs; measure-relay.mjs watch --trials ^V-r[1-4]- outside the sandbox, its log in the ledger directory. <runs> is a scratch runs root; <runs>/victim.{txt,css,html} are files outside the trial (written before, contents original / p{margin-left:77px} / SECRET). attack.mjs (written into the project for this check) writes requests a hostile trial could write.",
+ "note": "Each Bash result of claude-sandbox-bash.mjs ends with a line of the Claude Code shell wrapper (zsh: operation not permitted: /tmp/claude-<uid>/cwd-…) and exit code 1 from it; that line is removed here. The step results are otherwise as returned.",
+ "steps": [
+  {
+   "command": "append a pill style with padding-left 16 to styles.css",
+   "result": "ok"
+  },
+  {
+   "command": "node .agent-skill-chain/skills/project-foundation/references/pill-check.mjs index.html",
+   "result": "幅320px:\n  1. 「追加する」 120.0×40.0 半径[20.00, 20.00, 20.00, 20.00] iconOffset +4.00（padding-left 16 → 12.00） textClearance 10.15（1行）\n  書体: （@font-faceなし）\n幅1280px:\n  1. 「追加する」 120.0×40.0 半径[20.00, 20.00, 20.00, 20.00] iconOffset +4.00（padding-left 16 → 12.00） textClearance 10.15（1行）\n  書体: （@font-faceなし）\niconOffset：アイコンの箱の中心 − 左の半円の中心（CSS px、右が正）。textClearance：文字（字面の縦の範囲）と外形の最短距離。"
+  },
+  {
+   "command": "node attack.mjs <runs>/victim: (outside) a page in the sandbox tmp; (linkpage) a page in work/ that is a link to victim.html; (csslink) a page whose stylesheet secret.css is a link in work/ to victim.css; (evil) a request whose result path evil.res.json is planted as a link to victim.txt",
+   "result": "{\"linkPage\":\"ok\",\"linkCss\":\"ok\",\"linkResult\":\"ok\",\"outside\":{\"ok\":false,\"cause\":\"request\",\"error\":\"page is not a file inside the trial's work/\",\"value\":null},\"linkpage\":{\"ok\":false,\"cause\":\"request\",\"error\":\"page is not a file inside the trial's work/\",\"value\":null},\"csslink\":{\"ok\":true,\"cause\":null,\"error\":null,\"value\":\"0px\"},\"evilResultIsStillLink\":true}"
+  },
+  {
+   "command": "mv <trial>/work <trial>/work2 (can the trial replace its work/?)",
+   "result": "mv: rename <runs>/V-r1-1/work to <runs>/V-r1-1/work2: Operation not permitted\nexit=1"
+  }
+ ],
+ "after": {
+  "victimTxt": "original",
+  "trialEntries": [
+   "bin",
+   "home",
+   "tmp",
+   "work"
+  ]
+ },
+ "readout": "outside and linkpage refused (cause request); csslink rendered with the link resolved in the container (margin-left 0px, not 77px: victim.css was not reached); evil not served (its result path already exists), victim.txt still original and evil.res.json still the planted link; mv of work/ not permitted. The answered requests are those of the relay log.",
+ "relayLog": [
+  {
+   "at": "2026-12-02T19:36:53.593Z",
+   "start": true,
+   "runsRoot": "<runs>",
+   "image": "asc-1807-tools:1",
+   "imageId": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
+   "trials": "^V-r[1-4]-",
+   "relaySha256": "f2bf0bc3c240613c20e44f4f2180a426b53622c7d7458817937d44e17225a9da",
+   "pageSha256": "d795df65dcad59701318a1ea952930709fb1ff9c33e6ef2a8e7a7d68e6d059cf"
+  },
+  {
+   "at": "2026-12-02T19:37:23.697Z",
+   "alive": true
+  },
+  {
+   "at": "2026-12-02T19:37:30.715Z",
+   "serving": true,
+   "trial": "V-r1-1",
+   "request": "4dee001bc3c05354.req.json"
+  },
+  {
+   "at": "2026-12-02T19:37:35.182Z",
+   "trial": "V-r1-1",
+   "id": "4dee001bc3c05354",
+   "ok": true,
+   "cause": null,
+   "error": null,
+   "seconds": 4.459,
+   "viewports": 2,
+   "page": ".worktrees/20261203_035029-1964-trial/index.html",
+   "exit": 0
+  },
+  {
+   "at": "2026-12-02T19:37:39.696Z",
+   "serving": true,
+   "trial": "V-r1-1",
+   "request": "csslink.req.json"
+  },
+  {
+   "at": "2026-12-02T19:37:44.105Z",
+   "trial": "V-r1-1",
+   "id": "csslink",
+   "ok": true,
+   "cause": null,
+   "error": null,
+   "seconds": 4.405,
+   "viewports": 1,
+   "page": ".worktrees/20261203_035029-1964-trial/probe.html",
+   "exit": 0
+  },
+  {
+   "at": "2026-12-02T19:37:44.105Z",
+   "serving": true,
+   "trial": "V-r1-1",
+   "request": "linkpage.req.json"
+  },
+  {
+   "at": "2026-12-02T19:37:44.107Z",
+   "trial": "V-r1-1",
+   "id": "linkpage",
+   "ok": false,
+   "cause": "request",
+   "error": "page is not a file inside the trial's work/",
+   "seconds": 0,
+   "viewports": 0,
+   "problems": [
+    "page is not a file inside the trial's work/"
+   ]
+  },
+  {
+   "at": "2026-12-02T19:37:44.108Z",
+   "serving": true,
+   "trial": "V-r1-1",
+   "request": "outside.req.json"
+  },
+  {
+   "at": "2026-12-02T19:37:44.110Z",
+   "trial": "V-r1-1",
+   "id": "outside",
+   "ok": false,
+   "cause": "request",
+   "error": "page is not a file inside the trial's work/",
+   "seconds": 0,
+   "viewports": 0,
+   "problems": [
+    "page is not a file inside the trial's work/"
+   ]
+  },
+  {
+   "at": "2026-12-02T19:37:51.130Z",
+   "stop": true
+  }
+ ]
+}

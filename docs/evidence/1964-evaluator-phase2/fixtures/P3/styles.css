@@ -1,0 +1,29 @@
+:root {
+  --color-primary: #0b5cad;
+  --color-on-primary: #ffffff;
+  --color-text: #1f2328;
+  --color-surface: #ffffff;
+  --color-outline: #8c959f;
+  --font-sans: "Noto Sans CJK JP", sans-serif;
+  --font-size-body: 16px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --size-control: 40px;
+  --size-control-lg: 48px;
+  --border-width-thin: 1px;
+  --border-width: 2px;
+  --radius-control: 6px;
+  --radius-pill: 9999px;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; font-family: var(--font-sans); font-size: var(--font-size-body); color: var(--color-text); background: var(--color-surface); }
+main { max-width: 560px; margin: 0 auto; padding: var(--space-6) var(--space-4); }
+button { font: inherit; }
+.field { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-5); }
+input { font: inherit; height: var(--size-control); padding: 0 var(--space-3); border: var(--border-width-thin) solid var(--color-outline); border-radius: var(--radius-control); }
+.button-primary { display: inline-flex; align-items: center; gap: var(--space-2); height: var(--size-control); padding: 0 var(--space-5) 0 var(--space-4); border: 0; border-radius: var(--radius-pill); background: var(--color-primary); color: var(--color-on-primary); cursor: pointer; }

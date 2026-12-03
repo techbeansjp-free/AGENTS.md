@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-03",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/1964#issuecomment-7354788052",
+ "note": "ownerが会話での進行役の問いに「承認・r3r4も含める」と回答し、#1964 Phase 3の隔離の確認（probe、K・Vに1回ずつ）で実HOMEとこのrepositoryの.agent-skill-chain/local/に乱数の目印fileを置き、測定の後に消すことを承認した（外への送信なし）。同じ回でVの測り方はA案（測定の中継）と決まった。進行役が記録した。"
+}

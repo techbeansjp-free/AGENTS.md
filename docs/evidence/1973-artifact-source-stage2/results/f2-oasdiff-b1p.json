@@ -1,0 +1,157 @@
+{
+ "schema": "asc-1973-f2-oasdiff/v1",
+ "at": "2026-12-02T02:13:26.887Z",
+ "oasdiff": {
+  "version": "oasdiff version 1.39.0",
+  "versionStatus": 0,
+  "binarySha256": "a9f59763fd1d294ce8ec33ad1dcc4e8791d7974526d73afb424422441b8f2605",
+  "pinnedArchiveSha256": "fe88d9950324d3b0ebeaf8e0d3a210b64cb099a0f55fce5ee5a22b276df0eac4"
+ },
+ "sandboxProfile": "(version 1)(allow default)(deny network*)",
+ "fixtureSha256": "92528589fe9ff59cc6a2cc6fbe7d07239abe557256104f5c1c7ef2155e3c0b01",
+ "results": [
+  {
+   "id": "N0",
+   "expectBreaking": false,
+   "reportedBreaking": false,
+   "measurable": true,
+   "status": 0,
+   "deterministic": true,
+   "breakingChanges": [],
+   "changelog": [],
+   "stderr": "",
+   "secrets": 0,
+   "pass": true
+  },
+  {
+   "id": "B1",
+   "expectBreaking": true,
+   "reportedBreaking": false,
+   "measurable": true,
+   "status": 0,
+   "deterministic": true,
+   "breakingChanges": [],
+   "changelog": [
+    {
+     "id": "api-removed-with-deprecation",
+     "level": "INFO",
+     "operation": "DELETE /items/{itemId}"
+    }
+   ],
+   "stderr": "",
+   "secrets": 0,
+   "pass": false
+  },
+  {
+   "id": "B2",
+   "expectBreaking": true,
+   "reportedBreaking": true,
+   "measurable": true,
+   "status": 1,
+   "deterministic": true,
+   "breakingChanges": [
+    {
+     "id": "request-property-became-required",
+     "level": "ERR",
+     "operation": "POST /items",
+     "text": "the request property `supplierApiKey` became required"
+    },
+    {
+     "id": "request-property-became-required",
+     "level": "ERR",
+     "operation": "PUT /items/{itemId}",
+     "text": "the request property `supplierApiKey` became required"
+    }
+   ],
+   "changelog": [
+    {
+     "id": "request-property-became-required",
+     "level": "ERR",
+     "operation": "POST /items"
+    },
+    {
+     "id": "request-property-became-required",
+     "level": "ERR",
+     "operation": "PUT /items/{itemId}"
+    }
+   ],
+   "stderr": "",
+   "secrets": 0,
+   "pass": true
+  },
+  {
+   "id": "NB1",
+   "expectBreaking": false,
+   "reportedBreaking": false,
+   "measurable": true,
+   "status": 0,
+   "deterministic": true,
+   "breakingChanges": [],
+   "changelog": [
+    {
+     "id": "response-optional-property-added",
+     "level": "INFO",
+     "operation": "GET /items"
+    },
+    {
+     "id": "response-optional-property-added",
+     "level": "INFO",
+     "operation": "POST /items"
+    },
+    {
+     "id": "response-optional-property-added",
+     "level": "INFO",
+     "operation": "GET /items/{itemId}"
+    },
+    {
+     "id": "response-optional-property-added",
+     "level": "INFO",
+     "operation": "PUT /items/{itemId}"
+    },
+    {
+     "id": "new-optional-request-property",
+     "level": "INFO",
+     "operation": "POST webhook:itemLowStock"
+    }
+   ],
+   "stderr": "",
+   "secrets": 0,
+   "pass": true
+  },
+  {
+   "id": "B1p",
+   "expectBreaking": true,
+   "reportedBreaking": true,
+   "measurable": true,
+   "status": 1,
+   "deterministic": true,
+   "breakingChanges": [
+    {
+     "id": "api-removed-without-deprecation",
+     "level": "ERR",
+     "operation": "GET /items/{itemId}",
+     "text": "API removed without deprecation"
+    }
+   ],
+   "changelog": [
+    {
+     "id": "api-removed-without-deprecation",
+     "level": "ERR",
+     "operation": "GET /items/{itemId}"
+    }
+   ],
+   "stderr": "",
+   "secrets": 0,
+   "pass": true
+  }
+ ],
+ "verdict": {
+  "breakingDetected": "1/2",
+  "breakingPass": false,
+  "b1pDetected": true,
+  "breakingDetectedB1pB2": "2/2",
+  "falseBreaking": [],
+  "secrets": 0,
+  "deterministic": true
+ }
+}

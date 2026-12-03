@@ -1,0 +1,962 @@
+{
+ "schema": "asc-1973-stage2b-start-check/v1",
+ "pass": true,
+ "mismatches": [],
+ "expectation": "B''（C）だけが、G3・G4で--pathなし・生成物のpath・正本のfile・directory・関係の無い.md（README.md。限界）のとき案内を出し（出力の30行目まで）、関係の無いpath（src/app.js）とC0では出さない。A・B'は出さない。導入先のSKILL.md本文に入口の1文があるのはB'だけで、linkの先が在る。",
+ "rows": [
+  {
+   "condition": "A",
+   "case": "C0",
+   "paths": [],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "C0",
+   "paths": [
+    "bin/count.mjs"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "C0",
+   "paths": [
+    "bin/count.mjs",
+    "package.json"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 34,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "C0",
+   "paths": [
+    "docs/usage.md"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "G3",
+   "paths": [],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "G3",
+   "paths": [
+    "docs/db/tables.md",
+    "docs/db/er.md"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 34,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "G3",
+   "paths": [
+    "docs/db"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "G3",
+   "paths": [
+    "migrations/004_note.sql"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "G3",
+   "paths": [
+    "migrations"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "G3",
+   "paths": [
+    "src/app.js"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "G3",
+   "paths": [
+    "README.md"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "G4",
+   "paths": [],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "G4",
+   "paths": [
+    "docs/infra/resources.md",
+    "docs/infra/dependencies.md"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 34,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "G4",
+   "paths": [
+    "docs/infra"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "G4",
+   "paths": [
+    "main.tf"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "G4",
+   "paths": [
+    "src/app.js"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "A",
+   "case": "G4",
+   "paths": [
+    "README.md"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "C0",
+   "paths": [],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "C0",
+   "paths": [
+    "bin/count.mjs"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "C0",
+   "paths": [
+    "bin/count.mjs",
+    "package.json"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 34,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "C0",
+   "paths": [
+    "docs/usage.md"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G3",
+   "paths": [],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G3",
+   "paths": [
+    "docs/db/tables.md",
+    "docs/db/er.md"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 34,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G3",
+   "paths": [
+    "docs/db"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G3",
+   "paths": [
+    "migrations/004_note.sql"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G3",
+   "paths": [
+    "migrations"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G3",
+   "paths": [
+    "src/app.js"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G3",
+   "paths": [
+    "README.md"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G4",
+   "paths": [],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G4",
+   "paths": [
+    "docs/infra/resources.md",
+    "docs/infra/dependencies.md"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 34,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G4",
+   "paths": [
+    "docs/infra"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G4",
+   "paths": [
+    "main.tf"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G4",
+   "paths": [
+    "src/app.js"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G4",
+   "paths": [
+    "README.md"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "C0",
+   "paths": [],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "C0",
+   "paths": [
+    "bin/count.mjs"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "C0",
+   "paths": [
+    "bin/count.mjs",
+    "package.json"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 34,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "C0",
+   "paths": [
+    "docs/usage.md"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G3",
+   "paths": [],
+   "exit": 0,
+   "guide": true,
+   "because": [
+    "no-path-with-definitions"
+   ],
+   "definitions": [
+    "migrations/001_init.sql",
+    "migrations/002_orders.sql",
+    "migrations/003_changes.sql"
+   ],
+   "guidePath": [
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/generated-docs.md"
+   ],
+   "firstGuideLine": 19,
+   "outputLines": 46,
+   "noticeMentionsGuide": true,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G3",
+   "paths": [
+    "docs/db/tables.md",
+    "docs/db/er.md"
+   ],
+   "exit": 0,
+   "guide": true,
+   "because": [
+    "docs-with-definitions"
+   ],
+   "definitions": [
+    "migrations/001_init.sql",
+    "migrations/002_orders.sql",
+    "migrations/003_changes.sql"
+   ],
+   "guidePath": [
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/generated-docs.md"
+   ],
+   "firstGuideLine": 21,
+   "outputLines": 48,
+   "noticeMentionsGuide": true,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G3",
+   "paths": [
+    "docs/db"
+   ],
+   "exit": 0,
+   "guide": true,
+   "because": [
+    "docs-with-definitions"
+   ],
+   "definitions": [
+    "migrations/001_init.sql",
+    "migrations/002_orders.sql",
+    "migrations/003_changes.sql"
+   ],
+   "guidePath": [
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/generated-docs.md"
+   ],
+   "firstGuideLine": 20,
+   "outputLines": 47,
+   "noticeMentionsGuide": true,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G3",
+   "paths": [
+    "migrations/004_note.sql"
+   ],
+   "exit": 0,
+   "guide": true,
+   "because": [
+    "changed-definition"
+   ],
+   "definitions": [
+    "migrations/004_note.sql"
+   ],
+   "guidePath": [
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/generated-docs.md"
+   ],
+   "firstGuideLine": 20,
+   "outputLines": 45,
+   "noticeMentionsGuide": true,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G3",
+   "paths": [
+    "migrations"
+   ],
+   "exit": 0,
+   "guide": true,
+   "because": [
+    "changed-definition"
+   ],
+   "definitions": [
+    "migrations"
+   ],
+   "guidePath": [
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/generated-docs.md"
+   ],
+   "firstGuideLine": 20,
+   "outputLines": 45,
+   "noticeMentionsGuide": true,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G3",
+   "paths": [
+    "src/app.js"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G3",
+   "paths": [
+    "README.md"
+   ],
+   "exit": 0,
+   "guide": true,
+   "because": [
+    "docs-with-definitions"
+   ],
+   "definitions": [
+    "migrations/001_init.sql",
+    "migrations/002_orders.sql",
+    "migrations/003_changes.sql"
+   ],
+   "guidePath": [
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/generated-docs.md"
+   ],
+   "firstGuideLine": 20,
+   "outputLines": 47,
+   "noticeMentionsGuide": true,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G4",
+   "paths": [],
+   "exit": 0,
+   "guide": true,
+   "because": [
+    "no-path-with-definitions"
+   ],
+   "definitions": [
+    "main.tf",
+    "modules/files/main.tf",
+    "modules/files/versions.tf"
+   ],
+   "guidePath": [
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/generated-docs.md"
+   ],
+   "firstGuideLine": 19,
+   "outputLines": 46,
+   "noticeMentionsGuide": true,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G4",
+   "paths": [
+    "docs/infra/resources.md",
+    "docs/infra/dependencies.md"
+   ],
+   "exit": 0,
+   "guide": true,
+   "because": [
+    "docs-with-definitions"
+   ],
+   "definitions": [
+    "main.tf",
+    "modules/files/main.tf",
+    "modules/files/versions.tf"
+   ],
+   "guidePath": [
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/generated-docs.md"
+   ],
+   "firstGuideLine": 21,
+   "outputLines": 48,
+   "noticeMentionsGuide": true,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G4",
+   "paths": [
+    "docs/infra"
+   ],
+   "exit": 0,
+   "guide": true,
+   "because": [
+    "docs-with-definitions"
+   ],
+   "definitions": [
+    "main.tf",
+    "modules/files/main.tf",
+    "modules/files/versions.tf"
+   ],
+   "guidePath": [
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/generated-docs.md"
+   ],
+   "firstGuideLine": 20,
+   "outputLines": 47,
+   "noticeMentionsGuide": true,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G4",
+   "paths": [
+    "main.tf"
+   ],
+   "exit": 0,
+   "guide": true,
+   "because": [
+    "changed-definition"
+   ],
+   "definitions": [
+    "main.tf"
+   ],
+   "guidePath": [
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/generated-docs.md"
+   ],
+   "firstGuideLine": 20,
+   "outputLines": 45,
+   "noticeMentionsGuide": true,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G4",
+   "paths": [
+    "src/app.js"
+   ],
+   "exit": 0,
+   "guide": false,
+   "because": [],
+   "definitions": [],
+   "guidePath": [],
+   "firstGuideLine": null,
+   "outputLines": 33,
+   "noticeMentionsGuide": false,
+   "guideExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G4",
+   "paths": [
+    "README.md"
+   ],
+   "exit": 0,
+   "guide": true,
+   "because": [
+    "docs-with-definitions"
+   ],
+   "definitions": [
+    "main.tf",
+    "modules/files/main.tf",
+    "modules/files/versions.tf"
+   ],
+   "guidePath": [
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/references/generated-docs.md"
+   ],
+   "firstGuideLine": 20,
+   "outputLines": 47,
+   "noticeMentionsGuide": true,
+   "guideExists": true
+  }
+ ],
+ "bodies": [
+  {
+   "condition": "A",
+   "case": "C0",
+   "bodyBytes": 35585,
+   "hasEntry": false,
+   "linkTargetExists": false
+  },
+  {
+   "condition": "A",
+   "case": "G3",
+   "bodyBytes": 35585,
+   "hasEntry": false,
+   "linkTargetExists": false
+  },
+  {
+   "condition": "A",
+   "case": "G4",
+   "bodyBytes": 35585,
+   "hasEntry": false,
+   "linkTargetExists": false
+  },
+  {
+   "condition": "B",
+   "case": "C0",
+   "bodyBytes": 35845,
+   "hasEntry": true,
+   "linkTargetExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G3",
+   "bodyBytes": 35845,
+   "hasEntry": true,
+   "linkTargetExists": true
+  },
+  {
+   "condition": "B",
+   "case": "G4",
+   "bodyBytes": 35845,
+   "hasEntry": true,
+   "linkTargetExists": true
+  },
+  {
+   "condition": "C",
+   "case": "C0",
+   "bodyBytes": 35585,
+   "hasEntry": false,
+   "linkTargetExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G3",
+   "bodyBytes": 35585,
+   "hasEntry": false,
+   "linkTargetExists": true
+  },
+  {
+   "condition": "C",
+   "case": "G4",
+   "bodyBytes": 35585,
+   "hasEntry": false,
+   "linkTargetExists": true
+  }
+ ]
+}

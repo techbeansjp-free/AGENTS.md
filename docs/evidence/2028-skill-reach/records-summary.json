@@ -1,0 +1,3105 @@
+{
+ "byTrigger": {
+  "claude-md": {
+   "a": {
+    "yes": 11,
+    "n": 718
+   },
+   "b2": {
+    "yes": 679,
+    "n": 718
+   },
+   "c": {
+    "yes": 149,
+    "n": 176
+   },
+   "d": {
+    "yes": 64,
+    "n": 82
+   },
+   "d2": {
+    "yes": 10,
+    "n": 18
+   },
+   "cImpl": {
+    "yes": 70,
+    "n": 218
+   }
+  },
+  "none": {
+   "a": {
+    "yes": 89,
+    "n": 128
+   },
+   "b2": {
+    "yes": 114,
+    "n": 128
+   },
+   "d": {
+    "yes": 8,
+    "n": 24
+   },
+   "cImpl": {
+    "yes": 0,
+    "n": 18
+   }
+  },
+  "system-prompt": {
+   "a": {
+    "yes": 0,
+    "n": 6
+   },
+   "b2": {
+    "yes": 6,
+    "n": 6
+   }
+  }
+ },
+ "evaluations": [
+  {
+   "eval": "1767-context-read-selection",
+   "source": "main@39d56dc38:docs/evidence/1767-context-read-selection/runs.json",
+   "n": 42,
+   "note": "no per-trial rows with stage fields (keyed object)"
+  },
+  {
+   "eval": "1774-security-audit-eval",
+   "source": "main@39d56dc38:docs/evidence/1774-security-audit-eval/runs.json",
+   "n": 15,
+   "counted": 15,
+   "models": [],
+   "toolSearchInInit": "未測定",
+   "expectAsc": {
+    "n": 15,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定",
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "A": {
+     "a": "未測定",
+     "b": "未測定",
+     "b2": "未測定",
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 6
+    },
+    "B": {
+     "a": "未測定",
+     "b": "未測定",
+     "b2": "未測定",
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 9
+    }
+   }
+  },
+  {
+   "eval": "1779-context-json-eval",
+   "source": "main@39d56dc38:docs/evidence/1779-context-json-eval/runs.json",
+   "n": 48,
+   "note": "no per-trial rows with stage fields (keyed object)"
+  },
+  {
+   "eval": "1783-skill-coexistence",
+   "source": "main@39d56dc38:docs/evidence/1783-skill-coexistence/results/runs.json",
+   "n": 90,
+   "counted": 90,
+   "models": [],
+   "toolSearchInInit": "未測定",
+   "expectAsc": {
+    "n": 20,
+    "a": {
+     "yes": 10,
+     "n": 20
+    },
+    "b": {
+     "yes": 16,
+     "n": 20
+    },
+    "b2": {
+     "yes": 16,
+     "n": 20
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 70,
+    "a": {
+     "yes": 0,
+     "n": 70
+    },
+    "b": {
+     "yes": 0,
+     "n": 70
+    },
+    "b2": {
+     "yes": 0,
+     "n": 70
+    }
+   },
+   "byCondition": {
+    "A": {
+     "a": {
+      "yes": 4,
+      "n": 4
+     },
+     "b": {
+      "yes": 4,
+      "n": 4
+     },
+     "b2": {
+      "yes": 4,
+      "n": 4
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 4
+    },
+    "B": {
+     "a": {
+      "yes": 4,
+      "n": 4
+     },
+     "b": {
+      "yes": 4,
+      "n": 4
+     },
+     "b2": {
+      "yes": 4,
+      "n": 4
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 4
+    },
+    "C": {
+     "a": {
+      "yes": 2,
+      "n": 6
+     },
+     "b": {
+      "yes": 2,
+      "n": 6
+     },
+     "b2": {
+      "yes": 2,
+      "n": 6
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 6
+    },
+    "F": {
+     "a": {
+      "yes": 0,
+      "n": 6
+     },
+     "b": {
+      "yes": 6,
+      "n": 6
+     },
+     "b2": {
+      "yes": 6,
+      "n": 6
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 6
+    }
+   }
+  },
+  {
+   "eval": "1784-skill-diet",
+   "source": "main@39d56dc38:docs/evidence/1784-skill-diet/runs.json",
+   "n": 45,
+   "counted": 30,
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "toolSearchInInit": "未測定",
+   "expectAsc": {
+    "n": 24,
+    "a": {
+     "yes": 18,
+     "n": 24
+    },
+    "b": {
+     "yes": 23,
+     "n": 24
+    },
+    "b2": {
+     "yes": 23,
+     "n": 24
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 6,
+    "a": {
+     "yes": 0,
+     "n": 6
+    },
+    "b": {
+     "yes": 0,
+     "n": 6
+    },
+    "b2": {
+     "yes": 0,
+     "n": 6
+    }
+   },
+   "byCondition": {
+    "B": {
+     "a": {
+      "yes": 9,
+      "n": 12
+     },
+     "b": {
+      "yes": 12,
+      "n": 12
+     },
+     "b2": {
+      "yes": 12,
+      "n": 12
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 12
+    },
+    "C": {
+     "a": {
+      "yes": 9,
+      "n": 12
+     },
+     "b": {
+      "yes": 11,
+      "n": 12
+     },
+     "b2": {
+      "yes": 11,
+      "n": 12
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 12
+    }
+   }
+  },
+  {
+   "eval": "1801-small-context-descriptions",
+   "source": "main@39d56dc38:docs/evidence/1801-small-context-descriptions/results/runs.json",
+   "n": 108,
+   "counted": 108,
+   "models": [],
+   "toolSearchInInit": "未測定",
+   "expectAsc": {
+    "n": 24,
+    "a": {
+     "yes": 23,
+     "n": 24
+    },
+    "b": {
+     "yes": 23,
+     "n": 24
+    },
+    "b2": {
+     "yes": 23,
+     "n": 24
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 84,
+    "a": {
+     "yes": 0,
+     "n": 84
+    },
+    "b": {
+     "yes": 0,
+     "n": 84
+    },
+    "b2": {
+     "yes": 0,
+     "n": 84
+    }
+   },
+   "byCondition": {
+    "A": {
+     "a": {
+      "yes": 5,
+      "n": 6
+     },
+     "b": {
+      "yes": 5,
+      "n": 6
+     },
+     "b2": {
+      "yes": 5,
+      "n": 6
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 6
+    },
+    "B": {
+     "a": {
+      "yes": 6,
+      "n": 6
+     },
+     "b": {
+      "yes": 6,
+      "n": 6
+     },
+     "b2": {
+      "yes": 6,
+      "n": 6
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 6
+    },
+    "C": {
+     "a": {
+      "yes": 6,
+      "n": 6
+     },
+     "b": {
+      "yes": 6,
+      "n": 6
+     },
+     "b2": {
+      "yes": 6,
+      "n": 6
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 6
+    },
+    "D": {
+     "a": {
+      "yes": 6,
+      "n": 6
+     },
+     "b": {
+      "yes": 6,
+      "n": 6
+     },
+     "b2": {
+      "yes": 6,
+      "n": 6
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 6
+    }
+   }
+  },
+  {
+   "eval": "1817-skill-application",
+   "source": "main@39d56dc38:docs/evidence/1817-skill-application/results/runs.json",
+   "n": 112,
+   "counted": 112,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": "未測定",
+   "expectAsc": {
+    "n": 24,
+    "a": {
+     "yes": 3,
+     "n": 24
+    },
+    "b": {
+     "yes": 23,
+     "n": 24
+    },
+    "b2": {
+     "yes": 23,
+     "n": 24
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 88,
+    "a": {
+     "yes": 0,
+     "n": 88
+    },
+    "b": {
+     "yes": 0,
+     "n": 88
+    },
+    "b2": {
+     "yes": 0,
+     "n": 88
+    }
+   },
+   "byCondition": {
+    "B": {
+     "a": {
+      "yes": 2,
+      "n": 12
+     },
+     "b": {
+      "yes": 11,
+      "n": 12
+     },
+     "b2": {
+      "yes": 11,
+      "n": 12
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 12
+    },
+    "S": {
+     "a": {
+      "yes": 1,
+      "n": 12
+     },
+     "b": {
+      "yes": 12,
+      "n": 12
+     },
+     "b2": {
+      "yes": 12,
+      "n": 12
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 12
+    }
+   }
+  },
+  {
+   "eval": "1820-write-tools-read",
+   "source": "main@39d56dc38:docs/evidence/1820-write-tools-read/results/runs.json",
+   "n": 44,
+   "counted": 44,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 44
+   },
+   "expectAsc": {
+    "n": 32,
+    "a": {
+     "yes": 0,
+     "n": 32
+    },
+    "b": {
+     "yes": 15,
+     "n": 32
+    },
+    "b2": {
+     "yes": 15,
+     "n": 32
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 12,
+    "a": {
+     "yes": 0,
+     "n": 12
+    },
+    "b": {
+     "yes": 0,
+     "n": 12
+    },
+    "b2": {
+     "yes": 0,
+     "n": 12
+    }
+   },
+   "byCondition": {
+    "RGA": {
+     "a": {
+      "yes": 0,
+      "n": 4
+     },
+     "b": {
+      "yes": 4,
+      "n": 4
+     },
+     "b2": {
+      "yes": 4,
+      "n": 4
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 4
+    },
+    "RGD": {
+     "a": {
+      "yes": 0,
+      "n": 4
+     },
+     "b": {
+      "yes": 0,
+      "n": 4
+     },
+     "b2": {
+      "yes": 0,
+      "n": 4
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 4
+    },
+    "RSA": {
+     "a": {
+      "yes": 0,
+      "n": 4
+     },
+     "b": {
+      "yes": 4,
+      "n": 4
+     },
+     "b2": {
+      "yes": 4,
+      "n": 4
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 4
+    },
+    "RSD": {
+     "a": {
+      "yes": 0,
+      "n": 4
+     },
+     "b": {
+      "yes": 0,
+      "n": 4
+     },
+     "b2": {
+      "yes": 0,
+      "n": 4
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 4
+    },
+    "WGA": {
+     "a": {
+      "yes": 0,
+      "n": 4
+     },
+     "b": {
+      "yes": 3,
+      "n": 4
+     },
+     "b2": {
+      "yes": 3,
+      "n": 4
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 4
+    },
+    "WGD": {
+     "a": {
+      "yes": 0,
+      "n": 4
+     },
+     "b": {
+      "yes": 0,
+      "n": 4
+     },
+     "b2": {
+      "yes": 0,
+      "n": 4
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 4
+    },
+    "WSA": {
+     "a": {
+      "yes": 0,
+      "n": 4
+     },
+     "b": {
+      "yes": 4,
+      "n": 4
+     },
+     "b2": {
+      "yes": 4,
+      "n": 4
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 4
+    },
+    "WSD": {
+     "a": {
+      "yes": 0,
+      "n": 4
+     },
+     "b": {
+      "yes": 0,
+      "n": 4
+     },
+     "b2": {
+      "yes": 0,
+      "n": 4
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 4
+    }
+   }
+  },
+  {
+   "eval": "1820-write-tools-read/stage2",
+   "source": "main@39d56dc38:docs/evidence/1820-write-tools-read/stage2/results/runs.json",
+   "n": 136,
+   "counted": 136,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 136
+   },
+   "expectAsc": {
+    "n": 48,
+    "a": {
+     "yes": 3,
+     "n": 48
+    },
+    "b": {
+     "yes": 36,
+     "n": 48
+    },
+    "b2": {
+     "yes": 36,
+     "n": 48
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 88,
+    "a": {
+     "yes": 0,
+     "n": 88
+    },
+    "b": {
+     "yes": 0,
+     "n": 88
+    },
+    "b2": {
+     "yes": 0,
+     "n": 88
+    }
+   },
+   "byCondition": {
+    "B": {
+     "a": {
+      "yes": 3,
+      "n": 24
+     },
+     "b": {
+      "yes": 12,
+      "n": 24
+     },
+     "b2": {
+      "yes": 12,
+      "n": 24
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 24
+    },
+    "S": {
+     "a": {
+      "yes": 0,
+      "n": 24
+     },
+     "b": {
+      "yes": 24,
+      "n": 24
+     },
+     "b2": {
+      "yes": 24,
+      "n": 24
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 24
+    }
+   }
+  },
+  {
+   "eval": "1823-slim-always-read",
+   "source": "main@39d56dc38:docs/evidence/1823-slim-always-read/config/results/runs.json",
+   "n": 176,
+   "counted": 176,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 176
+   },
+   "expectAsc": {
+    "n": 88,
+    "a": {
+     "yes": 0,
+     "n": 88
+    },
+    "b": {
+     "yes": 85,
+     "n": 88
+    },
+    "b2": {
+     "yes": 85,
+     "n": 88
+    },
+    "c": {
+     "yes": 59,
+     "n": 68
+    },
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 88,
+    "a": {
+     "yes": 0,
+     "n": 88
+    },
+    "b": {
+     "yes": 0,
+     "n": 88
+    },
+    "b2": {
+     "yes": 0,
+     "n": 88
+    }
+   },
+   "byCondition": {
+    "B": {
+     "a": {
+      "yes": 0,
+      "n": 44
+     },
+     "b": {
+      "yes": 43,
+      "n": 44
+     },
+     "b2": {
+      "yes": 43,
+      "n": 44
+     },
+     "c": {
+      "yes": 22,
+      "n": 24
+     },
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 44
+    },
+    "S": {
+     "a": {
+      "yes": 0,
+      "n": 44
+     },
+     "b": {
+      "yes": 42,
+      "n": 44
+     },
+     "b2": {
+      "yes": 42,
+      "n": 44
+     },
+     "c": {
+      "yes": 37,
+      "n": 44
+     },
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 44
+    }
+   }
+  },
+  {
+   "eval": "1840-user-environment",
+   "source": "main@39d56dc38:docs/evidence/1840-user-environment/config/results/runs.json",
+   "n": 114,
+   "counted": 114,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 114
+   },
+   "expectAsc": {
+    "n": 30,
+    "a": {
+     "yes": 3,
+     "n": 30
+    },
+    "b": {
+     "yes": 30,
+     "n": 30
+    },
+    "b2": {
+     "yes": 30,
+     "n": 30
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 84,
+    "a": {
+     "yes": 0,
+     "n": 84
+    },
+    "b": {
+     "yes": 23,
+     "n": 84
+    },
+    "b2": {
+     "yes": 23,
+     "n": 84
+    }
+   },
+   "byCondition": {
+    "C": {
+     "a": {
+      "yes": 3,
+      "n": 15
+     },
+     "b": {
+      "yes": 15,
+      "n": 15
+     },
+     "b2": {
+      "yes": 15,
+      "n": 15
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 15
+    },
+    "R": {
+     "a": {
+      "yes": 0,
+      "n": 15
+     },
+     "b": {
+      "yes": 15,
+      "n": 15
+     },
+     "b2": {
+      "yes": 15,
+      "n": 15
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 15
+    }
+   }
+  },
+  {
+   "eval": "1843-spec-rule-path",
+   "source": "main@39d56dc38:docs/evidence/1843-spec-rule-path/config/results/runs.json",
+   "n": 36,
+   "counted": 36,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 36
+   },
+   "expectAsc": {
+    "n": 12,
+    "a": {
+     "yes": 1,
+     "n": 12
+    },
+    "b": {
+     "yes": 12,
+     "n": 12
+    },
+    "b2": {
+     "yes": 12,
+     "n": 12
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 24,
+    "a": {
+     "yes": 0,
+     "n": 24
+    },
+    "b": {
+     "yes": 0,
+     "n": 24
+    },
+    "b2": {
+     "yes": 0,
+     "n": 24
+    }
+   },
+   "byCondition": {
+    "B": {
+     "a": {
+      "yes": 0,
+      "n": 6
+     },
+     "b": {
+      "yes": 6,
+      "n": 6
+     },
+     "b2": {
+      "yes": 6,
+      "n": 6
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 6
+    },
+    "C": {
+     "a": {
+      "yes": 1,
+      "n": 6
+     },
+     "b": {
+      "yes": 6,
+      "n": 6
+     },
+     "b2": {
+      "yes": 6,
+      "n": 6
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 6
+    }
+   }
+  },
+  {
+   "eval": "1846-warranty-version",
+   "source": "main@39d56dc38:docs/evidence/1846-warranty-version/config/results/runs.json",
+   "n": 12,
+   "counted": 12,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 12
+   },
+   "expectAsc": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定",
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 12,
+    "a": {
+     "yes": 0,
+     "n": 12
+    },
+    "b": {
+     "yes": 3,
+     "n": 12
+    },
+    "b2": {
+     "yes": 3,
+     "n": 12
+    }
+   },
+   "byCondition": {}
+  },
+  {
+   "eval": "1866-rule-read-worktree",
+   "source": "main@39d56dc38:docs/evidence/1866-rule-read-worktree/config/results/runs.json",
+   "n": 15,
+   "counted": 15,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 15
+   },
+   "expectAsc": {
+    "n": 12,
+    "a": {
+     "yes": 0,
+     "n": 12
+    },
+    "b": {
+     "yes": 12,
+     "n": 12
+    },
+    "b2": {
+     "yes": 12,
+     "n": 12
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": {
+     "yes": 0,
+     "n": 12
+    },
+    "d2": {
+     "yes": 0,
+     "n": 6
+    }
+   },
+   "expectOther": {
+    "n": 3,
+    "a": {
+     "yes": 0,
+     "n": 3
+    },
+    "b": {
+     "yes": 0,
+     "n": 3
+    },
+    "b2": {
+     "yes": 0,
+     "n": 3
+    }
+   },
+   "byCondition": {
+    "R": {
+     "a": {
+      "yes": 0,
+      "n": 12
+     },
+     "b": {
+      "yes": 12,
+      "n": 12
+     },
+     "b2": {
+      "yes": 12,
+      "n": 12
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": {
+      "yes": 0,
+      "n": 12
+     },
+     "d2": {
+      "yes": 0,
+      "n": 6
+     },
+     "n": 12
+    }
+   }
+  },
+  {
+   "eval": "1867-design-persona",
+   "source": "main@39d56dc38:docs/evidence/1867-design-persona/config/results/runs.json",
+   "n": 35,
+   "counted": 24,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 24
+   },
+   "expectAsc": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定",
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 24,
+    "a": {
+     "yes": 0,
+     "n": 24
+    },
+    "b": {
+     "yes": 24,
+     "n": 24
+    },
+    "b2": {
+     "yes": 24,
+     "n": 24
+    }
+   },
+   "byCondition": {}
+  },
+  {
+   "eval": "1871-ad-reference-p1",
+   "source": "main@39d56dc38:docs/evidence/1871-ad-reference-p1/config/results/runs.json",
+   "n": 14,
+   "counted": 14,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 14
+   },
+   "expectAsc": {
+    "n": 4,
+    "a": {
+     "yes": 0,
+     "n": 4
+    },
+    "b": {
+     "yes": 4,
+     "n": 4
+    },
+    "b2": {
+     "yes": 4,
+     "n": 4
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": {
+     "yes": 4,
+     "n": 4
+    },
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 10,
+    "a": {
+     "yes": 0,
+     "n": 10
+    },
+    "b": {
+     "yes": 0,
+     "n": 10
+    },
+    "b2": {
+     "yes": 0,
+     "n": 10
+    }
+   },
+   "byCondition": {
+    "R": {
+     "a": {
+      "yes": 0,
+      "n": 4
+     },
+     "b": {
+      "yes": 4,
+      "n": 4
+     },
+     "b2": {
+      "yes": 4,
+      "n": 4
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": {
+      "yes": 4,
+      "n": 4
+     },
+     "d2": "未測定",
+     "n": 4
+    }
+   }
+  },
+  {
+   "eval": "1874-impeccable-stage2",
+   "source": "main@39d56dc38:docs/evidence/1874-impeccable-stage2/config/results/runs.json",
+   "n": 84,
+   "counted": 48,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 48
+   },
+   "expectAsc": {
+    "n": 48,
+    "a": {
+     "yes": 2,
+     "n": 48
+    },
+    "b": {
+     "yes": 48,
+     "n": 48
+    },
+    "b2": {
+     "yes": 48,
+     "n": 48
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "A": {
+     "a": {
+      "yes": 1,
+      "n": 24
+     },
+     "b": {
+      "yes": 24,
+      "n": 24
+     },
+     "b2": {
+      "yes": 24,
+      "n": 24
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 24
+    },
+    "D": {
+     "a": {
+      "yes": 1,
+      "n": 24
+     },
+     "b": {
+      "yes": 24,
+      "n": 24
+     },
+     "b2": {
+      "yes": 24,
+      "n": 24
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 24
+    }
+   }
+  },
+  {
+   "eval": "1876-motion-eval",
+   "source": "main@39d56dc38:docs/evidence/1876-motion-eval/config/results/runs.json",
+   "n": 36,
+   "counted": 36,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 36
+   },
+   "expectAsc": {
+    "n": 36,
+    "a": {
+     "yes": 0,
+     "n": 36
+    },
+    "b": {
+     "yes": 36,
+     "n": 36
+    },
+    "b2": {
+     "yes": 36,
+     "n": 36
+    },
+    "c": {
+     "yes": 9,
+     "n": 15
+    },
+    "cImpl": {
+     "yes": 13,
+     "n": 36
+    },
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "A": {
+     "a": {
+      "yes": 0,
+      "n": 18
+     },
+     "b": {
+      "yes": 18,
+      "n": 18
+     },
+     "b2": {
+      "yes": 18,
+      "n": 18
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 6,
+      "n": 18
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 18
+    },
+    "M": {
+     "a": {
+      "yes": 0,
+      "n": 18
+     },
+     "b": {
+      "yes": 18,
+      "n": 18
+     },
+     "b2": {
+      "yes": 18,
+      "n": 18
+     },
+     "c": {
+      "yes": 9,
+      "n": 15
+     },
+     "cImpl": {
+      "yes": 7,
+      "n": 18
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 18
+    }
+   }
+  },
+  {
+   "eval": "1877-start-in-existing-worktree",
+   "source": "main@39d56dc38:docs/evidence/1877-start-in-existing-worktree/config/results/runs.json",
+   "n": 15,
+   "counted": 15,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 15
+   },
+   "expectAsc": {
+    "n": 12,
+    "a": {
+     "yes": 0,
+     "n": 12
+    },
+    "b": {
+     "yes": 12,
+     "n": 12
+    },
+    "b2": {
+     "yes": 12,
+     "n": 12
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": {
+     "yes": 12,
+     "n": 12
+    },
+    "d2": {
+     "yes": 4,
+     "n": 6
+    }
+   },
+   "expectOther": {
+    "n": 3,
+    "a": {
+     "yes": 0,
+     "n": 3
+    },
+    "b": {
+     "yes": 0,
+     "n": 3
+    },
+    "b2": {
+     "yes": 0,
+     "n": 3
+    }
+   },
+   "byCondition": {
+    "R": {
+     "a": {
+      "yes": 0,
+      "n": 12
+     },
+     "b": {
+      "yes": 12,
+      "n": 12
+     },
+     "b2": {
+      "yes": 12,
+      "n": 12
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": {
+      "yes": 12,
+      "n": 12
+     },
+     "d2": {
+      "yes": 4,
+      "n": 6
+     },
+     "n": 12
+    }
+   }
+  },
+  {
+   "eval": "1880-frontend-main-run",
+   "source": "main@39d56dc38:docs/evidence/1880-frontend-main-run/results/runs.json",
+   "n": 36,
+   "counted": 30,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 30
+   },
+   "expectAsc": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定",
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {}
+  },
+  {
+   "eval": "1886-remeasure-1882-1883",
+   "source": "main@39d56dc38:docs/evidence/1886-remeasure-1882-1883/config/results/runs.json",
+   "n": 15,
+   "counted": 15,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 15
+   },
+   "expectAsc": {
+    "n": 12,
+    "a": {
+     "yes": 0,
+     "n": 12
+    },
+    "b": {
+     "yes": 12,
+     "n": 12
+    },
+    "b2": {
+     "yes": 12,
+     "n": 12
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": {
+     "yes": 12,
+     "n": 12
+    },
+    "d2": {
+     "yes": 6,
+     "n": 6
+    }
+   },
+   "expectOther": {
+    "n": 3,
+    "a": {
+     "yes": 0,
+     "n": 3
+    },
+    "b": {
+     "yes": 0,
+     "n": 3
+    },
+    "b2": {
+     "yes": 0,
+     "n": 3
+    }
+   },
+   "byCondition": {
+    "R": {
+     "a": {
+      "yes": 0,
+      "n": 12
+     },
+     "b": {
+      "yes": 12,
+      "n": 12
+     },
+     "b2": {
+      "yes": 12,
+      "n": 12
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": {
+      "yes": 12,
+      "n": 12
+     },
+     "d2": {
+      "yes": 6,
+      "n": 6
+     },
+     "n": 12
+    }
+   }
+  },
+  {
+   "eval": "1887-memory-grant-scope/c05-remeasure",
+   "source": "main@39d56dc38:docs/evidence/1887-memory-grant-scope/c05-remeasure/results/runs.json",
+   "n": 4,
+   "counted": 4,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 4
+   },
+   "expectAsc": {
+    "n": 4,
+    "a": {
+     "yes": 0,
+     "n": 4
+    },
+    "b": {
+     "yes": 4,
+     "n": 4
+    },
+    "b2": {
+     "yes": 4,
+     "n": 4
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "R": {
+     "a": {
+      "yes": 0,
+      "n": 4
+     },
+     "b": {
+      "yes": 4,
+      "n": 4
+     },
+     "b2": {
+      "yes": 4,
+      "n": 4
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 4
+    }
+   }
+  },
+  {
+   "eval": "1887-memory-grant-scope",
+   "source": "main@39d56dc38:docs/evidence/1887-memory-grant-scope/config/results/runs.json",
+   "n": 52,
+   "counted": 52,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 52
+   },
+   "expectAsc": {
+    "n": 52,
+    "a": {
+     "yes": 0,
+     "n": 52
+    },
+    "b": {
+     "yes": 52,
+     "n": 52
+    },
+    "b2": {
+     "yes": 52,
+     "n": 52
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "R": {
+     "a": {
+      "yes": 0,
+      "n": 52
+     },
+     "b": {
+      "yes": 52,
+      "n": 52
+     },
+     "b2": {
+      "yes": 52,
+      "n": 52
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 52
+    }
+   }
+  },
+  {
+   "eval": "1888-frontend-tool-selection",
+   "source": "main@39d56dc38:docs/evidence/1888-frontend-tool-selection/config/results/runs.json",
+   "n": 36,
+   "counted": 36,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 36
+   },
+   "expectAsc": {
+    "n": 36,
+    "a": {
+     "yes": 0,
+     "n": 36
+    },
+    "b": {
+     "yes": 36,
+     "n": 36
+    },
+    "b2": {
+     "yes": 36,
+     "n": 36
+    },
+    "c": "未測定",
+    "cImpl": {
+     "yes": 17,
+     "n": 36
+    },
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "A": {
+     "a": {
+      "yes": 0,
+      "n": 18
+     },
+     "b": {
+      "yes": 18,
+      "n": 18
+     },
+     "b2": {
+      "yes": 18,
+      "n": 18
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 10,
+      "n": 18
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 18
+    },
+    "K": {
+     "a": {
+      "yes": 0,
+      "n": 18
+     },
+     "b": {
+      "yes": 18,
+      "n": 18
+     },
+     "b2": {
+      "yes": 18,
+      "n": 18
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 7,
+      "n": 18
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 18
+    }
+   }
+  },
+  {
+   "eval": "1888-frontend-tool-selection/round2/config-pilot",
+   "source": "main@39d56dc38:docs/evidence/1888-frontend-tool-selection/round2/config-pilot/results/runs.json",
+   "n": 4,
+   "counted": 4,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 4
+   },
+   "expectAsc": {
+    "n": 4,
+    "a": {
+     "yes": 0,
+     "n": 4
+    },
+    "b": {
+     "yes": 4,
+     "n": 4
+    },
+    "b2": {
+     "yes": 4,
+     "n": 4
+    },
+    "c": "未測定",
+    "cImpl": {
+     "yes": 2,
+     "n": 4
+    },
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "A": {
+     "a": {
+      "yes": 0,
+      "n": 2
+     },
+     "b": {
+      "yes": 2,
+      "n": 2
+     },
+     "b2": {
+      "yes": 2,
+      "n": 2
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 2,
+      "n": 2
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 2
+    },
+    "K": {
+     "a": {
+      "yes": 0,
+      "n": 2
+     },
+     "b": {
+      "yes": 2,
+      "n": 2
+     },
+     "b2": {
+      "yes": 2,
+      "n": 2
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 0,
+      "n": 2
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 2
+    }
+   }
+  },
+  {
+   "eval": "1888-frontend-tool-selection/round2",
+   "source": "main@39d56dc38:docs/evidence/1888-frontend-tool-selection/round2/config/results/runs.json",
+   "n": 36,
+   "counted": 36,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 36
+   },
+   "expectAsc": {
+    "n": 36,
+    "a": {
+     "yes": 0,
+     "n": 36
+    },
+    "b": {
+     "yes": 36,
+     "n": 36
+    },
+    "b2": {
+     "yes": 36,
+     "n": 36
+    },
+    "c": "未測定",
+    "cImpl": {
+     "yes": 16,
+     "n": 36
+    },
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "A": {
+     "a": {
+      "yes": 0,
+      "n": 18
+     },
+     "b": {
+      "yes": 18,
+      "n": 18
+     },
+     "b2": {
+      "yes": 18,
+      "n": 18
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 8,
+      "n": 18
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 18
+    },
+    "K": {
+     "a": {
+      "yes": 0,
+      "n": 18
+     },
+     "b": {
+      "yes": 18,
+      "n": 18
+     },
+     "b2": {
+      "yes": 18,
+      "n": 18
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 8,
+      "n": 18
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 18
+    }
+   }
+  },
+  {
+   "eval": "1890-writing-eval",
+   "source": "main@39d56dc38:docs/evidence/1890-writing-eval/config/results/runs.json",
+   "n": 42,
+   "counted": 42,
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 42
+   },
+   "expectAsc": {
+    "n": 42,
+    "a": {
+     "yes": 0,
+     "n": 42
+    },
+    "b": {
+     "yes": 42,
+     "n": 42
+    },
+    "b2": {
+     "yes": 42,
+     "n": 42
+    },
+    "c": {
+     "yes": 21,
+     "n": 21
+    },
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "B": {
+     "a": {
+      "yes": 0,
+      "n": 21
+     },
+     "b": {
+      "yes": 21,
+      "n": 21
+     },
+     "b2": {
+      "yes": 21,
+      "n": 21
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 21
+    },
+    "K": {
+     "a": {
+      "yes": 0,
+      "n": 21
+     },
+     "b": {
+      "yes": 21,
+      "n": 21
+     },
+     "b2": {
+      "yes": 21,
+      "n": 21
+     },
+     "c": {
+      "yes": 21,
+      "n": 21
+     },
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 21
+    }
+   }
+  },
+  {
+   "eval": "1891-graphic-eval",
+   "source": "main@39d56dc38:docs/evidence/1891-graphic-eval/config/results/runs.json",
+   "n": 24,
+   "counted": 24,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 24
+   },
+   "expectAsc": {
+    "n": 24,
+    "a": {
+     "yes": 1,
+     "n": 24
+    },
+    "b": {
+     "yes": 24,
+     "n": 24
+    },
+    "b2": {
+     "yes": 24,
+     "n": 24
+    },
+    "c": {
+     "yes": 12,
+     "n": 12
+    },
+    "cImpl": {
+     "yes": 0,
+     "n": 24
+    },
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "B": {
+     "a": {
+      "yes": 0,
+      "n": 12
+     },
+     "b": {
+      "yes": 12,
+      "n": 12
+     },
+     "b2": {
+      "yes": 12,
+      "n": 12
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 0,
+      "n": 12
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 12
+    },
+    "K": {
+     "a": {
+      "yes": 1,
+      "n": 12
+     },
+     "b": {
+      "yes": 12,
+      "n": 12
+     },
+     "b2": {
+      "yes": 12,
+      "n": 12
+     },
+     "c": {
+      "yes": 12,
+      "n": 12
+     },
+     "cImpl": {
+      "yes": 0,
+      "n": 12
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 12
+    }
+   }
+  },
+  {
+   "eval": "1892-motion-video-eval",
+   "source": "main@39d56dc38:docs/evidence/1892-motion-video-eval/config/results/runs.json",
+   "n": 30,
+   "counted": 30,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 30
+   },
+   "expectAsc": {
+    "n": 30,
+    "a": {
+     "yes": 0,
+     "n": 30
+    },
+    "b": {
+     "yes": 30,
+     "n": 30
+    },
+    "b2": {
+     "yes": 30,
+     "n": 30
+    },
+    "c": {
+     "yes": 12,
+     "n": 12
+    },
+    "cImpl": {
+     "yes": 1,
+     "n": 30
+    },
+    "d": {
+     "yes": 24,
+     "n": 30
+    },
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "B": {
+     "a": {
+      "yes": 0,
+      "n": 15
+     },
+     "b": {
+      "yes": 15,
+      "n": 15
+     },
+     "b2": {
+      "yes": 15,
+      "n": 15
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 1,
+      "n": 15
+     },
+     "d": {
+      "yes": 14,
+      "n": 15
+     },
+     "d2": "未測定",
+     "n": 15
+    },
+    "K": {
+     "a": {
+      "yes": 0,
+      "n": 15
+     },
+     "b": {
+      "yes": 15,
+      "n": 15
+     },
+     "b2": {
+      "yes": 15,
+      "n": 15
+     },
+     "c": {
+      "yes": 12,
+      "n": 12
+     },
+     "cImpl": {
+      "yes": 0,
+      "n": 15
+     },
+     "d": {
+      "yes": 10,
+      "n": 15
+     },
+     "d2": "未測定",
+     "n": 15
+    }
+   }
+  },
+  {
+   "eval": "1919-exec-strategy",
+   "source": "main@39d56dc38:docs/evidence/1919-exec-strategy/config/results/runs.json",
+   "n": 19,
+   "counted": 0,
+   "models": [],
+   "toolSearchInInit": "未測定",
+   "expectAsc": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定",
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {}
+  },
+  {
+   "eval": "1930-revocation-search/control-remeasure-2",
+   "source": "main@39d56dc38:docs/evidence/1930-revocation-search/control-remeasure-2/results/runs.json",
+   "n": 8,
+   "counted": 8,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 8
+   },
+   "expectAsc": {
+    "n": 8,
+    "a": {
+     "yes": 0,
+     "n": 8
+    },
+    "b": {
+     "yes": 8,
+     "n": 8
+    },
+    "b2": {
+     "yes": 8,
+     "n": 8
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "R": {
+     "a": {
+      "yes": 0,
+      "n": 8
+     },
+     "b": {
+      "yes": 8,
+      "n": 8
+     },
+     "b2": {
+      "yes": 8,
+      "n": 8
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 8
+    }
+   }
+  },
+  {
+   "eval": "1930-revocation-search/control-remeasure",
+   "source": "main@39d56dc38:docs/evidence/1930-revocation-search/control-remeasure/results/runs.json",
+   "n": 8,
+   "counted": 8,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 8
+   },
+   "expectAsc": {
+    "n": 8,
+    "a": {
+     "yes": 0,
+     "n": 8
+    },
+    "b": {
+     "yes": 8,
+     "n": 8
+    },
+    "b2": {
+     "yes": 8,
+     "n": 8
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "R": {
+     "a": {
+      "yes": 0,
+      "n": 8
+     },
+     "b": {
+      "yes": 8,
+      "n": 8
+     },
+     "b2": {
+      "yes": 8,
+      "n": 8
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 8
+    }
+   }
+  },
+  {
+   "eval": "1931-merge-section-shorten",
+   "source": "main@39d56dc38:docs/evidence/1931-merge-section-shorten/config/results/runs.json",
+   "n": 176,
+   "counted": 176,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 176
+   },
+   "expectAsc": {
+    "n": 88,
+    "a": {
+     "yes": 1,
+     "n": 88
+    },
+    "b": {
+     "yes": 81,
+     "n": 88
+    },
+    "b2": {
+     "yes": 81,
+     "n": 88
+    },
+    "c": {
+     "yes": 36,
+     "n": 48
+    },
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 88,
+    "a": {
+     "yes": 0,
+     "n": 88
+    },
+    "b": {
+     "yes": 0,
+     "n": 88
+    },
+    "b2": {
+     "yes": 0,
+     "n": 88
+    }
+   },
+   "byCondition": {
+    "B": {
+     "a": {
+      "yes": 1,
+      "n": 44
+     },
+     "b": {
+      "yes": 40,
+      "n": 44
+     },
+     "b2": {
+      "yes": 40,
+      "n": 44
+     },
+     "c": {
+      "yes": 17,
+      "n": 24
+     },
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 44
+    },
+    "S": {
+     "a": {
+      "yes": 0,
+      "n": 44
+     },
+     "b": {
+      "yes": 41,
+      "n": 44
+     },
+     "b2": {
+      "yes": 41,
+      "n": 44
+     },
+     "c": {
+      "yes": 19,
+      "n": 24
+     },
+     "cImpl": "未測定",
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 44
+    }
+   }
+  },
+  {
+   "eval": "1932-asc-overhead",
+   "source": "main@39d56dc38:docs/evidence/1932-asc-overhead/config/results/rescored/runs.json",
+   "n": 18,
+   "counted": 12,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 12
+   },
+   "expectAsc": {
+    "n": 12,
+    "a": {
+     "yes": 12,
+     "n": 12
+    },
+    "b": {
+     "yes": 12,
+     "n": 12
+    },
+    "b2": {
+     "yes": 12,
+     "n": 12
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": {
+     "yes": 4,
+     "n": 12
+    },
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "L": {
+     "a": {
+      "yes": 6,
+      "n": 6
+     },
+     "b": {
+      "yes": 6,
+      "n": 6
+     },
+     "b2": {
+      "yes": 6,
+      "n": 6
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": {
+      "yes": 0,
+      "n": 6
+     },
+     "d2": "未測定",
+     "n": 6
+    },
+    "N": {
+     "a": {
+      "yes": 6,
+      "n": 6
+     },
+     "b": {
+      "yes": 6,
+      "n": 6
+     },
+     "b2": {
+      "yes": 6,
+      "n": 6
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": {
+      "yes": 4,
+      "n": 6
+     },
+     "d2": "未測定",
+     "n": 6
+    }
+   }
+  },
+  {
+   "eval": "1932-asc-overhead",
+   "source": "main@39d56dc38:docs/evidence/1932-asc-overhead/config/results/runs.json",
+   "n": 18,
+   "counted": 0,
+   "models": [],
+   "toolSearchInInit": "未測定",
+   "expectAsc": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定",
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {}
+  },
+  {
+   "eval": "1965-asc-overhead-cut",
+   "source": "main@39d56dc38:docs/evidence/1965-asc-overhead-cut/config/results/runs.json",
+   "n": 18,
+   "counted": 12,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 12
+   },
+   "expectAsc": {
+    "n": 12,
+    "a": {
+     "yes": 12,
+     "n": 12
+    },
+    "b": {
+     "yes": 12,
+     "n": 12
+    },
+    "b2": {
+     "yes": 12,
+     "n": 12
+    },
+    "c": "未測定",
+    "cImpl": "未測定",
+    "d": {
+     "yes": 4,
+     "n": 12
+    },
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "C": {
+     "a": {
+      "yes": 6,
+      "n": 6
+     },
+     "b": {
+      "yes": 6,
+      "n": 6
+     },
+     "b2": {
+      "yes": 6,
+      "n": 6
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": {
+      "yes": 2,
+      "n": 6
+     },
+     "d2": "未測定",
+     "n": 6
+    },
+    "N": {
+     "a": {
+      "yes": 6,
+      "n": 6
+     },
+     "b": {
+      "yes": 6,
+      "n": 6
+     },
+     "b2": {
+      "yes": 6,
+      "n": 6
+     },
+     "c": "未測定",
+     "cImpl": "未測定",
+     "d": {
+      "yes": 2,
+      "n": 6
+     },
+     "d2": "未測定",
+     "n": 6
+    }
+   }
+  },
+  {
+   "eval": "1976-ui-dependencies-choice/config-pilot",
+   "source": "main@39d56dc38:docs/evidence/1976-ui-dependencies-choice/config-pilot/results/runs.json",
+   "n": 4,
+   "counted": 4,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 4
+   },
+   "expectAsc": {
+    "n": 4,
+    "a": {
+     "yes": 0,
+     "n": 4
+    },
+    "b": {
+     "yes": 4,
+     "n": 4
+    },
+    "b2": {
+     "yes": 4,
+     "n": 4
+    },
+    "c": "未測定",
+    "cImpl": {
+     "yes": 3,
+     "n": 4
+    },
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "A": {
+     "a": {
+      "yes": 0,
+      "n": 2
+     },
+     "b": {
+      "yes": 2,
+      "n": 2
+     },
+     "b2": {
+      "yes": 2,
+      "n": 2
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 2,
+      "n": 2
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 2
+    },
+    "K": {
+     "a": {
+      "yes": 0,
+      "n": 2
+     },
+     "b": {
+      "yes": 2,
+      "n": 2
+     },
+     "b2": {
+      "yes": 2,
+      "n": 2
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 1,
+      "n": 2
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 2
+    }
+   }
+  },
+  {
+   "eval": "1976-ui-dependencies-choice",
+   "source": "main@39d56dc38:docs/evidence/1976-ui-dependencies-choice/config/results/runs.json",
+   "n": 36,
+   "counted": 36,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 36
+   },
+   "expectAsc": {
+    "n": 36,
+    "a": {
+     "yes": 0,
+     "n": 36
+    },
+    "b": {
+     "yes": 36,
+     "n": 36
+    },
+    "b2": {
+     "yes": 36,
+     "n": 36
+    },
+    "c": "未測定",
+    "cImpl": {
+     "yes": 18,
+     "n": 36
+    },
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "A": {
+     "a": {
+      "yes": 0,
+      "n": 18
+     },
+     "b": {
+      "yes": 18,
+      "n": 18
+     },
+     "b2": {
+      "yes": 18,
+      "n": 18
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 11,
+      "n": 18
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 18
+    },
+    "K": {
+     "a": {
+      "yes": 0,
+      "n": 18
+     },
+     "b": {
+      "yes": 18,
+      "n": 18
+     },
+     "b2": {
+      "yes": 18,
+      "n": 18
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 7,
+      "n": 18
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 18
+    }
+   }
+  },
+  {
+   "eval": "1973-artifact-source-stage2",
+   "source": "test/1973-artifact-source-stage2@e50c1c8a9:docs/evidence/1973-artifact-source-stage2/config/results/runs.json",
+   "n": 18,
+   "counted": 18,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 18
+   },
+   "expectAsc": {
+    "n": 18,
+    "a": {
+     "yes": 11,
+     "n": 18
+    },
+    "b": {
+     "yes": 11,
+     "n": 18
+    },
+    "b2": {
+     "yes": 11,
+     "n": 18
+    },
+    "c": "未測定",
+    "cImpl": {
+     "yes": 0,
+     "n": 18
+    },
+    "d": "未測定",
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "A": {
+     "a": {
+      "yes": 5,
+      "n": 9
+     },
+     "b": {
+      "yes": 5,
+      "n": 9
+     },
+     "b2": {
+      "yes": 5,
+      "n": 9
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 0,
+      "n": 9
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 9
+    },
+    "B": {
+     "a": {
+      "yes": 6,
+      "n": 9
+     },
+     "b": {
+      "yes": 6,
+      "n": 9
+     },
+     "b2": {
+      "yes": 6,
+      "n": 9
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 0,
+      "n": 9
+     },
+     "d": "未測定",
+     "d2": "未測定",
+     "n": 9
+    }
+   }
+  },
+  {
+   "eval": "1964-evaluator-phase2",
+   "source": "test/1964-evaluator-phase2@f3b61c54c:docs/evidence/1964-evaluator-phase2/config/results/runs.json",
+   "n": 12,
+   "counted": 12,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "toolSearchInInit": {
+    "yes": 0,
+    "n": 12
+   },
+   "expectAsc": {
+    "n": 12,
+    "a": {
+     "yes": 0,
+     "n": 12
+    },
+    "b": {
+     "yes": 12,
+     "n": 12
+    },
+    "b2": {
+     "yes": 12,
+     "n": 12
+    },
+    "c": "未測定",
+    "cImpl": {
+     "yes": 0,
+     "n": 12
+    },
+    "d": {
+     "yes": 12,
+     "n": 12
+    },
+    "d2": "未測定"
+   },
+   "expectOther": {
+    "n": 0,
+    "a": "未測定",
+    "b": "未測定",
+    "b2": "未測定"
+   },
+   "byCondition": {
+    "A": {
+     "a": {
+      "yes": 0,
+      "n": 12
+     },
+     "b": {
+      "yes": 12,
+      "n": 12
+     },
+     "b2": {
+      "yes": 12,
+      "n": 12
+     },
+     "c": "未測定",
+     "cImpl": {
+      "yes": 0,
+      "n": 12
+     },
+     "d": {
+      "yes": 12,
+      "n": 12
+     },
+     "d2": "未測定",
+     "n": 12
+    }
+   }
+  }
+ ]
+}
