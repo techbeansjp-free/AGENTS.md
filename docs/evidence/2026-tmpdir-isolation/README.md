@@ -1,4 +1,4 @@
-<!-- evidence-summary: #2026 worktree-createの4つのworktreeでripgrepのtestを同時に走らせ、TMPDIRの共有と分離を交互に測った（macOS、4並行、各24回、モデル不使用）。共有は96実行中78件が参照と不一致（24回すべて）、分離は96実行中0件（95%上限3.8%）。固定した規則で「効果あり」。推奨は案内（文書）だけを採用し、CLIの支援は見送る。採否と目標値はownerの判断（協議に委任）で未決 -->
+<!-- evidence-summary: #2026 worktree-createの4つのworktreeでripgrepのtestを同時に走らせ、TMPDIRの共有と分離を交互に測った（macOS、4並行、各24回、モデル不使用）。共有は96実行中78件が参照と不一致（24回すべて）、分離は96実行中0件（0/24回、回の単位の95%上限13.8%）。固定した規則で「効果あり」。推奨は案内（文書）だけを採用し、CLIの支援は見送る。採否と目標値はownerの判断（協議に委任）で未決 -->
 
 # 並行のtestでのTMPDIRの共有と分離（#2026）
 
@@ -6,13 +6,13 @@
 
 ## 結論
 
-- **確認済み（測定）**：TMPDIRを共有した条件では、96実行（24回×4worktree）のうち78件が参照と不一致で、24回すべてで1件以上の不一致が出た。worktreeごとに分けた条件では、96実行のうち0件だった。固定した判定の規則（[config.json](config.json)の`rule`）の結果は「効果あり」（不一致のあった回の数 24/24 対 0/24、片側Fisherの正確検定 p≈3.1×10⁻¹⁴）。
+- **確認済み（測定）**：TMPDIRを共有した条件では、96実行（24回×4worktree）のうち78件が参照と不一致で、24回すべてで1件以上の不一致が出た。worktreeごとに分けた条件では、96実行のうち0件（24回のうち0回）だった。固定した判定の規則（[config.json](config.json)の`rule`）の結果は「効果あり」（不一致のあった回の数 24/24 対 0/24、片側Fisherの正確検定 p＝1/C(48,24)≈3.1×10⁻¹⁴。`summary.json`の`fisherOneSidedRoundsP`は小数6桁に丸めて0と記録している）。同じ回の4実行は独立でないため、分離の条件の不一致の頻度の上限は、回の単位の95%上限13.8%（実行の単位では3.8%）として読む。
 - **確認済み（文書の検索）**：現行のASCの案内には、並行作業のAgentが走らせるtestの`TMPDIR`を分ける記述が無い。近い記述は`skills/verification-optimization/SKILL.md`の「一時出力は分離し」だけで、遅いCI・検証を直すときに読むSkillにある（下の「現行のASCの案内」）。
 - **推奨**：案内（文書）だけを採用する。並列worktreeのときに読む`skills/asc/references/coordination.md`に、条件付きの1文を加える。毎回読む`skills/asc/SKILL.md`には加えない。`worktree-create`等のCLIの支援は、いまは見送る（下の「推奨」）。
 
 ## 測った条件
 
-条件・反復数・判定の規則は、測定（参照の作成を含む）の前に[config.json](config.json)と[probe/measure.mjs](probe/measure.mjs)に固定し、commit `bdca72fd98bf39d9948ad1408813225991168264`でpushした。`run`は、この2つのfileに未commitの変更があれば止まる（各回の記録に、測定の時のHEADとして`bdca72fd9…`が残る。[results/rounds.jsonl](results/rounds.jsonl)）。
+条件・反復数・判定の規則は、測定（参照の作成を含む）の前に[config.json](config.json)と[probe/measure.mjs](probe/measure.mjs)に固定し、commit `bdca72fd98bf39d9948ad1408813225991168264`でpushした。`run`は、この2つのfileに未commitの変更があれば止まる（各回の記録に、測定の時のHEADとして`bdca72fd9…`が残る。[results/rounds.jsonl](results/rounds.jsonl)）。`prep`はこの確認をせず、commitを記録しないため、参照の作成が固定の後だったことは記録の時刻（[results/ref.jsonl](results/ref.jsonl)の`at`、最初は2026-12-03T18:33Z。固定のcommitは同日03:12:50Z）で確かめるしかない。次に同じ形で測るときは`prep`でもcommitを記録する。
 
 | 項目 | 値 |
 | --- | --- |
@@ -35,20 +35,20 @@ hostの負荷：#1969の測定のprocess（`pgrep -f asc-1969`）は全回で0�
 
 | 条件 | 回 | 実行 | 参照と不一致の実行 | 95%区間（Wilson） | 不一致のあった回 | 回の時間の中央値 |
 | --- | ---: | ---: | ---: | --- | ---: | ---: |
-| shared（共有） | 24 | 96 | 78 | 72.3〜87.8% | 24 | 15.6秒 |
-| isolated（分離） | 24 | 96 | 0 | 0〜3.8% | 0 | 26.5秒 |
+| shared（共有） | 24 | 96 | 78 | 72.3〜87.8% | 24（95%区間 86.2〜100%） | 15.6秒 |
+| isolated（分離） | 24 | 96 | 0 | 0〜3.8% | 0（95%区間 0〜13.8%） | 26.5秒 |
 
-sharedの回が短いのは、test binaryが失敗すると`cargo test`がそこで止まり、残りのtestを走らせないため（分離の負担を示す数字ではない）。集計は[results/summary.json](results/summary.json)、実行ごとの記録（exit code・失敗したtest・診断文の先頭3行）は[results/runs.jsonl](results/runs.jsonl)。生のlogはrepositoryへ写していない（手元の作業directoryの`logs/`）。
+sharedの回が短いのは、test binaryが失敗すると`cargo test`がそこで止まり、残りのtestを走らせないためと、早く止まった実行がCPUを空けるため（sharedで参照と一致した実行も13.6〜19.7秒で、isolatedの23.1〜29.1秒より短い）。分離による時間の負担は、この測定からは読めない（測っていない）。集計は[results/summary.json](results/summary.json)、実行ごとの記録（exit code・失敗したtest・診断文の先頭3行）は[results/runs.jsonl](results/runs.jsonl)。生のlogはrepositoryへ写していない（手元の作業directoryの`logs/`）。
 
 ### 原因の分類
 
 確認済みと推論を分ける。
 
 - **確認済み（集計の水準）**：2条件の違いは`TMPDIR`だけで、同じsessionで交互に測った。不一致78件対0件の差は`TMPDIR`の共有に帰せる。
-- **確認済み（sourceの読取り）**：ripgrepの`tests/util.rs`の`Dir::new`は`$TMPDIR/ripgrep-tests/<名前>/<番号>`を作る前に、既にあれば`remove_dir_all`で消す（番号はprocessごとに0から数える）。`crates/ignore/src/lib.rs`のtest用の`TempDir::new`は`$TMPDIR/rust-ignore/<番号>`が無いことを確かめてから作り、確認と作成の間に別のprocessと同じpathを取り得る。どちらも、別々のworktreeのtestが同じ`TMPDIR`を受け取れば、互いのdirectoryを消し合う・混ぜ合う。
+- **確認済み（sourceの読取り、commit `3e85c6c`）**：ripgrepの`tests/util.rs`の`Dir::new`（73〜87行）は`$TMPDIR/ripgrep-tests/<名前>/<番号>`を作る前に、既にあれば`remove_dir_all`で消す（番号はprocessごとに0から数える）。`crates/ignore/src/lib.rs`のtest用の`TempDir::new`（515〜533行）は`$TMPDIR/rust-ignore/<番号>`が無いことを確かめてから作り、確認と作成の間に別のprocessと同じpathを取り得る。同じfileの`Drop`（508行）は`remove_dir_all(...).unwrap()`で、既に消されていればpanicする。どちらも、別々のworktreeのtestが同じ`TMPDIR`を受け取れば、互いのdirectoryを消し合う・混ぜ合う。
 - **推論（実行ごとの原因）**：固定した診断文で分けた（`measure.mjs`の`classify`）。
-  - TMPDIRの診断文あり：53件。内訳は`kind: NotFound`（ignore crateのtest）35件、`failed to get current working directory`と`No files were searched`の両方14件、`failed to get current working directory`だけ4件。このうち18件は、診断文が共有の`TMPDIR`の下の固定のpath（`ripgrep-tests`）を含んだ。
-  - その他：25件。固定した規則では「その他」に分類した。測定の後に読むと、25件の失敗したtest（67件）はすべてignore crateの`dir::tests`・`walk::tests`・`incremental::tests`で、`$TMPDIR/rust-ignore/<番号>`を使い、directoryの中身の比較（例：`left: ["a", "a/bar", "bar", "link"]`、`right: ["a", "a/bar", "bar"]`）が違う形だった。別のworktreeのtestのfileが混ざったと推定するが、固定した規則の分類は変えない。
+  - TMPDIRの診断文あり：53件。内訳は`kind: NotFound`（ignore crateのtest）35件、`failed to get current working directory`と`No files were searched`の両方14件、`failed to get current working directory`だけ4件。このうち18件は、log全体が共有の`TMPDIR`の下の固定のpath（`ripgrep-tests`か`rust-ignore`。どちらかは記録していない）を含んだ。また、`kind: NotFound`の35件のうち10件は、失敗したtestの行が無い（`failed`が空、exit 101）。手元のlogでは、ignore crateのtest binaryが`TempDir`の`Drop`のpanic（「panic in a destructor during cleanup」）で止まり、testの結果の行を出さなかった。
+  - その他：25件。固定した規則では「その他」に分類した。測定の後に読むと、25件の失敗したtest（67件）はすべてignore crateの`dir::tests`・`walk::tests`・`incremental::tests`で、`$TMPDIR/rust-ignore/<番号>`を使い、directoryの中身の比較が違う形だった（手元のlogより。例：`left: ["a", "a/bar", "bar", "link"]`、`right: ["a", "a/bar", "bar"]`。`runs.jsonl`の`diag`は固定した診断文だけを写すため、この行は公開した記録に無い）。別のworktreeのtestのfileが混ざったと推定するが、固定した規則の分類は変えない。
   - 時刻に依存するsortのtestの失敗（#2026の対象外）：0件。
 
 ### #1969との関係
@@ -59,11 +59,13 @@ sharedの回が短いのは、test binaryが失敗すると`cargo test`がそこ
 
 検索した範囲：`skills/`の全体、`.agent-skill-chain/docs/`、`v05/USAGE.md`、`AGENTS.md`、`CLAUDE.md`（このbranchの基点 `66578dccd`）。検索した語：`TMPDIR`・`tmpdir`・`mktemp`・`temp dir`・`一時領域`・`一時directory`・`一時ディレクトリ`・`一時出力`・`一時file`・`一時ファイル`、あわせて`skills/asc/references/`・`skills/verification-optimization/`・`skills/work-coordination/`で`tmp`・`temp`・`一時`・`分離`・`共有`・`並行`・`並列`。
 
-- `skills/verification-optimization/SKILL.md`の19行目：「並列数は資源と共有lockの計測から選ぶ。プロセス数を増やすだけで高速化としない。試験DB・port・一時出力は分離し、共有cacheは道具の競合安全性を確認する。」このSkillは「CIやローカル検証が遅い…ときに使う。…通常のテスト実行だけでは適用しない」（description）。同じ機器の別々のworktree・Agentの並行には触れず、`TMPDIR`の語も無い。
-- `skills/asc/references/workspace.md`（worktreeの作成・利用の規約）：testの一時領域への言及は無い。「一時」は20行目の、ASCの更新で使う「操作ごとの新規専用一時prefix」（npmの導入先）だけ。
+- `skills/verification-optimization/SKILL.md`の19行目：「並列数は資源と共有lockの計測から選ぶ。プロセス数を増やすだけで高速化としない。試験DB・port・一時出力は分離し、共有cacheは道具の競合安全性を確認する。」このSkillのdescription（3行目）は「CI・ローカル検証の遅さや費用を計測・改善するときに使う。」で、遅さ・費用を直すときに読む。同じ機器の別々のworktree・Agentの並行には触れず、`TMPDIR`の語も無い。
+- `skills/asc/references/workspace.md`（worktreeの作成・利用の規約）：testの一時領域への言及は無い。「一時」は14行目と20行目の、ASCの更新で使う一時prefix（npmの導入先）だけ。
 - `skills/asc/SKILL.md`・`skills/asc/references/coordination.md`（「複数Issue、並列worktree」のときに読む）：一時領域への言及は無い。
 - `skills/work-coordination/SKILL.md`の12行目：「同じ作業先への書込み担当を重複させない」。作業先（worktree等）の話で、一時領域には触れない。
 - `v05/USAGE.md`の555行目：「Host起動時にはControllerが解決した一時ディレクトリを `TMPDIR`・`TEMP`・`TMP` として渡す。」ASCのCLIが起動するHost（`host-session`等）の話で、実装は`src/host-execution.mjs`の27行目・`src/restricted-agent.mjs`・`src/native-probe.mjs`の51行目。利用者が自分で起動したAgentや、Agentが走らせるtestの`TMPDIR`は扱わない。
+- `v05/USAGE.md`の557行目：「Agentや検証のコマンドは、`/tmp`を直接使わず、渡された`TMPDIR`を使う。…macOS（Codex 0.169.0）のsandbox内で、引数なしの`mktemp`と`mktemp -t`は、渡された`TMPDIR`ではなく利用者用の一時ディレクトリ（`/var/folders/…/T`）に作ろうとして`Operation not permitted`で失敗した。`mktemp "$TMPDIR/name.XXXXXX"`のように場所を指定する。」Codexのsandboxの隔離の話で、並行のworktreeのtestを分けることには触れない。下の推奨の例はこの文に合わせた。
+- 検索で当たったが対象外：`skills/asc/references/host-session.md`の22行目（Codexのsandboxの読取りの許可）、`skills/review-and-remediation/references/review-method.md`の21行目（反例テストの準備・後始末）、`v05/USAGE.md`の9〜25行目・408行目（ASCの導入に使う`mktemp -d`）。
 
 観測（確認済み、1件）：この測定を行ったClaude Codeのsubagentの`Bash`では、`TMPDIR`は利用者の既定の`/var/folders/<…>/T/`だった。同じ利用者の別のAgent・sessionも同じ値を受け取ると推定する（他のsession・Codexの値は未確認）。
 
@@ -71,23 +73,23 @@ sharedの回が短いのは、test binaryが失敗すると`cargo test`がそこ
 
 **案内（文書）だけを採用する。CLIの支援は見送る。**
 
-理由：
+理由（1・2は測定と検索の結果、3〜5は推論）：
 
-1. 効果は大きく、確実に測れた：同じ条件で、共有は96実行中78件、分離は0件（95%上限3.8%）。分離はtestの側を変えず、`TMPDIR`を渡すだけで足りた。
+1. 効果は大きく、確実に測れた：同じ条件で、共有は96実行中78件（24回すべて）、分離は0件（0/24回、回の単位の95%上限13.8%）。分離はtestの側を変えず、`TMPDIR`を渡すだけで足りた。
 2. 現行の案内に無い：並行のworktreeで`TMPDIR`を分ける記述はどこにも無い。`verification-optimization`の「一時出力は分離」は、遅い検証を直すときにしか読まれない。
-3. 案内で足りる：分離に必要なのは、testを走らせるコマンドへ`TMPDIR`を渡すことだけ（例：`TMPDIR="$(mktemp -d)" cargo test …`）。利用者のshell設定・環境変数の既定を書き換えずに済む（#2026の禁止に合う）。
-4. CLIの支援は費用に見合わない：`worktree-create`が一時directoryを作ると、後片付けを`git worktree remove`の流れと合わせる追加の設計と検査が要り、`worktree-create`の安全条件に近い所を変えることになる。Agentが実際にその場所を使うかは案内に頼る点で、案内と変わらない。
-5. 並行しない利用者の負担が小さい：条件付きの1文を、並列worktreeのときだけ読むreferenceに置き、毎回読む`skills/asc/SKILL.md`は変えない。
+3. （推論）案内で足りる見込み：分離に必要なのは、testを走らせるコマンドへ`TMPDIR`を渡すことだけ（例：`TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/test-tmp.XXXXXX")" cargo test …`。`v05/USAGE.md`の557行目に合わせ、場所を指定する）。利用者のshell設定・環境変数の既定を書き換えずに済む（#2026の禁止に合う）。ただし、Agentが案内を読んで実際に`TMPDIR`を渡すかは測っていない（未確認）。
+4. （推論、費用は未測定）CLIの支援は費用に見合わない見込み：`worktree-create`が一時directoryを作ると、後片付けを`git worktree remove`の流れと合わせる追加の設計と検査が要り、`worktree-create`の安全条件に近い所を変えることになる。Agentが実際にその場所を使うかは案内に頼る点で、案内と変わらない。
+5. （推論、未測定）並行しない利用者の負担が小さい見込み：条件付きの1文を、並列worktreeのときだけ読むreferenceに置き、毎回読む`skills/asc/SKILL.md`は変えない。
 
 案（実装はこのPRでは行わない）：
 
 - 置き場所：`skills/asc/references/coordination.md`（SKILL.mdが「複数Issue、並列worktree…では読む」とするreference）に1文。必要なら`skills/verification-optimization/SKILL.md`の「一時出力」を「一時出力（`TMPDIR`等）」とする。
-- 文の趣旨：同じ機器の複数のworktreeでtestを同時に走らせるときは、worktreeごと（または実行ごと）にworktreeの外の専用directoryを`TMPDIR`として渡す（例：`mktemp -d`）。利用者のshell設定は変えない。共有の`TMPDIR`で出た失敗を、retryやskipで隠さない。
+- 文の趣旨：同じ機器の複数のworktreeでtestを同時に走らせるときは、worktreeごと（または実行ごと）にworktreeの外の専用directoryを`TMPDIR`として渡す（例：`mktemp -d "${TMPDIR:-/tmp}/test-tmp.XXXXXX"`）。利用者のshell設定は変えない。共有の`TMPDIR`で出た失敗を、retryやskipで隠さない。
 - worktreeの中（Git管理外）の一時directoryは勧めない：ripgrepのignore crateのtest（`gitignore_no_git`等）は、一時directoryがGitのrepositoryの外にあることを前提にしていると読める。worktreeの中に置くと別の偽の失敗を生む恐れがある（未測定）。また、`git worktree remove`が未追跡のfileのあるworktreeを消さない場合がある。
 
 基準4の目標値・上限の案（ownerの判断の材料）：
 
-- 4(a)：この記録と同じ条件（ripgrep、4並行、各24回、交互）で、分離した条件の共有が原因の不一致を0件。今回の分離の条件の結果（0/96）がこれに当たる。
+- 4(a)：この記録と同じ条件（ripgrep、4並行、各24回、交互）で、分離した条件の共有が原因の不一致を0件。今回の分離の条件の結果（0/96）がこれに当たる。ただしこれは分離の仕組みの効果で、案内を加えたことの効果（Agentが案内に従う率）は示さない。案内の効果を目標にするなら、実際のAgentでの試行が要る（#2026の未決、費用がかかる）。
 - 4(c)：`skills/asc/SKILL.md`の毎回読む部分の増加は0 byte。条件付きのreferenceへの追加は1文（約300 byte以内）。並行しない利用者・該当しない案件の時間・tokenの増加は、そのreferenceを読まない限り0。
 
 再検討の条件：
