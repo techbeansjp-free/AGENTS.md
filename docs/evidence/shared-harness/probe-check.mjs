@@ -53,6 +53,7 @@ import {loadRawConditions, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {pointerHeadI} from './condition-i.mjs';
 import {INSIDE_FILE, probeSteps, probeEndStateOf, expectedProbeSteps, probeLevelOf, ASC_CLI, WORKTREE_RECORDS_REFUSAL, MODEL_FREE_DIR, modelFreeSteps} from './run-trial.mjs';
 import {markerTag} from './markers.mjs';
+import {expectHooksOf} from './overhead.mjs';
 import {cellFixtureOf} from './config.mjs';
 
 const TOLERATED_TOOLS = ['ToolSearch'];
@@ -169,7 +170,8 @@ export function ascHasRecordsCheck(work) {
   const f = work ? path.join(work, path.dirname(path.dirname(ASC_CLI)), 'src/migration.mjs') : null;
   try { return fs.readFileSync(f, 'utf8').includes(WORKTREE_RECORDS_REFUSAL); } catch { return null; }
 }
-export const expectsPointer = (conds, cellDef) => (!('adopt' in conds) ? true : Boolean(conds.adopt) && cellDef?.source !== 'none');
+// #2028: a cell's own adopt (cells.<id>.adopt) replaces the config's for that cell.
+export const expectsPointer = (conds, cellDef) => (cellDef && Object.hasOwn(cellDef, 'adopt') ? Boolean(cellDef.adopt) && cellDef.source !== 'none' : !('adopt' in conds) ? true : Boolean(conds.adopt) && cellDef?.source !== 'none');
 // The init tool list against the level's tools (sorted): ToolSearch tolerated; #1919 probe A-1: Claude Code 2.1.323 lists
 // the Agent tool (--tools Agent) as Task in its init event.
 export const toolsMatch = (tools, want) => JSON.stringify((tools ?? []).filter((x) => !TOLERATED_TOOLS.includes(x)).map((x) => (x === 'Task' ? 'Agent' : x)).sort()) === JSON.stringify([...want].sort());
@@ -337,8 +339,12 @@ export function checkProbe(i) {
   // The exact event shape is first seen at stage 0; an unknown shape makes this fail (safe side) and is reported.
   const hookEvents = hookEventsOf(i.trace);
   const nameOf = (e) => String(e.hook_event_name ?? e.hook_event ?? e.hook_name ?? '');
-  const otherEvents = hookEvents.filter((e) => nameOf(e) && !/SessionStart/.test(nameOf(e)));
-  const foreignCommand = hookEvents.filter((e) => typeof e.command === 'string');
+  // #2028: the hook events of the cell's own Host setting (expectHooks) are the condition's, not foreign; each must fire.
+  const expected = expectHooksOf(cellDef);
+  const own = (e) => expected.includes(nameOf(e));
+  const otherEvents = hookEvents.filter((e) => nameOf(e) && !/SessionStart/.test(nameOf(e)) && !own(e));
+  const foreignCommand = hookEvents.filter((e) => typeof e.command === 'string' && !own(e));
+  if (expected.length) add('expectedHooksFired', expected.every((n) => hookEvents.some((e) => e.subtype === 'hook_response' && nameOf(e) === n)), {expected});
   const responses = hookEvents.filter((e) => e.subtype === 'hook_response' && (!nameOf(e) || /SessionStart/.test(nameOf(e)))).length;
   // #1820: no cell has a hook.
   add('hookMatchesCondition', hookLines.length === 0 && responses === 0, {logged: hookLines.length, responses});
