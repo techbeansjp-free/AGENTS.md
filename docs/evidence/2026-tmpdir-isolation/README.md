@@ -135,3 +135,12 @@ node docs/evidence/2026-tmpdir-isolation/probe/measure.mjs summary --config docs
 - 参照の有効条件：4実行がすべてexit 0・時間切れなし・testの結果ありで、かつ一致することを求める。直す前は、4つが同じ失敗でも参照にでき得た。
 
 起動の失敗と時間切れは、存在しないコマンドと`sh -c "(sleep 30) & sleep 30"`（時間切れ2秒）を設定した一時的な設定で`prep`を動かして確かめた（それぞれ起動の失敗・時間切れとして記録され、参照は無効として止まり、`sleep`は残らなかった）。この確認で、手元の`logs/ref-*.log`（公開していない生のlog）は上書きされた。
+
+## 基準4（実装 #2026）
+
+`skills/asc/references/coordination.md`の箇条書きに1項目を加えた（決定：Issue #2026のコメント 7395681453）。
+
+- 4(a)：既存の測定（0/96、0/24回、回の単位の95%上限13.8%）で、仕組みの効果として充足。案内に従う率と、実Agentでの減少は未測定。
+- 4(b)：既存のworktree関連のtest（`test/test_worktree_execution.mjs`）は変更せず、通る。全体は`npm test`で確認した（結果はPRに記録）。
+- 4(c)：byteは測定済み。`coordination.md` 8197 B → 8596 B（+399 B、上限400 B以内）、`SKILL.md` 35510 B（+0）、ほかのfileとCLIの出力は+0。tokenは未測定。`coordination.md`は並行しない場面でも読まれるため、追加のbyteは該当しない利用者にも届く。
+- 4(d)：CIで確認する。

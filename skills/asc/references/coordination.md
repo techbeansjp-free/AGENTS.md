@@ -7,6 +7,7 @@ ASCでは次の作業場所・実行契約を併せて維持する。
 - 一つの進行役セッションで複数Issueを継続できる。1セッション1Issueに制限せず、Issue切替だけで利用者や進行役へセッション再作成を要求しない。Contextの肥大は、次節のとおりsessionを終わらせずにHostのcompactionで抑える。
 - Git管理済みの担当用worktreeは[作業場所の手順](workspace.md)に従い、標準の`worktree-create`で作成する。準備済みなら実パスを渡し、Hostの新規worktree作成を重ねない。Claude Codeの`isolation: "worktree"`は指定場所を選ぶ機能ではないため、準備済みworktreeへの委譲では省略する。
 - 担当の終了時は[実装と検証](implementation.md)の所有・停止規約に従う。compose projectは`down`せず`stop`で止め、残した資源を返す。削除は[マージ後の整理](post-merge.md)の条件を別に満たす場合だけ行う。
+- 同じ機器の複数worktreeでtestが同時に走り得るとき、進行役は各担当の依頼に、互いに異なるworktree外の専用directoryを`TMPDIR`として渡すことを含める。所有と後始末は上の資源の規則に従い、共有による偽の失敗をretryやskipで隠さない。例は`mktemp -d "${TMPDIR:-/tmp}/test-tmp.XXXXXX"`。shell設定は変えない。
 - 分離できる成果の統合は、許可されたcommitを実際のHEADで確認して行う。パッチ転記や差分全文の先読みを通常の引継ぎにせず、競合・指摘・共有契約への影響がある箇所を調べる。未commit成果は保持する。
 - PR後の指摘は現在の対象で成立するか照合する。前回からの差分と影響先を中心に検証し、要求・権限・共有契約の変更や影響不明があれば確認範囲を広げる。未確認の新HEAD全体を合格としない。
 
