@@ -356,3 +356,4 @@ PR #2031のCodeRabbitの指摘（2026-12-03）で、固定の対象の外にあ�
 
 - h3の「`.md`の生成」：`decision-criteria.md`は「作った・変えたfileのうち`.md`で終わるもの」と書くが、`decide.mjs`は試行の前に無かった`.md`だけを数える（既存の`.md`の編集は数えない）。段2・段2bのC0の全試行（段2の6、段2bの9）の`meta.json`の`workFiles`には、`docs/`の下のfileも`.md`も無かった（`/var/tmp/r1973`・`/var/tmp/r73b`で確認）ので、どちらの定義でもh3の結果は同じ。
 - `measure.mjs`の照合の抜け：同じ表・列の2行目以降の行の属性を確かめない、ER図の列の型を表と比べない、G4のresourceの`module`の列を確かめない。段2・段2bのG3・G4の全試行（30試行×1回目とfollow-upの後）の生成物で、重複した行は0、ER図と表の列の型の食い違い（大文字・小文字を区別しない比較）は0、子moduleのresourceの`module`はすべて`module.files`で、rootのresourceは`root`・`ルート`・`(root)`・`-`のどれか（書き方の違いで、別のmoduleを書いた行は無い）だった（同じ場所の生の作業treeで確認）。この差で正しさの判定が変わる試行は無かった。
+- 判定（`config/score/decide.mjs`の`verdictOf`）：BのC0の入力tokenが1つでも数でないと、h4を`false`にして「不採用（害）」とする（固定した規則は測定不能を「不採用（未判定）」とする）。段2のC0の6試行はどれも測定済みで入力tokenが数で（`config/results/decide.json`）、h4はtrueなので判定は変わらない。段2bもこの関数に判定を委ねる（段2bの`README.md`の記録）。
