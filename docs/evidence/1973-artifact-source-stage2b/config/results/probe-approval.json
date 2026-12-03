@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-03",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/1973#issuecomment-7357019481",
+ "note": "ownerが会話での進行役の問いに「承認する」と回答し、#1973段2bのprobe（実HOMEとこのrepositoryの.agent-skill-chain/local/に乱数の目印fileを置き、測定の後に消す。外への送信なし。試行のモデルはsonnet）を承認した。進行役が記録した。"
+}

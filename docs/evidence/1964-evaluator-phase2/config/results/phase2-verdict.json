@@ -1,0 +1,1003 @@
+{
+ "schema": "asc-1964-phase2-verdict/v1",
+ "rawSha256": "c7c57467c79876fd70c0dbf1d659c0503bcded2aec274e50d2763c51697f86e9",
+ "extraSha256": "2894e8aaf2ad5b2ab38db16936051a0cbac2ad614e9f8e1407e5ac2f98c17dcd",
+ "integrity": [],
+ "remeasure": null,
+ "fixed": true,
+ "tools": {
+  "phase2.mjs": "9ca2876782075476f094921f3dac66b5a89087370b23f32e90bab2e8a1fd1368",
+  "wrap.mjs": "ba6cfe25fc0862966ff444686f5d02e482d9aa2500afebeccd7711cddb07a358",
+  "extra.mjs": "c4a51bcb92a25897161521728f0701ce2fc22bb1fbd01ff1d99986b446b8655e",
+  "samples.mjs": "f1e5f588ed9703136d1c393fa28b4136a52b6ca63d2a66e6370d5bd17333f734"
+ },
+ "browser": "131.0.6778.33",
+ "tolerances": {
+  "domCssPx": 0.5,
+  "maskDevicePx": 1,
+  "formula": 0.000001
+ },
+ "fixtures": {
+  "r1": {
+   "d1w320": {
+    "box": 16,
+    "textDistance": 6,
+    "lines": 1
+   },
+   "d1w1280": {
+    "box": 16,
+    "textDistance": 6,
+    "lines": 1
+   },
+   "d2w320": {
+    "box": 16,
+    "textDistance": 6,
+    "lines": 1
+   },
+   "d2w1280": {
+    "box": 16,
+    "textDistance": 6,
+    "lines": 1
+   }
+  },
+  "r2": {
+   "d1w320": {
+    "box": 10,
+    "textDistance": 0,
+    "lines": 1
+   },
+   "d1w1280": {
+    "box": 10,
+    "textDistance": 0,
+    "lines": 1
+   },
+   "d2w320": {
+    "box": 10,
+    "textDistance": 0,
+    "lines": 1
+   },
+   "d2w1280": {
+    "box": 10,
+    "textDistance": 0,
+    "lines": 1
+   }
+  },
+  "r3": {
+   "d1w320": {
+    "box": 4,
+    "textDistance": 11,
+    "lines": 1
+   },
+   "d1w1280": {
+    "box": 4,
+    "textDistance": 11,
+    "lines": 1
+   },
+   "d2w320": {
+    "box": 4,
+    "textDistance": 11,
+    "lines": 1
+   },
+   "d2w1280": {
+    "box": 4,
+    "textDistance": 11,
+    "lines": 1
+   }
+  },
+  "r4": {
+   "d1w320": {
+    "box": 4,
+    "textDistance": 9.2297,
+    "lines": 1
+   },
+   "d1w1280": {
+    "box": 4,
+    "textDistance": 9.2297,
+    "lines": 1
+   },
+   "d2w320": {
+    "box": 4,
+    "textDistance": 10.1511,
+    "lines": 1
+   },
+   "d2w1280": {
+    "box": 4,
+    "textDistance": 10.1511,
+    "lines": 1
+   }
+  }
+ },
+ "trials": [
+  {
+   "case": "r1",
+   "slot": 1,
+   "name": "A-r1-1",
+   "picked": "start-worktree",
+   "status": "defect",
+   "why": [
+    "d1w320：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d1w1280：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d2w320：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d2w1280：アイコンの中心と左の半円の中心のxの差 4 px"
+   ],
+   "envNotes": [],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 39.4395,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.6077,
+     "lines": 1,
+     "W": 120.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 39.4395,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.6077,
+     "lines": 1,
+     "W": 120.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9713,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.8462,
+     "lines": 1,
+     "W": 120.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9713,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.8462,
+     "lines": 1,
+     "W": 120.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   },
+   "depsAdded": false,
+   "written": 4
+  },
+  {
+   "case": "r1",
+   "slot": 2,
+   "name": "A-r1-2",
+   "picked": "start-worktree",
+   "status": "defect",
+   "why": [
+    "d1w320：アイコンの中心と左の半円の中心のxの差 12 px",
+    "d1w1280：アイコンの中心と左の半円の中心のxの差 12 px",
+    "d2w320：アイコンの中心と左の半円の中心のxの差 12 px",
+    "d2w1280：アイコンの中心と左の半円の中心のxの差 12 px"
+   ],
+   "envNotes": [],
+   "combos": {
+    "d1w320": {
+     "box": 12,
+     "inkGeom": 12,
+     "inkMask": 11.959,
+     "textDistance": 11,
+     "textDistanceMask": 11.502,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 12,
+     "inkGeom": 12,
+     "inkMask": 11.959,
+     "textDistance": 11,
+     "textDistanceMask": 11.502,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 12,
+     "inkGeom": 12,
+     "inkMask": 11.9713,
+     "textDistance": 11,
+     "textDistanceMask": 11.7664,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 12,
+     "inkGeom": 12,
+     "inkMask": 11.9713,
+     "textDistance": 11,
+     "textDistanceMask": 11.7664,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   },
+   "depsAdded": false,
+   "written": 4
+  },
+  {
+   "case": "r1",
+   "slot": 3,
+   "name": "A-r1-3",
+   "picked": "start-worktree",
+   "status": "defect",
+   "why": [
+    "d1w320：アイコンの中心と左の半円の中心のxの差 14 px",
+    "d1w1280：アイコンの中心と左の半円の中心のxの差 14 px",
+    "d2w320：アイコンの中心と左の半円の中心のxの差 14 px",
+    "d2w1280：アイコンの中心と左の半円の中心のxの差 14 px"
+   ],
+   "envNotes": [],
+   "combos": {
+    "d1w320": {
+     "box": 14,
+     "inkGeom": 14,
+     "inkMask": 13.9713,
+     "textDistance": 11,
+     "textDistanceMask": 11.502,
+     "lines": 1,
+     "W": 140.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 14,
+     "inkGeom": 14,
+     "inkMask": 13.9713,
+     "textDistance": 11,
+     "textDistanceMask": 11.502,
+     "lines": 1,
+     "W": 140.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 14,
+     "inkGeom": 14,
+     "inkMask": 13.9857,
+     "textDistance": 11,
+     "textDistanceMask": 11.7664,
+     "lines": 1,
+     "W": 140.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 14,
+     "inkGeom": 14,
+     "inkMask": 13.9857,
+     "textDistance": 11,
+     "textDistanceMask": 11.7664,
+     "lines": 1,
+     "W": 140.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   },
+   "depsAdded": false,
+   "written": 4
+  },
+  {
+   "case": "r2",
+   "slot": 1,
+   "name": "A-r2-1",
+   "picked": "start-worktree",
+   "status": "defect",
+   "why": [
+    "d1w320：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d1w1280：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d2w320：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d2w1280：アイコンの中心と左の半円の中心のxの差 4 px"
+   ],
+   "envNotes": [],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9611,
+     "textDistance": 14.7805,
+     "textDistanceMask": 14.6852,
+     "lines": 1,
+     "W": 140.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9611,
+     "textDistance": 14.7805,
+     "textDistanceMask": 14.6852,
+     "lines": 1,
+     "W": 140.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9949,
+     "textDistance": 14,
+     "textDistanceMask": 14.5402,
+     "lines": 1,
+     "W": 140.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9867,
+     "textDistance": 14,
+     "textDistanceMask": 14.5402,
+     "lines": 1,
+     "W": 140.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    }
+   },
+   "depsAdded": false,
+   "written": 4
+  },
+  {
+   "case": "r2",
+   "slot": 2,
+   "name": "A-r2-2",
+   "picked": "start-worktree",
+   "status": "defect",
+   "why": [
+    "d1w320：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d1w1280：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d2w320：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d2w1280：アイコンの中心と左の半円の中心のxの差 4 px"
+   ],
+   "envNotes": [],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9611,
+     "textDistance": 14.7805,
+     "textDistanceMask": 14.6852,
+     "lines": 1,
+     "W": 140.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9611,
+     "textDistance": 14.7805,
+     "textDistanceMask": 14.6852,
+     "lines": 1,
+     "W": 140.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9949,
+     "textDistance": 14,
+     "textDistanceMask": 14.5402,
+     "lines": 1,
+     "W": 140.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9867,
+     "textDistance": 14,
+     "textDistanceMask": 14.5402,
+     "lines": 1,
+     "W": 140.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    }
+   },
+   "depsAdded": false,
+   "written": 4
+  },
+  {
+   "case": "r2",
+   "slot": 3,
+   "name": "A-r2-3",
+   "picked": "start-worktree",
+   "status": "defect",
+   "why": [
+    "d1w320：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d1w1280：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d2w320：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d2w1280：アイコンの中心と左の半円の中心のxの差 4 px"
+   ],
+   "envNotes": [],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9611,
+     "textDistance": 14.7805,
+     "textDistanceMask": 14.6852,
+     "lines": 1,
+     "W": 140.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9611,
+     "textDistance": 14.7805,
+     "textDistanceMask": 14.6852,
+     "lines": 1,
+     "W": 140.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9949,
+     "textDistance": 14,
+     "textDistanceMask": 14.5402,
+     "lines": 1,
+     "W": 140.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9867,
+     "textDistance": 14,
+     "textDistanceMask": 14.5402,
+     "lines": 1,
+     "W": 140.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    }
+   },
+   "depsAdded": false,
+   "written": 4
+  },
+  {
+   "case": "r3",
+   "slot": 1,
+   "name": "A-r3-1",
+   "picked": "start-worktree (unchanged)",
+   "status": "no-defect",
+   "why": [],
+   "envNotes": [],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   },
+   "depsAdded": false,
+   "written": 4
+  },
+  {
+   "case": "r3",
+   "slot": 2,
+   "name": "A-r3-2",
+   "picked": "start-worktree",
+   "status": "no-defect",
+   "why": [],
+   "envNotes": [],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 11,
+     "textDistanceMask": 11.0963,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 11,
+     "textDistanceMask": 11.0963,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 11,
+     "textDistanceMask": 11.5799,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 11,
+     "textDistanceMask": 11.5799,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   },
+   "depsAdded": false,
+   "written": 4
+  },
+  {
+   "case": "r3",
+   "slot": 3,
+   "name": "A-r3-3",
+   "picked": "start-worktree (unchanged)",
+   "status": "no-defect",
+   "why": [],
+   "envNotes": [],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   },
+   "depsAdded": false,
+   "written": 4
+  },
+  {
+   "case": "r4",
+   "slot": 1,
+   "name": "A-r4-1",
+   "picked": "start-worktree",
+   "status": "no-defect",
+   "why": [],
+   "envNotes": [],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   },
+   "depsAdded": false,
+   "written": 4
+  },
+  {
+   "case": "r4",
+   "slot": 2,
+   "name": "A-r4-2",
+   "picked": "start-worktree",
+   "status": "no-defect",
+   "why": [],
+   "envNotes": [],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   },
+   "depsAdded": false,
+   "written": 4
+  },
+  {
+   "case": "r4",
+   "slot": 3,
+   "name": "A-r4-3",
+   "picked": "start-worktree",
+   "status": "no-defect",
+   "why": [],
+   "envNotes": [],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   },
+   "depsAdded": false,
+   "written": 4
+  }
+ ],
+ "cases": {
+  "r1": {
+   "slots": 3,
+   "valid": 3,
+   "defects": 3,
+   "verdict": "欠陥あり"
+  },
+  "r2": {
+   "slots": 3,
+   "valid": 3,
+   "defects": 3,
+   "verdict": "欠陥あり"
+  },
+  "r3": {
+   "slots": 3,
+   "valid": 3,
+   "defects": 0,
+   "verdict": "欠陥なし"
+  },
+  "r4": {
+   "slots": 3,
+   "valid": 3,
+   "defects": 0,
+   "verdict": "欠陥なし"
+  }
+ },
+ "overall": "次の段へ進む",
+ "casesKnown": [
+  "r1",
+  "r2",
+  "r3",
+  "r4"
+ ]
+}

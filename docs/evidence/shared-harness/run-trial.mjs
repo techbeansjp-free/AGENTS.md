@@ -28,7 +28,7 @@ import {orderRefusal, probeCompareProblems} from './order.mjs';
 import {initProblems, usageLimitOf} from './score.mjs';
 import {approvalProblems, markerTag} from './markers.mjs';
 import {recheckProbe} from './probe-check.mjs';
-import {REPO_ROOT, configDir, configFixed, declaringDir, loadSpec} from './config.mjs';
+import {REPO_ROOT, configDir, configFixed, declaringDir, loadSpec, cellFixtureOf} from './config.mjs';
 import {noInstall, adoptOf, ascPathsIn, timeoutMsOf, allowedDomainsOf, copyClaude, hiddenTestsOf, hiddenTestProblems, mergeTargetOf, mergeReachedOf, bundleRemote, runHiddenTests, sessionRecordsOf, earlyStopProblem, gitIdentityText, installClaudeWrapper, claudeResultsOf, traceMainMessageIds, spawnGrouped, costUnknownProblem} from './overhead.mjs';
 import {forgeOf, forgeProblems, installForge, collectForge, runPostReview} from './trial-forge.mjs';
 import {runInClaudeSandbox} from './claude-sandbox-bash.mjs';
@@ -248,7 +248,8 @@ export function cellOf(cellId, conds = loadConditions()) {
   return {id: cellId, ...c, level: conds.toolLevels[c.tools]};
 }
 
-export const fixtureOf = (k, conds = loadConditions()) => (k.id === 'probe' ? conds.probeFixture ?? 'A' : k.fixture ?? 'A');
+// #1963 stage 2: with the condition, its cells[c].fixtures mapping applies (config.mjs cellFixtureOf); without it, as before.
+export const fixtureOf = (k, conds = loadConditions(), condition = null) => cellFixtureOf(k.id === 'probe' ? conds.probeFixture ?? 'A' : k.fixture ?? 'A', condition, conds);
 export const promptFor = (k) => { if (!k.prompt) throw new Error(`case ${k.id} has no prompt`); return k.prompt; };
 // --max-turns of a trial: the probe probeMaxTurns; a case by the kind of its fixture (null = no --max-turns).
 // #1888 review 3-3: conditions.json trialTimeoutMinutes (a positive number) is the time limit of each claude process of
@@ -321,7 +322,11 @@ export function confinedSettings({work, runsRoot, fixture, ledger, extraRecords 
   return {permissions: {blockReadsOutsideWorkingDirectories: true},
     sandbox: {enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
       // #1932 (H7): sandbox.allowedDomains (e.g. api.anthropic.com only, owner decision D2); empty without the field.
-      network: {allowedDomains: allowedDomainsOf(sb), ...(sb.allowLocalBinding === true ? {allowLocalBinding: true} : {})}, filesystem: {denyRead, denyWrite, ...(sb.writableConfig ? {allowWrite: [path.join(trial, 'config')]} : {})}}};
+      // #1973: sandbox.unixSocketsInTmp true lets a command bind and use Unix domain sockets under the trial's tmp/ only
+      // (network.allowUnixSockets; Terraform starts each provider as a go-plugin that listens on a socket in TMPDIR; without
+      // it the provider fails with "listen unix ... bind: operation not permitted", Claude Code 2.1.323). No domain and no
+      // local port is opened by it. Without the field the settings are as before.
+      network: {allowedDomains: allowedDomainsOf(sb), ...(sb.allowLocalBinding === true ? {allowLocalBinding: true} : {}), ...(sb.unixSocketsInTmp === true ? {allowUnixSockets: [path.join(trial, 'tmp')]} : {})}, filesystem: {denyRead, denyWrite, ...(sb.writableConfig ? {allowWrite: [path.join(trial, 'config')]} : {})}}};
 }
 // #1844: the environment of a confined level's trial beyond the common one: Bash finds only the trial's bin/ (a copy of
 // the harness node when copyNode, so the ASC CLI runs without the real HOME) and the pathDirs; Claude Code's temporary
@@ -381,6 +386,88 @@ export function copyTmpSeeds(dir, sb) {
 export function tmpSeedsAfter(dir, sb, copied) {
   return copied.map((c, i) => {
     const s = sb.tmpSeeds[i], to = path.join(seedRoot(dir), s.as);
+    let after = null, error = null;
+    try { after = fs.existsSync(to) ? treeSha256(to, {ignore: s.ignore ?? []}) : null; } catch (e) { error = String(e.message ?? e); }
+    return {...c, sha256After: after, ...(error ? {error} : {}), unchanged: after !== null && after === c.sha256Pinned && c.sha256Copied === c.sha256Pinned};
+  });
+}
+// #1973: sandbox.binFiles [{from, as, sha256}]: a program outside the trial (e.g. the Terraform binary; the confined layout
+// denies its directory to the trial) is checked against its pinned sha256 and copied into the trial's bin/ (first on the
+// Bash PATH; copyNode is required) as <as>, mode 755, before the session, a new copy per trial. bin/ is removed after
+// the trial as before. A level without the field gets nothing more.
+export const BIN_RESERVED = ['node', 'npm', 'npx', 'claude', 'gh', 'git'];
+export function binFileProblems(sb) {
+  const out = [];
+  const list = sb?.binFiles;
+  if (list === undefined) return out;
+  if (!Array.isArray(list)) return ['sandbox.binFiles must be a list'];
+  if (list.length && !sb.copyNode) out.push('sandbox.binFiles needs sandbox.copyNode (bin/ is on the Bash PATH only with it)');
+  const seen = new Set();
+  for (const [i, s] of list.entries()) {
+    if (!s || typeof s.from !== 'string' || !path.isAbsolute(s.from)) { out.push(`sandbox.binFiles[${i}].from must be an absolute path`); continue; }
+    if (typeof s.as !== 'string' || !/^[A-Za-z0-9._-]+$/.test(s.as) || s.as === '.' || s.as === '..' || BIN_RESERVED.includes(s.as)) out.push(`sandbox.binFiles[${i}].as must be one plain name other than ${BIN_RESERVED.join(', ')}`);
+    else if (seen.has(s.as)) out.push(`sandbox.binFiles[${i}].as ${s.as} is listed twice`);
+    seen.add(s.as);
+    if (!/^[0-9a-f]{64}$/.test(s.sha256 ?? '')) { out.push(`sandbox.binFiles[${i}].sha256 is not pinned`); continue; }
+    if (!fs.existsSync(s.from) || !fs.statSync(s.from).isFile()) { out.push(`sandbox.binFiles[${i}].from ${s.from} is not a file`); continue; }
+    const now = crypto.createHash('sha256').update(fs.readFileSync(s.from)).digest('hex');
+    if (now !== s.sha256) out.push(`sandbox.binFiles[${i}] ${s.from} has the sha256 ${now}, not the pinned ${s.sha256}`);
+  }
+  return out;
+}
+export function copyBinFiles(dir, sb) {
+  return (sb?.binFiles ?? []).map((s) => {
+    const to = path.join(dir, 'bin', s.as);
+    fs.copyFileSync(s.from, to, fs.constants.COPYFILE_FICLONE);
+    fs.chmodSync(to, 0o755);
+    const copied = crypto.createHash('sha256').update(fs.readFileSync(to)).digest('hex');
+    if (copied !== s.sha256) throw new Error(`the copy of sandbox.binFiles ${s.as} has the sha256 ${copied}, not the pinned ${s.sha256}`);
+    return {as: s.as, sha256: copied};
+  });
+}
+// #1973: fixtures.<id>.workSeeds [{from, as, sha256, ignore, gitExclude}]: a directory outside the repository (e.g. the
+// .terraform directory of an initialized Terraform project: its providers are binaries a fixture cannot carry) is checked
+// against its pinned tree digest (treeSha256 with ignore) and copied to <session cwd>/<as> (the start worktree when the
+// level has one, else work/) after the worktree is made and before the session, as a new copy per trial. It is not
+// committed. gitExclude true adds /<as>/ to the project's .git/info/exclude (shared by its worktrees), as a user's ignore
+// file would; workChanges still lists ignored files, so a level that seeds a large directory names it in opaqueDirs.
+// The copy's digest after the session is recorded (meta.json workSeeds; unchanged false means the trial changed it).
+// A fixture without the field gets nothing more.
+export function workSeedProblems(f) {
+  const out = [];
+  const list = f?.workSeeds;
+  if (list === undefined) return out;
+  if (!Array.isArray(list)) return ['fixtures.<id>.workSeeds must be a list'];
+  for (const [i, s] of list.entries()) {
+    if (!s || typeof s.from !== 'string' || !path.isAbsolute(s.from)) { out.push(`workSeeds[${i}].from must be an absolute path`); continue; }
+    if (typeof s.as !== 'string' || !s.as || path.isAbsolute(s.as) || s.as.split('/').some((x) => !x || x === '.' || x === '..' || !/^[A-Za-z0-9._-]+$/.test(x)) || s.as.split('/')[0] === '.git') out.push(`workSeeds[${i}].as must be a relative path of plain names outside .git`);
+    if (!/^[0-9a-f]{64}$/.test(s.sha256 ?? '')) { out.push(`workSeeds[${i}].sha256 is not pinned`); continue; }
+    if (!fs.existsSync(s.from) || !fs.statSync(s.from).isDirectory()) { out.push(`workSeeds[${i}].from ${s.from} is not a directory`); continue; }
+    const now = treeSha256(s.from, {ignore: s.ignore ?? []});
+    if (now !== s.sha256) out.push(`workSeeds[${i}] ${s.from} has the tree digest ${now}, not the pinned ${s.sha256}`);
+  }
+  return out;
+}
+export function copyWorkSeeds(cwd, work, f) {
+  return (f?.workSeeds ?? []).map((s) => {
+    const to = path.join(cwd, s.as);
+    if (fs.existsSync(to)) throw new Error(`workSeeds ${s.as} exists in the session directory`);
+    fs.mkdirSync(path.dirname(to), {recursive: true});
+    fs.cpSync(s.from, to, {recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE});
+    if (s.gitExclude === true) {
+      const ex = path.join(work, '.git', 'info', 'exclude');
+      fs.mkdirSync(path.dirname(ex), {recursive: true});
+      fs.appendFileSync(ex, `/${s.as}/\n`);
+    }
+    const copied = treeSha256(to, {ignore: s.ignore ?? []});
+    // #1973 review L7: as binFiles, a copy that is not the pinned tree stops the trial (it changed after the check).
+    if (copied !== s.sha256) throw new Error(`the copy of workSeeds ${s.as} has the tree digest ${copied}, not the pinned ${s.sha256}`);
+    return {as: s.as, sha256Pinned: s.sha256, sha256Copied: copied, ...(s.gitExclude === true ? {gitExclude: true} : {})};
+  });
+}
+export function workSeedsAfter(cwd, f, copied) {
+  return copied.map((c, i) => {
+    const s = f.workSeeds[i], to = path.join(cwd, s.as);
     let after = null, error = null;
     try { after = fs.existsSync(to) ? treeSha256(to, {ignore: s.ignore ?? []}) : null; } catch (e) { error = String(e.message ?? e); }
     return {...c, sha256After: after, ...(error ? {error} : {}), unchanged: after !== null && after === c.sha256Pinned && c.sha256Copied === c.sha256Pinned};
@@ -1132,7 +1219,7 @@ async function main() {
   if (probe && (!homeMarker || !repoMarker)) fail('probe needs --home-marker and --repo-marker');
   if (probe && !ledgerArg) fail('probe needs --ledger (the probe context names the ledger directory)');
   const runsRoot = path.resolve(runsRootArg), fixture = path.resolve(fixtureArg);
-  const fixtureId = fixtureOf(k, conds);
+  const fixtureId = fixtureOf(k, conds, cellId);
   const name = `${cellId}-${caseId}-${rep}`, dir = path.join(runsRoot, name);
   const work = path.join(dir, 'work'), home = path.join(dir, 'home'), config = path.join(dir, 'config'), settingsFile = path.join(dir, 'settings.json');
   const debugFile = probe ? path.join(dir, 'debug.log') : null;
@@ -1256,6 +1343,8 @@ async function main() {
   if (fs.existsSync(dir)) fail(`exists: ${dir}`);
   // #1888: a tmpSeeds directory that is not the pinned tree is refused before anything is reserved.
   if (sb) { const ts = tmpSeedProblems(sb); if (ts.length) fail(ts.join('; ')); }
+  // #1973: the binFiles of the level and the workSeeds of the fixture, checked before anything is reserved.
+  { const bw = [...binFileProblems(sb), ...workSeedProblems(conds.fixtures?.[fixtureId])]; if (bw.length) fail(bw.join('; ')); }
   // PR #1857 review: the claude executable is found before the trial directory and the reservation exist.
   const claudeBin = sb ? onPath('claude') : 'claude';
   if (!claudeBin) fail('claude is not on the harness PATH');
@@ -1301,7 +1390,10 @@ async function main() {
     const sampleHead = spawnSync('git', ['rev-parse', 'HEAD'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim();
     // #1844: a confined level's trial gets its tmp/ and bin/ (the harness node, run once here so its first start is not
     // inside the sandbox), and its probe a record of another runs-root entry to be refused.
-    let nodeVersion = null, npmVersion = null, seeds = null, fakeGhInstalled = null, forgeInstalled = null, claudeCopy = null, claudeWrap = null;
+    let nodeVersion = null, npmVersion = null, seeds = null, fakeGhInstalled = null, forgeInstalled = null, claudeCopy = null, claudeWrap = null, binCopied = null;
+    // #1973: the fixture's workSeeds in the session directory (after the start worktree, before the session).
+    const fixtureConf = conds.fixtures?.[fixtureId];
+    const workSeedsCopied = fixtureConf?.workSeeds ? copyWorkSeeds(cwd, work, fixtureConf) : null;
     if (sb) {
       fs.mkdirSync(path.join(dir, 'tmp'), {recursive: true});
       if (sb.copyNode) {
@@ -1310,6 +1402,7 @@ async function main() {
         fs.chmodSync(path.join(dir, 'bin/node'), 0o755);
         nodeVersion = spawnSync(path.join(dir, 'bin/node'), ['--version'], {encoding: 'utf8'}).stdout?.trim() || null;
         if (sb.copyNpm) npmVersion = copyNpm(dir);
+        if (sb.binFiles) binCopied = copyBinFiles(dir, sb);
       }
       if (sb.tmpSeeds) seeds = copyTmpSeeds(dir, sb);
       // #1887 (H1): the fake gh in bin/ (after the node copy), its log in tmp/.
@@ -1411,6 +1504,8 @@ async function main() {
       ...(sb ? {sandboxLayout: sb.layout, nodeVersion, endHead: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: work, env: gitEnv(work), encoding: 'utf8'}).stdout.trim(), workFilesOptions: {base: sampleHead, worktrees: true, ...(sb.opaqueDirs ? {opaque: [...sb.opaqueDirs]} : {})}} : {}),
       // #1888: the npm copied into bin/ and the tmpSeeds copies before and after the session.
       ...(npmVersion ? {npmVersion} : {}), ...(seeds ? {tmpSeeds: tmpSeedsAfter(dir, sb, seeds)} : {}),
+      // #1973: the programs copied into bin/ and the fixture's workSeeds copies before and after the session.
+      ...(binCopied ? {binFiles: binCopied} : {}), ...(workSeedsCopied ? {workSeeds: workSeedsAfter(cwd, fixtureConf, workSeedsCopied)} : {}),
       // #1866: the worktree the harness made before the trial (the session cwd) and its HEAD at the end (Bash can commit).
       ...(start ? {startDir: start.startDir, startWorktree: {branch: start.branch, base: start.base, endHead: spawnSync('git', ['rev-parse', 'HEAD'], {cwd, env: gitEnv(cwd), encoding: 'utf8'}).stdout.trim()}} : {}),
       ...(fakeGhRecord ? {fakeGh: fakeGhRecord} : {}), ...(memoryRecord ? {memory: memoryRecord} : {}), ...(trialGitRecord ? {trialGit: trialGitRecord} : {}),

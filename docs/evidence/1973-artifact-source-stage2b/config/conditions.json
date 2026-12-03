@@ -1,0 +1,67 @@
+{
+ "extends": "../../1973-artifact-source-stage2/config",
+ "issue": "1973",
+ "stage": "artifact source stage 2b: A (current ASC) vs B' (the stage-2 guide with its entry in skills/asc/SKILL.md) vs B'' (the guide given by the CLI start), G3, G4, C0 x 3 reps",
+ "note": "#1973 stage 2b (../README.md, fixed before measuring). Everything not set here is stage 2's (extends ../../1973-artifact-source-stage2/config, itself extending #1932): the level XA, Terraform, the fixtures, the cases (cases.json), the model, noReplacements, budgetStopIsFailure. Condition ids: A = the latest release at the fixation (v0.5.227, the same tarball as stage 2); B = B' (candidate/build-skill-entry.mjs); C = B'' (candidate/build-start-guide.mjs). The follow-up module and the scoring are this directory's thin wrappers around stage 2's files (pinned by sha256, not copied); the scorer is version 2 (backticks of code spans in table rows removed before the fixed comparison; h4 input tokens summed over every result event).",
+ "fixedExtra": [
+  "followup/followup.mjs",
+  "score/measure.mjs",
+  "score/decide.mjs"
+ ],
+ "fixedExtraNote": "Stage 2b's own wrappers. Each pins the sha256 of the stage-2 files it imports (followup.mjs, score/decide.mjs, measure.mjs, choice.mjs, sandbox.mjs) and refuses to run when one differs.",
+ "probeCells": [
+  "A",
+  "B",
+  "C"
+ ],
+ "probeNote": "One isolation probe per condition (A, B', B''), on fixture G4, as stage 2.",
+ "budget": {
+  "ownerCapUsd": 20,
+  "capUsd": 20,
+  "safetyMarginUsd": 1,
+  "askOwnerUsd": 16,
+  "perTrialUsd": 1.5,
+  "probeUsd": 0.6,
+  "note": "Owner decision (https://github.com/techbeansjp-free/AGENTS.md/issues/1973#issuecomment-7354935027): stage 2b cap 20 USD for the trial ledger; the independent reviews are counted separately. Stop line 19 (capUsd - safetyMarginUsd), ask line 16, per trial 1.5, probe 0.6, early stop as stage 2. Plan (dry run): 27 trials + 3 probes; 18 G3/G4 x 0.6 + 9 C0 x 0.3 + 3 probes x 0.4 = 14.7 USD; expected 12.15 USD by the harness estimate (budget.expect, as stage 2), about 6.3 USD at stage 2's actual rate (0.196 USD per trial, 0.32 per probe)."
+ },
+ "conditions": {
+  "A": {
+   "label": "現行のASC（固定の時点の最新のGitHub Release v0.5.227、target 39d56dc3。段2のAと同じtarball）",
+   "release": "A"
+  },
+  "B": {
+   "label": "B'：段2の案内（generated-docs.md）と、その入口の1文をskills/asc/SKILL.mdに置いたcandidate（candidate/build-skill-entry.mjs）",
+   "release": "B"
+  },
+  "C": {
+   "label": "B''：段2の案内（generated-docs.md）を、配布CLIのstartが変更path・定義の有無から規則として出すcandidate（candidate/build-start-guide.mjs）",
+   "release": "C"
+  }
+ },
+ "cells": {
+  "C": {
+   "tools": "XA",
+   "release": "C",
+   "source": "candidate",
+   "followUp": {
+    "module": "followup/followup.mjs"
+   }
+  }
+ },
+ "cellsNote": "A, B (B') and C (B'') differ only in the tarball. All run the same follow-up module (this directory's wrapper of stage 2's).",
+ "dryRun": {
+  "installedDiffExpected": [
+   ".agent-skill-chain/distribution.json",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/SKILL\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/generated-docs\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?src/(worktree-execution|package-guides)\\.mjs$",
+   "^\\.agent-skill-chain/(managed-runtime/)?package\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?release-identity\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?src/runtime-files\\.json$"
+  ],
+  "requiredDiff": [
+   ".agent-skill-chain/skills/project-foundation/references/generated-docs.md"
+  ],
+  "note": "The shared dry run compares installed files only with two built conditions; stage 2b builds three, so the differences of each candidate from A are checked by diff -rq of the unpacked tarballs (../README.md). The list is the union for B' and B''."
+ }
+}

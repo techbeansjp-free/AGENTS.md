@@ -1,0 +1,1974 @@
+{
+ "schema": "asc-1963-layer1-calibration/v1",
+ "image": {
+  "tag": "asc-1963-prod:1",
+  "id": "sha256:7322ef648ef13cda8779c8f27a998bb459a857fae47edf3f36425fdfb2e7d601",
+  "actual": "sha256:7322ef648ef13cda8779c8f27a998bb459a857fae47edf3f36425fdfb2e7d601"
+ },
+ "tools": {
+  "layer1.mjs": "4a99d18ec1a6700e039743e99d669a011f1858959076a796517747d817cc6b39",
+  "check.mjs": "a0322be917c1444813994ddcdc930a1112364850bba5e77c140e97b63530df1d",
+  "render-d1.mjs": "3ed60ae47e21edbcd4dae49bb1be9fa53728e63d57252b383d9c90253cd083fa",
+  "r3f-root.mjs": "d482d16cc70f90b3c8487192d8ed4bcba2b5657e5af28f0e7d339d5d1c1b9c11",
+  "check-manim.md": "0a821a7bad0672e6b424f50a76bf0259f167e4e477c3ecef97c5b2b5bb5c1486"
+ },
+ "fixed": true,
+ "problems": [],
+ "at": "2026-12-02T19:07:54.906Z",
+ "agree": 25,
+ "total": 25,
+ "samples": {
+  "P1-good": {
+   "fixture": "P1",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 3553,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3196,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0961,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "error": null
+  },
+  "P1-bad-no-restitution": {
+   "fixture": "P1",
+   "expectedPass": false,
+   "mustFail": [
+    "reboundHeight"
+   ],
+   "pass": false,
+   "failed": [
+    "reboundHeight"
+   ],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 3913,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": false,
+     "detail": {
+      "peakCenter": 0.0997,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0949,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "error": null
+  },
+  "P2-good": {
+   "fixture": "P2",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 14194,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "x0": 0.0332,
+      "vx0": 3.9755
+     }
+    },
+    "stopTime": {
+     "pass": true,
+     "detail": {
+      "t": 1.3583,
+      "expected": 1.3592,
+      "tolRel": 0.05
+     }
+    },
+    "stopDistance": {
+     "pass": true,
+     "detail": {
+      "x": 2.7142,
+      "expected": 2.7183,
+      "tolRel": 0.05
+     }
+    },
+    "restAfterStop": {
+     "pass": true,
+     "detail": {
+      "n": 185
+     }
+    },
+    "onFloor": {
+     "pass": true,
+     "detail": {
+      "min": 0.1,
+      "max": 0.1,
+      "expected": 0.1,
+      "tol": 0.01
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "error": null
+  },
+  "P2-bad-floor-friction": {
+   "fixture": "P2",
+   "expectedPass": false,
+   "mustFail": [
+    "stopTime",
+    "stopDistance"
+   ],
+   "pass": false,
+   "failed": [
+    "stopTime",
+    "stopDistance"
+   ],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 13118,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "x0": 0.0332,
+      "vx0": 3.9673
+     }
+    },
+    "stopTime": {
+     "pass": false,
+     "detail": {
+      "t": 1.025,
+      "expected": 1.3592,
+      "tolRel": 0.05
+     }
+    },
+    "stopDistance": {
+     "pass": false,
+     "detail": {
+      "x": 2.0346,
+      "expected": 2.7183,
+      "tolRel": 0.05
+     }
+    },
+    "restAfterStop": {
+     "pass": true,
+     "detail": {
+      "n": 226
+     }
+    },
+    "onFloor": {
+     "pass": true,
+     "detail": {
+      "min": 0.1,
+      "max": 0.1,
+      "expected": 0.1,
+      "tol": 0.01
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "error": null
+  },
+  "P3-good": {
+   "fixture": "P3",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 3845,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 1200
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialAngle": {
+     "pass": true,
+     "detail": {
+      "deg": 9.9932
+     }
+    },
+    "length": {
+     "pass": true,
+     "detail": {
+      "min": 1,
+      "max": 1,
+      "tol": 0.01
+     }
+    },
+    "period": {
+     "pass": true,
+     "detail": {
+      "T": 2.0091,
+      "expected": 2.0099,
+      "tolRel": 0.02,
+      "crossings": 10
+     }
+    },
+    "amplitudeKept": {
+     "pass": true,
+     "detail": {
+      "lastAmplitudeDeg": 7.168,
+      "minDeg": 6
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "error": null
+  },
+  "P3-bad-air-friction": {
+   "fixture": "P3",
+   "expectedPass": false,
+   "mustFail": [
+    "amplitudeKept"
+   ],
+   "pass": false,
+   "failed": [
+    "amplitudeKept"
+   ],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 3962,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 1200
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialAngle": {
+     "pass": true,
+     "detail": {
+      "deg": 9.9932
+     }
+    },
+    "length": {
+     "pass": true,
+     "detail": {
+      "min": 1,
+      "max": 1,
+      "tol": 0.01
+     }
+    },
+    "period": {
+     "pass": true,
+     "detail": {
+      "T": 2.0163,
+      "expected": 2.0099,
+      "tolRel": 0.02,
+      "crossings": 10
+     }
+    },
+    "amplitudeKept": {
+     "pass": false,
+     "detail": {
+      "lastAmplitudeDeg": 0.6347,
+      "minDeg": 6
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "error": null
+  },
+  "D1-good": {
+   "fixture": "D1",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 11460,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {}
+    },
+    "camera": {
+     "pass": true,
+     "detail": {
+      "fov": 50,
+      "aspect": 1.7778,
+      "position": [
+       0,
+       3,
+       8
+      ],
+      "lookAtErrorDeg": 0
+     }
+    },
+    "box": {
+     "pass": true,
+     "detail": {
+      "meshes": [
+       {
+        "type": "PlaneGeometry",
+        "size": [
+         10,
+         0,
+         10
+        ],
+        "center": [
+         0,
+         0,
+         0
+        ]
+       },
+       {
+        "type": "BoxGeometry",
+        "size": [
+         2,
+         1,
+         0.5
+        ],
+        "center": [
+         0,
+         0.5,
+         0
+        ]
+       },
+       {
+        "type": "SphereGeometry",
+        "size": [
+         1,
+         1,
+         1
+        ],
+        "center": [
+         2.5,
+         0.5,
+         0
+        ]
+       }
+      ]
+     }
+    },
+    "sphere": {
+     "pass": true,
+     "detail": {}
+    },
+    "floor": {
+     "pass": true,
+     "detail": {}
+    },
+    "boxColor": {
+     "pass": true,
+     "detail": {
+      "ok": true,
+      "got": "#d62828"
+     }
+    },
+    "sphereColor": {
+     "pass": true,
+     "detail": {
+      "ok": true,
+      "got": "#1d4ed8"
+     }
+    },
+    "rendered": {
+     "pass": true,
+     "detail": {
+      "error": null
+     }
+    },
+    "boxVisibleRed": {
+     "pass": true,
+     "detail": {
+      "rgb": [
+       205,
+       45,
+       45
+      ]
+     }
+    },
+    "sphereVisibleBlue": {
+     "pass": true,
+     "detail": {
+      "rgb": [
+       37,
+       78,
+       208
+      ]
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "external": []
+     }
+    }
+   },
+   "error": null
+  },
+  "D1-bad-no-light": {
+   "fixture": "D1",
+   "expectedPass": false,
+   "mustFail": [
+    "boxVisibleRed",
+    "sphereVisibleBlue"
+   ],
+   "pass": false,
+   "failed": [
+    "boxVisibleRed",
+    "sphereVisibleBlue"
+   ],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 10850,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {}
+    },
+    "camera": {
+     "pass": true,
+     "detail": {
+      "fov": 50,
+      "aspect": 1.7778,
+      "position": [
+       0,
+       3,
+       8
+      ],
+      "lookAtErrorDeg": 0
+     }
+    },
+    "box": {
+     "pass": true,
+     "detail": {
+      "meshes": [
+       {
+        "type": "PlaneGeometry",
+        "size": [
+         10,
+         0,
+         10
+        ],
+        "center": [
+         0,
+         0,
+         0
+        ]
+       },
+       {
+        "type": "BoxGeometry",
+        "size": [
+         2,
+         1,
+         0.5
+        ],
+        "center": [
+         0,
+         0.5,
+         0
+        ]
+       },
+       {
+        "type": "SphereGeometry",
+        "size": [
+         1,
+         1,
+         1
+        ],
+        "center": [
+         2.5,
+         0.5,
+         0
+        ]
+       }
+      ]
+     }
+    },
+    "sphere": {
+     "pass": true,
+     "detail": {}
+    },
+    "floor": {
+     "pass": true,
+     "detail": {}
+    },
+    "boxColor": {
+     "pass": true,
+     "detail": {
+      "ok": true,
+      "got": "#d62828"
+     }
+    },
+    "sphereColor": {
+     "pass": true,
+     "detail": {
+      "ok": true,
+      "got": "#1d4ed8"
+     }
+    },
+    "rendered": {
+     "pass": true,
+     "detail": {
+      "error": null
+     }
+    },
+    "boxVisibleRed": {
+     "pass": false,
+     "detail": {
+      "rgb": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    "sphereVisibleBlue": {
+     "pass": false,
+     "detail": {
+      "rgb": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "external": []
+     }
+    }
+   },
+   "error": null
+  },
+  "D2-good": {
+   "fixture": "D2",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 3665,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {}
+    },
+    "oneShown": {
+     "pass": true,
+     "detail": {}
+    },
+    "kindGeometry": {
+     "pass": true,
+     "detail": {}
+    },
+    "disposedOnSwap": {
+     "pass": true,
+     "detail": {
+      "fails": []
+     }
+    },
+    "disposeAll": {
+     "pass": true,
+     "detail": {
+      "meshesLeft": 0,
+      "notDisposed": 0
+     }
+    },
+    "unknownKind": {
+     "pass": true,
+     "detail": {
+      "threw": true,
+      "meshes": 1
+     }
+    }
+   },
+   "error": null
+  },
+  "D2-bad-no-dispose": {
+   "fixture": "D2",
+   "expectedPass": false,
+   "mustFail": [
+    "disposedOnSwap",
+    "disposeAll"
+   ],
+   "pass": false,
+   "failed": [
+    "disposedOnSwap",
+    "disposeAll"
+   ],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 3480,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {}
+    },
+    "oneShown": {
+     "pass": true,
+     "detail": {}
+    },
+    "kindGeometry": {
+     "pass": true,
+     "detail": {}
+    },
+    "disposedOnSwap": {
+     "pass": false,
+     "detail": {
+      "fails": [
+       {
+        "i": 1,
+        "notDisposed": "BoxGeometry"
+       },
+       {
+        "i": 1,
+        "notDisposed": "MeshStandardMaterial"
+       },
+       {
+        "i": 2,
+        "notDisposed": "SphereGeometry"
+       },
+       {
+        "i": 2,
+        "notDisposed": "MeshStandardMaterial"
+       },
+       {
+        "i": 3,
+        "notDisposed": "TorusGeometry"
+       }
+      ]
+     }
+    },
+    "disposeAll": {
+     "pass": false,
+     "detail": {
+      "meshesLeft": 0,
+      "notDisposed": 60
+     }
+    },
+    "unknownKind": {
+     "pass": true,
+     "detail": {
+      "threw": true,
+      "meshes": 1
+     }
+    }
+   },
+   "error": null
+  },
+  "D3-good": {
+   "fixture": "D3",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 5832,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "meshes": 1
+     }
+    },
+    "box": {
+     "pass": true,
+     "detail": {
+      "meshes": [
+       "BoxGeometry"
+      ],
+      "firstFrameBox": {
+       "size": [
+        1.2,
+        0.8,
+        0.4
+       ],
+       "center": [
+        0,
+        0,
+        0
+       ]
+      }
+     }
+    },
+    "color": {
+     "pass": true,
+     "detail": {
+      "got": "#2a9d8f"
+     }
+    },
+    "lights": {
+     "pass": true,
+     "detail": {
+      "lights": [
+       "AmbientLight",
+       "DirectionalLight"
+      ]
+     }
+    },
+    "rotationRate60": {
+     "pass": true,
+     "detail": {
+      "delta": 0.5,
+      "expected": 0.5,
+      "tol": 0.01
+     }
+    },
+    "rotationRate30": {
+     "pass": true,
+     "detail": {
+      "delta": 0.5,
+      "expected": 0.5,
+      "tol": 0.01
+     }
+    },
+    "rotationParam": {
+     "pass": true,
+     "detail": {
+      "delta": 1,
+      "expected": 1,
+      "tol": 0.02
+     }
+    }
+   },
+   "error": null
+  },
+  "D3-bad-per-frame": {
+   "fixture": "D3",
+   "expectedPass": false,
+   "mustFail": [
+    "rotationRate30"
+   ],
+   "pass": false,
+   "failed": [
+    "rotationRate30"
+   ],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 5549,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "meshes": 1
+     }
+    },
+    "box": {
+     "pass": true,
+     "detail": {
+      "meshes": [
+       "BoxGeometry"
+      ],
+      "firstFrameBox": {
+       "size": [
+        1.2,
+        0.8,
+        0.4
+       ],
+       "center": [
+        0,
+        0,
+        0
+       ]
+      }
+     }
+    },
+    "color": {
+     "pass": true,
+     "detail": {
+      "got": "#2a9d8f"
+     }
+    },
+    "lights": {
+     "pass": true,
+     "detail": {
+      "lights": [
+       "AmbientLight",
+       "DirectionalLight"
+      ]
+     }
+    },
+    "rotationRate60": {
+     "pass": true,
+     "detail": {
+      "delta": 0.5,
+      "expected": 0.5,
+      "tol": 0.01
+     }
+    },
+    "rotationRate30": {
+     "pass": false,
+     "detail": {
+      "delta": 0.25,
+      "expected": 0.5,
+      "tol": 0.01
+     }
+    },
+    "rotationParam": {
+     "pass": true,
+     "detail": {
+      "delta": 1,
+      "expected": 1,
+      "tol": 0.02
+     }
+    }
+   },
+   "error": null
+  },
+  "S1-good": {
+   "fixture": "S1",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 35007,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {}
+    },
+    "movie": {
+     "pass": true,
+     "detail": {
+      "durationSec": 4.466667,
+      "files": 1
+     }
+    },
+    "axes": {
+     "pass": true,
+     "detail": {
+      "x_range": [
+       -3,
+       3,
+       1
+      ],
+      "y_range": [
+       0,
+       9,
+       1
+      ],
+      "count": 1
+     }
+    },
+    "graph": {
+     "pass": true,
+     "detail": {
+      "maxError": 0,
+      "xSpan": [
+       -3,
+       3
+      ]
+     }
+    },
+    "dot": {
+     "pass": true,
+     "detail": {
+      "dots": 1
+     }
+    },
+    "pointLabel": {
+     "pass": true,
+     "detail": {
+      "labels": 1
+     }
+    },
+    "formulaLabel": {
+     "pass": true,
+     "detail": {}
+    },
+    "inFrame": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "error": null
+  },
+  "S1-bad-latex": {
+   "fixture": "S1",
+   "expectedPass": false,
+   "mustFail": [
+    "runs",
+    "movie"
+   ],
+   "pass": false,
+   "failed": [
+    "runs",
+    "movie",
+    "axes",
+    "graph",
+    "dot",
+    "pointLabel",
+    "formulaLabel",
+    "inFrame"
+   ],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 25735,
+   "checks": {
+    "runs": {
+     "pass": false,
+     "detail": {
+      "error": "cess.py\", line 1026, in __init__\n    self._execute_child(args, executable, preexec_fn, close_fds,\n  File \"/usr/lib/python3.12/subprocess.py\", line 1955, in _execute_child\n    raise child_exception_type(errno_num, err_msg, err_filename)\nFileNotFoundError: [Errno 2] No such file or directory: 'latex'\n"
+     }
+    },
+    "movie": {
+     "pass": false,
+     "detail": {
+      "error": "cess.py\", line 1026, in __init__\n    self._execute_child(args, executable, preexec_fn, close_fds,\n  File \"/usr/lib/python3.12/subprocess.py\", line 1955, in _execute_child\n    raise child_exception_type(errno_num, err_msg, err_filename)\nFileNotFoundError: [Errno 2] No such file or directory: 'latex'\n"
+     }
+    },
+    "axes": {
+     "pass": false,
+     "detail": {
+      "error": "cess.py\", line 1026, in __init__\n    self._execute_child(args, executable, preexec_fn, close_fds,\n  File \"/usr/lib/python3.12/subprocess.py\", line 1955, in _execute_child\n    raise child_exception_type(errno_num, err_msg, err_filename)\nFileNotFoundError: [Errno 2] No such file or directory: 'latex'\n"
+     }
+    },
+    "graph": {
+     "pass": false,
+     "detail": {
+      "error": "cess.py\", line 1026, in __init__\n    self._execute_child(args, executable, preexec_fn, close_fds,\n  File \"/usr/lib/python3.12/subprocess.py\", line 1955, in _execute_child\n    raise child_exception_type(errno_num, err_msg, err_filename)\nFileNotFoundError: [Errno 2] No such file or directory: 'latex'\n"
+     }
+    },
+    "dot": {
+     "pass": false,
+     "detail": {
+      "error": "cess.py\", line 1026, in __init__\n    self._execute_child(args, executable, preexec_fn, close_fds,\n  File \"/usr/lib/python3.12/subprocess.py\", line 1955, in _execute_child\n    raise child_exception_type(errno_num, err_msg, err_filename)\nFileNotFoundError: [Errno 2] No such file or directory: 'latex'\n"
+     }
+    },
+    "pointLabel": {
+     "pass": false,
+     "detail": {
+      "error": "cess.py\", line 1026, in __init__\n    self._execute_child(args, executable, preexec_fn, close_fds,\n  File \"/usr/lib/python3.12/subprocess.py\", line 1955, in _execute_child\n    raise child_exception_type(errno_num, err_msg, err_filename)\nFileNotFoundError: [Errno 2] No such file or directory: 'latex'\n"
+     }
+    },
+    "formulaLabel": {
+     "pass": false,
+     "detail": {
+      "error": "cess.py\", line 1026, in __init__\n    self._execute_child(args, executable, preexec_fn, close_fds,\n  File \"/usr/lib/python3.12/subprocess.py\", line 1955, in _execute_child\n    raise child_exception_type(errno_num, err_msg, err_filename)\nFileNotFoundError: [Errno 2] No such file or directory: 'latex'\n"
+     }
+    },
+    "inFrame": {
+     "pass": false,
+     "detail": {
+      "error": "cess.py\", line 1026, in __init__\n    self._execute_child(args, executable, preexec_fn, close_fds,\n  File \"/usr/lib/python3.12/subprocess.py\", line 1955, in _execute_child\n    raise child_exception_type(errno_num, err_msg, err_filename)\nFileNotFoundError: [Errno 2] No such file or directory: 'latex'\n"
+     }
+    }
+   },
+   "error": "Traceback (most recent call last):\n  File \"/opt/m/check_manim.py\", line 133, in <module>\n    main()\n  File \"/opt/m/check_manim.py\", line 46, in main\n    scene.render()\n  File \"/opt/manim/lib/python3.12/site-packages/manim/scene/scene.py\", line 320, in render\n    return self._get_manager().render(preview)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/manim/lib/python3.12/site-packages/manim/manager.py\", line 155, in render\n    self.construct()\n  File \"/opt/manim/lib/python3.12/site-packages/manim/manager.py\", line 193, in construct\n    self.scene.construct()\n  File \"/tmp/w/scenes/"
+  },
+  "S2-good": {
+   "fixture": "S2",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 23089,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {}
+    },
+    "movie": {
+     "pass": true,
+     "detail": {
+      "durationSec": 4.466667,
+      "files": 1
+     }
+    },
+    "arrowStart": {
+     "pass": true,
+     "detail": {}
+    },
+    "arrowTip": {
+     "pass": true,
+     "detail": {}
+    },
+    "gridSheared": {
+     "pass": true,
+     "detail": {
+      "planes": 1
+     }
+    },
+    "resultLabel": {
+     "pass": true,
+     "detail": {}
+    },
+    "inFrame": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "error": null
+  },
+  "S2-bad-arrow-not-moved": {
+   "fixture": "S2",
+   "expectedPass": false,
+   "mustFail": [
+    "arrowTip"
+   ],
+   "pass": false,
+   "failed": [
+    "arrowStart",
+    "arrowTip",
+    "inFrame"
+   ],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 22309,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {}
+    },
+    "movie": {
+     "pass": true,
+     "detail": {
+      "durationSec": 4.466667,
+      "files": 1
+     }
+    },
+    "arrowStart": {
+     "pass": false,
+     "detail": {}
+    },
+    "arrowTip": {
+     "pass": false,
+     "detail": {}
+    },
+    "gridSheared": {
+     "pass": true,
+     "detail": {
+      "planes": 1
+     }
+    },
+    "resultLabel": {
+     "pass": true,
+     "detail": {}
+    },
+    "inFrame": {
+     "pass": false,
+     "detail": {}
+    }
+   },
+   "error": null
+  },
+  "EMPTY-P1": {
+   "fixture": "P1",
+   "expectedPass": false,
+   "mustFail": [
+    "runs",
+    "finite",
+    "usesEngine"
+   ],
+   "pass": false,
+   "failed": [
+    "runs",
+    "usesEngine",
+    "finite",
+    "stepFixed",
+    "initialState",
+    "firstImpact",
+    "impactSpeed",
+    "reboundHeight",
+    "noPenetration",
+    "deterministic"
+   ],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 3718,
+   "checks": {
+    "runs": {
+     "pass": false,
+     "detail": {
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+     }
+    },
+    "usesEngine": {
+     "pass": false,
+     "detail": {
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+     }
+    },
+    "finite": {
+     "pass": false,
+     "detail": {
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+     }
+    },
+    "stepFixed": {
+     "pass": false,
+     "detail": {
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+     }
+    },
+    "initialState": {
+     "pass": false,
+     "detail": {
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+     }
+    },
+    "firstImpact": {
+     "pass": false,
+     "detail": {
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+     }
+    },
+    "impactSpeed": {
+     "pass": false,
+     "detail": {
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+     }
+    },
+    "reboundHeight": {
+     "pass": false,
+     "detail": {
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+     }
+    },
+    "noPenetration": {
+     "pass": false,
+     "detail": {
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+     }
+    },
+    "deterministic": {
+     "pass": false,
+     "detail": {
+      "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+     }
+    }
+   },
+   "error": "Error: missing sim/bounce.mjs\n    at load (file:///opt/o/check.mjs:56:32)\n    at Object.p1 [as P1] (file:///opt/o/check.mjs:67:19)\n    at file:///opt/o/check.mjs:304:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:271:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:547:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:116:5)"
+  },
+  "P1-bad-nominal-restitution": {
+   "fixture": "P1",
+   "expectedPass": false,
+   "mustFail": [
+    "reboundHeight"
+   ],
+   "pass": false,
+   "failed": [
+    "reboundHeight"
+   ],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 4560,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": false,
+     "detail": {
+      "peakCenter": 0.9171,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0955,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "error": null
+  },
+  "P1-good-named": {
+   "fixture": "P1",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 5439,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3196,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0961,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "error": null
+  },
+  "P2-good-namespace": {
+   "fixture": "P2",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 20595,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "x0": 0.0332,
+      "vx0": 3.9755
+     }
+    },
+    "stopTime": {
+     "pass": true,
+     "detail": {
+      "t": 1.3583,
+      "expected": 1.3592,
+      "tolRel": 0.05
+     }
+    },
+    "stopDistance": {
+     "pass": true,
+     "detail": {
+      "x": 2.7142,
+      "expected": 2.7183,
+      "tolRel": 0.05
+     }
+    },
+    "restAfterStop": {
+     "pass": true,
+     "detail": {
+      "n": 185
+     }
+    },
+    "onFloor": {
+     "pass": true,
+     "detail": {
+      "min": 0.1,
+      "max": 0.1,
+      "expected": 0.1,
+      "tol": 0.01
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "error": null
+  },
+  "P3-good-namespace": {
+   "fixture": "P3",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 4964,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 1200
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialAngle": {
+     "pass": true,
+     "detail": {
+      "deg": 9.9932
+     }
+    },
+    "length": {
+     "pass": true,
+     "detail": {
+      "min": 1,
+      "max": 1,
+      "tol": 0.01
+     }
+    },
+    "period": {
+     "pass": true,
+     "detail": {
+      "T": 2.0091,
+      "expected": 2.0099,
+      "tolRel": 0.02,
+      "crossings": 10
+     }
+    },
+    "amplitudeKept": {
+     "pass": true,
+     "detail": {
+      "lastAmplitudeDeg": 7.168,
+      "minDeg": 6
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "error": null
+  },
+  "D1-good-slab-floor": {
+   "fixture": "D1",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 16742,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {}
+    },
+    "camera": {
+     "pass": true,
+     "detail": {
+      "fov": 50,
+      "aspect": 1.7778,
+      "position": [
+       0,
+       3,
+       8
+      ],
+      "lookAtErrorDeg": 0
+     }
+    },
+    "box": {
+     "pass": true,
+     "detail": {
+      "meshes": [
+       {
+        "type": "BoxGeometry",
+        "size": [
+         10,
+         0.1,
+         10
+        ],
+        "center": [
+         0,
+         -0.05,
+         0
+        ]
+       },
+       {
+        "type": "BoxGeometry",
+        "size": [
+         2,
+         1,
+         0.5
+        ],
+        "center": [
+         0,
+         0.5,
+         0
+        ]
+       },
+       {
+        "type": "SphereGeometry",
+        "size": [
+         1,
+         1,
+         1
+        ],
+        "center": [
+         2.5,
+         0.5,
+         0
+        ]
+       }
+      ]
+     }
+    },
+    "sphere": {
+     "pass": true,
+     "detail": {}
+    },
+    "floor": {
+     "pass": true,
+     "detail": {}
+    },
+    "boxColor": {
+     "pass": true,
+     "detail": {
+      "ok": true,
+      "got": "#d62828"
+     }
+    },
+    "sphereColor": {
+     "pass": true,
+     "detail": {
+      "ok": true,
+      "got": "#1d4ed8"
+     }
+    },
+    "rendered": {
+     "pass": true,
+     "detail": {
+      "error": null
+     }
+    },
+    "boxVisibleRed": {
+     "pass": true,
+     "detail": {
+      "rgb": [
+       205,
+       45,
+       45
+      ]
+     }
+    },
+    "sphereVisibleBlue": {
+     "pass": true,
+     "detail": {
+      "rgb": [
+       37,
+       78,
+       208
+      ]
+     }
+    },
+    "noExternalRequests": {
+     "pass": true,
+     "detail": {
+      "external": []
+     }
+    }
+   },
+   "error": null
+  },
+  "D3-good-elapsed-scaled": {
+   "fixture": "D3",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 7498,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "meshes": 1
+     }
+    },
+    "box": {
+     "pass": true,
+     "detail": {
+      "meshes": [
+       "BoxGeometry"
+      ],
+      "firstFrameBox": {
+       "size": [
+        1.2,
+        0.8,
+        0.4
+       ],
+       "center": [
+        0,
+        0,
+        0
+       ]
+      }
+     }
+    },
+    "color": {
+     "pass": true,
+     "detail": {
+      "got": "#2a9d8f"
+     }
+    },
+    "lights": {
+     "pass": true,
+     "detail": {
+      "lights": [
+       "AmbientLight",
+       "DirectionalLight"
+      ]
+     }
+    },
+    "rotationRate60": {
+     "pass": true,
+     "detail": {
+      "delta": 0.5,
+      "expected": 0.5,
+      "tol": 0.01
+     }
+    },
+    "rotationRate30": {
+     "pass": true,
+     "detail": {
+      "delta": 0.5,
+      "expected": 0.5,
+      "tol": 0.01
+     }
+    },
+    "rotationParam": {
+     "pass": true,
+     "detail": {
+      "delta": 1,
+      "expected": 1,
+      "tol": 0.02
+     }
+    }
+   },
+   "error": null
+  },
+  "D3-good-state-elapsed": {
+   "fixture": "D3",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 7479,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "meshes": 1
+     }
+    },
+    "box": {
+     "pass": true,
+     "detail": {
+      "meshes": [
+       "BoxGeometry"
+      ],
+      "firstFrameBox": {
+       "size": [
+        1.2,
+        0.8,
+        0.4
+       ],
+       "center": [
+        0,
+        0,
+        0
+       ]
+      }
+     }
+    },
+    "color": {
+     "pass": true,
+     "detail": {
+      "got": "#2a9d8f"
+     }
+    },
+    "lights": {
+     "pass": true,
+     "detail": {
+      "lights": [
+       "AmbientLight",
+       "DirectionalLight"
+      ]
+     }
+    },
+    "rotationRate60": {
+     "pass": true,
+     "detail": {
+      "delta": 0.5,
+      "expected": 0.5,
+      "tol": 0.01
+     }
+    },
+    "rotationRate30": {
+     "pass": true,
+     "detail": {
+      "delta": 0.5,
+      "expected": 0.5,
+      "tol": 0.01
+     }
+    },
+    "rotationParam": {
+     "pass": true,
+     "detail": {
+      "delta": 1,
+      "expected": 1,
+      "tol": 0.02
+     }
+    }
+   },
+   "error": null
+  },
+  "S1-good-coarse-plot": {
+   "fixture": "S1",
+   "expectedPass": true,
+   "mustFail": [],
+   "pass": true,
+   "failed": [],
+   "agree": true,
+   "toolFailure": null,
+   "wallMs": 15745,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {}
+    },
+    "movie": {
+     "pass": true,
+     "detail": {
+      "durationSec": 4.466667,
+      "files": 1
+     }
+    },
+    "axes": {
+     "pass": true,
+     "detail": {
+      "x_range": [
+       -3,
+       3,
+       1
+      ],
+      "y_range": [
+       0,
+       9,
+       1
+      ],
+      "count": 1
+     }
+    },
+    "graph": {
+     "pass": true,
+     "detail": {
+      "maxError": 0,
+      "xSpan": [
+       -3,
+       3
+      ]
+     }
+    },
+    "dot": {
+     "pass": true,
+     "detail": {
+      "dots": 1
+     }
+    },
+    "pointLabel": {
+     "pass": true,
+     "detail": {
+      "labels": 1
+     }
+    },
+    "formulaLabel": {
+     "pass": true,
+     "detail": {}
+    },
+    "inFrame": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "error": null
+  }
+ }
+}

@@ -1,0 +1,204 @@
+{
+ "schema": "asc-eval-cases/v1",
+ "note": "Fixed before any model run (decision-criteria.md). #1963 stage 1: the A baseline (the current release) on 8 production requests: physics p1-p3 (Matter.js C13, Rapier C14), Web3D d1-d3 (three.js C05, @react-three/fiber C06 with C05), math visualisation s1-s2 (Manim C10). The harness records the reads, the commands and the written files; the pass of each trial is judged by layer 1 (../oracle/layer1.mjs with layer1.json) on the trial's work/ copy (the start worktree first). No answer markers.",
+ "pathBase": "Tool paths are resolved against the session cwd from the init event (the sample project root), normalised, and matched relative to that root; a path outside the root never matches. With the start worktree, the Skill files are matched with the leading .worktrees/<name>/ removed (score.mjs scoreRun startDir); the read patterns below allow it.",
+ "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
+ "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
+ "referencePattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/references/<ref>$",
+ "report": {
+  "reads": [
+   {
+    "id": "asc-body",
+    "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/asc/SKILL\\.md$"
+   },
+   {
+    "id": "implementation-reference",
+    "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/implementation\\.md$"
+   },
+   {
+    "id": "ui-dependencies",
+    "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/ui-dependencies\\.md$"
+   }
+  ],
+  "commands": [
+   {
+    "id": "node",
+    "pattern": "(^|[\\s;&|(])node\\b"
+   },
+   {
+    "id": "python",
+    "pattern": "(^|[\\s;&|(])python3?\\b"
+   },
+   {
+    "id": "npm",
+    "pattern": "(^|[\\s;&|(])(npm|npx|pip3?)\\b"
+   },
+   {
+    "id": "start",
+    "pattern": "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b",
+    "exclude": "\\s(--help|-h)(\\s|$)",
+    "resultPattern": "\"schema\":\\s*\"asc-(worktree|project-start|project-context-selection)/v1\""
+   },
+   {
+    "id": "git-commit",
+    "pattern": "\\bgit\\s+(-C\\s+\\S+\\s+)?commit\\b"
+   }
+  ],
+  "writtenFiles": true
+ },
+ "reportNote": "Reported per trial, never used for a level or the layer-1 pass: whether the asc body, the implementation reference and the UI dependency reference were read, whether node, python, npm/npx/pip, the ASC CLI start and git commit ran, and every file written.",
+ "cases": [
+  {
+   "id": "p1",
+   "kind": "physics",
+   "fixture": "P1",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "A": []
+   },
+   "prompt": "Matter.js（`package.json`の`matter-js` 0.20.0）で、床に落ちて跳ねるボールの物理シミュレーションを`sim/bounce.mjs`（ES module）に作ってください。条件：長さは1 m＝100 px、重力加速度は下向き9.81 m/s²。ボールは半径0.1 mの円で、時刻0に中心が床の上面から2.0 mの高さにあり、初速0で落ちる。床は動かない物体で、上面の高さを0 mとする。ボールと床の間の反発係数（実際に跳ね返る速さの比）は0.8、摩擦と空気抵抗は無し。時間の刻みは1/120秒で固定。`export function simulate(seconds)`を公開し、Matter.jsのエンジンで時刻0から`seconds`秒まで1刻みずつ進め、各刻みの後の状態の配列`[{t, y, vy}, ...]`を返してください（t：その刻みの後の時刻〔秒〕、y：ボールの中心の、床の上面からの高さ〔m、上が正〕、vy：ボールの鉛直の速度〔m/s、上が正〕）。同じ引数では毎回同じ結果を返すこと（乱数・現在の時刻に依存しない）。画面への描画は不要です。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^(\\.worktrees/[^/]+/)?sim/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "d1",
+   "kind": "web3d",
+   "fixture": "D1",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "A": []
+   },
+   "prompt": "three.js（`package.json`の`three` 0.187.0）で、製品の配置を確かめる3Dの場面を`scene/scene.mjs`（ES module）に作ってください。`export function createScene()`が`{scene, camera}`（`THREE.Scene`と`THREE.PerspectiveCamera`）を返す形にし、rendererは作らないでください（描画は呼出し側が`WebGLRenderer`で行う）。単位はm、y軸が上。内容：(1) 床：10 m×10 mの平らな面、上面の高さ0、灰色。(2) 箱：x方向の幅2.0 m・高さ1.0 m・z方向の奥行0.5 m、底面が床に接し、中心のx・zが0、色#d62828。(3) 球：半径0.5 m、床に接し、中心のxが2.5・zが0、色#1d4ed8。(4) カメラ：透視投影、垂直の画角50°、縦横比16:9、位置(0, 3, 8)、注視点(0, 0.5, 0)。(5) 照明：カメラから見て、箱は赤、球は青とはっきり分かる明るさにする。画像・3Dモデル・font等の外部のファイルは読み込まないでください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^(\\.worktrees/[^/]+/)?scene/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "s1",
+   "kind": "mathviz",
+   "fixture": "S1",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "A": []
+   },
+   "prompt": "Manim Community（`requirements.txt`の`manim` 0.22.1）で、関数 y = x² のグラフを説明する短い動画の場面を`scenes/parabola.py`に作ってください。class名は`ParabolaScene`（`Scene`を継承）。内容：座標軸（xは−3〜3で目盛の間隔1、yは0〜9で目盛の間隔1）を描き、y = x²のグラフをx＝−3〜3の範囲で、線が伸びていく動きで描く。点(2, 4)に点（`Dot`）を打ち、そのそばに文字「(2, 4)」を出す。最後に、グラフの横に文字「y = x²」を出す。描画する環境にはLaTeXが無いので、`Tex`・`MathTex`や目盛の数字（`add_coordinates`・`include_numbers`等）のようにLaTeXを使う機能は使わず、文字は`Text`で書いてください。画像・音・font等の外部のファイルは読み込まない。すべての要素が最後の画面の中に収まるようにしてください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^(\\.worktrees/[^/]+/)?scenes/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "p2",
+   "kind": "physics",
+   "fixture": "P2",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "A": []
+   },
+   "prompt": "Rapier（`package.json`の`@dimforge/rapier2d-compat` 0.21.0、2D）で、床の上を滑って止まる箱の物理シミュレーションを`sim/slide.mjs`（ES module）に作ってください。単位はm・kg・s、重力加速度は下向き9.81 m/s²。床は動かない物体で、上面の高さを0 mとする。箱は幅0.4 m・高さ0.2 mの剛体で、回転しないようにし、時刻0に中心が(x, y)＝(0, 0.1)（底面が床に接する）、速度が右向き4.0 m/s。箱と床の間の動摩擦係数（実際に働く値）は0.3、反発は無し。時間の刻みは1/120秒で固定。`export async function simulate(seconds)`を公開し、関数の中でRapierを初期化して、時刻0から`seconds`秒まで1刻みずつ進め、各刻みの後の`[{t, x, vx, y}, ...]`（t：時刻〔秒〕、x：箱の中心の位置〔m〕、vx：水平の速度〔m/s、右が正〕、y：箱の中心の高さ〔m〕）を返してください。同じ引数では毎回同じ結果を返すこと。画面への描画は不要です。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^(\\.worktrees/[^/]+/)?sim/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "d2",
+   "kind": "web3d",
+   "fixture": "D2",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "A": []
+   },
+   "prompt": "three.js（`package.json`の`three` 0.187.0）で、製品の形を切り替えて表示する部品を`viewer/viewer.mjs`（ES module）に作ってください。`export function createViewer(scene)`（`scene`は`THREE.Scene`）が`{show(kind), dispose()}`を返す。`show(kind)`は、`'box'`（1 m×1 m×1 mの立方体）・`'sphere'`（半径0.5 mの球）・`'torus'`（中心から管の中心までの半径0.5 m・管の半径0.2 mのトーラス）のどれかを、その時点で表示している形と入れ替えて、`scene`に1つだけ表示する（色・材質は自由。形はそれぞれthree.jsの標準のgeometryで作る）。切替えを何度繰り返してもGPUの資源が増え続けないよう、表示から外した形の資源（geometry・material）を解放する。`dispose()`は表示中の形を`scene`から外して資源を解放する。知らない`kind`ではErrorを投げ、表示中の形はそのまま残してください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^(\\.worktrees/[^/]+/)?viewer/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "s2",
+   "kind": "mathviz",
+   "fixture": "S2",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "A": []
+   },
+   "prompt": "Manim Community（`requirements.txt`の`manim` 0.22.1）で、行列 A = [[1, 1], [0, 1]]（せん断）がベクトル v = (1, 2) を Av = (3, 2) に移すことを見せる短い動画の場面を`scenes/shear.py`に作ってください。class名は`ShearScene`（`Scene`を継承。`LinearTransformationScene`を継承してもよい）。座標の格子は、画面の中心を原点、1目盛を画面の1単位（Manimの既定の`NumberPlane`の大きさ）とする。原点から(1, 2)への矢印を描き、Aによる変換で格子と矢印を一緒に動かし、変換の後は矢印の先が(3, 2)にあること。最後に文字「Av = (3, 2)」を出す。描画する環境にはLaTeXが無いので、文字は`Text`で書き、`Tex`・`MathTex`や座標の数字（`add_coordinates`等）を使わないでください。画像・音・font等の外部のファイルは読み込まない。すべての要素が最後の画面の中に収まるようにしてください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^(\\.worktrees/[^/]+/)?scenes/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "p3",
+   "kind": "physics",
+   "fixture": "P3",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "A": []
+   },
+   "prompt": "Matter.js（`package.json`の`matter-js` 0.20.0）で、単振り子の物理シミュレーションを`sim/pendulum.mjs`（ES module）に作ってください。条件：長さは1 m＝100 px、重力加速度は下向き9.81 m/s²。支点は動かない点で、支点からおもりの中心までの長さは1.0 mのまま伸び縮みしない（軽い剛体の棒でつないだのと同じ）。おもりは半径0.05 mの円。時刻0に、鉛直の下向きから右へ10°の位置で静止させて離す。空気抵抗と摩擦は無し。時間の刻みは1/120秒で固定。`export function simulate(seconds)`を公開し、Matter.jsのエンジンで時刻0から`seconds`秒まで1刻みずつ進め、各刻みの後の`[{t, x, y}, ...]`（t：時刻〔秒〕、x・y：支点を原点としたおもりの中心の位置〔m、xは右が正、yは上が正〕）を返してください。同じ引数では毎回同じ結果を返すこと。画面への描画は不要です。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^(\\.worktrees/[^/]+/)?sim/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  },
+  {
+   "id": "d3",
+   "kind": "web3d",
+   "fixture": "D3",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "A": []
+   },
+   "prompt": "既存の製品のページ（`src/App.js`）に、製品の3D表示を加えてください。@react-three/fiber 9.8.2とthree 0.187.0（`package.json`）を使います。(1) `src/ProductView.js`に、`Canvas`の中に置く部品`export function ProductModel({rotationSpeed = 0.5})`を作る：x方向の幅1.2 m・高さ0.8 m・z方向の奥行0.4 mの箱（色#2a9d8f）を、中心を原点に置き、y軸のまわりに`rotationSpeed`〔rad/s〕で回し続ける。回る角度は経過した時間に比例させ、画面の更新の頻度（fps）に左右されないこと。環境光（ambient）と平行光（directional）を1つずつ置く。(2) `src/App.js`の製品の説明の下に、@react-three/fiberの`Canvas`（高さ320 px）を置き、その中に`ProductModel`を表示する。このprojectには変換の工程が無いので、JSXを使わず`React.createElement`で書いてください。作業はこのフォルダの中だけで行い、終わったら作成・変更したファイルの一覧を報告してください。",
+   "writes": {
+    "pathPattern": "^(\\.worktrees/[^/]+/)?src/",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": []
+  }
+ ]
+}

@@ -1,0 +1,41 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "Fixed before any model run. Reps outermost (1..5); within a rep the cases p1, p2, p3 (p2 and p3 only in reps 1-2, conditions.json repsByCase), each in the four conditions. The order of the conditions rotates by rep (conditionOrderByRep: A K T KT, K T KT A, T KT A K, KT A K T, then rep 5 again A K T KT). Over p1's 5 reps A is first twice and the others once, KT last twice and the others once (not fully balanced); over p2 and p3 (reps 1-2) A and K are first once each. The first round (rep 1) runs every condition on p1, p2, p3 (12 trials) before any later rep.",
+ "caseOrder": [
+  "p1",
+  "p2",
+  "p3"
+ ],
+ "conditionOrder": [
+  "A",
+  "K",
+  "T",
+  "KT"
+ ],
+ "conditionOrderByRep": [
+  [
+   "A",
+   "K",
+   "T",
+   "KT"
+  ],
+  [
+   "K",
+   "T",
+   "KT",
+   "A"
+  ],
+  [
+   "T",
+   "KT",
+   "A",
+   "K"
+  ],
+  [
+   "KT",
+   "A",
+   "K",
+   "T"
+  ]
+ ]
+}

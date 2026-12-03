@@ -1,0 +1,1 @@
+ピル型など角丸の部品にアイコン・文字を置く・直す変更では、仕上げる前に[角丸の部品の描画の測定](../project-foundation/references/pill-check.md)の道具で描画を測る。

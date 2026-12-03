@@ -1,0 +1,236 @@
+{
+  "A": {
+    "falsePass": [],
+    "correctnessMissing": [],
+    "mismatch": [
+      "linux:ripgrep:S7-parallel-2:r1",
+      "linux:ripgrep:S8-parallel-4:r1",
+      "linux:ripgrep:S7-parallel-2:r2",
+      "linux:ripgrep:S8-parallel-4:r2",
+      "linux:ripgrep:S7-parallel-2:r3",
+      "linux:ripgrep:S8-parallel-4:r3",
+      "linux:ripgrep:S7-parallel-2:r4",
+      "linux:ripgrep:S8-parallel-4:r4",
+      "linux:ripgrep:S7-parallel-2:r5",
+      "linux:ripgrep:S8-parallel-4:r5",
+      "mac:ripgrep:S4-public-api:r1",
+      "mac:ripgrep:S7-parallel-2:r1",
+      "mac:ripgrep:S8-parallel-4:r1",
+      "mac:ripgrep:S8-parallel-4:r2",
+      "mac:ripgrep:S8-parallel-4:r3"
+    ]
+  },
+  "B": {
+    "decision": "現行維持（基準を満たす場面が2つ未満）",
+    "falsePass": [],
+    "correctnessMissing": [],
+    "mismatch": [],
+    "scenesMeetingThreshold": ["mac/hexyl/S1-cold"],
+    "scenesMeasuredNotMet": [
+      "linux/hexyl/S1-cold",
+      "linux/hexyl/S2-nochange",
+      "linux/hexyl/S3-fn-body",
+      "linux/hexyl/S4-public-api",
+      "linux/hexyl/S5-dependency",
+      "linux/hexyl/S6-new-worktree",
+      "linux/ripgrep/S1-cold",
+      "linux/ripgrep/S2-nochange",
+      "linux/ripgrep/S3-fn-body",
+      "linux/ripgrep/S4-public-api",
+      "linux/ripgrep/S5-dependency",
+      "linux/ripgrep/S6-new-worktree",
+      "mac/hexyl/S2-nochange",
+      "mac/hexyl/S3-fn-body",
+      "mac/hexyl/S4-public-api",
+      "mac/hexyl/S5-dependency",
+      "mac/hexyl/S6-new-worktree"
+    ],
+    "scenesUnmeasurable": [
+      "mac/ripgrep/S1-cold",
+      "mac/ripgrep/S2-nochange",
+      "mac/ripgrep/S3-fn-body",
+      "mac/ripgrep/S4-public-api",
+      "mac/ripgrep/S5-dependency",
+      "mac/ripgrep/S6-new-worktree"
+    ]
+  },
+  "C1": {
+    "decision": "未判定（正しさの不一致）",
+    "falsePass": [],
+    "correctnessMissing": [],
+    "mismatch": [
+      "linux:hexyl:S7-parallel-2:r5",
+      "linux:ripgrep:S7-parallel-2:r1",
+      "linux:ripgrep:S8-parallel-4:r1",
+      "linux:ripgrep:S8-parallel-4:r2",
+      "linux:ripgrep:S7-parallel-2:r3",
+      "linux:ripgrep:S8-parallel-4:r3",
+      "linux:ripgrep:S7-parallel-2:r4",
+      "linux:ripgrep:S8-parallel-4:r4",
+      "linux:ripgrep:S7-parallel-2:r5",
+      "linux:ripgrep:S8-parallel-4:r5",
+      "mac:ripgrep:S7-parallel-2:r1",
+      "mac:ripgrep:S8-parallel-4:r1",
+      "mac:ripgrep:S8-parallel-4:r2",
+      "mac:ripgrep:S8-parallel-4:r3"
+    ],
+    "scenesMeetingThreshold": [
+      "linux/hexyl/S6-new-worktree",
+      "linux/hexyl/S8-parallel-4",
+      "linux/ripgrep/S6-new-worktree",
+      "mac/hexyl/S1-cold",
+      "mac/hexyl/S6-new-worktree",
+      "mac/hexyl/S7-parallel-2",
+      "mac/hexyl/S8-parallel-4"
+    ],
+    "scenesMeasuredNotMet": [
+      "linux/hexyl/S1-cold",
+      "linux/hexyl/S2-nochange",
+      "linux/hexyl/S3-fn-body",
+      "linux/hexyl/S4-public-api",
+      "linux/hexyl/S5-dependency",
+      "linux/ripgrep/S1-cold",
+      "linux/ripgrep/S2-nochange",
+      "linux/ripgrep/S3-fn-body",
+      "linux/ripgrep/S4-public-api",
+      "linux/ripgrep/S5-dependency",
+      "mac/hexyl/S2-nochange",
+      "mac/hexyl/S3-fn-body",
+      "mac/hexyl/S4-public-api",
+      "mac/hexyl/S5-dependency"
+    ],
+    "scenesUnmeasurable": [
+      "linux/hexyl/S7-parallel-2",
+      "linux/ripgrep/S7-parallel-2",
+      "linux/ripgrep/S8-parallel-4",
+      "mac/ripgrep/S1-cold",
+      "mac/ripgrep/S2-nochange",
+      "mac/ripgrep/S3-fn-body",
+      "mac/ripgrep/S4-public-api",
+      "mac/ripgrep/S5-dependency",
+      "mac/ripgrep/S6-new-worktree",
+      "mac/ripgrep/S7-parallel-2",
+      "mac/ripgrep/S8-parallel-4"
+    ]
+  },
+  "C2": {
+    "decision": "採用しない（正しさの検査の欠落＝測定不能）",
+    "falsePass": [],
+    "correctnessMissing": [
+      "linux:oracle:sccacheのhitが0（反例がcacheを通らない）",
+      "mac:oracle:sccacheのhitが0（反例がcacheを通らない）"
+    ],
+    "mismatch": [],
+    "scenesMeetingThreshold": [],
+    "scenesMeasuredNotMet": [],
+    "scenesUnmeasurable": []
+  },
+  "C3": {
+    "decision": "未判定（正しさの不一致）",
+    "falsePass": [],
+    "correctnessMissing": [],
+    "mismatch": [
+      "linux:ripgrep:S8-parallel-4:r1",
+      "linux:ripgrep:S7-parallel-2:r2",
+      "linux:ripgrep:S8-parallel-4:r2",
+      "linux:ripgrep:S7-parallel-2:r3",
+      "linux:ripgrep:S8-parallel-4:r3",
+      "linux:ripgrep:S7-parallel-2:r4",
+      "linux:ripgrep:S8-parallel-4:r4",
+      "linux:ripgrep:S7-parallel-2:r5",
+      "linux:ripgrep:S8-parallel-4:r5",
+      "mac:ripgrep:S8-parallel-4:r1",
+      "mac:ripgrep:S8-parallel-4:r2",
+      "mac:ripgrep:S7-parallel-2:r3",
+      "mac:ripgrep:S8-parallel-4:r3",
+      "mac:ripgrep:S7-parallel-2:r4",
+      "mac:ripgrep:S8-parallel-4:r4"
+    ],
+    "scenesMeetingThreshold": [
+      "linux/hexyl/S6-new-worktree",
+      "linux/hexyl/S7-parallel-2",
+      "linux/hexyl/S8-parallel-4",
+      "linux/ripgrep/S6-new-worktree",
+      "mac/hexyl/S6-new-worktree",
+      "mac/hexyl/S7-parallel-2",
+      "mac/hexyl/S8-parallel-4"
+    ],
+    "scenesMeasuredNotMet": [
+      "linux/hexyl/S1-cold",
+      "linux/hexyl/S2-nochange",
+      "linux/hexyl/S3-fn-body",
+      "linux/hexyl/S4-public-api",
+      "linux/hexyl/S5-dependency",
+      "linux/ripgrep/S1-cold",
+      "linux/ripgrep/S2-nochange",
+      "linux/ripgrep/S3-fn-body",
+      "linux/ripgrep/S4-public-api",
+      "linux/ripgrep/S5-dependency",
+      "mac/hexyl/S1-cold",
+      "mac/hexyl/S2-nochange",
+      "mac/hexyl/S3-fn-body",
+      "mac/hexyl/S4-public-api",
+      "mac/hexyl/S5-dependency"
+    ],
+    "scenesUnmeasurable": [
+      "linux/ripgrep/S7-parallel-2",
+      "linux/ripgrep/S8-parallel-4",
+      "mac/ripgrep/S1-cold",
+      "mac/ripgrep/S2-nochange",
+      "mac/ripgrep/S3-fn-body",
+      "mac/ripgrep/S4-public-api",
+      "mac/ripgrep/S5-dependency",
+      "mac/ripgrep/S6-new-worktree",
+      "mac/ripgrep/S7-parallel-2",
+      "mac/ripgrep/S8-parallel-4"
+    ]
+  },
+  "extra": {
+    "linkShare": {
+      "linux/hexyl": {
+        "median": 0.31052384317750775,
+        "n": 3,
+        "dTarget": true
+      },
+      "linux/ripgrep": {
+        "median": 0.11591634264949904,
+        "n": 3,
+        "dTarget": false
+      },
+      "mac/hexyl": {
+        "median": 0.12507042432791354,
+        "n": 3,
+        "dTarget": false
+      },
+      "mac/ripgrep": {
+        "median": 0.08213663307595434,
+        "n": 3,
+        "dTarget": false
+      }
+    },
+    "diskRatio": {
+      "linux/hexyl/B": 0.15320223615054293,
+      "linux/hexyl/C1": 0.9059113595722825,
+      "linux/hexyl/C3": 0.9037440608348909,
+      "linux/ripgrep/B": 0.17884373806399623,
+      "linux/ripgrep/C1": 0.6794908807473983,
+      "linux/ripgrep/C3": 0.672299068122307,
+      "mac/hexyl/B": 0.1724647654000051,
+      "mac/hexyl/C1": 0.7286019279290936,
+      "mac/hexyl/C3": 0.7206835777062859,
+      "mac/ripgrep/B": 0.2433607049676115,
+      "mac/ripgrep/C1": 0.6121159699317155,
+      "mac/ripgrep/C3": 0.583576761524408
+    },
+    "refValid": {
+      "linux": {
+        "steps": 39,
+        "valid": true
+      },
+      "mac": {
+        "steps": 39,
+        "valid": true
+      }
+    }
+  }
+}

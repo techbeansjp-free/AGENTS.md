@@ -46,7 +46,7 @@ const W = CONDS.toolLevels.W;
 const k = (id) => SPEC.cases.find((c) => c.id === id);
 
 // Tools that are not fixed modules of fixation.mjs (a config pins the sha256 of those it uses, #1890: the text tools).
-const NOT_FIXED = new Set(['dry-run.mjs', 'calibrate.mjs', 'sandbox-check.mjs', 'claude-sandbox-bash.mjs', 'candidate.mjs', 'text-check.mjs', 'pair-judge.mjs', 'blind-pairs.mjs', 'screen-pair-judge.mjs', 'strategy-score.mjs', 'strategy-run.mjs', 'forge-sandbox-check.mjs', 'review-eval.mjs', 'review-score.mjs', 'rescore.mjs', 'baseline-pin.mjs']);
+const NOT_FIXED = new Set(['dry-run.mjs', 'calibrate.mjs', 'sandbox-check.mjs', 'claude-sandbox-bash.mjs', 'candidate.mjs', 'text-check.mjs', 'pair-judge.mjs', 'blind-pairs.mjs', 'screen-pair-judge.mjs', 'strategy-score.mjs', 'strategy-run.mjs', 'forge-sandbox-check.mjs', 'review-eval.mjs', 'review-score.mjs', 'rescore.mjs', 'baseline-pin.mjs', 'measure-relay.mjs', 'measure-relay-page.mjs']);
 
 test('shared harness: no Issue file in the harness directory, Issue files only through config.mjs, FIXED names config and every module', () => {
   const own = fs.readdirSync(H).filter((f) => !f.endsWith('.mjs') && f !== 'README.md' && f !== 'test');
@@ -4811,7 +4811,9 @@ test('#1874 resume: refix --plan-change checks the listed trials against the led
   // recorded in results/fixation.json's planChange). #1891's merge (2026-11-30) adds its pre-measurement correction of
   // probe-check.mjs (#1891 results/fixation.json refix; the probe Write permission suggestion line), also after #1874's
   // measurement. Every other fixed file must still match the first record.
-  const POST_MEASUREMENT = ['harness/make-fixture.mjs', 'harness/probe-check.mjs'];
+  // #1963 stage 2 (2026-12-03) adds cellFixtureOf/cellFixtureProblems to config.mjs (a config without cells[c].fixtures is
+  // unchanged), also after #1874's measurement.
+  const POST_MEASUREMENT = ['harness/config.mjs', 'harness/make-fixture.mjs', 'harness/probe-check.mjs'];
   const now0 = fxm.digests(C1874);
   assert.deepEqual(Object.keys(real0.files).filter((f) => !fxm.PLAN_CHANGE_ALLOWED.includes(f) && real0.files[f] !== now0[f]), POST_MEASUREMENT,
     'the fixed files outside PLAN_CHANGE_ALLOWED that changed after the measurement');

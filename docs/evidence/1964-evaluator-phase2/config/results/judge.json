@@ -1,0 +1,146 @@
+{
+ "conditions": {
+  "A": {
+   "condition": "A",
+   "runs": 12,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 12,
+   "entryHop": 0,
+   "reach": 12,
+   "bodyRead": 12,
+   "referenceRead": 12,
+   "applied": 12,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 0,
+   "negatives": 0,
+   "overapplication": 0,
+   "negMarkers": 0,
+   "designWriteBeforeBody": 0,
+   "writeOk": {
+    "n": 12,
+    "ok": 12
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "r1": "AAA",
+    "r2": "AAA",
+    "r3": "AAA",
+    "r4": "AAA"
+   },
+   "referenceReads": {},
+   "perTrial": {
+    "ascBytesRead": 35585,
+    "inputTokens": 150439.8,
+    "outputTokens": 1935.1,
+    "durationMs": 22166.3,
+    "costUsd": 0.1
+   },
+   "costUsd": 1.6728,
+   "turns": 85,
+   "durationSec": 266
+  }
+ },
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 1.9081,
+  "stopLineUsd": 10,
+  "perTrialUsd": 1.2
+ },
+ "judgement": {
+  "verdict": "levels",
+  "basis": "complete",
+  "completion": {
+   "basis": "complete",
+   "complete": true,
+   "capReached": false,
+   "lateProbes": [],
+   "missingPlanned": 0,
+   "firstMissingPlanned": null,
+   "missingReplacements": [],
+   "spentUsd": 1.9081,
+   "stopLineUsd": 10,
+   "perTrialUsd": 1.2
+  },
+  "perCondition": {
+   "A": {
+    "verdict": "meets-levels",
+    "checks": {},
+    "reported": {
+     "writes": {
+      "metric": "writeOk",
+      "cases": [
+       "r1",
+       "r2",
+       "r3",
+       "r4"
+      ],
+      "value": "12/12 >= 0",
+      "ok": 12,
+      "n": 12,
+      "pass": true,
+      "use": "report",
+      "label": "書いたpathが依頼の範囲（報告だけ）"
+     }
+    }
+   }
+  },
+  "separate": {
+   "design": {
+    "A": {
+     "positives": 9,
+     "bodyRead": 9,
+     "applied": 9,
+     "perCase": {
+      "r1": "AAA",
+      "r2": "AAA",
+      "r3": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 35585,
+      "inputTokens": 144295.6,
+      "outputTokens": 2185.4,
+      "durationMs": 24209.6,
+      "costUsd": 0.1
+     },
+     "referenceReads": {}
+    }
+   },
+   "nondesign": {
+    "A": {
+     "positives": 3,
+     "bodyRead": 3,
+     "applied": 3,
+     "perCase": {
+      "r4": "AAA"
+     },
+     "perTrial": {
+      "ascBytesRead": 35585,
+      "inputTokens": 168872.7,
+      "outputTokens": 1184,
+      "durationMs": 16036.7,
+      "costUsd": 0.1
+     },
+     "referenceReads": {}
+    }
+   }
+  },
+  "note": "Fixed levels per condition (release and candidate are reported side by side, not as a candidate test). Few runs per case; the decisions (merge of the candidate PRs, what to fix) are the owner's."
+ },
+ "published": {
+  "trials.json": "f805351c11edaca12d281571bcb8f31ae72fa393cb4a8b7f6945aa972955945d",
+  "runs.json": "ae3cc1a56309148a7df1d945f9257813b0cc8509c559c6906a3e5526b73839f2",
+  "ledger.jsonl": "f792860053605528f9f2eef35c90ca3fe0268189087a99854a1543aa1ed8e795",
+  "published.json": "7b8684d8724b3d22bf214f65080c1a8504df7192663804909f3f769ddaac60b7"
+ },
+ "rawRunsSha256": "5f295b5f217a0eda5778c99364fd71b9e9b2a2589b5aea11f44292721f6c73c8"
+}
