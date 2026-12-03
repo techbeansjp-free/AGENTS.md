@@ -1,0 +1,255 @@
+/** Static reading of a Bash command for the #2039 C4改 hook: whether it runs the ASC `start` (and its --path values) and
+ * which files it writes as far as the text shows. A quote-aware lexer of the POSIX/Bash subset agents write (quotes,
+ * escapes, $()/``/${} kept inside a word, operators, redirections, here-documents and here-strings, comments); nothing is
+ * run or expanded. Writes: output redirections, tee, sed -i, perl -i, cp/mv/install/ln/touch/truncate/rm/dd of=, patch and
+ * git apply, sh/bash -c strings, and embedded interpreters (python/node/ruby/perl code given inline, by -c/-e or on
+ * stdin) only when the code shows a write API or a write mode. A write whose target is not static gives a null path. */
+
+const OPS=['&&','||',';;','|&','>>','>|','&>>','&>','<<<','<<-','<<','<>','>&','<&','|',';','&','(',')','<','>'];
+const REDIR=new Set(['>>','>|','&>>','&>','<<<','<<-','<<','<>','>&','<&','<','>']);
+const SEP=new Set(['&&','||',';;','|&','|',';','&','(',')','\n']);
+// Balanced $( ), ${ }, $(( )) and backquotes are kept in the word as written (not analysed).
+function skipBalanced(s,i,open,close){
+ let depth=0;
+ for(;i<s.length;i++){
+  const c=s[i];
+  if(c==='\\'){i++;continue;}
+  if(c==="'"){const j=s.indexOf("'",i+1);if(j<0)return s.length;i=j;continue;}
+  if(c==='"'){i=skipDouble(s,i+1);continue;}
+  if(c===open)depth++;
+  else if(c===close&&--depth===0)return i;
+ }
+ return s.length;
+}
+function skipDouble(s,i){
+ for(;i<s.length;i++){
+  if(s[i]==='\\'){i++;continue;}
+  if(s[i]==='"')return i;
+  if(s[i]==='$'&&s[i+1]==='('){i=skipBalanced(s,i+1,'(',')');continue;}
+  if(s[i]==='`'){const j=s.indexOf('`',i+1);i=j<0?s.length:j;}
+ }
+ return s.length;
+}
+// Tokens: {t:'w', v (quotes removed), expand (a $ or ` outside single quotes)} | {t:'op', v} | {t:'redir', v, fd, heredoc?}.
+export function lex(s){
+ const out=[],pending=[];let i=0;
+ const word=()=>{
+  let v='',expand=false,any=false;
+  while(i<s.length){
+   const c=s[i];
+   if(c===' '||c==='\t'||c==='\n'||OPS.some(o=>s.startsWith(o,i)))break;
+   any=true;
+   if(c==='\\'){if(s[i+1]==='\n'){i+=2;continue;}v+=s[i+1]??'';i+=2;continue;}
+   if(c==="'"){const j=s.indexOf("'",i+1);const e=j<0?s.length:j;v+=s.slice(i+1,e);i=e+1;continue;}
+   if(c==='$'&&s[i+1]==="'"){let j=i+2;let t='';for(;j<s.length&&s[j]!=="'";j++){if(s[j]==='\\'){t+=({n:'\n',t:'\t'})[s[j+1]]??s[j+1]??'';j++;}else t+=s[j];}v+=t;i=j+1;continue;}
+   if(c==='"'){
+    const e=skipDouble(s,i+1),inner=s.slice(i+1,e);
+    if(/[$`]/.test(inner))expand=true;
+    v+=inner.replace(/\\([$`"\\\n])/g,(m,x)=>x==='\n'?'':x);i=e+1;continue;
+   }
+   if(c==='$'){
+    expand=true;
+    if(s[i+1]==='('||s[i+1]==='{'){const e=skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}');v+=s.slice(i,e+1);i=e+1;continue;}
+    v+=c;i++;continue;
+   }
+   if(c==='`'){expand=true;const j=s.indexOf('`',i+1);const e=j<0?s.length:j;v+=s.slice(i,e+1);i=e+1;continue;}
+   v+=c;i++;
+  }
+  return any?{t:'w',v,expand}:null;
+ };
+ const readHeredocs=()=>{
+  for(const h of pending.splice(0)){
+   let body='';
+   for(;;){
+    if(i>=s.length)break;
+    let e=s.indexOf('\n',i);if(e<0)e=s.length;
+    const line=s.slice(i,e);i=e+1;
+    if((h.strip?line.replace(/^\t+/,''):line)===h.delim)break;
+    body+=line+'\n';
+   }
+   h.tok.heredoc=body;
+  }
+ };
+ while(i<s.length){
+  const c=s[i];
+  if(c===' '||c==='\t'){i++;continue;}
+  if(c==='\\'&&s[i+1]==='\n'){i+=2;continue;}
+  if(c==='\n'){i++;out.push({t:'op',v:'\n'});if(pending.length)readHeredocs();continue;}
+  if(c==='#'){while(i<s.length&&s[i]!=='\n')i++;continue;}
+  // Process substitution <(…) / >(…) is a word (not a redirection) and is not analysed.
+  if((c==='<'||c==='>')&&s[i+1]==='('){const e=skipBalanced(s,i+1,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,adjacent:e+1});i=e+1;continue;}
+  const op=OPS.find(o=>s.startsWith(o,i));
+  if(op){
+   i+=op.length;
+   if(REDIR.has(op)){
+    const prev=out.at(-1);let fd=null;
+    if(prev?.t==='w'&&/^\d+$/.test(prev.v)&&prev.adjacent===i-op.length){fd=Number(prev.v);out.pop();}
+    const tok={t:'redir',v:op,fd};out.push(tok);
+    if(op==='<<'||op==='<<-'){
+     while(s[i]===' '||s[i]==='\t')i++;
+     const start=i,w=word();
+     if(w){tok.delim=w.v;pending.push({delim:w.v,strip:op==='<<-',tok});tok.quotedDelim=/['"\\]/.test(s.slice(start,i));}
+    }
+    continue;
+   }
+   out.push({t:'op',v:op});continue;
+  }
+  const w=word();
+  if(w){w.adjacent=i;out.push(w);}else i++;
+ }
+ return out;
+}
+// Simple commands: {words:[{v,expand}], redirs:[{op, fd, target?:{v,expand}, heredoc?}]}.
+export function simpleCommands(tokens){
+ const cmds=[];let cur={words:[],redirs:[]};
+ const push=()=>{if(cur.words.length||cur.redirs.length)cmds.push(cur);cur={words:[],redirs:[]};};
+ for(let k=0;k<tokens.length;k++){
+  const t=tokens[k];
+  if(t.t==='op'&&SEP.has(t.v)){push();continue;}
+  if(t.t==='redir'){
+   const r={op:t.v,fd:t.fd};
+   if(t.v==='<<'||t.v==='<<-'){r.heredoc=t.heredoc??'';r.quoted=t.quotedDelim;}
+   else{const n=tokens[k+1];if(n?.t==='w'){r.target={v:n.v,expand:n.expand};k++;}}
+   cur.redirs.push(r);continue;
+  }
+  if(t.t==='w')cur.words.push({v:t.v,expand:t.expand});
+ }
+ push();
+ return cmds;
+}
+
+const DEVICE=/^\/dev\/(?:null|stdout|stderr|tty|fd\/\d+)$/;
+const WRAPPERS=new Set(['sudo','command','exec','nohup','time','nice','builtin','doas']);
+const base=w=>w.v.split('/').at(-1);
+// Write signs of inline code; a string literal right after the call is taken as its path.
+const CODE_WRITES={
+ python:[/,\s*(?:mode\s*=\s*)?['"](?:[wax]b?\+?|r\+b?|rb\+)['"]\s*[,)]/,/\bopen\s*\(\s*(?:(['"])(.*?)\1|[^,()]*)\s*,\s*(?:mode\s*=\s*)?[rbt]*['"][^'"]*[wax+]/,/\.(?:write_text|write_bytes|touch|unlink|rename|replace)\s*\(/,/\bshutil\.(?:copy\w*|move|rmtree)\s*\(/,/\bos\.(?:rename|replace|remove|unlink)\s*\(/],
+ node:[/\b(?:writeFile|appendFile|copyFile|rename|unlink|rm|truncate)(?:Sync)?\s*\(\s*(?:(['"`])(.*?)\1)?/,/\bcreateWriteStream\s*\(\s*(?:(['"`])(.*?)\1)?/,/\bcpSync\s*\(/],
+ ruby:[/\b(?:File|IO)\.write\s*\(\s*(?:(['"])(.*?)\1)?/,/\bFile\.open\s*\(\s*(?:(['"])(.*?)\1|[^,()]*)\s*,\s*['"][wa]/,/\bFileUtils\./],
+ perl:[/\bopen\s*\(?\s*(?:my\s+)?\$?\w+\s*,\s*['"]\s*(?:>|\+<)/,/\bopen\s*\(?\s*\w+\s*,\s*['"]>/,/\b(?:unlink|rename)\s*\(/],
+};
+const langOf=name=>/^python(?:\d+(?:\.\d+)*)?$/.test(name)?'python':/^(?:node|nodejs|deno|bun)$/.test(name)?'node':name==='ruby'?'ruby':name==='perl'?'perl':null;
+// {wrote: boolean, paths: [string|null]} of inline code; a sign without a literal path gives null.
+export function codeWrites(lang,code){
+ const paths=[];
+ for(const re of CODE_WRITES[lang]??[]){
+  for(const m of code.matchAll(new RegExp(re.source,'g'))){const lit=m[2];paths.push(lit&&!/[${}]/.test(lit)?lit:null);}
+ }
+ return paths;
+}
+const nonOptions=args=>{const r=[];let end=false;for(const a of args){if(!end&&a.v==='--'){end=true;continue;}if(!end&&a.v.startsWith('-')&&a.v!=='-')continue;r.push(a);}return r;};
+// The command words after env assignments and wrappers (sudo, env, nohup, timeout N, ...).
+function commandWords(words){
+ let k=0;
+ for(;;){
+  while(k<words.length&&/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].v))k++;
+  const w=words[k];if(!w)return [];
+  if(WRAPPERS.has(w.v)){k++;while(words[k]?.v.startsWith('-'))k++;continue;}
+  if(w.v==='env'){k++;while(words[k]&&(words[k].v.startsWith('-')||/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].v)))k++;continue;}
+  if(w.v==='timeout'){k++;while(words[k]?.v.startsWith('-'))k++;k++;continue;}
+  return words.slice(k);
+ }
+}
+// The ASC start command: node .../asc.mjs|asc-v05.mjs start, or the installed asc-v05 / agent-skill-chain bin.
+function ascStart(cw){
+ let k;
+ const n=base(cw[0]);
+ if(langOf(n)==='node'){k=1;while(cw[k]?.v.startsWith('-'))k++;if(!cw[k]||!/^(?:asc|asc-v05)\.mjs$/.test(base(cw[k])))return null;k++;}
+ else if(n==='npx'||n==='pnpm'||n==='yarn'){k=1;if(cw[k]?.v==='exec'||cw[k]?.v==='dlx')k++;while(cw[k]?.v.startsWith('-'))k++;if(!/^(?:agent-skill-chain|asc-v05)$/.test(cw[k]?.v??''))return null;k++;}
+ else if(/^(?:asc-v05|agent-skill-chain)$/.test(n))k=1;
+ else return null;
+ if(cw[k]?.v!=='start')return null;
+ const rest=cw.slice(k+1),paths=[];let dir=null;
+ for(let j=0;j<rest.length;j++){
+  const a=rest[j];
+  if(a.v==='--path'){const p=rest[++j];if(p)paths.push(p.expand?null:p.v);continue;}
+  if(a.v.startsWith('--path=')){paths.push(a.expand?null:a.v.slice(7));continue;}
+  if(a.v.startsWith('-'))continue;
+  if(dir===null)dir=a.expand?null:a.v;
+ }
+ return {dir,paths};
+}
+// {start: null | {dir, paths}, writes: [path|null], cds: applied in order} for one simple command.
+function analyse(cmd,depth){
+ const writes=[],starts=[];
+ for(const r of cmd.redirs){
+  if(['>','>>','>|','&>','&>>','<>'].includes(r.op)&&r.target){
+   if(r.target.v.startsWith('&')||(/^\d+$/.test(r.target.v)&&r.op==='>&'))continue;
+   if(DEVICE.test(r.target.v))continue;
+   writes.push(r.target.expand?{v:r.target.v,expand:true}:r.target.v);
+  }
+  if(r.op==='>&'&&r.target&&!/^\d+$|^-$/.test(r.target.v)&&!DEVICE.test(r.target.v))writes.push(r.target.expand?{v:r.target.v,expand:true}:r.target.v);
+ }
+ const cw=commandWords(cmd.words);
+ if(!cw.length)return {writes,starts,cd:null};
+ const name=base(cw[0]),args=cw.slice(1);
+ const lit=a=>a.expand?{v:a.v,expand:true}:a.v;
+ const st=ascStart(cw);if(st)starts.push(st);
+ if(name==='cd')return {writes,starts,cd:args[0]?lit(args[0]):{v:'~',expand:true}};
+ if(name==='tee'){for(const a of nonOptions(args))if(!DEVICE.test(a.v))writes.push(lit(a));}
+ else if(name==='sed'||name==='gsed'){
+  let inPlace=false,script=false;const files=[];
+  for(let j=0;j<args.length;j++){
+   const a=args[j].v;
+   if(a==='-i'||a==='--in-place'){inPlace=true;if(args[j+1]?.v==='')j++;continue;}
+   if(/^--in-place=/.test(a)||/^-[nErsuz]*i/.test(a)){inPlace=true;continue;}
+   if(a==='-e'||a==='-f'||a==='--expression'||a==='--file'){script=true;j++;continue;}
+   if(a.startsWith('-'))continue;
+   files.push(args[j]);
+  }
+  if(inPlace)for(const f of script?files:files.slice(1))writes.push(lit(f));
+ }
+ else if(name==='perl'&&args.some(a=>/^-[a-zA-Z]*i/.test(a.v))){
+  const files=[];for(let j=0;j<args.length;j++){const a=args[j].v;if(a==='-e'||a==='-E'){j++;continue;}if(a.startsWith('-'))continue;files.push(args[j]);}
+  for(const f of files)writes.push(lit(f));
+ }
+ else if(['cp','mv','install','ln'].includes(name)){
+  const t=args.findIndex(a=>a.v==='-t'||a.v==='--target-directory');
+  const files=nonOptions(args);
+  if(t>=0&&args[t+1])writes.push(lit(args[t+1]));
+  else if(files.length>=2){if(name==='mv')for(const f of files.slice(0,-1))writes.push(lit(f));writes.push(lit(files.at(-1)));}
+ }
+ else if(['touch','truncate','rm','unlink','shred'].includes(name)){for(const a of nonOptions(args))if(!/^\d+[KMG]?$/.test(a.v))writes.push(lit(a));}
+ else if(name==='dd'){for(const a of args)if(a.v.startsWith('of='))writes.push(a.expand?{v:a.v.slice(3),expand:true}:a.v.slice(3));}
+ else if(name==='patch'||(name==='git'&&args[0]?.v==='apply'&&!args.some(a=>a.v==='--check'||a.v==='--stat'))){writes.push(null);}
+ else if(/^(?:ba|z|da|k)?sh$/.test(name)&&depth<3){
+  const c=args.findIndex(a=>/^-[a-z]*c$/.test(a.v));
+  if(c>=0&&args[c+1]&&!args[c+1].expand){const inner=readCommand(args[c+1].v,depth+1);
+   for(const w of inner.writes)writes.push(w.path===null||w.base===null?{v:w.expand??'',expand:true}:w.path.startsWith('/')||w.base==='.'?w.path:`${w.base}/${w.path}`);
+   starts.push(...inner.starts);}
+ }
+ else{
+  const lang=langOf(name);
+  if(lang){
+   const code=[];let file=false;
+   for(let j=0;j<args.length;j++){
+    const a=args[j].v;
+    if(['-c','-e','-E','--eval'].includes(a)||(lang==='node'&&(a==='-p'||a==='--print'))||(lang==='perl'&&/^-[a-zA-Z]*[eE]$/.test(a))){if(args[j+1]){code.push(args[j+1].v);j++;}continue;}
+    if(a==='-')continue;
+    if(a.startsWith('-'))continue;
+    if(!code.length)file=true;break;
+   }
+   if(!code.length&&!file)for(const r of cmd.redirs){if(r.heredoc!==undefined)code.push(r.heredoc);if(r.op==='<<<'&&r.target)code.push(r.target.v);}
+   for(const c of code)writes.push(...codeWrites(lang,c));
+  }
+ }
+ return {writes,starts,cd:null};
+}
+// {starts: [{dir, paths}], writes: [{path, base}]}: path is the literal target (null when not static); base is the
+// directory of the preceding literal `cd`s of the same command (null when one was not static), relative to the Host cwd.
+export function readCommand(command,depth=0){
+ const starts=[],writes=[];let cdBase='.';
+ for(const cmd of simpleCommands(lex(String(command)))){
+  const r=analyse(cmd,depth);
+  for(const w of r.writes){
+   if(w===null||typeof w==='object'){writes.push({path:null,expand:w?.v??null,base:cdBase});continue;}
+   writes.push({path:w,base:cdBase});
+  }
+  for(const s of r.starts)starts.push({...s,base:cdBase});
+  if(r.cd!==null){
+   const d=r.cd;
+   cdBase=typeof d==='string'&&cdBase!==null?(d.startsWith('/')?d:`${cdBase}/${d}`):null;
+  }
+ }
+ return {starts,writes};
+}

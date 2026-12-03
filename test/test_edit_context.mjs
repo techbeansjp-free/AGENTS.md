@@ -1,0 +1,138 @@
+import {tempDir} from './helpers/temp-dir.mjs';
+/**
+ * #2039 C4改: edit-context --hook gives the guidance section of a change before it, at the first of (a) Edit/Write/MultiEdit,
+ * (b) the ASC start in Bash (--path) or (c) a static write in Bash, once per section per session (exclusive marker files),
+ * with lexically normalised paths, nothing for ASC/Host files or paths outside cwd, and never blocks a tool.
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawn,spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {editContext,hookTargets,projectPath} from '../src/edit-context.mjs';
+import {guidanceOf,sectionFor,sectionText} from '../src/guidance-section.mjs';
+const root=fileURLToPath(new URL('..',import.meta.url));
+const cli=path.join(root,'bin/asc-v05.mjs');
+const ctx=out=>JSON.parse(out).hookSpecificOutput;
+const bash=command=>hookTargets({tool_name:'Bash',cwd:'/w',tool_input:{command}});
+const state=t=>{const dir=tempDir('asc-edit-context-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),dir};};
+
+test('(a) Edit/Write/MultiEdit: the section of the path, once per section per session; ASC/Host files, outside paths and no session give nothing',t=>{
+ const opts=state(t);
+ const first=editContext({session_id:'s',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/docs/db/tables.md'}},opts);
+ assert.equal(first.section,'implementation');
+ const c=ctx(first.output),impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
+ assert.equal(c.hookEventName,'PreToolUse');
+ assert(c.additionalContext.endsWith('\n'+sectionText(impl,'実装と検証の実行')),'the whole section text');
+ assert.match(c.additionalContext,/^ASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行。編集するpath docs\/db\/tables\.md/);
+ assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts).output,'','same section, same session: once');
+ assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'MultiEdit',tool_input:{file_path:'/w/web/A.tsx'}},opts).section,'boundary');
+ assert.equal(editContext({session_id:'s2',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts).section,'implementation','another session gets it again');
+ for(const p of ['.agent-skill-chain/skills/asc/SKILL.md','.claude/settings.json','.agents/skills/asc/SKILL.md','.codex/hooks.json','.worktrees/x/.agent-skill-chain/a.md','src/../.claude/settings.json','src/../../w/.git/config'])
+  assert.equal(editContext({session_id:'s3',cwd:'/w',tool_name:'Write',tool_input:{file_path:`/w/${p}`}},opts).output,'',p);
+ assert.equal(editContext({session_id:'s3',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/Users/someone/private/notes.ts'}},opts).output,'','outside cwd');
+ assert.equal(editContext({session_id:'s3',cwd:'/w',tool_name:'Read',tool_input:{file_path:'/w/src/a.ts'}},opts).output,'','not an edit tool');
+ assert.equal(editContext({cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.ts'}},opts).output,'','no session id');
+ assert.equal(editContext({session_id:'s4',cwd:'/w',tool_name:'Write',tool_input:{}},opts).output,'');
+});
+
+test('lexical normalisation: .. and . segments are resolved before the ASC/Host and cwd checks',()=>{
+ assert.equal(projectPath('/w','.','/w/src/../.agent-skill-chain/x.md'),'.agent-skill-chain/x.md');
+ assert.equal(projectPath('/w','.','./web/../web/A.tsx'),'web/A.tsx');
+ assert.equal(projectPath('/w','docs/db','tables.md'),'docs/db/tables.md');
+ assert.equal(projectPath('/w','.','../w2/a.ts'),null);
+ assert.equal(projectPath('/w','.','/w'),null);
+ assert.equal(projectPath('/w','.','~/a.ts'),null);
+ for(const c of ['echo x > src/../.agent-skill-chain/skills/asc/SKILL.md','sed -i s/a/b/ ./src/../.claude/settings.json','tee docs/../.git/hooks/pre-commit','echo x > ../outside.ts','node .agent-skill-chain/bin/asc.mjs start . --path src/../.agent-skill-chain/x'])
+  assert.equal(bash(c).trigger,null,c);
+ assert.deepEqual(bash('echo > ./web/../web/A.tsx').paths,['web/A.tsx']);
+});
+
+test('(b) the ASC start in Bash: paths from --path (also --path=), no --path gives the general section',()=>{
+ assert.deepEqual(bash('node .agent-skill-chain/bin/asc.mjs start . --path bin/count.mjs 2>&1 | head -40'),{trigger:'start',paths:['bin/count.mjs'],unknown:false});
+ assert.deepEqual(bash('cd sub && node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" start "$PWD" --path=web/A.tsx --path docs/x.md').paths,['web/A.tsx','docs/x.md']);
+ assert.deepEqual(bash('node .agent-skill-chain/bin/asc.mjs start .'),{trigger:'start',paths:[],unknown:true});
+ assert.equal(bash('npx agent-skill-chain start . --path src/a.ts').trigger,'start');
+ assert.equal(bash('asc-v05 start /w/.worktrees/x --path src/a.ts').trigger,'start');
+ for(const c of ['node .agent-skill-chain/bin/asc.mjs --help','node .agent-skill-chain/bin/asc.mjs resume-context .','echo start','node other.mjs start . --path a'])
+  assert.equal(bash(c).trigger,null,c);
+ assert.equal(sectionFor(bash('node .agent-skill-chain/bin/asc.mjs start . --path web/A.tsx').paths).id,'boundary');
+});
+
+test('(c) static writes in Bash: redirections, tee, sed -i, cp/mv/touch, sh -c, embedded interpreters with a write sign',()=>{
+ const cases={
+  'echo x > src/a.ts':['src/a.ts'],
+  'printf "%s\\n" a >> notes.txt':['notes.txt'],
+  "cat > docs/x.md <<'EOF'\nhello > not/a/file\nEOF":['docs/x.md'],
+  'printf a | tee -a notes.md':['notes.md'],
+  "sed -i '' 's/a/b/' bin/count.mjs":['bin/count.mjs'],
+  'sed -i.bak -e s/a/b/ x.txt':['x.txt'],
+  "perl -pi -e 's/a/b/' lib/a.pl":['lib/a.pl'],
+  'cmd &> build.log':['build.log'],
+  'cp a.txt b/c.txt':['b/c.txt'],
+  'mkdir -p docs/db && cd docs/db && echo hi > tables.md':['docs/db/tables.md'],
+  'bash -c "echo hi > src/b.ts"':['src/b.ts'],
+  'node -e "require(\'fs\').writeFileSync(\'web/A.tsx\',\'x\')"':['web/A.tsx'],
+  "python3 -c \"open('out/a.json','w').write('{}')\"":['out/a.json'],
+  "python3 - <<'PY'\nfrom pathlib import Path\nPath('docs/a.md').write_text('x')\nPY":[],
+ };
+ for(const [c,paths] of Object.entries(cases)){const r=bash(c);assert.equal(r.trigger,'write',c);assert.deepEqual(r.paths,paths,c);}
+ // A write whose path is not static gives the general section.
+ for(const c of ["python3 - <<'E'\np='bin/count.mjs'\ns=open(p).read()\nopen(p,'w').write(s)\nE",'echo x > "$OUT"','patch -p1 < fix.diff','git apply fix.diff','cd "$DIR" && echo > a.ts'])
+  assert.deepEqual(bash(c),{trigger:'write',paths:[],unknown:true},c);
+ assert.equal(sectionFor([]).id,'implementation');
+});
+
+test('(c) negatives: read-only Bash, interpreters without a write sign, here-document data, temp and device targets give nothing',()=>{
+ for(const c of ['cat package.json; ls','grep -r "a > b" .','echo "a > b"',"echo 'x' # > comment.txt",'node bin/count.mjs --help 2>/dev/null','cmd 2>&1 | head -20','cmd >&2','ls >(cat)',
+  'git status && git diff && git log --oneline -3','sed -n 1,10p f','sed s/a/b/ f','perl -ne "print if />/" f','python3 script.py','node bin/count.mjs --version',
+  "python3 -c \"print(open('x').read())\"","python3 - <<EOF\nimport json; print(json.load(open('p.json')))\nEOF",'node -e "console.log(require(\'fs\').readFileSync(\'a\',\'utf8\'))"',
+  "cat <<EOF\na > b\ntee x\nEOF",'echo hi > /tmp/x.log','cat > $TMPDIR/p.md <<E\nx\nE','tee "${TMPDIR}/out.txt" < a','echo > ~/notes.md','cmd > /dev/null 2>&1','wc -l < input.txt'])
+  assert.equal(bash(c).trigger,null,c);
+});
+
+test('once per section: the exclusive marker decides, concurrent hooks print the section once',async t=>{
+ const {dir}=state(t),env={...process.env,TMPDIR:dir};
+ const input=JSON.stringify({session_id:'race',cwd:'/w',hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command:'echo x > src/a.ts'}});
+ const run=()=>new Promise(resolve=>{const p=spawn(process.execPath,[cli,'edit-context','--hook'],{env});let out='';p.stdout.on('data',d=>out+=d);p.on('close',code=>resolve({code,out}));p.stdin.end(input);});
+ const results=await Promise.all(Array.from({length:8},run));
+ assert(results.every(r=>r.code===0));
+ assert.equal(results.filter(r=>r.out).length,1,'one of eight concurrent hooks printed');
+});
+
+test('the reference is read through a file URL: a package root with a space, # and % works; a missing one gives nothing',t=>{
+ const {dir}=state(t);
+ const pkg=path.join(dir,'pkg #1 100%');fs.mkdirSync(path.join(pkg,'skills/asc/references'),{recursive:true});
+ fs.copyFileSync(path.join(root,'skills/asc/references/implementation.md'),path.join(pkg,'skills/asc/references/implementation.md'));
+ assert(guidanceOf(sectionFor([]),pkg)?.text.length>100);
+ assert.equal(guidanceOf(sectionFor([]),path.join(dir,'none')),null);
+ assert.equal(editContext({session_id:'u',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/a.ts'}},{stateDir:path.join(dir,'st'),packageRoot:path.join(dir,'none')}).output,'');
+});
+
+test('the state directory must be the user\'s own directory (not a link)',t=>{
+ const {dir}=state(t);
+ const link=path.join(dir,'link');fs.mkdirSync(path.join(dir,'real'));fs.symlinkSync(path.join(dir,'real'),link);
+ assert.throws(()=>editContext({session_id:'l',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/bin/x.mjs'}},{stateDir:link}),/own directory/);
+});
+
+test('CLI and the project launcher: bad input gives no output and exit 0; the launcher runs the hook in its own process',t=>{
+ for(const input of ['','not json','{"session_id":"x"}']){
+  const r=spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input});
+  assert.equal(r.status,0);assert.equal(r.stdout,'');
+ }
+ assert.notEqual(spawnSync(process.execPath,[cli,'edit-context'],{encoding:'utf8'}).status,0);
+ const {dir}=state(t);
+ const assets=path.join(dir,'project/.agent-skill-chain');fs.mkdirSync(path.join(assets,'bin'),{recursive:true});
+ fs.copyFileSync(path.join(root,'src/project-launcher.mjs'),path.join(assets,'bin/asc.mjs'));
+ const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
+ const pin=v=>fs.writeFileSync(path.join(assets,'runtime.json'),JSON.stringify({schema:'asc-runtime/v1',version:v}));
+ const env={...process.env,TMPDIR:dir,ASC_CLI:cli};
+ const input=JSON.stringify({session_id:'launcher',cwd:'/w',tool_name:'Bash',tool_input:{command:'node .agent-skill-chain/bin/asc.mjs start . --path src/a.ts'}});
+ pin(version);
+ const r=spawnSync(process.execPath,[path.join(assets,'bin/asc.mjs'),'edit-context','--hook'],{encoding:'utf8',input,env});
+ assert.equal(r.status,0);assert.match(ctx(r.stdout).additionalContext,/startの--path src\/a\.ts に当てはまる節/);
+ pin('0.0.0-mismatch');
+ const bad=spawnSync(process.execPath,[path.join(assets,'bin/asc.mjs'),'edit-context','--hook'],{encoding:'utf8',input:input.replace('launcher','launcher2'),env});
+ assert.equal(bad.status,0);assert.equal(bad.stdout,'');assert.equal(bad.stderr,'','a broken runtime does not fail the tool');
+});
