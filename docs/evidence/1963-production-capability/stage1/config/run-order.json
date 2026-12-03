@@ -1,0 +1,6 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "Fixed before any model run. Reps outermost (1..conditions.json runs); within a rep the 8 cases in caseOrder, the three domains interleaved (p, d, s), so a stop at the budget or the usage limit leaves every domain with about the same number of trials. One condition A.",
+ "caseOrder": ["p1", "d1", "s1", "p2", "d2", "s2", "p3", "d3"],
+ "conditionOrder": ["A"]
+}
