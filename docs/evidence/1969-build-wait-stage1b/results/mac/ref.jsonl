@@ -1,0 +1,10 @@
+{"env":"mac","project":"hexyl","state":"s0","attempt":1,"at":"2026-12-03T11:32:57.525Z","sec":18.200059288,"code":0,"tests":57,"failed":[],"accepted":true}
+{"env":"mac","project":"hexyl","state":"s3","attempt":1,"at":"2026-12-03T11:33:15.049Z","sec":17.130528406,"code":0,"tests":57,"failed":[],"accepted":true}
+{"env":"mac","project":"hexyl","state":"s4","attempt":1,"at":"2026-12-03T11:33:31.968Z","sec":16.569360538,"code":0,"tests":57,"failed":[],"accepted":true}
+{"env":"mac","project":"hexyl","state":"s5","attempt":1,"at":"2026-12-03T11:33:49.251Z","sec":16.920173028,"code":0,"tests":57,"failed":[],"accepted":true}
+{"env":"mac","project":"hexyl","state":"sF","attempt":1,"at":"2026-12-03T11:34:06.050Z","sec":16.446663224,"code":101,"tests":57,"failed":["asc_1969_wt"],"accepted":true}
+{"env":"mac","project":"ripgrep","state":"s0","attempt":1,"at":"2026-12-03T11:34:52.488Z","sec":45.991778377,"code":0,"tests":1382,"failed":[],"accepted":true}
+{"env":"mac","project":"ripgrep","state":"s3","attempt":1,"at":"2026-12-03T11:35:39.059Z","sec":45.62642327,"code":0,"tests":1382,"failed":[],"accepted":true}
+{"env":"mac","project":"ripgrep","state":"s4","attempt":1,"at":"2026-12-03T11:36:25.876Z","sec":45.955207833,"code":0,"tests":1382,"failed":[],"accepted":true}
+{"env":"mac","project":"ripgrep","state":"s5","attempt":1,"at":"2026-12-03T11:37:11.882Z","sec":45.210123594,"code":0,"tests":1382,"failed":[],"accepted":true}
+{"env":"mac","project":"ripgrep","state":"sF","attempt":1,"at":"2026-12-03T11:37:57.529Z","sec":44.85089175,"code":101,"tests":1382,"failed":["asc_1969_wt"],"accepted":true}
