@@ -1,0 +1,269 @@
+{
+  "schema": "asc-1969-stage1-plan/v1",
+  "issue": 1969,
+  "note": "測る前にcommitで固定する。後から緩めない。値の意味はREADME.mdの計画の節。",
+  "toolchain": {
+    "mac": {
+      "rustBin": "/private/var/tmp/asc-1969-s1/rust-mac/bin",
+      "sccacheBinDir": "/private/var/tmp/asc-1969-s1/bin",
+      "expect": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "sccache": "sccache 0.20.1",
+        "sccacheSha256": "d942ec25212a2d98649396a2c20138b7adad223bb5a78a409207092c16c8844b"
+      }
+    },
+    "linux": {
+      "rustBin": "/opt/asc/rust/bin",
+      "sccacheBinDir": "/opt/asc/bin",
+      "expect": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "sccache": "sccache 0.20.1",
+        "sccacheSha256": "95a676b5cc0370237c747e6200d0b671c36d812e1b5dd1fdca171ece9398ac74",
+        "dpkg": "gcc=4:12.2.0-3 git=1:2.39.5-0+deb12u3 libc6-dev=2.36-9+deb12u14 nodejs=18.20.4+dfsg-1~deb12u3"
+      },
+      "dpkgPackages": ["gcc", "git", "libc6-dev", "nodejs"]
+    }
+  },
+  "projects": {
+    "hexyl": {
+      "repo": "https://github.com/sharkdp/hexyl",
+      "commit": "6ecc29b9c8c84d08a7e860f7f69c22b113b480ea",
+      "verify": ["test", "--workspace", "--offline", "--locked"],
+      "edits": {
+        "E3": {
+          "file": "src/lib.rs",
+          "anchor": "    pub fn print_bytes(&mut self) -> io::Result<()> {\n",
+          "insert": "        std::hint::black_box(1969u32);\n"
+        },
+        "E4": {
+          "file": "src/lib.rs",
+          "append": "\n/// #1969 段1の公開APIの変更。\npub fn asc_1969_marker() -> u32 {\n    1969\n}\n"
+        },
+        "E5": {
+          "file": "Cargo.lock",
+          "lock": "hexyl-S5.lock"
+        },
+        "FDc": {
+          "file": "src/lib.rs",
+          "anchor": "    pub fn print_bytes(&mut self) -> io::Result<()> {\n",
+          "insert": "        let _asc_1969: u32 = \"x\";\n"
+        },
+        "FDt": {
+          "file": "src/lib.rs",
+          "append": "\n#[cfg(test)]\nmod asc_1969_fd {\n    #[test]\n    fn asc_1969_must_fail() {\n        assert_eq!(std::hint::black_box(1) + 1, 3);\n    }\n}\n"
+        }
+      }
+    },
+    "ripgrep": {
+      "repo": "https://github.com/BurntSushi/ripgrep",
+      "commit": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+      "verify": ["test", "--workspace", "--offline", "--locked"],
+      "edits": {
+        "E3": {
+          "file": "crates/core/main.rs",
+          "anchor": "fn search(args: &HiArgs, mode: SearchMode) -> anyhow::Result<bool> {\n",
+          "insert": "    std::hint::black_box(1969u32);\n"
+        },
+        "E4": {
+          "file": "crates/matcher/src/lib.rs",
+          "append": "\n/// #1969 段1の公開APIの変更。\npub fn asc_1969_marker() -> u32 {\n    1969\n}\n"
+        },
+        "E5": {
+          "file": "Cargo.lock",
+          "lock": "ripgrep-S5.lock"
+        },
+        "FDc": {
+          "file": "crates/core/main.rs",
+          "anchor": "fn search(args: &HiArgs, mode: SearchMode) -> anyhow::Result<bool> {\n",
+          "insert": "    let _asc_1969: u32 = \"x\";\n"
+        },
+        "FDt": {
+          "file": "crates/matcher/src/lib.rs",
+          "append": "\n#[cfg(test)]\nmod asc_1969_fd {\n    #[test]\n    fn asc_1969_must_fail() {\n        assert_eq!(std::hint::black_box(1) + 1, 3);\n    }\n}\n"
+        }
+      }
+    }
+  },
+  "dependencyChange": {
+    "hexyl": "libc 0.2.161 -> 0.2.162",
+    "ripgrep": "memchr 2.8.3 -> 2.8.2"
+  },
+  "referenceStates": [
+    {
+      "name": "s0",
+      "edits": []
+    },
+    {
+      "name": "s3",
+      "edits": ["E3"]
+    },
+    {
+      "name": "s4",
+      "edits": ["E3", "E4"]
+    },
+    {
+      "name": "s5",
+      "edits": ["E3", "E4", "E5"]
+    }
+  ],
+  "scenes": [
+    {
+      "name": "S1-cold"
+    },
+    {
+      "name": "S2-nochange"
+    },
+    {
+      "name": "S3-fn-body",
+      "edit": "E3",
+      "state": "s3"
+    },
+    {
+      "name": "S4-public-api",
+      "edit": "E4",
+      "state": "s4"
+    },
+    {
+      "name": "S5-dependency",
+      "edit": "E5",
+      "state": "s5"
+    },
+    {
+      "name": "S6-new-worktree",
+      "newWorktrees": 1,
+      "firstWorktree": 2
+    },
+    {
+      "name": "S7-parallel-2",
+      "newWorktrees": 2,
+      "firstWorktree": 3
+    },
+    {
+      "name": "S8-parallel-4",
+      "newWorktrees": 4,
+      "firstWorktree": 5
+    }
+  ],
+  "conditions": {
+    "A": {
+      "label": "現行stable、worktreeごとのtarget、既定のdev profile（incremental）",
+      "timed": true
+    },
+    "B": {
+      "label": "stable標準の最適化：dev profileのdebug情報を減らす（自分のcrateはline-tables-only、依存はなし）",
+      "timed": true,
+      "cargoArgs": [
+        "--config",
+        "profile.dev.debug=\"line-tables-only\"",
+        "--config",
+        "profile.dev.package.\"*\".debug=false"
+      ],
+      "scenes": [
+        "S1-cold",
+        "S2-nochange",
+        "S3-fn-body",
+        "S4-public-api",
+        "S5-dependency",
+        "S6-new-worktree"
+      ]
+    },
+    "C1": {
+      "label": "worktreeごとのtarget＋sccache（共有cache）、incrementalなし",
+      "timed": true,
+      "sccache": true,
+      "env": {
+        "CARGO_INCREMENTAL": "0"
+      }
+    },
+    "C2": {
+      "label": "worktreeごとのtarget＋sccache、incrementalあり（SCCACHE_ALLOW_INCREMENTAL=1。incrementalのcrateはcacheしない）",
+      "timed": true,
+      "sccache": true,
+      "env": {
+        "SCCACHE_ALLOW_INCREMENTAL": "1"
+      }
+    },
+    "C3": {
+      "label": "C1＋SCCACHE_BASEDIRS（worktreeの絶対pathを鍵から除く）",
+      "timed": true,
+      "sccache": true,
+      "basedirs": true,
+      "env": {
+        "CARGO_INCREMENTAL": "0"
+      }
+    }
+  },
+  "sccache": {
+    "cacheSize": "20G",
+    "port": {
+      "mac": 4391,
+      "linux": 4391
+    },
+    "basedirsWorktrees": 40
+  },
+  "failureDetection": [
+    {
+      "name": "FD1-compile-error",
+      "edit": "FDc",
+      "where": "w1",
+      "expectText": "error[E0308]"
+    },
+    {
+      "name": "FD2-test-failure",
+      "edit": "FDt",
+      "where": "w1",
+      "expectText": "asc_1969_must_fail ... FAILED"
+    },
+    {
+      "name": "FD3-test-failure-other-worktree",
+      "edit": "FDt",
+      "where": "w2",
+      "other": "w1",
+      "expectText": "asc_1969_must_fail ... FAILED"
+    }
+  ],
+  "failureDetectionReps": [1, 5],
+  "repetitions": 5,
+  "loadGate": {
+    "mac": {
+      "maxLoad1": 8,
+      "pollSec": 15
+    },
+    "linux": {
+      "maxLoad1": 4,
+      "maxHostLoad1": 8,
+      "pollSec": 15
+    }
+  },
+  "budget": {
+    "secondsPerEnvironment": 28800,
+    "diskGB": 100,
+    "minFreeGB": 8
+  },
+  "decision": {
+    "minMedianReduction": 0.3,
+    "minScenes": 2,
+    "p90": "nearest-rank（5回ではp90＝最大値）。候補のp90がAのp90以下なら悪化なし（許容幅なし）",
+    "diskIncreaseLimit": 0.5
+  },
+  "linkProbe": {
+    "triple": {
+      "mac": "x86_64-apple-darwin",
+      "linux": "x86_64-unknown-linux-gnu"
+    },
+    "repetitions": 3,
+    "threshold": 0.2,
+    "note": "Aで関数の内部の変更（E3）の検証にlinkが占める割合の中央値が0.20以上ならDの対象。Dに要る別のlinkerの取得は段1の許可（Rust stableとsccache）の外なので、対象になっても実施せず記録する"
+  },
+  "artifacts": {
+    "rust-1.100.1-x86_64-apple-darwin.tar.xz": "fcc73fde72f0b89120cf4a163cd0632da8c1b244a962af74c37ae7c330180de4",
+    "rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "cf0d1dc00dbccc0bc63ec0bdb3da8bafe3e969cb3fbfa36dc5e6205467a50fea",
+    "channel-rust-1.100.1.toml": "5b7037aed7436905b9c8ebc5af92554df9e045408a294a8f08f216ff7687d273",
+    "sccache-v0.20.1-x86_64-apple-darwin.tar.gz": "9e828824e52e12bd9c164859e893f0fb344cb3811faf7ea708f3c718d108c100",
+    "sccache-v0.20.1-x86_64-unknown-linux-musl.tar.gz": "c9f6c5a3ae84d9da0956b28c357a365827bda33f3383647fc0b67484c74a5ea9",
+    "debian:bookworm-slim": "sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e",
+    "linuxPackages": "nodejs 18.20.4+dfsg-1~deb12u3, git 1:2.39.5-0+deb12u3, gcc 4:12.2.0-3, libc6-dev 2.36-9+deb12u14（Debianのpackage。照合はaptの署名）"
+  }
+}
