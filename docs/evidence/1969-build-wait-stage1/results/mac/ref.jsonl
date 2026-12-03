@@ -1,0 +1,8 @@
+{"env":"mac","project":"hexyl","state":"s0","at":"2026-12-02T05:01:31.136Z","sec":21.516138823,"code":0,"tests":56}
+{"env":"mac","project":"hexyl","state":"s3","at":"2026-12-02T05:01:53.560Z","sec":22.18014938,"code":0,"tests":56}
+{"env":"mac","project":"hexyl","state":"s4","at":"2026-12-02T05:02:14.361Z","sec":20.576247956,"code":0,"tests":56}
+{"env":"mac","project":"hexyl","state":"s5","at":"2026-12-02T05:02:40.261Z","sec":25.665953375,"code":0,"tests":56}
+{"env":"mac","project":"ripgrep","state":"s0","at":"2026-12-02T05:03:45.644Z","sec":64.852257924,"code":0,"tests":1381}
+{"env":"mac","project":"ripgrep","state":"s3","at":"2026-12-02T05:04:52.528Z","sec":66.581470053,"code":0,"tests":1381}
+{"env":"mac","project":"ripgrep","state":"s4","at":"2026-12-02T05:06:09.730Z","sec":76.581324485,"code":0,"tests":1381}
+{"env":"mac","project":"ripgrep","state":"s5","at":"2026-12-02T05:07:28.825Z","sec":78.398866688,"code":0,"tests":1381}
