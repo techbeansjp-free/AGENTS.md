@@ -123,7 +123,7 @@ D4（観測3）はA11〜A15と同じ判定なので件数に数えない。候�
 | K2 | Projectの状態の食い違いとReadyの候補（D1〜D3） | 開発運用のscript（Projectはこのrepoの運用） | Project #8の項目・Issueの状態・依存関係 → close済みで`Done`でない、開いている依存があるのに`Ready`、依存の無い`Backlog`、本文と登録の差（警告） | API失敗・ページの欠落で非0 | 進行役が本文を読む整理の推論を置き換える | 並び順の優先度は推論のまま |
 | K3 | 評価・調査の冒頭の版の固定（D5） | `docs/evidence/shared-harness`のscript | 関連Issueの一覧 → main完全SHA・`version`・`npm pack`のsha256・Hostの版・各Issueの状態 | 取得できない項目は空でなく失敗 | 各評価の冒頭の収集を置き換える | 評価の仕組み（shared-harness）。#1969と重なる可能性は小 |
 | K4 | merge後の同期と整理の候補（A20・A30） | 配布CLIのsubcommand（`docker-cleanup-plan`と同じ読取りのみの型） | repo・PR → worktreeごとの削除候補と保持理由 | 読めない項目があれば保持 | merge後の確認の手作業を置き換える | なし |
-| K5 | 毎回読む部分のbyte上限（D9） | `npm test` | SKILL.md → byte数と上限の比較 | 上限を超えたら失敗 | 毎回読む量の増加を機械で止める | #1987（構造の最適化）と関連 |
+| K5 | 毎回読む部分のbyte上限（D9） | `npm test` | SKILL.md → byte数と上限の比較 | 上限を超えたら失敗 | 毎回読む量の増加を機械で止める。上限36,000 B（file全体のUTF-8 byte数）、`test/test_skill_size_cap.mjs`で検査。縮んだら同じPRで`min(従来の上限, 現在値を500 B単位で切り上げた値)`へ下げ、上げるにはownerの理由付きの決定が要る。#1823の「上限に近づいたとき」は「testが落ちる変更、または次の変更で上限を超える時点」。決定：[#1987](https://github.com/techbeansjp-free/AGENTS.md/issues/1987)「owner判断3問の決定」（2026-12-03） | #1987（構造の最適化）と関連 |
 | K6 | 外部の自動レビューの本文だけの指摘の抽出（A18） | K1の付属 | PRのreview本文 → 指摘の一覧 | 読めなければ「無い」としない | 見落としの防止 | 外部の書式に依存 |
 | K7 | `start`の期待値の照合（A4） | `start`のoption | 期待Issue・base → 一致／不一致 | 不一致で失敗 | 小 | なし |
 | K8 | ASCの更新のchecksum照合（A24） | 配布CLI | 版 → 一致／不一致 | 不一致・取得失敗で失敗 | 頻度が低く小 | なし |
