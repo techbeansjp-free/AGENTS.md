@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-02",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/1964#issuecomment-7341094845",
+ "note": "ownerが会話での進行役の問いに「承認・sonnet」と回答し、#1964 Phase 2の隔離の確認（probe）で実HOMEとこのrepositoryの.agent-skill-chain/local/に乱数の目印fileを置き、測定の後に消すことを承認した（外への送信なし）。同じ回で試行のモデルはsonnet（claude-sonnet-5-5）、M5の測り方はA案、生成物による測定不能4種は欠陥に数えると決まった。進行役が記録した。"
+}

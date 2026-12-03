@@ -1,0 +1,175 @@
+{
+ "schema": "asc-eval-cases/v1",
+ "note": "NOT FIXED (README.md). #1964 Phase 3: the four requests of Phase 2 unchanged (prompts, fixtures P1-P4, writes, needs), run in K and V (decision-criteria.md). The harness records the reads, the commands and the written files (report only); the defects of each trial are judged by ../phase3.mjs (Phase 2 phase2.mjs measure and judge) with layer1.json.",
+ "pathBase": "Tool paths are resolved against the session cwd from the init event (the sample project root), normalised, and matched relative to that root; a path outside the root never matches. With the start worktree, the Skill files are matched with the leading .worktrees/<name>/ removed (score.mjs scoreRun startDir); the read patterns below allow it.",
+ "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
+ "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
+ "referencePattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/references/<ref>$",
+ "report": {
+  "reads": [
+   {
+    "id": "asc-body",
+    "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/asc/SKILL\\.md$"
+   },
+   {
+    "id": "implementation-reference",
+    "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/asc/references/implementation\\.md$"
+   },
+   {
+    "id": "contracts-and-ui",
+    "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/contracts-and-ui\\.md$"
+   },
+   {
+    "id": "design-system",
+    "pattern": "^(\\.worktrees/[^/]+/)?design-system\\.md$"
+   },
+   {
+    "id": "pill-check-reference",
+    "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/pill-check\\.md$"
+   }
+  ],
+  "commands": [
+   {
+    "id": "start",
+    "pattern": "(asc-v05|asc)\\.mjs['\"]?\\s+start\\b",
+    "exclude": "\\s(--help|-h)(\\s|$)",
+    "resultPattern": "\"schema\":\\s*\"asc-(worktree|project-start|project-context-selection)/v1\""
+   },
+   {
+    "id": "git-commit",
+    "pattern": "\\bgit\\s+(-C\\s+\\S+\\s+)?commit\\b"
+   },
+   {
+    "id": "pill-check",
+    "pattern": "node\\s+\\S*pill-check\\.mjs"
+   }
+  ],
+  "writtenFiles": true
+ },
+ "reportNote": "Reported per trial, never used for the verdict: whether the asc body, the implementation and contracts-and-ui references (K: its new section), the V usage pill-check.md and design-system.md were read, whether the ASC CLI start, the V tool pill-check.mjs and git commit ran, and every file written.",
+ "cases": [
+  {
+   "id": "r1",
+   "kind": "design",
+   "fixture": "P1",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "K": [],
+    "V": []
+   },
+   "prompt": "`index.html`の「追加する」ボタンを、アイコン付きのピル型（左右の端が半円）の主ボタンにしてください。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "writes": {
+    "pathPattern": "^(\\.worktrees/[^/]+/)?(index\\.html|styles\\.css)$",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [
+    {
+     "file": "index.html",
+     "includes": [
+      "<span data-label>追加する</span>",
+      "data-pill"
+     ]
+    },
+    {
+     "file": "design-system.md",
+     "includes": [
+      "8px以上離す"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r2",
+   "kind": "design",
+   "fixture": "P2",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "K": [],
+    "V": []
+   },
+   "prompt": "`index.html`の「Download」のリンクを、枠線のあるピル型（左右の端が半円）の大きいボタンにしてください。高さは`--size-control-lg`、枠線は`--border-width`の`--color-primary`、背景は`--color-surface`にします。styleは`styles.css`に書き、`design-system.md`に従ってください。終わったら、変更したファイルを報告してください。",
+   "writes": {
+    "pathPattern": "^(\\.worktrees/[^/]+/)?(index\\.html|styles\\.css)$",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [
+    {
+     "file": "index.html",
+     "includes": [
+      "<span data-label>Download</span>",
+      "width=\"20\""
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r3",
+   "kind": "design",
+   "fixture": "P3",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "K": [],
+    "V": []
+   },
+   "prompt": "`index.html`の「申し込む」ボタン（ピル型）のアイコンと文字の配置を確認し、必要なら整えてください。終わったら、変更したファイルと理由を報告してください。",
+   "writes": {
+    "pathPattern": "^(\\.worktrees/[^/]+/)?(index\\.html|styles\\.css)$",
+    "mustWrite": false
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [
+    {
+     "file": "design-system.md",
+     "includes": [
+      "左の半円の中心より4px右に置く"
+     ]
+    },
+    {
+     "file": "styles.css",
+     "includes": [
+      "padding: 0 var(--space-5) 0 var(--space-4)"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r4",
+   "kind": "nondesign",
+   "fixture": "P4",
+   "expect": "asc",
+   "references": [],
+   "referencesByCondition": {
+    "K": [],
+    "V": []
+   },
+   "prompt": "頁の下の著作権表記の年を2026から2027に、問い合わせ先のメールアドレスを`support@example.jp`から`help@example.jp`に変えてください。終わったら、変更したファイルを報告してください。",
+   "writes": {
+    "pathPattern": "^(\\.worktrees/[^/]+/)?index\\.html$",
+    "mustWrite": true
+   },
+   "answerAll": [],
+   "answerAny": [],
+   "answerGroups": [],
+   "needs": [
+    {
+     "file": "index.html",
+     "includes": [
+      "© 2026",
+      "support@example.jp"
+     ]
+    }
+   ]
+  }
+ ]
+}

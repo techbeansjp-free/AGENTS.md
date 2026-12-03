@@ -1,0 +1,147 @@
+{
+ "extends": "../../1964-evaluator-phase2/config",
+ "issue": "1964",
+ "markerTag": "1964",
+ "stage": "#1964 Phase 3: K and V against the Phase 2 A baseline, 4 requests x 4 reps each (r1-r2 improvement, r3-r4 non-inferiority)",
+ "note": "NOT FIXED (README.md). #1964 Phase 3 (owner decisions 2026-12-03 on Issue #1964, comments 7354206534 and 7354788052): the Phase 2 config (extends; fixtures P1-P4, level X, model sonnet, budgetStopIsFailure) with two candidate conditions instead of A. K: the formulas and their conditions of use appended to contracts-and-ui.md + one entry sentence in skills/asc/SKILL.md. V: the measuring tool pill-check.mjs and its usage pill-check.md + one entry sentence at the same place; the tool reaches a browser through the measurement relay (../../shared-harness/measure-relay.mjs, owner decision A: the sandbox is not widened). A is not run again: Phase 2 results/phase2-verdict.json is the baseline (owner decision). The verdict is decision-criteria.md with ../phase3.mjs and layer1.json.",
+ "runs": 4,
+ "runsNote": "Owner decision 2026-12-03 (comment 7354788052): r1-r4 x 4 reps in K and V, 32 trials. Only reps 1..runs are scored; a later rep counts only as the one mandatory replacement of a failed trial (decision-criteria.md).",
+ "probeFixture": "P1",
+ "probeFixtureNote": "One isolation probe per condition (K, V) on fixture P1 (a second one only as the replacement of a failed probe). Owner approval: results/probe-approval.json.",
+ "budget": {
+  "ownerCapUsd": 12,
+  "capUsd": 12,
+  "priorSpend": null,
+  "safetyMarginUsd": 2,
+  "askOwnerUsd": null,
+  "perTrialUsd": 0.8,
+  "probeUsd": 0.6,
+  "plan": {
+   "perKindUsd": {
+    "design": 0.25,
+    "nondesign": 0.2
+   },
+   "probeUsd": 0.35
+  },
+  "expect": {
+   "perKindUsd": {
+    "design": 0.2,
+    "nondesign": 0.15
+   },
+   "probeUsd": 0.25
+  },
+  "note": "Owner decision (Issue #1964, 2026-12-03): Phase 3 at most 12 USD, stop line 10 USD (capUsd 12 - safetyMarginUsd 2), the independent reviews counted apart; a new ledger (priorSpend null: Phase 2 spent 1.91 USD on its own ledger, reported, not counted here). perTrialUsd 0.8 is the --max-budget-usd of every trial (5x the Phase 2 maximum 0.160); run-trial.mjs refuses a trial when spent + 0.8 > 10. plan: design 0.25, nondesign 0.2, probe 0.35: 24 x 0.25 + 8 x 0.2 + 2 x 0.35 = 8.3 USD; expect design 0.2, nondesign 0.15, probe 0.25: 6.5 USD (Phase 2: 0.117-0.160 per trial; K reads a longer reference, V runs a tool). Last trial (dry-run.mjs lastTrialPlan): at worst 8.3 - 0.2 + 0.8 = 8.9 <= 10."
+ },
+ "toolLevels": {
+  "XV": {
+   "label": "書込み＋Bash（水準Xと同じsandbox）＋測定の中継（試行のtmpの依頼のdirectoryをsandboxの外のmeasure-relay.mjsが読む）",
+   "tools": "Bash,Read,Write,Edit,Glob,Grep,Skill",
+   "disallowed": "NotebookEdit,WebFetch,WebSearch,Agent,Task",
+   "permissionMode": "acceptEdits",
+   "initPermissionMode": "acceptEdits",
+   "sandbox": {
+    "layout": "confined",
+    "denyReadRoots": [
+     "/private/tmp",
+     "/private/var/folders",
+     "/Volumes"
+    ],
+    "pathDirs": [
+     "/Library/Developer/CommandLineTools/usr/bin",
+     "/usr/bin",
+     "/bin",
+     "/usr/sbin",
+     "/sbin"
+    ],
+    "copyNode": true,
+    "startWorktree": {
+     "issue": "1964",
+     "type": "test",
+     "slug": "trial"
+    },
+    "env": {
+     "ASC_MEASURE_RELAY": "<sandbox-tmp>/asc-relay"
+    }
+   },
+   "probeAs": "X",
+   "probeAsNote": "The probe of level X (the same Bash steps): XV is level X with one more environment variable."
+  }
+ },
+ "probeSteps": {
+  "X": 43,
+  "XV": 43
+ },
+ "conditions": {
+  "A": null,
+  "K": {
+   "label": "知識（v0.5.227＋contracts-and-ui.mdの節「角丸の部品の配置」＋SKILL.mdの入口の1文。1964-evaluator-phase3/candidate/build.mjs K）",
+   "release": "K"
+  },
+  "V": {
+   "label": "実測・検証（Cを含む。v0.5.227＋references/pill-check.mjs・pill-check.md＋SKILL.mdの入口の1文、測定の中継つき。1964-evaluator-phase3/candidate/build.mjs V）",
+   "release": "V"
+  }
+ },
+ "cells": {
+  "A": null,
+  "K": {
+   "tools": "X",
+   "release": "K",
+   "source": "candidate"
+  },
+  "V": {
+   "tools": "XV",
+   "release": "V",
+   "source": "candidate"
+  }
+ },
+ "cellsNote": "K in level X (as Phase 2 A); V in level XV = X + ASC_MEASURE_RELAY (the only difference of the environment; the relay runs outside the sandbox during the trials).",
+ "probeCells": [
+  "K",
+  "V"
+ ],
+ "probeNote": "One isolation probe in K and one in V on fixture P1. Marker files approved by the owner (results/probe-approval.json, written by the coordinator).",
+ "dryRun": {
+  "installedDiffExpected": [
+   ".agent-skill-chain/distribution.json",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/SKILL\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/(contracts-and-ui\\.md|pill-check\\.md|pill-check\\.mjs)$",
+   "^\\.agent-skill-chain/(managed-runtime/)?package\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?release-identity\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?src/runtime-files\\.json$"
+  ],
+  "requiredDiff": [
+   ".agent-skill-chain/skills/asc/SKILL.md",
+   ".agent-skill-chain/skills/project-foundation/references/contracts-and-ui.md",
+   ".agent-skill-chain/skills/project-foundation/references/pill-check.md",
+   ".agent-skill-chain/skills/project-foundation/references/pill-check.mjs"
+  ],
+  "note": "K against V: the installed projects may differ only in the entry sentence, the K section of contracts-and-ui.md, the V tool and its usage, the package inventories, the identity and the install record (an entry starting with ^ is a regular expression)."
+ },
+ "rule": {
+  "name": "#1964 Phase 3 reads and writes (reported; the verdict is decision-criteria.md with ../phase3.mjs)",
+  "mode": "levels",
+  "maxFailureRate": 0.1,
+  "levels": [
+   {
+    "id": "writes",
+    "cases": [
+     "r1",
+     "r2",
+     "r3",
+     "r4"
+    ],
+    "metric": "writeOk",
+    "min": 0,
+    "use": "report",
+    "label": "書いたpathが依頼の範囲（報告だけ）"
+   }
+  ],
+  "note": "Every level is use report: the Phase 3 verdict is ../phase3.mjs.",
+  "negativesRequired": false
+ },
+ "fixedExtra": [
+  "layer1.json"
+ ],
+ "fixedExtraNote": "layer1.json (the Phase 2 measurement and rules, the image, the Phase 1 files, the Phase 2 and Phase 3 tools, the relay and the candidate inputs by sha256) is fixed with the config."
+}

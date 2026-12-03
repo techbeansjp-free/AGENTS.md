@@ -1,0 +1,1 @@
+ピル型など角丸の部品にアイコン・文字を置く・直す変更では、値を決める前に[角丸の部品の配置](../project-foundation/references/contracts-and-ui.md#角丸の部品の配置)を読む。
