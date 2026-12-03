@@ -16,3 +16,5 @@
 - `start`の出力（dry runのfixtureで測った）：Aは1,218〜1,228 B、Gは4,181〜4,191 B（増加2,963 B、上限3 KB以内。レビューの是正の前のK3で測った。是正は`start`の出力を変えない）。
 - Codexの準備（`prepare`だけ、2026-12-03）：5試行で、Codex用の登録をworktreeでcommitしてmainへ進め、開始のworktreeを作れた。TはAGENTS.mdに読む契機の塊を置く（`agents-md`）。
 - Claude Codeの試行は`results/probe-approval.json`（ownerの承認の記録）が要る。担当は書かない。
+- **測定済み（2026-12-03）。** Claude Codeはprobe 5件（全部合格）と90試行（13.3439 USD）、Codexは90試行。結果と判定は[../README.md](../README.md)「基準4の結果（Claude Code）」。固定の後の読み（`start`のJSONの部分だけの量・C3の案内の切れ・C4の案内の到達）は[../after-fixation.mjs](../after-fixation.mjs)の`results/after-fixation.json`で、判定には使わない。
+- 手順（実際に行ったもの）：`fixation.mjs check` → `markers.mjs create <worktree>` → `run-trial.mjs /var/tmp/r8 <A|G|T|H|P> probe 1 --fixture <dry3>/fixture-<条件>-C0 …` → `probe-check.mjs`・`compare`・`publish` → `markers.mjs remove` → `run-all.mjs planned` → `collect.mjs`・`judge.mjs` → `score/reach.mjs /var/tmp/r8 <codex-runs> <scorer a6944d35b> results/reach.json` → `../after-fixation.mjs`。fixtureはdry runの`/private/var/tmp/asc-2028/dry3/fixtures`。

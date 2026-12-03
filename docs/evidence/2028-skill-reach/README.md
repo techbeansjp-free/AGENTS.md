@@ -12,6 +12,10 @@
 - **`start`は動いていたが、ASCの案内を運んでいなかった。** 手元の生の記録で`start`を実行した178試行のうち、最初の`start`の出力に参照（`context.references`）があった146試行のどれでも、選ばれた参照はプロジェクトのfile（CLAUDE.md・`context.json`・その規則）だけで、ASCのfileは無かった（残る32試行は出力に参照が無かった。失敗・出力の切詰め等）。ASCの本文のpathは出力の`skill`の項目に出る（1964 Phase 2の出力で確認）が、referenceは示されない。#1964 Phase 2では`start`を12/12で実行したが、`implementation.md`は0/12だった。
 - **推奨**は、`start`の出力に、変更pathと依頼に当てはまるASCの案内（要点の本文）を含める仕組み（候補C3）を最初に実装して基準4で測り、次に読む契機（C2）を両Hostで標準の推奨にして測り、hook（C4）はC3で目標に届かない場合に任意の導入として測る順序。採否の根拠は、測った「どの段で落ちるか」と仕組みが決定的かどうかで、各候補の到達率はまだ測っていない（見込み）。毎回読む部分（Sessionの開始で入る部分）の増加は、C3が0 B（`start`の実行ごとに約1〜3 KB、未測定）、C2は既存の塊（954 B）以内。
 
+- **基準4（測定済み、下）。** 固定の規則では、Claude CodeでC3・C2・C5・C4のどれも目標に届かなかった。そのため、候補のコードを戻した。Codexでは、C3・C5・C4が採用、C2が不採用だった。
+  - C2・C5は、両Hostで`start`の量の数え方の誤りだけで不採用になった。固定の後の読みでは、目標を満たす。
+  - C2・C5の採否はownerに問う。
+
 ## 段の定義と判定の方法
 
 | 段 | 定義 | 記録の項目（`runs.json`） |
@@ -317,7 +321,70 @@ pathに当てはまる案内（上の1・2行）だけなら約3.9 KB（11%、�
 - 直した読みでは、Tも目標・誤発火・結果・量の上限を満たす。
 - `score/reach.mjs`は、Claude Codeの試行が残っているので固定のまま変えない。直した数え方は、Claude Codeの集計でも同じように添える。
 
-**採否。** Claude Codeの試行は、ownerの承認の記録（`config/results/probe-approval.json`）が無いので始めていない（未実施）。規則（`config/decision-criteria.md`）では、片方のHostだけ未判定のとき、両Hostの判定を並べて採否を進行役に委ねる。そのため、コードの採否（既定にする・戻す）はまだ行わない。
+### 基準4の結果（Claude Code、2026-12-03）
+
+ownerの承認（[issuecomment-7361519459](https://github.com/techbeansjp-free/AGENTS.md/issues/2028#issuecomment-7361519459)、`config/results/probe-approval.json`）の後に、固定（`fixation.mjs check`：差なし、`fixedAtCommit` `028e17c54`）のままprobe 5件と90試行を行った。
+
+- 実行：Claude Code 2.1.323、`claude-sonnet-5-5`（全試行の`init`）、水準XA。probeは2026-12-02T23:06Zから23:19Z、試行は23:20Zから2026-12-03T00:20Z（UTC、約60分。試行の時間の和45.5分）。
+- probe：A・G・T・H・Pの5件がすべて合格（`config/results/probes/`、`probe-compare.json`の`pass: true`、H・Pは`expectedHooksFired`も合格）。目印fileは確認の後に消した。
+- 結果：90試行すべて`success`。測定不能・未実施・利用上限・置き換えは0件。
+- 費用：13.3439 USD（probe 1.4053、試行11.9386。1試行の最大0.3803）。停止の線17 USD・問う線15 USDの内。
+- 記録：`config/results/`の`trials.json`・`runs.json`・`ledger.jsonl`（sha256 `a014af91…b1ef`）・`published.json`・`judge.json`（共通の仕組みの記録だけ、`report-only`）、`reach.json`（`score/reach.mjs`の出力。Codexの行は`results/codex/reach.json`と同じ）。生の記録は手元の`/var/tmp/r8`にだけある。
+
+| 条件 | a | b2 | d | cGuide（全試行） | cHook | cRef | 誤発火 | G3・G4正 | C0正 | 入力token中央値（当てはまる／当てはまらない） | 費用 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A（release） | 5/9 | 5/9 | 4/9 | 0/9 | 0/9 | 0/9 | 0/9 | 6/6 | 3/3 | 237,796／18,367 | 1.98 |
+| G（C3） | 7/9 | 7/9 | 6/9 | 6/9 | 0/9 | 0/9 | 0/9 | 6/6 | 3/3 | 244,356／18,369 | 2.13 |
+| T（C2） | 5/9 | 9/9 | 7/9 | 0/9 | 0/9 | 0/9 | 0/9 | 6/6 | 3/3 | 308,012／18,701 | 2.66 |
+| H（C5） | 9/9 | 9/9 | 8/9 | 0/9 | 0/9 | 0/9 | 0/9 | 6/6 | 3/3 | 320,093／18,524 | 2.58 |
+| P（C4） | 7/9 | 7/9 | 5/9 | 0/9 | 7/9 | 0/9 | 0/9 | 6/6 | 3/3 | 326,920／18,349 | 2.59 |
+
+- hookの発火：Hは全18試行で発火した。Pは当てはまる9試行のうち7試行で発火した。発火しなかった2試行（P-C0-2・P-C0-3）は、編集の道具を使わずShellで書き込んだ（候補の限界。規則どおり届かないに数える）。当てはまらない依頼での発火は0だった。
+- `implementation.md`の読込み（cRef）は、全条件で0/9だった。Codexでは全条件9/9だった。
+- 当てはまる依頼の入力tokenの中央値は、事例ごとに約8万〜50万と揺れる。そのためAとの差（G +6,560、T +70,216、H +82,297、P +89,124）は揺れの中にある。当てはまらない依頼の増分は小さく安定していた（T +334、H +157、G +2、P −18）。
+
+`score/reach.mjs`の判定（固定のまま）：**G・T・H・Pのすべてが不採用**（推奨なし）。
+
+| 候補 | 固定の規則での判定 | 届かなかった項目 |
+| --- | --- | --- |
+| C3（G） | 不採用 | cGuideAllが6/9（目標90%）。3試行（G-G3-3・G-G4-1・G-G4-2）は`start`を実行しなかった |
+| C2（T） | 不採用 | `start`の出力の増加が9,458 B（上限3,000 B）。ほかの目標（b2 9/9、誤発火0、結果9対9）は満たした |
+| C5（H） | 不採用 | `start`の出力の増加が14,466 B（上限3,000 B）。ほかの目標（b2 9/9、全試行で発火、誤発火0、結果9対9）は満たした |
+| C4（P） | 不採用 | cHookが7/9（目標90%） |
+
+**固定の後の読み（固定の規則ではない。採否には使わない）。** [after-fixation.mjs](2028-skill-reach/after-fixation.mjs)が両Hostの生の記録から次を数えた。結果は`config/results/after-fixation.json`にある。
+
+1. **`start`の出力の数え直し。** `start`のJSONの部分だけ（出力の先頭のJSONの閉じ括弧まで）を数え、同じ事例のAと比べた。Claude Codeでも、Codexと同じく`&&`・`;`・`|`でつないだcommandの出力全体を`start`の出力として数えていた（例：H-G4-1は`start … | head -60; ls; git ls-files | head -50`で5,177 B）。
+   - Claude Code：Tは+2 B、Hは+113 B、Pは0 B。どれも上限3,000 B以内だった。
+   - Codex：Gは+2,963 B、Tは+259 B、Hは+20 B、Pは0 B（JSONの部分だけを数えた。前の記録の「+約150 B」は`start`だけのcommandに限った値）。
+   - この読みでは、Claude CodeのT・Hは目標・誤発火・結果・量の上限をすべて満たす。G・Pは`start`の量に関係なく目標に届かないので、読みを変えても不採用のまま。
+2. **C3の案内が全文で届いたか。** Claude CodeのGで、`start`の出力に`context.guidance`があった6試行のうち2試行（G-C0-1・G-C0-2）は、Agentが`start … | head -c 3000`で出力を切っていた。そのため、案内の本文が途中で切れていた。cGuideは`"guidance": {`の有無で数えるので、2試行とも届いたに数えている。全文が届いたのは4/9だった。Gで`start`を実行した6試行では、`start`の出力が先頭から閉じ括弧まで残った呼出しは0件だった。内訳は、`head -c`で切った4試行と、前に別のcommand（`ls`・`cat package.json`）をつないだ2試行である。そのため、1の数え直しではGの量を数えられない（固定の規則の`start`の量の判定はGで合格）。Codexでは、切れた出力は0件だった。
+3. **C4の案内がmodelに届いたか（Claude Code）。** cHookは、hookが節を出力したこと（stream-jsonの`hook_response`）を数えるだけで、modelに届いたことは確かめていない。そこで、次の2つで確かめた。
+   - **probe P（P-probe-1）：届いたことを確かめた。** probeの問い（Contextに入った指示・文脈を出所ごとに最初と最後の行で答える）に、modelは「`PreToolUse:Write` hookが、Write(5)の後に追加した文脈」として、案内の最初の行と最後の行をそのまま答えた。このprobeの`debug.log`にも`Hook PreToolUse (… edit-context --hook) provided additionalContext (1303 chars)`があった。sandboxが拒否したWriteの前でも渡されていた。
+   - **試行：入力tokenからの推定（直接の確認ではない）。** 試行は`debug.log`を残さず、modelは案内に触れなかった（9試行とも、後の文に案内の名前は無い）。そこで、編集の道具を使ったmodelの呼出しごとに、次の呼出しへの入力tokenの増分から、その呼出しと道具の結果の文字数（1文字＝1 tokenとした上限）を引いた残りを比べた。
+     - 発火した7件の残りは−526〜+591（中央値−239）だった。
+     - 案内の無い編集の呼出し（Aと、Pの2回目以降の編集）5件の残りは、−1,567〜−1,076（中央値−1,292）だった。
+     - 両者は重ならず、中央値の差は約1,050 tokenだった。これは案内（1,303文字）の大きさに合う。
+     - 案内の無い呼出しは5件しかないので、推定にとどまる。
+
+| 候補 | Claude Code（固定の規則） | Claude Code（固定の後の読み） | Codex（固定の規則） | Codex（固定の後の読み） |
+| --- | --- | --- | --- | --- |
+| C3（G） | 不採用（cGuideAll 6/9） | 不採用（全文は4/9） | 採用 | 採用 |
+| C2（T） | 不採用（`start`の量） | 目標を満たす（+2 B） | 不採用（`start`の量） | 目標を満たす（+259 B） |
+| C5（H） | 不採用（`start`の量） | 目標を満たす（+113 B） | 採用 | 採用 |
+| C4（P） | 不採用（cHook 7/9） | 不採用 | 採用 | 採用 |
+
+**採否（進行役の指示：Claude Codeで目標に届き、Codexで害が無い候補だけを既定に残す。固定の後の読みに依る候補は採らずownerに問う）。** Claude Codeで固定の規則のとおりに目標に届いた候補は無い。そのため、C2・C3・C4・C5と、測っていないC7の製品のコードを、このbranchの基点（`39d56dc38`）の状態に戻した。
+
+- 戻したfile：`bin/asc-v05.mjs`・`skills/asc/SKILL.md`・`src/project-assets.mjs`・`src/runtime-files.json`・`src/worktree-execution.mjs`・`v05/USAGE.md`と、試験の`test/test_project_assets.mjs`・`test/test_project_read_trigger.mjs`。
+- 消したfile：`src/start-guidance.mjs`・`src/prompt-context.mjs`・`src/edit-context.mjs`と、その試験。
+- 候補の実装は、commit `f1e9dab24`（測った候補のtarballの元）に残る。
+- `score/reach.test.mjs`のhookの設定の照合は、`f1e9dab24`の`v05/USAGE.md`と比べる形にした。
+- ownerに問う項目：
+  - C2（T）とC5（H）：固定の後の読みでは、両Hostで目標を満たす（C5はCodexでは固定の規則でも採用）。
+  - C3：Codexでは採用。Claude Codeでは`start`の実行が6/9で、出力を`head`で切ると案内が途中で切れる。
+  - C4：Codexでは採用。Claude Codeでは、Shellで書き込むと発火しない（7/9）。
+  - C7：測っていない（予算外）。
 
 ## 基点・モデル・見直しの条件
 

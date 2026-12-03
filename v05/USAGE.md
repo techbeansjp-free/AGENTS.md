@@ -633,10 +633,10 @@ Linux Hostのsandboxが保護目的で作る読取り専用`/dev/null` mountをG
 
 Skill登録は発見のためのmetadata配置であり、本文を読むことや手順を適用することの保証ではない。CLAUDE.mdにこの文例を置くと、該当する依頼でSkill本文を読み手順を適用する機会が増える。一方で、読む機会が増える分だけ入力トークンも増える。コードが無くCLAUDE.mdが案内文だけのフォルダでは、変更を伴う依頼を明記した文例が必要になる。
 
-Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、この文例をCLAUDE.mdの末尾へ区切り付きの塊（`<!-- asc:read-trigger v1 -->`〜`<!-- /asc:read-trigger -->`）で追記する案を`readTrigger`として示す（`default`は推奨する選択肢の名前で、それだけでは何も適用しない。`options`の各項目に対象path、作成か追記か、現在のfileのsha256（無ければ`absent`）、追記する塊のsha256（`blockSha256`）、unified diff）。所有者が差分を確認し、`--apply --adopt-read-trigger claude-md@<beforeSha256>:<blockSha256>`（表示された値）を指定した場合だけ追記する。表示の後にCLAUDE.mdが変わった場合や、適用に使うASCの版で追記する文が変わった場合は全体を停止する。既存のbyteは変更・並べ替えしない（追記の結果はbyte単位で作り、改行がCRLFのfileには塊もCRLFで追記する）。採用は配布記録（`distribution.json`の`readTrigger.adopted`）に残り、以後は提案しない。塊を後で消しても再追加しない。CLAUDE.mdに既に塊がある場合、CLAUDE.mdの記述がAGENTS.mdの参照だけで正本を判別できない場合、CLAUDE.mdがsymlink・hardlink・大きすぎる等で安全に読めない場合、UTF-8でない（NULやUTF-16の印を含む）場合、改行がCRLFとLFの混在の場合、大文字小文字だけが違う名前のfile（`claude.md`等）がある場合は追記を提案せず、`readTrigger.manual`に文例と理由を示す（共有規約を一方から参照している場合は正本だけへ手で追記する）。Codex（`--register-skill`で登録した利用先）には、同じ塊をAGENTS.mdの末尾へ追記する案（id `agents-md`）を同じ形で示し、`--adopt-read-trigger agents-md@<beforeSha256>:<blockSha256>`で採用する（1回の適用で採用できるのは1つ）。CLAUDE.mdが`@AGENTS.md`の行でAGENTS.mdを取り込んでいる場合、Claude CodeはAGENTS.mdの塊を取込みで読むので、CLAUDE.mdへの追記は提案せず（`targets`の状態`imported`）、AGENTS.mdへの追記を提案する（塊を二重に読まない）。CLAUDE.mdがAGENTS.mdを文で参照するだけ（取り込まない）の場合、Claude CodeはAGENTS.mdを毎回は読まない。`targets`は対象fileごとの状態（`proposed`・`present`・`adopted`・`imported`・`manual`）を示す。文例は事実の文で書き、`@`を含まない（取り込まれても別の取込みにならない）。`uninstall`は採用した塊を所有者のfileの一部として残し、`retained`に示す。
+Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、この文例をCLAUDE.mdの末尾へ区切り付きの塊（`<!-- asc:read-trigger v1 -->`〜`<!-- /asc:read-trigger -->`）で追記する案を`readTrigger`として示す（`default`は推奨する選択肢の名前で、それだけでは何も適用しない。`options`の各項目に対象path、作成か追記か、現在のfileのsha256（無ければ`absent`）、追記する塊のsha256（`blockSha256`）、unified diff）。所有者が差分を確認し、`--apply --adopt-read-trigger claude-md@<beforeSha256>:<blockSha256>`（表示された値）を指定した場合だけ追記する。表示の後にCLAUDE.mdが変わった場合や、適用に使うASCの版で追記する文が変わった場合は全体を停止する。既存のbyteは変更・並べ替えしない（追記の結果はbyte単位で作り、改行がCRLFのfileには塊もCRLFで追記する）。採用は配布記録（`distribution.json`の`readTrigger.adopted`）に残り、以後は提案しない。塊を後で消しても再追加しない。CLAUDE.mdに既に塊がある場合、CLAUDE.mdの記述がAGENTS.mdの参照だけで正本を判別できない場合、CLAUDE.mdがsymlink・hardlink・大きすぎる等で安全に読めない場合、UTF-8でない（NULやUTF-16の印を含む）場合、改行がCRLFとLFの混在の場合、大文字小文字だけが違う名前のfile（`claude.md`等）がある場合は追記を提案せず、`readTrigger.manual`に文例と理由を示す（共有規約を一方から参照している場合は正本だけへ手で追記する）。自動提案の対象はCLAUDE.mdだけで、Codex（AGENTS.md）は所有者が文例を確認して手で採用する。`uninstall`は採用した塊を所有者のfileの一部として残し、`retained`に示す。
 
 ```text
-このプロジェクトでASCを使う。実装・修正・画面やファイルの新規作成など変更を伴う依頼（依頼の中身がBRIEF.md等のfileにある場合を含む）と、開発の開始・再開・PR提出・許可されたmergeと後片付け・ASCの更新の依頼の手順は.agent-skill-chain/skills/asc/SKILL.mdにあり、その手順はfileを探す・読む前の作業場所の決定と`start`から始まる。依頼に必要なreferenceは本文の各節が示す。変更のレビュー・指摘の是正、調査、見積、検証の高速化などの手順は.agent-skill-chain/skills/README.mdの目的別一覧にある。本文が無い場合は導入状態の確認が要る。対象・規約・版が変わった場合は、影響する箇所の読み直しが要る。通常の質問・翻訳等はASCの対象ではない。Skillの読取りは外部操作の許可ではない。
+このプロジェクトでASCを使う。実装・修正・画面やファイルの新規作成など変更を伴う依頼（依頼の中身がBRIEF.md等のfileにある場合を含む）と、開発の開始・再開・PR提出・許可されたmergeと後片付け・ASCの更新の依頼では、fileを探す・読む前に.agent-skill-chain/skills/asc/SKILL.mdを読み、依頼に必要なreferenceだけを参照する。変更のレビュー・指摘の是正、調査、見積、検証の高速化などの依頼は、.agent-skill-chain/skills/README.mdの目的別一覧から該当するSkillを選んで読む。本文が欠落していれば導入状態を確認する。対象・規約・版が変わった場合は影響する箇所を読み直す。通常の質問・翻訳等には開発工程を追加しない。Skillの読取りから外部操作の許可を推定しない。
 ```
 
 新規導入は配布・登録後に正本への到達を確認する。既存導入では既存文書の参照先と旧登録を照合し、利用者の記述を保持した差分として採用する。配布版更新時は採用済みの文例まで自動変更されない（文例が更新されても、採用済みの塊は書き換えず、再提案もしない）。
@@ -652,48 +652,6 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 Codexでは新しいsessionで `$model-deliberation` を明示選択する。自然文の協議依頼だけで起動しない場合は、この明示選択を行う。通常の設計依頼では自動選択しない設定であり、ファイルを直接指定する読取りまで権限機構として禁止するものではない。本文でも明示協議依頼を確認し、Agent起動を制限する。使用するCodex版で明示選択と非選択を実測してから採用する。[公式Skill設定](https://developers.openai.com/codex/skills/)を確認する。
 
 この任意directoryは `project-assets --register-skill` の登録対象ではなく、managed-runtime内の配布原本である。採用後の任意登録もproject-assetsの自動更新対象ではない。更新時は元の配布原本と採用先を比較し、policyを落とさない。Claude Codeや他Hostの登録への変換は本提供方法では扱わない。未確認のHostで明示限定を保証したとはしない。
-
-## 依頼のたびにASCの所在を示す（任意）
-
-`prompt-context --hook`は、HostのUserPromptSubmit hook（依頼のたびに発火）に登録すると、ASCの所在（本文のpathとSkill名）と、ASCが対象にする依頼（変更を伴う依頼）・対象にしない依頼（質問・説明・翻訳・調査だけ）を事実の短い文（約400 byte）で差し込む。入力・Git・ネットワークを読まず、依頼ごとに同じ文を返す。登録は任意で、`project-assets`は利用者のHost設定を書き換えない。差し込む文は`node .agent-skill-chain/bin/asc.mjs prompt-context --hook`で確かめられる。
-
-Claude Code（`.claude/settings.json`）:
-
-```json
-{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" prompt-context --hook","timeout":10}]}]}}
-```
-
-Codex（trustしたprojectの`.codex/hooks.json`。trustの扱いは下の節と同じ）:
-
-```json
-{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"node \"$(git rev-parse --show-toplevel)/.agent-skill-chain/bin/asc.mjs\" prompt-context --hook","timeout":10}]}]}}
-```
-
-依頼のたびに文が入るので、毎回の入力が増える。
-
-## 編集するpathに当てはまる案内を編集の前に示す（任意）
-
-`edit-context --hook`は、HostのPreToolUse hook（Claude CodeのEdit・Write・MultiEdit、Codexの`apply_patch`）に登録すると、編集するpathに当てはまるASCの案内の節（`start --path`が返す節と同じ選び方）を、編集の直前に差し込む。同じsessionで同じ節は1回だけ示し、ASC・Hostのfile（どの階層の`.agent-skill-chain/`・`.claude/`・`.agents/`・`.codex/`・`.git/`も）の編集には示さない。sessionの作業directoryの外のpathは、file名だけを示す。編集を止めず、失敗しても何も出さずに終了コード0で終わる。OSの一時directoryの利用者ごとのdirectoryに、sessionごとに示した節の記録を置く。Shellのcommandでの書込みには発火しない。
-
-Claude Code（`.claude/settings.json`）:
-
-```json
-{"hooks":{"PreToolUse":[{"matcher":"Edit|Write|MultiEdit","hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" edit-context --hook","timeout":10}]}]}}
-```
-
-Codex（trustしたprojectの`.codex/hooks.json`）:
-
-```json
-{"hooks":{"PreToolUse":[{"matcher":"^apply_patch$","hooks":[{"type":"command","command":"node \"$(git rev-parse --show-toplevel)/.agent-skill-chain/bin/asc.mjs\" edit-context --hook","timeout":10}]}]}}
-```
-
-## サブエージェントの開始時にASCの入口を示す（任意、Claude Code）
-
-`subagent-context --hook`は、Claude CodeのSubagentStart hookに登録すると、サブエージェントの開始時に、ASCの所在と変更作業の入口（`start <worktree> --path <path>`がそのpathに当てはまる案内だけを返すこと）を事実の短い文（約200 byte）で差し込む。規則の本文は含めない。入力・Git・ネットワークを読まない。CodexにはSubagentStartに当たるhookが無い。
-
-```json
-{"hooks":{"SubagentStart":[{"hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" subagent-context --hook","timeout":10}]}]}}
-```
 
 ## compaction後に現在地を差し込む
 

@@ -4,6 +4,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {claudeStages, codexStages, decide, summarize, START_INCREASE_MAX} from './reach.mjs';
@@ -86,8 +87,10 @@ test('codexArgs: the hook override is one TOML value with the matcher of the pla
   assert.deepEqual(p.slice(0, 5), ['exec', '--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check']);
 });
 
-test('the hook settings of cells H and P (Claude Code) and of the Codex plan are the v05/USAGE.md examples', () => {
-  const usage = fs.readFileSync(path.join(REPO, 'v05/USAGE.md'), 'utf8');
+// The candidates were packed from f1e9dab24 (../release.json); their hook examples were reverted after the measurement
+// (../../README.md 基準4の採否), so the examples are read from that commit.
+test('the hook settings of cells H and P (Claude Code) and of the Codex plan are the v05/USAGE.md examples of the candidate commit', () => {
+  const usage = execFileSync('git', ['show', 'f1e9dab24:v05/USAGE.md'], {cwd: REPO, encoding: 'utf8'});
   const blocks = [...usage.matchAll(/```json\n(\{"hooks":.*\})\n```/g)].map((m) => JSON.parse(m[1]));
   const conds = JSON.parse(fs.readFileSync(path.join(here, '../conditions.json'), 'utf8'));
   for (const [cell, ev] of [['H', 'UserPromptSubmit'], ['P', 'PreToolUse']]) {

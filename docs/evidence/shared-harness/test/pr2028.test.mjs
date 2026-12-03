@@ -51,7 +51,7 @@ test('#2028 the fixture, dry run, trial and probe use the cell helpers (source c
   assert.match(src('probe-check.mjs'), /add\('expectedHooksFired'/);
 });
 
-test('#2028 rule.mode report: any number of conditions with the deciding scorer named; judge gives no verdict', async () => {
+test('#2028 rule.mode report accepts any number of conditions with the deciding scorer named; judge gives no verdict', async () => {
   const SC = await import('../score.mjs');
   const cells = {A: {}, G: {}, T: {}, H: {}, P: {}};
   assert.deepEqual(SC.conditionCountProblems({cells, rule: {mode: 'report', decidedBy: 'score/reach.mjs'}}), []);

@@ -4,8 +4,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
  * applies it only with --adopt-read-trigger <id>@<beforeSha256|absent>:<blockSha256> from that plan. Counterexamples:
  * no write without approval, a stale preimage or changed text stops everything, existing bytes are kept byte for byte
  * (CRLF kept, non-UTF-8 left to the owner), no second proposal, AGENTS.md-only / symlinked / hardlinked / differently
- * cased CLAUDE.md gets manual text, Codex registration gets the AGENTS.md proposal (#2028 C2), a CLAUDE.md importing
- * AGENTS.md gets the block through AGENTS.md only, conflicts write nothing, a failed apply
+ * cased CLAUDE.md gets manual text, Codex-only registration gets no proposal, conflicts write nothing, a failed apply
  * restores CLAUDE.md, a malformed record stops update and uninstall, uninstall keeps the owner's CLAUDE.md.
  */
 import {test} from 'node:test';
@@ -38,14 +37,9 @@ test('the shipped USAGE holds the read trigger text (a heading change is caught 
  assert(text().startsWith('このプロジェクトでASCを使う。'));
  // #1820: the trigger names change-bearing requests (incl. briefs held in a file) and the timing (before searching/reading files).
  assert(text().includes('変更を伴う依頼（依頼の中身がBRIEF.md等のfileにある場合を含む）'));
- assert(text().includes('.agent-skill-chain/skills/asc/SKILL.mdにあり、その手順はfileを探す・読む前の作業場所の決定と`start`から始まる'));
+ assert(text().includes('fileを探す・読む前に.agent-skill-chain/skills/asc/SKILL.mdを読み'));
  assert(text().includes('ASCの更新の依頼'));
- assert(text().includes('通常の質問・翻訳等はASCの対象ではない。'));
- // #2028 C2: fact-phrased (no imperative 読む/読め at the end of a sentence), no '@' (safe inside an @-imported file),
- // and the always-on block stays within 1,000 bytes.
- assert(!/(?:読む|読め|せよ|すること)。/.test(text()));
- assert(!text().includes('@'));
- assert(Buffer.byteLength(block())<=1000);
+ assert(text().includes('通常の質問・翻訳等には開発工程を追加しない。'));
 });
 
 test('the plan proposes the CLAUDE.md pointer with a diff and both hashes, and writes nothing without approval',t=>{
@@ -129,8 +123,8 @@ test('a changed preimage, changed text, wrong id or malformed value stops everyt
 test('existing block, AGENTS.md-only, symlink, hardlink or differently cased file: no proposal',t=>{
  const a=fixture(t);fs.writeFileSync(a.claude,'# P\n<!-- asc:read-trigger v1 -->\nown text\n<!-- /asc:read-trigger -->\n');
  const pa=projectAssets(a.work,opts(a));assert.deepEqual(pa.readTrigger.options,[]);assert.equal(pa.readTrigger.present,true);
- const b=fixture(t);fs.writeFileSync(b.claude,'# Claude\nSee AGENTS.md.\n');
- const pb=projectAssets(b.work,opts(b));assert.deepEqual(pb.readTrigger.options,[]);assert.match(pb.readTrigger.manual.reason,/only refers to AGENTS\.md without importing/);
+ const b=fixture(t);fs.writeFileSync(b.claude,'# Claude\n@AGENTS.md\n');
+ const pb=projectAssets(b.work,opts(b));assert.deepEqual(pb.readTrigger.options,[]);assert.match(pb.readTrigger.manual.reason,/only refers to AGENTS\.md/);
  const c=fixture(t);fs.writeFileSync(path.join(c.work,'AGENTS.md'),'# Agents\n');fs.symlinkSync('AGENTS.md',c.claude);
  const pc=projectAssets(c.work,opts(c));assert.deepEqual(pc.readTrigger.options,[]);assert.match(pc.readTrigger.manual.reason,/symlink/);
  assert.equal(projectAssets(c.work,{...opts(c),apply:true}).applied,true);assert.equal(fs.readFileSync(path.join(c.work,'AGENTS.md'),'utf8'),'# Agents\n');
@@ -143,52 +137,10 @@ test('existing block, AGENTS.md-only, symlink, hardlink or differently cased fil
  }
 });
 
-test('Codex registration gets the AGENTS.md proposal; approval appends it and records agents-md (#2028 C2)',t=>{
- const f=fixture(t);const agents=path.join(f.work,'AGENTS.md'),owner='# Agents\n\nOwner rules.\n';fs.writeFileSync(agents,owner);
- const codex={packageRoot:f.pkg,registerSkill:true};
- const plan=projectAssets(f.work,codex);
- assert.equal(plan.readTrigger.default,'agents-md');
- assert.deepEqual(plan.readTrigger.options.map(o=>[o.id,o.path,o.action,o.beforeSha256,o.blockSha256]),[['agents-md','AGENTS.md','append',sha(owner),sha(block())]]);
- assert.match(plan.readTrigger.options[0].diff,/^--- a\/AGENTS\.md\n\+\+\+ b\/AGENTS\.md\n/);
- assert.deepEqual(plan.readTrigger.targets,[{id:'agents-md',path:'AGENTS.md',status:'proposed'}]);
- assert.throws(()=>projectAssets(f.work,{...codex,apply:true,adoptReadTrigger:`claude-md@absent:${sha(block())}`}),/No such read trigger option/);
- const r=projectAssets(f.work,{...codex,apply:true,adoptReadTrigger:approve(plan.readTrigger.options[0])});
- assert.equal(r.readTriggerAdopted.path,'AGENTS.md');assert.equal(fs.readFileSync(agents,'utf8'),`${owner}\n${block()}`);
- assert.equal(fs.existsSync(f.claude),false);
- const record=JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8'));
- assert.deepEqual(record.readTrigger.adopted,[{id:'agents-md',path:'AGENTS.md',blockSha256:sha(block())}]);
- assert.deepEqual(projectAssets(f.work,codex).readTrigger.options,[]);
- // Both Hosts: CLAUDE.md is still proposed (Claude Code does not read AGENTS.md without an import).
- const both=projectAssets(f.work,{...codex,registerClaudeSkill:true}).readTrigger;
- assert.deepEqual(both.options.map(o=>o.id),['claude-md']);assert.deepEqual(both.targets.map(t=>[t.id,t.status]),[['claude-md','proposed'],['agents-md','adopted']]);
- const plan2=uninstallProjectAssets(f.work,{packageRoot:f.pkg});assert.deepEqual(plan2.retained.map(x=>x.path),['AGENTS.md']);
-});
-
-test('CLAUDE.md that holds the block and imports AGENTS.md: AGENTS.md is not proposed a second block (#2028 review)',t=>{
- const f=fixture(t);fs.writeFileSync(f.claude,'# Claude\nOwner rules.\n');
- const p=projectAssets(f.work,opts(f)).readTrigger;
- projectAssets(f.work,{...opts(f),apply:true,adoptReadTrigger:approve(p.options.find(o=>o.id==='claude-md'))});
- fs.appendFileSync(f.claude,'@AGENTS.md\n');
- const both=projectAssets(f.work,{...opts(f),registerSkill:true}).readTrigger;
- assert.deepEqual(both.options,[]);
- assert.deepEqual(both.targets.map(x=>[x.id,x.status]),[['claude-md','adopted'],['agents-md','manual']]);
- assert.match(both.targets[1].reason,/read twice/);
-});
-
-test('a CLAUDE.md that imports AGENTS.md gets the block through AGENTS.md only, never twice (#2028 C2)',t=>{
- for(const line of ['@AGENTS.md','@./AGENTS.md','  @AGENTS.md  ']){
-  const f=fixture(t);fs.writeFileSync(f.claude,`# Claude\n${line}\n`);
-  const p=projectAssets(f.work,opts(f)).readTrigger;
-  assert.equal(p.default,'agents-md');
-  assert.deepEqual(p.options.map(o=>[o.id,o.action]),[['agents-md','create']]);
-  assert.deepEqual(p.targets,[{id:'claude-md',path:'CLAUDE.md',status:'imported',via:'AGENTS.md'},{id:'agents-md',path:'AGENTS.md',status:'proposed'}]);
-  projectAssets(f.work,{...opts(f),apply:true,adoptReadTrigger:approve(p.options[0])});
-  assert.equal(fs.readFileSync(path.join(f.work,'AGENTS.md'),'utf8'),block());assert.equal(fs.readFileSync(f.claude,'utf8'),`# Claude\n${line}\n`);
-  assert.deepEqual(projectAssets(f.work,opts(f)).readTrigger.options,[]);
- }
- // A mention that is not an import line is not an import.
- const g=fixture(t);fs.writeFileSync(g.claude,'# Claude\nOwner rules.\nRules: @AGENTS.md and more.\n');
- assert.deepEqual(projectAssets(g.work,opts(g)).readTrigger.options.map(o=>o.id),['claude-md']);
+test('Codex-only registration gets no read trigger proposal (Codex stays manual)',t=>{
+ const f=fixture(t);
+ assert.equal('readTrigger' in projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true}),false);
+ assert.throws(()=>projectAssets(f.work,{packageRoot:f.pkg,registerSkill:true,apply:true,adoptReadTrigger:`claude-md@absent:${sha(block())}`}),/No such read trigger option/);
 });
 
 test('a conflicting asset stops everything: the adopted CLAUDE.md is not written',t=>{
@@ -217,7 +169,7 @@ test('a malformed readTrigger record stops update and uninstall; a record withou
  const f=fixture(t);assert.equal(projectAssets(f.work,{...opts(f),apply:true}).applied,true);
  const file=path.join(f.work,'.agent-skill-chain/distribution.json'),record=JSON.parse(fs.readFileSync(file,'utf8'));
  assert.equal('readTrigger' in record,false);assert.equal(projectAssets(f.work,opts(f)).readTrigger.options.length,1);
- for(const bad of [{adopted:'x'},{adopted:[{id:'claude-hook',path:'CLAUDE.md',blockSha256:'0'.repeat(64)}]},{adopted:[{id:'claude-md',path:'../CLAUDE.md',blockSha256:'0'.repeat(64)}]},{adopted:[{id:'agents-md',path:'CLAUDE.md',blockSha256:'0'.repeat(64)}]}]){
+ for(const bad of [{adopted:'x'},{adopted:[{id:'claude-hook',path:'CLAUDE.md',blockSha256:'0'.repeat(64)}]},{adopted:[{id:'claude-md',path:'../CLAUDE.md',blockSha256:'0'.repeat(64)}]}]){
   fs.writeFileSync(file,JSON.stringify({...record,readTrigger:bad}));
   assert.throws(()=>projectAssets(f.work,opts(f)),/Invalid read trigger record/);
   assert.throws(()=>uninstallProjectAssets(f.work,{packageRoot:f.pkg}),/Invalid read trigger record/);

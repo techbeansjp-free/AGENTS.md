@@ -46,8 +46,7 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // (from 305, the v0.5.64-v0.5.66 value), keeping the 8-preimage reserve it had, so a record that also keeps the
 // retired src/repository-facts.mjs stays valid (#1727). The Claude review agent definition (#1993) brings the active
 // count back to 305 with both Hosts, inside the same bound and reserve. #2003 K4 adds src/post-merge-check.mjs: 314.
-// #2028 adds src/start-guidance.mjs, src/prompt-context.mjs and src/edit-context.mjs: 317.
-const maxAssets=317;
+const maxAssets=314;
 const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.
 // src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.
@@ -187,10 +186,6 @@ function catalog(packageRoot,hosts){
 // byte-wise, so existing bytes are never changed or reordered. The text comes from the package's v05/USAGE.md (single
 // source). `default` names the recommended option only; nothing is ever applied without the approval value.
 const readTriggerPath='CLAUDE.md',readTriggerId='claude-md',readTriggerOpen='<!-- asc:read-trigger v1 -->',readTriggerClose='<!-- /asc:read-trigger -->';
-// #2028 C2: the same block is the standard recommendation for Codex too (AGENTS.md). Claude Code reads AGENTS.md only
-// through an import line in CLAUDE.md (`@AGENTS.md`); such a CLAUDE.md gets the block through AGENTS.md, not twice.
-const readTriggerTargets={'claude-md':{path:'CLAUDE.md',host:'Claude Code'},'agents-md':{path:'AGENTS.md',host:'Codex'}};
-const importsAgents=text=>/^[ \t]*@(?:\.\/)?AGENTS\.md[ \t]*\r?$/m.test(text);
 export function readTriggerText(packageRoot=defaultPackage){
  const usage=read(packageRoot,'v05/USAGE.md');
  const m=usage&&/### ASCを読む契機を利用先へ採用する（任意）[\s\S]*?```text\n([\s\S]*?)\n```/.exec(usage.toString());
@@ -211,8 +206,8 @@ function readTriggerAfter(before,text){
  const sep=before.length===0?Buffer.alloc(0):before.subarray(before.length-e.length).equals(e)?e:Buffer.concat([e,e]);
  return Buffer.concat([before,sep,block]);
 }
-function appendDiff(before,text,target=readTriggerPath){
- const head=`--- ${before===null?GIT_NULL_DEVICE:`a/${target}`}\n+++ b/${target}\n`;
+function appendDiff(before,text){
+ const head=`--- ${before===null?GIT_NULL_DEVICE:`a/${readTriggerPath}`}\n+++ b/${readTriggerPath}\n`;
  const blockLines=blockLf(text).replace(/\n$/,'').split('\n');
  if(before===null)return head+`@@ -0,0 +1,${blockLines.length} @@\n`+blockLines.map(l=>`+${l}`).join('\n')+'\n';
  const str=utf8Text(before),eol=eolOf(str),old=str.split(eol);
@@ -230,54 +225,30 @@ function onlyReferencesAgents(text){
  const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&!l.startsWith('#'));
  return lines.length>0&&lines.every(l=>l.includes('AGENTS.md'));
 }
-// One target file: {option} to propose, or {present}, {manual: {path, text, reason}}, {adopted}, {imported}.
-function readTriggerTarget(repo,id,text,adopted){
- const target=readTriggerTargets[id].path,host=readTriggerTargets[id].host;
- if(adopted.some(a=>a.id===id))return {id,adopted:true};
- if(text===null)return {id,manual:{path:target,text:null,reason:'the read trigger text is missing from this package (v05/USAGE.md); nothing is proposed'}};
- const manual=(reason)=>({id,manual:{path:target,text:blockLf(text),reason}});
- // A differently cased name (e.g. claude.md) on a case-insensitive file system would collide with a new file.
- const cased=fs.readdirSync(repo).filter(n=>n!==target&&n.toLowerCase()===target.toLowerCase());
- if(cased.length)return manual(`a file named ${cased[0]} exists; adopt the text by hand in the file ${host} reads`);
- const st=fs.lstatSync(path.join(repo,target),{throwIfNoEntry:false});
- if(st?.isSymbolicLink())return manual(`${target} is a symlink; adopt the text by hand in the canonical file`);
+function readTriggerPlan(repo,packageRoot,adopted){
+ const result={default:readTriggerId,options:[],adopted:[...adopted]};
+ // Already adopted: nothing is proposed and the text is not needed.
+ if(adopted.some(a=>a.id===readTriggerId))return {result,current:null,text:null};
+ const text=readTriggerText(packageRoot);
+ if(text===null)return {result:{...result,manual:{path:readTriggerPath,text:null,reason:'the read trigger text is missing from this package (v05/USAGE.md); nothing is proposed'}},current:null,text:null};
+ const manual=(reason)=>({result:{...result,manual:{path:readTriggerPath,text:blockLf(text),reason}},current:null,text});
+ // A differently cased name (e.g. claude.md) on a case-insensitive file system would collide with a new CLAUDE.md.
+ const cased=fs.readdirSync(repo).filter(n=>n!==readTriggerPath&&n.toLowerCase()===readTriggerPath.toLowerCase());
+ if(cased.length)return manual(`a file named ${cased[0]} exists; adopt the text by hand in the file Claude Code reads`);
+ const st=fs.lstatSync(path.join(repo,readTriggerPath),{throwIfNoEntry:false});
+ if(st?.isSymbolicLink())return manual('CLAUDE.md is a symlink; adopt the text by hand in the canonical file');
  let current;
- try{current=inspect(repo,target);}
- catch(error){return manual(`${target} cannot be read safely (${error.message}); adopt the text by hand`);}
+ try{current=inspect(repo,readTriggerPath);}
+ catch(error){return manual(`CLAUDE.md cannot be read safely (${error.message}); adopt the text by hand`);}
  const before=current.bytes;
  const str=before===null?null:utf8Text(before);
- if(before!==null&&str===null)return manual(`${target} is not UTF-8 text (or holds NUL or a UTF-16/32 byte order mark); adopt the text by hand`);
+ if(before!==null&&str===null)return manual('CLAUDE.md is not UTF-8 text (or holds NUL or a UTF-16/32 byte order mark); adopt the text by hand');
  // Mixed CRLF and LF line endings: no single ending can be matched, and the shown diff would not match the append.
- if(str!==null&&str.includes('\r\n')&&/(^|[^\r])\n/.test(str))return manual(`${target} mixes CRLF and LF line endings; adopt the text by hand`);
- if(str!==null&&str.includes(readTriggerOpen))return {id,present:true};
- return {id,str,current,option:{id,path:target,action:before===null?'create':'append',beforeSha256:before===null?'absent':hash(before),blockSha256:hash(blockLf(text)),diff:appendDiff(before,text,target)}};
-}
-function readTriggerPlan(repo,packageRoot,adopted,hosts){
- const text=readTriggerText(packageRoot),targets=[];
- let claude=null;
- if(hosts.includes('.claude')){
-  claude=readTriggerTarget(repo,'claude-md',text,adopted);
-  // CLAUDE.md that imports AGENTS.md: the block belongs in AGENTS.md (proposed below), never in both.
-  if(claude.str!=null&&importsAgents(claude.str))claude={id:'claude-md',imported:'AGENTS.md'};
-  else if(claude.str!=null&&onlyReferencesAgents(claude.str))claude={id:'claude-md',manual:{path:readTriggerPath,text:blockLf(text),reason:'CLAUDE.md only refers to AGENTS.md without importing it (@AGENTS.md); adopt the text by hand in the canonical file'}};
-  targets.push(claude);
- }
- if(hosts.includes('.agents')||claude?.imported){
-  let agents=readTriggerTarget(repo,'agents-md',text,adopted);
-  // CLAUDE.md that already holds the block (adopted or present) and imports AGENTS.md: a second block in AGENTS.md would
-  // be read twice by Claude Code, so it is shown for adoption by hand instead of proposed.
-  if(agents.option&&claude&&(claude.adopted||claude.present)){
-   let md=null;try{md=utf8Text(inspect(repo,readTriggerTargets['claude-md'].path).bytes??Buffer.alloc(0));}catch{md=null;}
-   if(md!==null&&importsAgents(md))agents={id:'agents-md',manual:{path:readTriggerTargets['agents-md'].path,text:blockLf(text),reason:'CLAUDE.md holds the read trigger and imports AGENTS.md; a block in AGENTS.md would be read twice by Claude Code, so move the block by hand if AGENTS.md should hold it'}};
-  }
-  targets.push(agents);
- }
- const options=targets.filter(t=>t.option).map(t=>t.option);
- const result={default:options[0]?.id??(claude&&!claude.imported?readTriggerId:'agents-md'),options,adopted:[...adopted],
-  targets:targets.map(({id,present,manual,adopted:done,imported,option})=>({id,path:readTriggerTargets[id].path,status:option?'proposed':done?'adopted':present?'present':imported?'imported':'manual',...(imported?{via:imported}:{}),...(manual?{reason:manual.reason}:{})}))};
- // Compatibility: manual/present keep describing the first target that has them (CLAUDE.md before AGENTS.md).
- const manual=targets.find(t=>t.manual)?.manual,present=targets.some(t=>t.present);
- return {result:{...result,...(manual?{manual}:{}),...(present?{present:true}:{})},targets,text};
+ if(str!==null&&str.includes('\r\n')&&/(^|[^\r])\n/.test(str))return manual('CLAUDE.md mixes CRLF and LF line endings; adopt the text by hand');
+ if(str!==null&&str.includes(readTriggerOpen))return {result:{...result,present:true},current:null,text};
+ if(str!==null&&onlyReferencesAgents(str))return manual('CLAUDE.md only refers to AGENTS.md; adopt the text by hand in the canonical file');
+ result.options.push({id:readTriggerId,path:readTriggerPath,action:before===null?'create':'append',beforeSha256:before===null?'absent':hash(before),blockSha256:hash(blockLf(text)),diff:appendDiff(before,text)});
+ return {result,current,text};
 }
 // Asset Git children never read stdin. With a large spawnSync input on a
 // loaded macOS, Git was seen blocked reading stdin until the timeout (#1669);
@@ -320,7 +291,7 @@ function distributionState(repo){
  const adoptedTriggers=[];
  if(parsed&&'readTrigger' in parsed){
   const a=parsed.readTrigger?.adopted;
-  demand(Array.isArray(a)&&a.length<=8&&a.every(x=>x&&Object.hasOwn(readTriggerTargets,x.id)&&x.path===readTriggerTargets[x.id].path&&typeof x.blockSha256==='string'&&/^[a-f0-9]{64}$/.test(x.blockSha256)),'Invalid read trigger record');
+  demand(Array.isArray(a)&&a.length<=8&&a.every(x=>x&&x.id===readTriggerId&&x.path===readTriggerPath&&typeof x.blockSha256==='string'&&/^[a-f0-9]{64}$/.test(x.blockSha256)),'Invalid read trigger record');
   adoptedTriggers.push(...a.map(x=>({id:x.id,path:x.path,blockSha256:x.blockSha256})));
  }
  return {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers};
@@ -361,9 +332,8 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  }
  demand(Object.keys(files).length<=maxAssets,'Invalid asset inventory');
  const retained=Object.keys(previous).filter(name=>!assets.has(name)&&Object.hasOwn(files,name));
- // Read trigger: proposed for the registered Hosts (CLAUDE.md for Claude Code, AGENTS.md for Codex); adopted only with the
- // exact option and preimage from the plan.
- const trigger=hosts.length?readTriggerPlan(repo,packageRoot,adoptedTriggers,hosts):null;
+ // Read trigger: proposed only for the Claude Code host; adopted only with the exact option and preimage from the plan.
+ const trigger=hosts.includes('.claude')?readTriggerPlan(repo,packageRoot,adoptedTriggers):null;
  let adoption=null;
  if(adoptReadTrigger!==null){
   const m=/^([a-z-]+)@([a-f0-9]{64}|absent):([a-f0-9]{64})$/.exec(adoptReadTrigger);
@@ -372,10 +342,9 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   demand(option,'No such read trigger option in the current plan');
   demand(option.beforeSha256===m[2],'Read trigger target changed after planning; review the new plan');
   demand(option.blockSha256===m[3],'Read trigger text changed after planning; review the new plan');
-  const current=trigger.targets.find(t=>t.option===option).current;
-  adoption={option,current,after:readTriggerAfter(current.bytes,trigger.text),blockSha256:option.blockSha256};
+  adoption={option,current:trigger.current,after:readTriggerAfter(trigger.current.bytes,trigger.text),blockSha256:option.blockSha256};
   // The appended result must start with the exact existing bytes.
-  demand(current.bytes===null||adoption.after.subarray(0,current.bytes.length).equals(current.bytes),'Read trigger would change existing bytes');
+  demand(trigger.current.bytes===null||adoption.after.subarray(0,trigger.current.bytes.length).equals(trigger.current.bytes),'Read trigger would change existing bytes');
  }
  const adoptedNext=adoption?[...adoptedTriggers,{id:adoption.option.id,path:adoption.option.path,blockSha256:adoption.blockSha256}]:adoptedTriggers;
  const nextRecord=Buffer.from(JSON.stringify({schema:'asc-project-assets/v1',registeredHosts:hosts,hostEntries:[...nextOwned].sort(),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),...(adoptedNext.length?{readTrigger:{adopted:adoptedNext}}:{})},null,2)+'\n');
@@ -384,7 +353,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  // No candidate hooks, network, index changes, or global/session locks.
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'asc-assets-'));
  const transaction=changes.map(change=>[change.path,before.get(change.path),assets.get(change.path)??null]);
- if(adoption){before.set(adoption.option.path,adoption.current);transaction.push([adoption.option.path,adoption.current,adoption.after]);}
+ if(adoption){before.set(readTriggerPath,adoption.current);transaction.push([readTriggerPath,adoption.current,adoption.after]);}
  if(result.recordChanged)transaction.push([record,priorRecord,nextRecord]);
  let applying=false;
  try{
@@ -409,8 +378,8 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   for(const [name,bytes] of assets)demand(read(repo,name)?.equals(bytes),'Applied asset verification failed');
   for(const change of changes)if(change.action==='delete')demand(read(repo,change.path)===null,'Retired asset or Host entry verification failed');
   demand(read(repo,record)?.equals(nextRecord),'Applied distribution record verification failed');
-  if(adoption)demand(read(repo,adoption.option.path)?.equals(adoption.after),'Applied read trigger verification failed');
-  return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:adoption.option.path,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{})};
+  if(adoption)demand(read(repo,readTriggerPath)?.equals(adoption.after),'Applied read trigger verification failed');
+  return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:readTriggerPath,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{})};
  }catch(error){
   if(applying){const failed=restorePreimages(repo,transaction);if(failed.length)throw Error(`Asset update failed; rollback incomplete for ${failed.join(', ')}; restore the saved distribution before retry`,{cause:error});}
   throw error;
