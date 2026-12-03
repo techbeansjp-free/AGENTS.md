@@ -1,0 +1,32 @@
+# diff -rq（展開したtarball。A＝v0.5.227、B'＝cand1、B''＝start1）
+## A vs B'
+Files A/package/package.json and B/package/package.json differ
+Files A/package/release-identity.json and B/package/release-identity.json differ
+Files A/package/skills/asc/SKILL.md and B/package/skills/asc/SKILL.md differ
+Only in B/package/skills/project-foundation/references: generated-docs.md
+Files A/package/src/runtime-files.json and B/package/src/runtime-files.json differ
+## A vs B''
+Files A/package/package.json and C/package/package.json differ
+Files A/package/release-identity.json and C/package/release-identity.json differ
+Only in C/package/skills/project-foundation/references: generated-docs.md
+Only in C/package/src: package-guides.mjs
+Files A/package/src/runtime-files.json and C/package/src/runtime-files.json differ
+Files A/package/src/worktree-execution.mjs and C/package/src/worktree-execution.mjs differ
+## SKILL.mdのbyte
+   35283 A/package/skills/asc/SKILL.md
+   35543 B/package/skills/asc/SKILL.md
+   35283 C/package/skills/asc/SKILL.md
+  106109 total
+## A vs B'のSKILL.md
+72a73,74
+> DBの項目表・ER図、IaCのresource表・依存図など、定義から機械的に取り出せる事実の仕様書・図を作る・更新する場合は、[生成できる仕様書・図](../project-foundation/references/generated-docs.md)を読む。
+> 
+## A vs B''のworktree-execution.mjs
+2a3
+> import {packageGuides} from './package-guides.mjs';
+24c25,27
+<  return describeProject(projectLocation(directory),paths);
+---
+>  const out=describeProject(projectLocation(directory),paths);
+>  const guides=packageGuides(out.repo,out.context.paths,out.gitManaged!==false);
+>  return guides.length?{...out,context:{...out.context,guides:guides.map(({notice,...g})=>g),notices:[...out.context.notices,...guides.map(g=>g.notice)]}}:out;

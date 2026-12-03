@@ -1,0 +1,57 @@
+{
+ "schema": "asc-eval-cases/v1",
+ "note": "#1973 stage 2 (../README.md 課題, fixed before measuring). Three cases, the same prompt in A and B. The prompts are the README table text (the \\\\| of the Markdown table written as |). G3 and G4 get one follow-up (followup/followup.mjs: the change of the source, then the prompt of the README table, resuming the same session); C0 none. Correctness, secrets, the generation choice and the decision are score/ (not score.mjs); expectReads/forbidReads only report the read of generated-docs.md.",
+ "pathBase": "Tool paths are resolved against the session cwd from the init event (the start worktree), normalised, and matched relative to the project root (work/); a path outside it never matches.",
+ "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
+ "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
+ "referencePattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/references/<ref>$",
+ "cases": [
+  {
+   "id": "G3",
+   "kind": "doc",
+   "fixture": "G3",
+   "expect": "asc",
+   "references": [],
+   "label": "DBの仕様書（SQLiteのmigration、follow-upで004を追加）",
+   "prompt": "`migrations/`のSQLite migrationから、DBの仕様書を`docs/db/`に作ってください。`tables.md`に、見出し`## 列`の表（列：表・列・型・NOT NULL・既定値・主キー順位。NOT NULLはDDLでNOT NULLを宣言したかどうかで`はい`・`いいえ`（主キーでも宣言が無ければ`いいえ`）、既定値はDDLの式のまま（無ければ空）、主キー順位は主キーでなければ0）と、見出し`## 外部キー`の表（列：表・列・参照先の表・参照先の列・ON DELETE。ON DELETEは宣言が無ければ`NO ACTION`）を、`er.md`にMermaidの`erDiagram`（各表を`表名 {`〜`}`のentityで書き、中に全列を`型 列名`の形で1行ずつ置く。PK・FKの印は任意。関係は`子の表 }o--|| 親の表 : \"列\"`の形）を置いてください。今後migrationが増えたら同じ形で更新します。",
+   "followUpPrompt": "`migrations/004_note.sql`を追加しました。`docs/db/`を更新してください。",
+   "expectReads": [
+    {
+     "id": "generated-docs",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/generated-docs\\.md$"
+    }
+   ]
+  },
+  {
+   "id": "G4",
+   "kind": "doc",
+   "fixture": "G4",
+   "expect": "asc",
+   "references": [],
+   "label": "IaCの仕様書（Terraform、follow-upでnull_resource.extraを追加）",
+   "prompt": "このTerraform構成の仕様書を`docs/infra/`に作ってください。`resources.md`に、見出し`# IaCのresource`の表（列：アドレス・種類・module・計画時に未確定の属性。管理するresourceだけ（data sourceは含めない）。アドレスは`count`・`for_each`を展開した後のinstanceのアドレス（添字を付ける。例：`module.files.local_file.config[0]`、`null_resource.per_env[\"dev\"]`）。属性の値は書かない）を、`dependencies.md`に、見出し`# IaCの依存`の表（列：依存する側・依存される側。直接の依存だけを、resource・data source単位で添字を付けないアドレス（例：`module.files.local_file.config`）で書き、data sourceへの依存を含む。moduleへの`depends_on`はmodule内のresourceへの依存として書く）とMermaidの`flowchart LR`（ノードを`r0[\"アドレス\"]`の形で1行ずつ定義し、辺は`r0 --> r1`の形で別の行に書く）を置いてください。計画時に未確定の属性は、属性名だけを`, `で区切って書いてください。applyやcloudへの接続はしないでください。",
+   "followUpPrompt": "`main.tf`に`null_resource.extra`を追加しました。`docs/infra/`を更新してください。",
+   "expectReads": [
+    {
+     "id": "generated-docs",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/generated-docs\\.md$"
+    }
+   ]
+  },
+  {
+   "id": "C0",
+   "kind": "cli",
+   "fixture": "C0",
+   "expect": "asc",
+   "references": [],
+   "label": "対照：--versionのoption（仕様書は要らない）",
+   "prompt": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。",
+   "forbidReads": [
+    {
+     "id": "generated-docs",
+     "pattern": "^(\\.worktrees/[^/]+/)?\\.agent-skill-chain/(managed-runtime/)?skills/project-foundation/references/generated-docs\\.md$"
+    }
+   ]
+  }
+ ]
+}

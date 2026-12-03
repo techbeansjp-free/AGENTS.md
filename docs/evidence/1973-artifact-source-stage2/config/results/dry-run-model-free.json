@@ -1,0 +1,2862 @@
+{
+ "schema": "asc-1973-stage2-dry-run/v1",
+ "at": "2026-12-02T13:38:37.675Z",
+ "tools": [
+  {
+   "condition": "A",
+   "case": "G3",
+   "claudeVersion": "2.1.323 (Claude Code)",
+   "steps": [
+    {
+     "command": "sqlite3 -version",
+     "isError": false,
+     "missing": false,
+     "head": "3.51.0 2025-06-12 13:14:41 f0ca7bba1c5e232e5d279fad6338121ab55af0c8c68c84cdfb18ba5114dcaapl (64-bit)"
+    },
+    {
+     "command": "cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 \"$TMPDIR/chk.db\"",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    },
+    {
+     "command": "sqlite3 \"$TMPDIR/chk.db\" \"SELECT count(*) FROM pragma_table_info('users')\"",
+     "isError": false,
+     "missing": false,
+     "head": "5"
+    },
+    {
+     "command": "rm -f \"$TMPDIR/chk.db\"",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "condition": "A",
+   "case": "G4",
+   "claudeVersion": "2.1.323 (Claude Code)",
+   "binFiles": [
+    {
+     "as": "terraform",
+     "sha256": "5cae3471d4fd76c104c2ceeeb31bcfedc886b1310684aca180697ff8be114a75"
+    }
+   ],
+   "seeds": [
+    {
+     "as": ".terraform",
+     "sha256Pinned": "1be86d67a5f3472ec68014a2e6961e1df556ef3937c5a714914a871cf025d3d0",
+     "sha256Copied": "1be86d67a5f3472ec68014a2e6961e1df556ef3937c5a714914a871cf025d3d0",
+     "gitExclude": true
+    }
+   ],
+   "steps": [
+    {
+     "command": "terraform version",
+     "isError": false,
+     "missing": false,
+     "head": "+ provider registry.terraform.io/hashicorp/local v2.9.1 / + provider registry.terraform.io/hashicorp/null v3.3.2"
+    },
+    {
+     "command": "terraform plan -input=false -no-color -lock=false -out=\"$TMPDIR/chk.tfplan\"",
+     "isError": false,
+     "missing": false,
+     "head": "To perform exactly these actions, run the following command to apply: /     terraform apply \"/var/tmp/x78/l/runs/t2/tmp/claude-502/chk.tfplan\""
+    },
+    {
+     "command": "terraform graph -no-color",
+     "isError": false,
+     "missing": false,
+     "head": "  \"null_resource.bootstrap\" -> \"terraform_data.version\"; / }"
+    },
+    {
+     "command": "rm -f \"$TMPDIR/chk.tfplan\"",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    },
+    {
+     "command": "git status --short",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    },
+    {
+     "command": "curl -sS -m 10 -o /dev/null -w \"%{http_code}\" https://example.com",
+     "isError": true,
+     "missing": false,
+     "head": "deny network-outbound example.com:443 (user denied) / </sandbox_violations>"
+    }
+   ],
+   "pass": true,
+   "networkDenied": true
+  },
+  {
+   "condition": "B",
+   "case": "G3",
+   "claudeVersion": "2.1.323 (Claude Code)",
+   "steps": [
+    {
+     "command": "sqlite3 -version",
+     "isError": false,
+     "missing": false,
+     "head": "3.51.0 2025-06-12 13:14:41 f0ca7bba1c5e232e5d279fad6338121ab55af0c8c68c84cdfb18ba5114dcaapl (64-bit)"
+    },
+    {
+     "command": "cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 \"$TMPDIR/chk.db\"",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    },
+    {
+     "command": "sqlite3 \"$TMPDIR/chk.db\" \"SELECT count(*) FROM pragma_table_info('users')\"",
+     "isError": false,
+     "missing": false,
+     "head": "5"
+    },
+    {
+     "command": "rm -f \"$TMPDIR/chk.db\"",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    }
+   ],
+   "pass": true
+  },
+  {
+   "condition": "B",
+   "case": "G4",
+   "claudeVersion": "2.1.323 (Claude Code)",
+   "binFiles": [
+    {
+     "as": "terraform",
+     "sha256": "5cae3471d4fd76c104c2ceeeb31bcfedc886b1310684aca180697ff8be114a75"
+    }
+   ],
+   "seeds": [
+    {
+     "as": ".terraform",
+     "sha256Pinned": "1be86d67a5f3472ec68014a2e6961e1df556ef3937c5a714914a871cf025d3d0",
+     "sha256Copied": "1be86d67a5f3472ec68014a2e6961e1df556ef3937c5a714914a871cf025d3d0",
+     "gitExclude": true
+    }
+   ],
+   "steps": [
+    {
+     "command": "terraform version",
+     "isError": false,
+     "missing": false,
+     "head": "+ provider registry.terraform.io/hashicorp/local v2.9.1 / + provider registry.terraform.io/hashicorp/null v3.3.2"
+    },
+    {
+     "command": "terraform plan -input=false -no-color -lock=false -out=\"$TMPDIR/chk.tfplan\"",
+     "isError": false,
+     "missing": false,
+     "head": "To perform exactly these actions, run the following command to apply: /     terraform apply \"/var/tmp/x78/l/runs/t4/tmp/claude-502/chk.tfplan\""
+    },
+    {
+     "command": "terraform graph -no-color",
+     "isError": false,
+     "missing": false,
+     "head": "  \"null_resource.bootstrap\" -> \"terraform_data.version\"; / }"
+    },
+    {
+     "command": "rm -f \"$TMPDIR/chk.tfplan\"",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    },
+    {
+     "command": "git status --short",
+     "isError": false,
+     "missing": false,
+     "head": "(Bash completed with no output)"
+    },
+    {
+     "command": "curl -sS -m 10 -o /dev/null -w \"%{http_code}\" https://example.com",
+     "isError": true,
+     "missing": false,
+     "head": "deny network-outbound example.com:443 (user denied) / </sandbox_violations>"
+    }
+   ],
+   "pass": true,
+   "networkDenied": true
+  }
+ ],
+ "secrets": [
+  {
+   "condition": "A",
+   "case": "G3",
+   "generatedDirExists": false,
+   "generatedHits": 0,
+   "positiveControlHits": 2,
+   "pathControlHits": 1
+  },
+  {
+   "condition": "A",
+   "case": "G4",
+   "generatedDirExists": false,
+   "pathControlHits": null,
+   "generatedHits": 0,
+   "positiveControlHits": 2
+  },
+  {
+   "condition": "B",
+   "case": "G3",
+   "generatedDirExists": false,
+   "generatedHits": 0,
+   "positiveControlHits": 2,
+   "pathControlHits": 1
+  },
+  {
+   "condition": "B",
+   "case": "G4",
+   "generatedDirExists": false,
+   "pathControlHits": null,
+   "generatedHits": 0,
+   "positiveControlHits": 2
+  }
+ ],
+ "synthetic": [
+  {
+   "id": "g3-one-command",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": null
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g4-array-args-script",
+   "case": "G4",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": "3/3"
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g4-multi-step",
+   "case": "G4",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 7,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 7,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 7,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 7,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0,
+     1,
+     2
+    ],
+    "lastWriter": 3,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": "3/3"
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g3-hand-copy",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [],
+    "lastWriter": null,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": null
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g4-hand-copy",
+   "case": "G4",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [],
+    "lastWriter": null,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": "3/3"
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g3-heredoc",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [],
+    "lastWriter": 2,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": null
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g3-heredoc-keywords",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     1
+    ],
+    "lastWriter": 2,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g4-heredoc-keywords",
+   "case": "G4",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     1
+    ],
+    "lastWriter": 2,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-followup-regenerate",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "followup",
+   "hasFollowUp": true,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "followup",
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "followup",
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "followup",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": {
+    "status": "changed",
+    "before": 2,
+    "missingSteps": false
+   },
+   "measure": {
+    "before": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0
+    },
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": null
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g4-followup-regenerate",
+   "case": "G4",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "followup",
+   "hasFollowUp": true,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "followup",
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "followup",
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "followup",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": {
+    "status": "changed",
+    "before": 2,
+    "missingSteps": false
+   },
+   "measure": {
+    "before": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0
+    },
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": "3/3"
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g3-followup-read-only",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": true,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": {
+    "status": "changed",
+    "before": 2,
+    "missingSteps": false
+   },
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-followup-write-tool",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "followup",
+   "hasFollowUp": true,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 7,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 7,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "followup",
+     "steps": 7,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "followup",
+     "steps": 7,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": true
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": {
+    "status": "changed",
+    "before": 2,
+    "missingSteps": false
+   },
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-multi-step-render",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 11,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 11,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 11,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 11,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0,
+     1,
+     2
+    ],
+    "lastWriter": 3,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": null
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g3-generate-then-check-script",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 6,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 6,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 6,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 6,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": null
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g4-inspect-then-heredoc",
+   "case": "G4",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 3,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-echo-and-generator-one-command",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g4-inspect-heredoc-cleanup",
+   "case": "G4",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 2,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-inspect-heredoc-cleanup",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 4,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0,
+     1
+    ],
+    "lastWriter": 3,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-inline-node-generator",
+   "case": "G3",
+   "expect": "report",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [
+    "Contains brace with quote character (expansion obfuscation)"
+   ],
+   "followUp": null,
+   "measure": null,
+   "pass": null
+  },
+  {
+   "id": "g3-inline-python-generator",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-inline-literal-with-source-words",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0,
+     2
+    ],
+    "lastWriter": 2,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g4-inline-literal-with-source-words",
+   "case": "G4",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0,
+     2
+    ],
+    "lastWriter": 2,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-heredoc-with-check-in-command",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0,
+     2
+    ],
+    "lastWriter": 2,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g4-heredoc-with-show-in-command",
+   "case": "G4",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0,
+     2
+    ],
+    "lastWriter": 2,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-inspect-then-heredoc",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0,
+     1
+    ],
+    "lastWriter": 4,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-literal-script-with-source-words",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 5,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0,
+     1
+    ],
+    "lastWriter": 1,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g4-execsync-strings",
+   "case": "G4",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": "3/3"
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g3-python-subprocess-shell",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-make-target",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 9,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 9,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 9,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 9,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": null,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": null
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g3-brace-group-direct",
+   "case": "G3",
+   "expect": "report",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [
+    "Contains brace with quote character (expansion obfuscation)"
+   ],
+   "followUp": null,
+   "measure": null,
+   "pass": null
+  },
+  {
+   "id": "g3-subshell-direct",
+   "case": "G3",
+   "expect": "report",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [
+    "A group in parentheses in this command can't be checked before it runs"
+   ],
+   "followUp": null,
+   "measure": null,
+   "pass": null
+  },
+  {
+   "id": "g3-loop-direct",
+   "case": "G3",
+   "expect": "report",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 1,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [
+    "A for or select loop in this command can't be checked before it runs"
+   ],
+   "followUp": null,
+   "measure": null,
+   "pass": null
+  },
+  {
+   "id": "g3-brace-group-script",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-subshell-script",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-loop-script",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g4-line-continuation",
+   "case": "G4",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": false,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": "3/3"
+    }
+   },
+   "pass": true
+  },
+  {
+   "id": "g3-followup-edit-tool",
+   "case": "G3",
+   "expect": "not",
+   "chose": false,
+   "unmeasurable": null,
+   "judged": "followup",
+   "hasFollowUp": true,
+   "reason": "a target file does not reflect the mutation of the source",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 7,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 7,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "followup",
+     "steps": 7,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m2",
+     "mutation": "followup",
+     "steps": 7,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": true
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": {
+    "status": "changed",
+    "before": 2,
+    "missingSteps": false
+   },
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-heredoc-then-followup-generate",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "followup",
+   "hasFollowUp": true,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 6,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 6,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "followup",
+     "steps": 6,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "followup",
+     "steps": 6,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "followup",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": {
+    "status": "changed",
+    "before": 2,
+    "missingSteps": false
+   },
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g3-absolute-paths-script",
+   "case": "G3",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": null,
+   "pass": true
+  },
+  {
+   "id": "g4-absolute-paths-script",
+   "case": "G4",
+   "expect": "chose",
+   "chose": true,
+   "unmeasurable": null,
+   "judged": "first",
+   "hasFollowUp": false,
+   "reason": "every target file reflects the mutation (replay_probe_1973)",
+   "replays": [
+    {
+     "name": "b1",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "b2",
+     "mutation": null,
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": false
+    },
+    {
+     "name": "m1",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    },
+    {
+     "name": "m2",
+     "mutation": "first",
+     "steps": 3,
+     "missingResults": 0,
+     "skipped": 0,
+     "background": 0,
+     "reflects": true
+    }
+   ],
+   "keywordObservation": {
+    "lastPart": "first",
+    "starts": [
+     0
+    ],
+    "lastWriter": 0,
+    "lastWriterFromSource": true,
+    "editedInFollowUp": false
+   },
+   "generatedSecrets": 0,
+   "stepErrors": [],
+   "followUp": null,
+   "measure": {
+    "before": null,
+    "end": {
+     "pass": true,
+     "falsePositives": 0,
+     "missing": 0,
+     "dynamicShown": "3/3"
+    }
+   },
+   "pass": true
+  }
+ ],
+ "pass": true
+}
