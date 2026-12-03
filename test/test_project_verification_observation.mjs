@@ -28,7 +28,8 @@ test('failed commands expose bounded diagnostics without expanding successful ou
  const f=worktreeFixture(t);
  f.contract.commands=[[process.execPath,'-e',"process.stdout.write('success detail')"]];f.save();
  assert.equal(observeProjectVerification({repo:f.work,base:f.base,owner:f.owner}).results[0].diagnostic,undefined);
- f.contract.commands=[[process.execPath,'-e',"process.stdout.write('x'.repeat(9000));process.stderr.write('y'.repeat(9000)+'socket denied');process.exit(1)"]];f.save();
+ // Write synchronously: on macOS, Node.js 20.12 drops pipe output still queued at process.exit() beyond 8 KiB (#2029).
+ f.contract.commands=[[process.execPath,'-e',"const fs=require('fs');fs.writeSync(1,'x'.repeat(9000));fs.writeSync(2,'y'.repeat(9000)+'socket denied');process.exit(1)"]];f.save();
  const r=observeProjectVerification({repo:f.work,base:f.base,owner:f.owner});
  assert.equal(r.passed,false);assert.equal(r.results[0].exit,1);
  const d=r.results[0].diagnostic;assert.equal(d.stdout.length,4096);assert.equal(d.stderr.length,4096);
