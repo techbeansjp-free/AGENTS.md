@@ -13,6 +13,10 @@ Issue：[#1963](https://github.com/techbeansjp-free/AGENTS.md/issues/1963)。own
 | [t-deps.mjs](t-deps.mjs)・[aggregate.mjs](aggregate.mjs) | 条件Tの依存の取出しと照合、段2の集計と比較の規則の当てはめ |
 | [validation/](validation/) | 反例の生成（`p1-counterexamples.mjs`）、層1の実行（`p1-layer1.mjs`）、結果（`results-counterexamples.json`・`results-stage1-p1.json`） |
 
+## ownerの決定（段2の結果を受けて、2026-12-03）
+
+[comment 7361521774](https://github.com/techbeansjp-free/AGENTS.md/issues/1963#issuecomment-7361521774)（進行役の問いへの回答「記録してASCは変えない」、対象はHEAD `f66fe98bf`の結果）：**Kは採らない。ASCは変えない。**「依存があれば、実行して確かめる」という知見（KT−Kの効果の候補。試行の環境の側の差で、ASCの変更ではない）だけを記録する。基準のA′が天井で差が見えない問題は、より難しい課題が必要になったときに改めて検討する。下の「採否・ASCへの組込みは判断しない」は測定の時点の記述で、採否はこの決定による。
+
 ## 段2の測定の結果（2026-12-03 JST）
 
 時刻は`Z`付きがUTC（JSTは＋9時間）。判定は固定した規則（[config/decision-criteria.md](config/decision-criteria.md)）と`aggregate.mjs summarize`による。5試行・2試行の記述統計で、有意性は主張しない。採否・ASCへの組込みは判断しない（ownerが決める）。
