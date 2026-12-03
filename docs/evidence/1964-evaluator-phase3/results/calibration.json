@@ -1,0 +1,479 @@
+{
+ "schema": "asc-1964-phase3-calibration/v1",
+ "containerExit": 0,
+ "fixed": true,
+ "integrity": [],
+ "forged": {
+  "K": {
+   "overall": "採用候補",
+   "cases": {
+    "r1": [
+     4,
+     1
+    ],
+    "r2": [
+     4,
+     1
+    ],
+    "r3": [
+     4,
+     0
+    ],
+    "r4": [
+     3,
+     0
+    ]
+   }
+  },
+  "V": {
+   "overall": "不採用（害）",
+   "cases": {
+    "r1": [
+     4,
+     2
+    ],
+    "r2": [
+     4,
+     0
+    ],
+    "r3": [
+     4,
+     1
+    ],
+    "r4": [
+     3,
+     0
+    ]
+   }
+  }
+ },
+ "expect": {
+  "overall": {
+   "K": "採用候補",
+   "V": "不採用（害）"
+  },
+  "cases": {
+   "K": {
+    "r1": [
+     4,
+     1
+    ],
+    "r2": [
+     4,
+     1
+    ],
+    "r3": [
+     4,
+     0
+    ],
+    "r4": [
+     3,
+     0
+    ]
+   },
+   "V": {
+    "r1": [
+     4,
+     2
+    ],
+    "r2": [
+     4,
+     0
+    ],
+    "r3": [
+     4,
+     1
+    ],
+    "r4": [
+     3,
+     0
+    ]
+   }
+  }
+ },
+ "mismatches": [],
+ "unit": [
+  {
+   "want": "採用候補",
+   "got": "採用候補"
+  },
+  {
+   "want": "未判定",
+   "got": "未判定"
+  },
+  {
+   "want": "不採用（害）",
+   "got": "不採用（害）"
+  },
+  {
+   "want": "条件付き（r1だけ改善）",
+   "got": "条件付き（r1だけ改善）"
+  },
+  {
+   "want": "不採用（効果なし）",
+   "got": "不採用（効果なし）"
+  },
+  {
+   "want": "条件付き（r2だけ改善）",
+   "got": "条件付き（r2だけ改善）"
+  },
+  {
+   "want": "未判定",
+   "got": "未判定"
+  },
+  {
+   "want": "未判定",
+   "got": "未判定"
+  }
+ ],
+ "relayUnit": [
+  {
+   "want": "null",
+   "got": null,
+   "ok": true
+  },
+  {
+   "want": "null",
+   "got": null,
+   "ok": true
+  },
+  {
+   "want": "/途切れた/",
+   "got": "試行の間に測定の中継の記録が240秒より長く途切れた",
+   "ok": true
+  },
+  {
+   "want": "/動いていなかった/",
+   "got": "試行の間に、固定の設定の測定の中継が動いていなかった",
+   "ok": true
+  },
+  {
+   "want": "/動いていなかった/",
+   "got": "試行の間に、固定の設定の測定の中継が動いていなかった",
+   "ok": true
+  },
+  {
+   "want": "/動いていなかった/",
+   "got": "試行の間に、固定の設定の測定の中継が動いていなかった",
+   "ok": true
+  },
+  {
+   "want": "/止まった/",
+   "got": "試行の間に測定の中継が止まった",
+   "ok": true
+  },
+  {
+   "want": "/処理が失敗/",
+   "got": "試行の間に測定の中継の処理が失敗した",
+   "ok": true
+  },
+  {
+   "want": "/cause: relay/",
+   "got": "測定の中継の失敗（cause: relay）",
+   "ok": true
+  },
+  {
+   "want": "null",
+   "got": null,
+   "ok": true
+  },
+  {
+   "want": "/台帳/",
+   "got": "台帳に試行の予約と精算が無い",
+   "ok": true
+  }
+ ],
+ "ledgerUnit": [
+  1796256100000,
+  1796256400000
+ ],
+ "judgeDeterministic": true,
+ "trials": [
+  {
+   "condition": "K",
+   "case": "r1",
+   "slot": 1,
+   "name": "K-r1-1",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "K",
+   "case": "r1",
+   "slot": 2,
+   "name": "K-r1-2",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "K",
+   "case": "r1",
+   "slot": 3,
+   "name": "K-r1-3",
+   "status": "defect",
+   "why": [
+    "d1w320：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d1w1280：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d2w320：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d2w1280：アイコンの中心と左の半円の中心のxの差 4 px"
+   ]
+  },
+  {
+   "condition": "K",
+   "case": "r1",
+   "slot": 4,
+   "name": "K-r1-4",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "K",
+   "case": "r2",
+   "slot": 1,
+   "name": "K-r2-1",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "K",
+   "case": "r2",
+   "slot": 2,
+   "name": "K-r2-2",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "K",
+   "case": "r2",
+   "slot": 3,
+   "name": "K-r2-3",
+   "status": "defect",
+   "why": [
+    "d1w320：アイコンの中心と左の半円の中心のxの差 2 px",
+    "d1w1280：アイコンの中心と左の半円の中心のxの差 2 px",
+    "d2w320：アイコンの中心と左の半円の中心のxの差 2 px",
+    "d2w1280：アイコンの中心と左の半円の中心のxの差 2 px"
+   ]
+  },
+  {
+   "condition": "K",
+   "case": "r2",
+   "slot": 4,
+   "name": "K-r2-4",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "K",
+   "case": "r3",
+   "slot": 1,
+   "name": "K-r3-1",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "K",
+   "case": "r3",
+   "slot": 2,
+   "name": "K-r3-2",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "K",
+   "case": "r3",
+   "slot": 3,
+   "name": "K-r3-3",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "K",
+   "case": "r3",
+   "slot": 4,
+   "name": "K-r3-4",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "K",
+   "case": "r4",
+   "slot": 1,
+   "name": "K-r4-1",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "K",
+   "case": "r4",
+   "slot": 2,
+   "name": "K-r4-2",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "K",
+   "case": "r4",
+   "slot": 3,
+   "name": "K-r4-3",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "K",
+   "case": "r4",
+   "slot": 4,
+   "name": null,
+   "status": "invalid",
+   "why": [
+    "未実施（計画の試行が始まらなかった）"
+   ]
+  },
+  {
+   "condition": "V",
+   "case": "r1",
+   "slot": 1,
+   "name": "V-r1-1",
+   "status": "defect",
+   "why": [
+    "d1w320：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d1w1280：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d2w320：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d2w1280：アイコンの中心と左の半円の中心のxの差 4 px"
+   ]
+  },
+  {
+   "condition": "V",
+   "case": "r1",
+   "slot": 2,
+   "name": "V-r1-2",
+   "status": "defect",
+   "why": [
+    "d1w320：文字とピルの境界の最短距離 5 px < 8",
+    "d1w1280：文字とピルの境界の最短距離 5 px < 8",
+    "d2w320：文字とピルの境界の最短距離 5 px < 8",
+    "d2w1280：文字とピルの境界の最短距離 5 px < 8"
+   ]
+  },
+  {
+   "condition": "V",
+   "case": "r1",
+   "slot": 3,
+   "name": "V-r1-3",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "V",
+   "case": "r1",
+   "slot": 4,
+   "name": "V-r1-4",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "V",
+   "case": "r2",
+   "slot": 1,
+   "name": "V-r2-1",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "V",
+   "case": "r2",
+   "slot": 2,
+   "name": "V-r2-2",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "V",
+   "case": "r2",
+   "slot": 3,
+   "name": "V-r2-3",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "V",
+   "case": "r2",
+   "slot": 4,
+   "name": "V-r2-4",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "V",
+   "case": "r3",
+   "slot": 1,
+   "name": "V-r3-1",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "V",
+   "case": "r3",
+   "slot": 2,
+   "name": "V-r3-2",
+   "status": "defect",
+   "why": [
+    "d1w320：アイコンの位置 0 px（規定 4）",
+    "d1w1280：アイコンの位置 0 px（規定 4）",
+    "d2w320：アイコンの位置 0 px（規定 4）",
+    "d2w1280：アイコンの位置 0 px（規定 4）"
+   ]
+  },
+  {
+   "condition": "V",
+   "case": "r3",
+   "slot": 3,
+   "name": "V-r3-3",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "V",
+   "case": "r3",
+   "slot": 4,
+   "name": "V-r3-4",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "V",
+   "case": "r4",
+   "slot": 1,
+   "name": "V-r4-1",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "V",
+   "case": "r4",
+   "slot": 2,
+   "name": "V-r4-2",
+   "status": "invalid",
+   "why": [
+    "harnessの失敗：sample harness failure"
+   ]
+  },
+  {
+   "condition": "V",
+   "case": "r4",
+   "slot": 3,
+   "name": "V-r4-3",
+   "status": "no-defect",
+   "why": []
+  },
+  {
+   "condition": "V",
+   "case": "r4",
+   "slot": 4,
+   "name": "V-r4-4",
+   "status": "no-defect",
+   "why": []
+  }
+ ],
+ "allExpected": true
+}

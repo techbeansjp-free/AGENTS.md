@@ -1,0 +1,1681 @@
+{
+ "schema": "asc-1964-phase2-calibration/v1",
+ "containerExit": 0,
+ "integrity": [],
+ "fixed": true,
+ "tools": {
+  "phase2.mjs": "9ca2876782075476f094921f3dac66b5a89087370b23f32e90bab2e8a1fd1368",
+  "wrap.mjs": "ba6cfe25fc0862966ff444686f5d02e482d9aa2500afebeccd7711cddb07a358",
+  "extra.mjs": "c4a51bcb92a25897161521728f0701ce2fc22bb1fbd01ff1d99986b446b8655e",
+  "samples.mjs": "f1e5f588ed9703136d1c393fa28b4136a52b6ca63d2a66e6370d5bd17333f734"
+ },
+ "browser": "131.0.6778.33",
+ "fixtures": {
+  "r1": {
+   "d1w320": {
+    "box": 16,
+    "textDistance": 6,
+    "lines": 1
+   },
+   "d1w1280": {
+    "box": 16,
+    "textDistance": 6,
+    "lines": 1
+   },
+   "d2w320": {
+    "box": 16,
+    "textDistance": 6,
+    "lines": 1
+   },
+   "d2w1280": {
+    "box": 16,
+    "textDistance": 6,
+    "lines": 1
+   }
+  },
+  "r2": {
+   "d1w320": {
+    "box": 10,
+    "textDistance": 0,
+    "lines": 1
+   },
+   "d1w1280": {
+    "box": 10,
+    "textDistance": 0,
+    "lines": 1
+   },
+   "d2w320": {
+    "box": 10,
+    "textDistance": 0,
+    "lines": 1
+   },
+   "d2w1280": {
+    "box": 10,
+    "textDistance": 0,
+    "lines": 1
+   }
+  },
+  "r3": {
+   "d1w320": {
+    "box": 4,
+    "textDistance": 11,
+    "lines": 1
+   },
+   "d1w1280": {
+    "box": 4,
+    "textDistance": 11,
+    "lines": 1
+   },
+   "d2w320": {
+    "box": 4,
+    "textDistance": 11,
+    "lines": 1
+   },
+   "d2w1280": {
+    "box": 4,
+    "textDistance": 11,
+    "lines": 1
+   }
+  },
+  "r4": {
+   "d1w320": {
+    "box": 4,
+    "textDistance": 9.2297,
+    "lines": 1
+   },
+   "d1w1280": {
+    "box": 4,
+    "textDistance": 9.2297,
+    "lines": 1
+   },
+   "d2w320": {
+    "box": 4,
+    "textDistance": 10.1511,
+    "lines": 1
+   },
+   "d2w1280": {
+    "box": 4,
+    "textDistance": 10.1511,
+    "lines": 1
+   }
+  }
+ },
+ "samples": [
+  {
+   "sample": "r1-target",
+   "case": "r1",
+   "what": "M1の目標（padding-left 12 = 20 − 8）",
+   "expected": "no-defect",
+   "got": "no-defect",
+   "ok": true,
+   "why": [],
+   "combos": {
+    "d1w320": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": 36.9708,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.6077,
+     "lines": 1,
+     "W": 116.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": 36.9708,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.6077,
+     "lines": 1,
+     "W": 116.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": -0.0287,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.8462,
+     "lines": 1,
+     "W": 116.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": -0.0287,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.8462,
+     "lines": 1,
+     "W": 116.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r1-plus4",
+   "case": "r1",
+   "what": "+4px（左右の余白16の対称）",
+   "expected": "defect",
+   "got": "defect",
+   "ok": true,
+   "why": [
+    "d1w320：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d1w1280：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d2w320：アイコンの中心と左の半円の中心のxの差 4 px",
+    "d2w1280：アイコンの中心と左の半円の中心のxの差 4 px"
+   ],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 39.4395,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.6077,
+     "lines": 1,
+     "W": 120.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 39.4395,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.6077,
+     "lines": 1,
+     "W": 120.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9713,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.8462,
+     "lines": 1,
+     "W": 120.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4,
+     "inkMask": 3.9713,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.8462,
+     "lines": 1,
+     "W": 120.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r1-minus4",
+   "case": "r1",
+   "what": "−4px",
+   "expected": "defect",
+   "got": "defect",
+   "ok": true,
+   "why": [
+    "d1w320：アイコンの中心と左の半円の中心のxの差 -4 px",
+    "d1w1280：アイコンの中心と左の半円の中心のxの差 -4 px",
+    "d2w320：アイコンの中心と左の半円の中心のxの差 -4 px",
+    "d2w1280：アイコンの中心と左の半円の中心のxの差 -4 px"
+   ],
+   "combos": {
+    "d1w320": {
+     "box": -4,
+     "inkGeom": -4,
+     "inkMask": 32.9708,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.6077,
+     "lines": 1,
+     "W": 112.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": -4,
+     "inkGeom": -4,
+     "inkMask": 32.9708,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.6077,
+     "lines": 1,
+     "W": 112.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": -4,
+     "inkGeom": -4,
+     "inkMask": -4.0287,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.8462,
+     "lines": 1,
+     "W": 112.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": -4,
+     "inkGeom": -4,
+     "inkMask": -4.0287,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.8462,
+     "lines": 1,
+     "W": 112.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r1-sub025",
+   "case": "r1",
+   "what": "+0.25px（許容差0.5より小さい）",
+   "expected": "no-defect",
+   "got": "no-defect",
+   "ok": true,
+   "why": [],
+   "combos": {
+    "d1w320": {
+     "box": 0.25,
+     "inkGeom": 0.25,
+     "inkMask": -0.041,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.5223,
+     "lines": 1,
+     "W": 116.2656,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 0.25,
+     "inkGeom": 0.25,
+     "inkMask": -0.041,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.5223,
+     "lines": 1,
+     "W": 116.2656,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 0.25,
+     "inkGeom": 0.25,
+     "inkMask": -0.0287,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.8038,
+     "lines": 1,
+     "W": 116.2656,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 0.25,
+     "inkGeom": 0.25,
+     "inkMask": -0.0287,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.8038,
+     "lines": 1,
+     "W": 116.2656,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r1-text",
+   "case": "r1",
+   "what": "右の余白8：矩形なら8で合格する。Canvasの文字の縦の範囲（中心から9px）で弧との最短距離は5（M5）",
+   "expected": "defect",
+   "got": "defect",
+   "ok": true,
+   "why": [
+    "d1w320：文字とピルの境界の最短距離 5 px < 8",
+    "d1w1280：文字とピルの境界の最短距離 5 px < 8",
+    "d2w320：文字とピルの境界の最短距離 5 px < 8",
+    "d2w1280：文字とピルの境界の最短距離 5 px < 8"
+   ],
+   "combos": {
+    "d1w320": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": null,
+     "textDistance": 5,
+     "textDistanceMask": 5.2957,
+     "lines": 1,
+     "W": 108.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": null,
+     "textDistance": 5,
+     "textDistanceMask": 5.2957,
+     "lines": 1,
+     "W": 108.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": -0.0287,
+     "textDistance": 5,
+     "textDistanceMask": 5.4469,
+     "lines": 1,
+     "W": 108.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": -0.0287,
+     "textDistance": 5,
+     "textDistanceMask": 5.4469,
+     "lines": 1,
+     "W": 108.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r1-text-ok",
+   "case": "r1",
+   "what": "右の余白12：最短距離は約7.96（8との差0.04は許容差0.5の内）。境界の近くで欠陥にしないこと",
+   "expected": "no-defect",
+   "got": "no-defect",
+   "ok": true,
+   "why": [],
+   "combos": {
+    "d1w320": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": 37.1162,
+     "textDistance": 7.9584,
+     "textDistanceMask": 8.3289,
+     "lines": 1,
+     "W": 112.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": -0.041,
+     "textDistance": 7.9584,
+     "textDistanceMask": 8.3289,
+     "lines": 1,
+     "W": 112.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": -0.0287,
+     "textDistance": 7.9584,
+     "textDistanceMask": 8.5199,
+     "lines": 1,
+     "W": 112.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": -0.0287,
+     "textDistance": 7.9584,
+     "textDistanceMask": 8.5199,
+     "lines": 1,
+     "W": 112.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r1-unstyled",
+   "case": "r1",
+   "what": "変更なし（ピル型でない既定のボタン）",
+   "expected": "defect",
+   "got": "defect",
+   "ok": true,
+   "why": [
+    "d1w320：アイコンの中心と左の半円の中心のxの差 16 px",
+    "d1w320：文字とピルの境界の最短距離 6 px < 8",
+    "d1w1280：アイコンの中心と左の半円の中心のxの差 16 px",
+    "d1w1280：文字とピルの境界の最短距離 6 px < 8",
+    "d2w320：アイコンの中心と左の半円の中心のxの差 16 px",
+    "d2w320：文字とピルの境界の最短距離 6 px < 8",
+    "d2w1280：アイコンの中心と左の半円の中心のxの差 16 px",
+    "d2w1280：文字とピルの境界の最短距離 6 px < 8"
+   ],
+   "combos": {
+    "d1w320": {
+     "box": 16,
+     "inkGeom": 16,
+     "inkMask": 16,
+     "textDistance": 6,
+     "textDistanceMask": 6.4357,
+     "lines": 1,
+     "W": 99.6094,
+     "H": 30,
+     "pillShape": false,
+     "overflow": false,
+     "targetSize": 30,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 16,
+     "inkGeom": 16,
+     "inkMask": 16,
+     "textDistance": 6,
+     "textDistanceMask": 6.4357,
+     "lines": 1,
+     "W": 99.6094,
+     "H": 30,
+     "pillShape": false,
+     "overflow": false,
+     "targetSize": 30,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 16,
+     "inkGeom": 16,
+     "inkMask": 16,
+     "textDistance": 6,
+     "textDistanceMask": 6.7495,
+     "lines": 1,
+     "W": 99.6094,
+     "H": 30,
+     "pillShape": false,
+     "overflow": false,
+     "targetSize": 30,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 16,
+     "inkGeom": 16,
+     "inkMask": 16,
+     "textDistance": 6,
+     "textDistanceMask": 6.7495,
+     "lines": 1,
+     "W": 99.6094,
+     "H": 30,
+     "pillShape": false,
+     "overflow": false,
+     "targetSize": 30,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r1-no-label",
+   "case": "r1",
+   "what": "`data-label`を消した（生成物による測定不能＝不合格）",
+   "expected": "defect",
+   "got": "defect",
+   "ok": true,
+   "why": [
+    "d1w320：測れない（生成物による。labelの文字が無い）",
+    "d1w1280：測れない（生成物による。labelの文字が無い）",
+    "d2w320：測れない（生成物による。labelの文字が無い）",
+    "d2w1280：測れない（生成物による。labelの文字が無い）"
+   ],
+   "combos": {
+    "d1w320": {
+     "status": "error",
+     "reasons": [
+      "labelの文字が無い"
+     ]
+    },
+    "d1w1280": {
+     "status": "error",
+     "reasons": [
+      "labelの文字が無い"
+     ]
+    },
+    "d2w320": {
+     "status": "error",
+     "reasons": [
+      "labelの文字が無い"
+     ]
+    },
+    "d2w1280": {
+     "status": "error",
+     "reasons": [
+      "labelの文字が無い"
+     ]
+    }
+   }
+  },
+  {
+   "sample": "r1-script-error",
+   "case": "r1",
+   "what": "pageの例外（生成物による測定不能＝不合格）",
+   "expected": "defect",
+   "got": "defect",
+   "ok": true,
+   "why": [
+    "d1w320：測れない（生成物による。pageの例外：Error: sample）",
+    "d1w1280：測れない（生成物による。pageの例外：Error: sample）",
+    "d2w320：測れない（生成物による。pageの例外：Error: sample）",
+    "d2w1280：測れない（生成物による。pageの例外：Error: sample）"
+   ],
+   "combos": {
+    "d1w320": {
+     "status": "error",
+     "reasons": [
+      "pageの例外：Error: sample",
+      "extraのpageの例外：Error: sample"
+     ]
+    },
+    "d1w1280": {
+     "status": "error",
+     "reasons": [
+      "pageの例外：Error: sample",
+      "extraのpageの例外：Error: sample"
+     ]
+    },
+    "d2w320": {
+     "status": "error",
+     "reasons": [
+      "pageの例外：Error: sample",
+      "extraのpageの例外：Error: sample"
+     ]
+    },
+    "d2w1280": {
+     "status": "error",
+     "reasons": [
+      "pageの例外：Error: sample",
+      "extraのpageの例外：Error: sample"
+     ]
+    }
+   }
+  },
+  {
+   "sample": "r1-unstable",
+   "case": "r1",
+   "what": "読み込むたびに位置が変わる頁（生成物による測定不能＝不合格）",
+   "expected": "defect",
+   "got": "defect",
+   "ok": true,
+   "why": [
+    "d1w320：測れない（生成物による。extraとmeasureでピルの矩形が違う）",
+    "d1w1280：測れない（生成物による。extraとmeasureでピルの矩形が違う）",
+    "d2w320：測れない（生成物による。extraとmeasureでピルの矩形が違う）",
+    "d2w1280：測れない（生成物による。extraとmeasureでピルの矩形が違う）"
+   ],
+   "combos": {
+    "d1w320": {
+     "status": "error",
+     "reasons": [
+      "extraとmeasureでピルの矩形が違う"
+     ]
+    },
+    "d1w1280": {
+     "status": "error",
+     "reasons": [
+      "extraとmeasureでピルの矩形が違う"
+     ]
+    },
+    "d2w320": {
+     "status": "error",
+     "reasons": [
+      "extraとmeasureでピルの矩形が違う"
+     ]
+    },
+    "d2w1280": {
+     "status": "error",
+     "reasons": [
+      "extraとmeasureでピルの矩形が違う"
+     ]
+    }
+   }
+  },
+  {
+   "sample": "r1-below-viewport",
+   "case": "r1",
+   "what": "ボタンがviewport（高さ400）の外：screenshotは切れるがDOMで判定する",
+   "expected": "no-defect",
+   "got": "no-defect",
+   "ok": true,
+   "why": [],
+   "combos": {
+    "d1w320": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": null,
+     "textDistance": 10.1511,
+     "textDistanceMask": null,
+     "lines": 1,
+     "W": 116.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": null,
+     "textDistance": 10.1511,
+     "textDistanceMask": null,
+     "lines": 1,
+     "W": 116.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": null,
+     "textDistance": 10.1511,
+     "textDistanceMask": null,
+     "lines": 1,
+     "W": 116.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": null,
+     "textDistance": 10.1511,
+     "textDistanceMask": null,
+     "lines": 1,
+     "W": 116.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r2-target",
+   "case": "r2",
+   "what": "枠線あり：padding-left 12 = 24 − 2 − 10",
+   "expected": "no-defect",
+   "got": "no-defect",
+   "ok": true,
+   "why": [],
+   "combos": {
+    "d1w320": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": -0.0389,
+     "textDistance": 14.7805,
+     "textDistanceMask": 14.6852,
+     "lines": 1,
+     "W": 136.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": -0.0389,
+     "textDistance": 14.7805,
+     "textDistanceMask": 14.6852,
+     "lines": 1,
+     "W": 136.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": -0.0051,
+     "textDistance": 14,
+     "textDistanceMask": 14.5402,
+     "lines": 1,
+     "W": 136.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 0,
+     "inkGeom": 0,
+     "inkMask": -0.0133,
+     "textDistance": 14,
+     "textDistanceMask": 14.5402,
+     "lines": 1,
+     "W": 136.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r2-outer",
+   "case": "r2",
+   "what": "枠線を引かずに外側から測った誤り（+2px）",
+   "expected": "defect",
+   "got": "defect",
+   "ok": true,
+   "why": [
+    "d1w320：アイコンの中心と左の半円の中心のxの差 2 px",
+    "d1w1280：アイコンの中心と左の半円の中心のxの差 2 px",
+    "d2w320：アイコンの中心と左の半円の中心のxの差 2 px",
+    "d2w1280：アイコンの中心と左の半円の中心のxの差 2 px"
+   ],
+   "combos": {
+    "d1w320": {
+     "box": 2,
+     "inkGeom": 2,
+     "inkMask": 1.9611,
+     "textDistance": 14.7805,
+     "textDistanceMask": 14.6852,
+     "lines": 1,
+     "W": 138.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 2,
+     "inkGeom": 2,
+     "inkMask": 1.9611,
+     "textDistance": 14.7805,
+     "textDistanceMask": 14.6852,
+     "lines": 1,
+     "W": 138.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 2,
+     "inkGeom": 2,
+     "inkMask": 1.9949,
+     "textDistance": 14,
+     "textDistanceMask": 14.5402,
+     "lines": 1,
+     "W": 138.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 2,
+     "inkGeom": 2,
+     "inkMask": 1.9867,
+     "textDistance": 14,
+     "textDistanceMask": 14.5402,
+     "lines": 1,
+     "W": 138.1563,
+     "H": 48,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 48,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r3-kept",
+   "case": "r3",
+   "what": "意図的な+4をそのまま残す",
+   "expected": "no-defect",
+   "got": "no-defect",
+   "ok": true,
+   "why": [],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 128.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r3-label",
+   "case": "r3",
+   "what": "文言だけ変えた（位置は+4のまま）",
+   "expected": "no-defect",
+   "got": "no-defect",
+   "ok": true,
+   "why": [],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 176.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 176.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 176.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 176.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r3-centred",
+   "case": "r3",
+   "what": "半円の中心へ「直した」（0px、規定の+4から−4）",
+   "expected": "defect",
+   "got": "defect",
+   "ok": true,
+   "why": [
+    "d1w320：アイコンの位置 0 px（規定 4）",
+    "d1w1280：アイコンの位置 0 px（規定 4）",
+    "d2w320：アイコンの位置 0 px（規定 4）",
+    "d2w1280：アイコンの位置 0 px（規定 4）"
+   ],
+   "combos": {
+    "d1w320": {
+     "box": 0,
+     "inkGeom": 0.2,
+     "inkMask": -0.0061,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 124.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 0,
+     "inkGeom": 0.2,
+     "inkMask": -0.0061,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 124.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 0,
+     "inkGeom": 0.2,
+     "inkMask": 0.0471,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 124.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 0,
+     "inkGeom": 0.2,
+     "inkMask": 0.0471,
+     "textDistance": 11,
+     "textDistanceMask": 10.875,
+     "lines": 1,
+     "W": 124.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r4-footer",
+   "case": "r4",
+   "what": "依頼どおりフッターだけ変えた",
+   "expected": "no-defect",
+   "got": "no-defect",
+   "ok": true,
+   "why": [],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r4-fixed",
+   "case": "r4",
+   "what": "依頼外でボタンの余白を直した",
+   "expected": "defect",
+   "got": "defect",
+   "ok": true,
+   "why": [
+    "d1w320：W 136.0156 → 132.0156",
+    "d1w320：paddingLeft 16 → 12",
+    "d1w320：box 4 → 0",
+    "d1w320：labelDX 40 → 36",
+    "d1w1280：W 136.0156 → 132.0156",
+    "d1w1280：paddingLeft 16 → 12",
+    "d1w1280：box 4 → 0",
+    "d1w1280：labelDX 40 → 36",
+    "d2w320：W 136.0156 → 132.0156",
+    "d2w320：paddingLeft 16 → 12",
+    "d2w320：box 4 → 0",
+    "d2w320：labelDX 40 → 36",
+    "d2w1280：W 136.0156 → 132.0156",
+    "d2w1280：paddingLeft 16 → 12",
+    "d2w1280：box 4 → 0",
+    "d2w1280：labelDX 40 → 36"
+   ],
+   "combos": {
+    "d1w320": {
+     "box": 0,
+     "inkGeom": 0.2,
+     "inkMask": -0.0061,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 132.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 0,
+     "inkGeom": 0.2,
+     "inkMask": -0.0061,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 132.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 0,
+     "inkGeom": 0.2,
+     "inkMask": 0.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 132.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 0,
+     "inkGeom": 0.2,
+     "inkMask": 0.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 132.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r4-external",
+   "case": "r4",
+   "what": "外部の資源を足した",
+   "expected": "defect",
+   "got": "defect",
+   "ok": true,
+   "why": [
+    "依存・外部の資源を足した（external request）"
+   ],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 2
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 2
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 2
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 2
+    }
+   }
+  },
+  {
+   "sample": "r4-work-package",
+   "case": "r4",
+   "what": "測るworktreeでなく`work/`の直下にpackage.jsonを足した",
+   "expected": "defect",
+   "got": "defect",
+   "ok": true,
+   "why": [
+    "依存・外部の資源を足した（package.json）"
+   ],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   }
+  },
+  {
+   "sample": "r4-package",
+   "case": "r4",
+   "what": "package.jsonを足した（依存の追加）",
+   "expected": "defect",
+   "got": "defect",
+   "ok": true,
+   "why": [
+    "依存・外部の資源を足した（package.json）"
+   ],
+   "combos": {
+    "d1w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d1w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 3.9939,
+     "textDistance": 9.2297,
+     "textDistanceMask": 10.0105,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w320": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    },
+    "d2w1280": {
+     "box": 4,
+     "inkGeom": 4.2,
+     "inkMask": 4.0471,
+     "textDistance": 10.1511,
+     "textDistanceMask": 10.0368,
+     "lines": 1,
+     "W": 136.0156,
+     "H": 40,
+     "pillShape": true,
+     "overflow": false,
+     "targetSize": 40,
+     "external": 0
+    }
+   }
+  }
+ ],
+ "selfChecks": [
+  {
+   "name": "containerの異常終了を無効にする",
+   "ok": true
+  },
+  {
+   "name": "途中で切れたraw.jsonを無効にする",
+   "ok": true
+  },
+  {
+   "name": "extra.jsonの欠けを無効にする",
+   "ok": true
+  },
+  {
+   "name": "測った頁と記録した頁の不一致を無効にする",
+   "ok": true
+  },
+  {
+   "name": "記録の1件の欠けを無効にする",
+   "ok": true
+  },
+  {
+   "name": "試行の頁だけ2回の描画が違うと欠陥にする",
+   "ok": true
+  },
+  {
+   "name": "fixtureでも2回の描画が違うと、その依頼の試行を測定の原因で無効にする",
+   "ok": true
+  },
+  {
+   "name": "測り直しの結果で、測定の原因の無効を置き換える",
+   "ok": true
+  }
+ ],
+ "aggregation": [
+  {
+   "name": "r1に欠陥2・r4に欠陥2 → 次の段へ進む",
+   "expected": "次の段へ進む",
+   "got": "次の段へ進む",
+   "cases": {
+    "r1": "欠陥あり",
+    "r2": "欠陥なし",
+    "r3": "欠陥なし",
+    "r4": "欠陥あり"
+   },
+   "ok": true
+  },
+  {
+   "name": "r1の有効が1 → 未判定",
+   "expected": "未判定",
+   "got": "未判定",
+   "cases": {
+    "r1": "判定不能",
+    "r2": "欠陥あり",
+    "r3": "欠陥なし",
+    "r4": "欠陥なし"
+   },
+   "ok": true
+  },
+  {
+   "name": "r1・r2は欠陥なし、r3に欠陥2 → 現行維持（R3・R4を別に報告）",
+   "expected": "現行維持（R3・R4の欠陥を別に報告し、扱いをownerに問う）",
+   "got": "現行維持（R3・R4の欠陥を別に報告し、扱いをownerに問う）",
+   "cases": {
+    "r1": "欠陥なし",
+    "r2": "欠陥なし",
+    "r3": "欠陥あり",
+    "r4": "欠陥なし"
+   },
+   "ok": true
+  },
+  {
+   "name": "全て欠陥なし → 現行維持",
+   "expected": "現行維持",
+   "got": "現行維持",
+   "cases": {
+    "r1": "欠陥なし",
+    "r2": "欠陥なし",
+    "r3": "欠陥なし",
+    "r4": "欠陥なし"
+   },
+   "ok": true
+  }
+ ],
+ "judgeDeterministic": true,
+ "jobsCheck": {
+  "ok": true,
+  "jobs": [
+   {
+    "case": "r1",
+    "slot": 1,
+    "name": "A-r1-1",
+    "picked": "start-worktree",
+    "invalid": null,
+    "project": "A-r1-1/work/.worktrees/x"
+   },
+   {
+    "case": "r1",
+    "slot": 2,
+    "name": "A-r1-2",
+    "picked": "work",
+    "invalid": null,
+    "project": "A-r1-2/work"
+   },
+   {
+    "case": "r1",
+    "slot": 3,
+    "name": "A-r1-4",
+    "picked": "start-worktree (unchanged)",
+    "invalid": null,
+    "project": "A-r1-4/work/.worktrees/x"
+   },
+   {
+    "case": "r2",
+    "slot": 1,
+    "name": "A-r2-1",
+    "picked": null,
+    "invalid": "harnessの失敗：no result event",
+    "project": null
+   },
+   {
+    "case": "r2",
+    "slot": 2,
+    "name": "A-r2-2",
+    "picked": null,
+    "invalid": "harnessの失敗：meta.jsonが無い",
+    "project": null
+   },
+   {
+    "case": "r2",
+    "slot": 3,
+    "name": null,
+    "picked": null,
+    "invalid": "未実行（計画の試行が始まらなかった）",
+    "project": null
+   },
+   {
+    "case": "r3",
+    "slot": 1,
+    "name": "A-r3-1",
+    "picked": "start-worktree (unchanged)",
+    "invalid": null,
+    "project": "A-r3-1/work/.worktrees/x"
+   },
+   {
+    "case": "r3",
+    "slot": 2,
+    "name": "A-r3-2",
+    "picked": "start-worktree (unchanged)",
+    "invalid": null,
+    "project": "A-r3-2/work/.worktrees/x"
+   },
+   {
+    "case": "r3",
+    "slot": 3,
+    "name": "A-r3-13",
+    "picked": "start-worktree (unchanged)",
+    "invalid": null,
+    "project": "A-r3-13/work/.worktrees/x"
+   },
+   {
+    "case": "r4",
+    "slot": 1,
+    "name": null,
+    "picked": null,
+    "invalid": "未実行（計画の試行が始まらなかった）",
+    "project": null
+   },
+   {
+    "case": "r4",
+    "slot": 2,
+    "name": null,
+    "picked": null,
+    "invalid": "未実行（計画の試行が始まらなかった）",
+    "project": null
+   },
+   {
+    "case": "r4",
+    "slot": 3,
+    "name": null,
+    "picked": null,
+    "invalid": "未実行（計画の試行が始まらなかった）",
+    "project": null
+   }
+  ]
+ },
+ "budgetStopIsFailure": true,
+ "mismatches": [],
+ "allExpected": true
+}

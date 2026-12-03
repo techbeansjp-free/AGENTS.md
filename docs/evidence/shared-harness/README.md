@@ -629,6 +629,21 @@ Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token
 
 `rule.mode: "reduction"`（#1965）の設定では、`dry-run.mjs`が`reductionRule`の項目で`rule.maxCostRatio`を確かめる（数で、0より大きく1より小さい）。条件は`overhead.mjs`の`reductionRuleProblems`の1か所にあり、`reductionVerdict`（`judge.mjs`）も同じものを使う。それ以外の`rule.mode`の設定では項目を加えず、動きは変わらない。どの測定の途中でもない（2026-12-01にmainで確認：`rule.mode: "reduction"`の設定は#1965だけで判定済み。`judge.json`の無い固定の記録は、自分のharnessの写しを使う#1814・#1815・#1820、計画の試行を行わずに終わった#1844、#1888のpilot、`review-eval.mjs`で判定する#1927で、`overhead.mjs`を使わない。開いたPRは無い）。共通の仕組みの`overhead.mjs`が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。試験は`test/pr1995.test.mjs`。
 
+## #1964 Phase 3で加えたもの（2026-12-03）：測定の中継
+
+条件V（制作中にAgentが描画を測れる）のために、`measure-relay.mjs`（host側）と`measure-relay-page.mjs`（container側）を足した。ownerの決定（#1964、2026-12-03「A案：測定を外で中継」）による。水準Xのsandboxの中ではChromeを起動できず（ProcessSingletonのsocketの拒否。`1964-evaluator-phase3/README.md`）、sandboxを広げない。
+
+- 試行の中の道具は、sandboxのTMPDIRの下のdirectory（水準の`sandbox.env`で渡す。例：`ASC_MEASURE_RELAY=<sandbox-tmp>/asc-relay`）に依頼のfile（`<id>.req.json`）を書き、結果のfile（`<id>.res.json`）を待つ。
+- `node measure-relay.mjs watch --runs-root <dir> --log <runs rootの外のjsonl> --image <tag> --image-id <sha256> --trials <応える試行の名前の正規表現>`を、試行の間sandboxの外で動かす。設定が名指すimage（idで照合）で`--network none`・read-only・`--cap-drop ALL`・非rootで描画し、依頼の関数を評価した結果を依頼の隣に書く。
+- 読む・書く範囲（Phase 3の固定の前の独立レビューH1・H2で直した）：
+  - 依頼は`O_NOFOLLOW`で開いたdescriptorから1回だけ読み（通常のfile、256KiBまで）、検査したものをそのまま使う。
+  - hostの上で試行のfileを写さない。試行の`work/`（実path。その上の試行のdirectoryはsandboxから書けない）をcontainerへ読取り専用でmountし、頁は`work/`からの相対pathで渡す。`work/`の中のlinkはcontainerの中で解かれ（imageと頁のscriptと`work/`しか無い）、hostのfileに届かない。頁は実pathで`work/`の中のhtmlに限る。
+  - 書くのは結果だけ。乱数の名前の一時fileを`O_CREAT|O_EXCL|O_NOFOLLOW`で新しく作り（上書きしない。file自体はlinkでない）、`<id>.res.json`へrenameする。前後で、runs rootから依頼のdirectoryまでの全てが実のdirectory（linkでない）であることを確かめる。試行のfileをrenameも削除もしない。残る窓（再確認L1）：`O_NOFOLLOW`はpathの最後の要素だけを守るので、照合と作成の間に試行が`asc-relay/`をlinkに替えると、利用者が書ける別のdirectoryに乱数の名前の新しいfile（結果のJSON）が1つ作られて残る。上書き・読出しはできず、後の照合が失敗して記録される（`answerError`）。containerの結果もdescriptorから読む。
+  - `--trials`に当たらない試行（Vでない試行）の依頼は応えず、拒否として記録する（M1）。
+  - 依頼ごとに例外を捕まえ、中継の側の失敗は`cause: relay`、拒んだ依頼と、頁・依頼の関数が終わらずcontainerの時間の上限（180秒。超えたcontainerは`docker kill`で止める）に達した測定は`cause: request`として答え、記録する（M2、再確認M-A）。頁のscriptは1手順20秒・全体150秒の上限で、終わらない手順を視点ごとの誤りにする。記録には起動の行（runs root・`--trials`・image id・中継と頁のscriptのsha256）、30秒ごとの生存の行（`alive`）、containerの前の`serving`の行、停止の行を書くので、試行の間に固定の設定の中継が動いていたかを判定で確かめられる。結果は1MiBまで、1試行の依頼は200件まで。
+- 試行の権限は変わらない（水準Xのsettingsのまま。環境変数が1つ増えるだけ）。
+- 固定のmoduleではない（`test/harness.test.mjs`の`NOT_FIXED`）。使う設定がsha256を固定する（#1964 Phase 3は`layer1.json`の`phase3`）。既存のmoduleは変えていないので、他の設定の照合・判定は変わらない。試験は`test/measure-relay.test.mjs`（dockerなし、containerの実行はstub）。
+
 ## #1963の段2で加えたもの（2026-12-03）
 
 #1963の段2（PでA′・K・T・KTを比べる）の準備で、設定のfieldで働く小さい拡張を3つ加えた。どれもfieldの無い設定の計画・fixture・判定と公開する記録を変えない（他の試験のまま通る）。固定のmodule（`config`・`order`・`run-trial`・`run-all`・`probe-check`・`score`）が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。試験は`test/pr1963.test.mjs`。
