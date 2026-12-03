@@ -150,5 +150,7 @@ test('release requires every ci.yml linux check, including the engines lower bou
  const ci=await readFile(new URL('../.github/workflows/ci.yml',import.meta.url),'utf8');
  const linux=[...ci.matchAll(/^\s+- check: (.+)$/gm)].map(m=>m[1].trim());
  assert.deepEqual(linux,['linux','linux (engines floor)']);
+ // Without this, matrix check runs are named like "linux (linux, 24, false)" and no longer match.
+ assert.match(ci,/^ {2}linux:\n(?: {4}#.*\n)* {4}name: \$\{\{ matrix\.check \}\}$/m);
  for(const name of linux)assert.ok(checks.includes(name),`release.mjs does not require ${name}`);
 });

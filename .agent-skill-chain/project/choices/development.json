@@ -6,7 +6,7 @@
   "forbiddenTestFileSuffixes": [".test.js", ".test.ts"],
   "naming": "連番付き日本語Markdownと一意なSCN ID",
   "packageManager": "npm",
-  "runtime": "Node.js 20以上",
+  "runtime": "Node.js 22.13.0以上",
   "ci": ".github/workflows/ci.yml",
   "modelMapping": {
     "roles": {
