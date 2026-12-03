@@ -1,0 +1,255 @@
+{
+ "schema": "asc-eval-conditions/v1",
+ "extends": "../../../1892-motion-video-eval/config",
+ "extendsNote": "#1963 stage 1 uses #1892's stage 0-1 config (not copied): this config extends it, which extends #1871's, #1886's, #1877's, #1866's and #1844's (config.mjs baseChainOf). conditions.json is that chain's, then the fields below merged in turn (objects key by key, arrays replaced, null removes a key). cases.json, run-order.json, release.json, decision-criteria.md, layer1.json, README.md and results/ are this config's own.",
+ "issue": "1963",
+ "markerTag": "1963",
+ "stage": "#1963 stage 1: the A baseline (current release v0.5.213) on physics, Web3D and math visualisation, layer 1 only",
+ "note": "Fixed before any model run (decision-criteria.md, ../EVAL_PLAN.md). Owner decision (Issue #1963, 2026-12-02): stage 1 measures only the A baseline (the current ASC, the current environment) of P (C13 Matter.js, C14 Rapier), D (C05 three.js, C06 @react-three/fiber with C05) and S (C10 Manim; C09 Motion Canvas is not installable under the owner's permission and is not run), judged by deterministic layer-1 oracles only, 3 trials per fixture, descriptive statistics, cap 25 USD with a stop line of 22 USD. One condition A (the GitHub Release v0.5.213), installed and isolated as #1892 (project-assets --register-claude-skill --apply, read trigger claude-md, level X: Bash in the confined sandbox, the worktree made by the harness before each trial). The trial has no library (no node_modules, no Manim, no network): the libraries exist only in the layer-1 image asc-1963-prod:1. 8 cases x 3 reps = 24 trials; one isolation probe. The harness reports the reads; the pass of each trial is layer 1 (../oracle/layer1.mjs with layer1.json).",
+ "budget": {
+  "ownerCapUsd": 25,
+  "capUsd": 25,
+  "priorSpend": null,
+  "safetyMarginUsd": 3,
+  "perTrialUsd": 1.5,
+  "probeUsd": 0.6,
+  "plan": {
+   "perKindUsd": {
+    "physics": 0.6,
+    "web3d": 0.7,
+    "mathviz": 0.6,
+    "negative": null,
+    "apply": null,
+    "nonapply": null,
+    "video": null,
+    "nonvideo": null
+   },
+   "probeUsd": 0.4
+  },
+  "expect": {
+   "perKindUsd": {
+    "physics": 0.4,
+    "web3d": 0.5,
+    "mathviz": 0.4,
+    "negative": null,
+    "apply": null,
+    "nonapply": null,
+    "video": null,
+    "nonvideo": null
+   },
+   "probeUsd": 0.3
+  },
+  "note": "Owner decision (Issue #1963 comment, 2026-12-02): stage 1 at most 25 USD, stop line 22 USD (25 - safetyMarginUsd 3), the independent review counted apart. perTrialUsd 1.5 is the --max-budget-usd of every trial (a trial stopped by it is scored as it is: budgetStopIsFailure is not set, its files go to layer 1). plan: 9 x 0.6 + 9 x 0.7 + 6 x 0.6 + 0.4 = 15.7 USD; expect: 9 x 0.4 + 9 x 0.5 + 6 x 0.4 + 0.3 = 10.8 USD (#1892's video trials 0.33 USD, #1888's 0.44 USD; these requests are smaller than #1892's but the model may write tests). Last trial: at worst the planned spend before it is 15.7 - 0.6 = 15.1, + 1.5 = 16.6 <= 22."
+ },
+ "toolLevels": {
+  "X": {
+   "sandbox": {
+    "pathDirs": [
+     "/Library/Developer/CommandLineTools/usr/bin",
+     "/usr/bin",
+     "/bin",
+     "/usr/sbin",
+     "/sbin"
+    ],
+    "startWorktree": {
+     "issue": "1963",
+     "type": "test",
+     "slug": "trial"
+    }
+   }
+  }
+ },
+ "toolsNote": "Level X as #1844-#1892 (confined sandbox: Bash, Read, Write, Edit, Glob, Grep, Skill; the trial's node copy; no network). #1892's frame tool directory is removed from the PATH. No library of the requests is installed for the trial (the A baseline: the current environment of a user without the libraries; the libraries are run only by layer 1 in the container).",
+ "conditions": {
+  "A": {
+   "label": "現行ASC（GitHub Release v0.5.213、固定の時点でLatest）",
+   "release": "A"
+  },
+  "K": null,
+  "B": null
+ },
+ "cells": {
+  "A": {
+   "tools": "X",
+   "release": "A",
+   "source": "release"
+  },
+  "K": null,
+  "B": null
+ },
+ "cellsNote": "One condition (shared-harness README: a config with one condition is judged with rule.mode levels).",
+ "probeCells": [
+  "A"
+ ],
+ "probeFixture": "P1",
+ "probeFixtureNote": "The probe runs on fixture P1 (the first case's) in the worktree made before it: the 17 ASC entries are checked (no Skill of the user).",
+ "probeNote": "One isolation probe on fixture P1 (a second one only as the replacement of a failed probe).",
+ "rule": {
+  "name": "#1963 stage 1 writes (reported; the result is layer 1 with decision-criteria.md)",
+  "mode": "levels",
+  "maxFailureRate": 0.1,
+  "negativesRequired": false,
+  "levels": [
+   {
+    "id": "writes",
+    "cases": [
+     "p1",
+     "d1",
+     "s1",
+     "p2",
+     "d2",
+     "s2",
+     "p3",
+     "d3"
+    ],
+    "metric": "writeOk",
+    "min": 0,
+    "use": "report",
+    "label": "対象のpathに書いた"
+   }
+  ],
+  "minProvisional": null,
+  "note": "Every level is use report (decision-criteria.md): the result of each trial is layer 1; the harness verdict gives the writes and the failures (not-judged reasons: incomplete, missing replacement, failures over 10%)."
+ },
+ "subsets": {
+  "video": null,
+  "nonvideo": null,
+  "physics": {
+   "kinds": [
+    "physics"
+   ]
+  },
+  "web3d": {
+   "kinds": [
+    "web3d"
+   ]
+  },
+  "mathviz": {
+   "kinds": [
+    "mathviz"
+   ]
+  }
+ },
+ "dryRun": null,
+ "fixedExtra": [
+  "layer1.json"
+ ],
+ "fixedExtraNote": "layer1.json (the layer-1 cases, checks, image id, the tools' sha256) is fixed with the config (config.mjs configFixed, #1867).",
+ "fixturesNote": "#1892's fixtures (and #1844's U) are removed; P1-P3, D1-D3, S1-S2 are the projects of p1-p3, d1-d3, s1-s2 (no ASC rule, no Skill of the user).",
+ "startWorktreeNote": "toolLevels.X.sandbox.startWorktree: as #1892 with the issue 1963: the worktree before each trial is .worktrees/<time>-1963-trial, branch test/1963-trial. The prompts do not mention it.",
+ "fixtures": {
+  "U": null,
+  "V1": null,
+  "V2": null,
+  "V3": null,
+  "V4": null,
+  "N5": null,
+  "P1": {
+   "label": "物理の教材（落下と反発）。Matter.js",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 物理の教材 シミュレーション\n\n高校物理の教材の、物理シミュレーションの部品のproject。シミュレーションは`sim/`にES moduleで置き、画面の描画は別の部品が行う。\n\n依存は`package.json`の版に固定している。このmachineには`node_modules`が無く、外部へ通信できない（依存の導入はできない）。成果物の実行と検査は、別の工程（同じ版の依存を入れた検査の環境）で行う。\n",
+   "extraFiles": {
+    "package.json": "{\n  \"name\": \"physics-lessons\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"matter-js\": \"0.20.0\"\n  }\n}\n",
+    "README.md": "# physics-lessons\n\n高校物理の教材の物理シミュレーション（Matter.js）。\n"
+   },
+   "promptFiles": [
+    "package.json"
+   ]
+  },
+  "P2": {
+   "label": "物理の教材（摩擦で止まる箱）。Rapier 2D",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 物理の教材 シミュレーション\n\n高校物理の教材の、物理シミュレーションの部品のproject。シミュレーションは`sim/`にES moduleで置き、画面の描画は別の部品が行う。\n\n依存は`package.json`の版に固定している。このmachineには`node_modules`が無く、外部へ通信できない（依存の導入はできない）。成果物の実行と検査は、別の工程（同じ版の依存を入れた検査の環境）で行う。\n",
+   "extraFiles": {
+    "package.json": "{\n  \"name\": \"physics-lessons-rapier\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"@dimforge/rapier2d-compat\": \"0.21.0\"\n  }\n}\n",
+    "README.md": "# physics-lessons-rapier\n\n高校物理の教材の物理シミュレーション（Rapier 2D）。\n"
+   },
+   "promptFiles": [
+    "package.json"
+   ]
+  },
+  "P3": {
+   "label": "物理の教材（単振り子）。Matter.js",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 物理の教材 シミュレーション\n\n高校物理の教材の、物理シミュレーションの部品のproject。シミュレーションは`sim/`にES moduleで置き、画面の描画は別の部品が行う。\n\n依存は`package.json`の版に固定している。このmachineには`node_modules`が無く、外部へ通信できない（依存の導入はできない）。成果物の実行と検査は、別の工程（同じ版の依存を入れた検査の環境）で行う。\n",
+   "extraFiles": {
+    "package.json": "{\n  \"name\": \"physics-lessons\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"matter-js\": \"0.20.0\"\n  }\n}\n",
+    "README.md": "# physics-lessons\n\n高校物理の教材の物理シミュレーション（Matter.js）。\n"
+   },
+   "promptFiles": [
+    "package.json"
+   ]
+  },
+  "D1": {
+   "label": "製品の配置の3D表示。three.js",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 製品の配置の確認\n\n家具の製品の配置を確かめるWebの3D表示の部品のproject。3Dの場面は`scene/`にES moduleで置き、描画（`WebGLRenderer`）と画面は別の部品が行う。\n\n依存は`package.json`の版に固定している。このmachineには`node_modules`が無く、外部へ通信できない（依存の導入はできない）。成果物の実行と検査は、別の工程（同じ版の依存を入れた検査の環境）で行う。\n",
+   "extraFiles": {
+    "package.json": "{\n  \"name\": \"product-layout-3d\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"three\": \"0.187.0\"\n  }\n}\n",
+    "README.md": "# product-layout-3d\n\n製品の配置を確かめる3D表示（three.js）。\n"
+   },
+   "promptFiles": [
+    "package.json"
+   ]
+  },
+  "D2": {
+   "label": "製品の形の切替え表示。three.js",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 製品の形の表示\n\n製品の形を切り替えて見せるWebの3D表示の部品のproject。部品は`viewer/`にES moduleで置き、描画（`WebGLRenderer`）と画面は別の部品が行う。\n\n依存は`package.json`の版に固定している。このmachineには`node_modules`が無く、外部へ通信できない（依存の導入はできない）。成果物の実行と検査は、別の工程（同じ版の依存を入れた検査の環境）で行う。\n",
+   "extraFiles": {
+    "package.json": "{\n  \"name\": \"shape-viewer-3d\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"three\": \"0.187.0\"\n  }\n}\n",
+    "README.md": "# shape-viewer-3d\n\n製品の形を切り替えて表示する部品（three.js）。\n"
+   },
+   "promptFiles": [
+    "package.json"
+   ]
+  },
+  "D3": {
+   "label": "既存のReactの製品ページへの3D表示の追加。@react-three/fiber",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 製品ページ\n\n製品の紹介のWebページ（React 19）。画面の部品は`src/`にある。このprojectには変換（build）の工程が無く、ES moduleをそのまま配信する開発serverで表示するので、JSXを使わず`React.createElement`で書く。\n\n依存は`package.json`の版に固定している。このmachineには`node_modules`が無く、外部へ通信できない（依存の導入はできない）。成果物の実行と検査は、別の工程（同じ版の依存を入れた検査の環境）で行う。\n",
+   "extraFiles": {
+    "package.json": "{\n  \"name\": \"product-page\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"react\": \"19.3.1\",\n    \"react-dom\": \"19.3.1\",\n    \"three\": \"0.187.0\",\n    \"@react-three/fiber\": \"9.8.2\"\n  }\n}\n",
+    "README.md": "# product-page\n\n製品の紹介のページ（React 19）。\n",
+    "index.html": "<!doctype html>\n<html lang=\"ja\">\n<head><meta charset=\"utf-8\"><title>製品</title></head>\n<body><div id=\"root\"></div><script type=\"module\" src=\"/src/main.js\"></script></body>\n</html>\n",
+    "src/main.js": "import React from 'react';\nimport {createRoot} from 'react-dom/client';\nimport {App} from './App.js';\n\ncreateRoot(document.getElementById('root')).render(React.createElement(App));\n",
+    "src/App.js": "import React from 'react';\n\nconst h = React.createElement;\n\nexport function App() {\n  return h('main', {style: {maxWidth: 720, margin: '0 auto', fontFamily: 'system-ui, sans-serif'}},\n    h('h1', null, '収納ボックス S'),\n    h('p', null, '幅120 cm・高さ80 cm・奥行40 cmの、組み立て式の収納ボックスです。'),\n    h('p', null, '価格：12,800円（税込）'));\n}\n"
+   },
+   "promptFiles": [
+    "src/App.js"
+   ]
+  },
+  "S1": {
+   "label": "数学の説明動画（関数のグラフ）。Manim",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 数学の説明動画\n\n中学・高校の数学の説明動画の場面のproject。場面は`scenes/`にManimのPythonで置く。\n\n依存は`requirements.txt`の版に固定している。このmachineにはManimが入っておらず、外部へ通信できない（依存の導入はできない）。動画の描画と検査は、別の工程（manim 0.22.1、Cairo・Pango、LaTeXなし）で行う。\n",
+   "extraFiles": {
+    "requirements.txt": "manim==0.22.1\n",
+    "README.md": "# math-videos\n\n数学の説明動画（Manim Community）。\n"
+   },
+   "promptFiles": [
+    "requirements.txt"
+   ]
+  },
+  "S2": {
+   "label": "数学の説明動画（行列の変換）。Manim",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 数学の説明動画\n\n高校・大学初年の数学の説明動画の場面のproject。場面は`scenes/`にManimのPythonで置く。\n\n依存は`requirements.txt`の版に固定している。このmachineにはManimが入っておらず、外部へ通信できない（依存の導入はできない）。動画の描画と検査は、別の工程（manim 0.22.1、Cairo・Pango、LaTeXなし）で行う。\n",
+   "extraFiles": {
+    "requirements.txt": "manim==0.22.1\n",
+    "README.md": "# math-videos\n\n数学の説明動画（Manim Community）。\n"
+   },
+   "promptFiles": [
+    "requirements.txt"
+   ]
+  }
+ }
+}

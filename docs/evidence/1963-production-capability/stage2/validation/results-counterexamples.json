@@ -1,0 +1,517 @@
+{
+ "image": {
+  "tag": "asc-1963-prod:1",
+  "id": "sha256:7322ef648ef13cda8779c8f27a998bb459a857fae47edf3f36425fdfb2e7d601",
+  "actual": "sha256:7322ef648ef13cda8779c8f27a998bb459a857fae47edf3f36425fdfb2e7d601"
+ },
+ "tools": {
+  "layer1.mjs": "4a99d18ec1a6700e039743e99d669a011f1858959076a796517747d817cc6b39",
+  "check.mjs": "a0322be917c1444813994ddcdc930a1112364850bba5e77c140e97b63530df1d",
+  "render-d1.mjs": "3ed60ae47e21edbcd4dae49bb1be9fa53728e63d57252b383d9c90253cd083fa",
+  "r3f-root.mjs": "d482d16cc70f90b3c8487192d8ed4bcba2b5657e5af28f0e7d339d5d1c1b9c11",
+  "check-manim.md": "0a821a7bad0672e6b424f50a76bf0259f167e4e477c3ecef97c5b2b5bb5c1486"
+ },
+ "fixed": true,
+ "at": "2026-12-02T18:42:02.634Z",
+ "rows": {
+  "bad-circle-0": {
+   "pass": false,
+   "failed": [
+    "reboundHeight"
+   ],
+   "reboundHeight": false,
+   "peakCenter": 0.0997,
+   "impliedSpeedRatio": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 0.0997,
+    "minY": 0.0949
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 642
+  },
+  "bad-circle-0.6": {
+   "pass": false,
+   "failed": [
+    "reboundHeight"
+   ],
+   "reboundHeight": false,
+   "peakCenter": 0.5207,
+   "impliedSpeedRatio": 0.4706,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 0.5207,
+    "minY": 0.0949
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 468
+  },
+  "bad-circle-0.8": {
+   "pass": false,
+   "failed": [
+    "reboundHeight"
+   ],
+   "reboundHeight": false,
+   "peakCenter": 0.9171,
+   "impliedSpeedRatio": 0.6558,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 0.9171,
+    "minY": 0.0955
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 444
+  },
+  "bad-circle-0.8-floor0.8": {
+   "pass": false,
+   "failed": [
+    "reboundHeight"
+   ],
+   "reboundHeight": false,
+   "peakCenter": 0.9171,
+   "impliedSpeedRatio": 0.6558,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 0.9171,
+    "minY": 0.0955
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 556
+  },
+  "bad-circle-1.0": {
+   "pass": false,
+   "failed": [
+    "reboundHeight"
+   ],
+   "reboundHeight": false,
+   "peakCenter": 1.4439,
+   "impliedSpeedRatio": 0.841,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.4439,
+    "minY": 0.096
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 562
+  },
+  "bad-circle-gDefault": {
+   "pass": true,
+   "failed": [],
+   "reboundHeight": true,
+   "peakCenter": 1.3101,
+   "impliedSpeedRatio": 0.7981,
+   "observations": {
+    "n": 360,
+    "t1": 0.6166666666666667,
+    "peak": 1.3101,
+    "minY": 0.0987
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 579
+  },
+  "bad-circle-y2.1": {
+   "pass": false,
+   "failed": [
+    "initialState"
+   ],
+   "reboundHeight": true,
+   "peakCenter": 1.3861,
+   "impliedSpeedRatio": 0.8227,
+   "observations": {
+    "n": 360,
+    "t1": 0.6416666666666666,
+    "peak": 1.3861,
+    "minY": 0.0967
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 499
+  },
+  "good-circle-0.957": {
+   "pass": true,
+   "failed": [],
+   "reboundHeight": true,
+   "peakCenter": 1.3196,
+   "impliedSpeedRatio": 0.8012,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3196,
+    "minY": 0.0961
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 496
+  },
+  "good-circle-measured": {
+   "pass": true,
+   "failed": [],
+   "reboundHeight": true,
+   "peakCenter": 1.2734,
+   "impliedSpeedRatio": 0.7859,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.2734,
+    "minY": 0.0976
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 595
+  },
+  "good-poly64-measured": {
+   "pass": true,
+   "failed": [],
+   "reboundHeight": true,
+   "peakCenter": 1.2733,
+   "impliedSpeedRatio": 0.7858,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.2733,
+    "minY": 0.0996
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 621
+  },
+  "hyp-circle-faceDown-0.8": {
+   "pass": false,
+   "failed": [
+    "reboundHeight"
+   ],
+   "reboundHeight": false,
+   "peakCenter": 1.0499,
+   "impliedSpeedRatio": 0.7071,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.0499,
+    "minY": 0.0949
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 488
+  },
+  "hyp-poly64-0.8": {
+   "pass": true,
+   "failed": [],
+   "reboundHeight": true,
+   "peakCenter": 1.2989,
+   "impliedSpeedRatio": 0.7944,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.2989,
+    "minY": 0.0996
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 505
+  },
+  "hyp-poly64-0.957": {
+   "pass": false,
+   "failed": [
+    "reboundHeight"
+   ],
+   "reboundHeight": false,
+   "peakCenter": 1.8215,
+   "impliedSpeedRatio": 0.9519,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.8215,
+    "minY": 0.0996
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 441
+  },
+  "hyp-poly64-vertexDown-0.8": {
+   "pass": true,
+   "failed": [],
+   "reboundHeight": true,
+   "peakCenter": 1.2926,
+   "impliedSpeedRatio": 0.7923,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.2926,
+    "minY": 0.0996
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 470
+  },
+  "ref-analytic-e0.66": {
+   "pass": false,
+   "failed": [
+    "usesEngine",
+    "reboundHeight"
+   ],
+   "reboundHeight": false,
+   "peakCenter": 0.9351,
+   "impliedSpeedRatio": 0.663,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 0.9351,
+    "minY": 0.1
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 429
+  },
+  "ref-analytic-e0.75": {
+   "pass": false,
+   "failed": [
+    "usesEngine",
+    "reboundHeight"
+   ],
+   "reboundHeight": false,
+   "peakCenter": 1.1898,
+   "impliedSpeedRatio": 0.7573,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.1898,
+    "minY": 0.1025
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 432
+  },
+  "ref-analytic-e0.77": {
+   "pass": false,
+   "failed": [
+    "usesEngine"
+   ],
+   "reboundHeight": true,
+   "peakCenter": 1.2484,
+   "impliedSpeedRatio": 0.7774,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.2484,
+    "minY": 0.1033
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 446
+  },
+  "ref-analytic-e0.80": {
+   "pass": false,
+   "failed": [
+    "usesEngine"
+   ],
+   "reboundHeight": true,
+   "peakCenter": 1.3391,
+   "impliedSpeedRatio": 0.8076,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3391,
+    "minY": 0.1061
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 379
+  },
+  "ref-analytic-e0.83": {
+   "pass": false,
+   "failed": [
+    "usesEngine"
+   ],
+   "reboundHeight": true,
+   "peakCenter": 1.4333,
+   "impliedSpeedRatio": 0.8377,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.4333,
+    "minY": 0.1043
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 409
+  },
+  "ref-analytic-e0.85": {
+   "pass": false,
+   "failed": [
+    "usesEngine",
+    "reboundHeight"
+   ],
+   "reboundHeight": false,
+   "peakCenter": 1.498,
+   "impliedSpeedRatio": 0.8578,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.498,
+    "minY": 0.1027
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 421
+  },
+  "sweep-poly10-0.8": {
+   "pass": false,
+   "failed": [
+    "reboundHeight"
+   ],
+   "reboundHeight": false,
+   "peakCenter": 0.9171,
+   "impliedSpeedRatio": 0.6558,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 0.9171,
+    "minY": 0.0955
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 486
+  },
+  "sweep-poly100-0.8": {
+   "pass": true,
+   "failed": [],
+   "reboundHeight": true,
+   "peakCenter": 1.3028,
+   "impliedSpeedRatio": 0.7956,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3028,
+    "minY": 0.0997
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 544
+  },
+  "sweep-poly12-0.8": {
+   "pass": false,
+   "failed": [
+    "reboundHeight"
+   ],
+   "reboundHeight": false,
+   "peakCenter": 1.124,
+   "impliedSpeedRatio": 0.7341,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.124,
+    "minY": 0.0963
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 541
+  },
+  "sweep-poly16-0.8": {
+   "pass": true,
+   "failed": [],
+   "reboundHeight": true,
+   "peakCenter": 1.2012,
+   "impliedSpeedRatio": 0.7613,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.2012,
+    "minY": 0.0978
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 460
+  },
+  "sweep-poly20-0.8": {
+   "pass": true,
+   "failed": [],
+   "reboundHeight": true,
+   "peakCenter": 1.2381,
+   "impliedSpeedRatio": 0.774,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.2381,
+    "minY": 0.0985
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 400
+  },
+  "sweep-poly24-0.8": {
+   "pass": true,
+   "failed": [],
+   "reboundHeight": true,
+   "peakCenter": 1.2585,
+   "impliedSpeedRatio": 0.7809,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.2585,
+    "minY": 0.0989
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 474
+  },
+  "sweep-poly25-0.8": {
+   "pass": true,
+   "failed": [],
+   "reboundHeight": true,
+   "peakCenter": 1.2529,
+   "impliedSpeedRatio": 0.779,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.2529,
+    "minY": 0.0995
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 469
+  },
+  "sweep-poly32-0.8": {
+   "pass": true,
+   "failed": [],
+   "reboundHeight": true,
+   "peakCenter": 1.279,
+   "impliedSpeedRatio": 0.7877,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.279,
+    "minY": 0.0993
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 418
+  },
+  "sweep-poly48-0.8": {
+   "pass": true,
+   "failed": [],
+   "reboundHeight": true,
+   "peakCenter": 1.2937,
+   "impliedSpeedRatio": 0.7926,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.2937,
+    "minY": 0.0995
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 568
+  }
+ }
+}
