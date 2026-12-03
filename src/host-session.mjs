@@ -447,9 +447,12 @@ export async function runHostSession(options){
    write('request.md',`${targetInstruction}\n\n${request}`);state.request=path.join(outputDir,'request.md');
    if(readHead&&readHead()!==targetHead)throw Error('Target HEAD changed during session');
   }else if(host==='claude'){
-   const help=spawnSync(executable,['--help'],{cwd,encoding:'utf8',timeout:30000,env:hostEnvironment()});
+   // The help goes to a regular file, not a pipe: Claude Code can exit before a pipe takes all of it (observed under
+   // Node.js 20.12 on macOS: 8-16 KiB of 22 KiB), which hid --restricted and reported a supported Host as too old (#2029).
+   const helpFile=path.join(outputDir,'help.txt'),helpOutput=fs.openSync(helpFile,'wx',0o600);let help;
+   try{help=spawnSync(executable,['--help'],{cwd,stdio:['ignore',helpOutput,helpOutput],timeout:30000,env:hostEnvironment()});}finally{fs.closeSync(helpOutput);}
    if(help.error)throw Error(`Cannot run the Host: ${help.error.message}`);
-   const missing=claudeMissingOptions(`${help.stdout}\n${help.stderr}`,ephemeral);
+   const missing=claudeMissingOptions(fs.readFileSync(helpFile,'utf8'),ephemeral);
    if(missing.length)throw Error(`Claude Code does not list ${missing.join(', ')} in --help; a version with --restricted is required`);
    state.sessionId=randomUUID();save();
    const args=claudeReviewArguments({model,sessionId:state.sessionId,instruction:targetInstruction,ephemeral,name:state.name});
