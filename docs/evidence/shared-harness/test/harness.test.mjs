@@ -319,10 +319,25 @@ test('dry-run comparison: only the first sentence of the block may differ, and t
   assert.match(firstSentenceDiff(md(T.B), md(T.S, '# Q\n\n'), T).problems.join(), /outside the block/);
   assert.match(firstSentenceDiff(md(T.S), md(T.S), T).problems.join(), /B block does not start/);
   assert.ok(T.S.startsWith('このプロジェクトでASCを使う。') && T.B.startsWith('このプロジェクトでASCを使う'));
-  // The candidate text is the shipped text of this repository (v05/USAGE.md, skills/asc/SKILL.md).
-  assert.ok(fs.readFileSync(path.join(REPO, 'v05/USAGE.md'), 'utf8').includes(T.S));
-  assert.match(fs.readFileSync(path.join(REPO, 'skills/asc/SKILL.md'), 'utf8'), new RegExp(`^description: ${CONDS.candidateText.ascDescription.S}$`, 'm'));
   assert.ok(CONDS.dryRun.installedDiffExpected.includes('CLAUDE.md') && CONDS.dryRun.installedDiffExpected.includes('.claude/skills/asc/SKILL.md'));
+});
+
+test('candidate text: the shipped text at the commit the candidate tarball was packed from (not the current files)', (t) => {
+  // release.json pins the pack commit; later wording changes of v05/USAGE.md / skills/asc/SKILL.md must not break this check (#2037).
+  const commit = JSON.parse(read('release.json', S2)).S.packedFromCommit;
+  assert.match(commit, /^[0-9a-f]{40}$/);
+  const git = (...args) => execFileSync('git', args, {cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']});
+  // skip only when git ran and reported the object missing; a spawn error (ENOENT etc.) or a signal is a test failure
+  let have = true;
+  try { git('cat-file', '-e', `${commit}^{commit}`); } catch (err) {
+    if (err.code !== undefined || err.signal || typeof err.status !== 'number' || err.status === 0) throw err;
+    have = false;
+  }
+  if (!have) { t.skip(`commit ${commit} is not available (shallow clone)`); return; }
+  const show = (f) => git('show', `${commit}:${f}`); // a failure here is a test failure, not a skip
+  const usage = show('v05/USAGE.md');
+  assert.ok(usage.includes(CONDS.candidateText.readTriggerFirstSentence.S));
+  assert.match(show('skills/asc/SKILL.md'), new RegExp(`^description: ${CONDS.candidateText.ascDescription.S}$`, 'm'));
 });
 
 test('probe approval and markers: the approval recorded in the config is used; markerTag 1820 gives the stage-1 marker files', () => {
