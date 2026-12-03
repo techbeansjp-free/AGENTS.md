@@ -9,8 +9,9 @@
 //   hookReach  (Claude Code, cell P) whether the PreToolUse additionalContext reached the model, beyond the hook having
 //              emitted it (score/reach.mjs cHook). The trials keep no debug.log, so the evidence is the input tokens:
 //              per model call with an edit tool, the jump to the next call minus the characters of the call and its
-//              results (editCalls). The hooked calls of P are compared with the edit calls without the guidance
-//              (control: A's trials and P's later edits). Also whether the model's later text names the guidance.
+//              results (editCalls). Each hooked call of P is compared with the edit calls without the guidance of
+//              the same case and tools in the applicable trials of every cell (excess over their median jump). Also
+//              whether the model's later text names the guidance.
 // Usage: node after-fixation.mjs <claude-runs-root|-> <codex-runs-root|-> <out.json>
 import fs from 'node:fs';
 import path from 'node:path';
