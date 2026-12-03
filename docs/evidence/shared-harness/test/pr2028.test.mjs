@@ -93,6 +93,7 @@ test('#2028 startOnlyBytes: start cut by head is truncated, output printed first
   assert.deepEqual(AF.startOnlyBytes('claude', claudeTrial([['node asc.mjs start . --path a | head -3', cut]])), [{bytes: Buffer.byteLength(cut), complete: false}]);
   assert.deepEqual(AF.startOnlyBytes('codex', codexTrial([['git status && node asc.mjs start .', tail + startJson]])), [{skipped: true}]);
   assert.deepEqual(AF.startOnlyBytes('codex', codexTrial([['node asc.mjs start . | jq .context', '{"paths": []}\n']])), [{skipped: true}]);
+  assert.deepEqual(AF.startOnlyBytes('claude', claudeTrial([['node asc.mjs start . && git status', 'Exit code 1\nError: Expected --path <changed-path>\n']])), [{skipped: true}], 'a failed start is skipped, not counted');
   assert.deepEqual(AF.startOnlyBytes('claude', claudeTrial([['npm start', startJson], ['node asc.mjs starter', startJson]])), []);
   assert.equal(AF.leadingStartJson(tail), null);
 });

@@ -45,6 +45,9 @@ test('the shipped USAGE holds the read trigger text (a heading change is caught 
  assert(!/(?:読む|読め|せよ|すること)。/.test(text()));
  assert(!text().includes('@'));
  assert(Buffer.byteLength(block())<=1000);
+ // The shipped block is the one measured in #2028 criterion 4 (condition T, candidate f1e9dab24): blockSha256 in
+ // docs/evidence/2028-skill-reach/config/results/dry-run.json. A changed text needs a new measurement first.
+ assert.equal(sha(block()),'682526be7bc5b243743cd493dbcbd2d0834fd8649cbaae6f93d712aab8be79dc');
 });
 
 test('the plan proposes the CLAUDE.md pointer with a diff and both hashes, and writes nothing without approval',t=>{

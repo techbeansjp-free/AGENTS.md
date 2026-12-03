@@ -4,7 +4,7 @@
 //              (after Claude Code's "Exit code N" line), up to its closing brace. Output of commands chained after it
 //              (&&, ;, |) is left out: the fixed scorer counted the whole output (Codex T-G4-1 25,995 B). An output cut
 //              before the closing brace (the agent piped start into head) is counted as truncated, and an output that
-//              another command printed first as skipped; both are left out of the size and counted. Per cell and case the largest complete start JSON and its increase over A's largest of the same
+//              does not begin with the start JSON (another command printed first, start failed, stderr first) as skipped; both are left out of the size and counted. Per cell and case the largest complete start JSON and its increase over A's largest of the same
 //              case; the cell's increase is the largest over the cases that both have.
 //   hookReach  (Claude Code, cell P) whether the PreToolUse additionalContext reached the model, beyond the hook having
 //              emitted it (score/reach.mjs cHook). The trials keep no debug.log, so the evidence is the input tokens:
@@ -43,7 +43,8 @@ export function startOnlyBytes(host, events) {
   } else {
     for (const e of events) if (e.type === 'item.completed' && e.item?.type === 'command_execution' && START.test(e.item.command)) outs.push(String(e.item.aggregated_output ?? ''));
   }
-  // A start call whose output does not begin with the start JSON (another command printed first) is kept as skipped.
+  // A start call whose output does not begin with the start JSON (another command printed first, start failed, stderr
+  // came first, or the command only names start) is kept as skipped.
   return outs.map((o) => leadingStartJson(o) ?? {skipped: true});
 }
 

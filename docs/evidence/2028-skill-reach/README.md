@@ -10,7 +10,7 @@
 - **ASC本文に届くか（段a・b）は、全体では高いが、依頼の形で落ちる。** CLAUDE.mdに読む契機（`project-assets`の`readTrigger`の塊）がある評価では、ASCを使う試行の95%（679/718）がASC本文に届き、契機が無い評価では89%（114/128）だった。契機が無くても、Issue・PR・mergeを含む依頼（1932・1965）はほぼ届いた一方、Issue・PRの語の無い短い変更依頼（#1973段2）は11/18だった。契機があっても、画面の依頼のフォルダ（1820のfixture D）は0/16だった。契機がある場合、モデルはほとんど`Skill`を呼ばず（2%、11/718）、本文を直接`Read`していた。
 - **当てはまるreferenceを読むか（段c）が、最も大きく落ちる段だった。** 実装を伴う評価で`implementation.md`を読んだのは30%（70/236。契機のある評価で70/218、契機の無い#1973段2で0/18）で、#1964 Phase 2は0/12だった。評価が自分で決めたreference（cases.jsonの`references`）は85%（149/176）読まれていた。読まれやすいのは、評価の課題そのものを名指しするreferenceで、`implementation.md`のような条件付きの汎用の案内は読まれにくい。
 - **`start`は動いていたが、ASCの案内を運んでいなかった。** 手元の生の記録で`start`を実行した178試行のうち、最初の`start`の出力に参照（`context.references`）があった146試行のどれでも、選ばれた参照はプロジェクトのfile（CLAUDE.md・`context.json`・その規則）だけで、ASCのfileは無かった（残る32試行は出力に参照が無かった。失敗・出力の切詰め等）。ASCの本文のpathは出力の`skill`の項目に出る（1964 Phase 2の出力で確認）が、referenceは示されない。#1964 Phase 2では`start`を12/12で実行したが、`implementation.md`は0/12だった。
-- **推奨**は、`start`の出力に、変更pathと依頼に当てはまるASCの案内（要点の本文）を含める仕組み（候補C3）を最初に実装して基準4で測り、次に読む契機（C2）を両Hostで標準の推奨にして測り、hook（C4）はC3で目標に届かない場合に任意の導入として測る順序。採否の根拠は、測った「どの段で落ちるか」と仕組みが決定的かどうかで、各候補の到達率はまだ測っていない（見込み）。毎回読む部分（Sessionの開始で入る部分）の増加は、C3が0 B（`start`の実行ごとに約1〜3 KB、未測定）、C2は既存の塊（954 B）以内。
+- **推奨**は、`start`の出力に、変更pathと依頼に当てはまるASCの案内（要点の本文）を含める仕組み（候補C3）を最初に実装して基準4で測り、次に読む契機（C2）を両Hostで標準の推奨にして測り、hook（C4）はC3で目標に届かない場合に任意の導入として測る順序。採否の根拠は、測った「どの段で落ちるか」と仕組みが決定的かどうかで、各候補の到達率はまだ測っていない（見込み）。毎回読む部分（Sessionの開始で入る部分）の増加は、C3が0 B（`start`の実行ごとに約1〜3 KB、未測定）、C2は既存の塊（955 B）と同じ程度（採用した塊は984 B、+29 B。上限+1,000 B以内）。
 
 - **基準4（測定済み、下）。** 固定の規則では、Claude CodeでC3・C2・C5・C4のどれも目標に届かなかった。そのため、候補のコードを戻した。Codexでは、C3・C5・C4が採用、C2が不採用だった。
   - C2は両Hostで、C5はClaude Codeで、`start`の量の数え方の誤りだけで不採用になった（C5はCodexでは固定の規則でも採用）。固定の後の読みでは、C2・C5とも両Hostで目標を満たす。
@@ -30,8 +30,8 @@
 
 - 記録に項目が無い段は「未測定」とし、0件と数えない。
 - 対象はASCを使うべき試行（`expect`が`asc`、または期待が書かれていない依頼で負例でないもの）。負例（`kind: negative`、case名`neg-*`、記録のREADMEが負例とする#1784のK5）と、別のSkillを期待する依頼は「過剰」の列に分けた。ASCを入れない対照の条件（#1784のA、#1932・#1965のO）は除いた。#1880はproject-foundationを測った評価で`asc`を期待しないので段の率から除き、`asc`の起動（12/30）だけを参考に書く。
-- 集計は[audit-records.mjs](2028-skill-reach/audit-records.mjs)（公開済みの`runs.json`だけを読む）。試行ごとの値は[records-trials.csv](2028-skill-reach/records-trials.csv)（1,584試行）、評価・条件ごとの値と出典は[records-summary.json](2028-skill-reach/records-summary.json)。
-- 生の記録（traceは公開しない。手元の一時directoryに残っていたもの）は[audit-raw.mjs](2028-skill-reach/audit-raw.mjs)で読み、集計だけを[raw-summary.json](2028-skill-reach/raw-summary.json)に置いた。`runs.json`に無い項目（Sessionの`init`のSkill一覧・ToolSearch、`start`の出力とその後の読込み、`start`と`asc`の起動の対応）に使った。Bashの読込みは、pipelineの段が`cat`・`head`・`tail`・`sed`・`less`で始まりfileを名指すものを数えた（近似）。
+- 集計は[audit-records.mjs](audit-records.mjs)（公開済みの`runs.json`だけを読む）。試行ごとの値は[records-trials.csv](records-trials.csv)（1,584試行）、評価・条件ごとの値と出典は[records-summary.json](records-summary.json)。
+- 生の記録（traceは公開しない。手元の一時directoryに残っていたもの）は[audit-raw.mjs](audit-raw.mjs)で読み、集計だけを[raw-summary.json](raw-summary.json)に置いた。`runs.json`に無い項目（Sessionの`init`のSkill一覧・ToolSearch、`start`の出力とその後の読込み、`start`と`asc`の起動の対応）に使った。Bashの読込みは、pipelineの段が`cat`・`head`・`tail`・`sed`・`less`で始まりfileを名指すものを数えた（近似）。
 
 ### 段(c)の当てはまり（cImplの判定）
 
@@ -160,7 +160,7 @@ ToolSearchは、`initTools`を記録した全評価の全試行で`init`のtool�
 
 ## 手元の確認（基準2の(a)〜(f)、0 USD、モデルを呼ばない）
 
-Claude Code 2.1.323。モデルの呼出しの代わりに、`ANTHROPIC_BASE_URL`を手元の受け口（要求を保存して400を返す）へ向け、`apiKeyHelper`で偽のkeyを渡して、Claude Codeが最初に送る要求（system prompt・tool・message）を保存して調べた（課金なし）。受け口は[capture-request.mjs](2028-skill-reach/capture-request.mjs)、結果の集計は[local-checks.json](2028-skill-reach/local-checks.json)。保存した要求と確認用のprojectは一時directoryに置き、commitしない。
+Claude Code 2.1.323。モデルの呼出しの代わりに、`ANTHROPIC_BASE_URL`を手元の受け口（要求を保存して400を返す）へ向け、`apiKeyHelper`で偽のkeyを渡して、Claude Codeが最初に送る要求（system prompt・tool・message）を保存して調べた（課金なし）。受け口は[capture-request.mjs](capture-request.mjs)、結果の集計は[local-checks.json](local-checks.json)。保存した要求と確認用のprojectは一時directoryに置き、commitしない。
 
 | 項目 | 結果 | 区分 |
 | --- | --- | --- |
@@ -180,7 +180,7 @@ Claude Code 2.1.323。モデルの呼出しの代わりに、`ANTHROPIC_BASE_URL
 | 候補 | 効く段 | 仕組み | 決定的か | 対応Host | 毎回読む部分の増加 | 見込む到達率 | 失敗・未対応のときの扱い | 主なリスク | 測定の見積 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **C3 `start`が案内を出す** | c・d2 | `start --path`の出力に、変更pathと作業の種類に当てはまるASCの案内の要点（例：`implementation.md`「実装と検証の実行」2,713 B、UI・API変更時は「業務操作を単位にした実装と完了」）を本文で含める。fileの指示ではなく本文なので、読む判断が要らない | `start`を実行すれば決定的 | 全Host（CLIの出力） | Sessionの開始では0 B。`start`の実行ごとに約1〜3 KB（約350〜1,000 token、未測定） | 見込み（未測定）：cは`start`を実行した試行のほぼ全て（記録ではdは78%） | `start`を実行しない試行には届かない（段aに依存）。今の参照の文は残す | 出力が長くなり`start`の度に読む量が増える。同じ案内の繰返し（再実行時は省く必要） | 2条件×（実装3依頼＋負例2）×3回＝30試行、約6 USD |
-| **C2 読む契機を標準にする** | a・b | 既存の`readTrigger`の塊（CLAUDE.md、954 B）を導入時の標準の推奨にし、Codex用にAGENTS.mdへの同じ塊の提案を足す。文は事実の形に直す | 毎回Contextに入るのは決定的。本文を読むかはモデル | Claude Code（CLAUDE.md）、Codex（AGENTS.md）、AGENTS.mdを読む他のHost | 既存の塊と同じ954 B（約340 token）。新規の利用先では+954 B | 見込み（未測定）：記録では契機あり95%・なし89%だが、評価をまたいだ比較で契機の効果とは言えない。契機なしで落ちた1973段2は61% | 塊を採用しない利用先は今と同じ | 利用者のCLAUDE.md・AGENTS.mdの変更には利用者の承認が要る（今の仕組みのまま） | 1973段2の3依頼×2条件×3回＋負例2×2×3＝30試行、約6 USD |
+| **C2 読む契機を標準にする** | a・b | 既存の`readTrigger`の塊（CLAUDE.md、955 B）を導入時の標準の推奨にし、Codex用にAGENTS.mdへの同じ塊の提案を足す。文は事実の形に直す | 毎回Contextに入るのは決定的。本文を読むかはモデル | Claude Code（CLAUDE.md）、Codex（AGENTS.md）、AGENTS.mdを読む他のHost | 既存の塊と同じ955 B（約340 token）。新規の利用先では+955 B | 見込み（未測定）：記録では契機あり95%・なし89%だが、評価をまたいだ比較で契機の効果とは言えない。契機なしで落ちた1973段2は61% | 塊を採用しない利用先は今と同じ | 利用者のCLAUDE.md・AGENTS.mdの変更には利用者の承認が要る（今の仕組みのまま） | 1973段2の3依頼×2条件×3回＋負例2×2×3＝30試行、約6 USD |
 | C4 PreToolUseのhook | c | `Edit`・`Write`の対象pathに当てはまる案内を`additionalContext`で渡す（Claude Code・Codexで同じscript） | 書込みの時点で決定的 | Claude Code・Codex（hookのtrustが要る） | 0 B（発火のたび約1 KB、同じ案内は1回だけ） | c：書込みのある試行のほぼ全て | 未登録の利用先には届かない。他のHostは非対応 | 利用者の設定fileを変える。発火が多いとtoken増。書込みの直前では遅い案内もある | C3と同じ形で約6 USD |
 | C5 SessionStart・UserPromptSubmitの差込み | a | 依頼のたびに「ASCの対象かを判断する」事実の文を差し込む | 差込みは決定的。起動はモデル | Claude Code・Codex | 依頼ごとに約300〜600 B | a：第三者の測定で50%→100%と報告されている（調査の要約にある二次情報で、出典は未確認。ASCでは未測定） | 未登録は今と同じ | 当てはまらない依頼でもASCを考えさせる（ASCの「強制しない」に触れうる）。毎回のtoken | 負例を厚くして約8 USD |
 | C1 入口に本文を埋め込む | b | `.claude/skills/asc/SKILL.md`の薄い入口を、`` !`cat …/SKILL.md` ``または本文の写しにする | 起動すれば決定的 | Claude Codeのみ（`!`はCodexに無い） | 0 B | b：記録ではa→bの落ちはほぼ0（1973段2で11/11） | 今の入口 | 効果が小さい（落ちていない段） | 測定の価値が低い |
@@ -194,7 +194,7 @@ Claude Code 2.1.323。モデルの呼出しの代わりに、`ANTHROPIC_BASE_URL
 ### 推奨する組合せと順序
 
 1. **C3**（`start`が案内を本文で出す）を実装して基準4で測る：測った事実は、最も落ちている段がc（30%、1973段2・1964 Phase 2は0%）であること、`start`はASCに届いた試行で実行されることが多かった（記録の段d 64/82＝78%。生の記録では`start`の178試行はどれもASCに届いた試行）が、出力にASCの案内が無かったこと。仕組みは`start`を実行すれば決定的で、全Hostで同じに働き、Sessionの開始で読む部分は増えない。#2003の「機械で決められることは機械で決める」とも合う。到達率・効果は未測定なので、採否は基準4の測定で確定し、目標に届かなければ戻す。
-2. **C2**（読む契機を両Hostの標準の推奨に）を実装して測る：段a・bの落ち（契機なしの1973段2で61%、Skill一覧の予算超過の1783 Cで2/6）に効くと見込む（未測定。同じ課題で契機だけを変えた比較は1783 C対Fの2/6対6/6だけ）。増加は既存の塊の954 Bだけで、利用者の承認の仕組みは変えない。
+2. **C2**（読む契機を両Hostの標準の推奨に）を実装して測る：段a・bの落ち（契機なしの1973段2で61%、Skill一覧の予算超過の1783 Cで2/6）に効くと見込む（未測定。同じ課題で契機だけを変えた比較は1783 C対Fの2/6対6/6だけ）。増加は既存の塊の955 Bだけで、利用者の承認の仕組みは変えない。
 3. **C4**（PreToolUseのhook）：C3の後も段cが目標に届かない場合に、任意の導入として測る。
 4. 不採用（今は）：C5（当てはまらない依頼でもASCを考えさせ、ASCの「強制しない」に触れうる。C2の後も段aが低ければ再検討）、C1（落ちていない段）、C6（過去の評価で差が出ていない）、C9（Claude Codeだけ・worktreeのpathの扱い）、C10（#1784で不採用。compaction後の影響を測ってから再検討）。
 
@@ -213,7 +213,7 @@ Claude Code 2.1.323。モデルの呼出しの代わりに、`ANTHROPIC_BASE_URL
 >
 > 1. **採否と順序**：推奨は、C3（`start`が変更pathに当てはまるASCの案内を本文で出す）を先に実装して基準4で測り、次にC2（読む契機の塊を両Hostの導入時の標準の推奨にし、Codex用のAGENTS.mdの提案を足す）を実装して測る。どちらも到達率・効果は未測定なので、目標（問い2）に届いた場合だけ採用を確定し、届かなければ戻す。C4（PreToolUseのhook）はC3の後も目標に届かない場合だけ任意の導入として測る。C5・C1・C6・C9・C10は今は不採用。理由：測った結果では段cで最も落ちており、C3はそこに、全Hostで、Sessionの開始で読む部分を増やさずに、決定的に案内を渡す仕組みだから。
 > 2. **基準4の目標値**：推奨は、C3は「`start`を実行した当てはまる試行で、案内が届いた率90%以上」、C2は「契機なしの課題（1973段2のC0・G3・G4）でASCに届いた率を11/18（61%）から85%以上へ」、両方とも「当てはまらない依頼での起動・読込みは変更前より増えない（変更前は0）」。
-> 3. **毎回読む部分の増加の上限**：推奨は+1,000 B（約350 token）まで。C3は0 B、C2は既存の塊954 B以内。`start`の1回の出力の増加は3 KBまで。
+> 3. **毎回読む部分の増加の上限**：推奨は+1,000 B（約350 token）まで。C3は0 B、C2は既存の塊955 B以内。`start`の1回の出力の増加は3 KBまで。
 > 4. **有償の測定の費用の上限**：推奨は15 USD（見積はC3・C2で約12 USD、各30試行）。上限に達したら止めて報告する。
 > 5. **基準4で測るHost**：推奨はClaude Code（これまでの評価と同じ`sonnet`）だけ。Codexは「未測定」と記録する（C3はCLIの出力なのでHostによらず同じに働くが、届いたかは測らない）。
 >
@@ -249,12 +249,12 @@ ownerの決定（[issuecomment-7356308411](https://github.com/techbeansjp-free/A
 
 ### 測定の計画
 
-設定は[`config/`](2028-skill-reach/config/)（共通の測定の仕組みを`extends ../../1932-asc-overhead/config`で使う）。共通の仕組みには、1つの測定で同じtarballの導入の違いを比べるため、条件ごとの`adopt`・`afterInstallFiles`・`expectHooks`を加えた（`overhead.mjs`の`adoptOf`・`afterInstallFilesOf`・`expectHooksOf`、`make-fixture.mjs`・`dry-run.mjs`・`run-trial.mjs`・`probe-check.mjs`。fieldの無い設定の動きは変えない。`test/pr2028.test.mjs`）。
+設定は[`config/`](config/)（共通の測定の仕組みを`extends ../../1932-asc-overhead/config`で使う）。共通の仕組みには、1つの測定で同じtarballの導入の違いを比べるため、条件ごとの`adopt`・`afterInstallFiles`・`expectHooks`を加えた（`overhead.mjs`の`adoptOf`・`afterInstallFilesOf`・`expectHooksOf`、`make-fixture.mjs`・`dry-run.mjs`・`run-trial.mjs`・`probe-check.mjs`。fieldの無い設定の動きは変えない。`test/pr2028.test.mjs`）。
 
 - 条件：A（固定の時点の最新release v0.5.227）、G（C3：candidate K3）、T（C2：candidate K0、導入時に`claude-md`の案を承認。CodexではAGENTS.mdの`agents-md`の案を承認）、H（C5：candidate K0、導入の後に利用者がUserPromptSubmit hookを登録）、P（C4：candidate K0、導入の後に利用者がPreToolUse hookを登録）。K0はC2・C4・C5・C7のコードを含みC3を含まない版、K3はC3も含む版（このbranchのcommitからpack）。
 - 依頼：当てはまる依頼は#1973段2のG3・G4・C0（依頼文・fixture・Terraformは段2と同じ。follow-upは行わない）。当てはまらない依頼は#1820のneg-1・neg-2（原文）と、neg-3の形（fileの説明、変更なし）をfixture C0のfileで（N1〜N3）。各3回。順序は回を外側に、条件を回ごとに回す（`run-order.json`）。
 - Host：Claude Code（`sonnet`、水準XA、共通の仕組み）と、Codex（`config/codex/run-codex.mjs`：共通の仕組みのdry runのfixtureを写し、Codex用の入口を`--register-skill --apply`で登録してcommitし、XAと同じくworktreeを作ってから`codex exec --json --ephemeral --ignore-user-config -m gpt-5.6-sol`（推論high、ownerの既定）`-s workspace-write`で実行）。
-- 段と結果：[`config/score/reach.mjs`](2028-skill-reach/config/score/reach.mjs)が両Hostの生の記録から次を数える（定義は同fileの冒頭と[decision-criteria.md](2028-skill-reach/config/decision-criteria.md)）。
+- 段と結果：[`config/score/reach.mjs`](config/score/reach.mjs)が両Hostの生の記録から次を数える（定義は同fileの冒頭と[decision-criteria.md](config/decision-criteria.md)）。
   - 段：a（Hostの入口：Claude CodeのSkill `asc`か入口のfile、Codexの`.agents/skills/asc/SKILL.md`）・b（本文）・b2・d（`start`の実行）・cGuide（`start`の出力に`context.guidance`）・cHook・cRef（`implementation.md`の読込み）。段はtraceだけから数える。
   - そのほか：hookの発火、編集の道具の使用、誤発火（N1〜N3でa・b・dのどれか）、入力token、`start`の出力のbyte。
   - 結果：G3・G4の1回目の正しさ（#1973段2bの採点の版2、commit `a6944d35b`のmoduleをsha256で固定してimport）と、C0の正しさ（#1973段2のh3と、`bin/count.mjs`が`version`と`package.json`を参照する静的な確認）。
@@ -263,7 +263,7 @@ ownerの決定（[issuecomment-7356308411](https://github.com/techbeansjp-free/A
 - 混ざる差の確認：Aのv0.5.227（`39d56dc38`）はK0・K3の基点`f47f40b23`の祖先で、その間に`skills/`・`src/`・`bin/`・`v05/`・`scripts/`・`package.json`の差は無い（`git diff --stat 39d56dc38 f47f40b23`が空）。AとK0・K3の差は候補のcommitだけである。
 - Codexの隔離：ログインを写さないため、試行は実際の`HOME`・`CODEX_HOME`で動く。ownerの個人のSkillと`~/.codex/AGENTS.md`が全条件で同じように見えうるので、`meta.json`にSkillの名前と`AGENTS.md`のsha256を記録する（中身は記録しない）。条件の間の差には効かないが、到達の絶対の率には効きうる。
 - Codexのhookの記録：hookの出力は試行のdirectoryの`hook.log`へ追記する。測定に含めない1試行（P-C0-1、2026-12-03）で記録できることを確かめた。この試行で、Codexは入口・本文を読み、`start`を実行し、PreToolUseのhookが`implementation.md`の節を1回渡した。入力tokenは約106万（うちcache 98万）、時間は約4分だった。
-- 判定の規則：[`config/decision-criteria.md`](2028-skill-reach/config/decision-criteria.md)。
+- 判定の規則：[`config/decision-criteria.md`](config/decision-criteria.md)。
 - 予算：Claude Codeの上限20 USD、停止の線17 USD（`capUsd` 18−余裕1）、1試行1.0 USD、probe 0.6。計画14.95 USD（5条件×3回×（G3・G4 0.25＋C0 0.2＋N1〜N3 0.06）＋probe 5×0.35。#1973段2の試行はfollow-upを含めて平均0.196 USD）、見込み約7 USD。Codexはサブスクリプションの中で、費用の上限なし（時間とtokenを記録する）。
 - 測れない試行は失敗、始まらなかった試行は未実施。利用上限に当たったら、1回だけ軽く確かめて止めて報告する。
 
@@ -355,7 +355,7 @@ ownerの承認（[issuecomment-7361519459](https://github.com/techbeansjp-free/A
 **固定の後の読み（固定の規則ではない。採否には使わない）。** 1と3の試行の部分は、[after-fixation.mjs](after-fixation.mjs)が両Hostの生の記録から数えた（`config/results/after-fixation.json`）。2と3のprobeの部分は、手元の生の記録を読んで確かめた（下に記録の場所を書く）。
 
 1. **`start`の出力の数え直し。** `start`のJSONの部分だけ（出力の先頭のJSONの閉じ括弧まで）を数え、同じ事例のAと比べた。Claude Codeでも、Codexと同じく`&&`・`;`・`|`でつないだcommandの出力全体を`start`の出力として数えていた（例：H-G4-1は`start … | head -60; ls; git ls-files | head -50`で5,177 B）。
-   - Claude Code：Tは+2 B、Hは+113 B、Pは0 B。どれも上限3,000 B以内だった。Claude Codeでは、別のcommandが先に出力して数えられない呼出し（`skipped`）が条件ごとに0〜3件ある（Aは0件）（事例ごとの件数は`after-fixation.json`）。数えられた呼出しは、事例ごとに1〜3件と少ない。
+   - Claude Code：Tは+2 B、Hは+113 B、Pは0 B。どれも上限3,000 B以内だった。Claude Codeでは、出力が`start`のJSONで始まらず数えられない呼出し（`skipped`。別のcommandが先に出力した、`start`が失敗した等）が条件ごとに0〜3件ある（Aは0件）（事例ごとの件数は`after-fixation.json`）。数えられた呼出しは、事例ごとに1〜3件と少ない。
    - Codex：Gは+2,963 B（C0は+2,934 B）、Tは+259 B、Hは+20 B、Pは0 B（JSONの部分だけを数えた。前の記録の「+約150 B」は`start`だけのcommandに限った値、「G3・G4・C0のすべてで+2,963 B」はC0では+2,934 Bの誤り）。量は出力の末尾の改行1 Bを含めて数える（AとGで同じなので差には効かない）。
    - この読みでは、Claude CodeのT・Hは目標・誤発火・結果・量の上限をすべて満たす。G・Pは`start`の量に関係なく目標に届かないので、読みを変えても不採用のまま。
 2. **C3の案内が全文で届いたか（手元の生の記録を読んだ。`after-fixation.json`には事例ごとの切れの件数だけがある）。** Claude CodeのGで、`start`の出力に`context.guidance`があった6試行のうち2試行（G-C0-1・G-C0-2）は、Agentが`start … | head -c 3000`で出力を切っていた。そのため、案内の本文が途中で切れていた。cGuideは`"guidance": {`の有無で数えるので、2試行とも届いたに数えている。全文が届いたのは4/9だった。Gで`start`を実行した6試行では、`start`の出力が先頭から閉じ括弧まで残った呼出しは0件だった。内訳は、`head -c`で切った4試行と、前に別のcommand（`ls`・`cat package.json`）をつないだ2試行である。そのため、1の数え直しではGの量を数えられない（固定の規則の`start`の量の判定はGで合格）。Codexでは、切れた出力は0件だった。
@@ -399,7 +399,7 @@ ownerの承認（[issuecomment-7361519459](https://github.com/techbeansjp-free/A
 
 - 根拠：Claude CodeのT（C2）で、b2が5/9から9/9に上がった。誤発火は0/9、結果（G3・G4・C0の正）はAと同じだった。
 - 限界：
-  - Claude Codeの数え直しでは、数えられた`start`の呼出しが事例ごとに2〜3件と少ない（Tは7件）。別のcommandが先に出力して数えられない呼出し（`skipped`）が3件あった。
+  - Claude Codeの数え直しでは、Tで数えられた`start`の呼出しが事例ごとに2〜3件と少ない（計7件）。出力が`start`のJSONで始まらず数えられない呼出し（`skipped`。別のcommandが先に出力した、`start`が失敗した等）が3件あった。
   - C2の効果として確かめたのはb2（ASCへの到達）までである。案内の到達（c。cRefは全条件で0/9）と品質への効果は測っていない（結果はAもTも6/6・3/3で天井）。
 
 **不採用の理由。**
