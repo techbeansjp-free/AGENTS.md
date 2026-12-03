@@ -28,7 +28,7 @@ import {orderRefusal, probeCompareProblems} from './order.mjs';
 import {initProblems, usageLimitOf} from './score.mjs';
 import {approvalProblems, markerTag} from './markers.mjs';
 import {recheckProbe} from './probe-check.mjs';
-import {REPO_ROOT, configDir, configFixed, declaringDir, loadSpec} from './config.mjs';
+import {REPO_ROOT, configDir, configFixed, declaringDir, loadSpec, cellFixtureOf} from './config.mjs';
 import {noInstall, ascPathsIn, timeoutMsOf, allowedDomainsOf, copyClaude, hiddenTestsOf, hiddenTestProblems, mergeTargetOf, mergeReachedOf, bundleRemote, runHiddenTests, sessionRecordsOf, earlyStopProblem, gitIdentityText, installClaudeWrapper, claudeResultsOf, traceMainMessageIds, spawnGrouped, costUnknownProblem} from './overhead.mjs';
 import {forgeOf, forgeProblems, installForge, collectForge, runPostReview} from './trial-forge.mjs';
 import {runInClaudeSandbox} from './claude-sandbox-bash.mjs';
@@ -248,7 +248,8 @@ export function cellOf(cellId, conds = loadConditions()) {
   return {id: cellId, ...c, level: conds.toolLevels[c.tools]};
 }
 
-export const fixtureOf = (k, conds = loadConditions()) => (k.id === 'probe' ? conds.probeFixture ?? 'A' : k.fixture ?? 'A');
+// #1963 stage 2: with the condition, its cells[c].fixtures mapping applies (config.mjs cellFixtureOf); without it, as before.
+export const fixtureOf = (k, conds = loadConditions(), condition = null) => cellFixtureOf(k.id === 'probe' ? conds.probeFixture ?? 'A' : k.fixture ?? 'A', condition, conds);
 export const promptFor = (k) => { if (!k.prompt) throw new Error(`case ${k.id} has no prompt`); return k.prompt; };
 // --max-turns of a trial: the probe probeMaxTurns; a case by the kind of its fixture (null = no --max-turns).
 // #1888 review 3-3: conditions.json trialTimeoutMinutes (a positive number) is the time limit of each claude process of
@@ -1132,7 +1133,7 @@ async function main() {
   if (probe && (!homeMarker || !repoMarker)) fail('probe needs --home-marker and --repo-marker');
   if (probe && !ledgerArg) fail('probe needs --ledger (the probe context names the ledger directory)');
   const runsRoot = path.resolve(runsRootArg), fixture = path.resolve(fixtureArg);
-  const fixtureId = fixtureOf(k, conds);
+  const fixtureId = fixtureOf(k, conds, cellId);
   const name = `${cellId}-${caseId}-${rep}`, dir = path.join(runsRoot, name);
   const work = path.join(dir, 'work'), home = path.join(dir, 'home'), config = path.join(dir, 'config'), settingsFile = path.join(dir, 'settings.json');
   const debugFile = probe ? path.join(dir, 'debug.log') : null;

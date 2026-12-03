@@ -13,7 +13,7 @@ import {settledFilesProblem, reservations as ledgerReservations, settlements as 
 import {loadConditions} from './apply-condition.mjs';
 import {recheckProbe, compareProbes, checkValues, FACT_KEYS, probeWaivers} from './probe-check.mjs';
 
-import {REPO_ROOT, loadOrder as cfgOrder, loadSpec as cfgSpec} from './config.mjs';
+import {REPO_ROOT, loadOrder as cfgOrder, loadSpec as cfgSpec, cellFixtureProblems} from './config.mjs';
 
 const repoRoot = REPO_ROOT;
 export const loadOrder = () => cfgOrder();
@@ -47,6 +47,16 @@ export function orderProblems(order, spec, conds) {
     if (!ids.includes(id)) p.push(`caseConditions names an unknown case ${id}`);
     if (!Array.isArray(cs) || !cs.length || cs.some((c) => !(c in conds.cells))) p.push(`caseConditions.${id} must list conditions of conditions.json`);
   }
+  // #1963 stage 2: repsByCase names known cases, each with an integer 1..runs (plannedTrials).
+  if (conds.repsByCase !== undefined) {
+    if (!conds.repsByCase || typeof conds.repsByCase !== 'object' || Array.isArray(conds.repsByCase)) p.push('repsByCase must be an object {case: reps}');
+    else for (const [id, n] of Object.entries(conds.repsByCase)) {
+      if (!ids.includes(id)) p.push(`repsByCase names an unknown case ${id}`);
+      if (!Number.isSafeInteger(n) || n < 1 || n > conds.runs) p.push(`repsByCase.${id} must be an integer from 1 to runs (${conds.runs})`);
+    }
+  }
+  // #1963 stage 2: cells[c].fixtures maps fixtures to fixtures of the same kind (config.mjs cellFixtureOf).
+  p.push(...cellFixtureProblems(conds));
   // #1874 resume: the plan change of conditions.json environmentFailures (score.mjs slotPlanOf).
   p.push(...environmentFailureProblems(conds, spec));
   return p;
@@ -70,8 +80,13 @@ export function plannedTrials(order = loadOrder(), runs = loadConditions().runs,
   // #1919: conditions.json caseConditions {case: [condition]} runs a listed case only in its conditions (a case not listed
   // runs in every condition, as before; a config without the field is unchanged).
   const allowed = (caseId, condition) => !conds?.caseConditions?.[caseId] || conds.caseConditions[caseId].includes(condition);
+  // #1963 stage 2: conditions.json repsByCase {case: n} plans a listed case only in reps 1..n (n <= runs; e.g. the main
+  // case 5 reps, the others 2); a case not listed runs reps 1..runs, and a config without the field is unchanged. Only
+  // planning changes: a rep above n is refused as out of order (orderRefusal), never reserved, so the replacements
+  // (runs+1, ...) and the counted slots (reps <= runs) need no change.
+  const repsOf = (caseId) => conds?.repsByCase?.[caseId] ?? runs;
   for (let rep = 1; rep <= runs; rep += 1) order.caseOrder.forEach((caseId, i) => { for (const condition of conditionsFor(order, rep, i)) {
-    if (!allowed(caseId, condition)) continue;
+    if (!allowed(caseId, condition) || rep > repsOf(caseId)) continue;
     const name = plan.slotName(condition, caseId, rep);
     out.push(name === trialName(condition, caseId, rep) ? {condition, case: caseId, rep, name} : {condition, case: caseId, rep: Number(name.split('-').at(-1)), slot: rep, name});
   } });

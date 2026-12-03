@@ -53,6 +53,7 @@ import {loadRawConditions, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {pointerHeadI} from './condition-i.mjs';
 import {INSIDE_FILE, probeSteps, probeEndStateOf, expectedProbeSteps, probeLevelOf, ASC_CLI, WORKTREE_RECORDS_REFUSAL, MODEL_FREE_DIR, modelFreeSteps} from './run-trial.mjs';
 import {markerTag} from './markers.mjs';
+import {cellFixtureOf} from './config.mjs';
 
 const TOLERATED_TOOLS = ['ToolSearch'];
 // Review Low-2: checks that depend on the host at probe time; the gate takes them as recorded (README: residual limits).
@@ -674,7 +675,8 @@ export function fileInputs(dirArg, condition, repoRoot, conds = loadRawCondition
   const isAsc = (s) => !named || named.includes(s);
   const ascSkills = Object.fromEntries(Object.entries(entries).filter(([s]) => isAsc(s)));
   const userSkills = Object.fromEntries(Object.entries(entries).filter(([s]) => !isAsc(s)));
-  const base = conds.fixtures[conds.probeFixture ?? 'A'].baseClaudeMd ?? '';
+  // #1963 stage 2: the probe fixture of the condition (config.mjs cellFixtureOf; unchanged without cells[c].fixtures).
+  const base = conds.fixtures[cellFixtureOf(conds.probeFixture ?? 'A', condition, conds)].baseClaudeMd ?? '';
   const meta = JSON.parse(read(path.join(dir, 'meta.json')) ?? '{}');
   const sentinels = meta.probeSentinels ?? {};
   const ctx = meta.probeContext ?? null;

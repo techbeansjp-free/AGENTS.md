@@ -148,3 +148,25 @@ export function configFixed(dir = configDir()) {
   if (new Set(names).size !== names.length) throw new Error('conditions.json fixedExtra has a duplicate');
   return [...CONFIG_FIXED, ...names];
 }
+
+// #1963 stage 2: conditions.json cells[c].fixtures {<fixture>: <fixture>} gives a condition its own project for a fixture
+// (e.g. condition T runs the cases of fixture P1 on fixture P1T: the same request with the libraries placed). The cases,
+// the probe fixture and the fixture directory names (fixture-<condition>-<fixture>) use the mapped id for that condition;
+// a condition without the field, and a fixture it does not name, use the fixture as before.
+export const cellFixtureOf = (fixtureId, condition, conds) => (condition !== null && condition !== undefined ? conds?.cells?.[condition]?.fixtures?.[fixtureId] : undefined) ?? fixtureId;
+// The problems of cells[c].fixtures: an object mapping fixtures of conditions.json to fixtures of the same kind.
+export function cellFixtureProblems(conds) {
+  const p = [];
+  for (const [c, cell] of Object.entries(conds?.cells ?? {})) {
+    if (!cell || cell.fixtures === undefined) continue;
+    const m = cell.fixtures;
+    if (!m || typeof m !== 'object' || Array.isArray(m)) { p.push(`cells.${c}.fixtures must be an object {fixture: fixture}`); continue; }
+    for (const [from, to] of Object.entries(m)) {
+      const a = conds.fixtures?.[from], b = typeof to === 'string' ? conds.fixtures?.[to] : null;
+      if (!a) p.push(`cells.${c}.fixtures names an unknown fixture ${from}`);
+      if (!b) p.push(`cells.${c}.fixtures.${from} is not a fixture of conditions.json`);
+      if (a && b && a.kind !== b.kind) p.push(`cells.${c}.fixtures.${from} (${to}) is not of the kind of ${from}`);
+    }
+  }
+  return p;
+}

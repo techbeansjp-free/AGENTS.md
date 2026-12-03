@@ -643,3 +643,11 @@ Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token
   - 依頼ごとに例外を捕まえ、中継の側の失敗は`cause: relay`、拒んだ依頼と、頁・依頼の関数が終わらずcontainerの時間の上限（180秒。超えたcontainerは`docker kill`で止める）に達した測定は`cause: request`として答え、記録する（M2、再確認M-A）。頁のscriptは1手順20秒・全体150秒の上限で、終わらない手順を視点ごとの誤りにする。記録には起動の行（runs root・`--trials`・image id・中継と頁のscriptのsha256）、30秒ごとの生存の行（`alive`）、containerの前の`serving`の行、停止の行を書くので、試行の間に固定の設定の中継が動いていたかを判定で確かめられる。結果は1MiBまで、1試行の依頼は200件まで。
 - 試行の権限は変わらない（水準Xのsettingsのまま。環境変数が1つ増えるだけ）。
 - 固定のmoduleではない（`test/harness.test.mjs`の`NOT_FIXED`）。使う設定がsha256を固定する（#1964 Phase 3は`layer1.json`の`phase3`）。既存のmoduleは変えていないので、他の設定の照合・判定は変わらない。試験は`test/measure-relay.test.mjs`（dockerなし、containerの実行はstub）。
+
+## #1963の段2で加えたもの（2026-12-03）
+
+#1963の段2（PでA′・K・T・KTを比べる）の準備で、設定のfieldで働く小さい拡張を3つ加えた。どれもfieldの無い設定の計画・fixture・判定と公開する記録を変えない（他の試験のまま通る）。固定のmodule（`config`・`order`・`run-trial`・`run-all`・`probe-check`・`score`）が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。試験は`test/pr1963.test.mjs`。
+
+- **`conditions.json`の`repsByCase`** {ケース: n}（`order.mjs`の`plannedTrials`）：そのケースをrep 1〜n（n ≤ `runs`）だけ計画する。無いケースは従来どおり1〜`runs`。計画だけが変わり、nを超えるrepは`orderRefusal`が順序外として拒否するので、置換え（`runs`+1〜）と数える枠（rep ≤ `runs`）は変えない。`orderProblems`が既知のケースと1〜`runs`の整数を確かめる。
+- **`cells[c].fixtures`** {fixture: fixture}（`config.mjs`の`cellFixtureOf`・`cellFixtureProblems`）：その条件では、ケースとprobeのfixtureを置き換える（例：条件TはP1の依頼をP1T＝依存を置いたprojectで行う）。`run-trial.mjs`の`fixtureOf(k, conds, condition)`（導入の記録の照合）、`run-all.mjs`のfixtureのdirectory（`fixture-<条件>-<置換え後>`）、`dry-run.mjs`（条件ごとに作るfixture、probeのfixture、設定の例）、`probe-check.mjs`（probeのCLAUDE.mdの1行目）が使う。置換え先は同じ種類（`kind`）のfixtureであること。`dry-run.mjs`の2条件の比較（`comparedPairOf`）は、置換えのある設定を想定していない（限界）。
+- **`rule.mode levels`の3条件以上**（`score.mjs`の`conditionCountProblems`・`levelsVerdict`）：水準がすべて`use: "report"`で、部分集合（`subsets`）が無い場合だけ許す。判定は各条件の`not-judged`の理由（未完了・置換えの不足・失敗10%超等）を合わせたもので、採否は設定自身の規則（#1963は層1と`decision-criteria.md`）で決める。1・2条件は従来どおり。

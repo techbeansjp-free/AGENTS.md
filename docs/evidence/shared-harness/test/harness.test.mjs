@@ -4811,7 +4811,9 @@ test('#1874 resume: refix --plan-change checks the listed trials against the led
   // recorded in results/fixation.json's planChange). #1891's merge (2026-11-30) adds its pre-measurement correction of
   // probe-check.mjs (#1891 results/fixation.json refix; the probe Write permission suggestion line), also after #1874's
   // measurement. Every other fixed file must still match the first record.
-  const POST_MEASUREMENT = ['harness/make-fixture.mjs', 'harness/probe-check.mjs'];
+  // #1963 stage 2 (2026-12-03) adds cellFixtureOf/cellFixtureProblems to config.mjs (a config without cells[c].fixtures is
+  // unchanged), also after #1874's measurement.
+  const POST_MEASUREMENT = ['harness/config.mjs', 'harness/make-fixture.mjs', 'harness/probe-check.mjs'];
   const now0 = fxm.digests(C1874);
   assert.deepEqual(Object.keys(real0.files).filter((f) => !fxm.PLAN_CHANGE_ALLOWED.includes(f) && real0.files[f] !== now0[f]), POST_MEASUREMENT,
     'the fixed files outside PLAN_CHANGE_ALLOWED that changed after the measurement');
