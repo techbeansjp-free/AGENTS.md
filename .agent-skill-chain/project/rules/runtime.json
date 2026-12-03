@@ -16,6 +16,6 @@
   "overridePolicy": "bound",
   "rollback": "直前のengineとCI versionの互換な組へ戻す",
   "packageDefault": "Node.js versionは利用projectが選択する",
-  "projectOverride": "Node.js 20以上を契約としCIでは互換なNode.js 24を使用する",
+  "projectOverride": "Node.js 22.13.0以上を契約とし、CIではその下限の版とNode.js 24の両方でテストする（#2029）",
   "changeAuthority": "repository maintainerによるruntime compatibility review"
 }

@@ -818,7 +818,7 @@
       "status": "staged",
       "fromVersion": 32,
       "toVersion": 33,
-      "owner": "repository maintainer (Issue #2029: 対応版の下限はownerの判断待ち。実装者の推奨による仮置きで、ownerの決定前に適用しない)",
+      "owner": "repository maintainer (Issue #2029: ownerが2026-12-03に下限>=22.13.0と、linux (engines floor)をmergeとreleaseの必須checkにすることを決定した。issuecomment-7361520170)",
       "rationale": "Issue #2029: package.json engines.nodeを>=20から>=22.13.0へ上げ、package-lock.jsonのroot packageのengines.nodeも同じ値に揃え、ci.ymlのlinux jobをmatrixにしてNode.js 24（check名linuxのまま、npm run quality）とengines下限そのもののNode.js 22.13.0（check名linux (engines floor)、npm test、engines.nodeが>=その版であることも確かめる）の両方で実行する。Node.js 20は2026-04-30にサポートが終了し、lockfileの開発依存（eslint 10は^20.19||^22.13||>=24、@cucumber/cucumber 13は22||24||>=26）も20.12を対象外とする。majorの最新版では、20.12で起きたESM構文の自動判定の差のような下限の版だけの失敗を検出できないため、下限の版を固定して試す。package.jsonの変更はengines.nodeとqualityContractVersion 32→33だけ、package-lock.jsonの変更はroot packageのengines.nodeだけで、files・scripts・dependencies・devDependencies・typeは変えない。ci.ymlのcheckoutの数（release.mjsが2つを要求）と既存の必須check名は変えない。",
       "rollback": "適用前は有効化しない。適用後に戻す場合は次versionのproposalを先行登録して適用し、登録済みproposalの削除や品質保護の解除は行わない。",
       "targets": [

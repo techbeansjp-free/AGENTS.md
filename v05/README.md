@@ -6,7 +6,7 @@ ASCは、目的と受入条件、許可された変更範囲、既存規約を�
 
 ## 導入と入口
 
-Node.js 20以上を使用します。[利用手順](USAGE.md#標準の導入先asc_cliは不要)に従い、取得・照合済みの固定tarballを操作ごとの新規専用一時prefixへ導入し、そのCLIの`project-assets`で本体を`managed-runtime/`へ配置します。既存の共有prefixや`.agent-skill-chain/`へnpm install・uninstall・pruneを実行しません。npm cacheを含む専用prefixの作り方・後始末、任意の外部ツール配置も同じ利用手順を参照してください。配置後の確認入口は次のとおりです。
+Node.js 22.13.0以上を使用します（22.13.0より前の版（サポートが終了したNode.js 20を含む）は対象外です。導入時のnpmの警告`EBADENGINE`だけでは止まらないため、`node --version`で確かめ、古ければ更新してください）。[利用手順](USAGE.md#標準の導入先asc_cliは不要)に従い、取得・照合済みの固定tarballを操作ごとの新規専用一時prefixへ導入し、そのCLIの`project-assets`で本体を`managed-runtime/`へ配置します。既存の共有prefixや`.agent-skill-chain/`へnpm install・uninstall・pruneを実行しません。npm cacheを含む専用prefixの作り方・後始末、任意の外部ツール配置も同じ利用手順を参照してください。配置後の確認入口は次のとおりです。
 
 ```sh
 node .agent-skill-chain/bin/asc.mjs --version
