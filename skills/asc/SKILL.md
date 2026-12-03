@@ -72,6 +72,8 @@ UI・API・業務ルール・永続化・入力境界を変更する場合は、
 
 画面の部品・操作を新しく作る前に[UIの依存の判断](../project-foundation/references/ui-dependencies.md)を読み、自作か依存の追加かを決める。
 
+ピル型など角丸の部品にアイコン・文字を置く・直す変更では、値を決める前に[角丸の部品の配置](../project-foundation/references/contracts-and-ui.md#角丸の部品の配置)を読む。
+
 ## プロジェクト固有ルール
 
 `start`の`context`で対象projectの参照一覧とdigest、noticesを確認する。変更pathが分かる場合は`start <project-directory> --path src/example.ts`（複数指定可）で絞る。pathは予定範囲と実差分の両方を含め、仕様だけの変更も対象にする。未確定ならpathを省略してmanifestの全scopeを候補にする。この時点では入れ子のAGENTS.md/CLAUDE.mdは未探索なので、編集対象が決まったら実装前に全対象pathで再実行する。`appliesTo`は所有者が設定したpath prefixであり、リスクや意味的関連性の完全な判定ではない。関連が疑われる規約は追加で確認する。

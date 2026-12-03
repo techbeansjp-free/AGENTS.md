@@ -1,9 +1,9 @@
-<!-- evidence-summary: Agentが行う判定の棚卸し（53件：機械化済み18・候補18・推論が必要16・他Issue1）と機械化の候補K1〜K11。候補の採否はowner未決、効果は未測定 -->
+<!-- evidence-summary: Agentが行う判定の棚卸し（53件：機械化済み18・候補18・推論が必要16・他Issue1）と機械化の候補K1〜K11。採否はownerが決定済み（K1・K2・K4・K3とEを採用し実装、K5は#1987と調整、K6〜K11は今は不採用）。効果は各PRに測れた範囲で記録し、tokenと時間は未測定 -->
 # 判定の棚卸し：機械で決める判定と推論が必要な判定（#2003）
 
 対象：main `af84df7906b6cd749355cd2513f32f56d6fac217`（package `version`は変えていない）。2026-12-02。
 
-[#2003](https://github.com/techbeansjp-free/AGENTS.md/issues/2003)の完了の基準2の記録である。利用者に届くASC（`skills/`配下のSKILL.mdとreferences、配布されるCLI）と、このrepositoryの開発運用（AGENTS.md、hook、Project #8の運用、評価・調査・merge・後片付けの手順）で、Agentが行う判定を判定ごとに挙げ、「機械化済み」「機械化の候補」「推論が必要」に分ける。候補の採否と順序はownerが決める（完了の基準3）。この記録は候補を実装しない。
+[#2003](https://github.com/techbeansjp-free/AGENTS.md/issues/2003)の完了の基準2の記録である。利用者に届くASC（`skills/`配下のSKILL.mdとreferences、配布されるCLI）と、このrepositoryの開発運用（AGENTS.md、hook、Project #8の運用、評価・調査・merge・後片付けの手順）で、Agentが行う判定を判定ごとに挙げ、「機械化済み」「機械化の候補」「推論が必要」に分ける。候補の採否と順序はownerが決める（完了の基準3）。この記録は候補を実装しない。（棚卸しの時点の記述。採否とその後の実装は節「候補の採否（ownerの決定、2026-12-02）」）
 
 ## 集め方
 
@@ -130,6 +130,47 @@ D4（観測3）はA11〜A15と同じ判定なので件数に数えない。候�
 | K9 | Draftの解除がmergeを起動するかの観測できる部分（A22） | 配布CLI | repo・PR → auto-mergeの有無 | 読めなければ起動する構成として扱う（SKILL.mdの既存の扱い） | merge botの設定は推論のままで小 | なし |
 | K10 | PR本文の必須記録の有無（D10） | CI | PR本文 → 節の有無 | 節が無ければ失敗 | 記録漏れの防止。中身はレビュー | #1969 |
 | K11 | compose project名の重複（A32） | 配布CLI（`docker-cleanup-plan`の付属等） | 予定の名前 → 重複の有無 | 一覧を読めなければ重複なしとしない | 小 | なし |
+
+## 候補の採否（ownerの決定、2026-12-02）
+
+ownerは進行役の問い（候補ごとの推奨と順序）に「推奨どおり」と回答した（#2003のcomment）。採用した候補は各1 PRで実装し、mergeした。
+
+| 候補 | 採否 | 実装・扱い |
+| --- | --- | --- |
+| K1 | 採用 | PR #2015（`merge-check`） |
+| K2 | 採用 | PR #2019（`scripts/project-state-check.mjs`） |
+| K4 | 採用 | PR #2020（`post-merge-check`） |
+| K3 | 採用 | PR #2023（`docs/evidence/shared-harness/baseline-pin.mjs`） |
+| E（評価記録の一覧の共有fileをなくす） | 採用（並行PRのmerge運用の協議の結論、#2003のcomment） | PR #2017（各記録の1行目の結論、`scripts/evidence-index.mjs`） |
+| K5 | #1987と調整 | 毎回読む部分の全体の上限の値はownerが決める。#1987の構造の最適化で扱う |
+| K6 | 不採用（今は） | 外部の自動レビューの書式に依存して壊れやすい。再検討の条件：本文だけの指摘の見落としによるmerge後の是正が再び起きたとき |
+| K7 | 不採用（今は） | 効果が小さい。再検討の条件：別Issueのworktreeで`start`を実行した取違えが観測されたとき |
+| K8 | 不採用（今は） | ASCの更新の頻度が低い。再検討の条件：更新の取得物の照合漏れが観測されたとき |
+| K9 | 不採用（今は） | merge botの設定は推論のまま残り、機械で観測できる部分が小さい。再検討の条件：Draftの解除によるmergeの誤りが観測されたとき |
+| K10 | 不採用（今は） | #1969（開発基盤・CI）と重なる。再検討の条件：#1969でCIの検査を見直すとき |
+| K11 | 不採用（今は） | 効果が小さい。再検討の条件：compose project名の重複による資源の取違えが観測されたとき |
+
+効果は各PRに測れた範囲で記録した（gh呼出しの回数・手順の行数・共有fileの数等）。tokenと時間は未測定。
+
+## K2の実装
+
+K2は`scripts/project-state-check.mjs`（開発運用のscript。npm配布の外）で実装した。判定の種類・errorとwarningの区別・使い方は[docs/PROJECT_MANAGEMENT.md「状態の照合」](../../PROJECT_MANAGEMENT.md#状態の照合)が正本である。上の表のK2の判定に、開いているIssueが`Done`（D2の逆向き）と、`In progress`で開いているPR・関連付けたbranch・worktreeの手掛かりが無いもの（warning）を加えた。依存の無い`Backlog`はwarning（`Ready`の候補）にとどめ、判断者等の待ちと並び順は推論のまま残す。
+
+実repoでの実行（2026-12-02 11時台（JST）、main `489e50212`の上の作業tree、`--issue 2003 --text`）：Issue 302件（Done 292、In progress 3、Ready 3、Backlog 4）、error 0件、warning 7件、解決できない参照 0件、終了値0。観測2の#1933は実行の時点で`Done`だった。warningは、`readyCandidate`が#1963・#1980、`dependencyTextDiffers`（本文の依存の節が挙げる開いたIssueがblocked byに無い）が#2003・#2013・#1973・#1964・#1991の5件。食い違いの是正はこの実装の範囲外とした。
+
+## K4の実装
+
+K4は配布CLIのsubcommand `post-merge-check`（`src/post-merge-check.mjs`）で実装した。使い方と判定の項目は[`skills/asc/references/post-merge.md`](../../../skills/asc/references/post-merge.md)と[`v05/USAGE.md`](../../../v05/USAGE.md)が正本である。上の表の入力「repo・PR」は、merge自体の確認をK1（`merge-check --after-merge`）が持つため、その出力のPRのHEADとmerge commitを`--head`・`--merge-commit`で受け、local Gitだけを読む形にした（`gh`を呼ばない。fetchはAgentが先に行い、objectや新しい`<remote>/<base>`が無ければ失敗する）。整理対象のworktreeは`--worktree`で明示する。自動で探すと、merge前のマージ先から作られたまだcommitの無い別Issueのworktreeも「PRのHEADの祖先」に当たるためである。その逆向きの確認として、merge前のマージ先（merge commitの第1親）に既にあったHEADを`ownWork`で失敗にした。ただしPRのHEADから始めたまだcommitの無い後続PRのworktreeや、fast-forwardのmerge後に始めた作業は捉えられない。A20・A30のうち、継続中のAgent・プロセス・別Issueの利用は観測できないので推論のまま残した。依存のdirectory（`node_modules`等）は保持の理由にしないが、その下の入れ子のrepo（例：`pip install -e git+…`の`.venv/src/<pkg>/.git`）は探す。
+
+実repoでの実行（2026-12-02 11時台（JST）、main `e5066e514`、PR #2019（merge済み、`merge-check --after-merge`はexit 0）の`--head cfcdccee9…`・`--merge-commit e5066e514…`）：merge済みのworktreeは整理済みで残っていなかったため、作業中のこのworktree（未commitの変更あり）と別Issueのworktree（`.worktrees/20261202_082627-1963-production-stage1`）を対象に1回実行した（読取りのみ、`e07ccff`で約1.7秒。依存のdirectoryの下も探すようにした是正後の`fc9877b`で、別Issueのworktree 1件を対象に約2.2秒。どちらも他セッションの負荷が高いmacOS）。終了値2、両方とも`headInPr`・`branchDelete`が失敗し、前者は`workingTree`で未commit・未追跡、後者はignoredの`.agent-skill-chain/local/`を保持の理由として挙げ、`commands`は空だった（意図どおり）。マージ先`main`は`origin/main`と一致でfast-forward不要。成功する場合は合成のrepo（`test/test_post_merge_check.mjs`）で確かめ、出力の`commands`を実際に実行してworktreeの削除・`main`の同期・branchの削除ができることも確かめた。
+
+## K3の実装
+
+K3は棚卸しの表のとおり`docs/evidence/shared-harness`のscript [`baseline-pin.mjs`](../shared-harness/baseline-pin.mjs)で実装した（評価・調査の仕組みの一部で、利用者のASCの判定ではないので配布CLIに入れない。開発運用の判定なので、試験は`npm test`とCIで走る`test/test_baseline_pin.mjs`に置いた）。使い方と照合の項目は[shared-harnessのREADME「評価・調査の基点の固定」](../shared-harness/README.md#評価調査の基点の固定2003のk3)が正本である。GitHubはK1の読取り専用の`gh`の層（GETだけ）と`gh release download`（標準出力へ）で読み、diskにもGitHubにも書かない（assetの取得はGitHubの`download_count`を増やす）。関連Issue・PRの指定（`--issue`・`--pr`）が1件も無ければ引数の誤りにする（空の対象を成功にしない）。上の表の「`npm pack`のsha256」は、利用者が実際に取得する最新releaseのtarballのsha256に変えた（`npm pack`の出力は配布版と同じbyteになる保証が無く、Phase 0の記録が固定していたのもreleaseの版だった）。tarballはSHA256SUMSの行・GitHubが示すassetのdigest・byte数と照合し、`source-commit.txt`とtarballの`package.json`の`version`もtagと照合する。
+
+置き換えた手順：[評価記録の一覧のREADME](../README.md)の「記録には対象のcommitとrelease、Hostの版…を書く」に、関連Issue・PRの状態を加え、このscriptの終了code 0の表で、対象のcommitとrelease・Hostの版・関連Issue・PRの状態を載せる（手で集めない）と書いた。#1957・#1963・#1964・#1969・#1973・#1979の各Phase 0の記録の冒頭（main完全SHAと`origin/main`の一致、最新releaseとtagのcommit、Claude Code・Codex・Nodeの版、`gh issue view`の状態）が、これで集める対象である。`skills/`と配布物は変えていない（毎回読む部分の増加0 byte）。
+
+実repoでの実行（2026-12-02 12時台（JST）、main `5385e0a30`、`--host claude --host codex --issue 2003,1964,1969,1973 --pr 2020`）：終了値0、失敗0件、`gh`のAPI呼出し8回とassetの取得3回。main `5385e0a30533cf02738d75b694093902c96b9440`はGitHubの`main`と一致、最新release `v0.5.223`のtagのcommitも同じ、tarball `agent-skill-chain-0.5.223.tgz`（375,325 byte）のsha256 `8dc00f0f4b22d35e68acf2644b529deda20fe3db8470162d0af112af2285c132`はSHA256SUMS・GitHubのdigestと一致、Claude Code 2.1.323・Codex 0.171.0・Node v20.12.2・Git 2.50.1。壁時計で約15〜18秒（大半はassetの取得。他セッションの負荷が高いmacOS）。存在しない`--issue 999999`とPRの`--issue 2020`では、それぞれ`Not Found (HTTP 404)`と「is a pull request」で失敗した（終了値2）。独立レビューの是正（tagのcommitを`commits/refs/tags/<tag>`で引く等）の後、main `f524c1e4d`の時点で同じ引数で再実行し、終了値0・失敗0件だった。引数の無い実行は終了値1。手で集めていたときのtoken・時間・誤りの件数は測っていない（未測定）。
 
 ## 毎回読む部分の増加（完了の基準1）
 

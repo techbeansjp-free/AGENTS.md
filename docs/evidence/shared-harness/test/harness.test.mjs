@@ -46,7 +46,7 @@ const W = CONDS.toolLevels.W;
 const k = (id) => SPEC.cases.find((c) => c.id === id);
 
 // Tools that are not fixed modules of fixation.mjs (a config pins the sha256 of those it uses, #1890: the text tools).
-const NOT_FIXED = new Set(['dry-run.mjs', 'calibrate.mjs', 'sandbox-check.mjs', 'claude-sandbox-bash.mjs', 'candidate.mjs', 'text-check.mjs', 'pair-judge.mjs', 'blind-pairs.mjs', 'screen-pair-judge.mjs', 'strategy-score.mjs', 'strategy-run.mjs', 'forge-sandbox-check.mjs', 'review-eval.mjs', 'review-score.mjs', 'rescore.mjs']);
+const NOT_FIXED = new Set(['dry-run.mjs', 'calibrate.mjs', 'sandbox-check.mjs', 'claude-sandbox-bash.mjs', 'candidate.mjs', 'text-check.mjs', 'pair-judge.mjs', 'blind-pairs.mjs', 'screen-pair-judge.mjs', 'strategy-score.mjs', 'strategy-run.mjs', 'forge-sandbox-check.mjs', 'review-eval.mjs', 'review-score.mjs', 'rescore.mjs', 'baseline-pin.mjs']);
 
 test('shared harness: no Issue file in the harness directory, Issue files only through config.mjs, FIXED names config and every module', () => {
   const own = fs.readdirSync(H).filter((f) => !f.endsWith('.mjs') && f !== 'README.md' && f !== 'test');
