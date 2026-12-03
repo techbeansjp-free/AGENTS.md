@@ -1,3 +1,4 @@
+<!-- evidence-summary: 標準Reviewerへのシナリオ導出・反証の追加を採用した評価。検出率はbaselineと同じで、性能向上の主張ではない -->
 # 標準worktree Reviewerのシナリオ評価（2026-10-17）
 
 変更対象は標準Skill。snapshot backendや外部サービスを起動しない。通常の独立Reviewer一つの責務に、元要求からのシナリオ導出・反証・未確認事項の区別を加えた。専用Gateや必須成果物は追加していない。

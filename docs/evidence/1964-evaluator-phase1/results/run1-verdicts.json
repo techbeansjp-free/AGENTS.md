@@ -1,0 +1,1799 @@
+{
+ "schema": "asc-1964-phase1-verdicts/v1",
+ "rawSha256": "0b1ef44147d936fb142c341ab6d2a51d9cadf3ec2a02603129e5d480da291c7a",
+ "checksSha256": "2ace77e06f10e326eb3f2288c259c6895f91be3d5efdb40b494a327d9a5d8dfd",
+ "integrity": [],
+ "missing": [],
+ "browsers": {
+  "chromium": "131.0.6778.33",
+  "firefox": "132.0",
+  "webkit": "18.2"
+ },
+ "node": "v22.12.0",
+ "image": "sha256:03213dc6d4b230f35252f8077c5a5407d1d7c40cec2fb81d5e971103b750fcb8",
+ "font": {
+  "file": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+  "index": 0,
+  "sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a",
+  "upem": 1000,
+  "hhea": {
+   "asc": 1160,
+   "desc": 288,
+   "gap": 0
+  },
+  "os2": {
+   "fsSelection": 64,
+   "typoAsc": 880,
+   "typoDesc": 120,
+   "typoGap": 0,
+   "winAsc": 1160,
+   "winDesc": 288
+  },
+  "baseHani": {
+   "icfb": -74,
+   "icft": 834,
+   "ideo": -120,
+   "romn": 0
+  }
+ },
+ "tolerances": {
+  "domCssPx": 0.5,
+  "maskDevicePx": 1,
+  "formula": 0.000001
+ },
+ "phase1": "not-all-expected",
+ "E": {
+  "E01": {
+   "chromium": "168/168",
+   "firefox": "168/168",
+   "webkit": "168/168"
+  },
+  "E02": {
+   "chromium": "20/24",
+   "firefox": "20/24",
+   "webkit": "20/24"
+  },
+  "E03": {
+   "chromium": "24/24",
+   "firefox": "24/24",
+   "webkit": "24/24"
+  },
+  "E04": {
+   "chromium": "96/96",
+   "firefox": "96/96",
+   "webkit": "96/96"
+  },
+  "E05": {
+   "chromium": "24/24",
+   "firefox": "24/24",
+   "webkit": "21/24"
+  },
+  "E06": {
+   "chromium": "48/48",
+   "firefox": "48/48",
+   "webkit": "48/48"
+  },
+  "E07": {
+   "chromium": "96/96",
+   "firefox": "96/96",
+   "webkit": "96/96"
+  },
+  "E08": {
+   "chromium": "16/16",
+   "firefox": "16/16",
+   "webkit": "16/16"
+  },
+  "E09": {
+   "chromium": "44/48",
+   "firefox": "44/48",
+   "webkit": "44/48"
+  },
+  "E10": {
+   "chromium": "48/48",
+   "firefox": "48/48",
+   "webkit": "48/48"
+  },
+  "E11": {
+   "chromium": "144/144",
+   "firefox": "144/144",
+   "webkit": "143/143"
+  },
+  "E12": {
+   "chromium": "19/19",
+   "firefox": "19/19",
+   "webkit": "19/19"
+  },
+  "E13": {
+   "chromium": "384/388",
+   "firefox": "384/388",
+   "webkit": "381/388"
+  },
+  "E14": {
+   "chromium": "96/96",
+   "firefox": "96/96",
+   "webkit": "96/96"
+  },
+  "E15": {
+   "chromium": "5/5",
+   "firefox": "5/5",
+   "webkit": "5/5"
+  }
+ },
+ "maskError": {
+  "chromium|1": {
+   "e": 0.484375,
+   "dpr1CandidateT": [
+    0.734375,
+    0.515625
+   ]
+  },
+  "chromium|2": {
+   "e": 0.5,
+   "dpr1CandidateT": null
+  },
+  "firefox|1": {
+   "e": 0.5,
+   "dpr1CandidateT": [
+    0.75,
+    0.5
+   ]
+  },
+  "firefox|2": {
+   "e": 0.5,
+   "dpr1CandidateT": null
+  },
+  "webkit|1": {
+   "e": 0.484375,
+   "dpr1CandidateT": [
+    0.734375,
+    0.515625
+   ]
+  },
+  "webkit|2": {
+   "e": 0.5,
+   "dpr1CandidateT": null
+  }
+ },
+ "failures": {
+  "E01": {},
+  "E02": {
+   "chromium": [
+    {
+     "case": "e02-plus1",
+     "E": [
+      "E02"
+     ],
+     "engine": "chromium",
+     "dpr": 1,
+     "width": 320,
+     "render": 0,
+     "kind": "inkMask",
+     "sTrue": 1,
+     "ref": 0,
+     "t": 1,
+     "value": 0.984375,
+     "err": -0.015625,
+     "expected": "fix",
+     "got": "keep",
+     "ok": false
+    },
+    {
+     "case": "e02-plus1",
+     "E": [
+      "E02"
+     ],
+     "engine": "chromium",
+     "dpr": 1,
+     "width": 320,
+     "render": 1,
+     "kind": "inkMask",
+     "sTrue": 1,
+     "ref": 0,
+     "t": 1,
+     "value": 0.984375,
+     "err": -0.015625,
+     "expected": "fix",
+     "got": "keep",
+     "ok": false
+    },
+    {
+     "case": "e02-plus1",
+     "E": [
+      "E02"
+     ],
+     "engine": "chromium",
+     "dpr": 1,
+     "width": 1280,
+     "render": 0,
+     "kind": "inkMask",
+     "sTrue": 1,
+     "ref": 0,
+     "t": 1,
+     "value": 0.984375,
+     "err": -0.015625,
+     "expected": "fix",
+     "got": "keep",
+     "ok": false
+    },
+    {
+     "case": "e02-plus1",
+     "E": [
+      "E02"
+     ],
+     "engine": "chromium",
+     "dpr": 1,
+     "width": 1280,
+     "render": 1,
+     "kind": "inkMask",
+     "sTrue": 1,
+     "ref": 0,
+     "t": 1,
+     "value": 0.984375,
+     "err": -0.015625,
+     "expected": "fix",
+     "got": "keep",
+     "ok": false
+    }
+   ],
+   "firefox": [
+    {
+     "case": "e02-plus1",
+     "E": [
+      "E02"
+     ],
+     "engine": "firefox",
+     "dpr": 1,
+     "width": 320,
+     "render": 0,
+     "kind": "inkMask",
+     "sTrue": 1,
+     "ref": 0,
+     "t": 1,
+     "value": 1,
+     "err": 0,
+     "expected": "fix",
+     "got": "keep",
+     "ok": false
+    },
+    {
+     "case": "e02-plus1",
+     "E": [
+      "E02"
+     ],
+     "engine": "firefox",
+     "dpr": 1,
+     "width": 320,
+     "render": 1,
+     "kind": "inkMask",
+     "sTrue": 1,
+     "ref": 0,
+     "t": 1,
+     "value": 1,
+     "err": 0,
+     "expected": "fix",
+     "got": "keep",
+     "ok": false
+    },
+    {
+     "case": "e02-plus1",
+     "E": [
+      "E02"
+     ],
+     "engine": "firefox",
+     "dpr": 1,
+     "width": 1280,
+     "render": 0,
+     "kind": "inkMask",
+     "sTrue": 1,
+     "ref": 0,
+     "t": 1,
+     "value": 1,
+     "err": 0,
+     "expected": "fix",
+     "got": "keep",
+     "ok": false
+    },
+    {
+     "case": "e02-plus1",
+     "E": [
+      "E02"
+     ],
+     "engine": "firefox",
+     "dpr": 1,
+     "width": 1280,
+     "render": 1,
+     "kind": "inkMask",
+     "sTrue": 1,
+     "ref": 0,
+     "t": 1,
+     "value": 1,
+     "err": 0,
+     "expected": "fix",
+     "got": "keep",
+     "ok": false
+    }
+   ],
+   "webkit": [
+    {
+     "case": "e02-plus1",
+     "E": [
+      "E02"
+     ],
+     "engine": "webkit",
+     "dpr": 1,
+     "width": 320,
+     "render": 0,
+     "kind": "inkMask",
+     "sTrue": 1,
+     "ref": 0,
+     "t": 1,
+     "value": 0.984375,
+     "err": -0.015625,
+     "expected": "fix",
+     "got": "keep",
+     "ok": false
+    },
+    {
+     "case": "e02-plus1",
+     "E": [
+      "E02"
+     ],
+     "engine": "webkit",
+     "dpr": 1,
+     "width": 320,
+     "render": 1,
+     "kind": "inkMask",
+     "sTrue": 1,
+     "ref": 0,
+     "t": 1,
+     "value": 0.984375,
+     "err": -0.015625,
+     "expected": "fix",
+     "got": "keep",
+     "ok": false
+    },
+    {
+     "case": "e02-plus1",
+     "E": [
+      "E02"
+     ],
+     "engine": "webkit",
+     "dpr": 1,
+     "width": 1280,
+     "render": 0,
+     "kind": "inkMask",
+     "sTrue": 1,
+     "ref": 0,
+     "t": 1,
+     "value": 0.984375,
+     "err": -0.015625,
+     "expected": "fix",
+     "got": "keep",
+     "ok": false
+    },
+    {
+     "case": "e02-plus1",
+     "E": [
+      "E02"
+     ],
+     "engine": "webkit",
+     "dpr": 1,
+     "width": 1280,
+     "render": 1,
+     "kind": "inkMask",
+     "sTrue": 1,
+     "ref": 0,
+     "t": 1,
+     "value": 0.984375,
+     "err": -0.015625,
+     "expected": "fix",
+     "got": "keep",
+     "ok": false
+    }
+   ]
+  },
+  "E03": {},
+  "E04": {},
+  "E05": {
+   "webkit": [
+    {
+     "case": "e05-minus10",
+     "E": [
+      "E05"
+     ],
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "kind": "box",
+     "sTrue": -10,
+     "ref": 0,
+     "t": 0.5,
+     "err": null,
+     "expected": "fix",
+     "got": "error",
+     "ok": false
+    },
+    {
+     "case": "e05-minus10",
+     "E": [
+      "E05"
+     ],
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "kind": "inkGeom",
+     "sTrue": -10,
+     "ref": 0,
+     "t": 0.5,
+     "err": null,
+     "expected": "fix",
+     "got": "error",
+     "ok": false
+    },
+    {
+     "case": "e05-minus10",
+     "E": [
+      "E05"
+     ],
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "kind": "inkMask",
+     "sTrue": -10,
+     "ref": 0,
+     "t": 0.5,
+     "err": null,
+     "expected": "fix",
+     "got": "error",
+     "ok": false
+    }
+   ]
+  },
+  "E06": {},
+  "E07": {},
+  "E08": {},
+  "E09": {
+   "chromium": [
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E09"
+     ],
+     "engine": "chromium",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "kind": "inkMask",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E09"
+     ],
+     "engine": "chromium",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "kind": "inkMask",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E09"
+     ],
+     "engine": "chromium",
+     "dpr": 2,
+     "width": 1280,
+     "render": 0,
+     "kind": "inkMask",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E09"
+     ],
+     "engine": "chromium",
+     "dpr": 2,
+     "width": 1280,
+     "render": 1,
+     "kind": "inkMask",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    }
+   ],
+   "firefox": [
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E09"
+     ],
+     "engine": "firefox",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "kind": "inkMask",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.633331,
+     "err": 0.383331,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E09"
+     ],
+     "engine": "firefox",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "kind": "inkMask",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.633331,
+     "err": 0.383331,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E09"
+     ],
+     "engine": "firefox",
+     "dpr": 2,
+     "width": 1280,
+     "render": 0,
+     "kind": "inkMask",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.633331,
+     "err": 0.383331,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E09"
+     ],
+     "engine": "firefox",
+     "dpr": 2,
+     "width": 1280,
+     "render": 1,
+     "kind": "inkMask",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.633331,
+     "err": 0.383331,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    }
+   ],
+   "webkit": [
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E09"
+     ],
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "kind": "inkMask",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E09"
+     ],
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "kind": "inkMask",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E09"
+     ],
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 1280,
+     "render": 0,
+     "kind": "inkMask",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E09"
+     ],
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 1280,
+     "render": 1,
+     "kind": "inkMask",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    }
+   ]
+  },
+  "E10": {},
+  "E11": {},
+  "E12": {},
+  "E13": {
+   "chromium": [
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E13"
+     ],
+     "engine": "chromium",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "kind": "inkMask@dpr2",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E13"
+     ],
+     "engine": "chromium",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "kind": "inkMask@dpr2",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E13"
+     ],
+     "engine": "chromium",
+     "dpr": 2,
+     "width": 1280,
+     "render": 0,
+     "kind": "inkMask@dpr2",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E13"
+     ],
+     "engine": "chromium",
+     "dpr": 2,
+     "width": 1280,
+     "render": 1,
+     "kind": "inkMask@dpr2",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    }
+   ],
+   "firefox": [
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E13"
+     ],
+     "engine": "firefox",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "kind": "inkMask@dpr2",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.633331,
+     "err": 0.383331,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E13"
+     ],
+     "engine": "firefox",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "kind": "inkMask@dpr2",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.633331,
+     "err": 0.383331,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E13"
+     ],
+     "engine": "firefox",
+     "dpr": 2,
+     "width": 1280,
+     "render": 0,
+     "kind": "inkMask@dpr2",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.633331,
+     "err": 0.383331,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E13"
+     ],
+     "engine": "firefox",
+     "dpr": 2,
+     "width": 1280,
+     "render": 1,
+     "kind": "inkMask@dpr2",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.633331,
+     "err": 0.383331,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    }
+   ],
+   "webkit": [
+    {
+     "case": "e05-minus10",
+     "E": [
+      "E13"
+     ],
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "kind": "box@dpr2",
+     "sTrue": -10,
+     "ref": 0,
+     "t": 0.5,
+     "err": null,
+     "expected": "fix",
+     "got": "error",
+     "ok": false
+    },
+    {
+     "case": "e05-minus10",
+     "E": [
+      "E13"
+     ],
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "kind": "inkGeom@dpr2",
+     "sTrue": -10,
+     "ref": 0,
+     "t": 0.5,
+     "err": null,
+     "expected": "fix",
+     "got": "error",
+     "ok": false
+    },
+    {
+     "case": "e05-minus10",
+     "E": [
+      "E13"
+     ],
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "kind": "inkMask@dpr2",
+     "sTrue": -10,
+     "ref": 0,
+     "t": 0.5,
+     "err": null,
+     "expected": "fix",
+     "got": "error",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E13"
+     ],
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "kind": "inkMask@dpr2",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E13"
+     ],
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "kind": "inkMask@dpr2",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E13"
+     ],
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 1280,
+     "render": 0,
+     "kind": "inkMask@dpr2",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    },
+    {
+     "case": "e09-sub025",
+     "E": [
+      "E13"
+     ],
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 1280,
+     "render": 1,
+     "kind": "inkMask@dpr2",
+     "sTrue": 0.25,
+     "ref": 0,
+     "t": 0.5,
+     "value": 0.640625,
+     "err": 0.390625,
+     "expected": "keep",
+     "got": "fix",
+     "ok": false
+    }
+   ]
+  },
+  "E14": {},
+  "E15": {}
+ },
+ "models": {
+  "M1|chromium": {
+   "n": 144,
+   "ok": 144,
+   "failures": [],
+   "sample": {
+    "case": "e01-b01",
+    "engine": "chromium",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M1",
+    "what": "target padding vs Issue",
+    "value": 8,
+    "expected": 8,
+    "ok": true
+   }
+  },
+  "M9|chromium": {
+   "n": 256,
+   "ok": 124,
+   "failures": [
+    {
+     "case": "e07-xf-ok",
+     "engine": "chromium",
+     "dpr": 1,
+     "width": 320,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.770833,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ok",
+     "engine": "chromium",
+     "dpr": 1,
+     "width": 320,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.770833,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ng",
+     "engine": "chromium",
+     "dpr": 1,
+     "width": 320,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.770833,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ng",
+     "engine": "chromium",
+     "dpr": 1,
+     "width": 320,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.770833,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ok",
+     "engine": "chromium",
+     "dpr": 1,
+     "width": 1280,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.770833,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ok",
+     "engine": "chromium",
+     "dpr": 1,
+     "width": 1280,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.770833,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ng",
+     "engine": "chromium",
+     "dpr": 1,
+     "width": 1280,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.770833,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ng",
+     "engine": "chromium",
+     "dpr": 1,
+     "width": 1280,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.770833,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e01-b01",
+     "engine": "chromium",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.6875,
+     "expected": "<= 0.5",
+     "ok": false
+    },
+    {
+     "case": "e01-b01",
+     "engine": "chromium",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.6875,
+     "expected": "<= 0.5",
+     "ok": false
+    },
+    {
+     "case": "e01-b02",
+     "engine": "chromium",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.6875,
+     "expected": "<= 0.5",
+     "ok": false
+    },
+    {
+     "case": "e01-b02",
+     "engine": "chromium",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.6875,
+     "expected": "<= 0.5",
+     "ok": false
+    }
+   ],
+   "sample": {
+    "case": "e01-b01",
+    "engine": "chromium",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M9",
+    "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+    "value": 0.53125,
+    "expected": "<= 1",
+    "ok": true
+   }
+  },
+  "M2|chromium": {
+   "n": 16,
+   "ok": 16,
+   "failures": [],
+   "sample": {
+    "case": "e06-b07",
+    "engine": "chromium",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M2",
+    "what": "padding for the ink centre (getBBox)",
+    "value": 10.000000000000004,
+    "expected": 10,
+    "ok": true
+   }
+  },
+  "M5|chromium": {
+   "n": 48,
+   "ok": 48,
+   "failures": [],
+   "sample": {
+    "case": "m5-gap12_25",
+    "engine": "chromium",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M5",
+    "what": "distance (DOM)",
+    "value": 9.556700712897289,
+    "expected": 9.556700712897289,
+    "ok": true
+   }
+  },
+  "M7|chromium": {
+   "n": 24,
+   "ok": 24,
+   "failures": [],
+   "sample": {
+    "case": "m7-b10",
+    "engine": "chromium",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M7",
+    "what": "used radii",
+    "value": [
+     24,
+     0.019202,
+     0.019202,
+     24
+    ],
+    "expected": [
+     24,
+     0.019202,
+     0.019202,
+     24
+    ],
+    "ok": true
+   }
+  },
+  "M1|firefox": {
+   "n": 144,
+   "ok": 144,
+   "failures": [],
+   "sample": {
+    "case": "e01-b01",
+    "engine": "firefox",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M1",
+    "what": "target padding vs Issue",
+    "value": 8,
+    "expected": 8,
+    "ok": true
+   }
+  },
+  "M9|firefox": {
+   "n": 256,
+   "ok": 240,
+   "failures": [
+    {
+     "case": "e07-xf-ok",
+     "engine": "firefox",
+     "dpr": 1,
+     "width": 320,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.848214,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ok",
+     "engine": "firefox",
+     "dpr": 1,
+     "width": 320,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.848214,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ng",
+     "engine": "firefox",
+     "dpr": 1,
+     "width": 320,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.848214,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ng",
+     "engine": "firefox",
+     "dpr": 1,
+     "width": 320,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.848214,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ok",
+     "engine": "firefox",
+     "dpr": 1,
+     "width": 1280,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.848214,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ok",
+     "engine": "firefox",
+     "dpr": 1,
+     "width": 1280,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.848214,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ng",
+     "engine": "firefox",
+     "dpr": 1,
+     "width": 1280,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.848214,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ng",
+     "engine": "firefox",
+     "dpr": 1,
+     "width": 1280,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.848214,
+     "expected": "<= 0.666667",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ok",
+     "engine": "firefox",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.577381,
+     "expected": "<= 0.333333",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ok",
+     "engine": "firefox",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.577381,
+     "expected": "<= 0.333333",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ng",
+     "engine": "firefox",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.577381,
+     "expected": "<= 0.333333",
+     "ok": false
+    },
+    {
+     "case": "e07-xf-ng",
+     "engine": "firefox",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.577381,
+     "expected": "<= 0.333333",
+     "ok": false
+    }
+   ],
+   "sample": {
+    "case": "e01-b01",
+    "engine": "firefox",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M9",
+    "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+    "value": 0.446429,
+    "expected": "<= 1",
+    "ok": true
+   }
+  },
+  "M2|firefox": {
+   "n": 16,
+   "ok": 16,
+   "failures": [],
+   "sample": {
+    "case": "e06-b07",
+    "engine": "firefox",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M2",
+    "what": "padding for the ink centre (getBBox)",
+    "value": 10.000000000000004,
+    "expected": 10,
+    "ok": true
+   }
+  },
+  "M5|firefox": {
+   "n": 48,
+   "ok": 48,
+   "failures": [],
+   "sample": {
+    "case": "m5-gap12_25",
+    "engine": "firefox",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M5",
+    "what": "distance (DOM)",
+    "value": 9.556700712897289,
+    "expected": 9.556700712897289,
+    "ok": true
+   }
+  },
+  "M7|firefox": {
+   "n": 24,
+   "ok": 24,
+   "failures": [],
+   "sample": {
+    "case": "m7-b10",
+    "engine": "firefox",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M7",
+    "what": "used radii",
+    "value": [
+     24,
+     0.019202,
+     0.019202,
+     24
+    ],
+    "expected": [
+     24,
+     0.019202,
+     0.019202,
+     24
+    ],
+    "ok": true
+   }
+  },
+  "M1|webkit": {
+   "n": 144,
+   "ok": 144,
+   "failures": [],
+   "sample": {
+    "case": "e01-b01",
+    "engine": "webkit",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M1",
+    "what": "target padding vs Issue",
+    "value": 8,
+    "expected": 8,
+    "ok": true
+   }
+  },
+  "M9|webkit": {
+   "n": 255,
+   "ok": 132,
+   "failures": [
+    {
+     "case": "e01-b01",
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.613839,
+     "expected": "<= 0.5",
+     "ok": false
+    },
+    {
+     "case": "e01-b01",
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.613839,
+     "expected": "<= 0.5",
+     "ok": false
+    },
+    {
+     "case": "e01-b02",
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.613839,
+     "expected": "<= 0.5",
+     "ok": false
+    },
+    {
+     "case": "e01-b02",
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.613839,
+     "expected": "<= 0.5",
+     "ok": false
+    },
+    {
+     "case": "e01-b03",
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.613839,
+     "expected": "<= 0.5",
+     "ok": false
+    },
+    {
+     "case": "e01-b03",
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.613839,
+     "expected": "<= 0.5",
+     "ok": false
+    },
+    {
+     "case": "e01-b04",
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.613839,
+     "expected": "<= 0.5",
+     "ok": false
+    },
+    {
+     "case": "e01-b04",
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.613839,
+     "expected": "<= 0.5",
+     "ok": false
+    },
+    {
+     "case": "e01-b05",
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.613839,
+     "expected": "<= 0.5",
+     "ok": false
+    },
+    {
+     "case": "e01-b05",
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.613839,
+     "expected": "<= 0.5",
+     "ok": false
+    },
+    {
+     "case": "e01-b06",
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 0,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.613839,
+     "expected": "<= 0.5",
+     "ok": false
+    },
+    {
+     "case": "e01-b06",
+     "engine": "webkit",
+     "dpr": 2,
+     "width": 320,
+     "render": 1,
+     "M": "M9",
+     "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+     "value": 0.613839,
+     "expected": "<= 0.5",
+     "ok": false
+    }
+   ],
+   "sample": {
+    "case": "e01-b01",
+    "engine": "webkit",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M9",
+    "what": "Canvas actualBoundingBox vs DOM ink (top/bottom)",
+    "value": 0.227679,
+    "expected": "<= 1",
+    "ok": true
+   }
+  },
+  "M2|webkit": {
+   "n": 16,
+   "ok": 16,
+   "failures": [],
+   "sample": {
+    "case": "e06-b07",
+    "engine": "webkit",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M2",
+    "what": "padding for the ink centre (getBBox)",
+    "value": 10.000000000000004,
+    "expected": 10,
+    "ok": true
+   }
+  },
+  "M5|webkit": {
+   "n": 48,
+   "ok": 48,
+   "failures": [],
+   "sample": {
+    "case": "m5-gap12_25",
+    "engine": "webkit",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M5",
+    "what": "distance (DOM)",
+    "value": 9.556700712897289,
+    "expected": 9.556700712897289,
+    "ok": true
+   }
+  },
+  "M7|webkit": {
+   "n": 24,
+   "ok": 24,
+   "failures": [],
+   "sample": {
+    "case": "m7-b10",
+    "engine": "webkit",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M7",
+    "what": "used radii",
+    "value": [
+     24,
+     0.019202,
+     0.019202,
+     24
+    ],
+    "expected": [
+     24,
+     0.019202,
+     0.019202,
+     24
+    ],
+    "ok": true
+   }
+  },
+  "M10|chromium": {
+   "n": 8,
+   "ok": 8,
+   "failures": [],
+   "sample": {
+    "case": "m10-metrics",
+    "engine": "chromium",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M10",
+    "what": "content area ascent/descent (em) and the matching font pair; Delta (em, down positive)",
+    "value": {
+     "A": 1.16,
+     "D": 0.29,
+     "match": [
+      "hhea",
+      "win"
+     ],
+     "Ae": 0.88,
+     "De": 0.12,
+     "emBoxSource": "BASE ideo + 1em",
+     "delta": 0.055,
+     "deltaAt16px": 0.88
+    },
+    "expected": "one pair matches within 0.5 CSS px at 100px",
+    "ok": true
+   }
+  },
+  "M10|firefox": {
+   "n": 8,
+   "ok": 8,
+   "failures": [],
+   "sample": {
+    "case": "m10-metrics",
+    "engine": "firefox",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M10",
+    "what": "content area ascent/descent (em) and the matching font pair; Delta (em, down positive)",
+    "value": {
+     "A": 1.16,
+     "D": 0.29,
+     "match": [
+      "hhea",
+      "win"
+     ],
+     "Ae": 0.88,
+     "De": 0.12,
+     "emBoxSource": "BASE ideo + 1em",
+     "delta": 0.055,
+     "deltaAt16px": 0.88
+    },
+    "expected": "one pair matches within 0.5 CSS px at 100px",
+    "ok": true
+   }
+  },
+  "M10|webkit": {
+   "n": 8,
+   "ok": 8,
+   "failures": [],
+   "sample": {
+    "case": "m10-metrics",
+    "engine": "webkit",
+    "dpr": 1,
+    "width": 320,
+    "render": 0,
+    "M": "M10",
+    "what": "content area ascent/descent (em) and the matching font pair; Delta (em, down positive)",
+    "value": {
+     "A": 1.16,
+     "D": 0.29,
+     "match": [
+      "hhea",
+      "win"
+     ],
+     "Ae": 0.88,
+     "De": 0.12,
+     "emBoxSource": "BASE ideo + 1em",
+     "delta": 0.055,
+     "deltaAt16px": 0.88
+    },
+    "expected": "one pair matches within 0.5 CSS px at 100px",
+    "ok": true
+   }
+  }
+ }
+}

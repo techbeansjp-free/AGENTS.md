@@ -1,3 +1,4 @@
+<!-- evidence-summary: 合意の版の書き方の測定：不合格（規則1。調査の前の無償の約束の目印が1件）。ownerの決定で、得たい結果は達成と判断してSkillの変更を取り込んだ -->
 # 合意の版の書き方の測定（#1846）：結果
 
 開発時の検証資料であり、配布対象に含めない。設定と手順は[config/README.md](config/README.md)、判定の規則は[config/decision-criteria.md](config/decision-criteria.md)。

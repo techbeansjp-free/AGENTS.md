@@ -1,3 +1,4 @@
+<!-- evidence-summary: Skill本文の改善案2つ（`asc`・`estimate-and-scope`）が採用の候補の水準を満たし、ownerが採用した（[PR #1819](https://github.com/techbeansjp-free/AGENTS.md/pull/1819)でmerge、[v0.5.110](https://github.com/techbeansjp-free/AGENTS.md/releases/tag/v0.5.110)から配布） -->
 # Skill本文の改善案の測定（#1817）
 
 開発時の検証資料であり、配布対象に含めない。記載のcommit・版に対する記録で、現行仕様の正本ではない。通常のASC実行時に読み込ませない。

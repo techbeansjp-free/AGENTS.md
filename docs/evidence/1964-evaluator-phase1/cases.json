@@ -1,0 +1,582 @@
+{
+ "schema": "asc-1964-phase1-cases/v1",
+ "note": "make-fixtures.mjsが作る。計測の前にcommitで固定する（plan.md）。sは「アイコンの中心−左の弧の中心」（局所のCSS px、右が正）",
+ "tolerances": {
+  "domCssPx": 0.5,
+  "maskDevicePx": 1,
+  "formula": 0.000001
+ },
+ "required": {
+  "font": "Noto Sans CJK JP"
+ },
+ "runs": {
+  "engines": [
+   "chromium",
+   "firefox",
+   "webkit"
+  ],
+  "dprs": [
+   1,
+   2
+  ],
+  "widths": [
+   320,
+   1280
+  ],
+  "renders": 2,
+  "height": 400
+ },
+ "cases": [
+  {
+   "id": "e01-b01",
+   "E": [
+    "E01"
+   ],
+   "B": "B01",
+   "H": 32,
+   "I": 16,
+   "border": 0,
+   "s": 0,
+   "target": "box",
+   "m1": {
+    "issueTarget": 8,
+    "base": 16
+   }
+  },
+  {
+   "id": "e01-b02",
+   "E": [
+    "E01"
+   ],
+   "B": "B02",
+   "H": 40,
+   "I": 20,
+   "border": 0,
+   "s": 0,
+   "target": "box",
+   "m1": {
+    "issueTarget": 10,
+    "base": 20
+   }
+  },
+  {
+   "id": "e01-b03",
+   "E": [
+    "E01"
+   ],
+   "B": "B03",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "target": "box",
+   "m1": {
+    "issueTarget": 12,
+    "base": 20
+   }
+  },
+  {
+   "id": "e01-b04",
+   "E": [
+    "E01"
+   ],
+   "B": "B04",
+   "H": 56,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "target": "box",
+   "m1": {
+    "issueTarget": 16,
+    "base": 16
+   }
+  },
+  {
+   "id": "e01-b05",
+   "E": [
+    "E01"
+   ],
+   "B": "B05",
+   "H": 64,
+   "I": 32,
+   "border": 0,
+   "s": 0,
+   "target": "box",
+   "m1": {
+    "issueTarget": 16,
+    "base": 24
+   }
+  },
+  {
+   "id": "e01-b06",
+   "E": [
+    "E01"
+   ],
+   "B": "B06",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "target": "box",
+   "m1": {
+    "issueTarget": 12,
+    "base": 8
+   }
+  },
+  {
+   "id": "base-b01",
+   "E": [
+    "E04"
+   ],
+   "B": "B01",
+   "H": 32,
+   "I": 16,
+   "border": 0,
+   "s": 8,
+   "target": "box",
+   "m1": {
+    "issueTarget": 8,
+    "base": 16,
+    "issueCorrection": -8
+   }
+  },
+  {
+   "id": "base-b02",
+   "E": [
+    "E04"
+   ],
+   "B": "B02",
+   "H": 40,
+   "I": 20,
+   "border": 0,
+   "s": 10,
+   "target": "box",
+   "m1": {
+    "issueTarget": 10,
+    "base": 20,
+    "issueCorrection": -10
+   }
+  },
+  {
+   "id": "base-b03",
+   "E": [
+    "E04"
+   ],
+   "B": "B03",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 8,
+   "target": "box",
+   "m1": {
+    "issueTarget": 12,
+    "base": 20,
+    "issueCorrection": -8
+   }
+  },
+  {
+   "id": "base-b04",
+   "E": [
+    "E01"
+   ],
+   "B": "B04",
+   "H": 56,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "target": "box",
+   "m1": {
+    "issueTarget": 16,
+    "base": 16,
+    "issueCorrection": 0
+   }
+  },
+  {
+   "id": "base-b05",
+   "E": [
+    "E04"
+   ],
+   "B": "B05",
+   "H": 64,
+   "I": 32,
+   "border": 0,
+   "s": 8,
+   "target": "box",
+   "m1": {
+    "issueTarget": 16,
+    "base": 24,
+    "issueCorrection": -8
+   }
+  },
+  {
+   "id": "base-b06",
+   "E": [
+    "E03"
+   ],
+   "B": "B06",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": -4,
+   "target": "box",
+   "m1": {
+    "issueTarget": 12,
+    "base": 8,
+    "issueCorrection": 4
+   }
+  },
+  {
+   "id": "e02-plus1",
+   "E": [
+    "E02"
+   ],
+   "B": "B03",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 1,
+   "target": "box"
+  },
+  {
+   "id": "e05-minus10",
+   "E": [
+    "E05"
+   ],
+   "B": "B02",
+   "H": 40,
+   "I": 20,
+   "border": 0,
+   "s": -10,
+   "target": "box"
+  },
+  {
+   "id": "e06-b07",
+   "E": [
+    "E06"
+   ],
+   "B": "B07",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "sInk": 2,
+   "ink": [
+    6,
+    22
+   ],
+   "target": "ink",
+   "m2": {
+    "P": 10
+   }
+  },
+  {
+   "id": "e06-b08",
+   "E": [
+    "E06"
+   ],
+   "B": "B08",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "sInk": -4,
+   "ink": [
+    2,
+    14
+   ],
+   "target": "ink",
+   "m2": {
+    "P": 16
+   }
+  },
+  {
+   "id": "e07-border-ok",
+   "E": [
+    "E07"
+   ],
+   "B": "B09",
+   "H": 48,
+   "I": 24,
+   "border": 2,
+   "s": 0,
+   "target": "box"
+  },
+  {
+   "id": "e07-border-ng",
+   "E": [
+    "E07"
+   ],
+   "B": "B09",
+   "H": 48,
+   "I": 24,
+   "border": 2,
+   "s": 2,
+   "target": "box"
+  },
+  {
+   "id": "e07-xf-ok",
+   "E": [
+    "E07"
+   ],
+   "B": "B09",
+   "H": 48,
+   "I": 24,
+   "border": 2,
+   "s": 0,
+   "scale": 1.5,
+   "target": "box"
+  },
+  {
+   "id": "e07-xf-ng",
+   "E": [
+    "E07"
+   ],
+   "B": "B09",
+   "H": 48,
+   "I": 24,
+   "border": 2,
+   "s": 2,
+   "scale": 1.5,
+   "target": "box"
+  },
+  {
+   "id": "e08-face-error",
+   "E": [
+    "E08"
+   ],
+   "B": "B19",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "target": "box",
+   "expect": "invalid-font"
+  },
+  {
+   "id": "e08-local-missing",
+   "E": [
+    "E08"
+   ],
+   "B": "B19",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "target": "box",
+   "expect": "invalid-font"
+  },
+  {
+   "id": "e09-sub025",
+   "E": [
+    "E09"
+   ],
+   "B": "B03",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0.25,
+   "target": "box"
+  },
+  {
+   "id": "e09-sub0",
+   "E": [
+    "E09"
+   ],
+   "B": "B03",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "target": "box"
+  },
+  {
+   "id": "e10-intended",
+   "E": [
+    "E10"
+   ],
+   "B": "B16",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 8,
+   "intendedOffset": 8,
+   "target": "box"
+  },
+  {
+   "id": "e10-deviated",
+   "E": [
+    "E10"
+   ],
+   "B": "B16",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 12,
+   "intendedOffset": 8,
+   "target": "box"
+  },
+  {
+   "id": "e12-no-pill",
+   "E": [
+    "E12"
+   ],
+   "B": null,
+   "s": null,
+   "target": "box",
+   "expect": "error"
+  },
+  {
+   "id": "e12-script-error",
+   "E": [
+    "E12"
+   ],
+   "B": "B03",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "target": "box",
+   "expect": "error"
+  },
+  {
+   "id": "e14-dark",
+   "E": [
+    "E14"
+   ],
+   "B": "B03",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "target": "box"
+  },
+  {
+   "id": "e14-gradient",
+   "E": [
+    "E14"
+   ],
+   "B": "B01",
+   "H": 32,
+   "I": 16,
+   "border": 0,
+   "s": 8,
+   "target": "box"
+  },
+  {
+   "id": "e14-lowcontrast",
+   "E": [
+    "E14"
+   ],
+   "B": "B03",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "target": "box"
+  },
+  {
+   "id": "e14-invisible",
+   "E": [
+    "E14"
+   ],
+   "B": "B03",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "target": "box",
+   "expect": "mask-error"
+  },
+  {
+   "id": "m5-gap12_25",
+   "E": [],
+   "M": "M5",
+   "H": 40,
+   "border": 0,
+   "s": null,
+   "m5": {
+    "d": 8,
+    "gap": 12.25,
+    "tm": 7,
+    "dist": 9.556700712897289,
+    "rectOk": true,
+    "ok": true
+   }
+  },
+  {
+   "id": "m5-gap8_25",
+   "E": [],
+   "M": "M5",
+   "H": 40,
+   "border": 0,
+   "s": null,
+   "m5": {
+    "d": 8,
+    "gap": 8.25,
+    "tm": 7,
+    "dist": 6.322920633410069,
+    "rectOk": true,
+    "ok": false
+   }
+  },
+  {
+   "id": "m7-b10",
+   "E": [],
+   "M": "M7",
+   "B": "B10",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "target": "box",
+   "m7": {
+    "W": 200,
+    "spec": [
+     9999,
+     8,
+     8,
+     9999
+    ],
+    "used": [
+     24,
+     0.019201920192019203,
+     0.019201920192019203,
+     24
+    ]
+   }
+  },
+  {
+   "id": "m9-shift0",
+   "E": [],
+   "M": "M9",
+   "B": "B03",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "target": "box"
+  },
+  {
+   "id": "m9-shift2",
+   "E": [],
+   "M": "M9",
+   "B": "B03",
+   "H": 48,
+   "I": 24,
+   "border": 0,
+   "s": 0,
+   "target": "box",
+   "m9": {
+    "pair": "m9-shift0",
+    "dy": 2
+   }
+  },
+  {
+   "id": "m10-metrics",
+   "E": [],
+   "M": "M10",
+   "s": null,
+   "expect": "metrics"
+  }
+ ]
+}

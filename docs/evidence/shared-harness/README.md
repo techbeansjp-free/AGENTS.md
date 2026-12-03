@@ -1,3 +1,4 @@
+<!-- evidence-summary: 評価記録ではなく、共通の測定の仕組み -->
 # 共通の測定の仕組み（shared harness）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。
@@ -54,6 +55,18 @@ node --test docs/evidence/shared-harness/test/harness.test.mjs
 ```
 
 試験用の設定（`test/config/`：#1820の段階2の計画をこの形にしたもの。有料の実行には使わない）と、#1823の設定を使う。#1820の段階2の試験を移したものに、設定の解決、仮の値の拒否、merge場面の目印と採点、条件ごとのreference、#1823の規則、生のtraceを公開しない`collect`と作り直しの照合の試験を加えた。`test/config/results/probe-approval.json`がcommitされていないと、承認の試験は失敗する。
+
+## 評価・調査の基点の固定（#2003のK3）
+
+評価・調査の記録の冒頭に書く基点は、手で集めず[`baseline-pin.mjs`](baseline-pin.mjs)で集める（読取りのみ、モデル呼出しなし。assetの取得はGitHubの`download_count`を増やす）。
+
+```sh
+node docs/evidence/shared-harness/baseline-pin.mjs (--issue <N>[,<N>…] | --pr <N>)… [--host claude --host codex] [--markdown]
+```
+
+出すもの：`origin/main`の完全SHA（GitHubの`main`と一致しなければ失敗。先にfetchする）と作業のHEAD、最新release（`--release <tag>`で指定可）のtagのcommit、tarballのsha256（SHA256SUMSの行・GitHubが示すassetのdigest・byte数と照合し、`source-commit.txt`がtagのcommitと、tarballの`package/package.json`の`version`がtagと一致すること）、Hostの`--version`（既定`claude`）とNode・Git、指定したIssue・PRの状態（`--issue`か`--pr`を1件以上必須。無ければ引数の誤りで終了code 1）。既定はJSON（`asc-baseline-pin/v1`）、`--markdown`で記録に貼る表を出す。1項目でも読めない・照合が合わなければ、全項目と失敗の理由を出して終了code 2にする（空欄を成功にしない）。存在しない番号や、PRを`--issue`で渡した場合も失敗にする。
+
+固定の記録（`fixation.mjs`の`HARNESS_MODULES`）の対象ではなく、変えても測定中の固定は崩れない。試験は`npm test`とCIで走るよう`test/test_baseline_pin.mjs`に置いた（偽の`gh`・Host CLIと実Git）。
 
 ## 大きさ（2026-11-28）
 

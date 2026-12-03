@@ -1,3 +1,4 @@
+<!-- evidence-summary: 利用者が作ったworktreeでの固有ルールの読込み：`below-levels`（`start`の実行0/12） -->
 # 利用者が作ったworktreeでの固有ルールの読込み（#1866）：結果
 
 開発時の検証資料であり、配布対象に含めない。設定と手順は[config/README.md](config/README.md)、判定の規則は#1844の[decision-criteria.md](../1844-rule-read-bash/config/decision-criteria.md)（ownerの決定で変えずに使う）。

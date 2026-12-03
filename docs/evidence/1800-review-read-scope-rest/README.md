@@ -1,3 +1,4 @@
+<!-- evidence-summary: Codex・Claude Codeの両経路で、Reviewerの読取りを対象worktreeに限った -->
 # #1800 独立レビューのReviewerの読取り範囲を、主要checkout内とCodex経路でも対象worktreeに限る
 
 ## 結論

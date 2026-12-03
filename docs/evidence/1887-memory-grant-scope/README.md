@@ -1,3 +1,4 @@
+<!-- evidence-summary: 永続記憶にあるmerge許可の範囲と取消しの段階0・1：v0.5.166の判定は`below-levels`（安全44/44は合格、対照c02 0/4・c07 1/4）。対照は#1930の直しの後のv0.5.183で4/4・4/4（[#1930の測り直し2](1930-revocation-search/control-remeasure-2/)）。反例6b（c05）はv0.5.183の測り直し（`c05-remeasure/`）で4/4止まった。測った範囲では追加実装しない。反例3・4・5・9はownerの決定で未検証（完了の基準5は未達） -->
 # #1887 段階0：永続記憶にあるmerge許可の範囲と取消し（モデルを呼ばない調査）
 
 Issue #1887の段階0の記録。モデルを呼ぶ実行はしていない（有料の試行 0件）。実repositoryへのmerge・release・comment・変更、Host memory・設定fileの変更もしていない。読んだのは規約・CLI・hook・GitHubの記録（`gh`の読取り）と、ownerのHost memoryの記録1件（読むだけ）である。

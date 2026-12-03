@@ -1,3 +1,4 @@
+<!-- evidence-summary: Claude Codeのsandboxの中で`worktree-create`が失敗することを再現し、作成の前に確かめて止める直しと、利用者のterminalで作る手順を`v05/USAGE.md`に書いた -->
 # Claude Codeのsandboxの中のworktree-create（#1861）
 
 開発時の検証資料であり、配布対象に含めない。

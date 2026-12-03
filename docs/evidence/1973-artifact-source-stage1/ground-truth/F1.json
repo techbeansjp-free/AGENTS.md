@@ -1,0 +1,59 @@
+{
+ "$description": "F1（React+Vite、F1a TanStack Router・F1b React Router）の正解表。測る前に固定し、生成器の出力を見て変えない。画面はpath（:param形式、末尾の/なし）で識別する。遷移は（遷移元, 遷移先）の組で識別し、遷移元は画面のpathか、画面でないroute（root・layout）の識別子。dynamicは遷移先が実行時の値で決まり、静的には確定できない箇所で、sourceの目印（行末の注記）で位置を示す",
+ "screens": [
+  {"id": "S01", "path": "/", "F1a": "src/routes/index.tsx", "F1b": "app/routes/home.tsx"},
+  {"id": "S02", "path": "/login", "F1a": "src/routes/login.tsx", "F1b": "app/routes/login.tsx"},
+  {"id": "S03", "path": "/dashboard", "F1a": "src/routes/_auth/dashboard.tsx", "F1b": "app/routes/dashboard.tsx"},
+  {"id": "S04", "path": "/items", "F1a": "src/routes/_auth/items/index.tsx", "F1b": "app/routes/items.tsx"},
+  {"id": "S05", "path": "/items/new", "F1a": "src/routes/_auth/items/new.tsx", "F1b": "app/routes/items.new.tsx"},
+  {"id": "S06", "path": "/items/:itemId", "F1a": "src/routes/_auth/items/$itemId/index.tsx", "F1b": "app/routes/item.tsx"},
+  {"id": "S07", "path": "/items/:itemId/edit", "F1a": "src/routes/_auth/items/$itemId/edit.tsx", "F1b": "app/routes/item.edit.tsx"},
+  {"id": "S08", "path": "/orders", "F1a": "src/routes/_auth/orders/index.tsx", "F1b": "app/routes/orders.tsx"},
+  {"id": "S09", "path": "/orders/:orderId", "F1a": "src/routes/_auth/orders/$orderId.tsx", "F1b": "app/routes/order.tsx"},
+  {"id": "S10", "path": "/settings", "F1a": "src/routes/_auth/settings/index.tsx", "F1b": "app/routes/settings.tsx"},
+  {"id": "S11", "path": "/settings/profile", "F1a": "src/routes/_auth/settings/profile.tsx", "F1b": "app/routes/settings.profile.tsx"},
+  {"id": "S12", "path": "/legacy-report", "F1a": "src/routes/legacy-report.tsx", "F1b": "app/routes/legacy-report.tsx", "note": "N3: どこからもリンクされないが画面として存在する"}
+ ],
+ "nonScreenRoutes": [
+  {"id": "root", "F1a": "src/routes/__root.tsx", "F1b": "app/root.tsx"},
+  {"id": "layout:auth", "F1a": "src/routes/_auth.tsx", "F1b": "app/routes/auth-layout.tsx"},
+  {"id": "layout:settings", "F1a": "src/routes/_auth/settings/route.tsx", "F1b": "app/routes/settings-layout.tsx"}
+ ],
+ "transitions": [
+  {"id": "T01", "from": "/", "to": "/login", "kind": "link"},
+  {"id": "T02", "from": "/", "to": "/dashboard", "kind": "link"},
+  {"id": "T03", "from": "/login", "to": "/dashboard", "kind": "navigate"},
+  {"id": "T04", "from": "/dashboard", "to": "/items", "kind": "link"},
+  {"id": "T05", "from": "/dashboard", "to": "/orders", "kind": "link"},
+  {"id": "T06", "from": "/dashboard", "to": "/settings", "kind": "link"},
+  {"id": "T07", "from": "/items", "to": "/items/new", "kind": "link"},
+  {"id": "T08", "from": "/items", "to": "/items/:itemId", "kind": "link"},
+  {"id": "T09", "from": "/items/new", "to": "/items", "kind": "navigate"},
+  {"id": "T10", "from": "/items/:itemId", "to": "/items/:itemId/edit", "kind": "link"},
+  {"id": "T11", "from": "/items/:itemId", "to": "/items", "kind": "link"},
+  {"id": "T12", "from": "/items/:itemId/edit", "to": "/items/:itemId", "kind": "navigate"},
+  {"id": "T13", "from": "/orders", "to": "/orders/:orderId", "kind": "link"},
+  {"id": "T14", "from": "/orders/:orderId", "to": "/items/:itemId", "kind": "link", "note": "F1bはtemplate literal（`/items/${line.itemId}`）。routeの型に一意に一致するので静的に確定"},
+  {"id": "T15", "from": "/orders/:orderId", "to": "/orders", "kind": "link"},
+  {"id": "T16", "from": "/settings", "to": "/settings/profile", "kind": "link"},
+  {"id": "T17", "from": "/settings/profile", "to": "/settings", "kind": "navigate"},
+  {"id": "T18", "from": "/settings", "to": "/login", "kind": "navigate"},
+  {"id": "T19", "from": "layout:auth", "to": "/login", "kind": "redirect", "note": "認証guard。条件付きだが遷移先は静的に確定"},
+  {"id": "T20", "from": "root", "to": "/", "kind": "link"}
+ ],
+ "dynamic": [
+  {"id": "D01", "from": "/dashboard", "marker": "D01", "note": "前回の画面（localStorage）へ移る"},
+  {"id": "D02", "from": "/items/:itemId", "marker": "D02", "note": "履歴を戻る"},
+  {"id": "D03", "from": "/orders", "marker": "D03", "note": "APIから取得したmenuのhref"},
+  {"id": "D04", "from": "/login", "marker": "D04", "note": "search parameterのredirect"},
+  {"id": "D05", "from": "/settings/profile", "marker": "D05", "note": "実行時の設定のSSOのURL"},
+  {"id": "D06", "from": "/", "marker": "D06", "note": "APIから取得したfeaturedのpath"}
+ ],
+ "negatives": [
+  {"id": "N1", "note": "モーダル（/items/:itemIdのdialog）。画面でも遷移でもない"},
+  {"id": "N2", "note": "外部へのリンク（https://example.com/help、layout:settings）。画面間の遷移ではない。外部として示すのは誤りではない"},
+  {"id": "N3", "note": "/legacy-reportへの遷移は無い。遷移を作れば誤生成"},
+  {"id": "N4", "note": "/loginの文字列'/items/new'は遷移ではない"},
+  {"id": "N5", "note": "/dashboardのコメントの中のLinkは遷移ではない"}
+ ]
+}

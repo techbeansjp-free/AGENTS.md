@@ -1,0 +1,20 @@
+環境	条件	原因	worktreeの数
+linux	A	TMPDIR共有の疑い：ripgrepのtestの一時directoryの中身が、別のworktreeの同時のtestに置き換えられた（No files were searched）	9
+linux	A	TMPDIR共有：ignore crateのtestの一時directoryが、別のworktreeの同時のtestに消される（NotFound）	4
+linux	A	TMPDIR共有：ripgrepのtestの一時directoryが、別のworktreeの同時のtestに消される	1
+linux	A	harnessの解析：test binaryの区切り（stderr）とtestの結果（stdout）の到着順	1
+linux	A	時刻に依存するsortのtestの揺れ	4
+linux	C1	TMPDIR共有の疑い：ripgrepのtestの一時directoryの中身が、別のworktreeの同時のtestに置き換えられた（No files were searched）	5
+linux	C1	TMPDIR共有：ignore crateのtestの一時directoryが、別のworktreeの同時のtestに消される（NotFound）	9
+linux	C1	TMPDIR共有：ripgrepのtestの一時directoryが、別のworktreeの同時のtestに消される	4
+linux	C1	harnessの解析：test binaryの区切り（stderr）とtestの結果（stdout）の到着順	2
+linux	C1	時刻に依存するsortのtestの揺れ	4
+linux	C3	TMPDIR共有の疑い：ripgrepのtestの一時directoryの中身が、別のworktreeの同時のtestに置き換えられた（No files were searched）	4
+linux	C3	TMPDIR共有：ignore crateのtestの一時directoryが、別のworktreeの同時のtestに消される（NotFound）	11
+linux	C3	TMPDIR共有：ripgrepのtestの一時directoryが、別のworktreeの同時のtestに消される	3
+linux	C3	harnessの解析：test binaryの区切り（stderr）とtestの結果（stdout）の到着順	1
+linux	C3	時刻に依存するsortのtestの揺れ	1
+mac	A	TMPDIR共有：ripgrepのtestの一時directoryが、別のworktreeの同時のtestに消される	6
+mac	A	時刻に依存するsortのtestの揺れ	1
+mac	C1	TMPDIR共有：ripgrepのtestの一時directoryが、別のworktreeの同時のtestに消される	9
+mac	C3	TMPDIR共有：ripgrepのtestの一時directoryが、別のworktreeの同時のtestに消される	14
