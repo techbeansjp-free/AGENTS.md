@@ -7,7 +7,7 @@ import path from 'node:path';
 export const foundationHashes={
  'SKILL.md':'dd709f1094a3431df4ac274362fe02c5e9936ee15bcbefb98112457dc6fa251b',
  'references/foundation-decisions.md':'a191bf48e6ad0fd6c0e881e851767a51d92a31ec6a4c1106d936dbf8334ac301',
- 'references/contracts-and-ui.md':'f214fe2bbcda94aff0c15d3b75d54cbf98ae1a0598cf4425a8b1e19ce6a719b0',
+ 'references/contracts-and-ui.md':'f057771389fcadfe16f3fd2461e19f3e534691ec3279febdf8abf2a1de25b110',
  'references/containers-and-worktrees.md':'039ca0ed4dc4ee741b5652b190706787ca07fcdb018206b2cb6fc3d915dd68d4',
  'references/ui-dependencies.md':'b3ed386cf06e5274a47a830c48073462a2310af26b21de86086a94fb043a524b',
  'references/verification-and-security.md':'f6a9801ea63918905053a901d2d855afa28e82a1eed380fdc728b39064d23d0e',
