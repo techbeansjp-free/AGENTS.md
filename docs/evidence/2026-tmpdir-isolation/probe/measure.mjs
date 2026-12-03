@@ -2,9 +2,10 @@
 // #2026：ASCのworktree-createで作った複数のworktreeで、同じtestを同時に走らせ、
 // TMPDIRを共有する条件（shared）とworktreeごとに分ける条件（isolated）の偽の失敗を、同じ回で交互に測る。
 // Agent・有料のmodelは使わない。retry・skipはしない（測れなかった実行は失敗として数える）。
-//   node measure.mjs prep    --config config.json --base <dir>   参照（worktreeごとに単独・専用のTMPDIRで1回。buildを含む）
-//   node measure.mjs run     --config config.json --base <dir>   測定（configとこのscriptがcommit済みであることを確かめる）
-//   node measure.mjs summary --config config.json                集計と判定（results/summary.json）
+//   node measure.mjs prep    --config config.json --base <dir> [--results-dir <dir>]   参照（worktreeごとに単独・専用のTMPDIRで1回。buildを含む）
+//   node measure.mjs run     --config config.json --base <dir> [--results-dir <dir>]   測定（configとこのscriptがcommit済みであることを確かめる）
+//   node measure.mjs summary --config config.json [--results-dir <dir>]                集計と判定（<results-dir>/summary.json）
+// --results-dirの既定はconfigの隣のresults/（公開した記録）。再現の測定では、空の別のdirectoryを指定する。
 // <dir>には rust-mac/（toolchain）、cargo-home/、src/ripgrep/（.worktrees/の下にworktree-createの作業先）を置く。
 // 生のlogは<dir>/logs/に置き、repositoryへ写さない。
 import fs from "node:fs";
@@ -20,7 +21,7 @@ const opt = (k) => {
 const configPath = path.resolve(opt("config") ?? "");
 const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
 const evidenceDir = path.dirname(configPath);
-const resultsDir = path.join(evidenceDir, "results");
+const resultsDir = path.resolve(opt("results-dir") ?? path.join(evidenceDir, "results"));
 const base = opt("base") && path.resolve(opt("base"));
 const appendJsonl = (f, o) =>
   fs.appendFileSync(path.join(resultsDir, f), JSON.stringify(o) + "\n");
@@ -87,21 +88,34 @@ function runOne(cwd, tmpdir, logFile) {
   return new Promise((resolve) => {
     const start = Date.now();
     const [bin, ...args] = config.target.command;
-    const child = spawn(bin, args, { cwd, env: env(tmpdir), stdio: ["ignore", "pipe", "pipe"] });
+    // 新しいprocess groupで起動し、時間切れではgroup全体（cargoが起動したtest binaryを含む）を止める
+    const child = spawn(bin, args, { cwd, env: env(tmpdir), stdio: ["ignore", "pipe", "pipe"], detached: true });
     const chunks = [];
-    child.stdout.on("data", (d) => chunks.push(d));
-    child.stderr.on("data", (d) => chunks.push(d));
+    child.stdout?.on("data", (d) => chunks.push(d));
+    child.stderr?.on("data", (d) => chunks.push(d));
     let timedOut = false;
+    let settled = false;
+    // 結果は一度だけ確定する（close・起動の失敗・時間切れのうち最初のもの）
+    const finish = (code, signal, spawnError = null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const text = Buffer.concat(chunks).toString("utf8") + (spawnError ? `\n[measure.mjs] spawn error: ${spawnError}\n` : "");
+      fs.writeFileSync(logFile, text);
+      resolve({ code, signal, timedOut, spawnError, ms: Date.now() - start, text });
+    };
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+      // pipeを持つ子が残ってもcloseを待たない
+      finish(null, "SIGKILL");
     }, config.timeoutMs);
-    child.on("close", (code, signal) => {
-      clearTimeout(timer);
-      const text = Buffer.concat(chunks).toString("utf8");
-      fs.writeFileSync(logFile, text);
-      resolve({ code, signal, timedOut, ms: Date.now() - start, text });
-    });
+    child.on("error", (e) => finish(null, null, String(e?.message ?? e)));
+    child.on("close", (code, signal) => finish(code, signal));
   });
 }
 
@@ -125,12 +139,13 @@ const TMPDIR_SIGNATURES = new Set(["cwd-removed", "not-found", "no-files-searche
 
 function classify(r, ref, tmpdir) {
   const o = outcome(r.text, r.code);
-  const match = !r.timedOut && o.code === ref.code && JSON.stringify(o.tests) === JSON.stringify(ref.tests);
+  const match = !r.timedOut && !r.spawnError && o.code === ref.code && JSON.stringify(o.tests) === JSON.stringify(ref.tests);
   const failed = o.tests.filter((t) => t.endsWith("\tFAILED")).map((t) => t.split("\t")[0]);
   const signatures = SIGNATURES.filter(([, re]) => re.test(r.text)).map(([k]) => k);
   let cause = null;
   if (!match) {
     if (r.timedOut) cause = "timeout（測れなかった実行。失敗として数える）";
+    else if (r.spawnError) cause = "spawn-error（測れなかった実行。失敗として数える）";
     else if (signatures.some((s) => TMPDIR_SIGNATURES.has(s))) cause = "tmpdir-signature";
     else if (signatures.includes("time-sort")) cause = "time-sort";
     else cause = "other";
@@ -141,6 +156,7 @@ function classify(r, ref, tmpdir) {
     code: r.code,
     signal: r.signal,
     timedOut: r.timedOut,
+    spawnError: r.spawnError,
     ms: r.ms,
     match,
     failed,
@@ -192,12 +208,17 @@ async function prep() {
     fs.mkdirSync(tmpdir, { recursive: true });
     const r = await runOne(w.path, tmpdir, path.join(base, "logs", `ref-${i + 1}.log`));
     const o = outcome(r.text, r.code);
+    // testを実際に走らせた正常な実行だけを参照にできる
+    o.valid = r.code === 0 && !r.timedOut && !r.spawnError && o.tests.length > 0;
     refs.push(o);
     appendJsonl("ref.jsonl", {
       worktree: i + 1,
       branch: w.branch,
       head: w.head,
       code: r.code,
+      timedOut: r.timedOut,
+      spawnError: r.spawnError,
+      valid: o.valid,
       ms: r.ms,
       tests: o.tests.length,
       failed: o.tests.filter((t) => t.endsWith("\tFAILED")),
@@ -205,9 +226,9 @@ async function prep() {
       at: new Date().toISOString(),
     });
   }
-  const same = refs.every((o) => JSON.stringify(o) === JSON.stringify(refs[0]));
-  fs.writeFileSync(path.join(resultsDir, "reference.json"), JSON.stringify({ toolchain: tc, os: `${os.type()} ${os.release()} ${os.arch()}`, cpus: os.cpus().length, cpuModel: os.cpus()[0].model, memGiB: Math.round(os.totalmem() / 2 ** 30), allWorktreesSame: same, ...refs[0] }, null, 1) + "\n");
-  if (!same) throw new Error("worktreeごとの参照が一致しない");
+  const same = refs.every((o) => o.valid) && refs.every((o) => JSON.stringify(o) === JSON.stringify(refs[0]));
+  fs.writeFileSync(path.join(resultsDir, "reference.json"), JSON.stringify({ toolchain: tc, os: `${os.type()} ${os.release()} ${os.arch()}`, cpus: os.cpus().length, cpuModel: os.cpus()[0].model, memGiB: Math.round(os.totalmem() / 2 ** 30), allWorktreesSame: same, code: refs[0].code, tests: refs[0].tests }, null, 1) + "\n");
+  if (!same) throw new Error("参照が無効（正常終了・時間切れなし・testの結果ありの4実行が一致しない）");
 }
 
 async function run() {
@@ -215,7 +236,7 @@ async function run() {
   toolchain();
   const wts = worktrees().slice(0, config.concurrency);
   const ref = JSON.parse(fs.readFileSync(path.join(resultsDir, "reference.json"), "utf8"));
-  if (!ref.allWorktreesSame) throw new Error("参照が無効");
+  if (!ref.allWorktreesSame || ref.code !== 0 || !(ref.tests?.length > 0)) throw new Error("参照が無効");
   for (const c of Object.keys(config.conditions))
     for (let i = 0; i < wts.length; i++) fs.mkdirSync(tmpdirFor(c, i), { recursive: true });
   const order = schedule();

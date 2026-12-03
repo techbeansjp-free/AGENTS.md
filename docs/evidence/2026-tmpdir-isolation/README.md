@@ -117,9 +117,21 @@ git clone --no-hardlinks -q $S/src/ripgrep $B/src/ripgrep
 git -C $B/src/ripgrep checkout -q -B asc-base 3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f
 for i in 1 2 3 4; do node $R/bin/asc-v05.mjs worktree-create $B/src/ripgrep 2026 test tmpdir-w$i 3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f; sleep 1; done
 cd $R
-node docs/evidence/2026-tmpdir-isolation/probe/measure.mjs prep    --config docs/evidence/2026-tmpdir-isolation/config.json --base $B
-node docs/evidence/2026-tmpdir-isolation/probe/measure.mjs run     --config docs/evidence/2026-tmpdir-isolation/config.json --base $B
-node docs/evidence/2026-tmpdir-isolation/probe/measure.mjs summary --config docs/evidence/2026-tmpdir-isolation/config.json
+# 公開した記録（results/）へ追記しないよう、空の別のdirectoryへ出力する
+node docs/evidence/2026-tmpdir-isolation/probe/measure.mjs prep    --config docs/evidence/2026-tmpdir-isolation/config.json --base $B --results-dir $B/results
+node docs/evidence/2026-tmpdir-isolation/probe/measure.mjs run     --config docs/evidence/2026-tmpdir-isolation/config.json --base $B --results-dir $B/results
+node docs/evidence/2026-tmpdir-isolation/probe/measure.mjs summary --config docs/evidence/2026-tmpdir-isolation/config.json --results-dir $B/results
 ```
 
 `$S`が無い場合は、[#1969 段1の手順](../1969-build-wait-stage1/probe/commands.md)の「macOSのtoolchain」「対象の取得と依存の事前取得」で同じ版を取得する。
+
+## 測定の後の修正（PR #2044のレビュー）
+
+測定は、固定のcommit `bdca72fd9…`の`probe/measure.mjs`で行った。測定の後に、CodeRabbitの指摘で次の4点を直した。どれも、この記録の測定では起きていない事象への備えで、結果は変わらない（192実行すべてが`timedOut: false`で記録され、参照は4実行ともexit 0・1381件。直した後の`summary`で`results/summary.json`がbyte単位で同じになることを確かめた）。
+
+- `--results-dir`：出力先を指定できるようにした（既定は今までどおり`results/`）。再現の手順は別のdirectoryへ出力する。直す前は、再現すると公開した記録へ追記し、反復数が合わず「未判定」になった。
+- 起動の失敗（`spawn`の`error`）：測定全体を止めず、その実行を「測れなかった実行」として不一致に数える。
+- 時間切れ：新しいprocess groupで起動し、group全体を止めて、`close`を待たずに結果を確定する。直す前は、test binaryがpipeを持って残ると止まり得た。
+- 参照の有効条件：4実行がすべてexit 0・時間切れなし・testの結果ありで、かつ一致することを求める。直す前は、4つが同じ失敗でも参照にでき得た。
+
+起動の失敗と時間切れは、存在しないコマンドと`sh -c "(sleep 30) & sleep 30"`（時間切れ2秒）を設定した一時的な設定で`prep`を動かして確かめた（それぞれ起動の失敗・時間切れとして記録され、参照は無効として止まり、`sleep`は残らなかった）。この確認で、手元の`logs/ref-*.log`（公開していない生のlog）は上書きされた。
