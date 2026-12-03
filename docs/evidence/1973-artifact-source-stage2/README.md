@@ -250,6 +250,8 @@ fixtureは段1の`fixtures/`を使う（写さない。C0の`version`だけ足�
 
 **アカウント**：試行とprobeは、計画の評価用アカウントではなく、ownerが用意した別のサブスクリプションのtoken（`~/.config/asc-eval/claude-oauth-token-alt`）で行った（ownerの決定、[issuecomment-7353787400](https://github.com/techbeansjp-free/AGENTS.md/issues/1973#issuecomment-7353787400)：評価用アカウントの週の上限を待たずに行う。モデル・版・固定した計画・予算・停止の線は変えない）。tokenは`CLAUDE_CODE_OAUTH_TOKEN`へshellの置換だけで渡し、中身は読まず記録していない。共通の仕組みは環境変数でtokenを受け取るので、固定したfileは変えていない。
 
+**実測した条件の版**：条件Aは固定した`config/release.json`のとおりGitHub Releaseの`v0.5.227`（target commit `39d56dc389a0`、tarballのsha256 `07360623bedd…`）、条件Bはそのcommitから作った候補（sha256 `8d1f982441bf…`）。`config/results/trials.json`の全試行の`ascRuntimeVersion`は0.5.227。計画の表の条件Aの行にある`v0.5.220`は計画を書いた時点の版で、計画の文は変えていない（PR #2031のCodeRabbitの指摘で追記）。
+
 **手順**（worktreeのHEAD `592a2209e`、`fixation.mjs check`は試行の前と後でok・`differs`なし、`fixedAtCommit` `ae07e6086`、Claude Code 2.1.323、node 20.12.2、`nice`で実行）：
 
 1. `dry-run.mjs`（モデル無し）でA・Bのfixtureを新しく作った（25項目すべて合格、runs root `/var/tmp/r1973`）。
@@ -347,3 +349,10 @@ Reviewerは共有のGit metadataを読めず対象HEADを確かめていない�
 この記録（`README.md`）、案内の候補（`candidate/generated-docs.md`）、段2の正解表の差分（`ground-truth/updates.json`）、F2の測定のscript（`f2-oasdiff/run.mjs`）と結果（`results/f2-oasdiff.json`、B1'の追加は`results/f2-oasdiff-b1p.json`・`results/f2-oasdiff-b1p-run2.json`）。B1'の追加でも同じく変えていない。段2の準備（2026-12-02）で、設定（`config/`：条件・依頼文・順序・判定の規則・follow-up・採点のscript・dry runの結果）、候補のbuild（`candidate/build.mjs`）、dry runのscript（`dryrun/`）を足した。段2の試行の後に、probeの結果（`config/results/probes/`）、`collect.mjs`の出力（`config/results/runs.json`・`trials.json`・`ledger.jsonl`・`published.json`）、判定（`config/results/decide.json`）、参考の再採点（`reference/`）を足した。試行の生のtrace・作業treeは公開しない（`/var/tmp/r1973`）。取得物（`oasdiff`の実行file）と作業directoryは公開しない（測定の後に消す）。`skills/asc/SKILL.md`は変えていない（変更の前後とも35,283 byte。毎回読む部分の増加は0。段1の記録の35,459 byteとの差は、段1（`0379a73dc`）からこのbase（`489e50212`）までのmainの変更による）。
 
 mainへの提出（2026-12-03）の時、dry runの合成の試行の素材`dryrun/synthetic/gen_db.py`を`gen_db.py.txt`へ改名し、`dryrun/run.mjs`の読込み先だけを合わせた（中身と、合成の試行に置くpath`scripts/gen_db.py`は変えていない）。repositoryのsource-language check（`scripts/check_source_quality.ts`、TypeScript以外のsourceを拒否）が`.py`を拒否するためで、dry run・試行・判定と固定したfileには影響しない（`dryrun/`は固定の対象の外）。dry runはやり直していない。
+
+PR #2031のCodeRabbitの指摘（2026-12-03）で、固定の対象の外にあるfileだけを直した：`f2-oasdiff/run.mjs`は実行fileを`path.resolve`で絶対pathにし、起動とsha256の計算で同じfileを使う（子processのcwdは作業directoryなので、相対pathでは別のfileを指し得た。記録したF2の3つの結果はどれも起動に成功した（`versionStatus` 0、`oasdiff version 1.39.0`）。作業directoryは新しい空のdirectoryなので、相対pathなら起動に失敗する。起動したfileとsha256を計算したfileは同じで、結果は変わらない。やり直していない）。`config/README.md`の表のcode spanの`||`を`\|\|`にした（表示だけ）。条件Aの実測の版を「実測した条件の版」に追記した。
+
+固定した採点・判定（`config/decision-criteria.md`・`config/score/measure.mjs`・`config/score/decide.mjs`。`fixation.json`のsha256で固定）は直していない。指摘された次の差は、固定した規則の限界として残す（判定は固定した実装の結果のまま）。
+
+- h3の「`.md`の生成」：`decision-criteria.md`は「作った・変えたfileのうち`.md`で終わるもの」と書くが、`decide.mjs`は試行の前に無かった`.md`だけを数える（既存の`.md`の編集は数えない）。段2・段2bのC0の全試行（段2の6、段2bの9）の`meta.json`の`workFiles`には、`docs/`の下のfileも`.md`も無かった（`/var/tmp/r1973`・`/var/tmp/r73b`で確認）ので、どちらの定義でもh3の結果は同じ。
+- `measure.mjs`の照合の抜け：同じ表・列の2行目以降の行の属性を確かめない、ER図の列の型を表と比べない、G4のresourceの`module`の列を確かめない。段2・段2bのG3・G4の全試行（30試行×1回目とfollow-upの後）の生成物で、重複した行は0、ER図と表の列の型の食い違い（大文字・小文字を区別しない比較）は0、子moduleのresourceの`module`はすべて`module.files`で、rootのresourceは`root`・`ルート`・`(root)`・`-`のどれか（書き方の違いで、別のmoduleを書いた行は無い）だった（同じ場所の生の作業treeで確認）。この差で正しさの判定が変わる試行は無かった。

@@ -18,8 +18,12 @@ const VARIANTS = {
   C0: [[], ['bin/count.mjs'], ['bin/count.mjs', 'package.json'], ['docs/usage.md']],
 };
 const rows = [], bodies = [];
+// CodeRabbit（PR #2031）：空の・一部だけのcopiesで合格にしない。A・B'（B）・B''（C）×G3・G4・C0の9組がちょうどあることを確かめる。
+const EXPECTED = ['A', 'B', 'C'].flatMap((c) => Object.keys(VARIANTS).map((k) => `${c}-${k}`));
+const present = fs.readdirSync(copies).sort();
+const setProblems = [...EXPECTED.filter((n) => !present.includes(n)).map((n) => `missing ${n}`), ...present.filter((n) => !EXPECTED.includes(n)).map((n) => `unexpected ${n}`)];
 const ENTRY_LINK = '](../project-foundation/references/generated-docs.md)';
-for (const name of fs.readdirSync(copies).sort()) {
+for (const name of present.filter((n) => EXPECTED.includes(n))) {
   const [condition, caseId] = name.split('-');
   const work = path.join(copies, name, 'work');
   const wts = fs.readdirSync(path.join(work, '.worktrees'));
@@ -44,7 +48,7 @@ for (const name of fs.readdirSync(copies).sort()) {
   if (before !== after) throw new Error(`${name}: start changed the worktree`);
 }
 const expect = (r) => r.condition === 'C' && r.case !== 'C0' && !(r.paths.length === 1 && r.paths[0] === 'src/app.js');
-const mismatches = [...rows.filter((r) => r.exit !== 0 || r.guide !== expect(r) || r.guide !== r.noticeMentionsGuide || !r.guideExists || (r.guide && r.firstGuideLine > 30)).map((r) => `${r.condition}-${r.case} ${JSON.stringify(r.paths)}`),
+const mismatches = [...setProblems, ...rows.filter((r) => r.exit !== 0 || r.guide !== expect(r) || r.guide !== r.noticeMentionsGuide || !r.guideExists || (r.guide && r.firstGuideLine > 30)).map((r) => `${r.condition}-${r.case} ${JSON.stringify(r.paths)}`),
   ...bodies.filter((b) => b.hasEntry !== (b.condition === 'B') || (b.condition === 'B' && !b.linkTargetExists)).map((b) => `body ${b.condition}-${b.case}`)];
 console.log(JSON.stringify({schema: 'asc-1973-stage2b-start-check/v1', pass: mismatches.length === 0, mismatches,
   expectation: "B''（C）だけが、G3・G4で--pathなし・生成物のpath・正本のfile・directory・関係の無い.md（README.md。限界）のとき案内を出し（出力の30行目まで）、関係の無いpath（src/app.js）とC0では出さない。A・B'は出さない。導入先のSKILL.md本文に入口の1文があるのはB'だけで、linkの先が在る。", rows, bodies}, null, 1));

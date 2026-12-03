@@ -80,3 +80,17 @@ test('#1973 run-trial.mjs main checks binFiles and workSeeds before the reservat
   assert.match(src, /binFiles: binCopied/);
   assert.match(src, /workSeeds: workSeedsAfter\(cwd, fixtureConf, workSeedsCopied\)/);
 });
+
+// PR #2031 (CodeRabbit): the dry run checks the start worktree each case of a copy starts in, startWorktree.byCase included.
+test('#1973 startWorktreeSettings: with the case ids of a copy, a byCase setting is checked; without them, the level\'s as before', async () => {
+  const {startWorktreeSettings} = await import('../dry-run.mjs');
+  const sw = {issue: '1', type: 'docs', slug: 'spec-docs', byCase: {C0: {issue: 2, type: 'feature', slug: 'version-option'}}};
+  const conds = {cells: {A: {tools: 'X'}}, toolLevels: {X: {sandbox: {startWorktree: sw}}}};
+  const key = (x) => `${x.type}/${x.issue}-${x.slug}`;
+  assert.deepEqual(startWorktreeSettings(conds).map(key), ['docs/1-spec-docs']);
+  assert.deepEqual(startWorktreeSettings(conds, ['C0']).map(key), ['feature/2-version-option']);
+  assert.deepEqual(startWorktreeSettings(conds, ['G3']).map(key), ['docs/1-spec-docs']);
+  assert.deepEqual(startWorktreeSettings(conds, ['probe', 'G4']).map(key), ['docs/1-spec-docs'], 'the probe and a case without byCase share the level\'s');
+  assert.deepEqual(startWorktreeSettings(conds, ['G4', 'C0']).map(key), ['docs/1-spec-docs', 'feature/2-version-option']);
+  assert.deepEqual(startWorktreeSettings({...conds, toolLevels: {X: {}}}, ['C0']), [], 'a level without startWorktree has none');
+});

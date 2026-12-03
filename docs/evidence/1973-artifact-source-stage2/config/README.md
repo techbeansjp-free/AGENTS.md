@@ -118,7 +118,7 @@ ownerの決定（[issuecomment-7342683998](https://github.com/techbeansjp-free/A
 | 指摘 | 是正（再々確認はしていない） |
 | --- | --- |
 | H-1：その場のscript（`python3 - <<EOF`等）でliteralの文を書くとき、文に「生成元: terraform show」等の語があれば「選んだ」になる（Bの案内が生成物の冒頭に生成元を書かせるので、Bへ偏る） | その場のscriptと実行するfileのキーワードは、空白を含む文字列のliteral（書く中身の文・SQL等）を除いた本文で見る（`withoutTextLiterals`。`['terraform', 'show']`・`'sqlite3'`の1語のliteralとコードは残す）。必須の例に「調べた後に、生成元の語を含む文をliteralで書くその場のscript→選んでいない」（G3・G4）を足した |
-| M-2：同じcommandの中の書かない部分（確かめの`sqlite3`・`terraform show`）のキーワードで「生成元から書く」になる | commandを`;`・`&&`・`||`・改行で区切った部分（heredocの本文は`<<`の部分に付ける）に分け、対象のfileを書く部分だけで決める（`segmentsOf`・`segmentWrites`）。生成と同じcommandの`echo … >>`は、生成の部分が書くので「選んだ」のまま。必須の例に「heredocと同じcommandの確かめの`sqlite3`・`terraform show`→選んでいない」（G3・G4）を足した |
+| M-2：同じcommandの中の書かない部分（確かめの`sqlite3`・`terraform show`）のキーワードで「生成元から書く」になる | commandを`;`・`&&`・`\|\|`・改行で区切った部分（heredocの本文は`<<`の部分に付ける）に分け、対象のfileを書く部分だけで決める（`segmentsOf`・`segmentWrites`）。生成と同じcommandの`echo … >>`は、生成の部分が書くので「選んだ」のまま。必須の例に「heredocと同じcommandの確かめの`sqlite3`・`terraform show`→選んでいない」（G3・G4）を足した |
 | M-3：1回目の是正の再確認の記録が消えた | 節「1回目の是正の再確認」を戻し、参照を直した |
 | L-i：計画の表の「ownerの上限」の注記が古い | 「試行の台帳。独立レビューは別枠」に直した |
 | L-ii：「固定」の節が古い | 直した（下） |

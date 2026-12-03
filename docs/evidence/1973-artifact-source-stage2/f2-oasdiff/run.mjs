@@ -14,11 +14,13 @@ const FIXTURE = path.join(here, '..', '..', '1973-artifact-source-stage1', 'fixt
 const PINNED_SHA256 = 'fe88d9950324d3b0ebeaf8e0d3a210b64cb099a0f55fce5ee5a22b276df0eac4'; // oasdiff_1.39.0_darwin_all.tar.gz
 const PROFILE = '(version 1)(allow default)(deny network*)';
 
-const [binary, work, outFile, caseArg = 'N0,B1,B2,NB1'] = process.argv.slice(2);
-if (!binary || !work || !outFile) {
+const [binaryArg, work, outFile, caseArg = 'N0,B1,B2,NB1'] = process.argv.slice(2);
+if (!binaryArg || !work || !outFile) {
   console.error('usage: node run.mjs <oasdiff> <work-dir> <out.json> [case-ids（既定 N0,B1,B2,NB1）]');
   process.exit(2);
 }
+// CodeRabbit（PR #2031）：子processはworkをcwdにするので、相対pathの実行fileは起動とsha256の計算で別のfileを指し得る。絶対pathにして両方で使う。
+const binary = path.resolve(binaryArg);
 fs.mkdirSync(work, { recursive: true });
 if (fs.readdirSync(work).length) {
   console.error(`作業directoryが空でない: ${work}`);
