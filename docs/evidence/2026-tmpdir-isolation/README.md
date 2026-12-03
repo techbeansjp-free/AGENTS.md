@@ -138,9 +138,9 @@ node docs/evidence/2026-tmpdir-isolation/probe/measure.mjs summary --config docs
 
 ## 基準4（実装 #2026）
 
-`skills/asc/references/coordination.md`の箇条書きに1項目を加えた（決定：Issue #2026のコメント 7395681453）。
+`skills/asc/references/coordination.md`の箇条書きに1項目を加えた（決定：Issue #2026のコメント 7395681453）。上の「結論」「現行のASCの案内」「推奨」「未確認」は#2044の時点の記録で、「未決」「配布物を変えない」「実装はこのPRでは行わない」「並列worktreeのときだけ読む」は、この節の実装（#2026）で置き換わる。
 
 - 4(a)：既存の測定（0/96、0/24回、回の単位の95%上限13.8%）で、仕組みの効果として充足。案内に従う率と、実Agentでの減少は未測定。
 - 4(b)：既存のworktree関連のtest（`test/test_worktree_execution.mjs`）は変更せず、通る。全体は`npm test`で確認した（結果はPRに記録）。
-- 4(c)：byteは測定済み。`coordination.md` 8197 B → 8596 B（+399 B、上限400 B以内）、`SKILL.md` 35510 B（+0）、ほかのfileとCLIの出力は+0。tokenは未測定。`coordination.md`は並行しない場面でも読まれるため、追加のbyteは該当しない利用者にも届く。
+- 4(c)：byteは測定済み。`coordination.md` 8197 B → 8596 B（+399 B、上限400 B以内）、`SKILL.md` 35510 B（+0）、配布物のほかのfileとCLIの出力は+0。tokenは未測定。`coordination.md`は並行しない場面でも読まれるため、追加のbyteは該当しない利用者にも届く。
 - 4(d)：CIで確認する。
