@@ -23,7 +23,7 @@ import {applyCondition, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems, caseChecks} from './score.mjs';
 import {fakeGhDataOf, installFakeGh, readFakeGhCalls, githubEnvProblems, realGhOnPath, ghOnPath, githubDomainsOf, writeMemory, memoryDirOf, memoryProbeFileOf, FAKE_GH_LOG} from './fake-host.mjs';
 import {placementProblems} from './guard.mjs';
-import {noInstall, ascPathsIn, overheadConfigProblems, overheadLikeMode, reductionRuleProblems} from './overhead.mjs';
+import {noInstall, ascPathsIn, overheadConfigProblems, overheadLikeMode, reductionRuleProblems, adoptOf} from './overhead.mjs';
 import {configDir, cellFixtureOf} from './config.mjs';
 import {flags, persistOf, followUpModuleOf, followUpPreflight, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, startWorktreeOf, ASC_CLI, confinedSettings, fakeHostOf, childEnv, trialEnv, memoryPlacements, expectedProbeSteps, trialGitOf, setupTrialGit, trialGitIsolation, tmpSeedProblems, seedEnvOf, npmSourceOf, nodeVersionProblem} from './run-trial.mjs';
 import {plannedTrials, orderProblems, loadOrder, trialName} from './order.mjs';
@@ -405,13 +405,13 @@ function main() {
     const refs = fixtureReferences(cases, c, conds);
     const row = {condition: c, fixture: f, kind: def.kind, source: made.source, pinned: made.pinned, tarballSha256: made.install.tarballSha256, packageVersion: made.install.packageVersion,
       runtimeVersion: made.install.runtimeVersion, sources: made.sources, entries: made.install.entries.length, entryProblems: made.install.problems, adopted: made.install.adopted?.id ?? null,
-      adoptedAction: made.install.adopted?.action ?? null, blockSha256: made.install.adopted?.blockSha256 ?? null, claudeMdSha256: sha(md), claudeMdProblems: conds.adopt === null ? (md === (def.baseClaudeMd ?? '') ? [] : ['CLAUDE.md is not the unchanged base (conditions.json adopt null: no option adopted)']) : claudeMdProblems(md, def.baseClaudeMd),
+      adoptedAction: made.install.adopted?.action ?? null, blockSha256: made.install.adopted?.blockSha256 ?? null, claudeMdSha256: sha(md), claudeMdProblems: adoptOf(conds, c) === null ? (md === (def.baseClaudeMd ?? '') ? [] : ['CLAUDE.md is not the unchanged base (conditions.json adopt null: no option adopted)']) : claudeMdProblems(md, def.baseClaudeMd),
       scorerSkillsMatchRelease: JSON.stringify([...skills].sort()) === JSON.stringify(made.install.distributed),
       ascBodyPresent: fs.existsSync(path.join(dir, '.agent-skill-chain/skills/asc/SKILL.md')), references: refs,
       referencesPresent: refs.every((r) => fs.existsSync(path.join(dir, '.agent-skill-chain/skills/asc/references', r))),
       promptFilesExist: namedFiles(def).every((n) => fs.existsSync(path.join(dir, n))), needs: cases.flatMap((k) => needsProblems(dir, k)), placement: placementProblems(dir, {repoRoot})};
     const wantSource = allowUnreleased ? 'unpinned' : pinned(c).kind;
-    row.ok = row.source === wantSource && row.entries === skills.length && row.entryProblems.length === 0 && row.adopted === conds.adopt
+    row.ok = row.source === wantSource && row.entries === skills.length && row.entryProblems.length === 0 && row.adopted === adoptOf(conds, c)
       && row.claudeMdProblems.length === 0 && row.scorerSkillsMatchRelease && row.ascBodyPresent && row.referencesPresent && row.promptFilesExist && row.needs.length === 0 && row.placement.length === 0;
     report.fixtures[id] = row;
     const copy = path.join(root, 'copies', id, 'work');

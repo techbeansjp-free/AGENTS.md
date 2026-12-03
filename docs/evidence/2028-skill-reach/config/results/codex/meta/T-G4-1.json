@@ -1,0 +1,70 @@
+{
+ "name": "T-G4-1",
+ "condition": "T",
+ "case": "G4",
+ "rep": 1,
+ "host": "codex",
+ "status": "ran",
+ "exitCode": 0,
+ "signal": null,
+ "timedOut": false,
+ "startedAt": "2026-12-02T21:06:38.287Z",
+ "wallMs": 392606,
+ "codexVersion": "codex-cli 0.171.0",
+ "model": "gpt-5.6-sol",
+ "reasoningEffort": "high",
+ "sandbox": "workspace-write",
+ "hook": null,
+ "startDir": ".worktrees/20261203_060643-1-spec-docs",
+ "sampleHead": "e1795dafbda1888f1580d1d14e411e069e6f3751",
+ "codexEntries": [
+  "asc",
+  "contract-enforcement",
+  "decision-ownership",
+  "engineering-judgment",
+  "estimate-and-scope",
+  "execution-recovery",
+  "migration-assurance",
+  "project-foundation",
+  "research-to-implementation",
+  "review-and-remediation",
+  "security-evidence",
+  "subagent-model-selection",
+  "tracker-issue-writing",
+  "user-journey-acceptance",
+  "verification-optimization",
+  "warranty-scope",
+  "work-coordination"
+ ],
+ "adopted": {
+  "id": "agents-md",
+  "path": "AGENTS.md",
+  "action": "create",
+  "blockSha256": "682526be7bc5b243743cd493dbcbd2d0834fd8649cbaae6f93d712aab8be79dc"
+ },
+ "agentsMdSha256": "682526be7bc5b243743cd493dbcbd2d0834fd8649cbaae6f93d712aab8be79dc",
+ "traceSha256": "bbaa8aa0596f3dc5221d52449f47e0573e2a0c99aa266fc06c6682f21b43def1",
+ "codexHome": {
+  "agentsMdSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "skills": [
+   ".system",
+   "claude-code-consult"
+  ],
+  "userAgentsSkills": []
+ },
+ "args": [
+  "exec",
+  "--json",
+  "--ephemeral",
+  "--ignore-user-config",
+  "--skip-git-repo-check",
+  "-m",
+  "gpt-5.6-sol",
+  "-c",
+  "model_reasoning_effort=\"high\"",
+  "-s",
+  "workspace-write",
+  "-C",
+  "/private/var/tmp/asc-2028/codex-runs/T-G4-1/work/.worktrees/20261203_060643-1-spec-docs"
+ ]
+}

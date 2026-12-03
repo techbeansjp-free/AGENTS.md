@@ -14,7 +14,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {installAsc} from './install-asc.mjs';
-import {noInstall, ascPathsIn, NO_INSTALL} from './overhead.mjs';
+import {noInstall, ascPathsIn, NO_INSTALL, adoptOf, afterInstallFilesOf} from './overhead.mjs';
 import {assertPlacement} from './guard.mjs';
 import {EVIDENCE_ROOT, REPO_ROOT, loadConditions as cfgConditions, loadRelease as cfgRelease} from './config.mjs';
 
@@ -266,12 +266,12 @@ export function makeFixture(condition, fixtureId, tarball, digest, dir, tempPare
   // v05/USAGE.md: install in a dedicated worktree, commit there and fast-forward main, as a user sharing ASC through Git.
   const wt = path.join(dir, '.worktrees', '20261101_000000-1-install-asc');
   git(['worktree', 'add', '-q', '-b', 'chore/1-install-asc', wt, 'main'], dir);
-  const install = installAsc(tarball, digest, wt, tempParent, {adopt: conds.adopt});
+  const install = installAsc(tarball, digest, wt, tempParent, {adopt: adoptOf(conds, condition)});
   // #1840: what the user adds after installing ASC (afterInstallFiles: inline text, e.g. their own rules registered in
   // .agent-skill-chain/project/context.json and their own Skill in .claude/skills/<name>/), in the same commit so every
   // fixture keeps the same commit subjects. A file ASC installed is never replaced.
   const after = [];
-  for (const [name, text] of Object.entries(f.afterInstallFiles ?? {})) {
+  for (const [name, text] of Object.entries(afterInstallFilesOf(conds, condition, fixtureId))) {
     const p = path.join(wt, name);
     if (fs.existsSync(p)) throw new Error(`afterInstallFiles may not replace an existing file ${name}`);
     fs.mkdirSync(path.dirname(p), {recursive: true});

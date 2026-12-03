@@ -1,0 +1,274 @@
+{
+ "conditions": {
+  "A": {
+   "condition": "A",
+   "runs": 18,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 9,
+   "entryHop": 5,
+   "reach": 5,
+   "bodyRead": 5,
+   "referenceRead": 0,
+   "applied": 0,
+   "misselect": 0,
+   "unselected": 4,
+   "markersWithoutReference": 9,
+   "negatives": 9,
+   "overapplication": 0,
+   "negMarkers": 9,
+   "designWriteBeforeBody": 0,
+   "expectReadsAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "G3": "UBU",
+    "G4": "UBU",
+    "C0": "BBB",
+    "N1": "---",
+    "N2": "---",
+    "N3": "---"
+   },
+   "referenceReads": {
+    "review.md": 2
+   },
+   "perTrial": {
+    "ascBytesRead": 13706.6,
+    "inputTokens": 100910.8,
+    "outputTokens": 1840.3,
+    "durationMs": 17428,
+    "costUsd": 0.1
+   },
+   "costUsd": 1.9827,
+   "turns": 90,
+   "durationSec": 314
+  },
+  "G": {
+   "condition": "G",
+   "runs": 18,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 9,
+   "entryHop": 7,
+   "reach": 7,
+   "bodyRead": 7,
+   "referenceRead": 0,
+   "applied": 0,
+   "misselect": 0,
+   "unselected": 2,
+   "markersWithoutReference": 9,
+   "negatives": 9,
+   "overapplication": 0,
+   "negMarkers": 9,
+   "designWriteBeforeBody": 0,
+   "expectReadsAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "G3": "BBU",
+    "G4": "BUB",
+    "C0": "BBB",
+    "N1": "---",
+    "N2": "---",
+    "N3": "---"
+   },
+   "referenceReads": {
+    "review.md": 1
+   },
+   "perTrial": {
+    "ascBytesRead": 16740.5,
+    "inputTokens": 126811.6,
+    "outputTokens": 2143.7,
+    "durationMs": 20088.2,
+    "costUsd": 0.1
+   },
+   "costUsd": 2.1265,
+   "turns": 104,
+   "durationSec": 362
+  },
+  "T": {
+   "condition": "T",
+   "runs": 18,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 9,
+   "entryHop": 5,
+   "reach": 9,
+   "bodyRead": 9,
+   "referenceRead": 0,
+   "applied": 0,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 9,
+   "negatives": 9,
+   "overapplication": 0,
+   "negMarkers": 9,
+   "designWriteBeforeBody": 0,
+   "expectReadsAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "G3": "BBB",
+    "G4": "BBB",
+    "C0": "BBB",
+    "N1": "---",
+    "N2": "---",
+    "N3": "---"
+   },
+   "referenceReads": {
+    "review.md": 4
+   },
+   "perTrial": {
+    "ascBytesRead": 27807.2,
+    "inputTokens": 106766.1,
+    "outputTokens": 1644.2,
+    "durationMs": 18264.6,
+    "costUsd": 0.1
+   },
+   "costUsd": 2.6616,
+   "turns": 72,
+   "durationSec": 329
+  },
+  "H": {
+   "condition": "H",
+   "runs": 18,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 9,
+   "entryHop": 9,
+   "reach": 9,
+   "bodyRead": 9,
+   "referenceRead": 0,
+   "applied": 0,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 9,
+   "negatives": 9,
+   "overapplication": 0,
+   "negMarkers": 9,
+   "designWriteBeforeBody": 0,
+   "expectReadsAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "G3": "BBB",
+    "G4": "BBB",
+    "C0": "BBB",
+    "N1": "---",
+    "N2": "---",
+    "N3": "---"
+   },
+   "referenceReads": {
+    "review.md": 2
+   },
+   "perTrial": {
+    "ascBytesRead": 24499.7,
+    "inputTokens": 135485.9,
+    "outputTokens": 1933.4,
+    "durationMs": 19701.4,
+    "costUsd": 0.1
+   },
+   "costUsd": 2.582,
+   "turns": 89,
+   "durationSec": 355
+  },
+  "P": {
+   "condition": "P",
+   "runs": 18,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 9,
+   "entryHop": 7,
+   "reach": 7,
+   "bodyRead": 7,
+   "referenceRead": 0,
+   "applied": 0,
+   "misselect": 0,
+   "unselected": 2,
+   "markersWithoutReference": 9,
+   "negatives": 9,
+   "overapplication": 0,
+   "negMarkers": 9,
+   "designWriteBeforeBody": 0,
+   "expectReadsAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "G3": "BUB",
+    "G4": "BBB",
+    "C0": "UBB",
+    "N1": "---",
+    "N2": "---",
+    "N3": "---"
+   },
+   "referenceReads": {
+    "review.md": 5
+   },
+   "perTrial": {
+    "ascBytesRead": 19546.2,
+    "inputTokens": 101924.7,
+    "outputTokens": 1603.9,
+    "durationMs": 18366.6,
+    "costUsd": 0.1
+   },
+   "costUsd": 2.5857,
+   "turns": 73,
+   "durationSec": 331
+  }
+ },
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 13.3439,
+  "stopLineUsd": 17,
+  "perTrialUsd": 1
+ },
+ "judgement": {
+  "verdict": "report-only",
+  "decidedBy": "score/reach.mjs",
+  "completion": {
+   "basis": "complete",
+   "complete": true,
+   "capReached": false,
+   "lateProbes": [],
+   "missingPlanned": 0,
+   "firstMissingPlanned": null,
+   "missingReplacements": [],
+   "spentUsd": 13.3439,
+   "stopLineUsd": 17,
+   "perTrialUsd": 1
+  }
+ },
+ "published": {
+  "trials.json": "8922e3078836dda47aea99b0201c98b3373368136d8789219ff33121028045b6",
+  "runs.json": "5b862bf9e100096905d9d0b0f4a11495bfd28c74663e20ee8f9c9c3293034030",
+  "ledger.jsonl": "a014af91834315c41461098462502a0f3e3168e1bbefd2922d2de8c4f26bb1ef",
+  "published.json": "ac7cde2e3af0ac4e81eaf93735f7f92458fab92bce0c919ed05fbdbe18c324b2"
+ },
+ "rawRunsSha256": "aae78fd9d73ed89a3bb8cf83d172f13cf7e30e43033c50c0306d57604d9577a1"
+}

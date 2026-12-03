@@ -115,6 +115,8 @@ export function judgeScored({spec, runs, completion, conds}) {
   if (rule.mode === 'overhead') return {sums, completion, judgement: overheadVerdict(runs, rule, {completion})};
   // #1965: rule.mode reduction (the adoption rule of Issue #1965) from the same overhead rows.
   if (rule.mode === 'reduction') return {sums, completion, judgement: reductionVerdict(runs, rule, {completion})};
+  // #2028: rule.mode report: the sums of every condition and no verdict (the config's scorer, rule.decidedBy, decides).
+  if (rule.mode === 'report') return {sums, completion, judgement: {verdict: 'report-only', decidedBy: rule.decidedBy, completion}};
   if (rule.mode === 'levels') return {sums, completion, judgement: levelsVerdict(sums, runs, {completion, rule, subsets})};
   const [b, c] = names;
   const perCase = rule.perCaseKinds ? Object.fromEntries(spec.cases.filter((k) => rule.perCaseKinds.includes(k.kind)).map((k) => [k.id, [b, c].map((x) => summarize(spec, runs, x, {only: (q) => q.id === k.id}))])) : null;

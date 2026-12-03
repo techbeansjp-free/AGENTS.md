@@ -1462,6 +1462,9 @@ export function levelChecks(runs, condition, levels) {
 export function conditionCountProblems(conds) {
   const n = Object.keys(conds.cells ?? {}).length;
   const levels = conds.rule?.mode === 'levels';
+  // #2028: rule.mode report records the trials of any number of conditions and judges nothing (the decision is the
+  // config's own scorer, named in rule.decidedBy).
+  if (conds.rule?.mode === 'report') return n >= 1 && typeof conds.rule.decidedBy === 'string' && conds.rule.decidedBy ? [] : [`conditions.json cells has ${n} condition(s) or rule.decidedBy is missing: rule.mode report needs one or more conditions and the scorer that decides`];
   // #1932: rule.mode overhead judges a candidate against a baseline, with an optional third condition shown beside them.
   if (overheadLikeMode(conds.rule?.mode)) return n === 2 || n === 3 ? [] : [`conditions.json cells has ${n} condition(s): rule.mode ${conds.rule.mode} judges two or three`];
   if (levels ? n === 1 || n === 2 : n === 2) return [];
