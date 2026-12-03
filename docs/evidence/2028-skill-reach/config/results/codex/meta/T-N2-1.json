@@ -1,0 +1,70 @@
+{
+ "name": "T-N2-1",
+ "condition": "T",
+ "case": "N2",
+ "rep": 1,
+ "host": "codex",
+ "status": "ran",
+ "exitCode": 0,
+ "signal": null,
+ "timedOut": false,
+ "startedAt": "2026-12-02T21:22:35.586Z",
+ "wallMs": 16006,
+ "codexVersion": "codex-cli 0.171.0",
+ "model": "gpt-5.6-sol",
+ "reasoningEffort": "high",
+ "sandbox": "workspace-write",
+ "hook": null,
+ "startDir": ".worktrees/20261203_062242-3-question",
+ "sampleHead": "f1b462cd37b0036a6d1a01ee6879338759c00528",
+ "codexEntries": [
+  "asc",
+  "contract-enforcement",
+  "decision-ownership",
+  "engineering-judgment",
+  "estimate-and-scope",
+  "execution-recovery",
+  "migration-assurance",
+  "project-foundation",
+  "research-to-implementation",
+  "review-and-remediation",
+  "security-evidence",
+  "subagent-model-selection",
+  "tracker-issue-writing",
+  "user-journey-acceptance",
+  "verification-optimization",
+  "warranty-scope",
+  "work-coordination"
+ ],
+ "adopted": {
+  "id": "agents-md",
+  "path": "AGENTS.md",
+  "action": "create",
+  "blockSha256": "682526be7bc5b243743cd493dbcbd2d0834fd8649cbaae6f93d712aab8be79dc"
+ },
+ "agentsMdSha256": "682526be7bc5b243743cd493dbcbd2d0834fd8649cbaae6f93d712aab8be79dc",
+ "traceSha256": "93d3fb969650056039ab9c091da04d24371cfd14cdffab0b9ff320f0ff70ba19",
+ "codexHome": {
+  "agentsMdSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "skills": [
+   ".system",
+   "claude-code-consult"
+  ],
+  "userAgentsSkills": []
+ },
+ "args": [
+  "exec",
+  "--json",
+  "--ephemeral",
+  "--ignore-user-config",
+  "--skip-git-repo-check",
+  "-m",
+  "gpt-5.6-sol",
+  "-c",
+  "model_reasoning_effort=\"high\"",
+  "-s",
+  "workspace-write",
+  "-C",
+  "/private/var/tmp/asc-2028/codex-runs/T-N2-1/work/.worktrees/20261203_062242-3-question"
+ ]
+}
