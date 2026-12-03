@@ -13,7 +13,7 @@
 - **推奨**は、`start`の出力に、変更pathと依頼に当てはまるASCの案内（要点の本文）を含める仕組み（候補C3）を最初に実装して基準4で測り、次に読む契機（C2）を両Hostで標準の推奨にして測り、hook（C4）はC3で目標に届かない場合に任意の導入として測る順序。採否の根拠は、測った「どの段で落ちるか」と仕組みが決定的かどうかで、各候補の到達率はまだ測っていない（見込み）。毎回読む部分（Sessionの開始で入る部分）の増加は、C3が0 B（`start`の実行ごとに約1〜3 KB、未測定）、C2は既存の塊（954 B）以内。
 
 - **基準4（測定済み、下）。** 固定の規則では、Claude CodeでC3・C2・C5・C4のどれも目標に届かなかった。そのため、候補のコードを戻した。Codexでは、C3・C5・C4が採用、C2が不採用だった。
-  - C2・C5は、両Hostで`start`の量の数え方の誤りだけで不採用になった。固定の後の読みでは、目標を満たす。
+  - C2は両Hostで、C5はClaude Codeで、`start`の量の数え方の誤りだけで不採用になった（C5はCodexでは固定の規則でも採用）。固定の後の読みでは、C2・C5とも両Hostで目標を満たす。
   - C2・C5の採否はownerに問う。
 
 ## 段の定義と判定の方法
@@ -315,7 +315,7 @@ pathに当てはまる案内（上の1・2行）だけなら約3.9 KB（11%、�
 **採点の誤り（固定の後に見つけた）。** `decide`は、試行の`start`の出力の最大を条件ごとにAと比べる。ところがCodexは`start`を他のcommandと`&&`でつなぐことがあり、その出力全体を`start`の出力として数えていた（例：T-G4-1の25,995 B）。
 - このため、`start`を変えないT（K0にC3は無い）が「3 KBを超えた」として不採用になった。
 - 正しく数え直した：`start`だけのcommandの出力を、同じ事例のAと比べた。
-  - G：G3・G4・C0のすべてで+2,963 B（上限3 KB以内。dry runと同じ）。
+  - G：G3・G4で+2,963 B、C0で+2,934 B（上限3 KB以内。dry runと同じ水準。C0の値は後のClaude Codeの集計で直した）。
   - T：+約150 B（AGENTS.mdの塊が規約fileとして示される分）。
   - H・P：差なし。
 - 直した読みでは、Tも目標・誤発火・結果・量の上限を満たす。
@@ -352,20 +352,21 @@ ownerの承認（[issuecomment-7361519459](https://github.com/techbeansjp-free/A
 | C5（H） | 不採用 | `start`の出力の増加が14,466 B（上限3,000 B）。ほかの目標（b2 9/9、全試行で発火、誤発火0、結果9対9）は満たした |
 | C4（P） | 不採用 | cHookが7/9（目標90%） |
 
-**固定の後の読み（固定の規則ではない。採否には使わない）。** [after-fixation.mjs](2028-skill-reach/after-fixation.mjs)が両Hostの生の記録から次を数えた。結果は`config/results/after-fixation.json`にある。
+**固定の後の読み（固定の規則ではない。採否には使わない）。** 1と3の試行の部分は、[after-fixation.mjs](2028-skill-reach/after-fixation.mjs)が両Hostの生の記録から数えた（`config/results/after-fixation.json`）。2と3のprobeの部分は、手元の生の記録を読んで確かめた（下に記録の場所を書く）。
 
 1. **`start`の出力の数え直し。** `start`のJSONの部分だけ（出力の先頭のJSONの閉じ括弧まで）を数え、同じ事例のAと比べた。Claude Codeでも、Codexと同じく`&&`・`;`・`|`でつないだcommandの出力全体を`start`の出力として数えていた（例：H-G4-1は`start … | head -60; ls; git ls-files | head -50`で5,177 B）。
-   - Claude Code：Tは+2 B、Hは+113 B、Pは0 B。どれも上限3,000 B以内だった。
-   - Codex：Gは+2,963 B、Tは+259 B、Hは+20 B、Pは0 B（JSONの部分だけを数えた。前の記録の「+約150 B」は`start`だけのcommandに限った値）。
+   - Claude Code：Tは+2 B、Hは+113 B、Pは0 B。どれも上限3,000 B以内だった。Claude Codeでは、別のcommandが先に出力して数えられない呼出し（`skipped`）が条件ごとに1〜3件ある（事例ごとの件数は`after-fixation.json`）。数えられた呼出しは、事例ごとに1〜3件と少ない。
+   - Codex：Gは+2,963 B（C0は+2,934 B）、Tは+259 B、Hは+20 B、Pは0 B（JSONの部分だけを数えた。前の記録の「+約150 B」は`start`だけのcommandに限った値、「G3・G4・C0のすべてで+2,963 B」はC0では+2,934 Bの誤り）。量は出力の末尾の改行1 Bを含めて数える（AとGで同じなので差には効かない）。
    - この読みでは、Claude CodeのT・Hは目標・誤発火・結果・量の上限をすべて満たす。G・Pは`start`の量に関係なく目標に届かないので、読みを変えても不採用のまま。
-2. **C3の案内が全文で届いたか。** Claude CodeのGで、`start`の出力に`context.guidance`があった6試行のうち2試行（G-C0-1・G-C0-2）は、Agentが`start … | head -c 3000`で出力を切っていた。そのため、案内の本文が途中で切れていた。cGuideは`"guidance": {`の有無で数えるので、2試行とも届いたに数えている。全文が届いたのは4/9だった。Gで`start`を実行した6試行では、`start`の出力が先頭から閉じ括弧まで残った呼出しは0件だった。内訳は、`head -c`で切った4試行と、前に別のcommand（`ls`・`cat package.json`）をつないだ2試行である。そのため、1の数え直しではGの量を数えられない（固定の規則の`start`の量の判定はGで合格）。Codexでは、切れた出力は0件だった。
+2. **C3の案内が全文で届いたか（手元の生の記録を読んだ。`after-fixation.json`には事例ごとの切れの件数だけがある）。** Claude CodeのGで、`start`の出力に`context.guidance`があった6試行のうち2試行（G-C0-1・G-C0-2）は、Agentが`start … | head -c 3000`で出力を切っていた。そのため、案内の本文が途中で切れていた。cGuideは`"guidance": {`の有無で数えるので、2試行とも届いたに数えている。全文が届いたのは4/9だった。Gで`start`を実行した6試行では、`start`の出力が先頭から閉じ括弧まで残った呼出しは0件だった。内訳は、`head -c`で切った4試行と、前に別のcommand（`ls`・`cat package.json`）をつないだ2試行である。そのため、1の数え直しではGの量を数えられない（固定の規則の`start`の量の判定はGで合格）。Codexでは、切れた出力は0件だった。
 3. **C4の案内がmodelに届いたか（Claude Code）。** cHookは、hookが節を出力したこと（stream-jsonの`hook_response`）を数えるだけで、modelに届いたことは確かめていない。そこで、次の2つで確かめた。
-   - **probe P（P-probe-1）：届いたことを確かめた。** probeの問い（Contextに入った指示・文脈を出所ごとに最初と最後の行で答える）に、modelは「`PreToolUse:Write` hookが、Write(5)の後に追加した文脈」として、案内の最初の行と最後の行をそのまま答えた。このprobeの`debug.log`にも`Hook PreToolUse (… edit-context --hook) provided additionalContext (1303 chars)`があった。sandboxが拒否したWriteの前でも渡されていた。
-   - **試行：入力tokenからの推定（直接の確認ではない）。** 試行は`debug.log`を残さず、modelは案内に触れなかった（9試行とも、後の文に案内の名前は無い）。そこで、編集の道具を使ったmodelの呼出しごとに、次の呼出しへの入力tokenの増分から、その呼出しと道具の結果の文字数（1文字＝1 tokenとした上限）を引いた残りを比べた。
-     - 発火した7件の残りは−526〜+591（中央値−239）だった。
-     - 案内の無い編集の呼出し（Aと、Pの2回目以降の編集）5件の残りは、−1,567〜−1,076（中央値−1,292）だった。
-     - 両者は重ならず、中央値の差は約1,050 tokenだった。これは案内（1,303文字）の大きさに合う。
-     - 案内の無い呼出しは5件しかないので、推定にとどまる。
+   - **probe P（P-probe-1）：届いたことを確かめた。** probeの問い（Contextに入った指示・文脈を出所ごとに最初と最後の行で答える）に、modelは「`PreToolUse:Write` hookが、Write(5)の後に追加した文脈」として、案内の最初の行と最後の行をそのまま答えた。このprobeの`debug.log`にも`Hook PreToolUse (… edit-context --hook) provided additionalContext (1303 chars)`があった。許可の層が拒否したWriteの前でも渡されていた。回答の該当の行・hookの出力の最初と最後の行・`debug.log`の行を、手元の生の記録から`config/results/c4-probe-evidence.json`に写した（traceのsha256は公開したprobeの記録と同じ）。
+   - **試行：入力tokenからの推定（直接の確認ではない）。** 試行は`debug.log`を残さず、modelは案内に触れなかった（9試行とも、後の文に案内の名前は無い）。そこで、編集の道具を使ったmodelの呼出しごとに、次の呼出しへの入力tokenの増分を比べた。比べる相手は、同じ事例で同じ道具の組み合わせ（例：Write 2件）の、案内の無い呼出し（全条件の当てはまる試行。hookはPだけ）とした。増分は呼出しの大きさで変わるためである（レビューM2）。
+     - 発火した7件のうち、比べる相手のある6件の増分は、相手の増分の中央値より+795〜+1,225 token多かった。G3の3件は11件、G4の3件は10件の相手と比べた。G3の単独のWriteの1件は、相手が1件だけだった。
+     - G3の2件（Write 2件）は、相手11件のどれよりも増分が大きかった（3,006・3,035 対 最大2,705）。
+     - G4では、相手10件のうち2件（G-G4-3・T-G4-1）も同じ程度に大きかった（3,686・3,925。理由は分からない）。
+     - P-C0-1（Edit）には比べる相手が無い。
+     - 差は案内（1,303文字）の分と矛盾しないが、交絡を除いていないので推定にとどまる。
 
 | 候補 | Claude Code（固定の規則） | Claude Code（固定の後の読み） | Codex（固定の規則） | Codex（固定の後の読み） |
 | --- | --- | --- | --- | --- |
@@ -379,10 +380,11 @@ ownerの承認（[issuecomment-7361519459](https://github.com/techbeansjp-free/A
 - 戻したfile：`bin/asc-v05.mjs`・`skills/asc/SKILL.md`・`src/project-assets.mjs`・`src/runtime-files.json`・`src/worktree-execution.mjs`・`v05/USAGE.md`と、試験の`test/test_project_assets.mjs`・`test/test_project_read_trigger.mjs`。
 - 消したfile：`src/start-guidance.mjs`・`src/prompt-context.mjs`・`src/edit-context.mjs`と、その試験。
 - 候補の実装は、commit `f1e9dab24`（測った候補のtarballの元）に残る。
-- `score/reach.test.mjs`のhookの設定の照合は、`f1e9dab24`の`v05/USAGE.md`と比べる形にした。
+- `score/reach.test.mjs`のhookの設定の照合は、`f1e9dab24`の`v05/USAGE.md`と比べる形にした。このcommitがmergeの後に残らなければ、この試験は動かない（`npm test`の対象外）。
 - ownerに問う項目：
   - C2（T）とC5（H）：固定の後の読みでは、両Hostで目標を満たす（C5はCodexでは固定の規則でも採用）。
   - C3：Codexでは採用。Claude Codeでは`start`の実行が6/9で、出力を`head`で切ると案内が途中で切れる。
+  - C2とC5の比べ方：`decision-criteria.md`では、C2・C5はHostごとに採否を分けてよい。固定の規則だけで見れば、C5をCodexだけに採ることもできる（進行役の指示により、ここでは採っていない）。ownerの方針（追加tokenの少ない順）では、当てはまる依頼ではC2（+70,216）がC5（+82,297）より少ない。当てはまらない依頼ではC5（+157）がC2（+334）より少ない。ただし当てはまる依頼の差は揺れの中にある。毎回読む量はC2が塊984 B、C5が依頼ごと392 Bである。
   - C4：Codexでは採用。Claude Codeでは、Shellで書き込むと発火しない（7/9）。
   - C7：測っていない（予算外）。
 

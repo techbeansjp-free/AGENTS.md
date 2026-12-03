@@ -3,8 +3,8 @@
 //   startOnly  the bytes of the start JSON alone: the JSON object at the head of the output of a command running start
 //              (after Claude Code's "Exit code N" line), up to its closing brace. Output of commands chained after it
 //              (&&, ;, |) is left out: the fixed scorer counted the whole output (Codex T-G4-1 25,995 B). An output cut
-//              before the closing brace (the agent piped start into head) is counted as truncated and left out of the
-//              size. Per cell and case the largest complete start JSON and its increase over A's largest of the same
+//              before the closing brace (the agent piped start into head) is counted as truncated, and an output that
+//              another command printed first as skipped; both are left out of the size and counted. Per cell and case the largest complete start JSON and its increase over A's largest of the same
 //              case; the cell's increase is the largest over the cases that both have.
 //   hookReach  (Claude Code, cell P) whether the PreToolUse additionalContext reached the model, beyond the hook having
 //              emitted it (score/reach.mjs cHook). The trials keep no debug.log, so the evidence is the input tokens:
@@ -42,7 +42,8 @@ export function startOnlyBytes(host, events) {
   } else {
     for (const e of events) if (e.type === 'item.completed' && e.item?.type === 'command_execution' && START.test(e.item.command)) outs.push(String(e.item.aggregated_output ?? ''));
   }
-  return outs.map(leadingStartJson).filter(Boolean);
+  // A start call whose output does not begin with the start JSON (another command printed first) is kept as skipped.
+  return outs.map((o) => leadingStartJson(o) ?? {skipped: true});
 }
 
 const GUIDE = 'ASCの案内（skills/asc/references/implementation.md#';
@@ -88,13 +89,14 @@ function main() {
   const result = {schema: 'asc-2028-after-fixation/v1', startOnly: {}, hookReach: {}};
   for (const [host, root] of [['claude', claudeRoot], ['codex', codexRoot]]) {
     if (root === '-') continue;
-    const per = {}, truncated = {};
+    const per = {}, truncated = {}, skipped = {};
     for (const c of CELLS) for (const k of APPLICABLE) for (let rep = 1; rep <= 3; rep++) {
       const dir = path.join(root, `${c}-${k}-${rep}`);
       if (!fs.existsSync(path.join(dir, 'trace.jsonl'))) continue;
       const found = startOnlyBytes(host, lines(path.join(dir, 'trace.jsonl')));
       ((per[c] ??= {})[k] ??= []).push(...found.filter((x) => x.complete).map((x) => x.bytes));
-      ((truncated[c] ??= {})[k] ??= 0); truncated[c][k] += found.filter((x) => !x.complete).length;
+      ((truncated[c] ??= {})[k] ??= 0); truncated[c][k] += found.filter((x) => !x.skipped && !x.complete).length;
+      ((skipped[c] ??= {})[k] ??= 0); skipped[c][k] += found.filter((x) => x.skipped).length;
     }
     const max = (xs) => (xs?.length ? Math.max(...xs) : null);
     const cells = {};
@@ -102,7 +104,7 @@ function main() {
       const byCase = {};
       for (const k of APPLICABLE) {
         const mc = max(per[c]?.[k]), ma = max(per.A?.[k]);
-        byCase[k] = {max: mc, aMax: ma, increase: mc === null || ma === null ? null : mc - ma, complete: per[c]?.[k]?.length ?? 0, truncated: truncated[c]?.[k] ?? 0};
+        byCase[k] = {max: mc, aMax: ma, increase: mc === null || ma === null ? null : mc - ma, complete: per[c]?.[k]?.length ?? 0, truncated: truncated[c]?.[k] ?? 0, skipped: skipped[c]?.[k] ?? 0};
       }
       const inc = Object.values(byCase).map((x) => x.increase).filter((x) => x !== null);
       cells[c] = {byCase, increase: inc.length ? Math.max(...inc) : null, withinCap: inc.length ? Math.max(...inc) <= 3000 : null};
@@ -114,14 +116,22 @@ function main() {
         if (!fs.existsSync(path.join(dir, 'trace.jsonl'))) continue;
         result.hookReach[`P-${k}-${rep}`] = hookReach(lines(path.join(dir, 'trace.jsonl')));
       }
+      // Control (review M2, L2): every edit call without the guidance in the applicable trials of all cells (no cell but P
+      // has the hook). Size-matched: for each hooked call, the controls of the same case and the same tools; the excess is
+      // the hooked jump minus their median jump.
       const control = [];
-      for (const k of APPLICABLE) for (let rep = 1; rep <= 3; rep++) for (const c of ['A', 'P']) {
+      for (const c of CELLS) for (const k of APPLICABLE) for (let rep = 1; rep <= 3; rep++) {
         const f = path.join(root, `${c}-${k}-${rep}`, 'trace.jsonl');
-        if (fs.existsSync(f)) control.push(...editCalls(lines(f)).filter((x) => !x.hooked).map((x) => ({trial: `${c}-${k}-${rep}`, ...x})));
+        if (fs.existsSync(f)) control.push(...editCalls(lines(f)).filter((x) => !x.hooked).map((x) => ({trial: `${c}-${k}-${rep}`, case: k, ...x})));
       }
-      const hooked = Object.entries(result.hookReach).flatMap(([t, v]) => v.calls.filter((x) => x.hooked).map((x) => ({trial: t, ...x})));
-      const q = (xs) => { const s = xs.map((x) => x.residual).sort((a, b) => a - b); return s.length ? {n: s.length, min: s[0], median: s[Math.floor(s.length / 2)], max: s.at(-1)} : null; };
-      result.hookReachSummary = {hooked: q(hooked), control: q(control), hookedTrials: hooked.length, controlCalls: control.length, hookedCalls: hooked, controlAbove500: control.filter((x) => x.residual > 500)};
+      const med = (xs) => { const t = [...xs].sort((x, y) => x - y); return t.length ? (t.length % 2 ? t[(t.length - 1) / 2] : (t[t.length / 2 - 1] + t[t.length / 2]) / 2) : null; };
+      const hooked = Object.entries(result.hookReach).flatMap(([t, v]) => v.calls.filter((x) => x.hooked).map((x) => {
+        const k = t.split('-')[1], same = control.filter((y) => y.case === k && y.tools.join('+') === x.tools.join('+'));
+        const m = med(same.map((y) => y.jump));
+        return {trial: t, ...x, matchedControls: same.length, matchedMedianJump: m, excess: m === null ? null : x.jump - m};
+      }));
+      result.hookReachSummary = {hookedCalls: hooked, controlCalls: control,
+        note: 'excess = hooked jump - median jump of the controls with the same case and tools. Controls whose own jump is far above their group (unexplained context) are kept and shown.'};
     }
   }
   fs.writeFileSync(outFile, JSON.stringify(result, null, 1) + '\n');
