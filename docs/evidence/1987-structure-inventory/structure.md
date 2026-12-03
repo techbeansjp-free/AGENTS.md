@@ -86,7 +86,7 @@ echo '{}' | node .claude/hooks/asc-guard.mjs session-start | wc -c     # 開発r
 
 `SKILL.md`のbyteの推移（tag時点）：v0.5.100 19,557 → v0.5.150 34,566 → v0.5.177 34,567 → v0.5.190 34,716 → v0.5.197 34,716 → v0.5.210 34,981 → v0.5.220 35,283 → v0.5.230 35,510 → v0.5.236 35,510。
 
-token：今回はモデル呼出しをしていないため実測していない。【推】#1784はHostのReadで本文19,774 Bを7,383 token（行番号・tool枠を含む）と測った。同じ比率（約0.373 token/B）なら35,510 Bは約13,300 tokenだが、文の構成が変わっているので推定値にすぎない。実測は既存の`docs/evidence/1784-skill-diet/harness/token-count.mjs`の方法（モデル呼出しを伴う）で、ゲート後に基準版を固定してから行う。
+token：今回はモデル呼出しをしていないため実測していない。【推】#1784はHostのReadで`SKILL.md`（frontmatterを含むfile全体）19,774 Bを7,383 token（行番号・tool枠を含む）と測った。同じ比率（約0.373 token/B）なら35,510 Bは約13,300 tokenだが、文の構成が変わっているので推定値にすぎない。実測は既存の`docs/evidence/1784-skill-diet/harness/token-count.mjs`の方法（モデル呼出しを伴う）で、ゲート後に基準版を固定してから行う。
 
 ## 4. 所見
 
