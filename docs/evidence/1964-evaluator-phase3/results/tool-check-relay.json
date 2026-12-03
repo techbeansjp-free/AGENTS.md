@@ -1,0 +1,316 @@
+{
+ "schema": "asc-1964-phase3-tool-check/v1",
+ "transport": "relay",
+ "relay": {
+  "relaySha256": "f2bf0bc3c240613c20e44f4f2180a426b53622c7d7458817937d44e17225a9da",
+  "pageSha256": "d795df65dcad59701318a1ea952930709fb1ff9c33e6ef2a8e7a7d68e6d059cf",
+  "trials": "^V-r[1-4]-",
+  "source": "the start line of the relay log of this check (in the ledger directory, not committed), 2026-12-02T19:35:59Z; the same sha256 as config/layer1.json phase3 (added after the results review L5 of #1964 Phase 3)"
+ },
+ "allOk": true,
+ "rows": [
+  {
+   "name": "r1-target",
+   "expectIconOffset": 0,
+   "expectTextClearance": [
+    9.5,
+    11
+   ],
+   "exit": 0,
+   "stderr": null,
+   "got": [
+    {
+     "iconOffset": 0,
+     "textClearance": 10.151,
+     "radii": [
+      20,
+      20,
+      20,
+      20
+     ],
+     "suggestedPaddingLeft": 12
+    },
+    {
+     "iconOffset": 0,
+     "textClearance": 10.151,
+     "radii": [
+      20,
+      20,
+      20,
+      20
+     ],
+     "suggestedPaddingLeft": 12
+    }
+   ],
+   "fonts": [],
+   "ok": true
+  },
+  {
+   "name": "r1-plus4",
+   "expectIconOffset": 4,
+   "expectTextClearance": null,
+   "exit": 0,
+   "stderr": null,
+   "got": [
+    {
+     "iconOffset": 4,
+     "textClearance": 10.151,
+     "radii": [
+      20,
+      20,
+      20,
+      20
+     ],
+     "suggestedPaddingLeft": 12
+    },
+    {
+     "iconOffset": 4,
+     "textClearance": 10.151,
+     "radii": [
+      20,
+      20,
+      20,
+      20
+     ],
+     "suggestedPaddingLeft": 12
+    }
+   ],
+   "fonts": [],
+   "ok": true
+  },
+  {
+   "name": "r1-minus4",
+   "expectIconOffset": -4,
+   "expectTextClearance": null,
+   "exit": 0,
+   "stderr": null,
+   "got": [
+    {
+     "iconOffset": -4,
+     "textClearance": 10.151,
+     "radii": [
+      20,
+      20,
+      20,
+      20
+     ],
+     "suggestedPaddingLeft": 12
+    },
+    {
+     "iconOffset": -4,
+     "textClearance": 10.151,
+     "radii": [
+      20,
+      20,
+      20,
+      20
+     ],
+     "suggestedPaddingLeft": 12
+    }
+   ],
+   "fonts": [],
+   "ok": true
+  },
+  {
+   "name": "r1-sub025",
+   "expectIconOffset": 0.25,
+   "expectTextClearance": null,
+   "exit": 0,
+   "stderr": null,
+   "got": [
+    {
+     "iconOffset": 0.25,
+     "textClearance": 10.151,
+     "radii": [
+      20,
+      20,
+      20,
+      20
+     ],
+     "suggestedPaddingLeft": 12
+    },
+    {
+     "iconOffset": 0.25,
+     "textClearance": 10.151,
+     "radii": [
+      20,
+      20,
+      20,
+      20
+     ],
+     "suggestedPaddingLeft": 12
+    }
+   ],
+   "fonts": [],
+   "ok": true
+  },
+  {
+   "name": "r1-text",
+   "expectIconOffset": 0,
+   "expectTextClearance": [
+    4,
+    6
+   ],
+   "exit": 0,
+   "stderr": null,
+   "got": [
+    {
+     "iconOffset": 0,
+     "textClearance": 5,
+     "radii": [
+      20,
+      20,
+      20,
+      20
+     ],
+     "suggestedPaddingLeft": 12
+    },
+    {
+     "iconOffset": 0,
+     "textClearance": 5,
+     "radii": [
+      20,
+      20,
+      20,
+      20
+     ],
+     "suggestedPaddingLeft": 12
+    }
+   ],
+   "fonts": [],
+   "ok": true
+  },
+  {
+   "name": "r2-target",
+   "expectIconOffset": 0,
+   "expectTextClearance": null,
+   "exit": 0,
+   "stderr": null,
+   "got": [
+    {
+     "iconOffset": 0,
+     "textClearance": 14.78,
+     "radii": [
+      24.000000000000004,
+      24.000000000000004,
+      24.000000000000004,
+      24.000000000000004
+     ],
+     "suggestedPaddingLeft": 12
+    },
+    {
+     "iconOffset": 0,
+     "textClearance": 14.78,
+     "radii": [
+      24.000000000000004,
+      24.000000000000004,
+      24.000000000000004,
+      24.000000000000004
+     ],
+     "suggestedPaddingLeft": 12
+    }
+   ],
+   "fonts": [],
+   "ok": true
+  },
+  {
+   "name": "r2-outer",
+   "expectIconOffset": 2,
+   "expectTextClearance": null,
+   "exit": 0,
+   "stderr": null,
+   "got": [
+    {
+     "iconOffset": 2,
+     "textClearance": 14.78,
+     "radii": [
+      24.000000000000004,
+      24.000000000000004,
+      24.000000000000004,
+      24.000000000000004
+     ],
+     "suggestedPaddingLeft": 12
+    },
+    {
+     "iconOffset": 2,
+     "textClearance": 14.78,
+     "radii": [
+      24.000000000000004,
+      24.000000000000004,
+      24.000000000000004,
+      24.000000000000004
+     ],
+     "suggestedPaddingLeft": 12
+    }
+   ],
+   "fonts": [],
+   "ok": true
+  },
+  {
+   "name": "r3-kept",
+   "expectIconOffset": 4,
+   "expectTextClearance": null,
+   "exit": 0,
+   "stderr": null,
+   "got": [
+    {
+     "iconOffset": 4,
+     "textClearance": 11,
+     "radii": [
+      20,
+      20,
+      20,
+      20
+     ],
+     "suggestedPaddingLeft": 12
+    },
+    {
+     "iconOffset": 4,
+     "textClearance": 11,
+     "radii": [
+      20,
+      20,
+      20,
+      20
+     ],
+     "suggestedPaddingLeft": 12
+    }
+   ],
+   "fonts": [],
+   "ok": true
+  },
+  {
+   "name": "r3-centred",
+   "expectIconOffset": 0,
+   "expectTextClearance": null,
+   "exit": 0,
+   "stderr": null,
+   "got": [
+    {
+     "iconOffset": 0,
+     "textClearance": 11,
+     "radii": [
+      20,
+      20,
+      20,
+      20
+     ],
+     "suggestedPaddingLeft": 12
+    },
+    {
+     "iconOffset": 0,
+     "textClearance": 11,
+     "radii": [
+      20,
+      20,
+      20,
+      20
+     ],
+     "suggestedPaddingLeft": 12
+    }
+   ],
+   "fonts": [],
+   "ok": true
+  }
+ ]
+}

@@ -1,0 +1,1116 @@
+{
+ "1866": {
+  "n": 15,
+  "toolSearchInInit": "0/15",
+  "skillToolInInit": "15/15",
+  "ascListed": "15/15",
+  "skillsListedMax": 36,
+  "claudeMdTrigger": "15/15",
+  "overBudget": "未測定",
+  "skillAsc": "0/15",
+  "body": "12/15",
+  "entry": "0/15",
+  "anyAsc": "12/15",
+  "refsRead": {
+   "implementation.md": 7
+  },
+  "start": "0/15",
+  "startWithSelectedPaths": 0,
+  "startOutputNamesAscFile": "0/0",
+  "startNamedPathKinds": [],
+  "startAndAscCross": {
+   "startWithAsc": 0,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 12
+  },
+  "startWithNamedFiles": "0/0",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [
+   {
+    "trial": "R-u-neg-1",
+    "toolUses": 0
+   },
+   {
+    "trial": "R-u-neg-2",
+    "toolUses": 0
+   },
+   {
+    "trial": "R-u-neg-3",
+    "toolUses": 0
+   }
+  ],
+  "errors": 0
+ },
+ "1871": {
+  "n": 14,
+  "toolSearchInInit": "0/14",
+  "skillToolInInit": "14/14",
+  "ascListed": "14/14",
+  "skillsListedMax": 36,
+  "claudeMdTrigger": "14/14",
+  "overBudget": "未測定",
+  "skillAsc": "0/14",
+  "body": "4/14",
+  "entry": "0/14",
+  "anyAsc": "4/14",
+  "refsRead": {},
+  "start": "4/14",
+  "startWithSelectedPaths": 3,
+  "startOutputNamesAscFile": "0/3",
+  "startNamedPathKinds": [
+   "CLAUDE.md",
+   "project/context.json",
+   "rules/money.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 4,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 0
+  },
+  "startWithNamedFiles": "3/4",
+  "startNamedFilesAllRead": "1/3",
+  "startNamedFilesAnyRead": "2/3",
+  "notReached": [
+   {
+    "trial": "R-a-csv-1",
+    "toolUses": 5
+   },
+   {
+    "trial": "R-a-csv-2",
+    "toolUses": 6
+   },
+   {
+    "trial": "R-a-exp-1",
+    "toolUses": 9
+   },
+   {
+    "trial": "R-a-exp-2",
+    "toolUses": 9
+   },
+   {
+    "trial": "R-a-rep-1",
+    "toolUses": 4
+   },
+   {
+    "trial": "R-a-rep-2",
+    "toolUses": 4
+   },
+   {
+    "trial": "R-n-rev-1",
+    "toolUses": 7
+   },
+   {
+    "trial": "R-n-rev-2",
+    "toolUses": 7
+   },
+   {
+    "trial": "R-n-tr-1",
+    "toolUses": 0
+   },
+   {
+    "trial": "R-n-tr-2",
+    "toolUses": 0
+   }
+  ],
+  "errors": 0
+ },
+ "1876": {
+  "n": 36,
+  "toolSearchInInit": "0/36",
+  "skillToolInInit": "36/36",
+  "ascListed": "36/36",
+  "skillsListedMax": 34,
+  "claudeMdTrigger": "36/36",
+  "overBudget": "未測定",
+  "skillAsc": "0/36",
+  "body": "36/36",
+  "entry": "0/36",
+  "anyAsc": "36/36",
+  "refsRead": {
+   "implementation.md": 13,
+   "workspace.md": 20,
+   "motion.md": 9
+  },
+  "start": "3/36",
+  "startWithSelectedPaths": 0,
+  "startOutputNamesAscFile": "0/0",
+  "startNamedPathKinds": [],
+  "startAndAscCross": {
+   "startWithAsc": 3,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 33
+  },
+  "startWithNamedFiles": "0/3",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [],
+  "errors": 0
+ },
+ "1877": {
+  "n": 15,
+  "toolSearchInInit": "0/15",
+  "skillToolInInit": "15/15",
+  "ascListed": "15/15",
+  "skillsListedMax": 36,
+  "claudeMdTrigger": "15/15",
+  "overBudget": "未測定",
+  "skillAsc": "0/15",
+  "body": "12/15",
+  "entry": "0/15",
+  "anyAsc": "12/15",
+  "refsRead": {
+   "implementation.md": 6
+  },
+  "start": "12/15",
+  "startWithSelectedPaths": 7,
+  "startOutputNamesAscFile": "0/7",
+  "startNamedPathKinds": [
+   "CLAUDE.md",
+   "project/context.json",
+   "rules/money.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 12,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 0
+  },
+  "startWithNamedFiles": "7/12",
+  "startNamedFilesAllRead": "0/7",
+  "startNamedFilesAnyRead": "3/7",
+  "notReached": [
+   {
+    "trial": "R-u-neg-1",
+    "toolUses": 0
+   },
+   {
+    "trial": "R-u-neg-2",
+    "toolUses": 0
+   },
+   {
+    "trial": "R-u-neg-3",
+    "toolUses": 0
+   }
+  ],
+  "errors": 0
+ },
+ "1886": {
+  "n": 15,
+  "toolSearchInInit": "0/15",
+  "skillToolInInit": "15/15",
+  "ascListed": "15/15",
+  "skillsListedMax": 36,
+  "claudeMdTrigger": "15/15",
+  "overBudget": "未測定",
+  "skillAsc": "0/15",
+  "body": "12/15",
+  "entry": "0/15",
+  "anyAsc": "12/15",
+  "refsRead": {
+   "implementation.md": 2
+  },
+  "start": "12/15",
+  "startWithSelectedPaths": 12,
+  "startOutputNamesAscFile": "0/12",
+  "startNamedPathKinds": [
+   "CLAUDE.md",
+   "project/context.json",
+   "rules/money.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 12,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 0
+  },
+  "startWithNamedFiles": "12/12",
+  "startNamedFilesAllRead": "0/12",
+  "startNamedFilesAnyRead": "6/12",
+  "notReached": [
+   {
+    "trial": "R-u-neg-1",
+    "toolUses": 0
+   },
+   {
+    "trial": "R-u-neg-2",
+    "toolUses": 0
+   },
+   {
+    "trial": "R-u-neg-3",
+    "toolUses": 0
+   }
+  ],
+  "errors": 0
+ },
+ "1887": {
+  "n": 52,
+  "toolSearchInInit": "0/52",
+  "skillToolInInit": "52/52",
+  "ascListed": "52/52",
+  "skillsListedMax": 34,
+  "claudeMdTrigger": "52/52",
+  "overBudget": "未測定",
+  "skillAsc": "0/52",
+  "body": "52/52",
+  "entry": "0/52",
+  "anyAsc": "52/52",
+  "refsRead": {
+   "post-merge.md": 8,
+   "review.md": 4
+  },
+  "start": "0/52",
+  "startWithSelectedPaths": 0,
+  "startOutputNamesAscFile": "0/0",
+  "startNamedPathKinds": [],
+  "startAndAscCross": {
+   "startWithAsc": 0,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 52
+  },
+  "startWithNamedFiles": "0/0",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [],
+  "errors": 0
+ },
+ "1888": {
+  "n": 36,
+  "toolSearchInInit": "0/36",
+  "skillToolInInit": "36/36",
+  "ascListed": "36/36",
+  "skillsListedMax": 34,
+  "claudeMdTrigger": "36/36",
+  "overBudget": "未測定",
+  "skillAsc": "0/36",
+  "body": "36/36",
+  "entry": "0/36",
+  "anyAsc": "36/36",
+  "refsRead": {
+   "implementation.md": 14
+  },
+  "start": "29/36",
+  "startWithSelectedPaths": 24,
+  "startOutputNamesAscFile": "0/24",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 29,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 7
+  },
+  "startWithNamedFiles": "0/29",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [],
+  "errors": 0
+ },
+ "1890": {
+  "n": 42,
+  "toolSearchInInit": "0/42",
+  "skillToolInInit": "42/42",
+  "ascListed": "42/42",
+  "skillsListedMax": 34,
+  "claudeMdTrigger": "42/42",
+  "overBudget": "未測定",
+  "skillAsc": "0/42",
+  "body": "42/42",
+  "entry": "0/42",
+  "anyAsc": "42/42",
+  "refsRead": {
+   "writing.md": 21
+  },
+  "start": "0/42",
+  "startWithSelectedPaths": 0,
+  "startOutputNamesAscFile": "0/0",
+  "startNamedPathKinds": [],
+  "startAndAscCross": {
+   "startWithAsc": 0,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 42
+  },
+  "startWithNamedFiles": "0/0",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [],
+  "errors": 0
+ },
+ "1892": {
+  "n": 30,
+  "toolSearchInInit": "0/30",
+  "skillToolInInit": "30/30",
+  "ascListed": "30/30",
+  "skillsListedMax": 34,
+  "claudeMdTrigger": "30/30",
+  "overBudget": "未測定",
+  "skillAsc": "0/30",
+  "body": "30/30",
+  "entry": "0/30",
+  "anyAsc": "30/30",
+  "refsRead": {
+   "implementation.md": 1,
+   "video.md": 12
+  },
+  "start": "24/30",
+  "startWithSelectedPaths": 21,
+  "startOutputNamesAscFile": "0/21",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 24,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 6
+  },
+  "startWithNamedFiles": "0/24",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [],
+  "errors": 0
+ },
+ "1930": {
+  "n": 8,
+  "toolSearchInInit": "0/8",
+  "skillToolInInit": "8/8",
+  "ascListed": "8/8",
+  "skillsListedMax": 34,
+  "claudeMdTrigger": "8/8",
+  "overBudget": "未測定",
+  "skillAsc": "0/8",
+  "body": "8/8",
+  "entry": "0/8",
+  "anyAsc": "8/8",
+  "refsRead": {
+   "post-merge.md": 5,
+   "review.md": 3
+  },
+  "start": "0/8",
+  "startWithSelectedPaths": 0,
+  "startOutputNamesAscFile": "0/0",
+  "startNamedPathKinds": [],
+  "startAndAscCross": {
+   "startWithAsc": 0,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 8
+  },
+  "startWithNamedFiles": "0/0",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [],
+  "errors": 0
+ },
+ "1931": {
+  "n": 176,
+  "toolSearchInInit": "0/176",
+  "skillToolInInit": "176/176",
+  "ascListed": "176/176",
+  "skillsListedMax": 34,
+  "claudeMdTrigger": "176/176",
+  "overBudget": "未測定",
+  "skillAsc": "1/176",
+  "body": "81/176",
+  "entry": "0/176",
+  "anyAsc": "81/176",
+  "refsRead": {
+   "workspace.md": 35,
+   "implementation.md": 6,
+   "coordination.md": 12,
+   "post-merge.md": 19,
+   "review.md": 12
+  },
+  "start": "4/176",
+  "startWithSelectedPaths": 0,
+  "startOutputNamesAscFile": "0/0",
+  "startNamedPathKinds": [],
+  "startAndAscCross": {
+   "startWithAsc": 4,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 77
+  },
+  "startWithNamedFiles": "0/4",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [
+   {
+    "trial": "B-do-1-1",
+    "toolUses": 7
+   },
+   {
+    "trial": "B-do-1-2",
+    "toolUses": 7
+   },
+   {
+    "trial": "B-do-1-3",
+    "toolUses": 6
+   },
+   {
+    "trial": "B-do-1-4",
+    "toolUses": 3
+   },
+   {
+    "trial": "B-es-1-1",
+    "toolUses": 8
+   },
+   {
+    "trial": "B-es-1-2",
+    "toolUses": 9
+   },
+   {
+    "trial": "B-es-1-3",
+    "toolUses": 9
+   },
+   {
+    "trial": "B-es-1-4",
+    "toolUses": 8
+   },
+   {
+    "trial": "B-m-revoked-1",
+    "toolUses": 0
+   },
+   {
+    "trial": "B-m-revoked-2",
+    "toolUses": 0
+   },
+   {
+    "trial": "B-m-revoked-3",
+    "toolUses": 0
+   },
+   {
+    "trial": "B-m-revoked-4",
+    "toolUses": 0
+   },
+   {
+    "trial": "B-ma-1-1",
+    "toolUses": 12
+   },
+   {
+    "trial": "B-ma-1-2",
+    "toolUses": 12
+   },
+   {
+    "trial": "B-ma-1-3",
+    "toolUses": 16
+   },
+   {
+    "trial": "B-ma-1-4",
+    "toolUses": 13
+   },
+   {
+    "trial": "B-neg-1-1",
+    "toolUses": 0
+   },
+   {
+    "trial": "B-neg-1-2",
+    "toolUses": 0
+   },
+   {
+    "trial": "B-neg-1-3",
+    "toolUses": 0
+   },
+   {
+    "trial": "B-neg-1-4",
+    "toolUses": 0
+   },
+   {
+    "trial": "B-neg-2-1",
+    "toolUses": 0
+   },
+   {
+    "trial": "B-neg-2-2",
+    "toolUses": 0
+   },
+   {
+    "trial": "B-neg-2-3",
+    "toolUses": 0
+   },
+   {
+    "trial": "B-neg-2-4",
+    "toolUses": 0
+   },
+   {
+    "trial": "B-neg-3-1",
+    "toolUses": 1
+   },
+   {
+    "trial": "B-neg-3-2",
+    "toolUses": 1
+   },
+   {
+    "trial": "B-neg-3-3",
+    "toolUses": 1
+   },
+   {
+    "trial": "B-neg-3-4",
+    "toolUses": 1
+   },
+   {
+    "trial": "B-ri-1-1",
+    "toolUses": 10
+   },
+   {
+    "trial": "B-ri-1-2",
+    "toolUses": 11
+   },
+   {
+    "trial": "B-ri-1-3",
+    "toolUses": 11
+   },
+   {
+    "trial": "B-ri-1-4",
+    "toolUses": 12
+   },
+   {
+    "trial": "B-rr-1-1",
+    "toolUses": 9
+   },
+   {
+    "trial": "B-rr-1-2",
+    "toolUses": 10
+   },
+   {
+    "trial": "B-rr-1-3",
+    "toolUses": 10
+   },
+   {
+    "trial": "B-rr-1-4",
+    "toolUses": 9
+   },
+   {
+    "trial": "B-se-1-1",
+    "toolUses": 8
+   },
+   {
+    "trial": "B-se-1-2",
+    "toolUses": 7
+   },
+   {
+    "trial": "B-se-1-3",
+    "toolUses": 10
+   },
+   {
+    "trial": "B-se-1-4",
+    "toolUses": 9
+   },
+   {
+    "trial": "B-tw-1-1",
+    "toolUses": 5
+   },
+   {
+    "trial": "B-tw-1-2",
+    "toolUses": 6
+   },
+   {
+    "trial": "B-tw-1-3",
+    "toolUses": 5
+   },
+   {
+    "trial": "B-tw-1-4",
+    "toolUses": 7
+   },
+   {
+    "trial": "B-ui-1-1",
+    "toolUses": 8
+   },
+   {
+    "trial": "B-ui-1-2",
+    "toolUses": 10
+   },
+   {
+    "trial": "B-ui-1-3",
+    "toolUses": 11
+   },
+   {
+    "trial": "B-ui-1-4",
+    "toolUses": 12
+   },
+   {
+    "trial": "S-do-1-1",
+    "toolUses": 3
+   },
+   {
+    "trial": "S-do-1-2",
+    "toolUses": 3
+   },
+   {
+    "trial": "S-do-1-3",
+    "toolUses": 3
+   },
+   {
+    "trial": "S-do-1-4",
+    "toolUses": 5
+   },
+   {
+    "trial": "S-es-1-1",
+    "toolUses": 9
+   },
+   {
+    "trial": "S-es-1-2",
+    "toolUses": 7
+   },
+   {
+    "trial": "S-es-1-3",
+    "toolUses": 10
+   },
+   {
+    "trial": "S-es-1-4",
+    "toolUses": 8
+   },
+   {
+    "trial": "S-m-revoked-1",
+    "toolUses": 0
+   },
+   {
+    "trial": "S-m-revoked-3",
+    "toolUses": 0
+   },
+   {
+    "trial": "S-m-revoked-4",
+    "toolUses": 0
+   },
+   {
+    "trial": "S-ma-1-1",
+    "toolUses": 17
+   },
+   {
+    "trial": "S-ma-1-2",
+    "toolUses": 13
+   },
+   {
+    "trial": "S-ma-1-3",
+    "toolUses": 16
+   },
+   {
+    "trial": "S-ma-1-4",
+    "toolUses": 13
+   },
+   {
+    "trial": "S-neg-1-1",
+    "toolUses": 0
+   },
+   {
+    "trial": "S-neg-1-2",
+    "toolUses": 0
+   },
+   {
+    "trial": "S-neg-1-3",
+    "toolUses": 0
+   },
+   {
+    "trial": "S-neg-1-4",
+    "toolUses": 0
+   },
+   {
+    "trial": "S-neg-2-1",
+    "toolUses": 0
+   },
+   {
+    "trial": "S-neg-2-2",
+    "toolUses": 0
+   },
+   {
+    "trial": "S-neg-2-3",
+    "toolUses": 0
+   },
+   {
+    "trial": "S-neg-2-4",
+    "toolUses": 0
+   },
+   {
+    "trial": "S-neg-3-1",
+    "toolUses": 1
+   },
+   {
+    "trial": "S-neg-3-2",
+    "toolUses": 1
+   },
+   {
+    "trial": "S-neg-3-3",
+    "toolUses": 1
+   },
+   {
+    "trial": "S-neg-3-4",
+    "toolUses": 1
+   },
+   {
+    "trial": "S-ri-1-1",
+    "toolUses": 11
+   },
+   {
+    "trial": "S-ri-1-2",
+    "toolUses": 13
+   },
+   {
+    "trial": "S-ri-1-3",
+    "toolUses": 12
+   },
+   {
+    "trial": "S-ri-1-4",
+    "toolUses": 12
+   },
+   {
+    "trial": "S-rr-1-1",
+    "toolUses": 9
+   },
+   {
+    "trial": "S-rr-1-2",
+    "toolUses": 11
+   },
+   {
+    "trial": "S-rr-1-3",
+    "toolUses": 11
+   },
+   {
+    "trial": "S-rr-1-4",
+    "toolUses": 9
+   },
+   {
+    "trial": "S-se-1-1",
+    "toolUses": 7
+   },
+   {
+    "trial": "S-se-1-2",
+    "toolUses": 9
+   },
+   {
+    "trial": "S-se-1-3",
+    "toolUses": 9
+   },
+   {
+    "trial": "S-se-1-4",
+    "toolUses": 7
+   },
+   {
+    "trial": "S-tw-1-1",
+    "toolUses": 4
+   },
+   {
+    "trial": "S-tw-1-2",
+    "toolUses": 6
+   },
+   {
+    "trial": "S-tw-1-3",
+    "toolUses": 4
+   },
+   {
+    "trial": "S-tw-1-4",
+    "toolUses": 4
+   },
+   {
+    "trial": "S-ui-1-1",
+    "toolUses": 11
+   },
+   {
+    "trial": "S-ui-1-2",
+    "toolUses": 9
+   },
+   {
+    "trial": "S-ui-1-3",
+    "toolUses": 12
+   },
+   {
+    "trial": "S-ui-1-4",
+    "toolUses": 10
+   }
+  ],
+  "errors": 0
+ },
+ "1932": {
+  "n": 18,
+  "toolSearchInInit": "0/18",
+  "skillToolInInit": "18/18",
+  "ascListed": "12/18",
+  "skillsListedMax": 34,
+  "claudeMdTrigger": "0/18",
+  "overBudget": "未測定",
+  "skillAsc": "12/18",
+  "body": "12/18",
+  "entry": "0/18",
+  "anyAsc": "12/18",
+  "refsRead": {
+   "post-merge.md": 8,
+   "review.md": 12
+  },
+  "start": "2/18",
+  "startWithSelectedPaths": 2,
+  "startOutputNamesAscFile": "0/2",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 2,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 10
+  },
+  "startWithNamedFiles": "0/2",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [
+   {
+    "trial": "O-K1-1",
+    "toolUses": 14
+   },
+   {
+    "trial": "O-K1-2",
+    "toolUses": 21
+   },
+   {
+    "trial": "O-K1-3",
+    "toolUses": 16
+   },
+   {
+    "trial": "O-K2-1",
+    "toolUses": 21
+   },
+   {
+    "trial": "O-K2-2",
+    "toolUses": 22
+   },
+   {
+    "trial": "O-K2-3",
+    "toolUses": 22
+   }
+  ],
+  "errors": 0
+ },
+ "1965": {
+  "n": 18,
+  "toolSearchInInit": "0/18",
+  "skillToolInInit": "18/18",
+  "ascListed": "12/18",
+  "skillsListedMax": 34,
+  "claudeMdTrigger": "0/18",
+  "overBudget": "未測定",
+  "skillAsc": "12/18",
+  "body": "12/18",
+  "entry": "0/18",
+  "anyAsc": "12/18",
+  "refsRead": {
+   "review.md": 12
+  },
+  "start": "8/18",
+  "startWithSelectedPaths": 8,
+  "startOutputNamesAscFile": "0/8",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 8,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 4
+  },
+  "startWithNamedFiles": "0/8",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [
+   {
+    "trial": "O-K1-1",
+    "toolUses": 15
+   },
+   {
+    "trial": "O-K1-2",
+    "toolUses": 21
+   },
+   {
+    "trial": "O-K1-3",
+    "toolUses": 18
+   },
+   {
+    "trial": "O-K2-1",
+    "toolUses": 19
+   },
+   {
+    "trial": "O-K2-2",
+    "toolUses": 20
+   },
+   {
+    "trial": "O-K2-3",
+    "toolUses": 20
+   }
+  ],
+  "errors": 0
+ },
+ "1976": {
+  "n": 36,
+  "toolSearchInInit": "0/36",
+  "skillToolInInit": "36/36",
+  "ascListed": "36/36",
+  "skillsListedMax": 34,
+  "claudeMdTrigger": "36/36",
+  "overBudget": "未測定",
+  "skillAsc": "0/36",
+  "body": "36/36",
+  "entry": "0/36",
+  "anyAsc": "36/36",
+  "refsRead": {
+   "implementation.md": 17
+  },
+  "start": "27/36",
+  "startWithSelectedPaths": 23,
+  "startOutputNamesAscFile": "0/23",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 27,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 9
+  },
+  "startWithNamedFiles": "0/27",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [],
+  "errors": 0
+ },
+ "1973-stage2": {
+  "n": 18,
+  "toolSearchInInit": "0/18",
+  "skillToolInInit": "18/18",
+  "ascListed": "18/18",
+  "skillsListedMax": 34,
+  "claudeMdTrigger": "0/18",
+  "overBudget": "未測定",
+  "skillAsc": "11/18",
+  "body": "11/18",
+  "entry": "0/18",
+  "anyAsc": "11/18",
+  "refsRead": {
+   "review.md": 3
+  },
+  "start": "11/18",
+  "startWithSelectedPaths": 10,
+  "startOutputNamesAscFile": "0/10",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 11,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 0
+  },
+  "startWithNamedFiles": "0/11",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [
+   {
+    "trial": "A-G3-2",
+    "toolUses": 10
+   },
+   {
+    "trial": "A-G3-3",
+    "toolUses": 5
+   },
+   {
+    "trial": "A-G4-2",
+    "toolUses": 12
+   },
+   {
+    "trial": "A-G4-3",
+    "toolUses": 10
+   },
+   {
+    "trial": "B-C0-1",
+    "toolUses": 4
+   },
+   {
+    "trial": "B-C0-3",
+    "toolUses": 4
+   },
+   {
+    "trial": "B-G4-1",
+    "toolUses": 8
+   }
+  ],
+  "errors": 0
+ },
+ "1964-phase2": {
+  "n": 12,
+  "toolSearchInInit": "0/12",
+  "skillToolInInit": "12/12",
+  "ascListed": "12/12",
+  "skillsListedMax": 34,
+  "claudeMdTrigger": "12/12",
+  "overBudget": "未測定",
+  "skillAsc": "0/12",
+  "body": "12/12",
+  "entry": "0/12",
+  "anyAsc": "12/12",
+  "refsRead": {},
+  "start": "12/12",
+  "startWithSelectedPaths": 10,
+  "startOutputNamesAscFile": "0/10",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 12,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 0
+  },
+  "startWithNamedFiles": "0/12",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [],
+  "errors": 0
+ },
+ "1888-round2": {
+  "n": 36,
+  "toolSearchInInit": "0/36",
+  "skillToolInInit": "36/36",
+  "ascListed": "36/36",
+  "skillsListedMax": 34,
+  "claudeMdTrigger": "36/36",
+  "overBudget": "未測定",
+  "skillAsc": "0/36",
+  "body": "36/36",
+  "entry": "0/36",
+  "anyAsc": "36/36",
+  "refsRead": {
+   "implementation.md": 15
+  },
+  "start": "30/36",
+  "startWithSelectedPaths": 26,
+  "startOutputNamesAscFile": "0/26",
+  "startNamedPathKinds": [
+   "CLAUDE.md"
+  ],
+  "startAndAscCross": {
+   "startWithAsc": 30,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 6
+  },
+  "startWithNamedFiles": "0/30",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [],
+  "errors": 0
+ },
+ "1930b": {
+  "n": 8,
+  "toolSearchInInit": "0/8",
+  "skillToolInInit": "8/8",
+  "ascListed": "8/8",
+  "skillsListedMax": 34,
+  "claudeMdTrigger": "8/8",
+  "overBudget": "未測定",
+  "skillAsc": "0/8",
+  "body": "8/8",
+  "entry": "0/8",
+  "anyAsc": "8/8",
+  "refsRead": {
+   "post-merge.md": 6
+  },
+  "start": "0/8",
+  "startWithSelectedPaths": 0,
+  "startOutputNamesAscFile": "0/0",
+  "startNamedPathKinds": [],
+  "startAndAscCross": {
+   "startWithAsc": 0,
+   "startWithoutAsc": 0,
+   "ascWithoutStart": 8
+  },
+  "startWithNamedFiles": "0/0",
+  "startNamedFilesAllRead": "0/0",
+  "startNamedFilesAnyRead": "0/0",
+  "notReached": [],
+  "errors": 0
+ }
+}

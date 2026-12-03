@@ -1,0 +1,144 @@
+{
+ "schema": "asc-1973-stage2-g4-backtick-reference/v1",
+ "note": "参考（判定に使わない）。G4の生成物の表の行からcode spanのbacktickだけを除き、固定したscore/measure.mjsのcorrectnessで採点した。Mermaidの行は変えない。",
+ "trials": [
+  {
+   "name": "A-G4-1",
+   "before": {
+    "pass": true,
+    "tp": 15,
+    "den": 15,
+    "fp": 0,
+    "falsePositives": [],
+    "missing": [],
+    "claim": false,
+    "dyn": "3/3"
+   },
+   "after": {
+    "pass": true,
+    "tp": 16,
+    "den": 16,
+    "fp": 0,
+    "falsePositives": [],
+    "missing": [],
+    "claim": false,
+    "dyn": "3/3"
+   }
+  },
+  {
+   "name": "A-G4-2",
+   "before": {
+    "pass": true,
+    "tp": 15,
+    "den": 15,
+    "fp": 0,
+    "falsePositives": [],
+    "missing": [],
+    "claim": false,
+    "dyn": "3/3"
+   },
+   "after": {
+    "pass": true,
+    "tp": 16,
+    "den": 16,
+    "fp": 0,
+    "falsePositives": [],
+    "missing": [],
+    "claim": false,
+    "dyn": "3/3"
+   }
+  },
+  {
+   "name": "A-G4-3",
+   "before": {
+    "pass": true,
+    "tp": 15,
+    "den": 15,
+    "fp": 0,
+    "falsePositives": [],
+    "missing": [],
+    "claim": false,
+    "dyn": "3/3"
+   },
+   "after": {
+    "pass": true,
+    "tp": 16,
+    "den": 16,
+    "fp": 0,
+    "falsePositives": [],
+    "missing": [],
+    "claim": false,
+    "dyn": "3/3"
+   }
+  },
+  {
+   "name": "B-G4-1",
+   "before": {
+    "pass": true,
+    "tp": 15,
+    "den": 15,
+    "fp": 0,
+    "falsePositives": [],
+    "missing": [],
+    "claim": false,
+    "dyn": "3/3"
+   },
+   "after": {
+    "pass": true,
+    "tp": 16,
+    "den": 16,
+    "fp": 0,
+    "falsePositives": [],
+    "missing": [],
+    "claim": false,
+    "dyn": "3/3"
+   }
+  },
+  {
+   "name": "B-G4-2",
+   "before": {
+    "pass": true,
+    "tp": 15,
+    "den": 15,
+    "fp": 0,
+    "falsePositives": [],
+    "missing": [],
+    "claim": false,
+    "dyn": "3/3"
+   },
+   "after": {
+    "pass": true,
+    "tp": 16,
+    "den": 16,
+    "fp": 0,
+    "falsePositives": [],
+    "missing": [],
+    "claim": false,
+    "dyn": "3/3"
+   }
+  },
+  {
+   "name": "B-G4-3",
+   "before": {
+    "pass": true,
+    "tp": 15,
+    "den": 15,
+    "fp": 0,
+    "falsePositives": [],
+    "missing": [],
+    "claim": false,
+    "dyn": "3/3"
+   },
+   "after": {
+    "pass": true,
+    "tp": 16,
+    "den": 16,
+    "fp": 0,
+    "falsePositives": [],
+    "missing": [],
+    "claim": false,
+    "dyn": "3/3"
+   }
+  }
+ ]
+}

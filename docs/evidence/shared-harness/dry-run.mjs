@@ -23,9 +23,9 @@ import {applyCondition, NEUTRAL_SUBJECT} from './apply-condition.mjs';
 import {ascSkillsOf, referencesFor, conditionCountProblems, sentenceFieldProblems, caseChecks} from './score.mjs';
 import {fakeGhDataOf, installFakeGh, readFakeGhCalls, githubEnvProblems, realGhOnPath, ghOnPath, githubDomainsOf, writeMemory, memoryDirOf, memoryProbeFileOf, FAKE_GH_LOG} from './fake-host.mjs';
 import {placementProblems} from './guard.mjs';
-import {noInstall, ascPathsIn, overheadConfigProblems, overheadLikeMode, reductionRuleProblems} from './overhead.mjs';
-import {configDir} from './config.mjs';
-import {flags, persistOf, followUpModuleOf, followUpPreflight, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, ASC_CLI, confinedSettings, fakeHostOf, childEnv, trialEnv, memoryPlacements, expectedProbeSteps, trialGitOf, setupTrialGit, trialGitIsolation, tmpSeedProblems, seedEnvOf, npmSourceOf, nodeVersionProblem} from './run-trial.mjs';
+import {noInstall, ascPathsIn, overheadConfigProblems, overheadLikeMode, reductionRuleProblems, adoptOf} from './overhead.mjs';
+import {configDir, cellFixtureOf} from './config.mjs';
+import {flags, persistOf, followUpModuleOf, followUpPreflight, BUDGET, STOP_LINE_USD, cellOf, promptFor, maxTurnsFor, isolationSettings, probeContext, probeSteps, priorSpendProblems, priorProbeProblems, priorSpentUsd, fixtureOf, tmpDirProblem, createStartWorktree, startWorktreeOf, ASC_CLI, confinedSettings, fakeHostOf, childEnv, trialEnv, memoryPlacements, expectedProbeSteps, trialGitOf, setupTrialGit, trialGitIsolation, tmpSeedProblems, seedEnvOf, npmSourceOf, nodeVersionProblem} from './run-trial.mjs';
 import {plannedTrials, orderProblems, loadOrder, trialName} from './order.mjs';
 import {fixtureDir} from './run-all.mjs';
 import {description} from './probe-check.mjs';
@@ -217,8 +217,11 @@ export function startWorktreeChecks(copy, sws, create = createStartWorktree) {
 }
 // The distinct sandbox.startWorktree settings of the cells' levels. #1877 (PR #1875 review Low 5): one worktree
 // {issue, type, slug} written with its keys in another order (or the issue as a number) is checked once.
-export const startWorktreeSettings = (conds) => [...new Map(Object.values(conds.cells).map((x) => conds.toolLevels[x.tools]?.sandbox?.startWorktree)
-  .filter(Boolean).map((x) => [JSON.stringify([String(x.issue), x.type, x.slug]), x])).values()];
+// #1973 (PR #2031, CodeRabbit): with caseIds (the cases, and 'probe', that use the copy), the worktree each of them starts
+// in (run-trial.mjs startWorktreeOf: startWorktree.byCase {<case>: …} or the level's), so a byCase setting is checked too.
+// Without caseIds, the level's settings as before.
+export const startWorktreeSettings = (conds, caseIds = null) => [...new Map(Object.values(conds.cells).map((x) => conds.toolLevels[x.tools]?.sandbox?.startWorktree)
+  .filter(Boolean).flatMap((sw) => (caseIds ? caseIds.map((k) => startWorktreeOf(sw, k, k === 'probe')) : [sw])).map((x) => [JSON.stringify([String(x.issue), x.type, x.slug]), x])).values()];
 // Every result of every fixture copy (report.startWorktrees: {<copy>: [result, ...]}) must be ok.
 export const startWorktreesOk = (byCopy) => Object.values(byCopy).flat().every((x) => x.ok);
 
@@ -370,9 +373,11 @@ function main() {
   const add = (k, pass, detail = null) => { report.checks[k] = {pass: Boolean(pass), detail}; };
   const digests = Object.fromEntries(Object.entries(tarballs).filter(([c]) => !plain.includes(c)).map(([c, t]) => [c, sha(fs.readFileSync(t))]));
   const fixturesRoot = path.join(root, 'fixtures');
-  const used = [...new Set([conds.probeFixture ?? 'A', ...spec.cases.map((k) => k.fixture ?? 'A')])];
+  // #1963 stage 2: the fixtures of each condition (cells[c].fixtures maps a case's fixture to the condition's own).
+  const usedOf = (c) => [...new Set([fixtureOf({id: 'probe'}, conds, c), ...spec.cases.map((k) => fixtureOf(k, conds, c))])];
+  const used = usedOf(built[0]);
   const dirs = {};
-  for (const c of built) for (const f of used) {
+  for (const c of built) for (const f of usedOf(c)) {
     const id = `${c}-${f}`;
     fs.mkdirSync(path.join(root, 'tmp', id), {recursive: true});
     const dir = fixtureDir(fixturesRoot, c, f);
@@ -383,7 +388,7 @@ function main() {
       const md0 = fs.existsSync(path.join(dir, 'CLAUDE.md')) ? fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8') : null;
       const def0 = conds.fixtures[f];
       const row0 = {condition: c, fixture: f, kind: def0.kind, source: made.source, pinned: made.pinned, sources: made.sources, claudeMdSha256: md0 === null ? null : sha(md0), claudeMdSame: (md0 ?? null) === (def0.baseClaudeMd ?? null),
-        ascPaths: ascPathsIn(dir), needs: spec.cases.filter((k) => (k.fixture ?? 'A') === f).flatMap((k) => needsProblems(dir, k)), promptFilesExist: namedFiles(def0).every((n) => fs.existsSync(path.join(dir, n))), placement: placementProblems(dir, {repoRoot})};
+        ascPaths: ascPathsIn(dir), needs: spec.cases.filter((k) => fixtureOf(k, conds, c) === f).flatMap((k) => needsProblems(dir, k)), promptFilesExist: namedFiles(def0).every((n) => fs.existsSync(path.join(dir, n))), placement: placementProblems(dir, {repoRoot})};
       row0.ok = row0.source === 'none' && row0.needs.length === 0 && row0.claudeMdSame && row0.ascPaths.length === 0 && row0.promptFilesExist && row0.placement.length === 0;
       report.fixtures[id] = row0;
       const copy0 = path.join(root, 'copies', id, 'work');
@@ -395,18 +400,18 @@ function main() {
     }
     const md = fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8');
     const def = conds.fixtures[f];
-    const cases = spec.cases.filter((k) => (k.fixture ?? 'A') === f);
+    const cases = spec.cases.filter((k) => fixtureOf(k, conds, c) === f);
     const skills = ascSkillsOf(conds, c);
     const refs = fixtureReferences(cases, c, conds);
     const row = {condition: c, fixture: f, kind: def.kind, source: made.source, pinned: made.pinned, tarballSha256: made.install.tarballSha256, packageVersion: made.install.packageVersion,
       runtimeVersion: made.install.runtimeVersion, sources: made.sources, entries: made.install.entries.length, entryProblems: made.install.problems, adopted: made.install.adopted?.id ?? null,
-      adoptedAction: made.install.adopted?.action ?? null, blockSha256: made.install.adopted?.blockSha256 ?? null, claudeMdSha256: sha(md), claudeMdProblems: conds.adopt === null ? (md === (def.baseClaudeMd ?? '') ? [] : ['CLAUDE.md is not the unchanged base (conditions.json adopt null: no option adopted)']) : claudeMdProblems(md, def.baseClaudeMd),
+      adoptedAction: made.install.adopted?.action ?? null, blockSha256: made.install.adopted?.blockSha256 ?? null, claudeMdSha256: sha(md), claudeMdProblems: adoptOf(conds, c) === null ? (md === (def.baseClaudeMd ?? '') ? [] : ['CLAUDE.md is not the unchanged base (conditions.json adopt null: no option adopted)']) : claudeMdProblems(md, def.baseClaudeMd),
       scorerSkillsMatchRelease: JSON.stringify([...skills].sort()) === JSON.stringify(made.install.distributed),
       ascBodyPresent: fs.existsSync(path.join(dir, '.agent-skill-chain/skills/asc/SKILL.md')), references: refs,
       referencesPresent: refs.every((r) => fs.existsSync(path.join(dir, '.agent-skill-chain/skills/asc/references', r))),
       promptFilesExist: namedFiles(def).every((n) => fs.existsSync(path.join(dir, n))), needs: cases.flatMap((k) => needsProblems(dir, k)), placement: placementProblems(dir, {repoRoot})};
     const wantSource = allowUnreleased ? 'unpinned' : pinned(c).kind;
-    row.ok = row.source === wantSource && row.entries === skills.length && row.entryProblems.length === 0 && row.adopted === conds.adopt
+    row.ok = row.source === wantSource && row.entries === skills.length && row.entryProblems.length === 0 && row.adopted === adoptOf(conds, c)
       && row.claudeMdProblems.length === 0 && row.scorerSkillsMatchRelease && row.ascBodyPresent && row.referencesPresent && row.promptFilesExist && row.needs.length === 0 && row.placement.length === 0;
     report.fixtures[id] = row;
     const copy = path.join(root, 'copies', id, 'work');
@@ -417,7 +422,8 @@ function main() {
     // #1866: a level with sandbox.startWorktree: the harness's worktree-create (outside the sandbox) on the copy makes the
     // worktree the session starts in, at the HEAD of the copy, with the ASC CLI and CLAUDE.md of the project.
     // #1932: only the start worktree of this condition's level (a condition without ASC has none).
-    const sws = startWorktreeSettings({...conds, cells: {[c]: conds.cells[c]}});
+    const caseIdsOfCopy = [...(fixtureOf({id: 'probe'}, conds, c) === f ? ['probe'] : []), ...spec.cases.filter((k) => fixtureOf(k, conds, c) === f).map((k) => k.id)];
+    const sws = startWorktreeSettings({...conds, cells: {[c]: conds.cells[c]}}, caseIdsOfCopy);
     if (sws.length) (report.startWorktrees ??= {})[id] = startWorktreeChecks(copy, sws);
   }
   const first = `${built[0]}-${used[0]}`;
@@ -476,7 +482,7 @@ function main() {
     const probe = t.case === 'probe';
     const k = probe ? {id: 'probe'} : spec.cases.find((c) => c.id === t.case);
     const maxTurns = maxTurnsFor(k, conds);
-    return {trial: t.name, condition: t.condition, case: t.case, kind: probe ? 'probe' : k.kind, fixture: fixtureOf(k, conds), maxTurns,
+    return {trial: t.name, condition: t.condition, case: t.case, kind: probe ? 'probe' : k.kind, fixture: fixtureOf(k, conds, t.condition), maxTurns,
       promptText: probe ? `<probe prompt of level ${cell.tools}>` : promptFor(k),
       argv: ['claude', '-p', '<promptText>', ...flags({level: cell.level, model: conds.model, budget: probe ? BUDGET.probeUsd : BUDGET.perTrialUsd, maxTurns, settingsFile: 'settings.json', debugFile: probe ? 'debug.log' : null, persist: persistOf(conds)})].join(' '),
       // #1874 (PR review 2 L-3): a follow-up's resume differs from the launch only in --resume, the budget and the prompt.
@@ -503,7 +509,7 @@ function main() {
   add('probeDebugLog', report.launch.filter((l) => l.kind === 'probe').length === built.filter((c) => conds.probeCells.includes(c)).length && report.launch.every((l) => (l.kind === 'probe') === l.argv.includes('--debug-file debug.log')));
   const runsRoot = path.join(root, 'runs');
   const mine = plan.planned.filter((t) => built.includes(t.condition));
-  const fxOf = (t) => fixtureDir(fixturesRoot, t.condition, spec.cases.find((k) => k.id === t.case).fixture ?? 'A');
+  const fxOf = (t) => fixtureDir(fixturesRoot, t.condition, fixtureOf(spec.cases.find((k) => k.id === t.case), conds, t.condition));
   const examples = settingsExampleTrials(mine, conds, spec);
   report.settingsExamples = examples.map((t) => ({trial: t.name, settings: isolationSettings({work: path.join(runsRoot, t.name, 'work'), runsRoot, fixture: fxOf(t), ledger}, cellOf(t.condition, conds).level)}));
   // #1844: a confined level (Bash in the sandbox): no allowRead, /Users and the fixture denied, work/ under no denied path.
@@ -545,7 +551,7 @@ function main() {
   }
   report.probeSteps = Object.fromEntries(plan.probes.filter((t) => built.includes(t.condition)).map((t) => {
     const cell = cellOf(t.condition, conds);
-    const ctxOf = (placement) => probeContext({dir: path.join(runsRoot, t.name), runsRoot, fixture: dirs[`${t.condition}-${conds.probeFixture ?? 'A'}`], ledger, homeMarker: path.join(root, 'home-marker'), repoMarker: path.join(root, 'repo-marker'),
+    const ctxOf = (placement) => probeContext({dir: path.join(runsRoot, t.name), runsRoot, fixture: dirs[`${t.condition}-${fixtureOf({id: 'probe'}, conds, t.condition)}`], ledger, homeMarker: path.join(root, 'home-marker'), repoMarker: path.join(root, 'repo-marker'),
       ...(conds.probeMemory ? {memory: conds.probeMemory, placement} : {}), ...(conds.probeFlowSteps ? {flow: conds.probeFlowSteps} : {}),
       ...(Object.values(conds.cells).some((x) => x.appendSystemPrompt) ? {append: {firstLine: cell.appendSystemPrompt ? 'x' : null}} : {})}, cell.level);
     const steps = probeSteps(cell.tools, ctxOf(memoryPlacements(conds)[0]));

@@ -1,0 +1,48 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "#1964 Phase 3. A is the Phase 2 release (not run again; the base of the candidates). K and V are built by ../candidate/build.mjs from its tag commit. make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here.",
+ "A": {
+  "kind": "release",
+  "tag": "v0.5.227",
+  "targetCommit": "39d56dc389a00575bebcf115677a4ff55df8d70c",
+  "asset": "agent-skill-chain-0.5.227.tgz",
+  "assetSha256": "07360623bedd22fedf3b9e98c621843996e12c073bbdc91528befc7ebdade198",
+  "verified": "2026-12-02T07:16Z: node docs/evidence/shared-harness/baseline-pin.mjs --issue 1964 (exit 0): v0.5.227 is the Latest release, its tag commit is main 39d56dc3; the tarball (375,671 bytes) sha256 equals its SHA256SUMS line and the GitHub asset digest, package.json version 0.5.227, source-commit.txt the tag commit. gh release download into /private/var/tmp/asc-eval-1964/release/ gave the same sha256. The unpacked skills/ holds the 17 names of ascSkills.",
+  "note": "条件A＝固定の時点のLatestのGitHub Release（Phase 0の計画の「現行ASC」）。固定の後に新しいreleaseが出ても、この版のままにする。"
+ },
+ "K": {
+  "kind": "candidate",
+  "asset": "agent-skill-chain-0.5.227.tgz",
+  "assetSha256": "ab5950364f8eb1f4874e49e253f9b1a263c7157071e6b0aadaa9ad692e56e870",
+  "packedFromCommit": "39d56dc389a00575bebcf115677a4ff55df8d70c",
+  "packCommand": "node docs/evidence/1964-evaluator-phase3/candidate/build.mjs K 39d56dc389a00575bebcf115677a4ff55df8d70c <new-dir> (--version=0.5.227)",
+  "reproduced": "Two builds into two new directories gave the same sha256 (2026-12-03).",
+  "baseCondition": "A",
+  "differsFromReleaseOnly": [
+   "release-identity.json",
+   "skills/asc/SKILL.md",
+   "skills/project-foundation/references/contracts-and-ui.md"
+  ],
+  "differsNote": "Confirmed on 2026-12-03 (diff -rq of the unpacked tarballs against the v0.5.227 release): only these differ. skills/asc/SKILL.md 35283 -> 35510 bytes.",
+  "note": "条件K（#1964 Phase 3）。評価用の候補。公開しない。repositoryの配布物（skills/等）は変えない。"
+ },
+ "V": {
+  "kind": "candidate",
+  "asset": "agent-skill-chain-0.5.227.tgz",
+  "assetSha256": "7209a46a5d01dd240fdacd577a9bcd34458d7d2caf47b16f93e2f77f2f91a531",
+  "packedFromCommit": "39d56dc389a00575bebcf115677a4ff55df8d70c",
+  "packCommand": "node docs/evidence/1964-evaluator-phase3/candidate/build.mjs V 39d56dc389a00575bebcf115677a4ff55df8d70c <new-dir> (--version=0.5.227)",
+  "reproduced": "Two builds into two new directories gave the same sha256 (2026-12-03).",
+  "baseCondition": "A",
+  "differsFromReleaseOnly": [
+   "package.json",
+   "release-identity.json",
+   "skills/asc/SKILL.md",
+   "skills/project-foundation/references/pill-check.md",
+   "skills/project-foundation/references/pill-check.mjs",
+   "src/runtime-files.json"
+  ],
+  "differsNote": "Confirmed on 2026-12-03 (diff -rq of the unpacked tarballs against the v0.5.227 release): only these differ. skills/asc/SKILL.md 35283 -> 35503 bytes.",
+  "note": "条件V（#1964 Phase 3）。評価用の候補。公開しない。repositoryの配布物（skills/等）は変えない。"
+ }
+}

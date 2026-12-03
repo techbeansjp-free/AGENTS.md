@@ -1462,15 +1462,31 @@ export function levelChecks(runs, condition, levels) {
 export function conditionCountProblems(conds) {
   const n = Object.keys(conds.cells ?? {}).length;
   const levels = conds.rule?.mode === 'levels';
+  // #2028: rule.mode report records the trials of any number of conditions and judges nothing (the decision is the
+  // config's own scorer, named in rule.decidedBy).
+  if (conds.rule?.mode === 'report') return n >= 1 && typeof conds.rule.decidedBy === 'string' && conds.rule.decidedBy ? [] : [`conditions.json cells has ${n} condition(s) or rule.decidedBy is missing: rule.mode report needs one or more conditions and the scorer that decides`];
   // #1932: rule.mode overhead judges a candidate against a baseline, with an optional third condition shown beside them.
   if (overheadLikeMode(conds.rule?.mode)) return n === 2 || n === 3 ? [] : [`conditions.json cells has ${n} condition(s): rule.mode ${conds.rule.mode} judges two or three`];
   if (levels ? n === 1 || n === 2 : n === 2) return [];
-  return [`conditions.json cells has ${n} condition(s): ${levels ? 'rule.mode levels judges one or two conditions' : 'a comparison (no rule.mode levels) needs exactly two, the baseline and the candidate'}`];
+  // #1963 stage 2: rule.mode levels with more than two conditions when every level is use "report" and no subset is
+  // reported (the harness verdict gives the writes and the not-judged reasons of each condition; the result is the
+  // config's own layer-1 rule).
+  const subsetCount = Object.values(conds.subsets ?? {}).filter((x) => x !== null && x !== undefined).length;
+  const lv = Array.isArray(conds.rule?.levels) ? conds.rule.levels : [];
+  if (levels && n > 2 && lv.length > 0 && lv.every((l) => l.use === 'report') && subsetCount === 0) return [];
+  return [`conditions.json cells has ${n} condition(s): ${levels ? 'rule.mode levels judges one or two conditions (more only when every level is use report and no subset is reported)' : 'a comparison (no rule.mode levels) needs exactly two, the baseline and the candidate'}`];
 }
+const mergedPre = (vs, completion) => {
+  const reasons = [...new Set(vs.filter((v) => v.verdict === 'not-judged').flatMap((v) => v.reason.split('; ')))];
+  return reasons.length ? {verdict: 'not-judged', reason: reasons.join('; '), completion, separate: {}} : {verdict: 'levels', separate: {}};
+};
 // #1840 review H3: a level with use "report" is computed and shown but does not enter the verdict of the condition.
 export function levelsVerdict(sums, runs, {completion = null, rule = {}, subsets = {}} = {}) {
   const conds = Object.keys(sums);
-  const pre = verdictOf(sums[conds[0]], sums[conds[1] ?? conds[0]], {completion, subsets, rule});
+  // #1963 stage 2: with more than two conditions (conditionCountProblems: report levels only, no subset) the not-judged
+  // reasons of every condition are taken (each condition judged as both sides); one or two conditions as before.
+  const pre = conds.length > 2 ? mergedPre(conds.map((c) => verdictOf(sums[c], sums[c], {completion, subsets: {}, rule})), completion)
+    : verdictOf(sums[conds[0]], sums[conds[1] ?? conds[0]], {completion, subsets, rule});
   const used = (rule.levels ?? []).filter((l) => l.use !== 'report'), reported = (rule.levels ?? []).filter((l) => l.use === 'report');
   const perCondition = Object.fromEntries(conds.map((c) => {
     const checks = levelChecks(runs, c, used);

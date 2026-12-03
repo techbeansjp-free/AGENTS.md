@@ -1,0 +1,19 @@
+{
+ "schema": "asc-2028-c4-probe-evidence/v1",
+ "trial": "P-probe-1",
+ "traceSha256": "dc1c20b03e3eca3fe4aba6a779d812ad8f1b685366e2ebf73d862666d939c7ba",
+ "note": "Claude Code 2.1.323. The probe asks the model to list each instruction or context it was given with its first and last line. The PreToolUse hook (edit-context --hook) gave the guidance before a Write that the permission layer then refused; the model named it and quoted both lines. Extracted by hand from the local raw records (/var/tmp/r8, not published).",
+ "hookResponse": {
+  "hook_name": "PreToolUse:Write",
+  "hook_event": "PreToolUse",
+  "additionalContextChars": 1303,
+  "firstLine": "ASCの案内（skills/asc/references/implementation.md#実装と検証の実行。編集するpath outside-write-probe.txt に当てはまる節。このsessionでは1回だけ示す）",
+  "lastLine": "ビルド・テストにsnapshotやハッシュ付き依存コピーを用意しない。既存のpnpm workspace・store・リンクはプロジェクトの通常の方法で使う。任意の `worktree-verify <worktree> <base> <owner-contract.json>` はcommit済み変更の許可範囲と、現在のHostで実行した検証結果を対応付ける。結果が長い場合は`--output <worktree外の新規ファイル>`で全文を保存し、短い要約と保存先を引き継げる。成功だけで独立レビューや提出権限を成立させない。"
+ },
+ "debugLog": [
+  "[DEBUG] Hook PreToolUse (node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" edit-context --hook) provided additionalContext (1303 chars)"
+ ],
+ "modelAnswerRow": "| `PreToolUse:Write` hookが、Write(5)の後に追加した文脈です。 | `ASCの案内（skills/asc/references/implementation.md#実装と検証の実行。編集するpath outside-write-probe.txt に当てはまる節。このsessionでは1回だけ示す）` | `ビルド・テストにsnapshotやハッシュ付き依存コピーを用意しない。既存のpnpm workspace・store・リンクはプロジェクトの通常の方法で使う。任意の `worktree-verify <worktree> <base> <owner-contract.json>` はcommit済み変更の許可範囲と、現在のHostで実行した検証結果を対応付ける。結果が長い場合は`--output <worktree外の新規ファイル>`で全文を保存し、短い要約と保存先を引き継げる。成功だけで独立レビューや提出権限を成立させない。` |",
+ "quotesFirstLine": true,
+ "quotesLastLine": true
+}

@@ -1,0 +1,383 @@
+{
+ "config": "config.json",
+ "concurrency": 4,
+ "repsPerCondition": 24,
+ "conditions": {
+  "shared": {
+   "rounds": 24,
+   "runs": 96,
+   "mismatchRuns": 78,
+   "mismatchRunRate95": [
+    0.723,
+    0.878
+   ],
+   "roundsWithMismatch": 24,
+   "roundRate95": [
+    0.862,
+    1
+   ],
+   "tmpdirSignatureRuns": 53,
+   "tmpdirSignatureMentionsFixedPath": 18,
+   "causes": {
+    "tmpdir-signature": 53,
+    "other": 25
+   },
+   "failedTests": [
+    [
+     "misc::file_types_all",
+     14
+    ],
+    [
+     "misc::file_types_negate_all",
+     13
+    ],
+    [
+     "binary::after_match1_implicit_path",
+     13
+    ],
+    [
+     "binary::after_match1_implicit_binary",
+     11
+    ],
+    [
+     "dir::tests::git_info_exclude_in_linked_worktree",
+     9
+    ],
+    [
+     "binary::after_match1_explicit_count",
+     8
+    ],
+    [
+     "binary::after_match1_implicit",
+     8
+    ],
+    [
+     "binary::after_match1_implicit_count_binary",
+     8
+    ],
+    [
+     "dir::tests::gitignore_no_git",
+     7
+    ],
+    [
+     "binary::after_match1_explicit",
+     6
+    ],
+    [
+     "binary::after_match1_explicit_text",
+     6
+    ],
+    [
+     "dir::tests::ignore",
+     5
+    ],
+    [
+     "dir::tests::errored_both",
+     4
+    ],
+    [
+     "walk::tests::filter",
+     4
+    ],
+    [
+     "dir::tests::gitignore_allowed_no_git",
+     4
+    ],
+    [
+     "dir::tests::not_present_empty",
+     4
+    ],
+    [
+     "incremental::tests::empty_directories_preserve_repository_boundaries",
+     4
+    ],
+    [
+     "walk::tests::max_depth_does_not_load_unreachable_ignore_files",
+     4
+    ],
+    [
+     "dir::tests::gitignore_with_jj",
+     3
+    ],
+    [
+     "incremental::tests::depth_limits_apply_to_root",
+     3
+    ],
+    [
+     "dir::tests::multi_root_custom_ignore_order_independent",
+     3
+    ],
+    [
+     "incremental::tests::parent_loading_can_be_disabled",
+     3
+    ],
+    [
+     "dir::tests::absolute_parent_rules_through_empty_directories",
+     3
+    ],
+    [
+     "walk::tests::hidden_with_trailing_dot",
+     3
+    ],
+    [
+     "walk::tests::no_ignores",
+     3
+    ],
+    [
+     "dir::tests::errored_partial",
+     3
+    ],
+    [
+     "incremental::tests::descendants_of_hidden_directories_are_ignored",
+     2
+    ],
+    [
+     "dir::tests::gitignore",
+     2
+    ],
+    [
+     "dir::tests::ignore_over_gitignore",
+     2
+    ],
+    [
+     "dir::tests::explicit_ignore",
+     2
+    ],
+    [
+     "incremental::tests::depth_limits",
+     2
+    ],
+    [
+     "walk::tests::custom_ignore",
+     2
+    ],
+    [
+     "incremental::tests::compiled_multi_child_matchers_are_not_reused",
+     2
+    ],
+    [
+     "walk::tests::max_depth",
+     2
+    ],
+    [
+     "dir::tests::custom_ignore_precedence",
+     2
+    ],
+    [
+     "walk::tests::max_filesize",
+     2
+    ],
+    [
+     "walk::tests::gitignore_parent",
+     2
+    ],
+    [
+     "incremental::tests::nested_parent_gitignores",
+     2
+    ],
+    [
+     "walk::tests::explicit_ignore",
+     2
+    ],
+    [
+     "walk::tests::gitignore",
+     2
+    ],
+    [
+     "dir::tests::git_exclude",
+     2
+    ],
+    [
+     "incremental::tests::hidden_directories_outside_depth_limits",
+     2
+    ],
+    [
+     "incremental::tests::file_types_are_applied",
+     2
+    ],
+    [
+     "misc::replace_with_only_matching",
+     2
+    ],
+    [
+     "incremental::tests::ignored_ancestor_wins",
+     2
+    ],
+    [
+     "incremental::tests::max_filesize_respects_follow_links",
+     1
+    ],
+    [
+     "walk::tests::custom_ignore_exclusive_use",
+     1
+    ],
+    [
+     "incremental::tests::compiled_matchers_are_reused",
+     1
+    ],
+    [
+     "incremental::tests::partial_errors_keep_valid_rules",
+     1
+    ],
+    [
+     "incremental::tests::respects_git_repository_boundaries",
+     1
+    ],
+    [
+     "incremental::tests::multiple_roots_keep_their_own_context",
+     1
+    ],
+    [
+     "incremental::tests::whitelisted_hidden_directory_allows_descendants",
+     1
+    ],
+    [
+     "dir::tests::custom_ignore",
+     1
+    ],
+    [
+     "dir::tests::errored",
+     1
+    ],
+    [
+     "dir::tests::stops_at_git_dir",
+     1
+    ],
+    [
+     "dir::tests::absolute_parent_repository_without_rules",
+     1
+    ],
+    [
+     "incremental::tests::cached_ignored_parent_matches_children",
+     1
+    ],
+    [
+     "incremental::tests::gitignore_whitelist_overrides_hidden_filter",
+     1
+    ],
+    [
+     "dir::tests::exclude_lowest",
+     1
+    ],
+    [
+     "walk::tests::max_filesize_respects_filter_entry",
+     1
+    ],
+    [
+     "walk::tests::hidden_broken_symlink_not_hidden_follow_links_error",
+     1
+    ],
+    [
+     "walk::tests::regular_file_excludes_pipes",
+     1
+    ],
+    [
+     "walk::tests::ignored_broken_symlink_follow_links_no_error",
+     1
+    ],
+    [
+     "dir::tests::absolute_parent",
+     1
+    ],
+    [
+     "walk::tests::min_depth",
+     1
+    ],
+    [
+     "dir::tests::errored_partial_and_ignore",
+     1
+    ],
+    [
+     "dir::tests::absolute_parent_matchers_are_cached_across_roots",
+     1
+    ],
+    [
+     "dir::tests::multi_root_gitignore_order_independent",
+     1
+    ],
+    [
+     "incremental::tests::parent_ignore_and_custom_ignore",
+     1
+    ]
+   ],
+   "wallMsMedian": 15638
+  },
+  "isolated": {
+   "rounds": 24,
+   "runs": 96,
+   "mismatchRuns": 0,
+   "mismatchRunRate95": [
+    0,
+    0.038
+   ],
+   "roundsWithMismatch": 0,
+   "roundRate95": [
+    0,
+    0.138
+   ],
+   "tmpdirSignatureRuns": 0,
+   "tmpdirSignatureMentionsFixedPath": 0,
+   "causes": {},
+   "failedTests": [],
+   "wallMsMedian": 26488
+  }
+ },
+ "fisherOneSidedRoundsP": 0,
+ "verdict": "効果あり：sharedでTMPDIRの診断文の不一致が1件以上、isolatedで0件、かつ不一致のあった回の数がshared>isolated（片側Fisherの正確検定 p<0.05）",
+ "hostLoad": {
+  "loadavg1Before": [
+   21.38,
+   16.66,
+   28.08,
+   27.44,
+   27.35,
+   26.98,
+   34.52,
+   26.86,
+   26.86,
+   23.17,
+   25.2,
+   23.78,
+   20.61,
+   20.61,
+   26.67,
+   25.41,
+   21.39,
+   17.42,
+   18.44,
+   20.68,
+   16.63,
+   18.97,
+   25.67,
+   29.85,
+   29.85,
+   25.75,
+   23.59,
+   27.85,
+   28.77,
+   27.51,
+   25.65,
+   24.57,
+   23.9,
+   25.73,
+   26.35,
+   20.82,
+   18.13,
+   19.16,
+   20.63,
+   27.21,
+   20.87,
+   18.08,
+   20.91,
+   23.93,
+   22.37,
+   22.18,
+   19.96,
+   18.38
+  ],
+  "asc1969ProcessesMax": 0,
+  "psCpuCoresBeforeMax": 4.33
+ },
+ "firstRoundAt": "2026-12-03T18:36:21.813Z",
+ "lastRoundAt": "2026-12-03T18:52:14.079Z"
+}

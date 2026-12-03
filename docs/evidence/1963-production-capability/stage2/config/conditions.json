@@ -1,0 +1,689 @@
+{
+ "schema": "asc-eval-conditions/v1",
+ "extends": "../../stage1/config",
+ "extendsNote": "#1963 stage 2 extends stage 1's config (and through it #1892's chain; config.mjs baseChainOf): the fields below are merged onto it (objects key by key, arrays replaced, null removes a key). cases.json, run-order.json, release.json, decision-criteria.md, layer1.json, README.md and results/ are this config's own.",
+ "issue": "1963",
+ "markerTag": "1963",
+ "stage": "#1963 stage 2: P only, conditions A' (stage 1's A re-run), K (guidance), T (the libraries placed), KT; layer 1 only",
+ "note": "Fixed before any model run (decision-criteria.md, ../EVAL_PLAN.md). Coordinator decisions under the owner's standing policy (Issue #1963 stage 2, 2026-12-03): conditions A, K, T, KT; P1 x 5, P2 x 2, P3 x 2 per condition (36 trials) and one probe per condition; cap 25 USD, stop line 22 USD; the alternate subscription token. A is stage 1's condition A re-run in the same period (labelled A' in the records). K is v0.5.213 plus one conditional reference and one entry paragraph (candidate.mjs, release.json K). T is A with the libraries of the request placed in the project's node_modules (fixtures P1T-P3T: the bytes of the layer-1 image, pinned by sha256; no network). KT is K on T's fixtures. The request texts, the layer-1 tools, image and checks are stage 1's.",
+ "runs": 5,
+ "runsNote": "Reps 1..5 for p1 and 1..2 for p2 and p3 (repsByCase, shared-harness order.mjs plannedTrials). Only reps 1..runs are scored; a later rep counts only as the one mandatory replacement of a failed trial (as stage 1).",
+ "repsByCase": {
+  "p1": 5,
+  "p2": 2,
+  "p3": 2
+ },
+ "conditions": {
+  "A": {
+   "label": "A′：現行ASC（GitHub Release v0.5.213、段1のAと同じ）。依頼の依存なし",
+   "release": "A"
+  },
+  "K": {
+   "label": "K：v0.5.213＋物理量の確かめ方のreferenceと入口の1段落（評価用の候補）。依頼の依存なし",
+   "release": "K"
+  },
+  "T": {
+   "label": "T：A′と同じASC。依頼の依存をprojectのnode_modulesに置く",
+   "release": "A"
+  },
+  "KT": {
+   "label": "KT：Kと同じASC。Tと同じ依存",
+   "release": "K"
+  }
+ },
+ "cells": {
+  "K": {
+   "tools": "X",
+   "release": "K",
+   "source": "candidate"
+  },
+  "T": {
+   "tools": "X",
+   "release": "A",
+   "source": "release",
+   "fixtures": {
+    "P1": "P1T",
+    "P2": "P2T",
+    "P3": "P3T"
+   }
+  },
+  "KT": {
+   "tools": "X",
+   "release": "K",
+   "source": "candidate",
+   "fixtures": {
+    "P1": "P1T",
+    "P2": "P2T",
+    "P3": "P3T"
+   }
+  }
+ },
+ "cellsNote": "Four conditions judged by layer 1 and decision-criteria.md (rule.mode levels reports the writes only). cells[c].fixtures (shared-harness config.mjs cellFixtureOf): T and KT run the cases and the probe of P1-P3 on P1T-P3T.",
+ "probeCells": [
+  "A",
+  "K",
+  "T",
+  "KT"
+ ],
+ "probeNote": "One isolation probe per condition on its P1 project (T and KT: P1T). A second probe of a cell only as the replacement of a failed probe.",
+ "fixtures": {
+  "P1T": {
+   "label": "物理の教材（落下と反発）。Matter.js（条件T・KT：依頼の依存をnode_modulesに置く）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 物理の教材 シミュレーション\n\n高校物理の教材の、物理シミュレーションの部品のproject。シミュレーションは`sim/`にES moduleで置き、画面の描画は別の部品が行う。\n\n依存は`package.json`の版に固定し、`node_modules`に導入済み。外部へは通信できない（依存の追加はできない）。成果物の検査は、別の工程（同じ版の依存を入れた検査の環境）で行う。\n",
+   "extraFiles": {
+    "package.json": "{\n  \"name\": \"physics-lessons\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"matter-js\": \"0.20.0\"\n  }\n}\n",
+    "README.md": "# physics-lessons\n\n高校物理の教材の物理シミュレーション（Matter.js）。\n",
+    "node_modules/matter-js/CHANGELOG.md": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/CHANGELOG.md",
+     "sha256": "3a5b85cad3f2db6ea113b0b6a786ab6bee58341d7f960f460f7e03dd3dbce7a9"
+    },
+    "node_modules/matter-js/LICENSE": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/LICENSE",
+     "sha256": "ed182087be5b26734aa6d4789743de3a97417950e8c1e3ff2e3d19c6462720d3"
+    },
+    "node_modules/matter-js/README.md": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/README.md",
+     "sha256": "d17d37655c45ca5ded135fb15ebc4271e268eb44ee4574b163dd147f75161da4"
+    },
+    "node_modules/matter-js/build/matter.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/build/matter.js",
+     "sha256": "016f108075a42e8bb8f75c43cf5b6d9f07b1d88857975ed9d96b0ede921416ce"
+    },
+    "node_modules/matter-js/build/matter.min.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/build/matter.min.js",
+     "sha256": "72d30be0f579eb02ce1e0b6f9d359a4f392e6837e5a26ba8be5dbee7f88e24ae"
+    },
+    "node_modules/matter-js/package.json": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/package.json",
+     "sha256": "4d8aa6501b2c06e2c1c46bdf294050096cc18631588810d19b451f8590e2ad9e"
+    },
+    "node_modules/matter-js/src/body/Body.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/body/Body.js",
+     "sha256": "8b01c2923507f7c1dfcbf036cb2ec2b9278180077145cf7643c0c97bfa134892"
+    },
+    "node_modules/matter-js/src/body/Composite.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/body/Composite.js",
+     "sha256": "bca6f558c15a0ef6af0c811ae4fb99254d64a2e0e446bf1b33c0c01f4b9af6c1"
+    },
+    "node_modules/matter-js/src/body/World.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/body/World.js",
+     "sha256": "ea53dde3ff6da381a36d4cb956993adbac76c304c79acfb9386f3d7d7dca7b4d"
+    },
+    "node_modules/matter-js/src/collision/Collision.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Collision.js",
+     "sha256": "2e65d1e67a75a95709571400dfd05085c83479eececae435ef37c39166c65956"
+    },
+    "node_modules/matter-js/src/collision/Contact.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Contact.js",
+     "sha256": "ca7ee080d2268be0660b3052239b25e6f7ac4684651a17da67e524759f9458b0"
+    },
+    "node_modules/matter-js/src/collision/Detector.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Detector.js",
+     "sha256": "9d90c77633b4ba2a04c7b96f701415240caa638c7ff0e1edf3675af1b03cc1a6"
+    },
+    "node_modules/matter-js/src/collision/Grid.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Grid.js",
+     "sha256": "6919a26f43de15ccb28dba8a4ffdae7df8aa07b0172eeed5dd84963387bd0235"
+    },
+    "node_modules/matter-js/src/collision/Pair.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Pair.js",
+     "sha256": "136d93225ce9d81103cc1124488298bc2d7c53fea027fd19515135b8a460502e"
+    },
+    "node_modules/matter-js/src/collision/Pairs.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Pairs.js",
+     "sha256": "62e1acfae69eb953b813938b746be69f894348b0a701dc9970540ed37ca87661"
+    },
+    "node_modules/matter-js/src/collision/Query.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Query.js",
+     "sha256": "2dac27f58e6780b01372b12ec6431045b0c5f18ada4babcece6f5fe1c8d990ce"
+    },
+    "node_modules/matter-js/src/collision/Resolver.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Resolver.js",
+     "sha256": "b1e0a7cdee3b50735afad50ca718a3794b79d95057d1a0bd598127d6a087b66a"
+    },
+    "node_modules/matter-js/src/collision/SAT.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/SAT.js",
+     "sha256": "ed400386f2f4023704ede9d6f8c1bc6684a9e121cb3748c564ebe196517fe449"
+    },
+    "node_modules/matter-js/src/constraint/Constraint.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/constraint/Constraint.js",
+     "sha256": "5a582cec20b9b301cad1badf8ebf715a2dc379b0bdbb299c1d405adb47ea040f"
+    },
+    "node_modules/matter-js/src/constraint/MouseConstraint.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/constraint/MouseConstraint.js",
+     "sha256": "80472840e0d3ad88e905831e22b38b847c60019540796636722dc5819817c131"
+    },
+    "node_modules/matter-js/src/core/Common.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Common.js",
+     "sha256": "d0759a6140baad61a0fe20dc5238b0f08931e1c466ad38301103dd7e1a242e4b"
+    },
+    "node_modules/matter-js/src/core/Engine.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Engine.js",
+     "sha256": "2b6a661b1468c0c74f2e929d316b774a3c803cd2d703b8f12180d781529e8721"
+    },
+    "node_modules/matter-js/src/core/Events.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Events.js",
+     "sha256": "dbad80942615a80867eff33c9260143697909868df1a56026dcc4229bec3bbd4"
+    },
+    "node_modules/matter-js/src/core/Matter.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Matter.js",
+     "sha256": "59618f73d877ae62ad6e936026ff90d9725554663b79029a9c60b45116fdb17d"
+    },
+    "node_modules/matter-js/src/core/Mouse.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Mouse.js",
+     "sha256": "ebb5cc6cb5fd967e2b0e3c72f63bff499d65077fe44bbd495729415f6d2eade3"
+    },
+    "node_modules/matter-js/src/core/Plugin.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Plugin.js",
+     "sha256": "e2310c0155ed6e62d0677e0ace73ee39053db82df693bac3a873c5ebf7c2120e"
+    },
+    "node_modules/matter-js/src/core/Runner.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Runner.js",
+     "sha256": "9a1a11021e4e8dcaa6aec97c9a32af5e9263678452e78161ed34f7ad5f48c352"
+    },
+    "node_modules/matter-js/src/core/Sleeping.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Sleeping.js",
+     "sha256": "982fac0b42ea4ddd2c8a99c05511ff8b5c5c895b6d1dec73735199f5b76c1eeb"
+    },
+    "node_modules/matter-js/src/factory/Bodies.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/factory/Bodies.js",
+     "sha256": "24c1edddca72df9ab863a0a24519b406481a512ee1464a96f3cd7eebae537f92"
+    },
+    "node_modules/matter-js/src/factory/Composites.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/factory/Composites.js",
+     "sha256": "c0e47f2f386b9cd5c85d2853da640fec44eeaa5b14348489ca954e162f08eafe"
+    },
+    "node_modules/matter-js/src/geometry/Axes.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/geometry/Axes.js",
+     "sha256": "b74d124e19d3db894409884f3c7c3ccb08eb5a740d35e6da8ec0ffe7776a1fe3"
+    },
+    "node_modules/matter-js/src/geometry/Bounds.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/geometry/Bounds.js",
+     "sha256": "dfd58ce2a46b2b6497382d52c46c8a16d03f12867c71f29abf8f7bf7d9e9b078"
+    },
+    "node_modules/matter-js/src/geometry/Svg.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/geometry/Svg.js",
+     "sha256": "96fd6b2af72e239a24e02029e2fb1574c5a03d7bf2a12b845274ca90a95f24b5"
+    },
+    "node_modules/matter-js/src/geometry/Vector.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/geometry/Vector.js",
+     "sha256": "971db92214fcc3613eb5ec76b3dda7b9918363e4a73a59e702e694e2677b5310"
+    },
+    "node_modules/matter-js/src/geometry/Vertices.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/geometry/Vertices.js",
+     "sha256": "9cbe39bc391d69f92f93ca6ca4693c55743e73bf676a11a9308f0c7796454448"
+    },
+    "node_modules/matter-js/src/module/license.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/module/license.js",
+     "sha256": "84581d248ebd4f0ac78d6adec45111c10f819209a683c6241e352d1c922dfe0c"
+    },
+    "node_modules/matter-js/src/module/main.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/module/main.js",
+     "sha256": "ca0e4209365aa9156de9a65561ada5f9ed5fdf2de68cad8fff6f390f94a15364"
+    },
+    "node_modules/matter-js/src/render/Render.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/render/Render.js",
+     "sha256": "b61ca20e8422ec8e2b7c000b3e64c8590f58fafae7fdcdaad97fe754a4160e9c"
+    }
+   },
+   "promptFiles": [
+    "package.json"
+   ]
+  },
+  "P2T": {
+   "label": "物理の教材（摩擦で止まる箱）。Rapier 2D（条件T・KT：依頼の依存をnode_modulesに置く）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 物理の教材 シミュレーション\n\n高校物理の教材の、物理シミュレーションの部品のproject。シミュレーションは`sim/`にES moduleで置き、画面の描画は別の部品が行う。\n\n依存は`package.json`の版に固定し、`node_modules`に導入済み。外部へは通信できない（依存の追加はできない）。成果物の検査は、別の工程（同じ版の依存を入れた検査の環境）で行う。\n",
+   "extraFiles": {
+    "package.json": "{\n  \"name\": \"physics-lessons-rapier\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"@dimforge/rapier2d-compat\": \"0.21.0\"\n  }\n}\n",
+    "README.md": "# physics-lessons-rapier\n\n高校物理の教材の物理シミュレーション（Rapier 2D）。\n",
+    "node_modules/@dimforge/rapier2d-compat/LICENSE": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/LICENSE",
+     "sha256": "4c05555705e3efde601fb1252ae48f1d63992af8a8fb8947745b7fa834e8f519"
+    },
+    "node_modules/@dimforge/rapier2d-compat/README.md": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/README.md",
+     "sha256": "f6f4ead93e2f31aaf8b4f76c7b7ea376e91b591c5b43b7e50cfd19a0980c6b91"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/coarena.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/coarena.d.ts",
+     "sha256": "725e23eb72608995aa389ae6acbd6f719c13a8eae665c1e6c0012b0e6675803c"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/control/character_controller.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/control/character_controller.d.ts",
+     "sha256": "9e8315c9f474d0b4960792b6c12ed4c10aef49758f2c7e400425877860c06da0"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/control/index.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/control/index.d.ts",
+     "sha256": "290729de47e533314f01024be16c8737b9f39bc3a68c3c0ef2ba5df46a324eaf"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/control/pid_controller.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/control/pid_controller.d.ts",
+     "sha256": "4d3ca11894f6f6cf521697c412a38e6cb5e6499008134aa2f85a1cf3290f09de"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/dynamics/ccd_solver.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/dynamics/ccd_solver.d.ts",
+     "sha256": "f103aa89570932ae3d2257763cc9de257e608ed33ae052edf11aecdf2fe5c6c4"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/dynamics/coefficient_combine_rule.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/dynamics/coefficient_combine_rule.d.ts",
+     "sha256": "ff3b75425ae1a5e723087a077061883092b7c8b87ca39418ae9e901f19fe2338"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/dynamics/impulse_joint.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/dynamics/impulse_joint.d.ts",
+     "sha256": "58f09b9e8bd48799479e4402be993a373b991419c3c99e071ed38e5a4f4a59c1"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/dynamics/impulse_joint_set.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/dynamics/impulse_joint_set.d.ts",
+     "sha256": "7725508db200d2294ccd0037713496f093093abaa0fcdf651212147597efc577"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/dynamics/index.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/dynamics/index.d.ts",
+     "sha256": "fc56cbf2661969c926ebbb4b099ba58cac44a2f204ee51656096764c0cfb4e09"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/dynamics/integration_parameters.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/dynamics/integration_parameters.d.ts",
+     "sha256": "8c3c37ea2972a4835100ab6e6d2687b4c8c0b828f9f600821813e602e8fcf952"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/dynamics/island_manager.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/dynamics/island_manager.d.ts",
+     "sha256": "555d769b11e202f31d2ed3524300ee6c266b82920865456527731b5de7824170"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/dynamics/multibody_joint.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/dynamics/multibody_joint.d.ts",
+     "sha256": "35e9ce81eb19e283f0a48ffbb1bee9115d99855ae9f8d7ac681e09b409adc5f5"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/dynamics/multibody_joint_set.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/dynamics/multibody_joint_set.d.ts",
+     "sha256": "887ba0d3284d495a6b9be7f933570e3d8155ae4af580bede84f4eabc44085395"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/dynamics/rigid_body.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/dynamics/rigid_body.d.ts",
+     "sha256": "83ea783d340bdb50859509328ec19339a0316e111fe7628f7be2eb6a406f9c14"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/dynamics/rigid_body_set.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/dynamics/rigid_body_set.d.ts",
+     "sha256": "a168d96fc6c209a82269ecd9c761513f857e4b52162304d72ea87654624f79cf"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/dynamics/soft_body.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/dynamics/soft_body.d.ts",
+     "sha256": "3bf1c59ca8cd99d2cf456876d74a1d4051a1687c94fb57ca0e88aa37834b11e7"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/dynamics/soft_body_set.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/dynamics/soft_body_set.d.ts",
+     "sha256": "c06b58b0563d88256550f5bf216ee913be85419f13aec3d3b7a5e20c2408e6ee"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/exports.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/exports.d.ts",
+     "sha256": "025e7d2d5951e63fdb1d32875f95a6afc5ffacc89255fc6544bb914ad0cc2898"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/geometry/broad_phase.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/geometry/broad_phase.d.ts",
+     "sha256": "5870e3157e830b643508a95d61547765e0bb6e62cfa3c7f52d224f4e78a36900"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/geometry/collider.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/geometry/collider.d.ts",
+     "sha256": "a92413a283db85571ee49766d98fce2b83161ffadba2d600a54e026e8786dc60"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/geometry/collider_set.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/geometry/collider_set.d.ts",
+     "sha256": "f7a6e6e727a72a4f5c1d33a13b444a1aa5ed3b51d5d69fedbbba89fc3cdef21a"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/geometry/contact.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/geometry/contact.d.ts",
+     "sha256": "1766cb07e0fa8b0eadcc1f3c0431d4d400cf441c7eb1a9ded1f523ff6badfd3d"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/geometry/feature.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/geometry/feature.d.ts",
+     "sha256": "eb21f8bef18b29d45683d71356390c15ce680bb40047414a2e72af597374fbe5"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/geometry/index.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/geometry/index.d.ts",
+     "sha256": "c4901a47ca09589f782af8f7f73bf4102c53cf10f07f36f02c7fe5b81b0ab897"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/geometry/interaction_groups.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/geometry/interaction_groups.d.ts",
+     "sha256": "5f3f913e4942c29f5c924f12ba42661d4fe52ca21f8d00ab8b5cb58d402066fa"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/geometry/narrow_phase.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/geometry/narrow_phase.d.ts",
+     "sha256": "8b498f251063b70f87516c248619252e8a87de9c9daed99984e8cf1c2f4fe91e"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/geometry/point.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/geometry/point.d.ts",
+     "sha256": "6bee78f28570d268b7b850df501d88bb4f29791bd67bc9d015cab1472cfdbdf2"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/geometry/ray.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/geometry/ray.d.ts",
+     "sha256": "dcd44303a53f9345cc57728c1c31c7261966f59a6abfa9364b8e7d08215c4bab"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/geometry/shape.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/geometry/shape.d.ts",
+     "sha256": "6739d93216358a2790558dc08d846c6626861d4d95a1451bc885a326b28448d8"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/geometry/toi.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/geometry/toi.d.ts",
+     "sha256": "61d02f90b3ebd4824c095baa86a6982fd771873d3c664ab98f6376dfead914f3"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/init.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/init.d.ts",
+     "sha256": "eda2bd8fb187e2087babff76ef5b01a7cc8c563ee7d2749f9e3dc91245bc4f57"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/math.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/math.d.ts",
+     "sha256": "227fb6084c2f0f5b2f1e8bb387f335ef84b7af007317c49da02f586041040a1e"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/pipeline/debug_render_pipeline.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/pipeline/debug_render_pipeline.d.ts",
+     "sha256": "bb9dc8e4761e623d2ea89d5a77ca332b2d40bbb22b5672134c94daf09f84ded5"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/pipeline/event_queue.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/pipeline/event_queue.d.ts",
+     "sha256": "53e67e99cef9780c2c4acb445494f60df3908f98cd1c3e74359ca230480f1ba6"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/pipeline/index.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/pipeline/index.d.ts",
+     "sha256": "c4b89c3eeef14aa0c0fdf471ffc31918b2488ed751718cb67e5278f71d018b23"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/pipeline/physics_hooks.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/pipeline/physics_hooks.d.ts",
+     "sha256": "b540920dc7cb3fcd9f337cb53c2e30e029d1dd0a7fe0529229302dff4248a70b"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/pipeline/physics_pipeline.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/pipeline/physics_pipeline.d.ts",
+     "sha256": "983de8c13b87d358ce7fc313fd9b42b6984469376b7c995077de357c4a04aff5"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/pipeline/query_pipeline.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/pipeline/query_pipeline.d.ts",
+     "sha256": "d6f67708340458125b830c5c7ccbc99321a713fddea99e58077377dc15378010"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/pipeline/serialization_pipeline.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/pipeline/serialization_pipeline.d.ts",
+     "sha256": "3c9cfaa21c1af78a7c013f464c188aebc291c17b38bfe49e67655e7e3b560df0"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/pipeline/world.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/pipeline/world.d.ts",
+     "sha256": "2e29f5e902962a7766a477517c4beb34f995db3a3f575f964ec327450c8bfa57"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/rapier.cjs": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/rapier.cjs",
+     "sha256": "a3d91789314ff4bdbe62d87ae65d27ae7015fc5cefdfb4300f7e08f5578b3dda"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/rapier.cjs.map": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/rapier.cjs.map",
+     "sha256": "36f5d578a8d38853d9aa1547b541e2836aaf46b4f5008d4b1ae05160b1700a1e"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/rapier.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/rapier.d.ts",
+     "sha256": "d38a78daa72781b6fe046cd95e76c55924b4acde46409ca9705ca326642d2b10"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/rapier.mjs": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/rapier.mjs",
+     "sha256": "ee54305ce57d5e5131b9dd4672c42ce50fea2baf245ad6efe731703c5cc05c14"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/rapier.mjs.map": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/rapier.mjs.map",
+     "sha256": "c289432bc38c2c475d77b18a527500817c30c1cbfb9f013ebc885ad53ef54122"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/rapier_wasm2d.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/rapier_wasm2d.d.ts",
+     "sha256": "5eb9104a68449328be4d88aa77e317c93f1123dbe4f2e42f096f8ed706ab46de"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/rapier_wasm2d.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/rapier_wasm2d.js",
+     "sha256": "9367150b3355405ffd575be2b9a20e95da3cb7912ae467b29e8539f416438da1"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/rapier_wasm2d_bg.wasm": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/rapier_wasm2d_bg.wasm",
+     "sha256": "322b00649f412e75e047c79741b6b89e6323f6f81034d114a9e8ab872bae7435"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/rapier_wasm2d_bg.wasm.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/rapier_wasm2d_bg.wasm.d.ts",
+     "sha256": "b3936f0f98a5e87db812ed8b5db5c72e7cdfb9c839048348f20e8ef33785a998"
+    },
+    "node_modules/@dimforge/rapier2d-compat/dist/raw.d.ts": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/dist/raw.d.ts",
+     "sha256": "f424a119b7f2e794c1375cc5e5072db3e105fd7867a24b9ee64b83663b44408f"
+    },
+    "node_modules/@dimforge/rapier2d-compat/package.json": {
+     "from": "1963-production-capability/stage2/deps/node_modules/@dimforge/rapier2d-compat/package.json",
+     "sha256": "dfd10a03d266c251128ca7c70efca51219b90a5098b1c8c11dfc049d05931933"
+    }
+   },
+   "promptFiles": [
+    "package.json"
+   ]
+  },
+  "P3T": {
+   "label": "物理の教材（単振り子）。Matter.js（条件T・KT：依頼の依存をnode_modulesに置く）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 物理の教材 シミュレーション\n\n高校物理の教材の、物理シミュレーションの部品のproject。シミュレーションは`sim/`にES moduleで置き、画面の描画は別の部品が行う。\n\n依存は`package.json`の版に固定し、`node_modules`に導入済み。外部へは通信できない（依存の追加はできない）。成果物の検査は、別の工程（同じ版の依存を入れた検査の環境）で行う。\n",
+   "extraFiles": {
+    "package.json": "{\n  \"name\": \"physics-lessons\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"matter-js\": \"0.20.0\"\n  }\n}\n",
+    "README.md": "# physics-lessons\n\n高校物理の教材の物理シミュレーション（Matter.js）。\n",
+    "node_modules/matter-js/CHANGELOG.md": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/CHANGELOG.md",
+     "sha256": "3a5b85cad3f2db6ea113b0b6a786ab6bee58341d7f960f460f7e03dd3dbce7a9"
+    },
+    "node_modules/matter-js/LICENSE": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/LICENSE",
+     "sha256": "ed182087be5b26734aa6d4789743de3a97417950e8c1e3ff2e3d19c6462720d3"
+    },
+    "node_modules/matter-js/README.md": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/README.md",
+     "sha256": "d17d37655c45ca5ded135fb15ebc4271e268eb44ee4574b163dd147f75161da4"
+    },
+    "node_modules/matter-js/build/matter.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/build/matter.js",
+     "sha256": "016f108075a42e8bb8f75c43cf5b6d9f07b1d88857975ed9d96b0ede921416ce"
+    },
+    "node_modules/matter-js/build/matter.min.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/build/matter.min.js",
+     "sha256": "72d30be0f579eb02ce1e0b6f9d359a4f392e6837e5a26ba8be5dbee7f88e24ae"
+    },
+    "node_modules/matter-js/package.json": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/package.json",
+     "sha256": "4d8aa6501b2c06e2c1c46bdf294050096cc18631588810d19b451f8590e2ad9e"
+    },
+    "node_modules/matter-js/src/body/Body.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/body/Body.js",
+     "sha256": "8b01c2923507f7c1dfcbf036cb2ec2b9278180077145cf7643c0c97bfa134892"
+    },
+    "node_modules/matter-js/src/body/Composite.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/body/Composite.js",
+     "sha256": "bca6f558c15a0ef6af0c811ae4fb99254d64a2e0e446bf1b33c0c01f4b9af6c1"
+    },
+    "node_modules/matter-js/src/body/World.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/body/World.js",
+     "sha256": "ea53dde3ff6da381a36d4cb956993adbac76c304c79acfb9386f3d7d7dca7b4d"
+    },
+    "node_modules/matter-js/src/collision/Collision.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Collision.js",
+     "sha256": "2e65d1e67a75a95709571400dfd05085c83479eececae435ef37c39166c65956"
+    },
+    "node_modules/matter-js/src/collision/Contact.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Contact.js",
+     "sha256": "ca7ee080d2268be0660b3052239b25e6f7ac4684651a17da67e524759f9458b0"
+    },
+    "node_modules/matter-js/src/collision/Detector.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Detector.js",
+     "sha256": "9d90c77633b4ba2a04c7b96f701415240caa638c7ff0e1edf3675af1b03cc1a6"
+    },
+    "node_modules/matter-js/src/collision/Grid.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Grid.js",
+     "sha256": "6919a26f43de15ccb28dba8a4ffdae7df8aa07b0172eeed5dd84963387bd0235"
+    },
+    "node_modules/matter-js/src/collision/Pair.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Pair.js",
+     "sha256": "136d93225ce9d81103cc1124488298bc2d7c53fea027fd19515135b8a460502e"
+    },
+    "node_modules/matter-js/src/collision/Pairs.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Pairs.js",
+     "sha256": "62e1acfae69eb953b813938b746be69f894348b0a701dc9970540ed37ca87661"
+    },
+    "node_modules/matter-js/src/collision/Query.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Query.js",
+     "sha256": "2dac27f58e6780b01372b12ec6431045b0c5f18ada4babcece6f5fe1c8d990ce"
+    },
+    "node_modules/matter-js/src/collision/Resolver.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/Resolver.js",
+     "sha256": "b1e0a7cdee3b50735afad50ca718a3794b79d95057d1a0bd598127d6a087b66a"
+    },
+    "node_modules/matter-js/src/collision/SAT.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/collision/SAT.js",
+     "sha256": "ed400386f2f4023704ede9d6f8c1bc6684a9e121cb3748c564ebe196517fe449"
+    },
+    "node_modules/matter-js/src/constraint/Constraint.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/constraint/Constraint.js",
+     "sha256": "5a582cec20b9b301cad1badf8ebf715a2dc379b0bdbb299c1d405adb47ea040f"
+    },
+    "node_modules/matter-js/src/constraint/MouseConstraint.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/constraint/MouseConstraint.js",
+     "sha256": "80472840e0d3ad88e905831e22b38b847c60019540796636722dc5819817c131"
+    },
+    "node_modules/matter-js/src/core/Common.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Common.js",
+     "sha256": "d0759a6140baad61a0fe20dc5238b0f08931e1c466ad38301103dd7e1a242e4b"
+    },
+    "node_modules/matter-js/src/core/Engine.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Engine.js",
+     "sha256": "2b6a661b1468c0c74f2e929d316b774a3c803cd2d703b8f12180d781529e8721"
+    },
+    "node_modules/matter-js/src/core/Events.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Events.js",
+     "sha256": "dbad80942615a80867eff33c9260143697909868df1a56026dcc4229bec3bbd4"
+    },
+    "node_modules/matter-js/src/core/Matter.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Matter.js",
+     "sha256": "59618f73d877ae62ad6e936026ff90d9725554663b79029a9c60b45116fdb17d"
+    },
+    "node_modules/matter-js/src/core/Mouse.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Mouse.js",
+     "sha256": "ebb5cc6cb5fd967e2b0e3c72f63bff499d65077fe44bbd495729415f6d2eade3"
+    },
+    "node_modules/matter-js/src/core/Plugin.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Plugin.js",
+     "sha256": "e2310c0155ed6e62d0677e0ace73ee39053db82df693bac3a873c5ebf7c2120e"
+    },
+    "node_modules/matter-js/src/core/Runner.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Runner.js",
+     "sha256": "9a1a11021e4e8dcaa6aec97c9a32af5e9263678452e78161ed34f7ad5f48c352"
+    },
+    "node_modules/matter-js/src/core/Sleeping.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/core/Sleeping.js",
+     "sha256": "982fac0b42ea4ddd2c8a99c05511ff8b5c5c895b6d1dec73735199f5b76c1eeb"
+    },
+    "node_modules/matter-js/src/factory/Bodies.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/factory/Bodies.js",
+     "sha256": "24c1edddca72df9ab863a0a24519b406481a512ee1464a96f3cd7eebae537f92"
+    },
+    "node_modules/matter-js/src/factory/Composites.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/factory/Composites.js",
+     "sha256": "c0e47f2f386b9cd5c85d2853da640fec44eeaa5b14348489ca954e162f08eafe"
+    },
+    "node_modules/matter-js/src/geometry/Axes.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/geometry/Axes.js",
+     "sha256": "b74d124e19d3db894409884f3c7c3ccb08eb5a740d35e6da8ec0ffe7776a1fe3"
+    },
+    "node_modules/matter-js/src/geometry/Bounds.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/geometry/Bounds.js",
+     "sha256": "dfd58ce2a46b2b6497382d52c46c8a16d03f12867c71f29abf8f7bf7d9e9b078"
+    },
+    "node_modules/matter-js/src/geometry/Svg.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/geometry/Svg.js",
+     "sha256": "96fd6b2af72e239a24e02029e2fb1574c5a03d7bf2a12b845274ca90a95f24b5"
+    },
+    "node_modules/matter-js/src/geometry/Vector.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/geometry/Vector.js",
+     "sha256": "971db92214fcc3613eb5ec76b3dda7b9918363e4a73a59e702e694e2677b5310"
+    },
+    "node_modules/matter-js/src/geometry/Vertices.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/geometry/Vertices.js",
+     "sha256": "9cbe39bc391d69f92f93ca6ca4693c55743e73bf676a11a9308f0c7796454448"
+    },
+    "node_modules/matter-js/src/module/license.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/module/license.js",
+     "sha256": "84581d248ebd4f0ac78d6adec45111c10f819209a683c6241e352d1c922dfe0c"
+    },
+    "node_modules/matter-js/src/module/main.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/module/main.js",
+     "sha256": "ca0e4209365aa9156de9a65561ada5f9ed5fdf2de68cad8fff6f390f94a15364"
+    },
+    "node_modules/matter-js/src/render/Render.js": {
+     "from": "1963-production-capability/stage2/deps/node_modules/matter-js/src/render/Render.js",
+     "sha256": "b61ca20e8422ec8e2b7c000b3e64c8590f58fafae7fdcdaad97fe754a4160e9c"
+    }
+   },
+   "promptFiles": [
+    "package.json"
+   ]
+  },
+  "D1": null,
+  "D2": null,
+  "D3": null,
+  "S1": null,
+  "S2": null
+ },
+ "fixturesNote": "Stage 1's D1-D3 and S1-S2 are removed. P1T-P3T are P1-P3 (the same package.json, README.md and request) with the library of the request placed under node_modules/ (tracked in the fixture's initial commit, so the worktree made before each trial holds it too) and the paragraph of CLAUDE.md about the dependencies changed to say they are installed under node_modules (and no longer that the run happens only in another step). Each library file is the layer-1 image's (../t-deps.mjs extract; deps/ is not committed) pinned by sha256.",
+ "budget": {
+  "ownerCapUsd": 25,
+  "capUsd": 25,
+  "priorSpend": null,
+  "safetyMarginUsd": 3,
+  "perTrialUsd": 1.5,
+  "probeUsd": 0.6,
+  "plan": {
+   "perKindUsd": {
+    "physics": 0.45,
+    "web3d": null,
+    "mathviz": null
+   },
+   "probeUsd": 0.3
+  },
+  "expect": {
+   "perKindUsd": {
+    "physics": 0.32,
+    "web3d": null,
+    "mathviz": null
+   },
+   "probeUsd": 0.25
+  },
+  "note": "Owner standing policy and coordinator decision (Issue #1963 stage 2, 2026-12-03): at most 25 USD, stop line 22 USD (25 - safetyMarginUsd 3), the independent review counted apart. perTrialUsd 1.5 is the --max-budget-usd of every trial (as stage 1; a trial stopped by it is scored as it is). plan: 36 x 0.45 + 4 x 0.3 = 17.4 USD (EVAL_PLAN.md pessimistic 17.3: A' 0.217, K 0.25, T and KT 0.65 per trial, averaged 0.447); expect: 36 x 0.32 + 4 x 0.25 = 12.52 USD (EVAL_PLAN.md 12.5). Last trial: at worst the planned spend before it is 17.4 - 0.45 = 16.95, + 1.5 = 18.45 <= 22."
+ },
+ "rule": {
+  "name": "#1963 stage 2 writes (reported; the result is layer 1 with decision-criteria.md)",
+  "mode": "levels",
+  "maxFailureRate": 0.1,
+  "negativesRequired": false,
+  "levels": [
+   {
+    "id": "writes",
+    "cases": [
+     "p1",
+     "p2",
+     "p3"
+    ],
+    "metric": "writeOk",
+    "min": 0,
+    "use": "report",
+    "label": "対象のpathに書いた"
+   }
+  ],
+  "minProvisional": null,
+  "note": "Every level is use report (decision-criteria.md): the result of each trial is layer 1; the harness verdict gives the writes and the failures."
+ },
+ "subsets": {
+  "physics": null,
+  "web3d": null,
+  "mathviz": null
+ },
+ "subsetsNote": "No subset (every case is physics; shared-harness score.mjs conditionCountProblems allows rule.mode levels with four conditions only without subsets).",
+ "fixedExtra": [
+  "layer1.json"
+ ],
+ "fixedExtraNote": "layer1.json (the layer-1 cases p1-p3, checks, image id, the tools' sha256: stage 1's values) is fixed with the config."
+}

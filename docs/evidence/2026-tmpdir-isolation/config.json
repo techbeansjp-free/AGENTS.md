@@ -1,0 +1,51 @@
+{
+  "issue": 2026,
+  "purpose": "ASCのworktree-createで作ったworktreeで同じtestを同時に走らせ、TMPDIRの共有（shared）とworktreeごとの分離（isolated）で、偽の失敗の件数を同じ回で交互に測って比べる",
+  "target": {
+    "name": "ripgrep",
+    "url": "https://github.com/BurntSushi/ripgrep.git",
+    "commit": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+    "command": ["cargo", "test", "--workspace", "--offline", "--locked"]
+  },
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)"
+  },
+  "worktrees": {
+    "count": 4,
+    "createdBy": "node bin/asc-v05.mjs worktree-create <base>/src/ripgrep 2026 test tmpdir-w<i> 3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f（このrepositoryのcommit 66578dccd のCLI）",
+    "branchPattern": "^test/2026-tmpdir-w[0-9]+$"
+  },
+  "concurrency": 4,
+  "conditions": {
+    "shared": {
+      "tmpdir": "tmp/shared",
+      "meaning": "全worktreeが同じTMPDIRを受け取る（利用者の既定の$TMPDIRを共有する現状に相当）。回をまたいで同じdirectoryを使い、消さない"
+    },
+    "isolated": {
+      "tmpdir": "tmp/wt-{i}",
+      "meaning": "worktreeごとに専用のTMPDIR（worktreeの外。mktemp -dで作る専用directoryに相当）。回をまたいで同じdirectoryを使い、消さない"
+    }
+  },
+  "scene": "各worktreeはprepで1回build済み。測定の1回（round）は、1つの条件で4つのworktreeの`cargo test`を同時に起動し、全部の終了を待つ（buildの済んだ後のtestの段の同時実行）",
+  "order": ["shared", "isolated"],
+  "orderRule": "k回目の組は、kが偶数ならshared→isolated、奇数ならisolated→shared（ABBA）。同じsessionで交互に行う",
+  "repsPerCondition": 24,
+  "repsRationale": "prepの前（buildの時間を測る前）に固定した。1回（4並行のtestの段）を約60秒と見込み、48回で約50分（#2026の指示の目安は60分以内）。見込みより長くても、結果を見て反復数を増減しない。24回ずつでは、片側Fisherの正確検定でp<0.05になるのは、isolatedで0回のときsharedで5回以上（約21%以上）の場合で、それより低い頻度の差は検出できない",
+  "timeoutMs": 900000,
+  "unmeasurable": "時間切れ・起動の失敗等で測れなかった実行は、その条件の不一致として数える（除外しない）。retry・skipはしない",
+  "reference": "prepで、各worktreeを単独で、専用の新しいTMPDIRで1回実行した結果（exit codeと、testの名前と結果の多重集合）。4つが一致することを求める",
+  "mismatch": "1つの実行（worktree×回）のexit codeか、testの名前と結果の多重集合が参照と違うこと",
+  "classification": {
+    "confirmed": "条件間の差：2条件はTMPDIRだけが違い、同じsessionで交互に測るため、不一致の件数の差はTMPDIRの共有に帰せる（集計の水準での確認）。仕組み：ripgrepのtests/util.rsは$TMPDIR/ripgrep-tests/<名前>/<番号>を作る前に、既にあれば消す。ignore crateのlib.rsは$TMPDIR/rust-ignore/<番号>を確認と作成の間に競合し得る（sourceの読取り）",
+    "inferred": "実行ごとの原因：logの診断文（failed to get current working directory・kind: NotFound・No files were searched）でTMPDIRの共有と推定する。時刻に依存するsortのtestの失敗は対象外として別に数える。診断文が共有のTMPDIRの下の固定のpathを含むかを補強として記録する"
+  },
+  "rule": {
+    "unit": "検定は回（round）の単位：不一致が1件以上あった回の数を条件間で比べる（同じ回の4実行は独立でないため）",
+    "alpha": 0.05,
+    "effect": "効果あり：sharedでTMPDIRの診断文の不一致が1件以上、isolatedで0件、かつ不一致のあった回の数がshared>isolated（片側Fisherの正確検定 p<0.05）",
+    "noProblem": "問題を再現しない：sharedで不一致が0件（この対象・並行数・場面では、共有による偽の失敗を観測しない。分離の効果は示せない）",
+    "isolatedHasSignature": "未判定：isolatedでもTMPDIRの診断文の不一致が出た（分類の方法か、分離の方法が不十分）",
+    "otherwise": "未判定：差が有意でないか、TMPDIRの診断文が無い"
+  }
+}

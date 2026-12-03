@@ -29,7 +29,7 @@ import * as ledgerOps from './ledger.mjs';
 import {plannedTrials, replacementPlan, orderProblems, loadOrder} from './order.mjs';
 import {loadConditions} from './apply-condition.mjs';
 import {HARNESS_DIR, configDir, loadSpec} from './config.mjs';
-import {USAGE_LIMIT_EXIT} from './run-trial.mjs';
+import {USAGE_LIMIT_EXIT, fixtureOf} from './run-trial.mjs';
 
 const here = HARNESS_DIR;
 
@@ -108,7 +108,7 @@ function main() {
     const ask = askLineStop({ledger: path.resolve(ledger), budget: conds.budget, pastAskLine: args.includes('--past-ask-line')});
     if (ask) { console.error(`stopped before ${t.name}: ${ask}`); process.exit(ASK_OWNER_EXIT); }
     const k = spec.cases.find((c) => c.id === t.case);
-    const r = spawnSync(process.execPath, [path.join(here, 'run-trial.mjs'), runsRoot, t.condition, t.case, String(t.rep), '--fixture', fixtureDir(path.resolve(fixtures), t.condition, k.fixture ?? 'A'), '--ledger', path.resolve(ledger), '--run'], {stdio: 'inherit', env: {...process.env, ASC_EVAL_CONFIG: configDir()}});
+    const r = spawnSync(process.execPath, [path.join(here, 'run-trial.mjs'), runsRoot, t.condition, t.case, String(t.rep), '--fixture', fixtureDir(path.resolve(fixtures), t.condition, fixtureOf(k, conds, t.condition)), '--ledger', path.resolve(ledger), '--run'], {stdio: 'inherit', env: {...process.env, ASC_EVAL_CONFIG: configDir()}});
     // #1874 resume: a usage-limit reply (run-trial.mjs USAGE_LIMIT_EXIT) stops here like a refusal; nothing else starts.
     if (r.status !== 0) { console.error(`stopped at ${t.name} (exit ${r.status}${r.status === USAGE_LIMIT_EXIT ? ': usage limit' : ''})`); process.exit(r.status ?? 1); }
   }

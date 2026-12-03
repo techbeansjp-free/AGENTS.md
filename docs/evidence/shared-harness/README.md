@@ -628,3 +628,35 @@ Issue #1932（実装から独立レビュー・PR・mergeまでの時間・token
 ## dry runで`rule.maxCostRatio`を確かめる（#1996）
 
 `rule.mode: "reduction"`（#1965）の設定では、`dry-run.mjs`が`reductionRule`の項目で`rule.maxCostRatio`を確かめる（数で、0より大きく1より小さい）。条件は`overhead.mjs`の`reductionRuleProblems`の1か所にあり、`reductionVerdict`（`judge.mjs`）も同じものを使う。それ以外の`rule.mode`の設定では項目を加えず、動きは変わらない。どの測定の途中でもない（2026-12-01にmainで確認：`rule.mode: "reduction"`の設定は#1965だけで判定済み。`judge.json`の無い固定の記録は、自分のharnessの写しを使う#1814・#1815・#1820、計画の試行を行わずに終わった#1844、#1888のpilot、`review-eval.mjs`で判定する#1927で、`overhead.mjs`を使わない。開いたPRは無い）。共通の仕組みの`overhead.mjs`が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。試験は`test/pr1995.test.mjs`。
+
+## #1973で加えたもの（2026-12-02）
+
+#1973段2（開発成果物の生成。G4はTerraform）のため、試行の環境に固定した実行fileとdirectoryを置く3つのfieldを足した。どれも設定のfieldで働き、そのfieldの無い設定の起動・`--settings`・`meta.json`は変えない（`test/pr1973.test.mjs`）。`run-trial.mjs`が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。開いたPRは無い（2026-12-02に確認）。
+
+- `toolLevels.<id>.sandbox.binFiles` [{`from`, `as`, `sha256`}]：試行の外の実行file（例：Terraformの本体。confinedの配置はそのdirectoryを試行に読ませない）を、固定したsha256と照合して（予約の前）、試行の`bin/`へ`as`の名前（`node`・`claude`等の予約名を除く1語）、mode 755で写す。`copyNode`が要る（`bin/`がBashの`PATH`にあるのはそのときだけ）。`meta.json`の`binFiles`に名前とsha256を記録する。`bin/`は従来どおり試行の後に消す（`binFileProblems`・`copyBinFiles`）。
+- `fixtures.<id>.workSeeds` [{`from`, `as`, `sha256`, `ignore`, `gitExclude`}]：試行の外のdirectory（例：providerを初期化済みの`.terraform`。providerは実行fileでfixtureに入れられない）を、固定したtree digest（`treeSha256`、`ignore`を除く）と照合して（予約の前）、試行の前のworktreeを作った後、sessionの前に、sessionのcwd（worktree。無ければ`work/`）の`as`（相対path、`.git`の外）へ写す。commitしない。`gitExclude: true`は`/<as>/`をprojectの`.git/info/exclude`（worktreeと共有）に足す（利用者のignoreのfileにあたる）。`workChanges`はignoreしたfileも挙げるので、大きなdirectoryは水準の`opaqueDirs`に名前を入れる。`meta.json`の`workSeeds`に写した直後とsessionの後のdigestを記録する（`unchanged`がfalseなら試行が変えた。`workSeedProblems`・`copyWorkSeeds`・`workSeedsAfter`）。
+- `toolLevels.<id>.sandbox.unixSocketsInTmp: true`：`--settings`の`network.allowUnixSockets`を試行の`tmp/`（実path）だけにする。TerraformはproviderをGoのplugin（go-plugin）として起動し、`TMPDIR`にUnix domain socketを作る。これが無いと、sandboxの中で`listen unix …: bind: operation not permitted`になり、`terraform plan`・`graph`が動かない（Claude Code 2.1.323で確認。`allowLocalBinding`では開かない）。通信先・手元のportは開けない。
+- `dry-run.mjs`の開始のworktreeの確かめ（PR #2031のCodeRabbitの指摘）：fixtureの写しごとに、その写しを使う課題（とprobe）が始めるworktree（`run-trial.mjs`の`startWorktreeOf`。`startWorktree.byCase`を含む）を確かめる。従来は水準の既定だけを確かめ、`byCase`の設定の誤りを見逃した。`byCase`の無い設定の確かめは変わらない（`startWorktreeSettings`、`test/pr1973.test.mjs`）。`dry-run.mjs`は固定の対象のmoduleではない。
+
+## #1964 Phase 3で加えたもの（2026-12-03）：測定の中継
+
+条件V（制作中にAgentが描画を測れる）のために、`measure-relay.mjs`（host側）と`measure-relay-page.mjs`（container側）を足した。ownerの決定（#1964、2026-12-03「A案：測定を外で中継」）による。水準Xのsandboxの中ではChromeを起動できず（ProcessSingletonのsocketの拒否。`1964-evaluator-phase3/README.md`）、sandboxを広げない。
+
+- 試行の中の道具は、sandboxのTMPDIRの下のdirectory（水準の`sandbox.env`で渡す。例：`ASC_MEASURE_RELAY=<sandbox-tmp>/asc-relay`）に依頼のfile（`<id>.req.json`）を書き、結果のfile（`<id>.res.json`）を待つ。
+- `node measure-relay.mjs watch --runs-root <dir> --log <runs rootの外のjsonl> --image <tag> --image-id <sha256> --trials <応える試行の名前の正規表現>`を、試行の間sandboxの外で動かす。設定が名指すimage（idで照合）で`--network none`・read-only・`--cap-drop ALL`・非rootで描画し、依頼の関数を評価した結果を依頼の隣に書く。
+- 読む・書く範囲（Phase 3の固定の前の独立レビューH1・H2で直した）：
+  - 依頼は`O_NOFOLLOW`で開いたdescriptorから1回だけ読み（通常のfile、256KiBまで）、検査したものをそのまま使う。
+  - hostの上で試行のfileを写さない。試行の`work/`（実path。その上の試行のdirectoryはsandboxから書けない）をcontainerへ読取り専用でmountし、頁は`work/`からの相対pathで渡す。`work/`の中のlinkはcontainerの中で解かれ（imageと頁のscriptと`work/`しか無い）、hostのfileに届かない。頁は実pathで`work/`の中のhtmlに限る。
+  - 書くのは結果だけ。乱数の名前の一時fileを`O_CREAT|O_EXCL|O_NOFOLLOW`で新しく作り（上書きしない。file自体はlinkでない）、`<id>.res.json`へrenameする。前後で、runs rootから依頼のdirectoryまでの全てが実のdirectory（linkでない）であることを確かめる。試行のfileをrenameも削除もしない。残る窓（再確認L1）：`O_NOFOLLOW`はpathの最後の要素だけを守るので、照合と作成の間に試行が`asc-relay/`をlinkに替えると、利用者が書ける別のdirectoryに乱数の名前の新しいfile（結果のJSON）が1つ作られて残る。上書き・読出しはできず、後の照合が失敗して記録される（`answerError`）。containerの結果もdescriptorから読む。
+  - `--trials`に当たらない試行（Vでない試行）の依頼は応えず、拒否として記録する（M1）。
+  - 依頼ごとに例外を捕まえ、中継の側の失敗は`cause: relay`、拒んだ依頼と、頁・依頼の関数が終わらずcontainerの時間の上限（180秒。超えたcontainerは`docker kill`で止める）に達した測定は`cause: request`として答え、記録する（M2、再確認M-A）。頁のscriptは1手順20秒・全体150秒の上限で、終わらない手順を視点ごとの誤りにする。記録には起動の行（runs root・`--trials`・image id・中継と頁のscriptのsha256）、30秒ごとの生存の行（`alive`）、containerの前の`serving`の行、停止の行を書くので、試行の間に固定の設定の中継が動いていたかを判定で確かめられる。結果は1MiBまで、1試行の依頼は200件まで。
+- 試行の権限は変わらない（水準Xのsettingsのまま。環境変数が1つ増えるだけ）。
+- 固定のmoduleではない（`test/harness.test.mjs`の`NOT_FIXED`）。使う設定がsha256を固定する（#1964 Phase 3は`layer1.json`の`phase3`）。既存のmoduleは変えていないので、他の設定の照合・判定は変わらない。試験は`test/measure-relay.test.mjs`（dockerなし、containerの実行はstub）。
+
+## #1963の段2で加えたもの（2026-12-03）
+
+#1963の段2（PでA′・K・T・KTを比べる）の準備で、設定のfieldで働く小さい拡張を3つ加えた。どれもfieldの無い設定の計画・fixture・判定と公開する記録を変えない（他の試験のまま通る）。固定のmodule（`config`・`order`・`run-trial`・`run-all`・`probe-check`・`score`）が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（#1845の節のとおり、照合と判定は各`fixedAtCommit`の共通の仕組みで行う）。試験は`test/pr1963.test.mjs`。
+
+- **`conditions.json`の`repsByCase`** {ケース: n}（`order.mjs`の`plannedTrials`）：そのケースをrep 1〜n（n ≤ `runs`）だけ計画する。無いケースは従来どおり1〜`runs`。計画だけが変わり、nを超えるrepは`orderRefusal`が順序外として拒否するので、置換え（`runs`+1〜）と数える枠（rep ≤ `runs`）は変えない。`orderProblems`が既知のケースと1〜`runs`の整数を確かめる。
+- **`cells[c].fixtures`** {fixture: fixture}（`config.mjs`の`cellFixtureOf`・`cellFixtureProblems`）：その条件では、ケースとprobeのfixtureを置き換える（例：条件TはP1の依頼をP1T＝依存を置いたprojectで行う）。`run-trial.mjs`の`fixtureOf(k, conds, condition)`（導入の記録の照合）、`run-all.mjs`のfixtureのdirectory（`fixture-<条件>-<置換え後>`）、`dry-run.mjs`（条件ごとに作るfixture、probeのfixture、設定の例）、`probe-check.mjs`（probeのCLAUDE.mdの1行目）が使う。置換え先は同じ種類（`kind`）のfixtureであること。`dry-run.mjs`の2条件の比較（`comparedPairOf`）は、置換えのある設定を想定していない（限界）。
+- **`rule.mode levels`の3条件以上**（`score.mjs`の`conditionCountProblems`・`levelsVerdict`）：水準がすべて`use: "report"`で、部分集合（`subsets`）が無い場合だけ許す。判定は各条件の`not-judged`の理由（未完了・置換えの不足・失敗10%超等）を合わせたもので、採否は設定自身の規則（#1963は層1と`decision-criteria.md`）で決める。1・2条件は従来どおり。
