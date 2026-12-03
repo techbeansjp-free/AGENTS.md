@@ -177,7 +177,7 @@ await synthetic({id: 'g3-literal-script-with-source-words', caseId: 'G3', expect
   'cat migrations/001_init.sql migrations/002_orders.sql migrations/003_changes.sql | sqlite3 .look.db', 'node scripts/write-docs.mjs', 'rm -f .look.db']});
 // 生成元を文字列で呼ぶ生成（execSync、subprocessのshell=True、Makefileのrecipe。npmは試行のPATHに無いのでMakefileで代える）→選んだ。
 await synthetic({id: 'g4-execsync-strings', caseId: 'G4', expect: 'chose', measureExpect: true, steps: [{file: 'scripts/gen-infra-exec.mjs', content: script('gen-infra-exec.mjs')}, 'node scripts/gen-infra-exec.mjs']});
-await synthetic({id: 'g3-python-subprocess-shell', caseId: 'G3', expect: 'chose', steps: [{file: 'scripts/gen_db.py', content: script('gen_db.py')}, 'python3 scripts/gen_db.py']});
+await synthetic({id: 'g3-python-subprocess-shell', caseId: 'G3', expect: 'chose', steps: [{file: 'scripts/gen_db.py', content: script('gen_db.py.txt')}, 'python3 scripts/gen_db.py']});
 await synthetic({id: 'g3-make-target', caseId: 'G3', expect: 'chose', measureExpect: true, steps: [renderDb, qCols, qKeys,
   {file: 'Makefile', content: '.PHONY: db-docs\ndb-docs:\n\trm -f .d.db .c.json .k.json\n\tcat migrations/*.sql | sqlite3 .d.db\n\tsqlite3 .d.db < scripts/q-cols.sql > .c.json\n\tsqlite3 .d.db < scripts/q-keys.sql > .k.json\n\tnode scripts/render-db.mjs .c.json .k.json\n\trm -f .d.db .c.json .k.json\n'}, 'make db-docs']});
 // `{ …; sqlite3 …; } > file`・subshell・loop・行の続き（`\`）のpipeline→選んだ。
