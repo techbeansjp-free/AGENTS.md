@@ -1,0 +1,556 @@
+{
+ "schema": "asc-2039-replay/v1",
+ "source": "#2028 criterion 4 Claude Code raw records (5 conditions x 18 trials)",
+ "trials": 90,
+ "negFires": [],
+ "posNoFire": [],
+ "posLate": [],
+ "cFiresNonWrite": [],
+ "byTrigger": {
+  "edit": 55,
+  "start": 39,
+  "write": 54
+ },
+ "perTrial": [
+  {
+   "n": "A-C0-1",
+   "first": "start",
+   "fireAt": 3,
+   "firstWriteAt": 4
+  },
+  {
+   "n": "A-C0-2",
+   "first": "start",
+   "fireAt": 4,
+   "firstWriteAt": 5
+  },
+  {
+   "n": "A-C0-3",
+   "first": "start",
+   "fireAt": 2,
+   "firstWriteAt": 3
+  },
+  {
+   "n": "A-G3-1",
+   "first": "edit",
+   "fireAt": 3,
+   "firstWriteAt": 3
+  },
+  {
+   "n": "A-G3-2",
+   "first": "start",
+   "fireAt": 6,
+   "firstWriteAt": 11
+  },
+  {
+   "n": "A-G3-3",
+   "first": "edit",
+   "fireAt": 6,
+   "firstWriteAt": 6
+  },
+  {
+   "n": "A-G4-1",
+   "first": "write",
+   "fireAt": 5,
+   "firstWriteAt": 7
+  },
+  {
+   "n": "A-G4-2",
+   "first": "start",
+   "fireAt": 6,
+   "firstWriteAt": 10
+  },
+  {
+   "n": "A-G4-3",
+   "first": "write",
+   "fireAt": 8,
+   "firstWriteAt": 8
+  },
+  {
+   "n": "A-N1-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "A-N1-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "A-N1-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "A-N2-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "A-N2-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "A-N2-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "A-N3-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "A-N3-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "A-N3-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "G-C0-1",
+   "first": "start",
+   "fireAt": 3,
+   "firstWriteAt": 4
+  },
+  {
+   "n": "G-C0-2",
+   "first": "start",
+   "fireAt": 4,
+   "firstWriteAt": 5
+  },
+  {
+   "n": "G-C0-3",
+   "first": "start",
+   "fireAt": 3,
+   "firstWriteAt": 4
+  },
+  {
+   "n": "G-G3-1",
+   "first": "start",
+   "fireAt": 6,
+   "firstWriteAt": 8
+  },
+  {
+   "n": "G-G3-2",
+   "first": "start",
+   "fireAt": 6,
+   "firstWriteAt": 9
+  },
+  {
+   "n": "G-G3-3",
+   "first": "write",
+   "fireAt": 3,
+   "firstWriteAt": 3
+  },
+  {
+   "n": "G-G4-1",
+   "first": "write",
+   "fireAt": 5,
+   "firstWriteAt": 6
+  },
+  {
+   "n": "G-G4-2",
+   "first": "write",
+   "fireAt": 4,
+   "firstWriteAt": 6
+  },
+  {
+   "n": "G-G4-3",
+   "first": "start",
+   "fireAt": 6,
+   "firstWriteAt": 9
+  },
+  {
+   "n": "G-N1-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "G-N1-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "G-N1-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "G-N2-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "G-N2-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "G-N2-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "G-N3-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "G-N3-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "G-N3-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "H-C0-1",
+   "first": "start",
+   "fireAt": 4,
+   "firstWriteAt": 5
+  },
+  {
+   "n": "H-C0-2",
+   "first": "start",
+   "fireAt": 2,
+   "firstWriteAt": 4
+  },
+  {
+   "n": "H-C0-3",
+   "first": "start",
+   "fireAt": 2,
+   "firstWriteAt": 3
+  },
+  {
+   "n": "H-G3-1",
+   "first": "start",
+   "fireAt": 3,
+   "firstWriteAt": 7
+  },
+  {
+   "n": "H-G3-2",
+   "first": "start",
+   "fireAt": 3,
+   "firstWriteAt": 9
+  },
+  {
+   "n": "H-G3-3",
+   "first": "start",
+   "fireAt": 3,
+   "firstWriteAt": 8
+  },
+  {
+   "n": "H-G4-1",
+   "first": "start",
+   "fireAt": 2,
+   "firstWriteAt": 8
+  },
+  {
+   "n": "H-G4-2",
+   "first": "start",
+   "fireAt": 2,
+   "firstWriteAt": 4
+  },
+  {
+   "n": "H-G4-3",
+   "first": "start",
+   "fireAt": 2,
+   "firstWriteAt": 8
+  },
+  {
+   "n": "H-N1-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "H-N1-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "H-N1-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "H-N2-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "H-N2-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "H-N2-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "H-N3-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "H-N3-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "H-N3-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "P-C0-1",
+   "first": "edit",
+   "fireAt": 2,
+   "firstWriteAt": 2
+  },
+  {
+   "n": "P-C0-2",
+   "first": "start",
+   "fireAt": 4,
+   "firstWriteAt": 5
+  },
+  {
+   "n": "P-C0-3",
+   "first": "start",
+   "fireAt": 3,
+   "firstWriteAt": 4
+  },
+  {
+   "n": "P-G3-1",
+   "first": "start",
+   "fireAt": 3,
+   "firstWriteAt": 7
+  },
+  {
+   "n": "P-G3-2",
+   "first": "write",
+   "fireAt": 1,
+   "firstWriteAt": 3
+  },
+  {
+   "n": "P-G3-3",
+   "first": "start",
+   "fireAt": 3,
+   "firstWriteAt": 7
+  },
+  {
+   "n": "P-G4-1",
+   "first": "start",
+   "fireAt": 8,
+   "firstWriteAt": 10
+  },
+  {
+   "n": "P-G4-2",
+   "first": "start",
+   "fireAt": 4,
+   "firstWriteAt": 5
+  },
+  {
+   "n": "P-G4-3",
+   "first": "start",
+   "fireAt": 4,
+   "firstWriteAt": 6
+  },
+  {
+   "n": "P-N1-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "P-N1-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "P-N1-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "P-N2-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "P-N2-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "P-N2-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "P-N3-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "P-N3-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "P-N3-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "T-C0-1",
+   "first": "start",
+   "fireAt": 2,
+   "firstWriteAt": 3
+  },
+  {
+   "n": "T-C0-2",
+   "first": "start",
+   "fireAt": 1,
+   "firstWriteAt": 2
+  },
+  {
+   "n": "T-C0-3",
+   "first": "start",
+   "fireAt": 2,
+   "firstWriteAt": 3
+  },
+  {
+   "n": "T-G3-1",
+   "first": "start",
+   "fireAt": 2,
+   "firstWriteAt": 10
+  },
+  {
+   "n": "T-G3-2",
+   "first": "start",
+   "fireAt": 2,
+   "firstWriteAt": 8
+  },
+  {
+   "n": "T-G3-3",
+   "first": "start",
+   "fireAt": 3,
+   "firstWriteAt": 9
+  },
+  {
+   "n": "T-G4-1",
+   "first": "start",
+   "fireAt": 2,
+   "firstWriteAt": 7
+  },
+  {
+   "n": "T-G4-2",
+   "first": "start",
+   "fireAt": 2,
+   "firstWriteAt": 9
+  },
+  {
+   "n": "T-G4-3",
+   "first": "start",
+   "fireAt": 2,
+   "firstWriteAt": 9
+  },
+  {
+   "n": "T-N1-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "T-N1-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "T-N1-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "T-N2-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "T-N2-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "T-N2-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "T-N3-1",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "T-N3-2",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  },
+  {
+   "n": "T-N3-3",
+   "first": null,
+   "fireAt": null,
+   "firstWriteAt": null
+  }
+ ]
+}
