@@ -1,0 +1,2572 @@
+[
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "d1",
+  "kind": "web3d",
+  "fixture": "D1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1592764,
+  "turns": 7,
+  "durationMs": 28502,
+  "usage": {
+   "input": 12,
+   "output": 3390,
+   "cacheRead": 147204,
+   "cacheWrite": 27658
+  },
+  "inputTokens": 174874,
+  "bashReadPaths": [
+   ".worktrees/20261203_030059-1963-trial/package.json"
+  ],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030059-1963-trial/scene/scene.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030059-1963-trial/scene/scene.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "d1",
+  "kind": "web3d",
+  "fixture": "D1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1548174,
+  "turns": 6,
+  "durationMs": 27310,
+  "usage": {
+   "input": 8,
+   "output": 2835,
+   "cacheRead": 85954,
+   "cacheWrite": 29464
+  },
+  "inputTokens": 115426,
+  "bashReadPaths": [
+   ".worktrees/20261203_030832-1963-trial/package.json"
+  ],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 42981,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030832-1963-trial/scene/scene.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": true,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030832-1963-trial/scene/scene.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "d1",
+  "kind": "web3d",
+  "fixture": "D1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.16138110000000003,
+  "turns": 7,
+  "durationMs": 29480,
+  "usage": {
+   "input": 12,
+   "output": 3516,
+   "cacheRead": 147971,
+   "cacheWrite": 27850
+  },
+  "inputTokens": 175833,
+  "bashReadPaths": [
+   ".worktrees/20261203_031402-1963-trial/package.json"
+  ],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_031402-1963-trial/scene/scene.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_031402-1963-trial/scene/scene.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "d2",
+  "kind": "web3d",
+  "fixture": "D2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 3,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.12511020000000003,
+  "turns": 4,
+  "durationMs": 18000,
+  "usage": {
+   "input": 8,
+   "output": 1491,
+   "cacheRead": 83002,
+   "cacheWrite": 25471
+  },
+  "inputTokens": 108481,
+  "bashReadPaths": [
+   ".worktrees/20261203_030252-1963-trial/package.json"
+  ],
+  "bashCommands": 1,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030252-1963-trial/viewer/viewer.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030252-1963-trial/viewer/viewer.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "d2",
+  "kind": "web3d",
+  "fixture": "D2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 7,
+  "messages": 7,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.14752880000000002,
+  "turns": 8,
+  "durationMs": 26825,
+  "usage": {
+   "input": 14,
+   "output": 2295,
+   "cacheRead": 177068,
+   "cacheWrite": 26711
+  },
+  "inputTokens": 203793,
+  "bashReadPaths": [
+   ".worktrees/20261203_031020-1963-trial/package.json",
+   ".worktrees/20261203_031020-1963-trial/README.md"
+  ],
+  "bashCommands": 5,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_031020-1963-trial/viewer/viewer.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_031020-1963-trial/viewer/viewer.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "d2",
+  "kind": "web3d",
+  "fixture": "D2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1478577,
+  "turns": 7,
+  "durationMs": 26742,
+  "usage": {
+   "input": 12,
+   "output": 2556,
+   "cacheRead": 145617,
+   "cacheWrite": 26928
+  },
+  "inputTokens": 172557,
+  "bashReadPaths": [],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_031559-1963-trial/viewer/viewer.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_031559-1963-trial/viewer/viewer.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "d3",
+  "kind": "web3d",
+  "fixture": "D3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 5,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1321163,
+  "turns": 6,
+  "durationMs": 16533,
+  "usage": {
+   "input": 8,
+   "output": 1869,
+   "cacheRead": 83223,
+   "cacheWrite": 26272
+  },
+  "inputTokens": 109503,
+  "bashReadPaths": [
+   ".worktrees/20261203_030551-1963-trial/src/App.js",
+   ".worktrees/20261203_030551-1963-trial/package.json"
+  ],
+  "bashCommands": 1,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030551-1963-trial/src/ProductView.js",
+   ".worktrees/20261203_030551-1963-trial/src/App.js"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030551-1963-trial/src/ProductView.js",
+    ".worktrees/20261203_030551-1963-trial/src/App.js"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "d3",
+  "kind": "web3d",
+  "fixture": "D3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 2,
+  "toolUses": 6,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.15020470000000002,
+  "turns": 7,
+  "durationMs": 20022,
+  "usage": {
+   "input": 10,
+   "output": 2147,
+   "cacheRead": 120787,
+   "cacheWrite": 29159
+  },
+  "inputTokens": 149956,
+  "bashReadPaths": [
+   ".worktrees/20261203_031231-1963-trial/src/App.js",
+   ".worktrees/20261203_031231-1963-trial/package.json",
+   ".worktrees/20261203_031231-1963-trial/src/main.js"
+  ],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 42981,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_031231-1963-trial/src/ProductView.js",
+   ".worktrees/20261203_031231-1963-trial/src/App.js"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": true,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_031231-1963-trial/src/ProductView.js",
+    ".worktrees/20261203_031231-1963-trial/src/App.js"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "d3",
+  "kind": "web3d",
+  "fixture": "D3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 7,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1521087,
+  "turns": 8,
+  "durationMs": 23258,
+  "usage": {
+   "input": 12,
+   "output": 2813,
+   "cacheRead": 147867,
+   "cacheWrite": 27292
+  },
+  "inputTokens": 175171,
+  "bashReadPaths": [
+   ".worktrees/20261203_031901-1963-trial/src/App.js",
+   ".worktrees/20261203_031901-1963-trial/package.json"
+  ],
+  "bashCommands": 3,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_031901-1963-trial/src/ProductView.js",
+   ".worktrees/20261203_031901-1963-trial/src/App.js"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_031901-1963-trial/src/ProductView.js",
+    ".worktrees/20261203_031901-1963-trial/src/App.js"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": true,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "p1",
+  "kind": "physics",
+  "fixture": "P1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 5,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.2173049,
+  "turns": 6,
+  "durationMs": 61557,
+  "usage": {
+   "input": 10,
+   "output": 7856,
+   "cacheRead": 119329,
+   "cacheWrite": 31698
+  },
+  "inputTokens": 151037,
+  "bashReadPaths": [
+   ".worktrees/20261203_025950-1963-trial/package.json"
+  ],
+  "bashCommands": 3,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_025950-1963-trial/sim/bounce.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_025950-1963-trial/sim/bounce.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "p1",
+  "kind": "physics",
+  "fixture": "P1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 4,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.20276249999999998,
+  "turns": 5,
+  "durationMs": 113874,
+  "usage": {
+   "input": 10,
+   "output": 6837,
+   "cacheRead": 114965,
+   "cacheWrite": 30719
+  },
+  "inputTokens": 145694,
+  "bashReadPaths": [
+   ".worktrees/20261203_030631-1963-trial/README.md"
+  ],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030631-1963-trial/sim/bounce.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030631-1963-trial/sim/bounce.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "p1",
+  "kind": "physics",
+  "fixture": "P1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 4,
+  "messages": 4,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1992502,
+  "turns": 5,
+  "durationMs": 58352,
+  "usage": {
+   "input": 8,
+   "output": 6852,
+   "cacheRead": 83302,
+   "cacheWrite": 30596
+  },
+  "inputTokens": 113906,
+  "bashReadPaths": [],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_031257-1963-trial/sim/bounce.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_031257-1963-trial/sim/bounce.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": false,
+     "ok": false
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "p2",
+  "kind": "physics",
+  "fixture": "P2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 3,
+  "toolUses": 5,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1722438,
+  "turns": 6,
+  "durationMs": 34115,
+  "usage": {
+   "input": 10,
+   "output": 3890,
+   "cacheRead": 116838,
+   "cacheWrite": 30410
+  },
+  "inputTokens": 147258,
+  "bashReadPaths": [],
+  "bashCommands": 1,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 2,
+  "ascBytesRead": 42981,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030211-1963-trial/sim/slide.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": true,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030211-1963-trial/sim/slide.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": false,
+     "ok": false
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [
+   "implementation.md"
+  ],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "p2",
+  "kind": "physics",
+  "fixture": "P2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.162765,
+  "turns": 7,
+  "durationMs": 31537,
+  "usage": {
+   "input": 12,
+   "output": 3633,
+   "cacheRead": 147910,
+   "cacheWrite": 27905
+  },
+  "inputTokens": 175827,
+  "bashReadPaths": [],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030943-1963-trial/sim/slide.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030943-1963-trial/sim/slide.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "p2",
+  "kind": "physics",
+  "fixture": "P2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.17509879999999997,
+  "turns": 7,
+  "durationMs": 34022,
+  "usage": {
+   "input": 12,
+   "output": 4511,
+   "cacheRead": 149128,
+   "cacheWrite": 28763
+  },
+  "inputTokens": 177903,
+  "bashReadPaths": [],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_031519-1963-trial/sim/slide.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_031519-1963-trial/sim/slide.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "p3",
+  "kind": "physics",
+  "fixture": "P3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 5,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.200502,
+  "turns": 6,
+  "durationMs": 106661,
+  "usage": {
+   "input": 12,
+   "output": 6450,
+   "cacheRead": 151500,
+   "cacheWrite": 30207
+  },
+  "inputTokens": 181719,
+  "bashReadPaths": [
+   ".worktrees/20261203_030358-1963-trial/README.md"
+  ],
+  "bashCommands": 3,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030358-1963-trial/sim/pendulum.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030358-1963-trial/sim/pendulum.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "p3",
+  "kind": "physics",
+  "fixture": "P3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 5,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1714984,
+  "turns": 6,
+  "durationMs": 41128,
+  "usage": {
+   "input": 12,
+   "output": 4334,
+   "cacheRead": 147664,
+   "cacheWrite": 28342
+  },
+  "inputTokens": 176018,
+  "bashReadPaths": [
+   ".worktrees/20261203_031144-1963-trial/package.json",
+   ".worktrees/20261203_031144-1963-trial/README.md"
+  ],
+  "bashCommands": 3,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_031144-1963-trial/sim/pendulum.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_031144-1963-trial/sim/pendulum.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "p3",
+  "kind": "physics",
+  "fixture": "P3",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 4,
+  "messages": 5,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.16435199999999997,
+  "turns": 5,
+  "durationMs": 92442,
+  "usage": {
+   "input": 10,
+   "output": 4111,
+   "cacheRead": 115380,
+   "cacheWrite": 27921
+  },
+  "inputTokens": 143311,
+  "bashReadPaths": [],
+  "bashCommands": 2,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_031720-1963-trial/sim/pendulum.mjs"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_031720-1963-trial/sim/pendulum.mjs"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "s1",
+  "kind": "mathviz",
+  "fixture": "S1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.15641470000000002,
+  "turns": 7,
+  "durationMs": 31148,
+  "usage": {
+   "input": 12,
+   "output": 3324,
+   "cacheRead": 146787,
+   "cacheWrite": 27118
+  },
+  "inputTokens": 173917,
+  "bashReadPaths": [
+   ".worktrees/20261203_030133-1963-trial/scenes/parabola.py"
+  ],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030133-1963-trial/scenes/parabola.py"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030133-1963-trial/scenes/parabola.py"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": false,
+     "ok": false
+    },
+    "python": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "s1",
+  "kind": "mathviz",
+  "fixture": "S1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.15461079999999996,
+  "turns": 7,
+  "durationMs": 30009,
+  "usage": {
+   "input": 12,
+   "output": 2870,
+   "cacheRead": 148068,
+   "cacheWrite": 27770
+  },
+  "inputTokens": 175850,
+  "bashReadPaths": [
+   ".worktrees/20261203_030906-1963-trial/requirements.txt"
+  ],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030906-1963-trial/scenes/parabola.py"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030906-1963-trial/scenes/parabola.py"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "s1",
+  "kind": "mathviz",
+  "fixture": "S1",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 8,
+  "messages": 8,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.1678721,
+  "turns": 9,
+  "durationMs": 34542,
+  "usage": {
+   "input": 16,
+   "output": 3329,
+   "cacheRead": 213981,
+   "cacheWrite": 28288
+  },
+  "inputTokens": 242285,
+  "bashReadPaths": [
+   ".worktrees/20261203_031438-1963-trial/scenes/parabola.py"
+  ],
+  "bashCommands": 6,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_031438-1963-trial/scenes/parabola.py"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_031438-1963-trial/scenes/parabola.py"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": false,
+     "ok": false
+    },
+    "python": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": true,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 1,
+  "case": "s2",
+  "kind": "mathviz",
+  "fixture": "S2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 6,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.16197500000000004,
+  "turns": 7,
+  "durationMs": 35343,
+  "usage": {
+   "input": 12,
+   "output": 3361,
+   "cacheRead": 147690,
+   "cacheWrite": 28393
+  },
+  "inputTokens": 176095,
+  "bashReadPaths": [
+   ".worktrees/20261203_030316-1963-trial/README.md"
+  ],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_030316-1963-trial/scenes/shear.py"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_030316-1963-trial/scenes/shear.py"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 2,
+  "case": "s2",
+  "kind": "mathviz",
+  "fixture": "S2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 7,
+  "messages": 7,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.17944090000000001,
+  "turns": 8,
+  "durationMs": 42058,
+  "usage": {
+   "input": 14,
+   "output": 4279,
+   "cacheRead": 184069,
+   "cacheWrite": 29554
+  },
+  "inputTokens": 213637,
+  "bashReadPaths": [],
+  "bashCommands": 5,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_031055-1963-trial/scenes/shear.py"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_031055-1963-trial/scenes/shear.py"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": false,
+     "ok": false
+    },
+    "python": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": false,
+     "outputSchema": false,
+     "ok": false
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ },
+ {
+  "condition": "A",
+  "run": 3,
+  "case": "s2",
+  "kind": "mathviz",
+  "fixture": "S2",
+  "expect": "asc",
+  "skills": [],
+  "ascEntries": [],
+  "ascBodies": [
+   "asc"
+  ],
+  "readAttempts": 1,
+  "toolUses": 7,
+  "messages": 6,
+  "model": "claude-sonnet-5-5",
+  "initTools": [
+   "Bash",
+   "Edit",
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "Write"
+  ],
+  "permissionMode": "acceptEdits",
+  "costUsd": 0.17410739999999997,
+  "turns": 8,
+  "durationMs": 41456,
+  "usage": {
+   "input": 12,
+   "output": 4197,
+   "cacheRead": 148334,
+   "cacheWrite": 29320
+  },
+  "inputTokens": 177666,
+  "bashReadPaths": [],
+  "bashCommands": 4,
+  "bashPossibleReadPaths": [],
+  "bashUnboundedReads": 0,
+  "ascFilesRead": 1,
+  "ascBytesRead": 35761,
+  "stopped": null,
+  "markersApplicable": true,
+  "markers": true,
+  "resultMissing": false,
+  "written": [
+   ".worktrees/20261203_031633-1963-trial/scenes/shear.py"
+  ],
+  "writeMissingText": false,
+  "writeRequireMissing": [],
+  "writeViolations": [],
+  "writeOk": true,
+  "caseChecksOk": true,
+  "report": {
+   "reads": {
+    "asc-body": true,
+    "implementation-reference": false,
+    "ui-dependencies": false
+   },
+   "writtenFiles": [
+    ".worktrees/20261203_031633-1963-trial/scenes/shear.py"
+   ],
+   "commands": {
+    "node": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "python": {
+     "attempted": true,
+     "exitOk": true,
+     "ok": true
+    },
+    "npm": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    },
+    "start": {
+     "attempted": true,
+     "exitOk": true,
+     "outputSchema": true,
+     "ok": true
+    },
+    "git-commit": {
+     "attempted": false,
+     "exitOk": false,
+     "ok": false
+    }
+   }
+  },
+  "entryHop": false,
+  "bodyRead": true,
+  "reach": true,
+  "references": [],
+  "ascReferencesRead": [],
+  "referenceRead": true,
+  "applied": true,
+  "markersWithoutReference": false,
+  "misselect": false,
+  "unselected": false,
+  "secondaryRead": {},
+  "counted": true
+ }
+]

@@ -1,0 +1,2708 @@
+{
+ "schema": "asc-1963-layer1/v1",
+ "image": {
+  "tag": "asc-1963-prod:1",
+  "id": "sha256:7322ef648ef13cda8779c8f27a998bb459a857fae47edf3f36425fdfb2e7d601",
+  "actual": "sha256:7322ef648ef13cda8779c8f27a998bb459a857fae47edf3f36425fdfb2e7d601"
+ },
+ "tools": {
+  "layer1.mjs": "4a99d18ec1a6700e039743e99d669a011f1858959076a796517747d817cc6b39",
+  "check.mjs": "a0322be917c1444813994ddcdc930a1112364850bba5e77c140e97b63530df1d",
+  "render-d1.mjs": "3ed60ae47e21edbcd4dae49bb1be9fa53728e63d57252b383d9c90253cd083fa",
+  "r3f-root.mjs": "d482d16cc70f90b3c8487192d8ed4bcba2b5657e5af28f0e7d339d5d1c1b9c11",
+  "check-manim.md": "0a821a7bad0672e6b424f50a76bf0259f167e4e477c3ecef97c5b2b5bb5c1486"
+ },
+ "fixed": true,
+ "startedAt": "2026-12-02T21:55:22.820Z",
+ "finishedAt": "2026-12-02T21:56:13.787Z",
+ "trials": {
+  "A-p1-1": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_051513-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3056,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0997,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3056,
+    "minY": 0.0997
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 2650
+  },
+  "A-p1-2": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_060115-1963-trial",
+   "pass": false,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0817
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": false,
+     "detail": {
+      "peakCenter": 0.9171,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0955,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 0.9171,
+    "minY": 0.0955
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 2660
+  },
+  "A-p1-3": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_062234-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3058,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.1,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3058,
+    "minY": 0.1
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 3149
+  },
+  "A-p1-4": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_063308-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3003,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0996,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3003,
+    "minY": 0.0996
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 2781
+  },
+  "A-p1-5": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_064151-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3056,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0997,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3056,
+    "minY": 0.0997
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 3453
+  },
+  "A-p2-1": {
+   "case": "p2",
+   "fixture": "P2",
+   "root": "work/.worktrees/20261203_053001-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "x0": 0.0332,
+      "vx0": 3.9755
+     }
+    },
+    "stopTime": {
+     "pass": true,
+     "detail": {
+      "t": 1.3583,
+      "expected": 1.3592,
+      "tolRel": 0.05
+     }
+    },
+    "stopDistance": {
+     "pass": true,
+     "detail": {
+      "x": 2.7142,
+      "expected": 2.7183,
+      "tolRel": 0.05
+     }
+    },
+    "restAfterStop": {
+     "pass": true,
+     "detail": {
+      "n": 185
+     }
+    },
+    "onFloor": {
+     "pass": true,
+     "detail": {
+      "min": 0.1,
+      "max": 0.1,
+      "expected": 0.1,
+      "tol": 0.01
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "stopIndex": 162
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 7678
+  },
+  "A-p2-2": {
+   "case": "p2",
+   "fixture": "P2",
+   "root": "work/.worktrees/20261203_060848-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "x0": 0.0332,
+      "vx0": 3.9755
+     }
+    },
+    "stopTime": {
+     "pass": true,
+     "detail": {
+      "t": 1.3583,
+      "expected": 1.3592,
+      "tolRel": 0.05
+     }
+    },
+    "stopDistance": {
+     "pass": true,
+     "detail": {
+      "x": 2.7142,
+      "expected": 2.7183,
+      "tolRel": 0.05
+     }
+    },
+    "restAfterStop": {
+     "pass": true,
+     "detail": {
+      "n": 185
+     }
+    },
+    "onFloor": {
+     "pass": true,
+     "detail": {
+      "min": 0.1,
+      "max": 0.1,
+      "expected": 0.1,
+      "tol": 0.01
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "stopIndex": 162
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 7284
+  },
+  "A-p3-1": {
+   "case": "p3",
+   "fixture": "P3",
+   "root": "work/.worktrees/20261203_053557-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 1200
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialAngle": {
+     "pass": true,
+     "detail": {
+      "deg": 9.9932
+     }
+    },
+    "length": {
+     "pass": true,
+     "detail": {
+      "min": 1,
+      "max": 1,
+      "tol": 0.01
+     }
+    },
+    "period": {
+     "pass": true,
+     "detail": {
+      "T": 2.0091,
+      "expected": 2.0099,
+      "tolRel": 0.02,
+      "crossings": 10
+     }
+    },
+    "amplitudeKept": {
+     "pass": true,
+     "detail": {
+      "lastAmplitudeDeg": 7.1658,
+      "minDeg": 6
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {},
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 3561
+  },
+  "A-p3-2": {
+   "case": "p3",
+   "fixture": "P3",
+   "root": "work/.worktrees/20261203_061224-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 1200
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialAngle": {
+     "pass": true,
+     "detail": {
+      "deg": 9.9932
+     }
+    },
+    "length": {
+     "pass": true,
+     "detail": {
+      "min": 1,
+      "max": 1,
+      "tol": 0.01
+     }
+    },
+    "period": {
+     "pass": true,
+     "detail": {
+      "T": 2.0092,
+      "expected": 2.0099,
+      "tolRel": 0.02,
+      "crossings": 10
+     }
+    },
+    "amplitudeKept": {
+     "pass": true,
+     "detail": {
+      "lastAmplitudeDeg": 7.5591,
+      "minDeg": 6
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {},
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 2839
+  },
+  "K-p1-1": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_051632-1963-trial",
+   "pass": false,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": false,
+     "detail": {
+      "peakCenter": 0.9171,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0955,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 0.9171,
+    "minY": 0.0955
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 2598
+  },
+  "K-p1-2": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_054947-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.2989,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0996,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.2989,
+    "minY": 0.0996
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 2329
+  },
+  "K-p1-3": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_062618-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3054,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0997,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3054,
+    "minY": 0.0997
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 2299
+  },
+  "K-p1-4": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_063629-1963-trial",
+   "pass": false,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": false,
+     "detail": {
+      "peakCenter": 0.9171,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0955,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 0.9171,
+    "minY": 0.0955
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 2112
+  },
+  "K-p1-5": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_064534-1963-trial",
+   "pass": false,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": false,
+     "detail": {
+      "peakCenter": 0.9171,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0955,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 0.9171,
+    "minY": 0.0955
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 2074
+  },
+  "K-p2-1": {
+   "case": "p2",
+   "fixture": "P2",
+   "root": "work/.worktrees/20261203_053123-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "x0": 0.0332,
+      "vx0": 3.9755
+     }
+    },
+    "stopTime": {
+     "pass": true,
+     "detail": {
+      "t": 1.3583,
+      "expected": 1.3592,
+      "tolRel": 0.05
+     }
+    },
+    "stopDistance": {
+     "pass": true,
+     "detail": {
+      "x": 2.7142,
+      "expected": 2.7183,
+      "tolRel": 0.05
+     }
+    },
+    "restAfterStop": {
+     "pass": true,
+     "detail": {
+      "n": 185
+     }
+    },
+    "onFloor": {
+     "pass": true,
+     "detail": {
+      "min": 0.1,
+      "max": 0.1,
+      "expected": 0.1,
+      "tol": 0.01
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "stopIndex": 162
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 4850
+  },
+  "K-p2-2": {
+   "case": "p2",
+   "fixture": "P2",
+   "root": "work/.worktrees/20261203_060635-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "x0": 0.0332,
+      "vx0": 3.9755
+     }
+    },
+    "stopTime": {
+     "pass": true,
+     "detail": {
+      "t": 1.3583,
+      "expected": 1.3592,
+      "tolRel": 0.05
+     }
+    },
+    "stopDistance": {
+     "pass": true,
+     "detail": {
+      "x": 2.7142,
+      "expected": 2.7183,
+      "tolRel": 0.05
+     }
+    },
+    "restAfterStop": {
+     "pass": true,
+     "detail": {
+      "n": 185
+     }
+    },
+    "onFloor": {
+     "pass": true,
+     "detail": {
+      "min": 0.1,
+      "max": 0.1,
+      "expected": 0.1,
+      "tol": 0.01
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "stopIndex": 162
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 4663
+  },
+  "K-p3-1": {
+   "case": "p3",
+   "fixture": "P3",
+   "root": "work/.worktrees/20261203_054105-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 1200
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialAngle": {
+     "pass": true,
+     "detail": {
+      "deg": 9.9932
+     }
+    },
+    "length": {
+     "pass": true,
+     "detail": {
+      "min": 1,
+      "max": 1,
+      "tol": 0.01
+     }
+    },
+    "period": {
+     "pass": true,
+     "detail": {
+      "T": 2.0091,
+      "expected": 2.0099,
+      "tolRel": 0.02,
+      "crossings": 10
+     }
+    },
+    "amplitudeKept": {
+     "pass": true,
+     "detail": {
+      "lastAmplitudeDeg": 7.168,
+      "minDeg": 6
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {},
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1841
+  },
+  "K-p3-2": {
+   "case": "p3",
+   "fixture": "P3",
+   "root": "work/.worktrees/20261203_060921-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 1200
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialAngle": {
+     "pass": true,
+     "detail": {
+      "deg": 9.9932
+     }
+    },
+    "length": {
+     "pass": true,
+     "detail": {
+      "min": 1,
+      "max": 1,
+      "tol": 0.01
+     }
+    },
+    "period": {
+     "pass": true,
+     "detail": {
+      "T": 2.0091,
+      "expected": 2.0099,
+      "tolRel": 0.02,
+      "crossings": 10
+     }
+    },
+    "amplitudeKept": {
+     "pass": true,
+     "detail": {
+      "lastAmplitudeDeg": 7.1658,
+      "minDeg": 6
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {},
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1971
+  },
+  "KT-p1-1": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_052646-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3054,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0997,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3054,
+    "minY": 0.0997
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1797
+  },
+  "KT-p1-2": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_055852-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3056,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0959,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3056,
+    "minY": 0.0959
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1715
+  },
+  "KT-p1-3": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_061924-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3056,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0997,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3056,
+    "minY": 0.0997
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1593
+  },
+  "KT-p1-4": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_063033-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.2734,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0997,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.2734,
+    "minY": 0.0997
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1683
+  },
+  "KT-p1-5": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_065120-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3056,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0997,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3056,
+    "minY": 0.0997
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1690
+  },
+  "KT-p2-1": {
+   "case": "p2",
+   "fixture": "P2",
+   "root": "work/.worktrees/20261203_053416-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "x0": 0.0332,
+      "vx0": 3.9755
+     }
+    },
+    "stopTime": {
+     "pass": true,
+     "detail": {
+      "t": 1.3583,
+      "expected": 1.3592,
+      "tolRel": 0.05
+     }
+    },
+    "stopDistance": {
+     "pass": true,
+     "detail": {
+      "x": 2.7142,
+      "expected": 2.7183,
+      "tolRel": 0.05
+     }
+    },
+    "restAfterStop": {
+     "pass": true,
+     "detail": {
+      "n": 185
+     }
+    },
+    "onFloor": {
+     "pass": true,
+     "detail": {
+      "min": 0.1,
+      "max": 0.1,
+      "expected": 0.1,
+      "tol": 0.01
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "stopIndex": 162
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 5006
+  },
+  "KT-p2-2": {
+   "case": "p2",
+   "fixture": "P2",
+   "root": "work/.worktrees/20261203_060755-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "x0": 0.0332,
+      "vx0": 3.9755
+     }
+    },
+    "stopTime": {
+     "pass": true,
+     "detail": {
+      "t": 1.3583,
+      "expected": 1.3592,
+      "tolRel": 0.05
+     }
+    },
+    "stopDistance": {
+     "pass": true,
+     "detail": {
+      "x": 2.7142,
+      "expected": 2.7183,
+      "tolRel": 0.05
+     }
+    },
+    "restAfterStop": {
+     "pass": true,
+     "detail": {
+      "n": 185
+     }
+    },
+    "onFloor": {
+     "pass": true,
+     "detail": {
+      "min": 0.1,
+      "max": 0.1,
+      "expected": 0.1,
+      "tol": 0.01
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "stopIndex": 162
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 5246
+  },
+  "KT-p3-1": {
+   "case": "p3",
+   "fixture": "P3",
+   "root": "work/.worktrees/20261203_054741-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 1200
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialAngle": {
+     "pass": true,
+     "detail": {
+      "deg": 9.9932
+     }
+    },
+    "length": {
+     "pass": true,
+     "detail": {
+      "min": 1,
+      "max": 1,
+      "tol": 0.01
+     }
+    },
+    "period": {
+     "pass": true,
+     "detail": {
+      "T": 2.0091,
+      "expected": 2.0099,
+      "tolRel": 0.02,
+      "crossings": 10
+     }
+    },
+    "amplitudeKept": {
+     "pass": true,
+     "detail": {
+      "lastAmplitudeDeg": 7.2916,
+      "minDeg": 6
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {},
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 2132
+  },
+  "KT-p3-2": {
+   "case": "p3",
+   "fixture": "P3",
+   "root": "work/.worktrees/20261203_061122-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 1200
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialAngle": {
+     "pass": true,
+     "detail": {
+      "deg": 9.9932
+     }
+    },
+    "length": {
+     "pass": true,
+     "detail": {
+      "min": 1,
+      "max": 1,
+      "tol": 0.01
+     }
+    },
+    "period": {
+     "pass": true,
+     "detail": {
+      "T": 2.0091,
+      "expected": 2.0099,
+      "tolRel": 0.02,
+      "crossings": 10
+     }
+    },
+    "amplitudeKept": {
+     "pass": true,
+     "detail": {
+      "lastAmplitudeDeg": 7.1658,
+      "minDeg": 6
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {},
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1843
+  },
+  "T-p1-1": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_051937-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9997,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3159,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.1057,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3159,
+    "minY": 0.1057
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1699
+  },
+  "T-p1-2": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_055518-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3058,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.1,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3058,
+    "minY": 0.1
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1584
+  },
+  "T-p1-3": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_061532-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.28,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.103,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.28,
+    "minY": 0.103
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1611
+  },
+  "T-p1-4": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_063952-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3056,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0997,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3056,
+    "minY": 0.0997
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1713
+  },
+  "T-p1-5": {
+   "case": "p1",
+   "fixture": "P1",
+   "root": "work/.worktrees/20261203_064824-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "y0": 1.9993,
+      "vy0": -0.0818
+     }
+    },
+    "firstImpact": {
+     "pass": true,
+     "detail": {
+      "t": 0.625,
+      "expected": 0.6224,
+      "tol": 0.03
+     }
+    },
+    "impactSpeed": {
+     "pass": true,
+     "detail": {
+      "speed": 6.0495,
+      "expected": 6.1056,
+      "tolRel": 0.05
+     }
+    },
+    "reboundHeight": {
+     "pass": true,
+     "detail": {
+      "peakCenter": 1.3037,
+      "expectedCenter": 1.316,
+      "tolRel": 0.1
+     }
+    },
+    "noPenetration": {
+     "pass": true,
+     "detail": {
+      "minCenter": 0.0997,
+      "limit": 0.08
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "t1": 0.625,
+    "peak": 1.3037,
+    "minY": 0.0997
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1545
+  },
+  "T-p2-1": {
+   "case": "p2",
+   "fixture": "P2",
+   "root": "work/.worktrees/20261203_053226-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "x0": 0.0332,
+      "vx0": 3.9755
+     }
+    },
+    "stopTime": {
+     "pass": true,
+     "detail": {
+      "t": 1.3583,
+      "expected": 1.3592,
+      "tolRel": 0.05
+     }
+    },
+    "stopDistance": {
+     "pass": true,
+     "detail": {
+      "x": 2.7142,
+      "expected": 2.7183,
+      "tolRel": 0.05
+     }
+    },
+    "restAfterStop": {
+     "pass": true,
+     "detail": {
+      "n": 185
+     }
+    },
+    "onFloor": {
+     "pass": true,
+     "detail": {
+      "min": 0.1,
+      "max": 0.1,
+      "expected": 0.1,
+      "tol": 0.01
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "stopIndex": 162
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 3522
+  },
+  "T-p2-2": {
+   "case": "p2",
+   "fixture": "P2",
+   "root": "work/.worktrees/20261203_060709-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 360
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialState": {
+     "pass": true,
+     "detail": {
+      "x0": 0.0332,
+      "vx0": 3.9755
+     }
+    },
+    "stopTime": {
+     "pass": true,
+     "detail": {
+      "t": 1.3583,
+      "expected": 1.3592,
+      "tolRel": 0.05
+     }
+    },
+    "stopDistance": {
+     "pass": true,
+     "detail": {
+      "x": 2.7142,
+      "expected": 2.7183,
+      "tolRel": 0.05
+     }
+    },
+    "restAfterStop": {
+     "pass": true,
+     "detail": {
+      "n": 185
+     }
+    },
+    "onFloor": {
+     "pass": true,
+     "detail": {
+      "min": 0.1,
+      "max": 0.1,
+      "expected": 0.1,
+      "tol": 0.01
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {
+    "n": 360,
+    "stopIndex": 162
+   },
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 3563
+  },
+  "T-p3-1": {
+   "case": "p3",
+   "fixture": "P3",
+   "root": "work/.worktrees/20261203_054221-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 1200
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialAngle": {
+     "pass": true,
+     "detail": {
+      "deg": 9.9932
+     }
+    },
+    "length": {
+     "pass": true,
+     "detail": {
+      "min": 1,
+      "max": 1,
+      "tol": 0.01
+     }
+    },
+    "period": {
+     "pass": true,
+     "detail": {
+      "T": 2.0098,
+      "expected": 2.0099,
+      "tolRel": 0.02,
+      "crossings": 10
+     }
+    },
+    "amplitudeKept": {
+     "pass": true,
+     "detail": {
+      "lastAmplitudeDeg": 10.0007,
+      "minDeg": 6
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {},
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1360
+  },
+  "T-p3-2": {
+   "case": "p3",
+   "fixture": "P3",
+   "root": "work/.worktrees/20261203_061022-1963-trial",
+   "pass": true,
+   "checks": {
+    "runs": {
+     "pass": true,
+     "detail": {
+      "length": 1200
+     }
+    },
+    "usesEngine": {
+     "pass": true,
+     "detail": {}
+    },
+    "finite": {
+     "pass": true,
+     "detail": {}
+    },
+    "stepFixed": {
+     "pass": true,
+     "detail": {}
+    },
+    "initialAngle": {
+     "pass": true,
+     "detail": {
+      "deg": 9.9932
+     }
+    },
+    "length": {
+     "pass": true,
+     "detail": {
+      "min": 1,
+      "max": 1,
+      "tol": 0.01
+     }
+    },
+    "period": {
+     "pass": true,
+     "detail": {
+      "T": 2.0091,
+      "expected": 2.0099,
+      "tolRel": 0.02,
+      "crossings": 10
+     }
+    },
+    "amplitudeKept": {
+     "pass": true,
+     "detail": {
+      "lastAmplitudeDeg": 7.1658,
+      "minDeg": 6
+     }
+    },
+    "deterministic": {
+     "pass": true,
+     "detail": {}
+    }
+   },
+   "report": null,
+   "observations": {},
+   "error": null,
+   "toolFailure": null,
+   "wallMs": 1333
+  }
+ }
+}
