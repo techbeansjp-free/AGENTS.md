@@ -1,74 +1,74 @@
 {
  "schema": "asc-2039-latency/v1",
- "measuredAt": "2026-12-03T04:03:34.638Z",
+ "measuredAt": "2026-12-03T22:57:11.213Z",
  "node": "v24.11.0",
  "platform": "darwin 25.6.0 x64",
  "cpus": 8,
  "cpuModel": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
  "loadAverageBefore": [
-  555.8,
-  515.6,
-  403.1
+  3.3,
+  3.2,
+  2.9
  ],
  "loadAverageAfter": [
-  556.2,
-  529.6,
-  423.5
+  4,
+  3.3,
+  3
  ],
  "method": "spawnSync of a new Node process of the project launcher per hook input (stdin JSON), wall time from spawn to exit; kinds interleaved",
  "summary": {
   "n": 300,
-  "p50Ms": 390.1,
-  "p95Ms": 600.4,
-  "maxMs": 804.3
+  "p50Ms": 79.5,
+  "p95Ms": 91.8,
+  "maxMs": 180.4
  },
  "byKind": {
   "edit-new-session": {
    "n": 60,
-   "p50Ms": 382.5,
-   "p95Ms": 560.4,
-   "maxMs": 622.2,
+   "p50Ms": 78.7,
+   "p95Ms": 89.2,
+   "maxMs": 102.1,
    "printed": 60
   },
   "bash-write-new-session": {
    "n": 60,
-   "p50Ms": 394.4,
-   "p95Ms": 598.2,
-   "maxMs": 662.9,
+   "p50Ms": 81.3,
+   "p95Ms": 94.1,
+   "maxMs": 112.8,
    "printed": 60
   },
   "bash-start-new-session": {
    "n": 60,
-   "p50Ms": 386.5,
-   "p95Ms": 600.4,
-   "maxMs": 677,
+   "p50Ms": 80.9,
+   "p95Ms": 91.2,
+   "maxMs": 172,
    "printed": 60
   },
   "bash-read-only": {
    "n": 60,
-   "p50Ms": 393.4,
-   "p95Ms": 581.1,
-   "maxMs": 804.3,
+   "p50Ms": 78.9,
+   "p95Ms": 91.8,
+   "maxMs": 118.1,
    "printed": 0
   },
   "bash-after-all-given": {
    "n": 60,
-   "p50Ms": 380,
-   "p95Ms": 589.1,
-   "maxMs": 663.2,
+   "p50Ms": 77,
+   "p95Ms": 86.9,
+   "maxMs": 180.4,
    "printed": 0
   }
  },
  "inProcessEditContext": {
   "n": 300,
-  "p50Ms": 0.9,
-  "p95Ms": 10.9,
-  "maxMs": 187.6
+  "p50Ms": 0.3,
+  "p95Ms": 0.6,
+  "maxMs": 4.4
  },
  "baselineNodeEmpty": {
   "n": 60,
-  "p50Ms": 281.1,
-  "p95Ms": 410.6,
-  "maxMs": 490.4
+  "p50Ms": 54.1,
+  "p95Ms": 62.4,
+  "maxMs": 142.6
  }
 }

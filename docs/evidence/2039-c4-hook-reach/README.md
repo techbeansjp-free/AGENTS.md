@@ -34,24 +34,23 @@ C2（読む契機の文）はここでは実装しない。製品のC2は#2028�
 
 ### hookの遅延
 
-[latency.mjs](latency.mjs)：導入先と同じ形（`.agent-skill-chain/bin/asc.mjs`とその`runtime.json`）で、hookの入力1件ごとにNodeを新しく起動し、起動から終了までの時間を測る。結果は[results/latency.json](config/results/latency.json)。
+[latency.mjs](latency.mjs)：導入先と同じ形（`.agent-skill-chain/bin/asc.mjs`とその`runtime.json`）で、hookの入力1件ごとにNodeを新しく起動し、起動から終了までの時間を測る。結果は[results/latency.json](config/results/latency.json)（判定に使う）。最初の計測は負荷の下の値で、[results/latency-2026-12-03-loaded.json](config/results/latency-2026-12-03-loaded.json)に残す（判定に使わない）。
 
-結果（2026-12-03、Node 24.11.0、macOS、300起動＝5種×60を交互に。他の作業で機械が飽和していた：load average 556〜557）：
+判定に使う結果（2026-12-04 07:57 JST、Node 24.11.0、macOS、8 CPU、300起動＝5種×60を交互に。load average 計測前3.3・後4.0）：
 
-| 種類 | p50 | p95 | 出力した回数 |
-| --- | --- | --- | --- |
-| 全体（300） | 390.1 ms | 600.4 ms | |
-| Write（新しいsession） | 382.5 | 560.4 | 60/60 |
-| Bashの書込み（新しいsession） | 394.4 | 598.2 | 60/60 |
-| Bashの`start`（新しいsession） | 386.5 | 600.4 | 60/60 |
-| Bashの読取りだけ | 393.4 | 581.1 | 0/60 |
-| Bash（全節を渡し終えたsession） | 380.0 | 589.1 | 0/60 |
-| 比較：空のNodeの起動（`node -e 0`、60） | 281.1 | 410.6 | |
-| 比較：同じprocessの`editContext`だけ（300） | 0.9 | 10.9 | |
+| 種類 | p50 | p95 | 最大 | 出力した回数 |
+| --- | --- | --- | --- | --- |
+| 全体（300） | 79.5 ms | 91.8 ms | 180.4 ms | |
+| Write（新しいsession） | 78.7 | 89.2 | 102.1 | 60/60 |
+| Bashの書込み（新しいsession） | 81.3 | 94.1 | 112.8 | 60/60 |
+| Bashの`start`（新しいsession） | 80.9 | 91.2 | 172.0 | 60/60 |
+| Bashの読取りだけ | 78.9 | 91.8 | 118.1 | 0/60 |
+| Bash（全節を渡し終えたsession） | 77.0 | 86.9 | 180.4 | 0/60 |
+| 比較：空のNodeの起動（`node -e 0`、60） | 54.1 | 62.4 | 142.6 | |
+| 比較：同じprocessの`editContext`だけ（300） | 0.3 | 0.6 | 4.4 | |
 
-- **合格線5（p95 100 ms以下）は未判定。** 計測の時、機械は他の作業で飽和しており、空のNodeを起動するだけでp50 281 ms・p95 411 msかかった。hookの値（p95 600 ms）はこの起動の時間に支配され、hook自身の遅延と区別できない。負荷の低い時の空のNodeの起動は約17 ms（同じ日の12:19より前の手元の確認、10回の平均）。
-- hook自身の処理（入力のJSONを読んだ後の判定・字句解析・参照の読込み・目印の作成）は、同じprocessでp50 0.9 ms・p95 10.9 ms。launcherの分（`runtime.json`・`package.json`の読込みと3つのmoduleの`import`）を含めた、空のNodeとの差はp50で約+109 ms（飽和の下の値）。
-- 合格線5は、負荷の低い機械で`node latency.mjs <out> --n 60`を測り直して判定する（有償の測定の前でも後でもよい。費用0）。
+- **合格線5（p95 100 ms以下、200回以上）：合格**（p95 91.8 ms、300回）。線との余裕は約8 msで、多くは空のNodeの起動（p95 62.4 ms）とlauncherの`import`（差のp50で約+25 ms）による。hook自身の処理（入力のJSONを読んだ後）はp50 0.3 ms・p95 0.6 ms。
+- 機械の負荷で値は大きく変わる（最初の計測：load average 556〜557の下で全体p50 390.1 ms・p95 600.4 ms、空のNodeの起動p50 281.1 ms・p95 410.6 ms）。
 
 ### #2028の試行の記録での再生（測定ではない）
 
