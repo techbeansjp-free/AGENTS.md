@@ -14,7 +14,7 @@
 
 - **基準4（測定済み、下）。** 固定の規則では、Claude CodeでC3・C2・C5・C4のどれも目標に届かなかった。そのため、候補のコードを戻した。Codexでは、C3・C5・C4が採用、C2が不採用だった。
   - C2は両Hostで、C5はClaude Codeで、`start`の量の数え方の誤りだけで不採用になった（C5はCodexでは固定の規則でも採用）。固定の後の読みでは、C2・C5とも両Hostで目標を満たす。
-  - C2・C5の採否はownerに問う。
+  - C2・C5の採否はownerに問う。→ ownerの委任による協議で、Claude Code向けのC2だけを採用した（下の「採否の追補」）。固定の規則による判定は変えていない。
 
 ## 段の定義と判定の方法
 
@@ -352,7 +352,7 @@ ownerの承認（[issuecomment-7361519459](https://github.com/techbeansjp-free/A
 | C5（H） | 不採用 | `start`の出力の増加が14,466 B（上限3,000 B）。ほかの目標（b2 9/9、全試行で発火、誤発火0、結果9対9）は満たした |
 | C4（P） | 不採用 | cHookが7/9（目標90%） |
 
-**固定の後の読み（固定の規則ではない。採否には使わない）。** 1と3の試行の部分は、[after-fixation.mjs](2028-skill-reach/after-fixation.mjs)が両Hostの生の記録から数えた（`config/results/after-fixation.json`）。2と3のprobeの部分は、手元の生の記録を読んで確かめた（下に記録の場所を書く）。
+**固定の後の読み（固定の規則ではない。採否には使わない）。** 1と3の試行の部分は、[after-fixation.mjs](after-fixation.mjs)が両Hostの生の記録から数えた（`config/results/after-fixation.json`）。2と3のprobeの部分は、手元の生の記録を読んで確かめた（下に記録の場所を書く）。
 
 1. **`start`の出力の数え直し。** `start`のJSONの部分だけ（出力の先頭のJSONの閉じ括弧まで）を数え、同じ事例のAと比べた。Claude Codeでも、Codexと同じく`&&`・`;`・`|`でつないだcommandの出力全体を`start`の出力として数えていた（例：H-G4-1は`start … | head -60; ls; git ls-files | head -50`で5,177 B）。
    - Claude Code：Tは+2 B、Hは+113 B、Pは0 B。どれも上限3,000 B以内だった。Claude Codeでは、別のcommandが先に出力して数えられない呼出し（`skipped`）が条件ごとに0〜3件ある（Aは0件）（事例ごとの件数は`after-fixation.json`）。数えられた呼出しは、事例ごとに1〜3件と少ない。
@@ -387,6 +387,31 @@ ownerの承認（[issuecomment-7361519459](https://github.com/techbeansjp-free/A
   - C2とC5の比べ方：`decision-criteria.md`では、C2・C5はHostごとに採否を分けてよい。固定の規則だけで見れば、C5をCodexだけに採ることもできる（進行役の指示により、ここでは採っていない）。ownerの方針（追加tokenの少ない順）では、当てはまる依頼ではC2（+70,216）がC5（+82,297）より少ない。当てはまらない依頼ではC5（+157）がC2（+334）より少ない。ただし当てはまる依頼の差は揺れの中にある。毎回読む量はC2が塊984 B、C5が依頼ごと392 Bである。
   - C4：Codexでは採用。Claude Codeでは、Shellで書き込むと発火しない（7/9）。
   - C7：測っていない（予算外）。
+
+### 採否の追補（2026-12-03、PR1）
+
+上の固定の規則による判定（**T・H不採用**を含む）は、そのまま残す。採否は、次の2層で判断した。
+
+1. **採点の不具合と数え直し（事実）。** 固定の採点（`score/reach.mjs`）は、`&&`・`;`・`|`でつないだcommandの出力全体を`start`の出力として数えていた。固定の規則の対象は「`start`の1回の出力」である。`start`のJSONだけを数え直した値は、上の「固定の後の読み」の1のとおり（Claude Code：T +2 B、H +113 B。Codex：T +259 B、H +20 B）。固定の設定・`decision-criteria.md`は書き換えていない。数え直しに使った`after-fixation.mjs`が、つないだcommandから`start`のJSONだけを切り出すことは、`docs/evidence/shared-harness/test/pr2028.test.mjs`の試験で確かめた（両Host、`&&`・`;`・`|`、`head`で切った出力、別のcommandが先に出力した場合）。
+2. **採否（ownerの委任による協議）。** ownerは、owner判断の未決事項を協議に委任した。Fable（`claude-fable-5-2`）とCodexが読取りだけで2往復協議し、相違なく一致した（[issuecomment-7366316779](https://github.com/techbeansjp-free/AGENTS.md/issues/2028#issuecomment-7366316779)）。有償の測定は追加していない。
+
+**採用：Claude Code向けのC2。** 読む契機の文例（`v05/USAGE.md`の単一の正本）を事実の文に直した。`project-assets`がCLAUDE.mdへ追記を提案する塊は984 B（変更前955 B、+29 B）になる。提案と承認の仕組み（`--adopt-read-trigger claude-md@…`）は変えていない。測った候補（`f1e9dab24`）のうち、戻したのは文例とその試験だけである。
+
+- 根拠：Claude CodeのT（C2）で、b2が5/9から9/9に上がった。誤発火は0/9、結果（G3・G4・C0の正）はAと同じだった。
+- 限界：
+  - Claude Codeの数え直しでは、数えられた`start`の呼出しが事例ごとに2〜3件と少ない（Tは7件）。別のcommandが先に出力して数えられない呼出し（`skipped`）が3件あった。
+  - C2の効果として確かめたのはb2（ASCへの到達）までである。案内の到達（c。cRefは全条件で0/9）と品質への効果は測っていない（結果はAもTも6/6・3/3で天井）。
+
+**不採用の理由。**
+
+| 候補 | 理由 |
+| --- | --- |
+| C3 | Agentが`start`を実行しなければ届かない。Claude Codeでの実行は6/9で、全文が届いたのは4/9だった。Codexでは固定の規則で採用だが、現行（A）で既にcRef 9/9なので、足す利得が無い（Codexには何も足さない） |
+| C5（両Host） | C2と同じ到達（b2 9/9）を、依頼ごとの392 Bとhookの負担を重ねて得るだけ。任意の設定例としても製品に残さない。Codexでは固定の規則で採用だが、現行（A）で既にb2 9/9である |
+| C7 | 測っていない（予算外）。ownerの方針「必要な時に必要なスキルだけを読む」により、`skills: [asc]`の事前読込みも採らない |
+| Codex向けのC2（AGENTS.mdの`agents-md`の提案） | Codexは現行（A）で既にb2 9/9なので、利得が無く毎回読む量だけが増える |
+
+C4（PreToolUseのhook）は、Claude Code向けに契機を改良し、C2と組み合わせて測り直す。子Issue [#2039](https://github.com/techbeansjp-free/AGENTS.md/issues/2039)へ移した。
 
 ## 基点・モデル・見直しの条件
 

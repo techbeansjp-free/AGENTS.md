@@ -37,9 +37,14 @@ test('the shipped USAGE holds the read trigger text (a heading change is caught 
  assert(text().startsWith('このプロジェクトでASCを使う。'));
  // #1820: the trigger names change-bearing requests (incl. briefs held in a file) and the timing (before searching/reading files).
  assert(text().includes('変更を伴う依頼（依頼の中身がBRIEF.md等のfileにある場合を含む）'));
- assert(text().includes('fileを探す・読む前に.agent-skill-chain/skills/asc/SKILL.mdを読み'));
+ assert(text().includes('.agent-skill-chain/skills/asc/SKILL.mdにあり、その手順はfileを探す・読む前の作業場所の決定と`start`から始まる'));
  assert(text().includes('ASCの更新の依頼'));
- assert(text().includes('通常の質問・翻訳等には開発工程を追加しない。'));
+ assert(text().includes('通常の質問・翻訳等はASCの対象ではない。'));
+ // #2028 C2: fact-phrased (no imperative 読む/読め at the end of a sentence), no '@' (never read as a CLAUDE.md import),
+ // and the always-on block stays within 1,000 bytes.
+ assert(!/(?:読む|読め|せよ|すること)。/.test(text()));
+ assert(!text().includes('@'));
+ assert(Buffer.byteLength(block())<=1000);
 });
 
 test('the plan proposes the CLAUDE.md pointer with a diff and both hashes, and writes nothing without approval',t=>{
