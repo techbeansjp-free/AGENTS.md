@@ -1,5 +1,8 @@
 # 現行構造の対応付けと毎回読む量（main 66578dccd、v0.5.236）
 
+> 注（2026-12-03）：このfileは決定前の時点の記述。K5（上限36,000 B、検査は`test/test_skill_size_cap.mjs`）と#1841の再開条件（成立。再開は観測のみ）は、[#1987のコメント「owner判断3問の決定」](https://github.com/techbeansjp-free/AGENTS.md/issues/1987)のQ2・Q3で決定済み。下の「ownerが決める」「判断者が決める」「全体上限を検査するtestなし」「条件未観測」は、この決定で置き換わる。詳細は[README.md](README.md)。
+
+
 凡例：【確】= このmainのfile・commandの出力・GitHubの設定で確認、【推】= 推論。読取りのみ。モデル呼出し・有料評価は行っていない。
 
 ## 1. 構成要素
