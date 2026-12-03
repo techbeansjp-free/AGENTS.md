@@ -1,23 +1,23 @@
 {
  "schema": "asc-eval-release/v1",
- "note": "#2039. A is the latest GitHub Release at the fixation (v0.5.236, target 66578dccd = the base of this branch); Q is a candidate packed from commit 4bbf582f6 of this branch (C4改) with the C2 read-trigger text put into the extracted source by ../apply-c2.mjs (measurement copy only). The candidate is for this measurement only, never published. make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here.",
+ "note": "#2039. A is the latest GitHub Release at the fixation (v0.5.238, target 97ee6c1e4: main after #2028 PR1 #2041 put the C2 read-trigger text into v05/USAGE.md); Q is a candidate packed from commit b78af4640 of this branch (C4改 merged with that main). The candidate is for this measurement only, never published. make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here.",
  "A": {
   "kind": "release",
-  "tag": "v0.5.236",
-  "targetCommit": "66578dccdc1a822cf8cfc963aeafe77227b3d829",
-  "asset": "agent-skill-chain-0.5.236.tgz",
-  "assetSha256": "b49372b668967a15b1e09200d7823440cc77d615191501af1e446d3667dbe3a9",
-  "verified": "2026-12-03: gh release list shows v0.5.236 as Latest; the downloaded asset (/private/var/tmp/asc-2039/release/) has this sha256, the same as SHA256SUMS and the GitHub digest; source-commit.txt names 66578dccd."
+  "tag": "v0.5.238",
+  "targetCommit": "97ee6c1e49a720ca2901dd2fa74ae1e1b214e4e1",
+  "asset": "agent-skill-chain-0.5.238.tgz",
+  "assetSha256": "994e66716e524c03d128cdbe5a6b94a3733a932319e217f5c6fe8f95925961d5",
+  "verified": "2026-12-03: gh release list shows v0.5.238 as Latest; the downloaded asset (/private/var/tmp/asc-2039/release/) has this sha256, the same as SHA256SUMS and the GitHub digest; source-commit.txt names 97ee6c1e4."
  },
  "Q": {
   "kind": "candidate",
-  "asset": "agent-skill-chain-0.5.236.tgz",
-  "assetSha256": "433c9689c51aed6649f71de66d62bd934884a0c7124b633a7de09710870a19d5",
-  "packedFromCommit": "4bbf582f6",
-  "packCommand": "git archive 4bbf582f6 | tar -x -C <new-dir>/src; node docs/evidence/2039-c4-hook-reach/apply-c2.mjs <new-dir>/src; cd <new-dir>/src; node scripts/pack-candidate.mjs <new-dir>/pkg --version=0.5.236 (Node 24.11.0)",
-  "reproduced": "Two builds into two new directories (/private/var/tmp/asc-2039/candQ-1, candQ-2) gave the same sha256 (2026-12-03).",
-  "diffFromA": "diff -rq of the unpacked tarballs: bin/asc-v05.mjs, package.json (files), release-identity.json, src/bash-writes.mjs, src/edit-context.mjs, src/guidance-section.mjs (new), src/project-assets.mjs (maxAssets), src/project-launcher.mjs, src/runtime-files.json, v05/USAGE.md (C2 text and the hook section). Nothing else.",
+  "asset": "agent-skill-chain-0.5.238.tgz",
+  "assetSha256": "f69ea5c0e44b7c9decacab2fa3c637a57e1f2a0b4d3ca8399f580073c1dfefac",
+  "packedFromCommit": "b78af4640",
+  "packCommand": "git archive b78af4640 | tar -x -C <new-dir>/src; cd <new-dir>/src; node scripts/pack-candidate.mjs <new-dir>/pkg --version=0.5.238 (Node 24.11.0)",
+  "reproduced": "Two builds into two new directories (/private/var/tmp/asc-2039/candQ2-1, candQ2-2) gave the same sha256 (2026-12-03).",
+  "diffFromA": "diff -rq of the unpacked tarballs: bin/asc-v05.mjs, package.json (files), release-identity.json, src/bash-writes.mjs, src/edit-context.mjs, src/guidance-section.mjs (new), src/project-assets.mjs (maxAssets), src/project-launcher.mjs, src/runtime-files.json, v05/USAGE.md (the hook section only). Nothing else.",
   "baseCondition": "A",
-  "note": "C2 (Claude Code read-trigger text of #2028 f1e9dab24) + C4改; the cell adopts the claude-md read trigger and registers the edit-context hook after the install."
+  "note": "C4改 on the release with C2; the cell adopts the claude-md read trigger (the C2 text) and registers the edit-context hook after the install."
  }
 }

@@ -51,4 +51,4 @@
 
 ## Aの再利用をしない理由
 
-#2039は、#2028の条件Aの再利用を「版・モデル・fixture・依頼文・採点器が同じ場合だけ」とする。照合の結果（../README.md「Aの再利用の照合」）、ASCの版がv0.5.227からv0.5.236に変わり（`skills/asc/SKILL.md`に1段落、`skills/project-foundation/references/contracts-and-ui.md`等）、採点器も変わる（合格線2・6の項目）ので、Aも測る。
+#2039は、#2028の条件Aの再利用を「版・モデル・fixture・依頼文・採点器が同じ場合だけ」とする。照合の結果（../README.md「Aの再利用の照合」）、ASCの版がv0.5.227からv0.5.238に変わり（`skills/asc/SKILL.md`に1段落、`skills/project-foundation/references/contracts-and-ui.md`、`v05/USAGE.md`のC2の文等）、採点器も変わる（合格線2・6の項目）ので、Aも測る。

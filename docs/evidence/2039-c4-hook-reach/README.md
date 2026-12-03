@@ -24,7 +24,7 @@
 
 節の選び方は#2028のC3・C4と同じ（`src/guidance-section.mjs`）：UI・API・永続化・入力境界のpath（文書を除く）は「業務操作を単位にした実装と完了」（2,309 B）、それ以外とpathが無い場合は「実装と検証の実行」（2,741 B）。節の全文を渡し、3,000 Bを超える節は渡さない（途中で切らない）。毎回読む部分（`skills/asc/SKILL.md`）は変えていない（増加0 B）。
 
-C2（読む契機の文）はここでは実装しない。製品のC2は#2028のPR1（branch `fix/2028-skill-reach`）が入れる。測定の条件Qには、#2028の候補`f1e9dab24`のC2の文（Claude Code、984 B）を[apply-c2.mjs](apply-c2.mjs)で測定用の写しにだけ入れる。
+C2（読む契機の文）はここでは実装しない。製品のC2は#2028のPR1（[#2041](https://github.com/techbeansjp-free/AGENTS.md/pull/2041)、main `97ee6c1e4`、release v0.5.238）が入れた。このbranchはそのmainをmergeしたので、条件Qの候補はC2の文とC4改を含む。
 
 ## 無償の検証（完了の基準2）
 
@@ -70,22 +70,22 @@ C2（読む契機の文）はここでは実装しない。製品のC2は#2028�
 
 | 項目 | #2028の条件A | 今回 | 同じか |
 | --- | --- | --- | --- |
-| ASCの版 | release v0.5.227（`39d56dc38`） | 最新のrelease v0.5.236（`66578dccd`、このbranchの基点）。`skills/asc/SKILL.md`に1段落（角丸の部品の配置）、`skills/project-foundation/references/contracts-and-ui.md`・`host-session.md`・`src/host-session.mjs`・`src/migration.mjs`・`v05/USAGE.md`等が違う | **違う** |
+| ASCの版 | release v0.5.227（`39d56dc38`） | 最新のrelease v0.5.238（`97ee6c1e4`）。`skills/asc/SKILL.md`に1段落（角丸の部品の配置）、`skills/project-foundation/references/contracts-and-ui.md`・`host-session.md`・`src/host-session.mjs`・`src/migration.mjs`、`v05/USAGE.md`（C2の文等）が違う | **違う** |
 | Claude Code | 2.1.323 | 2.1.323 | 同じ |
 | モデル | `sonnet`（`claude-sonnet-5-5`） | `sonnet`（解決されるモデルはprobeで確かめる） | 指定は同じ |
 | fixture・依頼文 | #2028の`cases.json`・`conditions.json`のfixture | 同じ値（`cases.json`は`note`以外が同一、#2028の`c443b13f5`の`cases.json`のsha256 `194c736f…1fc6`） | 同じ |
 | 採点器 | `score/reach.mjs`（#2028） | 結果の採点（#1973段2bの版2、`a6944d35b`）は同じ。到達の採点は合格線2・6の項目（最初の書込みとの前後・節の全文・(c)の誤発火）を加えた[config/score/reach.mjs](config/score/reach.mjs) | **違う** |
 
-版と採点器が違うので、**Aを再利用せず、Aも測る**（候補Qの基点はv0.5.236なので、Aを古い版のままにすると候補の差以外が混ざる）。
+版と採点器が違うので、**Aを再利用せず、Aも測る**（候補Qの基点はv0.5.238なので、Aを古い版のままにすると候補の差以外が混ざる）。Aは#2028と同じく読む契機を採用しない（C2の文は導入されたUSAGE.mdにあるが、CLAUDE.mdには入らない）。
 
 ### 設定
 
 [config/](config/)（共通の測定の仕組みを`extends ../../1932-asc-overhead/config`で使う。#2028の設定の値を2条件にしたもの）。
 
-- 条件：A＝最新のrelease v0.5.236、Q＝候補（このbranchの`4bbf582f6`にC2の文を入れてpack、[release.json](config/release.json)）。Qは導入時に`claude-md`の読む契機を採用し（`cells.Q.adopt`）、導入の後に利用者が`.claude/settings.json`へPreToolUse hook（matcher `Edit|Write|MultiEdit|Bash`）を登録する（`cells.Q.afterInstallFiles`、`v05/USAGE.md`の文）。
+- 条件：A＝最新のrelease v0.5.238、Q＝候補（このbranchの`b78af4640`（C4改と`97ee6c1e4`のmerge）からpack、[release.json](config/release.json)。Aとの差は候補のfileだけ）。Qは導入時に`claude-md`の読む契機（C2の文）を採用し（`cells.Q.adopt`）、導入の後に利用者が`.claude/settings.json`へPreToolUse hook（matcher `Edit|Write|MultiEdit|Bash`）を登録する（`cells.Q.afterInstallFiles`、`v05/USAGE.md`の文）。
 - 依頼：当てはまる依頼G3・G4・C0、当てはまらない依頼N1〜N3（#2028と同じ）。各3回、計36試行。順序は回を外側に、条件を回ごとに入れ替える（[run-order.json](config/run-order.json)）。probeは条件ごとに1件（fixture C0）。
 - 判定：[config/decision-criteria.md](config/decision-criteria.md)（Issueの基準4の合格線を測る前に写した）と[config/score/reach.mjs](config/score/reach.mjs)の`decide`。
-- 共通の仕組みには、#2028のPR1が加えた条件ごとの`adopt`・`afterInstallFiles`・`expectHooks`・`rule.mode report`（#2028のbranch `c443b13f5`と同じ内容）を入れた。
+- 共通の仕組みは、#2028のPR1が加えた条件ごとの`adopt`・`afterInstallFiles`・`expectHooks`・`rule.mode report`をmainから使う（このbranchの共通の仕組みはmainと同じ）。
 
 ### 予算（ownerへの提案）
 
@@ -102,7 +102,7 @@ C2（読む契機の文）はここでは実装しない。製品のC2は#2028�
 
 ### 固定とdry run
 
-[config/README.md](config/README.md)のとおり。固定のcommit `303ca5de8`（30件のsha256、`fixation.mjs check`は差なし）、dry runは`pass: true`（36試行・probe 2件）。#2028のPR1のC2の文・共通の仕組みがこのbranchのものと違えば、probeの前に候補と固定を作り直す（費用0）。
+[config/README.md](config/README.md)のとおり。固定のcommitとdry runの結果はそこに書く（36試行・probe 2件）。
 
 ### ownerの承認が要ること（probeの前で止めている）
 

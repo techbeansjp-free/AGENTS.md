@@ -3,7 +3,7 @@
  "issue": "2039",
  "stage": "#2039 C4改: A (current ASC, the latest release) vs Q (C2: the fact-phrased read trigger adopted, + C4改: the PreToolUse hook for Edit/Write/MultiEdit/Bash giving the guidance section once per section per session), G3, G4, C0 (applicable) and N1-N3 (not applicable) x 3 reps",
  "markerTag": "2039",
- "note": "#2039 (../README.md, fixed before measuring). The #2028 criterion 4 setting (docs/evidence/2028-skill-reach/config, branch fix/2028-skill-reach at c443b13f5) with two conditions: the cases, fixtures, Terraform, level XA and the outcome rule are #2028's unchanged (values written here; the fixture files are #1973 stage 1's on main pinned by sha256). A = the latest release (v0.5.236, target 66578dccd = the base of this branch); Q = a candidate packed from this branch with the C2 read-trigger text (Claude Code) and C4改; Q adopts the read trigger (cells.Q.adopt claude-md) and registers the edit-context hook after the install (cells.Q.afterInstallFiles, the text of v05/USAGE.md of this branch).",
+ "note": "#2039 (../README.md, fixed before measuring). The #2028 criterion 4 setting (docs/evidence/2028-skill-reach/config, branch fix/2028-skill-reach at c443b13f5) with two conditions: the cases, fixtures, Terraform, level XA and the outcome rule are #2028's unchanged (values written here; the fixture files are #1973 stage 1's on main pinned by sha256). A = the latest release (v0.5.238, target 97ee6c1e4: it holds the C2 read-trigger text of #2028 PR1 #2041, not adopted, as #2028's A); Q = a candidate packed from this branch after merging that main (C2 text + C4改); Q adopts the read trigger (cells.Q.adopt claude-md) and registers the edit-context hook after the install (cells.Q.afterInstallFiles, the text of v05/USAGE.md of this branch).",
  "noReplacements": true,
  "budgetStopIsFailure": true,
  "replacementNote": "No replacement trial; a trial stopped by its --max-budget-usd is a failure; a trial that cannot be measured is a failure; a planned trial not started is 未実施 (../README.md).",
@@ -118,7 +118,7 @@
   "L": null,
   "O": null,
   "A": {
-   "label": "現行のASC（固定の時点の最新のGitHub Release v0.5.236、target 66578dcc）",
+   "label": "現行のASC（固定の時点の最新のGitHub Release v0.5.238、target 97ee6c1e。C2の文を含むが読む契機は採用しない）",
    "release": "A"
   },
   "Q": {
