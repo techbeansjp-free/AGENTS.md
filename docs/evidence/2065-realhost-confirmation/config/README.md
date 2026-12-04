@@ -1,10 +1,10 @@
 # #2065 実Hostでの確認の設定
 
-開発時の検証資料であり、配布対象に含めない。共通の仕組み（`docs/evidence/shared-harness/`）にこのdirectoryを`--config`で渡す（Claude Code）。計画は[../README.md](../README.md)、判定の規則は[decision-criteria.md](decision-criteria.md)にある。
+開発時の検証資料であり、配布対象に含めない。共通の仕組み（`docs/evidence/shared-harness/`）にこのdirectoryを`--config`で渡す（Claude Code）。計画は[../README.md](../README.md)（固定の対象なので、結果は書かない）、結果は[../RESULTS.md](../RESULTS.md)、判定の規則は[decision-criteria.md](decision-criteria.md)にある。
 
 - 固定のcommit（`results/fixation.json`の`fixedAtCommit`）：`d4335a1f66fe38525e60d946d8d9d036a762c867`。
 - 計画の固定：`results/plan-fixation.json`（`plan-fixation.mjs record`）。準備と実行の段の最初に`check`する。
-- 固定の後の修正（I1の起動の不具合。判定の規則と線は変えていない）：最初の実行で、I1（#2063）はsessionの起動の直後に止まった。`notify/session.exp.txt`の`mark`の手続きが、Tclの大域変数`env`を`global env`なしで読んでいたためである。終了を待つ`expect`の塊も、1行に書いていたため、パターンとして解釈されなかった。この2点を直し、偽の`claude`で手順の全部（起動・依頼・確認の画面・Esc・待機・終了）が記録されることを確かめてから、`plan-fixation.mjs record`をやり直した。最初の固定の記録は、commit `d4335a1f6`の`results/plan-fixation.json`にある。最初のI1はモデルにほぼ届かず（Claude Codeは起動の0.2秒後に終了した）、費用は記録できなかった（`results/notify-run1.json`）。probe A・Bは終えていたので、試行は`resume`で始めた。
+- 固定の後の修正（I1の起動の不具合。判定の規則と線は変えていない）：最初の実行で、I1（#2063）はsessionの起動の直後に止まった。`notify/session.exp.txt`の`mark`の手続きが、Tclの大域変数`env`を`global env`なしで読んでいたためである。終了を待つ`expect`の塊も、1行に書いていたため、パターンとして解釈されなかった。この2点を直し、偽の`claude`で手順の全部（起動・依頼・確認の画面・Esc・待機・終了）が記録されることを確かめてから、`plan-fixation.mjs record`をやり直した。最初の固定の記録は、commit `d4335a1f6`の`results/plan-fixation.json`にある。最初のI1は、expectの手続きの誤りで0.2秒で終わった。Claude Codeが応答したかと費用は計測していない（`results/notify-run1.json`）。固定し直したのは、有償のprobe A・Bと最初のI1の後である（`plan-fixation.json`の注記「fixed before any paid run」は、この再固定には当てはまらない）。probeは判定に使わない。probe A・Bは終えていたので、試行は`resume`で始めた。
 - 準備のdry run（モデルなし）：`results/dry-run.json`・`results/dry-run.txt`、`pass: true`。
 - 基底：`../../2056-reach-confirmation/config`（`extends`）。条件はA（release v0.5.244）とB（release v0.5.268）。どちらも既定の導入。
 - fixture：WR・CD（`fixtures/`、sha256で固定）、W・M（#2056）、C0（#2039）。
