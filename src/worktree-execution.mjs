@@ -8,6 +8,7 @@ import {createHash} from 'node:crypto';
 import {projectLocation} from './project-location.mjs';
 import {hostMaskedPaths} from './host-masked-paths.mjs';
 import {GIT_NULL_DEVICE,gitFailureMessage} from './source-limits.mjs';
+import {sectionFor,guidanceOf,skillFile,IMPLEMENTATION} from './guidance-section.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const gitEnvironment=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
 // These non-interactive commands have no stdin payload. Avoid an unnecessary
@@ -23,12 +24,18 @@ const git=(repo,...args)=>gitRaw(repo,args,'utf8').trim();
 export function startWorktree(directory,paths=[]){
  return describeProject(projectLocation(directory),paths);
 }
+// Where the ASC guidance for these paths is (the section the edit-time hook gives), not its text: about 200 B, near
+// the top so a cut output keeps it. Hosts without the hook read it from here.
+export function startGuidance(paths){
+ const section=sectionFor(paths),g=guidanceOf(section);
+ return g?{path:skillFile(IMPLEMENTATION),section:section.heading,bytes:Buffer.byteLength(g.text)}:null;
+}
 function describeProject({repo,gitManaged},paths){
- const context=projectContext(repo,paths);
- if(!gitManaged)return {schema:'asc-project-start/v1',repo,head:null,gitManaged:false,context,execution:'current-host-directory',snapshot:false,providerLaunch:false,
+ const context=projectContext(repo,paths),guidance=startGuidance(paths);
+ if(!gitManaged)return {schema:'asc-project-start/v1',repo,head:null,gitManaged:false,...(guidance?{guidance}:{}),context,execution:'current-host-directory',snapshot:false,providerLaunch:false,
   skill:fileURLToPath(new URL('../skills/asc/SKILL.md',import.meta.url)),
   obligations:['owner intent and permitted scope','project build and tests in this directory','independent context review of actual changes','complete without Git when no Git delivery is requested; Git setup only for explicitly requested commit-bound verification or PR delivery'],verified:false,deliveryAuthorized:false};
- return {schema:'asc-worktree/v1',repo,head:git(repo,'rev-parse','HEAD'),context,execution:'current-host-worktree',snapshot:false,providerLaunch:false,
+ return {schema:'asc-worktree/v1',repo,head:git(repo,'rev-parse','HEAD'),...(guidance?{guidance}:{}),context,execution:'current-host-worktree',snapshot:false,providerLaunch:false,
   skill:fileURLToPath(new URL('../skills/asc/SKILL.md',import.meta.url)),
   obligations:['owner intent and permitted scope','project build and tests in this worktree','independent context review of actual diff','verified commit matches submitted PR and CI'],verified:false};
 }

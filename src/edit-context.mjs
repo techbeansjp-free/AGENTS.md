@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {setTimeout,clearTimeout} from 'node:timers';
-import {sectionFor,guidanceOf,SECTIONS,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
+import {sectionFor,guidanceOf,SECTIONS,GUIDANCE_MAX_BYTES,skillFile} from './guidance-section.mjs';
 import {readCommand} from './bash-writes.mjs';
 
 const P=path.posix;
@@ -23,6 +23,9 @@ const BASH_HINT=/>|\b(?:tee|g?sed|perl|cp|mv|install|ln|touch|truncate|rm|unlink
 // A target that names the temp directory or the home directory is outside the project.
 const OUTSIDE_VAR=/^(?:~|\$\{?(?:TMPDIR|TMP|TEMP|HOME)\b)/;
 const slash=p=>process.platform==='win32'?p.replaceAll('\\','/'):p;
+// A file shown to the model: relative to cwd when inside it (shorter), else absolute.
+const realDir=d=>{try{return fs.realpathSync(d);}catch{return d;}};
+const shown=(cwd,file)=>{const r=typeof cwd==='string'&&path.isAbsolute(cwd)?path.relative(realDir(cwd),realDir(path.dirname(file))+path.sep+path.basename(file)):null;return r&&!r.startsWith('..')&&!path.isAbsolute(r)?r:file;};
 // The path relative to cwd after lexical normalisation, or null when it is outside cwd (or cwd is unknown for an absolute path).
 export function projectPath(cwd,base,p){
  if(typeof p!=='string'||!p||p.startsWith('~'))return null;
@@ -66,23 +69,30 @@ function ownDir(dir){
  const st=fs.lstatSync(dir);
  if(!st.isDirectory()||st.isSymbolicLink()||(uid()!==null&&st.uid!==uid()))throw new Error('state directory is not this user\'s own directory');
 }
-const markerOf=(sessionId,dir,id)=>path.join(dir,`${createHash('sha256').update(String(sessionId)).digest('hex').slice(0,32)}.${id}`);
+// A subagent (agent_id in the hook input, absent on the main thread) has its own Context: it gets the sections once itself.
+const markerOf=(sessionId,dir,id,agentId)=>path.join(dir,`${createHash('sha256').update(typeof agentId==='string'&&agentId?`${sessionId}\0${agentId}`:String(sessionId)).digest('hex').slice(0,32)}.${id}`);
 const LABEL={edit:'編集するpath',start:'startの--path',write:'Bashで書き込むpath'};
 // {output: JSON string or '', section}. stateDir holds one marker file per session and section.
 export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  const sid=input?.session_id;
  if(typeof sid!=='string'||!sid)return {output:'',section:null};
  // Every section given already: nothing to read or lex.
- if(SECTIONS.every(s=>fs.existsSync(markerOf(sid,stateDir,s.id))))return {output:'',section:null};
+ const aid=input?.agent_id;
+ if(SECTIONS.every(s=>fs.existsSync(markerOf(sid,stateDir,s.id,aid))))return {output:'',section:null};
  const target=hookTargets(input);
  if(!target.trigger)return {output:'',section:null};
  const section=sectionFor(target.paths);
- const marker=markerOf(sid,stateDir,section.id);
+ const marker=markerOf(sid,stateDir,section.id,aid);
  if(fs.existsSync(marker))return {output:'',section:null};
  const g=guidanceOf(section,...(packageRoot?[packageRoot]:[]));
  if(!g)return {output:'',section:null};
  const where=target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる節`:`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の節`;
- const text=`ASCの案内（${g.source}。${where}。このsessionでは1回だけ示す）\n${g.text}`;
+ // The first guidance of a main-thread session that did not come from start also says where the ASC procedure is: a
+ // change request without Issue/PR words may not have reached it (start's own output already names it; a subagent works
+ // inside its coordinator's ASC work).
+ const first=target.trigger!=='start'&&!(typeof aid==='string'&&aid)&&!SECTIONS.some(s=>fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
+ const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}にある。\n`:'';
+ const text=`${entry}ASCの案内（${g.source}。${where}。このsessionでは1回だけ示す）\n${g.text}`;
  const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});
  if(Buffer.byteLength(output)>GUIDANCE_MAX_BYTES*2)return {output:'',section:null};
  ownDir(stateDir);

@@ -12,6 +12,7 @@ import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {editContext,hookTargets,projectPath} from '../src/edit-context.mjs';
 import {guidanceOf,sectionFor,sectionText} from '../src/guidance-section.mjs';
+import {startGuidance} from '../src/worktree-execution.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const ctx=out=>JSON.parse(out).hookSpecificOutput;
@@ -25,7 +26,8 @@ test('(a) Edit/Write/MultiEdit: the section of the path, once per section per se
  const c=ctx(first.output),impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
  assert.equal(c.hookEventName,'PreToolUse');
  assert(c.additionalContext.endsWith('\n'+sectionText(impl,'実装と検証の実行')),'the whole section text');
- assert.match(c.additionalContext,/^ASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行。編集するpath docs\/db\/tables\.md/);
+ // The first guidance of a main-thread session (not from start) names where the ASC procedure is, once.
+ assert.match(c.additionalContext,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行。編集するpath docs\/db\/tables\.md/);
  assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts).output,'','same section, same session: once');
  assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'MultiEdit',tool_input:{file_path:'/w/web/A.tsx'}},opts).section,'boundary');
  assert.equal(editContext({session_id:'s2',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts).section,'implementation','another session gets it again');
@@ -151,4 +153,35 @@ test('CLI and the project launcher: bad input gives no output and exit 0; the la
  pin('0.0.0-mismatch');
  const bad=spawnSync(process.execPath,[path.join(assets,'bin/asc.mjs'),'edit-context','--hook'],{encoding:'utf8',input:input.replace('launcher','launcher2'),env});
  assert.equal(bad.status,0);assert.equal(bad.stdout,'');assert.equal(bad.stderr,'','a broken runtime does not fail the tool');
+});
+
+test('a subagent (agent_id) gets each section once itself; the ASC entry line comes once per main session, not from start or in a subagent',t=>{
+ const opts=state(t);
+ const write=(extra,file)=>editContext({session_id:'m',cwd:'/w',tool_name:'Write',tool_input:{file_path:`/w/${file}`},...extra},opts);
+ const main=write({},'src/a.ts');
+ assert.equal(main.section,'implementation');assert.match(ctx(main.output).additionalContext,/^変更を伴う作業のASCの手順/);
+ const second=write({},'web/A.tsx');
+ assert.equal(second.section,'boundary');assert.match(ctx(second.output).additionalContext,/^ASCの案内/,'the entry line only once per session');
+ assert.equal(write({},'src/b.ts').output,'','main thread: given already');
+ const sub=write({agent_id:'agent-1'},'src/b.ts');
+ assert.equal(sub.section,'implementation','the subagent has its own Context');
+ assert.match(ctx(sub.output).additionalContext,/^ASCの案内/,'no entry line in a subagent');
+ assert.equal(write({agent_id:'agent-1'},'src/c.ts').output,'','once per subagent');
+ assert.equal(write({agent_id:'agent-2'},'src/c.ts').section,'implementation','another subagent');
+ const start=editContext({session_id:'n',cwd:'/w',tool_name:'Bash',tool_input:{command:'node .agent-skill-chain/bin/asc.mjs start . --path src/a.ts'}},opts);
+ assert.match(ctx(start.output).additionalContext,/^ASCの案内/,'start names the Skill itself');
+});
+
+test('start names where the matching section is (path, heading, bytes; not its text), before the project context',()=>{
+ const g=startGuidance(['web/A.tsx']);
+ assert.equal(g.section,'業務操作を単位にした実装と完了');
+ assert(g.path.endsWith(path.join('skills','asc','references','implementation.md'))&&fs.existsSync(g.path));
+ assert.equal(g.bytes,Buffer.byteLength(sectionText(fs.readFileSync(g.path,'utf8'),g.section)));
+ assert.equal(startGuidance([]).section,'実装と検証の実行');
+ assert.equal(startGuidance(['docs/db/tables.md']).section,'実装と検証の実行');
+ const out=spawnSync(process.execPath,[cli,'start',root,'--path','src/a.mjs'],{encoding:'utf8'});
+ assert.equal(out.status,0);
+ const keys=Object.keys(JSON.parse(out.stdout));
+ assert(keys.indexOf('guidance')>=0&&keys.indexOf('guidance')<keys.indexOf('context'),'near the top, so a cut output keeps it');
+ assert(Buffer.byteLength(JSON.stringify(JSON.parse(out.stdout).guidance,null,2))<400,'a pointer, not the text');
 });

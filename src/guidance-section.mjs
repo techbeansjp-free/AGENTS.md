@@ -24,6 +24,16 @@ export function sectionText(markdown,heading){
  return lines.slice(start+1,end).join('\n').trim()||null;
 }
 export const defaultPackageRoot=()=>fileURLToPath(new URL('..',import.meta.url));
+// A packaged Skill file: in a project the shared copy (.agent-skill-chain/<relative>) when the package is that project's
+// managed runtime, so the path is the one the project's own instructions name; otherwise the package's file.
+export function skillFile(relative,packageRoot=defaultPackageRoot()){
+ const root=path.resolve(packageRoot);
+ if(path.basename(root)==='managed-runtime'&&path.basename(path.dirname(root))==='.agent-skill-chain'){
+  const shared=path.join(path.dirname(root),relative);
+  if(fs.existsSync(shared))return shared;
+ }
+ return path.join(root,relative);
+}
 // {source, text} of the section, or null when the reference or the heading is missing or the text is over the limit.
 export function guidanceOf(section,packageRoot=defaultPackageRoot()){
  let markdown;try{markdown=fs.readFileSync(pathToFileURL(path.join(packageRoot,IMPLEMENTATION)),'utf8');}catch{return null;}

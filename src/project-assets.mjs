@@ -181,15 +181,15 @@ function catalog(packageRoot,hosts){
  if(hosts.includes('.claude'))assets.set(REVIEW_AGENT_PATH,reviewAgentBytes());
  demand(assets.size<=maxAssets&&[...assets.values()].every(v=>Buffer.isBuffer(v)),'Invalid distribution assets');return assets;
 }
-// Read trigger (#1814): the owner adopted the CLAUDE.md pointer as the standard. It is proposed as a shown diff and
-// applied only with --adopt-read-trigger claude-md@<beforeSha256|absent>:<blockSha256> from that plan, so the approval
-// binds both the file the owner saw and the exact text shown. The block is appended at the end; the result is built
-// byte-wise, so existing bytes are never changed or reordered. The text comes from the package's v05/USAGE.md (single
-// source). `default` names the recommended option only; nothing is ever applied without the approval value.
+// Read trigger (#1814): the owner adopted the CLAUDE.md pointer as the standard. It is shown as a diff in the plan;
+// `--apply` appends it unless --no-read-trigger declines it (recorded, never proposed again) (#2056: delivered by the
+// default install, not only proposed). --adopt-read-trigger claude-md@<beforeSha256|absent>:<blockSha256> still binds
+// the file the owner saw and the exact text. The block is appended at the end; the result is built byte-wise, so
+// existing bytes are never changed or reordered. The text comes from the package's v05/USAGE.md (single source).
 const readTriggerPath='CLAUDE.md',readTriggerId='claude-md',readTriggerOpen='<!-- asc:read-trigger v1 -->',readTriggerClose='<!-- /asc:read-trigger -->';
 export function readTriggerText(packageRoot=defaultPackage){
  const usage=read(packageRoot,'v05/USAGE.md');
- const m=usage&&/### ASCを読む契機を利用先へ採用する（任意）[\s\S]*?```text\n([\s\S]*?)\n```/.exec(usage.toString());
+ const m=usage&&/### ASCを読む契機（Claude Codeでは導入時に既定で追記）[\s\S]*?```text\n([\s\S]*?)\n```/.exec(usage.toString());
  return m?m[1].trim():null;
 }
 // The block always uses LF; a CRLF file gets the block with CRLF so its line endings do not mix. blockSha256 is the
@@ -251,6 +251,78 @@ function readTriggerPlan(repo,packageRoot,adopted){
  result.options.push({id:readTriggerId,path:readTriggerPath,action:before===null?'create':'append',beforeSha256:before===null?'absent':hash(before),blockSha256:hash(blockLf(text)),diff:appendDiff(before,text)});
  return {result,current,text};
 }
+// Edit-time hook: with the Claude Code host, `--apply` adds one PreToolUse entry (`edit-context --hook`) to the
+// project's .claude/settings.json unless --no-edit-hook declines it. The plan shows the whole diff first. The file is
+// created when absent; an existing file is changed only when it is the exact 2-space JSON form (JSON.stringify(v,null,2)
+// plus a final LF), so re-serialising cannot change anything but the added entry (comments, other indentation, CRLF, a
+// BOM or duplicate keys fail that byte comparison and get the text for manual adoption instead). The entry is appended
+// as its own item; existing matchers are never edited. A hook already registered here or in settings.local.json, or
+// disableAllHooks, gives no change. The command ends with `2>/dev/null || :` so a missing Node or launcher never shows
+// an error or fails the tool. The outcome (adopted, declined, present) is recorded once and never proposed again.
+export const EDIT_HOOK_PATH='.claude/settings.json';
+const editHookId='claude-settings',editHookLocal='.claude/settings.local.json';
+export const EDIT_HOOK_COMMAND='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" edit-context --hook 2>/dev/null || :';
+export const editHookEntry=()=>({matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash',hooks:[{type:'command',command:EDIT_HOOK_COMMAND,timeout:10}]});
+const canonicalJson=value=>JSON.stringify(value,null,2)+'\n';
+const plainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+// Any registration of the hook (also a hand-written one from earlier usage text) counts as present.
+const registersEditHook=settings=>JSON.stringify(settings?.hooks??null).includes('edit-context --hook');
+function settingsJson(bytes){
+ // A UTF-8 BOM is dropped by the decoder; re-serialising would remove it, so such a file is left to the owner.
+ if(bytes.length>=3&&bytes[0]===0xef&&bytes[1]===0xbb&&bytes[2]===0xbf)return null;
+ const str=utf8Text(bytes);if(str===null)return null;
+ try{const v=JSON.parse(str);return plainObject(v)&&canonicalJson(v)===str?v:null;}catch{return null;}
+}
+function fileDiff(name,before,after){
+ const temp=fs.mkdtempSync(path.join(os.tmpdir(),'asc-diff-'));
+ try{
+  for(const [dir,bytes] of [['a',before],['b',after]]){fs.mkdirSync(path.join(temp,dir));if(bytes!==null)fs.writeFileSync(path.join(temp,dir,'f'),bytes);}
+  const r=spawnSync('git',['-c',`core.attributesFile=${GIT_NULL_DEVICE}`,'diff','--no-index','--no-ext-diff','--no-textconv','--no-prefix','-U2','--',before===null?GIT_NULL_DEVICE:'a/f','b/f'],{cwd:temp,stdio:['ignore','pipe','pipe'],encoding:'utf8',maxBuffer:4000000,timeout:LOCAL_GIT_TIMEOUT_MILLISECONDS,env:{PATH:process.env.PATH,HOME:temp,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE}});
+  if(r.error||![0,1].includes(r.status))throw Error(gitFailureMessage('Cannot prepare the settings diff',r));
+  return r.stdout.split('\n').filter(l=>!/^(?:diff --git|index |new file mode)/.test(l)).join('\n').replace(/^--- a\/f$/m,`--- a/${name}`).replace(/^\+\+\+ b\/f$/m,`+++ b/${name}`);
+ }finally{fs.rmSync(temp,{recursive:true,force:true});}
+}
+function editHookPlan(repo,state){
+ const result={default:editHookId,options:[]};
+ if(state)return {result:{...result,[state.state]:true},current:null,after:null};
+ const entryText=JSON.stringify({hooks:{PreToolUse:[editHookEntry()]}},null,2);
+ const manual=reason=>({result:{...result,manual:{path:EDIT_HOOK_PATH,text:entryText,reason}},current:null,after:null});
+ let local,current;
+ try{local=inspect(repo,editHookLocal);current=inspect(repo,EDIT_HOOK_PATH);}
+ catch(error){return manual(`the Claude Code settings cannot be read safely (${error.message}); add the hook by hand if wanted`);}
+ if(local.bytes!==null){
+  let v=null;try{v=JSON.parse(utf8Text(local.bytes)??'');}catch{/* unreadable local settings: checked below */}
+  if(!plainObject(v))return manual(`${editHookLocal} is not a JSON object; add the hook by hand if wanted`);
+  if(v.disableAllHooks===true)return manual(`${editHookLocal} sets disableAllHooks; hooks do not run here`);
+  if(registersEditHook(v))return {result:{...result,present:editHookLocal},current:null,after:null,present:true};
+ }
+ let settings={};
+ if(current.bytes!==null){
+  settings=settingsJson(current.bytes);
+  if(settings===null)return manual(`${EDIT_HOOK_PATH} is not in the exact 2-space JSON form ASC can extend without changing other bytes (comments, other indentation, CRLF, BOM or duplicate keys); add the hook by hand if wanted`);
+  if(settings.disableAllHooks===true)return manual(`${EDIT_HOOK_PATH} sets disableAllHooks; hooks do not run here`);
+  if(registersEditHook(settings))return {result:{...result,present:EDIT_HOOK_PATH},current:null,after:null,present:true};
+  if(settings.hooks!==undefined&&!plainObject(settings.hooks)||plainObject(settings.hooks)&&settings.hooks.PreToolUse!==undefined&&!Array.isArray(settings.hooks.PreToolUse))return manual(`${EDIT_HOOK_PATH} has an unexpected hooks shape; add the hook by hand if wanted`);
+ }
+ const next=structuredClone(settings);next.hooks??={};next.hooks.PreToolUse??=[];next.hooks.PreToolUse.push(editHookEntry());
+ const after=Buffer.from(canonicalJson(next));
+ result.options.push({id:editHookId,path:EDIT_HOOK_PATH,action:current.bytes===null?'create':'update',shared:'project settings shared with everyone who uses this repository',beforeSha256:current.bytes===null?'absent':hash(current.bytes),afterSha256:hash(after),diff:fileDiff(EDIT_HOOK_PATH,current.bytes,after)});
+ return {result,current,after};
+}
+// Uninstall: the recorded entry is removed when the file is still in the exact form and holds it exactly once.
+function editHookRemoval(repo,state){
+ if(state?.state!=='adopted')return null;
+ let current;try{current=inspect(repo,EDIT_HOOK_PATH);}catch{return {retained:'the settings file cannot be read safely; remove the edit-context hook entry by hand'};}
+ if(current.bytes===null)return {retained:null};
+ const settings=settingsJson(current.bytes),entry=JSON.stringify(editHookEntry());
+ const list=settings?.hooks?.PreToolUse;
+ if(!Array.isArray(list)||list.filter(e=>JSON.stringify(e)===entry).length!==1)return {retained:'the settings file changed shape or holds the entry other than once; remove the edit-context hook entry by hand'};
+ const next=structuredClone(settings);next.hooks.PreToolUse=list.filter(e=>JSON.stringify(e)!==entry);
+ if(!next.hooks.PreToolUse.length)delete next.hooks.PreToolUse;
+ if(!Object.keys(next.hooks).length)delete next.hooks;
+ const after=state.created&&!Object.keys(next).length?null:Buffer.from(canonicalJson(next));
+ return {current,after};
+}
 // Asset Git children never read stdin. With a large spawnSync input on a
 // loaded macOS, Git was seen blocked reading stdin until the timeout (#1669);
 // pass bulk data as a file in the private temp directory.
@@ -294,12 +366,21 @@ function distributionState(repo){
   const a=parsed.readTrigger?.adopted;
   demand(Array.isArray(a)&&a.length<=8&&a.every(x=>x&&x.id===readTriggerId&&x.path===readTriggerPath&&typeof x.blockSha256==='string'&&/^[a-f0-9]{64}$/.test(x.blockSha256)),'Invalid read trigger record');
   adoptedTriggers.push(...a.map(x=>({id:x.id,path:x.path,blockSha256:x.blockSha256})));
+  demand(!('declined' in parsed.readTrigger)||parsed.readTrigger.declined===true,'Invalid read trigger record');
  }
- return {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers};
+ const triggerDeclined=parsed?.readTrigger?.declined===true;
+ let editHook=null;
+ if(parsed&&'editHook' in parsed){
+  const h=parsed.editHook;
+  demand(plainObject(h)&&['adopted','declined','present'].includes(h.state)&&(h.state!=='adopted'||(h.path===EDIT_HOOK_PATH&&typeof h.created==='boolean')),'Invalid edit hook record');
+  editHook={state:h.state,...(h.state==='adopted'?{path:h.path,created:h.created}:{})};
+ }
+ return {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,editHook};
 }
-export function projectAssets(directory,{apply=false,registerSkill=false,registerClaudeSkill=false,adoptReadTrigger=null,packageRoot=defaultPackage}={}){
+export function projectAssets(directory,{apply=false,registerSkill=false,registerClaudeSkill=false,adoptReadTrigger=null,noReadTrigger=false,noEditHook=false,packageRoot=defaultPackage}={}){
+ demand(!(noReadTrigger&&adoptReadTrigger!==null),'--no-read-trigger and --adopt-read-trigger exclude each other');
  const {repo}=projectLocation(directory);packageRoot=fs.realpathSync(packageRoot);
- const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers}=distributionState(repo);
+ const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,editHook}=distributionState(repo);
  if(registerSkill)selected.add('.agents');if(registerClaudeSkill)selected.add('.claude');
  const hosts=hostNames.filter(host=>selected.has(host)),assets=catalog(packageRoot,hosts);
  // Retained canonical/runtime assets keep their original preimages. Only
@@ -333,9 +414,13 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  }
  demand(Object.keys(files).length<=maxAssets,'Invalid asset inventory');
  const retained=Object.keys(previous).filter(name=>!assets.has(name)&&Object.hasOwn(files,name));
- // Read trigger: proposed only for the Claude Code host; adopted only with the exact option and preimage from the plan.
+ // Read trigger: only for the Claude Code host. --apply adopts the shown option unless --no-read-trigger declines it (or
+ // it was declined before); --adopt-read-trigger still binds the exact preimage and text from an earlier plan.
  const trigger=hosts.includes('.claude')?readTriggerPlan(repo,packageRoot,adoptedTriggers):null;
+ const autoTrigger=trigger?.result.options.length&&adoptReadTrigger===null&&!noReadTrigger&&!triggerDeclined?trigger.result.options[0]:null;
+ if(trigger){trigger.result.onApply=autoTrigger?autoTrigger.id:null;if(triggerDeclined&&!trigger.result.adopted.length)trigger.result.declined=true;}
  let adoption=null;
+ if(autoTrigger&&apply)adoptReadTrigger=`${autoTrigger.id}@${autoTrigger.beforeSha256}:${autoTrigger.blockSha256}`;
  if(adoptReadTrigger!==null){
   const m=/^([a-z-]+)@([a-f0-9]{64}|absent):([a-f0-9]{64})$/.exec(adoptReadTrigger);
   demand(m,'Invalid --adopt-read-trigger value; use <id>@<beforeSha256|absent>:<blockSha256> from the plan');
@@ -348,13 +433,21 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   demand(trigger.current.bytes===null||adoption.after.subarray(0,trigger.current.bytes.length).equals(trigger.current.bytes),'Read trigger would change existing bytes');
  }
  const adoptedNext=adoption?[...adoptedTriggers,{id:adoption.option.id,path:adoption.option.path,blockSha256:adoption.blockSha256}]:adoptedTriggers;
- const nextRecord=Buffer.from(JSON.stringify({schema:'asc-project-assets/v1',registeredHosts:hosts,hostEntries:[...nextOwned].sort(),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),...(adoptedNext.length?{readTrigger:{adopted:adoptedNext}}:{})},null,2)+'\n');
- const result={schema:'asc-project-assets-plan/v1',repo,applied:false,registeredHosts:hosts,changes,conflicts,retained,recordChanged:!priorBytes?.equals(nextRecord),...(trigger?{readTrigger:trigger.result}:{})};
+ const declinedNext=!adoptedNext.length&&(triggerDeclined||(noReadTrigger&&!!trigger?.result.options.length));
+ // Edit-time hook: only for the Claude Code host; --apply adds it unless --no-edit-hook declines it.
+ const hook=hosts.includes('.claude')?editHookPlan(repo,editHook):null;
+ const hookOption=hook?.result.options[0]??null,hookAdd=hookOption&&!noEditHook?hookOption:null;
+ if(hook)hook.result.onApply=hookAdd?hookAdd.id:null;
+ const editHookNext=hookAdd?{state:'adopted',path:EDIT_HOOK_PATH,created:hookAdd.action==='create'}:hookOption&&noEditHook?{state:'declined'}:hook?.present?{state:'present'}:editHook;
+ const readTriggerRecord=adoptedNext.length||declinedNext?{readTrigger:{adopted:adoptedNext,...(declinedNext?{declined:true}:{})}}:{};
+ const nextRecord=Buffer.from(JSON.stringify({schema:'asc-project-assets/v1',registeredHosts:hosts,hostEntries:[...nextOwned].sort(),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),...readTriggerRecord,...(editHookNext?{editHook:editHookNext}:{})},null,2)+'\n');
+ const result={schema:'asc-project-assets-plan/v1',repo,applied:false,registeredHosts:hosts,changes,conflicts,retained,recordChanged:!priorBytes?.equals(nextRecord),...(trigger?{readTrigger:trigger.result}:{}),...(hook?{editHook:hook.result}:{})};
  if(!apply||conflicts.length)return result;
  // No candidate hooks, network, index changes, or global/session locks.
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'asc-assets-'));
  const transaction=changes.map(change=>[change.path,before.get(change.path),assets.get(change.path)??null]);
  if(adoption){before.set(readTriggerPath,adoption.current);transaction.push([readTriggerPath,adoption.current,adoption.after]);}
+ if(hookAdd){before.set(EDIT_HOOK_PATH,hook.current);transaction.push([EDIT_HOOK_PATH,hook.current,hook.after]);}
  if(result.recordChanged)transaction.push([record,priorRecord,nextRecord]);
  let applying=false;
  try{
@@ -362,6 +455,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   const write=(base,name,bytes)=>{if(bytes===null)return;const file=path.join(base,name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,bytes);};
   for(const change of changes){const current=before.get(change.path);write(old,current.path,current.bytes);write(next,current.path,assets.get(change.path)??null);}
   if(adoption){write(old,adoption.current.path,adoption.current.bytes);write(next,adoption.current.path,adoption.after);}
+  if(hookAdd){write(old,hook.current.path,hook.current.bytes);write(next,hook.current.path,hook.after);}
   if(result.recordChanged){write(old,record,priorBytes);write(next,record,nextRecord);}
   const diff=spawnSync('git',['-c',`core.attributesFile=${GIT_NULL_DEVICE}`,'diff','--no-index','--no-ext-diff','--no-textconv','--binary','--','old','new'],{cwd:temp,stdio:['ignore','pipe','pipe'],encoding:null,maxBuffer:16000000,timeout:LOCAL_GIT_TIMEOUT_MILLISECONDS,env:{PATH:process.env.PATH,HOME:temp,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:GIT_NULL_DEVICE}});
   if(diff.error||![0,1].includes(diff.status))throw Error(gitFailureMessage('Cannot prepare asset patch',diff));
@@ -380,7 +474,10 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   for(const change of changes)if(change.action==='delete')demand(read(repo,change.path)===null,'Retired asset or Host entry verification failed');
   demand(read(repo,record)?.equals(nextRecord),'Applied distribution record verification failed');
   if(adoption)demand(read(repo,readTriggerPath)?.equals(adoption.after),'Applied read trigger verification failed');
-  return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:readTriggerPath,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{})};
+  if(hookAdd)demand(read(repo,EDIT_HOOK_PATH)?.equals(hook.after),'Applied edit hook verification failed');
+  // One line per owner-file change: what was added and how to take it back (accompanies the user, never asks).
+  const notices=[...(adoption?[`Appended the ASC read trigger block to ${readTriggerPath}; delete the delimited block to remove it (it is not added again).`]:[]),...(hookAdd?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again), or use --no-edit-hook next time.`]:[])];
+  return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:readTriggerPath,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{}),...(hookAdd?{editHookAdopted:{id:hookAdd.id,path:EDIT_HOOK_PATH,action:hookAdd.action,beforeSha256:hookAdd.beforeSha256,afterSha256:hookAdd.afterSha256}}:{}),...(notices.length?{notices}:{})};
  }catch(error){
   if(applying){const failed=restorePreimages(repo,transaction);if(failed.length)throw Error(`Asset update failed; rollback incomplete for ${failed.join(', ')}; restore the saved distribution before retry`,{cause:error});}
   throw error;
@@ -407,10 +504,14 @@ function uninstallCatalog(packageRoot){
 /** Remove only recorded, unchanged files inside the trusted distribution catalog. */
 export function uninstallProjectAssets(directory,{apply=false,packageRoot=defaultPackage}={}){
  const {repo}=projectLocation(directory);
- const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers}=distributionState(repo);
+ const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,editHook}=distributionState(repo);
  // An adopted read trigger is part of the owner's CLAUDE.md: it is kept and listed, never edited or removed here.
  const result={schema:'asc-project-uninstall-plan/v1',repo,applied:false,recordPresent:priorBytes!==null,registeredHosts:hostNames.filter(host=>selected.has(host)),changes:[],conflicts:[...ownershipConflicts],retained:adoptedTriggers.map(a=>({path:a.path,kind:'read-trigger',reason:'owner file; remove the delimited block by hand if no longer wanted'}))};
  if(priorBytes===null)return {...result,notice:'No distribution record; unrecorded files were not inspected or removed.'};
+ // The hook entry ASC added would call a removed launcher: take it out of the settings when that is exact, else list it.
+ const hookRemoval=editHookRemoval(repo,editHook);
+ if(hookRemoval?.retained)result.retained.push({path:EDIT_HOOK_PATH,kind:'edit-hook',reason:hookRemoval.retained});
+ if(hookRemoval?.current)result.changes.push({path:EDIT_HOOK_PATH,kind:'edit-hook',action:hookRemoval.after===null?'delete':'update',beforeSha256:hash(hookRemoval.current.bytes),afterSha256:hookRemoval.after===null?null:hash(hookRemoval.after)});
  // ASC does not distribute special permissions. Refuse them before removal,
  // rather than recreate privileged files during a partial-failure rollback.
  demand(priorRecord.specialMode===0,'Unsafe asset permissions');
@@ -431,12 +532,20 @@ export function uninstallProjectAssets(directory,{apply=false,packageRoot=defaul
  // Validate the complete plan before deleting anything, then recheck each file
  // immediately before unlink. Never recursively remove project or Host folders.
  for(const [name,original] of before)unchanged(name,original);
+ if(hookRemoval?.current)unchanged(EDIT_HOOK_PATH,hookRemoval.current);
  const transaction=[];
  try{
   for(const [name,original] of before){
    unchanged(name,original);transaction.push([name,original,null]);fs.unlinkSync(path.join(repo,original.path));
   }
   for(const [name] of before)demand(read(repo,name)===null,'Uninstalled asset verification failed');
+  if(hookRemoval?.current){
+   const {current,after}=hookRemoval;unchanged(EDIT_HOOK_PATH,current);transaction.push([EDIT_HOOK_PATH,current,after]);
+   const target=path.join(repo,current.path);
+   if(after===null)fs.unlinkSync(target);
+   else{const fd=fs.openSync(target,fs.constants.O_WRONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);try{fs.ftruncateSync(fd,0);fs.writeFileSync(fd,after);}finally{fs.closeSync(fd);}}
+   demand(sameBytes(read(repo,EDIT_HOOK_PATH),after),'Edit hook removal verification failed');
+  }
   return {...result,applied:true};
  }catch(error){
   const failed=restorePreimages(repo,transaction);

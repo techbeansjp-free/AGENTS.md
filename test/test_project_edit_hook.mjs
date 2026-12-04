@@ -1,0 +1,170 @@
+import {tempDir} from './helpers/temp-dir.mjs';
+/**
+ * Edit-time hook in the default install: with the Claude Code host, project-assets shows adding one PreToolUse entry
+ * (edit-context --hook) to .claude/settings.json and `--apply` adds it unless --no-edit-hook declines it. Counterexamples:
+ * the plan writes nothing, a non-canonical/commented/CRLF/BOM settings file or disableAllHooks gets manual text and no
+ * write (the rest of the install still applies), an existing registration (also in settings.local.json) is not doubled,
+ * existing entries and keys are kept, the outcome is recorded once and never re-added, Codex-only registration gets no
+ * proposal, uninstall removes only the exact entry ASC added, and the registered command never fails or prints when
+ * Node's launcher is missing.
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {projectAssets,uninstallProjectAssets,editHookEntry,EDIT_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
+
+const sha=b=>createHash('sha256').update(b).digest('hex');
+function fixture(t){
+ const root=tempDir('asc-edit-hook-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo');fs.mkdirSync(repo);
+ const git=(...args)=>execFileSync('git',args,{cwd:repo,encoding:'utf8',stdio:'pipe'});
+ git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');
+ fs.writeFileSync(path.join(repo,'app.txt'),'base');git('add','.');git('commit','-qm','base');
+ const work=path.join(root,'work');git('worktree','add','-qb','task',work);
+ const pkg=path.join(root,'package');fs.mkdirSync(pkg);
+ for(const name of ['v05','skills','src','bin','migration_inspect.mjs','README.md','package.json'])fs.cpSync(name,path.join(pkg,name),{recursive:true});
+ return {work,pkg,settings:path.join(work,EDIT_HOOK_PATH),local:path.join(work,'.claude/settings.local.json')};
+}
+const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,...extra});
+const record=f=>JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8'));
+const canonical=v=>JSON.stringify(v,null,2)+'\n';
+const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
+
+test('the plan shows creating .claude/settings.json with the entry and writes nothing; --apply creates it and records it once',t=>{
+ const f=fixture(t);
+ const plan=projectAssets(f.work,opts(f));
+ assert.equal(plan.editHook.onApply,'claude-settings');
+ const o=plan.editHook.options[0];
+ assert.deepEqual([o.id,o.path,o.action,o.beforeSha256],['claude-settings',EDIT_HOOK_PATH,'create','absent']);
+ assert.match(o.diff,/^--- \/dev\/null\n\+\+\+ b\/\.claude\/settings\.json\n@@ -0,0 \+1,16 @@\n/);
+ assert(o.diff.includes('edit-context --hook 2>/dev/null || :'));
+ assert(!fs.existsSync(f.settings),'the plan writes nothing');
+ const applied=projectAssets(f.work,opts(f,{apply:true}));
+ const bytes=fs.readFileSync(f.settings);
+ assert.equal(bytes.toString(),canonical({hooks:{PreToolUse:[editHookEntry()]}}));
+ assert.equal(sha(bytes),o.afterSha256);
+ assert.deepEqual(applied.editHookAdopted,{id:'claude-settings',path:EDIT_HOOK_PATH,action:'create',beforeSha256:'absent',afterSha256:o.afterSha256});
+ assert(applied.notices.some(n=>n.includes(EDIT_HOOK_PATH)&&n.includes('--no-edit-hook')),'the user is told what was added and how to take it back');
+ assert.deepEqual(record(f).editHook,{state:'adopted',path:EDIT_HOOK_PATH,created:true});
+ const again=projectAssets(f.work,opts(f));
+ assert.deepEqual([again.editHook.adopted,again.editHook.options.length,again.editHook.onApply],[true,0,null]);
+ // Removing the entry later is the owner's choice: it is not added again.
+ fs.writeFileSync(f.settings,canonical({}));
+ projectAssets(f.work,opts(f,{apply:true}));
+ assert.equal(fs.readFileSync(f.settings,'utf8'),canonical({}));
+});
+
+test('an existing settings file in the exact 2-space form keeps every key and entry; the hook is appended as its own item',t=>{
+ const f=fixture(t);
+ const mine={matcher:'Bash',hooks:[{type:'command',command:'echo mine'}]};
+ const before=canonical({permissions:{allow:['Bash(npm test)']},hooks:{PreToolUse:[mine],Stop:[{hooks:[{type:'command',command:'true'}]}]}});
+ put(f.settings,before);
+ const plan=projectAssets(f.work,opts(f));
+ assert.equal(plan.editHook.options[0].action,'update');
+ assert.equal(plan.editHook.options[0].beforeSha256,sha(before));
+ projectAssets(f.work,opts(f,{apply:true}));
+ const after=JSON.parse(fs.readFileSync(f.settings,'utf8'));
+ assert.deepEqual(after,{permissions:{allow:['Bash(npm test)']},hooks:{PreToolUse:[mine,editHookEntry()],Stop:[{hooks:[{type:'command',command:'true'}]}]}});
+ assert.equal(record(f).editHook.created,false);
+ // uninstall takes out only the entry ASC added and keeps the owner's file.
+ const removal=uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true});
+ assert(removal.changes.some(c=>c.kind==='edit-hook'&&c.action==='update'));
+ assert.equal(fs.readFileSync(f.settings,'utf8'),before);
+});
+
+test('settings ASC cannot extend byte-exactly, or with hooks disabled, get manual text and no write; the install still applies',t=>{
+ const cases=[
+  ['four spaces',JSON.stringify({a:1},null,4)+'\n'],
+  ['comment','{\n  // mine\n  "a": 1\n}\n'],
+  ['CRLF',canonical({a:1}).replaceAll('\n','\r\n')],
+  ['BOM','﻿'+canonical({a:1})],
+  ['duplicate key','{\n  "a": 1,\n  "a": 2\n}\n'],
+  ['no final newline',JSON.stringify({a:1},null,2)],
+  ['array',canonical([1])],
+  ['hooks shape',canonical({hooks:{PreToolUse:{}}})],
+  ['disableAllHooks',canonical({disableAllHooks:true})],
+ ];
+ for(const [name,text] of cases){
+  const f=fixture(t);put(f.settings,text);
+  const plan=projectAssets(f.work,opts(f));
+  assert.equal(plan.editHook.options.length,0,name);assert.equal(plan.editHook.onApply,null,name);
+  assert.equal(typeof plan.editHook.manual.reason,'string',name);
+  assert(plan.editHook.manual.text.includes('edit-context --hook'),name);
+  const applied=projectAssets(f.work,opts(f,{apply:true}));
+  assert.equal(applied.applied,true,name);
+  assert.equal(fs.readFileSync(f.settings,'utf8'),text,name);
+  assert.equal(record(f).editHook,undefined,`${name}: manual is not recorded`);
+ }
+});
+
+test('an existing registration (settings.json or settings.local.json) is not doubled and is recorded as present',t=>{
+ const own={hooks:{PreToolUse:[{matcher:'Edit|Write|MultiEdit|Bash',hooks:[{type:'command',command:'node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" edit-context --hook',timeout:10}]}]}};
+ for(const where of ['settings','local']){
+  const f=fixture(t);put(f[where],canonical(own));
+  const plan=projectAssets(f.work,opts(f));
+  assert.equal(plan.editHook.options.length,0,where);
+  projectAssets(f.work,opts(f,{apply:true}));
+  assert.equal(fs.readFileSync(f[where],'utf8'),canonical(own),where);
+  if(where==='local')assert(!fs.existsSync(f.settings));
+  assert.deepEqual(record(f).editHook,{state:'present'},where);
+ }
+ const f=fixture(t);put(f.local,canonical({disableAllHooks:true}));
+ assert.equal(projectAssets(f.work,opts(f)).editHook.options.length,0,'local disableAllHooks');
+});
+
+test('--no-edit-hook declines (recorded, never proposed again); Codex-only registration gets no proposal; a bad record stops',t=>{
+ const f=fixture(t);
+ assert.equal(projectAssets(f.work,opts(f,{noEditHook:true})).editHook.onApply,null);
+ projectAssets(f.work,opts(f,{apply:true,noEditHook:true}));
+ assert(!fs.existsSync(f.settings));
+ assert.deepEqual(record(f).editHook,{state:'declined'});
+ const later=projectAssets(f.work,opts(f,{apply:true}));
+ assert.deepEqual([later.editHook.declined,later.editHook.options.length],[true,0]);
+ assert(!fs.existsSync(f.settings));
+ const g=fixture(t);
+ const codex=projectAssets(g.work,{packageRoot:g.pkg,registerSkill:true,apply:true});
+ assert.equal(codex.editHook,undefined);assert(!fs.existsSync(g.settings));
+ const r=record(g);r.editHook={state:'adopted',path:'elsewhere.json',created:true};
+ fs.writeFileSync(path.join(g.work,'.agent-skill-chain/distribution.json'),JSON.stringify(r));
+ assert.throws(()=>projectAssets(g.work,{packageRoot:g.pkg}),/Invalid edit hook record/);
+});
+
+test('uninstall deletes the settings file ASC created when only its entry is left, and lists an edited one instead',t=>{
+ const f=fixture(t);
+ projectAssets(f.work,opts(f,{apply:true}));
+ const plan=uninstallProjectAssets(f.work,{packageRoot:f.pkg});
+ assert(plan.changes.some(c=>c.path===EDIT_HOOK_PATH&&c.action==='delete'));
+ assert(fs.existsSync(f.settings),'the plan removes nothing');
+ uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true});
+ assert(!fs.existsSync(f.settings));
+ const g=fixture(t);
+ projectAssets(g.work,opts(g,{apply:true}));
+ fs.writeFileSync(g.settings,'{"hooks":{}}');
+ const kept=uninstallProjectAssets(g.work,{packageRoot:g.pkg,apply:true});
+ assert(kept.retained.some(r=>r.kind==='edit-hook'));
+ assert.equal(fs.readFileSync(g.settings,'utf8'),'{"hooks":{}}');
+});
+
+test('the registered command prints nothing and exits 0 when the launcher or the input is missing (never stops a tool)',t=>{
+ const dir=tempDir('asc-edit-hook-cmd-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ for(const input of ['{}','not json','']){
+  const r=spawnSync('sh',['-c',EDIT_HOOK_COMMAND],{input,encoding:'utf8',env:{...process.env,CLAUDE_PROJECT_DIR:dir}});
+  assert.deepEqual([r.status,r.stdout,r.stderr],[0,'',''],input);
+ }
+ const r=spawnSync('/bin/sh',['-c',EDIT_HOOK_COMMAND],{input:'{}',encoding:'utf8',env:{PATH:'/nonexistent',CLAUDE_PROJECT_DIR:dir}});
+ assert.deepEqual([r.status,r.stdout],[0,''],'no node on PATH');
+});
+
+test('CLI: --no-edit-hook and --no-read-trigger parse once; --no-read-trigger excludes --adopt-read-trigger',t=>{
+ const f=fixture(t);
+ const run=(...a)=>spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'project-assets',f.work,...a],{encoding:'utf8'});
+ assert.notEqual(run('--register-claude-skill','--no-edit-hook','--no-edit-hook').status,0);
+ assert.notEqual(run('--register-claude-skill','--apply','--no-read-trigger','--adopt-read-trigger',`claude-md@absent:${'0'.repeat(64)}`).status,0);
+ const plan=JSON.parse(run('--register-claude-skill','--no-edit-hook','--no-read-trigger').stdout);
+ assert.deepEqual([plan.editHook.onApply,plan.readTrigger.onApply],[null,null]);
+ assert.equal(run('--register-claude-skill','--apply','--no-edit-hook','--no-read-trigger').status,0);
+ assert(!fs.existsSync(f.settings));assert(!fs.existsSync(path.join(f.work,'CLAUDE.md')));
+});

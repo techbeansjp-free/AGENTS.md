@@ -4,7 +4,7 @@ import fs from 'node:fs';import {fileURLToPath} from 'node:url';
 // deliberation, 2026-12-03): https://github.com/techbeansjp-free/AGENTS.md/issues/1987 (comment "owner判断3問の決定").
 // Ratchet: when SKILL.md shrinks, lower this cap in the same PR to min(old cap, ceil500(current size)).
 // Raising the cap requires the owner's reasoned decision (recorded in the PR or the Issue).
-const SKILL_MD_BYTE_CAP=36000;
+const SKILL_MD_BYTE_CAP=35500;
 test('skills/asc/SKILL.md whole-file UTF-8 size stays within the K5 cap (#1987)',()=>{
  const bytes=fs.statSync(fileURLToPath(new URL('../skills/asc/SKILL.md',import.meta.url))).size;
  // ratchet: after a shrink the cap must be lowered in the same PR (ceil to 500 B of the current size).

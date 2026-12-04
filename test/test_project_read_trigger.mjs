@@ -1,8 +1,8 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 /**
- * Read trigger (#1814): project-assets proposes appending the v05/USAGE.md pointer to CLAUDE.md as a shown diff and
- * applies it only with --adopt-read-trigger <id>@<beforeSha256|absent>:<blockSha256> from that plan. Counterexamples:
- * no write without approval, a stale preimage or changed text stops everything, existing bytes are kept byte for byte
+ * Read trigger (#1814, default since #2056): project-assets shows appending the v05/USAGE.md pointer to CLAUDE.md as a
+ * diff; --apply appends it unless --no-read-trigger declines it, and --adopt-read-trigger <id>@<beforeSha256|absent>:
+ * <blockSha256> binds an earlier plan. Counterexamples: no write by the plan or after declining, a stale preimage or changed text stops everything, existing bytes are kept byte for byte
  * (CRLF kept, non-UTF-8 left to the owner), no second proposal, AGENTS.md-only / symlinked / hardlinked / differently
  * cased CLAUDE.md gets manual text, Codex-only registration gets no proposal, conflicts write nothing, a failed apply
  * restores CLAUDE.md, a malformed record stops update and uninstall, uninstall keeps the owner's CLAUDE.md.
@@ -45,12 +45,15 @@ test('the shipped USAGE holds the read trigger text (a heading change is caught 
  assert(!/(?:読む|読め|せよ|すること)。/.test(text()));
  assert(!text().includes('@'));
  assert(Buffer.byteLength(block())<=1000);
- // The shipped block is the one measured in #2028 criterion 4 (condition T, candidate f1e9dab24): blockSha256 in
- // docs/evidence/2028-skill-reach/config/results/dry-run.json. A changed text needs a new measurement first.
- assert.equal(sha(block()),'682526be7bc5b243743cd493dbcbd2d0834fd8649cbaae6f93d712aab8be79dc');
+ // #2056: the review request names its procedure (a truncated Skill listing sent it to the built-in review), and the
+ // reference sentence is gone (start and the edit-time hook deliver the section). The block measured in #2028
+ // criterion 4 (condition T) was 682526be…79dc; this text is the one the #2056 confirmation run measures. A changed
+ // text needs a new measurement first.
+ assert(text().includes('変更のレビュー・指摘の是正の手順は.agent-skill-chain/skills/review-and-remediation/SKILL.md'));
+ assert.equal(sha(block()),'6a423abbf162f55e7d7684bd7fd87382984c5131acbfc94a6bcc77ae88de18e0');
 });
 
-test('the plan proposes the CLAUDE.md pointer with a diff and both hashes, and writes nothing without approval',t=>{
+test('the plan shows the CLAUDE.md pointer with a diff and both hashes and writes nothing; --apply --no-read-trigger declines it',t=>{
  const f=fixture(t);fs.writeFileSync(f.claude,'# Project\n\nOwner rules.\n');
  const plan=projectAssets(f.work,opts(f));
  assert.equal(plan.readTrigger.default,'claude-md');
@@ -58,9 +61,35 @@ test('the plan proposes the CLAUDE.md pointer with a diff and both hashes, and w
  assert.deepEqual([o.id,o.path,o.action,o.beforeSha256,o.blockSha256],['claude-md','CLAUDE.md','append',sha('# Project\n\nOwner rules.\n'),sha(block())]);
  assert.match(o.diff,/^--- a\/CLAUDE\.md\n\+\+\+ b\/CLAUDE\.md\n@@ -3,0 \+4,4 @@\n\+\n\+<!-- asc:read-trigger v1 -->\n\+/);
  assert(o.diff.includes(text()));
- assert.equal(projectAssets(f.work,{...opts(f),apply:true}).applied,true);
+ assert.equal(plan.readTrigger.onApply,'claude-md');
+ assert.equal(fs.readFileSync(f.claude,'utf8'),'# Project\n\nOwner rules.\n','the plan writes nothing');
+ assert.equal(projectAssets(f.work,{...opts(f),noReadTrigger:true}).readTrigger.onApply,null);
+ assert.equal(projectAssets(f.work,{...opts(f),apply:true,noReadTrigger:true}).applied,true);
  assert.equal(fs.readFileSync(f.claude,'utf8'),'# Project\n\nOwner rules.\n');
- assert.equal('readTrigger' in JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8')),false);
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8')).readTrigger,{adopted:[],declined:true});
+ // Declined: never proposed or applied again by a later update, but an explicit adoption still works.
+ const later=projectAssets(f.work,{...opts(f),apply:true});
+ assert.deepEqual([later.readTrigger.declined,later.readTrigger.onApply],[true,null]);
+ assert.equal(fs.readFileSync(f.claude,'utf8'),'# Project\n\nOwner rules.\n');
+ assert.throws(()=>projectAssets(f.work,{...opts(f),apply:true,noReadTrigger:true,adoptReadTrigger:approve(o)}),/exclude each other/);
+ projectAssets(f.work,{...opts(f),apply:true,adoptReadTrigger:approve(o)});
+ assert(fs.readFileSync(f.claude,'utf8').endsWith(block()));
+ assert.equal('declined' in JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8')).readTrigger,false);
+});
+
+test('--apply without options appends the shown block by default (new install and update), once',t=>{
+ const f=fixture(t);fs.writeFileSync(f.claude,'# Project\n');
+ const o=projectAssets(f.work,opts(f)).readTrigger.options[0];
+ const r=projectAssets(f.work,{...opts(f),apply:true});
+ assert.equal(r.readTriggerAdopted.afterSha256,sha(fs.readFileSync(f.claude)));
+ assert.equal(fs.readFileSync(f.claude,'utf8'),`# Project\n\n${block()}`);
+ assert(r.notices.some(n=>n.includes('CLAUDE.md')));
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8')).readTrigger.adopted,[{id:'claude-md',path:'CLAUDE.md',blockSha256:o.blockSha256}]);
+ // An existing Claude Code install without the block gets it on its next update.
+ const g=fixture(t);projectAssets(g.work,{...opts(g),apply:true,noReadTrigger:true});
+ const file=path.join(g.work,'.agent-skill-chain/distribution.json'),rec=JSON.parse(fs.readFileSync(file,'utf8'));delete rec.readTrigger;fs.writeFileSync(file,JSON.stringify(rec,null,2)+'\n');
+ projectAssets(g.work,{...opts(g),apply:true});
+ assert.equal(fs.readFileSync(g.claude,'utf8'),block());
 });
 
 test('approval appends the block byte-wise at the end, records it and is not proposed again',t=>{
@@ -174,10 +203,11 @@ test('a failed apply restores CLAUDE.md (appended and created)',t=>{
 });
 
 test('a malformed readTrigger record stops update and uninstall; a record without it (older version) still works',t=>{
- const f=fixture(t);assert.equal(projectAssets(f.work,{...opts(f),apply:true}).applied,true);
+ const f=fixture(t);assert.equal(projectAssets(f.work,{...opts(f),apply:true,noReadTrigger:true}).applied,true);
  const file=path.join(f.work,'.agent-skill-chain/distribution.json'),record=JSON.parse(fs.readFileSync(file,'utf8'));
- assert.equal('readTrigger' in record,false);assert.equal(projectAssets(f.work,opts(f)).readTrigger.options.length,1);
- for(const bad of [{adopted:'x'},{adopted:[{id:'claude-hook',path:'CLAUDE.md',blockSha256:'0'.repeat(64)}]},{adopted:[{id:'claude-md',path:'../CLAUDE.md',blockSha256:'0'.repeat(64)}]}]){
+ delete record.readTrigger;fs.writeFileSync(file,JSON.stringify(record,null,2)+'\n');
+ assert.equal(projectAssets(f.work,opts(f)).readTrigger.options.length,1);
+ for(const bad of [{adopted:'x'},{adopted:[],declined:'yes'},{adopted:[{id:'claude-hook',path:'CLAUDE.md',blockSha256:'0'.repeat(64)}]},{adopted:[{id:'claude-md',path:'../CLAUDE.md',blockSha256:'0'.repeat(64)}]}]){
   fs.writeFileSync(file,JSON.stringify({...record,readTrigger:bad}));
   assert.throws(()=>projectAssets(f.work,opts(f)),/Invalid read trigger record/);
   assert.throws(()=>uninstallProjectAssets(f.work,{packageRoot:f.pkg}),/Invalid read trigger record/);
