@@ -161,3 +161,10 @@ hookの出力（`additionalContext`、所在の1行を含む）の実測：
 - L-3：`Spec`の名前はScala・Groovy・Swift・PHPだけテスト（`PodSpec.java`・`.kt`・`.cs`は実装）。`_spec.`はscriptの拡張子だけ。
 - L-4：`testdata/`と、テストのdirectoryの下の`fixtures/`・`golden/`は、文書の拡張子やAPI契約でもテスト（`app/fixtures/`のseedは数えない）。API契約をテストから外すのは、テストのdirectoryの外（`spec/openapi.yaml`等）だけにした。
 - L-5：上のmodelの費用とUSAGEの量の記述を直した。
+
+6回目（範囲：`53b18187d`..`43d1cc028`）：High 0、Medium 0、Low 4。5回目の是正で生じた退行と残りを是正した。
+- L-1：直下の`docs/`の下のページ・style（Jekyll・Sphinx・docsifyの`.html`・`.scss`）は文書のまま。`app/views/docs/`のようにコードの中の`docs/`の下だけUIとする。`.erb`・`.hbs`・`.ejs`・`.astro`を境界の拡張子にもそろえた。
+- L-2：directoryの依存の定義は直下の`requirements/`だけ（`docs/requirements/login.txt`は文書）。
+- L-3：テストのdirectoryに`cypress/`・`e2e/`・`__mocks__/`を足し、テストの下の`resources/`・`data/`（`src/test/resources/`）も資材とした。API契約をテストに数えないのは、`spec/`とテストのdirectoryの外だけ。
+- L-4：USAGEの1回の書込みの量を「約0.9 KBから約6 KBまで」に直した（文書を先に書いたsessionでは変更前の確認も後に回るため）。
+- 記録：`config/database_test.yml`のような`_test.`の設定fileもテストと判定する（以前からの挙動）。直していない。

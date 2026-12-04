@@ -282,6 +282,10 @@ test('the sections of paths: tests before boundaries, stored-data shapes, and do
   [['test/UserSpec.groovy'],test_],[['src/UserSpec.scala'],test_],[['api/api_spec.yaml'],ui,'not an RSpec file'],[['config/api_spec.yaml'],code],
   [['test/fixtures/schema.graphql'],test_,'a fixture, not the contract'],[['src/test/proto/x.proto'],test_],[['tests/fixtures/openapi.json'],test_],
   [['pkg/testdata/golden.txt'],test_,'Go golden file'],[['test/fixtures/expected.md'],test_],[['app/fixtures/initial.json'],code,'Django seed data outside tests'],
+  [['docs/_layouts/default.html'],I,'a docs site page at the top'],[['docs/assets/css/style.scss'],I],[['docs/index.html'],I],
+  [['src/views/page.hbs'],ui],[['docs/requirements/login.txt'],I,'a requirements document'],[['docs/constraints/limits.txt'],I],
+  [['cypress/fixtures/schema.graphql'],test_],[['cypress/fixtures/expected.md'],test_],[['e2e/fixtures/out.md'],test_],
+  [['src/test/resources/expected.txt'],test_,'Maven test resources'],[['tests/data/expected.txt'],test_],
   [['src/a.mjs'],code],
   [[],code,'unknown paths: the common check too'],
  ];

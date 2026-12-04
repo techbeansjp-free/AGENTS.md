@@ -18,7 +18,7 @@ const STORAGE_NAME=/[a-z0-9](?:Serializers?|Entity)\.[^/]+$/;
 const API_SCHEMA=/\.(?:graphqls?|gql|proto)$|(?:^|\/)(?:openapi|swagger)[^/]*\.(?:ya?ml|json)$/i;
 // Paths of UI, API and input boundaries (skills/asc/SKILL.md: read 利用者操作と入力境界 before changing them); stored
 // data is a persistence boundary too (isStorage).
-export const BOUNDARY_PATH=/\.(?:tsx|jsx|vue|svelte|html?|css|scss|sass|less)$|(?:^|\/)(?:api|routes?|controllers?|handlers?|pages|components|views|screens|ui|forms?|schemas?)(?:\/|$)/i;
+export const BOUNDARY_PATH=/\.(?:tsx|jsx|vue|svelte|astro|html?|erb|hbs|ejs|css|scss|sass|less)$|(?:^|\/)(?:api|routes?|controllers?|handlers?|pages|components|views|screens|ui|forms?|schemas?)(?:\/|$)/i;
 // Paths of tests: checked before the boundary (a.test.tsx is a test, not a screen). specs/ (plural) is where
 // specification documents live, so only spec/ (RSpec) counts as a test directory. .cy. only with a script extension
 // (messages.cy.xlf is the Welsh translation).
@@ -27,18 +27,22 @@ export const TEST_PATH=/(?:^|\/)(?:tests?|__tests__|__snapshots__|__mocks__|spec
 // Spec only where it names tests (Spock, ScalaTest, Quick, phpspec; not a Kubernetes PodSpec.java/.kt).
 const TEST_NAME=/[a-z0-9](?:Tests?\.(?:java|kts?|cs|scala|groovy|swift|php)|Spec\.(?:scala|groovy|swift|php))$/;
 // Test data (Go testdata/, fixtures and golden files under a test directory) is a test even with a document extension.
-const TEST_DIR=/(?:^|\/)(?:tests?|__tests__|spec)\//i;
-const isTestData=p=>/(?:^|\/)testdata\//i.test(p)||TEST_DIR.test(p)&&/(?:^|\/)(?:__)?(?:fixtures|golden)(?:__)?\//i.test(p);
+// spec/ is left out of TEST_DIR_API: an API contract there (spec/openapi.yaml) is the contract, not an RSpec file.
+const TEST_DIR_API=/(?:^|\/)(?:tests?|__tests__|__mocks__|e2e|cypress)\//i;
+const TEST_DIR=/(?:^|\/)(?:tests?|__tests__|__mocks__|e2e|cypress|spec)\//i;
+const isTestData=p=>/(?:^|\/)testdata\//i.test(p)||TEST_DIR.test(p)&&/(?:^|\/)(?:__)?(?:fixtures|golden|resources|data)(?:__)?\//i.test(p);
 // Documents: document extensions, and other non-code files under docs/ (docs/docs-site/package.json is not one, nor
-// src/docs/generator.ts, docs/swagger.yaml or a stylesheet). Dependency manifests and build files are not documents
+// src/docs/generator.ts or docs/swagger.yaml). A docs site's pages and styles at the top (docs/_layouts/default.html)
+// are documents; nested under the code (app/views/docs/index.html.erb) they are UI. Dependency manifests and build files are not documents
 // (requirements.txt, requirements/base.txt, CMakeLists.txt), nor is test data.
 const DOCUMENT_EXT=/\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
 const DOCUMENT_DIR=/(?:^|\/)docs?\//i;
-const CODE_EXT=/\.(?:[cm]?[jt]sx?|html?|css|scss|sass|less|erb|hbs|ejs|astro|py|rb|go|java|kts?|cs|rs|php|swift|scala|groovy|sh|vue|svelte|c|cc|cpp|h|hpp|exs?|sql|prisma|graphqls?|gql|proto)$/i;
-const BUILD_FILE=/(?:^|\/)(?:(?:requirements|constraints)(?:[^/]*|\/[^/]+)\.(?:txt|in)|CMakeLists\.txt|package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-(?:lock|workspace)\.yaml|bun\.lockb?|pyproject\.toml|setup\.(?:py|cfg)|Pipfile(?:\.lock)?|poetry\.lock|uv\.lock|go\.(?:mod|sum|work)|Gemfile(?:\.lock)?|[^/]+\.gemspec|Cargo\.(?:toml|lock)|pom\.xml|(?:build|settings)\.gradle(?:\.kts)?|gradle\.properties|composer\.(?:json|lock)|[^/]+\.csproj|Directory\.(?:Build|Packages)\.props|packages\.lock\.json|mix\.(?:exs|lock)|Package\.(?:swift|resolved)|Podfile(?:\.lock)?|Dockerfile|Makefile)$/i;
-const isDocument=p=>!BUILD_FILE.test(p)&&!API_SCHEMA.test(p)&&!isTestData(p)&&(DOCUMENT_EXT.test(p)||DOCUMENT_DIR.test(p)&&!CODE_EXT.test(p));
+const UI_EXT=/\.(?:html?|css|scss|sass|less|erb|hbs|ejs|astro)$/i;
+const CODE_EXT=/\.(?:[cm]?[jt]sx?|py|rb|go|java|kts?|cs|rs|php|swift|scala|groovy|sh|vue|svelte|c|cc|cpp|h|hpp|exs?|sql|prisma|graphqls?|gql|proto)$/i;
+const BUILD_FILE=/^requirements\/[^/]+\.(?:txt|in)$|(?:^|\/)(?:(?:requirements|constraints)[^/]*\.(?:txt|in)|CMakeLists\.txt|package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-(?:lock|workspace)\.yaml|bun\.lockb?|pyproject\.toml|setup\.(?:py|cfg)|Pipfile(?:\.lock)?|poetry\.lock|uv\.lock|go\.(?:mod|sum|work)|Gemfile(?:\.lock)?|[^/]+\.gemspec|Cargo\.(?:toml|lock)|pom\.xml|(?:build|settings)\.gradle(?:\.kts)?|gradle\.properties|composer\.(?:json|lock)|[^/]+\.csproj|Directory\.(?:Build|Packages)\.props|packages\.lock\.json|mix\.(?:exs|lock)|Package\.(?:swift|resolved)|Podfile(?:\.lock)?|Dockerfile|Makefile)$/i;
+const isDocument=p=>!BUILD_FILE.test(p)&&!API_SCHEMA.test(p)&&!isTestData(p)&&(DOCUMENT_EXT.test(p)||DOCUMENT_DIR.test(p)&&!CODE_EXT.test(p)&&(!UI_EXT.test(p)||/^docs?\//i.test(p)));
 // An API contract is a test only under a test directory (spec/openapi.yaml is the contract, not an RSpec file).
-const isTest=p=>isTestData(p)||!isDocument(p)&&!(API_SCHEMA.test(p)&&!/(?:^|\/)(?:tests?|__tests__)\//i.test(p))&&(TEST_PATH.test(p)||TEST_NAME.test(p));
+const isTest=p=>isTestData(p)||!isDocument(p)&&!(API_SCHEMA.test(p)&&!TEST_DIR_API.test(p))&&(TEST_PATH.test(p)||TEST_NAME.test(p));
 const code=p=>!isDocument(p)&&!isTest(p);
 const isStorage=p=>code(p)&&!API_SCHEMA.test(p)&&(STORAGE_PATH.test(p)||STORAGE_NAME.test(p));
 const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||API_SCHEMA.test(p)||isStorage(p));
