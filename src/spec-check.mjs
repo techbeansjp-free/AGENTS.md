@@ -174,7 +174,7 @@ export function checkSpecs(specsDirectory,{table}={}){
  * Markdown file under details/, or the guide 00_利用案内.md, of a directory whose guide has the placement table), it runs
  * checkSpecs and tells the agent, through additionalContext, the findings whose places include the edited file (all of
  * them when the guide was edited), with the other places. The fact and the judgement it leaves to the agent and the user
- * are written apart. It never blocks: any other edit, a failure or a broken input prints nothing and exits 0 (fail open).
+ * are written apart. It never blocks. Every other edit, a failure or a broken input prints nothing and exits 0 (fail open).
  * The spec directory is searched upward from the edited file, never above the project directory.
  */
 const GUIDE='00_利用案内.md',HOOK_TOOLS=new Set(['Edit','Write','MultiEdit']),HOOK_INPUT_BYTES=8*1024*1024,MAX_REPORTED=20;
