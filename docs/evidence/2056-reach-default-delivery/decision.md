@@ -57,7 +57,7 @@
 | --- | --- | --- |
 | C1〜C3 | `implementation.md`の新しい節「変更前の確認」（739 B） | 文書だけでない変更の最初の案内に1回（pathが分からない書込みを含む） |
 | B1・B2 | 「業務操作を単位にした実装と完了」（2,515 B） | UI・API（GraphQL・OpenAPI・protobufの定義を含む。保存の節には数えない）・永続化・入力境界のpath |
-| B3 | 新しい節「保存済みデータの形を変えるとき」（675 B） | migration（Django・Rails・Alembic・Prisma・Flyway・Liquibase等）・SQL・DBのschema・保存処理・ORMのmodel/entity・serializer（`UserSerializer.java`等のCamelCaseを含む）のpath（文書・テストは除く）。これらは永続化の境界として下のB1・B2の節も付く |
+| B3 | 新しい節「保存済みデータの形を変えるとき」（738 B） | migration（Django・Rails・Alembic・Prisma・Flyway・Liquibase等）・SQL・DBのschema・保存処理・ORMのmodel/entity・serializer（`UserSerializer.java`等のCamelCaseを含む）のpath（文書・テストは除く）。これらは永続化の境界として下のB1・B2の節も付く |
 | I1 | 「実装と検証の実行」（2,943 B） | どのpathでも |
 | T1 | 「テストを足すとき」（1,292 B） | テストのpath。境界の判定より先に見る（`a.test.tsx`はテストで、画面ではない） |
 | E1・U1・P1 | `execution-recovery/SKILL.md`・`user-journey-acceptance/SKILL.md`・`post-merge.md` | それぞれのSkill・referenceを読むとき |
@@ -71,11 +71,11 @@ hookの出力（`additionalContext`、所在の1行を含む）の実測：
 
 | 最初に触れるpath | 最初の書込み | 後で足される分 |
 | --- | --- | --- |
-| `src/a.mjs`（共通＋全般） | 4,220 B | UIのpathで+2,708 B、テストで+1,466 B、serializerで+3,598 B（保存＋境界。境界が出た後なら+878 B） |
+| `src/a.mjs`（共通＋全般） | 4,220 B | UIのpathで+2,708 B、テストで+1,466 B、serializerで+3,661 B（保存＋境界。境界が出た後なら+941 B） |
 | `README.md`（文書だけ、全般） | 3,342 B | コードのpathで+876 B（共通） |
 | `web/A.tsx`（＋境界） | 6,930 B | テストで+1,469 B |
 | `tests/a.mjs`（＋テスト） | 5,690 B | — |
-| `db/migrations/1.sql`（＋保存・境界） | 7,830 B | テストで+1,469 B（5節すべてで約9.3 KB） |
+| `db/migrations/1.sql`（＋保存・境界） | 7,893 B | テストで+1,469 B（5節すべてで約9.3 KB） |
 
 統合の前の最初の書込みは2,967 B（実装の節のみ）。増えた分は、#1991で追加した規則（変更前の確認等）を判断の時点で届ける費用である。token（日本語で約3 B／token）では、最初の書込みで約1,400 token、sessionで多くて約3,100 token。hookは節ごとにreferenceを読む（多くて5回、各数十KBの同じfile）。案内を出し終えたかの早期returnは5節すべての目印を要するので、普通のsessionではBashのたびにcommandの字句も読む。どちらも1 ms未満の見込みで、起動の時間（数十ms）に比べて小さいが、測ってはいない。
 
@@ -177,3 +177,9 @@ hookの出力（`additionalContext`、所在の1行を含む）の実測：
 - L-5：拡張子・`TEST_DIR_API`・退行の例を表に足した。
 
 8回目（範囲：`b7a9dacf1`..`6a2489a28`）：High 0、Medium 0、Low 1。資材の下の`docs/`（`test/fixtures/docs/guide.md`）がテストから外れる退行を是正した（除くのは`docs/`の下のテストのdirectoryだけ）。参考の`specs/requirements/login.txt`も、`docs/`と同じく依存の定義に数えないようにした。
+
+CodeRabbit（`53b18187d`のreview、未解決4件）への対応：
+- `implementation.md`の保存の節：旧版が書く値の反映だけでなく、旧版と新版が互いに書いた値を読めるようにする方法（両方の形への二重書込み等）とした（+63 B、675→738 B。上の表の量を更新。5節すべての合計は約9.3 KBのまま）。
+- `start`の`guidance`：`path`（共有側があればそちら）と同じfileから見出しとbyteを数える。
+- 既存登録の判定：`PreToolUse`のcommand hookで`edit-context --hook`を実行するものだけ（`Stop`のhookで文字列に触れるだけなら登録とみなさない）。試験を足した。
+- uninstallでsettingsを書き直すとき、umaskで落ちたmodeをrenameの前に戻す。umask 077での試験を足した（是正前に失敗することを確かめた）。

@@ -70,9 +70,13 @@ test('an existing settings file in the exact 2-space form keeps every key and en
  assert.deepEqual(after,{permissions:{allow:['Bash(npm test)']},hooks:{PreToolUse:[mine,editHookEntry()],Stop:[{hooks:[{type:'command',command:'true'}]}]}});
  assert.equal(record(f).editHook.created,false);
  // uninstall takes out only the entry ASC added and keeps the owner's file.
- const removal=uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true});
+ // The rewrite keeps the file's mode also under a restrictive umask (the create mode alone is masked).
+ if(process.platform!=='win32')fs.chmodSync(f.settings,0o644);
+ const mask=process.platform!=='win32'?process.umask(0o077):null;
+ let removal;try{removal=uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true});}finally{if(mask!==null)process.umask(mask);}
  assert(removal.changes.some(c=>c.kind==='edit-hook'&&c.action==='update'));
  assert.equal(fs.readFileSync(f.settings,'utf8'),before);
+ if(process.platform!=='win32')assert.equal(fs.statSync(f.settings).mode&0o777,0o644);
 });
 
 test('settings ASC cannot extend byte-exactly, or with hooks disabled, get manual text and no write; the install still applies',t=>{
@@ -110,6 +114,11 @@ test('an existing registration (settings.json or settings.local.json) is not dou
   assert.equal(fs.readFileSync(f[where],'utf8'),canonical(own),where);
   if(where==='local')assert(!fs.existsSync(f.settings));
   assert.deepEqual(record(f).editHook,{state:'present'},where);
+ }
+ {
+  // A mention outside a PreToolUse command hook is not a registration.
+  const f=fixture(t);put(f.settings,canonical({hooks:{Stop:[{hooks:[{type:'command',command:'echo edit-context --hook'}]}]}}));
+  assert.equal(projectAssets(f.work,opts(f)).editHook.options.length,1,'a Stop hook that only mentions it');
  }
  const f=fixture(t);put(f.local,canonical({disableAllHooks:true}));
  assert.equal(projectAssets(f.work,opts(f)).editHook.options.length,0,'local disableAllHooks');

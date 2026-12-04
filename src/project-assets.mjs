@@ -265,8 +265,12 @@ export const EDIT_HOOK_COMMAND='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin
 export const editHookEntry=()=>({matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash',hooks:[{type:'command',command:EDIT_HOOK_COMMAND,timeout:10}]});
 const canonicalJson=value=>JSON.stringify(value,null,2)+'\n';
 const plainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
-// Any registration of the hook (also a hand-written one from earlier usage text) counts as present.
-const registersEditHook=settings=>JSON.stringify(settings?.hooks??null).includes('edit-context --hook');
+// Any PreToolUse command hook that runs it (also a hand-written one from earlier usage text) counts as present; a mere
+// mention elsewhere (a Stop hook that echoes the words) does not.
+const registersEditHook=settings=>{
+ const list=settings?.hooks?.PreToolUse;
+ return Array.isArray(list)&&list.some(e=>Array.isArray(e?.hooks)&&e.hooks.some(h=>h?.type==='command'&&typeof h.command==='string'&&/(?:^|\s)edit-context\s+--hook(?:\s|$)/.test(h.command)));
+};
 function settingsJson(bytes){
  // A UTF-8 BOM is dropped by the decoder; re-serialising would remove it, so such a file is left to the owner.
  if(bytes.length>=3&&bytes[0]===0xef&&bytes[1]===0xbb&&bytes[2]===0xbf)return null;
@@ -558,6 +562,8 @@ export function uninstallProjectAssets(directory,{apply=false,packageRoot=defaul
     // Written whole beside the file and renamed over it: a failed write never leaves half a JSON file.
     const temp=path.join(path.dirname(target),`.settings.json.asc-${process.pid}`);
     fs.writeFileSync(temp,after,{flag:'wx',mode:current.mode});
+    // The create mode is masked by the umask: restore the original mode before the rename.
+    fs.chmodSync(temp,current.mode);
     try{unchanged(EDIT_HOOK_PATH,current);fs.renameSync(temp,target);}catch(error){fs.rmSync(temp,{force:true});throw error;}
    }
    demand(sameBytes(read(repo,EDIT_HOOK_PATH),after),'Edit hook removal verification failed');
