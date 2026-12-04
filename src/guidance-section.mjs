@@ -15,7 +15,7 @@ export const BOUNDARY_PATH=/\.(?:tsx|jsx|vue|svelte|html?|css|scss|sass|less)$|(
 // specs/ (plural) is where specification documents live, so only spec/ (RSpec) counts as a test directory.
 export const TEST_PATH=/(?:^|\/)(?:tests?|__tests__|spec)\/|\.(?:test|spec|cy)\.[^/]+$|_test\.[^/]+$|(?:^|\/)test_[^/]+\.py$/i;
 // Paths that define the shape of stored data: migrations, SQL, schema files, storage/persistence code and serializers.
-export const STORAGE_PATH=/(?:^|\/)(?:migrations?|db|database|storage|persistence)(?:\/|$)|(?:^|\/)alembic\/versions\/|\.sql$|(?:^|\/)schema\.(?:prisma|rb|graphql)$|(?:^|[\/_.-])serializers?(?:[\/_.-]|$)/i;
+export const STORAGE_PATH=/(?:^|\/)(?:migrations?|db|database|storage|persistence)(?:\/|$)|(?:^|\/)alembic\/versions\/|\.sql$|(?:^|\/)schema\.(?:prisma|rb|graphql)$|(?:^|[/_.-])serializers?(?:[/_.-]|$)/i;
 // Documents about those parts (docs/db/tables.md) are not the parts themselves.
 const DOCUMENT_PATH=/(?:^|\/)docs?\/|\.(?:md|mdx|txt|rst|adoc)$/i;
 const code=(p,re)=>re.test(p)&&!DOCUMENT_PATH.test(p)&&!TEST_PATH.test(p);
