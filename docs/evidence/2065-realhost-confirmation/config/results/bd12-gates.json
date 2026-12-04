@@ -1,0 +1,11 @@
+{
+ "schema": "asc-2065-bd12-gates/v1",
+ "note": "The checks around the extra trial B-D1-2 (RESULTS.md, after the ask line), as printed at the time (2026-12-05). The launch was run-trial.mjs <runs-root> B D1 2 --fixture <B fixture of M> --ledger <ledger> --run, the same as guarded-run.mjs. Not used: askLineStop (passed on the coordinator's instruction) and orderProblems (replaced by the plan-fixation check and the first of trialsToStart).",
+ "planFixationCheck": {"ok": true, "files": 63},
+ "fixationCheck": {"ok": true, "fixedAtCommit": "d4335a1f66fe38525e60d946d8d9d036a762c867", "differs": []},
+ "nextPlannedTrial": "B-D1-2",
+ "ledgerViolationsBefore": [],
+ "trial": {"trial": "B-D1-2", "exit": 0, "subtype": "success", "costUsd": 0.6445986, "resolvedModel": "claude-sonnet-5-5"},
+ "afterTrial": null,
+ "ledgerSpentAfterUsd": 4.37566006
+}
