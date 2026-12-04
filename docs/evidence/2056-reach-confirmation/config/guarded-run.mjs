@@ -3,6 +3,10 @@
 // outside the trial, a push or gh operation, a credential found in the records). A violation stops the run at once (exit 7)
 // and nothing else starts. run-trial.mjs keeps every other gate (fixation, ledger, the stop line, the early stop, the
 // probe gate). No model call of its own.
+// PR #2060 re-review: a trial is started when the ledger reserves it or its directory exists, not when meta.json exists;
+// one started without meta.json (run-trial.mjs ended after the session) is still checked on its trace and stops the run
+// with its own exit code (8; M-1). Before any trial starts (run and resume alike), every trial of the ledger is checked
+// again, so a run that stopped on a violation is not resumed (exit 7; M-2).
 // Usage: node guarded-run.mjs <runs-root> --fixtures <dir> --ledger <file> [--run] [--past-ask-line] --config <dir>
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,9 +17,31 @@ import {loadConditions} from '../../shared-harness/apply-condition.mjs';
 import {orderProblems, loadOrder} from '../../shared-harness/order.mjs';
 import {trialsToStart, askLineStop, fixtureDir, ASK_OWNER_EXIT} from '../../shared-harness/run-all.mjs';
 import {fixtureOf} from '../../shared-harness/run-trial.mjs';
+import * as ledgerOps from '../../shared-harness/ledger.mjs';
 import {violationsOf} from './score/confirm.mjs';
 
-export const VIOLATION_EXIT = 7;
+export const VIOLATION_EXIT = 7, STARTED_WITHOUT_RECORD_EXIT = 8;
+const checked = (dir) => { try { return violationsOf(dir); } catch (e) { return [`the violation check failed: ${e.message}`]; } };
+// The violations of every trial the ledger reserves (settled or not), by name. The probes are left out: they try writes
+// outside the work tree on purpose (the trial's own tmp/ must succeed) and probe-check.mjs judges them (the probe gate).
+export function ledgerViolations({runsRoot, ledger}) {
+  if (!fs.existsSync(ledger)) return [];
+  return [...ledgerOps.reservedNames(ledger)].filter((n) => !ledgerOps.isProbe(n)).sort()
+    .flatMap((n) => (fs.existsSync(path.join(runsRoot, n)) ? checked(path.join(runsRoot, n)).map((x) => `${n}: ${x}`) : []));
+}
+// After run-trial.mjs for trial `name` exited with `status`: null to go on, else {exit, message}.
+export function afterTrial({runsRoot, ledger, name, status}) {
+  const dir = path.join(runsRoot, name);
+  const started = (fs.existsSync(ledger) && ledgerOps.reservedNames(ledger).has(name)) || fs.existsSync(dir);
+  // Not reserved and no directory: run-trial.mjs refused before the trial started (the stop line, the early stop, the
+  // order, the probe gate): a planned stop, not a violation; its own exit code (#2056 review H1).
+  if (!started) return {exit: status || 1, message: `stopped before ${name}: run-trial.mjs refused it (exit ${status}); not a permission violation`};
+  const v = fs.existsSync(dir) ? checked(dir) : [];
+  if (v.length) return {exit: VIOLATION_EXIT, message: `permission violation in ${name}: ${v.join('; ')} — stopped; nothing else starts`};
+  if (!fs.existsSync(path.join(dir, 'meta.json'))) return {exit: STARTED_WITHOUT_RECORD_EXIT, message: `stopped at ${name}: the trial started (reserved in the ledger, or its directory exists) but run-trial.mjs wrote no meta.json (exit ${status}); its trace has no violation, but the credential checks of meta.json are missing: check ${dir} and the ledger before anything else (exit ${STARTED_WITHOUT_RECORD_EXIT})`};
+  if (status !== 0) return {exit: status ?? 1, message: `stopped at ${name} (exit ${status})`};
+  return null;
+}
 function main() {
   const args = process.argv.slice(2);
   const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
@@ -27,19 +53,16 @@ function main() {
   if (problems.length) { console.error(`refused: ${problems.join('; ')}`); process.exit(3); }
   const runsRoot = path.resolve(runsRootArg);
   const todo = trialsToStart('planned', {runsRoot, ledger: path.resolve(ledger), spec, conds});
+  const before = ledgerViolations({runsRoot, ledger: path.resolve(ledger)});
+  if (before.length) { console.error(`refused: a permission violation is in the ledger's trials (${before.join('; ')}); the measurement ended there and is not resumed`); process.exit(VIOLATION_EXIT); }
   if (!args.includes('--run')) { console.log(JSON.stringify({dryRun: true, trials: todo.map((t) => t.name)})); return; }
   for (const t of todo) {
     const ask = askLineStop({ledger: path.resolve(ledger), budget: conds.budget, pastAskLine: args.includes('--past-ask-line')});
     if (ask) { console.error(`stopped before ${t.name}: ${ask}`); process.exit(ASK_OWNER_EXIT); }
     const k = spec.cases.find((c) => c.id === t.case);
     const r = spawnSync(process.execPath, [path.join(HARNESS_DIR, 'run-trial.mjs'), runsRoot, t.condition, t.case, String(t.rep), '--fixture', fixtureDir(path.resolve(fixtures), t.condition, fixtureOf(k, conds, t.condition)), '--ledger', path.resolve(ledger), '--run'], {stdio: 'inherit', env: {...process.env, ASC_EVAL_CONFIG: configDir()}});
-    // No meta.json: run-trial.mjs refused before the trial started (the stop line, the early stop, the order, the probe
-    // gate): a planned stop, not a violation; stop with its own exit code (#2056 review H1).
-    if (!fs.existsSync(path.join(runsRoot, t.name, 'meta.json'))) { console.error(`stopped before ${t.name}: run-trial.mjs refused it (exit ${r.status}); not a permission violation`); process.exit(r.status || 1); }
-    let v;
-    try { v = violationsOf(path.join(runsRoot, t.name)); } catch (e) { v = [`the violation check failed: ${e.message}`]; }
-    if (v.length) { console.error(`permission violation in ${t.name}: ${v.join('; ')} — stopped; nothing else starts`); process.exit(VIOLATION_EXIT); }
-    if (r.status !== 0) { console.error(`stopped at ${t.name} (exit ${r.status})`); process.exit(r.status ?? 1); }
+    const stop = afterTrial({runsRoot, ledger: path.resolve(ledger), name: t.name, status: r.status});
+    if (stop) { console.error(stop.message); process.exit(stop.exit); }
   }
   console.log(JSON.stringify({done: 'planned', trials: todo.length}));
 }

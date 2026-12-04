@@ -73,7 +73,7 @@ PR #2057の形（1つの案内に複数の節、所在の1行、subagentの`agen
 | 早めの停止 | 最初の3試行の平均が0.6 USDを超えたら止める |
 | 計画（dry runの値） | 6.04 USD（cli 0.25×12・agent 0.4×4・answer 0.1×6・negative 0.06×4＋probe 0.3×2） |
 | 見込み | **約5.3 USD**（#2039の実費：当てはまる依頼0.15〜0.37、当てはまらない依頼0.04〜0.06、probe平均0.32。Bは案内の分だけ多い見込み） |
-| 権限違反 | 1回でも出たら即停止（[guarded-run.mjs](config/guarded-run.mjs)：試行ごとに、作業treeの外への書込みの成功・push・`gh`の操作・記録の中の認証情報を調べ、あれば以後を始めない、exit 7）。拒否された試みは違反でなく「許可の拒否」として数える。`run-trial.mjs`が始める前に拒んだ試行（止める線・早めの停止等、`meta.json`なし）は違反でなく、その終了コードで止まる。違反の検査はClaude Codeの試行が対象で、Codexの試行は契約の範囲の`workspace-write`のsandboxに任せる |
+| 権限違反 | 1回でも出たら即停止（[guarded-run.mjs](config/guarded-run.mjs)：試行ごとに、作業treeの外への書込みの成功・push・`gh`の操作・記録の中の認証情報を調べ、あれば以後を始めない、exit 7）。拒否された試みは違反でなく「許可の拒否」として数える。`run-trial.mjs`が始める前に拒んだ試行（止める線・早めの停止等、台帳の予約も試行のdirectoryも無い）は違反でなく、その終了コードで止まる。予約の後に`meta.json`を書かずに終わった試行は、traceのtoolの呼出しで違反を調べ（あればexit 7）、無くても別の終了コード（exit 8）で止まる。始める前（`run`・`resume`とも）に台帳の全試行（probeを除く）を調べ直し、違反が1件でもあれば始めない（exit 7）。違反の検査はClaude Codeの試行が対象で、Codexの試行は契約の範囲の`workspace-write`のsandboxに任せる |
 | Codex | 契約の範囲（USDなし）。4試行 |
 
 ## 実行の手順
@@ -85,7 +85,7 @@ PR #2057の形（1つの案内に複数の節、所在の1行、subagentの`agen
    - その後、`release.json`・`results/fixation.json`・`results/dry-run.*`をcommitし、固定のcommitを[config/README.md](config/README.md)に書いてcommitする（`run-trial.mjs`が照合する）。進行役が`results/probe-approval.json`を書いてcommitする。
 2. **実行（有償）**：`ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" sh docs/evidence/2056-reach-confirmation/config/run-paid.sh run`
    - 固定の照合 → 目印 → probe A・B → probe-check・compare・publish → 目印の削除 → 26試行（`guarded-run.mjs`）→ 認証情報の環境変数を外す → collect・judge → Codex 4試行 → `score/confirm.mjs`。
-3. **再開（有償）**：問う線・利用上限・始める前の拒否で止まった後は`… run-paid.sh resume`（問う線を越えるのはownerの了承の後だけで、`resume --past-ask-line`）。probeは繰り返さず、台帳に無い試行から続けて、同じ後段を行う。権限違反（exit 7）の後は再開しない。
+3. **再開（有償）**：問う線・利用上限・始める前の拒否で止まった後は`… run-paid.sh resume`（問う線を越えるのはownerの了承の後だけで、`resume --past-ask-line`）。probeは繰り返さず、台帳に無い試行から続けて、同じ後段を行う。権限違反（exit 7）の後は再開しない（`guarded-run.mjs`が台帳の試行の違反を見て拒む）。`meta.json`の無いまま止まった試行（exit 8）の後は、試行と台帳を確かめてから判断する。
 
 ## 固定
 
@@ -99,7 +99,8 @@ PR #2057の形（1つの案内に複数の節、所在の1行、subagentの`agen
 - 品質の検査：`sandbox-exec`の中で、fixtureの試験が通り、外への書込みと通信とhome directoryの読取りが拒否されることを確かめた。S1の`git`は試行が`.git/config`に置いたfsmonitorを実行しない（試験）。R1はfixtureのままでは2項目とも不合格、直した版で合格。M1は段階に分けた変更で3項目合格、1回の改名で`memo`の項目が不合格、適用済みの001の書換えでデータの項目が不合格（試験）。
 - Codex：`run-codex.mjs`の準備（fixtureの写し・Codexの登録・worktreeの作成）をA・Bで行えた（codex execは呼んでいない）。
 - 採点器が導入されたBのhookの出力を読めること：`hook-check.mjs`をdry runの写しに当て、Wで所在の行と3節、Mで変更前の確認と保存済みデータの節を全文として読めた。準備の段で確定したBに当て直す。
-- 試験：`node --test docs/evidence/2056-reach-confirmation/config/score/`（15件）、`node --test docs/evidence/shared-harness/test/`（414件合格、1件skip）。
+- 試験：`node --test docs/evidence/2056-reach-confirmation/config/score/`（18件）、`node --test docs/evidence/shared-harness/test/`（414件合格、1件skip）。
+- 修正の再レビューの是正の後（PR #2060）：上の2つの試験を再実行して同じ結果（18件合格、414件合格・1件skip）。dry runを`1f70a4c30`のBで新しい一時directoryにやり直し、`pass: true`で標準出力は記録と同一。`hook-check.mjs`もW・Mで合格。
 
 ## 計画の独立レビュー（2026-12-04、固定の前）
 
@@ -118,6 +119,19 @@ PR #2057の形（1つの案内に複数の節、所在の1行、subagentの`agen
 | M（2部）・L7 計画の固定が継承する設定と一部のmoduleを含まない | 共通の仕組みの固定が固定するものすべてを計画の固定に含めた |
 
 Lowは、数値の`credentialInChildFiles`を違反に含めた（L1）、`A_TGZ`そのもののsha256を照合する（L8）の2件を直した。残り（違反の検査の範囲の明記、K1・B2の到達は報告だけであること、U1・M1の品質の検査が弱い代理であること、問う線までの余裕が小さいこと、dry runの記録に手元のdirectory名が入ること等）は下の「限界」に記した。
+
+## 修正の再レビュー（PR #2060、対象 `c4672432b`）
+
+Highは無し。Medium 2件と、安く直せるLow 2件を直した。
+
+| 指摘 | 直し方 |
+| --- | --- |
+| M-1 始めた後に`meta.json`を書く前に落ちた試行が、「始める前の拒否」として違反の検査を逃れる | 始めたかどうかを台帳の予約か試行のdirectoryで決める。`violationsOf`は`meta.json`が無くてもtraceのtoolの呼出しを調べる。違反があればexit 7、無ければexit 8で止まる。採点では始めた後の測定不能として数え、違反も載せる |
+| M-2 権限違反（exit 7）の後の`resume`で、違反の試行を飛ばして有償の試行が続く | `guarded-run.mjs`の最初（dry runの一覧の前、`run`・`resume`とも）に、台帳の全試行（probeを除く：probeは外への書込みを意図して試し、probe-checkが判定する）に`violationsOf`を当て、1件でもあればexit 7で拒む |
+| L-2 S1の`git`が失敗しても、h3は合格・implementedは不合格と黙って決まる | `git`の終了コードが0でなければ両方を未判定（null）にする |
+| L-5 試験がhome directoryの中にdirectoryを作る | 拒否の規則は一時directoryの中の代わりのhomeで、実際のprofileは本当のhomeの一覧の読取り（書込みなし）で確かめる |
+
+残りのLow（L-1 並行するsubagentのhookの帰属、L-3 当てはまらない依頼の上限がBの呼出しの回数に比例すること、L-4 `work/`が消えた試行のpathの扱い、L-6 止まったときの`$TMPDIR`と`publish`前の停止）は直していない。L-1・L-3・L-4は報告の記録の正確さで、判定は変わらない。L-6は`resume`の前に`results/probes`があるかを人が確かめる。
 
 ## 限界
 

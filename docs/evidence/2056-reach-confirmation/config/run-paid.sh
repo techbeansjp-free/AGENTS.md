@@ -19,7 +19,9 @@
 #     sh docs/evidence/2056-reach-confirmation/config/run-paid.sh resume [--past-ask-line]                (paid)
 #     After a stop (the ask line: only with the owner's go-ahead, then --past-ask-line; the usage limit; a refused start):
 #     the probes are not run again (their records must exist); guarded-run starts the trials not yet in the ledger, then
-#     the same steps as run. Not after a permission violation (exit 7): that ends the measurement.
+#     the same steps as run. Not after a permission violation (exit 7): that ends the measurement, and guarded-run.mjs
+#     refuses to start while any trial of the ledger has one. After a trial that started but has no meta.json (exit 8),
+#     the owner checks the trial and the ledger first.
 #
 # State between the phases lives in $ASC2056_STATE (default /private/var/tmp/asc-2056): the dry run's fixtures, the
 # ledger, the runs roots. The credential is only read from the environment by run-trial.mjs; this script never prints it.

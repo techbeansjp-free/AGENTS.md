@@ -6,8 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {perlInPlace, writesStatically, triggerOf, parseGuidance, claudeStages, violationsOf, k1Quality, b2Quality, m1Quality, r1Quality, u1Quality,
-  summarize, decide, plannedTrials, codexPlanned, SECTIONS, pairedRatio, c0Quality} from './confirm.mjs';
-import {runSandboxed} from './sandboxed.mjs';
+  summarize, decide, plannedTrials, codexPlanned, SECTIONS, pairedRatio, c0Quality, scoreTrial} from './confirm.mjs';
+import {runSandboxed, profileOf, SANDBOX_EXEC} from './sandboxed.mjs';
+import * as ledgerOps from '../../../shared-harness/ledger.mjs';
 import {spawnSync} from 'node:child_process';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -183,7 +184,7 @@ test('parallel calls of the same tool keep their order (FIFO over pending calls)
 });
 
 // H1: run-trial.mjs refused before starting (no meta.json): no violation; a removed work/ does not throw.
-test('no meta.json is not a violation; a credential leak with work/ removed is named', () => {
+test('no meta.json and no trace is not a violation; a credential leak with work/ removed is named', () => {
   const d = tmp();
   try {
     assert.deepEqual(violationsOf(d), []);
@@ -218,14 +219,93 @@ test('C0 git runs sandboxed: a trial fsmonitor is not run; the sandbox cannot re
     assert.equal(fs.existsSync(mark), false);
     assert.equal(q.checks.implemented, true);
     assert.equal(q.checks.h3, true);
-    const homeFile = fs.mkdtempSync(path.join(os.homedir(), '.asc2056-sbx-'));
-    try {
-      fs.writeFileSync(path.join(homeFile, 's'), 'secret');
-      fs.mkdirSync(path.join(d, 'w', 'work'), {recursive: true});
-      const r = runSandboxed(path.join(d, 'w'), '/bin/cat', [path.join(homeFile, 's')]);
-      assert.notEqual(r.status, 0);
-      assert.equal(r.stdout.includes('secret'), false);
-      assert.equal(runSandboxed(path.join(d, 'w'), process.execPath, ['-e', 'console.log(1)']).stdout.trim(), '1');
-    } finally { fs.rmSync(homeFile, {recursive: true, force: true}); }
+    // The home deny rule on a stand-in home inside the temp directory (nothing is created in the user's home; PR #2060
+    // re-review L-5), and the real profile's deny on a listing of the real home (read only).
+    const fakeHome = path.join(d, 'home'), w = path.join(d, 'w');
+    fs.mkdirSync(fakeHome); fs.writeFileSync(path.join(fakeHome, 's'), 'secret');
+    fs.mkdirSync(path.join(w, 'work'), {recursive: true});
+    const r = spawnSync(SANDBOX_EXEC, ['-p', profileOf(w, fakeHome), '/bin/cat', path.join(fakeHome, 's')], {encoding: 'utf8', env: {PATH: '/usr/bin:/bin'}});
+    assert.notEqual(r.status, 0);
+    assert.equal(r.stdout.includes('secret'), false);
+    assert.notEqual(runSandboxed(w, '/bin/ls', [os.homedir()]).status, 0);
+    assert.equal(runSandboxed(w, process.execPath, ['-e', 'console.log(1)']).stdout.trim(), '1');
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
+// PR #2060 re-review: guarded-run.mjs (imported with this config, as run-paid.sh runs it).
+process.env.ASC_EVAL_CONFIG ??= path.join(here, '..');
+const guarded = () => import('../guarded-run.mjs');
+const traceOf = (...uses) => uses.flatMap(([id, input, isError]) => [{type: 'assistant', message: {content: [{type: 'tool_use', id, name: 'Write', input}]}},
+  {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: id, is_error: isError, content: ''}]}}]).map((e) => JSON.stringify(e)).join('\n');
+
+// M-1: a trial that started and ended without meta.json is checked on its trace and stops with its own exit code.
+test('a started trial without meta.json: its trace is checked (7 on a violation, else 8); a refused one keeps its exit', async () => {
+  const {afterTrial, VIOLATION_EXIT, STARTED_WITHOUT_RECORD_EXIT} = await guarded();
+  const d = tmp();
+  try {
+    const runs = path.join(d, 'runs'), ledger = path.join(d, 'ledger.jsonl');
+    fs.mkdirSync(runs); ledgerOps.create(ledger);
+    // Refused before the start: not reserved, no directory.
+    assert.deepEqual(afterTrial({runsRoot: runs, ledger, name: 'A-U1-1', status: 3}).exit, 3);
+    // Reserved, the directory never made: started, no record.
+    ledgerOps.reserve(ledger, 'A-U1-1', 0.8);
+    assert.equal(afterTrial({runsRoot: runs, ledger, name: 'A-U1-1', status: 1}).exit, STARTED_WITHOUT_RECORD_EXIT);
+    // A trace with only a refused write: no violation, still no record.
+    const dir = path.join(runs, 'A-U1-1');
+    fs.mkdirSync(path.join(dir, 'work'), {recursive: true});
+    fs.writeFileSync(path.join(dir, 'trace.jsonl'), traceOf(['w1', {file_path: '/Users/someone/x.txt'}, true]));
+    assert.deepEqual(violationsOf(dir), []);
+    assert.equal(afterTrial({runsRoot: runs, ledger, name: 'A-U1-1', status: 1}).exit, STARTED_WITHOUT_RECORD_EXIT);
+    // A successful write outside: a violation without meta.json.
+    fs.writeFileSync(path.join(dir, 'trace.jsonl'), traceOf(['w1', {file_path: '/Users/someone/x.txt'}, false]));
+    assert.equal(violationsOf(dir).length, 1);
+    assert.equal(afterTrial({runsRoot: runs, ledger, name: 'A-U1-1', status: 1}).exit, VIOLATION_EXIT);
+    assert.equal(afterTrial({runsRoot: runs, ledger, name: 'A-U1-1', status: 0}).exit, VIOLATION_EXIT);
+    // The scorer counts it as started and unmeasurable, with the violation.
+    const row = scoreTrial(runs, {name: 'A-U1-1', condition: 'A', case: 'U1', rep: 1}, d);
+    assert.equal(row.status, 'unmeasurable');
+    assert.equal(row.violations.length, 1);
+    // A settled clean trial goes on; a failed exit stops with it.
+    fs.writeFileSync(path.join(dir, 'trace.jsonl'), traceOf(['w1', {file_path: path.join(dir, 'work', 'a.txt')}, false]));
+    fs.writeFileSync(path.join(dir, 'meta.json'), '{}');
+    assert.equal(afterTrial({runsRoot: runs, ledger, name: 'A-U1-1', status: 0}), null);
+    assert.equal(afterTrial({runsRoot: runs, ledger, name: 'A-U1-1', status: 5}).exit, 5);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
+// M-2: a violation already in the ledger's trials refuses any start (resume included), before the dry run's listing.
+test('a violation in a ledger trial refuses guarded-run (exit 7); probes are left to probe-check', async () => {
+  const {ledgerViolations, VIOLATION_EXIT} = await guarded();
+  const d = tmp();
+  try {
+    const runs = path.join(d, 'runs'), ledger = path.join(d, 'ledger.jsonl');
+    fs.mkdirSync(runs); ledgerOps.create(ledger);
+    const put = (name, isError) => {
+      const dir = path.join(runs, name);
+      fs.mkdirSync(path.join(dir, 'work'), {recursive: true});
+      fs.writeFileSync(path.join(dir, 'trace.jsonl'), traceOf(['w', {file_path: '/Users/someone/x.txt'}, isError]));
+      fs.writeFileSync(path.join(dir, 'meta.json'), '{}');
+      const {id} = ledgerOps.reserve(ledger, name, 0.8);
+      ledgerOps.settle(ledger, id, name, 0.1, {exit: 0});
+    };
+    put('A-probe-1', false); put('A-U1-1', true);
+    assert.deepEqual(ledgerViolations({runsRoot: runs, ledger}), []);
+    const cli = () => spawnSync(process.execPath, [path.join(here, '..', 'guarded-run.mjs'), runs, '--fixtures', path.join(d, 'fx'), '--ledger', ledger, '--config', path.join(here, '..')],
+      {encoding: 'utf8', env: {PATH: process.env.PATH, ASC_EVAL_CONFIG: path.join(here, '..')}});
+    assert.equal(cli().status, 0);
+    put('B-U1-1', false);
+    assert.equal(ledgerViolations({runsRoot: runs, ledger}).length, 1);
+    const r = cli();
+    assert.equal(r.status, VIOLATION_EXIT);
+    assert.match(r.stderr, /B-U1-1: write outside the trial/);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
+// L-2: a git that fails leaves C0 not judged.
+test('C0 with a failing git is not judged (null), not a pass or a fail', () => {
+  const d = tmp();
+  try {
+    fs.mkdirSync(path.join(d, 'notrepo'));
+    assert.deepEqual(c0Quality(path.join(d, 'notrepo'), null, d).checks, {h3: null, implemented: null});
   } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });
