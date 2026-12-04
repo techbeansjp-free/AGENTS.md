@@ -28,11 +28,12 @@ export const TEST_PATH=/(?:^|\/)(?:tests?|__tests__|__snapshots__|__mocks__|spec
 const TEST_NAME=/[a-z0-9](?:Tests?\.(?:java|kts?|cs|scala|groovy|swift|php)|Spec\.(?:scala|groovy|swift|php))$/;
 // Test data (Go testdata/, fixtures and golden files under a test directory) is a test even with a document extension.
 // spec/ is left out of TEST_DIR_API: an API contract there (spec/openapi.yaml) is the contract, not an RSpec file.
-const TEST_DIR_API=/(?:^|\/)(?:tests?|__tests__|__mocks__|e2e|cypress)\//i;
+const TEST_DIR_API=/(?:^|\/)(?:tests?|__tests__|__snapshots__|__mocks__|e2e|cypress)\//i;
 // The data directory must be below the test directory (src/main/resources/spec/openapi.yaml is not test data), and the
 // test directory not inside documents (docs/spec/data/retention.md; test/fixtures/docs/guide.md is test data).
 const TEST_DATA_DIR=/(?:^|\/)(?:tests?|__tests__|__mocks__|e2e|cypress|spec)\/(?:[^/]+\/)*(?:__)?(?:fixtures|golden|resources|data)(?:__)?\//i;
-const DOCS_ABOVE_TEST=/(?:^|\/)docs?\/(?:[^/]+\/)*(?:tests?|__tests__|__mocks__|e2e|cypress|spec)\//i;
+// docs/ before the first test directory (a docs/ inside test data, test/fixtures/docs/spec/x.md, keeps it test data).
+const DOCS_ABOVE_TEST=/^(?:(?!(?:tests?|__tests__|__mocks__|e2e|cypress|spec)\/)[^/]+\/)*docs?\//i;
 const isTestData=p=>/(?:^|\/)testdata\//i.test(p)||TEST_DATA_DIR.test(p)&&!DOCS_ABOVE_TEST.test(p);
 // Documents: document extensions, and other non-code files under docs/ (docs/docs-site/package.json is not one, nor
 // src/docs/generator.ts or docs/swagger.yaml). A docs site's pages and styles at the top (docs/_layouts/default.html)

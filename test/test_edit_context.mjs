@@ -293,6 +293,7 @@ test('the sections of paths: tests before boundaries, stored-data shapes, and do
   [['e2e/schema.graphql'],test_,'an API contract under a test directory'],[['src/__mocks__/api.proto'],test_],
   [['packages/site/docs/index.html'],ui,'a docs/ not at the top'],
   [['test/fixtures/docs/guide.md'],test_,'docs/ inside test data'],[['__tests__/__fixtures__/docs/config.json'],test_],[['specs/requirements/login.txt'],I],
+  [['test/fixtures/docs/spec/data/expected.md'],test_],[['test/fixtures/docs/spec/sample.json'],test_],[['src/__snapshots__/openapi.json'],test_,'an API contract in snapshots'],[['packages/docs/test/fixtures/a.md'],I],
   [['src/a.mjs'],code],
   [[],code,'unknown paths: the common check too'],
  ];

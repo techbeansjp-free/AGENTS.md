@@ -183,3 +183,5 @@ CodeRabbit（`53b18187d`のreview、未解決4件）への対応：
 - `start`の`guidance`：`path`（共有側があればそちら）と同じfileから見出しとbyteを数える。
 - 既存登録の判定：`PreToolUse`のcommand hookで`edit-context --hook`を実行するものだけ（`Stop`のhookで文字列に触れるだけなら登録とみなさない）。試験を足した。
 - uninstallでsettingsを書き直すとき、umaskで落ちたmodeをrenameの前に戻す。umask 077での試験を足した（是正前に失敗することを確かめた）。
+
+CodeRabbit（`eb2eaa957`のreview）と最終の再レビューの残りのLow：テストの資材の中の`docs/`（`test/fixtures/docs/spec/data/expected.md`）は資材のまま（除くのは最初のテストのdirectoryより前の`docs/`だけ）。`__snapshots__/`の下のAPI契約はテスト。
