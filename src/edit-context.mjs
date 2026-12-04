@@ -2,7 +2,8 @@
  * additionalContext (every matching section not given yet; the common 変更前の確認 once, with the first change of more than
  * documents; #2056), at (a) an Edit/Write/MultiEdit, (b) a Bash command running the ASC `start` (paths from
  * its --path) or (c) a Bash command that statically writes a file (src/bash-writes.mjs; a write whose path is not static
- * gives the general section). Each section is given once per session (per subagent with agent_id): its marker file is created with the exclusive flag
+ * gives the general section). The rules for text people read (#2076) come with a text document and with (d) a Bash
+ * command that writes the text of a commit or a PR (git commit, gh pr create|edit); code only gives none of them. Each section is given once per session (per subagent with agent_id): its marker file is created with the exclusive flag
  * `wx` first, and only the hook that created it prints. Paths are normalised lexically against the session's cwd; paths
  * outside it (temp files, $HOME) and ASC/Host files at any depth give nothing. Before the guidance, the same process makes
  * the permission decisions (DECISIONS: a refused recursive deletion, src/delete-guard.mjs); otherwise it never blocks a
@@ -13,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {setTimeout,clearTimeout} from 'node:timers';
-import {sectionsFor,guidanceOf,SECTIONS,skillFile} from './guidance-section.mjs';
+import {sectionsFor,textSectionsFor,guidanceOf,SECTIONS,skillFile} from './guidance-section.mjs';
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 
@@ -22,7 +23,7 @@ const P=path.posix;
 const UNMATCHED=/(?:^|\/)\.(?:agent-skill-chain|claude|agents|codex|git)(?:\/|$)/;
 const EDIT_TOOLS=new Set(['Edit','Write','MultiEdit','NotebookEdit']);
 // A Bash command without any of these words or a '>' cannot start ASC or write statically (checked before lexing).
-const BASH_HINT=/>|\b(?:tee|g?sed|perl|cp|mv|install|ln|touch|truncate|rm|unlink|shred|dd|patch|git|start|python[\d.]*|node(?:js)?|deno|bun|ruby|(?:ba|z|da|k)?sh)\b/;
+const BASH_HINT=/>|\b(?:tee|g?sed|perl|cp|mv|install|ln|touch|truncate|rm|unlink|shred|dd|patch|git|gh|start|python[\d.]*|node(?:js)?|deno|bun|ruby|(?:ba|z|da|k)?sh)\b/;
 // A target that names the temp directory or the home directory is outside the project.
 const OUTSIDE_VAR=/^(?:~|\$\{?(?:TMPDIR|TMP|TEMP|HOME)\b)/;
 const slash=p=>process.platform==='win32'?p.replaceAll('\\','/'):p;
@@ -39,7 +40,9 @@ export function projectPath(cwd,base,p){
  if(rel===null||rel===''||rel==='..'||rel.startsWith('../')||P.isAbsolute(rel))return null;
  return rel;
 }
-// {trigger: 'edit'|'start'|'write'|null, paths: [cwd-relative], unknown: a write or start without a static path}.
+// {trigger: 'edit'|'start'|'write'|'text'|null, paths: [cwd-relative], unknown: a write or start without a static path,
+// texts (only when the command writes the text of a commit or a PR): ['commit'|'pr']}. 'text': such a command that
+// neither starts ASC nor writes a file.
 export function hookTargets(input){
  const tool=input?.tool_name,t=input?.tool_input??{},cwd=input?.cwd;
  const none={trigger:null,paths:[],unknown:false};
@@ -48,21 +51,23 @@ export function hookTargets(input){
   return paths.length?{trigger:'edit',paths,unknown:false}:none;
  }
  if(tool!=='Bash'||typeof t.command!=='string'||!BASH_HINT.test(t.command))return none;
- const {starts,writes}=readCommand(t.command);
+ const {starts,writes,texts}=readCommand(t.command);
+ const withTexts=r=>texts.length?{...r,texts}:r;
+ const textOnly=texts.length?{trigger:'text',paths:[],unknown:false,texts}:none;
  const startPaths=[];let startUnknown=false;
  for(const s of starts){
   // --path is relative to the project directory given to start (a later worktree, also outside cwd).
   if(!s.paths.length||s.paths.some(p=>p===null)){startUnknown=true;}
   for(const p of s.paths){if(p===null)continue;const r=P.normalize(slash(p));if(!r.startsWith('../')&&r!=='..'&&!P.isAbsolute(r)&&!UNMATCHED.test(r))startPaths.push(r);}
  }
- if(starts.length)return startPaths.length||startUnknown?{trigger:'start',paths:startPaths,unknown:!startPaths.length}:none;
+ if(starts.length)return startPaths.length||startUnknown?withTexts({trigger:'start',paths:startPaths,unknown:!startPaths.length}):textOnly;
  const paths=[];let unknown=false;
  for(const w of writes){
   if(w.path===null||w.base===null){if(!(w.expand&&OUTSIDE_VAR.test(w.expand)))unknown=true;continue;}
   const r=projectPath(cwd,w.base,w.path);
   if(r!==null&&!UNMATCHED.test(r))paths.push(r);
  }
- return paths.length||unknown?{trigger:'write',paths,unknown:!paths.length}:none;
+ return paths.length||unknown?withTexts({trigger:'write',paths,unknown:!paths.length}):textOnly;
 }
 // The marker directory of this OS user (a shared temp directory is not written through another user's directory or a link).
 const uid=()=>typeof process.getuid==='function'?process.getuid():null;
@@ -75,6 +80,9 @@ function ownDir(dir){
 // A subagent (agent_id in the hook input, absent on the main thread) has its own Context: it gets the sections once itself.
 const markerOf=(sessionId,dir,id,agentId)=>path.join(dir,`${createHash('sha256').update(typeof agentId==='string'&&agentId?`${sessionId}\0${agentId}`:String(sessionId)).digest('hex').slice(0,32)}.${id}`);
 const LABEL={edit:'編集するpath',start:'startの--path',write:'Bashで書き込むpath'};
+const TEXT_LABEL={commit:'commit message',pr:'PR本文'};
+// Said once before the writing sections: the text of this very call is written already.
+const WRITING_NOTE='人に読ませる文章（報告・PR本文・commit message・文書）の規則である。このsessionで以後に書く文章すべてに使う。この操作で書いた文章が沿わなければ直す（pushの前のcommitは`git commit --amend`、PRは`gh pr edit`）。\n';
 // {output: JSON string or '', section}. stateDir holds one marker file per session and section.
 export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  const sid=input?.session_id;
@@ -85,15 +93,16 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  const target=hookTargets(input);
  if(!target.trigger)return {output:'',section:null};
  // Every section of the paths not given yet in this session (or subagent); the common one comes with the first.
- const pending=sectionsFor(target.paths).filter(s=>!fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
+ const pending=(target.trigger==='text'?textSectionsFor(target.texts):sectionsFor(target.paths,target.texts??[])).filter(s=>!fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
  if(!pending.length)return {output:'',section:null};
  const given=pending.map(s=>({s,g:guidanceOf(s,...(packageRoot?[packageRoot]:[]))})).filter(x=>x.g);
  if(!given.length)return {output:'',section:null};
- const where=target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる`:`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の`;
+ const where=target.trigger==='text'?`${target.texts.map(x=>TEXT_LABEL[x]).join('・')}を書く操作に当てはまる`:target.paths.length?`${LABEL[target.trigger]} ${target.paths.slice(0,3).join(', ')}${target.paths.length>3?' 等':''} に当てはまる`:`${target.trigger==='start'?'startに--pathが無い':'書き込むpathを静的に決められない'}ので既定の`;
+ // (The writing sections of an earlier commit or PR do not count: they say nothing of the ASC procedure.)
  // The first guidance of a main-thread session that did not come from start also says where the ASC procedure is: a
  // change request without Issue/PR words may not have reached it (start's own output already names it; a subagent works
  // inside its coordinator's ASC work).
- const first=target.trigger!=='start'&&!(typeof aid==='string'&&aid)&&!SECTIONS.some(s=>fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
+ const first=(target.trigger==='edit'||target.trigger==='write')&&!(typeof aid==='string'&&aid)&&!SECTIONS.some(s=>!s.writing&&fs.existsSync(markerOf(sid,stateDir,s.id,aid)));
  const entry=first?`変更を伴う作業のASCの手順（作業場所の決定と\`start\`から）は${shown(input.cwd,skillFile('skills/asc/SKILL.md',...(packageRoot?[packageRoot]:[])))}にある。\n`:'';
  ownDir(stateDir);
  // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created a marker prints
@@ -102,7 +111,8 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  // a partial failure never marks a section given without giving it.
  const mine=given.filter(({s})=>{try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,s.id,aid),'wx',0o600));return true;}catch{return false;}});
  if(!mine.length)return {output:'',section:null};
- const text=entry+mine.map(({s,g})=>`ASCの案内（${g.source}。${s.common?'変更の前に1回':`${where}節`}。このsessionでは1回だけ示す）\n${g.text}`).join('\n\n');
+ const note=mine.findIndex(({s})=>s.writing);
+ const text=entry+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}ASCの案内（${g.source}。${s.common?'変更の前に1回':`${where}節`}。このsessionでは1回だけ示す）\n${g.text}`).join('\n\n');
  const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});
  const specific=mine.find(({s})=>!s.common)??mine[0];
  return {output,section:specific.s.id,sections:mine.map(({s})=>s.id)};

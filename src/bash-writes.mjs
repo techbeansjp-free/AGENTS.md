@@ -3,7 +3,8 @@
  * escapes, $()/``/${} kept inside a word, operators, redirections, here-documents and here-strings, comments); nothing is
  * run or expanded. Writes: output redirections, tee, sed -i, perl -i, cp/mv/install/ln/touch/truncate/rm/dd of=, patch and
  * git apply, sh/bash -c strings, and embedded interpreters (python/node/ruby/perl code given inline, by -c/-e or on
- * stdin) only when the code shows a write API or a write mode. A write whose target is not static gives a null path. */
+ * stdin) only when the code shows a write API or a write mode. A write whose target is not static gives a null path.
+ * It also tells whether the command writes the text of a commit or a PR (#2076). */
 
 const OPS=['&&','||',';;','|&','>>','>|','&>>','&>','<<<','<<-','<<','<>','>&','<&','|',';','&','(',')','<','>'];
 const REDIR=new Set(['>>','>|','&>>','&>','<<<','<<-','<<','<>','>&','<&','<','>']);
@@ -185,15 +186,37 @@ function ascStart(cw){
  }
  return {dir,paths};
 }
+// The text people read that this command writes (#2076): 'commit' for git commit (not one that writes no new message), 'pr' for gh pr create|new|edit; else null. Git options before the subcommand are skipped.
+const GIT_OPTION_ARG=new Set(['-C','-c','--git-dir','--work-tree','--namespace']);
+// A commit that writes no new message: --dry-run (always), --no-edit, reusing a message (-C, --reuse-message) or a plain
+// --fixup (not --fixup=amend:|reword: or --fixup amend:|reword:, which write one); with those but --dry-run, a message
+// given (-m, -F, -e/--edit) still writes one.
+const NO_MESSAGE=/^(?:--no-edit|--dry-run|-C.*|--reuse-message(?:=.*)?|--fixup(?:=(?!amend:|reword:).*)?)$/;
+const MESSAGE=/^(?:-[mFe].*|--message(?:=.*)?|--file(?:=.*)?|--edit)$/;
+function textOf(cw){
+ const n=base(cw[0]);let k=1;
+ if(n==='git'){
+  while(cw[k]?.v.startsWith('-')){if(GIT_OPTION_ARG.has(cw[k].v))k++;k++;}
+  const rest=cw.slice(k+1);
+  if(cw[k]?.v!=='commit'||rest.some(a=>a.v==='--dry-run'))return null;
+  const reuse=rest.some((a,j)=>NO_MESSAGE.test(a.v)&&!(a.v==='--fixup'&&/^(?:amend|reword):/.test(rest[j+1]?.v??'')));
+  return rest.some(a=>MESSAGE.test(a.v))||!reuse?'commit':null;
+ }
+ if(n==='gh'){
+  while(cw[k]?.v.startsWith('-')){if(cw[k].v==='-R'||cw[k].v==='--repo')k++;k++;}
+  return cw[k]?.v==='pr'&&['create','new','edit'].includes(cw[k+1]?.v)?'pr':null;
+ }
+ return null;
+}
 // perl -i in a switch cluster (-pi, -i.bak); a switch that takes an argument (-I, -M, -e, …) ends the cluster.
 function perlInPlace(a){
  if(!/^-[^-]/.test(a))return false;
  for(const ch of a.slice(1)){if(ch==='i')return true;if(!/[a-zA-Z]/.test(ch)||'IMmeExCdD0'.includes(ch))return false;}
  return false;
 }
-// {start: null | {dir, paths}, writes: [path|null], cds: applied in order} for one simple command.
+// {starts: [{dir, paths}], writes: [path|null], texts: ['commit'|'pr'], cd} for one simple command.
 function analyse(cmd,depth){
- const writes=[],starts=[];
+ const writes=[],starts=[],texts=[];
  for(const r of cmd.redirs){
   if(['>','>>','>|','&>','&>>','<>'].includes(r.op)&&r.target){
    if(r.target.v.startsWith('&')||(/^\d+$/.test(r.target.v)&&r.op==='>&'))continue;
@@ -203,11 +226,12 @@ function analyse(cmd,depth){
   if(r.op==='>&'&&r.target&&!/^\d+$|^-$/.test(r.target.v)&&!DEVICE.test(r.target.v))writes.push(r.target.expand?{v:r.target.v,expand:true}:r.target.v);
  }
  const cw=commandWords(cmd.words);
- if(!cw.length)return {writes,starts,cd:null};
+ if(!cw.length)return {writes,starts,texts,cd:null};
  const name=base(cw[0]),args=cw.slice(1);
  const lit=a=>a.expand?{v:a.v,expand:true}:a.v;
  const st=ascStart(cw);if(st)starts.push(st);
- if(name==='cd')return {writes,starts,cd:args[0]?lit(args[0]):{v:'~',expand:true}};
+ const text=textOf(cw);if(text)texts.push(text);
+ if(name==='cd')return {writes,starts,texts,cd:args[0]?lit(args[0]):{v:'~',expand:true}};
  if(name==='tee'){for(const a of nonOptions(args))if(!DEVICE.test(a.v))writes.push(lit(a));}
  else if(name==='sed'||name==='gsed'){
   let inPlace=false,script=false;const files=[];
@@ -239,7 +263,7 @@ function analyse(cmd,depth){
   if(c>=0&&args[c+1]?.expand&&/^\$(?:\{[^}]*\}|\w+|\([^)]*\))$/.test(args[c+1].v.trim()))writes.push({v:args[c+1].v,expand:true});
   else if(c>=0&&args[c+1]){const inner=readCommand(args[c+1].v,depth+1);
    for(const w of inner.writes)writes.push(w.path===null||w.base===null?{v:w.expand??'',expand:true}:w.path.startsWith('/')||w.base==='.'?w.path:`${w.base}/${w.path}`);
-   starts.push(...inner.starts);}
+   starts.push(...inner.starts);texts.push(...inner.texts);}
  }
  else{
   const lang=langOf(name);
@@ -256,12 +280,12 @@ function analyse(cmd,depth){
    for(const c of code)writes.push(...codeWrites(lang,c));
   }
  }
- return {writes,starts,cd:null};
+ return {writes,starts,texts,cd:null};
 }
-// {starts: [{dir, paths}], writes: [{path, base}]}: path is the literal target (null when not static); base is the
+// {starts: [{dir, paths}], writes: [{path, base}], texts: ['commit'|'pr'] (each once)}: path is the literal target (null when not static); base is the
 // directory of the preceding literal `cd`s of the same command (null when one was not static), relative to the Host cwd.
 export function readCommand(command,depth=0){
- const starts=[],writes=[];let cdBase='.';
+ const starts=[],writes=[],texts=new Set();let cdBase='.';
  for(const cmd of simpleCommands(lex(String(command)))){
   const r=analyse(cmd,depth);
   for(const w of r.writes){
@@ -269,10 +293,11 @@ export function readCommand(command,depth=0){
    writes.push({path:w,base:cdBase});
   }
   for(const s of r.starts)starts.push({...s,base:cdBase});
+  for(const t of r.texts)texts.add(t);
   if(r.cd!==null){
    const d=r.cd;
    cdBase=typeof d==='string'&&cdBase!==null?(d.startsWith('/')?d:`${cdBase}/${d}`):null;
   }
  }
- return {starts,writes};
+ return {starts,writes,texts:[...texts]};
 }
