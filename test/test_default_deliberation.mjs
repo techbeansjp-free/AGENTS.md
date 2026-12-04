@@ -16,9 +16,9 @@ test('the reference states objective triggers, explicit non-triggers, a bounded 
  for(const word of ['保存済みデータの移し替え','2つ以上の機能','外部サービス','認証・権限・信頼境界','段階移行の戦略'])assert.ok(triggers.includes(word),word);
  const non=section(text,'起動しない条件');
  assert.match(non,/上の条件に当たっても起動しない/u);
- // The revert-scope exclusion applies only to triggers 2-3, which are defined by how much must be rewritten; 1 (data
- // migration), 4 (auth/trust boundary) and 5 (migration strategy) are kept.
- assert.match(non,/^- 2・3について、戻すのが1つのmodule・1つの変更の範囲で済む[^\n]*1・4・5は[^\n]*この除外の対象にしない。$/mu);
+ // The revert-scope exclusion applies only to 2 and the library/service replacement of 3, which are defined by how much
+ // must be rewritten; 1 (data migration), 4 (auth/trust boundary), 5 (migration strategy) and contract/billing exits are kept.
+ assert.match(non,/^- 2と、3のうちlibrary・外部サービスの置換について、戻すのが1つのmodule・1つの変更の範囲で済む[^\n]*1・4・5と、3のうち契約・課金・アカウントの解除は[^\n]*この除外の対象にしない。$/mu);
  for(const [i,word] of [[1,'戻すのに、保存済みデータ'],[2,'戻すのに、2つ以上'],[3,'戻すのに、契約'],[4,'認証・権限・信頼境界'],[5,'段階移行の戦略']])assert.match(triggers,new RegExp(`^${i}\\. [^\\n]*${word}`,'mu'),String(i));
  for(const word of ['1つのmodule','前例','既に決まっている','協議済み','試作','利用者側が決める'])assert.ok(non.includes(word),word);
  const procedure=section(text,'手順');
@@ -43,7 +43,7 @@ test('the purpose Skills and the ASC principle point to the reference; the optio
   assert.match(text,/後から変えにくく影響の広い決定（[^）]+）が未決なら、迷いの有無によらず/u,skill);
  }
  assert.match(read('skills/asc/SKILL.md'),/迷いの有無や準備の重さによらず\[協議の基準\]\(\.\.\/engineering-judgment\/references\/deliberation\.md\)/u,'the ASC pointer overrides the preparation-cost exception of the principle');
- assert.match(read('skills/engineering-judgment/SKILL.md'),/^description: [^\n]*後から変えにくい決定や複数モデルで協議する/mu,'the Skill is selectable for deliberation requests');
+ assert.match(read('skills/engineering-judgment/SKILL.md'),/^description: [^\n]*後から変えにくい決定を協議するとき（複数モデルでの協議を含む）/mu,'the Skill is selectable for deliberation requests');
  assert.ok(read('skills/README.md').includes('](engineering-judgment/references/deliberation.md)'));
  assert.equal(fs.existsSync('v05/optional-skills'),false);
  const inventory=JSON.parse(read('src/runtime-files.json'));

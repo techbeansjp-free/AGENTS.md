@@ -14,7 +14,7 @@
 
 未決で今回決める必要があり、次のどれかに当たる：①戻すのに保存済みデータの移し替えが要る、②戻すのに2つ以上の機能・moduleの書換えが要る（新規の構成・言語・framework・依存方向・規約・正本の置き場所、公開API、複数機能が使うデータモデル）、③戻すのに契約・課金・アカウントの解除、外部サービス・基盤libraryの置換が要る、④認証・権限・信頼境界の方式、⑤段階移行の戦略。
 
-起動しない（上に当たっても優先）：②③について戻すのが1つのmodule・1つの変更で済む（差替えが1fileのlibrary、公開APIへの互換な任意項目の追加。①④⑤は書き換える範囲で決まらないため、この除外の対象にしない。1つのmoduleで閉じた保存形式の変更も①として起動する）、既存の前例に倣える、既に決まっている・同じ根拠で協議済み、調査・試作だけ、利用者側が決める事項（decision-ownershipへ）。
+起動しない（上に当たっても優先）：②と③のうちlibrary・外部サービスの置換について戻すのが1つのmodule・1つの変更で済む（差替えが1fileのlibrary、公開APIへの互換な任意項目の追加。①④⑤と③のうち契約・課金・アカウントの解除は書き換える範囲で決まらないため、この除外の対象にしない。1つのmoduleで閉じた保存形式の変更も①として起動する）、既存の前例に倣える、既に決まっている・同じ根拠で協議済み、調査・試作だけ、利用者側が決める事項（decision-ownershipへ）。
 
 - 理由（両者一致）：迷いは観測できないが、戻すのに何が要るかは列挙できる。金額・行数の閾値はproject規模で変わるため固定しない（Codex）。
 - 反例と対策：小さな試作でのlibrary選定が③に当たり過剰起動になる（Fable）→「戻す範囲」の非該当を優先させた。公開APIへの互換な追加まで起動する（Codex）→非該当の例に入れた。
@@ -33,7 +33,7 @@
 
 ### E. 置き場所と届け方
 
-正本は1つ：`skills/engineering-judgment/references/deliberation.md`（4,976 B）。`project-foundation`（今決める）・`migration-assurance`（互換性を保つ単位）・`research-to-implementation`（根拠を決定へ対応付ける）・`engineering-judgment`（判断を渡す）に、条件を要約した1文とリンクを置く（各Skillが選ばれた場面でだけ届く）。目的別Skillを通らない依頼のため、asc原則2の末尾1文（`model-deliberation`に触れていた文）を「後から変えにくく影響の広い決定は、迷いの有無や準備の重さによらず[協議の基準]に従う」へ差し替えた（迷いの有無や準備の重さによらず、と原則2の省略条件の例外であることを明示。+52 B、35,562 B／上限36,000 B）。`engineering-judgment`の「このSkillは追加Agentを要求しない」は、この協議を除く形に改めた。
+正本は1つ：`skills/engineering-judgment/references/deliberation.md`（5,086 B）。`project-foundation`（今決める）・`migration-assurance`（互換性を保つ単位）・`research-to-implementation`（根拠を決定へ対応付ける）・`engineering-judgment`（判断を渡す）に、条件を要約した1文とリンクを置く（各Skillが選ばれた場面でだけ届く）。目的別Skillを通らない依頼のため、asc原則2の末尾1文（`model-deliberation`に触れていた文）を「後から変えにくく影響の広い決定は、迷いの有無や準備の重さによらず[協議の基準]に従う」へ差し替えた（迷いの有無や準備の重さによらず、と原則2の省略条件の例外であることを明示。+52 B、35,562 B／上限36,000 B）。`engineering-judgment`の「このSkillは追加Agentを要求しない」は、この協議を除く形に改めた。
 
 - 不採用：各Skillへ全文を分散（基準がずれる、両者一致）。#2057のhookで届く`implementation.md`の節に置く（#2057と衝突し、その節は変更の直前に届くため決定の前には遅い）。
 
@@ -44,7 +44,7 @@
 - 協議：Fableは(2)、Codexは初回(3)現状維持（(2)は既定協議と複数モデル協議の概念を混同する、(1)は現行の入口生成がHost固有frontmatterを拒否し`openai.yaml`を入口へ置かないため明示限定を保証できない）。追加の1回で、節を「同一モデルの独立Context＝既定」「複数モデル＝利用者の明示時だけ、モデル・Hostの許可は既存規則」と分ける(2)を示したところ、Codexは「固有の失敗経路は残らない」として(2)に同意した（親モデルの継承・協議依頼をモデル許可と誤認する経路は既存規則で閉じる）。
 - (1) skills/配下へ移しHost機構で明示限定する案の不採用理由：Claude Codeには`disable-model-invocation: true`があり（公式資料で確認：Claudeが自分で起動せず、説明文がContextに入らず、`/name`で利用者が起動、subagentへのpreloadも不可）、Codexには`allow_implicit_invocation: false`があるが、使うには`src/project-assets.mjs`の入口生成（name・descriptionだけを許す）・`openai.yaml`のHost入口への配置・所有記録と撤去の変更と試験が要り、#2057が同fileを大きく変更中で衝突する。Skillも1件増える（Claude Codeでは説明文がContextに入らないが、Codexの一覧には載る）。統合なら一覧の増分0、src変更は撤去用のpath 2件だけ。
 - (3) 現状維持の不採用理由：ownerの疑問どおり、既定で協議する以上「協議を任意導入の別Skillに隔離する」理由が消える。任意導入は発見・導入されにくく（Codex）、Claude Codeでは使えなかった。
-- 実施：`v05/optional-skills/`を削除し、`package.json`・`src/runtime-files.json`から外し、referenceを足した。以前の版が配布した`managed-runtime/v05/optional-skills/model-deliberation/`の2件は`retiredAssetPaths`に加え、通常の更新で未編集なら削除される（試験で確認）。利用者が以前`.agents/skills/model-deliberation/`へ任意に採用したdirectoryは利用者の所有として変更しない（USAGEの「協議の手順」に、残すと旧手順が使われること・不要なら削除することを記した）。`/model-deliberation`・`$model-deliberation`の明示入口は無くなり、明示の入口を失う分を補うため、engineering-judgmentのdescriptionに「後から変えにくい決定や複数モデルで協議するとき」を足し（Skill一覧で+約20文字）、自然文の「複数モデルで協議して」がこのSkill・目的別一覧（skills/README.md）・asc原則2のリンクから同じreferenceに届くようにした（実Hostでの到達は未計測）。
+- 実施：`v05/optional-skills/`を削除し、`package.json`・`src/runtime-files.json`から外し、referenceを足した。以前の版が配布した`managed-runtime/v05/optional-skills/model-deliberation/`の2件は`retiredAssetPaths`に加え、通常の更新で未編集なら削除される（試験で確認）。利用者が以前`.agents/skills/model-deliberation/`へ任意に採用したdirectoryは利用者の所有として変更しない（USAGEの「協議の手順」に、残すと旧手順が使われること・不要なら削除することを記した）。`/model-deliberation`・`$model-deliberation`の明示入口は無くなり、明示の入口を失う分を補うため、engineering-judgmentのdescriptionに「後から変えにくい決定を協議するとき（複数モデルでの協議を含む）」を足し（Skill一覧で+約20文字）、自然文の「複数モデルで協議して」がこのSkill・目的別一覧（skills/README.md）・asc原則2のリンクから同じreferenceに届くようにした（実Hostでの到達は未計測）。
 
 ### G. tokenと時間・頻度の見積り（計測ではない。下の実測は今回の協議1回の値）
 
@@ -65,5 +65,6 @@
 
 ## 検証
 
-- 決定的な試験：`test/test_default_deliberation.mjs`（起動条件5つを番号ごと、非該当と「戻す範囲の除外は2・3だけに当て、1・4・5には当てない」優先順位、手順・出力・モデル規則の文言、4つの目的別Skill・asc（準備の重さの例外）・目的別一覧からのリンクとdescription、`optional-skills`が配布文から消えたこと、referenceが6,000 B以内で、これを指す配布文がこれらとpathを記すv05/USAGE.mdだけであること）。`test/test_project_assets.mjs`（referenceが両Hostの登録で配置され`model-deliberation`の入口が無いこと、旧optional資産が更新で削除されること）。
+- 決定的な試験：`test/test_default_deliberation.mjs`（起動条件5つを番号ごと、非該当と「戻す範囲の除外は2と3のlibrary・外部サービスの置換だけに当て、1・4・5と3の契約・課金の解除には当てない」優先順位、手順・出力・モデル規則の文言、4つの目的別Skill・asc（準備の重さの例外）・目的別一覧からのリンクとdescription、`optional-skills`が配布文から消えたこと、referenceが6,000 B以内で、これを指す配布文がこれらとpathを記すv05/USAGE.mdだけであること）。`test/test_project_assets.mjs`（referenceが両Hostの登録で配置され`model-deliberation`の入口が無いこと、旧optional資産が更新で削除されること）。
+- trusted品質契約：`package.json`は保護対象のため、#2061と同じ二段階で提案`TQP-DEFAULT-DELIBERATION-001`（filesの変更とqualityContractVersion 34→35）を別PRで先に登録し、本PRにも同じregistryの差分を含める。提案PRのmerge前は本PRのbase validatorが失敗する。
 - 未計測：Hostが実際に該当の決定で協議を起動し、非該当で起動しないこと（実Hostの試行は有償の評価にあたるため行っていない）。文言で起動・非起動の基準と優先順位を固定し、試験はその文言までを保証する。Issueの完了の基準1の「起動しないことが試験で確かめられている」は、この範囲（文言の固定）での部分的な充足であり、そのためPRは`Relates to`とする。
