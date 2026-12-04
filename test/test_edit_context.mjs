@@ -415,3 +415,22 @@ test('a commit first does not take the ASC entry line from the first change of f
  assert(!ctx(run('Bash',{command:'git commit -m x'}).output).additionalContext.includes('ASCの手順（作業場所の決定'));
  assert.match(ctx(run('Edit',{file_path:'/w/src/a.mjs'}).output).additionalContext,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は/);
 });
+
+test('a start of documents with no new section still marks the entry line given (commit, start of documents, code)',t=>{
+ const opts=state(t);
+ const run=(tool_name,tool_input)=>editContext({session_id:'m2',cwd:'/w',tool_name,tool_input},opts);
+ assert.deepEqual(run('Bash',{command:'git commit -m x'}).sections,WRITING_IDS);
+ assert.equal(run('Bash',{command:'node .agent-skill-chain/bin/asc.mjs start . --path docs/x.md'}).output,'','the writing rules are given already');
+ const code=run('Edit',{file_path:'/w/src/a.mjs'});
+ assert.deepEqual(code.sections,['precheck','implementation']);
+ assert.match(ctx(code.output).additionalContext,/^ASCの案内/,'start named the Skill: no entry line');
+});
+
+test('a write of a document next to a write whose path is not static counts as more than documents',t=>{
+ assert.deepEqual(bash('printf x > docs/a.md; printf x > "$TARGET"'),{trigger:'write',paths:['docs/a.md'],unknown:true});
+ assert.deepEqual(bash('printf x > docs/a.md'),{trigger:'write',paths:['docs/a.md'],unknown:false});
+ const opts=state(t);
+ const run=command=>editContext({session_id:'u',cwd:'/w',tool_name:'Bash',tool_input:{command}},opts);
+ assert.deepEqual(run('printf x > docs/a.md; printf x > "$TARGET"').sections,['precheck','implementation',...WRITING_IDS]);
+ assert.deepEqual(editContext({session_id:'u2',cwd:'/w',tool_name:'Bash',tool_input:{command:'printf x > docs/a.md'}},opts).sections,WRITING_IDS,'documents only: the writing rules only');
+});

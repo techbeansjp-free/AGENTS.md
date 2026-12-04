@@ -62,9 +62,9 @@ const PAGE_TEMPLATE=p=>/\.(?:erb|ejs|hbs)$/i.test(p)&&!/\.(?:ya?ml|json|conf|rb|
 const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEMA.test(p)||isStorage(p));
 // common: given with the first guidance of a session (or subagent) that changes more than documents (its checks are
 // about changing behaviour; a typo fix in README.md does not need them).
-// implementation: the same changes as common (its build, tests and Docker are not for documents; #2076). No path (a
-// write whose path is not known statically) counts as more than documents.
-const changesCode=paths=>!paths.length||paths.some(p=>!isDocument(p));
+// implementation: the same changes as common (its build, tests and Docker are not for documents; #2076). No path, or a
+// write whose path is not known statically next to known ones (unknown), counts as more than documents.
+const changesCode=(paths,texts,unknown=false)=>unknown||!paths.length||paths.some(p=>!isDocument(p));
 // writing: the three sections of the rules for text people read, given together (one set; #2076).
 // Text documents only (README.md, docs/x.md, notes.txt; not an image under docs/).
 const writes=(paths,texts=[])=>texts.length>0||paths.some(p=>isDocument(p)&&DOCUMENT_EXT.test(p));
@@ -78,9 +78,9 @@ export const SECTIONS=[
  {id:'writing-facts',heading:'事実と意見を分け、短い文で書く',file:WRITING,writing:true,match:writes},
  {id:'writing-review',heading:'文章を推敲し、場面に合わせる',file:WRITING,writing:true,match:writes},
 ];
-// Every section that applies to the paths (and texts of a commit or a PR being written), in order; no path (a write
-// whose path is not known statically) gives the common and the general section.
-export const sectionsFor=(paths,texts=[])=>SECTIONS.filter(s=>s.match(paths,texts));
+// Every section that applies to the paths (and texts of a commit or a PR being written), in order; no path or an unknown
+// one (a write or start whose path is not known statically) gives the common and the general section.
+export const sectionsFor=(paths,texts=[],unknown=false)=>SECTIONS.filter(s=>s.match(paths,texts,unknown));
 // The writing sections only: a Bash command that writes the text of a commit or a PR and changes no file.
 export const textSectionsFor=texts=>SECTIONS.filter(s=>s.writing&&s.match([],texts));
 // The most specific section of the paths (the first non-common match).
