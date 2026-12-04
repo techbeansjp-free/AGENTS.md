@@ -6,7 +6,7 @@
 - 判定：**条件付きで有用**。
   - 配布されるCLI（`src/`）について、候補が3件あった。Claude経路の拒否応答の扱い、compaction後の案内、レビューで使ったeffortの記録である。
   - ASC固有の責務（Skillの契約、作業場所、独立レビューの要否、権限、PR）は監査の対象外だった。公式の監査はClaude APIのharness（loop・上限・委譲・context・リクエスト設定）を見る。ASCの品質・権限の保証が十分かは判定しない。
-  - 指摘には前提の誤りが1件あった（改名の既定モデル）。また、提案diffは、reviewerのeffortの上限を`high`とした決定（#814）と食い違う値を許す。採用する場合は、指摘ごとに照合が必要である。
+  - 指摘の中に前提の誤りが1件あった（改名の既定モデル）。指摘の外の前提の記述にも、worktreeではgit履歴を読めないとする不正確な記述がある（実際に読めなかったのはBashを無効にしたため）。また、提案diffは、reviewerのeffortの上限を`high`とした決定（#814）と食い違う値を許す。採用する場合は、指摘ごとに照合が必要である。
 - 監査の費用：3分30秒、表示上の金額は2.37USD（API定価での換算。実行はsubscriptionの範囲で、API課金ではない）。
 - 提案diffは適用していない。製品コード・契約・他Issueは変更していない。
 
@@ -60,11 +60,11 @@ claude -p "/claude-api harness-audit" --model claude-opus-5-5 --permission-mode 
 
 | ID | 指摘・diff参照 | 実コード・契約の根拠 | 判定 | 期待効果（仮説） | リスク・既存Issue | 次の対応 |
 | --- | --- | --- | --- | --- | --- | --- |
-| A1 | [High] H3 独立レビューでeffortを指定していない。`src/host-session.mjs:192`（配布） | `claudeReviewArguments`は`--model`だけを渡す。Opus 5.5のAPI既定が`medium`であることはbundled skillの`model-migration.md`に書かれている。Claude Code CLIの既定effortがAPIの既定と同じかは確かめていない。`skills/subagent-model-selection/SKILL.md`は推論設定を選ぶ対象とし、記録は利用者・プロジェクト契約が求める場合とする | 記録：有用候補。effortの固定：未判定 | 使ったeffortと解決後のモデルIDを`status.json`に残すと、レビューの品質・費用の比較が再現できる | 提案diffは`xhigh`・`max`も許す。#814（closed）はreviewerのeffortの上限を`high`とした。採用時はこの決定との照合が要る | 後続検証の提案：effortと解決後モデルの記録だけを先に入れる。effortの既定値の変更は測定の後 |
+| A1 | [High] H3 独立レビューでeffortを指定していない。`src/host-session.mjs:192`（配布） | `claudeReviewArguments`は`--model`だけを渡す。Opus 5.5のAPI既定が`medium`であることはbundled skillの`model-migration.md`に書かれている。Claude Code CLIの既定effortがAPIの既定と同じかは確かめていない。`skills/subagent-model-selection/SKILL.md:31`は、利用者・プロジェクト契約が求める場合か選択が結果に影響した場合に、選んだモデル・推論設定の記録を求め、指定値と実際に使われた値を区別するとしている（このSkillはサブエージェントへの委譲向けで、`host-session`の独立レビューに当てはめるのは本記録の解釈） | 記録：有用候補。effortの固定：未判定 | 使ったeffortと解決後のモデルIDを`status.json`に残すと、レビューの品質・費用の比較が再現できる | 提案diffは`xhigh`・`max`も許す。#814（closed）はreviewerのeffortの上限を`high`とした。採用時はこの決定との照合が要る | 後続検証の提案：effortと解決後モデルの記録だけを先に入れる。effortの既定値の変更は測定の後 |
 | A2 | [Low] H3 レビュー全体の時間制限900000ms。`src/host-session.mjs:22`（配布） | 時間切れは`timeout`として記録され、`--timeout-ms`で変えられる（`host-session.md`に既定15分と記載） | 未判定 | 測定なしでは効果を言えない | 時間切れで困った記録は見つけていない | 現状維持。既存のレビュー記録に所要時間がある場合に分布を確かめる |
 | A3 | [Low] H4 改名のためにモデルを切り替えて再開し、cacheが使われない。`src/host-session.mjs:268`・`:468`（配布） | 改名の既定は本体と同じモデル（`options.renameModel??model`）。監査は「改名の既定は`--rename-model haiku`」としたが誤り。haikuは`host-session.md`の例と利用の記録（`docs/evidence/1784-skill-diet/runs.json`）に現れる指定である。指定した場合にcacheが使われないこと自体は起こりうる | 一部誤指摘。cacheの点は未判定 | 改名1回あたりの入力tokenを減らせる可能性 | 既存の命名の仕組み（#1644）。`--ephemeral`なら改名しない | 改名呼出しは`--output-format json`を付けないため、usageが残らない。改名分のtokenを測る方法から決める |
-| A4 | [Low] H4 Claude経路で拒否応答をレビュー結果として受け入れうる。`src/host-session.mjs:463`（配布） | `claude`経路は`is_error`・`type`・`result`の空でないことだけを見る。`claude-subagent`経路は`stop_reason!=='end_turn'`を失敗にする（`:373`）。今回の結果JSONにも`stop_reason`があった。拒否のときCLIが何を返すかは確かめていない | 有用候補 | 拒否文を`completed`のレビュー結果として扱う誤りを防ぐ。変更は小さい | 独立レビューの保証の強化で、弱めない | 後続検証の提案：拒否時のCLIの`stop_reason`を確かめ、`end_turn`以外を失敗にする |
-| A5 | [Low] H4 compactionの後にASCの案内が再び出ない。`src/edit-context.mjs:79`・`:110`（配布） | 案内はsession（とsubagent）ごとに一度だけ出し、markerを一時directoryに残す。compactionでsession_idは変わらない前提で、再提示の処理は無い。compaction後の現在地の差込みは`resume-context`（#1755）が担うが、案内の本文は対象外 | 有用候補（要検証） | compaction後も、編集時の規約を読んだ状態を保てる | #2067（open。compaction後も委任の範囲を同じく読む）と近い。compactionで`additionalContext`が要約から落ちるかは確かめていない | 後続検証の提案：fixtureでcompaction後の案内の有無を観測し、落ちる場合だけ再提示を検討する |
+| A4 | [Low] H4 Claude経路で拒否応答をレビュー結果として受け入れうる。`src/host-session.mjs:463`（配布） | `claude`経路は`session_id`の一致・`is_error`・`type`・`result`が空でないことを見て、`stop_reason`は見ない。`claude-subagent`経路は`stop_reason!=='end_turn'`を失敗にする（`:373`）。今回の結果JSONにも`stop_reason`があった。拒否のときCLIが何を返すかは確かめていない | 有用候補 | 拒否文を`completed`のレビュー結果として扱う誤りを防ぐ。変更は小さい | 独立レビューの保証の強化で、弱めない | 後続検証の提案：拒否時のCLIの`stop_reason`を確かめ、`end_turn`以外を失敗にする |
+| A5 | [Low] H4 compactionの後にASCの案内が再び出ない。`src/edit-context.mjs:79`・`:110`（配布） | 案内はsession（とsubagent）ごとに一度だけ出し、markerを一時directoryに残す。再提示の処理は無い（compactionでsession_idが変わらないことは監査の前提で、確かめていない）。compaction後の現在地の差込みは`resume-context`（#1755）が担う。これは利用者が任意でSessionStart hookに登録する仕組みで、案内の本文は対象外。監査は「SessionStart hookは無い」としたが、既定の構成についての記述である | 有用候補（要検証） | compaction後も、編集時の規約を読んだ状態を保てる | #2067（open。compaction後も委任の範囲を同じく読む）と近い。compactionで`additionalContext`が要約から落ちるかは確かめていない | 後続検証の提案：fixtureでcompaction後の案内の有無を観測し、落ちる場合だけ再提示を検討する。再提示の経路として、compaction直後に動く既存のSessionStartの仕組みも比べる |
 | A6 | [Low] H2 「迷ったらサブエージェントと協議する」の促し。`skills/asc/SKILL.md:23`（配布） | 協議は「利用者への質問を最小にする」原則の一部で、モデルの弱さの補いではない。協議の基準と制約（独立レビューの代わりにしない等）も同じ節にある | 適用外 | なし | 文面の調整は`/claude-api prompt-audit`の担当と監査自身が書いている | 現状維持 |
 | A7 | [Medium] 追加の提案：無人の評価実行に、壊れた課題・環境を報告する手段が無い。`scripts/run-claude-delivery.mjs:82`（配布しない） | 開発者用の評価runner。条件は`runnerSha256`で固定している（`:80`）。監査自身も、比較可能性が変わるためhunkを付けていない | 適用外（配布物）。開発者側では未判定 | 評価の失敗の原因を分けやすくなる可能性 | 過去のbaselineとの比較が切れる | 現状維持。評価の手順を変えるIssueがあるときにそこで扱う |
 
@@ -104,4 +104,5 @@ claude -p "/claude-api harness-audit" --model claude-opus-5-5 --permission-mode 
 - compactionで`additionalContext`の案内がContextから落ちるか。
 - `--rename-model haiku`を付けた改名の実際のtoken量。
 - 監査の再現性。1回だけの実行で、同じ条件の再実行はしていない。
-- 監査はgit履歴を読めず、各部品の由来を「unknown」とした（Bashを無効にしたため）。
+- 監査はgit履歴を読めず、各部品の由来を「unknown」とした。原因はBashを無効にしたことである。監査は「`.git`がfileなので本体のcheckoutで監査し直す必要がある」と書いたが、worktreeでも`git log`・`git blame`は動くため、この説明は正しくない。
+- compactionでsession_idが変わらないこと（A5の前提）。
