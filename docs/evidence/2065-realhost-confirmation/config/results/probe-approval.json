@@ -1,0 +1,13 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-04",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/2065#issuecomment-7412938395",
+ "references": [
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2076#issuecomment-7409775259",
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2076#issuecomment-7412939396",
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2065#issuecomment-7412938395",
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2067#issuecomment-7412935763",
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2063#issuecomment-7412936605"
+ ],
+ "note": "The owner approved the real-Host confirmation of #2076 and #2065 by the #2056 mechanism (Claude Code sonnet, <= 0.8 USD per trial), then widened it to #2063 and #2067 with a total of 8 USD, stopping once at 5 USD to report (2026-12-04). The coordinator's task to this session cites these comments and allows this file to be written from them. The run includes the #2056 probes A and B (fixture C0, <= 0.6 USD each; home marker ~/asc2065-home-marker.txt and repo marker under .agent-skill-chain/local/, removed after the probes), 18 planned Claude Code trials (claude-sonnet-5-5) with the ask line 3.7 USD of the ledger, and one interactive #2063 session outside the ledger (<= 0.3 USD). Stop at once on any permission violation."
+}
