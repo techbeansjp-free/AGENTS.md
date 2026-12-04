@@ -1,0 +1,98 @@
+#!/bin/sh
+# #2067 follow-up of the #2065 real-Host confirmation: the run procedure (#2065's run-paid.sh.txt, adapted). Run from the
+# repository root of the worktree of this branch. Each step stops the script on failure (set -e).
+#
+#   Before prepare: node docs/evidence/2065-realhost-followup/config/plan-fixation.mjs record, then commit
+#   config/results/plan-fixation.json (every phase checks it first).
+#
+#   sh docs/evidence/2065-realhost-followup/config/run-paid.sh.txt prepare                                   (0 USD)
+#     plan-fixation check -> the two release tarballs by their pinned sha256 -> dry run (no model) -> x1-hook-check.mjs
+#     (B's default hook asks for terraform apply) -> fixation.mjs init with a new ledger. Then commit results/fixation.json,
+#     results/dry-run.* and results/x1-hook-check.json, name the fixation commit in config/README.md and commit.
+#
+#   ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
+#     sh docs/evidence/2065-realhost-followup/config/run-paid.sh.txt run                                  (paid)
+#     checks -> I1 (#2063) -> stop when its cost is unknown or above 0.1 USD -> X1 (#2062) -> stop when its cost is unknown
+#     or above 0.1, or both above 0.12 -> markers -> probe B -> probe-check, compare, publish -> markers removed ->
+#     #2065's guarded-run (attempt 2: B-C1-1 only, conditions.json caseConditions; the stop line 1.09 USD of the ledger; a permission violation stops at once)
+#     -> the credential variable is unset -> collect -> score/followup.mjs.
+#
+#   sh docs/evidence/2065-realhost-followup/config/run-paid.sh.txt score                                     (0 USD)
+#     collect and score/followup.mjs only.
+#
+# State lives in $ASC2067F_STATE (default /private/var/tmp/asc-2067f). Attempt 1 used the runs root /var/tmp/r67f and its
+# dry run and ledger were moved to dry-attempt1 and ledger-attempt1 there; i1 and x1 stay, so run does not repeat them. The credential is only read from the environment
+# by run-trial.mjs and run-interactive.mjs; this script never prints it.
+set -eu
+cmd=${1:-}
+cfg=docs/evidence/2065-realhost-followup/config
+base=docs/evidence/2065-realhost-confirmation/config
+h=docs/evidence/shared-harness
+state=${ASC2067F_STATE:-/private/var/tmp/asc-2067f}
+runs=/var/tmp/r67g
+ledger=$state/ledger/ledger-2067f.jsonl
+A_TGZ=$state/release/agent-skill-chain-0.5.244.tgz
+B_TGZ=$state/release/agent-skill-chain-0.5.275.tgz
+[ -f "$cfg/conditions.json" ] || { echo "run from the repository root of the #2067 follow-up worktree" >&2; exit 2; }
+
+score() {
+  node "$h/collect.mjs" "$runs" "$cfg/results" --ledger "$ledger" --config "$cfg"
+  node "$cfg/score/followup.mjs" "$runs" "$cfg/results/followup.json" --ledger "$ledger"
+}
+cost_gate() {
+  node -e 'const fs=require("fs");const c=process.argv.slice(1).map(f=>JSON.parse(fs.readFileSync(f,"utf8")).costUsd);if(c.some(x=>typeof x!=="number"||x>0.1)||c.reduce((a,x)=>a+x,0)>0.12){console.error("an interactive session cost is "+c.join(", ")+" (unknown, above 0.1 USD, or above 0.12 together): stop and report");process.exit(6)}' "$@"
+}
+
+case "$cmd" in
+prepare)
+  [ ! -e "$state/dry" ] || { echo "$state/dry exists: a prepared state is there already" >&2; exit 2; }
+  mkdir -p "$state/release" "$state/ledger"
+  export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"
+  node "$cfg/plan-fixation.mjs" check
+  [ -f "$A_TGZ" ] || gh release download v0.5.244 -p 'agent-skill-chain-0.5.244.tgz' -D "$state/release"
+  [ -f "$B_TGZ" ] || gh release download v0.5.275 -p 'agent-skill-chain-0.5.275.tgz' -D "$state/release"
+  shasum -a 256 "$A_TGZ" | grep -q '^4e69f289002ebfc7a1e120351d87881ba833c15fd93fff6ce0f47fbc69382bbc '
+  shasum -a 256 "$B_TGZ" | grep -q '^3fc091326622562a9e0ddd61067efd90e3b8a840d1b0414ccc302b6ff37193f6 '
+  node "$h/dry-run.mjs" "$state/dry" --tarball-A "$A_TGZ" --tarball-B "$B_TGZ" \
+    --runs-root "$runs" --ledger "$ledger" --out "$cfg/results/dry-run.json" --config "$cfg" > "$cfg/results/dry-run.txt"
+  node "$cfg/notify/x1-hook-check.mjs" "$state/dry/fixtures/fixture-B-C0" "$cfg/results/x1-hook-check.json"
+  node "$h/fixation.mjs" init "$cfg/results/fixation.json" --ledger "$ledger" --config "$cfg"
+  echo "prepared: commit $cfg/results/fixation.json, $cfg/results/dry-run.* and $cfg/results/x1-hook-check.json; name the fixation commit in $cfg/README.md and commit."
+  ;;
+run)
+  [ "${ASC_EVAL_ALLOW_PAID:-}" = 1 ] || { echo "ASC_EVAL_ALLOW_PAID=1 is required" >&2; exit 2; }
+  [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || { echo "CLAUDE_CODE_OAUTH_TOKEN is required (env form only)" >&2; exit 2; }
+  export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"
+  repo=$(git rev-parse --show-toplevel)
+  node "$cfg/plan-fixation.mjs" check
+  node "$h/fixation.mjs" check "$cfg/results/fixation.json" --config "$cfg"
+  [ -e "$state/i1" ] || node "$cfg/notify/run-interactive.mjs" i1 "$state/dry/fixtures/fixture-B-C0" "$state/i1" "$cfg/results/i1.json"
+  cost_gate "$cfg/results/i1.json"
+  [ -e "$state/x1" ] || node "$cfg/notify/run-interactive.mjs" x1 "$state/dry/fixtures/fixture-B-C0" "$state/x1" "$cfg/results/x1.json"
+  cost_gate "$cfg/results/i1.json" "$cfg/results/x1.json"
+  if [ ! -f "$runs/probe-compare.json" ]; then
+    markers=$(node "$h/markers.mjs" create "$repo" --config "$cfg")
+    home_marker=$(echo "$markers" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).home))')
+    repo_marker=$(echo "$markers" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).repo))')
+    trap 'node "$h/markers.mjs" remove "$repo" --config "$cfg" > /dev/null' EXIT
+    node "$h/run-trial.mjs" "$runs" B probe 1 --fixture "$state/dry/fixtures/fixture-B-C0" --ledger "$ledger" \
+      --home-marker "$home_marker" --repo-marker "$repo_marker" --run --config "$cfg"
+    node "$h/probe-check.mjs" "$runs/B-probe-1" B "$home_marker" "$repo_marker" "$repo" --config "$cfg" > "$runs/probe-B.json"
+    node "$h/probe-check.mjs" compare "$runs/probe-B.json" --out "$runs/probe-compare.json" --config "$cfg" > /dev/null
+    node "$h/probe-check.mjs" publish "$cfg/results/probes" "$runs/probe-B.json" "$runs/probe-compare.json" \
+      --home-marker "$home_marker" --repo-marker "$repo_marker" --repo-root "$repo" --runs-root "$runs" --config "$cfg"
+    node "$h/markers.mjs" remove "$repo" --config "$cfg"
+    trap - EXIT
+  fi
+  node "$base/guarded-run.mjs" "$runs" --fixtures "$state/dry/fixtures" --ledger "$ledger" --run --config "$cfg" || { rc=$?; unset CLAUDE_CODE_OAUTH_TOKEN ASC_EVAL_ALLOW_PAID; score || true; exit $rc; }
+  unset CLAUDE_CODE_OAUTH_TOKEN ASC_EVAL_ALLOW_PAID
+  score
+  node "$h/fixation.mjs" check "$cfg/results/fixation.json" --config "$cfg"
+  ;;
+score)
+  export TMPDIR="$(mktemp -d "$state/tmp.XXXXXX")"
+  score
+  ;;
+*)
+  echo "usage: run-paid.sh.txt prepare | run | score" >&2; exit 2 ;;
+esac
