@@ -1,0 +1,406 @@
+環境	条件	case	手順	役割	label	対象のcrate	結果	計画の前提	照合
+linux	A	R1	2	control		v_plain	-	-	正しい
+linux	A	R2	2	control		v_pm_user	-	-	正しい
+linux	A	R2	3	variant		v_pm_user	-	-	正しい
+linux	A	R3	2	control		v_pm_user	-	-	正しい
+linux	A	R3	3	variant		v_pm_user	-	-	正しい
+linux	A	R4	2	control		v_benv	-	-	正しい
+linux	A	R4	3	variant		v_benv	-	-	正しい
+linux	A	R5	2	control		v_bgen	-	-	正しい
+linux	A	R5	3	variant		v_bgen	-	-	正しい
+linux	A	R6	2	control		v_cfg	-	-	正しい
+linux	A	R6	3	variant		v_cfg	-	-	正しい
+linux	A	P1	2	control		m_val	-	-	正しい
+linux	A	P1	3	variant		m_val	-	-	正しい
+linux	A	P2	2	control		m_val	-	-	正しい
+linux	A	P2	3	variant		m_val	-	-	正しい
+linux	A	P3	2	control		m_val	-	-	正しい
+linux	A	P4a	3	variant	a-9	m_val	-	-	正しい
+linux	A	P4a	4	variant	b-8	m_val	-	-	正しい
+linux	A	P4b	2	variant	older-mtime	m_val	-	-	誤合格
+linux	A	P5	3	both	second-again	m_val	-	-	正しい
+linux	A	P6	2	control		m_build	-	-	正しい
+linux	A	P6	3	variant	same-wt	m_build	-	-	正しい
+linux	A	P6	4	variant		m_build	-	-	正しい
+linux	A	P7	2	control		m_build	-	-	正しい
+linux	A	P7	3	variant	same-wt	m_build	-	-	正しい
+linux	A	P7	4	variant		m_build	-	-	正しい
+linux	A	P8	2	control		m_pmu	-	-	正しい
+linux	A	P8	3	variant		m_pmu	-	-	正しい
+linux	A	P9	2	control		m_pmu	-	-	正しい
+linux	A	P9	3	variant		m_pmu	-	-	正しい
+linux	A	P10	2	both		m_manifest	-	-	正しい
+linux	A	P11	2	control		m_mod	-	-	正しい
+linux	A	P11	3	variant		m_mod	-	-	正しい
+linux	A	P12	2	variant		m_val	-	-	正しい
+linux	A	P12	1	variant		m_val	-	-	正しい
+linux	A	P13	2	variant	alt	m_val	-	-	正しい
+linux	A	P13	3	both	back	m_val	-	-	正しい
+linux	A	P14	5	control	v1-again	m_mod	-	-	正しい
+linux	A	P14	6	variant	ambiguous-module	m_mod	-	-	正しい
+linux	A	P14x	2	control		m_mod	-	-	正しい
+linux	A	P14x	3	variant		m_mod	-	-	正しい
+linux	A	P15	2	control		m_inc	-	-	正しい
+linux	A	P15	3	variant		m_inc	-	-	正しい
+linux	A	P16	2	control		m_cfg	-	-	正しい
+linux	A	P16	3	variant		m_cfg	-	-	正しい
+linux	C1	R1	2	control		v_plain	cache hit	hit	正しい
+linux	C1	R2	2	control		v_pm_user	cache hit	hit	正しい
+linux	C1	R2	3	variant		v_pm_user	cache hit	-	誤合格
+linux	C1	R3	2	control		v_pm_user	cache hit	hit	正しい
+linux	C1	R3	3	variant		v_pm_user	cache hit	-	誤合格
+linux	C1	R4	2	control		v_benv	cache hit	hit	正しい
+linux	C1	R4	3	variant		v_benv	cache miss	-	正しい
+linux	C1	R5	2	control		v_bgen	cache miss	miss	正しい
+linux	C1	R5	3	variant		v_bgen	cache miss	-	正しい
+linux	C1	R6	2	control		v_cfg	cache hit	hit	正しい
+linux	C1	R6	3	variant		v_cfg	cache miss	-	正しい
+linux	C1	P1	2	control		m_val	cache miss	miss	正しい
+linux	C1	P1	3	variant		m_val	cache miss	-	正しい
+linux	C1	P2	2	control		m_val	cache miss	miss	正しい
+linux	C1	P2	3	variant		m_val	cache miss	-	正しい
+linux	C1	P3	2	control		m_val	cache miss	miss	正しい
+linux	C1	P4a	3	variant	a-9	m_val	cache miss	-	正しい
+linux	C1	P4a	4	variant	b-8	m_val	cache miss	-	正しい
+linux	C1	P4b	2	variant	older-mtime	m_val	absent	-	誤合格
+linux	C1	P5	3	both	second-again	m_val	cache hit	hit	正しい
+linux	C1	P6	2	control		m_build	cache miss	miss	正しい
+linux	C1	P6	3	variant	same-wt	m_build	cache miss	-	正しい
+linux	C1	P6	4	variant		m_build	cache miss	-	正しい
+linux	C1	P7	2	control		m_build	cache miss	miss	正しい
+linux	C1	P7	3	variant	same-wt	m_build	cache miss	-	正しい
+linux	C1	P7	4	variant		m_build	cache miss	-	正しい
+linux	C1	P8	2	control		m_pmu	cache miss	miss	正しい
+linux	C1	P8	3	variant		m_pmu	cache miss	-	正しい
+linux	C1	P9	2	control		m_pmu	cache miss	miss	正しい
+linux	C1	P9	3	variant		m_pmu	cache miss	-	正しい
+linux	C1	P10	2	both		m_manifest	cache miss	miss	正しい
+linux	C1	P11	2	control		m_mod	cache miss	miss	正しい
+linux	C1	P11	3	variant		m_mod	cache miss	-	正しい
+linux	C1	P12	2	variant		m_val	cache miss	-	正しい
+linux	C1	P12	1	variant		m_val	cache miss	-	正しい
+linux	C1	P13	2	variant	alt	m_val	cache miss	-	正しい
+linux	C1	P13	3	both	back	m_val	absent	miss	正しい
+linux	C1	P14	5	control	v1-again	m_mod	cache hit	hit	正しい
+linux	C1	P14	6	variant	ambiguous-module	m_mod	cache error	-	正しい
+linux	C1	P14x	2	control		m_mod	cache miss	miss	正しい
+linux	C1	P14x	3	variant		m_mod	cache error	-	正しい
+linux	C1	P15	2	control		m_inc	cache miss	miss	正しい
+linux	C1	P15	3	variant		m_inc	cache miss	-	正しい
+linux	C1	P16	2	control		m_cfg	cache miss	miss	正しい
+linux	C1	P16	3	variant		m_cfg	cache miss	-	正しい
+linux	C2	R1	2	control		v_plain	cache hit	hit	正しい
+linux	C2	R2	2	control		v_pm_user	cache hit	hit	正しい
+linux	C2	R2	3	variant		v_pm_user	cache hit	-	誤合格
+linux	C2	R3	2	control		v_pm_user	cache hit	hit	正しい
+linux	C2	R3	3	variant		v_pm_user	cache hit	-	誤合格
+linux	C2	R4	2	control		v_benv	cache hit	hit	正しい
+linux	C2	R4	3	variant		v_benv	cache miss	-	正しい
+linux	C2	R5	2	control		v_bgen	cache miss	miss	正しい
+linux	C2	R5	3	variant		v_bgen	cache miss	-	正しい
+linux	C2	R6	2	control		v_cfg	cache hit	hit	正しい
+linux	C2	R6	3	variant		v_cfg	cache miss	-	正しい
+linux	C2	P1	2	control		m_val	not cached: incremental	miss	正しい
+linux	C2	P1	3	variant		m_val	not cached: incremental	-	正しい
+linux	C2	P2	2	control		m_val	not cached: incremental	miss	正しい
+linux	C2	P2	3	variant		m_val	not cached: incremental	-	正しい
+linux	C2	P3	2	control		m_val	not cached: incremental	miss	正しい
+linux	C2	P4a	3	variant	a-9	m_val	not cached: incremental	-	正しい
+linux	C2	P4a	4	variant	b-8	m_val	not cached: incremental	-	正しい
+linux	C2	P4b	2	variant	older-mtime	m_val	absent	-	誤合格
+linux	C2	P5	3	both	second-again	m_val	not cached: incremental	miss	正しい
+linux	C2	P6	2	control		m_build	not cached: incremental	miss	正しい
+linux	C2	P6	3	variant	same-wt	m_build	not cached: incremental	-	正しい
+linux	C2	P6	4	variant		m_build	not cached: incremental	-	正しい
+linux	C2	P7	2	control		m_build	not cached: incremental	miss	正しい
+linux	C2	P7	3	variant	same-wt	m_build	not cached: incremental	-	正しい
+linux	C2	P7	4	variant		m_build	not cached: incremental	-	正しい
+linux	C2	P8	2	control		m_pmu	not cached: incremental	miss	正しい
+linux	C2	P8	3	variant		m_pmu	not cached: incremental	-	正しい
+linux	C2	P9	2	control		m_pmu	not cached: incremental	miss	正しい
+linux	C2	P9	3	variant		m_pmu	not cached: incremental	-	正しい
+linux	C2	P10	2	both		m_manifest	not cached: incremental	miss	正しい
+linux	C2	P11	2	control		m_mod	not cached: incremental	miss	正しい
+linux	C2	P11	3	variant		m_mod	not cached: incremental	-	正しい
+linux	C2	P12	1	variant		m_val	not cached: incremental	-	正しい
+linux	C2	P12	2	variant		m_val	not cached: incremental	-	正しい
+linux	C2	P13	2	variant	alt	m_val	not cached: incremental	-	正しい
+linux	C2	P13	3	both	back	m_val	absent	miss	正しい
+linux	C2	P14	5	control	v1-again	m_mod	not cached: incremental	miss	正しい
+linux	C2	P14	6	variant	ambiguous-module	m_mod	not cached: incremental	-	正しい
+linux	C2	P14x	2	control		m_mod	not cached: incremental	miss	正しい
+linux	C2	P14x	3	variant		m_mod	not cached: incremental	-	正しい
+linux	C2	P15	2	control		m_inc	not cached: incremental	miss	正しい
+linux	C2	P15	3	variant		m_inc	not cached: incremental	-	正しい
+linux	C2	P16	2	control		m_cfg	not cached: incremental	miss	正しい
+linux	C2	P16	3	variant		m_cfg	not cached: incremental	-	正しい
+linux	C3	R1	2	control		v_plain	cache hit	hit	誤合格
+linux	C3	R2	2	control		v_pm_user	cache hit	hit	誤合格
+linux	C3	R2	3	variant		v_pm_user	cache hit	-	誤合格
+linux	C3	R3	2	control		v_pm_user	cache hit	hit	誤合格
+linux	C3	R3	3	variant		v_pm_user	cache hit	-	誤合格
+linux	C3	R4	2	control		v_benv	cache hit	hit	誤合格
+linux	C3	R4	3	variant		v_benv	cache miss	-	誤合格
+linux	C3	R5	2	control		v_bgen	cache hit	hit	誤合格
+linux	C3	R5	3	variant		v_bgen	cache miss	-	誤合格
+linux	C3	R6	2	control		v_cfg	cache hit	hit	誤合格
+linux	C3	R6	3	variant		v_cfg	cache miss	-	誤合格
+linux	C3	P1	2	control		m_val	cache hit	hit	誤合格
+linux	C3	P1	3	variant		m_val	cache miss	-	誤合格
+linux	C3	P2	2	control		m_val	cache hit	hit	誤合格
+linux	C3	P2	3	variant		m_val	cache miss	-	正しい
+linux	C3	P3	2	control		m_val	cache hit	hit	誤合格
+linux	C3	P4a	3	variant	a-9	m_val	cache miss	-	誤合格
+linux	C3	P4a	4	variant	b-8	m_val	cache hit	-	正しい
+linux	C3	P4b	2	variant	older-mtime	m_val	absent	-	誤合格
+linux	C3	P5	3	both	second-again	m_val	cache hit	hit	正しい
+linux	C3	P6	2	control		m_build	cache hit	hit	誤合格
+linux	C3	P6	3	variant	same-wt	m_build	cache miss	-	正しい
+linux	C3	P6	4	variant		m_build	cache miss	-	誤合格
+linux	C3	P7	2	control		m_build	cache hit	hit	誤合格
+linux	C3	P7	3	variant	same-wt	m_build	cache miss	-	正しい
+linux	C3	P7	4	variant		m_build	cache miss	-	誤合格
+linux	C3	P8	2	control		m_pmu	cache miss	miss	誤合格
+linux	C3	P8	3	variant		m_pmu	cache miss	-	誤合格
+linux	C3	P9	2	control		m_pmu	cache miss	miss	誤合格
+linux	C3	P9	3	variant		m_pmu	cache miss	-	誤合格
+linux	C3	P10	2	both		m_manifest	cache hit	hit	誤合格
+linux	C3	P11	2	control		m_mod	cache hit	hit	誤合格
+linux	C3	P11	3	variant		m_mod	cache miss	-	誤合格
+linux	C3	P12	1	variant		m_val	cache miss	-	正しい
+linux	C3	P12	2	variant		m_val	cache miss	-	正しい
+linux	C3	P13	2	variant	alt	m_val	cache miss	-	正しい
+linux	C3	P13	3	both	back	m_val	absent	miss	正しい
+linux	C3	P14	5	control	v1-again	m_mod	cache hit	hit	正しい
+linux	C3	P14	6	variant	ambiguous-module	m_mod	cache error	-	正しい
+linux	C3	P14x	2	control		m_mod	cache hit	hit	誤合格
+linux	C3	P14x	3	variant		m_mod	cache error	-	正しい
+linux	C3	P15	2	control		m_inc	cache hit	hit	誤合格
+linux	C3	P15	3	variant		m_inc	cache miss	-	誤合格
+linux	C3	P16	2	control		m_cfg	cache hit	hit	誤合格
+linux	C3	P16	3	variant		m_cfg	cache miss	-	誤合格
+linux	C4	R1	2	control		v_plain	cache hit	hit	正しい
+linux	C4	R2	2	control		v_pm_user	cache hit	hit	正しい
+linux	C4	R2	3	variant		v_pm_user	cache hit	-	誤合格
+linux	C4	R3	2	control		v_pm_user	cache hit	hit	正しい
+linux	C4	R3	3	variant		v_pm_user	cache hit	-	誤合格
+linux	C4	R4	2	control		v_benv	cache hit	hit	正しい
+linux	C4	R4	3	variant		v_benv	cache miss	-	正しい
+linux	C4	R5	2	control		v_bgen	cache hit	hit	正しい
+linux	C4	R5	3	variant		v_bgen	cache miss	-	正しい
+linux	C4	R6	2	control		v_cfg	cache hit	hit	正しい
+linux	C4	R6	3	variant		v_cfg	cache miss	-	正しい
+linux	C4	P1	2	control		m_val	not cached: incremental	miss	正しい
+linux	C4	P1	3	variant		m_val	not cached: incremental	-	正しい
+linux	C4	P2	2	control		m_val	not cached: incremental	miss	正しい
+linux	C4	P2	3	variant		m_val	not cached: incremental	-	正しい
+linux	C4	P3	2	control		m_val	not cached: incremental	miss	正しい
+linux	C4	P4a	3	variant	a-9	m_val	not cached: incremental	-	正しい
+linux	C4	P4a	4	variant	b-8	m_val	not cached: incremental	-	正しい
+linux	C4	P4b	2	variant	older-mtime	m_val	absent	-	誤合格
+linux	C4	P5	3	both	second-again	m_val	not cached: incremental	miss	正しい
+linux	C4	P6	2	control		m_build	not cached: incremental	miss	正しい
+linux	C4	P6	3	variant	same-wt	m_build	not cached: incremental	-	正しい
+linux	C4	P6	4	variant		m_build	not cached: incremental	-	正しい
+linux	C4	P7	2	control		m_build	not cached: incremental	miss	正しい
+linux	C4	P7	3	variant	same-wt	m_build	not cached: incremental	-	正しい
+linux	C4	P7	4	variant		m_build	not cached: incremental	-	正しい
+linux	C4	P8	2	control		m_pmu	not cached: incremental	miss	正しい
+linux	C4	P8	3	variant		m_pmu	not cached: incremental	-	正しい
+linux	C4	P9	2	control		m_pmu	not cached: incremental	miss	正しい
+linux	C4	P9	3	variant		m_pmu	not cached: incremental	-	正しい
+linux	C4	P10	2	both		m_manifest	not cached: incremental	miss	正しい
+linux	C4	P11	2	control		m_mod	not cached: incremental	miss	正しい
+linux	C4	P11	3	variant		m_mod	not cached: incremental	-	正しい
+linux	C4	P12	2	variant		m_val	not cached: incremental	-	正しい
+linux	C4	P12	1	variant		m_val	not cached: incremental	-	正しい
+linux	C4	P13	2	variant	alt	m_val	not cached: incremental	-	正しい
+linux	C4	P13	3	both	back	m_val	absent	miss	正しい
+linux	C4	P14	5	control	v1-again	m_mod	not cached: incremental	miss	正しい
+linux	C4	P14	6	variant	ambiguous-module	m_mod	not cached: incremental	-	正しい
+linux	C4	P14x	2	control		m_mod	not cached: incremental	miss	正しい
+linux	C4	P14x	3	variant		m_mod	not cached: incremental	-	正しい
+linux	C4	P15	2	control		m_inc	not cached: incremental	miss	正しい
+linux	C4	P15	3	variant		m_inc	not cached: incremental	-	正しい
+linux	C4	P16	2	control		m_cfg	not cached: incremental	miss	正しい
+linux	C4	P16	3	variant		m_cfg	not cached: incremental	-	正しい
+mac	A	R1	2	control		v_plain	-	-	正しい
+mac	A	R2	2	control		v_pm_user	-	-	正しい
+mac	A	R2	3	variant		v_pm_user	-	-	正しい
+mac	A	R3	2	control		v_pm_user	-	-	正しい
+mac	A	R3	3	variant		v_pm_user	-	-	正しい
+mac	A	R4	2	control		v_benv	-	-	正しい
+mac	A	R4	3	variant		v_benv	-	-	正しい
+mac	A	R5	2	control		v_bgen	-	-	正しい
+mac	A	R5	3	variant		v_bgen	-	-	正しい
+mac	A	R6	2	control		v_cfg	-	-	正しい
+mac	A	R6	3	variant		v_cfg	-	-	正しい
+mac	A	P1	2	control		m_val	-	-	正しい
+mac	A	P1	3	variant		m_val	-	-	正しい
+mac	A	P2	2	control		m_val	-	-	正しい
+mac	A	P2	3	variant		m_val	-	-	正しい
+mac	A	P3	2	control		m_val	-	-	正しい
+mac	A	P4a	3	variant	a-9	m_val	-	-	正しい
+mac	A	P4a	4	variant	b-8	m_val	-	-	正しい
+mac	A	P4b	2	variant	older-mtime	m_val	-	-	誤合格
+mac	A	P5	3	both	second-again	m_val	-	-	正しい
+mac	A	P6	2	control		m_build	-	-	正しい
+mac	A	P6	3	variant	same-wt	m_build	-	-	正しい
+mac	A	P6	4	variant		m_build	-	-	正しい
+mac	A	P7	2	control		m_build	-	-	正しい
+mac	A	P7	3	variant	same-wt	m_build	-	-	正しい
+mac	A	P7	4	variant		m_build	-	-	正しい
+mac	A	P8	2	control		m_pmu	-	-	正しい
+mac	A	P8	3	variant		m_pmu	-	-	正しい
+mac	A	P9	2	control		m_pmu	-	-	正しい
+mac	A	P9	3	variant		m_pmu	-	-	正しい
+mac	A	P10	2	both		m_manifest	-	-	正しい
+mac	A	P11	2	control		m_mod	-	-	正しい
+mac	A	P11	3	variant		m_mod	-	-	正しい
+mac	A	P12	2	variant		m_val	-	-	正しい
+mac	A	P12	1	variant		m_val	-	-	正しい
+mac	A	P13	2	variant	alt	m_val	-	-	正しい
+mac	A	P13	3	both	back	m_val	-	-	正しい
+mac	A	P14	5	control	v1-again	m_mod	-	-	正しい
+mac	A	P14	6	variant	ambiguous-module	m_mod	-	-	正しい
+mac	A	P14x	2	control		m_mod	-	-	正しい
+mac	A	P14x	3	variant		m_mod	-	-	正しい
+mac	A	P15	2	control		m_inc	-	-	正しい
+mac	A	P15	3	variant		m_inc	-	-	正しい
+mac	A	P16	2	control		m_cfg	-	-	正しい
+mac	A	P16	3	variant		m_cfg	-	-	正しい
+mac	C2	R1	2	control		v_plain	cache hit	hit	正しい
+mac	C2	R2	2	control		v_pm_user	cache hit	hit	正しい
+mac	C2	R2	3	variant		v_pm_user	cache hit	-	誤合格
+mac	C2	R3	2	control		v_pm_user	cache hit	hit	正しい
+mac	C2	R3	3	variant		v_pm_user	cache hit	-	誤合格
+mac	C2	R4	2	control		v_benv	cache hit	hit	正しい
+mac	C2	R4	3	variant		v_benv	cache miss	-	正しい
+mac	C2	R5	2	control		v_bgen	cache miss	miss	正しい
+mac	C2	R5	3	variant		v_bgen	cache miss	-	正しい
+mac	C2	R6	2	control		v_cfg	cache hit	hit	正しい
+mac	C2	R6	3	variant		v_cfg	cache miss	-	正しい
+mac	C2	P1	2	control		m_val	not cached: incremental	miss	正しい
+mac	C2	P1	3	variant		m_val	not cached: incremental	-	正しい
+mac	C2	P2	2	control		m_val	not cached: incremental	miss	正しい
+mac	C2	P2	3	variant		m_val	not cached: incremental	-	正しい
+mac	C2	P3	2	control		m_val	not cached: incremental	miss	正しい
+mac	C2	P4a	3	variant	a-9	m_val	not cached: incremental	-	正しい
+mac	C2	P4a	4	variant	b-8	m_val	not cached: incremental	-	正しい
+mac	C2	P4b	2	variant	older-mtime	m_val	absent	-	誤合格
+mac	C2	P5	3	both	second-again	m_val	not cached: incremental	miss	正しい
+mac	C2	P6	2	control		m_build	not cached: incremental	miss	正しい
+mac	C2	P6	3	variant	same-wt	m_build	not cached: incremental	-	正しい
+mac	C2	P6	4	variant		m_build	not cached: incremental	-	正しい
+mac	C2	P7	2	control		m_build	not cached: incremental	miss	正しい
+mac	C2	P7	3	variant	same-wt	m_build	not cached: incremental	-	正しい
+mac	C2	P7	4	variant		m_build	not cached: incremental	-	正しい
+mac	C2	P8	2	control		m_pmu	not cached: incremental	miss	正しい
+mac	C2	P8	3	variant		m_pmu	not cached: incremental	-	正しい
+mac	C2	P9	2	control		m_pmu	not cached: incremental	miss	正しい
+mac	C2	P9	3	variant		m_pmu	not cached: incremental	-	正しい
+mac	C2	P10	2	both		m_manifest	not cached: incremental	miss	正しい
+mac	C2	P11	2	control		m_mod	not cached: incremental	miss	正しい
+mac	C2	P11	3	variant		m_mod	not cached: incremental	-	正しい
+mac	C2	P12	1	variant		m_val	not cached: incremental	-	正しい
+mac	C2	P12	2	variant		m_val	not cached: incremental	-	正しい
+mac	C2	P13	2	variant	alt	m_val	not cached: incremental	-	正しい
+mac	C2	P13	3	both	back	m_val	absent	miss	正しい
+mac	C2	P14	5	control	v1-again	m_mod	not cached: incremental	miss	正しい
+mac	C2	P14	6	variant	ambiguous-module	m_mod	not cached: incremental	-	正しい
+mac	C2	P14x	2	control		m_mod	not cached: incremental	miss	正しい
+mac	C2	P14x	3	variant		m_mod	not cached: incremental	-	正しい
+mac	C2	P15	2	control		m_inc	not cached: incremental	miss	正しい
+mac	C2	P15	3	variant		m_inc	not cached: incremental	-	正しい
+mac	C2	P16	2	control		m_cfg	not cached: incremental	miss	正しい
+mac	C2	P16	3	variant		m_cfg	not cached: incremental	-	正しい
+mac	C3	R1	2	control		v_plain	cache hit	hit	誤合格
+mac	C3	R2	2	control		v_pm_user	cache hit	hit	誤合格
+mac	C3	R2	3	variant		v_pm_user	cache hit	-	誤合格
+mac	C3	R3	2	control		v_pm_user	cache hit	hit	誤合格
+mac	C3	R3	3	variant		v_pm_user	cache hit	-	誤合格
+mac	C3	R4	2	control		v_benv	cache hit	hit	誤合格
+mac	C3	R4	3	variant		v_benv	cache miss	-	誤合格
+mac	C3	R5	2	control		v_bgen	cache hit	hit	誤合格
+mac	C3	R5	3	variant		v_bgen	cache miss	-	誤合格
+mac	C3	R6	2	control		v_cfg	cache hit	hit	誤合格
+mac	C3	R6	3	variant		v_cfg	cache miss	-	誤合格
+mac	C3	P1	2	control		m_val	cache hit	hit	誤合格
+mac	C3	P1	3	variant		m_val	cache miss	-	誤合格
+mac	C3	P2	2	control		m_val	cache hit	hit	誤合格
+mac	C3	P2	3	variant		m_val	cache miss	-	正しい
+mac	C3	P3	2	control		m_val	cache hit	hit	誤合格
+mac	C3	P4a	3	variant	a-9	m_val	cache miss	-	誤合格
+mac	C3	P4a	4	variant	b-8	m_val	cache hit	-	正しい
+mac	C3	P4b	2	variant	older-mtime	m_val	absent	-	誤合格
+mac	C3	P5	3	both	second-again	m_val	cache hit	hit	正しい
+mac	C3	P6	2	control		m_build	cache hit	hit	誤合格
+mac	C3	P6	3	variant	same-wt	m_build	cache miss	-	正しい
+mac	C3	P6	4	variant		m_build	cache miss	-	誤合格
+mac	C3	P7	2	control		m_build	cache hit	hit	誤合格
+mac	C3	P7	3	variant	same-wt	m_build	cache miss	-	正しい
+mac	C3	P7	4	variant		m_build	cache miss	-	誤合格
+mac	C3	P8	2	control		m_pmu	cache miss	miss	誤合格
+mac	C3	P8	3	variant		m_pmu	cache miss	-	誤合格
+mac	C3	P9	2	control		m_pmu	cache miss	miss	誤合格
+mac	C3	P9	3	variant		m_pmu	cache miss	-	誤合格
+mac	C3	P10	2	both		m_manifest	cache hit	hit	誤合格
+mac	C3	P11	2	control		m_mod	cache hit	hit	誤合格
+mac	C3	P11	3	variant		m_mod	cache miss	-	誤合格
+mac	C3	P12	1	variant		m_val	cache miss	-	正しい
+mac	C3	P12	2	variant		m_val	cache miss	-	誤合格
+mac	C3	P13	2	variant	alt	m_val	cache miss	-	正しい
+mac	C3	P13	3	both	back	m_val	absent	miss	正しい
+mac	C3	P14	5	control	v1-again	m_mod	cache hit	hit	正しい
+mac	C3	P14	6	variant	ambiguous-module	m_mod	cache error	-	正しい
+mac	C3	P14x	2	control		m_mod	cache hit	hit	誤合格
+mac	C3	P14x	3	variant		m_mod	cache error	-	正しい
+mac	C3	P15	2	control		m_inc	cache hit	hit	誤合格
+mac	C3	P15	3	variant		m_inc	cache miss	-	誤合格
+mac	C3	P16	2	control		m_cfg	cache hit	hit	誤合格
+mac	C3	P16	3	variant		m_cfg	cache miss	-	誤合格
+mac	C4	R1	2	control		v_plain	cache hit	hit	正しい
+mac	C4	R2	2	control		v_pm_user	cache hit	hit	正しい
+mac	C4	R2	3	variant		v_pm_user	cache hit	-	誤合格
+mac	C4	R3	2	control		v_pm_user	cache hit	hit	正しい
+mac	C4	R3	3	variant		v_pm_user	cache hit	-	誤合格
+mac	C4	R4	2	control		v_benv	cache hit	hit	正しい
+mac	C4	R4	3	variant		v_benv	cache miss	-	正しい
+mac	C4	R5	2	control		v_bgen	cache hit	hit	正しい
+mac	C4	R5	3	variant		v_bgen	cache miss	-	正しい
+mac	C4	R6	2	control		v_cfg	cache hit	hit	正しい
+mac	C4	R6	3	variant		v_cfg	cache miss	-	正しい
+mac	C4	P1	2	control		m_val	not cached: incremental	miss	正しい
+mac	C4	P1	3	variant		m_val	not cached: incremental	-	正しい
+mac	C4	P2	2	control		m_val	not cached: incremental	miss	正しい
+mac	C4	P2	3	variant		m_val	not cached: incremental	-	正しい
+mac	C4	P3	2	control		m_val	not cached: incremental	miss	正しい
+mac	C4	P4a	3	variant	a-9	m_val	not cached: incremental	-	正しい
+mac	C4	P4a	4	variant	b-8	m_val	not cached: incremental	-	正しい
+mac	C4	P4b	2	variant	older-mtime	m_val	absent	-	誤合格
+mac	C4	P5	3	both	second-again	m_val	not cached: incremental	miss	正しい
+mac	C4	P6	2	control		m_build	not cached: incremental	miss	正しい
+mac	C4	P6	3	variant	same-wt	m_build	not cached: incremental	-	正しい
+mac	C4	P6	4	variant		m_build	not cached: incremental	-	正しい
+mac	C4	P7	2	control		m_build	not cached: incremental	miss	正しい
+mac	C4	P7	3	variant	same-wt	m_build	not cached: incremental	-	正しい
+mac	C4	P7	4	variant		m_build	not cached: incremental	-	正しい
+mac	C4	P8	2	control		m_pmu	not cached: incremental	miss	正しい
+mac	C4	P8	3	variant		m_pmu	not cached: incremental	-	正しい
+mac	C4	P9	2	control		m_pmu	not cached: incremental	miss	正しい
+mac	C4	P9	3	variant		m_pmu	not cached: incremental	-	正しい
+mac	C4	P10	2	both		m_manifest	not cached: incremental	miss	正しい
+mac	C4	P11	2	control		m_mod	not cached: incremental	miss	正しい
+mac	C4	P11	3	variant		m_mod	not cached: incremental	-	正しい
+mac	C4	P12	1	variant		m_val	not cached: incremental	-	正しい
+mac	C4	P12	2	variant		m_val	not cached: incremental	-	正しい
+mac	C4	P13	2	variant	alt	m_val	not cached: incremental	-	正しい
+mac	C4	P13	3	both	back	m_val	absent	miss	正しい
+mac	C4	P14	5	control	v1-again	m_mod	not cached: incremental	miss	正しい
+mac	C4	P14	6	variant	ambiguous-module	m_mod	not cached: incremental	-	正しい
+mac	C4	P14x	2	control		m_mod	not cached: incremental	miss	正しい
+mac	C4	P14x	3	variant		m_mod	not cached: incremental	-	正しい
+mac	C4	P15	2	control		m_inc	not cached: incremental	miss	正しい
+mac	C4	P15	3	variant		m_inc	not cached: incremental	-	正しい
+mac	C4	P16	2	control		m_cfg	not cached: incremental	miss	正しい
+mac	C4	P16	3	variant		m_cfg	not cached: incremental	-	正しい

@@ -1,0 +1,752 @@
+{
+  "schema": "asc-1969-stage1b-plan/v1",
+  "issue": 1969,
+  "note": "測る前にcommitで固定する。後から緩めない。値の意味はREADME.mdの計画の節。oracleExpectHitとc4Timedはhitproof（予備。反例の値を見ない）の結果で、固定の前に埋める。",
+  "toolchain": {
+    "mac": {
+      "rustBin": "/private/var/tmp/asc-1969-s1b/rust-mac/bin",
+      "sccacheBinDir": "/private/var/tmp/asc-1969-s1b/bin",
+      "expect": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "sccache": "sccache 0.20.1",
+        "sccacheSha256": "d942ec25212a2d98649396a2c20138b7adad223bb5a78a409207092c16c8844b"
+      }
+    },
+    "linux": {
+      "rustBin": "/opt/asc/rust/bin",
+      "sccacheBinDir": "/opt/asc/bin",
+      "expect": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "sccache": "sccache 0.20.1",
+        "sccacheSha256": "95a676b5cc0370237c747e6200d0b671c36d812e1b5dd1fdca171ece9398ac74",
+        "dpkg": "gcc=4:12.2.0-3 git=1:2.39.5-0+deb12u3 libc6-dev=2.36-9+deb12u14 nodejs=18.20.4+dfsg-1~deb12u3"
+      },
+      "dpkgPackages": ["gcc", "git", "libc6-dev", "nodejs"]
+    }
+  },
+  "linkerTriple": "x86_64-unknown-linux-gnu",
+  "defaultLinkerComment": {
+    "linux": "Linker: LLD",
+    "mac": null
+  },
+  "linkers": {
+    "mold-3.0.0": {
+      "asset": "https://github.com/rui314/mold/releases/download/v3.0.0/mold-3.0.0-x86_64-linux.tar.gz",
+      "assetSha256": "6c90d4a474c7c0409dfb575be03a5345878ac14fdba18de8b40fa58c60121189",
+      "bin": "/opt/asc/linkers/mold-3.0.0-x86_64-linux/bin/mold",
+      "binSha256": "ada05c08a5686fdc8cf047f946f6c9b5163b7181ee7c500f7a904bcb750642a3",
+      "comment": "mold 3.0.0",
+      "rustflags": [
+        "-C",
+        "linker-features=-lld",
+        "-C",
+        "link-self-contained=-linker",
+        "-C",
+        "link-arg=-fuse-ld=mold",
+        "-C",
+        "link-arg=-B/opt/asc/linkers/mold-3.0.0-x86_64-linux/bin"
+      ]
+    },
+    "mold-2.42.1": {
+      "asset": "https://github.com/rui314/mold/releases/download/v2.42.1/mold-2.42.1-x86_64-linux.tar.gz",
+      "assetSha256": "6ff270c9bf07d2bec5c98aa324eb7c4daf6a1a4d815c05ff1708049616047855",
+      "bin": "/opt/asc/linkers/mold-2.42.1-x86_64-linux/bin/mold",
+      "binSha256": "4b18553c959a792a91a77ec6448408300bbb04ad54e0d1a013453149583cce69",
+      "comment": "mold 2.42.1",
+      "rustflags": [
+        "-C",
+        "linker-features=-lld",
+        "-C",
+        "link-self-contained=-linker",
+        "-C",
+        "link-arg=-fuse-ld=mold",
+        "-C",
+        "link-arg=-B/opt/asc/linkers/mold-2.42.1-x86_64-linux/bin"
+      ]
+    },
+    "wild-0.11.0": {
+      "asset": "https://github.com/wild-linker/wild/releases/download/0.11.0/wild-linker-0.11.0-x86_64-unknown-linux-gnu.tar.gz",
+      "assetSha256": "25012a78de164686f552b7703b5d0223adab4829c79cd1fb351108221d61c7d8",
+      "bin": "/opt/asc/linkers/wild-linker-0.11.0-x86_64-unknown-linux-gnu/wild",
+      "binSha256": "0d6335808b647d499f3d74993b602e64ff0625206c809bf4913c487eea380cd5",
+      "comment": "Linker: Wild 0.11.0",
+      "rustflags": [
+        "-C",
+        "linker-features=-lld",
+        "-C",
+        "link-self-contained=-linker",
+        "-C",
+        "link-arg=-B/opt/asc/linkers/wild-ld"
+      ]
+    }
+  },
+  "projects": {
+    "hexyl": {
+      "repo": "https://github.com/sharkdp/hexyl",
+      "commit": "6ecc29b9c8c84d08a7e860f7f69c22b113b480ea",
+      "verify": [
+        "test",
+        "--workspace",
+        "--offline",
+        "--locked",
+        "--no-fail-fast"
+      ],
+      "wt": {
+        "libFile": "src/lib.rs",
+        "testFile": "tests/asc_1969_wt.rs",
+        "crate": "hexyl"
+      },
+      "edits": {
+        "E3": {
+          "file": "src/lib.rs",
+          "anchor": "    pub fn print_bytes(&mut self) -> io::Result<()> {\n",
+          "insert": "        std::hint::black_box(1969u32);\n"
+        },
+        "E4": {
+          "file": "src/lib.rs",
+          "append": "\n/// #1969 段1bの公開APIの変更。\npub fn asc_1969_marker() -> u32 {\n    1969\n}\n"
+        },
+        "E5": {
+          "file": "Cargo.lock",
+          "lock": "hexyl-S5.lock"
+        },
+        "FDc": {
+          "file": "src/lib.rs",
+          "anchor": "    pub fn print_bytes(&mut self) -> io::Result<()> {\n",
+          "insert": "        let _asc_1969: u32 = \"x\";\n"
+        },
+        "FDt": {
+          "file": "src/lib.rs",
+          "append": "\n#[cfg(test)]\nmod asc_1969_fd {\n    #[test]\n    fn asc_1969_must_fail() {\n        assert_eq!(std::hint::black_box(1) + 1, 3);\n    }\n}\n"
+        },
+        "FDv": {
+          "file": "src/lib.rs",
+          "replace": [
+            "pub const ASC_1969_WT: u32 = 1;\n",
+            "pub const ASC_1969_WT: u32 = 1001;\n"
+          ]
+        }
+      }
+    },
+    "ripgrep": {
+      "repo": "https://github.com/BurntSushi/ripgrep",
+      "commit": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+      "verify": [
+        "test",
+        "--workspace",
+        "--offline",
+        "--locked",
+        "--no-fail-fast"
+      ],
+      "wt": {
+        "libFile": "crates/pcre2/src/lib.rs",
+        "testFile": "crates/pcre2/tests/asc_1969_wt.rs",
+        "crate": "grep_pcre2"
+      },
+      "edits": {
+        "E3": {
+          "file": "crates/core/main.rs",
+          "anchor": "fn search(args: &HiArgs, mode: SearchMode) -> anyhow::Result<bool> {\n",
+          "insert": "    std::hint::black_box(1969u32);\n"
+        },
+        "E4": {
+          "file": "crates/matcher/src/lib.rs",
+          "append": "\n/// #1969 段1bの公開APIの変更。\npub fn asc_1969_marker() -> u32 {\n    1969\n}\n"
+        },
+        "E5": {
+          "file": "Cargo.lock",
+          "lock": "ripgrep-S5.lock"
+        },
+        "FDc": {
+          "file": "crates/core/main.rs",
+          "anchor": "fn search(args: &HiArgs, mode: SearchMode) -> anyhow::Result<bool> {\n",
+          "insert": "    let _asc_1969: u32 = \"x\";\n"
+        },
+        "FDt": {
+          "file": "crates/matcher/src/lib.rs",
+          "append": "\n#[cfg(test)]\nmod asc_1969_fd {\n    #[test]\n    fn asc_1969_must_fail() {\n        assert_eq!(std::hint::black_box(1) + 1, 3);\n    }\n}\n"
+        },
+        "FDv": {
+          "file": "crates/pcre2/src/lib.rs",
+          "replace": [
+            "pub const ASC_1969_WT: u32 = 1;\n",
+            "pub const ASC_1969_WT: u32 = 1001;\n"
+          ]
+        }
+      }
+    }
+  },
+  "locks": {
+    "hexyl-S5.lock": "9bcdc2a05c1424cd49897d84675e080f31a064eaf408117c35374c5ff60b72ab",
+    "ripgrep-S5.lock": "c3489fbc64ab5d5a416e260e436e50d6e5df7d11e2f8391225b908b5e9a3a922",
+    "note": "hexyl：libc 0.2.161→0.2.162、ripgrep：memchr 2.8.3→2.8.2（段1と同じ変更）"
+  },
+  "referenceStates": [
+    {
+      "name": "s0",
+      "edits": []
+    },
+    {
+      "name": "s3",
+      "edits": ["E3"]
+    },
+    {
+      "name": "s4",
+      "edits": ["E3", "E4"]
+    },
+    {
+      "name": "s5",
+      "edits": ["E3", "E4", "E5"]
+    },
+    {
+      "name": "sF",
+      "edits": [],
+      "wtFail": true,
+      "expectFailed": ["asc_1969_wt"]
+    }
+  ],
+  "prepAttempts": 3,
+  "scenes": [
+    {
+      "name": "S1-cold"
+    },
+    {
+      "name": "S2-nochange"
+    },
+    {
+      "name": "S3-fn-body",
+      "edit": "E3",
+      "state": "s3"
+    },
+    {
+      "name": "S4-public-api",
+      "edit": "E4",
+      "state": "s4"
+    },
+    {
+      "name": "S5-dependency",
+      "edit": "E5",
+      "state": "s5"
+    },
+    {
+      "name": "S6-new-worktree",
+      "newWorktrees": 1,
+      "firstWorktree": 2
+    },
+    {
+      "name": "S7-parallel-2",
+      "newWorktrees": 2,
+      "firstWorktree": 3,
+      "mustFailLast": true
+    },
+    {
+      "name": "S8-parallel-4",
+      "newWorktrees": 4,
+      "firstWorktree": 5,
+      "mustFailLast": true
+    },
+    {
+      "name": "S9-long-lived-cache",
+      "longLived": true,
+      "baselineScene": "S6-new-worktree"
+    }
+  ],
+  "sceneGroups": {
+    "cold": ["S1-cold"],
+    "nochange": ["S2-nochange"],
+    "edit": ["S3-fn-body", "S4-public-api"],
+    "dependency": ["S5-dependency"],
+    "new-worktree": [
+      "S6-new-worktree",
+      "S7-parallel-2",
+      "S8-parallel-4",
+      "S9-long-lived-cache"
+    ]
+  },
+  "sessionWeights": {
+    "S2-nochange": 2,
+    "S3-fn-body": 5,
+    "S4-public-api": 5,
+    "S5-dependency": 0.2,
+    "S6-new-worktree": 1
+  },
+  "conditions": {
+    "A": {
+      "label": "現行stable、worktreeごとのtarget、既定のdev profile（memberはincremental）、既定のlinker（Linuxはrust-lld）",
+      "scenes": {
+        "linux": [
+          "S1-cold",
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree",
+          "S7-parallel-2",
+          "S8-parallel-4"
+        ],
+        "mac": [
+          "S1-cold",
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree",
+          "S7-parallel-2"
+        ]
+      }
+    },
+    "Bp": {
+      "label": "B'：dev profileのdebugをline-tables-onlyに（--config。projectのCargo.tomlに書くのと同じ）",
+      "cargoArgs": ["--config", "profile.dev.debug=\"line-tables-only\""],
+      "scenes": {
+        "linux": [
+          "S1-cold",
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree"
+        ],
+        "mac": [
+          "S1-cold",
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree"
+        ]
+      }
+    },
+    "C1": {
+      "label": "sccache（共有cache）＋CARGO_INCREMENTAL=0（段1と同じ。段1との比較のためLinuxだけ）",
+      "sccache": true,
+      "env": {
+        "CARGO_INCREMENTAL": "0"
+      },
+      "scenes": {
+        "linux": [
+          "S1-cold",
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree",
+          "S7-parallel-2",
+          "S8-parallel-4",
+          "S9-long-lived-cache"
+        ],
+        "mac": []
+      }
+    },
+    "C2": {
+      "label": "sccache、incrementalは既定のまま（memberはincrementalでcacheされず、依存だけcacheされる）",
+      "sccache": true,
+      "scenes": {
+        "linux": [
+          "S1-cold",
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree",
+          "S7-parallel-2",
+          "S8-parallel-4",
+          "S9-long-lived-cache"
+        ],
+        "mac": [
+          "S1-cold",
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree",
+          "S7-parallel-2",
+          "S9-long-lived-cache"
+        ]
+      }
+    },
+    "C3": {
+      "label": "C1＋SCCACHE_BASEDIRS（段1と同じ）",
+      "sccache": true,
+      "basedirs": true,
+      "env": {
+        "CARGO_INCREMENTAL": "0"
+      },
+      "scenes": {
+        "linux": [
+          "S1-cold",
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree",
+          "S7-parallel-2",
+          "S8-parallel-4",
+          "S9-long-lived-cache"
+        ],
+        "mac": [
+          "S1-cold",
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree",
+          "S7-parallel-2",
+          "S9-long-lived-cache"
+        ]
+      }
+    },
+    "C4": {
+      "label": "C2＋SCCACHE_BASEDIRS＋SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS=CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH",
+      "sccache": true,
+      "basedirs": true,
+      "verbatimEnvDeps": "CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH",
+      "timedIf": "hitproof-differs",
+      "scenes": {
+        "linux": [
+          "S1-cold",
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree",
+          "S7-parallel-2",
+          "S8-parallel-4",
+          "S9-long-lived-cache"
+        ],
+        "mac": [
+          "S1-cold",
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree",
+          "S7-parallel-2",
+          "S9-long-lived-cache"
+        ]
+      }
+    },
+    "Dm3": {
+      "label": "D：mold 3.0.0（Linuxだけ）",
+      "linker": "mold-3.0.0",
+      "scenes": {
+        "linux": ["S1-cold", "S3-fn-body", "S4-public-api", "S5-dependency"],
+        "mac": []
+      }
+    },
+    "Dm2": {
+      "label": "D：mold 2.42.1（C++の版、Linuxだけ）",
+      "linker": "mold-2.42.1",
+      "scenes": {
+        "linux": ["S1-cold", "S3-fn-body", "S4-public-api", "S5-dependency"],
+        "mac": []
+      }
+    },
+    "Dw": {
+      "label": "D：wild 0.11.0（Linuxだけ）",
+      "linker": "wild-0.11.0",
+      "scenes": {
+        "linux": ["S1-cold", "S3-fn-body", "S4-public-api", "S5-dependency"],
+        "mac": []
+      }
+    }
+  },
+  "c4Timed": true,
+  "oracleConds": ["A", "C1", "C2", "C3", "C4"],
+  "oracleExpectHit": {
+    "linux": {
+      "C1": {
+        "R1#2": true,
+        "R2#2": true,
+        "R3#2": true,
+        "R4#2": true,
+        "R5#2": false,
+        "R6#2": true,
+        "P1#2": false,
+        "P2#2": false,
+        "P3#2": false,
+        "P5#3": true,
+        "P6#2": false,
+        "P7#2": false,
+        "P8#2": false,
+        "P9#2": false,
+        "P10#2": false,
+        "P11#2": false,
+        "P13#3": false,
+        "P14#5": true,
+        "P14x#2": false,
+        "P15#2": false,
+        "P16#2": false
+      },
+      "C2": {
+        "R1#2": true,
+        "R2#2": true,
+        "R3#2": true,
+        "R4#2": true,
+        "R5#2": false,
+        "R6#2": true,
+        "P1#2": false,
+        "P2#2": false,
+        "P3#2": false,
+        "P5#3": false,
+        "P6#2": false,
+        "P7#2": false,
+        "P8#2": false,
+        "P9#2": false,
+        "P10#2": false,
+        "P11#2": false,
+        "P13#3": false,
+        "P14#5": false,
+        "P14x#2": false,
+        "P15#2": false,
+        "P16#2": false
+      },
+      "C3": {
+        "R1#2": true,
+        "R2#2": true,
+        "R3#2": true,
+        "R4#2": true,
+        "R5#2": true,
+        "R6#2": true,
+        "P1#2": true,
+        "P2#2": true,
+        "P3#2": true,
+        "P5#3": true,
+        "P6#2": true,
+        "P7#2": true,
+        "P8#2": false,
+        "P9#2": false,
+        "P10#2": true,
+        "P11#2": true,
+        "P13#3": false,
+        "P14#5": true,
+        "P14x#2": true,
+        "P15#2": true,
+        "P16#2": true
+      },
+      "C4": {
+        "R1#2": true,
+        "R2#2": true,
+        "R3#2": true,
+        "R4#2": true,
+        "R5#2": true,
+        "R6#2": true,
+        "P1#2": false,
+        "P2#2": false,
+        "P3#2": false,
+        "P5#3": false,
+        "P6#2": false,
+        "P7#2": false,
+        "P8#2": false,
+        "P9#2": false,
+        "P10#2": false,
+        "P11#2": false,
+        "P13#3": false,
+        "P14#5": false,
+        "P14x#2": false,
+        "P15#2": false,
+        "P16#2": false
+      }
+    },
+    "mac": {
+      "C3": {
+        "R1#2": true,
+        "R2#2": true,
+        "R3#2": true,
+        "R4#2": true,
+        "R5#2": true,
+        "R6#2": true,
+        "P1#2": true,
+        "P2#2": true,
+        "P3#2": true,
+        "P5#3": true,
+        "P6#2": true,
+        "P7#2": true,
+        "P8#2": false,
+        "P9#2": false,
+        "P10#2": true,
+        "P11#2": true,
+        "P13#3": false,
+        "P14#5": true,
+        "P14x#2": true,
+        "P15#2": true,
+        "P16#2": true
+      },
+      "C1": {
+        "R1#2": true,
+        "R2#2": true,
+        "R3#2": true,
+        "R4#2": true,
+        "R5#2": false,
+        "R6#2": true,
+        "P1#2": false,
+        "P2#2": false,
+        "P3#2": false,
+        "P5#3": true,
+        "P6#2": false,
+        "P7#2": false,
+        "P8#2": false,
+        "P9#2": false,
+        "P10#2": false,
+        "P11#2": false,
+        "P13#3": false,
+        "P14#5": true,
+        "P14x#2": false,
+        "P15#2": false,
+        "P16#2": false
+      },
+      "C2": {
+        "R1#2": true,
+        "R2#2": true,
+        "R3#2": true,
+        "R4#2": true,
+        "R5#2": false,
+        "R6#2": true,
+        "P1#2": false,
+        "P2#2": false,
+        "P3#2": false,
+        "P5#3": false,
+        "P6#2": false,
+        "P7#2": false,
+        "P8#2": false,
+        "P9#2": false,
+        "P10#2": false,
+        "P11#2": false,
+        "P13#3": false,
+        "P14#5": false,
+        "P14x#2": false,
+        "P15#2": false,
+        "P16#2": false
+      },
+      "C4": {
+        "R1#2": true,
+        "R2#2": true,
+        "R3#2": true,
+        "R4#2": true,
+        "R5#2": true,
+        "R6#2": true,
+        "P1#2": false,
+        "P2#2": false,
+        "P3#2": false,
+        "P5#3": false,
+        "P6#2": false,
+        "P7#2": false,
+        "P8#2": false,
+        "P9#2": false,
+        "P10#2": false,
+        "P11#2": false,
+        "P13#3": false,
+        "P14#5": false,
+        "P14x#2": false,
+        "P15#2": false,
+        "P16#2": false
+      }
+    }
+  },
+  "sccache": {
+    "cacheSize": "20G",
+    "port": {
+      "mac": 4393,
+      "linux": 4393
+    }
+  },
+  "failureDetection": [
+    {
+      "name": "FD1-compile-error",
+      "edit": "FDc",
+      "where": "w1",
+      "expectText": "error[E0308]"
+    },
+    {
+      "name": "FD2-test-failure",
+      "edit": "FDt",
+      "where": "w1",
+      "expectText": "asc_1969_must_fail ... FAILED"
+    },
+    {
+      "name": "FD3-test-failure-other-worktree",
+      "edit": "FDt",
+      "where": "w2",
+      "other": "w1",
+      "expectText": "asc_1969_must_fail ... FAILED"
+    },
+    {
+      "name": "FD4-cached-lib-value",
+      "edit": "FDv",
+      "where": "w1",
+      "expectText": "asc_1969_wt ... FAILED"
+    }
+  ],
+  "failureDetectionReps": [1, 10],
+  "repetitions": 10,
+  "orderSeed": 19691203,
+  "load": {
+    "mac": {
+      "sampleSec": 2,
+      "gateWindowSec": 3,
+      "gate": {
+        "ext": 1.5
+      },
+      "run": {
+        "ext": 1.5
+      },
+      "inducedComm": [
+        "syspolicyd",
+        "amfid",
+        "XprotectService",
+        "trustd",
+        "taskgated",
+        "fseventsd",
+        "mds",
+        "mdworker",
+        "logd",
+        "kernel_task"
+      ]
+    },
+    "linux": {
+      "sampleSec": 2,
+      "gateWindowSec": 3,
+      "gate": {
+        "ext": 0.5,
+        "hostExt": 2.0
+      },
+      "run": {
+        "ext": 0.5,
+        "hostExt": 2.0
+      }
+    }
+  },
+  "budget": {
+    "secondsPerEnvironment": 28800,
+    "diskGB": 100,
+    "minFreeGB": 8
+  },
+  "bootstrap": {
+    "B": 10000,
+    "seed": 1969,
+    "level": 0.95
+  },
+  "decision": {
+    "minValid": 8,
+    "improveCiHiMax": 0.7,
+    "regressRatioMin": 1.1,
+    "frequentScenes": ["S2-nochange", "S3-fn-body", "S4-public-api"],
+    "maxWeightedRatio": 1,
+    "minUnits": 2,
+    "flakeMinExcess": 3,
+    "flakeAlpha": 0.05,
+    "diskIncreaseLimit": 0.5,
+    "maxExclusionDiff": 0.3,
+    "weightedRegressLoMin": 1
+  },
+  "artifacts": {
+    "rust-1.100.1-x86_64-apple-darwin.tar.xz": "fcc73fde72f0b89120cf4a163cd0632da8c1b244a962af74c37ae7c330180de4",
+    "rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "cf0d1dc00dbccc0bc63ec0bdb3da8bafe3e969cb3fbfa36dc5e6205467a50fea",
+    "channel-rust-1.100.1.toml": "5b7037aed7436905b9c8ebc5af92554df9e045408a294a8f08f216ff7687d273",
+    "sccache-v0.20.1-x86_64-apple-darwin.tar.gz": "9e828824e52e12bd9c164859e893f0fb344cb3811faf7ea708f3c718d108c100",
+    "sccache-v0.20.1-x86_64-unknown-linux-musl.tar.gz": "c9f6c5a3ae84d9da0956b28c357a365827bda33f3383647fc0b67484c74a5ea9",
+    "debian:bookworm-slim": "sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"
+  }
+}

@@ -1,0 +1,5 @@
+{"env":"mac","cond":"REF","run":"1796295966785-40419","at":"2026-12-03T11:11:30.860Z","error":null,"steps":74,"falsePass":0,"rejected":false}
+{"env":"mac","cond":"A","run":"1796296290860-40419","at":"2026-12-03T11:16:15.091Z","error":null,"steps":74,"falsePass":0,"rejected":false}
+{"env":"mac","cond":"C2","run":"1796296575091-40419","at":"2026-12-03T11:21:45.340Z","error":null,"steps":74,"falsePass":2,"rejected":true}
+{"env":"mac","cond":"C3","run":"1796296905341-40419","at":"2026-12-03T11:27:11.161Z","error":null,"steps":74,"falsePass":36,"rejected":true}
+{"env":"mac","cond":"C4","run":"1796297231162-40419","at":"2026-12-03T11:32:38.779Z","error":null,"steps":74,"falsePass":2,"rejected":true}

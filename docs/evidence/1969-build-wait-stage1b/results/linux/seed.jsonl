@@ -1,0 +1,8 @@
+{"env":"linux","project":"hexyl","cond":"C2","rep":1,"code":0,"sec":14.881967344,"at":"2026-12-03T06:03:44.102Z"}
+{"env":"linux","project":"hexyl","cond":"C3","rep":1,"code":0,"sec":13.636695703,"at":"2026-12-03T06:13:36.195Z"}
+{"env":"linux","project":"hexyl","cond":"C4","rep":1,"code":0,"sec":12.650834583,"at":"2026-12-03T06:19:38.742Z"}
+{"env":"linux","project":"hexyl","cond":"C1","rep":1,"code":0,"sec":12.050789299,"at":"2026-12-03T06:22:28.744Z"}
+{"env":"linux","project":"ripgrep","cond":"C1","rep":1,"code":0,"sec":41.773279547,"at":"2026-12-03T06:34:31.637Z"}
+{"env":"linux","project":"ripgrep","cond":"C3","rep":1,"code":0,"sec":29.45704887,"at":"2026-12-03T06:47:56.315Z"}
+{"env":"linux","project":"ripgrep","cond":"C2","rep":1,"code":0,"sec":52.124815467,"at":"2026-12-03T06:57:57.790Z"}
+{"env":"linux","project":"ripgrep","cond":"C4","rep":1,"code":0,"sec":46.49472745,"at":"2026-12-03T07:15:53.761Z"}

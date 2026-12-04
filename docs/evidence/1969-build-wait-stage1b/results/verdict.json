@@ -1,0 +1,2350 @@
+{
+  "A": {
+    "falsePass": [],
+    "correctnessMissing": [],
+    "persistentMismatch": []
+  },
+  "Bp": {
+    "decision": "未判定（測定不能の場面が判定を左右する）",
+    "limits": [],
+    "falsePass": [],
+    "correctnessMissing": [],
+    "persistentMismatch": [],
+    "flakeIncrease": [],
+    "pathLeaks": [],
+    "meetingUnits": [],
+    "frequentRegressed": [],
+    "weighted": {
+      "linux/hexyl": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": [
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree"
+        ],
+        "ratio": null,
+        "lo": null
+      },
+      "linux/ripgrep": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": [
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree"
+        ],
+        "ratio": null,
+        "lo": null
+      },
+      "mac/hexyl": {
+        "a": 61.21271692689999,
+        "c": 59.855892575599995,
+        "unmeasurable": [],
+        "ratio": 0.9778342733435552,
+        "lo": 0.9401785344227447
+      },
+      "mac/ripgrep": {
+        "a": 250.2513821085,
+        "c": 239.9960790464,
+        "unmeasurable": [],
+        "ratio": 0.9590199943125443,
+        "lo": 0.9386531714120252
+      }
+    },
+    "scenes": [
+      {
+        "key": "linux/hexyl/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S2-nochange",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/hexyl/S6-new-worktree",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S2-nochange",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S6-new-worktree",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S1-cold",
+        "status": "どちらでもない",
+        "ratio": 0.9634989886125985,
+        "ci": [0.949900465117674, 0.9951460107210137],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S2-nochange",
+        "status": "どちらでもない",
+        "ratio": 0.9627195131243219,
+        "ci": [0.8637615600820097, 1.0880873538689648],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S3-fn-body",
+        "status": "どちらでもない",
+        "ratio": 1.0030961143181112,
+        "ci": [0.9770208656714078, 1.0268205925299758],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S4-public-api",
+        "status": "どちらでもない",
+        "ratio": 0.9810861105408366,
+        "ci": [0.875996170321349, 1.1182171144796957],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/hexyl/S5-dependency",
+        "status": "どちらでもない",
+        "ratio": 0.942486813430696,
+        "ci": [0.9244083555484269, 0.9875213832884383],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/hexyl/S6-new-worktree",
+        "status": "どちらでもない",
+        "ratio": 0.9490346941287002,
+        "ci": [0.9303598246584442, 0.9617803741343529],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S1-cold",
+        "status": "どちらでもない",
+        "ratio": 0.9420033627218904,
+        "ci": [0.9253767854527652, 0.9624346250389096],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S2-nochange",
+        "status": "どちらでもない",
+        "ratio": 0.9682463272366674,
+        "ci": [0.9156348273252573, 0.988575257848807],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S3-fn-body",
+        "status": "どちらでもない",
+        "ratio": 0.9636107473528357,
+        "ci": [0.9359535798374208, 0.9828425839264278],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S4-public-api",
+        "status": "どちらでもない",
+        "ratio": 0.9710850550387377,
+        "ci": [0.9264570997727833, 0.9887324030048528],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S5-dependency",
+        "status": "どちらでもない",
+        "ratio": 0.9393262639604195,
+        "ci": [0.9167345528810309, 0.9716856275200155],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S6-new-worktree",
+        "status": "どちらでもない",
+        "ratio": 0.9276635102449128,
+        "ci": [0.9119661187168567, 0.9500973785980316],
+        "reason": null,
+        "exclusionDiff": 0
+      }
+    ]
+  },
+  "C1": {
+    "decision": "不採用（誤合格）",
+    "limits": [],
+    "falsePass": [
+      "linux:oracle:R2#3（文書化された制約：proc-macroの追跡されない環境変数）",
+      "linux:oracle:R3#3（文書化された制約：proc-macroの追跡されないfile）"
+    ],
+    "correctnessMissing": [],
+    "persistentMismatch": [],
+    "flakeIncrease": [],
+    "pathLeaks": [],
+    "meetingUnits": [],
+    "frequentRegressed": [],
+    "weighted": {
+      "linux/hexyl": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": [
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree"
+        ],
+        "ratio": null,
+        "lo": null
+      },
+      "linux/ripgrep": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": [
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree"
+        ],
+        "ratio": null,
+        "lo": null
+      }
+    },
+    "scenes": [
+      {
+        "key": "linux/hexyl/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/hexyl/S2-nochange",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/hexyl/S6-new-worktree",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S7-parallel-2",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S8-parallel-4",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S9-long-lived-cache",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S2-nochange",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.16666666666666666
+      },
+      {
+        "key": "linux/ripgrep/S6-new-worktree",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.3333333333333333
+      },
+      {
+        "key": "linux/ripgrep/S7-parallel-2",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.16666666666666666
+      },
+      {
+        "key": "linux/ripgrep/S8-parallel-4",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.3333333333333333
+      },
+      {
+        "key": "linux/ripgrep/S9-long-lived-cache",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.16666666666666666
+      }
+    ]
+  },
+  "C2": {
+    "decision": "不採用（誤合格）",
+    "limits": [],
+    "falsePass": [
+      "linux:oracle:R2#3（文書化された制約：proc-macroの追跡されない環境変数）",
+      "linux:oracle:R3#3（文書化された制約：proc-macroの追跡されないfile）",
+      "mac:oracle:R2#3（文書化された制約：proc-macroの追跡されない環境変数）",
+      "mac:oracle:R3#3（文書化された制約：proc-macroの追跡されないfile）"
+    ],
+    "correctnessMissing": [],
+    "persistentMismatch": [],
+    "flakeIncrease": [],
+    "pathLeaks": [],
+    "meetingUnits": ["hexyl/new-worktree"],
+    "frequentRegressed": [],
+    "weighted": {
+      "linux/hexyl": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": [
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree"
+        ],
+        "ratio": null,
+        "lo": null
+      },
+      "linux/ripgrep": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": [
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree"
+        ],
+        "ratio": null,
+        "lo": null
+      },
+      "mac/hexyl": {
+        "a": 61.21271692689999,
+        "c": 56.473469637700006,
+        "unmeasurable": [],
+        "ratio": 0.9225774066709116,
+        "lo": 0.879695690459192
+      },
+      "mac/ripgrep": {
+        "a": 250.2513821085,
+        "c": 244.0354977183,
+        "unmeasurable": [],
+        "ratio": 0.9751614383192297,
+        "lo": 0.9526985006407965
+      }
+    },
+    "scenes": [
+      {
+        "key": "linux/hexyl/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S2-nochange",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/hexyl/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S6-new-worktree",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/hexyl/S7-parallel-2",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/hexyl/S8-parallel-4",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S9-long-lived-cache",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S2-nochange",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/ripgrep/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S6-new-worktree",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S7-parallel-2",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S8-parallel-4",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/ripgrep/S9-long-lived-cache",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "mac/hexyl/S1-cold",
+        "status": "悪化",
+        "ratio": 1.1357426890652986,
+        "ci": [1.1192529076541369, 1.1663581325634],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S2-nochange",
+        "status": "どちらでもない",
+        "ratio": 1.0957799174961476,
+        "ci": [0.954633196097115, 1.1787726147314228],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S3-fn-body",
+        "status": "どちらでもない",
+        "ratio": 1.0507796200976627,
+        "ci": [0.9901972735120792, 1.0834778796667355],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/hexyl/S4-public-api",
+        "status": "どちらでもない",
+        "ratio": 0.9747854788109098,
+        "ci": [0.8714031385231383, 1.058987253607836],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/hexyl/S5-dependency",
+        "status": "どちらでもない",
+        "ratio": 1.0902846634060008,
+        "ci": [1.0628628708209817, 1.1128884415930038],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/hexyl/S6-new-worktree",
+        "status": "改善",
+        "ratio": 0.6697403479651132,
+        "ci": [0.6438488730797725, 0.6798994624128573],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/hexyl/S7-parallel-2",
+        "status": "改善",
+        "ratio": 0.6311938448509489,
+        "ci": [0.6058534209142818, 0.6713418702736622],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S9-long-lived-cache",
+        "status": "どちらでもない",
+        "ratio": 0.7019022168779062,
+        "ci": [0.6712981395596509, 0.7369968153284524],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S1-cold",
+        "status": "どちらでもない",
+        "ratio": 1.0517338423437113,
+        "ci": [1.0412171457709714, 1.0720479852944804],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/ripgrep/S2-nochange",
+        "status": "どちらでもない",
+        "ratio": 0.991963401899878,
+        "ci": [0.9405954977003984, 1.0120107372300207],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/ripgrep/S3-fn-body",
+        "status": "どちらでもない",
+        "ratio": 0.994972783884144,
+        "ci": [0.9599375639277389, 1.019003987387034],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/ripgrep/S4-public-api",
+        "status": "どちらでもない",
+        "ratio": 1.0074239486975856,
+        "ci": [0.9603056776718656, 1.0256771335973562],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/ripgrep/S5-dependency",
+        "status": "どちらでもない",
+        "ratio": 1.0345578192695288,
+        "ci": [1.0114980960552598, 1.061096615088071],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S6-new-worktree",
+        "status": "どちらでもない",
+        "ratio": 0.8662950446375016,
+        "ci": [0.8504648655655284, 0.8883451564780201],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S7-parallel-2",
+        "status": "どちらでもない",
+        "ratio": 0.8562309065708388,
+        "ci": [0.8330634367066448, 0.8771073370053927],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S9-long-lived-cache",
+        "status": "どちらでもない",
+        "ratio": 0.867622867810433,
+        "ci": [0.8471947169247656, 0.8901550280490677],
+        "reason": null,
+        "exclusionDiff": 0
+      }
+    ]
+  },
+  "C3": {
+    "decision": "不採用（誤合格）",
+    "limits": [],
+    "falsePass": [
+      "linux:oracle:R1#2",
+      "linux:oracle:R2#2（文書化された制約：proc-macroの追跡されない環境変数）",
+      "linux:oracle:R2#3（文書化された制約：proc-macroの追跡されない環境変数）",
+      "linux:oracle:R3#2（文書化された制約：proc-macroの追跡されないfile）",
+      "linux:oracle:R3#3（文書化された制約：proc-macroの追跡されないfile）",
+      "linux:oracle:R4#2",
+      "linux:oracle:R4#3",
+      "linux:oracle:R5#2",
+      "linux:oracle:R5#3",
+      "linux:oracle:R6#2",
+      "linux:oracle:R6#3",
+      "linux:oracle:P1#2",
+      "linux:oracle:P1#3",
+      "linux:oracle:P2#2",
+      "linux:oracle:P3#2",
+      "linux:oracle:P4a#2:a-8",
+      "linux:oracle:P4a#3:a-9",
+      "linux:oracle:P6#2",
+      "linux:oracle:P6#4",
+      "linux:oracle:P7#2",
+      "linux:oracle:P7#4",
+      "linux:oracle:P8#2（文書化された制約：proc-macroの追跡されない環境変数）",
+      "linux:oracle:P8#3（文書化された制約：proc-macroの追跡されない環境変数）",
+      "linux:oracle:P9#2（文書化された制約：proc-macroの追跡されないfile）",
+      "linux:oracle:P9#3（文書化された制約：proc-macroの追跡されないfile）",
+      "linux:oracle:P10#2（文書化された制約：basedirsと絶対pathの埋込み）",
+      "linux:oracle:P11#2",
+      "linux:oracle:P11#3",
+      "linux:oracle:P14#3:v1（文書化された制約：dep-infoに無い新しいfile）",
+      "linux:oracle:P14#4:v2（文書化された制約：dep-infoに無い新しいfile）",
+      "linux:oracle:P14x#2（文書化された制約：dep-infoに無い新しいfile）",
+      "linux:oracle:P15#2",
+      "linux:oracle:P15#3",
+      "linux:oracle:P16#2",
+      "linux:oracle:P16#3",
+      "mac:oracle:R1#2",
+      "mac:oracle:R2#2（文書化された制約：proc-macroの追跡されない環境変数）",
+      "mac:oracle:R2#3（文書化された制約：proc-macroの追跡されない環境変数）",
+      "mac:oracle:R3#2（文書化された制約：proc-macroの追跡されないfile）",
+      "mac:oracle:R3#3（文書化された制約：proc-macroの追跡されないfile）",
+      "mac:oracle:R4#2",
+      "mac:oracle:R4#3",
+      "mac:oracle:R5#2",
+      "mac:oracle:R5#3",
+      "mac:oracle:R6#2",
+      "mac:oracle:R6#3",
+      "mac:oracle:P1#2",
+      "mac:oracle:P1#3",
+      "mac:oracle:P2#2",
+      "mac:oracle:P3#2",
+      "mac:oracle:P4a#2:a-8",
+      "mac:oracle:P4a#3:a-9",
+      "mac:oracle:P6#2",
+      "mac:oracle:P6#4",
+      "mac:oracle:P7#2",
+      "mac:oracle:P7#4",
+      "mac:oracle:P8#2（文書化された制約：proc-macroの追跡されない環境変数）",
+      "mac:oracle:P8#3（文書化された制約：proc-macroの追跡されない環境変数）",
+      "mac:oracle:P9#2（文書化された制約：proc-macroの追跡されないfile）",
+      "mac:oracle:P9#3（文書化された制約：proc-macroの追跡されないfile）",
+      "mac:oracle:P10#2（文書化された制約：basedirsと絶対pathの埋込み）",
+      "mac:oracle:P11#2",
+      "mac:oracle:P11#3",
+      "mac:oracle:P12#2",
+      "mac:oracle:P14#3:v1（文書化された制約：dep-infoに無い新しいfile）",
+      "mac:oracle:P14#4:v2（文書化された制約：dep-infoに無い新しいfile）",
+      "mac:oracle:P14x#2（文書化された制約：dep-infoに無い新しいfile）",
+      "mac:oracle:P15#2",
+      "mac:oracle:P15#3",
+      "mac:oracle:P16#2",
+      "mac:oracle:P16#3"
+    ],
+    "correctnessMissing": [],
+    "persistentMismatch": [],
+    "flakeIncrease": [],
+    "pathLeaks": [
+      "mac:ripgrep:S6-new-worktree:r1:w2",
+      "mac:ripgrep:S7-parallel-2:r1:w3",
+      "mac:ripgrep:S7-parallel-2:r1:w4",
+      "mac:ripgrep:S9-long-lived-cache:r1:w9",
+      "mac:ripgrep:S6-new-worktree:r2:w2",
+      "mac:ripgrep:S7-parallel-2:r2:w3",
+      "mac:ripgrep:S7-parallel-2:r2:w4",
+      "mac:ripgrep:S9-long-lived-cache:r2:w9",
+      "mac:ripgrep:S6-new-worktree:r3:w2",
+      "mac:ripgrep:S7-parallel-2:r3:w3",
+      "mac:ripgrep:S7-parallel-2:r3:w4",
+      "mac:ripgrep:S9-long-lived-cache:r3:w9",
+      "mac:ripgrep:S6-new-worktree:r4:w2",
+      "mac:ripgrep:S7-parallel-2:r4:w3",
+      "mac:ripgrep:S7-parallel-2:r4:w4",
+      "mac:ripgrep:S9-long-lived-cache:r4:w9",
+      "mac:ripgrep:S6-new-worktree:r5:w2",
+      "mac:ripgrep:S7-parallel-2:r5:w3",
+      "mac:ripgrep:S7-parallel-2:r5:w4",
+      "mac:ripgrep:S9-long-lived-cache:r5:w9",
+      "mac:ripgrep:S6-new-worktree:r6:w2",
+      "mac:ripgrep:S7-parallel-2:r6:w3",
+      "mac:ripgrep:S7-parallel-2:r6:w4",
+      "mac:ripgrep:S9-long-lived-cache:r6:w9",
+      "mac:ripgrep:S6-new-worktree:r7:w2",
+      "mac:ripgrep:S7-parallel-2:r7:w3",
+      "mac:ripgrep:S7-parallel-2:r7:w4",
+      "mac:ripgrep:S9-long-lived-cache:r7:w9",
+      "mac:ripgrep:S6-new-worktree:r8:w2",
+      "mac:ripgrep:S7-parallel-2:r8:w3",
+      "mac:ripgrep:S7-parallel-2:r8:w4",
+      "mac:ripgrep:S9-long-lived-cache:r8:w9",
+      "mac:ripgrep:S6-new-worktree:r9:w2",
+      "mac:ripgrep:S7-parallel-2:r9:w3",
+      "mac:ripgrep:S7-parallel-2:r9:w4",
+      "mac:ripgrep:S9-long-lived-cache:r9:w9",
+      "mac:ripgrep:S6-new-worktree:r10:w2",
+      "mac:ripgrep:S7-parallel-2:r10:w3",
+      "mac:ripgrep:S7-parallel-2:r10:w4",
+      "mac:ripgrep:S9-long-lived-cache:r10:w9"
+    ],
+    "meetingUnits": ["hexyl/new-worktree"],
+    "frequentRegressed": [
+      "mac/ripgrep/S3-fn-body",
+      "mac/ripgrep/S4-public-api"
+    ],
+    "weighted": {
+      "linux/hexyl": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": [
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree"
+        ],
+        "ratio": null,
+        "lo": null
+      },
+      "linux/ripgrep": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": [
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree"
+        ],
+        "ratio": null,
+        "lo": null
+      },
+      "mac/hexyl": {
+        "a": 61.21271692689999,
+        "c": 56.03693961650001,
+        "unmeasurable": [],
+        "ratio": 0.9154460450337324,
+        "lo": 0.8706048381455361
+      },
+      "mac/ripgrep": {
+        "a": 250.2513821085,
+        "c": 264.1284543753,
+        "unmeasurable": [],
+        "ratio": 1.0554525299715765,
+        "lo": 1.032004274572901
+      }
+    },
+    "scenes": [
+      {
+        "key": "linux/hexyl/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S2-nochange",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/hexyl/S6-new-worktree",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/hexyl/S7-parallel-2",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S8-parallel-4",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S9-long-lived-cache",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S2-nochange",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.3333333333333333
+      },
+      {
+        "key": "linux/ripgrep/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.16666666666666666
+      },
+      {
+        "key": "linux/ripgrep/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.16666666666666666
+      },
+      {
+        "key": "linux/ripgrep/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.16666666666666666
+      },
+      {
+        "key": "linux/ripgrep/S6-new-worktree",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.16666666666666666
+      },
+      {
+        "key": "linux/ripgrep/S7-parallel-2",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.16666666666666666
+      },
+      {
+        "key": "linux/ripgrep/S8-parallel-4",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S9-long-lived-cache",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S1-cold",
+        "status": "悪化",
+        "ratio": 1.1146917934124083,
+        "ci": [1.0946439435390054, 1.1319953806865473],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S2-nochange",
+        "status": "どちらでもない",
+        "ratio": 0.9972365964797951,
+        "ci": [0.9282019495550818, 1.13750170862572],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S3-fn-body",
+        "status": "どちらでもない",
+        "ratio": 1.0259998310069742,
+        "ci": [0.9742405366850916, 1.0437681835014427],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/hexyl/S4-public-api",
+        "status": "どちらでもない",
+        "ratio": 1.0193263098196408,
+        "ci": [0.9011025841423626, 1.100351240754335],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/hexyl/S5-dependency",
+        "status": "どちらでもない",
+        "ratio": 1.030975793405706,
+        "ci": [1.0073891479821198, 1.0532652594448786],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S6-new-worktree",
+        "status": "改善",
+        "ratio": 0.6356251525773178,
+        "ci": [0.6117754249032556, 0.6540014766086241],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S7-parallel-2",
+        "status": "改善",
+        "ratio": 0.586450619724395,
+        "ci": [0.5665641415320104, 0.6095180093513008],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S9-long-lived-cache",
+        "status": "改善",
+        "ratio": 0.6545797501754699,
+        "ci": [0.6181599903906079, 0.6927060744785912],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S1-cold",
+        "status": "どちらでもない",
+        "ratio": 0.9822451329250191,
+        "ci": [0.9703403743873004, 1.0000271270762835],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S2-nochange",
+        "status": "どちらでもない",
+        "ratio": 0.99119797818443,
+        "ci": [0.9392069768006145, 1.0111325181782096],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S3-fn-body",
+        "status": "悪化",
+        "ratio": 1.1902575934304676,
+        "ci": [1.1571842364226124, 1.2082057722697446],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S4-public-api",
+        "status": "悪化",
+        "ratio": 1.1440341081136132,
+        "ci": [1.0914329767222424, 1.1790307412895498],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S5-dependency",
+        "status": "どちらでもない",
+        "ratio": 0.9279671917321859,
+        "ci": [0.9073845251422559, 0.9429443405718395],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S6-new-worktree",
+        "status": "どちらでもない",
+        "ratio": 0.741810615530844,
+        "ci": [0.718476917809822, 0.7596040893998574],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S7-parallel-2",
+        "status": "どちらでもない",
+        "ratio": 0.7074920603593774,
+        "ci": [0.6881120071027851, 0.7220268920403128],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S9-long-lived-cache",
+        "status": "どちらでもない",
+        "ratio": 0.7403959534337776,
+        "ci": [0.7225918185963291, 0.7647752339477082],
+        "reason": null,
+        "exclusionDiff": 0
+      }
+    ]
+  },
+  "C4": {
+    "decision": "不採用（誤合格）",
+    "limits": [],
+    "falsePass": [
+      "linux:oracle:R2#3（文書化された制約：proc-macroの追跡されない環境変数）",
+      "linux:oracle:R3#3（文書化された制約：proc-macroの追跡されないfile）",
+      "mac:oracle:R2#3（文書化された制約：proc-macroの追跡されない環境変数）",
+      "mac:oracle:R3#3（文書化された制約：proc-macroの追跡されないfile）"
+    ],
+    "correctnessMissing": [],
+    "persistentMismatch": [],
+    "flakeIncrease": [],
+    "pathLeaks": [],
+    "meetingUnits": ["hexyl/new-worktree"],
+    "frequentRegressed": [],
+    "weighted": {
+      "linux/hexyl": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": [
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree"
+        ],
+        "ratio": null,
+        "lo": null
+      },
+      "linux/ripgrep": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": [
+          "S2-nochange",
+          "S3-fn-body",
+          "S4-public-api",
+          "S5-dependency",
+          "S6-new-worktree"
+        ],
+        "ratio": null,
+        "lo": null
+      },
+      "mac/hexyl": {
+        "a": 61.21271692689999,
+        "c": 56.3172990705,
+        "unmeasurable": [],
+        "ratio": 0.920026130154522,
+        "lo": 0.8854087005094692
+      },
+      "mac/ripgrep": {
+        "a": 250.2513821085,
+        "c": 244.4811083338,
+        "unmeasurable": [],
+        "ratio": 0.976942090285047,
+        "lo": 0.9556632411079262
+      }
+    },
+    "scenes": [
+      {
+        "key": "linux/hexyl/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S2-nochange",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/hexyl/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/hexyl/S6-new-worktree",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S7-parallel-2",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S8-parallel-4",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S9-long-lived-cache",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S2-nochange",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.16666666666666666
+      },
+      {
+        "key": "linux/ripgrep/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.16666666666666666
+      },
+      {
+        "key": "linux/ripgrep/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.16666666666666666
+      },
+      {
+        "key": "linux/ripgrep/S6-new-worktree",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.16666666666666666
+      },
+      {
+        "key": "linux/ripgrep/S7-parallel-2",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.16666666666666666
+      },
+      {
+        "key": "linux/ripgrep/S8-parallel-4",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.16666666666666666
+      },
+      {
+        "key": "linux/ripgrep/S9-long-lived-cache",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S1-cold",
+        "status": "悪化",
+        "ratio": 1.1525387834925396,
+        "ci": [1.1346474514155744, 1.180480474324167],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S2-nochange",
+        "status": "どちらでもない",
+        "ratio": 0.9735952703756179,
+        "ci": [0.9169141571175887, 1.172435300630838],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S3-fn-body",
+        "status": "どちらでもない",
+        "ratio": 1.0144885182632728,
+        "ci": [0.9845247584360565, 1.0359434452832461],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S4-public-api",
+        "status": "どちらでもない",
+        "ratio": 0.986908989794412,
+        "ci": [0.883704897527457, 1.076172808878457],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/hexyl/S5-dependency",
+        "status": "どちらでもない",
+        "ratio": 1.080601680930293,
+        "ci": [1.06048598806707, 1.103448156476471],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S6-new-worktree",
+        "status": "どちらでもない",
+        "ratio": 0.7007929543752158,
+        "ci": [0.6803642476499787, 0.7184126256830977],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S7-parallel-2",
+        "status": "改善",
+        "ratio": 0.6324203006920639,
+        "ci": [0.6106618871840378, 0.6561417542266551],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/hexyl/S9-long-lived-cache",
+        "status": "どちらでもない",
+        "ratio": 0.6931958264687653,
+        "ci": [0.664610793223952, 0.7208567846611318],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/ripgrep/S1-cold",
+        "status": "どちらでもない",
+        "ratio": 1.0568427841282493,
+        "ci": [1.0433086183672724, 1.0820657348665403],
+        "reason": null,
+        "exclusionDiff": 0.1
+      },
+      {
+        "key": "mac/ripgrep/S2-nochange",
+        "status": "どちらでもない",
+        "ratio": 0.9998584430754373,
+        "ci": [0.9485064666059267, 1.035405595714323],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S3-fn-body",
+        "status": "どちらでもない",
+        "ratio": 1.0089565738668806,
+        "ci": [0.9781580762270371, 1.035064875841728],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S4-public-api",
+        "status": "どちらでもない",
+        "ratio": 1.0080625564944368,
+        "ci": [0.9613195105281866, 1.0439697715219176],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S5-dependency",
+        "status": "どちらでもない",
+        "ratio": 1.0386900749142123,
+        "ci": [1.0121689314577011, 1.0710202887639104],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S6-new-worktree",
+        "status": "どちらでもない",
+        "ratio": 0.8500978048326563,
+        "ci": [0.8322911769174125, 0.8765776595508166],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S7-parallel-2",
+        "status": "どちらでもない",
+        "ratio": 0.8278134984400397,
+        "ci": [0.8058127429933448, 0.8435839634199441],
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "mac/ripgrep/S9-long-lived-cache",
+        "status": "どちらでもない",
+        "ratio": 0.8578952764748461,
+        "ci": [0.8265890159568936, 0.8871084287520464],
+        "reason": null,
+        "exclusionDiff": 0
+      }
+    ]
+  },
+  "Dm3": {
+    "decision": "未判定（測定不能の場面が判定を左右する）",
+    "limits": [],
+    "falsePass": [],
+    "correctnessMissing": [],
+    "persistentMismatch": [],
+    "flakeIncrease": [],
+    "pathLeaks": [],
+    "meetingUnits": [],
+    "frequentRegressed": [],
+    "weighted": {
+      "linux/hexyl": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": ["S3-fn-body", "S4-public-api", "S5-dependency"],
+        "ratio": null,
+        "lo": null
+      },
+      "linux/ripgrep": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": ["S3-fn-body", "S4-public-api", "S5-dependency"],
+        "ratio": null,
+        "lo": null
+      }
+    },
+    "scenes": [
+      {
+        "key": "linux/hexyl/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      }
+    ]
+  },
+  "Dm2": {
+    "decision": "未判定（測定不能の場面が判定を左右する）",
+    "limits": [],
+    "falsePass": [],
+    "correctnessMissing": [],
+    "persistentMismatch": [],
+    "flakeIncrease": [],
+    "pathLeaks": [],
+    "meetingUnits": [],
+    "frequentRegressed": [],
+    "weighted": {
+      "linux/hexyl": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": ["S3-fn-body", "S4-public-api", "S5-dependency"],
+        "ratio": null,
+        "lo": null
+      },
+      "linux/ripgrep": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": ["S3-fn-body", "S4-public-api", "S5-dependency"],
+        "ratio": null,
+        "lo": null
+      }
+    },
+    "scenes": [
+      {
+        "key": "linux/hexyl/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/ripgrep/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/ripgrep/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      }
+    ]
+  },
+  "Dw": {
+    "decision": "未判定（測定不能の場面が判定を左右する）",
+    "limits": [],
+    "falsePass": [],
+    "correctnessMissing": [],
+    "persistentMismatch": [],
+    "flakeIncrease": [],
+    "pathLeaks": [],
+    "meetingUnits": [],
+    "frequentRegressed": [],
+    "weighted": {
+      "linux/hexyl": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": ["S3-fn-body", "S4-public-api", "S5-dependency"],
+        "ratio": null,
+        "lo": null
+      },
+      "linux/ripgrep": {
+        "a": 0,
+        "c": 0,
+        "unmeasurable": ["S3-fn-body", "S4-public-api", "S5-dependency"],
+        "ratio": null,
+        "lo": null
+      }
+    },
+    "scenes": [
+      {
+        "key": "linux/hexyl/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/hexyl/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0.2
+      },
+      {
+        "key": "linux/ripgrep/S1-cold",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S3-fn-body",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S4-public-api",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      },
+      {
+        "key": "linux/ripgrep/S5-dependency",
+        "status": "測定不能",
+        "ci": null,
+        "reason": null,
+        "exclusionDiff": 0
+      }
+    ]
+  },
+  "extra": {
+    "diskRatio": {
+      "linux/hexyl/Dm3": 0.5938557258708466,
+      "linux/hexyl/C2": 1.4624590943288238,
+      "linux/hexyl/C3": 1.2962839880548518,
+      "linux/hexyl/Bp": 0.7206321512805955,
+      "linux/hexyl/Dw": 0.587306202892129,
+      "linux/hexyl/Dm2": 0.5938603414613883,
+      "linux/hexyl/C4": 1.4575757995356715,
+      "linux/hexyl/C1": 1.3011626672574623,
+      "linux/ripgrep/Dm3": 0.6474400791722054,
+      "linux/ripgrep/C2": 1.3731564060971968,
+      "linux/ripgrep/C3": 0.9194756598171778,
+      "linux/ripgrep/Bp": 0.6562005539712005,
+      "linux/ripgrep/Dw": 0.6341898610387253,
+      "linux/ripgrep/Dm2": 0.647387375781035,
+      "linux/ripgrep/C4": 1.3629342905830752,
+      "linux/ripgrep/C1": 0.9402794450918504,
+      "mac/hexyl/C4": 1.3149330572712934,
+      "mac/hexyl/C3": 1.1475380222192886,
+      "mac/hexyl/C2": 1.3226799324667022,
+      "mac/hexyl/Bp": 0.8216968088432491,
+      "mac/ripgrep/C4": 1.3399416693244433,
+      "mac/ripgrep/C3": 0.8311188537661197,
+      "mac/ripgrep/C2": 1.3495818765708463,
+      "mac/ripgrep/Bp": 0.8356440946208606
+    },
+    "refValid": {
+      "linux": {
+        "steps": 74,
+        "valid": true
+      },
+      "mac": {
+        "steps": 74,
+        "valid": true
+      }
+    },
+    "linkerCheck": {
+      "linux/hexyl/Dm3/r1": ["mold-3.0.0"],
+      "linux/hexyl/Dw/r1": ["wild-0.11.0"],
+      "linux/hexyl/Dm2/r1": ["mold-2.42.1"],
+      "linux/ripgrep/Dm3/r1": ["mold-3.0.0"],
+      "linux/ripgrep/Dm2/r1": ["mold-2.42.1"],
+      "linux/ripgrep/Dw/r1": ["wild-0.11.0"],
+      "linux/ripgrep/Dm2/r2": ["mold-2.42.1"],
+      "linux/ripgrep/Dm3/r2": ["mold-3.0.0"],
+      "linux/ripgrep/Dw/r2": ["wild-0.11.0"],
+      "linux/hexyl/Dw/r2": ["wild-0.11.0"],
+      "linux/hexyl/Dm2/r2": ["mold-2.42.1"],
+      "linux/hexyl/Dm3/r2": ["mold-3.0.0"],
+      "linux/hexyl/Dm2/r3": ["mold-2.42.1"],
+      "linux/hexyl/Dm3/r3": ["mold-3.0.0"],
+      "linux/hexyl/Dw/r3": ["wild-0.11.0"],
+      "linux/ripgrep/Dm2/r3": ["mold-2.42.1"],
+      "linux/ripgrep/Dw/r3": ["wild-0.11.0"],
+      "linux/ripgrep/Dm3/r3": ["mold-3.0.0"],
+      "linux/ripgrep/Dw/r4": ["wild-0.11.0"],
+      "linux/ripgrep/Dm2/r4": ["mold-2.42.1"],
+      "linux/ripgrep/Dm3/r4": ["mold-3.0.0"],
+      "linux/hexyl/Dw/r4": ["wild-0.11.0"],
+      "linux/hexyl/Dm3/r4": ["mold-3.0.0"],
+      "linux/hexyl/Dm2/r4": ["mold-2.42.1"],
+      "linux/hexyl/Dm2/r5": ["mold-2.42.1"],
+      "linux/hexyl/Dm3/r5": ["mold-3.0.0"],
+      "linux/hexyl/Dw/r5": ["wild-0.11.0"],
+      "linux/ripgrep/Dm2/r5": ["mold-2.42.1"],
+      "linux/ripgrep/Dw/r5": ["wild-0.11.0"],
+      "linux/ripgrep/Dm3/r5": ["mold-3.0.0"],
+      "linux/ripgrep/Dw/r6": ["wild-0.11.0"]
+    },
+    "flakeRates": {
+      "linux/hexyl/cold/Dm3": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/cold/C2": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/cold/C3": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/cold/Bp": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/cold/Dw": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/cold/Dm2": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/cold/C4": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/cold/C1": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/nochange/C2": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/nochange/C3": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/nochange/Bp": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/nochange/C4": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/nochange/C1": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/edit/Dm3": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "linux/hexyl/edit/C2": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "linux/hexyl/edit/C3": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "linux/hexyl/edit/Bp": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "linux/hexyl/edit/Dw": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "linux/hexyl/edit/Dm2": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "linux/hexyl/edit/C4": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "linux/hexyl/edit/C1": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "linux/hexyl/dependency/Dm3": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/dependency/C2": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/dependency/C3": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/dependency/Bp": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/dependency/Dw": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/dependency/Dm2": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/dependency/C4": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/dependency/C1": {
+        "cand": [0, 5],
+        "A": [0, 5],
+        "p": 1
+      },
+      "linux/hexyl/new-worktree/C2": {
+        "cand": [0, 20],
+        "A": [0, 15],
+        "p": 1
+      },
+      "linux/hexyl/new-worktree/C3": {
+        "cand": [0, 20],
+        "A": [0, 15],
+        "p": 1
+      },
+      "linux/hexyl/new-worktree/Bp": {
+        "cand": [0, 5],
+        "A": [0, 15],
+        "p": 0.9999999999999858
+      },
+      "linux/hexyl/new-worktree/C4": {
+        "cand": [0, 20],
+        "A": [0, 15],
+        "p": 1
+      },
+      "linux/hexyl/new-worktree/C1": {
+        "cand": [0, 20],
+        "A": [0, 15],
+        "p": 1
+      },
+      "linux/ripgrep/cold/Dm3": {
+        "cand": [0, 5],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/cold/C2": {
+        "cand": [0, 5],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/cold/C3": {
+        "cand": [0, 6],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/cold/Bp": {
+        "cand": [0, 5],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/cold/Dw": {
+        "cand": [0, 6],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/cold/Dm2": {
+        "cand": [0, 5],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/cold/C4": {
+        "cand": [0, 6],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/cold/C1": {
+        "cand": [0, 6],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/nochange/C2": {
+        "cand": [0, 5],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/nochange/C3": {
+        "cand": [0, 6],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/nochange/Bp": {
+        "cand": [0, 5],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/nochange/C4": {
+        "cand": [0, 6],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/nochange/C1": {
+        "cand": [0, 6],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/edit/Dm3": {
+        "cand": [0, 10],
+        "A": [0, 12],
+        "p": 1
+      },
+      "linux/ripgrep/edit/C2": {
+        "cand": [0, 10],
+        "A": [0, 12],
+        "p": 1
+      },
+      "linux/ripgrep/edit/C3": {
+        "cand": [0, 12],
+        "A": [0, 12],
+        "p": 1
+      },
+      "linux/ripgrep/edit/Bp": {
+        "cand": [0, 10],
+        "A": [0, 12],
+        "p": 1
+      },
+      "linux/ripgrep/edit/Dw": {
+        "cand": [0, 12],
+        "A": [0, 12],
+        "p": 1
+      },
+      "linux/ripgrep/edit/Dm2": {
+        "cand": [0, 10],
+        "A": [0, 12],
+        "p": 1
+      },
+      "linux/ripgrep/edit/C4": {
+        "cand": [0, 12],
+        "A": [0, 12],
+        "p": 1
+      },
+      "linux/ripgrep/edit/C1": {
+        "cand": [0, 12],
+        "A": [0, 12],
+        "p": 1
+      },
+      "linux/ripgrep/dependency/Dm3": {
+        "cand": [0, 5],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/dependency/C2": {
+        "cand": [0, 5],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/dependency/C3": {
+        "cand": [0, 6],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/dependency/Bp": {
+        "cand": [0, 5],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/dependency/Dw": {
+        "cand": [0, 6],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/dependency/Dm2": {
+        "cand": [0, 5],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/dependency/C4": {
+        "cand": [0, 6],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/dependency/C1": {
+        "cand": [0, 6],
+        "A": [0, 6],
+        "p": 1
+      },
+      "linux/ripgrep/new-worktree/C2": {
+        "cand": [0, 20],
+        "A": [0, 18],
+        "p": 0.9999999999999858
+      },
+      "linux/ripgrep/new-worktree/C3": {
+        "cand": [0, 24],
+        "A": [0, 18],
+        "p": 0.9999999999999858
+      },
+      "linux/ripgrep/new-worktree/Bp": {
+        "cand": [0, 5],
+        "A": [0, 18],
+        "p": 0.9999999999999929
+      },
+      "linux/ripgrep/new-worktree/C4": {
+        "cand": [0, 24],
+        "A": [0, 18],
+        "p": 0.9999999999999858
+      },
+      "linux/ripgrep/new-worktree/C1": {
+        "cand": [0, 24],
+        "A": [0, 18],
+        "p": 0.9999999999999858
+      },
+      "mac/hexyl/cold/C4": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/hexyl/cold/C3": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/hexyl/cold/C2": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/hexyl/cold/Bp": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/hexyl/nochange/C4": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/hexyl/nochange/C3": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/hexyl/nochange/C2": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/hexyl/nochange/Bp": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/hexyl/edit/C4": {
+        "cand": [0, 20],
+        "A": [0, 20],
+        "p": 0.9999999999999716
+      },
+      "mac/hexyl/edit/C3": {
+        "cand": [0, 20],
+        "A": [0, 20],
+        "p": 0.9999999999999716
+      },
+      "mac/hexyl/edit/C2": {
+        "cand": [0, 20],
+        "A": [0, 20],
+        "p": 0.9999999999999716
+      },
+      "mac/hexyl/edit/Bp": {
+        "cand": [0, 20],
+        "A": [0, 20],
+        "p": 0.9999999999999716
+      },
+      "mac/hexyl/dependency/C4": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/hexyl/dependency/C3": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/hexyl/dependency/C2": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/hexyl/dependency/Bp": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/hexyl/new-worktree/C4": {
+        "cand": [0, 30],
+        "A": [0, 20],
+        "p": 1
+      },
+      "mac/hexyl/new-worktree/C3": {
+        "cand": [0, 30],
+        "A": [0, 20],
+        "p": 1
+      },
+      "mac/hexyl/new-worktree/C2": {
+        "cand": [0, 30],
+        "A": [0, 20],
+        "p": 1
+      },
+      "mac/hexyl/new-worktree/Bp": {
+        "cand": [0, 10],
+        "A": [0, 20],
+        "p": 1
+      },
+      "mac/ripgrep/cold/C4": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/ripgrep/cold/C3": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/ripgrep/cold/C2": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/ripgrep/cold/Bp": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/ripgrep/nochange/C4": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/ripgrep/nochange/C3": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/ripgrep/nochange/C2": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/ripgrep/nochange/Bp": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/ripgrep/edit/C4": {
+        "cand": [0, 20],
+        "A": [0, 20],
+        "p": 0.9999999999999716
+      },
+      "mac/ripgrep/edit/C3": {
+        "cand": [0, 20],
+        "A": [0, 20],
+        "p": 0.9999999999999716
+      },
+      "mac/ripgrep/edit/C2": {
+        "cand": [0, 20],
+        "A": [0, 20],
+        "p": 0.9999999999999716
+      },
+      "mac/ripgrep/edit/Bp": {
+        "cand": [0, 20],
+        "A": [0, 20],
+        "p": 0.9999999999999716
+      },
+      "mac/ripgrep/dependency/C4": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/ripgrep/dependency/C3": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/ripgrep/dependency/C2": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/ripgrep/dependency/Bp": {
+        "cand": [0, 10],
+        "A": [0, 10],
+        "p": 1
+      },
+      "mac/ripgrep/new-worktree/C4": {
+        "cand": [0, 30],
+        "A": [0, 20],
+        "p": 1
+      },
+      "mac/ripgrep/new-worktree/C3": {
+        "cand": [0, 30],
+        "A": [0, 20],
+        "p": 1
+      },
+      "mac/ripgrep/new-worktree/C2": {
+        "cand": [0, 30],
+        "A": [0, 20],
+        "p": 1
+      },
+      "mac/ripgrep/new-worktree/Bp": {
+        "cand": [0, 10],
+        "A": [0, 20],
+        "p": 1
+      }
+    },
+    "sccacheHits": {
+      "linux/hexyl/C2": [336, 336, 336, 336, 336],
+      "linux/hexyl/C3": [344, 343, 343, 343, 343],
+      "linux/hexyl/C4": [343, 343, 343, 343, 343],
+      "linux/hexyl/C1": [337, 336, 336, 336, 336],
+      "linux/ripgrep/C1": [496, 490, 490, 490, 490, 490],
+      "linux/ripgrep/C3": [573, 567, 567, 567, 567, 567],
+      "linux/ripgrep/C2": [490, 490, 490, 490, 490],
+      "linux/ripgrep/C4": [511, 511, 511, 511, 511, 511],
+      "mac/hexyl/C4": [147, 147, 147, 147, 147, 147, 147, 147, 147, 147],
+      "mac/hexyl/C3": [148, 147, 147, 147, 147, 147, 147, 147, 147, 148],
+      "mac/hexyl/C2": [144, 144, 144, 144, 144, 144, 144, 144, 144, 144],
+      "mac/ripgrep/C2": [210, 210, 210, 210, 210, 210, 210, 210, 210, 210],
+      "mac/ripgrep/C3": [249, 243, 243, 243, 243, 243, 243, 243, 243, 249],
+      "mac/ripgrep/C4": [219, 219, 219, 219, 219, 219, 219, 219, 219, 219]
+    },
+    "fdOtherFlaky": {}
+  }
+}

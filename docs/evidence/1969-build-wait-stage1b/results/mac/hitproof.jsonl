@@ -1,0 +1,196 @@
+{"env":"mac","cond":"C3","case":"R1","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":14.95}
+{"env":"mac","cond":"C3","case":"R1","id":2,"role":"control","dir":"wc","critical":"v_plain","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":7.55}
+{"env":"mac","cond":"C3","case":"R2","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":9.04}
+{"env":"mac","cond":"C3","case":"R2","id":2,"role":"control","dir":"wc","critical":"v_pm_user","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":8.08}
+{"env":"mac","cond":"C3","case":"R3","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":10.01}
+{"env":"mac","cond":"C3","case":"R3","id":2,"role":"control","dir":"wc","critical":"v_pm_user","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":8.12}
+{"env":"mac","cond":"C3","case":"R4","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":9.92}
+{"env":"mac","cond":"C3","case":"R4","id":2,"role":"control","dir":"wc","critical":"v_benv","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":7.57}
+{"env":"mac","cond":"C3","case":"R5","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":9.51}
+{"env":"mac","cond":"C3","case":"R5","id":2,"role":"control","dir":"wc","critical":"v_bgen","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":8.62}
+{"env":"mac","cond":"C3","case":"R6","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":11.13}
+{"env":"mac","cond":"C3","case":"R6","id":2,"role":"control","dir":"wc","critical":"v_cfg","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":8.63}
+{"env":"mac","cond":"C3","case":"P1","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":10.58}
+{"env":"mac","cond":"C3","case":"P1","id":2,"role":"control","dir":"wc","critical":"m_val","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":8.63}
+{"env":"mac","cond":"C3","case":"P2","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":9.15}
+{"env":"mac","cond":"C3","case":"P2","id":2,"role":"control","dir":"wc","critical":"m_val","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":11.66}
+{"env":"mac","cond":"C3","case":"P3","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":12.11}
+{"env":"mac","cond":"C3","case":"P3","id":2,"role":"control","dir":"wc","critical":"m_val","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":7.54}
+{"env":"mac","cond":"C3","case":"P4a","id":1,"role":"setup","dir":"wb","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":11.59}
+{"env":"mac","cond":"C3","case":"P4a","id":2,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":10.31}
+{"env":"mac","cond":"C3","case":"P4b","id":1,"role":"setup","dir":"wb","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":10.16}
+{"env":"mac","cond":"C3","case":"P5","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":12.93}
+{"env":"mac","cond":"C3","case":"P5","id":2,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":3.9}
+{"env":"mac","cond":"C3","case":"P5","id":3,"role":"both","dir":"wa","critical":"m_val","criticalResult":"cache hit","hitCrates":["app","m_val"],"code":0,"sec":2.78}
+{"env":"mac","cond":"C3","case":"P6","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":15.42}
+{"env":"mac","cond":"C3","case":"P6","id":2,"role":"control","dir":"wc","critical":"m_build","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":18.28}
+{"env":"mac","cond":"C3","case":"P7","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":16.22}
+{"env":"mac","cond":"C3","case":"P7","id":2,"role":"control","dir":"wc","critical":"m_build","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":14.49}
+{"env":"mac","cond":"C3","case":"P8","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":17.96}
+{"env":"mac","cond":"C3","case":"P8","id":2,"role":"control","dir":"wc","critical":"m_pmu","criticalResult":"cache miss","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":17.11}
+{"env":"mac","cond":"C3","case":"P9","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":12.53}
+{"env":"mac","cond":"C3","case":"P9","id":2,"role":"control","dir":"wc","critical":"m_pmu","criticalResult":"cache miss","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":13.8}
+{"env":"mac","cond":"C3","case":"P10","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":15.74}
+{"env":"mac","cond":"C3","case":"P10","id":2,"role":"both","dir":"wb","critical":"m_manifest","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":21.81}
+{"env":"mac","cond":"C3","case":"P11","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":23.33}
+{"env":"mac","cond":"C3","case":"P11","id":2,"role":"control","dir":"wc","critical":"m_mod","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":22.39}
+{"env":"mac","cond":"C3","case":"P13","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":14.81}
+{"env":"mac","cond":"C3","case":"P13","id":3,"role":"both","dir":"wa","critical":"m_val","criticalResult":"absent","hitCrates":[],"code":0,"sec":0.12}
+{"env":"mac","cond":"C3","case":"P14","id":1,"role":"setup","dir":"wc","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":24.13}
+{"env":"mac","cond":"C3","case":"P14","id":2,"role":"setup","dir":"wc","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":7.39}
+{"env":"mac","cond":"C3","case":"P14","id":3,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":11.42}
+{"env":"mac","cond":"C3","case":"P14","id":4,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":["m_mod"],"code":0,"sec":3.53}
+{"env":"mac","cond":"C3","case":"P14","id":5,"role":"control","dir":"wc","critical":"m_mod","criticalResult":"cache hit","hitCrates":["app","m_mod"],"code":0,"sec":2.87}
+{"env":"mac","cond":"C3","case":"P14x","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":20.63}
+{"env":"mac","cond":"C3","case":"P14x","id":2,"role":"control","dir":"wc","critical":"m_mod","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":29.28}
+{"env":"mac","cond":"C3","case":"P15","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":24.73}
+{"env":"mac","cond":"C3","case":"P15","id":2,"role":"control","dir":"wc","critical":"m_inc","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":46.67}
+{"env":"mac","cond":"C3","case":"P16","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":18.89}
+{"env":"mac","cond":"C3","case":"P16","id":2,"role":"control","dir":"wc","critical":"m_cfg","criticalResult":"cache hit","hitCrates":["m_build","m_cfg","m_inc","m_manifest","m_mod","m_val","v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":21.74}
+{"env":"mac","cond":"C1","case":"R1","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":11.32}
+{"env":"mac","cond":"C1","case":"R1","id":2,"role":"control","dir":"wc","critical":"v_plain","criticalResult":"cache hit","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":21.26}
+{"env":"mac","cond":"C1","case":"R2","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":18.4}
+{"env":"mac","cond":"C1","case":"R2","id":2,"role":"control","dir":"wc","critical":"v_pm_user","criticalResult":"cache hit","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":21.52}
+{"env":"mac","cond":"C1","case":"R3","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":20.94}
+{"env":"mac","cond":"C1","case":"R3","id":2,"role":"control","dir":"wc","critical":"v_pm_user","criticalResult":"cache hit","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":23.35}
+{"env":"mac","cond":"C1","case":"R4","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":42.99}
+{"env":"mac","cond":"C1","case":"R4","id":2,"role":"control","dir":"wc","critical":"v_benv","criticalResult":"cache hit","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":41.24}
+{"env":"mac","cond":"C1","case":"R5","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":42.88}
+{"env":"mac","cond":"C1","case":"R5","id":2,"role":"control","dir":"wc","critical":"v_bgen","criticalResult":"cache miss","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":45.79}
+{"env":"mac","cond":"C1","case":"R6","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":42.46}
+{"env":"mac","cond":"C1","case":"R6","id":2,"role":"control","dir":"wc","critical":"v_cfg","criticalResult":"cache hit","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":45.08}
+{"env":"mac","cond":"C1","case":"P1","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":48.7}
+{"env":"mac","cond":"C1","case":"P1","id":2,"role":"control","dir":"wc","critical":"m_val","criticalResult":"cache miss","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":40.2}
+{"env":"mac","cond":"C1","case":"P2","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":47.54}
+{"env":"mac","cond":"C1","case":"P2","id":2,"role":"control","dir":"wc","critical":"m_val","criticalResult":"cache miss","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":46.32}
+{"env":"mac","cond":"C1","case":"P3","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":52.48}
+{"env":"mac","cond":"C1","case":"P3","id":2,"role":"control","dir":"wc","critical":"m_val","criticalResult":"cache miss","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":33.55}
+{"env":"mac","cond":"C1","case":"P4a","id":1,"role":"setup","dir":"wb","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":28.17}
+{"env":"mac","cond":"C1","case":"P4a","id":2,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":20.39}
+{"env":"mac","cond":"C1","case":"P4b","id":1,"role":"setup","dir":"wb","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":19.13}
+{"env":"mac","cond":"C1","case":"P5","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":19.71}
+{"env":"mac","cond":"C1","case":"P5","id":2,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":4.59}
+{"env":"mac","cond":"C1","case":"P5","id":3,"role":"both","dir":"wa","critical":"m_val","criticalResult":"cache hit","hitCrates":["app","m_val"],"code":0,"sec":2.18}
+{"env":"mac","cond":"C1","case":"P6","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":16.6}
+{"env":"mac","cond":"C1","case":"P6","id":2,"role":"control","dir":"wc","critical":"m_build","criticalResult":"cache miss","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":12.93}
+{"env":"mac","cond":"C1","case":"P7","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":24.36}
+{"env":"mac","cond":"C1","case":"P7","id":2,"role":"control","dir":"wc","critical":"m_build","criticalResult":"cache miss","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":14.72}
+{"env":"mac","cond":"C1","case":"P8","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":18.01}
+{"env":"mac","cond":"C1","case":"P8","id":2,"role":"control","dir":"wc","critical":"m_pmu","criticalResult":"cache miss","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":29.23}
+{"env":"mac","cond":"C1","case":"P9","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":33.5}
+{"env":"mac","cond":"C1","case":"P9","id":2,"role":"control","dir":"wc","critical":"m_pmu","criticalResult":"cache miss","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":24.21}
+{"env":"mac","cond":"C1","case":"P10","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":27.98}
+{"env":"mac","cond":"C1","case":"P10","id":2,"role":"both","dir":"wb","critical":"m_manifest","criticalResult":"cache miss","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":26.18}
+{"env":"mac","cond":"C1","case":"P11","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":30.99}
+{"env":"mac","cond":"C1","case":"P11","id":2,"role":"control","dir":"wc","critical":"m_mod","criticalResult":"cache miss","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":26.05}
+{"env":"mac","cond":"C1","case":"P13","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":21.53}
+{"env":"mac","cond":"C1","case":"P13","id":3,"role":"both","dir":"wa","critical":"m_val","criticalResult":"absent","hitCrates":[],"code":0,"sec":0.12}
+{"env":"mac","cond":"C1","case":"P14","id":1,"role":"setup","dir":"wc","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":29.78}
+{"env":"mac","cond":"C1","case":"P14","id":2,"role":"setup","dir":"wc","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":8.87}
+{"env":"mac","cond":"C1","case":"P14","id":3,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":18.34}
+{"env":"mac","cond":"C1","case":"P14","id":4,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":8.05}
+{"env":"mac","cond":"C1","case":"P14","id":5,"role":"control","dir":"wc","critical":"m_mod","criticalResult":"cache hit","hitCrates":["app","m_mod"],"code":0,"sec":3.89}
+{"env":"mac","cond":"C1","case":"P14x","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":18.07}
+{"env":"mac","cond":"C1","case":"P14x","id":2,"role":"control","dir":"wc","critical":"m_mod","criticalResult":"cache miss","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":16.56}
+{"env":"mac","cond":"C1","case":"P15","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":19.06}
+{"env":"mac","cond":"C1","case":"P15","id":2,"role":"control","dir":"wc","critical":"m_inc","criticalResult":"cache miss","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":22.64}
+{"env":"mac","cond":"C1","case":"P16","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":17.01}
+{"env":"mac","cond":"C1","case":"P16","id":2,"role":"control","dir":"wc","critical":"m_cfg","criticalResult":"cache miss","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":12.26}
+{"env":"mac","cond":"C2","case":"R1","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":17.75}
+{"env":"mac","cond":"C2","case":"R1","id":2,"role":"control","dir":"wc","critical":"v_plain","criticalResult":"cache hit","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":10.68}
+{"env":"mac","cond":"C2","case":"R2","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":11.63}
+{"env":"mac","cond":"C2","case":"R2","id":2,"role":"control","dir":"wc","critical":"v_pm_user","criticalResult":"cache hit","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":13.71}
+{"env":"mac","cond":"C2","case":"R3","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":10.2}
+{"env":"mac","cond":"C2","case":"R3","id":2,"role":"control","dir":"wc","critical":"v_pm_user","criticalResult":"cache hit","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":10.2}
+{"env":"mac","cond":"C2","case":"R4","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":10.78}
+{"env":"mac","cond":"C2","case":"R4","id":2,"role":"control","dir":"wc","critical":"v_benv","criticalResult":"cache hit","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":9.64}
+{"env":"mac","cond":"C2","case":"R5","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":11.87}
+{"env":"mac","cond":"C2","case":"R5","id":2,"role":"control","dir":"wc","critical":"v_bgen","criticalResult":"cache miss","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":12.79}
+{"env":"mac","cond":"C2","case":"R6","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":12.97}
+{"env":"mac","cond":"C2","case":"R6","id":2,"role":"control","dir":"wc","critical":"v_cfg","criticalResult":"cache hit","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":10.88}
+{"env":"mac","cond":"C2","case":"P1","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":12.08}
+{"env":"mac","cond":"C2","case":"P1","id":2,"role":"control","dir":"wc","critical":"m_val","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":10.69}
+{"env":"mac","cond":"C2","case":"P2","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":10.26}
+{"env":"mac","cond":"C2","case":"P2","id":2,"role":"control","dir":"wc","critical":"m_val","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":10.16}
+{"env":"mac","cond":"C2","case":"P3","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":10.17}
+{"env":"mac","cond":"C2","case":"P3","id":2,"role":"control","dir":"wc","critical":"m_val","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":11.76}
+{"env":"mac","cond":"C2","case":"P4a","id":1,"role":"setup","dir":"wb","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":11.67}
+{"env":"mac","cond":"C2","case":"P4a","id":2,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":15.81}
+{"env":"mac","cond":"C2","case":"P4b","id":1,"role":"setup","dir":"wb","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":14.87}
+{"env":"mac","cond":"C2","case":"P5","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":11.71}
+{"env":"mac","cond":"C2","case":"P5","id":2,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":2.29}
+{"env":"mac","cond":"C2","case":"P5","id":3,"role":"both","dir":"wa","critical":"m_val","criticalResult":"not cached: incremental","hitCrates":[],"code":0,"sec":2.3}
+{"env":"mac","cond":"C2","case":"P6","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":14.02}
+{"env":"mac","cond":"C2","case":"P6","id":2,"role":"control","dir":"wc","critical":"m_build","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":11.25}
+{"env":"mac","cond":"C2","case":"P7","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":14.66}
+{"env":"mac","cond":"C2","case":"P7","id":2,"role":"control","dir":"wc","critical":"m_build","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":10.93}
+{"env":"mac","cond":"C2","case":"P8","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":10.28}
+{"env":"mac","cond":"C2","case":"P8","id":2,"role":"control","dir":"wc","critical":"m_pmu","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":7.48}
+{"env":"mac","cond":"C2","case":"P9","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":8.82}
+{"env":"mac","cond":"C2","case":"P9","id":2,"role":"control","dir":"wc","critical":"m_pmu","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":8.9}
+{"env":"mac","cond":"C2","case":"P10","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":10.39}
+{"env":"mac","cond":"C2","case":"P10","id":2,"role":"both","dir":"wb","critical":"m_manifest","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":9.6}
+{"env":"mac","cond":"C2","case":"P11","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":10.2}
+{"env":"mac","cond":"C2","case":"P11","id":2,"role":"control","dir":"wc","critical":"m_mod","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":9.46}
+{"env":"mac","cond":"C2","case":"P13","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":27.31}
+{"env":"mac","cond":"C2","case":"P13","id":3,"role":"both","dir":"wa","critical":"m_val","criticalResult":"absent","hitCrates":[],"code":0,"sec":0.13}
+{"env":"mac","cond":"C2","case":"P14","id":1,"role":"setup","dir":"wc","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":21.5}
+{"env":"mac","cond":"C2","case":"P14","id":2,"role":"setup","dir":"wc","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":2.69}
+{"env":"mac","cond":"C2","case":"P14","id":3,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":11.84}
+{"env":"mac","cond":"C2","case":"P14","id":4,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":2.79}
+{"env":"mac","cond":"C2","case":"P14","id":5,"role":"control","dir":"wc","critical":"m_mod","criticalResult":"not cached: incremental","hitCrates":[],"code":0,"sec":2.34}
+{"env":"mac","cond":"C2","case":"P14x","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":17.74}
+{"env":"mac","cond":"C2","case":"P14x","id":2,"role":"control","dir":"wc","critical":"m_mod","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":10.88}
+{"env":"mac","cond":"C2","case":"P15","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":18.28}
+{"env":"mac","cond":"C2","case":"P15","id":2,"role":"control","dir":"wc","critical":"m_inc","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":22.22}
+{"env":"mac","cond":"C2","case":"P16","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":15.14}
+{"env":"mac","cond":"C2","case":"P16","id":2,"role":"control","dir":"wc","critical":"m_cfg","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_cfg","v_plain","v_pm_user"],"code":0,"sec":11.14}
+{"env":"mac","cond":"C4","case":"R1","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":14.03}
+{"env":"mac","cond":"C4","case":"R1","id":2,"role":"control","dir":"wc","critical":"v_plain","criticalResult":"cache hit","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":12.66}
+{"env":"mac","cond":"C4","case":"R2","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":13.06}
+{"env":"mac","cond":"C4","case":"R2","id":2,"role":"control","dir":"wc","critical":"v_pm_user","criticalResult":"cache hit","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":12.86}
+{"env":"mac","cond":"C4","case":"R3","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":18.36}
+{"env":"mac","cond":"C4","case":"R3","id":2,"role":"control","dir":"wc","critical":"v_pm_user","criticalResult":"cache hit","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":15.94}
+{"env":"mac","cond":"C4","case":"R4","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":12.41}
+{"env":"mac","cond":"C4","case":"R4","id":2,"role":"control","dir":"wc","critical":"v_benv","criticalResult":"cache hit","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":10.18}
+{"env":"mac","cond":"C4","case":"R5","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":12.92}
+{"env":"mac","cond":"C4","case":"R5","id":2,"role":"control","dir":"wc","critical":"v_bgen","criticalResult":"cache hit","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":13.81}
+{"env":"mac","cond":"C4","case":"R6","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":12.34}
+{"env":"mac","cond":"C4","case":"R6","id":2,"role":"control","dir":"wc","critical":"v_cfg","criticalResult":"cache hit","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":10.93}
+{"env":"mac","cond":"C4","case":"P1","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":25.39}
+{"env":"mac","cond":"C4","case":"P1","id":2,"role":"control","dir":"wc","critical":"m_val","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":25.96}
+{"env":"mac","cond":"C4","case":"P2","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":35.4}
+{"env":"mac","cond":"C4","case":"P2","id":2,"role":"control","dir":"wc","critical":"m_val","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":30.61}
+{"env":"mac","cond":"C4","case":"P3","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":32.03}
+{"env":"mac","cond":"C4","case":"P3","id":2,"role":"control","dir":"wc","critical":"m_val","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":21.75}
+{"env":"mac","cond":"C4","case":"P4a","id":1,"role":"setup","dir":"wb","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":29.78}
+{"env":"mac","cond":"C4","case":"P4a","id":2,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":43.86}
+{"env":"mac","cond":"C4","case":"P4b","id":1,"role":"setup","dir":"wb","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":27.28}
+{"env":"mac","cond":"C4","case":"P5","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":21.22}
+{"env":"mac","cond":"C4","case":"P5","id":2,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":6.44}
+{"env":"mac","cond":"C4","case":"P5","id":3,"role":"both","dir":"wa","critical":"m_val","criticalResult":"not cached: incremental","hitCrates":[],"code":0,"sec":4.91}
+{"env":"mac","cond":"C4","case":"P6","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":19.21}
+{"env":"mac","cond":"C4","case":"P6","id":2,"role":"control","dir":"wc","critical":"m_build","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":18.04}
+{"env":"mac","cond":"C4","case":"P7","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":15.58}
+{"env":"mac","cond":"C4","case":"P7","id":2,"role":"control","dir":"wc","critical":"m_build","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":13.62}
+{"env":"mac","cond":"C4","case":"P8","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":16.66}
+{"env":"mac","cond":"C4","case":"P8","id":2,"role":"control","dir":"wc","critical":"m_pmu","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":15.74}
+{"env":"mac","cond":"C4","case":"P9","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":13.12}
+{"env":"mac","cond":"C4","case":"P9","id":2,"role":"control","dir":"wc","critical":"m_pmu","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":20.42}
+{"env":"mac","cond":"C4","case":"P10","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":20.25}
+{"env":"mac","cond":"C4","case":"P10","id":2,"role":"both","dir":"wb","critical":"m_manifest","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":15.39}
+{"env":"mac","cond":"C4","case":"P11","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":12.3}
+{"env":"mac","cond":"C4","case":"P11","id":2,"role":"control","dir":"wc","critical":"m_mod","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":10.05}
+{"env":"mac","cond":"C4","case":"P13","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":12.25}
+{"env":"mac","cond":"C4","case":"P13","id":3,"role":"both","dir":"wa","critical":"m_val","criticalResult":"absent","hitCrates":[],"code":0,"sec":0.07}
+{"env":"mac","cond":"C4","case":"P14","id":1,"role":"setup","dir":"wc","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":10.12}
+{"env":"mac","cond":"C4","case":"P14","id":2,"role":"setup","dir":"wc","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":2.47}
+{"env":"mac","cond":"C4","case":"P14","id":3,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":10.05}
+{"env":"mac","cond":"C4","case":"P14","id":4,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":1.72}
+{"env":"mac","cond":"C4","case":"P14","id":5,"role":"control","dir":"wc","critical":"m_mod","criticalResult":"not cached: incremental","hitCrates":[],"code":0,"sec":1.73}
+{"env":"mac","cond":"C4","case":"P14x","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":10.34}
+{"env":"mac","cond":"C4","case":"P14x","id":2,"role":"control","dir":"wc","critical":"m_mod","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":10.87}
+{"env":"mac","cond":"C4","case":"P15","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":10.03}
+{"env":"mac","cond":"C4","case":"P15","id":2,"role":"control","dir":"wc","critical":"m_inc","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":9.12}
+{"env":"mac","cond":"C4","case":"P16","id":1,"role":"setup","dir":"wa","critical":null,"criticalResult":null,"hitCrates":[],"code":0,"sec":11.26}
+{"env":"mac","cond":"C4","case":"P16","id":2,"role":"control","dir":"wc","critical":"m_cfg","criticalResult":"not cached: incremental","hitCrates":["v_benv","v_bgen","v_cfg","v_plain","v_pm_user"],"code":0,"sec":13.34}
