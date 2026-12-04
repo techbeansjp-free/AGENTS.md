@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {projectAssets,uninstallProjectAssets,editHookEntry,specHookEntry,EDIT_HOOK_COMMAND,SPEC_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
+import {projectAssets,uninstallProjectAssets,editHookEntry,specHookEntry,resumeHookEntry,EDIT_HOOK_COMMAND,SPEC_HOOK_COMMAND,RESUME_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
 
 const sha=b=>createHash('sha256').update(b).digest('hex');
 // Same isolation as test_post_merge_check and test_edit_context: no inherited GIT_* (a hook running npm test sets them,
@@ -33,7 +33,7 @@ function fixture(t){
  return {work,pkg,settings:path.join(work,EDIT_HOOK_PATH),local:path.join(work,'.claude/settings.local.json')};
 }
 // The edit-hook tests decline the spec hook (its own tests below add it), so their settings hold the edit hook alone.
-const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noSpecHook:true,...extra});
+const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noSpecHook:true,noResumeHook:true,...extra});
 const record=f=>JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8'));
 const canonical=v=>JSON.stringify(v,null,2)+'\n';
 const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
@@ -181,7 +181,7 @@ test('CLI: --no-edit-hook and --no-read-trigger parse once; --no-read-trigger ex
  const f=fixture(t);
  const run=(...a)=>spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'project-assets',f.work,...a],{encoding:'utf8'});
  assert.notEqual(run('--register-claude-skill','--no-edit-hook','--no-edit-hook').status,0);
- const none=['--no-edit-hook','--no-spec-hook','--no-read-trigger'];
+ const none=['--no-edit-hook','--no-spec-hook','--no-resume-hook','--no-read-trigger'];
  assert.notEqual(run('--register-claude-skill','--apply','--no-read-trigger','--adopt-read-trigger',`claude-md@absent:${'0'.repeat(64)}`).status,0);
  const plan=JSON.parse(run('--register-claude-skill',...none).stdout);
  assert.deepEqual([plan.editHook.onApply,plan.readTrigger.onApply],[null,null]);
@@ -332,4 +332,75 @@ test('an existing spec-check registration is present (not doubled); a PreToolUse
  const run=(...a)=>spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'project-assets',f.work,...a],{encoding:'utf8'});
  assert.notEqual(run('--register-claude-skill','--no-spec-hook','--no-spec-hook').status,0);
  assert.equal(JSON.parse(run('--register-claude-skill','--no-spec-hook').stdout).specHook.onApply,null);
+});
+
+// "Where am I" after compaction or /clear (resume-context --hook): the same treatment, as a SessionStart entry whose
+// matcher is the session source.
+test('the resume hook is proposed by default with its own diff, added in the same write, recorded and taken out by uninstall',t=>{
+ const f=fixture(t);
+ const plan=projectAssets(f.work,opts(f,{noSpecHook:false,noResumeHook:false}));
+ assert.equal(plan.resumeHook.onApply,'claude-settings-resume-context');
+ const o=plan.resumeHook.options[0];
+ // Planned on the bytes the two earlier hooks leave: the diff shows only the added SessionStart entry.
+ assert.deepEqual([o.action,o.beforeSha256],['update',plan.specHook.options[0].afterSha256]);
+ assert(o.diff.includes('+    "SessionStart": [')&&o.diff.includes('resume-context --hook 2>/dev/null || :')&&o.diff.includes('"matcher": "compact|clear"'));
+ assert.equal(resumeHookEntry().matcher,'compact|clear','startup is left out (cost on every new session)');
+ const applied=projectAssets(f.work,opts(f,{apply:true,noSpecHook:false,noResumeHook:false}));
+ const bytes=fs.readFileSync(f.settings);
+ assert.equal(bytes.toString(),canonical({hooks:{PreToolUse:[editHookEntry()],PostToolUse:[specHookEntry()],SessionStart:[resumeHookEntry()]}}));
+ assert.equal(sha(bytes),o.afterSha256);
+ assert.equal(applied.resumeHookAdopted.afterSha256,o.afterSha256);
+ assert(applied.notices.some(n=>n.includes('remove that SessionStart entry')));
+ assert.deepEqual(record(f).resumeHook,{state:'adopted',path:EDIT_HOOK_PATH,created:false});
+ assert.equal(projectAssets(f.work,opts(f)).resumeHook.adopted,true);
+ uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true});
+ assert(!fs.existsSync(f.settings),'the file ASC created is removed when only its entries were in it');
+ // Only the resume hook: --apply adds it unless declined, and the decline is kept for good.
+ const g=fixture(t);
+ projectAssets(g.work,opts(g,{apply:true,noEditHook:true,noResumeHook:false}));
+ assert.equal(fs.readFileSync(g.settings,'utf8'),canonical({hooks:{SessionStart:[resumeHookEntry()]}}));
+ const d=fixture(t);
+ projectAssets(d.work,opts(d,{apply:true,noResumeHook:true}));
+ assert.deepEqual(record(d).resumeHook,{state:'declined'});
+ assert.equal(projectAssets(d.work,opts(d,{apply:true,noResumeHook:false})).resumeHook.declined,true);
+ assert(!JSON.stringify(JSON.parse(fs.readFileSync(d.settings,'utf8'))).includes('resume-context'));
+ const bad=fixture(t);projectAssets(bad.work,opts(bad,{apply:true}));
+ const rb=record(bad);rb.resumeHook={state:'adopted',path:'elsewhere.json',created:false};
+ fs.writeFileSync(path.join(bad.work,'.agent-skill-chain/distribution.json'),JSON.stringify(rb));
+ assert.throws(()=>projectAssets(bad.work,{packageRoot:bad.pkg}),/Invalid resume hook record/);
+});
+
+test('hand-written resume-context registrations from earlier usage text are present; other sources or events are not; the command fails open',t=>{
+ const claude={matcher:'compact|clear',hooks:[{type:'command',command:'node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook',timeout:30}]};
+ const anchored={matcher:'^(compact|clear)$',hooks:[{type:'command',command:'node "$(git rev-parse --show-toplevel)/.agent-skill-chain/bin/asc.mjs" resume-context --hook',timeout:30}]};
+ for(const [name,file,entry] of [['usage text','settings',claude],['anchored','settings',anchored],['local','local',claude],['every source','settings',{...claude,matcher:''}]]){
+  const f=fixture(t);put(f[file],canonical({hooks:{SessionStart:[entry]}}));
+  const before=fs.readFileSync(f[file]);
+  projectAssets(f.work,opts(f,{apply:true,noEditHook:true,noResumeHook:false}));
+  assert.deepEqual(record(f).resumeHook,{state:'present'},name);
+  assert(fs.readFileSync(f[file]).equals(before),name);
+ }
+ // Separate compact and clear entries cover both sources together; the proposal would run the hook twice per compaction.
+ {
+  const f=fixture(t);put(f.settings,canonical({hooks:{SessionStart:[{...claude,matcher:'compact'},{...anchored,matcher:'clear'}]}}));
+  const before=fs.readFileSync(f.settings);
+  projectAssets(f.work,opts(f,{apply:true,noEditHook:true,noResumeHook:false}));
+  assert.deepEqual(record(f).resumeHook,{state:'present'});assert(fs.readFileSync(f.settings).equals(before));
+ }
+ // Only one of the two sources (also with another command for the other), or the command under another event, does not count.
+ const other={matcher:'clear',hooks:[{type:'command',command:'echo resume-context'}]};
+ for(const settings of [{SessionStart:[{...claude,matcher:'compact'}]},{SessionStart:[{...claude,matcher:'compact'},other]},{SessionStart:[{...claude,matcher:'startup'}]},{PreToolUse:[claude]}]){
+  const f=fixture(t);put(f.settings,canonical({hooks:settings}));
+  assert.equal(projectAssets(f.work,opts(f,{noResumeHook:false})).resumeHook.options.length,1,JSON.stringify(settings));
+ }
+ const dir=tempDir('asc-resume-hook-cmd-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ for(const env of [{PATH:'/nonexistent',CLAUDE_PROJECT_DIR:dir},{...process.env,CLAUDE_PROJECT_DIR:dir}]){
+  const r=spawnSync('/bin/sh',['-c',RESUME_HOOK_COMMAND],{input:'{}',encoding:'utf8',env});
+  assert.deepEqual([r.status,r.stdout,r.stderr],[0,'',''],'no node, or no launcher');
+ }
+ const f=fixture(t);
+ const run=(...a)=>spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'project-assets',f.work,...a],{encoding:'utf8'});
+ assert.notEqual(run('--register-claude-skill','--no-resume-hook','--no-resume-hook').status,0);
+ assert.equal(JSON.parse(run('--register-claude-skill','--no-resume-hook').stdout).resumeHook.onApply,null);
+ assert.equal(JSON.parse(run('--register-claude-skill').stdout).resumeHook.onApply,'claude-settings-resume-context');
 });
