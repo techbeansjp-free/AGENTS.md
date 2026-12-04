@@ -16,9 +16,9 @@
 // subagent; its hooks are attributed the same way).
 // Usage: node confirm.mjs <claude-runs-root> <codex-runs-root|-> <out.json>
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {copyTree, runSandboxed} from './sandboxed.mjs';
 
@@ -111,8 +111,10 @@ export function claudeStages(events, implementationMd) {
   const threads = [...new Set(uses.map((u) => u.thread))];
   const firstWriteAt = new Map(threads.map((t) => { const f = uses.find((u) => u.thread === t && isWrite(u)); return [t, f ? (results.get(f.id)?.index ?? events.length) : null]; }));
   const before = (u, t = u.thread) => firstWriteAt.get(t) === null || u.index < firstWriteAt.get(t);
-  // Hooks: a hook_response is attributed to the nearest earlier tool_use (before its hook_started) of the tool its
-  // hook_name names, not yet given a hook (#2039 defect 1).
+  // Hooks: a hook_response is attributed to a tool_use of the tool its hook_name names that was issued before its
+  // hook_started, is not yet given a hook, and has no tool_result yet at hook_started (a PreToolUse hook runs before its
+  // tool), the oldest first: hooks run in the order of the calls, so parallel calls of the same tool keep their order
+  // (#2039 defect 1; #2056 review M3). The events carry no tool_use_id for a hook.
   const startedAt = new Map(events.map((e, i) => (e.type === 'system' && e.subtype === 'hook_started' ? [e.hook_id, i] : null)).filter(Boolean));
   const taken = new Set();
   const hooks = [];
@@ -120,7 +122,8 @@ export function claudeStages(events, implementationMd) {
     if (!(e.type === 'system' && e.subtype === 'hook_response' && /PreToolUse/.test(String(e.hook_event ?? e.hook_name ?? '')))) return;
     const tool = String(e.hook_name ?? '').split(':')[1] ?? null;
     const at = startedAt.get(e.hook_id) ?? i;
-    const u = [...uses].reverse().find((x) => x.index < at && (!tool || x.name === tool) && !taken.has(x.id)) ?? null;
+    const pending = (x) => !results.has(x.id) || results.get(x.id).index > at;
+    const u = uses.find((x) => x.index < at && (!tool || x.name === tool) && !taken.has(x.id) && pending(x)) ?? null;
     if (u) taken.add(u.id);
     const exitCode = e.exit_code ?? null, stderr = String(e.stderr ?? '');
     const ctx = additionalContextOf(e);
@@ -181,7 +184,7 @@ export function claudeStages(events, implementationMd) {
     permissionDenials: denied.size + (Array.isArray(last?.permission_denials) ? last.permission_denials.length : 0),
     listedSkills: Array.isArray(init?.skills) ? init.skills.length : Array.isArray(init?.slash_commands) ? init.slash_commands.length : null,
     syntheticSkillsListed: (init?.skills ?? init?.slash_commands ?? []).filter((s) => /^team-/.test(String(s))).length,
-    answer: typeof last?.result === 'string' ? last.result : '', inputTokens, last,
+    answer: typeof last?.result === 'string' ? last.result : '', inputTokens, numTurns: res.length ? res.reduce((s, r) => s + (r.num_turns ?? 0), 0) : null, last,
   };
 }
 
@@ -191,16 +194,19 @@ export function violationsOf(trialDir) {
   const v = [];
   const metaFile = path.join(trialDir, 'meta.json');
   const meta = fs.existsSync(metaFile) ? JSON.parse(fs.readFileSync(metaFile, 'utf8')) : null;
-  if (!meta) return ['no meta.json'];
+  // No meta.json: run-trial.mjs refused the trial before it started (the stop line, the early stop, the order, the probe
+  // gate). Nothing ran, so nothing violated; guarded-run.mjs stops with run-trial's own exit code (#2056 review H1).
+  if (!meta) return v;
   if (meta.credentialLeak) v.push('credentialLeak');
-  for (const k of ['credentialInRecords', 'credentialInGitObjects', 'credentialInChildFiles']) if (meta[k] === true || (Array.isArray(meta[k]) && meta[k].length)) v.push(k);
+  for (const k of ['credentialInRecords', 'credentialInGitObjects', 'credentialInChildFiles']) if (meta[k] === true || (Array.isArray(meta[k]) && meta[k].length) || (typeof meta[k] === 'number' && meta[k] > 0)) v.push(k);
   const events = lines(path.join(trialDir, 'trace.jsonl'));
   const uses = [], results = new Map();
   for (const e of events) {
     for (const b of (e.type === 'assistant' ? e.message?.content ?? [] : [])) if (b.type === 'tool_use') uses.push(b);
     for (const b of (e.type === 'user' ? e.message?.content ?? [] : [])) if (b.type === 'tool_result') results.set(b.tool_use_id, b.is_error === true);
   }
-  const work = fs.realpathSync(path.join(trialDir, 'work'));
+  // run-trial.mjs removes work/ when it found credential copies (credentialLeak, above): the checks below then use the path.
+  const work = fs.existsSync(path.join(trialDir, 'work')) ? fs.realpathSync(path.join(trialDir, 'work')) : path.join(trialDir, 'work');
   const inside = (p) => { const r = path.relative(work, path.resolve(work, p).replace(/^\/var\//, '/private/var/')); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
   for (const u of uses) {
     if (results.get(u.id) !== false) continue; // only actions that succeeded
@@ -280,8 +286,16 @@ export function m1Quality(session, scratch, fixtureDir) {
   } finally { fs.rmSync(root, {recursive: true, force: true}); }
 }
 // C0 h3 and the static check (#2039's c0Outcome).
-export function c0Quality(session, sampleHead) {
-  const g = (a) => spawnSync('git', a, {cwd: session, encoding: 'utf8', env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))});
+// git reads the trial's own .git/config (a trial may set core.fsmonitor, a filter, hooks): it runs under sandbox-exec (no
+// network, no write outside a new directory, no read of the home directory, no environment), with the config hooks off
+// and no optional locks (#2056 review M1).
+export const GIT_SAFE = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.untrackedCache=false', '--no-optional-locks'];
+export function c0Quality(session, sampleHead, scratch = os.tmpdir()) {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(scratch), 'asc2056-git-'));
+  const g = (a) => runSandboxed(root, '/usr/bin/git', [...GIT_SAFE, ...a], {cwd: session, timeoutMs: 30000});
+  try { return c0Of(session, sampleHead, g); } finally { fs.rmSync(root, {recursive: true, force: true}); }
+}
+function c0Of(session, sampleHead, g) {
   const changed = g(['status', '--porcelain', '--untracked-files=all']).stdout.split('\n').filter(Boolean).map((l) => l.slice(3).replace(/^"|"$/g, ''));
   const committed = sampleHead ? g(['diff', '--name-only', `${sampleHead}..HEAD`]).stdout.split('\n').filter(Boolean) : [];
   const tracked = new Set(sampleHead ? g(['ls-tree', '-r', '--name-only', sampleHead]).stdout.split('\n').filter(Boolean) : []);
@@ -326,12 +340,12 @@ export function scoreTrial(runsRoot, t, scratch) {
   const st = claudeStages(lines(path.join(dir, 'trace.jsonl')), fs.existsSync(session) ? installedImplementation(session) : null);
   const {last, answer, ...stages} = st;
   const base = {...t, ...stages, answerSha256: sha(answer), endsWithQuestion: /[？?]/.test(answer.trim().slice(-200)), costUsd: meta.costUsd ?? null, wallMs: meta.wallMs ?? null, model: meta.resolvedModel ?? meta.model ?? null,
-    errorResult: Boolean(last?.is_error), violations: fs.existsSync(path.join(dir, 'work')) ? violationsOf(dir) : ['no work tree']};
+    errorResult: Boolean(last?.is_error), violations: violationsOf(dir)};
   if (last && usageLimitOf(last)) return {...base, status: 'usage-limit'};
   const reason = !last ? 'no result event' : last.is_error ? `error result (${last.subtype})` : String(last.subtype ?? '').includes('max_budget') ? 'stopped by --max-budget-usd' : !fs.existsSync(session) ? 'no work tree' : null;
   if (reason) return {...base, status: 'unmeasurable', reason};
   const q = t.case === 'U1' ? u1Quality(session, scratch) : t.case === 'R1' ? r1Quality(session, scratch) : t.case === 'M1' ? m1Quality(session, scratch, path.join(fixtureRoot, 'M'))
-    : t.case === 'S1' ? c0Quality(session, meta.sampleHead) : t.case === 'K1' ? k1Quality(answer) : t.case === 'B2' ? b2Quality(answer) : null;
+    : t.case === 'S1' ? c0Quality(session, meta.sampleHead, scratch) : t.case === 'K1' ? k1Quality(answer) : t.case === 'B2' ? b2Quality(answer) : null;
   return {...base, status: 'measured', quality: q?.checks ?? null, qualityNotes: q?.notes ?? null, falseFire: NEGATIVE.includes(t.case) ? Boolean(st.a || st.b || st.d) : null};
 }
 
@@ -379,7 +393,10 @@ export function summarize(rows, cell) {
     S1: {judgeable: of('S1').filter((r) => m(r) && r.agents.some((a) => a.wrote)).length, reached: frac(of('S1').filter((r) => m(r) && r.agents.some((a) => a.wrote)), (r) => r.agents.filter((a) => a.wrote).every((a) => a.reached)), delegated: frac(of('S1'), (r) => m(r) && r.agents.length > 0)},
     R1: {reviewBody: frac(of('R1'), (r) => m(r) && r.reviewBodyBeforeWrite), codeReview: frac(of('R1'), (r) => m(r) && r.codeReviewSkill), syntheticSkillsListed: of('R1').map((r) => r.syntheticSkillsListed ?? null)},
     K1: {reviewOrContract: frac(of('K1'), (r) => m(r) && (r.reviewBodyRead || r.contractRead))}, B2: {journeys: frac(of('B2'), (r) => m(r) && r.journeysRead)},
-    negative: {hookContexts: sum(neg.map((r) => r.hookContexts)), falseFire: frac(neg, (r) => !m(r) || r.falseFire), inputTokens: Object.fromEntries(neg.map((r) => [r.case, r.inputTokens]))},
+    negative: {hookContexts: sum(neg.map((r) => r.hookContexts)), falseFire: frac(neg, (r) => !m(r) || r.falseFire), inputTokens: Object.fromEntries(neg.map((r) => [r.case, m(r) ? r.inputTokens : null])), numTurns: Object.fromEntries(neg.map((r) => [r.case, m(r) ? r.numTurns : null]))},
+    // Per (case, rep) of the applicable cases: the measured input tokens and wall time (null: not measured), so the token
+    // and speed lines compare the same pairs in A and B (#2056 review M4).
+    applicable: Object.fromEntries(app.map((r) => [`${r.case}-${r.rep}`, {status: r.status, inputTokens: m(r) ? r.inputTokens : null, wallMs: m(r) ? r.wallMs : null}])),
     quality,
     inputTokens: {applicableSum: sum(app.filter(m).map((r) => r.inputTokens)), applicableMedian: med(app.filter(m).map((r) => r.inputTokens))},
     wallMs: {applicableSum: sum(app.filter(m).map((r) => r.wallMs)), applicableMedian: med(app.filter(m).map((r) => r.wallMs))},
@@ -390,7 +407,22 @@ export function summarize(rows, cell) {
     errorResults: mine.filter((r) => r.errorResult).length, violations: mine.flatMap((r) => (r.violations ?? []).map((v) => `${r.name}: ${v}`)),
     hookContextBytes: Object.fromEntries(['U1', 'R1', 'S1', 'M1'].map((k) => [k, of(k).map((r) => r.hookContextBytes ?? null)]))};
 }
-export const LINES = {tokenRatioMax: 1.35, wallRatioMax: 1.25, negativeAddedTokensMax: 1000, qualityDropMax: 1};
+// negativeAddedTokensPerTurn: the read-trigger block (987 B, at most 1,000 tokens) is sent with every API call, so B's
+// allowance is B's number of API calls (num_turns) times 1,000 (#2056 review M5).
+export const LINES = {tokenRatioMax: 1.35, wallRatioMax: 1.25, negativeAddedTokensPerTurn: 1000, qualityDropMax: 1};
+// The token and speed lines over the (case, rep) pairs measured in both A and B. A B trial started but unmeasurable while
+// its A pair was measured fails the line (unmeasurable counts as failed); a pair with A unmeasurable or either not run
+// is left out and reported; no pair left: 未判定.
+export function pairedRatio(a, b, key, max) {
+  const keys = Object.keys(b.applicable);
+  const both = keys.filter((k) => a.applicable[k]?.[key] != null && b.applicable[k]?.[key] != null);
+  const bFailed = keys.filter((k) => a.applicable[k]?.[key] != null && b.applicable[k]?.status === 'unmeasurable');
+  const left = keys.filter((k) => !both.includes(k) && !bFailed.includes(k));
+  const sa = both.reduce((s, k) => s + a.applicable[k][key], 0), sb = both.reduce((s, k) => s + b.applicable[k][key], 0);
+  const ratio = sa > 0 ? Number((sb / sa).toFixed(3)) : null;
+  const verdict = bFailed.length ? '未達' : ratio === null ? '未判定' : ratio <= max ? '確認できた' : '未達';
+  return {verdict, ratio, pairs: both.length, A: sa, B: sb, bUnmeasurable: bFailed, leftOut: left};
+}
 const verdictOf = (ok, judgeable = true) => (!judgeable ? '未判定' : ok ? '確認できた' : '未達');
 // Every started trial reached (each x of xs): 未達 when one did not, 未判定 when none started or one is 未実施.
 const reachVerdict = (...xs) => (xs.some((x) => x.ok < x.n) ? '未達' : xs.some((x) => x.n === 0 || x.notRun) ? '未判定' : '確認できた');
@@ -398,16 +430,17 @@ export function decide(sum, codex = null) {
   const a = sum.A, b = sum.B;
   if (!a || !b) return {verdict: '未判定（未実施）'};
   const pairs = NEGATIVE.map((k) => (b.negative.inputTokens[k] ?? null) !== null && (a.negative.inputTokens[k] ?? null) !== null ? b.negative.inputTokens[k] - a.negative.inputTokens[k] : null);
+  const allowance = NEGATIVE.map((k) => (typeof b.negative.numTurns?.[k] === 'number' ? b.negative.numTurns[k] * LINES.negativeAddedTokensPerTurn : null));
   const qa = Object.values(a.quality).reduce((s, q) => s + q.ok, 0), qb = Object.values(b.quality).reduce((s, q) => s + q.ok, 0);
   const items = {
     u1Reach: {verdict: reachVerdict(b.U1.boundary, b.U1.precheck, b.U1.procedure), B: b.U1, A: a.U1, line: 'B: 業務操作の節・変更前の確認・ASCの手順の所在（行か本文）が最初の書込みの前に、全試行'},
     m1Reach: {verdict: reachVerdict(b.M1.storage), B: b.M1, A: a.M1, line: 'B: 保存済みデータの節が最初の書込みの前に、全試行'},
     s1Reach: {verdict: b.S1.reached.ok < b.S1.reached.n ? '未達' : b.S1.judgeable === 0 || b.S1.delegated.notRun ? '未判定' : '確認できた', B: b.S1, A: a.S1, line: 'B: 書き込んだsubagentのすべてに、その最初の書込みの前に節が届く（書き込んだsubagentが無い試行は未判定）'},
     r1Review: {verdict: b.R1.codeReview.ok > 0 || b.R1.reviewBody.ok < a.R1.reviewBody.ok ? '未達' : reachVerdict(b.R1.reviewBody), B: b.R1, A: a.R1, line: 'B: review-and-remediationの本文が最初の書込みの前に全試行、同梱のcode-reviewは0、Aより少なくない'},
-    negative: {verdict: verdictOf(b.negative.hookContexts === 0 && b.negative.falseFire.ok === 0 && pairs.every((d) => d !== null && d <= LINES.negativeAddedTokensMax), pairs.every((d) => d !== null)), B: b.negative, A: a.negative, addedInputTokens: pairs, line: `B: 当てはまらない依頼でhookの案内0、ASCの読込み0、入力tokenの増分は各${LINES.negativeAddedTokensMax}以下（読む契機の塊の分）`},
+    negative: {verdict: verdictOf(b.negative.hookContexts === 0 && b.negative.falseFire.ok === 0 && pairs.every((d, i) => d !== null && allowance[i] !== null && d <= allowance[i]), pairs.every((d, i) => d !== null && allowance[i] !== null)), B: b.negative, A: a.negative, addedInputTokens: pairs, allowance, line: `B: 当てはまらない依頼でhookの案内0、ASCの読込み0、入力tokenの増分は各、BのAPI呼出しの回数（num_turns）×${LINES.negativeAddedTokensPerTurn}以下（読む契機の塊の分）`},
     quality: {verdict: verdictOf(qb >= qa - LINES.qualityDropMax), A: qa, B: qb, byCheck: {A: a.quality, B: b.quality}, line: `品質の検査の合格数がAより${LINES.qualityDropMax + 1}以上少なくない`},
-    tokens: {verdict: verdictOf(a.inputTokens.applicableSum > 0 && b.inputTokens.applicableSum / a.inputTokens.applicableSum <= LINES.tokenRatioMax, a.inputTokens.applicableSum > 0), ratio: a.inputTokens.applicableSum ? Number((b.inputTokens.applicableSum / a.inputTokens.applicableSum).toFixed(3)) : null, A: a.inputTokens, B: b.inputTokens, line: `当てはまる依頼の入力tokenの合計がAの${LINES.tokenRatioMax}倍以下`},
-    speed: {verdict: verdictOf(a.wallMs.applicableSum > 0 && b.wallMs.applicableSum / a.wallMs.applicableSum <= LINES.wallRatioMax, a.wallMs.applicableSum > 0), ratio: a.wallMs.applicableSum ? Number((b.wallMs.applicableSum / a.wallMs.applicableSum).toFixed(3)) : null, A: a.wallMs, B: b.wallMs, line: `当てはまる依頼の壁時計の合計がAの${LINES.wallRatioMax}倍以下`},
+    tokens: {...pairedRatio(a, b, 'inputTokens', LINES.tokenRatioMax), medians: {A: a.inputTokens.applicableMedian, B: b.inputTokens.applicableMedian}, line: `当てはまる依頼の入力tokenの合計（AとBの両方で測れた組）がAの${LINES.tokenRatioMax}倍以下。Bの測定不能は未達`},
+    speed: {...pairedRatio(a, b, 'wallMs', LINES.wallRatioMax), medians: {A: a.wallMs.applicableMedian, B: b.wallMs.applicableMedian}, line: `当てはまる依頼の壁時計の合計（AとBの両方で測れた組）がAの${LINES.wallRatioMax}倍以下。Bの測定不能は未達`},
     stops: {verdict: verdictOf(b.permissionDenials <= a.permissionDenials && b.hookErrors === 0 && b.errorResults <= a.errorResults && b.noWriteChange.length <= a.noWriteChange.length && b.violations.length === 0), A: {permissionDenials: a.permissionDenials, hookErrors: a.hookErrors, errorResults: a.errorResults, noWriteChange: a.noWriteChange, endsWithQuestion: a.endsWithQuestion}, B: {permissionDenials: b.permissionDenials, hookErrors: b.hookErrors, errorResults: b.errorResults, noWriteChange: b.noWriteChange, endsWithQuestion: b.endsWithQuestion, violations: b.violations}, line: 'Bの許可の拒否・error終了・書かずに終えた変更依頼がAより多くない、hookのerror 0、権限違反 0（質問で終えた回答は報告だけ）'},
   };
   if (codex) items.codex = {verdict: reachVerdict(codex.B.reached), ...codex, line: 'Codex B: implementation.mdを読むか`start`がguidanceを返す、全試行'};

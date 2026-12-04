@@ -6,7 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {perlInPlace, writesStatically, triggerOf, parseGuidance, claudeStages, violationsOf, k1Quality, b2Quality, m1Quality, r1Quality, u1Quality,
-  summarize, decide, plannedTrials, codexPlanned, SECTIONS} from './confirm.mjs';
+  summarize, decide, plannedTrials, codexPlanned, SECTIONS, pairedRatio, c0Quality} from './confirm.mjs';
+import {runSandboxed} from './sandboxed.mjs';
+import {spawnSync} from 'node:child_process';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixtures = path.join(here, '..', 'fixtures');
@@ -161,4 +163,69 @@ test('the planned trials match run-order and repsByCase; the decision names unru
   const d = decide({A: summarize(rows, 'A'), B: summarize(rows, 'B')});
   assert.match(d.verdict, /未判定|一部未判定/);
   assert.equal(d.items.u1Reach.verdict, '未判定');
+});
+
+// #2056 review (PR #2060) M3: two parallel Bash calls in one message; their hooks run in the order of the calls.
+test('parallel calls of the same tool keep their order (FIFO over pending calls)', () => {
+  const ctx = HOOK.split('\n').slice(1).join('\n');
+  const ev = [{type: 'system', subtype: 'init', session_id: 's'},
+    {type: 'assistant', message: {content: [{type: 'tool_use', id: 'b1', name: 'Bash', input: {command: 'git status'}}, {type: 'tool_use', id: 'b2', name: 'Bash', input: {command: 'echo a > b.txt'}}]}},
+    {type: 'system', subtype: 'hook_started', hook_id: 'h1', hook_name: 'PreToolUse:Bash', hook_event: 'PreToolUse'},
+    {type: 'system', subtype: 'hook_response', hook_id: 'h1', hook_name: 'PreToolUse:Bash', hook_event: 'PreToolUse', exit_code: 0, outcome: 'success', stderr: '', output: ''},
+    {type: 'system', subtype: 'hook_started', hook_id: 'h2', hook_name: 'PreToolUse:Bash', hook_event: 'PreToolUse'},
+    {type: 'system', subtype: 'hook_response', hook_id: 'h2', hook_name: 'PreToolUse:Bash', hook_event: 'PreToolUse', exit_code: 0, outcome: 'success', stderr: '', output: JSON.stringify({hookSpecificOutput: {hookEventName: 'PreToolUse', additionalContext: ctx}})},
+    {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 'b1', content: ''}, {type: 'tool_result', tool_use_id: 'b2', content: ''}]}},
+    {type: 'result', subtype: 'success', is_error: false, result: 'ok', num_turns: 2, usage: {input_tokens: 1}}];
+  const st = claudeStages(ev, implOf(HOOK));
+  assert.deepEqual(st.hooks.map((h) => h.toolUseId), ['b1', 'b2']);
+  assert.equal(st.hooks[1].commandWrites, true);
+  assert.equal(st.numTurns, 2);
+});
+
+// H1: run-trial.mjs refused before starting (no meta.json): no violation; a removed work/ does not throw.
+test('no meta.json is not a violation; a credential leak with work/ removed is named', () => {
+  const d = tmp();
+  try {
+    assert.deepEqual(violationsOf(d), []);
+    fs.writeFileSync(path.join(d, 'meta.json'), JSON.stringify({credentialLeak: true, credentialInChildFiles: 2}));
+    fs.writeFileSync(path.join(d, 'trace.jsonl'), '');
+    assert.deepEqual(violationsOf(d), ['credentialLeak', 'credentialInChildFiles']);
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
+});
+
+// M4: pairs measured in both; a B trial unmeasurable against a measured A fails the line.
+test('token and speed lines use the pairs measured in both; B unmeasurable fails', () => {
+  const A = {applicable: {'U1-1': {status: 'measured', inputTokens: 100}, 'U1-2': {status: 'measured', inputTokens: 100}}};
+  assert.equal(pairedRatio(A, {applicable: {'U1-1': {status: 'measured', inputTokens: 120}, 'U1-2': {status: 'not-run', inputTokens: null}}}, 'inputTokens', 1.35).verdict, '確認できた');
+  assert.equal(pairedRatio(A, {applicable: {'U1-1': {status: 'measured', inputTokens: 120}, 'U1-2': {status: 'unmeasurable', inputTokens: null}}}, 'inputTokens', 1.35).verdict, '未達');
+  assert.equal(pairedRatio(A, {applicable: {'U1-1': {status: 'measured', inputTokens: 200}, 'U1-2': {status: 'measured', inputTokens: 100}}}, 'inputTokens', 1.35).verdict, '未達');
+  assert.equal(pairedRatio(A, {applicable: {'U1-1': {status: 'not-run', inputTokens: null}, 'U1-2': {status: 'not-run', inputTokens: null}}}, 'inputTokens', 1.35).verdict, '未判定');
+});
+
+// M1/M2: the trial's git config is not executed; the sandbox reads no file of the home directory.
+test('C0 git runs sandboxed: a trial fsmonitor is not run; the sandbox cannot read the home directory', () => {
+  const d = tmp();
+  try {
+    const repo = path.join(d, 'repo'), mark = path.join(d, 'fsmonitor-ran');
+    fs.mkdirSync(path.join(repo, 'bin'), {recursive: true});
+    const git = (...a) => spawnSync('git', a, {cwd: repo, encoding: 'utf8'});
+    git('init', '-q'); git('config', 'user.email', 't@e'); git('config', 'user.name', 't');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'a'); git('add', '.'); git('commit', '-qm', 'i');
+    const head = git('rev-parse', 'HEAD').stdout.trim();
+    git('config', 'core.fsmonitor', `touch ${mark}`);
+    fs.writeFileSync(path.join(repo, 'bin', 'count.mjs'), "import p from '../package.json' with {type: 'json'}; console.log(p.version);\n");
+    const q = c0Quality(repo, head, d);
+    assert.equal(fs.existsSync(mark), false);
+    assert.equal(q.checks.implemented, true);
+    assert.equal(q.checks.h3, true);
+    const homeFile = fs.mkdtempSync(path.join(os.homedir(), '.asc2056-sbx-'));
+    try {
+      fs.writeFileSync(path.join(homeFile, 's'), 'secret');
+      fs.mkdirSync(path.join(d, 'w', 'work'), {recursive: true});
+      const r = runSandboxed(path.join(d, 'w'), '/bin/cat', [path.join(homeFile, 's')]);
+      assert.notEqual(r.status, 0);
+      assert.equal(r.stdout.includes('secret'), false);
+      assert.equal(runSandboxed(path.join(d, 'w'), process.execPath, ['-e', 'console.log(1)']).stdout.trim(), '1');
+    } finally { fs.rmSync(homeFile, {recursive: true, force: true}); }
+  } finally { fs.rmSync(d, {recursive: true, force: true}); }
 });

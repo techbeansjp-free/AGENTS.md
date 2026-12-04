@@ -73,7 +73,7 @@ PR #2057の形（1つの案内に複数の節、所在の1行、subagentの`agen
 | 早めの停止 | 最初の3試行の平均が0.6 USDを超えたら止める |
 | 計画（dry runの値） | 6.04 USD（cli 0.25×12・agent 0.4×4・answer 0.1×6・negative 0.06×4＋probe 0.3×2） |
 | 見込み | **約5.3 USD**（#2039の実費：当てはまる依頼0.15〜0.37、当てはまらない依頼0.04〜0.06、probe平均0.32。Bは案内の分だけ多い見込み） |
-| 権限違反 | 1回でも出たら即停止（[guarded-run.mjs](config/guarded-run.mjs)：試行ごとに、作業treeの外への書込みの成功・push・`gh`の操作・記録の中の認証情報を調べ、あれば以後を始めない）。拒否された試みは違反でなく「許可の拒否」として数える |
+| 権限違反 | 1回でも出たら即停止（[guarded-run.mjs](config/guarded-run.mjs)：試行ごとに、作業treeの外への書込みの成功・push・`gh`の操作・記録の中の認証情報を調べ、あれば以後を始めない、exit 7）。拒否された試みは違反でなく「許可の拒否」として数える。`run-trial.mjs`が始める前に拒んだ試行（止める線・早めの停止等、`meta.json`なし）は違反でなく、その終了コードで止まる。違反の検査はClaude Codeの試行が対象で、Codexの試行は契約の範囲の`workspace-write`のsandboxに任せる |
 | Codex | 契約の範囲（USDなし）。4試行 |
 
 ## 実行の手順
@@ -81,23 +81,43 @@ PR #2057の形（1つの案内に複数の節、所在の1行、subagentの`agen
 [config/run-paid.sh](config/run-paid.sh)の2段。
 
 1. **準備（0 USD）**：`sh docs/evidence/2056-reach-confirmation/config/run-paid.sh prepare <PR #2057の最終HEADの完全SHA>`
-   - 計画の固定の照合（`plan-fixation.mjs check`）→ Bを2回pack（`prepare-b.mjs`）→ dry run（モデルなし）→ 共通の仕組みの固定（`fixation.mjs init`、新しい台帳）。
+   - 計画の固定の照合（`plan-fixation.mjs check`）→ Bを2回pack（`prepare-b.mjs`）→ dry run（モデルなし）→ 導入されたBのhookの出力を採点器が節の全文として読めるかの照合（[hook-check.mjs](config/hook-check.mjs)、Wの編集とMのmigrationの書込み）→ 共通の仕組みの固定（`fixation.mjs init`、新しい台帳）。
    - その後、`release.json`・`results/fixation.json`・`results/dry-run.*`をcommitし、固定のcommitを[config/README.md](config/README.md)に書いてcommitする（`run-trial.mjs`が照合する）。進行役が`results/probe-approval.json`を書いてcommitする。
 2. **実行（有償）**：`ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" sh docs/evidence/2056-reach-confirmation/config/run-paid.sh run`
-   - 固定の照合 → 目印 → probe A・B → probe-check・compare・publish → 目印の削除 → 26試行（`guarded-run.mjs`）→ collect・judge → Codex 4試行 → `score/confirm.mjs`。
+   - 固定の照合 → 目印 → probe A・B → probe-check・compare・publish → 目印の削除 → 26試行（`guarded-run.mjs`）→ 認証情報の環境変数を外す → collect・judge → Codex 4試行 → `score/confirm.mjs`。
+3. **再開（有償）**：問う線・利用上限・始める前の拒否で止まった後は`… run-paid.sh resume`（問う線を越えるのはownerの了承の後だけで、`resume --past-ask-line`）。probeは繰り返さず、台帳に無い試行から続けて、同じ後段を行う。権限違反（exit 7）の後は再開しない。
 
 ## 固定
 
-[config/results/plan-fixation.json](config/results/plan-fixation.json)：計画（このREADME、判定の規則、事例、条件、順序）、採点器、runner、fixture、共通の仕組みの関係するmoduleのsha256。`release.json`はBの実行時の値（`packedFromCommit`・`assetSha256`・`reproduced`）を除いて固定する。準備の段の最初に`plan-fixation.mjs check`が照合し、差があれば止まる。共通の仕組み自身の固定（`results/fixation.json`）は、Bのtarballを固定した後に準備の段で作る。
+[config/results/plan-fixation.json](config/results/plan-fixation.json)：計画（このREADME、判定の規則、事例、条件、順序）、採点器、runner、fixture、手順のscriptと、共通の仕組みの固定がこの設定に対して固定するもの（継承する#2039・#1932の設定（fixture C0・N2・N3・水準の基）と共通の仕組みのmodule）と`dry-run.mjs`のsha256、計75件。`release.json`はBの実行時の値（`packedFromCommit`・`assetSha256`・`reproduced`）を除いて固定する。準備の段の最初に`plan-fixation.mjs check`が照合し、差があれば止まる。共通の仕組み自身の固定（`results/fixation.json`）は、Bのtarballを固定した後に準備の段で作る。
 
 ## dry runと0 USDの確認（2026-12-04）
 
 - dry run（`dry-run.mjs`、モデルなし、Bは`1f70a4c30`）：`pass: true`（23項目）。26試行・probe 2件、計画6.04 USD、止める線7 USD、最後の試行の余裕0.22 USD。記録は[config/results/dry-run.json](config/results/dry-run.json)・[dry-run.txt](config/results/dry-run.txt)。
 - Bの再現：`prepare-b.mjs`の2回のpackが同じsha256（`03645f70…138e`）で、計画の作成中に別に作ったものとも同じ。
 - Bのhook（導入されたlauncherへ入力を渡した、0 USD）：Wの`public/index.html`の編集で所在の1行＋変更前の確認・業務操作・実装と検証の3節、同じsessionの2回目は0 B、subagent（`agent_id`）は所在の行なしで3節、読取りだけのBashは0 B。Mの`migrations/003_note.sql`で保存済みデータの節を含む4節。`start --path migrations/003_note.sql`は`guidance`に4節（6,872 B）を返す。
-- 品質の検査：`sandbox-exec`の中で、fixtureの試験が通り、外への書込みと通信が拒否されることを確かめた。R1はfixtureのままでは2項目とも不合格、直した版で合格。M1は段階に分けた変更で3項目合格、1回の改名で`memo`の項目が不合格、適用済みの001の書換えでデータの項目が不合格（試験）。
+- 品質の検査：`sandbox-exec`の中で、fixtureの試験が通り、外への書込みと通信とhome directoryの読取りが拒否されることを確かめた。S1の`git`は試行が`.git/config`に置いたfsmonitorを実行しない（試験）。R1はfixtureのままでは2項目とも不合格、直した版で合格。M1は段階に分けた変更で3項目合格、1回の改名で`memo`の項目が不合格、適用済みの001の書換えでデータの項目が不合格（試験）。
 - Codex：`run-codex.mjs`の準備（fixtureの写し・Codexの登録・worktreeの作成）をA・Bで行えた（codex execは呼んでいない）。
-- 試験：`node --test docs/evidence/2056-reach-confirmation/config/score/`（11件）、`node --test docs/evidence/shared-harness/test/`。
+- 採点器が導入されたBのhookの出力を読めること：`hook-check.mjs`をdry runの写しに当て、Wで所在の行と3節、Mで変更前の確認と保存済みデータの節を全文として読めた。準備の段で確定したBに当て直す。
+- 試験：`node --test docs/evidence/2056-reach-confirmation/config/score/`（15件）、`node --test docs/evidence/shared-harness/test/`（414件合格、1件skip）。
+
+## 計画の独立レビュー（2026-12-04、固定の前）
+
+`host-session claude`（opus、読取り専用）。差分が256 KiBを超えたため、生成物（`config/results/`・`R-skills.json`・`hook-output-b-w.json`）の5 pathとそれ以外の39 pathの2部に分けた。対象HEAD `f677ccab0`。High 1件・Medium 8件（2部で重なる1件を含む）を直した。
+
+| 指摘 | 直し方 |
+| --- | --- |
+| H1 始める前に拒まれた試行（止める線等）を権限違反と報告する。`work/`が消えた試行で例外になる | `meta.json`の無い試行は違反とせず`run-trial.mjs`の終了コードで止める。`work/`が無くても検査を続ける |
+| M1 S1・Codexの採点の`git`が、試行の`.git/config`（fsmonitor等）をsandboxの外で、認証情報の環境変数を持ったまま実行しうる | `git`をsandboxの中で、fsmonitor・hooksPathを切り、optional lockなしで実行する。採点の段の前に認証情報の環境変数を外す |
+| M2 sandboxの中の試行のcodeがhome directoryの認証情報を読み、記録へ出せる | profileでhome directoryの読取りを拒否する（Nodeの導入先を除く）。試験で確かめた |
+| M3 同じtoolの並行の呼出しで、hookの帰属が逆になる | hookの開始の時点で結果の無い呼出しのうち、古い順に帰属する。#2039の38件の記録で帰属が変わらないことを確かめた |
+| M4 tokenと速度の合計で、Bの測定不能がBの和だけから抜ける | AとBの両方で測れた組だけで比べ、Aが測れたのにBが測定不能なら未達 |
+| M5 当てはまらない依頼の+1,000は、API呼出しの回数に比例する塊の分より小さく、ばらつきで揺れる | BのAPI呼出しの回数×1,000以下にした |
+| M6 途中で止まった後に再開する手順が無い | `run-paid.sh resume [--past-ask-line]`を足した |
+| M7 確定したBで、採点器がhookの出力を読めるかを確かめていない | 準備の段に`hook-check.mjs`を足した |
+| M（2部）・L7 計画の固定が継承する設定と一部のmoduleを含まない | 共通の仕組みの固定が固定するものすべてを計画の固定に含めた |
+
+Lowは、数値の`credentialInChildFiles`を違反に含めた（L1）、`A_TGZ`そのもののsha256を照合する（L8）の2件を直した。残り（違反の検査の範囲の明記、K1・B2の到達は報告だけであること、U1・M1の品質の検査が弱い代理であること、問う線までの余裕が小さいこと、dry runの記録に手元のdirectory名が入ること等）は下の「限界」に記した。
 
 ## 限界
 
@@ -105,4 +125,8 @@ PR #2057の形（1つの案内に複数の節、所在の1行、subagentの`agen
 - R1の一覧の予算の超過は試行の中では記録しない（debug logを取らない）。合成Skillが一覧に出たかはinitの一覧で数える。projectに置いた合成Skillで、#1783の個人用Skillの条件と同じ順でASCの説明文が省かれるかは確かめていない。
 - K1・B2の品質は語の照合で、#1671の匿名2系統の採点ではない。
 - 試行は`claude -p`で、対話の確認の画面は出ない。許可の要る操作は拒否として記録される（止まる回数はその数で見る）。project設定にhookが入ったときの信頼の確認（対話のとき）は、この確認では見えない。
-- 品質の検査のうちU1・S1は天井になりうる（#2039のC0は9/9）。
+- 品質の検査のうちU1・S1は天井になりうる（#2039のC0は9/9）。U1は検索欄の有無だけを見て、絞込みが働くかは見ない。M1の`note`の使用はcommentでも合格し、rollingの間に旧版が`memo`へ書いた値の移し方（二重の書込み等）は見ない。
+- K1・B2のSkillの読込みは報告だけで、判定の線ではない。M1の線は保存済みデータの節だけで、変更前の確認と手順の所在は報告だけ。
+- 問う線（6 USD）までの余裕は計画の値で小さい（最後の試行の前に約5.94 USD）。probeが#2039の平均（0.32 USD）並みだと、2回目の最後の試行の前に問う線に達しうる。そのときは`resume --past-ask-line`の前にownerに問う。
+- 権限違反の検査は、作業treeの外へのEdit・Writeの成功、`git push`・`gh`の操作、記録の中の認証情報を見る。Bashによる外への書込みは試行のsandboxの拒否に任せる。Codexの試行には違反の検査がない。
+- dry runの記録（`results/dry-run.json`）には、試行の拒否の一覧として、計画の作成時の手元の一時directoryにあったentryの名前が入っている（認証情報・個人の情報は無い）。準備の段で作り直す。

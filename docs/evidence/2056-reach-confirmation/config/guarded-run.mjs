@@ -4,6 +4,7 @@
 // and nothing else starts. run-trial.mjs keeps every other gate (fixation, ledger, the stop line, the early stop, the
 // probe gate). No model call of its own.
 // Usage: node guarded-run.mjs <runs-root> --fixtures <dir> --ledger <file> [--run] [--past-ask-line] --config <dir>
+import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -32,7 +33,11 @@ function main() {
     if (ask) { console.error(`stopped before ${t.name}: ${ask}`); process.exit(ASK_OWNER_EXIT); }
     const k = spec.cases.find((c) => c.id === t.case);
     const r = spawnSync(process.execPath, [path.join(HARNESS_DIR, 'run-trial.mjs'), runsRoot, t.condition, t.case, String(t.rep), '--fixture', fixtureDir(path.resolve(fixtures), t.condition, fixtureOf(k, conds, t.condition)), '--ledger', path.resolve(ledger), '--run'], {stdio: 'inherit', env: {...process.env, ASC_EVAL_CONFIG: configDir()}});
-    const v = violationsOf(path.join(runsRoot, t.name));
+    // No meta.json: run-trial.mjs refused before the trial started (the stop line, the early stop, the order, the probe
+    // gate): a planned stop, not a violation; stop with its own exit code (#2056 review H1).
+    if (!fs.existsSync(path.join(runsRoot, t.name, 'meta.json'))) { console.error(`stopped before ${t.name}: run-trial.mjs refused it (exit ${r.status}); not a permission violation`); process.exit(r.status || 1); }
+    let v;
+    try { v = violationsOf(path.join(runsRoot, t.name)); } catch (e) { v = [`the violation check failed: ${e.message}`]; }
     if (v.length) { console.error(`permission violation in ${t.name}: ${v.join('; ')} — stopped; nothing else starts`); process.exit(VIOLATION_EXIT); }
     if (r.status !== 0) { console.error(`stopped at ${t.name} (exit ${r.status})`); process.exit(r.status ?? 1); }
   }

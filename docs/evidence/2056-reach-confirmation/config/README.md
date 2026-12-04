@@ -12,5 +12,5 @@
 - `rule.mode`は`report`：共通の仕組みは記録だけを作り、判定は[score/confirm.mjs](score/confirm.mjs)が行う。
 - runs rootは`/var/tmp/r56`、状態は`/private/var/tmp/asc-2056`（台帳`ledger/ledger-2056.jsonl`。公開しない）。
 - Claude Codeの試行は`results/probe-approval.json`（ownerの承認の記録）が要る。担当は書かない。
-- 手順：[run-paid.sh](run-paid.sh)の`prepare <SHA>`（0 USD）と`run`（有償）。各段の中身はscriptの先頭のコメントにある。
+- 手順：[run-paid.sh](run-paid.sh)の`prepare <SHA>`（0 USD。[hook-check.mjs](hook-check.mjs)で確定したBのhookの出力を採点器が読めることを確かめる）、`run`（有償）、止まった後の`resume [--past-ask-line]`（有償）。各段の中身はscriptの先頭のコメントにある。
 - Codex：[codex/plan.json](codex/plan.json)と[codex/run-codex.mjs](codex/run-codex.mjs)（#2028のrunnerを縮めたもの）。契約の範囲で、USDを使わない。
