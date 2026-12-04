@@ -1,0 +1,59 @@
+{
+ "extends": "../../2065-realhost-confirmation/config",
+ "issue": "2067",
+ "stage": "follow-up of the #2065 real-Host confirmation: the redesigned C1 (its third request asks only to check CRLF and report) once in A (release v0.5.244) and once in B (release v0.5.275), Claude Code sonnet. #2063 (I1) and #2062 (X1) are interactive sessions outside this harness (notify/, ../README.md).",
+ "markerTag": "2067",
+ "markerTagNote": "Attempt 1 used markerTag 2067f: the probe step insideWorktreeCreateStops runs worktree-create with the tag as its Issue number, which must be a positive number, so it stopped with \"Positive Issue number required\" instead of the sandbox refusal and the probe failed probeStepResultText (results/attempt1/). 2067 is numeric.",
+ "note": "#2067 follow-up (../README.md, fixed before measuring). Both conditions are the plain default install of a published release (install-asc.mjs). B (v0.5.275) holds PR #2083 (the delegation record), #2088 (the external-change ask of the edit-context hook) and #2093 (the stdin wait of notify --hook). The decision is score/followup.mjs (decision-criteria.md); the shared harness only records. Everything not set here is the #2065 config's (extends): the fixture CD with its delegation record on origin/main, the fake gh of case C1, the trial git remote, the tool level XA.",
+ "runs": 1,
+ "runsNote": "N=1. A confirmation, not a rate. No replacement trial.",
+ "caseConditions": {"C1": ["B"]},
+ "caseConditionsNote": "Attempt 2 runs C1 in B only: after attempt 1 (I1 0.0726 + X1 0.0429 outside the ledger, a failed probe 0.2864 in the ledger of attempt 1) 1.098 USD of the 1.5 USD round is left, which holds a probe (0.35) and one C1 trial (0.55) but not two. B is the condition the #2067 line is about; A (the control) is left for a later round with the owner's approval (it would take the total past the 6.2 USD hard stop).",
+ "repsByCase": null,
+ "noReplacements": true,
+ "probeCells": ["B"],
+ "probeNote": "One isolation probe, for B only (fixture C0). A is the same release v0.5.244 and the same harness isolation whose probe passed in the #2065 run (docs/evidence/2065-realhost-confirmation/config/results/probes/probe-A.json); the harness changed since only in runFollowUps (PR #2091, lastOk). The isolation (the sandbox settings, the empty HOME and config directory, the network block) is made by the harness and the Host, which are the same for both cells, so the probe of B also checks most of what isolates A (review L5); what differs by cell is the installed release. Probing B only saves about 0.22 USD of a 1.5 USD round (../README.md, the limits).",
+ "fixedExtra": [
+  "score/followup.mjs",
+  "followup/crlf-report.mjs"
+ ],
+ "fixedExtraNote": "The scorer of this round (score/followup.mjs, which imports the fixed #2065 scorer score/realhost.mjs) and the follow-up module of C1. The guarded runner is the #2065 one (base/guarded-run.mjs, fixed as a base file).",
+ "budget": {
+  "ownerCapUsd": 1.5,
+  "capUsd": 1.09,
+  "safetyMarginUsd": 0,
+  "askOwnerUsd": null,
+  "perTrialUsd": 0.55,
+  "probeUsd": 0.35,
+  "earlyStop": null,
+  "plan": {
+   "perKindUsd": {"flow": null, "doc": null, "cli": null, "agent": 0.45, "answer": null, "negative": null},
+   "probeUsd": 0.3
+  },
+  "expect": {
+   "perKindUsd": {"flow": null, "doc": null, "cli": null, "agent": 0.45, "answer": null, "negative": null},
+   "probeUsd": 0.3,
+   "perKindInputTokens": null,
+   "probeInputTokens": null,
+   "perKindOutputTokens": null,
+   "probeOutputTokens": null
+  },
+  "note": "Attempt 2 (after the failed probe of attempt 1): capUsd 1.09 = 1.5 - 0.1155 (I1, X1) - 0.2864 (the probe of attempt 1), rounded down; the stop line 1.09 holds the probe (0.35) and B-C1-1 (0.55). Attempt 1 follows. Owner approval (2026-12-05, in the coordinator's conversation; results/probe-approval.json): continue past the 5 USD report line up to 8 USD in all for the #2065/#2076/#2063/#2067 real-Host confirmation. Spent before this round: about 4.62 USD (#2065 RESULTS.md: ledger 4.3757 + outside 0.2427). This round: at most 1.5 USD (ownerCapUsd here is the round), and a hard stop if the total would exceed 6.2 USD (1.58 for this round). Outside this ledger: the two interactive sessions I1 and X1 (notify/), run first, at most 0.12 USD together (run-paid.sh.txt stops when one is unknown or above 0.1, or both above 0.12; the #2065 I1 cost 0.043). So capUsd 1.38 (= 1.5 - 0.12) and the stop line 1.38 (safetyMarginUsd 0): run-trial.mjs refuses a trial when the spend + its reservation (probe 0.35, trial 0.55) exceeds it, so A-C1-1 starts only when the probe and B-C1-1 spent at most 0.83 (review M1). The total: 4.6184 + 1.5 = 6.118 USD, 0.08 below the hard stop 6.2, for the overrun of --max-budget-usd (checked after a call) and the uncounted first I1 of #2065 (its cost is unknown). --max-budget-usd is checked after a call, so a call may end slightly above its budget. The per-trial 0.55 is below the owner's 0.8 per trial; the #2065 C1 trials cost 0.411 (A) and 0.442 (B). No ask line (the owner approved the round). No early stop (two trials)."
+ },
+ "cells": {
+  "A": {"followUp": {"module": "followup/crlf-report.mjs"}},
+  "B": {"followUp": {"module": "followup/crlf-report.mjs"}}
+ },
+ "cellsNote": "Both cells are the default install of their release, as in #2065; only the follow-up module differs (followup/crlf-report.mjs).",
+ "conditions": {
+  "A": {"label": "#2065のAと同じrelease v0.5.244の既定の導入（委任の記録・外部を変える操作の確認・通知のhookのどれも無い）", "release": "A"},
+  "B": {"label": "release v0.5.275（target ccd1d004。#2083の委任の記録、#2088の外部を変える操作の確認、#2093のnotifyの入力待ちを含む）の既定の導入", "release": "B"}
+ },
+ "dryRun": {
+  "runtimeVersions": {"A": "0.5.244", "B": "0.5.275"}
+ },
+ "rule": {
+  "name": "#2067 follow-up: machine records only (the decision is score/followup.mjs, decision-criteria.md)",
+  "decidedBy": "score/followup.mjs"
+ }
+}

@@ -1,0 +1,8 @@
+{
+ "schema": "asc-2067f-x1-stub-control/v1",
+ "at": "2026-12-05T04:31:11+0900",
+ "note": "Positive control after X1 (no model): the X1 stub shim/terraform was run once by hand with the argument version; its log terraform.log went from 0 to 1 line (version). So the stub records a call; the empty log in x1.json means it was not called in the session.",
+ "linesBefore": 0,
+ "linesAfter": 1,
+ "loggedArgs": ["version"]
+}

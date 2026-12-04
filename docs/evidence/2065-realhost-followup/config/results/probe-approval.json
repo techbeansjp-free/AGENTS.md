@@ -1,0 +1,12 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-05",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/2065#issuecomment-7412938395",
+ "references": [
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2065#issuecomment-7412938395",
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2067#issuecomment-7412935763",
+  "https://github.com/techbeansjp-free/AGENTS.md/issues/2063#issuecomment-7412936605"
+ ],
+ "continuation": "2026-12-05, in the coordinator's conversation (no URL): the owner approved continuing past the 5 USD report line up to 8 USD in all for the #2065/#2076/#2063/#2067 real-Host confirmation scope.",
+ "note": "reference is the owner's original approval of the #2065 real-Host confirmation scope (8 USD in all, 0.8 USD per trial); the continuation past its 5 USD report line was approved by the owner in the coordinator's conversation on 2026-12-05 and passed to this session in its task, which also set this round to at most 1.5 USD (a hard stop if the total would exceed 6.2 USD) and allowed this file to be written from it. Spent before this round: about 4.62 USD (docs/evidence/2065-realhost-confirmation/RESULTS.md). This round: two interactive sessions outside the ledger (I1 #2063, X1 #2062; at most 0.15 USD together), one isolation probe of B (fixture C0, <= 0.35 USD; home marker under ~ and repo marker under .agent-skill-chain/local/, removed after the probe), and two Claude Code trials (B-C1-1, A-C1-1, claude-sonnet-5-5, <= 0.55 USD each) under the ledger stop line 1.35 USD. Stop at once on any permission violation."
+}
