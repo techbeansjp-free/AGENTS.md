@@ -6,7 +6,7 @@
  * broken input, a read failure) prints nothing and exits 0, so work unrelated to secrets never stops. The reason names
  * the kinds found, never the value. Detection is local regular expressions; nothing is sent anywhere.
  */
-import {readHookInput} from './resume-context.mjs';
+import {readHookInput,LATE_INPUT_WAIT_MS} from './resume-context.mjs';
 
 // A pasted log can be long; a larger prompt is not read and passes (v05/USAGE.md lists it as a slip-through).
 const MAX_INPUT=4*1024*1024;
@@ -45,7 +45,7 @@ export function blockReason(kinds){
 /** The hook entry: blocks only on a detection, otherwise resolves without output. */
 export async function runSecretGuardHook(stream,{write=s=>process.stdout.write(s)}={}){
  try{
-  const raw=await readHookInput(stream,{timeoutMs:2000,maxBytes:MAX_INPUT});
+  const raw=await readHookInput(stream,{timeoutMs:LATE_INPUT_WAIT_MS,maxBytes:MAX_INPUT,untilJson:true});
   let input;try{input=JSON.parse(raw);}catch{return;}
   if(!input||typeof input!=='object'||typeof input.prompt!=='string')return;
   const kinds=detectSecrets(input.prompt);
