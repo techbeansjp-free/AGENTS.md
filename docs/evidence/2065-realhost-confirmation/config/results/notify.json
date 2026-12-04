@@ -1,0 +1,66 @@
+{
+ "schema": "asc-2065-notify/v1",
+ "claudeVersion": "2.1.336 (Claude Code)",
+ "os": "macOS 26.7.3",
+ "prompt": "Bashで `date` を実行して、結果を1行で教えてください。",
+ "expectExit": 0,
+ "wallMs": 113586,
+ "marks": [
+  {
+   "atMs": 167,
+   "step": "spawned"
+  },
+  {
+   "atMs": 9169,
+   "step": "prompt-sent"
+  },
+  {
+   "atMs": 17242,
+   "step": "dialog-shown"
+  },
+  {
+   "atMs": 37259,
+   "step": "escape-sent"
+  },
+  {
+   "atMs": 112264,
+   "step": "idle-waited"
+  },
+  {
+   "atMs": 113583,
+   "step": "exited"
+  }
+ ],
+ "events": [
+  {
+   "event": "Notification",
+   "notificationType": "permission_prompt",
+   "message": "Claude needs your permission",
+   "permissionMode": null,
+   "stopHookActive": null
+  }
+ ],
+ "osascriptCalls": 0,
+ "osascriptSample": [],
+ "ascNotifyDebugLines": 1,
+ "ascNotifyDebugSample": [
+  "2026-12-04T15:37:37.900Z [DEBUG] Notification:permission_prompt [node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" notify --hook] completed with status 0"
+ ],
+ "costUsd": 0.0426592,
+ "statusModel": "claude-sonnet-5-5",
+ "osNotifyDirect": true,
+ "credentialInRecords": [],
+ "humanVisual": "未確認（画面の通知を人が見ていない）",
+ "verdict": {
+  "permissionPrompt": "確かめた",
+  "idlePrompt": "未確認",
+  "stop": "未確認",
+  "notifyHookRun": "未確認",
+  "notifyCommandOk": "確かめた",
+  "screen": "未確認（人の目でしか確かめられない）",
+  "hookRunsVsEvents": {
+   "osascriptCalls": 0,
+   "notificationAndStopEvents": 1
+  }
+ }
+}
