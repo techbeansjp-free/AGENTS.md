@@ -225,7 +225,10 @@ test('start names where the matching sections are (path, headings, bytes; not th
  try{
   const plain=path.join(base,'plain');fs.mkdirSync(plain);
   const repo=path.join(base,'repo');fs.mkdirSync(repo);
-  const git=(...a)=>execFileSync('git',['-c','user.name=t','-c','user.email=t@example.invalid','-c','commit.gpgsign=false',...a],{cwd:repo,stdio:'pipe'});
+  // Same isolation as test_post_merge_check: no inherited GIT_* (a hook running npm test sets them), no global or system config or hooks.
+  const env={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',
+   GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
+  const git=(...a)=>execFileSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null',...a],{cwd:repo,stdio:'pipe',env});
   git('init','-q');fs.writeFileSync(path.join(repo,'a.txt'),'a\n');git('add','a.txt');git('commit','-q','-m','a');
   const wt=path.join(base,'wt');git('worktree','add','-q','-b','feature/x',wt);
   for(const dir of [plain,wt]){
