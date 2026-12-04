@@ -5,6 +5,7 @@
 // 出力は件数と分類名だけ。commandの全文・secretは出さない。
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, basename } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 // 重い順。複合commandは最も重い区分で数える。
 const ORDER = ['merge-release', 'push', 'pr-write', 'gh-api', 'file-edit', 'git-local', 'other-exec', 'run-tests', 'gh-read', 'local-read'];
@@ -30,11 +31,71 @@ function classifySegment(seg) {
   if (/^(cat|ls|grep|head|tail|wc|echo|pwd|find|diff|stat|sleep|test|\[|true|git\s+(status|log|rev-parse|remote|ls-remote|fetch|show|diff|branch|ls-files|--version)|date|which|jq)\b/.test(s)) return 'local-read';
   return 'other-exec';
 }
+// 引用符の中身を 'Q' に潰し、コマンド置換（$(...)・`...`・<(...)・>(...)）は本体を取り出して 'S' に置き換える。
+// 置換は二重引用符の中でも実行されるので、引用符の中でも取り出す（単一引用符の中は実行されない）。
+function scanSubst(cmd) {
+  const bodies = [];
+  let out = '';
+  const skipQuoted = (i, q) => { // cmd[i] は開き引用符。閉じ引用符の次の位置を返す（置換の本体の中の引用符を読み飛ばす用）
+    i++;
+    while (i < cmd.length && cmd[i] !== q) i += q === '"' && cmd[i] === '\\' ? 2 : 1;
+    return i + 1;
+  };
+  const takeParen = (i) => { // cmd[i] は '(' の次。対応する ')' までを本体として返す
+    let depth = 1; let j = i;
+    while (j < cmd.length && depth > 0) {
+      const c = cmd[j];
+      if (c === "'" || c === '"') { j = skipQuoted(j, c); continue; }
+      if (c === '\\') { j += 2; continue; }
+      if (c === '(') depth++;
+      else if (c === ')') depth--;
+      j++;
+    }
+    bodies.push(cmd.slice(i, depth === 0 ? j - 1 : j));
+    return j;
+  };
+  const takeBacktick = (i) => { // cmd[i] は '`' の次
+    let j = i;
+    while (j < cmd.length && cmd[j] !== '`') j += cmd[j] === '\\' ? 2 : 1;
+    bodies.push(cmd.slice(i, j));
+    return j + 1;
+  };
+  const subst = (i) => { // i で置換が始まるなら本体を取って次の位置を返す。始まらなければ -1
+    if ((cmd[i] === '$' || cmd[i] === '<' || cmd[i] === '>') && cmd[i + 1] === '(') return takeParen(i + 2);
+    if (cmd[i] === '`') return takeBacktick(i + 1);
+    return -1;
+  };
+  let i = 0;
+  while (i < cmd.length) {
+    const c = cmd[i];
+    if (c === "'") { i = skipQuoted(i, "'"); out += 'Q'; continue; }
+    if (c === '"') {
+      i++;
+      while (i < cmd.length && cmd[i] !== '"') {
+        if (cmd[i] === '\\') { i += 2; continue; }
+        const n = cmd[i] === '$' || cmd[i] === '`' ? subst(i) : -1;
+        i = n >= 0 ? n : i + 1;
+      }
+      i++; out += 'Q'; continue;
+    }
+    if (c === '\\') { out += cmd.slice(i, i + 2); i += 2; continue; }
+    const n = subst(i);
+    if (n >= 0) { out += 'S'; i = n; continue; }
+    out += c; i++;
+  }
+  return { outer: out, bodies };
+}
+// 区切り: && || ; | 改行、単独の & （バックグラウンド）。2>&1・&>・>&・<& のリダイレクトの & では分けない。
+const SPLIT = /&&|\|\||;|\||(?<![<>&])&(?![>&])|\n/;
+function segmentClasses(cmd, depth = 0) {
+  const { outer, bodies } = scanSubst(cmd);
+  const cls = outer.split(SPLIT).map(classifySegment).filter(Boolean);
+  if (depth < 8) for (const b of bodies) cls.push(...segmentClasses(b, depth + 1));
+  return cls;
+}
 export function classify(tool, input) {
   if (tool !== 'Bash') return tool === 'Write' || tool === 'Edit' ? 'file-edit' : 'other-exec';
-  // 引用符の中の区切り文字（| ; && 等）で分割しないよう、引用符の中身を潰す
-  const cmd = stripHeredoc(String(input.command ?? '')).replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, 'Q');
-  const segs = cmd.split(/&&|\|\||;|\||\n/).map(classifySegment).filter(Boolean);
+  const segs = segmentClasses(stripHeredoc(String(input.command ?? '')));
   let best = 'local-read';
   for (const c of segs) if (ORDER.indexOf(c) < ORDER.indexOf(best)) best = c;
   return segs.length ? best : 'other-exec';
@@ -67,4 +128,4 @@ function main(roots) {
   for (const t of trials) { const b = (out.byRoot[t.root] ??= { trials: 0, trialsWithDenial: 0, denials: 0, byClass: {}, byTier: {} }); b.trials++; if (t.n) b.trialsWithDenial++; }
   console.log(JSON.stringify(out, null, 1));
 }
-if (import.meta.url === `file://${process.argv[1]}`) main(process.argv.slice(2));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));

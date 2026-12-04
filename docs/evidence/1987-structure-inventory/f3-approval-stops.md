@@ -14,7 +14,7 @@
 
 ## 方法
 
-- script：[f3/tally.mjs](f3/tally.mjs)。`node docs/evidence/1987-structure-inventory/f3/tally.mjs /var/tmp/r1932 /var/tmp/x1965 /var/tmp/s1887 /var/tmp/s1887c`。
+- script：[f3/tally.mjs](f3/tally.mjs)（検査：[f3/tally.test.mjs](f3/tally.test.mjs)）。`node docs/evidence/1987-structure-inventory/f3/tally.mjs /var/tmp/r1932 /var/tmp/x1965 /var/tmp/s1887 /var/tmp/s1887c`。
 - 数えたもの：各試行の`trace.jsonl`にある`result`記録の`permission_denials`を、`tool_use_id`で重複を除いて数えた。
   - `claude -p`は承認できないので、承認確認に当たった呼出しは拒否され、ここに残る。対話のsessionでの承認確認と、判定の場所は同じである【推】。
   - 意図的な漏えい検査（試行名に`probe`を含む）は除いた。
@@ -28,7 +28,7 @@
 | #1887（c05の測り直し） | `s1887c` | 4 | 1 | 1 |
 | 計 | | 92 | 57 | 143 |
 
-- 分類：commandを引用符の外で`&&` `||` `;` `|`・改行に分け（heredocの本文は除く）、区分ごとに判定し、複合commandは最も重い区分で数えた。区分は正規表現による近似で、誤分類があり得る（`other-exec`は3件）。
+- 分類：commandを引用符の外で`&&` `||` `;` `|`・単独の`&`・改行に分け（heredocの本文は除く。`2>&1`等のリダイレクトの`&`では分けない。引用符の中も含め、`$(...)`・バッククォートのコマンド置換は本体を別に分類に入れる）、区分ごとに判定し、複合commandは最も重い区分で数えた。区分は正規表現による近似で、誤分類があり得る（`other-exec`は3件）。
 - 条件：Claude Code、`--permission-mode acceptEdits`、allowの規則なし。sandboxの自動許可（`autoAllowBashIfSandboxed`）は#1932の試行の設定で確認した。#1887は水準Xと記録されている（#1887の記録）。#1965は同じ水準とみているが、設定を個別に照合していない【未確認】。偽のGitHub。
 
 ## 集計
