@@ -121,7 +121,7 @@ test('hook: other edits, other tools, a tree without the table and a spec direct
  fs.copyFileSync(path.join(root,'00_利用案内.md'),path.join(copy,'00_利用案内.md'));fs.copyFileSync(path.join(root,WARRANTY),path.join(copy,WARRANTY));
  assert.equal(specCheckHookOutput(post(root,'.agent-skill-chain/templates/specs/'+WARRANTY),{projectDir:root}),null);
  // The pointer to every finding is a command the agent can run as written.
- assert.match(context(specCheckHookOutput(post(root,WARRANTY),{projectDir:root})),/全件は node \.agent-skill-chain\/bin\/asc\.mjs spec-check ".+" で見られる/);
+ assert.match(context(specCheckHookOutput(post(root,WARRANTY),{projectDir:root})),/全件はproject directoryで node \.agent-skill-chain\/bin\/asc\.mjs spec-check ".+" を実行すると見られる/);
  // Without the placement table heading the tree is not a spec tree of the template.
  fs.writeFileSync(path.join(root,'00_利用案内.md'),'# 案内\n');
  assert.equal(specCheckHookOutput(post(root,WARRANTY),{projectDir:root}),null);

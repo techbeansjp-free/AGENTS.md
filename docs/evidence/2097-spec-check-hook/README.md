@@ -42,6 +42,8 @@ ASC spec-check: 編集したdocs/specs/details/02_要件/03_品質保証範囲.m
 全件はspec-check docs/specsで見られる。
 ```
 
+最後の1行は、この実機確認の後に、独立レビューの指摘で実行できる形に変えた（現在は「全件はproject directoryで node .agent-skill-chain/bin/asc.mjs spec-check "docs/specs" を実行すると見られる。」）。変更後の文面は単体testで確かめ、実機では再確認していない。
+
 ### 2.2 出荷するcommand（shellの前段で仕様書らしいpathだけNodeを起動）
 
 1の計測で、仕様書以外の編集でもNodeの起動に約90〜130 msかかると分かった（下の3）。commandを、入力に仕様書らしいpathが無ければNodeを起動しない形に変え、fixtureを作り直して再び確かめた。hookの前後に時刻を記録する行を、fixtureの設定だけに足した（配布するcommandには無い）。

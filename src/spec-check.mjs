@@ -212,7 +212,7 @@ export function hookMessage(result,edited,shownSpecs){
   `ASC spec-check: 編集した${shownSpecs}/${edited}について、仕様書の機械検査で次を検出した（仕様書は書き換えていない）。`,
   '検出した事実:',...lines.slice(0,MAX_REPORTED),...rest,
   `判断が要ること（Agentと利用者が決める）: ${[...(duplicates.length?['二重記載は、どちらを正本に残し、他を参照に置き換えるかは判断が要る。']:[]),...(broken.length?['参照切れは、正本に定義を足すか、参照を直すかを決める。']:[])].join('')}`,
-  `全件は node .agent-skill-chain/bin/asc.mjs spec-check ${JSON.stringify(shownSpecs)} で見られる。`
+  `全件はproject directoryで node .agent-skill-chain/bin/asc.mjs spec-check ${JSON.stringify(shownSpecs)} を実行すると見られる。`
  ].join('\n');
 }
 
