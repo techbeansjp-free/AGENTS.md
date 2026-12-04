@@ -45,3 +45,5 @@
   - 是正しないLow（記録のみ）：`$(cat <<'EOF' … EOF)`の本文に対にならない`)`がある場合の読み違い。
 - 4回目（是正の再レビュー）：HEAD `b149f3471b5449205cfa2c362e4ac5e78968b932`、差分sha256 `e6debdca08f2ef40b11a2cd0bd2e8a15fa3c1c1b364a3e7d92803318c322999a`。前回のMedium 2件・Low 4件はすべて解消、範囲外の新しいHigh・Mediumなし。Lowの回帰（`${…}`・`$((…))`・`[[…]]`の中の置換を読まない）と、`GIT_NAMES`の代表名（`pack-*.pack`）、古いコメントを1 commitで是正した（Lowのため再レビューしない）。
   - 是正しないLow（記録のみ）：repositoryの下位dirからの`-path`・`-regex`で入れ子のcloneの`.git`を選ぶ削除、linked worktreeの根・`-maxdepth 1`・`-name '*.lock'`の過剰な拒否（安全側）。
+- 5回目（#2057 のmerge後、origin/main `dc36755f9ad97b2ae631a01cebae343fb6e4ba88` を取り込んだ後）：HEAD `f22146e95106880d406be976a78a1b667db1cbaf`、base を origin/main にしてこのPRの10個のpathに限った差分（sha256 `e4b4b1c4cb543537f69fe1e9747c1cd2c118cc0ef392c175083d79bf7f761b49`）。衝突の解消（在庫の3file、上限322、binの説明）と 9f51516 の Low の是正に High・Mediumなし。mainの notify（Notification・Stop）・secret-guard（UserPromptSubmit）はPreToolUseと別のイベントで、DECISIONSの経路と矛盾しない。
+  - 是正しないLow（記録のみ）：`${…}`・`[[…]]`の中の二重引用符にある`'`を単一引用符の始まりとして読み、その後ろの置換を読み落とす。`.git`の`*.rev`・`*.keep`を選ぶ`-name`。
