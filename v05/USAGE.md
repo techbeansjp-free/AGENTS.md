@@ -103,6 +103,8 @@ pathはproject root相対、`appliesTo`はglobではなく完全一致またはd
 
 未保存変更・未追跡/ignoredファイル・未push commit・入れ子repo・他の作業やプロセスがあれば保持する。`git status`がcleanなだけで削除可能と判断しない。squash・rebase mergeでもPRのHEADと作業先の対応を確認し、強制削除やresetは行わない。複数repoではそれぞれのPRのマージ先に従い、同期・削除できた対象と保留理由を報告する。詳細は[配布Skill](../skills/asc/SKILL.md#マージ後の同期と整理)を参照する。
 
+任意：読取りのghの呼出し（`gh pr view`・`gh pr checks`・`gh search issues`）が承認確認で止まる場合、利用者は自分のHostの許可設定で、読取りに限って許可を選べる。`gh api`（前方一致の許可は書込みのmethodも通す）と、merge・release・push等の書込みは許可に含めない。ASCは利用者の設定を変更せず、この許可規則の効果は測定していない。
+
 `asc-v05 docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>]`は、そのworktreeのcompose project（既定はdirectory名をcomposeの規則で正規化した名前）と`asc.worktree=<worktreeの実path>`（既定）のlabelを持つcontainer・volume・image・networkを読取り専用で調べ、種別ごとの削除候補と保持理由、`down`を行うべきかをJSONで返す。Dockerの`version`・`ls`・`inspect`だけを呼び、削除・停止・`down`は行わない。出力は削除許可ではない。build cacheは列挙しない。projectとworktreeのどちらのlabelも持たない資源は、project containerが使うものだけを常に保持として一覧する。`asc.worktree`等のlabelを持つcompose外のcontainerでも、running・paused・restartingのものは削除候補にせず保持とし、それが使う資源も保持する。`--output`は`worktree-verify`と同じくworktree外の新規fileにだけ書き、`down`前の記録に使う。Dockerが使えない・応答しない場合はexit 1で終了する。
 
 `asc-v05 merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --reviewed <完全HEAD> [--require-check <name>]... [--grant-at <ISO 8601> (--revocation-repo <owner/repo> | --revocation-owner <owner>)...]`は、GitHubのPRについてmerge直前に機械で観測できる項目（open・Draftでない、HEAD・baseの一致、`mergeStateStatus`、レビュー対象HEADとの一致かその上のbaseのclean mergeの連鎖、baseのrulesets・branch保護の必須checkの全成功、strictなbaseではHEADがbaseを含むこと、未解決thread、記録された「常に許可」の取消しの定型行、closing keywordと関連付けの一覧）をJSONで返す。`--after-merge`はMERGED状態・merge commit・baseがそのcommitを含むこと・merge commitとPRのHEADのtreeの一致を読み戻す。`gh api`のGETとGraphQLのqueryだけを使い、merge・`update-branch`・CIの再実行は行わない。1項目でも成功でなければexit 2で、読めない・未完了・必須checkの未設定も失敗とする。`info`（closingの一覧、merge後のtreeの不一致等）と`not-applicable`は失敗に含めない。`BEHIND`やcancelledのcheckには次の手順を`next`に示す。出力はmergeの許可ではない。
@@ -666,9 +668,9 @@ UI・API・永続化・入力境界のpathには「業務操作を単位にし�
 **費用と効果（実験的な登録。既定にせず、勧めない）**：
 - 登録しなければ費用はかからない。
 - 登録すると、Bash・Edit・Write・MultiEditの呼出しごとにhookが動く。hookの遅延は、出荷するcodeの有効な計測（load 4.1→3.8、300回）でp95 93.9 ms（空のNodeの起動はp95 69.4 ms）。
-- 測定した費用は、C2（案内の読む契機）とC4改（このhook）を合わせたもので、tokenの中央値+32%（当てはまる依頼だけの値）、費用+22%（Qの18試行全体、当てはまらない依頼を含む）、壁時計の時間の中央値18.1秒→27.3秒（同じく18試行全体）。36試行、1つのmodelとfixture。C4改だけの分は分けていない。
+- 測定した費用は、案内を読む契機の追加と、このhookを合わせた値で、tokenの中央値+32%（当てはまる依頼だけの値）、費用+22%と壁時計の時間の中央値18.1秒→27.3秒は、当てはまらない依頼を含む各条件18試行の比較（登録なしと登録ありで計36試行）。1つのmodelとfixture。このhookだけの分は分けていない。
 - 品質（結果の正しさ）への効果は未測定である（比較の相手が9/9の天井）。
-- Bashの書込みの検出（(c)）は、無償の試験と過去の記録の再生だけで確かめた。有償の試行では発火していない。
+- Bashの書込みの検出は、無償の試験と過去の記録の再生だけで確かめた。有償の試行では発火していない。
 
 Claude Code（`.claude/settings.json`）:
 
