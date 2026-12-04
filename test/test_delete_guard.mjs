@@ -47,6 +47,7 @@ const DENY=[
  // third review: a quoted glob for .git, names inside .git from the main checkout's root, other paths of -exec rm
  "find . -name '\\.git' -exec rm -rf {} +",'find . -name logs -type d -exec rm -rf {} +',"find . -name '*.pack' -delete",'find . -name objects -exec rm -rf {} +',
  'find . -name x -exec rm -rf "$TMPDIR" \\;',
+ 'echo ${X:-$(rm -rf ~)}','[[ -n "$(rm -rf "$TMPDIR"/*)" ]] && echo x','(( $(rm -rf ~; echo 1) ))',"find . -name 'pack-*' -delete",
 ];
 const ASK=[
  'rm -rf /Users/u/Library/Caches','rm -rf ~/other-project/build','rm -rf /opt/homebrew/var/x','sudo rm -rf /usr/local','echo hi && rm --recursive ~/x',
@@ -59,7 +60,7 @@ const PASS=[
  // variables assigned in the same command: a literal path, mktemp -d, a loop over literal paths
  'T=$(mktemp -d); trap "rm -rf $T" EXIT; rm -rf "$T"','T=`mktemp -d`; rm -rf $T',`D=${SP}/a; rm -rf "$D"`,'export TMPDIR=/private/var/tmp/asc-2056/tmp; rm -rf "$TMPDIR"',
  `for d in ${SP}/a ${SP}/b; do rm -rf "$d"; done`,'B=/tmp/w; rm -rf "$B/out" "${B}/log"','cd "$D"; cd /tmp/w && rm -rf out','(cd /tmp/w && rm -rf out) && rm -rf dist',
- 'find . -type d -empty -delete','git commit -m "fix: \\`rm -rf \\$TMPDIR\\` を拒否する"','git commit -m "x \\$(rm -rf /)"',"find build -name '*' -delete","find /tmp/w -name '.*' -delete",'find src -name logs -exec rm -rf {} +','find src -path "*/gen/*" -delete','echo "$(ls -la)"','find . -name "*.github-cache" -delete','find . -name "*.orig" -o -print','X=/tmp/a; rm -rf "${X:-/tmp/b}"','T=$(mktemp -d -t asc.XXXX); rm -rf "$T"','sudo -u x rm -rf /tmp/w',
+ 'find . -type d -empty -delete','git commit -m "fix: \\`rm -rf \\$TMPDIR\\` を拒否する"','git commit -m "x \\$(rm -rf /)"',"[[ $x == '$(rm -rf /)' ]]","find build -name '*' -delete","find /tmp/w -name '.*' -delete",'find src -name logs -exec rm -rf {} +','find src -path "*/gen/*" -delete','echo "$(ls -la)"','find . -name "*.github-cache" -delete','find . -name "*.orig" -o -print','X=/tmp/a; rm -rf "${X:-/tmp/b}"','T=$(mktemp -d -t asc.XXXX); rm -rf "$T"','sudo -u x rm -rf /tmp/w',
  // not recursive, not a deletion, or the deletion is only data (quotes, here-documents, messages)
  'rm -f "$TMPDIR/foo"','rm foo.txt','ls | xargs rm -f','git worktree remove /r/repo/.worktrees/x','git rm -r src/old','find . -name "*.log" -print',
  'git commit -m "rm -rf $TMPDIR is bad"',"echo 'rm -rf /'",'gh issue comment 1 --body-file - <<EOF\nrm -rf "$TMPDIR"\nEOF','cat <<\'EOF\' > x.md\nrm -rf /\nEOF',

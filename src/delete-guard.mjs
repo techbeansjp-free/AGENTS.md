@@ -225,7 +225,7 @@ function globMatches(test,pattern,names){
 }
 // Names inside a .git directory that a -name test from the main checkout's root would also select.
 const GIT_NAMES=['objects','refs','logs','hooks','info','index','HEAD','ORIG_HEAD','FETCH_HEAD','packed-refs','config','description',
- 'COMMIT_EDITMSG','worktrees','modules','lfs','heads','tags','remotes','pack','x.pack','x.idx','x.rev','x.keep','index.lock','ab','0123456789abcdef0123456789abcdef012345'];
+ 'COMMIT_EDITMSG','worktrees','modules','lfs','heads','tags','remotes','pack','pack-0123456789abcdef0123456789abcdef01234567.pack','pack-0123456789abcdef0123456789abcdef01234567.idx','x.rev','x.keep','index.lock','ab','0123456789abcdef0123456789abcdef012345'];
 // Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
 const shellDeletes=args=>{const c=args.findIndex(a=>/^-[a-z]*c[a-z]*$/.test(a.v));return c>=0&&/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/.test(args[c+1]?.v??'');};
 

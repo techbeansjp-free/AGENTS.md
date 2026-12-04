@@ -30,11 +30,13 @@ function skipDouble(s,i){
  }
  return s.length;
 }
-// The code of the command substitutions $(…) and `…` that run in raw double-quoted text (an escaped \$ or \` is data).
-function substitutionsIn(raw){
+// The code of the command substitutions $(…) and `…` that run in raw text: double-quoted text (an escaped \$ or \` is
+// data) or, with quotes, unquoted text such as ${…}, $((…)) and [[…]] (a single-quoted part is data).
+function substitutionsIn(raw,quotes=false){
  const subs=[];
  for(let i=0;i<raw.length;i++){
   if(raw[i]==='\\'){i++;continue;}
+  if(quotes&&raw[i]==="'"){const j=raw.indexOf("'",i+1);i=j<0?raw.length:j;continue;}
   if(raw[i]==='$'&&raw[i+1]==='('&&raw[i+2]!=='('){const e=skipBalanced(raw,i+1,'(',')');subs.push(raw.slice(i+2,e));i=e;}
   else if(raw[i]==='`'){let j=i+1;while(j<raw.length&&raw[j]!=='`'){if(raw[j]==='\\')j++;j++;}subs.push(raw.slice(i+1,j));i=j;}
  }
@@ -60,7 +62,7 @@ export function lex(s){
    }
    if(c==='$'){
     expand=true;
-    if(s[i+1]==='('||s[i+1]==='{'){const e=skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}');if(s[i+1]==='('&&s[i+2]!=='(')subs.push(s.slice(i+2,e));v+=s.slice(i,e+1);i=e+1;continue;}
+    if(s[i+1]==='('||s[i+1]==='{'){const e=skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}');if(s[i+1]==='('&&s[i+2]!=='(')subs.push(s.slice(i+2,e));else subs.push(...substitutionsIn(s.slice(i+2,e),true));v+=s.slice(i,e+1);i=e+1;continue;}
     v+=c;i++;continue;
    }
    if(c==='`'){expand=true;const j=s.indexOf('`',i+1);const e=j<0?s.length:j;subs.push(s.slice(i+1,e));v+=s.slice(i,e+1);i=e+1;continue;}
@@ -88,9 +90,9 @@ export function lex(s){
   if(c==='\n'){i++;out.push({t:'op',v:'\n'});if(pending.length)readHeredocs();continue;}
   if(c==='#'){while(i<s.length&&s[i]!=='\n')i++;continue;}
   // Arithmetic (( … )) and the test [[ … ]] are kept as one word: their < and > compare, they do not redirect.
-  if(c==='('&&s[i+1]==='('){const e=skipBalanced(s,i,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,adjacent:e+1});i=e+1;continue;}
-  if(c==='['&&s[i+1]==='['&&/[ \t]/.test(s[i+2]??'')){let e=s.indexOf(']]',i+2);while(e>0&&!/[ \t]/.test(s[e-1]))e=s.indexOf(']]',e+1);e=e<0?s.length:e+2;out.push({t:'w',v:s.slice(i,e),expand:true,adjacent:e});i=e;continue;}
-  // Process substitution <(…) / >(…) is a word (not a redirection) and is not analysed.
+  if(c==='('&&s[i+1]==='('){const e=skipBalanced(s,i,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,subs:substitutionsIn(s.slice(i+2,e-1),true),adjacent:e+1});i=e+1;continue;}
+  if(c==='['&&s[i+1]==='['&&/[ \t]/.test(s[i+2]??'')){let e=s.indexOf(']]',i+2);while(e>0&&!/[ \t]/.test(s[e-1]))e=s.indexOf(']]',e+1);e=e<0?s.length:e+2;out.push({t:'w',v:s.slice(i,e),expand:true,subs:substitutionsIn(s.slice(i+2,e-2),true),adjacent:e});i=e;continue;}
+  // Process substitution <(…) / >(…) is a word (not a redirection); its code is kept in subs and not analysed here.
   if((c==='<'||c==='>')&&s[i+1]==='('){const e=skipBalanced(s,i+1,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,subs:[s.slice(i+2,e)],adjacent:e+1});i=e+1;continue;}
   const op=OPS.find(o=>s.startsWith(o,i));
   if(op){
