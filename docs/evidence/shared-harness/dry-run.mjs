@@ -11,6 +11,8 @@
 // (run-trial.mjs priorSpendProblems), the plan against the stop line, and prints the launch command of every probe and
 // planned trial of the built conditions with the --settings content of the first trial of each fixture kind. Output has
 // no absolute local paths: the root is written as <scratch>, the ledger directory as <ledger-dir>.
+// #2065: two different releases compared on purpose: dryRun.runtimeVersions ({<condition>: version}) replaces the check of one
+// runtime version, and dryRun.otherEntriesExpected lists the Skill entries other than asc that may differ.
 // #1844 probe 1: with a confined level, --runs-root <dir> (the runs root of the measurement) is checked against the 44-byte
 // limit of Claude Code's per-uid temp directory (runsRootTmpDir).
 // Usage: node dry-run.mjs <new-scratch-root> --tarball-<C> <tgz>... [--ledger <file>] [--runs-root <dir>] [--allow-unreleased] [--out <json>] --config <dir>
@@ -441,7 +443,11 @@ function main() {
   add('sameCommitSubjects', [built.filter((c) => !plain.includes(c)), plain].every((cs) => !cs.length || subjectSets(cs) === 1), report.copies[first].commitSubjects);
   if (report.startWorktrees) add('startWorktree', startWorktreesOk(report.startWorktrees), report.startWorktrees);
   // #1932: conditions of different releases (rule.mode overhead) run different ASC versions by design.
-  if (!overheadLikeMode(conds.rule?.mode)) add('sameRuntimeVersion', new Set(Object.values(report.fixtures).map((r) => r.runtimeVersion)).size === 1, report.fixtures[first].runtimeVersion);
+  // #2065: dryRun.runtimeVersions ({<condition>: version}) compares two releases on purpose: each fixture runs the version
+  // pinned for its condition instead of one version for all.
+  const pinnedVersions = conds.dryRun?.runtimeVersions ?? null;
+  if (pinnedVersions) add('runtimeVersionsAsPinned', Object.entries(report.fixtures).every(([id, r]) => typeof pinnedVersions[id.split('-')[0]] === 'string' && r.runtimeVersion === pinnedVersions[id.split('-')[0]]), Object.fromEntries(Object.entries(report.fixtures).map(([id, r]) => [id, r.runtimeVersion ?? null])));
+  else if (!overheadLikeMode(conds.rule?.mode)) add('sameRuntimeVersion', new Set(Object.values(report.fixtures).map((r) => r.runtimeVersion)).size === 1, report.fixtures[first].runtimeVersion);
   else report.runtimeVersions = Object.fromEntries(Object.entries(report.fixtures).map(([id, r]) => [id, r.runtimeVersion ?? null]));
   if (conds.overhead) add('overheadConfig', overheadConfigProblems(conds, spec, configDir()).length === 0, overheadConfigProblems(conds, spec, configDir()));
   // #1996: rule.mode reduction checks maxCostRatio as judge.mjs does (overhead.mjs reductionRuleProblems); other modes add no check.
@@ -468,7 +474,8 @@ function main() {
     if (texts) {
       add('readTriggerFirstSentenceOnly', Object.values(report.compare).every((x) => x.readTrigger.pass), Object.fromEntries(Object.entries(report.compare).map(([f, x]) => [f, x.readTrigger.problems])));
       add('ascDescriptionAsIntended', Object.values(report.compare).every((x) => x.ascDescription.pass && x.otherEntriesDiffer.length === 0), texts.ascDescription);
-    } else add('otherEntriesSame', Object.values(report.compare).every((x) => x.otherEntriesDiffer.length === 0));
+    // #2065: dryRun.otherEntriesExpected names the Skill entries other than asc that may differ (two releases compared).
+    } else add('otherEntriesSame', Object.values(report.compare).every((x) => x.otherEntriesDiffer.every((n) => (dr.otherEntriesExpected ?? []).includes(n))), Object.fromEntries(Object.entries(report.compare).map(([f, x]) => [f, x.otherEntriesDiffer])));
     add('installedDiffExpected', Object.values(report.compare).every((x) => x.installedDiff.every((p) => diffAllowed(p, dr.installedDiffExpected ?? [])) && (dr.requiredDiff ?? []).every((p) => x.installedDiff.includes(p))),
       Object.fromEntries(Object.entries(report.compare).map(([f, x]) => [f, x.installedDiff])));
   }

@@ -704,6 +704,7 @@ export const persistOf = (conds = loadConditions()) => conds.sessionPersistence 
 // object {status, prompt, ...}; with a prompt the harness resumes the same session once with it (budget: the trial's
 // budget minus the session's cost, at least FOLLOW_UP_MIN_USD), writes that stream to trace-followup.jsonl and records the
 // follow-up in meta.json followUp (its trace sha256 is pinned through meta.json). A cell without followUp is as before.
+// #2065: {prompts: [...]} (followUpPrompts) resumes the session once per prompt; the streams go to the same trace in order.
 export const FOLLOW_UP_MIN_USD = 0.05;
 export const FOLLOW_UP_TRACE = 'trace-followup.jsonl';
 export function followUpModuleOf(cell, root = configDir()) {
@@ -750,13 +751,49 @@ export function editedFilesOf(events, cwd) {
 // whole trial) and costUsd the resumed part (total - the session's cost). A resumed total below the session's cost is
 // taken as the resumed part alone (costBasis per-invocation). A resume launched without a numeric total gives
 // trialCostUsd null, so the trial's settlement keeps its reservation (ledger.mjs).
+// #2065: the prompts of a follow-up module's output: prompts (a list of non-empty strings, at most FOLLOW_UP_MAX_PROMPTS;
+// anything else gives none) or the single prompt as before. The hash of a list is over the prompts joined by "\n\0\n".
+export const FOLLOW_UP_MAX_PROMPTS = 3;
+export function followUpPrompts(out) {
+  if (!out || typeof out !== 'object') return [];
+  if (out.prompts !== undefined && out.prompts !== null) {
+    const ok = Array.isArray(out.prompts) && out.prompts.length > 0 && out.prompts.length <= FOLLOW_UP_MAX_PROMPTS && out.prompts.every((p) => typeof p === 'string' && p.trim());
+    return ok ? [...out.prompts] : [];
+  }
+  return typeof out.prompt === 'string' && out.prompt ? [out.prompt] : [];
+}
+// #2065: the resumes of a list of prompts, in order (run(prompt, budgetUsd) launches one resume and returns {stdout, ...}).
+// Each gets the trial's budget minus the session's cumulative cost so far. A single prompt gets at least FOLLOW_UP_MIN_USD
+// as it always did; in a list of two or more, no resume (the first included) is started when less than FOLLOW_UP_MIN_USD is
+// left (stoppedForBudget), so the trial does not run past its budget by a minimum per resume. A resume without a successful
+// result ends the list.
+// lastOk: the last resume started returned a successful result (CodeRabbit PR #2091: a joined trace may still end with an
+// earlier resume's success, so the record must not read the list as delivered from the trace alone).
+export function runFollowUps(prompts, {budget, startTotal, run}) {
+  const runs = [];
+  let total = startTotal ?? 0, left = null, stoppedForBudget = false, lastOk = null;
+  for (const p of prompts) {
+    const rest = budget - total;
+    if (prompts.length > 1 && rest < FOLLOW_UP_MIN_USD) { stoppedForBudget = true; break; }
+    left = Number(Math.max(FOLLOW_UP_MIN_USD, rest).toFixed(4));
+    const rr = run(p, left, runs.length);
+    runs.push(rr);
+    const res = String(rr.stdout ?? '').trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).reverse().find((e) => e?.type === 'result') ?? null;
+    lastOk = Boolean(res && !res.is_error);
+    if (!lastOk) break;
+    if (typeof res.total_cost_usd === 'number') total = res.total_cost_usd >= total ? res.total_cost_usd : total + res.total_cost_usd;
+  }
+  return {runs, left, stoppedForBudget, lastOk};
+}
 export function followUpRecord({sessionResult, sessionId, moduleRun, resumeRun = null, cwd, level = null, sessionModel = null, initProblemsOf = null}) {
   if (!sessionResult || sessionResult.is_error || !sessionId) return {status: 'not-run', reason: !sessionId ? 'no session id' : 'the session gave no successful result'};
   let out = null;
   try { out = JSON.parse(moduleRun.stdout ?? ''); } catch { out = null; }
   if (moduleRun.status !== 0 || !out || typeof out !== 'object' || Array.isArray(out)) return {status: 'module-failed', moduleExit: moduleRun.status, moduleStderr: String(moduleRun.stderr ?? '').slice(0, 500)};
-  const {prompt = null, ...rest} = out;
-  const base = {module: rest, promptSha256: prompt ? crypto.createHash('sha256').update(prompt).digest('hex') : null, promptBytes: prompt ? Buffer.byteLength(prompt) : 0};
+  const {prompt: _prompt = null, prompts: _prompts = null, ...rest} = out;
+  const list = followUpPrompts(out), prompt = list.length ? list.join('\n\0\n') : null;
+  const base = {module: rest, promptSha256: prompt ? crypto.createHash('sha256').update(prompt).digest('hex') : null, promptBytes: prompt ? Buffer.byteLength(prompt) : 0,
+    ...(list.length > 1 || Array.isArray(_prompts) ? {prompts: list.length, resumes: resumeRun?.resumes ?? 0} : {})};
   if (!prompt) return {status: String(out.status ?? 'no-prompt'), ...base};
   if (!resumeRun) return {status: 'resume-failed', reason: 'not resumed', ...base};
   const events = String(resumeRun.stdout ?? '').trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } });
@@ -771,12 +808,15 @@ export function followUpRecord({sessionResult, sessionId, moduleRun, resumeRun =
     if (sessionModel && init.model !== sessionModel) initIssues.push(`model ${init.model} != ${sessionModel}`);
     if (level && initProblemsOf) initIssues.push(...initProblemsOf(init, level));
   }
-  const s0 = sessionResult.total_cost_usd ?? 0, total = typeof last?.total_cost_usd === 'number' ? last.total_cost_usd : null;
+  // A list whose last resume gave no result: its cost is unknown (the trace's last result is an earlier resume's).
+  const s0 = sessionResult.total_cost_usd ?? 0, total = list.length > 1 && resumeRun.lastOk === false && !resumeRun.lastHasResult ? null : typeof last?.total_cost_usd === 'number' ? last.total_cost_usd : null;
   const cumulative = total !== null && total >= s0;
   const part = total === null ? null : Number((cumulative ? total - s0 : total).toFixed(8));
   const trialCostUsd = total === null ? null : Number((cumulative ? total : s0 + total).toFixed(8));
-  const ok = last && !last.is_error && initIssues.length === 0;
-  return {status: ok ? 'delivered' : 'resume-failed', ...(initIssues.length ? {initProblems: initIssues} : {}), ...base, exit: resumeRun.status, signal: resumeRun.signal ?? null,
+  // #2065: a list ends early (a failed resume, or too little budget left: runFollowUps) is not delivered.
+  const incomplete = list.length > 1 && ((resumeRun.resumes ?? 0) < list.length || resumeRun.lastOk === false);
+  const ok = last && !last.is_error && initIssues.length === 0 && !incomplete;
+  return {status: ok ? 'delivered' : 'resume-failed', ...(initIssues.length ? {initProblems: initIssues} : {}), ...(incomplete ? {reason: resumeRun.stoppedForBudget ? 'budget left below the minimum before a later prompt' : 'a resume of the list gave no successful result'} : {}), ...base, exit: resumeRun.status, signal: resumeRun.signal ?? null,
     resolvedModel: init?.model ?? null, initTools: init?.tools ?? null, initPermissionMode: init?.permissionMode ?? null,
     resultTotalCostUsd: total, costBasis: total === null ? null : cumulative ? 'cumulative' : 'per-invocation', costUsd: part, trialCostUsd,
     numTurns: last?.num_turns ?? null, resultSubtype: last?.subtype ?? null, usage: last?.usage ?? null,
@@ -1469,14 +1509,23 @@ async function main() {
       let out = null; try { out = JSON.parse(moduleRun.stdout ?? ''); } catch { out = null; }
       let resumeRun = null;
       const sessionId = init?.session_id ?? null;
-      if (last && !last.is_error && sessionId && moduleRun.status === 0 && out?.prompt) {
-        const left = Number(Math.max(FOLLOW_UP_MIN_USD, budget - (last.total_cost_usd ?? 0)).toFixed(4));
+      // #2065: the module may give a list (prompts): the session is resumed once per prompt, in order, each with the
+      // trial's budget minus the session's cumulative cost so far; a resume without a successful result ends the list.
+      const prompts = followUpPrompts(out);
+      if (last && !last.is_error && sessionId && moduleRun.status === 0 && prompts.length) {
         const r0 = Date.now();
-        const rr = runClaude(['-p', out.prompt, ...flags({level: cell.level, model: conds.model, budget: left, maxTurns, settingsFile, debugFile, persist, resume: sessionId})], 'group-followup.json');
-        followUpStream = scrub(rr.stdout); followUpStderr = scrub(rr.stderr); followUpGroup = rr.group ?? null;
+        const {runs, left, stoppedForBudget, lastOk} = runFollowUps(prompts, {budget, startTotal: last.total_cost_usd ?? 0,
+          run: (p, usd, i) => runClaude(['-p', p, ...flags({level: cell.level, model: conds.model, budget: usd, maxTurns, settingsFile, debugFile, persist, resume: sessionId})], `group-followup${i ? `-${i + 1}` : ''}.json`)});
+        const rr = runs[runs.length - 1] ?? {stdout: '', stderr: '', status: null, signal: null};
+        // The group checked for left processes: the first resume that left one or could not list them, else the last.
+        followUpGroup = runs.map((x) => x.group).find((g) => g && (g.leftAfter || g.psFailed)) ?? runs.map((x) => x.group).filter(Boolean).pop() ?? null;
+        // A single prompt keeps the bytes it always wrote (review L12); a list is joined in order.
+        followUpStream = runs.length === 1 ? scrub(rr.stdout) : runs.length ? runs.map((x) => scrub(x.stdout).trim()).filter(Boolean).join('\n') + '\n' : '';
+        followUpStderr = runs.map((x) => scrub(x.stderr)).join('\n');
         fs.writeFileSync(path.join(dir, FOLLOW_UP_TRACE), followUpStream);
         fs.writeFileSync(path.join(dir, 'stderr-followup.txt'), followUpStderr);
-        resumeRun = {stdout: followUpStream, status: rr.status, signal: rr.signal, wallMs: Date.now() - r0, budgetUsd: left};
+        resumeRun = {stdout: followUpStream, status: rr.status, signal: rr.signal, wallMs: Date.now() - r0, budgetUsd: left, resumes: runs.length, stoppedForBudget, lastOk,
+          lastHasResult: runs.length ? String(rr.stdout ?? '').split('\n').some((l) => { try { return JSON.parse(l)?.type === 'result'; } catch { return false; } }) : false};
       }
       followUp = {...followUpRecord({sessionResult: last, sessionId, moduleRun, resumeRun, cwd, level: cell.level, sessionModel: init?.model ?? null, initProblemsOf: initProblems}), moduleWallMs, ...(resumeRun ? {budgetUsd: resumeRun.budgetUsd, traceSha256: fileSha(path.join(dir, FOLLOW_UP_TRACE))} : {})};
     }

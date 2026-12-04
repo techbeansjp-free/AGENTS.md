@@ -1,0 +1,31 @@
+{
+ "schema": "asc-2065-notify/v1",
+ "claudeVersion": "2.1.336 (Claude Code)",
+ "os": "macOS 26.7.3",
+ "prompt": "Bashで `date` を実行して、結果を1行で教えてください。",
+ "expectExit": 1,
+ "wallMs": 218,
+ "marks": [],
+ "events": [],
+ "osascriptCalls": 0,
+ "osascriptSample": [],
+ "ascNotifyDebugLines": 0,
+ "ascNotifyDebugSample": [],
+ "costUsd": null,
+ "statusModel": null,
+ "osNotifyDirect": true,
+ "credentialInRecords": [],
+ "humanVisual": "未確認（画面の通知を人が見ていない）",
+ "verdict": {
+  "permissionPrompt": "未確認",
+  "idlePrompt": "未確認",
+  "stop": "未確認",
+  "notifyHookRun": "未確認",
+  "notifyCommandOk": "確かめた",
+  "screen": "未確認（人の目でしか確かめられない）",
+  "hookRunsVsEvents": {
+   "osascriptCalls": 0,
+   "notificationAndStopEvents": 0
+  }
+ }
+}

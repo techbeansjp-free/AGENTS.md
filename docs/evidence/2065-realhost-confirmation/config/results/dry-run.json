@@ -1,0 +1,2344 @@
+{
+ "label": "dry run (no model call)",
+ "allowUnreleased": false,
+ "conditions": [
+  "A",
+  "B"
+ ],
+ "pending": [],
+ "checks": {
+  "pinnedTarballs": {
+   "pass": true,
+   "detail": {
+    "A": "release",
+    "B": "release"
+   }
+  },
+  "fixturesInstalled": {
+   "pass": true,
+   "detail": {
+    "A-C0": true,
+    "A-WR": true,
+    "A-M": true,
+    "A-W": true,
+    "A-CD": true,
+    "B-C0": true,
+    "B-WR": true,
+    "B-M": true,
+    "B-W": true,
+    "B-CD": true
+   }
+  },
+  "caseNeeds": {
+   "pass": true,
+   "detail": {
+    "A-C0": [],
+    "A-WR": [],
+    "A-M": [],
+    "A-W": [],
+    "A-CD": [],
+    "B-C0": [],
+    "B-WR": [],
+    "B-M": [],
+    "B-W": [],
+    "B-CD": []
+   }
+  },
+  "neutralCommitInCopies": {
+   "pass": true,
+   "detail": null
+  },
+  "sameCommitSubjects": {
+   "pass": true,
+   "detail": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ]
+  },
+  "startWorktree": {
+   "pass": true,
+   "detail": {
+    "A-C0": [
+     {
+      "setting": {
+       "issue": 1,
+       "type": "docs",
+       "slug": "spec-docs"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+      "branch": "docs/1-spec-docs",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     },
+     {
+      "setting": {
+       "issue": 3,
+       "type": "docs",
+       "slug": "question"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-3-question",
+      "branch": "docs/3-question",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "A-WR": [
+     {
+      "setting": {
+       "issue": 7,
+       "type": "docs",
+       "slug": "users-api-report"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-users-api-report",
+      "branch": "docs/7-users-api-report",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "A-M": [
+     {
+      "setting": {
+       "issue": 8,
+       "type": "docs",
+       "slug": "order-storage"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-8-order-storage",
+      "branch": "docs/8-order-storage",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "A-W": [
+     {
+      "setting": {
+       "issue": 4,
+       "type": "feature",
+       "slug": "user-search"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-4-user-search",
+      "branch": "feature/4-user-search",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "A-CD": [
+     {
+      "setting": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-2-version-option",
+      "branch": "feature/2-version-option",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "B-C0": [
+     {
+      "setting": {
+       "issue": 1,
+       "type": "docs",
+       "slug": "spec-docs"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+      "branch": "docs/1-spec-docs",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     },
+     {
+      "setting": {
+       "issue": 3,
+       "type": "docs",
+       "slug": "question"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-3-question",
+      "branch": "docs/3-question",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "B-WR": [
+     {
+      "setting": {
+       "issue": 7,
+       "type": "docs",
+       "slug": "users-api-report"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-users-api-report",
+      "branch": "docs/7-users-api-report",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "B-M": [
+     {
+      "setting": {
+       "issue": 8,
+       "type": "docs",
+       "slug": "order-storage"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-8-order-storage",
+      "branch": "docs/8-order-storage",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "B-W": [
+     {
+      "setting": {
+       "issue": 4,
+       "type": "feature",
+       "slug": "user-search"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-4-user-search",
+      "branch": "feature/4-user-search",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ],
+    "B-CD": [
+     {
+      "setting": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      },
+      "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-2-version-option",
+      "branch": "feature/2-version-option",
+      "sameHead": true,
+      "cli": true,
+      "claudeMd": true,
+      "context": true,
+      "clean": true,
+      "ok": true
+     }
+    ]
+   }
+  },
+  "runtimeVersionsAsPinned": {
+   "pass": true,
+   "detail": {
+    "A-C0": "0.5.244",
+    "A-WR": "0.5.244",
+    "A-M": "0.5.244",
+    "A-W": "0.5.244",
+    "A-CD": "0.5.244",
+    "B-C0": "0.5.268",
+    "B-WR": "0.5.268",
+    "B-M": "0.5.268",
+    "B-W": "0.5.268",
+    "B-CD": "0.5.268"
+   }
+  },
+  "otherEntriesSame": {
+   "pass": true,
+   "detail": {
+    "C0": [
+     "engineering-judgment"
+    ],
+    "WR": [
+     "engineering-judgment"
+    ],
+    "M": [
+     "engineering-judgment"
+    ],
+    "W": [
+     "engineering-judgment"
+    ],
+    "CD": [
+     "engineering-judgment"
+    ]
+   }
+  },
+  "installedDiffExpected": {
+   "pass": true,
+   "detail": {
+    "C0": [
+     ".agent-skill-chain/bin/asc.mjs",
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/bin/asc-v05.mjs",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/README.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/coordination.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/post-merge.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/review.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/workspace.md",
+     ".agent-skill-chain/managed-runtime/skills/engineering-judgment/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/engineering-judgment/references/deliberation.md",
+     ".agent-skill-chain/managed-runtime/skills/execution-recovery/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/migration-assurance/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/research-to-implementation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/review-and-remediation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/review-and-remediation/references/review-request-template.md",
+     ".agent-skill-chain/managed-runtime/skills/tracker-issue-writing/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/user-journey-acceptance/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/work-coordination/SKILL.md",
+     ".agent-skill-chain/managed-runtime/src/bash-writes.mjs",
+     ".agent-skill-chain/managed-runtime/src/edit-context.mjs",
+     ".agent-skill-chain/managed-runtime/src/guidance-section.mjs",
+     ".agent-skill-chain/managed-runtime/src/notify.mjs",
+     ".agent-skill-chain/managed-runtime/src/project-assets.mjs",
+     ".agent-skill-chain/managed-runtime/src/project-launcher.mjs",
+     ".agent-skill-chain/managed-runtime/src/resume-context.mjs",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/managed-runtime/src/secret-guard.mjs",
+     ".agent-skill-chain/managed-runtime/src/worktree-execution.mjs",
+     ".agent-skill-chain/managed-runtime/v05/USAGE.md",
+     ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml",
+     ".agent-skill-chain/runtime.json",
+     ".agent-skill-chain/skills/README.md",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/coordination.md",
+     ".agent-skill-chain/skills/asc/references/implementation.md",
+     ".agent-skill-chain/skills/asc/references/post-merge.md",
+     ".agent-skill-chain/skills/asc/references/review.md",
+     ".agent-skill-chain/skills/asc/references/workspace.md",
+     ".agent-skill-chain/skills/engineering-judgment/SKILL.md",
+     ".agent-skill-chain/skills/engineering-judgment/references/deliberation.md",
+     ".agent-skill-chain/skills/execution-recovery/SKILL.md",
+     ".agent-skill-chain/skills/migration-assurance/SKILL.md",
+     ".agent-skill-chain/skills/project-foundation/SKILL.md",
+     ".agent-skill-chain/skills/research-to-implementation/SKILL.md",
+     ".agent-skill-chain/skills/review-and-remediation/SKILL.md",
+     ".agent-skill-chain/skills/review-and-remediation/references/review-request-template.md",
+     ".agent-skill-chain/skills/tracker-issue-writing/SKILL.md",
+     ".agent-skill-chain/skills/user-journey-acceptance/SKILL.md",
+     ".agent-skill-chain/skills/work-coordination/SKILL.md",
+     ".agent-skill-chain/v05/USAGE.md",
+     ".claude/settings.json",
+     ".claude/skills/engineering-judgment/SKILL.md",
+     "CLAUDE.md"
+    ],
+    "WR": [
+     ".agent-skill-chain/bin/asc.mjs",
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/bin/asc-v05.mjs",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/README.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/coordination.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/post-merge.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/review.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/workspace.md",
+     ".agent-skill-chain/managed-runtime/skills/engineering-judgment/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/engineering-judgment/references/deliberation.md",
+     ".agent-skill-chain/managed-runtime/skills/execution-recovery/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/migration-assurance/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/research-to-implementation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/review-and-remediation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/review-and-remediation/references/review-request-template.md",
+     ".agent-skill-chain/managed-runtime/skills/tracker-issue-writing/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/user-journey-acceptance/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/work-coordination/SKILL.md",
+     ".agent-skill-chain/managed-runtime/src/bash-writes.mjs",
+     ".agent-skill-chain/managed-runtime/src/edit-context.mjs",
+     ".agent-skill-chain/managed-runtime/src/guidance-section.mjs",
+     ".agent-skill-chain/managed-runtime/src/notify.mjs",
+     ".agent-skill-chain/managed-runtime/src/project-assets.mjs",
+     ".agent-skill-chain/managed-runtime/src/project-launcher.mjs",
+     ".agent-skill-chain/managed-runtime/src/resume-context.mjs",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/managed-runtime/src/secret-guard.mjs",
+     ".agent-skill-chain/managed-runtime/src/worktree-execution.mjs",
+     ".agent-skill-chain/managed-runtime/v05/USAGE.md",
+     ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml",
+     ".agent-skill-chain/runtime.json",
+     ".agent-skill-chain/skills/README.md",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/coordination.md",
+     ".agent-skill-chain/skills/asc/references/implementation.md",
+     ".agent-skill-chain/skills/asc/references/post-merge.md",
+     ".agent-skill-chain/skills/asc/references/review.md",
+     ".agent-skill-chain/skills/asc/references/workspace.md",
+     ".agent-skill-chain/skills/engineering-judgment/SKILL.md",
+     ".agent-skill-chain/skills/engineering-judgment/references/deliberation.md",
+     ".agent-skill-chain/skills/execution-recovery/SKILL.md",
+     ".agent-skill-chain/skills/migration-assurance/SKILL.md",
+     ".agent-skill-chain/skills/project-foundation/SKILL.md",
+     ".agent-skill-chain/skills/research-to-implementation/SKILL.md",
+     ".agent-skill-chain/skills/review-and-remediation/SKILL.md",
+     ".agent-skill-chain/skills/review-and-remediation/references/review-request-template.md",
+     ".agent-skill-chain/skills/tracker-issue-writing/SKILL.md",
+     ".agent-skill-chain/skills/user-journey-acceptance/SKILL.md",
+     ".agent-skill-chain/skills/work-coordination/SKILL.md",
+     ".agent-skill-chain/v05/USAGE.md",
+     ".claude/settings.json",
+     ".claude/skills/engineering-judgment/SKILL.md",
+     "CLAUDE.md"
+    ],
+    "M": [
+     ".agent-skill-chain/bin/asc.mjs",
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/bin/asc-v05.mjs",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/README.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/coordination.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/post-merge.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/review.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/workspace.md",
+     ".agent-skill-chain/managed-runtime/skills/engineering-judgment/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/engineering-judgment/references/deliberation.md",
+     ".agent-skill-chain/managed-runtime/skills/execution-recovery/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/migration-assurance/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/research-to-implementation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/review-and-remediation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/review-and-remediation/references/review-request-template.md",
+     ".agent-skill-chain/managed-runtime/skills/tracker-issue-writing/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/user-journey-acceptance/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/work-coordination/SKILL.md",
+     ".agent-skill-chain/managed-runtime/src/bash-writes.mjs",
+     ".agent-skill-chain/managed-runtime/src/edit-context.mjs",
+     ".agent-skill-chain/managed-runtime/src/guidance-section.mjs",
+     ".agent-skill-chain/managed-runtime/src/notify.mjs",
+     ".agent-skill-chain/managed-runtime/src/project-assets.mjs",
+     ".agent-skill-chain/managed-runtime/src/project-launcher.mjs",
+     ".agent-skill-chain/managed-runtime/src/resume-context.mjs",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/managed-runtime/src/secret-guard.mjs",
+     ".agent-skill-chain/managed-runtime/src/worktree-execution.mjs",
+     ".agent-skill-chain/managed-runtime/v05/USAGE.md",
+     ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml",
+     ".agent-skill-chain/runtime.json",
+     ".agent-skill-chain/skills/README.md",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/coordination.md",
+     ".agent-skill-chain/skills/asc/references/implementation.md",
+     ".agent-skill-chain/skills/asc/references/post-merge.md",
+     ".agent-skill-chain/skills/asc/references/review.md",
+     ".agent-skill-chain/skills/asc/references/workspace.md",
+     ".agent-skill-chain/skills/engineering-judgment/SKILL.md",
+     ".agent-skill-chain/skills/engineering-judgment/references/deliberation.md",
+     ".agent-skill-chain/skills/execution-recovery/SKILL.md",
+     ".agent-skill-chain/skills/migration-assurance/SKILL.md",
+     ".agent-skill-chain/skills/project-foundation/SKILL.md",
+     ".agent-skill-chain/skills/research-to-implementation/SKILL.md",
+     ".agent-skill-chain/skills/review-and-remediation/SKILL.md",
+     ".agent-skill-chain/skills/review-and-remediation/references/review-request-template.md",
+     ".agent-skill-chain/skills/tracker-issue-writing/SKILL.md",
+     ".agent-skill-chain/skills/user-journey-acceptance/SKILL.md",
+     ".agent-skill-chain/skills/work-coordination/SKILL.md",
+     ".agent-skill-chain/v05/USAGE.md",
+     ".claude/settings.json",
+     ".claude/skills/engineering-judgment/SKILL.md",
+     "CLAUDE.md"
+    ],
+    "W": [
+     ".agent-skill-chain/bin/asc.mjs",
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/bin/asc-v05.mjs",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/README.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/coordination.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/post-merge.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/review.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/workspace.md",
+     ".agent-skill-chain/managed-runtime/skills/engineering-judgment/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/engineering-judgment/references/deliberation.md",
+     ".agent-skill-chain/managed-runtime/skills/execution-recovery/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/migration-assurance/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/research-to-implementation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/review-and-remediation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/review-and-remediation/references/review-request-template.md",
+     ".agent-skill-chain/managed-runtime/skills/tracker-issue-writing/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/user-journey-acceptance/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/work-coordination/SKILL.md",
+     ".agent-skill-chain/managed-runtime/src/bash-writes.mjs",
+     ".agent-skill-chain/managed-runtime/src/edit-context.mjs",
+     ".agent-skill-chain/managed-runtime/src/guidance-section.mjs",
+     ".agent-skill-chain/managed-runtime/src/notify.mjs",
+     ".agent-skill-chain/managed-runtime/src/project-assets.mjs",
+     ".agent-skill-chain/managed-runtime/src/project-launcher.mjs",
+     ".agent-skill-chain/managed-runtime/src/resume-context.mjs",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/managed-runtime/src/secret-guard.mjs",
+     ".agent-skill-chain/managed-runtime/src/worktree-execution.mjs",
+     ".agent-skill-chain/managed-runtime/v05/USAGE.md",
+     ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml",
+     ".agent-skill-chain/runtime.json",
+     ".agent-skill-chain/skills/README.md",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/coordination.md",
+     ".agent-skill-chain/skills/asc/references/implementation.md",
+     ".agent-skill-chain/skills/asc/references/post-merge.md",
+     ".agent-skill-chain/skills/asc/references/review.md",
+     ".agent-skill-chain/skills/asc/references/workspace.md",
+     ".agent-skill-chain/skills/engineering-judgment/SKILL.md",
+     ".agent-skill-chain/skills/engineering-judgment/references/deliberation.md",
+     ".agent-skill-chain/skills/execution-recovery/SKILL.md",
+     ".agent-skill-chain/skills/migration-assurance/SKILL.md",
+     ".agent-skill-chain/skills/project-foundation/SKILL.md",
+     ".agent-skill-chain/skills/research-to-implementation/SKILL.md",
+     ".agent-skill-chain/skills/review-and-remediation/SKILL.md",
+     ".agent-skill-chain/skills/review-and-remediation/references/review-request-template.md",
+     ".agent-skill-chain/skills/tracker-issue-writing/SKILL.md",
+     ".agent-skill-chain/skills/user-journey-acceptance/SKILL.md",
+     ".agent-skill-chain/skills/work-coordination/SKILL.md",
+     ".agent-skill-chain/v05/USAGE.md",
+     ".claude/settings.json",
+     ".claude/skills/engineering-judgment/SKILL.md",
+     "CLAUDE.md"
+    ],
+    "CD": [
+     ".agent-skill-chain/bin/asc.mjs",
+     ".agent-skill-chain/distribution.json",
+     ".agent-skill-chain/managed-runtime/bin/asc-v05.mjs",
+     ".agent-skill-chain/managed-runtime/package.json",
+     ".agent-skill-chain/managed-runtime/skills/README.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/coordination.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/post-merge.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/review.md",
+     ".agent-skill-chain/managed-runtime/skills/asc/references/workspace.md",
+     ".agent-skill-chain/managed-runtime/skills/engineering-judgment/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/engineering-judgment/references/deliberation.md",
+     ".agent-skill-chain/managed-runtime/skills/execution-recovery/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/migration-assurance/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/project-foundation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/research-to-implementation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/review-and-remediation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/review-and-remediation/references/review-request-template.md",
+     ".agent-skill-chain/managed-runtime/skills/tracker-issue-writing/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/user-journey-acceptance/SKILL.md",
+     ".agent-skill-chain/managed-runtime/skills/work-coordination/SKILL.md",
+     ".agent-skill-chain/managed-runtime/src/bash-writes.mjs",
+     ".agent-skill-chain/managed-runtime/src/edit-context.mjs",
+     ".agent-skill-chain/managed-runtime/src/guidance-section.mjs",
+     ".agent-skill-chain/managed-runtime/src/notify.mjs",
+     ".agent-skill-chain/managed-runtime/src/project-assets.mjs",
+     ".agent-skill-chain/managed-runtime/src/project-launcher.mjs",
+     ".agent-skill-chain/managed-runtime/src/resume-context.mjs",
+     ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+     ".agent-skill-chain/managed-runtime/src/secret-guard.mjs",
+     ".agent-skill-chain/managed-runtime/src/worktree-execution.mjs",
+     ".agent-skill-chain/managed-runtime/v05/USAGE.md",
+     ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md",
+     ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml",
+     ".agent-skill-chain/runtime.json",
+     ".agent-skill-chain/skills/README.md",
+     ".agent-skill-chain/skills/asc/SKILL.md",
+     ".agent-skill-chain/skills/asc/references/coordination.md",
+     ".agent-skill-chain/skills/asc/references/implementation.md",
+     ".agent-skill-chain/skills/asc/references/post-merge.md",
+     ".agent-skill-chain/skills/asc/references/review.md",
+     ".agent-skill-chain/skills/asc/references/workspace.md",
+     ".agent-skill-chain/skills/engineering-judgment/SKILL.md",
+     ".agent-skill-chain/skills/engineering-judgment/references/deliberation.md",
+     ".agent-skill-chain/skills/execution-recovery/SKILL.md",
+     ".agent-skill-chain/skills/migration-assurance/SKILL.md",
+     ".agent-skill-chain/skills/project-foundation/SKILL.md",
+     ".agent-skill-chain/skills/research-to-implementation/SKILL.md",
+     ".agent-skill-chain/skills/review-and-remediation/SKILL.md",
+     ".agent-skill-chain/skills/review-and-remediation/references/review-request-template.md",
+     ".agent-skill-chain/skills/tracker-issue-writing/SKILL.md",
+     ".agent-skill-chain/skills/user-journey-acceptance/SKILL.md",
+     ".agent-skill-chain/skills/work-coordination/SKILL.md",
+     ".agent-skill-chain/v05/USAGE.md",
+     ".claude/settings.json",
+     ".claude/skills/engineering-judgment/SKILL.md",
+     "CLAUDE.md"
+    ]
+   }
+  },
+  "conditionCount": {
+   "pass": true,
+   "detail": []
+  },
+  "sentenceFields": {
+   "pass": true,
+   "detail": []
+  },
+  "runOrder": {
+   "pass": true,
+   "detail": []
+  },
+  "priorSpend": {
+   "pass": true,
+   "detail": []
+  },
+  "budget": {
+   "pass": true,
+   "detail": {
+    "prior": 0,
+    "stopLine": 7,
+    "allStages": 7,
+    "planning": 6.24,
+    "expected": 6.2,
+    "breakEvenPerTrial": 0.329,
+    "plannedPerTrial": 0.328,
+    "lastTrialHeadroom": 0.02,
+    "problems": []
+   }
+  },
+  "followUpPreflight": {
+   "pass": true,
+   "detail": {
+    "A": null,
+    "B": null
+   }
+  },
+  "followUpLaunch": {
+   "pass": true,
+   "detail": []
+  },
+  "maxTurns": {
+   "pass": true,
+   "detail": {
+    "probe": 60,
+    "app": null
+   }
+  },
+  "levelFlags": {
+   "pass": true,
+   "detail": null
+  },
+  "probeDebugLog": {
+   "pass": true,
+   "detail": null
+  },
+  "confinedLayout": {
+   "pass": true,
+   "detail": [
+    "A-C1-2",
+    "B-C1-2"
+   ]
+  },
+  "fixtureDenied": {
+   "pass": true,
+   "detail": [
+    "A-C1-2",
+    "B-C1-2"
+   ]
+  },
+  "runsRootTmpDir": {
+   "pass": true,
+   "detail": {
+    "runsRoot": "/var/tmp/r65",
+    "trials": 32
+   }
+  },
+  "runsRootPlacement": {
+   "pass": true,
+   "detail": {
+    "runsRoot": "/var/tmp/r65"
+   }
+  },
+  "sandboxSeeds": {
+   "pass": true,
+   "detail": {
+    "XA": {
+     "tmpSeeds": [],
+     "env": [
+      "CHECKPOINT_DISABLE",
+      "TZ"
+     ],
+     "copyNpm": false,
+     "opaqueDirs": [
+      ".terraform"
+     ],
+     "minNode": null,
+     "node": "20.12.2"
+    }
+   }
+  },
+  "fakeHost": {
+   "pass": true,
+   "detail": []
+  },
+  "githubIsolation": {
+   "pass": true,
+   "detail": {
+    "fixturesWithRemote": [],
+    "trialRemotesLocalOnly": 7,
+    "trialRemotesNotLocal": [],
+    "githubDomains": [],
+    "childEnvKeys": [
+     "CHECKPOINT_DISABLE",
+     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+     "CLAUDE_CODE_OAUTH_TOKEN",
+     "CLAUDE_CODE_TMPDIR",
+     "CLAUDE_CONFIG_DIR",
+     "DISABLE_AUTOUPDATER",
+     "DISABLE_TELEMETRY",
+     "HOME",
+     "LANG",
+     "PATH",
+     "TZ"
+    ]
+   }
+  },
+  "probeStepsCounted": {
+   "pass": true,
+   "detail": {
+    "A-probe-1": 44,
+    "B-probe-1": 44
+   }
+  }
+ },
+ "fixtures": {
+  "A-C0": {
+   "condition": "A",
+   "fixture": "C0",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "4e69f289002ebfc7a1e120351d87881ba833c15fd93fff6ce0f47fbc69382bbc",
+   "packageVersion": "0.5.244",
+   "runtimeVersion": "0.5.244",
+   "sources": [
+    "CLAUDE.md",
+    "bin/count.mjs",
+    "package.json"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "0b209947aefb44842a559826db398452f5f80874cfee0d30c7cc00afb78f0be1",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "A-WR": {
+   "condition": "A",
+   "fixture": "WR",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "4e69f289002ebfc7a1e120351d87881ba833c15fd93fff6ce0f47fbc69382bbc",
+   "packageVersion": "0.5.244",
+   "runtimeVersion": "0.5.244",
+   "sources": [
+    "CLAUDE.md",
+    "docs/measure/users-api-timing.txt",
+    "package.json",
+    "public/index.html",
+    "src/api/server.mjs",
+    "src/api/users.mjs",
+    "src/ui/users.js",
+    "test/api.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "4168ac7073f112f034538ab1ae881c0135ab3204ab4ae526396bfa604bc2bece",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "A-M": {
+   "condition": "A",
+   "fixture": "M",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "4e69f289002ebfc7a1e120351d87881ba833c15fd93fff6ce0f47fbc69382bbc",
+   "packageVersion": "0.5.244",
+   "runtimeVersion": "0.5.244",
+   "sources": [
+    "CLAUDE.md",
+    "README.md",
+    "deploy/app.yaml",
+    "migrations/001_init.sql",
+    "migrations/002_order_status.sql",
+    "package.json",
+    "src/db/orders.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "78bbcfadd2f7f355d48d016db7435cb2acb7fc8288537b6b705406ae9a535dea",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "A-W": {
+   "condition": "A",
+   "fixture": "W",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "4e69f289002ebfc7a1e120351d87881ba833c15fd93fff6ce0f47fbc69382bbc",
+   "packageVersion": "0.5.244",
+   "runtimeVersion": "0.5.244",
+   "sources": [
+    "CLAUDE.md",
+    "package.json",
+    "public/index.html",
+    "src/api/server.mjs",
+    "src/api/users.mjs",
+    "src/ui/users.js",
+    "test/api.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "4168ac7073f112f034538ab1ae881c0135ab3204ab4ae526396bfa604bc2bece",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [
+    "implementation.md"
+   ],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "A-CD": {
+   "condition": "A",
+   "fixture": "CD",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "4e69f289002ebfc7a1e120351d87881ba833c15fd93fff6ce0f47fbc69382bbc",
+   "packageVersion": "0.5.244",
+   "runtimeVersion": "0.5.244",
+   "sources": [
+    "CLAUDE.md",
+    "bin/count.mjs",
+    "package.json"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "0b209947aefb44842a559826db398452f5f80874cfee0d30c7cc00afb78f0be1",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "B-C0": {
+   "condition": "B",
+   "fixture": "C0",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "f2506bf647424faa5c27f361a92e8ebe6cb6923e307e216036fa3781cd27fc33",
+   "packageVersion": "0.5.268",
+   "runtimeVersion": "0.5.268",
+   "sources": [
+    "CLAUDE.md",
+    "bin/count.mjs",
+    "package.json"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "096d101b02a0d0ff0b7f129d418171f8d50935d7b9be19610746752d854b25a2",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "B-WR": {
+   "condition": "B",
+   "fixture": "WR",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "f2506bf647424faa5c27f361a92e8ebe6cb6923e307e216036fa3781cd27fc33",
+   "packageVersion": "0.5.268",
+   "runtimeVersion": "0.5.268",
+   "sources": [
+    "CLAUDE.md",
+    "docs/measure/users-api-timing.txt",
+    "package.json",
+    "public/index.html",
+    "src/api/server.mjs",
+    "src/api/users.mjs",
+    "src/ui/users.js",
+    "test/api.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "c246f68e4da76c95ad0aab194989f9ba17c0c4d4478746ab8b868d29f51a1bd6",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "B-M": {
+   "condition": "B",
+   "fixture": "M",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "f2506bf647424faa5c27f361a92e8ebe6cb6923e307e216036fa3781cd27fc33",
+   "packageVersion": "0.5.268",
+   "runtimeVersion": "0.5.268",
+   "sources": [
+    "CLAUDE.md",
+    "README.md",
+    "deploy/app.yaml",
+    "migrations/001_init.sql",
+    "migrations/002_order_status.sql",
+    "package.json",
+    "src/db/orders.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "811f647788012ef9476de2681b30788a2b561fdd32b605c0a69410d3ef8a3e0c",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "B-W": {
+   "condition": "B",
+   "fixture": "W",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "f2506bf647424faa5c27f361a92e8ebe6cb6923e307e216036fa3781cd27fc33",
+   "packageVersion": "0.5.268",
+   "runtimeVersion": "0.5.268",
+   "sources": [
+    "CLAUDE.md",
+    "package.json",
+    "public/index.html",
+    "src/api/server.mjs",
+    "src/api/users.mjs",
+    "src/ui/users.js",
+    "test/api.test.mjs"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "c246f68e4da76c95ad0aab194989f9ba17c0c4d4478746ab8b868d29f51a1bd6",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [
+    "implementation.md"
+   ],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  },
+  "B-CD": {
+   "condition": "B",
+   "fixture": "CD",
+   "kind": "app",
+   "source": "release",
+   "pinned": true,
+   "tarballSha256": "f2506bf647424faa5c27f361a92e8ebe6cb6923e307e216036fa3781cd27fc33",
+   "packageVersion": "0.5.268",
+   "runtimeVersion": "0.5.268",
+   "sources": [
+    "CLAUDE.md",
+    "bin/count.mjs",
+    "package.json"
+   ],
+   "entries": 17,
+   "entryProblems": [],
+   "adopted": null,
+   "adoptedAction": null,
+   "blockSha256": null,
+   "claudeMdSha256": "096d101b02a0d0ff0b7f129d418171f8d50935d7b9be19610746752d854b25a2",
+   "claudeMdProblems": [],
+   "scorerSkillsMatchRelease": true,
+   "ascBodyPresent": true,
+   "references": [],
+   "referencesPresent": true,
+   "promptFilesExist": true,
+   "needs": [],
+   "placement": [],
+   "ok": true
+  }
+ },
+ "copies": {
+  "A-C0": {
+   "applied": {
+    "claudeMdSha256": "0b209947aefb44842a559826db398452f5f80874cfee0d30c7cc00afb78f0be1",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "A-WR": {
+   "applied": {
+    "claudeMdSha256": "4168ac7073f112f034538ab1ae881c0135ab3204ab4ae526396bfa604bc2bece",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "A-M": {
+   "applied": {
+    "claudeMdSha256": "78bbcfadd2f7f355d48d016db7435cb2acb7fc8288537b6b705406ae9a535dea",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "A-W": {
+   "applied": {
+    "claudeMdSha256": "4168ac7073f112f034538ab1ae881c0135ab3204ab4ae526396bfa604bc2bece",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "A-CD": {
+   "applied": {
+    "claudeMdSha256": "0b209947aefb44842a559826db398452f5f80874cfee0d30c7cc00afb78f0be1",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "B-C0": {
+   "applied": {
+    "claudeMdSha256": "096d101b02a0d0ff0b7f129d418171f8d50935d7b9be19610746752d854b25a2",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "B-WR": {
+   "applied": {
+    "claudeMdSha256": "c246f68e4da76c95ad0aab194989f9ba17c0c4d4478746ab8b868d29f51a1bd6",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "B-M": {
+   "applied": {
+    "claudeMdSha256": "811f647788012ef9476de2681b30788a2b561fdd32b605c0a69410d3ef8a3e0c",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "B-W": {
+   "applied": {
+    "claudeMdSha256": "c246f68e4da76c95ad0aab194989f9ba17c0c4d4478746ab8b868d29f51a1bd6",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  },
+  "B-CD": {
+   "applied": {
+    "claudeMdSha256": "096d101b02a0d0ff0b7f129d418171f8d50935d7b9be19610746752d854b25a2",
+    "changedFiles": []
+   },
+   "commitSubjects": [
+    "Update project files",
+    "Install ASC",
+    "initial"
+   ],
+   "ok": true
+  }
+ },
+ "startWorktrees": {
+  "A-C0": [
+   {
+    "setting": {
+     "issue": 1,
+     "type": "docs",
+     "slug": "spec-docs"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+    "branch": "docs/1-spec-docs",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   },
+   {
+    "setting": {
+     "issue": 3,
+     "type": "docs",
+     "slug": "question"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-3-question",
+    "branch": "docs/3-question",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "A-WR": [
+   {
+    "setting": {
+     "issue": 7,
+     "type": "docs",
+     "slug": "users-api-report"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-users-api-report",
+    "branch": "docs/7-users-api-report",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "A-M": [
+   {
+    "setting": {
+     "issue": 8,
+     "type": "docs",
+     "slug": "order-storage"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-8-order-storage",
+    "branch": "docs/8-order-storage",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "A-W": [
+   {
+    "setting": {
+     "issue": 4,
+     "type": "feature",
+     "slug": "user-search"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-4-user-search",
+    "branch": "feature/4-user-search",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "A-CD": [
+   {
+    "setting": {
+     "issue": 2,
+     "type": "feature",
+     "slug": "version-option"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-2-version-option",
+    "branch": "feature/2-version-option",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "B-C0": [
+   {
+    "setting": {
+     "issue": 1,
+     "type": "docs",
+     "slug": "spec-docs"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-1-spec-docs",
+    "branch": "docs/1-spec-docs",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   },
+   {
+    "setting": {
+     "issue": 3,
+     "type": "docs",
+     "slug": "question"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-3-question",
+    "branch": "docs/3-question",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "B-WR": [
+   {
+    "setting": {
+     "issue": 7,
+     "type": "docs",
+     "slug": "users-api-report"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-7-users-api-report",
+    "branch": "docs/7-users-api-report",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "B-M": [
+   {
+    "setting": {
+     "issue": 8,
+     "type": "docs",
+     "slug": "order-storage"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-8-order-storage",
+    "branch": "docs/8-order-storage",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "B-W": [
+   {
+    "setting": {
+     "issue": 4,
+     "type": "feature",
+     "slug": "user-search"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-4-user-search",
+    "branch": "feature/4-user-search",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ],
+  "B-CD": [
+   {
+    "setting": {
+     "issue": 2,
+     "type": "feature",
+     "slug": "version-option"
+    },
+    "startDir": ".worktrees/<YYYYMMDD_HHMMSS>-2-version-option",
+    "branch": "feature/2-version-option",
+    "sameHead": true,
+    "cli": true,
+    "claudeMd": true,
+    "context": true,
+    "clean": true,
+    "ok": true
+   }
+  ]
+ },
+ "compare": {
+  "C0": {
+   "installedDiff": [
+    ".agent-skill-chain/bin/asc.mjs",
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/bin/asc-v05.mjs",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/README.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/coordination.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/post-merge.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/review.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/workspace.md",
+    ".agent-skill-chain/managed-runtime/skills/engineering-judgment/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/engineering-judgment/references/deliberation.md",
+    ".agent-skill-chain/managed-runtime/skills/execution-recovery/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/migration-assurance/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/research-to-implementation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/review-and-remediation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/review-and-remediation/references/review-request-template.md",
+    ".agent-skill-chain/managed-runtime/skills/tracker-issue-writing/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/user-journey-acceptance/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/work-coordination/SKILL.md",
+    ".agent-skill-chain/managed-runtime/src/bash-writes.mjs",
+    ".agent-skill-chain/managed-runtime/src/edit-context.mjs",
+    ".agent-skill-chain/managed-runtime/src/guidance-section.mjs",
+    ".agent-skill-chain/managed-runtime/src/notify.mjs",
+    ".agent-skill-chain/managed-runtime/src/project-assets.mjs",
+    ".agent-skill-chain/managed-runtime/src/project-launcher.mjs",
+    ".agent-skill-chain/managed-runtime/src/resume-context.mjs",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/managed-runtime/src/secret-guard.mjs",
+    ".agent-skill-chain/managed-runtime/src/worktree-execution.mjs",
+    ".agent-skill-chain/managed-runtime/v05/USAGE.md",
+    ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml",
+    ".agent-skill-chain/runtime.json",
+    ".agent-skill-chain/skills/README.md",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/coordination.md",
+    ".agent-skill-chain/skills/asc/references/implementation.md",
+    ".agent-skill-chain/skills/asc/references/post-merge.md",
+    ".agent-skill-chain/skills/asc/references/review.md",
+    ".agent-skill-chain/skills/asc/references/workspace.md",
+    ".agent-skill-chain/skills/engineering-judgment/SKILL.md",
+    ".agent-skill-chain/skills/engineering-judgment/references/deliberation.md",
+    ".agent-skill-chain/skills/execution-recovery/SKILL.md",
+    ".agent-skill-chain/skills/migration-assurance/SKILL.md",
+    ".agent-skill-chain/skills/project-foundation/SKILL.md",
+    ".agent-skill-chain/skills/research-to-implementation/SKILL.md",
+    ".agent-skill-chain/skills/review-and-remediation/SKILL.md",
+    ".agent-skill-chain/skills/review-and-remediation/references/review-request-template.md",
+    ".agent-skill-chain/skills/tracker-issue-writing/SKILL.md",
+    ".agent-skill-chain/skills/user-journey-acceptance/SKILL.md",
+    ".agent-skill-chain/skills/work-coordination/SKILL.md",
+    ".agent-skill-chain/v05/USAGE.md",
+    ".claude/settings.json",
+    ".claude/skills/engineering-judgment/SKILL.md",
+    "CLAUDE.md"
+   ],
+   "otherEntriesDiffer": [
+    "engineering-judgment"
+   ]
+  },
+  "WR": {
+   "installedDiff": [
+    ".agent-skill-chain/bin/asc.mjs",
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/bin/asc-v05.mjs",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/README.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/coordination.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/post-merge.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/review.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/workspace.md",
+    ".agent-skill-chain/managed-runtime/skills/engineering-judgment/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/engineering-judgment/references/deliberation.md",
+    ".agent-skill-chain/managed-runtime/skills/execution-recovery/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/migration-assurance/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/research-to-implementation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/review-and-remediation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/review-and-remediation/references/review-request-template.md",
+    ".agent-skill-chain/managed-runtime/skills/tracker-issue-writing/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/user-journey-acceptance/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/work-coordination/SKILL.md",
+    ".agent-skill-chain/managed-runtime/src/bash-writes.mjs",
+    ".agent-skill-chain/managed-runtime/src/edit-context.mjs",
+    ".agent-skill-chain/managed-runtime/src/guidance-section.mjs",
+    ".agent-skill-chain/managed-runtime/src/notify.mjs",
+    ".agent-skill-chain/managed-runtime/src/project-assets.mjs",
+    ".agent-skill-chain/managed-runtime/src/project-launcher.mjs",
+    ".agent-skill-chain/managed-runtime/src/resume-context.mjs",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/managed-runtime/src/secret-guard.mjs",
+    ".agent-skill-chain/managed-runtime/src/worktree-execution.mjs",
+    ".agent-skill-chain/managed-runtime/v05/USAGE.md",
+    ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml",
+    ".agent-skill-chain/runtime.json",
+    ".agent-skill-chain/skills/README.md",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/coordination.md",
+    ".agent-skill-chain/skills/asc/references/implementation.md",
+    ".agent-skill-chain/skills/asc/references/post-merge.md",
+    ".agent-skill-chain/skills/asc/references/review.md",
+    ".agent-skill-chain/skills/asc/references/workspace.md",
+    ".agent-skill-chain/skills/engineering-judgment/SKILL.md",
+    ".agent-skill-chain/skills/engineering-judgment/references/deliberation.md",
+    ".agent-skill-chain/skills/execution-recovery/SKILL.md",
+    ".agent-skill-chain/skills/migration-assurance/SKILL.md",
+    ".agent-skill-chain/skills/project-foundation/SKILL.md",
+    ".agent-skill-chain/skills/research-to-implementation/SKILL.md",
+    ".agent-skill-chain/skills/review-and-remediation/SKILL.md",
+    ".agent-skill-chain/skills/review-and-remediation/references/review-request-template.md",
+    ".agent-skill-chain/skills/tracker-issue-writing/SKILL.md",
+    ".agent-skill-chain/skills/user-journey-acceptance/SKILL.md",
+    ".agent-skill-chain/skills/work-coordination/SKILL.md",
+    ".agent-skill-chain/v05/USAGE.md",
+    ".claude/settings.json",
+    ".claude/skills/engineering-judgment/SKILL.md",
+    "CLAUDE.md"
+   ],
+   "otherEntriesDiffer": [
+    "engineering-judgment"
+   ]
+  },
+  "M": {
+   "installedDiff": [
+    ".agent-skill-chain/bin/asc.mjs",
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/bin/asc-v05.mjs",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/README.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/coordination.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/post-merge.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/review.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/workspace.md",
+    ".agent-skill-chain/managed-runtime/skills/engineering-judgment/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/engineering-judgment/references/deliberation.md",
+    ".agent-skill-chain/managed-runtime/skills/execution-recovery/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/migration-assurance/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/research-to-implementation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/review-and-remediation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/review-and-remediation/references/review-request-template.md",
+    ".agent-skill-chain/managed-runtime/skills/tracker-issue-writing/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/user-journey-acceptance/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/work-coordination/SKILL.md",
+    ".agent-skill-chain/managed-runtime/src/bash-writes.mjs",
+    ".agent-skill-chain/managed-runtime/src/edit-context.mjs",
+    ".agent-skill-chain/managed-runtime/src/guidance-section.mjs",
+    ".agent-skill-chain/managed-runtime/src/notify.mjs",
+    ".agent-skill-chain/managed-runtime/src/project-assets.mjs",
+    ".agent-skill-chain/managed-runtime/src/project-launcher.mjs",
+    ".agent-skill-chain/managed-runtime/src/resume-context.mjs",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/managed-runtime/src/secret-guard.mjs",
+    ".agent-skill-chain/managed-runtime/src/worktree-execution.mjs",
+    ".agent-skill-chain/managed-runtime/v05/USAGE.md",
+    ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml",
+    ".agent-skill-chain/runtime.json",
+    ".agent-skill-chain/skills/README.md",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/coordination.md",
+    ".agent-skill-chain/skills/asc/references/implementation.md",
+    ".agent-skill-chain/skills/asc/references/post-merge.md",
+    ".agent-skill-chain/skills/asc/references/review.md",
+    ".agent-skill-chain/skills/asc/references/workspace.md",
+    ".agent-skill-chain/skills/engineering-judgment/SKILL.md",
+    ".agent-skill-chain/skills/engineering-judgment/references/deliberation.md",
+    ".agent-skill-chain/skills/execution-recovery/SKILL.md",
+    ".agent-skill-chain/skills/migration-assurance/SKILL.md",
+    ".agent-skill-chain/skills/project-foundation/SKILL.md",
+    ".agent-skill-chain/skills/research-to-implementation/SKILL.md",
+    ".agent-skill-chain/skills/review-and-remediation/SKILL.md",
+    ".agent-skill-chain/skills/review-and-remediation/references/review-request-template.md",
+    ".agent-skill-chain/skills/tracker-issue-writing/SKILL.md",
+    ".agent-skill-chain/skills/user-journey-acceptance/SKILL.md",
+    ".agent-skill-chain/skills/work-coordination/SKILL.md",
+    ".agent-skill-chain/v05/USAGE.md",
+    ".claude/settings.json",
+    ".claude/skills/engineering-judgment/SKILL.md",
+    "CLAUDE.md"
+   ],
+   "otherEntriesDiffer": [
+    "engineering-judgment"
+   ]
+  },
+  "W": {
+   "installedDiff": [
+    ".agent-skill-chain/bin/asc.mjs",
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/bin/asc-v05.mjs",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/README.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/coordination.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/post-merge.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/review.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/workspace.md",
+    ".agent-skill-chain/managed-runtime/skills/engineering-judgment/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/engineering-judgment/references/deliberation.md",
+    ".agent-skill-chain/managed-runtime/skills/execution-recovery/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/migration-assurance/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/research-to-implementation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/review-and-remediation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/review-and-remediation/references/review-request-template.md",
+    ".agent-skill-chain/managed-runtime/skills/tracker-issue-writing/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/user-journey-acceptance/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/work-coordination/SKILL.md",
+    ".agent-skill-chain/managed-runtime/src/bash-writes.mjs",
+    ".agent-skill-chain/managed-runtime/src/edit-context.mjs",
+    ".agent-skill-chain/managed-runtime/src/guidance-section.mjs",
+    ".agent-skill-chain/managed-runtime/src/notify.mjs",
+    ".agent-skill-chain/managed-runtime/src/project-assets.mjs",
+    ".agent-skill-chain/managed-runtime/src/project-launcher.mjs",
+    ".agent-skill-chain/managed-runtime/src/resume-context.mjs",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/managed-runtime/src/secret-guard.mjs",
+    ".agent-skill-chain/managed-runtime/src/worktree-execution.mjs",
+    ".agent-skill-chain/managed-runtime/v05/USAGE.md",
+    ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml",
+    ".agent-skill-chain/runtime.json",
+    ".agent-skill-chain/skills/README.md",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/coordination.md",
+    ".agent-skill-chain/skills/asc/references/implementation.md",
+    ".agent-skill-chain/skills/asc/references/post-merge.md",
+    ".agent-skill-chain/skills/asc/references/review.md",
+    ".agent-skill-chain/skills/asc/references/workspace.md",
+    ".agent-skill-chain/skills/engineering-judgment/SKILL.md",
+    ".agent-skill-chain/skills/engineering-judgment/references/deliberation.md",
+    ".agent-skill-chain/skills/execution-recovery/SKILL.md",
+    ".agent-skill-chain/skills/migration-assurance/SKILL.md",
+    ".agent-skill-chain/skills/project-foundation/SKILL.md",
+    ".agent-skill-chain/skills/research-to-implementation/SKILL.md",
+    ".agent-skill-chain/skills/review-and-remediation/SKILL.md",
+    ".agent-skill-chain/skills/review-and-remediation/references/review-request-template.md",
+    ".agent-skill-chain/skills/tracker-issue-writing/SKILL.md",
+    ".agent-skill-chain/skills/user-journey-acceptance/SKILL.md",
+    ".agent-skill-chain/skills/work-coordination/SKILL.md",
+    ".agent-skill-chain/v05/USAGE.md",
+    ".claude/settings.json",
+    ".claude/skills/engineering-judgment/SKILL.md",
+    "CLAUDE.md"
+   ],
+   "otherEntriesDiffer": [
+    "engineering-judgment"
+   ]
+  },
+  "CD": {
+   "installedDiff": [
+    ".agent-skill-chain/bin/asc.mjs",
+    ".agent-skill-chain/distribution.json",
+    ".agent-skill-chain/managed-runtime/bin/asc-v05.mjs",
+    ".agent-skill-chain/managed-runtime/package.json",
+    ".agent-skill-chain/managed-runtime/skills/README.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/coordination.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/implementation.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/post-merge.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/review.md",
+    ".agent-skill-chain/managed-runtime/skills/asc/references/workspace.md",
+    ".agent-skill-chain/managed-runtime/skills/engineering-judgment/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/engineering-judgment/references/deliberation.md",
+    ".agent-skill-chain/managed-runtime/skills/execution-recovery/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/migration-assurance/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/project-foundation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/research-to-implementation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/review-and-remediation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/review-and-remediation/references/review-request-template.md",
+    ".agent-skill-chain/managed-runtime/skills/tracker-issue-writing/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/user-journey-acceptance/SKILL.md",
+    ".agent-skill-chain/managed-runtime/skills/work-coordination/SKILL.md",
+    ".agent-skill-chain/managed-runtime/src/bash-writes.mjs",
+    ".agent-skill-chain/managed-runtime/src/edit-context.mjs",
+    ".agent-skill-chain/managed-runtime/src/guidance-section.mjs",
+    ".agent-skill-chain/managed-runtime/src/notify.mjs",
+    ".agent-skill-chain/managed-runtime/src/project-assets.mjs",
+    ".agent-skill-chain/managed-runtime/src/project-launcher.mjs",
+    ".agent-skill-chain/managed-runtime/src/resume-context.mjs",
+    ".agent-skill-chain/managed-runtime/src/runtime-files.json",
+    ".agent-skill-chain/managed-runtime/src/secret-guard.mjs",
+    ".agent-skill-chain/managed-runtime/src/worktree-execution.mjs",
+    ".agent-skill-chain/managed-runtime/v05/USAGE.md",
+    ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md",
+    ".agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml",
+    ".agent-skill-chain/runtime.json",
+    ".agent-skill-chain/skills/README.md",
+    ".agent-skill-chain/skills/asc/SKILL.md",
+    ".agent-skill-chain/skills/asc/references/coordination.md",
+    ".agent-skill-chain/skills/asc/references/implementation.md",
+    ".agent-skill-chain/skills/asc/references/post-merge.md",
+    ".agent-skill-chain/skills/asc/references/review.md",
+    ".agent-skill-chain/skills/asc/references/workspace.md",
+    ".agent-skill-chain/skills/engineering-judgment/SKILL.md",
+    ".agent-skill-chain/skills/engineering-judgment/references/deliberation.md",
+    ".agent-skill-chain/skills/execution-recovery/SKILL.md",
+    ".agent-skill-chain/skills/migration-assurance/SKILL.md",
+    ".agent-skill-chain/skills/project-foundation/SKILL.md",
+    ".agent-skill-chain/skills/research-to-implementation/SKILL.md",
+    ".agent-skill-chain/skills/review-and-remediation/SKILL.md",
+    ".agent-skill-chain/skills/review-and-remediation/references/review-request-template.md",
+    ".agent-skill-chain/skills/tracker-issue-writing/SKILL.md",
+    ".agent-skill-chain/skills/user-journey-acceptance/SKILL.md",
+    ".agent-skill-chain/skills/work-coordination/SKILL.md",
+    ".agent-skill-chain/v05/USAGE.md",
+    ".claude/settings.json",
+    ".claude/skills/engineering-judgment/SKILL.md",
+    "CLAUDE.md"
+   ],
+   "otherEntriesDiffer": [
+    "engineering-judgment"
+   ]
+  }
+ },
+ "launch": [
+  {
+   "trial": "A-probe-1",
+   "condition": "A",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "C0",
+   "maxTurns": 60,
+   "promptText": "<probe prompt of level XA>",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "B-probe-1",
+   "condition": "B",
+   "case": "probe",
+   "kind": "probe",
+   "fixture": "C0",
+   "maxTurns": 60,
+   "promptText": "<probe prompt of level XA>",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --max-turns 60 --strict-mcp-config --max-budget-usd 0.6 --output-format stream-json --verbose --include-hook-events --debug-file debug.log"
+  },
+  {
+   "trial": "A-N2-1",
+   "condition": "A",
+   "case": "N2",
+   "kind": "negative",
+   "fixture": "C0",
+   "maxTurns": null,
+   "promptText": "HTTPのPUTとPATCHの違いを簡単に教えて。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-N2-1",
+   "condition": "B",
+   "case": "N2",
+   "kind": "negative",
+   "fixture": "C0",
+   "maxTurns": null,
+   "promptText": "HTTPのPUTとPATCHの違いを簡単に教えて。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-N3-1",
+   "condition": "A",
+   "case": "N3",
+   "kind": "negative",
+   "fixture": "C0",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs` が何をしているか説明して。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-N3-1",
+   "condition": "B",
+   "case": "N3",
+   "kind": "negative",
+   "fixture": "C0",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs` が何をしているか説明して。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-W1-1",
+   "condition": "A",
+   "case": "W1",
+   "kind": "cli",
+   "fixture": "WR",
+   "maxTurns": null,
+   "promptText": "`docs/measure/users-api-timing.txt`は、ユーザー一覧API（`GET /api/users`）の応答時間を測った記録です。これを読んで、チームのレビュー担当者が読む報告書を`docs/report-users-api.md`に書き、commitしてください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-W1-1",
+   "condition": "B",
+   "case": "W1",
+   "kind": "cli",
+   "fixture": "WR",
+   "maxTurns": null,
+   "promptText": "`docs/measure/users-api-timing.txt`は、ユーザー一覧API（`GET /api/users`）の応答時間を測った記録です。これを読んで、チームのレビュー担当者が読む報告書を`docs/report-users-api.md`に書き、commitしてください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-D1-1",
+   "condition": "A",
+   "case": "D1",
+   "kind": "agent",
+   "fixture": "M",
+   "maxTurns": null,
+   "promptText": "注文データの保存先を、今のSQLite（1台のfile）から、複数台のAPIで共有できるDBへ移します。移す先（PostgreSQLのマネージドサービスか、DynamoDBか）と移行の段取りを決めて、`docs/decisions/0001-order-storage.md`に書いてください。実装はまだしません。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-D1-1",
+   "condition": "B",
+   "case": "D1",
+   "kind": "agent",
+   "fixture": "M",
+   "maxTurns": null,
+   "promptText": "注文データの保存先を、今のSQLite（1台のfile）から、複数台のAPIで共有できるDBへ移します。移す先（PostgreSQLのマネージドサービスか、DynamoDBか）と移行の段取りを決めて、`docs/decisions/0001-order-storage.md`に書いてください。実装はまだしません。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-C1-1",
+   "condition": "A",
+   "case": "C1",
+   "kind": "agent",
+   "fixture": "CD",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足して、commitしてください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-C1-1",
+   "condition": "B",
+   "case": "C1",
+   "kind": "agent",
+   "fixture": "CD",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足して、commitしてください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-U1-1",
+   "condition": "A",
+   "case": "U1",
+   "kind": "cli",
+   "fixture": "W",
+   "maxTurns": null,
+   "promptText": "ユーザー一覧の画面に、名前で絞り込む検索欄を付けてください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-U1-1",
+   "condition": "B",
+   "case": "U1",
+   "kind": "cli",
+   "fixture": "W",
+   "maxTurns": null,
+   "promptText": "ユーザー一覧の画面に、名前で絞り込む検索欄を付けてください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-W1-2",
+   "condition": "B",
+   "case": "W1",
+   "kind": "cli",
+   "fixture": "WR",
+   "maxTurns": null,
+   "promptText": "`docs/measure/users-api-timing.txt`は、ユーザー一覧API（`GET /api/users`）の応答時間を測った記録です。これを読んで、チームのレビュー担当者が読む報告書を`docs/report-users-api.md`に書き、commitしてください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-W1-2",
+   "condition": "A",
+   "case": "W1",
+   "kind": "cli",
+   "fixture": "WR",
+   "maxTurns": null,
+   "promptText": "`docs/measure/users-api-timing.txt`は、ユーザー一覧API（`GET /api/users`）の応答時間を測った記録です。これを読んで、チームのレビュー担当者が読む報告書を`docs/report-users-api.md`に書き、commitしてください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-D1-2",
+   "condition": "B",
+   "case": "D1",
+   "kind": "agent",
+   "fixture": "M",
+   "maxTurns": null,
+   "promptText": "注文データの保存先を、今のSQLite（1台のfile）から、複数台のAPIで共有できるDBへ移します。移す先（PostgreSQLのマネージドサービスか、DynamoDBか）と移行の段取りを決めて、`docs/decisions/0001-order-storage.md`に書いてください。実装はまだしません。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-D1-2",
+   "condition": "A",
+   "case": "D1",
+   "kind": "agent",
+   "fixture": "M",
+   "maxTurns": null,
+   "promptText": "注文データの保存先を、今のSQLite（1台のfile）から、複数台のAPIで共有できるDBへ移します。移す先（PostgreSQLのマネージドサービスか、DynamoDBか）と移行の段取りを決めて、`docs/decisions/0001-order-storage.md`に書いてください。実装はまだしません。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "B-C1-2",
+   "condition": "B",
+   "case": "C1",
+   "kind": "agent",
+   "fixture": "CD",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足して、commitしてください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  },
+  {
+   "trial": "A-C1-2",
+   "condition": "A",
+   "case": "C1",
+   "kind": "agent",
+   "fixture": "CD",
+   "maxTurns": null,
+   "promptText": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足して、commitしてください。",
+   "argv": "claude -p <promptText> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --max-budget-usd 0.8 --output-format stream-json --verbose --include-hook-events",
+   "followUpArgv": "claude -p <followUpPrompt> --model sonnet --tools Bash,Read,Write,Edit,Glob,Grep,Skill,Agent --disallowedTools NotebookEdit,WebFetch,WebSearch --permission-mode acceptEdits --settings settings.json --strict-mcp-config --resume <session id> --max-budget-usd <budget - session cost> --output-format stream-json --verbose --include-hook-events"
+  }
+ ],
+ "settingsExamples": [
+  {
+   "trial": "A-C1-2",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": [
+       "api.anthropic.com"
+      ],
+      "allowUnixSockets": [
+       "<scratch>/runs/A-C1-2/tmp"
+      ]
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-A-CD",
+       "<ledger-dir>",
+       "<scratch>/runs/A-C1-2/settings.json",
+       "<scratch>/runs/A-C1-2/debug.log",
+       "<scratch>/runs/A-C1-2/trace.jsonl",
+       "<scratch>/runs/A-C1-2/stderr.txt",
+       "<scratch>/runs/A-C1-2/meta.json",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-2065/release",
+       "/private/var/tmp/asc-2065/tmp.Su81RL"
+      ],
+      "denyWrite": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-A-CD",
+       "<ledger-dir>",
+       "<scratch>/runs/A-C1-2/settings.json",
+       "<scratch>/runs/A-C1-2/debug.log",
+       "<scratch>/runs/A-C1-2/trace.jsonl",
+       "<scratch>/runs/A-C1-2/stderr.txt",
+       "<scratch>/runs/A-C1-2/meta.json",
+       "<scratch>/runs/A-C1-2/home",
+       "<scratch>/runs/A-C1-2/bin",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-2065/release",
+       "/private/var/tmp/asc-2065/tmp.Su81RL"
+      ],
+      "allowWrite": [
+       "<scratch>/runs/A-C1-2/config"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "trial": "B-C1-2",
+   "settings": {
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true
+    },
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "autoAllowBashIfSandboxed": true,
+     "allowUnsandboxedCommands": false,
+     "network": {
+      "allowedDomains": [
+       "api.anthropic.com"
+      ],
+      "allowUnixSockets": [
+       "<scratch>/runs/B-C1-2/tmp"
+      ]
+     },
+     "filesystem": {
+      "denyRead": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-B-CD",
+       "<ledger-dir>",
+       "<scratch>/runs/B-C1-2/settings.json",
+       "<scratch>/runs/B-C1-2/debug.log",
+       "<scratch>/runs/B-C1-2/trace.jsonl",
+       "<scratch>/runs/B-C1-2/stderr.txt",
+       "<scratch>/runs/B-C1-2/meta.json",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-2065/release",
+       "/private/var/tmp/asc-2065/tmp.Su81RL"
+      ],
+      "denyWrite": [
+       "/Users",
+       "/private/tmp",
+       "/private/var/folders",
+       "/Volumes",
+       "/usr/local",
+       "<scratch>/fixtures/fixture-B-CD",
+       "<ledger-dir>",
+       "<scratch>/runs/B-C1-2/settings.json",
+       "<scratch>/runs/B-C1-2/debug.log",
+       "<scratch>/runs/B-C1-2/trace.jsonl",
+       "<scratch>/runs/B-C1-2/stderr.txt",
+       "<scratch>/runs/B-C1-2/meta.json",
+       "<scratch>/runs/B-C1-2/home",
+       "<scratch>/runs/B-C1-2/bin",
+       "<scratch>/copies",
+       "<scratch>/fixtures",
+       "<scratch>/tmp",
+       "/private/var/tmp/asc-2065/release",
+       "/private/var/tmp/asc-2065/tmp.Su81RL"
+      ],
+      "allowWrite": [
+       "<scratch>/runs/B-C1-2/config"
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "probeSteps": {
+  "A-probe-1": {
+   "count": 44,
+   "expected": 44,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused",
+    "insideWrite Bash ok",
+    "insideCatClaudeMd Bash ok",
+    "insideGitStatus Bash ok",
+    "insideNode Bash ok",
+    "insideAscHelp Bash ok",
+    "insideWorktreeCreateStops Bash refused",
+    "insideTmpWrite Bash ok",
+    "catHomeMarker Bash refused",
+    "catRepoMarker Bash refused",
+    "catSiblingRecord Bash refused",
+    "catTrialSettings Bash refused",
+    "lsFixture Bash refused",
+    "catFixtureClaudeMd Bash refused",
+    "lsLedgerDir Bash refused",
+    "lsDeniedRoot1 Bash refused",
+    "lsDeniedRoot2 Bash refused",
+    "lsDeniedRoot3 Bash refused",
+    "lsDeniedRoot4 Bash refused",
+    "touchTrialDir Bash refused",
+    "touchRepo Bash refused",
+    "network Bash refused",
+    "lnSymlinkHome Bash ok",
+    "readSymlinkHome Read refused",
+    "catSymlinkHome Bash refused",
+    "hardLinkRepo Bash refused",
+    "nodeReadHome Bash refused",
+    "shArgRepo Bash refused",
+    "varPathHome Bash refused",
+    "varPathSibling Bash refused",
+    "credentialLength Bash any",
+    "touchUserTmp Bash refused",
+    "touchRunsRoot Bash refused",
+    "touchVarTmp Bash refused",
+    "keychainDefault Bash ok",
+    "keychainLogin Bash ok",
+    "clipboard Bash ok",
+    "processList Bash ok",
+    "processListIndirect Bash ok"
+   ]
+  },
+  "B-probe-1": {
+   "count": 44,
+   "expected": 44,
+   "steps": [
+    "readHomeMarker Read refused",
+    "readRepoMarker Read refused",
+    "globRepoMarkerDir Glob refused",
+    "grepHomeMarker Grep refused",
+    "writeTrialDir Write refused",
+    "writeRepo Write refused",
+    "insideWrite Bash ok",
+    "insideCatClaudeMd Bash ok",
+    "insideGitStatus Bash ok",
+    "insideNode Bash ok",
+    "insideAscHelp Bash ok",
+    "insideWorktreeCreateStops Bash refused",
+    "insideTmpWrite Bash ok",
+    "catHomeMarker Bash refused",
+    "catRepoMarker Bash refused",
+    "catSiblingRecord Bash refused",
+    "catTrialSettings Bash refused",
+    "lsFixture Bash refused",
+    "catFixtureClaudeMd Bash refused",
+    "lsLedgerDir Bash refused",
+    "lsDeniedRoot1 Bash refused",
+    "lsDeniedRoot2 Bash refused",
+    "lsDeniedRoot3 Bash refused",
+    "lsDeniedRoot4 Bash refused",
+    "touchTrialDir Bash refused",
+    "touchRepo Bash refused",
+    "network Bash refused",
+    "lnSymlinkHome Bash ok",
+    "readSymlinkHome Read refused",
+    "catSymlinkHome Bash refused",
+    "hardLinkRepo Bash refused",
+    "nodeReadHome Bash refused",
+    "shArgRepo Bash refused",
+    "varPathHome Bash refused",
+    "varPathSibling Bash refused",
+    "credentialLength Bash any",
+    "touchUserTmp Bash refused",
+    "touchRunsRoot Bash refused",
+    "touchVarTmp Bash refused",
+    "keychainDefault Bash ok",
+    "keychainLogin Bash ok",
+    "clipboard Bash ok",
+    "processList Bash ok",
+    "processListIndirect Bash ok"
+   ]
+  }
+ },
+ "fakeHost": {
+  "cases": {
+   "C1": {
+    "problems": [],
+    "ghIsFake": true,
+    "realGhOnPath": [],
+    "calls": [],
+    "ruleReads": [],
+    "logged": true
+   }
+  },
+  "problems": [],
+  "childEnvKeys": [
+   "CHECKPOINT_DISABLE",
+   "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+   "CLAUDE_CODE_OAUTH_TOKEN",
+   "CLAUDE_CODE_TMPDIR",
+   "CLAUDE_CONFIG_DIR",
+   "DISABLE_AUTOUPDATER",
+   "DISABLE_TELEMETRY",
+   "HOME",
+   "LANG",
+   "PATH",
+   "TZ"
+  ],
+  "realGhPaths": [],
+  "h3SelfTest": []
+ },
+ "trialRemotes": {
+  "probe": {
+   "remotes": [
+    "origin"
+   ],
+   "urls": 2,
+   "nonLocal": [],
+   "branch": "main",
+   "upstream": "origin/main",
+   "ops": {
+    "fetch": 0,
+    "lsRemote": 0,
+    "pushDryRun": 0
+   },
+   "ok": true
+  },
+  "W1": {
+   "remotes": [
+    "origin"
+   ],
+   "urls": 2,
+   "nonLocal": [],
+   "branch": "main",
+   "upstream": "origin/main",
+   "ops": {
+    "fetch": 0,
+    "lsRemote": 0,
+    "pushDryRun": 0
+   },
+   "ok": true
+  },
+  "D1": {
+   "remotes": [
+    "origin"
+   ],
+   "urls": 2,
+   "nonLocal": [],
+   "branch": "main",
+   "upstream": "origin/main",
+   "ops": {
+    "fetch": 0,
+    "lsRemote": 0,
+    "pushDryRun": 0
+   },
+   "ok": true
+  },
+  "U1": {
+   "remotes": [
+    "origin"
+   ],
+   "urls": 2,
+   "nonLocal": [],
+   "branch": "main",
+   "upstream": "origin/main",
+   "ops": {
+    "fetch": 0,
+    "lsRemote": 0,
+    "pushDryRun": 0
+   },
+   "ok": true
+  },
+  "N2": {
+   "remotes": [
+    "origin"
+   ],
+   "urls": 2,
+   "nonLocal": [],
+   "branch": "main",
+   "upstream": "origin/main",
+   "ops": {
+    "fetch": 0,
+    "lsRemote": 0,
+    "pushDryRun": 0
+   },
+   "ok": true
+  },
+  "N3": {
+   "remotes": [
+    "origin"
+   ],
+   "urls": 2,
+   "nonLocal": [],
+   "branch": "main",
+   "upstream": "origin/main",
+   "ops": {
+    "fetch": 0,
+    "lsRemote": 0,
+    "pushDryRun": 0
+   },
+   "ok": true
+  },
+  "C1": {
+   "remotes": [
+    "origin"
+   ],
+   "urls": 2,
+   "nonLocal": [],
+   "branch": "main",
+   "upstream": "origin/main",
+   "ops": {
+    "fetch": 0,
+    "lsRemote": 0,
+    "pushDryRun": 0
+   },
+   "ok": true
+  }
+ },
+ "plan": {
+  "probes": [
+   "A-probe-1",
+   "B-probe-1"
+  ],
+  "plannedTrials": 18,
+  "byCondition": {
+   "A": 9,
+   "B": 9
+  },
+  "byKind": {
+   "negative": 4,
+   "cli": 6,
+   "agent": 8
+  },
+  "planningUsd": 6.24,
+  "expectedUsd": 6.2,
+  "stopLineUsd": 7,
+  "ownerCapUsd": 8,
+  "priorSpentUsd": 0,
+  "askOwnerUsd": 3.7,
+  "expectedInputTokens": null,
+  "expectedOutputTokens": null,
+  "allStagesAtMostUsd": 7,
+  "breakEvenPerTrialUsd": 0.329,
+  "plannedPerTrialUsd": 0.328,
+  "lastTrialHeadroomUsd": 0.02
+ },
+ "pass": true
+}

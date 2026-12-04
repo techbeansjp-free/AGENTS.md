@@ -1,0 +1,9 @@
+{
+ "schema": "asc-2065-notify-replay/v1",
+ "note": "Supplementary, no model (not a line of decision-criteria.md). After I1, the Notification input the logging hook recorded in I1 (permission_prompt) was given on stdin to the installed `node .agent-skill-chain/bin/asc.mjs notify --hook` of the I1 project, with the same minimal PATH (the shim directory first, the node in use, /usr/bin, /bin), an empty HOME and CLAUDE_PROJECT_DIR set, from the shell of this session (not from Claude Code).",
+ "exit": 0,
+ "wallSeconds": 2.9,
+ "osascriptCalls": 1,
+ "osascriptArgs": "-e display notification \"projectで確認待ち\" with title \"ASC: 確認待ち\"",
+ "screen": "未確認（人が画面を見ていない）"
+}
