@@ -50,7 +50,8 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // #1976 added skills/project-foundation/references/ui-dependencies.md without raising the bound, and #2061 adds
 // skills/review-and-remediation/references/review-request-template.md: 319 restores the reserve.
 // #2065 retires the two optional assets and adds one reference, distributed twice (runtime and canonical): net 0.
-const maxAssets=319;
+// #2063 adds src/notify.mjs: 320.
+const maxAssets=320;
 const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.
 // src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.
