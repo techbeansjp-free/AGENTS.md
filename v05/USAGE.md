@@ -24,7 +24,7 @@ npmの導入先は、操作ごとに新しく作る専用の一時ディレク�
 
 この一時ディレクトリは導入CLIとnpm cache・log用のもの。同梱本体は通常どおりプロジェクトの`.agent-skill-chain/managed-runtime/`へ配置される。末尾の削除はこの操作で新規作成した専用ディレクトリだけに限定する。途中で失敗した場合は`set -e`で後続処理と削除を止め、表示された一時ディレクトリを保持する。別の既存prefixへ読み替えない。変数はsubshell内だけで使い、Hostの環境変数や利用者のpackage.json・lockfileを変更しない。
 
-上の登録例はCodex用。Claude Codeでは`--register-skill`を`--register-claude-skill`へ替える（Claude Codeでは`--apply`が、ASCを読む契機をCLAUDE.mdへ追記し、変更の直前に案内を示すhook（取り返しのつかない再帰削除の拒否・確認と、外部を変える操作の確認も行う）を`.claude/settings.json`へ登録する。どちらも先に差分表示で確かめられ、`--no-read-trigger`・`--no-edit-hook`で辞退できる。[ASCを読む契機](#ascを読む契機claude-codeでは導入時に既定で追記)・[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)）。両Hostで共有する場合は両方指定できる。選択したHostは配布記録に保存され、以後の通常更新でも入口の追加・説明更新・廃止に追従する。
+上の登録例はCodex用。Claude Codeでは`--register-skill`を`--register-claude-skill`へ替える（Claude Codeでは`--apply`が、ASCを読む契機をCLAUDE.mdへ追記し、変更の直前に案内を示すhook（取り返しのつかない再帰削除の拒否・確認と、外部を変える操作の確認も行う）を`.claude/settings.json`へ登録する。仕様書の編集の直後に`spec-check`を走らせるhookも登録する。どれも先に差分表示で確かめられ、`--no-read-trigger`・`--no-edit-hook`・`--no-spec-hook`で辞退できる。[ASCを読む契機](#ascを読む契機claude-codeでは導入時に既定で追記)・[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)）。両Hostで共有する場合は両方指定できる。選択したHostは配布記録に保存され、以後の通常更新でも入口の追加・説明更新・廃止に追従する。
 
 Git管理済みの対象では専用worktreeで実施する。Git未管理の対象や複数repoの親にも配置できる。`project-assets`は**実行可能なASC本体一式**を`.agent-skill-chain/managed-runtime/`へ配置する。`bin/`、`src/`、Skill・実行に必要な資料を含み、利用者側のビルドやASC用依存installは不要（Nodeは必要）。`.mjs`はそのまま実行する配布形式であり、利用者アプリのビルド・テスト用依存とは別である。
 
@@ -350,6 +350,16 @@ node .agent-skill-chain/bin/asc.mjs spec-check docs/specs --table <表を置い�
 
 結果はJSONで出力し、検出があれば終了コード2、表や文書を読めなければ1になる。利用者のCIに足す場合は、ASCを配置したrepositoryのjobで、上のコマンドを1 stepとして実行する（例：GitHub Actionsの`run: node .agent-skill-chain/bin/asc.mjs spec-check docs/specs`）。終了コードが0以外ならjobが失敗する。
 
+**編集の直後の検査（Claude Codeでは導入時に既定で登録）**：`spec-check --hook`は、Claude CodeのPostToolUse hook（matcher `Edit|Write|MultiEdit`）として、Agentが仕様書を編集した直後に同じ検査を走らせる。仕様書とは、置き場の表を持つ`00_利用案内.md`と、その隣の`details/`の下のMarkdownである。編集したfileから上へ、project directoryの中だけを探す。伝えるのは、場所に編集したfileを含む検出と、その検出の他のfile側の場所である（`00_利用案内.md`の編集では全件）。他のfileだけにある既存の検出は、編集のたびには伝えない。伝える文は、検出の事実（file・行・ID・値）と、判断が要ること（どちらを正本に残し、他を参照に置き換えるか等）を分けて書く。検出が無ければ何も伝えない。toolを止めず、仕様書以外の編集・雛形の構成でないproject・検査の失敗では何も出さずに終わる（終了コード0）。入力を待つ時間は最大5秒で、登録のtimeout（10秒）を超えると、Claude Codeがhookを打ち切り、toolの結果はそのままで作業が続く。
+
+登録と辞退は[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)のhookと同じ扱いである。`project-assets`の差分表示が、`.claude/settings.json`の`hooks.PostToolUse`へ次の1項目を足す案を`specHook`として示し（commandは、入力に`/details/`（Windowsでは`\details\`）か`00_`の後に`.md"`が続く文字列が無ければ、Nodeを起動せずに終わる。コードやREADME.mdの編集で足す時間を小さくするため）、`--apply`は、まだ採用も辞退もしていなければそれを適用する。登録しない場合は`--no-spec-hook`を付けて`--apply`する（辞退として記録し、以後は提案しない）。採用後に止める場合は、この1項目を消す（配布記録により再追加されない）。`uninstall`は、ASCが足したこの項目も取り除く（ASCが足したhookの項目が1つでも欠けていれば、どれも外さず`retained`に示す）。`retained`に示された項目は撤去の後に存在しないlauncherを呼ぶので、`.claude/settings.json`を開いて`edit-context --hook`・`spec-check --hook`を含む項目を手で消す。ASCが配置した`.agent-skill-chain/`の下の雛形の写しは検査しない。hookの前段はHostが入力を閉じることを前提にしており、閉じないHostでは編集ごとに登録のtimeout（10秒）まで待ちうる。
+
+```json
+{"hooks":{"PostToolUse":[{"matcher":"Edit|Write|MultiEdit","hooks":[{"type":"command","command":"i=$(cat); case \"$i\" in *'/details/'*'.md\"'*|*'\\details\\'*'.md\"'*|*'00_'*'.md\"'*) printf '%s' \"$i\" | node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" spec-check --hook 2>/dev/null;; esac; :","timeout":10}]}]}}
+```
+
+hookの無いHost（Codex等）では、Agentが仕様書を書き換えた後に`spec-check`を実行して結果を読む（雛形の`00_利用案内.md`の書き方にある）。
+
 
 ### 配布先と利用者の成果物
 
@@ -401,7 +411,7 @@ node .agent-skill-chain/bin/asc.mjs spec-check docs/specs --table <表を置い�
 
 `project/`、利用者作成の仕様書、カスタム雛形、アプリコード、他worktree、Git indexは変更しない。新しい配布版からなくなった本体・本文・資料は自動削除せず`retained`に表示し、元の配布時hashを保持する。例外は、登録Hostの管理入口と、配布から外したと配布パッケージが列挙する旧ファイルで、どちらも配布からなくなり、記録した配布時hashから未変更の場合だけ自動削除する（差分表示にも`action: "delete"`で出る。編集済みなら競合として停止し削除しない）。同居する利用者ファイルやディレクトリを再帰削除しない。入口の削除で空になったディレクトリはGitの適用で取り除かれる場合がある。`retained`の資産が不要なら実ファイルの差分を確認して別途削除する。適用はcommit・pushを行わない。Git管理下ではGit差分でレビューし、必要ならその変更だけを戻せる。非Gitでは実ファイルの変更内容を確認し、復元が必要な場合は利用者が保持したバックアップを使用する。
 
-通常の更新でも配布記録に登録したHostのSkill入口を同期する。未登録Host・AGENTS.md・権限設定は変更しない。Hookは、Claude Codeを登録した利用先で、まだ採用も辞退もしていなければ`.claude/settings.json`へ`edit-context`の1項目を足す（CLAUDE.mdの読む契機の塊も同じ。どちらも差分表示に出て、`--no-edit-hook`・`--no-read-trigger`で辞退できる）。Skillは相対参照とruntime.jsonの版を共有する。同梱本体も共有すれば別Host・clone・worktreeでのASC再導入やASC_CLI設定は不要。外部prefixを明示選択する場合だけ、版別prefixとASC_CLIを使用する。共有資産の再生成は不要。実行中のAgentや別の更新処理と同じ利用先で並行編集しない。中断・I/Oエラー時はworktreeを確認する。復元未完了のエラーでは更新前のバックアップから対象資産と記録を復元してから再度previewし、途中状態を成功と扱わない。競合を自動解消するresetは行わない。正常な別worktreeの変更だけで更新を拒否することはない。
+通常の更新でも配布記録に登録したHostのSkill入口を同期する。未登録Host・AGENTS.md・権限設定は変更しない。Hookは、Claude Codeを登録した利用先で、まだ採用も辞退もしていなければ`.claude/settings.json`へ`edit-context`と`spec-check`の各1項目を足す（CLAUDE.mdの読む契機の塊も同じ。どれも差分表示に出て、`--no-edit-hook`・`--no-spec-hook`・`--no-read-trigger`で辞退できる）。Skillは相対参照とruntime.jsonの版を共有する。同梱本体も共有すれば別Host・clone・worktreeでのASC再導入やASC_CLI設定は不要。外部prefixを明示選択する場合だけ、版別prefixとASC_CLIを使用する。共有資産の再生成は不要。実行中のAgentや別の更新処理と同じ利用先で並行編集しない。中断・I/Oエラー時はworktreeを確認する。復元未完了のエラーでは更新前のバックアップから対象資産と記録を復元してから再度previewし、途中状態を成功と扱わない。競合を自動解消するresetは行わない。正常な別worktreeの変更だけで更新を拒否することはない。
 
 
 配布資産も前の候補へ戻す場合は、保持した旧tarballを新しい専用一時prefixへ導入してから、そのCLIで`project-assets <project-directory>`の差分を確認し、`--apply`する。利用者が編集した資産は差し戻し時も競合として停止する。本体・本文・資料のうち旧版にない資産は、旧版の配布から外したと列挙された旧ファイルを除き自動削除しない。このHost同期に対応したCLIなら、その版にない未編集の管理入口は差し戻しでも削除する。旧CLIの登録・削除挙動はその版のhelpと手順で確認する。CLIの再インストールだけでプロジェクト内の資産が戻ったとは扱わない。
@@ -440,7 +450,7 @@ node .agent-skill-chain/bin/asc.mjs uninstall "$PWD" --apply
 
 削除対象は、実行している信頼済みASC packageの配布一覧または明示した過去の配布path一覧に含まれ、利用先の配布記録に保存されている未編集ファイルだけ。Host入口は既知の生成形式も検証する。利用先の記録へpathとhashを追加しただけで、任意のファイルが削除対象になることはない。対象の編集・欠落・所有不明が1件でもあれば全体を停止する。symlink・hardlink・曖昧なUnicode別名・不正pathも拒否する。setuid・setgid・stickyの特殊な権限ビットが付いた管理ファイルや配布記録も、削除前に全体を停止する。削除を始める前に全件を検証し、個別削除の直前にも状態を再確認する。
 
-`AGENTS.md`・`CLAUDE.md`、`project/`、アプリ、作成済み仕様書、独自Skill・reference、設定・Hook、記録外ファイル、共有node_modules、空ディレクトリは保持する。例外は、ASCが`.claude/settings.json`へ足した`edit-context`の1項目で、fileが2 spaceのJSONの形のままその項目がちょうど1つあれば最初に取り除き（ASCが作ったfileで他に何も無ければfileを削除する）、そうでなければ`retained`に示す（消えたlauncherを呼び続けないため）。ディレクトリの再帰削除・glob削除・npm操作は行わない。配布記録は対象ファイルを削除した最後に削除する。正常終了すると同梱CLI自体もなくなるため、起動確認は再導入後に行う。
+`AGENTS.md`・`CLAUDE.md`、`project/`、アプリ、作成済み仕様書、独自Skill・reference、設定・Hook、記録外ファイル、共有node_modules、空ディレクトリは保持する。例外は、ASCが`.claude/settings.json`へ足した`edit-context`と`spec-check`の項目で、fileが2 spaceのJSONの形のまま足した項目がそれぞれちょうど1つあれば最初に取り除き（ASCが作ったfileで他に何も無ければfileを削除する）、そうでなければ`retained`に示す（消えたlauncherを呼び続けないため）。ディレクトリの再帰削除・glob削除・npm操作は行わない。配布記録は対象ファイルを削除した最後に削除する。正常終了すると同梱CLI自体もなくなるため、起動確認は再導入後に行う。
 
 記録がなければ`recordPresent: false`とnoticeを返し、何も削除しない。これは孤立した旧資産まで消えたという意味ではない。同梱CLIがない状態で再確認する場合や旧CLIにuninstallがない場合は、取得・照合した新しいtarballを新規専用一時prefixへ導入し、そのCLIで対象projectの`uninstall`を実行する。再導入は通常の`project-assets`手順を使う。
 
@@ -468,7 +478,7 @@ Codexではオプションを置き換える。両方指定して登録するこ
 
 Claude Codeを登録すると、独立レビュー用のサブエージェント定義`.claude/agents/asc-independent-reviewer.md`（`tools: Read, Glob, Grep`だけ）も配置する。使い方と使える条件はASC Skillの`references/host-session.md`の「Claude Codeのサブエージェントで行う」を参照する。所有・競合・削除の扱いは次の入口と同じで、編集した定義は競合として現れ、`host-session claude-subagent`も使用前に止まる。
 
-未登録の同名fileは配布内容と同一でも競合となる。利用者が編集・削除した管理入口も、更新・廃止のどちらでも競合として全体を停止する。編集内容が次版の内容と一致しても無断採用しない。配布対象外のSkill・ユーザー全体の設定・AGENTS.md・権限は変更しない。Hookは、Claude Codeを登録した利用先の`.claude/settings.json`へ、差分表示した`edit-context`の1項目だけを足す（辞退できる。[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)。同じhookが[再帰削除の判定](#取り返しのつかない再帰削除を止める)も行う）。通常更新で登録済みHostの入口を追加・更新し、未編集の廃止入口だけを削除するため、登録オプションの再指定は不要。登録していないHostの入口は作らない。
+未登録の同名fileは配布内容と同一でも競合となる。利用者が編集・削除した管理入口も、更新・廃止のどちらでも競合として全体を停止する。編集内容が次版の内容と一致しても無断採用しない。配布対象外のSkill・ユーザー全体の設定・AGENTS.md・権限は変更しない。Hookは、Claude Codeを登録した利用先の`.claude/settings.json`へ、差分表示した`edit-context`と`spec-check`の各1項目だけを足す（辞退できる。[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)。`edit-context`のhookが[再帰削除の判定](#取り返しのつかない再帰削除を止める)も行う）。通常更新で登録済みHostの入口を追加・更新し、未編集の廃止入口だけを削除するため、登録オプションの再指定は不要。登録していないHostの入口は作らない。
 
 隔離環境や別PCでは、登録入口だけでなく`.agent-skill-chain/skills/`の本文・referencesとASC実行本体をまとめて配置する。コンテナへHostのホームディレクトリ全体を渡す必要はない。プロジェクトをGitで共有する場合は必要なHost入口も共有し、その隔離環境内でHostを起動して認識を確認する。設定でSkillを無効化した環境や参照先をmountしていない環境は、配置済みでも利用できない。
 
@@ -670,7 +680,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 
 当てはまる節をすべて示す。文書だけでない変更には「変更前の確認」（sessionで1回）と「実装と検証の実行」（文書だけの変更にはbuild・テスト・Dockerの節を示さない）、テストのpathには「テストを足すとき」、migration・SQL・DBのschema・保存処理・ORMのmodel/entity・serializerのpathには「保存済みデータの形を変えるとき」、UI・API（GraphQL・OpenAPIの定義を含む）・永続化（保存の節のpathを含む）・入力境界のpathには「業務操作を単位にした実装と完了」を足す（テストと文書のpathは保存・境界の節に数えない。依存の定義・build fileは文書に数えない）。文章の文書（`.md`・`.txt`・`.rst`等。テストのデータを除く）のpathと、commit・PRの操作には、人に読ませる文章の規則（`skills/work-coordination/SKILL.md`の「人に読ませる文章を書く」から3節）を一組で示す。最初に示すときは、その操作で書いた文章が沿わなければ直す旨を1行添える（PreToolUseのhookはtoolの入力が決まった後に届くため）。コードだけの変更では示さない。各節は3,000 B以内であることを試験で確かめている。同じsessionで同じ節は1回だけ示す（OSの一時directoryの利用者ごとのdirectoryに、sessionと節ごとの目印fileを排他的に作る）。subagentの呼出し（hookの入力の`agent_id`）は、そのsubagentごとに1回示す（subagentは親と別のContextを持つため）。Bashの`start`以外で最初に示すときは、ASCの手順の所在（`.agent-skill-chain/skills/asc/SKILL.md`）を1行添える（Issue・PRの語の無い短い変更依頼で本文に届いていない場合の補い。subagentには添えない）。pathはsessionの作業directoryに対して字句的に正規化し（`src/../.claude/x`は`.claude/x`）、作業directoryの外（一時file・home等）と、ASC・Hostのfile（どの階層の`.agent-skill-chain/`・`.claude/`・`.agents/`・`.codex/`・`.git/`も）には示さない。[再帰削除の判定](#取り返しのつかない再帰削除を止める)のほかはtoolを止めず、失敗しても何も出さずに終了コード0で終わる。Bashのたびに起動するので、`.agent-skill-chain/bin/asc.mjs`はこのhookを別のNodeを起動せずに同じprocessで処理する。差し込む量は、最初の書込みで約4.2 KB（共通の節と全般の節。文書だけならimplementation.mdの節は0）、UIのpathを含むと約6.9 KB、migrationを含むと約7.9 KB。後の書込みでは、まだ示していない種類の節だけを足す（1回の書込みで約0.9 KBから、残りの節すべてで約6 KBまで）。人に読ませる文章の規則は、sessionで最初の文書の書込み・commit・PRの操作で1回、約6.7 KB（約2,600字）を足す。sessionの合計は多くて約16 KB（8節すべて）。当てはまらない依頼、つまり書込みも`start`もcommit・PRの操作も無い依頼では0。コードだけを変えてcommitしない依頼では、文章の規則は0。hookの無いHost（Codex、hookを辞退した利用先）では、commit messageとPR本文は`skills/asc/SKILL.md`の実装の参照の1文と`skills/asc/references/review.md`の「完了の基準の照合」から、報告は`skills/asc/references/coordination.md`の報告の節から、文書は`start`の`guidance.writing`から、規則の所在を辿る。Codexには対応しない（Codexは測定で本文とreferenceを読んでいた）。
 
-**登録**：Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、`.claude/settings.json`へ次の1項目を足す案を`editHook`として示し（`options`に作成か更新か、前後のsha256、unified diff。`onApply`は`--apply`で適用するもの）、`--apply`は、まだ採用も辞退もしていなければそれを適用する（新規の導入と、既存の導入の更新のどちらでも）。登録しない場合は`--no-edit-hook`を付けて`--apply`する（辞退として記録し、以後は提案しない）。`.claude/settings.json`はrepositoryを使う全員に共有されるproject設定であり、hookは次に起動したClaude Codeのsessionから効く。fileが無ければ作り、あれば2 spaceのJSON（`JSON.stringify(値, null, 2)`と末尾の改行）とbyte単位で一致する場合だけ、`hooks.PreToolUse`の末尾へ独立の1項目として足す（既存の項目は変えない）。コメント・別の字下げ・CRLF・BOM・重複key等でその形でない場合、`disableAllHooks`がある場合は書き換えず、`editHook.manual`に文例と理由を示す（導入は止めない）。`.claude/settings.json`か`.claude/settings.local.json`に既に`edit-context --hook`の登録があれば足さない（二重に起動しない）。採用・辞退・既存の登録は配布記録（`distribution.json`の`editHook`）に残り、項目を後で消しても再追加しない。manualは記録せず（fileを直せば次の`--apply`で足す）、manualのときに`--no-edit-hook`を付ければ辞退として記録する。`.claude/`に大文字小文字だけが違う`Settings.json`等がある場合もmanualにする。`uninstall`は、ASCが足した項目がその形のままちょうど1つあれば取り除き（ASCが作ったfileが空になれば削除する）、そうでなければ`retained`に示す。ASCが足すcommandは`2>/dev/null || :`で終わり、Nodeや導入先のlauncherが無い場合も何も出さずに成功する（toolを止めない）。この保証はASCが足すcommandに限る。既存の登録（手書き等）があればASCは足さず書き換えもしないため、`2>/dev/null || :`の無い既存のcommandは、Nodeやlauncherが無い場合にstderrへ出力し、0以外で終わり得る。
+**登録**：Claude Code（`--register-claude-skill`で登録した利用先）では、`project-assets`の差分表示が、`.claude/settings.json`へ次の1項目を足す案を`editHook`として示し（`options`に作成か更新か、前後のsha256、unified diff。`onApply`は`--apply`で適用するもの）、`--apply`は、まだ採用も辞退もしていなければそれを適用する（新規の導入と、既存の導入の更新のどちらでも）。登録しない場合は`--no-edit-hook`を付けて`--apply`する（辞退として記録し、以後は提案しない）。`.claude/settings.json`はrepositoryを使う全員に共有されるproject設定であり、hookは次に起動したClaude Codeのsessionから効く。fileが無ければ作り、あれば2 spaceのJSON（`JSON.stringify(値, null, 2)`と末尾の改行）とbyte単位で一致する場合だけ、`hooks.PreToolUse`の末尾へ独立の1項目として足す（既存の項目は変えない）。コメント・別の字下げ・CRLF・BOM・重複key等でその形でない場合、`disableAllHooks`がある場合は書き換えず、`editHook.manual`に文例と理由を示す（導入は止めない）。`.claude/settings.json`か`.claude/settings.local.json`に既に`edit-context --hook`の登録があれば足さない（二重に起動しない）。採用・辞退・既存の登録は配布記録（`distribution.json`の`editHook`）に残り、項目を後で消しても再追加しない。manualは記録せず（fileを直せば次の`--apply`で足す）、manualのときに`--no-edit-hook`を付ければ辞退として記録する。`.claude/`に大文字小文字だけが違う`Settings.json`等がある場合もmanualにする。`uninstall`は、ASCが足した項目（編集の直後の検査の項目も足していればそれも）がそれぞれその形のままちょうど1つあれば取り除き（ASCが作ったfileが空になれば削除する）、1つでもそうでなければどれも取り除かず`retained`に示す。ASCが足すcommandは`2>/dev/null || :`で終わり、Nodeや導入先のlauncherが無い場合も何も出さずに成功する（toolを止めない）。この保証はASCが足すcommandに限る。既存の登録（手書き等）があればASCは足さず書き換えもしないため、`2>/dev/null || :`の無い既存のcommandは、Nodeやlauncherが無い場合にstderrへ出力し、0以外で終わり得る。
 
 ```json
 {"hooks":{"PreToolUse":[{"matcher":"Edit|Write|MultiEdit|NotebookEdit|Bash","hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" edit-context --hook 2>/dev/null || :","timeout":10}]}]}}
@@ -679,7 +689,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 **費用と効果**：
 - 遅延は、Bash・Edit・Write・MultiEdit・NotebookEditの呼出しごとにhookの起動の分（負荷の低い機械での計測でp95 約94 ms、そのうち空のNodeの起動が約69 ms。外部を変える操作の判定を足す前の値で、足した後のhookの起動は測り直していない。判定の関数だけでは1回約0.3 ms）。案内を出し終えたsessionでも起動の分はかかる。hookが許可の判定を返すのは次の再帰削除と外部を変える既定の操作の場合だけで、それ以外の呼出しで承認の確認は増えない（project設定にhookが入ったときにClaude Codeが確認を表示するかは、実機で確かめていない）。
 - tokenは、当てはまる依頼で約4.2〜9.4 KB（触れるpathの種類による。上の量）。当てはまらない依頼では0。
-- 測定した値は、案内を読む契機の追加と、このhookを合わせたもので、tokenの中央値+32%（当てはまる依頼だけの値）、費用+22%と壁時計の時間の中央値18.1秒→27.3秒（当てはまらない依頼を含む各条件18試行の比較、登録なしと登録ありで計36試行）。1つのmodelとfixture。このhookだけの分は分けていない。最初の書込みの前に案内が届いたのは登録ありで9/9、登録なしで0/9だった。
+- 測定した値は、案内を読む契機の追加と、このhookを合わせたもので、tokenの中央値+32%（当てはまる依頼だけの値）、費用+22%と壁時計の時間の中央値18.1秒→27.3秒（当てはまらない依頼を含む各条件18試行の比較、登録なしと登録ありで計36試行）。1つのmodelとfixture。このhookだけの分は分けていない。編集の直後の検査のhook（`spec-check --hook`）が無かった時点の測定で、その分は含まない。最初の書込みの前に案内が届いたのは登録ありで9/9、登録なしで0/9だった。
 - 品質（結果の正しさ）への効果は未測定である（比較の相手が9/9の天井）。
 - Bashの書込みの検出は、無償の試験と過去の記録の再生だけで確かめた。有償の試行では発火していない。
 

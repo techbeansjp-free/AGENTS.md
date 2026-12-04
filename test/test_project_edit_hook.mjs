@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {projectAssets,uninstallProjectAssets,editHookEntry,EDIT_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
+import {projectAssets,uninstallProjectAssets,editHookEntry,specHookEntry,EDIT_HOOK_COMMAND,SPEC_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
 
 const sha=b=>createHash('sha256').update(b).digest('hex');
 // Same isolation as test_post_merge_check and test_edit_context: no inherited GIT_* (a hook running npm test sets them,
@@ -32,7 +32,8 @@ function fixture(t){
  for(const name of ['v05','skills','src','bin','migration_inspect.mjs','README.md','package.json'])fs.cpSync(name,path.join(pkg,name),{recursive:true});
  return {work,pkg,settings:path.join(work,EDIT_HOOK_PATH),local:path.join(work,'.claude/settings.local.json')};
 }
-const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,...extra});
+// The edit-hook tests decline the spec hook (its own tests below add it), so their settings hold the edit hook alone.
+const opts=(f,extra={})=>({packageRoot:f.pkg,registerClaudeSkill:true,noSpecHook:true,...extra});
 const record=f=>JSON.parse(fs.readFileSync(path.join(f.work,'.agent-skill-chain/distribution.json'),'utf8'));
 const canonical=v=>JSON.stringify(v,null,2)+'\n';
 const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
@@ -180,10 +181,11 @@ test('CLI: --no-edit-hook and --no-read-trigger parse once; --no-read-trigger ex
  const f=fixture(t);
  const run=(...a)=>spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'project-assets',f.work,...a],{encoding:'utf8'});
  assert.notEqual(run('--register-claude-skill','--no-edit-hook','--no-edit-hook').status,0);
+ const none=['--no-edit-hook','--no-spec-hook','--no-read-trigger'];
  assert.notEqual(run('--register-claude-skill','--apply','--no-read-trigger','--adopt-read-trigger',`claude-md@absent:${'0'.repeat(64)}`).status,0);
- const plan=JSON.parse(run('--register-claude-skill','--no-edit-hook','--no-read-trigger').stdout);
+ const plan=JSON.parse(run('--register-claude-skill',...none).stdout);
  assert.deepEqual([plan.editHook.onApply,plan.readTrigger.onApply],[null,null]);
- assert.equal(run('--register-claude-skill','--apply','--no-edit-hook','--no-read-trigger').status,0);
+ assert.equal(run('--register-claude-skill','--apply',...none).status,0);
  assert(!fs.existsSync(f.settings));assert(!fs.existsSync(path.join(f.work,'CLAUDE.md')));
 });
 
@@ -258,4 +260,76 @@ test('a failed apply restores .claude/settings.json; uninstall plans from the cu
  // A fresh uninstall plans from the edited file: the entry is taken out and the owner's key stays.
  assert.equal(r.applied,true);
  assert.deepEqual(JSON.parse(fs.readFileSync(g.settings,'utf8')),{model:'x'});
+});
+
+// Post-edit spec check (spec-check --hook): the same treatment as the edit-time hook, as a PostToolUse entry in the same file.
+test('the spec hook is proposed with its own diff, added with the edit hook in one write, and recorded; uninstall takes both out',t=>{
+ const f=fixture(t);
+ const plan=projectAssets(f.work,opts(f,{noSpecHook:false}));
+ assert.equal(plan.specHook.onApply,'claude-settings-spec-check');
+ const o=plan.specHook.options[0];
+ // Planned on the bytes the edit hook leaves: the diff shows only the added PostToolUse entry.
+ assert.deepEqual([o.action,o.beforeSha256],['update',plan.editHook.options[0].afterSha256]);
+ assert(o.diff.includes('spec-check --hook 2>/dev/null;; esac; :')&&!o.diff.includes('+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash"'));
+ const applied=projectAssets(f.work,opts(f,{apply:true,noSpecHook:false}));
+ const bytes=fs.readFileSync(f.settings);
+ assert.equal(bytes.toString(),canonical({hooks:{PreToolUse:[editHookEntry()],PostToolUse:[specHookEntry()]}}));
+ assert.equal(sha(bytes),o.afterSha256);
+ assert.equal(applied.specHookAdopted.afterSha256,o.afterSha256);
+ assert(applied.notices.some(n=>n.includes('remove that PostToolUse entry')));
+ assert.deepEqual(record(f).specHook,{state:'adopted',path:EDIT_HOOK_PATH,created:false});
+ assert.equal(projectAssets(f.work,opts(f)).specHook.adopted,true);
+ uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true});
+ assert(!fs.existsSync(f.settings),'the file ASC created is removed when only its entries were in it');
+});
+
+test('an earlier install with only the edit hook gets the spec hook as an update; --no-spec-hook declines it for good',t=>{
+ const f=fixture(t);
+ projectAssets(f.work,opts(f,{apply:true,noSpecHook:true}));
+ assert.deepEqual(record(f).specHook,{state:'declined'});
+ assert.equal(fs.readFileSync(f.settings,'utf8'),canonical({hooks:{PreToolUse:[editHookEntry()]}}));
+ assert.equal(projectAssets(f.work,opts(f,{apply:true})).specHook.declined,true);
+ const g=fixture(t);
+ projectAssets(g.work,opts(g,{apply:true,noSpecHook:true}));
+ const r=record(g);delete r.specHook;fs.writeFileSync(path.join(g.work,'.agent-skill-chain/distribution.json'),JSON.stringify(r,null,2)+'\n');
+ const later=projectAssets(g.work,opts(g,{noSpecHook:false}));
+ assert.deepEqual([later.editHook.adopted,later.specHook.options[0].action],[true,'update']);
+ projectAssets(g.work,opts(g,{apply:true,noSpecHook:false}));
+ assert.equal(fs.readFileSync(g.settings,'utf8'),canonical({hooks:{PreToolUse:[editHookEntry()],PostToolUse:[specHookEntry()]}}));
+ // The owner removes the spec entry by hand: uninstall lists the file instead of guessing.
+ fs.writeFileSync(g.settings,canonical({hooks:{PreToolUse:[editHookEntry()]}}));
+ const kept=uninstallProjectAssets(g.work,{packageRoot:g.pkg,apply:true});
+ assert(kept.retained.some(x=>x.kind==='edit-hook'&&x.reason.includes('spec-check')));
+ const bad=fixture(t);projectAssets(bad.work,opts(bad,{apply:true}));
+ const rb=record(bad);rb.specHook={state:'adopted',path:'elsewhere.json',created:false};
+ fs.writeFileSync(path.join(bad.work,'.agent-skill-chain/distribution.json'),JSON.stringify(rb));
+ assert.throws(()=>projectAssets(bad.work,{packageRoot:bad.pkg}),/Invalid spec hook record/);
+});
+
+test('an existing spec-check registration is present (not doubled); a PreToolUse one is not; the command fails open',t=>{
+ const own={matcher:'Edit|MultiEdit|Write',hooks:[{type:'command',command:'node .agent-skill-chain/bin/asc.mjs spec-check --hook'}]};
+ const f=fixture(t);put(f.local,canonical({hooks:{PostToolUse:[own]}}));
+ projectAssets(f.work,opts(f,{apply:true,noEditHook:true,noSpecHook:false}));
+ assert.deepEqual(record(f).specHook,{state:'present'});assert(!fs.existsSync(f.settings));
+ const g=fixture(t);put(g.settings,canonical({hooks:{PreToolUse:[own]}}));
+ assert.equal(projectAssets(g.work,opts(g)).specHook.options.length,1);
+ // A registration whose matcher misses an edit tool (only Bash or only Write) does not count; * covers every tool.
+ for(const matcher of ['Bash','Write']){const m=fixture(t);put(m.settings,canonical({hooks:{PostToolUse:[{...own,matcher}]}}));assert.equal(projectAssets(m.work,opts(m)).specHook.options.length,1,matcher);}
+ const all=fixture(t);put(all.settings,canonical({hooks:{PostToolUse:[{...own,matcher:'*'}]}}));assert.equal(projectAssets(all.work,opts(all)).specHook.options.length,0);
+ const h=fixture(t);put(h.settings,canonical({hooks:{PostToolUse:{}}}));
+ assert.equal(typeof projectAssets(h.work,opts(h)).specHook.manual.reason,'string');
+ const dir=tempDir('asc-spec-hook-cmd-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ for(const input of ['{}','not json','',JSON.stringify({tool_name:'Edit',tool_input:{file_path:path.join(dir,'specs/details/a.md')}})]){
+  const r=spawnSync('sh',['-c',SPEC_HOOK_COMMAND],{input,encoding:'utf8',env:{...process.env,CLAUDE_PROJECT_DIR:dir}});
+  assert.deepEqual([r.status,r.stdout,r.stderr],[0,'',''],input);
+ }
+ // Node starts only for an input that may name a spec file; a stand-in launcher shows whether it ran and got the input.
+ fs.mkdirSync(path.join(dir,'.agent-skill-chain/bin'),{recursive:true});
+ fs.writeFileSync(path.join(dir,'.agent-skill-chain/bin/asc.mjs'),"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write('RAN '+JSON.parse(s).tool_input.file_path));\n");
+ const ran=file=>spawnSync('sh',['-c',SPEC_HOOK_COMMAND],{input:JSON.stringify({tool_name:'Edit',tool_input:{file_path:file}}),encoding:'utf8',env:{...process.env,CLAUDE_PROJECT_DIR:dir}});
+ for(const file of ['/p/docs/specs/details/02_要件/00_要件一覧.md','/p/docs/specs/00_利用案内.md','C:\\p\\specs\\details\\a.md'])assert.deepEqual([ran(file).status,ran(file).stdout],[0,`RAN ${file}`],file);
+ for(const file of ['/p/src/app.ts','/p/README.md','/p/docs/notes.md','/p/details/app.ts'])assert.deepEqual([ran(file).status,ran(file).stdout],[0,''],file);
+ const run=(...a)=>spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'project-assets',f.work,...a],{encoding:'utf8'});
+ assert.notEqual(run('--register-claude-skill','--no-spec-hook','--no-spec-hook').status,0);
+ assert.equal(JSON.parse(run('--register-claude-skill','--no-spec-hook').stdout).specHook.onApply,null);
 });
