@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {Readable} from 'node:stream';
+import {Readable,PassThrough} from 'node:stream';
+import {setTimeout} from 'node:timers';
 import {detectSecrets,runSecretGuardHook} from '../src/secret-guard.mjs';
 
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
@@ -53,4 +54,11 @@ test('a long pasted log (over 64 KiB) is still read and checked',async()=>{
  await runSecretGuardHook(Readable.from([Buffer.from(JSON.stringify({hook_event_name:'UserPromptSubmit',prompt}))]),{write:s=>{out+=s;}});
  assert.match(out,/"decision":"block"/);
  assert.ok(!out.includes(key));
+});
+
+test('a prompt the Host writes late (after the old 2 s wait) is still checked',async()=>{
+ let out='';const late=new PassThrough();
+ setTimeout(()=>{late.end(JSON.stringify({hook_event_name:'UserPromptSubmit',prompt:`x ${aws}`}));},2200);
+ await runSecretGuardHook(late,{write:s=>{out+=s;}});
+ assert.match(out,/"decision":"block"/);
 });
