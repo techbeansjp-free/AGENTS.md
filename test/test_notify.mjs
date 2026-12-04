@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {notificationText,osNotify,slackNotify} from '../src/notify.mjs';
+import {Readable} from 'node:stream';
+import {notificationText,osNotify,slackNotify,run,runNotifyHook} from '../src/notify.mjs';
 
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 
@@ -39,9 +40,31 @@ test('Slack is used only for a hooks.slack.com webhook and failures resolve fals
  assert.equal(await slackNotify({title:'t',body:'b'},{webhook:'https://hooks.slack.com/services/X',fetcher:async()=>{throw Error('network');}}),false);
 });
 
-test('the hook exits 0 without output for broken, empty and valid input, and with an unreachable webhook',()=>{
+test('the CLI hook exits 0 without output for broken, empty and filtered input',()=>{
  for(const input of ['','not json','{"hook_event_name":"Stop","stop_hook_active":true,"cwd":"/w/a"}','{"hook_event_name":"Notification","notification_type":"auth_success","cwd":"/w/a"}']){
   const r=spawnSync(process.execPath,[cli,'notify','--hook'],{input,encoding:'utf8',timeout:15000,env:{...process.env,ASC_NOTIFY_SLACK_WEBHOOK:'https://hooks.slack.com/services/unreachable.invalid'}});
   assert.equal(r.status,0,input);assert.equal(r.stdout,'');
  }
+});
+
+test('the project directory names the worktree even when the session moved into a subdirectory',()=>{
+ assert.equal(notificationText({hook_event_name:'Stop',cwd:'/w/shop-app/src'},{projectDir:'/w/shop-app'}).body,'shop-appで応答の終了');
+ assert.equal(notificationText({hook_event_name:'Stop',cwd:'/w/shop-app/src'},{projectDir:''}).body,'srcで応答の終了');
+});
+
+test('a missing notification command and a command that hangs both resolve false in bounded time',async()=>{
+ assert.equal(await run('asc-no-such-notifier-command',[],1000),false);
+ const started=Date.now();assert.equal(await run('sleep',['5'],300),false);assert.ok(Date.now()-started<2000);
+});
+
+test('Slack text escapes link and mention syntax in the project name',async()=>{
+ const sent=[];await slackNotify({title:'t',body:'<!channel>&x'},{webhook:'https://hooks.slack.com/services/X',fetcher:async(u,i)=>{sent.push(JSON.parse(i.body).text);return {ok:true};}});
+ assert.equal(sent[0],'t\n&lt;!channel&gt;&amp;x');
+});
+
+test('a valid event with failing OS and Slack senders still resolves with exit code 0',async()=>{
+ const input=Readable.from([Buffer.from(JSON.stringify({hook_event_name:'Notification',notification_type:'permission_prompt',cwd:'/w/a'}))]);
+ const calls=[];process.exitCode=undefined;
+ await runNotifyHook(input,{os:{platform:'darwin',runner:(c)=>{calls.push(c);return Promise.reject(Error('boom'));}},slack:{webhook:'https://hooks.slack.com/services/X',fetcher:async()=>{calls.push('slack');throw Error('network');}}});
+ assert.deepEqual(calls.sort(),['osascript','slack']);assert.equal(process.exitCode,0);
 });

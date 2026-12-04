@@ -122,8 +122,9 @@ try {
   resume-context [<directory>] | resume-context --hook
       compaction後・新しいContextで、repositoryの現在地を短い文で表示（読取りのみ・SessionStart hook用）
   edit-context --hook
-      任意のClaude CodeのNotification・Stop hook用。確認待ち・入力待ち・応答の終了を、OSの通知（ASC_NOTIFY_SLACK_WEBHOOKがあればSlackにも）で知らせる（止めない・失敗しても終了コード0）
       任意のClaude CodeのPreToolUse hook用。編集・start・Bashの静的な書込みの直前に、そのpathに当てはまるASCの案内の節をsessionごとに節ごと1回返す
+  notify --hook
+      任意のClaude CodeのNotification・Stop hook用。確認待ち・入力待ち・応答の終了を、OSの通知（ASC_NOTIFY_SLACK_WEBHOOKがあればSlackにも）で知らせる（止めない・失敗しても終了コード0）
   spec-check <specs-directory> [--table <guide.md>]
       任意。仕様書の品質保証範囲の参照切れと同じ値の二重記載を読取り専用で検査（書き換えない）
 明示選択のsnapshot実行:

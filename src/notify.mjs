@@ -15,7 +15,7 @@ const SLACK_PREFIX='https://hooks.slack.com/';
 const KINDS={permission_prompt:'確認待ち',idle_prompt:'入力待ち',elicitation_dialog:'入力待ち'};
 
 /** Builds the notification text from the hook input, or null when nothing should be sent. */
-export function notificationText(input){
+export function notificationText(input,{projectDir=process.env.CLAUDE_PROJECT_DIR}={}){
  if(!input||typeof input!=='object')return null;
  const event=input.hook_event_name;
  if(event==='Stop'&&input.stop_hook_active===true)return null;
@@ -24,15 +24,17 @@ export function notificationText(input){
  else if(event==='Notification')kind=KINDS[input.notification_type]??(typeof input.notification_type==='string'?null:'待機');
  else return null;
  if(!kind)return null;
- const dir=typeof input.cwd==='string'&&input.cwd?path.basename(input.cwd):'不明なproject';
+ // The session may have moved into a subdirectory; the project directory names the worktree.
+ const root=typeof projectDir==='string'&&projectDir?projectDir:input.cwd;
+ const dir=typeof root==='string'&&root?path.basename(root):'不明なproject';
  const background=Array.isArray(input.background_tasks)&&input.background_tasks.length?`（背景の処理${input.background_tasks.length}件あり）`:'';
  return {title:`ASC: ${kind}`,body:`${dir.slice(0,80)}で${kind}${background}`};
 }
 
-function run(cmd,args,timeoutMs){
+export function run(cmd,args,timeoutMs){
  return new Promise(resolve=>{
   let child;try{child=spawn(cmd,args,{stdio:'ignore'});}catch{resolve(false);return;}
-  const timer=setTimeout(()=>{child.kill();resolve(false);},timeoutMs);
+  const timer=setTimeout(()=>{child.kill('SIGKILL');resolve(false);},timeoutMs);
   child.on('error',()=>{clearTimeout(timer);resolve(false);});
   child.on('exit',code=>{clearTimeout(timer);resolve(code===0);});
  });
@@ -47,11 +49,14 @@ export function osNotify({title,body},{platform=process.platform,runner=run,time
  return Promise.resolve(false);
 }
 
+/** Slack reads <...> as links and mentions (<!channel>); the project name must not trigger them. */
+const slackEscape=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
 /** Posts to a Slack incoming webhook only for a hooks.slack.com URL; returns false otherwise. */
 export async function slackNotify({title,body},{webhook=process.env.ASC_NOTIFY_SLACK_WEBHOOK,fetcher=globalThis.fetch,timeoutMs=5000,allowPrefix=SLACK_PREFIX}={}){
  if(typeof webhook!=='string'||!webhook.startsWith(allowPrefix)||typeof fetcher!=='function')return false;
  try{
-  const response=await fetcher(webhook,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:`${title}\n${body}`}),signal:globalThis.AbortSignal.timeout(timeoutMs),redirect:'error'});
+  const response=await fetcher(webhook,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:slackEscape(`${title}\n${body}`)}),signal:globalThis.AbortSignal.timeout(timeoutMs),redirect:'error'});
   return response.ok;
  }catch{return false;}
 }
@@ -61,7 +66,7 @@ export async function runNotifyHook(stream,options={}){
  try{
   const raw=await readHookInput(stream,{timeoutMs:2000});
   let input;try{input=JSON.parse(raw);}catch{return;}
-  const text=notificationText(input);if(!text)return;
+  const text=notificationText(input,options.text);if(!text)return;
   await Promise.allSettled([osNotify(text,options.os),slackNotify(text,options.slack)]);
  }catch{/* a notification hook never fails the session */}
  finally{process.exitCode=0;}
