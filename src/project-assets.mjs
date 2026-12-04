@@ -317,18 +317,28 @@ export const editHookEntry=()=>({matcher:'Edit|Write|MultiEdit|NotebookEdit|Bash
 // costs a read of stdin and no second Node process (#2097 bounds that added time). It ends with `:`: never an error.
 export const SPEC_HOOK_COMMAND=`i=$(cat); case "$i" in *'/details/'*'.md"'*|*'\\details\\'*'.md"'*|*'00_'*'.md"'*) printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" spec-check --hook 2>/dev/null;; esac; :`;
 export const specHookEntry=()=>({matcher:'Edit|Write|MultiEdit',hooks:[{type:'command',command:SPEC_HOOK_COMMAND,timeout:10}]});
-// The settings hooks ASC proposes, by record key. When both are added in one apply, the spec hook is planned on the
-// bytes the edit hook leaves, so the two diffs read in order and the file is written once.
+// "Where am I" after compaction or /clear: the same treatment as the edit-time hook (shown first, --no-resume-hook
+// declines it, recorded once, uninstall removes it), as a SessionStart entry in the same file. Its matcher is the
+// session source, not a tool name. `startup` is left out: every new session (also each `claude -p` run) would pay the
+// git reads and the injected text, while a new session starts from the read trigger and the Skill anyway; the case
+// this hook is for is an Agent whose rules were summarized away. resume-context bounds itself (about 10 seconds) and
+// exits 0; the `2>/dev/null || :` also keeps a missing Node or a broken launcher from showing an error.
+export const RESUME_HOOK_COMMAND='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :';
+export const resumeHookEntry=()=>({matcher:'compact|clear',hooks:[{type:'command',command:RESUME_HOOK_COMMAND,timeout:30}]});
+// The settings hooks ASC proposes, by record key. When several are added in one apply, each is planned on the bytes
+// the earlier ones leave, so the diffs read in order and the file is written once.
 const SETTINGS_HOOKS={
  editHook:{id:editHookId,event:'PreToolUse',entry:editHookEntry,name:'edit-context',label:'edit',flag:'--no-edit-hook'},
  specHook:{id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook',tools:['Edit','Write','MultiEdit']},
+ resumeHook:{id:'claude-settings-resume-context',event:'SessionStart',entry:resumeHookEntry,name:'resume-context',label:'resume',flag:'--no-resume-hook',tools:['compact','clear']},
 };
 const canonicalJson=value=>JSON.stringify(value,null,2)+'\n';
 const plainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 // Any command hook of the hook's event that runs it (also a hand-written one from earlier usage text) counts as present;
 // a mere mention elsewhere (a Stop hook that echoes the words) does not.
 // A hook that names the tools it needs counts only when the entry's matcher (a tool-name pattern; empty or * is every
-// tool) covers each of them, so a registration under another matcher does not stop the proposal.
+// tool) covers each of them, so a registration under another matcher does not stop the proposal. For SessionStart the
+// names are session sources (compact, clear): `compact|clear` and `^(compact|clear)$` from earlier usage text count.
 const coversTools=(matcher,tools)=>{
  if(!tools||matcher===undefined||matcher===''||matcher==='*')return true;
  if(typeof matcher!=='string')return false;
@@ -464,7 +474,7 @@ function distributionState(repo){
  }
  return {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,hookStates};
 }
-export function projectAssets(directory,{apply=false,registerSkill=false,registerClaudeSkill=false,adoptReadTrigger=null,noReadTrigger=false,noEditHook=false,noSpecHook=false,packageRoot=defaultPackage}={}){
+export function projectAssets(directory,{apply=false,registerSkill=false,registerClaudeSkill=false,adoptReadTrigger=null,noReadTrigger=false,noEditHook=false,noSpecHook=false,noResumeHook=false,packageRoot=defaultPackage}={}){
  demand(!(noReadTrigger&&adoptReadTrigger!==null),'--no-read-trigger and --adopt-read-trigger exclude each other');
  const {repo}=projectLocation(directory);packageRoot=fs.realpathSync(packageRoot);
  const {priorRecord,priorBytes,previous,selected,owned,ownershipConflicts,adoptedTriggers,triggerDeclined,triggerPresent,hookStates}=distributionState(repo);
@@ -524,9 +534,9 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  // fix of the file never brings the default back; a block found written by hand is recorded as present.
  const declinedNext=!adoptedNext.length&&(triggerDeclined||(noReadTrigger&&!!trigger));
  const presentNext=!adoptedNext.length&&!declinedNext&&(triggerPresent||!!trigger?.result.present);
- // Settings hooks: only for the Claude Code host; --apply adds each unless --no-edit-hook / --no-spec-hook declines it.
- // The spec hook is planned on the bytes the edit hook leaves when that one is added in the same apply.
- const declined={editHook:noEditHook,specHook:noSpecHook},plans={},adds={},hookRecords={};let base=null;
+ // Settings hooks: only for the Claude Code host; --apply adds each unless --no-edit-hook / --no-spec-hook / --no-resume-hook
+ // declines it. Each is planned on the bytes the earlier ones leave when they are added in the same apply.
+ const declined={editHook:noEditHook,specHook:noSpecHook,resumeHook:noResumeHook},plans={},adds={},hookRecords={};let base=null;
  for(const key of hosts.includes('.claude')?Object.keys(SETTINGS_HOOKS):[]){
   const plan=editHookPlan(repo,hookStates[key],SETTINGS_HOOKS[key],base),option=plan.result.options[0]??null;
   plans[key]=plan;plan.result.onApply=option&&!declined[key]?option.id:null;
@@ -577,7 +587,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   if(adoption)demand(read(repo,readTriggerPath)?.equals(adoption.after),'Applied read trigger verification failed');
   if(hookAfter)demand(read(repo,EDIT_HOOK_PATH)?.equals(hookAfter),'Applied edit hook verification failed');
   // One line per owner-file change: what was added and how to take it back (accompanies the user, never asks).
-  const notices=[...(adoption?[`Appended the ASC read trigger block to ${readTriggerPath}; delete the delimited block to remove it (it is not added again).`]:[]),...(adds.editHook?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again).`]:[]),...(adds.specHook?[`Added the ASC post-edit spec check to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PostToolUse entry to stop it (it is not added again).`]:[])];
+  const notices=[...(adoption?[`Appended the ASC read trigger block to ${readTriggerPath}; delete the delimited block to remove it (it is not added again).`]:[]),...(adds.editHook?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again).`]:[]),...(adds.specHook?[`Added the ASC post-edit spec check to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PostToolUse entry to stop it (it is not added again).`]:[]),...(adds.resumeHook?[`Added the ASC resume-context hook to ${EDIT_HOOK_PATH} (shared project settings; runs after compaction and /clear in new Claude Code sessions); remove that SessionStart entry to stop it (it is not added again).`]:[])];
   return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:readTriggerPath,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{}),...Object.fromEntries(Object.entries(adds).map(([key,add])=>[`${key}Adopted`,{id:add.id,path:EDIT_HOOK_PATH,action:add.action,beforeSha256:add.beforeSha256,afterSha256:add.afterSha256}])),...(notices.length?{notices}:{})};
  }catch(error){
   if(applying){const failed=restorePreimages(repo,transaction);if(failed.length)throw Error(`Asset update failed; rollback incomplete for ${failed.join(', ')}; restore the saved distribution before retry`,{cause:error});}

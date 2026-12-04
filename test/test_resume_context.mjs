@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync,execFileSync} from 'node:child_process';import {setTimeout,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
-import {resumeContext,parseWorktrees,issueFromBranch,hookDirectory,readHookInput} from '../src/resume-context.mjs';
+import {resumeContext,parseWorktrees,issueFromBranch,hookDirectory,readHookInput,markedFiling} from '../src/resume-context.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 
 function repository(t){
@@ -154,7 +154,7 @@ test('a delegation record on the default branch (refs/remotes/origin/HEAD) adds 
  const {main,work}=repository(t);
  const env={...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
  const git=(...args)=>execFileSync('git',['-C',main,...args],{encoding:'utf8',env}).trim();
- const line=/^委任の記録: localのref（refs\/remotes\/origin\/HEAD）では、既定branchに\.agent-skill-chain\/project\/delegation\.mdがある。この行はfetchせずlocalのrefから読んだ。使う前にfetchし、remoteの既定branchの記録を読む。.*「委任の記録」）。$/m;
+ const line=/^委任の記録: localのref（refs\/remotes\/origin\/HEAD）では、既定branchに\.agent-skill-chain\/project\/delegation\.mdがある。この行はfetchせずlocalのrefから読んだ。使う前にfetchし、remoteの既定branchの記録を読み、既定branchの保護を確かめる。.*「委任の記録」）。$/m;
  assert.doesNotMatch(resumeContext(work),/委任の記録/,'no origin/HEAD');
  git('update-ref','refs/remotes/origin/main','HEAD');git('symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/main');
  assert.doesNotMatch(resumeContext(work),/委任の記録/,'origin/HEAD without the record');
@@ -177,7 +177,7 @@ test('a delegation record on the default branch (refs/remotes/origin/HEAD) adds 
  assert.doesNotMatch(resumeContext('/w',{git:directory}),/委任の記録/);
  // The worktree list cannot be read: the line still follows the current place, and the full ref is asked for.
  const calls=[];
- const unlisted=(cwd,args)=>{calls.push(args);return args[0]==='cat-file'?{status:0,stdout:'blob\n'}:args[0]==='worktree'?{status:128,stdout:''}:failing(cwd,args);};
+ const unlisted=(cwd,args)=>{calls.push(args);return args[0]==='cat-file'?{status:0,stdout:args[1]==='-t'?'blob\n':'# 委任の記録\n'}:args[0]==='worktree'?{status:128,stdout:''}:failing(cwd,args);};
  const partial=resumeContext('/w',{git:unlisted}).split('\n');
  assert.equal(partial.findIndex(l=>line.test(l)),partial.findIndex(l=>l.startsWith('現在の作業場所: '))+1);
  assert.ok(partial.some(l=>l.startsWith('worktree一覧を読めない。')));
@@ -186,4 +186,31 @@ test('a delegation record on the default branch (refs/remotes/origin/HEAD) adds 
  const order=[];
  resumeContext('/w',{git:(cwd,args)=>{order.push(args[0]);return failing(cwd,args);}});
  assert.deepEqual(order,['rev-parse','worktree','status','cat-file']);
+});
+
+test('the record\'s issue-filing lines marked to be done without asking are summarized after the record line; others are counted, fences and prose skipped',()=>{
+ const record=['# 委任の記録','付与者: o／範囲: このrepository','Issueの起票（聞かずに行う）は本文の説明で、項目ではない。',
+  '- merge: 必須CIの全成功が条件。','- Issueの起票（聞かずに行う）: 作業中に見つけた、そのPRで直せない実在の不具合。',
+  '* PRのReady化（聞かずに行う）：必須CIが成功したPR。','```','- Issueの起票（聞かずに行う）: 例の中の行','```',`1. 残件の起票（聞かずに行う）: ${'長'.repeat(300)}\u0007`].join('\n');
+ const summary=markedFiling(record);
+ assert.equal(summary.others,1);
+ assert.equal(summary.filing.length,2);
+ assert.equal(summary.filing[0],'Issueの起票: 作業中に見つけた、そのPRで直せない実在の不具合。');
+ assert.ok(summary.filing[1].startsWith('残件の起票: 長長'));
+ assert.ok(summary.filing[1].length<=201&&summary.filing[1].endsWith('…'),'one bounded line, no control characters');
+ assert.doesNotMatch(summary.filing.join(''),/[\u0000-\u001f]/);
+ const git=(cwd,args)=>args[0]==='cat-file'?{status:0,stdout:args[1]==='-t'?'blob\n':record}:args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:args[0]==='worktree'?{status:0,stdout:'worktree /w\nHEAD 1\nbranch refs/heads/main\n'}:{status:0,stdout:''};
+ const lines=resumeContext('/w',{git}).split('\n'),at=lines.findIndex(l=>l.startsWith('委任の記録: '));
+ assert.match(lines[at+1],/^その記録の「（聞かずに行う）」の起票の行（localのrefからの要約。記録として使う前に上の確認をする）:$/);
+ assert.equal(lines[at+2],'・Issueの起票: 作業中に見つけた、そのPRで直せない実在の不具合。');
+ assert.match(lines[at+4],/^この条件に当たる不具合を見つけたら、利用者に聞いて終える前・不具合を報告して終える前に、上の確認を経て、記録に従い聞かずにIssueを起票し、報告にURLを添える/);
+ assert.match(lines[at+5],/^起票以外の1行の「（聞かずに行う）」はASCの規則で無視し/);
+ // At most five lines are shown; a record without marked filing lines keeps only the record line.
+ const many=Array.from({length:7},(_,i)=>`- Issueの起票（聞かずに行う）: 条件${i}`).join('\n');
+ const manyText=resumeContext('/w',{git:(cwd,args)=>args[0]==='cat-file'&&args[1]==='blob'?{status:0,stdout:many}:git(cwd,args)});
+ assert.equal((manyText.match(/^・Issueの起票: 条件/gm)??[]).length,5);assert.match(manyText,/^・ほか2行は省略。記録で確かめる。$/m);
+ for(const body of [{status:0,stdout:'- Issueの起票: 条件\n'},{status:128,stdout:''},{status:null,stdout:'',error:Error('deadline')}]){
+  const text=resumeContext('/w',{git:(cwd,args)=>args[0]==='cat-file'&&args[1]==='blob'?body:git(cwd,args)});
+  assert.match(text,/^委任の記録: /m);assert.doesNotMatch(text,/聞かずにIssueを起票/);
+ }
 });
