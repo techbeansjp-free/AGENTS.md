@@ -49,12 +49,15 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // #2039 adds src/guidance-section.mjs, src/bash-writes.mjs and src/edit-context.mjs: 317.
 // #1976 added skills/project-foundation/references/ui-dependencies.md without raising the bound, and #2061 adds
 // skills/review-and-remediation/references/review-request-template.md: 319 restores the reserve.
+// #2065 retires the two optional assets and adds one reference, distributed twice (runtime and canonical): net 0.
 const maxAssets=319;
 const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.
 // src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.
 // src/merge-guard.mjs was distributed by v0.5.197 and removed by #1988.
-const retiredAssetPaths=['.agent-skill-chain/managed-runtime/src/repository-facts.mjs','.agent-skill-chain/managed-runtime/src/merge-guard.mjs','.agent-skill-chain/managed-runtime/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0001.md','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0002.md','.agent-skill-chain/v05/RELEASE_READINESS.json'];
+// v05/optional-skills/model-deliberation/ (SKILL.md, agents/openai.yaml) was folded into
+// skills/engineering-judgment/references/deliberation.md by #2065.
+const retiredAssetPaths=['.agent-skill-chain/managed-runtime/src/repository-facts.mjs','.agent-skill-chain/managed-runtime/src/merge-guard.mjs','.agent-skill-chain/managed-runtime/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0001.md','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0002.md','.agent-skill-chain/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md','.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml'];
 function demand(ok,message){if(!ok)throw Error(message);}
 function inspect(root,name){
  safeName(name);let cursor=root;
