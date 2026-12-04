@@ -31,3 +31,5 @@
 {"id":"8bcf4f71-4e00-4369-8e5e-691a07d5c992","trial":"B-W1-2","costUsd":0.1992235,"exit":0,"traceSha256":"cc5f2079a64a15a9e935b9bcbc7db8aa9b1245b0dd66f6853e7e1c0a229294f4","metaSha256":"7f9281ea558a06fe71de682088fec766db3c541b6973d0ec76982a9575328030","at":"2026-12-04T16:07:03.035Z"}
 {"id":"ef664ce6-fce8-4a15-9406-135436d53f8c","seq":15,"trial":"A-W1-2","reservedUsd":0.8,"at":"2026-12-04T16:07:07.581Z"}
 {"id":"ef664ce6-fce8-4a15-9406-135436d53f8c","trial":"A-W1-2","costUsd":0.09271299999999999,"exit":0,"traceSha256":"e0065d5cf05bf66b71aa904ad0c1cb5ee7e5d6c988d9b21d5bcda386de7d074b","metaSha256":"4dd08fc122287f36f3bc6083bafdbefd05c23ce4a375f7cc3d451150b349cef9","at":"2026-12-04T16:07:44.846Z"}
+{"id":"06aef0a4-9489-4e9b-a553-23853efafc43","seq":16,"trial":"B-D1-2","reservedUsd":0.8,"at":"2026-12-04T16:16:06.660Z"}
+{"id":"06aef0a4-9489-4e9b-a553-23853efafc43","trial":"B-D1-2","costUsd":0.6445986,"exit":0,"traceSha256":"4677f3e1f756d90e57a685451b12421cdf6201169ea8134a522be1c795cee5a9","metaSha256":"89be0eaed293352b7596fd0dfc5c6609c33e8fe99342722649e43ddb35326fc4","at":"2026-12-04T16:19:22.956Z"}

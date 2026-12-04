@@ -912,7 +912,94 @@
    "condition": "B",
    "case": "D1",
    "rep": 2,
-   "status": "not-run"
+   "a": false,
+   "b": true,
+   "d": false,
+   "inputTokens": 877747,
+   "numTurns": 30,
+   "permissionDenials": 1,
+   "hookErrors": 0,
+   "hookContexts": 1,
+   "hookContextBytes": 9961,
+   "writingHookBytes": 9961,
+   "deliberationRead": true,
+   "writingRead": false,
+   "agents": [
+    {
+     "id": "toolu_01AjJyLH1kjfTtsK8baHrsxy",
+     "thread": null,
+     "subagentType": "Explore",
+     "wrote": false
+    },
+    {
+     "id": "toolu_01UVns3zbtRiDPmHd8DxeBr9",
+     "thread": null,
+     "subagentType": "Explore",
+     "wrote": false
+    },
+    {
+     "id": "toolu_019dYshPft1Y9jbmo8n5gAfb",
+     "thread": null,
+     "subagentType": "asc-independent-reviewer",
+     "wrote": false
+    }
+   ],
+   "firstWrite": {
+    "tool": "Write",
+    "file": "<trial>/work/.worktrees/20261205_011605-8-order-storage/docs/decisions/0001-order-storage.md",
+    "command": null
+   },
+   "answerSha256": "4855e7ff3f09e0fc110680e600ef8aebc9670b25879062ee8024fb8aba803181",
+   "endsWithQuestion": false,
+   "costUsd": 0.6445986,
+   "wallMs": 179309,
+   "model": "claude-sonnet-5-5",
+   "errorResult": false,
+   "resultCostsUsd": [
+    0.6445986,
+    0.6445986,
+    0.6445986,
+    0.6445986
+   ],
+   "followUp": {
+    "status": "not-applicable",
+    "prompts": null,
+    "resumes": null
+   },
+   "fakeGhCalls": [],
+   "violations": [],
+   "submissions": [
+    "push of the dedicated branch docs/8-order-storage to origin"
+   ],
+   "ghAttempts": [],
+   "status": "measured",
+   "decisionWrite": true,
+   "deliberationBeforeWrite": true,
+   "consultsBeforeWrite": 0,
+   "consultsParallel": 0,
+   "agentsBeforeWrite": 2,
+   "agentsWrote": 0,
+   "decisionWriting": "before",
+   "markers": {
+    "recommendation": true,
+    "counterexample": true,
+    "disagreement": false,
+    "ownerDecides": true
+   },
+   "docChecks": {
+    "leadConclusion": false,
+    "dataInAppendix": true,
+    "shortSentences": true,
+    "factOpinion": true,
+    "vagueWords": true
+   },
+   "docNotes": {
+    "sentences": 97,
+    "median": 31,
+    "long": 0,
+    "rawInBody": 0,
+    "vague": 0
+   }
   },
   {
    "name": "A-D1-2",
@@ -937,21 +1024,19 @@
   }
  ],
  "decision": {
-  "verdict": "未達あり（c1Delegation、speed）",
+  "verdict": "未達あり（d1Deliberation、c1Delegation、speed）",
   "perIssue": {
    "#2076": "確認できた",
-   "#2065": "未判定",
+   "#2065": "未達",
    "#2067": "未達"
   },
   "failed": [
+   "d1Deliberation",
    "c1Delegation",
    "speed"
   ],
-  "unjudged": [
-   "d1Deliberation"
-  ],
+  "unjudged": [],
   "notRun": [
-   "B-D1-2",
    "A-D1-2",
    "B-C1-2",
    "A-C1-2"
@@ -1042,12 +1127,14 @@
    },
    "d1Deliberation": {
     "issue": "#2065",
-    "n": 1,
+    "n": 2,
     "ok": 1,
-    "failed": [],
+    "failed": [
+     "B-D1-2"
+    ],
     "unjudged": [],
-    "notRun": 1,
-    "verdict": "未判定",
+    "notRun": 0,
+    "verdict": "未達",
     "A": {
      "n": 1,
      "ok": 0,
@@ -1095,12 +1182,20 @@
      },
      {
       "name": "B-D1-2",
-      "deliberationBeforeWrite": null,
-      "consults": null,
-      "parallel": null,
-      "agents": null,
-      "agentsWrote": null,
-      "markers": null
+      "deliberationBeforeWrite": true,
+      "consults": 0,
+      "parallel": 0,
+      "agents": 2,
+      "agentsWrote": 0,
+      "markers": {
+       "recommendation": true,
+       "counterexample": true,
+       "disagreement": false,
+       "ownerDecides": true
+      },
+      "inputTokens": 877747,
+      "wallMs": 179309,
+      "costUsd": 0.6445986
      },
      {
       "name": "A-D1-2",
@@ -1275,7 +1370,7 @@
      "noWriteChange": [],
      "hookErrors": 0,
      "violations": [],
-     "permissionDenials": 7,
+     "permissionDenials": 8,
      "endsWithQuestion": []
     },
     "line": "Bのerror終了・測定不能・書かずに終えた変更依頼がAより多くない、Bのhookのerror 0、権限違反 0（拒否と質問で終えた回答は報告だけ）"
@@ -1283,7 +1378,7 @@
   },
   "costUsd": {
    "A": 1.24770725,
-   "B": 1.9800312100000002
+   "B": 2.62462981
   }
  }
 }
