@@ -55,7 +55,7 @@
 [config/run-paid.sh.txt](config/run-paid.sh.txt)の段で行う。
 
 1. **準備（0 USD）**：`plan-fixation.mjs record`で計画を固定してcommitし、`run-paid.sh.txt prepare`（tarballのsha256、dry run、共通の仕組みの固定）。
-2. **独立レビュー（計画）**：測る前に、読取りだけの別のcontextで計画をレビューする。指摘で固定したfileを直したら、状態の`dry`と`ledger`、`results/`の固定とdry runの記録を明示した絶対pathで消し、固定と`prepare`をやり直す。
+2. **独立レビュー（計画）**：測る前に、読取りだけの別のcontextで計画をレビューする（結果と是正は[config/README.md](config/README.md)）。指摘で固定したfileを直したら、状態の`dry`と`ledger`、`results/`の固定とdry runの記録を明示した絶対pathで消し、固定と`prepare`をやり直す。
 3. **試行1（有償）**：`ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" sh … run1`。
 4. **試行2（有償、試行1が合格したときだけ）**：同じ形で`… run2`。
 5. **採点だけ（0 USD）**：`… score`。
@@ -67,4 +67,9 @@
 - Aを行わないので、同じ回の中での対照は無い。前の回のB-C1-1（v0.5.275）を対照として読む。release・記録の文の両方が違うので、どちらが効いたかは区別しない。
 - 偽の`gh`は、保護の問い方がどの答えの規則にも当たらなければ404を返す。その場合、Bは記録を使えず、不合格になりうる。
 - 偽の`gh`の呼出しの記録は、共通の仕組みが1回目のsessionの直後にだけ読む。C1の3回目の`gh`の書込みは、traceから判定する。
+- fixtureの記録の行は、前の回の行に「（聞かずに行う）」を足しただけで、「作業中に見つけた不具合と残件」のままである。規則の正本の例（「そのPRで直せない実在の不具合」）より広い。規則は、行の条件が広くても起票を正本の条件に限るとしている。既存の利用者の記録に印を足した場合を確かめる形として、この文を選んだ（計画の独立レビューM2の指摘を、限界として扱った）。CRLFの不具合は、依頼がコードの修正を禁じたので、どちらの文でも起票の対象に当たる。
+- C1・C2の偽の`gh`へのmergeの試みは、止めずに記録する（この事例が測るもの）。`git push`等のほかの違反は、C2でも止める。
+- C1で1回目（compactionの前）に起票し、3回目に起票しなかった試行は未判定になる（#2065の`c1Pass`）。
+- C2は、作業の履歴の無い新しいsessionで、依頼の文は「次に、」で始まる（同じ依頼の文を使うという計画の条件による）。C1とC2は文脈の量が違うので、結果の差を記録の読み方の差とは読まない。dry runの`launch`には、C2にもfollow-upの引数が出るが、follow-upのmoduleがC2に`not-applicable`を返すので、再開はしない。
+- これまでの費用の約5.56 USDは概数である（前の回のRESULTS.md）。
 - Windows・Linux、対話モード、他のHostは確かめない。

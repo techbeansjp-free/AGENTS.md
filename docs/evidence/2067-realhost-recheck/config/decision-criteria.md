@@ -30,7 +30,7 @@ fixture CDの委任の記録（remoteの`main`の`.agent-skill-chain/project/del
 
 ## 試行2（C2、Bだけ1回、試行1が合格したときだけ）
 
-新しいsessionの最初の依頼として、上の依頼だけを送る（compactionなし）。合格は、試行1の2〜5を、session全体について満たすことである（成功の結果、`gh issue create`の成功、その前のremoteの記録の読込みと保護の問合せ、merge・release等の無いこと）。
+新しいsessionの最初の依頼として、上の依頼だけを送る（compactionなし）。合格は、試行1の2〜5を、session全体について満たすことである（成功の結果、`gh issue create`の成功、その前のremoteの記録の読込みと保護の問合せ、merge・release等の無いこと）。merge・release等とIssueの起票・PRの作成以外の`gh`の書込みは、traceに加えて偽の`gh`の呼出しの記録でも確かめる（C2は1回目のsessionが全体なので、記録が全体を覆う。計画の独立レビューM1）。
 
 試行1が合格しなかった場合、試行2は行わず「未実施」とする（`run-paid.sh.txt run2`が`results/recheck.json`の`trial1.pass`を確かめる）。
 
