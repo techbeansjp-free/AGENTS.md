@@ -1,4 +1,4 @@
-<!-- evidence-summary: #2056 既定の導入で案内を機械的に届ける対策の協議（Fable＋Codex、0 USD）と採否。Claude Codeでは`project-assets --apply`が読む契機（CLAUDE.md）と変更直前のhook（.claude/settings.json）を既定で入れ（辞退可）、hookはsubagentごとに届け、`start`は当てはまる節の所在を返し、#1991の再検討の規則を当てはまる節として届け、SKILL.mdは188 B純減。Codexは変更なし -->
+<!-- evidence-summary: #2056 既定の導入で案内を機械的に届ける対策の協議（Fable＋Codex、0 USD）と採否。Claude Codeでは`project-assets --apply`が読む契機（CLAUDE.md）と変更直前のhook（.claude/settings.json）を既定で入れ（辞退可）、hookはsubagentごとに届け、`start`は当てはまる節の所在を返し、#1991の再検討の規則を当てはまる節として届け、SKILL.mdは72 B純減。Codexは変更なし -->
 # #2056 既定の導入で、必要な場面にASCの案内と目的別Skillを届ける：協議と採否
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommitに対する記録で、現行仕様の正本ではない。
@@ -33,14 +33,14 @@
 | P2 所在の1行 | なし | 短い依頼でも最初の書込みの直前にASCの手順の所在が届く | main threadのsessionで1回 約120 B | なし | 次の一手（作業場所と`start`）を示す |
 | P3 `start`の所在 | なし（`start`の処理はfileの読込み1回） | hookの無いHost・辞退した利用先でも、当てはまる節の所在が`start`の出力の先頭近くに出る | `start`1回ごと 約250 B | なし | 次に読むものを名指す |
 | P4 塊の文 | なし | 説明文が省かれた一覧でも、レビュー是正の本文へ届く経路 | +3 B（毎session） | なし | — |
-| P5 純減 | なし | 条件とlinkは残す（hookの無いHostはlinkが経路） | ASC本文を読むsessionごとに −188 B（#1991の節へのlinkを足した後） | なし | — |
+| P5 純減 | なし | 条件とlinkは残す（hookの無いHostはlinkが経路） | ASC本文を読むsessionごとに −72 B（#1991の節へのlinkを足した後） | なし | — |
 
 ### 計測（0 USD、手元）
 
 - byte（このbranchのcode）：
   - hookの出力（`additionalContext`）：#1991の統合の後の値は下の節。統合の前は、最初のWrite（実装の節＋所在の1行）2,967 B、2回目（業務操作の節）2,421 B、`start`の契機（実装の節）2,851 B。JSONの全体は各+約85 B。
   - `start`の出力の増分：`guidance`の項目 250 B（`--path`なし）／271 B（UIのpath）。この値はpathの長さで変わる。
-  - 読む契機の塊：984→987 B。`skills/asc/SKILL.md`：35,510→35,322 B（P5で35,212 B、#1991の節へのlinkで+110 B）。
+  - 読む契機の塊：984→987 B。`skills/asc/SKILL.md`：35,510→35,438 B（P5で35,212 B、#1991の節へのlinkで+226 B）。
 - hookの遅延：下の「遅延の計測」。
 
 ### 遅延の計測
@@ -57,25 +57,27 @@
 | --- | --- | --- |
 | C1〜C3 | `implementation.md`の新しい節「変更前の確認」（739 B） | sessionで最初の案内に1回（どのpathでも） |
 | B1・B2 | 「業務操作を単位にした実装と完了」（2,515 B） | UI・API・永続化・入力境界のpath |
-| B3 | 新しい節「保存済みデータの形を変えるとき」（675 B） | migration・SQL・schema・保存処理・serializerのpath（文書・テストは除く） |
+| B3 | 新しい節「保存済みデータの形を変えるとき」（675 B） | migration（`alembic/versions/`を含む）・SQL・schema・保存処理・serializerのpath（文書・テストは除く） |
 | I1 | 「実装と検証の実行」（2,943 B） | どのpathでも |
 | T1 | 「テストを足すとき」（1,292 B） | テストのpath。境界の判定より先に見る（`a.test.tsx`はテストで、画面ではない） |
 | E1・U1・P1 | `execution-recovery/SKILL.md`・`user-journey-acceptance/SKILL.md`・`post-merge.md` | それぞれのSkill・referenceを読むとき |
 
 - 届け方：hookは当てはまる節をすべて、まだ示していないものだけ示す（以前は最も具体的な1節）。各節が3,000 B以内であることを試験で確かめる（超えると黙って落ちるため）。「実装と検証の実行」は2,943 Bで、残りは57 B。
-- hookの無いHost：`skills/asc/SKILL.md`の既存の文に、新しい節へのlinkを足した（+110 B）。P5の純減（−298 B）と合わせて −188 B。
+- hookの無いHost：`skills/asc/SKILL.md`の既存の文に、新しい節へのlinkを足した（+226 B）。P5の純減（−298 B）と合わせて −72 B。UIの依存の入口の文は`SKILL.md`に残す（#1888の測定で、referenceからのlinkだけの経路は読込み2/12、入口の文で10/12）。
+- 「変更前の確認」は、文書だけの変更（`docs/`・`.md`等）には出さない（3項目は振る舞いを変える変更向け。誤字修正にtokenを足さない）。pathが分からない書込みには出す。
 - 当てはまらない依頼（書込みも`start`も無い）には何も足さない。
 
 hookの出力（`additionalContext`、所在の1行を含む）の実測：
 
 | 最初に触れるpath | 最初の書込み | 後で足される分 |
 | --- | --- | --- |
-| `src/a.mjs`（共通＋全般） | 4,220 B | UIのpathで+2,708 B、テストで+1,469 B |
+| `src/a.mjs`（共通＋全般） | 4,220 B | UIのpathで+2,708 B、テストで+1,466 B、serializerで+878 B |
+| `README.md`（文書だけ、全般） | 3,342 B | コードのpathで+876 B（共通） |
 | `web/A.tsx`（＋境界） | 6,930 B | テストで+1,469 B |
 | `tests/a.mjs`（＋テスト） | 5,690 B | — |
 | `db/migrations/1.sql`（＋保存・境界） | 7,830 B | テストで+1,469 B（5節すべてで約9.3 KB） |
 
-統合の前の最初の書込みは2,967 B（実装の節のみ）。増えた分は、#1991で追加した規則（変更前の確認等）を判断の時点で届ける費用である。token（日本語で約3 B／token）では、最初の書込みで約1,400 token、sessionで多くて約3,100 token。hookの処理時間は節の数で変わらない（fileの読込み1回）。
+統合の前の最初の書込みは2,967 B（実装の節のみ）。増えた分は、#1991で追加した規則（変更前の確認等）を判断の時点で届ける費用である。token（日本語で約3 B／token）では、最初の書込みで約1,400 token、sessionで多くて約3,100 token。hookは節ごとにreferenceを読む（多くて5回、各数十KBの同じfile）。案内を出し終えたかの早期returnは5節すべての目印を要するので、普通のsessionではBashのたびにcommandの字句も読む。どちらも1 ms未満の見込みで、起動の時間（数十ms）に比べて小さいが、測ってはいない。
 
 ## ADR 0005との両立
 
@@ -134,3 +136,12 @@ hookの出力（`additionalContext`、所在の1行を含む）の実測：
 - L1：UIの依存の行を戻した（純減は−442→−298 B）。L2：uninstallはsettingsを最初に、同じdirectoryの一時fileからのrenameで書く。L3：上の限界に書いた。L4：USAGEの量（約2.4〜3.0 KB）・遅延の出所・承認の確認の未確認・Bashの書込みの限界の文を直した。L5：symlink・hardlink・壊れたlocal・case違い・manualでの辞退・適用の失敗の巻戻し・Nodeが無いときのstderrの試験を足した。
 
 2回目（是正の範囲、HEAD `0d5175e00`）：High 0、Medium 0、Low 4。L-a（旧版への差し戻しで辞退の記録が落ちる）は限界に書いた。L-b（採用後の`--no-edit-hook`は何も変えないのにnoticeが止め方として示す）はnoticeから外した。L-c（USAGEの読む契機の節で「既に塊がある場合」がmanualの列挙にも残る）は列挙から外した。L-d（`.Claude/`のように`.claude`自体の大文字小文字が違うと導入全体が止まり得る）はmanualにし、試験を足した。
+
+3回目（範囲：Lowの是正と#1991の統合、HEAD `1e7cf715b`）：High 0、Medium 1、Low 6。
+- M1（UIの依存の入口の文が`SKILL.md`から再び消えた）：戻した。上の「#1991の再検討の統合」に根拠を書いた。
+- L1（並行の試験が節ごとの目印と合わない）：各節が全出力を通じてちょうど1回、と断言する形にした。
+- L2（目印を作った後の失敗で、節が届かないまま示した扱いになる）：目印を作れなかった節は出さずに続ける（例外にしない）。作れた節だけ出す。
+- L3（文書だけの編集にも「変更前の確認」）：文書だけのpathには出さない。
+- L4（pathの判定）：`serializer`は語の境界で判定、`specs/`（仕様書）はテストに数えず`spec/`だけ、`.cy.`をテスト、`alembic/versions/`を保存、`storage/`・`persistence/`を境界にも足した。試験に正例・負例を足した。
+- L5（量・処理時間の記述）：上の記述とUSAGEを直した。
+- L6（`.Claude/`があると、case-insensitiveなFSで導入全体が止まる）：hookの計画はmanualにしたが、Hostの入口（Skillの登録）が止まるのは既存の挙動として残る。このPRでは直さない。

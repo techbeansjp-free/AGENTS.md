@@ -23,15 +23,20 @@ test('(a) Edit/Write/MultiEdit: the section of the path, once per section per se
  const opts=state(t);
  const first=editContext({session_id:'s',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/docs/db/tables.md'}},opts);
  assert.equal(first.section,'implementation');
- assert.deepEqual(first.sections,['precheck','implementation'],'the common check before the change, then the section of the path');
+ assert.deepEqual(first.sections,['implementation'],'a document: the general section only');
+ const code=editContext({session_id:'p',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},opts);
+ assert.deepEqual(code.sections,['precheck','implementation'],'code: the common check before the change, then the section of the path');
+ const cc=ctx(code.output).additionalContext;
  const c=ctx(first.output),impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
  assert.equal(c.hookEventName,'PreToolUse');
  assert(c.additionalContext.endsWith('\n'+sectionText(impl,'実装と検証の実行')),'the whole section text');
- assert(c.additionalContext.includes('\n'+sectionText(impl,'変更前の確認')+'\n\n'),'the whole common section');
+ assert(cc.includes('\n'+sectionText(impl,'変更前の確認')+'\n\n'),'the whole common section');
+ assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
  // The first guidance of a main-thread session (not from start) names where the ASC procedure is, once.
- assert.match(c.additionalContext,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
+ assert.match(c.additionalContext,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行/);
  assert.match(c.additionalContext,/\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行。編集するpath docs\/db\/tables\.md/);
- assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts).output,'','same section, same session: once');
+ assert.deepEqual(editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts).sections,['precheck'],'same section, same session: once (code adds only the common check)');
+ assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/y.mjs'}},opts).output,'','then nothing');
  assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'MultiEdit',tool_input:{file_path:'/w/web/A.tsx'}},opts).section,'boundary');
  assert.equal(editContext({session_id:'s2',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts).section,'implementation','another session gets it again');
  for(const p of ['.agent-skill-chain/skills/asc/SKILL.md','.claude/settings.json','.agents/skills/asc/SKILL.md','.codex/hooks.json','.worktrees/x/.agent-skill-chain/a.md','src/../.claude/settings.json','src/../../w/.git/config'])
@@ -119,7 +124,9 @@ test('once per section: the exclusive marker decides, concurrent hooks print the
  const run=()=>new Promise(resolve=>{const p=spawn(process.execPath,[cli,'edit-context','--hook'],{env});let out='';p.stdout.on('data',d=>out+=d);p.on('close',code=>resolve({code,out}));p.stdin.end(input);});
  const results=await Promise.all(Array.from({length:8},run));
  assert(results.every(r=>r.code===0));
- assert.equal(results.filter(r=>r.out).length,1,'one of eight concurrent hooks printed');
+ // Markers are per section, so two hooks may each print some; every section is printed exactly once over all of them.
+ const texts=results.map(r=>r.out&&ctx(r.out).additionalContext).filter(Boolean).join('\n');
+ for(const h of ['変更前の確認','実装と検証の実行'])assert.equal(texts.split(`implementation.md#${h}。`).length-1,1,h);
 });
 
 test('the reference is read through a file URL: a package root with a space, # and % works; a missing one gives nothing',t=>{
@@ -182,7 +189,7 @@ test('start names where the matching sections are (path, headings, bytes; not th
  const text=fs.readFileSync(g.path,'utf8');
  assert.equal(g.bytes,g.sections.reduce((n,h)=>n+Buffer.byteLength(sectionText(text,h)),0));
  assert.deepEqual(startGuidance([]).sections,['変更前の確認','実装と検証の実行']);
- assert.deepEqual(startGuidance(['docs/db/tables.md']).sections,['変更前の確認','実装と検証の実行']);
+ assert.deepEqual(startGuidance(['docs/db/tables.md']).sections,['実装と検証の実行']);
  const out=spawnSync(process.execPath,[cli,'start',root,'--path','src/a.mjs'],{encoding:'utf8'});
  assert.equal(out.status,0);
  const keys=Object.keys(JSON.parse(out.stdout));
@@ -209,7 +216,13 @@ test('the sections of paths: tests before boundaries, stored-data shapes, and do
  assert.deepEqual(ids(['src/user_serializer.rb']),['precheck','storage','implementation']);
  assert.deepEqual(ids(['prisma/schema.prisma']),['precheck','storage','boundary','implementation']);
  assert.deepEqual(ids(['web/A.tsx']),['precheck','boundary','implementation']);
- assert.deepEqual(ids(['docs/db/tables.md','README.md']),['precheck','implementation']);
+ assert.deepEqual(ids(['docs/db/tables.md','README.md']),['implementation'],'documents only: no common check');
+ assert.deepEqual(ids([]),['precheck','implementation'],'unknown paths: the common check too');
+ assert.deepEqual(ids(['src/deserialize-args.mjs','lib/serialize-error.ts']),['precheck','implementation'],'not a serializer');
+ assert.deepEqual(ids(['specs/openapi.yaml']),['precheck','implementation'],'specification documents are not tests');
+ assert.deepEqual(ids(['cypress/e2e/login.cy.ts']),['precheck','test','implementation']);
+ assert.deepEqual(ids(['alembic/versions/ab12_add_col.py']),['precheck','storage','implementation']);
+ assert.deepEqual(ids(['src/persistence/users.ts']),['precheck','storage','boundary','implementation']);
  assert.deepEqual(ids(['src/a.mjs']),['precheck','implementation']);
  assert.deepEqual(ids(['web/A.tsx','web/A.test.tsx']),['precheck','test','boundary','implementation']);
 });
@@ -224,4 +237,11 @@ test('all matching sections are given once each: later writes add only the new o
  assert.deepEqual(write('web/A.test.tsx').sections,['test']);
  assert.deepEqual(write('db/migrations/1.sql').sections,['storage']);
  for(const f of ['src/b.mjs','web/B.tsx','tests/b.mjs','db/migrations/2.sql','docs/x.md'])assert.equal(write(f).output,'',f);
+});
+
+test('documents first: the common check comes with the first change of code, once',t=>{
+ const opts=state(t);
+ const write=file=>editContext({session_id:'f',cwd:'/w',tool_name:'Write',tool_input:{file_path:`/w/${file}`}},opts);
+ assert.deepEqual(write('docs/a.md').sections,['implementation']);
+ assert.deepEqual(write('src/a.mjs').sections,['precheck']);
 });

@@ -95,7 +95,9 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  ownDir(stateDir);
  // The exclusive create is the once-per-session decision: of concurrent hooks only the one that created a marker prints
  // that section.
- const mine=given.filter(({s})=>{try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,s.id,aid),'wx',0o600));return true;}catch(error){if(error?.code==='EEXIST')return false;throw error;}});
+ // A section whose marker could not be made (EEXIST: another hook has it; or any other failure) is not printed here, so
+ // a partial failure never marks a section given without giving it.
+ const mine=given.filter(({s})=>{try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,s.id,aid),'wx',0o600));return true;}catch{return false;}});
  if(!mine.length)return {output:'',section:null};
  const text=entry+mine.map(({s,g})=>`ASCの案内（${g.source}。${s.common?'変更の前に1回':`${where}節`}。このsessionでは1回だけ示す）\n${g.text}`).join('\n\n');
  const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});

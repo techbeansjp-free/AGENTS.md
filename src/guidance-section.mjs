@@ -10,17 +10,19 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 export const GUIDANCE_MAX_BYTES=3000;
 export const IMPLEMENTATION='skills/asc/references/implementation.md';
 // Paths of UI, API, persistence and input boundaries (skills/asc/SKILL.md: read 利用者操作と入力境界 before changing them).
-export const BOUNDARY_PATH=/\.(?:tsx|jsx|vue|svelte|html?|css|scss|sass|less)$|(?:^|\/)(?:api|routes?|controllers?|handlers?|pages|components|views|screens|ui|forms?|migrations?|db|database|models?|schemas?)(?:\/|$)|\.sql$|(?:^|\/)schema\.(?:prisma|rb|graphql)$/i;
+export const BOUNDARY_PATH=/\.(?:tsx|jsx|vue|svelte|html?|css|scss|sass|less)$|(?:^|\/)(?:api|routes?|controllers?|handlers?|pages|components|views|screens|ui|forms?|migrations?|db|database|storage|persistence|models?|schemas?)(?:\/|$)|\.sql$|(?:^|\/)schema\.(?:prisma|rb|graphql)$/i;
 // Paths of tests: checked before the boundary (a.test.tsx is a test, not a screen).
-export const TEST_PATH=/(?:^|\/)(?:tests?|__tests__|specs?)\/|\.(?:test|spec)\.[^/]+$|_test\.[^/]+$|(?:^|\/)test_[^/]+\.py$/i;
+// specs/ (plural) is where specification documents live, so only spec/ (RSpec) counts as a test directory.
+export const TEST_PATH=/(?:^|\/)(?:tests?|__tests__|spec)\/|\.(?:test|spec|cy)\.[^/]+$|_test\.[^/]+$|(?:^|\/)test_[^/]+\.py$/i;
 // Paths that define the shape of stored data: migrations, SQL, schema files, storage/persistence code and serializers.
-export const STORAGE_PATH=/(?:^|\/)(?:migrations?|db|database|storage|persistence)(?:\/|$)|\.sql$|(?:^|\/)schema\.(?:prisma|rb|graphql)$|serializ/i;
+export const STORAGE_PATH=/(?:^|\/)(?:migrations?|db|database|storage|persistence)(?:\/|$)|(?:^|\/)alembic\/versions\/|\.sql$|(?:^|\/)schema\.(?:prisma|rb|graphql)$|(?:^|[\/_.-])serializers?(?:[\/_.-]|$)/i;
 // Documents about those parts (docs/db/tables.md) are not the parts themselves.
 const DOCUMENT_PATH=/(?:^|\/)docs?\/|\.(?:md|mdx|txt|rst|adoc)$/i;
 const code=(p,re)=>re.test(p)&&!DOCUMENT_PATH.test(p)&&!TEST_PATH.test(p);
-// common: given with the first guidance of a session (or subagent), whatever the paths.
+// common: given with the first guidance of a session (or subagent) that changes more than documents (its checks are
+// about changing behaviour; a typo fix in README.md does not need them).
 export const SECTIONS=[
- {id:'precheck',heading:'変更前の確認',common:true,match:()=>true},
+ {id:'precheck',heading:'変更前の確認',common:true,match:paths=>!paths.length||paths.some(p=>!DOCUMENT_PATH.test(p))},
  {id:'test',heading:'テストを足すとき',match:paths=>paths.some(p=>TEST_PATH.test(p)&&!DOCUMENT_PATH.test(p))},
  {id:'storage',heading:'保存済みデータの形を変えるとき',match:paths=>paths.some(p=>code(p,STORAGE_PATH))},
  {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(p=>code(p,BOUNDARY_PATH))},
