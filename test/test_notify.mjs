@@ -33,7 +33,7 @@ test('the OS command is chosen per platform and an unknown platform sends nothin
 
 test('Slack is used only for a hooks.slack.com webhook and failures resolve false',async()=>{
  const sent=[];const fetcher=async(url,init)=>{sent.push([url,JSON.parse(init.body)]);return {ok:true};};
- assert.equal(await slackNotify({title:'t',body:'b'},{webhook:undefined,fetcher}),false);
+ assert.equal(await slackNotify({title:'t',body:'b'},{webhook:'',fetcher}),false);
  assert.equal(await slackNotify({title:'t',body:'b'},{webhook:'https://example.com/x',fetcher}),false);
  assert.equal(await slackNotify({title:'t',body:'b'},{webhook:'https://hooks.slack.com/services/X',fetcher}),true);
  assert.deepEqual(sent,[['https://hooks.slack.com/services/X',{text:'t\nb'}]]);

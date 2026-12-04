@@ -33,4 +33,4 @@
 
 `project-assets --apply`でプロジェクトの`.agent-skill-chain/skills/`へ配置し、Codex用の`--register-skill`で`.agents/skills/`へ、Claude Code用の`--register-claude-skill`で`.claude/skills/`へ全配布Skillの薄い入口を配置する。両方指定できる。入口のdescriptionで選択され、入口の指示に従って共有本文と必要なreferencesを読む。隔離環境にも入口・本文・referencesを一緒に配置する。既存の同名fileや利用者編集は競合として保護する。配置はHostでの認識・実行の証明ではなく、外部操作の許可も与えない。
 
-起票・課題分割を依頼された場合は[tracker起票](tracker-issue-writing/SKILL.md)で決まった本文形式、依頼者の言葉との照合と新しいcontextでの読み手確認、重複・受入・field・作成後照合を扱う。作業調整だけでtracker書込みを始めない。複数モデル協議は通常登録へ含めず、[任意の明示導入](../v05/USAGE.md)へ分離する。
+起票・課題分割を依頼された場合は[tracker起票](tracker-issue-writing/SKILL.md)で決まった本文形式、依頼者の言葉との照合と新しいcontextでの読み手確認、重複・受入・field・作成後照合を扱う。作業調整だけでtracker書込みを始めない。後から変えにくい決定の既定の協議と、利用者が明示した複数モデルの協議は、[協議のreference](engineering-judgment/references/deliberation.md)が扱う。

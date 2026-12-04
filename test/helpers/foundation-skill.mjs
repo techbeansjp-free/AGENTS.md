@@ -5,7 +5,7 @@ import path from 'node:path';
 
 // Reviewed distribution bytes, including the subsequently requested scope refinements.
 export const foundationHashes={
- 'SKILL.md':'dd709f1094a3431df4ac274362fe02c5e9936ee15bcbefb98112457dc6fa251b',
+ 'SKILL.md':'4b8d2c7b25f152024081ea4879269ea2f60e669c5709e4edb2939a5fa6685b17',
  'references/foundation-decisions.md':'a191bf48e6ad0fd6c0e881e851767a51d92a31ec6a4c1106d936dbf8334ac301',
  'references/contracts-and-ui.md':'c6d660f78e328efec0561df020d4e2541b843355323c15b3961b914fa1a8bd07',
  'references/containers-and-worktrees.md':'039ca0ed4dc4ee741b5652b190706787ca07fcdb018206b2cb6fc3d915dd68d4',
