@@ -32,3 +32,12 @@ test('従来の分類は変わらない', () => {
   assert.equal(c('foo --bar'), 'other-exec');
   assert.equal(classify('Write', {}), 'file-edit');
 });
+test('算術展開・$(< file)・置換内のheredocはcommandやfile書込みに数えない', () => {
+  assert.equal(c('echo $((n+1))'), 'local-read');
+  assert.equal(c('echo $(< f)'), 'local-read');
+  assert.equal(c("git commit -m \"$(cat <<'EOF'\nmsg\nEOF\n)\""), 'git-local');
+});
+test('エスケープした$(は実行されない・閉じていない置換でも止まる', () => {
+  assert.equal(c('echo "\\$(git push)"'), 'local-read');
+  assert.equal(c('echo "$(git push'), 'push');
+});

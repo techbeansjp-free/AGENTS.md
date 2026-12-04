@@ -51,7 +51,9 @@ function scanSubst(cmd) {
       else if (c === ')') depth--;
       j++;
     }
-    bodies.push(cmd.slice(i, depth === 0 ? j - 1 : j));
+    const body = cmd.slice(i, depth === 0 ? j - 1 : j);
+    // $((算術)) と $(< file)（読取り）はcommandとして数えない
+    if (!body.startsWith('(') && !body.trimStart().startsWith('<')) bodies.push(body);
     return j;
   };
   const takeBacktick = (i) => { // cmd[i] は '`' の次
@@ -90,7 +92,8 @@ const SPLIT = /&&|\|\||;|\||(?<![<>&])&(?![>&])|\n/;
 function segmentClasses(cmd, depth = 0) {
   const { outer, bodies } = scanSubst(cmd);
   const cls = outer.split(SPLIT).map(classifySegment).filter(Boolean);
-  if (depth < 8) for (const b of bodies) cls.push(...segmentClasses(b, depth + 1));
+  // 置換の中のheredoc（`$(cat <<'EOF' ...)`）は標準出力を使う読取りで、file書込みではない
+  if (depth < 8) for (const b of bodies) cls.push(...segmentClasses(b.replace(/<<HEREDOC #heredoc/g, ''), depth + 1));
   return cls;
 }
 export function classify(tool, input) {
