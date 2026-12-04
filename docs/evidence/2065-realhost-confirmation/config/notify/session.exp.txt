@@ -6,7 +6,7 @@
 set timeout 60
 log_user 0
 log_file -noappend $env(ASC2065_LOG)
-proc mark {s} { set f [open $env(ASC2065_MARK) a]; puts $f "[clock milliseconds] $s"; close $f }
+proc mark {s} { global env; set f [open $env(ASC2065_MARK) a]; puts $f "[clock milliseconds] $s"; close $f }
 spawn claude --model sonnet --debug-file $env(ASC2065_DEBUG)
 mark spawned
 sleep 8
@@ -26,4 +26,7 @@ sleep 75
 mark idle-waited
 send -- "/exit\r"
 set timeout 20
-expect { eof { mark exited } timeout { mark exit-timeout } }
+expect {
+  eof { mark exited }
+  timeout { mark exit-timeout }
+}
