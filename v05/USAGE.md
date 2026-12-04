@@ -677,7 +677,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 ```
 
 **費用と効果**：
-- 遅延は、Bash・Edit・Write・MultiEdit・NotebookEditの呼出しごとにhookの起動の分（負荷の低い機械での計測でp95 約94 ms、そのうち空のNodeの起動が約69 ms。外部を変える操作の判定を足す前の値で、足した後のhookの起動は測り直していない。判定の関数だけでは1回約0.3 ms）。案内を出し終えたsessionでも起動の分はかかる。hookが許可の判定を返すのは次の再帰削除と外部を変える既定の操作の場合だけで、それ以外の呼出しで承認の確認は増えない（project設定にhookが入ったときにClaude Codeが確認を表示するかは、実機で確かめていない）。
+- 遅延は、Bash・Edit・Write・MultiEdit・NotebookEditの呼出しごとにhookの起動の分（負荷の低い機械での計測でp95 約94 ms、そのうち空のNodeの起動が約69 ms。外部を変える操作の判定を足す前の値で、足した後のhookの起動は測り直していない。判定の関数だけでは1回約0.3 ms）。案内を出し終えたsessionでも起動の分はかかる。hookが許可の判定を返すのは次の再帰削除、外部を変える既定の操作、名前の無い別セッションの起動の場合だけで、それ以外の呼出しで承認の確認は増えない（project設定にhookが入ったときにClaude Codeが確認を表示するかは、実機で確かめていない）。
 - tokenは、当てはまる依頼で約4.2〜9.4 KB（触れるpathの種類による。上の量）。当てはまらない依頼では0。
 - 測定した値は、案内を読む契機の追加と、このhookを合わせたもので、tokenの中央値+32%（当てはまる依頼だけの値）、費用+22%と壁時計の時間の中央値18.1秒→27.3秒（当てはまらない依頼を含む各条件18試行の比較、登録なしと登録ありで計36試行）。1つのmodelとfixture。このhookだけの分は分けていない。最初の書込みの前に案内が届いたのは登録ありで9/9、登録なしで0/9だった。
 - 品質（結果の正しさ）への効果は未測定である（比較の相手が9/9の天井）。
@@ -700,6 +700,15 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 `env`・`sudo`・`time`・`timeout`・`nohup`・`xargs`・`npx`・`pnpm exec`等の前置き、代入の前置き、`terraform -chdir=… apply`・`kubectl -n … apply`のような前のoption、`bash -c`・`sh -c`・`eval`・shellへのhere-document・`$(…)`の中も読む。引用符・commit message・`cat <<EOF`の本文の中の文字だけでは確認しない。判定はcommandの字句と（`git reset --hard`だけ）`.git`の位置を読み、network・別processを使わず、例外では判定なしとして通す。当てはまらないcommandの出力は変わらない。
 
 この一覧は、ownerの指示（2026-12-04「applyとかAWSを書き換えるようなものについても許可必須にした方がいいのでは？」）に基づく既定である。対象を変えるのはownerで、足すには次節のHostの確認つき権限（`permissions.ask`）を使い、一覧を外すには下の環境変数を使う。既に登録した利用先では、ASCの更新でこの判定が加わる。`claude -p`等の無人の運用では、一覧の操作（`gh workflow run`等）は実行されなくなる（理由がAgentへ返る）。続けて実行させる運用では、外すか、その操作を無人の実行に含めない。外すには、環境変数`ASC_EXTERNAL_CHANGE_ASK=0`をHostの設定に置く（Claude Codeは`.claude/settings.json`、個人だけなら`.claude/settings.local.json`の`env`。案内と再帰削除の判定は残る）。
+
+### 名前の無い別セッションの起動を止める
+
+同じhookは、Agentが独立レビュー・協議・確認のためにBashから直接起動する別セッションのうち、利用者のセッション一覧に人のセッションとして並ぶものを拒否（`permissionDecision: "deny"`）する。理由には書き直し方（`host-session`での起動、または名前・非永続の付け方）が入り、Agentは書き直して続ける。
+
+- `claude -p`・`claude --print`で、`-n`・`--name`の値が`自動: `か`済: 自動: `で始まらないもの（`-n`が無いものを含む）。`--no-session-persistence`、`--resume`・`--continue`での再開（`--fork-session`を除く）、`--help`・`--version`、`-p`の無い起動（`claude setup-token`等）は通す。
+- `codex exec`（`codex e`）で`--ephemeral`の無いもの。`codex exec resume`と`--help`は通す。
+
+前置き・`bash -c`・`eval`・shellへのhere-document・`$(…)`の中も、外部を変える操作と同じく読む。引用符・commit message・`cat <<EOF`の本文の中の文字だけでは拒否しない。`host-session`は別processとしてHostを起動し、Bashを通らないため、この判定を受けない。判定はcommandの字句だけを読み、network・別processを使わず、例外では判定なしとして通す。外すには、環境変数`ASC_SESSION_NAMING_DENY=0`をHostの設定に置く（置き場所は上の`ASC_EXTERNAL_CHANGE_ASK`と同じ）。変数・aliasで包んだ起動（`$CLAUDE -p`等）と、Codexを親にしたsessionは対象外である（ASCはCodexにこのhookを登録しない）。
 ## compaction後に現在地を差し込む
 
 進行役のContextは、sessionを終わらせずにHostの自動compactionで更新する（規則は`skills/asc/references/coordination.md`の「Contextの更新と引継ぎ」）。`resume-context --hook`をHostの`SessionStart` hookに登録すると、compactionと`/clear`の直後に、repositoryのworktree・branch・HEAD・未commit件数と、branch名から推定したIssue番号が短い文で差し込まれる。gitの読取りだけを行い（`--no-optional-locks`）、ネットワーク・Issue・PRは読まず、書込み・session切替えはしない。hookの入力の読取り（2秒まで）を含めて全体を約10秒で打ち切り、読めなかった部分は未確認と書く。ASCが起動した後の失敗では終了コード0で一文を返し、sessionを止めない。未commit件数はsystem・globalのGit設定（`core.excludesFile`等）を読まずに数えるため、利用者の`git status`より多く出ることがある。ASCの導入が壊れて起動できない場合（版の不一致など）は終了コード1になり、差し込みは欠ける。このhookの登録は任意で、`project-assets`は登録しない（`project-assets`が既定で足すのは[変更の直前の案内](#変更の直前に当てはまるascの案内を示すclaude-codeでは導入時に既定で登録)のhookだけ）。登録前に`node .agent-skill-chain/bin/asc.mjs resume-context "$PWD"`で表示を確かめられる。

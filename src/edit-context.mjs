@@ -6,7 +6,7 @@
  * command that writes the text of a commit or a PR (git commit, gh pr create|edit); code only gives none of them. Each section is given once per session (per subagent with agent_id): its marker file is created with the exclusive flag
  * `wx` first, and only the hook that created it prints. Paths are normalised lexically against the session's cwd; paths
  * outside it (temp files, $HOME) and ASC/Host files at any depth give nothing. Before the guidance, the same process makes
- * the permission decisions (DECISIONS: a refused recursive deletion, src/delete-guard.mjs; an asked external change,
+ * the permission decisions (DECISIONS: a refused recursive deletion, src/delete-guard.mjs; an asked external change and a refused unnamed separate session,
  * src/external-change-guard.mjs); otherwise it never blocks a
  * tool, and on a failure it gives no output and exit 0 (fail-open). It reads the hook input, the packaged reference and its marker directory (OS temp, per user);
  * no Git, no network. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
@@ -18,7 +18,7 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {sectionsFor,textSectionsFor,guidanceOf,SECTIONS,skillFile} from './guidance-section.mjs';
 import {readCommand} from './bash-writes.mjs';
 import {deleteDecision} from './delete-guard.mjs';
-import {externalChangeDecision} from './external-change-guard.mjs';
+import {externalChangeDecision,sessionNamingDecision} from './external-change-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -130,9 +130,10 @@ export function readStdin(stream=process.stdin,{timeoutMs=2000,maxBytes=1<<20}={
  });
 }
 // The permission decisions of the hook, in order; the first decision wins: the refusal of a recursive deletion (#2075),
-// then the confirmation of an external change (#2062, src/external-change-guard.mjs). Each is a function (input, options) ->
+// then the refusal of an unnamed separate session (#2098: a deny comes before an ask, so the rewritten command is asked
+// if it still needs it), then the confirmation of an external change (#2062; both in src/external-change-guard.mjs). Each is a function (input, options) ->
 // null | {decision: 'deny'|'ask', reason}, without network or process, and fails open on its own (an error is no decision).
-export const DECISIONS=[deleteDecision,externalChangeDecision];
+export const DECISIONS=[deleteDecision,sessionNamingDecision,externalChangeDecision];
 export function toolDecision(input,options={}){
  for(const decide of DECISIONS){let d;try{d=decide(input,options);}catch{d=null;}if(d)return d;}
  return null;

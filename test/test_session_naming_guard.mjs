@@ -1,0 +1,77 @@
+/**
+ * #2098: the PreToolUse hook denies a Bash command that starts an unnamed separate session (claude -p without
+ * -n '自動: …', codex exec without --ephemeral), so a review or deliberation an Agent starts is not listed with the
+ * person's own sessions. The reason says how to rewrite (host-session first); mentions in quotes, commit messages and
+ * here-documents pass; ASC_SESSION_NAMING_DENY=0 turns it off; host-session itself starts its Hosts without Bash.
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {sessionNamingDecision,externalChangeDecision} from '../src/external-change-guard.mjs';
+import {DECISIONS,preToolUse,toolDecision} from '../src/edit-context.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
+
+const decide=(command,env={})=>sessionNamingDecision({tool_name:'Bash',cwd:'/r/repo',tool_input:{command}},{env});
+
+const DENY_CLAUDE=[
+ 'claude -p --model claude-fable-5-2 < prompt.txt','claude --print "review this"','claude -p -n "Issue 12 協議" < p',
+ 'claude -p --name=レビュー x','claude -p -n "自動:x" x','claude -p -n "済: 協議" x','claude --model opus -p x',
+ '/usr/local/bin/claude -p x','env CLAUDE_CODE_EFFORT_LEVEL=high claude -p x','timeout 600 claude -p x','cd /tmp && claude -p x',
+ 'bash -c "claude -p x"','eval claude -p x','echo "$(claude -p x)"','claude -p x | tee out.txt','bash <<EOF\nclaude -p x\nEOF',
+ 'claude -p --resume abc --fork-session x','for i in 1 2; do claude -p x; done',
+];
+const DENY_CODEX=[
+ 'codex exec --sandbox read-only "review"','codex exec - < prompt.txt','codex -m gpt-5 exec x','codex --full-auto exec x','codex e x',
+ 'npx codex exec x','sh -c "codex exec x"','codex exec x -- --ephemeral',
+];
+const PASS=[
+ "claude -p -n '自動: #2098 協議' --model opus < p","claude -p --name '自動: #1 独立レビュー' x",'claude -p --name=\'自動: #1 x\' x',
+ "claude -p --resume 0b6c -n '済: 自動: #2098 協議' --model haiku --max-turns 1 --tools ''",'claude -p --resume 0b6c x','claude -p -c x',
+ "claude -p --no-session-persistence --restricted --tools Read,Glob,Grep -- 'x'",
+ 'claude --help','claude -p --help','claude --version','claude setup-token','claude mcp list','claude','claude "hi"','claude -- -p',
+ 'codex exec --ephemeral -s read-only -C /w x','codex exec resume --last x','codex exec --help','codex login','codex app-server','codex',
+ // mentions are not runs
+ 'git commit -m "claude -p で協議した"',"echo 'codex exec x'",'cat <<EOF\nclaude -p x\ncodex exec y\nEOF',"grep -rn 'claude -p' skills",
+ 'gh pr create --body "$(cat <<\'EOF\'\nclaude -p x\nEOF\n)"','ls claude-p','npm test',
+ // host-session starts the Hosts as child processes; its own command line is not a claude/codex run
+ "node bin/asc-v05.mjs host-session claude /w --name '#1 協議' --model opus --prompt-file p --output-dir o --diff-base HEAD",
+ "node .agent-skill-chain/bin/asc.mjs host-session codex /w --name '#1 協議' --model m --prompt-file p --output-dir o",
+];
+
+test('denies an unnamed claude -p and a codex exec without --ephemeral, through wrappers and shell code',()=>{
+ for(const c of DENY_CLAUDE){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/^ASCの別セッションの命名：名前の無い`claude -p`/,c);}
+ for(const c of DENY_CODEX){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/^ASCの別セッションの命名：`--ephemeral`の無い`codex exec`/,c);}
+});
+test('passes named, resumed, non-persistent, help and setup runs, and mentions in quotes or here-documents',()=>{
+ for(const c of PASS)assert.equal(decide(c),null,c);
+});
+test('the reason says how to rewrite and go on: host-session first, else the name or --ephemeral',()=>{
+ const claude=decide('claude -p x').reason,codex=decide('codex exec x').reason;
+ for(const r of [claude,codex]){assert.match(r,/書き直して続ける/);assert.match(r,/host-session (?:claude|codex) <対象directory> --name/);assert.match(r,/node \.agent-skill-chain\/bin\/asc\.mjs/);}
+ assert.match(claude,/-n '自動: <Issue> <内容>'/);assert.match(claude,/-n '済: 自動: <Issue> <内容>'/);assert.match(claude,/--diff-base HEAD/);assert.match(claude,/--no-session-persistence/);
+ assert.match(codex,/codex exec --ephemeral/);
+ // The rewrites the reason gives pass.
+ for(const c of ["claude -p -n '自動: #1 協議' x","claude -p --resume id -n '済: 自動: #1 協議' --model haiku --max-turns 1 --tools ''",'claude -p --no-session-persistence x','codex exec --ephemeral x'])assert.equal(decide(c),null,c);
+});
+test('ASC_SESSION_NAMING_DENY=0 turns it off; other tools, non-strings and errors give no decision',()=>{
+ for(const v of ['0','off','false','no','OFF'])assert.equal(decide('claude -p x',{ASC_SESSION_NAMING_DENY:v}),null,v);
+ assert.equal(decide('claude -p x',{ASC_SESSION_NAMING_DENY:'1'})?.decision,'deny');
+ assert.equal(sessionNamingDecision({tool_name:'Edit',tool_input:{command:'claude -p x'}}),null);
+ assert.equal(sessionNamingDecision({tool_name:'Bash',tool_input:{command:42}}),null);
+ assert.equal(sessionNamingDecision(null),null);
+ // An error in the decision is no decision (fail-open), and the call goes on to the guidance.
+ const broken={tool_name:'Bash',session_id:'s',get tool_input(){throw Error('broken input');}};
+ assert.equal(toolDecision(broken,{env:{}}),null);
+});
+test('is one of the hook decisions: a deny before the external-change ask, the guidance kept for the rewritten call',t=>{
+ assert.ok(DECISIONS.includes(sessionNamingDecision));
+ assert.ok(DECISIONS.indexOf(sessionNamingDecision)<DECISIONS.indexOf(externalChangeDecision));
+ const dir=tempDir('asc-session-naming-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const o={stateDir:path.join(dir,'state'),decision:{env:{}}};
+ const call=command=>({session_id:'s',tool_name:'Bash',cwd:'/r/repo',tool_input:{command}});
+ const out=JSON.parse(preToolUse(call('claude -p x && terraform apply'),o)).hookSpecificOutput;
+ assert.equal(out.permissionDecision,'deny');assert.match(out.permissionDecisionReason,/^ASCの別セッションの命名/);
+ assert.equal(fs.existsSync(o.stateDir),false,'a denied call gives no guidance and makes no marker');
+ assert.equal(JSON.parse(preToolUse(call("claude -p -n '自動: #1 x' x && terraform apply"),o)).hookSpecificOutput.permissionDecision,'ask');
+ assert.equal(preToolUse(call("claude -p -n '自動: #1 x' x"),o),'');
+});
