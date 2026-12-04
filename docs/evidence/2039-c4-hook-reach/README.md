@@ -34,7 +34,7 @@ C2（読む契機の文）はここでは実装しない。製品のC2は#2028�
 
 ### hookの遅延
 
-[latency.mjs](latency.mjs)：導入先と同じ形（`.agent-skill-chain/bin/asc.mjs`とその`runtime.json`）で、hookの入力1件ごとにNodeを新しく起動し、起動から終了までの時間を測る。結果は3つあり、4つ目（出荷するcodeのHEADでの再計測）は下の「合格線5」の項に書く。
+[latency.mjs](latency.mjs)：導入先と同じ形（`.agent-skill-chain/bin/asc.mjs`とその`runtime.json`）で、hookの入力1件ごとにNodeを新しく起動し、起動から終了までの時間を測る。結果は5つある（4・5は下に続けて書く）。判定は5による（事後の追補）。
 
 1. [results/latency-2026-12-03-loaded.json](config/results/latency-2026-12-03-loaded.json)：最初の計測。固定の前の2026-12-03 13:03 JSTに測り、固定の時点の`results/latency.json`はこの値だった。**p95 600.4 msで合格線5を満たさなかった。**
 2. [results/latency.json](config/results/latency.json)：判定に使う計測。固定の後、有償の試行の前の2026-12-04 07:57 JSTに測った。候補（tarballの元の`b78af4640`）と同じcode（`src/`・`bin/`は`b78af4640`から計測の時のHEAD `9f91d58cb`まで変更なし）。
@@ -42,7 +42,7 @@ C2（読む契機の文）はここでは実装しない。製品のC2は#2028�
 
 **1を2で置き換えた経緯。** 固定した規則（`decision-criteria.md`の合格線5）は「`results/latency.json`、200回以上」とだけ定め、測り直してよい条件（負荷等）を決めていなかった。1を判定に使わないと決めたのは、1の値を見た後である。理由は、1の時に機械が他の作業で飽和しており（load average約556）、空のNodeの起動だけでp95 410.6 msかかって、hookの遅延と区別できなかったこと。この置き換えは、進行役を通してownerの確認を求める（PRの記録）。次の測定では、測り直しの条件（例：load averageがCPUの数以下）を測る前に規則へ入れる。
 
-判定に使う結果（2026-12-04 07:57 JST、Node 24.11.0、macOS、8 CPU、300起動＝5種×60を交互に。load average 計測前3.3・後4.0）：
+候補のcodeの有効な計測（2。判定は出荷するcodeの5による。2026-12-04 07:57 JST、Node 24.11.0、macOS、8 CPU、300起動＝5種×60を交互に。load average 計測前3.3・後4.0）：
 
 | 種類 | p50 | p95 | 最大 | 出力した回数 |
 | --- | --- | --- | --- | --- |
@@ -59,9 +59,9 @@ C2（読む契機の文）はここでは実装しない。製品のC2は#2028�
 - 機械の負荷で値は大きく変わる。
   - 1（load average約556、記録では555.8〜556.2）：全体p50 390.1 ms・p95 600.4 ms、空のNodeの起動p50 281.1 ms・p95 410.6 ms。
   - 3（load average 33.9〜38.1、8 CPU）：全体p50 122.5 ms・p95 229.4 ms、空のNodeの起動p50 116.9 ms・p95 130.6 ms、同じprocessの`editContext`はp50 0.7 ms・p95 1.2 ms。
-- 5（出荷するcode、`27e961303`、load 4.1→3.8、300起動、[results/latency-shipped-addendum-run1.json](config/results/latency-shipped-addendum-run1.json)）：全体p50 88.5 ms・p95 93.9 ms、空のNodeの起動p50 64.1 ms・p95 69.4 ms、同じprocessの`editContext`p50 0.3 ms・p95 0.6 ms、Node 20.12.2。**事後の追補の規則（[latency-validity-addendum.md](config/latency-validity-addendum.md)）で最初の有効な実行であり、合格線5を満たす。** 以下の「3を負荷の低い時に測った値は無い」は5より前の記述である。
+- 5（出荷するcode、`27e961303`、load 4.1→3.8、300起動、[results/latency-shipped-addendum-run1.json](config/results/latency-shipped-addendum-run1.json)）：全体p50 88.5 ms・p95 93.9 ms、空のNodeの起動p50 64.1 ms・p95 69.4 ms、同じprocessの`editContext`p50 0.3 ms・p95 0.6 ms、Node 20.12.2。**事後の追補の規則（[latency-validity-addendum.md](config/latency-validity-addendum.md)）で最初の有効な実行であり、合格線5を満たす。** 次の「3を負荷の低い時に測った値は無い」は5より前の記述で、5で解消した。
 - 3を負荷の低い時に測った値は無い。直しはBashのcommandの字句解析の分岐だけで、同じprocessの処理は1 ms前後なので、2との差は起動の時間（負荷）によると推定する。測っていないので、出荷するcodeの合格線5は確かめていない。
-- 4（出荷するcode、HEAD `6aee89107`、2026-12-04 09:39 JSTに開始（`measuredAt`は終了時の09:40 JST）、Node 20.12.2（1〜3はNode 24.11.0で、Nodeの版が違うことも比較を濁す）、[results/latency-shipped-head-6aee891.json](config/results/latency-shipped-head-6aee891.json)、300起動）：load average 144.2→89.7（8 CPU、1分平均）。全体p50 191.2 ms・p95 434.4 ms、空のNodeの起動p50 95.1 ms・p95 124.2 ms、同じprocessの`editContext`はp50 1.0 ms・p95 2.6 ms。**合格線5（p95 100 ms以下）の判定には使えない**（負荷が高く、空のNodeの起動だけでp95が線を超える。上の3と同じ理由）。この計測は測定時点で負荷が下がるのを待たずに行った。判定に使う計測（2）を出荷するcodeの計測に置き換えるかどうかは、ownerの確認事項として別に決めている。
+- 4（出荷するcode、直し後のcodeの1つ前の版（HEAD `6aee89107`、今の出荷するcodeではない）、2026-12-04 09:39 JSTに開始（`measuredAt`は終了時の09:40 JST）、Node 20.12.2（1〜3はNode 24.11.0で、Nodeの版が違うことも比較を濁す）、[results/latency-shipped-head-6aee891.json](config/results/latency-shipped-head-6aee891.json)、300起動）：load average 144.2→89.7（8 CPU、1分平均）。全体p50 191.2 ms・p95 434.4 ms、空のNodeの起動p50 95.1 ms・p95 124.2 ms、同じprocessの`editContext`はp50 1.0 ms・p95 2.6 ms。**合格線5（p95 100 ms以下）の判定には使えない**（負荷が高く、空のNodeの起動だけでp95が線を超える。上の3と同じ理由）。この計測は測定時点で負荷が下がるのを待たずに行った。判定は5による（追補）。
 
 ### #2028の試行の記録での再生（測定ではない）
 
@@ -163,8 +163,8 @@ ownerが2026-12-04に会話で承認した（進行役の記録：[#2039のcomme
 ### 採否と記録すること（協議の結果）
 
 - **採用の形：任意の実験的な登録**。既定にせず、勧めない。ownerから委ねられたFable+Codexの協議が、事後の追補を例外として認めたうえでこの形を決めた。
-- **独立レビューの後に変えたもの**：`src/bash-writes.mjs`（読取りだけのBashが(c)になる誤発火の直しと、その再レビューの指摘の反映）、試験、README。遅延は3回目まで負荷の下で無効で、追補の規則で4回目（出荷するcode）を有効な結果とした。遅延の5つの結果はすべて[追補](config/latency-validity-addendum.md)の表にある。
-- **費用の数字はC2とC4改を合わせたもの**：当てはまる依頼のtokenの中央値+32%、費用+22%、壁時計の時間（中央値18.1秒→27.3秒）は、Aに対するC2+C4改の合計であり、C4改だけの分は分けていない。
+- **独立レビューの後に変えたもの**：`src/bash-writes.mjs`（読取りだけのBashが(c)になる誤発火の直しと、その再レビューの指摘の反映）、試験、README。遅延は、run1より前の5回のうち直し後のcodeの2回が負荷の下で無効で、追補の規則で出荷するcodeの最初の有効な実行（run1）を採った。追補の規則は、run1を測る前に、run1と同じcommit（`34986962a`の前の`27e961303`の測定の直前）の作業の中で決めた（協議の指示を受けた後にrun1を測った）。遅延の5つの結果はすべて[追補](config/latency-validity-addendum.md)の表にある。
+- **費用の数字はC2とC4改を合わせたもの**：tokenの中央値+32%（当てはまる依頼だけ）、費用+22%と壁時計の時間（中央値18.1秒→27.3秒。どちらも18試行全体で、当てはまらない依頼を含む）は、Aに対するC2+C4改の合計であり、C4改だけの分は分けていない。
 - **品質の効果は未測定**：Aが9/9の天井だった。
 - **(c)の証拠は無償の試験と再生だけ**：有償の試行のどれも(a)・(c)を発火させていない。発火したのは(b)だけ。
 
