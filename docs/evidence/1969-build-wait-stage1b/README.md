@@ -53,7 +53,7 @@ ownerの決定（Issueのcomment）：
 
 ### worktreeごとの値（指摘7・2）
 
-全部のworktreeに、そのworktreeの番号の定数（`ASC_1969_WT`）と、それを期待値のfileと照合する統合testを入れる。hexylは`src/lib.rs`と`tests/asc_1969_wt.rs`、ripgrepは葉のcrate`grep-pcre2`（他のmemberが依存しない）の`src/lib.rs`と`tests/asc_1969_wt.rs`。並行の場面（S7・S8）の最後のworktreeは期待値をずらし、必ず失敗させる（参照も失敗する状態。別のworktreeの古い成果を使うと合格し、誤合格として検出される）。
+全部のworktreeに、そのworktreeの番号の定数（`ASC_1969_WT`）と、それを期待値のfileと照合する統合testを入れる。hexylは`src/lib.rs`と`tests/asc_1969_wt.rs`、ripgrepは葉のcrate`grep-pcre2`（他のmemberが依存しない）の`src/lib.rs`と`tests/asc_1969_wt.rs`。並行の場面（S7・S8）の最後のworktreeは期待値をずらし、必ず失敗させる（参照も失敗する状態）。限界：期待値（5）は他のworktreeの定数（S7のw3は3、w4は4）と一致しないため、w4がw3の古いlibを使っても`3≠5`で失敗のままになり、この入力は並行場面での別のworktreeの成果の誤用を検出しない。計画・記録は固定済みで再測定しないため直さない。別のworktreeからの誤りの検出は反例（P1・P2など）の範囲に限る。
 
 - 推論：違いを葉のcrateに置いたのは「小さく違う変更」の場面で、上流のcrateを変える場合は共有がさらに減る（測らない）。
 
@@ -99,6 +99,10 @@ ownerの決定（Issueのcomment）：
 - 場面の後に、新しいworktreeの成果物（`target/debug`の下の実行file。Cargo 1.100の配置では`build/<pkg>/<hash>/out/`等）に、同じblockの別のworktree（とS9の種）の絶対pathが入っていないかを走査する。VMのdiskが小さいので、w3以降は走査の後に消す。
 - 限界：macOSの既定（`split-debuginfo=unpacked`）ではdebug情報が実行fileに入らず`.o`等に残るため、macOSの走査はほぼ空になる（推論）。macOSの走査の結果は「pathなし」の証拠に使わない。
 - 限界：故意の失敗のFD4（同じworktreeで定数を変える）は内容の鍵が変わるためmissになり、cacheの誤りを検出する力は弱い。別のworktreeからの誤りの検出は反例のP2が担う。
+- 限界（反例P2）：`expectText`を持たないため、P2の非0終了が、assertionの値の差（`m_val::value()`=6と期待値5）によるものか、test実行前のcompile失敗かを区別しない。記録では全条件のP2が非0で終わり期待どおりだが、失敗の理由は確認していない。計画（`fixture.mjs`）は固定済みで再測定しないため直さない。P3は`error[E0308]`の`expectText`で理由を確認している。
+- 限界（summaryの集計）：`summary`は`results/`に台帳がある環境だけを数え、計画の環境・条件・場面のうち台帳が無い組を測定不能として補わない。今回の記録は計画の2環境（macOS・Linux）とも台帳があり、公開した判定には影響しない（macOSにC1・`c4Timed: false`のC4の測定がないのは計画どおり）。台帳が丸ごと欠ける記録にこの`summary`を使う場合は、先に環境ごとの台帳の有無を照合する。
+- 限界（Linuxのセットアップ）：`probe/commands.md`のLinux containerの`apt-get install`はパッケージ版を固定していない（base imageのdigestだけを固定）。版がずれた場合は、最初のharnessのコマンドの`verifyToolchain`が`toolchain mismatch`で止まり、測定には進まない（記録の測定では一致を確認済み）。版を固定した再現が要る場合は、導入後のimageのdigestを記録する。
+- 補足（CodeRabbitの指摘の後の`bench.mjs`の直し）：`prep`の参照の判定に終了codeの照合を、`expecthit`に失敗した予備の除外を加えた。記録済みの結果（`ref.jsonl`は全件が成功状態で0・`sF`で101、`expecthit`の出力）は直しの前後で変わらないことを確かめた。測定は再実行していない。
 - 限界：S9の種と全反復は同じcommitである。commitがずれていく長期のcacheは測らない。
 - 限界：blockのdisk（`du -sk`）はw3以降を消した後に測るため、sccacheの条件（w9と長く使うcacheを含む）とDの条件で構成が違う。「+50%」は採用候補の限定の条件としてだけ使う。
 - 故意の失敗（反復1と10の終わり）：FD1 compile error、FD2 失敗する単体test、FD3 FD2を別のworktree（w2）だけに入れ、w1は合格のまま、FD4 cacheされるlibの定数（`ASC_1969_WT`）だけを変え、統合testが失敗すること。

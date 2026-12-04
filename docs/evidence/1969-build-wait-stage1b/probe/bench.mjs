@@ -504,9 +504,11 @@ async function prep() {
           .filter((t) => t.endsWith("\tFAILED"))
           .map((t) => t.split("\t")[1])
           .sort();
+        // 失敗testの集合に加えて終了codeも照合する（依存の不足などでtest実行前に非0で終わった回を、成功の参照にしない）
+        const wantFailed = [...(st.expectFailed ?? [])].sort();
         ok =
-          JSON.stringify(failed) ===
-          JSON.stringify([...(st.expectFailed ?? [])].sort());
+          JSON.stringify(failed) === JSON.stringify(wantFailed) &&
+          (wantFailed.length === 0 ? res.code === 0 : res.code !== 0);
         appendJsonl("ref.jsonl", {
           env: envName,
           project,
@@ -1815,13 +1817,32 @@ function summary() {
 // hitproofの結果から、計画のoracleExpectHit（手順ごとに対象のcrateがhitするか）を出す。計画の固定の前に1回使う。
 function expecthit() {
   const out = {};
+  const invalid = [];
   for (const env of fs.readdirSync(resultsDir)) {
     const f = path.join(resultsDir, env, "hitproof.jsonl");
     if (!fs.existsSync(f)) continue;
+    // 例外で終わった条件の記録は、計画値にしない
+    const bad = new Set(
+      readJsonl(path.join(resultsDir, env, "hitproof-conditions.jsonl"))
+        .filter((c) => c.error)
+        .map((c) => c.cond),
+    );
     for (const r of readJsonl(f))
-      if (r.critical && (r.role === "control" || r.role === "both"))
-        ((out[env] ??= {})[r.cond] ??= {})[`${r.case}#${r.id}`] =
+      if (r.critical && (r.role === "control" || r.role === "both")) {
+        const key = `${r.case}#${r.id}`;
+        // 予備のbuildが失敗（終了code非0）・条件が例外で終了したら、「hitしない」へ変換せず除く。
+        // 正常終了で対象のcrateが再compileされない（absent、P13）は、hitしないとして残す
+        if (r.code !== 0 || bad.has(r.cond)) {
+          invalid.push(`${env}/${r.cond}/${key}`);
+          continue;
+        }
+        ((out[env] ??= {})[r.cond] ??= {})[key] =
           r.criticalResult === "cache hit";
+      }
+  }
+  if (invalid.length > 0) {
+    console.error(`計画値を作れない（失敗した予備）：${invalid.join(", ")}`);
+    process.exitCode = 1;
   }
   console.log(JSON.stringify(out, null, 1));
 }
