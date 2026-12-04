@@ -1,0 +1,151 @@
+import {tempDir} from './helpers/temp-dir.mjs';
+/**
+ * #2075: the PreToolUse hook refuses a recursive deletion that is not an explicit path or is a root (deny, with how to
+ * rewrite it), asks for one outside the working areas, and passes ordinary deletions and every other command unchanged
+ * (the edit-context output byte for byte). Lexical only (no process, no network); an error is no decision (fail-open).
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {deleteDecision,judgePath,repositoryRoots} from '../src/delete-guard.mjs';
+import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
+
+const root=fileURLToPath(new URL('..',import.meta.url));
+const cli=path.join(root,'bin/asc-v05.mjs');
+const REPO='/r/repo',HOME='/Users/u',SP='/private/tmp/claude-502/x/scratchpad';
+const options={home:HOME,projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO]};
+const decide=(command,cwd=REPO)=>deleteDecision({tool_name:'Bash',cwd,tool_input:{command}},options);
+
+const DENY=[
+ // (a) a variable not assigned in the command, a command substitution, targets that the text does not show
+ 'rm -rf "$TMPDIR"','rm -rf $TMPDIR/*','rm -rf "${TMPDIR}"','rm -rf "$HOME/Library/Caches"','rm -fr "$1"','cd /x && find "$TMPDIR" -delete',
+ 'rm -rf $(git worktree list)','X=$(pwd); rm -rf "$X"','ls | xargs rm -rf','find . -print0 | xargs -0 rm -r','cd "$X" && rm -rf build',
+ 'read d; rm -rf "$d"','for d in $(ls); do rm -rf "$d"; done','rm -rf "${OUT:-/tmp/x}"','rm -rf `cat list`',
+ // (b) the roots of the system, home and temp directories, and all of their contents
+ 'rm -rf ~','rm -rf ~/','rm -rf /','rm -rf /tmp','rm -rf /tmp/*','rm -rf /private/var/folders/qc/sqx/T','rm -rf /var/folders/qc/sqx/T/*',
+ 'find /tmp -type f -delete','rm -r -f /var/tmp','for d in /tmp /var/tmp; do rm -rf "$d"; done','rm -rf /Users','rm -rf /var/folders/qc','sudo rm -rf /usr',
+ 'T=$(mktemp -d); rm -rf "$T/.."','rm -rf /tmp/.*',
+ // (c) the repository root (also its parent and all of its contents) and .git
+ `rm -rf ${REPO}`,`rm -rf ${REPO}/.git`,'rm -rf .git','rm -rf ..','rm -rf .','rm -rf ./*','find . -delete','find . -exec rm -rf {} +',
+ // shell code run by sh -c, eval or a shell reading a here-document is read too; the first deny wins over an ask
+ 'bash -c "rm -rf \\$TMPDIR"','sh -c \'rm -rf "$HOME"\'','eval rm -rf \\$X','bash <<EOF\nrm -rf "$TMPDIR"\nEOF','rm -rf ~/x; rm -rf /',
+ // a cd inside a subshell does not move what follows; an assignment before a command is not seen by its own words
+ '(cd /tmp/w && rm -rf x); rm -rf .','X=/tmp/w rm -rf "$X"','cd "$D"; bash -c "rm -rf build"',
+ // review: find whose name test selects everything, negations, .git by name; value-changing expansions; brace
+ // expansion; wrappers with option arguments; a shell given by find -exec or xargs; another user's home; mktemp chains
+ "find . -name '*' -delete","find . -name .git -exec rm -rf {} +","find /tmp -name '*' -delete",'find . ! -name keep -delete','find . -not -name keep -delete',
+ "find . -name a -o -name '*' -delete",'find . -mtime +7 -delete','X=/tmp/a; rm -rf "${X%/*}"','X=/tmp/abc; rm -rf "${X:0:4}"','rm -rf {/tmp,/var/tmp}/*','rm -rf /tmp{,}',
+ 'sudo -u x rm -rf /','nice -n 10 rm -rf /','env -u V rm -rf /','timeout -s KILL 5 rm -rf /','find . -exec sh -c \'rm -rf "$1"\' _ {} \\;',
+ 'ls | xargs sh -c \'rm -rf "$@"\' _','rm -rf ~root','T=$(mktemp -d; echo /); rm -rf "$T"',
+ // re-review: whole-path tests, .git by regex or a glob, the comma operator, -exec after a wrapper, substitutions
+ "find . -path './*' -delete","find . -path '*/*' -exec rm -rf {} +","find . -regex '\\./.*' -delete","find . -regex '.+' -delete",
+ "find . -regex '.*/\\.git' -exec rm -rf {} +","find . -name '.gi?' -exec rm -rf {} +",'find . -name x , -delete','find . -exec sudo rm -rf {} +',
+ 'out=$(rm -rf "$TMPDIR"/* 2>&1) || echo "$out"','echo `rm -rf /`','diff <(rm -rf ~) x',
+ // third review: a quoted glob for .git, names inside .git from the main checkout's root, other paths of -exec rm
+ "find . -name '\\.git' -exec rm -rf {} +",'find . -name logs -type d -exec rm -rf {} +',"find . -name '*.pack' -delete",'find . -name objects -exec rm -rf {} +',
+ 'find . -name x -exec rm -rf "$TMPDIR" \\;',
+ // CodeRabbit: .git pack files by suffix, tests after the action, too many combinations, an unquoted here-document
+ "find . -name '*.idx' -delete","find . -name 'pack-*.keep' -delete","find . -delete -name '*.pyc'",'find /tmp -delete -name x',
+ `for d in ${Array.from({length:64},(_,i)=>`/tmp/a${i}`).join(' ')} /; do rm -rf "$d"; done`,'cat <<EOF\n$(rm -rf /)\nEOF',
+ 'rm -rf .[!.]*','rm -rf /tmp/.[!.]*','D="/tmp/a /var/tmp"; rm -rf $D','L="/tmp/a /"; for d in $L; do rm -rf "$d"; done',
+ 'echo ${X:-$(rm -rf ~)}','[[ -n "$(rm -rf "$TMPDIR"/*)" ]] && echo x','(( $(rm -rf ~; echo 1) ))',"find . -name 'pack-*' -delete",
+];
+const ASK=[
+ 'rm -rf /Users/u/Library/Caches','rm -rf ~/other-project/build','rm -rf /opt/homebrew/var/x','sudo rm -rf /usr/local','echo hi && rm --recursive ~/x',
+ `rm -rf ${REPO}/.git/rebase-merge`,'find ~ -name "*.log" -delete','rm -rf /var/folders/qc/sqx/C/cache','find /data -name "*.tmp" -exec rm {} \\;',
+];
+const PASS=[
+ // explicit paths inside the working areas (repository and worktrees, /tmp, /var/tmp, the user temp directory)
+ `rm -rf ${SP}/work`,`rm -rf "${SP}/run 1"`,'rm -rf node_modules',`rm -rf ${REPO}/.worktrees/2026-x`,'rm -rf /var/tmp/r56','rm -rf /var/folders/qc/sqx/T/tmp.abc123',
+ 'rm -rf /tmp/asc-2075-*','rm -rf build/*','rm -rf /tmp/build.$$','cd /tmp/w && rm -rf out','cd sub; rm -rf dist','find dist -name "*.map" -delete','find . -name "*.pyc" -delete',
+ // variables assigned in the same command: a literal path, mktemp -d, a loop over literal paths
+ 'T=$(mktemp -d); trap "rm -rf $T" EXIT; rm -rf "$T"','T=`mktemp -d`; rm -rf $T',`D=${SP}/a; rm -rf "$D"`,'export TMPDIR=/private/var/tmp/asc-2056/tmp; rm -rf "$TMPDIR"',
+ `for d in ${SP}/a ${SP}/b; do rm -rf "$d"; done`,'B=/tmp/w; rm -rf "$B/out" "${B}/log"','cd "$D"; cd /tmp/w && rm -rf out','(cd /tmp/w && rm -rf out) && rm -rf dist',
+ 'find . -type d -empty -delete','git commit -m "fix: \\`rm -rf \\$TMPDIR\\` を拒否する"','git commit -m "x \\$(rm -rf /)"',"[[ $x == '$(rm -rf /)' ]]",'cat <<\'EOF\'\n$(rm -rf /)\nEOF',`for d in ${Array.from({length:64},(_,i)=>`/tmp/a${i}`).join(' ')}; do rm -rf "$d"; done`,"find build -name '*' -delete","find /tmp/w -name '.*' -delete",'find src -name logs -exec rm -rf {} +','find src -path "*/gen/*" -delete','echo "$(ls -la)"','find . -name "*.github-cache" -delete','find . -name "*.orig" -o -print','X=/tmp/a; rm -rf "${X:-/tmp/b}"','T=$(mktemp -d -t asc.XXXX); rm -rf "$T"','sudo -u x rm -rf /tmp/w',
+ // not recursive, not a deletion, or the deletion is only data (quotes, here-documents, messages)
+ 'rm -f "$TMPDIR/foo"','rm foo.txt','ls | xargs rm -f','git worktree remove /r/repo/.worktrees/x','git rm -r src/old','find . -name "*.log" -print',
+ 'git commit -m "rm -rf $TMPDIR is bad"',"echo 'rm -rf /'",'gh issue comment 1 --body-file - <<EOF\nrm -rf "$TMPDIR"\nEOF','cat <<\'EOF\' > x.md\nrm -rf /\nEOF',
+ 'gh pr create --title "x" --body "find / -delete"','grep -rn "rm -rf" src','npm test','git status',
+];
+
+test('deny: an unassigned variable, a command substitution, roots and their contents, the repository root and .git',()=>{
+ for(const c of DENY){const r=decide(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);assert.match(r.reason,/^ASCの削除の拒否：.*明示の絶対pathで書き直/,c);}
+});
+test('ask: a recursive deletion outside the working areas (repository, /tmp, /var/tmp, the user temp directory)',()=>{
+ for(const c of ASK){const r=decide(c);assert.equal(r?.decision,'ask',`${c} -> ${JSON.stringify(r)}`);assert.match(r.reason,/^ASCの削除の確認：.*利用者が確かめる.*明示の絶対pathへ書き直す/,c);}
+});
+test('pass: worktree cleanup, explicit paths in the working areas, mktemp -d, and deletion text that is only data',()=>{
+ for(const c of PASS)assert.equal(decide(c),null,c);
+ for(const tool of ['Edit','Write','Read'])assert.equal(deleteDecision({tool_name:tool,cwd:REPO,tool_input:{command:'rm -rf /',file_path:'/x'}},options),null);
+});
+test('the reasons say what was refused and how to go on (an explicit absolute path; a root itself is not deleted)',()=>{
+ assert.match(decide('rm -rf "$TMPDIR"').reason,/対象 \$TMPDIR は、このcommandの中で値を入れていない変数 \$TMPDIR を使う.*rm -rf \/tmp\/作業名/);
+ assert.match(decide('rm -rf /tmp').reason,/\/tmpはsystem・home・一時dirの根である。この対象そのものは消さない/);
+ assert.match(decide(`rm -rf ${REPO}`).reason,/repositoryの根である/);
+ assert.match(decide('rm -rf ~/x').reason,/\/Users\/u\/xは作業場所.*の外である/);
+});
+test('paths: a whole-directory glob is its directory; a named glob is an entry; a selective find starts below its root',()=>{
+ const ctx={cwd:REPO,home:HOME,temps:[],roots:[REPO]};
+ assert.equal(judgePath('/tmp/*',ctx).level,'deny');
+ assert.equal(judgePath('/tmp/.*',ctx).level,'deny');
+ assert.equal(judgePath('/tmp/asc-*',ctx),null);
+ assert.equal(judgePath(REPO,ctx,{selective:true}),null);
+ assert.equal(judgePath('/tmp',ctx,{selective:true}),null);
+ assert.equal(judgePath(HOME,ctx,{selective:true}).level,'ask');
+ assert.equal(judgePath('/r',ctx).level,'deny','a parent of the repository');
+});
+test('repository roots: .git upwards from cwd, and the main repository of a linked worktree',t=>{
+ const dir=tempDir('asc-delete-guard-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ fs.mkdirSync(path.join(dir,'main/.git/worktrees/w'),{recursive:true});fs.mkdirSync(path.join(dir,'main/.worktrees/w/src'),{recursive:true});
+ fs.writeFileSync(path.join(dir,'main/.worktrees/w/.git'),`gitdir: ${dir}/main/.git/worktrees/w\n`);
+ assert.deepEqual(repositoryRoots(`${dir}/main/.worktrees/w/src`),[`${dir}/main/.worktrees/w`,`${dir}/main`]);
+ assert.deepEqual(repositoryRoots(`${dir}/main`),[`${dir}/main`]);
+ const o={home:HOME,projectDir:null,tempDirs:[]};
+ const at=(command,cwd)=>deleteDecision({tool_name:'Bash',cwd,tool_input:{command}},o);
+ assert.equal(at(`rm -rf ${dir}/main/.worktrees/other`,`${dir}/main/.worktrees/w`),null,'another worktree of the same repository');
+ assert.equal(at('rm -rf node_modules',`${dir}/main/.worktrees/w`),null);
+ assert.equal(at(`rm -rf ${dir}/main`,`${dir}/main/.worktrees/w`).decision,'deny','the main repository root');
+ assert.equal(at('rm -rf .git',`${dir}/main/.worktrees/w`).decision,'deny','the worktree .git file');
+ // The Claude project directory is a working area also when cwd is elsewhere.
+ assert.equal(deleteDecision({tool_name:'Bash',cwd:'/elsewhere',tool_input:{command:`rm -rf ${dir}/main/build`}},{...o,projectDir:`${dir}/main`}),null);
+});
+
+const state=t=>{const dir=tempDir('asc-delete-hook-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),decision:options};};
+test('hook output: a deny or ask alone as permissionDecision; every other call is the edit-context output byte for byte',t=>{
+ const o=state(t);
+ const call=(command,sid)=>({session_id:sid,cwd:REPO,tool_name:'Bash',tool_input:{command}});
+ const denied=JSON.parse(preToolUse(call('rm -rf "$TMPDIR"','s1'),o)).hookSpecificOutput;
+ assert.deepEqual(Object.keys(denied),['hookEventName','permissionDecision','permissionDecisionReason']);
+ assert.equal(denied.hookEventName,'PreToolUse');assert.equal(denied.permissionDecision,'deny');
+ const asked=JSON.parse(preToolUse(call('echo x > src/a.mjs && rm -rf ~/x','s1'),o)).hookSpecificOutput;
+ assert.deepEqual(Object.keys(asked),['hookEventName','permissionDecision','permissionDecisionReason']);assert.equal(asked.permissionDecision,'ask');
+ // A denied or asked call does not use up the guidance: the rewritten command gets it.
+ assert.match(JSON.parse(preToolUse(call('echo x > src/a.mjs','s1'),o)).hookSpecificOutput.additionalContext,/ASCの案内/);
+ const o2=state(t),o3=state(t);
+ for(const [c,sid] of [['npm test','a'],['echo x > src/a.mjs','b'],['rm -rf node_modules','c'],['git commit -m "rm -rf /"','d']]){
+  assert.equal(preToolUse(call(c,sid),o2),editContext(call(c,sid),{stateDir:o3.stateDir}).output,c);
+ }
+ assert.equal(preToolUse(call('npm test','e'),o2),'','no write, no deletion: nothing');
+});
+test('fail-open: a decision that throws is no decision, and the hook still gives the guidance',t=>{
+ const o=state(t);
+ DECISIONS.push(()=>{throw new Error('boom');});
+ try{
+  const out=preToolUse({session_id:'f',cwd:REPO,tool_name:'Bash',tool_input:{command:'echo x > src/a.mjs'}},o);
+  assert.match(JSON.parse(out).hookSpecificOutput.additionalContext,/ASCの案内/);
+  assert.equal(JSON.parse(out).hookSpecificOutput.permissionDecision,undefined);
+ }finally{DECISIONS.pop();}
+ assert.equal(deleteDecision({tool_name:'Bash',tool_input:{command:42}},options),null);
+ assert.equal(deleteDecision(null,options),null);
+});
+test('CLI: the hook denies in its process, and a non-deletion gives exactly the output it gave before',t=>{
+ const dir=tempDir('asc-delete-cli-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const run=input=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input:JSON.stringify(input),env:{...process.env,TMPDIR:dir}});
+ const r=run({session_id:'cli',cwd:dir,tool_name:'Bash',tool_input:{command:'rm -rf "$TMPDIR"'}});
+ assert.equal(r.status,0);assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision,'deny');
+ const plain=run({session_id:'cli',cwd:dir,tool_name:'Bash',tool_input:{command:'ls -la'}});
+ assert.equal(plain.status,0);assert.equal(plain.stdout,'');assert.equal(plain.stderr,'');
+});

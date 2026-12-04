@@ -50,6 +50,8 @@
   "src/guidance-section.mjs",
   "src/bash-writes.mjs",
   "src/edit-context.mjs",
+  "src/delete-guard.mjs",
+  "src/external-change-guard.mjs",
   "src/notify.mjs",
   "src/secret-guard.mjs",
   "src/spec-check.mjs",
