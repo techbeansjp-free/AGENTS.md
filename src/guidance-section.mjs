@@ -1,14 +1,18 @@
 /** The ASC guidance sections that apply to changed paths (#2039 C4改; all matching sections since #2056): sections of the
  * packaged skills/asc/references/implementation.md, chosen from the paths by fixed patterns (no model, no file contents
  * of the project). The common section (変更前の確認) applies to every change except one of documents only; the general
- * one (実装と検証の実行) to every change; tests, stored-data shapes and UI/API/persistence boundaries add theirs. Each
- * section is given whole or not at all (GUIDANCE_MAX_BYTES, held for every section by a test). */
+ * one (実装と検証の実行) to every change; tests, stored-data shapes and UI/API/persistence boundaries add theirs. The
+ * writing sections (#2076, of skills/work-coordination/SKILL.md) apply to documents and to the text of a commit or a PR
+ * (texts: 'commit' | 'pr'), never to code only. Each section is given whole or not at all (GUIDANCE_MAX_BYTES, held for
+ * every section by a test). */
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 
 export const GUIDANCE_MAX_BYTES=3000;
 export const IMPLEMENTATION='skills/asc/references/implementation.md';
+// The rules for text people read (reports, PR bodies, commit messages, README; #2076): sections of this packaged Skill.
+export const WRITING='skills/work-coordination/SKILL.md';
 // Paths that define the shape of stored data: migrations (Django/Rails/Alembic/Prisma/Flyway/Liquibase/EF/TypeORM...),
 // SQL, DB schema files, storage/persistence code, ORM models/entities and serializers (UserSerializer.java too).
 export const STORAGE_PATH=/(?:^|\/)(?:migrations?|migrate|db|database|storage|persistence|models?|entit(?:y|ies)|serializ(?:ers?|ation)|liquibase|flyway)(?:\/|$)|(?:^|\/)(?:alembic\/versions|ent\/schema)\/|\.(?:sql|prisma)$|(?:^|\/)(?:schema\.rb|models\.py|db\.changelog[^/]*)$|\.(?:entity\.[cm]?[jt]s|hbm\.xml)$|(?:^|[/_.-])serializers?(?:[/_.-]|$)/i;
@@ -57,16 +61,24 @@ const PAGE_TEMPLATE=p=>/\.(?:erb|ejs|hbs)$/i.test(p)&&!/\.(?:ya?ml|json|conf|rb|
 const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEMA.test(p)||isStorage(p));
 // common: given with the first guidance of a session (or subagent) that changes more than documents (its checks are
 // about changing behaviour; a typo fix in README.md does not need them).
+// writing: the three sections of the rules for text people read, given together (one set; #2076).
+// Text documents only (README.md, docs/x.md, notes.txt; not an image under docs/).
+const writes=(paths,texts)=>texts.length>0||paths.some(p=>isDocument(p)&&DOCUMENT_EXT.test(p));
 export const SECTIONS=[
  {id:'precheck',heading:'変更前の確認',common:true,match:paths=>!paths.length||paths.some(p=>!isDocument(p))},
  {id:'test',heading:'テストを足すとき',match:paths=>paths.some(isTest)},
  {id:'storage',heading:'保存済みデータの形を変えるとき',match:paths=>paths.some(isStorage)},
  {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(isBoundary)},
  {id:'implementation',heading:'実装と検証の実行',match:()=>true},
+ {id:'writing',heading:'人に読ませる文章を書く',file:WRITING,writing:true,match:writes},
+ {id:'writing-facts',heading:'事実と意見を分け、短い文で書く',file:WRITING,writing:true,match:writes},
+ {id:'writing-review',heading:'文章を推敲し、場面に合わせる',file:WRITING,writing:true,match:writes},
 ];
-// Every section that applies to the paths, in order; no path (a write whose path is not known statically) gives the
-// common and the general section.
-export const sectionsFor=paths=>SECTIONS.filter(s=>s.match(paths));
+// Every section that applies to the paths (and texts of a commit or a PR being written), in order; no path (a write
+// whose path is not known statically) gives the common and the general section.
+export const sectionsFor=(paths,texts=[])=>SECTIONS.filter(s=>s.match(paths,texts));
+// The writing sections only: a Bash command that writes the text of a commit or a PR and changes no file.
+export const textSectionsFor=texts=>SECTIONS.filter(s=>s.writing&&s.match([],texts));
 // The most specific section of the paths (the first non-common match).
 export const sectionFor=paths=>SECTIONS.find(s=>!s.common&&s.match(paths));
 export function sectionText(markdown,heading){
@@ -88,8 +100,9 @@ export function skillFile(relative,packageRoot=defaultPackageRoot()){
 }
 // {source, text} of the section, or null when the reference or the heading is missing or the text is over the limit.
 export function guidanceOf(section,packageRoot=defaultPackageRoot()){
- let markdown;try{markdown=fs.readFileSync(pathToFileURL(path.join(packageRoot,IMPLEMENTATION)),'utf8');}catch{return null;}
+ const file=section.file??IMPLEMENTATION;
+ let markdown;try{markdown=fs.readFileSync(pathToFileURL(path.join(packageRoot,file)),'utf8');}catch{return null;}
  const text=sectionText(markdown,section.heading);
  if(!text||Buffer.byteLength(text)>GUIDANCE_MAX_BYTES)return null;
- return {source:`${IMPLEMENTATION}#${section.heading}`,text};
+ return {source:`${file}#${section.heading}`,text};
 }
