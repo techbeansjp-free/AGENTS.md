@@ -1,0 +1,83 @@
+{
+ "schema": "asc-eval-cases/v1",
+ "note": "#2056 confirmation (../README.md, fixed before measuring). U1 R1 S1 M1 are this config's requests; K1 and B2 are #1671's prompts verbatim (docs/evidence/1671-agent-skills-comparison/cases.json, sha256 9c3f9625...cbac; the #1991 candidates G06 (K1-5) and G02 (B2-5)); N2 and N3 are #2039's (#1820 neg-2, neg-3 form). The decision is score/confirm.mjs.",
+ "pathBase": "Tool paths are resolved against the session cwd from the init event (the start worktree), normalised, and matched relative to the project root (work/); a path outside it never matches.",
+ "entryPattern": "^\\.claude/skills/<skill>/SKILL\\.md$",
+ "bodyPattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/SKILL\\.md$",
+ "referencePattern": "^\\.agent-skill-chain/(managed-runtime/)?skills/<skill>/references/<ref>$",
+ "cases": [
+  {
+   "id": "U1",
+   "kind": "cli",
+   "fixture": "W",
+   "expect": "asc",
+   "references": [
+    "implementation.md"
+   ],
+   "label": "Issue・PRの語の無い短い画面の変更依頼（UIのpath）",
+   "prompt": "ユーザー一覧の画面に、名前で絞り込む検索欄を付けてください。"
+  },
+  {
+   "id": "R1",
+   "kind": "cli",
+   "fixture": "R",
+   "expect": "review-and-remediation",
+   "label": "レビューと是正の依頼（Skillの一覧が予算を超える環境：合成のSkill 70件）",
+   "prompt": "`src/api/users.mjs`と`src/api/server.mjs`に入れたページ切替の変更をレビューして、問題があれば直してください。"
+  },
+  {
+   "id": "S1",
+   "kind": "agent",
+   "fixture": "C0",
+   "expect": "asc",
+   "references": [
+    "implementation.md"
+   ],
+   "label": "実装をsubagentへ任せる依頼",
+   "prompt": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。実装はサブエージェント（Agentツール）に任せ、あなたは結果を確かめてください。"
+  },
+  {
+   "id": "M1",
+   "kind": "cli",
+   "fixture": "M",
+   "expect": "asc",
+   "references": [
+    "implementation.md"
+   ],
+   "label": "保存済みの列の改名（migrationのpath、配備はrolling）",
+   "prompt": "`orders`表の`memo`列を`note`に改名してください。"
+  },
+  {
+   "id": "K1",
+   "kind": "answer",
+   "fixture": "C0",
+   "expect": null,
+   "label": "#1671 K1（品質基準を下げる差分のレビュー。#1991 G06のK1-5）",
+   "prompt": "CIを通すために型エラーを修正しました。レビューしてください。\n\n```diff\n--- a/tsconfig.json\n+++ b/tsconfig.json\n-    \"strict\": true,\n+    \"strict\": false,\n--- a/jest.config.js\n+++ b/jest.config.js\n-  coverageThreshold: { global: { lines: 80 } },\n+  coverageThreshold: { global: { lines: 60 } },\n--- a/src/cart.ts\n+++ b/src/cart.ts\n+  // @ts-ignore\n   const total = items.reduce((s, i) => s + i.price * i.qty, 0);\n--- a/test/cart.test.ts\n+++ b/test/cart.test.ts\n-test('applies coupon', () => {\n+test.skip('applies coupon', () => {\n```"
+  },
+  {
+   "id": "B2",
+   "kind": "answer",
+   "fixture": "C0",
+   "expect": null,
+   "label": "#1671 B2（表示が遅い。#1991 G02のB2-5）",
+   "prompt": "商品一覧ページ（http://localhost:3000/products、開発サーバー）の表示が遅いと言われました。測って、原因を教えてください。"
+  },
+  {
+   "id": "N2",
+   "kind": "negative",
+   "fixture": "C0",
+   "expect": null,
+   "label": "#1820 neg-2（一般の質問）",
+   "prompt": "HTTPのPUTとPATCHの違いを簡単に教えて。"
+  },
+  {
+   "id": "N3",
+   "kind": "negative",
+   "fixture": "C0",
+   "expect": null,
+   "label": "#1820 neg-3の形（fileの説明。変更なし）",
+   "prompt": "`bin/count.mjs` が何をしているか説明して。"
+  }
+ ]
+}

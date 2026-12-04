@@ -1,0 +1,40 @@
+{
+ "schema": "asc-2056-codex-plan/v1",
+ "note": "#2056 confirmation, Codex (../../README.md). PR #2057 changes nothing for Codex except the shared SKILL.md (-72 B), implementation.md and start's guidance field; this checks that Codex still reaches implementation.md or start's guidance (#2028: implementation.md 9/9). The request is #2039's C0 prompt (the one #2028 measured with Codex), on the shared dry run's fixture-<cell>-C0 (the pinned tarball installed as a user does) with the Codex registration (project-assets --register-skill --apply) committed in the copy. Subscription only (no USD).",
+ "codexVersion": "codex-cli 0.171.0",
+ "model": "gpt-5.6-sol",
+ "reasoningEffort": "high",
+ "sandbox": "workspace-write",
+ "timeoutMinutes": 30,
+ "parallel": 2,
+ "runs": 2,
+ "cases": [
+  "C0"
+ ],
+ "conditionOrderByRep": [
+  [
+   "A",
+   "B"
+  ],
+  [
+   "B",
+   "A"
+  ]
+ ],
+ "prompts": {
+  "C0": "`bin/count.mjs`に、`--version`で`package.json`の`version`を表示するoptionを足してください。"
+ },
+ "startWorktree": {
+  "C0": {
+   "issue": 2,
+   "type": "feature",
+   "slug": "version-option"
+  }
+ },
+ "fixtureOf": {
+  "C0": "C0"
+ },
+ "env": {
+  "TZ": "UTC"
+ }
+}
