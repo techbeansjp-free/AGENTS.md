@@ -876,6 +876,29 @@
           "afterSha256": "86e50149658661312a9e0b35558d84f6c6d3da797f552a9657fe0558ca40cdef"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-DEFAULT-DELIBERATION-001",
+      "status": "staged",
+      "fromVersion": 34,
+      "toVersion": 35,
+      "owner": "repository maintainer (owner decision on 2026-12-04 for Issue #2065: fable codex と協議して推奨で進めて — fold the optional model-deliberation Skill into an engineering-judgment reference)",
+      "rationale": "Issue #2065: 後から変えにくい決定の既定の協議を skills/engineering-judgment/references/deliberation.md に置き、任意Skill v05/optional-skills/model-deliberation を同referenceへ統合して廃止する（適用は Issue #2065 の配布PR #2071）。package.json の変更は files の2行の削除（v05/optional-skills/model-deliberation/SKILL.md・agents/openai.yaml）と1行の追加（skills/engineering-judgment/references/deliberation.md）、qualityContractVersion 34→35 だけで、scripts・dependencies・devDependencies・engines・type・validator・権限境界は変更しない。src/runtime-files.json にも同じ変更を加える。",
+      "rollback": "適用前は有効化しない。適用後に戻す場合は次versionのproposalを先行登録して適用し、登録済みproposalの削除や品質保護の解除は行わない。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": "package.json",
+          "beforeSha256": "6ea2755da5f49ec282535bc4e5ef8417d103a376cecaeb0f77aca1474b72c33d",
+          "afterSha256": "9fd52a639dda3166381147dc4cf4033d02434bbc8934ed8ef44ce7f6699fbb03"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "86e50149658661312a9e0b35558d84f6c6d3da797f552a9657fe0558ca40cdef",
+          "afterSha256": "9f14025af0065b30e47e23ebb3b491d39ae8ed17d33739e5ff3827ffb3634953"
+        }
+      ]
     }
   ]
 }
