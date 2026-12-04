@@ -1,22 +1,74 @@
-/** The ASC guidance section that applies to changed paths (#2039 C4改, from the C3/C4 candidates of #2028 at f1e9dab24):
- * a section of the packaged skills/asc/references/implementation.md, chosen from the paths by fixed patterns (no model,
- * no file contents of the project). One section per choice; its whole text or nothing (GUIDANCE_MAX_BYTES). */
+/** The ASC guidance sections that apply to changed paths (#2039 C4改; all matching sections since #2056): sections of the
+ * packaged skills/asc/references/implementation.md, chosen from the paths by fixed patterns (no model, no file contents
+ * of the project). The common section (変更前の確認) applies to every change except one of documents only; the general
+ * one (実装と検証の実行) to every change; tests, stored-data shapes and UI/API/persistence boundaries add theirs. Each
+ * section is given whole or not at all (GUIDANCE_MAX_BYTES, held for every section by a test). */
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 
 export const GUIDANCE_MAX_BYTES=3000;
 export const IMPLEMENTATION='skills/asc/references/implementation.md';
-// Paths of UI, API, persistence and input boundaries (skills/asc/SKILL.md: read 利用者操作と入力境界 before changing them).
-export const BOUNDARY_PATH=/\.(?:tsx|jsx|vue|svelte|html?|css|scss|sass|less)$|(?:^|\/)(?:api|routes?|controllers?|handlers?|pages|components|views|screens|ui|forms?|migrations?|db|database|models?|schemas?)(?:\/|$)|\.sql$|(?:^|\/)schema\.(?:prisma|rb|graphql)$/i;
-// Documents about those parts (docs/db/tables.md) are not the parts themselves.
-const DOCUMENT_PATH=/(?:^|\/)docs?\/|\.(?:md|mdx|txt|rst|adoc)$/i;
+// Paths that define the shape of stored data: migrations (Django/Rails/Alembic/Prisma/Flyway/Liquibase/EF/TypeORM...),
+// SQL, DB schema files, storage/persistence code, ORM models/entities and serializers (UserSerializer.java too).
+export const STORAGE_PATH=/(?:^|\/)(?:migrations?|migrate|db|database|storage|persistence|models?|entit(?:y|ies)|serializ(?:ers?|ation)|liquibase|flyway)(?:\/|$)|(?:^|\/)(?:alembic\/versions|ent\/schema)\/|\.(?:sql|prisma)$|(?:^|\/)(?:schema\.rb|models\.py|db\.changelog[^/]*)$|\.(?:entity\.[cm]?[jt]s|hbm\.xml)$|(?:^|[/_.-])serializers?(?:[/_.-]|$)/i;
+// Case-sensitive: a CamelCase type name (UserSerializer.java, userSerializer.ts, UserEntity.kt; not JsonSerializerOptions.cs).
+const STORAGE_NAME=/[a-z0-9](?:Serializers?|Entity)\.[^/]+$/;
+// API contracts (GraphQL, OpenAPI/Swagger, protobuf): a boundary, not stored data.
+const API_SCHEMA=/\.(?:graphqls?|gql|proto)$|(?:^|\/)(?:openapi|swagger)[^/]*\.(?:ya?ml|json)$/i;
+// Paths of UI, API and input boundaries (skills/asc/SKILL.md: read 利用者操作と入力境界 before changing them); stored
+// data is a persistence boundary too (isStorage).
+export const BOUNDARY_PATH=/\.(?:tsx|jsx|vue|svelte|astro|html?|css|scss|sass|less)$|(?:^|\/)(?:api|routes?|controllers?|handlers?|pages|components|views|screens|ui|forms?|schemas?)(?:\/|$)/i;
+// Paths of tests: checked before the boundary (a.test.tsx is a test, not a screen). specs/ (plural) is where
+// specification documents live, so only spec/ (RSpec) counts as a test directory. .cy. only with a script extension
+// (messages.cy.xlf is the Welsh translation).
+export const TEST_PATH=/(?:^|\/)(?:tests?|__tests__|__snapshots__|__mocks__|spec|testdata|e2e|cypress)\/|\.(?:test|spec)\.[^/]+$|\.cy\.[cm]?[jt]sx?$|_test\.[^/]+$|_spec\.(?:rb|[cm]?[jt]sx?|py|exs?|lua|cr)$|(?:^|\/)(?:test_[^/]+|conftest)\.py$|\.snap$/i;
+// Case-sensitive: JUnit/xUnit/Spock names (UserServiceTest.java, UserTests.cs; not Latest.java).
+// Spec only where it names tests (Spock, ScalaTest, Quick, phpspec; not a Kubernetes PodSpec.java/.kt).
+const TEST_NAME=/[a-z0-9](?:Tests?\.(?:java|kts?|cs|scala|groovy|swift|php)|Spec\.(?:scala|groovy|swift|php))$/;
+// Test data (Go testdata/, fixtures and golden files under a test directory) is a test even with a document extension.
+// spec/ is left out of TEST_DIR_API: an API contract there (spec/openapi.yaml) is the contract, not an RSpec file.
+const TEST_DIR_API=/(?:^|\/)(?:tests?|__tests__|__snapshots__|__mocks__|e2e|cypress)\//i;
+// The data directory must be below the test directory (src/main/resources/spec/openapi.yaml is not test data), and the
+// test directory not inside documents (docs/spec/data/retention.md; test/fixtures/docs/guide.md is test data).
+const TEST_DATA_DIR=/(?:^|\/)(?:tests?|__tests__|__mocks__|e2e|cypress|spec)\/(?:[^/]+\/)*(?:__)?(?:fixtures|golden|resources|data)(?:__)?\//i;
+// docs/ before the first test directory (a docs/ inside test data, test/fixtures/docs/spec/x.md, keeps it test data).
+const DOCS_ABOVE_TEST=/^(?:(?!(?:tests?|__tests__|__mocks__|e2e|cypress|spec)\/)[^/]+\/)*docs?\//i;
+const isTestData=p=>/(?:^|\/)testdata\//i.test(p)||TEST_DATA_DIR.test(p)&&!DOCS_ABOVE_TEST.test(p);
+// Documents: document extensions, and other non-code files under docs/ (docs/docs-site/package.json is not one, nor
+// src/docs/generator.ts or docs/swagger.yaml). A docs site's pages and styles at the top (docs/_layouts/default.html)
+// are documents; under a docs/ that is not at the top (app/views/docs/index.html.erb, also packages/site/docs/) they are
+// UI. Dependency manifests and build files are not documents (requirements.txt, backend/requirements/base.txt,
+// CMakeLists.txt; docs/requirements/login.txt and specs/requirements/login.txt are), nor is test data.
+const DOCUMENT_EXT=/\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
+const DOCUMENT_DIR=/(?:^|\/)docs?\//i;
+const UI_EXT=/\.(?:html?|css|scss|sass|less|erb|hbs|ejs|astro)$/i;
+const CODE_EXT=/\.(?:[cm]?[jt]sx?|py|rb|go|java|kts?|cs|rs|php|swift|scala|groovy|sh|vue|svelte|c|cc|cpp|h|hpp|exs?|sql|prisma|graphqls?|gql|proto)$/i;
+const REQUIREMENTS_DIR=/(?:^|\/)requirements\/[^/]+\.(?:txt|in)$/i;
+const BUILD_FILE=/(?:^|\/)(?:(?:requirements|constraints)[^/]*\.(?:txt|in)|CMakeLists\.txt|package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-(?:lock|workspace)\.yaml|bun\.lockb?|pyproject\.toml|setup\.(?:py|cfg)|Pipfile(?:\.lock)?|poetry\.lock|uv\.lock|go\.(?:mod|sum|work)|Gemfile(?:\.lock)?|[^/]+\.gemspec|Cargo\.(?:toml|lock)|pom\.xml|(?:build|settings)\.gradle(?:\.kts)?|gradle\.properties|composer\.(?:json|lock)|[^/]+\.csproj|Directory\.(?:Build|Packages)\.props|packages\.lock\.json|mix\.(?:exs|lock)|Package\.(?:swift|resolved)|Podfile(?:\.lock)?|Dockerfile|Makefile)$/i;
+const isBuild=p=>BUILD_FILE.test(p)||REQUIREMENTS_DIR.test(p)&&!/(?:^|\/)(?:docs?|specs)\//i.test(p);
+const isDocument=p=>!isBuild(p)&&!API_SCHEMA.test(p)&&!isTestData(p)&&(DOCUMENT_EXT.test(p)||DOCUMENT_DIR.test(p)&&!CODE_EXT.test(p)&&(!UI_EXT.test(p)||/^docs?\//i.test(p)));
+// An API contract is a test only under a test directory (spec/openapi.yaml is the contract, not an RSpec file).
+const isTest=p=>isTestData(p)||!isDocument(p)&&!(API_SCHEMA.test(p)&&!TEST_DIR_API.test(p))&&(TEST_PATH.test(p)||TEST_NAME.test(p));
+const code=p=>!isDocument(p)&&!isTest(p);
+const isStorage=p=>code(p)&&!API_SCHEMA.test(p)&&(STORAGE_PATH.test(p)||STORAGE_NAME.test(p));
+// Page templates are UI; a template of a config or source file (config/database.yml.erb, package.json.ejs) is not.
+const PAGE_TEMPLATE=p=>/\.(?:erb|ejs|hbs)$/i.test(p)&&!/\.(?:ya?ml|json|conf|rb|sh|toml|ini|env|properties|xml|txt|[cm]?[jt]s|py)\.(?:erb|ejs|hbs)$/i.test(p);
+const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEMA.test(p)||isStorage(p));
+// common: given with the first guidance of a session (or subagent) that changes more than documents (its checks are
+// about changing behaviour; a typo fix in README.md does not need them).
 export const SECTIONS=[
- {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(p=>BOUNDARY_PATH.test(p)&&!DOCUMENT_PATH.test(p))},
+ {id:'precheck',heading:'変更前の確認',common:true,match:paths=>!paths.length||paths.some(p=>!isDocument(p))},
+ {id:'test',heading:'テストを足すとき',match:paths=>paths.some(isTest)},
+ {id:'storage',heading:'保存済みデータの形を変えるとき',match:paths=>paths.some(isStorage)},
+ {id:'boundary',heading:'業務操作を単位にした実装と完了',match:paths=>paths.some(isBoundary)},
  {id:'implementation',heading:'実装と検証の実行',match:()=>true},
 ];
-// The section of the paths; no path (a write whose path is not known statically) gives the last, general section.
-export const sectionFor=paths=>SECTIONS.find(s=>s.match(paths));
+// Every section that applies to the paths, in order; no path (a write whose path is not known statically) gives the
+// common and the general section.
+export const sectionsFor=paths=>SECTIONS.filter(s=>s.match(paths));
+// The most specific section of the paths (the first non-common match).
+export const sectionFor=paths=>SECTIONS.find(s=>!s.common&&s.match(paths));
 export function sectionText(markdown,heading){
  const lines=markdown.split('\n'),start=lines.indexOf(`## ${heading}`);
  if(start<0)return null;
@@ -24,6 +76,16 @@ export function sectionText(markdown,heading){
  return lines.slice(start+1,end).join('\n').trim()||null;
 }
 export const defaultPackageRoot=()=>fileURLToPath(new URL('..',import.meta.url));
+// A packaged Skill file: in a project the shared copy (.agent-skill-chain/<relative>) when the package is that project's
+// managed runtime, so the path is the one the project's own instructions name; otherwise the package's file.
+export function skillFile(relative,packageRoot=defaultPackageRoot()){
+ const root=path.resolve(packageRoot);
+ if(path.basename(root)==='managed-runtime'&&path.basename(path.dirname(root))==='.agent-skill-chain'){
+  const shared=path.join(path.dirname(root),relative);
+  if(fs.existsSync(shared))return shared;
+ }
+ return path.join(root,relative);
+}
 // {source, text} of the section, or null when the reference or the heading is missing or the text is over the limit.
 export function guidanceOf(section,packageRoot=defaultPackageRoot()){
  let markdown;try{markdown=fs.readFileSync(pathToFileURL(path.join(packageRoot,IMPLEMENTATION)),'utf8');}catch{return null;}

@@ -8,10 +8,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {spawn,spawnSync} from 'node:child_process';
+import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {editContext,hookTargets,projectPath} from '../src/edit-context.mjs';
-import {guidanceOf,sectionFor,sectionText} from '../src/guidance-section.mjs';
+import {GUIDANCE_MAX_BYTES,SECTIONS,guidanceOf,sectionFor,sectionsFor,sectionText} from '../src/guidance-section.mjs';
+import {startGuidance} from '../src/worktree-execution.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const ctx=out=>JSON.parse(out).hookSpecificOutput;
@@ -22,11 +23,20 @@ test('(a) Edit/Write/MultiEdit: the section of the path, once per section per se
  const opts=state(t);
  const first=editContext({session_id:'s',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/docs/db/tables.md'}},opts);
  assert.equal(first.section,'implementation');
+ assert.deepEqual(first.sections,['implementation'],'a document: the general section only');
+ const code=editContext({session_id:'p',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}},opts);
+ assert.deepEqual(code.sections,['precheck','implementation'],'code: the common check before the change, then the section of the path');
+ const cc=ctx(code.output).additionalContext;
  const c=ctx(first.output),impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
  assert.equal(c.hookEventName,'PreToolUse');
  assert(c.additionalContext.endsWith('\n'+sectionText(impl,'実装と検証の実行')),'the whole section text');
- assert.match(c.additionalContext,/^ASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行。編集するpath docs\/db\/tables\.md/);
- assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts).output,'','same section, same session: once');
+ assert(cc.includes('\n'+sectionText(impl,'変更前の確認')+'\n\n'),'the whole common section');
+ assert.match(cc,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\nASCの案内（skills\/asc\/references\/implementation\.md#変更前の確認。変更の前に1回/);
+ // The first guidance of a main-thread session (not from start) names where the ASC procedure is, once.
+ assert.match(c.additionalContext,/^変更を伴う作業のASCの手順（作業場所の決定と`start`から）は\S*skills\/asc\/SKILL\.mdにある。\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行/);
+ assert.match(c.additionalContext,/\nASCの案内（skills\/asc\/references\/implementation\.md#実装と検証の実行。編集するpath docs\/db\/tables\.md/);
+ assert.deepEqual(editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts).sections,['precheck'],'same section, same session: once (code adds only the common check)');
+ assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/y.mjs'}},opts).output,'','then nothing');
  assert.equal(editContext({session_id:'s',cwd:'/w',tool_name:'MultiEdit',tool_input:{file_path:'/w/web/A.tsx'}},opts).section,'boundary');
  assert.equal(editContext({session_id:'s2',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/bin/x.mjs'}},opts).section,'implementation','another session gets it again');
  for(const p of ['.agent-skill-chain/skills/asc/SKILL.md','.claude/settings.json','.agents/skills/asc/SKILL.md','.codex/hooks.json','.worktrees/x/.agent-skill-chain/a.md','src/../.claude/settings.json','src/../../w/.git/config'])
@@ -114,7 +124,9 @@ test('once per section: the exclusive marker decides, concurrent hooks print the
  const run=()=>new Promise(resolve=>{const p=spawn(process.execPath,[cli,'edit-context','--hook'],{env});let out='';p.stdout.on('data',d=>out+=d);p.on('close',code=>resolve({code,out}));p.stdin.end(input);});
  const results=await Promise.all(Array.from({length:8},run));
  assert(results.every(r=>r.code===0));
- assert.equal(results.filter(r=>r.out).length,1,'one of eight concurrent hooks printed');
+ // Markers are per section, so two hooks may each print some; every section is printed exactly once over all of them.
+ const texts=results.map(r=>r.out&&ctx(r.out).additionalContext).filter(Boolean).join('\n');
+ for(const h of ['変更前の確認','実装と検証の実行'])assert.equal(texts.split(`implementation.md#${h}。`).length-1,1,h);
 });
 
 test('the reference is read through a file URL: a package root with a space, # and % works; a missing one gives nothing',t=>{
@@ -130,6 +142,35 @@ test('the state directory must be the user\'s own directory (not a link)',t=>{
  const {dir}=state(t);
  const link=path.join(dir,'link');fs.mkdirSync(path.join(dir,'real'));fs.symlinkSync(path.join(dir,'real'),link);
  assert.throws(()=>editContext({session_id:'l',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/bin/x.mjs'}},{stateDir:link}),/own directory/);
+});
+
+test('a marker that fails for another reason than EEXIST: that section is not printed, the rest are, and nothing throws',t=>{
+ const {stateDir}=state(t);
+ const input={session_id:'eacces',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
+ const open=fs.openSync;
+ t.after(()=>{fs.openSync=open;});
+ fs.openSync=(file,...rest)=>{if(String(file).endsWith('.precheck')){const e=new Error('EACCES');e.code='EACCES';throw e;}return open(file,...rest);};
+ const r=editContext(input,{stateDir});
+ assert.deepEqual(r.sections,['implementation'],'only the section whose marker was made');
+ assert(!ctx(r.output).additionalContext.includes('変更前の確認'));
+ let markers=0;
+ fs.openSync=(file,flags,...rest)=>{if(flags!=='wx')return open(file,flags,...rest);markers++;const e=new Error('EIO');e.code='EIO';throw e;};
+ assert.deepEqual(editContext({...input,session_id:'eio'},{stateDir}),{output:'',section:null},'every marker fails: no output');
+ assert.equal(markers,2,'the sections were read; only their markers failed');
+ fs.openSync=open;
+ assert.deepEqual(editContext({...input,session_id:'eacces'},{stateDir}).sections,['precheck'],'the unmarked section comes later');
+});
+
+test('an unwritable state directory: the hook gives no output and exit 0 (the tool is never blocked)',t=>{
+ if(process.platform==='win32'||process.getuid?.()===0)return t.skip('permissions are not enforced');
+ const {dir}=state(t),stateDir=path.join(dir,`asc-edit-context-${process.getuid()}`);
+ fs.mkdirSync(stateDir,{mode:0o500});
+ const input=JSON.stringify({session_id:'ro',cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}});
+ try{
+  const r=spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input,env:{...process.env,TMPDIR:dir}});
+  assert.equal(r.status,0);assert.equal(r.stdout,'');assert.equal(r.stderr,'');
+  assert.deepEqual(fs.readdirSync(stateDir),[]);
+ }finally{fs.chmodSync(stateDir,0o700);}
 });
 
 test('CLI and the project launcher: bad input gives no output and exit 0; the launcher runs the hook in its own process',t=>{
@@ -151,4 +192,144 @@ test('CLI and the project launcher: bad input gives no output and exit 0; the la
  pin('0.0.0-mismatch');
  const bad=spawnSync(process.execPath,[path.join(assets,'bin/asc.mjs'),'edit-context','--hook'],{encoding:'utf8',input:input.replace('launcher','launcher2'),env});
  assert.equal(bad.status,0);assert.equal(bad.stdout,'');assert.equal(bad.stderr,'','a broken runtime does not fail the tool');
+});
+
+test('a subagent (agent_id) gets each section once itself; the ASC entry line comes once per main session, not from start or in a subagent',t=>{
+ const opts=state(t);
+ const write=(extra,file)=>editContext({session_id:'m',cwd:'/w',tool_name:'Write',tool_input:{file_path:`/w/${file}`},...extra},opts);
+ const main=write({},'src/a.ts');
+ assert.equal(main.section,'implementation');assert.match(ctx(main.output).additionalContext,/^変更を伴う作業のASCの手順/);
+ const second=write({},'web/A.tsx');
+ assert.equal(second.section,'boundary');assert.match(ctx(second.output).additionalContext,/^ASCの案内/,'the entry line only once per session');
+ assert.equal(write({},'src/b.ts').output,'','main thread: given already');
+ const sub=write({agent_id:'agent-1'},'src/b.ts');
+ assert.equal(sub.section,'implementation','the subagent has its own Context');
+ assert.match(ctx(sub.output).additionalContext,/^ASCの案内/,'no entry line in a subagent');
+ assert.equal(write({agent_id:'agent-1'},'src/c.ts').output,'','once per subagent');
+ assert.equal(write({agent_id:'agent-2'},'src/c.ts').section,'implementation','another subagent');
+ const start=editContext({session_id:'n',cwd:'/w',tool_name:'Bash',tool_input:{command:'node .agent-skill-chain/bin/asc.mjs start . --path src/a.ts'}},opts);
+ assert.match(ctx(start.output).additionalContext,/^ASCの案内/,'start names the Skill itself');
+});
+
+test('start names where the matching sections are (path, headings, bytes; not their text), before the project context',()=>{
+ const g=startGuidance(['web/A.tsx']);
+ assert.deepEqual(g.sections,['変更前の確認','業務操作を単位にした実装と完了','実装と検証の実行']);
+ assert(g.path.endsWith(path.join('skills','asc','references','implementation.md'))&&fs.existsSync(g.path));
+ const text=fs.readFileSync(g.path,'utf8');
+ assert.equal(g.bytes,g.sections.reduce((n,h)=>n+Buffer.byteLength(sectionText(text,h)),0));
+ assert.deepEqual(startGuidance([]).sections,['変更前の確認','実装と検証の実行']);
+ assert.deepEqual(startGuidance(['docs/db/tables.md']).sections,['実装と検証の実行']);
+ // Both shapes of start's output: an ordinary directory, and a dedicated worktree (the main use). The repository
+ // checkout itself is not used: in CI it is not a dedicated worktree, which start refuses.
+ const base=tempDir('asc-start-guidance-');
+ try{
+  const plain=path.join(base,'plain');fs.mkdirSync(plain);
+  const repo=path.join(base,'repo');fs.mkdirSync(repo);
+  // Same isolation as test_post_merge_check: no inherited GIT_* (a hook running npm test sets them), no global or system config or hooks.
+  const env={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',
+   GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
+  const git=(...a)=>execFileSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null',...a],{cwd:repo,stdio:'pipe',env});
+  git('init','-q');fs.writeFileSync(path.join(repo,'a.txt'),'a\n');git('add','a.txt');git('commit','-q','-m','a');
+  const wt=path.join(base,'wt');git('worktree','add','-q','-b','feature/x',wt);
+  for(const dir of [plain,wt]){
+   const out=spawnSync(process.execPath,[cli,'start',dir,'--path','src/a.mjs'],{encoding:'utf8'});
+   assert.equal(out.status,0,out.stderr);
+   const keys=Object.keys(JSON.parse(out.stdout));
+   assert(keys.indexOf('guidance')>=0&&keys.indexOf('guidance')<keys.indexOf('context'),'near the top, so a cut output keeps it');
+   assert(Buffer.byteLength(JSON.stringify(JSON.parse(out.stdout).guidance,null,2))<400,'a pointer, not the text');
+  }
+ }finally{fs.rmSync(base,{recursive:true,force:true});}
+});
+
+test('every section is in the packaged reference whole and within the limit, so none is silently dropped',()=>{
+ const impl=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
+ for(const s of SECTIONS){
+  const text=sectionText(impl,s.heading);
+  assert(text,`${s.heading} exists`);
+  assert(Buffer.byteLength(text)<=GUIDANCE_MAX_BYTES,`${s.heading}: ${Buffer.byteLength(text)} B`);
+  assert.equal(guidanceOf(s)?.text,text);
+ }
+});
+
+test('the sections of paths: tests before boundaries, stored-data shapes, and documents give only the common ones',()=>{
+ const ids=paths=>sectionsFor(paths).map(s=>s.id);
+ const P=['precheck'],I=['implementation'];
+ const code=[...P,...I],test_=[...P,'test',...I],ui=[...P,'boundary',...I],stored=[...P,'storage','boundary',...I];
+ // [paths, sections, why]
+ const cases=[
+  [['web/A.test.tsx'],test_,'a test of a screen is a test'],
+  [['tests/api/users.ts'],test_],[['app/test_models.py'],test_],[['app/conftest.py'],test_],
+  [['cypress/e2e/login.cy.ts'],test_],[['src/a.cy.js'],test_],
+  [['src/__snapshots__/A.test.tsx.snap'],test_,'snapshots'],[['src/__mocks__/fs.ts'],test_],[['pkg/testdata/in.json'],test_],
+  [['src/test/java/com/x/UserServiceTest.java'],test_],[['src/main/java/com/x/UserServiceTest.java'],test_,'JUnit name'],
+  [['App.Tests/UserTests.cs'],test_,'xUnit name'],[['spec/models/user_spec.rb'],test_],[['lib/user_spec.rb'],test_],
+  [['src/Latest.java'],code,'not a test name'],[['src/contest/a.ts'],code],[['src/attest.go'],code],
+  [['src/locale/messages.cy.xlf'],code,'the Welsh translation is not a test'],[['src/i18n/messages.cy.json'],code],
+  [['locales/en.json'],code],[['src/locale/messages.xlf'],code],[['po/ja.po'],code],
+  [['db/migrations/0002_rename.sql'],stored],[['app/migrations/0001_initial.py'],stored,'Django'],
+  [['db/migrate/20240101000000_create_users.rb'],stored,'Rails'],[['db/schema.rb'],stored],
+  [['prisma/schema.prisma'],stored],[['prisma/schema/user.prisma'],stored],[['prisma/migrations/20240101_init/migration.sql'],stored,'Prisma'],
+  [['src/main/resources/db/migration/V2__add_col.sql'],stored,'Flyway'],[['src/main/java/db/migration/V3__Backfill.java'],stored],
+  [['src/main/resources/db/changelog/db.changelog-master.yaml'],stored,'Liquibase'],[['src/main/resources/liquibase/changes.xml'],stored],
+  [['config/db.changelog-1.0.xml'],stored],
+  [['alembic/versions/ab12_add_col.py'],stored,'Alembic: a migration is also a persistence boundary'],
+  [['Migrations/20240101_Init.cs'],stored,'EF Core'],[['src/migration/1700000000000-Init.ts'],stored,'TypeORM'],
+  [['src/persistence/users.ts'],stored],[['src/storage/blob.ts'],stored],
+  [['app/models.py'],stored,'Django models'],[['app/models/user.rb'],stored,'Rails models'],[['src/entities/user.ts'],stored],
+  [['src/main/java/com/x/entity/User.java'],stored],[['src/user.entity.ts'],stored,'TypeORM entity'],[['src/main/java/com/x/UserEntity.java'],stored],
+  [['src/main/resources/User.hbm.xml'],stored],[['ent/schema/user.go'],stored],
+  [['src/user_serializer.rb'],stored],[['api/serializers.py'],stored],[['src/serializers/user.ts'],stored],
+  [['src/main/java/com/x/UserSerializer.java'],stored,'CamelCase serializer'],[['src/userSerializer.ts'],stored],[['src/serialization/x.ts'],stored],
+  [['src/deserialize-args.mjs','lib/serialize-error.ts'],code,'not a serializer'],[['src/JsonSerializerOptions.cs'],code],[['src/Identity.cs'],code],
+  [['schema.graphql'],ui,'an API contract, not stored data'],[['src/graphql/user.gql'],ui],[['api/openapi.yaml'],ui],
+  [['specs/openapi.yaml'],ui,'specification documents are not tests'],[['spec/openapi.yaml'],ui,'an API contract under spec/ is not a test'],
+  [['swagger.json'],ui],[['proto/user.proto'],ui],[['src/schemas/input.ts'],ui],
+  [['web/A.tsx'],ui],[['src/routes/users.ts'],ui],
+  [['web/A.tsx','web/A.test.tsx'],[...P,'test','boundary',...I]],
+  [['requirements.txt'],code,'a dependency manifest is not a document'],[['requirements-dev.txt'],code],[['CMakeLists.txt'],code],
+  [['package.json'],code],[['pnpm-lock.yaml'],code],[['pyproject.toml'],code],[['go.mod'],code],[['Gemfile'],code],
+  [['Cargo.toml'],code],[['pom.xml'],code],[['build.gradle.kts'],code],[['docs/package.json'],code,'the docs site manifest'],
+  [['src/docs/generator.ts'],code,'code under a docs directory'],[['docs/conf.py'],code],
+  [['docs/db/tables.md','README.md'],I,'documents only: no common check'],[['LICENSE.txt'],I],[['docs/img/flow.png'],I],[['doc/api.rst'],I],
+  [['docs/swagger.yaml'],ui,'swaggo writes the API contract under docs/'],[['docs/openapi.json'],ui],[['app/views/docs/index.html.erb'],ui],[['src/components/docs/Sidebar.css'],ui],
+  [['requirements/base.txt'],code,'requirements directory'],[['requirements/production.in'],code],
+  [['src/main/java/com/x/MyResourceSpec.java'],code,'a Kubernetes spec class'],[['src/PodSpec.kt'],code],[['src/DeploymentSpec.cs'],code],
+  [['test/UserSpec.groovy'],test_],[['src/UserSpec.scala'],test_],[['api/api_spec.yaml'],ui,'not an RSpec file'],[['config/api_spec.yaml'],code],
+  [['test/fixtures/schema.graphql'],test_,'a fixture, not the contract'],[['src/test/proto/x.proto'],test_],[['tests/fixtures/openapi.json'],test_],
+  [['pkg/testdata/golden.txt'],test_,'Go golden file'],[['test/fixtures/expected.md'],test_],[['app/fixtures/initial.json'],code,'Django seed data outside tests'],
+  [['docs/_layouts/default.html'],I,'a docs site page at the top'],[['docs/assets/css/style.scss'],I],[['docs/index.html'],I],
+  [['src/views/page.hbs'],ui],[['docs/requirements/login.txt'],I,'a requirements document'],[['docs/constraints/limits.txt'],I],
+  [['cypress/fixtures/schema.graphql'],test_],[['cypress/fixtures/expected.md'],test_],[['e2e/fixtures/out.md'],test_],
+  [['src/test/resources/expected.txt'],test_,'Maven test resources'],[['tests/data/expected.txt'],test_],
+  [['backend/requirements/base.txt'],code,'monorepo requirements'],[['docs/requirements.txt'],code,'the docs build manifest'],
+  [['src/main/resources/spec/openapi.yaml'],ui,'resources above spec/ is not test data'],[['docs/spec/data/retention.md'],I],[['data/test/README.md'],I],
+  [['config/database.yml.erb'],code,'a config template is not UI'],[['generators/app/templates/package.json.ejs'],code],
+  [['src/templates/page.hbs'],ui,'a page template'],[['src/Page.astro'],ui],[['lib/mail/welcome.html.erb'],ui],
+  [['e2e/schema.graphql'],test_,'an API contract under a test directory'],[['src/__mocks__/api.proto'],test_],
+  [['packages/site/docs/index.html'],ui,'a docs/ not at the top'],
+  [['test/fixtures/docs/guide.md'],test_,'docs/ inside test data'],[['__tests__/__fixtures__/docs/config.json'],test_],[['specs/requirements/login.txt'],I],
+  [['test/fixtures/docs/spec/data/expected.md'],test_],[['test/fixtures/docs/spec/sample.json'],test_],[['src/__snapshots__/openapi.json'],test_,'an API contract in snapshots'],[['packages/docs/test/fixtures/a.md'],I],
+  [['src/a.mjs'],code],
+  [[],code,'unknown paths: the common check too'],
+ ];
+ for(const [paths,want,why] of cases)assert.deepEqual(ids(paths),want,`${paths.join(', ')}${why?` (${why})`:''}`);
+});
+
+test('all matching sections are given once each: later writes add only the new ones, and nothing for repeated kinds',t=>{
+ const opts=state(t);
+ const write=file=>editContext({session_id:'k',cwd:'/w',tool_name:'Write',tool_input:{file_path:`/w/${file}`}},opts);
+ assert.deepEqual(write('src/a.mjs').sections,['precheck','implementation']);
+ const ui=write('web/A.tsx');
+ assert.deepEqual(ui.sections,['boundary']);
+ assert(!ctx(ui.output).additionalContext.includes('変更の前に1回'),'the common section only once');
+ assert.deepEqual(write('web/A.test.tsx').sections,['test']);
+ assert.deepEqual(write('db/migrations/1.sql').sections,['storage']);
+ for(const f of ['src/b.mjs','web/B.tsx','tests/b.mjs','db/migrations/2.sql','docs/x.md'])assert.equal(write(f).output,'',f);
+});
+
+test('documents first: the common check comes with the first change of code, once',t=>{
+ const opts=state(t);
+ const write=file=>editContext({session_id:'f',cwd:'/w',tool_name:'Write',tool_input:{file_path:`/w/${file}`}},opts);
+ assert.deepEqual(write('docs/a.md').sections,['implementation']);
+ assert.deepEqual(write('src/a.mjs').sections,['precheck']);
 });

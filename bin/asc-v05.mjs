@@ -10,7 +10,7 @@ import {runSecretGuardHook} from '../src/secret-guard.mjs';
 import {checkSpecs} from '../src/spec-check.mjs';
 import {startWorktree,verifyWorktree} from '../src/worktree-execution.mjs';
 import {projectAssets,uninstallProjectAssets} from '../src/project-assets.mjs';
-// project-assets flags: each once; --adopt-read-trigger takes one value and requires --apply.
+// project-assets flags: each once; --adopt-read-trigger takes one value, requires --apply and excludes --no-read-trigger.
 // merge-check flags: value flags once except the repeatable ones; --after-merge has no value.
 function mergeCheckArgs(rest){
  const once={'--head':'head','--base':'base','--reviewed':'reviewed','--grant-at':'grantAt'},options={requireChecks:[],scopes:[],afterMerge:false};
@@ -45,10 +45,10 @@ function projectAssetsArgs(rest){
  const flags=[];let adopt=null;
  for(let i=0;i<rest.length;i++){
   if(rest[i]==='--adopt-read-trigger'){if(adopt!==null||i+1>=rest.length)return null;adopt=rest[++i];continue;}
-  if(!['--apply','--register-skill','--register-claude-skill'].includes(rest[i])||flags.includes(rest[i]))return null;
+  if(!['--apply','--register-skill','--register-claude-skill','--no-read-trigger','--no-edit-hook'].includes(rest[i])||flags.includes(rest[i]))return null;
   flags.push(rest[i]);
  }
- if(adopt!==null&&!flags.includes('--apply'))return null;
+ if(adopt!==null&&(!flags.includes('--apply')||flags.includes('--no-read-trigger')))return null;
  return Object.assign(flags,{adopt});
 }
 import {restartGoal} from '../src/goal-restart.mjs';
@@ -87,12 +87,12 @@ try {
     'merge-check':'merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --reviewed <完全HEAD> [--require-check <name>]... [--grant-at <ISO 8601> (--revocation-repo <owner/repo> | --revocation-owner <owner>)...] | merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --after-merge\nmerge直前・直後に機械で観測できる確認をまとめて読取り専用で行います（gh api のGETとGraphQLのqueryだけ。merge・update-branch・CIの再実行はしません）。直前：PRがopenでDraftでない、HEADが--headと一致、baseが--baseと一致、mergeStateStatus（BEHINDなら次の手順を示す）、PRのHEADが--reviewed（独立レビューと是正の対象HEAD）かその上のbaseのclean mergeの連鎖、baseのrulesets・branch保護の必須checkが--headで全成功（cancelledは再実行のコマンドを示す）、strictなbaseではHEADがbaseを含むこと、未解決threadが0（ページングとtotalCountを照合）、--grant-atを付けたときは記録された範囲で取消しの定型行asc-merge-grant-revokedの検索と対象PRの直接読取り（行頭・code block外、付与より後の時刻）、closing keywordと関連付けの一覧（判定しない）。直後（--after-merge）：MERGED、merge commit、HEAD、baseがmerge commitを含むこと、merge commitとHEADのtreeの一致（不一致は報告のみ）。1項目でも成功でなければexit 2、読めない・未完了・必須checkが未設定も失敗です（info・not-applicableの項目は失敗に含めません）。出力はmergeの許可ではなく、会話の許可と範囲の照合はAgentが行います。',
     'post-merge-check':'post-merge-check <repository-directory> --head <merge済みPRの完全HEAD> --merge-commit <完全SHA> --base <マージ先branch> --worktree <整理するworktree>... [--remote <name>] [--allow-ignored <worktree内の相対path>]...\nmerge後（merge-check --after-mergeの後）に、指定したworktreeとそのlocal branchを整理してよいか、マージ先のlocal branchをfast-forwardしてよいかを、local Gitだけで読取り専用に判定します（fetch・削除・refの更新はしません）。worktree：登録済みでmainでない・lockされていない・他のworktreeを含まない、HEADがmerge済みPRのHEADかその祖先、merge前のマージ先に既にあったHEADでない（別の作業のworktreeの疑い）、未commit・未追跡・依存（node_modules等）以外のignored・入れ子のrepo（依存の下も探す）・submodule・進行中のmerge等が無い。merge commitの第2親が--headであること（親が1つならinfo）。branch：PRのHEADに含まれ、git branch -dが通る（upstream、無ければ実行先のmain worktreeの同期後のHEADにmerge済み）。マージ先：local branchが<remote>/<base>の祖先で、checkoutしているworktreeがclean。1項目でも成功でなければexit 2。成功した対象についてだけ、実行すべきコマンド（比較付きupdate-ref、または確かめたSHAへのmerge --ff-only --no-overwrite-ignore・worktree remove・branch -d）を順に出力します。出力は削除の許可ではありません。--remote省略時はorigin。',
     'resume-context':'resume-context [<directory>] | resume-context --hook\ncompaction後・新しいContextの開始時に、repositoryのworktree・branch・HEAD・未commit件数を短い文で表示します（読取りのみ・ネットワークなし）。--hookはHostのSessionStart hookの入力JSONのcwdを使い、入力の読取りを含めて全体を約10秒で打ち切り、読取りに失敗しても終了コード0で一文を返します。',
-    'edit-context':'edit-context --hook\n任意のClaude CodeのPreToolUse hook（matcher Edit|Write|MultiEdit|Bash）用です。sessionで最初の、Edit・Write・MultiEditでの編集、BashでのASCの`start`（pathは--pathから）、Bashのcommandで静的に分かる書込み（リダイレクト・tee・sed -i等。埋込みのpython・node等は書込みの徴候がある場合だけ）の直前に、そのpathに当てはまるASCの案内の節（skills/asc/references/implementation.mdの1節の全文）をadditionalContextで返します。pathが静的に分からなければ既定の節（実装と検証の実行）です。同じsessionで同じ節は1回だけです。pathは作業directoryに対して字句的に正規化し、作業directoryの外（一時file等）とASC・Hostのfile（どの階層の.agent-skill-chain/・.claude/・.agents/・.codex/・.git/も）には返しません。toolを止めず、失敗しても出力なしで終了コード0です。OSの一時directoryの利用者ごとのdirectoryに、sessionと節ごとの目印fileを置きます。Codexには対応しません。',
+    'edit-context':'edit-context --hook\nClaude CodeのPreToolUse hook（matcher Edit|Write|MultiEdit|NotebookEdit|Bash。project-assetsが--register-claude-skillの利用先の.claude/settings.jsonへ既定で登録）用です。sessionで最初の、Edit・Write・MultiEditでの編集、BashでのASCの`start`（pathは--pathから）、Bashのcommandで静的に分かる書込み（リダイレクト・tee・sed -i等。埋込みのpython・node等は書込みの徴候がある場合だけ）の直前に、そのpathに当てはまるASCの案内の節（skills/asc/references/implementation.mdの節の全文。実装と検証の実行（文書だけでなければ変更前の確認も）に、テスト・保存済みデータの形・UI/API/永続化の境界のpathではその節を足す）をadditionalContextで返します。pathが静的に分からなければ共通と既定の節です。同じsessionで同じ節は1回だけです（subagentはそれぞれ1回）。Bashの`start`以外で最初に示すときは、ASCの手順の所在を1行添えます。pathは作業directoryに対して字句的に正規化し、作業directoryの外（一時file等）とASC・Hostのfile（どの階層の.agent-skill-chain/・.claude/・.agents/・.codex/・.git/も）には返しません。toolを止めず、失敗しても出力なしで終了コード0です。OSの一時directoryの利用者ごとのdirectoryに、sessionと節ごとの目印fileを置きます。Codexには対応しません。',
     'notify':'notify --hook\n任意のClaude CodeのNotification・Stop hook用です。確認待ち（permission_prompt）・入力待ち（idle_prompt等）・応答の終了（Stop）を、OSの通知（macOSはosascript、Linuxはnotify-send。無ければ何もしない）で知らせます。環境変数ASC_NOTIFY_SLACK_WEBHOOKにhttps://hooks.slack.com/のURLがあればSlackにも送ります。通知文はproject名と場面だけで、入力・会話・応答の本文は送りません。sessionを止めず、失敗しても出力なしで終了コード0です。Codexには対応しません。',
     'secret-guard':'secret-guard --hook\n任意のClaude CodeのUserPromptSubmit hook用です。利用者の入力に秘密らしい文字列（秘密鍵、AWS・GitHub・Slack等のtoken、URL内の認証情報、password=等の代入）があれば、{"decision":"block"}で送信前に止め、種類だけを示します（値は出しません）。検知はlocalの正規表現だけで、外へ送りません。検知以外（入力の誤り・失敗を含む）は出力なしで終了コード0です。Codexには対応しません。',
     'spec-check':'spec-check <specs-directory> [--table <guide.md>]\n任意の検査です。品質保証範囲から参照するIDが置き場の表の正本に実在するかと、同じIDの行に同じ値が複数の文書で書かれていないかを読取り専用で調べます（仕様書は書き換えません）。表は既定で<specs-directory>/00_利用案内.md、文書は<specs-directory>/details/。検出があればexit 2。',
     uninstall:'uninstall <project-directory> [--apply]\n既定は撤去候補の表示のみ。--applyで正常な記録と配布時hashから所有を確認できた未編集資産・Host入口・管理記録を撤去します。競合があれば全体を停止し、利用者のfile・directory・設定・npm prefixは保持します。',
-    'project-assets':'project-assets <project-directory> [--register-skill] [--register-claude-skill] [--apply [--adopt-read-trigger <id>@<beforeSha256|absent>:<blockSha256>]]\n既定は差分表示のみ。登録オプションはHost選択を保存します。以後の通常更新でも登録Hostの入口を追加・更新し、未編集の廃止入口だけを削除します。--applyで適用し、編集・削除済み入口や未登録の同名fileとの競合は全体を停止します。Claude Codeを登録した利用先では、ASCを読む契機（CLAUDE.mdの末尾への区切り付きの文例）を readTrigger として差分付きで提案します。適用は、表示されたid・beforeSha256・blockSha256を --adopt-read-trigger に指定した場合だけです（defaultは推奨の名前で、それだけでは適用しません）。表示の後にCLAUDE.mdや追記する文が変わっていれば全体を停止します。既存のbyteは変更・並べ替えしません。'
+    'project-assets':'project-assets <project-directory> [--register-skill] [--register-claude-skill] [--no-read-trigger] [--no-edit-hook] [--apply [--adopt-read-trigger <id>@<beforeSha256|absent>:<blockSha256>]]\n既定は差分表示のみ。登録オプションはHost選択を保存します。以後の通常更新でも登録Hostの入口を追加・更新し、未編集の廃止入口だけを削除します。--applyで適用し、編集・削除済み入口や未登録の同名fileとの競合は全体を停止します。Claude Codeを登録した利用先では、差分表示が readTrigger（CLAUDE.mdの末尾へ区切り付きのASCを読む契機の文例を追記）と editHook（.claude/settings.jsonへ変更の直前にASCの案内を示すPreToolUse hookを1項目追加）を差分付きで示し、--applyはまだ採用も辞退もしていないものを適用します（onApplyが適用するもの）。--no-read-trigger・--no-edit-hookで辞退し、採用・辞退は配布記録に残り再提案しません。既存のbyteは変更・並べ替えしません（settings.jsonは2 spaceのJSONの形のときだけ。それ以外は文例を示し手での採用に任せます）。--adopt-read-trigger は表示されたid・beforeSha256・blockSha256に束縛して採用します。'
   };
   if(Object.hasOwn(nativeHelp,command)&&args.length===1&&['--help','-h'].includes(args[0])){
     console.log(`使い方: asc-v05 ${nativeHelp[command]}\n詳細: ${fileURLToPath(new URL('../v05/USAGE.md',import.meta.url))}`);
@@ -148,7 +148,7 @@ try {
   --version                                配布版を表示
 
 導入・更新・撤去:
-  project-assets <project-directory> [--register-skill] [--register-claude-skill] [--apply [--adopt-read-trigger <id>@<sha|absent>:<blockSha>]]       配布資産・登録Host入口の差分表示／未編集資産だけ同期／承認したCLAUDE.mdの文例の追記
+  project-assets <project-directory> [--register-skill] [--register-claude-skill] [--no-read-trigger] [--no-edit-hook] [--apply [--adopt-read-trigger <id>@<sha|absent>:<blockSha>]]       配布資産・登録Host入口の差分表示／未編集資産だけ同期／Claude Codeでは読む契機とedit-context hookも既定で追加（辞退可）
 
   uninstall <project-directory> [--apply]  撤去候補の表示／所有を確認できる未編集資産だけ撤去
 
@@ -200,7 +200,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     const result=await probeNativeSandbox(args[0]);console.log(JSON.stringify(result,null,2));if(!result.passed)process.exitCode=2;
   } else if(command==='project-assets'&&args.length>=1&&projectAssetsArgs(args.slice(1))){
     const flags=projectAssetsArgs(args.slice(1));
-    const result=projectAssets(args[0],{apply:flags.includes('--apply'),registerSkill:flags.includes('--register-skill'),registerClaudeSkill:flags.includes('--register-claude-skill'),adoptReadTrigger:flags.adopt});console.log(JSON.stringify(result,null,2));if(result.conflicts.length)process.exitCode=2;
+    const result=projectAssets(args[0],{apply:flags.includes('--apply'),registerSkill:flags.includes('--register-skill'),registerClaudeSkill:flags.includes('--register-claude-skill'),adoptReadTrigger:flags.adopt,noReadTrigger:flags.includes('--no-read-trigger'),noEditHook:flags.includes('--no-edit-hook')});console.log(JSON.stringify(result,null,2));if(result.conflicts.length)process.exitCode=2;
   } else if(command==='uninstall'&&(args.length===1||(args.length===2&&args[1]==='--apply'))){
     const result=uninstallProjectAssets(args[0],{apply:args.includes('--apply')});console.log(JSON.stringify(result,null,2));if(result.conflicts.length)process.exitCode=2;
   } else if(command==='--version'&&args.length===0){
