@@ -86,6 +86,14 @@ test('(c) static writes in Bash: redirections, tee, sed -i, cp/mv/touch, sh -c, 
  assert.equal(sectionFor([]).id,'implementation');
 });
 
+test('(c) review fixes: python open() with a nested first argument, comparison followed by a write, expansion-only sh -c, perl -lpi',()=>{
+ for(const c of ["python3 -c \"open(os.path.join(d,'a.txt'),'w').write(x)\"","python3 -c \"open(f'docs/{n}.md','w').write(x)\"","python3 -c \"open(p + '.bak', 'w')\"","python3 -c \"open(Path(x), 'w')\"",
+  'bash -c "$CMD"','perl -lpi -e "s/a/b/" f.txt','(( n > 0 )) && echo x > out.txt','[[ -f a ]] && echo x > out.txt','[ "$a" > "$b" ]'])
+  assert.equal(bash(c).trigger,'write',c);
+ assert.deepEqual(bash('(( n > 0 )) && echo x > out.txt').paths,['out.txt']);
+ for(const c of ['bash -c "echo $HOME"','bash -lc "cd $REPO && npm test"','sh -c "ls $DIR"'])assert.equal(bash(c).trigger,null,c);
+});
+
 test('(c) negatives: read-only Bash, interpreters without a write sign, here-document data, temp and device targets give nothing',()=>{
  for(const c of ['cat package.json; ls','grep -r "a > b" .','echo "a > b"',"echo 'x' # > comment.txt",'node bin/count.mjs --help 2>/dev/null','cmd 2>&1 | head -20','cmd >&2','ls >(cat)',
   'git status && git diff && git log --oneline -3','sed -n 1,10p f','sed s/a/b/ f','perl -ne "print if />/" f','python3 script.py','node bin/count.mjs --version',

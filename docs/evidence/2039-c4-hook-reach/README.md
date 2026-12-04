@@ -30,11 +30,11 @@ C2（読む契機の文）はここでは実装しない。製品のC2は#2028�
 
 ### 試験
 
-`test/test_edit_context.mjs`（9件）：(a)の正例・同じ節は1回・別の節・別のsession・ASC・Hostのfile・作業directoryの外・session無し、字句的な正規化（`src/../.agent-skill-chain/…`・`./web/../web/A.tsx`・`cd`の後の相対path）、(b)の正例（`--path`・`--path=`・`--path`無し・`npx`）と負例、(c)の正例16件と既定の節6件、(c)の負例31件（読取りだけのBash、書込みの徴候の無い埋込みのpython・node（文字列の`replace`・`get`を含む）、perlの`-I`・`-M`、`((…))`・`[[…]]`の比較、here-documentの中の`>`・`tee`の文字、一時directory・device・fdへの出力）、並行の8起動で1回だけ、`pathToFileURL`、目印のdirectoryがlinkなら拒否、CLIとlauncher（同じprocess、版の不一致でも出力なし・終了コード0）。採点器の試験は[config/score/reach.test.mjs](config/score/reach.test.mjs)（3件）。
+`test/test_edit_context.mjs`（10件。10件目は再レビューの直しの試験）：(a)の正例・同じ節は1回・別の節・別のsession・ASC・Hostのfile・作業directoryの外・session無し、字句的な正規化（`src/../.agent-skill-chain/…`・`./web/../web/A.tsx`・`cd`の後の相対path）、(b)の正例（`--path`・`--path=`・`--path`無し・`npx`）と負例、(c)の正例16件と既定の節6件、(c)の負例31件（読取りだけのBash、書込みの徴候の無い埋込みのpython・node（文字列の`replace`・`get`を含む）、perlの`-I`・`-M`、`((…))`・`[[…]]`の比較、here-documentの中の`>`・`tee`の文字、一時directory・device・fdへの出力）、並行の8起動で1回だけ、`pathToFileURL`、目印のdirectoryがlinkなら拒否、CLIとlauncher（同じprocess、版の不一致でも出力なし・終了コード0）。採点器の試験は[config/score/reach.test.mjs](config/score/reach.test.mjs)（3件）。
 
 ### hookの遅延
 
-[latency.mjs](latency.mjs)：導入先と同じ形（`.agent-skill-chain/bin/asc.mjs`とその`runtime.json`）で、hookの入力1件ごとにNodeを新しく起動し、起動から終了までの時間を測る。結果は3つある。
+[latency.mjs](latency.mjs)：導入先と同じ形（`.agent-skill-chain/bin/asc.mjs`とその`runtime.json`）で、hookの入力1件ごとにNodeを新しく起動し、起動から終了までの時間を測る。結果は3つあり、4つ目（出荷するcodeのHEADでの再計測）は下の「合格線5」の項に書く。
 
 1. [results/latency-2026-12-03-loaded.json](config/results/latency-2026-12-03-loaded.json)：最初の計測。固定の前の2026-12-03 13:03 JSTに測り、固定の時点の`results/latency.json`はこの値だった。**p95 600.4 msで合格線5を満たさなかった。**
 2. [results/latency.json](config/results/latency.json)：判定に使う計測。固定の後、有償の試行の前の2026-12-04 07:57 JSTに測った。候補（tarballの元の`b78af4640`）と同じcode（`src/`・`bin/`は`b78af4640`から計測の時のHEAD `9f91d58cb`まで変更なし）。
@@ -60,7 +60,7 @@ C2（読む契機の文）はここでは実装しない。製品のC2は#2028�
   - 1（load average約556、記録では555.8〜556.2）：全体p50 390.1 ms・p95 600.4 ms、空のNodeの起動p50 281.1 ms・p95 410.6 ms。
   - 3（load average 33.9〜38.1、8 CPU）：全体p50 122.5 ms・p95 229.4 ms、空のNodeの起動p50 116.9 ms・p95 130.6 ms、同じprocessの`editContext`はp50 0.7 ms・p95 1.2 ms。
 - 3を負荷の低い時に測った値は無い。直しはBashのcommandの字句解析の分岐だけで、同じprocessの処理は1 ms前後なので、2との差は起動の時間（負荷）によると推定する。測っていないので、出荷するcodeの合格線5は確かめていない。
-- 4（出荷するcode、HEAD `6aee89107`、2026-12-04 09:39 JST、[results/latency-shipped-head-6aee891.json](config/results/latency-shipped-head-6aee891.json)、300起動）：load average 144.2→89.7（8 CPU、1分平均）。全体p50 191.2 ms・p95 434.4 ms、空のNodeの起動p50 95.1 ms・p95 124.2 ms、同じprocessの`editContext`はp50 1.0 ms・p95 2.6 ms。**合格線5（p95 100 ms以下）の判定には使えない**（負荷が高く、空のNodeの起動だけでp95が線を超える。上の3と同じ理由）。この計測は測定時点で負荷が下がるのを待たずに行った。判定に使う計測（2）を出荷するcodeの計測に置き換えるかどうかは、ownerの確認事項として別に決めている。
+- 4（出荷するcode、HEAD `6aee89107`、2026-12-04 09:39 JSTに開始（`measuredAt`は終了時の09:40 JST）、Node 20.12.2（1〜3はNode 24.11.0で、Nodeの版が違うことも比較を濁す）、[results/latency-shipped-head-6aee891.json](config/results/latency-shipped-head-6aee891.json)、300起動）：load average 144.2→89.7（8 CPU、1分平均）。全体p50 191.2 ms・p95 434.4 ms、空のNodeの起動p50 95.1 ms・p95 124.2 ms、同じprocessの`editContext`はp50 1.0 ms・p95 2.6 ms。**合格線5（p95 100 ms以下）の判定には使えない**（負荷が高く、空のNodeの起動だけでp95が線を超える。上の3と同じ理由）。この計測は測定時点で負荷が下がるのを待たずに行った。判定に使う計測（2）を出荷するcodeの計測に置き換えるかどうかは、ownerの確認事項として別に決めている。
 
 ### #2028の試行の記録での再生（測定ではない）
 
@@ -201,7 +201,7 @@ ownerが2026-12-04に会話で承認した（進行役の記録：[#2039のcomme
 | --- | --- |
 | pythonの文字列の`.replace(` | `Path(…)`の`rename`・`replace`だけを数える |
 | `d.get('k', 'a')`の`'a'`を書込みのmodeと読んだ | modeは`open(`・`.open(`の引数としてだけ読む |
-| pythonの`open(`の正規表現が引用符をまたいでpathを読んだ | 引用符の中だけを読む |
+| pythonの`open(`の正規表現が引用符をまたいでpathを読んだ | 第1引数の引用符の中か、括弧1段までの式だけを読む（再レビューで、`open(os.path.join(…),'w')`等の取りこぼしの退行を直した。さらに入れ子の括弧は既定の節にも当たらないことがある） |
 | perlの`-Ilib`・`-Mstrict`の`i` | switchの塊を1文字ずつ読み、引数を取るswitchで止める |
 | `((…))`・`[[…]]`の中の`<`・`>` | 1語として扱い、リダイレクトと読まない |
 
