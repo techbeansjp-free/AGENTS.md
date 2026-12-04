@@ -5,7 +5,7 @@
 
 [#2039](https://github.com/techbeansjp-free/AGENTS.md/issues/2039)（親[#2028](https://github.com/techbeansjp-free/AGENTS.md/issues/2028)、採否の協議の[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/2028#issuecomment-7366316779)）の記録。
 
-**状態：測定済み（2026-12-04）。固定した規則による判定は「採用（合格線をすべて満たした）」。品質の効果は未測定（Aの結果が9/9の天井）。** 結果は下の「有償の測定の結果（完了の基準4）」。
+**状態：測定済み（2026-12-04）。固定した規則による判定は「採用（合格線をすべて満たした）」。品質の効果は未測定（Aの結果が9/9の天井）。合格線5（遅延）は、最初の計測（不合格、負荷の下）を結果を見た後に置き換えた値による（ownerの確認を求める）。合格線3・6は有償の測定では発火の機会が無く、試されていない。** 結果は下の「有償の測定の結果（完了の基準4）」、独立レビューと直しは「独立レビュー」。
 
 ## 実装（完了の基準1）
 
@@ -30,11 +30,17 @@ C2（読む契機の文）はここでは実装しない。製品のC2は#2028�
 
 ### 試験
 
-`test/test_edit_context.mjs`（9件）：(a)の正例・同じ節は1回・別の節・別のsession・ASC・Hostのfile・作業directoryの外・session無し、字句的な正規化（`src/../.agent-skill-chain/…`・`./web/../web/A.tsx`・`cd`の後の相対path）、(b)の正例（`--path`・`--path=`・`--path`無し・`npx`）と負例、(c)の正例14件と既定の節5件、(c)の負例25件（読取りだけのBash、書込みの徴候の無い埋込みのpython・node、here-documentの中の`>`・`tee`の文字、一時directory・device・fdへの出力）、並行の8起動で1回だけ、`pathToFileURL`、目印のdirectoryがlinkなら拒否、CLIとlauncher（同じprocess、版の不一致でも出力なし・終了コード0）。採点器の試験は[config/score/reach.test.mjs](config/score/reach.test.mjs)（3件）。
+`test/test_edit_context.mjs`（9件）：(a)の正例・同じ節は1回・別の節・別のsession・ASC・Hostのfile・作業directoryの外・session無し、字句的な正規化（`src/../.agent-skill-chain/…`・`./web/../web/A.tsx`・`cd`の後の相対path）、(b)の正例（`--path`・`--path=`・`--path`無し・`npx`）と負例、(c)の正例16件と既定の節6件、(c)の負例31件（読取りだけのBash、書込みの徴候の無い埋込みのpython・node（文字列の`replace`・`get`を含む）、perlの`-I`・`-M`、`((…))`・`[[…]]`の比較、here-documentの中の`>`・`tee`の文字、一時directory・device・fdへの出力）、並行の8起動で1回だけ、`pathToFileURL`、目印のdirectoryがlinkなら拒否、CLIとlauncher（同じprocess、版の不一致でも出力なし・終了コード0）。採点器の試験は[config/score/reach.test.mjs](config/score/reach.test.mjs)（3件）。
 
 ### hookの遅延
 
-[latency.mjs](latency.mjs)：導入先と同じ形（`.agent-skill-chain/bin/asc.mjs`とその`runtime.json`）で、hookの入力1件ごとにNodeを新しく起動し、起動から終了までの時間を測る。結果は[results/latency.json](config/results/latency.json)（判定に使う）。最初の計測は負荷の下の値で、[results/latency-2026-12-03-loaded.json](config/results/latency-2026-12-03-loaded.json)に残す（判定に使わない）。
+[latency.mjs](latency.mjs)：導入先と同じ形（`.agent-skill-chain/bin/asc.mjs`とその`runtime.json`）で、hookの入力1件ごとにNodeを新しく起動し、起動から終了までの時間を測る。結果は3つある。
+
+1. [results/latency-2026-12-03-loaded.json](config/results/latency-2026-12-03-loaded.json)：最初の計測。固定の前の2026-12-03 13:03 JSTに測り、固定の時点の`results/latency.json`はこの値だった。**p95 600.4 msで合格線5を満たさなかった。**
+2. [results/latency.json](config/results/latency.json)：判定に使う計測。固定の後、有償の試行の前の2026-12-04 07:57 JSTに測った。候補（tarballの元の`b78af4640`）と同じcode（`src/`・`bin/`は`b78af4640`から計測の時のHEAD `9f91d58cb`まで変更なし）。
+3. [results/latency-shipped.json](config/results/latency-shipped.json)：独立レビューの後の直し（下の「独立レビュー」）を含むcode（`f69e583a6`、記録の`code`に測ったfileのsha256がある）。
+
+**1を2で置き換えた経緯。** 固定した規則（`decision-criteria.md`の合格線5）は「`results/latency.json`、200回以上」とだけ定め、測り直してよい条件（負荷等）を決めていなかった。1を判定に使わないと決めたのは、1の値を見た後である。理由は、1の時に機械が他の作業で飽和しており（load average約556）、空のNodeの起動だけでp95 410.6 msかかって、hookの遅延と区別できなかったこと。この置き換えは、進行役を通してownerの確認を求める（PRの記録）。次の測定では、測り直しの条件（例：load averageがCPUの数以下）を測る前に規則へ入れる。
 
 判定に使う結果（2026-12-04 07:57 JST、Node 24.11.0、macOS、8 CPU、300起動＝5種×60を交互に。load average 計測前3.3・後4.0）：
 
@@ -50,7 +56,10 @@ C2（読む契機の文）はここでは実装しない。製品のC2は#2028�
 | 比較：同じprocessの`editContext`だけ（300） | 0.3 | 0.6 | 4.4 | |
 
 - **合格線5（p95 100 ms以下、200回以上）：合格**（p95 91.8 ms、300回）。線との余裕は約8 msで、多くは空のNodeの起動（p95 62.4 ms）とlauncherの`import`（差のp50で約+25 ms）による。hook自身の処理（入力のJSONを読んだ後）はp50 0.3 ms・p95 0.6 ms。
-- 機械の負荷で値は大きく変わる（最初の計測：load average 556〜557の下で全体p50 390.1 ms・p95 600.4 ms、空のNodeの起動p50 281.1 ms・p95 410.6 ms）。
+- 機械の負荷で値は大きく変わる。
+  - 1（load average約556、記録では555.8〜556.2）：全体p50 390.1 ms・p95 600.4 ms、空のNodeの起動p50 281.1 ms・p95 410.6 ms。
+  - 3（load average 33.9〜38.1、8 CPU）：全体p50 122.5 ms・p95 229.4 ms、空のNodeの起動p50 116.9 ms・p95 130.6 ms、同じprocessの`editContext`はp50 0.7 ms・p95 1.2 ms。
+- 3を負荷の低い時に測った値は無い。直しはBashのcommandの字句解析の分岐だけで、同じprocessの処理は1 ms前後なので、2との差は起動の時間（負荷）によると推定する。測っていないので、出荷するcodeの合格線5は確かめていない。
 
 ### #2028の試行の記録での再生（測定ではない）
 
@@ -120,11 +129,13 @@ ownerが2026-12-04に会話で承認した（進行役の記録：[#2039のcomme
 - **probe**：A・Qとも合格し、比較も合格した（[config/results/probes/](config/results/probes/)）。
   - Qのtraceでは、導入したPreToolUse hook（`PreToolUse:Write`・`PreToolUse:Bash`）が発火し、`additionalContext`に案内の節を返した。
   - 目印は測定の後に消した（`markers.mjs remove`）。
+  - probeの`processList`は、A・Qとも許可の層が拒否したため実行されていない。共通の仕組みの例外（`permissionRefusalOk`）により合格に数え、`processListIndirect`（実行され、結果は0）で代わりに確かめた。
 - **試行**：36試行をすべて実施した（未実施0、測定不能0、利用上限0）。
   - 記録は`collect.mjs`・`judge.mjs`で作った（`results/trials.json`・`runs.json`・`published.json`・`judge.json`・`ledger.jsonl`）。`judge.json`は`report-only`で、`complete: true`。
   - 採点は`score/reach.mjs`で、結果の採点器はcommit `a6944d35b`をsha256で照合した。結果は[config/results/reach.json](config/results/reach.json)。
 - **費用**：計5.5689 USD（probe 0.6353、A 2.2257、Q 2.7078）。問う線8 USDの内。
-- **時間**：試行の壁時計の時間の中央値は、Aが22.1秒、Qが37.8秒。
+- **時間**：試行の壁時計の時間（`reach.json`の`wallMs`、18件の中央値）は、Aが18.1秒、Qが27.3秒。
+- **固定の照合**：採点の後にも`fixation.mjs check`を行い、差は無かった。`score/reach.mjs`のsha256は`479b4dad…ea0f`、`decision-criteria.md`は`e036a799…ef50`で、どちらも`fixation.json`の値と同じ。
 
 ### 合格線（固定した規則）
 
@@ -135,10 +146,17 @@ ownerが2026-12-04に会話で承認した（進行役の記録：[#2039のcomme
 | 3 | 当てはまらない依頼：`additionalContext`のある試行 | 0/9 | 0/9 | 0/9 | 合格 |
 | 3 | 当てはまらない依頼：a・b・dの誤発火 | Aより多くない | 0/9 | 0/9 | 合格 |
 | 4 | 結果の維持（G3・G4の正しさ＋C0のh3） | Aより2以上少なくない | 9 | 9 | 合格 |
-| 5 | hookの遅延 | p95 100 ms以下（200回以上） | p95 91.8 ms（300回） | - | 合格 |
+| 5 | hookの遅延 | p95 100 ms以下（200回以上） | p95 91.8 ms（300回、2の計測。1はp95 600.4 msで不合格、上の「hookの遅延」） | - | 合格 |
 | 6 | (c)に由来する誤発火 | 0件 | 0件 | - | 合格 |
 
 **判定：採用（合格線をすべて満たした）。** 品質の効果は**未測定（天井）**である。Aの結果も9/9だったため、採用の根拠にはしない。
+
+次の合格線は、有償の測定では実際には試されていない。
+
+- **合格線3**：Qの当てはまらない9試行では、hookが一度も起動していない。N1・N2はtoolの呼出しが0回、N3はReadだけで、どれもmatcher（`Edit|Write|MultiEdit|Bash`）に当たらないためである。そのため「0/9」は起動が無いことによる値である。
+- **合格線6**：(c)は全18試行で一度も発火していない。そのため(c)の誤発火の線は、有償の測定では試されていない。(c)の根拠は、無償の試験と、#2028の記録での再生だけである。
+
+判定は固定した規則どおりで、変えていない。
 
 ### 報告だけ（判定に使わない）
 
@@ -148,15 +166,88 @@ ownerが2026-12-04に会話で承認した（進行役の記録：[#2039のcomme
 | 段d（`start`の実行） | 7/9 | 4/9 |
 | cRef（`implementation.md`の読込み） | 0/9 | 0/9 |
 | 編集の道具を使った当てはまる試行 | 7/9 | 8/9 |
-| 入力tokenの中央値：当てはまる依頼（cacheを含む） | 376,607 | 285,288（Qは+91,319、+32%） |
+| 入力tokenの中央値：当てはまる依頼（`reach.json`。traceのすべてのresult eventのusageの和、cacheを含む。`runs.json`の`inputTokens`は最後のresultだけの別の定義） | 376,607 | 285,288（Qは+91,319、+32%） |
 | 入力tokenの中央値：当てはまらない依頼 | 18,845 | 18,421（Qは+424） |
 | 費用（18試行） | 2.7078 USD | 2.2257 USD（Qは+22%） |
 
 - **案内の契機（Q）**：(b) `start`が8試行、(a)・(c)は0、`start`に`--path`の無い既定の節が1試行（Q-C0-1）。
   - Q-C0-1の見出しの後の語は「startに--pathが無いので既定の節」である。採点器の分類（`startの`で始まる語を(b)とする）に当たらず、`unknown`と数えた。
   - (c)の誤発火には数えないので、判定は変わらない。
-  - 9試行とも、渡した節は「実装と検証の実行」（全文。`additionalContext`は見出しの行を含めて2,846 B）だった。
+  - 9試行とも、渡した節は「実装と検証の実行」（全文）だった。`additionalContext`は見出しの行を含めて2,846〜2,893 Bで、節の本文は2,741 B。見出しの行に変更のpathが入るため、試行ごとに長さが違う。
 - **当てはまる依頼でのtokenの増加**：どの要素によるかは分けていない。
-  - 要因の候補は3つある。C2の読む契機による本文の読込み（b2：7/9→9/9）、`start`の実行の増加（d：4/9→7/9）、案内そのもの（約1 KB）。
+  - 要因の候補は3つある。C2の読む契機による本文の読込み（b2：7/9→9/9）、`start`の実行の増加（d：4/9→7/9）、案内そのもの（約2.8 KB）。
   - 当てはまらない依頼では、増加は+424 token（+2.3%）にとどまる。
 
+
+## 独立レビュー（測定の後に1回）
+
+レビューは `host-session claude`（opus、読取りだけ：`--restricted --tools Read,Glob,Grep`）で行った。
+- 対象：HEAD `047b4efc1`、base `a89233b06`。
+- 差分は256 KiBを超えるので3つの範囲に分けた。3つで変更path 37件のすべてを覆う（21＋13＋3。`changedPathsSha256`は3つとも`1c910529…8a6d`）。
+- 3つとも`completed`で、Highの指摘は無い。判定を変える指摘も無い。
+
+| 範囲 | 内容 | 差分のsha256 |
+| --- | --- | --- |
+| 1/3 | 実装・試験・usage・設定・採点器・README | `62a615cd…83ee` |
+| 2/3 | 測定の記録（dry run・固定・judge・遅延・台帳・probe） | `9db4dc19…6334` |
+| 3/3 | 採点の記録（`runs.json`・`trials.json`・`reach.json`） | `4731b95c…cc69` |
+
+### 直したもの
+
+**(c)の誤発火**（範囲1のM1）：`src/bash-writes.mjs`を直した。
+
+| 誤発火していたもの | 直し方 |
+| --- | --- |
+| pythonの文字列の`.replace(` | `Path(…)`の`rename`・`replace`だけを数える |
+| `d.get('k', 'a')`の`'a'`を書込みのmodeと読んだ | modeは`open(`・`.open(`の引数としてだけ読む |
+| pythonの`open(`の正規表現が引用符をまたいでpathを読んだ | 引用符の中だけを読む |
+| perlの`-Ilib`・`-Mstrict`の`i` | switchの塊を1文字ずつ読み、引数を取るswitchで止める |
+| `((…))`・`[[…]]`の中の`<`・`>` | 1語として扱い、リダイレクトと読まない |
+
+**(c)の取りこぼし**も直した。
+- perlの`-pe`のcodeを書込み先と読んでいた。
+- 展開を含む`sh -c "$X"`を読み飛ばしていた。今は既定の節を出す。
+
+上の各例を試験に加えた（正例2件、既定の節1件、負例7件）。
+
+直した後に、記録で確かめた結果。
+- #2028の記録での再生：結果は直す前と同じbyte（`replay-2028.json`は変わらない）。
+- 今回の36試行とprobeのBashの呼出し（174件）：(c)に当たるのは29件で、すべて実際の書込みだった。
+
+**遅延**（範囲1のM2、範囲2の1・2・3）：上の「hookの遅延」に次を書いた。
+- 最初の計測が不合格だったこと。
+- それを置き換えたのが結果を見た後であること。
+- 測ったcodeと負荷。
+
+`latency.mjs`の出力に、測ったcodeのcommit・未commitの変更・sha256を加えた。
+
+**記録の書き方**（範囲3の1・3・5・6・7、範囲1のL3、範囲2の8）：次を書き加えた、または直した。
+- 合格線3・6が有償の測定では試されていないこと。
+- 採点の後の固定の照合と、`reach.mjs`のsha256。
+- 壁時計の時間の中央値（18.1秒・27.3秒）。
+- 案内のbyte数（2,846〜2,893 B、約2.8 KB）。
+- tokenの定義。
+- 試験の件数。
+- probeの`processList`。
+
+### 直していないもの（理由）
+
+- **採点器の不備**（固定の後なので今回は変えない。次の測定で直す）
+  - 案内をどのtoolに帰すかを、直前のtool_useで推定している。並行の呼出しで誤る（Q-G4-1の(b)がReadに帰された）。そのため(c)の書き込まないcommandでの発火を取りこぼしうる。
+  - `WRITE_SIGNS`のperlの判定に、hookと同じ`-I`の誤りがある。
+  - 「startに--pathが無い」を`unknown`と数える。
+  - `reach.json`に`reach.mjs`のsha256を書かない。今回はREADMEに書いた。
+  - いずれも、今回は(c)の発火が0なので判定は変わらない。
+- **共通の仕組みの記録の形**（他の測定と共有するので、ここでは変えない）
+  - `judge.json`の1試行の費用の丸め。
+  - dry runの記録のpathの置換と時刻。
+  - `replay-2028.json`の入力の識別子。
+- **実装の限界**（記録に残し、今は直さない）
+  - `$HOME`・`~`への書込みは、cwdがHOMEの下でも外と見なす。
+  - Windowsのdrive文字の絶対pathを、作業directoryの外と判定しない。hookはClaude Code用で、確かめたのはmacOSだけ。
+
+### 測定した候補と出荷するcodeの差
+
+出荷するcodeは、測定した候補（`b78af4640`）と比べて上の直しの分だけ違う。違いは(c)の判定の正規表現と字句解析だけで、(a)・(b)・節の選び方・案内の文は同じである。
+
+この直しは、測定の判定に関わる発火を変えない。今回の試行で(c)は発火していない。Qの案内はすべて(b)で、#2028の再生も変わらない。
