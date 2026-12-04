@@ -653,6 +653,29 @@ Codexでは新しいsessionで `$model-deliberation` を明示選択する。自
 
 この任意directoryは `project-assets --register-skill` の登録対象ではなく、managed-runtime内の配布原本である。採用後の任意登録もproject-assetsの自動更新対象ではない。更新時は元の配布原本と採用先を比較し、policyを落とさない。Claude Codeや他Hostの登録への変換は本提供方法では扱わない。未確認のHostで明示限定を保証したとはしない。
 
+## 変更の直前に当てはまるASCの案内を示す（任意、Claude Code）
+
+`edit-context --hook`は、Claude CodeのPreToolUse hookに登録すると、sessionで次のうち最初に起きたものの直前に、そのpathに当てはまるASCの案内の節（`skills/asc/references/implementation.md`の1節の全文）を差し込む。
+
+- Edit・Write・MultiEditでの編集（pathは編集するfile）。
+- BashでのASCの`start`の実行（pathは`--path`の値。`--path`が無ければ既定の節）。
+- Bashのcommandで静的に分かる書込み。引用符・here-documentを認識して字句を読み、リダイレクト・`tee`・`sed -i`・`perl -i`・`cp`・`mv`・`touch`・`rm`等の書込み先を拾う。`python`・`node`等の埋込みのcodeは、書込みのAPIや書込みのmode（`open(…, 'w')`・`writeFileSync`等）が書かれている場合だけ拾う。書込み先が静的に分からなければ既定の節（実装と検証の実行）を示す。scriptのfileを実行する等、commandの文字から分からない書込みには発火しない。
+
+UI・API・永続化・入力境界のpathには「業務操作を単位にした実装と完了」、それ以外には「実装と検証の実行」を示す。同じsessionで同じ節は1回だけ示す（OSの一時directoryの利用者ごとのdirectoryに、sessionと節ごとの目印fileを排他的に作る）。pathはsessionの作業directoryに対して字句的に正規化し（`src/../.claude/x`は`.claude/x`）、作業directoryの外（一時file・home等）と、ASC・Hostのfile（どの階層の`.agent-skill-chain/`・`.claude/`・`.agents/`・`.codex/`・`.git/`も）には示さない。toolを止めず、失敗しても何も出さずに終了コード0で終わる。Bashのたびに起動するので、`.agent-skill-chain/bin/asc.mjs`はこのhookを別のNodeを起動せずに同じprocessで処理する。差し込む量は1節で約3 KB、sessionで多くて2回。登録は任意で、`project-assets`は利用者のHost設定を書き換えない。Codexには対応しない。
+
+**費用と効果（実験的な登録。既定にせず、勧めない）**：
+- 登録しなければ費用はかからない。
+- 登録すると、Bash・Edit・Write・MultiEditの呼出しごとにhookが動く。hookの遅延は、出荷するcodeの有効な計測（load 4.1→3.8、300回）でp95 93.9 ms（空のNodeの起動はp95 69.4 ms）。
+- 測定した費用は、C2（案内の読む契機）とC4改（このhook）を合わせたもので、tokenの中央値+32%（当てはまる依頼だけの値）、費用+22%（Qの18試行全体、当てはまらない依頼を含む）、壁時計の時間の中央値18.1秒→27.3秒（同じく18試行全体）。36試行、1つのmodelとfixture。C4改だけの分は分けていない。
+- 品質（結果の正しさ）への効果は未測定である（比較の相手が9/9の天井）。
+- Bashの書込みの検出（(c)）は、無償の試験と過去の記録の再生だけで確かめた。有償の試行では発火していない。
+
+Claude Code（`.claude/settings.json`）:
+
+```json
+{"hooks":{"PreToolUse":[{"matcher":"Edit|Write|MultiEdit|Bash","hooks":[{"type":"command","command":"node \"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\" edit-context --hook","timeout":10}]}]}}
+```
+
 ## compaction後に現在地を差し込む
 
 進行役のContextは、sessionを終わらせずにHostの自動compactionで更新する（規則は`skills/asc/references/coordination.md`の「Contextの更新と引継ぎ」）。`resume-context --hook`をHostの`SessionStart` hookに登録すると、compactionと`/clear`の直後に、repositoryのworktree・branch・HEAD・未commit件数と、branch名から推定したIssue番号が短い文で差し込まれる。gitの読取りだけを行い（`--no-optional-locks`）、ネットワーク・Issue・PRは読まず、書込み・session切替えはしない。hookの入力の読取り（2秒まで）を含めて全体を約10秒で打ち切り、読めなかった部分は未確認と書く。ASCが起動した後の失敗では終了コード0で一文を返し、sessionを止めない。未commit件数はsystem・globalのGit設定（`core.excludesFile`等）を読まずに数えるため、利用者の`git status`より多く出ることがある。ASCの導入が壊れて起動できない場合（版の不一致など）は終了コード1になり、差し込みは欠ける。登録は任意で、`project-assets`は利用者のHost設定を書き換えない。登録前に`node .agent-skill-chain/bin/asc.mjs resume-context "$PWD"`で表示を確かめられる。

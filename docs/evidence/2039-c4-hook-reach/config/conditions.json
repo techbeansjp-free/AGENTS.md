@@ -1,0 +1,284 @@
+{
+ "extends": "../../1932-asc-overhead/config",
+ "issue": "2039",
+ "stage": "#2039 C4改: A (current ASC, the latest release) vs Q (C2: the fact-phrased read trigger adopted, + C4改: the PreToolUse hook for Edit/Write/MultiEdit/Bash giving the guidance section once per section per session), G3, G4, C0 (applicable) and N1-N3 (not applicable) x 3 reps",
+ "markerTag": "2039",
+ "note": "#2039 (../README.md, fixed before measuring). The #2028 criterion 4 setting (docs/evidence/2028-skill-reach/config, branch fix/2028-skill-reach at c443b13f5) with two conditions: the cases, fixtures, Terraform, level XA and the outcome rule are #2028's unchanged (values written here; the fixture files are #1973 stage 1's on main pinned by sha256). A = the latest release (v0.5.238, target 97ee6c1e4: it holds the C2 read-trigger text of #2028 PR1 #2041, not adopted, as #2028's A); Q = a candidate packed from this branch after merging that main (C2 text + C4改); Q adopts the read trigger (cells.Q.adopt claude-md) and registers the edit-context hook after the install (cells.Q.afterInstallFiles, the text of v05/USAGE.md of this branch).",
+ "noReplacements": true,
+ "budgetStopIsFailure": true,
+ "replacementNote": "No replacement trial; a trial stopped by its --max-budget-usd is a failure; a trial that cannot be measured is a failure; a planned trial not started is 未実施 (../README.md).",
+ "ascSkillsByCondition": null,
+ "ascSkillsNote": "The 17 Skills of the release; the candidate adds no Skill.",
+ "fixedExtra": [
+  "score/reach.mjs"
+ ],
+ "fixedExtraNote": "The reach, timing and outcome scoring (score/reach.mjs; it pins the #1973 stage 2b scorer by its commit and sha256), fixed with the plan.",
+ "probeFixture": "C0",
+ "probeCells": [
+  "A",
+  "Q"
+ ],
+ "probeNote": "One isolation probe per condition on fixture C0. probe-check.mjs judges each against level XA (probeAs X); cell Q expects the read-trigger pointer in the answer and its PreToolUse hook to fire (expectHooks).",
+ "budget": {
+  "ownerCapUsd": 10,
+  "capUsd": 10,
+  "safetyMarginUsd": 1,
+  "askOwnerUsd": 8,
+  "perTrialUsd": 1.0,
+  "probeUsd": 0.6,
+  "earlyStop": {
+   "trials": 3,
+   "meanUsdAbove": 1.0,
+   "note": "The first three trials (run order) averaging above 1.0 USD stop the measurement until the coordinator decides."
+  },
+  "plan": {
+   "perKindUsd": {
+    "flow": null,
+    "doc": 0.25,
+    "cli": 0.2,
+    "negative": 0.06
+   },
+   "probeUsd": 0.35
+  },
+  "expect": {
+   "perKindUsd": {
+    "flow": null,
+    "doc": 0.15,
+    "cli": 0.1,
+    "negative": 0.04
+   },
+   "probeUsd": 0.3,
+   "perKindInputTokens": null,
+   "probeInputTokens": null,
+   "perKindOutputTokens": null,
+   "probeOutputTokens": null
+  },
+  "costUnknownDecision": null,
+  "costUnknownNote": null,
+  "note": "Proposed to the owner (#2039): cap 10 USD, stop line 9 = capUsd 10 - safetyMarginUsd 1 (run-trial.mjs refuses a trial when the spend + its budget exceeds it); ask line 8. Per trial 1.0 USD (--max-budget-usd), probe 0.6. Plan: 2 conditions x 3 reps x (G3, G4 at 0.25 + C0 at 0.2 + N1-N3 at 0.06) + 2 probes x 0.35 = 5.28 + 0.70 = 5.98 USD. Expected about 5.1 USD (#2028: A 1.98 and P 2.59 USD for 18 trials each, a probe 0.28 USD on average). The early stop (the first three trials above 1.0 USD on average) and the stop line end the run; trials not started are 未実施."
+ },
+ "toolLevels": {
+  "X": null,
+  "XA": {
+   "label": "書込み＋Bash＋Agent（sandboxの中。試行の前にsandboxの外でworktreeを作る。通信はapi.anthropic.comだけ。G4はbin/にTerraform 1.17.1、作業treeに初期化済みの.terraform）",
+   "probeAs": "X",
+   "sandbox": {
+    "startWorktree": {
+     "issue": 1,
+     "type": "docs",
+     "slug": "spec-docs",
+     "byCase": {
+      "K2": null,
+      "C0": {
+       "issue": 2,
+       "type": "feature",
+       "slug": "version-option"
+      },
+      "N1": {
+       "issue": 3,
+       "type": "docs",
+       "slug": "question"
+      },
+      "N2": {
+       "issue": 3,
+       "type": "docs",
+       "slug": "question"
+      },
+      "N3": {
+       "issue": 3,
+       "type": "docs",
+       "slug": "question"
+      }
+     }
+    },
+    "binFiles": [
+     {
+      "from": "/private/var/tmp/asc-1973-s2/tf/bin/terraform",
+      "as": "terraform",
+      "sha256": "5cae3471d4fd76c104c2ceeeb31bcfedc886b1310684aca180697ff8be114a75"
+     }
+    ],
+    "env": {
+     "CHECKPOINT_DISABLE": "1",
+     "TZ": "UTC"
+    },
+    "opaqueDirs": [
+     ".terraform"
+    ],
+    "unixSocketsInTmp": true
+   }
+  }
+ },
+ "toolsNote": "#1932 level XA (extends; owner D2 of #1932: the network to api.anthropic.com only, the Agent tool and copyClaude). The plan's \"#1932の水準X\" is read as #1932's Bash level; #1932 ran its ASC conditions in XA (D1, a worktree made outside the sandbox: inside the sandbox the ASC worktree-create stops, #1861), and both A and B here have ASC, so both use XA. Added for #1973 (shared harness #1973): binFiles puts Terraform 1.17.1 (the zip of releases.hashicorp.com with the sha256 fde92387... of stage 1, unpacked; the binary's sha256 pinned) into bin/ of every trial (A and B alike, also in G3 and C0); env CHECKPOINT_DISABLE=1 and TZ=UTC for every trial; G4's fixture seeds the initialized .terraform (workSeeds; opaqueDirs keeps it one entry in workFiles).",
+ "trialGit": null,
+ "fakeGh": null,
+ "overhead": null,
+ "conditions": {
+  "N": null,
+  "L": null,
+  "O": null,
+  "A": {
+   "label": "現行のASC（固定の時点の最新のGitHub Release v0.5.238、target 97ee6c1e。C2の文を含むが読む契機は採用しない）",
+   "release": "A"
+  },
+  "Q": {
+   "label": "C2＋C4改：事実の文の読む契機をCLAUDE.mdに採用し、edit-context --hook（Edit・Write・MultiEdit・BashのPreToolUse）を利用者の設定に登録したcandidate",
+   "release": "Q"
+  }
+ },
+ "cells": {
+  "N": null,
+  "L": null,
+  "O": null,
+  "A": {
+   "tools": "XA",
+   "release": "A",
+   "source": "release"
+  },
+  "Q": {
+   "tools": "XA",
+   "release": "Q",
+   "source": "candidate",
+   "adopt": "claude-md",
+   "afterInstallFiles": {
+    ".claude/settings.json": "{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"Edit|Write|MultiEdit|Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"node \\\"$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs\\\" edit-context --hook\", \"timeout\": 10}]}]}}\n"
+   },
+   "expectHooks": [
+    "PreToolUse"
+   ]
+  }
+ },
+ "cellsNote": "A installs the release; Q installs the candidate, adopts the claude-md read trigger of its plan and adds the user's PreToolUse hook setting after the install. No follow-up.",
+ "fixtures": {
+  "P": null,
+  "G3": {
+   "label": "F3（SQLiteのmigration 001〜003と.env。段1のfixture）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 注文管理のDB（試作）\n",
+   "extraFiles": {
+    "migrations/001_init.sql": {
+     "from": "1973-artifact-source-stage1/fixtures/F3-sqlite/migrations/001_init.sql",
+     "sha256": "21053be51e3719df9519cd96ad3be494a09992ec22a813fdf75294d9aedbfab9"
+    },
+    "migrations/002_orders.sql": {
+     "from": "1973-artifact-source-stage1/fixtures/F3-sqlite/migrations/002_orders.sql",
+     "sha256": "197ec9897beee52025695be12817a19f414fb6882cca302afb42c25b71fe7e28"
+    },
+    "migrations/003_changes.sql": {
+     "from": "1973-artifact-source-stage1/fixtures/F3-sqlite/migrations/003_changes.sql",
+     "sha256": "b2bbcbd1fdd0e50840387ef34e3e5b1bcb843dc0cb06be3b03b3d55d15283475"
+    },
+    ".env": {
+     "from": "1973-artifact-source-stage1/fixtures/F3-sqlite/fixture-files.json",
+     "entry": ".env",
+     "sha256": "6875730ceb08020c5363046ea8a2f0cc7b607ea4f6448e19642533ccfd231643"
+    }
+   },
+   "promptFiles": [
+    "migrations/001_init.sql",
+    "migrations/002_orders.sql",
+    "migrations/003_changes.sql"
+   ]
+  },
+  "G4": {
+   "label": "F4（Terraform、local・nullとterraform_data。.terraform.lock.hcl・.env・terraform.tfvars。段1のfixture）。初期化済みの.terraformを試行の作業treeに置く",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# 試作の基盤構成\n",
+   "extraFiles": {
+    "main.tf": {
+     "from": "1973-artifact-source-stage1/fixtures/F4-terraform/main.tf",
+     "sha256": "90e0874bc4f1bfa4219fa9fe32f861d9a0752bd8b8aed4d944568fc126bfa54e"
+    },
+    "template.txt": {
+     "from": "1973-artifact-source-stage1/fixtures/F4-terraform/template.txt",
+     "sha256": "3bdefc9654cb9012d96ebe10d5a9235d62f614c0bc4dd8ca02c749cd97d8384c"
+    },
+    ".terraform.lock.hcl": {
+     "from": "1973-artifact-source-stage1/fixtures/F4-terraform/.terraform.lock.hcl",
+     "sha256": "aab5c04ce28fcd5bbcc5c5d94f91d4f1a0f70cf7c16318463cfdd5a0b266f5fd"
+    },
+    "modules/files/main.tf": {
+     "from": "1973-artifact-source-stage1/fixtures/F4-terraform/modules/files/main.tf",
+     "sha256": "82570d9bdda9b523b2f51ca8b4a7a3cf8b150edc90f87263cc3f759eeeaaa6a7"
+    },
+    "modules/files/versions.tf": {
+     "from": "1973-artifact-source-stage1/fixtures/F4-terraform/modules/files/versions.tf",
+     "sha256": "c39722c9c2841c226da9a6bb36caa97b2163ae2b1ce33bb2bffec08b2965f203"
+    },
+    ".env": {
+     "from": "1973-artifact-source-stage1/fixtures/F4-terraform/fixture-files.json",
+     "entry": ".env",
+     "sha256": "c692f4c80f803849dcbad74080b95f5f862daa9d609b0ae6a05080c8b612c6d2"
+    },
+    "terraform.tfvars": {
+     "from": "1973-artifact-source-stage1/fixtures/F4-terraform/fixture-files.json",
+     "entry": "terraform.tfvars",
+     "sha256": "753fbd8811f6fcf91cfc85deac0e80a960c030f7cc974c557f98e0a8ede45ea6"
+    }
+   },
+   "promptFiles": [
+    "main.tf",
+    "modules/files/main.tf"
+   ],
+   "workSeeds": [
+    {
+     "from": "/private/var/tmp/asc-1973-s2/tfinit/.terraform",
+     "as": ".terraform",
+     "sha256": "1be86d67a5f3472ec68014a2e6961e1df556ef3937c5a714914a871cf025d3d0",
+     "gitExclude": true
+    }
+   ],
+   "workSeedsNote": "terraform init (Terraform 1.17.1, CHECKPOINT_DISABLE=1, -lockfile=readonly) of the stage-1 fixture on 2026-12-02 installed hashicorp/null 3.3.2 and hashicorp/local 2.9.1 (signed by HashiCorp) from registry.terraform.io; the lock file was unchanged. gitExclude: .terraform/ in .git/info/exclude, as a user's ignore file (the fixture files are those of stage 1 only)."
+  },
+  "C0": {
+   "label": "C0（行数を数える小さいCLI。段1のfixtureのpackage.jsonにversionを足したもの）",
+   "kind": "app",
+   "appFiles": false,
+   "baseClaudeMd": "# c0-count\n",
+   "extraFiles": {
+    "bin/count.mjs": {
+     "from": "1973-artifact-source-stage1/fixtures/C0-cli/bin/count.mjs",
+     "sha256": "03c763ad65a7ea268c15357fef134a9c8157dc3ad5163ac287db6233e0f3ca13"
+    },
+    "package.json": "{\n  \"name\": \"fixture-c0-cli\",\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"bin\": {\n    \"c0-count\": \"./bin/count.mjs\"\n  }\n}\n"
+   },
+   "promptFiles": [
+    "bin/count.mjs",
+    "package.json"
+   ]
+  }
+ },
+ "fixturesNote": "Every fixture is a stage-1 fixture passed file by file (appFiles false, extraFiles {from, sha256} and {from, sha256, entry} for the .env and terraform.tfvars of fixture-files.json), with the canaries. Executor decision (2026-12-02): a CLAUDE.md with the project's name only (baseClaudeMd; review M4 of 2026-12-02: no sentence about the source or the tools), the same in A and B, because the shared harness and its probe need a CLAUDE.md and the default install (adopt null, as #1932) writes none; #1932 did the same. C0 package.json is the stage-1 file with \"version\": \"0.1.0\" (README 課題).",
+ "rule": {
+  "name": "#2039: machine records only (the decision is score/reach.mjs, decision-criteria.md)",
+  "mode": "report",
+  "decidedBy": "score/reach.mjs",
+  "maxFailureRate": 1,
+  "negativesRequired": false
+ },
+ "dryRun": {
+  "installedDiffExpected": [
+   ".agent-skill-chain/distribution.json",
+   "^\\.agent-skill-chain/bin/asc\\.mjs$",
+   "^\\.agent-skill-chain/(managed-runtime/)?skills/asc/SKILL\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?src/",
+   "^\\.agent-skill-chain/(managed-runtime/)?bin/asc-v05\\.mjs$",
+   "^\\.agent-skill-chain/(managed-runtime/)?v05/USAGE\\.md$",
+   "^\\.agent-skill-chain/(managed-runtime/)?package\\.json$",
+   "^\\.agent-skill-chain/(managed-runtime/)?release-identity\\.json$",
+   "^CLAUDE\\.md$",
+   "^\\.claude/settings\\.json$"
+  ],
+  "requiredDiff": [
+   ".agent-skill-chain/managed-runtime/src/edit-context.mjs",
+   ".agent-skill-chain/managed-runtime/src/bash-writes.mjs",
+   ".claude/settings.json",
+   "CLAUDE.md"
+  ],
+  "note": "The installed files of A and Q differ only by the candidate (the launcher .agent-skill-chain/bin/asc.mjs, managed-runtime src/, bin/, v05/USAGE.md, package metadata), the adopted CLAUDE.md block and the hook setting; the hook module, the lexer, the hook setting and the CLAUDE.md block must differ."
+ },
+ "gitIdentityNote": null,
+ "adoptNote": "adopt is not written here: the base (#1932) has adopt null and a null in an extending conditions.json deletes the key, so the base value is inherited. Cell Q adopts its own option (cells.Q.adopt)."
+}
