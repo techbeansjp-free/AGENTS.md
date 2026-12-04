@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-04",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/2056#issuecomment-7405307552",
+ "note": "Owner explicitly approved this paid confirmation in the conversation (2026-12-04, option 「承認する」): probes A and B (fixture C0, <= 0.6 USD each); home marker ~/asc2056-home-marker.txt and repo marker under .agent-skill-chain/local/, removed after the probes; 26 Claude Code trials (claude-sonnet-5-5, <= 0.8 USD each); cap 8, stop 7, ask 6 USD; Codex 4 trials within subscription; stop at once on any permission violation. Written by the coordinator."
+}

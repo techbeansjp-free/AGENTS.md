@@ -4,7 +4,7 @@
 
 **状態：計画を固定（`results/plan-fixation.json`）。Bのcommitは実行時の入力で未確定。有償の実行は未実施。**
 
-- 固定のcommit（`results/fixation.json`の`fixedAtCommit`）：未確定（準備の段の後に、ここへ書いてcommitする）。
+- 固定のcommit（`results/fixation.json`の`fixedAtCommit`）：`db452e6b0951199b4ad7c448f5c3adeaf5794415`（改善後Bは PR #2057 HEAD `0f7a3cb59ebda1d9c7ee2ea24fb6349fd93ef0ba`、tarball sha256 `34aceb82…21ff5`）。
 - 計画の固定：`results/plan-fixation.json`（`plan-fixation.mjs record`）。準備の段の最初に`check`する。
 - 計画の作成時のdry run（モデルなし、Bは`1f70a4c307b66d862eb98e7f9ee04202be20e393`）：`results/dry-run.json`・`results/dry-run.txt`、`pass: true`。準備の段で、確定したBで作り直して上書きする。
 - 基底：`../../2039-c4-hook-reach/config`（`extends`）。条件はA（release v0.5.244）とB（PR #2057の最終HEADからpack）。`cells.B.expectPointer: true`（既定の導入が読む契機の塊を足す）、`expectHooks: ["PreToolUse"]`。採用の指定（`adopt`）は書かない（どちらも既定の導入）。
