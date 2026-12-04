@@ -14,7 +14,10 @@ test('the reference states objective triggers, explicit non-triggers, a bounded 
  assert.equal((triggers.match(/^\d\. /gmu)||[]).length,5,'five triggers judged by what reverting needs');
  for(const word of ['保存済みデータの移し替え','2つ以上の機能','外部サービス','認証・権限・信頼境界','段階移行の戦略'])assert.ok(triggers.includes(word),word);
  const non=section(text,'起動しない条件');
- assert.match(non,/上の条件に当たっても起動しない|当たっても起動しない/u);
+ assert.match(non,/上の条件に当たっても起動しない/u);
+ // The revert-scope exclusion applies only to the revert-defined triggers 1-3; 4 (auth/trust boundary) and 5 (migration strategy) are kept.
+ assert.match(non,/^- 1〜3について、戻すのが1つのmodule・1つの変更の範囲で済む[^\n]*4・5はこの除外の対象にしない。$/mu);
+ for(const [i,word] of [[1,'戻すのに、保存済みデータ'],[2,'戻すのに、2つ以上'],[3,'戻すのに、契約'],[4,'認証・権限・信頼境界'],[5,'段階移行の戦略']])assert.match(triggers,new RegExp(`^${i}\\. [^\\n]*${word}`,'mu'),String(i));
  for(const word of ['1つのmodule','前例','既に決まっている','協議済み','試作','利用者側が決める'])assert.ok(non.includes(word),word);
  const procedure=section(text,'手順');
  for(const word of ['2つ同時に起動','提案役','反証役','同じ問い','相手の結論は渡さない','往復は1回','1回追加','読取りだけ','省かない','止まらずに'])assert.ok(procedure.includes(word),word);
@@ -37,7 +40,8 @@ test('the purpose Skills and the ASC principle point to the reference; the optio
   assert.ok(text.includes(`](${link})`),skill);
   assert.match(text,/後から変えにくく影響の広い決定（[^）]+）が未決なら、迷いの有無によらず/u,skill);
  }
- assert.ok(read('skills/asc/SKILL.md').includes('](../engineering-judgment/references/deliberation.md)'));
+ assert.match(read('skills/asc/SKILL.md'),/迷いの有無や準備の重さによらず\[協議の基準\]\(\.\.\/engineering-judgment\/references\/deliberation\.md\)/u,'the ASC pointer overrides the preparation-cost exception of the principle');
+ assert.match(read('skills/engineering-judgment/SKILL.md'),/^description: [^\n]*後から変えにくい決定や複数モデルを協議する/mu,'the Skill is selectable for deliberation requests');
  assert.ok(read('skills/README.md').includes('](engineering-judgment/references/deliberation.md)'));
  assert.equal(fs.existsSync('v05/optional-skills'),false);
  const inventory=JSON.parse(read('src/runtime-files.json'));
@@ -46,7 +50,8 @@ test('the purpose Skills and the ASC principle point to the reference; the optio
 });
 
 test('the reference stays small and is read only where it applies',()=>{
- // Not loaded on every request: only the four purpose Skills and one ASC pointer link it.
+ // Not loaded on every request: the four purpose Skills, the ASC principle and the purpose-Skill index link it;
+ // v05/USAGE.md names its path for owners of an earlier optional adoption.
  assert.ok(Buffer.byteLength(read(reference))<=6000,'reference within 6000 B');
  const linking=JSON.parse(read('src/runtime-files.json')).filter(n=>n.endsWith('.md')&&n!==reference&&read(n).includes('references/deliberation.md'));
  assert.deepEqual(linking.sort(),['skills/README.md','skills/asc/SKILL.md','skills/engineering-judgment/SKILL.md','skills/migration-assurance/SKILL.md','skills/project-foundation/SKILL.md','skills/research-to-implementation/SKILL.md','v05/USAGE.md']);

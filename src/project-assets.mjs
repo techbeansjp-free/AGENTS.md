@@ -40,13 +40,14 @@ export const REVIEW_AGENT_RELEASED_SHA256=['e5cc7e6fe3e263d64f5964fb60daaab1e96b
 export const reviewAgentPreimages=()=>[...new Set([...REVIEW_AGENT_RELEASED_SHA256,hash(reviewAgentBytes())])];
 const hostOwned=name=>hostEntry.test(name)||name===REVIEW_AGENT_PATH;
 const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.exec(name)[1]}:name===REVIEW_AGENT_PATH?{kind:'host-agent',host:'.claude'}:{kind:'asset'};
-// Seventeen registered Skills, two optional assets (retired by #2065 for one reference) and the runtime files use 305 assets with warranty-scope (#1828);
+// Seventeen registered Skills, two optional assets and the runtime files use 305 assets with warranty-scope (#1828);
 // the count grows with src/runtime-files.json (#1739), and what is left of the bound holds preimages of retained
 // canonical/runtime assets. Retired owned Host entries are removed. The bound rises by the 8 assets #1828 adds
 // (from 305, the v0.5.64-v0.5.66 value), keeping the 8-preimage reserve it had, so a record that also keeps the
 // retired src/repository-facts.mjs stays valid (#1727). The Claude review agent definition (#1993) brings the active
 // count back to 305 with both Hosts, inside the same bound and reserve. #2003 K4 adds src/post-merge-check.mjs: 314.
 // #2039 adds src/guidance-section.mjs, src/bash-writes.mjs and src/edit-context.mjs: 317.
+// #2065 retires the two optional assets and adds one reference, distributed twice (runtime and canonical): net 0.
 const maxAssets=317;
 const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.

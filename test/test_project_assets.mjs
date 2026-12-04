@@ -441,7 +441,7 @@ test('distribution inventory remains bounded after adding a second Host',t=>{
  assert.equal(fs.existsSync(path.join(f.work,asset)),false);
 });
 
-test('the inventory bound includes retained preimages as well as all seventeen registered Skills and optional assets',t=>{
+test('the inventory bound includes retained preimages as well as all seventeen registered Skills',t=>{
  const f=fixture(t),options={packageRoot:f.pkg,registerSkill:true,registerClaudeSkill:true};
  // The active count follows the package inventory, so a new src/ file needs no change here (#1739); the bound does not.
  const bound=317,active=projectAssets(f.work,options).changes.length,reserve=bound-active;
