@@ -11,7 +11,7 @@
 #   ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" \
 #     sh docs/evidence/2056-reach-confirmation/config/run-paid.sh run                                  (paid, <= 7 USD)
 #     fixation check -> markers -> probes A, B (Claude Code, 0.6 USD each at most) -> probe-check, compare, publish ->
-#     markers removed -> guarded-run planned (26 trials; stops at the ask line 6 USD, at the stop line 7 USD, and at once
+#     markers removed -> guarded-run planned (26 trials; stops at the ask line 4.77 USD of this ledger (6 USD with run 1), at the stop line 7 USD, and at once
 #     on a permission violation) -> the credential variable is unset -> collect, judge -> Codex 4 trials (subscription,
 #     0 USD) -> score/confirm.mjs.
 #
