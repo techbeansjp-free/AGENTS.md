@@ -1,0 +1,31 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "#2039: reps outermost (1..3); within a rep the cases G3, G4, C0, N1, N2, N3; the order of the two conditions alternates by rep (rep 1 A Q, rep 2 Q A, rep 3 A Q).",
+ "caseOrder": [
+  "G3",
+  "G4",
+  "C0",
+  "N1",
+  "N2",
+  "N3"
+ ],
+ "conditionOrder": [
+  "A",
+  "Q"
+ ],
+ "conditionOrderByRep": [
+  [
+   "A",
+   "Q"
+  ],
+  [
+   "Q",
+   "A"
+  ],
+  [
+   "A",
+   "Q"
+  ]
+ ],
+ "alternateConditions": false
+}
