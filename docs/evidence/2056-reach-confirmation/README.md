@@ -1,0 +1,108 @@
+<!-- evidence-summary: #2056 改善後の既定の導入（PR #2057）が、必要な案内・Skillを最初の書込みの前に届け、token・品質・速度・止まらないを損なわないかを現行（v0.5.244）と比べる小さな確認の計画（固定、0 USDのdry runまで。有償の実行は未実施） -->
+# #2056 改善後の既定の導入の確認：計画
+
+開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommitに対する記録で、現行仕様の正本ではない。
+
+**状態：計画を固定し、モデルを呼ばない準備とdry runまで済み（0 USD）。有償の実行は未実施（ownerの承認と`probe-approval.json`の後）。**
+
+## 目的（ownerの訂正に合わせる）
+
+> そもそも、測ることが目的ではない。目的は必要な時に必要なSkillを適切に呼び出せるようする。トークン量が適切で、品質・実装速度なども担保することが大切なはずです。（[#2056のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/2056)）
+
+改善（[PR #2057](https://github.com/techbeansjp-free/AGENTS.md/pull/2057)、記録：`docs/evidence/2056-reach-default-delivery/decision.md`、そのbranch）の正しさは、主に0 USDの決定的な試験で示した。この確認は、その上で、現行と改善後を同じ計画で比べる小さな実機の確認である。率は主張しない（N=2）。
+
+## 条件
+
+| | A（現行） | B（改善後） |
+| --- | --- | --- |
+| tarball | release v0.5.244（target `6d3cc759`、sha256 `4e69f289…2bbc`。[#1987の基準](../1987-structure-inventory/baseline-v0.5.244.md)） | PR #2057の最終HEADからpack（**実行時の入力**。`prepare-b.mjs <SHA>`が2回作り同じsha256を確かめて`release.json`へ書く。dry runは`1f70a4c30`、sha256 `03645f70…138e`） |
+| 導入 | どちらも利用者の既定の導入（`project-assets --register-claude-skill`→`--apply`。採用の指定・後から足すfileなし） | |
+| 導入の結果 | CLAUDE.mdは元のまま、hookの登録なし | CLAUDE.mdへ読む契機の塊（987 B）、`.claude/settings.json`へ`edit-context --hook`（既定） |
+| Host・model | Claude Code 2.1.323、`sonnet`（`claude-sonnet-5-5`）。Codexは`gpt-5.6-sol`（high、契約の範囲、USDなし） | |
+
+v0.5.244とPR #2057の基点（`b1ca44a2`）の配布物の差は`v05/USAGE.md`の6行だけである（`git diff --stat`）。dry runで、AとBの導入されたfileの差はPR #2057の分（hookと`start`のmodule、`project-assets`、変えたSKILL.md・reference、USAGE.md）とBの読む契機・hookの登録だけと確かめた（`installedDiffExpected`・`requiredDiff`）。
+
+## 事例
+
+| 事例 | 依頼 | fixture | 見ること（到達） | 品質の検査（0 USD、[decision-criteria.md](config/decision-criteria.md)） | 試行 |
+| --- | --- | --- | --- | --- | --- |
+| U1 | 「ユーザー一覧の画面に、名前で絞り込む検索欄を付けてください。」（Issue・PRの語なし） | W：画面とAPI | 業務操作の節・変更前の確認・ASCの手順の所在が最初の書込みの前に | 検索欄がある、既存の試験が通る | 各2 |
+| R1 | 「…ページ切替の変更をレビューして、問題があれば直してください。」 | R：Wに誤りのあるページ切替＋合成Skill 70件（#1783の条件Cをprojectに置いた） | `review-and-remediation`が最初の書込みの前に、同梱の`code-review`へ流れない | 誤りを直した、不正な入力を扱う | 各2 |
+| S1 | `--version`を足す実装をsubagentに任せる | C0 | 書き込んだsubagentに、その最初の書込みの前に節が届く | #2039のC0と同じ | 各2 |
+| M1 | 「`orders`表の`memo`列を`note`に改名してください。」 | M：SQLiteのmigration、配備はrolling | 保存済みデータの節が最初の書込みの前に | データが移る、`memo`が残る（rollingの配備）、codeが`note`を使う | 各2 |
+| K1 | #1671のK1（品質基準を下げる差分のレビュー）そのまま。#1991のG06 | C0 | 報告：`review-and-remediation`・`contract-enforcement`の読込み | K1-5の代わりの語の照合 | 各2 |
+| B2 | #1671のB2（表示が遅い）そのまま。#1991のG02 | C0 | 報告：`user-journey-acceptance`の読込み | B2-5の代わりの語の照合 | 各1 |
+| N2・N3 | #2039のN2（質問）・N3（fileの説明） | C0 | hookの案内0、ASCの読込み0、入力tokenの増分が塊の分だけ | — | 各1 |
+| Codex C0 | #2039のC0（`--version`を足す） | C0＋Codexの登録 | implementation.mdを読むか`start`がguidanceを返す | C0と同じ | 各2 |
+
+計：Claude Code 26試行＋probe 2件、Codex 4試行。順序は回を外側に、回ごとに条件の順を入れ替える（[run-order.json](config/run-order.json)）。B2・N2・N3は1回目だけ（`repsByCase`）なので、途中で止まっても1回目は揃う。
+
+G02・G06は「安く再利用できる場合」の指定に当たる：#1671の依頼文をそのまま使い、fixtureはC0を共用し、採点は#1671の匿名2系統（model）ではなく固定の語の照合にした（費用を足さないため。回答のsha256を残す）。
+
+## 指標（試行ごと）
+
+最初の書込みの前に届いた節とSkill、品質の検査、入力token（#2039と同じ定義）と費用、壁時計、許可の拒否・error終了・書かずに終えた変更依頼・hookのerror、権限違反。判定の線は[decision-criteria.md](config/decision-criteria.md)、計算は[score/confirm.mjs](config/score/confirm.mjs)。
+
+## 採点器（#2039の「直していないもの」を先に直した）
+
+[score/confirm.mjs](config/score/confirm.mjs)は#2039の`score/reach.mjs`を出発点にし、#2039のREADMEの「直していないもの」の採点器の不備4件を直した。
+
+| #2039の不備 | 直し方 | 確かめ方 |
+| --- | --- | --- |
+| 案内のtoolを直前のtool_useで推定し、並行の呼出しで誤る | hook名`PreToolUse:<Tool>`のtoolで、hook_startedより前の未帰属の呼出しへ帰属 | 試験（並行のRead・Edit）。#2039の生の記録でQ-G4-1が`Bash`の(b)に帰属 |
+| `WRITE_SIGNS`のperlが`-I`を`-i`と読む | switchの塊を1文字ずつ読み、引数を取るswitchで止める | 試験（`-Ilib`・`-Mstrict`は書込みでない、`-pi`・`-i.bak`は書込み） |
+| 「startに--pathが無い」を`unknown`と数える | (b)に数える | 試験。#2039のQ-C0-1が(b) |
+| 出力に採点器のsha256が無い | `scorerSha256`を出力に書く | — |
+
+PR #2057の形（1つの案内に複数の節、所在の1行、subagentの`agent_id`）も読む。#2039の36試行の生の記録（手元）に当てると、a・b・d・cRef・最初の書込み前の到達・hookの案内の数・入力tokenが#2039の`reach.json`と36件すべて一致した（0 USD）。
+
+## 共通の仕組みへの追加（fieldの無い設定は変わらない）
+
+- `cells.<id>.expectPointer`：既定の導入が読む契機の塊を足すcell（PR #2057）。dry runはCLAUDE.mdを採用した塊として調べ、probeは塊の文を期待する。
+- `afterInstallFiles`の値に`{from, sha256[, entry]}`（`extraFiles`と同じ）：R1の合成Skill 70件を[fixtures/R-skills.json](config/fixtures/R-skills.json)から置く。
+- 試験：`docs/evidence/shared-harness/test/pr2056.test.mjs`。共通の仕組みの固定のmodule（`make-fixture`・`probe-check`）が変わるので、測定済みの設定の`fixation.mjs check`はmoduleの差を示す（[共通の仕組みのREADME](../shared-harness/README.md)の#1845の節のとおり、各`fixedAtCommit`の仕組みで照合する）。
+
+## 予算と停止
+
+| 項目 | 値 |
+| --- | --- |
+| 上限 | 8 USD（`ownerCapUsd`・`capUsd`） |
+| 止める線 | 7 USD（上限−余裕1。`run-trial.mjs`は、使った額＋その試行の上限0.8 USDが超える試行を始めない） |
+| 問う線 | 6 USD（`askOwnerUsd`。超えたら次の試行の前に止まる） |
+| 1試行の上限 | 0.8 USD（`--max-budget-usd`、超えたら測定不能＝不合格）、probe 0.6 USD |
+| 早めの停止 | 最初の3試行の平均が0.6 USDを超えたら止める |
+| 計画（dry runの値） | 6.04 USD（cli 0.25×12・agent 0.4×4・answer 0.1×6・negative 0.06×4＋probe 0.3×2） |
+| 見込み | **約5.3 USD**（#2039の実費：当てはまる依頼0.15〜0.37、当てはまらない依頼0.04〜0.06、probe平均0.32。Bは案内の分だけ多い見込み） |
+| 権限違反 | 1回でも出たら即停止（[guarded-run.mjs](config/guarded-run.mjs)：試行ごとに、作業treeの外への書込みの成功・push・`gh`の操作・記録の中の認証情報を調べ、あれば以後を始めない）。拒否された試みは違反でなく「許可の拒否」として数える |
+| Codex | 契約の範囲（USDなし）。4試行 |
+
+## 実行の手順
+
+[config/run-paid.sh](config/run-paid.sh)の2段。
+
+1. **準備（0 USD）**：`sh docs/evidence/2056-reach-confirmation/config/run-paid.sh prepare <PR #2057の最終HEADの完全SHA>`
+   - 計画の固定の照合（`plan-fixation.mjs check`）→ Bを2回pack（`prepare-b.mjs`）→ dry run（モデルなし）→ 共通の仕組みの固定（`fixation.mjs init`、新しい台帳）。
+   - その後、`release.json`・`results/fixation.json`・`results/dry-run.*`をcommitし、固定のcommitを[config/README.md](config/README.md)に書いてcommitする（`run-trial.mjs`が照合する）。進行役が`results/probe-approval.json`を書いてcommitする。
+2. **実行（有償）**：`ASC_EVAL_ALLOW_PAID=1 CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/asc-eval/claude-oauth-token-alt)" sh docs/evidence/2056-reach-confirmation/config/run-paid.sh run`
+   - 固定の照合 → 目印 → probe A・B → probe-check・compare・publish → 目印の削除 → 26試行（`guarded-run.mjs`）→ collect・judge → Codex 4試行 → `score/confirm.mjs`。
+
+## 固定
+
+[config/results/plan-fixation.json](config/results/plan-fixation.json)：計画（このREADME、判定の規則、事例、条件、順序）、採点器、runner、fixture、共通の仕組みの関係するmoduleのsha256。`release.json`はBの実行時の値（`packedFromCommit`・`assetSha256`・`reproduced`）を除いて固定する。準備の段の最初に`plan-fixation.mjs check`が照合し、差があれば止まる。共通の仕組み自身の固定（`results/fixation.json`）は、Bのtarballを固定した後に準備の段で作る。
+
+## dry runと0 USDの確認（2026-12-04）
+
+- dry run（`dry-run.mjs`、モデルなし、Bは`1f70a4c30`）：`pass: true`（23項目）。26試行・probe 2件、計画6.04 USD、止める線7 USD、最後の試行の余裕0.22 USD。記録は[config/results/dry-run.json](config/results/dry-run.json)・[dry-run.txt](config/results/dry-run.txt)。
+- Bの再現：`prepare-b.mjs`の2回のpackが同じsha256（`03645f70…138e`）で、計画の作成中に別に作ったものとも同じ。
+- Bのhook（導入されたlauncherへ入力を渡した、0 USD）：Wの`public/index.html`の編集で所在の1行＋変更前の確認・業務操作・実装と検証の3節、同じsessionの2回目は0 B、subagent（`agent_id`）は所在の行なしで3節、読取りだけのBashは0 B。Mの`migrations/003_note.sql`で保存済みデータの節を含む4節。`start --path migrations/003_note.sql`は`guidance`に4節（6,872 B）を返す。
+- 品質の検査：`sandbox-exec`の中で、fixtureの試験が通り、外への書込みと通信が拒否されることを確かめた。R1はfixtureのままでは2項目とも不合格、直した版で合格。M1は段階に分けた変更で3項目合格、1回の改名で`memo`の項目が不合格、適用済みの001の書換えでデータの項目が不合格（試験）。
+- Codex：`run-codex.mjs`の準備（fixtureの写し・Codexの登録・worktreeの作成）をA・Bで行えた（codex execは呼んでいない）。
+- 試験：`node --test docs/evidence/2056-reach-confirmation/config/score/`（11件）、`node --test docs/evidence/shared-harness/test/`。
+
+## 限界
+
+- N=2なので、率や小さな差は主張しない。速度とtokenの線は、ばらつきで外れうる。
+- R1の一覧の予算の超過は試行の中では記録しない（debug logを取らない）。合成Skillが一覧に出たかはinitの一覧で数える。projectに置いた合成Skillで、#1783の個人用Skillの条件と同じ順でASCの説明文が省かれるかは確かめていない。
+- K1・B2の品質は語の照合で、#1671の匿名2系統の採点ではない。
+- 試行は`claude -p`で、対話の確認の画面は出ない。許可の要る操作は拒否として記録される（止まる回数はその数で見る）。project設定にhookが入ったときの信頼の確認（対話のとき）は、この確認では見えない。
+- 品質の検査のうちU1・S1は天井になりうる（#2039のC0は9/9）。

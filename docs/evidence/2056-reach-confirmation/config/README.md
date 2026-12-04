@@ -1,0 +1,16 @@
+# #2056 確認の設定
+
+開発時の検証資料であり、配布対象に含めない。共通の仕組み（`docs/evidence/shared-harness/`）にこのdirectoryを`--config`で渡す（Claude Code）。計画は[../README.md](../README.md)、判定の規則は[decision-criteria.md](decision-criteria.md)にある。
+
+**状態：計画を固定（`results/plan-fixation.json`）。Bのcommitは実行時の入力で未確定。有償の実行は未実施。**
+
+- 固定のcommit（`results/fixation.json`の`fixedAtCommit`）：未確定（準備の段の後に、ここへ書いてcommitする）。
+- 計画の固定：`results/plan-fixation.json`（`plan-fixation.mjs record`）。準備の段の最初に`check`する。
+- 計画の作成時のdry run（モデルなし、Bは`1f70a4c307b66d862eb98e7f9ee04202be20e393`）：`results/dry-run.json`・`results/dry-run.txt`、`pass: true`。準備の段で、確定したBで作り直して上書きする。
+- 基底：`../../2039-c4-hook-reach/config`（`extends`）。条件はA（release v0.5.244）とB（PR #2057の最終HEADからpack）。`cells.B.expectPointer: true`（既定の導入が読む契機の塊を足す）、`expectHooks: ["PreToolUse"]`。採用の指定（`adopt`）は書かない（どちらも既定の導入）。
+- fixture：W・R・M（`fixtures/`、sha256で固定）、C0（#2039）。Rは合成Skill 70件（`fixtures/R-skills.json`、#1783の`make-skills.mjs`の出力）を導入の後に置く。
+- `rule.mode`は`report`：共通の仕組みは記録だけを作り、判定は[score/confirm.mjs](score/confirm.mjs)が行う。
+- runs rootは`/var/tmp/r56`、状態は`/private/var/tmp/asc-2056`（台帳`ledger/ledger-2056.jsonl`。公開しない）。
+- Claude Codeの試行は`results/probe-approval.json`（ownerの承認の記録）が要る。担当は書かない。
+- 手順：[run-paid.sh](run-paid.sh)の`prepare <SHA>`（0 USD）と`run`（有償）。各段の中身はscriptの先頭のコメントにある。
+- Codex：[codex/plan.json](codex/plan.json)と[codex/run-codex.mjs](codex/run-codex.mjs)（#2028のrunnerを縮めたもの）。契約の範囲で、USDを使わない。

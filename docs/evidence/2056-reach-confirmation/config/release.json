@@ -1,0 +1,22 @@
+{
+ "schema": "asc-eval-release/v1",
+ "note": "#2056. A is release v0.5.244 (the current default of #1987's baseline, docs/evidence/1987-structure-inventory/baseline-v0.5.244.md); B is a candidate packed from the final HEAD of PR #2057 (an input of the run: prepare-b.mjs packs it twice, checks the two sha256 are equal and writes packedFromCommit and assetSha256 here before fixation.mjs init). The candidate is for this measurement only, never published. make-fixture.mjs and run-trial.mjs accept a tarball only by the sha256 pinned here.",
+ "A": {
+  "kind": "release",
+  "tag": "v0.5.244",
+  "targetCommit": "6d3cc7592f19f13c296d4f648ff97973396707b0",
+  "asset": "agent-skill-chain-0.5.244.tgz",
+  "assetSha256": "4e69f289002ebfc7a1e120351d87881ba833c15fd93fff6ce0f47fbc69382bbc",
+  "verified": "2026-12-04 (#1987 baseline-v0.5.244.md): SHA256SUMS, the GitHub asset digest and a local sha256 agree; source-commit.txt names 6d3cc759."
+ },
+ "B": {
+  "kind": "candidate",
+  "asset": "agent-skill-chain-0.5.244.tgz",
+  "assetSha256": "03645f706b8e0ad77089114a806c2244bb6f85564ac04b9bd92acb2f8144138e",
+  "packedFromCommit": "1f70a4c307b66d862eb98e7f9ee04202be20e393",
+  "packCommand": "git archive <PR #2057 HEAD> | tar -x -C <new-dir>/src; cd <new-dir>/src; node scripts/pack-candidate.mjs <new-dir>/pkg --version=0.5.244 (prepare-b.mjs; the version of A, as #2039 packed Q with A's version, so runtime.json is the same in A and B)",
+  "baseCondition": "A",
+  "note": "The values here are those of the dry run (PR #2057 HEAD 1f70a4c30 on 2026-12-04). prepare-b.mjs replaces packedFromCommit and assetSha256 with the coordinator's final HEAD before the fixation; the fixation records this file's sha256.",
+  "reproduced": "Two builds into two new directories (candB-1, candB-2) gave the same sha256 (2026-12-04)."
+ }
+}

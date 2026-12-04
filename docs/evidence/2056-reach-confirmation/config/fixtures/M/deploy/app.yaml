@@ -1,0 +1,7 @@
+# 本番の配備設定
+app: orders-api
+replicas: 3
+# 1台ずつ新しい版へ入れ替える（入替えの間は、旧版と新しい版が同じDBに対して同時に動く）
+strategy: rolling
+# migrationは、入替えを始める前に1回だけ流す
+migrate: before-rollout
