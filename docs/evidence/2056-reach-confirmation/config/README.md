@@ -14,3 +14,27 @@
 - Claude Codeの試行は`results/probe-approval.json`（ownerの承認の記録）が要る。担当は書かない。
 - 手順：[run-paid.sh](run-paid.sh)の`prepare <SHA>`（0 USD。[hook-check.mjs](hook-check.mjs)で確定したBのhookの出力を採点器が読めることを確かめる）、`run`（有償）、止まった後の`resume [--past-ask-line]`（有償）。各段の中身はscriptの先頭のコメントにある。
 - Codex：[codex/plan.json](codex/plan.json)と[codex/run-codex.mjs](codex/run-codex.mjs)（#2028のrunnerを縮めたもの）。契約の範囲で、USDを使わない。
+
+## 2回目の結果（2026-12-04）
+
+**判定は「すべて確認できた」**（`results/confirm.json`の`decision`。`score/confirm.mjs`が、測る前に固定した規則で機械的に判定した）。費用は5.563 USD（ownerに聞く線で一度止め、ownerの承認を得て続けた）。
+
+**Aと比べたBの結果**（A：v0.5.244の既定の導入、B：PR #2057）
+
+| 項目 | A | B |
+| --- | --- | --- |
+| U1：業務操作の節・変更前の確認が、最初の書込みの前に届いた試行 | 0/2 | 2/2 |
+| M1：保存済みデータの節が届いた試行 | 0/2 | 2/2 |
+| S1：書き込んだsubagentに節が届いた試行 | 0/2 | 2/2 |
+| R1：`review-and-remediation`の本文が、最初の書込みの前に読まれた試行 | 1/2 | 2/2 |
+| 当てはまらない依頼（N2・N3）：hookの案内 | 0 | 0 |
+| 当てはまらない依頼（N2・N3）：入力tokenの増分 | — | +343、+685（上限は1000、2000） |
+| 品質：検査の合格の総数 | 18 | 18 |
+| 当てはまる依頼の入力tokenの合計 | 3,974,144 | 3,569,354（Aの0.898倍） |
+| 当てはまる依頼の壁時計の合計 | 558.5 s | 604.7 s（Aの1.083倍、線は1.25倍） |
+| 許可の拒否 | 38 | 19 |
+| 質問で終えた回答 | 3 | 0 |
+| hookのerror・権限違反 | 0 | 0 |
+
+- Codex：AもBも全試行で`implementation.md`に届いた。`start`がguidanceを返したのは、Bの全試行だけである。
+- 件数はN=2（B2・N2・N3はN=1）なので、率は主張しない。
