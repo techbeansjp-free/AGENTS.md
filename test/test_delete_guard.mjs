@@ -50,6 +50,7 @@ const DENY=[
  // CodeRabbit: .git pack files by suffix, tests after the action, too many combinations, an unquoted here-document
  "find . -name '*.idx' -delete","find . -name 'pack-*.keep' -delete","find . -delete -name '*.pyc'",'find /tmp -delete -name x',
  `for d in ${Array.from({length:64},(_,i)=>`/tmp/a${i}`).join(' ')} /; do rm -rf "$d"; done`,'cat <<EOF\n$(rm -rf /)\nEOF',
+ 'rm -rf .[!.]*','rm -rf /tmp/.[!.]*','D="/tmp/a /var/tmp"; rm -rf $D','L="/tmp/a /"; for d in $L; do rm -rf "$d"; done',
  'echo ${X:-$(rm -rf ~)}','[[ -n "$(rm -rf "$TMPDIR"/*)" ]] && echo x','(( $(rm -rf ~; echo 1) ))',"find . -name 'pack-*' -delete",
 ];
 const ASK=[

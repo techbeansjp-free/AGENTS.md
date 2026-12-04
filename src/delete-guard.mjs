@@ -63,8 +63,10 @@ function contextOf(input,options){
  return ctx;
 }
 const protectedRoot=(p,ctx)=>SYSTEM.includes(p)||p===ctx.home||ctx.temps.includes(p)||MAC_USER.test(p);
-// A component made only of glob characters and dots (*, .*, *.*, ?) names all the entries of its directory.
-const ALL=/^[*?.]*[*?][*?.]*$|^\[[^\]]*\][*?.]*$/;
+// A component made only of glob characters, bracket expressions and dots (*, .*, *.*, ?, .[!.]*) names all the entries
+// of its directory.
+const ALL_CHARS=/^[*?.]*[*?][*?.]*$/;
+const ALL={test:c=>ALL_CHARS.test(c.replace(/\[[^\]]*\]/g,'?'))};
 
 /** {level: 'deny'|'ask', why} or null for one target path (absolute, normalised; a whole-directory glob is cut off). */
 export function judgePath(abs,ctx,{selective=false}={}){
@@ -114,6 +116,8 @@ function expand(w,vars,ctx){
    if(!v||v.unknown){unknown=v?.unknown??`このcommandの中で値を入れていない変数 $${n} を使う（引き継いだTMPDIR・HOME等はsystemや利用者のdirを指すことがある）`;break;}
    // A modifier (${X%/*}, ${X:0:4}, ${X/a/b}, ${#X}) changes the value; only a default of a set variable keeps it.
    if(m[2]&&!/^:?[-=]/.test(m[2])){unknown=`値を変える展開 ${m[0]} を使う`;break;}
+   // A value with white space splits into several words (unquoted) and is not one static path.
+   if(v.values.some(x=>/\s/.test(x))){unknown=`空白を含む値の変数 $${n} を使う`;break;}
    add(v.values);i+=m[0].length;continue;
   }
   let j=i;while(j<text.length&&text[j]!=='$'&&text[j]!=='`')j++;
