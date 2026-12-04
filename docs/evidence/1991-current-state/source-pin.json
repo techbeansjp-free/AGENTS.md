@@ -147,6 +147,35 @@
    "fileCount": 2
   }
  },
+ "fileCountNote": "各skillsのfileCountはSKILL.mdを含む、そのSkill directory配下のgit管理file数（references/shared、scripts等を含む）",
+ "previousSurveys": {
+  "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74": {
+   "role": "#1991起票時の調査基点（Issue本文）",
+   "tree": "e3efe619ae879ab25d9ccb5eabb1089620fcb315",
+   "commitDate": "2026-11-23T23:11:15-08:00",
+   "skillCount": 26,
+   "commitsToPinned": 52,
+   "diffShortstatAll": "50 files changed, 1249 insertions(+), 81 deletions(-)",
+   "diffShortstatSkills": "13 files changed, 366 insertions(+), 9 deletions(-)",
+   "diffShortstatEvals": "9 files changed, 95 insertions(+)",
+   "command": "git diff --shortstat e997ac5b..57d90c8b [-- skills|evals]; git rev-list --count e997ac5b..57d90c8b"
+  },
+  "39b723ceebf81474d0557c1fecd01eddab585563": {
+   "role": "#1671/#1740の比較基点（docs/evidence/1671-agent-skills-comparison/source-hashes.json）",
+   "tree": "6e773dca46ab0fcc75e3771db1412cb0dd309a7f",
+   "commitDate": "2026-11-13T20:33:55-08:00",
+   "skillCount": 25,
+   "commitsToPinned": 109,
+   "diffShortstatAll": "111 files changed, 6113 insertions(+), 265 deletions(-)",
+   "diffShortstatSkills": "44 files changed, 3730 insertions(+), 74 deletions(-)",
+   "added": [
+    "accessibility-engineering"
+   ],
+   "floorGuardSha256Previous": "b24459dd17569a1cc12686afb2253d8a47991325310e6e003cba4b384d7535d9",
+   "floorGuardSha256Pinned": "db4d4d84a272114bea5dde730119e7ad5f204c23a7610bd31042fa2202e9f2b8",
+   "command": "git diff --shortstat 39b723ce..57d90c8b [-- skills]; sha256はsource-hashes.jsonの値と対象版file"
+  }
+ },
  "redistributed": false,
  "executed": false
 }

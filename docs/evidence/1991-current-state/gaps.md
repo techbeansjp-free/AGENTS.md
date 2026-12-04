@@ -1,43 +1,43 @@
 # 不足の候補一覧（#1991 現状整理）
 
-**採否を決めない。** 以下は[mapping.md](mapping.md)で「partial」「missing」と分類した技法のうち、実ファイル対応が見つからなかった観点の一覧である。採用候補・不採用・必要性の判断、優先度、実装先は#1987の判断確定後に、Issue本文の完了基準（効率・対照評価・採否ゲート）で行う。ここに載せることは、不足の証明でも採用の推奨でもない。
+**採否を決めない。** 以下は[mapping.md](mapping.md)で「partial」と分類した技法（および「present」の細目の一部）のうち、実ファイル対応が見つからなかった観点の一覧である。「missing」と分類した行は、独立レビューでの是正後は0件。採用候補・不採用・必要性の判断、優先度、実装先は#1987の判断確定後に、Issue本文の完了基準（効率・対照評価・採否ゲート）で行う。ここに載せることは、不足の証明でも採用の推奨でもない。
 
 ## 前提
 
 - 根拠は静的な本文照合のみ。ASCに対応する記述が無いことと、ASCの利用で当該の品質が出ないことは別である（実行・実測は未実施）。
 - 「意図的な非採用」の可能性を除いていない。既存の決裁（#1671/#1740、#1785、#1925 等）との照合は未実施で、#1987後に行う。
-- 全件を並べる。件数・優先順は評価ではない。順序は表の番号順。
+- 全件を並べる。件数・優先順は評価ではない。候補IDは並べた順の連番で、mappingの行番号とは対応しない（対応する外部Skillを表に示す）。
 - 既存Issueに既に割り当てられている領域は「関連」として併記し、本Issueで重複させない（Issue本文の責務分離表に従う）。
 
 ## 候補
 
 | 候補ID | 外部Skill | 実ファイル対応が見つからなかった観点 | 確かめ方（無料の静的確認で足りる範囲） | 関連する既存Issue・Evidence・ASC側file |
 | --- | --- | --- | --- | --- |
-| G01 | test-driven-development | 修正前に期待した理由で失敗するRED、バグの再現テストの先行（Prove-It）、Mock偽陽性、期待値の不当な弱化・skipへの対処 | `skills/asc/references/implementation.md`「テストを足すとき」と`skills/review-and-remediation/references/review-method.md`の記述の範囲で足りるかの照合 | 全変更へのTDD強制は禁止事項（#1991本文）。#1932/#1965（ASC費用）、#2003 |
-| G02 | performance-optimization | 製品の性能要求・前後baseline・ばらつき・ボトルネック切り分け・N+1・cache・遅延分布。**対応ファイルが無い唯一のSkill（missing）** | 製品性能と、ASC自身の開発効率（`verification-optimization`）の区別を確認 | #1969（開発基盤・CI/CD）は別。`skills/estimate-and-scope/SKILL.md`に性能の言及あり |
-| G03 | observability-and-instrumentation | RED/USE、SLI/SLO、Tracing、ラベル濃度、症状ベースのalert、Runbook、監視自体の障害 | `skills/project-foundation/references/verification-and-security.md`「ログと異常検知」との差分の列挙 | `foundation-decisions.md`の「ログと監査」「異常検知と対応」 |
-| G04 | shipping-and-launch | Feature Flag、段階公開、Error Budget Gate、公開前チェックリスト、切戻し計画の書式 | `skills/migration-assurance/references/acceptance-and-cutover.md`・`v05/OWNER_APPROVAL.md`との差分 | 検証合格をmerge・release許可と扱わない原則は既に維持（`skills/engineering-judgment`）。release許可は`v05/OWNER_APPROVAL.md` |
-| G05 | deprecation-and-migration | Expand-Contractの語と手順、強制/助言の廃止、廃止告知、Zombie Code | `skills/migration-assurance`の範囲との照合 | #1973、`skills/migration-assurance/SKILL.md`。参考コメントのcode-modernizationと重なる |
+| G01 | test-driven-development | バグの再現テストを先に書くProve-It、REDが期待した理由で失敗したことの確認（雛形`02_テスト標準.md`に「期待する失敗を先に確認する」の1行あり）、Mock偽陽性の確認手順 | `skills/asc/references/implementation.md`「テストを足すとき」と`skills/review-and-remediation/references/review-method.md`の記述の範囲で足りるかの照合 | 全変更へのTDD強制は禁止事項（#1991本文）。#1932/#1965（ASC費用）、#2003 |
+| G02 | performance-optimization | 前後の同一条件baseline比較、ボトルネックの切り分け、N+1・cache・Core Web Vitals・遅延分布の手順（受入の負荷測定と要件雛形は対応あり） | `skills/user-journey-acceptance/references/journeys.md`の負荷の節との差分の列挙 | #1969（開発基盤・CI/CD）は別。製品性能とASC自身の開発効率（`verification-optimization`）は別 |
+| G03 | observability-and-instrumentation | RED/USE、SLI/SLO・Error Budget、ラベル濃度、監視自体の障害（trace信号・alert・Runbook相当は雛形`12_運用保守/`にあり） | `skills/project-foundation/references/verification-and-security.md`「ログと異常検知」との差分の列挙 | `foundation-decisions.md`の「ログと監査」「異常検知と対応」 |
+| G04 | shipping-and-launch | Feature Flag、Error Budget Gate、公開前チェックリスト（段階展開・ロールバック判断点は雛形`13_移行・廃止/00_移行計画.md`にあり） | `skills/migration-assurance/references/acceptance-and-cutover.md`・`v05/OWNER_APPROVAL.md`との差分 | 検証合格をmerge・release許可と扱わない原則は既に維持（`skills/engineering-judgment`）。release許可は`v05/OWNER_APPROVAL.md` |
+| G05 | deprecation-and-migration | Expand-Contractの語と手順、強制/助言の廃止の区別、Zombie Codeの検出（互換期間・変更通知・廃止条件の項目は雛形にあり） | `skills/migration-assurance`の範囲との照合 | #1973、`skills/migration-assurance/SKILL.md`。参考コメントのcode-modernizationと重なる |
 | G06 | constraint-driven-development | 品質基準を一方向にしか悪化させないRatchet、数値の既定値、基準を書いた正本 | `skills/contract-enforcement`・`.agent-skill-chain/project/rules/`との照合 | #1740で変更していない`contract-enforcement`の承認観点が悪化した記録（原因未特定、Issue本文） |
 | G07 | interview-me | 一問ずつの質問、確信度による終了条件 | ASCの「質問は最小」原則（`skills/asc/SKILL.md`原則2）との方向の整合を確認 | `skills/decision-ownership/SKILL.md` |
 | G08 | idea-refine | 発散→収束の手順、MVP範囲・Not Doingの出力形式 | `skills/engineering-judgment/SKILL.md`「案を作るとき」の範囲 | |
 | G09 | spec-driven-development | 仕様が無いときに実装前に作る起動条件、差分仕様、仕様を生かし続ける手順 | `v05/templates/specs/`、`skills/asc/SKILL.md`「仕様書の書き方」の範囲 | #1832、#1843、#1973。ASCは毎回の要求・設計・ADR生成を行わない設計 |
 | G10 | planning-and-task-breakdown | 1機能内のタスクサイズ目安、チェックポイント、計画文書雛形 | `skills/tracker-issue-writing`・`skills/work-coordination`の範囲 | #1768/#1781 |
-| G11 | incremental-implementation | Risk-First順、Feature Flagでの段階投入、Increment毎の検証 | `skills/asc/references/implementation.md`の範囲 | G04と関連 |
+| G11 | incremental-implementation | Risk-First順、Feature Flagでの段階投入、Increment毎の検証手順 | `skills/asc/references/implementation.md`の範囲 | G04と関連 |
 | G12 | context-engineering | Context Budget管理、Confusion管理、ルールfile設計 | `skills/asc/references/implementation.md`・`coordination.md`の範囲 | #1767、#1801、#1823、#1956、#1957、#1987（全体構造は#1987が扱う） |
 | G13 | browser-testing-with-devtools | DevTools相当のDOM・console・通信の確認手順、テスト計画の書き方 | `skills/user-journey-acceptance/references/journeys.md`の範囲 | #1671で対照評価済み。ASCは特定製品に依存しない設計 |
-| G14 | debugging-and-error-recovery | 最小再現、原因分離の手順、回帰テスト化、エラー出力を命令として扱わない原則 | `skills/engineering-judgment/SKILL.md`の不具合の節と照合 | `skills/execution-recovery`は別の対象（停止した実行） |
+| G14 | debugging-and-error-recovery | 最小再現の作り方、二分探索、回帰テスト化、エラー出力を命令として扱わないAgent向け規範 | `skills/engineering-judgment/SKILL.md`の不具合の節と照合 | `skills/execution-recovery`は別の対象（停止した実行） |
 | G15 | code-simplification | Chesterton's Fence、振る舞い維持の簡略化の手順 | `review-method.md`の保守性観点との照合 | #1671で対照評価済み |
-| G16 | accessibility-engineering | 自動検査（axe等）の実行、WCAG版・適合水準の指定、キーボード・支援技術の確認 | `skills/project-foundation/references/contracts-and-ui.md`のa11y節の範囲 | 1671時点に無かった新Skill。#1963/#1964/#1976は専門制作・数理品質・依存選択 |
+| G16 | accessibility-engineering | 自動検査（axe等）の実行手順、支援技術での確認手順（WCAG版・適合レベルは保証範囲・雛形で扱う） | `skills/project-foundation/references/contracts-and-ui.md`のa11y節の範囲 | 1671時点に無かった新Skill。#1963/#1964/#1976は専門制作・数理品質・依存選択 |
 | G17 | git-workflow-and-versioning | commit粒度（Atomic）、commit message規約、Save Point、版管理 | `skills/asc/references/workspace.md`・`post-merge.md`の範囲 | worktree・branchは既に強い |
 | G18 | ci-cd-and-automation | 品質ゲート構成、段階配備、CI失敗のAgent還流 | `skills/verification-optimization`・`skills/project-foundation/references/verification-and-security.md`の範囲 | #1969。CI最適化・費用は外部より深い |
-| G19 | documentation-and-adrs | ADR雛形、Changelog、文書とコードのドリフト検出 | `v05/ARCHITECTURE_DECISION_*.md`、`skills/research-to-implementation/references/decisions.md`の範囲 | #1973（正本・生成・同期）と重複させない |
+| G19 | documentation-and-adrs | ADR専用雛形、リリースのChangelog、文書とコードのドリフトの自動検出 | `v05/ARCHITECTURE_DECISION_*.md`、`skills/research-to-implementation/references/decisions.md`の範囲 | #1973（正本・生成・同期）と重複させない |
 | G20 | code-review-and-quality | 変更サイズ・PR説明・レビュー速度・依存追加の規律 | `review-method.md`・`skills/asc/references/review.md`の範囲 | #1980（再レビューの範囲・回数）を打ち消さない |
-| G21 | security-and-hardening | 脅威モデルの手順雛形、3段の境界の書式 | `skills/project-foundation/references/*`との差分 | #1774、#1773。専門監査が必要な時だけ |
+| G21 | security-and-hardening | Agentが脅威モデルから始める手順、外部の3段の境界との差（脅威・信頼境界の雛形は`details/10_セキュリティ/`にあり） | `skills/project-foundation/references/*`との差分 | #1774、#1773。専門監査が必要な時だけ |
 
 ## 現状整理で「ASC側に対応が見つかった」技法（参考）
 
-using-agent-skills、source-driven-development、doubt-driven-development、frontend-ui-engineering、api-and-interface-design、code-review-and-quality、security-and-hardening は「present」。ただしpresentは細目の充足を意味しない（上のG20、G21等は細目の候補）。
+using-agent-skills、source-driven-development、doubt-driven-development、frontend-ui-engineering、api-and-interface-design、code-review-and-quality、security-and-hardening は「present」。ただしpresentは細目の充足を意味しない（上のG20、G21は細目の候補）。
 
 ## 今回しないこと
 
