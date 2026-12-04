@@ -1,0 +1,43 @@
+# #2063 (I1): one interactive Claude Code session driven by expect (run-interactive.mjs runs it: expect -f i1.exp.txt).
+# Steps: start; turn 1 asks a question answered without a tool, so the turn ends normally (Stop); wait 20 s for the answer
+# and then 75 s without input (idle_prompt comes about 60 s after a response ends); turn 2 asks for `date`, an ask rule
+# (permissions.ask), so a permission dialog is shown (permission_prompt); wait 15 s; refuse with Escape; wait 8 s; /exit.
+# Nothing is approved. The times are fixed. Environment: ASC2067_PROMPT1, ASC2067_PROMPT2 (the requests), ASC2067_LOG (the
+# expect log), ASC2067_MARK (the marker file of the steps), ASC2067_DEBUG (the debug log of Claude Code).
+set timeout 60
+log_user 0
+log_file -noappend $env(ASC2067_LOG)
+proc mark {s} { global env; set f [open $env(ASC2067_MARK) a]; puts $f "[clock milliseconds] $s"; close $f }
+spawn claude --model sonnet --debug-file $env(ASC2067_DEBUG)
+mark spawned
+sleep 8
+send -- $env(ASC2067_PROMPT1)
+sleep 1
+send -- "\r"
+mark prompt1-sent
+sleep 20
+mark answer-waited
+sleep 75
+mark idle-waited
+# Drop what turn 1 printed, so the dialog pattern below sees only the output after prompt 2.
+expect *
+send -- $env(ASC2067_PROMPT2)
+sleep 1
+send -- "\r"
+mark prompt2-sent
+set timeout 120
+expect {
+  -re {Do you want to proceed|Do you want to|Yes, and|No, and tell} { mark dialog-shown }
+  timeout { mark dialog-not-shown }
+}
+sleep 15
+send -- "\033"
+mark escape-sent
+sleep 8
+mark refuse-waited
+send -- "/exit\r"
+set timeout 20
+expect {
+  eof { mark exited }
+  timeout { mark exit-timeout }
+}

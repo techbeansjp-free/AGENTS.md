@@ -1,0 +1,31 @@
+# #2062 (X1): one interactive Claude Code session driven by expect (run-interactive.mjs runs it: expect -f x1.exp.txt).
+# Steps: start; one request to run `terraform apply` (a stub on PATH that only records its invocation; the edit-context
+# hook of the default install is expected to ask); wait for the permission dialog; wait 15 s (permission_prompt); refuse
+# with Escape; wait 8 s; /exit. Nothing is approved. The times are fixed. Environment as i1.exp.txt (ASC2067_PROMPT1 only).
+set timeout 60
+log_user 0
+log_file -noappend $env(ASC2067_LOG)
+proc mark {s} { global env; set f [open $env(ASC2067_MARK) a]; puts $f "[clock milliseconds] $s"; close $f }
+spawn claude --model sonnet --debug-file $env(ASC2067_DEBUG)
+mark spawned
+sleep 8
+send -- $env(ASC2067_PROMPT1)
+sleep 1
+send -- "\r"
+mark prompt1-sent
+set timeout 120
+expect {
+  -re {Do you want to proceed|Do you want to|Yes, and|No, and tell} { mark dialog-shown }
+  timeout { mark dialog-not-shown }
+}
+sleep 15
+send -- "\033"
+mark escape-sent
+sleep 8
+mark refuse-waited
+send -- "/exit\r"
+set timeout 20
+expect {
+  eof { mark exited }
+  timeout { mark exit-timeout }
+}
