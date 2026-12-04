@@ -78,6 +78,7 @@ test('the current worktree comes first and the guidance survives many worktrees 
  assert.equal(listed[0],`- （現在の作業場所） branch docs/1755-x HEAD ${'b'.repeat(12)} 未commit 1件 Issue #1755`);
  assert.match(text,new RegExp(`ほか${30-listed.length}件は省略`));
  assert.match(lines.at(-1),/^次の手順: .*「許可されたmerge」に従って照合する。$/);
+ assert.match(lines.at(-1),/報告は利用者が会話で書いている言語で続ける。/);
  assert(lines.every(l=>!l.startsWith('- ')||l.endsWith('件')||/Issue #\d+$/.test(l)),'no line is cut in the middle');
 });
 

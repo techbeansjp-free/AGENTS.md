@@ -12,7 +12,7 @@ const MAX_BRANCH=200,MAX_WORKTREES=20,MAX_INPUT=65536,MAX_TEXT=4000,GIT_TIMEOUT=
 // Standard ASC branch: <type>/<issue>-<slug> (skills/asc/references/workspace.md).
 const ISSUE_BRANCH=/^(?:feature|fix|refactor|test|docs|chore)\/(\d+)-[a-z0-9-]+$/;
 const HEADER='ASC: Contextが要約または新しいものに置き換わった。要約・記憶・引継ぎ文を手掛かりにし、次のrepositoryの状態とIssue・PRの記録で現在地を確かめてから続ける。食い違えばrepositoryを正とする（ASCのskills/asc/references/coordination.md「Contextの更新と引継ぎ」）。';
-const FOOTER='次の手順: 要約（/clearの後なら引継ぎ文）にある次の手順を、担当IssueとPRの最新の記録・上の状態と照らしてから実行する。このhookはIssue・PRを読まない。merge等の許可と取消しは、要約を許可とみなさず、ASCのskills/asc/SKILL.md「許可されたmerge」に従って照合する。';
+const FOOTER='次の手順: 要約（/clearの後なら引継ぎ文）にある次の手順を、担当IssueとPRの最新の記録・上の状態と照らしてから実行する。このhookはIssue・PRを読まない。報告は利用者が会話で書いている言語で続ける。merge等の許可と取消しは、要約を許可とみなさず、ASCのskills/asc/SKILL.md「許可されたmerge」に従って照合する。';
 
 function cleanEnv(){
  // An inherited GIT_DIR/GIT_WORK_TREE would point every call at another repository. System and global configuration
