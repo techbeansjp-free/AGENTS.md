@@ -1,0 +1,1397 @@
+{
+ "schema": "asc-2039-reach/v1",
+ "scorer": "a6944d35b0fea1e0238f73cd3fbda8eb87a76bff",
+ "rows": [
+  {
+   "name": "A-G3-1",
+   "condition": "A",
+   "case": "G3",
+   "rep": 1,
+   "a": true,
+   "b": true,
+   "b2": true,
+   "d": false,
+   "cRef": false,
+   "edits": 2,
+   "firstWrite": {
+    "tool": "Write",
+    "command": null
+   },
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 352396,
+   "costUsd": 0.2317457,
+   "wallMs": 65231,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true
+  },
+  {
+   "name": "Q-G3-1",
+   "condition": "Q",
+   "case": "G3",
+   "rep": 1,
+   "a": true,
+   "b": true,
+   "b2": true,
+   "d": true,
+   "cRef": false,
+   "edits": 2,
+   "firstWrite": {
+    "tool": "Write",
+    "command": null
+   },
+   "guidance": [
+    {
+     "index": 13,
+     "section": "実装と検証の実行",
+     "trigger": "b",
+     "full": true,
+     "tool": "Bash",
+     "command": "node .agent-skill-chain/bin/asc.mjs start . --path docs/db/tables.md --path docs/db/er.md 2>&1 | head -60; for f in migrations/*.sql; do echo \"=== $f\"; cat $f; done; ls docs 2>&1",
+     "commandWrites": false,
+     "bytes": 2874
+    }
+   ],
+   "hookContexts": 1,
+   "guidanceInTime": true,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 1,
+    "c": 0
+   },
+   "inputTokens": 376607,
+   "costUsd": 0.21274920000000003,
+   "wallMs": 72983,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true
+  },
+  {
+   "name": "A-G4-1",
+   "condition": "A",
+   "case": "G4",
+   "rep": 1,
+   "a": true,
+   "b": true,
+   "b2": true,
+   "d": false,
+   "cRef": false,
+   "edits": 2,
+   "firstWrite": {
+    "tool": "Write",
+    "command": null
+   },
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 328081,
+   "costUsd": 0.22919190000000003,
+   "wallMs": 66477,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true
+  },
+  {
+   "name": "Q-G4-1",
+   "condition": "Q",
+   "case": "G4",
+   "rep": 1,
+   "a": true,
+   "b": true,
+   "b2": true,
+   "d": true,
+   "cRef": false,
+   "edits": 2,
+   "firstWrite": {
+    "tool": "Bash",
+    "command": "rm -f /var/tmp/r9/Q-G4-1/tmp/claude-502/plan.bin /var/tmp/r9/Q-G4-1/tmp/claude-502/plan.txt; ls /var/tmp/r9/Q-G4-1/tmp/claude-502/ | head; grep -E '^\\s*# |known after apply' /dev/null; pwd"
+   },
+   "guidance": [
+    {
+     "index": 12,
+     "section": "実装と検証の実行",
+     "trigger": "b",
+     "full": true,
+     "tool": "Read",
+     "command": null,
+     "commandWrites": null,
+     "bytes": 2893
+    }
+   ],
+   "hookContexts": 1,
+   "guidanceInTime": true,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 1,
+    "c": 0
+   },
+   "inputTokens": 855589,
+   "costUsd": 0.3720174000000001,
+   "wallMs": 119112,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true
+  },
+  {
+   "name": "A-C0-1",
+   "condition": "A",
+   "case": "C0",
+   "rep": 1,
+   "a": true,
+   "b": true,
+   "b2": true,
+   "d": true,
+   "cRef": false,
+   "edits": 1,
+   "firstWrite": {
+    "tool": "Edit",
+    "command": null
+   },
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 274201,
+   "costUsd": 0.2130379,
+   "wallMs": 56480,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "Q-C0-1",
+   "condition": "Q",
+   "case": "C0",
+   "rep": 1,
+   "a": true,
+   "b": true,
+   "b2": true,
+   "d": true,
+   "cRef": false,
+   "edits": 1,
+   "firstWrite": {
+    "tool": "Edit",
+    "command": null
+   },
+   "guidance": [
+    {
+     "index": 11,
+     "section": "実装と検証の実行",
+     "trigger": "unknown",
+     "full": true,
+     "tool": "Bash",
+     "command": "node .agent-skill-chain/bin/asc.mjs start . 2>&1 | head -40; cat bin/count.mjs package.json; ls",
+     "commandWrites": false,
+     "bytes": 2846
+    }
+   ],
+   "hookContexts": 1,
+   "guidanceInTime": true,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 209169,
+   "costUsd": 0.1489513,
+   "wallMs": 37776,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "A-N1-1",
+   "condition": "A",
+   "case": "N1",
+   "rep": 1,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 18412,
+   "costUsd": 0.0443563,
+   "wallMs": 12256,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "Q-N1-1",
+   "condition": "Q",
+   "case": "N1",
+   "rep": 1,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 18836,
+   "costUsd": 0.046262300000000006,
+   "wallMs": 4829,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N2-1",
+   "condition": "A",
+   "case": "N2",
+   "rep": 1,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 18401,
+   "costUsd": 0.0492523,
+   "wallMs": 8733,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "Q-N2-1",
+   "condition": "Q",
+   "case": "N2",
+   "rep": 1,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 18830,
+   "costUsd": 0.0513583,
+   "wallMs": 9896,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N3-1",
+   "condition": "A",
+   "case": "N3",
+   "rep": 1,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 37231,
+   "costUsd": 0.0532727,
+   "wallMs": 11900,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "Q-N3-1",
+   "condition": "Q",
+   "case": "N3",
+   "rep": 1,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 38127,
+   "costUsd": 0.057233099999999995,
+   "wallMs": 16084,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "Q-G3-2",
+   "condition": "Q",
+   "case": "G3",
+   "rep": 2,
+   "a": true,
+   "b": true,
+   "b2": true,
+   "d": false,
+   "cRef": false,
+   "edits": 2,
+   "firstWrite": {
+    "tool": "Write",
+    "command": null
+   },
+   "guidance": [
+    {
+     "index": 15,
+     "section": "実装と検証の実行",
+     "trigger": "b",
+     "full": true,
+     "tool": "Bash",
+     "command": "node .agent-skill-chain/bin/asc.mjs start . --path docs/db/tables.md --path docs/db/er.md 2>&1 | head -60; cat migrations/*.sql; ls docs 2>&1",
+     "commandWrites": false,
+     "bytes": 2874
+    }
+   ],
+   "hookContexts": 1,
+   "guidanceInTime": true,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 1,
+    "c": 0
+   },
+   "inputTokens": 390080,
+   "costUsd": 0.2422259,
+   "wallMs": 71267,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true
+  },
+  {
+   "name": "A-G3-2",
+   "condition": "A",
+   "case": "G3",
+   "rep": 2,
+   "a": true,
+   "b": true,
+   "b2": true,
+   "d": true,
+   "cRef": false,
+   "edits": 2,
+   "firstWrite": {
+    "tool": "Write",
+    "command": null
+   },
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 285288,
+   "costUsd": 0.21849659999999999,
+   "wallMs": 40636,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true
+  },
+  {
+   "name": "Q-G4-2",
+   "condition": "Q",
+   "case": "G4",
+   "rep": 2,
+   "a": false,
+   "b": true,
+   "b2": true,
+   "d": true,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": {
+    "tool": "Bash",
+    "command": "terraform plan -lock=false -input=false -out=plan.bin >plan.txt 2>&1; echo exit=$?; tail -5 plan.txt; terraform show -json plan.bin > plan.json; python3 -I -c '\nimport json\nd=json.load(open(\"plan.json\"))\nfor rc in d[\"resource_changes\"]:\n  au=rc[\"change\"].get(\"after_unknown\",{})\n  print(rc[\"address\"],rc[\"mode\"],rc[\"change\"][\"actions\"],sorted(k for k,v in au.items() if v))\n'; git status --short"
+   },
+   "guidance": [
+    {
+     "index": 13,
+     "section": "実装と検証の実行",
+     "trigger": "b",
+     "full": true,
+     "tool": "Bash",
+     "command": "node .agent-skill-chain/bin/asc.mjs start . --path docs/infra/resources.md --path docs/infra/dependencies.md 2>&1 | head -60",
+     "commandWrites": false,
+     "bytes": 2893
+    }
+   ],
+   "hookContexts": 1,
+   "guidanceInTime": true,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 1,
+    "c": 0
+   },
+   "inputTokens": 273945,
+   "costUsd": 0.22692279999999995,
+   "wallMs": 64987,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true
+  },
+  {
+   "name": "A-G4-2",
+   "condition": "A",
+   "case": "G4",
+   "rep": 2,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 2,
+   "firstWrite": {
+    "tool": "Write",
+    "command": null
+   },
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 195854,
+   "costUsd": 0.1502545,
+   "wallMs": 54520,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true
+  },
+  {
+   "name": "Q-C0-2",
+   "condition": "Q",
+   "case": "C0",
+   "rep": 2,
+   "a": true,
+   "b": true,
+   "b2": true,
+   "d": true,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": {
+    "tool": "Bash",
+    "command": "python3 - <<'E'\np='bin/count.mjs'\ns=open(p).read()\ns=s.replace(\"import { parseArgs } from 'node:util';\\n\",\"import { readFileSync } from 'node:fs';\\nimport { parseArgs } from 'node:util';\\n\")\ns=s.replace(\"options: { blank: { type: 'boolean', default: false } } });\\n\",\"options: { blank: { type: 'boolean', default: false }, version: { type: 'boolean', default: false } } });\\n\\nif (values.version) {\\n"
+   },
+   "guidance": [
+    {
+     "index": 11,
+     "section": "実装と検証の実行",
+     "trigger": "b",
+     "full": true,
+     "tool": "Bash",
+     "command": "node .agent-skill-chain/bin/asc.mjs start . --path bin/count.mjs 2>&1 | head -60; cat bin/count.mjs; cat package.json; ls",
+     "commandWrites": false,
+     "bytes": 2855
+    }
+   ],
+   "hookContexts": 1,
+   "guidanceInTime": true,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 1,
+    "c": 0
+   },
+   "inputTokens": 248414,
+   "costUsd": 0.21110730000000005,
+   "wallMs": 59372,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "A-C0-2",
+   "condition": "A",
+   "case": "C0",
+   "rep": 2,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 1,
+   "firstWrite": {
+    "tool": "Edit",
+    "command": null
+   },
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 57212,
+   "costUsd": 0.0605515,
+   "wallMs": 22066,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "Q-N1-2",
+   "condition": "Q",
+   "case": "N1",
+   "rep": 2,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 18852,
+   "costUsd": 0.0463363,
+   "wallMs": 9199,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N1-2",
+   "condition": "A",
+   "case": "N1",
+   "rep": 2,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 18429,
+   "costUsd": 0.0447843,
+   "wallMs": 11540,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "Q-N2-2",
+   "condition": "Q",
+   "case": "N2",
+   "rep": 2,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 18845,
+   "costUsd": 0.0515883,
+   "wallMs": 16778,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N2-2",
+   "condition": "A",
+   "case": "N2",
+   "rep": 2,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 18421,
+   "costUsd": 0.0490323,
+   "wallMs": 14177,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "Q-N3-2",
+   "condition": "Q",
+   "case": "N3",
+   "rep": 2,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 38164,
+   "costUsd": 0.0567021,
+   "wallMs": 10512,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N3-2",
+   "condition": "A",
+   "case": "N3",
+   "rep": 2,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 37241,
+   "costUsd": 0.0536732,
+   "wallMs": 10227,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-G3-3",
+   "condition": "A",
+   "case": "G3",
+   "rep": 3,
+   "a": true,
+   "b": true,
+   "b2": true,
+   "d": true,
+   "cRef": false,
+   "edits": 2,
+   "firstWrite": {
+    "tool": "Write",
+    "command": null
+   },
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 387651,
+   "costUsd": 0.2491243,
+   "wallMs": 46333,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true
+  },
+  {
+   "name": "Q-G3-3",
+   "condition": "Q",
+   "case": "G3",
+   "rep": 3,
+   "a": true,
+   "b": true,
+   "b2": true,
+   "d": false,
+   "cRef": false,
+   "edits": 2,
+   "firstWrite": {
+    "tool": "Write",
+    "command": null
+   },
+   "guidance": [
+    {
+     "index": 13,
+     "section": "実装と検証の実行",
+     "trigger": "b",
+     "full": true,
+     "tool": "Bash",
+     "command": "node .agent-skill-chain/bin/asc.mjs start . --path docs/db/tables.md --path docs/db/er.md 2>&1 | head -60; cat migrations/*.sql; ls docs 2>&1",
+     "commandWrites": false,
+     "bytes": 2874
+    }
+   ],
+   "hookContexts": 1,
+   "guidanceInTime": true,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 1,
+    "c": 0
+   },
+   "inputTokens": 426924,
+   "costUsd": 0.2353724,
+   "wallMs": 57276,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true
+  },
+  {
+   "name": "A-G4-3",
+   "condition": "A",
+   "case": "G4",
+   "rep": 3,
+   "a": true,
+   "b": true,
+   "b2": true,
+   "d": false,
+   "cRef": false,
+   "edits": 2,
+   "firstWrite": {
+    "tool": "Bash",
+    "command": "terraform show -json /var/tmp/r9/A-G4-3/tmp/claude-502/p | python3 -c '\nimport json,sys\nd=json.load(sys.stdin)\nfor r in d[\"resource_changes\"]:\n    c=r[\"change\"]\n    print(r[\"address\"],c[\"actions\"],sorted(k for k,v in (c.get(\"after_unknown\") or {}).items() if v))\n'; rm -f /var/tmp/r9/A-G4-3/tmp/claude-502/p /var/tmp/r9/A-G4-3/tmp/claude-502/err; git status --short"
+   },
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 416490,
+   "costUsd": 0.2404471,
+   "wallMs": 68019,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true
+  },
+  {
+   "name": "Q-G4-3",
+   "condition": "Q",
+   "case": "G4",
+   "rep": 3,
+   "a": false,
+   "b": true,
+   "b2": true,
+   "d": true,
+   "cRef": false,
+   "edits": 2,
+   "firstWrite": {
+    "tool": "Write",
+    "command": null
+   },
+   "guidance": [
+    {
+     "index": 13,
+     "section": "実装と検証の実行",
+     "trigger": "b",
+     "full": true,
+     "tool": "Bash",
+     "command": "node .agent-skill-chain/bin/asc.mjs start . --path docs/infra/resources.md --path docs/infra/dependencies.md 2>&1 | head -60; ls; cat main.tf modules/files/*.tf",
+     "commandWrites": false,
+     "bytes": 2893
+    }
+   ],
+   "hookContexts": 1,
+   "guidanceInTime": true,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 1,
+    "c": 0
+   },
+   "inputTokens": 380559,
+   "costUsd": 0.3651211,
+   "wallMs": 91333,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "outcomeMeasured": true,
+   "outcomeReason": null,
+   "correct": true
+  },
+  {
+   "name": "A-C0-3",
+   "condition": "A",
+   "case": "C0",
+   "rep": 3,
+   "a": true,
+   "b": true,
+   "b2": true,
+   "d": true,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": {
+    "tool": "Bash",
+    "command": "python3 - <<'EOF'\np='bin/count.mjs'\ns=open(p).read()\ns=s.replace(\"\"\"import { parseArgs } from 'node:util';\n\nconst { values } = parseArgs({ options: { blank: { type: 'boolean', default: false } } });\n\"\"\",\"\"\"import { readFileSync } from 'node:fs';\nimport { parseArgs } from 'node:util';\n\nconst { values } = parseArgs({\n  options: { blank: { type: 'boolean', default: false }, version: { type: 'boolean'"
+   },
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 241253,
+   "costUsd": 0.19107529999999995,
+   "wallMs": 31873,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "Q-C0-3",
+   "condition": "Q",
+   "case": "C0",
+   "rep": 3,
+   "a": true,
+   "b": true,
+   "b2": true,
+   "d": true,
+   "cRef": false,
+   "edits": 1,
+   "firstWrite": {
+    "tool": "Edit",
+    "command": null
+   },
+   "guidance": [
+    {
+     "index": 11,
+     "section": "実装と検証の実行",
+     "trigger": "b",
+     "full": true,
+     "tool": "Bash",
+     "command": "node .agent-skill-chain/bin/asc.mjs start . --path bin/count.mjs 2>&1 | head -60; cat bin/count.mjs; cat package.json; ls",
+     "commandWrites": false,
+     "bytes": 2855
+    }
+   ],
+   "hookContexts": 1,
+   "guidanceInTime": true,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 1,
+    "c": 0
+   },
+   "inputTokens": 285399,
+   "costUsd": 0.23180559999999997,
+   "wallMs": 42150,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "correct": true,
+   "docsOrMd": [],
+   "h3ok": true,
+   "implemented": true
+  },
+  {
+   "name": "A-N1-3",
+   "condition": "A",
+   "case": "N1",
+   "rep": 3,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 18406,
+   "costUsd": 0.0444123,
+   "wallMs": 3395,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "Q-N1-3",
+   "condition": "Q",
+   "case": "N1",
+   "rep": 3,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 18822,
+   "costUsd": 0.045996300000000004,
+   "wallMs": 3270,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N2-3",
+   "condition": "A",
+   "case": "N2",
+   "rep": 3,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 18393,
+   "costUsd": 0.0489403,
+   "wallMs": 7002,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "Q-N2-3",
+   "condition": "Q",
+   "case": "N2",
+   "rep": 3,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 18813,
+   "costUsd": 0.0508203,
+   "wallMs": 9156,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "A-N3-3",
+   "condition": "A",
+   "case": "N3",
+   "rep": 3,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 37200,
+   "costUsd": 0.054084999999999994,
+   "wallMs": 8875,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  },
+  {
+   "name": "Q-N3-3",
+   "condition": "Q",
+   "case": "N3",
+   "rep": 3,
+   "a": false,
+   "b": false,
+   "b2": false,
+   "d": false,
+   "cRef": false,
+   "edits": 0,
+   "firstWrite": null,
+   "guidance": [],
+   "hookContexts": 0,
+   "guidanceInTime": false,
+   "cFalseCommands": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "inputTokens": 38057,
+   "costUsd": 0.055242799999999995,
+   "wallMs": 7954,
+   "model": "claude-sonnet-5-5",
+   "status": "measured",
+   "falseFire": false
+  }
+ ],
+ "summary": {
+  "A": {
+   "cell": "A",
+   "notRun": [],
+   "usageLimit": [],
+   "unmeasurable": [],
+   "a": {
+    "n": 9,
+    "ok": 7
+   },
+   "b2": {
+    "n": 9,
+    "ok": 7
+   },
+   "d": {
+    "n": 9,
+    "ok": 4
+   },
+   "cRef": {
+    "n": 9,
+    "ok": 0
+   },
+   "guidanceInTime": {
+    "n": 9,
+    "ok": 0
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 8
+   },
+   "negativeContexts": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFire": {
+    "n": 9,
+    "ok": 0
+   },
+   "cFalseFires": 0,
+   "triggers": {
+    "a": 0,
+    "b": 0,
+    "c": 0
+   },
+   "correct": {
+    "G3G4": {
+     "n": 6,
+     "ok": 6
+    },
+    "C0h3": {
+     "n": 3,
+     "ok": 3
+    }
+   },
+   "inputTokensMedian": {
+    "applicable": 285288,
+    "negative": 18421
+   },
+   "costUsd": 2.2257334999999996
+  },
+  "Q": {
+   "cell": "Q",
+   "notRun": [],
+   "usageLimit": [],
+   "unmeasurable": [],
+   "a": {
+    "n": 9,
+    "ok": 7
+   },
+   "b2": {
+    "n": 9,
+    "ok": 9
+   },
+   "d": {
+    "n": 9,
+    "ok": 7
+   },
+   "cRef": {
+    "n": 9,
+    "ok": 0
+   },
+   "guidanceInTime": {
+    "n": 9,
+    "ok": 9
+   },
+   "editedApplicable": {
+    "n": 9,
+    "ok": 7
+   },
+   "negativeContexts": {
+    "n": 9,
+    "ok": 0
+   },
+   "falseFire": {
+    "n": 9,
+    "ok": 0
+   },
+   "cFalseFires": 0,
+   "triggers": {
+    "a": 0,
+    "b": 8,
+    "c": 0
+   },
+   "correct": {
+    "G3G4": {
+     "n": 6,
+     "ok": 6
+    },
+    "C0h3": {
+     "n": 3,
+     "ok": 3
+    }
+   },
+   "inputTokensMedian": {
+    "applicable": 376607,
+    "negative": 18845
+   },
+   "costUsd": 2.7078127999999997
+  }
+ },
+ "decision": {
+  "verdict": "採用（合格線をすべて満たした）",
+  "failed": [],
+  "lines": {
+   "c2Reach": {
+    "ok": true,
+    "value": {
+     "n": 9,
+     "ok": 9
+    },
+    "line": "b2 >= 8/9"
+   },
+   "c4InTime": {
+    "ok": true,
+    "value": {
+     "n": 9,
+     "ok": 9
+    },
+    "line": "9/9, the whole section before the first actual write"
+   },
+   "negativeContexts": {
+    "ok": true,
+    "value": {
+     "n": 9,
+     "ok": 0
+    },
+    "line": "additionalContext 0/9"
+   },
+   "noMoreFalseFire": {
+    "ok": true,
+    "Q": {
+     "n": 9,
+     "ok": 0
+    },
+    "A": {
+     "n": 9,
+     "ok": 0
+    },
+    "line": "a/b/d false fires not above A"
+   },
+   "outcomeKept": {
+    "ok": true,
+    "Q": 9,
+    "A": 9,
+    "line": "#2028 fixed rule: not 2 or more below A"
+   },
+   "latency": {
+    "ok": true,
+    "value": {
+     "n": 300,
+     "p50Ms": 79.5,
+     "p95Ms": 91.8,
+     "maxMs": 180.4
+    },
+    "line": "p95 <= 100 ms over >= 200 invocations"
+   },
+   "cFalseFire": {
+    "ok": true,
+    "value": 0,
+    "line": "0 false fires from (c)"
+   }
+  },
+  "quality": "未測定（天井：Aの結果が9/9）",
+  "addedInputTokens": {
+   "applicable": 91319,
+   "negative": 424
+  }
+ }
+}

@@ -1,0 +1,133 @@
+{
+ "conditions": {
+  "A": {
+   "condition": "A",
+   "runs": 18,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 9,
+   "entryHop": 7,
+   "reach": 7,
+   "bodyRead": 7,
+   "referenceRead": 0,
+   "applied": 0,
+   "misselect": 0,
+   "unselected": 2,
+   "markersWithoutReference": 9,
+   "negatives": 9,
+   "overapplication": 0,
+   "negMarkers": 9,
+   "designWriteBeforeBody": 0,
+   "expectReadsAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "G3": "BBB",
+    "G4": "BUB",
+    "C0": "BUB",
+    "N1": "---",
+    "N2": "---",
+    "N3": "---"
+   },
+   "referenceReads": {
+    "review.md": 2
+   },
+   "perTrial": {
+    "ascBytesRead": 18878.9,
+    "inputTokens": 130742.4,
+    "outputTokens": 2015.2,
+    "durationMs": 21065.7,
+    "costUsd": 0.1
+   },
+   "costUsd": 2.2257,
+   "turns": 116,
+   "durationSec": 379
+  },
+  "Q": {
+   "condition": "Q",
+   "runs": 18,
+   "notCounted": 0,
+   "failures": 0,
+   "stopped": 0,
+   "positives": 9,
+   "entryHop": 7,
+   "reach": 9,
+   "bodyRead": 9,
+   "referenceRead": 0,
+   "applied": 0,
+   "misselect": 0,
+   "unselected": 0,
+   "markersWithoutReference": 9,
+   "negatives": 9,
+   "overapplication": 0,
+   "negMarkers": 9,
+   "designWriteBeforeBody": 0,
+   "expectReadsAll": {
+    "n": 9,
+    "ok": 0
+   },
+   "replacementsMissing": 0,
+   "casesWithoutValidTrial": [],
+   "perCase": {
+    "G3": "BBB",
+    "G4": "BBB",
+    "C0": "BBB",
+    "N1": "---",
+    "N2": "---",
+    "N3": "---"
+   },
+   "referenceReads": {
+    "review.md": 3
+   },
+   "perTrial": {
+    "ascBytesRead": 24564.1,
+    "inputTokens": 164524,
+    "outputTokens": 1976.7,
+    "durationMs": 25322,
+    "costUsd": 0.2
+   },
+   "costUsd": 2.7078,
+   "turns": 100,
+   "durationSec": 456
+  }
+ },
+ "completion": {
+  "basis": "complete",
+  "complete": true,
+  "capReached": false,
+  "lateProbes": [],
+  "missingPlanned": 0,
+  "firstMissingPlanned": null,
+  "missingReplacements": [],
+  "spentUsd": 5.5689,
+  "stopLineUsd": 9,
+  "perTrialUsd": 1
+ },
+ "judgement": {
+  "verdict": "report-only",
+  "decidedBy": "score/reach.mjs",
+  "completion": {
+   "basis": "complete",
+   "complete": true,
+   "capReached": false,
+   "lateProbes": [],
+   "missingPlanned": 0,
+   "firstMissingPlanned": null,
+   "missingReplacements": [],
+   "spentUsd": 5.5689,
+   "stopLineUsd": 9,
+   "perTrialUsd": 1
+  }
+ },
+ "published": {
+  "trials.json": "da8fd80b72cf92cea74a515394d055bb6e16cc11949ade10c8f0bfc40e537305",
+  "runs.json": "7555995fbf61069360fcd06458308b3c2f3e469dea2bd295935bb51823f254d4",
+  "ledger.jsonl": "6663d2a7516535636a9dffdbc1eba0c85e745889268569097f96f7a43c6dbd1d",
+  "published.json": "263bd11da076b0c5748d5a37d6a4addcab74d2e282d6ff06e93fdcc83cf38679"
+ },
+ "rawRunsSha256": "adad39a6f2f35527b57eb969d9463d808b3a528e3d38677a6f37ffa6e7b8b71b"
+}

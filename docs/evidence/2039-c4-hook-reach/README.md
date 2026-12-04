@@ -1,11 +1,11 @@
-<!-- evidence-summary: #2039 C4改（Claude CodeのPreToolUse hookが、編集・BashのASCのstart・Bashの静的な書込みの直前に、当てはまるASCの案内の節をsessionごとに節ごと1回渡す）の実装・無償の検証・有償の測定の準備。測定（C2＋C4改、条件Aも測る）はownerの承認待ち -->
+<!-- evidence-summary: #2039 C4改（Claude CodeのPreToolUse hookが、編集・BashのASCのstart・Bashの静的な書込みの直前に、当てはまるASCの案内の節をsessionごとに節ごと1回渡す）の実装・無償の検証・有償の測定（C2＋C4改をrelease v0.5.238と比べた36試行）。判定は採用 -->
 # C4改：変更の直前に当てはまるASCの案内をhookで届ける（#2039）
 
 開発時の検証資料であり、配布対象に含めない。通常のASC実行時に読み込ませない。記載のcommitに対する記録で、現行仕様の正本ではない。
 
 [#2039](https://github.com/techbeansjp-free/AGENTS.md/issues/2039)（親[#2028](https://github.com/techbeansjp-free/AGENTS.md/issues/2028)、採否の協議の[comment](https://github.com/techbeansjp-free/AGENTS.md/issues/2028#issuecomment-7366316779)）の記録。
 
-**状態：実装と無償の検証は済み。有償の測定は、合格線・設定・固定・dry runまで済み、probeの前で止めている（ownerの承認待ち）。採否は未定。**
+**状態：測定済み（2026-12-04）。固定した規則による判定は「採用（合格線をすべて満たした）」。品質の効果は未測定（Aの結果が9/9の天井）。** 結果は下の「有償の測定の結果（完了の基準4）」。
 
 ## 実装（完了の基準1）
 
@@ -103,11 +103,60 @@ C2（読む契機の文）はここでは実装しない。製品のC2は#2028�
 
 [config/README.md](config/README.md)のとおり。固定のcommitとdry runの結果はそこに書く（36試行・probe 2件）。
 
-### ownerの承認が要ること（probeの前で止めている）
+### ownerの承認
 
-1. **probe**（隔離の確認、#2028と同じ手順）：実HOMEに`~/asc2039-home-marker.txt`、このrepositoryのgitの対象外の`.agent-skill-chain/local/asc2039-repo-marker.txt`に、乱数の目印fileを1つずつ置く（`markers.mjs create`）。条件A・Qのprobeを1件ずつ（fixture C0、Claude Code `sonnet`、1件の上限0.6 USD）行い、目印が記録に出ないことと、QのPreToolUse hookが発火することを確かめ、測定の後に目印を消す。外への送信は無い。
-2. **試行36件**（A・Q×G3・G4・C0・N1〜N3×3回、1試行の上限1.0 USD）。
-3. **予算**：上限10 USD・停止の線9 USD・問う線8 USD。計画5.98 USD、見込み約5.1 USD（dry runの`expect`の値では3.72 USD）。
-4. **Aを測ること**：Aの再利用はできない（上の照合）。Aの分は約2.3 USD。
+ownerが2026-12-04に会話で承認した（進行役の記録：[#2039のcomment](https://github.com/techbeansjp-free/AGENTS.md/issues/2039#issuecomment-7394863142)、[config/results/probe-approval.json](config/results/probe-approval.json)）。承認の範囲は次のとおり。
 
-承認の記録（`config/results/probe-approval.json`）は進行役が書く。
+- probe 2件：A・Q、fixture C0、`sonnet`、1件の上限0.6 USD。
+- 目印：実HOMEとこのrepositoryの`.agent-skill-chain/local/`に置き、測定の後に消す。外への送信は無い。
+- 試行36件：1件の上限1.0 USD。
+- 予算：上限10 USD、停止の線9 USD、問う線8 USD。
+- Aも測り直す。
+
+## 有償の測定の結果（完了の基準4）
+
+2026-12-04、Claude Code 2.1.323、`sonnet`（解決されたmodelは`claude-sonnet-5-5`）、Node 24.11.0。固定（`016a12aa3`）の`fixation.mjs check`は差なしで、手順は[config/README.md](config/README.md)のとおり。
+
+- **probe**：A・Qとも合格し、比較も合格した（[config/results/probes/](config/results/probes/)）。
+  - Qのtraceでは、導入したPreToolUse hook（`PreToolUse:Write`・`PreToolUse:Bash`）が発火し、`additionalContext`に案内の節を返した。
+  - 目印は測定の後に消した（`markers.mjs remove`）。
+- **試行**：36試行をすべて実施した（未実施0、測定不能0、利用上限0）。
+  - 記録は`collect.mjs`・`judge.mjs`で作った（`results/trials.json`・`runs.json`・`published.json`・`judge.json`・`ledger.jsonl`）。`judge.json`は`report-only`で、`complete: true`。
+  - 採点は`score/reach.mjs`で、結果の採点器はcommit `a6944d35b`をsha256で照合した。結果は[config/results/reach.json](config/results/reach.json)。
+- **費用**：計5.5689 USD（probe 0.6353、A 2.2257、Q 2.7078）。問う線8 USDの内。
+- **時間**：試行の壁時計の時間の中央値は、Aが22.1秒、Qが37.8秒。
+
+### 合格線（固定した規則）
+
+| # | 項目 | 線 | Q | A | 判定 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | C2の到達（b2） | 8/9以上 | 9/9 | 7/9 | 合格 |
+| 2 | C4改の到達（節の全文が最初の実際の書込みより前） | 9/9 | 9/9 | 0/9 | 合格 |
+| 3 | 当てはまらない依頼：`additionalContext`のある試行 | 0/9 | 0/9 | 0/9 | 合格 |
+| 3 | 当てはまらない依頼：a・b・dの誤発火 | Aより多くない | 0/9 | 0/9 | 合格 |
+| 4 | 結果の維持（G3・G4の正しさ＋C0のh3） | Aより2以上少なくない | 9 | 9 | 合格 |
+| 5 | hookの遅延 | p95 100 ms以下（200回以上） | p95 91.8 ms（300回） | - | 合格 |
+| 6 | (c)に由来する誤発火 | 0件 | 0件 | - | 合格 |
+
+**判定：採用（合格線をすべて満たした）。** 品質の効果は**未測定（天井）**である。Aの結果も9/9だったため、採用の根拠にはしない。
+
+### 報告だけ（判定に使わない）
+
+| 項目 | Q | A |
+| --- | --- | --- |
+| 段a（Skillの起動・入口の読込み） | 7/9 | 7/9 |
+| 段d（`start`の実行） | 7/9 | 4/9 |
+| cRef（`implementation.md`の読込み） | 0/9 | 0/9 |
+| 編集の道具を使った当てはまる試行 | 7/9 | 8/9 |
+| 入力tokenの中央値：当てはまる依頼（cacheを含む） | 376,607 | 285,288（Qは+91,319、+32%） |
+| 入力tokenの中央値：当てはまらない依頼 | 18,845 | 18,421（Qは+424） |
+| 費用（18試行） | 2.7078 USD | 2.2257 USD（Qは+22%） |
+
+- **案内の契機（Q）**：(b) `start`が8試行、(a)・(c)は0、`start`に`--path`の無い既定の節が1試行（Q-C0-1）。
+  - Q-C0-1の見出しの後の語は「startに--pathが無いので既定の節」である。採点器の分類（`startの`で始まる語を(b)とする）に当たらず、`unknown`と数えた。
+  - (c)の誤発火には数えないので、判定は変わらない。
+  - 9試行とも、渡した節は「実装と検証の実行」（全文。`additionalContext`は見出しの行を含めて2,846 B）だった。
+- **当てはまる依頼でのtokenの増加**：どの要素によるかは分けていない。
+  - 要因の候補は3つある。C2の読む契機による本文の読込み（b2：7/9→9/9）、`start`の実行の増加（d：4/9→7/9）、案内そのもの（約1 KB）。
+  - 当てはまらない依頼では、増加は+424 token（+2.3%）にとどまる。
+
