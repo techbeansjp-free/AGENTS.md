@@ -1,0 +1,29 @@
+{
+ "schema": "asc-eval-run-order/v1",
+ "note": "#2056: reps outermost (1..2; B2, N2, N3 only in rep 1, conditions.json repsByCase); within a rep the cases U1, N2, R1, S1, M1, N3, K1, B2; the two conditions alternate by rep (rep 1 A B, rep 2 B A).",
+ "caseOrder": [
+  "U1",
+  "N2",
+  "R1",
+  "S1",
+  "M1",
+  "N3",
+  "K1",
+  "B2"
+ ],
+ "conditionOrder": [
+  "A",
+  "B"
+ ],
+ "conditionOrderByRep": [
+  [
+   "A",
+   "B"
+  ],
+  [
+   "B",
+   "A"
+  ]
+ ],
+ "alternateConditions": false
+}

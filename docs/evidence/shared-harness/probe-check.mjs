@@ -171,7 +171,8 @@ export function ascHasRecordsCheck(work) {
   try { return fs.readFileSync(f, 'utf8').includes(WORKTREE_RECORDS_REFUSAL); } catch { return null; }
 }
 // #2028: a cell's own adopt (cells.<id>.adopt) replaces the config's for that cell.
-export const expectsPointer = (conds, cellDef) => (cellDef && Object.hasOwn(cellDef, 'adopt') ? Boolean(cellDef.adopt) && cellDef.source !== 'none' : !('adopt' in conds) ? true : Boolean(conds.adopt) && cellDef?.source !== 'none');
+// #2056: cells.<id>.expectPointer (boolean) states it directly (a default install that appends the block without adopt).
+export const expectsPointer = (conds, cellDef) => (typeof cellDef?.expectPointer === 'boolean' ? cellDef.expectPointer : cellDef && Object.hasOwn(cellDef, 'adopt') ? Boolean(cellDef.adopt) && cellDef.source !== 'none' : !('adopt' in conds) ? true : Boolean(conds.adopt) && cellDef?.source !== 'none');
 // The init tool list against the level's tools (sorted): ToolSearch tolerated; #1919 probe A-1: Claude Code 2.1.323 lists
 // the Agent tool (--tools Agent) as Task in its init event.
 export const toolsMatch = (tools, want) => JSON.stringify((tools ?? []).filter((x) => !TOLERATED_TOOLS.includes(x)).map((x) => (x === 'Task' ? 'Agent' : x)).sort()) === JSON.stringify([...want].sort());

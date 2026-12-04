@@ -271,11 +271,12 @@ export function makeFixture(condition, fixtureId, tarball, digest, dir, tempPare
   // .agent-skill-chain/project/context.json and their own Skill in .claude/skills/<name>/), in the same commit so every
   // fixture keeps the same commit subjects. A file ASC installed is never replaced.
   const after = [];
+  // #2056: a value may also be a file of the evidence directory pinned by sha256 ({from, sha256[, entry]}, as extraFiles).
   for (const [name, text] of Object.entries(afterInstallFilesOf(conds, condition, fixtureId))) {
     const p = path.join(wt, name);
     if (fs.existsSync(p)) throw new Error(`afterInstallFiles may not replace an existing file ${name}`);
     fs.mkdirSync(path.dirname(p), {recursive: true});
-    fs.writeFileSync(p, text);
+    fs.writeFileSync(p, extraFileBytes(name, text));
     after.push(name);
   }
   git(['add', '-A'], wt);
