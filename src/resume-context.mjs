@@ -12,6 +12,7 @@ const MAX_BRANCH=200,MAX_WORKTREES=20,MAX_INPUT=65536,MAX_TEXT=4000,GIT_TIMEOUT=
 // Standard ASC branch: <type>/<issue>-<slug> (skills/asc/references/workspace.md).
 const ISSUE_BRANCH=/^(?:feature|fix|refactor|test|docs|chore)\/(\d+)-[a-z0-9-]+$/;
 const HEADER='ASC: Contextが要約または新しいものに置き換わった。要約・記憶・引継ぎ文を手掛かりにし、次のrepositoryの状態とIssue・PRの記録で現在地を確かめてから続ける。食い違えばrepositoryを正とする（ASCのskills/asc/references/coordination.md「Contextの更新と引継ぎ」）。';
+const DELEGATION='委任の記録: 既定branch（origin/HEAD）に.agent-skill-chain/project/delegation.mdがある。利用者に続けるかを聞いて終える前と、見つけた不具合・残件を報告して終える前に、既定branchの記録を読む（ASCのskills/asc/references/coordination.md「委任の記録」）。';
 const FOOTER='次の手順: 要約（/clearの後なら引継ぎ文）にある次の手順を、担当IssueとPRの最新の記録・上の状態と照らしてから実行する。このhookはIssue・PRを読まない。報告は利用者が会話で書いている言語で続ける。merge等の許可と取消しは、要約を許可とみなさず、ASCのskills/asc/SKILL.md「許可されたmerge」に従って照合する。';
 
 function cleanEnv(){
@@ -85,11 +86,14 @@ export function resumeContext(directory,{git=defaultGit,now=Date.now,deadline=DE
  const top=run(directory,['rev-parse','--show-toplevel']);
  if(top.error||top.status!==0)return compose([`作業場所: ${directory}（Git管理外、またはGitを読めない。ファイルの実体で確かめる）`]);
  const current=top.stdout.trim();
+ // Only the local remote-tracking ref is read (no fetch): a missing ref, file or any error omits the line.
+ const record=run(current,['cat-file','-t','origin/HEAD:.agent-skill-chain/project/delegation.md']);
+ const delegation=!record.error&&record.status===0&&record.stdout.trim()==='blob'?[DELEGATION]:[];
  const listed=run(directory,['worktree','list','--porcelain']);
- if(listed.error||listed.status!==0)return compose([`現在の作業場所: ${current}`,'worktree一覧を読めない。`git worktree list`で確かめる。']);
+ if(listed.error||listed.status!==0)return compose([`現在の作業場所: ${current}`,...delegation,'worktree一覧を読めない。`git worktree list`で確かめる。']);
  const all=parseWorktrees(listed.stdout).filter(w=>!w.bare);
  const ordered=[...all.filter(w=>w.path===current),...all.filter(w=>w.path!==current)];
- const fixed=[`現在の作業場所: ${current}`,'worktree（他のsessionのものを含む。Issue番号はbranch名からの推定で、担当とIssueの対応はIssue・PRで確かめる）:'];
+ const fixed=[`現在の作業場所: ${current}`,...delegation,'worktree（他のsessionのものを含む。Issue番号はbranch名からの推定で、担当とIssueの対応はIssue・PRで確かめる）:'];
  const entries=[];
  for(const w of ordered.slice(0,MAX_WORKTREES)){
   let state;

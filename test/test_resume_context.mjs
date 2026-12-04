@@ -149,3 +149,27 @@ test('an unknown option is refused instead of being read as a directory',()=>{
  const r=spawnSync(process.execPath,[cli,'resume-context','--hooks'],{encoding:'utf8'});
  assert.equal(r.status,1);assert.match(r.stderr,/resume-context \[<directory>\]/);
 });
+
+test('a delegation record on the default branch (origin/HEAD) adds one line; none, a missing ref or an error adds nothing',t=>{
+ const {main,work}=repository(t);
+ const env={...process.env,GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
+ const git=(...args)=>execFileSync('git',['-C',main,...args],{encoding:'utf8',env}).trim();
+ const line=/^委任の記録: 既定branch（origin\/HEAD）に\.agent-skill-chain\/project\/delegation\.mdがある。.*「委任の記録」）。$/m;
+ assert.doesNotMatch(resumeContext(work),/委任の記録/,'no origin/HEAD');
+ git('update-ref','refs/remotes/origin/main','HEAD');git('symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/main');
+ assert.doesNotMatch(resumeContext(work),/委任の記録/,'origin/HEAD without the record');
+ // The record exists only on a commit that origin/HEAD points to, not in either worktree.
+ const blob=execFileSync('git',['-C',main,'hash-object','-w','--stdin'],{input:'# 委任の記録\n',encoding:'utf8',env}).trim();
+ const tree=execFileSync('git',['-C',main,'mktree'],{input:`100644 blob ${blob}\tdelegation.md\n`,encoding:'utf8',env}).trim();
+ const project=execFileSync('git',['-C',main,'mktree'],{input:`040000 tree ${tree}\tproject\n`,encoding:'utf8',env}).trim();
+ const asc=execFileSync('git',['-C',main,'mktree'],{input:`040000 tree ${project}\t.agent-skill-chain\n`,encoding:'utf8',env}).trim();
+ git('update-ref','refs/remotes/origin/main',git('commit-tree',asc,'-p','HEAD','-m','record'));
+ const text=resumeContext(work),lines=text.split('\n');
+ assert.match(text,line);
+ assert.equal(lines.findIndex(l=>line.test(l)),lines.findIndex(l=>l.startsWith('現在の作業場所: '))+1,'right after the current place');
+ assert.match(resumeContext(main),line);
+ const failing=(cwd,args)=>args[0]==='cat-file'?{status:null,stdout:'blob\n',error:Error('spawn failed')}:args[0]==='rev-parse'?{status:0,stdout:'/w\n'}:args[0]==='worktree'?{status:0,stdout:'worktree /w\nHEAD 1\nbranch refs/heads/main\n'}:{status:0,stdout:''};
+ assert.doesNotMatch(resumeContext('/w',{git:failing}),/委任の記録/);
+ const absent=(cwd,args)=>args[0]==='cat-file'?{status:128,stdout:''}:failing(cwd,args);
+ assert.doesNotMatch(resumeContext('/w',{git:absent}),/委任の記録/);
+});
