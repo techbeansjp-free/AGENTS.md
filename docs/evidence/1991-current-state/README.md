@@ -1,4 +1,4 @@
-<!-- evidence-summary: 評価記録ではない。#1991の0 USD現状整理（addyosmani/agent-skillsの対象commit・license固定、前回調査との差分、26 SkillとASCの照合表、不足の候補一覧、候補と既存の決裁の照合）。採否・評価・試作・製品変更なし -->
+<!-- evidence-summary: 評価記録ではない。#1991の0 USD現状整理（addyosmani/agent-skillsの対象commit・license固定、前回調査との差分、26 SkillとASCの照合表、不足の候補一覧、候補と既存の決裁の照合、不採用・現行維持とした16件の再検討）。採否・評価・試作・製品変更なし -->
 # #1991 現状整理：外部26 SkillとASCの照合（0 USD）
 
 #1987の判断確定前にIssueが許す範囲だけを行った資料整理。範囲の確認：[#1987のコメント](https://github.com/techbeansjp-free/AGENTS.md/issues/1987#issuecomment-7397709286)の「#1991」節（外部repoの対象commit・licenseの固定と、26 SkillとASCの照合表）。有料評価・試作・製品変更・採否判断・既存Issue本文の変更はしていない。
