@@ -162,16 +162,18 @@ function deletion(cw){
   return recursive&&targets.length?{targets,selective:false}:null;
  }
  if(n==='find'){
-  const exec=args.findIndex(a=>['-exec','-execdir','-ok','-okdir'].includes(a.v));
-  if(exec>=0&&args[exec+1]&&SHELL.test(name(args[exec+1]))&&shellDeletes(args.slice(exec+2)))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
-  const del=args.some((a,i)=>a.v==='-delete'||(['-exec','-execdir','-ok','-okdir'].includes(a.v)&&args[i+1]&&name(args[i+1])==='rm'));
+  // The command of -exec after its wrappers (-exec sudo rm …).
+  const execs=args.flatMap((a,i)=>['-exec','-execdir','-ok','-okdir'].includes(a.v)?[commandWords(args.slice(i+1))]:[]).filter(c=>c.length);
+  if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c.slice(1))))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
+  const del=args.some(a=>a.v==='-delete')||execs.some(c=>name(c[0])==='rm');
   if(!del)return null;
-  // .git by name is the repository's history wherever find starts.
-  if(args.some((a,i)=>/^-i?(?:name|path|wholename)$/.test(a.v)&&/(?:^|\/|\*)\.git(?:$|\/|\*)/.test(args[i+1]?.v??'')))return {root:'.gitを名前で選んで消す'};
+  // .git chosen by a name, path or regex test is the repository's history wherever find starts.
+  if(args.some((a,i)=>/^-i?(?:name|path|wholename|regex)$/.test(a.v)&&namesGit(a.v,args[i+1]?.v??'')))return {root:'.gitを名前で選んで消す'};
   let i=0;while(args[i]&&/^-[HLP]$/.test(args[i].v))i++;
   const targets=[];for(;i<args.length;i++){if(/^[-(!]/.test(args[i].v))break;targets.push(args[i]);}
-  // Selective: a name test whose pattern is not all entries (or -empty), without a negation or an alternative.
-  const selective=!args.some(a=>a.v==='!'||a.v==='-not'||a.v==='-o'||a.v==='-or')&&args.some((a,i)=>a.v==='-empty'||/^-(?:i?name|i?path|i?wholename|i?regex)$/.test(a.v)&&!ALL.test(args[i+1]?.v??'*'));
+  // Selective: a -name test whose pattern is not all entries (or -empty), without a negation, an alternative or a
+  // comma. -path, -wholename and -regex match whole paths and are not read as selective.
+  const selective=!args.some(a=>['!','-not','-o','-or',','].includes(a.v))&&args.some((a,i)=>a.v==='-empty'||/^-i?name$/.test(a.v)&&!ALL.test(args[i+1]?.v??'*'));
   return {targets:targets.length?targets:[{v:'.',expand:false}],selective};
  }
  if(n==='xargs'){
@@ -205,8 +207,30 @@ function commands(tokens){
  return out;
 }
 
+// Whether a find test's pattern can select .git (a glob for -name/-path/-wholename, a regular expression for -regex).
+function namesGit(test,pattern){
+ if(test.endsWith('regex'))return /\\?\.git(?![\w-])/i.test(pattern);
+ try{
+  const re=new RegExp(`^${pattern.replace(/[.+^${}()|\\]/g,'\\$&').replaceAll('*','.*').replaceAll('?','.')}$`,test.startsWith('-i')?'i':'');
+  return ['.git','./.git','x/.git'].some(p=>re.test(p));
+ }catch{return /\.git(?![\w-])/.test(pattern);}
+}
 // Whether shell -c code given by find -exec or xargs deletes recursively (its targets come from find or the input).
 const shellDeletes=args=>{const c=args.findIndex(a=>/^-[a-z]*c[a-z]*$/.test(a.v));return c>=0&&/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/.test(args[c+1]?.v??'');};
+
+// The code of the substitutions in the words and redirection targets of a simple command that mention a deletion.
+function substitutions(cmd){
+ const codes=[];
+ for(const w of [...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)]){
+  if(!w.expand||!HINT.test(w.v))continue;
+  const t=w.v;
+  for(let i=0;i<t.length;i++){
+   if((t[i]==='$'||t[i]==='<'||t[i]==='>')&&t[i+1]==='('&&t[i+2]!=='('){const e=matchParen(t,i+1);codes.push(t.slice(i+2,e<0?t.length:e));i=e<0?t.length:e;}
+   else if(t[i]==='`'){const e=t.indexOf('`',i+1);codes.push(t.slice(i+1,e<0?t.length:e));i=e<0?t.length:e;}
+  }
+ }
+ return codes;
+}
 
 /** null, or {decision: 'deny'|'ask', reason} of the first refused target (deny wins over ask) in a Bash command.
  * ctx.cwd null: the directory is not known (code run after a cd that is not static). */
@@ -216,6 +240,12 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
  for(const cmd of commands(lex(command))){
   if(cmd.scope==='('){scopes.push(base);continue;}
   if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
+  // Code in command and process substitutions ($(…), `…`, <(…)) runs too.
+  if(depth<3)for(const code of substitutions(cmd)){
+   const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots},depth+1,new Map(vars));
+   if(d?.decision==='deny')return d;
+   ask??=d;
+  }
   const cw=commandWords(cmd.words);
   assign(cw,cmd.words,vars,ctx);
   if(!cw.length)continue;

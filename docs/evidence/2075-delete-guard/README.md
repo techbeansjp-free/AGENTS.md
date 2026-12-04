@@ -37,3 +37,6 @@
   - M1 値を変える展開（`${X%/*}`等）、M2 brace展開 → 静的に決まらないとして拒否。M3 採用済みの利用先の外し方 → USAGEに`.claude/settings.json`の1項目を消すと書いた。
   - L1 引数を取るwrapperのoption、L2 `find -exec`・`xargs`のshell・`~user`、L4 mktempの後に続くcommand → 拒否。L3 `-empty`は個別の削除、`-mtime`等は全部とみなす（repositoryの根では.gitを壊すため）。L5 文書の矛盾 → 直した。L7 確認（ask）でも案内の目印を作っていた → 判定を出したcallでは案内を出さず目印も作らない。
   - 未対応（Low、記録のみ）：`echo 'rm -rf /' | sh`のようにpipeでshellへ渡すcodeは読まない。
+- 2回目（是正の再レビュー、範囲を限定）：HEAD `d6d4eaa648446b794b3bfd1f0dff47167e96a006`、差分sha256 `a7184feaec23b7a43492a4a263b72e9e09ab229913ca9c43fca7dad478c65e36`。H1の一部（`-path`・`-regex`で全部を選ぶ、`-regex`・globで`.git`を選ぶ）が残り、範囲外のMedium（command置換・process置換の中の削除を読まない）が新たに出た。
+  - 是正：`-path`・`-wholename`・`-regex`は個別の削除とみなさない。`-name`・`-path`・`-regex`の型を`.git`に当てはめ、一致すれば拒否。`,`演算子も個別とみなさない。`-exec`の後のwrapper（`sudo rm`）を読む。`$(…)`・`` `…` ``・`<(…)`の中を同じ判定にかける。
+  - 是正しないLow（記録のみ）：`env -C`・`sudo -D`による作業dirの変更、subshell・pipeの範囲での変数の区切り、main checkoutの根での`find . -type d -empty -delete`（`.git`の空dirが消え得るが作り直せる）、pipeでshellへ渡すcode。

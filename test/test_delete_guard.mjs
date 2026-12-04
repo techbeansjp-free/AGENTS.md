@@ -40,6 +40,10 @@ const DENY=[
  "find . -name a -o -name '*' -delete",'find . -mtime +7 -delete','X=/tmp/a; rm -rf "${X%/*}"','X=/tmp/abc; rm -rf "${X:0:4}"','rm -rf {/tmp,/var/tmp}/*','rm -rf /tmp{,}',
  'sudo -u x rm -rf /','nice -n 10 rm -rf /','env -u V rm -rf /','timeout -s KILL 5 rm -rf /','find . -exec sh -c \'rm -rf "$1"\' _ {} \\;',
  'ls | xargs sh -c \'rm -rf "$@"\' _','rm -rf ~root','T=$(mktemp -d; echo /); rm -rf "$T"',
+ // re-review: whole-path tests, .git by regex or a glob, the comma operator, -exec after a wrapper, substitutions
+ "find . -path './*' -delete","find . -path '*/*' -exec rm -rf {} +","find . -regex '\\./.*' -delete","find . -regex '.+' -delete",
+ "find . -regex '.*/\\.git' -exec rm -rf {} +","find . -name '.gi?' -exec rm -rf {} +",'find . -name x , -delete','find . -exec sudo rm -rf {} +',
+ 'out=$(rm -rf "$TMPDIR"/* 2>&1) || echo "$out"','echo `rm -rf /`','diff <(rm -rf ~) x',
 ];
 const ASK=[
  'rm -rf /Users/u/Library/Caches','rm -rf ~/other-project/build','rm -rf /opt/homebrew/var/x','sudo rm -rf /usr/local','echo hi && rm --recursive ~/x',
@@ -52,7 +56,7 @@ const PASS=[
  // variables assigned in the same command: a literal path, mktemp -d, a loop over literal paths
  'T=$(mktemp -d); trap "rm -rf $T" EXIT; rm -rf "$T"','T=`mktemp -d`; rm -rf $T',`D=${SP}/a; rm -rf "$D"`,'export TMPDIR=/private/var/tmp/asc-2056/tmp; rm -rf "$TMPDIR"',
  `for d in ${SP}/a ${SP}/b; do rm -rf "$d"; done`,'B=/tmp/w; rm -rf "$B/out" "${B}/log"','cd "$D"; cd /tmp/w && rm -rf out','(cd /tmp/w && rm -rf out) && rm -rf dist',
- 'find . -type d -empty -delete','find . -name "*.orig" -o -print','X=/tmp/a; rm -rf "${X:-/tmp/b}"','T=$(mktemp -d -t asc.XXXX); rm -rf "$T"','sudo -u x rm -rf /tmp/w',
+ 'find . -type d -empty -delete','find src -path "*/gen/*" -delete','echo "$(ls -la)"','find . -name "*.github-cache" -delete','find . -name "*.orig" -o -print','X=/tmp/a; rm -rf "${X:-/tmp/b}"','T=$(mktemp -d -t asc.XXXX); rm -rf "$T"','sudo -u x rm -rf /tmp/w',
  // not recursive, not a deletion, or the deletion is only data (quotes, here-documents, messages)
  'rm -f "$TMPDIR/foo"','rm foo.txt','ls | xargs rm -f','git worktree remove /r/repo/.worktrees/x','git rm -r src/old','find . -name "*.log" -print',
  'git commit -m "rm -rf $TMPDIR is bad"',"echo 'rm -rf /'",'gh issue comment 1 --body-file - <<EOF\nrm -rf "$TMPDIR"\nEOF','cat <<\'EOF\' > x.md\nrm -rf /\nEOF',
