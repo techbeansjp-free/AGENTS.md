@@ -51,8 +51,8 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // skills/review-and-remediation/references/review-request-template.md: 319 restores the reserve.
 // #2065 retires the two optional assets and adds one reference, distributed twice (runtime and canonical): net 0.
 // #2063 adds src/notify.mjs: 320. #2073 adds src/secret-guard.mjs: 321.
-// #2075 adds src/delete-guard.mjs: 322.
-const maxAssets=322;
+// #2075 adds src/delete-guard.mjs: 322. #2062 adds src/external-change-guard.mjs: 323.
+const maxAssets=323;
 const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.
 // src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.
