@@ -1,0 +1,74 @@
+{
+ "schema": "asc-2039-latency/v1",
+ "measuredAt": "2026-12-03T04:03:34.638Z",
+ "node": "v24.11.0",
+ "platform": "darwin 25.6.0 x64",
+ "cpus": 8,
+ "cpuModel": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+ "loadAverageBefore": [
+  555.8,
+  515.6,
+  403.1
+ ],
+ "loadAverageAfter": [
+  556.2,
+  529.6,
+  423.5
+ ],
+ "method": "spawnSync of a new Node process of the project launcher per hook input (stdin JSON), wall time from spawn to exit; kinds interleaved",
+ "summary": {
+  "n": 300,
+  "p50Ms": 390.1,
+  "p95Ms": 600.4,
+  "maxMs": 804.3
+ },
+ "byKind": {
+  "edit-new-session": {
+   "n": 60,
+   "p50Ms": 382.5,
+   "p95Ms": 560.4,
+   "maxMs": 622.2,
+   "printed": 60
+  },
+  "bash-write-new-session": {
+   "n": 60,
+   "p50Ms": 394.4,
+   "p95Ms": 598.2,
+   "maxMs": 662.9,
+   "printed": 60
+  },
+  "bash-start-new-session": {
+   "n": 60,
+   "p50Ms": 386.5,
+   "p95Ms": 600.4,
+   "maxMs": 677,
+   "printed": 60
+  },
+  "bash-read-only": {
+   "n": 60,
+   "p50Ms": 393.4,
+   "p95Ms": 581.1,
+   "maxMs": 804.3,
+   "printed": 0
+  },
+  "bash-after-all-given": {
+   "n": 60,
+   "p50Ms": 380,
+   "p95Ms": 589.1,
+   "maxMs": 663.2,
+   "printed": 0
+  }
+ },
+ "inProcessEditContext": {
+  "n": 300,
+  "p50Ms": 0.9,
+  "p95Ms": 10.9,
+  "maxMs": 187.6
+ },
+ "baselineNodeEmpty": {
+  "n": 60,
+  "p50Ms": 281.1,
+  "p95Ms": 410.6,
+  "maxMs": 490.4
+ }
+}

@@ -1,0 +1,261 @@
+{
+  "schema": "asc-1987-f2-rereview-causes/v1",
+  "estimate": "USD is estimated from tokens and list prices (not a billed amount); cycleMinutes = gap since the previous review of the Issue + the review session, and includes the fix, CI and any other wait",
+  "total": {
+    "weight": 141,
+    "usd": 150.67,
+    "reviewMinutes": 405.3,
+    "cycleMinutes": 8000.9,
+    "medianCycleMinutes": 10.1,
+    "issues": 17,
+    "sessions": 141,
+    "basisR": 108
+  },
+  "byKind": {
+    "initial": {
+      "weight": 50,
+      "usd": 74.18,
+      "reviewMinutes": 168.9,
+      "cycleMinutes": 5849,
+      "medianCycleMinutes": 33.2,
+      "issues": 17,
+      "sessions": 50,
+      "basisR": 50
+    },
+    "rereview": {
+      "weight": 82,
+      "usd": 56.87,
+      "reviewMinutes": 139.4,
+      "cycleMinutes": 1939.7,
+      "medianCycleMinutes": 7.45,
+      "issues": 16,
+      "sessions": 82,
+      "basisR": 49
+    },
+    "nonreview": {
+      "weight": 6,
+      "usd": 15.92,
+      "reviewMinutes": 89.4,
+      "cycleMinutes": 167.8,
+      "medianCycleMinutes": 15.05,
+      "issues": 3,
+      "sessions": 6,
+      "basisR": 6
+    },
+    "split": {
+      "weight": 2,
+      "usd": 3.69,
+      "reviewMinutes": 7.6,
+      "cycleMinutes": 7.6,
+      "medianCycleMinutes": 3.8,
+      "issues": 2,
+      "sessions": 2,
+      "basisR": 2
+    },
+    "failed": {
+      "weight": 1,
+      "usd": 0,
+      "reviewMinutes": 0,
+      "cycleMinutes": 36.8,
+      "medianCycleMinutes": 36.8,
+      "issues": 1,
+      "sessions": 1,
+      "basisR": 1
+    }
+  },
+  "rereviewsByTrigger": {
+    "HM": {
+      "weight": 62,
+      "usd": 43.91,
+      "reviewMinutes": 111.4,
+      "cycleMinutes": 1073,
+      "medianCycleMinutes": 5.4,
+      "issues": 15,
+      "sessions": 62,
+      "basisR": 31
+    },
+    "low": {
+      "weight": 9,
+      "usd": 5.44,
+      "reviewMinutes": 12.3,
+      "cycleMinutes": 411.6,
+      "medianCycleMinutes": 11.8,
+      "issues": 5,
+      "sessions": 9,
+      "basisR": 7
+    },
+    "bot": {
+      "weight": 7,
+      "usd": 4.72,
+      "reviewMinutes": 10.5,
+      "cycleMinutes": 300.3,
+      "medianCycleMinutes": 24,
+      "issues": 5,
+      "sessions": 7,
+      "basisR": 7
+    },
+    "main": {
+      "weight": 2,
+      "usd": 1.76,
+      "reviewMinutes": 2.2,
+      "cycleMinutes": 31.2,
+      "medianCycleMinutes": 15.6,
+      "issues": 1,
+      "sessions": 2,
+      "basisR": 2
+    },
+    "rerun": {
+      "weight": 1,
+      "usd": 0.77,
+      "reviewMinutes": 2.1,
+      "cycleMinutes": 3.1,
+      "medianCycleMinutes": 3.1,
+      "issues": 1,
+      "sessions": 1,
+      "basisR": 1
+    },
+    "post": {
+      "weight": 1,
+      "usd": 0.28,
+      "reviewMinutes": 0.9,
+      "cycleMinutes": 120.5,
+      "medianCycleMinutes": 120.5,
+      "issues": 1,
+      "sessions": 1,
+      "basisR": 1
+    }
+  },
+  "hmRereviewsByCause": {
+    "evaldesign": {
+      "weight": 13.33,
+      "usd": 12.9,
+      "reviewMinutes": 30.78,
+      "cycleMinutes": 353.72,
+      "medianCycleMinutes": 14.5,
+      "issues": 7,
+      "sessions": 21,
+      "basisR": 4
+    },
+    "fix": {
+      "weight": 12,
+      "usd": 9.05,
+      "reviewMinutes": 24,
+      "cycleMinutes": 315.5,
+      "medianCycleMinutes": 9,
+      "issues": 6,
+      "sessions": 14,
+      "basisR": 14
+    },
+    "impl": {
+      "weight": 13.33,
+      "usd": 8.35,
+      "reviewMinutes": 25.38,
+      "cycleMinutes": 128.82,
+      "medianCycleMinutes": 6.8,
+      "issues": 8,
+      "sessions": 18,
+      "basisR": 10
+    },
+    "claim": {
+      "weight": 9.33,
+      "usd": 6.03,
+      "reviewMinutes": 13.07,
+      "cycleMinutes": 207.63,
+      "medianCycleMinutes": 4.1,
+      "issues": 8,
+      "sessions": 15,
+      "basisR": 4
+    },
+    "scope": {
+      "weight": 6.5,
+      "usd": 3.83,
+      "reviewMinutes": 9.12,
+      "cycleMinutes": 33,
+      "medianCycleMinutes": 3.4,
+      "issues": 10,
+      "sessions": 11,
+      "basisR": 2
+    },
+    "drift": {
+      "weight": 7.5,
+      "usd": 3.74,
+      "reviewMinutes": 9.05,
+      "cycleMinutes": 34.33,
+      "medianCycleMinutes": 3.75,
+      "issues": 9,
+      "sessions": 14,
+      "basisR": 1
+    }
+  },
+  "medianRereviewsPerIssue": 3,
+  "perIssue": {
+    "1956": {
+      "reviews": 4,
+      "rereviews": 2
+    },
+    "1957": {
+      "reviews": 4,
+      "rereviews": 3
+    },
+    "1963": {
+      "reviews": 14,
+      "rereviews": 8
+    },
+    "1964": {
+      "reviews": 18,
+      "rereviews": 10
+    },
+    "1969": {
+      "reviews": 16,
+      "rereviews": 11
+    },
+    "1973": {
+      "reviews": 25,
+      "rereviews": 16
+    },
+    "1976": {
+      "reviews": 6,
+      "rereviews": 3
+    },
+    "1979": {
+      "reviews": 2,
+      "rereviews": 1
+    },
+    "1982": {
+      "reviews": 4,
+      "rereviews": 3
+    },
+    "1984": {
+      "reviews": 10,
+      "rereviews": 4
+    },
+    "1988": {
+      "reviews": 1,
+      "rereviews": 0
+    },
+    "1992": {
+      "reviews": 2,
+      "rereviews": 1
+    },
+    "1993": {
+      "reviews": 7,
+      "rereviews": 3
+    },
+    "1995": {
+      "reviews": 2,
+      "rereviews": 1
+    },
+    "2003": {
+      "reviews": 21,
+      "rereviews": 13
+    },
+    "2013": {
+      "reviews": 3,
+      "rereviews": 2
+    },
+    "2014": {
+      "reviews": 2,
+      "rereviews": 1
+    }
+  }
+}
