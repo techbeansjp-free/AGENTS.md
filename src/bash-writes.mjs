@@ -126,7 +126,7 @@ const WRAPPERS=new Set(['sudo','command','exec','nohup','time','nice','builtin',
 const base=w=>w.v.split('/').at(-1);
 // Write signs of inline code; a string literal right after the call is taken as its path.
 const CODE_WRITES={
- python:[/\.open\s*\(\s*(?:mode\s*=\s*)?['"](?:[wax]b?\+?|r\+b?|rb\+)['"]\s*[,)]/,/\bopen\s*\([^()]*,\s*mode\s*=\s*['"](?:[wax]b?\+?|r\+b?|rb\+)['"]/,/\bopen\s*\(\s*(?:(['"])([^'"]*)\1(?=\s*,)|(?:[^()]|\([^()]*\))*?),\s*(?:mode\s*=\s*)?['"][rbt]*[wax+][rbtwax+]*['"]/,/\.(?:write_text|write_bytes|touch|unlink)\s*\(/,/\bPath\s*\([^()]*\)\.(?:rename|replace)\s*\(/,/\bshutil\.(?:copy\w*|move|rmtree)\s*\(/,/\bos\.(?:rename|replace|remove|unlink)\s*\(/],
+ python:[/\.open\s*\(\s*(?:mode\s*=\s*)?['"](?:[wax]b?\+?|r\+b?|rb\+)['"]\s*[,)]/,/\bopen\s*\([^()]*,\s*mode\s*=\s*['"](?:[wax]b?\+?|r\+b?|rb\+)['"]/,/\bopen\s*\(\s*(?:(['"])([^'"]*)\1\s*(?=,)|(?:[^()]|\([^()]*\))*?),\s*(?:mode\s*=\s*)?['"][rbt]*[wax+][rbtwax+]*['"]/,/\.(?:write_text|write_bytes|touch|unlink)\s*\(/,/\bPath\s*\([^()]*\)\.(?:rename|replace)\s*\(/,/\bshutil\.(?:copy\w*|move|rmtree)\s*\(/,/\bos\.(?:rename|replace|remove|unlink)\s*\(/],
  node:[/\b(?:writeFile|appendFile|copyFile|rename|unlink|rm|truncate)(?:Sync)?\s*\(\s*(?:(['"`])(.*?)\1)?/,/\bcreateWriteStream\s*\(\s*(?:(['"`])(.*?)\1)?/,/\bcpSync\s*\(/],
  ruby:[/\b(?:File|IO)\.write\s*\(\s*(?:(['"])(.*?)\1)?/,/\bFile\.open\s*\(\s*(?:(['"])(.*?)\1|[^,()]*)\s*,\s*['"][wa]/,/\bFileUtils\./],
  perl:[/\bopen\s*\(?\s*(?:my\s+)?\$?\w+\s*,\s*['"]\s*(?:>|\+<)/,/\bopen\s*\(?\s*\w+\s*,\s*['"]>/,/\b(?:unlink|rename)\s*\(/],

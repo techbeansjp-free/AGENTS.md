@@ -91,6 +91,10 @@ test('(c) review fixes: python open() with a nested first argument, comparison f
   'bash -c "$CMD"','perl -lpi -e "s/a/b/" f.txt','(( n > 0 )) && echo x > out.txt','[[ -f a ]] && echo x > out.txt','[ "$a" > "$b" ]'])
   assert.equal(bash(c).trigger,'write',c);
  assert.deepEqual(bash('(( n > 0 )) && echo x > out.txt').paths,['out.txt']);
+ assert.deepEqual(bash("python3 -c \"open('a' ,'w')\"").paths,['a']);
+ assert.deepEqual(bash("python3 -c \"open(os.path.join(d,'a.txt'),'w')\""),{trigger:'write',paths:[],unknown:true});
+ assert.equal(bash("python3 -c \"foo(open('a'), 'w')\"").trigger,null);
+ assert.equal(bash('bash -c "echo x > $DIR/a"').trigger,'write');
  for(const c of ['bash -c "echo $HOME"','bash -lc "cd $REPO && npm test"','sh -c "ls $DIR"'])assert.equal(bash(c).trigger,null,c);
 });
 
