@@ -219,7 +219,10 @@ test('start names where the matching sections are (path, headings, bytes; not th
  assert.equal(g.bytes,g.sections.reduce((n,h)=>n+Buffer.byteLength(sectionText(text,h)),0));
  assert.deepEqual(startGuidance([]).sections,['変更前の確認','実装と検証の実行']);
  assert.deepEqual(startGuidance(['docs/db/tables.md']).sections,['実装と検証の実行']);
- const out=spawnSync(process.execPath,[cli,'start',root,'--path','src/a.mjs'],{encoding:'utf8'});
+ // An ordinary directory: in CI the checkout is not a dedicated worktree, which start refuses for a Git directory.
+ const plain=tempDir('asc-start-guidance-');
+ const out=spawnSync(process.execPath,[cli,'start',plain,'--path','src/a.mjs'],{encoding:'utf8'});
+ fs.rmSync(plain,{recursive:true,force:true});
  assert.equal(out.status,0);
  const keys=Object.keys(JSON.parse(out.stdout));
  assert(keys.indexOf('guidance')>=0&&keys.indexOf('guidance')<keys.indexOf('context'),'near the top, so a cut output keeps it');
