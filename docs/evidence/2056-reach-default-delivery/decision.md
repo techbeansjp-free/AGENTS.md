@@ -28,7 +28,7 @@
 | 変更 | 速度 | 品質（判断の時点で届く規則） | token | 止まらない | 伴走 |
 | --- | --- | --- | --- | --- | --- |
 | P1a 読む契機を既定で追記 | 往復の追加なし | 変更を伴う依頼の最初にASC本文の所在（作業場所と`start`が先）、レビュー是正の本文の所在 | 毎session +987 B（当てはまらない依頼を含む。#2028のTでは当てはまらない依頼の入力tokenの中央値の差が+334）。0にはならない | 承認の確認なし。危険なCLAUDE.mdはmanualで導入を止めない | `--apply`の`notices`に「足したもの・外し方」を1行 |
-| P1b hookを既定で登録 | Bash・Edit等の呼出しごとに起動の分（下の計測）。modelの往復は増えない | 最初の書込み・`start`の直前に、pathに当てはまる節をすべて（下の「#1991の再検討の統合」） | 最初の書込みで約4.2 KB、sessionで多くて約9.3 KB（触れるpathの種類による）。当てはまらない依頼（書込みも`start`も無い）で0 | hookは許可の判定を返さず、失敗しても出力なし・exit 0。hookの登録は新しいsessionから効く（実行中のsessionを止めない） | 同上の`notices`。辞退は1つのflag |
+| P1b hookを既定で登録 | Bash・Edit等の呼出しごとに起動の分（下の計測）。modelの往復は増えない | 最初の書込み・`start`の直前に、pathに当てはまる節をすべて（下の「#1991の再検討の統合」） | 最初の書込みで約4.2 KB、sessionで多くて約9.4 KB（触れるpathの種類による）。当てはまらない依頼（書込みも`start`も無い）で0 | hookは許可の判定を返さず、失敗しても出力なし・exit 0。hookの登録は新しいsessionから効く（実行中のsessionを止めない） | 同上の`notices`。辞退は1つのflag |
 | subagentへの到達 | 同上 | 実装を任されたsubagentにも節が届く | subagentごとに同上 | 同上 | — |
 | P2 所在の1行 | なし | 短い依頼でも最初の書込みの直前にASCの手順の所在が届く | main threadのsessionで1回 約120 B | なし | 次の一手（作業場所と`start`）を示す |
 | P3 `start`の所在 | なし（`start`の処理はfileの読込み1回） | hookの無いHost・辞退した利用先でも、当てはまる節の所在が`start`の出力の先頭近くに出る | `start`1回ごと 約250 B | なし | 次に読むものを名指す |
@@ -75,7 +75,7 @@ hookの出力（`additionalContext`、所在の1行を含む）の実測：
 | `README.md`（文書だけ、全般） | 3,342 B | コードのpathで+876 B（共通） |
 | `web/A.tsx`（＋境界） | 6,930 B | テストで+1,469 B |
 | `tests/a.mjs`（＋テスト） | 5,690 B | — |
-| `db/migrations/1.sql`（＋保存・境界） | 7,893 B | テストで+1,469 B（5節すべてで約9.3 KB） |
+| `db/migrations/1.sql`（＋保存・境界） | 7,893 B | テストで+1,469 B（5節すべてで約9.4 KB） |
 
 統合の前の最初の書込みは2,967 B（実装の節のみ）。増えた分は、#1991で追加した規則（変更前の確認等）を判断の時点で届ける費用である。token（日本語で約3 B／token）では、最初の書込みで約1,400 token、sessionで多くて約3,100 token。hookは節ごとにreferenceを読む（多くて5回、各数十KBの同じfile）。案内を出し終えたかの早期returnは5節すべての目印を要するので、普通のsessionではBashのたびにcommandの字句も読む。どちらも1 ms未満の見込みで、起動の時間（数十ms）に比べて小さいが、測ってはいない。
 
@@ -179,9 +179,11 @@ hookの出力（`additionalContext`、所在の1行を含む）の実測：
 8回目（範囲：`b7a9dacf1`..`6a2489a28`）：High 0、Medium 0、Low 1。資材の下の`docs/`（`test/fixtures/docs/guide.md`）がテストから外れる退行を是正した（除くのは`docs/`の下のテストのdirectoryだけ）。参考の`specs/requirements/login.txt`も、`docs/`と同じく依存の定義に数えないようにした。
 
 CodeRabbit（`53b18187d`のreview、未解決4件）への対応：
-- `implementation.md`の保存の節：旧版が書く値の反映だけでなく、旧版と新版が互いに書いた値を読めるようにする方法（両方の形への二重書込み等）とした（+63 B、675→738 B。上の表の量を更新。5節すべての合計は約9.3 KBのまま）。
+- `implementation.md`の保存の節：旧版が書く値の反映だけでなく、旧版と新版が互いに書いた値を読めるようにする方法（両方の形への二重書込み等）とした（+63 B、675→738 B。上の表の量を更新。5節すべての合計は約9.3→約9.4 KB）。
 - `start`の`guidance`：`path`（共有側があればそちら）と同じfileから見出しとbyteを数える。
 - 既存登録の判定：`PreToolUse`のcommand hookで`edit-context --hook`を実行するものだけ（`Stop`のhookで文字列に触れるだけなら登録とみなさない）。試験を足した。
 - uninstallでsettingsを書き直すとき、umaskで落ちたmodeをrenameの前に戻す。umask 077での試験を足した（是正前に失敗することを確かめた）。
 
 CodeRabbit（`eb2eaa957`のreview）と最終の再レビューの残りのLow：テストの資材の中の`docs/`（`test/fixtures/docs/spec/data/expected.md`）は資材のまま（除くのは最初のテストのdirectoryより前の`docs/`だけ）。`__snapshots__/`の下のAPI契約はテスト。
+
+最終の再レビュー（`eb2eaa957`..`550a0fcc0`）：High 0、Medium 0、Low 4。Low-1（合計の量を約9.4 KBに）、Low-3（手書きの登録の`edit-context --hook>>log`・`'…--hook'`・`;`・`|`の形も登録とみなす。取りこぼすとhookが二重に登録されprocessが増えるため）、Low-4（`chmodSync`の失敗でも一時fileを消す）を是正した。Low-2（`startGuidance`が共有側を読む挙動の試験が無い）は、packageの外の共有側の配置を作る試験が要り、量に見合わないので記録だけとする（hookはpackage側を読むので、共有側を利用者が編集した場合は`start`の示す節・byteとhookの出力が食い違い得る）。

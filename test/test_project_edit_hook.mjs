@@ -120,6 +120,11 @@ test('an existing registration (settings.json or settings.local.json) is not dou
   const f=fixture(t);put(f.settings,canonical({hooks:{Stop:[{hooks:[{type:'command',command:'echo edit-context --hook'}]}]}}));
   assert.equal(projectAssets(f.work,opts(f)).editHook.options.length,1,'a Stop hook that only mentions it');
  }
+ // Hand-written forms without a space after the words are registrations too (no second hook process).
+ for(const command of ['node .agent-skill-chain/bin/asc.mjs edit-context --hook>>/tmp/hook.log',"sh -c 'node x/asc.mjs edit-context --hook'",'asc edit-context --hook;true','asc edit-context --hook|tee -a log']){
+  const f=fixture(t);put(f.settings,canonical({hooks:{PreToolUse:[{matcher:'Edit',hooks:[{type:'command',command}]}]}}));
+  assert.equal(projectAssets(f.work,opts(f)).editHook.options.length,0,command);
+ }
  const f=fixture(t);put(f.local,canonical({disableAllHooks:true}));
  assert.equal(projectAssets(f.work,opts(f)).editHook.options.length,0,'local disableAllHooks');
 });
