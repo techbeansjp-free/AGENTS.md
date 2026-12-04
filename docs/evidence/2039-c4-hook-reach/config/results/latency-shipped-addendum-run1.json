@@ -1,0 +1,86 @@
+{
+ "schema": "asc-2039-latency/v1",
+ "measuredAt": "2026-12-04T00:47:43.891Z",
+ "code": {
+  "commit": "27e9613036c12c0c13e7b0826123f5492954e60e",
+  "dirty": [],
+  "sha256": {
+   "src/project-launcher.mjs": "e08dbcdbefd7d27dd148d6cbc2d68778360bc665bc731f22a857ee44b44bbe4c",
+   "src/edit-context.mjs": "95049fc4cc5bbda236ad3b2ce92688ed6a2114282b4a8b154ac65d9eb009ee92",
+   "src/bash-writes.mjs": "bffd18cbdfe5d6f24276bfc338539f574c06c68a438f39501c4756a626379367",
+   "src/guidance-section.mjs": "89b216143014ad781a1d7db912648cc67f8b75a2f531e1da6393faad4cafc964",
+   "bin/asc-v05.mjs": "a0b28f07d18ac604c45b6bfb7f925925c4475bceddeaab8ea18849ebbb4b8d56",
+   "skills/asc/references/implementation.md": "58eab2039b3139b6c083c07a19b7b65a27b69be7c45e04ae8fbc5becda57c7b7"
+  }
+ },
+ "node": "v20.12.2",
+ "platform": "darwin 25.6.0 x64",
+ "cpus": 8,
+ "cpuModel": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+ "loadAverageBefore": [
+  4.1,
+  25.1,
+  42.2
+ ],
+ "loadAverageAfter": [
+  3.8,
+  23.3,
+  41.1
+ ],
+ "method": "spawnSync of a new Node process of the project launcher per hook input (stdin JSON), wall time from spawn to exit; kinds interleaved",
+ "summary": {
+  "n": 300,
+  "p50Ms": 88.5,
+  "p95Ms": 93.9,
+  "maxMs": 186.4
+ },
+ "byKind": {
+  "edit-new-session": {
+   "n": 60,
+   "p50Ms": 88.4,
+   "p95Ms": 91.9,
+   "maxMs": 167.2,
+   "printed": 60
+  },
+  "bash-write-new-session": {
+   "n": 60,
+   "p50Ms": 90.1,
+   "p95Ms": 93.9,
+   "maxMs": 108.8,
+   "printed": 60
+  },
+  "bash-start-new-session": {
+   "n": 60,
+   "p50Ms": 90,
+   "p95Ms": 95.6,
+   "maxMs": 186.4,
+   "printed": 60
+  },
+  "bash-read-only": {
+   "n": 60,
+   "p50Ms": 87.1,
+   "p95Ms": 92.4,
+   "maxMs": 103.1,
+   "printed": 0
+  },
+  "bash-after-all-given": {
+   "n": 60,
+   "p50Ms": 84.9,
+   "p95Ms": 89.5,
+   "maxMs": 97.2,
+   "printed": 0
+  }
+ },
+ "inProcessEditContext": {
+  "n": 300,
+  "p50Ms": 0.3,
+  "p95Ms": 0.6,
+  "maxMs": 5.1
+ },
+ "baselineNodeEmpty": {
+  "n": 60,
+  "p50Ms": 64.1,
+  "p95Ms": 69.4,
+  "maxMs": 73.1
+ }
+}

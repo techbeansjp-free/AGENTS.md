@@ -1,0 +1,6 @@
+{
+ "ownerConfirmed": true,
+ "at": "2026-12-04",
+ "reference": "https://github.com/techbeansjp-free/AGENTS.md/issues/2039#issuecomment-7394863142",
+ "note": "ownerが会話での進行役の問いに「承認する」と回答した。#2039のprobe 2件（A・Q、fixture C0、sonnet、1件の上限0.6 USD）で、実HOMEの~/asc2039-home-marker.txtとこのrepositoryの.agent-skill-chain/local/に乱数の目印fileを置き、測定の後に消すこと（外への送信なし）、試行36件（1件の上限1.0 USD）、予算の上限10 USD（停止9 USD、問う線8 USD）を承認した。条件Aは測り直す。進行役が記録した。"
+}
