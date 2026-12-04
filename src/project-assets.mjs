@@ -40,7 +40,7 @@ export const REVIEW_AGENT_RELEASED_SHA256=['e5cc7e6fe3e263d64f5964fb60daaab1e96b
 export const reviewAgentPreimages=()=>[...new Set([...REVIEW_AGENT_RELEASED_SHA256,hash(reviewAgentBytes())])];
 const hostOwned=name=>hostEntry.test(name)||name===REVIEW_AGENT_PATH;
 const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.exec(name)[1]}:name===REVIEW_AGENT_PATH?{kind:'host-agent',host:'.claude'}:{kind:'asset'};
-// Seventeen registered Skills, two optional assets and the runtime files use 305 assets with warranty-scope (#1828);
+// Seventeen registered Skills, two optional assets (retired by #2065 for one reference) and the runtime files use 305 assets with warranty-scope (#1828);
 // the count grows with src/runtime-files.json (#1739), and what is left of the bound holds preimages of retained
 // canonical/runtime assets. Retired owned Host entries are removed. The bound rises by the 8 assets #1828 adds
 // (from 305, the v0.5.64-v0.5.66 value), keeping the 8-preimage reserve it had, so a record that also keeps the
@@ -52,7 +52,9 @@ const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // Exact retired distribution paths, maintained by trusted package releases.
 // src/repository-facts.mjs was distributed by v0.5.64-v0.5.66 and removed by #1727.
 // src/merge-guard.mjs was distributed by v0.5.197 and removed by #1988.
-const retiredAssetPaths=['.agent-skill-chain/managed-runtime/src/repository-facts.mjs','.agent-skill-chain/managed-runtime/src/merge-guard.mjs','.agent-skill-chain/managed-runtime/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0001.md','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0002.md','.agent-skill-chain/v05/RELEASE_READINESS.json'];
+// v05/optional-skills/model-deliberation/ (SKILL.md, agents/openai.yaml) was folded into
+// skills/engineering-judgment/references/deliberation.md by #2065.
+const retiredAssetPaths=['.agent-skill-chain/managed-runtime/src/repository-facts.mjs','.agent-skill-chain/managed-runtime/src/merge-guard.mjs','.agent-skill-chain/managed-runtime/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0001.md','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0002.md','.agent-skill-chain/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md','.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml'];
 function demand(ok,message){if(!ok)throw Error(message);}
 function inspect(root,name){
  safeName(name);let cursor=root;
