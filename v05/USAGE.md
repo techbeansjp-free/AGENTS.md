@@ -663,6 +663,14 @@ Codexでは新しいsessionで `$model-deliberation` を明示選択する。自
 
 UI・API・永続化・入力境界のpathには「業務操作を単位にした実装と完了」、それ以外には「実装と検証の実行」を示す。同じsessionで同じ節は1回だけ示す（OSの一時directoryの利用者ごとのdirectoryに、sessionと節ごとの目印fileを排他的に作る）。pathはsessionの作業directoryに対して字句的に正規化し（`src/../.claude/x`は`.claude/x`）、作業directoryの外（一時file・home等）と、ASC・Hostのfile（どの階層の`.agent-skill-chain/`・`.claude/`・`.agents/`・`.codex/`・`.git/`も）には示さない。toolを止めず、失敗しても何も出さずに終了コード0で終わる。Bashのたびに起動するので、`.agent-skill-chain/bin/asc.mjs`はこのhookを別のNodeを起動せずに同じprocessで処理する。差し込む量は1節で約3 KB、sessionで多くて2回。登録は任意で、`project-assets`は利用者のHost設定を書き換えない。Codexには対応しない。
 
+**費用と効果（実験的な登録。既定にせず、勧めない）**：
+- 登録しなければ費用はかからない。
+- 登録すると、Bash・Edit・Write・MultiEditの呼出しごとにhookが動く。hookの遅延は、出荷するcodeの有効な計測（load 4.1→3.8、300回）でp95 93.9 ms（空のNodeの起動はp95 69.4 ms）。
+- 測定した費用は、C2（案内の読む契機）とC4改（このhook）を合わせたもので、当てはまる依頼でtokenの中央値+32%、費用+22%、壁時計の時間の中央値18.1秒→27.3秒（36試行、1つのmodelとfixture）。C4改だけの分は分けていない。
+- 品質（結果の正しさ）への効果は未測定である（比較の相手が9/9の天井）。
+- Bashの書込みの検出（(c)）は、無償の試験と過去の記録の再生だけで確かめた。有償の試行では発火していない。
+- 記録：`docs/evidence/2039-c4-hook-reach/README.md`。
+
 Claude Code（`.claude/settings.json`）:
 
 ```json
