@@ -38,6 +38,7 @@
 - [gaps.md](gaps.md)：不足の候補一覧（採否未決定）。
 - [source-pin.json](source-pin.json)：対象版・license・digest・26 SkillのSKILL.md digest。
 - [decision-check.md](decision-check.md)：G01〜G21と既存の決裁の照合（#1987後、0 USD）。既決7・既存Issue3・残る候補11、関門1に記録のある候補はG02・G06の2件。
+- [reconsider.md](reconsider.md)：不採用・現行維持とした16件（既決7・関門1不通過9）を、ownerの命題（速い・高品質・場面に見合うtoken・止まらない・伴走）と#2056の場面で届ける前提で再検討（0 USD、Fable＋Codexと協議）。採る4・条件付き5・維持7、本文案と置き場所・量・#2056への届け方の提案。
 
 ## 限界・未実施
 
