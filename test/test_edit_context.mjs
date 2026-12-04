@@ -97,6 +97,8 @@ test('(c) static writes in Bash: redirections, tee, sed -i, cp/mv/touch, sh -c, 
  for(const c of ["python3 - <<'E'\np='bin/count.mjs'\ns=open(p).read()\nopen(p,'w').write(s)\nE",'echo x > "$OUT"','patch -p1 < fix.diff','git apply fix.diff','cd "$DIR" && echo > a.ts','bash -c "$CMD"'])
   assert.deepEqual(bash(c),{trigger:'write',paths:[],unknown:true},c);
  assert.equal(sectionFor([]).id,'implementation');
+ assert.equal(sectionFor(['README.md']).id,'writing','documents only: the writing rules, not an error (#2076)');
+ assert.equal(sectionFor(['docs/img/flow.png']),undefined);
 });
 
 test('(c) review fixes: python open() with a nested first argument, comparison followed by a write, expansion-only sh -c, perl -lpi',()=>{
@@ -212,6 +214,12 @@ test('a subagent (agent_id) gets each section once itself; the ASC entry line co
  assert.equal(write({agent_id:'agent-2'},'src/c.ts').section,'implementation','another subagent');
  const start=editContext({session_id:'n',cwd:'/w',tool_name:'Bash',tool_input:{command:'node .agent-skill-chain/bin/asc.mjs start . --path src/a.ts'}},opts);
  assert.match(ctx(start.output).additionalContext,/^ASCの案内/,'start names the Skill itself');
+ // A start of documents only gives only the writing rules (#2076); the change of code after it still has no entry line.
+ const docStart=editContext({session_id:'d',cwd:'/w',tool_name:'Bash',tool_input:{command:'node .agent-skill-chain/bin/asc.mjs start . --path docs/x.md'}},opts);
+ assert.deepEqual(docStart.sections,['writing','writing-facts','writing-review']);
+ const after=editContext({session_id:'d',cwd:'/w',tool_name:'Edit',tool_input:{file_path:'/w/src/a.ts'}},opts);
+ assert.deepEqual(after.sections,['precheck','implementation']);
+ assert.match(ctx(after.output).additionalContext,/^ASCの案内/,'no entry line after start');
 });
 
 test('start names where the matching sections are (path, headings, bytes; not their text), before the project context',()=>{

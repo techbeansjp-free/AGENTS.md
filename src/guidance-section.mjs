@@ -67,7 +67,7 @@ const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEM
 const changesCode=paths=>!paths.length||paths.some(p=>!isDocument(p));
 // writing: the three sections of the rules for text people read, given together (one set; #2076).
 // Text documents only (README.md, docs/x.md, notes.txt; not an image under docs/).
-const writes=(paths,texts)=>texts.length>0||paths.some(p=>isDocument(p)&&DOCUMENT_EXT.test(p));
+const writes=(paths,texts=[])=>texts.length>0||paths.some(p=>isDocument(p)&&DOCUMENT_EXT.test(p));
 export const SECTIONS=[
  {id:'precheck',heading:'変更前の確認',common:true,match:changesCode},
  {id:'test',heading:'テストを足すとき',match:paths=>paths.some(isTest)},

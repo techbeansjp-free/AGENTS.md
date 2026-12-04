@@ -117,7 +117,8 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot}={}){
  // a partial failure never marks a section given without giving it.
  const mine=given.filter(({s})=>{try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,s.id,aid),'wx',0o600));return true;}catch{return false;}});
  if(!mine.length)return {output:'',section:null};
- if(first){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{}}
+ // start names the Skill itself: after a start of documents only, a later change of code does not add the line either.
+ if(first||target.trigger==='start'&&!(typeof aid==='string'&&aid)){try{fs.closeSync(fs.openSync(markerOf(sid,stateDir,ENTRY,aid),'wx',0o600));}catch{/* unmarked: the line may come once more */}}
  const note=mine.findIndex(({s})=>s.writing);
  const text=entry+mine.map(({s,g},i)=>`${i===note?WRITING_NOTE:''}ASCの案内（${g.source}。${s.common?'変更の前に1回':`${where}節`}。このsessionでは1回だけ示す）\n${g.text}`).join('\n\n');
  const output=JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:text}});
