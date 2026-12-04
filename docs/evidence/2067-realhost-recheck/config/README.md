@@ -4,7 +4,7 @@
 
 - 基底：`../../2065-realhost-followup/config`（`extends`。その基底は`../../2065-realhost-confirmation/config`）。偽の`gh`、試行のgit、toolの水準XAを引き継ぐ。
 - この設定で変えたもの：release（Bをv0.5.281）、事例（C1と、新しいsessionのC2。`cases.json`）、fixture CDの委任の記録（`fixtures/CD/delegation.md`）、予算、`guarded-run.mjs`（C2をC1と同じく読む、`--only`）、採点器（`score/recheck.mjs`）、follow-upの複製（`followup/crlf-report.mjs`。共通の仕組みは設定のdirectoryの中のmoduleしか受け付けない）。
-- 固定のcommit（`results/fixation.json`の`fixedAtCommit`）：準備の後に書く。
+- 固定のcommit（`results/fixation.json`の`fixedAtCommit`）：`c1674202c6cf77d58e485fe7c2b419f39b41c71e`（1回目）。
 - 計画の固定：`results/plan-fixation.json`（`plan-fixation.mjs record`）。準備と実行の段の最初に`check`する。
 - runs rootは`/var/tmp/r67r`、状態は`/private/var/tmp/asc-2067r`（台帳`ledger/ledger-2067r.jsonl`。公開しない）。
 - Claude Codeの試行は`results/probe-approval.json`（ownerの承認の記録）が要る。
