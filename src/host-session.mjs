@@ -343,7 +343,8 @@ export function claudeMissingOptions(helpText,ephemeral){
  */
 const failureCauses=[
  {cause:'host-not-found',pattern:/^spawn \S+ ENOENT$|Host executable not found|^Cannot run the Host: spawnSync \S+ ENOENT$/,action:'Hostの実行fileが見つからない。Hostを導入するか、--executableに実行fileの絶対pathを指定する。'},
- {cause:'unsupported-version',pattern:/^Claude Code did not report stop_reason/,action:'Claude Codeの版がresultにstop_reasonを返さず、完了したレビューと拒否・途中終了を区別できない。利用者がClaude Codeを更新する。更新できなければ、独立レビューの経路の選び方に従う。'},
+ // Only host-session's own error carries this text; a review text in an error result could start a line with it.
+ {cause:'unsupported-version',errorOnly:true,pattern:/^Claude Code did not report stop_reason/,action:'Claude Codeの版がresultにstop_reasonを返さず、完了したレビューと拒否・途中終了を区別できない。利用者がClaude Codeを更新する。更新できなければ、独立レビューの経路の選び方に従う。'},
  {cause:'unsupported-version',pattern:/^error: unknown option '|^error: unrecognized (?:option|argument)|does not list .+ in --help|or later is required/,action:'Hostの版が必要な起動optionに対応していない。利用者がHostを更新する（Claude Codeは--helpに--restrictedが表示される版）。更新できなければ、独立レビューの経路の選び方に従う。'},
  {cause:'authentication',pattern:/^Not logged in|Please run \/login|^Invalid API key|"type":"authentication_error"|^API Error: 401\b|OAuth token has expired/,action:'Hostの認証が無い。--restrictedはuser・project・localの設定fileを読まないため、そこにあるapiKeyHelperやenvの認証は使われない。利用者がログイン（/login）か環境変数で認証してから再実行する。'},
  {cause:'review-agent-definition',pattern:/^Review agent definition/,action:'レビュー用サブエージェントの定義が親の動く場所に無いか、配布されたものと異なるか、同名の定義（userの定義を含む）が別にある。利用者がproject-assets --register-claude-skillで登録・復元し、同名の別定義を除いてから、新しいセッションで使う。'},
@@ -365,6 +366,7 @@ function errorResultLines(text){
 export function diagnoseFailure({error,outputDir}){
  const sources=[['error',[error??'']],['stderr.txt',readTail(path.join(outputDir,'stderr.txt')).split('\n')],['events.jsonl',errorResultLines(readTail(path.join(outputDir,'events.jsonl')))]];
  for(const [source,lines] of sources)for(const rule of failureCauses){
+  if(rule.errorOnly&&source!=='error')continue;
   const line=lines.find(item=>rule.pattern.test(item.trim()));
   if(line!==undefined)return {cause:rule.cause,action:rule.action,source,...(source==='error'?{}:{excerpt:redact(line.trim())})};
  }

@@ -196,8 +196,8 @@ test('Claude result: only a non-error end_turn result with a completed or absent
  assert.match(error,/did not report stop_reason.*use a Claude Code whose result reports stop_reason/);
  const outputDir=tempDir('asc-diagnose-');t.after(()=>fs.rmSync(outputDir,{recursive:true,force:true}));
  const diagnosis=diagnoseFailure({error,outputDir});assert.equal(diagnosis.cause,'unsupported-version');assert.match(diagnosis.action,/stop_reason/);
- // Only the CLI's own error starts with the phrase; a cut review text quoting it in an error result is no version problem.
- fs.writeFileSync(path.join(outputDir,'events.jsonl'),JSON.stringify({type:'result',is_error:true,result:'The diff checks "Claude Code did not report stop_reason" here.'}));
+ // Only the CLI's own error is matched; a cut review text quoting the phrase in an error result, even at a line start, is no version problem.
+ fs.writeFileSync(path.join(outputDir,'events.jsonl'),JSON.stringify({type:'result',is_error:true,result:'The diff checks "Claude Code did not report stop_reason" here.\nClaude Code did not report stop_reason: quoted at a line start.'}));
  assert.equal(diagnoseFailure({error:'Claude exited 1',outputDir}).cause,'unknown');
  // A Host timeout keeps its fixed text even after a full result was written.
  assert.equal(diagnoseFailure({error:'Host command timeout',outputDir}).cause,'timeout');
